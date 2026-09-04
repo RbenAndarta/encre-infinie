@@ -126,8 +126,30 @@ const TITRE_PIXEL = 'Efface au passage, comme un pinceau (façon Procreate)'
  * simplement fermé (leçon n°117 : la polarité d'une absence se prouve). */
 const TITRE_PORTEE = 'La gomme mord tous les calques VISIBLES et NON VERROUILLÉS — un calque masqué ou verrouillé est épargné en silence'
 
+/**
+ * LE SHA DU PILOTE, ET IL DATE LE TÉMOIN AUTANT QUE CELUI DE `src` (constat I1).
+ *
+ * Un témoin date DEUX choses : le code MESURÉ et l'INSTRUMENT qui le mesure.
+ * `ligne-de-base-gomme.json` a été relevé avec un `bancs/pilote.mjs` que la
+ * branche a ensuite corrigé (`c04ea01` change le contrat de `choisirOutil`,
+ * dont `relever()` se sert), et rien dans le fichier ne le disait : la preuve
+ * n'avait donc jamais été confrontée à l'instrument courant. Le champ le dit
+ * désormais, et la prémisse le VÉRIFIE — sans quoi le même piège reviendra à la
+ * prochaine correction d'instrument.
+ *
+ * `+modifié` quand `bancs/pilote.mjs` est sale dans l'arbre : un pilote non
+ * committé n'est daté par aucun sha, et le taire ferait dire au témoin l'inverse
+ * de ce qu'il sait (la doctrine de `propre`, appliquée à l'instrument).
+ */
+const shaPilote = () => {
+  const sha = execSync('git log -1 --format=%h -- bancs/pilote.mjs').toString().trim()
+  const sale = execSync('git status --porcelain -- bancs/pilote.mjs').toString().trim() !== ''
+  return sale ? `${sha}+modifié` : sha
+}
+
 const identite = () => ({
   build: execSync('git rev-parse --short HEAD').toString().trim(),
+  pilote: shaPilote(),
   propre: execSync('git status --porcelain -- src').toString().trim() === '',
   quand: new Date().toISOString(),
 })
@@ -349,7 +371,7 @@ if (process.argv.includes('--capture')) {
   const out = await relever({ echelle: false })
   writeFileSync(FICHIER_BASE, JSON.stringify(out, null, 1))
   console.log(`\n══ ligne de base ÉCRITE — ${FICHIER_BASE}`)
-  console.log(`  build ${out.build} · arbre ${out.propre ? 'PROPRE' : '⚠️ MODIFIÉ'}`)
+  console.log(`  build ${out.build} · pilote ${out.pilote} · arbre ${out.propre ? 'PROPRE' : '⚠️ MODIFIÉ'}`)
   for (const z of ZOOMS) {
     console.log(`  ${z.nom} : ${out.ids[z.nom].poses} posé(s), effacés = [${out.ids[z.nom].effaces}]`)
   }
@@ -367,6 +389,24 @@ await jouer('BANC — la gomme par niveau de zoom (A20)', async (j) => {
       ? `ABSENT — joue « npm run banc:capture-gomme » sur ${BASE_ATTENDUE} nu`
       : `build ${base.build} · arbre ${base.propre ? 'propre' : '⚠️ MODIFIÉ'} · ${base.quand}`,
     base !== null && base.build === BASE_ATTENDUE && base.propre === true)
+
+  /**
+   * LE TÉMOIN A-T-IL VU L'INSTRUMENT COURANT ? (constat I1)
+   *
+   * Vert de DEUX façons, et les deux disent la même chose : soit le témoin a
+   * été relevé AVEC le pilote d'aujourd'hui, soit il a été CONFRONTÉ à lui —
+   * rejoué vert sur un HEAD qui le porte, ce que `piloteConfronte` consigne
+   * avec le build et la date de cette confrontation. Le jour où `pilote.mjs`
+   * rechange, aucune des deux ne tient : le banc rougit et exige la
+   * confrontation, ce qui est exactement ce qui a manqué ici.
+   */
+  const piloteCourant = shaPilote()
+  j.cas('prémisse · le témoin a été relevé avec le pilote COURANT, ou CONFRONTÉ à lui (un témoin jamais opposé à son instrument ne prouve rien)',
+    `pilote ${piloteCourant}`,
+    base === null
+      ? 'ABSENT'
+      : `relevé avec ${base.pilote ?? '— (champ absent)'} · confronté à ${base.piloteConfronte ?? '—'}`,
+    base !== null && (base.pilote === piloteCourant || base.piloteConfronte === piloteCourant))
 
   /* ── LE NEUTRE : réglage ÉTEINT, la gomme d'avant, au bit ── */
   const neutre = await relever({ echelle: false })

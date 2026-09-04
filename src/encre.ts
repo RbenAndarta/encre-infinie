@@ -6,6 +6,11 @@ import type { BlendKind, LayerGroup, LayerRec } from './layers'
 // écriture pour les six surfaces (`etage.ts`), comme le fait déjà `reperes.ts`.
 // Une septième copie aurait divergé au premier durcissement (n°66).
 import { ndValide } from './etage'
+// LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON RECOPIÉE (constat I4).
+// `src/metas.ts` est un module SANS MOTEUR — la constante et son type, rien
+// d'autre : ce module peut donc en dériver ses six sites sans rien devoir à
+// `persist.ts` ni à IndexedDB, ce qui est tout ce qui fait sa valeur.
+import { CLES_META_API, type CleMetaApi } from './metas'
 
 /**
  * VAGUE 7, TRANCHE 2/3 — LE FORMAT NATIF `.encre` (docs/vague7-tranches.md,
@@ -118,7 +123,7 @@ export interface EncreStrokeMeta {
   n: number
 }
 
-export interface EncreManifeste {
+export interface EncreManifeste extends Partial<Record<CleMetaApi, unknown>> {
   format: 'encre'
   version: number
   app: string
@@ -184,9 +189,21 @@ export interface EncreManifeste {
    * celui d'avant la tranche.
    */
   texte?: unknown
-  /**
-   * LES QUATRE MÉTAS DE LA FAÇADE (`CLES_META_API`, `persist.ts`) — objets
-   * nommés, kit de style, prompt du canevas, zones nommées. Champs OPTIONNELS,
+  /* Bloc SANS champ à documenter, et c'est le sujet : les métas de la façade
+     viennent du `extends`, plus d'une énumération. Il reste ici, à leur ancienne
+     place, parce que c'est là qu'on les cherche.
+
+   * LES MÉTAS DE LA FAÇADE (`CLES_META_API`, `src/metas.ts`) — aujourd'hui les
+   * objets nommés, le kit de style, le prompt du canevas et les zones nommées.
+   *
+   * ⚠️ ELLES NE SONT PLUS ÉNUMÉRÉES ICI (constat I4) : le `extends
+   * Partial<Record<CleMetaApi, unknown>>` de la déclaration ci-dessus les DÉRIVE
+   * de la table, et les quatre autres sites de ce fichier (les deux `spread`,
+   * l'ensemble `CONNUS`, `EncreSource`) en dérivent aussi. Une CINQUIÈME clef
+   * ajoutée à la table suit donc tout le chemin sans qu'aucun site ne l'oublie —
+   * ce qui n'était vrai d'aucun d'eux, et que `tsc` ne signalait pas.
+   *
+   * Champs OPTIONNELS,
    * quatrième application de la règle de `bookmarks` : leur usine a un sens
    * (aucun objet, aucun preset, pas de prompt, aucune zone), donc leur absence
    * est un document sans eux et non un document abîmé. Un fichier écrit avant ce bloc se relit sans eux, et
@@ -215,14 +232,10 @@ export interface EncreManifeste {
    * porte EN PLUS son origine flottante : c'est ce qui lui permet de se refuser
    * plutôt que de désigner du vide (voir `src/selections.ts`).
    */
-  objets?: unknown
-  style?: unknown
-  promptCanevas?: unknown
-  selections?: unknown
 }
 
 /** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
-export interface EncreSource {
+export interface EncreSource extends Partial<Record<CleMetaApi, unknown>> {
   build: string
   camera: { x: number; y: number; zoom: number; angle: number; nd?: number }
   /** La table des nœuds à écrire au manifeste (T3) — vide sur un document qui
@@ -242,13 +255,9 @@ export interface EncreSource {
   guides?: unknown
   /** Réglages de texte (8.7) — opaques ici aussi : `texte.ts` valide. */
   texte?: unknown
-  /** Les quatre métas de la façade (`CLES_META_API`) — opaques ici aussi :
-   * `RegistreObjets.charger`, `chargerKit` et `chargerSelections` valident à la
-   * relecture. */
-  objets?: unknown
-  style?: unknown
-  promptCanevas?: unknown
-  selections?: unknown
+  /* Les métas de la façade viennent du `extends` (`CLES_META_API`), comme pour
+     `EncreManifeste` — opaques ici aussi : `RegistreObjets.charger`,
+     `chargerKit` et `chargerSelections` valident à la relecture. */
 }
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -336,6 +345,19 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     const o = new Uint8Array(s.points.buffer, s.points.byteOffset, s.points.length * 4)
     for (let k = 0; k < o.length; k++) h = Math.imul(h ^ o[k]!, 16777619)
   }
+  /**
+   * LES MÉTAS DE LA FAÇADE, DÉRIVÉES DE LA TABLE (constat I4) — la règle est
+   * exactement celle des quatre `spread` littéraux d'avant : `null` comme
+   * `undefined` n'écrivent PAS la clef, donc un document qui n'a jamais été
+   * piloté sort à l'octet près comme avant ce bloc. Boucle sur `CLES_META_API`,
+   * jamais quatre lignes : c'est le seul moyen qu'une cinquième clef parte avec
+   * le document sans qu'on y pense.
+   */
+  const metasFacade: Partial<Record<CleMetaApi, unknown>> = {}
+  for (const cle of CLES_META_API) {
+    const v = src[cle]
+    if (v !== undefined && v !== null) metasFacade[cle] = v
+  }
   const manifeste: EncreManifeste = {
     format: 'encre',
     version: ENCRE_VERSION,
@@ -375,13 +397,9 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     ...(src.guides === undefined || src.guides === null ? {} : { guides: src.guides }),
     // Idem pour le texte : réglages d'usine, pas de clef.
     ...(src.texte === undefined || src.texte === null ? {} : { texte: src.texte }),
-    // Idem pour les quatre métas de la façade : pas d'objet nommé, pas de clef.
-    ...(src.objets === undefined || src.objets === null ? {} : { objets: src.objets }),
-    ...(src.style === undefined || src.style === null ? {} : { style: src.style }),
-    ...(src.promptCanevas === undefined || src.promptCanevas === null
-      ? {} : { promptCanevas: src.promptCanevas }),
-    ...(src.selections === undefined || src.selections === null
-      ? {} : { selections: src.selections }),
+    // Idem pour les métas de la façade : pas d'objet nommé, pas de clef. Elles
+    // sont assemblées au-dessus, par la table.
+    ...metasFacade,
   }
   let json = new TextEncoder().encode(JSON.stringify(manifeste))
   // Padding à 4 octets : la région binaire doit être alignée pour que la
@@ -491,11 +509,14 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   }
   // Champs du manifeste qu'on ne connaît pas : NOMMÉS, jamais fatals — c'est ce
   // qui permettra à une v2 d'ajouter une clef sans casser cette version-ci.
-  const CONNUS = new Set([
+  const CONNUS = new Set<string>([
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
     'bookmarks', 'guides', 'texte', 'noeuds',
-    'objets', 'style', 'promptCanevas', 'selections',
+    // Les métas de la façade viennent de la TABLE (constat I4) : sans ça, une
+    // cinquième clef écrite par l'écrivain d'à côté se serait fait annoncer
+    // « champ de manifeste inconnu » par le lecteur du même fichier.
+    ...CLES_META_API,
   ])
   for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
 
@@ -718,6 +739,17 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const bg = (m.background ?? {}) as Record<string, unknown>
   let maxOrder = 0
   for (const s of strokes) if (s.order + 1 > maxOrder) maxOrder = s.order + 1
+  /**
+   * LES MÉTAS DE LA FAÇADE, DÉRIVÉES DE LA TABLE À LA RELECTURE AUSSI (I4) — et
+   * la règle est exactement celle des quatre `spread` d'avant : absent → absent,
+   * jamais `null`. « Pas de clef » (fichier écrit avant ce bloc) et « la valeur
+   * est vide » sont deux faits différents, et c'est `remplacerDocument` qui les
+   * distingue — le premier EFFACE la méta, le second la remplace.
+   */
+  const metasLues: Partial<Record<CleMetaApi, unknown>> = {}
+  for (const cle of CLES_META_API) {
+    if (m[cle] !== undefined) metasLues[cle] = m[cle]
+  }
   const manifeste: EncreManifeste = {
     format: 'encre',
     version,
@@ -773,14 +805,8 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     ...(m.guides === undefined ? {} : { guides: m.guides }),
     // Idem pour les réglages de texte : `texte.ts` valide.
     ...(m.texte === undefined ? {} : { texte: m.texte }),
-    // Idem pour les quatre métas de la façade. Absent → absent, jamais `null` :
-    // « pas de clef » (fichier d'avant ce bloc) et « la valeur est vide » sont
-    // deux faits différents, et c'est `remplacerDocument` qui les distingue —
-    // le premier EFFACE la méta, le second la remplace.
-    ...(m.objets === undefined ? {} : { objets: m.objets }),
-    ...(m.style === undefined ? {} : { style: m.style }),
-    ...(m.promptCanevas === undefined ? {} : { promptCanevas: m.promptCanevas }),
-    ...(m.selections === undefined ? {} : { selections: m.selections }),
+    // Idem pour les métas de la façade : assemblées au-dessus, par la table.
+    ...metasLues,
     // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.

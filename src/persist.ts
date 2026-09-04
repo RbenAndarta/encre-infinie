@@ -1,6 +1,11 @@
 import type { BrushOptions } from './tessellate'
 import type { LayerGroup, LayerRec } from './layers'
 import { ndValide } from './etage'
+// LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON DÉCLARÉE ICI — elle vit dans
+// `src/metas.ts` depuis le constat I4, pour que `encre.ts` puisse en dériver
+// sans importer ce module. Ré-exportée plus bas : les importateurs d'ici ne
+// changent pas de chemin.
+import { CLES_META_API, type CleMetaApi } from './metas'
 
 /**
  * Persistance locale SIMPLE (IndexedDB), entièrement hors du chemin chaud :
@@ -150,35 +155,6 @@ export interface SavedCamera {
 }
 
 /**
- * LES MÉTAS DE LA FAÇADE (API interne, sous-projet 1) — UNE TABLE, et tout ce
- * qui les lit, les écrit, les vide et les reprend en DÉRIVE.
- *
- * ⚠️ ELLE EXISTE POUR NE PAS FAIRE LA TREIZIÈME COPIE D'UN MOTIF. Chacune des
- * douze surfaces au-dessus (`camera`, `layers`, `groups`, `background`,
- * `bookmarks`, `guides`, `texte`, `grain`, `noeuds`…) a payé son champ privé,
- * son `mark*`, sa lecture dans `init`, son entrée dans `Lot`, sa reprise, son
- * garde dans `rienAEcrire` et son écriture dans `flush` — sept endroits à tenir
- * d'accord, et l'histoire de ce fichier est celle des fois où l'un des sept a
- * été oublié (les guides et le texte y ont laissé leur drapeau `*Sale`, la
- * table des nœuds sa reprise). La façade en ajoute trois : les faire passer par
- * une table les fait passer par les sept endroits À LA FOIS, ou par aucun.
- *
- * T8 n'en posait qu'une, `objets`. T9 y ajoute `style` (le kit de presets) et
- * `promptCanevas` (le prompt système propre au canevas) EN CHANGEANT CETTE
- * LIGNE, ET RIEN D'AUTRE — la promesse de T8 tenue, et vérifiée : les sept
- * endroits (le champ privé, `markMetaApi`, la lecture d'`init`, sa remise à
- * zéro, l'entrée du `Lot`, la reprise, `rienAEcrire`, le flush) itèrent tous
- * sur cette constante ou sur la `Map` qu'elle gouverne.
- *
- * ⚠️ CLEFS PUREMENT ADDITIVES, sans bump de `DB_VERSION` : un document écrit
- * avant ce diff n'en a aucune, `init` lit `undefined` et rend `null`, et la
- * relecture est identique au bit à ce qu'elle était.
- *
- * ⚠️ `undefined` VEUT DIRE « EFFACE LA CLEF », comme pour les guides et le
- * texte — un registre vidé ne doit pas laisser sa méta derrière lui. C'est la
- * PRÉSENCE dans la `Map` qui dit « à écrire », jamais la valeur.
- */
-/**
  * LE PLAFOND D'ATTENTE DU DÉBOUNCE, en millisecondes — le pire délai entre une
  * marque et son écriture disque. Sa justification vit sur `schedule`, qui est
  * le seul lecteur.
@@ -186,29 +162,15 @@ export interface SavedCamera {
 const ATTENTE_MAX_MS = 5000
 
 /**
- * ⚠️ CE QUE LA QUATRIÈME CLEF DONNE À L'API, ASSUMÉ PLUTÔT QUE TACITE
- * (ruling 14). `selections` (tas 2, A19 — les zones nommées) rejoint la table
- * plutôt que de payer un quatrième couple de champs privés : c'est une donnée
- * du même genre, une liste que `persist.ts` transporte sans jamais
- * l'interpréter. Mais `CleMetaApi` est le type des métas de la FAÇADE
- * (`src/api/hote.ts`) : y entrer rend `selections` lisible ET écrivable par
- * `hote.lireMeta` / `hote.ecrireMeta`. C'est VOULU — une zone nommée est
- * précisément ce que le tas 3 veut faire désigner par un modèle (« retouche la
- * zone du toit »), et l'y cacher aujourd'hui obligerait à l'y remettre demain.
- *
- * ⚠️ MAIS L'ÉCRITURE N'EST PAS ENCORE CÂBLÉE, et cette phrase est au FUTUR
- * exprès (constat 3 de la garde). Aujourd'hui `hote.ecrireMeta` écrit la méta
- * et le disque, sans rappeler `chargerSelections` ni rafraîchir la liste — et
- * personne n'écrit `selections` par cette porte. Quand le tas 3 le fera, il
- * devra ajouter ces deux appels dans `ecrireMeta` (`src/main.ts`) : sans eux,
- * le prochain `enregistrerZones()` écraserait l'écriture de l'API par un modèle
- * périmé. Le prix qui, lui, est déjà payé : un appel d'API mal formé peut
- * abîmer la liste sur le disque, et c'est la relecture défensive de
- * `chargerSelections` (`src/selections.ts`) qui l'absorbe au chargement
- * suivant — elle rend des avertissements, jamais une exception.
+ * LA TABLE DES MÉTAS DE LA FAÇADE, RÉ-EXPORTÉE — elle vit dans `src/metas.ts`
+ * depuis le constat I4 de la revue de branche, parce que `encre.ts` doit en
+ * dériver lui aussi et qu'il ne peut pas importer ce module-ci (il ne sait rien
+ * du moteur, ni d'IndexedDB, et c'est tout ce qui fait sa valeur). La
+ * ré-exportation garde les importateurs d'ici — `main.ts`, `src/api/hote.ts` —
+ * sur le chemin qu'ils connaissent : un seul déplacement, aucun churn d'import.
  */
-export const CLES_META_API = ['objets', 'style', 'promptCanevas', 'selections'] as const
-export type CleMetaApi = (typeof CLES_META_API)[number]
+export { CLES_META_API } from './metas'
+export type { CleMetaApi } from './metas'
 
 /** Fond de canvas (3B.2) — meta 'background'. */
 export interface SavedBackground {
@@ -1697,14 +1659,18 @@ function ficheValide(brut: unknown): FicheSecours | null {
  * Copie la base `base` dans la base de secours, EN ATTENTE de publication.
  * Rend l'info écrite, ou JETTE.
  *
- * ⚠️ L'APPELANT DOIT CONCLURE PAR `promouvoirSecours(base)` — mais SEULEMENT
- * quand la destruction a réussi, et il n'y a rien à faire quand elle échoue.
- * Le seul appelant (`supprimerDoc`) GARDE l'attente sur un refus, parce que
- * `deleteDatabase` peut aboutir plus tard : elle est alors publiée par
- * `succesTardif`. Une attente jamais promue reste invisible de `infoSecours` et
- * son emplacement est repris au prochain appel — rien ne s'accumule.
- * C'est le prix de la garantie du constat 2 : la réserve publiée n'est jamais
- * touchée par une suppression qui n'aboutit pas.
+ * ⚠️ LE CONTRAT EST À TROIS TEMPS, et l'appelant les doit TOUS LES TROIS :
+ *   1. ici — la copie est écrite, EN ATTENTE, et rien n'est encore publié ;
+ *   2. destruction RÉUSSIE → `promouvoirSecours(base)` publie l'attente ;
+ *   3. destruction REFUSÉE → l'attente est GARDÉE, jamais jetée, parce que
+ *      `deleteDatabase` peut aboutir plus tard : c'est alors `succesTardif`
+ *      (`src/galerie.ts`) qui la promeut, au moment où elle sert.
+ *
+ * Le seul appelant d'aujourd'hui (`supprimerDoc`) fait les trois. Une attente
+ * jamais promue reste invisible de `infoSecours` et son emplacement est repris
+ * au prochain appel — rien ne s'accumule, et c'est ce qui rend le temps 3
+ * gratuit. C'est le prix de la garantie du constat 2 : la réserve publiée n'est
+ * jamais touchée par une suppression qui n'aboutit pas.
  *
  * ⚠️ La source est refermée AVANT que l'appelant ne détruise quoi que ce soit :
  * une connexion laissée ouverte ferait BLOQUER le `deleteDatabase` qui suit, et
@@ -1860,13 +1826,14 @@ export async function promouvoirSecours(base: string): Promise<void> {
 /**
  * JETTE la copie en attente : la réserve publiée n'a pas bougé.
  *
- * ⚠️ SANS APPELANT depuis le fix round 1 : la Galerie GARDE désormais l'attente
- * quand `deleteDatabase` rapporte un refus, parce que la requête peut aboutir
- * plus tard et que le document aurait alors besoin de sa copie. Une attente
- * jamais promue est invisible de `infoSecours` et son emplacement est repris au
- * prochain `ecrireSecours` : rien ne s'accumule. La fonction reste, parce que
- * T8 aura une raison de jeter explicitement — et elle est comptée comme non
- * exercée, au même titre que `restaurerSecours`.
+ * ⚠️ SANS APPELANT AUJOURD'HUI, ET GARDÉE EXPRÈS — réservée à la Galerie (T8+),
+ * dont elle est le seul moyen de jeter une attente ORPHELINE. Depuis le fix
+ * round 1, la Galerie GARDE l'attente quand `deleteDatabase` rapporte un refus,
+ * parce que la requête peut aboutir plus tard et que le document aurait alors
+ * besoin de sa copie ; aucun chemin n'abandonne donc plus, et c'est voulu. Une
+ * attente jamais promue est invisible de `infoSecours` et son emplacement est
+ * repris au prochain `ecrireSecours` : rien ne s'accumule, donc rien n'oblige à
+ * l'appeler. Comptée comme non exercée, au même titre que `restaurerSecours`.
  */
 export async function abandonnerSecours(): Promise<void> {
   const db = await ouvrirSecours()

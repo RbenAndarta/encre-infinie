@@ -276,7 +276,7 @@ import type {
   TraitVectoriel,
 } from './vectoriel'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
-import { Tools, fermerPopoversAuGeste, togglePopover, type ShellHooks, type SelMode } from './tools'
+import { Tools, fermerPopoversAuGeste, onPopoverChange, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
   debutTrace,
@@ -398,6 +398,9 @@ import {
   chargerSelections,
   etatSelections,
   nombreSelections,
+  nomSelectionPris,
+  nomZoneNormalise,
+  nomZoneRetenu,
   noterRebasage,
   origineSelections,
   renommerSelection,
@@ -2807,6 +2810,39 @@ const NOM_FORME: Readonly<Record<string, string>> = {
  * pas la TDZ (leçon n°11, trois récidives).
  */
 const qsIndicEl = document.getElementById('qs-indic') as HTMLDivElement | null
+
+/**
+ * LA SUPPRESSION D'UNE ZONE NOMMÉE EST ARMÉE (A19, constat C1 de la revue de
+ * branche) — l'id de la zone dont le `×` attend sa confirmation, `null` quand
+ * aucune ne l'attend. Le motif EXACT de `src/reperes.ts` (`supprArme` /
+ * `supprTimer`), parce que supprimer une zone est aussi définitif que supprimer
+ * un repère : aucun pas d'historique, un `filter` puis le disque.
+ *
+ * Déclarés ICI, au-dessus de `tools.install`, comme `qsRotCran` et `qsIndicEl`
+ * juste au-dessus et pour la même raison : `rendreZones` est atteinte AU
+ * CHARGEMENT (elle le dit à son site), donc bien avant que le bas de module
+ * n'existe, et le typecheck ne voit pas la TDZ (leçon n°11, trois récidives).
+ */
+let zoneSupprArme: number | null = null
+let zoneSupprTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * DÉSARME, et c'est le SEUL écrivain de la remise à faux — la minuterie, le
+ * second clic, un clic sur une autre zone et CHAQUE remplacement du modèle
+ * passent par ici (leçon n°49 : un drapeau se démonte à toutes ses sorties, pas
+ * seulement à la sortie nominale).
+ *
+ * `redessiner = false` quand l'appelant redessine lui-même juste après : sans
+ * ce paramètre, désarmer puis armer reconstruirait la liste deux fois par clic.
+ * Copié de `desarmer` (`src/reperes.ts`), signature comprise.
+ */
+function desarmerSupprZone(redessiner = true): void {
+  if (zoneSupprTimer !== null) clearTimeout(zoneSupprTimer)
+  zoneSupprTimer = null
+  if (zoneSupprArme === null) return
+  zoneSupprArme = null
+  if (redessiner) rendreZones()
+}
 
 /**
  * LA FORME VIENT DE MORDRE, ET ON LE DIT (A11).
@@ -19160,6 +19196,10 @@ function appliquerBase(
    * dessin. Une méta absente vide la liste, et c'est ce qu'il faut à la bascule
    * de document.
    */
+  // Un `×` armé ne survit PAS au changement de document : les ids des zones
+  // repartent de 1, donc l'armement d'ici désignerait une zone du document
+  // suivant — un indicateur qui ment sur le geste destructeur (leçon n°49).
+  desarmerSupprZone(false)
   for (const a of chargerSelections(metasApi.selections)) console.warn(`[encre] zones : ${a}`)
   rendreZones()
   /**
@@ -20028,21 +20068,65 @@ function rendreZones(): void {
       e.preventDefault()
       if (gestureActive()) return
       const nom = window.prompt('Nouveau nom de la zone', z.nom)
-      if (nom === null || !renommerSelection(z.id, nom)) return
+      if (nom === null) return
+      // LE NOM TESTÉ EST CELUI QUI SERA NOMMÉ (constat 3 de la garde) : les deux
+      // refus ci-dessous citent la chaîne NORMALISÉE, celle que le modèle
+      // compare et stocke, jamais celle qui a été tapée — au-delà de 40
+      // caractères elles diffèrent, et un message qui cite un autre nom que
+      // celui qu'il a refusé est pire qu'un message muet.
+      const nomVoulu = nomZoneNormalise(nom)
+      // VIDER LE CHAMP N'EST PAS UN RENOMMAGE (constat 4 de la garde). Le modèle
+      // retombait sur le nom courant et rendait `true` : rien ne changeait et
+      // rien ne le disait — un no-op muet là où I5 vient d'installer un refus
+      // nommé juste à côté (leçon n°64).
+      if (nomVoulu === '') {
+        toast('Le nom est vide — la zone garde le sien')
+        return
+      }
+      // LE REFUS NOMME SA CAUSE (constat I5) : un nom déjà pris rendrait la
+      // désignation « la zone du toit » ambiguë, et un renommage muet est
+      // indiscernable d'une panne (leçon n°64).
+      if (nomSelectionPris(nomVoulu, z.id)) {
+        toast(`Une zone porte déjà le nom « ${nomVoulu} » — les noms de zones sont uniques`)
+        return
+      }
+      if (!renommerSelection(z.id, nomVoulu)) return
       enregistrerZones()
       rendreZones()
     })
+    /**
+     * SUPPRIMER EN DEUX TEMPS (constat C1) — le motif EXACT de `reperes.ts` :
+     * le premier clic ARME (le bouton devient `✓` et le dit), le second
+     * supprime, et la minuterie de 4 s désarme toute seule. Une zone n'a pas de
+     * pas d'historique : un clic de trop sur un `×` collé entre `nom · N` et
+     * `✎`, dans une rangée qui se replie, effaçait une donnée de l'utilisateur
+     * sans retour possible. La même garde couvre déjà les repères et « Jeter »
+     * de la Galerie ; c'est la seule qui manquait au geste de cette liste.
+     */
+    const arme = zoneSupprArme === z.id
     const x = document.createElement('button')
-    x.textContent = '×'
-    x.title = `Supprimer « ${z.nom} » — le dessin n'est pas touché`
+    x.textContent = arme ? '✓' : '×'
+    x.title = arme
+      ? `Un second clic supprime « ${z.nom} » — le dessin n'est pas touché`
+      : `Supprimer « ${z.nom} » — un second clic confirmera (le dessin n'est pas touché)`
+    if (arme) x.classList.add('arme')
     x.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
       if (gestureActive()) return
-      if (!supprimerSelection(z.id)) return
-      enregistrerZones()
+      if (zoneSupprArme === z.id) {
+        desarmerSupprZone(false)
+        if (!supprimerSelection(z.id)) return
+        enregistrerZones()
+        rendreZones()
+        toast(`Zone « ${z.nom} » supprimée`)
+        return
+      }
+      // Une seule zone armée à la fois : viser un autre `×` désarme le premier.
+      desarmerSupprZone(false)
+      zoneSupprArme = z.id
+      zoneSupprTimer = setTimeout(() => desarmerSupprZone(), 4000)
       rendreZones()
-      toast(`Zone « ${z.nom} » supprimée`)
     })
     hote.append(b, r, x)
   }
@@ -20053,6 +20137,36 @@ function rendreZones(): void {
   // `rendreZones` : aucune boucle.
   syncSelectionBar()
 }
+
+/**
+ * FERMER LE MENU DÉSARME LE `×` (constat 1 de la garde) — la sortie qui manquait
+ * à C1, et c'est le site que `src/reperes.ts:964-977` occupe déjà pour sa propre
+ * liste. Fermer un menu VAUT ANNULER : `syncSelectionBar` le referme dès qu'on
+ * change d'outil, qu'on bascule sous V ou que la sélection tombe, et Échap
+ * ferme tous les popovers. Sans ce site, on armait un `✓`, le menu se fermait,
+ * et le rouvrir dans les 4 s laissait UN clic supprimer la zone.
+ *
+ * ⚠️ SUR TOUT BASCULEMENT, ouverture comprise, et non sur la seule fermeture :
+ * `onPopoverChange` ne dit pas QUI a bougé, et un armement ne peut pas naître
+ * d'un basculement (il naît d'un clic DANS le menu déjà ouvert, qui ne touche
+ * aucun popover). Désarmer aux deux bords est donc sans effet de bord et couvre
+ * les chemins de fermeture qu'on ne connaît pas.
+ *
+ * ⚠️ LE COURT-CIRCUIT EST EN TÊTE, et il tient la décision écrite sur
+ * `rendreZones` (« pas à l'ouverture du menu ») : rien n'étant armé dans le cas
+ * courant, ce site coûte UNE lecture de variable par basculement de popover et
+ * NE REDESSINE PAS. La reconstruction n'a lieu que quand un `✓` était
+ * réellement affiché — c'est-à-dire quand le contenu a vraiment changé.
+ *
+ * Pas de boucle (leçon n°33) : `rendreZones` → `syncSelectionBar` peut appeler
+ * `togglePopover(null)`, qui re-notifie ici — mais `zoneSupprArme` vaut déjà
+ * `null` à ce moment, donc le second tour sort à la première ligne.
+ */
+onPopoverChange(() => {
+  if (zoneSupprArme === null) return
+  desarmerSupprZone(false)
+  rendreZones()
+})
 
 /**
  * ENREGISTRER LA SÉLECTION COURANTE COMME ZONE.
@@ -20077,6 +20191,15 @@ function enregistrerZone(): void {
   // Annulé : rien n'est écrit, et surtout pas une zone au nom d'usine que
   // personne n'a demandée.
   if (nom === null) return
+  // NOM UNIQUE (constat I5) — refus NOMMÉ avant tout travail : c'est par son
+  // nom qu'une zone se désigne, et deux « toit » rendraient la désignation
+  // ambiguë par construction. Le modèle refuse aussi de son côté ; ici on dit
+  // POURQUOI, ce que `null` ne peut pas faire.
+  const nomRetenu = nomZoneRetenu(nom)
+  if (nomSelectionPris(nomRetenu)) {
+    toast(`Une zone porte déjà le nom « ${nomRetenu} » — les noms de zones sont uniques`)
+    return
+  }
   const o = origineSelections()
   const z = ajouterSelection(nom, w, o.x, o.y)
   // LE REFUS NOMME SA CAUSE (constat 1 de la garde). Arrivé ici, `w` a au moins
@@ -21508,6 +21631,21 @@ function themeEnregistre(): string | null {
 function documentPourEncre(): EncreSource {
   const vivants = strokes.filter((s) => !s.deleted)
   vivants.sort((a, b) => a.order - b.order || a.id - b.id)
+  /**
+   * LES MÉTAS DE LA FAÇADE, DÉRIVÉES DE LA TABLE (`CLES_META_API`, constat I4)
+   * — la MÊME boucle que ses deux voisines (`viderDocument` et
+   * `remplacerDocument`), et non quatre lignes de plus à tenir d'accord. Elles
+   * partent avec le document parce qu'un `.encre` EST le document, pas seulement
+   * son encre : sans elles, exporter puis réimporter rendait les traits et
+   * perdait les noms qui les désignent (« agrandis maison/toit » ne trouvait
+   * plus rien), et les zones nommées avec eux.
+   *
+   * `?? null` fait que ce qui n'existe pas n'écrit PAS sa clef (`ecrireEncre`
+   * traite `null` comme `undefined`) : un document jamais piloté sort à l'octet
+   * près comme avant ce bloc.
+   */
+  const metasFichier: Partial<Record<CleMetaApi, unknown>> = {}
+  for (const cle of CLES_META_API) metasFichier[cle] = metasApi[cle] ?? null
   return {
     build: __ENCRE_BUILD__,
     /**
@@ -21554,23 +21692,8 @@ function documentPourEncre(): EncreSource {
      * lui, est déjà dans `strokes` (c'est toute la décision E).
      */
     texte: texteEnregistrement(),
-    /**
-     * LES TROIS MÉTAS DE LA FAÇADE — objets nommés, kit de style, prompt du
-     * canevas. `?? null` fait que ce qui n'existe pas n'écrit PAS sa clef : un
-     * document jamais piloté sort exactement comme avant ce bloc.
-     *
-     * ⚠️ ELLES PARTENT PARCE QU'UN `.encre` EST LE DOCUMENT, PAS SEULEMENT SON
-     * ENCRE. Sans elles, exporter puis réimporter rendait les traits et perdait
-     * les noms qui les désignent : « agrandis maison/toit » ne trouvait plus
-     * rien, et `fichiers.ts` promettait pourtant que le format natif les rend.
-     */
-    objets: metasApi.objets ?? null,
-    style: metasApi.style ?? null,
-    promptCanevas: metasApi.promptCanevas ?? null,
-    // La QUATRIÈME (A19) — les zones nommées partent avec le document pour la
-    // même raison que les trois autres : sans elles, exporter puis réimporter
-    // rendrait l'encre et perdrait ce qui la désigne.
-    selections: metasApi.selections ?? null,
+    // Les métas de la façade : assemblées au-dessus, par la table.
+    ...metasFichier,
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
@@ -21711,6 +21834,7 @@ function viderDocument(): number[] {
   // Le MODÈLE des zones se vide avec sa méta (A19) : les deux chemins de
   // remplacement le rechargent ensuite, mais entre les deux la liste ne doit
   // pas décrire le document qu'on vient de quitter.
+  desarmerSupprZone(false) // même raison qu'aux deux autres remplacements du modèle
   chargerSelections(null)
   rendreZones()
   return anciensIds
@@ -21872,6 +21996,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // LES ZONES DU FICHIER (A19), relues comme les repères juste au-dessus : leurs
   // avertissements entrent au BILAN D'IMPORT et non en console — ici, c'est un
   // fichier que l'utilisateur vient de choisir, il doit savoir ce qu'il a perdu.
+  desarmerSupprZone(false) // même raison qu'aux deux autres remplacements du modèle
   for (const a of chargerSelections(metasApi.selections)) doc.avertissements.push(`zones : ${a}`)
   rendreZones()
   const c = doc.manifeste.camera
@@ -25301,18 +25426,43 @@ const api = creerApi({
 
   lireMeta: (cle) => metasApi[cle] ?? null,
   /**
-   * ⚠️ CE QUE CETTE PORTE NE FAIT PAS ENCORE, POUR `selections` (constat 3 de
-   * la garde). Elle écrit la méta et le disque, et rien d'autre — elle ne
-   * rappelle NI `chargerSelections` NI `rendreZones`. Aucun appelant n'écrit
-   * `selections` aujourd'hui, donc rien n'est cassé ; mais le jour où le tas 3
-   * câblera l'écriture des zones par la façade, il DEVRA ajouter ces deux
-   * appels ici : sans eux, le modèle du module et la liste affichée resteraient
-   * sur l'ancienne valeur, et le prochain `enregistrerZones()` — un simple
-   * rebasage suffit — écraserait l'écriture de l'API par ce modèle périmé.
+   * ⚠️ `selections` A UN MODÈLE, PAS SEULEMENT UNE MÉTA (constat I6). Écrire la
+   * méta et le disque ne suffit pas : `src/selections.ts` tient la liste, et le
+   * prochain `enregistrerZones()` — un simple rebasage suffit — la réécrirait
+   * depuis ce modèle périmé, annulant en silence l'écriture de la façade. La
+   * porte RECHARGE donc le modèle et REDESSINE la liste, et elle est sûre avant
+   * de servir : aucun appelant n'écrit cette clef aujourd'hui, mais c'est la
+   * première que le tas 3 poussera.
+   *
+   * Relecture DÉFENSIVE, comme aux deux chemins de remplacement de document :
+   * une valeur mal formée rend des avertissements en console, jamais une
+   * exception — c'est le prix que `CleMetaApi` fait payer, et il se paie là.
+   * Le `×` armé d'une zone tombe avec le modèle qu'il visait (leçon n°49).
+   *
+   * ⚠️ ET LE DISQUE PORTE LE MODÈLE, PAS LE BRUT (constat 2 de la garde). Le
+   * `markMetaApi` du dessus range `v` tel quel, alors que `chargerSelections`
+   * peut en ÉCARTER des zones (contour illisible, référentiel illisible, nom en
+   * double) : sans le `enregistrerZones()` qui suit, le disque garderait des
+   * zones que le modèle a jetées, à re-jeter à chaque rechargement jusqu'au
+   * prochain enregistrement. Il RÉÉCRIT la clef depuis le modèle retenu — pas
+   * une seconde écriture concurrente, la même clef par le seul écrivain qui
+   * connaisse la liste.
+   *
+   * ⚠️ CE QU'ELLE NE REND PAS, ASSUMÉ : `ecrireMeta` rend `void`, donc un
+   * appelant dont des zones ont été écartées ne l'apprend pas — les
+   * avertissements partent en console, comme au chargement du disque. Le jour
+   * où le tas 3 voudra les remonter, c'est la signature de la façade
+   * (`src/api/hote.ts`) qu'il faudra changer, pas ce site.
    */
   ecrireMeta: (cle, v) => {
     metasApi[cle] = v
     persist.markMetaApi(cle, v)
+    if (cle === 'selections') {
+      desarmerSupprZone(false)
+      for (const a of chargerSelections(v)) console.warn(`[encre] zones : ${a}`)
+      rendreZones()
+      enregistrerZones()
+    }
   },
   jetonDocument: () => jetonDocument,
 

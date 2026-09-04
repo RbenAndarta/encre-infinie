@@ -1,5 +1,9 @@
 {
  "build": "df2618e",
+ "pilote": "eb0416b",
+ "piloteConfronte": "c04ea01",
+ "confronteSur": "f1d28f6",
+ "confronteLe": "2026-09-04T22:52:23.633407Z",
  "propre": true,
  "quand": "2026-09-04T15:48:00.021Z",
  "armee": {

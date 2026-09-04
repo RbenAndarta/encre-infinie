@@ -25,6 +25,8 @@
  *     fonction qu'il appelle (leçon n°93, motif de `banc-secours`).
  */
 
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
 
@@ -52,6 +54,49 @@ const PAS_RAPIDE = 1000 / 240 * 2.0
 /** Le plafond de `src/selections.ts` — recopié ici parce qu'un banc ne peut pas
  * importer un module TypeScript ; s'il change là-bas, ce cas-ci le dira. */
 const SOMMETS_MAX = 512
+
+/**
+ * L'INSTRUMENT DE LA PREUVE I4 — LA TABLE GOUVERNE-T-ELLE VRAIMENT ?
+ *
+ * Ce que le banc ne peut PAS faire : ajouter une cinquième clef à
+ * `CLES_META_API` et rejouer l'application, ce qui demanderait de recompiler
+ * pendant la mesure. Ce qu'il peut faire, et qui garde exactement la régression
+ * qu'on craint : vérifier qu'AUCUN des sites du chemin `.encre` ne RECOPIE la
+ * liste des clefs. Une clef recopiée quelque part, c'est un site que la table
+ * ne gouverne pas — c'est-à-dire le constat I4 exactement, et il ne se voit ni
+ * à `tsc` ni à l'écran (les six sites d'origine étaient tous verts).
+ *
+ * L'oracle : le nombre de fois où un nom de clef apparaît comme LITTÉRAL de
+ * code (`'objets'`, `"selections"`, `selections:` en tête de champ) dans les
+ * fichiers du chemin, commentaires et docstrings retirés. `src/metas.ts` est le
+ * seul à avoir le droit de les écrire — c'est sa raison d'être.
+ */
+/** Lit un fichier de `src/`, ou rend `null` s'il n'existe pas. Un banc joué
+ * contre un arbre où `src/metas.ts` n'existe pas encore doit le DIRE et
+ * continuer, pas mourir : c'est ce cas-là qui prouve le RED. */
+const lireSrc = (f) => {
+  try {
+    return readFileSync(fileURLToPath(new URL(`../src/${f}`, import.meta.url)), 'utf8')
+  } catch {
+    return null
+  }
+}
+/** Retire les commentaires (bloc et ligne) : un nom de clef cité dans une
+ * docstring n'est pas une énumération, et le confondre ferait rougir le banc
+ * pour de la prose. */
+const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+/** Combien de fois ce fichier ÉNUMÈRE les clefs de la table, en code. */
+const enumereLesClefs = (fichier, texte) => {
+  const code = sansCommentaires(texte)
+  const par = {}
+  let total = 0
+  for (const cle of ['objets', 'style', 'promptCanevas', 'selections']) {
+    const n = (code.match(new RegExp(`['"\`]${cle}['"\`]|\\b${cle}\\s*[?]?\\s*:`, 'g')) ?? []).length
+    if (n > 0) par[cle] = n
+    total += n
+  }
+  return { fichier, total, par }
+}
 
 /* ───────────────────────── géométrie des gestes ───────────────────────── */
 
@@ -137,6 +182,15 @@ const visibleReel = (page, sel) =>
     const el = document.querySelector(s)
     return el !== null && el.checkVisibility()
   }, sel)
+
+/** VIDE le bandeau avant de mesurer un refus : un toast précédent encore
+ * affiché ferait lire à `toastVu` le message d'un autre geste. On remet
+ * l'instrument à zéro, on ne l'aide pas à répondre. */
+const viderToast = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('toast')
+    if (el !== null) el.textContent = ''
+  })
 
 const toastVu = (page) =>
   page.evaluate(() => {
@@ -262,6 +316,39 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
       '0 zone',
       `${vide.length} zone(s)`,
       vide.length === 0,
+    )
+
+    /* ══ 1bis. I4 — LA TABLE GOUVERNE LE CHEMIN `.encre`, ET RIEN NE LA RECOPIE ══
+     * Les six sites du constat I4 étaient verts au typecheck comme à l'écran :
+     * la seule façon de garder cette classe-là est de compter les copies. */
+    const codeEncre = enumereLesClefs('encre.ts', lireSrc('encre.ts') ?? '')
+    const codePersist = enumereLesClefs('persist.ts', lireSrc('persist.ts') ?? '')
+    j.cas(
+      'I4 · `encre.ts` et `persist.ts` n’ÉNUMÈRENT plus une seule clef de méta : les deux `spread`, `CONNUS` et les deux interfaces dérivent tous de `CLES_META_API`',
+      '0 littéral de clef dans le code des deux fichiers',
+      `encre.ts ${codeEncre.total} ${JSON.stringify(codeEncre.par)} · persist.ts ${codePersist.total} ${JSON.stringify(codePersist.par)}`,
+      codeEncre.total === 0 && codePersist.total === 0,
+    )
+    const codeMain = enumereLesClefs('main.ts', lireSrc('main.ts') ?? '')
+    j.cas(
+      'I4 · `main.ts` ne nomme plus qu’UNE clef, et seulement là où le comportement est PROPRE à elle (`markMetaApi(\'selections\')` et la branche de rechargement d’`ecrireMeta`) — `documentPourEncre` et les deux remplacements bouclent sur la table',
+      'aucune mention d’`objets`, `style` ni `promptCanevas` · au plus 2 mentions de `selections`',
+      `${codeMain.total} littéral(aux) ${JSON.stringify(codeMain.par)}`,
+      codeMain.par.objets === undefined &&
+        codeMain.par.style === undefined &&
+        codeMain.par.promptCanevas === undefined &&
+        (codeMain.par.selections ?? 0) <= 2,
+    )
+    const texteMetas = lireSrc('metas.ts')
+    const codeMetas = enumereLesClefs('metas.ts', texteMetas ?? '')
+    j.cas(
+      'I4 · … et la table elle-même les porte TOUTES : c’est le seul fichier qui a le droit de les écrire, et une cinquième clef s’ajoute là et nulle part ailleurs',
+      'les 4 clefs, une fois chacune, dans `src/metas.ts`',
+      texteMetas === null
+        ? '`src/metas.ts` ABSENT — la table n’a pas été sortie'
+        : `${codeMetas.total} littéral(aux) ${JSON.stringify(codeMetas.par)}`,
+      codeMetas.total === 4 &&
+        ['objets', 'style', 'promptCanevas', 'selections'].every((c) => codeMetas.par[c] === 1),
     )
 
     /* ══ 2. MESURE — combien de sommets fait un lasso à main levée ? ══
@@ -483,7 +570,12 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
     // On retire « dense » : les blocs suivants comptent sur une liste à une
     // seule zone, et un banc qui laisse son montage à moitié défait mesure
     // autre chose que ce qu'il annonce.
+    // DEUX clics depuis le constat C1 : le premier ARME, le second supprime.
+    // C'est ici que la correction s'est fait voir la première fois — ce
+    // démontage est resté à un clic et toute la suite du banc a rougi.
     await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(3)')
+    await frame(page, 2)
     await page.click('#sel-zones button:nth-child(3)')
     await frame(page, 2)
     const apresRetraitDense = await zones(page)
@@ -596,13 +688,129 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
         apresRenom[0].nom === 'essai bis' &&
         (domRenom ?? []).some((t) => t.startsWith('essai bis ·')),
     )
+    /* ══ 7bis. I5 — LES NOMS DE ZONES SONT UNIQUES, ET LE REFUS LE DIT ══
+     * C'est par son nom qu'une zone se désigne (« la zone du toit ») : deux
+     * « toit » rendraient la désignation ambiguë par construction. Les deux
+     * portes d'entrée du nom sont mesurées, par leurs VRAIS boutons. */
+    await repondrePrompt(page, 'toit')
+    await viderToast(page)
+    await ouvrirPlus(page)
+    await page.click('#btn-sel-zone')
+    await frame(page, 3)
+    const apresDoublon = await zones(page)
+    const toastDoublon = await toastVu(page)
+    j.cas(
+      'unicité · enregistrer une zone sous un nom DÉJÀ PRIS est refusé, et le refus NOMME sa cause',
+      '2 zones (rien d’ajouté) · le toast dit « porte déjà le nom »',
+      `${JSON.stringify(apresDoublon.map((z) => z.nom))} · toast « ${toastDoublon} »`,
+      apresDoublon.length === 2 && toastDoublon.includes('porte déjà le nom') && toastDoublon.includes('toit'),
+    )
+    await repondrePrompt(page, 'toit')
+    await viderToast(page)
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(2)')
+    await frame(page, 2)
+    const apresRenomDoublon = await zones(page)
+    const toastRenomDoublon = await toastVu(page)
+    j.cas(
+      'unicité · renommer une zone vers un nom DÉJÀ PRIS est refusé de la même façon — l’ancien nom est gardé',
+      '« essai bis » toujours là · toast « porte déjà le nom »',
+      `${JSON.stringify(apresRenomDoublon.map((z) => z.nom))} · toast « ${toastRenomDoublon} »`,
+      apresRenomDoublon.length === 2 &&
+        apresRenomDoublon.some((z) => z.nom === 'essai bis') &&
+        apresRenomDoublon.filter((z) => z.nom === 'toit').length === 1 &&
+        toastRenomDoublon.includes('porte déjà le nom'),
+    )
+
+    /* ══ 7quater. LE REFUS NOMME LA CHAÎNE QU'IL A TESTÉE (garde, constat 3) ══
+     * Le modèle compare et stocke le nom NORMALISÉ (trimé, coupé à 40). Un
+     * message qui cite le nom TAPÉ diverge du nom refusé dès 41 caractères —
+     * et un refus qui nomme autre chose que ce qu'il a refusé est pire qu'un
+     * refus muet. On mesure la divergence, pas la politesse du message. */
+    const NOM_LONG = 'toiture du hangar principal côté jardin — aile est' // 50 caractères
+    /* La règle de `texte` (`src/selections.ts`), recopiée ici parce qu'un banc
+       ne peut pas importer un module TypeScript — comme `SOMMETS_MAX` plus
+       haut. Le second `trim()` est le correctif d'idempotence : si la règle
+       change là-bas, ce cas-ci le dira. */
+    const NOM_LONG_40 = NOM_LONG.trim().slice(0, 40).trim()
+    await repondrePrompt(page, NOM_LONG)
+    await viderToast(page)
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(2)')
+    await frame(page, 2)
+    const apresLong = await zones(page)
+    j.cas(
+      'normalisation · un nom de 50 caractères est COUPÉ à 40 dans le modèle (la borne existe, et elle mord)',
+      `le nom retenu est « ${NOM_LONG_40} » (${NOM_LONG_40.length} caractères, coupé puis retrimé)`,
+      `${JSON.stringify(apresLong.map((z) => z.nom))} · ${apresLong[0]?.nom.length} caractère(s)`,
+      apresLong.length === 2 && apresLong[0].nom === NOM_LONG_40,
+    )
+    await repondrePrompt(page, NOM_LONG)
+    await viderToast(page)
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(5)')
+    await frame(page, 2)
+    const toastLong = await toastVu(page)
+    const apresRefusLong = await zones(page)
+    j.cas(
+      'refus · le doublon cite le nom NORMALISÉ (celui qui a collisionné), jamais les 50 caractères tapés',
+      `le toast contient « …${NOM_LONG_40.slice(-12)} » et PAS la chaîne de 50`,
+      `toast « ${toastLong} »`,
+      toastLong.includes(NOM_LONG_40) && !toastLong.includes(NOM_LONG) && apresRefusLong.some((z) => z.nom === 'toit'),
+    )
+    /* ══ 7quinquies. VIDER LE CHAMP N'EST PAS UN RENOMMAGE (garde, constat 4) ══ */
+    await repondrePrompt(page, '   ')
+    await viderToast(page)
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(2)')
+    await frame(page, 2)
+    const toastVide = await toastVu(page)
+    const apresVide = await zones(page)
+    j.cas(
+      'refus · renommer vers un nom VIDE est refusé EN LE DISANT — pas un no-op muet',
+      'un toast qui dit « nom est vide » · la zone garde son nom',
+      `toast « ${toastVide} » · ${JSON.stringify(apresVide.map((z) => z.nom))}`,
+      toastVide.includes('nom est vide') && apresVide[0]?.nom === apresLong[0]?.nom,
+    )
+    // Remontage : « essai bis » revient, les cas suivants comptent dessus.
+    await repondrePrompt(page, 'essai bis')
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(2)')
+    await frame(page, 2)
+    const remisNom = await zones(page)
+    j.cas(
+      'remontage · la zone reprend le nom « essai bis » (sans quoi les cas suivants mesureraient une autre liste)',
+      '["essai bis","toit"]',
+      JSON.stringify(remisNom.map((z) => z.nom)),
+      remisNom.length === 2 && remisNom[0].nom === 'essai bis' && remisNom[1].nom === 'toit',
+    )
+
+    /* ══ 7ter. C1 — SUPPRIMER UNE ZONE SE FAIT EN DEUX TEMPS ARMÉS ══
+     * Une zone n'a AUCUN pas d'historique : un clic de trop sur un `×` collé
+     * entre `nom · N` et `✎` effaçait définitivement une donnée de
+     * l'utilisateur. Le motif est celui des repères et de « Jeter ». */
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(3)')
+    await frame(page, 2)
+    const apresPremierClic = await zones(page)
+    const domArme = await rangees(page)
+    const marqueArmee = await page.evaluate(() => {
+      const el = document.getElementById('sel-zones')
+      return el === null ? null : el.querySelectorAll('button.arme').length
+    })
+    j.cas(
+      'supprimer · UN clic ne supprime PAS : il ARME, et le bouton le dit (`✓`, classe `arme`)',
+      '2 zones intactes · 1 bouton armé · un `✓` au DOM',
+      `${JSON.stringify(apresPremierClic.map((z) => z.nom))} · ${marqueArmee} armé(s) · DOM ${JSON.stringify(domArme)}`,
+      apresPremierClic.length === 2 && marqueArmee === 1 && (domArme ?? []).includes('✓'),
+    )
     await page.click('#sel-zones button:nth-child(3)')
     await frame(page, 2)
     const apresSuppr = await zones(page)
     const domSuppr = await rangees(page)
     const traitsApresSuppr = await traitsVivants(page)
     j.cas(
-      'supprimer · le × retire CETTE zone de la liste et de l’écran, laisse l’autre, et ne touche PAS au dessin',
+      'supprimer · le SECOND clic retire CETTE zone de la liste et de l’écran, laisse l’autre, et ne touche PAS au dessin',
       '1 zone « toit » · 3 boutons au DOM · 4 traits intacts',
       `${JSON.stringify(apresSuppr.map((z) => z.nom))} · ${JSON.stringify(domSuppr)} · ${traitsApresSuppr.length} trait(s)`,
       apresSuppr.length === 1 &&
@@ -610,6 +818,69 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
         (domSuppr ?? []).length === 3 &&
         traitsApresSuppr.length === 4,
     )
+    /* Le DÉSARMEMENT AUTOMATIQUE, mesuré en millisecondes RÉELLES : la
+     * minuterie court sur `setTimeout`, et l'avancer d'un rendu ne prouverait
+     * rien (leçon n°47, la mesure d'un délai attend le délai). */
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(3)')
+    await frame(page, 2)
+    const armeAvantAttente = await page.evaluate(
+      () => document.getElementById('sel-zones')?.querySelectorAll('button.arme').length ?? -1,
+    )
+    await page.waitForTimeout(4400)
+    await frame(page, 2)
+    const armeApresAttente = await page.evaluate(
+      () => document.getElementById('sel-zones')?.querySelectorAll('button.arme').length ?? -1,
+    )
+    const zonesApresAttente = await zones(page)
+    j.cas(
+      'supprimer · l’armement se DÉSARME tout seul après 4 s, et la zone est toujours là (un armement qui survit est un piège qui attend)',
+      'armé 1 → 0 après l’attente · 1 zone toujours présente',
+      `armé ${armeAvantAttente} → ${armeApresAttente} · ${zonesApresAttente.length} zone(s)`,
+      armeAvantAttente === 1 && armeApresAttente === 0 && zonesApresAttente.length === 1,
+    )
+
+    /* ══ 7sexies. FERMER LE MENU DÉSARME (garde, constat 1) ══
+     * Fermer un menu VAUT ANNULER. `syncSelectionBar` le referme dès qu'on
+     * change d'outil et Échap ferme tous les popovers : sans cette sortie, on
+     * armait un `✓`, le menu se fermait, et le rouvrir dans les 4 s laissait UN
+     * clic supprimer la zone. Les gestes sont ceux de Reda — on clique le vrai
+     * bouton du menu, on ne bascule pas un booléen. */
+    const armes = (page) =>
+      page.evaluate(() => document.getElementById('sel-zones')?.querySelectorAll('button.arme').length ?? -1)
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(3)')
+    await frame(page, 2)
+    const armeAvantFermeture = await armes(page)
+    await page.click('#btn-sel-plus') // ferme
+    await page.waitForTimeout(160)
+    await page.click('#btn-sel-plus') // rouvre
+    await page.waitForTimeout(160)
+    await frame(page, 2)
+    const armeApresReouverture = await armes(page)
+    const domApresReouverture = await rangees(page)
+    j.cas(
+      'désarmement · fermer PUIS rouvrir le menu remet le `×` à zéro (fermer vaut annuler — le motif de `reperes.ts`)',
+      'armé 1 avant la fermeture → 0 à la réouverture · plus aucun `✓` au DOM',
+      `armé ${armeAvantFermeture} → ${armeApresReouverture} · DOM ${JSON.stringify(domApresReouverture)}`,
+      armeAvantFermeture === 1 && armeApresReouverture === 0 && !(domApresReouverture ?? []).includes('✓'),
+    )
+    await page.click('#sel-zones button:nth-child(3)')
+    await frame(page, 2)
+    const zonesApresClicPostReouverture = await zones(page)
+    j.cas(
+      'désarmement · … et le premier clic d’APRÈS ne supprime donc pas : il ré-arme, la zone est intacte',
+      '1 zone toujours là · 1 bouton armé',
+      `${JSON.stringify(zonesApresClicPostReouverture.map((z) => z.nom))} · ${await armes(page)} armé(s)`,
+      zonesApresClicPostReouverture.length === 1 && (await armes(page)) === 1,
+    )
+    // Démontage : on referme/rouvre pour désarmer, les cas suivants comptent
+    // sur une liste au repos.
+    await page.click('#btn-sel-plus')
+    await page.waitForTimeout(160)
+    await page.click('#btn-sel-plus')
+    await page.waitForTimeout(160)
+    await frame(page, 2)
 
     /* ══ 8. ZONES SEULES — la liste s'atteint SANS sélection (ruling B) ══
      * C'est le besoin premier : rappeler une zone arrive précisément quand rien
@@ -823,7 +1094,7 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
       )
     }
 
-    /* ══ 11. RELECTURE DÉFENSIVE — cinq régimes, aucun ne jette ══ */
+    /* ══ 11. RELECTURE DÉFENSIVE — six régimes, aucun ne jette ══ */
     const bonne = (extra = {}) => ({
       id: 1,
       nom: 'toit',
@@ -835,38 +1106,59 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
     })
     const r1 = await relireMeta(page, ecr.base, undefined)
     j.cas(
-      'défensif 1/5 · méta ABSENTE : liste vide, aucun avertissement, aucune exception',
+      'défensif 1/6 · méta ABSENTE : liste vide, aucun avertissement, aucune exception',
       '0 zone · 0 avertissement',
       `${r1.zones.length} zone(s) · ${r1.av.length} avertissement(s)`,
       r1.zones.length === 0 && r1.av.length === 0,
     )
     const r2 = await relireMeta(page, ecr.base, { nextId: 3, origineX: 0, origineY: 0, selections: [bonne(), { id: 2, nom: 'tronquée' }] })
     j.cas(
-      'défensif 2/5 · entrée TRONQUÉE (aucun contour) : nommée et écartée, la bonne survit',
+      'défensif 2/6 · entrée TRONQUÉE (aucun contour) : nommée et écartée, la bonne survit',
       '1 zone retenue · 1 avertissement nommant le contour',
       `${r2.zones.length} zone(s) · ${JSON.stringify(r2.av)}`,
       r2.zones.length === 1 && r2.av.length === 1 && r2.av[0].includes('contour illisible'),
     )
     const r3 = await relireMeta(page, ecr.base, { selections: [bonne({ id: 2, nom: 'impaire', poly: [0, 0, 10, 0, 10] }), bonne()] })
     j.cas(
-      'défensif 3/5 · contour à nombre IMPAIR de coordonnées : écarté en le disant, la bonne survit',
+      'défensif 3/6 · contour à nombre IMPAIR de coordonnées : écarté en le disant, la bonne survit',
       '1 zone retenue · avertissement « nombre impair »',
       `${r3.zones.length} zone(s) · ${JSON.stringify(r3.av)}`,
       r3.zones.length === 1 && r3.av.some((a) => a.includes('nombre impair')),
     )
     const r4 = await relireMeta(page, ecr.base, { selections: [bonne({ nom: '' })] })
     j.cas(
-      'défensif 4/5 · nom VIDE : la zone est gardée sous un nom d’usine, et l’avertissement le dit',
+      'défensif 4/6 · nom VIDE : la zone est gardée sous un nom d’usine, et l’avertissement le dit',
       '1 zone nommée · avertissement « nom vide »',
       `${JSON.stringify(r4.zones.map((z) => z.nom))} · ${JSON.stringify(r4.av)}`,
       r4.zones.length === 1 && r4.zones[0].nom.length > 0 && r4.av.some((a) => a.includes('nom vide')),
     )
     const r5 = await relireMeta(page, ecr.base, { selections: [bonne({ couleurDeZone: '#f00' })] })
     j.cas(
-      'défensif 5/5 · entrée d’une version FUTURE (champ inconnu) : gardée, le champ est nommé et ignoré',
+      'défensif 5/6 · entrée d’une version FUTURE (champ inconnu) : gardée, le champ est nommé et ignoré',
       '1 zone gardée · avertissement « champ inconnu »',
       `${r5.zones.length} zone(s) · ${JSON.stringify(r5.av)}`,
       r5.zones.length === 1 && r5.av.some((a) => a.includes('champ inconnu') && a.includes('couleurDeZone')),
+    )
+
+    /**
+     * DOUBLONS VENUS DU DISQUE (constat I5) — le refus des commandes ne suffit
+     * pas : la méta est écrivable par la façade et par un `.encre` d'une autre
+     * version, donc deux « toit » peuvent arriver sans être jamais passés par
+     * un bouton. La relecture garde la PLUS RÉCENTE (`cree`) et le DIT.
+     */
+    const r6 = await relireMeta(page, ecr.base, {
+      nextId: 4,
+      origineX: 0,
+      origineY: 0,
+      selections: [bonne({ id: 3, cree: 300 }), bonne({ id: 2, cree: 900 }), bonne({ id: 1, cree: 100 })],
+    })
+    j.cas(
+      'défensif 6/6 · trois zones au MÊME nom : une seule survit, la plus RÉCENTE (`cree`), et chaque écartée est nommée',
+      '1 zone · id 2 (cree 900) · 2 avertissements « nom en double »',
+      `${r6.zones.length} zone(s) · ids [${r6.zones.map((z) => z.id).join(', ')}] · ${JSON.stringify(r6.av)}`,
+      r6.zones.length === 1 &&
+        r6.zones[0].id === 2 &&
+        r6.av.filter((a) => a.includes('nom en double')).length === 2,
     )
 
     /* ══ 12. CONTRE-PREUVES — l’instrument sait encore dire non ══ */
@@ -931,6 +1223,36 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
       `pire cas mesuré ≥ 10 × ${SOMMETS_MAX}`,
       `pire cas ${pire}`,
       pire >= SOMMETS_MAX * 10,
+      { contrePreuve: true },
+    )
+
+    j.cas(
+      'contre-preuve n°10 · « un seul clic sur le × supprime » doit tomber (constat C1)',
+      'la liste a perdu une zone dès le PREMIER clic',
+      `${apresPremierClic.length} zone(s) après le 1er clic, ${apresSuppr.length} après le 2e`,
+      apresPremierClic.length === apresSuppr.length,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°11 · « deux zones peuvent porter le même nom » doit tomber (constat I5)',
+      'deux zones « toit » coexistent après le refus',
+      `${apresDoublon.filter((z) => z.nom === 'toit').length} zone(s) nommée(s) « toit »`,
+      apresDoublon.filter((z) => z.nom === 'toit').length >= 2,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°12 · le compteur d’énumérations doit REFUSER un fichier qui recopie les clefs (sans quoi le vert d’I4 serait vrai de n’importe quoi)',
+      'un code qui énumère les quatre clefs passe pour « dérivé »',
+      `témoin synthétique : ${enumereLesClefs('témoin', "const x = { objets: 1, style: 2, promptCanevas: 3, selections: 4 }").total} littéral(aux)`,
+      enumereLesClefs('témoin', "const x = { objets: 1, style: 2, promptCanevas: 3, selections: 4 }").total === 0,
+      { contrePreuve: true },
+    )
+
+    j.cas(
+      'contre-preuve n°13 · « fermer le menu laisse le `×` armé » doit tomber (garde, constat 1)',
+      'un bouton encore armé après la réouverture',
+      `armé ${armeAvantFermeture} avant la fermeture, ${armeApresReouverture} après la réouverture`,
+      armeApresReouverture === 1,
       { contrePreuve: true },
     )
 

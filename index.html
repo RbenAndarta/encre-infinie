@@ -2635,6 +2635,14 @@
       #sel-zones:empty {
         display: none;
       }
+      /* SUPPRESSION ARMÉE (constat C1) : le `×` d'une zone passe à `✓` et prend
+         la couleur de danger, exactement comme celui d'un repère
+         (`#reperes .rep-actions button.arme`). Une seule signalétique pour un
+         seul geste — un second rouge dirait qu'il s'agit d'autre chose. */
+      #sel-zones button.arme {
+        border-color: var(--arme-bord);
+        color: var(--arme-texte);
+      }
       /* RÉGIME « ZONES SEULES » (ruling B) : outil de sélection, RIEN de
          sélectionné, au moins une zone. `#sel-actions` revient — mais un seul
          de ses boutons, et le menu ne montre que la liste : « Enregistrer »
@@ -5574,6 +5582,10 @@
               sortir)</dd>
             <dt>⇧ tenu au posé</dt>
             <dd>Ce trait-là est une droite, sans armer le mode</dd>
+            <dt>⇧ pendant l'édition d'une forme cristallisée</dt>
+            <dd>Une ligne : crans de 15° · les autres formes : tourner</dd>
+            <dt>⌥ pendant l'édition d'une forme cristallisée</dt>
+            <dd>Cercle parfait (ellipse) · carré (rectangle)</dd>
             <dt>Échap</dt>
             <dd>Pendant un trait : annuler le trait — forme QuickShape
               comprise, c'est ainsi qu'on refuse une forme qui vient de

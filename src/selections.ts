@@ -194,6 +194,54 @@ export function selectionParId(id: number): Readonly<SelectionNommee> | null {
 }
 
 /**
+ * LE NOM EST-IL DÉJÀ PRIS ? (constat I5)
+ *
+ * ⚠️ IL EXISTE PARCE QU'UNE ZONE SE DÉSIGNE PAR SON NOM. C'est la raison d'être
+ * d'A19 (« la zone du toit »), et le mécanisme frère — les objets nommés de
+ * `src/api/objets.ts` — est indexé par nom pour exactement cette raison. Deux
+ * zones « toit » rendraient la désignation ambiguë par construction, et
+ * l'ambiguïté se paierait chez celui qui désigne, pas ici.
+ *
+ * Comparaison sur le nom NORMALISÉ (`texte` : trimé, coupé à `NOM_MAX`), et
+ * SENSIBLE À LA CASSE comme `parNomMap` : « Toit » et « toit » sont deux noms,
+ * et rabattre la casse ici ferait de ce module le seul du dépôt à en décider.
+ *
+ * `saufId` exclut la zone qu'on renomme : sans lui, renommer « toit » en
+ * « toit » se refuserait lui-même.
+ */
+export function nomSelectionPris(nom: string, saufId?: number): boolean {
+  const n = texte(nom, '')
+  if (n === '') return false
+  return selections.some((s) => s.id !== saufId && s.nom === n)
+}
+
+/**
+ * LE NOM NORMALISÉ, tel que ce module le COMPARE et le STOCKE : trimé, coupé à
+ * `NOM_MAX`. `''` quand il ne reste rien (constats 3 et 4 de la garde).
+ *
+ * ⚠️ IL EXISTE POUR QUE LE REFUS NOMME LA CHAÎNE QUI A COLLISIONNÉ, et pas celle
+ * qui a été tapée : au-delà de 40 caractères les deux diffèrent, et un message
+ * qui cite un autre nom que celui qu'il a testé est pire qu'un message muet.
+ * L'hôte s'en sert pour son toast, ce module pour sa comparaison — une seule
+ * règle, deux consommateurs (leçon n°66).
+ */
+export function nomZoneNormalise(nom: string): string {
+  return texte(nom, '')
+}
+
+/**
+ * LE NOM QUE LE MODÈLE RETIENDRA, tel quel — un seul producteur de cette règle
+ * (leçon n°66). Un champ laissé vide retombe sur le nom d'usine, et c'est CE
+ * nom-là qui doit être libre : sans lui, l'hôte testerait « » (jamais pris),
+ * `ajouterSelection` refuserait sur le nom d'usine déjà pris, et l'utilisateur
+ * lirait le motif d'un AUTRE refus. Recopier la règle chez l'hôte l'aurait fait
+ * diverger au premier changement de libellé.
+ */
+export function nomZoneRetenu(nom: string): string {
+  return texte(nom, `Zone ${selections.length + 1}`)
+}
+
+/**
  * COMBIEN DE ZONES, sans rien copier. `syncSelectionBar` a besoin de savoir s'il
  * en existe au moins une, et elle est appelée à chaque changement de sélection
  * ou d'outil : lui faire cloner tous les polygones pour lire une longueur
@@ -246,8 +294,19 @@ export function noterRebasage(dx: number, dy: number): boolean {
 
 const nombre = (v: unknown, defaut: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : defaut
+/**
+ * LE NORMALISEUR DE NOM, ET IL EST IDEMPOTENT — le second `trim()` est là pour
+ * ça, et il a été trouvé au banc.
+ *
+ * Sans lui, un nom de plus de `NOM_MAX` dont la coupe tombe sur une ESPACE
+ * gardait cette espace : `texte(x)` rendait 40 caractères, `texte(texte(x))` en
+ * rendait 39. Or l'hôte teste la collision sur le nom normalisé et le modèle le
+ * re-normalise en le stockant — le nom REFUSÉ n'était donc pas le nom STOCKÉ,
+ * exactement le désaccord que le constat 3 de la garde demandait de fermer.
+ * `texte(texte(x)) === texte(x)` pour toute entrée, désormais.
+ */
 const texte = (v: unknown, defaut: string): string =>
-  typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, NOM_MAX) : defaut
+  typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, NOM_MAX).trim() : defaut
 
 /** Les champs qu'une zone porte AUJOURD'HUI. Tout le reste vient d'une version
  * future : on le NOMME et on garde l'entrée (leçon n°80 — une clef inconnue
@@ -339,6 +398,33 @@ export function chargerSelections(brut: unknown): string[] {
     selections.push({ id, nom, poly: rogne, origineX: ox, origineY: oy, cree: nombre(z.cree, 0) })
     if (id >= nextId) nextId = id + 1
   }
+  /**
+   * DÉDOUBLONNAGE À LA RELECTURE (constat I5) — et il garde la PLUS RÉCENTE.
+   *
+   * Le refus d'`ajouterSelection` ne suffit pas : la méta est écrivable par la
+   * façade et par un `.encre` d'une autre version, donc deux « toit » peuvent
+   * arriver du disque sans être jamais passés par une commande. Les écarter en
+   * silence serait une donnée perdue sans que rien le dise (leçon n°64) : on
+   * NOMME chaque zone écartée.
+   *
+   * `cree` fait foi, pas l'ordre de la liste : c'est le seul champ qui date la
+   * zone, et l'ordre du disque n'est qu'un reflet de l'ordre d'insertion. À
+   * `cree` égal, la première rencontrée gagne — la liste est écrite en tête
+   * (`unshift`), donc c'est déjà la plus récente. L'ordre relatif des zones
+   * GARDÉES ne bouge pas : un `filter`, jamais un tri.
+   */
+  const parNom = new Map<string, SelectionNommee>()
+  for (const z of selections) {
+    const p = parNom.get(z.nom)
+    if (p === undefined || z.cree > p.cree) parNom.set(z.nom, z)
+  }
+  if (parNom.size < selections.length) {
+    const gardees = new Set(parNom.values())
+    for (const z of selections) {
+      if (!gardees.has(z)) av.push(`zone « ${z.nom} » : nom en double — seule la plus récente est gardée`)
+    }
+    selections = selections.filter((z) => gardees.has(z))
+  }
   const n = nombre(o.nextId, 0)
   if (Number.isInteger(n) && n > nextId) nextId = n
   return av
@@ -351,9 +437,10 @@ export function chargerSelections(brut: unknown): string[] {
  * `selLassoWorld`, que le prochain lasso remplace — garder la référence ferait
  * d'une zone enregistrée le reflet de la sélection courante.
  *
- * `null` quand il n'y a pas de polygone à enregistrer (moins de trois sommets,
- * ou un tableau de longueur impaire) : c'est l'hôte qui le DIT à l'utilisateur,
- * ce module ne parle pas à l'écran.
+ * `null` quand il n'y a rien à enregistrer — pas de polygone (moins de trois
+ * sommets, ou un tableau de longueur impaire), contour irréductible sous le
+ * plafond, ou NOM DÉJÀ PRIS (constat I5) : c'est l'hôte qui le DIT à
+ * l'utilisateur, ce module ne parle pas à l'écran.
  *
  * `ox, oy` viennent de l'hôte (`origineSelections()`) : le référentiel dans
  * lequel `poly` est écrit. Ils sont recopiés tels quels — ce module ne devine
@@ -361,6 +448,13 @@ export function chargerSelections(brut: unknown): string[] {
  */
 export function ajouterSelection(nom: string, poly: number[], ox: number, oy: number): SelectionNommee | null {
   if (poly.length < 6 || poly.length % 2 !== 0) return null
+  // NOM DÉJÀ PRIS : refus (constat I5), sur le nom RETENU et pas sur celui qui
+  // a été tapé — un champ vide retombe sur l'usine, et c'est ce nom-là qui
+  // entre dans la liste. L'hôte teste le même avant d'appeler, pour nommer le
+  // motif ; ce refus-ci est la garde du modèle, celle qui vaut aussi pour un
+  // appelant futur qui aurait oublié de demander.
+  const nomRetenu = nomZoneRetenu(nom)
+  if (nomSelectionPris(nomRetenu)) return null
   // Le plafond MORD avant l'enregistrement : un contour qu'il faudrait réduire
   // à moins de trois sommets est refusé, `nextId` n'est pas consommé, et rien
   // n'entre dans la liste (constat 1 de la garde).
@@ -368,7 +462,7 @@ export function ajouterSelection(nom: string, poly: number[], ox: number, oy: nu
   if (rogne === null) return null
   const z: SelectionNommee = {
     id: nextId++,
-    nom: texte(nom, `Zone ${selections.length + 1}`),
+    nom: nomRetenu,
     poly: rogne,
     origineX: ox,
     origineY: oy,
@@ -386,9 +480,14 @@ export function supprimerSelection(id: number): boolean {
   return selections.length !== n
 }
 
+/** Rend `false` quand la zone n'existe pas OU quand une AUTRE porte déjà ce nom
+ * (constat I5) — l'hôte distingue les deux par `nomSelectionPris` et nomme le
+ * motif. Le nom courant est toujours accepté : renommer « toit » en « toit »
+ * n'est pas un doublon. */
 export function renommerSelection(id: number, nom: string): boolean {
   const z = selections.find((s) => s.id === id)
   if (z === undefined) return false
+  if (nomSelectionPris(nom, id)) return false
   z.nom = texte(nom, z.nom)
   return true
 }
