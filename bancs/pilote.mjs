@@ -116,6 +116,18 @@ export async function choisirOutil(page, nom) {
   } else {
     await page.click(o.bouton)
     await page.waitForTimeout(120)
+    /**
+     * UN SECOND TAP SUR UN OUTIL DÉJÀ ACTIF OUVRE SON POPOVER (`tools.ts`, geste
+     * Procreate), et depuis le constat n°32 (d664bf5) le premier geste sur le
+     * canvas est DÉPENSÉ à le refermer sans dessiner : un banc qui rappelle
+     * `choisirOutil` sur l'outil courant mesurait alors un geste qui n'a pas eu
+     * lieu (banc:gomme-destructive, 2 faux KO pendant deux jours — bissection du
+     * 04/09). On referme ici ce que le tap vient d'ouvrir.
+     */
+    if (await visible(page, '#brosses')) {
+      await page.click(o.bouton)
+      await page.waitForTimeout(120)
+    }
   }
   await frame(page, 2)
   return page.evaluate(() => window.__encre.tools.tool)
