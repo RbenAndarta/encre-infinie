@@ -1,5 +1,32 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-04 (13:15) — ÉTAT DU RUN : SOUS-PROJET 1 (API) CLOS EN 4683067, TAS 2 « UX DES OUTILS » DÉMARRE PAR SDD, MCP PLANIFIÉ
+>
+> **Sous-projet 1 (API interne) : CLOS.** Revue finale de branche (Opus) →
+> vague unique de correctifs (I1-I7, M1-M8, L27) → garde bloquante (1 défaut
+> réel attrapé : l'arc adaptatif sans plafond) → correctifs → re-garde RAS →
+> commit **4683067** → re-revue scopée (Sonnet) PROPRE. `main` intact. banc:api
+> 281 OK · 0 KO · 100 CP + 24 OK · 0 KO ; gzip **357,88 ko** = référence du tas 2
+> (plafond 365,88). Registre complet : `.superpowers/sdd/2026-09-02-api-interne/
+> progress.md` (bloc « SOUS-PROJET 1 CLOS » + signaux pour le gate). Leçons
+> 143-144 (un cas de banc destructeur se place EN DERNIER ; un long banc écrit
+> en direct, `ENCRE_LIVE=1`). La session du matin a été COUPÉE à 08:41 en plein
+> correctif : tout a été repris depuis l'arbre, sans perte.
+> **Tas 2 (UX outils)** : `docs/superpowers/plans/2026-09-04-tas2-ux-outils.md`,
+> 12 tâches (A7, A6, A15, A11, A12, A20, A27a/b, A18, A19, A8a/b), registre
+> `.superpowers/sdd/2026-09-04-tas2-ux-outils/progress.md` (15 rulings, briefs
+> 1-2 extraits) — EN COURS par `superpowers:subagent-driven-development`,
+> même régime (implémenteur Opus → garde Opus bloquante → banc sur 5174 → un
+> commit → revue Opus → re-revue Sonnet).
+> **MCP** : plan écrit, amendé (14 rulings) et committé (6788b05) :
+> `docs/superpowers/plans/2026-09-04-mcp.md`, registre `.superpowers/sdd/
+> 2026-09-04-mcp/` — démarre APRÈS le tas 2.
+> Pièges de banc : Vite sur **5174** à lancer soi-même (`npx vite --port 5174
+> --strictPort`), Chromium ne démarre pas sous le bac à sable, un banc de 280
+> cas prend 12-15 min, tuer les Chrome résiduels d'un run tué (sinon
+> GL_OUT_OF_MEMORY). Reprise après /clear : « Reprends le run autonome du
+> chantier IA — registre `.superpowers/sdd/2026-09-04-tas2-ux-outils/progress.md` ».
+
 > # 🟣 2026-09-04 (~06:00) — ÉTAT DU RUN : API T1→T10 CODÉES, REVUE FINALE EN COURS, TAS 2 ET MCP PLANIFIÉS
 >
 > **Sous-projet 1 (API interne) : les dix tâches sont committées** sur
