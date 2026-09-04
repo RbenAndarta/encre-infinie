@@ -1,5 +1,21 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (00:30) — ÉTAT DU RUN : TAS 2 « UX DES OUTILS » 12/12 CLOSES (HEAD 0e38d6c), REVUE FINALE DE BRANCHE EN COURS, PUIS MCP
+>
+> **Tas 2 : les douze tranches sont committées** sur `vague10-theme` (T1 8bf2f95 →
+> T12 0e38d6c, 23 commits, gzip 365,42 sous le plafond 365,88), chacune passée par
+> implémenteur Opus → garde `hot-path-guard` Opus bloquante (+ re-gardes) → commit →
+> revue Opus → fix rounds → re-revue Sonnet. `main` intact. Registre complet (78
+> lignes Ruling / minor (deferred) / SIGNAL) : `.superpowers/sdd/2026-09-04-tas2-ux-outils/
+> progress.md`. **En cours** : revue FINALE de branche (agent `revue-finale-tas2`, Opus,
+> paquet `review-1fc7d02..0e38d6c.diff`) + rejeu du corpus de bancs (`corpus-tas2`, Sonnet,
+> Vite 5175) → UNE vague de correctifs → re-revue scopée → tas 2 CLOS → **MCP** (plan
+> `docs/superpowers/plans/2026-09-04-mcp.md`, registre `.superpowers/sdd/2026-09-04-mcp/`,
+> briefs à extraire) → `docs/dossier-de-gate-ia.md`. Leçons 143-145 versées. Le rouge de
+> `banc:gomme-destructive` était un instrument périmé (constat n°32) : pilote corrigé c04ea01.
+> Règle de Reda : toute commande longue en arrière-plan d'office (CLAUDE.md projet + global).
+> Reprise après /clear : « Reprends le run autonome du chantier IA — registre tas 2, puis MCP ».
+
 > # 🟣 2026-09-04 (13:15) — ÉTAT DU RUN : SOUS-PROJET 1 (API) CLOS EN 4683067, TAS 2 « UX DES OUTILS » DÉMARRE PAR SDD, MCP PLANIFIÉ
 >
 > **Sous-projet 1 (API interne) : CLOS.** Revue finale de branche (Opus) →
