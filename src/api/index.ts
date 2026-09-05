@@ -173,8 +173,20 @@ export function creerApi(hote: ApiHote): EncreApi {
      * la SOURCE, puis ce qu'elle a déjà poussé — la même logique que
      * « la file d'abord, le brouillon ensuite » juste en dessous.
      */
-    const agents = clients.size
-    for (const c of [...clients.values()]) c.couper()
+    /**
+     * ⚠️ L'INSTANTANÉ EST PRIS AVANT LA BOUCLE : chaque `couper()` retire son
+     * propre client de la table (c'est tout l'objet de la fonction de retrait),
+     * donc lire `clients` pendant l'itération lirait une table qui se vide.
+     *
+     * ⚠️ ET LE `nom` EST LU. Il ne l'était par personne — un champ que
+     * `clientConnecte` exigeait et que rien ne consommait. Le toast le nomme
+     * maintenant : « 1 agent(s) déconnecté(s) » ne disait pas LEQUEL, et le jour
+     * où un second client existera, il ne le dira toujours pas.
+     */
+    const branches = [...clients.values()]
+    const agents = branches.length
+    const noms = branches.map((c) => c.nom).join(', ')
+    for (const c of branches) c.couper()
     clients.clear()
     session.clients = 0
     /**
@@ -193,10 +205,17 @@ export function creerApi(hote: ApiHote): EncreApi {
     const suite = annule === 'brouillon' ? ', brouillon rejeté'
       : annule === 'lot' ? ', lot annulé'
         : ''
-    const tete = agents > 0 ? `${agents} agent(s) déconnecté(s) — ` : ''
+    const tete = agents > 0 ? `${noms} déconnecté(s) — ` : ''
+    /**
+     * ET ON DIT COMMENT REVENIR. « Couper » est DÉFINITIF (ruling C1 : 4005 est
+     * un geste de l'utilisateur, l'onglet ne se rebranche pas tout seul), et
+     * rien à l'écran ne le disait : l'utilisateur cherchait un bouton qui
+     * n'existe pas. Un état a un indicateur, une sortie, ET un chemin de retour.
+     */
+    const retour = agents > 0 ? ' — recharge la page pour rebrancher un agent' : ''
     hote.toast(
       n > 0 || annule !== null || agents > 0
-        ? `${tete}Pilotage coupé — ${n} commande(s) annulée(s)${suite}`
+        ? `${tete}Pilotage coupé — ${n} commande(s) annulée(s)${suite}${retour}`
         : 'Pilotage coupé',
     )
     /**

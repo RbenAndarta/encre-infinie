@@ -519,9 +519,16 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
          * « plafond d'un message, dans les DEUX sens » et que le message
          * d'erreur affichait « octets » en montrant autre chose. Mesuré : neuf
          * millions de « é » passaient le test à 9 000 063 « octets » et
-         * partaient sur le fil en trame de 18 000 078 — l'onglet, lui, applique
-         * son plafond en octets et aurait fermé en 4004 un message que le
-         * serveur venait de déclarer conforme.
+         * partaient sur le fil en trame de 18 000 078.
+         *
+         * ⚠️ **ET C'EST ICI QUE LE PLAFOND MORD, PAS EN FACE.** L'onglet applique
+         * son plafond ENTRANT en unités UTF-16 (`src/pont/index.ts`, assumé et
+         * justifié sur place : la chaîne est déjà entièrement en mémoire quand on
+         * la mesure, et en UTF-8 les octets sont toujours ≥ les unités, donc il ne
+         * refuse jamais à tort). Un message trop gros en octets mais pas en unités
+         * passerait donc de l'autre côté — d'où la mesure exacte de CE côté-ci,
+         * qui est le seul à envoyer. Le commentaire d'avant prêtait à l'onglet un
+         * comptage en octets qu'il ne fait pas.
          */
         const octets = Buffer.byteLength(message)
         if (octets > PONT_MESSAGE_MAX) {

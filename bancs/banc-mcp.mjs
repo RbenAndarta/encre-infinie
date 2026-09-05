@@ -1681,6 +1681,177 @@ await jouer('BANC — le pont dans l’app', async (j) => {
       'ok true', JSON.stringify(apresRelache.ok), apresRelache.ok === true)
 
     /**
+     * UNE RÉPONSE QUI NE PEUT PAS ÊTRE SÉRIALISÉE REVIENT QUAND MÊME — en
+     * erreur, et TOUT DE SUITE.
+     *
+     * `then(ok, ko)` ne route PAS vers `ko` ce que `ok` jette : quand la
+     * sérialisation de la réponse échouait, l'appel restait sans réponse et le
+     * serveur attendait les soixante secondes de son budget avant d'accuser
+     * l'onglet d'être lent. L'oracle est donc le DÉLAI autant que l'enveloppe :
+     * une réponse d'erreur en moins d'une seconde ne peut pas venir du budget.
+     *
+     * ⚠️ LE SABOTAGE EST DANS LA PAGE, JAMAIS DANS `src/`. On remplace
+     * `encre.appeler` — le MÊME objet que le pont a capturé — le temps d'un
+     * appel, et on le remet.
+     */
+    await page.evaluate(() => {
+      const vrai = window.encre.appeler.bind(window.encre)
+      window.__bancRendreAppeler = () => { window.encre.appeler = vrai }
+      window.encre.appeler = async (nom, entree) => {
+        if (nom === 'api.aide') {
+          const cyclique = { nom: 'sortie qui se contient elle-même' }
+          cyclique.soi = cyclique
+          return { ok: true, sortie: cyclique }
+        }
+        return vrai(nom, entree)
+      }
+    })
+    const avantCyclique = Date.now()
+    const rCyclique = await pont.appeler('api.aide', {})
+    const msCyclique = Date.now() - avantCyclique
+    await page.evaluate(() => { window.__bancRendreAppeler() })
+    j.cas('une réponse NON SÉRIALISABLE rend une erreur typée, et tout de suite',
+      'ok false · code "interne" · message citant « sérialisable » · < 1000 ms',
+      `${JSON.stringify(rCyclique)} · ${msCyclique} ms`,
+      rCyclique?.ok === false && rCyclique.erreur?.code === 'interne'
+        && rCyclique.erreur.message.includes('sérialisable') && msCyclique < 1000)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un pont qui refuserait TOUTE réponse en
+     * « interne » rendrait le cas ci-dessus vert quoi qu'il arrive. On lui
+     * redonne, sur la voie remise en état, un appel parfaitement ordinaire.
+     */
+    const rApresCyclique = await pont.appeler('api.version', {})
+    j.cas('contre-preuve · « le pont rend « interne » pour tout, même une réponse saine » doit TOMBER',
+      'ok false sur un api.version pourtant ordinaire', JSON.stringify(rApresCyclique),
+      rApresCyclique?.ok !== true, { contrePreuve: true })
+
+    /**
+     * APRÈS UN RENONCEMENT, UNE TRAME `appel` DÉJÀ EN VOL N'ÉCRIT PLUS DANS LE
+     * DOCUMENT. Le badge s'éteint dès `fermerSocket`, mais la socket ne meurt
+     * qu'au bout de la poignée de fermeture : sans garde, une commande arrivée
+     * dans cet intervalle posait de l'encre pendant que l'indicateur disait
+     * qu'il n'y avait personne — et le modèle ne l'apprenait même pas, puisque
+     * `repondre` refuse d'écrire sur une socket qui n'est plus ouverte.
+     *
+     * ⚠️ LES DEUX PAGES REÇOIVENT EXACTEMENT LES MÊMES DEUX TRAMES, dans le
+     * même ordre et le même tour de boucle : seule la NATURE de la première
+     * change. C'est ce qui rend la contre-preuve serrée — si la seconde trame
+     * n'était pas distribuée pour une raison de tampon, elle ne le serait pas
+     * non plus dans le cas bénin, et le sabotage ne tomberait pas.
+     */
+    const wsGarde = await chargerWs()
+    j.cas('prémisse · le serveur `ws` du bloc « trame en vol » est chargeable',
+      'un constructeur', wsGarde === null ? 'chargeur rendu null' : typeof wsGarde.Serveur,
+      wsGarde !== null)
+    /**
+     * 'renonce' = la première trame fait renoncer l'onglet ; 'benin' = elle est
+     * simplement ignorée ; 'brutal' = la socket est coupée NET (`terminate`),
+     * donc un `close` 1006 sans trame de fermeture, comme un `kill -9`.
+     */
+    let modeGarde = 'renonce'
+    /** En mode 'brutal', la SECONDE connexion n'est pas servie : sans cela,
+     * l'onglet se rebrancherait au bout d'une seconde et son toast « Agent
+     * connecté » effacerait celui qu'on mesure. */
+    let brutalServi = false
+    const APPEL_GARDE = {
+      v: 1, type: 'appel', id: 1, commande: 'dessin.chemins',
+      entree: {
+        cadre: { type: 'vue' },
+        chemins: [{ d: 'M 300 300 L 900 700', brosse: 'tech', taille: 8, couleur: '#e01050' }],
+      },
+    }
+    const gardeur = new wsGarde.Serveur({ host: '127.0.0.1', port: PORT_T2 + 2 })
+    gardeur.on('connection', (sock) => {
+      /**
+       * ⚠️ ON NE RÉAGIT QU'AU **PREMIER** MESSAGE, et c'est un correctif de
+       * l'instrument. Réagir à chacun bouclait : l'onglet répond à l'`appel`,
+       * la réponse est un message, le serveur renvoyait donc une poignée de
+       * main et un appel de plus. Mesuré au RED : SIX traits posés au lieu d'un
+       * dans le cas bénin — un banc qui compte « +1 » aurait été rouge pour une
+       * raison qui n'a rien à voir avec son sujet.
+       */
+      let servi = false
+      sock.on('message', () => {
+        if (servi) return
+        servi = true
+        if (modeGarde === 'brutal') {
+          if (brutalServi) return
+          brutalServi = true
+          sock.send(JSON.stringify({ v: 1, type: 'accepte' }))
+          // COUPÉ NET : aucune trame de fermeture, donc un `close` 1006 côté
+          // onglet — ce que produit un `kill -9` du serveur MCP.
+          setTimeout(() => sock.terminate(), 300)
+          return
+        }
+        sock.send(JSON.stringify({ v: 1, type: 'accepte' }))
+        // Les DEUX trames dans le même tour de boucle, une fois l'onglet posé.
+        setTimeout(() => {
+          sock.send(JSON.stringify(modeGarde === 'renonce'
+            ? { v: 99, type: 'ping' } // version inconnue → renoncement
+            : { v: 1, type: 'ping' })) // type inconnu → simplement ignoré
+          sock.send(JSON.stringify(APPEL_GARDE))
+        }, 300)
+      })
+    })
+    try {
+      const mesurerGarde = async () => {
+        const p = await ouvrir({
+          base: 'http://localhost:5174',
+          query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T2 + 2}`,
+        })
+        try {
+          const avant = await p.page.evaluate(() => window.__encre.strokes.filter((x) => !x.deleted).length)
+          await new Promise((r) => setTimeout(r, 2000))
+          await frame(p.page, 6)
+          const apres = await p.page.evaluate(() => window.__encre.strokes.filter((x) => !x.deleted).length)
+          const toast = await p.page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+          return { avant, apres, toast }
+        } finally {
+          await p.fermer()
+        }
+      }
+      modeGarde = 'renonce'
+      const gardeRenonce = await mesurerGarde()
+      j.cas('prémisse · la trame de renoncement a bien été LUE par l’onglet',
+        'toast nommant la version du protocole', `« ${gardeRenonce.toast} »`,
+        gardeRenonce.toast.includes('version du protocole'))
+      j.cas('après un renoncement, une trame « appel » en vol N’ÉCRIT PAS dans le document',
+        'compte de traits inchangé',
+        `${gardeRenonce.avant} → ${gardeRenonce.apres}`,
+        gardeRenonce.apres === gardeRenonce.avant)
+      modeGarde = 'benin'
+      const gardeBenin = await mesurerGarde()
+      j.cas('prémisse · la MÊME trame, après une première trame bénigne, pose bien de l’encre',
+        'un trait de plus', `${gardeBenin.avant} → ${gardeBenin.apres}`,
+        gardeBenin.apres === gardeBenin.avant + 1)
+      j.cas('contre-preuve · « la seconde trame n’est jamais distribuée, quoi qu’il arrive » doit TOMBER',
+        'compte inchangé même dans le cas bénin',
+        `${gardeBenin.avant} → ${gardeBenin.apres}`,
+        gardeBenin.apres === gardeBenin.avant, { contrePreuve: true })
+      /**
+       * UN SERVEUR TUÉ NET SE DIT, comme un serveur arrêté proprement. Le
+       * `close` arrive alors en 1006, sans trame de fermeture, et il tombait
+       * dans le cas général — muet — alors que le même fait vu par
+       * l'utilisateur (son agent a disparu) se disait pour 4006.
+       */
+      modeGarde = 'brutal'
+      const gardeBrutal = await mesurerGarde()
+      j.cas('un serveur TUÉ NET (close 1006) se dit, comme un serveur arrêté proprement',
+        'toast nommant une connexion perdue', `« ${gardeBrutal.toast} »`,
+        gardeBrutal.toast.includes('Connexion à l’agent perdue'))
+      /**
+       * SABOTAGE DE L'INSTRUMENT : un onglet qui dirait « connexion perdue » à
+       * tout propos rendrait le cas ci-dessus vert quoi qu'il arrive. Le cas
+       * bénin, lui, garde sa socket ouverte — il ne doit PAS le dire.
+       */
+      j.cas('contre-preuve · « l’onglet annonce une connexion perdue à tout propos » doit TOMBER',
+        'le cas bénin, socket ouverte, l’annonce quand même', `« ${gardeBenin.toast} »`,
+        gardeBenin.toast.includes('Connexion à l’agent perdue'), { contrePreuve: true })
+    } finally {
+      await new Promise((r) => gardeur.close(r))
+    }
+
+    /**
      * L'ONGLET REVIENT QUAND LE SERVEUR REVIENT (ruling C1) — la promesse que
      * le jeton persistant fait, et que rien ne mesurait. On arrête le pont, on
      * en relance un sur le MÊME port, et l'onglet doit se rebrancher seul. Si
@@ -1762,38 +1933,48 @@ await jouer('BANC — le pont dans l’app', async (j) => {
       tentatives++
       sock.close(PONT_FERMETURE.protocole, 'protocole incompatible (serveur du banc)')
     })
-    const refuse = await ouvrir({
-      base: 'http://localhost:5174',
-      query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T2 + 1}`,
-    })
-    let toastRefus = ''
-    try {
-      // 6 s : sans la garde, les délais 1 s puis 2 s auraient déjà produit une
-      // deuxième et une troisième poignée de main.
-      await new Promise((r) => setTimeout(r, 6000))
-      toastRefus = await refuse.page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
-    } finally {
-      await refuse.fermer()
-    }
-    const tentativesVues = tentatives
-    j.cas('un refus de PROTOCOLE (4003) n’est pas réessayé, et il se DIT',
-      '1 seule poignée de main en 6 s · toast nommant le protocole',
-      `${tentativesVues} tentative(s) · « ${toastRefus} »`,
-      tentativesVues === 1 && toastRefus.includes('protocole'))
     /**
-     * SABOTAGE DE L'INSTRUMENT : un compteur bloqué à 1 rendrait le cas ci-dessus
-     * vert quoi qu'il arrive. On lui donne une poignée de main de plus, depuis
-     * Node, et il DOIT la voir.
+     * ⚠️ LE SERVEUR HOSTILE VIT DANS UN `finally`. Sans lui, une exception entre
+     * l'ouverture et la fermeture laisserait le port tenu ET la boucle
+     * d'événements de Node ouverte : le banc rendrait son bilan puis ne
+     * rendrait jamais la main, ce qu'un lecteur lit comme un blocage du sujet
+     * et non de l'instrument.
      */
-    await new Promise((r) => {
-      const c = new ClientWs(`ws://127.0.0.1:${PORT_T2 + 1}/`)
-      c.on('close', r)
-      c.on('error', r)
-    })
-    j.cas('contre-preuve · « le compteur du serveur hostile est bloqué à 1 » doit TOMBER',
-      'encore 1 après une poignée de main supplémentaire', `${tentatives} tentative(s)`,
-      tentatives === 1, { contrePreuve: true })
-    await new Promise((r) => hostile.close(r))
+    try {
+      const refuse = await ouvrir({
+        base: 'http://localhost:5174',
+        query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T2 + 1}`,
+      })
+      let toastRefus = ''
+      try {
+        // 6 s : sans la garde, les délais 1 s puis 2 s auraient déjà produit une
+        // deuxième et une troisième poignée de main.
+        await new Promise((r) => setTimeout(r, 6000))
+        toastRefus = await refuse.page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+      } finally {
+        await refuse.fermer()
+      }
+      const tentativesVues = tentatives
+      j.cas('un refus de PROTOCOLE (4003) n’est pas réessayé, et il se DIT',
+        '1 seule poignée de main en 6 s · toast nommant le protocole',
+        `${tentativesVues} tentative(s) · « ${toastRefus} »`,
+        tentativesVues === 1 && toastRefus.includes('protocole'))
+      /**
+       * SABOTAGE DE L'INSTRUMENT : un compteur bloqué à 1 rendrait le cas
+       * ci-dessus vert quoi qu'il arrive. On lui donne une poignée de main de
+       * plus, depuis Node, et il DOIT la voir.
+       */
+      await new Promise((r) => {
+        const c = new ClientWs(`ws://127.0.0.1:${PORT_T2 + 1}/`)
+        c.on('close', r)
+        c.on('error', r)
+      })
+      j.cas('contre-preuve · « le compteur du serveur hostile est bloqué à 1 » doit TOMBER',
+        'encore 1 après une poignée de main supplémentaire', `${tentatives} tentative(s)`,
+        tentatives === 1, { contrePreuve: true })
+    } finally {
+      await new Promise((r) => hostile.close(r))
+    }
 
     /**
      * « COUPER » COUPE TOUT — le pont compris. Sans cela, l'utilisateur aurait

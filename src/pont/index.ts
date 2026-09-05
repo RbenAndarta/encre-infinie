@@ -98,6 +98,12 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
    * l'utilisateur verrait deux toasts pour un seul refus — et le second
    * effacerait le premier, qui était le plus précis.
    */
+  /**
+   * A-T-ON DÉJÀ ÉTÉ ACCEPTÉ PAR CE SERVEUR ? Il ne sert qu'à ne parler d'une
+   * perte de connexion que la PREMIÈRE fois : un serveur absent fait échouer la
+   * connexion à chaque essai, et un toast par échec noierait l'écran.
+   */
+  let etaitConnecte = false
   let renonce = false
   const renoncer = (message: string): void => {
     vivant = false
@@ -144,6 +150,21 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
 
     s.addEventListener('message', (ev: MessageEvent<string>) => {
       /**
+       * ⚠️ **RIEN NE S'EXÉCUTE APRÈS UN RENONCEMENT, ET CETTE LIGNE EST LA
+       * SEULE QUI LE GARANTISSE.** `fermerSocket` retire le client — donc le
+       * badge S'ÉTEINT — mais la socket ne meurt qu'au bout de la poignée de
+       * fermeture : toute trame `appel` déjà en vol serait encore distribuée,
+       * et `api.appeler` poserait l'encre pendant que l'indicateur dit qu'il
+       * n'y a personne. Pire, `repondre` refuserait ensuite d'écrire sur une
+       * socket fermée, donc le modèle n'apprendrait même pas que sa commande a
+       * été jouée. C'est exactement l'état que la règle UX de Reda interdit.
+       *
+       * `vivant` est faux sur TOUS les renoncements — les trois refus lus ici,
+       * les cinq codes définitifs du `close`, le `couper` du badge et
+       * `fermer()` —, donc ce test unique les couvre tous.
+       */
+      if (!vivant) return
+      /**
        * ⚠️ CE GARDE-CI COMPTE EN UTF-16, ET C'EST ASSUMÉ. En UTF-8, le nombre
        * d'octets est TOUJOURS ≥ le nombre d'unités UTF-16 : ce test ne refuse
        * donc jamais à tort. Il peut en revanche laisser passer un message dont
@@ -183,6 +204,16 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
          * est prise chez nous. « Couper » qui ne coupe qu'une seconde serait
          * exactement l'état sans sortie que ce badge existe pour empêcher.
          */
+        /**
+         * ⚠️ **LE CLIENT PRÉCÉDENT EST RETIRÉ D'ABORD.** Notre serveur n'envoie
+         * `accepte` qu'une fois, mais écraser `retirerClient` sans appeler
+         * l'ancien laisserait DEUX entrées dans la table des clients pour une
+         * seule socket : une seule serait retirée au `close`, et le badge
+         * resterait allumé sur un pont qui n'existe plus. Un compteur dont on
+         * perd la clé ne redescend jamais.
+         */
+        retirerClient?.()
+        etaitConnecte = true
         retirerClient = api.clientConnecte({
           nom: 'agent (MCP)',
           couper: () => {
@@ -197,18 +228,33 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
       if (m.type !== 'appel') return
 
       /**
-       * LE SEUL TRAVAIL DU PONT. `api.appeler` ne jette jamais : il rend
-       * l'enveloppe `{ ok }` dans les deux cas. Le `catch` est là pour
-       * l'imprévu (un `JSON.stringify` sur une sortie cyclique), et il rend
-       * une erreur TYPÉE plutôt qu'un silence.
+       * LE SEUL TRAVAIL DU PONT — ET IL RÉPOND TOUJOURS.
+       *
+       * ⚠️ **`then(ok, ko)` NE ROUTE PAS VERS `ko` CE QUE `ok` JETTE**, et le
+       * commentaire d'avant prétendait le contraire. `repondre` commence par un
+       * `JSON.stringify` : sur une sortie cyclique, il jetait, le rejet partait
+       * dans un `void` que personne n'attrapait, et l'appel restait SANS
+       * RÉPONSE. Le serveur attendait alors les soixante secondes de son budget
+       * puis accusait l'onglet d'être lent — mesuré au banc : 60 002 ms et un
+       * `TypeError` non traité dans la page. T3 sera bâti sur « le pont répond
+       * toujours » : la promesse doit être vraie avant qu'on s'y appuie.
+       *
+       * Deux filets, et ils ne se recouvrent pas : `repondre` est TOTAL (son
+       * corps est sous `try`, et son secours n'utilise plus rien qui vienne de
+       * la façade), et le `.catch` de queue rattrape ce que les DEUX
+       * gestionnaires pourraient encore jeter — par exemple un `String(err)` sur
+       * une erreur au `toString` hostile.
        */
-      void api.appeler(m.commande, m.entree).then(
-        (reponse) => repondre(s, m.id, reponse),
-        (err: unknown) => repondre(s, m.id, {
-          ok: false,
-          erreur: { code: 'interne', message: String(err instanceof Error ? err.message : err) },
-        }),
-      )
+      const idAppel = m.id
+      void api.appeler(m.commande, m.entree)
+        .then(
+          (reponse) => repondre(s, idAppel, reponse),
+          (err: unknown) => repondre(s, idAppel, {
+            ok: false,
+            erreur: { code: 'interne', message: String(err instanceof Error ? err.message : err) },
+          }),
+        )
+        .catch((err: unknown) => secours(s, idAppel, err))
     })
 
     s.addEventListener('close', (ev: CloseEvent) => {
@@ -265,9 +311,26 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
        * c'est ce code-là qui a failli valoir un onglet définitivement muet.
        */
       if (ev.code === PONT_FERMETURE.serveurArrete) {
+        etaitConnecte = false
         o.dire('Serveur d’agent arrêté — l’onglet se reconnectera tout seul')
         replanifier()
         return
+      }
+      /**
+       * UN SERVEUR TUÉ NET SE DIT COMME UN SERVEUR ARRÊTÉ PROPREMENT. Un
+       * `kill -9` ne laisse aucune trame de fermeture : le `close` arrive en
+       * 1006 et tombait ici, muet, alors que le même événement vu par
+       * l'utilisateur — son agent a disparu — se disait pour 4006. Deux
+       * comportements pour un seul fait.
+       *
+       * ⚠️ ET UNE SEULE FOIS. `etaitConnecte` n'est vrai que si ce serveur nous
+       * avait acceptés : les échecs de reconnexion qui suivent restent
+       * silencieux, sinon un serveur absent produirait un toast toutes les
+       * trente secondes pour toujours.
+       */
+      if (etaitConnecte) {
+        etaitConnecte = false
+        o.dire('Connexion à l’agent perdue — l’onglet se reconnectera tout seul')
       }
       replanifier()
     })
@@ -278,9 +341,47 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
     s.addEventListener('error', () => {})
   }
 
+  /**
+   * LE DERNIER RECOURS — une enveloppe d'échec qui NE PEUT PAS échouer.
+   *
+   * Elle ne contient rien qui vienne de la façade : ni la sortie, ni le détail,
+   * seulement un message construit ici. Et si même sa sérialisation échouait
+   * (un `id` exotique, un `toString` hostile), la dernière tentative est une
+   * chaîne LITTÉRALE où le seul trou est un nombre dont on a vérifié qu'il en
+   * est un — rien ne peut plus jeter à ce point-là.
+   */
+  function secours(s: WebSocket, id: number, err: unknown): void {
+    if (s.readyState !== WebSocket.OPEN) return
+    let cause = 'cause illisible'
+    try { cause = String(err instanceof Error ? err.message : err) } catch { /* un toString qui jette */ }
+    try {
+      s.send(JSON.stringify({
+        v: PONT_VERSION, id,
+        reponse: {
+          ok: false,
+          erreur: { code: 'interne', message: `réponse non sérialisable (${cause})` },
+        },
+      }))
+      return
+    } catch { /* même l'enveloppe minimale n'est pas partie : on descend d'un cran */ }
+    const idSur = Number.isFinite(id) ? id : 0
+    try {
+      s.send(`{"v":${PONT_VERSION},"id":${idSur},"reponse":{"ok":false,"erreur":`
+        + '{"code":"interne","message":"réponse non sérialisable"}}}')
+    } catch { /* la socket est morte : le serveur a son propre budget pour le dire */ }
+  }
+
   function repondre(s: WebSocket, id: number, reponse: MessageReponse['reponse']): void {
     if (s.readyState !== WebSocket.OPEN) return
-    const message = JSON.stringify({ v: PONT_VERSION, id, reponse })
+    let message: string
+    try {
+      message = JSON.stringify({ v: PONT_VERSION, id, reponse })
+    } catch (err) {
+      // La sortie de la façade n'est pas sérialisable (structure cyclique,
+      // `BigInt`, `toJSON` qui jette). On répond QUAND MÊME, en erreur typée.
+      secours(s, id, err)
+      return
+    }
     /**
      * UNE RÉPONSE TROP GROSSE EST REFUSÉE **EN LE DISANT**, jamais tronquée.
      *
