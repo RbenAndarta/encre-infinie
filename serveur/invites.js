@@ -18,7 +18,7 @@ import { estIdRepere, OPTIONS_CAPTURE } from './ressources.js'
 const INVITES = [
   {
     name: 'dessiner',
-    description: 'Dessiner dans le cadre d’un repère, en brouillon d’abord, avec la capture du cadre sous les yeux.',
+    description: 'Dessiner dans le cadre d’un repère, en brouillon d’abord, avec la capture du cadre quand elle est disponible.',
     arguments: [
       {
         name: 'repere',
@@ -45,7 +45,13 @@ const INVITES = [
   },
 ]
 
-export function listeInvites() { return INVITES }
+/**
+ * ⚠️ **UNE COPIE, PAS LE TABLEAU DU MODULE.** `listeRessources()` reconstruit
+ * le sien ; les deux listes sortent du serveur par le même chemin et n'avaient
+ * pas la même règle. Rien ne mute celle-ci aujourd'hui — mais une liste qu'un
+ * appelant peut modifier est une liste dont la stabilité dépend de lui.
+ */
+export function listeInvites() { return INVITES.map((i) => ({ ...i, arguments: [...i.arguments] })) }
 
 /**
  * QUELS ARGUMENTS REQUIS MANQUENT ? `null` si l'invite elle-même est inconnue.
@@ -119,15 +125,42 @@ export function argumentsFautifs(nom, args) {
  */
 export function planDInvite(nom, args) {
   /**
-   * ⚠️ **`Number` NE VOIT ICI QU'UN ENTIER SÛR**, parce que `argumentsFautifs`
-   * est passé avant (`serveur/mcp.js`). Ce n'est pas une supposition de
-   * confort, et il a fallu DEUX tours pour le tenir : sans le contrôle de
-   * FORME, `Number('Test')` rendait `NaN` ; sans le contrôle de VALEUR,
-   * 309 chiffres rendaient `Infinity`. Les deux fois, cette fonction dictait au
-   * modèle un `dessin.chemins` à un `cadre.id` impossible — un ordre d'écriture
-   * faux, sorti d'une invite qui ne mute rien. Et rien en aval ne l'aurait
-   * rattrapé : une invite n'appelle pas la façade, elle DICTE.
+   * ⚠️ **CETTE FONCTION NE PEUT PLUS RENDRE UN TEXTE CONTENANT `NaN` OU
+   * `Infinity`, QUEL QUE SOIT SON APPELANT** — et il a fallu TROIS tours pour en
+   * arriver là. Sans contrôle de FORME, `Number('Test')` rendait `NaN` ; sans
+   * contrôle de VALEUR, 309 chiffres rendaient `Infinity` ; et la ceinture
+   * écrite pour fermer les deux jugeait LA VALEUR REÇUE au lieu de l'INVITE —
+   * un `repere` ABSENT la contournait donc entièrement, et
+   * `planDInvite('dessiner', { demande: 'x' })` rendait « repère NaN ». Les
+   * trois fois, cette fonction dictait au modèle un `dessin_chemins` à un
+   * `cadre.id` impossible — un ordre d'écriture faux, sorti d'une invite qui ne
+   * mute rien. Et rien en aval ne l'aurait rattrapé : une invite n'appelle pas
+   * la façade, elle DICTE.
+   *
+   * ⚠️ **LA QUESTION PORTE SUR L'INVITE, PAS SUR LA VALEUR**, et c'est ce que
+   * les deux premières écritures avaient manqué. « Cette invite a-t-elle besoin
+   * d'un repère ? » se lit dans `INVITES`, comme le fait `argumentsFautifs` ;
+   * « la valeur est-elle bonne ? » ne se pose qu'ensuite. Poser la seconde
+   * question d'abord fait qu'une valeur MANQUANTE échappe au contrôle, ce qui
+   * est exactement le cas où le texte est le plus faux. `tester` ne déclare
+   * aucun `repere` : il ne jette pas, et son texte n'en parle jamais.
+   *
+   * ⚠️ **UN JET, ET NON UN `null`.** `null` a DÉJÀ un sens ici — « cette invite
+   * n'existe pas » — et lui en donner un second confondrait deux faits que
+   * `serveur/mcp.js` sépare en deux phrases. Le jet, lui, ne peut pas être
+   * ignoré par distraction. Il est INATTEIGNABLE depuis le serveur, qui passe
+   * `argumentsManquants` puis `argumentsFautifs` avant : c'est une ceinture,
+   * écrite parce que la même classe d'erreur a mordu trois fois dans cette
+   * fonction précise, et qu'une fabrique qui ne peut pas casser vaut mieux
+   * qu'une fabrique dont la sûreté dépend de son appelant.
    */
+  const invite = INVITES.find((i) => i.name === nom)
+  if (invite?.arguments.some((a) => a.name === 'repere') === true && !estIdRepere(args?.repere)) {
+    throw new Error(
+      `planDInvite(${nom}) : « repere » doit être l’id numérique d’un repère — ` +
+      'passe par argumentsManquants() puis argumentsFautifs() avant d’appeler cette fabrique',
+    )
+  }
   const id = Number(args?.repere)
   const capture = {
     commande: 'vision.capturer',
@@ -141,17 +174,21 @@ export function planDInvite(nom, args) {
         `Dessine dans le cadre du repère ${id} : ${args.demande}`,
         args.style === undefined || args.style === '' ? '' : `Style demandé : le preset « ${args.style} » du kit de ce canevas.`,
         '',
-        'L’image ci-jointe EST le cadre où tu vas dessiner, à l’échelle : 1000 unités de large,',
-        'la grille est de 100 unités, une unité de cadre = un pixel de cette image.',
+        'Le cadre où tu vas dessiner fait 1000 unités de large ; sur une capture, la grille',
+        'est de 100 unités et une unité de cadre vaut un pixel de l’image.',
         '',
         'La marche à suivre, dans cet ordre :',
-        '1. `brouillon.ouvrir` — tout ce que tu poses ensuite part dans un calque de brouillon,',
+        '1. `brouillon_ouvrir` — tout ce que tu poses ensuite part dans un calque de brouillon,',
         '   et se retire d’un seul coup.',
-        `2. \`dessin.chemins\` avec \`cadre: { type: "repere", id: ${id} }\` — un trait par \`d\`,`,
+        `2. \`dessin_chemins\` avec \`cadre: { type: "repere", id: ${id} }\` — un trait par \`d\`,`,
         '   en chemins SVG. Pose la structure avant le détail.',
-        '3. `vision.capturer` sur le même cadre — REGARDE ce que tu viens de faire.',
-        '4. Corrige : `objets.modifier` si tu as nommé, sinon `historique.annuler` puis repose.',
-        '5. `brouillon.valider` quand c’est juste, `brouillon.rejeter` sinon.',
+        '3. `vision_capturer` sur le même cadre — REGARDE ce que tu viens de faire.',
+        '4. Corrige : `objets_modifier` si tu as nommé, sinon `historique_annuler` puis repose.',
+        '5. `brouillon_valider` quand c’est juste, `brouillon_rejeter` sinon.',
+        '',
+        'Ce sont les noms des OUTILS, avec un « _ » — ceux que tu appelles. `encre://api` et la',
+        'documentation de la façade décrivent les mêmes commandes en écriture pointée ; c’est la',
+        'même chose, et il n’y a rien à convertir : appelle ce qui est écrit ci-dessus.',
         '',
         'Lis `encre://api` si tu hésites sur une unité, un plafond ou un profil de pression.',
       ].join('\n'),
@@ -162,7 +199,7 @@ export function planDInvite(nom, args) {
       description: `Critiquer le repère ${id}`,
       lectures: [capture],
       texte: [
-        `Regarde le cadre du repère ${id} — l’image ci-jointe — et dis ce qui cloche.`,
+        `Regarde le cadre du repère ${id} et dis ce qui cloche.`,
         '',
         'NE DESSINE RIEN. N’appelle aucune commande mutante. Ta réponse est du texte :',
         'proportions, équilibre, densité de trait, ce qui manque, ce qui est en trop.',
@@ -178,11 +215,11 @@ export function planDInvite(nom, args) {
         `Scénario à éprouver : ${args.scenario}`,
         '',
         'Protocole, dans cet ordre :',
-        '1. `vision.vue` — la capture AVANT.',
-        '2. `perf.mesurer` avec `dureeMs: 3000` — la mesure au repos (elle observe, elle n’attend pas).',
+        '1. `vision_vue` — la capture AVANT.',
+        '2. `perf_mesurer` avec `dureeMs: 3000` — la mesure au repos (elle observe, elle n’attend pas).',
         '3. Joue le scénario par des appels d’outils.',
-        '4. `perf.mesurer` à nouveau, PENDANT que le scénario tourne si c’est possible.',
-        '5. `vision.vue` — la capture APRÈS.',
+        '4. `perf_mesurer` à nouveau, PENDANT que le scénario tourne si c’est possible.',
+        '5. `vision_vue` — la capture APRÈS.',
         '6. Rends un tableau : fps, pire frame, frames sautées, commandes drainées, avant et après.',
         '',
         'Dis ce que tu as mesuré, pas ce que tu attendais. Un chiffre sans son unité ne compte pas.',

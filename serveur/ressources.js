@@ -84,12 +84,19 @@ export const estIdRepere = (v) => {
  * `largeurPx` vaut 1000 : la grille de 100 unités tombe donc tous les 100
  * pixels, et le modèle peut lire une distance sur l'image sans conversion.
  * Changer l'un sans l'autre casserait cette égalité en silence (leçon n°50).
+ *
+ * ⚠️ **GELÉ EN PROFONDEUR.** `Object.freeze` ne gèle qu'un niveau : `annoter`
+ * restait mutable, et cet objet-là est PARTAGÉ par les six ressources fixes et
+ * par les deux invites — étalé, jamais copié. Une seule écriture par mégarde
+ * aurait changé l'échelle annoncée au modèle dans les huit à la fois, et le
+ * texte d'invite qui dit « la grille est de 100 unités » serait devenu faux
+ * sans que rien ne le dise (leçon n°50 : un nombre sans son référentiel).
  */
 export const OPTIONS_CAPTURE = Object.freeze({
   largeurPx: 1000,
   fond: true,
   format: 'png',
-  annoter: { grille: 100, graduations: true, objets: true },
+  annoter: Object.freeze({ grille: 100, graduations: true, objets: true }),
 })
 
 const FIXES = [

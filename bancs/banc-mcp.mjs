@@ -24,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { lancerClientMcp } from './client-mcp.mjs'
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { FICHIER_CACHE } from '../serveur/cache.js'
+import { planDInvite } from '../serveur/invites.js'
 import { MENTION_DURABLE } from '../serveur/outils.js'
 import {
   CODES_ERREUR,
@@ -3792,6 +3793,23 @@ await jouer('BANC — le serveur MCP', async (j) => {
         'un contenu texte, aucun contenu image, aucune erreur',
         `types ${JSON.stringify(typesSeuls)} · erreur ${JSON.stringify(inviteSeule.error ?? null)}`,
         inviteSeule.error === undefined && typesSeuls.includes('text') && !typesSeuls.includes('image'))
+      /**
+       * ⚠️ **ET LE TEXTE DOIT LE DIRE AU MODÈLE, PAS SEULEMENT À `stderr`.**
+       * L'invite affirmait « L'image ci-jointe EST le cadre » sans condition,
+       * parce que `planDInvite` est pure et s'exécute AVANT les lectures. Un
+       * modèle qui cherche une image absente décrit une image qu'il n'a pas
+       * vue, ou repart en aller-retour — exactement ce que l'invite existe pour
+       * éviter. Le journal sert Reda ; il ne sert PAS le lecteur du message.
+       */
+      const texteSeul = (inviteSeule.result?.messages ?? [])
+        .filter((m) => m.content?.type === 'text').map((m) => String(m.content.text)).join('\n')
+      j.cas('… et le texte DIT au modèle qu’aucune image n’est jointe, avec la cause et le geste',
+        'un texte disant « Image jointe : NON », nommant l’absence d’onglet et encre_pont_lien · ' +
+        'plus AUCUNE promesse d’image « ci-jointe »',
+        `« ${texteSeul.split('\n').filter((l) => l.includes('Image jointe')).join(' ').slice(0, 130)} » · ` +
+          `« ci-jointe » présent : ${texteSeul.includes('ci-jointe')}`,
+        texteSeul.includes('Image jointe : NON') && texteSeul.includes('onglet') &&
+          texteSeul.includes('encre_pont_lien') && !texteSeul.includes('ci-jointe'))
     } finally {
       clientSeul.arreter()
       await clientSeul.attendreLaFin(4000)
@@ -3843,7 +3861,20 @@ await jouer('BANC — le serveur MCP', async (j) => {
           `types ${JSON.stringify(typesSansImage)}`,
         clientSansImage.journalErreur.join('').includes('sans image montrable') &&
           inviteSansImage.error === undefined &&
-          JSON.stringify(typesSansImage) === JSON.stringify(['text']))
+          JSON.stringify(typesSansImage) === JSON.stringify(['text', 'text']))
+      /**
+       * ⚠️ **LA CAUSE CHANGE, DONC LA PHRASE CHANGE.** Ici l'onglet est bien
+       * là et la commande a bien répondu : dire « aucun onglet connecté »
+       * serait un diagnostic faux, et le modèle irait rouvrir un lien qui
+       * n'est pour rien dans l'affaire.
+       */
+      const texteSansImage = (inviteSansImage.result?.messages ?? [])
+        .filter((m) => m.content?.type === 'text').map((m) => String(m.content.text)).join('\n')
+      j.cas('… et le texte NOMME la vraie cause — la commande a répondu sans image, pas « pas d’onglet »',
+        'un texte « Image jointe : NON » citant vision_capturer, SANS parler d’onglet manquant',
+        `« ${texteSansImage.split('\n').filter((l) => l.includes('Image jointe')).join(' ').slice(0, 130)} »`,
+        texteSansImage.includes('Image jointe : NON') && texteSansImage.includes('vision_capturer') &&
+          !texteSansImage.includes('aucun onglet'))
       /**
        * SABOTAGE DE L'INSTRUMENT : la commande dictée s'appelle bel et bien
        * `vision.capturer` — la prémisse du cas ci-dessus est qu'elle a ÉTÉ
@@ -4012,12 +4043,43 @@ await jouer('BANC — le serveur MCP', async (j) => {
       `types ${JSON.stringify(typesDuPremier)}`,
       messages.some((m) => m.content?.type === 'text' && String(m.content.text).includes('une maison simple')) &&
         messages.some((m) => m.content?.type === 'image'))
+    const texteDessiner = messages.filter((m) => m.content?.type === 'text')
+      .map((m) => String(m.content.text)).join('\n')
     j.cas('l’invite « dessiner » impose la discipline brouillon → critique → validation',
-      'le texte cite brouillon.ouvrir et brouillon.valider',
-      String(messages.find((m) => m.content?.type === 'text')?.content?.text ?? '').includes('brouillon') ? 'oui' : 'non',
-      messages.some((m) => m.content?.type === 'text' &&
-        String(m.content.text).includes('brouillon.ouvrir') &&
-        String(m.content.text).includes('brouillon.valider')))
+      'le texte cite brouillon_ouvrir et brouillon_valider — les noms que le modèle APPELLE',
+      texteDessiner.includes('brouillon') ? 'oui' : 'non',
+      texteDessiner.includes('brouillon_ouvrir') && texteDessiner.includes('brouillon_valider'))
+    /**
+     * ⚠️ **LES NOMS SONT CEUX DES OUTILS, PAS CEUX DES COMMANDES.** Le modèle
+     * appelle `dessin_chemins` ; `dessin.chemins` est le nom de la commande de
+     * la façade, celui de `docs/api.md` et de `encre://api`. Les deux existent
+     * et l'invite doit employer le premier, en disant que le second est son
+     * autre écriture — sans quoi elle envoie le modèle appeler un outil qui
+     * n'est pas dans sa liste.
+     */
+    j.cas('… en NOMMANT les outils comme le modèle les voit, avec un `_`',
+      'dessin_chemins et vision_capturer dans le texte · aucun nom pointé en position d’appel',
+      `dessin_chemins ${texteDessiner.includes('dessin_chemins')} · ` +
+        `vision_capturer ${texteDessiner.includes('vision_capturer')} · ` +
+        `« dessin.chemins » ${texteDessiner.includes('dessin.chemins')}`,
+      texteDessiner.includes('dessin_chemins') && texteDessiner.includes('vision_capturer') &&
+        !texteDessiner.includes('dessin.chemins'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : une invite qui dirait « Image
+     * jointe : NON » À TOUT COUP rendrait les deux cas « sans image » verts
+     * pendant que le canal image serait mort. Ici l'onglet est branché et
+     * l'image EST jointe : le texte doit dire l'inverse.
+     */
+    j.cas('contre-preuve · « l’invite annonce toujours une image absente » doit TOMBER',
+      '« Image jointe : NON » alors que le message porte bel et bien une image',
+      `« Image jointe : NON » : ${texteDessiner.includes('Image jointe : NON')} · ` +
+        `contenus image : ${messages.filter((m) => m.content?.type === 'image').length}`,
+      texteDessiner.includes('Image jointe : NON'), { contrePreuve: true })
+    j.cas('… et quand l’image EST jointe, le texte l’annonce et décrit son échelle',
+      '« Image jointe : OUI » · l’échelle (1000 unités, grille de 100) dans le texte',
+      `« ${texteDessiner.split('\n').filter((l) => l.includes('Image jointe')).join(' ').slice(0, 110)} »`,
+      texteDessiner.includes('Image jointe : OUI') && texteDessiner.includes('1000 unités') &&
+        texteDessiner.includes('100'))
     /**
      * **UNE INVITE NE DESSINE PAS**, et c'est ce qui permet de la déclencher
      * sans rien risquer. La preuve se prend sur le DOCUMENT, jamais sur le
@@ -4155,6 +4217,58 @@ await jouer('BANC — le serveur MCP', async (j) => {
       'erreur JSON-RPC « ressource inconnue » citant l’URI',
       JSON.stringify(uriPasUnId.error?.message ?? uriPasUnId.result ?? '').slice(0, 90),
       uriPasUnId.error !== undefined && String(uriPasUnId.error.message).includes('12abc'))
+
+    /**
+     * **LA CEINTURE DE `planDInvite`, ÉPROUVÉE SUR LA FABRIQUE ELLE-MÊME.**
+     *
+     * ⚠️ Ces cas n'appellent PAS le serveur, et c'est le point : le serveur ne
+     * peut pas atteindre cette fonction sans jugement préalable, donc un cas
+     * qui passerait par lui ne prouverait rien de la ceinture. On importe la
+     * fabrique et on l'appelle comme un futur appelant distrait le ferait.
+     *
+     * ⚠️ **TROISIÈME RÉCIDIVE DE LA MÊME CLASSE, ET LA PLUS INSTRUCTIVE.** La
+     * ceinture jugeait LA VALEUR REÇUE (`args.repere !== undefined`) au lieu de
+     * juger L'INVITE : un `repere` ABSENT la contournait entièrement, et
+     * `planDInvite('dessiner', { demande: 'x' })` rendait « repère NaN » —
+     * exactement le défaut d'origine, dans le garde écrit pour le fermer. La
+     * question juste est « cette invite déclare-t-elle un repère ? », lue dans
+     * la table, comme le fait `argumentsFautifs`.
+     */
+    for (const [nomInvite, argsInvite, etiquette] of [
+      ['dessiner', { demande: 'x' }, 'un `repere` ABSENT'],
+      ['critiquer', {}, 'aucun argument du tout'],
+      ['dessiner', { repere: '', demande: 'x' }, 'un `repere` vide'],
+      ['dessiner', { repere: 'Test', demande: 'x' }, 'un NOM de repère'],
+    ]) {
+      let verdict
+      try {
+        const p = planDInvite(nomInvite, argsInvite)
+        verdict = `rendu · NaN dans le texte : ${String(p?.texte ?? '').includes('NaN')}`
+      } catch (e) { verdict = `jet : ${String(e.message).slice(0, 50)}` }
+      j.cas(`\`planDInvite\` REFUSE ${etiquette}, quel que soit l’appelant`,
+        'un jet nommant « repere » · aucun texte rendu',
+        verdict, verdict.startsWith('jet') && verdict.includes('repere'))
+    }
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : une ceinture qui jetterait sur
+     * TOUTE invite rendrait les quatre cas ci-dessus verts en tuant la
+     * fabrique. `tester` ne déclare aucun `repere` — il ne doit pas jeter — et
+     * `dessiner` avec un id bien formé non plus.
+     */
+    const survivants = []
+    for (const [nomInvite, argsInvite] of [
+      ['tester', { scenario: 'une spirale' }],
+      ['dessiner', { repere: '3', demande: 'une maison' }],
+    ]) {
+      try {
+        const p = planDInvite(nomInvite, argsInvite)
+        survivants.push(`${nomInvite} → ${p === null ? 'null' : `${p.texte.length} caractères`}`)
+      } catch (e) { survivants.push(`${nomInvite} → JET (${String(e.message).slice(0, 30)})`) }
+    }
+    j.cas('contre-preuve · « la ceinture jette sur toute invite » doit TOMBER',
+      '`tester` sans repere ou `dessiner` avec « 3 » jette lui aussi',
+      survivants.join(' · '),
+      survivants.some((t) => t.includes('JET')), { contrePreuve: true })
 
     const inviteFolle = await client.demander('prompts/get', { name: 'peindre', arguments: {} })
     j.cas('une invite inconnue rend une erreur MCP propre',

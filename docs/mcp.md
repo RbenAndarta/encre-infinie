@@ -162,7 +162,8 @@ parce que c'est l'état normal d'un serveur qui n'a encore jamais vu d'onglet.
 | « Jeton refusé par le serveur — rouvre le lien d'appairage » | Le fichier `.encre-mcp.json` a été supprimé ou régénéré | Redemande le lien d'appairage et rouvre-le |
 | « Le pont n'écoute pas » sur chaque appel, et `encre_pont_lien` refuse de donner un lien | Un autre serveur MCP d'Encre Infinie tient déjà le port du pont (mode dégradé) | Ferme la session Claude de trop, ou donne un autre port par `ENCRE_PONT_PORT` |
 | Le serveur ne démarre pas dans Claude Desktop | Chemin absolu faux, ou dépendances non installées | Vérifie le chemin, lance `npm --prefix serveur install` |
-| « entrée trop grosse pour le pont » | Un import de gros document dépasse 16 Mio | Importe depuis l'application ; pour une image, demande une capture plus petite |
+| « entrée trop grosse pour le pont » | Ce que Claude ENVOIE dépasse 16 Mio — un `.encre` passé à `fichiers_importer`, par exemple | Importe le fichier depuis l'application plutôt que par l'agent |
+| « réponse trop grosse pour le pont » | Ce que l'onglet RENVOIE dépasse 16 Mio — une capture trop lourde, un export | Demande une capture plus petite (`largeurPx`), ou exporte depuis l'application |
 
 Le serveur écrit tout son journal sur `stderr`, jamais sur `stdout` (qui est le
 transport). Claude Code et Claude Desktop conservent ce journal : c'est là que

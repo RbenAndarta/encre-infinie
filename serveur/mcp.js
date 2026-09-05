@@ -32,7 +32,7 @@ import { ecrireCache, lireCache } from './cache.js'
 import { argumentsFautifs, argumentsManquants, listeInvites, planDInvite } from './invites.js'
 import { lienAppairage, lireOuCreerJeton } from './jeton.js'
 import { demarrerPont, jetonValide, PONT_PORT_DEFAUT, pourLeJournal } from './pont.js'
-import { commandeDeLOutil, outilsDepuisSchemas, versContenuMcp } from './outils.js'
+import { commandeDeLOutil, nomOutil, outilsDepuisSchemas, versContenuMcp } from './outils.js'
 import { gabaritsRessources, listeRessources, planDeLecture, URI_DOC } from './ressources.js'
 
 /**
@@ -249,6 +249,84 @@ const contenuMasque = (parties) =>
  * @param {string} t @returns {never}
  */
 const refuser = (t) => { throw new Error(masquer(t)) }
+
+/**
+ * **L'APPEL PAR LE PONT, ÉCRIT UNE FOIS POUR SES TROIS APPELANTS.**
+ *
+ * `tools/call`, `resources/read` et la boucle de lecture des invites
+ * enchaînaient la MÊME séquence — panne d'écoute, onglet absent, jet synchrone,
+ * enveloppe d'échec — chacun avec sa copie des quatre messages. Trois copies,
+ * c'est trois endroits où corriger un jour la même phrase et deux où l'oublier
+ * (leçon n°66) ; et c'est surtout l'ordre « la panne AVANT l'absence d'onglet »
+ * (ruling C3) répété trois fois, alors qu'il n'a été juste qu'après un correctif
+ * de garde. Il n'est plus écrit qu'ici.
+ *
+ * ⚠️ **SEULE L'ENVELOPPE RESTE À L'APPELANT** : `echec()` pour un outil,
+ * `refuser()` pour une ressource, une ligne de texte pour une invite. C'est la
+ * même règle que `versContenuMcp` — un tri partagé, des enveloppes distinctes.
+ *
+ * ⚠️ **DEUX FORMULATIONS DU MÊME REFUS, ET C'EST VOULU.** `refus` s'adresse à
+ * qui a DEMANDÉ la chose et n'aura rien d'autre ; `cause` s'adresse à qui reçoit
+ * quand même son texte et veut savoir ce qui manque. Les fusionner ferait dire
+ * « ouvre le lien puis réessaie » à un modèle qui tient déjà sa réponse.
+ *
+ * @param {string} commande @param {object} entree
+ * @param {{ sujet: string, verbe: string }} quoi
+ * @returns {Promise<{ ok: true, sortie: unknown } | { ok: false, refus: string, cause: string }>}
+ */
+const appelerParLePont = async (commande, entree, quoi) => {
+  const panne = pont.enPanne()
+  if (panne !== null) {
+    return { ok: false, refus: `[verrou] ${panne}`, cause: `le pont n’écoute pas (${panne})` }
+  }
+  if (!pont.ongletPresent()) {
+    return {
+      ok: false,
+      refus:
+        `${quoi.sujet} existe, mais aucun onglet Encre Infinie n’est connecté pour ${quoi.verbe}. ` +
+        `Ouvre le lien d’appairage dans le navigateur, puis réessaie : ${lien} ` +
+        '(appelle l’outil encre_pont_lien pour l’obtenir en entier)',
+      cause:
+        'aucun onglet Encre Infinie n’est connecté — appelle l’outil encre_pont_lien, ' +
+        'ouvre le lien qu’il rend, puis relance cette invite',
+    }
+  }
+  /**
+   * ⚠️ **LE SITE D'APPEL RATTRAPE, MÊME SI LE PONT PROMET DE NE PAS JETER.**
+   * `appeler` rend toujours une enveloppe — c'est écrit dans sa doc et le banc
+   * le mesure — mais un jet SYNCHRONE avant la promesse (un `Buffer` absent,
+   * un `send` sur une socket morte) traverserait le handler et deviendrait une
+   * erreur de transport JSON-RPC : le modèle lirait une panne du serveur là où
+   * il y a un incident d'appel. Une requête MCP a toujours une réponse, et
+   * cette réponse est en français.
+   */
+  let reponse
+  try {
+    reponse = await pont.appeler(commande, entree)
+  } catch (e) {
+    journal(`le pont a jeté sur ${commande} : ${String(e)}`)
+    const dit = `le pont n’a pas pu porter ${nomOutil(commande)} : ${String(e)}`
+    return { ok: false, refus: `[interne] ${dit}`, cause: dit }
+  }
+  if (reponse.ok !== true) {
+    /**
+     * LE MESSAGE DE LA FAÇADE PASSE TEL QUEL, avec son code. C'est lui qui
+     * nomme la clé fautive et les valeurs acceptées : le réécrire ici en
+     * perdrait la moitié, et le modèle ne saurait plus se corriger seul.
+     */
+    const dit = `[${reponse.erreur.code}] ${reponse.erreur.message}`
+    return { ok: false, refus: dit, cause: `${nomOutil(commande)} a refusé : ${dit}` }
+  }
+  /**
+   * ⚠️ **`?? null` N'EST PAS UNE POLITESSE** (violation V3 de la garde).
+   * `JSON.stringify(undefined)` rend `undefined`, pas la chaîne `"undefined"` :
+   * le contenu devenait `{ type: 'text' }` SANS champ `text`, et le SDK refuse
+   * son propre résultat. `reponseValide` (`pont.js`) admet `{ ok: true }` sans
+   * `sortie` PAR CONSTRUCTION : la forme est atteignable depuis le fil, et un
+   * onglet est du code qu'on ne contrôle pas. `null` se lit ; l'absence, non.
+   */
+  return { ok: true, sortie: reponse.sortie ?? null }
+}
 
 /**
  * OÙ VIT LE CACHE DES SCHÉMAS. Le dépôt par défaut, à côté du jeton ; ailleurs
@@ -552,14 +630,10 @@ serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
   }
 
   /**
-   * ⚠️ **LA PANNE D'ÉCOUTE PASSE AVANT L'ABSENCE D'ONGLET** (violation V2 de la
-   * garde, ruling C3). Ce handler testait `infosOnglet() === null` d'abord, et
-   * rendait donc « ouvre ce lien » alors que le port du pont était pris par un
-   * autre serveur : un conseil juste et inutile — aucun onglet ne se connectera
-   * jamais à un pont qui n'écoute pas. La branche « panne d'abord » de
-   * `pont.appeler` (`pont.js`) porte le bon ordre depuis T1, mais elle était
-   * INATTEIGNABLE : on renvoyait avant d'appeler. `tools/list` disait déjà la
-   * vraie cause ; le chemin métier, non. Deux réponses pour un seul fait.
+   * ⚠️ **LA PANNE D'ÉCOUTE PASSE AVANT LE RESTE** (violation V2 de la garde,
+   * ruling C3), et ce test-ci reste ICI parce qu'il précède la LISTE, pas
+   * seulement l'appel : sans onglet ni cache, il n'y a même pas de nom d'outil
+   * à résoudre. L'ordre du chemin d'appel, lui, vit dans `appelerParLePont`.
    */
   const panne = pont.enPanne()
   if (panne !== null) return echec(`[verrou] ${panne}`)
@@ -581,50 +655,11 @@ serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
    * commandes existent ? » ; il ne répond JAMAIS « peut-on les appeler ? ».
    * Sans cette relecture, un modèle appellerait un outil que le serveur vient
    * de lui proposer et attendrait soixante secondes le budget d'un pont sans
-   * onglet — un échec muet, pire qu'un outil absent.
+   * onglet — un échec muet, pire qu'un outil absent. Elle est dans
+   * `appelerParLePont`, avec les trois autres refus du chemin d'appel.
    */
-  if (!pont.ongletPresent()) {
-    return echec(
-      `L’outil ${nom} existe, mais aucun onglet Encre Infinie n’est connecté pour l’exécuter. ` +
-      `Ouvre le lien d’appairage dans le navigateur, puis réessaie : ${lien} ` +
-      '(appelle l’outil encre_pont_lien pour l’obtenir en entier)',
-    )
-  }
-
-  /**
-   * ⚠️ **LE SITE D'APPEL RATTRAPE, MÊME SI LE PONT PROMET DE NE PAS JETER.**
-   * `appeler` rend toujours une enveloppe — c'est écrit dans sa doc et le banc
-   * le mesure — mais un jet SYNCHRONE avant la promesse (un `Buffer` absent,
-   * un `send` sur une socket morte) traverserait ce handler et deviendrait une
-   * erreur de transport JSON-RPC : le modèle lirait une panne du serveur là où
-   * il y a un incident d'appel. Une requête MCP a toujours une réponse, et
-   * cette réponse est en français.
-   */
-  let reponse
-  try {
-    reponse = await pont.appeler(commande, args)
-  } catch (e) {
-    journal(`le pont a jeté sur ${commande} : ${String(e)}`)
-    return echec(`[interne] le pont n’a pas pu porter ${commande} : ${String(e)}`)
-  }
-  if (reponse.ok !== true) {
-    /**
-     * LE MESSAGE DE LA FAÇADE PASSE TEL QUEL, avec son code. C'est lui qui
-     * nomme la clé fautive et les valeurs acceptées : le réécrire ici en
-     * perdrait la moitié, et le modèle ne saurait plus se corriger seul.
-     */
-    return echec(`[${reponse.erreur.code}] ${reponse.erreur.message}`)
-  }
-  /**
-   * ⚠️ **`?? null` N'EST PAS UNE POLITESSE** (violation V3 de la garde).
-   * `JSON.stringify(undefined)` rend `undefined`, pas la chaîne `"undefined"` :
-   * le contenu devenait `{ type: 'text' }` SANS champ `text`, et le SDK refuse
-   * son propre résultat — un `-32602` suivi de deux kilo-octets de zod, là où le
-   * modèle attendait une réponse. Aucune des 46 commandes ne rend `undefined`
-   * aujourd'hui, mais `reponseValide` (`pont.js`) admet `{ ok: true }` sans
-   * `sortie` PAR CONSTRUCTION : la forme est donc atteignable depuis le fil, et
-   * un onglet est du code qu'on ne contrôle pas. `null` se lit ; l'absence, non.
-   */
+  const reponse = await appelerParLePont(commande, args, { sujet: `L’outil ${nom}`, verbe: 'l’exécuter' })
+  if (reponse.ok !== true) return echec(reponse.refus)
   /**
    * ⚠️ **LE MASQUE RESTE AU GOULOT, MÊME QUAND LA SORTIE N'EST PLUS DU TEXTE.**
    * `versContenuMcp` peut rendre DEUX contenus — une image et sa légende — et
@@ -634,7 +669,7 @@ serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
    * ici À LA MAIN ; il vit maintenant dans `contenuMasque`, avec ses deux
    * autres appelants (ressources, invites).
    */
-  return { content: contenuMasque(versContenuMcp(commande, reponse.sortie ?? null, journal)) }
+  return { content: contenuMasque(versContenuMcp(commande, reponse.sortie, journal)) }
 })
 
 /* ══════════ LES RESSOURCES — ce qu'un agent lit AVANT d'agir ═════════════ */
@@ -674,30 +709,15 @@ serveur.setRequestHandler(ReadResourceRequestSchema, async (requete) => {
   const plan = planDeLecture(uri)
   if (plan === null) refuser(`ressource inconnue : ${uri} — appelle resources/list pour la liste.`)
   /**
-   * ⚠️ **LA PANNE D'ÉCOUTE PASSE AVANT L'ABSENCE D'ONGLET**, ici comme dans
-   * `tools/call` (ruling C3). Conseiller d'ouvrir le lien d'appairage quand le
-   * port du pont est tenu par un autre serveur est un diagnostic juste et
-   * inutile : aucun onglet ne se connectera à un pont qui n'écoute pas.
+   * ⚠️ **LE MÊME CHEMIN D'APPEL QUE `tools/call`**, panne d'écoute d'abord
+   * (ruling C3) : conseiller d'ouvrir le lien d'appairage quand le port du pont
+   * est tenu par un autre serveur est un diagnostic juste et inutile. Seule
+   * l'enveloppe diffère — `refuser` jette une erreur de protocole là où un
+   * outil rend un `isError`, parce que ce sont deux conventions MCP distinctes.
    */
-  const panne = pont.enPanne()
-  if (panne !== null) refuser(`[verrou] ${panne}`)
-  if (!pont.ongletPresent()) {
-    refuser(
-      `la ressource ${uri} existe, mais aucun onglet Encre Infinie n’est connecté pour la lire. ` +
-      `Ouvre le lien d’appairage dans le navigateur, puis réessaie : ${lien} ` +
-      '(appelle l’outil encre_pont_lien pour l’obtenir en entier)',
-    )
-  }
-  let reponse
-  try {
-    reponse = await pont.appeler(plan.commande, plan.entree)
-  } catch (e) {
-    // Même ceinture que `tools/call` : un jet SYNCHRONE avant la promesse
-    // deviendrait une panne de transport là où il y a un incident d'appel.
-    journal(`le pont a jeté sur ${plan.commande} : ${String(e)}`)
-    refuser(`[interne] le pont n’a pas pu porter ${plan.commande} : ${String(e)}`)
-  }
-  if (reponse.ok !== true) refuser(`[${reponse.erreur.code}] ${reponse.erreur.message}`)
+  const reponse = await appelerParLePont(
+    plan.commande, plan.entree, { sujet: `La ressource ${uri}`, verbe: 'la lire' })
+  if (reponse.ok !== true) refuser(reponse.refus)
 
   /**
    * ⚠️ **UNE IMAGE EST UN `blob` DE RESSOURCE, JAMAIS UN `text`.** La forme
@@ -718,7 +738,7 @@ serveur.setRequestHandler(ReadResourceRequestSchema, async (requete) => {
    */
   const sortie = /** @type {any} */ (reponse.sortie)
   const image = plan.mimeType === 'image/png'
-    ? versContenuMcp(plan.commande, sortie ?? null, journal).find((c) => c.type === 'image')
+    ? versContenuMcp(plan.commande, sortie, journal).find((c) => c.type === 'image')
     : undefined
   if (image !== undefined && image.type === 'image') {
     return { contents: [{ uri, mimeType: image.mimeType, blob: image.data }] }
@@ -727,15 +747,16 @@ serveur.setRequestHandler(ReadResourceRequestSchema, async (requete) => {
    * ⚠️ **UNE CAPTURE SANS IMAGE REDESCEND EN JSON, ET ELLE LE DIT.** C'est le
    * même repli que `versContenuMcp`, et il se journalise pour la même raison :
    * une image écartée en silence est indistinguable d'une image jamais
-   * demandée. `?? null` — `JSON.stringify(undefined)` rend `undefined`, pas la
-   * chaîne, et le SDK refuserait alors son propre résultat.
+   * demandée. La sortie est déjà rabattue sur `null` par `appelerParLePont` :
+   * `JSON.stringify(undefined)` rendrait `undefined` et non la chaîne, et le
+   * SDK refuserait alors son propre résultat.
    */
   if (plan.mimeType === 'image/png') {
     journal(`${uri} : aucune image montrable dans la sortie de ${plan.commande} — la ressource repart en JSON`)
   }
   return {
     contents: [...contenuMasque([{
-      uri, mimeType: 'application/json', text: JSON.stringify(sortie ?? null, null, 2),
+      uri, mimeType: 'application/json', text: JSON.stringify(sortie, null, 2),
     }])],
   }
 })
@@ -776,36 +797,39 @@ serveur.setRequestHandler(GetPromptRequestSchema, async (requete) => {
   // dépend de son appelant — c'est la règle du garde de `masquer`.
   if (plan === null) refuser(`invite inconnue : ${nom}`)
 
-  const parties = [{ type: 'text', text: plan.texte }]
   /**
-   * LES LECTURES SONT FACULTATIVES **ET SILENCIEUSES EN CAS D'ÉCHEC**. Une
+   * LES LECTURES SONT FACULTATIVES **ET LEUR ÉCHEC SE DIT AU MODÈLE**. Une
    * invite qui refuserait de se rendre parce que l'onglet n'est pas encore
-   * connecté serait inutilisable au moment où elle sert le plus : au début.
-   * Le texte, lui, part toujours.
+   * connecté serait inutilisable au moment où elle sert le plus : au début. Le
+   * texte, lui, part toujours.
+   *
+   * ⚠️ **MAIS LE TEXTE NE DOIT RIEN PROMETTRE QU'IL NE TIENT PAS**, et c'est un
+   * correctif de revue. `planDInvite` est PURE et s'exécute AVANT les lectures :
+   * elle ne peut pas savoir si une image sera jointe, et elle affirmait pourtant
+   * « L'image ci-jointe EST le cadre où tu vas dessiner ». Quatre chemins
+   * l'écartent — pont en panne, onglet absent, commande refusée, sortie sans
+   * image — dont le plus banal de tous : le tout début d'une session, avant
+   * l'appairage. Un modèle qui cherche une image absente décrit une image qu'il
+   * n'a pas vue, ou repart en aller-retour, ce que l'invite existe pour éviter.
+   *
+   * Les quatre chemins se journalisaient déjà — mais `stderr` sert REDA, pas le
+   * lecteur du message. Deux destinataires, et un seul était servi. La phrase
+   * absolue est donc partie du plan, et l'état RÉEL est ajouté ici, après coup,
+   * par le seul endroit qui le connaisse.
    *
    * ⚠️ **AUCUNE LECTURE N'EST MUTANTE** : les plans d'invite ne citent que
    * `vision.capturer`, `mutante: false` dans `src/api/schema.ts`. C'est ce qui
    * permet de déclencher une invite sans rien risquer, et le banc le prouve sur
    * le DOCUMENT — le compte de traits, pas le texte rendu.
    */
+  const images = []
+  let causeSansImage = ''
   for (const lecture of plan.lectures) {
-    if (pont.enPanne() !== null || !pont.ongletPresent()) break
-    /**
-     * ⚠️ **MÊME CEINTURE QUE `tools/call` ET `resources/read`.** `appeler` rend
-     * toujours une enveloppe, mais un jet SYNCHRONE avant la promesse
-     * traverserait ce handler — et ferait perdre le TEXTE de l'invite, qui est
-     * tout ce qui compte, pour une image qu'on ne demandait qu'en supplément.
-     * Une lecture d'invite est facultative : son échec l'est aussi.
-     */
-    let r
-    try {
-      r = await pont.appeler(lecture.commande, lecture.entree)
-    } catch (e) {
-      journal(`invite ${nom} : le pont a jeté sur ${lecture.commande} (${String(e)}) — le texte part sans l’image`)
-      continue
-    }
+    const r = await appelerParLePont(
+      lecture.commande, lecture.entree, { sujet: 'La capture', verbe: 'la prendre' })
     if (r.ok !== true) {
-      journal(`invite ${nom} : ${lecture.commande} a refusé (${r.erreur.code}) — le texte part sans l’image`)
+      journal(`invite ${nom} : ${lecture.commande} — ${r.cause} ; le texte part sans l’image`)
+      causeSansImage = r.cause
       continue
     }
     /**
@@ -814,21 +838,44 @@ serveur.setRequestHandler(GetPromptRequestSchema, async (requete) => {
      * rejeter le résultat ENTIER par le SDK — le modèle perdrait alors le TEXTE
      * de l'invite, c'est-à-dire tout ce qui compte, pour une image ratée.
      */
-    const image = versContenuMcp(lecture.commande, r.sortie ?? null, journal)
+    const image = versContenuMcp(lecture.commande, r.sortie, journal)
       .find((c) => c.type === 'image')
     if (image === undefined) {
       /**
-       * ⚠️ **UN SUCCÈS SANS IMAGE SE DIT, COMME UN REFUS.** C'était le seul
-       * repli muet des trois de ce handler : la commande a répondu `ok`, mais
-       * sa sortie ne portait aucune image montrable. Sans cette ligne, une
-       * invite qui arrive au modèle sans sa capture est indistinguable d'une
-       * invite qui n'en demandait pas — et `versContenuMcp` a beau journaliser
-       * ce qu'il ÉCARTE, il ne dit rien de ce qui n'a jamais été là.
+       * ⚠️ **UN SUCCÈS SANS IMAGE SE DIT, COMME UN REFUS.** La commande a
+       * répondu `ok`, mais sa sortie ne portait aucune image montrable — et
+       * `versContenuMcp` a beau journaliser ce qu'il ÉCARTE, il ne dit rien de
+       * ce qui n'a JAMAIS été là. La cause est nommée avec le nom d'OUTIL et
+       * non celui de la commande : c'est celui que le modèle rappellera.
        */
       journal(`invite ${nom} : ${lecture.commande} a répondu sans image montrable — le texte part seul`)
+      causeSansImage = `${nomOutil(lecture.commande)} a répondu sans image montrable`
       continue
     }
-    parties.push(/** @type {any} */ (image))
+    images.push(image)
+  }
+
+  /**
+   * ⚠️ **L'INDICATEUR VIENT APRÈS LE TEXTE ET AVANT L'IMAGE**, dans cet ordre :
+   * le modèle lit ce qu'on lui demande, apprend s'il a une capture, puis la
+   * voit. « OUI » est dit aussi, et pas seulement « NON » — sans quoi le
+   * silence redeviendrait ambigu, et un banc ne pourrait pas distinguer une
+   * invite qui se tait d'une invite qui a joint son image.
+   *
+   * Rien n'est ajouté quand l'invite ne demandait AUCUNE lecture (`tester`) :
+   * il n'y a alors pas d'image à attendre, donc rien à dire.
+   */
+  const parties = [{ type: 'text', text: plan.texte }]
+  if (plan.lectures.length > 0) {
+    parties.push({
+      type: 'text',
+      text: images.length > 0
+        ? 'Image jointe : OUI — c’est la capture du cadre, à l’échelle décrite ci-dessus.'
+        : `Image jointe : NON — ${causeSansImage}. N’attends aucune capture dans ce message et ` +
+          'ne décris pas ce que tu n’as pas vu : demande-la par `vision_capturer` sur le même ' +
+          'cadre une fois le problème levé.',
+    })
+    parties.push(.../** @type {any} */ (images))
   }
   return {
     description: masquer(plan.description),
