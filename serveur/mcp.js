@@ -19,9 +19,10 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { ecrireCache, lireCache } from './cache.js'
 import { lienAppairage, lireOuCreerJeton } from './jeton.js'
-import { demarrerPont, jetonValide, PONT_PORT_DEFAUT } from './pont.js'
-import { commandeDeLOutil, outilsDepuisSchemas } from './outils.js'
+import { demarrerPont, jetonValide, PONT_PORT_DEFAUT, pourLeJournal } from './pont.js'
+import { commandeDeLOutil, outilsDepuisSchemas, versContenuMcp } from './outils.js'
 
 /**
  * ⚠️ `fileURLToPath` ET NON `.pathname` (ruling C6) : le chemin de ce dépôt
@@ -193,6 +194,80 @@ const texteNu = (/** @type {string} */ t) => ({ content: [{ type: 'text', text: 
 const texte = (/** @type {string} */ t) => texteNu(masquer(t))
 const echec = (/** @type {string} */ t) => ({ content: [{ type: 'text', text: masquer(t) }], isError: true })
 
+/**
+ * OÙ VIT LE CACHE DES SCHÉMAS. Le dépôt par défaut, à côté du jeton ; ailleurs
+ * si `ENCRE_CACHE_DIR` le dit.
+ *
+ * ⚠️ **CETTE VARIABLE EXISTE POUR LE BANC, ET C'EST UNE RAISON SUFFISANTE.** Le
+ * banc lance ce serveur avec un jeton et un port à lui pour ne toucher à aucun
+ * fichier du dépôt ; un cache écrit dans la racine ferait deux dégâts d'un coup.
+ * Il rendrait le banc NON REJOUABLE — son cas « sans onglet, `tools/list` ne
+ * rend QUE les deux outils du pont » est vrai sur un serveur froid et faux au
+ * second passage —, et il écraserait le cache du serveur MCP réel de Reda, qui
+ * lit la même racine. Un instrument qui modifie son sujet ne mesure plus rien.
+ *
+ * Aucune validation : un dossier absent ou en lecture seule fait rendre `null`
+ * à la lecture et ne fait rien à l'écriture, ce qui est exactement le
+ * comportement voulu — le cache est une commodité, jamais une source de vérité.
+ */
+const RACINE_CACHE = process.env.ENCRE_CACHE_DIR !== undefined && process.env.ENCRE_CACHE_DIR !== ''
+  ? process.env.ENCRE_CACHE_DIR
+  : RACINE
+
+/**
+ * ⚠️ **ON NE GARDE QUE CE QU'ON SAIT TRADUIRE.** `outilsDepuisSchemas` JETTE sur
+ * une variante de schéma inconnue — c'est le cœur d'`outils.js`, et c'est voulu :
+ * un schéma muet ferait remplir le modèle au hasard. Mais un jet sur des schémas
+ * VIVANTS se répare en fermant l'onglet fautif, alors qu'un jet sur des schémas
+ * CACHÉS survivrait au redémarrage : `tools/list` échouerait à froid, sans
+ * onglet à fermer pour s'en sortir. Le cache doit donc refuser ce qu'il ne
+ * pourra pas servir.
+ *
+ * Un jeu de schémas VIDE est refusé pour la même raison, à l'envers : il ne
+ * rendrait aucun outil dérivé tout en faisant taire la phrase « aucun onglet ne
+ * s'est encore connecté », qui, elle, dit quoi faire.
+ *
+ * ⚠️ **LA PHRASE DU JOURNAL DÉPEND DU CHEMIN**, et c'est un correctif : elle
+ * annonçait « ils ne seront pas mis en cache » y compris au DÉMARRAGE, où rien
+ * n'est mis en cache et où le fait à dire est l'inverse — un fichier existant
+ * vient d'être écarté. Deux chemins, deux faits, deux phrases. Et `String(e)`
+ * passe par `pourLeJournal` : le message d'une variante inconnue recopie le
+ * schéma fautif, mesuré à 262 139 caractères sur `stderr`.
+ *
+ * @param {Record<string, any>} schemas @param {string} quoi
+ */
+const cacheUtilisable = (schemas, quoi) => {
+  if (Object.keys(schemas).length === 0) {
+    journal(`aucune commande annoncée — ${quoi}`)
+    return false
+  }
+  try {
+    outilsDepuisSchemas(/** @type {any} */ (schemas))
+    return true
+  } catch (e) {
+    journal(`schémas non traduisibles — ${quoi} : ${pourLeJournal(String(e))}`)
+    return false
+  }
+}
+
+/**
+ * CE QUE LE SERVEUR SAIT DE L'APPLICATION — l'onglet s'il est là, le cache
+ * sinon. Une seule fonction pour les deux, parce que tous les appelants veulent
+ * la même chose : « quelles commandes existe-t-il ? »
+ *
+ * ⚠️ **LE CACHE SURVIT AU DÉPART DE L'ONGLET, ET C'EST SA RAISON D'ÊTRE.** Ce
+ * qui ne survit pas, c'est le droit d'APPELER : il se relit à chaque appel par
+ * `pont.ongletPresent()`, et n'est jamais recopié ici.
+ */
+let cache = (() => {
+  const lu = lireCache(RACINE_CACHE, journal)
+  if (lu === null) return null
+  if (!cacheUtilisable(lu.schemas, 'le cache sur disque est ignoré')) return null
+  journal(`cache de schémas relu : façade v${pourLeJournal(lu.version)}, ${Object.keys(lu.schemas).length} commandes`)
+  return lu
+})()
+const connuesDeLApp = () => pont.infosOnglet() ?? cache
+
 const serveur = new Server(
   { name: 'encre-infinie', version: '1' },
   // ⚠️ `listChanged: true` — sans lui, le client n'écoute pas la notification,
@@ -217,11 +292,41 @@ let pret = false
  * pour toujours une liste de deux entrées, et les quarante-six autres
  * existeraient sans que personne ne le sache.
  *
- * Sur la DISPARITION, rien : la liste rétrécit, ce qui ne fait rien perdre au
- * modèle — et un envoi pendant l'arrêt courrait après un transport qui ferme.
+ * Sur la DISPARITION, rien — et depuis le cache, il n'y a même plus rien à
+ * dire : la liste ne rétrécit pas, seul le droit d'appeler s'en va, et il se
+ * dit à l'appel. Un envoi pendant l'arrêt courrait de toute façon après un
+ * transport qui ferme.
  */
 pont.surOnglet((present) => {
-  if (!present || !pret) return
+  if (!present) return
+  /**
+   * ⚠️ **LE CACHE SE MET À JOUR AVANT LE GARDE `pret`, ET NON APRÈS.** Un onglet
+   * peut se connecter pendant que le transport stdio n'est pas encore branché :
+   * il n'y a alors personne à NOTIFIER, mais il y a tout à APPRENDRE. Ranger
+   * l'écriture derrière `pret` perdrait précisément la session qui suit.
+   */
+  const infos = pont.infosOnglet()
+  if (infos !== null && cacheUtilisable(infos.schemas, 'ils ne seront pas mis en cache')) {
+    /**
+     * ⚠️ **C'EST ICI, ET NULLE PART AILLEURS, QUE LA VERSION SE COMPARE.**
+     * L'onglet est la seule référence que ce serveur possède : sans lui, il n'a
+     * aucun numéro de façade à opposer au fichier, et en inscrire un en dur dans
+     * `serveur/` créerait une seconde source de vérité qui dériverait en
+     * silence. Le cache est donc remplacé à chaque appairage — il ne peut jamais
+     * décrire une façade plus vieille que le dernier onglet vu — et le
+     * remplacement se DIT quand la version change, parce que c'est le moment où
+     * un lecteur veut savoir que sa liste d'outils vient de bouger sous lui.
+     */
+    if (cache !== null && cache.version !== infos.version) {
+      journal(
+        `cache de la façade v${pourLeJournal(cache.version)} remplacé — ` +
+        `l’onglet annonce v${pourLeJournal(infos.version)}`,
+      )
+    }
+    cache = { version: infos.version, schemas: /** @type {any} */ (infos.schemas) }
+    ecrireCache(RACINE_CACHE, infos.version, /** @type {any} */ (infos.schemas))
+  }
+  if (!pret) return
   try {
     void serveur.sendToolListChanged().catch((e) => {
       journal(`notification tools/list_changed non délivrée : ${String(e)}`)
@@ -232,22 +337,28 @@ pont.surOnglet((present) => {
 })
 
 serveur.setRequestHandler(ListToolsRequestSchema, async () => {
-  const infos = pont.infosOnglet()
-  if (infos === null) {
-    /**
-     * ⚠️ **LA CAUSE VOYAGE AVEC LES OUTILS** (ruling C3). En mode dégradé —
-     * un port déjà pris, donc un second serveur MCP lancé sur le même dépôt —
-     * conseiller d'ouvrir le lien d'appairage serait un diagnostic juste et
-     * inutile : aucun onglet ne pourra se connecter à un pont qui n'écoute
-     * pas. `enPanne()` passe donc AVANT, et sa phrase arrive à l'endroit exact
-     * où le modèle la lira.
-     */
-    const cause = pont.enPanne() ??
+  /**
+   * ⚠️ **LE MODE DÉGRADÉ PASSE DEVANT TOUT** (ruling C3). En mode dégradé — un
+   * port déjà pris, donc un second serveur MCP lancé sur le même dépôt — le pont
+   * n'exécutera JAMAIS rien : proposer quarante-huit outils tirés du cache
+   * serait promettre ce qu'on ne peut pas tenir. Et conseiller d'ouvrir le lien
+   * d'appairage serait un diagnostic juste et inutile : aucun onglet ne se
+   * connectera à un pont qui n'écoute pas. Ce test était mêlé au suivant tant
+   * que « pas d'onglet » et « pas de liste » étaient le même fait ; le cache
+   * les sépare, et l'ordre doit donc se dire ici.
+   */
+  const panne = pont.enPanne()
+  if (panne !== null) {
+    // `masquer` : cette description part dans le contexte du modèle et dans le
+    // cache de définitions d'outils du client (violation V1).
+    return { tools: OUTILS_PONT.map((o) => ({ ...o, description: masquer(`${o.description} (${panne})`) })) }
+  }
+  const connues = connuesDeLApp()
+  if (connues === null) {
+    const cause =
       `aucun onglet n’est connecté pour l’instant : ouvre ${lien} — ` +
       'appelle l’outil encre_pont_lien pour obtenir ce lien en entier'
     return {
-      // `masquer` ET NON `lien` tel quel : cette description part dans le
-      // contexte du modèle et dans le cache d'outils du client (violation V1).
       tools: OUTILS_PONT.map((o) => ({ ...o, description: masquer(`${o.description} (${cause})`) })),
     }
   }
@@ -265,7 +376,7 @@ serveur.setRequestHandler(ListToolsRequestSchema, async () => {
    * construction. Si un jour une borne devient nécessaire, c'est ICI qu'elle va,
    * et la justification de `VERSION_MAX_CARACTERES` s'y applique mot pour mot.
    */
-  return { tools: [...OUTILS_PONT, ...outilsDepuisSchemas(/** @type {any} */ (infos.schemas))] }
+  return { tools: [...OUTILS_PONT, ...outilsDepuisSchemas(/** @type {any} */ (connues.schemas))] }
 })
 
 serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
@@ -324,16 +435,31 @@ serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
   const panne = pont.enPanne()
   if (panne !== null) return echec(`[verrou] ${panne}`)
 
-  const infos = pont.infosOnglet()
-  if (infos === null) {
+  const connues = connuesDeLApp()
+  if (connues === null) {
     return echec(
       'Aucun onglet Encre Infinie n’est connecté. Ouvre le lien d’appairage dans le navigateur, ' +
       `puis réessaie : ${lien} (appelle l’outil encre_pont_lien pour l’obtenir en entier)`,
     )
   }
-  const commande = commandeDeLOutil(nom, Object.keys(infos.schemas))
+  const commande = commandeDeLOutil(nom, Object.keys(connues.schemas))
   if (commande === null) {
     return echec(`Outil inconnu : ${nom}. Appelle tools/list pour la liste à jour.`)
+  }
+  /**
+   * ⚠️ **UN OUTIL LISTÉ DEPUIS LE CACHE DOIT REFUSER EN DONNANT LE LIEN**, et
+   * ce garde est ce qui rend le cache honnête. Le cache répond « quelles
+   * commandes existent ? » ; il ne répond JAMAIS « peut-on les appeler ? ».
+   * Sans cette relecture, un modèle appellerait un outil que le serveur vient
+   * de lui proposer et attendrait soixante secondes le budget d'un pont sans
+   * onglet — un échec muet, pire qu'un outil absent.
+   */
+  if (!pont.ongletPresent()) {
+    return echec(
+      `L’outil ${nom} existe, mais aucun onglet Encre Infinie n’est connecté pour l’exécuter. ` +
+      `Ouvre le lien d’appairage dans le navigateur, puis réessaie : ${lien} ` +
+      '(appelle l’outil encre_pont_lien pour l’obtenir en entier)',
+    )
   }
 
   /**
@@ -370,7 +496,23 @@ serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
    * `sortie` PAR CONSTRUCTION : la forme est donc atteignable depuis le fil, et
    * un onglet est du code qu'on ne contrôle pas. `null` se lit ; l'absence, non.
    */
-  return texte(JSON.stringify(reponse.sortie ?? null, null, 2))
+  /**
+   * ⚠️ **LE MASQUE RESTE AU GOULOT, MÊME QUAND LA SORTIE N'EST PLUS DU TEXTE.**
+   * `versContenuMcp` peut rendre DEUX contenus — une image et sa légende — et
+   * c'est la légende qui porte désormais tout ce que la façade a dit. La faire
+   * sortir sans passer par `masquer` rouvrirait la violation V1 par la porte de
+   * derrière, sur le chemin le plus emprunté du serveur.
+   *
+   * Les octets de l'image, eux, ne sont pas masqués : ce n'est pas du texte
+   * libre mais du base64 produit par l'encodeur du navigateur, et y appliquer un
+   * `replaceAll` ABÎMERAIT le PNG au premier faux positif. La contrepartie est
+   * écrite plutôt que subie, comme celle de `masquer` : un jeton de 32
+   * caractères hexadécimaux ne se retrouve pas dans un flux PNG compressé.
+   */
+  return {
+    content: versContenuMcp(commande, reponse.sortie ?? null, journal)
+      .map((c) => (c.type === 'text' ? { ...c, text: masquer(c.text) } : c)),
+  }
 })
 
 await serveur.connect(new StdioServerTransport())

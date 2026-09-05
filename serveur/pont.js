@@ -213,10 +213,17 @@ export const VERSION_MAX_CARACTERES = 64
  * est coupée. Sans ce chiffre, un lecteur croirait à une valeur de 80
  * caractères et chercherait le défaut ailleurs.
  *
+ * ⚠️ **EXPORTÉE**, et pour une raison précise : `serveur/mcp.js` et
+ * `serveur/cache.js` journalisent eux aussi des valeurs qu'ils ne contrôlent
+ * pas — le message d'une exception de conversion de schémas, la version lue
+ * dans un fichier de cache. En recopier la logique là-bas ferait deux bornes
+ * pour un seul besoin, et celle qui n'est pas relue devient celle qui déborde
+ * (mesuré : 262 139 caractères sur `stderr` pour un seul `String(e)`).
+ *
  * @param {unknown} v
  * @returns {string}
  */
-function pourLeJournal(v) {
+export function pourLeJournal(v) {
   let t
   try { t = JSON.stringify(v) } catch { t = null }
   if (t === undefined || t === null) t = String(v)

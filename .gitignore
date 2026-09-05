@@ -15,3 +15,9 @@ bancs/sorties/
 
 # Le jeton d'appairage du serveur MCP — LOCAL à cette machine, jamais versionné
 .encre-mcp.json
+
+# Le cache des schémas du serveur MCP — LOCAL, reconstruit au premier onglet.
+# Le `.tmp` est l'étape d'une écriture atomique : il ne survit qu'à un crash
+# entre l'écriture et le renommage, et il ne doit pas plus être versionné.
+.encre-mcp-schemas.json
+.encre-mcp-schemas.json.tmp

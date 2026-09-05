@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { lancerClientMcp } from './client-mcp.mjs'
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
+import { FICHIER_CACHE } from '../serveur/cache.js'
 import { MENTION_DURABLE } from '../serveur/outils.js'
 import {
   CODES_ERREUR,
@@ -2240,6 +2241,16 @@ await jouer('BANC — le pont dans l’app', async (j) => {
 const PORT_T3 = PORT_BANC + 40
 
 /**
+ * LES PORTS DES SERVEURS « À FROID » DE LA T4 — ceux qu'on lance sans onglet
+ * pour lire ce que le CACHE SUR DISQUE leur a appris. Un par serveur, et non un
+ * seul recyclé : deux `listen` successifs sur le même numéro se croisent dans le
+ * `TIME_WAIT` du premier, et le second démarrerait en mode dégradé — donc en
+ * rendant deux outils, ce qui est exactement le verdict qu'on cherche à
+ * distinguer. Un banc ne doit pas pouvoir confondre sa mesure avec sa panne.
+ */
+const PORT_T4 = PORT_BANC + 130
+
+/**
  * PERSONNE N'ÉCOUTE-T-IL SUR CE PORT ? La sonde de « les ports sont libérés »
  * après l'arrêt du serveur. Rend `true` sur un refus de connexion (ECONNREFUSED),
  * `false` si quelque chose répond.
@@ -2255,6 +2266,28 @@ const personneNEcoute = (port) =>
 
 await jouer('BANC — le serveur MCP', async (j) => {
   const vite = await lancerVite()
+  /**
+   * ⚠️ **LE CACHE DES SCHÉMAS DU BANC VIT DANS UN DOSSIER TEMPORAIRE**, jamais
+   * dans le dépôt — c'est à ça que sert `ENCRE_CACHE_DIR`. Deux raisons, et les
+   * deux sont des raisons de banc. Un cache laissé dans la racine rendrait ce
+   * bloc NON REJOUABLE : son cas « sans onglet, `tools/list` ne rend QUE les
+   * deux outils du pont » est vrai sur un serveur froid et faux au second
+   * passage. Et il écraserait le cache du serveur MCP réel de Reda, qui lit la
+   * même racine — un instrument qui modifie son sujet ne mesure plus rien.
+   */
+  const dossierCache = mkdtempSync(join(tmpdir(), 'encre-mcp-cache-'))
+  /**
+   * ⚠️ **TOUT DOSSIER TEMPORAIRE OUVERT PAR CE BLOC EST NOTÉ ICI**, et retiré
+   * dans le `finally`. Trois `mkdtempSync` étaient créés au fil des cas et
+   * jamais effacés : chaque passage du banc laissait trois dossiers dans
+   * `/tmp`, et un banc qui salit la machine finit par mesurer sa propre saleté.
+   */
+  const dossiersJetables = [dossierCache]
+  const jetable = (prefixe) => {
+    const d = mkdtempSync(join(tmpdir(), prefixe))
+    dossiersJetables.push(d)
+    return d
+  }
   j.cas('prémisse · la page du banc est servie sur 5174 (jamais 5173)',
     'HTTP 200 sur http://localhost:5174/',
     `${(await fetch('http://localhost:5174/')).status} · ${vite.reutilise ? 'serveur réutilisé' : 'serveur lancé par le banc'}`,
@@ -2274,7 +2307,10 @@ await jouer('BANC — le serveur MCP', async (j) => {
   const refusDeDemarrage = async (etiquette, env) => {
     const c = lancerClientMcp('node', ['serveur/mcp.js'], {
       cwd: RACINE,
-      env: { ...process.env, ENCRE_PONT_PORT: String(PORT_T3), ENCRE_PORT_APP: '5174', ...env },
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_T3), ENCRE_PORT_APP: '5174', ENCRE_CACHE_DIR: dossierCache, ...env,
+      },
     })
     const fin = await c.attendreLaFin(8000)
     c.tuer()
@@ -2301,7 +2337,11 @@ await jouer('BANC — le serveur MCP', async (j) => {
    */
   const client = lancerClientMcp('node', ['serveur/mcp.js'], {
     cwd: RACINE,
-    env: { ...process.env, ENCRE_PONT_PORT: String(PORT_T3), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174' },
+    env: {
+      ...process.env,
+      ENCRE_PONT_PORT: String(PORT_T3), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+      ENCRE_CACHE_DIR: dossierCache,
+    },
   })
   let page = null
   let fermerPage = null
@@ -2839,7 +2879,11 @@ await jouer('BANC — le serveur MCP', async (j) => {
      */
     const boiteux = lancerClientMcp('node', ['serveur/mcp.js'], {
       cwd: RACINE,
-      env: { ...process.env, ENCRE_PONT_PORT: String(PORT_T3), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174' },
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_T3), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: dossierCache,
+      },
     })
     let texteBoiteux = ''
     try {
@@ -2900,6 +2944,490 @@ await jouer('BANC — le serveur MCP', async (j) => {
     j.cas('page saine', '0 erreur JS remontée',
       erreursPage.length === 0 ? '0' : erreursPage.join(' | '), erreursPage.length === 0)
 
+    /* ─────────── T4 — l’image au modèle, et la liste qui survit ─────────── */
+
+    /**
+     * LE MODÈLE DOIT **VOIR**, pas lire une chaîne. Une capture rendue en texte
+     * base64 coûte les mêmes tokens et ne montre rien : c'est exactement le
+     * canal que ce sous-projet existe pour ouvrir.
+     */
+    const capture = await client.demander('tools/call', {
+      name: 'vision_capturer',
+      arguments: { cadre: { type: 'vue' }, largeurPx: 320, fond: true, format: 'png' },
+    })
+    const contenus = capture.result?.content ?? []
+    const image = contenus.find((c) => c.type === 'image')
+    j.cas('une capture revient en contenu IMAGE MCP, pas en texte base64',
+      'un contenu type "image" · mimeType "image/png" · data sans préfixe data:',
+      `types ${JSON.stringify(contenus.map((c) => c.type))} · mime ${image?.mimeType} · ` +
+        `débute par « ${String(image?.data).slice(0, 12)} »`,
+      image !== undefined && image.mimeType === 'image/png' &&
+        typeof image.data === 'string' && !image.data.startsWith('data:'))
+    j.cas('contre-preuve · « le préfixe data: est resté dans les octets » doit TOMBER',
+      'data commence par "data:image"', String(image?.data).slice(0, 12),
+      String(image?.data).startsWith('data:'), { contrePreuve: true })
+
+    /**
+     * ⚠️ L'IMAGE SEULE NE SUFFIT PAS : le modèle a besoin du CADRE qu'il vient
+     * de regarder pour y dessiner ensuite. Le texte qui accompagne l'image porte
+     * les mêmes chiffres que la sortie de la façade.
+     */
+    const legende = contenus.find((c) => c.type === 'text')
+    j.cas('l’image est accompagnée du cadre et de ses dimensions',
+      'un contenu texte citant largeur, hauteur et le cadre',
+      `« ${String(legende?.text).slice(0, 120)} »`,
+      typeof legende?.text === 'string' && legende.text.includes('320') && legende.text.includes('cadre'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un lecteur qui trouverait « cadre » dans
+     * n'importe quel texte rendrait le cas ci-dessus vert par cécité. On le
+     * rejoue sur la légende d'un appel qui, lui, ne capture rien.
+     */
+    const texteRefusVide = String(refus.result?.content?.[0]?.text ?? '')
+    j.cas('contre-preuve · « la sonde de légende voit un cadre partout » doit TOMBER',
+      'largeur et cadre trouvés dans le texte d’un refus de la façade',
+      `« ${texteRefusVide.slice(0, 60)} »`,
+      texteRefusVide.includes('320') && texteRefusVide.includes('cadre'), { contrePreuve: true })
+
+    /**
+     * LES DONNÉES DE L'IMAGE SONT DU BASE64 **VALIDE ET DÉCODABLE**, et on le
+     * prouve en le décodant : une chaîne tronquée par un plafond passerait tous
+     * les tests de forme ci-dessus (leçon n°139 — une preuve satisfaite par le
+     * défaut ne prouve rien).
+     */
+    const octets = Buffer.from(String(image?.data ?? ''), 'base64')
+    const estPng = octets.length > 8 && octets[0] === 0x89 && octets[1] === 0x50 &&
+      octets[2] === 0x4e && octets[3] === 0x47
+    j.cas('les octets décodés sont un VRAI PNG (signature en tête)',
+      'signature 89 50 4E 47 · plus de 1 ko',
+      `${octets.length} octets · ${[...octets.slice(0, 4)].map((n) => n.toString(16)).join(' ')}`,
+      estPng && octets.length > 1024)
+
+    /**
+     * CE QUE LE SERVEUR FAIT D'UNE SORTIE QU'IL N'A PAS CHOISIE.
+     *
+     * ⚠️ **UN SERVEUR À NOUS, AVEC UN FAUX ONGLET À NOUS**, et surtout pas le
+     * serveur principal : dicter des sorties par le pont de la vraie page
+     * écraserait son cache de schémas, et les cas suivants mesureraient alors
+     * autre chose que ce qu'ils annoncent. Ce harnais laisse le banc rendre
+     * N'IMPORTE QUELLE sortie au vrai `serveur/mcp.js` — c'est la seule façon
+     * d'atteindre les formes qu'aucune commande de la façade ne produit
+     * aujourd'hui, et qu'un onglet est pourtant libre d'envoyer.
+     */
+    const PORT_FORMES = PORT_T4 + 12
+    const clientFormes = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_FORMES), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: jetable('encre-mcp-formes-'),
+      },
+    })
+    let sortieRendue = async () => null
+    try {
+      await clientFormes.initialiser()
+      const ongletFormes = await ouvrirSocket(PORT_FORMES, JETON_BANC)
+      sockets.push(ongletFormes)
+      ongletFormes.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: '1',
+        schemas: {
+          'faux.image': {
+            entree: { t: 'objet', champs: {}, requis: [] },
+            description: 'Rend au serveur la sortie que le banc lui dicte.',
+            mutante: false,
+            durable: false,
+          },
+        },
+      })
+      await ongletFormes.prochain()
+      sortieRendue = async (sortie) => {
+        const appel = clientFormes.demander('tools/call', { name: 'faux_image', arguments: {} })
+        const demande = await ongletFormes.prochain()
+        ongletFormes.envoyer({ v: 1, id: demande.id, reponse: { ok: true, sortie } })
+        return await appel
+      }
+
+      /**
+       * **UN CONTENU `image` DOIT PORTER UN TYPE D'IMAGE.** Une URL de données
+       * en `text/html` partait en `{ type: 'image', mimeType: 'text/html' }` :
+       * le serveur affirmait au modèle la nature de ce qu'il lui montrait sans
+       * l'avoir regardée. Ce qui n'est pas une image repart en texte.
+       */
+      const html = await sortieRendue({ image: 'data:text/html;base64,PGgxPmJvbmpvdXI8L2gxPg==', largeur: 7 })
+      const typesHtml = (html.result?.content ?? []).map((c) => c.type)
+      j.cas('une URL de données en `text/html` ne devient JAMAIS un contenu image',
+        'aucun contenu de type "image" · la sortie repart en texte',
+        `types ${JSON.stringify(typesHtml)}`,
+        typesHtml.length > 0 && !typesHtml.includes('image'))
+
+      /**
+       * ⚠️ **ET UN TYPE ABSENT NE S'INVENTE PAS.** `data:;base64,…` n'annonce
+       * aucun type ; le serveur lui attribuait `image/png` d'autorité. La RFC
+       * 2397 dit `text/plain` — donc pas une image, donc du texte.
+       */
+      const sansType = await sortieRendue({ image: 'data:;base64,QUJD', largeur: 7 })
+      const typesSansType = (sansType.result?.content ?? []).map((c) => c.type)
+      j.cas('une URL de données SANS type n’est pas décrétée image/png',
+        'aucun contenu de type "image"',
+        `types ${JSON.stringify(typesSansType)}`,
+        typesSansType.length > 0 && !typesSansType.includes('image'))
+
+      /**
+       * **UN BASE64 INVALIDE NE DOIT PAS FAIRE REJETER LE RÉSULTAT ENTIER.** Le
+       * SDK valide `data` contre son `Base64Schema` : une chaîne bancale rendait
+       * un `-32602` suivi de zod, le modèle perdait l'image ET la légende, et
+       * ne lisait aucune phrase française. On vérifie avant de promettre.
+       */
+      const bancal = await sortieRendue({ image: 'data:image/png;base64,!!!pas du base64!!!', largeur: 7, cadre: 'vue' })
+      const texteBancal = String(bancal.result?.content?.[0]?.text ?? '')
+      j.cas('un base64 invalide rend un TEXTE qui le dit, jamais un -32602 du SDK',
+        'aucune erreur JSON-RPC · un contenu texte nommant le problème · le reste de la sortie conservé',
+        `erreur ${JSON.stringify(bancal.error ?? null)} · « ${texteBancal.slice(0, 110)} »`,
+        bancal.error === undefined && (bancal.result?.content ?? []).every((c) => c.type === 'text') &&
+          texteBancal.includes('base64') && texteBancal.includes('cadre'))
+
+      /**
+       * SABOTAGE DE L'INSTRUMENT (ruling C10) : une sonde qui ne verrait JAMAIS
+       * de contenu `image` rendrait les trois cas ci-dessus verts par cécité, y
+       * compris le jour où le tri sauterait. On lui donne les octets du PNG que
+       * la vraie capture vient de rendre, annoncés en `image/png` : elle DOIT
+       * voir une image cette fois.
+       */
+      const vraiPng = await sortieRendue({ image: `data:image/png;base64,${image?.data}`, largeur: 320 })
+      const typesVraiPng = (vraiPng.result?.content ?? []).map((c) => c.type)
+      j.cas('contre-preuve · « le banc ne voit jamais un contenu image » doit TOMBER',
+        'aucun contenu image sur un vrai PNG annoncé en image/png',
+        `types ${JSON.stringify(typesVraiPng)}`,
+        !typesVraiPng.includes('image'), { contrePreuve: true })
+
+      /**
+       * **UN SVG N'EST PAS UNE IMAGE, C'EST UN DOCUMENT.** Il porte `<script>`,
+       * des `<foreignObject>` et des références externes : un client MCP qui le
+       * RENDRAIT exécuterait ce qu'il contient. Un test « le type commence-t-il
+       * par `image/` ? » le laissait passer — d'où la liste blanche.
+       */
+      const svg = await sortieRendue({
+        image: 'data:image/svg+xml;base64,PHN2Zz48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PC9zdmc+',
+        largeur: 7,
+      })
+      const typesSvg = (svg.result?.content ?? []).map((c) => c.type)
+      j.cas('un `image/svg+xml` ne devient JAMAIS un contenu image (il porte du script)',
+        'aucun contenu de type "image" · la sortie repart en texte',
+        `types ${JSON.stringify(typesSvg)}`,
+        typesSvg.length > 0 && !typesSvg.includes('image'))
+      /**
+       * SABOTAGE DE L'INSTRUMENT : une liste blanche qui refuserait TOUT
+       * rendrait le cas ci-dessus vert sans rien prouver, et le canal image
+       * serait mort sans que personne le voie. On lui donne un `image/jpeg`,
+       * qui est dedans : il DOIT passer.
+       */
+      const jpeg = await sortieRendue({
+        image: `data:image/jpeg;base64,${Buffer.from('des octets qui ne sont pas un vrai jpeg').toString('base64')}`,
+        largeur: 7,
+      })
+      const typesJpeg = (jpeg.result?.content ?? []).map((c) => c.type)
+      j.cas('contre-preuve · « la liste blanche refuse tous les types » doit TOMBER',
+        'aucun contenu image sur un image/jpeg, qui est pourtant dans la liste',
+        `types ${JSON.stringify(typesJpeg)}`,
+        !typesJpeg.includes('image'), { contrePreuve: true })
+
+      /**
+       * **UN TYPE DE MÉDIA EST INSENSIBLE À LA CASSE** (RFC 2045 § 5.1), et une
+       * URL fabriquée à la main porte volontiers une espace. `IMAGE/PNG` et
+       * ` image/png` désignent bien un PNG : les refuser ferait redescendre une
+       * vraie image en texte pour une raison qui n'en est pas une.
+       */
+      const casse = await sortieRendue({ image: `data: IMAGE/PNG;base64,${image?.data}`, largeur: 320 })
+      const contenuCasse = casse.result?.content ?? []
+      const imageCasse = contenuCasse.find((c) => c.type === 'image')
+      j.cas('un type en MAJUSCULES et précédé d’une espace est normalisé, pas refusé',
+        'un contenu image · mimeType rendu en minuscules « image/png »',
+        `types ${JSON.stringify(contenuCasse.map((c) => c.type))} · mime ${imageCasse?.mimeType}`,
+        imageCasse !== undefined && imageCasse.mimeType === 'image/png')
+
+      /**
+       * **ET CHAQUE REPLI IMAGE → TEXTE SE JOURNALISE.** Sans cela, une capture
+       * qui redescend en texte est indistinguable d'une capture qui n'a jamais
+       * été demandée : Reda verrait le modèle lire du JSON sans savoir que le
+       * serveur a écarté son image, ni pourquoi.
+       */
+      const journalFormes = clientFormes.journalErreur.join('')
+      const raisonsDites = ['text/html', 'svg+xml', 'base64 canonique'].filter((r) => journalFormes.includes(r))
+      j.cas('chaque repli image → texte laisse une ligne de journal qui NOMME sa raison',
+        'stderr citant le type refusé (text/html, svg+xml) et le base64 non canonique',
+        `${raisonsDites.length}/3 raisons dites : ${JSON.stringify(raisonsDites)}`,
+        raisonsDites.length === 3)
+      /**
+       * SABOTAGE DE L'INSTRUMENT : un serveur qui journaliserait un repli à
+       * CHAQUE appel rendrait le cas ci-dessus vert sans rien prouver — et
+       * noierait le vrai signal. Les deux images ACCEPTÉES (le PNG, le JPEG) ne
+       * doivent avoir écrit aucune ligne : on compte les replis annoncés.
+       */
+      const replis = (journalFormes.match(/écartée/g) ?? []).length
+      j.cas('contre-preuve · « le serveur annonce un repli à chaque appel » doit TOMBER',
+        `plus de 4 replis annoncés alors que 4 sorties seulement ont été écartées sur 7`,
+        `${replis} repli(s) annoncé(s)`,
+        replis > 4, { contrePreuve: true })
+    } finally {
+      clientFormes.arreter()
+      await clientFormes.attendreLaFin(4000)
+      clientFormes.tuer()
+    }
+
+    /**
+     * LA LISTE D'OUTILS SURVIT À LA FERMETURE DE L'ONGLET.
+     *
+     * Un client MCP liste les outils AU DÉMARRAGE de sa session — donc au moment
+     * exact où l'onglet n'est pas encore ouvert. Sans cache, Claude Code ne
+     * verrait jamais que deux outils, et Reda croirait le serveur cassé alors
+     * qu'il attend simplement un onglet.
+     */
+    await fermerPage()
+    fermerPage = null
+    const partie = await attendreLePont((t) => t.startsWith('Aucun onglet'))
+    const listeSansOnglet = await client.demander('tools/list', {})
+    const nomsSansOnglet = (listeSansOnglet.result?.tools ?? []).map((o) => o.name)
+    j.cas('sans onglet, la liste d’outils reste COMPLÈTE (cache des schémas)',
+      'autant d’outils qu’avec l’onglet',
+      `${nomsSansOnglet.length} outils (onglet parti : ${partie}) · attendu ${outils.length}`,
+      partie && nomsSansOnglet.length === outils.length)
+
+    /**
+     * ⚠️ MAIS L'APPEL, LUI, REFUSE — ET IL DIT COMMENT RÉPARER. Un outil listé
+     * qui échouerait en silence serait pire qu'un outil absent : le modèle
+     * réessaierait sans comprendre.
+     */
+    const appelSansOnglet = await client.demander('tools/call', {
+      name: 'dessin_chemins',
+      arguments: { cadre: { type: 'vue' }, chemins: [{ d: 'M 0 0 L 10 10' }] },
+    })
+    const texteAppelSansOnglet = String(appelSansOnglet.result?.content?.[0]?.text ?? '')
+    j.cas('sans onglet, un appel refuse en donnant le LIEN à ouvrir',
+      'isError true · le texte contient « ?pont=1 »',
+      `isError ${appelSansOnglet.result?.isError} · « ${texteAppelSansOnglet.slice(0, 100)} »`,
+      appelSansOnglet.result?.isError === true && texteAppelSansOnglet.includes('?pont=1'))
+    j.cas('… et il NOMME l’outil, pour que le modèle sache que l’outil existe bel et bien',
+      'texte contenant « dessin_chemins » et « existe »',
+      `« ${texteAppelSansOnglet.slice(0, 80)} »`,
+      texteAppelSansOnglet.includes('dessin_chemins') && texteAppelSansOnglet.includes('existe'))
+
+    /**
+     * LA NOTIFICATION `tools/list_changed` À LA RECONNEXION. C'est ce qui fait
+     * qu'un client déjà démarré découvre les outils quand Reda ouvre enfin son
+     * onglet, sans qu'il ait à relancer sa session.
+     */
+    client.notifications.length = 0
+    const retour = await ouvrir({
+      base: 'http://localhost:5174',
+      query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T3}`,
+    })
+    page = retour.page
+    fermerPage = retour.fermer
+    const revenu = await attendreLePont((t) => t.startsWith('Onglet connecté'))
+    const notifiee = await attendre(
+      () => client.notifications.some((n) => n.method === 'notifications/tools/list_changed'), 5000)
+    j.cas('la reconnexion d’un onglet notifie `tools/list_changed` au client',
+      'la notification arrive en moins de 5 s',
+      `onglet revenu ${revenu} · notification ${notifiee} · ` +
+        JSON.stringify(client.notifications.map((n) => n.method)),
+      revenu && notifiee)
+
+    /**
+     * ET MAINTENANT LE CACHE **SUR DISQUE**, celui qui traverse les sessions.
+     *
+     * Les cas ci-dessus prouvaient la mémoire du processus vivant ; celui-ci
+     * prouve le fichier. On lance un serveur NEUF, sur un port à lui, sans qu'un
+     * seul onglet ne lui parle jamais : tout ce qu'il sait, il l'a lu sur le
+     * disque. C'est la situation RÉELLE du premier instant d'une session de
+     * Claude Code, et la seule que le processus courant ne peut pas simuler.
+     */
+    const listeAFroid = async (dossier, port) => {
+      const c = lancerClientMcp('node', ['serveur/mcp.js'], {
+        cwd: RACINE,
+        env: {
+          ...process.env,
+          ENCRE_PONT_PORT: String(port), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+          ENCRE_CACHE_DIR: dossier,
+        },
+      })
+      try {
+        await c.initialiser()
+        const r = await c.demander('tools/list', {})
+        return {
+          noms: (r.result?.tools ?? []).map((o) => o.name),
+          erreur: r.error ?? null,
+          stderr: c.journalErreur.join(''),
+        }
+      } finally {
+        c.arreter()
+        await c.attendreLaFin(4000)
+        c.tuer()
+      }
+    }
+    const froid = await listeAFroid(dossierCache, PORT_T4)
+    j.cas('un serveur NEUF, sans onglet, sert la liste complète depuis le fichier de cache',
+      `${outils.length} outils · aucune erreur JSON-RPC`,
+      `${froid.noms.length} outils · erreur ${JSON.stringify(froid.erreur)}`,
+      froid.erreur === null && froid.noms.length === outils.length)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un serveur qui rendrait la liste complète quoi
+     * qu'il arrive — parce qu'un onglet se serait branché à son insu, ou parce
+     * que le compte viendrait d'ailleurs — ferait passer le cas ci-dessus sans
+     * qu'aucun fichier ne soit lu. On le rejoue sur un dossier de cache VIDE :
+     * il doit retomber aux deux outils du pont.
+     */
+    const froidSansFichier = await listeAFroid(jetable('encre-mcp-vide-'), PORT_T4 + 1)
+    j.cas('contre-preuve · « la liste à froid est complète même sans fichier » doit TOMBER',
+      `${outils.length} outils sur un dossier de cache pourtant vide`,
+      `${froidSansFichier.noms.length} outils : ${JSON.stringify(froidSansFichier.noms)}`,
+      froidSansFichier.noms.length === outils.length, { contrePreuve: true })
+
+    /**
+     * **UN CACHE ABÎMÉ EST UN CACHE ABSENT, PAS UNE PANNE — ET IL LE DIT.**
+     *
+     * Ce fichier est une commodité ; jeter à sa lecture tuerait le serveur MCP
+     * au démarrage pour quelque chose qu'un `rm` répare, et le client verrait
+     * son serveur disparaître sans message lisible. ⚠️ Mais neuf formes de
+     * fichier abîmé étaient rejetées **en silence** : Reda voyait deux outils au
+     * lieu de quarante-huit sans un mot sur `stderr` pour lui dire de supprimer
+     * le fichier. Un refus muet n'est pas une protection, c'est une panne
+     * déguisée. On les joue TOUTES, une par serveur neuf : chacune doit rendre
+     * deux outils ET écrire une ligne de journal.
+     */
+    const FORMES_ABIMEES = [
+      ['du JSON invalide', '{ ceci n’est pas du JSON'],
+      ['une racine nulle', 'null'],
+      ['une racine en tableau', '[]'],
+      ['une version absente', '{"schemas":{}}'],
+      ['une version numérique', '{"version":42,"schemas":{}}'],
+      ['une version vide', '{"version":"","schemas":{}}'],
+      ['une version de 200 caractères', `{"version":"${'v'.repeat(200)}","schemas":{}}`],
+      ['des schémas en tableau', '{"version":"1","schemas":[]}'],
+      ['aucune commande', '{"version":"1","schemas":{}}'],
+    ]
+    const verdicts = []
+    for (const [etiquette, contenu] of FORMES_ABIMEES) {
+      const d = jetable('encre-mcp-abime-')
+      writeFileSync(join(d, FICHIER_CACHE), contenu)
+      const r = await listeAFroid(d, PORT_T4 + 20 + verdicts.length)
+      verdicts.push({
+        etiquette,
+        outils: r.noms.length,
+        parle: r.stderr.includes('ignoré'),
+        erreur: r.erreur,
+      })
+    }
+    const muettes = verdicts.filter((v) => !v.parle).map((v) => v.etiquette)
+    const bavardes = verdicts.filter((v) => v.outils !== 2 || v.erreur !== null).map((v) => v.etiquette)
+    j.cas('les 9 formes de cache abîmé sont ignorées, sans planter, et CHACUNE le dit sur stderr',
+      '9 serveurs à 2 outils · 0 erreur JSON-RPC · 0 forme muette',
+      `muettes ${JSON.stringify(muettes)} · fautives ${JSON.stringify(bavardes)}`,
+      muettes.length === 0 && bavardes.length === 0)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : une sonde qui trouverait « ignoré » dans
+     * n'importe quel `stderr` rendrait le cas ci-dessus vert par cécité. On la
+     * rejoue sur le serveur SAIN, dont le cache a pourtant été lu et servi.
+     */
+    j.cas('contre-preuve · « la sonde de journal voit un refus partout » doit TOMBER',
+      'un refus de cache annoncé par le serveur qui a pourtant servi ses 48 outils',
+      `stderr ${froid.stderr.includes('ignoré') ? 'parle de refus' : 'n’en parle pas'}`,
+      froid.stderr.includes('ignoré'), { contrePreuve: true })
+
+    /**
+     * **CE QUE LA VERSION DU CACHE FAIT, ET CE QU'ELLE NE FAIT PAS.**
+     *
+     * ⚠️ Le commentaire promettait un cache « remplacé dès que la version de la
+     * façade change » sans que personne ne compare quoi que ce soit. Le voici
+     * écrit, à l'endroit où une comparaison est POSSIBLE : sans onglet, ce
+     * serveur n'a aucune version de référence — il ne charge pas `src/` —, donc
+     * un cache d'une autre version est SERVI tel quel (c'est le seul choix
+     * honnête : la seule alternative serait un numéro en dur dans `serveur/`,
+     * c'est-à-dire une seconde source de vérité qui dérive). La comparaison a
+     * lieu à l'ARRIVÉE d'un onglet, et elle se DIT.
+     */
+    const fiche = (d) => ({
+      entree: { t: 'objet', champs: {}, requis: [] },
+      description: d,
+      mutante: false,
+      durable: false,
+    })
+    const dossierVersion = jetable('encre-mcp-version-')
+    writeFileSync(join(dossierVersion, FICHIER_CACHE), JSON.stringify({
+      version: 'v-precedente',
+      schemas: { 'faux.ancienne': fiche('Une commande de la façade précédente.') },
+    }))
+    const PORT_VERSION = PORT_T4 + 40
+    const clientVersion = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_VERSION), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: dossierVersion,
+      },
+    })
+    try {
+      await clientVersion.initialiser()
+      const avant = await clientVersion.demander('tools/list', {})
+      j.cas('sans onglet, un cache d’une AUTRE version de façade est servi tel quel, et le journal le nomme',
+        '3 outils (2 du pont + 1 du cache) · stderr citant « v-precedente »',
+        `${(avant.result?.tools ?? []).length} outils · ` +
+          `stderr ${clientVersion.journalErreur.join('').includes('v-precedente') ? 'le nomme' : 'muet'}`,
+        (avant.result?.tools ?? []).length === 3 &&
+          clientVersion.journalErreur.join('').includes('v-precedente'))
+      const ongletNeuf = await ouvrirSocket(PORT_VERSION, JETON_BANC)
+      sockets.push(ongletNeuf)
+      ongletNeuf.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: 'v-suivante',
+        schemas: { 'faux.une': fiche('Première commande.'), 'faux.deux': fiche('Seconde commande.') },
+      })
+      await ongletNeuf.prochain()
+      const ditRemplace = await attendre(
+        () => clientVersion.journalErreur.join('').includes('remplacé'), 4000)
+      const apres = await clientVersion.demander('tools/list', {})
+      j.cas('l’arrivée d’un onglet d’une autre version REMPLACE le cache, et le journal le dit',
+        '4 outils (2 du pont + 2 de l’onglet) · stderr citant « remplacé », « v-precedente » et « v-suivante »',
+        `${(apres.result?.tools ?? []).length} outils · remplacement annoncé : ${ditRemplace}`,
+        (apres.result?.tools ?? []).length === 4 && ditRemplace &&
+          clientVersion.journalErreur.join('').includes('v-suivante'))
+    } finally {
+      clientVersion.arreter()
+      await clientVersion.attendreLaFin(4000)
+      clientVersion.tuer()
+    }
+
+    /**
+     * **ET UN CACHE QU'ON NE SAIT PAS TRADUIRE EST REFUSÉ, JAMAIS SERVI.**
+     *
+     * ⚠️ C'est le poison propre au cache, et il n'existait pas avant lui.
+     * `outilsDepuisSchemas` JETTE sur une variante de schéma inconnue — c'est
+     * voulu, un schéma muet ferait remplir le modèle au hasard. Mais un jet sur
+     * des schémas VIVANTS se répare en fermant l'onglet fautif, alors qu'un jet
+     * sur des schémas CACHÉS survivrait au redémarrage : `tools/list`
+     * échouerait à froid, sans onglet à fermer pour s'en sortir.
+     */
+    const dossierLicorne = jetable('encre-mcp-licorne-')
+    writeFileSync(join(dossierLicorne, FICHIER_CACHE), JSON.stringify({
+      version: '1',
+      schemas: {
+        'faux.licorne': {
+          entree: { t: 'licorne', crins: 7 },
+          description: 'Une variante que le convertisseur ne connaît pas.',
+          mutante: false,
+          durable: false,
+        },
+      },
+    }))
+    const froidLicorne = await listeAFroid(dossierLicorne, PORT_T4 + 3)
+    j.cas('un cache portant une variante de schéma INCONNUE est ignoré, jamais servi',
+      '2 outils · aucune erreur JSON-RPC · stderr nommant les schémas non traduisibles',
+      `${froidLicorne.noms.length} outils · erreur ${JSON.stringify(froidLicorne.erreur)} · ` +
+        `stderr ${froidLicorne.stderr.includes('non traduisibles') ? 'le dit' : 'muet'}`,
+      froidLicorne.erreur === null && froidLicorne.noms.length === 2 &&
+        froidLicorne.stderr.includes('non traduisibles'))
+
     /**
      * L'ARRÊT PROPRE, ET C'EST LE DERNIER CAS PARCE QU'IL TUE LE SUJET.
      *
@@ -2954,6 +3482,7 @@ await jouer('BANC — le serveur MCP', async (j) => {
       portRendu)
   } finally {
     if (fermerPage !== null) await fermerPage()
+    for (const d of dossiersJetables) rmSync(d, { recursive: true, force: true })
     for (const s of sockets) { try { s.sock.close() } catch { /* déjà fermée */ } }
     client.arreter()
     /**
