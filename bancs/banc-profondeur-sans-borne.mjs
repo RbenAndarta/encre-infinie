@@ -291,7 +291,8 @@ await jouer('BANC DE LA PROFONDEUR SANS BORNE (zoom ∞, T4)', async (j) => {
     nonJoues = CAS_TOTAL - joues
     j.note(`${raison} — les ${nonJoues} cas suivants n’ont PAS été joués`)
   }
-  const { page, cdp, erreurs, fermer } = await ouvrir({ query: '', w: W, h: H })
+  let { page, cdp, erreurs, fermer } = await ouvrir({ query: '', w: W, h: H })
+  let erreursTemps1 = []
   try {
     /* ══════ 0. L'ARITHMÉTIQUE, REJOUÉE DANS CE BUILD ══════ */
     const auto = await page.evaluate(() => ({
@@ -447,15 +448,29 @@ await jouer('BANC DE LA PROFONDEUR SANS BORNE (zoom ∞, T4)', async (j) => {
     )
 
     /* ══════ TEMPS 2 — LA DESCENTE SANS BORNE ══════ */
-    await recharger(page, { query: '' })
+    /**
+     * DÉCOR NEUF, INSTRUMENT — et c'est un correctif du banc, pas du produit.
+     * `recharger` n'est qu'un `page.goto` DANS LE MÊME CONTEXTE Playwright :
+     * la persistance restant VIVANTE tout du long (voir l'en-tête, « SANS
+     * `?seed=` »), et le temps 1 dessinant huit paliers avec des attentes qui
+     * dépassent largement le débounce d'autosave (800 ms), le rechargement
+     * ramène TOUJOURS les traits du temps 1 — mesuré, pas hypothétique : 7 à 8
+     * traits résiduels à chaque run. Un `?seed=` couperait la persistance que
+     * le disque de la fin du fichier (« LE DISQUE », B20) a justement besoin
+     * de trouver vivante. La seule vraie ardoise vierge, SANS toucher à ce
+     * qu'exige la suite, est un contexte Playwright FRAIS — exactement ce que
+     * le tout premier `ouvrir()` de ce fichier fournissait déjà (« IndexedDB
+     * VIERGE ET ÉPHÉMÈRE ») avant que le temps 1 n'y écrive quoi que ce soit.
+     */
+    erreursTemps1 = erreurs
+    await fermer()
+    ;({ page, cdp, erreurs, fermer } = await ouvrir({ query: '', w: W, h: H }))
     await dodo(page, 800)
     /**
-     * ⚠️ LA PRÉMISSE DU DÉCOR S'ASSERTE, ELLE NE SE SUPPOSE PAS. Le temps 2
-     * compte son encre fraîche sur fond NEUF — or la persistance est VIVANTE
-     * (pas de `?seed=`), et si le rechargement ramenait les traits du temps 1
-     * (il suffirait que le débounce d'autosave, 800 ms, ait expiré une fois
-     * pendant les mesures du temps 1), toute la descente mesurerait un décor
-     * SALE. Vérité document (n°48) : `strokes[]`, jamais l'écran.
+     * LA PRÉMISSE DU DÉCOR S'ASSERTE TOUJOURS, ELLE NE SE SUPPOSE PAS — même
+     * après le correctif ci-dessus : un contexte neuf qui ne le serait plus
+     * (régression du harnais) doit se voir ici, pas plus loin dans la
+     * descente. Vérité document (n°48) : `strokes[]`, jamais l'écran.
      */
     const decor2 = await etat(page)
     cas(
@@ -689,11 +704,15 @@ await jouer('BANC DE LA PROFONDEUR SANS BORNE (zoom ∞, T4)', async (j) => {
         : `${bandeReleves - horsBande.length}/${bandeReleves} dans la bande · ${horsBande.join(' · ')}`,
       bandeReleves === 30 && horsBande.length === 0,
     )
+    // Les deux contextes (temps 1 avant le contexte neuf, temps 2 après) :
+    // le second `ouvrir()` du décor neuf remplace `erreurs` par sa PROPRE
+    // liste, `erreursTemps1` garde celle d'avant plutôt que de la perdre.
+    const toutesErreurs = [...erreursTemps1, ...erreurs]
     cas(
       'aucune erreur de page',
       '0 pageerror',
-      erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '),
-      erreurs.length === 0,
+      toutesErreurs.length === 0 ? '0' : toutesErreurs.slice(0, 3).join(' | '),
+      toutesErreurs.length === 0,
     )
     cas(
       'le banc a joué tous ses cas',

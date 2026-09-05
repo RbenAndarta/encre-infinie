@@ -155,6 +155,45 @@ async function tracerLasso(page, cdp, sommets) {
 }
 
 /**
+ * FERME LE POPOVER DES RÉGLAGES DE SÉLECTION — INSTRUMENT, PAS LE BOUTON.
+ *
+ * Un second `page.click('#btn-sel-reglages')` timeoute : `#sel-reglages` est
+ * ancré à une distance FIXE du bas de l'écran (`bottom: 62px`), alors que la
+ * barre qui porte le bouton, elle, GRANDIT vers le haut quand `#sel-actions`
+ * apparaît à côté de `#sel-modes` sous une sélection vivante (`flex-wrap` sur
+ * `#selection-bar`) — géométrie mesurée : bouton à 686-713 px, popover jusqu'à
+ * 738 px, le bouton se retrouve SOUS le panneau qu'il a lui-même ouvert. Le
+ * clic de Playwright, qui teste le point réel de l'écran, tombe alors sur
+ * `.sel-rgl-note` et jamais sur le bouton — ni un second tap, ni `force:true`
+ * (qui garde la même coordonnée) n'y changent rien : le point visé appartient
+ * au popover, pas au bouton, quel que soit le mode de clic.
+ *
+ * ⚠️ Repéré hors du contrat du jour (chaîne d'Échap, T4/T12) : cette
+ * superposition est indépendante de tout Échap, elle tient à `index.html`
+ * (`#sel-reglages`, `#selection-bar`) — probablement PRÉEXISTANTE. Rien n'est
+ * touché côté produit ici (hors périmètre de cette mission) ; seul le banc est
+ * instrumenté pour ne plus en dépendre.
+ *
+ * `dispatchEvent` cible DIRECTEMENT l'ÉLÉMENT (pas une coordonnée d'écran) :
+ * le `pointerdown` que le bouton écoute (`src/main.ts`) reçoit l'événement
+ * qu'il attend sans passer par le test de recouvrement visuel. `checkVisibility`
+ * reste l'oracle de fermeture (même motif que `popoverGomme` de
+ * `banc-gomme-echelle.mjs`) : on tape jusqu'à l'état voulu plutôt que de
+ * supposer qu'un coup suffit.
+ */
+async function fermerPopoverReglages(page) {
+  const estOuvert = () =>
+    page.evaluate(() => document.getElementById('sel-reglages')?.checkVisibility() ?? false)
+  for (let i = 0; i < 3 && (await estOuvert()); i++) {
+    await page.dispatchEvent('#btn-sel-reglages', 'pointerdown', {
+      bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true,
+    })
+    await page.waitForTimeout(150)
+  }
+  if (await estOuvert()) throw new Error('le popover des réglages de sélection refuse de se fermer')
+}
+
+/**
  * L'ÉTALONNAGE — la teinte de PRODUCTION, prise sur un trait réellement
  * sélectionné, puis la sélection rendue (Échap). Sans lui, le banc n'aurait
  * qu'une couleur devinée à comparer.
@@ -413,8 +452,11 @@ await jouer('BANC EXPORT/TEINTE — la teinte d’aperçu ne doit pas entrer dan
           await frame(page, 4)
           const recoche = await page.evaluate(() => document.getElementById('sel-rgl-fill').checked)
           const revenu = await pixelsEcran(page, oracle)
-          await page.click('#btn-sel-reglages')
-          await page.waitForTimeout(120)
+          // RANGEMENT — clic ordinaire refusé ici (voir `fermerPopoverReglages`
+          // : le panneau, sous une sélection vivante, recouvre son propre
+          // bouton). L'instrument ferme par l'élément, la mesure ci-dessus est
+          // déjà prise.
+          await fermerPopoverReglages(page)
           const ok = coche === false && apres.teintes === 0 && apres.encres > 0
             && recoche === true && revenu.teintes > 0
           j.cas('3 · « Remplissage » décoché → l’aperçu perd sa teinte À L’ÉCRAN (et la retrouve recoché)',
