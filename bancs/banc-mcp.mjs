@@ -10,16 +10,19 @@
  * document. Le banc lance son PROPRE serveur Vite sur 5174 et le tue en
  * sortant (Task 2).
  *
- * ⚠️ Le serveur de pont du banc écoute sur des ports À LUI (7431-7441), jamais
+ * ⚠️ Le serveur de pont du banc écoute sur des ports À LUI (7431-7444), jamais
  * le 7331 par défaut : un serveur MCP réel peut tourner pendant que le banc
  * joue.
  */
+import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { jouer } from './harnais.mjs'
 import {
+  CODES_ERREUR,
   demarrerPont,
   PONT_DELAI_MS,
   PONT_FERMETURE,
@@ -95,6 +98,64 @@ const ouvrirSocket = (port, jeton, o = {}) =>
           }),
       })
     })
+  })
+
+/**
+ * UNE SOCKET BRUTE, qui parle le protocole à la main et écrit une trame
+ * INVALIDE.
+ *
+ * ⚠️ Aucun client WebSocket ne sait faire ça — ni celui de Node, ni `ws` : les
+ * deux refusent d'émettre une trame malformée, ce qui est précisément leur
+ * travail. Pour éprouver ce que le pont fait d'une trame illégale, il faut donc
+ * poser la poignée de main à la main sur une socket TCP, puis écrire les octets.
+ *
+ * La trame : `FIN | RSV1 | opcode texte`, masquée, sans charge utile. `RSV1`
+ * levé sans extension négociée est illégal, et le receveur de `ws` répond par un
+ * `RangeError` — émis sur la socket. Sans listener `'error'`, Node en fait un
+ * `uncaughtException` et le processus meurt.
+ *
+ * @param {number} port
+ * @param {string} jeton
+ * @param {{ origine?: string, version?: number }} [o]
+ * @returns {Promise<{ statut: number, fermee: boolean }>}
+ */
+const trameInvalide = (port, jeton, o = {}) =>
+  new Promise((resoudre) => {
+    const tcp = connect({ host: '127.0.0.1', port })
+    let entete = ''
+    let statut = 0
+    let ecrit = false
+    const fin = { fermee: false }
+    const rendre = () => resoudre({ statut, fermee: fin.fermee })
+    const garde = setTimeout(rendre, 3000)
+    tcp.on('connect', () => {
+      const cle = randomBytes(16).toString('base64')
+      tcp.write(
+        `GET /?jeton=${jeton} HTTP/1.1\r\n` +
+        `Host: 127.0.0.1:${port}\r\n` +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Key: ${cle}\r\n` +
+        `Sec-WebSocket-Version: ${o.version ?? 13}\r\n` +
+        (o.origine === undefined ? '' : `Origin: ${o.origine}\r\n`) +
+        '\r\n')
+    })
+    tcp.on('data', (bloc) => {
+      if (statut === 0) {
+        entete += bloc.toString('latin1')
+        const coupe = entete.indexOf('\r\n\r\n')
+        if (coupe < 0) return
+        statut = Number(entete.slice(9, 12))
+        // La poignée acceptée, on écrit LA trame illégale — tout de suite : le
+        // pont a déjà posé sa fermeture, mais son receveur lit encore.
+        if (statut === 101 && !ecrit) {
+          ecrit = true
+          tcp.write(Buffer.from([0xc1, 0x80, 0x00, 0x00, 0x00, 0x00]))
+        }
+      }
+    })
+    tcp.on('close', () => { fin.fermee = true; clearTimeout(garde); rendre() })
+    tcp.on('error', () => { fin.fermee = true; clearTimeout(garde); rendre() })
   })
 
 /**
@@ -407,6 +468,7 @@ await jouer('BANC — le pont MCP', async (j) => {
     const sansOnglet = await pontNu.appeler('api.version', {})
     const msRefus = Date.now() - avantRefus
     await pontNu.fermer()
+    const apresArret = await pontNu.appeler('api.version', {})
     /**
      * « TOUT DE SUITE » EST UNE GRANDEUR, PAS UNE FIGURE DE STYLE : sans
      * mesure, un refus rendu au bout du budget de 60 s passerait pour un refus
@@ -417,6 +479,17 @@ await jouer('BANC — le pont MCP', async (j) => {
       `ok ${sansOnglet.ok} · ${msRefus} ms · « ${sansOnglet.erreur?.message} »`,
       sansOnglet.ok === false && msRefus < 100 &&
         String(sansOnglet.erreur?.message).includes('?pont=1'))
+    /**
+     * APRÈS L'ARRÊT, LE DIAGNOSTIC CHANGE (Minor n°7). Le pont ne lisait que
+     * « aucun onglet » et conseillait d'ouvrir le lien d'appairage — un geste
+     * qui ne peut rien donner puisque le serveur n'écoute plus. Un conseil
+     * inapplicable coûte plus cher qu'un constat sec.
+     */
+    j.cas('un appel fait APRÈS l’arrêt dit que le pont est arrêté, et ne conseille plus l’appairage',
+      'ok false · message citant « arrêté » · sans « ?pont=1 »',
+      `ok ${apresArret.ok} · « ${apresArret.erreur?.message} »`,
+      apresArret.ok === false && String(apresArret.erreur?.message).includes('arrêté') &&
+        !String(apresArret.erreur?.message).includes('?pont=1'))
     /**
      * SABOTAGE DE L'INSTRUMENT (ruling C10). Cette contre-preuve était écrite
      * EN DUR à `false` : elle tombait par construction, quel que soit le code,
@@ -524,6 +597,34 @@ await jouer('BANC — le pont MCP', async (j) => {
       'aucun désaccord sur un `.ts` SABOTÉ (port décalé de 1)',
       ecartsSabotes.length === 0 ? 'aucun' : ecartsSabotes.join(' · '),
       ecartsSabotes.length === 0, { contrePreuve: true })
+
+    /**
+     * 11bis (Minor n°5). **LE VOCABULAIRE DES CODES EST UNE TROISIÈME COPIE**,
+     *     à travers la MÊME frontière de paquet que les nombres du protocole :
+     *     `serveur/pont.js` réénumère `CODES_ERREUR` de `src/api/schema.ts`
+     *     parce qu'il ne peut pas l'importer. Les nombres étaient gardés par un
+     *     cas, les codes par rien. Le même comparateur textuel les couvre.
+     */
+    const texteSchema = readFileSync(join(RACINE, 'src/api/schema.ts'), 'utf8')
+    const corpsCodes = texteSchema.match(/export const CODES_ERREUR = \[([\s\S]*?)\n\] as const/)
+    const codesDuTs = corpsCodes === null
+      ? []
+      : [...corpsCodes[1].matchAll(/^ {2}'([a-z-]+)',$/gm)].map((m) => m[1])
+    j.cas('prémisse · l’instrument a VRAIMENT extrait les codes du `.ts` (sinon deux listes vides s’accordent)',
+      'au moins 5 codes', `${codesDuTs.length} code(s) : [${codesDuTs.join(', ')}]`,
+      codesDuTs.length >= 5)
+    const codesEnTrop = CODES_ERREUR.filter((c) => !codesDuTs.includes(c))
+    const codesManquants = codesDuTs.filter((c) => !CODES_ERREUR.includes(c))
+    j.cas('`serveur/pont.js` et `src/api/schema.ts` portent EXACTEMENT le même vocabulaire de codes',
+      'aucun code en trop, aucun manquant',
+      `trop [${codesEnTrop.join(', ')}] · manquants [${codesManquants.join(', ')}]`,
+      codesEnTrop.length === 0 && codesManquants.length === 0)
+    const codesAmputes = codesDuTs.filter((c) => c !== 'budget')
+    j.cas('contre-preuve · « le comparateur des vocabulaires est aveugle » doit TOMBER',
+      'aucun écart avec une liste AMPUTÉE de « budget »',
+      `manquants [${CODES_ERREUR.filter((c) => !codesAmputes.includes(c)).join(', ')}]`,
+      CODES_ERREUR.filter((c) => !codesAmputes.includes(c)).length === 0, { contrePreuve: true })
+
 
     /* ─────────── T1 (suite) — LE JETON D’APPAIRAGE, SUR UN DOSSIER JETABLE ─────────── */
 
@@ -763,6 +864,17 @@ await jouer('BANC — le pont MCP', async (j) => {
       'type "accepte" · [true, false, true]',
       `${JSON.stringify(accueilRetour)} · [${evts.join(', ')}]`,
       accueilRetour?.type === 'accepte' && evts.length === 3 && evts[2] === true)
+    /**
+     * SABOTAGE DE L'INSTRUMENT, propre à CE bloc (Minor n°8) : l'oracle est un
+     * tableau où un abonné dépose `true` ou `false`. S'il y déposait toujours
+     * `true` — drapeau figé, mauvais argument —, les trois cas ci-dessus
+     * seraient verts sur leurs `true` et faux sur leur `false` sans qu'on le
+     * voie. Le tableau doit donc contenir au moins un `false`.
+     */
+    j.cas('contre-preuve · « l’abonné dépose toujours “présent” » doit TOMBER',
+      `[${evts.join(', ')}] ne contient que des true`,
+      `[${evts.join(', ')}]`,
+      evts.every((v) => v === true), { contrePreuve: true })
     await pontTrans.fermer()
 
     /**
@@ -773,6 +885,48 @@ await jouer('BANC — le pont MCP', async (j) => {
      */
     const pontProto = demarrerPont({ port: PORT_BANC + 8, jeton: JETON_BANC, journal: () => {} })
     await new Promise((r) => setTimeout(r, 150))
+    /**
+     * ⚠️ **UNE SOCKET REFUSÉE TUAIT LE PROCESSUS** (garde du fix 1, § b).
+     *     `sock.on('error')` n'était posé qu'APRÈS les deux `return` du refus :
+     *     une socket écartée pour origine ou pour jeton était donc un
+     *     `EventEmitter` sans listener `'error'`, et `ws` émet l'événement sans
+     *     garde. Node relève un `'error'` non écouté en `uncaughtException`.
+     *
+     * C'est la même panne muette que la raison de fermeture non bornée, mais
+     * celle-ci **ne demande aucun secret** : elle se déclenche sur le chemin du
+     * REFUS. Un contrôle d'accès qui tue le serveur qu'il protège est pire que
+     * pas de contrôle du tout.
+     *
+     * LA PRÉMISSE EST INDISPENSABLE : si la poignée de main n'aboutissait pas,
+     * la trame ne serait jamais écrite, l'attaque n'atteindrait rien, et le cas
+     * serait vert sans avoir rien traversé (leçon n°102).
+     */
+    const attaqueJeton = await trameInvalide(PORT_BANC + 8, 'b'.repeat(32))
+    j.cas('prémisse · l’attaque au MAUVAIS jeton a bien franchi la poignée de main (101) avant d’écrire sa trame',
+      'statut 101', `statut ${attaqueJeton.statut}`, attaqueJeton.statut === 101)
+    j.cas('une socket refusée pour son JETON qui écrit une trame illégale ne tue plus le processus',
+      'socket fermée · le banc est encore vivant',
+      `fermée ${attaqueJeton.fermee} · vivant`, attaqueJeton.fermee === true)
+    const attaqueOrigine = await trameInvalide(PORT_BANC + 8, JETON_BANC, { origine: 'https://exemple.invalide' })
+    j.cas('prémisse · l’attaque à la MAUVAISE origine a elle aussi franchi la poignée de main',
+      'statut 101', `statut ${attaqueOrigine.statut}`, attaqueOrigine.statut === 101)
+    j.cas('une socket refusée pour son ORIGINE qui écrit une trame illégale ne tue plus le processus',
+      'socket fermée · le banc est encore vivant',
+      `fermée ${attaqueOrigine.fermee} · vivant`, attaqueOrigine.fermee === true)
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : les deux prémisses ci-dessus
+     * reposent sur un lecteur de statut HTTP. S'il rendait 101 quoi qu'il
+     * arrive, elles seraient vertes sur une poignée de main JAMAIS aboutie, et
+     * les deux cas seraient verts sans que la trame ait été écrite. On lui
+     * soumet une poignée que le serveur REFUSE — version de protocole 7, que
+     * `ws` rejette en 400 — et il doit rendre autre chose que 101.
+     */
+    const poigneeRefusee = await trameInvalide(PORT_BANC + 8, JETON_BANC, { version: 7 })
+    j.cas('contre-preuve · « le lecteur de statut rend 101 quoi qu’il arrive » doit TOMBER',
+      'statut 101 sur une poignée que le serveur a refusée',
+      `statut ${poigneeRefusee.statut}`, poigneeRefusee.statut === 101, { contrePreuve: true })
+
+    /** Tout ce qui suit dans ce bloc est la preuve que le pont a SURVÉCU. */
     const horsRang = await ouvrirSocket(PORT_BANC + 8, JETON_BANC)
     horsRang.envoyer({ v: 1, type: 'appel', id: 1, commande: 'api.version' })
     const finHorsRang = await horsRang.fermee()
@@ -796,6 +950,39 @@ await jouer('BANC — le pont MCP', async (j) => {
       `code ${finVieux.code} · « ${finVieux.raison} »`,
       finVieux.code === PONT_FERMETURE.protocole &&
         String(finVieux.raison).includes('99') && String(finVieux.raison).includes('1'))
+    /**
+     * ⚠️ **LE CAS QUI TUAIT LE PROCESSUS** (Critical n°1 de la revue).
+     * `m.v` vient du fil et n'était borné par rien : la raison composée
+     * dépassait 123 octets, `Sender#close` de `ws` jetait SYNCHRONEMENT depuis
+     * un listener `message` que `Receiver` n'entoure d'aucun `try/catch`, et
+     * l'exception remontait en `uncaughtException`. Le cas « version inconnue »
+     * juste au-dessus ne l'attrapait pas : `v: 99` fait trois octets. Ici,
+     * 300 — et que le banc ATTEIGNE la ligne suivante fait partie de la preuve.
+     */
+    const enorme = await ouvrirSocket(PORT_BANC + 8, JETON_BANC)
+    enorme.envoyer({ v: 'X'.repeat(300), type: 'onglet', version: '1', schemas: {} })
+    const finEnorme = await enorme.fermee()
+    const octetsRaison = Buffer.byteLength(String(finEnorme.raison))
+    j.cas('une VERSION de 300 octets ne tue plus le processus : fermeture 4003, raison bornée',
+      `code 4003 · raison entre 1 et ${RAISON_MAX_OCTETS} octets · le banc est vivant`,
+      `code ${finEnorme.code} · ${octetsRaison} octets · vivant`,
+      finEnorme.code === PONT_FERMETURE.protocole &&
+        octetsRaison > 0 && octetsRaison <= RAISON_MAX_OCTETS)
+    /**
+     * SABOTAGE DE L'INSTRUMENT, propre à CE bloc (Minor n°8) : ses quatre cas
+     * concluent sur un code de fermeture. On en ferme une à la main avec 4998,
+     * que le pont n'émet jamais, et le lecteur doit le voir — sinon les quatre
+     * seraient verts par cécité et non par justesse.
+     */
+    const cobayeProto = await ouvrirSocket(PORT_BANC + 8, JETON_BANC)
+    cobayeProto.sock.close(4998, 'sabotage du bloc protocole')
+    const finCobayeProto = await cobayeProto.fermee()
+    j.cas('contre-preuve · « le lecteur de codes de ce bloc est figé sur 4003 » doit TOMBER',
+      'code 4003 sur une socket fermée à la main en 4998',
+      `code ${finCobayeProto.code}`,
+      finCobayeProto.code === PONT_FERMETURE.protocole, { contrePreuve: true })
+
+    /** Le pont a SURVÉCU à l'attaque : il accrédite encore un onglet. */
     const bavarde = await ouvrirOnglet(PORT_BANC + 8)
     const appelUn = pontProto.appeler('api.version', {})
     const demandeUn = await bavarde.prochain()
@@ -895,7 +1082,182 @@ await jouer('BANC — le pont MCP', async (j) => {
     j.cas('une réponse ARRIVÉE TROP TARD est ignorée sans dommage, et le pont sert l’appel suivant',
       'ok true · sortie.encoreLa true',
       JSON.stringify(repApres), repApres.ok === true && repApres.sortie?.encoreLa === true)
+    /**
+     * SABOTAGE DE L'INSTRUMENT, propre à CE bloc (Minor n°8) : l'oracle est le
+     * chronomètre qui vient de conclure « au bout du délai et pas avant ». S'il
+     * rendait toujours zéro, un refus immédiat — donc un budget non respecté —
+     * passerait pour un refus à l'heure.
+     */
+    j.cas('contre-preuve · « le chronomètre du budget rend toujours zéro » doit TOMBER',
+      `< 10 ms pour un budget de 150 ms`, `${msBudget} ms`,
+      msBudget < 10, { contrePreuve: true })
     await pontLent.fermer()
+
+    /* ═══════ T1 (revue 1) — LES TROIS GARANTIES QUI NE TENAIENT PAS ═══════ */
+
+    /**
+     * R2 (Important n°2). **LE PLAFOND DE SORTIE COMPTE DES OCTETS.**
+     *     `message.length` comptait des unités UTF-16 : l'entrée était mesurée
+     *     en octets sur un `Buffer` et la sortie en caractères, alors que
+     *     `protocole.ts` promet « dans les DEUX sens » et que le message
+     *     d'erreur affichait « octets » en montrant autre chose. Le cas 6 ne
+     *     l'attrapait pas parce qu'il bourre en « x » ASCII, où les deux
+     *     grandeurs coïncident.
+     *
+     * LA PRÉMISSE EST TOUT LE CAS : la charge doit franchir le plafond en
+     * octets SANS le franchir en unités UTF-16 — sinon l'ancien code la
+     * refusait aussi et le cas serait vert sans rien prouver (leçon n°102).
+     */
+    const pontOctets = demarrerPont({ port: PORT_BANC + 11, jeton: JETON_BANC, journal: () => {} })
+    await new Promise((r) => setTimeout(r, 150))
+    j.cas('prémisse · le pont du bloc « octets » écoute vraiment sur son port',
+      `enPanne() null sur le port ${PORT_BANC + 11}`, String(pontOctets.enPanne()),
+      pontOctets.enPanne() === null)
+    const octetsOnglet = await ouvrirOnglet(PORT_BANC + 11)
+    // Un « é » pèse UNE unité UTF-16 et DEUX octets : c'est le seul écart qui
+    // sépare les deux mesures, et neuf millions le rendent visible.
+    const charge = 'é'.repeat(9_000_000)
+    const enveloppe = JSON.stringify({ v: 1, type: 'appel', id: 1, commande: 'api.version', entree: { texte: charge } })
+    j.cas('prémisse · la charge franchit le plafond en OCTETS sans le franchir en unités UTF-16',
+      `length ≤ ${PONT_MESSAGE_MAX} · byteLength > ${PONT_MESSAGE_MAX}`,
+      `${enveloppe.length} unités · ${Buffer.byteLength(enveloppe)} octets`,
+      enveloppe.length <= PONT_MESSAGE_MAX && Buffer.byteLength(enveloppe) > PONT_MESSAGE_MAX)
+    const refusOctets = await pontOctets.appeler('api.version', { texte: charge })
+    j.cas('une entrée ACCENTUÉE au-dessus du plafond en octets est refusée, et le message compte des OCTETS',
+      'ok false · code "entree-invalide" · nombre annoncé > 16777216',
+      `ok ${refusOctets.ok} · code ${refusOctets.erreur?.code} · « ${String(refusOctets.erreur?.message).slice(0, 70)} »`,
+      refusOctets.ok === false && refusOctets.erreur?.code === 'entree-invalide' &&
+        Number(String(refusOctets.erreur?.message).match(/\((\d+) octets/)?.[1]) > PONT_MESSAGE_MAX)
+    const rienSurLeFil = await octetsOnglet.prochain(500)
+    j.cas('et RIEN n’est parti sur le fil : l’onglet n’a reçu aucun appel',
+      'aucun message', String(rienSurLeFil), rienSurLeFil === null)
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : l'oracle de ce bloc est un
+     * compteur d'octets qui doit se DISTINGUER d'un compteur de caractères. On
+     * lui demande de les confondre sur la charge même du cas.
+     */
+    j.cas('contre-preuve · « octets et unités UTF-16, c’est pareil » doit TOMBER',
+      `byteLength === length sur ${charge.length} « é »`,
+      `${Buffer.byteLength(charge)} octets vs ${charge.length} unités`,
+      Buffer.byteLength(charge) === charge.length, { contrePreuve: true })
+    await pontOctets.fermer()
+
+    /**
+     * R3 (Important n°3). **UNE RÉPONSE D'ONGLET EST UNE ENTRÉE, PAS UNE
+     *     DONNÉE DE CONFIANCE.** `e.resoudre(m.reponse)` rendait la valeur du
+     *     fil telle quelle : un message sans champ `reponse` résolvait la
+     *     promesse à `undefined`, et le `if (r.ok)` que T2 et T3 écriront
+     *     jetait un `TypeError` loin de sa cause.
+     */
+    const pontForme = demarrerPont({ port: PORT_BANC + 12, jeton: JETON_BANC, journal: () => {} })
+    await new Promise((r) => setTimeout(r, 150))
+    j.cas('prémisse · le pont du bloc « forme de la réponse » écoute vraiment sur son port',
+      `enPanne() null sur le port ${PORT_BANC + 12}`, String(pontForme.enPanne()),
+      pontForme.enPanne() === null)
+    const formeOnglet = await ouvrirOnglet(PORT_BANC + 12)
+
+    const sansChamp = pontForme.appeler('api.version', {})
+    const dSans = await formeOnglet.prochain()
+    formeOnglet.envoyer({ v: 1, id: dSans.id })
+    const rSans = await sansChamp
+    j.cas('une réponse SANS champ « reponse » rend une enveloppe d’échec, jamais `undefined`',
+      'objet · ok false · code "interne"',
+      `${typeof rSans} · ok ${rSans?.ok} · code ${rSans?.erreur?.code}`,
+      typeof rSans === 'object' && rSans !== null && rSans.ok === false &&
+        rSans.erreur?.code === 'interne')
+
+    const sansOk = pontForme.appeler('api.version', {})
+    const dOk = await formeOnglet.prochain()
+    formeOnglet.envoyer({ v: 1, id: dOk.id, reponse: { sortie: { pas: 'de ok' } } })
+    const rOk = await sansOk
+    j.cas('une réponse sans « ok » BOOLÉEN est refusée de la même façon',
+      'ok false · code "interne"', `ok ${rOk?.ok} · code ${rOk?.erreur?.code}`,
+      rOk?.ok === false && rOk.erreur?.code === 'interne')
+
+    const codeInvente = pontForme.appeler('api.version', {})
+    const dInv = await formeOnglet.prochain()
+    formeOnglet.envoyer({ v: 1, id: dInv.id, reponse: { ok: false, erreur: { code: 'kaboum', message: 'le message utile' } } })
+    const rInv = await codeInvente
+    j.cas('un code d’erreur INVENTÉ est rabattu sur « interne », et le message utile est conservé',
+      'code "interne" · message « le message utile »',
+      `code ${rInv?.erreur?.code} · « ${rInv?.erreur?.message} »`,
+      rInv?.ok === false && rInv.erreur?.code === 'interne' && rInv.erreur?.message === 'le message utile')
+
+    /**
+     * L'`id` EN CHAÎNE. Une `Map` à clés numériques ne le trouvait pas :
+     * la réponse était ignorée en silence et l'appel attendait les soixante
+     * secondes du budget sans diagnostic. Le délai mesuré est l'oracle — un
+     * appariement raté se lirait comme une attente, pas comme une erreur.
+     */
+    const idTexte = pontForme.appeler('api.version', {})
+    const dTexte = await formeOnglet.prochain()
+    const avantAppariement = Date.now()
+    formeOnglet.envoyer({ v: 1, id: String(dTexte.id), reponse: { ok: true, sortie: { apparie: true } } })
+    const rTexte = await idTexte
+    const msAppariement = Date.now() - avantAppariement
+    j.cas('un « id » envoyé en CHAÎNE est quand même apparié — et tout de suite, pas au bout du budget',
+      'ok true · sortie.apparie true · < 1000 ms',
+      `ok ${rTexte?.ok} · ${JSON.stringify(rTexte?.sortie)} · ${msAppariement} ms`,
+      rTexte?.ok === true && rTexte.sortie?.apparie === true && msAppariement < 1000)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un validateur qui refuserait TOUT rendrait les
+     * quatre cas ci-dessus verts par cécité. On lui soumet une réponse
+     * parfaitement conforme : elle doit PASSER.
+     */
+    const conforme = pontForme.appeler('api.version', {})
+    const dConf = await formeOnglet.prochain()
+    formeOnglet.envoyer({ v: 1, id: dConf.id, reponse: { ok: true, sortie: { impeccable: true } } })
+    const rConf = await conforme
+    j.cas('contre-preuve · « le contrôle de forme refuse TOUTE réponse, même conforme » doit TOMBER',
+      'ok false sur une réponse pourtant impeccable',
+      `ok ${rConf?.ok} · ${JSON.stringify(rConf?.sortie)}`,
+      rConf?.ok === false, { contrePreuve: true })
+    await pontForme.fermer()
+
+    /**
+     * R6 (Minor n°6). **`infosOnglet()` EST L'ENTRÉE DONT T3 DÉRIVE TOUS SES
+     *     OUTILS**, et c'était la seule sans aucune sonde. Son champ `schemas`
+     *     vient du fil : une CHAÎNE y passait, et `Object.keys` comptait ses
+     *     caractères.
+     */
+    const pontInfos = demarrerPont({ port: PORT_BANC + 13, jeton: JETON_BANC, journal: () => {} })
+    await new Promise((r) => setTimeout(r, 150))
+    j.cas('prémisse · le pont du bloc « infosOnglet » écoute vraiment sur son port',
+      `enPanne() null sur le port ${PORT_BANC + 13}`, String(pontInfos.enPanne()),
+      pontInfos.enPanne() === null)
+    j.cas('prémisse · sans onglet, infosOnglet() rend null',
+      'null', String(pontInfos.infosOnglet()), pontInfos.infosOnglet() === null)
+    const infosSock = await ouvrirSocket(PORT_BANC + 13, JETON_BANC)
+    infosSock.envoyer({ v: 1, type: 'onglet', version: '2', schemas: { 'a.un': {}, 'b.deux': {} } })
+    await infosSock.prochain()
+    const vues = pontInfos.infosOnglet()
+    j.cas('infosOnglet() rend la version et les schémas annoncés par l’onglet',
+      'version "2" · 2 commandes · les deux noms',
+      `version "${vues?.version}" · [${Object.keys(vues?.schemas ?? {}).join(', ')}]`,
+      vues?.version === '2' && Object.keys(vues.schemas).length === 2 &&
+        Object.keys(vues.schemas).includes('a.un') && Object.keys(vues.schemas).includes('b.deux'))
+    pontInfos.deconnecterOnglet('banc')
+    await new Promise((r) => setTimeout(r, 200))
+    j.cas('après la coupure, infosOnglet() redevient null — il ne garde pas un état mort',
+      'null', String(pontInfos.infosOnglet()), pontInfos.infosOnglet() === null)
+    const infosBidon = await ouvrirSocket(PORT_BANC + 13, JETON_BANC)
+    infosBidon.envoyer({ v: 1, type: 'onglet', version: '3', schemas: 'ceci est une chaîne de 33 car.' })
+    await infosBidon.prochain()
+    const vuesBidon = pontInfos.infosOnglet()
+    j.cas('un « schemas » qui n’est pas un objet est rabattu sur {} — Object.keys ne compte plus des lettres',
+      '0 commande (et surtout pas 30)',
+      `${Object.keys(vuesBidon?.schemas ?? {}).length} commande(s)`,
+      Object.keys(vuesBidon?.schemas ?? {}).length === 0)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : `Object.keys` sur ce qu'on lui donne doit
+     * savoir COMPTER — s'il rendait toujours 0, le cas ci-dessus serait vert
+     * quoi qu'il arrive. On lui redonne la table à deux commandes.
+     */
+    j.cas('contre-preuve · « le compteur de commandes rend toujours 0 » doit TOMBER',
+      '0 commande pour la table qui en portait 2',
+      `${Object.keys(vues?.schemas ?? {}).length} commande(s)`,
+      Object.keys(vues?.schemas ?? {}).length === 0, { contrePreuve: true })
+    await pontInfos.fermer()
 
   } finally {
     // `fermer()` est appelable deux fois sans dommage : le pont principal a

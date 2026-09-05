@@ -61,6 +61,58 @@ export const RAISON_MAX_OCTETS = 123
 export const ARRET_COUPERET_MS = 500
 
 /**
+ * LES CODES D'ERREUR, MIROIR DE `CODES_ERREUR` (`src/api/schema.ts`).
+ *
+ * ⚠️ C'est la MÊME frontière de paquet que les nombres du protocole, et donc
+ * la même règle : `serveur/` ne compile pas le TypeScript de l'app, la copie
+ * est assumée, et ce qui la tient d'accord n'est pas le compilateur mais le
+ * banc — un cas lit les deux fichiers et compare les listes. Le pont n'invente
+ * aucun code : il n'émet que `verrou`, `budget`, `annule`, `entree-invalide`
+ * et `interne`, et il RABAT sur `interne` tout code qu'un onglet inventerait.
+ */
+export const CODES_ERREUR = [
+  'entree-invalide',
+  'inconnu',
+  'verrou',
+  'budget',
+  'annule',
+  'interne',
+]
+
+const CODES = new Set(CODES_ERREUR)
+
+/**
+ * LA FORME D'UNE RÉPONSE D'ONGLET, contrôlée avant d'être rendue à l'appelant.
+ *
+ * ⚠️ Sans ce contrôle, `e.resoudre(m.reponse)` rendait la valeur du fil TELLE
+ * QUELLE : un message `{ v: 1, id: 1 }` sans champ `reponse` résolvait la
+ * promesse à `undefined`, contre la promesse écrite dans la doc de `appeler`
+ * (« rend TOUJOURS une enveloppe `{ ok }` ») — et le `if (r.ok)` que T2 et T3
+ * écriront jetait un `TypeError` loin de sa cause. Un onglet est du code qu'on
+ * ne contrôle pas : sa réponse est une ENTRÉE, pas une donnée de confiance.
+ *
+ * @param {unknown} brute
+ * @returns {{ ok: true, sortie: unknown } | { ok: false, erreur: { code: string, message: string, detail?: unknown } } | null}
+ *   `null` si la forme n'est pas celle du protocole.
+ */
+function reponseValide(brute) {
+  if (brute === null || typeof brute !== 'object' || Array.isArray(brute)) return null
+  const r = /** @type {Record<string, unknown>} */ (brute)
+  if (typeof r.ok !== 'boolean') return null
+  if (r.ok === true) return { ok: true, sortie: r.sortie }
+  const err = r.erreur
+  if (err === null || typeof err !== 'object' || Array.isArray(err)) return null
+  const e = /** @type {Record<string, unknown>} */ (err)
+  if (typeof e.message !== 'string') return null
+  // Un code hors vocabulaire est RABATTU, pas refusé : la réponse porte une
+  // information utile, c'est son étiquette qui est fausse.
+  const code = typeof e.code === 'string' && CODES.has(e.code) ? e.code : 'interne'
+  return e.detail === undefined
+    ? { ok: false, erreur: { code, message: e.message } }
+    : { ok: false, erreur: { code, message: e.message, detail: e.detail } }
+}
+
+/**
  * Borne une raison de fermeture à 123 octets **UTF-8**, en coupant sur une
  * frontière de POINT DE CODE.
  *
@@ -158,6 +210,15 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
    */
   let panne = null
 
+  /**
+   * LE PONT A-T-IL ÉTÉ ARRÊTÉ ? Sans ce drapeau, un appel fait APRÈS `fermer()`
+   * lisait `onglet === null` et conseillait d'ouvrir le lien d'appairage — un
+   * geste qui ne peut rien donner puisque le serveur n'écoute plus. Écrit une
+   * seule fois, par `fermer()`, et jamais remis à faux : ce pont-ci ne
+   * redémarre pas, on en construit un neuf (même décision que `panne`).
+   */
+  let arrete = false
+
   const serveur = new WebSocketServer({
     // ⚠️ `127.0.0.1` ET NON `0.0.0.0` : ce serveur pilote le canevas de
     // l'utilisateur, il n'a rien à faire sur le réseau local.
@@ -192,6 +253,39 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
   }
 
   /**
+   * **LE SEUL ÉCRIVAIN DU `close` DE CE FICHIER** (Critical n°1).
+   *
+   * ⚠️ Une raison au-dessus de 123 octets fait jeter `Sender#close` de `ws`,
+   * SYNCHRONEMENT, depuis un listener `message` que `Receiver` n'entoure
+   * d'aucun `try/catch` : l'exception remonte en `uncaughtException` et le
+   * processus meurt. Mesuré sur `{ v: 'X'.repeat(200), type: 'onglet' }` — un
+   * message ACCRÉDITÉ, donc la panne muette exacte que ce fichier s'interdit.
+   *
+   * La borne avait été posée au seul `deconnecterOnglet`, avec le commentaire
+   * « si un jour un second appelant COMPOSE sa raison, la borne devra descendre
+   * dans `lacherOnglet` » : ce second appelant EXISTAIT DÉJÀ, quinze lignes
+   * plus bas, et il composait avec de la donnée du fil. Corriger un motif à un
+   * seul endroit ne le corrige pas là où il se répète (leçon n°105) — d'où un
+   * écrivain unique, et non huit sites bornés à la main.
+   *
+   * Le `catch` n'est pas une politesse : si `close` échouait quand même, la
+   * socket resterait ouverte sans jamais recevoir de code. On la `terminate`,
+   * parce qu'une socket coupée brutalement vaut mieux qu'une socket fantôme.
+   *
+   * @param {import('ws').WebSocket} sock
+   * @param {number} code
+   * @param {string} raison
+   */
+  const fermerSocket = (sock, code, raison) => {
+    try {
+      sock.close(code, raisonBornee(raison))
+    } catch (e) {
+      journal(`fermeture impossible (${code}) : ${String(e)} — socket coupée net`)
+      try { sock.terminate() } catch { /* déjà morte */ }
+    }
+  }
+
+  /**
    * @param {string} raison
    * @param {number} [code] le code de fermeture — 4005 par défaut (le geste de
    *   l'utilisateur), 4006 quand c'est le SERVEUR qui s'arrête (ruling C1).
@@ -202,7 +296,7 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
     const mort = onglet
     onglet = null
     infos = null
-    try { mort.close(code, raison) } catch { /* déjà morte */ }
+    fermerSocket(mort, code, raison)
     // Les appels en vol ne recevront jamais leur réponse : on les REFUSE, on
     // ne les laisse pas expirer en silence soixante secondes plus tard.
     for (const [id, e] of enVol) {
@@ -230,15 +324,32 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
   })
 
   serveur.on('connection', (sock, requete) => {
+    /**
+     * ⚠️ **LE LISTENER `error` SE POSE AVANT TOUT — avant les contrôles, avant
+     * le moindre `return`.** Il vivait après les deux refus : une socket
+     * refusée pour origine ou pour jeton était donc un `EventEmitter` SANS
+     * listener `'error'`, et `ws` fait `websocket.emit('error', err)` sans
+     * garde. Node relève un `'error'` non écouté en `uncaughtException`, et le
+     * processus meurt. Mesuré : un client au MAUVAIS jeton qui écrit ensuite
+     * une trame RSV1 tue le pont (`RangeError: Invalid WebSocket frame`).
+     *
+     * C'est la même panne muette que la raison de fermeture non bornée, mais
+     * celle-ci **ne demande aucun secret** : elle se déclenche sur le chemin du
+     * REFUS. Un contrôle d'accès qui tue le serveur qu'il protège est pire que
+     * pas de contrôle du tout.
+     *
+     * Il est posé UNE fois, ici, et nulle part ailleurs.
+     */
+    sock.on('error', (err) => { journal(`socket en erreur : ${String(err)}`) })
     const url = new URL(requete.url ?? '/', `http://127.0.0.1:${port}`)
     if (!origineLocale(requete.headers.origin)) {
       journal(`refus : origine non locale (${requete.headers.origin})`)
-      sock.close(PONT_FERMETURE.protocole, 'origine non locale — ce pont ne parle qu’à un onglet local')
+      fermerSocket(sock, PONT_FERMETURE.protocole, 'origine non locale — ce pont ne parle qu’à un onglet local')
       return
     }
     if (!memeJeton(url.searchParams.get('jeton') ?? '', jeton)) {
       journal('refus : jeton invalide')
-      sock.close(PONT_FERMETURE.jetonInvalide,
+      fermerSocket(sock, PONT_FERMETURE.jetonInvalide,
         'jeton invalide — rouvre le lien d’appairage donné par le serveur')
       return
     }
@@ -257,43 +368,70 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
        */
       const taille = /** @type {Buffer} */ (donnees).length
       if (taille > PONT_MESSAGE_MAX) {
-        sock.close(PONT_FERMETURE.messageTropGros, `message trop gros (${taille} octets)`)
+        fermerSocket(sock, PONT_FERMETURE.messageTropGros, `message trop gros (${taille} octets)`)
         return
       }
       let m = null
       try { m = JSON.parse(String(donnees)) } catch {
-        sock.close(PONT_FERMETURE.protocole, 'message illisible — du JSON est attendu')
+        fermerSocket(sock, PONT_FERMETURE.protocole, 'message illisible — du JSON est attendu')
         return
       }
       if (m?.v !== PONT_VERSION) {
-        sock.close(PONT_FERMETURE.protocole, `version de protocole ${m?.v} inconnue (attendu ${PONT_VERSION})`)
+        // ⚠️ `m.v` VIENT DU FIL et n'est borné par rien : c'est ce site qui
+        // tuait le processus avant `fermerSocket` (Critical n°1).
+        fermerSocket(sock, PONT_FERMETURE.protocole, `version de protocole ${m?.v} inconnue (attendu ${PONT_VERSION})`)
         return
       }
       if (!accepte) {
         if (m.type !== 'onglet') {
-          sock.close(PONT_FERMETURE.protocole, 'le premier message doit être « onglet »')
+          fermerSocket(sock, PONT_FERMETURE.protocole, 'le premier message doit être « onglet »')
           return
         }
         if (onglet !== null) {
-          sock.close(PONT_FERMETURE.ongletDejaConnecte,
+          fermerSocket(sock, PONT_FERMETURE.ongletDejaConnecte,
             'un autre onglet pilote déjà ce document — ferme-le, ou coupe son pilotage par le badge')
           return
         }
         accepte = true
         onglet = sock
-        infos = { version: String(m.version ?? ''), schemas: m.schemas ?? {} }
+        // `schemas` vient du fil : une CHAÎNE y passerait, et `Object.keys`
+        // compterait ses caractères dans le journal. T3 en dérive tous ses
+        // outils MCP — c'est l'entrée la moins négociable du fichier.
+        const schemas = m.schemas !== null && typeof m.schemas === 'object' && !Array.isArray(m.schemas)
+          ? m.schemas
+          : {}
+        infos = { version: String(m.version ?? ''), schemas }
         sock.send(JSON.stringify({ v: PONT_VERSION, type: 'accepte' }))
         journal(`onglet connecté (façade v${infos.version}, ${Object.keys(infos.schemas).length} commandes)`)
         prevenir(true)
         return
       }
-      const e = enVol.get(m.id)
+      /**
+       * ⚠️ L'`id` VIENT DU FIL : un onglet qui l'enverrait en CHAÎNE (`"1"`)
+       * ne trouverait jamais son entrée dans une `Map` à clés numériques, sa
+       * réponse serait ignorée en silence, et l'appel attendrait les soixante
+       * secondes du budget sans le moindre diagnostic. On normalise.
+       */
+      const idRecu = Number(m.id)
+      const e = enVol.get(idRecu)
       if (e === undefined) return // Une réponse en retard après un abandon : on l'ignore.
       clearTimeout(e.minuteur)
-      enVol.delete(m.id)
-      e.resoudre(m.reponse)
+      enVol.delete(idRecu)
+      const reponse = reponseValide(m.reponse)
+      if (reponse === null) {
+        journal(`réponse hors protocole pour l’appel ${idRecu} — refusée`)
+        e.resoudre({
+          ok: false,
+          erreur: {
+            code: 'interne',
+            message: `l’onglet a répondu hors protocole à l’appel ${idRecu} ` +
+              '(une enveloppe { ok: true, sortie } ou { ok: false, erreur } était attendue)',
+          },
+        })
+        return
+      }
+      e.resoudre(reponse)
     })
-    sock.on('error', (err) => { journal(`socket en erreur : ${String(err)}`) })
     sock.on('close', () => { if (sock === onglet) lacherOnglet('socket fermée') })
   })
 
@@ -306,17 +444,12 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
     /** @param {(present: boolean) => void} fn */
     surOnglet: (fn) => { abonnes.push(fn) },
     /**
-     * ⚠️ LA RAISON EST BORNÉE **ICI**, à la frontière où elle entre. C'est la
-     * seule des trois entrées de `lacherOnglet` dont le texte vienne d'un
-     * appelant : les deux autres passent des littéraux du fichier (« socket
-     * fermée » 14 octets, « serveur arrêté » 16 octets — mesurés). Une raison
-     * plus longue que 123 octets faisait jeter `ws`, le `catch` de
-     * `lacherOnglet` avalait l'exception, et la socket fuyait SANS code de
-     * fermeture. Si un jour un second appelant COMPOSE sa raison, la borne
-     * devra descendre dans `lacherOnglet`, seul écrivain du `close` (n°115).
+     * La raison n'est plus bornée ICI : elle l'est chez `fermerSocket`, seul
+     * écrivain du `close` (Critical n°1). La borner deux fois serait sans
+     * effet et laisserait croire que les autres chemins ne le sont pas.
      * @param {string} raison
      */
-    deconnecterOnglet: (raison) => lacherOnglet(raisonBornee(raison)),
+    deconnecterOnglet: (raison) => lacherOnglet(raison),
     /**
      * UN APPEL. Rend TOUJOURS une enveloppe `{ ok }` — jamais une exception,
      * jamais une attente sans fin : l'appelant est un serveur MCP, et une
@@ -333,6 +466,13 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
           // connecté » serait un diagnostic juste et inutile quand la vraie
           // cause est un port occupé (ruling C3).
           resoudre({ ok: false, erreur: { code: 'verrou', message: panne } })
+          return
+        }
+        if (arrete) {
+          resoudre({
+            ok: false,
+            erreur: { code: 'verrou', message: 'ce pont est arrêté — il ne pilote plus aucun onglet' },
+          })
           return
         }
         if (onglet === null) {
@@ -372,10 +512,22 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
           })
           return
         }
-        if (message.length > PONT_MESSAGE_MAX) {
+        /**
+         * ⚠️ **EN OCTETS, ET C'EST UN CORRECTIF** (Important n°2). `.length`
+         * comptait des unités UTF-16 : l'entrée était mesurée en octets sur un
+         * `Buffer` et la sortie en caractères, alors que `protocole.ts` écrit
+         * « plafond d'un message, dans les DEUX sens » et que le message
+         * d'erreur affichait « octets » en montrant autre chose. Mesuré : neuf
+         * millions de « é » passaient le test à 9 000 063 « octets » et
+         * partaient sur le fil en trame de 18 000 078 — l'onglet, lui, applique
+         * son plafond en octets et aurait fermé en 4004 un message que le
+         * serveur venait de déclarer conforme.
+         */
+        const octets = Buffer.byteLength(message)
+        if (octets > PONT_MESSAGE_MAX) {
           resoudre({
             ok: false,
-            erreur: { code: 'entree-invalide', message: `entrée trop grosse pour le pont (${message.length} octets, plafond ${PONT_MESSAGE_MAX})` },
+            erreur: { code: 'entree-invalide', message: `entrée trop grosse pour le pont (${octets} octets, plafond ${PONT_MESSAGE_MAX})` },
           })
           return
         }
@@ -393,6 +545,7 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
     /** @returns {Promise<void>} */
     fermer: () =>
       new Promise((r) => {
+        arrete = true
         // 4006 ET NON 4005 : l'onglet doit REVENIR quand le serveur revient.
         lacherOnglet('serveur arrêté', PONT_FERMETURE.serveurArrete)
         let fini = false

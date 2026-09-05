@@ -10,6 +10,8 @@ Il contient deux choses :
   vers l'onglet Encre Infinie ouvert dans le navigateur ;
 - **le serveur MCP** (`mcp.js`) — le processus que Claude Code ou Claude
   Desktop lance, et qui expose les commandes de l'application comme outils.
+  ⚠️ **Il n'existe pas encore** : il est écrit à la tranche T3 de ce
+  sous-projet. Aujourd'hui, ce dossier ne contient que le pont.
 
 Installation : `npm --prefix serveur install` depuis la racine du dépôt.
 
