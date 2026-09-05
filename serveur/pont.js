@@ -82,6 +82,69 @@ export const CODES_ERREUR = [
 const CODES = new Set(CODES_ERREUR)
 
 /**
+ * LA FORME D'UN JETON VALIDE, ET C'EST L'ALPHABET QU'ON GÉNÈRE VRAIMENT :
+ * `randomBytes(16).toString('hex')`, soit 32 caractères hexadécimaux minuscules
+ * (128 bits).
+ *
+ * ⚠️ **ELLE VIT ICI, ET NON DANS `jeton.js`, PARCE QU'ELLE A DEUX LECTEURS.**
+ * Le fichier de jeton la contrôlait déjà ; l'environnement (`ENCRE_JETON`) ne
+ * la contrôlait PAS, et le pont non plus — trois portes vers le même secret,
+ * une seule gardée. `serveur/pont.js` est le module de base (`jeton.js` importe
+ * déjà `PONT_PORT_DEFAUT` d'ici) : la poser là évite un cycle d'imports et
+ * évite surtout une seconde définition de « ce qu'est un secret valable ».
+ */
+export const FORME_JETON = /^[0-9a-f]{32,}$/
+
+/**
+ * CE SECRET EN EST-IL UN ?
+ *
+ * ⚠️ **LE CAS QUI COMPTE EST LA CHAÎNE VIDE.** `memeJeton('', '')` rend
+ * **true** — `Buffer.from('').length === 0`, et `timingSafeEqual` sur deux
+ * tampons vides ne jette pas et rend vrai. Comme `origineLocale` accepte
+ * aussi une origine ABSENTE, un pont démarré avec `ENCRE_JETON=""` accréditait
+ * n'importe quel processus local, et n'importe quelle page servie depuis
+ * `localhost` — y compris le 5173 de Reda — comme onglet maître de son
+ * document. Un contrôle d'accès qui dit oui à tout le monde est pire que pas
+ * de contrôle du tout : celui-là annonce une protection.
+ *
+ * @param {unknown} x
+ */
+export function jetonValide(x) {
+  return typeof x === 'string' && FORME_JETON.test(x)
+}
+
+/**
+ * LES BORNES D'UN NUMÉRO DE PORT ACCEPTABLE.
+ *
+ * 1024 parce qu'en dessous il faut être root, et ce serveur n'a rien à y
+ * faire ; 65535 parce que c'est le dernier. `0` est refusé bien qu'il soit
+ * légal pour `listen` : il veut dire « un port au hasard », et un pont dont
+ * personne ne connaît le port n'appaire rien.
+ */
+export const PORT_MIN = 1024
+export const PORT_MAX = 65535
+
+/**
+ * CE NOMBRE EST-IL UN PORT ?
+ *
+ * ⚠️ **UNE SEULE DÉFINITION, TROIS LECTEURS**, et c'est la leçon du jeton
+ * reprise mot pour mot : `serveur/mcp.js` bornait déjà les ports venus de
+ * l'ENVIRONNEMENT, mais celui lu dans `.encre-mcp.json` passait par un
+ * `Number(brut.port) || PONT_PORT_DEFAUT` qui accepte `99999`, `1.5` et `-7`.
+ * `demarrerPont` jetait alors un `RangeError` SYNCHRONE au sommet de
+ * `mcp.js`, hors de tout `try` : une pile Node sans phrase — exactement ce que
+ * le round précédent venait de supprimer pour l'environnement. Deux portes vers
+ * le même réglage ne peuvent pas avoir deux règles.
+ *
+ * `Number.isInteger` refuse `1.5` ET `NaN` ET `Infinity` d'un coup.
+ *
+ * @param {unknown} x
+ */
+export function portValide(x) {
+  return typeof x === 'number' && Number.isInteger(x) && x >= PORT_MIN && x <= PORT_MAX
+}
+
+/**
  * LA FORME D'UNE RÉPONSE D'ONGLET, contrôlée avant d'être rendue à l'appelant.
  *
  * ⚠️ Sans ce contrôle, `e.resoudre(m.reponse)` rendait la valeur du fil TELLE
@@ -250,6 +313,15 @@ function origineLocale(origine) {
  * @param {string} a @param {string} b
  */
 function memeJeton(a, b) {
+  /**
+   * ⚠️ **LA DÉFENSE EN PROFONDEUR, ET ELLE ÉCHOUE FERMÉE.** `b` est NOTRE
+   * secret ; s'il n'en est pas un, aucune socket ne doit être accréditée —
+   * surtout pas toutes. Sans cette ligne, `memeJeton('', '')` rend vrai et le
+   * pont ouvre le document au premier venu. `demarrerPont` refuse déjà de
+   * servir dans ce cas et le DIT par `enPanne()` ; ceci est la seconde
+   * barrière, celle qui agit même si un appelant futur oubliait la première.
+   */
+  if (!jetonValide(b)) return false
   const ba = Buffer.from(a)
   const bb = Buffer.from(b)
   return ba.length === bb.length && timingSafeEqual(ba, bb)
@@ -288,6 +360,20 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
   let panne = null
 
   /**
+   * ⚠️ **UN PONT SANS SECRET NE SERT PAS, ET IL LE DIT.** `memeJeton` échoue
+   * fermé de son côté — aucune socket ne sera accréditée —, mais un refus muet
+   * laisserait l'appelant devant un pont qui n'accepte personne sans savoir
+   * pourquoi : exactement l'état sans indicateur que ce fichier s'interdit.
+   * On emprunte donc le canal de la panne d'écoute, dont c'est le rôle, et que
+   * `serveur/mcp.js` fait déjà remonter dans la description de ses outils.
+   */
+  if (!jetonValide(jeton)) {
+    panne = 'le jeton donné à ce pont n’est pas un secret valable ' +
+      '(32 caractères hexadécimaux au moins) — aucune connexion ne sera accréditée'
+    journal(panne)
+  }
+
+  /**
    * LE PONT A-T-IL ÉTÉ ARRÊTÉ ? Sans ce drapeau, un appel fait APRÈS `fermer()`
    * lisait `onglet === null` et conseillait d'ouvrir le lien d'appairage — un
    * geste qui ne peut rien donner puisque le serveur n'écoute plus. Écrit une
@@ -296,7 +382,25 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
    */
   let arrete = false
 
-  const serveur = new WebSocketServer({
+  /**
+   * ⚠️ **UN PORT HORS BORNES NE DOIT PAS FAIRE JETER `listen`.** C'est la même
+   * défense en profondeur que pour le jeton, et pour la même raison : ce
+   * constructeur est SYNCHRONE et il est appelé au sommet de `serveur/mcp.js`,
+   * hors de tout `try` — un `RangeError` y devient une pile Node sans phrase,
+   * et le client MCP voit son serveur disparaître sans savoir pourquoi. Les
+   * deux appelants bornent déjà le port en amont (`portDeLEnvironnement` et
+   * `lireOuCreerJeton`) ; ceci est la barrière qui tient même si un appelant
+   * futur oubliait la sienne. `noServer: true` construit un serveur qui
+   * n'écoute pas et ne jette pas : `close()` et `clients` restent utilisables,
+   * donc `fermer()` continue de rendre la main.
+   */
+  if (!portValide(port)) {
+    panne = `le port ${JSON.stringify(port)} n’est pas un numéro de port ` +
+      `(entier de ${PORT_MIN} à ${PORT_MAX}) — ce pont n’écoute nulle part`
+    journal(panne)
+  }
+
+  const serveur = portValide(port) ? new WebSocketServer({
     // ⚠️ `127.0.0.1` ET NON `0.0.0.0` : ce serveur pilote le canevas de
     // l'utilisateur, il n'a rien à faire sur le réseau local.
     host: '127.0.0.1',
@@ -311,7 +415,7 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
      * absurde. Les poser égaux ferait taire le message utile.
      */
     maxPayload: PONT_MESSAGE_MAX * 4,
-  })
+  }) : new WebSocketServer({ noServer: true })
 
   /**
    * ⚠️ **UN ABONNÉ QUI JETTE NE DOIT PAS EMPORTER LE PROCESSUS.** `prevenir`

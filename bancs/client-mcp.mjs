@@ -9,6 +9,7 @@
  * la panne n°1 des serveurs MCP.
  */
 import { spawn } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 
 export function lancerClientMcp(commande, args, o = {}) {
   const proc = spawn(commande, args, { ...o, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -48,11 +49,25 @@ export function lancerClientMcp(commande, args, o = {}) {
    * aucune sonde de « ligne sale » ne le verrait passer.
    */
   const journalSortie = []
+  /**
+   * ⚠️ **UN `StringDecoder`, ET NON `String(morceau)`.** `stdout` arrive en
+   * morceaux qui ne respectent aucune frontière de caractère : un « é » à cheval
+   * sur deux `Buffer` devenait deux U+FFFD, `JSON.parse` échouait, et la trame
+   * était comptée comme « ligne sale » — un FAUX ROUGE sur le cas le plus
+   * important du bloc. Le serveur écrit du français accentué en quantité : ce
+   * n'est pas théorique, c'est une question de taille de tampon. Le décodeur
+   * garde les octets incomplets jusqu'au morceau suivant.
+   *
+   * `journalSortie`, lui, garde les MORCEAUX BRUTS : la sonde du jeton cherche
+   * une sous-chaîne d'ASCII dans le flux entier, et `join('')` le reconstitue
+   * sans dépendre du découpage.
+   */
+  const decodeur = new StringDecoder('utf8')
 
   proc.stderr.on('data', (d) => journalErreur.push(String(d)))
   proc.stdout.on('data', (d) => {
     journalSortie.push(String(d))
-    tampon += String(d)
+    tampon += decodeur.write(d)
     for (;;) {
       const saut = tampon.indexOf('\n')
       if (saut < 0) break

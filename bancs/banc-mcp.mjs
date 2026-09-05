@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { lancerClientMcp } from './client-mcp.mjs'
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
+import { MENTION_DURABLE } from '../serveur/outils.js'
 import {
   CODES_ERREUR,
   demarrerPont,
@@ -857,6 +858,68 @@ await jouer('BANC — le pont MCP', async (j) => {
         `neuf ${relu2.neuf} · ${relu2.jeton === bidon.jeton ? 'même jeton' : 'AUTRE jeton'}`,
         relu2.neuf === true, { contrePreuve: true })
 
+      /**
+       * **UN PORT ABÎMÉ DANS LE FICHIER EST RÉPARÉ, PAS SUBI.**
+       *
+       * ⚠️ `Number(brut.port) || PONT_PORT_DEFAUT` acceptait `99999`, `1.5` et
+       * `-7` : `demarrerPont` jetait alors un `RangeError` SYNCHRONE au sommet
+       * de `serveur/mcp.js`, hors de tout `try` — une pile Node sans phrase,
+       * exactement ce que le round précédent venait de supprimer pour les
+       * variables d'environnement. La politique est celle du fichier : on
+       * répare et on RÉÉCRIT, comme pour un jeton mal formé ou des droits trop
+       * larges. L'oracle est donc double — la valeur rendue ET le fichier
+       * relu : réparer en mémoire seulement laisserait la panne revenir au
+       * prochain démarrage.
+       *
+       * ⚠️ TOUT SE PASSE DANS `bac`, un répertoire TEMPORAIRE. Jamais un
+       * `.encre-mcp.json` écrit dans le dépôt : ce fichier est le secret de la
+       * machine de Reda, et un banc n'y touche pas.
+       */
+      for (const abime of [99999, 1.5, -7, 0, 80, 'sept', null]) {
+        const jetonSain = 'a'.repeat(32)
+        writeFileSync(join(bac, FICHIER_JETON),
+          `${JSON.stringify({ jeton: jetonSain, port: abime }, null, 2)}\n`, { mode: 0o600 })
+        const ditsPort = []
+        const lu = lireOuCreerJeton(bac, (m) => ditsPort.push(m))
+        const surDisque = JSON.parse(readFileSync(join(bac, FICHIER_JETON), 'utf8'))
+        j.cas(`un port ${JSON.stringify(abime)} dans le fichier est remis au défaut, réécrit, et le journal le dit`,
+          `port ${PONT_PORT_DEFAUT} rendu ET sur le disque · jeton conservé · une ligne de journal`,
+          `rendu ${lu.port} · disque ${surDisque.port} · jeton ${lu.jeton === jetonSain ? 'conservé' : 'PERDU'} · « ${(ditsPort.find((m) => m.includes('port')) ?? '').slice(0, 70)} »`,
+          lu.port === PONT_PORT_DEFAUT && surDisque.port === PONT_PORT_DEFAUT &&
+            lu.jeton === jetonSain && lu.neuf === false &&
+            ditsPort.some((m) => m.includes('port illisible')))
+      }
+      /**
+       * SABOTAGE DE L'INSTRUMENT : un lecteur qui rabattrait TOUT port sur le
+       * défaut rendrait les sept cas ci-dessus verts par cécité — et le
+       * `pontPort` d'un second serveur ne servirait plus à rien. On lui donne
+       * un port parfaitement légitime qui n'est PAS le défaut : il doit le
+       * garder.
+       */
+      writeFileSync(join(bac, FICHIER_JETON),
+        `${JSON.stringify({ jeton: 'b'.repeat(32), port: 7500 }, null, 2)}\n`, { mode: 0o600 })
+      const portGarde = lireOuCreerJeton(bac)
+      j.cas('contre-preuve · « tout port est rabattu sur le défaut » doit TOMBER',
+        `port ${PONT_PORT_DEFAUT} rendu pour un fichier qui portait pourtant 7500`,
+        `port rendu ${portGarde.port}`,
+        portGarde.port === PONT_PORT_DEFAUT, { contrePreuve: true })
+
+      /**
+       * ET LA DÉFENSE EN PROFONDEUR : `demarrerPont` lui-même ne JETTE PLUS sur
+       * un port hors bornes. C'est ce constructeur, synchrone et appelé hors de
+       * tout `try`, qui produisait la pile Node ; les deux appelants bornent
+       * désormais en amont, mais la barrière tient même si un appelant futur
+       * oubliait la sienne.
+       */
+      let jetee = null
+      let pontHorsBornes = null
+      try { pontHorsBornes = demarrerPont({ port: 99999, jeton: JETON_BANC, journal: () => {} }) } catch (e) { jetee = e }
+      j.cas('demarrerPont sur un port hors bornes ne JETTE pas — il rend un pont en panne qui le dit',
+        'aucune exception · enPanne() nommant le port',
+        `jetée ${String(jetee)} · « ${String(pontHorsBornes?.enPanne()).slice(0, 80)} »`,
+        jetee === null && pontHorsBornes !== null && String(pontHorsBornes.enPanne()).includes('99999'))
+      if (pontHorsBornes !== null) await pontHorsBornes.fermer()
+
       const lienDefaut = lienAppairage({ jeton: repare.jeton, port: PONT_PORT_DEFAUT })
       const lienAutre = lienAppairage({ jeton: repare.jeton, port: PONT_PORT_DEFAUT + 9, portApp: 5174 })
       j.cas('le lien d’appairage porte le jeton, et ne cite le port du pont que s’il n’est pas celui par défaut',
@@ -1440,6 +1503,51 @@ await jouer('BANC — le pont MCP', async (j) => {
       !String(ligneCourte).includes('"0"') || String(ligneCourte).includes('…'),
       { contrePreuve: true })
     await pontJournal.fermer()
+
+    /**
+     * **UN PONT SANS SECRET N'ACCRÉDITE PERSONNE — ET SURTOUT PAS TOUT LE
+     * MONDE.** `memeJeton('', '')` rendait **true** : `Buffer.from('').length`
+     * vaut 0, et `timingSafeEqual` sur deux tampons vides ne jette pas et rend
+     * vrai. Comme `origineLocale` accepte aussi une origine ABSENTE, un pont
+     * démarré sans secret donnait le document au premier processus local venu —
+     * et à n'importe quelle page servie depuis `localhost`, le 5173 de Reda
+     * compris. Un contrôle d'accès qui dit oui à tout le monde est pire que pas
+     * de contrôle : celui-là annonce une protection.
+     */
+    const ditsSecret = []
+    const pontSansSecret = demarrerPont({
+      port: PORT_BANC + 16, jeton: '', journal: (m) => ditsSecret.push(m),
+    })
+    await new Promise((r) => setTimeout(r, 150))
+    j.cas('un pont démarré SANS secret le DIT par enPanne(), au lieu de servir en silence',
+      'enPanne() non nul, nommant le jeton',
+      `« ${String(pontSansSecret.enPanne()).slice(0, 90)} »`,
+      pontSansSecret.enPanne() !== null && String(pontSansSecret.enPanne()).includes('jeton'))
+    const nue = await ouvrirSocket(PORT_BANC + 16, '')
+    const finNue = await nue.fermee()
+    j.cas('… et une socket qui présente un jeton VIDE est refusée (4001), pas accréditée',
+      `code ${PONT_FERMETURE.jetonInvalide}`, `code ${finNue.code} · « ${finNue.raison} »`,
+      finNue.code === PONT_FERMETURE.jetonInvalide)
+    j.cas('… et le pont sans secret n’a PAS d’onglet — personne n’a pris la main',
+      'ongletPresent false', String(pontSansSecret.ongletPresent()),
+      pontSansSecret.ongletPresent() === false)
+    await pontSansSecret.fermer()
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un pont qui refuserait TOUTE socket rendrait
+     * les trois cas ci-dessus verts par cécité, et le produit ne marcherait
+     * plus du tout. On rejoue exactement la même ouverture sur un pont doté
+     * d'un VRAI secret : elle doit être accréditée.
+     */
+    const pontAvecSecret = demarrerPont({ port: PORT_BANC + 17, jeton: JETON_BANC, journal: () => {} })
+    await new Promise((r) => setTimeout(r, 150))
+    const accreditee = await ouvrirOnglet(PORT_BANC + 17)
+    const finAccreditee = accreditee.fin
+    j.cas('contre-preuve · « le pont refuse TOUTE socket, secret ou pas » doit TOMBER',
+      'socket fermée alors qu’elle présentait le bon jeton',
+      `code de fermeture ${finAccreditee.code} · onglet présent ${pontAvecSecret.ongletPresent()}`,
+      finAccreditee.code !== null || pontAvecSecret.ongletPresent() === false,
+      { contrePreuve: true })
+    await pontAvecSecret.fermer()
 
     /**
      * R6 (Minor n°6). **`infosOnglet()` EST L'ENTRÉE DONT T3 DÉRIVE TOUS SES
@@ -2152,6 +2260,40 @@ await jouer('BANC — le serveur MCP', async (j) => {
     `${(await fetch('http://localhost:5174/')).status} · ${vite.reutilise ? 'serveur réutilisé' : 'serveur lancé par le banc'}`,
     (await fetch('http://localhost:5174/')).ok)
   /**
+   * **UNE CONFIGURATION FAUTIVE FAIT REFUSER LE DÉMARRAGE, PAS DÉMARRER MAL.**
+   *
+   * ⚠️ `ENCRE_JETON=""` était pris tel quel : le pont s'ouvrait avec un secret
+   * qui n'en est pas un, `memeJeton('', '')` rendait vrai, et le document
+   * passait au premier processus local. Le chemin FICHIER contrôlait déjà la
+   * forme du jeton ; l'environnement la contournait. Deux portes vers le même
+   * secret ne peuvent pas avoir deux règles.
+   *
+   * Ces enfants meurent AVANT `demarrerPont` : ils ne prennent aucun port, et
+   * ce bloc peut donc passer avant le serveur principal.
+   */
+  const refusDeDemarrage = async (etiquette, env) => {
+    const c = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: { ...process.env, ENCRE_PONT_PORT: String(PORT_T3), ENCRE_PORT_APP: '5174', ...env },
+    })
+    const fin = await c.attendreLaFin(8000)
+    c.tuer()
+    return { etiquette, fin, stderr: c.journalErreur.join(''), stdout: c.journalSortie.join('') }
+  }
+  for (const [etiquette, env, attendu] of [
+    ['ENCRE_JETON vide', { ENCRE_JETON: '' }, 'ENCRE_JETON'],
+    ['ENCRE_JETON trop court', { ENCRE_JETON: 'abc' }, 'ENCRE_JETON'],
+    ['ENCRE_JETON non hexadécimal', { ENCRE_JETON: 'x'.repeat(32) }, 'ENCRE_JETON'],
+    ['ENCRE_PONT_PORT absurde', { ENCRE_JETON: JETON_BANC, ENCRE_PONT_PORT: '99999' }, 'ENCRE_PONT_PORT'],
+  ]) {
+    const r = await refusDeDemarrage(etiquette, env)
+    j.cas(`le serveur REFUSE de démarrer sur ${etiquette}, et il dit pourquoi`,
+      `code de sortie 1 · stderr nommant ${attendu} · rien sur stdout`,
+      `code ${r.fin?.code} · ${r.stdout.length} octet(s) sur stdout · « ${r.stderr.trim().slice(0, 100)} »`,
+      r.fin?.code === 1 && r.stderr.includes(attendu) && r.stdout.length === 0)
+  }
+
+  /**
    * ⚠️ `ENCRE_JETON` ET `ENCRE_PONT_PORT` SONT DONNÉS : sans eux, `mcp.js`
    * lirait — ou CRÉERAIT — le vrai `.encre-mcp.json` du dépôt, et le banc
    * marcherait sur le jeton de Reda. Le serveur ne touche alors à aucun
@@ -2164,6 +2306,14 @@ await jouer('BANC — le serveur MCP', async (j) => {
   let page = null
   let fermerPage = null
   let erreursPage = []
+  /**
+   * ⚠️ **LES SOCKETS DES FAUX ONGLETS SONT DÉCLARÉES ICI**, et fermées dans le
+   * `finally`. Fermées seulement dans le corps, une exception entre l'ouverture
+   * et la fermeture les laisserait ouvertes : la boucle d'événements de Node
+   * resterait tenue et le banc ne rendrait jamais la main APRÈS avoir rendu son
+   * bilan — ce qu'un lecteur lit comme un blocage du sujet, pas de l'instrument.
+   */
+  const sockets = []
   /**
    * L'ÉTAT DU PONT **PAR LE CLIENT MCP**, jamais par un objet local (ruling
    * C4). Ce bloc n'ouvre aucun `demarrerPont` : le pont vit dans le
@@ -2190,6 +2340,17 @@ await jouer('BANC — le serveur MCP', async (j) => {
   }
   try {
     const init = await client.initialiser()
+    /**
+     * SABOTAGE DE L'INSTRUMENT (les quatre refus de démarrage ci-dessus) : un
+     * banc qui lirait « code de sortie 1 » pour TOUTE configuration rendrait ces
+     * quatre cas verts par cécité — et un serveur qui ne démarre jamais les
+     * passerait tous. Le serveur PRINCIPAL, lui, a un jeton et un port valables :
+     * il doit être VIVANT à cet instant.
+     */
+    j.cas('contre-preuve · « le serveur refuse de démarrer quoi qu’on lui donne » doit TOMBER',
+      'le serveur principal, pourtant bien configuré, est déjà mort',
+      `sortie ${JSON.stringify(client.sortie())}`,
+      client.sortie() !== null, { contrePreuve: true })
     j.cas('le serveur MCP répond à `initialize` avec son nom et ses capacités',
       'serverInfo.name "encre-infinie" · capabilities.tools présent',
       JSON.stringify(init.result?.serverInfo ?? init),
@@ -2257,6 +2418,7 @@ await jouer('BANC — le serveur MCP', async (j) => {
      * ⚠️ IL PASSE AVANT LA VRAIE PAGE : le pont n'accepte qu'un onglet maître.
      */
     const faux = await ouvrirSocket(PORT_T3, JETON_BANC)
+    sockets.push(faux)
     faux.envoyer({
       v: 1,
       type: 'onglet',
@@ -2313,6 +2475,7 @@ await jouer('BANC — le serveur MCP', async (j) => {
      */
     const versionEnorme = 'v'.repeat(1024 * 1024)
     const bavard = await ouvrirSocket(PORT_T3, JETON_BANC)
+    sockets.push(bavard)
     bavard.envoyer({ v: 1, type: 'onglet', version: versionEnorme, schemas: {} })
     await bavard.prochain()
     const etatBavard = await etatDuPont()
@@ -2332,9 +2495,64 @@ await jouer('BANC — le serveur MCP', async (j) => {
       !etatVersionNormale.includes('façade v1,'), { contrePreuve: true })
     bavard.sock.close()
     const bavardParti = await attendreLePont((t) => t.includes('Aucun onglet connecté'))
-    j.cas('prémisse · l’onglet bavard est parti — la place est libre pour la vraie page',
+    j.cas('prémisse · l’onglet bavard est parti — la place est libre pour la suite',
       'encre_pont_etat redit « Aucun onglet connecté »',
       `« ${(await etatDuPont()).slice(0, 60)} »`, bavardParti)
+
+    /**
+     * **UNE 10ᵉ VARIANTE DE `Schema` FAIT JETER, ET C'EST LE CŒUR D'`outils.js`.**
+     *
+     * ⚠️ Le brief l'appelle ainsi, et c'était pourtant le seul comportement du
+     * fichier qu'aucun cas ne mesurait : un refactor qui remplacerait le `throw`
+     * par un `return {}` permissif passerait tous les bancs au vert, et le
+     * modèle recevrait un schéma MUET qu'il remplirait au hasard. La panne se
+     * déplacerait alors du serveur vers le dessin, où plus personne ne la relie
+     * à sa cause. On envoie donc une variante que `src/api/schema.ts` ne connaît
+     * pas, et on exige une erreur QUI NOMME LE FICHIER À MODIFIER.
+     */
+    const licorne = await ouvrirSocket(PORT_T3, JETON_BANC)
+    sockets.push(licorne)
+    licorne.envoyer({
+      v: 1,
+      type: 'onglet',
+      version: '1',
+      schemas: {
+        'faux.licorne': {
+          entree: { t: 'licorne', crins: 7 },
+          description: 'Une variante que le convertisseur ne connaît pas.',
+          mutante: false,
+          durable: false,
+        },
+      },
+    })
+    await licorne.prochain()
+    const listeLicorne = await client.demander('tools/list', {})
+    const texteLicorne = JSON.stringify(listeLicorne.error ?? null)
+    j.cas('une variante de schéma INCONNUE fait échouer `tools/list` en NOMMANT le fichier à corriger',
+      'erreur JSON-RPC · message citant « licorne » et « serveur/outils.js »',
+      `« ${texteLicorne.slice(0, 130)} »`,
+      listeLicorne.error !== undefined && texteLicorne.includes('licorne') &&
+        texteLicorne.includes('serveur/outils.js'))
+    const vivantApresLicorne = await client.demander('tools/call', { name: 'encre_pont_etat', arguments: {} })
+    j.cas('… et le serveur SURVIT : il refuse la liste, il ne meurt pas',
+      'encre_pont_etat répond encore',
+      `« ${String(vivantApresLicorne.result?.content?.[0]?.text ?? '').slice(0, 50)} »`,
+      String(vivantApresLicorne.result?.content?.[0]?.text ?? '').includes('Onglet connecté'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un `tools/list` qui échouerait sur TOUT faux
+     * onglet rendrait le cas ci-dessus vert par cécité — il ne prouverait plus
+     * que la variante est en cause. Le faux onglet du début annonçait, lui, une
+     * variante CONNUE (`objet`) : sa liste doit être passée sans erreur.
+     */
+    j.cas('contre-preuve · « tools/list échoue sur n’importe quel faux onglet » doit TOMBER',
+      'erreur JSON-RPC sur le faux onglet qui annonçait pourtant un schéma connu',
+      `error ${JSON.stringify(listeFausse.error ?? null)} · ${(listeFausse.result?.tools ?? []).length} outils`,
+      listeFausse.error !== undefined, { contrePreuve: true })
+    licorne.sock.close()
+    const licornePartie = await attendreLePont((t) => t.includes('Aucun onglet connecté'))
+    j.cas('prémisse · l’onglet à la licorne est parti — la place est libre pour la vraie page',
+      'encre_pont_etat redit « Aucun onglet connecté »',
+      `« ${(await etatDuPont()).slice(0, 60)} »`, licornePartie)
 
     /**
      * L'ONGLET ARRIVE APRÈS LE SERVEUR, et c'est l'ordre réel.
@@ -2470,11 +2688,11 @@ await jouer('BANC — le serveur MCP', async (j) => {
       annot('dessin_chemins')?.readOnlyHint === false && annot('dessin_chemins')?.destructiveHint === false)
     const outilStyle = outils.find((o) => o.name === 'style_definir')
     j.cas('une commande DURABLE est annoncée destructrice, et sa description le DIT',
-      'style_definir · destructiveHint true · description nommant « ⌘Z ne le défait pas »',
+      `style_definir · destructiveHint true · description portant « ${MENTION_DURABLE.trim()} »`,
       `${JSON.stringify(outilStyle?.annotations)} · « …${String(outilStyle?.description).slice(-60)} »`,
       outilStyle?.annotations?.destructiveHint === true &&
         outilStyle?.annotations?.readOnlyHint === false &&
-        String(outilStyle?.description).includes('⌘Z ne le défait pas'))
+        String(outilStyle?.description).endsWith(MENTION_DURABLE))
     /**
      * SABOTAGE DE L'INSTRUMENT : un générateur qui poserait `destructiveHint`
      * sur TOUT rendrait le cas ci-dessus vert par cécité. On le relit sur la
@@ -2647,8 +2865,25 @@ await jouer('BANC — le serveur MCP', async (j) => {
         metierBoiteux.result?.isError === true && texteMetier.includes(String(PORT_T3)) &&
           !texteMetier.includes('Ouvre le lien d’appairage'))
       /**
+       * **ET `encre_pont_lien` NE REND PAS DE LIEN NON PLUS.** C'était la seule
+       * porte qui se taisait sur la panne — et son lien n'est pas seulement
+       * inutile, il est TROMPEUR : le port est tenu par un autre serveur MCP
+       * d'Encre Infinie, qui lit le même `.encre-mcp.json`, donc le même jeton.
+       * Un onglet ouvert sur ce lien s'appairerait à L'AUTRE serveur pendant que
+       * celui-ci continuerait de dire « aucun onglet connecté ». Le piège est
+       * exact : les trois autres messages envoient le modèle appeler cet
+       * outil-là.
+       */
+      const lienBoiteux = await boiteux.demander('tools/call', { name: 'encre_pont_lien', arguments: {} })
+      const texteLienBoiteux = String(lienBoiteux.result?.content?.[0]?.text ?? '')
+      j.cas('en mode dégradé, `encre_pont_lien` rend la PANNE et surtout pas un lien trompeur',
+        `isError true · nommant le port ${PORT_T3} · sans « ?pont=1 »`,
+        `isError ${lienBoiteux.result?.isError} · « ${texteLienBoiteux.slice(0, 110)} »`,
+        lienBoiteux.result?.isError === true && texteLienBoiteux.includes(String(PORT_T3)) &&
+          !texteLienBoiteux.includes('?pont=1'))
+      /**
        * SABOTAGE DE L'INSTRUMENT : un lecteur qui verrait une panne PARTOUT
-       * rendrait le cas ci-dessus vert même sur un serveur en pleine santé. On
+       * rendrait les cas ci-dessus verts même sur un serveur en pleine santé. On
        * le rejoue sur le PREMIER client, dont le pont écoute et porte un onglet.
        */
       const etatSain = await etatDuPont()
@@ -2719,7 +2954,18 @@ await jouer('BANC — le serveur MCP', async (j) => {
       portRendu)
   } finally {
     if (fermerPage !== null) await fermerPage()
+    for (const s of sockets) { try { s.sock.close() } catch { /* déjà fermée */ } }
     client.arreter()
+    /**
+     * ⚠️ **LE COUPERET, ET IL EST LÀ POUR LE JOUR OÙ LE CAS DE L'ARRÊT TOMBE.**
+     * `arreter()` demande poliment ; si le serveur refusait de mourir — ce qui
+     * est précisément ce que le cas « se termine sur SIGTERM » mesure —, ses
+     * tuyaux stdio tiendraient la boucle d'événements et le banc resterait pendu
+     * après avoir rendu son bilan. Le `tuer()` ne fausse aucun verdict : il
+     * arrive APRÈS que tous les cas ont été jugés.
+     */
+    await client.attendreLaFin(4000)
+    client.tuer()
     vite.arreter()
   }
 })

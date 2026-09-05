@@ -117,8 +117,11 @@ export function versJsonSchema(s) {
 
 /**
  * LE RAPPEL QU'UNE COMMANDE DURABLE LAISSE UNE TRACE QUE ⌘Z NE REPREND PAS.
- * Exporté pour que le banc l'assert sans recopier la phrase — deux écritures
- * du même texte se désaccordent le jour où l'une bouge.
+ *
+ * Exporté pour que le banc l'assert **sans recopier la phrase** : deux écritures
+ * du même texte se désaccordent le jour où l'une bouge, et c'est le banc qui
+ * resterait vert en mesurant une phrase que le produit ne dit plus. Voir
+ * `bancs/banc-mcp.mjs`, qui l'importe.
  */
 export const MENTION_DURABLE = ' (persisté hors historique — ⌘Z ne le défait pas)'
 
