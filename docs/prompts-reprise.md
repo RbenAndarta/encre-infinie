@@ -1,5 +1,14 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (03:55) — ÉTAT DU RUN : MCP T1 CLOSE (1574214 + 0795175), T2 « PONT DANS L'APP + BADGE » DISPATCHÉE
+>
+> **MCP T1** : serveur de pont Node livré, revue Opus (raison de fermeture non bornée,
+> plafond en UTF-16, réponse non validée) + garde (client au mauvais jeton tuait le pont)
+> → 2 fix rounds committés 0795175, banc:mcp 69/0/19 CP. Six durcissements différés
+> listés au registre. **T2** en cours (impl-mcp-t2, BASE 0795175, Vite 5174 PID 73203).
+> Puis T3 serveur MCP stdio → T4 image + cache → T5 ressources/docs → revue finale de
+> branche → `docs/dossier-de-gate-ia.md` → gate manuel de Reda. Jamais de merge sur main.
+>
 > # 🟣 2026-09-05 (02:30) — ÉTAT DU RUN : TAS 2 CLOS (33c308a), SOUS-PROJET 3 MCP DÉMARRE (T1 SERVEUR DE PONT)
 >
 > **Tas 2 CLOS** : 12 tranches, revue finale de branche (1 Critical corrigé : suppression
