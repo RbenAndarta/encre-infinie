@@ -16,7 +16,9 @@
  */
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,6 +31,7 @@ import { MENTION_DURABLE } from '../serveur/outils.js'
 import {
   CODES_ERREUR,
   demarrerPont,
+  jetonValide,
   PONT_DELAI_MS,
   PONT_FERMETURE,
   PONT_MESSAGE_MAX,
@@ -599,11 +602,22 @@ await jouer('BANC — le pont MCP', async (j) => {
      * mesure, un refus rendu au bout du budget de 60 s passerait pour un refus
      * immédiat. Le cas mesure donc le délai en plus du contenu.
      */
+    /**
+     * ⚠️ **L'ORACLE NE CHERCHE PLUS UNE URL, ET C'EST LE CORRECTIF QUI L'EXIGE.**
+     * Ce message portait `http://localhost:5173/?pont=1&jeton=…` EN DUR, alors
+     * que `ENCRE_PORT_APP` existe pour que le lien pointe ailleurs : c'était le
+     * seul endroit du sous-projet où un port d'application était écrit à la
+     * main. Le pont ne connaît pas ce port, et lui faire descendre une option
+     * pour une phrase serait payer cher un couplage — il renvoie donc au SEUL
+     * endroit qui sait. Le geste reste nommé, ce qui est tout ce que le cas
+     * mesurait vraiment ; ce qui disparaît est un chiffre qui pouvait mentir.
+     */
     j.cas('sans onglet, un appel est refusé TOUT DE SUITE, avec le geste à faire',
-      'ok false · < 100 ms · message contenant « ?pont=1 »',
+      'ok false · < 100 ms · message nommant l’outil encre_pont_lien, sans port en dur',
       `ok ${sansOnglet.ok} · ${msRefus} ms · « ${sansOnglet.erreur?.message} »`,
       sansOnglet.ok === false && msRefus < 100 &&
-        String(sansOnglet.erreur?.message).includes('?pont=1'))
+        String(sansOnglet.erreur?.message).includes('encre_pont_lien') &&
+        !String(sansOnglet.erreur?.message).includes('5173'))
     /**
      * APRÈS L'ARRÊT, LE DIAGNOSTIC CHANGE (Minor n°7). Le pont ne lisait que
      * « aucun onglet » et conseillait d'ouvrir le lien d'appairage — un geste
@@ -859,6 +873,27 @@ await jouer('BANC — le pont MCP', async (j) => {
         'neuf true sur un fichier pourtant légitime',
         `neuf ${relu2.neuf} · ${relu2.jeton === bidon.jeton ? 'même jeton' : 'AUTRE jeton'}`,
         relu2.neuf === true, { contrePreuve: true })
+
+      /**
+       * **ET LE JETON EST BORNÉ PAR LE HAUT AUSSI.** C'était la seule valeur du
+       * sous-projet qui ne l'était pas — version 64 caractères, journal 80,
+       * raison 123 octets, message 16 Mio, et un jeton d'un million de
+       * caractères passait. Le coût côté masque est nul ; ce qui restait, c'est
+       * un `encre_pont_lien` capable de rendre un mégaoctet sur `stdout`.
+       */
+      j.cas('un jeton de 200 caractères hexadécimaux est REFUSÉ (borne haute 128)',
+        'jetonValide false', String(jetonValide('a'.repeat(200))),
+        jetonValide('a'.repeat(200)) === false)
+      /**
+       * SABOTAGE DE L'INSTRUMENT : une borne posée trop bas — ou un test
+       * inversé — rendrait le cas ci-dessus vert en refusant des jetons
+       * légitimes. Les deux extrémités du domaine DOIVENT passer : 32, ce que
+       * le serveur fabrique, et 128, la borne elle-même.
+       */
+      const extremites = [32, 128].map((n) => `${n} → ${jetonValide('a'.repeat(n)) ? 'accepté' : 'REFUSÉ'}`)
+      j.cas('contre-preuve · « la borne haute refuse aussi les jetons légitimes » doit TOMBER',
+        '32 ou 128 caractères hexadécimaux refusés', extremites.join(' · '),
+        extremites.some((t) => t.includes('REFUSÉ')), { contrePreuve: true })
 
       /**
        * **UN PORT ABÎMÉ DANS LE FICHIER EST RÉPARÉ, PAS SUBI.**
@@ -1639,10 +1674,50 @@ await jouer('BANC — le pont dans l’app', async (j) => {
     'PONT_PORT_DEFAUT identique des deux côtés',
     `ts ${nombre(ts, 'PONT_PORT_DEFAUT')} · js ${nombre(js, 'PONT_PORT_DEFAUT')}`,
     nombre(ts, 'PONT_PORT_DEFAUT') === nombre(js, 'PONT_PORT_DEFAUT'))
+  /**
+   * **CE CAS NE COMPARAIT RIEN**, et il l'annonçait pourtant dans son titre.
+   *
+   * ⚠️ Son oracle était `/4001[\s\S]{0,200}4005/.test(ts) && … .test(js)` :
+   * chaque fichier était testé SÉPARÉMENT, jamais l'un contre l'autre. Changer
+   * `protocole: 4003` en `4013` d'un SEUL côté le laissait vert — les deux
+   * fichiers portaient toujours un 4001 et un 4005 à moins de 200 caractères
+   * l'un de l'autre. Il ignorait aussi 4006, né du ruling C1. Un cas qui ne
+   * peut pas tomber est un trou qui a l'air d'une preuve (leçon n°95).
+   *
+   * On extrait donc les SIX paires nom → code de chaque fichier et on compare
+   * les tables. Le bloc T1 fait déjà ce travail contre les valeurs IMPORTÉES ;
+   * celui-ci compare les deux TEXTES, ce qui attrape en plus un `.js` qui
+   * exporterait autre chose que ce qu'il déclare.
+   */
+  const codesFermeture = (src) => {
+    const bloc = /PONT_FERMETURE = \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? ''
+    /** @type {Record<string, string>} */
+    const table = {}
+    for (const m of bloc.matchAll(/^\s{2}([A-Za-z]+):\s*(\d+)\s*,/gm)) table[m[1]] = m[2]
+    return table
+  }
+  const codesTs = codesFermeture(ts)
+  const codesJs = codesFermeture(js)
+  j.cas('prémisse · les SIX codes de fermeture ont été extraits des deux fichiers (sinon deux vides s’accordent)',
+    '6 codes de chaque côté, dont « serveurArrete » (4006, ruling C1)',
+    `ts ${Object.keys(codesTs).length} · js ${Object.keys(codesJs).length} · ` +
+      `4006 nommé : ${Object.values(codesTs).includes('4006')}`,
+    Object.keys(codesTs).length === 6 && Object.keys(codesJs).length === 6 &&
+      Object.values(codesTs).includes('4006'))
   j.cas('les deux copies du protocole portent les MÊMES codes de fermeture',
-    '4001..4005 des deux côtés',
-    `ts ${/4001[\s\S]{0,200}4005/.test(ts)} · js ${/4001[\s\S]{0,200}4005/.test(js)}`,
-    /4001[\s\S]{0,200}4005/.test(ts) && /4001[\s\S]{0,200}4005/.test(js))
+    'nom → code identiques des deux côtés, 4006 compris',
+    `ts ${JSON.stringify(codesTs)} · js ${JSON.stringify(codesJs)}`,
+    JSON.stringify(codesTs) === JSON.stringify(codesJs))
+  /**
+   * SABOTAGE DE L'INSTRUMENT (ruling C10) : on décale UN code d'UN SEUL côté —
+   * `protocole: 4003` → `4013` dans le texte du `.ts` — et le comparateur doit
+   * le voir. C'est exactement ce que l'ancien oracle laissait passer.
+   */
+  const codesTsSabotes = codesFermeture(ts.replace('protocole: 4003', 'protocole: 4013'))
+  j.cas('contre-preuve · « le comparateur des codes est aveugle à un seul côté » doit TOMBER',
+    'tables jugées identiques alors qu’un code du `.ts` a été décalé',
+    `ts saboté ${codesTsSabotes.protocole} · js ${codesJs.protocole}`,
+    JSON.stringify(codesTsSabotes) === JSON.stringify(codesJs), { contrePreuve: true })
   /**
    * SABOTAGE DE L'INSTRUMENT (leçon n°104) : le lecteur de constantes doit
    * savoir rendre NULL sur un nom absent — s'il rendait toujours la même chose,
@@ -2191,6 +2266,53 @@ await jouer('BANC — le pont dans l’app', async (j) => {
     } finally {
       await new Promise((r) => hostile.close(r))
     }
+
+    /**
+     * **LA POIGNÉE DU PONT EXISTE, ET ELLE FAIT CE QU'ELLE DIT.**
+     *
+     * ⚠️ `installerPont` rendait `{ fermer, connecte }` à personne : la valeur
+     * partait à la poubelle dans `main.ts`, et `fermer()` n'était donc jamais
+     * exercé hors typecheck — une surface morte qui donnait l'impression d'un
+     * cycle de vie géré. Elle est rangée sur `encre.pont` ; ici on la trouve,
+     * on l'interroge, et on l'appelle.
+     */
+    const poigneeAvant = await page.evaluate(
+      () => ({ existe: typeof window.encre?.pont === 'object', connecte: window.encre?.pont?.connecte() }))
+    j.cas('`encre.pont` est posée dans un onglet piloté, et elle se dit CONNECTÉE',
+      'un objet · connecte() true', JSON.stringify(poigneeAvant),
+      poigneeAvant.existe === true && poigneeAvant.connecte === true)
+    await page.evaluate(() => window.encre.pont.fermer())
+    const partiParLaPoignee = await attendre(() => !pont.ongletPresent(), 3000)
+    const badgePoignee = await page.evaluate(() => document.getElementById('pilotage')?.hidden ?? null)
+    const connecteApres = await page.evaluate(() => window.encre.pont.connecte())
+    j.cas('`encre.pont.fermer()` déconnecte vraiment, éteint le badge, et `connecte()` le dit',
+      'ongletPresent false · badge caché · connecte() false',
+      `présent ${pont.ongletPresent()} · hidden ${badgePoignee} · connecte ${connecteApres}`,
+      partiParLaPoignee && badgePoignee === true && connecteApres === false)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un `connecte()` qui rendrait toujours `false`
+     * — ou une sonde qui lirait `undefined` comme `false` — rendrait le cas
+     * ci-dessus vert sans rien prouver. Il disait `true` trois lignes plus
+     * haut, sur la MÊME poignée : c'est cette paire qui fait la preuve.
+     */
+    j.cas('contre-preuve · « connecte() rend false quoi qu’il arrive » doit TOMBER',
+      'connecte() déjà false AVANT la fermeture', String(poigneeAvant.connecte),
+      poigneeAvant.connecte !== true, { contrePreuve: true })
+    /**
+     * ⚠️ **ET ELLE FERME EN 4005, DONC DÉFINITIVEMENT** — comme « Couper ». Le
+     * chemin de retour est le rechargement, celui que `docs/mcp.md` prescrit :
+     * on le joue ici pour rendre au bloc suivant l'onglet connecté dont il a
+     * besoin, et cela prouve du même coup que la sortie annoncée sort.
+     */
+    const revenuApresPoignee = await attendre(() => pont.ongletPresent(), 3000)
+    j.cas('… et l’onglet ne revient PAS tout seul après `fermer()` (4005, définitif)',
+      'ongletPresent encore false après 3 s', `présent ${pont.ongletPresent()}`, !revenuApresPoignee)
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
+      null, { timeout: 20000 })
+    const revenuParRechargement = await attendre(() => pont.ongletPresent(), 8000)
+    j.cas('… mais un RECHARGEMENT le rebranche — le chemin de retour annoncé sort vraiment',
+      'ongletPresent true en moins de 8 s', `présent ${pont.ongletPresent()}`, revenuParRechargement)
 
     /**
      * « COUPER » COUPE TOUT — le pont compris. Sans cela, l'utilisateur aurait
@@ -3673,6 +3795,104 @@ await jouer('BANC — le serveur MCP', async (j) => {
       await clientSainBis.attendreLaFin(4000)
       clientSainBis.tuer()
     }
+
+    /* ── revue finale · I1 — ENCRE_PONT_PORT gagne sur le fichier ────────── */
+
+    /**
+     * **LA SORTIE PRESCRITE PAR LE MODE DÉGRADÉ SORTAIT-ELLE DE QUELQUE CHOSE ?**
+     *
+     * ⚠️ `lireOuCreerJeton` rend le port ÉCRIT dans `.encre-mcp.json`, et ne
+     * regarde `ENCRE_PONT_PORT` qu'à la CRÉATION du fichier. Or trois textes
+     * prescrivent cette variable pour sortir du mode dégradé — c'est-à-dire
+     * dans la seule situation où le fichier existe forcément. L'utilisateur la
+     * posait, relançait, retombait sur le port du fichier et relisait le même
+     * message : un état dont la sortie annoncée ne sort de rien.
+     *
+     * ⚠️ **LE SERVEUR EST COPIÉ DANS UN `mkdtemp`, ET C'EST OBLIGATOIRE.** La
+     * racine du jeton est dérivée de `import.meta.url` (`serveur/mcp.js`), pas
+     * du répertoire courant ni d'une variable : la seule façon de lui donner un
+     * `.encre-mcp.json` à nous, sans en écrire un dans le dépôt, est de faire
+     * vivre le serveur ailleurs. `node_modules` est LIÉ, jamais copié.
+     */
+    const racineI1 = jetable('encre-mcp-racine-')
+    mkdirSync(join(racineI1, 'serveur'))
+    for (const f of ['mcp.js', 'pont.js', 'jeton.js', 'cache.js', 'outils.js', 'ressources.js',
+      'invites.js', 'package.json']) {
+      copyFileSync(join(RACINE, 'serveur', f), join(racineI1, 'serveur', f))
+    }
+    symlinkSync(join(RACINE, 'serveur', 'node_modules'), join(racineI1, 'serveur', 'node_modules'), 'dir')
+    /**
+     * ⚠️ **LE PORT DU FICHIER N'EST PAS 7331.** Le défaut est le port du
+     * serveur MCP RÉEL de Reda : un banc qui l'écouterait, ne serait-ce qu'une
+     * seconde, prendrait sa place ou tomberait en mode dégradé selon l'heure —
+     * un instrument qui dépend de ce qui tourne à côté ne mesure rien.
+     */
+    const PORT_I1_FICHIER = PORT_T4 + 90
+    const PORT_I1_ENV = PORT_T4 + 92
+    const ecrireJetonI1 = () => writeFileSync(
+      join(racineI1, '.encre-mcp.json'),
+      `${JSON.stringify({ jeton: JETON_BANC, port: PORT_I1_FICHIER }, null, 2)}\n`, { mode: 0o600 })
+    /**
+     * Lance le serveur copié SANS `ENCRE_JETON` — c'est tout le point : le
+     * chemin du fichier est celui qui ignorait la variable.
+     */
+    const lienDuServeurI1 = async (env) => {
+      ecrireJetonI1()
+      const c = lancerClientMcp('node', [join(racineI1, 'serveur', 'mcp.js')], {
+        cwd: RACINE,
+        env: {
+          ...process.env,
+          ENCRE_JETON: undefined, ENCRE_PORT_APP: '5174',
+          ENCRE_CACHE_DIR: jetable('encre-mcp-i1-'), ...env,
+        },
+      })
+      try {
+        await c.initialiser()
+        const r = await c.demander('tools/call', { name: 'encre_pont_lien', arguments: {} })
+        return {
+          lien: String(r.result?.content?.[0]?.text ?? ''),
+          stderr: c.journalErreur.join(''),
+          ecouteEnv: !(await personneNEcoute(PORT_I1_ENV)),
+          ecouteFichier: !(await personneNEcoute(PORT_I1_FICHIER)),
+        }
+      } finally {
+        c.arreter()
+        await c.attendreLaFin(4000)
+        c.tuer()
+      }
+    }
+    const avecEnv = await lienDuServeurI1({ ENCRE_PONT_PORT: String(PORT_I1_ENV) })
+    j.cas('un `ENCRE_PONT_PORT` POSÉ l’emporte sur le port du fichier — le pont écoute là où on l’a dit',
+      `le pont écoute sur ${PORT_I1_ENV} et pas sur ${PORT_I1_FICHIER}`,
+      `écoute ${PORT_I1_ENV} : ${avecEnv.ecouteEnv} · écoute ${PORT_I1_FICHIER} : ${avecEnv.ecouteFichier}`,
+      avecEnv.ecouteEnv && !avecEnv.ecouteFichier)
+    j.cas('… et le LIEN d’appairage porte ce port-là, sans quoi l’onglet s’appairerait ailleurs',
+      `un lien contenant « pontPort=${PORT_I1_ENV} »`,
+      `« ${avecEnv.lien.replace(JETON_BANC, '…').slice(0, 90)} »`,
+      avecEnv.lien.includes(`pontPort=${PORT_I1_ENV}`) && !avecEnv.lien.includes(`pontPort=${PORT_I1_FICHIER}`))
+    j.cas('… et le journal DIT que la variable a pris le pas, et que le fichier n’a pas bougé',
+      'stderr citant « l’emporte sur le port » et « le fichier n’est pas modifié » · fichier intact',
+      `journal ${avecEnv.stderr.includes('l’emporte sur le port') ? 'le dit' : 'muet'} · ` +
+        `port du fichier ${JSON.parse(readFileSync(join(racineI1, '.encre-mcp.json'), 'utf8')).port}`,
+      avecEnv.stderr.includes('l’emporte sur le port') &&
+        avecEnv.stderr.includes('le fichier n’est pas modifié') &&
+        JSON.parse(readFileSync(join(racineI1, '.encre-mcp.json'), 'utf8')).port === PORT_I1_FICHIER)
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : un serveur qui écouterait
+     * TOUJOURS le port de l'environnement — ou une sonde aveugle au port du
+     * fichier — rendrait les trois cas ci-dessus verts sans rien prouver. Sans
+     * la variable, le fichier DOIT reprendre la main.
+     */
+    const sansEnv = await lienDuServeurI1({})
+    j.cas('contre-preuve · « le port du fichier est ignoré de toute façon » doit TOMBER',
+      `le pont écoute sur ${PORT_I1_ENV} alors qu’aucune variable ne le demande`,
+      `écoute ${PORT_I1_ENV} : ${sansEnv.ecouteEnv} · écoute ${PORT_I1_FICHIER} : ${sansEnv.ecouteFichier}`,
+      sansEnv.ecouteEnv, { contrePreuve: true })
+    j.cas('… et sans la variable, c’est bien le port du FICHIER qui sert',
+      `le pont écoute sur ${PORT_I1_FICHIER} · lien portant « pontPort=${PORT_I1_FICHIER} »`,
+      `écoute ${PORT_I1_FICHIER} : ${sansEnv.ecouteFichier} · ` +
+        `« ${sansEnv.lien.replace(JETON_BANC, '…').slice(0, 80)} »`,
+      sansEnv.ecouteFichier && sansEnv.lien.includes(`pontPort=${PORT_I1_FICHIER}`))
 
     /**
      * **ET SANS CACHE EN RÉSERVE, LE JET BRUYANT SUBSISTE — IL NOMME LE FICHIER

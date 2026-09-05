@@ -460,6 +460,13 @@ découpable, donc c'est la taille bornée des schémas qui la garde sous les 3 m
   `style.kit` ne la rend pas et le fichier ne la porte pas ; une clé `palette`
   lue dans un vieux `.encre` est tolérée et ignorée. Seuls les presets et le
   prompt vivent dans le kit.
+- **`encre.pont` n'existe QUE dans un onglet piloté.** Quand l'adresse porte
+  `?pont=1` et qu'un jeton est disponible, le module de pilotage se charge et
+  pose une poignée : `encre.pont.connecte()` dit si la socket est ouverte,
+  `encre.pont.fermer()` la ferme comme le bouton « Couper » — en 4005, donc
+  DÉFINITIVEMENT : l'onglet ne se rebranche qu'après un rechargement de page.
+  Dans un onglet ordinaire, `encre.pont` est `undefined`, et le lire est la
+  façon de savoir si ce document est piloté.
 - **`session.etat` rend `clients`, et il vaut `0` dans un onglet ordinaire** :
   seul un client externe le fait monter — aujourd'hui le pont MCP, quand
   l'adresse porte `?pont=1`. Le badge affiche alors « agent connecté », et son

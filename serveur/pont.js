@@ -93,7 +93,17 @@ const CODES = new Set(CODES_ERREUR)
  * déjà `PONT_PORT_DEFAUT` d'ici) : la poser là évite un cycle d'imports et
  * évite surtout une seconde définition de « ce qu'est un secret valable ».
  */
-export const FORME_JETON = /^[0-9a-f]{32,}$/
+/**
+ * ⚠️ **BORNÉE PAR LE HAUT AUSSI**, et c'était la seule valeur de ce sous-projet
+ * qui ne l'était pas : version 64 caractères, journal 80, raison 123 octets,
+ * `repere` 40, message 16 Mio — et un jeton d'un million de caractères
+ * hexadécimaux passait. Le coût mesuré côté masque est nul ; ce qui restait,
+ * c'est un `encre_pont_lien` capable de rendre un mégaoctet sur `stdout`, et
+ * une asymétrie de discipline. 128 laisse quatre fois la longueur du secret que
+ * nous fabriquons (32 caractères pour 128 bits) : de quoi accepter un jeton
+ * plus fort sans accepter n'importe quoi.
+ */
+export const FORME_JETON = /^[0-9a-f]{32,128}$/
 
 /**
  * CE SECRET EN EST-IL UN ?
@@ -376,7 +386,7 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
    */
   if (!jetonValide(jeton)) {
     panne = 'le jeton donné à ce pont n’est pas un secret valable ' +
-      '(32 caractères hexadécimaux au moins) — aucune connexion ne sera accréditée'
+      '(32 à 128 caractères hexadécimaux minuscules) — aucune connexion ne sera accréditée'
     journal(panne)
   }
 
@@ -652,9 +662,18 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
      * La raison n'est plus bornée ICI : elle l'est chez `fermerSocket`, seul
      * écrivain du `close` (Critical n°1). La borner deux fois serait sans
      * effet et laisserait croire que les autres chemins ne le sont pas.
+     *
+     * ⚠️ **LE CODE EST EXPLICITE, ET LE DÉFAUT N'EST PAS INNOCENT.** 4005 dit
+     * « l'utilisateur a coupé » : l'onglet le lit comme DÉFINITIF et ne se
+     * reconnecte plus (ruling C1). Le jour où un `encre_pont_couper` sera câblé
+     * côté serveur, laisser ce défaut ferait dire au toast une chose fausse et
+     * renoncerait l'onglet pour de bon. Le paramètre coûte une ligne et ferme
+     * la question avant qu'elle se pose — aujourd'hui seul le banc appelle.
+     *
      * @param {string} raison
+     * @param {number} [code] un code de `PONT_FERMETURE` ; 4005 par défaut.
      */
-    deconnecterOnglet: (raison) => lacherOnglet(raison),
+    deconnecterOnglet: (raison, code = PONT_FERMETURE.coupeParUtilisateur) => lacherOnglet(raison, code),
     /**
      * UN APPEL. Rend TOUJOURS une enveloppe `{ ok }` — jamais une exception,
      * jamais une attente sans fin : l'appelant est un serveur MCP, et une
@@ -686,8 +705,18 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
             erreur: {
               code: 'verrou',
               message:
+                /**
+                 * ⚠️ **AUCUN NUMÉRO DE PORT ICI.** Ce message portait
+                 * `http://localhost:5173/?pont=1&jeton=…` en dur, alors que
+                 * `ENCRE_PORT_APP` existe précisément pour que le lien pointe
+                 * ailleurs — c'était le seul endroit de ce sous-projet où un
+                 * port d'application était écrit à la main. Le pont ne connaît
+                 * pas `PORT_APP`, et lui faire descendre une option pour une
+                 * phrase serait payer cher un couplage : on renvoie donc au
+                 * SEUL endroit qui sait, `encre_pont_lien`.
+                 */
                 'aucun onglet Encre Infinie n’est connecté — ouvre le lien d’appairage ' +
-                '(http://localhost:5173/?pont=1&jeton=…) puis réessaie',
+                'donné par le serveur (outil encre_pont_lien) puis réessaie',
             },
           })
           return

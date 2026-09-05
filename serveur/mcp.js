@@ -111,7 +111,7 @@ const secret = jetonDeLEnvironnement !== undefined
       jeton: jetonValide(jetonDeLEnvironnement)
         ? jetonDeLEnvironnement
         : refuserDeDemarrer(
-            'ENCRE_JETON n’est pas un secret valable (32 caractères hexadécimaux minuscules au moins). ' +
+            'ENCRE_JETON n’est pas un secret valable (32 à 128 caractères hexadécimaux minuscules). ' +
             'Retire la variable pour que le serveur en crée un, ou donne-lui la valeur du fichier .encre-mcp.json',
           ),
       port: PORT_PONT,
@@ -155,10 +155,44 @@ const secret = jetonDeLEnvironnement !== undefined
  */
 const masquer = (t) => (secret.jeton === '' ? String(t) : String(t).replaceAll(secret.jeton, '…'))
 
-const pont = demarrerPont({ port: secret.port, jeton: secret.jeton, journal })
-const lien = lienAppairage({ jeton: secret.jeton, port: secret.port, portApp: PORT_APP })
+/**
+ * **LE PORT DU PONT : L'ENVIRONNEMENT GAGNE SUR LE FICHIER QUAND ON LE POSE.**
+ *
+ * ⚠️ **C'EST LA SORTIE QUE TROIS TEXTES PRESCRIVENT DÉJÀ, ET ELLE NE SORTAIT DE
+ * RIEN.** `lireOuCreerJeton` rend le port ÉCRIT DANS `.encre-mcp.json`, et ne
+ * regarde `ENCRE_PONT_PORT` qu'à la CRÉATION du fichier. Or le mode dégradé —
+ * deux sessions Claude Code sur le même dépôt, donc un fichier qui existe
+ * forcément — conseille exactement cette variable (`serveur/pont.js`,
+ * `docs/mcp.md`). L'utilisateur la posait, relançait, retombait sur le port du
+ * fichier et relisait le même message : un état dont la sortie annoncée ne sort
+ * de rien, c'est-à-dire la faute que ce sous-projet s'interdit partout ailleurs.
+ *
+ * ⚠️ **ET LE FICHIER N'EST PAS RÉÉCRIT.** Le port qui y dort reste celui de
+ * l'appairage ordinaire : la variable sert à faire tourner CE serveur-ci
+ * ailleurs, pas à déplacer l'installation. Un second serveur qui réécrirait le
+ * fichier déplacerait le pont du premier sous ses pieds.
+ *
+ * ⚠️ **« POSÉE » SE LIT SUR L'ENVIRONNEMENT, PAS SUR LA VALEUR.** `PORT_PONT`
+ * vaut déjà le défaut quand la variable est absente : comparer `PORT_PONT` au
+ * défaut ferait qu'un `ENCRE_PONT_PORT=7331` explicite serait traité comme
+ * absent, et le fichier reprendrait la main sur une demande claire. La
+ * question est « l'utilisateur a-t-il dit quelque chose ? », pas « a-t-il dit
+ * autre chose que le défaut ? » — c'est la même leçon que la ceinture des
+ * invites : juger la demande, pas la valeur reçue.
+ */
+const PORT_PONT_POSE = process.env.ENCRE_PONT_PORT !== undefined && process.env.ENCRE_PONT_PORT !== ''
+const portDuPont = PORT_PONT_POSE ? PORT_PONT : secret.port
+if (PORT_PONT_POSE && portDuPont !== secret.port) {
+  journal(
+    `ENCRE_PONT_PORT=${portDuPont} l’emporte sur le port ${secret.port} de ${pourLeJournal(secret.chemin)} ` +
+    '— le fichier n’est pas modifié',
+  )
+}
 
-journal(`pont à l’écoute sur 127.0.0.1:${secret.port}`)
+const pont = demarrerPont({ port: portDuPont, jeton: secret.jeton, journal })
+const lien = lienAppairage({ jeton: secret.jeton, port: portDuPont, portApp: PORT_APP })
+
+journal(`pont à l’écoute sur 127.0.0.1:${portDuPont}`)
 /**
  * ⚠️ **LE LIEN ENTIER N'EST ÉCRIT QU'À LA CRÉATION DU JETON** (ruling C7).
  * `journal` va sur `stderr`, que Claude Code et Claude Desktop CONSERVENT dans

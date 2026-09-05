@@ -25567,7 +25567,18 @@ const api = creerApi({
       toast('Aucun jeton d’appairage — relance le serveur MCP et ouvre le lien qu’il donne')
     } else {
       void import('./pont/index').then(({ installerPont }) => {
-        installerPont(api, { port, jeton, dire: toast })
+        /**
+         * ⚠️ **LA POIGNÉE EST RANGÉE, PAS JETÉE.** `installerPont` rend
+         * `{ fermer, connecte }` et cette valeur partait à la poubelle : une
+         * surface morte qui donnait l'impression d'un cycle de vie géré alors
+         * que rien ne l'exerçait hors typecheck. On la pose sur `encre.pont`,
+         * documentée au § 10 de `docs/api.md` et éprouvée par le banc — c'est
+         * la seule façon qu'un `fermer()` reste vrai le jour où quelqu'un
+         * l'appellera. Elle n'existe QUE dans un onglet piloté (`?pont=1`) :
+         * ailleurs, `encre.pont` est `undefined`, et c'est le fait à lire.
+         */
+        ;(api as unknown as Record<string, unknown>).pont =
+          installerPont(api, { port, jeton, dire: toast })
       }).catch(() => {
         toast('Le module de pilotage n’a pas pu être chargé')
       })

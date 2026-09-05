@@ -131,7 +131,7 @@ serveur ailleurs que là où il s'attend à trouver les choses.
 | Variable | Défaut | Ce qu'elle fait |
 |---|---|---|
 | `ENCRE_PORT_APP` | `5173` | Le port de **l'application** que le lien d'appairage désignera. Si ton Vite tourne ailleurs, sans elle le lien pointe sur un 5173 vide et l'onglet ne s'appaire jamais. Elle ne change rien d'autre. |
-| `ENCRE_PONT_PORT` | `7331` | Le port du **pont** WebSocket. Le lien ne le porte que s'il diffère du défaut. Il est aussi écrit dans `.encre-mcp.json`. |
+| `ENCRE_PONT_PORT` | `7331` | Le port du **pont** WebSocket. **Quand elle est posée, elle l'emporte sur le port inscrit dans `.encre-mcp.json`**, sans réécrire le fichier : c'est ce qui permet de lancer un second serveur sur le même dépôt. Le lien d'appairage porte alors ce port-là. |
 | `ENCRE_JETON` | *(le fichier)* | Le secret, donné à la main. Quand elle est présente, `.encre-mcp.json` n'est ni lu ni créé — c'est ce qui permet de lancer deux serveurs sans qu'ils se marchent dessus. |
 | `ENCRE_CACHE_DIR` | *(la racine du dépôt)* | Où vit le cache des schémas, `.encre-mcp-schemas.json`. |
 
@@ -141,8 +141,9 @@ serveur écrit la raison sur `stderr` et sort en code 1 :
 - `ENCRE_PORT_APP` et `ENCRE_PONT_PORT` doivent être des entiers de 1024 à
   65535. `0` est refusé aussi : il veut dire « un port au hasard », et un pont
   dont personne ne connaît le port n'appaire rien.
-- `ENCRE_JETON` doit être au moins 32 caractères hexadécimaux minuscules
-  (`^[0-9a-f]{32,}$`). Une valeur vide est refusée en premier lieu : elle
+- `ENCRE_JETON` doit être de 32 à 128 caractères hexadécimaux minuscules
+  (`^[0-9a-f]{32,128}$`) ; celui que le serveur fabrique en fait 32, soit
+  128 bits. Une valeur vide est refusée en premier lieu : elle
   donnerait un pont où n'importe quel processus local devient l'onglet maître
   du document.
 
@@ -160,7 +161,7 @@ parce que c'est l'état normal d'un serveur qui n'a encore jamais vu d'onglet.
 | « Aucun onglet Encre Infinie n'est connecté » | L'onglet est fermé, ou `npm run dev` ne tourne pas | Relance `npm run dev`, rouvre l'onglet |
 | « Un autre onglet pilote déjà ce document » | Deux onglets sont ouverts sur `?pont=1` | Ferme celui de trop, ou coupe son pilotage par le badge |
 | « Jeton refusé par le serveur — rouvre le lien d'appairage » | Le fichier `.encre-mcp.json` a été supprimé ou régénéré | Redemande le lien d'appairage et rouvre-le |
-| « Le pont n'écoute pas » sur chaque appel, et `encre_pont_lien` refuse de donner un lien | Un autre serveur MCP d'Encre Infinie tient déjà le port du pont (mode dégradé) | Ferme la session Claude de trop, ou donne un autre port par `ENCRE_PONT_PORT` |
+| « Le pont n'écoute pas » sur chaque appel, et `encre_pont_lien` refuse de donner un lien | Un autre serveur MCP d'Encre Infinie tient déjà le port du pont (mode dégradé) | Ferme la session Claude de trop, ou relance celle-ci avec `ENCRE_PONT_PORT=7332` (elle l'emporte sur le fichier, et le lien d'appairage portera ce port) |
 | Le serveur ne démarre pas dans Claude Desktop | Chemin absolu faux, ou dépendances non installées | Vérifie le chemin, lance `npm --prefix serveur install` |
 | « entrée trop grosse pour le pont » | Ce que Claude ENVOIE dépasse 16 Mio — un `.encre` passé à `fichiers_importer`, par exemple | Importe le fichier depuis l'application plutôt que par l'agent |
 | « réponse trop grosse pour le pont » | Ce que l'onglet RENVOIE dépasse 16 Mio — une capture trop lourde, un export | Demande une capture plus petite (`largeurPx`), ou exporte depuis l'application |
