@@ -1,5 +1,14 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (11:30) — ÉTAT DU RUN : MCP 5/5 TRANCHES CLOSES (HEAD 2a7c2a5), REVUE FINALE DE BRANCHE EN COURS, DOSSIER DE GATE RÉDIGÉ (510ba61, § 5 à compléter)
+>
+> **MCP complet** : T5 close en 9d3313e + 2a7c2a5 (revue : l'invite ne promet plus une image
+> absente, « Image jointe : OUI/NON » avec cause ; garde : ceinture sur repère absent) ;
+> banc:mcp 88/0/24 · 37/0/11 · 114/0/28 ; src/ intact depuis T2. **Revue finale** de branche
+> (revue-finale-mcp, Opus, 91c6426..2a7c2a5, 16 commits) en cours → UNE vague de correctifs →
+> re-revue → compléter `docs/dossier-de-gate-ia.md` § 5 (+ étapes 6/7 du bloc D : « Image
+> jointe : OUI/NON ») → gate manuel de Reda. Jamais de merge sur main. Registres CONSERVÉS.
+>
 > # 🟣 2026-09-05 (10:45) — ÉTAT DU RUN : MCP T1-T5 COMMITTÉES (HEAD 9d3313e), REVUE T5 EN COURS, PUIS REVUE FINALE DE BRANCHE ET DOSSIER DE GATE
 >
 > **MCP T5** (ressources encre://…, invites dessiner/critiquer/tester, docs/mcp.md, + I1-I3
