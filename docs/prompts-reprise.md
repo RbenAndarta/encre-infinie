@@ -1,5 +1,15 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (10:45) — ÉTAT DU RUN : MCP T1-T5 COMMITTÉES (HEAD 9d3313e), REVUE T5 EN COURS, PUIS REVUE FINALE DE BRANCHE ET DOSSIER DE GATE
+>
+> **MCP T5** (ressources encre://…, invites dessiner/critiquer/tester, docs/mcp.md, + I1-I3
+> de la revue T4) committée 9d3313e : garde (repère NaN/Infinity dicté au modèle → estIdRepere
+> forme + valeur, argumentsFautifs avant le plan), 2 rounds ; banc:mcp 88/0/24 · 37/0/11 ·
+> 106/0/26 ; src/ intact. **T4 approuvée** (3eaa376). Revue T5 en cours (revue-mcp-t5) →
+> revue FINALE de branche MCP (Opus, 91c6426..HEAD) → UNE vague de correctifs → re-revue →
+> `docs/dossier-de-gate-ia.md` (matière extraite : 53 SIGNAL, 59 différés, 27 rulings des 3
+> registres, au scratchpad) → gate manuel de Reda. Jamais de merge sur main.
+>
 > # 🟣 2026-09-05 (08:00) — ÉTAT DU RUN : MCP T1-T4 COMMITTÉES (HEAD 3eaa376), REVUE T4 EN COURS, PUIS T5 RESSOURCES/INVITES/DOCS
 >
 > **MCP T4** (image au modèle + cache de schémas) committée 3eaa376 : garde 2 violations
