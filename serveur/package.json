@@ -1,0 +1,16 @@
+{
+  "name": "encre-serveur",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Serveur MCP et pont WebSocket d'Encre Infinie — hors du bundle de l'application.",
+  "engines": { "node": ">=22.0.0" },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "@types/ws": "8.18.1"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "ws": "8.21.3"
+  }
+}

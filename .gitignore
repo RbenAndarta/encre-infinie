@@ -12,3 +12,6 @@ docs/native/
 
 # Captures des bancs : produites SEULEMENT quand un cas tombe, jamais versionnées
 bancs/sorties/
+
+# Le jeton d'appairage du serveur MCP — LOCAL à cette machine, jamais versionné
+.encre-mcp.json

@@ -72,7 +72,9 @@
     "banc:selections-nommees": "node bancs/banc-selections-nommees.mjs",
     "banc:capture-marquee": "node bancs/banc-selection-marquee.mjs --capture",
     "banc:mode-ligne": "node bancs/banc-mode-ligne.mjs",
-    "banc:capture-ligne": "node bancs/banc-mode-ligne.mjs --capture"
+    "banc:capture-ligne": "node bancs/banc-mode-ligne.mjs --capture",
+    "banc:mcp": "node bancs/banc-mcp.mjs",
+    "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
