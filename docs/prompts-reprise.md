@@ -1,5 +1,14 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (05:40) — ÉTAT DU RUN : MCP T1 + T2 CLOSES (HEAD 305fea2), T3 « SERVEUR MCP STDIO » DISPATCHÉE
+>
+> **MCP T2** (pont dans l'app + badge « agent connecté ») close en a22987c + 305fea2 :
+> garde (4003/4004 muets, pontPort non validé) + revue Opus (le pont répond toujours,
+> trame après renoncement ignorée) + re-revue Sonnet 8/8 + garde fix3 RAS ; banc:mcp
+> 70/0/20 + 37/0/11, banc:api 281/0 + 24/0, gzip 366,31 / plafond MCP 367,79. **T3** en
+> cours (impl-mcp-t3, BASE 305fea2 : outils dérivés d'api.schemas, garde de prémisse SDK).
+> Signaux de gate au registre (pic capture pendant pan/zoom, textes des toasts).
+>
 > # 🟣 2026-09-05 (03:55) — ÉTAT DU RUN : MCP T1 CLOSE (1574214 + 0795175), T2 « PONT DANS L'APP + BADGE » DISPATCHÉE
 >
 > **MCP T1** : serveur de pont Node livré, revue Opus (raison de fermeture non bornée,
