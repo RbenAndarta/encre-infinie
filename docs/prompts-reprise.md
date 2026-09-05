@@ -1,5 +1,15 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (06:30) — ÉTAT DU RUN : MCP T1-T3 COMMITTÉES (HEAD 3afe310), REVUE T3 EN COURS, PUIS T4 IMAGE + CACHE
+>
+> **MCP T3** (serveur MCP stdio, outils dérivés d'api.schemas, .mcp.json) committée 3afe310 :
+> garde 3 violations (jeton en clair sur stdout dans les descriptions, mode dégradé sans
+> cause, ok:true sans sortie) + id strict + journaux bornés + version bornée, 3 fix rounds ;
+> banc:mcp T1 77/0/22 · T2 37/0/11 · T3 41/0/9 ; src/ intact, gzip 366,31. Revue Opus en
+> cours (revue-mcp-t3). Puis T4 (image au modèle + cache de schémas, greffer sur l'abonné
+> surOnglet existant, versContenuMcp passe par masquer), T5 ressources/invites/docs/mcp.md,
+> revue finale de branche, dossier de gate IA.
+>
 > # 🟣 2026-09-05 (05:40) — ÉTAT DU RUN : MCP T1 + T2 CLOSES (HEAD 305fea2), T3 « SERVEUR MCP STDIO » DISPATCHÉE
 >
 > **MCP T2** (pont dans l'app + badge « agent connecté ») close en a22987c + 305fea2 :
