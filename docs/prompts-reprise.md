@@ -1,5 +1,19 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-05 (12:15) — RUN AUTONOME « DESSINER AVEC L'IA » TERMINÉ — LE PROCHAIN PAS EST LE GATE MANUEL DE REDA
+>
+> **Tout est codé, revu, gardé, committé** : sous-projet 1 API (4683067), tas 2 UX outils
+> (33c308a), sous-projet 3 MCP (T1-T5 + vague finale de branche **1e991a5**). Dernier code :
+> 1e991a5 ; `main` INTACT (799d752) ; rien de déployé ; JAMAIS de merge sans son « c'est bon ».
+> **Le dossier de gate est `docs/dossier-de-gate-ia.md`** (1 243 lignes : 37 gestes en 4 blocs
+> A neutre / B console / C tas 2 / D MCP, 42 arbitrages, § 4 réserves, § 5 revue finale).
+> Chiffres finaux : banc:mcp 89/0/25 · 42/0/13 · 118/0/29 ; banc:api 281/0 + 24/0 ; gzip 366,31
+> / plafond MCP 367,79 ; chunk pont 1,70 ; `src/` intact hors T2 (+1 ligne en vague finale).
+> Après le gate : découpe de `serveur/mcp.js` (config / masque / schemas-connus) et du banc
+> (plan au § 5 du dossier), durcissement `sock === onglet` si « Couper » ne doit plus exiger un
+> rechargement (§ 2.8.5). Registres SDD conservés (`.superpowers/sdd/*/progress.md`).
+> Reprise après /clear : « Reda a joué le gate IA — traite ses constats (docs/gate-manuel-constats.md) ».
+>
 > # 🟣 2026-09-05 (11:30) — ÉTAT DU RUN : MCP 5/5 TRANCHES CLOSES (HEAD 2a7c2a5), REVUE FINALE DE BRANCHE EN COURS, DOSSIER DE GATE RÉDIGÉ (510ba61, § 5 à compléter)
 >
 > **MCP complet** : T5 close en 9d3313e + 2a7c2a5 (revue : l'invite ne promet plus une image

@@ -1137,7 +1137,7 @@ malveillant, client MCP malveillant, environnement hostile. Conclusion citée :
 | **M6** | **`sock === onglet` : le durcissement différé, dont la condition de report est désormais remplie.** ⚠️ **À consigner comme réserve de sécurité connue** — voir § 5.4. | **report tenu**, pas corrigé |
 
 **Les sept premiers partent dans UNE vague de correctifs finale** — commit :
-⟨à compléter⟩.
+1e991a5.
 
 *Toutes les tailles et tous les chiffres de ce § 5 décrivent l'état `2a7c2a5`,
 celui que la revue a jugé — pas celui d'après la vague.*

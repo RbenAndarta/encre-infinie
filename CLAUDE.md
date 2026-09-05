@@ -162,7 +162,14 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-02 soir) — CHANTIER « DESSINER AVEC L'IA », RUN AUTONOME
+**CAP ACTUEL (2026-09-05 midi) — RUN « DESSINER AVEC L'IA » TERMINÉ, LE PROCHAIN PAS
+EST LE GATE MANUEL DE REDA.** API (4683067) → tas 2 UX outils (33c308a) → MCP T1-T5 +
+vague finale (1e991a5) : tout codé, revu, gardé, committé sur `vague10-theme`, `main`
+intact. **Dossier de gate : `docs/dossier-de-gate-ia.md`** (37 gestes, 42 arbitrages).
+Reprise : bandeau vert en tête de `docs/prompts-reprise.md`. Après le gate : découpe de
+`serveur/mcp.js`, `sock === onglet` selon l'arbitrage § 2.8.5.
+
+**CAP PRÉCÉDENT (2026-09-02 soir) — CHANTIER « DESSINER AVEC L'IA », RUN AUTONOME
 PRÉPARÉ, DÉMARRE SUR LE « GO » DE REDA.** Cap : `docs/superpowers/specs/
 2026-09-02-ia-api-mcp-cap.md` ; specs des 3 sous-projets (API interne v2 →
 agent intégré + relais → MCP) + analyse des améliorations fonctionnelles
