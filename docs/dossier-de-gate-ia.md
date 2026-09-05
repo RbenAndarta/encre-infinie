@@ -1,15 +1,16 @@
 # DOSSIER DE GATE — CHANTIER « DESSINER AVEC L'IA »
 
-> **État de ce document : 2026-09-05, branche `vague10-theme`, HEAD `1a408ce`**
-> (dernier commit de code : `9d3313e`, MCP T5 ; `1a408ce` n'est qu'un bandeau
-> de reprise dans `docs/prompts-reprise.md`). Arbre propre.
+> **État de ce document : 2026-09-05, branche `vague10-theme`.**
+> **HEAD `9a1f9f5`** (un bandeau de reprise dans `docs/prompts-reprise.md`) ;
+> **dernier commit de code : `2a7c2a5`**, la vague de correctifs de la revue de
+> la tranche T5 du MCP. **Arbre propre — plus rien n'est en vol.**
 >
 > **`main` est INTACT à `799d752`.** Rien n'a été mergé, rien n'est déployé,
 > aucun serveur n'écoute ailleurs que sur `127.0.0.1`.
 >
 > Trois sous-projets sont clos et attendent ton ressenti :
 > **API interne** (`4683067`), **tas 2 UX des outils** (`33c308a`),
-> **MCP** (`9d3313e`). L'agent par clé API est **PARQUÉ** : la seule porte IA
+> **MCP** (`2a7c2a5`). L'agent par clé API est **PARQUÉ** : la seule porte IA
 > de ce chantier est le MCP, avec **ton abonnement Claude**.
 >
 > ⚠️ **Deux pièges de port, à connaître avant de commencer.**
@@ -382,9 +383,16 @@ bloc sur 5174.
   > 100 chemins*
   **À REGARDER** : la spirale arrive, la capture revient **en IMAGE**, les
   chiffres de `perf.mesurer` arrivent, et **un seul ⌘Z retire tout**.
-  ⚠️ **Le repère se désigne par son `id`, un nombre — jamais par son nom.** Si
-  tu dis « au repère Test », **ça doit refuser en le disant clairement**. C'est
-  un arbitrage assumé : § 2.8.3.
+  ⚠️ **Le repère se désigne par son `id`, un nombre — jamais par son nom.**
+  Refais la phrase en disant **« au repère Test »** : le refus doit **nommer
+  l'argument** et **citer la valeur reçue**, jamais rendre un `NaN` :
+  > *l'invite dessiner refuse un argument : « repere » doit être l'id NUMÉRIQUE
+  > d'un repère, pas un nom (reçu « Test ») — les ids se lisent dans la
+  > ressource `encre://reperes`, ou par l'outil `reperes_lister`*
+
+  **À REGARDER** : la valeur que tu as tapée est bien citée (bornée à
+  40 caractères), et le message dit **où** trouver le bon id. Un `NaN` ou un
+  message muet est un constat à ouvrir. C'est un arbitrage assumé : § 2.8.3.
 
 - [ ] **D.4.3 — LES INVITES.** Dans Claude Code, tape `/mcp__encre__` et regarde
   la complétion.
@@ -393,24 +401,51 @@ bloc sur 5174.
   complétion des invites dans Claude Code n'est pas vérifiable au code. Si elle
   n'apparaît pas, c'est un constat à ouvrir.
 
-- [ ] **D.4.4 — L'INVITE `dessiner` EN VRAI.** Lance `/mcp__encre__dessiner`
-  avec l'id d'un repère et « une maison simple, au trait ».
-  **À REGARDER** : **la capture du cadre part avec la demande** quand elle est
-  disponible — le modèle voit avant de dessiner — et il ouvre bien un
+- [ ] **D.4.4 — L'INVITE `dessiner` EN VRAI, ONGLET OUVERT.** Lance
+  `/mcp__encre__dessiner` avec l'**id** d'un repère et « une maison simple, au
+  trait ».
+  **À REGARDER, dans le message rendu** : une ligne qui dit, textuellement,
+  > *Image jointe : OUI — c'est la capture du cadre, à l'échelle décrite
+  > ci-dessus.*
+
+  puis la vignette. L'invite **ne promet plus une image « ci-jointe »** dans son
+  texte : elle décrit le cadre (1000 unités de large, grille de 100), et c'est
+  cette ligne-là qui dit l'état réel. Vérifie ensuite qu'il ouvre bien un
   **brouillon** avant de poser quoi que ce soit.
+  ⚠️ Les étapes de l'invite citent les noms d'**outils soulignés**
+  (`brouillon_ouvrir`, `dessin_chemins`, `vision_capturer`…), avec une phrase
+  qui dit que la documentation écrit les mêmes commandes en pointé et qu'il n'y
+  a **rien à convertir**. C'est cohérent avec ce que Claude appelle
+  vraiment — sauf dans un endroit, § 2.8.7.
 
 - [ ] **D.4.5 — LES RESSOURCES.** Tape `@` et cherche `encre://`.
-  **ATTENDU : sept URIs** — `encre://document`, `encre://calques`,
-  `encre://reperes`, `encre://objets`, `encre://style`, `encre://capture/vue`,
-  `encre://capture/repere/{id}`, plus `encre://api`.
+  **ATTENDU : sept ressources** — `encre://document`, `encre://calques`,
+  `encre://reperes`, `encre://objets`, `encre://style`, `encre://capture/vue`
+  (les six qui passent par une commande de lecture), plus **`encre://api`**, la
+  documentation lue **sur le disque**. Un **gabarit** s'y ajoute,
+  `encre://capture/repere/{id}`, qui n'apparaît pas dans la même liste.
   Joins `encre://reperes` à un message : Claude doit le lire **sans appeler
   d'outil**.
 
-- [ ] **D.4.6 — LES RESSOURCES SANS ONGLET.** Ferme l'onglet, demande
-  `@encre://document`.
-  **ATTENDU** : un refus en français qui nomme `encre_pont_lien`. Puis demande
-  `@encre://api` dans la même situation : **elle DOIT passer** — c'est la seule
-  qui se lit sur le disque, et elle reste donc lisible avant tout appairage.
+- [ ] **D.4.6 — SANS ONGLET : LES RESSOURCES, PUIS L'INVITE.** Ferme l'onglet.
+  1. Demande `@encre://document`. **ATTENDU** : un refus en français qui nomme
+     `encre_pont_lien`.
+  2. Demande `@encre://api` dans la même situation. **ATTENDU : elle DOIT
+     passer** — c'est la seule qui se lit sur le disque, et elle reste donc
+     lisible **avant tout appairage**.
+  3. Relance `/mcp__encre__dessiner`, toujours sans onglet.
+     **À REGARDER** : la même ligne qu'en D.4.4, mais retournée, et **avec la
+     bonne cause** :
+     > *Image jointe : NON — aucun onglet Encre Infinie n'est connecté — appelle
+     > l'outil `encre_pont_lien`, ouvre le lien qu'il rend, puis relance cette
+     > invite. N'attends aucune capture dans ce message et ne décris pas ce que
+     > tu n'as pas vu…*
+
+     **Le diagnostic doit être JUSTE.** Il y a cinq causes distinctes (pont en
+     panne, aucun onglet, le pont a jeté, la commande a refusé, une sortie sans
+     image) : celle-ci doit citer `encre_pont_lien`, et **surtout pas**
+     `vision_capturer` — envoyer le modèle rouvrir un lien qui n'y est pour rien
+     serait pire que le silence.
 
 ### D.5 — Les sorties
 
@@ -467,7 +502,7 @@ bloc sur 5174.
 # § 2 — LES ARBITRAGES QUI ATTENDENT TON RESSENTI
 
 **Ils ne bloquent rien.** « Oui », « non » ou « plus tard » suffit pour chacun.
-Ils sont **39**, regroupés par thème et non par tranche, pour que tu ne changes
+Ils sont **41**, regroupés par thème et non par tranche, pour que tu ne changes
 pas d'outil dix fois. Chacun donne : **le geste** qui le fait sentir, **la
 question**, **ce que le code fait aujourd'hui**, et **le renvoi**.
 
@@ -680,7 +715,7 @@ un plafond de **400 caractères** = **11,9 ms**. C'est **une frame entière à
 et jusqu'à 4 Mio en test. Il n'y a pas de plafond explicite au-delà des bornes
 de la façade (2 048 px de large). *(MCP L88)*
 
-## § 2.8 — LE MCP : CE QUE SEUL TON USAGE PEUT TRANCHER (6)
+## § 2.8 — LE MCP : CE QUE SEUL TON USAGE PEUT TRANCHER (8)
 
 ### 2.8.1 — ⚠️ `/mcp__encre__dessiner` : **la seule chose non vérifiable au code**
 **Geste** : D.4.3. **Aujourd'hui** : les trois invites sont bien déclarées et se
@@ -726,6 +761,30 @@ d'abord (un export en ligne s'arrête à 4 Mo, une capture à 2 048 px de large)
 **Question** : 16 Mio, ou plus ?
 *(question du plan MCP ; `docs/api.md:467` ; `docs/mcp.md` § Dépannage)*
 
+### 2.8.7 — Les ressources gardent des noms **pointés**, alors que le modèle appelle des noms **soulignés**
+**Geste** : D.4.5, lis la description de chaque ressource dans la liste.
+**Aujourd'hui** : chaque description finit par **« (source : `document.infos`) »**,
+en écriture **pointée**, celle de la façade. Partout ailleurs, ce que le modèle
+lit est **souligné** (`document_infos`), parce que c'est le nom de l'outil qu'il
+appelle vraiment. C'est un **contrat de vérifiabilité** assumé : la description
+dit quelle commande de la façade produit cette ressource, et c'est cette
+écriture-là que `docs/api.md` emploie. Mais c'est **le seul endroit** où le
+modèle voit un nom pointé **sans** la phrase d'explication qui, elle, vit dans
+l'invite `dessiner`. **Question** : annoter ces six descriptions comme le fait
+l'invite, ou les laisser telles quelles ?
+*(MCP L111, garde ciblée post-revue T5)*
+
+### 2.8.8 — Le refus « le pont a jeté » nomme désormais l'OUTIL, pas la commande
+**Geste** : rare — il faut que le pont échoue à porter un appel déjà accrédité.
+**Aujourd'hui** : le message dit « le pont n'a pas pu porter `vision_capturer` :
+… », en écriture **soulignée**. C'est la conséquence cohérente du point
+précédent — le modèle voit partout le nom qu'il appelle — mais c'est un **écart
+non déclaré** de la vague de correctifs, accepté par ruling plutôt que défait.
+**Coût si c'est faux** : un message rare qui nomme l'outil au lieu de la
+commande. **Question** : est-ce le bon choix, ou faut-il que les messages
+d'erreur restent dans l'écriture de la documentation ?
+*(MCP L110, re-revue Sonnet post-revue T5)*
+
 ## § 2.9 — QUICKSHAPE (3)
 
 ### 2.9.1 — Un réglage ne mord que sur les traits **suivants**
@@ -768,7 +827,7 @@ d'un document dont la destruction est en vol. *(tas 2 L116, L122)*
 
 # § 3 — CE QUI A CHANGÉ SOUS TES PIEDS
 
-Trois sous-projets, **79 commits** depuis `0da15cc`. Voici ce qui a bougé **hors des gestes que tu
+Trois sous-projets, **83 commits** depuis `0da15cc`. Voici ce qui a bougé **hors des gestes que tu
 vas juger** — la plomberie, les fichiers, les chiffres.
 
 ## § 3.1 — Le poids du bundle
@@ -793,7 +852,12 @@ mesure faite pour ce dossier.
 séparé de ~1,5 ko, chargé seulement sous `?pont=1`. C'est ce que le bloc A
 vérifie.
 
-## § 3.2 — Les fichiers neufs, et ceux qui ne sont pas committés
+## § 3.2 — Les fichiers neufs, et les deux qui ne sont jamais committés
+
+**L'arbre est propre.** Les trois sous-projets sont committés jusqu'à `2a7c2a5`,
+et il ne reste **aucune modification en attente**. Les deux seuls fichiers de ce
+chantier qui ne partent jamais dans un commit sont les deux derniers du tableau,
+et c'est délibéré : l'un porte un secret, l'autre un cache.
 
 | fichier | ce que c'est |
 |---|---|
@@ -801,7 +865,7 @@ vérifie.
 | `src/primitives.ts` | la géométrie partagée (tas 1), extraite avant tout le reste |
 | `src/pont/` (2 fichiers) | le pont WebSocket côté onglet, en chunk paresseux |
 | `src/metas.ts` | **neuf** : la table `CLES_META_API` seule, sans moteur — `['objets', 'style', 'promptCanevas', 'selections']`. Elle **gouverne** le manifeste `.encre` et les six sites qui l'énuméraient à la main |
-| `serveur/` (7 fichiers JS + son `package.json` et son verrou) | le serveur MCP stdio et le pont Node. **ESM, `@ts-check`, dépendances séparées** de celles de l'app |
+| `serveur/` (7 fichiers JS + son `package.json` et son verrou) | le serveur MCP stdio et le pont Node : `mcp.js`, `pont.js`, `jeton.js`, `outils.js`, `ressources.js`, `invites.js`, `cache.js`. **ESM, `@ts-check`, dépendances séparées** de celles de l'app |
 | `.mcp.json` | à la racine, portée projet : `{ "encre": { "command": "node", "args": ["serveur/mcp.js"] } }` |
 | `docs/api.md`, `docs/mcp.md` | les deux documentations, hors bundle |
 | **`.encre-mcp.json`** | **gitignoré**, permissions **`0600`** : le jeton et le port du pont. Jamais committé, ni recopié ailleurs |
@@ -919,6 +983,24 @@ Aucun n'a d'effet visible.* En résumé, par famille :
   contenu image renvoyé au modèle (liste blanche png/jpeg/webp/gif) — à
   rouvrir le jour où l'export SVG existera ; la liste des arguments fautifs
   d'une invite est **tenue à la main**.
+- **Les quatre différés de la dernière vague MCP** (`2a7c2a5`) :
+  - **`causeSansImage` garde la DERNIÈRE cause** quand plusieurs lectures d'une
+    invite échouent. Aucun plan n'a plus d'une lecture aujourd'hui ; le jour où
+    il y en aura, l'indicateur ne nommera qu'une des causes. La forme juste
+    serait une liste, elle n'a pas été écrite pour un cas qui n'existe pas.
+  - **La phrase « Image jointe : OUI/NON » est en dur dans `mcp.js`**, en
+    français, à côté d'un texte d'invite qui vit dans `invites.js` : **deux
+    fichiers portent un morceau du même message.** C'est le prix de la pureté de
+    la fabrique de plans, que la revue voulait préserver.
+  - **Trois `INVITES.find` répondent à la même question** (« cette invite
+    déclare-t-elle un `repere` ? ») au lieu d'un prédicat partagé.
+  - **La ceinture de la fabrique de plans est INATTEIGNABLE** depuis le
+    serveur, qui juge les arguments avant. Elle a été écrite quand même, parce
+    que la même classe d'erreur a mordu **trois fois** dans cette fonction
+    précise : un `NaN` dicté au modèle par une invite qui ne mute rien. La
+    troisième récidive était dans le garde écrit pour fermer les deux
+    premières — il jugeait la valeur, pas l'invite, et un `repere` **absent**
+    le contournait entièrement.
 
 **Où les lire en entier** : `.superpowers/sdd/2026-09-02-api-interne/progress.md`
 (26 marqueurs), `.superpowers/sdd/2026-09-04-tas2-ux-outils/progress.md`
@@ -965,14 +1047,23 @@ registres cités au § 4.3. Chacun porte la phrase « coût si faux ».
 *(à compléter après la revue finale — l'orchestrateur remplit cette section
 avant que tu ne joues le bloc D)*
 
-> ⚠️ **À l'écriture de ce dossier (05/09), la revue finale de la branche MCP
-> était EN COURS et sa vague de correctifs travaillait déjà dans l'arbre**
-> (`bancs/banc-mcp.mjs`, `docs/mcp.md`, `serveur/invites.js` modifiés, non
-> committés). Les textes du bloc D et du § 2.8 sont ceux du commit `9d3313e` ;
-> deux d'entre eux bougent déjà — le refus du plafond du pont se dédouble en
-> deux messages (§ 2.8.6), et la description de l'invite `dessiner` ne promet
-> plus la capture inconditionnellement (D.4.4). **Cette section doit dire ce que
-> la vague a changé d'autre avant que tu ne joues le bloc D.**
+> **Ce qui est DÉJÀ à jour dans ce dossier** *(vague de la revue de tranche T5,
+> committée en `2a7c2a5` — l'arbre est propre)* :
+>
+> - le plafond du pont refuse en **deux messages distincts**, un par sens
+>   (§ 2.8.6) ;
+> - l'invite `dessiner` **ne promet plus une image « ci-jointe »** : son texte
+>   décrit le cadre, et une ligne **« Image jointe : OUI/NON »** dit l'état réel
+>   avec la **cause exacte** parmi cinq (D.4.4 et D.4.6) ;
+> - un `repere` invalide **ou absent** est refusé en nommant l'argument et en
+>   citant la valeur reçue — plus aucun `NaN` dicté au modèle (D.4.2) ;
+> - les textes destinés au modèle citent les **noms d'outils soulignés**, sauf
+>   les six descriptions de ressources (§ 2.8.7) et le refus « le pont a jeté »
+>   qui a suivi le mouvement (§ 2.8.8).
+>
+> **Ce qui reste à écrire ici** : ce que la **revue FINALE DE BRANCHE**
+> (`91c6426..2a7c2a5`, en cours) aura trouvé, et si elle change un geste du
+> bloc D ou un chiffre du § 3.
 
 ---
 
@@ -982,7 +1073,7 @@ avant que tu ne joues le bloc D)*
 
 **Ce que ça déclenche** : rien d'automatique. **Le merge sur `main` est TON
 geste, jamais le nôtre.** `main` est à `799d752` et n'a pas bougé depuis le
-2026-07-28. Aucun de ces 79 commits n'y est, et aucun n'y ira sans ton feu vert
+2026-07-28. Aucun de ces 83 commits n'y est, et aucun n'y ira sans ton feu vert
 global.
 
 **Où noter tes constats** : `docs/gate-manuel-constats.md`. Il va jusqu'au
@@ -991,7 +1082,7 @@ le tableau `N° | Famille | Constat | État`, et une section d'autopsie en desso
 pour ceux qui en demandent une. Les familles déjà en usage : Intégrité,
 Géométrie, Sélection, Pipette, Habillage.
 
-**Pour les 39 arbitrages du § 2** : « oui », « non » ou « plus tard » suffit pour
+**Pour les 41 arbitrages du § 2** : « oui », « non » ou « plus tard » suffit pour
 chacun. Trois passent avant les autres si tu manques de temps, parce qu'ils
 commandent une tranche entière :
 
