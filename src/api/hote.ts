@@ -380,7 +380,7 @@ export interface ApiHote {
 
   /**
    * LES MÉTAS DE LA FAÇADE, rangées avec le document. `objets` en T8 ; `style`
-   * et `promptCanevas` en T9 — la table des clés vit dans `persist.ts`
+   * et `promptCanevas` en T9 — la table des clés vit dans `metas.ts`
    * (`CLES_META_API`), pas ici.
    */
   lireMeta(cle: CleMetaApi): unknown
