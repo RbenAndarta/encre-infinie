@@ -1,5 +1,19 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (02:30) — ÉTAT DU RUN : TAS 2 CLOS (33c308a), SOUS-PROJET 3 MCP DÉMARRE (T1 SERVEUR DE PONT)
+>
+> **Tas 2 CLOS** : 12 tranches, revue finale de branche (1 Critical corrigé : suppression
+> d'une zone nommée en un clic), vague unique de correctifs a9a7b85 (`src/metas.ts` gouverne
+> le manifeste `.encre`, noms de zones uniques, écriture par la façade rechargée), re-revue
+> propre, corpus de 57 bancs rejoué sur worktree isolé (54 verts, 2 préexistants attestés),
+> `banc:api` 281/0 + 24/0 au repos, gzip 365,79 / 365,88, leçons 143-147. `main` intact.
+> Registre conservé : `.superpowers/sdd/2026-09-04-tas2-ux-outils/progress.md` (+ rulings-tas2.txt).
+> **MCP** : plan re-ancré sur l'arbre (4a1b4e2), registre `.superpowers/sdd/2026-09-04-mcp/`
+> (15 rulings dont C15 : `durable` → annotations MCP), briefs 1-5 extraits, T1 dispatchée.
+> Même régime (implémenteur Opus → garde bloquante → commit → revue Opus → re-revue Sonnet ;
+> `serveur/` en JS ESM @ts-check avec son propre package.json ; bancs sur 5174 ; JAMAIS 5173).
+> Reprise après /clear : « Reprends le run autonome du chantier IA — registre MCP ».
+
 > # 🟣 2026-09-05 (00:30) — ÉTAT DU RUN : TAS 2 « UX DES OUTILS » 12/12 CLOSES (HEAD 0e38d6c), REVUE FINALE DE BRANCHE EN COURS, PUIS MCP
 >
 > **Tas 2 : les douze tranches sont committées** sur `vague10-theme` (T1 8bf2f95 →
