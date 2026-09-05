@@ -1,9 +1,12 @@
 # DOSSIER DE GATE — CHANTIER « DESSINER AVEC L'IA »
 
 > **État de ce document : 2026-09-05, branche `vague10-theme`.**
-> **HEAD `9a1f9f5`** (un bandeau de reprise dans `docs/prompts-reprise.md`) ;
-> **dernier commit de code : `2a7c2a5`**, la vague de correctifs de la revue de
-> la tranche T5 du MCP. **Arbre propre — plus rien n'est en vol.**
+> **Dernier commit de code : `2a7c2a5`**, la vague de correctifs de la revue de
+> la tranche T5 du MCP. C'est l'état que la **revue finale de branche** a jugé,
+> et celui que décrivent tous les chiffres de ce dossier.
+> ⚠️ **Une dernière vague de correctifs est EN VOL** — les sept constats
+> corrigibles du § 5.3 — et son commit n'est pas encore posé. Le § 5 dit
+> lesquels et ce qu'ils changent.
 >
 > **`main` est INTACT à `799d752`.** Rien n'a été mergé, rien n'est déployé,
 > aucun serveur n'écoute ailleurs que sur `127.0.0.1`.
@@ -76,10 +79,11 @@ valeur.
   et **rien de neuf ne doit être visible à l'écran** — pas de badge, pas de
   bouton, pas de pastille.
   **Si quelque chose te chiffonne ici, tout s'arrête là.**
-  *(Ce que la mesure dit : le morceau du pont est un chunk séparé de ~1,5 ko qui
-  n'est chargé que si l'adresse porte `?pont=1` ; la garde de la tranche T2 du
-  MCP a vérifié qu'un onglet ordinaire ne demande **aucune ressource** du pont,
-  et que le chunk principal ne porte aucune constante du pont.)*
+  *(Ce que la mesure dit : le morceau du pont est un chunk séparé de **1,71 ko
+  gzip** qui n'est chargé que si l'adresse porte `?pont=1` ; la garde de la
+  tranche T2 du MCP a vérifié qu'un onglet ordinaire ne demande **aucune
+  ressource** du pont, et la revue finale de branche que le chunk principal ne
+  porte **aucun** des sept marqueurs du pont — § 3.1.)*
 
 - [ ] **A.2 — RIEN DANS L'ONGLET RÉSEAU.** Toujours sur `http://localhost:5173/`
   sans paramètre : ouvre les devtools, onglet Réseau, recharge.
@@ -502,7 +506,7 @@ bloc sur 5174.
 # § 2 — LES ARBITRAGES QUI ATTENDENT TON RESSENTI
 
 **Ils ne bloquent rien.** « Oui », « non » ou « plus tard » suffit pour chacun.
-Ils sont **41**, regroupés par thème et non par tranche, pour que tu ne changes
+Ils sont **42**, regroupés par thème et non par tranche, pour que tu ne changes
 pas d'outil dix fois. Chacun donne : **le geste** qui le fait sentir, **la
 question**, **ce que le code fait aujourd'hui**, et **le renvoi**.
 
@@ -715,7 +719,7 @@ un plafond de **400 caractères** = **11,9 ms**. C'est **une frame entière à
 et jusqu'à 4 Mio en test. Il n'y a pas de plafond explicite au-delà des bornes
 de la façade (2 048 px de large). *(MCP L88)*
 
-## § 2.8 — LE MCP : CE QUE SEUL TON USAGE PEUT TRANCHER (8)
+## § 2.8 — LE MCP : CE QUE SEUL TON USAGE PEUT TRANCHER (9)
 
 ### 2.8.1 — ⚠️ `/mcp__encre__dessiner` : **la seule chose non vérifiable au code**
 **Geste** : D.4.3. **Aujourd'hui** : les trois invites sont bien déclarées et se
@@ -785,6 +789,29 @@ commande. **Question** : est-ce le bon choix, ou faut-il que les messages
 d'erreur restent dans l'écriture de la documentation ?
 *(MCP L110, re-revue Sonnet post-revue T5)*
 
+### 2.8.9 — En mode dégradé, quel geste veux-tu qu'on te dise ?
+**Geste** : ouvre **deux** sessions Claude Code sur le dépôt. La seconde tombe
+en **mode dégradé** — elle ne sert que les deux outils de pont, et chaque appel
+métier refuse en disant « le pont n'écoute pas ».
+**Aujourd'hui** : les trois textes qui décrivent la sortie (le journal du
+serveur, la table de dépannage, la table des variables) te disent de **donner un
+autre port par `ENCRE_PONT_PORT`**. Et ça ne marche pas : dès que
+`.encre-mcp.json` existe — ce qui est **forcément** le cas dans cette
+situation — c'est le port du fichier qui gagne. Mesuré : variable à 7777,
+fichier à 7331, le pont écoute sur **7331**. Le vrai remède existe et n'était
+écrit nulle part : poser **`ENCRE_JETON` en plus**, ce qui court-circuite le
+fichier ; ou supprimer le fichier.
+**La vague de correctifs répare la vérité** : la documentation dira le geste qui
+marche. **La question qui reste est pour toi** :
+- **(a)** on en reste là — la variable ne s'applique qu'à la **création** du
+  fichier, et la doc le dit ;
+- **(b)** on fait gagner la variable sur le fichier quand elle est
+  **explicitement posée** — c'est ce que les trois textes promettaient déjà, et
+  c'est **~3 lignes** plus un cas de banc.
+
+*(I1 de la revue finale de branche ; c'est le seul de ses huit constats qui
+appelle une décision de ta part)*
+
 ## § 2.9 — QUICKSHAPE (3)
 
 ### 2.9.1 — Un réglage ne mord que sur les traits **suivants**
@@ -843,21 +870,24 @@ vas juger** — la plomberie, les fichiers, les chiffres.
 **+40,63 ko gzip pour tout le chantier.** La contrainte de +30 ko du plan était
 une borne de prudence, pas un contrat produit : chaque budget suivant a été
 relevé **depuis la référence réellement mesurée**, avec sa raison écrite au
-registre. ⚠️ **Je n'ai pas pu re-mesurer le 366,31 moi-même** : le `dist/` à la
-racine est un build **antérieur au pont** (355,57 ko, sans une ligne du pont).
-Ce chiffre vient de la tranche T2 du MCP et du rejeu de `banc:api`, pas d'une
-mesure faite pour ce dossier.
+registre. Le **366,31 est confirmé par un rebuild** joué pendant la revue finale
+de branche, sous le plafond de 367,79.
 
-⚠️ **Le morceau du pont n'est PAS dans ce chiffre** : il est dans un chunk
-séparé de ~1,5 ko, chargé seulement sous `?pont=1`. C'est ce que le bloc A
-vérifie.
+⚠️ **Le morceau du pont n'est PAS dans ce chiffre** : il vit dans un chunk
+séparé — **3 868 octets, 1,71 ko gzip** — chargé seulement sous `?pont=1`. La
+revue a sondé le morceau principal sur **sept marqueurs** du pont (le numéro de
+port, le plafond de 16 Mio, le chemin du module, le code de coupure, la version
+du protocole, le nom de l'agent, l'adresse WebSocket) : **zéro occurrence pour
+chacun**. Ce qui reste dans le principal est un seul bloc — la clé de stockage,
+la lecture du port, un toast — **sans aucun travail par frame ni minuteur de
+sondage**. C'est ce que le bloc A vérifie à l'œil.
 
 ## § 3.2 — Les fichiers neufs, et les deux qui ne sont jamais committés
 
-**L'arbre est propre.** Les trois sous-projets sont committés jusqu'à `2a7c2a5`,
-et il ne reste **aucune modification en attente**. Les deux seuls fichiers de ce
-chantier qui ne partent jamais dans un commit sont les deux derniers du tableau,
-et c'est délibéré : l'un porte un secret, l'autre un cache.
+Les trois sous-projets sont committés jusqu'à `2a7c2a5` ; seule la vague de
+correctifs de la revue finale reste à poser (§ 5.3). Les deux seuls fichiers de
+ce chantier qui ne partent **jamais** dans un commit sont les deux derniers du
+tableau, et c'est délibéré : l'un porte un secret, l'autre un cache.
 
 | fichier | ce que c'est |
 |---|---|
@@ -1044,26 +1074,126 @@ registres cités au § 4.3. Chacun porte la phrase « coût si faux ».
 
 # § 5 — REVUE FINALE DE BRANCHE MCP
 
-*(à compléter après la revue finale — l'orchestrateur remplit cette section
-avant que tu ne joues le bloc D)*
+Une relecture des **16 commits** du sous-projet MCP (`91c6426..2a7c2a5`) en
+trois passes : le diff entier, les douze fichiers dans leur état final au
+disque, puis les cinq revues de tranche et les rulings du registre pour ne pas
+re-juger ce qui l'avait été. Trois sondes jouées en Node pur, sans toucher à
+l'arbre.
 
-> **Ce qui est DÉJÀ à jour dans ce dossier** *(vague de la revue de tranche T5,
-> committée en `2a7c2a5` — l'arbre est propre)* :
->
-> - le plafond du pont refuse en **deux messages distincts**, un par sens
->   (§ 2.8.6) ;
-> - l'invite `dessiner` **ne promet plus une image « ci-jointe »** : son texte
->   décrit le cadre, et une ligne **« Image jointe : OUI/NON »** dit l'état réel
->   avec la **cause exacte** parmi cinq (D.4.4 et D.4.6) ;
-> - un `repere` invalide **ou absent** est refusé en nommant l'argument et en
->   citant la valeur reçue — plus aucun `NaN` dicté au modèle (D.4.2) ;
-> - les textes destinés au modèle citent les **noms d'outils soulignés**, sauf
->   les six descriptions de ressources (§ 2.8.7) et le refus « le pont a jeté »
->   qui a suivi le mouvement (§ 2.8.8).
->
-> **Ce qui reste à écrire ici** : ce que la **revue FINALE DE BRANCHE**
-> (`91c6426..2a7c2a5`, en cours) aura trouvé, et si elle change un geste du
-> bloc D ou un chiffre du § 3.
+## § 5.1 — Le verdict
+
+**0 Critical · 2 Important · 6 Minor — « une vague de correctifs nécessaire ».**
+
+> *« Aucun Critical, aucun désaccord de protocole, aucun chemin d'écriture sans
+> indicateur, chemin chaud mesuré intact — la branche est techniquement bonne,
+> et sur les deux points les plus durs du sujet elle est exemplaire. Ce qui
+> manque tient en deux corrections de vérité et une quinzaine de lignes. »*
+
+**Aucun des huit constats ne bloque ton gate.** Les deux Important sont des
+corrections de **vérité** — un texte qui promet un remède qui ne remédie à rien,
+un fichier qui dit inexistant ce qui existe — pas des défauts de comportement.
+
+## § 5.2 — Ce que la revue a trouvé de solide (et qu'elle a mesuré)
+
+- **Le secret ne sort que par UNE porte, et c'est mesuré.** Sur une session
+  complète — liste d'outils, invite, ressources, deux lectures, deux appels —
+  **29 288 octets** de sortie brute, et **une seule** occurrence du jeton :
+  la réponse de `encre_pont_lien`, le seul appelant de la fonction qui ne
+  masque pas. Partout ailleurs, `…`. **Zéro ligne non-JSON** sur le transport.
+- **L'invite se rend sans onglet, et elle dit ce qu'elle n'a pas.** « La partie
+  la plus difficile du dessin, et elle est juste. » La fabrique de plans est
+  pure et s'exécute avant toute lecture ; le « OUI » est dit autant que le
+  « NON », ce qui rend la contre-preuve possible — un silence ne l'aurait
+  jamais permis. C'est ce que tu joues en D.4.4 et D.4.6.
+- **Un seul chemin d'appel pour trois portes.** L'ordre « panne d'écoute
+  AVANT absence d'onglet » est tenu **une fois** pour les appels d'outil, les
+  lectures de ressource et les invites, là où les trois le recopiaient.
+- **Le miroir des deux copies du protocole est gardé par un instrument sain.**
+  Le banc lit le TEXTE du fichier de l'app, évalue ses expressions plutôt que
+  d'en faire une troisième copie, **assert d'abord que l'extraction a rendu
+  quelque chose** (sinon deux vides s'accorderaient), puis **sabote** un chiffre
+  pour vérifier que le comparateur voit. La contre-preuve interroge la capacité
+  à voir un écart, pas l'écart lui-même.
+
+Quatre autres points sont jugés bons sans réserve : le chemin chaud intact et
+**structurellement** (le module du pont n'importe ni Pixi, ni moteur, ni DOM du
+canvas), la cohérence de protocole message par message, les six codes de
+fermeture tous émis et tous traités avec la bonne finalité, et la sécurité
+jugée **acteur par acteur** — page tierce, page sur un autre port local, onglet
+malveillant, client MCP malveillant, environnement hostile. Conclusion citée :
+**« aucun chemin trouvé où un agent écrit sur le document sans indicateur ».**
+
+## § 5.3 — Les huit constats, et leur sort
+
+| # | constat | sort |
+|---|---|---|
+| **I1** | **`ENCRE_PONT_PORT` est ignoré dès que `.encre-mcp.json` existe** — et c'est précisément le remède que le mode dégradé prescrit, dans la seule situation où le fichier existe forcément. Mesuré : variable à 7777 + fichier à 7331 ⇒ le pont écoute sur **7331**. L'utilisateur pose la variable, relance, retombe au même endroit, et relit le même message. « Un état dont la sortie annoncée ne sort de rien. » | corrigé dans la vague — **et un arbitrage t'attend, § 2.8.9** |
+| **I2** | **`serveur/README.md` annonce comme inexistant ce que la branche vient de livrer** : il dit que le serveur MCP « n'existe pas encore » (917 lignes depuis la tranche T3) et que `docs/mcp.md` « n'existe pas encore » (186 lignes depuis T5). Les deux affirmations portent un ⚠️, donc se lisent comme des avertissements. Aucune revue de tâche ne pouvait le voir : chacune jugeait son propre diff, et le texte avait raison le jour où il a été écrit. | corrigé dans la vague |
+| **M1** | Le refus « aucun onglet connecté » du pont **code en dur `http://localhost:5173`**, alors qu'une variable existe pour que le lien pointe ailleurs. Chemin rare (il faut que l'onglet parte entre le test et l'appel), mais c'est **le seul endroit de la branche** où un port d'application est écrit en dur. | corrigé dans la vague |
+| **M2** | Un cas de banc **qui ne peut pas tomber** : il s'intitule « les deux copies du protocole portent les mêmes codes », mais son oracle teste chaque fichier **séparément** et ne les compare jamais. Changer un code d'un seul côté le laisse vert. Il double un cas voisin qui, lui, fait le vrai travail. | corrigé dans la vague |
+| **M3** | La poignée `{ fermer, connecte }` rendue à l'installation du pont **n'a aucun appelant** : sa valeur de retour est jetée. Pas grave — ta sortie passe par « Couper », qui marche — mais c'est une surface morte qui donne l'impression d'un cycle de vie géré. | corrigé dans la vague |
+| **M4** | La fonction de déconnexion du pont **n'a aucun appelant hors banc**, et son code de fermeture est figé sur « l'utilisateur a coupé ». Le jour où quelqu'un câble une coupure côté serveur, ton onglet lirait un toast **faux**. Une ligne ferme la question avant qu'elle se pose. | corrigé dans la vague |
+| **M5** | Le motif du jeton est **la seule valeur non bornée par le haut** de toute la branche (`32` caractères au minimum, aucun maximum), alors que tout le reste l'est : version 64, journal 80, raison 123 octets, repère 40, message 16 Mio. Un jeton d'un million de caractères est accepté. Coût mesuré du masquage : **0,009 ms** sur 200 000 caractères — ce qui reste est une asymétrie de discipline. | corrigé dans la vague |
+| **M6** | **`sock === onglet` : le durcissement différé, dont la condition de report est désormais remplie.** ⚠️ **À consigner comme réserve de sécurité connue** — voir § 5.4. | **report tenu**, pas corrigé |
+
+**Les sept premiers partent dans UNE vague de correctifs finale** — commit :
+⟨à compléter⟩.
+
+*Toutes les tailles et tous les chiffres de ce § 5 décrivent l'état `2a7c2a5`,
+celui que la revue a jugé — pas celui d'après la vague.*
+
+## § 5.4 — ⚠️ La réserve de sécurité qu'il faut connaître (M6)
+
+La re-garde de la première tranche avait différé le durcissement
+`sock === onglet` **sous condition** : « si `Couper` → ré-appairer devient
+normal dans la tranche suivante ». Cette condition **est désormais remplie**.
+Le report est maintenu, mais il est écrit ici plutôt que perdu dans un rapport.
+
+**Le chemin exact.** Quand le pont lâche l'onglet, il pose la référence à
+`null` — mais le drapeau d'accréditation, lui, vit **sur la socket sortante** et
+reste vrai tant que la poignée de fermeture n'est pas finie. Une trame venue de
+cette socket peut donc encore **apparier une réponse à un appel d'un onglet
+NEUF**, parce que le compteur d'identifiants d'appel n'est pas remis à zéro.
+
+**Pourquoi ça ne mord pas aujourd'hui.** « Couper » est **définitif** et exige
+un rechargement de la page : l'ancienne socket meurt **avec** l'onglet, et il
+n'y a pas de fenêtre. Pour l'exploiter, l'attaquant devrait être
+**l'application elle-même**.
+
+**Ce que ça veut dire pour toi** : rien à faire, rien à regarder au gate. C'est
+une dette nommée, à fermer le jour où « Couper puis se ré-appairer sans
+recharger » deviendrait possible. Si tu réponds au § 2.8.5 que « Couper » ne
+doit **pas** exiger un rechargement, ce durcissement devient obligatoire dans la
+même tranche.
+
+## § 5.5 — La découpe, recommandée APRÈS ton gate
+
+Deux fichiers sont longs. La revue recommande **de ne pas y toucher
+maintenant** : « le découper à la veille du gate manuel casserait la
+correspondance entre le code et les preuves accumulées commit par commit ».
+Le découpage est prêt, sans réécriture.
+
+**Le serveur MCP (917 lignes)** — « long mais ORGANISÉ, et l'essentiel de sa
+longueur est du commentaire qui porte la raison de chaque garde ». Trois
+extractions :
+
+| module | ce qu'il emporte | taille |
+|---|---|---|
+| `serveur/config.js` | le refus de démarrer, la lecture des ports d'environnement, les racines, la construction du secret. Aucune dépendance sur la bibliothèque MCP | ~120 lignes |
+| `serveur/masque.js` | une fabrique rendant les six fonctions de masquage. **« Le module dont la testabilité isolée a le plus de valeur : c'est lui qui tient la promesse que le jeton ne sort que par une porte, et il n'a besoin de rien d'autre qu'une chaîne »** | ~130 lignes |
+| `serveur/schemas-connus.js` | le cache de schémas, le refus des schémas non traduisibles, et l'abonné à la présence de l'onglet | ~190 lignes |
+
+Il resterait **~480 lignes** : les sept gestionnaires de requêtes, le chemin
+d'appel partagé, les deux outils de pont et l'arrêt — c'est-à-dire exactement
+« ce que le serveur MCP répond », qui est le sujet du fichier.
+
+**Le banc (4 352 lignes)** — « maintenable pour ce qu'il est », et la revue
+a vérifié qu'**il ne laisse rien derrière lui** (sa propre sonde de propreté,
+ses dossiers jetables retirés dans un `finally`). Quatre de ses contre-preuves
+ont été relues et **sabotent bien l'instrument, pas le sujet**. La découpe est
+**mécanique** : l'en-tête d'outillage exporté tel quel, puis un fichier par
+bloc, et un banc de dix lignes qui les importe dans l'ordre pour que la
+commande ne bouge pas.
 
 ---
 
@@ -1082,7 +1212,7 @@ le tableau `N° | Famille | Constat | État`, et une section d'autopsie en desso
 pour ceux qui en demandent une. Les familles déjà en usage : Intégrité,
 Géométrie, Sélection, Pipette, Habillage.
 
-**Pour les 41 arbitrages du § 2** : « oui », « non » ou « plus tard » suffit pour
+**Pour les 42 arbitrages du § 2** : « oui », « non » ou « plus tard » suffit pour
 chacun. Trois passent avant les autres si tu manques de temps, parce qu'ils
 commandent une tranche entière :
 
