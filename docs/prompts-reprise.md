@@ -1,5 +1,13 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (07:05) — ÉTAT DU RUN : MCP T1-T3 CLOSES (HEAD 89b86dd), T4 « IMAGE AU MODÈLE + CACHE DE SCHÉMAS » DISPATCHÉE
+>
+> **MCP T3** close en 3afe310 + 89b86dd : revue Opus (ENCRE_JETON="" rendait tout processus
+> local maître → jetonValide/portValide uniques dans pont.js, refus de démarrage code 1),
+> re-revue 12/12, garde ciblée 6/6 ; banc:mcp T1 88/0/24 · T2 37/0/11 · T3 49/0/11 ; src/
+> intact. **T4** en cours (impl-mcp-t4, BASE 89b86dd). Puis T5 (ressources/invites/
+> docs/mcp.md), revue finale de branche, `docs/dossier-de-gate-ia.md`, gate de Reda.
+>
 > # 🟣 2026-09-05 (06:30) — ÉTAT DU RUN : MCP T1-T3 COMMITTÉES (HEAD 3afe310), REVUE T3 EN COURS, PUIS T4 IMAGE + CACHE
 >
 > **MCP T3** (serveur MCP stdio, outils dérivés d'api.schemas, .mcp.json) committée 3afe310 :
