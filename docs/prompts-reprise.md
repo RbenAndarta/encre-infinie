@@ -1,5 +1,14 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-05 (08:00) — ÉTAT DU RUN : MCP T1-T4 COMMITTÉES (HEAD 3eaa376), REVUE T4 EN COURS, PUIS T5 RESSOURCES/INVITES/DOCS
+>
+> **MCP T4** (image au modèle + cache de schémas) committée 3eaa376 : garde 2 violations
+> (mime non-image / base64 invalide → -32602) + E1 (version du cache : servi à froid et
+> nommé, remplacé à l'appairage — ruling) + 5 mineurs + 3 résiduels (liste blanche png/jpeg/
+> webp/gif, svg exclu), 2 rounds ; banc:mcp 88/0/24 · 37/0/11 · 67/0/18 ; src/ intact.
+> Revue Opus en cours (revue-mcp-t4). Puis T5 (serveur/ressources.js, invites.js,
+> docs/mcp.md), revue finale de branche, `docs/dossier-de-gate-ia.md`, gate de Reda.
+>
 > # 🟣 2026-09-05 (07:05) — ÉTAT DU RUN : MCP T1-T3 CLOSES (HEAD 89b86dd), T4 « IMAGE AU MODÈLE + CACHE DE SCHÉMAS » DISPATCHÉE
 >
 > **MCP T3** close en 3afe310 + 89b86dd : revue Opus (ENCRE_JETON="" rendait tout processus
