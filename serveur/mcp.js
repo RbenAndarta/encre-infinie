@@ -15,14 +15,25 @@
  */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import {
+  CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
+  ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js'
+import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { ecrireCache, lireCache } from './cache.js'
+import { argumentsFautifs, argumentsManquants, listeInvites, planDInvite } from './invites.js'
 import { lienAppairage, lireOuCreerJeton } from './jeton.js'
 import { demarrerPont, jetonValide, PONT_PORT_DEFAUT, pourLeJournal } from './pont.js'
 import { commandeDeLOutil, outilsDepuisSchemas, versContenuMcp } from './outils.js'
+import { gabaritsRessources, listeRessources, planDeLecture, URI_DOC } from './ressources.js'
 
 /**
  * ⚠️ `fileURLToPath` ET NON `.pathname` (ruling C6) : le chemin de ce dépôt
@@ -159,7 +170,7 @@ journal(`pont à l’écoute sur 127.0.0.1:${secret.port}`)
  * qu'à qui parle déjà au serveur.
  */
 if (secret.neuf) {
-  journal(`jeton créé dans ${secret.chemin}`)
+  journal(`jeton créé dans ${pourLeJournal(secret.chemin)}`)
   journal(`lien d’appairage : ${lien}`)
 } else {
   journal(`lien d’appairage : ${masquer(lien)} — appelle l’outil encre_pont_lien pour l’obtenir en entier`)
@@ -193,6 +204,51 @@ const OUTILS_PONT = [
 const texteNu = (/** @type {string} */ t) => ({ content: [{ type: 'text', text: t }] })
 const texte = (/** @type {string} */ t) => texteNu(masquer(t))
 const echec = (/** @type {string} */ t) => ({ content: [{ type: 'text', text: masquer(t) }], isError: true })
+
+/**
+ * **LE GOULOT DU MASQUE POUR TOUT CE QUI N'EST PLUS UNE SIMPLE PHRASE.**
+ *
+ * ⚠️ `texte`/`echec` rendaient l'oubli impossible tant que toute sortie était
+ * une chaîne. Depuis que `versContenuMcp` peut rendre DEUX parties — une image
+ * et sa légende —, le masque était appliqué À LA MAIN au site d'appel de
+ * `tools/call` : une troisième porte vers `stdout`, et les ressources et les
+ * invites en ouvrent deux de plus. Un appelant qui oublierait le `.map`
+ * rouvrirait la violation V1 sur les chemins les plus empruntés du serveur.
+ * Il n'y a donc plus qu'une porte, et elle porte un nom.
+ *
+ * ⚠️ **LE TEST PORTE SUR LA PRÉSENCE D'UN `text`, PAS SUR UN `type`.** Les
+ * enveloppes ne sont PAS les mêmes des deux côtés du protocole : un contenu
+ * d'outil s'écrit `{ type: 'text', text }`, un contenu de ressource
+ * `{ uri, mimeType, text }`. Un masque qui ne connaîtrait que la première forme
+ * laisserait passer la seconde — et ce serait exactement la fuite d'origine,
+ * déplacée d'un cran.
+ *
+ * Les octets d'une image (`data`, `blob`) ne sont jamais masqués : ce n'est pas
+ * du texte libre mais du base64 produit par l'encodeur du navigateur, et un
+ * `replaceAll` y ABÎMERAIT le PNG au premier faux positif.
+ *
+ * ⚠️ **LA CONTRAINTE EST `object`, ET C'EST LE TYPECHECK QUI L'A IMPOSÉ** :
+ * `{ text?: unknown }` refusait un contenu `image`, qui n'a « aucune propriété
+ * en commun » avec elle. La lecture se fait donc par un accès élargi, et le
+ * `typeof` reste le seul juge — c'est lui qui décide, pas la forme déclarée.
+ *
+ * @template {object} T
+ * @param {T[]} parties @returns {T[]}
+ */
+const contenuMasque = (parties) =>
+  parties.map((p) => {
+    const t = /** @type {{ text?: unknown }} */ (p).text
+    return typeof t === 'string' ? { ...p, text: masquer(t) } : p
+  })
+
+/**
+ * UNE ERREUR DE PROTOCOLE, MASQUÉE. Le SDK transporte le message d'un jet
+ * jusqu'au client — donc jusqu'à `stdout` — et c'est la seule sortie de ce
+ * fichier que `contenuMasque` ne voit pas passer.
+ *
+ * @param {string} t @returns {never}
+ */
+const refuser = (t) => { throw new Error(masquer(t)) }
 
 /**
  * OÙ VIT LE CACHE DES SCHÉMAS. Le dépôt par défaut, à côté du jeton ; ailleurs
@@ -266,13 +322,59 @@ let cache = (() => {
   journal(`cache de schémas relu : façade v${pourLeJournal(lu.version)}, ${Object.keys(lu.schemas).length} commandes`)
   return lu
 })()
-const connuesDeLApp = () => pont.infosOnglet() ?? cache
+/**
+ * LES SCHÉMAS EXACTS QUE `cacheUtilisable` A REFUSÉS AU HANDSHAKE, ou `null`.
+ *
+ * ⚠️ **C'EST UN ÉTAT TRANSITOIRE, ET IL N'A QU'UN ÉCRIVAIN** : l'abonné
+ * `pont.surOnglet`, qui le pose sur un refus et le RETIRE sur une acceptation.
+ * Les deux branches sont écrites l'une sous l'autre pour qu'aucune ne s'oublie
+ * (leçon n°49) : un drapeau resté levé après l'arrivée d'un onglet sain ferait
+ * servir le cache pour toujours, c'est-à-dire l'inverse exact du correctif.
+ *
+ * Le départ de l'onglet n'a rien à démonter : `infosOnglet()` rend alors `null`
+ * et la comparaison d'identité ci-dessous ne peut plus être vraie. Ce qui est
+ * mémorisé est un OBJET, pas un booléen, et c'est ce qui rend le drapeau sûr :
+ * `infos` est fabriqué UNE fois par accréditation (`serveur/pont.js`), donc un
+ * onglet neuf porte forcément un autre objet — même avec les mêmes schémas.
+ */
+let schemasRefuses = /** @type {Record<string, unknown> | null} */ (null)
+
+/**
+ * ⚠️ **UN ONGLET INTRADUISIBLE NE DOIT PAS EMPORTER LA LISTE ENTIÈRE.**
+ * Cette fonction préférait l'onglet SANS CONDITION, alors que `cacheUtilisable`
+ * venait de refuser ses schémas au handshake : `tools/list` appelait ensuite
+ * `outilsDepuisSchemas` sur des schémas connus comme intraduisibles, le
+ * handler jetait, et le client recevait un `-32603` À LA PLACE DE TOUTE LISTE.
+ *
+ * Or c'est le scénario POUR LEQUEL le cache existe — une application plus
+ * récente que `serveur/outils.js` —, et on y perdait tout au lieu de perdre le
+ * neuf. Le cache est plus vieux, il est incomplet, il ne donne toujours pas le
+ * droit d'appeler ; mais quarante-huit outils dont un manque valent mieux
+ * qu'une erreur de protocole. Sans cache, on laisse jeter : la phrase du
+ * convertisseur NOMME la variante à ajouter, et un jet bruyant vaut mieux
+ * qu'un silence.
+ */
+const connuesDeLApp = () => {
+  const infos = pont.infosOnglet()
+  if (infos === null) return cache
+  if (cache !== null && schemasRefuses !== null && infos.schemas === schemasRefuses) return cache
+  return infos
+}
 
 const serveur = new Server(
   { name: 'encre-infinie', version: '1' },
-  // ⚠️ `listChanged: true` — sans lui, le client n'écoute pas la notification,
-  // et le SDK refuse même de l'émettre.
-  { capabilities: { tools: { listChanged: true } } },
+  /**
+   * ⚠️ `listChanged: true` — sans lui, le client n'écoute pas la notification,
+   * et le SDK refuse même de l'émettre.
+   *
+   * ⚠️ **`resources` ET `prompts` DOIVENT ÊTRE DÉCLARÉES, MÊME VIDES.** Le SDK
+   * répond « method not found » à toute requête d'une capacité non annoncée :
+   * les gestionnaires existeraient sans que personne puisse les atteindre.
+   * Aucun `listChanged` pour ces deux-là : la liste des ressources et celle des
+   * invites sont FIXES — elles ne dépendent ni de l'onglet ni du cache —, et
+   * annoncer une notification qu'on n'émettra jamais serait une promesse vide.
+   */
+  { capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} } },
 )
 
 /**
@@ -306,7 +408,16 @@ pont.surOnglet((present) => {
    * l'écriture derrière `pret` perdrait précisément la session qui suit.
    */
   const infos = pont.infosOnglet()
+  /**
+   * ⚠️ **LE VERDICT DU HANDSHAKE EST GARDÉ, ET LES DEUX BRANCHES SONT ÉCRITES.**
+   * `cacheUtilisable` juge déjà ces schémas ici ; le rejouer à chaque
+   * `tools/list` coûterait une traduction complète par requête et journaliserait
+   * la même phrase indéfiniment. Ce qui est mémorisé, c'est l'objet refusé —
+   * et il est REMIS À `null` dès qu'un onglet traduisible arrive, sans quoi le
+   * cache resterait préféré pour toujours.
+   */
   if (infos !== null && cacheUtilisable(infos.schemas, 'ils ne seront pas mis en cache')) {
+    schemasRefuses = null
     /**
      * ⚠️ **C'EST ICI, ET NULLE PART AILLEURS, QUE LA VERSION SE COMPARE.**
      * L'onglet est la seule référence que ce serveur possède : sans lui, il n'a
@@ -324,7 +435,25 @@ pont.surOnglet((present) => {
       )
     }
     cache = { version: infos.version, schemas: /** @type {any} */ (infos.schemas) }
-    ecrireCache(RACINE_CACHE, infos.version, /** @type {any} */ (infos.schemas))
+    ecrireCache(RACINE_CACHE, infos.version, /** @type {any} */ (infos.schemas), journal)
+  } else if (infos !== null) {
+    schemasRefuses = infos.schemas
+    /**
+     * LA CONSÉQUENCE SE DIT ICI, LA CAUSE JUSTE AU-DESSUS. `cacheUtilisable`
+     * vient de nommer POURQUOI ces schémas sont écartés — « aucune commande
+     * annoncée » ou « schémas non traduisibles » ; cette ligne-ci dit ce que le
+     * serveur va servir À LA PLACE, et les deux réponses possibles ne se
+     * corrigent pas de la même façon.
+     *
+     * ⚠️ **ELLE NE PRESCRIT AUCUN REMÈDE, ET C'EST UN CORRECTIF** (attrapé par
+     * la contre-preuve du banc). Elle disait « mets à jour serveur/outils.js » :
+     * juste pour une variante inconnue, FAUX pour un onglet qui n'annonce
+     * aucune commande — le second cas ne se répare pas dans ce fichier-là. Le
+     * remède appartient à la ligne de CAUSE, qui sait laquelle des deux c'est.
+     */
+    journal(cache !== null
+      ? 'les outils servis viendront du cache, pas de cet onglet'
+      : 'aucun cache utilisable en réserve : tools/list échouera tant que cet onglet sera branché')
   }
   if (!pret) return
   try {
@@ -501,17 +630,209 @@ serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
    * `versContenuMcp` peut rendre DEUX contenus — une image et sa légende — et
    * c'est la légende qui porte désormais tout ce que la façade a dit. La faire
    * sortir sans passer par `masquer` rouvrirait la violation V1 par la porte de
-   * derrière, sur le chemin le plus emprunté du serveur.
-   *
-   * Les octets de l'image, eux, ne sont pas masqués : ce n'est pas du texte
-   * libre mais du base64 produit par l'encodeur du navigateur, et y appliquer un
-   * `replaceAll` ABÎMERAIT le PNG au premier faux positif. La contrepartie est
-   * écrite plutôt que subie, comme celle de `masquer` : un jeton de 32
-   * caractères hexadécimaux ne se retrouve pas dans un flux PNG compressé.
+   * derrière, sur le chemin le plus emprunté du serveur. Ce masque était posé
+   * ici À LA MAIN ; il vit maintenant dans `contenuMasque`, avec ses deux
+   * autres appelants (ressources, invites).
    */
+  return { content: contenuMasque(versContenuMcp(commande, reponse.sortie ?? null, journal)) }
+})
+
+/* ══════════ LES RESSOURCES — ce qu'un agent lit AVANT d'agir ═════════════ */
+
+serveur.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: listeRessources() }))
+serveur.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+  resourceTemplates: gabaritsRessources(),
+}))
+
+serveur.setRequestHandler(ReadResourceRequestSchema, async (requete) => {
+  const uri = requete.params.uri
+
+  /**
+   * `encre://api` SE LIT SUR LE DISQUE, PAS PAR LA FAÇADE — et c'est ce qui
+   * la rend lisible AVANT tout appairage : un agent peut apprendre le cadre
+   * « mille » et les plafonds pendant que Reda cherche encore son onglet.
+   *
+   * ⚠️ **LE CHEMIN EST RÉSOLU DEPUIS `RACINE`, JAMAIS DEPUIS LE RÉPERTOIRE
+   * COURANT.** Claude Desktop lance ce serveur depuis un `cwd` quelconque : un
+   * chemin relatif ferait échouer la lecture chez lui et réussir ici, c'est-à-
+   * dire la panne qu'on ne reproduit jamais. `RACINE` vient de
+   * `fileURLToPath(import.meta.url)`, donc du fichier lui-même.
+   */
+  if (uri === URI_DOC) {
+    const chemin = resolve(RACINE, 'docs/api.md')
+    try {
+      const texteApi = readFileSync(chemin, 'utf8')
+      return { contents: [...contenuMasque([{ uri, mimeType: 'text/markdown', text: texteApi }])] }
+    } catch (e) {
+      // Le chemin est NOMMÉ : c'est la seule information qui permette de
+      // comprendre qu'on a lancé le serveur depuis une copie incomplète.
+      journal(`documentation de la façade illisible (${pourLeJournal(chemin)}) : ${pourLeJournal(String(e))}`)
+      refuser(`la documentation de la façade est introuvable à ${chemin}`)
+    }
+  }
+
+  const plan = planDeLecture(uri)
+  if (plan === null) refuser(`ressource inconnue : ${uri} — appelle resources/list pour la liste.`)
+  /**
+   * ⚠️ **LA PANNE D'ÉCOUTE PASSE AVANT L'ABSENCE D'ONGLET**, ici comme dans
+   * `tools/call` (ruling C3). Conseiller d'ouvrir le lien d'appairage quand le
+   * port du pont est tenu par un autre serveur est un diagnostic juste et
+   * inutile : aucun onglet ne se connectera à un pont qui n'écoute pas.
+   */
+  const panne = pont.enPanne()
+  if (panne !== null) refuser(`[verrou] ${panne}`)
+  if (!pont.ongletPresent()) {
+    refuser(
+      `la ressource ${uri} existe, mais aucun onglet Encre Infinie n’est connecté pour la lire. ` +
+      `Ouvre le lien d’appairage dans le navigateur, puis réessaie : ${lien} ` +
+      '(appelle l’outil encre_pont_lien pour l’obtenir en entier)',
+    )
+  }
+  let reponse
+  try {
+    reponse = await pont.appeler(plan.commande, plan.entree)
+  } catch (e) {
+    // Même ceinture que `tools/call` : un jet SYNCHRONE avant la promesse
+    // deviendrait une panne de transport là où il y a un incident d'appel.
+    journal(`le pont a jeté sur ${plan.commande} : ${String(e)}`)
+    refuser(`[interne] le pont n’a pas pu porter ${plan.commande} : ${String(e)}`)
+  }
+  if (reponse.ok !== true) refuser(`[${reponse.erreur.code}] ${reponse.erreur.message}`)
+
+  /**
+   * ⚠️ **UNE IMAGE EST UN `blob` DE RESSOURCE, JAMAIS UN `text`.** La forme
+   * d'un contenu de ressource n'est PAS celle d'un contenu d'outil : ici, les
+   * octets base64 vont dans `blob` et le type dans `mimeType`. Les confondre
+   * serait une erreur de protocole, pas une économie.
+   *
+   * ⚠️ **ET LE TRI EST CELUI DE `versContenuMcp`, PAS UN SECOND.** Il serait
+   * plus court d'appeler `octetsDeLUrlDonnees` ici — et ce serait une deuxième
+   * écriture de la liste blanche des types et du contrôle de base64 canonique,
+   * donc deux endroits où corriger la même chose un jour, et un où l'oublier
+   * (leçon n°66). Un `image/svg+xml` porte du script et un base64 bancal fait
+   * rejeter le résultat ENTIER par le SDK : ces deux règles valent pour cette
+   * porte-ci exactement comme pour `tools/call`. Seule l'ENVELOPPE diffère, et
+   * c'est elle qu'on écrit ici. Le type rendu est celui que l'URL DÉCLARE, pas
+   * celui que le plan espérait : `plan.mimeType` dit ce qu'on est allé
+   * chercher, `partie.mimeType` dit ce qu'on a reçu.
+   */
+  const sortie = /** @type {any} */ (reponse.sortie)
+  const image = plan.mimeType === 'image/png'
+    ? versContenuMcp(plan.commande, sortie ?? null, journal).find((c) => c.type === 'image')
+    : undefined
+  if (image !== undefined && image.type === 'image') {
+    return { contents: [{ uri, mimeType: image.mimeType, blob: image.data }] }
+  }
+  /**
+   * ⚠️ **UNE CAPTURE SANS IMAGE REDESCEND EN JSON, ET ELLE LE DIT.** C'est le
+   * même repli que `versContenuMcp`, et il se journalise pour la même raison :
+   * une image écartée en silence est indistinguable d'une image jamais
+   * demandée. `?? null` — `JSON.stringify(undefined)` rend `undefined`, pas la
+   * chaîne, et le SDK refuserait alors son propre résultat.
+   */
+  if (plan.mimeType === 'image/png') {
+    journal(`${uri} : aucune image montrable dans la sortie de ${plan.commande} — la ressource repart en JSON`)
+  }
   return {
-    content: versContenuMcp(commande, reponse.sortie ?? null, journal)
-      .map((c) => (c.type === 'text' ? { ...c, text: masquer(c.text) } : c)),
+    contents: [...contenuMasque([{
+      uri, mimeType: 'application/json', text: JSON.stringify(sortie ?? null, null, 2),
+    }])],
+  }
+})
+
+/* ═════════ LES INVITES — la discipline du projet, écrite une fois ═══════ */
+
+serveur.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: listeInvites() }))
+
+serveur.setRequestHandler(GetPromptRequestSchema, async (requete) => {
+  const nom = requete.params.name
+  const args = /** @type {any} */ (requete.params.arguments ?? {})
+
+  /**
+   * DEUX REFUS, DEUX PHRASES. « Cette invite n'existe pas » et « il lui manque
+   * un argument » ne se corrigent pas de la même façon — relire la liste, ou
+   * compléter l'appel —, et un seul message couvrant les deux obligerait le
+   * modèle à deviner lequel des deux gestes tenter.
+   */
+  const manque = argumentsManquants(nom, args)
+  if (manque === null) refuser(`invite inconnue : ${nom} — appelle prompts/list pour la liste.`)
+  if (manque.length > 0) {
+    refuser(`l’invite ${nom} exige ${manque.map((a) => `« ${a} »`).join(' et ')} — argument(s) manquant(s).`)
+  }
+  /**
+   * ⚠️ **LE FAUTIF APRÈS LE MANQUANT, ET LES DEUX AVANT LE PLAN.** Un argument
+   * hors domaine n'est pas un argument absent : l'un se relit, l'autre se
+   * complète, et un seul message pour les deux ferait deviner au modèle lequel
+   * des deux gestes tenter. Le plan, lui, ne doit JAMAIS être construit sur une
+   * valeur non jugée — c'est ainsi qu'un `repere: "Test"` dictait « cadre.id:
+   * NaN » au modèle.
+   */
+  const fautifs = argumentsFautifs(nom, args)
+  if (fautifs.length > 0) refuser(`l’invite ${nom} refuse un argument : ${fautifs.join(' · ')}`)
+
+  const plan = planDInvite(nom, args)
+  // Ceinture : `argumentsManquants` a déjà prouvé que l'invite existe. Une
+  // fabrique qui ne peut pas casser vaut mieux qu'une fabrique dont la sûreté
+  // dépend de son appelant — c'est la règle du garde de `masquer`.
+  if (plan === null) refuser(`invite inconnue : ${nom}`)
+
+  const parties = [{ type: 'text', text: plan.texte }]
+  /**
+   * LES LECTURES SONT FACULTATIVES **ET SILENCIEUSES EN CAS D'ÉCHEC**. Une
+   * invite qui refuserait de se rendre parce que l'onglet n'est pas encore
+   * connecté serait inutilisable au moment où elle sert le plus : au début.
+   * Le texte, lui, part toujours.
+   *
+   * ⚠️ **AUCUNE LECTURE N'EST MUTANTE** : les plans d'invite ne citent que
+   * `vision.capturer`, `mutante: false` dans `src/api/schema.ts`. C'est ce qui
+   * permet de déclencher une invite sans rien risquer, et le banc le prouve sur
+   * le DOCUMENT — le compte de traits, pas le texte rendu.
+   */
+  for (const lecture of plan.lectures) {
+    if (pont.enPanne() !== null || !pont.ongletPresent()) break
+    /**
+     * ⚠️ **MÊME CEINTURE QUE `tools/call` ET `resources/read`.** `appeler` rend
+     * toujours une enveloppe, mais un jet SYNCHRONE avant la promesse
+     * traverserait ce handler — et ferait perdre le TEXTE de l'invite, qui est
+     * tout ce qui compte, pour une image qu'on ne demandait qu'en supplément.
+     * Une lecture d'invite est facultative : son échec l'est aussi.
+     */
+    let r
+    try {
+      r = await pont.appeler(lecture.commande, lecture.entree)
+    } catch (e) {
+      journal(`invite ${nom} : le pont a jeté sur ${lecture.commande} (${String(e)}) — le texte part sans l’image`)
+      continue
+    }
+    if (r.ok !== true) {
+      journal(`invite ${nom} : ${lecture.commande} a refusé (${r.erreur.code}) — le texte part sans l’image`)
+      continue
+    }
+    /**
+     * ⚠️ **MÊME TRI QUE PARTOUT AILLEURS** : liste blanche des types et base64
+     * canonique. Un `image/svg+xml` porte du script, et un base64 bancal ferait
+     * rejeter le résultat ENTIER par le SDK — le modèle perdrait alors le TEXTE
+     * de l'invite, c'est-à-dire tout ce qui compte, pour une image ratée.
+     */
+    const image = versContenuMcp(lecture.commande, r.sortie ?? null, journal)
+      .find((c) => c.type === 'image')
+    if (image === undefined) {
+      /**
+       * ⚠️ **UN SUCCÈS SANS IMAGE SE DIT, COMME UN REFUS.** C'était le seul
+       * repli muet des trois de ce handler : la commande a répondu `ok`, mais
+       * sa sortie ne portait aucune image montrable. Sans cette ligne, une
+       * invite qui arrive au modèle sans sa capture est indistinguable d'une
+       * invite qui n'en demandait pas — et `versContenuMcp` a beau journaliser
+       * ce qu'il ÉCARTE, il ne dit rien de ce qui n'a jamais été là.
+       */
+      journal(`invite ${nom} : ${lecture.commande} a répondu sans image montrable — le texte part seul`)
+      continue
+    }
+    parties.push(/** @type {any} */ (image))
+  }
+  return {
+    description: masquer(plan.description),
+    messages: contenuMasque(parties).map((content) => ({ role: 'user', content })),
   }
 })
 

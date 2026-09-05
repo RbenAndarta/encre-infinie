@@ -2566,28 +2566,57 @@ await jouer('BANC — le serveur MCP', async (j) => {
       },
     })
     await licorne.prochain()
+    /**
+     * ⚠️ **CE CAS A CHANGÉ DE CONTRAT AVEC LA T5 (Important n°2 de la revue
+     * T4), ET LA PREUVE QU'IL PORTAIT N'EST PAS PERDUE.** Il exigeait un
+     * `-32603` nommant `serveur/outils.js`. Depuis que le cache existe, ce
+     * verdict était devenu le mauvais : les schémas de CET onglet ont déjà été
+     * refusés au handshake, un cache SAIN est en réserve (les faux onglets
+     * ci-dessus l'ont écrit), et rendre une erreur de protocole ferait perdre
+     * la liste ENTIÈRE là où il ne fallait perdre que le neuf.
+     *
+     * La branche « aucun cache en réserve », elle, jette toujours, et c'est
+     * elle qui NOMME le fichier à corriger : elle est éprouvée sur un serveur
+     * FROID dans le bloc T5, parce qu'ici la prémisse « pas de cache » est
+     * fausse (leçon n°95 — un cas déplacé, jamais retiré en silence).
+     */
     const listeLicorne = await client.demander('tools/list', {})
-    const texteLicorne = JSON.stringify(listeLicorne.error ?? null)
-    j.cas('une variante de schéma INCONNUE fait échouer `tools/list` en NOMMANT le fichier à corriger',
-      'erreur JSON-RPC · message citant « licorne » et « serveur/outils.js »',
-      `« ${texteLicorne.slice(0, 130)} »`,
-      listeLicorne.error !== undefined && texteLicorne.includes('licorne') &&
-        texteLicorne.includes('serveur/outils.js'))
+    const nomsLicorne = (listeLicorne.result?.tools ?? []).map((o) => o.name)
+    j.cas('une variante de schéma INCONNUE ne fait pas perdre la liste — le cache sain est servi',
+      'aucune erreur JSON-RPC · les outils du cache, pas celui de la licorne',
+      `${nomsLicorne.length} outils · erreur ${JSON.stringify(listeLicorne.error ?? null)}`,
+      listeLicorne.error === undefined && nomsLicorne.length > 2 && !nomsLicorne.includes('faux_licorne'))
+    j.cas('… et le journal NOMME la dégradation, sans quoi personne ne saurait que la liste a vieilli',
+      'stderr citant « schémas non traduisibles » et « viendront du cache »',
+      `traduisibles ${client.journalErreur.join('').includes('non traduisibles')} · ` +
+        `cache ${client.journalErreur.join('').includes('viendront du cache')}`,
+      client.journalErreur.join('').includes('non traduisibles') &&
+        client.journalErreur.join('').includes('viendront du cache'))
     const vivantApresLicorne = await client.demander('tools/call', { name: 'encre_pont_etat', arguments: {} })
-    j.cas('… et le serveur SURVIT : il refuse la liste, il ne meurt pas',
+    j.cas('… et le serveur SURVIT : il dégrade la liste, il ne meurt pas',
       'encre_pont_etat répond encore',
       `« ${String(vivantApresLicorne.result?.content?.[0]?.text ?? '').slice(0, 50)} »`,
       String(vivantApresLicorne.result?.content?.[0]?.text ?? '').includes('Onglet connecté'))
     /**
-     * SABOTAGE DE L'INSTRUMENT : un `tools/list` qui échouerait sur TOUT faux
-     * onglet rendrait le cas ci-dessus vert par cécité — il ne prouverait plus
-     * que la variante est en cause. Le faux onglet du début annonçait, lui, une
-     * variante CONNUE (`objet`) : sa liste doit être passée sans erreur.
+     * SABOTAGE DE L'INSTRUMENT : un serveur qui annoncerait une dégradation à
+     * CHAQUE handshake rendrait le cas ci-dessus vert sans rien prouver. On
+     * compare donc au nombre d'onglets réellement accrédités : le premier faux
+     * onglet du bloc annonçait une variante CONNUE, et rien ne s'est dégradé à
+     * son arrivée.
+     *
+     * ⚠️ **ET C'EST LUI QUI A ATTRAPÉ LA PHRASE FAUSSE.** Le premier jet
+     * comptait « plus d'une annonce », en croyant qu'un seul onglet pouvait la
+     * déclencher : il y en avait deux — la licorne ET l'onglet « bavard », qui
+     * n'annonce AUCUNE commande. Le message prescrivait alors « mets à jour
+     * serveur/outils.js » à un onglet vide, où ce fichier n'est pour rien.
      */
-    j.cas('contre-preuve · « tools/list échoue sur n’importe quel faux onglet » doit TOMBER',
-      'erreur JSON-RPC sur le faux onglet qui annonçait pourtant un schéma connu',
-      `error ${JSON.stringify(listeFausse.error ?? null)} · ${(listeFausse.result?.tools ?? []).length} outils`,
-      listeFausse.error !== undefined, { contrePreuve: true })
+    const degradations = (client.journalErreur.join('').match(/viendront du cache/g) ?? []).length
+    const ongletsVus = (client.journalErreur.join('').match(/onglet connecté/g) ?? []).length
+    j.cas('contre-preuve · « le serveur annonce une dégradation à chaque onglet » doit TOMBER',
+      'autant de dégradations annoncées que d’onglets accrédités',
+      `${degradations} dégradation(s) pour ${ongletsVus} onglet(s) accrédité(s) · ` +
+        `faux onglet connu : ${(listeFausse.result?.tools ?? []).length} outils`,
+      ongletsVus > 0 && degradations >= ongletsVus, { contrePreuve: true })
     licorne.sock.close()
     const licornePartie = await attendreLePont((t) => t.includes('Aucun onglet connecté'))
     j.cas('prémisse · l’onglet à la licorne est parti — la place est libre pour la vraie page',
@@ -3427,6 +3456,715 @@ await jouer('BANC — le serveur MCP', async (j) => {
         `stderr ${froidLicorne.stderr.includes('non traduisibles') ? 'le dit' : 'muet'}`,
       froidLicorne.erreur === null && froidLicorne.noms.length === 2 &&
         froidLicorne.stderr.includes('non traduisibles'))
+
+    /* ─── préambule · I1 — un cache qu’on ne peut pas ÉCRIRE se DIT ───────── */
+
+    /**
+     * **UN REFUS MUET N'EST PAS UNE PROTECTION, C'EST UNE PANNE DÉGUISÉE**, et
+     * la règle ne valait que pour la LECTURE. Le `catch` de `ecrireCache` était
+     * vide : sur un dossier en lecture seule, Reda verrait deux outils au lieu
+     * de quarante-huit à chaque démarrage à froid, pour toujours, sans un mot
+     * sur `stderr` — le symptôme EXACT que le tour précédent a corrigé de
+     * l'autre côté du fichier. Deux chemins vers le même cache ne peuvent pas
+     * avoir deux règles.
+     */
+    const dossierMuet = jetable('encre-mcp-lecture-seule-')
+    const PORT_MUET = PORT_T4 + 60
+    const clientMuet = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_MUET), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: dossierMuet,
+      },
+    })
+    try {
+      await clientMuet.initialiser()
+      /**
+       * ⚠️ **LE DOSSIER SE FERME APRÈS LE DÉMARRAGE.** La LECTURE du cache a
+       * lieu à l'import ; un dossier fermé dès le départ mêlerait son refus à
+       * celui de l'écriture — deux faits, deux lignes, et c'est la seconde
+       * qu'on mesure ici.
+       */
+      chmodSync(dossierMuet, 0o500)
+      const ongletMuet = await ouvrirSocket(PORT_MUET, JETON_BANC)
+      sockets.push(ongletMuet)
+      ongletMuet.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: '1',
+        schemas: { 'faux.muette': fiche('Une commande dont le cache ne pourra pas être écrit.') },
+      })
+      await ongletMuet.prochain()
+      const ditNonEcrit = await attendre(
+        () => clientMuet.journalErreur.join('').includes('cache de schémas non écrit'), 4000)
+      const listeMuette = await clientMuet.demander('tools/list', {})
+      j.cas('un cache qu’on ne peut pas ÉCRIRE laisse une ligne de journal, et le serveur sert quand même',
+        'stderr citant « cache de schémas non écrit » · 3 outils rendus malgré tout',
+        `journal ${ditNonEcrit ? 'le dit' : 'muet'} · ${(listeMuette.result?.tools ?? []).length} outils`,
+        ditNonEcrit && (listeMuette.result?.tools ?? []).length === 3)
+    } finally {
+      /**
+       * ⚠️ **RENDU INSCRIPTIBLE ICI, ET NON DANS LE `finally` DU BLOC** : un
+       * dossier en `0500` ne se vide pas, et le `rmSync` de la fin laisserait
+       * alors un dossier de plus dans `/tmp` à chaque passage.
+       */
+      chmodSync(dossierMuet, 0o700)
+      clientMuet.arreter()
+      await clientMuet.attendreLaFin(4000)
+      clientMuet.tuer()
+    }
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : une sonde qui trouverait cette
+     * phrase dans N'IMPORTE QUEL journal rendrait le cas ci-dessus vert sans
+     * rien prouver. On la pointe sur le serveur PRINCIPAL, dont le dossier de
+     * cache est bel et bien inscriptible : il n'a jamais pu écrire cette ligne.
+     */
+    j.cas('contre-preuve · « le serveur annonce un cache non écrit quoi qu’il arrive » doit TOMBER',
+      'le serveur principal, dont le cache s’écrit, annonce pourtant un échec d’écriture',
+      `${(client.journalErreur.join('').match(/cache de schémas non écrit/g) ?? []).length} annonce(s)`,
+      client.journalErreur.join('').includes('cache de schémas non écrit'), { contrePreuve: true })
+
+    /**
+     * **ET CETTE LIGNE EST BORNÉE, CHEMIN COMPRIS.** `ENCRE_CACHE_DIR` vient de
+     * l'environnement — la seule surface non validée de ce sous-projet — et le
+     * chemin y était interpolé NU pendant que le message d'erreur, lui, passait
+     * déjà par `pourLeJournal`. Un dossier absurde inondait `stderr` à chaque
+     * appairage, c'est-à-dire à chaque fois qu'un lecteur en a besoin.
+     */
+    const PORT_LONG = PORT_T4 + 70
+    const dossierAbsurde = join(tmpdir(), `encre-mcp-${'z'.repeat(3000)}`)
+    const clientLong = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_LONG), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: dossierAbsurde,
+      },
+    })
+    try {
+      await clientLong.initialiser()
+      const ongletLong = await ouvrirSocket(PORT_LONG, JETON_BANC)
+      sockets.push(ongletLong)
+      ongletLong.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: '1',
+        schemas: { 'faux.longue': fiche('Une commande dont le dossier de cache est absurde.') },
+      })
+      await ongletLong.prochain()
+      await attendre(() => clientLong.journalErreur.join('').includes('cache de schémas non écrit'), 4000)
+      const ligneLongue = (clientLong.journalErreur.join('')
+        .split('\n').find((l) => l.includes('cache de schémas non écrit')) ?? '')
+      j.cas('… et la ligne reste BORNÉE, chemin compris, sur un ENCRE_CACHE_DIR de 3000 caractères',
+        'une ligne de moins de 400 caractères, annonçant la coupe',
+        `${ligneLongue.length} caractères · coupe annoncée : ${ligneLongue.includes('caractères)')}`,
+        ligneLongue.length > 0 && ligneLongue.length < 400 && ligneLongue.includes('caractères)'))
+    } finally {
+      clientLong.arreter()
+      await clientLong.attendreLaFin(4000)
+      clientLong.tuer()
+    }
+
+    /* ─ préambule · I2 — un onglet intraduisible ne TUE plus la liste ────── */
+
+    /**
+     * **LE CACHE RÉPOND « QUELLES COMMANDES EXISTENT ? » — Y COMPRIS QUAND
+     * L'ONGLET NE SAIT PLUS LE DIRE.** `connuesDeLApp()` préférait l'onglet
+     * sans condition, alors que `cacheUtilisable` venait de refuser ses schémas
+     * au handshake : `tools/list` appelait `outilsDepuisSchemas` sur des
+     * schémas connus comme intraduisibles, le handler jetait, et le client
+     * recevait un `-32603` À LA PLACE DE TOUTE LISTE. C'est le scénario exact
+     * pour lequel le cache existe — une application plus récente que
+     * `serveur/outils.js` — et on y perdait tout au lieu de perdre le neuf.
+     */
+    const dossierSain = jetable('encre-mcp-sain-')
+    writeFileSync(join(dossierSain, FICHIER_CACHE), JSON.stringify({
+      version: 'v-connue',
+      schemas: { 'faux.sage': fiche('Une commande que le convertisseur sait traduire.') },
+    }))
+    const PORT_SAIN = PORT_T4 + 62
+    const clientSain = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_SAIN), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: dossierSain,
+      },
+    })
+    try {
+      await clientSain.initialiser()
+      const ongletFou = await ouvrirSocket(PORT_SAIN, JETON_BANC)
+      sockets.push(ongletFou)
+      ongletFou.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: 'v-trop-neuve',
+        schemas: {
+          'faux.licorne': {
+            entree: { t: 'licorne', crins: 7 },
+            description: 'Une variante que le convertisseur ne connaît pas.',
+            mutante: false,
+            durable: false,
+          },
+        },
+      })
+      await ongletFou.prochain()
+      const listeFou = await clientSain.demander('tools/list', {})
+      const nomsFou = (listeFou.result?.tools ?? []).map((o) => o.name)
+      j.cas('un onglet aux schémas INTRADUISIBLES ne tue pas `tools/list` — le cache sain est servi',
+        '3 outils (2 du pont + faux_sage du cache) · aucune erreur JSON-RPC',
+        `${nomsFou.length} outils ${JSON.stringify(nomsFou)} · erreur ${JSON.stringify(listeFou.error ?? null)}`,
+        listeFou.error === undefined && nomsFou.length === 3 && nomsFou.includes('faux_sage'))
+      j.cas('… et le journal DIT que la liste vient du cache, et non de l’onglet',
+        'stderr citant « les outils servis viendront du cache »',
+        `journal ${clientSain.journalErreur.join('').includes('viendront du cache') ? 'le dit' : 'muet'}`,
+        clientSain.journalErreur.join('').includes('viendront du cache'))
+    } finally {
+      clientSain.arreter()
+      await clientSain.attendreLaFin(4000)
+      clientSain.tuer()
+    }
+    /**
+     * SABOTAGE DE L'INSTRUMENT — ET C'EST LA VRAIE RÉGRESSION À CRAINDRE. Un
+     * `connuesDeLApp()` qui préférerait le CACHE en toutes circonstances
+     * rendrait le cas ci-dessus vert tout en cassant le cas ORDINAIRE : une
+     * application plus récente que le fichier ne serait plus jamais servie.
+     * Même cache, mais un onglet traduisible : c'est l'ONGLET qui doit gagner,
+     * et son outil ne porte pas le nom de celui du cache.
+     */
+    const dossierSainBis = jetable('encre-mcp-sain-bis-')
+    writeFileSync(join(dossierSainBis, FICHIER_CACHE), JSON.stringify({
+      version: 'v-connue',
+      schemas: { 'faux.sage': fiche('Une commande que le convertisseur sait traduire.') },
+    }))
+    const PORT_SAIN_BIS = PORT_T4 + 64
+    const clientSainBis = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_SAIN_BIS), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: dossierSainBis,
+      },
+    })
+    try {
+      await clientSainBis.initialiser()
+      const ongletRecent = await ouvrirSocket(PORT_SAIN_BIS, JETON_BANC)
+      sockets.push(ongletRecent)
+      ongletRecent.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: 'v-recente',
+        schemas: { 'faux.recente': fiche('La commande de l’onglet, qui doit primer sur celle du cache.') },
+      })
+      await ongletRecent.prochain()
+      const listeRecente = await clientSainBis.demander('tools/list', {})
+      const nomsRecents = (listeRecente.result?.tools ?? []).map((o) => o.name)
+      j.cas('contre-preuve · « la liste vient toujours du cache » doit TOMBER',
+        'faux_sage (du cache) servi alors que l’onglet, traduisible, annonce faux_recente',
+        `${nomsRecents.length} outils ${JSON.stringify(nomsRecents)}`,
+        nomsRecents.includes('faux_sage'), { contrePreuve: true })
+      j.cas('… et c’est bien l’outil de l’ONGLET qui est servi quand ses schémas se traduisent',
+        '3 outils dont faux_recente', JSON.stringify(nomsRecents),
+        nomsRecents.length === 3 && nomsRecents.includes('faux_recente'))
+    } finally {
+      clientSainBis.arreter()
+      await clientSainBis.attendreLaFin(4000)
+      clientSainBis.tuer()
+    }
+
+    /**
+     * **ET SANS CACHE EN RÉSERVE, LE JET BRUYANT SUBSISTE — IL NOMME LE FICHIER
+     * À CORRIGER.** C'est le cas que le bloc T3 portait avant la T5 ; sa
+     * prémisse « aucun cache » y est devenue fausse (les faux onglets du bloc
+     * en avaient écrit un), il vit donc ICI, sur un serveur froid au dossier
+     * de cache vide. Perdre la liste est le bon verdict quand il n'y a rien de
+     * mieux à servir : une erreur qui dit quoi éditer vaut mieux qu'un silence,
+     * et la phrase est le SEUL endroit où `serveur/outils.js` est nommé — le
+     * journal, lui, coupe à 80 caractères.
+     */
+    const PORT_NU = PORT_T4 + 66
+    const clientNu = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_NU), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: jetable('encre-mcp-nu-'),
+      },
+    })
+    try {
+      await clientNu.initialiser()
+      const ongletNu = await ouvrirSocket(PORT_NU, JETON_BANC)
+      sockets.push(ongletNu)
+      ongletNu.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: '1',
+        schemas: {
+          'faux.licorne': {
+            entree: { t: 'licorne', crins: 7 },
+            description: 'Une variante que le convertisseur ne connaît pas.',
+            mutante: false,
+            durable: false,
+          },
+        },
+      })
+      await ongletNu.prochain()
+      const listeNue = await clientNu.demander('tools/list', {})
+      const texteNu = JSON.stringify(listeNue.error ?? null)
+      j.cas('sans cache en réserve, une variante INCONNUE fait échouer `tools/list` en nommant le fichier',
+        'erreur JSON-RPC · message citant « licorne » et « serveur/outils.js »',
+        `« ${texteNu.slice(0, 130)} »`,
+        listeNue.error !== undefined && texteNu.includes('licorne') && texteNu.includes('serveur/outils.js'))
+      j.cas('… et le journal DIT qu’il n’avait rien de mieux à servir',
+        'stderr citant « aucun cache utilisable en réserve »',
+        `journal ${clientNu.journalErreur.join('').includes('aucun cache utilisable en réserve') ? 'le dit' : 'muet'}`,
+        clientNu.journalErreur.join('').includes('aucun cache utilisable en réserve'))
+      const vivantNu = await clientNu.demander('tools/call', { name: 'encre_pont_etat', arguments: {} })
+      j.cas('… et le serveur SURVIT à son propre refus',
+        'encre_pont_etat répond encore',
+        `« ${String(vivantNu.result?.content?.[0]?.text ?? '').slice(0, 50)} »`,
+        String(vivantNu.result?.content?.[0]?.text ?? '').includes('Onglet connecté'))
+    } finally {
+      clientNu.arreter()
+      await clientNu.attendreLaFin(4000)
+      clientNu.tuer()
+    }
+
+    /* ─────────────── T5 — ressources et invites ─────────────────────────── */
+
+    /**
+     * **CE QU'UNE RESSOURCE FAIT QUAND IL N'Y A PERSONNE POUR LA LIRE.**
+     *
+     * ⚠️ Un serveur FROID, sans onglet, sur un port à lui : c'est l'instant
+     * réel du début d'une session de Claude Code. Une ressource qui planterait
+     * là ferait croire au serveur cassé au moment exact où le modèle se fait
+     * une idée de ce qu'il sait faire. Elle doit refuser en NOMMANT le geste —
+     * l'outil `encre_pont_lien` — et le serveur doit survivre.
+     */
+    const PORT_SEUL = PORT_T4 + 68
+    const clientSeul = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_SEUL), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: jetable('encre-mcp-seul-'),
+      },
+    })
+    try {
+      await clientSeul.initialiser()
+      const docSeul = await clientSeul.demander('resources/read', { uri: 'encre://document' })
+      const messageSeul = String(docSeul.error?.message ?? '')
+      j.cas('sans onglet, une ressource refuse en NOMMANT `encre_pont_lien` — elle ne plante pas',
+        'erreur JSON-RPC citant « encre_pont_lien » et « ?pont=1 »',
+        `« ${messageSeul.slice(0, 120)} »`,
+        docSeul.error !== undefined && messageSeul.includes('encre_pont_lien') &&
+          messageSeul.includes('?pont=1'))
+      /**
+       * SABOTAGE DE L'INSTRUMENT — ET C'EST AUSSI LA PROMESSE DE `encre://api`.
+       * Une sonde qui verrait un refus sur TOUTE ressource de ce serveur froid
+       * rendrait le cas ci-dessus vert sans rien prouver. Or `encre://api` se
+       * lit sur le DISQUE : elle doit passer, sans onglet, et c'est précisément
+       * ce qui permet à un agent d'apprendre le cadre « mille » pendant que
+       * personne n'a encore ouvert de navigateur.
+       */
+      const apiSeule = await clientSeul.demander('resources/read', { uri: 'encre://api' })
+      const texteApiSeul = String(apiSeule.result?.contents?.[0]?.text ?? '')
+      j.cas('contre-preuve · « toute ressource refuse sans onglet » doit TOMBER',
+        'encre://api refuse elle aussi, alors qu’elle se lit sur le disque',
+        `erreur ${JSON.stringify(apiSeule.error ?? null)} · ${texteApiSeul.length} caractères`,
+        apiSeule.error !== undefined, { contrePreuve: true })
+      j.cas('… et `encre://api` se lit AVANT tout appairage, entière, depuis le disque',
+        'plus de 8000 caractères, portant « window.encre », sans le moindre onglet',
+        `${texteApiSeul.length} caractères · mime ${apiSeule.result?.contents?.[0]?.mimeType}`,
+        texteApiSeul.length > 8000 && texteApiSeul.includes('window.encre') &&
+          apiSeule.result?.contents?.[0]?.mimeType === 'text/markdown')
+      /**
+       * ⚠️ **ET LES INVITES, ELLES, SE RENDENT QUAND MÊME.** Une invite qui
+       * refuserait faute d'onglet serait inutilisable au moment où elle sert le
+       * plus : au début. Le texte part toujours ; seule l'image manque.
+       */
+      const inviteSeule = await clientSeul.demander('prompts/get', {
+        name: 'dessiner', arguments: { repere: '1', demande: 'un cercle' },
+      })
+      const typesSeuls = (inviteSeule.result?.messages ?? []).map((m) => m.content?.type)
+      j.cas('sans onglet, une invite se rend TOUT DE MÊME — texte seul, sans image',
+        'un contenu texte, aucun contenu image, aucune erreur',
+        `types ${JSON.stringify(typesSeuls)} · erreur ${JSON.stringify(inviteSeule.error ?? null)}`,
+        inviteSeule.error === undefined && typesSeuls.includes('text') && !typesSeuls.includes('image'))
+    } finally {
+      clientSeul.arreter()
+      await clientSeul.attendreLaFin(4000)
+      clientSeul.tuer()
+    }
+
+    /**
+     * **UNE LECTURE D'INVITE QUI RÉUSSIT SANS RENDRE D'IMAGE SE DIT AUSSI.**
+     *
+     * ⚠️ C'était le seul repli MUET des trois de ce handler. `versContenuMcp`
+     * journalise ce qu'il ÉCARTE — un type hors liste, un base64 bancal — mais
+     * il ne dit rien de ce qui n'a JAMAIS été là : une sortie `ok` sans champ
+     * `image`. L'invite arrivait alors au modèle sans sa capture, exactement
+     * comme si elle n'en avait jamais demandé. On dicte donc cette sortie-là au
+     * vrai serveur, par un faux onglet à nous.
+     */
+    const PORT_SANS_IMAGE = PORT_T4 + 72
+    const clientSansImage = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_SANS_IMAGE), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: jetable('encre-mcp-sans-image-'),
+      },
+    })
+    try {
+      await clientSansImage.initialiser()
+      const ongletSansImage = await ouvrirSocket(PORT_SANS_IMAGE, JETON_BANC)
+      sockets.push(ongletSansImage)
+      ongletSansImage.envoyer({
+        v: 1,
+        type: 'onglet',
+        version: '1',
+        schemas: { 'vision.capturer': fiche('Rend au serveur la sortie que le banc lui dicte.') },
+      })
+      await ongletSansImage.prochain()
+      const invitePromise = clientSansImage.demander('prompts/get', {
+        name: 'critiquer', arguments: { repere: '1' },
+      })
+      const demandeCapture = await ongletSansImage.prochain()
+      ongletSansImage.envoyer({
+        v: 1, id: demandeCapture.id, reponse: { ok: true, sortie: { largeur: 7, hauteur: 7 } },
+      })
+      const inviteSansImage = await invitePromise
+      const typesSansImage = (inviteSansImage.result?.messages ?? []).map((m) => m.content?.type)
+      j.cas('une lecture d’invite RÉUSSIE mais sans image laisse une ligne de journal',
+        'stderr citant « a répondu sans image montrable » · l’invite se rend quand même, texte seul',
+        `journal ${clientSansImage.journalErreur.join('').includes('sans image montrable') ? 'le dit' : 'muet'} · ` +
+          `types ${JSON.stringify(typesSansImage)}`,
+        clientSansImage.journalErreur.join('').includes('sans image montrable') &&
+          inviteSansImage.error === undefined &&
+          JSON.stringify(typesSansImage) === JSON.stringify(['text']))
+      /**
+       * SABOTAGE DE L'INSTRUMENT : la commande dictée s'appelle bel et bien
+       * `vision.capturer` — la prémisse du cas ci-dessus est qu'elle a ÉTÉ
+       * APPELÉE. Une invite qui n'appellerait rien du tout rendrait le même
+       * « texte seul » et la même absence d'image, sans rien prouver.
+       */
+      j.cas('contre-preuve · « l’invite n’a appelé aucune commande » doit TOMBER',
+        'aucun appel reçu par le faux onglet',
+        `commande reçue : ${demandeCapture?.commande ?? '(aucune)'}`,
+        demandeCapture?.commande !== 'vision.capturer', { contrePreuve: true })
+    } finally {
+      clientSansImage.arreter()
+      await clientSansImage.attendreLaFin(4000)
+      clientSansImage.tuer()
+    }
+
+    /**
+     * **ET EN MODE DÉGRADÉ, C'EST LA PANNE QUI SORT, PAS « OUVRE CE LIEN ».**
+     * Le port du pont est tenu par le serveur principal : conseiller d'ouvrir
+     * le lien d'appairage serait un diagnostic juste et inutile — aucun onglet
+     * ne se connectera jamais à un pont qui n'écoute pas.
+     */
+    const clientBoiteuxT5 = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: {
+        ...process.env,
+        ENCRE_PONT_PORT: String(PORT_T3), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174',
+        ENCRE_CACHE_DIR: jetable('encre-mcp-boiteux-t5-'),
+      },
+    })
+    try {
+      await clientBoiteuxT5.initialiser()
+      let messageDegrade = ''
+      for (let k = 0; k < 40; k++) {
+        const r = await clientBoiteuxT5.demander('resources/read', { uri: 'encre://document' })
+        messageDegrade = String(r.error?.message ?? r.result ?? '')
+        if (messageDegrade.includes('verrou')) break
+        await new Promise((r2) => setTimeout(r2, 200))
+      }
+      j.cas('en mode dégradé, une ressource rend la PANNE qui nomme le port — pas « ouvre ce lien »',
+        `erreur JSON-RPC citant « verrou » et le port ${PORT_T3}, sans « Ouvre le lien d’appairage »`,
+        `« ${messageDegrade.slice(0, 120)} »`,
+        messageDegrade.includes('verrou') && messageDegrade.includes(String(PORT_T3)) &&
+          !messageDegrade.includes('Ouvre le lien d’appairage'))
+    } finally {
+      clientBoiteuxT5.arreter()
+      await clientBoiteuxT5.attendreLaFin(4000)
+      clientBoiteuxT5.tuer()
+    }
+
+    const ressources = await client.demander('resources/list', {})
+    const uris = (ressources.result?.resources ?? []).map((r) => r.uri).sort()
+    /**
+     * SEPT, ET NON SIX (ruling C12) : les SIX ressources de façade, plus
+     * `encre://api` qui, lui, se lit sur le DISQUE et non par une commande.
+     * Un énoncé qui compte six pendant que l'assertion en vérifie sept est
+     * exactement le genre de chiffre que personne ne relit.
+     */
+    j.cas('les sept ressources sont annoncées (six de façade + encre://api, lu sur disque)',
+      'encre://api, calques, capture/vue, document, objets, reperes, style',
+      JSON.stringify(uris),
+      ['encre://api', 'encre://calques', 'encre://capture/vue', 'encre://document',
+        'encre://objets', 'encre://reperes', 'encre://style'].every((u) => uris.includes(u)))
+
+    const doc = await client.demander('resources/read', { uri: 'encre://document' })
+    const texteDoc = String(doc.result?.contents?.[0]?.text ?? '')
+    /**
+     * ⚠️ **L'ORACLE EST `nbTraits`, ET PAS « traits »** — le brief écrivait la
+     * seconde forme, que `document.infos` ne rend JAMAIS : sa clé est
+     * `nbTraits`, avec un T majuscule, et `includes('traits')` y est faux.
+     * Un seuil inatteignable dans le domaine réel des entrées est un cas rouge
+     * pour toujours, ou pire, un cas vert par un nom d'objet de passage
+     * (classe 6 de l'auto-checklist : la vérité se prouve sur le document).
+     */
+    j.cas('`encre://document` rend les infos du document en JSON lisible',
+      'du JSON portant la clé « nbTraits »', `« ${texteDoc.slice(0, 80)} »`,
+      texteDoc.includes('nbTraits') && (() => { try { JSON.parse(texteDoc); return true } catch { return false } })())
+    j.cas('… et il annonce le bon type de contenu',
+      'mimeType application/json · uri renvoyée telle quelle',
+      `mime ${doc.result?.contents?.[0]?.mimeType} · uri ${doc.result?.contents?.[0]?.uri}`,
+      doc.result?.contents?.[0]?.mimeType === 'application/json' &&
+        doc.result?.contents?.[0]?.uri === 'encre://document')
+
+    const api = await client.demander('resources/read', { uri: 'encre://api' })
+    const texteApi = String(api.result?.contents?.[0]?.text ?? '')
+    j.cas('`encre://api` rend la documentation de la façade, entière',
+      'plus de 8000 caractères, portant « window.encre »',
+      `${texteApi.length} caractères · « ${texteApi.slice(0, 40)} »`,
+      texteApi.length > 8000 && texteApi.includes('window.encre'))
+
+    const vue = await client.demander('resources/read', { uri: 'encre://capture/vue' })
+    const blob = vue.result?.contents?.[0]?.blob
+    const octetsVue = Buffer.from(String(blob ?? ''), 'base64')
+    j.cas('`encre://capture/vue` rend une image PNG en `blob`, pas en texte',
+      'mimeType image/png · signature PNG dans les octets décodés',
+      `mime ${vue.result?.contents?.[0]?.mimeType} · ${octetsVue.length} octets`,
+      vue.result?.contents?.[0]?.mimeType === 'image/png' &&
+        octetsVue.length > 1024 && octetsVue[1] === 0x50 && octetsVue[2] === 0x4e)
+    j.cas('… et son `blob` ne porte AUCUN préfixe `data:` (les octets sont nus)',
+      'la chaîne base64 ne commence pas par « data: »', `« ${String(blob ?? '').slice(0, 12)} »`,
+      typeof blob === 'string' && !blob.startsWith('data:'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : une sonde qui verrait un PNG dans n'importe
+     * quelle ressource rendrait les deux cas ci-dessus verts par cécité — y
+     * compris le jour où le tri `blob`/`text` sauterait. On la pointe sur
+     * `encre://document`, qui est du JSON en `text` : elle ne doit RIEN y voir.
+     */
+    const octetsDoc = Buffer.from(String(doc.result?.contents?.[0]?.blob ?? ''), 'base64')
+    j.cas('contre-preuve · « la sonde PNG voit une image dans toute ressource » doit TOMBER',
+      'un blob PNG trouvé dans encre://document, qui est pourtant du JSON en texte',
+      `blob ${doc.result?.contents?.[0]?.blob === undefined ? 'absent' : 'présent'} · ${octetsDoc.length} octets`,
+      octetsDoc.length > 1024 && octetsDoc[1] === 0x50 && octetsDoc[2] === 0x4e, { contrePreuve: true })
+
+    const gabarits = await client.demander('resources/templates/list', {})
+    j.cas('le gabarit `encre://capture/repere/{id}` est annoncé',
+      'un uriTemplate contenant {id}',
+      JSON.stringify((gabarits.result?.resourceTemplates ?? []).map((g) => g.uriTemplate)),
+      (gabarits.result?.resourceTemplates ?? []).some((g) => String(g.uriTemplate).includes('{id}')))
+
+    /**
+     * LE REPÈRE EST CRÉÉ PAR UN `tools/call`, pas par un pont local (ruling
+     * C4) : la sortie d'un outil est du TEXTE JSON, et le banc le relit
+     * exactement comme le modèle le relirait.
+     */
+    const creation = await client.demander('tools/call', {
+      name: 'reperes_creer', arguments: { nom: 'banc-mcp' },
+    })
+    const repere = JSON.parse(String(creation.result?.content?.[0]?.text ?? '{}'))
+    j.cas('prémisse · le repère du cas suivant a bien été créé par le client MCP',
+      'un id entier', `id ${repere?.id} · isError ${creation.result?.isError}`,
+      Number.isInteger(repere?.id))
+    const captureRepere = await client.demander('resources/read',
+      { uri: `encre://capture/repere/${repere.id}` })
+    j.cas('une capture de repère se lit par son URI',
+      'mimeType image/png',
+      `mime ${captureRepere.result?.contents?.[0]?.mimeType} · ` +
+        `${String(captureRepere.result?.contents?.[0]?.blob ?? '').length} caractères`,
+      captureRepere.result?.contents?.[0]?.mimeType === 'image/png')
+
+    const uriFolle = await client.demander('resources/read', { uri: 'encre://capture/repere/999999' })
+    j.cas('un repère INEXISTANT rend une erreur lisible, pas un plantage',
+      'une erreur JSON-RPC ou un texte de refus, et le serveur vit',
+      JSON.stringify(uriFolle.error?.message ?? uriFolle.result?.contents?.[0]?.text ?? '').slice(0, 90),
+      uriFolle.error !== undefined ||
+        String(uriFolle.result?.contents?.[0]?.text ?? '').length > 0)
+    const uriInconnue = await client.demander('resources/read', { uri: 'encre://poisson' })
+    j.cas('une URI INCONNUE rend une erreur qui la NOMME, pas une ressource vide',
+      'une erreur JSON-RPC citant « encre://poisson »',
+      JSON.stringify(uriInconnue.error?.message ?? uriInconnue.result ?? '').slice(0, 90),
+      uriInconnue.error !== undefined && String(uriInconnue.error.message).includes('encre://poisson'))
+
+    const invites = await client.demander('prompts/list', {})
+    const noms = (invites.result?.prompts ?? []).map((p) => p.name).sort()
+    j.cas('les trois invites sont annoncées avec leurs arguments',
+      'critiquer, dessiner, tester', JSON.stringify(noms),
+      JSON.stringify(noms) === JSON.stringify(['critiquer', 'dessiner', 'tester']))
+
+    const dessiner = await client.demander('prompts/get', {
+      name: 'dessiner',
+      arguments: { repere: String(repere.id), demande: 'une maison simple, au trait' },
+    })
+    const messages = dessiner.result?.messages ?? []
+    const typesDuPremier = messages.flatMap((m) => [m.content?.type])
+    j.cas('l’invite « dessiner » porte la demande ET la capture du cadre',
+      'un contenu texte citant la demande, et un contenu image',
+      `types ${JSON.stringify(typesDuPremier)}`,
+      messages.some((m) => m.content?.type === 'text' && String(m.content.text).includes('une maison simple')) &&
+        messages.some((m) => m.content?.type === 'image'))
+    j.cas('l’invite « dessiner » impose la discipline brouillon → critique → validation',
+      'le texte cite brouillon.ouvrir et brouillon.valider',
+      String(messages.find((m) => m.content?.type === 'text')?.content?.text ?? '').includes('brouillon') ? 'oui' : 'non',
+      messages.some((m) => m.content?.type === 'text' &&
+        String(m.content.text).includes('brouillon.ouvrir') &&
+        String(m.content.text).includes('brouillon.valider')))
+    /**
+     * **UNE INVITE NE DESSINE PAS**, et c'est ce qui permet de la déclencher
+     * sans rien risquer. La preuve se prend sur le DOCUMENT, jamais sur le
+     * texte de l'invite (classe 6) : le nombre de traits doit être le même
+     * avant et après un `prompts/get`, qui vient pourtant d'appeler la façade.
+     */
+    const traitsApres = JSON.parse(String((await client.demander('resources/read',
+      { uri: 'encre://document' })).result?.contents?.[0]?.text ?? '{}'))?.nbTraits
+    const traitsAvant = JSON.parse(texteDoc || '{}')?.nbTraits
+    j.cas('aucune invite, aucune ressource n’a POSÉ d’encre — la preuve est sur le document',
+      'le même nombre de traits qu’avant les lectures',
+      `${traitsAvant} traits avant · ${traitsApres} après`,
+      Number.isInteger(traitsAvant) && traitsApres === traitsAvant)
+
+    const critiquer = await client.demander('prompts/get', {
+      name: 'critiquer', arguments: { repere: String(repere.id) },
+    })
+    j.cas('l’invite « critiquer » interdit explicitement de dessiner',
+      'un texte disant de ne rien dessiner · une image jointe',
+      `types ${JSON.stringify((critiquer.result?.messages ?? []).map((m) => m.content?.type))}`,
+      (critiquer.result?.messages ?? []).some((m) => m.content?.type === 'text' &&
+        String(m.content.text).includes('NE DESSINE RIEN')) &&
+        (critiquer.result?.messages ?? []).some((m) => m.content?.type === 'image'))
+
+    const testerSansArg = await client.demander('prompts/get', { name: 'tester', arguments: {} })
+    j.cas('une invite à qui il MANQUE un argument requis refuse en le nommant',
+      'erreur JSON-RPC citant « scenario »',
+      JSON.stringify(testerSansArg.error?.message ?? testerSansArg.result).slice(0, 90),
+      testerSansArg.error !== undefined && String(testerSansArg.error.message).includes('scenario'))
+
+    /**
+     * **UN `repere` QUI N'EST PAS UN ID NE DOIT JAMAIS DEVENIR `NaN`.**
+     *
+     * ⚠️ C'est la violation de la garde, et elle vaut d'être écrite en entier :
+     * `Number('Test')` rend `NaN`, l'invite dictait « Dessine dans le cadre du
+     * repère NaN » ET un `dessin.chemins` avec `cadre.id: NaN` — donc un ORDRE
+     * D'ÉCRITURE FAUX donné au modèle, par une invite dont le commentaire jure
+     * qu'elle ne mute rien. Pire, « Test » était l'exemple de `docs/mcp.md` :
+     * le premier geste du mode d'emploi produisait le défaut.
+     *
+     * L'oracle porte sur le TEXTE RENDU autant que sur l'erreur : un refus qui
+     * laisserait quand même passer un message contenant « NaN » n'aurait rien
+     * refusé.
+     */
+    for (const [etiquette, valeur] of [
+      ['un NOM de repère', 'Test'],
+      ['un id à moitié numérique', '12abc'],
+      ['un nombre à virgule', '1.5'],
+      ['un espace', ' '],
+    ]) {
+      const rendu = await client.demander('prompts/get', {
+        name: 'dessiner', arguments: { repere: valeur, demande: 'une maison simple, au trait' },
+      })
+      const tout = JSON.stringify(rendu.result ?? '')
+      j.cas(`l’invite « dessiner » REFUSE ${etiquette} au lieu de dicter « repère NaN »`,
+        'erreur JSON-RPC nommant « repere » · aucun « NaN » rendu au modèle',
+        `erreur ${JSON.stringify(rendu.error?.message ?? null)?.slice(0, 90)} · ` +
+          `« NaN » dans le rendu : ${tout.includes('NaN')}`,
+        rendu.error !== undefined && String(rendu.error.message).includes('repere') &&
+          !tout.includes('NaN'))
+    }
+    /**
+     * **UNE CHAÎNE BIEN FORMÉE PEUT DÉSIGNER UN NOMBRE IMPOSSIBLE.**
+     *
+     * ⚠️ C'est le même défaut que ci-dessus, une porte plus loin, et il a
+     * survécu au premier correctif : `/^\d+$/` accepte 400 chiffres, `Number()`
+     * en fait `Infinity`, et l'invite dictait « repère Infinity » avec un
+     * `dessin.chemins` à `cadre.id: Infinity`. Le contrôle de FORME ne suffit
+     * pas ; il faut juger la VALEUR. Et aucune façade ne rattrape ce cas : une
+     * invite n'appelle rien, elle DICTE un texte que le modèle exécutera.
+     */
+    const trop = await client.demander('prompts/get', {
+      name: 'dessiner', arguments: { repere: '9'.repeat(400), demande: 'une maison simple, au trait' },
+    })
+    const rendu400 = JSON.stringify(trop.result ?? '')
+    j.cas('l’invite « dessiner » REFUSE 400 chiffres au lieu de dicter « repère Infinity »',
+      'erreur JSON-RPC nommant « repere » · aucun « Infinity » rendu au modèle',
+      `erreur ${JSON.stringify(trop.error?.message ?? null)?.slice(0, 80)} · ` +
+        `« Infinity » dans le rendu : ${rendu400.includes('Infinity')}`,
+      trop.error !== undefined && String(trop.error.message).includes('repere') &&
+        !rendu400.includes('Infinity'))
+    /**
+     * ⚠️ **ET L'URI HÉRITE DE LA MÊME BORNE**, puisqu'elle lit le même juge.
+     * Sans quoi `encre://capture/repere/999…9` serait parti vers la façade avec
+     * un `cadre.id: Infinity` — refusé là-bas, mais pour une raison que le
+     * modèle aurait dû aller chercher au lieu de la lire tout de suite.
+     */
+    const uriTrop = await client.demander('resources/read',
+      { uri: `encre://capture/repere/${'9'.repeat(400)}` })
+    j.cas('… et l’URI de ressource refuse EXACTEMENT le même id hors bornes',
+      'erreur JSON-RPC « ressource inconnue » · aucun « Infinity » rendu',
+      `${JSON.stringify(uriTrop.error?.message ?? uriTrop.result ?? '').slice(0, 60)}…`,
+      uriTrop.error !== undefined && String(uriTrop.error.message).includes('ressource inconnue') &&
+        !JSON.stringify(uriTrop.result ?? '').includes('Infinity'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : une borne de valeur trop serrée refuserait des
+     * ids parfaitement ordinaires, et les deux cas ci-dessus resteraient verts
+     * pendant que l'invite serait morte. `"007"` — bien formé, avec des zéros de
+     * tête — et `"3"` DOIVENT passer tous les deux.
+     */
+    const ordinaires = []
+    for (const v of ['007', '3']) {
+      const r = await client.demander('prompts/get', {
+        name: 'dessiner', arguments: { repere: v, demande: 'une maison simple, au trait' },
+      })
+      ordinaires.push(`${v} → ${r.error === undefined ? 'passe' : `REFUSÉ (${r.error.message.slice(0, 40)})`}`)
+    }
+    j.cas('contre-preuve · « la borne de valeur refuse aussi les ids ordinaires » doit TOMBER',
+      '« 007 » ou « 3 » refusé alors que les deux désignent un entier sûr',
+      ordinaires.join(' · '),
+      ordinaires.some((t) => t.includes('REFUSÉ')), { contrePreuve: true })
+
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : un `prompts/get` qui refuserait
+     * TOUT `repere` rendrait les quatre cas ci-dessus verts en cassant l'invite
+     * — et le banc ne le verrait pas, puisqu'il ne demande qu'un refus. Un id
+     * bien formé DOIT passer, et il passe déjà plus haut ; on le redemande ici,
+     * collé aux refus, pour que la comparaison soit lisible d'un coup d'œil.
+     */
+    const idBienForme = await client.demander('prompts/get', {
+      name: 'dessiner', arguments: { repere: String(repere.id), demande: 'une maison simple, au trait' },
+    })
+    j.cas('contre-preuve · « l’invite refuse tout repere » doit TOMBER',
+      `un id bien formé (${repere.id}) est refusé lui aussi`,
+      `erreur ${JSON.stringify(idBienForme.error?.message ?? null)?.slice(0, 60)}`,
+      idBienForme.error !== undefined, { contrePreuve: true })
+    /**
+     * **ET LA MÊME RÈGLE VAUT POUR L'URI DE RESSOURCE**, qui la portait déjà :
+     * les deux définitions de « qu'est-ce qu'un id » doivent être la MÊME
+     * (leçon n°66). Si l'une acceptait `12abc` que l'autre refuse, le modèle
+     * apprendrait deux conventions pour une seule chose.
+     */
+    const uriPasUnId = await client.demander('resources/read', { uri: 'encre://capture/repere/12abc' })
+    j.cas('… et l’URI de ressource refuse EXACTEMENT le même id mal formé',
+      'erreur JSON-RPC « ressource inconnue » citant l’URI',
+      JSON.stringify(uriPasUnId.error?.message ?? uriPasUnId.result ?? '').slice(0, 90),
+      uriPasUnId.error !== undefined && String(uriPasUnId.error.message).includes('12abc'))
+
+    const inviteFolle = await client.demander('prompts/get', { name: 'peindre', arguments: {} })
+    j.cas('une invite inconnue rend une erreur MCP propre',
+      'erreur JSON-RPC', JSON.stringify(inviteFolle.error?.message ?? inviteFolle.result).slice(0, 80),
+      inviteFolle.error !== undefined)
+    const apresLInconnue = await client.demander('prompts/list', {})
+    j.cas('contre-preuve · « le serveur est mort sur l’invite inconnue » doit TOMBER',
+      'prompts/list ne répond plus',
+      `${apresLInconnue.result?.prompts?.length} invites`,
+      apresLInconnue.result?.prompts === undefined, { contrePreuve: true })
 
     /**
      * L'ARRÊT PROPRE, ET C'EST LE DERNIER CAS PARCE QU'IL TUE LE SUJET.

@@ -89,19 +89,38 @@ export function lireCache(racine, journal = () => {}) {
  * atomique sur le même système de fichiers : le lecteur voit l'ancien fichier ou
  * le nouveau, jamais un demi.
  *
+ * ⚠️ **ET L'ÉCHEC SE JOURNALISE, COMME LES REFUS DE LECTURE.** Le `catch` était
+ * VIDE, et le symptôme est exactement celui que la lecture a corrigé : sur un
+ * dossier en lecture seule ou un disque plein, Reda voit deux outils au lieu de
+ * quarante-huit à CHAQUE démarrage à froid, pour toujours, sans un mot sur
+ * `stderr`. Un refus muet n'est pas une protection, c'est une panne déguisée —
+ * et deux chemins vers le même fichier ne peuvent pas avoir deux règles.
+ *
+ * On journalise, et on continue : un cache qu'on ne peut pas écrire ne doit pas
+ * empêcher le serveur de servir. On perd la liste au prochain démarrage, rien
+ * de plus, et on sait désormais pourquoi.
+ *
  * @param {string} racine
  * @param {string} version
  * @param {Record<string, any>} schemas
+ * @param {(msg: string) => void} [journal]
  */
-export function ecrireCache(racine, version, schemas) {
+export function ecrireCache(racine, version, schemas, journal = () => {}) {
   const chemin = join(racine, FICHIER_CACHE)
   const provisoire = `${chemin}.tmp`
   try {
     writeFileSync(provisoire, `${JSON.stringify({ version, schemas }, null, 2)}\n`)
     renameSync(provisoire, chemin)
-  } catch {
-    // Un cache qu'on ne peut pas écrire (dossier en lecture seule, disque plein)
-    // ne doit pas empêcher le serveur de servir : on perd la liste au prochain
-    // démarrage, rien de plus.
+  } catch (e) {
+    /**
+     * ⚠️ **LES DEUX MEMBRES PASSENT PAR `pourLeJournal`, Y COMPRIS LE CHEMIN.**
+     * Le message d'erreur le portait déjà borné ; le chemin, lui, était
+     * interpolé NU — or il vient de `ENCRE_CACHE_DIR`, c'est-à-dire de
+     * l'environnement, la seule surface non validée de ce sous-projet. Un
+     * dossier de 3 000 caractères écrivait 3 164 caractères sur `stderr` à
+     * chaque appairage. Le fichier reste NOMMÉ, pour que la ligne soit
+     * actionnable : c'est celui-là qu'il faut débloquer.
+     */
+    journal(`cache de schémas non écrit (${pourLeJournal(chemin)}) : ${pourLeJournal(String(e))}`)
   }
 }
