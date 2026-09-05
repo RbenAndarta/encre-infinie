@@ -1,0 +1,516 @@
+<title>Pupitre Encre Infinie</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --fond:#F7F6FA; --papier:#FFFFFF; --encre:#1B1830; --encre2:#524E6B; --trait:#DDD9EA;
+  --accent:#4C3FA8; --accent-doux:#E9E5F8; --accent-vif:#3A2E8F;
+  --ok:#1F7A4D; --ok-doux:#DFF1E6; --ko:#B23A3A; --ko-doux:#F7E0E0; --revoir:#B8770A; --revoir-doux:#FBEED3;
+  --ombre:0 1px 2px rgba(27,24,48,.06),0 8px 24px -16px rgba(27,24,48,.25);
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --fond:#15131F; --papier:#1E1B2C; --encre:#ECEAF4; --encre2:#A9A4C4; --trait:#332E4A;
+    --accent:#A79BF0; --accent-doux:#2A2347; --accent-vif:#C4BBF7;
+    --ok:#6FD39A; --ok-doux:#1B3A2A; --ko:#F08A8A; --ko-doux:#442222; --revoir:#F1B85A; --revoir-doux:#3E2E12;
+    --ombre:0 1px 2px rgba(0,0,0,.4),0 8px 24px -16px rgba(0,0,0,.6);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --fond:#15131F; --papier:#1E1B2C; --encre:#ECEAF4; --encre2:#A9A4C4; --trait:#332E4A;
+  --accent:#A79BF0; --accent-doux:#2A2347; --accent-vif:#C4BBF7;
+  --ok:#6FD39A; --ok-doux:#1B3A2A; --ko:#F08A8A; --ko-doux:#442222; --revoir:#F1B85A; --revoir-doux:#3E2E12;
+  --ombre:0 1px 2px rgba(0,0,0,.4),0 8px 24px -16px rgba(0,0,0,.6);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--encre);font-family:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.5}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:.86em}
+code{background:var(--accent-doux);padding:.05em .35em;border-radius:4px}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent-vif);outline-offset:2px;border-radius:4px}
+button{font:inherit;color:inherit;cursor:pointer}
+textarea,input,select{font:inherit;color:var(--encre);background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:.45rem .6rem;width:100%}
+textarea{min-height:2.6rem;resize:vertical}
+h1,h2,h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;text-wrap:balance;margin:0}
+h1{font-size:2.1rem;line-height:1.1}
+h2{font-size:1.55rem;margin:0 0 .35rem}
+h3{font-size:1.2rem}
+.etiq{font-family:"IBM Plex Mono",monospace;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--encre2)}
+.tab-num{font-variant-numeric:tabular-nums}
+
+header{position:sticky;top:0;z-index:5;background:var(--fond);border-bottom:1px solid var(--trait)}
+.entete{max-width:1100px;margin:0 auto;padding:.9rem 1.2rem .5rem;display:flex;flex-wrap:wrap;gap:.6rem 1.4rem;align-items:flex-end;justify-content:space-between}
+.entete .sous{color:var(--encre2);font-size:.88rem}
+.sync{display:inline-flex;align-items:center;gap:.4rem;font-size:.8rem;color:var(--encre2)}
+.sync i{width:.55rem;height:.55rem;border-radius:50%;background:var(--revoir);display:inline-block}
+.sync.on i{background:var(--ok)}.sync.off i{background:var(--encre2)}
+.jauges{display:flex;gap:1.2rem;flex-wrap:wrap}
+.jauge{min-width:150px}
+.jauge .l{display:flex;justify-content:space-between;font-size:.78rem;color:var(--encre2);font-variant-numeric:tabular-nums}
+.jauge .b{height:6px;background:var(--trait);border-radius:3px;overflow:hidden;margin-top:.2rem}
+.jauge .b i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s ease}
+nav.onglets{max-width:1100px;margin:0 auto;padding:0 1.2rem;display:flex;gap:.2rem;overflow-x:auto}
+.onglet{background:none;border:0;border-bottom:2px solid transparent;padding:.55rem .7rem;color:var(--encre2);white-space:nowrap;display:flex;gap:.45rem;align-items:baseline}
+.onglet .n{font-family:"IBM Plex Mono",monospace;font-size:.72rem;font-variant-numeric:tabular-nums}
+.onglet[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent);font-weight:500}
+
+main{max-width:1100px;margin:0 auto;padding:1.4rem 1.2rem 5rem}
+section[hidden]{display:none}
+.intro{max-width:68ch;color:var(--encre2);margin-bottom:1.2rem}
+.intro strong{color:var(--encre)}
+.encart{border-left:3px solid var(--accent);background:var(--accent-doux);padding:.8rem 1rem;border-radius:0 8px 8px 0;margin:1rem 0;max-width:80ch}
+.encart.ko{border-left-color:var(--ko);background:var(--ko-doux)}
+ol.pas{padding-left:1.3rem;max-width:72ch}
+ol.pas li{margin:.45rem 0}
+.barre{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.6rem 0 1rem}
+.bt{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:.4rem .75rem;font-size:.88rem}
+.bt:hover{border-color:var(--accent)}
+.bt.plein{background:var(--accent);border-color:var(--accent);color:#fff}
+.bt[aria-pressed="true"]{background:var(--accent-doux);border-color:var(--accent);color:var(--accent)}
+
+/* tableau de bord */
+.grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.8rem;margin:1rem 0}
+.tuile{background:var(--papier);border:1px solid var(--trait);border-radius:10px;padding:.9rem 1rem;box-shadow:var(--ombre)}
+.tuile .v{font-family:"Instrument Serif",Georgia,serif;font-size:1.9rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.tuile .l{color:var(--encre2);font-size:.85rem}
+.tuile .n{color:var(--encre2);font-size:.78rem;margin-top:.3rem}
+.tuile.attention{border-left:4px solid var(--revoir)}
+.tuile.ok{border-left:4px solid var(--ok)}
+.chantier{display:grid;grid-template-columns:7.5rem 1fr;gap:.3rem 1rem;padding:.75rem 0;border-bottom:1px solid var(--trait)}
+.pill{display:inline-block;font-size:.72rem;letter-spacing:.05em;text-transform:uppercase;padding:.15em .55em;border-radius:999px;border:1px solid var(--trait)}
+.pill.clos{color:var(--ok);border-color:var(--ok);background:var(--ok-doux)}
+.pill.en{color:var(--revoir);border-color:var(--revoir);background:var(--revoir-doux)}
+.pill.parque{color:var(--encre2)}
+.chantier .d{color:var(--encre2);font-size:.9rem}
+.chantier .a{font-size:.85rem}
+.chantier .a b{color:var(--accent);font-weight:500}
+.deux{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem}
+@media (max-width:760px){.deux{grid-template-columns:1fr}}
+ul.simple{padding-left:1.1rem;margin:.3rem 0}
+ul.simple li{margin:.25rem 0}
+
+/* gestes */
+.bloc{margin:1.6rem 0 .4rem;display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap}
+.bloc .duree{color:var(--encre2);font-size:.85rem}
+.bloc .pourquoi{flex-basis:100%;color:var(--encre2);max-width:72ch;margin-top:-.2rem}
+.geste{background:var(--papier);border:1px solid var(--trait);border-radius:10px;padding:.9rem 1rem;margin:.6rem 0;box-shadow:var(--ombre);display:grid;grid-template-columns:1fr auto;gap:.5rem 1rem}
+.geste.fait{opacity:.75}
+.geste.ok{border-left:4px solid var(--ok)}
+.geste.ko{border-left:4px solid var(--ko)}
+.geste.revoir{border-left:4px solid var(--revoir)}
+.tete{display:flex;gap:.6rem;align-items:baseline;flex-wrap:wrap}
+.id{font-family:"IBM Plex Mono",monospace;font-size:.78rem;color:var(--accent);background:var(--accent-doux);padding:.1em .45em;border-radius:4px}
+.titre{font-weight:600}
+.bloquant{font-size:.72rem;color:var(--ko);border:1px solid var(--ko);border-radius:4px;padding:0 .35em;letter-spacing:.04em;text-transform:uppercase}
+.fiche{display:grid;grid-template-columns:6.5rem 1fr;gap:.25rem .8rem;margin:.4rem 0;font-size:.93rem}
+.fiche dt{color:var(--encre2);font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;padding-top:.15rem}
+.fiche dd{margin:0}
+.fiche dd.attendu{font-weight:500}
+.renvoi{color:var(--encre2);font-size:.8rem}
+.verdict{display:flex;flex-direction:column;gap:.35rem;align-self:start;min-width:8.5rem}
+.verdict .bt{width:100%;text-align:left}
+.verdict .bt.ok[aria-pressed="true"]{background:var(--ok-doux);border-color:var(--ok);color:var(--ok)}
+.verdict .bt.ko[aria-pressed="true"]{background:var(--ko-doux);border-color:var(--ko);color:var(--ko)}
+.verdict .bt.revoir[aria-pressed="true"]{background:var(--revoir-doux);border-color:var(--revoir);color:var(--revoir)}
+.geste textarea,.arb textarea,.apres textarea{grid-column:1/-1;margin-top:.2rem}
+
+/* arbitrages */
+.theme{margin:1.6rem 0 .3rem}
+.arb{background:var(--papier);border:1px solid var(--trait);border-radius:10px;padding:.9rem 1rem;margin:.6rem 0;box-shadow:var(--ombre);display:grid;gap:.4rem}
+.arb.tranche{border-left:4px solid var(--accent)}
+.prio{font-size:.72rem;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:0 .35em;letter-spacing:.04em;text-transform:uppercase}
+.question{font-weight:500}
+.options{display:flex;flex-wrap:wrap;gap:.4rem}
+.options label{display:flex;gap:.35rem;align-items:center;border:1px solid var(--trait);border-radius:6px;padding:.3rem .6rem;background:var(--papier);font-size:.9rem;cursor:pointer}
+.options label:has(input:checked){border-color:var(--accent);background:var(--accent-doux);color:var(--accent)}
+.options input{width:auto;margin:0}
+
+/* réserves + après */
+.res{display:grid;grid-template-columns:7rem 1fr;gap:.3rem 1rem;padding:.6rem 0;border-bottom:1px solid var(--trait)}
+.res .g{font-size:.75rem;letter-spacing:.05em;text-transform:uppercase;padding-top:.2rem}
+.res .g.sécurité{color:var(--ko)}.res .g.robustesse{color:var(--revoir)}.res .g.cosmétique{color:var(--encre2)}
+.apres{background:var(--papier);border:1px solid var(--trait);border-radius:10px;padding:.9rem 1rem;margin:.6rem 0;display:grid;grid-template-columns:1fr auto;gap:.4rem 1rem;box-shadow:var(--ombre)}
+.apres .p{color:var(--encre2);font-size:.9rem}
+.apres .src{color:var(--encre2);font-size:.78rem}
+
+/* ajouts */
+.form{background:var(--papier);border:1px solid var(--trait);border-radius:10px;padding:1rem;display:grid;gap:.6rem;grid-template-columns:1fr 1fr;box-shadow:var(--ombre)}
+.form .large{grid-column:1/-1}
+.ajout{background:var(--papier);border:1px solid var(--trait);border-radius:10px;padding:.8rem 1rem;margin:.6rem 0;display:grid;gap:.4rem;grid-template-columns:1fr auto}
+.ajout .type{font-size:.72rem;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+.ajout .detail{grid-column:1/-1;white-space:pre-wrap}
+.ajout.traite{opacity:.6}
+.vide{color:var(--encre2);font-style:italic}
+
+pre.cr{background:var(--papier);border:1px solid var(--trait);border-radius:10px;padding:1rem;white-space:pre-wrap;font-size:.84rem;line-height:1.45;max-height:60vh;overflow:auto}
+.toast{position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%);background:var(--encre);color:var(--fond);padding:.5rem .9rem;border-radius:8px;font-size:.9rem;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media (max-width:640px){.geste,.apres{grid-template-columns:1fr}.verdict{flex-direction:row}.fiche{grid-template-columns:1fr}.form{grid-template-columns:1fr}.chantier{grid-template-columns:1fr}}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+
+<header>
+  <div class="entete">
+    <div>
+      <div class="etiq">Encre Infinie · tableau de bord</div>
+      <h1>Pupitre Encre Infinie</h1>
+      <div class="sous" id="sous"></div>
+    </div>
+    <div style="display:grid;gap:.5rem;justify-items:end">
+      <span class="sync off" id="sync"><i></i><span>connexion…</span></span>
+      <div class="jauges" id="jauges"></div>
+    </div>
+  </div>
+  <nav class="onglets" role="tablist" id="onglets"></nav>
+</header>
+
+<main>
+  <section id="s-suivi" role="tabpanel">
+    <h2>Où en est le projet, et qui attend qui</h2>
+    <div class="grille" id="tuiles"></div>
+    <div class="deux">
+      <div>
+        <h3>Les chantiers</h3>
+        <div id="chantiers"></div>
+      </div>
+      <div>
+        <h3>Les chiffres qui comptent</h3>
+        <div id="chiffres"></div>
+        <h3 style="margin-top:1.2rem">Ce qui m'attend, moi</h3>
+        <p class="intro" style="margin:.3rem 0">Tout ce que tu marques KO, à revoir, chaque arbitrage tranché et chaque ajout arrive chez moi directement : pas besoin de me le recopier. Je les traite tranche par tranche, dans l'ordre : bloquants, puis KO, puis arbitrages prioritaires, puis le reste.</p>
+        <div id="pour-moi"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="s-preparer" role="tabpanel" hidden>
+    <h2>Ce que tu dois faire, précisément</h2>
+    <p class="intro">Tout ce qui a été construit depuis le 2 septembre attend <strong>ton ressenti</strong>, pas une CI verte. Ce pupitre est ton carnet : tu coches, tu commentes, et je lis tes réponses de mon côté. Tu peux fermer et revenir, rien ne se perd.</p>
+    <ol class="pas">
+      <li><strong>Prépare</strong> la machine avec la liste ci-dessous. Cinq minutes.</li>
+      <li><strong>Teste</strong> les gestes de l'onglet « Tester », dans l'ordre : le bloc A d'abord, c'est le seul bloquant. Pour chaque geste : où c'est, ce que tu fais, ce que tu dois voir, comment tu en sors. Tu réponds <em>OK</em>, <em>KO</em> ou <em>À revoir</em>, et tu écris ce que tu as senti si ça diffère de l'attendu.</li>
+      <li><strong>Tranche</strong> les arbitrages de l'onglet « Trancher » : des choix que je n'ai pas voulu prendre à ta place. Les trois marqués « prioritaire » commandent une tranche entière.</li>
+      <li><strong>Lis</strong> les réserves ouvertes : rien à faire, c'est pour que tu saches ce qui n'est pas parfait et pourquoi.</li>
+      <li><strong>Priorise</strong> dans « La suite » ce qu'on attaque après le gate, et <strong>ajoute</strong> dans « Mes ajouts » tout ce que tu veux qu'on corrige ou construise et que le gate ne mentionne pas.</li>
+      <li><strong>Dis-moi</strong> simplement « j'ai fini » ou « regarde le pupitre » : je lis tout de mon côté. Le compte-rendu copiable reste là en secours.</li>
+    </ol>
+    <div class="encart ko"><strong>Trois règles.</strong> Un onglet neuf sur <code>localhost:5173</code> prend la main sur ton document : referme-le dès que le geste est fini. Les bancs jouent sur 5174, ne t'en sers pas pour juger. Rien n'est mergé sur <code>main</code> tant que tu n'as pas dit « c'est bon ».</div>
+    <h3 style="margin-top:1.4rem">Préparation</h3>
+    <div id="prealables"></div>
+  </section>
+
+  <section id="s-tester" role="tabpanel" hidden>
+    <h2>Tester</h2>
+    <p class="intro">Quatre blocs, dans l'ordre. Le bloc A est le seul bloquant : si l'application sans <code>?pont=1</code> n'est pas exactement comme avant, on arrête là. Un geste = un verdict. Le commentaire est libre, mets-y tes mots, pas les miens.</p>
+    <div class="barre">
+      <button class="bt" id="f-reste" aria-pressed="false">Ne montrer que ce qui reste à faire</button>
+      <span class="etiq tab-num" id="compte-gestes"></span>
+    </div>
+    <div id="gestes"></div>
+  </section>
+
+  <section id="s-trancher" role="tabpanel" hidden>
+    <h2>Trancher</h2>
+    <p class="intro">Chaque arbitrage dit le geste qui le fait sentir, la question, et ce que le code fait aujourd'hui. Choisis une option ou écris la tienne. Sans réponse, le code reste tel quel.</p>
+    <div class="barre">
+      <button class="bt" id="f-prio" aria-pressed="false">Ne montrer que les prioritaires</button>
+      <span class="etiq tab-num" id="compte-arb"></span>
+    </div>
+    <div id="arbitrages"></div>
+  </section>
+
+  <section id="s-reserves" role="tabpanel" hidden>
+    <h2>Réserves ouvertes</h2>
+    <p class="intro">Ce qui est connu, mesuré, et volontairement laissé tel quel jusqu'à ton retour. Rien à cocher : lis, et si l'une d'elles te gêne, dis-le dans « Mes ajouts ».</p>
+    <div id="reserves"></div>
+  </section>
+
+  <section id="s-apres" role="tabpanel" hidden>
+    <h2>La suite, à prioriser</h2>
+    <p class="intro">Ce qui est parqué, différé ou recommandé pour après le gate. Donne une priorité à chacun : je commence par tes « d'abord ».</p>
+    <div id="apres"></div>
+  </section>
+
+  <section id="s-ajouts" role="tabpanel" hidden>
+    <h2>Mes ajouts</h2>
+    <p class="intro">Tout ce que tu veux qu'on ajoute ou corrige et que le gate ne mentionne pas. Une entrée = une future tranche. Sois concret : où, quoi, ce que tu attends. Quand j'en ai traité un, je le marque ici.</p>
+    <form class="form" id="form-ajout">
+      <label>Titre court<input name="titre" required placeholder="ex. la gomme devrait…"></label>
+      <label>Type<select name="type"><option>Correction</option><option>Ajout</option><option>Question</option><option>Idée pour plus tard</option></select></label>
+      <label class="large">Détail (où, quoi, ce que tu attends)<textarea name="detail" rows="3"></textarea></label>
+      <div class="large"><button class="bt plein" type="submit">Ajouter à la liste</button></div>
+    </form>
+    <div id="ajouts"></div>
+  </section>
+
+  <section id="s-cr" role="tabpanel" hidden>
+    <h2>Compte-rendu</h2>
+    <p class="intro">Généré à partir de tes réponses. Normalement tu n'en as pas besoin : je lis le pupitre directement. Garde-le en secours si la connexion est coupée (le point en haut à droite le dit).</p>
+    <div class="barre">
+      <button class="bt plein" id="copier">Copier le compte-rendu</button>
+      <button class="bt" id="effacer">Effacer mes réponses locales</button>
+    </div>
+    <pre class="cr" id="cr"></pre>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const PROJET = {
+  nom: "Encre Infinie",
+  branche: "vague10-theme",
+  main: "799d752",
+  code: "1e991a5",
+  docs: "c1bacbd",
+  date: "2026-09-05",
+  chantiers: [
+    { id:"api", nom:"Sous-projet 1 · API interne v2", etat:"clos", commit:"4683067", quand:"04/09 13:15", detail:"10 tâches, façade `window.encre` : 46 commandes, schémas, cadre mille, objets nommés, encre vivante, style, vision. banc:api 281/0 + 24/0.", attend:"ton gate (bloc B)" },
+    { id:"tas2", nom:"Tas 2 · UX des outils", etat:"clos", commit:"33c308a", quand:"05/09 02:30", detail:"12 tranches (zones nommées, mode ligne, réglages de sélection, ⇧/⌥…), revue finale de branche, corpus de 57 bancs rejoué sur worktree isolé (54 verts, 2 préexistants attestés).", attend:"ton gate (bloc C) + 3 arbitrages prioritaires" },
+    { id:"mcp", nom:"Sous-projet 3 · MCP (la porte IA)", etat:"clos", commit:"1e991a5", quand:"05/09 12:15", detail:"5 tranches + vague finale : pont Node, pont dans l'app + badge « agent connecté », serveur MCP stdio aux 46 outils dérivés, image au modèle + cache, 7 ressources, 3 invites, docs/mcp.md. banc:mcp 89/0/25 · 42/0/13 · 118/0/29.", attend:"ton gate (bloc D)" },
+    { id:"gate", nom:"Gate manuel de Reda", etat:"en cours", commit:"", quand:"maintenant", detail:"37 gestes, 42 arbitrages, `docs/dossier-de-gate-ia.md`. Rien n'est mergé sur `main` avant ton « c'est bon ».", attend:"toi" },
+    { id:"agent", nom:"Agent intégré (IA par clé API + relais)", etat:"parqué", commit:"", quand:"décision Reda 03/09", detail:"Parqué en fin de projet : la seule porte IA est le MCP avec ton abonnement Claude.", attend:"une décision, après le gate" },
+  ],
+  chiffres: [
+    { l:"gzip du chunk principal", v:"366,31 ko", n:"plafond MCP 367,79 · référence API 355,68" },
+    { l:"chunk du pont (seulement avec ?pont=1)", v:"1,70 ko", n:"7 marqueurs du pont à zéro dans le principal" },
+    { l:"commandes de la façade", v:"46", n:"toutes dérivées en outils MCP, aucune liste en dur" },
+    { l:"bancs MCP", v:"249 OK · 0 KO", n:"67 contre-preuves qui sabotent l'instrument" },
+    { l:"bancs API", v:"305 OK · 0 KO", n:"108 contre-preuves" },
+    { l:"leçons au registre", v:"149", n:"148-149 ajoutées ce matin" },
+  ],
+  apres: [
+    { id:"decoupe-mcp", titre:"Découper serveur/mcp.js (917 lignes) en config / masque / schemas-connus", pourquoi:"Recommandation de la revue finale, différée pour ne pas casser la correspondance code ↔ preuves avant ton gate. ~480 lignes restantes.", cout:"1 tranche, sans réécriture", source:"dossier § 5" },
+    { id:"sock-onglet", titre:"Durcissement `sock === onglet` du pont", pourquoi:"Réserve de sécurité connue : ne mord pas tant que « Couper » exige un rechargement. Devient obligatoire si tu tranches le § 2.8.5 autrement.", cout:"≤ 10 lignes + banc", source:"dossier § 5 (M6)" },
+    { id:"tas3", titre:"Tas 3 · sélections : nom de zone « Zone N » déjà pris → premier nom libre", pourquoi:"Résidu parqué du tas 2, première tranche qui touchera selections.ts.", cout:"petite", source:"registre tas 2" },
+    { id:"cutter", titre:"Trio cutter + lasso + sélection (branche outil-cutter, 6 commits non mergés)", pourquoi:"Ses 3 défauts sont corrigés et mesurés ; parqué en fin de projet (cap 28/07).", cout:"1 vague", source:"mémoire encre-cap-apres-cutter" },
+    { id:"dezoom", titre:"Ressenti du dézoom profond multi-calques (coût composite)", pourquoi:"Backlog V2 avec ton accord : passe allégée quand rien ne change, MSAA adaptatif.", cout:"chantier moteur", source:"CLAUDE.md § backlog V2" },
+    { id:"icones", titre:"Passe d'icônes dédiée (44 glyphes du livrable claude.ai)", pourquoi:"En suspens depuis la vague 10, attend ta liste de reprise.", cout:"1 vague design", source:"mémoire encre-vague5-complete" },
+    { id:"agent-integre", titre:"Agent intégré par clé API + relais", pourquoi:"Parqué le 03/09 : le MCP suffit tant que tu dessines avec ton abonnement.", cout:"sous-projet 2 entier", source:"cap 2026-09-02" },
+    { id:"forensique", titre:"Récupération forensique du trait perdu (sauvegarde LevelDB du 18/07)", pourquoi:"Backlog V2.", cout:"inconnu", source:"CLAUDE.md § backlog V2" },
+  ],
+};
+
+const DONNEES = {"meta":{"head":"c1bacbd","code":"1e991a5","date":"2026-09-05","dureeMin":120},"prealables":[{"id":"P1","texte":"Lance le serveur de développement. Il sert ton canevas sur http://localhost:5173/ — c'est là que tout se joue.","commande":"npm run dev"},{"id":"P2","texte":"Ne joue RIEN sur 5174 : c'est le port des bancs. Et si tu lances un banc, passe toujours ENCRE_URL sur 5174, sinon il écrit dans ton document.","commande":"ENCRE_URL=http://localhost:5174 npm run banc:api"},{"id":"P3","texte":"Prépare un document d'essai dans la Galerie. Les gestes C.7 et C.8 suppriment un document : ne les joue pas sur ton travail.","commande":null},{"id":"P4","texte":"Referme tout onglet neuf ouvert sur 5173 dès que tu as fini : un onglet neuf prend le verrou d'écriture du document.","commande":null},{"id":"P5","texte":"Installe les dépendances du serveur MCP. Elles sont séparées de celles de l'application.","commande":"npm --prefix serveur install"},{"id":"P6","texte":"Ouvre Claude Code à la racine du dépôt. Le fichier .mcp.json y déclare déjà le serveur « encre » : Claude Code propose de l'approuver.","commande":"cat .mcp.json"},{"id":"P7","texte":"Vérifie que le serveur est branché avant de commencer le bloc D.","commande":"/mcp"},{"id":"P8","texte":"Si tu préfères l'ajouter à la main plutôt que par le fichier du dépôt.","commande":"claude mcp add encre -- node serveur/mcp.js"},{"id":"P9","texte":"Branche ta tablette Wacom si tu veux juger la pression et le tap sous ⇧ (gestes C.11 et C.12).","commande":null},{"id":"P10","texte":"Garde ⌘Z sous la main pendant tout le bloc B : ces commandes écrivent dans ton vrai document.","commande":null},{"id":"P11","texte":"Note tes constats dans docs/gate-manuel-constats.md. Il va jusqu'au n°33 : les tiens commencent au n°34.","commande":null}],"blocs":[{"id":"A","titre":"Le neutre","duree":"~10 min","pourquoi":"Tout ce chantier tient sur une promesse : l'application sans ?pont=1 doit être exactement celle d'avant. Si elle ne l'est pas, rien d'autre n'a de valeur.","gestes":[{"id":"A.1","titre":"Dessine deux minutes, sans rien ouvrir","ou":"http://localhost:5173/ sans aucun paramètre d'URL","faire":"Trait, pression, départ lent, zoom, pan, undo, calques. Puis 50 traits rapides d'affilée.","attendu":"La pointe est comme avant, et rien de neuf n'est visible : pas de badge, pas de bouton, pas de pastille.","sortie":"Rien à éteindre. Annule tes traits d'essai par ⌘Z en sortant.","bloquant":true,"renvoi":"dossier § 1.0"},{"id":"A.2","titre":"Rien dans l'onglet Réseau","ou":"Devtools, onglet Réseau, sur la même adresse sans paramètre","faire":"Ouvre les devtools, va dans Réseau, recharge la page.","attendu":"Aucune requête vers un morceau nommé « pont ». Le chunk du pont pèse 1,71 ko gzip et ne se charge que sous ?pont=1.","sortie":"Ferme les devtools.","bloquant":true,"renvoi":"dossier § 1.0 et § 3.1"}]},{"id":"B","titre":"La façade par la console","duree":"~20 min","pourquoi":"window.encre est le socle commun des trois sous-projets : 46 commandes typées, et c'est aussi ton outil de test en développement.","gestes":[{"id":"B.1","titre":"Elle se décrit","ou":"Console des devtools, sur ton onglet ordinaire","faire":"Tape `encre.version`, puis `await encre.appeler('api.aide', { commande: 'dessin.chemins' })`.","attendu":"Une description en français lisible. C'est exactement ce texte que Claude lira comme description d'outil au bloc D.","sortie":"Rien n'est écrit dans le document. Ferme la console.","bloquant":false,"renvoi":"dossier § 1.1"},{"id":"B.2","titre":"Le cadre « mille », et une maison en quatre chemins","ou":"Console des devtools","faire":"Crée un repère, fixe-le comme cadre de session, définis un preset de style, puis pose quatre chemins SVG d'un coup avec `dessin.chemins`. Le geste complet est dans docs/api.md.","attendu":"La maison apparaît à l'échelle du cadre, pas à celle du monde. 1000 unités = la largeur du cadre. Un ⌘Z par appel, pas un par chemin.","sortie":"⌘Z retire l'appel entier.","bloquant":false,"renvoi":"dossier § 1.1 ; docs/api.md § 2"},{"id":"B.3","titre":"Elle regarde ce qu'elle a fait","ou":"Console des devtools","faire":"Appelle `vision.capturer` avec `annoter: { grille: 100, graduations: true, objets: true }`, puis colle l'image rendue dans un onglet neuf.","attendu":"Grille, graduations et noms d'objets dessinés SUR l'image, jamais dans ton document. La vraie question : est-ce lisible ? C'est ce que le modèle verra.","sortie":"Rien à éteindre, la capture n'écrit rien.","bloquant":false,"renvoi":"dossier § 1.1 ; arbitrage 2.7.1"},{"id":"B.4","titre":"Le rythme vivant, et la main qui gagne","ou":"Console des devtools","faire":"Passe en `session.rythme` vivant à vitesse 900, pose un chemin, regarde-le se dessiner. Recommence et pose ta pointe au milieu.","attendu":"Le trait se dessine sous tes yeux et emprunte le ruban de la main : regarde son fondu, sa matière, son grain. Quand tu poses la pointe, il s'arrête et DISPARAÎT.","sortie":"Bouton « Couper » sur le badge de pilotage, ou repasse en rythme `instant`.","bloquant":false,"renvoi":"dossier § 1.1 ; arbitrages 2.6.1 à 2.6.4"},{"id":"B.5","titre":"Le brouillon, un seul ⌘Z","ou":"Console des devtools","faire":"`brouillon.ouvrir`, dessine, puis `brouillon.valider`.","attendu":"Un calque « Brouillon IA » naît au-dessus, devient actif, puis disparaît à la validation. Un seul ⌘Z retire tout le dessin.","sortie":"`brouillon.rejeter` annule tout sans rien laisser. Attention : un rechargement pendant qu'un brouillon est ouvert laisse son calque dans le document.","bloquant":false,"renvoi":"dossier § 1.1 ; docs/api.md § 7"}]},{"id":"C","titre":"L'UX des outils, douze tranches","duree":"~45 min","pourquoi":"Douze tranches qui touchent tes doigts : ⇧, ⌥, Échap, la gomme, le panneau Calques. Ce sont elles qui ont le plus de chances de te déplaire.","gestes":[{"id":"C.1","titre":"Les crans de 15° sur la forme cristallisée","ou":"Canevas, outil pinceau. Modificateur ⇧","faire":"Trace une ligne, maintiens jusqu'à la cristallisation, puis tourne-la en tenant ⇧. Refais-le sur un polygone et sur une ellipse cristallisés.","attendu":"Sur une ligne : elle s'accroche par crans de 15°. Sur un polygone ou une ellipse : rotation libre avec aimant, pas de crans.","sortie":"Relâche ⇧ ET bouge la pointe. ⇧ relâché sur une pointe immobile pose le trait CRANTÉ.","bloquant":false,"renvoi":"dossier § 1.2 (T1) ; arbitrages 2.1.1 et 2.1.2"},{"id":"C.2","titre":"⌥ contraint le cercle et le carré","ou":"Canevas. Modificateurs ⌥ et ⇧ pendant l'édition d'une forme cristallisée","faire":"Cristallise une ellipse, tiens ⌥ pendant que tu la redimensionnes. Recommence en pressant ⇧ d'abord, ⌥ ensuite, et regarde le moment du relâché.","attendu":"Sous ⌥ elle devient un cercle. Dans l'ordre ⇧ puis ⌥, l'ovale devient cercle D'UN COUP au relâché de ⇧ : un saut mesuré à 45 px sur un ovale de 200 × 110.","sortie":"Relâche ⌥ : la forme reprend sa liberté. Échap annule la forme en cours.","bloquant":false,"renvoi":"dossier § 1.2 (T2) ; arbitrages 2.1.3 à 2.1.5"},{"id":"C.3","titre":"Le texte annonce son contour pendant qu'on tape","ou":"Outil Texte, sa note de panneau et son toast de pose","faire":"Prends l'outil Texte et tape une ligne.","attendu":"La note dit « Posé en CONTOURS » en tête, et le toast le redit à la pose. Les lettres sont creuses : c'est voulu, c'est l'attribut Outline.","sortie":"Échap annule la composition. Attention : toucher le canvas referme le popover SANS annuler ni poser — le texte tapé reste en mémoire, invisible.","bloquant":false,"renvoi":"dossier § 1.2 (T3) ; arbitrages 2.4.1 et 2.5.2"},{"id":"C.4","titre":"L'indicateur de cristallisation, et le rappel de sa sortie","ou":"Pastille en haut au centre de l'écran","faire":"Trace une forme et maintiens jusqu'à la cristallisation. Puis passe en plein écran par ⇧F et refais-le.","attendu":"Une pastille apparaît avec « Échap pour annuler le trait ». Sa place et son mot sont à juger. En plein écran, Échap pendant un trait ordinaire annule le TRAIT, pas le mode.","sortie":"Échap annule le trait. Pour sortir du plein écran : ⇧F, ou le bouton de sortie qui reste visible.","bloquant":false,"renvoi":"dossier § 1.2 (T4) ; arbitrages 2.2.4 et 2.2.5"},{"id":"C.5","titre":"Les seuils de QuickShape sont réglables","ou":"Panneau Préférences, section QuickShape : trois réglages","faire":"Change le délai (1 000 ms par défaut), la tolérance d'immobilité (3 px écran), et la bascule actif/inactif. Descends le délai à 400 ms et dessine.","attendu":"Les réglages mordent sur les traits SUIVANTS, jamais sur le trait en cours. À 400 ms, est-ce que ça se sent mieux que la seconde que tu avais tranchée le 2026-08-19 ?","sortie":"Remets les valeurs par défaut dans le même panneau. Attention : le bouton « Valeurs d'usine » ne réapplique ni thème ni barre (bug préexistant).","bloquant":false,"renvoi":"dossier § 1.2 (T5) ; arbitrages 2.9.1 et 2.9.2"},{"id":"C.6","titre":"La gomme par niveau de zoom","ou":"Popover de la gomme, bouton « Cette échelle », visible sous « Trait » seulement","faire":"Pose trois familles de traits à trois zooms très différents dans le même document. Prends la gomme au TRAIT, ouvre son popover, allume « Cette échelle », puis passe la gomme.","attendu":"Elle ne mord que les traits de l'échelle courante. La fenêtre vaut trois octaves : entre huit fois plus fin et huit fois plus gros.","sortie":"Rééteins le bouton dans le même popover. Il disparaît si tu repasses à la gomme au passage (pixel), qui n'est pas filtrée.","bloquant":false,"renvoi":"dossier § 1.2 (T6) ; arbitrage 2.4.2"},{"id":"C.7","titre":"La suppression d'un document en prend une copie","ou":"Galerie, bouton de suppression d'un document","faire":"Sur un document d'ESSAI, pas ton travail : supprime-le depuis la Galerie.","attendu":"Un toast nomme la copie de secours prise avant la suppression. Elle survit à la fermeture de la session. Regarde aussi le temps que ça prend sur un gros document : ça n'a jamais été mesuré.","sortie":"La copie se jette depuis la ligne « Copie de secours » (geste C.8).","bloquant":false,"renvoi":"dossier § 1.2 (T7) ; arbitrage 2.10.1"},{"id":"C.8","titre":"La copie de secours a une sortie","ou":"Galerie, ligne « Copie de secours »","faire":"Regarde la ligne créée par C.7, dans les DEUX thèmes, et avec une vingtaine de documents dans la liste. Essaie « Restaurer dans un nouveau document », puis « Jeter ».","attendu":"La ligne est lisible et ses deux boutons évidents. « Jeter » demande une confirmation en deux temps. La date est absolue, pas relative.","sortie":"« Jeter » retire la copie définitivement. « Restaurer » n'ouvre PAS le document restauré : il crée une carte de plus.","bloquant":false,"renvoi":"dossier § 1.2 (T8) ; arbitrages 2.4.6 et 2.10.2"},{"id":"C.9","titre":"« Sélectionner le contenu » depuis le panneau Calques","ou":"Panneau Calques, menu d'un calque, entre « Solo » et « Vider le calque »","faire":"Ouvre le menu d'un calque et lance « Sélectionner le contenu ». Puis ouvre le menu d'un calque situé tout en bas de l'écran.","attendu":"Le contenu est sélectionné et le calque devient actif. Le menu du bas d'écran est ENTIÈREMENT visible (il débordait de 124 px sur 800).","sortie":"Échap désélectionne. Attention : sur un calque dont tous les traits sont verrouillés à l'objet, le message dit « Ce calque est vide » et il ment.","bloquant":false,"renvoi":"dossier § 1.2 (T9) ; arbitrage 2.4.4"},{"id":"C.10","titre":"Les sélections nommées","ou":"Barre de sélection, bouton « Plus ⋯ »","faire":"Fais une sélection au lasso, enregistre la zone sous un nom depuis « Plus ⋯ ». Désélectionne, puis rappelle-la depuis le même menu.","attendu":"Elle revient exactement. Le bouton « Plus » reste seul et atteignable même sans sélection, dès qu'une zone existe.","sortie":"Supprime la zone depuis le même menu, en deux temps armés. Attention : un rebasage d'origine tue TOUTES tes zones d'un coup.","bloquant":false,"renvoi":"dossier § 1.2 (T10) ; arbitrages 2.3.1 et 2.4.3"},{"id":"C.11","titre":"⇧ tenu au posé : ce trait-là est une ligne","ou":"Canevas, modificateur ⇧ tenu AVANT de poser la pointe","faire":"Tiens ⇧ avant de poser, puis trace. Relâche ⇧ en cours de trait. Recommence en pressant ⇧ APRÈS le posé. Puis tape sans glisser sous ⇧.","attendu":"Ligne droite à la pression du posé, la pression ne varie pas sur sa longueur. ⇧ relâché en cours : ça reste une ligne. ⇧ après le posé : rien ne change. Un tap sous ⇧ pose un point accroché.","sortie":"Relâche ⇧ avant de poser la pointe suivante : le trait redevient ordinaire.","bloquant":false,"renvoi":"dossier § 1.2 (T11) ; arbitrages 2.1.1 et 2.1.6"},{"id":"C.12","titre":"Le mode ligne persistant","ou":"Bouton de mode ligne dans la barre latérale, ou touche A","faire":"Allume le mode par le bouton ou par la touche A, dessine plusieurs traits. Puis survole le bouton allumé à la souris. Puis, mode allumé ET une sélection active, presse Échap une seule fois.","attendu":"Tous les traits suivants sont des lignes. Trois choses à juger : le survol recouvre le fond du bouton allumé ; un seul Échap produit DEUX effets (mode éteint + désélection) ; le bouton reste allumé sous la gomme, où le mode n'agit pas.","sortie":"Échap, ou le bouton, ou la touche A à nouveau.","bloquant":false,"renvoi":"dossier § 1.2 (T12) ; arbitrages 2.2.1, 2.2.2 et 2.2.3"}]},{"id":"D","titre":"Le MCP de bout en bout","duree":"~45 min","pourquoi":"Le livrable neuf : tu branches ce dépôt dans TON Claude Code, et ton abonnement dessine dans ton canevas. Aucune clé API. C'est aussi le seul bloc dont une partie n'est vérifiable que par toi.","gestes":[{"id":"D.1.1","titre":"Installer le serveur et le découvrir","ou":"Terminal, puis Claude Code à la racine du dépôt","faire":"Lance `npm --prefix serveur install`, ouvre Claude Code à la racine, approuve le serveur « encre », puis tape `/mcp`.","attendu":"Le serveur « encre » est listé, et il annonce des outils, des ressources ET des invites.","sortie":"Retire l'approbation dans Claude Code, ou supprime .mcp.json.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.1.2","titre":"Les outils sont là AVANT l'onglet","ou":"Session Claude Code neuve, aucun onglet du canevas ouvert","faire":"Ferme tout onglet du canevas, ouvre une session Claude Code neuve, demande la liste des outils du serveur.","attendu":"Environ 48 outils encre_* : les 46 commandes de la façade plus encre_pont_lien et encre_pont_etat. Au TOUT premier lancement il n'y en aura que deux, c'est normal.","sortie":"Rien à éteindre. Si tu n'en vois que deux : joue D.2.1, ferme l'onglet, relance la session, refais ce pas.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.1.3","titre":"Un appel sans onglet refuse en disant quoi faire","ou":"Claude Code, toujours sans onglet ouvert","faire":"Demande à Claude de dessiner quelque chose.","attendu":"Un refus en français qui NOMME l'outil (« L'outil dessin_chemins existe, mais aucun onglet… ») et donne un lien contenant ?pont=1. Surtout pas une attente de 60 s.","sortie":"Rien à éteindre.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.2.1","titre":"Le lien d'appairage","ou":"Claude Code, puis la barre d'adresse du navigateur","faire":"Demande « donne-moi le lien d'appairage ». Claude appelle encre_pont_lien et rend une adresse http://localhost:5173/?pont=1&jeton=… Ouvre-la, puis recharge la page.","attendu":"Le badge de pilotage affiche « Pilotage · 0 · agent connecté ». La barre d'adresse ne porte plus jeton= mais garde ?pont=1. Au rechargement, le badge revient sans qu'on recolle le jeton.","sortie":"Bouton « Couper » sur le badge. Il est DÉFINITIF : il faut recharger la page pour rebrancher un agent.","bloquant":false,"renvoi":"dossier § 1.3 ; arbitrages 2.8.2 et 2.8.5"},{"id":"D.2.2","titre":"La reconnexion réveille le client","ou":"Claude Code, sans relancer la session","faire":"Laisse l'onglet appairé et redemande la liste des outils, sans relancer la session Claude.","attendu":"Claude retrouve les ~48 outils sans relance : une notification part à la transition « absence → présence » de l'onglet.","sortie":"Ferme l'onglet : la liste survit, servie par le cache disque des schémas.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.3.1","titre":"Le premier trait n'a pas bougé","ou":"Ton canevas, onglet appairé, badge allumé","faire":"Dessine une dizaine de traits rapides, badge allumé.","attendu":"La pointe est comme au bloc A. Le pont n'a aucun travail par frame. Mesuré par la garde : p95 à 18,3 ms sous agent.","sortie":"« Couper » sur le badge si tu veux le silence complet.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.3.2","titre":"Dessiner PENDANT que l'agent parle","ou":"Ton canevas, avec Claude en train de poser des chemins","faire":"Demande à Claude une longue série de chemins, et dessine en même temps.","attendu":"Ton trait sous la pointe reste net, et les traits de l'agent n'apparaissent QU'ENTRE tes gestes : la file ne draine pas pendant un trait de la main. C'est la promesse centrale du chantier.","sortie":"« Couper » vide la file en attente et rejette le brouillon.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.4.1","titre":"Claude voit son dessin","ou":"Claude Code, la conversation elle-même","faire":"Fais-lui poser quelques traits, puis demande-lui de regarder la vue en largeurPx 512.","attendu":"L'image s'affiche dans la conversation comme une VIGNETTE, pas un pavé de base64. Il commente ce qu'il voit, cite les chiffres de la légende du cadre, et sait ensuite poser un trait au bon endroit.","sortie":"Rien à éteindre : une capture n'écrit pas dans le document.","bloquant":false,"renvoi":"dossier § 1.3 ; arbitrage 2.7.1"},{"id":"D.4.2","titre":"Le critère de gate de la spec","ou":"Claude Code, en langage naturel","faire":"Dis mot pour mot : « dessine une spirale au repère 3, capture-la, puis mesure les frames pendant 100 chemins ». Puis refais la phrase en disant « au repère Test ».","attendu":"La spirale arrive, la capture revient en IMAGE, les chiffres de perf arrivent, et un seul ⌘Z retire tout. Avec « Test », le refus NOMME l'argument et CITE la valeur reçue, jamais un NaN.","sortie":"⌘Z retire tout le travail de l'agent d'un coup.","bloquant":false,"renvoi":"dossier § 1.3 ; arbitrage 2.8.3"},{"id":"D.4.3","titre":"Les invites apparaissent dans la complétion","ou":"Claude Code, tape /mcp__encre__ et regarde la complétion","faire":"Tape /mcp__encre__ et regarde ce qui est proposé.","attendu":"Trois invites : dessiner, critiquer, tester. C'est LE SEUL point de la documentation qu'aucun banc n'a pu prouver. Si elles n'apparaissent pas, c'est un constat à ouvrir.","sortie":"Échap ferme la complétion.","bloquant":false,"renvoi":"dossier § 1.3 ; arbitrage 2.8.1"},{"id":"D.4.4","titre":"L'invite dessiner en vrai, onglet ouvert","ou":"Claude Code, /mcp__encre__dessiner","faire":"Lance /mcp__encre__dessiner avec l'ID NUMÉRIQUE d'un repère et « une maison simple, au trait ».","attendu":"Une ligne dit textuellement « Image jointe : OUI — c'est la capture du cadre, à l'échelle décrite ci-dessus. », puis la vignette. Le modèle ouvre un BROUILLON avant de poser quoi que ce soit.","sortie":"« Couper » sur le badge rejette le brouillon en cours. Sinon ⌘Z après validation.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.4.5","titre":"Les ressources","ou":"Claude Code, tape @ et cherche encre://","faire":"Tape @ et cherche encre://. Puis joins encre://reperes à un message.","attendu":"Sept ressources : document, calques, reperes, objets, style, capture/vue (les six qui passent par une commande de lecture), plus encre://api lue sur le DISQUE. Un gabarit s'y ajoute, capture/repere/{id}. Claude lit la ressource sans appeler d'outil.","sortie":"Rien à éteindre : une ressource est en lecture seule.","bloquant":false,"renvoi":"dossier § 1.3 ; arbitrage 2.8.7"},{"id":"D.4.6","titre":"Sans onglet : les ressources, puis l'invite","ou":"Claude Code, après avoir FERMÉ l'onglet du canevas","faire":"Ferme l'onglet. 1) demande @encre://document. 2) demande @encre://api. 3) relance /mcp__encre__dessiner.","attendu":"1) un refus en français qui nomme encre_pont_lien. 2) encre://api DOIT passer, elle se lit sur le disque. 3) « Image jointe : NON — aucun onglet Encre Infinie n'est connecté — appelle l'outil encre_pont_lien… ». Le diagnostic doit être JUSTE : surtout pas vision_capturer.","sortie":"Rouvre le lien d'appairage pour tout rebrancher.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.5.1","titre":"« Couper » pendant que Claude dessine","ou":"Bouton « Couper » du badge de pilotage","faire":"Lance à Claude un long travail, puis clique « Couper ». Attends ensuite une minute.","attendu":"Ça s'arrête vraiment, le brouillon est rejeté, le badge s'éteint. Le toast dit : « agent (MCP) déconnecté(s) — Pilotage coupé — N commande(s) annulée(s), brouillon rejeté — recharge la page pour rebrancher un agent ». L'onglet ne revient PAS.","sortie":"C'est la sortie elle-même. Pour revenir : recharge la page.","bloquant":false,"renvoi":"dossier § 1.3 ; arbitrage 2.4.5"},{"id":"D.5.2","titre":"Le retour automatique","ou":"Terminal, puis le badge","faire":"Recharge la page (le badge revient). Puis tue le serveur MCP par `pkill -f \"serveur/mcp.js\"`. Relance ensuite la session Claude Code.","attendu":"Toast « Connexion à l'agent perdue — l'onglet se reconnectera tout seul », badge éteint. À la relance, le badge se rallume tout seul en une à cinq secondes. Un arrêt PROPRE dit « Serveur d'agent arrêté » : deux causes, deux phrases.","sortie":"« Couper » si tu ne veux pas qu'il se rebranche.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.5.3","titre":"Le second onglet","ou":"Un deuxième onglet du navigateur sur la même adresse ?pont=1","faire":"Ouvre un deuxième onglet sur la même adresse, puis referme-le aussitôt.","attendu":"Il dit « Un autre onglet pilote déjà ce document — ferme-le, ou coupe son pilotage », et le PREMIER garde la main : son badge reste allumé.","sortie":"Ferme le second onglet. C'est le même principe que le verrou d'écriture de la sauvegarde.","bloquant":false,"renvoi":"dossier § 1.3"},{"id":"D.6.1","titre":"Le secret ne fuit pas","ou":"Journal du serveur MCP, côté Claude Code (stderr)","faire":"Cherche la valeur du jeton de .encre-mcp.json dans le journal du serveur.","attendu":"Absent partout, sauf la ligne unique écrite à sa CRÉATION. Ailleurs il est remplacé par « … ». Mesuré par la revue finale : une seule occurrence sur 29 288 octets de sortie.","sortie":"Pour changer de jeton : supprime .encre-mcp.json, redémarre le serveur, rouvre le lien qu'il donne.","bloquant":false,"renvoi":"dossier § 1.3 et § 5.2"},{"id":"D.6.2","titre":"Le fichier de cache","ou":"Terminal, à la racine du dépôt","faire":"Liste .encre-mcp-schemas.json, cherche le jeton dedans, et regarde git status.","attendu":"Le fichier existe après le premier appairage, ne contient PAS le jeton, et n'apparaît pas dans git status : il est gitignoré, comme .encre-mcp.json qui est en 0600.","sortie":"Supprime-le : le serveur le recrée au prochain appairage. Sans lui, la liste d'outils retombe à deux tant qu'aucun onglet n'est connecté.","bloquant":false,"renvoi":"dossier § 1.3 et § 3.2"}]}],"arbitrages":[{"id":"2.1.1","theme":"Modificateurs ⇧ et ⌥","titre":"⇧ a maintenant trois sens","geste":"Geste C.11 puis C.1 : ⇧ tenu au posé, puis ⇧ sur une ligne cristallisée, puis ⇧ sur un polygone cristallisé.","question":"À quoi sert encore le cran de 15° de ⇧ sur une forme cristallisée, maintenant que ⇧ tenu au posé trace déjà droit ?","options":["Garder les trois sens","Retirer le cran de 15° sur la forme cristallisée (une tranche à retirer)","Retirer ⇧ au posé et garder le cran"],"aujourdhui":"⇧ au posé = ligne droite. ⇧ sur une ligne cristallisée = crans de 15°. ⇧ sur un polygone ou une ellipse cristallisés = rotation libre avec aimant. Les deux tranches ont été livrées EXPRÈS toutes les deux pour que tu choisisses au doigt.","prioritaire":true,"renvoi":"dossier § 2.1.1 ; ruling 9 du pré-scan tas 2"},{"id":"2.1.2","theme":"Modificateurs ⇧ et ⌥","titre":"⇧ relâché sur une pointe immobile pose le trait cranté","geste":"Cristallise une ligne, tourne sous ⇧, relâche ⇧ sans bouger la pointe.","question":"Est-ce que ça se sent comme un piège ?","options":["Acceptable, c'est la convention du marquee et du cutter","À corriger : le relâché doit décranter sans qu'on bouge"],"aujourdhui":"Le modificateur est lu par événement : pour décranter il faut relâcher ET bouger la pointe.","prioritaire":false,"renvoi":"dossier § 2.1.2"},{"id":"2.1.3","theme":"Modificateurs ⇧ et ⌥","titre":"⌥ et ⇧ : le résultat dépend de l'ordre des touches, et ça saute","geste":"Geste C.2 : ellipse cristallisée, ⇧ puis ⌥, contre ⌥ puis ⇧.","question":"Le saut est-il acceptable, ou faut-il que ⌥ agisse en continu dans les deux ordres ?","options":["Acceptable","⌥ doit agir en continu quel que soit l'ordre"],"aujourdhui":"⇧ puis ⌥ ne fait rien tant qu'on tient ⇧, et l'ovale devient cercle D'UN COUP au relâché : 45 px mesurés sur un ovale de 200 × 110. ⌥ puis ⇧ garde le cercle.","prioritaire":false,"renvoi":"dossier § 2.1.3"},{"id":"2.1.4","theme":"Modificateurs ⇧ et ⌥","titre":"La rotation ne ré-ancre pas ses facteurs d'échelle","geste":"Cristallise une ellipse, tourne-la vraiment sous ⇧, puis relâche ⇧ seul.","question":"Le saut au relâché est-il gênant ?","options":["Acceptable","À ré-ancrer pendant la rotation"],"aujourdhui":"Les facteurs d'échelle et de rapport d'axes sautent de tout l'écart accumulé pendant la rotation. Antérieur au chantier, réduit par un premier round de correctifs.","prioritaire":false,"renvoi":"dossier § 2.1.4"},{"id":"2.1.5","theme":"Modificateurs ⇧ et ⌥","titre":"Le pivot de ⌥ n'est pas le centre de la forme","geste":"Geste C.2 : regarde le moment de l'appui et du relâché de ⌥.","question":"Le vois-tu ?","options":["Invisible, on laisse","Visible, à corriger"],"aujourdhui":"Décalage mesuré d'environ la largeur divisée par 130, soit ~2,3 px, à l'appui et au relâché de ⌥.","prioritaire":false,"renvoi":"dossier § 2.1.5"},{"id":"2.1.6","theme":"Modificateurs ⇧ et ⌥","titre":"Un tap sous ⇧ pose un point accroché","geste":"⇧ tenu, tape sans glisser.","question":"Voulu, ou surprenant ?","options":["Voulu, on garde","Un tap sous ⇧ ne devrait rien poser"],"aujourdhui":"Ça pose un point (dab) accroché, à la largeur du premier point sous pression simulée.","prioritaire":false,"renvoi":"dossier § 2.1.6"},{"id":"2.2.1","theme":"Doctrine « un indicateur là où ça n'agit pas »","titre":"Deux tranches, deux réponses opposées à la même question","geste":"Geste C.6 puis C.12, la gomme armée dans les deux cas.","question":"Un réglage qui n'agit pas sous l'outil courant : on le cache, on l'atténue, ou on le laisse tel quel ?","options":["Cacher","Atténuer","Laisser tel quel"],"aujourdhui":"La tranche 6 CACHE la rangée d'échelle de la gomme sous la gomme pixel. La tranche 12 LAISSE ALLUMÉ le bouton de mode ligne sous la gomme. La nuance qui compte : la 12 est cohérente avec sa famille (ses deux voisins de la barre latérale ne s'atténuent pas non plus) — c'est la 6 qui est l'exception. Un mot suffit, il vaudra pour toute la barre.","prioritaire":true,"renvoi":"dossier § 2.2.1"},{"id":"2.2.2","theme":"Doctrine « un indicateur là où ça n'agit pas »","titre":"Le survol recouvre le fond d'un bouton allumé","geste":"Allume le mode ligne (touche A), puis survole son bouton à la souris.","question":"À corriger, ou on laisse ?","options":["Corriger la règle de survol","Laisser"],"aujourdhui":"La règle CSS de survol bat la classe « actif » : le bouton allumé paraît éteint tant que la souris est dessus. Préexistant, visible sur trois bascules, surtout en thème clair.","prioritaire":false,"renvoi":"dossier § 2.2.2"},{"id":"2.2.3","theme":"Doctrine « un indicateur là où ça n'agit pas »","titre":"Un seul Échap, deux effets visibles","geste":"Mode ligne allumé ET une sélection active, puis Échap une seule fois.","question":"Deux effets pour une touche, acceptable ?","options":["Acceptable","Un Échap = un effet, il faut deux pressions"],"aujourdhui":"Le mode s'éteint ET la sélection tombe d'un coup. Choix assumé : sans cela le bloc volerait la désélection aux blocs lasso et cutter.","prioritaire":false,"renvoi":"dossier § 2.2.3"},{"id":"2.2.4","theme":"Doctrine « un indicateur là où ça n'agit pas »","titre":"En plein écran, Échap annule le trait avant de sortir du mode","geste":"Geste C.4, en plein écran, Échap PENDANT un trait ordinaire.","question":"La doctrine « on quitte le plus intérieur d'abord » te va-t-elle ?","options":["Oui, le trait d'abord","Non, Échap doit sortir du plein écran"],"aujourdhui":"Le trait est annulé, le mode plein écran reste. Ses deux autres sorties (bouton visible, ⇧F) restent disponibles.","prioritaire":false,"renvoi":"dossier § 2.2.4"},{"id":"2.2.5","theme":"Doctrine « un indicateur là où ça n'agit pas »","titre":"Le fond translucide du plein écran n'a pas de flou sur l'encre","geste":"Plein écran, avec de l'encre dense derrière un élément flottant.","question":"Est-ce que ça te paraît sale ?","options":["Ajouter le flou d'arrière-plan (une ligne)","Laisser"],"aujourdhui":"Fond translucide sans flou d'arrière-plan.","prioritaire":false,"renvoi":"dossier § 2.2.5"},{"id":"2.3.1","theme":"Rebasage des zones nommées","titre":"Un rebasage d'origine rend TOUTES tes zones inutilisables","geste":"Geste C.10 : enregistre deux ou trois zones, zoome profond jusqu'à provoquer un rebasage d'origine, puis rappelle une zone.","question":"On décale les zones avec le rite, ou on garde le refus en marquant les zones mortes ?","options":["Décaler les zones et la frontière vive dans la boucle du rite (trois lignes)","Garder le refus, mais MARQUER les zones mortes dans la liste avant le clic"],"aujourdhui":"Les zones « notent » le rebasage au lieu de se décaler. Chaque rappel répond « Refais-la. » La zone reste dans la liste, occupe le disque, et ne sert plus jamais. Rien ne distingue une zone morte d'une zone vivante. Sur un canevas à 10^12 de zoom, le rebasage est un rite ORDINAIRE.","prioritaire":true,"renvoi":"dossier § 2.3.1 ; I7 de la revue finale du tas 2"},{"id":"2.4.1","theme":"Textes, libellés, jargon","titre":"« Posé en CONTOURS » est au passé pendant qu'on tape","geste":"Geste C.3 : prends l'outil Texte et tape.","question":"Faut-il mettre la phrase au futur, et rafraîchir les compteurs à chaque touche ?","options":["Corriger la phrase seulement","Corriger la phrase ET les compteurs","Laisser"],"aujourdhui":"La note dit « Posé en contours » alors que le texte SE POSERA. Le panneau dit trois fois « contour », dont une fois « tranche » (jargon). Les compteurs restent à zéro pendant toute la frappe.","prioritaire":false,"renvoi":"dossier § 2.4.1"},{"id":"2.4.2","theme":"Textes, libellés, jargon","titre":"« moins de trois octaves de zoom »","geste":"Geste C.6, l'infobulle du bouton « Cette échelle ».","question":"On remplace le jargon ?","options":["« entre huit fois plus fin et huit fois plus gros »","Garder « trois octaves »"],"aujourdhui":"L'infobulle emploie « octaves », un mot de musique et d'acoustique.","prioritaire":false,"renvoi":"dossier § 2.4.2"},{"id":"2.4.3","theme":"Textes, libellés, jargon","titre":"Une boîte de dialogue native pour nommer une zone","geste":"Geste C.10 : enregistre une zone, puis renomme-la.","question":"On garde la boîte native, ou on écrit un champ dans l'interface ?","options":["Garder (cohérent avec le panneau des repères)","Écrire un vrai champ"],"aujourdhui":"La saisie passe par la boîte de dialogue du navigateur. Cohérent avec le panneau des repères, donc défendable, mais c'est le genre de détail qui fait « prototype » à l'œil.","prioritaire":false,"renvoi":"dossier § 2.4.3"},{"id":"2.4.4","theme":"Textes, libellés, jargon","titre":"« Ce calque est vide » ment","geste":"Geste C.9, sur un calque dont TOUS les traits sont verrouillés à l'objet.","question":"On corrige le message ?","options":["Distinguer « vide » de « tout verrouillé »","Laisser"],"aujourdhui":"Le message dit « vide », hérité du comportement de ⌘A. Rendu plus atteignable par la nouvelle entrée de menu.","prioritaire":false,"renvoi":"dossier § 2.4.4"},{"id":"2.4.5","theme":"Textes, libellés, jargon","titre":"Le toast de « Couper » a trois tirets","geste":"Geste D.5.1 : clique « Couper » pendant que Claude dessine.","question":"On le raccourcit, ou on le garde complet ?","options":["Raccourcir","Garder complet"],"aujourdhui":"Il dit : « agent (MCP) déconnecté(s) — Pilotage coupé — N commande(s) annulée(s), brouillon rejeté — recharge la page pour rebrancher un agent ». Chaque morceau a été ajouté pour une raison : nommer l'agent, dire le compte, dire le chemin de retour. L'ensemble est long.","prioritaire":false,"renvoi":"dossier § 2.4.5"},{"id":"2.4.6","theme":"Textes, libellés, jargon","titre":"Les libellés de la copie de secours","geste":"Geste C.8 : la ligne « Copie de secours » dans la Galerie.","question":"Trop longs ? La date doit-elle être relative ?","options":["Raccourcir les libellés","Passer la date en relatif (« il y a 2 h »)","Laisser tel quel"],"aujourdhui":"« Restaurer dans un nouveau document », « N enregistrements (gommages compris) », et une date ABSOLUE. Le relatif coûterait ~120 octets mais il vieillit à l'écran.","prioritaire":false,"renvoi":"dossier § 2.4.6"},{"id":"2.5.1","theme":"Popovers recouverts","titre":"Le popover des réglages de sélection passe SOUS son propre bouton","geste":"Fais une sélection vivante (assez d'actions pour que la barre s'allonge), puis ouvre les réglages de sélection.","question":"À corriger dans quelle tranche ?","options":["Corriger maintenant","Verser au chantier « les popovers ne débordent jamais »"],"aujourdhui":"Le popover a une position basse fixe : quand la barre d'actions s'allonge, son propre bouton le recouvre. Même famille que ton constat n°24 (le popover Partager qui débordait). C'est un vrai défaut produit, pas un défaut d'instrument.","prioritaire":false,"renvoi":"dossier § 2.5.1"},{"id":"2.5.2","theme":"Popovers recouverts","titre":"Le popover Texte se referme sans annuler ni poser","geste":"Ouvre l'outil Texte, tape quelque chose, puis touche le canvas.","question":"Le contact sur le canvas doit-il poser, annuler, ou ne rien faire ?","options":["Poser la composition","L'annuler","Laisser en mémoire comme aujourd'hui"],"aujourdhui":"Le popover se referme, la composition ne s'annule pas et ne se pose pas : le texte tapé reste en mémoire, invisible, jusqu'à la réouverture du panneau. Préexistant.","prioritaire":false,"renvoi":"dossier § 2.5.2"},{"id":"2.6.1","theme":"Rythme vivant et la main","titre":"La main gagne : le trait de la façade s'arrête ET disparaît","geste":"Geste B.4, puis pose ta pointe au milieu du trait vif.","question":"Préfères-tu qu'il soit finalisé (l'encre déjà dessinée reste, un ⌘Z la retire) plutôt qu'effacé ?","options":["Abandonner comme aujourd'hui","Finaliser le demi-trait"],"aujourdhui":"Le trait de la façade est ABANDONNÉ, il n'en reste rien, et ton geste est intact. Nuance déjà codée : une perte de focus ou une annulation système, elles, FINALISENT le demi-trait. Deux doctrines coexistent, et c'est délibéré.","prioritaire":false,"renvoi":"dossier § 2.6.1"},{"id":"2.6.2","theme":"Rythme vivant et la main","titre":"Pan, zoom, rotation et redimensionnement arrêtent le trait vif","geste":"Lance un trait vif, puis pane ou zoome au pointeur pendant qu'il se dessine.","question":"Le refus est-il au bon endroit ?","options":["Oui","Non, le trait devrait suivre la caméra"],"aujourdhui":"Le ruban est en pixels d'écran et la fin de trait le convertit avec la caméra de la FIN : un mouvement au milieu mettrait une marche dans l'encre. Le trait refuse dès que l'un des six change. Et il ne DÉMARRE pas sur une caméra qui glisse encore : il retombe alors sur le rythme instantané et le dit.","prioritaire":false,"renvoi":"dossier § 2.6.2"},{"id":"2.6.3","theme":"Rythme vivant et la main","titre":"La molette est morte pendant un trait vif","geste":"Lance un trait vif à vitesse 50 sur un long chemin, puis essaie de zoomer.","question":"Faut-il une sortie plus évidente que le bouton « Couper » ?","options":["« Couper » suffit","Ajouter une sortie au clavier","Plafonner la durée d'un trait vif"],"aujourdhui":"La molette ne fait rien, exactement comme pendant un trait de la main. À vitesse lente, cela peut durer des MINUTES, et la seule sortie est « Couper » sur le badge.","prioritaire":false,"renvoi":"dossier § 2.6.3"},{"id":"2.6.4","theme":"Rythme vivant et la main","titre":"Le calque visé devient actif à l'écran pendant le trait","geste":"Fais viser à la façade un autre calque que celui que tu as ouvert, en rythme vivant.","question":"Le panneau qui change sous tes yeux est-il gênant ?","options":["Acceptable","À masquer pendant le trait"],"aujourdhui":"Tu vois le panneau des calques changer, puis revenir. C'est le chemin du bouton, et il n'y en a pas d'autre : la fin de trait pose l'encre dans le calque actif.","prioritaire":false,"renvoi":"dossier § 2.6.4"},{"id":"2.7.1","theme":"Coût des captures et du texte","titre":"Une capture fige la frame, et un agent peut la déclencher à tout moment","geste":"Geste D.4.1, mais PENDANT que tu panes ou zoomes.","question":"Est-ce que ça se sent ?","options":["Rien à faire","Inclure pan et zoom dans la garde de geste","Différer la capture jusqu'au repos"],"aujourdhui":"Une capture coûte 4 à 5 frames, mesurée à ~110 ms sur 768 traits à 2 048 px, et jusqu'à 155 ms sur un document plus dense. La garde de geste EXCLUT le pan et le zoom : la capture ne hachera pas un trait, mais elle peut hacher un déplacement de caméra.","prioritaire":false,"renvoi":"dossier § 2.7.1"},{"id":"2.7.2","theme":"Coût des captures et du texte","titre":"Un texte au plafond coûte 11,9 ms de pas","geste":"Fais poser à la façade un texte de 400 caractères pendant que tu panes.","question":"Faut-il baisser le plafond de 400 caractères ?","options":["Garder 400","Baisser le plafond"],"aujourdhui":"dessin.texte coûte 2,6 ms plus 0,021 ms par caractère, d'où 11,9 ms au plafond de 400. C'est une frame entière à 120 Hz, perceptible seulement si elle tombe pendant un pan.","prioritaire":false,"renvoi":"dossier § 2.7.2"},{"id":"2.7.3","theme":"Coût des captures et du texte","titre":"Le poids d'une capture sur le transport n'est pas borné","geste":"Demande à Claude une capture à la largeur maximale sur un document dense.","question":"Faut-il un plafond explicite sur ce que le serveur renvoie au modèle ?","options":["Les bornes de la façade suffisent","Ajouter un plafond explicite"],"aujourdhui":"Le transport a digéré 74 366 octets en 116 ms à 2 048 px, et jusqu'à 4 Mio en test. Aucun plafond explicite au-delà des bornes de la façade (2 048 px de large).","prioritaire":false,"renvoi":"dossier § 2.7.3"},{"id":"2.8.1","theme":"MCP","titre":"/mcp__encre__dessiner : la seule chose non vérifiable au code","geste":"Geste D.4.3 : tape /mcp__encre__ dans Claude Code.","question":"Les trois invites apparaissent-elles dans la complétion ?","options":["Oui, elles apparaissent","Non : constat à ouvrir"],"aujourdhui":"Les trois invites sont bien déclarées et se rendent sans onglet (contrat mesuré). Leur apparition dans la complétion de Claude Code n'a jamais pu être prouvée par un banc.","prioritaire":false,"renvoi":"dossier § 2.8.1"},{"id":"2.8.2","theme":"MCP","titre":"L'appairage se fait par un lien, pas par un bouton","geste":"Geste D.2.1 : demande le lien d'appairage à Claude.","question":"Le lien suffit-il, ou veux-tu un bouton « Connecter un agent » dans l'application ?","options":["Le lien suffit","Ajouter le bouton"],"aujourdhui":"Tu demandes le lien à Claude, tu l'ouvres. Il n'y a pas de bouton dans l'application.","prioritaire":false,"renvoi":"dossier § 2.8.2"},{"id":"2.8.3","theme":"MCP","titre":"Le repère se désigne par un id numérique, jamais par son nom","geste":"Geste D.4.2 : dis « au repère Test » au lieu de « au repère 3 ».","question":"Acceptable, ou veux-tu qu'un nom soit résolu ?","options":["Acceptable, l'id suffit","Résoudre aussi les noms"],"aujourdhui":"C'est refusé, en le disant, avec la valeur citée. Raison : une invite doit pouvoir se rendre SANS onglet, et le gabarit d'URI de capture désigne déjà par id — deux façons de désigner un repère seraient une de trop. Les ids se lisent dans encre://reperes.","prioritaire":false,"renvoi":"dossier § 2.8.3"},{"id":"2.8.4","theme":"MCP","titre":"Pas de confirmation avant une commande qui écrit","geste":"Demande à Claude quelque chose de durable, par exemple définir un preset de style.","question":"Veux-tu une confirmation DANS l'application pour les commandes durables ?","options":["Non, le client MCP s'en charge","Oui, une confirmation dans l'app"],"aujourdhui":"Les outils portent des annotations (lecture seule, destructif) et la description dit « persisté hors historique — ⌘Z ne le défait pas » quand c'est le cas. Mais l'application ne demande rien : c'est ton client MCP qui décide de te demander ou non.","prioritaire":false,"renvoi":"dossier § 2.8.4"},{"id":"2.8.5","theme":"MCP","titre":"Le contenu du badge","geste":"Geste D.2.1 : regarde le badge une fois appairé.","question":"« agent connecté » est-il le bon mot ?","options":["Oui","Autre formulation","Le badge doit aussi dire QUI (le nom du client)"],"aujourdhui":"Il affiche « Pilotage · N · agent connecté », plus « lot ouvert » quand un lot l'est. Le mot a été choisi contre « 1 client » parce que c'est celui que tu cherches quand tu te demandes si Claude tient encore ton canevas.","prioritaire":false,"renvoi":"dossier § 2.8.5"},{"id":"2.8.6","theme":"MCP","titre":"Le plafond de 16 Mio du pont","geste":"Demande à Claude d'importer un gros fichier .encre.","question":"16 Mio, ou plus ?","options":["Garder 16 Mio","Relever le plafond"],"aujourdhui":"Un message est plafonné à 16 Mio dans les deux sens, avec deux refus distincts : « entrée trop grosse » pour ce que Claude envoie, « réponse trop grosse » pour ce que l'onglet renvoie. Le cas courant est l'import d'un gros .encre : la façade en accepte jusqu'à 80 Mo, le pont non, et il refuse en donnant les deux chiffres.","prioritaire":false,"renvoi":"dossier § 2.8.6"},{"id":"2.8.7","theme":"MCP","titre":"Les ressources gardent des noms pointés, le modèle appelle des noms soulignés","geste":"Geste D.4.5 : lis la description de chaque ressource dans la liste.","question":"On annote ces six descriptions comme le fait l'invite, ou on les laisse ?","options":["Annoter","Laisser (contrat de vérifiabilité)"],"aujourdhui":"Chaque description finit par « (source : document.infos) », en écriture POINTÉE, celle de la façade. Partout ailleurs le modèle lit du SOULIGNÉ, le nom de l'outil qu'il appelle. C'est le seul endroit où il voit un nom pointé sans la phrase d'explication qui, elle, vit dans l'invite.","prioritaire":false,"renvoi":"dossier § 2.8.7"},{"id":"2.8.8","theme":"MCP","titre":"Le refus « le pont a jeté » nomme l'outil, pas la commande","geste":"Rare : il faut que le pont échoue à porter un appel déjà accrédité.","question":"Les messages d'erreur doivent-ils suivre l'écriture du modèle, ou celle de la documentation ?","options":["Celle du modèle (souligné), comme aujourd'hui","Celle de la documentation (pointé)"],"aujourdhui":"Le message dit « le pont n'a pas pu porter vision_capturer : … », en souligné. Conséquence cohérente du point précédent, mais c'était un écart NON DÉCLARÉ de la vague de correctifs, accepté par ruling plutôt que défait.","prioritaire":false,"renvoi":"dossier § 2.8.8"},{"id":"2.8.9","theme":"MCP","titre":"En mode dégradé, quel geste doit-on te dire ?","geste":"Ouvre DEUX sessions Claude Code sur le dépôt. La seconde tombe en mode dégradé : elle ne sert que les deux outils de pont, et chaque appel métier refuse.","question":"La vague finale a tranché en faveur de la variable. Confirmes-tu ce comportement ?","options":["Oui, la variable posée l'emporte (état livré)","Non, revenir à « elle ne vaut qu'à la création du fichier »"],"aujourdhui":"ATTENTION, le dossier § 2.8.9 décrit encore l'état AVANT la vague finale. Le commit 1e991a5 a tranché : ENCRE_PONT_PORT, quand elle est POSÉE, l'emporte désormais sur le port inscrit dans .encre-mcp.json, sans réécrire le fichier ; l'écoute et le lien d'appairage partagent ce port. Les trois textes qui prescrivaient ce remède disent donc enfin vrai. Avant la vague, le port du fichier gagnait et l'utilisateur retombait au même endroit.","prioritaire":false,"renvoi":"dossier § 2.8.9 et § 5.3 (I1) — texte du dossier à rafraîchir"},{"id":"2.9.1","theme":"QuickShape","titre":"Un réglage de QuickShape ne mord que sur les traits suivants","geste":"Geste C.5 : change le délai PENDANT un trait maintenu.","question":"Évident, ou déroutant ?","options":["Évident","Déroutant : il faudrait que ça morde tout de suite"],"aujourdhui":"Rien ne bouge sur le trait en cours : le réglage est verrouillé au posé. C'est écrit dans le panneau.","prioritaire":false,"renvoi":"dossier § 2.9.1"},{"id":"2.9.2","theme":"QuickShape","titre":"La tolérance d'immobilité (3 px écran) n'a aucune source","geste":"Geste C.5 : descends-la à 1, monte-la à 12, et dessine à chaque fois.","question":"Quelle valeur est juste ?","options":["1 px","3 px (défaut actuel)","12 px","autre"],"aujourdhui":"Ce chiffre n'est justifié par AUCUNE mesure : il a été explicitement déplacé vers le ressenti. C'est ton doigt qui le fixe.","prioritaire":false,"renvoi":"dossier § 2.9.2"},{"id":"2.9.3","theme":"QuickShape","titre":"Un polygone à cinq sommets ou plus n'est pas testé pour sa régularité","geste":"Trace un pentagone approximatif avec un sommet franchement décalé de 15°, et maintiens.","question":"Le remettre en place est-il ce que tu attends d'un QuickShape ?","options":["Oui","Non, un sommet trop décalé devrait empêcher la cristallisation"],"aujourdhui":"Le sommet décalé est remis en place, sans test de régularité angulaire.","prioritaire":false,"renvoi":"dossier § 2.9.3"},{"id":"2.10.1","theme":"Copie de secours","titre":"Sur quota plein, la suppression est refusée","geste":"Geste C.7 avec un disque presque plein.","question":"Acceptable ?","options":["Acceptable","Permettre « supprimer sans copie » explicitement"],"aujourdhui":"Pas de copie possible, donc pas de suppression. Il y a une SORTIE (« jeter la copie » depuis le message d'échec), pas une résolution.","prioritaire":false,"renvoi":"dossier § 2.10.1"},{"id":"2.10.2","theme":"Copie de secours","titre":"« Restaurer » n'ouvre pas le document restauré","geste":"Geste C.8 : clique « Restaurer dans un nouveau document ».","question":"Veux-tu qu'il l'ouvre ?","options":["Oui, l'ouvrir","Non, garder la carte de plus"],"aujourdhui":"Il crée une carte de plus dans la Galerie, avec le suffixe « (restauré) », et la réserve est GARDÉE : deux restaurations font deux cartes homonymes, ce qui est voulu.","prioritaire":false,"renvoi":"dossier § 2.10.2"},{"id":"2.10.3","theme":"Copie de secours","titre":"Un document rouvert pendant une destruction en vol","geste":"Course difficile à provoquer à la main : rouvrir un document au moment exact où sa base est en train d'être détruite.","question":"Publier la copie et le dire, ou empêcher la réouverture ?","options":["Publier la copie et le dire","Empêcher la réouverture pendant la destruction"],"aujourdhui":"La requête d'ouverture est mise en file DERRIÈRE la destruction, la base est recréée VIDE, et la copie en attente est tout ce qui reste. Le refus actuel retire le filet au moment où il sert. Appliqué et raisonné, PAS mesuré : la course n'est pas pilotable depuis la page.","prioritaire":false,"renvoi":"dossier § 2.10.3"}],"reserves":[{"id":"4.1.1","gravite":"sécurité","titre":"L'identité de la socket n'est pas revérifiée à chaque message","detail":"Le pont fait confiance à la socket accréditée ; un seul onglet est accepté à la fois, et l'accréditation exige le jeton ET une origine locale. Le report est justifié parce que « Couper » est définitif : l'ancienne socket meurt avec l'onglet.","renvoi":"dossier § 4.1 n°1 et § 5.4 (M6)"},{"id":"4.1.2","gravite":"sécurité","titre":"Le contrôle d'origine et de jeton se fait après la poignée de main","detail":"Les deux contrôles existent bel et bien, et le refus ferme proprement. La vraie brèche de cette famille — un client au mauvais jeton qui tuait le processus avec une trame illégale — a été corrigée.","renvoi":"dossier § 4.1 n°2"},{"id":"4.1.3","gravite":"sécurité","titre":"Pas de plafond du nombre de sockets ouvertes","detail":"Un couperet de 500 ms termine les clients restants à la fermeture : une socket qui n'envoie jamais son accréditation est bornée dans le TEMPS, pas en nombre.","renvoi":"dossier § 4.1 n°3"},{"id":"4.1.4","gravite":"sécurité","titre":"Pas de désabonnement de l'écouteur de présence de l'onglet","detail":"Décision assumée : l'abonné vit autant que le processus, n'agit que sur une présence réelle, et le serveur pose son drapeau d'arrêt avant de fermer le pont. Zéro ligne écrite dans une zone minée.","renvoi":"dossier § 4.1 n°4"},{"id":"4.1.5","gravite":"sécurité","titre":"Le chargement des modules du serveur n'utilise pas de motif générique","detail":"Un sous-dossier neuf serait silencieusement ignoré par la vérification de types. Le dossier est plat aujourd'hui.","renvoi":"dossier § 4.1 n°5"},{"id":"4.2.1","gravite":"robustesse","titre":"« Valeurs d'usine » ne réapplique pas tout","detail":"Ni thème, ni main, ni barre, ni gestes, ni accessibilité : le thème clair reste à l'écran après un retour à l'usine. Bug PRÉEXISTANT, découvert par le geste C.5.","renvoi":"dossier § 4.2 n°1"},{"id":"4.2.2","gravite":"robustesse","titre":"Les groupes de boutons radio ne sont pas navigables au clavier","detail":"Transverse à l'interface, pas propre à ce chantier.","renvoi":"dossier § 4.2 n°2"},{"id":"4.2.3","gravite":"robustesse","titre":"Un lot ouvert par la façade avale aussi ce que TA main dessine","detail":"Si tu dessines pendant qu'un agent tient un lot ouvert, tes traits entrent dans le même pas d'annulation. Contrainte assumée du plan.","renvoi":"dossier § 4.2 n°3 ; docs/api.md § 7"},{"id":"4.2.4","gravite":"robustesse","titre":"Supprimer un objet oublie son nom, et ⌘Z ne le rend pas","detail":"L'encre revient, le nom non. Il faut le renommer.","renvoi":"dossier § 4.2 n°4"},{"id":"4.2.5","gravite":"robustesse","titre":"La brosse n'est pas restituable","detail":"La relecture d'un trait rend couleur, opacité et taille, mais PAS le nom de la brosse : le document ne le garde pas. Dette produit nommée.","renvoi":"dossier § 4.2 n°5"},{"id":"4.2.6","gravite":"robustesse","titre":"Un calque « Brouillon IA » peut rester orphelin","detail":"Après un rechargement pendant qu'un brouillon est ouvert, ou après « rejeter » puis « rétablir ». Décrit dans la documentation, aucune mécanique pour l'empêcher.","renvoi":"dossier § 4.2 n°6"},{"id":"4.2.7","gravite":"robustesse","titre":"Les plafonds sont contournables par accumulation","detail":"2 048 membres d'objet en un appel, mais rien n'empêche dix appels. La borne est par appel seulement.","renvoi":"dossier § 4.2 n°7"},{"id":"4.2.8","gravite":"robustesse","titre":"La lecture du contexte du document parcourt tout le document","detail":"Dans une commande atomique. Fraction de milliseconde à 100 000 traits ; à reprendre avec le cap « millions de traits ».","renvoi":"dossier § 4.2 n°8"},{"id":"4.2.9","gravite":"robustesse","titre":"Supprimer un document avec un second onglet ouvert est tardif","detail":"La suppression attend, mais la copie de secours est bien prise. Comportement voulu, conséquence du verrou d'écriture.","renvoi":"dossier § 4.2 n°9"},{"id":"4.3.1","gravite":"cosmétique","titre":"Prose périmée dans le code","detail":"Une dizaine de commentaires décrivent une itération remplacée, citent la mauvaise constante, ou surclaiment. Aucun effet visible.","renvoi":"dossier § 4.3"},{"id":"4.3.2","gravite":"cosmétique","titre":"Trous de banc nommés","detail":"Une contre-preuve tautologique, un oracle recopié à la main, un seul angle cible joué, une clause jamais exercée, un cas raisonné mais pas mesuré.","renvoi":"dossier § 4.3"},{"id":"4.3.3","gravite":"cosmétique","titre":"Détails d'interface","detail":"Un bouton qui dit encore « Confirmer » après un refus, un nom de 40 caractères qui avale son suffixe, une ligne absente sans rien dire au premier échec de lecture.","renvoi":"dossier § 4.3"},{"id":"4.3.4","gravite":"cosmétique","titre":"Deux fichiers portent un morceau du même message","detail":"La phrase « Image jointe : OUI/NON » est en dur dans le serveur, à côté d'un texte d'invite qui vit ailleurs. C'est le prix de la pureté de la fabrique de plans.","renvoi":"dossier § 4.3"},{"id":"4.3.5","gravite":"cosmétique","titre":"Décisions à écrire un jour","detail":"Le format SVG est exclu définitivement du contenu image renvoyé au modèle, à rouvrir le jour où l'export SVG existera. La liste des arguments fautifs d'une invite est tenue à la main.","renvoi":"dossier § 4.3"}]};
+</script>
+<script>
+(() => {
+const CLE = 'pupitre-encre-v2';
+const VIDE = () => ({ gestes:{}, arb:{}, prealables:{}, apres:{}, ajouts:{} });
+let etat = VIDE();
+try { const s = localStorage.getItem(CLE); if (s) etat = Object.assign(VIDE(), JSON.parse(s)); } catch (e) {}
+let db = null;
+const $ = (s, r=document) => r.querySelector(s);
+const el = (t, a={}, ...enf) => { const e=document.createElement(t); for (const [k,v] of Object.entries(a)) { if (k==='class') e.className=v; else if (k==='html') e.innerHTML=v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k,v);} for (const c of enf) if (c!=null) e.append(c); return e; };
+const md = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/`([^`]+)`/g, '<code>$1</code>');
+const toast = m => { const t=$('#toast'); t.textContent=m; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'), 1600); };
+const tousGestes = () => DONNEES.blocs.flatMap(b => b.gestes);
+const meta = DONNEES.meta || {};
+const maintenant = () => new Date().toISOString().slice(0,16).replace('T',' ');
+$('#sous').textContent = `${PROJET.branche} · code ${PROJET.code} · dossier docs/dossier-de-gate-ia.md (${PROJET.docs}) · ${PROJET.date}`;
+
+/* persistance : localStorage toujours, base partagée quand elle répond */
+function local(){ try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch (e) {} }
+const COLL = { gestes:'gate-gestes', arb:'gate-arbitrages', prealables:'gate-prealables', apres:'suite', ajouts:'ajouts' };
+async function pousser(cat, id){
+  local(); majTout();
+  if (!db) return;
+  try { await db.doc(`${COLL[cat]}/${id}`).set(Object.assign({}, etat[cat][id], { quand: maintenant() })); }
+  catch (e) { setSync('off', 'hors ligne : réponses gardées ici'); }
+}
+async function retirer(cat, id){ delete etat[cat][id]; local(); majTout(); if (db) { try { await db.doc(`${COLL[cat]}/${id}`).delete(); } catch (e) {} } }
+function setSync(mode, texte){ const s=$('#sync'); s.className='sync '+mode; s.querySelector('span').textContent=texte; }
+(async () => {
+  try { db = await claude.use('db'); } catch (e) { db = null; }
+  if (!db) { setSync('off', 'réponses gardées dans ce navigateur seulement'); return; }
+  setSync('on', 'partagé avec Claude');
+  for (const [cat, coll] of Object.entries(COLL)) {
+    db.collection(coll).onSnapshot(snap => {
+      for (const ch of snap.docChanges()) {
+        if (ch.type === 'removed') delete etat[cat][ch.doc.id];
+        else etat[cat][ch.doc.id] = Object.assign({}, etat[cat][ch.doc.id], ch.doc.data());
+      }
+      local(); majTout();
+    }, err => setSync('off', 'connexion perdue : réponses gardées ici'));
+  }
+})();
+
+/* onglets */
+const ONGLETS = [
+  ['suivi','Suivi',()=>''],
+  ['preparer','Préparer',()=>`${Object.values(etat.prealables).filter(p=>p.fait).length}/${DONNEES.prealables.length}`],
+  ['tester','Tester',()=>`${tousGestes().filter(g=>etat.gestes[g.id]?.v).length}/${tousGestes().length}`],
+  ['trancher','Trancher',()=>`${DONNEES.arbitrages.filter(a=>etat.arb[a.id]?.choix||etat.arb[a.id]?.c).length}/${DONNEES.arbitrages.length}`],
+  ['reserves','Réserves',()=>`${DONNEES.reserves.length}`],
+  ['apres','La suite',()=>`${PROJET.apres.filter(a=>etat.apres[a.id]?.prio).length}/${PROJET.apres.length}`],
+  ['ajouts','Mes ajouts',()=>`${Object.keys(etat.ajouts).length}`],
+  ['cr','Compte-rendu',()=>''],
+];
+const nav = $('#onglets');
+for (const [id, nom] of ONGLETS) nav.append(el('button', {class:'onglet', role:'tab', 'data-id':id, 'aria-selected':'false', onclick:()=>montrer(id)}, nom, el('span',{class:'n', 'data-n':id})));
+function montrer(id){ for (const [o] of ONGLETS){ $(`#s-${o}`).hidden = o!==id; nav.querySelector(`[data-id="${o}"]`).setAttribute('aria-selected', String(o===id)); } try{localStorage.setItem(CLE+'-onglet', id);}catch(e){} window.scrollTo({top:0}); }
+
+/* suivi */
+function rendreSuivi(){
+  const g = tousGestes(); const faits = g.filter(x=>etat.gestes[x.id]?.v);
+  const ko = faits.filter(x=>etat.gestes[x.id].v==='ko'); const rev = faits.filter(x=>etat.gestes[x.id].v==='revoir');
+  const arb = DONNEES.arbitrages.filter(x=>etat.arb[x.id]?.choix||etat.arb[x.id]?.c);
+  const ajouts = Object.values(etat.ajouts); const ajoutsOuverts = ajouts.filter(a=>!a.traite);
+  const bloqA = g.filter(x=>x.bloquant); const bloqKO = bloqA.filter(x=>etat.gestes[x.id]?.v==='ko');
+  const T = $('#tuiles'); T.innerHTML='';
+  const tuile = (v,l,n,cls='') => T.append(el('div',{class:'tuile '+cls}, el('div',{class:'v'},v), el('div',{class:'l'},l), n?el('div',{class:'n'},n):null));
+  tuile(`${faits.length} / ${g.length}`, 'gestes testés', ko.length||rev.length ? `${ko.length} KO · ${rev.length} à revoir` : (faits.length? 'aucun KO pour l\'instant' : 'commence par le bloc A'), bloqKO.length?'attention':(faits.length===g.length?'ok':''));
+  tuile(`${arb.length} / ${DONNEES.arbitrages.length}`, 'arbitrages tranchés', `${DONNEES.arbitrages.filter(a=>a.prioritaire&&!(etat.arb[a.id]?.choix||etat.arb[a.id]?.c)).length} prioritaires en attente`);
+  tuile(`${ajoutsOuverts.length}`, 'ajouts à traiter', ajouts.length? `${ajouts.length-ajoutsOuverts.length} déjà traités` : 'rien pour l\'instant', ajoutsOuverts.length?'attention':'');
+  tuile(bloqKO.length ? 'STOP' : (bloqA.every(x=>etat.gestes[x.id]?.v==='ok') ? 'passé' : 'à jouer'), 'bloc A, le seul bloquant', bloqKO.length ? 'le neutre est touché : on arrête et on répare' : 'l\'app sans ?pont=1 doit être exactement comme avant', bloqKO.length?'attention':(bloqA.every(x=>etat.gestes[x.id]?.v==='ok')?'ok':''));
+  const C = $('#chantiers'); C.innerHTML='';
+  for (const c of PROJET.chantiers) C.append(el('div',{class:'chantier'}, el('div',{}, el('span',{class:'pill '+(c.etat==='clos'?'clos':c.etat==='en cours'?'en':'parque')}, c.etat), el('div',{class:'etiq', style:'margin-top:.3rem;text-transform:none'}, c.commit||''), el('div',{class:'etiq', style:'text-transform:none;letter-spacing:0'}, c.quand)), el('div',{}, el('div',{class:'titre'},c.nom), el('div',{class:'d', html:md(c.detail)}), el('div',{class:'a', html:'attend : <b>'+md(c.attend)+'</b>'}))));
+  const K = $('#chiffres'); K.innerHTML='';
+  for (const k of PROJET.chiffres) K.append(el('div',{class:'chantier', style:'grid-template-columns:8.5rem 1fr'}, el('div',{class:'v', style:'font-family:IBM Plex Mono,monospace;font-size:.95rem;font-weight:500'},k.v), el('div',{}, k.l, el('div',{class:'d'},k.n))));
+  const M = $('#pour-moi'); M.innerHTML='';
+  const liste = el('ul',{class:'simple'});
+  for (const x of ko) liste.append(el('li',{html:`<b>KO</b> ${x.id} · ${md(x.titre)}${etat.gestes[x.id].c?' — <i>'+md(etat.gestes[x.id].c)+'</i>':''}`}));
+  for (const x of rev) liste.append(el('li',{html:`<b>À revoir</b> ${x.id} · ${md(x.titre)}${etat.gestes[x.id].c?' — <i>'+md(etat.gestes[x.id].c)+'</i>':''}`}));
+  for (const x of arb) liste.append(el('li',{html:`<b>Arbitrage § ${x.id}</b> → ${md(etat.arb[x.id].choix==='__autre'?'autre':(etat.arb[x.id].choix||'(commentaire seul)'))}`}));
+  for (const a of ajoutsOuverts) liste.append(el('li',{html:`<b>${md(a.type)}</b> ${md(a.titre)}`}));
+  M.append(liste.children.length ? liste : el('p',{class:'vide'},'Rien encore : dès que tu marques quelque chose, ça apparaît ici.'));
+}
+
+/* préalables */
+function rendrePrealables(){
+  const P = $('#prealables'); P.innerHTML='';
+  for (const p of DONNEES.prealables) {
+    const c = el('input',{type:'checkbox'}); c.checked = !!etat.prealables[p.id]?.fait;
+    c.addEventListener('change', ()=>{ etat.prealables[p.id]={fait:c.checked}; pousser('prealables', p.id); });
+    P.append(el('label',{class:'geste', style:'grid-template-columns:auto 1fr;align-items:start;cursor:pointer'}, c, el('div',{}, el('span',{class:'id'},p.id),' ', el('span',{html:md(p.texte)}), p.commande ? el('div',{style:'margin-top:.3rem'}, el('code',{},p.commande)) : null)));
+  }
+}
+
+/* gestes */
+function rendreGestes(){
+  const G = $('#gestes'); G.innerHTML=''; const reste = $('#f-reste').getAttribute('aria-pressed')==='true';
+  for (const b of DONNEES.blocs) {
+    const visibles = b.gestes.filter(g => !reste || !etat.gestes[g.id]?.v);
+    if (!visibles.length) continue;
+    G.append(el('div',{class:'bloc'}, el('h3',{},`Bloc ${b.id} — ${b.titre}`), el('span',{class:'duree'},b.duree||''), el('div',{class:'pourquoi', html:md(b.pourquoi||'')})));
+    for (const g of visibles) {
+      const s = etat.gestes[g.id] || {};
+      const carte = el('article',{class:'geste '+(s.v||'')+(s.v?' fait':''), id:'g-'+g.id});
+      const fiche = el('dl',{class:'fiche'});
+      for (const [k,l] of [['ou','Où'],['faire','Faire'],['attendu','Attendu'],['sortie','Sortie']]) if (g[k]) fiche.append(el('dt',{},l), el('dd',{class:k, html:md(g[k])}));
+      carte.append(el('div',{}, el('div',{class:'tete'}, el('span',{class:'id'},g.id), el('span',{class:'titre'},g.titre), g.bloquant?el('span',{class:'bloquant'},'bloquant'):null), fiche, g.renvoi?el('div',{class:'renvoi'},'→ '+g.renvoi):null));
+      const v = el('div',{class:'verdict'});
+      for (const [val,lab] of [['ok','✓ OK'],['ko','✗ KO'],['revoir','~ À revoir']]) v.append(el('button',{class:'bt '+val, 'aria-pressed':String(s.v===val), onclick:()=>{ etat.gestes[g.id]=Object.assign({}, s, {v: s.v===val ? '' : val}); pousser('gestes', g.id); rendreGestes(); }}, lab));
+      carte.append(v);
+      const ta = el('textarea',{placeholder:'Ce que tu as senti, en tes mots (facultatif si OK)'}); ta.value = s.c||'';
+      let tm; ta.addEventListener('input', ()=>{ etat.gestes[g.id]=Object.assign({}, etat.gestes[g.id], {c: ta.value}); local(); clearTimeout(tm); tm=setTimeout(()=>pousser('gestes', g.id), 700); });
+      carte.append(ta); G.append(carte);
+    }
+  }
+  if (!G.children.length) G.append(el('p',{class:'vide'},'Tout est testé.'));
+  const g = tousGestes(); const faits = g.filter(x=>etat.gestes[x.id]?.v);
+  $('#compte-gestes').textContent = `${faits.length} testés · ${faits.filter(x=>etat.gestes[x.id].v==='ko').length} KO · ${faits.filter(x=>etat.gestes[x.id].v==='revoir').length} à revoir · ${g.length-faits.length} restants`;
+}
+$('#f-reste').addEventListener('click', e=>{ const b=e.currentTarget; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed')!=='true')); rendreGestes(); });
+
+/* arbitrages */
+function rendreArb(){
+  const A = $('#arbitrages'); A.innerHTML=''; const prio = $('#f-prio').getAttribute('aria-pressed')==='true';
+  let theme = null;
+  for (const a of DONNEES.arbitrages) {
+    if (prio && !a.prioritaire) continue;
+    if (a.theme !== theme) { theme = a.theme; A.append(el('h3',{class:'theme'},theme)); }
+    const s = etat.arb[a.id] || {};
+    const carte = el('article',{class:'arb'+((s.choix||s.c)?' tranche':''), id:'a-'+a.id});
+    carte.append(el('div',{class:'tete'}, el('span',{class:'id'},'§ '+a.id), el('span',{class:'titre'},a.titre), a.prioritaire?el('span',{class:'prio'},'prioritaire'):null));
+    const fiche = el('dl',{class:'fiche'});
+    if (a.geste) fiche.append(el('dt',{},'Sentir'), el('dd',{html:md(a.geste)}));
+    fiche.append(el('dt',{},'Question'), el('dd',{class:'question', html:md(a.question)}));
+    if (a.aujourdhui) fiche.append(el('dt',{},'Aujourd\'hui'), el('dd',{html:md(a.aujourdhui)}));
+    carte.append(fiche);
+    const opts = el('div',{class:'options'});
+    const choisir = o => { etat.arb[a.id]=Object.assign({}, etat.arb[a.id], {choix:o}); pousser('arb', a.id); carte.classList.add('tranche'); };
+    for (const o of (a.options||[])) { const r = el('input',{type:'radio', name:'arb-'+a.id}); r.checked = s.choix===o; r.addEventListener('change', ()=>choisir(o)); opts.append(el('label',{}, r, o)); }
+    { const r = el('input',{type:'radio', name:'arb-'+a.id}); r.checked = s.choix==='__autre'; r.addEventListener('change', ()=>choisir('__autre')); opts.append(el('label',{}, r, 'Autre (je précise)')); }
+    carte.append(opts);
+    const ta = el('textarea',{placeholder:'Ton avis, ta nuance, ou ton option à toi'}); ta.value=s.c||'';
+    let tm; ta.addEventListener('input', ()=>{ etat.arb[a.id]=Object.assign({}, etat.arb[a.id], {c: ta.value}); local(); clearTimeout(tm); tm=setTimeout(()=>pousser('arb', a.id), 700); });
+    carte.append(ta);
+    if (a.renvoi) carte.append(el('div',{class:'renvoi'},'→ '+a.renvoi));
+    A.append(carte);
+  }
+  const n = DONNEES.arbitrages.filter(x=>etat.arb[x.id]?.choix||etat.arb[x.id]?.c).length;
+  $('#compte-arb').textContent = `${n} tranchés · ${DONNEES.arbitrages.length-n} restants`;
+}
+$('#f-prio').addEventListener('click', e=>{ const b=e.currentTarget; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed')!=='true')); rendreArb(); });
+
+/* réserves */
+function rendreReserves(){ const R = $('#reserves'); R.innerHTML=''; let g=null;
+  for (const r of DONNEES.reserves) { if (r.gravite!==g){ g=r.gravite; R.append(el('h3',{class:'theme'}, g[0].toUpperCase()+g.slice(1))); }
+    R.append(el('div',{class:'res'}, el('div',{class:'g '+r.gravite},r.id), el('div',{}, el('strong',{},r.titre),' — ',el('span',{html:md(r.detail)}), r.renvoi?el('div',{class:'renvoi'},'→ '+r.renvoi):null))); } }
+
+/* la suite */
+function rendreApres(){
+  const S = $('#apres'); S.innerHTML='';
+  const ordre = {"d'abord":0, "ensuite":1, "plus tard":2, "jamais":3};
+  const items = PROJET.apres.slice().sort((a,b)=> (ordre[etat.apres[a.id]?.prio] ?? 9) - (ordre[etat.apres[b.id]?.prio] ?? 9));
+  for (const a of items) {
+    const s = etat.apres[a.id] || {};
+    const carte = el('article',{class:'apres'});
+    carte.append(el('div',{}, el('div',{class:'titre', html:md(a.titre)}), el('div',{class:'p', html:md(a.pourquoi)}), el('div',{class:'src'},`coût : ${a.cout} · source : ${a.source}`)));
+    const opts = el('div',{class:'options', style:'align-self:start;flex-direction:column'});
+    for (const o of Object.keys(ordre)) { const r = el('input',{type:'radio', name:'apres-'+a.id}); r.checked = s.prio===o; r.addEventListener('change', ()=>{ etat.apres[a.id]=Object.assign({}, etat.apres[a.id], {prio:o}); pousser('apres', a.id); rendreApres(); }); opts.append(el('label',{}, r, o)); }
+    carte.append(opts);
+    const ta = el('textarea',{placeholder:'Une précision, une condition (facultatif)'}); ta.value=s.c||'';
+    let tm; ta.addEventListener('input', ()=>{ etat.apres[a.id]=Object.assign({}, etat.apres[a.id], {c: ta.value}); local(); clearTimeout(tm); tm=setTimeout(()=>pousser('apres', a.id), 700); });
+    carte.append(ta); S.append(carte);
+  }
+}
+
+/* ajouts */
+function rendreAjouts(){
+  const L = $('#ajouts'); L.innerHTML='';
+  const items = Object.entries(etat.ajouts).sort((a,b)=> (a[1].quand||'').localeCompare(b[1].quand||''));
+  if (!items.length) { L.append(el('p',{class:'vide'},'Rien pour l\'instant. Tout ce que tu écris ici devient une tranche.')); return; }
+  for (const [id,a] of items) {
+    L.append(el('article',{class:'ajout'+(a.traite?' traite':'')}, el('div',{}, el('div',{class:'type'},(a.type||'')+(a.traite?' · traité'+(a.reponse?' — '+a.reponse:''):'')), el('strong',{},a.titre), el('div',{class:'etiq', style:'text-transform:none;letter-spacing:0'},a.quand||'')), el('div',{}, el('button',{class:'bt', onclick:()=>{ const t=prompt('Titre', a.titre); if(t===null)return; const d=prompt('Détail', a.detail||''); if(d===null)return; etat.ajouts[id]=Object.assign({}, a, {titre:t, detail:d}); pousser('ajouts', id); rendreAjouts(); }},'Modifier'),' ', el('button',{class:'bt', onclick:()=>{ if(confirm('Retirer cet ajout ?')) { retirer('ajouts', id); rendreAjouts(); } }},'Retirer')), a.detail?el('div',{class:'detail'},a.detail):null));
+  }
+}
+$('#form-ajout').addEventListener('submit', e=>{ e.preventDefault(); const f=new FormData(e.target); const id='a'+Date.now().toString(36); etat.ajouts[id]={titre:f.get('titre').trim(), type:f.get('type'), detail:(f.get('detail')||'').trim(), quand:maintenant(), traite:false}; e.target.reset(); pousser('ajouts', id); rendreAjouts(); toast('Ajouté'); });
+
+/* compte-rendu */
+function texteCR(){
+  const g = tousGestes(); const L = [];
+  L.push(`# Compte-rendu du gate — ${new Date().toISOString().slice(0,10)} — dossier ${PROJET.docs} / code ${PROJET.code}`);
+  const faits = g.filter(x=>etat.gestes[x.id]?.v);
+  L.push('', `## Gestes : ${faits.length}/${g.length} testés — ${faits.filter(x=>etat.gestes[x.id].v==='ok').length} OK · ${faits.filter(x=>etat.gestes[x.id].v==='ko').length} KO · ${faits.filter(x=>etat.gestes[x.id].v==='revoir').length} à revoir`);
+  for (const b of DONNEES.blocs) { const lignes = b.gestes.filter(x=>etat.gestes[x.id]?.v || etat.gestes[x.id]?.c); if (!lignes.length) continue; L.push('', `### Bloc ${b.id} — ${b.titre}`);
+    for (const x of lignes) { const s=etat.gestes[x.id]; L.push(`- ${x.id} · ${x.titre} : **${({ok:'OK',ko:'KO',revoir:'À REVOIR'})[s.v]||'(pas de verdict)'}**${s.c?' — '+s.c.replace(/\n+/g,' / '):''}`); } }
+  const restants = g.filter(x=>!etat.gestes[x.id]?.v); if (restants.length) L.push('', `Non testés : ${restants.map(x=>x.id).join(', ')}`);
+  const arb = DONNEES.arbitrages.filter(x=>etat.arb[x.id]?.choix||etat.arb[x.id]?.c);
+  L.push('', `## Arbitrages : ${arb.length}/${DONNEES.arbitrages.length} tranchés`);
+  for (const x of arb) { const s=etat.arb[x.id]; L.push(`- § ${x.id} · ${x.titre} → **${s.choix==='__autre'?'autre':(s.choix||'(pas de choix)')}**${s.c?' — '+s.c.replace(/\n+/g,' / '):''}`); }
+  const suite = PROJET.apres.filter(a=>etat.apres[a.id]?.prio); if (suite.length) { L.push('', `## La suite, priorisée`); for (const a of suite) L.push(`- [${etat.apres[a.id].prio}] ${a.titre}${etat.apres[a.id].c?' — '+etat.apres[a.id].c:''}`); }
+  const aj = Object.values(etat.ajouts); L.push('', `## Mes ajouts : ${aj.length}`);
+  for (const a of aj) L.push(`- [${a.type}${a.traite?', traité':''}] ${a.titre}${a.detail?' — '+a.detail.replace(/\n+/g,' / '):''}`);
+  return L.join('\n');
+}
+$('#copier').addEventListener('click', async ()=>{ try { await navigator.clipboard.writeText(texteCR()); toast('Compte-rendu copié'); } catch(e){ const r=document.createRange(); r.selectNodeContents($('#cr')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Sélectionné : ⌘C pour copier'); } });
+$('#effacer').addEventListener('click', ()=>{ if(!confirm('Effacer les réponses gardées dans CE navigateur ? (la base partagée n\'est pas touchée)'))return; etat=VIDE(); local(); majTout(); });
+
+function majJauges(){
+  for (const [id,,n] of ONGLETS) nav.querySelector(`[data-n="${id}"]`).textContent = n();
+  const g = tousGestes(); const faits = g.filter(x=>etat.gestes[x.id]?.v).length;
+  const a = DONNEES.arbitrages.filter(x=>etat.arb[x.id]?.choix||etat.arb[x.id]?.c).length;
+  $('#jauges').innerHTML='';
+  for (const [l, v, t] of [['Gestes testés', faits, g.length], ['Arbitrages tranchés', a, DONNEES.arbitrages.length]]) $('#jauges').append(el('div',{class:'jauge'}, el('div',{class:'l'}, el('span',{},l), el('span',{},`${v} / ${t}`)), el('div',{class:'b'}, el('i',{style:`width:${t?100*v/t:0}%`}))));
+}
+function majTout(){ majJauges(); rendreSuivi(); $('#cr').textContent = texteCR();
+  /* re-rendus complets seulement si l'onglet n'est pas en cours d'édition */
+  if (!document.activeElement || document.activeElement.tagName!=='TEXTAREA') { rendreGestes(); rendreArb(); rendreApres(); rendreAjouts(); rendrePrealables(); } }
+rendreReserves(); majTout();
+let o='suivi'; try{ o=localStorage.getItem(CLE+'-onglet')||o; }catch(e){}
+montrer(ONGLETS.some(x=>x[0]===o)?o:'suivi');
+})();
+</script>
