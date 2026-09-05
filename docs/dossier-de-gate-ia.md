@@ -1,19 +1,18 @@
 # DOSSIER DE GATE — CHANTIER « DESSINER AVEC L'IA »
 
 > **État de ce document : 2026-09-05, branche `vague10-theme`.**
-> **Dernier commit de code : `2a7c2a5`**, la vague de correctifs de la revue de
-> la tranche T5 du MCP. C'est l'état que la **revue finale de branche** a jugé,
-> et celui que décrivent tous les chiffres de ce dossier.
-> ⚠️ **Une dernière vague de correctifs est EN VOL** — les sept constats
-> corrigibles du § 5.3 — et son commit n'est pas encore posé. Le § 5 dit
-> lesquels et ce qu'ils changent.
+> **Dernier commit de code : `1e991a5`**, la vague finale de branche du MCP.
+> Elle solde les sept constats corrigibles de la **revue finale de branche**
+> (§ 5.3). **L'arbre est propre, plus rien n'est en vol.**
+> ⚠️ Les tailles de fichiers du § 5 décrivent l'état `2a7c2a5`, celui que la
+> revue a jugé — tout le reste du dossier décrit l'état d'aujourd'hui.
 >
 > **`main` est INTACT à `799d752`.** Rien n'a été mergé, rien n'est déployé,
 > aucun serveur n'écoute ailleurs que sur `127.0.0.1`.
 >
 > Trois sous-projets sont clos et attendent ton ressenti :
 > **API interne** (`4683067`), **tas 2 UX des outils** (`33c308a`),
-> **MCP** (`2a7c2a5`). L'agent par clé API est **PARQUÉ** : la seule porte IA
+> **MCP** (`1e991a5`). L'agent par clé API est **PARQUÉ** : la seule porte IA
 > de ce chantier est le MCP, avec **ton abonnement Claude**.
 >
 > ⚠️ **Deux pièges de port, à connaître avant de commencer.**
@@ -79,7 +78,7 @@ valeur.
   et **rien de neuf ne doit être visible à l'écran** — pas de badge, pas de
   bouton, pas de pastille.
   **Si quelque chose te chiffonne ici, tout s'arrête là.**
-  *(Ce que la mesure dit : le morceau du pont est un chunk séparé de **1,71 ko
+  *(Ce que la mesure dit : le morceau du pont est un chunk séparé de **1,70 ko
   gzip** qui n'est chargé que si l'adresse porte `?pont=1` ; la garde de la
   tranche T2 du MCP a vérifié qu'un onglet ordinaire ne demande **aucune
   ressource** du pont, et la revue finale de branche que le chunk principal ne
@@ -88,6 +87,9 @@ valeur.
 - [ ] **A.2 — RIEN DANS L'ONGLET RÉSEAU.** Toujours sur `http://localhost:5173/`
   sans paramètre : ouvre les devtools, onglet Réseau, recharge.
   **À REGARDER** : aucune requête vers un morceau nommé `pont`.
+  Puis, dans la console : **`encre.pont` doit valoir `undefined`**. C'est le
+  fait à lire pour savoir si un document est piloté — la poignée n'existe que
+  dans un onglet qui porte `?pont=1` (`docs/api.md:463`).
   *(C'est la contre-preuve d'A.1 : A.1 dit « je ne vois rien », A.2 dit « il n'y
   a rien ».)*
 
@@ -304,7 +306,8 @@ Chaque ligne renvoie à son registre : `.superpowers/sdd/2026-09-04-tas2-ux-outi
 ## § 1.3 — BLOC D : LE MCP DE BOUT EN BOUT (18 gestes, ~45 min)
 
 **C'est le livrable neuf, et le seul dont une partie n'est vérifiable QUE par
-toi.** Cinq tranches (`1574214`, `a22987c`, `3afe310`, `3eaa376`, `9d3313e`).
+toi.** Cinq tranches (`1574214`, `a22987c`, `3afe310`, `3eaa376`, `9d3313e`),
+plus les deux vagues de correctifs qui les ont soldées (`2a7c2a5`, `1e991a5`).
 Ce parcours **fusionne** les trois scripts de gate des rapports T2, T4 et T5,
 sans doublon.
 
@@ -789,28 +792,42 @@ commande. **Question** : est-ce le bon choix, ou faut-il que les messages
 d'erreur restent dans l'écriture de la documentation ?
 *(MCP L110, re-revue Sonnet post-revue T5)*
 
-### 2.8.9 — En mode dégradé, quel geste veux-tu qu'on te dise ?
+### 2.8.9 — Le mode dégradé, et la sortie qui en sort vraiment
 **Geste** : ouvre **deux** sessions Claude Code sur le dépôt. La seconde tombe
 en **mode dégradé** — elle ne sert que les deux outils de pont, et chaque appel
-métier refuse en disant « le pont n'écoute pas ».
-**Aujourd'hui** : les trois textes qui décrivent la sortie (le journal du
-serveur, la table de dépannage, la table des variables) te disent de **donner un
-autre port par `ENCRE_PONT_PORT`**. Et ça ne marche pas : dès que
-`.encre-mcp.json` existe — ce qui est **forcément** le cas dans cette
-situation — c'est le port du fichier qui gagne. Mesuré : variable à 7777,
-fichier à 7331, le pont écoute sur **7331**. Le vrai remède existe et n'était
-écrit nulle part : poser **`ENCRE_JETON` en plus**, ce qui court-circuite le
-fichier ; ou supprimer le fichier.
-**La vague de correctifs répare la vérité** : la documentation dira le geste qui
-marche. **La question qui reste est pour toi** :
-- **(a)** on en reste là — la variable ne s'applique qu'à la **création** du
-  fichier, et la doc le dit ;
-- **(b)** on fait gagner la variable sur le fichier quand elle est
-  **explicitement posée** — c'est ce que les trois textes promettaient déjà, et
-  c'est **~3 lignes** plus un cas de banc.
+métier refuse en disant « le pont n'écoute pas ». Relance-la alors avec un autre
+port :
 
-*(I1 de la revue finale de branche ; c'est le seul de ses huit constats qui
-appelle une décision de ta part)*
+```bash
+ENCRE_PONT_PORT=7332 node serveur/mcp.js
+```
+
+**À REGARDER** : le journal annonce que la variable *l'emporte sur le port du
+fichier, et que le fichier n'est pas modifié* ; le pont écoute sur **7332** ; et
+le lien d'appairage que Claude te donne porte **ce port-là**, pas l'ancien.
+
+**Aujourd'hui** : la variable, **quand elle est explicitement posée**, gagne sur
+le port inscrit dans `.encre-mcp.json` — **sans réécrire le fichier**. L'écoute
+et le lien d'appairage partagent le même port, par construction.
+
+⚠️ **Ce n'était pas vrai avant la vague finale**, et c'était le constat I1 : le
+port du fichier gagnait toujours, alors que les **trois** textes qui décrivent
+la sortie du mode dégradé (le journal du serveur, la table de dépannage, la
+table des variables) prescrivaient précisément cette variable — dans la seule
+situation où le fichier existe forcément. Mesuré à l'époque : variable à 7777,
+fichier à 7331, le pont écoutait sur **7331**. « Un état dont la sortie annoncée
+ne sort de rien », la faute que ce sous-projet s'interdit partout ailleurs.
+
+- [ ] **LA QUESTION** : **confirmes-tu ce comportement ?** Une variable
+  d'environnement qui gagne sur un fichier de configuration est la convention la
+  plus répandue, et c'est ce que les trois textes promettaient déjà. L'autre
+  lecture, défendable, serait qu'un fichier écrit une fois fasse autorité et que
+  la variable ne vaille qu'à sa **création** — il faudrait alors changer les
+  trois textes plutôt que le code.
+
+*(I1 de la revue finale de branche, corrigé par `1e991a5` ; c'est le seul de ses
+huit constats qui appelait une décision — elle a été prise, elle attend ton
+accord)*
 
 ## § 2.9 — QUICKSHAPE (3)
 
@@ -865,7 +882,7 @@ vas juger** — la plomberie, les fichiers, les chiffres.
 | dernière tranche de l'API (T10) | **356,55 ko** | 355,68 — dépassé de **0,87**, dans la tolérance d'un ruling écrit **avant** de le franchir |
 | sous-projet 1 clos (`4683067`, après sa vague de correctifs) | **357,88 ko** | le plafond de l'API est alors dépassé de **2,20**, et c'est ce chiffre-là qui devient la **référence** du tas 2 |
 | tas 2 clos (`33c308a`) | **365,79 ko** | 365,88 |
-| MCP clos (`9d3313e`) | **366,31 ko** | **367,79** |
+| MCP clos (`1e991a5`, vague finale comprise) | **366,31 ko** | **367,79** |
 
 **+40,63 ko gzip pour tout le chantier.** La contrainte de +30 ko du plan était
 une borne de prudence, pas un contrat produit : chaque budget suivant a été
@@ -874,7 +891,7 @@ registre. Le **366,31 est confirmé par un rebuild** joué pendant la revue fina
 de branche, sous le plafond de 367,79.
 
 ⚠️ **Le morceau du pont n'est PAS dans ce chiffre** : il vit dans un chunk
-séparé — **3 868 octets, 1,71 ko gzip** — chargé seulement sous `?pont=1`. La
+séparé — **1,70 ko gzip** — chargé seulement sous `?pont=1`. La
 revue a sondé le morceau principal sur **sept marqueurs** du pont (le numéro de
 port, le plafond de 16 Mio, le chemin du module, le code de coupure, la version
 du protocole, le nom de l'agent, l'adresse WebSocket) : **zéro occurrence pour
@@ -884,9 +901,9 @@ sondage**. C'est ce que le bloc A vérifie à l'œil.
 
 ## § 3.2 — Les fichiers neufs, et les deux qui ne sont jamais committés
 
-Les trois sous-projets sont committés jusqu'à `2a7c2a5` ; seule la vague de
-correctifs de la revue finale reste à poser (§ 5.3). Les deux seuls fichiers de
-ce chantier qui ne partent **jamais** dans un commit sont les deux derniers du
+**L'arbre est propre.** Les trois sous-projets sont committés jusqu'à
+`1e991a5`, vague finale de branche comprise. Les deux seuls fichiers de ce
+chantier qui ne partent **jamais** dans un commit sont les deux derniers du
 tableau, et c'est délibéré : l'un porte un secret, l'autre un cache.
 
 | fichier | ce que c'est |
@@ -968,7 +985,8 @@ sont listés ici pour que rien ne soit lissé.
 
 **Ce qui a été durci pour de bon** (à ne pas confondre avec la liste ci-dessus) :
 la raison de fermeture est bornée à 123 octets, le jeton est validé en forme
-(`^[0-9a-f]{32,}$`) à trois endroits par **une seule** définition, les droits
+(`^[0-9a-f]{32,128}$` — **borné par le haut depuis `1e991a5`**, il ne l'était
+pas) à trois endroits par **une seule** définition, les droits
 d'un fichier de jeton trop ouvert sont **resserrés à la relecture**, la valeur du
 jeton est **masquée au goulot** de tout ce qui part vers le client et vers le
 journal, les ports sont bornés côté serveur **et** côté onglet (un lien fabriqué

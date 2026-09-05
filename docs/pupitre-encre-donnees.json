@@ -83,11 +83,11 @@
           "id": "A.2",
           "titre": "Rien dans l'onglet Réseau",
           "ou": "Devtools, onglet Réseau, sur la même adresse sans paramètre",
-          "faire": "Ouvre les devtools, va dans Réseau, recharge la page.",
-          "attendu": "Aucune requête vers un morceau nommé « pont ». Le chunk du pont pèse 1,71 ko gzip et ne se charge que sous ?pont=1.",
+          "faire": "Ouvre les devtools, va dans Réseau, recharge la page. Puis, dans la console, tape `encre.pont`.",
+          "attendu": "Aucune requête vers un morceau nommé « pont », et `encre.pont` vaut `undefined`. La poignée n'existe que dans un onglet qui porte ?pont=1 : la lire est LE fait qui dit si un document est piloté. Le chunk du pont pèse 1,70 ko gzip.",
           "sortie": "Ferme les devtools.",
           "bloquant": true,
-          "renvoi": "dossier § 1.0 et § 3.1"
+          "renvoi": "dossier § 1.0 et § 3.1 ; docs/api.md § 10"
         }
       ]
     },
@@ -968,16 +968,16 @@
     {
       "id": "2.8.9",
       "theme": "MCP",
-      "titre": "En mode dégradé, quel geste doit-on te dire ?",
-      "geste": "Ouvre DEUX sessions Claude Code sur le dépôt. La seconde tombe en mode dégradé : elle ne sert que les deux outils de pont, et chaque appel métier refuse.",
-      "question": "La vague finale a tranché en faveur de la variable. Confirmes-tu ce comportement ?",
+      "titre": "Le mode dégradé, et la sortie qui en sort vraiment",
+      "geste": "Ouvre DEUX sessions Claude Code sur le dépôt : la seconde tombe en mode dégradé. Relance-la avec `ENCRE_PONT_PORT=7332 node serveur/mcp.js` et regarde le journal, le port d'écoute, et le port que porte le lien d'appairage.",
+      "question": "Confirmes-tu que la variable d'environnement l'emporte sur le port du fichier ?",
       "options": [
         "Oui, la variable posée l'emporte (état livré)",
-        "Non, revenir à « elle ne vaut qu'à la création du fichier »"
+        "Non : le fichier fait autorité, et ce sont les trois textes qu'il faut changer"
       ],
-      "aujourdhui": "ATTENTION, le dossier § 2.8.9 décrit encore l'état AVANT la vague finale. Le commit 1e991a5 a tranché : ENCRE_PONT_PORT, quand elle est POSÉE, l'emporte désormais sur le port inscrit dans .encre-mcp.json, sans réécrire le fichier ; l'écoute et le lien d'appairage partagent ce port. Les trois textes qui prescrivaient ce remède disent donc enfin vrai. Avant la vague, le port du fichier gagnait et l'utilisateur retombait au même endroit.",
+      "aujourdhui": "ENCRE_PONT_PORT, quand elle est explicitement posée, gagne sur le port inscrit dans .encre-mcp.json, SANS réécrire le fichier ; l'écoute et le lien d'appairage partagent ce port par construction, et le journal annonce le remplacement. Ce n'était PAS vrai avant la vague finale 1e991a5 : le port du fichier gagnait toujours, alors que les trois textes qui décrivent la sortie du mode dégradé prescrivaient précisément cette variable.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.9 et § 5.3 (I1) — texte du dossier à rafraîchir"
+      "renvoi": "dossier § 2.8.9 ; I1 de la revue finale, corrigé par 1e991a5"
     },
     {
       "id": "2.9.1",
@@ -1071,7 +1071,7 @@
       "id": "4.1.1",
       "gravite": "sécurité",
       "titre": "L'identité de la socket n'est pas revérifiée à chaque message",
-      "detail": "Le pont fait confiance à la socket accréditée ; un seul onglet est accepté à la fois, et l'accréditation exige le jeton ET une origine locale. Le report est justifié parce que « Couper » est définitif : l'ancienne socket meurt avec l'onglet.",
+      "detail": "Le pont fait confiance à la socket accréditée ; un seul onglet est accepté à la fois, et l'accréditation exige le jeton ET une origine locale. Le report est justifié parce que « Couper » est définitif : l'ancienne socket meurt avec l'onglet. C'est le seul des huit constats de la revue finale qui n'a PAS été corrigé, et c'est délibéré.",
       "renvoi": "dossier § 4.1 n°1 et § 5.4 (M6)"
     },
     {
