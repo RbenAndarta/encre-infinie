@@ -21,6 +21,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { lancerClientMcp } from './client-mcp.mjs'
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import {
   CODES_ERREUR,
@@ -1336,6 +1337,111 @@ await jouer('BANC — le pont MCP', async (j) => {
     await pontForme.fermer()
 
     /**
+     * **L'IDENTIFIANT D'UNE RÉPONSE EST UN ENTIER, PAS CE QUE `Number` SAIT
+     * TORDRE EN UN.** `Number(true)` vaut 1 et `Number([1])` vaut 1 : sur une
+     * socket accréditée, une réponse portant `id: true` s'appariait à l'appel
+     * n°1 — répondre à la place de celui qui attendait, sans que le chiffre
+     * soit dans le message. L'ORACLE EST LA SORTIE REÇUE, pas un compteur : un
+     * appel usurpé rend la charge de l'usurpateur, un appel intact rend son
+     * refus de budget. Budget court exprès (300 ms), sinon le cas durerait une
+     * minute.
+     */
+    const pontId = demarrerPont({ port: PORT_BANC + 14, jeton: JETON_BANC, journal: () => {}, delaiMs: 300 })
+    await new Promise((r) => setTimeout(r, 150))
+    j.cas('prémisse · le pont du bloc « identifiant de réponse » écoute vraiment sur son port',
+      `enPanne() null sur le port ${PORT_BANC + 14}`, String(pontId.enPanne()),
+      pontId.enPanne() === null)
+    const idOnglet = await ouvrirOnglet(PORT_BANC + 14)
+
+    const vise1 = pontId.appeler('api.version', {})
+    const dUsurpe1 = await idOnglet.prochain()
+    j.cas('prémisse · le premier appel de ce pont porte bien l’id 1 (celui que `Number(true)` viserait)',
+      'id 1', `id ${dUsurpe1.id}`, dUsurpe1.id === 1)
+    idOnglet.envoyer({ v: 1, id: true, reponse: { ok: true, sortie: { usurpe: true } } })
+    const rUsurpe1 = await vise1
+    j.cas('une réponse portant `id: true` n’apparie RIEN — l’appel n°1 va au bout de son budget',
+      'ok false · code "budget" · aucune sortie « usurpe »',
+      `ok ${rUsurpe1?.ok} · code ${rUsurpe1?.erreur?.code} · sortie ${JSON.stringify(rUsurpe1?.sortie)}`,
+      rUsurpe1?.ok === false && rUsurpe1.erreur?.code === 'budget' && rUsurpe1.sortie === undefined)
+
+    const vise2 = pontId.appeler('api.version', {})
+    const dUsurpe2 = await idOnglet.prochain()
+    // `[2]` et non `[1]` : `Number` rend le seul élément du tableau, donc c'est
+    // bien l'id EN VOL que l'ancien code aurait apparié.
+    idOnglet.envoyer({ v: 1, id: [dUsurpe2.id], reponse: { ok: true, sortie: { usurpe: true } } })
+    const rUsurpe2 = await vise2
+    j.cas('… et un `id` en TABLEAU non plus, même quand il porte l’identifiant en vol',
+      'ok false · code "budget" · aucune sortie « usurpe »',
+      `id envoyé [${dUsurpe2.id}] · ok ${rUsurpe2?.ok} · code ${rUsurpe2?.erreur?.code} · sortie ${JSON.stringify(rUsurpe2?.sortie)}`,
+      rUsurpe2?.ok === false && rUsurpe2.erreur?.code === 'budget' && rUsurpe2.sortie === undefined)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un appariement qui refuserait TOUT rendrait
+     * les deux cas ci-dessus verts par cécité, et le pont ne servirait plus
+     * rien. On lui donne l'identifiant exact, en nombre : il DOIT apparier.
+     */
+    const vise3 = pontId.appeler('api.version', {})
+    const dUsurpe3 = await idOnglet.prochain()
+    idOnglet.envoyer({ v: 1, id: dUsurpe3.id, reponse: { ok: true, sortie: { apparie: true } } })
+    const rUsurpe3 = await vise3
+    j.cas('contre-preuve · « l’appariement strict refuse TOUT identifiant » doit TOMBER',
+      'ok false sur un id pourtant donné en entier',
+      `ok ${rUsurpe3?.ok} · ${JSON.stringify(rUsurpe3?.sortie)}`,
+      rUsurpe3?.ok === false, { contrePreuve: true })
+    await pontId.fermer()
+
+    /**
+     * **UN REFUS NE DOIT PAS COÛTER PLUS CHER QUE CE QU'IL REFUSE.** Le refus
+     * d'identifiant écrit une ligne de journal, et cette ligne recopiait la
+     * valeur du fil TELLE QUELLE : un identifiant de deux millions de chiffres
+     * — il passe `^[0-9]+$` et n'échoue qu'au test d'entier sûr, donc il atteint
+     * bien cette ligne — écrivait deux mégaoctets sur `stderr` PAR MESSAGE. Or
+     * `stderr` est le fichier de journal que Claude Code conserve, que personne
+     * ne surveille et que rien ne fait tourner.
+     */
+    const ditsJournal = []
+    const pontJournal = demarrerPont({
+      port: PORT_BANC + 15, jeton: JETON_BANC, journal: (m) => ditsJournal.push(m), delaiMs: 300,
+    })
+    await new Promise((r) => setTimeout(r, 150))
+    j.cas('prémisse · le pont du bloc « journal borné » écoute vraiment sur son port',
+      `enPanne() null sur le port ${PORT_BANC + 15}`, String(pontJournal.enPanne()),
+      pontJournal.enPanne() === null)
+    const journalOnglet = await ouvrirOnglet(PORT_BANC + 15)
+
+    const idEnorme = '9'.repeat(2_000_000)
+    const viseJournal = pontJournal.appeler('api.version', {})
+    await journalOnglet.prochain()
+    journalOnglet.envoyer({ v: 1, id: idEnorme, reponse: { ok: true, sortie: { usurpe: true } } })
+    await viseJournal
+    const ligneEnorme = ditsJournal.find((m) => m.includes('identifiant non conforme'))
+    j.cas('un identifiant de 2 Mo est refusé — et la ligne de journal reste COURTE',
+      'ligne présente · au plus 200 octets pour un id de 2 000 000 caractères',
+      `${Buffer.byteLength(String(ligneEnorme))} octets · « ${String(ligneEnorme).slice(0, 110)} »`,
+      ligneEnorme !== undefined && Buffer.byteLength(String(ligneEnorme)) <= 200)
+    j.cas('… et elle ANNONCE la vraie taille, sinon le lecteur croirait à un id de 80 chiffres',
+      'la ligne contient « 2000002 caractères » (les guillemets JSON compris)',
+      `« …${String(ligneEnorme).slice(-40)} »`,
+      String(ligneEnorme).includes(`${idEnorme.length + 2} caractères`))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un borneur qui couperait TOUT rendrait les
+     * deux cas ci-dessus verts par cécité, et le journal deviendrait inutile —
+     * on ne saurait plus quel identifiant a été refusé. On lui donne un id
+     * court mais tout aussi invalide (`"0"` : `prochainId` part de 1), et la
+     * valeur doit apparaître EN ENTIER, sans « … ».
+     */
+    const viseCourt = pontJournal.appeler('api.version', {})
+    await journalOnglet.prochain()
+    journalOnglet.envoyer({ v: 1, id: '0', reponse: { ok: true, sortie: {} } })
+    await viseCourt
+    const ligneCourte = ditsJournal.filter((m) => m.includes('identifiant non conforme')).at(-1)
+    j.cas('contre-preuve · « le borneur coupe même les valeurs courtes » doit TOMBER',
+      'un id "0" journalisé tronqué, avec des points de suspension',
+      `« ${String(ligneCourte)} »`,
+      !String(ligneCourte).includes('"0"') || String(ligneCourte).includes('…'),
+      { contrePreuve: true })
+    await pontJournal.fermer()
+
+    /**
      * R6 (Minor n°6). **`infosOnglet()` EST L'ENTRÉE DONT T3 DÉRIVE TOUS SES
      *     OUTILS**, et c'était la seule sans aucune sonde. Son champ `schemas`
      *     vient du fil : une CHAÎNE y passait, et `Object.keys` comptait ses
@@ -2007,6 +2113,613 @@ await jouer('BANC — le pont dans l’app', async (j) => {
   } finally {
     await fermer()
     await pont.fermer()
+    vite.arreter()
+  }
+})
+
+/**
+ * BANC T3 — LE SERVEUR MCP. Les deux blocs précédents prouvaient le pont ;
+ * celui-ci prouve le chemin RÉEL, celui que Claude Code empruntera : un
+ * sous-processus `serveur/mcp.js`, du JSON-RPC sur stdio, et des outils
+ * DÉRIVÉS des schémas que l'onglet envoie — aucune liste de commandes n'est
+ * écrite dans `serveur/`.
+ *
+ * ⚠️ SON PROPRE PORT DE PONT (`PORT_T3`), au-dessus de ceux de T1 et de T2, et
+ * JAMAIS 7331 : un serveur MCP réel peut tourner pendant que le banc joue.
+ * Le pont de ce bloc ne vit pas ici — il vit dans le sous-processus, sur le
+ * port que le banc lui donne par l'environnement.
+ */
+const PORT_T3 = PORT_BANC + 40
+
+/**
+ * PERSONNE N'ÉCOUTE-T-IL SUR CE PORT ? La sonde de « les ports sont libérés »
+ * après l'arrêt du serveur. Rend `true` sur un refus de connexion (ECONNREFUSED),
+ * `false` si quelque chose répond.
+ */
+const personneNEcoute = (port) =>
+  new Promise((resoudre) => {
+    const tcp = connect({ host: '127.0.0.1', port })
+    const fin = (v) => { tcp.destroy(); resoudre(v) }
+    const garde = setTimeout(() => fin(false), 2000)
+    tcp.on('connect', () => { clearTimeout(garde); fin(false) })
+    tcp.on('error', () => { clearTimeout(garde); fin(true) })
+  })
+
+await jouer('BANC — le serveur MCP', async (j) => {
+  const vite = await lancerVite()
+  j.cas('prémisse · la page du banc est servie sur 5174 (jamais 5173)',
+    'HTTP 200 sur http://localhost:5174/',
+    `${(await fetch('http://localhost:5174/')).status} · ${vite.reutilise ? 'serveur réutilisé' : 'serveur lancé par le banc'}`,
+    (await fetch('http://localhost:5174/')).ok)
+  /**
+   * ⚠️ `ENCRE_JETON` ET `ENCRE_PONT_PORT` SONT DONNÉS : sans eux, `mcp.js`
+   * lirait — ou CRÉERAIT — le vrai `.encre-mcp.json` du dépôt, et le banc
+   * marcherait sur le jeton de Reda. Le serveur ne touche alors à aucun
+   * fichier.
+   */
+  const client = lancerClientMcp('node', ['serveur/mcp.js'], {
+    cwd: RACINE,
+    env: { ...process.env, ENCRE_PONT_PORT: String(PORT_T3), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174' },
+  })
+  let page = null
+  let fermerPage = null
+  let erreursPage = []
+  /**
+   * L'ÉTAT DU PONT **PAR LE CLIENT MCP**, jamais par un objet local (ruling
+   * C4). Ce bloc n'ouvre aucun `demarrerPont` : le pont vit dans le
+   * sous-processus `serveur/mcp.js`, sur le port que le banc lui a donné.
+   * Lire son état par `tools/call` prouve en plus le chemin RÉEL — celui que
+   * Claude Code empruntera — au lieu de court-circuiter le serveur qu'on teste.
+   */
+  const etatDuPont = async () => {
+    const r = await client.demander('tools/call', { name: 'encre_pont_etat', arguments: {} })
+    return String(r.result?.content?.[0]?.text ?? '')
+  }
+  /**
+   * ⚠️ BOUCLE EXPLICITE, ET NON `attendre(async () => …)` : `attendre` teste
+   * `predicat()` tel quel, et une promesse est TOUJOURS vraie — la première
+   * écriture serait sortie au premier tour en croyant avoir attendu.
+   */
+  const attendreLePont = async (predicat, msMax = 8000) => {
+    const t0 = Date.now()
+    while (Date.now() - t0 < msMax) {
+      if (predicat(await etatDuPont())) return true
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    return false
+  }
+  try {
+    const init = await client.initialiser()
+    j.cas('le serveur MCP répond à `initialize` avec son nom et ses capacités',
+      'serverInfo.name "encre-infinie" · capabilities.tools présent',
+      JSON.stringify(init.result?.serverInfo ?? init),
+      init.result?.serverInfo?.name === 'encre-infinie' && init.result?.capabilities?.tools !== undefined)
+    j.cas('… et il annonce `tools.listChanged` — sans quoi le client n’écoute pas la notification',
+      'capabilities.tools.listChanged true',
+      JSON.stringify(init.result?.capabilities?.tools),
+      init.result?.capabilities?.tools?.listChanged === true)
+
+    /**
+     * AVANT TOUT ONGLET. C'est l'ordre RÉEL : Claude Code lance le serveur au
+     * démarrage de la session, Reda ouvre son onglet quand ça lui chante. Le
+     * serveur doit donc être utile — et surtout LISIBLE — dans cet état-là,
+     * jamais planter.
+     */
+    const listeNue = await client.demander('tools/list', {})
+    const nomsNus = (listeNue.result?.tools ?? []).map((o) => o.name).sort()
+    j.cas('sans onglet, `tools/list` ne rend QUE les deux outils du pont',
+      'exactement encre_pont_etat et encre_pont_lien',
+      JSON.stringify(nomsNus),
+      JSON.stringify(nomsNus) === JSON.stringify(['encre_pont_etat', 'encre_pont_lien']))
+    j.cas('… et leur description PORTE LA CAUSE : elle dit qu’aucun onglet n’est là et où l’ouvrir',
+      'description contenant « aucun onglet » et « ?pont=1 »',
+      `« ${String(listeNue.result?.tools?.[0]?.description ?? '').slice(-90)} »`,
+      (listeNue.result?.tools ?? []).every((o) =>
+        String(o.description).includes('aucun onglet') && String(o.description).includes('?pont=1')))
+    const etatNu = await etatDuPont()
+    j.cas('`encre_pont_etat` dit l’absence d’onglet et donne le lien à ouvrir',
+      'texte contenant « Aucun onglet connecté » et « ?pont=1 »', `« ${etatNu.slice(0, 90)} »`,
+      etatNu.includes('Aucun onglet connecté') && etatNu.includes('?pont=1'))
+    /**
+     * ⚠️ **ET IL NOMME LA SORTIE.** Ce texte passe par le masque : le lien y
+     * arrive coupé à `jeton=…`. Sans le nom de l'outil qui rend le lien entier,
+     * le masque fabriquerait lui-même un cul-de-sac — une adresse tronquée et
+     * aucun moyen d'obtenir la bonne. Jamais d'état sans indicateur NI sortie.
+     */
+    j.cas('… et il NOMME l’outil qui rend le lien entier, que le masque a coupé',
+      'texte contenant « encre_pont_lien » et « jeton=… »',
+      `« ${etatNu.slice(-70)} »`,
+      etatNu.includes('encre_pont_lien') && etatNu.includes('jeton=…'))
+    /**
+     * ET UN APPEL MÉTIER SANS ONGLET EST UNE ERREUR TYPÉE, PAS UN PLANTAGE.
+     * C'est ce texte que le modèle lira pour savoir quoi faire ensuite : sans
+     * le lien, il ne peut que réessayer en boucle.
+     */
+    const sansOnglet = await client.demander('tools/call', {
+      name: 'dessin_chemins', arguments: { cadre: { type: 'vue' }, chemins: [{ d: 'M 0 0 L 1 1' }] },
+    })
+    const texteSansOnglet = String(sansOnglet.result?.content?.[0]?.text ?? '')
+    j.cas('sans onglet, un appel métier revient en erreur MCP qui NOMME le geste à faire',
+      'isError true · texte contenant « ?pont=1 »',
+      `isError ${sansOnglet.result?.isError} · « ${texteSansOnglet.slice(0, 90)} »`,
+      sansOnglet.result?.isError === true && texteSansOnglet.includes('?pont=1'))
+
+    /**
+     * **UN ONGLET QUI RÉPOND `{ ok: true }` SANS `sortie`** (violation V3 de la
+     * garde). `JSON.stringify(undefined)` rend `undefined` et non `"undefined"` :
+     * le contenu partait en `{ type: 'text' }` SANS champ `text`, et le SDK
+     * refusait son propre résultat par un `-32602` suivi de deux kilo-octets de
+     * zod. Aucune des 46 commandes réelles ne rend `undefined` — c'est pourquoi
+     * ce cas passe par un FAUX onglet : `reponseValide` (`pont.js`) admet cette
+     * forme par construction, donc elle est atteignable depuis le fil, et un
+     * onglet est du code qu'on ne contrôle pas.
+     *
+     * ⚠️ IL PASSE AVANT LA VRAIE PAGE : le pont n'accepte qu'un onglet maître.
+     */
+    const faux = await ouvrirSocket(PORT_T3, JETON_BANC)
+    faux.envoyer({
+      v: 1,
+      type: 'onglet',
+      version: '1',
+      schemas: {
+        'faux.vide': {
+          entree: { t: 'objet', champs: {}, requis: [] },
+          description: 'Une commande de banc qui ne rend rien du tout.',
+          mutante: false,
+          durable: false,
+        },
+      },
+    })
+    await faux.prochain()
+    const listeFausse = await client.demander('tools/list', {})
+    j.cas('les outils suivent l’onglet du moment : un faux onglet à UNE commande donne UN outil dérivé',
+      'faux_vide présent · 3 outils en tout (2 du pont + 1 dérivé)',
+      JSON.stringify((listeFausse.result?.tools ?? []).map((o) => o.name)),
+      (listeFausse.result?.tools ?? []).some((o) => o.name === 'faux_vide') &&
+        (listeFausse.result?.tools ?? []).length === 3)
+    const appelVide = client.demander('tools/call', { name: 'faux_vide', arguments: {} })
+    const demandeVide = await faux.prochain()
+    faux.envoyer({ v: 1, id: demandeVide.id, reponse: { ok: true } })
+    const rVide = await appelVide
+    j.cas('une réponse `{ ok: true }` SANS `sortie` rend un résultat MCP VALIDE, jamais un -32602',
+      'aucune erreur JSON-RPC · un contenu texte présent · « null »',
+      `error ${JSON.stringify(rVide.error)} · text ${JSON.stringify(rVide.result?.content?.[0]?.text)}`,
+      rVide.error === undefined && typeof rVide.result?.content?.[0]?.text === 'string' &&
+        rVide.result.content[0].text === 'null')
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un lecteur qui ne saurait pas VOIR une erreur
+     * JSON-RPC rendrait le cas ci-dessus vert quoi qu'il arrive. On lui donne
+     * une requête que le serveur ne connaît pas : il DOIT voir l'erreur.
+     */
+    const methodeInconnue = await client.demander('encre/nexistepas', {})
+    j.cas('contre-preuve · « le banc ne voit jamais une erreur JSON-RPC » doit TOMBER',
+      'aucune erreur sur une méthode que le serveur ne connaît pas',
+      JSON.stringify(methodeInconnue.error ?? null),
+      methodeInconnue.error === undefined, { contrePreuve: true })
+    const etatVersionNormale = await etatDuPont()
+    faux.sock.close()
+    const fauxParti = await attendreLePont((t) => t.includes('Aucun onglet connecté'))
+    j.cas('prémisse · le faux onglet est bien parti — la place est libre pour la suite',
+      'encre_pont_etat redit « Aucun onglet connecté »',
+      `« ${(await etatDuPont()).slice(0, 60)} »`, fauxParti)
+
+    /**
+     * **UNE VERSION DE FAÇADE DE 1 Mio N'INONDE PAS `stdout`.** Le pont
+     * stockait `String(m.version ?? '')` sans borne, et `serveur/mcp.js` réécrit
+     * cette valeur à chaque `encre_pont_etat` — sur le transport JSON-RPC
+     * lui-même. Borner sa seule JOURNALISATION (round 2) ne suffisait pas : ce
+     * qui voyage, c'est la valeur STOCKÉE, et elle voyage vers le client. Le
+     * masque du jeton ne la couvre pas non plus, il ne cherche que le jeton.
+     */
+    const versionEnorme = 'v'.repeat(1024 * 1024)
+    const bavard = await ouvrirSocket(PORT_T3, JETON_BANC)
+    bavard.envoyer({ v: 1, type: 'onglet', version: versionEnorme, schemas: {} })
+    await bavard.prochain()
+    const etatBavard = await etatDuPont()
+    j.cas('un onglet annonçant une version de 1 Mio ne fait pas déborder `encre_pont_etat`',
+      'réponse sous 1 ko, et elle nomme quand même la façade',
+      `${Buffer.byteLength(etatBavard)} octets · « ${etatBavard.slice(0, 90)} »`,
+      Buffer.byteLength(etatBavard) < 1024 && etatBavard.includes('façade v'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : une borne qui couperait TOUTE version rendrait
+     * le cas ci-dessus vert par cécité, et `infosOnglet()` mentirait à la T4.
+     * On relit l'état pris pendant que le faux onglet annonçait `'1'` : la
+     * version doit y être ENTIÈRE.
+     */
+    j.cas('contre-preuve · « la borne coupe même une version normale » doit TOMBER',
+      'version « 1 » absente de l’état pris sur un onglet qui l’annonçait pourtant',
+      `« ${etatVersionNormale.slice(0, 70)} »`,
+      !etatVersionNormale.includes('façade v1,'), { contrePreuve: true })
+    bavard.sock.close()
+    const bavardParti = await attendreLePont((t) => t.includes('Aucun onglet connecté'))
+    j.cas('prémisse · l’onglet bavard est parti — la place est libre pour la vraie page',
+      'encre_pont_etat redit « Aucun onglet connecté »',
+      `« ${(await etatDuPont()).slice(0, 60)} »`, bavardParti)
+
+    /**
+     * L'ONGLET ARRIVE APRÈS LE SERVEUR, et c'est l'ordre réel.
+     */
+    const notifsAvantPage = client.notifications
+      .filter((n) => n.method === 'notifications/tools/list_changed').length
+    const ouverture = await ouvrir({
+      base: 'http://localhost:5174',
+      query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T3}`,
+    })
+    page = ouverture.page
+    fermerPage = ouverture.fermer
+    erreursPage = ouverture.erreurs
+    const branche = await attendreLePont((t) => t.includes('Onglet connecté'))
+    j.cas('l’onglet se branche seul, et le CLIENT MCP le voit par `encre_pont_etat`',
+      'texte « Onglet connecté — façade v1, N commandes » en moins de 8 s',
+      `« ${(await etatDuPont()).slice(0, 90)} »`, branche)
+
+    /**
+     * LA NOTIFICATION `tools/list_changed` À LA TRANSITION absence → présence
+     * (ruling C2). Sans elle, un client qui a listé les outils AVANT l'onglet
+     * garde pour toujours une liste de deux entrées : les outils existeraient
+     * sans que personne ne le sache.
+     */
+    const compterListChanged = () => client.notifications
+      .filter((n) => n.method === 'notifications/tools/list_changed').length
+    let vueListChanged = false
+    for (let k = 0; k < 40 && !vueListChanged; k++) {
+      vueListChanged = compterListChanged() > notifsAvantPage
+      if (!vueListChanged) await new Promise((r) => setTimeout(r, 100))
+    }
+    j.cas('la connexion de l’onglet notifie `tools/list_changed` au client',
+      'une notification DE PLUS qu’avant l’ouverture de la page',
+      `${notifsAvantPage} → ${compterListChanged()}`,
+      vueListChanged)
+
+    const liste = await client.demander('tools/list', {})
+    const outils = liste.result?.tools ?? []
+    const schemas = await page.evaluate(() => Object.keys(window.encre.schemas()))
+    /**
+     * LA LISTE DES OUTILS **EST** LA LISTE DES COMMANDES. Pas « contient »,
+     * pas « à peu près » : l'égalité des deux ensembles, plus les deux outils
+     * du pont qui, eux, ne décrivent aucune commande. Un test par cardinal
+     * laisserait passer une commande absente compensée par un outil inventé
+     * (leçon n°103 — par ensembles, jamais par comptes).
+     */
+    const nomsAttendus = new Set(schemas.map((c) => c.replaceAll('.', '_')))
+    const nomsRendus = new Set(outils.map((o) => o.name).filter((n) => !n.startsWith('encre_pont_')))
+    const manquants = [...nomsAttendus].filter((n) => !nomsRendus.has(n))
+    const enTrop = [...nomsRendus].filter((n) => !nomsAttendus.has(n))
+    j.cas('un outil MCP par commande de l’API, ni plus ni moins',
+      `${nomsAttendus.size} outils dérivés · 0 manquant · 0 en trop`,
+      `${nomsRendus.size} rendus · manquants ${JSON.stringify(manquants)} · en trop ${JSON.stringify(enTrop)}`,
+      manquants.length === 0 && enTrop.length === 0 && nomsAttendus.size === schemas.length)
+    /**
+     * SABOTAGE DE L'INSTRUMENT (ruling C10) : la comparaison par ensembles
+     * doit savoir VOIR un manquant. On lui retire un nom des outils rendus —
+     * si elle rendait « 0 manquant » quoi qu'il arrive, le cas ci-dessus
+     * serait vert par cécité (leçon n°104).
+     */
+    const ampute = new Set(nomsRendus)
+    ampute.delete('dessin_chemins')
+    j.cas('contre-preuve · « la comparaison par ensembles ne voit jamais un manquant » doit TOMBER',
+      '0 manquant sur une liste pourtant amputée de dessin_chemins',
+      `${[...nomsAttendus].filter((n) => !ampute.has(n)).length} manquant(s)`,
+      [...nomsAttendus].filter((n) => !ampute.has(n)).length === 0, { contrePreuve: true })
+
+    j.cas('les seuls outils NON dérivés sont ceux du pont, et ils se nomment',
+      'exactement encre_pont_lien et encre_pont_etat',
+      JSON.stringify(outils.map((o) => o.name).filter((n) => n.startsWith('encre_pont_'))),
+      JSON.stringify(outils.map((o) => o.name).filter((n) => n.startsWith('encre_pont_')).sort()) ===
+        JSON.stringify(['encre_pont_etat', 'encre_pont_lien']))
+
+    const chemins = outils.find((o) => o.name === 'dessin_chemins')
+    const descriptionApi = await page.evaluate(() => window.encre.aide('dessin.chemins'))
+    j.cas('la description d’un outil est CELLE de l’API, pas une seconde écriture',
+      'la description de l’API est contenue dans celle de l’outil',
+      `« ${String(chemins?.description).slice(0, 60)}… »`,
+      typeof chemins?.description === 'string' && chemins.description.includes(descriptionApi))
+
+    j.cas('le schéma d’entrée d’un outil est un JSON Schema FERMÉ',
+      'type "object" · additionalProperties false · « chemins » requis',
+      JSON.stringify({
+        t: chemins?.inputSchema?.type,
+        ap: chemins?.inputSchema?.additionalProperties,
+        req: chemins?.inputSchema?.required,
+      }),
+      chemins?.inputSchema?.type === 'object' &&
+        chemins?.inputSchema?.additionalProperties === false &&
+        (chemins?.inputSchema?.required ?? []).includes('chemins'))
+    /**
+     * LES NEUF VARIANTES SONT TRADUITES, ET ON LE MESURE SUR LES ARBRES RENDUS
+     * plutôt que sur une liste recopiée. `pression` et `point` sont les deux
+     * que rien d'autre ne produit : leur absence dirait qu'un `default:` muet
+     * s'est glissé quelque part.
+     */
+    const tousLesSchemas = JSON.stringify(outils.map((o) => o.inputSchema))
+    j.cas('les variantes maison `pression` et `point` sont bien traduites, pas rendues muettes',
+      'les deux descriptions caractéristiques présentes dans les schémas rendus',
+      `pression ${tousLesSchemas.includes('un profil nommé')} · point ${tousLesSchemas.includes('Un point [x, y]')}`,
+      tousLesSchemas.includes('un profil nommé') && tousLesSchemas.includes('Un point [x, y]'))
+
+    /**
+     * LES ANNOTATIONS DISENT CE QUE ⌘Z RATTRAPE (ruling C15). `mutante` et
+     * `durable` sont INDÉPENDANTS : `dessin.chemins` change le document et se
+     * défait ; `style.definir` ne pousse aucun pas d'annulation mais écrit sur
+     * le disque. Un client MCP décide de demander confirmation sur ces deux
+     * drapeaux-là — les confondre ferait passer une écriture définitive pour
+     * un trait qu'on efface.
+     */
+    const fiches = await page.evaluate(() => {
+      const s = window.encre.schemas()
+      return {
+        chemins: { mutante: s['dessin.chemins'].mutante, durable: s['dessin.chemins'].durable },
+        style: { mutante: s['style.definir'].mutante, durable: s['style.definir'].durable },
+        version: { mutante: s['api.version'].mutante, durable: s['api.version'].durable },
+      }
+    })
+    j.cas('prémisse · les trois fiches témoins portent bien les trois combinaisons attendues',
+      'chemins mutante non durable · style durable non mutante · version ni l’un ni l’autre',
+      JSON.stringify(fiches),
+      fiches.chemins.mutante === true && fiches.chemins.durable === false &&
+        fiches.style.mutante === false && fiches.style.durable === true &&
+        fiches.version.mutante === false && fiches.version.durable === false)
+    const annot = (nom) => outils.find((o) => o.name === nom)?.annotations
+    j.cas('une commande NI mutante NI durable est annoncée en lecture seule',
+      'api_version · readOnlyHint true · destructiveHint false',
+      JSON.stringify(annot('api_version')),
+      annot('api_version')?.readOnlyHint === true && annot('api_version')?.destructiveHint === false)
+    j.cas('une commande MUTANTE que ⌘Z défait n’est ni lecture seule ni destructrice',
+      'dessin_chemins · readOnlyHint false · destructiveHint false',
+      JSON.stringify(annot('dessin_chemins')),
+      annot('dessin_chemins')?.readOnlyHint === false && annot('dessin_chemins')?.destructiveHint === false)
+    const outilStyle = outils.find((o) => o.name === 'style_definir')
+    j.cas('une commande DURABLE est annoncée destructrice, et sa description le DIT',
+      'style_definir · destructiveHint true · description nommant « ⌘Z ne le défait pas »',
+      `${JSON.stringify(outilStyle?.annotations)} · « …${String(outilStyle?.description).slice(-60)} »`,
+      outilStyle?.annotations?.destructiveHint === true &&
+        outilStyle?.annotations?.readOnlyHint === false &&
+        String(outilStyle?.description).includes('⌘Z ne le défait pas'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un générateur qui poserait `destructiveHint`
+     * sur TOUT rendrait le cas ci-dessus vert par cécité. On le relit sur la
+     * commande qui, elle, se défait.
+     */
+    j.cas('contre-preuve · « destructiveHint est posé sur tous les outils » doit TOMBER',
+      'destructiveHint true sur dessin_chemins, que ⌘Z défait pourtant',
+      `${annot('dessin_chemins')?.destructiveHint}`,
+      annot('dessin_chemins')?.destructiveHint === true, { contrePreuve: true })
+
+    /**
+     * L'ALLER-RETOUR COMPLET : le modèle appelle, l'encre arrive. La vérité
+     * est `strokes[]` (leçon n°48), et la réponse MCP porte l'`opId` que
+     * `⌘Z` défera.
+     */
+    const avant = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    const appel = await client.demander('tools/call', {
+      name: 'dessin_chemins',
+      arguments: {
+        cadre: { type: 'vue' },
+        chemins: [{ d: 'M 150 150 C 400 50 600 450 850 350', brosse: 'tech', taille: 9, couleur: '#20a060' }],
+      },
+    })
+    await frame(page, 4)
+    const apres = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('un `tools/call` du client MCP pose vraiment de l’encre dans le document',
+      'isError absent · un trait vivant de plus',
+      `isError ${appel.result?.isError} · ${avant} → ${apres}`,
+      appel.result?.isError !== true && apres === avant + 1)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un compteur qui rendrait toujours la même
+     * valeur ferait passer le cas ci-dessus le jour où plus rien n'est posé.
+     * On lui redemande le compte SANS rien avoir envoyé entre-temps : il doit
+     * être stable, donc capable de distinguer « +1 » de « inchangé ».
+     */
+    const reCompte = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('contre-preuve · « le compteur de traits monte tout seul » doit TOMBER',
+      'un trait de plus sans avoir rien envoyé', `${apres} → ${reCompte}`,
+      reCompte === apres + 1, { contrePreuve: true })
+
+    /**
+     * UN REFUS DE LA FAÇADE EST UN REFUS MCP **LISIBLE**, pas une exception de
+     * transport. `isError: true` avec le message français de la façade : c'est
+     * ce que le modèle doit lire pour se corriger tout seul.
+     */
+    const refus = await client.demander('tools/call', {
+      name: 'session_rythme', arguments: { rythme: 'galop' },
+    })
+    const texteRefus = String(refus.result?.content?.[0]?.text ?? '')
+    j.cas('une entrée invalide revient en erreur MCP portant le message de la façade',
+      'isError true · texte contenant « galop » et les valeurs acceptées',
+      `isError ${refus.result?.isError} · « ${texteRefus.slice(0, 90)} »`,
+      refus.result?.isError === true && texteRefus.includes('galop') && texteRefus.includes('instant'))
+
+    const inconnu = await client.demander('tools/call', { name: 'dessin_licorne', arguments: {} })
+    j.cas('un outil INCONNU rend une erreur MCP propre, jamais un plantage',
+      'erreur JSON-RPC ou isError, et le serveur vit toujours',
+      JSON.stringify(inconnu.error ?? inconnu.result?.isError),
+      inconnu.error !== undefined || inconnu.result?.isError === true)
+    const encoreVivant = await client.demander('tools/list', {})
+    j.cas('prémisse · le serveur a survécu à l’outil inconnu',
+      'tools/list répond encore', `${encoreVivant.result?.tools?.length} outils`,
+      (encoreVivant.result?.tools?.length ?? 0) > 5)
+
+    /**
+     * LA PANNE N°1 DES SERVEURS MCP STDIO : un `console.log` égaré. Le client
+     * du banc garde les lignes de `stdout` qu'il n'a pas su lire ; il doit
+     * n'y en avoir AUCUNE.
+     */
+    const sales = client.notifications.filter((n) => n.method === '__stdout_sale__')
+    j.cas('rien d’autre que du JSON-RPC n’est écrit sur stdout',
+      '0 ligne non-JSON', `${sales.length} · ${JSON.stringify(sales.slice(0, 2))}`,
+      sales.length === 0)
+    j.cas('prémisse · le serveur a bien parlé sur stderr (le journal existe)',
+      'au moins une ligne de journal sur stderr',
+      `${client.journalErreur.length} morceau(x)`, client.journalErreur.length > 0)
+    j.cas('… et le jeton d’appairage n’est PAS recopié dans le journal (ruling C7)',
+      'aucune occurrence du jeton sur stderr',
+      `${client.journalErreur.join('').includes(JETON_BANC) ? 'jeton trouvé' : 'jeton absent'}`,
+      !client.journalErreur.join('').includes(JETON_BANC))
+    /**
+     * SABOTAGE DE L'INSTRUMENT, ET UN VRAI. On lance un SECOND processus qui
+     * écrit délibérément une ligne non-JSON sur son `stdout`, et on le lit avec
+     * le MÊME client. Si le détecteur ne l'attrapait pas, le cas ci-dessus
+     * serait vert par cécité et non par propreté (leçon n°104 : une
+     * contre-preuve doit saboter l'instrument, pas redire le défaut).
+     */
+    const sale = lancerClientMcp('node', ['-e', 'console.log("bonjour, je salis stdout"); setTimeout(() => {}, 2000)'])
+    await new Promise((r) => setTimeout(r, 600))
+    const vues = sale.notifications.filter((n) => n.method === '__stdout_sale__')
+    sale.arreter()
+    j.cas('contre-preuve · « le banc ne verrait pas une ligne sale » doit TOMBER',
+      '0 ligne sale détectée sur un processus qui en écrit une',
+      `${vues.length} ligne(s) détectée(s) : ${JSON.stringify(vues.map((v) => v.params.ligne))}`,
+      vues.length === 0, { contrePreuve: true })
+
+    /**
+     * **LE JETON NE SORT PAS SUR `stdout`** (violation V1 de la garde), et la
+     * sonde porte sur les OCTETS BRUTS, pas sur les trames. Le secret partait
+     * dans la description des deux outils du pont : du JSON parfaitement
+     * valide, qu'aucun détecteur de « ligne sale » ne pouvait voir passer — et
+     * qui atterrit dans le contexte du modèle ET dans le cache de définitions
+     * d'outils du client, deux endroits qui survivent à la session.
+     *
+     * ⚠️ CE CAS DOIT PASSER **AVANT** `encre_pont_lien` : cet outil-là a le
+     * droit de le rendre, et c'est le seul.
+     */
+    const stdoutAvantLien = client.journalSortie.join('')
+    j.cas('le jeton d’appairage n’apparaît JAMAIS sur stdout (descriptions, états, erreurs)',
+      'aucune occurrence du jeton dans tout ce que le serveur a écrit sur stdout',
+      `${stdoutAvantLien.length} octets écrits · jeton ${stdoutAvantLien.includes(JETON_BANC) ? 'TROUVÉ' : 'absent'}`,
+      !stdoutAvantLien.includes(JETON_BANC))
+    j.cas('… et le masque laisse quand même lire l’adresse : le lien est là, coupé au jeton',
+      'stdout contenant « ?pont=1 » et « jeton=… »',
+      `pont=1 ${stdoutAvantLien.includes('?pont=1')} · masque ${stdoutAvantLien.includes('jeton=…')}`,
+      stdoutAvantLien.includes('?pont=1') && stdoutAvantLien.includes('jeton=…'))
+
+    const lien = await client.demander('tools/call', { name: 'encre_pont_lien', arguments: {} })
+    const texteLien = String(lien.result?.content?.[0]?.text ?? '')
+    j.cas('`encre_pont_lien` rend une URL d’appairage complète et ouvrable',
+      'contient http://localhost: et ?pont=1&jeton=',
+      `« ${texteLien.slice(0, 90)} »`,
+      texteLien.includes('?pont=1') && texteLien.includes('jeton='))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : une sonde qui ne saurait pas RECONNAÎTRE le
+     * jeton dans un flux d'octets rendrait le cas ci-dessus vert par cécité,
+     * y compris le jour où le masque sauterait. `encre_pont_lien` vient de le
+     * rendre en clair, à dessein : elle DOIT le voir maintenant.
+     */
+    const stdoutApresLien = client.journalSortie.join('')
+    j.cas('contre-preuve · « la sonde de jeton sur stdout ne voit jamais rien » doit TOMBER',
+      'jeton absent de stdout alors qu’encre_pont_lien vient de le rendre en clair',
+      `jeton ${stdoutApresLien.includes(JETON_BANC) ? 'TROUVÉ' : 'absent'} dans ${stdoutApresLien.length} octets`,
+      !stdoutApresLien.includes(JETON_BANC), { contrePreuve: true })
+
+    /**
+     * **LE MODE DÉGRADÉ DIT SA CAUSE SUR LE CHEMIN MÉTIER AUSSI** (violation V2
+     * de la garde, ruling C3). Un SECOND serveur MCP sur le même port — deux
+     * sessions de Claude Code ouvertes sur le même dépôt, ce qui n'a rien
+     * d'exotique — ne peut pas écouter. Conseiller d'ouvrir le lien
+     * d'appairage serait alors juste et inutile : aucun onglet ne se connectera
+     * à un pont qui n'écoute pas. `tools/list` le disait déjà ; `tools/call`
+     * non, parce qu'il testait l'absence d'onglet AVANT la panne.
+     */
+    const boiteux = lancerClientMcp('node', ['serveur/mcp.js'], {
+      cwd: RACINE,
+      env: { ...process.env, ENCRE_PONT_PORT: String(PORT_T3), ENCRE_JETON: JETON_BANC, ENCRE_PORT_APP: '5174' },
+    })
+    let texteBoiteux = ''
+    try {
+      await boiteux.initialiser()
+      for (let k = 0; k < 40; k++) {
+        const r = await boiteux.demander('tools/call', { name: 'encre_pont_etat', arguments: {} })
+        texteBoiteux = String(r.result?.content?.[0]?.text ?? '')
+        if (texteBoiteux.includes('n’écoute pas')) break
+        await new Promise((r2) => setTimeout(r2, 200))
+      }
+      j.cas('prémisse · un SECOND serveur sur le même port ne peut pas écouter, et il le sait',
+        `encre_pont_etat disant « n’écoute pas » et nommant le port ${PORT_T3}`,
+        `« ${texteBoiteux.slice(0, 110)} »`,
+        texteBoiteux.includes('n’écoute pas') && texteBoiteux.includes(String(PORT_T3)))
+      const metierBoiteux = await boiteux.demander('tools/call', {
+        name: 'dessin_chemins',
+        arguments: { cadre: { type: 'vue' }, chemins: [{ d: 'M 0 0 L 1 1' }] },
+      })
+      const texteMetier = String(metierBoiteux.result?.content?.[0]?.text ?? '')
+      j.cas('en mode dégradé, un appel MÉTIER rend la panne qui nomme le port — pas « ouvre ce lien »',
+        `isError true · texte nommant le port ${PORT_T3} · sans « Ouvre le lien d’appairage »`,
+        `isError ${metierBoiteux.result?.isError} · « ${texteMetier.slice(0, 110)} »`,
+        metierBoiteux.result?.isError === true && texteMetier.includes(String(PORT_T3)) &&
+          !texteMetier.includes('Ouvre le lien d’appairage'))
+      /**
+       * SABOTAGE DE L'INSTRUMENT : un lecteur qui verrait une panne PARTOUT
+       * rendrait le cas ci-dessus vert même sur un serveur en pleine santé. On
+       * le rejoue sur le PREMIER client, dont le pont écoute et porte un onglet.
+       */
+      const etatSain = await etatDuPont()
+      j.cas('contre-preuve · « le banc lit une panne sur n’importe quel serveur » doit TOMBER',
+        'panne annoncée par le serveur SAIN, qui porte pourtant un onglet',
+        `« ${etatSain.slice(0, 70)} »`,
+        etatSain.includes('n’écoute pas'), { contrePreuve: true })
+    } finally {
+      boiteux.arreter()
+      await boiteux.attendreLaFin(4000)
+      boiteux.tuer()
+    }
+
+    j.cas('page saine', '0 erreur JS remontée',
+      erreursPage.length === 0 ? '0' : erreursPage.join(' | '), erreursPage.length === 0)
+
+    /**
+     * L'ARRÊT PROPRE, ET C'EST LE DERNIER CAS PARCE QU'IL TUE LE SUJET.
+     *
+     * Trois choses à la fois, et les trois comptent : l'onglet reçoit un 4006
+     * (« le serveur revient, reste branché ») et non un 1006 muet ; le
+     * processus enfant meurt vraiment au lieu de rester pendu sur une socket ;
+     * le port du pont est rendu. L'ORACLE DU 4006 EST LE TOAST DE LA PAGE, et
+     * il est choisi pour ça : l'application dit « Serveur d’agent arrêté » sur
+     * un 4006 et « Connexion à l’agent perdue » sur une mort brutale. Deux
+     * phrases distinctes pour deux faits distincts — un compteur de sockets ne
+     * saurait pas les séparer.
+     */
+    /**
+     * SABOTAGE DE L'INSTRUMENT, AVANT L'ARRÊT ET SUR LE MÊME PORT. Une sonde
+     * qui rendrait « personne n'écoute » quoi qu'il arrive ferait passer le cas
+     * du port rendu même si le serveur tenait encore le sien. On la pointe donc
+     * sur `PORT_T3` PENDANT que le pont l'écoute : elle doit dire l'inverse
+     * de ce qu'elle dira trente lignes plus bas, sinon elle ne dit rien.
+     *
+     * ⚠️ ET SURTOUT PAS SUR 5174 : Vite y écoute sur `localhost`, que macOS
+     * résout en `::1`. Une sonde TCP sur `127.0.0.1:5174` rend donc « personne
+     * n'écoute » — ce qui est VRAI de cette adresse-là, et faisait passer ce
+     * sabotage pour un défaut de la sonde. Mesuré : contre-preuve non détectée
+     * au premier tour.
+     */
+    const portTenu = await personneNEcoute(PORT_T3)
+    j.cas('contre-preuve · « la sonde de port dit toujours que personne n’écoute » doit TOMBER',
+      `personne n’écoute sur ${PORT_T3}, que le pont tient pourtant encore`,
+      `personne n’écoute : ${portTenu}`, portTenu, { contrePreuve: true })
+
+    client.arreter()
+    let toastArret = ''
+    for (let k = 0; k < 100; k++) {
+      toastArret = await page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+      if (toastArret.includes('arrêté')) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    j.cas('à l’arrêt du serveur, l’onglet reçoit un 4006 et l’application le DIT',
+      'toast « Serveur d’agent arrêté — l’onglet se reconnectera tout seul »',
+      `« ${toastArret} »`,
+      toastArret.includes('Serveur d’agent arrêté'))
+    j.cas('… et surtout PAS le message de la mort brutale (le 4006 est bien lu, pas deviné)',
+      'toast sans « Connexion à l’agent perdue »', `« ${toastArret} »`,
+      !toastArret.includes('Connexion à l’agent perdue'))
+    const fin = await client.attendreLaFin()
+    j.cas('le processus du serveur MCP se termine vraiment sur SIGTERM',
+      'un code ou un signal de sortie en moins de 8 s', JSON.stringify(fin),
+      fin !== null)
+    const portRendu = await personneNEcoute(PORT_T3)
+    j.cas('… et le port du pont est rendu — rien n’écoute plus',
+      `connexion refusée sur 127.0.0.1:${PORT_T3}`, `personne n’écoute : ${portRendu}`,
+      portRendu)
+  } finally {
+    if (fermerPage !== null) await fermerPage()
+    client.arreter()
     vite.arreter()
   }
 })

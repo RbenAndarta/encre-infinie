@@ -74,6 +74,7 @@
     "banc:mode-ligne": "node bancs/banc-mode-ligne.mjs",
     "banc:capture-ligne": "node bancs/banc-mode-ligne.mjs --capture",
     "banc:mcp": "node bancs/banc-mcp.mjs",
+    "mcp": "node serveur/mcp.js",
     "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },
   "dependencies": {

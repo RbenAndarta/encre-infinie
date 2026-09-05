@@ -113,6 +113,83 @@ function reponseValide(brute) {
 }
 
 /**
+ * LA LONGUEUR AU-DELÀ DE LAQUELLE UNE VALEUR DU FIL EST COUPÉE DANS LE JOURNAL.
+ *
+ * ⚠️ **80 CARACTÈRES SUFFISENT À DIAGNOSTIQUER, ET C'EST TOUT CE QU'ON VEUT.**
+ * Le journal du pont part sur `stderr`, que Claude Code et Claude Desktop
+ * CONSERVENT dans un fichier. Une valeur venue du fil y entrait telle quelle :
+ * un identifiant de deux millions de chiffres — il passe `^[0-9]+$` et n'échoue
+ * qu'au test d'entier sûr, donc il atteint bien la ligne de refus — écrivait
+ * deux mégaoctets par message, sur un fichier que personne ne surveille et que
+ * rien ne fait tourner. Un refus qui coûte plus cher que ce qu'il refuse n'est
+ * pas un refus.
+ */
+export const JOURNAL_VALEUR_MAX = 80
+
+/**
+ * LA LONGUEUR MAXIMALE DE LA VERSION DE FAÇADE ANNONCÉE PAR UN ONGLET.
+ *
+ * ⚠️ **LOCALE AU PONT, ET DÉLIBÉRÉMENT** : ce n'est pas une valeur du protocole
+ * que l'onglet devrait connaître — il n'a rien à ajuster —, c'est une borne
+ * défensive du serveur sur une entrée qu'il ne contrôle pas. La poser dans
+ * `src/pont/protocole.ts` en ferait une quatrième constante à tenir d'accord
+ * entre deux fichiers, pour une valeur dont un seul côté se sert.
+ *
+ * 64 caractères : `VERSION_API` vaut `'1'`, et même une version sémantique
+ * bavarde tient largement dessous. Ce qui est tronqué ici est du bruit, jamais
+ * une version réelle — le contrat de `infosOnglet()` n'en souffre pas.
+ */
+export const VERSION_MAX_CARACTERES = 64
+
+/**
+ * UNE VALEUR VENUE DU FIL, PRÉPARÉE POUR LE JOURNAL.
+ *
+ * Elle garde son type visible (`JSON.stringify`, donc les guillemets d'une
+ * chaîne et le `true` d'un booléen : c'est justement ce qu'on cherche à voir
+ * quand un identifiant est refusé), et elle ANNONCE sa vraie taille quand elle
+ * est coupée. Sans ce chiffre, un lecteur croirait à une valeur de 80
+ * caractères et chercherait le défaut ailleurs.
+ *
+ * @param {unknown} v
+ * @returns {string}
+ */
+function pourLeJournal(v) {
+  let t
+  try { t = JSON.stringify(v) } catch { t = null }
+  if (t === undefined || t === null) t = String(v)
+  return t.length <= JOURNAL_VALEUR_MAX
+    ? t
+    : `${t.slice(0, JOURNAL_VALEUR_MAX)}… (${t.length} caractères)`
+}
+
+/**
+ * L'IDENTIFIANT D'UNE RÉPONSE, NORMALISÉ **STRICTEMENT**.
+ *
+ * ⚠️ `Number(m.id)` ÉTAIT TROP LARGE, ET C'EST UN CORRECTIF. `Number(true)`
+ * vaut 1 et `Number([1])` vaut 1 : un onglet — ou n'importe qui parlant sur une
+ * socket accréditée — pouvait apparier sa réponse à l'appel n°1 en envoyant
+ * `id: true`, c'est-à-dire répondre à la place de celui qui attendait. Le
+ * chiffre n'était même pas dans le message. Mesuré : `{ id: true, reponse: { ok:
+ * true, sortie: { usurpe: true } } }` résolvait l'appel n°1.
+ *
+ * ⚠️ **ET LA CHAÎNE RESTE ACCEPTÉE**, délibérément : un onglet qui renvoie
+ * `"1"` est le cas honnête pour lequel la normalisation existe (sans elle,
+ * l'appel attendait les soixante secondes du budget sans diagnostic — c'est
+ * écrit et mesuré dans le banc T1). On distingue donc « une autre écriture du
+ * même entier » de « une valeur d'un autre type que `Number` sait tordre ».
+ * `0` est refusé aussi : `prochainId` part de 1, aucun appel ne le porte.
+ *
+ * @param {unknown} brut
+ * @returns {number | null} `null` si ce n'est pas un identifiant d'appel.
+ */
+function idDeReponse(brut) {
+  if (typeof brut === 'number') return Number.isSafeInteger(brut) && brut > 0 ? brut : null
+  if (typeof brut !== 'string' || !/^[0-9]+$/.test(brut)) return null
+  const n = Number(brut)
+  return Number.isSafeInteger(n) && n > 0 ? n : null
+}
+
+/**
  * Borne une raison de fermeture à 123 octets **UTF-8**, en coupant sur une
  * frontière de POINT DE CODE.
  *
@@ -343,7 +420,7 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
     sock.on('error', (err) => { journal(`socket en erreur : ${String(err)}`) })
     const url = new URL(requete.url ?? '/', `http://127.0.0.1:${port}`)
     if (!origineLocale(requete.headers.origin)) {
-      journal(`refus : origine non locale (${requete.headers.origin})`)
+      journal(`refus : origine non locale (${pourLeJournal(requete.headers.origin)})`)
       fermerSocket(sock, PONT_FERMETURE.protocole, 'origine non locale — ce pont ne parle qu’à un onglet local')
       return
     }
@@ -400,9 +477,18 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
         const schemas = m.schemas !== null && typeof m.schemas === 'object' && !Array.isArray(m.schemas)
           ? m.schemas
           : {}
-        infos = { version: String(m.version ?? ''), schemas }
+        /**
+         * ⚠️ **LA VERSION EST BORNÉE À LA LECTURE, comme `schemas` est rabattu
+         * sur `{}`.** Elle était stockée telle quelle, et `serveur/mcp.js` la
+         * réécrit sur **`stdout`** à chaque `encre_pont_etat` (« Onglet
+         * connecté — façade v… ») : une version de 16 Mio inondait donc le
+         * transport JSON-RPC lui-même. Borner sa JOURNALISATION ne suffisait
+         * pas — c'est la valeur STOCKÉE qui voyage, et elle voyage vers le
+         * client. Une version réelle fait deux caractères.
+         */
+        infos = { version: String(m.version ?? '').slice(0, VERSION_MAX_CARACTERES), schemas }
         sock.send(JSON.stringify({ v: PONT_VERSION, type: 'accepte' }))
-        journal(`onglet connecté (façade v${infos.version}, ${Object.keys(infos.schemas).length} commandes)`)
+        journal(`onglet connecté (façade v${pourLeJournal(infos.version)}, ${Object.keys(infos.schemas).length} commandes)`)
         prevenir(true)
         return
       }
@@ -410,9 +496,17 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
        * ⚠️ L'`id` VIENT DU FIL : un onglet qui l'enverrait en CHAÎNE (`"1"`)
        * ne trouverait jamais son entrée dans une `Map` à clés numériques, sa
        * réponse serait ignorée en silence, et l'appel attendrait les soixante
-       * secondes du budget sans le moindre diagnostic. On normalise.
+       * secondes du budget sans le moindre diagnostic. On normalise — mais
+       * STRICTEMENT : voir `idDeReponse`, qui refuse ce que `Number` savait
+       * tordre en 1 (`true`, `[1]`).
        */
-      const idRecu = Number(m.id)
+      const idRecu = idDeReponse(m.id)
+      if (idRecu === null) {
+        // Ni ignorée en silence, ni fatale : c'est une réponse qui ne répond à
+        // rien, et le journal est le seul endroit où ça se voit.
+        journal(`réponse à identifiant non conforme (${pourLeJournal(m.id)}) — ignorée`)
+        return
+      }
       const e = enVol.get(idRecu)
       if (e === undefined) return // Une réponse en retard après un abandon : on l'ignore.
       clearTimeout(e.minuteur)
