@@ -44,7 +44,14 @@ export function installBadge(couper: () => void): Badge {
       el.hidden = false
       const morceaux = [`Pilotage · ${compte}`]
       if (lotOuvert) morceaux.push('lot ouvert')
-      if (clients > 0) morceaux.push(`${clients} client${clients > 1 ? 's' : ''}`)
+      /**
+       * « agent connecté » ET NON « 1 client » : c'est le mot que
+       * l'utilisateur cherche quand il se demande si Claude tient encore son
+       * canevas. Le pluriel reste juste au cas où un second client s'annonce
+       * un jour — le pont, lui, n'en accepte qu'un.
+       */
+      if (clients === 1) morceaux.push('agent connecté')
+      else if (clients > 1) morceaux.push(`${clients} agents connectés`)
       txt.textContent = morceaux.join(' · ')
     },
     visible: () => el.hidden === false,

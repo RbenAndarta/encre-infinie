@@ -37,6 +37,21 @@ export interface EncreApi {
   schemas(): Record<string, FicheCommande>
   aide(nom: string): string | null
   etat(): EtatApi
+  /**
+   * ANNONCE UN CLIENT EXTERNE — un pont, et demain n'importe quel autre.
+   *
+   * ⚠️ C'EST UNE MÉTHODE ET NON UNE COMMANDE, pour la même raison que
+   * `drainer` : ce n'est pas quelque chose qu'un modèle demande, c'est quelque
+   * chose que l'APPLICATION câble. Une commande lui donnerait un schéma, un
+   * raccourci de famille et une entrée dans `api.schemas` — c'est-à-dire un
+   * outil MCP par lequel le modèle pourrait s'annoncer lui-même, ce qui ne
+   * veut rien dire.
+   *
+   * Rend la fonction de retrait, IDEMPOTENTE : une socket peut se fermer deux
+   * fois (`close` puis `error`), et un compteur qui descendrait deux fois
+   * éteindrait le badge d'un autre client.
+   */
+  clientConnecte(o: { nom: string; couper: () => void }): () => void
   /** Appelé une fois par frame par `main.ts`, APRÈS le rendu. */
   drainer(nowMs: number): void
   /**
@@ -138,7 +153,30 @@ export function creerApi(hote: ApiHote): EncreApi {
     clients: session.clients,
   })
 
+  /**
+   * LES CLIENTS EXTERNES CONNECTÉS. `session.clients` en est le CARDINAL et
+   * non une seconde vérité : un compteur entier tenu à la main aurait dérivé
+   * au premier double retrait.
+   *
+   * ⚠️ DÉCLARÉS AU-DESSUS D'`installBadge`, dont le callback les capture —
+   * leçon n°11 : le typecheck ne voit pas cette classe de piège, seul le
+   * navigateur la dit.
+   */
+  const clients = new Map<number, { nom: string; couper: () => void }>()
+  let prochainClient = 1
+
   const badge = installBadge(() => {
+    /**
+     * ⚠️ LES CLIENTS D'ABORD, ET C'EST L'ORDRE QUI COMPTE. Vider la file en
+     * laissant un agent branché la laisserait se remplir à nouveau dans la
+     * seconde : « Couper » offrirait une sortie qui ne sort de rien. On coupe
+     * la SOURCE, puis ce qu'elle a déjà poussé — la même logique que
+     * « la file d'abord, le brouillon ensuite » juste en dessous.
+     */
+    const agents = clients.size
+    for (const c of [...clients.values()]) c.couper()
+    clients.clear()
+    session.clients = 0
     /**
      * « COUPER » COUPE TOUT, et c'est la définition d'une sortie (règle UX de
      * Reda). Vider la file en laissant un brouillon ouvert et un lot pendant
@@ -155,8 +193,11 @@ export function creerApi(hote: ApiHote): EncreApi {
     const suite = annule === 'brouillon' ? ', brouillon rejeté'
       : annule === 'lot' ? ', lot annulé'
         : ''
+    const tete = agents > 0 ? `${agents} agent(s) déconnecté(s) — ` : ''
     hote.toast(
-      n > 0 || annule !== null ? `Pilotage coupé — ${n} commande(s) annulée(s)${suite}` : 'Pilotage coupé',
+      n > 0 || annule !== null || agents > 0
+        ? `${tete}Pilotage coupé — ${n} commande(s) annulée(s)${suite}`
+        : 'Pilotage coupé',
     )
     /**
      * ET IL LE FAUT : `annulerTout()` a bien notifié `onChange`, mais
@@ -426,6 +467,23 @@ export function creerApi(hote: ApiHote): EncreApi {
     schemas: schemasDeLaTable,
     aide: (nom: string) => fiche(nom)?.description ?? null,
     etat,
+    clientConnecte(o: { nom: string; couper: () => void }): () => void {
+      const id = prochainClient++
+      clients.set(id, o)
+      session.clients = clients.size
+      rafraichirBadge()
+      let retire = false
+      return () => {
+        // IDEMPOTENT : une socket se ferme parfois deux fois (`close` puis
+        // `error`), et un second retrait ferait descendre le compte d'un
+        // client qui, lui, est toujours là.
+        if (retire) return
+        retire = true
+        clients.delete(id)
+        session.clients = clients.size
+        rafraichirBadge()
+      }
+    },
     /**
      * ⚠️ **AUCUN RAFRAÎCHISSEMENT DE BADGE ICI**, et c'est un correctif de
      * garde, pas une économie. `rafraichirBadge()` était appelé à chaque

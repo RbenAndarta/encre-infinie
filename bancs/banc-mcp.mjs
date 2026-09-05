@@ -14,13 +14,14 @@
  * le 7331 par défaut : un serveur MCP réel peut tourner pendant que le banc
  * joue.
  */
+import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { jouer } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import {
   CODES_ERREUR,
   demarrerPont,
@@ -43,6 +44,55 @@ const PORT_BANC = 7431
 const JETON_BANC = 'a'.repeat(32)
 
 /**
+ * LE SERVEUR VITE DU BANC, SUR 5174 — **JAMAIS 5173**.
+ *
+ * Le 5173 est le canevas VIVANT de Reda : un banc qui s'y connecterait
+ * prendrait la main sur son document (un onglet neuf prend le verrou
+ * d'écriture). `--strictPort` fait ÉCHOUER le lancement si 5174 est pris,
+ * plutôt que de glisser silencieusement sur 5175 — un banc qui mesure une
+ * autre page qu'il ne croit est pire qu'un banc qui ne démarre pas.
+ *
+ * ⚠️ **UN VITE DÉJÀ LEVÉ SUR 5174 EST RÉUTILISÉ, ET SURTOUT PAS TUÉ.** Ce
+ * dépôt en garde un en permanence pendant les campagnes : le tuer couperait le
+ * travail d'à côté, et en lancer un second échouerait sur `--strictPort`. On
+ * sonde donc d'abord, et `arreter` ne fait quelque chose que si c'est NOUS qui
+ * l'avons lancé — un banc n'éteint pas un serveur qu'il n'a pas allumé.
+ */
+const lancerVite = async () => {
+  try {
+    const dejaLa = await fetch('http://localhost:5174/')
+    if (dejaLa.ok) return { arreter: () => {}, reutilise: true }
+  } catch { /* personne n'écoute sur 5174 : c'est à nous de le lever */ }
+  const proc = spawn('npx', ['vite', '--port', '5174', '--strictPort'], {
+    cwd: RACINE,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const t0 = Date.now()
+  for (;;) {
+    try {
+      const r = await fetch('http://localhost:5174/')
+      if (r.ok) break
+    } catch { /* pas encore levé */ }
+    if (Date.now() - t0 > 30000) {
+      proc.kill('SIGKILL')
+      throw new Error('Vite n\u2019a pas r\u00e9pondu sur 5174 en 30 s \u2014 le port est-il d\u00e9j\u00e0 pris ?')
+    }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  return { arreter: () => proc.kill('SIGTERM'), reutilise: false }
+}
+
+/** Attend une condition, ou rend `false` — jamais d'attente sans fin. */
+const attendre = async (predicat, msMax = 5000) => {
+  const t0 = Date.now()
+  while (Date.now() - t0 < msMax) {
+    if (predicat()) return true
+    await new Promise((r) => setTimeout(r, 25))
+  }
+  return false
+}
+
+/**
  * Ouvre une WebSocket vers le pont et rend la socket + une file de messages.
  *
  * ⚠️ `Fabrique` EST UN PARAMÈTRE, et c'est un correctif de conception, pas un
@@ -52,10 +102,50 @@ const JETON_BANC = 'a'.repeat(32)
  * client `ws` du paquet `serveur/`, chargé plus bas et déclaré NON JOUÉ s'il
  * manque — un cas silencieusement sauté serait un trou (leçon n°95).
  */
+/**
+ * LE CLIENT ET LE SERVEUR `ws` DU PAQUET `serveur/`, CHARGÉS EN UN SEUL ENDROIT.
+ *
+ * ⚠️ **`ws/index.js` EST DU CommonJS ET N'EXPOSE QUE `default`.** Mesuré :
+ * `Object.keys(await import(…))` rend `['default']` — le lexer de Node ne
+ * remonte aucun export nommé de ce fichier. Déstructurer `{ WebSocket }` rend
+ * donc `undefined`, silencieusement, et la garde « le paquet manque-t-il ? »
+ * écrite juste après ne se lève jamais : elle testait `=== null` sur une valeur
+ * qui vaut `undefined`. Le bloc tournait alors avec un client de repli, sans que
+ * personne le dise. Deux sites du fichier tombaient dans ce piège ; il n'y a plus
+ * qu'un seul chargeur, et c'est ce qui empêche le troisième.
+ *
+ * Rend `null` si le paquet n'est pas installé — l'appelant DOIT alors déclarer
+ * ses cas non joués, jamais se rabattre.
+ *
+ * @returns {{ Client: Function, Serveur: Function } | null}
+ */
+const chargerWs = async () => {
+  try {
+    const mod = await import(pathToFileURL(join(RACINE, 'serveur/node_modules/ws/index.js')).href)
+    const Client = mod.WebSocket ?? mod.default?.WebSocket
+    const Serveur = mod.WebSocketServer ?? mod.default?.WebSocketServer
+    return typeof Client === 'function' && typeof Serveur === 'function' ? { Client, Serveur } : null
+  } catch {
+    return null // paquet non installé
+  }
+}
+
 const ouvrirSocket = (port, jeton, o = {}) =>
   new Promise((resoudre, rejeter) => {
     const recus = []
     let attente = null
+    /**
+     * ⚠️ **UNE `Fabrique` DEMANDÉE MAIS ABSENTE EST UNE ERREUR, PAS UN DÉFAUT.**
+     * `o.Fabrique ?? WebSocket` rabattait un `undefined` sur le client global
+     * sans un mot : un appelant qui CROYAIT passer le client `ws` jouait son cas
+     * avec un autre client, et le cas rendait un verdict sur autre chose que ce
+     * qu'il annonçait. On distingue donc « rien n'a été demandé » (le défaut est
+     * légitime) de « quelque chose a été demandé et n'est pas arrivé ».
+     */
+    if ('Fabrique' in o && typeof o.Fabrique !== 'function') {
+      rejeter(new Error('ouvrirSocket : une Fabrique a été demandée mais elle n’est pas une fonction'))
+      return
+    }
     const Fabrique = o.Fabrique ?? WebSocket
     const sock = o.origine === undefined
       ? new Fabrique(`ws://127.0.0.1:${port}/?jeton=${jeton}`)
@@ -378,38 +468,69 @@ await jouer('BANC — le pont MCP', async (j) => {
      * l'ordre des cas (leçon n°102 et n°120). Un pont à lui : aucune prémisse
      * empruntée, rien à ranger.
      *
-     * ⚠️ ET IL EXIGE UN CLIENT QUI SACHE POSER UN EN-TÊTE. Le `WebSocket`
-     * global de Node n'en pose aucun — il n'envoie même PAS d'`Origin`, ce
-     * qui est justement le cas que le serveur accepte (un client Node n'est
-     * pas un navigateur, donc pas le danger visé). On emprunte donc le client
-     * `ws` du paquet `serveur/`, et on DÉCLARE le cas non joué s'il manque.
+     * ⚠️ IL EXIGE UN CLIENT QUI SACHE POSER UN EN-TÊTE, et on ne se rabat sur
+     * AUCUN autre : le cas se déclare non joué si le client `ws` du paquet
+     * `serveur/` manque. La version précédente déstructurait `{ WebSocket }` d'un
+     * module CommonJS qui n'expose que `default`, obtenait `undefined`, et sa
+     * garde `=== null` ne se levait pas — le bloc jouait donc avec le client de
+     * repli sans que personne le sache.
+     *
+     * ⚠️ **ET LE COMMENTAIRE QUI JUSTIFIAIT CE BLOC ÉTAIT FAUX.** Il affirmait
+     * que « le `WebSocket` global de Node n'envoie même PAS d'`Origin` ». Mesuré
+     * sur ce dépôt, Node 22 : `new WebSocket(url, { headers: { Origin } })` pose
+     * bel et bien l'en-tête, et le serveur journalise
+     * `refus : origine non locale (https://exemple.invalide)`. Le cas testait
+     * donc bien son titre, par chance et non par construction. Ce qu'il ne
+     * faisait pas, c'est le PROUVER : d'où l'oracle ci-dessous, qui lit le
+     * journal du serveur au lieu de se contenter d'un code de fermeture — un
+     * code 4003 s'obtient aussi pour « message illisible », donc il ne dit pas à
+     * lui seul que l'en-tête a voyagé.
      */
-    let Ws = null
-    try {
-      ({ WebSocket: Ws } = await import(pathToFileURL(join(RACINE, 'serveur/node_modules/ws/index.js')).href))
-    } catch { /* paquet non installé */ }
-    if (Ws === null) {
+    const ws = await chargerWs()
+    if (ws === null) {
       j.nonJoue('une Origin NON LOCALE est refusée même avec le bon jeton',
         'le client `ws` n’est pas installé — lance `npm --prefix serveur install`')
+      j.nonJoue('la MÊME socket avec une origine LOCALE est acceptée',
+        'le client `ws` n’est pas installé — lance `npm --prefix serveur install`')
     } else {
-      const pontOrigine = demarrerPont({ port: PORT_BANC + 3, jeton: JETON_BANC, journal: () => {} })
+      /** Le journal du serveur : l'oracle de ce bloc, et non le code de fermeture seul. */
+      const dits = []
+      const pontOrigine = demarrerPont({
+        port: PORT_BANC + 3, jeton: JETON_BANC, journal: (m) => dits.push(m),
+      })
       await new Promise((r) => setTimeout(r, 150))
       j.cas('prémisse · le pont du bloc « origine » écoute vraiment sur son port',
         `enPanne() null sur le port ${PORT_BANC + 3}`, String(pontOrigine.enPanne()),
         pontOrigine.enPanne() === null)
+      j.cas('prémisse · c’est bien le client `ws` du paquet serveur/ qui joue ce bloc',
+        'une fonction, et PAS le WebSocket global',
+        `${typeof ws.Client} · global ${ws.Client === globalThis.WebSocket}`,
+        typeof ws.Client === 'function' && ws.Client !== globalThis.WebSocket)
       const etranger = await ouvrirSocket(PORT_BANC + 3, JETON_BANC,
-        { Fabrique: Ws, origine: 'https://exemple.invalide' })
+        { Fabrique: ws.Client, origine: 'https://exemple.invalide' })
       const finEtranger = await etranger.fermee()
-      j.cas('une Origin NON LOCALE est refusée même avec le bon jeton',
-        'socket fermée, code 4001 ou 4003',
-        `code ${finEtranger.code} · « ${finEtranger.raison} »`,
-        finEtranger.code === 4001 || finEtranger.code === 4003)
+      const vuEtranger = dits.some((m) => m.includes('origine non locale') && m.includes('exemple.invalide'))
+      j.cas('une Origin NON LOCALE est refusée même avec le bon jeton — et le serveur L’A LUE',
+        'code 4003 · journal nommant « origine non locale (https://exemple.invalide) »',
+        `code ${finEtranger.code} · « ${finEtranger.raison} » · journal ${JSON.stringify(dits)}`,
+        finEtranger.code === 4003 && vuEtranger)
       const local = await ouvrirSocket(PORT_BANC + 3, JETON_BANC,
-        { Fabrique: Ws, origine: 'http://localhost:5174' })
+        { Fabrique: ws.Client, origine: 'http://localhost:5174' })
       local.envoyer({ v: 1, type: 'onglet', version: '1', schemas: {} })
       const accueilLocal = await local.prochain()
-      j.cas('prémisse · la MÊME socket avec une origine LOCALE est acceptée',
+      j.cas('la MÊME socket avec une origine LOCALE est acceptée',
         'type "accepte"', JSON.stringify(accueilLocal), accueilLocal?.type === 'accepte')
+      /**
+       * SABOTAGE DE L'INSTRUMENT (leçon n°104), et il vaut pour les deux cas
+       * ci-dessus. Un contrôle qui refuserait TOUTE origine — ou un banc dont la
+       * socket ne s'ouvre jamais, quelle que soit l'origine — rendrait le cas de
+       * l'origine étrangère vert par cécité. On demande donc à l'instrument de
+       * DISTINGUER : la même socket, le même jeton, la même fabrique, une origine
+       * locale, doit passer.
+       */
+      j.cas('contre-preuve · « toute origine est refusée, même locale » doit TOMBER',
+        'la socket d’origine locale n’est pas accueillie',
+        JSON.stringify(accueilLocal), accueilLocal?.type !== 'accepte', { contrePreuve: true })
       local.sock.close()
       await pontOrigine.fermer()
     }
@@ -1263,5 +1384,448 @@ await jouer('BANC — le pont MCP', async (j) => {
     // `fermer()` est appelable deux fois sans dommage : le pont principal a
     // déjà été arrêté par le cas 8, et les ponts jetables par leur propre cas.
     await pont.fermer()
+  }
+})
+
+/**
+ * BANC T2 — LE PONT DANS L'APP. Ici, et seulement ici, une VRAIE page est
+ * ouverte : les cas de T1 prouvaient le serveur, ceux-ci prouvent que l'onglet
+ * s'y branche seul, qu'un appel du serveur pose de l'encre DANS le document, et
+ * que le badge tient sa promesse d'indicateur ET de sortie.
+ *
+ * ⚠️ SON PROPRE PORT DE PONT (`PORT_T2`), et pas celui de T1. Les ponts de T1
+ * viennent de se fermer ; réutiliser leur port ferait dépendre ce bloc de la
+ * vitesse à laquelle le noyau libère une socket, c'est-à-dire de rien de
+ * mesurable. Toujours au-dessus de 7431, jamais 7331 (un serveur MCP réel peut
+ * tourner pendant que le banc joue).
+ */
+const PORT_T2 = PORT_BANC + 20
+
+await jouer('BANC — le pont dans l’app', async (j) => {
+  /**
+   * LES DEUX COPIES DU PROTOCOLE S'ACCORDENT, ET ON LE MESURE.
+   * `serveur/` est un paquet Node séparé : il ne compile pas le TypeScript de
+   * l'app, donc les constantes existent deux fois. Ce qui les tient d'accord
+   * n'est pas le compilateur, c'est ce cas-ci (leçon n°66 prise au sérieux
+   * plutôt que contournée).
+   */
+  const ts = readFileSync(`${RACINE}src/pont/protocole.ts`, 'utf8')
+  const js = readFileSync(`${RACINE}serveur/pont.js`, 'utf8')
+  const nombre = (src, nom) => {
+    const m = new RegExp(`${nom} = ([^\\n]+)`).exec(src)
+    return m === null ? null : String(m[1]).replace(/[_\s]/g, '').replace(/\/\/.*/, '')
+  }
+  j.cas('les deux copies du protocole portent le MÊME plafond de message',
+    'PONT_MESSAGE_MAX identique des deux côtés',
+    `ts ${nombre(ts, 'PONT_MESSAGE_MAX')} · js ${nombre(js, 'PONT_MESSAGE_MAX')}`,
+    nombre(ts, 'PONT_MESSAGE_MAX') === nombre(js, 'PONT_MESSAGE_MAX'))
+  j.cas('les deux copies du protocole portent le MÊME port par défaut (ruling C14)',
+    'PONT_PORT_DEFAUT identique des deux côtés',
+    `ts ${nombre(ts, 'PONT_PORT_DEFAUT')} · js ${nombre(js, 'PONT_PORT_DEFAUT')}`,
+    nombre(ts, 'PONT_PORT_DEFAUT') === nombre(js, 'PONT_PORT_DEFAUT'))
+  j.cas('les deux copies du protocole portent les MÊMES codes de fermeture',
+    '4001..4005 des deux côtés',
+    `ts ${/4001[\s\S]{0,200}4005/.test(ts)} · js ${/4001[\s\S]{0,200}4005/.test(js)}`,
+    /4001[\s\S]{0,200}4005/.test(ts) && /4001[\s\S]{0,200}4005/.test(js))
+  /**
+   * SABOTAGE DE L'INSTRUMENT (leçon n°104) : le lecteur de constantes doit
+   * savoir rendre NULL sur un nom absent — s'il rendait toujours la même chose,
+   * les trois cas ci-dessus seraient verts par cécité, y compris le jour où
+   * quelqu'un renomme une constante d'un seul côté.
+   */
+  j.cas('contre-preuve · « le lecteur de constantes rend la même chose pour tout nom » doit TOMBER',
+    'une constante inexistante lue comme égale de part et d’autre',
+    `ts ${nombre(ts, 'PONT_CONSTANTE_QUI_N_EXISTE_PAS')}`,
+    nombre(ts, 'PONT_CONSTANTE_QUI_N_EXISTE_PAS') !== null, { contrePreuve: true })
+
+  const vite = await lancerVite()
+  j.cas('prémisse · la page du banc est servie sur 5174 (jamais 5173)',
+    'HTTP 200 sur http://localhost:5174/',
+    `${(await fetch('http://localhost:5174/')).status} · ${vite.reutilise ? 'serveur réutilisé' : 'serveur lancé par le banc'}`,
+    (await fetch('http://localhost:5174/')).ok)
+  // `let` ET NON `const` : le cas de reconnexion (ruling C1) remplace le pont
+  // par celui qu'il relance, et le `finally` doit fermer le BON.
+  let pont = demarrerPont({ port: PORT_T2, jeton: JETON_BANC, journal: () => {} })
+  j.cas('prémisse · le pont de ce bloc écoute vraiment sur son port',
+    `enPanne() null sur le port ${PORT_T2}`, String(pont.enPanne()), pont.enPanne() === null)
+  const { page, cdp, erreurs, fermer } = await ouvrir({
+    base: 'http://localhost:5174',
+    query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T2}`,
+  })
+  try {
+    const arrive = await attendre(() => pont.ongletPresent())
+    j.cas('l’onglet ouvert avec ?pont=1 se connecte tout seul au serveur',
+      'ongletPresent true en moins de 5 s', String(pont.ongletPresent()), arrive)
+
+    const infos = pont.infosOnglet()
+    j.cas('l’onglet annonce sa version de façade ET ses schémas au premier message',
+      'version "1" · au moins 30 commandes',
+      `version ${infos?.version} · ${Object.keys(infos?.schemas ?? {}).length} commandes`,
+      infos?.version === '1' && Object.keys(infos?.schemas ?? {}).length >= 30)
+
+    /**
+     * LE JETON NE RESTE PAS DANS LA BARRE D'ADRESSE. Il est rangé puis
+     * l'adresse est nettoyée : un lien d'appairage recopié par mégarde ne
+     * traîne pas dans l'historique du navigateur.
+     */
+    const adresse = await page.evaluate(() => location.search)
+    j.cas('le jeton est retiré de l’adresse après l’appairage',
+      'plus de « jeton= » dans location.search', adresse,
+      !adresse.includes('jeton='))
+    j.cas('… et le reste de l’adresse SURVIT au nettoyage (?pont=1 et le port)',
+      'search contenant « pont=1 » et « pontPort »', adresse,
+      adresse.includes('pont=1') && adresse.includes('pontPort'))
+
+    const version = await pont.appeler('api.version', {})
+    j.cas('un appel venu du serveur traverse le pont et REVIENT avec la vraie réponse',
+      'ok true · sortie.version "1"', JSON.stringify(version),
+      version.ok === true && version.sortie.version === '1')
+
+    /**
+     * LE TRAIT ARRIVE VRAIMENT DANS LE DOCUMENT — la vérité est `strokes[]`,
+     * jamais une structure de rendu (leçon n°48).
+     */
+    const avant = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    const pose = await pont.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 200 200 L 800 500', brosse: 'tech', taille: 8, couleur: '#1050e0' }],
+    })
+    await frame(page, 4)
+    const apres = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('un chemin envoyé par le pont pose de l’encre DANS LE DOCUMENT',
+      'un trait vivant de plus', `${avant} → ${apres} · ok ${pose.ok}`,
+      pose.ok === true && apres === avant + 1)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un compteur qui rendrait toujours la même
+     * valeur ferait passer le cas ci-dessus le jour où plus rien n'est posé.
+     * On lui redemande le compte SANS rien avoir envoyé entre-temps : il doit
+     * être stable, donc capable de distinguer « +1 » de « inchangé ».
+     */
+    const reCompte = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('contre-preuve · « le compteur de traits monte tout seul » doit TOMBER',
+      'un trait de plus sans avoir rien envoyé', `${apres} → ${reCompte}`,
+      reCompte === apres + 1, { contrePreuve: true })
+
+    const badge = await page.evaluate(() => ({
+      hidden: document.getElementById('pilotage')?.hidden ?? null,
+      texte: document.getElementById('pilotage-texte')?.textContent ?? '',
+    }))
+    j.cas('le badge dit « agent connecté » tant que le pont tient',
+      'visible · texte contenant « agent connecté »',
+      `hidden ${badge.hidden} · « ${badge.texte} »`,
+      badge.hidden === false && badge.texte.includes('agent connecté'))
+    j.cas('… et le préfixe « Pilotage · N » n’a pas bougé (banc-api en dépend)',
+      'texte commençant par « Pilotage · »', `« ${badge.texte} »`,
+      badge.texte.startsWith('Pilotage · '))
+
+    /**
+     * UN ONGLET ORDINAIRE NE PAIE RIEN — la promesse de l'`import()` dynamique,
+     * et la seule que le poids du bundle ne prouve PAS : un chunk séparé peut
+     * très bien être demandé quand même. La sonde est donc la liste des
+     * ressources réellement chargées par la page, pas une taille de fichier.
+     */
+    const nu = await ouvrir({ base: 'http://localhost:5174', query: '?seed=1' })
+    let sansPont = null
+    try {
+      sansPont = await nu.page.evaluate(() => ({
+        ressources: performance.getEntriesByType('resource')
+          .filter((e) => e.name.includes('/src/pont/')).length,
+        hidden: document.getElementById('pilotage')?.hidden ?? null,
+        clients: window.encre.etat().clients,
+      }))
+    } finally {
+      await nu.fermer()
+    }
+    j.cas('un onglet SANS ?pont=1 ne charge AUCUNE ressource du pont',
+      '0 ressource sous /src/pont/ · badge caché · clients 0',
+      `${sansPont.ressources} ressource(s) · hidden ${sansPont.hidden} · clients ${sansPont.clients}`,
+      sansPont.ressources === 0 && sansPont.hidden === true && sansPont.clients === 0)
+    /**
+     * SABOTAGE DE L'INSTRUMENT : une sonde qui ne saurait pas VOIR le pont
+     * rendrait zéro quoi qu'il arrive, et le cas ci-dessus serait vert par
+     * cécité — y compris le jour où l'`import()` serait aplati en import
+     * statique. On la rejoue sur l'onglet APPAIRÉ, où le pont est chargé.
+     */
+    const ressourcesAvecPont = await page.evaluate(() => performance.getEntriesByType('resource')
+      .filter((e) => e.name.includes('/src/pont/')).length)
+    j.cas('contre-preuve · « la sonde de ressources ne voit jamais le pont » doit TOMBER',
+      '0 ressource sur l’onglet pourtant appairé', `${ressourcesAvecPont} ressource(s)`,
+      ressourcesAvecPont === 0, { contrePreuve: true })
+
+    /**
+     * UN PORT HORS BORNES EST REFUSÉ, ET IL SE DIT. Sans cette garde, un lien
+     * fabriqué `?pont=1&pontPort=NNNN` enverrait le jeton DÉJÀ MÉMORISÉ à
+     * n'importe quel service de la boucle locale ; et une valeur absurde faisait
+     * jeter le constructeur `WebSocket`, ce que le `.catch` de l'`import()`
+     * annonçait comme « le module n'a pas pu être chargé » — un message qui
+     * accuse le mauvais coupable.
+     *
+     * ⚠️ CET ONGLET RETOMBE SUR LE PORT PAR DÉFAUT (7331) et le banc l'assume :
+     * il n'y envoie que le jeton PUBLIC du banc, qu'aucun serveur réel ne peut
+     * accepter (il refuserait en 4001), et la page est refermée aussitôt. Le
+     * banc n'écoute jamais sur 7331 et ne prend donc la place de personne.
+     */
+    const porte = await ouvrir({
+      base: 'http://localhost:5174',
+      query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=99999`,
+    })
+    let toastPorte = ''
+    try {
+      for (let i = 0; i < 200; i++) {
+        toastPorte = await porte.page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+        if (toastPorte.includes('Port de pont invalide')) break
+        await new Promise((r) => setTimeout(r, 25))
+      }
+    } finally {
+      await porte.fermer()
+    }
+    j.cas('un « pontPort » hors bornes est REFUSÉ, et l’application le DIT',
+      'toast contenant « Port de pont invalide »', `« ${toastPorte} »`,
+      toastPorte.includes('Port de pont invalide'))
+    j.cas('… et ce n’est PAS le message qui accuse le chargement du module',
+      'toast ne contenant pas « n’a pas pu être chargé »', `« ${toastPorte} »`,
+      !toastPorte.includes('pas pu être chargé'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un contrôle qui refuserait TOUT port dirait la
+     * même phrase sur l'onglet appairé, dont le port est parfaitement valide.
+     */
+    const toastPrincipal = await page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+    j.cas('contre-preuve · « tout port est déclaré invalide, même le bon » doit TOMBER',
+      '« Port de pont invalide » sur l’onglet pourtant appairé', `« ${toastPrincipal} »`,
+      toastPrincipal.includes('Port de pont invalide'), { contrePreuve: true })
+
+    /**
+     * LE PONT N'AJOUTE AUCUN TRAVAIL PAR FRAME. L'oracle est le DOM lui-même
+     * (`MutationObserver`), comme pour le badge en T4 de l'API : une sonde de
+     * compteur ne dirait que ce que le code croit faire (leçon n°46).
+     */
+    await page.evaluate(() => {
+      window.__bancMut = 0
+      window.__bancObs = new MutationObserver((r) => { window.__bancMut += r.length })
+      window.__bancObs.observe(document.getElementById('pilotage'),
+        { attributes: true, childList: true, characterData: true, subtree: true })
+    })
+    await frame(page, 60)
+    const mutations = await page.evaluate(() => window.__bancMut)
+    j.cas('au repos, agent connecté, le badge n’est PAS réécrit (60 frames)',
+      '0 mutation DOM sur #pilotage', `${mutations} mutation(s)`, mutations === 0)
+
+    /**
+     * **SABOTAGE DE L'INSTRUMENT** (ruling C10), et il vaut pour tout le bloc.
+     * Un `MutationObserver` mal branché — mauvais nœud, options oubliées,
+     * observation posée après coup — compterait zéro quoi qu'il arrive, et le
+     * cas ci-dessus serait vert par cécité. On réintroduit donc À LA MAIN,
+     * dans la page et nulle part dans `src/`, exactement l'écriture par frame
+     * que le pont s'interdit. Le compteur DOIT monter. C'est le motif éprouvé
+     * de `bancs/banc-api.mjs`, réarmé ici pour son propre observateur.
+     */
+    const mutSabote = await page.evaluate(async () => {
+      const el = document.getElementById('pilotage')
+      const txt = document.getElementById('pilotage-texte')
+      window.__bancMut = 0
+      let k = 0
+      await new Promise((r) => {
+        const t = () => {
+          el.hidden = false
+          txt.textContent = `Pilotage · ${window.encre.etat().file.enAttente}`
+          if (++k >= 60) r()
+          else requestAnimationFrame(t)
+        }
+        requestAnimationFrame(t)
+      })
+      return window.__bancMut
+    })
+    j.cas('prémisse · l’observateur VOIT une écriture par frame quand on en fabrique une',
+      '≥ 60 mutations sous sabotage', `${mutSabote} mutation(s)`, mutSabote >= 60)
+    j.cas('contre-preuve · « l’observateur est aveugle » doit TOMBER',
+      '0 mutation malgré 60 écritures fabriquées', `${mutSabote} mutation(s)`,
+      mutSabote === 0, { contrePreuve: true })
+    /**
+     * ON DÉBRANCHE L'OBSERVATEUR, PUIS ON REND LA MAIN À LA FAÇADE. Le sabotage
+     * a écrit dans `#pilotage-texte` : le laisser ainsi ferait lire au cas
+     * suivant l'écriture du BANC et non celle du produit. Un appel ordinaire
+     * suffit à le remettre en état — il fait passer la file par ses deux
+     * transitions, donc `rafraichirBadge`, seul écrivain légitime du badge.
+     */
+    await page.evaluate(async () => {
+      window.__bancObs.disconnect()
+      await window.encre.appeler('api.version')
+    })
+    await frame(page, 4)
+    const badgeRendu = await page.evaluate(() => document.getElementById('pilotage-texte')?.textContent ?? '')
+    j.cas('après le sabotage, la façade REPREND la main sur le texte du badge',
+      'texte de nouveau « Pilotage · 0 · agent connecté »', `« ${badgeRendu} »`,
+      badgeRendu === 'Pilotage · 0 · agent connecté')
+
+    /**
+     * LA GARDE DE GESTE EST HÉRITÉE, ET ON LE PROUVE. Le pont ne court-circuite
+     * pas la file : pendant un trait RÉEL, un appel du serveur attend. C'est la
+     * règle 3 de `file.ts` vue depuis le pont.
+     */
+    await geste(cdp, segment(300, 600, 700, 600), { type: 'pen', sansRelache: true })
+    let regleePendantGeste = false
+    const pendant = pont.appeler('camera.pose', {}).then((r) => { regleePendantGeste = true; return r })
+    await frame(page, 8)
+    const etatPendant = await page.evaluate(() => window.encre.etat())
+    j.cas('un appel du pont ATTEND pendant un geste réel (la file ne draine pas)',
+      'promesse non réglée · enAttente ≥ 1 · framesSautees ≥ 1',
+      `réglée ${regleePendantGeste} · enAttente ${etatPendant.file.enAttente} · sautées ${etatPendant.file.framesSautees}`,
+      regleePendantGeste === false && etatPendant.file.enAttente >= 1 && etatPendant.file.framesSautees >= 1)
+    j.cas('contre-preuve · « le pont court-circuite la file pendant un geste » doit TOMBER',
+      'promesse réglée pendant le geste', `réglée ${regleePendantGeste}`,
+      regleePendantGeste === true, { contrePreuve: true })
+    await relacher(cdp, 700, 600)
+    await frame(page, 4)
+    const apresRelache = await pendant
+    j.cas('le même appel se règle APRÈS le relâché',
+      'ok true', JSON.stringify(apresRelache.ok), apresRelache.ok === true)
+
+    /**
+     * L'ONGLET REVIENT QUAND LE SERVEUR REVIENT (ruling C1) — la promesse que
+     * le jeton persistant fait, et que rien ne mesurait. On arrête le pont, on
+     * en relance un sur le MÊME port, et l'onglet doit se rebrancher seul. Si
+     * l'arrêt se disait « coupé par l'utilisateur » (4005), l'onglet
+     * renoncerait pour de bon et ce cas rougirait — c'est ce qu'il existe pour
+     * attraper.
+     */
+    await pont.fermer()
+    await new Promise((r) => setTimeout(r, 300))
+    const absentEntreDeux = !pont.ongletPresent()
+    j.cas('prémisse · l’arrêt du serveur a bien décroché l’onglet',
+      'ongletPresent false sur le pont arrêté', String(pont.ongletPresent()), absentEntreDeux)
+    const pontBis = demarrerPont({ port: PORT_T2, jeton: JETON_BANC, journal: () => {} })
+    const revenuSeul = await attendre(() => pontBis.ongletPresent(), 12000)
+    j.cas('après un arrêt du serveur, l’onglet SE RECONNECTE tout seul',
+      'ongletPresent true en moins de 12 s (délais 1 s, 2 s, 5 s…)',
+      `présent ${pontBis.ongletPresent()}`, revenuSeul)
+    const versionApres = await pontBis.appeler('api.version', {})
+    j.cas('et le pont reconstruit rend de nouveau la vraie réponse',
+      'ok true · sortie.version "1"', JSON.stringify(versionApres),
+      versionApres.ok === true && versionApres.sortie.version === '1')
+    pont = pontBis
+
+    /**
+     * UN SECOND ONGLET EST REFUSÉ, ET L'APPLICATION LE DIT (règle UX de Reda :
+     * jamais d'état sans indicateur). Un refus muet laisserait l'utilisateur
+     * devant un onglet qui ne dessine pas, sans savoir lequel de ses deux
+     * onglets pilote.
+     */
+    const second = await ouvrir({
+      base: 'http://localhost:5174',
+      query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T2}`,
+    })
+    try {
+      /**
+       * L'ORACLE EST LE TOAST DU SECOND ONGLET, pas un compteur du serveur :
+       * ce que ce cas promet est que l'UTILISATEUR l'apprenne. On relit le
+       * nœud jusqu'à 5 s — le refus arrive après une poignée de main
+       * WebSocket, donc pas dans la frame de l'ouverture.
+       */
+      let texteToast = ''
+      for (let i = 0; i < 200; i++) {
+        texteToast = await second.page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+        if (texteToast.includes('pilote déjà')) break
+        await new Promise((r) => setTimeout(r, 25))
+      }
+      j.cas('un SECOND onglet est refusé et l’application le DIT',
+        'toast contenant « pilote déjà »', `« ${texteToast} »`,
+        texteToast.includes('pilote déjà'))
+      j.cas('… et le PREMIER onglet garde la main (il n’a pas été éjecté)',
+        'ongletPresent true', String(pont.ongletPresent()), pont.ongletPresent() === true)
+    } finally {
+      await second.fermer()
+    }
+
+    /**
+     * UN REFUS DE PROTOCOLE (4003) NE SE RÉESSAIE PAS, ET IL SE DIT.
+     *
+     * Une incompatibilité de protocole n'est pas transitoire : marteler ne la
+     * résoudra jamais. Un onglet qui frappe un serveur toutes les trente
+     * secondes SANS UN MOT est l'état sans indicateur ni sortie que ce projet
+     * refuse — la même faute que le 4006 confondu avec 4005, prise par l'autre
+     * bout. L'oracle est le NOMBRE de poignées de main reçues par un serveur
+     * hostile, pas un compteur de l'onglet : c'est la seule mesure qui distingue
+     * « il renonce » de « il croit renoncer ».
+     */
+    // LE MÊME CHARGEUR QUE LE BLOC DE L'ORIGINE — c'est le seul du fichier, et
+    // c'est ce qui empêche le piège CommonJS de renaître sur un troisième site.
+    const wsT2 = await chargerWs()
+    j.cas('prémisse · le client et le serveur `ws` du paquet serveur/ sont chargeables',
+      'deux constructeurs', wsT2 === null ? 'chargeur rendu null'
+        : `serveur ${typeof wsT2.Serveur} · client ${typeof wsT2.Client}`,
+      wsT2 !== null)
+    const ServeurWs = wsT2.Serveur
+    const ClientWs = wsT2.Client
+    let tentatives = 0
+    const hostile = new ServeurWs({ host: '127.0.0.1', port: PORT_T2 + 1 })
+    hostile.on('connection', (sock) => {
+      tentatives++
+      sock.close(PONT_FERMETURE.protocole, 'protocole incompatible (serveur du banc)')
+    })
+    const refuse = await ouvrir({
+      base: 'http://localhost:5174',
+      query: `?seed=1&pont=1&jeton=${JETON_BANC}&pontPort=${PORT_T2 + 1}`,
+    })
+    let toastRefus = ''
+    try {
+      // 6 s : sans la garde, les délais 1 s puis 2 s auraient déjà produit une
+      // deuxième et une troisième poignée de main.
+      await new Promise((r) => setTimeout(r, 6000))
+      toastRefus = await refuse.page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+    } finally {
+      await refuse.fermer()
+    }
+    const tentativesVues = tentatives
+    j.cas('un refus de PROTOCOLE (4003) n’est pas réessayé, et il se DIT',
+      '1 seule poignée de main en 6 s · toast nommant le protocole',
+      `${tentativesVues} tentative(s) · « ${toastRefus} »`,
+      tentativesVues === 1 && toastRefus.includes('protocole'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : un compteur bloqué à 1 rendrait le cas ci-dessus
+     * vert quoi qu'il arrive. On lui donne une poignée de main de plus, depuis
+     * Node, et il DOIT la voir.
+     */
+    await new Promise((r) => {
+      const c = new ClientWs(`ws://127.0.0.1:${PORT_T2 + 1}/`)
+      c.on('close', r)
+      c.on('error', r)
+    })
+    j.cas('contre-preuve · « le compteur du serveur hostile est bloqué à 1 » doit TOMBER',
+      'encore 1 après une poignée de main supplémentaire', `${tentatives} tentative(s)`,
+      tentatives === 1, { contrePreuve: true })
+    await new Promise((r) => hostile.close(r))
+
+    /**
+     * « COUPER » COUPE TOUT — le pont compris. Sans cela, l'utilisateur aurait
+     * un bouton qui vide la file pendant qu'un agent la remplit à nouveau :
+     * un état sans sortie, exactement ce que ce badge existe pour empêcher.
+     */
+    await page.evaluate(() => document.getElementById('pilotage-couper').click())
+    const parti = await attendre(() => !pont.ongletPresent(), 3000)
+    const badgeApres = await page.evaluate(() => document.getElementById('pilotage')?.hidden ?? null)
+    j.cas('« Couper » DÉCONNECTE le pont et éteint le badge',
+      'ongletPresent false · badge caché',
+      `présent ${pont.ongletPresent()} · hidden ${badgeApres}`,
+      parti && badgeApres === true)
+    j.cas('contre-preuve · « Couper ne coupe que la file, pas le pont » doit TOMBER',
+      'ongletPresent encore true', String(pont.ongletPresent()),
+      pont.ongletPresent() === true, { contrePreuve: true })
+    /**
+     * ET LA COUPURE EST DÉFINITIVE (4005) : l'onglet ne doit PAS revenir tout
+     * seul, sinon « Couper » ne serait qu'une pause d'une seconde. Le même
+     * mécanisme que la reconnexion plus haut, sondé dans l'autre sens — c'est
+     * ce couple qui prouve que le code de fermeture est LU et non ignoré.
+     */
+    const revenuApresCoupure = await attendre(() => pont.ongletPresent(), 4000)
+    j.cas('après « Couper », l’onglet ne se reconnecte PAS tout seul',
+      'ongletPresent encore false après 4 s',
+      `présent ${pont.ongletPresent()}`, !revenuApresCoupure)
+
+    j.cas('page saine', '0 erreur JS remontée',
+      erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
+  } finally {
+    await fermer()
+    await pont.fermer()
+    vite.arreter()
   }
 })

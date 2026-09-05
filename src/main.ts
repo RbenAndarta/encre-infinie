@@ -25516,6 +25516,65 @@ const api = creerApi({
 })
 ;(window as unknown as Record<string, unknown>).encre = api
 /**
+ * LE PONT VERS UN AGENT MCP — CHARGÉ À LA DEMANDE, ET SEULEMENT À LA DEMANDE.
+ *
+ * `import()` dynamique : `src/pont/` sort dans son propre morceau de bundle.
+ * Personne ne paie son poids tant qu'il n'a pas appairé un agent — c'est la
+ * règle n°1 du projet (rien ne ralentit le premier trait), la même que celle
+ * qui garde les 176 ko de fontes hors du démarrage.
+ *
+ * Le jeton arrive une fois par l'adresse (`?pont=1&jeton=…`, le lien que le
+ * serveur MCP donne), il est rangé, et l'adresse est NETTOYÉE : un lien
+ * d'appairage recopié par mégarde ne traîne pas dans l'historique. Les fois
+ * suivantes, `?pont=1` seul suffit.
+ */
+{
+  const params = new URLSearchParams(location.search)
+  if (params.has('pont')) {
+    const CLE_JETON = 'encre.pont.jeton'
+    const jetonUrl = params.get('jeton')
+    if (jetonUrl !== null && jetonUrl !== '') {
+      try { localStorage.setItem(CLE_JETON, jetonUrl) } catch { /* stockage refusé : le jeton vivra le temps de l'onglet */ }
+      params.delete('jeton')
+      // Une chaîne vide donnerait une adresse finissant par « ? » — laid, et
+      // recopié tel quel par l'utilisateur qui partagerait le lien.
+      const reste = params.toString()
+      // ⚠️ `window.history` ET NON `history` : ce module déclare son PROPRE
+      // `history` — celui des annulations (`new History(...)`). Le nom nu s'y
+      // résout, et `replaceState` n'y existe pas. Un des deux devait être
+      // qualifié ; c'est celui qui n'appartient pas au projet.
+      window.history.replaceState(null, '', reste === '' ? location.pathname : `${location.pathname}?${reste}`)
+    }
+    let jeton = jetonUrl ?? ''
+    if (jeton === '') {
+      try { jeton = localStorage.getItem(CLE_JETON) ?? '' } catch { jeton = '' }
+    }
+    /**
+     * ⚠️ AUCUN NUMÉRO DE PORT ICI (ruling C14) : `undefined` veut dire « le
+     * défaut », et le défaut vit dans `src/pont/protocole.ts`.
+     *
+     * ⚠️ ET AUCUN JUGEMENT DE VALIDITÉ NON PLUS — seulement la distinction
+     * « absent » / « demandé ». L'écriture précédente, `Number(…) || undefined`,
+     * rabattait `pontPort=abc` et `pontPort=0` sur `undefined`, c'est-à-dire sur
+     * « rien n'a été demandé » : le pont partait sur son port par défaut sans
+     * que personne ne dise que l'adresse était fausse. Un paramètre présent est
+     * donc transmis TEL QUEL, même absurde, et c'est `installerPont` qui le
+     * borne et qui le dit — un seul endroit qui juge, comme pour le défaut.
+     */
+    const pontPortBrut = params.get('pontPort')
+    const port = pontPortBrut === null ? undefined : Number(pontPortBrut)
+    if (jeton === '') {
+      toast('Aucun jeton d’appairage — relance le serveur MCP et ouvre le lien qu’il donne')
+    } else {
+      void import('./pont/index').then(({ installerPont }) => {
+        installerPont(api, { port, jeton, dire: toast })
+      }).catch(() => {
+        toast('Le module de pilotage n’a pas pu être chargé')
+      })
+    }
+  }
+}
+/**
  * LE DRAINAGE A LIEU APRÈS LE RENDU, et `UPDATE_PRIORITY.UTILITY` est ce qui
  * le garantit : `Application` de Pixi ajoute sa passe de rendu à
  * `UPDATE_PRIORITY.LOW`, qui s'exécute avant `UTILITY`. C'est le même ressort

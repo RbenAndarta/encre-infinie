@@ -460,8 +460,15 @@ découpable, donc c'est la taille bornée des schémas qui la garde sous les 3 m
   `style.kit` ne la rend pas et le fichier ne la porte pas ; une clé `palette`
   lue dans un vieux `.encre` est tolérée et ignorée. Seuls les presets et le
   prompt vivent dans le kit.
-- **`session.etat` rend `clients`, et il vaut toujours `0`** : c'est la couture
-  du pont MCP, que personne n'écrit encore dans l'onglet seul.
+- **`session.etat` rend `clients`, et il vaut `0` dans un onglet ordinaire** :
+  seul un client externe le fait monter — aujourd'hui le pont MCP, quand
+  l'adresse porte `?pont=1`. Le badge affiche alors « agent connecté », et son
+  bouton « Couper » déconnecte l'agent AVANT de vider la file.
+- **Un message qui passe par le pont MCP est plafonné à 16 Mio**, dans les
+  deux sens. Le cas réel est **`fichiers.importer`** d'un gros `.encre` : la
+  façade en accepte jusqu'à 80 Mo en base64, le pont non, et il refuse en
+  donnant les deux chiffres. Dans l'autre sens le plafond ne mord pas : un
+  export en ligne s'arrête déjà à 4 Mo et une capture à 2 048 px de large.
 - **Un `arc` d'ouverture nulle (`a0 === a1`) est refusé**, en `entree-invalide`
   et en nommant la sortie : il ne poserait qu'un point. Cercles, ellipses et
   arcs sont échantillonnés **selon leur rayon** (un point par demi-axe garanti,
