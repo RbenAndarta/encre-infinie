@@ -1,5 +1,14 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-06 (11:00) — GATE IA EN COURS SUR LE PUPITRE — GESTES RÉÉCRITS ET REPUBLIÉS (64fbe37), PLUS RIEN EN VOL
+>
+> La réécriture en langage courant est FAITE et republiée à la même adresse : 37 gestes en étapes
+> numérotées, 36 blocs « À coller » (18 commandes console exécutées avec succès sur 5174), jargon
+> expliqué, sorties avec le compte de ⌘Z. Non vérifiable : les 6 lignes en langage naturel de D.4.x
+> (Claude Code) et le ressenti du bloc C. **REPRISE** : lire ses réponses par `read_db` (README) et
+> traiter : bloquants → KO → arbitrages prioritaires → ajouts, une tranche par item, même régime.
+> Le bandeau ci-dessous (03:50) décrit l'état d'avant ; sa marche « relancer la réécriture » est caduque.
+>
 > # 🟢 2026-09-06 (03:50) — GATE IA EN COURS SUR LE PUPITRE — RÉÉCRITURE DES GESTES EN LANGAGE COURANT À FINIR
 >
 > **Le pupitre** : https://claude.ai/code/artifact/00271356-7916-44e6-b2e8-a6978cb811b0 (capacité `db`,
