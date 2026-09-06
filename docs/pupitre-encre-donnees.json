@@ -223,7 +223,7 @@
           "ou": "La console, toujours",
           "faire": "Mémoriser un réglage de trait sous un nom, puis poser quatre traits d'un seul coup.",
           "etapes": [
-            "Fais d'abord B.1 pour avoir la console ouverte.",
+            "Ouvre d'abord la console, comme au geste B.1, pour l'avoir sous la main.",
             "Colle la ligne 1 et Entrée. Elle mémorise un réglage de trait sous le nom « trait » : brosse plume, taille 6, presque noir. C'est ce qu'on appelle un PRESET — un réglage rangé sous un nom, pour ne pas le réécrire à chaque fois. Il est rangé avec ton document et survit au rechargement.",
             "Colle la ligne 2 et Entrée : elle pose un carré. Regarde le canevas.",
             "Colle la ligne 3 et Entrée : quatre traits d'un coup — murs, toit, porte, fenêtre. Dans un chemin, M veut dire « va à ce point », L « trace jusqu'à », et Z referme la forme.",
@@ -269,7 +269,7 @@
           "ou": "La console, puis un onglet neuf du navigateur",
           "faire": "Prendre une photo annotée de la vue, et juger si elle est lisible.",
           "etapes": [
-            "Fais d'abord B.2 pour avoir quelque chose à photographier.",
+            "Pose d'abord le cadre « mille », la maison et les formes parfaites (geste B.2) pour avoir quelque chose à photographier.",
             "Colle la ligne ci-dessous et Entrée.",
             "Dans le résultat, déplie sortie, fais un clic droit sur la longue valeur de image et choisis « Copy string contents » (ou copie-la à la main).",
             "Ouvre un onglet NEUF du navigateur, colle dans la barre d'adresse, Entrée. L'image s'affiche.",
@@ -493,7 +493,7 @@
           "ou": "La Galerie, ligne « ⟲ Copie de secours » en haut du panneau",
           "faire": "Juger la ligne créée par C.7, puis la restaurer et la jeter.",
           "etapes": [
-            "Fais d'abord C.7 pour avoir une copie.",
+            "Supprime d'abord le document d'essai depuis la Galerie (geste C.7) pour avoir une copie.",
             "Ouvre la Galerie et regarde la ligne « ⟲ Copie de secours » en haut.",
             "Lis-la à l'œil : est-elle claire ? Le libellé « Restaurer dans un nouveau document » est-il trop long ? La date est absolue, pas « il y a deux heures » : est-ce bien ?",
             "Bascule le thème clair / sombre et relis la même ligne.",
@@ -667,7 +667,7 @@
           "ou": "Claude Code, session déjà ouverte, canevas appairé",
           "faire": "Vérifier que Claude retrouve les outils dès que le canevas revient.",
           "etapes": [
-            "Fais d'abord D.2.1 : le canevas est appairé, le badge est allumé.",
+            "Ouvre d'abord le lien d'appairage (geste D.2.1) : le canevas est appairé, le badge est allumé.",
             "SANS relancer la session Claude Code, redemande-lui la liste des outils.",
             "Compte de nouveau."
           ],
@@ -936,7 +936,7 @@
           "ou": "Un terminal, à la racine du dépôt",
           "faire": "Vérifier que le fichier qui mémorise les outils ne contient pas le jeton et n'est jamais committé.",
           "etapes": [
-            "Colle la ligne 1. Le fichier doit exister depuis ton premier appairage — s'il manque, c'est que tu n'as encore jamais fait le geste D.2.1.",
+            "Colle la ligne 1. Le fichier doit exister depuis ton premier appairage — s'il manque, c'est que tu n'as encore jamais ouvert le lien d'appairage (geste D.2.1).",
             "Colle la ligne 2 : elle cherche le jeton dedans. Elle doit répondre 0.",
             "Colle la ligne 3 : le fichier ne doit PAS apparaître dans la liste."
           ],
@@ -967,11 +967,11 @@
       "id": "2.1.1",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⇧ a maintenant trois sens",
-      "geste": "Geste C.11 puis C.1 : ⇧ tenu au posé, puis ⇧ sur une ligne cristallisée, puis ⇧ sur un polygone cristallisé.",
+      "geste": "Tiens ⇧ avant de poser et trace (geste C.11), puis cristallise une ligne et tourne-la sous ⇧ (geste C.1), puis la même chose sur un polygone cristallisé.",
       "etapes": [
-        "Fais le geste C.11 : tiens ⇧ avant de poser, trace. C'est une ligne droite.",
-        "Fais le geste C.1 : trace une ligne, maintiens pour la cristalliser, tourne sous ⇧. Ça crante par 15°.",
-        "Refais C.1 avec une ellipse : sous ⇧, ça tourne librement avec un aimant, sans crans.",
+        "Tiens ⇧ AVANT de poser la pointe, puis trace (geste C.11). C'est une ligne droite.",
+        "Trace une ligne à main levée, garde la pointe posée et immobile une seconde pour la cristalliser, puis tourne-la en tenant ⇧ (geste C.1). Ça crante par 15°.",
+        "Refais la même chose avec une ellipse à main levée (geste C.1, deuxième partie) : sous ⇧, ça tourne librement avec un aimant, sans crans.",
         "Trois comportements de la même touche. Demande-toi lequel tu attends spontanément."
       ],
       "question": "Maintenant que ⇧ trace déjà droit dès le posé, le cran de 15° sur une forme cristallisée sert-il encore ?",
@@ -1007,7 +1007,7 @@
       "id": "2.1.3",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⌥ et ⇧ : le résultat dépend de l'ordre des touches, et ça saute",
-      "geste": "Geste C.2 : ellipse cristallisée, ⇧ puis ⌥, contre ⌥ puis ⇧.",
+      "geste": "Cristallise une ellipse et joue avec ⌥ et ⇧ (geste C.2) : ⇧ puis ⌥, contre ⌥ puis ⇧.",
       "etapes": [
         "Cristallise une ellipse, tiens ⌥, redimensionne : elle s'arrondit sous tes yeux.",
         "Recommence en tenant ⇧ D'ABORD, puis ⌥, sans relâcher ⇧.",
@@ -1045,7 +1045,7 @@
       "id": "2.1.5",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "Le pivot de ⌥ n'est pas le centre de la forme",
-      "geste": "Geste C.2 : regarde le moment de l'appui et du relâché de ⌥.",
+      "geste": "Cristallise une ellipse et tiens ⌥ (geste C.2) : regarde le moment de l'appui et du relâché de ⌥.",
       "etapes": [
         "Cristallise une ellipse.",
         "Appuie sur ⌥ puis relâche-le, plusieurs fois de suite.",
@@ -1083,10 +1083,10 @@
       "id": "2.2.1",
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Deux tranches, deux réponses opposées à la même question",
-      "geste": "Geste C.6 puis C.12, la gomme armée dans les deux cas.",
+      "geste": "Prends la gomme et ouvre son popover (geste C.6), puis allume le mode ligne avec la touche A et prends la gomme (geste C.12) : la gomme armée dans les deux cas.",
       "etapes": [
-        "Fais le geste C.6 : prends la gomme au passage, ouvre son popover. La rangée d'échelle est CACHÉE.",
-        "Fais le geste C.12 : allume le mode ligne, puis prends la gomme. Le bouton reste ALLUMÉ.",
+        "Prends la gomme au passage et ouvre son popover (geste C.6). La rangée d'échelle est CACHÉE.",
+        "Appuie sur la touche A pour allumer le mode ligne dans la barre latérale, puis prends la gomme (geste C.12). Le bouton reste ALLUMÉ.",
         "Deux tranches, deux réponses opposées à la même situation.",
         "À savoir : les deux boutons voisins du mode ligne ne s'atténuent pas non plus sous la gomme. C'est la gomme qui est l'exception, pas le mode ligne."
       ],
@@ -1142,7 +1142,7 @@
       "id": "2.2.4",
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "En plein écran, Échap annule le trait avant de sortir du mode",
-      "geste": "Geste C.4, en plein écran, Échap PENDANT un trait ordinaire.",
+      "geste": "En plein écran (⇧F), appuie sur Échap PENDANT un trait ordinaire (geste C.4, dernière étape).",
       "etapes": [
         "Passe en plein écran avec ⇧F.",
         "Commence un trait ORDINAIRE.",
@@ -1180,9 +1180,9 @@
       "id": "2.3.1",
       "theme": "Rebasage des zones nommées",
       "titre": "Un rebasage d'origine rend TOUTES tes zones inutilisables",
-      "geste": "Geste C.10 : enregistre deux ou trois zones, zoome profond jusqu'à provoquer un rebasage d'origine, puis rappelle une zone.",
+      "geste": "Avec le lasso et le menu « Plus ⋯ », enregistre deux ou trois zones nommées (geste C.10), zoome profond jusqu'à provoquer un rebasage d'origine, puis rappelle une zone.",
       "etapes": [
-        "Fais le geste C.10 : enregistre deux ou trois zones nommées.",
+        "Prends le lasso, entoure une portion du dessin, et dans le menu « Plus ⋯ » de la barre de sélection enregistre-la comme zone nommée. Fais-le pour deux ou trois zones (geste C.10).",
         "Zoome très profond, jusqu'à provoquer un rebasage d'origine.",
         "Rappelle une zone : elle répond « Refais-la. »",
         "Regarde la liste : rien ne distingue une zone morte d'une zone vivante."
@@ -1200,7 +1200,7 @@
       "id": "2.4.1",
       "theme": "Textes, libellés, jargon",
       "titre": "« Posé en CONTOURS » est au passé pendant qu'on tape",
-      "geste": "Geste C.3 : prends l'outil Texte et tape.",
+      "geste": "Prends l'outil Texte, clique sur le canevas et tape une ligne (geste C.3).",
       "etapes": [
         "Prends l'outil Texte et tape une ligne.",
         "Lis la note du panneau AVANT de valider : elle dit « Posé en contours », au passé.",
@@ -1220,9 +1220,9 @@
       "id": "2.4.2",
       "theme": "Textes, libellés, jargon",
       "titre": "« moins de trois octaves de zoom »",
-      "geste": "Geste C.6, l'infobulle du bouton « Cette échelle ».",
+      "geste": "Prends la gomme, portée « Trait », et survole le bouton « Cette échelle » de son popover (geste C.6) : lis l'infobulle.",
       "etapes": [
-        "Fais le geste C.6 jusqu'au bouton « Cette échelle ».",
+        "Prends la gomme, et dans son popover choisis la portée « Trait » : le bouton « Cette échelle » apparaît (geste C.6).",
         "Survole ce bouton et lis son infobulle : elle parle d'« octaves »."
       ],
       "question": "Remplacer « moins de trois octaves de zoom » par « entre huit fois plus fin et huit fois plus gros » ?",
@@ -1238,9 +1238,9 @@
       "id": "2.4.3",
       "theme": "Textes, libellés, jargon",
       "titre": "Une boîte de dialogue native pour nommer une zone",
-      "geste": "Geste C.10 : enregistre une zone, puis renomme-la.",
+      "geste": "Avec le lasso et le menu « Plus ⋯ », enregistre une zone nommée (geste C.10), puis renomme-la.",
       "etapes": [
-        "Fais le geste C.10 et enregistre une zone.",
+        "Prends le lasso, entoure une portion du dessin, puis dans le menu « Plus ⋯ » de la barre de sélection enregistre-la comme zone nommée (geste C.10).",
         "Regarde la boîte qui te demande le nom : c'est celle du navigateur, pas la tienne."
       ],
       "question": "Garder la boîte du navigateur, ou écrire un vrai champ dans l'interface ?",
@@ -1256,7 +1256,7 @@
       "id": "2.4.4",
       "theme": "Textes, libellés, jargon",
       "titre": "« Ce calque est vide » ment",
-      "geste": "Geste C.9, sur un calque dont TOUS les traits sont verrouillés à l'objet.",
+      "geste": "Dans le panneau Calques, ouvre le menu d'un calque et clique « Sélectionner le contenu » (geste C.9), sur un calque dont TOUS les traits sont verrouillés à l'objet.",
       "etapes": [
         "Crée un calque et verrouille TOUS ses traits à l'objet.",
         "Ouvre son menu et clique « Sélectionner le contenu ».",
@@ -1275,9 +1275,9 @@
       "id": "2.4.5",
       "theme": "Textes, libellés, jargon",
       "titre": "Le toast de « Couper » a trois tirets",
-      "geste": "Geste D.5.1 : clique « Couper » pendant que Claude dessine.",
+      "geste": "Pendant que Claude dessine, clique « Couper » sur le badge en bas (geste D.5.1).",
       "etapes": [
-        "Fais le geste D.5.1 : clique « Couper » pendant que Claude dessine.",
+        "Lance à Claude un long travail, et pendant qu'il dessine clique « Couper » sur le badge en bas (geste D.5.1).",
         "Lis le toast en entier et compte ses morceaux."
       ],
       "question": "Le toast enchaîne quatre informations et trois tirets : le raccourcir, ou le garder complet ?",
@@ -1293,9 +1293,9 @@
       "id": "2.4.6",
       "theme": "Textes, libellés, jargon",
       "titre": "Les libellés de la copie de secours",
-      "geste": "Geste C.8 : la ligne « Copie de secours » dans la Galerie.",
+      "geste": "Dans la Galerie, la ligne « ⟲ Copie de secours » en haut (geste C.8).",
       "etapes": [
-        "Fais les gestes C.7 puis C.8.",
+        "Supprime le document d'essai depuis la Galerie (geste C.7), puis regarde la ligne « ⟲ Copie de secours » qui apparaît en haut de la Galerie (geste C.8).",
         "Lis la ligne « Copie de secours » et ses deux boutons.",
         "Regarde la date : elle est absolue, pas « il y a deux heures »."
       ],
@@ -1352,9 +1352,9 @@
       "id": "2.6.1",
       "theme": "Rythme vivant et la main",
       "titre": "La main gagne : le trait de la façade s'arrête ET disparaît",
-      "geste": "Geste B.4, puis pose ta pointe au milieu du trait vif.",
+      "geste": "Lance depuis la console un trait en mode vivant (geste B.4), puis pose ta pointe au milieu du trait vif.",
       "etapes": [
-        "Fais le geste B.4 : lance un trait en mode vivant.",
+        "Lance depuis la console un trait en mode vivant, qui se dessine progressivement (geste B.4, lignes 1 et 2).",
         "Pose ta pointe au milieu pendant qu'il se dessine.",
         "Le trait de la façade disparaît entièrement. Ton geste, lui, est intact."
       ],
@@ -1373,7 +1373,7 @@
       "titre": "Pan, zoom, rotation et redimensionnement arrêtent le trait vif",
       "geste": "Lance un trait vif, puis pane ou zoome au pointeur pendant qu'il se dessine.",
       "etapes": [
-        "Lance un trait en mode vivant (geste B.4).",
+        "Lance depuis la console un trait en mode vivant, qui se dessine progressivement (geste B.4).",
         "Pendant qu'il se dessine, déplace la vue ou zoome au pointeur.",
         "Le trait s'arrête et disparaît."
       ],
@@ -1392,7 +1392,7 @@
       "titre": "La molette est morte pendant un trait vif",
       "geste": "Lance un trait vif à vitesse 50 sur un long chemin, puis essaie de zoomer.",
       "etapes": [
-        "Lance un trait vif très lent : remplace vitesse: 900 par vitesse: 50 dans le geste B.4, sur un long chemin.",
+        "Lance depuis la console un trait vif très lent : dans la ligne 1 du geste B.4, remplace vitesse: 900 par vitesse: 50, puis colle la ligne 2 sur un long chemin.",
         "Pendant qu'il se dessine, essaie de zoomer à la molette. Rien ne se passe.",
         "La seule façon d'en sortir est le bouton « Couper » du badge."
       ],
@@ -1429,9 +1429,9 @@
       "id": "2.7.1",
       "theme": "Coût des captures et du texte",
       "titre": "Une capture fige la frame, et un agent peut la déclencher à tout moment",
-      "geste": "Geste D.4.1, mais PENDANT que tu panes ou zoomes.",
+      "geste": "Demande à Claude de regarder la vue en largeurPx 512 (geste D.4.1), mais PENDANT que tu panes ou zoomes.",
       "etapes": [
-        "Fais le geste D.4.1, mais demande la photo PENDANT que tu déplaces la vue.",
+        "Demande à Claude « regarde la vue en largeurPx 512 » (geste D.4.1), mais PENDANT que tu déplaces la vue.",
         "Regarde si le déplacement se hache.",
         "Refais-le pendant que tu dessines : là, la photo attend la fin de ton trait."
       ],
@@ -1486,7 +1486,7 @@
       "id": "2.8.1",
       "theme": "MCP",
       "titre": "/mcp__encre__dessiner : la seule chose non vérifiable au code",
-      "geste": "Geste D.4.3 : tape /mcp__encre__ dans Claude Code.",
+      "geste": "Dans Claude Code, tape /mcp__encre__ et regarde la complétion (geste D.4.3).",
       "etapes": [
         "Dans Claude Code, tape /mcp__encre__ et regarde la complétion."
       ],
@@ -1503,9 +1503,9 @@
       "id": "2.8.2",
       "theme": "MCP",
       "titre": "L'appairage se fait par un lien, pas par un bouton",
-      "geste": "Geste D.2.1 : demande le lien d'appairage à Claude.",
+      "geste": "Demande le lien d'appairage à Claude et ouvre-le à la main (geste D.2.1).",
       "etapes": [
-        "Fais le geste D.2.1 : demande le lien à Claude, et ouvre-le à la main.",
+        "Demande à Claude « donne-moi le lien d'appairage », copie l'adresse et ouvre-la à la main dans le navigateur (geste D.2.1).",
         "Demande-toi si tu aurais préféré un bouton « Connecter un agent » dans l'application."
       ],
       "question": "Le lien suffit-il, ou veux-tu un bouton dans l'application ?",
@@ -1521,9 +1521,9 @@
       "id": "2.8.3",
       "theme": "MCP",
       "titre": "Le repère se désigne par un id numérique, jamais par son nom",
-      "geste": "Geste D.4.2 : dis « au repère Test » au lieu de « au repère 3 ».",
+      "geste": "Redis la phrase du critère de gate, la spirale au repère (geste D.4.2), en disant « au repère Test » au lieu de « au repère 3 ».",
       "etapes": [
-        "Fais le geste D.4.2 en disant « au repère Test » au lieu du numéro.",
+        "Dis la phrase du critère de gate, la spirale au repère (geste D.4.2, ligne 2), en désignant le repère par un nom au lieu du numéro.",
         "Lis le refus : il cite la valeur que tu as tapée et te dit où trouver le numéro."
       ],
       "question": "Désigner un repère par son numéro seulement, est-ce acceptable ?",
@@ -1557,9 +1557,9 @@
       "id": "2.8.5",
       "theme": "MCP",
       "titre": "Le contenu du badge",
-      "geste": "Geste D.2.1 : regarde le badge une fois appairé.",
+      "geste": "Une fois appairé par le lien (geste D.2.1), regarde le badge en bas.",
       "etapes": [
-        "Fais le geste D.2.1 et regarde le badge en bas.",
+        "Ouvre le lien d'appairage (geste D.2.1) et regarde le badge en bas.",
         "Lis « Pilotage · 0 · agent connecté ».",
         "Demande-toi si c'est le mot que tu cherches quand tu veux savoir si Claude tient encore ton canevas."
       ],
@@ -1595,9 +1595,9 @@
       "id": "2.8.7",
       "theme": "MCP",
       "titre": "Les ressources gardent des noms pointés, le modèle appelle des noms soulignés",
-      "geste": "Geste D.4.5 : lis la description de chaque ressource dans la liste.",
+      "geste": "Dans Claude Code, tape @ et cherche les entrées encre:// (geste D.4.5) : lis la description de chaque ressource.",
       "etapes": [
-        "Fais le geste D.4.5 et lis la description de chaque ressource.",
+        "Dans Claude Code, tape @, cherche les entrées encre:// (geste D.4.5) et lis la description de chaque ressource.",
         "Chacune finit par « (source : document.infos) », avec un POINT.",
         "Partout ailleurs Claude lit des noms avec un TIRET BAS, parce que c'est le nom de l'outil qu'il appelle."
       ],
@@ -1652,9 +1652,9 @@
       "id": "2.9.1",
       "theme": "QuickShape",
       "titre": "Un réglage de QuickShape ne mord que sur les traits suivants",
-      "geste": "Geste C.5 : change le délai PENDANT un trait maintenu.",
+      "geste": "Ouvre Actions → Préférences → QuickShape (geste C.5) et change le délai PENDANT un trait maintenu.",
       "etapes": [
-        "Fais le geste C.5 et descends le maintien à 400 ms.",
+        "Ouvre le bouton « Actions », puis l'onglet « Préférences », puis le titre « QuickShape » (geste C.5), et descends le maintien à 400 ms.",
         "Commence un trait, et PENDANT que tu le tiens, remonte le curseur.",
         "Rien ne change sur ce trait-là."
       ],
@@ -1671,9 +1671,9 @@
       "id": "2.9.2",
       "theme": "QuickShape",
       "titre": "La tolérance d'immobilité (3 px écran) n'a aucune source",
-      "geste": "Geste C.5 : descends-la à 1, monte-la à 12, et dessine à chaque fois.",
+      "geste": "Dans Actions → Préférences → QuickShape (geste C.5), descends « Tremblement toléré » à 1, monte-le à 12, et dessine à chaque fois.",
       "etapes": [
-        "Fais le geste C.5 et mets « Tremblement toléré » à 1.",
+        "Ouvre le bouton « Actions », puis l'onglet « Préférences », puis le titre « QuickShape » (geste C.5), et mets « Tremblement toléré » à 1.",
         "Trace et maintiens : la forme cristallise-t-elle trop difficilement ?",
         "Remets-le à 12 et refais : cristallise-t-elle trop facilement ?",
         "Ce chiffre n'a AUCUNE mesure derrière lui : c'est ton doigt qui doit le fixer."
@@ -1712,9 +1712,9 @@
       "id": "2.10.1",
       "theme": "Copie de secours",
       "titre": "Sur quota plein, la suppression est refusée",
-      "geste": "Geste C.7 avec un disque presque plein.",
+      "geste": "Supprime le document d'essai depuis la Galerie (geste C.7), avec un disque presque plein.",
       "etapes": [
-        "Fais le geste C.7 avec un disque presque plein.",
+        "Supprime le document d'essai depuis la Galerie (geste C.7), avec un disque presque plein.",
         "La suppression est refusée, parce que la copie de secours est impossible.",
         "Le message d'échec te propose de jeter la copie."
       ],
@@ -1731,9 +1731,9 @@
       "id": "2.10.2",
       "theme": "Copie de secours",
       "titre": "« Restaurer » n'ouvre pas le document restauré",
-      "geste": "Geste C.8 : clique « Restaurer dans un nouveau document ».",
+      "geste": "Dans la Galerie, sur la ligne « ⟲ Copie de secours » (geste C.8), clique « Restaurer dans un nouveau document ».",
       "etapes": [
-        "Fais le geste C.8 et clique « Restaurer dans un nouveau document ».",
+        "Ouvre la Galerie, et sur la ligne « ⟲ Copie de secours » en haut (geste C.8) clique « Restaurer dans un nouveau document ».",
         "Une carte de plus apparaît dans la Galerie, mais elle ne s'ouvre pas."
       ],
       "question": "Veux-tu que « Restaurer » ouvre le document restauré ?",

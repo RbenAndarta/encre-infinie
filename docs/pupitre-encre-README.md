@@ -22,3 +22,27 @@ Lire les réponses de Reda : outil Artifact `action: read_db`, `db_op: list`, co
 `gate-gestes` (`{v: ok|ko|revoir, c}`), `gate-arbitrages` (`{choix, c}`), `gate-prealables` (`{fait}`),
 `suite` (`{prio, c}`), `ajouts` (`{titre, type, detail, traite, reponse, quand}`). Marquer un ajout
 traité : `write_db` `update` sur `ajouts/<id>` avec `{traite:true, reponse:"…"}`.
+
+## Captures d'écran jointes (06/09)
+
+Sur chaque carte (geste, arbitrage, « la suite », ajout), Reda peut joindre des images : coller (⌘V)
+dans le commentaire, glisser un fichier sur la carte, ou bouton « 📎 Image ». La page les réduit en
+JPEG (≤ 220 Ko, côté long ≤ 1600 px) et les pousse dans la collection `captures`, un document par
+image : `captures/<cat>-<id>-<horodatage>` avec `{cat, cible, data (data URI), w, h, octets, quand}`.
+`cat` ∈ gestes | arb | apres | ajouts, `cible` = l'id de la carte (ex. `B.2`). Elles ne vont pas
+dans localStorage. Le compte-rendu mentionne `[n captures jointes]` par ligne.
+
+Les lire : `read_db` `list` sur `captures` avec `out_dir`, puis
+`node docs/pupitre-captures.js <out_dir>/captures <scratchpad>/captures` et `Read` sur chaque `.jpg`.
+Pour ne lire que celles d'une carte : `query` avec `where [["cible","==","B.2"]]`.
+
+## Règles d'écriture des renvois (06/09 après-midi, demande de Reda)
+
+Jamais « Fais le geste C.6 » nu dans un arbitrage ou une étape : on écrit le geste en clair et on met
+le numéro entre parenthèses — « Prends la gomme et ouvre son popover (geste C.6) ». Reda ne doit pas
+avoir à changer d'onglet pour comprendre ce qu'on lui demande. Les 25 arbitrages concernés et les 5
+gestes qui renvoyaient à un autre geste ont été réécrits ainsi.
+
+Le formulaire « Mes ajouts » accepte des images AVANT la création de l'ajout (zone `#captures-form`,
+buffer `enAttente`) : elles sont poussées dans `captures` avec `cat: ajouts` et `cible: <id de l'ajout>`
+au moment de l'envoi, comme celles jointes après coup sur la carte.
