@@ -1,5 +1,23 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-06 (03:50) — GATE IA EN COURS SUR LE PUPITRE — RÉÉCRITURE DES GESTES EN LANGAGE COURANT À FINIR
+>
+> **Le pupitre** : https://claude.ai/code/artifact/00271356-7916-44e6-b2e8-a6978cb811b0 (capacité `db`,
+> mode d'emploi `docs/pupitre-encre-README.md`). Reda a répondu A.1, A.2, B.1 = OK, puis a dit que les
+> gestes étaient confus (« un preset de style ? quatre chemins d'un coup, comment concrètement ? »).
+> **EN VOL au moment du /clear** : un agent réécrivait `pupitre-ia.json` (scratchpad de la session
+> 79083ce3, `…/scratchpad/pupitre-ia.json`) avec, pour chaque geste, `etapes` (2-8 étapes en langage
+> courant, jargon expliqué) + `coller` (`[{quoi, code}]`, commandes RÉELLES exécutées avec succès sur
+> 5174 avant d'être inscrites), arbitrages en `etapes`, préalables avec `verification`. Le rendu de
+> ces champs est DÉJÀ dans `docs/pupitre-encre.html` (e5d85a1).
+> **REPRISE** : (1) si `…/scratchpad/pupitre-ia.json` de cette session existe avec des `etapes`,
+> le copier en `docs/pupitre-encre-donnees.json` ; sinon relancer la réécriture (agent Opus, brief =
+> les 7 règles ci-dessus, sources docs/api.md, src/api/schema.ts, src/api/commandes/*.ts, src/main.ts,
+> docs/mcp.md, vérification Playwright sur 5174, jamais 5173) ; (2) regénérer et republier avec `url`
+> (README) ; (3) lire ses réponses par `read_db` et traiter : bloquants → KO → arbitrages prioritaires
+> → ajouts, une tranche par item, même régime (Opus, garde bloquante, banc, commit). Jamais de merge sur
+> main. Tout le reste du chantier est clos (voir bandeau du 05/09 12:15 ci-dessous).
+>
 > # 🟢 2026-09-05 (12:15) — RUN AUTONOME « DESSINER AVEC L'IA » TERMINÉ — LE PROCHAIN PAS EST LE GATE MANUEL DE REDA
 >
 > **Tout est codé, revu, gardé, committé** : sous-projet 1 API (4683067), tas 2 UX outils
