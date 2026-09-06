@@ -2,64 +2,133 @@
   "meta": {
     "head": "c1bacbd",
     "code": "1e991a5",
-    "date": "2026-09-05",
+    "date": "2026-09-06",
     "dureeMin": 120
   },
   "prealables": [
     {
       "id": "P1",
-      "texte": "Lance le serveur de développement. Il sert ton canevas sur http://localhost:5173/ — c'est là que tout se joue.",
-      "commande": "npm run dev"
+      "texte": "Lance le serveur de l'application, et laisse ce terminal ouvert.",
+      "commande": "npm run dev",
+      "etapes": [
+        "Ouvre un terminal à la racine du dépôt.",
+        "Tape la commande ci-dessus et appuie sur Entrée.",
+        "Tu dois voir dans le terminal une ligne « Local: http://localhost:5173/ ». Laisse ce terminal tourner pendant tout le gate."
+      ]
     },
     {
       "id": "P2",
-      "texte": "Ne joue RIEN sur 5174 : c'est le port des bancs. Et si tu lances un banc, passe toujours ENCRE_URL sur 5174, sinon il écrit dans ton document.",
-      "commande": "ENCRE_URL=http://localhost:5174 npm run banc:api"
+      "texte": "Ouvre ton canevas dans le navigateur, sans rien ajouter à l'adresse.",
+      "commande": "http://localhost:5173/",
+      "etapes": [
+        "Colle cette adresse dans le navigateur.",
+        "Tu dois voir ton document habituel, avec ta barre d'outils.",
+        "Ne mets JAMAIS ?seed= derrière : ça coupe la sauvegarde."
+      ]
     },
     {
       "id": "P3",
-      "texte": "Prépare un document d'essai dans la Galerie. Les gestes C.7 et C.8 suppriment un document : ne les joue pas sur ton travail.",
-      "commande": null
+      "texte": "Retiens la règle des deux ports : 5173 est ton canevas, 5174 est celui des bancs.",
+      "commande": null,
+      "etapes": [
+        "5173 = ton vrai document. Tout ce que tu y fais est sauvegardé.",
+        "5174 = le port des mesures automatiques. Ne juge jamais rien dessus.",
+        "Si tu lances un banc à la main, mets toujours ENCRE_URL devant, sinon il écrit dans ton document."
+      ]
     },
     {
       "id": "P4",
-      "texte": "Referme tout onglet neuf ouvert sur 5173 dès que tu as fini : un onglet neuf prend le verrou d'écriture du document.",
-      "commande": null
+      "texte": "Si tu lances un banc, force-le sur 5174.",
+      "commande": "ENCRE_URL=http://localhost:5174 npm run banc:api",
+      "etapes": [
+        "Ce n'est utile que si tu veux rejouer une mesure toi-même.",
+        "Sans ENCRE_URL, le banc part sur 5173 et abîme ton document."
+      ]
     },
     {
       "id": "P5",
-      "texte": "Installe les dépendances du serveur MCP. Elles sont séparées de celles de l'application.",
-      "commande": "npm --prefix serveur install"
+      "texte": "Prépare un document d'ESSAI dans la Galerie : deux gestes du bloc C suppriment un document.",
+      "commande": null,
+      "etapes": [
+        "Ouvre la Galerie.",
+        "Clique « ＋ Nouveau canvas ».",
+        "Griffonne trois traits dedans et nomme-le « essai ».",
+        "C'est celui que tu supprimeras aux gestes C.7 et C.8. Jamais ton vrai travail."
+      ]
     },
     {
       "id": "P6",
-      "texte": "Ouvre Claude Code à la racine du dépôt. Le fichier .mcp.json y déclare déjà le serveur « encre » : Claude Code propose de l'approuver.",
-      "commande": "cat .mcp.json"
+      "texte": "Referme tout onglet neuf que tu ouvres sur 5173, dès que tu as fini avec.",
+      "commande": null,
+      "etapes": [
+        "Un onglet neuf sur 5173 prend le verrou d'écriture du document : le premier onglet perd la main.",
+        "Donc : tu ouvres, tu regardes, tu refermes tout de suite."
+      ]
     },
     {
       "id": "P7",
-      "texte": "Vérifie que le serveur est branché avant de commencer le bloc D.",
-      "commande": "/mcp"
+      "texte": "Installe les dépendances du serveur MCP. À faire une seule fois.",
+      "commande": "npm --prefix serveur install",
+      "etapes": [
+        "Dans un second terminal, à la racine du dépôt.",
+        "Tu dois voir « added N packages » et retrouver ton invite de commande.",
+        "Ces dépendances sont séparées de celles de l'application : c'est voulu."
+      ]
     },
     {
       "id": "P8",
-      "texte": "Si tu préfères l'ajouter à la main plutôt que par le fichier du dépôt.",
-      "commande": "claude mcp add encre -- node serveur/mcp.js"
+      "texte": "Vérifie que le dépôt déclare bien le serveur MCP.",
+      "commande": "cat .mcp.json",
+      "etapes": [
+        "Tu dois voir un bloc « encre » avec « command »: « node » et « args »: [« serveur/mcp.js »].",
+        "C'est ce fichier qui fait que Claude Code te proposera d'approuver le serveur."
+      ]
     },
     {
       "id": "P9",
-      "texte": "Branche ta tablette Wacom si tu veux juger la pression et le tap sous ⇧ (gestes C.11 et C.12).",
-      "commande": null
+      "texte": "Ouvre Claude Code à la racine du dépôt et approuve le serveur.",
+      "commande": "claude",
+      "etapes": [
+        "Lance Claude Code depuis le dossier du dépôt, pas d'ailleurs.",
+        "Il te propose d'approuver le serveur « encre » : accepte.",
+        "Tape /mcp : tu dois voir « encre » dans la liste."
+      ]
     },
     {
       "id": "P10",
-      "texte": "Garde ⌘Z sous la main pendant tout le bloc B : ces commandes écrivent dans ton vrai document.",
-      "commande": null
+      "texte": "Si tu préfères ajouter le serveur à la main plutôt que par le fichier du dépôt.",
+      "commande": "claude mcp add encre -- node serveur/mcp.js",
+      "etapes": [
+        "À ne faire QUE si le fichier du dépôt ne suffit pas.",
+        "Puis /mcp pour vérifier."
+      ]
     },
     {
       "id": "P11",
-      "texte": "Note tes constats dans docs/gate-manuel-constats.md. Il va jusqu'au n°33 : les tiens commencent au n°34.",
-      "commande": null
+      "texte": "Branche ta tablette Wacom si tu veux juger la pression.",
+      "commande": null,
+      "etapes": [
+        "Les gestes C.11 et C.12 se jugent au stylet, pas à la souris.",
+        "La touche d ouvre l'affichage de debug d'entrée si tu veux voir la pression en direct."
+      ]
+    },
+    {
+      "id": "P12",
+      "texte": "Garde ⌘Z sous la main pendant tout le bloc B : ces commandes écrivent dans ton vrai document.",
+      "commande": null,
+      "etapes": [
+        "Chaque geste du bloc B dit combien de ⌘Z il faut pour revenir en arrière.",
+        "Si tu perds le fil : recharge la page, rien n'est perdu."
+      ]
+    },
+    {
+      "id": "P13",
+      "texte": "Note tes constats dans le registre du gate.",
+      "commande": "docs/gate-manuel-constats.md",
+      "etapes": [
+        "Le registre va jusqu'au constat n°33 : les tiens commencent au n°34.",
+        "Une ligne par constat : numéro, famille, ce que tu as vu, état."
+      ]
     }
   ],
   "blocs": [
@@ -67,213 +136,443 @@
       "id": "A",
       "titre": "Le neutre",
       "duree": "~10 min",
-      "pourquoi": "Tout ce chantier tient sur une promesse : l'application sans ?pont=1 doit être exactement celle d'avant. Si elle ne l'est pas, rien d'autre n'a de valeur.",
+      "pourquoi": "Tout ce chantier tient sur une promesse : sans le mot ?pont=1 dans l'adresse, l'application doit être EXACTEMENT celle d'avant. Si elle ne l'est pas, rien d'autre n'a de valeur.",
       "gestes": [
         {
           "id": "A.1",
           "titre": "Dessine deux minutes, sans rien ouvrir",
-          "ou": "http://localhost:5173/ sans aucun paramètre d'URL",
-          "faire": "Trait, pression, départ lent, zoom, pan, undo, calques. Puis 50 traits rapides d'affilée.",
-          "attendu": "La pointe est comme avant, et rien de neuf n'est visible : pas de badge, pas de bouton, pas de pastille.",
-          "sortie": "Rien à éteindre. Annule tes traits d'essai par ⌘Z en sortant.",
+          "ou": "Ton canevas habituel, sur http://localhost:5173/ sans rien après le slash",
+          "faire": "Dessiner normalement pendant deux minutes et vérifier que rien n'a changé.",
+          "etapes": [
+            "Ouvre http://localhost:5173/ — sans ?pont=1, sans ?seed=, rien.",
+            "Trace quelques traits lentement, en appuyant plus ou moins fort.",
+            "Zoome, dézoome, déplace la vue.",
+            "Fais ⌘Z deux ou trois fois, puis ⌘⇧Z.",
+            "Ouvre et referme le panneau des calques.",
+            "Pour finir : trace 50 traits rapides d'affilée, sans t'arrêter."
+          ],
+          "attendu": "La pointe suit ton geste comme avant, et rien de nouveau n'apparaît à l'écran : pas de badge en bas, pas de bouton en plus, pas de pastille.",
+          "sortie": "⌘Z autant de fois qu'il faut pour retirer tes traits d'essai.",
           "bloquant": true,
           "renvoi": "dossier § 1.0"
         },
         {
           "id": "A.2",
-          "titre": "Rien dans l'onglet Réseau",
-          "ou": "Devtools, onglet Réseau, sur la même adresse sans paramètre",
-          "faire": "Ouvre les devtools, va dans Réseau, recharge la page. Puis, dans la console, tape `encre.pont`.",
-          "attendu": "Aucune requête vers un morceau nommé « pont », et `encre.pont` vaut `undefined`. La poignée n'existe que dans un onglet qui porte ?pont=1 : la lire est LE fait qui dit si un document est piloté. Le chunk du pont pèse 1,70 ko gzip.",
-          "sortie": "Ferme les devtools.",
+          "titre": "Vérifie qu'il n'y a vraiment rien",
+          "ou": "Les outils de développement du navigateur, sur la même adresse",
+          "faire": "La contre-preuve du geste précédent : A.1 dit « je ne vois rien », A.2 dit « il n'y a rien ».",
+          "etapes": [
+            "Appuie sur ⌥⌘I pour ouvrir les outils de développement.",
+            "Va dans l'onglet Réseau (Network).",
+            "Recharge la page avec ⌘R et regarde la liste des fichiers chargés.",
+            "Cherche un fichier dont le nom contient « pont » : il ne doit pas y en avoir.",
+            "Va maintenant dans l'onglet Console, colle la ligne ci-dessous et appuie sur Entrée."
+          ],
+          "attendu": "Aucun fichier « pont » dans la liste du réseau, et la console répond « undefined ». Ce mot undefined est LE signe qu'un document n'est pas piloté par une IA.",
+          "sortie": "Ferme les outils de développement avec ⌥⌘I.",
           "bloquant": true,
-          "renvoi": "dossier § 1.0 et § 3.1 ; docs/api.md § 10"
+          "renvoi": "dossier § 1.0 et § 3.1 ; docs/api.md § 10",
+          "coller": [
+            {
+              "quoi": "Demande à la page si une IA la pilote. Dans un onglet ordinaire, la réponse est toujours undefined.",
+              "code": "encre.pont"
+            }
+          ]
         }
       ]
     },
     {
       "id": "B",
       "titre": "La façade par la console",
-      "duree": "~20 min",
-      "pourquoi": "window.encre est le socle commun des trois sous-projets : 46 commandes typées, et c'est aussi ton outil de test en développement.",
+      "duree": "~25 min",
+      "pourquoi": "« La façade » est le jeu de 46 commandes que l'application expose à un programme : c'est par là que Claude dessinera au bloc D, et c'est aussi ton outil de test en développement. Ici tu l'essaies à la main, sans IA. Chaque geste se colle dans la console des outils de développement.",
       "gestes": [
         {
           "id": "B.1",
-          "titre": "Elle se décrit",
-          "ou": "Console des devtools, sur ton onglet ordinaire",
-          "faire": "Tape `encre.version`, puis `await encre.appeler('api.aide', { commande: 'dessin.chemins' })`.",
-          "attendu": "Une description en français lisible. C'est exactement ce texte que Claude lira comme description d'outil au bloc D.",
-          "sortie": "Rien n'est écrit dans le document. Ferme la console.",
+          "titre": "Elle se décrit elle-même",
+          "ou": "La console des outils de développement, sur ton canevas ordinaire",
+          "faire": "Demander à la façade sa version, puis l'aide d'une commande.",
+          "etapes": [
+            "Ouvre les outils de développement (⌥⌘I) et va dans l'onglet Console.",
+            "Colle la première ligne ci-dessous, appuie sur Entrée. Elle répond \"1\".",
+            "Colle la deuxième ligne, Entrée. Tu obtiens la version et le numéro de build.",
+            "Colle la troisième, Entrée. Clique sur le petit triangle à gauche du résultat pour le déplier."
+          ],
+          "attendu": "La troisième ligne te rend une description en français d'une commande. C'est EXACTEMENT ce texte que Claude lira au bloc D pour comprendre l'outil : si tu le trouves obscur ici, il le sera pour lui.",
+          "sortie": "Rien n'est écrit dans le document : ces trois lignes ne font que lire. Ferme la console.",
           "bloquant": false,
-          "renvoi": "dossier § 1.1"
+          "renvoi": "dossier § 1.1",
+          "coller": [
+            {
+              "quoi": "La version de la façade. Répond \"1\".",
+              "code": "encre.version"
+            },
+            {
+              "quoi": "La version, plus le numéro de build de l'application.",
+              "code": "await encre.appeler('api.version')"
+            },
+            {
+              "quoi": "L'aide d'une commande, en français. C'est le texte que Claude lira.",
+              "code": "await encre.appeler('api.aide', { commande: 'dessin.chemins' })"
+            }
+          ]
         },
         {
           "id": "B.2",
-          "titre": "Le cadre « mille », et une maison en quatre chemins",
-          "ou": "Console des devtools",
-          "faire": "Crée un repère, fixe-le comme cadre de session, définis un preset de style, puis pose quatre chemins SVG d'un coup avec `dessin.chemins`. Le geste complet est dans docs/api.md.",
-          "attendu": "La maison apparaît à l'échelle du cadre, pas à celle du monde. 1000 unités = la largeur du cadre. Un ⌘Z par appel, pas un par chemin.",
-          "sortie": "⌘Z retire l'appel entier.",
+          "titre": "Le cadre « mille », une maison, et des formes parfaites",
+          "ou": "La console, toujours",
+          "faire": "Mémoriser un réglage de trait sous un nom, puis poser quatre traits d'un seul coup.",
+          "etapes": [
+            "Fais d'abord B.1 pour avoir la console ouverte.",
+            "Colle la ligne 1 et Entrée. Elle mémorise un réglage de trait sous le nom « trait » : brosse plume, taille 6, presque noir. C'est ce qu'on appelle un PRESET — un réglage rangé sous un nom, pour ne pas le réécrire à chaque fois. Il est rangé avec ton document et survit au rechargement.",
+            "Colle la ligne 2 et Entrée : elle pose un carré. Regarde le canevas.",
+            "Colle la ligne 3 et Entrée : quatre traits d'un coup — murs, toit, porte, fenêtre. Dans un chemin, M veut dire « va à ce point », L « trace jusqu'à », et Z referme la forme.",
+            "Les nombres vont de 0 à 1000 parce que le CADRE fait 1000 unités de large, quelle que soit ta vue : 500 500 est toujours le milieu. C'est le cadre « mille ».",
+            "Colle la ligne 4 et Entrée : elle demande un réglage qui n'existe pas. Lis le refus.",
+            "Colle la ligne 5, puis la ligne 6 : un cercle rouge parfait, puis une étoile à 5 branches — décrits par leur centre et leurs rayons, sans chemin à écrire. rExt est le rayon des pointes, rInt celui des creux.",
+            "Compare ces deux dernières formes à ce que ta main sait faire : elles sont exactes, sans tremblement."
+          ],
+          "attendu": "Le carré puis la maison apparaissent au milieu de l'écran, à l'échelle de ta vue et non de ton document. La ligne 4 est refusée avec une phrase qui NOMME le réglage manquant et liste ceux qui existent. Puis le cercle et l'étoile se posent, parfaits.",
+          "sortie": "⌘Z retire les formes une par une, sauf la maison qui part d'un seul coup (ses quatre traits ont été posés ensemble). Compte : étoile, cercle, maison, carré = 4 fois ⌘Z. Le preset « trait », lui, reste dans le document.",
           "bloquant": false,
-          "renvoi": "dossier § 1.1 ; docs/api.md § 2"
+          "renvoi": "dossier § 1.1 ; docs/api.md § 2",
+          "coller": [
+            {
+              "quoi": "Mémorise un réglage de trait sous le nom « trait ». Un preset = un réglage rangé sous un nom.",
+              "code": "await encre.appeler('style.definir', { nom: 'trait', brosse: 'plume', taille: 6, couleur: '#1b1b20' })"
+            },
+            {
+              "quoi": "Un carré. M = va à ce point, L = trace jusqu'à, Z = referme la forme.",
+              "code": "await encre.appeler('dessin.chemins', { objet: 'essai/carre', chemins: [{ d: 'M 300 300 L 700 300 L 700 700 L 300 700 Z', style: 'trait' }] })"
+            },
+            {
+              "quoi": "Une maison en quatre traits posés d'un seul coup, nommés ensemble « essai/maison ».",
+              "code": "await encre.appeler('dessin.chemins', {\n  objet: 'essai/maison',\n  chemins: [\n    { d: 'M 300 700 L 300 450 L 700 450 L 700 700 Z', style: 'trait' },\n    { d: 'M 280 450 L 500 300 L 720 450',             style: 'trait' },\n    { d: 'M 450 700 L 450 560 L 560 560 L 560 700',   style: 'trait' },\n    { d: 'M 330 500 L 420 500 L 420 570 L 330 570 Z', style: 'trait' },\n  ],\n})"
+            },
+            {
+              "quoi": "Un preset qui n'existe pas : la façade doit refuser en le nommant.",
+              "code": "await encre.appeler('dessin.chemins', { chemins: [{ d: 'M 0 0 L 10 10', style: 'jamaisDefini' }] })"
+            },
+            {
+              "quoi": "Un cercle rouge parfait : centre 500 500, rayon 200. Pas de chemin à écrire.",
+              "code": "await encre.appeler('dessin.primitive', { forme: 'cercle', cx: 500, cy: 500, r: 200, brosse: 'plume', taille: 6, couleur: '#c0392b' })"
+            },
+            {
+              "quoi": "Une étoile bleue à 5 branches. rExt = rayon des pointes, rInt = rayon des creux.",
+              "code": "await encre.appeler('dessin.primitive', { forme: 'etoile', cx: 500, cy: 500, rExt: 220, rInt: 90, branches: 5, style: 'trait' })"
+            }
+          ]
         },
         {
           "id": "B.3",
-          "titre": "Elle regarde ce qu'elle a fait",
-          "ou": "Console des devtools",
-          "faire": "Appelle `vision.capturer` avec `annoter: { grille: 100, graduations: true, objets: true }`, puis colle l'image rendue dans un onglet neuf.",
-          "attendu": "Grille, graduations et noms d'objets dessinés SUR l'image, jamais dans ton document. La vraie question : est-ce lisible ? C'est ce que le modèle verra.",
-          "sortie": "Rien à éteindre, la capture n'écrit rien.",
+          "titre": "Elle regarde ce qu'elle a fait, et elle le mesure",
+          "ou": "La console, puis un onglet neuf du navigateur",
+          "faire": "Prendre une photo annotée de la vue, et juger si elle est lisible.",
+          "etapes": [
+            "Fais d'abord B.2 pour avoir quelque chose à photographier.",
+            "Colle la ligne ci-dessous et Entrée.",
+            "Dans le résultat, déplie sortie, fais un clic droit sur la longue valeur de image et choisis « Copy string contents » (ou copie-la à la main).",
+            "Ouvre un onglet NEUF du navigateur, colle dans la barre d'adresse, Entrée. L'image s'affiche.",
+            "Referme cet onglet quand tu as fini de regarder.",
+            "Maintenant la deuxième ligne : colle-la SANS appuyer sur Entrée, mets ta main sur la tablette, puis Entrée et dessine sans t'arrêter pendant deux secondes.",
+            "Lis le résultat : fps = images par seconde, frameMaxMs = la pire image de la fenêtre."
+          ],
+          "attendu": "Une image de ta vue avec une grille tous les 100, les nombres du cadre sur les bords, et le nom essai/maison écrit sur le dessin. Rien de tout cela n'est dans ton document : c'est peint sur la photo. LA question : est-ce lisible ? C'est ce que Claude verra. Pour la mesure : fps autour de 60 ou 120 selon ton écran, et frameMaxMs bien en dessous de 30. C'est la commande dont Claude se servira pour prouver par des chiffres qu'il ne freine pas ton canevas.",
+          "sortie": "Rien à annuler : ni la photo ni la mesure n'écrivent dans le document. La mesure n'allume même pas le badge.",
           "bloquant": false,
-          "renvoi": "dossier § 1.1 ; arbitrage 2.7.1"
+          "renvoi": "dossier § 1.1 ; arbitrage 2.7.1",
+          "coller": [
+            {
+              "quoi": "Une photo du cadre, avec grille, graduations et noms d'objets peints dessus.",
+              "code": "await encre.appeler('vision.capturer', { largeurPx: 700, annoter: { grille: 100, graduations: true, objets: true } })"
+            },
+            {
+              "quoi": "Mesure les images pendant 2 secondes. Dessine pendant ce temps.",
+              "code": "await encre.appeler('perf.mesurer', { dureeMs: 2000 })"
+            }
+          ]
         },
         {
           "id": "B.4",
           "titre": "Le rythme vivant, et la main qui gagne",
-          "ou": "Console des devtools",
-          "faire": "Passe en `session.rythme` vivant à vitesse 900, pose un chemin, regarde-le se dessiner. Recommence et pose ta pointe au milieu.",
-          "attendu": "Le trait se dessine sous tes yeux et emprunte le ruban de la main : regarde son fondu, sa matière, son grain. Quand tu poses la pointe, il s'arrête et DISPARAÎT.",
-          "sortie": "Bouton « Couper » sur le badge de pilotage, ou repasse en rythme `instant`.",
+          "ou": "La console, puis le canevas — c'est le geste le plus visuel du bloc",
+          "faire": "Faire dessiner un trait sous tes yeux, à vitesse humaine, puis l'interrompre à la main.",
+          "etapes": [
+            "Colle la ligne 1 et Entrée : tu passes la façade en mode « vivant », à 900 unités par seconde.",
+            "Colle la ligne 2 et Entrée. NE REGARDE PAS la console : regarde le canevas.",
+            "Le trait se dessine progressivement, de gauche à droite. Regarde son fondu aux extrémités, sa matière, son grain : il emprunte le même ruban que ta main.",
+            "Recommence la ligne 2, et cette fois POSE TA POINTE sur le canevas pendant qu'il se dessine.",
+            "Colle la ligne 3 pour revenir au mode normal, où tout apparaît d'un coup."
+          ],
+          "attendu": "Le trait se dessine sous tes yeux. Quand tu poses ta pointe au milieu, il s'arrête et DISPARAÎT entièrement — ton geste à toi, lui, est intact. C'est un choix, et il t'est soumis en 2.6.1.",
+          "sortie": "La ligne 3 remet le mode normal. ⌘Z pour retirer les traits posés. Si un trait vif est parti trop long : clique « Couper » sur le badge de pilotage en bas.",
           "bloquant": false,
-          "renvoi": "dossier § 1.1 ; arbitrages 2.6.1 à 2.6.4"
+          "renvoi": "dossier § 1.1 ; arbitrages 2.6.1 à 2.6.4",
+          "coller": [
+            {
+              "quoi": "Passe en mode vivant : les traits suivants se dessineront sous tes yeux.",
+              "code": "await encre.appeler('session.rythme', { rythme: 'vivant', vitesse: 900 })"
+            },
+            {
+              "quoi": "Une longue courbe, qui va se dessiner progressivement. Regarde le canevas, pas la console.",
+              "code": "await encre.appeler('dessin.chemins', { chemins: [{ d: 'M 120 850 C 400 780 620 900 900 830', style: 'trait' }] })"
+            },
+            {
+              "quoi": "Retour au mode normal : tout apparaît d'un coup.",
+              "code": "await encre.appeler('session.rythme', { rythme: 'instant' })"
+            }
+          ]
         },
         {
           "id": "B.5",
-          "titre": "Le brouillon, un seul ⌘Z",
-          "ou": "Console des devtools",
-          "faire": "`brouillon.ouvrir`, dessine, puis `brouillon.valider`.",
-          "attendu": "Un calque « Brouillon IA » naît au-dessus, devient actif, puis disparaît à la validation. Un seul ⌘Z retire tout le dessin.",
-          "sortie": "`brouillon.rejeter` annule tout sans rien laisser. Attention : un rechargement pendant qu'un brouillon est ouvert laisse son calque dans le document.",
+          "titre": "Le brouillon : tout le travail d'une IA en un seul ⌘Z",
+          "ou": "La console, et le panneau des calques ouvert à côté",
+          "faire": "Ouvrir un calque de brouillon, dessiner dedans, valider, et vérifier qu'un seul ⌘Z retire tout.",
+          "etapes": [
+            "Ouvre le panneau des calques et laisse-le visible : tu vas le voir changer.",
+            "Colle la ligne 1 et Entrée : un calque « Brouillon IA » apparaît au-dessus du tien et devient actif.",
+            "Colle la ligne 2 et Entrée : une étoile à 6 branches se pose DANS ce brouillon.",
+            "Colle la ligne 3 et Entrée : le brouillon fusionne vers ton calque et le calque « Brouillon IA » disparaît.",
+            "Maintenant fais ⌘Z UNE SEULE FOIS."
+          ],
+          "attendu": "Le calque « Brouillon IA » naît, puis disparaît à la validation. Et un seul ⌘Z retire tout le dessin d'un coup — pas trait par trait. C'est la promesse : le travail d'une IA se défait d'un geste.",
+          "sortie": "⌘Z une fois suffit. Si tu veux jeter le brouillon avant de valider, remplace la ligne 3 par brouillon.rejeter : il ne reste alors ni trait ni calque.",
           "bloquant": false,
-          "renvoi": "dossier § 1.1 ; docs/api.md § 7"
+          "renvoi": "dossier § 1.1 ; docs/api.md § 7",
+          "coller": [
+            {
+              "quoi": "Ouvre un calque de brouillon au-dessus du tien, et le rend actif.",
+              "code": "await encre.appeler('brouillon.ouvrir', { nom: 'essai' })"
+            },
+            {
+              "quoi": "Une étoile à 6 branches, posée dans le brouillon.",
+              "code": "await encre.appeler('dessin.primitive', { forme: 'etoile', cx: 500, cy: 500, rExt: 200, rInt: 80, branches: 6, style: 'trait' })"
+            },
+            {
+              "quoi": "Fusionne le brouillon vers ton calque. Un seul ⌘Z retirera tout.",
+              "code": "await encre.appeler('brouillon.valider')"
+            },
+            {
+              "quoi": "VARIANTE — à coller À LA PLACE de la ligne 3, jamais après elle : elle jette le brouillon au lieu de le valider, et il ne reste ni trait ni calque. Collée après une validation, elle refuse en disant « aucun brouillon ouvert ».",
+              "code": "await encre.appeler('brouillon.rejeter')"
+            }
+          ]
         }
       ]
     },
     {
       "id": "C",
       "titre": "L'UX des outils, douze tranches",
-      "duree": "~45 min",
-      "pourquoi": "Douze tranches qui touchent tes doigts : ⇧, ⌥, Échap, la gomme, le panneau Calques. Ce sont elles qui ont le plus de chances de te déplaire.",
+      "duree": "~50 min",
+      "pourquoi": "Douze tranches qui touchent tes doigts : ⇧, ⌥, Échap, la gomme, le panneau des calques, la Galerie. Ce sont elles qui ont le plus de chances de te déplaire, parce qu'elles changent des gestes que tu fais déjà.",
       "gestes": [
         {
           "id": "C.1",
-          "titre": "Les crans de 15° sur la forme cristallisée",
-          "ou": "Canevas, outil pinceau. Modificateur ⇧",
-          "faire": "Trace une ligne, maintiens jusqu'à la cristallisation, puis tourne-la en tenant ⇧. Refais-le sur un polygone et sur une ellipse cristallisés.",
-          "attendu": "Sur une ligne : elle s'accroche par crans de 15°. Sur un polygone ou une ellipse : rotation libre avec aimant, pas de crans.",
-          "sortie": "Relâche ⇧ ET bouge la pointe. ⇧ relâché sur une pointe immobile pose le trait CRANTÉ.",
+          "titre": "Les crans de 15° sur une forme cristallisée",
+          "ou": "Le canevas, avec le pinceau. Touche ⇧ maintenue",
+          "faire": "Faire naître une forme parfaite en maintenant la pointe, puis la tourner en tenant ⇧.",
+          "etapes": [
+            "Prends le pinceau et trace une LIGNE à main levée.",
+            "En fin de trait, garde la pointe POSÉE et IMMOBILE une seconde. Le tracé est remplacé par une ligne parfaite : c'est la « cristallisation ».",
+            "Sans lever la pointe, tiens ⇧ et fais tourner la ligne.",
+            "Relâche ⇧ EN BOUGEANT la pointe, puis lève.",
+            "Recommence tout, mais avec une ELLIPSE à main levée cette fois, puis avec un POLYGONE.",
+            "Sur ces deux-là, tourne aussi sous ⇧ et compare."
+          ],
+          "attendu": "Sur une ligne, ⇧ fait s'accrocher la rotation par crans de 15°. Sur une ellipse ou un polygone, ⇧ ne fait PAS de crans : il fait une rotation libre avec un aimant. Trois comportements de ⇧ coexistent maintenant, et c'est la question 2.1.1.",
+          "sortie": "Échap annule le trait cristallisé et te rend le tracé. ⌘Z si tu as déjà levé la pointe. Piège à connaître : relâcher ⇧ sans bouger la pointe POSE le trait cranté.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T1) ; arbitrages 2.1.1 et 2.1.2"
+          "renvoi": "dossier § 1.2 (tranche 1) ; arbitrages 2.1.1 et 2.1.2"
         },
         {
           "id": "C.2",
           "titre": "⌥ contraint le cercle et le carré",
-          "ou": "Canevas. Modificateurs ⌥ et ⇧ pendant l'édition d'une forme cristallisée",
-          "faire": "Cristallise une ellipse, tiens ⌥ pendant que tu la redimensionnes. Recommence en pressant ⇧ d'abord, ⌥ ensuite, et regarde le moment du relâché.",
-          "attendu": "Sous ⌥ elle devient un cercle. Dans l'ordre ⇧ puis ⌥, l'ovale devient cercle D'UN COUP au relâché de ⇧ : un saut mesuré à 45 px sur un ovale de 200 × 110.",
-          "sortie": "Relâche ⌥ : la forme reprend sa liberté. Échap annule la forme en cours.",
+          "ou": "Le canevas, sur une forme cristallisée. Touches ⌥ et ⇧",
+          "faire": "Rendre une ellipse parfaitement ronde en tenant ⌥ pendant qu'on la redimensionne.",
+          "etapes": [
+            "Trace une ellipse à main levée et maintiens la pointe pour la cristalliser.",
+            "Sans lever, tiens ⌥ et redimensionne la forme : elle devient un cercle parfait.",
+            "Relâche ⌥ : elle redevient libre.",
+            "Maintenant l'ordre inverse. Recommence, mais presse ⇧ D'ABORD (elle tourne), puis ⌥ ENSUITE, sans relâcher ⇧.",
+            "Regarde bien le moment où tu relâches ⇧."
+          ],
+          "attendu": "Dans le premier ordre, ⌥ arrondit en continu, sous tes yeux. Dans le second, il ne se passe rien tant que tu tiens ⇧, et l'ovale devient cercle D'UN COUP au relâché : un saut mesuré à 45 pixels sur un ovale de 200 sur 110. C'est la question 2.1.3.",
+          "sortie": "Échap annule la forme en cours. ⌘Z si elle est déjà posée.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T2) ; arbitrages 2.1.3 à 2.1.5"
+          "renvoi": "dossier § 1.2 (tranche 2) ; arbitrages 2.1.3 à 2.1.5"
         },
         {
           "id": "C.3",
-          "titre": "Le texte annonce son contour pendant qu'on tape",
-          "ou": "Outil Texte, sa note de panneau et son toast de pose",
-          "faire": "Prends l'outil Texte et tape une ligne.",
-          "attendu": "La note dit « Posé en CONTOURS » en tête, et le toast le redit à la pose. Les lettres sont creuses : c'est voulu, c'est l'attribut Outline.",
-          "sortie": "Échap annule la composition. Attention : toucher le canvas referme le popover SANS annuler ni poser — le texte tapé reste en mémoire, invisible.",
+          "titre": "Le texte annonce qu'il se posera en contours",
+          "ou": "L'outil Texte de la barre d'outils, et sa note de panneau",
+          "faire": "Taper du texte et lire ce que le panneau annonce pendant la frappe.",
+          "etapes": [
+            "Clique l'outil Texte dans la barre d'outils.",
+            "Clique sur le canevas pour poser le point de départ, et tape une ligne de texte.",
+            "SANS valider, lis la note en bas du panneau : elle doit dire « Posé en CONTOURS » en tête.",
+            "Regarde aussi les compteurs de caractères et de lignes pendant que tu tapes.",
+            "Valide (bouton Terminé, ou Échap) et lis le toast qui apparaît."
+          ],
+          "attendu": "La note dit « Posé en CONTOURS » et le toast le redit à la pose. Les lettres sont CREUSES : on voit le contour de chaque forme, contre-poinçons compris. C'est voulu, c'est l'attribut Outline. Deux défauts à juger : la phrase est au passé alors que le texte se posera, et les compteurs restent à zéro pendant toute la frappe.",
+          "sortie": "Échap pose le texte. ⌘Z le retire ensuite. Piège : si tu touches le canevas au lieu d'Échap, le panneau se referme mais le texte reste en mémoire, invisible — voir 2.5.2.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T3) ; arbitrages 2.4.1 et 2.5.2"
+          "renvoi": "dossier § 1.2 (tranche 3) ; arbitrages 2.4.1 et 2.5.2"
         },
         {
           "id": "C.4",
           "titre": "L'indicateur de cristallisation, et le rappel de sa sortie",
-          "ou": "Pastille en haut au centre de l'écran",
-          "faire": "Trace une forme et maintiens jusqu'à la cristallisation. Puis passe en plein écran par ⇧F et refais-le.",
-          "attendu": "Une pastille apparaît avec « Échap pour annuler le trait ». Sa place et son mot sont à juger. En plein écran, Échap pendant un trait ordinaire annule le TRAIT, pas le mode.",
-          "sortie": "Échap annule le trait. Pour sortir du plein écran : ⇧F, ou le bouton de sortie qui reste visible.",
+          "ou": "Une pastille en haut au centre de l'écran, pendant qu'une forme est cristallisée",
+          "faire": "Regarder la pastille qui apparaît quand une forme se cristallise, puis refaire le geste en plein écran.",
+          "etapes": [
+            "Trace une forme et maintiens la pointe pour la cristalliser.",
+            "Sans lever, regarde EN HAUT AU CENTRE de l'écran : une pastille est apparue.",
+            "Lis son texte : « Échap pour annuler le trait ». Juge sa PLACE et son MOT.",
+            "Appuie sur ⇧F pour passer en plein écran.",
+            "Refais un trait ORDINAIRE (pas cristallisé) et appuie sur Échap pendant que tu traces."
+          ],
+          "attendu": "La pastille apparaît en haut au centre pendant la cristallisation. En plein écran, Échap pendant un trait annule LE TRAIT, pas le mode plein écran : c'est la règle « on quitte le plus intérieur d'abord ». À juger en 2.2.4.",
+          "sortie": "Pour sortir du plein écran : ⇧F, ou le bouton de sortie qui reste visible en haut à gauche. La pastille disparaît d'elle-même quand tu lèves la pointe.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T4) ; arbitrages 2.2.4 et 2.2.5"
+          "renvoi": "dossier § 1.2 (tranche 4) ; arbitrages 2.2.4 et 2.2.5"
         },
         {
           "id": "C.5",
-          "titre": "Les seuils de QuickShape sont réglables",
-          "ou": "Panneau Préférences, section QuickShape : trois réglages",
-          "faire": "Change le délai (1 000 ms par défaut), la tolérance d'immobilité (3 px écran), et la bascule actif/inactif. Descends le délai à 400 ms et dessine.",
-          "attendu": "Les réglages mordent sur les traits SUIVANTS, jamais sur le trait en cours. À 400 ms, est-ce que ça se sent mieux que la seconde que tu avais tranchée le 2026-08-19 ?",
-          "sortie": "Remets les valeurs par défaut dans le même panneau. Attention : le bouton « Valeurs d'usine » ne réapplique ni thème ni barre (bug préexistant).",
+          "titre": "Les seuils de QuickShape deviennent réglables",
+          "ou": "Bouton « Actions » de la barre, onglet « Préférences », section QuickShape",
+          "faire": "Régler soi-même le temps de maintien et le tremblement toléré, puis les sentir.",
+          "etapes": [
+            "Clique le bouton « Actions » dans la barre d'outils : un panneau s'ouvre.",
+            "Clique l'onglet « Préférences » en haut de ce panneau.",
+            "Descends jusqu'au titre « QuickShape ». Tu vois deux boutons Actif / Inactif et deux curseurs.",
+            "Le curseur « Maintien avant cristallisation » est à 1000 ms. Descends-le à 400.",
+            "Referme le panneau, trace une forme et maintiens : elle cristallise deux fois plus vite. Est-ce mieux que la seconde que tu avais tranchée le 19 août ?",
+            "Rouvre le panneau et joue avec « Tremblement toléré » : essaie 1, puis 12. Ce chiffre dit de combien ta pointe a le droit de bouger sans que le chrono reparte."
+          ],
+          "attendu": "Les deux curseurs changent bien le comportement, mais SUR LES TRAITS SUIVANTS seulement : un trait garde les seuils qu'il avait au moment où tu l'as posé. C'est écrit dans la note du panneau. Le tremblement toléré n'a AUCUNE mesure derrière lui : c'est ton doigt qui doit le fixer (2.9.2).",
+          "sortie": "Remets 1000 ms et 3 px dans les mêmes curseurs. Attention : le bouton « Valeurs d'usine » ne réapplique ni le thème ni la barre — bug préexistant, réserve 4.2.1.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T5) ; arbitrages 2.9.1 et 2.9.2"
+          "renvoi": "dossier § 1.2 (tranche 5) ; arbitrages 2.9.1 et 2.9.2"
         },
         {
           "id": "C.6",
-          "titre": "La gomme par niveau de zoom",
-          "ou": "Popover de la gomme, bouton « Cette échelle », visible sous « Trait » seulement",
-          "faire": "Pose trois familles de traits à trois zooms très différents dans le même document. Prends la gomme au TRAIT, ouvre son popover, allume « Cette échelle », puis passe la gomme.",
-          "attendu": "Elle ne mord que les traits de l'échelle courante. La fenêtre vaut trois octaves : entre huit fois plus fin et huit fois plus gros.",
-          "sortie": "Rééteins le bouton dans le même popover. Il disparaît si tu repasses à la gomme au passage (pixel), qui n'est pas filtrée.",
+          "titre": "La gomme qui ne mord qu'à son échelle",
+          "ou": "Le popover de la gomme, bouton « Cette échelle » — visible sous « Trait » seulement",
+          "faire": "Effacer sans toucher aux traits d'une autre échelle de zoom.",
+          "etapes": [
+            "Dans un document d'essai, trace trois traits. Zoome fortement, trace trois autres traits. Dézoome fortement, trace-en trois derniers. Tu as trois familles à trois échelles.",
+            "Reviens à un zoom moyen où tu vois les trois familles.",
+            "Prends la gomme, et dans son popover choisis la portée « Trait » (pas « au passage »).",
+            "Un bouton « Cette échelle » apparaît alors dans le popover. Allume-le.",
+            "Passe la gomme sur une zone où les trois familles se croisent."
+          ],
+          "attendu": "Seuls les traits de l'échelle courante disparaissent ; les autres survivent. La fenêtre vaut « trois octaves », c'est-à-dire entre huit fois plus fin et huit fois plus gros que le trait visé. Le mot « octaves » est du jargon, à juger en 2.4.2.",
+          "sortie": "Rééteins « Cette échelle » dans le même popover. ⌘Z pour rendre les traits effacés. À noter : le bouton disparaît si tu repasses la gomme en « au passage », qui n'est pas filtrée.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T6) ; arbitrage 2.4.2"
+          "renvoi": "dossier § 1.2 (tranche 6) ; arbitrage 2.4.2"
         },
         {
           "id": "C.7",
-          "titre": "La suppression d'un document en prend une copie",
-          "ou": "Galerie, bouton de suppression d'un document",
-          "faire": "Sur un document d'ESSAI, pas ton travail : supprime-le depuis la Galerie.",
-          "attendu": "Un toast nomme la copie de secours prise avant la suppression. Elle survit à la fermeture de la session. Regarde aussi le temps que ça prend sur un gros document : ça n'a jamais été mesuré.",
-          "sortie": "La copie se jette depuis la ligne « Copie de secours » (geste C.8).",
+          "titre": "Supprimer un document en prend une copie de secours",
+          "ou": "La Galerie, sur ton document d'ESSAI — jamais sur ton travail",
+          "faire": "Supprimer un document et voir qu'une copie a été prise avant.",
+          "etapes": [
+            "Vérifie que tu es bien sur le document d'essai du préalable P5.",
+            "Ouvre la Galerie.",
+            "Supprime ce document d'essai.",
+            "Lis le toast qui apparaît : il doit NOMMER la copie de secours prise avant la suppression.",
+            "Ferme complètement le navigateur, rouvre-le, retourne dans la Galerie : la copie est toujours là."
+          ],
+          "attendu": "Un toast nomme la copie de secours, et elle survit à la fermeture de la session. Regarde aussi le TEMPS que la suppression prend : sur un gros document, ça n'a jamais été mesuré, et c'est ce geste qui le dira.",
+          "sortie": "La copie se jette depuis la ligne « Copie de secours » — c'est le geste C.8. Attention : si ton disque est plein, la suppression est REFUSÉE parce que la copie est impossible (réserve 2.10.1).",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T7) ; arbitrage 2.10.1"
+          "renvoi": "dossier § 1.2 (tranche 7) ; arbitrage 2.10.1"
         },
         {
           "id": "C.8",
           "titre": "La copie de secours a une sortie",
-          "ou": "Galerie, ligne « Copie de secours »",
-          "faire": "Regarde la ligne créée par C.7, dans les DEUX thèmes, et avec une vingtaine de documents dans la liste. Essaie « Restaurer dans un nouveau document », puis « Jeter ».",
-          "attendu": "La ligne est lisible et ses deux boutons évidents. « Jeter » demande une confirmation en deux temps. La date est absolue, pas relative.",
-          "sortie": "« Jeter » retire la copie définitivement. « Restaurer » n'ouvre PAS le document restauré : il crée une carte de plus.",
+          "ou": "La Galerie, ligne « ⟲ Copie de secours » en haut du panneau",
+          "faire": "Juger la ligne créée par C.7, puis la restaurer et la jeter.",
+          "etapes": [
+            "Fais d'abord C.7 pour avoir une copie.",
+            "Ouvre la Galerie et regarde la ligne « ⟲ Copie de secours » en haut.",
+            "Lis-la à l'œil : est-elle claire ? Le libellé « Restaurer dans un nouveau document » est-il trop long ? La date est absolue, pas « il y a deux heures » : est-ce bien ?",
+            "Bascule le thème clair / sombre et relis la même ligne.",
+            "Clique « Restaurer dans un nouveau document » : une carte de plus apparaît dans la Galerie, avec le suffixe « (restauré) ».",
+            "Puis clique « Jeter » : il faut confirmer en deux temps."
+          ],
+          "attendu": "La ligne est lisible dans les deux thèmes, avec deux boutons évidents. « Restaurer » n'OUVRE PAS le document restauré : il crée seulement une carte de plus. Et la réserve est gardée après restauration, donc deux restaurations font deux cartes homonymes.",
+          "sortie": "« Jeter » retire la copie définitivement, en deux clics de confirmation. Le document restauré, lui, se supprime comme n'importe quel autre.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T8) ; arbitrages 2.4.6 et 2.10.2"
+          "renvoi": "dossier § 1.2 (tranche 8) ; arbitrages 2.4.6 et 2.10.2"
         },
         {
           "id": "C.9",
           "titre": "« Sélectionner le contenu » depuis le panneau Calques",
-          "ou": "Panneau Calques, menu d'un calque, entre « Solo » et « Vider le calque »",
-          "faire": "Ouvre le menu d'un calque et lance « Sélectionner le contenu ». Puis ouvre le menu d'un calque situé tout en bas de l'écran.",
-          "attendu": "Le contenu est sélectionné et le calque devient actif. Le menu du bas d'écran est ENTIÈREMENT visible (il débordait de 124 px sur 800).",
-          "sortie": "Échap désélectionne. Attention : sur un calque dont tous les traits sont verrouillés à l'objet, le message dit « Ce calque est vide » et il ment.",
+          "ou": "Menu d'un calque, entre « Solo » et « Vider le calque »",
+          "faire": "Sélectionner tout le contenu d'un calque d'un seul clic, depuis son menu.",
+          "etapes": [
+            "Prépare deux ou trois calques avec des traits dans chacun.",
+            "Ouvre le panneau des calques.",
+            "Ouvre le menu d'un calque qui n'est PAS le calque actif.",
+            "Clique « Sélectionner le contenu », entre « Solo » et « Vider le calque ».",
+            "Maintenant fais glisser le panneau pour qu'un calque soit tout en BAS de l'écran, et ouvre son menu."
+          ],
+          "attendu": "Tout le contenu du calque est sélectionné, ET ce calque devient actif. Le menu d'un calque en bas d'écran est ENTIÈREMENT visible : il débordait de 124 pixels sur 800, et « Vider » et « Supprimer » étaient injoignables.",
+          "sortie": "Échap désélectionne. Piège : sur un calque dont TOUS les traits sont verrouillés à l'objet, le message dit « Ce calque est vide » et il ment (2.4.4).",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T9) ; arbitrage 2.4.4"
+          "renvoi": "dossier § 1.2 (tranche 9) ; arbitrage 2.4.4"
         },
         {
           "id": "C.10",
           "titre": "Les sélections nommées",
-          "ou": "Barre de sélection, bouton « Plus ⋯ »",
-          "faire": "Fais une sélection au lasso, enregistre la zone sous un nom depuis « Plus ⋯ ». Désélectionne, puis rappelle-la depuis le même menu.",
-          "attendu": "Elle revient exactement. Le bouton « Plus » reste seul et atteignable même sans sélection, dès qu'une zone existe.",
-          "sortie": "Supprime la zone depuis le même menu, en deux temps armés. Attention : un rebasage d'origine tue TOUTES tes zones d'un coup.",
+          "ou": "Barre de sélection, menu « Plus ⋯ »",
+          "faire": "Mémoriser une zone du canevas sous un nom, puis la rappeler plus tard.",
+          "etapes": [
+            "Prends l'outil Lasso et entoure une portion de ton dessin.",
+            "Dans la barre de sélection, ouvre le menu « Plus ⋯ ».",
+            "Clique l'entrée qui enregistre la sélection comme zone nommée. Une ZONE NOMMÉE, c'est le CONTOUR mémorisé sous un nom — pas les traits : la rappeler reprendra ce qui s'y trouve à ce moment-là.",
+            "Une boîte de dialogue du navigateur te demande le nom. Tape « coin » et valide.",
+            "Appuie sur Échap pour désélectionner, puis rouvre « Plus ⋯ » et rappelle la zone « coin ».",
+            "Vérifie que le bouton « Plus ⋯ » reste atteignable même SANS sélection, dès qu'une zone existe."
+          ],
+          "attendu": "La zone revient exactement où elle était. Deux choses à juger : le nom se saisit dans une boîte de dialogue du navigateur, ce qui fait « prototype » (2.4.3) ; et surtout, un rebasage d'origine tue TOUTES tes zones d'un coup — c'est l'arbitrage le plus coûteux du gate, 2.3.1.",
+          "sortie": "La zone se supprime depuis le même menu, en deux temps armés. Échap désélectionne sans toucher aux zones.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T10) ; arbitrages 2.3.1 et 2.4.3"
+          "renvoi": "dossier § 1.2 (tranche 10) ; arbitrages 2.3.1 et 2.4.3"
         },
         {
           "id": "C.11",
           "titre": "⇧ tenu au posé : ce trait-là est une ligne",
-          "ou": "Canevas, modificateur ⇧ tenu AVANT de poser la pointe",
-          "faire": "Tiens ⇧ avant de poser, puis trace. Relâche ⇧ en cours de trait. Recommence en pressant ⇧ APRÈS le posé. Puis tape sans glisser sous ⇧.",
-          "attendu": "Ligne droite à la pression du posé, la pression ne varie pas sur sa longueur. ⇧ relâché en cours : ça reste une ligne. ⇧ après le posé : rien ne change. Un tap sous ⇧ pose un point accroché.",
-          "sortie": "Relâche ⇧ avant de poser la pointe suivante : le trait redevient ordinaire.",
+          "ou": "Le canevas, avec ⇧ maintenue AVANT de poser la pointe",
+          "faire": "Tracer une ligne droite sans passer par la cristallisation, juste en tenant ⇧.",
+          "etapes": [
+            "Tiens ⇧ AVANT de poser la pointe sur la tablette, puis trace.",
+            "Recommence, et cette fois relâche ⇧ EN COURS de trait, sans lever la pointe.",
+            "Recommence, et cette fois presse ⇧ APRÈS avoir posé la pointe.",
+            "Allume la symétrie, puis refais une ligne sous ⇧.",
+            "Enfin : tiens ⇧ et TAPE sans glisser, comme un point."
+          ],
+          "attendu": "⇧ tenu au posé donne une ligne droite, à la pression du posé — la pression ne varie pas sur sa longueur, contrairement à un trait ordinaire. Relâcher ⇧ en cours : ça reste une ligne. Presser ⇧ après le posé : rien ne change. La symétrie s'applique. Un tap sous ⇧ pose un point accroché.",
+          "sortie": "Relâche ⇧ avant de poser la pointe suivante, et le trait redevient ordinaire. ⌘Z pour retirer.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T11) ; arbitrages 2.1.1 et 2.1.6"
+          "renvoi": "dossier § 1.2 (tranche 11) ; arbitrages 2.1.1 et 2.1.6"
         },
         {
           "id": "C.12",
           "titre": "Le mode ligne persistant",
-          "ou": "Bouton de mode ligne dans la barre latérale, ou touche A",
-          "faire": "Allume le mode par le bouton ou par la touche A, dessine plusieurs traits. Puis survole le bouton allumé à la souris. Puis, mode allumé ET une sélection active, presse Échap une seule fois.",
-          "attendu": "Tous les traits suivants sont des lignes. Trois choses à juger : le survol recouvre le fond du bouton allumé ; un seul Échap produit DEUX effets (mode éteint + désélection) ; le bouton reste allumé sous la gomme, où le mode n'agit pas.",
-          "sortie": "Échap, ou le bouton, ou la touche A à nouveau.",
+          "ou": "Bouton de mode ligne dans la barre latérale, ou la touche A",
+          "faire": "Allumer un mode où TOUS les traits sont des lignes, et vérifier qu'on en sort bien.",
+          "etapes": [
+            "Appuie sur la touche A. Le bouton de mode ligne s'allume dans la barre latérale.",
+            "Trace trois ou quatre traits : ce sont tous des lignes droites.",
+            "SURVOLE le bouton allumé avec la souris et regarde son fond.",
+            "Fais une sélection au lasso, garde le mode allumé, et appuie UNE SEULE FOIS sur Échap.",
+            "Rallume le mode (touche A), puis prends la gomme et regarde le bouton."
+          ],
+          "attendu": "Trois choses à juger. Un : au survol, le fond du bouton allumé paraît éteint — la règle de survol bat celle de l'état actif (2.2.2). Deux : un seul Échap produit DEUX effets, le mode s'éteint et la sélection tombe (2.2.3). Trois : sous la gomme le bouton reste allumé alors que le mode n'y agit pas — c'est la question de doctrine 2.2.1.",
+          "sortie": "Trois sorties : la touche A, le bouton lui-même, ou Échap.",
           "bloquant": false,
-          "renvoi": "dossier § 1.2 (T12) ; arbitrages 2.2.1, 2.2.2 et 2.2.3"
+          "renvoi": "dossier § 1.2 (tranche 12) ; arbitrages 2.2.1, 2.2.2 et 2.2.3"
         }
       ]
     },
@@ -281,187 +580,384 @@
       "id": "D",
       "titre": "Le MCP de bout en bout",
       "duree": "~45 min",
-      "pourquoi": "Le livrable neuf : tu branches ce dépôt dans TON Claude Code, et ton abonnement dessine dans ton canevas. Aucune clé API. C'est aussi le seul bloc dont une partie n'est vérifiable que par toi.",
+      "pourquoi": "Le livrable neuf : tu branches ce dépôt dans TON Claude Code, et c'est ton abonnement qui dessine dans ton canevas. Aucune clé API, rien qui parte vers un serveur tiers. C'est aussi le seul bloc dont une partie n'est vérifiable que par toi.",
       "gestes": [
         {
           "id": "D.1.1",
           "titre": "Installer le serveur et le découvrir",
-          "ou": "Terminal, puis Claude Code à la racine du dépôt",
-          "faire": "Lance `npm --prefix serveur install`, ouvre Claude Code à la racine, approuve le serveur « encre », puis tape `/mcp`.",
-          "attendu": "Le serveur « encre » est listé, et il annonce des outils, des ressources ET des invites.",
-          "sortie": "Retire l'approbation dans Claude Code, ou supprime .mcp.json.",
+          "ou": "Un terminal, puis Claude Code ouvert à la racine du dépôt",
+          "faire": "Installer les dépendances du serveur MCP et vérifier que Claude Code le voit.",
+          "etapes": [
+            "Dans un terminal à la racine du dépôt, colle la ligne 1 et Entrée. Tu dois voir « added N packages ».",
+            "Lance Claude Code depuis ce même dossier (ligne 2). Il te propose d'approuver le serveur « encre » : accepte.",
+            "Tape /mcp dans Claude Code.",
+            "Regarde ce qu'il annonce pour « encre » : des OUTILS (des commandes qu'il peut appeler), des RESSOURCES (des lectures qu'il peut faire) et des INVITES (des demandes toutes prêtes)."
+          ],
+          "attendu": "Le serveur « encre » est listé, et il annonce bien les trois familles : outils, ressources, invites. Si l'une des trois manque, c'est un constat à ouvrir.",
+          "sortie": "Pour retirer le serveur : quitte Claude Code, ou retire l'approbation. Le serveur ne tourne que pendant la session.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3"
+          "renvoi": "dossier § 1.3 ; docs/mcp.md",
+          "coller": [
+            {
+              "quoi": "Installe les dépendances du serveur. Une seule fois.",
+              "code": "npm --prefix serveur install"
+            },
+            {
+              "quoi": "Lance Claude Code depuis la racine du dépôt.",
+              "code": "claude"
+            },
+            {
+              "quoi": "Dans Claude Code : vérifie que le serveur est branché.",
+              "code": "/mcp"
+            }
+          ]
         },
         {
           "id": "D.1.2",
-          "titre": "Les outils sont là AVANT l'onglet",
-          "ou": "Session Claude Code neuve, aucun onglet du canevas ouvert",
-          "faire": "Ferme tout onglet du canevas, ouvre une session Claude Code neuve, demande la liste des outils du serveur.",
-          "attendu": "Environ 48 outils encre_* : les 46 commandes de la façade plus encre_pont_lien et encre_pont_etat. Au TOUT premier lancement il n'y en aura que deux, c'est normal.",
-          "sortie": "Rien à éteindre. Si tu n'en vois que deux : joue D.2.1, ferme l'onglet, relance la session, refais ce pas.",
+          "titre": "Les outils sont là AVANT même d'ouvrir le canevas",
+          "ou": "Claude Code, avec AUCUN onglet du canevas ouvert",
+          "faire": "Vérifier que Claude connaît les outils même quand le canevas est fermé.",
+          "etapes": [
+            "Ferme TOUS les onglets du canevas dans le navigateur.",
+            "Ouvre une session Claude Code neuve.",
+            "Demande-lui, en français : « liste-moi les outils du serveur encre ».",
+            "Compte-les grossièrement."
+          ],
+          "attendu": "Environ 48 outils dont le nom commence par encre_ : les 46 commandes de la façade, plus encre_pont_lien et encre_pont_etat. Ils survivent à la fermeture du canevas parce qu'ils sont relus dans un fichier de cache.",
+          "sortie": "Rien à éteindre. SI TU N'EN VOIS QUE DEUX : c'est normal au tout premier lancement sur cette machine, aucun canevas ne s'est encore jamais connecté. Fais D.2.1, referme l'onglet, relance la session, et reviens ici.",
           "bloquant": false,
           "renvoi": "dossier § 1.3"
         },
         {
           "id": "D.1.3",
-          "titre": "Un appel sans onglet refuse en disant quoi faire",
-          "ou": "Claude Code, toujours sans onglet ouvert",
-          "faire": "Demande à Claude de dessiner quelque chose.",
-          "attendu": "Un refus en français qui NOMME l'outil (« L'outil dessin_chemins existe, mais aucun onglet… ») et donne un lien contenant ?pont=1. Surtout pas une attente de 60 s.",
+          "titre": "Un appel sans canevas ouvert refuse en disant quoi faire",
+          "ou": "Claude Code, toujours sans onglet du canevas",
+          "faire": "Vérifier qu'un refus est immédiat, en français, et qu'il donne le geste à faire.",
+          "etapes": [
+            "Toujours sans aucun onglet du canevas ouvert.",
+            "Demande à Claude : « dessine-moi un carré ».",
+            "Lis sa réponse, et chronomètre : elle doit arriver tout de suite."
+          ],
+          "attendu": "Un refus en français qui NOMME l'outil (« L'outil dessin_chemins existe, mais aucun onglet… ») et te donne une adresse contenant ?pont=1 à ouvrir. SURTOUT PAS une attente de 60 secondes : si ça tourne dans le vide, c'est un constat.",
           "sortie": "Rien à éteindre.",
           "bloquant": false,
           "renvoi": "dossier § 1.3"
         },
         {
           "id": "D.2.1",
-          "titre": "Le lien d'appairage",
-          "ou": "Claude Code, puis la barre d'adresse du navigateur",
-          "faire": "Demande « donne-moi le lien d'appairage ». Claude appelle encre_pont_lien et rend une adresse http://localhost:5173/?pont=1&jeton=… Ouvre-la, puis recharge la page.",
-          "attendu": "Le badge de pilotage affiche « Pilotage · 0 · agent connecté ». La barre d'adresse ne porte plus jeton= mais garde ?pont=1. Au rechargement, le badge revient sans qu'on recolle le jeton.",
-          "sortie": "Bouton « Couper » sur le badge. Il est DÉFINITIF : il faut recharger la page pour rebrancher un agent.",
+          "titre": "Le lien d'appairage, et le badge qui s'allume",
+          "ou": "Claude Code, puis la barre d'adresse du navigateur, puis le bas de l'écran",
+          "faire": "Brancher ton canevas au serveur, en ouvrant une adresse que Claude te donne.",
+          "etapes": [
+            "Dans Claude Code, demande : « donne-moi le lien d'appairage ».",
+            "Il appelle l'outil encre_pont_lien et te rend une adresse de la forme http://localhost:5173/?pont=1&jeton=… Le JETON est un mot de passe local : il prouve au serveur que c'est bien ton canevas.",
+            "Copie cette adresse et ouvre-la dans le navigateur.",
+            "Regarde EN BAS de l'écran : un badge apparaît, marqué « Pilotage · 0 · agent connecté ».",
+            "Regarde la BARRE D'ADRESSE : le jeton a disparu, il ne reste que ?pont=1. Il a été rangé dans la mémoire du navigateur.",
+            "Recharge la page avec ⌘R : le badge revient tout seul, sans recoller le jeton."
+          ],
+          "attendu": "Le badge s'allume en bas, la barre d'adresse est propre, et le rechargement suffit à se rebrancher. Le mot « agent connecté » est à juger : est-ce celui que tu cherches quand tu te demandes si Claude tient encore ton canevas ? (2.8.5)",
+          "sortie": "Le bouton « Couper » sur le badge déconnecte l'agent. Il est DÉFINITIF : après un Couper il faut recharger la page pour rebrancher.",
           "bloquant": false,
           "renvoi": "dossier § 1.3 ; arbitrages 2.8.2 et 2.8.5"
         },
         {
           "id": "D.2.2",
-          "titre": "La reconnexion réveille le client",
-          "ou": "Claude Code, sans relancer la session",
-          "faire": "Laisse l'onglet appairé et redemande la liste des outils, sans relancer la session Claude.",
-          "attendu": "Claude retrouve les ~48 outils sans relance : une notification part à la transition « absence → présence » de l'onglet.",
-          "sortie": "Ferme l'onglet : la liste survit, servie par le cache disque des schémas.",
+          "titre": "La reconnexion réveille Claude sans relancer la session",
+          "ou": "Claude Code, session déjà ouverte, canevas appairé",
+          "faire": "Vérifier que Claude retrouve les outils dès que le canevas revient.",
+          "etapes": [
+            "Fais d'abord D.2.1 : le canevas est appairé, le badge est allumé.",
+            "SANS relancer la session Claude Code, redemande-lui la liste des outils.",
+            "Compte de nouveau."
+          ],
+          "attendu": "Claude retrouve les ~48 outils sans qu'on relance quoi que ce soit : le serveur le prévient dès que le canevas se connecte.",
+          "sortie": "Ferme l'onglet du canevas : la liste des outils survit, elle est relue dans un cache sur le disque.",
           "bloquant": false,
           "renvoi": "dossier § 1.3"
         },
         {
           "id": "D.3.1",
-          "titre": "Le premier trait n'a pas bougé",
-          "ou": "Ton canevas, onglet appairé, badge allumé",
-          "faire": "Dessine une dizaine de traits rapides, badge allumé.",
-          "attendu": "La pointe est comme au bloc A. Le pont n'a aucun travail par frame. Mesuré par la garde : p95 à 18,3 ms sous agent.",
-          "sortie": "« Couper » sur le badge si tu veux le silence complet.",
+          "titre": "Le premier trait n'a pas bougé, badge allumé",
+          "ou": "Ton canevas, appairé, badge visible en bas",
+          "faire": "Redessiner comme au geste A.1, mais cette fois avec le pont branché.",
+          "etapes": [
+            "Le badge doit être allumé (geste D.2.1).",
+            "Trace une dizaine de traits rapides, exactement comme au geste A.1.",
+            "Compare avec ce que tu as senti en A.1."
+          ],
+          "attendu": "La pointe doit être EXACTEMENT comme en A.1. Le pont n'a aucun travail à faire à chaque image : s'il accroche ici, tout le reste du bloc est sans valeur.",
+          "sortie": "« Couper » sur le badge si tu veux revenir au silence complet. ⌘Z pour tes traits d'essai.",
           "bloquant": false,
           "renvoi": "dossier § 1.3"
         },
         {
           "id": "D.3.2",
-          "titre": "Dessiner PENDANT que l'agent parle",
-          "ou": "Ton canevas, avec Claude en train de poser des chemins",
-          "faire": "Demande à Claude une longue série de chemins, et dessine en même temps.",
-          "attendu": "Ton trait sous la pointe reste net, et les traits de l'agent n'apparaissent QU'ENTRE tes gestes : la file ne draine pas pendant un trait de la main. C'est la promesse centrale du chantier.",
-          "sortie": "« Couper » vide la file en attente et rejette le brouillon.",
+          "titre": "Dessiner PENDANT que Claude dessine",
+          "ou": "Ton canevas et Claude Code, en même temps",
+          "faire": "Le geste central du chantier : ta main garde la priorité sur l'agent.",
+          "etapes": [
+            "Dans Claude Code, demande : « pose vingt chemins SVG au hasard dans la vue, un par un ».",
+            "Dès qu'il commence, dessine toi-même sur le canevas, sans t'arrêter.",
+            "Regarde ta pointe : elle doit rester nette.",
+            "Regarde AUSSI quand les traits de Claude apparaissent."
+          ],
+          "attendu": "Ton trait sous la pointe reste net, et les traits de Claude n'apparaissent QU'ENTRE tes gestes, jamais pendant. C'est la promesse centrale de tout le chantier : la file d'attente ne se vide pas pendant que ta main dessine.",
+          "sortie": "« Couper » sur le badge vide la file d'attente et rejette le brouillon en cours. ⌘Z ensuite.",
           "bloquant": false,
           "renvoi": "dossier § 1.3"
         },
         {
           "id": "D.4.1",
           "titre": "Claude voit son dessin",
-          "ou": "Claude Code, la conversation elle-même",
-          "faire": "Fais-lui poser quelques traits, puis demande-lui de regarder la vue en largeurPx 512.",
-          "attendu": "L'image s'affiche dans la conversation comme une VIGNETTE, pas un pavé de base64. Il commente ce qu'il voit, cite les chiffres de la légende du cadre, et sait ensuite poser un trait au bon endroit.",
-          "sortie": "Rien à éteindre : une capture n'écrit pas dans le document.",
+          "ou": "Claude Code, dans la conversation elle-même",
+          "faire": "Vérifier que Claude reçoit une vraie image et qu'il la commente juste.",
+          "etapes": [
+            "Demande à Claude de poser quelques traits.",
+            "Puis demande : « regarde la vue en largeurPx 512 et dis-moi ce que tu vois ».",
+            "Regarde la conversation : une VIGNETTE doit s'afficher.",
+            "Lis son commentaire : cite-t-il les chiffres de la légende du cadre ?",
+            "Enchaîne : « maintenant pose un trait juste à droite de ce que tu viens de voir » et vérifie qu'il tombe au bon endroit."
+          ],
+          "attendu": "Une vignette s'affiche dans la conversation, pas un pavé de caractères illisibles. Claude commente ce qu'il voit, cite les chiffres du cadre, et sait ensuite viser juste.",
+          "sortie": "Rien à annuler pour la photo. ⌘Z pour les traits qu'il a posés.",
           "bloquant": false,
           "renvoi": "dossier § 1.3 ; arbitrage 2.7.1"
         },
         {
           "id": "D.4.2",
-          "titre": "Le critère de gate de la spec",
+          "titre": "Le critère de gate, mot pour mot",
           "ou": "Claude Code, en langage naturel",
-          "faire": "Dis mot pour mot : « dessine une spirale au repère 3, capture-la, puis mesure les frames pendant 100 chemins ». Puis refais la phrase en disant « au repère Test ».",
-          "attendu": "La spirale arrive, la capture revient en IMAGE, les chiffres de perf arrivent, et un seul ⌘Z retire tout. Avec « Test », le refus NOMME l'argument et CITE la valeur reçue, jamais un NaN.",
-          "sortie": "⌘Z retire tout le travail de l'agent d'un coup.",
+          "faire": "La phrase que la spécification donne comme critère de réussite, puis le refus d'un repère nommé.",
+          "etapes": [
+            "Crée d'abord un repère dans ton canevas et note son NUMÉRO — pas son nom.",
+            "Dans Claude Code, dis la phrase de la ligne 1, en remplaçant 3 par ton numéro.",
+            "Regarde arriver : la spirale, puis la photo EN IMAGE, puis les chiffres.",
+            "Fais ⌘Z UNE SEULE FOIS sur le canevas.",
+            "Maintenant dis la phrase de la ligne 2, qui désigne le repère par un NOM au lieu d'un numéro."
+          ],
+          "attendu": "La spirale arrive, la capture revient en IMAGE et pas en texte, les chiffres arrivent, et un seul ⌘Z retire tout. Avec un nom, le refus NOMME l'argument fautif et CITE la valeur que tu as tapée : « repere doit être l'id NUMÉRIQUE d'un repère, pas un nom (reçu « Test ») ». Un NaN ou un message muet serait un constat.",
+          "sortie": "Un seul ⌘Z retire tout le travail de l'agent d'un coup.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3 ; arbitrage 2.8.3"
+          "renvoi": "dossier § 1.3 ; arbitrage 2.8.3",
+          "coller": [
+            {
+              "quoi": "Le critère de réussite de la spécification. Remplace 3 par le numéro de ton repère.",
+              "code": "dessine une spirale au repère 3, capture-la, puis mesure les frames pendant 100 chemins"
+            },
+            {
+              "quoi": "La même chose avec un NOM : ça doit refuser en le disant clairement.",
+              "code": "dessine une spirale au repère Test"
+            }
+          ]
         },
         {
           "id": "D.4.3",
           "titre": "Les invites apparaissent dans la complétion",
-          "ou": "Claude Code, tape /mcp__encre__ et regarde la complétion",
-          "faire": "Tape /mcp__encre__ et regarde ce qui est proposé.",
-          "attendu": "Trois invites : dessiner, critiquer, tester. C'est LE SEUL point de la documentation qu'aucun banc n'a pu prouver. Si elles n'apparaissent pas, c'est un constat à ouvrir.",
-          "sortie": "Échap ferme la complétion.",
+          "ou": "Claude Code, en tapant le début d'une commande slash",
+          "faire": "Vérifier que les trois demandes toutes prêtes du serveur apparaissent.",
+          "etapes": [
+            "Dans Claude Code, tape le début de la ligne ci-dessous, sans valider.",
+            "Regarde ce que la complétion te propose.",
+            "Tu dois voir trois entrées : dessiner, critiquer, tester. Une INVITE, c'est une demande toute prête que le serveur fournit à Claude."
+          ],
+          "attendu": "Les trois invites apparaissent. C'EST LE SEUL POINT DE TOUT LE CHANTIER qu'aucune mesure automatique n'a pu prouver : si elles n'apparaissent pas, ouvre un constat.",
+          "sortie": "Échap ferme la complétion sans rien lancer.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3 ; arbitrage 2.8.1"
+          "renvoi": "dossier § 1.3 ; arbitrage 2.8.1",
+          "coller": [
+            {
+              "quoi": "Tape ce début de commande et regarde la complétion.",
+              "code": "/mcp__encre__"
+            }
+          ]
         },
         {
           "id": "D.4.4",
-          "titre": "L'invite dessiner en vrai, onglet ouvert",
-          "ou": "Claude Code, /mcp__encre__dessiner",
-          "faire": "Lance /mcp__encre__dessiner avec l'ID NUMÉRIQUE d'un repère et « une maison simple, au trait ».",
-          "attendu": "Une ligne dit textuellement « Image jointe : OUI — c'est la capture du cadre, à l'échelle décrite ci-dessus. », puis la vignette. Le modèle ouvre un BROUILLON avant de poser quoi que ce soit.",
-          "sortie": "« Couper » sur le badge rejette le brouillon en cours. Sinon ⌘Z après validation.",
+          "titre": "L'invite « dessiner », canevas ouvert",
+          "ou": "Claude Code, la commande /mcp__encre__dessiner",
+          "faire": "Lancer la demande toute prête, avec le canevas branché, et lire ce qu'elle annonce.",
+          "etapes": [
+            "Assure-toi que le badge est allumé (geste D.2.1).",
+            "Lance la ligne ci-dessous, en donnant le NUMÉRO d'un repère et la demande « une maison simple, au trait ».",
+            "Dans le message rendu, cherche la ligne « Image jointe ». Elle doit dire OUI, avec la phrase exacte de l'attendu.",
+            "Regarde ensuite le panneau des calques de ton canevas : un calque « Brouillon IA » doit naître AVANT qu'il pose quoi que ce soit."
+          ],
+          "attendu": "Une ligne dit textuellement : « Image jointe : OUI — c'est la capture du cadre, à l'échelle décrite ci-dessus. », puis la vignette apparaît. Le texte de l'invite ne promet plus rien de « ci-joint » : c'est cette ligne-là qui dit la vérité. Et Claude ouvre bien un brouillon avant de dessiner.",
+          "sortie": "« Couper » sur le badge rejette le brouillon en cours. Après validation, un seul ⌘Z.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3"
+          "renvoi": "dossier § 1.3",
+          "coller": [
+            {
+              "quoi": "La demande toute prête. Donne le NUMÉRO d'un repère, jamais son nom.",
+              "code": "/mcp__encre__dessiner"
+            }
+          ]
         },
         {
           "id": "D.4.5",
-          "titre": "Les ressources",
-          "ou": "Claude Code, tape @ et cherche encre://",
-          "faire": "Tape @ et cherche encre://. Puis joins encre://reperes à un message.",
-          "attendu": "Sept ressources : document, calques, reperes, objets, style, capture/vue (les six qui passent par une commande de lecture), plus encre://api lue sur le DISQUE. Un gabarit s'y ajoute, capture/repere/{id}. Claude lit la ressource sans appeler d'outil.",
-          "sortie": "Rien à éteindre : une ressource est en lecture seule.",
+          "titre": "Les ressources, ce que Claude lit avant d'agir",
+          "ou": "Claude Code, en tapant @ pour joindre une ressource",
+          "faire": "Vérifier la liste des lectures que Claude peut faire sans appeler d'outil.",
+          "etapes": [
+            "Dans Claude Code, tape @ et cherche les entrées qui commencent par encre://",
+            "Compte-les : tu dois en voir SEPT.",
+            "Six passent par une commande de lecture : document, calques, reperes, objets, style, capture/vue.",
+            "La septième, encre://api, se lit sur le DISQUE : c'est la documentation complète de la façade.",
+            "Joins encre://reperes à un message et demande à Claude de te lister tes repères."
+          ],
+          "attendu": "Sept ressources dans la liste. Claude lit encre://reperes SANS appeler d'outil : il reçoit directement le contenu. Un huitième modèle d'adresse existe pour capturer un repère précis, mais il n'apparaît pas dans cette même liste.",
+          "sortie": "Rien à éteindre : une ressource ne fait que lire.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3 ; arbitrage 2.8.7"
+          "renvoi": "dossier § 1.3 ; arbitrage 2.8.7",
+          "coller": [
+            {
+              "quoi": "Tape @ et cherche ce préfixe dans la liste.",
+              "code": "@encre://"
+            }
+          ]
         },
         {
           "id": "D.4.6",
-          "titre": "Sans onglet : les ressources, puis l'invite",
-          "ou": "Claude Code, après avoir FERMÉ l'onglet du canevas",
-          "faire": "Ferme l'onglet. 1) demande @encre://document. 2) demande @encre://api. 3) relance /mcp__encre__dessiner.",
-          "attendu": "1) un refus en français qui nomme encre_pont_lien. 2) encre://api DOIT passer, elle se lit sur le disque. 3) « Image jointe : NON — aucun onglet Encre Infinie n'est connecté — appelle l'outil encre_pont_lien… ». Le diagnostic doit être JUSTE : surtout pas vision_capturer.",
-          "sortie": "Rouvre le lien d'appairage pour tout rebrancher.",
+          "titre": "Sans canevas ouvert : les ressources, puis l'invite",
+          "ou": "Claude Code, APRÈS avoir fermé l'onglet du canevas",
+          "faire": "Vérifier que chaque refus nomme la bonne cause et le bon geste.",
+          "etapes": [
+            "Ferme l'onglet du canevas.",
+            "Demande la ligne 1. Attendu : un refus en français qui nomme encre_pont_lien.",
+            "Demande la ligne 2. Attendu : elle DOIT passer — c'est la seule qui se lit sur le disque, donc lisible avant même tout appairage.",
+            "Relance la ligne 3, l'invite dessiner, toujours sans canevas.",
+            "Lis la ligne « Image jointe » : elle doit dire NON, avec la BONNE cause."
+          ],
+          "attendu": "Le refus de la ressource nomme encre_pont_lien. La documentation, elle, passe. Et l'invite dit : « Image jointe : NON — aucun onglet Encre Infinie n'est connecté — appelle l'outil encre_pont_lien, ouvre le lien qu'il rend, puis relance cette invite. » Le diagnostic doit être JUSTE : il y a cinq causes possibles, et surtout pas vision_capturer ici.",
+          "sortie": "Rouvre le lien d'appairage (geste D.2.1) pour tout rebrancher.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3"
+          "renvoi": "dossier § 1.3",
+          "coller": [
+            {
+              "quoi": "Une ressource qui a besoin du canevas : elle doit refuser en nommant le geste.",
+              "code": "@encre://document"
+            },
+            {
+              "quoi": "La documentation : elle se lit sur le disque et doit passer même sans canevas.",
+              "code": "@encre://api"
+            },
+            {
+              "quoi": "L'invite, sans canevas : la ligne « Image jointe » doit dire NON avec la bonne cause.",
+              "code": "/mcp__encre__dessiner"
+            }
+          ]
         },
         {
           "id": "D.5.1",
           "titre": "« Couper » pendant que Claude dessine",
-          "ou": "Bouton « Couper » du badge de pilotage",
-          "faire": "Lance à Claude un long travail, puis clique « Couper ». Attends ensuite une minute.",
-          "attendu": "Ça s'arrête vraiment, le brouillon est rejeté, le badge s'éteint. Le toast dit : « agent (MCP) déconnecté(s) — Pilotage coupé — N commande(s) annulée(s), brouillon rejeté — recharge la page pour rebrancher un agent ». L'onglet ne revient PAS.",
-          "sortie": "C'est la sortie elle-même. Pour revenir : recharge la page.",
+          "ou": "Le bouton « Couper » du badge de pilotage, en bas de l'écran",
+          "faire": "Interrompre l'agent pour de bon, et vérifier qu'il ne revient pas tout seul.",
+          "etapes": [
+            "Lance à Claude un long travail (« pose cinquante chemins »).",
+            "Pendant qu'il travaille, clique « Couper » sur le badge en bas.",
+            "Lis le toast en entier.",
+            "Regarde le badge : il doit s'éteindre.",
+            "ATTENDS UNE MINUTE en regardant le badge."
+          ],
+          "attendu": "Ça s'arrête vraiment, le brouillon est rejeté, le badge s'éteint. Le toast dit : « agent (MCP) déconnecté(s) — Pilotage coupé — N commande(s) annulée(s), brouillon rejeté — recharge la page pour rebrancher un agent ». Et le canevas NE se rebranche PAS tout seul. Ce texte a trois tirets et un pluriel douteux : à juger en 2.4.5.",
+          "sortie": "C'est la sortie elle-même. Pour rebrancher : recharge la page avec ⌘R.",
           "bloquant": false,
           "renvoi": "dossier § 1.3 ; arbitrage 2.4.5"
         },
         {
           "id": "D.5.2",
-          "titre": "Le retour automatique",
-          "ou": "Terminal, puis le badge",
-          "faire": "Recharge la page (le badge revient). Puis tue le serveur MCP par `pkill -f \"serveur/mcp.js\"`. Relance ensuite la session Claude Code.",
-          "attendu": "Toast « Connexion à l'agent perdue — l'onglet se reconnectera tout seul », badge éteint. À la relance, le badge se rallume tout seul en une à cinq secondes. Un arrêt PROPRE dit « Serveur d'agent arrêté » : deux causes, deux phrases.",
-          "sortie": "« Couper » si tu ne veux pas qu'il se rebranche.",
+          "titre": "Le retour automatique quand le serveur revient",
+          "ou": "Un terminal, puis le badge en bas de l'écran",
+          "faire": "Tuer le serveur, voir le canevas l'annoncer, et le voir se rebrancher tout seul.",
+          "etapes": [
+            "Recharge la page pour que le badge revienne.",
+            "Dans un terminal, colle la ligne ci-dessous et Entrée : elle tue le serveur MCP.",
+            "Regarde le canevas : un toast apparaît et le badge s'éteint.",
+            "Relance la session Claude Code.",
+            "Regarde le badge SANS RIEN TOUCHER pendant cinq secondes."
+          ],
+          "attendu": "Le toast dit « Connexion à l'agent perdue — l'onglet se reconnectera tout seul », le badge s'éteint, et il se rallume tout seul en une à cinq secondes quand le serveur revient. Un arrêt PROPRE, lui, dit « Serveur d'agent arrêté » : deux causes, deux phrases distinctes.",
+          "sortie": "« Couper » sur le badge si tu ne veux PAS qu'il se rebranche.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3"
+          "renvoi": "dossier § 1.3",
+          "coller": [
+            {
+              "quoi": "Tue le serveur MCP pour voir comment le canevas réagit.",
+              "code": "pkill -f \"serveur/mcp.js\""
+            }
+          ]
         },
         {
           "id": "D.5.3",
-          "titre": "Le second onglet",
-          "ou": "Un deuxième onglet du navigateur sur la même adresse ?pont=1",
-          "faire": "Ouvre un deuxième onglet sur la même adresse, puis referme-le aussitôt.",
-          "attendu": "Il dit « Un autre onglet pilote déjà ce document — ferme-le, ou coupe son pilotage », et le PREMIER garde la main : son badge reste allumé.",
-          "sortie": "Ferme le second onglet. C'est le même principe que le verrou d'écriture de la sauvegarde.",
+          "titre": "Un seul canevas à la fois",
+          "ou": "Un deuxième onglet du navigateur, sur la même adresse",
+          "faire": "Vérifier que deux canevas ne peuvent pas piloter le même document.",
+          "etapes": [
+            "Le premier onglet est appairé, badge allumé.",
+            "Ouvre un DEUXIÈME onglet sur la même adresse http://localhost:5173/?pont=1",
+            "Lis le message qu'affiche ce second onglet.",
+            "Regarde le badge du PREMIER onglet.",
+            "Referme le second onglet tout de suite."
+          ],
+          "attendu": "Le second dit « Un autre onglet pilote déjà ce document — ferme-le, ou coupe son pilotage », et le PREMIER garde la main : son badge reste allumé. C'est le même principe que le verrou d'écriture de la sauvegarde.",
+          "sortie": "Ferme le second onglet. Si tu veux basculer : coupe le pilotage du premier, puis recharge le second.",
           "bloquant": false,
           "renvoi": "dossier § 1.3"
         },
         {
           "id": "D.6.1",
           "titre": "Le secret ne fuit pas",
-          "ou": "Journal du serveur MCP, côté Claude Code (stderr)",
-          "faire": "Cherche la valeur du jeton de .encre-mcp.json dans le journal du serveur.",
-          "attendu": "Absent partout, sauf la ligne unique écrite à sa CRÉATION. Ailleurs il est remplacé par « … ». Mesuré par la revue finale : une seule occurrence sur 29 288 octets de sortie.",
-          "sortie": "Pour changer de jeton : supprime .encre-mcp.json, redémarre le serveur, rouvre le lien qu'il donne.",
+          "ou": "Le journal du serveur MCP, côté Claude Code",
+          "faire": "Chercher le mot de passe local dans tout ce que le serveur écrit.",
+          "etapes": [
+            "Colle la ligne 1 dans un terminal : elle affiche le jeton du fichier.",
+            "Ouvre le journal du serveur MCP côté Claude Code (c'est sa sortie d'erreur, que Claude Code conserve).",
+            "Cherche cette valeur dedans."
+          ],
+          "attendu": "Le jeton est ABSENT partout, sauf UNE ligne, celle écrite au moment de sa création. Partout ailleurs il est remplacé par trois points. Une mesure de la revue finale : une seule occurrence sur 29 288 caractères de sortie.",
+          "sortie": "Pour changer de jeton : colle la ligne 2 (elle supprime le fichier), redémarre le serveur, et redemande le lien d'appairage.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3 et § 5.2"
+          "renvoi": "dossier § 1.3 et § 5.2",
+          "coller": [
+            {
+              "quoi": "Affiche le jeton actuel, pour savoir quoi chercher dans le journal.",
+              "code": "node -p \"require('./.encre-mcp.json').jeton\""
+            },
+            {
+              "quoi": "Pour changer de jeton : supprime le fichier, le serveur en recréera un.",
+              "code": "rm .encre-mcp.json"
+            }
+          ]
         },
         {
           "id": "D.6.2",
-          "titre": "Le fichier de cache",
-          "ou": "Terminal, à la racine du dépôt",
-          "faire": "Liste .encre-mcp-schemas.json, cherche le jeton dedans, et regarde git status.",
-          "attendu": "Le fichier existe après le premier appairage, ne contient PAS le jeton, et n'apparaît pas dans git status : il est gitignoré, comme .encre-mcp.json qui est en 0600.",
-          "sortie": "Supprime-le : le serveur le recrée au prochain appairage. Sans lui, la liste d'outils retombe à deux tant qu'aucun onglet n'est connecté.",
+          "titre": "Le fichier de cache ne porte aucun secret",
+          "ou": "Un terminal, à la racine du dépôt",
+          "faire": "Vérifier que le fichier qui mémorise les outils ne contient pas le jeton et n'est jamais committé.",
+          "etapes": [
+            "Colle la ligne 1. Le fichier doit exister depuis ton premier appairage — s'il manque, c'est que tu n'as encore jamais fait le geste D.2.1.",
+            "Colle la ligne 2 : elle cherche le jeton dedans. Elle doit répondre 0.",
+            "Colle la ligne 3 : le fichier ne doit PAS apparaître dans la liste."
+          ],
+          "attendu": "Le fichier existe, il ne contient pas le jeton (réponse 0), et il n'apparaît pas dans l'état du dépôt : il est ignoré par git, comme le fichier du jeton lui-même qui est en droits 0600.",
+          "sortie": "Tu peux le supprimer : le serveur le recréera au prochain appairage. Sans lui, la liste des outils retombe à deux tant qu'aucun canevas n'est connecté.",
           "bloquant": false,
-          "renvoi": "dossier § 1.3 et § 3.2"
+          "renvoi": "dossier § 1.3 et § 3.2",
+          "coller": [
+            {
+              "quoi": "Le fichier de cache des outils doit exister après le premier appairage.",
+              "code": "ls -la .encre-mcp-schemas.json"
+            },
+            {
+              "quoi": "Cherche le jeton dedans : la réponse doit être 0.",
+              "code": "grep -c \"$(node -p \"require('./.encre-mcp.json').jeton\")\" .encre-mcp-schemas.json"
+            },
+            {
+              "quoi": "Ni le cache ni le jeton ne doivent apparaître ici.",
+              "code": "git status --short"
+            }
+          ]
         }
       ]
     }
@@ -472,11 +968,17 @@
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⇧ a maintenant trois sens",
       "geste": "Geste C.11 puis C.1 : ⇧ tenu au posé, puis ⇧ sur une ligne cristallisée, puis ⇧ sur un polygone cristallisé.",
-      "question": "À quoi sert encore le cran de 15° de ⇧ sur une forme cristallisée, maintenant que ⇧ tenu au posé trace déjà droit ?",
+      "etapes": [
+        "Fais le geste C.11 : tiens ⇧ avant de poser, trace. C'est une ligne droite.",
+        "Fais le geste C.1 : trace une ligne, maintiens pour la cristalliser, tourne sous ⇧. Ça crante par 15°.",
+        "Refais C.1 avec une ellipse : sous ⇧, ça tourne librement avec un aimant, sans crans.",
+        "Trois comportements de la même touche. Demande-toi lequel tu attends spontanément."
+      ],
+      "question": "Maintenant que ⇧ trace déjà droit dès le posé, le cran de 15° sur une forme cristallisée sert-il encore ?",
       "options": [
-        "Garder les trois sens",
-        "Retirer le cran de 15° sur la forme cristallisée (une tranche à retirer)",
-        "Retirer ⇧ au posé et garder le cran"
+        "Garder les trois : chacun a son moment",
+        "Retirer le cran de 15° — c'est une tranche entière à retirer",
+        "Retirer plutôt ⇧ au posé, et garder le cran"
       ],
       "aujourdhui": "⇧ au posé = ligne droite. ⇧ sur une ligne cristallisée = crans de 15°. ⇧ sur un polygone ou une ellipse cristallisés = rotation libre avec aimant. Les deux tranches ont été livrées EXPRÈS toutes les deux pour que tu choisisses au doigt.",
       "prioritaire": true,
@@ -487,10 +989,15 @@
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⇧ relâché sur une pointe immobile pose le trait cranté",
       "geste": "Cristallise une ligne, tourne sous ⇧, relâche ⇧ sans bouger la pointe.",
-      "question": "Est-ce que ça se sent comme un piège ?",
+      "etapes": [
+        "Cristallise une ligne et tourne-la sous ⇧.",
+        "Relâche ⇧ sans bouger la pointe, puis lève.",
+        "Regarde l'angle du trait posé."
+      ],
+      "question": "Le trait sort cranté alors que tu as relâché ⇧ : est-ce que ça se sent comme un piège ?",
       "options": [
-        "Acceptable, c'est la convention du marquee et du cutter",
-        "À corriger : le relâché doit décranter sans qu'on bouge"
+        "Acceptable, c'est la convention des autres outils",
+        "À corriger : relâcher ⇧ doit décranter tout de suite"
       ],
       "aujourdhui": "Le modificateur est lu par événement : pour décranter il faut relâcher ET bouger la pointe.",
       "prioritaire": false,
@@ -501,10 +1008,15 @@
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⌥ et ⇧ : le résultat dépend de l'ordre des touches, et ça saute",
       "geste": "Geste C.2 : ellipse cristallisée, ⇧ puis ⌥, contre ⌥ puis ⇧.",
-      "question": "Le saut est-il acceptable, ou faut-il que ⌥ agisse en continu dans les deux ordres ?",
+      "etapes": [
+        "Cristallise une ellipse, tiens ⌥, redimensionne : elle s'arrondit sous tes yeux.",
+        "Recommence en tenant ⇧ D'ABORD, puis ⌥, sans relâcher ⇧.",
+        "Relâche ⇧ et regarde bien : l'ovale devient cercle d'un coup."
+      ],
+      "question": "Le saut au relâché est-il acceptable, ou ⌥ doit-il agir en continu quel que soit l'ordre des touches ?",
       "options": [
         "Acceptable",
-        "⌥ doit agir en continu quel que soit l'ordre"
+        "⌥ doit agir en continu dans les deux ordres"
       ],
       "aujourdhui": "⇧ puis ⌥ ne fait rien tant qu'on tient ⇧, et l'ovale devient cercle D'UN COUP au relâché : 45 px mesurés sur un ovale de 200 × 110. ⌥ puis ⇧ garde le cercle.",
       "prioritaire": false,
@@ -515,10 +1027,15 @@
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "La rotation ne ré-ancre pas ses facteurs d'échelle",
       "geste": "Cristallise une ellipse, tourne-la vraiment sous ⇧, puis relâche ⇧ seul.",
-      "question": "Le saut au relâché est-il gênant ?",
+      "etapes": [
+        "Cristallise une ellipse.",
+        "Tourne-la vraiment sous ⇧, sur un bon quart de tour.",
+        "Relâche ⇧ seul et regarde la taille de la forme."
+      ],
+      "question": "La taille saute au relâché de ⇧ : est-ce gênant ?",
       "options": [
         "Acceptable",
-        "À ré-ancrer pendant la rotation"
+        "À corriger"
       ],
       "aujourdhui": "Les facteurs d'échelle et de rapport d'axes sautent de tout l'écart accumulé pendant la rotation. Antérieur au chantier, réduit par un premier round de correctifs.",
       "prioritaire": false,
@@ -529,7 +1046,12 @@
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "Le pivot de ⌥ n'est pas le centre de la forme",
       "geste": "Geste C.2 : regarde le moment de l'appui et du relâché de ⌥.",
-      "question": "Le vois-tu ?",
+      "etapes": [
+        "Cristallise une ellipse.",
+        "Appuie sur ⌥ puis relâche-le, plusieurs fois de suite.",
+        "Regarde si la forme se décale légèrement à chaque fois."
+      ],
+      "question": "Le décalage d'environ 2 pixels à chaque appui de ⌥ est-il visible pour toi ?",
       "options": [
         "Invisible, on laisse",
         "Visible, à corriger"
@@ -543,7 +1065,12 @@
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "Un tap sous ⇧ pose un point accroché",
       "geste": "⇧ tenu, tape sans glisser.",
-      "question": "Voulu, ou surprenant ?",
+      "etapes": [
+        "Tiens ⇧.",
+        "Tape sur la tablette sans glisser, comme un point.",
+        "Regarde ce qui se pose."
+      ],
+      "question": "Un tap sous ⇧ pose un point : voulu, ou surprenant ?",
       "options": [
         "Voulu, on garde",
         "Un tap sous ⇧ ne devrait rien poser"
@@ -557,11 +1084,17 @@
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Deux tranches, deux réponses opposées à la même question",
       "geste": "Geste C.6 puis C.12, la gomme armée dans les deux cas.",
-      "question": "Un réglage qui n'agit pas sous l'outil courant : on le cache, on l'atténue, ou on le laisse tel quel ?",
+      "etapes": [
+        "Fais le geste C.6 : prends la gomme au passage, ouvre son popover. La rangée d'échelle est CACHÉE.",
+        "Fais le geste C.12 : allume le mode ligne, puis prends la gomme. Le bouton reste ALLUMÉ.",
+        "Deux tranches, deux réponses opposées à la même situation.",
+        "À savoir : les deux boutons voisins du mode ligne ne s'atténuent pas non plus sous la gomme. C'est la gomme qui est l'exception, pas le mode ligne."
+      ],
+      "question": "Un réglage qui n'agit pas sous l'outil courant : on le cache, on l'atténue, ou on le laisse comme si de rien n'était ?",
       "options": [
-        "Cacher",
-        "Atténuer",
-        "Laisser tel quel"
+        "Le cacher",
+        "L'atténuer",
+        "Le laisser tel quel"
       ],
       "aujourdhui": "La tranche 6 CACHE la rangée d'échelle de la gomme sous la gomme pixel. La tranche 12 LAISSE ALLUMÉ le bouton de mode ligne sous la gomme. La nuance qui compte : la 12 est cohérente avec sa famille (ses deux voisins de la barre latérale ne s'atténuent pas non plus) — c'est la 6 qui est l'exception. Un mot suffit, il vaudra pour toute la barre.",
       "prioritaire": true,
@@ -572,9 +1105,14 @@
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Le survol recouvre le fond d'un bouton allumé",
       "geste": "Allume le mode ligne (touche A), puis survole son bouton à la souris.",
-      "question": "À corriger, ou on laisse ?",
+      "etapes": [
+        "Allume le mode ligne avec la touche A : le bouton s'allume.",
+        "Passe la souris SUR ce bouton allumé.",
+        "Regarde son fond pendant que la souris est dessus."
+      ],
+      "question": "Le bouton allumé paraît éteint quand la souris le survole : à corriger ?",
       "options": [
-        "Corriger la règle de survol",
+        "Corriger : l'état actif doit gagner sur le survol",
         "Laisser"
       ],
       "aujourdhui": "La règle CSS de survol bat la classe « actif » : le bouton allumé paraît éteint tant que la souris est dessus. Préexistant, visible sur trois bascules, surtout en thème clair.",
@@ -586,10 +1124,15 @@
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Un seul Échap, deux effets visibles",
       "geste": "Mode ligne allumé ET une sélection active, puis Échap une seule fois.",
-      "question": "Deux effets pour une touche, acceptable ?",
+      "etapes": [
+        "Allume le mode ligne (touche A).",
+        "Fais une sélection au lasso.",
+        "Appuie sur Échap UNE SEULE FOIS et regarde ce qui se passe."
+      ],
+      "question": "Un seul Échap éteint le mode ET défait la sélection : deux effets pour une touche, acceptable ?",
       "options": [
         "Acceptable",
-        "Un Échap = un effet, il faut deux pressions"
+        "Il faudrait deux pressions distinctes"
       ],
       "aujourdhui": "Le mode s'éteint ET la sélection tombe d'un coup. Choix assumé : sans cela le bloc volerait la désélection aux blocs lasso et cutter.",
       "prioritaire": false,
@@ -600,7 +1143,12 @@
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "En plein écran, Échap annule le trait avant de sortir du mode",
       "geste": "Geste C.4, en plein écran, Échap PENDANT un trait ordinaire.",
-      "question": "La doctrine « on quitte le plus intérieur d'abord » te va-t-elle ?",
+      "etapes": [
+        "Passe en plein écran avec ⇧F.",
+        "Commence un trait ORDINAIRE.",
+        "Pendant que tu traces, appuie sur Échap."
+      ],
+      "question": "Échap annule le trait au lieu de sortir du plein écran : la règle « le plus intérieur d'abord » te va-t-elle ?",
       "options": [
         "Oui, le trait d'abord",
         "Non, Échap doit sortir du plein écran"
@@ -614,9 +1162,14 @@
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Le fond translucide du plein écran n'a pas de flou sur l'encre",
       "geste": "Plein écran, avec de l'encre dense derrière un élément flottant.",
-      "question": "Est-ce que ça te paraît sale ?",
+      "etapes": [
+        "Dessine une zone bien dense et sombre.",
+        "Passe en plein écran avec ⇧F.",
+        "Fais apparaître un élément flottant par-dessus cette zone et regarde son fond."
+      ],
+      "question": "Le fond translucide sans flou te paraît-il sale sur de l'encre dense ?",
       "options": [
-        "Ajouter le flou d'arrière-plan (une ligne)",
+        "Ajouter le flou d'arrière-plan",
         "Laisser"
       ],
       "aujourdhui": "Fond translucide sans flou d'arrière-plan.",
@@ -628,10 +1181,16 @@
       "theme": "Rebasage des zones nommées",
       "titre": "Un rebasage d'origine rend TOUTES tes zones inutilisables",
       "geste": "Geste C.10 : enregistre deux ou trois zones, zoome profond jusqu'à provoquer un rebasage d'origine, puis rappelle une zone.",
-      "question": "On décale les zones avec le rite, ou on garde le refus en marquant les zones mortes ?",
+      "etapes": [
+        "Fais le geste C.10 : enregistre deux ou trois zones nommées.",
+        "Zoome très profond, jusqu'à provoquer un rebasage d'origine.",
+        "Rappelle une zone : elle répond « Refais-la. »",
+        "Regarde la liste : rien ne distingue une zone morte d'une zone vivante."
+      ],
+      "question": "Faut-il décaler les zones avec le rebasage, ou garder le refus mais marquer les zones mortes dans la liste ?",
       "options": [
-        "Décaler les zones et la frontière vive dans la boucle du rite (trois lignes)",
-        "Garder le refus, mais MARQUER les zones mortes dans la liste avant le clic"
+        "Décaler les zones : trois lignes de code, et le problème disparaît",
+        "Garder le refus, mais marquer les zones mortes avant qu'on clique dessus"
       ],
       "aujourdhui": "Les zones « notent » le rebasage au lieu de se décaler. Chaque rappel répond « Refais-la. » La zone reste dans la liste, occupe le disque, et ne sert plus jamais. Rien ne distingue une zone morte d'une zone vivante. Sur un canevas à 10^12 de zoom, le rebasage est un rite ORDINAIRE.",
       "prioritaire": true,
@@ -642,10 +1201,15 @@
       "theme": "Textes, libellés, jargon",
       "titre": "« Posé en CONTOURS » est au passé pendant qu'on tape",
       "geste": "Geste C.3 : prends l'outil Texte et tape.",
+      "etapes": [
+        "Prends l'outil Texte et tape une ligne.",
+        "Lis la note du panneau AVANT de valider : elle dit « Posé en contours », au passé.",
+        "Regarde aussi les compteurs de caractères pendant que tu tapes : ils restent à zéro."
+      ],
       "question": "Faut-il mettre la phrase au futur, et rafraîchir les compteurs à chaque touche ?",
       "options": [
         "Corriger la phrase seulement",
-        "Corriger la phrase ET les compteurs",
+        "Corriger la phrase et les compteurs",
         "Laisser"
       ],
       "aujourdhui": "La note dit « Posé en contours » alors que le texte SE POSERA. Le panneau dit trois fois « contour », dont une fois « tranche » (jargon). Les compteurs restent à zéro pendant toute la frappe.",
@@ -657,10 +1221,14 @@
       "theme": "Textes, libellés, jargon",
       "titre": "« moins de trois octaves de zoom »",
       "geste": "Geste C.6, l'infobulle du bouton « Cette échelle ».",
-      "question": "On remplace le jargon ?",
+      "etapes": [
+        "Fais le geste C.6 jusqu'au bouton « Cette échelle ».",
+        "Survole ce bouton et lis son infobulle : elle parle d'« octaves »."
+      ],
+      "question": "Remplacer « moins de trois octaves de zoom » par « entre huit fois plus fin et huit fois plus gros » ?",
       "options": [
-        "« entre huit fois plus fin et huit fois plus gros »",
-        "Garder « trois octaves »"
+        "Oui, remplacer",
+        "Garder « octaves »"
       ],
       "aujourdhui": "L'infobulle emploie « octaves », un mot de musique et d'acoustique.",
       "prioritaire": false,
@@ -671,9 +1239,13 @@
       "theme": "Textes, libellés, jargon",
       "titre": "Une boîte de dialogue native pour nommer une zone",
       "geste": "Geste C.10 : enregistre une zone, puis renomme-la.",
-      "question": "On garde la boîte native, ou on écrit un champ dans l'interface ?",
+      "etapes": [
+        "Fais le geste C.10 et enregistre une zone.",
+        "Regarde la boîte qui te demande le nom : c'est celle du navigateur, pas la tienne."
+      ],
+      "question": "Garder la boîte du navigateur, ou écrire un vrai champ dans l'interface ?",
       "options": [
-        "Garder (cohérent avec le panneau des repères)",
+        "Garder : c'est déjà comme ça pour les repères",
         "Écrire un vrai champ"
       ],
       "aujourdhui": "La saisie passe par la boîte de dialogue du navigateur. Cohérent avec le panneau des repères, donc défendable, mais c'est le genre de détail qui fait « prototype » à l'œil.",
@@ -685,7 +1257,12 @@
       "theme": "Textes, libellés, jargon",
       "titre": "« Ce calque est vide » ment",
       "geste": "Geste C.9, sur un calque dont TOUS les traits sont verrouillés à l'objet.",
-      "question": "On corrige le message ?",
+      "etapes": [
+        "Crée un calque et verrouille TOUS ses traits à l'objet.",
+        "Ouvre son menu et clique « Sélectionner le contenu ».",
+        "Lis le message."
+      ],
+      "question": "Le message dit « Ce calque est vide » alors qu'il ne l'est pas : faut-il distinguer les deux cas ?",
       "options": [
         "Distinguer « vide » de « tout verrouillé »",
         "Laisser"
@@ -699,10 +1276,14 @@
       "theme": "Textes, libellés, jargon",
       "titre": "Le toast de « Couper » a trois tirets",
       "geste": "Geste D.5.1 : clique « Couper » pendant que Claude dessine.",
-      "question": "On le raccourcit, ou on le garde complet ?",
+      "etapes": [
+        "Fais le geste D.5.1 : clique « Couper » pendant que Claude dessine.",
+        "Lis le toast en entier et compte ses morceaux."
+      ],
+      "question": "Le toast enchaîne quatre informations et trois tirets : le raccourcir, ou le garder complet ?",
       "options": [
         "Raccourcir",
-        "Garder complet"
+        "Garder complet : chaque morceau sert"
       ],
       "aujourdhui": "Il dit : « agent (MCP) déconnecté(s) — Pilotage coupé — N commande(s) annulée(s), brouillon rejeté — recharge la page pour rebrancher un agent ». Chaque morceau a été ajouté pour une raison : nommer l'agent, dire le compte, dire le chemin de retour. L'ensemble est long.",
       "prioritaire": false,
@@ -713,10 +1294,15 @@
       "theme": "Textes, libellés, jargon",
       "titre": "Les libellés de la copie de secours",
       "geste": "Geste C.8 : la ligne « Copie de secours » dans la Galerie.",
-      "question": "Trop longs ? La date doit-elle être relative ?",
+      "etapes": [
+        "Fais les gestes C.7 puis C.8.",
+        "Lis la ligne « Copie de secours » et ses deux boutons.",
+        "Regarde la date : elle est absolue, pas « il y a deux heures »."
+      ],
+      "question": "Les libellés sont-ils trop longs, et veux-tu une date relative ?",
       "options": [
         "Raccourcir les libellés",
-        "Passer la date en relatif (« il y a 2 h »)",
+        "Passer la date en relatif",
         "Laisser tel quel"
       ],
       "aujourdhui": "« Restaurer dans un nouveau document », « N enregistrements (gommages compris) », et une date ABSOLUE. Le relatif coûterait ~120 octets mais il vieillit à l'écran.",
@@ -728,7 +1314,12 @@
       "theme": "Popovers recouverts",
       "titre": "Le popover des réglages de sélection passe SOUS son propre bouton",
       "geste": "Fais une sélection vivante (assez d'actions pour que la barre s'allonge), puis ouvre les réglages de sélection.",
-      "question": "À corriger dans quelle tranche ?",
+      "etapes": [
+        "Fais une sélection, puis enchaîne assez d'actions pour que la barre de sélection s'allonge.",
+        "Ouvre les réglages de sélection.",
+        "Regarde où le popover s'affiche par rapport à son propre bouton."
+      ],
+      "question": "Le popover passe sous son propre bouton : à corriger maintenant, ou avec les autres popovers qui débordent ?",
       "options": [
         "Corriger maintenant",
         "Verser au chantier « les popovers ne débordent jamais »"
@@ -742,11 +1333,16 @@
       "theme": "Popovers recouverts",
       "titre": "Le popover Texte se referme sans annuler ni poser",
       "geste": "Ouvre l'outil Texte, tape quelque chose, puis touche le canvas.",
-      "question": "Le contact sur le canvas doit-il poser, annuler, ou ne rien faire ?",
+      "etapes": [
+        "Prends l'outil Texte et tape quelque chose.",
+        "Au lieu de valider, TOUCHE le canevas.",
+        "Le panneau se referme. Rouvre l'outil Texte : ton texte est toujours là, en mémoire."
+      ],
+      "question": "Toucher le canevas doit-il poser le texte, l'annuler, ou le laisser en mémoire comme aujourd'hui ?",
       "options": [
-        "Poser la composition",
+        "Le poser",
         "L'annuler",
-        "Laisser en mémoire comme aujourd'hui"
+        "Le laisser en mémoire"
       ],
       "aujourdhui": "Le popover se referme, la composition ne s'annule pas et ne se pose pas : le texte tapé reste en mémoire, invisible, jusqu'à la réouverture du panneau. Préexistant.",
       "prioritaire": false,
@@ -757,10 +1353,15 @@
       "theme": "Rythme vivant et la main",
       "titre": "La main gagne : le trait de la façade s'arrête ET disparaît",
       "geste": "Geste B.4, puis pose ta pointe au milieu du trait vif.",
-      "question": "Préfères-tu qu'il soit finalisé (l'encre déjà dessinée reste, un ⌘Z la retire) plutôt qu'effacé ?",
+      "etapes": [
+        "Fais le geste B.4 : lance un trait en mode vivant.",
+        "Pose ta pointe au milieu pendant qu'il se dessine.",
+        "Le trait de la façade disparaît entièrement. Ton geste, lui, est intact."
+      ],
+      "question": "Préfères-tu que le trait interrompu soit gardé (un ⌘Z le retire) plutôt qu'effacé ?",
       "options": [
-        "Abandonner comme aujourd'hui",
-        "Finaliser le demi-trait"
+        "L'abandonner comme aujourd'hui",
+        "Garder ce qui était déjà dessiné"
       ],
       "aujourdhui": "Le trait de la façade est ABANDONNÉ, il n'en reste rien, et ton geste est intact. Nuance déjà codée : une perte de focus ou une annulation système, elles, FINALISENT le demi-trait. Deux doctrines coexistent, et c'est délibéré.",
       "prioritaire": false,
@@ -771,7 +1372,12 @@
       "theme": "Rythme vivant et la main",
       "titre": "Pan, zoom, rotation et redimensionnement arrêtent le trait vif",
       "geste": "Lance un trait vif, puis pane ou zoome au pointeur pendant qu'il se dessine.",
-      "question": "Le refus est-il au bon endroit ?",
+      "etapes": [
+        "Lance un trait en mode vivant (geste B.4).",
+        "Pendant qu'il se dessine, déplace la vue ou zoome au pointeur.",
+        "Le trait s'arrête et disparaît."
+      ],
+      "question": "Le trait refuse dès que la caméra bouge : le refus est-il au bon endroit ?",
       "options": [
         "Oui",
         "Non, le trait devrait suivre la caméra"
@@ -785,7 +1391,12 @@
       "theme": "Rythme vivant et la main",
       "titre": "La molette est morte pendant un trait vif",
       "geste": "Lance un trait vif à vitesse 50 sur un long chemin, puis essaie de zoomer.",
-      "question": "Faut-il une sortie plus évidente que le bouton « Couper » ?",
+      "etapes": [
+        "Lance un trait vif très lent : remplace vitesse: 900 par vitesse: 50 dans le geste B.4, sur un long chemin.",
+        "Pendant qu'il se dessine, essaie de zoomer à la molette. Rien ne se passe.",
+        "La seule façon d'en sortir est le bouton « Couper » du badge."
+      ],
+      "question": "Faut-il une sortie plus évidente qu'un bouton en bas de l'écran ?",
       "options": [
         "« Couper » suffit",
         "Ajouter une sortie au clavier",
@@ -800,7 +1411,12 @@
       "theme": "Rythme vivant et la main",
       "titre": "Le calque visé devient actif à l'écran pendant le trait",
       "geste": "Fais viser à la façade un autre calque que celui que tu as ouvert, en rythme vivant.",
-      "question": "Le panneau qui change sous tes yeux est-il gênant ?",
+      "etapes": [
+        "Ouvre le panneau des calques et laisse-le visible.",
+        "Lance un trait vif qui vise un AUTRE calque que celui qui est actif.",
+        "Regarde le panneau pendant le trait : le calque actif change, puis revient."
+      ],
+      "question": "Le panneau qui change sous tes yeux pendant un trait est-il gênant ?",
       "options": [
         "Acceptable",
         "À masquer pendant le trait"
@@ -814,11 +1430,16 @@
       "theme": "Coût des captures et du texte",
       "titre": "Une capture fige la frame, et un agent peut la déclencher à tout moment",
       "geste": "Geste D.4.1, mais PENDANT que tu panes ou zoomes.",
-      "question": "Est-ce que ça se sent ?",
+      "etapes": [
+        "Fais le geste D.4.1, mais demande la photo PENDANT que tu déplaces la vue.",
+        "Regarde si le déplacement se hache.",
+        "Refais-le pendant que tu dessines : là, la photo attend la fin de ton trait."
+      ],
+      "question": "Une photo peut hacher un déplacement de vue (pas un trait) : est-ce que ça se sent ?",
       "options": [
         "Rien à faire",
-        "Inclure pan et zoom dans la garde de geste",
-        "Différer la capture jusqu'au repos"
+        "Faire attendre la photo pendant les déplacements aussi",
+        "Différer la photo jusqu'au repos"
       ],
       "aujourdhui": "Une capture coûte 4 à 5 frames, mesurée à ~110 ms sur 768 traits à 2 048 px, et jusqu'à 155 ms sur un document plus dense. La garde de geste EXCLUT le pan et le zoom : la capture ne hachera pas un trait, mais elle peut hacher un déplacement de caméra.",
       "prioritaire": false,
@@ -829,7 +1450,12 @@
       "theme": "Coût des captures et du texte",
       "titre": "Un texte au plafond coûte 11,9 ms de pas",
       "geste": "Fais poser à la façade un texte de 400 caractères pendant que tu panes.",
-      "question": "Faut-il baisser le plafond de 400 caractères ?",
+      "etapes": [
+        "Demande à Claude de poser un texte de 400 caractères.",
+        "Fais-le pendant que tu déplaces la vue.",
+        "Regarde si une image saute."
+      ],
+      "question": "Un texte au plafond coûte une image entière à 120 Hz : faut-il baisser le plafond de 400 caractères ?",
       "options": [
         "Garder 400",
         "Baisser le plafond"
@@ -843,9 +1469,13 @@
       "theme": "Coût des captures et du texte",
       "titre": "Le poids d'une capture sur le transport n'est pas borné",
       "geste": "Demande à Claude une capture à la largeur maximale sur un document dense.",
-      "question": "Faut-il un plafond explicite sur ce que le serveur renvoie au modèle ?",
+      "etapes": [
+        "Demande à Claude une photo à la largeur maximale sur un document bien dense.",
+        "Regarde si la conversation met du temps à afficher la vignette."
+      ],
+      "question": "Faut-il un plafond explicite sur le poids d'une image envoyée au modèle ?",
       "options": [
-        "Les bornes de la façade suffisent",
+        "Les bornes actuelles suffisent",
         "Ajouter un plafond explicite"
       ],
       "aujourdhui": "Le transport a digéré 74 366 octets en 116 ms à 2 048 px, et jusqu'à 4 Mio en test. Aucun plafond explicite au-delà des bornes de la façade (2 048 px de large).",
@@ -857,10 +1487,13 @@
       "theme": "MCP",
       "titre": "/mcp__encre__dessiner : la seule chose non vérifiable au code",
       "geste": "Geste D.4.3 : tape /mcp__encre__ dans Claude Code.",
-      "question": "Les trois invites apparaissent-elles dans la complétion ?",
+      "etapes": [
+        "Dans Claude Code, tape /mcp__encre__ et regarde la complétion."
+      ],
+      "question": "Les trois invites apparaissent-elles ? C'est le seul point qu'aucune mesure n'a pu prouver.",
       "options": [
         "Oui, elles apparaissent",
-        "Non : constat à ouvrir"
+        "Non : c'est un constat à ouvrir"
       ],
       "aujourdhui": "Les trois invites sont bien déclarées et se rendent sans onglet (contrat mesuré). Leur apparition dans la complétion de Claude Code n'a jamais pu être prouvée par un banc.",
       "prioritaire": false,
@@ -871,10 +1504,14 @@
       "theme": "MCP",
       "titre": "L'appairage se fait par un lien, pas par un bouton",
       "geste": "Geste D.2.1 : demande le lien d'appairage à Claude.",
-      "question": "Le lien suffit-il, ou veux-tu un bouton « Connecter un agent » dans l'application ?",
+      "etapes": [
+        "Fais le geste D.2.1 : demande le lien à Claude, et ouvre-le à la main.",
+        "Demande-toi si tu aurais préféré un bouton « Connecter un agent » dans l'application."
+      ],
+      "question": "Le lien suffit-il, ou veux-tu un bouton dans l'application ?",
       "options": [
         "Le lien suffit",
-        "Ajouter le bouton"
+        "Ajouter un bouton"
       ],
       "aujourdhui": "Tu demandes le lien à Claude, tu l'ouvres. Il n'y a pas de bouton dans l'application.",
       "prioritaire": false,
@@ -885,10 +1522,14 @@
       "theme": "MCP",
       "titre": "Le repère se désigne par un id numérique, jamais par son nom",
       "geste": "Geste D.4.2 : dis « au repère Test » au lieu de « au repère 3 ».",
-      "question": "Acceptable, ou veux-tu qu'un nom soit résolu ?",
+      "etapes": [
+        "Fais le geste D.4.2 en disant « au repère Test » au lieu du numéro.",
+        "Lis le refus : il cite la valeur que tu as tapée et te dit où trouver le numéro."
+      ],
+      "question": "Désigner un repère par son numéro seulement, est-ce acceptable ?",
       "options": [
-        "Acceptable, l'id suffit",
-        "Résoudre aussi les noms"
+        "Acceptable",
+        "Claude devrait aussi comprendre les noms"
       ],
       "aujourdhui": "C'est refusé, en le disant, avec la valeur citée. Raison : une invite doit pouvoir se rendre SANS onglet, et le gabarit d'URI de capture désigne déjà par id — deux façons de désigner un repère seraient une de trop. Les ids se lisent dans encre://reperes.",
       "prioritaire": false,
@@ -899,10 +1540,14 @@
       "theme": "MCP",
       "titre": "Pas de confirmation avant une commande qui écrit",
       "geste": "Demande à Claude quelque chose de durable, par exemple définir un preset de style.",
-      "question": "Veux-tu une confirmation DANS l'application pour les commandes durables ?",
+      "etapes": [
+        "Demande à Claude de définir un preset de style — une écriture que ⌘Z ne défait pas.",
+        "Regarde s'il te demande confirmation, ou s'il le fait directement."
+      ],
+      "question": "Veux-tu une confirmation DANS l'application avant une écriture que ⌘Z ne défait pas ?",
       "options": [
-        "Non, le client MCP s'en charge",
-        "Oui, une confirmation dans l'app"
+        "Non, mon client Claude s'en charge",
+        "Oui, une confirmation dans l'application"
       ],
       "aujourdhui": "Les outils portent des annotations (lecture seule, destructif) et la description dit « persisté hors historique — ⌘Z ne le défait pas » quand c'est le cas. Mais l'application ne demande rien : c'est ton client MCP qui décide de te demander ou non.",
       "prioritaire": false,
@@ -913,11 +1558,16 @@
       "theme": "MCP",
       "titre": "Le contenu du badge",
       "geste": "Geste D.2.1 : regarde le badge une fois appairé.",
+      "etapes": [
+        "Fais le geste D.2.1 et regarde le badge en bas.",
+        "Lis « Pilotage · 0 · agent connecté ».",
+        "Demande-toi si c'est le mot que tu cherches quand tu veux savoir si Claude tient encore ton canevas."
+      ],
       "question": "« agent connecté » est-il le bon mot ?",
       "options": [
         "Oui",
-        "Autre formulation",
-        "Le badge doit aussi dire QUI (le nom du client)"
+        "Une autre formulation",
+        "Le badge devrait aussi dire QUI est connecté"
       ],
       "aujourdhui": "Il affiche « Pilotage · N · agent connecté », plus « lot ouvert » quand un lot l'est. Le mot a été choisi contre « 1 client » parce que c'est celui que tu cherches quand tu te demandes si Claude tient encore ton canevas.",
       "prioritaire": false,
@@ -928,10 +1578,14 @@
       "theme": "MCP",
       "titre": "Le plafond de 16 Mio du pont",
       "geste": "Demande à Claude d'importer un gros fichier .encre.",
-      "question": "16 Mio, ou plus ?",
+      "etapes": [
+        "Demande à Claude d'importer un fichier .encre de plus de 16 Mo.",
+        "Lis le refus : il donne les deux chiffres, celui du pont et celui du fichier."
+      ],
+      "question": "Le plafond de 16 Mio entre le serveur et le canevas est-il assez large ?",
       "options": [
         "Garder 16 Mio",
-        "Relever le plafond"
+        "Le relever"
       ],
       "aujourdhui": "Un message est plafonné à 16 Mio dans les deux sens, avec deux refus distincts : « entrée trop grosse » pour ce que Claude envoie, « réponse trop grosse » pour ce que l'onglet renvoie. Le cas courant est l'import d'un gros .encre : la façade en accepte jusqu'à 80 Mo, le pont non, et il refuse en donnant les deux chiffres.",
       "prioritaire": false,
@@ -942,10 +1596,15 @@
       "theme": "MCP",
       "titre": "Les ressources gardent des noms pointés, le modèle appelle des noms soulignés",
       "geste": "Geste D.4.5 : lis la description de chaque ressource dans la liste.",
-      "question": "On annote ces six descriptions comme le fait l'invite, ou on les laisse ?",
+      "etapes": [
+        "Fais le geste D.4.5 et lis la description de chaque ressource.",
+        "Chacune finit par « (source : document.infos) », avec un POINT.",
+        "Partout ailleurs Claude lit des noms avec un TIRET BAS, parce que c'est le nom de l'outil qu'il appelle."
+      ],
+      "question": "Faut-il expliquer ce point dans les six descriptions, comme le fait déjà l'invite dessiner ?",
       "options": [
-        "Annoter",
-        "Laisser (contrat de vérifiabilité)"
+        "Expliquer",
+        "Laisser : c'est le nom de la commande dans la documentation"
       ],
       "aujourdhui": "Chaque description finit par « (source : document.infos) », en écriture POINTÉE, celle de la façade. Partout ailleurs le modèle lit du SOULIGNÉ, le nom de l'outil qu'il appelle. C'est le seul endroit où il voit un nom pointé sans la phrase d'explication qui, elle, vit dans l'invite.",
       "prioritaire": false,
@@ -956,10 +1615,14 @@
       "theme": "MCP",
       "titre": "Le refus « le pont a jeté » nomme l'outil, pas la commande",
       "geste": "Rare : il faut que le pont échoue à porter un appel déjà accrédité.",
-      "question": "Les messages d'erreur doivent-ils suivre l'écriture du modèle, ou celle de la documentation ?",
+      "etapes": [
+        "Cas rare, difficile à provoquer : il faut que le pont échoue à porter un appel déjà accepté.",
+        "Le message dit alors « le pont n'a pas pu porter vision_capturer », avec un tiret bas."
+      ],
+      "question": "Les messages d'erreur doivent-ils employer les noms que Claude appelle, ou ceux de la documentation ?",
       "options": [
-        "Celle du modèle (souligné), comme aujourd'hui",
-        "Celle de la documentation (pointé)"
+        "Ceux que Claude appelle, comme aujourd'hui",
+        "Ceux de la documentation"
       ],
       "aujourdhui": "Le message dit « le pont n'a pas pu porter vision_capturer : … », en souligné. Conséquence cohérente du point précédent, mais c'était un écart NON DÉCLARÉ de la vague de correctifs, accepté par ruling plutôt que défait.",
       "prioritaire": false,
@@ -970,10 +1633,16 @@
       "theme": "MCP",
       "titre": "Le mode dégradé, et la sortie qui en sort vraiment",
       "geste": "Ouvre DEUX sessions Claude Code sur le dépôt : la seconde tombe en mode dégradé. Relance-la avec `ENCRE_PONT_PORT=7332 node serveur/mcp.js` et regarde le journal, le port d'écoute, et le port que porte le lien d'appairage.",
-      "question": "Confirmes-tu que la variable d'environnement l'emporte sur le port du fichier ?",
+      "etapes": [
+        "Ouvre DEUX sessions Claude Code sur le dépôt : la seconde tombe en mode dégradé.",
+        "Relance-la avec ENCRE_PONT_PORT=7332 node serveur/mcp.js",
+        "Lis le journal : il dit que la variable l'emporte sur le fichier, et que le fichier n'est pas modifié.",
+        "Demande le lien d'appairage : il doit porter 7332, pas l'ancien port."
+      ],
+      "question": "Confirmes-tu qu'une variable d'environnement l'emporte sur le port inscrit dans le fichier ?",
       "options": [
-        "Oui, la variable posée l'emporte (état livré)",
-        "Non : le fichier fait autorité, et ce sont les trois textes qu'il faut changer"
+        "Oui, c'est la convention habituelle",
+        "Non : le fichier devrait faire autorité"
       ],
       "aujourdhui": "ENCRE_PONT_PORT, quand elle est explicitement posée, gagne sur le port inscrit dans .encre-mcp.json, SANS réécrire le fichier ; l'écoute et le lien d'appairage partagent ce port par construction, et le journal annonce le remplacement. Ce n'était PAS vrai avant la vague finale 1e991a5 : le port du fichier gagnait toujours, alors que les trois textes qui décrivent la sortie du mode dégradé prescrivaient précisément cette variable.",
       "prioritaire": false,
@@ -984,10 +1653,15 @@
       "theme": "QuickShape",
       "titre": "Un réglage de QuickShape ne mord que sur les traits suivants",
       "geste": "Geste C.5 : change le délai PENDANT un trait maintenu.",
-      "question": "Évident, ou déroutant ?",
+      "etapes": [
+        "Fais le geste C.5 et descends le maintien à 400 ms.",
+        "Commence un trait, et PENDANT que tu le tiens, remonte le curseur.",
+        "Rien ne change sur ce trait-là."
+      ],
+      "question": "Qu'un réglage ne morde que sur les traits suivants : évident, ou déroutant ?",
       "options": [
         "Évident",
-        "Déroutant : il faudrait que ça morde tout de suite"
+        "Déroutant : ça devrait mordre tout de suite"
       ],
       "aujourdhui": "Rien ne bouge sur le trait en cours : le réglage est verrouillé au posé. C'est écrit dans le panneau.",
       "prioritaire": false,
@@ -998,12 +1672,18 @@
       "theme": "QuickShape",
       "titre": "La tolérance d'immobilité (3 px écran) n'a aucune source",
       "geste": "Geste C.5 : descends-la à 1, monte-la à 12, et dessine à chaque fois.",
-      "question": "Quelle valeur est juste ?",
+      "etapes": [
+        "Fais le geste C.5 et mets « Tremblement toléré » à 1.",
+        "Trace et maintiens : la forme cristallise-t-elle trop difficilement ?",
+        "Remets-le à 12 et refais : cristallise-t-elle trop facilement ?",
+        "Ce chiffre n'a AUCUNE mesure derrière lui : c'est ton doigt qui doit le fixer."
+      ],
+      "question": "Quelle valeur de tremblement toléré est juste, à ton doigt ?",
       "options": [
-        "1 px",
-        "3 px (défaut actuel)",
-        "12 px",
-        "autre"
+        "1 pixel",
+        "3 pixels (valeur actuelle)",
+        "12 pixels",
+        "Une autre valeur"
       ],
       "aujourdhui": "Ce chiffre n'est justifié par AUCUNE mesure : il a été explicitement déplacé vers le ressenti. C'est ton doigt qui le fixe.",
       "prioritaire": false,
@@ -1014,10 +1694,15 @@
       "theme": "QuickShape",
       "titre": "Un polygone à cinq sommets ou plus n'est pas testé pour sa régularité",
       "geste": "Trace un pentagone approximatif avec un sommet franchement décalé de 15°, et maintiens.",
-      "question": "Le remettre en place est-il ce que tu attends d'un QuickShape ?",
+      "etapes": [
+        "Trace un pentagone approximatif, avec UN sommet franchement de travers.",
+        "Maintiens la pointe pour cristalliser.",
+        "Le sommet de travers est remis en place."
+      ],
+      "question": "Remettre le sommet en place est-il ce que tu attends d'une forme parfaite ?",
       "options": [
         "Oui",
-        "Non, un sommet trop décalé devrait empêcher la cristallisation"
+        "Non : un sommet trop de travers devrait empêcher la cristallisation"
       ],
       "aujourdhui": "Le sommet décalé est remis en place, sans test de régularité angulaire.",
       "prioritaire": false,
@@ -1028,10 +1713,15 @@
       "theme": "Copie de secours",
       "titre": "Sur quota plein, la suppression est refusée",
       "geste": "Geste C.7 avec un disque presque plein.",
-      "question": "Acceptable ?",
+      "etapes": [
+        "Fais le geste C.7 avec un disque presque plein.",
+        "La suppression est refusée, parce que la copie de secours est impossible.",
+        "Le message d'échec te propose de jeter la copie."
+      ],
+      "question": "Refuser la suppression quand la copie est impossible, est-ce acceptable ?",
       "options": [
         "Acceptable",
-        "Permettre « supprimer sans copie » explicitement"
+        "Il faudrait pouvoir supprimer sans copie, en le disant"
       ],
       "aujourdhui": "Pas de copie possible, donc pas de suppression. Il y a une SORTIE (« jeter la copie » depuis le message d'échec), pas une résolution.",
       "prioritaire": false,
@@ -1042,10 +1732,14 @@
       "theme": "Copie de secours",
       "titre": "« Restaurer » n'ouvre pas le document restauré",
       "geste": "Geste C.8 : clique « Restaurer dans un nouveau document ».",
-      "question": "Veux-tu qu'il l'ouvre ?",
+      "etapes": [
+        "Fais le geste C.8 et clique « Restaurer dans un nouveau document ».",
+        "Une carte de plus apparaît dans la Galerie, mais elle ne s'ouvre pas."
+      ],
+      "question": "Veux-tu que « Restaurer » ouvre le document restauré ?",
       "options": [
         "Oui, l'ouvrir",
-        "Non, garder la carte de plus"
+        "Non, garder juste la carte"
       ],
       "aujourdhui": "Il crée une carte de plus dans la Galerie, avec le suffixe « (restauré) », et la réserve est GARDÉE : deux restaurations font deux cartes homonymes, ce qui est voulu.",
       "prioritaire": false,
@@ -1056,10 +1750,15 @@
       "theme": "Copie de secours",
       "titre": "Un document rouvert pendant une destruction en vol",
       "geste": "Course difficile à provoquer à la main : rouvrir un document au moment exact où sa base est en train d'être détruite.",
-      "question": "Publier la copie et le dire, ou empêcher la réouverture ?",
+      "etapes": [
+        "Course difficile à provoquer à la main : rouvrir un document au moment exact où sa base est détruite.",
+        "Aujourd'hui la base est recréée vide, et la copie en attente est tout ce qui reste.",
+        "Le refus actuel retire le filet au moment précis où il servirait."
+      ],
+      "question": "Publier la copie et le dire, ou empêcher la réouverture pendant la destruction ?",
       "options": [
         "Publier la copie et le dire",
-        "Empêcher la réouverture pendant la destruction"
+        "Empêcher la réouverture"
       ],
       "aujourdhui": "La requête d'ouverture est mise en file DERRIÈRE la destruction, la base est recréée VIDE, et la copie en attente est tout ce qui reste. Le refus actuel retire le filet au moment où il sert. Appliqué et raisonné, PAS mesuré : la course n'est pas pilotable depuis la page.",
       "prioritaire": false,
