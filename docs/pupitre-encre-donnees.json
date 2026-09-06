@@ -967,263 +967,332 @@
       "id": "2.1.1",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⇧ a maintenant trois sens",
-      "geste": "Tiens ⇧ avant de poser et trace (geste C.11), puis cristallise une ligne et tourne-la sous ⇧ (geste C.1), puis la même chose sur un polygone cristallisé.",
       "etapes": [
-        "Tiens ⇧ AVANT de poser la pointe, puis trace (geste C.11). C'est une ligne droite.",
-        "Trace une ligne à main levée, garde la pointe posée et immobile une seconde pour la cristalliser, puis tourne-la en tenant ⇧ (geste C.1). Ça crante par 15°.",
-        "Refais la même chose avec une ellipse à main levée (geste C.1, deuxième partie) : sous ⇧, ça tourne librement avec un aimant, sans crans.",
-        "Trois comportements de la même touche. Demande-toi lequel tu attends spontanément."
+        "Usage 1 — ⇧ AVANT de poser. Prends le pinceau. Appuie sur ⇧ et garde-la enfoncée avant même de poser la pointe sur la tablette, puis trace n'importe quoi. Résultat attendu : le trait est une ligne parfaitement droite, quoi que fasse ta main. (C'est le geste C.11 de l'onglet Tester.)",
+        "Usage 2 — ⇧ sur une LIGNE cristallisée. Relâche tout. Trace une ligne à main levée sans ⇧, et à la fin garde la pointe posée et immobile environ une seconde : la ligne devient parfaitement droite, elle est « cristallisée ». Toujours sans lever la pointe, appuie sur ⇧ et déplace la pointe pour faire tourner la ligne. Résultat attendu : elle tourne par crans de 15°, comme une aiguille qui saute de graduation en graduation. (Geste C.1.)",
+        "Usage 3 — ⇧ sur un OVALE ou un POLYGONE cristallisé. Recommence l'étape 2 avec un ovale à main levée, puis avec un triangle ou un carré. Cristallise (pointe immobile une seconde), puis appuie sur ⇧ et fais tourner. Résultat attendu : ça tourne librement, sans crans, avec seulement un léger « aimant » vers les angles ronds (0°, 45°, 90°…). (Geste C.1, suite.)",
+        "Tu viens de voir trois comportements pour la même touche. Demande-toi lequel tu attends spontanément, et si les crans de 15° de l'étape 2 te servent encore maintenant que ⇧ avant de poser (étape 1) donne déjà une ligne droite."
       ],
-      "question": "Maintenant que ⇧ trace déjà droit dès le posé, le cran de 15° sur une forme cristallisée sert-il encore ?",
+      "question": "Maintenant que ⇧ enfoncée avant de poser trace déjà une ligne droite, les crans de 15° sur une ligne cristallisée servent-ils encore à quelque chose ?",
       "options": [
         "Garder les trois : chacun a son moment",
         "Retirer le cran de 15° — c'est une tranche entière à retirer",
         "Retirer plutôt ⇧ au posé, et garder le cran"
       ],
-      "aujourdhui": "⇧ au posé = ligne droite. ⇧ sur une ligne cristallisée = crans de 15°. ⇧ sur un polygone ou une ellipse cristallisés = rotation libre avec aimant. Les deux tranches ont été livrées EXPRÈS toutes les deux pour que tu choisisses au doigt.",
+      "aujourdhui": "⇧ avant de poser = ligne droite. ⇧ sur une ligne cristallisée = rotation par crans de 15°. ⇧ sur un ovale ou un polygone cristallisé = rotation libre avec aimant. Les deux premiers ont été livrés exprès ensemble pour que tu tranches au doigt.",
       "prioritaire": true,
-      "renvoi": "dossier § 2.1.1 ; ruling 9 du pré-scan tas 2"
+      "renvoi": "dossier § 2.1.1 ; ruling 9 du pré-scan tas 2",
+      "contexte": "Sur le canevas, la touche ⇧ (Majuscule) fait trois choses différentes selon le moment où tu l'appuies. « Cristalliser » une forme, c'est : tracer à main levée, puis garder la pointe posée et IMMOBILE environ une seconde à la fin du trait ; le tracé tremblé est alors remplacé par une forme parfaite (ligne droite, cercle, ellipse ou polygone). C'est l'équivalent du QuickShape de Procreate. Deux de ces trois usages de ⇧ ont été livrés exprès ensemble pour que tu choisisses au doigt lequel garder.",
+      "siChoix": [
+        "Rien ne change : les trois usages restent.",
+        "On enlève les crans de 15° : sous ⇧, une ligne cristallisée tournera librement comme les autres formes. C'est une modification entière du logiciel à retirer.",
+        "On enlève ⇧ avant de poser : pour une ligne droite il faudra tracer puis cristalliser. Les crans de 15° restent."
+      ]
     },
     {
       "id": "2.1.2",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⇧ relâché sur une pointe immobile pose le trait cranté",
-      "geste": "Cristallise une ligne, tourne sous ⇧, relâche ⇧ sans bouger la pointe.",
       "etapes": [
-        "Cristallise une ligne et tourne-la sous ⇧.",
-        "Relâche ⇧ sans bouger la pointe, puis lève.",
-        "Regarde l'angle du trait posé."
+        "Prends le pinceau et trace une ligne à main levée. À la fin, garde la pointe posée et immobile environ une seconde : elle devient une ligne droite parfaite (cristallisée).",
+        "Sans lever la pointe, appuie sur ⇧ et déplace un peu la pointe : la ligne tourne par crans de 15°. Arrête-toi ENTRE deux crans, à un angle quelconque.",
+        "Relâche ⇧ SANS bouger la pointe d'un millimètre. Puis lève la pointe.",
+        "Regarde l'angle de la ligne posée : elle est restée sur le cran de 15°, alors que tu avais relâché ⇧. Pour qu'elle se libère, il aurait fallu bouger la pointe après avoir relâché ⇧."
       ],
-      "question": "Le trait sort cranté alors que tu as relâché ⇧ : est-ce que ça se sent comme un piège ?",
+      "question": "La ligne reste sur le cran alors que tu as relâché ⇧ : est-ce que ça te fait l'effet d'un piège ?",
       "options": [
         "Acceptable, c'est la convention des autres outils",
         "À corriger : relâcher ⇧ doit décranter tout de suite"
       ],
-      "aujourdhui": "Le modificateur est lu par événement : pour décranter il faut relâcher ET bouger la pointe.",
+      "aujourdhui": "Le logiciel ne lit la touche ⇧ qu'au moment où la pointe bouge. Relâcher sans bouger ne change donc rien au trait.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.1.2"
+      "renvoi": "dossier § 2.1.2",
+      "contexte": "Quand tu fais tourner une ligne cristallisée en tenant ⇧, elle saute par crans de 15°. La question porte sur le moment où tu RELÂCHES ⇧ : si ta pointe ne bouge pas entre le relâché et le lever, le logiciel ne s'aperçoit pas que tu as relâché, et le trait reste sur le cran. Les autres logiciels (Illustrator, Photoshop) font pareil.",
+      "siChoix": [
+        "Rien ne change : il faut relâcher ⇧ ET bouger la pointe pour se libérer du cran, comme dans les autres logiciels.",
+        "On corrige : dès que tu relâches ⇧, la ligne revient à l'angle exact de ta pointe, même immobile."
+      ]
     },
     {
       "id": "2.1.3",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "⌥ et ⇧ : le résultat dépend de l'ordre des touches, et ça saute",
-      "geste": "Cristallise une ellipse et joue avec ⌥ et ⇧ (geste C.2) : ⇧ puis ⌥, contre ⌥ puis ⇧.",
       "etapes": [
-        "Cristallise une ellipse, tiens ⌥, redimensionne : elle s'arrondit sous tes yeux.",
-        "Recommence en tenant ⇧ D'ABORD, puis ⌥, sans relâcher ⇧.",
-        "Relâche ⇧ et regarde bien : l'ovale devient cercle d'un coup."
+        "Ordre normal. Trace un ovale à main levée, garde la pointe posée et immobile une seconde : il est cristallisé. Sans lever, appuie sur ⌥ et déplace la pointe pour le redimensionner : il devient un cercle parfait et le reste. Relâche ⌥ : il redevient un ovale libre. Lève la pointe.",
+        "Ordre inversé. Trace un nouvel ovale et cristallise-le pareil. Sans lever, appuie D'ABORD sur ⇧ (il tourne), et GARDE ⇧ enfoncée.",
+        "Sans relâcher ⇧, appuie maintenant sur ⌥ et déplace la pointe. Observe : rien ne s'arrondit, ⌥ n'a aucun effet tant que ⇧ est tenue.",
+        "Relâche ⇧ en gardant ⌥. Regarde bien : l'ovale devient cercle D'UN COUP, ça saute."
       ],
-      "question": "Le saut au relâché est-il acceptable, ou ⌥ doit-il agir en continu quel que soit l'ordre des touches ?",
+      "question": "Ce saut au relâché de ⇧ est-il acceptable, ou ⌥ doit-il forcer le cercle en continu quel que soit l'ordre des touches ?",
       "options": [
         "Acceptable",
         "⌥ doit agir en continu dans les deux ordres"
       ],
-      "aujourdhui": "⇧ puis ⌥ ne fait rien tant qu'on tient ⇧, et l'ovale devient cercle D'UN COUP au relâché : 45 px mesurés sur un ovale de 200 × 110. ⌥ puis ⇧ garde le cercle.",
+      "aujourdhui": "⇧ puis ⌥ : rien tant que ⇧ est tenue, puis l'ovale devient cercle d'un coup au relâché (45 px de saut mesurés). ⌥ puis ⇧ : le cercle est gardé, pas de saut.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.1.3"
+      "renvoi": "dossier § 2.1.3",
+      "contexte": "Sur un ovale cristallisé, la touche ⌥ (Option) force un cercle parfait, et la touche ⇧ fait tourner. Le problème : le résultat dépend de l'ORDRE dans lequel tu appuies les deux touches. Si ⇧ est déjà tenue quand tu appuies ⌥, ⌥ ne fait rien tant que ⇧ est tenue, et au moment où tu relâches ⇧ l'ovale devient cercle d'un seul coup, avec un saut mesuré de 45 pixels sur un ovale de 200 × 110.",
+      "siChoix": [
+        "Rien ne change.",
+        "On corrige pour que ⌥ agisse immédiatement et en continu, que ⇧ soit tenue ou non : plus de saut."
+      ]
     },
     {
       "id": "2.1.4",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "La rotation ne ré-ancre pas ses facteurs d'échelle",
-      "geste": "Cristallise une ellipse, tourne-la vraiment sous ⇧, puis relâche ⇧ seul.",
       "etapes": [
-        "Cristallise une ellipse.",
-        "Tourne-la vraiment sous ⇧, sur un bon quart de tour.",
-        "Relâche ⇧ seul et regarde la taille de la forme."
+        "Trace un ovale à main levée et garde la pointe posée et immobile une seconde : il est cristallisé.",
+        "Sans lever, appuie sur ⇧ et fais-le tourner FRANCHEMENT, un bon quart de tour, en déplaçant la pointe assez loin.",
+        "Relâche ⇧ seule, sans lever la pointe, et regarde la taille de l'ovale au moment précis du relâché.",
+        "Si sa taille ou ses proportions sautent, c'est le défaut. Juge si le saut est assez petit pour être ignoré."
       ],
-      "question": "La taille saute au relâché de ⇧ : est-ce gênant ?",
+      "question": "La taille saute au relâché de ⇧ : est-ce gênant à l'usage ?",
       "options": [
         "Acceptable",
         "À corriger"
       ],
-      "aujourdhui": "Les facteurs d'échelle et de rapport d'axes sautent de tout l'écart accumulé pendant la rotation. Antérieur au chantier, réduit par un premier round de correctifs.",
+      "aujourdhui": "Taille et proportions sautent de tout l'écart accumulé pendant la rotation. Défaut antérieur au chantier, déjà réduit par un premier lot de correctifs.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.1.4"
+      "renvoi": "dossier § 2.1.4",
+      "contexte": "Quand tu fais tourner un ovale cristallisé sous ⇧, le logiciel mémorise sa taille et ses proportions au moment où ⇧ a été appuyée, et ne les remet pas à jour pendant la rotation. Au relâché de ⇧, il rattrape d'un coup tout l'écart accumulé : la forme change de taille brusquement. Ce défaut existait avant le chantier, il a déjà été réduit une première fois.",
+      "siChoix": [
+        "Rien ne change.",
+        "On corrige : la taille et les proportions sont remises à jour pendant la rotation, plus de saut au relâché."
+      ]
     },
     {
       "id": "2.1.5",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "Le pivot de ⌥ n'est pas le centre de la forme",
-      "geste": "Cristallise une ellipse et tiens ⌥ (geste C.2) : regarde le moment de l'appui et du relâché de ⌥.",
       "etapes": [
-        "Cristallise une ellipse.",
-        "Appuie sur ⌥ puis relâche-le, plusieurs fois de suite.",
-        "Regarde si la forme se décale légèrement à chaque fois."
+        "Trace un ovale à main levée, assez grand (la largeur de ta main), et garde la pointe posée et immobile une seconde : il est cristallisé.",
+        "Sans lever ni bouger la pointe, appuie sur ⌥, relâche, appuie, relâche, cinq ou six fois de suite.",
+        "Fixe un bord de l'ovale : bouge-t-il d'un cheveu à chaque appui et à chaque relâché ?",
+        "Si tu ne vois rien à l'œil nu, c'est « invisible »."
       ],
-      "question": "Le décalage d'environ 2 pixels à chaque appui de ⌥ est-il visible pour toi ?",
+      "question": "Le décalage d'environ 2 pixels à chaque appui de ⌥ : le vois-tu ?",
       "options": [
         "Invisible, on laisse",
         "Visible, à corriger"
       ],
-      "aujourdhui": "Décalage mesuré d'environ la largeur divisée par 130, soit ~2,3 px, à l'appui et au relâché de ⌥.",
+      "aujourdhui": "Décalage mesuré d'environ la largeur ÷ 130, soit ~2,3 px, à l'appui et au relâché de ⌥.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.1.5"
+      "renvoi": "dossier § 2.1.5",
+      "contexte": "Quand tu appuies ou relâches ⌥ sur un ovale cristallisé, la forme se décale d'environ 2 pixels, parce que le point autour duquel elle se redimensionne n'est pas exactement son centre. Mesuré : un décalage égal à la largeur divisée par 130, soit environ 2,3 pixels sur un ovale de 300 px. La question est simplement : est-ce que tu le VOIS ?",
+      "siChoix": [
+        "Rien ne change.",
+        "On corrige le point de pivot pour qu'il soit exactement le centre : plus aucun décalage."
+      ]
     },
     {
       "id": "2.1.6",
       "theme": "Modificateurs ⇧ et ⌥",
       "titre": "Un tap sous ⇧ pose un point accroché",
-      "geste": "⇧ tenu, tape sans glisser.",
       "etapes": [
-        "Tiens ⇧.",
-        "Tape sur la tablette sans glisser, comme un point.",
-        "Regarde ce qui se pose."
+        "Prends le pinceau. Appuie sur ⇧ et garde-la enfoncée.",
+        "Tape une fois sur la tablette avec le stylet, sans glisser, comme pour poser un point.",
+        "Regarde ce qui apparaît : un point rond se pose. Relâche ⇧.",
+        "Demande-toi si c'est ce que tu attendais, ou une surprise."
       ],
-      "question": "Un tap sous ⇧ pose un point : voulu, ou surprenant ?",
+      "question": "Un tap sous ⇧ pose un point : c'est voulu, ou surprenant ?",
       "options": [
         "Voulu, on garde",
         "Un tap sous ⇧ ne devrait rien poser"
       ],
-      "aujourdhui": "Ça pose un point (dab) accroché, à la largeur du premier point sous pression simulée.",
+      "aujourdhui": "Ça pose un point accroché, à la largeur du premier point d'un trait, avec une pression simulée.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.1.6"
+      "renvoi": "dossier § 2.1.6",
+      "contexte": "Si tu tiens ⇧ et que tu TAPES sur la tablette sans glisser (comme pour faire un point), le logiciel pose un point rond « accroché », c'est-à-dire de la largeur qu'aurait le premier point d'un trait. Ce n'est pas forcément voulu : certains préféreraient qu'un tap sous ⇧ ne pose rien.",
+      "siChoix": [
+        "Rien ne change.",
+        "On corrige : un tap sous ⇧ ne posera plus rien."
+      ]
     },
     {
       "id": "2.2.1",
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Deux tranches, deux réponses opposées à la même question",
-      "geste": "Prends la gomme et ouvre son popover (geste C.6), puis allume le mode ligne avec la touche A et prends la gomme (geste C.12) : la gomme armée dans les deux cas.",
       "etapes": [
-        "Prends la gomme au passage et ouvre son popover (geste C.6). La rangée d'échelle est CACHÉE.",
-        "Appuie sur la touche A pour allumer le mode ligne dans la barre latérale, puis prends la gomme (geste C.12). Le bouton reste ALLUMÉ.",
-        "Deux tranches, deux réponses opposées à la même situation.",
-        "À savoir : les deux boutons voisins du mode ligne ne s'atténuent pas non plus sous la gomme. C'est la gomme qui est l'exception, pas le mode ligne."
+        "Cas 1 — la gomme cache. Clique la gomme dans la barre d'outils, puis clique-la une seconde fois pour ouvrir son popover. Choisis la portée « Trait » : une rangée « Cette échelle » apparaît. Choisis maintenant la portée pixel (gomme au passage) : la rangée DISPARAÎT. (Geste C.6.)",
+        "Cas 2 — le mode ligne reste allumé. Appuie sur la touche A : le bouton de mode ligne s'allume dans la barre latérale. Prends la gomme. Regarde ce bouton : il est toujours ALLUMÉ, alors que la gomme n'en tient pas compte. (Geste C.12.)",
+        "Remarque : les deux boutons voisins du mode ligne dans la barre latérale ne s'atténuent pas non plus sous la gomme. C'est donc la gomme (cas 1) qui fait exception, pas le mode ligne.",
+        "Tranche une règle, elle vaudra pour toute la barre : cacher, atténuer, ou laisser."
       ],
-      "question": "Un réglage qui n'agit pas sous l'outil courant : on le cache, on l'atténue, ou on le laisse comme si de rien n'était ?",
+      "question": "Un réglage qui n'agit pas sous l'outil en cours : on le cache, on le grise, ou on le laisse comme si de rien n'était ?",
       "options": [
         "Le cacher",
         "L'atténuer",
         "Le laisser tel quel"
       ],
-      "aujourdhui": "La tranche 6 CACHE la rangée d'échelle de la gomme sous la gomme pixel. La tranche 12 LAISSE ALLUMÉ le bouton de mode ligne sous la gomme. La nuance qui compte : la 12 est cohérente avec sa famille (ses deux voisins de la barre latérale ne s'atténuent pas non plus) — c'est la 6 qui est l'exception. Un mot suffit, il vaudra pour toute la barre.",
+      "aujourdhui": "La gomme CACHE sa rangée d'échelle sous la gomme pixel. Le mode ligne reste ALLUMÉ sous la gomme, comme ses deux voisins. Un mot de toi suffit, il vaudra pour toute la barre.",
       "prioritaire": true,
-      "renvoi": "dossier § 2.2.1"
+      "renvoi": "dossier § 2.2.1",
+      "contexte": "Quand un réglage ne sert à rien sous l'outil en cours, le logiciel peut soit le CACHER, soit l'ATTÉNUER (grisé), soit le LAISSER tel quel. Deux modifications récentes ont répondu différemment. La gomme a un « popover » (petit panneau qui s'ouvre au-dessus de son bouton) avec une rangée « Cette échelle » ; sous la gomme pixel (celle qui efface la matière comme sur du papier) cette rangée n'a pas de sens, et elle est CACHÉE. Le « mode ligne » (touche A : tous les traits deviennent des lignes droites) a un bouton dans la barre latérale ; sous la gomme il n'agit pas, mais il reste ALLUMÉ. Tu dois choisir une seule règle pour toute l'application.",
+      "siChoix": [
+        "Tout réglage inactif disparaît, comme la rangée de la gomme aujourd'hui.",
+        "Tout réglage inactif reste visible mais grisé, pour dire « je suis là mais je ne sers à rien ici ».",
+        "Rien ne disparaît ni ne grise : on aligne la gomme sur le reste (sa rangée d'échelle restera visible)."
+      ]
     },
     {
       "id": "2.2.2",
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Le survol recouvre le fond d'un bouton allumé",
-      "geste": "Allume le mode ligne (touche A), puis survole son bouton à la souris.",
       "etapes": [
-        "Allume le mode ligne avec la touche A : le bouton s'allume.",
-        "Passe la souris SUR ce bouton allumé.",
-        "Regarde son fond pendant que la souris est dessus."
+        "Appuie sur la touche A : le bouton de mode ligne s'allume dans la barre latérale (fond coloré).",
+        "Amène la souris exactement SUR ce bouton allumé, et laisse-la dessus sans cliquer.",
+        "Regarde son fond : il paraît éteint tant que la souris est dessus. Retire la souris : il est de nouveau allumé.",
+        "Bascule en thème clair si tu étais en sombre, et refais : c'est plus visible en clair."
       ],
-      "question": "Le bouton allumé paraît éteint quand la souris le survole : à corriger ?",
+      "question": "Un bouton allumé paraît éteint quand la souris le survole : on corrige ?",
       "options": [
         "Corriger : l'état actif doit gagner sur le survol",
         "Laisser"
       ],
-      "aujourdhui": "La règle CSS de survol bat la classe « actif » : le bouton allumé paraît éteint tant que la souris est dessus. Préexistant, visible sur trois bascules, surtout en thème clair.",
+      "aujourdhui": "La règle d'affichage du survol passe par-dessus celle de l'état allumé. Défaut préexistant, visible sur trois boutons à bascule, surtout en thème clair.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.2.2"
+      "renvoi": "dossier § 2.2.2",
+      "contexte": "Un bouton « allumé » (actif) a un fond coloré. Quand la souris passe dessus, la couleur de survol recouvre la couleur d'actif, et le bouton PARAÎT éteint tant que la souris est dessus. C'est un défaut d'habillage, visible surtout en thème clair, sur trois boutons à bascule. Il existait avant le chantier.",
+      "siChoix": [
+        "On corrige : un bouton allumé reste visiblement allumé sous la souris.",
+        "Rien ne change."
+      ]
     },
     {
       "id": "2.2.3",
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Un seul Échap, deux effets visibles",
-      "geste": "Mode ligne allumé ET une sélection active, puis Échap une seule fois.",
       "etapes": [
-        "Allume le mode ligne (touche A).",
-        "Fais une sélection au lasso.",
-        "Appuie sur Échap UNE SEULE FOIS et regarde ce qui se passe."
+        "Appuie sur la touche A : le mode ligne s'allume dans la barre latérale.",
+        "Prends le lasso dans la barre d'outils et entoure une partie de ton dessin : une sélection est active (contour en pointillés et barre de sélection).",
+        "Appuie sur Échap UNE SEULE FOIS.",
+        "Regarde : le mode ligne s'est éteint ET la sélection a disparu, les deux en même temps."
       ],
-      "question": "Un seul Échap éteint le mode ET défait la sélection : deux effets pour une touche, acceptable ?",
+      "question": "Un seul Échap éteint le mode ligne ET défait la sélection : deux effets pour une touche, ça te va ?",
       "options": [
         "Acceptable",
         "Il faudrait deux pressions distinctes"
       ],
-      "aujourdhui": "Le mode s'éteint ET la sélection tombe d'un coup. Choix assumé : sans cela le bloc volerait la désélection aux blocs lasso et cutter.",
+      "aujourdhui": "Les deux tombent d'un coup. Choix assumé : sans cela, le mode ligne empêcherait Échap de désélectionner.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.2.3"
+      "renvoi": "dossier § 2.2.3",
+      "contexte": "La touche Échap sert à sortir de plusieurs choses : éteindre le mode ligne, défaire une sélection au lasso, etc. Quand deux choses sont actives en même temps, UNE seule pression d'Échap fait les deux d'un coup. C'est un choix délibéré : sinon le mode ligne « volerait » l'Échap qui sert à désélectionner. Certains préféreraient une pression par chose.",
+      "siChoix": [
+        "Rien ne change.",
+        "On corrige : la première pression défait la sélection, la seconde éteint le mode ligne."
+      ]
     },
     {
       "id": "2.2.4",
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "En plein écran, Échap annule le trait avant de sortir du mode",
-      "geste": "En plein écran (⇧F), appuie sur Échap PENDANT un trait ordinaire (geste C.4, dernière étape).",
       "etapes": [
-        "Passe en plein écran avec ⇧F.",
-        "Commence un trait ORDINAIRE.",
-        "Pendant que tu traces, appuie sur Échap."
+        "Appuie sur ⇧F : la barre d'outils disparaît, tu es en plein écran.",
+        "Commence un trait ORDINAIRE au pinceau (pas cristallisé, pas de touche tenue).",
+        "PENDANT que tu traces, sans lever la pointe, appuie sur Échap.",
+        "Regarde : le trait disparaît (annulé) et tu es TOUJOURS en plein écran. Appuie sur ⇧F pour en sortir."
       ],
-      "question": "Échap annule le trait au lieu de sortir du plein écran : la règle « le plus intérieur d'abord » te va-t-elle ?",
+      "question": "Échap annule le trait au lieu de sortir du plein écran : la règle « le plus intérieur d'abord » te convient-elle ?",
       "options": [
         "Oui, le trait d'abord",
         "Non, Échap doit sortir du plein écran"
       ],
-      "aujourdhui": "Le trait est annulé, le mode plein écran reste. Ses deux autres sorties (bouton visible, ⇧F) restent disponibles.",
+      "aujourdhui": "Le trait est annulé, le plein écran reste. Ses deux autres sorties (bouton visible, ⇧F) restent disponibles.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.2.4"
+      "renvoi": "dossier § 2.2.4",
+      "contexte": "Le raccourci ⇧F passe en plein écran (la barre d'outils se cache). Échap sort normalement du plein écran. Mais si tu appuies Échap PENDANT un trait, c'est le trait qui est annulé, et tu restes en plein écran. Règle appliquée : « le plus intérieur d'abord » (le trait est plus intérieur que le mode). Les autres sorties du plein écran restent disponibles : le bouton visible à l'écran et ⇧F.",
+      "siChoix": [
+        "Rien ne change.",
+        "On corrige : Échap sortira du plein écran, même pendant un trait (le trait sera gardé ou annulé, à préciser)."
+      ]
     },
     {
       "id": "2.2.5",
       "theme": "Doctrine « un indicateur là où ça n'agit pas »",
       "titre": "Le fond translucide du plein écran n'a pas de flou sur l'encre",
-      "geste": "Plein écran, avec de l'encre dense derrière un élément flottant.",
       "etapes": [
-        "Dessine une zone bien dense et sombre.",
-        "Passe en plein écran avec ⇧F.",
-        "Fais apparaître un élément flottant par-dessus cette zone et regarde son fond."
+        "Dessine une zone bien dense et sombre, en gribouillant serré au pinceau noir, de la taille d'une main.",
+        "Appuie sur ⇧F pour passer en plein écran.",
+        "Fais apparaître un élément flottant PAR-DESSUS cette zone : par exemple trace une forme dessus et maintiens la pointe immobile une seconde pour la cristalliser, la pastille « Échap pour annuler le trait » apparaît en haut ; ou bien ouvre un popover d'outil et déplace-le au-dessus de la zone.",
+        "Regarde le fond de cet élément : tu vois l'encre à travers, sans flou. Te paraît-il sale ?"
       ],
-      "question": "Le fond translucide sans flou te paraît-il sale sur de l'encre dense ?",
+      "question": "Un fond translucide sans flou, sur de l'encre dense : ça te paraît sale ?",
       "options": [
         "Ajouter le flou d'arrière-plan",
         "Laisser"
       ],
-      "aujourdhui": "Fond translucide sans flou d'arrière-plan.",
+      "aujourdhui": "Fond translucide, sans flou d'arrière-plan.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.2.5"
+      "renvoi": "dossier § 2.2.5",
+      "contexte": "En plein écran, les petits éléments qui flottent par-dessus le dessin (pastilles, popovers) ont un fond translucide, mais SANS flou d'arrière-plan. Sur de l'encre dense et sombre, on voit l'encre à travers, et ça peut paraître sale. Un flou d'arrière-plan (comme macOS) rendrait le fond laiteux et lisible.",
+      "siChoix": [
+        "On ajoute un flou d'arrière-plan derrière les éléments flottants.",
+        "Rien ne change."
+      ]
     },
     {
       "id": "2.3.1",
       "theme": "Rebasage des zones nommées",
       "titre": "Un rebasage d'origine rend TOUTES tes zones inutilisables",
-      "geste": "Avec le lasso et le menu « Plus ⋯ », enregistre deux ou trois zones nommées (geste C.10), zoome profond jusqu'à provoquer un rebasage d'origine, puis rappelle une zone.",
       "etapes": [
-        "Prends le lasso, entoure une portion du dessin, et dans le menu « Plus ⋯ » de la barre de sélection enregistre-la comme zone nommée. Fais-le pour deux ou trois zones (geste C.10).",
-        "Zoome très profond, jusqu'à provoquer un rebasage d'origine.",
-        "Rappelle une zone : elle répond « Refais-la. »",
-        "Regarde la liste : rien ne distingue une zone morte d'une zone vivante."
+        "Prends le lasso dans la barre d'outils et entoure une partie de ton dessin.",
+        "Dans la barre de sélection qui apparaît, ouvre le menu « Plus ⋯ » et clique l'entrée qui enregistre la sélection comme zone nommée. Une boîte te demande un nom : tape « coin » et valide.",
+        "Appuie sur Échap, puis recommence deux fois avec d'autres endroits et d'autres noms. Tu as trois zones nommées.",
+        "Zoome maintenant TRÈS profond à la molette, sans t'arrêter, jusqu'à ce que tu sois plusieurs milliards de fois plus près (le compteur de zoom du coin de l'écran le dit). Le rebasage s'est produit sans que tu le voies.",
+        "Rouvre « Plus ⋯ » (le bouton reste atteignable sans sélection dès qu'une zone existe) et rappelle la zone « coin ». Elle répond « Refais-la. »",
+        "Regarde la liste des zones : rien ne dit lesquelles sont mortes."
       ],
-      "question": "Faut-il décaler les zones avec le rebasage, ou garder le refus mais marquer les zones mortes dans la liste ?",
+      "question": "Faut-il déplacer les zones avec le rebasage (elles restent utilisables), ou garder le refus mais marquer les zones mortes dans la liste ?",
       "options": [
         "Décaler les zones : trois lignes de code, et le problème disparaît",
         "Garder le refus, mais marquer les zones mortes avant qu'on clique dessus"
       ],
-      "aujourdhui": "Les zones « notent » le rebasage au lieu de se décaler. Chaque rappel répond « Refais-la. » La zone reste dans la liste, occupe le disque, et ne sert plus jamais. Rien ne distingue une zone morte d'une zone vivante. Sur un canevas à 10^12 de zoom, le rebasage est un rite ORDINAIRE.",
+      "aujourdhui": "Les zones « notent » le rebasage au lieu de se déplacer. Chaque rappel répond « Refais-la ». La zone reste listée, occupe le disque, et ne sert plus jamais.",
       "prioritaire": true,
-      "renvoi": "dossier § 2.3.1 ; I7 de la revue finale du tas 2"
+      "renvoi": "dossier § 2.3.1 ; I7 de la revue finale du tas 2",
+      "contexte": "Une « zone nommée », c'est un CONTOUR de sélection mémorisé sous un nom (par exemple « coin ») pour le rappeler plus tard ; elle ne mémorise pas les traits, seulement l'endroit. Le « rebasage d'origine », c'est un mécanisme invisible : quand tu zoomes très profond, le canevas déplace son point zéro pour garder des chiffres précis. Problème : les zones nommées ne sont pas déplacées avec lui. Après un rebasage, TOUTES tes zones deviennent inutilisables (chaque rappel répond « Refais-la »), elles restent dans la liste, occupent le disque, et rien ne distingue une zone morte d'une zone vivante. Sur un canevas infini, le rebasage est un événement ordinaire.",
+      "siChoix": [
+        "Les zones suivent le rebasage et restent utilisables. C'est trois lignes de code, et le problème disparaît.",
+        "Les zones restent mortes après un rebasage, mais la liste les marque comme telles AVANT que tu cliques dessus."
+      ]
     },
     {
       "id": "2.4.1",
       "theme": "Textes, libellés, jargon",
       "titre": "« Posé en CONTOURS » est au passé pendant qu'on tape",
-      "geste": "Prends l'outil Texte, clique sur le canevas et tape une ligne (geste C.3).",
       "etapes": [
-        "Prends l'outil Texte et tape une ligne.",
-        "Lis la note du panneau AVANT de valider : elle dit « Posé en contours », au passé.",
-        "Regarde aussi les compteurs de caractères pendant que tu tapes : ils restent à zéro."
+        "Clique l'outil Texte dans la barre d'outils.",
+        "Clique sur le canevas pour poser le point de départ, puis tape une ligne de texte quelconque.",
+        "SANS valider, lis la note en bas du panneau : « Posé en contours ». Elle parle au passé d'une chose qui n'est pas encore faite.",
+        "Regarde les compteurs de caractères et de lignes pendant que tu tapes : ils restent à zéro.",
+        "Valide (bouton Terminé, ou Échap) et lis le message furtif qui apparaît en bas."
       ],
-      "question": "Faut-il mettre la phrase au futur, et rafraîchir les compteurs à chaque touche ?",
+      "question": "Faut-il mettre la phrase au futur (« Sera posé en contours »), et faire vivre les compteurs à chaque touche ?",
       "options": [
         "Corriger la phrase seulement",
         "Corriger la phrase et les compteurs",
         "Laisser"
       ],
-      "aujourdhui": "La note dit « Posé en contours » alors que le texte SE POSERA. Le panneau dit trois fois « contour », dont une fois « tranche » (jargon). Les compteurs restent à zéro pendant toute la frappe.",
+      "aujourdhui": "La note dit « Posé en contours » alors que le texte SE POSERA. Le panneau dit trois fois « contour », dont une fois « tranche ». Les compteurs restent à zéro pendant la frappe.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.4.1"
+      "renvoi": "dossier § 2.4.1",
+      "contexte": "L'outil Texte ouvre un panneau où tu tapes. En bas de ce panneau, une note dit « Posé en contours » : ça veut dire que le texte, une fois validé, deviendra des traits vectoriels (des contours de lettres), pas du texte modifiable. Mais la phrase est au PASSÉ alors que tu n'as pas encore validé. Le panneau répète trois fois le mot « contour », dont une fois « tranche » (un mot de développeur). Et les compteurs de caractères et de lignes restent à zéro pendant toute la frappe.",
+      "siChoix": [
+        "On corrige seulement la phrase.",
+        "On corrige la phrase ET les compteurs.",
+        "Rien ne change."
+      ]
     },
     {
       "id": "2.4.2",
       "theme": "Textes, libellés, jargon",
       "titre": "« moins de trois octaves de zoom »",
-      "geste": "Prends la gomme, portée « Trait », et survole le bouton « Cette échelle » de son popover (geste C.6) : lis l'infobulle.",
       "etapes": [
-        "Prends la gomme, et dans son popover choisis la portée « Trait » : le bouton « Cette échelle » apparaît (geste C.6).",
-        "Survole ce bouton et lis son infobulle : elle parle d'« octaves »."
+        "Clique la gomme dans la barre d'outils, puis clique-la de nouveau pour ouvrir son popover (le petit panneau au-dessus du bouton).",
+        "Choisis la portée « Trait » : un bouton « Cette échelle » apparaît.",
+        "Laisse la souris posée sur ce bouton une seconde sans cliquer : une infobulle apparaît.",
+        "Lis-la : elle parle d'« octaves ». Comprends-tu du premier coup ce que ça veut dire ?"
       ],
       "question": "Remplacer « moins de trois octaves de zoom » par « entre huit fois plus fin et huit fois plus gros » ?",
       "options": [
@@ -1232,72 +1301,95 @@
       ],
       "aujourdhui": "L'infobulle emploie « octaves », un mot de musique et d'acoustique.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.4.2"
+      "renvoi": "dossier § 2.4.2",
+      "contexte": "La gomme a une portée « Trait » (elle supprime le trait entier touché) et, dans ce cas, un bouton « Cette échelle » : quand il est allumé, la gomme n'efface que les traits dessinés à peu près au même niveau de zoom que le zoom actuel. Son infobulle explique la plage avec le mot « octaves » (un mot de musique : une octave = fois deux). « Moins de trois octaves » veut dire « entre huit fois plus fin et huit fois plus gros ».",
+      "siChoix": [
+        "On remplace par la formulation en « huit fois ».",
+        "On garde « octaves »."
+      ]
     },
     {
       "id": "2.4.3",
       "theme": "Textes, libellés, jargon",
       "titre": "Une boîte de dialogue native pour nommer une zone",
-      "geste": "Avec le lasso et le menu « Plus ⋯ », enregistre une zone nommée (geste C.10), puis renomme-la.",
       "etapes": [
-        "Prends le lasso, entoure une portion du dessin, puis dans le menu « Plus ⋯ » de la barre de sélection enregistre-la comme zone nommée (geste C.10).",
-        "Regarde la boîte qui te demande le nom : c'est celle du navigateur, pas la tienne."
+        "Prends le lasso dans la barre d'outils et entoure une partie de ton dessin.",
+        "Dans la barre de sélection, ouvre le menu « Plus ⋯ » et clique l'entrée qui enregistre la sélection comme zone nommée.",
+        "Regarde la boîte qui te demande le nom : c'est celle du navigateur (grise, en haut de la fenêtre), pas un champ de l'application.",
+        "Rouvre « Plus ⋯ » et renomme la zone : même boîte."
       ],
-      "question": "Garder la boîte du navigateur, ou écrire un vrai champ dans l'interface ?",
+      "question": "Garder la boîte du navigateur, ou dessiner un vrai champ dans l'interface ?",
       "options": [
         "Garder : c'est déjà comme ça pour les repères",
         "Écrire un vrai champ"
       ],
-      "aujourdhui": "La saisie passe par la boîte de dialogue du navigateur. Cohérent avec le panneau des repères, donc défendable, mais c'est le genre de détail qui fait « prototype » à l'œil.",
+      "aujourdhui": "La saisie passe par la boîte du navigateur. Cohérent avec le panneau des repères, donc défendable, mais c'est le détail qui fait « prototype ».",
       "prioritaire": false,
-      "renvoi": "dossier § 2.4.3"
+      "renvoi": "dossier § 2.4.3",
+      "contexte": "Quand tu enregistres une zone nommée (un contour de sélection mémorisé sous un nom), le logiciel te demande le nom dans la boîte de dialogue grise du navigateur (la même que « window.prompt »), pas dans un champ dessiné dans l'interface. C'est cohérent avec le panneau des repères, qui fait pareil, mais ça fait « prototype » à l'œil.",
+      "siChoix": [
+        "Rien ne change (cohérent avec le panneau des repères).",
+        "On dessine un vrai champ de saisie dans l'interface, pour les zones ET pour les repères."
+      ]
     },
     {
       "id": "2.4.4",
       "theme": "Textes, libellés, jargon",
       "titre": "« Ce calque est vide » ment",
-      "geste": "Dans le panneau Calques, ouvre le menu d'un calque et clique « Sélectionner le contenu » (geste C.9), sur un calque dont TOUS les traits sont verrouillés à l'objet.",
       "etapes": [
-        "Crée un calque et verrouille TOUS ses traits à l'objet.",
-        "Ouvre son menu et clique « Sélectionner le contenu ».",
-        "Lis le message."
+        "Crée un nouveau calque et dessine deux ou trois traits dedans.",
+        "Sélectionne ces traits (lasso), et verrouille-les à l'objet (l'entrée de verrouillage de la barre de sélection). Vérifie que TOUS les traits du calque sont verrouillés.",
+        "Ouvre le panneau des calques, ouvre le menu de ce calque, et clique « Sélectionner le contenu ».",
+        "Lis le message : « Ce calque est vide ». Il ment."
       ],
-      "question": "Le message dit « Ce calque est vide » alors qu'il ne l'est pas : faut-il distinguer les deux cas ?",
+      "question": "Le message dit « vide » alors que le calque est plein mais verrouillé : faut-il distinguer les deux cas ?",
       "options": [
         "Distinguer « vide » de « tout verrouillé »",
         "Laisser"
       ],
-      "aujourdhui": "Le message dit « vide », hérité du comportement de ⌘A. Rendu plus atteignable par la nouvelle entrée de menu.",
+      "aujourdhui": "Le message dit « vide », hérité du comportement de ⌘A (tout sélectionner). Plus visible depuis que l'entrée de menu existe.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.4.4"
+      "renvoi": "dossier § 2.4.4",
+      "contexte": "Dans le panneau des calques, le menu d'un calque a une entrée « Sélectionner le contenu » qui sélectionne tous ses traits. Un trait « verrouillé à l'objet » est un trait que tu as protégé contre la sélection et la modification. Si TOUS les traits d'un calque sont verrouillés, rien ne peut être sélectionné, et le message dit « Ce calque est vide », ce qui est faux : il n'est pas vide, il est verrouillé.",
+      "siChoix": [
+        "On distingue : « Ce calque est vide » et « Tout le contenu de ce calque est verrouillé ».",
+        "Rien ne change."
+      ]
     },
     {
       "id": "2.4.5",
       "theme": "Textes, libellés, jargon",
       "titre": "Le toast de « Couper » a trois tirets",
-      "geste": "Pendant que Claude dessine, clique « Couper » sur le badge en bas (geste D.5.1).",
       "etapes": [
-        "Lance à Claude un long travail, et pendant qu'il dessine clique « Couper » sur le badge en bas (geste D.5.1).",
-        "Lis le toast en entier et compte ses morceaux."
+        "Branche Claude à ton canevas (le badge « Pilotage » doit être visible en bas).",
+        "Dans Claude Code, demande un long travail : « pose cinquante chemins un par un ».",
+        "PENDANT qu'il travaille, clique « Couper » sur le badge en bas de l'écran.",
+        "Lis le message furtif en entier : « agent (MCP) déconnecté(s) — Pilotage coupé — N commande(s) annulée(s), brouillon rejeté — recharge la page pour rebrancher un agent ». Compte ses morceaux et juge s'il est lisible d'un coup d'œil."
       ],
-      "question": "Le toast enchaîne quatre informations et trois tirets : le raccourcir, ou le garder complet ?",
+      "question": "Ce message enchaîne quatre informations et trois tirets : le raccourcir, ou le garder complet ?",
       "options": [
         "Raccourcir",
         "Garder complet : chaque morceau sert"
       ],
-      "aujourdhui": "Il dit : « agent (MCP) déconnecté(s) — Pilotage coupé — N commande(s) annulée(s), brouillon rejeté — recharge la page pour rebrancher un agent ». Chaque morceau a été ajouté pour une raison : nommer l'agent, dire le compte, dire le chemin de retour. L'ensemble est long.",
+      "aujourdhui": "Chaque morceau a été ajouté pour une raison : nommer l'agent, dire le compte, dire le chemin de retour. L'ensemble est long.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.4.5"
+      "renvoi": "dossier § 2.4.5",
+      "contexte": "Quand Claude est branché à ton canevas, un « badge » (petite étiquette « Pilotage · … ») apparaît en bas de l'écran, avec un bouton « Couper » qui débranche Claude. En cliquant « Couper », un « toast » (message furtif en bas) apparaît. Il contient quatre informations séparées par trois tirets : qui a été déconnecté, que le pilotage est coupé, combien de commandes ont été annulées, et comment rebrancher. C'est long.",
+      "siChoix": [
+        "On le raccourcit (par exemple : « Claude débranché, N commandes annulées »), le détail ira ailleurs.",
+        "Rien ne change : chaque morceau sert."
+      ]
     },
     {
       "id": "2.4.6",
       "theme": "Textes, libellés, jargon",
       "titre": "Les libellés de la copie de secours",
-      "geste": "Dans la Galerie, la ligne « ⟲ Copie de secours » en haut (geste C.8).",
       "etapes": [
-        "Supprime le document d'essai depuis la Galerie (geste C.7), puis regarde la ligne « ⟲ Copie de secours » qui apparaît en haut de la Galerie (geste C.8).",
-        "Lis la ligne « Copie de secours » et ses deux boutons.",
-        "Regarde la date : elle est absolue, pas « il y a deux heures »."
+        "Vérifie que tu es sur le document d'essai (celui créé pour le préalable P5), pas sur ton vrai travail.",
+        "Ouvre la Galerie et supprime ce document d'essai.",
+        "Regarde en haut de la Galerie : une ligne « ⟲ Copie de secours » est apparue.",
+        "Lis-la à l'œil : le libellé « Restaurer dans un nouveau document » est-il trop long ? Le compte « N enregistrements (gommages compris) » est-il clair ?",
+        "Regarde la date : absolue. Aurais-tu préféré « il y a deux heures » ?"
       ],
       "question": "Les libellés sont-ils trop longs, et veux-tu une date relative ?",
       "options": [
@@ -1305,378 +1397,566 @@
         "Passer la date en relatif",
         "Laisser tel quel"
       ],
-      "aujourdhui": "« Restaurer dans un nouveau document », « N enregistrements (gommages compris) », et une date ABSOLUE. Le relatif coûterait ~120 octets mais il vieillit à l'écran.",
+      "aujourdhui": "« Restaurer dans un nouveau document », « N enregistrements (gommages compris) », et une date absolue. Le relatif coûterait peu mais vieillit à l'écran.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.4.6"
+      "renvoi": "dossier § 2.4.6",
+      "contexte": "Quand tu supprimes un document dans la Galerie, une copie de secours est prise avant. Elle apparaît ensuite en haut de la Galerie sur une ligne « ⟲ Copie de secours », avec deux boutons : « Restaurer dans un nouveau document » et « Jeter », un compte « N enregistrements (gommages compris) », et une date ABSOLUE (« 6 sept. 14:32 ») plutôt que relative (« il y a deux heures »). La question porte sur ces libellés.",
+      "siChoix": [
+        "On raccourcit les libellés (par exemple « Restaurer » et « Jeter »).",
+        "La date devient relative (« il y a 2 h »), en sachant qu'elle vieillit à l'écran si tu laisses la Galerie ouverte.",
+        "Rien ne change."
+      ]
     },
     {
       "id": "2.5.1",
       "theme": "Popovers recouverts",
       "titre": "Le popover des réglages de sélection passe SOUS son propre bouton",
-      "geste": "Fais une sélection vivante (assez d'actions pour que la barre s'allonge), puis ouvre les réglages de sélection.",
       "etapes": [
-        "Fais une sélection, puis enchaîne assez d'actions pour que la barre de sélection s'allonge.",
-        "Ouvre les réglages de sélection.",
-        "Regarde où le popover s'affiche par rapport à son propre bouton."
+        "Prends le lasso et entoure une partie du dessin : la barre de sélection apparaît.",
+        "Enchaîne plusieurs actions dessus (déplace la sélection, redimensionne-la, tourne-la, duplique-la) jusqu'à ce que la barre s'allonge et gagne des boutons.",
+        "Ouvre les réglages de sélection (bouton d'engrenage de la barre).",
+        "Regarde où le popover s'affiche : son propre bouton le recouvre en partie."
       ],
-      "question": "Le popover passe sous son propre bouton : à corriger maintenant, ou avec les autres popovers qui débordent ?",
+      "question": "Ce popover passe sous son propre bouton : on le corrige maintenant, ou en même temps que tous les popovers qui débordent ?",
       "options": [
         "Corriger maintenant",
         "Verser au chantier « les popovers ne débordent jamais »"
       ],
-      "aujourdhui": "Le popover a une position basse fixe : quand la barre d'actions s'allonge, son propre bouton le recouvre. Même famille que ton constat n°24 (le popover Partager qui débordait). C'est un vrai défaut produit, pas un défaut d'instrument.",
+      "aujourdhui": "Le popover a une position basse fixe ; quand la barre s'allonge, son bouton le recouvre. Vrai défaut produit.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.5.1"
+      "renvoi": "dossier § 2.5.1",
+      "contexte": "Quand tu fais une sélection, une barre d'actions apparaît. Elle s'ALLONGE quand tu enchaînes des actions (elle gagne des boutons). Le popover des réglages de sélection (le petit panneau qui s'ouvre au-dessus du bouton d'engrenage) est placé à une hauteur fixe : quand la barre s'est allongée, son propre bouton passe PAR-DESSUS le panneau et le recouvre. C'est de la même famille que ton constat n°24 (le popover Partager qui débordait de l'écran). Il existe un chantier prévu « les popovers ne débordent jamais ».",
+      "siChoix": [
+        "On corrige celui-ci tout de suite, seul.",
+        "On l'ajoute au chantier « les popovers ne débordent jamais » et on corrige tout d'un coup plus tard."
+      ]
     },
     {
       "id": "2.5.2",
       "theme": "Popovers recouverts",
       "titre": "Le popover Texte se referme sans annuler ni poser",
-      "geste": "Ouvre l'outil Texte, tape quelque chose, puis touche le canvas.",
       "etapes": [
-        "Prends l'outil Texte et tape quelque chose.",
-        "Au lieu de valider, TOUCHE le canevas.",
-        "Le panneau se referme. Rouvre l'outil Texte : ton texte est toujours là, en mémoire."
+        "Clique l'outil Texte, clique sur le canevas et tape quelques mots.",
+        "Au lieu de cliquer Terminé, TOUCHE le canevas avec le stylet, ailleurs.",
+        "Le panneau se referme. Rien n'a été posé sur le canevas.",
+        "Clique de nouveau l'outil Texte : tes mots sont toujours là, en attente."
       ],
-      "question": "Toucher le canevas doit-il poser le texte, l'annuler, ou le laisser en mémoire comme aujourd'hui ?",
+      "question": "Toucher le canevas pendant la frappe doit-il POSER le texte, l'ANNULER, ou le LAISSER en mémoire comme aujourd'hui ?",
       "options": [
         "Le poser",
         "L'annuler",
         "Le laisser en mémoire"
       ],
-      "aujourdhui": "Le popover se referme, la composition ne s'annule pas et ne se pose pas : le texte tapé reste en mémoire, invisible, jusqu'à la réouverture du panneau. Préexistant.",
+      "aujourdhui": "Le panneau se referme, la frappe n'est ni annulée ni posée : elle reste en mémoire, invisible, jusqu'à la réouverture.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.5.2"
+      "renvoi": "dossier § 2.5.2",
+      "contexte": "Avec l'outil Texte, tu tapes dans un panneau. Si, au lieu de valider, tu touches le canevas, le panneau se referme. Mais le texte tapé n'est ni posé ni annulé : il reste en mémoire, invisible, et réapparaît quand tu rouvres l'outil Texte. Le défaut existait avant le chantier.",
+      "siChoix": [
+        "Toucher le canevas vaut validation : le texte est posé.",
+        "Toucher le canevas vaut annulation : le texte est perdu.",
+        "Rien ne change : le texte reste en mémoire jusqu'à la réouverture."
+      ]
     },
     {
       "id": "2.6.1",
       "theme": "Rythme vivant et la main",
       "titre": "La main gagne : le trait de la façade s'arrête ET disparaît",
-      "geste": "Lance depuis la console un trait en mode vivant (geste B.4), puis pose ta pointe au milieu du trait vif.",
       "etapes": [
-        "Lance depuis la console un trait en mode vivant, qui se dessine progressivement (geste B.4, lignes 1 et 2).",
-        "Pose ta pointe au milieu pendant qu'il se dessine.",
-        "Le trait de la façade disparaît entièrement. Ton geste, lui, est intact."
+        "Ouvre la console du navigateur sur ton canevas : menu Affichage → Développement → Console JavaScript dans Chrome, ou ⌥⌘J. C'est là que se collent les lignes ci-dessous, une par une, chacune suivie d'Entrée.",
+        "Colle la ligne 1 et appuie sur Entrée : le canevas passe en mode vivant.",
+        "Colle la ligne 2 et Entrée, puis regarde le CANEVAS : une longue courbe se dessine progressivement de gauche à droite.",
+        "Recolle la ligne 2 et, PENDANT que la courbe se dessine, pose ta pointe au milieu du canevas et trace quelque chose.",
+        "Regarde : la courbe de la façade a disparu entièrement, même la partie déjà dessinée. Ton trait à toi est intact.",
+        "Colle la ligne 3 pour revenir au mode normal."
       ],
-      "question": "Préfères-tu que le trait interrompu soit gardé (un ⌘Z le retire) plutôt qu'effacé ?",
+      "question": "Quand ta main interrompt un trait vivant, préfères-tu que le morceau déjà dessiné soit GARDÉ (un ⌘Z le retire) plutôt qu'effacé ?",
       "options": [
         "L'abandonner comme aujourd'hui",
         "Garder ce qui était déjà dessiné"
       ],
-      "aujourdhui": "Le trait de la façade est ABANDONNÉ, il n'en reste rien, et ton geste est intact. Nuance déjà codée : une perte de focus ou une annulation système, elles, FINALISENT le demi-trait. Deux doctrines coexistent, et c'est délibéré.",
+      "aujourdhui": "Le trait de la façade est abandonné, il n'en reste rien, ton geste est intact. Une interruption par le système (perte de focus) garde au contraire le demi-trait. Deux règles coexistent, c'est délibéré.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.6.1"
+      "renvoi": "dossier § 2.6.1",
+      "contexte": "La « façade », c'est l'ensemble des commandes que Claude (ou toi, depuis la console du navigateur) peut envoyer au canevas. En mode « vivant », un trait envoyé par la façade se dessine progressivement, comme une main. Règle : LA MAIN GAGNE. Si tu poses ta pointe pendant qu'un trait vivant se dessine, ce trait s'arrête ET disparaît entièrement, et ton propre trait est intact. Nuance déjà codée : si c'est le SYSTÈME qui interrompt (perte de focus, fenêtre masquée), le demi-trait est au contraire gardé. La question : quand c'est ta main qui interrompt, préfères-tu garder le morceau déjà dessiné (un ⌘Z l'enlèverait) ou l'effacer ?",
+      "siChoix": [
+        "Rien ne change : le trait interrompu disparaît entièrement.",
+        "Le morceau déjà dessiné reste sur le canevas ; ⌘Z permet de l'enlever."
+      ],
+      "coller": [
+        {
+          "quoi": "Ligne 1 — passe le canevas en mode « vivant » : les traits envoyés par Claude (ou par cette console) se dessineront progressivement, comme une main, au lieu d'apparaître d'un coup. 900 = vitesse en unités par seconde.",
+          "code": "await encre.appeler('session.rythme', { rythme: 'vivant', vitesse: 900 })"
+        },
+        {
+          "quoi": "Ligne 2 — une longue courbe qui va se dessiner progressivement. Après Entrée, regarde le CANEVAS, pas la console.",
+          "code": "await encre.appeler('dessin.chemins', { chemins: [{ d: 'M 120 850 C 400 780 620 900 900 830', style: 'trait' }] })"
+        },
+        {
+          "quoi": "Ligne 3 — retour au mode normal, où tout apparaît d'un coup.",
+          "code": "await encre.appeler('session.rythme', { rythme: 'instant' })"
+        }
+      ]
     },
     {
       "id": "2.6.2",
       "theme": "Rythme vivant et la main",
       "titre": "Pan, zoom, rotation et redimensionnement arrêtent le trait vif",
-      "geste": "Lance un trait vif, puis pane ou zoome au pointeur pendant qu'il se dessine.",
       "etapes": [
-        "Lance depuis la console un trait en mode vivant, qui se dessine progressivement (geste B.4).",
-        "Pendant qu'il se dessine, déplace la vue ou zoome au pointeur.",
-        "Le trait s'arrête et disparaît."
+        "Ouvre la console du navigateur sur ton canevas : menu Affichage → Développement → Console JavaScript dans Chrome, ou ⌥⌘J. C'est là que se collent les lignes ci-dessous, une par une, chacune suivie d'Entrée.",
+        "Colle la ligne 1 et Entrée : mode vivant.",
+        "Colle la ligne 2 et Entrée, et pendant que la courbe se dessine, DÉPLACE la vue (glisse avec deux doigts ou barre d'espace + glisser) ou ZOOME à la molette.",
+        "Regarde : le trait s'arrête et disparaît dès que la vue a bougé.",
+        "Colle la ligne 3 pour revenir au mode normal."
       ],
-      "question": "Le trait refuse dès que la caméra bouge : le refus est-il au bon endroit ?",
+      "question": "Le trait vivant s'arrête dès que la caméra bouge : est-ce le bon comportement ?",
       "options": [
         "Oui",
         "Non, le trait devrait suivre la caméra"
       ],
-      "aujourdhui": "Le ruban est en pixels d'écran et la fin de trait le convertit avec la caméra de la FIN : un mouvement au milieu mettrait une marche dans l'encre. Le trait refuse dès que l'un des six change. Et il ne DÉMARRE pas sur une caméra qui glisse encore : il retombe alors sur le rythme instantané et le dit.",
+      "aujourdhui": "Le trait refuse dès que l'un des six paramètres de caméra change, et ne démarre pas sur une caméra qui glisse encore (il retombe en instantané et le dit).",
       "prioritaire": false,
-      "renvoi": "dossier § 2.6.2"
+      "renvoi": "dossier § 2.6.2",
+      "contexte": "Un trait vivant (envoyé par la façade en mode « vivant », qui se dessine progressivement) est calculé en pixels d'écran, puis converti en coordonnées du canevas à la fin, avec la caméra de la FIN. Si la caméra bougeait au milieu (déplacement de la vue, zoom, rotation, redimensionnement de la fenêtre…), l'encre aurait une « marche ». Le trait REFUSE donc de continuer dès que l'un de ces six paramètres change : il s'arrête et disparaît. Et il ne démarre pas non plus si la caméra glisse encore : il retombe alors en mode instantané et le dit.",
+      "siChoix": [
+        "Rien ne change.",
+        "Le trait devrait continuer et suivre la caméra, sans marche dans l'encre (c'est un vrai chantier)."
+      ],
+      "coller": [
+        {
+          "quoi": "Ligne 1 — passe le canevas en mode « vivant » : les traits envoyés par Claude (ou par cette console) se dessineront progressivement, comme une main, au lieu d'apparaître d'un coup. 900 = vitesse en unités par seconde.",
+          "code": "await encre.appeler('session.rythme', { rythme: 'vivant', vitesse: 900 })"
+        },
+        {
+          "quoi": "Ligne 2 — une longue courbe qui va se dessiner progressivement. Après Entrée, regarde le CANEVAS, pas la console.",
+          "code": "await encre.appeler('dessin.chemins', { chemins: [{ d: 'M 120 850 C 400 780 620 900 900 830', style: 'trait' }] })"
+        },
+        {
+          "quoi": "Ligne 3 — retour au mode normal, où tout apparaît d'un coup.",
+          "code": "await encre.appeler('session.rythme', { rythme: 'instant' })"
+        }
+      ]
     },
     {
       "id": "2.6.3",
       "theme": "Rythme vivant et la main",
       "titre": "La molette est morte pendant un trait vif",
-      "geste": "Lance un trait vif à vitesse 50 sur un long chemin, puis essaie de zoomer.",
       "etapes": [
-        "Lance depuis la console un trait vif très lent : dans la ligne 1 du geste B.4, remplace vitesse: 900 par vitesse: 50, puis colle la ligne 2 sur un long chemin.",
-        "Pendant qu'il se dessine, essaie de zoomer à la molette. Rien ne se passe.",
-        "La seule façon d'en sortir est le bouton « Couper » du badge."
+        "Ouvre la console du navigateur sur ton canevas : menu Affichage → Développement → Console JavaScript dans Chrome, ou ⌥⌘J. C'est là que se collent les lignes ci-dessous, une par une, chacune suivie d'Entrée.",
+        "Colle la ligne 1 (version lente, vitesse 50) et Entrée.",
+        "Colle la ligne 2 (très longue courbe) et Entrée : le trait se dessine lentement, ça va durer.",
+        "Essaie de zoomer à la molette : rien ne se passe.",
+        "Cherche comment en sortir : le seul moyen est le bouton « Couper » du badge « Pilotage » en bas de l'écran (ou attendre la fin).",
+        "Colle la ligne 3 pour revenir au mode normal."
       ],
-      "question": "Faut-il une sortie plus évidente qu'un bouton en bas de l'écran ?",
+      "question": "Faut-il une sortie plus évidente qu'un bouton en bas de l'écran pour interrompre un trait vivant interminable ?",
       "options": [
         "« Couper » suffit",
         "Ajouter une sortie au clavier",
         "Plafonner la durée d'un trait vif"
       ],
-      "aujourdhui": "La molette ne fait rien, exactement comme pendant un trait de la main. À vitesse lente, cela peut durer des MINUTES, et la seule sortie est « Couper » sur le badge.",
+      "aujourdhui": "La molette ne fait rien, comme pendant un trait de la main. À vitesse lente ça peut durer des minutes, et la seule sortie est « Couper ».",
       "prioritaire": false,
-      "renvoi": "dossier § 2.6.3"
+      "renvoi": "dossier § 2.6.3",
+      "contexte": "Pendant qu'un trait vivant se dessine, la molette ne fait rien, exactement comme pendant un trait de ta main. À vitesse normale ça dure une seconde. Mais si Claude envoie un trait TRÈS lent sur un long chemin, ça peut durer des minutes, et la seule façon d'en sortir est le bouton « Couper » du badge en bas de l'écran. Faut-il une sortie plus évidente ?",
+      "siChoix": [
+        "Rien ne change : « Couper » suffit.",
+        "On ajoute une sortie au clavier (par exemple Échap interrompt le trait vivant).",
+        "On plafonne la durée d'un trait vivant : au-delà, il finit d'un coup."
+      ],
+      "coller": [
+        {
+          "quoi": "Ligne 1 — la même chose, mais TRÈS lent (50 au lieu de 900) : le trait mettra des minutes.",
+          "code": "await encre.appeler('session.rythme', { rythme: 'vivant', vitesse: 50 })"
+        },
+        {
+          "quoi": "Ligne 2 — une TRÈS longue courbe, pour que le trait lent dure longtemps.",
+          "code": "await encre.appeler('dessin.chemins', { chemins: [{ d: 'M 60 900 C 300 200 700 1500 1000 400 S 1500 1600 1900 300', style: 'trait' }] })"
+        },
+        {
+          "quoi": "Ligne 3 — retour au mode normal, où tout apparaît d'un coup.",
+          "code": "await encre.appeler('session.rythme', { rythme: 'instant' })"
+        }
+      ]
     },
     {
       "id": "2.6.4",
       "theme": "Rythme vivant et la main",
       "titre": "Le calque visé devient actif à l'écran pendant le trait",
-      "geste": "Fais viser à la façade un autre calque que celui que tu as ouvert, en rythme vivant.",
       "etapes": [
-        "Ouvre le panneau des calques et laisse-le visible.",
-        "Lance un trait vif qui vise un AUTRE calque que celui qui est actif.",
-        "Regarde le panneau pendant le trait : le calque actif change, puis revient."
+        "Ouvre le panneau des calques et laisse-le visible. Crée un second calque si tu n'en as qu'un, et reste sur le premier.",
+        "Dans Claude Code, demande : « passe en rythme vivant, puis dessine une longue courbe dans le calque 2 » (ou le nom de ton autre calque).",
+        "Pendant que le trait se dessine, regarde le panneau : le calque 2 devient actif, puis ton calque redevient actif à la fin.",
+        "Demande à Claude de repasser en rythme instantané."
       ],
-      "question": "Le panneau qui change sous tes yeux pendant un trait est-il gênant ?",
+      "question": "Voir le panneau des calques changer sous tes yeux pendant un trait, est-ce gênant ?",
       "options": [
         "Acceptable",
         "À masquer pendant le trait"
       ],
-      "aujourdhui": "Tu vois le panneau des calques changer, puis revenir. C'est le chemin du bouton, et il n'y en a pas d'autre : la fin de trait pose l'encre dans le calque actif.",
+      "aujourdhui": "Le calque actif change puis revient, visible dans le panneau. C'est le chemin du bouton, et il n'y en a pas d'autre.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.6.4"
+      "renvoi": "dossier § 2.6.4",
+      "contexte": "Quand Claude dessine un trait vivant dans un calque qui n'est PAS celui que tu as actif, le logiciel rend ce calque actif le temps du trait, puis remet le tien. Si le panneau des calques est ouvert, tu VOIS la sélection changer puis revenir. C'est le seul chemin possible : la fin d'un trait pose toujours l'encre dans le calque actif.",
+      "siChoix": [
+        "Rien ne change.",
+        "On masque ce changement : le panneau ne bougera pas pendant le trait."
+      ]
     },
     {
       "id": "2.7.1",
       "theme": "Coût des captures et du texte",
       "titre": "Une capture fige la frame, et un agent peut la déclencher à tout moment",
-      "geste": "Demande à Claude de regarder la vue en largeurPx 512 (geste D.4.1), mais PENDANT que tu panes ou zoomes.",
       "etapes": [
-        "Demande à Claude « regarde la vue en largeurPx 512 » (geste D.4.1), mais PENDANT que tu déplaces la vue.",
-        "Regarde si le déplacement se hache.",
-        "Refais-le pendant que tu dessines : là, la photo attend la fin de ton trait."
+        "Branche Claude (badge « Pilotage » visible en bas). Demande-lui de poser quelques traits.",
+        "Commence à DÉPLACER la vue lentement et sans t'arrêter (glisser à deux doigts, ou barre d'espace + glisser).",
+        "Pendant ce déplacement, demande dans Claude Code : « regarde la vue en largeurPx 512 et dis-moi ce que tu vois ».",
+        "Sens si le déplacement se hache un court instant au moment de la photo.",
+        "Refais la même demande pendant que tu DESSINES un trait : cette fois la photo attend la fin de ton trait, rien ne doit se hacher."
       ],
-      "question": "Une photo peut hacher un déplacement de vue (pas un trait) : est-ce que ça se sent ?",
+      "question": "Une photo peut hacher un déplacement de vue (jamais un trait) : est-ce que tu le sens ?",
       "options": [
         "Rien à faire",
         "Faire attendre la photo pendant les déplacements aussi",
         "Différer la photo jusqu'au repos"
       ],
-      "aujourdhui": "Une capture coûte 4 à 5 frames, mesurée à ~110 ms sur 768 traits à 2 048 px, et jusqu'à 155 ms sur un document plus dense. La garde de geste EXCLUT le pan et le zoom : la capture ne hachera pas un trait, mais elle peut hacher un déplacement de caméra.",
+      "aujourdhui": "Une capture coûte 4 à 5 images (~110 ms sur 768 traits, jusqu'à 155 ms). La protection exclut le déplacement et le zoom : elle ne hachera pas un trait, mais peut hacher un déplacement.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.7.1"
+      "renvoi": "dossier § 2.7.1",
+      "contexte": "Quand Claude demande une « photo » de ton canevas (une capture d'écran qu'il reçoit en image), le canevas se fige 4 à 5 images le temps de la fabriquer : environ 110 ms sur un document de 768 traits, jusqu'à 155 ms sur un document plus dense. Une protection existe : la photo ATTEND la fin de ton trait si tu es en train de dessiner. Mais elle n'attend PAS si tu es en train de déplacer la vue ou de zoomer : le déplacement peut alors se hacher un instant.",
+      "siChoix": [
+        "Rien ne change.",
+        "La photo attend aussi la fin des déplacements de vue et des zooms.",
+        "La photo est différée jusqu'à ce que tout soit au repos (plus de trait, plus de mouvement)."
+      ]
     },
     {
       "id": "2.7.2",
       "theme": "Coût des captures et du texte",
       "titre": "Un texte au plafond coûte 11,9 ms de pas",
-      "geste": "Fais poser à la façade un texte de 400 caractères pendant que tu panes.",
       "etapes": [
-        "Demande à Claude de poser un texte de 400 caractères.",
-        "Fais-le pendant que tu déplaces la vue.",
-        "Regarde si une image saute."
+        "Branche Claude (badge visible). Prépare-le : « quand je te dis go, pose un texte de 400 caractères, n'importe lequel ».",
+        "Commence à déplacer la vue lentement et sans t'arrêter.",
+        "Dis « go » et continue de déplacer la vue pendant que le texte se pose.",
+        "Sens si une image saute au moment où le texte apparaît."
       ],
-      "question": "Un texte au plafond coûte une image entière à 120 Hz : faut-il baisser le plafond de 400 caractères ?",
+      "question": "Un texte de 400 caractères coûte une image entière à 120 Hz : faut-il baisser ce plafond ?",
       "options": [
         "Garder 400",
         "Baisser le plafond"
       ],
-      "aujourdhui": "dessin.texte coûte 2,6 ms plus 0,021 ms par caractère, d'où 11,9 ms au plafond de 400. C'est une frame entière à 120 Hz, perceptible seulement si elle tombe pendant un pan.",
+      "aujourdhui": "2,6 ms + 0,021 ms par caractère, donc 11,9 ms au plafond de 400. Perceptible seulement pendant un déplacement.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.7.2"
+      "renvoi": "dossier § 2.7.2",
+      "contexte": "Claude peut poser du texte sur le canevas (commande dessin.texte). Ça coûte 2,6 ms plus 0,021 ms par caractère, soit 11,9 ms pour un texte de 400 caractères (le plafond autorisé). À 120 images par seconde, une image dure 8,3 ms : un texte au plafond coûte donc plus d'une image entière, ce qui ne se voit que si ça tombe PENDANT un déplacement de la vue.",
+      "siChoix": [
+        "Rien ne change : 400 caractères.",
+        "On baisse le plafond (par exemple 200) pour rester sous une image."
+      ]
     },
     {
       "id": "2.7.3",
       "theme": "Coût des captures et du texte",
       "titre": "Le poids d'une capture sur le transport n'est pas borné",
-      "geste": "Demande à Claude une capture à la largeur maximale sur un document dense.",
       "etapes": [
-        "Demande à Claude une photo à la largeur maximale sur un document bien dense.",
-        "Regarde si la conversation met du temps à afficher la vignette."
+        "Ouvre un document bien dense (beaucoup de traits) et branche Claude.",
+        "Demande dans Claude Code : « regarde la vue en largeurPx 2048 ».",
+        "Regarde combien de temps met la vignette à apparaître dans la conversation, et si Claude commente sans problème.",
+        "Compare avec « regarde la vue en largeurPx 512 »."
       ],
-      "question": "Faut-il un plafond explicite sur le poids d'une image envoyée au modèle ?",
+      "question": "Faut-il un plafond explicite sur le poids d'une image envoyée à Claude ?",
       "options": [
         "Les bornes actuelles suffisent",
         "Ajouter un plafond explicite"
       ],
-      "aujourdhui": "Le transport a digéré 74 366 octets en 116 ms à 2 048 px, et jusqu'à 4 Mio en test. Aucun plafond explicite au-delà des bornes de la façade (2 048 px de large).",
+      "aujourdhui": "74 366 octets en 116 ms à 2 048 px, jusqu'à 4 Mio en test. Aucun plafond de poids au-delà de la largeur maximale.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.7.3"
+      "renvoi": "dossier § 2.7.3",
+      "contexte": "Quand Claude demande une photo, l'image est envoyée à travers le « pont » (le programme qui relie Claude Code à ton canevas). Sa taille n'est bornée que par la largeur maximale autorisée (2 048 pixels). Mesuré : 74 366 octets en 116 ms à 2 048 px, et jusqu'à 4 Mio en test. Il n'y a pas de plafond explicite sur le POIDS de l'image envoyée à Claude.",
+      "siChoix": [
+        "Rien ne change : la largeur maximale suffit comme borne.",
+        "On ajoute un plafond de poids (par exemple 1 Mio), au-delà duquel l'image est recompressée."
+      ]
     },
     {
       "id": "2.8.1",
       "theme": "MCP",
       "titre": "/mcp__encre__dessiner : la seule chose non vérifiable au code",
-      "geste": "Dans Claude Code, tape /mcp__encre__ et regarde la complétion (geste D.4.3).",
       "etapes": [
-        "Dans Claude Code, tape /mcp__encre__ et regarde la complétion."
+        "Dans Claude Code, tape le début de commande ci-dessous, SANS appuyer sur Entrée.",
+        "Regarde la liste de complétion qui s'affiche.",
+        "Tu dois voir trois entrées : dessiner, critiquer, tester. Appuie sur Échap pour annuler."
       ],
-      "question": "Les trois invites apparaissent-elles ? C'est le seul point qu'aucune mesure n'a pu prouver.",
+      "question": "Les trois invites apparaissent-elles dans la complétion ? C'est le seul point qu'aucune mesure n'a pu prouver.",
       "options": [
         "Oui, elles apparaissent",
         "Non : c'est un constat à ouvrir"
       ],
-      "aujourdhui": "Les trois invites sont bien déclarées et se rendent sans onglet (contrat mesuré). Leur apparition dans la complétion de Claude Code n'a jamais pu être prouvée par un banc.",
+      "aujourdhui": "Les trois invites sont déclarées et fonctionnent sans onglet ouvert (mesuré). Leur apparition dans la complétion n'a jamais pu être prouvée par un test automatique.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.1"
+      "renvoi": "dossier § 2.8.1",
+      "contexte": "Le serveur MCP (le programme qui branche Claude Code à ton canevas) fournit trois « invites » : des demandes toutes prêtes que tu lances comme une commande slash : dessiner, critiquer, tester. Tout a été vérifié par des mesures automatiques, SAUF une chose : qu'elles apparaissent bien dans la complétion de Claude Code quand tu tapes /. Seul un humain peut le voir.",
+      "siChoix": [
+        "Tout va bien.",
+        "Elles n'apparaissent pas : on ouvre un constat et on cherche pourquoi."
+      ],
+      "coller": [
+        {
+          "quoi": "Tape ce début de commande et regarde la complétion.",
+          "code": "/mcp__encre__"
+        }
+      ]
     },
     {
       "id": "2.8.2",
       "theme": "MCP",
       "titre": "L'appairage se fait par un lien, pas par un bouton",
-      "geste": "Demande le lien d'appairage à Claude et ouvre-le à la main (geste D.2.1).",
       "etapes": [
-        "Demande à Claude « donne-moi le lien d'appairage », copie l'adresse et ouvre-la à la main dans le navigateur (geste D.2.1).",
-        "Demande-toi si tu aurais préféré un bouton « Connecter un agent » dans l'application."
+        "Dans Claude Code, demande : « donne-moi le lien d'appairage ».",
+        "Claude te rend une adresse qui commence par http://localhost:5173/?pont=1&jeton=… Copie-la.",
+        "Ouvre-la dans ton navigateur. Regarde en bas de l'écran : le badge « Pilotage · 0 · agent connecté » apparaît.",
+        "Demande-toi si tu aurais préféré un bouton dans l'application qui fasse ça à ta place."
       ],
-      "question": "Le lien suffit-il, ou veux-tu un bouton dans l'application ?",
+      "question": "Le lien suffit-il, ou veux-tu un bouton « Connecter un agent » dans l'application ?",
       "options": [
         "Le lien suffit",
         "Ajouter un bouton"
       ],
-      "aujourdhui": "Tu demandes le lien à Claude, tu l'ouvres. Il n'y a pas de bouton dans l'application.",
+      "aujourdhui": "Tu demandes le lien à Claude et tu l'ouvres. Pas de bouton dans l'application.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.2"
+      "renvoi": "dossier § 2.8.2",
+      "contexte": "Pour brancher Claude à ton canevas (« appairage »), tu demandes à Claude un lien, tu le copies, et tu l'ouvres dans le navigateur. Il n'y a pas de bouton « Connecter un agent » dans l'application elle-même. La question : ce lien te suffit-il, ou voudrais-tu un bouton ?",
+      "siChoix": [
+        "Rien ne change.",
+        "On ajoute un bouton dans l'application qui branche Claude sans passer par un lien."
+      ]
     },
     {
       "id": "2.8.3",
       "theme": "MCP",
       "titre": "Le repère se désigne par un id numérique, jamais par son nom",
-      "geste": "Redis la phrase du critère de gate, la spirale au repère (geste D.4.2), en disant « au repère Test » au lieu de « au repère 3 ».",
       "etapes": [
-        "Dis la phrase du critère de gate, la spirale au repère (geste D.4.2, ligne 2), en désignant le repère par un nom au lieu du numéro.",
-        "Lis le refus : il cite la valeur que tu as tapée et te dit où trouver le numéro."
+        "Crée un repère dans ton canevas (panneau des repères), nomme-le « Test », et note son NUMÉRO.",
+        "Branche Claude. Dis la ligne 1 en remplaçant 3 par ton numéro : la spirale se dessine, une photo arrive, puis des chiffres.",
+        "Fais ⌘Z une fois sur le canevas pour enlever la spirale.",
+        "Dis maintenant la ligne 2, qui désigne le repère par son NOM.",
+        "Lis le refus : il cite « Test » et te dit où trouver le numéro (la ressource encre://reperes)."
       ],
       "question": "Désigner un repère par son numéro seulement, est-ce acceptable ?",
       "options": [
         "Acceptable",
         "Claude devrait aussi comprendre les noms"
       ],
-      "aujourdhui": "C'est refusé, en le disant, avec la valeur citée. Raison : une invite doit pouvoir se rendre SANS onglet, et le gabarit d'URI de capture désigne déjà par id — deux façons de désigner un repère seraient une de trop. Les ids se lisent dans encre://reperes.",
+      "aujourdhui": "Refusé, en le disant, avec la valeur citée. Les numéros se lisent dans encre://reperes.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.3"
+      "renvoi": "dossier § 2.8.3",
+      "contexte": "Un « repère », c'est un endroit du canevas que tu as marqué pour y revenir (comme un signet). Chaque repère a un NUMÉRO et, si tu veux, un nom. Quand tu demandes à Claude de dessiner « au repère 3 », ça marche ; « au repère Test » (par le nom) est REFUSÉ, avec un message qui cite ce que tu as tapé et te dit où trouver le numéro. Raison technique : une invite doit fonctionner sans onglet ouvert, et les adresses de capture désignent déjà les repères par numéro ; deux façons de désigner seraient une de trop.",
+      "siChoix": [
+        "Rien ne change.",
+        "Claude devrait aussi comprendre les noms de repères (il faudra choisir quoi faire si deux repères ont le même nom)."
+      ],
+      "coller": [
+        {
+          "quoi": "Ligne 1 — par numéro. Remplace 3 par le numéro de ton repère.",
+          "code": "dessine une spirale au repère 3, capture-la, puis mesure les frames pendant 100 chemins"
+        },
+        {
+          "quoi": "Ligne 2 — par nom. Doit refuser en le disant clairement.",
+          "code": "dessine une spirale au repère Test"
+        }
+      ]
     },
     {
       "id": "2.8.4",
       "theme": "MCP",
       "titre": "Pas de confirmation avant une commande qui écrit",
-      "geste": "Demande à Claude quelque chose de durable, par exemple définir un preset de style.",
       "etapes": [
-        "Demande à Claude de définir un preset de style — une écriture que ⌘Z ne défait pas.",
-        "Regarde s'il te demande confirmation, ou s'il le fait directement."
+        "Branche Claude. Demande : « définis un preset de style nommé essai, avec un trait fin bleu ».",
+        "Regarde si Claude Code te demande une confirmation avant, ou s'il le fait directement.",
+        "Fais ⌘Z sur le canevas : le preset est toujours là (⌘Z ne le défait pas).",
+        "Demande-toi si tu aurais voulu que l'APPLICATION elle-même te demande « d'accord ? » avant."
       ],
       "question": "Veux-tu une confirmation DANS l'application avant une écriture que ⌘Z ne défait pas ?",
       "options": [
         "Non, mon client Claude s'en charge",
         "Oui, une confirmation dans l'application"
       ],
-      "aujourdhui": "Les outils portent des annotations (lecture seule, destructif) et la description dit « persisté hors historique — ⌘Z ne le défait pas » quand c'est le cas. Mais l'application ne demande rien : c'est ton client MCP qui décide de te demander ou non.",
+      "aujourdhui": "Les commandes portent des annotations et disent « ⌘Z ne le défait pas » quand c'est le cas. L'application ne demande rien.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.4"
+      "renvoi": "dossier § 2.8.4",
+      "contexte": "La plupart des commandes de Claude se défont par ⌘Z. Mais certaines écrivent quelque chose de DURABLE, hors historique : par exemple définir un « preset » de style (un réglage de pinceau enregistré). ⌘Z ne le défait pas. L'application ne demande AUCUNE confirmation avant : c'est ton client (Claude Code) qui décide ou non de te demander « autorises-tu ? », en lisant les annotations des commandes (lecture seule / destructive).",
+      "siChoix": [
+        "Rien ne change : c'est Claude Code qui demande, ou pas.",
+        "On ajoute une confirmation dans l'application (une boîte « Claude veut enregistrer un preset : d'accord ? »)."
+      ]
     },
     {
       "id": "2.8.5",
       "theme": "MCP",
       "titre": "Le contenu du badge",
-      "geste": "Une fois appairé par le lien (geste D.2.1), regarde le badge en bas.",
       "etapes": [
-        "Ouvre le lien d'appairage (geste D.2.1) et regarde le badge en bas.",
-        "Lis « Pilotage · 0 · agent connecté ».",
-        "Demande-toi si c'est le mot que tu cherches quand tu veux savoir si Claude tient encore ton canevas."
+        "Dans Claude Code, demande le lien d'appairage, copie-le et ouvre-le dans le navigateur.",
+        "Regarde en bas de l'écran : le badge est apparu.",
+        "Lis-le : « Pilotage · 0 · agent connecté ».",
+        "Demande-toi : si tu veux savoir si Claude est encore branché, ces mots te renseignent-ils du premier coup d'œil ? Voudrais-tu qu'il dise QUI (« Claude Code ») ?"
       ],
-      "question": "« agent connecté » est-il le bon mot ?",
+      "question": "« agent connecté », est-ce le bon mot ?",
       "options": [
         "Oui",
         "Une autre formulation",
         "Le badge devrait aussi dire QUI est connecté"
       ],
-      "aujourdhui": "Il affiche « Pilotage · N · agent connecté », plus « lot ouvert » quand un lot l'est. Le mot a été choisi contre « 1 client » parce que c'est celui que tu cherches quand tu te demandes si Claude tient encore ton canevas.",
+      "aujourdhui": "« Pilotage · N · agent connecté », plus « lot ouvert » quand un lot l'est.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.5"
+      "renvoi": "dossier § 2.8.5",
+      "contexte": "Une fois Claude branché, un badge apparaît en bas de l'écran : « Pilotage · 0 · agent connecté » (le chiffre compte les commandes en cours ; « lot ouvert » s'ajoute quand Claude groupe des commandes). Le mot « agent connecté » a été choisi contre « 1 client » parce que c'est celui que tu cherches quand tu te demandes si Claude tient encore ton canevas. La question : est-ce le bon mot ?",
+      "siChoix": [
+        "Rien ne change.",
+        "On change la formulation (dis laquelle dans le commentaire).",
+        "Le badge dit aussi qui est connecté, par exemple « Claude Code connecté »."
+      ]
     },
     {
       "id": "2.8.6",
       "theme": "MCP",
       "titre": "Le plafond de 16 Mio du pont",
-      "geste": "Demande à Claude d'importer un gros fichier .encre.",
       "etapes": [
-        "Demande à Claude d'importer un fichier .encre de plus de 16 Mo.",
-        "Lis le refus : il donne les deux chiffres, celui du pont et celui du fichier."
+        "Trouve ou fabrique un fichier .encre de plus de 16 Mo (exporte un document très dense depuis la Galerie).",
+        "Branche Claude et demande-lui : « importe le fichier /chemin/vers/gros.encre ».",
+        "Lis le refus : il donne la taille du fichier et le plafond du pont."
       ],
       "question": "Le plafond de 16 Mio entre le serveur et le canevas est-il assez large ?",
       "options": [
         "Garder 16 Mio",
         "Le relever"
       ],
-      "aujourdhui": "Un message est plafonné à 16 Mio dans les deux sens, avec deux refus distincts : « entrée trop grosse » pour ce que Claude envoie, « réponse trop grosse » pour ce que l'onglet renvoie. Le cas courant est l'import d'un gros .encre : la façade en accepte jusqu'à 80 Mo, le pont non, et il refuse en donnant les deux chiffres.",
+      "aujourdhui": "16 Mio dans les deux sens, deux refus distincts. L'application accepte jusqu'à 80 Mo en direct.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.6"
+      "renvoi": "dossier § 2.8.6",
+      "contexte": "Le « pont » (le programme entre Claude Code et ton canevas) refuse tout message de plus de 16 Mio, dans les deux sens, avec deux messages distincts : « entrée trop grosse » pour ce que Claude envoie, « réponse trop grosse » pour ce que le canevas renvoie. Le cas courant : Claude importe un gros fichier .encre (le format de sauvegarde). L'application accepte des fichiers jusqu'à 80 Mo, le pont non, et il refuse en donnant les deux chiffres.",
+      "siChoix": [
+        "Rien ne change.",
+        "On relève le plafond (par exemple 80 Mio, pour aligner sur l'application)."
+      ]
     },
     {
       "id": "2.8.7",
       "theme": "MCP",
       "titre": "Les ressources gardent des noms pointés, le modèle appelle des noms soulignés",
-      "geste": "Dans Claude Code, tape @ et cherche les entrées encre:// (geste D.4.5) : lis la description de chaque ressource.",
       "etapes": [
-        "Dans Claude Code, tape @, cherche les entrées encre:// (geste D.4.5) et lis la description de chaque ressource.",
-        "Chacune finit par « (source : document.infos) », avec un POINT.",
-        "Partout ailleurs Claude lit des noms avec un TIRET BAS, parce que c'est le nom de l'outil qu'il appelle."
+        "Dans Claude Code, tape @ puis commence à écrire encre:// : une liste apparaît.",
+        "Compte les entrées : sept.",
+        "Lis la description de chacune : elle finit par « (source : xxx.yyy) » avec un point.",
+        "Demande-toi si Claude (et toi) peut se tromper entre document.infos (documentation) et document_infos (l'outil qu'il appelle)."
       ],
-      "question": "Faut-il expliquer ce point dans les six descriptions, comme le fait déjà l'invite dessiner ?",
+      "question": "Faut-il expliquer cette correspondance point / tiret bas dans les six descriptions, comme le fait déjà l'invite dessiner ?",
       "options": [
         "Expliquer",
         "Laisser : c'est le nom de la commande dans la documentation"
       ],
-      "aujourdhui": "Chaque description finit par « (source : document.infos) », en écriture POINTÉE, celle de la façade. Partout ailleurs le modèle lit du SOULIGNÉ, le nom de l'outil qu'il appelle. C'est le seul endroit où il voit un nom pointé sans la phrase d'explication qui, elle, vit dans l'invite.",
+      "aujourdhui": "Chaque description finit par un nom POINTÉ. Partout ailleurs le modèle lit du SOULIGNÉ.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.7"
+      "renvoi": "dossier § 2.8.7",
+      "contexte": "Claude peut LIRE des fiches sur ton canevas sans rien dessiner : ce sont les « ressources », qui commencent par encre:// (document, calques, repères, objets, style, capture, api). Chaque description finit par « (source : document.infos) », avec un POINT : c'est le nom de la commande dans la documentation. Mais partout ailleurs, Claude manipule des noms avec un TIRET BAS (document_infos), le nom de l'outil qu'il appelle. C'est le seul endroit où il voit un nom pointé sans la phrase qui explique la correspondance (cette phrase existe, mais dans l'invite dessiner).",
+      "siChoix": [
+        "On ajoute la phrase d'explication dans chaque description.",
+        "Rien ne change : le point est le nom de la documentation."
+      ],
+      "coller": [
+        {
+          "quoi": "Tape @ et cherche ce préfixe dans la liste.",
+          "code": "@encre://"
+        }
+      ]
     },
     {
       "id": "2.8.8",
       "theme": "MCP",
       "titre": "Le refus « le pont a jeté » nomme l'outil, pas la commande",
-      "geste": "Rare : il faut que le pont échoue à porter un appel déjà accrédité.",
       "etapes": [
-        "Cas rare, difficile à provoquer : il faut que le pont échoue à porter un appel déjà accepté.",
-        "Le message dit alors « le pont n'a pas pu porter vision_capturer », avec un tiret bas."
+        "Ce cas est difficile à provoquer à la main. Tu peux l'imaginer : Claude demande une photo au moment exact où l'onglet se ferme.",
+        "Le message serait : « le pont n'a pas pu porter vision_capturer : … ».",
+        "Demande-toi quel nom tu préférerais lire dans une erreur : celui que Claude appelle (vision_capturer), ou celui de la documentation (vision.capturer)."
       ],
-      "question": "Les messages d'erreur doivent-ils employer les noms que Claude appelle, ou ceux de la documentation ?",
+      "question": "Les messages d'erreur doivent-ils employer les noms que Claude appelle (tiret bas), ou ceux de la documentation (point) ?",
       "options": [
         "Ceux que Claude appelle, comme aujourd'hui",
         "Ceux de la documentation"
       ],
-      "aujourdhui": "Le message dit « le pont n'a pas pu porter vision_capturer : … », en souligné. Conséquence cohérente du point précédent, mais c'était un écart NON DÉCLARÉ de la vague de correctifs, accepté par ruling plutôt que défait.",
+      "aujourdhui": "« le pont n'a pas pu porter vision_capturer : … », en tiret bas. Écart non déclaré, accepté par ruling.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.8"
+      "renvoi": "dossier § 2.8.8",
+      "contexte": "Cas rare : si le pont accepte un appel de Claude puis n'arrive pas à le transmettre au canevas, le message d'erreur dit « le pont n'a pas pu porter vision_capturer » : il nomme l'OUTIL que Claude a appelé (tiret bas), pas la commande de la documentation (vision.capturer, point). C'est cohérent avec le point précédent, mais ce choix n'avait pas été annoncé dans la vague de correctifs : il a été accepté après coup plutôt que défait.",
+      "siChoix": [
+        "Rien ne change : tiret bas.",
+        "On passe les erreurs en noms de documentation, avec un point."
+      ]
     },
     {
       "id": "2.8.9",
       "theme": "MCP",
       "titre": "Le mode dégradé, et la sortie qui en sort vraiment",
-      "geste": "Ouvre DEUX sessions Claude Code sur le dépôt : la seconde tombe en mode dégradé. Relance-la avec `ENCRE_PONT_PORT=7332 node serveur/mcp.js` et regarde le journal, le port d'écoute, et le port que porte le lien d'appairage.",
       "etapes": [
-        "Ouvre DEUX sessions Claude Code sur le dépôt : la seconde tombe en mode dégradé.",
-        "Relance-la avec ENCRE_PONT_PORT=7332 node serveur/mcp.js",
+        "Ouvre une première session Claude Code sur le dépôt : le serveur démarre normalement.",
+        "Ouvre une DEUXIÈME session Claude Code sur le même dépôt : le journal dit qu'elle est en mode dégradé (port déjà pris).",
+        "Dans un terminal, relance le serveur à la main avec la ligne ci-dessous.",
         "Lis le journal : il dit que la variable l'emporte sur le fichier, et que le fichier n'est pas modifié.",
-        "Demande le lien d'appairage : il doit porter 7332, pas l'ancien port."
+        "Demande le lien d'appairage à cette session : il doit contenir 7332, pas l'ancien port."
       ],
-      "question": "Confirmes-tu qu'une variable d'environnement l'emporte sur le port inscrit dans le fichier ?",
+      "question": "Confirmes-tu qu'une variable d'environnement doit l'emporter sur le port inscrit dans le fichier ?",
       "options": [
         "Oui, c'est la convention habituelle",
         "Non : le fichier devrait faire autorité"
       ],
-      "aujourdhui": "ENCRE_PONT_PORT, quand elle est explicitement posée, gagne sur le port inscrit dans .encre-mcp.json, SANS réécrire le fichier ; l'écoute et le lien d'appairage partagent ce port par construction, et le journal annonce le remplacement. Ce n'était PAS vrai avant la vague finale 1e991a5 : le port du fichier gagnait toujours, alors que les trois textes qui décrivent la sortie du mode dégradé prescrivaient précisément cette variable.",
+      "aujourdhui": "ENCRE_PONT_PORT, quand elle est posée, gagne sur le fichier sans le réécrire ; le journal l'annonce ; l'écoute et le lien partagent ce port. Corrigé par la vague finale 1e991a5.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.8.9 ; I1 de la revue finale, corrigé par 1e991a5"
+      "renvoi": "dossier § 2.8.9 ; I1 de la revue finale, corrigé par 1e991a5",
+      "contexte": "Le serveur MCP écoute sur un port réseau (un numéro, par défaut 7331) inscrit dans le fichier .encre-mcp.json à la racine du dépôt. Si tu ouvres DEUX sessions Claude Code sur le même dépôt, la seconde ne peut pas prendre le même port et tombe en « mode dégradé » (elle tourne, mais sans canevas). La sortie prévue : relancer avec une variable d'environnement ENCRE_PONT_PORT=7332 qui l'emporte sur le fichier, sans le modifier. Avant la dernière vague de correctifs, cette variable était ignorée alors que trois textes la recommandaient ; c'est corrigé. La question : cette convention (la variable gagne sur le fichier) te va-t-elle ?",
+      "siChoix": [
+        "Rien ne change : la variable gagne, le fichier reste intact.",
+        "On inverse : le fichier fait autorité, la variable est ignorée (il faudra une autre sortie du mode dégradé)."
+      ],
+      "coller": [
+        {
+          "quoi": "Relance le serveur sur un autre port, dans un terminal, à la racine du dépôt.",
+          "code": "ENCRE_PONT_PORT=7332 node serveur/mcp.js"
+        }
+      ]
     },
     {
       "id": "2.9.1",
       "theme": "QuickShape",
       "titre": "Un réglage de QuickShape ne mord que sur les traits suivants",
-      "geste": "Ouvre Actions → Préférences → QuickShape (geste C.5) et change le délai PENDANT un trait maintenu.",
       "etapes": [
-        "Ouvre le bouton « Actions », puis l'onglet « Préférences », puis le titre « QuickShape » (geste C.5), et descends le maintien à 400 ms.",
-        "Commence un trait, et PENDANT que tu le tiens, remonte le curseur.",
-        "Rien ne change sur ce trait-là."
+        "Clique le bouton « Actions » dans la barre d'outils : un panneau s'ouvre. Clique l'onglet « Préférences » en haut. Descends jusqu'au titre « QuickShape ».",
+        "Descends le curseur « Maintien avant cristallisation » à 400 ms. Laisse le panneau ouvert et visible.",
+        "Commence un trait sur le canevas et GARDE la pointe posée, sans lever.",
+        "Pendant que tu tiens, avec l'autre main à la souris, remonte le curseur à 1 000 ms.",
+        "Regarde : rien ne change pour ce trait-là. Il cristallise toujours à 400 ms."
       ],
-      "question": "Qu'un réglage ne morde que sur les traits suivants : évident, ou déroutant ?",
+      "question": "Qu'un réglage ne s'applique qu'aux traits suivants : évident, ou déroutant ?",
       "options": [
         "Évident",
         "Déroutant : ça devrait mordre tout de suite"
       ],
-      "aujourdhui": "Rien ne bouge sur le trait en cours : le réglage est verrouillé au posé. C'est écrit dans le panneau.",
+      "aujourdhui": "Rien ne bouge sur le trait en cours : le réglage est figé au posé. C'est écrit dans le panneau.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.9.1"
+      "renvoi": "dossier § 2.9.1",
+      "contexte": "QuickShape, c'est la cristallisation : tu traces, tu maintiens la pointe immobile, la forme devient parfaite. Ses réglages sont dans Actions → Préférences → QuickShape : le délai de maintien (1 000 ms par défaut) et le tremblement toléré. Un réglage changé PENDANT un trait ne s'applique qu'aux traits SUIVANTS : le trait en cours garde les valeurs du moment où il a commencé. C'est écrit dans le panneau. Évident, ou déroutant ?",
+      "siChoix": [
+        "Rien ne change.",
+        "On corrige : le réglage s'applique immédiatement, même au trait en cours."
+      ]
     },
     {
       "id": "2.9.2",
       "theme": "QuickShape",
       "titre": "La tolérance d'immobilité (3 px écran) n'a aucune source",
-      "geste": "Dans Actions → Préférences → QuickShape (geste C.5), descends « Tremblement toléré » à 1, monte-le à 12, et dessine à chaque fois.",
       "etapes": [
-        "Ouvre le bouton « Actions », puis l'onglet « Préférences », puis le titre « QuickShape » (geste C.5), et mets « Tremblement toléré » à 1.",
-        "Trace et maintiens : la forme cristallise-t-elle trop difficilement ?",
-        "Remets-le à 12 et refais : cristallise-t-elle trop facilement ?",
-        "Ce chiffre n'a AUCUNE mesure derrière lui : c'est ton doigt qui doit le fixer."
+        "Clique « Actions » dans la barre d'outils, puis l'onglet « Préférences », puis descends au titre « QuickShape ».",
+        "Mets le curseur « Tremblement toléré » à 1. Referme le panneau.",
+        "Trace un ovale et garde la pointe posée pour cristalliser. Est-ce que ça cristallise facilement, ou est-ce que ton tremblement relance le chrono sans arrêt ?",
+        "Rouvre le panneau, mets 12, referme, et refais. Est-ce que ça cristallise trop vite, pendant une pause que tu ne voulais pas ?",
+        "Essaie 3 (la valeur actuelle) et d'autres valeurs jusqu'à trouver celle qui te va."
       ],
       "question": "Quelle valeur de tremblement toléré est juste, à ton doigt ?",
       "options": [
@@ -1685,84 +1965,110 @@
         "12 pixels",
         "Une autre valeur"
       ],
-      "aujourdhui": "Ce chiffre n'est justifié par AUCUNE mesure : il a été explicitement déplacé vers le ressenti. C'est ton doigt qui le fixe.",
+      "aujourdhui": "3 pixels, sans aucune mesure derrière. C'est ton doigt qui fixe.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.9.2"
+      "renvoi": "dossier § 2.9.2",
+      "contexte": "Pour cristalliser une forme, ta pointe doit rester « immobile » pendant le délai de maintien. Mais une main n'est jamais parfaitement immobile : le « tremblement toléré » dit de combien de pixels la pointe a le droit de bouger sans que le chrono reparte. Valeur actuelle : 3 pixels. Ce chiffre ne repose sur AUCUNE mesure, il a été laissé exprès à ton ressenti. À 1 pixel, cristalliser sera difficile (le moindre tremblement relance le chrono) ; à 12, ce sera trop facile (une forme cristallise alors que tu voulais continuer).",
+      "siChoix": [
+        "On fixe 1 pixel.",
+        "Rien ne change : 3 pixels.",
+        "On fixe 12 pixels.",
+        "Une autre valeur : écris-la dans le commentaire."
+      ]
     },
     {
       "id": "2.9.3",
       "theme": "QuickShape",
       "titre": "Un polygone à cinq sommets ou plus n'est pas testé pour sa régularité",
-      "geste": "Trace un pentagone approximatif avec un sommet franchement décalé de 15°, et maintiens.",
       "etapes": [
-        "Trace un pentagone approximatif, avec UN sommet franchement de travers.",
-        "Maintiens la pointe pour cristalliser.",
-        "Le sommet de travers est remis en place."
+        "Trace un pentagone (5 côtés) à main levée, en faisant UN sommet franchement de travers, décalé d'environ 15° par rapport à sa place normale.",
+        "À la fin, garde la pointe posée et immobile une seconde pour cristalliser.",
+        "Regarde : le sommet de travers a été remis à sa place, le pentagone est régulier.",
+        "Demande-toi si c'est ce que tu voulais, ou si tu aurais préféré que la forme reste telle quelle."
       ],
-      "question": "Remettre le sommet en place est-il ce que tu attends d'une forme parfaite ?",
+      "question": "Remettre le sommet en place, est-ce ce que tu attends d'une forme parfaite ?",
       "options": [
         "Oui",
         "Non : un sommet trop de travers devrait empêcher la cristallisation"
       ],
-      "aujourdhui": "Le sommet décalé est remis en place, sans test de régularité angulaire.",
+      "aujourdhui": "Le sommet décalé est remis en place, sans test de régularité.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.9.3"
+      "renvoi": "dossier § 2.9.3",
+      "contexte": "Quand tu traces un polygone à main levée (5 côtés ou plus) et que tu cristallises, le logiciel le rend régulier : tous les sommets sont remis à leur place idéale, même un sommet franchement de travers. Il ne vérifie pas si ce sommet était « trop » de travers pour être une erreur. La question : est-ce ce que tu attends, ou un sommet trop décalé devrait-il EMPÊCHER la cristallisation ?",
+      "siChoix": [
+        "Rien ne change.",
+        "Un sommet trop de travers empêche la cristallisation : la forme reste à main levée."
+      ]
     },
     {
       "id": "2.10.1",
       "theme": "Copie de secours",
       "titre": "Sur quota plein, la suppression est refusée",
-      "geste": "Supprime le document d'essai depuis la Galerie (geste C.7), avec un disque presque plein.",
       "etapes": [
-        "Supprime le document d'essai depuis la Galerie (geste C.7), avec un disque presque plein.",
-        "La suppression est refusée, parce que la copie de secours est impossible.",
-        "Le message d'échec te propose de jeter la copie."
+        "Ce cas exige un disque presque plein. Pour le provoquer : importe plusieurs très gros fichiers .encre jusqu'à ce que le navigateur refuse.",
+        "Ouvre la Galerie et supprime le document d'essai.",
+        "Lis le message : la suppression est refusée parce que la copie de secours n'a pas pu être faite, et il te propose de jeter la copie existante.",
+        "Si tu ne peux pas provoquer le cas, tranche sur le principe."
       ],
-      "question": "Refuser la suppression quand la copie est impossible, est-ce acceptable ?",
+      "question": "Refuser la suppression quand la copie de secours est impossible, est-ce acceptable ?",
       "options": [
         "Acceptable",
         "Il faudrait pouvoir supprimer sans copie, en le disant"
       ],
-      "aujourdhui": "Pas de copie possible, donc pas de suppression. Il y a une SORTIE (« jeter la copie » depuis le message d'échec), pas une résolution.",
+      "aujourdhui": "Pas de copie possible, donc pas de suppression. Il y a une sortie (jeter la copie), pas une résolution.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.10.1"
+      "renvoi": "dossier § 2.10.1",
+      "contexte": "Supprimer un document prend d'abord une copie de secours sur le disque. Si le disque (le quota du navigateur) est plein, la copie est impossible, et la suppression est REFUSÉE : le message d'échec te propose alors de jeter l'ancienne copie pour faire de la place. C'est une sortie, pas une vraie solution. Faut-il pouvoir supprimer quand même, sans copie, en le disant ?",
+      "siChoix": [
+        "Rien ne change.",
+        "On permet de supprimer SANS copie, avec un message clair « aucune copie ne sera prise »."
+      ]
     },
     {
       "id": "2.10.2",
       "theme": "Copie de secours",
       "titre": "« Restaurer » n'ouvre pas le document restauré",
-      "geste": "Dans la Galerie, sur la ligne « ⟲ Copie de secours » (geste C.8), clique « Restaurer dans un nouveau document ».",
       "etapes": [
-        "Ouvre la Galerie, et sur la ligne « ⟲ Copie de secours » en haut (geste C.8) clique « Restaurer dans un nouveau document ».",
-        "Une carte de plus apparaît dans la Galerie, mais elle ne s'ouvre pas."
+        "Supprime le document d'essai depuis la Galerie pour avoir une copie de secours.",
+        "Sur la ligne « ⟲ Copie de secours » en haut de la Galerie, clique « Restaurer dans un nouveau document ».",
+        "Regarde : une carte « … (restauré) » apparaît dans la Galerie, mais tu restes dans la Galerie, elle ne s'ouvre pas.",
+        "Clique-la pour l'ouvrir. Aurais-tu préféré qu'elle s'ouvre toute seule ?"
       ],
-      "question": "Veux-tu que « Restaurer » ouvre le document restauré ?",
+      "question": "Veux-tu que « Restaurer » ouvre directement le document restauré ?",
       "options": [
         "Oui, l'ouvrir",
         "Non, garder juste la carte"
       ],
-      "aujourdhui": "Il crée une carte de plus dans la Galerie, avec le suffixe « (restauré) », et la réserve est GARDÉE : deux restaurations font deux cartes homonymes, ce qui est voulu.",
+      "aujourdhui": "Crée une carte de plus avec le suffixe « (restauré) », garde la copie ; deux restaurations font deux cartes homonymes, c'est voulu.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.10.2"
+      "renvoi": "dossier § 2.10.2",
+      "contexte": "Dans la Galerie, la ligne « ⟲ Copie de secours » a un bouton « Restaurer dans un nouveau document ». Il crée une nouvelle carte dans la Galerie avec le suffixe « (restauré) », mais il ne l'OUVRE pas : tu restes dans la Galerie. La copie est gardée, donc deux restaurations font deux cartes du même nom, c'est voulu.",
+      "siChoix": [
+        "On corrige : « Restaurer » ouvre le document restauré.",
+        "Rien ne change : ça crée juste la carte."
+      ]
     },
     {
       "id": "2.10.3",
       "theme": "Copie de secours",
       "titre": "Un document rouvert pendant une destruction en vol",
-      "geste": "Course difficile à provoquer à la main : rouvrir un document au moment exact où sa base est en train d'être détruite.",
       "etapes": [
-        "Course difficile à provoquer à la main : rouvrir un document au moment exact où sa base est détruite.",
-        "Aujourd'hui la base est recréée vide, et la copie en attente est tout ce qui reste.",
-        "Le refus actuel retire le filet au moment précis où il servirait."
+        "Il n'y a rien à faire à la main : ce cas ne se provoque pas depuis la page.",
+        "Lis le contexte ci-dessus et tranche sur le principe : quand un document est rouvert pendant sa destruction, que préfères-tu ?"
       ],
-      "question": "Publier la copie et le dire, ou empêcher la réouverture pendant la destruction ?",
+      "question": "Publier la copie de secours et le dire, ou empêcher la réouverture pendant la destruction ?",
       "options": [
         "Publier la copie et le dire",
         "Empêcher la réouverture"
       ],
-      "aujourdhui": "La requête d'ouverture est mise en file DERRIÈRE la destruction, la base est recréée VIDE, et la copie en attente est tout ce qui reste. Le refus actuel retire le filet au moment où il sert. Appliqué et raisonné, PAS mesuré : la course n'est pas pilotable depuis la page.",
+      "aujourdhui": "L'ouverture attend derrière la destruction, la base est recréée vide, la copie en attente est tout ce qui reste, et le refus actuel retire le filet au moment où il sert.",
       "prioritaire": false,
-      "renvoi": "dossier § 2.10.3"
+      "renvoi": "dossier § 2.10.3",
+      "contexte": "Cas limite, impossible à provoquer à la main : rouvrir un document à l'instant précis où sa base de données est en train d'être détruite (juste après une suppression). Aujourd'hui, la demande d'ouverture attend derrière la destruction, la base est recréée VIDE, et la copie de secours en attente est tout ce qui reste ; mais le logiciel refuse de l'utiliser, précisément au moment où elle servirait. Deux corrections possibles : publier la copie et le dire, ou empêcher la réouverture pendant la destruction. Raisonné, pas mesuré.",
+      "siChoix": [
+        "Le document rouvert est reconstruit depuis la copie de secours, avec un message qui le dit.",
+        "La réouverture est bloquée tant que la destruction n'est pas finie (quelques secondes), avec un message."
+      ]
     }
   ],
   "reserves": [

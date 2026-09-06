@@ -46,3 +46,13 @@ gestes qui renvoyaient à un autre geste ont été réécrits ainsi.
 Le formulaire « Mes ajouts » accepte des images AVANT la création de l'ajout (zone `#captures-form`,
 buffer `enAttente`) : elles sont poussées dans `captures` avec `cat: ajouts` et `cible: <id de l'ajout>`
 au moment de l'envoi, comme celles jointes après coup sur la carte.
+
+## Arbitrages en version longue (06/09 après-midi, « je ne comprends rien, sois plus détaillé »)
+
+Chaque arbitrage porte maintenant : `contexte` (« De quoi il s'agit » : les mots expliqués, le
+problème, pourquoi ça se pose), `etapes` complètes et autonomes (les étapes du geste recopiées, avec
+l'endroit exact dans l'interface et le résultat attendu ; le numéro du geste entre parenthèses n'est
+qu'un repère), `coller` quand il faut une ligne de console ou une phrase pour Claude, `question`,
+`aujourdhui`, et `siChoix` (une phrase par option, même ordre que `options` : « ce que ça change »).
+Les libellés d'`options` ne bougent JAMAIS : les choix de Reda sont stockés par libellé dans
+`gate-arbitrages`. Le champ `geste` (résumé d'une ligne) a été retiré.
