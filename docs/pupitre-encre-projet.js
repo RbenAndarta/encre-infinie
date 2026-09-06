@@ -1,0 +1,33 @@
+const PROJET = {
+  nom: "Encre Infinie",
+  branche: "vague10-theme",
+  main: "799d752",
+  code: "1e991a5",
+  docs: "c1bacbd",
+  date: "2026-09-05",
+  chantiers: [
+    { id:"api", nom:"Sous-projet 1 · API interne v2", etat:"clos", commit:"4683067", quand:"04/09 13:15", detail:"10 tâches, façade `window.encre` : 46 commandes, schémas, cadre mille, objets nommés, encre vivante, style, vision. banc:api 281/0 + 24/0.", attend:"ton gate (bloc B)" },
+    { id:"tas2", nom:"Tas 2 · UX des outils", etat:"clos", commit:"33c308a", quand:"05/09 02:30", detail:"12 tranches (zones nommées, mode ligne, réglages de sélection, ⇧/⌥…), revue finale de branche, corpus de 57 bancs rejoué sur worktree isolé (54 verts, 2 préexistants attestés).", attend:"ton gate (bloc C) + 3 arbitrages prioritaires" },
+    { id:"mcp", nom:"Sous-projet 3 · MCP (la porte IA)", etat:"clos", commit:"1e991a5", quand:"05/09 12:15", detail:"5 tranches + vague finale : pont Node, pont dans l'app + badge « agent connecté », serveur MCP stdio aux 46 outils dérivés, image au modèle + cache, 7 ressources, 3 invites, docs/mcp.md. banc:mcp 89/0/25 · 42/0/13 · 118/0/29.", attend:"ton gate (bloc D)" },
+    { id:"gate", nom:"Gate manuel de Reda", etat:"en cours", commit:"", quand:"maintenant", detail:"37 gestes, 42 arbitrages, `docs/dossier-de-gate-ia.md`. Rien n'est mergé sur `main` avant ton « c'est bon ».", attend:"toi" },
+    { id:"agent", nom:"Agent intégré (IA par clé API + relais)", etat:"parqué", commit:"", quand:"décision Reda 03/09", detail:"Parqué en fin de projet : la seule porte IA est le MCP avec ton abonnement Claude.", attend:"une décision, après le gate" },
+  ],
+  chiffres: [
+    { l:"gzip du chunk principal", v:"366,31 ko", n:"plafond MCP 367,79 · référence API 355,68" },
+    { l:"chunk du pont (seulement avec ?pont=1)", v:"1,70 ko", n:"7 marqueurs du pont à zéro dans le principal" },
+    { l:"commandes de la façade", v:"46", n:"toutes dérivées en outils MCP, aucune liste en dur" },
+    { l:"bancs MCP", v:"249 OK · 0 KO", n:"67 contre-preuves qui sabotent l'instrument" },
+    { l:"bancs API", v:"305 OK · 0 KO", n:"108 contre-preuves" },
+    { l:"leçons au registre", v:"149", n:"148-149 ajoutées ce matin" },
+  ],
+  apres: [
+    { id:"decoupe-mcp", titre:"Découper serveur/mcp.js (917 lignes) en config / masque / schemas-connus", pourquoi:"Recommandation de la revue finale, différée pour ne pas casser la correspondance code ↔ preuves avant ton gate. ~480 lignes restantes.", cout:"1 tranche, sans réécriture", source:"dossier § 5" },
+    { id:"sock-onglet", titre:"Durcissement `sock === onglet` du pont", pourquoi:"Réserve de sécurité connue : ne mord pas tant que « Couper » exige un rechargement. Devient obligatoire si tu tranches le § 2.8.5 autrement.", cout:"≤ 10 lignes + banc", source:"dossier § 5 (M6)" },
+    { id:"tas3", titre:"Tas 3 · sélections : nom de zone « Zone N » déjà pris → premier nom libre", pourquoi:"Résidu parqué du tas 2, première tranche qui touchera selections.ts.", cout:"petite", source:"registre tas 2" },
+    { id:"cutter", titre:"Trio cutter + lasso + sélection (branche outil-cutter, 6 commits non mergés)", pourquoi:"Ses 3 défauts sont corrigés et mesurés ; parqué en fin de projet (cap 28/07).", cout:"1 vague", source:"mémoire encre-cap-apres-cutter" },
+    { id:"dezoom", titre:"Ressenti du dézoom profond multi-calques (coût composite)", pourquoi:"Backlog V2 avec ton accord : passe allégée quand rien ne change, MSAA adaptatif.", cout:"chantier moteur", source:"CLAUDE.md § backlog V2" },
+    { id:"icones", titre:"Passe d'icônes dédiée (44 glyphes du livrable claude.ai)", pourquoi:"En suspens depuis la vague 10, attend ta liste de reprise.", cout:"1 vague design", source:"mémoire encre-vague5-complete" },
+    { id:"agent-integre", titre:"Agent intégré par clé API + relais", pourquoi:"Parqué le 03/09 : le MCP suffit tant que tu dessines avec ton abonnement.", cout:"sous-projet 2 entier", source:"cap 2026-09-02" },
+    { id:"forensique", titre:"Récupération forensique du trait perdu (sauvegarde LevelDB du 18/07)", pourquoi:"Backlog V2.", cout:"inconnu", source:"CLAUDE.md § backlog V2" },
+  ],
+};

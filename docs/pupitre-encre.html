@@ -109,6 +109,14 @@ ul.simple li{margin:.25rem 0}
 .fiche dd{margin:0}
 .fiche dd.attendu{font-weight:500}
 .renvoi{color:var(--encre2);font-size:.8rem}
+ol.etapes{margin:.3rem 0 .4rem;padding-left:1.4rem}
+ol.etapes li{margin:.3rem 0}
+ol.etapes li::marker{color:var(--accent);font-weight:600}
+.coller{border:1px solid var(--trait);border-radius:8px;margin:.5rem 0;overflow:hidden;background:var(--fond)}
+.coller .quoi{font-size:.82rem;color:var(--encre2);padding:.4rem .7rem .1rem}
+.coller .ligne{display:flex;gap:.5rem;align-items:flex-start;padding:.3rem .5rem .5rem .7rem}
+.coller pre{margin:0;flex:1;white-space:pre-wrap;word-break:break-word;font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:.82rem;line-height:1.45}
+.coller .bt{flex:none;padding:.25rem .55rem;font-size:.8rem}
 .verdict{display:flex;flex-direction:column;gap:.35rem;align-self:start;min-width:8.5rem}
 .verdict .bt{width:100%;text-align:left}
 .verdict .bt.ok[aria-pressed="true"]{background:var(--ok-doux);border-color:var(--ok);color:var(--ok)}
@@ -304,6 +312,8 @@ let db = null;
 const $ = (s, r=document) => r.querySelector(s);
 const el = (t, a={}, ...enf) => { const e=document.createElement(t); for (const [k,v] of Object.entries(a)) { if (k==='class') e.className=v; else if (k==='html') e.innerHTML=v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k,v);} for (const c of enf) if (c!=null) e.append(c); return e; };
 const md = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/`([^`]+)`/g, '<code>$1</code>');
+const etapesEl = (liste) => { if (!liste||!liste.length) return null; const ol=el('ol',{class:'etapes'}); for (const e of liste) ol.append(el('li',{html:md(e)})); return ol; };
+const collerEl = (liste) => { if (!liste||!liste.length) return null; const w=el('div'); for (const c of liste) { const pre=el('pre',{},c.code||''); w.append(el('div',{class:'coller'}, c.quoi?el('div',{class:'quoi', html:md(c.quoi)}):null, el('div',{class:'ligne'}, pre, el('button',{class:'bt', type:'button', onclick:async()=>{ try{ await navigator.clipboard.writeText(c.code||''); toast('Copié'); }catch(e){ const r=document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Sélectionné : ⌘C'); } }},'Copier')))); } return w; };
 const toast = m => { const t=$('#toast'); t.textContent=m; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'), 1600); };
 const tousGestes = () => DONNEES.blocs.flatMap(b => b.gestes);
 const meta = DONNEES.meta || {};
@@ -383,7 +393,7 @@ function rendrePrealables(){
   for (const p of DONNEES.prealables) {
     const c = el('input',{type:'checkbox'}); c.checked = !!etat.prealables[p.id]?.fait;
     c.addEventListener('change', ()=>{ etat.prealables[p.id]={fait:c.checked}; pousser('prealables', p.id); });
-    P.append(el('label',{class:'geste', style:'grid-template-columns:auto 1fr;align-items:start;cursor:pointer'}, c, el('div',{}, el('span',{class:'id'},p.id),' ', el('span',{html:md(p.texte)}), p.commande ? el('div',{style:'margin-top:.3rem'}, el('code',{},p.commande)) : null)));
+    P.append(el('label',{class:'geste', style:'grid-template-columns:auto 1fr;align-items:start;cursor:pointer'}, c, el('div',{}, el('span',{class:'id'},p.id),' ', el('span',{html:md(p.texte)}), p.commande ? collerEl([{quoi:null, code:p.commande}]) : null, p.verification ? el('div',{class:'renvoi', html:'Vérifie : '+md(p.verification)}) : null)));
   }
 }
 
@@ -398,8 +408,13 @@ function rendreGestes(){
       const s = etat.gestes[g.id] || {};
       const carte = el('article',{class:'geste '+(s.v||'')+(s.v?' fait':''), id:'g-'+g.id});
       const fiche = el('dl',{class:'fiche'});
-      for (const [k,l] of [['ou','Où'],['faire','Faire'],['attendu','Attendu'],['sortie','Sortie']]) if (g[k]) fiche.append(el('dt',{},l), el('dd',{class:k, html:md(g[k])}));
-      carte.append(el('div',{}, el('div',{class:'tete'}, el('span',{class:'id'},g.id), el('span',{class:'titre'},g.titre), g.bloquant?el('span',{class:'bloquant'},'bloquant'):null), fiche, g.renvoi?el('div',{class:'renvoi'},'→ '+g.renvoi):null));
+      if (g.ou) fiche.append(el('dt',{},'Où'), el('dd',{class:'ou', html:md(g.ou)}));
+      if (g.faire && !(g.etapes&&g.etapes.length)) fiche.append(el('dt',{},'Faire'), el('dd',{class:'faire', html:md(g.faire)}));
+      if (g.etapes&&g.etapes.length) fiche.append(el('dt',{},'Étapes'), el('dd',{}, etapesEl(g.etapes)));
+      if (g.coller&&g.coller.length) fiche.append(el('dt',{},'À coller'), el('dd',{}, collerEl(g.coller)));
+      if (g.attendu) fiche.append(el('dt',{},'Attendu'), el('dd',{class:'attendu', html:md(g.attendu)}));
+      if (g.sortie) fiche.append(el('dt',{},'Sortie'), el('dd',{class:'sortie', html:md(g.sortie)}));
+      carte.append(el('div',{}, el('div',{class:'tete'}, el('span',{class:'id'},g.id), el('span',{class:'titre'},g.titre), g.bloquant?el('span',{class:'bloquant'},'bloquant'):null), (g.faire&&g.etapes&&g.etapes.length)?el('p',{class:'intro', style:'margin:.2rem 0 .3rem', html:md(g.faire)}):null, fiche, g.renvoi?el('div',{class:'renvoi'},'→ '+g.renvoi):null));
       const v = el('div',{class:'verdict'});
       for (const [val,lab] of [['ok','✓ OK'],['ko','✗ KO'],['revoir','~ À revoir']]) v.append(el('button',{class:'bt '+val, 'aria-pressed':String(s.v===val), onclick:()=>{ etat.gestes[g.id]=Object.assign({}, s, {v: s.v===val ? '' : val}); pousser('gestes', g.id); rendreGestes(); }}, lab));
       carte.append(v);
@@ -425,7 +440,9 @@ function rendreArb(){
     const carte = el('article',{class:'arb'+((s.choix||s.c)?' tranche':''), id:'a-'+a.id});
     carte.append(el('div',{class:'tete'}, el('span',{class:'id'},'§ '+a.id), el('span',{class:'titre'},a.titre), a.prioritaire?el('span',{class:'prio'},'prioritaire'):null));
     const fiche = el('dl',{class:'fiche'});
-    if (a.geste) fiche.append(el('dt',{},'Sentir'), el('dd',{html:md(a.geste)}));
+    if (a.etapes&&a.etapes.length) fiche.append(el('dt',{},'Sentir'), el('dd',{}, etapesEl(a.etapes)));
+    else if (a.geste) fiche.append(el('dt',{},'Sentir'), el('dd',{html:md(a.geste)}));
+    if (a.coller&&a.coller.length) fiche.append(el('dt',{},'À coller'), el('dd',{}, collerEl(a.coller)));
     fiche.append(el('dt',{},'Question'), el('dd',{class:'question', html:md(a.question)}));
     if (a.aujourdhui) fiche.append(el('dt',{},'Aujourd\'hui'), el('dd',{html:md(a.aujourdhui)}));
     carte.append(fiche);
