@@ -33,7 +33,7 @@ image : `captures/<cat>-<id>-<horodatage>` avec `{cat, cible, data (data URI), w
 dans localStorage. Le compte-rendu mentionne `[n captures jointes]` par ligne.
 
 Les lire : `read_db` `list` sur `captures` avec `out_dir`, puis
-`node docs/pupitre-captures.js <out_dir>/captures <scratchpad>/captures` et `Read` sur chaque `.jpg`.
+`node docs/pupitre-captures.cjs <out_dir>/captures <scratchpad>/captures` et `Read` sur chaque `.jpg`.
 Pour ne lire que celles d'une carte : `query` avec `where [["cible","==","B.2"]]`.
 
 ## Règles d'écriture des renvois (06/09 après-midi, demande de Reda)

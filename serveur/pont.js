@@ -359,6 +359,20 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
   let onglet = null
   /** @type {{ version: string, schemas: Record<string, unknown> } | null} */
   let infos = null
+  /**
+   * L'ONGLET EST-IL MASQUÉ ? (gate IA, 06/09 : dix expirations de 60 s.)
+   *
+   * Quand l'onglet passe en arrière-plan — l'utilisateur revient à son
+   * terminal —, le navigateur gèle sa boucle de rendu, et la file de la façade
+   * (drainée à chaque frame) ne bouge plus : chaque appel attendait les
+   * soixante secondes du budget, pendant que `encre_pont_etat` disait
+   * « connecté ». L'onglet nous DIT désormais sa visibilité (message
+   * `visibilite`, émis à l'appairage et à chaque `visibilitychange`), et un
+   * appel reçu pendant qu'il est masqué est refusé TOUT DE SUITE, en nommant
+   * le geste. L'onglet porte la même ceinture de son côté, au cas où ce
+   * drapeau serait en retard d'un message.
+   */
+  let masque = false
   /** @type {Map<number, { resoudre: (v: any) => void, minuteur: NodeJS.Timeout }>} */
   const enVol = new Map()
   let prochainId = 1
@@ -494,6 +508,7 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
     const mort = onglet
     onglet = null
     infos = null
+    masque = false
     fermerSocket(mort, code, raison)
     // Les appels en vol ne recevront jamais leur réponse : on les REFUSE, on
     // ne les laisse pas expirer en silence soixante secondes plus tard.
@@ -608,6 +623,8 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
          * client. Une version réelle fait deux caractères.
          */
         infos = { version: String(m.version ?? '').slice(0, VERSION_MAX_CARACTERES), schemas }
+        // Un onglet neuf est tenu pour visible tant qu'il n'a pas dit le contraire.
+        masque = false
         sock.send(JSON.stringify({ v: PONT_VERSION, type: 'accepte' }))
         journal(`onglet connecté (façade v${pourLeJournal(infos.version)}, ${Object.keys(infos.schemas).length} commandes)`)
         prevenir(true)
@@ -621,6 +638,22 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
        * STRICTEMENT : voir `idDeReponse`, qui refuse ce que `Number` savait
        * tordre en 1 (`true`, `[1]`).
        */
+      /**
+       * LA VISIBILITÉ DE L'ONGLET, AVANT LES RÉPONSES : ce message ne porte
+       * pas d'`id`, et le traiter comme une réponse l'aurait fait journaliser
+       * « identifiant non conforme » puis ignorer. `masque` vient du fil et
+       * n'est lu qu'en booléen strict : toute autre valeur vaut « visible ».
+       */
+      if (m.type === 'visibilite') {
+        const avant = masque
+        masque = m.masque === true
+        if (masque !== avant) {
+          journal(masque
+            ? 'onglet MASQUÉ (arrière-plan) — les appels sont refusés tout de suite jusqu’à son retour'
+            : 'onglet de nouveau visible — les appels reprennent')
+        }
+        return
+      }
       const idRecu = idDeReponse(m.id)
       if (idRecu === null) {
         // Ni ignorée en silence, ni fatale : c'est une réponse qui ne répond à
@@ -647,7 +680,17 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
       }
       e.resoudre(reponse)
     })
-    sock.on('close', () => { if (sock === onglet) lacherOnglet('socket fermée') })
+    /**
+     * LA TRACE DE FERMETURE PORTE LE CODE ET LA RAISON (journal du 06/09,
+     * § 14 : un onglet s'était détaché « sans trace exploitable »). `raison`
+     * vient du fil, en `Buffer` : bornée par `pourLeJournal` comme tout ce qui
+     * s'y écrit.
+     */
+    sock.on('close', (code, raison) => {
+      if (sock !== onglet) return
+      const r = pourLeJournal(String(raison ?? ''))
+      lacherOnglet(`socket fermée par l’onglet (code ${code}${r === '' ? '' : ` — ${r}`})`)
+    })
   })
 
   return {
@@ -656,6 +699,8 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
     enPanne: () => panne,
     ongletPresent: () => onglet !== null,
     infosOnglet: () => infos,
+    /** L'onglet connecté est-il en arrière-plan (d'après ce qu'il a dit) ? */
+    ongletMasque: () => onglet !== null && masque,
     /** @param {(present: boolean) => void} fn */
     surOnglet: (fn) => { abonnes.push(fn) },
     /**
@@ -683,7 +728,13 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
      * @param {unknown} entree
      * @returns {Promise<{ ok: true, sortie: unknown } | { ok: false, erreur: { code: string, message: string, detail?: unknown } }>}
      */
-    appeler: (commande, entree) =>
+    /**
+     * `options.delaiMs` — un budget PLUS COURT pour cet appel-ci, jamais plus
+     * long que celui du pont : la lecture d'une invite doit rendre la main
+     * avant que le client MCP ne coupe la liaison (`INVITE_LECTURE_DELAI_MS`).
+     * @param {string} commande @param {unknown} entree @param {{ delaiMs?: number }} [options]
+     */
+    appeler: (commande, entree, options = {}) =>
       new Promise((resoudre) => {
         if (panne !== null) {
           // La panne d'écoute passe AVANT l'absence d'onglet : « aucun onglet
@@ -717,6 +768,27 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
                  */
                 'aucun onglet Encre Infinie n’est connecté — ouvre le lien d’appairage ' +
                 'donné par le serveur (outil encre_pont_lien) puis réessaie',
+            },
+          })
+          return
+        }
+        /**
+         * L'ONGLET MASQUÉ REFUSE TOUT DE SUITE — code `verrou`, comme
+         * « aucun onglet » : c'est un état de l'onglet que l'appelant ne peut
+         * pas lever lui-même, et le pont n'invente aucun code (cf.
+         * `CODES_ERREUR`). Attendre soixante secondes ici n'apprendrait rien de
+         * plus à personne.
+         */
+        if (masque) {
+          resoudre({
+            ok: false,
+            erreur: {
+              code: 'verrou',
+              message:
+                `onglet masqué — l’onglet Encre Infinie est connecté mais en arrière-plan (ou sa fenêtre ` +
+                `entièrement recouverte) : le navigateur gèle son rendu et ${commande} ne peut pas s’exécuter. ` +
+                'Demande à l’utilisateur de remettre l’onglet au premier plan, puis réessaie — ' +
+                'n’attends pas, ne relance pas en boucle',
             },
           })
           return
@@ -773,13 +845,15 @@ export function demarrerPont({ port, jeton, journal = () => {}, delaiMs = PONT_D
           return
         }
         prochainId++
+        const delaiDemande = Number(options?.delaiMs)
+        const delai = Number.isFinite(delaiDemande) && delaiDemande > 0 ? Math.min(delaiDemande, delaiMs) : delaiMs
         const minuteur = setTimeout(() => {
           enVol.delete(id)
           resoudre({
             ok: false,
-            erreur: { code: 'budget', message: `l’onglet n’a pas répondu en ${delaiMs / 1000} s (${commande})` },
+            erreur: { code: 'budget', message: `l’onglet n’a pas répondu en ${delai / 1000} s (${commande})` },
           })
-        }, delaiMs)
+        }, delai)
         enVol.set(id, { resoudre, minuteur })
         onglet.send(message)
       }),

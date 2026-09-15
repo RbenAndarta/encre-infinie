@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { lancerClientMcp } from './client-mcp.mjs'
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { FICHIER_CACHE } from '../serveur/cache.js'
-import { planDInvite } from '../serveur/invites.js'
+import { INVITE_LECTURE_DELAI_MS, planDInvite } from '../serveur/invites.js'
 import { MENTION_DURABLE } from '../serveur/outils.js'
 import {
   CODES_ERREUR,
@@ -4006,7 +4006,7 @@ await jouer('BANC — le serveur MCP', async (j) => {
        * plus : au début. Le texte part toujours ; seule l'image manque.
        */
       const inviteSeule = await clientSeul.demander('prompts/get', {
-        name: 'dessiner', arguments: { repere: '1', demande: 'un cercle' },
+        name: 'dessiner', arguments: { demande: 'un cercle au repère 1' },
       })
       const typesSeuls = (inviteSeule.result?.messages ?? []).map((m) => m.content?.type)
       j.cas('sans onglet, une invite se rend TOUT DE MÊME — texte seul, sans image',
@@ -4030,6 +4030,24 @@ await jouer('BANC — le serveur MCP', async (j) => {
           `« ci-jointe » présent : ${texteSeul.includes('ci-jointe')}`,
         texteSeul.includes('Image jointe : NON') && texteSeul.includes('onglet') &&
           texteSeul.includes('encre_pont_lien') && !texteSeul.includes('ci-jointe'))
+      /**
+       * **LE LIEN SE DONNE AVEC SA CONSIGNE** (gate IA, D.1.3) : sans onglet,
+       * le modèle a ouvert un navigateur lui-même et dessiné dans le premier
+       * canevas venu. Chaque refus qui donne le lien dit maintenant que c'est
+       * l'utilisateur qui l'ouvre, jamais l'agent — `encre_pont_etat` compris.
+       */
+      const etatSeul = await clientSeul.demander('tools/call', { name: 'encre_pont_etat', arguments: {} })
+      const texteEtatSeul = String(etatSeul.result?.content?.[0]?.text ?? '')
+      j.cas('sans onglet, le lien se donne AVEC la consigne « n’ouvre aucun navigateur toi-même »',
+        'encre_pont_etat cite le lien ET « n’ouvre AUCUN navigateur »',
+        `« ${texteEtatSeul.slice(0, 140)} »`,
+        texteEtatSeul.includes('?pont=1') && texteEtatSeul.includes('n’ouvre AUCUN navigateur'))
+      const listeSeule = await clientSeul.demander('tools/list', {})
+      const descriptionsSeules = (listeSeule.result?.tools ?? []).map((t) => String(t.description ?? ''))
+      j.cas('… et la description de chaque outil du pont, sans onglet, la porte aussi',
+        'les deux outils du pont citent « n’ouvre » et le lien',
+        `${descriptionsSeules.length} outils · consigne sur ${descriptionsSeules.filter((d) => d.includes('n’ouvre')).length}`,
+        descriptionsSeules.length === 2 && descriptionsSeules.every((d) => d.includes('n’ouvre') && d.includes('?pont=1')))
     } finally {
       clientSeul.arreter()
       await clientSeul.attendreLaFin(4000)
@@ -4105,6 +4123,80 @@ await jouer('BANC — le serveur MCP', async (j) => {
         'aucun appel reçu par le faux onglet',
         `commande reçue : ${demandeCapture?.commande ?? '(aucune)'}`,
         demandeCapture?.commande !== 'vision.capturer', { contrePreuve: true })
+
+      /**
+       * **L'ONGLET MASQUÉ REFUSE TOUT DE SUITE** (gate IA, D.3.2 / D.4.1 /
+       * D.4.2 : dix expirations de soixante secondes pendant que
+       * `encre_pont_etat` disait « connecté »). Le faux onglet annonce qu'il
+       * est masqué ; un appel doit être refusé en nommant le geste, SANS
+       * atteindre l'onglet, et l'état doit le dire. Puis il redevient visible,
+       * et l'appel suivant lui parvient.
+       */
+      ongletSansImage.envoyer({ v: 1, type: 'visibilite', masque: true })
+      await new Promise((r) => setTimeout(r, 80))
+      const etatMasque = await clientSansImage.demander('tools/call', { name: 'encre_pont_etat', arguments: {} })
+      const texteEtatMasque = String(etatMasque.result?.content?.[0]?.text ?? '')
+      j.cas('`encre_pont_etat` dit « connecté mais MASQUÉ » quand l’onglet est en arrière-plan',
+        'un texte « Onglet connecté » citant « MASQUÉ » et le geste (premier plan)',
+        `« ${texteEtatMasque.slice(0, 140)} »`,
+        texteEtatMasque.includes('Onglet connecté') && texteEtatMasque.includes('MASQUÉ') &&
+          texteEtatMasque.includes('premier plan'))
+      const t0Masque = Date.now()
+      const appelMasque = await clientSansImage.demander('tools/call',
+        { name: 'vision_capturer', arguments: { cadre: { type: 'vue' } } })
+      const msMasque = Date.now() - t0Masque
+      const texteAppelMasque = String(appelMasque.result?.content?.[0]?.text ?? '')
+      j.cas('un appel pendant que l’onglet est MASQUÉ est refusé TOUT DE SUITE, en nommant le geste',
+        'isError en moins de 1 500 ms · « MASQUÉ » et « premier plan » dans le texte',
+        `${msMasque} ms · isError ${appelMasque.result?.isError} · « ${texteAppelMasque.slice(0, 90)} »`,
+        appelMasque.result?.isError === true && msMasque < 1500 &&
+          texteAppelMasque.includes('MASQUÉ') && texteAppelMasque.includes('premier plan'))
+      const recuPendantMasque = await ongletSansImage.prochain(300)
+      j.cas('contre-preuve · « l’appel a quand même atteint l’onglet masqué » doit TOMBER',
+        'le faux onglet a reçu une trame « appel »',
+        `reçu : ${recuPendantMasque === null ? 'rien' : JSON.stringify(recuPendantMasque).slice(0, 60)}`,
+        recuPendantMasque !== null, { contrePreuve: true })
+      ongletSansImage.envoyer({ v: 1, type: 'visibilite', masque: false })
+      await new Promise((r) => setTimeout(r, 80))
+      const appelVisiblePromise = clientSansImage.demander('tools/call',
+        { name: 'vision_capturer', arguments: { cadre: { type: 'vue' } } })
+      const demandeVisible = await ongletSansImage.prochain()
+      j.cas('… et une fois l’onglet de nouveau VISIBLE, l’appel suivant lui parvient',
+        'le faux onglet reçoit la trame « appel » de vision.capturer',
+        `reçu : ${demandeVisible?.commande ?? '(rien)'}`,
+        demandeVisible?.commande === 'vision.capturer')
+      if (demandeVisible !== null) {
+        ongletSansImage.envoyer({ v: 1, id: demandeVisible.id, reponse: { ok: true, sortie: { largeur: 7, hauteur: 7 } } })
+      }
+      await appelVisiblePromise
+
+      /**
+       * **LA CAPTURE D'UNE INVITE EST BORNÉE BIEN SOUS LES 60 s DU PONT**
+       * (journal du 06/09, § 12 : le client MCP abandonnait `prompts/get`
+       * avant la fin du budget et COUPAIT la liaison stdio). Le faux onglet
+       * reçoit la demande de capture et ne répond JAMAIS : l'invite doit se
+       * rendre « Image jointe : NON » en `INVITE_LECTURE_DELAI_MS` (+ marge),
+       * pas en soixante secondes.
+       */
+      const t0Muet = Date.now()
+      const inviteMuettePromise = clientSansImage.demander('prompts/get', {
+        name: 'critiquer', arguments: { repere: '1' },
+      })
+      const demandeMuette = await ongletSansImage.prochain()
+      const inviteMuette = await inviteMuettePromise
+      const msMuet = Date.now() - t0Muet
+      const texteMuet = (inviteMuette.result?.messages ?? [])
+        .filter((m) => m.content?.type === 'text').map((m) => String(m.content.text)).join('\n')
+      j.cas('une capture d’invite qui ne répond pas rend « Image jointe : NON » en ~8 s, pas en 60 s',
+        `entre ${INVITE_LECTURE_DELAI_MS} et ${INVITE_LECTURE_DELAI_MS + 3000} ms · « Image jointe : NON » · ` +
+        'la demande a bien atteint l’onglet',
+        `${msMuet} ms · demande ${demandeMuette?.commande ?? '(aucune)'} · ` +
+          `« ${texteMuet.split('\n').filter((l) => l.includes('Image jointe')).join(' ').slice(0, 90)} »`,
+        inviteMuette.error === undefined && msMuet >= INVITE_LECTURE_DELAI_MS && msMuet < INVITE_LECTURE_DELAI_MS + 3000 &&
+          texteMuet.includes('Image jointe : NON') && demandeMuette?.commande === 'vision.capturer')
+      j.cas('contre-preuve · « la borne de l’invite est celle du pont » doit TOMBER',
+        `l’invite a attendu au moins ${PONT_DELAI_MS} ms`,
+        `${msMuet} ms`, msMuet >= PONT_DELAI_MS, { contrePreuve: true })
     } finally {
       clientSansImage.arreter()
       await clientSansImage.attendreLaFin(4000)
@@ -4254,7 +4346,7 @@ await jouer('BANC — le serveur MCP', async (j) => {
 
     const dessiner = await client.demander('prompts/get', {
       name: 'dessiner',
-      arguments: { repere: String(repere.id), demande: 'une maison simple, au trait' },
+      arguments: { demande: `une maison simple, au trait, au repère ${repere.id}` },
     })
     const messages = dessiner.result?.messages ?? []
     const typesDuPremier = messages.flatMap((m) => [m.content?.type])
@@ -4324,6 +4416,56 @@ await jouer('BANC — le serveur MCP', async (j) => {
         String(m.content.text).includes('NE DESSINE RIEN')) &&
         (critiquer.result?.messages ?? []).some((m) => m.content?.type === 'image'))
 
+    /**
+     * **LE REPÈRE SE LIT DANS LA PHRASE — PAR SON NOM AUSSI, ET SANS REPÈRE
+     * C'EST LA VUE** (gate IA, D.4.4 et arbitrage 2.8.3). Le repère du banc
+     * s'appelle « banc-mcp » ; la phrase le désigne par ce nom, et l'invite
+     * dicte son NUMÉRO. Sans repère du tout, l'invite vise la vue courante et
+     * joint sa capture (`vision.vue`), avec `cadre: { type: "vue" }`.
+     */
+    const parLeNom = await client.demander('prompts/get', {
+      name: 'dessiner', arguments: { demande: 'un cercle au repère banc-mcp, au trait' },
+    })
+    const texteParLeNom = (parLeNom.result?.messages ?? []).filter((m) => m.content?.type === 'text')
+      .map((m) => String(m.content.text)).join('\n')
+    j.cas('l’invite « dessiner » comprend un repère désigné par son NOM, et dicte son numéro',
+      `aucune erreur · le texte cite « repère ${repere.id} » et cadre.id ${repere.id}`,
+      `erreur ${JSON.stringify(parLeNom.error?.message ?? null)?.slice(0, 60)} · ` +
+        `« repère ${repere.id} » : ${texteParLeNom.includes(`repère ${repere.id}`)}`,
+      parLeNom.error === undefined && texteParLeNom.includes(`repère ${repere.id}`) &&
+        texteParLeNom.includes(`id: ${repere.id} }`))
+    const critiquerParLeNom = await client.demander('prompts/get', {
+      name: 'critiquer', arguments: { repere: 'Banc-MCP' },
+    })
+    const texteCritiqueNom = (critiquerParLeNom.result?.messages ?? []).filter((m) => m.content?.type === 'text')
+      .map((m) => String(m.content.text)).join('\n')
+    j.cas('… et « critiquer » aussi, sans tenir compte de la casse',
+      `aucune erreur · le texte cite « repère ${repere.id} »`,
+      `erreur ${JSON.stringify(critiquerParLeNom.error?.message ?? null)?.slice(0, 60)}`,
+      critiquerParLeNom.error === undefined && texteCritiqueNom.includes(`repère ${repere.id}`))
+    const sansRepere = await client.demander('prompts/get', {
+      name: 'dessiner', arguments: { demande: 'un cercle au trait' },
+    })
+    const messagesSansRepere = sansRepere.result?.messages ?? []
+    const texteSansRepere = messagesSansRepere.filter((m) => m.content?.type === 'text')
+      .map((m) => String(m.content.text)).join('\n')
+    j.cas('sans repère dans la phrase, « dessiner » vise la VUE COURANTE et joint sa capture',
+      'aucune erreur · « VUE COURANTE » et cadre { type: "vue" } dans le texte · une image · « Image jointe : OUI »',
+      `erreur ${JSON.stringify(sansRepere.error?.message ?? null)?.slice(0, 50)} · ` +
+        `vue ${texteSansRepere.includes('VUE COURANTE')} · image ${messagesSansRepere.some((m) => m.content?.type === 'image')}`,
+      sansRepere.error === undefined && texteSansRepere.includes('VUE COURANTE') &&
+        texteSansRepere.includes('{ type: "vue" }') && texteSansRepere.includes('Image jointe : OUI') &&
+        messagesSansRepere.some((m) => m.content?.type === 'image'))
+    /**
+     * SABOTAGE DE L'INSTRUMENT : une invite qui viserait TOUJOURS la vue
+     * rendrait le cas ci-dessus vert en ignorant le repère. Le cas « par le
+     * nom » le tient déjà ; on le redit ici, en contre-preuve lisible.
+     */
+    j.cas('contre-preuve · « l’invite vise toujours la vue » doit TOMBER',
+      '« VUE COURANTE » dans le texte d’une demande qui NOMME un repère',
+      `${texteParLeNom.includes('VUE COURANTE')}`,
+      texteParLeNom.includes('VUE COURANTE'), { contrePreuve: true })
+
     const testerSansArg = await client.demander('prompts/get', { name: 'tester', arguments: {} })
     j.cas('une invite à qui il MANQUE un argument requis refuse en le nommant',
       'erreur JSON-RPC citant « scenario »',
@@ -4344,23 +4486,42 @@ await jouer('BANC — le serveur MCP', async (j) => {
      * laisserait quand même passer un message contenant « NaN » n'aurait rien
      * refusé.
      */
-    for (const [etiquette, valeur] of [
-      ['un NOM de repère', 'Test'],
-      ['un id à moitié numérique', '12abc'],
-      ['un nombre à virgule', '1.5'],
-      ['un espace', ' '],
+    /**
+     * DEPUIS LE GATE IA (06/09), LE REPÈRE SE LIT DANS LA PHRASE : un nom
+     * INCONNU est refusé en listant les repères qui existent, un « numéro »
+     * mal formé (« 12abc », « 1.5 ») est un nom que personne ne porte, et une
+     * phrase VIDE manque d'argument. Aucun des trois ne doit rendre « NaN ».
+     */
+    for (const [etiquette, valeur, attendu] of [
+      ['un NOM de repère inconnu', 'au repère Test', 'Test'],
+      ['un id à moitié numérique', 'au repère 12abc', '12abc'],
+      ['un nombre à virgule', 'au repère 1.5', '1.5'],
+      ['une phrase vide', ' ', 'demande'],
     ]) {
       const rendu = await client.demander('prompts/get', {
-        name: 'dessiner', arguments: { repere: valeur, demande: 'une maison simple, au trait' },
+        name: 'dessiner', arguments: { demande: valeur === ' ' ? ' ' : `une maison simple, au trait, ${valeur}` },
       })
       const tout = JSON.stringify(rendu.result ?? '')
       j.cas(`l’invite « dessiner » REFUSE ${etiquette} au lieu de dicter « repère NaN »`,
-        'erreur JSON-RPC nommant « repere » · aucun « NaN » rendu au modèle',
+        `erreur JSON-RPC citant « ${attendu} » · aucun « NaN » rendu au modèle`,
         `erreur ${JSON.stringify(rendu.error?.message ?? null)?.slice(0, 90)} · ` +
           `« NaN » dans le rendu : ${tout.includes('NaN')}`,
-        rendu.error !== undefined && String(rendu.error.message).includes('repere') &&
+        rendu.error !== undefined && String(rendu.error.message).includes(attendu) &&
           !tout.includes('NaN'))
     }
+    /**
+     * ⚠️ **ET UN NOM INCONNU DIT CE QUI EXISTE** : le refus liste les repères
+     * du document, avec leur numéro — c'est ce qui permet au modèle (ou à
+     * l'utilisateur) de corriger sans un aller-retour de plus.
+     */
+    const nomInconnu = await client.demander('prompts/get', {
+      name: 'dessiner', arguments: { demande: 'un cercle au repère Poisson' },
+    })
+    j.cas('… et le refus d’un nom inconnu LISTE les repères existants, numéro et nom',
+      `une erreur citant « Poisson » et « ${repere.id} « banc-mcp » »`,
+      JSON.stringify(nomInconnu.error?.message ?? null)?.slice(0, 120),
+      nomInconnu.error !== undefined && String(nomInconnu.error.message).includes('Poisson') &&
+        String(nomInconnu.error.message).includes(`${repere.id} « banc-mcp »`))
     /**
      * **UNE CHAÎNE BIEN FORMÉE PEUT DÉSIGNER UN NOMBRE IMPOSSIBLE.**
      *
@@ -4372,14 +4533,15 @@ await jouer('BANC — le serveur MCP', async (j) => {
      * invite n'appelle rien, elle DICTE un texte que le modèle exécutera.
      */
     const trop = await client.demander('prompts/get', {
-      name: 'dessiner', arguments: { repere: '9'.repeat(400), demande: 'une maison simple, au trait' },
+      name: 'dessiner', arguments: { demande: `une maison simple, au trait, au repère ${'9'.repeat(400)}` },
     })
     const rendu400 = JSON.stringify(trop.result ?? '')
     j.cas('l’invite « dessiner » REFUSE 400 chiffres au lieu de dicter « repère Infinity »',
-      'erreur JSON-RPC nommant « repere » · aucun « Infinity » rendu au modèle',
+      'erreur JSON-RPC (400 chiffres ne sont pas un entier sûr : c’est un nom que personne ne porte) · ' +
+      'aucun « Infinity » rendu au modèle',
       `erreur ${JSON.stringify(trop.error?.message ?? null)?.slice(0, 80)} · ` +
         `« Infinity » dans le rendu : ${rendu400.includes('Infinity')}`,
-      trop.error !== undefined && String(trop.error.message).includes('repere') &&
+      trop.error !== undefined && String(trop.error.message).includes('999') &&
         !rendu400.includes('Infinity'))
     /**
      * ⚠️ **ET L'URI HÉRITE DE LA MÊME BORNE**, puisqu'elle lit le même juge.
@@ -4403,7 +4565,7 @@ await jouer('BANC — le serveur MCP', async (j) => {
     const ordinaires = []
     for (const v of ['007', '3']) {
       const r = await client.demander('prompts/get', {
-        name: 'dessiner', arguments: { repere: v, demande: 'une maison simple, au trait' },
+        name: 'dessiner', arguments: { demande: `une maison simple, au trait, au repère ${v}` },
       })
       ordinaires.push(`${v} → ${r.error === undefined ? 'passe' : `REFUSÉ (${r.error.message.slice(0, 40)})`}`)
     }
@@ -4478,7 +4640,8 @@ await jouer('BANC — le serveur MCP', async (j) => {
     const survivants = []
     for (const [nomInvite, argsInvite] of [
       ['tester', { scenario: 'une spirale' }],
-      ['dessiner', { repere: '3', demande: 'une maison' }],
+      ['dessiner', { demande: 'une maison', cible: { type: 'repere', id: 3 } }],
+      ['dessiner', { demande: 'une maison', cible: { type: 'vue' } }],
     ]) {
       try {
         const p = planDInvite(nomInvite, argsInvite)
@@ -4486,7 +4649,7 @@ await jouer('BANC — le serveur MCP', async (j) => {
       } catch (e) { survivants.push(`${nomInvite} → JET (${String(e.message).slice(0, 30)})`) }
     }
     j.cas('contre-preuve · « la ceinture jette sur toute invite » doit TOMBER',
-      '`tester` sans repere ou `dessiner` avec « 3 » jette lui aussi',
+      '`tester` sans repere, `dessiner` sur le repère 3 ou sur la vue jette lui aussi',
       survivants.join(' · '),
       survivants.some((t) => t.includes('JET')), { contrePreuve: true })
 

@@ -4,11 +4,11 @@
 //
 // 1. Outil Artifact : action read_db, db_op list, collection captures, out_dir <dossier>
 //    → un JSON par capture dans <dossier>/captures/<id>.json ({cat, cible, data, w, h, octets, quand}).
-// 2. node docs/pupitre-captures.js <dossier>/captures <sortie>
+// 2. node docs/pupitre-captures.cjs <dossier>/captures <sortie>
 //    → <sortie>/<id>.jpg + une ligne par image (cible, taille, date). Puis Read sur chaque .jpg.
 const fs = require('fs'), path = require('path');
 const [src, dst] = process.argv.slice(2);
-if (!src || !dst) { console.error('usage : node docs/pupitre-captures.js <dossier des .json> <dossier de sortie>'); process.exit(1); }
+if (!src || !dst) { console.error('usage : node docs/pupitre-captures.cjs <dossier des .json> <dossier de sortie>'); process.exit(1); }
 fs.mkdirSync(dst, { recursive: true });
 const fichiers = fs.readdirSync(src).filter(f => f.endsWith('.json')).sort();
 for (const f of fichiers) {

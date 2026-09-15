@@ -1,0 +1,62 @@
+# Run « suite du gate IA » — 2026-09-15
+
+Source : les réponses de Reda dans le pupitre 00271356 (37 gestes / 37 jugés, 11 arbitrages / 42,
+1 ajout, 28 captures lues) + le journal `docs/journal-test-mcp-2026-09-06.md` § 19.
+Régime : une tranche par item, agents Opus pour le moteur, garde `hot-path-guard` bloquante
+avant chaque commit touchant `src/`, banc joué, un commit par tranche sur `vague10-theme`,
+JAMAIS de merge sur `main`, jamais de serveur sur 5173 (le canevas de Reda), bancs sur 5174.
+
+Condition `/goal` proposée : « Tous les items de docs/gate-ia-run-2026-09-15.md sont à l'état
+FAIT (commit sur vague10-theme, garde RAS, banc joué) ou PARQUÉ avec la raison écrite ; le
+pupitre 00271356 est republié avec les nouveaux tests et l'ajout marqué traité ; le bandeau
+vert de docs/prompts-reprise.md est à jour. »
+
+États : À FAIRE · EN COURS · FAIT (sha) · PARQUÉ (raison).
+
+## A. Le dessin (moteur) — agents Opus, séquentiels
+
+| # | Item | Source | État |
+|---|------|--------|------|
+| T1 | **Gomme pixel : la découpe au relâché rebouche/déforme** au lieu de garder la forme exacte de l'aperçu (gomme plus fine que le trait, souris à pression simulée). Reproduire, diagnostiquer, corriger — ou refuser la découpe (bande gardée) quand la géométrie ne peut pas reproduire l'aperçu, avec un refus nommé. | ajout « la gomme par pixel », arb 2.2.1 (3 captures) | EN COURS — diagnostic mesuré (la bande passait ENTRE deux points du trait, `mordus 0`, rien posé : non-événement), correctif = refus nommé + bande gardée, banc 44/0/5, garde en cours |
+| T2 | **Formes fermées sans fuseau à la jonction** : carré, rectangle, triangle, étoile cristallisés ET primitives API fermées gardent les fuseaux d'effilage aux deux bouts qui se rejoignent sur un COIN (le bloc de fermeture du tessellateur exige une tangente continue, vraie pour le cercle seulement). Attendu : jonction invisible, forme « parfaite ». | B.2, B.5, C.1, C.2 (captures : coin crocheté, pointe d'étoile effilée) | À FAIRE |
+| T3 | **Épaisseur constante d'une forme cristallisée redimensionnée** : « le trait s'amincit quand le cercle grandit, grossit quand il rétrécit » (pression simulée par la vitesse re-jouée sur des points plus espacés). | arb 2.1.3 (remarque) | À FAIRE |
+| T4 | **Pivot de ⌥ = centre exact** (décalage ~largeur ÷ 130 à chaque appui/relâché). | arb 2.1.5 « Visible, à corriger » | À FAIRE |
+| T5 | **Un tap sous ⇧ ne pose rien.** | arb 2.1.6 | À FAIRE |
+| T6 | **⌥ sur un triangle cristallisé → triangle équilatéral** (aujourd'hui ⌥ n'agit que sur cercle et carré). | C.2 « pas pour le triangle » | À FAIRE |
+
+## B. L'UX des outils
+
+| # | Item | Source | État |
+|---|------|--------|------|
+| T7 | **Outil sélection : sortie et état.** Reproduire : « reste activé quand il ne le faut pas », « cliquer un autre outil pas toujours pris en compte », « Échap ne sort pas », « lasso + mode ligne sélectionne un trait ». Corriger : Échap sans sélection rend la brosse ; l'outil se quitte au bouton ; mode ligne sans effet sur le lasso ; « Sélectionner le contenu » (panneau Calques) allume l'outil Sélection. | C.12, arb 2.2.3, C.9 (capture) | À FAIRE |
+| T8 | **État actif > survol** : un bouton allumé reste allumé sous la souris (3 boutons à bascule, surtout thème clair). | arb 2.2.2 (« bouton actif qui le restait ») | À FAIRE |
+| T9 | **Doctrine des réglages inactifs : ATTÉNUÉS (grisés)** — choix par défaut (convention la plus courante) faute de réponse lisible : rangée d'échelle de la gomme visible mais grisée sous la gomme pixel ; bouton mode ligne grisé sous la gomme. Reda peut renverser au pupitre. | arb 2.2.1 (prioritaire) | À FAIRE |
+| T10 | **Texte** : (a) le bloc se pose LÀ OÙ ON CLIQUE avec l'outil T, pas au centre de la vue ; (b) compteurs vivants pendant la frappe + phrase au présent (« Se posera en contours ») ; (c) ⌘ double-tap T n'ouvre plus un bloc au centre sans clic. | C.3, arb 2.4.1 | À FAIRE |
+| T11 | **Copie de secours** : dire combien de copies existent, habillage de la carte. | C.8 | À FAIRE |
+| T12 | **Galerie plein écran façon Procreate** (au lieu d'un popover), idem l'icône clé. | D.1.2 | PARQUÉ — chantier d'habillage à part (vague galerie), inscrit à « La suite » du pupitre |
+| T13 | **Lettres PLEINES** (texte) et **modifier un texte déjà posé**. | C.3 | PARQUÉ — le moteur ne rend que des traits (aucun remplissage de polygone, pas de triangulation) : « glyphes pleins » = tranche connue qui exige un chemin de maillage plein dans le moteur chunké ; l'édition après pose exige de garder le bloc vivant (le texte devient des traits par conception, leçon n°74). Inscrits à « La suite ». |
+
+## C. Le MCP
+
+| # | Item | Source | État |
+|---|------|--------|------|
+| T14 | **Onglet masqué → refus immédiat** (`onglet-masque`) au lieu de 60 s de silence ; `encre_pont_etat` dit « connecté mais masqué » ; `docs/api.md` § 10. | D.3.2, D.4.1, D.4.2, journal § 19.2.1 | EN COURS — côté SERVEUR fait (message `visibilite`, `ongletMasque()`, refus immédiat, état « connecté mais MASQUÉ », api.md § 10) ; côté ONGLET (`src/pont/index.ts`) à faire |
+| T15 | **Invite `dessiner` en langage naturel** : UN seul argument texte (« dessine-moi une maison au repère 2 ») ; le serveur extrait le numéro (ou le NOM du repère via `reperes.lister`) ; refus clair sinon ; capture de l'invite bornée bien sous le délai de Claude Code. | D.4.4, journal § 11-13, arb 2.8.3 | FAIT (serveur) — UN argument `demande`, numéro ou NOM (résolu par `reperes.lister`, préfixe toléré), sans repère = la vue ; capture bornée 8 s ; `critiquer` accepte un nom ; banc:mcp 128/0/32 ; à VÉRIFIER par Reda dans son terminal (découpage de Claude Code) |
+| T16 | **« N'ouvre pas de navigateur toi-même »** dans les refus sans onglet, les descriptions d'outils et l'invite : donner le lien à l'utilisateur et attendre. | D.1.3 (« il ouvre Claude Chrome et dessine dans n'importe quel canevas ») | FAIT (serveur) — `CONSIGNE_LIEN` sur tous les refus, `tools/list` sans onglet, `encre_pont_etat`, description d'`encre_pont_lien` |
+| T17 | **Badge de pilotage EN BAS** (il est en haut et recouvre le panneau Calques). | D.2.1 (capture) | À FAIRE |
+| T18 | **`opId` identique sur brouillon_ouvrir / dessin / valider** : vérifier que c'est le lot (voulu) et l'écrire dans `docs/api.md` ; compteur qui repart à 1 au réappairage. | journal § 13, § 19.2.5 | FAIT (docs) — api.md § 10 : même `opId` pour tout un lot (voulu), compteur propre à la page (repart au rechargement, pas au réappairage) |
+| T19 | **Mesurer PENDANT un dessin** : geste réécrit avec le rythme `vivant` (les appels sont séquentiels). | D.4.2, journal § 19.2.7 | À FAIRE (pupitre) |
+
+## D. Le pupitre et la clôture
+
+| # | Item | État |
+|---|------|------|
+| T20 | `docs/pupitre-captures.js` cassé (`require` sous `"type": "module"`) → `.cjs`. | FAIT |
+| T21 | Réécrire en clair les cartes non comprises (C.9, 2.2.1, 2.2.2, 2.2.3, 2.2.5) avec CE QUI A ÉTÉ FAIT et ce qu'il reste à vérifier ; ajouter les 8 tests du journal § 19.2 ; marquer l'ajout traité ; onglet Suivi = ce run ; republier. | À FAIRE |
+| T22 | Journal du 06/09 committé ; bandeau vert de `docs/prompts-reprise.md` ; mémoire ; leçons si erreur nouvelle. | À FAIRE |
+
+## Arbitrages sans réponse (2.3.1 → 2.10.3, 31)
+
+Aucun changement de code tant que Reda n'a pas tranché : on garde « aujourd'hui ». Exception
+déjà tranchée par ses commentaires : 2.4.1 (compteurs du texte → T10). Ils restent ouverts au
+pupitre.

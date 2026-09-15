@@ -489,5 +489,19 @@ découpable, donc c'est la taille bornée des schémas qui la garde sous les 3 m
 - **`dessin.chemins` mesure `taille` en unités de cadre**, comme tout le reste.
   Un cadre deux fois plus petit fait des traits deux fois plus fins à l'écran —
   c'est la convention, pas un bug.
+- **Un onglet MASQUÉ ne répond pas, et le dit.** Quand l'onglet passe en
+  arrière-plan (ou que sa fenêtre est entièrement recouverte), le navigateur
+  gèle sa boucle de rendu : la file n'est plus drainée, et AUCUNE commande ne
+  peut s'exécuter, pas même une lecture. Par le pont MCP, l'onglet annonce sa
+  visibilité au serveur (message `visibilite` à l'appairage et à chaque
+  `visibilitychange`) et tout appel est refusé tout de suite en `verrou`
+  « onglet masqué », au lieu d'attendre les 60 s du budget ; `encre_pont_etat`
+  dit « connecté mais MASQUÉ ». Le geste : remettre l'onglet au premier plan.
+- **L'`opId` d'un lot est le MÊME pour toutes ses commandes** — c'est voulu.
+  `brouillon.ouvrir`, chaque `dessin.*` posé dedans et `brouillon.valider`
+  rendent le même `opId`, parce qu'un lot EST un seul pas d'annulation ;
+  `historique.annuler` le défait d'un coup. L'`opId` est un compteur propre à
+  la page : il repart de zéro quand l'onglet est rechargé (pas au
+  réappairage), et deux onglets n'ont pas la même suite.
 - **Un `d` qui ne produit aucun sous-chemin** (`M 100 100` seul) pose zéro
   trait, rend `ids: []`, et ne crée aucun objet même si `objet` était donné.

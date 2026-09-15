@@ -78,15 +78,29 @@ suffit, et l'onglet se reconnecte tout seul quand le serveur revient.
 > dessine une spirale au repère 3, capture-la, puis mesure les frames
 > pendant 100 chemins
 
-Les invites toutes prêtes : `dessiner` (repère, demande, style), `critiquer`
-(repère), `tester` (scénario). Dans Claude Code, elles apparaissent comme
-`/mcp__encre__dessiner`.
+Les invites toutes prêtes : `dessiner` (une seule phrase), `critiquer`
+(un repère), `tester` (un scénario). Dans Claude Code, elles apparaissent comme
+`/mcp__encre__dessiner` (ou `/encre:dessiner`).
 
-**Le repère se désigne par son `id`, un nombre — jamais par son nom.** Les ids
-se lisent dans `encre://reperes`, ou par l'outil `reperes_lister`. Un nom
-(« Test ») est refusé, en le disant : la même règle vaut pour l'URI
-`encre://capture/repere/{id}`, et deux façons de désigner un repère seraient
-une de trop.
+**`dessiner` se demande en langage naturel, en UNE phrase** :
+
+> /mcp__encre__dessiner une maison simple au trait au repère 2
+
+Le repère se lit dans la phrase — par son **numéro** (« au repère 2 »,
+« repère n° 2 », « #2 ») ou par son **nom** (« au repère Salon » ; le nom est
+retrouvé dans `encre://reperes`, sans tenir compte de la casse ni des accents,
+et « Salon avec un toit » désigne bien « Salon »). Sans repère nommé, Claude
+dessine dans **la vue courante** — là où tu regardes. `critiquer` accepte de
+même un numéro ou un nom. Pourquoi une seule phrase : Claude Code découpe la
+ligne tapée sur les espaces et distribue les mots un par argument ; avec trois
+arguments, « 2 une maison simple au trait » donnait `demande: "une"` et jetait le
+reste (mesuré le 06/09). Si ton client ne transmet quand même que le premier
+mot, l'invite dit à Claude de reprendre la phrase complète que tu as tapée.
+
+Un nom de repère demande un onglet connecté (il faut lire la liste) ; un
+numéro, non — l'invite reste utilisable avant l'appairage, texte seul. La
+capture jointe à l'invite est bornée à 8 s : au-delà, l'invite se rend avec
+« Image jointe : NON » plutôt que de laisser le client couper la liaison.
 
 Les ressources, qu'un agent lit avant d'agir : `encre://document`,
 `encre://calques`, `encre://reperes`, `encre://objets`, `encre://style`,
@@ -165,6 +179,8 @@ parce que c'est l'état normal d'un serveur qui n'a encore jamais vu d'onglet.
 | Le serveur ne démarre pas dans Claude Desktop | Chemin absolu faux, ou dépendances non installées | Vérifie le chemin, lance `npm --prefix serveur install` |
 | « entrée trop grosse pour le pont » | Ce que Claude ENVOIE dépasse 16 Mio — un `.encre` passé à `fichiers_importer`, par exemple | Importe le fichier depuis l'application plutôt que par l'agent |
 | « réponse trop grosse pour le pont » | Ce que l'onglet RENVOIE dépasse 16 Mio — une capture trop lourde, un export | Demande une capture plus petite (`largeurPx`), ou exporte depuis l'application |
+| « l'onglet Encre Infinie est connecté mais MASQUÉ » | L'onglet est en arrière-plan (tu es revenu au terminal, ou sa fenêtre est entièrement recouverte) : le navigateur gèle son rendu et la file de commandes ne bouge plus | Remets l'onglet au premier plan (il suffit qu'il soit visible, même à côté du terminal), puis relance |
+| Claude ouvre un navigateur tout seul et dessine dans n'importe quel canevas | Le modèle a lu le lien d'appairage comme une invitation à l'ouvrir lui-même | Chaque refus et chaque description d'outil portent maintenant la consigne « donne ce lien à l'utilisateur, n'ouvre aucun navigateur toi-même » ; si ça se reproduit, dis-le-lui en clair et signale-le |
 
 Le serveur écrit tout son journal sur `stderr`, jamais sur `stdout` (qui est le
 transport). Claude Code et Claude Desktop conservent ce journal : c'est là que

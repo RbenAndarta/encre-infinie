@@ -108,6 +108,8 @@ ul.simple li{margin:.25rem 0}
 .fiche dt{color:var(--encre2);font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;padding-top:.15rem}
 .fiche dd{margin:0}
 .fiche dd.attendu{font-weight:500}
+.fiche dd.fait{background:color-mix(in srgb,#2e9e5b 12%,transparent);border-left:3px solid #2e9e5b;padding:.35rem .6rem;border-radius:4px;line-height:1.45}
+.fiche dt.fait-t{color:#2e9e5b}
 .fiche dd.contexte{line-height:1.5;color:var(--encre)}
 .sichoix{margin:0;padding-left:1.1rem;line-height:1.45}.sichoix li{margin:.15rem 0}.sichoix b{font-weight:600}
 .renvoi{color:var(--encre2);font-size:.8rem}
@@ -480,6 +482,7 @@ function rendreGestes(){
       if (g.coller&&g.coller.length) fiche.append(el('dt',{},'À coller'), el('dd',{}, collerEl(g.coller)));
       if (g.attendu) fiche.append(el('dt',{},'Attendu'), el('dd',{class:'attendu', html:md(g.attendu)}));
       if (g.sortie) fiche.append(el('dt',{},'Sortie'), el('dd',{class:'sortie', html:md(g.sortie)}));
+      if (g.fait) fiche.append(el('dt',{class:'fait-t'},'Fait depuis'), el('dd',{class:'fait', html:md(g.fait)}));
       carte.append(el('div',{}, el('div',{class:'tete'}, el('span',{class:'id'},g.id), el('span',{class:'titre'},g.titre), g.bloquant?el('span',{class:'bloquant'},'bloquant'):null), (g.faire&&g.etapes&&g.etapes.length)?el('p',{class:'intro', style:'margin:.2rem 0 .3rem', html:md(g.faire)}):null, fiche, g.renvoi?el('div',{class:'renvoi'},'→ '+g.renvoi):null));
       const v = el('div',{class:'verdict'});
       for (const [val,lab] of [['ok','✓ OK'],['ko','✗ KO'],['revoir','~ À revoir']]) v.append(el('button',{class:'bt '+val, 'aria-pressed':String(s.v===val), onclick:()=>{ etat.gestes[g.id]=Object.assign({}, s, {v: s.v===val ? '' : val}); pousser('gestes', g.id); rendreGestes(); }}, lab));
@@ -513,6 +516,7 @@ function rendreArb(){
     fiche.append(el('dt',{},'Question'), el('dd',{class:'question', html:md(a.question)}));
     if (a.aujourdhui) fiche.append(el('dt',{},'Aujourd\'hui'), el('dd',{html:md(a.aujourdhui)}));
     if (a.siChoix&&a.siChoix.length) { const ul=el('ul',{class:'sichoix'}); (a.options||[]).forEach((o,i)=>{ if(a.siChoix[i]) ul.append(el('li',{html:'<b>'+md(o)+'</b> : '+md(a.siChoix[i])})); }); fiche.append(el('dt',{},'Si tu choisis'), el('dd',{}, ul)); }
+    if (a.fait) fiche.append(el('dt',{class:'fait-t'},'Fait depuis'), el('dd',{class:'fait', html:md(a.fait)}));
     carte.append(fiche);
     const opts = el('div',{class:'options'});
     const choisir = o => { etat.arb[a.id]=Object.assign({}, etat.arb[a.id], {choix:o}); pousser('arb', a.id); carte.classList.add('tranche'); };

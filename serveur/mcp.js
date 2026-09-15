@@ -29,7 +29,10 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { ecrireCache, lireCache } from './cache.js'
-import { argumentsFautifs, argumentsManquants, listeInvites, planDInvite } from './invites.js'
+import {
+  argumentsManquants, cibleDemandee, INVITE_LECTURE_DELAI_MS, listeInvites, planDInvite, reperesEnClair,
+  resoudreNom,
+} from './invites.js'
 import { lienAppairage, lireOuCreerJeton } from './jeton.js'
 import { demarrerPont, jetonValide, PONT_PORT_DEFAUT, pourLeJournal } from './pont.js'
 import { commandeDeLOutil, nomOutil, outilsDepuisSchemas, versContenuMcp } from './outils.js'
@@ -192,6 +195,22 @@ if (PORT_PONT_POSE && portDuPont !== secret.port) {
 const pont = demarrerPont({ port: portDuPont, jeton: secret.jeton, journal })
 const lien = lienAppairage({ jeton: secret.jeton, port: portDuPont, portApp: PORT_APP })
 
+/**
+ * LA CONSIGNE QUI ACCOMPAGNE LE LIEN, PARTOUT OÙ IL SE DONNE (gate IA, D.1.3).
+ *
+ * Reda a demandé « dessine-moi un carré » sans onglet ouvert : le modèle a lu
+ * le refus, puis a PRIS L'INITIATIVE d'ouvrir un navigateur lui-même (Claude in
+ * Chrome) sur le premier canevas venu, et y a dessiné le carré — dans un
+ * document qui n'était pas celui de l'utilisateur. Un lien sans consigne se
+ * lit comme une invitation à l'ouvrir. La consigne vit ICI, une fois, et
+ * chaque refus, chaque description d'outil qui donne le lien la porte : l'écrire
+ * à un endroit sur trois laisserait au modèle une porte pour bien faire à côté.
+ */
+const CONSIGNE_LIEN =
+  'Donne ce lien à l’utilisateur et attends qu’il l’ouvre LUI-MÊME dans son navigateur — ' +
+  'n’ouvre AUCUN navigateur ni onglet toi-même (ni Claude in Chrome, ni Playwright, ni `open`) : ' +
+  'tu piloterais un autre document que le sien.'
+
 journal(`pont à l’écoute sur 127.0.0.1:${portDuPont}`)
 /**
  * ⚠️ **LE LIEN ENTIER N'EST ÉCRIT QU'À LA CRÉATION DU JETON** (ruling C7).
@@ -216,14 +235,16 @@ const OUTILS_PONT = [
     name: 'encre_pont_lien',
     description:
       'Rend le lien à ouvrir dans le navigateur pour connecter un onglet Encre Infinie à ce serveur. ' +
-      'À appeler quand aucun onglet n’est connecté.',
+      'À appeler quand aucun onglet n’est connecté. Donne le lien à l’utilisateur : c’est LUI qui l’ouvre, ' +
+      'jamais toi (aucun navigateur, aucun onglet ouvert par l’agent).',
     inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, title: 'Lien d’appairage' },
   },
   {
     name: 'encre_pont_etat',
     description:
-      'Dit si un onglet Encre Infinie est connecté, quelle version de façade il expose et combien de commandes il offre.',
+      'Dit si un onglet Encre Infinie est connecté, s’il est visible ou masqué (en arrière-plan, aucune commande ' +
+      'ne peut alors s’exécuter), quelle version de façade il expose et combien de commandes il offre.',
     inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, title: 'État du pont' },
   },
@@ -308,7 +329,7 @@ const refuser = (t) => { throw new Error(masquer(t)) }
  * @param {{ sujet: string, verbe: string }} quoi
  * @returns {Promise<{ ok: true, sortie: unknown } | { ok: false, refus: string, cause: string }>}
  */
-const appelerParLePont = async (commande, entree, quoi) => {
+const appelerParLePont = async (commande, entree, quoi, options = {}) => {
   const panne = pont.enPanne()
   if (panne !== null) {
     return { ok: false, refus: `[verrou] ${panne}`, cause: `le pont n’écoute pas (${panne})` }
@@ -318,12 +339,27 @@ const appelerParLePont = async (commande, entree, quoi) => {
       ok: false,
       refus:
         `${quoi.sujet} existe, mais aucun onglet Encre Infinie n’est connecté pour ${quoi.verbe}. ` +
-        `Ouvre le lien d’appairage dans le navigateur, puis réessaie : ${lien} ` +
-        '(appelle l’outil encre_pont_lien pour l’obtenir en entier)',
+        `Le lien d’appairage à ouvrir dans le navigateur : ${lien} ` +
+        `(appelle l’outil encre_pont_lien pour l’obtenir en entier). ${CONSIGNE_LIEN} Puis réessaie.`,
       cause:
-        'aucun onglet Encre Infinie n’est connecté — appelle l’outil encre_pont_lien, ' +
-        'ouvre le lien qu’il rend, puis relance cette invite',
+        'aucun onglet Encre Infinie n’est connecté — appelle l’outil encre_pont_lien, donne le lien ' +
+        'qu’il rend à l’utilisateur (n’ouvre aucun navigateur toi-même), puis relance cette invite',
     }
+  }
+  /**
+   * L'ONGLET MASQUÉ REFUSE TOUT DE SUITE, ICI AUSSI (gate IA, D.3.2 / D.4.1 /
+   * D.4.2) : le pont le refuserait de la même façon, mais le dire avant
+   * d'appeler évite un aller-retour, et surtout donne au refus la MÊME forme
+   * que celui de l'onglet absent — un état que l'appelant ne peut pas lever
+   * lui-même, avec le geste qui le lève.
+   */
+  if (pont.ongletMasque()) {
+    const dit =
+      'l’onglet Encre Infinie est connecté mais MASQUÉ (en arrière-plan, ou sa fenêtre entièrement ' +
+      'recouverte) : le navigateur gèle son rendu et aucune commande ne peut s’exécuter. Demande à ' +
+      'l’utilisateur de remettre l’onglet au premier plan, puis réessaie — n’attends pas, ne relance ' +
+      'pas en boucle.'
+    return { ok: false, refus: `[verrou] ${dit}`, cause: dit }
   }
   /**
    * ⚠️ **LE SITE D'APPEL RATTRAPE, MÊME SI LE PONT PROMET DE NE PAS JETER.**
@@ -336,7 +372,7 @@ const appelerParLePont = async (commande, entree, quoi) => {
    */
   let reponse
   try {
-    reponse = await pont.appeler(commande, entree)
+    reponse = await pont.appeler(commande, entree, options)
   } catch (e) {
     journal(`le pont a jeté sur ${commande} : ${String(e)}`)
     const dit = `le pont n’a pas pu porter ${nomOutil(commande)} : ${String(e)}`
@@ -597,8 +633,8 @@ serveur.setRequestHandler(ListToolsRequestSchema, async () => {
   const connues = connuesDeLApp()
   if (connues === null) {
     const cause =
-      `aucun onglet n’est connecté pour l’instant : ouvre ${lien} — ` +
-      'appelle l’outil encre_pont_lien pour obtenir ce lien en entier'
+      `aucun onglet n’est connecté pour l’instant : le lien d’appairage est ${lien} — ` +
+      `appelle l’outil encre_pont_lien pour obtenir ce lien en entier. ${CONSIGNE_LIEN}`
     return {
       tools: OUTILS_PONT.map((o) => ({ ...o, description: masquer(`${o.description} (${cause})`) })),
     }
@@ -658,9 +694,13 @@ serveur.setRequestHandler(CallToolRequestSchema, async (requete) => {
      * portent déjà ; celui-ci était le seul à ne pas l'avoir.
      */
     return texte(infos === null
-      ? `Aucun onglet connecté. Ouvre ce lien dans le navigateur : ${lien} — ` +
-        'appelle l’outil encre_pont_lien pour l’obtenir en entier.'
-      : `Onglet connecté — façade v${infos.version}, ${Object.keys(infos.schemas).length} commandes.`)
+      ? `Aucun onglet connecté. Le lien d’appairage à ouvrir dans le navigateur : ${lien} — ` +
+        `appelle l’outil encre_pont_lien pour l’obtenir en entier. ${CONSIGNE_LIEN}`
+      : `Onglet connecté — façade v${infos.version}, ${Object.keys(infos.schemas).length} commandes.` +
+        (pont.ongletMasque()
+          ? ' ⚠️ Mais il est MASQUÉ (en arrière-plan) : aucune commande ne peut s’exécuter tant que ' +
+            'l’utilisateur ne l’a pas remis au premier plan — demande-le-lui, n’attends pas.'
+          : ' Visible : les commandes s’exécutent.'))
   }
 
   /**
@@ -822,10 +862,46 @@ serveur.setRequestHandler(GetPromptRequestSchema, async (requete) => {
    * valeur non jugée — c'est ainsi qu'un `repere: "Test"` dictait « cadre.id:
    * NaN » au modèle.
    */
-  const fautifs = argumentsFautifs(nom, args)
-  if (fautifs.length > 0) refuser(`l’invite ${nom} refuse un argument : ${fautifs.join(' · ')}`)
+  /**
+   * **LA CIBLE SE LIT DANS LA PHRASE, ET SE RÉSOUT ICI** (gate IA, D.4.4 :
+   * « il faudrait pouvoir demander en langage naturel »). `dessiner` n'a plus
+   * qu'UN argument texte ; le repère y est un NUMÉRO (« au repère 2 »), un NOM
+   * (« au repère Salon »), ou rien — et rien veut dire la vue courante. Un nom
+   * demande une lecture (`reperes.lister`) ; sans onglet, on le dit et on
+   * réclame le numéro plutôt que d'inventer un cadre. Un numéro, lui, se dicte
+   * sans onglet : l'invite reste utilisable au début d'une session.
+   */
+  const voulu = cibleDemandee(nom, args)
+  /** @type {import('./invites.js').Cible | undefined} */
+  let cible
+  if (nom === 'dessiner' || nom === 'critiquer') {
+    if (voulu !== null && 'id' in voulu) {
+      cible = { type: 'repere', id: voulu.id }
+    } else if (voulu !== null) {
+      const lecture = await appelerParLePont('reperes.lister', {}, { sujet: 'La liste des repères', verbe: 'la lire' })
+      if (lecture.ok !== true) {
+        refuser(
+          `l’invite ${nom} désigne le repère par son NOM (« ${voulu.nom.slice(0, 40)} »), et je ne peux pas ` +
+          `le retrouver : ${lecture.cause}. Donne son NUMÉRO à la place (« au repère 2 »).`,
+        )
+      }
+      const reperes = /** @type {any} */ (lecture.sortie)?.reperes
+      const trouve = resoudreNom(voulu.nom, Array.isArray(reperes) ? reperes : [])
+      if (trouve === null) {
+        refuser(
+          `aucun repère ne s’appelle « ${voulu.nom.slice(0, 40)} » — les repères de ce document : ` +
+          `${reperesEnClair(reperes)}. Donne un numéro (« au repère 2 ») ou un nom exact.`,
+        )
+      }
+      cible = { type: 'repere', id: Number(trouve.id) }
+    } else if (nom === 'dessiner') {
+      cible = { type: 'vue' }
+    } else {
+      refuser(`l’invite ${nom} exige un repère — son numéro ou son nom, dans « repere ».`)
+    }
+  }
 
-  const plan = planDInvite(nom, args)
+  const plan = planDInvite(nom, { ...args, cible })
   // Ceinture : `argumentsManquants` a déjà prouvé que l'invite existe. Une
   // fabrique qui ne peut pas casser vaut mieux qu'une fabrique dont la sûreté
   // dépend de son appelant — c'est la règle du garde de `masquer`.
@@ -859,8 +935,11 @@ serveur.setRequestHandler(GetPromptRequestSchema, async (requete) => {
   const images = []
   let causeSansImage = ''
   for (const lecture of plan.lectures) {
+    // Bornée BIEN sous le délai de `prompts/get` du client (`INVITE_LECTURE_DELAI_MS`) :
+    // une capture qui traîne rend « Image jointe : NON », pas une liaison coupée.
     const r = await appelerParLePont(
-      lecture.commande, lecture.entree, { sujet: 'La capture', verbe: 'la prendre' })
+      lecture.commande, lecture.entree, { sujet: 'La capture', verbe: 'la prendre' },
+      { delaiMs: INVITE_LECTURE_DELAI_MS })
     if (r.ok !== true) {
       journal(`invite ${nom} : ${lecture.commande} — ${r.cause} ; le texte part sans l’image`)
       causeSansImage = r.cause
