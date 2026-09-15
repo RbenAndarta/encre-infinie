@@ -1,6 +1,6 @@
 import {
   PONT_FERMETURE, PONT_MESSAGE_MAX, PONT_PORT_DEFAUT, PONT_VERSION,
-  type MessageReponse, type MessageServeur,
+  type MessageReponse, type MessageServeur, type MessageVisibilite,
 } from './protocole'
 import type { EncreApi } from '../api/index'
 
@@ -87,6 +87,38 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
   let socket: WebSocket | null = null
   let vivant = true
   let essais = 0
+  /**
+   * L'ONGLET DIT S'IL EST MASQUÉ (gate IA, 06/09 : dix appels expirés à 60 s
+   * pendant que Reda était revenu à son terminal, et `encre_pont_etat` qui
+   * disait « connecté »).
+   *
+   * Quand l'onglet passe en arrière-plan, le navigateur gèle
+   * `requestAnimationFrame`, donc la file de la façade n'est plus drainée et
+   * AUCUN appel ne peut aboutir — mais la socket, elle, reçoit encore : c'est
+   * le seul travail de ce fichier qui tourne onglet masqué, et il sert à DIRE.
+   * Deux gestes : annoncer la visibilité au serveur (à l'appairage et à chaque
+   * `visibilitychange`, pour qu'il refuse sans aller-retour et que l'état le
+   * dise), et refuser ici même un `appel` reçu pendant qu'on est masqué — la
+   * ceinture, si l'annonce est en retard d'un message. Le code est `verrou`,
+   * comme « aucun onglet » : un état que l'appelant ne lève pas lui-même, avec
+   * le geste qui le lève. `visibilityState` couvre aussi la fenêtre entièrement
+   * recouverte sur macOS (suivi d'occlusion de Chrome).
+   *
+   * ⚠️ AUCUN TRAVAIL PAR FRAME AJOUTÉ : un écouteur d'événement, une lecture de
+   * `document.visibilityState` par message reçu.
+   */
+  const masque = (): boolean => document.visibilityState === 'hidden'
+  /** Émet sur LA socket donnée (comme `repondre`/`secours`), ou sur la socket
+   * courante quand l'événement de visibilité n'en désigne aucune. */
+  const direVisibilite = (cible: WebSocket | null = socket): void => {
+    if (!vivant || cible === null || cible.readyState !== WebSocket.OPEN) return
+    const annonce: MessageVisibilite = { v: PONT_VERSION, type: 'visibilite', masque: masque() }
+    try {
+      cible.send(JSON.stringify(annonce))
+    } catch { /* la socket meurt : le `close` qui suit dira le reste */ }
+  }
+  const surVisibilite = (): void => direVisibilite()
+  document.addEventListener('visibilitychange', surVisibilite)
   let retirerClient: (() => void) | null = null
   let minuteur: number | null = null
   /**
@@ -107,6 +139,9 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
   let renonce = false
   const renoncer = (message: string): void => {
     vivant = false
+    // Un refus définitif rend l'écouteur inerte (`direVisibilite` sort sur
+    // `!vivant`) ; on le retire quand même — un écouteur mort est une dette.
+    document.removeEventListener('visibilitychange', surVisibilite)
     if (renonce) return
     renonce = true
     o.dire(message)
@@ -222,10 +257,31 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
             fermerSocket(PONT_FERMETURE.coupeParUtilisateur, 'coupé depuis l’application')
           },
         })
+        // L'état initial, tout de suite : un onglet appairé depuis un terminal
+        // est souvent DÉJÀ en arrière-plan quand le premier appel arrive.
+        direVisibilite(s)
         o.dire('Agent connecté — le badge de pilotage indique « agent connecté »')
         return
       }
       if (m.type !== 'appel') return
+      if (masque()) {
+        // `commande` VIENT DU FIL : un `toString` hostile jetterait hors de tout
+        // `try`, l'appel resterait sans réponse et le serveur attendrait son
+        // budget entier — la panne mesurée plus bas. Un `typeof` et une borne.
+        const nom = typeof m.commande === 'string' ? m.commande.slice(0, 120) : 'la commande demandée'
+        repondre(s, m.id, {
+          ok: false,
+          erreur: {
+            code: 'verrou',
+            message:
+              `onglet masqué — cet onglet Encre Infinie est en arrière-plan (ou sa fenêtre entièrement ` +
+              `recouverte) : le navigateur gèle son rendu et ${nom} ne peut pas s’exécuter. ` +
+              'Demande à l’utilisateur de remettre l’onglet au premier plan, puis réessaie — ' +
+              'n’attends pas, ne relance pas en boucle',
+          },
+        })
+        return
+      }
 
       /**
        * LE SEUL TRAVAIL DU PONT — ET IL RÉPOND TOUJOURS.
@@ -426,6 +482,7 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
     fermer: () => {
       vivant = false
       if (minuteur !== null) { window.clearTimeout(minuteur); minuteur = null }
+      document.removeEventListener('visibilitychange', surVisibilite)
       fermerSocket(PONT_FERMETURE.coupeParUtilisateur, 'onglet fermé')
     },
   }

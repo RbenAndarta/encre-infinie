@@ -1773,6 +1773,54 @@ await jouer('BANC — le pont dans l’app', async (j) => {
       version.ok === true && version.sortie.version === '1')
 
     /**
+     * **L'ONGLET MASQUÉ SE DIT, ET REFUSE — sur le VRAI client** (gate IA,
+     * D.3.2 / D.4.1 / D.4.2 : dix appels expirés à 60 s pendant que Reda était
+     * revenu à son terminal). On force `document.visibilityState` à « hidden »
+     * et on émet `visibilitychange` : le client annonce `masque: true`, et le
+     * pont refuse tout de suite en `verrou`, sans attendre `PONT_DELAI_MS`.
+     */
+    const forcerVisibilite = (etat, emettre) => page.evaluate(([v, e]) => {
+      if (v === null) delete document.visibilityState
+      else Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v })
+      if (e) document.dispatchEvent(new Event('visibilitychange'))
+    }, [etat, emettre])
+    await forcerVisibilite('hidden', true)
+    const masqueVu = await attendre(() => pont.ongletMasque())
+    j.cas('l’onglet annonce qu’il est MASQUÉ au serveur (message « visibilite »)',
+      'ongletMasque() true en moins de 5 s', String(pont.ongletMasque()), masqueVu)
+    const t0Masque = Date.now()
+    const refusMasque = await pont.appeler('api.version', {})
+    const msMasque = Date.now() - t0Masque
+    j.cas('un appel pendant que l’onglet est masqué est refusé TOUT DE SUITE, en verrou, geste nommé',
+      'ok false · code verrou · « masqué » et « premier plan » · moins de 1 500 ms',
+      `${msMasque} ms · ${JSON.stringify(refusMasque).slice(0, 120)}`,
+      refusMasque.ok === false && refusMasque.erreur?.code === 'verrou' &&
+        String(refusMasque.erreur?.message).includes('masqué') &&
+        String(refusMasque.erreur?.message).includes('premier plan') && msMasque < 1500)
+    /**
+     * LA CEINTURE CÔTÉ ONGLET. Le serveur refuse AVANT d'envoyer, donc pour
+     * atteindre le refus de l'onglet il faut un serveur qui le croit visible
+     * pendant qu'il est masqué : on lui dit « visible », puis on masque SANS
+     * émettre. L'appel part, et c'est l'ONGLET qui refuse, avec le même code.
+     */
+    await forcerVisibilite('visible', true)
+    await attendre(() => !pont.ongletMasque())
+    await forcerVisibilite('hidden', false)
+    const refusOnglet = await pont.appeler('api.version', {})
+    j.cas('… et l’onglet lui-même refuse un appel reçu pendant qu’il est masqué (ceinture)',
+      'ok false · code verrou · « onglet masqué » venu de l’onglet · le serveur le croyait visible',
+      `serveur masqué ${pont.ongletMasque()} · ${JSON.stringify(refusOnglet).slice(0, 110)}`,
+      pont.ongletMasque() === false && refusOnglet.ok === false && refusOnglet.erreur?.code === 'verrou' &&
+        String(refusOnglet.erreur?.message).startsWith('onglet masqué'))
+    await forcerVisibilite(null, true)
+    await attendre(() => !pont.ongletMasque())
+    const apresRetour = await pont.appeler('api.version', {})
+    j.cas('contre-preuve · « l’onglet reste refusé après son retour au premier plan » doit TOMBER',
+      'un appel encore refusé une fois la visibilité rendue',
+      JSON.stringify(apresRetour).slice(0, 80),
+      apresRetour.ok !== true, { contrePreuve: true })
+
+    /**
      * LE TRAIT ARRIVE VRAIMENT DANS LE DOCUMENT — la vérité est `strokes[]`,
      * jamais une structure de rendu (leçon n°48).
      */

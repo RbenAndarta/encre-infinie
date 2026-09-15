@@ -45,6 +45,20 @@ export interface MessageOnglet {
   schemas: Record<string, unknown>
 }
 
+/**
+ * Onglet → serveur, à l'appairage et à chaque `visibilitychange` (gate IA,
+ * D.3.2 / D.4.1 / D.4.2). Un onglet MASQUÉ — en arrière-plan, ou sa fenêtre
+ * entièrement recouverte — n'a plus de boucle de rendu, donc plus de file
+ * drainée : le serveur refuse ses appels tout de suite au lieu d'attendre
+ * `PONT_DELAI_MS`, et l'onglet refuse de son côté ceux qui l'atteindraient
+ * quand même (ceinture, si ce message est en retard d'un aller-retour).
+ */
+export interface MessageVisibilite {
+  v: 1
+  type: 'visibilite'
+  masque: boolean
+}
+
 /** Serveur → onglet. */
 export type MessageServeur =
   | { v: 1; type: 'accepte' }
