@@ -1926,14 +1926,16 @@
       #qs-indic[hidden] {
         display: none !important;
       }
-      /* BADGE DE PILOTAGE (API interne, sous-projet 1). Même matériau et même
-         couloir que `#sans-sauvegarde`, mais à DROITE : les deux peuvent être
-         là en même temps, et deux messages centrés au même `top` sont un seul
-         message lisible. `--accent` et pas `--alerte` : rien n'est en panne,
-         quelque chose pilote. */
+      /* BADGE DE PILOTAGE (API interne, sous-projet 1). Même matériau que
+         `#sans-sauvegarde`, mais EN BAS à droite (gate IA, D.2.1 : en haut à
+         droite il recouvrait le titre du panneau Calques, qui s'ouvre sous le
+         bouton des calques — Reda l'a vu sur sa capture). En bas, il ne
+         croise que la barre de sélection, centrée, et le dossier de gate
+         l'annonçait déjà « EN BAS de l'écran ». `--accent` et pas `--alerte` :
+         rien n'est en panne, quelque chose pilote. */
       #pilotage {
         position: fixed;
-        top: 52px;
+        bottom: 16px;
         right: 16px;
         display: flex;
         align-items: center;
