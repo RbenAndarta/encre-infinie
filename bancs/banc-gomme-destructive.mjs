@@ -71,6 +71,28 @@ const EQUIV_MAX = 0.01
 const BUDGET_MS = 50
 /** La rafale : autant de traits parallèles qu'un seul coup de gomme traverse. */
 const RAFALE = 20
+/**
+ * LA GOMME FINE du constat de Reda (14/09) — **12 px**. Elle doit tenir ENTRE
+ * les deux pas d'échantillonnage que le cas exerce : ~47 px sur un tracé à 12
+ * subdivisions, ~2,5 px sur un tracé à 220. C'est sa seule contrainte, et TROIS
+ * prémisses la VÉRIFIENT au lieu de la supposer — les deux pas, et surtout
+ * l'existence des DEUX régimes le long d'un pas balayé, que seul le moteur peut
+ * dire. Un pas qui aurait bougé, par un lissage ou une simplification, rendrait
+ * le cas muet sans le dire.
+ */
+const GOMME_FINE = 12
+/**
+ * L'ÉCART TOLÉRÉ, en px, entre les deux entailles : celle que la BANDE creuse
+ * (geste refusé, pas large) et celle que la DÉCOUPE creuse sur le même trait
+ * échantillonné serré. **4 px**, ANNONCÉ AVANT LA MESURE.
+ *
+ * Sa source : le tranchage net recule son plan d'environ 0,7 px écran à chaque
+ * bout (`eps`, bloc `netCut` de `tessellate.ts`), soit ~1,4 px d'écart
+ * STRUCTUREL entre les deux mécanismes, plus la rastérisation. 4 px laisse cette
+ * place sans laisser passer le défaut visé, qui vaut la LARGEUR ENTIÈRE de la
+ * gomme — 12 px d'entaille contre 0.
+ */
+const ENTAILLE_ECART = 4
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
 
@@ -114,6 +136,104 @@ const releve = (page, hex, fen = FEN) =>
     [fen, hex, TOL],
   )
 
+/**
+ * LA GRILLE D'ENCRE d'une fenêtre, par l'EXPORT — `1` de l'encre, `0` du papier,
+ * indexée en px ÉCRAN comme `releve`.
+ *
+ * ⚠️ `releve` COMPTE ; celle-ci laisse MESURER UNE FORME, et les deux ne
+ * répondent pas à la même question (leçon n°122 : quand le défaut possible est
+ * une forme, un scalaire de couleur ne peut pas le voir — le profil de luminance
+ * disait « pas d'assombrissement » pendant que la gomme découpait le surligneur).
+ * Même instrument, même prédicat, même tolérance : seule la RESTITUTION change.
+ */
+const grille = async (page, hex, fen) => {
+  const g = await page.evaluate(
+    async ([f, h, tol]) => {
+      const E = window.__encre
+      const b = await E.exporter({ cadre: 'vue', telecharger: false })
+      if (!b.ok) return { erreur: `export refusé : ${b.refus}` }
+      const v = parseInt(h.replace('#', ''), 16)
+      const enc = [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+      const out = []
+      for (let y = f[1]; y <= f[3]; y++) {
+        const l = []
+        for (let x = f[0]; x <= f[2]; x++) {
+          const p = E.exportPixel(x, y)
+          l.push(
+            p !== null &&
+              Math.max(Math.abs(p[0] - enc[0]), Math.abs(p[1] - enc[1]), Math.abs(p[2] - enc[2])) <= tol
+              ? 1
+              : 0,
+          )
+        }
+        out.push(l)
+      }
+      return { out, fen: f }
+    },
+    [fen, hex, TOL],
+  )
+  // Un export refusé LÈVE ici, avec sa cause : plus bas, il ne laisserait qu'un
+  // `undefined` que les mesures de forme transformeraient en NaN silencieux.
+  if (g.erreur) throw new Error(`grille : ${g.erreur}`)
+  return g
+}
+
+/**
+ * LA LARGEUR DE L'ENTAILLE sur la ligne `y` — la plus longue plage SANS encre,
+ * en px. **`0` = le trait est CONTINU**, c'est-à-dire que rien n'a été ouvert :
+ * c'est exactement le symptôme de Reda, et c'est pour ça que la grandeur est une
+ * largeur et pas une quantité d'encre (une quantité ne distingue pas « l'entaille
+ * s'est refermée » de « le trait a un peu maigri »).
+ */
+function entailleLigne(g, y) {
+  const l = g.out[y - g.fen[1]]
+  if (l === undefined) return -1
+  let best = 0
+  let cur = 0
+  for (const v of l) {
+    if (v === 1) cur = 0
+    else {
+      cur++
+      if (cur > best) best = cur
+    }
+  }
+  return best
+}
+
+/** L'ÉPAISSEUR du trait dans la colonne `x` — la plus longue plage AVEC encre. */
+function epaisseurColonne(g, x) {
+  const i = x - g.fen[0]
+  let best = 0
+  let cur = 0
+  for (const l of g.out) {
+    if (l[i] === 1) {
+      cur++
+      if (cur > best) best = cur
+    } else cur = 0
+  }
+  return best
+}
+
+/**
+ * LE PAS D'ÉCHANTILLONNAGE du dernier trait posé, en px de dessin — la grandeur
+ * qui DÉCIDE du refus « bande plus fine que le pas du trait ». Lue sur le
+ * DOCUMENT : un banc qui la supposerait depuis le nombre de subdivisions du
+ * geste mesurerait son propre pilote, pas le moteur (le lissage `streamline`
+ * déplace les points).
+ */
+const pasDuTrait = (page) =>
+  page.evaluate(() => {
+    const v = window.__encre.strokes.filter((s) => !s.deleted && !s.erase)
+    const s = v[v.length - 1]
+    const n = s.points.length / 3
+    const d = []
+    for (let i = 1; i < n; i++) {
+      d.push(Math.hypot(s.points[i * 3] - s.points[(i - 1) * 3], s.points[i * 3 + 1] - s.points[(i - 1) * 3 + 1]))
+    }
+    d.sort((a, b) => a - b)
+    return { n, median: +d[Math.floor(d.length / 2)].toFixed(2) }
+  })
+
 /** Le bilan de la gomme, TOLÉRANT À SON ABSENCE — ce banc doit pouvoir se jouer
  * sur le build d'AVANT T7 (c'est l'A/B qui prouve que la tranche corrige
  * quelque chose), et un `TypeError` y remplacerait la mesure par une exception
@@ -148,8 +268,15 @@ const reposer = async (page, ms = 600) => {
   await frame(page, 6)
 }
 
-async function tracer(page, cdp, x0, y0, x1, y1) {
-  const pts = segment(x0, y0, x1, y1, 24, 0.9)
+/**
+ * UN TRAIT. `subdiv` est EXPLICITE et vaut 24 par défaut — même précaution que
+ * la `taille` de `gommer` : c'est le paramètre qui fixe le PAS d'échantillonnage
+ * du tracé, et le pas décide d'un refus de la gomme. Le passer en 7ᵉ valeur
+ * silencieuse à une fonction qui en prend six est l'erreur que `gommer` porte
+ * déjà en commentaire.
+ */
+async function tracer(page, cdp, x0, y0, x1, y1, subdiv = 24) {
+  const pts = segment(x0, y0, x1, y1, subdiv, 0.9)
   const g = await obstacle(page, pts)
   if (g !== null) throw new Error(`le trait ne va pas au canvas : ${g}`)
   await geste(cdp, pts, { type: 'pen' })
@@ -740,6 +867,220 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
       )
     }
 
+    /* ══ 5bis. LA BANDE PLUS FINE QUE LE PAS DU TRAIT (constat de Reda, 14/09) ══ */
+    /** Les entailles relevées aux positions où T1 est AVEUGLE, capturées AU cas. */
+    let entaillesAveugles = []
+    /** Celles des positions où T1 VOIT la bande et la découpe. */
+    let entaillesVoyantes = []
+    {
+      /**
+       * ⚠️ CE QUE CE CAS ATTRAPE, ET IL A ÉTÉ MESURÉ AVANT D'ÊTRE ÉCRIT.
+       *
+       * `sectionsTransverses` n'interroge le contour de la bande qu'AUX POINTS du
+       * tracé baké. Une gomme plus étroite que le PAS d'échantillonnage passe donc
+       * ENTRE deux points : `mordus 0`, `coupes 0`, et comme aucun trait n'est
+       * mordu, aucun refus ne tombe — la bande n'est pas posée non plus. Le
+       * relâché devient un NON-ÉVÉNEMENT : l'aperçu creusait une entaille nette,
+       * elle se REFERME. Reproduit au navigateur le 2026-09-15 sur le geste de
+       * Reda : six traits de 16 px échantillonnés tous les 20 px, gomme de 8 px —
+       * entaille de 10 px pendant le geste, **0 px après**, et 18 876 px d'encre
+       * avant comme après, au pixel.
+       *
+       * ⚠️ POURQUOI LA GRANDEUR EST UNE LARGEUR ET PAS UNE QUANTITÉ D'ENCRE : une
+       * quantité ne sépare pas « l'entaille s'est refermée » de « le trait a
+       * maigri ». Le défaut est une FORME (leçon n°122).
+       *
+       * ⚠️ ET POURQUOI ON BALAIE AU LIEU DE POSER LA GOMME À UN ENDROIT CHOISI.
+       * La grille qui décide n'est PAS celle des points stockés : `bakeRadius`
+       * repasse par `getStrokePoints`, dont le lissage `streamline` retarde chaque
+       * point d'une fraction du pas. Deux versions de ce cas ont visé un « creux »
+       * calculé sur les points STOCKÉS — l'une par règle de trois, l'autre par la
+       * caméra du moteur — et les deux ont posé la gomme SUR un point baké : le
+       * cas rendait `materialisee true` là où il annonçait un refus. Mesuré au
+       * balayage : pour un pas de 46,7 px, le décalage vaut ~20 px, et la fenêtre
+       * de capture d'un point ne fait qu'une dizaine de px.
+       *
+       * On ne MODÉLISE donc pas le lissage : on BALAIE un pas entier et on laisse
+       * le MOTEUR dire, position par position, s'il voit la bande ou non. La
+       * prémisse exige que les DEUX régimes apparaissent — c'est la preuve,
+       * mesurée et non supposée, que le pas est bien plus large que la gomme.
+       */
+      const YT = 420
+      const X0 = 700
+      const FEN_FINE = [640, YT - 30, 800, YT + 30]
+      /** Les décalages balayés, en px — un PAS entier (~47 px) en huit positions. */
+      const BALAYAGE = [0, 6, 12, 18, 24, 30, 36, 42]
+      /**
+       * 12 SUBDIVISIONS SUR 560 px, soit ~47 px par point. ⚠️ **Il y a un
+       * PLANCHER** : `couleur` ne lit que les traits de plus de 30 flottants, donc
+       * de plus de 10 points, et un tracé à 8 subdivisions (9 points, 27 flottants)
+       * lui a rendu `undefined` — le banc levait au lieu de mesurer.
+       */
+      const SUBDIV = 12
+      const releves = []
+      let pasLarge = null
+      let entailleAvant = -1
+      for (const d of BALAYAGE) {
+        await recharger(page, { query: SEMIS })
+        await choisirOutil(page, 'pinceau')
+        await reglerTaille(page, TAILLE)
+        await verrouEpaisseur(page, false)
+        await tracer(page, cdp, 420, YT, 980, YT, SUBDIV)
+        const hexF = await couleur(page)
+        if (pasLarge === null) {
+          pasLarge = await pasDuTrait(page)
+          entailleAvant = entailleLigne(await grille(page, hexF, FEN_FINE), YT)
+        }
+        const x = X0 + d
+        await gommer(page, cdp, x, YT - 90, x, YT + 90, GOMME_FINE)
+        const b = await bilan(page)
+        const dd = await doc(page)
+        releves.push({
+          d,
+          x,
+          aveugle: b.refus === 'bande plus fine que le pas du trait',
+          refus: b.refus,
+          materialisee: b.materialisee,
+          mordus: b.mordus,
+          coupes: b.coupes,
+          bandes: dd.bandes,
+          entaille: entailleLigne(await grille(page, hexF, FEN_FINE), YT),
+        })
+      }
+      const aveugles = releves.filter((r) => r.aveugle)
+      const voyantes = releves.filter((r) => !r.aveugle)
+      entaillesAveugles = aveugles.map((r) => r.entaille)
+      entaillesVoyantes = voyantes.map((r) => r.entaille)
+      const toutes = releves.map((r) => r.entaille)
+
+      j.cas(
+        'prémisse · le trait à pas LARGE est bien échantillonné plus lâche que la gomme',
+        `pas médian > ${GOMME_FINE} px (sinon le cas n’exerce rien)`,
+        `${pasLarge.n} points · pas médian ${pasLarge.median} px · gomme ${GOMME_FINE} px`,
+        pasLarge.median > GOMME_FINE,
+      )
+      j.cas(
+        'prémisse · le trait est CONTINU avant la gomme — la fenêtre a la place de s’ouvrir',
+        'aucune plage de papier sur la ligne du trait (entaille 0)',
+        `entaille avant ${entailleAvant} px sur ${FEN_FINE[2] - FEN_FINE[0] + 1} px de fenêtre`,
+        entailleAvant === 0,
+      )
+      // ⚠️ LA PRÉMISSE QUI REND LE CAS FALSIFIABLE, et c'est le MOTEUR qui la
+      // rend : sans les deux régimes, le balayage ne mesurerait qu'un seul monde.
+      j.cas(
+        'prémisse · le balayage d’un PAS trouve les DEUX régimes — T1 aveugle ici, voyant là',
+        'au moins une position refusée et au moins une position découpée sur les huit',
+        releves.map((r) => `+${r.d}:${r.aveugle ? 'aveugle' : 'coupe'}`).join(' '),
+        aveugles.length >= 1 && voyantes.length >= 1,
+      )
+      j.cas(
+        'refus 7 · à CHAQUE position aveugle, la gomme garde la BANDE et le refus se nomme',
+        'materialisee false, refus « bande plus fine que le pas du trait », au moins un trait mordu, une bande au document',
+        aveugles.map((r) => `+${r.d}:{mat ${r.materialisee}, mordus ${r.mordus}, bandes ${r.bandes}}`).join(' '),
+        aveugles.every((r) => r.materialisee === false && r.mordus >= 1 && r.bandes === 1),
+      )
+      // ⚠️ LE CAS DE REDA, AU PIXEL. C'est celui-ci qui rougit sur le build d'avant.
+      j.cas(
+        'LE CONSTAT DE REDA · aux positions aveugles, l’entaille NE SE REBOUCHE PAS au relâché',
+        `une entaille d’au moins ${GOMME_FINE - ENTAILLE_ECART} px à chacune (le défaut les refermait toutes à 0)`,
+        `entailles aveugles [${entaillesAveugles.join(', ')}] px, pour une gomme de ${GOMME_FINE} px`,
+        entaillesAveugles.length >= 1 && entaillesAveugles.every((v) => v >= GOMME_FINE - ENTAILLE_ECART),
+      )
+      j.cas(
+        'LA RÈGLE PRODUIT · les deux mécanismes rendent la MÊME entaille — la forme de la gomme',
+        `moins de ${ENTAILLE_ECART} px entre la plus étroite et la plus large des huit positions`,
+        `aveugles [${entaillesAveugles.join(', ')}] · découpes [${entaillesVoyantes.join(', ')}] · amplitude ${Math.max(...toutes) - Math.min(...toutes)}`,
+        Math.max(...toutes) - Math.min(...toutes) <= ENTAILLE_ECART,
+      )
+
+      // ── LA POLARITÉ : le MÊME trait ÉCHANTILLONNÉ SERRÉ, la MÊME gomme, à une
+      //    position AVEUGLE — et là, ça se découpe. C'est le PAS qui décide.
+      const xAveugle = aveugles.length > 0 ? aveugles[0].x : X0
+      await recharger(page, { query: SEMIS })
+      await choisirOutil(page, 'pinceau')
+      await reglerTaille(page, TAILLE)
+      await verrouEpaisseur(page, false)
+      await tracer(page, cdp, 420, YT, 980, YT, 220)
+      const pasSerre = await pasDuTrait(page)
+      j.cas(
+        'prémisse · le trait à pas SERRÉ est bien échantillonné plus fin que la gomme',
+        `pas médian < ${GOMME_FINE} px (c’est la POLARITÉ du cas)`,
+        `${pasSerre.n} points · pas médian ${pasSerre.median} px · gomme ${GOMME_FINE} px`,
+        pasSerre.median < GOMME_FINE,
+      )
+      await gommer(page, cdp, xAveugle, YT - 90, xAveugle, YT + 90, GOMME_FINE)
+      const bS = await bilan(page)
+      const dS = await doc(page)
+      j.cas(
+        '…et la MÊME gomme, à la MÊME abscisse, DÉCOUPE le trait serré — c’est le PAS qui décide, pas la largeur',
+        'materialisee true, aucun refus, une coupe, aucune bande',
+        `x ${xAveugle} · ${JSON.stringify(bS)} · bandes ${dS.bandes} · bakés ${dS.bakes}`,
+        bS.materialisee === true && bS.refus === null && bS.coupes === 1 && dS.bandes === 0,
+      )
+    }
+    /* ══ 5ter. LA MORSURE PARTIELLE — la gomme longe le BORD sans traverser ══ */
+    /** L'épaisseur du trait avant / après la morsure, capturées AU cas. */
+    let epaisseurAvant = -1
+    let epaisseurApres = -1
+    {
+      /**
+       * LA GOMME LONGE LE BORD d'un trait épais sans le traverser. La découpe
+       * transverse sait représenter ça — le complément d'une section est un ruban
+       * DÉCALÉ, de demi-largeur — et c'est ce que le cas garde : le trait doit
+       * MAIGRIR de la largeur de la gomme, sans être coupé en deux ni rester
+       * intact.
+       *
+       * ⚠️ CE CAS N'EST PAS SENSIBLE AU PAS, et c'est structurel : la gomme court
+       * PARALLÈLEMENT au trait, donc la section de CHAQUE point la rencontre.
+       * C'est pourquoi il tient sur un tracé ordinaire (24 subdivisions) là où le
+       * cas 5bis a dû fabriquer ses deux pas.
+       *
+       * Mesuré à l'écriture par la sonde du diagnostic, à l'écran COMME à
+       * l'export : 54 → 29 px d'épaisseur, aperçu et relâché confondus, écart 0
+       * sur huit colonnes. Ce cas-ci, sur sa propre scène, rend 52 → 28.
+       */
+      const YM = 420
+      const GOMME_MORSURE = 16
+      // La gomme décalée d'un demi-rayon de trait vers le haut : elle mord le
+      // BORD, pas l'axe — décalée de l'épaisseur entière, elle ne mordrait rien.
+      const YG = YM - 12
+      const FEN_M = [560, YM - 40, 860, YM + 40]
+      const XS = [600, 660, 720, 780, 840]
+      await recharger(page, { query: SEMIS })
+      await choisirOutil(page, 'pinceau')
+      await reglerTaille(page, TAILLE)
+      await verrouEpaisseur(page, false)
+      await tracer(page, cdp, 420, YM, 980, YM)
+      const hexM = await couleur(page)
+      const gM0 = await grille(page, hexM, FEN_M)
+      const epAv = XS.map((x) => epaisseurColonne(gM0, x))
+      epaisseurAvant = Math.min(...epAv)
+      j.cas(
+        'prémisse · le trait est bien ÉPAIS avant la morsure, et la fenêtre le contient en entier',
+        `au moins ${GOMME_MORSURE + 8} px d’épaisseur sur les cinq colonnes, et moins que la hauteur de la fenêtre`,
+        `épaisseurs [${epAv.join(', ')}] px · fenêtre ${FEN_M[3] - FEN_M[1] + 1} px`,
+        epaisseurAvant >= GOMME_MORSURE + 8 && Math.max(...epAv) < FEN_M[3] - FEN_M[1] + 1,
+      )
+      await gommer(page, cdp, 500, YG, 900, YG, GOMME_MORSURE)
+      const bM = await bilan(page)
+      const dM = await doc(page)
+      const gM1 = await grille(page, hexM, FEN_M)
+      const epAp = XS.map((x) => epaisseurColonne(gM1, x))
+      epaisseurApres = Math.max(...epAp)
+      j.cas(
+        'la MORSURE PARTIELLE se découpe — elle n’est ni refusée ni traitée comme une traversée',
+        'materialisee true, aucun refus, une coupe, aucune bande',
+        `${JSON.stringify(bM)} · bandes ${dM.bandes} · bakés ${dM.bakes}`,
+        bM.materialisee === true && bM.refus === null && bM.coupes === 1 && dM.bandes === 0,
+      )
+      j.cas(
+        '…et le trait MAIGRIT de la largeur de la gomme, sans être coupé en deux',
+        `épaisseur réduite d’au moins ${GOMME_MORSURE - ENTAILLE_ECART} px, et strictement positive partout`,
+        `épaisseurs [${epAv.join(', ')}] → [${epAp.join(', ')}] px, gomme ${GOMME_MORSURE} px`,
+        epaisseurAvant - epaisseurApres >= GOMME_MORSURE - ENTAILLE_ECART && Math.min(...epAp) > 0,
+      )
+    }
+
     /* ══ 6. LA FRONTIÈRE ENTRE LES DEUX MONDES — les bandes ANCIENNES ══ */
     let encocheAncienne = 0
     {
@@ -857,6 +1198,28 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
       'le dépôt ne remplit pas l’encoche (moins de 1 000 px de plus)',
       `encoche : +${deposee} px après le dépôt`,
       deposee < 1000,
+      { contrePreuve: true },
+    )
+
+    /**
+     * ⚠️ LES DEUX GRANDEURS DE CES CONTRE-PREUVES SONT CAPTURÉES **AU CAS**
+     * (`entaillesAveugles`, `epaisseurApres`), jamais relues du monde à la fin :
+     * la section 6 laisse délibérément une bande vivante et un document tout
+     * autre, et une contre-preuve qui relirait l'état courant contesterait le cas
+     * qu'elle ne vise pas — le défaut exact de la leçon n°120.
+     */
+    j.cas(
+      'contre-preuve n°4 · l’entaille d’une gomme plus fine que le pas se REFERME au relâché',
+      `toutes les entailles aveugles restent sous ${GOMME_FINE - ENTAILLE_ECART} px (c’est le défaut du constat de Reda)`,
+      `entailles après les gestes refusés : [${entaillesAveugles.join(', ')}] px`,
+      entaillesAveugles.length >= 1 && entaillesAveugles.every((v) => v < GOMME_FINE - ENTAILLE_ECART),
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°5 · la morsure PARTIELLE laisse l’épaisseur inchangée',
+      'moins de 4 px d’épaisseur en moins après le passage de la gomme le long du bord',
+      `épaisseur ${epaisseurAvant} → ${epaisseurApres} px`,
+      epaisseurAvant - epaisseurApres < 4,
       { contrePreuve: true },
     )
 

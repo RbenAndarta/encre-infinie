@@ -374,6 +374,102 @@ export function sectionsTransverses(baked: Float32Array, poly: number[]): Sectio
   return out
 }
 
+/**
+ * L'AXE DU TRACÉ RENCONTRE-T-IL LE POLYGONE ? — la question que T1 ne pose pas.
+ *
+ * ⚠️ POURQUOI ELLE EXISTE À CÔTÉ DE `sectionsTransverses`, QUI SEMBLE Y RÉPONDRE.
+ * T1 n'interroge le polygone qu'AUX POINTS du tracé baké. Un polygone plus
+ * étroit que le PAS D'ÉCHANTILLONNAGE du trait passe donc ENTRE deux points :
+ * toutes les sections sont vides, et la géométrie répond « non mordu » sur une
+ * bande qui traverse pourtant le trait de part en part.
+ *
+ * MESURÉ (constat de Reda du 2026-09-14, reproduit au navigateur) : un trait de
+ * 16 px échantillonné tous les 20 px, une gomme de 8 px en travers — l'aperçu
+ * creuse une entaille de 10 px, `mordus` rend 0, et comme rien n'est mordu rien
+ * n'est refusé non plus, donc la bande n'est pas posée : **le geste est un
+ * non-événement**, l'entaille se referme au relâché (encre de la fenêtre
+ * 18 876 px avant, 18 876 px après). Le MÊME trait et la MÊME gomme, sur un
+ * tracé échantillonné tous les 2,6 px, se découpent normalement — c'est le pas
+ * qui décide, pas la largeur. Seuil relevé en balayage sur un pas de 20 px :
+ * gomme 14 → `mordus` 0, gomme 16 → `mordus` 1.
+ *
+ * ⚠️ ET LA GRILLE QUI DÉCIDE N'EST PAS CELLE DES POINTS STOCKÉS : `bakeRadius`
+ * repasse par `getStrokePoints`, dont le lissage `streamline` RETARDE chaque
+ * point d'une fraction du pas (mesuré : ~20 px de décalage pour un pas de
+ * 47 px, à `streamline` 0,35). Qui voudrait viser un creux d'échantillonnage
+ * depuis `s.points` viserait donc à côté — deux versions du cas de banc s'y sont
+ * fait prendre avant que celui-ci ne BALAIE un pas entier au lieu de le calculer.
+ *
+ * ICI la question porte sur le SEGMENT ENTIER et non sur ses bornes :
+ * `segPolyCrossings` rend le nombre de fois où l'axe croise le contour, et un
+ * seul croisement suffit. Le test du premier point (`pointInPoly`) est une
+ * CEINTURE, pas une couverture : un premier point sous le polygone est déjà vu
+ * par T1 (classement par le milieu du sous-intervalle, rayon nul compris), donc
+ * `mord` est vrai et cette fonction n'est même pas appelée. Il est gardé pour
+ * que la fonction reste vraie SEULE, sans dépendre de qui l'appelle avant.
+ *
+ * ⚠️ ELLE ÉCRASE LES TAMPONS DE MODULE `segTs`/`segJs` de `segPolyCrossings`,
+ * comme tout appelant de celui-ci : ne jamais l'interposer entre un
+ * `segPolyCrossings` et la lecture de ses tampons — ça casserait en silence.
+ * Aujourd'hui elle ne tourne que quand `sections` n'est plus lu.
+ *
+ * ⚠️ CONDITION SUFFISANTE DE MORSURE, PAS NÉCESSAIRE — et c'est exactement ce
+ * qu'on lui demande : elle sert à REFUSER un geste, jamais à en découper un. Un
+ * polygone qui effleure le BORD d'un trait épais sans atteindre son axe rend
+ * faux ici ; ce cas-là, T1 le voit dès qu'un point du trait tombe dessous, et la
+ * mesure montre qu'il se découpe au pixel (épaisseur 54 → 29 px à l'aperçu comme
+ * au relâché, sur huit colonnes, écart 0). RÉSERVE ÉCRITE PARCE QU'ELLE N'EST
+ * PAS COUVERTE : un polygone entièrement HORS AXE **et** plus court que le pas
+ * reste invisible aux deux tests.
+ *
+ * `baked` et `poly` dans le MÊME repère local, comme T1 (classe n°1 de la
+ * checklist du protocole : deux tableaux de repères différents sont
+ * indistinguables au typecheck).
+ *
+ * La BBOX du polygone écarte d'abord les segments qui ne peuvent rien croiser.
+ * Sans elle, un long tracé sous une petite bande paierait `segPolyCrossings`
+ * pour chacun de ses segments — et cette fonction se paie précisément sur les
+ * candidats que T1 a déclarés NON mordus, c'est-à-dire, en zone dense, sur
+ * presque tous.
+ */
+export function axeRencontrePoly(baked: Float32Array, poly: number[]): boolean {
+  const n = baked.length / 3
+  if (n < 1 || poly.length < 6) return false
+  if (pointInPoly(baked[0]!, baked[1]!, poly)) return true
+  let px0 = Infinity
+  let py0 = Infinity
+  let px1 = -Infinity
+  let py1 = -Infinity
+  for (let k = 0; k < poly.length; k += 2) {
+    const x = poly[k]!
+    const y = poly[k + 1]!
+    if (x < px0) px0 = x
+    if (x > px1) px1 = x
+    if (y < py0) py0 = y
+    if (y > py1) py1 = y
+  }
+  let ax = baked[0]!
+  let ay = baked[1]!
+  for (let i = 1; i < n; i++) {
+    const bx = baked[i * 3]!
+    const by = baked[i * 3 + 1]!
+    if (
+      Math.max(ax, bx) >= px0 &&
+      Math.min(ax, bx) <= px1 &&
+      Math.max(ay, by) >= py0 &&
+      Math.min(ay, by) <= py1 &&
+      // ⚠️ `segTs`/`segJs` sont des tampons de MODULE : la valeur rendue est
+      // consommée ici même, avant tout autre appel qui les réécrirait.
+      segPolyCrossings(ax, ay, bx, by, poly) > 0
+    ) {
+      return true
+    }
+    ax = bx
+    ay = by
+  }
+  return false
+}
+
 // ————————————————————— T7 : LA BANDE DE GOMME EN POLYGONE —————————————————————
 
 /**

@@ -17,7 +17,7 @@ vert de docs/prompts-reprise.md est à jour. »
 
 | # | Item | Source | État |
 |---|------|--------|------|
-| T1 | **Gomme pixel : la découpe au relâché rebouche/déforme** au lieu de garder la forme exacte de l'aperçu (gomme plus fine que le trait, souris à pression simulée). Reproduire, diagnostiquer, corriger — ou refuser la découpe (bande gardée) quand la géométrie ne peut pas reproduire l'aperçu, avec un refus nommé. | ajout « la gomme par pixel », arb 2.2.1 (3 captures) | EN COURS — diagnostic mesuré (la bande passait ENTRE deux points du trait, `mordus 0`, rien posé : non-événement), correctif = refus nommé + bande gardée, banc 44/0/5, garde en cours |
+| T1 | **Gomme pixel : la découpe au relâché rebouche/déforme** au lieu de garder la forme exacte de l'aperçu (gomme plus fine que le trait, souris à pression simulée). Reproduire, diagnostiquer, corriger — ou refuser la découpe (bande gardée) quand la géométrie ne peut pas reproduire l'aperçu, avec un refus nommé. | ajout « la gomme par pixel », arb 2.2.1 (3 captures) | FAIT — diagnostic mesuré (la bande passait ENTRE deux points du trait, `mordus 0`, rien posé : non-événement), correctif = `axeRencontrePoly` + refus nommé « bande plus fine que le pas du trait », bande gardée = l'aperçu au pixel ; banc:gomme-destructive 44/0/5 (témoin 33/0/3), garde RAS + 4 remarques appliquées, leçon 150 ; arbitrage N1 pour Reda |
 | T2 | **Formes fermées sans fuseau à la jonction** : carré, rectangle, triangle, étoile cristallisés ET primitives API fermées gardent les fuseaux d'effilage aux deux bouts qui se rejoignent sur un COIN (le bloc de fermeture du tessellateur exige une tangente continue, vraie pour le cercle seulement). Attendu : jonction invisible, forme « parfaite ». | B.2, B.5, C.1, C.2 (captures : coin crocheté, pointe d'étoile effilée) | À FAIRE |
 | T3 | **Épaisseur constante d'une forme cristallisée redimensionnée** : « le trait s'amincit quand le cercle grandit, grossit quand il rétrécit » (pression simulée par la vitesse re-jouée sur des points plus espacés). | arb 2.1.3 (remarque) | À FAIRE |
 | T4 | **Pivot de ⌥ = centre exact** (décalage ~largeur ÷ 130 à chaque appui/relâché). | arb 2.1.5 « Visible, à corriger » | À FAIRE |
@@ -60,3 +60,12 @@ vert de docs/prompts-reprise.md est à jour. »
 Aucun changement de code tant que Reda n'a pas tranché : on garde « aujourd'hui ». Exception
 déjà tranchée par ses commentaires : 2.4.1 (compteurs du texte → T10). Ils restent ouverts au
 pupitre.
+
+## Arbitrages NOUVEAUX à soumettre à Reda (nés du run)
+
+- **N1 (T1, garde du 15/09)** : le refus « bande plus fine que le pas du trait » refuse le GESTE ENTIER
+  (bande de profondeur gardée pour tous les traits mordus), y compris ceux qui auraient été découpés
+  proprement. Sur une planche aux traits lâchement échantillonnés (gestes rapides, dézoom), la gomme
+  destructive devient rare. Question : acceptable (l'aperçu est rendu au pixel, c'est ce que tu as
+  demandé), ou découper les autres traits et ne garder la bande que pour celui qui passe entre deux
+  points (deux mécanismes dans un même geste, ⌘Z reste un seul pas) ?

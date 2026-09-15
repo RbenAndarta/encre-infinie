@@ -69,6 +69,7 @@ import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homograph
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
+  axeRencontrePoly,
   bandeSelfTest,
   contourDeBande,
   largeurHorsEmbouts,
@@ -7780,7 +7781,7 @@ const GOMME_BUDGET_TRAITS = 64
  * puisse l'interroger.
  *
  * `refus` porte la CAUSE quand la bande est conservée, jamais un simple booléen :
- * les causes ne demandent pas la même action de qui les lit. Elles sont **SEPT**,
+ * les causes ne demandent pas la même action de qui les lit. Elles sont **HUIT**,
  * et cette liste est tenue à jour parce qu'un compte faux y a déjà survécu à sa
  * correction (elle était écrite « trois » quand le code en portait six) :
  *
@@ -7790,13 +7791,17 @@ const GOMME_BUDGET_TRAITS = 64
  * | `symétrie` | un guide est actif — la bande sait creuser le miroir, pas la découpe |
  * | `épaisseur verrouillée` | la largeur vue n'est pas celle de la géométrie |
  * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
+ * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points : T1 ne la voit pas |
  * | `budget (N > 64)` | trop de traits pour un seul relâché |
  * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
  * | `bande dégénérée` | garde d'entrée : contour à moins de 3 sommets |
  *
- * Les cinq premières sont exercées par `banc:gomme-destructive` ; la sixième
- * l'est aussi depuis que la garde a montré comment l'atteindre. La septième est
- * une garde d'entrée que je ne sais pas déclencher, et elle le dit.
+ * Toutes sont exercées par `banc:gomme-destructive` sauf `bande dégénérée`, qui
+ * est une garde d'entrée que je ne sais pas déclencher, et elle le dit —
+ * `trop de tronçons` depuis que la garde a montré comment l'atteindre, `bande
+ * plus fine que le pas du trait` depuis le constat de Reda du 2026-09-14. Les
+ * causes se NOMMENT, elles ne se comptent pas : un renvoi ordinal (« la
+ * sixième ») a déjà désigné la mauvaise ligne au premier ajout dans ce tableau.
  */
 let gommeBilan: {
   materialisee: boolean
@@ -7885,12 +7890,16 @@ interface PlanGomme {
  * - **l'encre TRANSLUCIDE** : trancher sa géométrie y crée une couture (mur
  *   n°4) — la lame la refuse déjà pour la même raison, et la mesure montre des
  *   embouts ronds là où la bande laissait des bords droits ;
+ * - **une bande PLUS FINE QUE LE PAS du trait** : T1 n'interroge le polygone
+ *   qu'aux points du tracé, la bande passe entre deux d'entre eux, et sans ce
+ *   refus le geste était un non-événement (constat de Reda, 2026-09-14) ;
  * - **le BUDGET** dépassé.
  *
  * Dans TOUS ces cas on garde la BANDE, c'est-à-dire le comportement d'avant
- * cette tranche. La liste complète des sept causes, et laquelle est exercée par
+ * cette tranche. La liste complète des causes, et laquelle est exercée par
  * quel cas de banc, est au doc-comment de `gommeBilan` — un seul endroit la
- * tient, parce qu'un compte écrit à deux endroits y a déjà divergé.
+ * tient, parce qu'un compte écrit à deux endroits y a déjà divergé (et il a
+ * re-divergé à l'ajout de la cause « pas du trait » : la garde l'a vu, pas moi).
  *
  * ═══ ⚠️ LES BANDES ANCIENNES RESTENT VIVANTES — décision, pas oubli ═══
  *
@@ -8014,8 +8023,48 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
         break
       }
     }
-    if (!mord) continue // la bbox le disait candidat, la géométrie dit non
+    /**
+     * ⚠️ LA BANDE PASSÉE ENTRE DEUX POINTS — le geste qui RATE sous les yeux.
+     *
+     * `sectionsTransverses` n'interroge le contour qu'AUX POINTS du trait. Une
+     * bande plus étroite que le PAS d'échantillonnage passe donc entre deux
+     * d'entre eux : toutes les sections sont vides, `mord` reste faux, le trait
+     * est sauté — et comme aucun trait n'a été mordu, aucun refus ne tombe et la
+     * bande n'est pas posée non plus. Le relâché est alors un NON-ÉVÉNEMENT :
+     * l'aperçu montrait une entaille nette, elle se referme.
+     *
+     * C'EST LE CONSTAT DE REDA DU 2026-09-14, et il est mesuré, pas déduit : six
+     * traits de 16 px échantillonnés tous les 20 px, une gomme de 8 px en
+     * travers — entaille de 10 px pendant le geste, **0 px après**, encre de la
+     * fenêtre identique au pixel avant et après (18 876 px), `candidats 6 ·
+     * mordus 0 · coupes 0 · refus null`. Les mêmes traits sous une gomme de 48 px
+     * se découpent (entaille 58 px à l'aperçu comme au relâché), et la même gomme
+     * de 8 px découpe un trait échantillonné tous les 2,6 px : **c'est le pas qui
+     * décide, pas la largeur** — ni la re-simulation de pression (les morceaux
+     * sont bakés), ni le plan de coupe, ni la morsure partielle (mesurée exacte :
+     * 54 → 29 px d'épaisseur, aperçu et relâché, écart 0 sur huit colonnes).
+     *
+     * ON REFUSE DONC, comme pour le translucide, et pour la même raison : la
+     * bande de profondeur EST l'aperçu, donc la garder rend au pixel ce que
+     * l'utilisateur voyait. Découper juste demanderait d'INSÉRER des points dans
+     * le trait là où la bande le croise ; or `tessellateStroke` lisse une spline
+     * À TRAVERS les points, donc en ajouter déplace la courbe des morceaux
+     * survivants sur tout tracé courbe — la déformation même qu'on ferme ici.
+     * C'est un chantier sur le chemin T1/T2 partagé avec le lasso et la lame, pas
+     * une tranche.
+     *
+     * `axeRencontrePoly` est une condition SUFFISANTE de morsure et ne tourne que
+     * là où T1 n'a rien vu : un candidat que la bande ne touche pas vraiment rend
+     * faux et reste sauté — une bande qui ne mord rien ne doit JAMAIS être posée
+     * (c'est la dette pure que cette tranche existe pour fermer).
+     */
+    const entreDeuxPoints = !mord && axeRencontrePoly(baked, local)
+    if (!mord && !entreDeuxPoints) continue // la bbox le disait candidat, la géométrie dit non
     plan.mordus++
+    // Le refus « pas du trait » vient APRÈS « épaisseur verrouillée » et
+    // « translucide » (garde du 2026-09-15) : la bande est gardée dans les trois
+    // cas, mais la cause rendue doit être la plus fondamentale — un surligneur
+    // que la bande croise entre deux points est d'abord translucide.
     if (s.thicknessLocked) {
       plan.refus = 'épaisseur verrouillée'
       return plan
@@ -8044,6 +8093,10 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
      */
     if (s.alpha < 1) {
       plan.refus = 'translucide'
+      return plan
+    }
+    if (entreDeuxPoints) {
+      plan.refus = 'bande plus fine que le pas du trait'
       return plan
     }
     const rubans = rubansDepuisSections(
