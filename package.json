@@ -17,6 +17,7 @@
     "banc:plan-lame": "node bancs/banc-plan-lame.mjs",
     "banc:quickshape": "node bancs/banc-quickshape.mjs",
     "banc:qs-modif": "node bancs/banc-qs-modificateurs.mjs",
+    "banc:jonction": "node bancs/banc-jonction-fermee.mjs",
     "banc:cout-lasso": "node bancs/banc-cout-lasso.mjs",
     "banc:cout-lame": "node bancs/banc-cout-lame.mjs",
     "banc:lame-morceaux": "node bancs/banc-lame-morceaux.mjs",

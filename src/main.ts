@@ -35,6 +35,7 @@ import {
   ellipsePlat,
   ellipsePoints,
   ellipseSegments,
+  estFerme,
   etoilePoints,
   linePoints,
   polyPoints,
@@ -61,6 +62,7 @@ import {
   bakeRadius,
   bakedBrush,
   centerlineFor,
+  brosseFermee,
   simplifyBaked,
   type BrushOptions,
   type StrokeGeometry,
@@ -6078,6 +6080,30 @@ let ligneArmee = false
 let ligneDownX = 0
 let ligneDownY = 0
 let ligneDownP = 0.5
+/**
+ * L'EXCURSION MAXIMALE DU GESTE ARMÉ EN LIGNE, **au carré**, en px écran —
+ * c'est-à-dire « la main a-t-elle bougé ? », et pas « où a-t-elle fini ? ».
+ *
+ * ⚠️ LA CORDE NE RÉPOND PAS À CETTE QUESTION, et c'est une régression MESURÉE
+ * (banc `mode-ligne`, cas « le trait rangé est bien la ligne, pas le cercle » :
+ * 17 points attendus, 161 rendus). Une première version de la garde du tap
+ * comparait le DERNIER point au point du posé. Un geste en BOUCLE — ⇧ tenu, un
+ * cercle tracé, la pointe revenue à son départ — a une corde quasi nulle alors
+ * que la main a parcouru des centaines de pixels : la garde le prenait pour un
+ * tap et jetait un trait que l'utilisateur avait bien dessiné. L'excursion,
+ * elle, ne se laisse pas refermer.
+ *
+ * ⚠️ AU CARRÉ, PARCE QU'ELLE VIT DANS UN `pointermove`. Comparer des carrés
+ * évite une racine par événement, et le seul lecteur (`endStroke`) compare au
+ * carré du seuil. Un scalaire, aucune allocation.
+ *
+ * ⚠️ MÊME CYCLE DE VIE QUE `ligneDownX/Y/P`, ses voisines, et pour la même
+ * raison (leçon n°49) : remise à zéro au POSÉ de chaque geste de brosse, lue
+ * UNIQUEMENT sous `ligneArmee` — un drapeau que `vifDebut` et les trois sorties
+ * du trait remettent à faux. Aucune sortie n'a donc à la nettoyer : elle n'est
+ * jamais lisible hors du geste qui vient de l'écrire.
+ */
+let ligneMaxEcart2 = 0
 /** Trait en cours sous Alpha Lock (capturé au départ). */
 let liveLocked = false
 // `thicknessLock` vivait ICI ; remonté au-dessus de `tools.install` (leçon n°11).
@@ -6176,6 +6202,83 @@ function makeBrush(pointerType: string): {
     alpha: p.alpha,
     pressureOn: p.pressureOn,
   }
+}
+
+/**
+ * LA BROSSE D'UN TRACÉ **SYNTHÉTISÉ** — forme cristallisée par QuickShape, ou
+ * ligne du mode ligne / ⇧.
+ *
+ * Un tracé synthétisé n'est plus un geste : ses points sortent d'un générateur
+ * de `src/primitives.ts`, leur troisième canal porte une pression BAKÉE
+ * (`meanPressure` du geste d'origine, ou la largeur du posé pour la ligne), et
+ * leur espacement est celui que le générateur a choisi — pas celui que la main
+ * a produit. Deux réglages de brosse cessent alors de vouloir dire quelque
+ * chose, et c'est pour eux que cette fonction existe.
+ *
+ * ═══ 1. LA PRESSION SIMULÉE N'A PLUS DE VITESSE À LIRE ═══
+ *
+ * `simulatePressure` est une heuristique VITESSE→largeur : elle IGNORE le canal
+ * du point et recalcule la largeur depuis `p.distance` (leçon n°56). Elle vaut
+ * vrai à la souris. Sur un cercle cristallisé, `ellipsePoints` rend un nombre
+ * FIXE de points quel que soit le rayon : un cercle plus grand a donc des points
+ * plus espacés, que l'accumulateur lit comme « plus vite », donc comme plus
+ * fin — « le trait s'amincit quand le cercle grandit, grossit quand il
+ * rétrécit » (Reda, arbitrage 2.1.3). L'épaisseur d'une forme parfaite ne peut
+ * pas dépendre de sa taille ni de son nombre de points : la pression est bakée,
+ * on la LIT. Même règle, et pour la même raison, que `profilDuStyle` de l'API,
+ * qui pose `simulatePressure: false` TOUJOURS.
+ *
+ * Au stylet le drapeau est déjà faux (`makeBrush`) : ce chemin ne change alors
+ * rien, et rend la brosse reçue TELLE QUELLE — le neutre est un court-circuit
+ * (leçon n°76).
+ *
+ * ═══ 2. UN TRACÉ FERMÉ N'A PAS DEUX BOUTS À EFFILER ═══
+ *
+ * Voir `brosseFermee` (`src/tessellate.ts`), qui porte le raisonnement et qui est
+ * le SEUL producteur de cette décision pour les trois poseurs de formes fermées
+ * du dépôt.
+ *
+ * ⚠️ `ferme` VIENT DES POINTS, PAS D'UNE LISTE DE FORMES : `estFerme` est la
+ * même question posée aux mêmes points que dans l'API, et une forme fermée qui
+ * naîtrait demain y répondrait sans qu'on ait à s'en souvenir (leçon n°66).
+ *
+ * ⚠️ APPELÉE UNE FOIS PAR GESTE, jamais par frame et jamais par `pointermove` :
+ * son résultat s'écrit dans `liveBrush`, que le posé suivant réécrit de toute
+ * façon (`makeBrush`) — donc rien ne survit au geste (leçon n°49). C'est aussi
+ * ce qui fait que le trait POSÉ hérite du même profil : `endStroke` passe
+ * `liveBrush` à `addStroke`, et `tessOptionsFor` comme le callback de recuisson
+ * LOD étalent `s.brush`. Un seul porteur, donc aucun des deux constructeurs
+ * d'options ne peut diverger de l'autre (leçon n°66).
+ */
+function brosseSynthetique(b: BrushOptions, ferme: boolean): BrushOptions {
+  const sansSim = b.simulatePressure ? { ...b, simulatePressure: false } : b
+  return ferme ? brosseFermee(sansSim) : sansSim
+}
+
+/**
+ * LE CENTRE D'UNE FORME CRISTALLISÉE, sur l'axe demandé (`0` = x, `1` = y).
+ *
+ * Le barycentre de ses points, **sans compter deux fois le point de fermeture**
+ * — voir le site d'appel, qui porte la mesure et le symptôme (`largeur / 130`).
+ *
+ * ⚠️ UN AXE PAR APPEL, et c'est ce qui permet de l'écrire au milieu du littéral
+ * de `shapeState` sans allouer un couple pour le défaire aussitôt. Deux passes
+ * sur au plus 1 025 points, une fois par geste : ce site est le ticker, pas un
+ * `pointermove`, et la cristallisation qui l'entoure alloue déjà tout `base`.
+ *
+ * ⚠️ CE N'EST PAS LE CENTRE DE GRAVITÉ DE LA SURFACE, et ça n'a pas à l'être :
+ * c'est la moyenne des ÉCHANTILLONS, la même grandeur qu'avant ce diff, et la
+ * seule que les deux voies d'édition (similitude et contrainte de ⌥) doivent
+ * partager pour ne pas se déplacer l'une par rapport à l'autre. Sur les formes
+ * régulières — cercle, carré, rectangle, polygone régulier, étoile — elle vaut
+ * le centre géométrique par symétrie, ce qui est exactement ce que la contrainte
+ * de ⌥ demande.
+ */
+function centreDeForme(pts: number[][], ferme: boolean, axe: 0 | 1): number {
+  const n = ferme ? pts.length - 1 : pts.length
+  let somme = 0
+  for (let i = 0; i < n; i++) somme += pts[i]![axe]!
+  return somme / n
 }
 
 /**
@@ -7297,7 +7400,13 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): numbe
       piece.dirStart !== undefined ||
       piece.dirEnd !== undefined ||
       base.cutStartDir !== undefined ||
-      base.cutEndDir !== undefined
+      base.cutEndDir !== undefined ||
+      // MÊME FAMILLE que les plans (garde du 2026-09-16) : `ferme` décrit le
+      // PARENT — une forme fermée par construction —, jamais un morceau, qui
+      // est ouvert par définition. Le tessellateur l'ignorerait de toute façon
+      // (il relit les deux bouts, leçon n°152), mais un drapeau faux persisté
+      // dans le document est un déchet qui finit par tromper quelqu'un.
+      base.ferme === true
     const brush =
       piece.capStart && piece.capEnd && !plans
         ? base
@@ -7307,6 +7416,7 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): numbe
             capEnd: piece.capEnd,
             cutStartDir: piece.dirStart,
             cutEndDir: piece.dirEnd,
+            ferme: undefined,
           }
     // Le repère d'un trait est relatif à SON premier point : on rebase.
     const fx = pts[0]!
@@ -17337,9 +17447,30 @@ surface.addEventListener('pointerdown', (e) => {
    * (règle UX de Reda). Même raisonnement que son exclusion du Ruler Snap.
    */
   ligneArmee = !liveIsErase && (modeLigne || e.shiftKey)
+  /**
+   * UNE LIGNE ARMÉE EST UN TRACÉ **SYNTHÉTISÉ**, DONC SA PRESSION EST BAKÉE.
+   *
+   * Sa géométrie sort de `linePoints`, qui rend DIX-SEPT points quelle que soit
+   * la longueur : à la souris, où `simulatePressure` vaut vrai, l'espacement
+   * grandit avec la ligne et l'heuristique vitesse→largeur la lit comme « de
+   * plus en plus vite », donc de plus en plus fine. Une ligne parfaite qui
+   * s'amincit à mesure qu'on l'allonge est le même défaut que le cercle
+   * cristallisé (arbitrage 2.1.3) : même cause, même correctif, même fonction.
+   * Le canal de largeur du posé (`ligneDownP`, lu deux lignes plus bas) est
+   * recopié sur toute la ligne, et c'est LUI qu'il faut lire.
+   *
+   * `ferme: false` — une ligne a deux vrais bouts, elle garde donc ses fuseaux.
+   * Au stylet, `simulatePressure` est déjà faux et cette ligne rend la brosse
+   * telle quelle (leçon n°76). Hors ligne armée, elle ne s'exécute pas : le
+   * trait ordinaire ne paie qu'une lecture de booléen (leçon n°117 — le chemin
+   * qui n'est pas visé ne change pas d'un bit).
+   */
+  if (ligneArmee) liveBrush = brosseSynthetique(liveBrush, false)
   ligneDownX = e.clientX
   ligneDownY = e.clientY
   ligneDownP = livePoints[0]![2]!
+  // L'excursion repart de zéro avec le geste — cf. sa déclaration.
+  ligneMaxEcart2 = 0
   // Les DEUX horloges partent du posé : un trait qui vient de naître a une
   // pointe présente par construction, et `lastMoveT` laissé à zéro ferait
   // refuser le tout premier maintien du geste.
@@ -17671,6 +17802,60 @@ surface.addEventListener('pointermove', (e) => {
         liveDirty = true
         return
       }
+      /**
+       * ⌥ = TRIANGLE ÉQUILATÉRAL (constat de Reda au gate, C.2 : « pour le
+       * cercle on est bon, pour le rectangle/carré c'est ok mais pas pour le
+       * triangle »).
+       *
+       * C'est la MÊME promesse que ⌥ sur un rectangle et que ⌥ sur une ellipse :
+       * la forme reconnue se rend RÉGULIÈRE tant que la touche est tenue. Le
+       * triangle était la seule forme de cette branche qui avait de quoi la
+       * tenir — trois sommets libres — et à qui personne ne l'avait donnée.
+       *
+       * ⚠️ LES AUTRES FORMES DE CETTE BRANCHE NE L'AURONT PAS, et ce n'est pas
+       * un oubli : `regulariser` rend DÉJÀ un polygone régulier et une étoile
+       * régulière (rayon moyen, angles répartis), et un arc n'a qu'un degré de
+       * liberté. Y câbler ⌥ écrirait un modificateur qui ne peut rien changer,
+       * c'est-à-dire une promesse vide (leçon n°48). Le quadrilatère quelconque
+       * (`forme: 'quad'`), lui, POURRAIT recevoir un carré — c'est une question
+       * de dessin, pas de mécanique, et elle n'est pas dans ce diff.
+       *
+       * ⚠️ LA CONTRAINTE VIT AU RENDU, JAMAIS DANS L'ÉTAT — exactement comme
+       * `⌥` = cercle parfait et `⌥` = carré parfait. Rien n'est écrit dans
+       * `st` : relâcher ⌥ fait retomber la frame suivante sur la similitude
+       * ci-dessous, qui repart de `base`, donc le triangle d'origine revient
+       * intact. Aucun drapeau à éteindre sur les sorties du geste (leçon n°49).
+       *
+       * LA GÉOMÉTRIE VIENT DE `src/primitives.ts` : `polygonePoints` à trois
+       * côtés EST le triangle équilatéral, et c'est déjà lui qui sert aux
+       * polygones réguliers de `regulariser`. Aucun point n'est calculé ici
+       * (leçon n°66).
+       *
+       * Le cercle circonscrit se lit sur les TROIS SOMMETS et sur le centre que
+       * les deux voies partagent (`st.cx0/cy0`, corrigé de son point de
+       * fermeture) : rayon = moyenne des distances des sommets au centre,
+       * orientation = celle du PREMIER sommet, pour que la contrainte parte de
+       * la pose que la main vient de montrer plutôt que d'un axe arbitraire.
+       *
+       * Unités (leçon n°50) : `st.sommets`, `st.cx0/cy0` et le rayon sont en px
+       * ÉCRAN comme tout le reste de l'édition de forme ; `k` est un rapport
+       * sans unité ; `a0` et `rot` sont des RADIANS, comme le `rot` que la
+       * branche du rectangle compose juste au-dessus.
+       *
+       * Coût : trois `Math.hypot` et un `Math.atan2` par `pointermove` — et
+       * seulement sous ⌥ sur un triangle, en REMPLACEMENT de la boucle de
+       * similitude de quarante-neuf points qui suit, jamais en plus d'elle.
+       */
+      if (e.altKey && st.kind === 'poly' && st.forme === 'triangle') {
+        const som = st.sommets
+        let rayon = 0
+        for (const p of som) rayon += Math.hypot(p[0]! - st.cx0, p[1]! - st.cy0)
+        rayon = (rayon / som.length) * k
+        const a0 = Math.atan2(som[0]![1]! - st.cy0, som[0]![0]! - st.cx0)
+        livePoints = polygonePoints(st.cx0, st.cy0, rayon, 3, a0 + rot, st.press)
+        liveDirty = true
+        return
+      }
       const co = Math.cos(rot)
       const si = Math.sin(rot)
       const out: number[][] = []
@@ -17839,6 +18024,17 @@ surface.addEventListener('pointermove', (e) => {
    * l'étape 4, et MOINS que le trait ordinaire au-delà de 17 points.
    */
   if (ligneArmee) {
+    /**
+     * L'EXCURSION, ET ELLE NE VIT QUE DANS CETTE BRANCHE — le trait ordinaire
+     * ne paie rien, pas même une lecture (il n'entre pas dans le `if`). Quatre
+     * opérations et une comparaison, en regard des dix-sept tableaux de trois
+     * nombres que la ligne suivante alloue déjà à chaque événement armé. Aucune
+     * allocation, aucun appel.
+     */
+    const dxA = e.clientX - ligneDownX
+    const dyA = e.clientY - ligneDownY
+    const d2A = dxA * dxA + dyA * dyA
+    if (d2A > ligneMaxEcart2) ligneMaxEcart2 = d2A
     livePoints = linePoints(ligneDownX, ligneDownY, e.clientX, e.clientY, ligneDownP)
     liveDirty = true
     return
@@ -18173,6 +18369,50 @@ function endStroke(): void {
    * nettoyage en entier avant de sortir : il est complet, on ne le touche pas.)
    */
   finTrait: if (livePoints.length > 0) {
+    /**
+     * UN TAP SOUS ⇧ NE POSE RIEN (constat de Reda au gate, arbitrage 2.1.6 :
+     * « ça pose un point rond accroché »).
+     *
+     * ⚠️ CE QUE ⇧ A CHANGÉ AU POSÉ, ET POURQUOI LE TAP EST DEVENU BIZARRE. Armé,
+     * le geste promet une LIGNE : le premier `pointermove` jette le tracé de la
+     * main et le remplace par `linePoints(ligneDown…, pointe)`. Sans aucun
+     * mouvement, il n'y a pas de ligne — il reste le point du posé, qui plus est
+     * à la position ACCROCHÉE par le Ruler Snap (le posé s'accroche encore, la
+     * ligne ne s'accroche plus au relâché). L'utilisateur voit donc un dab rond
+     * apparaître ailleurs que sous sa pointe, en demandant une ligne.
+     *
+     * ⚠️ POLARITÉ (leçon n°117) : la garde ne lit RIEN d'autre que `ligneArmee`,
+     * qui est faux pour tout trait ordinaire. Un tap SANS ⇧ pose toujours son
+     * point — c'est le geste le plus banal de Reda, et il n'est pas touché d'un
+     * bit. Les deux cas sont au banc, l'un contre l'autre.
+     *
+     * ⚠️ **LA GRANDEUR EST L'EXCURSION, PAS LA CORDE — et c'est un correctif
+     * mesuré, pas une préférence.** Comparer le DERNIER point au point du posé
+     * jetait les gestes en BOUCLE : ⇧ tenu, un cercle tracé, la pointe revenue à
+     * son départ, corde quasi nulle — et le banc `mode-ligne` l'a dit tout de
+     * suite (« le trait rangé est bien la ligne, pas le cercle » : 17 points
+     * attendus, 161 rendus, c'est-à-dire le trait PRÉCÉDENT, celui-ci n'ayant
+     * pas été posé). `ligneMaxEcart2` retient le plus grand écart au posé de tout
+     * le geste : une boucle le franchit, un tap non.
+     *
+     * ⚠️ UNITÉS (leçon n°50) : les deux membres sont en px ÉCRAN AU CARRÉ —
+     * `ligneMaxEcart2` est alimenté depuis des `clientX/Y`, et `DRAG_EPS_PX` est
+     * le seuil de VRAI déplacement du dépôt, déjà partagé par le glisser de
+     * sélection et la gomme au trait. On ne pose pas un second seuil pour la
+     * même question (leçon n°66).
+     *
+     * `break finTrait` et non `return` : c'est la sortie qui passe par le
+     * nettoyage de fin (dette B1). Rien n'est ajouté au document, donc
+     * `history.push` n'est jamais atteint — aucun pas d'undo à défaire, ce que
+     * le banc vérifie en comptant les traits ET les pas.
+     *
+     * ⚠️ LE MODE LIGNE (touche `a`) EST COUVERT PAR LA MÊME LIGNE, parce que
+     * c'est le MÊME latch : un tap en mode ligne posait le même dab, pour la
+     * même raison. Le constat de Reda nommait ⇧ ; le code n'a qu'un drapeau, et
+     * lui en donner deux serait inventer une différence que personne n'a
+     * demandée.
+     */
+    if (ligneArmee && ligneMaxEcart2 < DRAG_EPS_PX * DRAG_EPS_PX) break finTrait
     /**
      * RULER SNAP (T19) — SECONDE et dernière requête d'index du tracé. Le trait
      * n'est pas encore dans l'index (`addStroke` vient après), il ne peut donc
@@ -20989,6 +21229,30 @@ app.ticker.add(() => {
     if (shaped) {
       livePoints = shaped.points
       /**
+       * LA FORME PARFAITE PREND LA BROSSE D'UN TRACÉ SYNTHÉTISÉ — pression
+       * bakée lue, et pas de fuseau si elle est fermée. Le raisonnement complet
+       * est à `brosseSynthetique` ; ce qu'il faut savoir ici, c'est QUAND :
+       *
+       *  · AVANT la tessellation du ruban vif, qui a lieu plus bas dans ce même
+       *    tour de ticker — la frame qui cristallise est donc déjà la frame qui
+       *    montre la bonne épaisseur, sans une frame d'écart ;
+       *  · UNE fois par geste, jamais par `pointermove` : l'édition sous ⌥/⇧ qui
+       *    suit ne refait que des POINTS, la brosse ne rebouge plus ;
+       *  · sur `liveBrush`, donc le trait POSÉ au relâché hérite du même profil
+       *    (`endStroke` le passe à `addStroke`) — l'aperçu et l'encre ne peuvent
+       *    pas diverger.
+       *
+       * La fermeture se lit sur les POINTS (`estFerme`) et non sur `kind` :
+       * l'ellipse, le rectangle, le polygone, l'étoile et le triangle y
+       * répondent oui ; la ligne, l'arc et la polyligne non. Aucune liste de
+       * formes à tenir à jour (leçon n°66).
+       */
+      // UNE seule lecture de la fermeture pour les DEUX décisions qu'elle
+      // gouverne (le fuseau ici, le centre plus bas) : deux appels diraient
+      // forcément la même chose, mais rien ne le garantirait par écrit.
+      const formeFermee = estFerme(shaped.points)
+      liveBrush = brosseSynthetique(liveBrush, formeFermee)
+      /**
        * DANS le `if (shaped)`, jamais avant (A11) : `quickShaped` passe à vrai
        * même quand le classifieur ne reconnaît rien (le verrou du constat D3,
        * `__encre.quickShapeVerrou()`). Annoncer une forme qui n'existe pas
@@ -21004,8 +21268,34 @@ app.ticker.add(() => {
         rotStart: 0,
         rotBase: 0,
         base: shaped.points.map((p) => [p[0]!, p[1]!, p[2]!]),
-        cx0: shaped.points.reduce((s, p) => s + p[0]!, 0) / shaped.points.length,
-        cy0: shaped.points.reduce((s, p) => s + p[1]!, 0) / shaped.points.length,
+        /**
+         * LE CENTRE DE LA FORME, ET IL NE COMPTE PAS SON POINT DE FERMETURE
+         * DEUX FOIS (constat de Reda au gate, arbitrage 2.1.5 : « le pivot de ⌥
+         * n'est pas le centre »).
+         *
+         * Un tracé fermé finit par une COPIE de son premier point (c'est la
+         * convention de `polyPoints`). Le barycentre de tous les points tirait
+         * donc vers ce sommet-là, d'exactement `(x₀ − x₁) / 130` pour un
+         * rectangle — 64 échantillons dont la moyenne EST le centre, plus un
+         * 65ᵉ point posé sur un coin : `(32·(x₀+x₁) + x₀)/65 − (x₀+x₁)/2`. La
+         * largeur divisée par cent trente, ce qui est le chiffre que Reda a
+         * mesuré au pixel.
+         *
+         * Ce décalage se voyait parce que DEUX voies d'édition se partagent ce
+         * centre et n'en dépendent pas pareil : la similitude (sans ⌥) fait
+         * tourner `base` AUTOUR de lui — un centre faux ne déplace alors rien
+         * tant que `k = 1` et `rot = 0` —, tandis que la contrainte de ⌥
+         * RECONSTRUIT la forme CENTRÉE sur lui. Appuyer sur ⌥ posait donc la
+         * forme au barycentre, la relâcher la ramenait à sa vraie place : le
+         * saut à chaque appui/relâché.
+         *
+         * `estFerme` est la MÊME question, posée aux MÊMES points que pour le
+         * fuseau vingt lignes plus haut. Sur un tracé ouvert (ligne, arc,
+         * polyligne) la moyenne porte sur tous les points, comme avant ce
+         * diff — au bit.
+         */
+        cx0: centreDeForme(shaped.points, formeFermee, 0),
+        cy0: centreDeForme(shaped.points, formeFermee, 1),
         echelle: 1,
         curRx: shaped.kind === 'ellipse' ? shaped.rx : 0,
         curRy: shaped.kind === 'ellipse' ? shaped.ry : 0,
@@ -24842,6 +25132,7 @@ window.addEventListener('keyup', (e) => {
   ellipsePlat,
   ellipsePoints,
   ellipseSegments,
+  estFerme,
   etoilePoints,
   linePoints,
   polyPoints,

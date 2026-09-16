@@ -141,6 +141,58 @@ export function polyPoints(sommets: number[][], ferme: boolean, press: number): 
 }
 
 /**
+ * LES DEUX BOUTS DU TRACÉ RETOMBENT-ILS L'UN SUR L'AUTRE ?
+ *
+ * ⚠️ POURQUOI CETTE QUESTION A UNE RÉPONSE ICI ET PAS DANS LE TESSELLATEUR.
+ * `tessellateStroke` se la pose déjà, à sa façon (le bloc « les fuseaux
+ * s'effacent quand le tracé se referme ») — mais il la pose sur un GESTE, donc
+ * il exige en plus une continuité de TANGENTE pour ne pas prendre un « P » ou
+ * un hachurage pour une boucle. Un coin de carré n'a pas cette continuité : une
+ * forme fermée PAR CONSTRUCTION y échoue, et ses deux fuseaux se rejoignent sur
+ * le coin de départ — le « coin crocheté » et la pointe d'étoile amincie du
+ * gate. La question qu'il faut poser à une forme n'est pas « la main a-t-elle
+ * refermé sa boucle ? » mais « ce tracé est-il fermé ? », et elle se répond sur
+ * les points, pas sur l'intention.
+ *
+ * ⚠️ ELLE N'EST APPELÉE QUE SUR DE LA GÉOMÉTRIE DE GÉNÉRATEUR — jamais sur un
+ * tracé de la main. C'est ce qui rend la tolérance sûre : aucune main ne finit
+ * son geste à un milliardième de l'étendue de sa propre figure, alors que
+ * `polyPoints` et `rectArrondiPoints` referment au BIT, qu'`ellipsePoints`
+ * referme à ~10⁻¹⁶ près (`cos(a₀ + 2π) ≠ cos a₀` en flottant) et qu'un `Z` de
+ * chemin SVG referme par `a + (b − a)`, qui ne rend pas `b`. Un seuil d'égalité
+ * stricte laisserait donc dehors précisément deux des trois familles fermées.
+ *
+ * ⚠️ LA TOLÉRANCE EST DÉRIVÉE DES POINTS EUX-MÊMES, parce que ce module n'a pas
+ * d'unité (leçon n°50) : « petit » ne veut rien dire ici, « petit devant
+ * l'étendue de la figure » en veut un. D'où la passe de bbox — O(n), et aucun
+ * appelant n'est sur le chemin pointeur→pixel : la cristallisation l'appelle une
+ * fois par geste, l'API une fois par forme posée.
+ *
+ * Sous trois points il n'y a pas de tracé à refermer, et c'est le même plancher
+ * que le bloc de fermeture du tessellateur. `NaN` rend faux par les
+ * comparaisons : une figure dégénérée ne se déclare pas fermée.
+ */
+export function estFerme(pts: number[][]): boolean {
+  const n = pts.length
+  if (n < 3) return false
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (let i = 0; i < n; i++) {
+    const p = pts[i]!
+    if (p[0]! < x0) x0 = p[0]!
+    if (p[0]! > x1) x1 = p[0]!
+    if (p[1]! < y0) y0 = p[1]!
+    if (p[1]! > y1) y1 = p[1]!
+  }
+  const eps = (x1 - x0 + (y1 - y0)) * 1e-9
+  const a = pts[0]!
+  const b = pts[n - 1]!
+  return Math.abs(b[0]! - a[0]!) <= eps && Math.abs(b[1]! - a[1]!) <= eps
+}
+
+/**
  * LA BOÎTE D'UN GESTE À DEUX POINTS, EN PLAT — quatre nombres `[x0, y0, x1, y1]`
  * écrits dans `out`, sans rien allouer.
  *

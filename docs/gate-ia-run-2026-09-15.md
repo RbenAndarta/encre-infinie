@@ -18,11 +18,11 @@ vert de docs/prompts-reprise.md est à jour. »
 | # | Item | Source | État |
 |---|------|--------|------|
 | T1 | **Gomme pixel : la découpe au relâché rebouche/déforme** au lieu de garder la forme exacte de l'aperçu (gomme plus fine que le trait, souris à pression simulée). Reproduire, diagnostiquer, corriger — ou refuser la découpe (bande gardée) quand la géométrie ne peut pas reproduire l'aperçu, avec un refus nommé. | ajout « la gomme par pixel », arb 2.2.1 (3 captures) | FAIT — diagnostic mesuré (la bande passait ENTRE deux points du trait, `mordus 0`, rien posé : non-événement), correctif = `axeRencontrePoly` + refus nommé « bande plus fine que le pas du trait », bande gardée = l'aperçu au pixel ; banc:gomme-destructive 44/0/5 (témoin 33/0/3), garde RAS + 4 remarques appliquées, leçon 150 ; arbitrage N1 pour Reda |
-| T2 | **Formes fermées sans fuseau à la jonction** : carré, rectangle, triangle, étoile cristallisés ET primitives API fermées gardent les fuseaux d'effilage aux deux bouts qui se rejoignent sur un COIN (le bloc de fermeture du tessellateur exige une tangente continue, vraie pour le cercle seulement). Attendu : jonction invisible, forme « parfaite ». | B.2, B.5, C.1, C.2 (captures : coin crocheté, pointe d'étoile effilée) | À FAIRE |
-| T3 | **Épaisseur constante d'une forme cristallisée redimensionnée** : « le trait s'amincit quand le cercle grandit, grossit quand il rétrécit » (pression simulée par la vitesse re-jouée sur des points plus espacés). | arb 2.1.3 (remarque) | À FAIRE |
-| T4 | **Pivot de ⌥ = centre exact** (décalage ~largeur ÷ 130 à chaque appui/relâché). | arb 2.1.5 « Visible, à corriger » | À FAIRE |
-| T5 | **Un tap sous ⇧ ne pose rien.** | arb 2.1.6 | À FAIRE |
-| T6 | **⌥ sur un triangle cristallisé → triangle équilatéral** (aujourd'hui ⌥ n'agit que sur cercle et carré). | C.2 « pas pour le triangle » | À FAIRE |
+| T2 | **Formes fermées sans fuseau à la jonction** : carré, rectangle, triangle, étoile cristallisés ET primitives API fermées gardent les fuseaux d'effilage aux deux bouts qui se rejoignent sur un COIN (le bloc de fermeture du tessellateur exige une tangente continue, vraie pour le cercle seulement). Attendu : jonction invisible, forme « parfaite ». | B.2, B.5, C.1, C.2 (captures : coin crocheté, pointe d'étoile effilée) | FAIT (garde en cours sur T2-bis) — `brosseFermee` (un seul producteur : QuickShape, `dessin.primitive`, `dessin.chemins` avec `Z`) : fuseaux à 0 ET jonction rendue comme un sommet ordinaire (amorce du filtre, spline cyclique, pas de caps, disque de jonction) ; 4 coins du carré à 0,0 % d'écart, cercle r=240 jonction 1,000 ; banc:jonction neuf 14/0/8 + 4 rouges CONNUS (étoile/hexagone à sommets serrés 0,90-1,12 → arbitrage N2) ; leçons 151-152 |
+| T3 | **Épaisseur constante d'une forme cristallisée redimensionnée** : « le trait s'amincit quand le cercle grandit, grossit quand il rétrécit » (pression simulée par la vitesse re-jouée sur des points plus espacés). | arb 2.1.3 (remarque) | FAIT — `brosseSynthetique` : `simulatePressure: false` pour tout tracé synthétisé (formes cristallisées ET ligne ⇧/mode ligne) ; épaisseur r=60 / r=240 : 0,604 → 0,963 |
+| T4 | **Pivot de ⌥ = centre exact** (décalage ~largeur ÷ 130 à chaque appui/relâché). | arb 2.1.5 « Visible, à corriger » | FAIT — `centreDeForme` sans le doublon du point de fermeture : dix appuis de ⌥ → bbox écart 3,264 px → 0,000 |
+| T5 | **Un tap sous ⇧ ne pose rien.** | arb 2.1.6 | FAIT — `ligneMaxEcart2` (excursion maximale, pas la corde) < `DRAG_EPS_PX` → rien posé, aucun pas d'undo ; tap sans ⇧ pose toujours ; leçon 153 |
+| T6 | **⌥ sur un triangle cristallisé → triangle équilatéral** (aujourd'hui ⌥ n'agit que sur cercle et carré). | C.2 « pas pour le triangle » | FAIT — ⌥ sur un triangle cristallisé → équilatéral inscrit (centre = celui de T4, rayon moyen, orientation du premier sommet), réversible au relâché ; côtés 389/432/371 → 397,47 ×3. Polygones m ≥ 5 : non fait (dit) |
 
 ## B. L'UX des outils
 
@@ -69,3 +69,13 @@ pupitre.
   destructive devient rare. Question : acceptable (l'aperçu est rendu au pixel, c'est ce que tu as
   demandé), ou découper les autres traits et ne garder la bande que pour celui qui passe entre deux
   points (deux mécanismes dans un même geste, ⌘Z reste un seul pas) ?
+- **N2 (T2-bis)** : sur les polygones à sommets SERRÉS (étoile à 5 branches, hexagone), la jonction n'est pas au
+  niveau du carré (couverture 0,90-0,93 sur l'étoile, 1,08-1,12 sur l'hexagone selon la brosse, 7 à 12 % sur
+  une fenêtre de 40 px). Fermer ce résidu demande de ré-échantillonner le contour sur la grille du filtre de
+  lissage — la passe d'entrée de la fonction la plus chaude du projet. Question : le vois-tu à l'œil sur ton
+  écran (capture jointe au pupitre) ? Si non, on laisse en rouge connu au banc ; si oui, c'est une tranche
+  moteur à part.
+- **N3 (T2-bis, garde)** : après « Simplifier la sélection » sur une forme fermée, le tracé simplifié (baké)
+  ne se referme plus au sens de la garde du tessellateur : la jonction garde un LÉGER surplus d'encre
+  (1,05-1,07 contre 1,02 en rendu direct, contre 0,43 avant la tranche) — pas le retour de l'encoche. Geste
+  rare, chemin chaud intact. Question : le vois-tu ? Si oui, tranche à part (relire la fermeture après bake).

@@ -9,9 +9,17 @@ import {
  */
 import {
   POINTS_MAX_BEZIER, TOL_PRIMITIVE, arcPoints, bezierPoints, ellipsePoints, ellipseSegments,
-  etoilePoints, linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints,
+  estFerme, etoilePoints, linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints,
   tournerPoints,
 } from '../../primitives'
+/**
+ * ⚠️ LE SEUL IMPORT DE CE FICHIER QUI NE SOIT PAS DE LA GÉOMÉTRIE — et il est
+ * là pour la même raison que la liste ci-dessus : `brosseFermee` est le SEUL
+ * producteur de « cette brosse, pour un tracé fermé » du dépôt, partagé avec la
+ * cristallisation QuickShape de `main.ts`. Le recopier ici en ferait un second,
+ * donc une divergence en attente (leçon n°66).
+ */
+import { brosseFermee } from '../../tessellate'
 import { estApiErreur } from '../file'
 import { boiteDesTraits, mondeX, mondeY, resoudreCadre, triadePourAddStroke, versMonde, versMondeDans } from '../cadre'
 import { echantillonnerChemin, type CheminEchantillonne, type ProfilPression } from '../chemin'
@@ -658,7 +666,18 @@ export function commandesDessin(
                   const t = triadePourAddStroke(r, sc.points)
                   const id = hote.poserTrait({
                     points: t.points, ox: t.ox, oy: t.oy, drawZoom: t.drawZoom,
-                    brosse: profil.brosse, couleur: profil.couleur, alpha: profil.alpha,
+                    /**
+                     * UN SOUS-CHEMIN FERMÉ N'A PAS DEUX BOUTS À EFFILER — un
+                     * `Z` ramène l'arrivée sur le départ, et les deux fuseaux
+                     * s'y rejoignent en une jonction visible (le raisonnement
+                     * est à `brosseFermee`). La fermeture se lit sur les POINTS,
+                     * la MÊME question qu'à `dessin.primitive` et qu'à la
+                     * cristallisation : `sc.ferme` dit la même chose pour un
+                     * `Z`, mais pas pour un `d` qui revient à son départ sans
+                     * l'écrire — et celui-là est fermé aussi.
+                     */
+                    brosse: estFerme(sc.points) ? brosseFermee(profil.brosse) : profil.brosse,
+                    couleur: profil.couleur, alpha: profil.alpha,
                     layerId, nd: t.nd,
                   })
                   ids.push(id)
@@ -1073,7 +1092,19 @@ export function commandesDessin(
         const t = triadePourAddStroke(r, pts)
         const id = hote.poserTrait({
           points: t.points, ox: t.ox, oy: t.oy, drawZoom: t.drawZoom,
-          brosse: profil.brosse, couleur: profil.couleur, alpha: profil.alpha, layerId, nd: t.nd,
+          /**
+           * UNE FORME FERMÉE PERD SES FUSEAUX — voir `brosseFermee` pour le
+           * pourquoi (la pointe d'étoile amincie du gate en est le symptôme le
+           * plus lisible). Elle se reconnaît sur SES POINTS et non sur
+           * `e.forme` : une liste de formes fermées serait une liste à tenir à
+           * jour au prochain générateur, c'est-à-dire la leçon n°66 posée dans
+           * le fichier écrit pour la tuer. Le prédicat dit oui au polygone, au
+           * rectangle (arrondi compris), au carré, à l'ellipse, au cercle, à
+           * l'étoile, à un arc de tour complet et à une bézier qui revient à son
+           * départ ; non à la ligne, à la polyligne ouverte et à l'arc partiel.
+           */
+          brosse: estFerme(pts) ? brosseFermee(profil.brosse) : profil.brosse,
+          couleur: profil.couleur, alpha: profil.alpha, layerId, nd: t.nd,
         })
         try {
           const opId = noterAjout(id)

@@ -230,6 +230,87 @@ export interface BrushOptions {
    * court-circuit, pas une branche jumelle).
    */
   fenetre?: [number, number, number, number]
+  /**
+   * ═══ CE TRACÉ EST UN CONTOUR FERMÉ : IL N'A PAS DEUX BOUTS, IL A UNE
+   * JONCTION ═══ (constat de Reda au gate : « la jonction doit être parfaite »)
+   *
+   * Un carré, une étoile, un cercle posés par QuickShape ou par l'API reviennent
+   * exactement à leur point de départ. Le tessellateur, lui, les traitait comme
+   * un geste ayant un DÉBUT et une FIN, et trois mécanismes distincts laissaient
+   * chacun leur marque au même endroit — mesurés séparément, sonde de
+   * rasterisation déterministe, fenêtre 50 × 50 px, brosse de rayon 6 :
+   *
+   *  1. **LE FILTRE ARRIVE FROID.** `getStrokePoints` lisse par une moyenne
+   *     exponentielle qui part du premier point : la ligne centrale ARRIVE en
+   *     retard sur la main et n'atteint donc JAMAIS son point de départ. Sur un
+   *     cercle de rayon 240, la jonction perdait 1,4 % d'encre à `streamline`
+   *     0,3 et **10,8 %** à 0,45 — une encoche, sans aucun rapport avec les
+   *     embouts (`round` et `flat` rendaient le MÊME chiffre).
+   *  2. **LE SOMMET DE LA JONCTION N'EST PAS ARRONDI.** La passe de spline
+   *     arrondit les sommets d'indice 1 à n−2 et laisse le premier et le dernier
+   *     EXACTS. Sur un polygone fermé, le coin de départ était donc le seul coin
+   *     VIF des quatre : +6,3 % d'encre à `streamline` 0, **+16,3 %** à 0,3,
+   *     **+21,5 %** à 0,45.
+   *  3. **LES EMBOUTS.** Un embout `flat` pose un cap carré à chaque extrémité :
+   *     deux caps qui se rejoignent sur un coin laissent un angle à découvert,
+   *     et sur un cercle deux caps à 2,8° l'un de l'autre laissent une dent.
+   *
+   * ⚠️ **CE DRAPEAU NE CRÉE PAS LA FERMETURE, IL LA DÉCLARE — et le
+   * tessellateur la VÉRIFIE avant d'y croire.** `contourFerme` relit les deux
+   * bouts du tracé reçu : un `ferme: true` posé sur un tracé ouvert est ignoré,
+   * sans erreur et sans effet. Ce n'est pas une ceinture de confort, c'est la
+   * seule chose qui rende le drapeau sûr à PERSISTER : il vit dans `s.brush`,
+   * donc un morceau découpé au lasso l'hériterait de son parent fermé — et
+   * refermerait sur lui-même un tronçon que personne n'a refermé (leçon n°56,
+   * la famille « les morceaux héritent de ce que le parent était »).
+   *
+   * ⚠️ ABSENT OU FAUX, IL NE COÛTE QU'UNE COMPARAISON DE BOOLÉEN et la
+   * géométrie est celle d'avant AU BIT : les trois traitements sont des
+   * BRANCHES neuves, aucune ligne existante n'est réécrite (leçon n°76).
+   */
+  ferme?: boolean
+}
+
+/**
+ * LA MÊME BROSSE, POUR UN TRACÉ FERMÉ PAR CONSTRUCTION — sans fuseau, et
+ * déclarée FERMÉE au tessellateur.
+ *
+ * ═══ POURQUOI ELLE EXISTE ═══
+ *
+ * Sur une forme fermée, le départ et l'arrivée tombent au même endroit : les
+ * deux fuseaux y ramènent la largeur à zéro côte à côte et la jonction se lit
+ * comme un défaut — coin « crocheté » d'un carré, pointe d'étoile amincie
+ * (constats de Reda au gate, captures). Le tessellateur sait déjà effacer les
+ * fuseaux d'une boucle, mais son bloc de fermeture exige une continuité de
+ * TANGENTE entre les deux bouts, sans quoi il prendrait un « P » ou un
+ * hachurage pour une boucle. L'ellipse la lui donne ; un COIN ne la donne
+ * jamais. Une forme fermée par construction n'a pas à être devinée : celui qui
+ * la produit le SAIT, et c'est lui qui le dit ici.
+ *
+ * ═══ POURQUOI ELLE EST ICI, ET POURQUOI IL N'Y EN A QU'UNE ═══
+ *
+ * Trois producteurs posent des formes fermées — la cristallisation QuickShape,
+ * `dessin.primitive` et `dessin.chemins` de l'API. Trois `{ ...b, taperStart: 0,
+ * taperEnd: 0 }` recopiés seraient trois endroits où corriger le jour où le
+ * fuseau gagne un troisième champ, c'est-à-dire la leçon n°66 réinstallée.
+ *
+ * ═══ CE QU'ELLE NE FAIT PAS ═══
+ *
+ * Elle ne touche ni à `tip`, ni à `capStart`/`capEnd`, ni à `netCut`. Les
+ * embouts sont gouvernés par `ferme`, qui les SUPPRIME aux deux bouts et rend la
+ * jonction identique à un sommet intérieur — et non par `capStart: false`, qui
+ * voudrait dire COUPÉ, donc TRANCHÉ sous `netCut` : exactement le contraire de
+ * ce qu'une jonction demande.
+ *
+ * `taperTip` est laissé tel quel : sans longueur de fuseau, sa rampe ne
+ * s'exécute pas. Et une brosse DÉJÀ sans fuseau se rend elle-même, sans copie —
+ * le neutre est un court-circuit, jamais une arithmétique réglée à l'identité
+ * (leçon n°76), et c'est ce qui garde les octets du surligneur, du marqueur et
+ * du stylo technique intacts.
+ */
+export function brosseFermee(b: BrushOptions): BrushOptions {
+  if ((b.taperStart ?? 0) === 0 && (b.taperEnd ?? 0) === 0 && b.ferme === true) return b
+  return { ...b, taperStart: 0, taperEnd: 0, ferme: true }
 }
 
 export interface StrokeGeometry {
@@ -478,8 +559,141 @@ function copyCenterline(n: number): number {
  * `exact` court-circuite tout le lissage : la ligne centrale sort telle qu'elle
  * est entrée (cf. `BrushOptions.exactCenterline`).
  */
-function smoothCenterline(n: number, quality: number, exact: boolean): number {
+/**
+ * LA PASSE DE SPLINE D'UN CONTOUR **FERMÉ** — défaut n°2 de `BrushOptions.ferme`.
+ *
+ * `smoothCenterline` arrondit les sommets d'indice 1 à n−2 et laisse le PREMIER
+ * et le DERNIER exacts, parce qu'un geste a deux bouts qu'il faut honorer. Un
+ * contour n'en a pas : son sommet de départ était donc le seul coin VIF de la
+ * figure, et il se voyait — +6,3 % d'encre à `streamline` 0, +16,3 % à 0,3,
+ * +21,5 % à 0,45 sur un carré de 300 px (sonde de rasterisation, fenêtre
+ * 50 × 50). Ici tous les sommets sont intérieurs : on tourne.
+ *
+ * ⚠️ DEUX CONSÉQUENCES, ET LA SECONDE EST LE VRAI GAIN. (a) Le sommet de la
+ * jonction reçoit exactement l'arrondi que reçoivent ses trois pairs. (b) Le
+ * point de DÉPART de la ligne centrale n'est plus un sommet : c'est l'ancre
+ * d'entrée de son arrondi, donc un point du CÔTÉ, là où la tangente est
+ * continue. Les deux bouts du ruban s'y raccordent alors comme deux morceaux
+ * d'un même trait droit — mesuré : le rapport « jonction sur même position
+ * ailleurs » passe à 1,000 pour l'embout plat et 0,991 pour l'embout rond.
+ *
+ * ⚠️ AUCUN `first`/`last` : c'est toute la différence avec sa jumelle, et c'est
+ * pourquoi c'est une FONCTION à part plutôt qu'un drapeau dans la boucle
+ * d'à-côté. Les deux partagent leur arithmétique d'arrondi ligne pour ligne ;
+ * ce qu'elles ne partagent pas, c'est ce qu'elles font aux bouts — et un `if`
+ * de plus dans la boucle chaude du cas courant paierait pour un cas qu'il ne
+ * prend jamais.
+ *
+ * `n` compte le point de fermeture ; les sommets DISTINCTS sont `n − 1`.
+ */
+function smoothCenterlineFermee(n: number, quality: number): number {
+  /**
+   * ⚠️ LE CYCLE PORTE **TOUS** LES ÉCHANTILLONS, y compris le dernier — et c'est
+   * un correctif mesuré, pas une commodité. Une première version prenait
+   * `k = n − 1`, en supposant que le dernier échantillon DOUBLE le premier comme
+   * le fait le point de fermeture de l'entrée. C'est faux APRÈS l'amorce : la
+   * coupure entre l'amorce et le contour tombe au milieu d'un pas, si bien que
+   * le premier échantillon gardé est légèrement en avance sur le dernier. Jeter
+   * ce dernier revenait alors à jeter cette fraction-là — et le sommet de la
+   * jonction, rogné d'autant, RESSORTAIT PLUS PAUVRE que ses pairs : étoile à
+   * cinq branches mesurée à 0,93 (stylo), 0,93 (plume), 0,83 (calligraphie), et
+   * le défaut EMPIRAIT quand on allongeait l'amorce (0,65 et 0,25 à quarante
+   * points) — la signature d'une coupure qui mange le contour, pas d'un filtre
+   * qui n'a pas convergé.
+   *
+   * MAIS BOUCLER SUR LES `n` DANS TOUS LES CAS EST FAUX AUSSI, et le balayage le
+   * dit des deux côtés : quand les deux bouts coïncident VRAIMENT, garder le
+   * dernier ajoute un sommet de plus au même endroit et rouvre l'écart sur le
+   * carré (0,0 % → 4,2 / 3,5 / 3,0 % selon la brosse). La question n'a donc pas
+   * de réponse fixe : elle se MESURE sur les échantillons reçus.
+   *
+   * On compare le pas de fermeture au premier pas du contour. Sous un quart de
+   * celui-ci, les deux bouts SONT le même sommet et le dernier se jette ; au-delà
+   * c'est un pas réel, et le garder est exactement ce qui manquait. Un quart :
+   * assez bas pour qu'un vrai pas ne s'y glisse pas, assez haut pour absorber le
+   * demi-pas d'une coupure d'amorce.
+   */
+  const pas0 = Math.hypot(rawX[1]! - rawX[0]!, rawY[1]! - rawY[0]!)
+  const ferm = Math.hypot(rawX[n - 1]! - rawX[0]!, rawY[n - 1]! - rawY[0]!)
+  const k = ferm <= pas0 * 0.25 ? n - 1 : n
+  const maxSteps = Math.min(80, Math.ceil(BASE_SPLINE_STEPS * quality))
+  ensureSub(k * (maxSteps + 2) + 2)
+  let m = 0
+  for (let j = 0; j < k; j++) {
+    const cx = rawX[j]!
+    const cy = rawY[j]!
+    const cr = rawR[j]!
+    const ip = (j + k - 1) % k
+    const inx = (j + 1) % k
+    const pxv = rawX[ip]!
+    const pyv = rawY[ip]!
+    const prv = rawR[ip]!
+    const nxv = rawX[inx]!
+    const nyv = rawY[inx]!
+    const nrv = rawR[inx]!
+    const l1 = Math.hypot(cx - pxv, cy - pyv)
+    const l2 = Math.hypot(nxv - cx, nyv - cy)
+    if (l1 < 1e-4 && l2 < 1e-4) continue
+    let angle = 0
+    if (l1 > 1e-4 && l2 > 1e-4) {
+      let dot = ((cx - pxv) * (nxv - cx) + (cy - pyv) * (nyv - cy)) / (l1 * l2)
+      if (dot < -1) dot = -1
+      else if (dot > 1) dot = 1
+      angle = Math.acos(dot)
+    }
+    let dmax = Number.POSITIVE_INFINITY
+    if (angle > 0.6) {
+      const t = Math.min(1, (angle - 0.6) / 0.6)
+      dmax = CORNER_CLAMP + (1 - t) * 60
+    }
+    const d1 = Math.min(l1 / 2, dmax)
+    const d2 = Math.min(l2 / 2, dmax)
+    const t1 = l1 > 1e-4 ? d1 / l1 : 0
+    const t2 = l2 > 1e-4 ? d2 / l2 : 0
+    const sx = cx - (cx - pxv) * t1
+    const sy = cy - (cy - pyv) * t1
+    const sr = cr - (cr - prv) * t1
+    const ex = cx + (nxv - cx) * t2
+    const ey = cy + (nyv - cy) * t2
+    const er = cr + (nrv - cr) * t2
+    if (m === 0 || Math.hypot(sx - subX[m - 1]!, sy - subY[m - 1]!) > 0.01) {
+      subX[m] = sx
+      subY[m] = sy
+      subR[m] = sr
+      m++
+    }
+    let steps = 1 + Math.floor(angle * 5 * quality)
+    if (steps > maxSteps) steps = maxSteps
+    for (let st = 1; st <= steps; st++) {
+      const t = st / steps
+      const u = 1 - t
+      const w0 = u * u
+      const w1 = 2 * u * t
+      const w2 = t * t
+      subX[m] = w0 * sx + w1 * cx + w2 * ex
+      subY[m] = w0 * sy + w1 * cy + w2 * ey
+      subR[m] = w0 * sr + w1 * cr + w2 * er
+      m++
+    }
+  }
+  /**
+   * ON REFERME SUR LE PREMIER POINT ÉMIS, EXACTEMENT. Sans lui, le dernier
+   * arrondi s'arrêterait à son ancre de sortie et laisserait un trou de la
+   * largeur d'une ancre — la jonction qu'on vient de soigner, rouverte au
+   * dernier tour de boucle.
+   */
+  if (m > 0 && Math.hypot(subX[0]! - subX[m - 1]!, subY[0]! - subY[m - 1]!) > 0.01) {
+    subX[m] = subX[0]!
+    subY[m] = subY[0]!
+    subR[m] = subR[0]!
+    m++
+  }
+  return m
+}
+
+function smoothCenterline(n: number, quality: number, exact: boolean, ferme = false): number {
   if (exact || n <= 2) return copyCenterline(n)
+  if (ferme && n >= 4) return smoothCenterlineFermee(n, quality)
   const maxSteps = Math.min(80, Math.ceil(BASE_SPLINE_STEPS * quality))
   ensureSub((n - 2) * (maxSteps + 1) + 2)
   subX[0] = rawX[0]!
@@ -601,6 +815,87 @@ function flattenPoints(pts: number[][]): Float32Array {
 }
 
 /** Triplets compactés (traits stockés) → tableau de points perfect-freehand. */
+/**
+ * LE TRACÉ REÇU SE REFERME-T-IL VRAIMENT SUR LUI-MÊME ?
+ *
+ * C'est la garde de `BrushOptions.ferme` : le drapeau DÉCLARE, cette fonction
+ * VÉRIFIE. Elle lit les deux bouts du tracé d'ENTRÉE — jamais la ligne centrale
+ * lissée, qui ne se referme précisément pas (c'est le défaut n°1 que `ferme`
+ * existe pour corriger, et le prendre pour juge serait la leçon n°77 à l'envers).
+ *
+ * ⚠️ TOLÉRANCE DÉRIVÉE DU TRACÉ, jamais un nombre en px : `polyPoints` referme
+ * au BIT, `ellipsePoints` à ~10⁻¹⁶ près (`cos(a₀+2π) ≠ cos a₀`), un `Z` de
+ * chemin SVG par `a + (b − a)`, qui ne rend pas `b`. Un milliardième de
+ * l'étendue laisse neuf ordres de grandeur de marge au-dessus de ces trois-là et
+ * reste très en deçà de tout écart qu'une main pourrait laisser.
+ *
+ * ⚠️ QUATRE POINTS AU MOINS. En dessous il n'y a pas de contour à refermer, et
+ * l'amorce n'aurait rien à prélever.
+ */
+function contourFerme(rawPoints: number[][] | Float32Array): boolean {
+  const plat = !Array.isArray(rawPoints)
+  const n = plat ? (rawPoints as Float32Array).length / 3 : (rawPoints as number[][]).length
+  if (n < 4) return false
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (let i = 0; i < n; i++) {
+    const x = plat ? (rawPoints as Float32Array)[i * 3]! : (rawPoints as number[][])[i]![0]!
+    const y = plat ? (rawPoints as Float32Array)[i * 3 + 1]! : (rawPoints as number[][])[i]![1]!
+    if (x < x0) x0 = x
+    if (x > x1) x1 = x
+    if (y < y0) y0 = y
+    if (y > y1) y1 = y
+  }
+  const eps = (x1 - x0 + (y1 - y0)) * 1e-9
+  const ax = plat ? (rawPoints as Float32Array)[0]! : (rawPoints as number[][])[0]![0]!
+  const ay = plat ? (rawPoints as Float32Array)[1]! : (rawPoints as number[][])[0]![1]!
+  const bx = plat ? (rawPoints as Float32Array)[(n - 1) * 3]! : (rawPoints as number[][])[n - 1]![0]!
+  const by = plat ? (rawPoints as Float32Array)[(n - 1) * 3 + 1]! : (rawPoints as number[][])[n - 1]![1]!
+  return Math.abs(bx - ax) <= eps && Math.abs(by - ay) <= eps
+}
+
+/**
+ * NOMBRE DE POINTS D'AMORCE d'un contour fermé — le bout de queue qu'on fait
+ * relire au filtre pour qu'il arrive CHAUD à la jonction.
+ *
+ * ⚠️ HUIT, ET LE CHIFFRE EST MESURÉ, pas choisi. Balayage de la sonde de
+ * rasterisation sur un carré de 300 px et un cercle de rayon 240, aux deux
+ * `streamline` que les brosses d'usine emploient :
+ *
+ *      amorce   carré (jonction/pairs)      cercle (jonction/arc)
+ *        0      1,163  ·  1,215             0,986  ·  0,892
+ *        8      1,043  ·  1,033             1,010  ·  1,005
+ *       16      1,043  ·  1,033             1,010  ·  1,006
+ *       32      1,043  ·  1,033             1,010  ·  1,006
+ *
+ * Huit points suffisent, seize n'achètent rien : la moyenne exponentielle a
+ * convergé. (Le résidu du carré est le défaut n°2 — le sommet non arrondi — que
+ * la passe de spline cyclique traite séparément.)
+ *
+ * ⚠️ ET UNE AMORCE PROPORTIONNELLE AU LISSAGE A ÉTÉ ESSAYÉE PUIS RETIRÉE. Sur la
+ * plume calligraphique (`streamline` 0,65, le plus fort du dépôt) il reste 8,7 %
+ * d'écart entre le coin de la jonction et ses pairs ; `8 + 48 · streamline`
+ * points d'amorce — soit le double, écrêté au quart du contour — n'en retire
+ * RIEN (8,7 % avant comme après). Le résidu n'est donc pas la convergence du
+ * filtre : c'est le demi-pas d'écart entre la fin de l'amorce et le début du
+ * contour, qui laisse le sommet de la jonction arrondi de 0,67 px de plus que
+ * ses pairs (10,93 contre 10,26 px relevés). Le fermer demanderait de
+ * ré-échantillonner le contour sur la grille du filtre, ce qui est un chantier
+ * et pas un paramètre. Un réglage qui n'achète rien est une promesse vide
+ * (leçon n°48) : il ne reste donc pas dans le code.
+ *
+ * ⚠️ ET IL EST PLAFONNÉ AU QUART DU CONTOUR, parce que le balayage a aussi
+ * mesuré ce qui arrive quand l'amorce devient un TOUR : à 64 points sur un carré
+ * qui en compte 65, elle recouvre la jonction elle-même et le rapport repart à
+ * 1,255 puis 1,433. Une amorce n'est utile qu'aussi longtemps que le filtre met
+ * à converger ; au-delà elle redevient du tracé.
+ */
+function amorceFermeture(n: number): number {
+  return Math.min(8, Math.floor((n - 1) / 4))
+}
+
 function toInput(rawPoints: number[][] | Float32Array): number[][] {
   if (Array.isArray(rawPoints)) return rawPoints
   const count = rawPoints.length / 3
@@ -1009,14 +1304,74 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
     return n
   }
 
-  const pts = getStrokePoints(toInput(rawPoints), { size: opts.size, streamline: opts.streamline })
+  /**
+   * ═══ L'AMORCE D'UN CONTOUR FERMÉ — le filtre doit arriver CHAUD à la
+   * jonction (défaut n°1 de `BrushOptions.ferme`) ═══
+   *
+   * `getStrokePoints` lisse par une moyenne exponentielle qui DÉMARRE au premier
+   * point : sa sortie traîne derrière l'entrée et n'atteint jamais le point de
+   * départ. Sur un contour fermé, cela veut dire que la ligne centrale ne se
+   * referme PAS — mesuré, le cercle de rayon 240 perdait 10,8 % d'encre à sa
+   * jonction avec `streamline` 0,45, et le même chiffre exactement pour les deux
+   * embouts (donc ce n'était pas les embouts).
+   *
+   * On fait relire au filtre les derniers points du contour AVANT son premier :
+   * il arrive alors à la jonction dans l'état où il la QUITTE, et les deux bouts
+   * de la ligne centrale coïncident. C'est le traitement standard d'un filtre
+   * causal appliqué à un cycle.
+   *
+   * ⚠️ L'AMORCE EST JETÉE, elle ne devient JAMAIS de l'encre. On coupe la sortie
+   * à la première position dont la longueur parcourue atteint celle de l'amorce,
+   * et toutes les longueurs sont rebasées sur elle : `total` et les rampes de
+   * fuseau parlent donc du CONTOUR, pas du contour plus sa queue. Sans ce
+   * rebasage, un fuseau se serait replié sur une longueur qui n'existe pas.
+   *
+   * ⚠️ CE QU'ELLE COÛTE, DIT PLUTÔT QUE TU. Un tableau de `n + 8` sous-tableaux
+   * au lieu de `n` : sur le chemin d'un trait RANGÉ, `toInput` en allouait déjà
+   * un de `n` (il convertit le `Float32Array`), donc le surcoût est de huit
+   * entrées. Sur le chemin VIF — la forme cristallisée qu'on édite sous ⌥ —
+   * `toInput` ne copiait rien, et ce tableau-là est une allocation neuve par
+   * frame ; elle est du même ordre que les quarante-neuf sous-tableaux que
+   * `polygonePoints` alloue déjà à chaque `pointermove` de cette édition. Hors
+   * contour fermé, rien de tout ceci ne s'évalue : une comparaison de booléen.
+   */
+  const fermeIn = opts.ferme === true && contourFerme(rawPoints)
+  let entree = toInput(rawPoints)
+  let baseArc = 0
+  if (fermeIn) {
+    const k = amorceFermeture(entree.length)
+    if (k > 0) {
+      const queue = entree.slice(entree.length - 1 - k, entree.length - 1)
+      for (let i = 1; i < queue.length; i++) {
+        baseArc += Math.hypot(queue[i]![0]! - queue[i - 1]![0]!, queue[i]![1]! - queue[i - 1]![1]!)
+      }
+      baseArc += Math.hypot(entree[0]![0]! - queue[queue.length - 1]![0]!,
+        entree[0]![1]! - queue[queue.length - 1]![1]!)
+      entree = queue.concat(entree)
+    }
+  }
+  const brut = getStrokePoints(entree, { size: opts.size, streamline: opts.streamline })
+  /**
+   * LE PREMIER POINT DU CONTOUR DANS LA SORTIE — celui dont la longueur
+   * parcourue atteint l'amorce. Recherche linéaire sur au plus huit points
+   * d'entrée : le filtre n'en rend jamais plus qu'il n'en reçoit.
+   */
+  let depart = 0
+  if (baseArc > 0) {
+    while (depart + 1 < brut.length && brut[depart + 1]!.runningLength < baseArc) depart++
+  }
+  const pts = depart === 0 ? brut : brut.slice(depart)
   const n = pts.length
   if (n === 0) {
     profileMaxR = 0
     return 0
   }
   ensureRaw(n)
-  const total = pts[n - 1]!.runningLength
+  // Les longueurs sont REBASÉES sur le début du contour : l'amorce n'a pas de
+  // longueur pour ce qui suit (cf. le bloc ci-dessus). `arc0` vaut 0 hors
+  // contour fermé, et l'arithmétique est alors celle d'avant AU BIT.
+  const arc0 = depart === 0 ? 0 : pts[0]!.runningLength
+  const total = pts[n - 1]!.runningLength - arc0
   // Sur un trait court, les fuseaux se réduisent pour ne jamais l'avaler.
   const tStart = Math.min(opts.taperStart ?? 0, total * 0.4)
   const tEnd = Math.min(opts.taperEnd ?? 0, total * 0.4)
@@ -1248,12 +1603,15 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
     // Rampe des fuseaux : `pointe + (1 − pointe)·t·(2 − t)`. À `pointe = 0`
     // (le défaut) l'expression se réduit exactement à `t·(2 − t)`, la rampe
     // d'avant la tranche — c'est ce qui rend le neutre bit-identique.
-    if (tStart > 0 && p.runningLength < tStart) {
-      const t = p.runningLength / tStart
+    // Longueur parcourue REBASÉE (cf. l'amorce plus haut) : `arc0` vaut 0 hors
+    // contour fermé, donc `p.runningLength - 0` est l'expression d'avant, au bit.
+    const parcouru = p.runningLength - arc0
+    if (tStart > 0 && parcouru < tStart) {
+      const t = parcouru / tStart
       r *= pointe + (1 - pointe) * t * (2 - t)
     }
     if (tEnd > 0) {
-      const rem = total - p.runningLength
+      const rem = total - parcouru
       if (rem < tEnd) {
         const t = rem / tEnd
         r *= pointe + (1 - pointe) * t * (2 - t)
@@ -1567,7 +1925,8 @@ export function centerlineFor(
   const n = buildProfile(rawPoints, opts)
   if (n === 0) return { x: new Float64Array(0), y: new Float64Array(0), r: new Float64Array(0) }
   const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
-  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true)
+  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true,
+    opts.ferme === true && contourFerme(rawPoints))
   const x = new Float64Array(m)
   const y = new Float64Array(m)
   const r = new Float64Array(m)
@@ -1694,7 +2053,8 @@ export function tessellateStroke(
   // ici et dans `centerlineFor`, qui alimente l'export SVG. Les modifier d'un
   // seul côté désynchronise le fichier exporté de ce que montre l'écran, **en
   // silence** — rien dans le typecheck ne le verrait (leçon n°66).
-  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true)
+  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true,
+    opts.ferme === true && contourFerme(rawPoints))
 
   // Passe 3 — géométrie (borne haute : un disque par point + un quad par segment).
   const JOIN_SEGMENTS = segmentsFor(maxR, detail)
@@ -1745,8 +2105,23 @@ export function tessellateStroke(
    */
   const cutStart = opts.capStart === false
   const cutEnd = opts.capEnd === false
-  const flatStart = flat && !cutStart
-  const flatEnd = flat && !cutEnd
+  /**
+   * UN CONTOUR FERMÉ N'A PAS D'EXTRÉMITÉ À COIFFER — défaut n°3 de
+   * `BrushOptions.ferme`. Deux caps carrés qui se rejoignent sur un coin
+   * laissent l'angle à découvert, et sur une courbe ils se croisent à l'angle du
+   * pas. Ni cap carré, donc, ni quad prolongé : les deux bouts se raccordent
+   * comme deux points voisins d'un même côté. Le disque de la jonction, lui, est
+   * RÉÉMIS (cf. `skipDisk`) — c'est exactement ce qu'un sommet intérieur reçoit,
+   * embout plat compris.
+   *
+   * ⚠️ CE N'EST PAS `capStart: false`, ET LA DISTINCTION EST TOUT LE POINT :
+   * `capStart === false` veut dire COUPÉ, donc TRANCHÉ par un plan sous
+   * `netCut`. Une jonction n'est pas une coupure ; elle demande l'inverse d'une
+   * lame.
+   */
+  const fermeGeo = opts.ferme === true && contourFerme(rawPoints)
+  const flatStart = flat && !cutStart && !fermeGeo
+  const flatEnd = flat && !cutEnd && !fermeGeo
   /**
    * TRANCHAGE NET (T20, `netCut`) — l'arrondi de coupure disparaît pour de bon.
    *
@@ -1963,7 +2338,12 @@ export function tessellateStroke(
     // une ENCOCHE — d'où « les deux ensemble, ou aucun ». Son budget est déjà
     // alloué (`m` disques ci-dessus, celui-ci compris) : le réémettre est
     // gratuit. Plan DEVINÉ : comportement d'avant AU BIT.
+    // `!fermeGeo` : la jonction d'un contour fermé reçoit son disque comme
+    // n'importe quel sommet intérieur — c'est la seconde moitié de la
+    // suppression des embouts, et sans elle un embout plat laisserait un trou
+    // là où le cap carré ne vient plus.
     const skipDisk =
+      !fermeGeo &&
       ((i === 0 && (flatStart || (clipStart && !cutSFourni))) ||
         (i === m - 1 && (flat || (clipEnd && !cutEFourni)))) &&
       m > 1
