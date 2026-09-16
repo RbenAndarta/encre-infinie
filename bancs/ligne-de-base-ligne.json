@@ -498,5 +498,9 @@
    300,
    400
   ]
- }
+ },
+ "piloteConfronte": "f694d26",
+ "confronteBuild": "f694d26",
+ "confronteQuand": "2026-09-16T01:46:13.972946Z",
+ "confronteRaison": "T7 (gate IA) : pilote.mjs vérifie l’état atteint avant de cliquer un outil (leçon 155) ; témoin rejoué vert sur f694d26"
 }
