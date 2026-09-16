@@ -1,7 +1,7 @@
 {
  "build": "df2618e",
  "pilote": "eb0416b",
- "piloteConfronte": "c04ea01",
+ "piloteConfronte": "f694d26",
  "confronteSur": "f1d28f6",
  "confronteLe": "2026-09-04T22:52:23.633407Z",
  "propre": true,
@@ -46,5 +46,8 @@
    "poses": 5,
    "effaces": "11,12,13,14,15"
   }
- }
+ },
+ "confronteBuild": "f694d26",
+ "confronteQuand": "2026-09-16T02:21:47.127067+00:00",
+ "confronteRaison": "T7 (gate IA) : pilote.mjs vérifie l’état atteint avant de cliquer un outil (leçon 155) ; témoin rejoué vert"
 }

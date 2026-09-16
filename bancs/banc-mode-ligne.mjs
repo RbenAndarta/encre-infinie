@@ -371,14 +371,15 @@ async function taperMode(page) {
 /**
  * LE BOUTON — le chemin de la souris, celui qui n'a pas de lettre à connaître.
  *
- * ⚠️ LA SOURIS EST ÉLOIGNÉE AVANT LA MESURE DU FOND, et c'est un CONSTAT, pas
- * une commodité : `#sidebar button:hover:not(:disabled)` (0,3,1) l'emporte en
- * spécificité sur `#sidebar button.actif` (0,1,1), donc TANT QUE LE CURSEUR
- * RESTE SUR LE BOUTON, l'état allumé ne se voit pas — le fond de survol le
- * recouvre. Le défaut est PRÉEXISTANT et partagé par les trois bascules de la
- * sidebar (verrou d'épaisseur, accroche, mode ligne) : cette tranche le MESURE
- * et le signale, elle ne le corrige pas (un diff = un sujet). Le fond relevé
- * sous le curseur est rendu à part, pour que le rapport le porte.
+ * ⚠️ LA SOURIS EST ÉLOIGNÉE AVANT LA MESURE DU FOND, et c'était un CONSTAT
+ * avant d'être une précaution : `#sidebar button:hover:not(:disabled)` (1,2,1)
+ * l'emportait en spécificité sur `#sidebar button.actif` (1,1,1), donc tant que
+ * le curseur restait sur le bouton, l'état allumé ne se voyait pas. **Corrigé
+ * en T8** (arbitrage 2.2.2) : le survol d'un bouton allumé passe désormais à
+ * l'accent d'APPUI, donc il reste allumé. On continue d'éloigner — le fond
+ * « sans survol » est bien celui qu'on veut comparer d'un cas à l'autre — et le
+ * fond sous le curseur est toujours rendu à part, pour que le cas ci-dessous
+ * l'asserte au lieu de se contenter de le signaler.
  */
 async function cliquerMode(page) {
   // Le bouton ABSENT est une MESURE : on rend l'état tel quel plutôt que
@@ -775,7 +776,18 @@ await jouer('BANC — ⇧ tenu au posé trace une LIGNE (A8a)', async (j) => {
       'modèle true · bouton allumé · MÊME fond que par la touche',
       JSON.stringify(mBouton),
       mBouton.modele === true && accorde(mBouton) && mBouton.fond === mTouche.fond)
-    j.note(`survol : sous le curseur, le bouton fraîchement cliqué rend ${mBouton.fondSousCurseur} au lieu de ${mBouton.fond} — \`#sidebar button:hover:not(:disabled)\` (0,3,1) bat \`.actif\` (0,1,1). Défaut PRÉEXISTANT des trois bascules de la sidebar, signalé et non corrigé ici (un diff = un sujet)`)
+    /**
+     * LE SURVOL NE RECOUVRE PLUS L'ÉTAT ALLUMÉ (T8, arbitrage 2.2.2). Ce cas
+     * remplace la NOTE que cette tranche avait laissée : le défaut y était
+     * mesuré et signalé mais non corrigé (un diff = un sujet), et une note qui
+     * décrit un défaut réparé est un instrument qui ment. L'oracle est le fond
+     * calculé — la preuve au PIXEL, dans les deux thèmes, vit dans
+     * `banc-habillage.mjs`, qui est la tranche propriétaire de la règle.
+     */
+    j.cas('mode · le SURVOL ne recouvre plus le fond du bouton allumé (T8)',
+      'sous le curseur, le bouton allumé ne rend PAS le fond de survol d’un bouton éteint',
+      `allumé ${mBouton.fond} · allumé SOUS le curseur ${mBouton.fondSousCurseur} · éteint ${m0.fond}`,
+      mBouton.fondSousCurseur !== m0.fond && mBouton.fondSousCurseur !== mTouche2.fond)
 
     const ligneBouton = await tracer(page, cdp, sinusoide(), {})
     const eLigneBouton = empreinte(ligneBouton)

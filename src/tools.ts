@@ -1150,11 +1150,15 @@ export class Tools {
    * explicitement après l'installation. */
   private ligneMemo = false
   /** Le mode DEMANDÉ par main.ts (touche `a`, bouton, Échap) — distinct de ce
-   * que le bouton MONTRE, que `refletLigne` croise avec l'outil courant (T7). */
+   * que le bouton MONTRE — c'est `refletsHorsOutil` qui le peint (T7, T9). */
   private ligneVoulue = false
-  /** Mémo du second reflet — « le mode sert-il sous cet outil ? ». `null` au
-   * départ pour que le PREMIER `select` écrive le DOM quel que soit l'outil. */
+  /** Mémo du second reflet — « ces réglages servent-ils sous cet outil ? ».
+   * `null` au départ pour que le PREMIER `select` écrive le DOM quel que soit
+   * l'outil. Il vaut pour les TROIS bascules de la barre (cf. `refletsHorsOutil`). */
   private ligneUtileMemo: boolean | null = null
+  /** L'accroche des traits (T19) — RÉFÉRENCE seule : son modèle et sa classe
+   * `actif` vivent dans main.ts, seul le retrait « hors outil » se décide ici. */
+  private accrocheBtn!: HTMLButtonElement
   /** Pastille flottante de valeur, UNE PAR CURSEUR. `owner` = le pointeur qui
    * l'a allumée (aucun autre ne peut l'éteindre) ; `rect` = le rectangle du
    * curseur, lu UNE fois au posé (la sidebar est fixe pendant le geste), donc
@@ -1696,6 +1700,13 @@ export class Tools {
     // raison — une bascule ne se répète pas.
     this.ligneBtn = document.getElementById('btn-ligne') as HTMLButtonElement
     press(this.ligneBtn, shell.onToggleModeLigne)
+    /**
+     * L'accroche des traits n'est CÂBLÉE que dans main.ts (son modèle y vit, et
+     * une seconde copie serait une seconde vérité). On n'en prend ici que la
+     * RÉFÉRENCE, pour le seul fait dont l'outil courant décide : « ce réglage
+     * agit-il ici ? » — cf. `refletsHorsOutil`. Deux faits, deux écrivains.
+     */
+    this.accrocheBtn = document.getElementById('btn-accroche') as HTMLButtonElement
 
     // ——— popover brosses ———
     const host = document.getElementById('brosses') as HTMLDivElement
@@ -2087,12 +2098,12 @@ export class Tools {
    */
   setModeLigne(on: boolean): void {
     this.ligneVoulue = on
-    this.refletLigne()
+    this.refletsHorsOutil()
   }
 
   /**
-   * L'INDICATEUR DU MODE LIGNE SUIT L'OUTIL (T7, arbitrage 2.2.3 de Reda : « la
-   * réaction du lasso puis du mode ligne, ça n'a aucun sens »).
+   * LES TROIS BASCULES DE LA BARRE SUIVENT L'OUTIL (T7 pour le mode ligne, T9
+   * pour ses deux voisines — arbitrages 2.2.3 puis 2.2.1 de Reda).
    *
    * LE MOTEUR ÉTAIT DÉJÀ JUSTE, et c'est ce que la reproduction a montré avant
    * d'écrire une ligne : mode allumé, un lasso sélectionne normalement et
@@ -2104,31 +2115,46 @@ export class Tools {
    * l'état VISIBLE sont deux faits distincts (leçon n°83), et c'est le second
    * que la règle UX de Reda gouverne.
    *
+   * ⚠️ LES TROIS, ET PAS LE SEUL MODE LIGNE (T9). Le verrou d'épaisseur et
+   * l'accroche des traits sont exclus par le MÊME test, à la même ligne du
+   * posé : `liveIsErase ? false : thicknessLock` et `accrocheTraits &&
+   * !liveIsErase` (main.ts) — et aucun des trois n'a de latch à atteindre sous
+   * un outil de sélection, qui ne pose pas d'encre. Trois réglages voisins
+   * exclus pour la même raison ne peuvent pas avoir trois apparences : c'était
+   * le constat 2.2.1 de Reda (« c'est T6 qui est l'exception »).
+   *
    * ⚠️ LE MODÈLE N'EST PAS ÉTEINT, et c'est tout le point : `ligneVoulue`
    * traverse le passage par la sélection, donc revenir à la brosse rend le mode
    * tel qu'on l'avait laissé. L'éteindre puis le rallumer serait un état qui se
    * défait et se refait tout seul — la classe de bug de la leçon n°49, à
    * l'envers, et une source de plus pour un état qui n'en a qu'une (main.ts).
    *
-   * GRISÉ PLUTÔT QUE CACHÉ : un bouton qui disparaît fait bouger la barre sous
-   * la main, et `button:disabled` porte déjà l'opacité de 0,32 du projet — donc
-   * un second signe VISIBLE, pas seulement un attribut (leçon n°83 encore). Son
-   * TITRE n'est pas réécrit, et c'est un arbitrage de TAILLE assumé (le chunk
-   * principal est au plafond du dossier de gate) : un second libellé pèserait
-   * dans le bundle pour une nuance que le grisé dit déjà.
+   * ATTÉNUÉ ET ALLUMÉ, PLUTÔT QUE GRISÉ ET ÉTEINT (T9, arbitrage 2.2.1 tranché
+   * en « atténuer »). T7 posait `disabled` et retirait `actif` : le bouton
+   * partait à 0,32 ET perdait sa pastille, donc il ne disait plus « armé pour
+   * la prochaine brosse » — deux informations perdues pour une. Il porte
+   * désormais `hors-outil` (0,45, une règle unique pour toute l'interface) et
+   * GARDE sa pastille : allumé + en retrait = « je suis armé, mais pas ici ».
+   * Il reste cliquable, et c'est une SORTIE au sens de la règle UX de Reda —
+   * `demanderModeLigne` refuse EN LE DISANT (« Le mode ligne agit sur les
+   * brosses »), là où un bouton `disabled` restait muet sous le doigt.
    *
    * Appelée par `setModeLigne` (une touche, un bouton) et par `select` (un
    * changement d'outil) : jamais par frame, et chaque écriture DOM est mémoïsée.
    */
-  private refletLigne(): void {
+  private refletsHorsOutil(): void {
     // `isBrush()` = ni gomme, ni sélection/transformation, ni ciseaux, ni lame :
     // exactement l'ensemble des outils qui atteignent le latch de `ligneArmee`.
     const utile = this.isBrush()
     if (utile !== this.ligneUtileMemo) {
       this.ligneUtileMemo = utile
-      this.ligneBtn.disabled = !utile
+      for (const b of [this.ligneBtn, this.lockBtn, this.accrocheBtn]) {
+        b.classList.toggle('hors-outil', !utile)
+      }
     }
-    const on = this.ligneVoulue && utile
+    // Le mode ligne, lui, a un indicateur PROPRE à tenir à jour : il suit le
+    // modèle seul (T9), le retrait ci-dessus portant toute la nuance d'outil.
+    const on = this.ligneVoulue
     if (on === this.ligneMemo) return
     this.ligneMemo = on
     this.ligneBtn.classList.toggle('actif', on)
@@ -3641,7 +3667,7 @@ export class Tools {
    * CET OUTIL POSE-T-IL DE L'ENCRE ? Publique depuis la T7 : c'est exactement
    * l'ensemble qui atteint le latch `ligneArmee` de main.ts, donc la chaîne
    * d'Échap la lit pour ne défaire le mode ligne que là où il s'applique — là
-   * où `refletLigne` l'AFFICHE. Une seconde définition de « pose de l'encre »
+   * où `refletsHorsOutil` l'AFFICHE. Une seconde définition de « pose d'encre »
    * divergerait au premier correctif appliqué à une seule (leçon n°79).
    */
   isBrush(): boolean {
@@ -3684,10 +3710,11 @@ export class Tools {
     // panneaux. C'est la répartition que le document mesure sur les captures.
     this.topBrush.classList.toggle('actif', this.isBrush())
     this.topEraser.classList.toggle('actif', kind === 'eraser')
-    // Le MODE LIGNE ne sert qu'aux outils qui posent de l'encre : son bouton
-    // suit donc l'outil, ici, où `this.tool` s'écrit (T7 — cf. `refletLigne`).
-    // Le modèle, lui, n'est pas touché : il vit dans main.ts.
-    this.refletLigne()
+    // Les TROIS bascules de réglage de trait ne servent qu'aux outils qui
+    // posent de l'encre : leur retrait suit donc l'outil, ici, où `this.tool`
+    // s'écrit (T7 puis T9 — cf. `refletsHorsOutil`). Les modèles, eux, ne sont
+    // pas touchés : ils vivent dans main.ts.
+    this.refletsHorsOutil()
     /**
      * LA PASTILLE S/V N'EST PLUS ÉCRITE ICI (constat n°31, garde d'après-diff).
      *
@@ -3749,17 +3776,36 @@ export class Tools {
     // popover : mêmes valeurs
     this.eraserRow.style.display = kind === 'eraser' ? '' : 'none'
     this.eraserScopeRow.style.display = kind === 'eraser' ? '' : 'none'
-    // ÉCHELLE (A20) — sous la gomme « Trait » SEULEMENT, là où la rangée de
-    // portée juste au-dessus vaut pour les deux modes : le filtre d'échelle
-    // compare le `drawZoom` d'un TRAIT au zoom de la vue, et la gomme pixel
-    // n'a pas de trait à comparer (elle sculpte l'encre par la profondeur, sans
-    // jamais désigner d'objet). Un réglage montré là où il n'agit pas est
-    // exactement l'état sans indicateur que la règle UX de Reda interdit.
-    // ⚠️ UN SEUL ÉCRIVAIN, et c'est celui-ci : `setEraserMode` rappelle
-    // `refreshControls`, donc la bascule pixel ↔ trait montre ou masque la
-    // rangée aussitôt. Y réécrire ce `display` ferait une seconde vérité.
-    this.eraserEchelleRow.style.display =
-      kind === 'eraser' && this.eraserMode === 'stroke' ? '' : 'none'
+    /**
+     * ÉCHELLE (A20) — le filtre compare le `drawZoom` d'un TRAIT au zoom de la
+     * vue, et la gomme pixel n'a pas de trait à comparer (elle sculpte l'encre
+     * par la profondeur, sans jamais désigner d'objet) : sous « Pixel », le
+     * réglage n'agit pas.
+     *
+     * ⚠️ ATTÉNUÉE ET NON PLUS CACHÉE (T9, arbitrage 2.2.1 de Reda tranché en
+     * « atténuer »). La T6 la mettait à `display:none` au nom de la règle UX —
+     * mais une rangée qui disparaît fait sauter les deux rangées du dessous
+     * sous la main, et surtout elle ne dit RIEN : on ne peut pas apprendre
+     * l'existence d'un réglage qu'on ne voit que dans le mode où on le cherche
+     * déjà. Elle reste donc à sa place, en retrait (`hors-outil`, la classe
+     * unique de la doctrine), ses deux boutons `disabled`, son `aria-disabled`
+     * pour les lecteurs d'écran, et un TITRE qui dit pourquoi — sans quoi
+     * l'atténuation serait un symptôme sans cause. L'état actif reste lisible
+     * au travers : le retrait de la rangée ne se multiplie pas avec celui des
+     * boutons (cf. la règle `.hors-outil button:disabled`).
+     *
+     * ⚠️ UN SEUL ÉCRIVAIN, et c'est celui-ci : `setEraserMode` rappelle
+     * `refreshControls`, donc la bascule pixel ↔ trait rend ou retire la rangée
+     * aussitôt. Y réécrire cet état ailleurs ferait une seconde vérité.
+     */
+    this.eraserEchelleRow.style.display = kind === 'eraser' ? '' : 'none'
+    const echUtile = this.eraserMode === 'stroke'
+    this.eraserEchelleRow.classList.toggle('hors-outil', !echUtile)
+    this.eraserEchelleRow.title = echUtile
+      ? ''
+      : 'Sans effet avec la gomme au passage (Pixel) : elle efface l’encre sans jamais désigner de trait. Passe la gomme en « Trait » pour filtrer par échelle.'
+    if (echUtile) this.eraserEchelleRow.removeAttribute('aria-disabled')
+    else this.eraserEchelleRow.setAttribute('aria-disabled', 'true')
     if (kind === 'eraser') {
       this.eraserPixelBtn.classList.toggle('actif', this.eraserMode === 'pixel')
       this.eraserStrokeBtn.classList.toggle('actif', this.eraserMode === 'stroke')
@@ -3768,6 +3814,10 @@ export class Tools {
       }
       for (const [btn, cette] of this.eraserEchelleButtons) {
         btn.classList.toggle('actif', cette === this.eraserEchelle)
+        // Le choix RESTE visible sous la gomme pixel — « ce réglage existe, il
+        // est sur telle valeur, et il ne sert pas ici » —, mais il ne se change
+        // pas là où il n'agirait pas : un clic sans effet serait un mensonge.
+        btn.disabled = !echUtile
       }
       this.sizeSlider.min = String(ERASER_DEF.min)
       this.sizeSlider.max = String(ERASER_DEF.max)

@@ -5894,8 +5894,13 @@ function setModeLigne(on: boolean): void {
   if (on === modeLigne) return
   modeLigne = on
   tools.setModeLigne(on)
+  // LE TOAST DIT CE QUE L'OUTIL COURANT FERA (garde T9) : sous une brosse, la
+  // promesse ; sous la gomme ou la sélection, où le mode n'agit pas, il est
+  // ARMÉ et le dit — aucune droite n'est promise à un outil qui n'en trace pas.
   toast(on
-    ? 'Mode ligne — chaque trait est une droite (A ou Échap pour sortir)'
+    ? (tools.isBrush()
+        ? 'Mode ligne — chaque trait est une droite (A ou Échap pour sortir)'
+        : 'Mode ligne armé — il agira dès que tu reprends un pinceau (A pour l’éteindre)')
     : 'Mode ligne quitté')
 }
 
@@ -5903,21 +5908,32 @@ function setModeLigne(on: boolean): void {
  * LA DEMANDE de bascule du mode ligne, REFUS COMPRIS — un seul écrivain pour
  * ses trois portes : la touche `a`, le bouton de la sidebar et le QuickMenu.
  *
- * ⚠️ CORRECTIF DE LA GARDE (T7). Le bouton est GRISÉ sous la Gomme et sous la
- * Sélection depuis la tranche A, mais la TOUCHE, elle, survivait au grisage :
+ * ⚠️ CORRECTIF DE LA GARDE (T7). Le bouton est EN RETRAIT sous la Gomme et sous
+ * la Sélection depuis la tranche A, mais la TOUCHE, elle, survivait au retrait :
  * `a` sous le lasso armait le mode en annonçant « chaque trait est une droite »
  * pendant que le bouton restait éteint. Un état armé INVISIBLE et une promesse
  * que l'outil ne tient pas, c'est-à-dire les deux moitiés de la plainte 2.2.3.
+ *
+ * ⚠️ ET C'EST CE REFUS QUI FAIT DU BOUTON UNE COMMANDE (T9). Depuis que le
+ * retrait est une atténuation et non plus un `disabled`, le bouton REÇOIT le
+ * clic sous la gomme — et c'est voulu : il répond par ce toast au lieu de rester
+ * muet sous le doigt, ce qu'un bouton désactivé faisait (règle UX de Reda, un
+ * refus se dit). Le mode déjà armé, lui, traverse le passage et se rallume.
  *
  * Le refus SE DIT (règle UX de Reda, leçon n°64) : muet, il passerait pour une
  * touche cassée. Il nomme la condition plutôt que l'interdit, parce que c'est
  * ce que la main veut savoir. Une seule lecture de booléen par appui.
  */
 function demanderModeLigne(): void {
-  if (!tools.isBrush()) {
-    toast('Le mode ligne agit sur les brosses')
-    return
-  }
+  /**
+   * ⚠️ PLUS DE REFUS SOUS LES AUTRES OUTILS (garde T9) : le bouton est ATTÉNUÉ
+   * et montre le MODÈLE (`ligneVoulue`), comme ses deux voisins (verrou
+   * d'épaisseur, accroche) qui basculent sous tout outil. Refuser ici laissait
+   * un mode armé VISIBLE sans sortie sous la gomme — un état sans sortie —
+   * et rendait fausse l'infobulle « reste armé pour la prochaine brosse » sur
+   * un seul des trois boutons. La bascule passe donc, dans les deux sens, et
+   * c'est le TOAST de `setModeLigne` qui dit la vérité de l'outil courant.
+   */
   setModeLigne(!modeLigne)
 }
 
@@ -25094,8 +25110,9 @@ window.addEventListener('keydown', (e) => {
      *
      * ⚠️ LE MODE LIGNE N'EST PLUS DANS CE VERDICT, et c'est un correctif de la
      * garde. Le terme `!modeLigne` lisait le MODÈLE pendant que le bouton, lui,
-     * montre le DÉRIVÉ depuis la tranche A (`ligneVoulue && isBrush()`, donc
-     * éteint et grisé sous la Sélection). Mode allumé sous une brosse puis un
+     * montrait un DÉRIVÉ (tranche A : `ligneVoulue && isBrush()`, éteint et
+     * grisé sous la Sélection ; depuis T9 il montre le modèle, ATTÉNUÉ là où le
+     * mode n'agit pas). Mode allumé sous une brosse puis un
      * tap sur S : Échap annonçait « Mode ligne quitté » pour un bouton déjà
      * éteint ET refusait de sortir de l'outil — il en fallait un second, c'est
      * la plainte C.12 recréée par l'interaction des deux correctifs. Le mode ne
@@ -25189,8 +25206,10 @@ window.addEventListener('keydown', (e) => {
      * tous les deux.
      *
      * ⚠️ `tools.isBrush()` EST LA MOITIÉ DU CORRECTIF DE LA GARDE. Le mode ne se
-     * défait que LÀ OÙ IL S'APPLIQUE, c'est-à-dire là où le bouton l'AFFICHE
-     * (tranche A : le reflet vaut `ligneVoulue && isBrush()`). Sans ce terme,
+     * défait que LÀ OÙ IL S'APPLIQUE, c'est-à-dire sous une brosse (depuis T9 le
+     * bouton montre le modèle partout, atténué là où le mode n'agit pas ; sous
+     * un autre outil, la sortie du mode est la touche A ou le bouton, pas
+     * Échap, qui sert alors à quitter l'outil). Sans ce terme,
      * mode allumé sous une brosse puis un tap sur S, Échap annonçait « Mode
      * ligne quitté » pour un bouton déjà éteint, et volait au passage la sortie
      * de l'outil — un seul écrivain du verdict, une seule vérité affichée.

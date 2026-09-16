@@ -109,11 +109,25 @@ const ligneSecours = (page) =>
   page.evaluate(() => {
     const el = document.getElementById('gal-secours')
     if (el === null) return { present: false, texte: '', boutons: [] }
+    const lire = (sel) => el.querySelector(sel)?.textContent ?? null
+    /** La DATE ABSOLUE a quitté le texte pour le `title` du relatif (T11) :
+     * elle se lit donc là, et le cas qui l'exigeait la cherche au bon endroit
+     * plutôt que de rougir sur un déplacement voulu (leçon n°145). */
+    const quand = Array.from(el.querySelectorAll('.gal-secours-meta')).find(
+      (x) => (x.getAttribute('title') ?? '').length > 0,
+    )
     return {
       // `hidden` ET la mesure : un noeud présent mais replié ne se voit pas.
       present: el.hidden !== true && el.getClientRects().length > 0,
       texte: el.textContent ?? '',
       boutons: Array.from(el.querySelectorAll('button')).map((b) => b.textContent ?? ''),
+      // ——— l'habillage (T11) ———
+      vignette: lire('.gal-secours-vig'),
+      titre: lire('.gal-secours-titre'),
+      nomGras: lire('.gal-secours-txt strong'),
+      regle: lire('.gal-secours-regle'),
+      relatif: quand?.textContent ?? null,
+      absolu: quand?.getAttribute('title') ?? null,
     }
   })
 /**
@@ -485,10 +499,54 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
     j.cas(
       '… et elle NOMME le document perdu, son compte QUALIFIÉ et sa date (« une copie existe » ne dirait pas laquelle)',
       `le nom « ${perdu.nom} », ${TRAITS_PERDU} enregistrement(s), une date`,
-      `« ${ligne.texte.trim()} »`,
+      `« ${ligne.texte.trim()} » · absolu « ${ligne.absolu} »`,
       ligne.texte.includes(perdu.nom) &&
         new RegExp(`${TRAITS_PERDU}\\s*enregistrement`).test(ligne.texte) &&
-        /\d{2}\/\d{2}\/\d{4}/.test(ligne.texte),
+        /\d{2}\/\d{2}\/\d{4}/.test(ligne.absolu ?? ''),
+    )
+
+    /* ══ T11 — L'HABILLAGE, ET LA RÈGLE DE LA RÉSERVE ÉCRITE ══
+     *
+     * Constat C.8 de Reda : « on ne sait pas s'il y en a plusieurs, et niveau
+     * UX/UI c'est pas très beau ». La première moitié est une question de FAIT
+     * (`persist.ts` ne publie qu'une fiche, `FICHE_COURANT`, et une copie neuve
+     * la remplace) que l'interface ne disait NULLE PART : « une copie de
+     * secours » laissait croire à une réserve qui s'empile, donc à un filet
+     * qu'on n'a pas. La seconde est une question de matériau.
+     */
+    j.cas(
+      'T11 · la ligne DIT qu’il n’y a QU’UNE copie et qu’une nouvelle suppression la remplace',
+      'une phrase qui nomme le remplacement',
+      `« ${ligne.regle} »`,
+      ligne.regle !== null && /remplace/i.test(ligne.regle) && /derni/i.test(ligne.regle),
+    )
+    /** ET LA PHRASE DIT LA VÉRITÉ DU MOTEUR, pas une intention d'interface : la
+     * réserve est relue pour de bon, et elle ne porte QU'UN document — celui
+     * qu'on vient de supprimer, pas le cinquième sacrifié plus haut. */
+    const reserveUnique = await info(page)
+    j.cas(
+      'T11 · …et c’est VRAI côté disque : la réserve ne porte que la DERNIÈRE suppression',
+      `une seule fiche, sur « ${perdu.nom} » (base ${perdu.base})`,
+      JSON.stringify(reserveUnique),
+      reserveUnique !== null && reserveUnique.nom === perdu.nom && reserveUnique.base === perdu.base,
+    )
+    j.cas(
+      'T11 · elle prend la LIVRÉE des cartes : cadre d’aperçu, titre, nom en gras, date relative',
+      'un glyphe ⟲ · le titre « Copie de secours » · le nom en <strong> · « il y a… » ou « à l’instant »',
+      `vig « ${ligne.vignette} » · titre « ${ligne.titre} » · gras « ${ligne.nomGras} » · relatif « ${ligne.relatif} »`,
+      ligne.vignette === '⟲' &&
+        ligne.titre === 'Copie de secours' &&
+        (ligne.nomGras ?? '').includes(perdu.nom) &&
+        (/^il y a /.test(ligne.relatif ?? '') || /instant/.test(ligne.relatif ?? '')),
+    )
+    /** LE RELATIF NE COÛTE PAS L'ABSOLU (l'objection de l'arbitrage 2.4.6 : un
+     * relatif « vieillit à l'écran »). Les deux coexistent, le second au
+     * survol — et c'est un fait de DOM, pas une promesse de commentaire. */
+    j.cas(
+      'T11 · le relatif n’a pas mangé l’absolu : l’horaire exact reste au survol',
+      'un `title` qui porte une date JJ/MM/AAAA HH:MM',
+      `« ${ligne.absolu} »`,
+      /\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/.test(ligne.absolu ?? ''),
     )
     j.cas(
       '… et ses DEUX boutons annoncent ce qu’ils font (« Restaurer » nu laisserait croire à un retour en arrière)',
@@ -497,6 +555,20 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
       ligne.boutons.length === 2 &&
         /Restaurer dans un nouveau document/.test(ligne.boutons[0]) &&
         /Jeter/.test(ligne.boutons[1]),
+    )
+
+    /**
+     * CONTRE-PREUVE DE T11 (leçon n°95, capturée à SON cas — n°120). La date
+     * absolue a QUITTÉ le texte pour le `title` : si on la retrouvait dans le
+     * texte rendu, la sonde chercherait au mauvais endroit et le cas ci-dessus
+     * passerait pour une raison qui n'est pas la sienne.
+     */
+    j.cas(
+      'contre-preuve · chercher la date absolue dans le TEXTE de la ligne DOIT tomber (elle est passée au survol)',
+      'l’oracle trouve JJ/MM/AAAA dans le texte rendu de la bande',
+      `« ${ligne.texte.trim()} »`,
+      /\d{2}\/\d{2}\/\d{4}/.test(ligne.texte),
+      { contrePreuve: true },
     )
 
     /* ── RESTAURER : un document NEUF, et la copie reste ── */

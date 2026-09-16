@@ -492,6 +492,31 @@ function jour(ms: number): string {
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+/**
+ * LA DATE, EN RELATIF (T11) — « il y a 2 h » plutôt que « 06/09/2026 13:45 ».
+ *
+ * Ce que la ligne de secours doit faire comprendre d'un coup d'œil, ce n'est
+ * pas QUAND la copie a été prise mais si elle est FRAÎCHE : on la lit après un
+ * accident, et « il y a 2 min » répond à la seule question qu'on se pose.
+ *
+ * ⚠️ L'ABSOLU N'EST PAS PERDU — il passe au `title` (l'arbitrage 2.4.6 reproche
+ * au relatif de « vieillir à l'écran », et c'est vrai : la ligne n'est
+ * recalculée qu'au rendu du panneau). Les deux grandeurs coexistent donc, le
+ * relatif pour l'œil, l'absolu pour qui a besoin d'un horaire. Arrondis au plus
+ * proche, jamais tronqués : « il y a 1 h » pour 59 min est plus juste que
+ * « il y a 0 h ».
+ */
+function depuis(ms: number): string {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
+  if (s < 45) return 'à l’instant'
+  const m = Math.round(s / 60)
+  if (m < 60) return `il y a ${m} min`
+  const h = Math.round(m / 60)
+  if (h < 24) return `il y a ${h} h`
+  const j = Math.round(h / 24)
+  return `il y a ${j} jour${j > 1 ? 's' : ''}`
+}
+
 function desarmerSuppr(redessiner = true): void {
   if (supprTimer !== null) clearTimeout(supprTimer)
   supprTimer = null
@@ -724,6 +749,26 @@ async function relireSecours(): Promise<void> {
  * sert qu'après un accident. Elle NOMME le document et sa date — « une copie
  * existe » ne dirait pas laquelle — et chacun de ses deux boutons annonce ce
  * qu'il fait.
+ *
+ * ————— HABILLAGE (T11, constat C.8 de Reda : « on ne sait pas s'il y en a
+ * plusieurs, et niveau UX/UI c'est pas très beau ») —————
+ *
+ * LA PREMIÈRE MOITIÉ DE SA PLAINTE EST UNE QUESTION DE FAIT, et la réponse est
+ * « UNE SEULE » : `persist.ts` ne publie qu'une fiche (`FICHE_COURANT`), et une
+ * copie neuve écrase l'emplacement que la fiche courante n'occupe pas avant de
+ * la remplacer (`FICHE_ATTENTE` n'est jamais visible d'`infoSecours`). Rien
+ * dans l'interface ne le disait : « une copie de secours » laissait croire à
+ * une réserve qui s'empile, donc à un filet qu'on n'a pas. La ligne l'ÉCRIT
+ * maintenant, en toutes lettres — c'est un fait sur la sûreté d'un geste
+ * destructeur, pas une décoration.
+ *
+ * LA SECONDE EST UNE QUESTION DE MATÉRIAU : une phrase nue entre deux boutons
+ * au milieu d'une planche de cartes. Elle prend donc la livrée des cartes —
+ * un cadre d'aperçu (un glyphe, faute de vignette : une copie brute « ne SAIT
+ * pas ce qu'elle contient », cf. `persist.ts`), un titre, le nom en gras, la
+ * méta en petit — sans devenir une carte pour autant : elle reste une BANDE en
+ * tête de panneau, parce que ce n'est pas un document de plus mais un
+ * avertissement sur le dernier qu'on a détruit.
  */
 function rendreSecours(): void {
   const zone = secoursEl
@@ -732,8 +777,20 @@ function rendreSecours(): void {
   const c = secoursConnu
   zone.hidden = c === null
   if (c === null) return
+  const vig = document.createElement('div')
+  vig.className = 'gal-secours-vig'
+  vig.textContent = '⟲'
+  vig.setAttribute('aria-hidden', 'true')
+  zone.appendChild(vig)
   const txt = document.createElement('div')
   txt.className = 'gal-secours-txt'
+  const titre = document.createElement('div')
+  titre.className = 'gal-secours-titre'
+  titre.textContent = 'Copie de secours'
+  const ligneNom = document.createElement('div')
+  const gras = document.createElement('strong')
+  gras.textContent = `« ${c.nom} »`
+  ligneNom.appendChild(gras)
   /**
    * DES ENREGISTREMENTS, ET ON LE DIT. `InfoSecours.traits` compte les
    * enregistrements du store `strokes`, les effacés compris (le chargement les
@@ -741,9 +798,21 @@ function rendreSecours(): void {
    * ne rendra pas forcément (leçon n°48 — un compte de réserve et un compte de
    * document ne sont pas la même grandeur).
    */
-  txt.textContent =
-    `⟲ Copie de secours — « ${c.nom} » · ${c.traits} enregistrement${c.traits > 1 ? 's' : ''}` +
-    ` (gommages compris) · copiée le ${jour(c.quand)}`
+  const meta = document.createElement('span')
+  meta.className = 'gal-secours-meta'
+  meta.textContent =
+    ` · ${c.traits} enregistrement${c.traits > 1 ? 's' : ''} (gommages compris) · `
+  ligneNom.appendChild(meta)
+  const quand = document.createElement('span')
+  quand.className = 'gal-secours-meta'
+  quand.textContent = depuis(c.quand)
+  quand.title = `Copiée le ${jour(c.quand)}`
+  ligneNom.appendChild(quand)
+  const regle = document.createElement('div')
+  regle.className = 'gal-secours-regle'
+  regle.textContent =
+    'La dernière suppression est gardée — une nouvelle suppression la remplace.'
+  txt.append(titre, ligneNom, regle)
   zone.appendChild(txt)
   const bouton = (libelle: string, titre: string, action: () => void): HTMLButtonElement => {
     const b = document.createElement('button')

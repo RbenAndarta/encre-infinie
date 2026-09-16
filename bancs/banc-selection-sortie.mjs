@@ -68,7 +68,17 @@ const photo = (page) =>
       annuler: vu('btn-sel-annuler'),
       ligneModele: window.__encre.modeLigne(),
       ligneVue: cls('btn-ligne', 'actif'),
-      ligneGrise: document.getElementById('btn-ligne')?.disabled === true,
+      /**
+       * LE RETRAIT EST UNE CLASSE DEPUIS LA T9, plus un `disabled` (arbitrage
+       * 2.2.1 tranché en « atténuer ») : le bouton reste ALLUMÉ s'il est armé
+       * — « je suis armé, mais pas ici » — et reste CLIQUABLE, parce qu'un
+       * refus muet passe pour un bouton cassé. Les deux faits se lisent donc
+       * séparément, et `ligneDis` garde la trace de l'ancien contrat : il doit
+       * rester FAUX (leçon n°155 — un changement de contrat d'entrée impose de
+       * rejouer le corpus qui partage ce posé).
+       */
+      ligneRetrait: cls('btn-ligne', 'hors-outil'),
+      ligneDis: document.getElementById('btn-ligne')?.disabled === true,
       /**
        * L'ÉTAT DU BOUTON SE PROUVE AU RENDU (leçon n°83) : la classe et
        * l'attribut sont l'état APPLIQUÉ, le fond et l'opacité CALCULÉS sont
@@ -155,9 +165,9 @@ await jouer('BANC SÉLECTION — indicateur et sorties de l’outil S (T7)', asy
     await frame(page, 2)
     const ligneSousBrosse = await photo(page)
     j.cas('a0 · prémisse · le mode ligne s’allume sous la brosse',
-      'modèle ● · bouton ● · non grisé',
-      `modèle ${ligneSousBrosse.ligneModele} · bouton ${ligneSousBrosse.ligneVue} · grisé ${ligneSousBrosse.ligneGrise}`,
-      ligneSousBrosse.ligneModele && ligneSousBrosse.ligneVue && !ligneSousBrosse.ligneGrise)
+      'modèle ● · bouton ● · pleine encre',
+      `modèle ${ligneSousBrosse.ligneModele} · bouton ${ligneSousBrosse.ligneVue} · retrait ${ligneSousBrosse.ligneRetrait}`,
+      ligneSousBrosse.ligneModele && ligneSousBrosse.ligneVue && !ligneSousBrosse.ligneRetrait)
 
     await choisirOutil(page, 'selection')
     const sousS = await photo(page)
@@ -167,11 +177,19 @@ await jouer('BANC SÉLECTION — indicateur et sorties de l’outil S (T7)', asy
      * sort par `return` bien avant le latch —, donc un bouton allumé y annonce
      * une droite que rien ne trace (leçon n°83 : l'état d'un indicateur se
      * prouve AU RENDU, et la règle UX de Reda porte sur l'état VISIBLE).
+     *
+     * ⚠️ LA T9 A RENVERSÉ LA FORME, PAS LE FOND (arbitrage 2.2.1, « atténuer »).
+     * La T7 ÉTEIGNAIT la pastille et grisait par `disabled` : deux informations
+     * perdues pour une, puisque le bouton ne disait plus qu'il restait armé
+     * pour la prochaine brosse. Il garde donc sa pastille ET passe en retrait —
+     * « armé, mais pas ici » — et il reste cliquable, son refus se disant par
+     * un toast (`demanderModeLigne`). Ce que la promesse d'origine interdisait,
+     * c'est un bouton allumé À PLEINE ENCRE : c'est cela que le cas mesure.
      */
-    j.cas('a1 · sous l’outil S, le bouton « mode ligne » ne s’affirme plus actif',
-      'bouton · (éteint) et grisé — le modèle, lui, est gardé',
-      `bouton ${sousS.ligneVue} · grisé ${sousS.ligneGrise} · modèle ${sousS.ligneModele}`,
-      !sousS.ligneVue && sousS.ligneGrise && sousS.ligneModele)
+    j.cas('a1 · sous l’outil S, le bouton « mode ligne » passe EN RETRAIT sans s’éteindre',
+      'bouton ● mais atténué (`hors-outil`), non `disabled` — le modèle est gardé',
+      `bouton ${sousS.ligneVue} · retrait ${sousS.ligneRetrait} · disabled ${sousS.ligneDis} · modèle ${sousS.ligneModele}`,
+      sousS.ligneVue && sousS.ligneRetrait && !sousS.ligneDis && sousS.ligneModele)
     /** LE SECOND SIGNE, MESURÉ DES DEUX CÔTÉS (leçon n°83, bug 9bis) : une
      * bascule qui rend la MÊME chose des deux côtés ne prouve rien, quel que
      * soit l'état des classes. */
@@ -234,17 +252,21 @@ await jouer('BANC SÉLECTION — indicateur et sorties de l’outil S (T7)', asy
     const unSeul = await photo(page)
     j.cas('g1 · mode ligne allumé puis outil S : UN SEUL Échap rend la pointe',
       'outil pen · pastille S · · mode ligne de nouveau affiché ET non grisé · modèle intact',
-      `outil ${unSeul.outil} · S ${unSeul.S} · bouton ${unSeul.ligneVue} · grisé ${unSeul.ligneGrise}` +
-        ` · modèle ${unSeul.ligneModele} (sous S : bouton ${avantUnSeul.ligneVue}, modèle ${avantUnSeul.ligneModele})`,
-      unSeul.outil === 'pen' && !unSeul.S && unSeul.ligneVue && !unSeul.ligneGrise &&
-        unSeul.ligneModele && avantUnSeul.ligneModele && !avantUnSeul.ligneVue)
+      `outil ${unSeul.outil} · S ${unSeul.S} · bouton ${unSeul.ligneVue} · retrait ${unSeul.ligneRetrait}` +
+        ` · modèle ${unSeul.ligneModele} (sous S : retrait ${avantUnSeul.ligneRetrait}, modèle ${avantUnSeul.ligneModele})`,
+      unSeul.outil === 'pen' && !unSeul.S && unSeul.ligneVue && !unSeul.ligneRetrait &&
+        unSeul.ligneModele && avantUnSeul.ligneModele && avantUnSeul.ligneRetrait)
 
     /**
-     * ET LA TOUCHE `a` NE SURVIT PAS AU GRISAGE. Le bouton était grisé depuis la
-     * tranche A, mais `a` sous le lasso armait encore le mode en annonçant
-     * « chaque trait est une droite » : un état armé INVISIBLE et une promesse
-     * que l'outil ne tient pas. L'oracle porte sur les DEUX moitiés — le modèle
-     * ne bouge pas, et le toast ne promet pas de droite.
+     * ET LA TOUCHE `a` DIT LA VÉRITÉ SOUS LE GRISAGE. Avant T7, `a` sous le lasso
+     * armait le mode en annonçant « chaque trait est une droite » pendant que le
+     * bouton restait ÉTEINT : un état armé INVISIBLE et une promesse que l'outil
+     * ne tient pas. Depuis T9 (garde), le bouton montre le MODÈLE, atténué là où
+     * le mode n'agit pas, et `a` bascule sous tout outil comme ses deux voisins
+     * (verrou d'épaisseur, accroche) : le mode s'ARME, le bouton s'allume EN
+     * RETRAIT, et le toast dit « armé » — jamais « droite » à un outil qui n'en
+     * trace pas. L'oracle porte sur les DEUX moitiés : l'état est visible, et
+     * rien n'est promis.
      */
     await recharger(page, { query: QUERY })
     await traitTemoin(page, cdp)
@@ -254,12 +276,12 @@ await jouer('BANC SÉLECTION — indicateur et sorties de l’outil S (T7)', asy
     await page.waitForTimeout(180)
     await frame(page, 2)
     const apresA = await photo(page)
-    j.cas('g2 · touche « a » sous l’outil S : rien n’est armé, et rien n’est promis',
-      'modèle inchangé · bouton toujours éteint et grisé · le toast ne promet pas de droite',
+    j.cas('g2 · touche « a » sous l’outil S : le mode s’ARME et se VOIT (allumé, en retrait), rien n’est promis',
+      'modèle basculé · bouton allumé ET en retrait · le toast dit « armé » et ne promet pas de droite',
       `modèle ${avantA.ligneModele} → ${apresA.ligneModele} · bouton ${apresA.ligneVue}` +
-        ` · grisé ${apresA.ligneGrise} · toast « ${apresA.toast} »`,
-      apresA.ligneModele === avantA.ligneModele && !apresA.ligneVue && apresA.ligneGrise &&
-        !apresA.toast.includes('droite'))
+        ` · retrait ${apresA.ligneRetrait} · toast « ${apresA.toast} »`,
+      apresA.ligneModele === !avantA.ligneModele && apresA.ligneVue === apresA.ligneModele &&
+        apresA.ligneRetrait && apresA.toast.includes('armé') && !apresA.toast.includes('droite'))
 
     /* ─────────── (c) SORTIE SANS CLAVIER — le second tap sur S ─────────── */
     await recharger(page, { query: QUERY })

@@ -507,6 +507,44 @@
         opacity: 0.32;
         cursor: default;
       }
+      /* ————— « CE RÉGLAGE N'AGIT PAS SOUS L'OUTIL COURANT » (T9) —————
+         UNE classe, UNE règle, pour toute l'interface — la doctrine de
+         l'arbitrage 2.2.1, tranchée en « ATTÉNUER » : un réglage qui disparaît
+         fait bouger la barre sous la main et laisse croire qu'il n'existe pas,
+         un réglage laissé tel quel PROMET ce que l'outil ne fait pas (leçon
+         n°154). Il reste donc à sa place, en retrait.
+
+         `hors-outil` et pas `inactif` : `#quickmenu .qm-secteur.inactif` porte
+         DÉJÀ ce dernier nom pour une autre idée (« cette action n'est pas
+         disponible maintenant ») et une autre valeur (0,38). Deux sens sous un
+         seul nom, c'est la leçon n°66 qui se prépare.
+
+         0,45 ET PAS LES 0,32 DE `:disabled`, et c'est tout l'intérêt : un
+         bouton ALLUMÉ doit rester LISIBLEMENT allumé à travers l'atténuation —
+         « je suis armé, mais pas ici ». À 0,32 l'accent tombait sous le fond de
+         la barre. Le retrait porte sur la RANGÉE ou sur le BOUTON, jamais sur
+         un `style` en ligne : les rangées du popover en portent un (`flex`,
+         `padding`), et un fond écrit à la main battrait la feuille (leçon
+         n°83, bug 9bis). */
+      .hors-outil {
+        opacity: 0.45;
+      }
+      /* Ce qui est VRAIMENT mort sous l'outil courant porte `disabled` en plus
+         (les contrôles d'une rangée de réglage, pas les bascules de la barre
+         qui restent armables pour la brosse suivante) : le curseur le dit, et
+         il bat le `cursor: default` de la règle juste au-dessus.
+
+         ET L'OPACITÉ REVIENT À 1 SUR EUX — ce n'est pas une annulation, c'est
+         ce qui empêche un DOUBLE retrait : la rangée porte déjà 0,45, et les
+         opacités se MULTIPLIENT (0,45 × 0,32 = 0,14, où l'état actif d'un
+         bouton n'est plus lisible du tout). Un seul retrait, posé au seul
+         endroit qui connaît la raison. */
+      .hors-outil button:disabled,
+      .hors-outil input:disabled,
+      #sidebar .hors-outil input[type='range']:disabled {
+        opacity: 1;
+        cursor: not-allowed;
+      }
 
       /* ————— Barre haute ————— */
       #topbar {
@@ -610,6 +648,16 @@
         border-radius: var(--rayon-pastille);
         background: var(--accent);
         color: var(--sur-accent);
+      }
+      /* Et la MÊME règle pour la pastille de la barre haute (T8) : elle porte
+         un fond plein, donc elle souffrait du même recouvrement — mesuré,
+         `#btn-calques` ouvert rendait `rgba(0,0,0,0.08)` sous la souris en
+         thème clair, glyphe blanc compris. `.actif` de cette barre-ci n'est PAS
+         concerné et c'est délibéré : son signe est la TEINTE DU GLYPHE, que le
+         survol ne touche pas (il n'écrit qu'un fond) — l'outil sélectionné
+         reste donc lisible sous la souris, et son fond a le droit de bouger. */
+      #topbar button.ouvert:hover:not(:disabled) {
+        background: var(--accent-appui);
       }
       #topbar #btn-galerie {
         width: auto;
@@ -772,6 +820,22 @@
         background: var(--accent);
         color: var(--sur-accent);
         border-radius: var(--rayon-pastille);
+      }
+      /* ————— L'ÉTAT ALLUMÉ GAGNE SUR LE SURVOL (T8, arbitrage 2.2.2) —————
+         Le survol d'à côté porte `:not(:disabled)`, donc (1,2,1) — il battait
+         `.actif` (1,1,1) EN SPÉCIFICITÉ, quel que soit l'ordre d'écriture.
+         Mesuré avant correctif, sur les deux thèmes : un bouton allumé passait
+         de `rgb(10,132,255)` à `rgba(255,255,255,0.06)` (sombre) ou
+         `rgba(0,0,0,0.08)` (clair) dès que la souris s'y posait — c'est-à-dire
+         exactement PENDANT qu'on le regarde. Le glyphe, lui, restait blanc :
+         en thème clair, du blanc sur du gris pâle.
+
+         Le survol ne DISPARAÎT pas pour autant, il change de matériau : sur
+         fond plein, la nuance est l'accent d'APPUI (`#0a6fd8`), celui que le
+         projet emploie déjà partout où un accent doit rester lisible sous du
+         texte blanc. Il reste donc allumé — et il reste survolé. */
+      #sidebar button.actif:hover:not(:disabled) {
+        background: var(--accent-appui);
       }
       /* Pipette ARMÉE : marque du bouton Modify qui survit à la fermeture du
          popover portant son bouton. Cerclage — les deux états sont
@@ -3745,6 +3809,45 @@
       #galerie .gal-secours-txt {
         flex: 1 1 auto;
       }
+      /* ————— LA LIVRÉE DES CARTES, SUR LA BANDE (T11, constat C.8) —————
+         Même matériau que `.gal-vig` — un cadre d'aperçu creusé — mais carré et
+         petit : la bande n'est pas une carte, c'est un avertissement en tête de
+         planche. Le glyphe remplace la vignette parce qu'une copie brute ne
+         sait pas ce qu'elle contient (`persist.ts`) ; il est `aria-hidden`,
+         le titre juste à côté dit déjà ce qu'il illustre. */
+      #galerie .gal-secours-vig {
+        flex: none;
+        width: 34px;
+        height: 34px;
+        border-radius: var(--rayon-petit);
+        background: var(--surface-creuse);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1rem;
+      }
+      #galerie .gal-secours-titre {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--texte);
+      }
+      /* La méta reprend le gris des cartes (`.gal-meta`) : le NOM doit être la
+         seule chose qui saute aux yeux sur cette ligne. */
+      #galerie .gal-secours-meta {
+        color: var(--texte-doux);
+      }
+      /* LA RÈGLE DE LA RÉSERVE, écrite (« on ne sait pas s'il y en a
+         plusieurs ») : un fait sur la sûreté du geste, donc lisible et non
+         relégué dans une infobulle — mais en retrait, parce qu'on ne le lit
+         qu'une fois. */
+      #galerie .gal-secours-regle {
+        font-size: 0.625rem;
+        color: var(--texte-doux);
+      }
+      /* Les deux actions ne se laissent pas comprimer par un nom long. */
+      #galerie .gal-secours > button {
+        flex: none;
+      }
       #galerie .gal-grille {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -4279,7 +4382,7 @@
            corps tient un trait d'épaisseur constante. L'état actif passe par la
            classe `actif` et la règle de feuille, jamais par du style écrit à la
            main (bug 9bis). -->
-      <button id="btn-epaisseur" title="Verrou d'épaisseur — garder le trait à la même épaisseur à l'écran quel que soit le zoom (k)" aria-pressed="false">
+      <button id="btn-epaisseur" title="Verrou d'épaisseur — garder le trait à la même épaisseur à l'écran quel que soit le zoom (k). En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="7.5" rx="1.6"/><path d="M7.2 9V6.9a2.8 2.8 0 0 1 5.6 0V9"/><path d="M7.6 12.8h4.8" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
       <!-- MODE LIGNE (tas 2, A8b) : ⇧ tenu au posé convient à UN trait, pas à
@@ -4287,7 +4390,7 @@
            d'épaisseur juste au-dessus. Un mode est un état : le bouton allumé
            EST son indicateur (classe `actif`, jamais de style écrit à la main —
            bug 9bis), et le titre porte sa touche ET ses sorties. Règle. -->
-      <button id="btn-ligne" title="Mode ligne (A) — sous une brosse, chaque trait est une droite. A ou Échap pour sortir. Grisé sous les outils où il n’agit pas (sélection, gomme) : il reste armé pour la prochaine brosse" aria-pressed="false">
+      <button id="btn-ligne" title="Mode ligne (A) — sous une brosse, chaque trait est une droite. A ou Échap pour sortir. En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.2 14 7.4 5.6h5.2l4.2 8.4z"/><path d="M3.2 14h13.6" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
       <!-- ACCROCHER LES TRAITS (vague 6, T19) — le « Ruler Snap » d'Endless
@@ -4298,7 +4401,7 @@
            ÉTEINT par défaut, et c'est le mur n°9 du plan de vague : accrocher
            le premier point DÉPLACE l'encre sous la pointe, ce que la règle n°1
            du projet refuse. Arbitrage de ressenti, Reda tranche. Aimant. -->
-      <button id="btn-accroche" title="Accrocher les traits — le premier et le dernier point d'un tracé s'aimantent au trait voisin du calque actif (éteint par défaut)" aria-pressed="false">
+      <button id="btn-accroche" title="Accrocher les traits — le premier et le dernier point d'un tracé s'aimantent au trait voisin du calque actif (éteint par défaut). En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 15V8.5a4 4 0 0 1 8 0V15"/><path d="M4.4 15h3.2M12.4 15h3.2"/></svg>
       </button>
       <div class="undo-redo">

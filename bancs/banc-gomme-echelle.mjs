@@ -118,7 +118,8 @@ const TAPS = 20
  * `eraseAt` que cette tranche touche, et lui seul sert la gomme vectorielle. */
 const TITRE_TRAIT = 'Retire le trait entier touché (gomme vectorielle)'
 /** Le mode PIXEL — le DÉFAUT de la gomme, et celui où le filtre d'échelle n'a
- * rien à trancher : la gomme au passage ne désigne aucun trait. */
+ * rien à trancher : la gomme au passage ne désigne aucun trait. Sa rangée y est
+ * EN RETRAIT depuis la T9, et non plus masquée (arbitrage 2.2.1 de Reda). */
 const TITRE_PIXEL = 'Efface au passage, comme un pinceau (façon Procreate)'
 /** Un bouton de la rangée de PORTÉE — le TÉMOIN de visibilité : elle vaut pour
  * les DEUX modes, donc elle doit rester visible là où celle d'échelle disparaît.
@@ -258,9 +259,18 @@ async function armerGomme(page, echelle) {
 const mesurerVisibilites = (page) =>
   page.evaluate((tPortee) => {
     const voir = (el) => el !== null && el.checkVisibility()
+    const rangee = document.getElementById('btn-gomme-echelle-cette')?.parentElement ?? null
     return {
       echelle: voir(document.getElementById('btn-gomme-echelle-cette')),
       portee: voir(document.querySelector(`button[title="${tPortee}"]`)),
+      /**
+       * LE RETRAIT (T9) — depuis l'arbitrage 2.2.1, la rangée n'est plus CACHÉE
+       * sous la gomme pixel mais ATTÉNUÉE : « visible » ne suffit donc plus à
+       * décrire ce qu'on voit, et les deux états se lisent ensemble.
+       */
+      retrait: rangee !== null && rangee.classList.contains('hors-outil'),
+      opacite: rangee === null ? null : getComputedStyle(rangee).opacity,
+      hs: rangee === null ? null : Array.from(rangee.querySelectorAll('button')).every((b) => b.disabled),
     }
   }, TITRE_PORTEE)
 
@@ -490,12 +500,35 @@ await jouer('BANC — la gomme par niveau de zoom (A20)', async (j) => {
     }
   })()
 
-  j.cas('arbitrage · sous la gomme PIXEL, la rangée d’ÉCHELLE est MASQUÉE — et celle de PORTÉE reste visible',
-    'échelle invisible · portée visible', JSON.stringify(vis.pixel.ouvert),
-    vis.pixel.ouvert.echelle === false && vis.pixel.ouvert.portee === true)
-  j.cas('arbitrage · sous la gomme TRAIT, la rangée d’ÉCHELLE est VISIBLE',
-    'échelle visible · portée visible', JSON.stringify(vis.trait.ouvert),
-    vis.trait.ouvert.echelle === true && vis.trait.ouvert.portee === true)
+  /**
+   * ⚠️ L'ARBITRAGE A ÉTÉ RENVERSÉ PAR REDA (2.2.1, tranche T9), et ce cas suit —
+   * il ne rougit pas d'un changement voulu (leçon n°155). La T6 CACHAIT la
+   * rangée sous la gomme pixel au nom de la règle UX ; le gate a montré que
+   * c'était l'EXCEPTION de l'interface (les trois bascules voisines de la barre
+   * ne se cachaient pas) et que cacher a son propre coût : la rangée fait
+   * sauter ses voisines sous la main, et on n'apprend pas l'existence d'un
+   * réglage qu'on ne voit que dans le mode où on le cherche déjà. Elle est
+   * donc VISIBLE et EN RETRAIT — l'oracle porte désormais sur les deux faits,
+   * et il tomberait encore sur une rangée montrée à pleine encre (ce que
+   * l'arbitrage refuse toujours) comme sur une rangée cachée.
+   */
+  j.cas('arbitrage (RENVERSÉ en T9) · sous la gomme PIXEL, la rangée d’ÉCHELLE est VISIBLE mais EN RETRAIT',
+    'échelle visible · `hors-outil` · opacité 0.45 · ses deux boutons hors service · portée visible',
+    JSON.stringify(vis.pixel.ouvert),
+    vis.pixel.ouvert.echelle === true && vis.pixel.ouvert.retrait === true &&
+      vis.pixel.ouvert.opacite === '0.45' && vis.pixel.ouvert.hs === true &&
+      vis.pixel.ouvert.portee === true)
+  j.cas('arbitrage · sous la gomme TRAIT, la rangée d’ÉCHELLE est VISIBLE et à PLEINE encre',
+    'échelle visible · aucun retrait · opacité 1 · portée visible', JSON.stringify(vis.trait.ouvert),
+    vis.trait.ouvert.echelle === true && vis.trait.ouvert.retrait === false &&
+      vis.trait.ouvert.opacite === '1' && vis.trait.ouvert.portee === true)
+  /** LA POLARITÉ DU RETRAIT (leçon n°117) : « elle est en retrait sous Pixel »
+   * ne dirait rien si elle l'était AUSSI sous Trait. Les deux mesures viennent
+   * de deux ouvertures distinctes, capturées chacune à son cas (n°120). */
+  j.cas('arbitrage · …et le retrait est bien PROPRE au mode Pixel (sinon il ne dirait rien)',
+    'retrait sous Pixel ≠ retrait sous Trait',
+    `pixel ${vis.pixel.ouvert.retrait}/${vis.pixel.ouvert.opacite} · trait ${vis.trait.ouvert.retrait}/${vis.trait.ouvert.opacite}`,
+    vis.pixel.ouvert.retrait !== vis.trait.ouvert.retrait)
   j.cas('contre-preuve · popover FERMÉ, la sonde doit rendre la rangée de PORTÉE invisible',
     'la sonde voit encore la portée popover fermé', JSON.stringify(vis.trait.ferme),
     vis.trait.ferme.portee === true, { contrePreuve: true })
