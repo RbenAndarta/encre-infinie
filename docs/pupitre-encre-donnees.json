@@ -1,7 +1,7 @@
 {
  "meta": {
-  "head": "1640279",
-  "code": "1640279",
+  "head": "dbb8681",
+  "code": "dbb8681",
   "date": "2026-09-16",
   "dureeMin": 150
  },
@@ -1272,7 +1272,7 @@
     "Tout réglage inactif reste visible mais grisé, pour dire « je suis là mais je ne sers à rien ici ».",
     "Rien ne disparaît ni ne grise : on aligne la gomme sur le reste (sa rangée d'échelle restera visible)."
    ],
-   "fait": "15/09 (aa90153) — Ta vraie remarque ici était la GOMME PIXEL (tes trois captures) : corrigée. Ce n'était pas une déformation : la gomme, plus fine que l'écart entre deux points du trait, passait ENTRE eux ; rien n'était mordu, rien n'était posé, et l'entaille de l'aperçu se refermait au relâché. Désormais la bande d'effacement est GARDÉE dans ce cas : ce que tu vois pendant le passage est exactement ce qui reste. Un seul ⌘Z. **À rejouer** : ton gribouillis dense, une gomme fine en travers — l'entaille doit rester. — La question de doctrine ci-dessous reste ouverte, réécrite en clair. — Pour la doctrine, j'ai tranché PAR DÉFAUT « L'atténuer » (grisé), la convention la plus courante : sous la gomme, les boutons mode ligne / verrou d'épaisseur / accroche pâlissent (mais restent armés et cliquables), et la rangée « Cette échelle » du popover de la gomme reste visible mais grisée au lieu de disparaître. Regarde, et renverse ici si tu préfères « cacher »."
+   "fait": "16/09 après-midi (dbb8681) — Tes 5 captures du 16/09 (le tag, le zigzag qui se referme, le trait droit qui disparaît) ont montré que le correctif du 15/09 ne couvrait qu'un cas sur deux. Ce qui se passait : la gomme ne « voit » un trait qu'à ses points ; quand ta bande tombait ENTRE deux points, le croisement était invisible. Le 15/09, j'avais fait garder la bande seulement quand AUCUN point du trait n'était dans la bande. Mais ton zigzag croise le même trait plusieurs fois : dès qu'UN croisement tombait sur un point, le trait était « mordu », la découpe passait, et ses AUTRES croisements (tombés entre deux points) se refermaient au relâché sans rien dire — d'où les petites encoches qui restaient et tout le reste qui disparaissait. Mesuré : sur un même trait croisé deux fois par un geste en U, 6 positions sur 8 refermaient un croisement. Maintenant la règle se décide PAR CROISEMENT : dès qu'un seul croisement du geste tombe entre deux points, où que ce soit, toute la bande est gardée telle que tu la vois. **À rejouer** : ton tag (traits rapides), gomme pixel en zigzag dessus, relâche : ce que tu vois pendant le passage doit rester, entaille pour entaille ; puis un seul trait droit de gomme en travers : idem. Un seul ⌘Z retire tout le coup de gomme. — 15/09 (aa90153) — Ta vraie remarque ici était la GOMME PIXEL (tes trois captures) : corrigée. Ce n'était pas une déformation : la gomme, plus fine que l'écart entre deux points du trait, passait ENTRE eux ; rien n'était mordu, rien n'était posé, et l'entaille de l'aperçu se refermait au relâché. Désormais la bande d'effacement est GARDÉE dans ce cas : ce que tu vois pendant le passage est exactement ce qui reste. Un seul ⌘Z. **À rejouer** : ton gribouillis dense, une gomme fine en travers — l'entaille doit rester. — La question de doctrine ci-dessous reste ouverte, réécrite en clair. — Pour la doctrine, j'ai tranché PAR DÉFAUT « L'atténuer » (grisé), la convention la plus courante : sous la gomme, les boutons mode ligne / verrou d'épaisseur / accroche pâlissent (mais restent armés et cliquables), et la rangée « Cette échelle » du popover de la gomme reste visible mais grisée au lieu de disparaître. Regarde, et renverse ici si tu préfères « cacher »."
   },
   {
    "id": "2.2.2",
@@ -2217,7 +2217,7 @@
    "id": "2.11.1",
    "theme": "Nés du run du 15-16/09",
    "titre": "La gomme fine : refuser la découpe pour le geste ENTIER, ou trait par trait ?",
-   "contexte": "Ta gomme pixel « déformait » les traits : en fait, quand la gomme est plus fine que l’écart entre deux points d’un trait, elle passait ENTRE ces points, rien n’était mordu, et l’entaille de l’aperçu disparaissait au relâché. Depuis le 15/09, dans ce cas, la bande d’effacement est GARDÉE telle que tu la vois pendant le passage. Mais ce refus vaut pour le geste ENTIER : si un seul trait passe entre deux points, tous les traits mordus par ce coup de gomme gardent la bande, y compris ceux qui auraient pu être découpés proprement. Sur une planche aux traits tracés vite (points espacés), la découpe deviendra rare.",
+   "contexte": "Ta gomme pixel « déformait » les traits : en fait, quand la gomme est plus fine que l’écart entre deux points d’un trait, elle passait ENTRE ces points, rien n’était mordu, et l’entaille de l’aperçu disparaissait au relâché. Depuis le 15/09, dans ce cas, la bande d’effacement est GARDÉE telle que tu la vois pendant le passage. Mais ce refus vaut pour le geste ENTIER : si un seul trait passe entre deux points, tous les traits mordus par ce coup de gomme gardent la bande, y compris ceux qui auraient pu être découpés proprement. Sur une planche aux traits tracés vite (points espacés), la découpe deviendra rare. Depuis le 16/09 après-midi (dbb8681), ce refus tombe aussi dès qu'UN croisement du geste, où que ce soit, passe entre deux points (avant, seulement quand un trait entier n'était touché à aucun point) : ton zigzag sur le tag garde donc maintenant toutes ses entailles. Sur des traits tracés vite, la bande sera gardée souvent — c'est le prix d'un aperçu toujours fidèle.",
    "etapes": [
     "Dessine cinq traits épais côte à côte, vite (points espacés).",
     "Passe une gomme FINE en travers des cinq : l’entaille reste (c’est le correctif).",
@@ -2228,7 +2228,7 @@
     "Le geste entier, comme maintenant",
     "Trait par trait : découper ce qui peut l’être"
    ],
-   "aujourdhui": "Geste entier : bande gardée pour tous les traits mordus dès qu’un seul passe entre deux points. ⌘Z = un seul pas dans les deux cas.",
+   "aujourdhui": "Geste entier : bande gardée pour tous les traits mordus dès qu'un seul CROISEMENT passe entre deux points (règle du 16/09 après-midi). ⌘Z = un seul pas dans les deux cas.",
    "siChoix": [
     "Rien ne change.",
     "Deux mécanismes dans un même coup de gomme (découpe + bande), toujours un seul ⌘Z — une tranche moteur."

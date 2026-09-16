@@ -89,3 +89,10 @@ pupitre.
   ne se referme plus au sens de la garde du tessellateur : la jonction garde un LÉGER surplus d'encre
   (1,05-1,07 contre 1,02 en rendu direct, contre 0,43 avant la tranche) — pas le retour de l'encoche. Geste
   rare, chemin chaud intact. Question : le vois-tu ? Si oui, tranche à part (relire la fermeture après bake).
+
+
+## Reprise du 16/09 après-midi — retour de Reda sur la gomme pixel
+
+| # | Quoi | Source | État |
+|---|---|---|---|
+| T23 | **Gomme pixel : les croisements tombés entre deux points se referment au relâché** quand le même trait est aussi touché à un point ailleurs (le refus de T1 était décidé par TRAIT, l'aveuglement est par CROISEMENT). | 5 captures de Reda du 16/09 (tag, zigzag, trait droit) | FAIT (dbb8681) — `croisementAveugle` remplace `axeRencontrePoly` (segment aux deux sections vides qui croise le bord → refus « bande plus fine que le pas du trait », bande gardée = l'aperçu) ; cas 5bis-U du banc (rouge 6/8 avant, vert après) ; leçon 158 ; pupitre 2.2.1 / 2.11.1 / ajout mis à jour |

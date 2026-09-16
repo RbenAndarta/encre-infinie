@@ -1,5 +1,24 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-16 (après-midi) — REPRISE : GOMME PIXEL CORRIGÉE UNE SECONDE FOIS (dbb8681), LE PROCHAIN PAS RESTE LE RETOUR DE REDA SUR LE PUPITRE
+>
+> Reda est revenu (« on reprends ») avec 5 captures : la gomme pixel sur un tag en zigzag, l'aperçu creuse
+> tout, au relâché presque tout se referme ; un trait droit de gomme disparaît entièrement. Reproduit par
+> le protocole de la leçon 150 avec un geste en U qui croise le MÊME trait deux fois (gomme 12, pas 46,7) :
+> 6 positions sur 8 découpaient un croisement et laissaient l'autre se refermer. Cause : le refus « bande
+> plus fine que le pas du trait » (leçon 150) se décidait PAR TRAIT (aucun point pris), l'aveuglement de
+> `sectionsTransverses` est PAR CROISEMENT. Correctif : `croisementAveugle(baked, sections, poly)` remplace
+> `axeRencontrePoly` (transverse.ts) — un segment aux deux sections vides qui croise le bord → refus, bande
+> gardée = l'aperçu. Banc gomme-destructive : cas « 5bis-U » (rouge 6/8 sur l'ancien code, vert après),
+> 49/0/5 ; garde RAS + 3 remarques appliquées ; leçon 158 ; gzip 368,81. QuickShape n'était PAS en cause
+> (la gomme se cristallise en ligne/polyligne au maintien et découpe aussi bien — mesuré). Pupitre 00271356
+> republié : 2.2.1 « Fait depuis » complété, 2.11.1 réécrit (le refus tombe dès qu'UN croisement est
+> aveugle → plus fréquent sur les traits rapides, c'est le prix d'un aperçu fidèle : à trancher par Reda),
+> ajout « gomme par pixel » mis à jour en base, onglet Suivi. Réserves de la garde non codées : coût du
+> pire cas (zigzag à centaines de sommets × 64 candidats) non chiffré ; fréquence réelle du refus sur une
+> planche dense inconnue. **REPRISE** : identique au bandeau ci-dessous (lire les réponses par `read_db`),
+> plus le geste à rejouer : tag tracé vite, gomme pixel en zigzag, relâcher — chaque entaille reste.
+>
 > # 🟢 2026-09-16 (03:30) — RUN « SUITE DU GATE IA » CLOS : 10 TRANCHES COMMITTÉES, PUPITRE REPUBLIÉ, LE PROCHAIN PAS EST LE RETOUR DE REDA SUR LES CARTES « FAIT DEPUIS »
 >
 > Reda a joué le gate IA (37/37 gestes, 11/42 arbitrages, 1 ajout, 28 captures, 06 → 14/09) puis a demandé

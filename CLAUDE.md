@@ -162,7 +162,8 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-16) — RUN « SUITE DU GATE IA » CLOS, LE PROCHAIN PAS EST LE RETOUR
+**CAP ACTUEL (2026-09-16 après-midi) — RUN CLOS + REPRISE GOMME (dbb8681 : le refus « bande plus fine
+que le pas » se décide PAR CROISEMENT, leçon 158, cas 5bis-U du banc), LE PROCHAIN PAS EST LE RETOUR
 DE REDA SUR LE PUPITRE.** Ses 37 gestes / 11 arbitrages / 1 ajout du gate IA sont traités en
 10 commits sur `vague10-theme` (7240cb9 → 1640279 : MCP en langage naturel + onglet masqué,
 gomme fine, formes cristallisées parfaites, outil Sélection, habillage, texte au clic), `main`
