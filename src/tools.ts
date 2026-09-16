@@ -767,6 +767,11 @@ export interface ShellHooks {
    * entrées (touche `a`, ce bouton, Échap) et ce crochet ne fait que le
    * DEMANDER ; le reflet revient par `setModeLigne`. */
   onToggleModeLigne(): void
+  /** QUITTE l'outil de sélection (T7) — le second tap sur le bouton de la barre
+   * DÉJÀ ouverte le DEMANDE, il ne le fait pas : la sortie a un seul écrivain,
+   * dans main.ts (`sortirOutilSelection`), qui rend la dernière brosse et
+   * l'annonce. Même contrat que les deux bascules ci-dessus. */
+  onSortirSelection(): void
 }
 
 // `sel-reglages` (vague 6, T8) entre ici et nulle part ailleurs : ouverture,
@@ -863,6 +868,25 @@ export function togglePopover(
   popoverOuvert = id !== null && document.getElementById(id)!.classList.contains('ouvert') ? id : null
   refletBoutons()
   for (const f of popoverAbonnes) f()
+}
+
+/**
+ * UN POPOVER EST-IL OUVERT ? (T7) — la question que la fin de chaîne d'Échap
+ * doit poser avant de quitter l'outil de sélection : si la touche a un panneau
+ * à refermer, elle ne fait QUE ça. C'est la règle que cette chaîne tient déjà
+ * partout ailleurs par ses `return` — un seul Échap, une seule chose.
+ *
+ * LE DOM ET PAS LE MIROIR, et c'est la raison d'être de cette fonction : le
+ * miroir `popoverOuvert` dit « le dernier basculé », or un popover DÉTACHÉ reste
+ * ouvert à côté sans être le dernier — et `togglePopover(null, false)`, que la
+ * chaîne appelle juste après, le refermerait. Onze lectures de classe sur une
+ * touche, jamais par frame ni par `pointermove`.
+ */
+export function popoverActif(): boolean {
+  for (const p of POPOVERS) {
+    if (document.getElementById(p)!.classList.contains('ouvert')) return true
+  }
+  return false
 }
 
 /**
@@ -1125,6 +1149,12 @@ export class Tools {
    * classe `actif`) ET avec la valeur de départ de main.ts, qui le pousse
    * explicitement après l'installation. */
   private ligneMemo = false
+  /** Le mode DEMANDÉ par main.ts (touche `a`, bouton, Échap) — distinct de ce
+   * que le bouton MONTRE, que `refletLigne` croise avec l'outil courant (T7). */
+  private ligneVoulue = false
+  /** Mémo du second reflet — « le mode sert-il sous cet outil ? ». `null` au
+   * départ pour que le PREMIER `select` écrive le DOM quel que soit l'outil. */
+  private ligneUtileMemo: boolean | null = null
   /** Pastille flottante de valeur, UNE PAR CURSEUR. `owner` = le pointeur qui
    * l'a allumée (aucun autre ne peut l'éteindre) ; `rect` = le rectangle du
    * curseur, lu UNE fois au posé (la sidebar est fixe pendant le geste), donc
@@ -1323,7 +1353,31 @@ export class Tools {
     this.topTransform = document.getElementById('btn-transform') as HTMLButtonElement
     this.topScissors = document.getElementById('btn-ciseaux') as HTMLButtonElement
     this.topCutter = document.getElementById('btn-cutter') as HTMLButtonElement
-    press(this.topBrush, () => {
+    /**
+     * LES SIX BOUTONS D'OUTIL PORTENT LE VERROU DE GESTE (T7) — ils étaient le
+     * dernier point d'entrée à muter l'outil sans lui. Le CLAVIER le porte
+     * depuis la 4.2, ⌘Z et la barre de sélection depuis plus longtemps, et
+     * toute la sûreté de `select` s'en réclame : il appelle `clearSelection`,
+     * qui annulerait le geste EN COURS sous la main.
+     *
+     * Mesuré avant ce correctif (banc `selection-sortie`, cas e) : un clic sur
+     * la Gomme pendant un glissement de sélection changeait l'outil ET vidait la
+     * sélection sous la pointe ; pendant un tracé de lasso, le relâché finissait
+     * sur un outil qui n'était plus le sien et laissait la barre de sélection
+     * allumée au-dessus de la gomme — un état sans sortie, exactement la plainte
+     * C.12 de Reda (« c'est pas forcément pris en compte parfois »).
+     *
+     * `canSwitchTool` ANNONCE son refus (« Terminez le geste pour changer
+     * d'outil ») : un bouton muet est indiscernable d'un bouton cassé, et c'est
+     * ce que la règle UX de Reda interdit. Hors geste, rien ne change — le
+     * crochet rend vrai sur une comparaison de booléens.
+     */
+    const pressOutil = (el: HTMLElement, fn: () => void): void =>
+      press(el, () => {
+        if (!shell.canSwitchTool()) return
+        fn()
+      })
+    pressOutil(this.topBrush, () => {
       // façon Procreate : re-taper l'outil actif ouvre sa bibliothèque
       if (this.tool === this.lastBrush || this.tool === 'eraser') {
         if (this.isBrush()) togglePopover('brosses')
@@ -1331,17 +1385,57 @@ export class Tools {
       } else this.select(this.lastBrush, onChange)
       if (this.isBrush() && this.tool !== this.lastBrush) togglePopover(null)
     })
-    press(this.topEraser, () => {
+    pressOutil(this.topEraser, () => {
       if (this.tool === 'eraser') togglePopover('brosses')
       else this.select('eraser', onChange)
     })
     // MÊME OUTIL, DEUX BARRES (constat n°31) : les deux boutons menaient déjà
     // au lasso, et menaient donc au même écran. C'est la barre qu'ils choisissent
     // désormais — le geste de Procreate, où S et V sont deux outils voisins.
-    press(this.topSelect, () => this.choisirBarre('selection', onChange))
-    press(this.topTransform, () => this.choisirBarre('transform', onChange))
-    press(this.topScissors, () => this.select('scissors', onChange))
-    press(this.topCutter, () => this.select('cut', onChange))
+    /**
+     * ET RE-TAPER LA BARRE DÉJÀ OUVERTE QUITTE L'OUTIL (T7) — le motif que
+     * `#btn-brosse` porte déjà vingt lignes plus haut, et LA sortie de l'outil
+     * de sélection qui ne demande pas de clavier. Reda : « sur tablette je ferai
+     * comment, il va falloir cadrer ça » (arbitrage 2.2.3).
+     *
+     * ⚠️ POURQUOI PAS LE BOUTON « Annuler Échap » DE LA BARRE, que le brief
+     * proposait : il vit dans `#sel-commun`, que `syncSelectionBar` masque tant
+     * qu'aucune sélection ne vit (mesuré au banc, cas c0). Sans clavier il n'est
+     * donc pas à l'écran dans l'état même où l'on veut sortir. Il garde son rôle
+     * — rejouer Échap — et hérite de la sortie par ce biais dès qu'une sélection
+     * existe.
+     *
+     * `this.selBarre` EST DANS LA CONDITION, et ce n'est pas un détail : sous V,
+     * un tap sur S doit CHANGER de barre, pas sortir. Seul le bouton de la barre
+     * réellement CHOISIE est une sortie.
+     *
+     * COIN CONNU, écrit plutôt que découvert : la barre CHOISIE et la barre
+     * MONTRÉE divergent dans un cas, et c'est le constat n°31 qui le veut —
+     * `v` sans rien de sélectionné choisit « transform », mais `syncSelectionBar`
+     * affiche « Sélection » (une barre de transformation sans boîte serait une
+     * rangée de boutons qui mentent) et allume donc la pastille S. Un tap sur S
+     * y RANGE la barre au lieu de sortir ; le second sort. Aligner la condition
+     * sur la barre MONTRÉE demanderait de faire remonter la décision de main.ts
+     * jusqu'ici — un second sujet, pas celui-ci.
+     *
+     * ⚠️ RIEN NE S'OUVRE À LA PLACE, et c'est la garde de la leçon n°145 : sur
+     * une brosse, ce même second tap ouvre la bibliothèque, et un banc qui
+     * supposait le contraire a rougi deux jours. L'outil de sélection n'a pas de
+     * popover attaché à son bouton — le cas c1 le mesure plutôt que de le
+     * supposer.
+     *
+     * `shell.onSortirSelection` et pas `this.revenirALaBrosse` : la sortie a UN
+     * écrivain, dans main.ts, avec son toast (cf. `sortirOutilSelection`) — les
+     * trois portes (Échap, ce tap, le bouton de la barre) rendent le même état.
+     */
+    const basculeBarre = (b: SelBarre) => (): void => {
+      if (this.tool === 'lasso' && this.selBarre === b) shell.onSortirSelection()
+      else this.choisirBarre(b, onChange)
+    }
+    pressOutil(this.topSelect, basculeBarre('selection'))
+    pressOutil(this.topTransform, basculeBarre('transform'))
+    pressOutil(this.topScissors, () => this.select('scissors', onChange))
+    pressOutil(this.topCutter, () => this.select('cut', onChange))
 
     // ——— onglets de MODE de sélection (T4) : dérivés de `SEL_MODES`, jamais
     // réénumérés ici (leçon n°79 — une liste tenue à la main est un oubli en
@@ -1992,6 +2086,49 @@ export class Tools {
    * à la main battait la règle.
    */
   setModeLigne(on: boolean): void {
+    this.ligneVoulue = on
+    this.refletLigne()
+  }
+
+  /**
+   * L'INDICATEUR DU MODE LIGNE SUIT L'OUTIL (T7, arbitrage 2.2.3 de Reda : « la
+   * réaction du lasso puis du mode ligne, ça n'a aucun sens »).
+   *
+   * LE MOTEUR ÉTAIT DÉJÀ JUSTE, et c'est ce que la reproduction a montré avant
+   * d'écrire une ligne : mode allumé, un lasso sélectionne normalement et
+   * n'ajoute AUCUN trait (Δ = 0, banc cas a2). `ligneArmee` ne peut pas s'armer
+   * sous la sélection — la branche `estOutilSelection` du `pointerdown` sort par
+   * `return` bien avant le latch — ni sous la gomme (`!liveIsErase`). C'est
+   * l'INDICATEUR qui mentait : bouton allumé, infobulle et toast promettant
+   * « chaque trait est une droite » pendant qu'on lasse. L'état APPLIQUÉ et
+   * l'état VISIBLE sont deux faits distincts (leçon n°83), et c'est le second
+   * que la règle UX de Reda gouverne.
+   *
+   * ⚠️ LE MODÈLE N'EST PAS ÉTEINT, et c'est tout le point : `ligneVoulue`
+   * traverse le passage par la sélection, donc revenir à la brosse rend le mode
+   * tel qu'on l'avait laissé. L'éteindre puis le rallumer serait un état qui se
+   * défait et se refait tout seul — la classe de bug de la leçon n°49, à
+   * l'envers, et une source de plus pour un état qui n'en a qu'une (main.ts).
+   *
+   * GRISÉ PLUTÔT QUE CACHÉ : un bouton qui disparaît fait bouger la barre sous
+   * la main, et `button:disabled` porte déjà l'opacité de 0,32 du projet — donc
+   * un second signe VISIBLE, pas seulement un attribut (leçon n°83 encore). Son
+   * TITRE n'est pas réécrit, et c'est un arbitrage de TAILLE assumé (le chunk
+   * principal est au plafond du dossier de gate) : un second libellé pèserait
+   * dans le bundle pour une nuance que le grisé dit déjà.
+   *
+   * Appelée par `setModeLigne` (une touche, un bouton) et par `select` (un
+   * changement d'outil) : jamais par frame, et chaque écriture DOM est mémoïsée.
+   */
+  private refletLigne(): void {
+    // `isBrush()` = ni gomme, ni sélection/transformation, ni ciseaux, ni lame :
+    // exactement l'ensemble des outils qui atteignent le latch de `ligneArmee`.
+    const utile = this.isBrush()
+    if (utile !== this.ligneUtileMemo) {
+      this.ligneUtileMemo = utile
+      this.ligneBtn.disabled = !utile
+    }
+    const on = this.ligneVoulue && utile
     if (on === this.ligneMemo) return
     this.ligneMemo = on
     this.ligneBtn.classList.toggle('actif', on)
@@ -3481,7 +3618,33 @@ export class Tools {
     this.select(this.lastBrush, this.changed)
   }
 
-  private isBrush(): boolean {
+  /**
+   * OUVRE L'OUTIL DE SÉLECTION SUR SA BARRE « Sélection » (T7, geste C.9).
+   *
+   * La porte des commandes qui PRODUISENT une sélection sans qu'on soit passé
+   * par le lasso — aujourd'hui « Sélectionner le contenu » du menu d'un calque.
+   * Reda : « quand je fais “sélectionner le contenu” dans un calque, normalement
+   * l'outil sélection s'active ? ». Mesuré avant : non — l'outil restait la
+   * brosse, la pastille S éteinte et les onglets de mode absents, alors que la
+   * sélection, elle, existait. Une sélection vivante sous un outil qui ne sait
+   * pas en parler est un état sans indicateur (règle UX de Reda).
+   *
+   * Elle passe par `choisirBarre`, SEUL écrivain de `selBarre` côté choix
+   * (constat n°31) : cette entrée et les quatre existantes (les deux boutons,
+   * `s`, `v`) rendent donc exactement le même état.
+   */
+  ouvrirSelection(): void {
+    this.choisirBarre('selection', this.changed)
+  }
+
+  /**
+   * CET OUTIL POSE-T-IL DE L'ENCRE ? Publique depuis la T7 : c'est exactement
+   * l'ensemble qui atteint le latch `ligneArmee` de main.ts, donc la chaîne
+   * d'Échap la lit pour ne défaire le mode ligne que là où il s'applique — là
+   * où `refletLigne` l'AFFICHE. Une seconde définition de « pose de l'encre »
+   * divergerait au premier correctif appliqué à une seule (leçon n°79).
+   */
+  isBrush(): boolean {
     return this.tool !== 'eraser' && !estOutilSelection(this.tool)
   }
 
@@ -3521,6 +3684,10 @@ export class Tools {
     // panneaux. C'est la répartition que le document mesure sur les captures.
     this.topBrush.classList.toggle('actif', this.isBrush())
     this.topEraser.classList.toggle('actif', kind === 'eraser')
+    // Le MODE LIGNE ne sert qu'aux outils qui posent de l'encre : son bouton
+    // suit donc l'outil, ici, où `this.tool` s'écrit (T7 — cf. `refletLigne`).
+    // Le modèle, lui, n'est pas touché : il vit dans main.ts.
+    this.refletLigne()
     /**
      * LA PASTILLE S/V N'EST PLUS ÉCRITE ICI (constat n°31, garde d'après-diff).
      *

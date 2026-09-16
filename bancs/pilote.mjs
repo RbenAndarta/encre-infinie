@@ -80,6 +80,33 @@ const OUTILS = {
   cutter: { bouton: '#btn-cutter', kind: 'cut' },
 }
 
+/**
+ * L'OUTIL DEMANDÉ EST-IL DÉJÀ CELUI QU'ON A ? (T7)
+ *
+ * ⚠️ C'EST LA LEÇON n°145 REJOUÉE DANS L'AUTRE SENS. Un second tap sur l'outil
+ * ACTIF a désormais un SENS pour la sélection : il la QUITTE (motif Procreate,
+ * `tools.ts`, correctif du constat C.12 de Reda). Un banc qui rappelait
+ * `choisirOutil('selection')` alors que l'outil l'était déjà se retrouvait donc
+ * sous la BROSSE et mesurait ensuite des gestes qui n'ont pas eu lieu — mesuré :
+ * une contre-preuve du banc `selection-sortie` est passée de « TOMBE » à
+ * « PASSE — BANC COMPLAISANT » sur ce seul changement.
+ *
+ * Le helper VÉRIFIE donc l'état ATTEINT au lieu de supposer l'effet d'un clic
+ * (leçon n°83) : si l'état est déjà là, il ne clique pas. La BARRE fait partie
+ * de l'état pour `selection`/`transform`, qui mènent au même `ToolKind` et à
+ * deux écrans (constat n°31) : sans elle, demander « transform » depuis S ne
+ * ferait rien.
+ */
+async function outilDejaAtteint(page, nom, o) {
+  const etatOutil = await page.evaluate(() => ({
+    tool: window.__encre.tools.tool,
+    barre: window.__encre.tools.selBarre,
+  }))
+  if (etatOutil.tool !== o.kind) return false
+  if (o.kind !== 'lasso') return true
+  return etatOutil.barre === (nom === 'transform' ? 'transform' : 'selection')
+}
+
 const visible = (page, sel) =>
   page.evaluate((s) => {
     const el = document.querySelector(s)
@@ -113,7 +140,7 @@ export async function choisirOutil(page, nom) {
     // Refermer : sous une brosse ACTIVE, `#btn-brosse` bascule le popover.
     await page.click('#btn-brosse')
     await page.waitForTimeout(120)
-  } else {
+  } else if (!(await outilDejaAtteint(page, nom, o))) {
     await page.click(o.bouton)
     await page.waitForTimeout(120)
     /**
@@ -122,7 +149,8 @@ export async function choisirOutil(page, nom) {
      * canvas est DÉPENSÉ à le refermer sans dessiner : un banc qui rappelle
      * `choisirOutil` sur l'outil courant mesurait alors un geste qui n'a pas eu
      * lieu (banc:gomme-destructive, 2 faux KO pendant deux jours — bissection du
-     * 04/09). On referme ici ce que le tap vient d'ouvrir.
+     * 04/09). On referme ici ce que le tap vient d'ouvrir — ceinture gardée pour
+     * le cas où l'état lu ci-dessus et l'état réel divergeraient.
      */
     if (await visible(page, '#brosses')) {
       await page.click(o.bouton)
@@ -194,8 +222,21 @@ export async function cliquerBarreSelection(page, id) {
     const c = el === null ? null : el.closest('[data-barre]')
     return c === null ? null : c.dataset.barre
   }, id)
-  if (barre === 'transform') await page.click('#btn-transform')
-  else if (barre === 'plus') await page.click('#btn-sel-plus')
+  /**
+   * ⚠️ ON N'OUVRE LA BARRE DE TRANSFORMATION QUE SI ELLE N'EST PAS DÉJÀ CHOISIE
+   * (T7). Re-taper le bouton de la barre déjà ouverte QUITTE l'outil désormais
+   * (motif Procreate, correctif du constat C.12) : quand `selBarre` vaut déjà
+   * « transform » pendant que `syncSelectionBar` MONTRE « Sélection » — sa
+   * divergence documentée pour V sans sélection —, le clic nu refermait l'outil
+   * et ce helper levait « reste invisible après ouverture », en accusant la
+   * barre. Le helper LIT l'état avant d'agir, comme `choisirOutil` (leçon n°83).
+   * Si le bouton reste invisible malgré la bonne barre, le refus ci-dessous est
+   * le bon verdict : il n'y a rien à ouvrir.
+   */
+  if (barre === 'transform') {
+    const dejaV = await page.evaluate(() => window.__encre.tools.selBarre === 'transform')
+    if (!dejaV) await page.click('#btn-transform')
+  } else if (barre === 'plus') await page.click('#btn-sel-plus')
   else throw new Error(`#${id} est invisible et hors des deux barres (conteneur « ${barre} »)`)
   await page.waitForTimeout(140)
   if (!(await vis())) {

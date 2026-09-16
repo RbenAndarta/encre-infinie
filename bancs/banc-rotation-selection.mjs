@@ -596,8 +596,10 @@ async function planterCadre(page, cdp, navs) {
   if (!dansLaFenetreSure(r)) throw new Error('lasso du décor hors fenêtre sûre')
   const m = await lasso(page, cdp, navs, r)
   if (m.selection !== 1) throw new Error(`décor : ${m.selection} trait(s) sélectionné(s) au lieu de 1`)
-  await page.click('#btn-transform')
-  await page.waitForTimeout(120)
+  // `choisirOutil` et non un clic nu : depuis la T7, re-taper le bouton de la
+  // barre DÉJÀ ouverte QUITTE l'outil (motif Procreate). Le pilote vérifie
+  // l'état atteint avant de cliquer — leçons n°83 et n°145.
+  await choisirOutil(page, 'transform')
   await frame(page, 2)
   const st = await etat(page)
   if (st.selection !== 1) throw new Error('l’outil Transformation a perdu la sélection')
@@ -610,6 +612,27 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: SEMIS, w: W, h: H })
   const navs = []
   page.on('framenavigated', (f) => navs.push(f.url()))
+  /**
+   * REMISE À ZÉRO ENTRE DEUX ANGLES — Échap défait la sélection, PUIS on
+   * RÉAFFIRME l'outil.
+   *
+   * ⚠️ DEPUIS LA T7, UN ÉCHAP SANS SÉLECTION QUITTE L'OUTIL DE SÉLECTION — la
+   * sortie que Reda réclamait (« même avec un Échap on ne peut pas en sortir »,
+   * arbitrage 2.2.3). À la PREMIÈRE itération de chaque balayage, où rien n'est
+   * encore sélectionné, la touche rendait donc la brosse et le lasso suivant
+   * DESSINAIT au lieu de sélectionner : mesuré « 3 traits au lieu de 2 » au
+   * premier angle, puis quatre lassos « hors fenêtre sûre » parce que le trait
+   * parasite gonflait la bbox. C'est la leçon n°145 rejouée — une règle
+   * d'interface a changé sous un banc vert, et le banc accusait le moteur.
+   *
+   * `choisirOutil` vérifie l'état ATTEINT avant de cliquer (leçon n°83) : quand
+   * l'outil est resté, l'appel ne coûte rien et ne peut pas le refermer.
+   */
+  const reinitSelection = async () => {
+    await page.keyboard.press('Escape')
+    await frame(page, 2)
+    await choisirOutil(page, 'selection')
+  }
   try {
     /* ── PRÉMISSE 0 : le décor, et le mode AFFIRMÉ ── */
     const dep = await planter(page, cdp)
@@ -630,8 +653,7 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
     /* ── LE BALAYAGE : même document, même geste RELATIF au trait ── */
     const mesures = new Map()
     for (const a of ANGLES) {
-      await page.keyboard.press('Escape')
-      await frame(page, 2)
+      await reinitSelection()
       const pose = await poser(page, a)
       const b = await bboxTraits(page)
       if (b.trait === null) { mesures.set(a, { pose, fatal: 'aucun trait' }); continue }
@@ -701,8 +723,7 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
       await planter(page, cdp, SEMIS, TRAIT_COURT)
       const rates = []
       for (const a of ANGLES_LARGE) {
-        await page.keyboard.press('Escape')
-        await frame(page, 2)
+        await reinitSelection()
         const pose = await poser(page, a)
         const b = await bboxTraits(page)
         const r = rectAutour(b.trait, MARGE_LARGE)
@@ -750,8 +771,7 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
       const ecarts = []
       const perdus = []
       for (const a of ANGLES_DEUX) {
-        await page.keyboard.press('Escape')
-        await frame(page, 2)
+        await reinitSelection()
         const pose = await poser(page, a)
         const b = await bboxTraits(page)
         // Le lasso entoure l'UNION des deux : le témoin (le dernier posé est le
@@ -813,8 +833,7 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
     // pour ce qu'elle vaut. C'est à 0°, où le chemin marche, qu'un lasso qui
     // rate DOIT rendre 0 pendant que celui qui entoure rend 1.
     for (const a of [0, Q]) {
-      await page.keyboard.press('Escape')
-      await frame(page, 2)
+      await reinitSelection()
       const pose = await poser(page, a)
       const b = await bboxTraits(page)
       const r = rectAutour(b.trait, MARGE, A_COTE[0], A_COTE[1])
@@ -1156,8 +1175,10 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
         c.restaurerPose({ nd: p.nd, x: p.tx, y: p.ty, z: p.tz * k, tx: p.tx, ty: p.ty, tz: p.tz * k })
       }, ZOOM_COUT)
       await frame(page, 4)
-      await page.click('#btn-transform')
-      await page.waitForTimeout(120)
+      // Idem : `cliquerBarreSelection` a pu ouvrir la barre de transformation
+      // juste au-dessus, et un clic nu de plus la refermerait AVEC l'outil
+      // (mesuré : « aucune boîte » — la sélection était partie).
+      await choisirOutil(page, 'transform')
       await frame(page, 2)
 
       const pc0 = await poignees(page)

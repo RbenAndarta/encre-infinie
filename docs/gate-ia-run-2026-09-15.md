@@ -13,6 +13,16 @@ vert de docs/prompts-reprise.md est à jour. »
 
 États : À FAIRE · EN COURS · FAIT (sha) · PARQUÉ (raison).
 
+## Poids du bundle — plafond du run
+
+Règle du dossier (§ 3.1) : chaque budget se relève depuis la référence réellement MESURÉE, avec sa
+raison écrite. Référence = 366,31 ko gzip (MCP clos, 1e991a5). Mesures du run : T1 gomme 366,47 ·
+T2-T6 formes 367,77 (l'option `ferme` du tessellateur — passe de spline cyclique, amorce, disque de
+jonction — pèse ~1,3 ko ; c'est le prix d'une jonction rendue comme un sommet, il n'y a pas de version
+plus courte qui tienne les trois mécanismes). **Plafond du run : 369,80 ko** (référence + 3,5 : les
+tranches UI restantes T7/T8/T9/T10/T11 ajoutent des sorties, des libellés et des cas d'état, ~0,4 ko
+chacune). Chaque tranche note son delta ici ; un dépassement se DIT et se justifie avant le commit.
+
 ## A. Le dessin (moteur) — agents Opus, séquentiels
 
 | # | Item | Source | État |
@@ -28,7 +38,7 @@ vert de docs/prompts-reprise.md est à jour. »
 
 | # | Item | Source | État |
 |---|------|--------|------|
-| T7 | **Outil sélection : sortie et état.** Reproduire : « reste activé quand il ne le faut pas », « cliquer un autre outil pas toujours pris en compte », « Échap ne sort pas », « lasso + mode ligne sélectionne un trait ». Corriger : Échap sans sélection rend la brosse ; l'outil se quitte au bouton ; mode ligne sans effet sur le lasso ; « Sélectionner le contenu » (panneau Calques) allume l'outil Sélection. | C.12, arb 2.2.3, C.9 (capture) | À FAIRE |
+| T7 | **Outil sélection : sortie et état.** Reproduire : « reste activé quand il ne le faut pas », « cliquer un autre outil pas toujours pris en compte », « Échap ne sort pas », « lasso + mode ligne sélectionne un trait ». Corriger : Échap sans sélection rend la brosse ; l'outil se quitte au bouton ; mode ligne sans effet sur le lasso ; « Sélectionner le contenu » (panneau Calques) allume l'outil Sélection. | C.12, arb 2.2.3, C.9 (capture) | FAIT — garde RAS après un tour (verdict d'Échap qui lisait le modèle pendant que le bouton montrait le dérivé, touche `a` gardée par `demanderModeLigne`, pilote gardé, 13 bancs/parcours rejoués avec témoin sur worktree). Fait à porter au pupitre : sous S avec une sélection ET le mode ligne, UN Échap défait la sélection seulement, le SECOND quitte l'outil et le mode ligne se rallume sous la brosse (« un seul Échap fait les deux » ne vaut que sous une brosse). — reproduction d'abord : le mode ligne n'a JAMAIS dessiné sous le lasso (l'indicateur mentait), le changement d'outil était pris même pendant un geste (barre fantôme), « Annuler Échap » absent sans sélection. Cinq correctifs : (A) l'indicateur du mode ligne suit l'outil (grisé sous S) ; (B) Échap sans sélection ni geste quitte l'outil, toast « Sélection fermée » ; (C) second tap sur le bouton d'outil choisi = quitter (sortie tablette) ; (D) verrou de geste sur les six boutons d'outil, toast ; (E) « Sélectionner le contenu » allume S + barre. banc:selection-sortie neuf 12/0/3 (témoin 5/6/3), gestes/rotation/selections-nommees/visee verts, pilote de banc : vérifie l'état atteint avant de cliquer ; gzip 368,04 (+0,27) ; leçons 154-155 |
 | T8 | **État actif > survol** : un bouton allumé reste allumé sous la souris (3 boutons à bascule, surtout thème clair). | arb 2.2.2 (« bouton actif qui le restait ») | À FAIRE |
 | T9 | **Doctrine des réglages inactifs : ATTÉNUÉS (grisés)** — choix par défaut (convention la plus courante) faute de réponse lisible : rangée d'échelle de la gomme visible mais grisée sous la gomme pixel ; bouton mode ligne grisé sous la gomme. Reda peut renverser au pupitre. | arb 2.2.1 (prioritaire) | À FAIRE |
 | T10 | **Texte** : (a) le bloc se pose LÀ OÙ ON CLIQUE avec l'outil T, pas au centre de la vue ; (b) compteurs vivants pendant la frappe + phrase au présent (« Se posera en contours ») ; (c) ⌘ double-tap T n'ouvre plus un bloc au centre sans clic. | C.3, arb 2.4.1 | À FAIRE |

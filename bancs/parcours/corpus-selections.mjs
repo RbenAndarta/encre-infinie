@@ -220,6 +220,17 @@ async function lassoModifApresPose(page, cdp, sommets, modif, { parArete = 3 } =
  * booléens. Il sert de TÉMOIN SAIN aux cas E21-E23.
  */
 async function selectionPolygonale(page, cdp, sommets) {
+  /**
+   * ⚠️ L'OUTIL EST RÉAFFIRMÉ D'ABORD (T7). Depuis le correctif du constat C.12,
+   * un Échap qui n'a plus rien à défaire QUITTE l'outil de sélection — la sortie
+   * que Reda réclamait. Or plusieurs cas de ce fichier enchaînent DEUX Échap
+   * pour remettre à zéro : le premier désarme la composition, le second rendait
+   * la brosse, et `choisirModeSelection` levait « les onglets de mode sont
+   * cachés » en accusant la barre (E23, mesuré). `choisirOutil` vérifie l'état
+   * atteint avant de cliquer, donc l'appel ne coûte rien quand l'outil est resté
+   * et ne peut pas le refermer (leçons n°83 et n°145).
+   */
+  await choisirOutil(page, 'selection')
   await choisirModeSelection(page, 'polygonal')
   for (const [x, y] of sommets) await tap(page, cdp, x, y)
   await page.keyboard.press('Enter')

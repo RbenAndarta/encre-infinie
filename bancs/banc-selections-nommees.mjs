@@ -301,6 +301,26 @@ async function ouvrirPlus(page) {
 
 await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui suit le document', async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
+  /**
+   * REMISE À ZÉRO — le DOUBLE Échap de ce banc, plus la réaffirmation de
+   * l'outil.
+   *
+   * ⚠️ DEPUIS LA T7, LE SECOND ÉCHAP QUITTE L'OUTIL DE SÉLECTION (la sortie que
+   * Reda réclamait, arbitrage 2.2.3) : le premier défait la sélection, le
+   * second n'a plus rien à défaire et rend la pointe. Les lassos qui suivaient
+   * DESSINAIENT alors au lieu de tracer une frontière — mesuré « 0 sommets »
+   * là où le cas en attend plus de 512, puis « Plus ⋯ » injoignable. C'est la
+   * leçon n°145 rejouée : une règle d'interface a changé sous un banc vert.
+   *
+   * `choisirOutil` vérifie l'état ATTEINT avant de cliquer (leçon n°83) :
+   * l'outil resté en place ne peut donc pas être refermé par cet appel.
+   */
+  const reinitSelection = async () => {
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await frame(page, 2)
+    await choisirOutil(page, 'lasso')
+  }
   try {
     /* ══ 1. PRÉMISSE — la persistance est VIVANTE dans cet onglet ══ */
     const ecr = await page.evaluate(() => window.__encre.ecriture())
@@ -488,9 +508,7 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
     // Échap, le cas mesurait la frontière du lasso PRÉCÉDENT et rendait 245
     // sommets — mesuré, pas supposé. La prémisse ci-dessous ferme la question
     // pour de bon : une frontière à zéro AVANT le geste.
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await frame(page, 2)
+    await reinitSelection()
     const avantAnneau = await frontiere(page)
     j.cas(
       'prémisse · la frontière est RETOMBÉE à zéro avant le geste (sans quoi on mesurerait le lasso d’avant)',
@@ -529,9 +547,7 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
      * L'ORACLE est en IDS et pas en sommets : un contour simplifié qui aurait
      * perdu sa forme ne reprendrait pas les mêmes traits, alors qu'un compte de
      * sommets, lui, resterait plausible. */
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await frame(page, 2)
+    await reinitSelection()
     const dense = reechantillonner(ellipseDense(510, 380, 200, 140), PAS_LENT)
     await geste(cdp, dense.pts.map((p) => [p[0], p[1], 0.5]))
     await frame(page, 3)
@@ -1075,9 +1091,7 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
       // moitiés sont mesurées, parce qu'une seule laisserait « refusé » et
       // « a repris l'ancienne sélection » indiscernables (leçon n°96 — une
       // métrique d'union est aveugle à une paire de défauts symétriques).
-      await page.keyboard.press('Escape')
-      await page.keyboard.press('Escape')
-      await frame(page, 2)
+      await reinitSelection()
       const videAvant = await selection(page)
       const priseRefusVide = await page.evaluate((id) => window.__encre.zoneRecharger(id), idRefus)
       j.cas(

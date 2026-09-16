@@ -133,6 +133,17 @@ const ordinaire = (page) =>
 async function cliqueEtLit(page, cdp, x, y) {
   await page.keyboard.press('Escape')
   await frame(page, 3)
+  /**
+   * ⚠️ ET ON RÉAFFIRME L'OUTIL. Depuis la T7, un Échap qui n'a plus rien à
+   * défaire QUITTE l'outil de sélection (la sortie que Reda réclamait,
+   * arbitrage 2.2.3) : la deuxième visée de chaque balayage se faisait donc à la
+   * BROSSE, et le clic posait un point au lieu de désigner — mesuré « sélection
+   * false » puis cinq frontières à −1 px. Leçon n°145, rejouée. `choisirOutil`
+   * vérifie l'état atteint avant de cliquer : l'outil resté ne peut pas être
+   * refermé par cet appel (leçon n°83).
+   */
+  await choisirOutil(page, 'selection')
+  await frame(page, 2)
   const el = await page.evaluate(
     ([a, b]) => {
       const e = document.elementFromPoint(a, b)

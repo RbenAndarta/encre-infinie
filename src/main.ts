@@ -279,7 +279,7 @@ import type {
   TraitVectoriel,
 } from './vectoriel'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
-import { Tools, fermerPopoversAuGeste, onPopoverChange, togglePopover, type ShellHooks, type SelMode } from './tools'
+import { Tools, fermerPopoversAuGeste, onPopoverChange, popoverActif, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
   debutTrace,
@@ -5900,6 +5900,28 @@ function setModeLigne(on: boolean): void {
 }
 
 /**
+ * LA DEMANDE de bascule du mode ligne, REFUS COMPRIS — un seul écrivain pour
+ * ses trois portes : la touche `a`, le bouton de la sidebar et le QuickMenu.
+ *
+ * ⚠️ CORRECTIF DE LA GARDE (T7). Le bouton est GRISÉ sous la Gomme et sous la
+ * Sélection depuis la tranche A, mais la TOUCHE, elle, survivait au grisage :
+ * `a` sous le lasso armait le mode en annonçant « chaque trait est une droite »
+ * pendant que le bouton restait éteint. Un état armé INVISIBLE et une promesse
+ * que l'outil ne tient pas, c'est-à-dire les deux moitiés de la plainte 2.2.3.
+ *
+ * Le refus SE DIT (règle UX de Reda, leçon n°64) : muet, il passerait pour une
+ * touche cassée. Il nomme la condition plutôt que l'interdit, parce que c'est
+ * ce que la main veut savoir. Une seule lecture de booléen par appui.
+ */
+function demanderModeLigne(): void {
+  if (!tools.isBrush()) {
+    toast('Le mode ligne agit sur les brosses')
+    return
+  }
+  setModeLigne(!modeLigne)
+}
+
+/**
  * Les crochets de la coquille, NOMMÉS pour la même raison que `layerOps`
  * (tranche 4.10) : le QuickMenu doit annuler et rétablir par le chemin qui
  * porte DÉJÀ le verrou de geste et son message, jamais par un `history.undo()`
@@ -5955,7 +5977,10 @@ const shellHooks: ShellHooks = {
     // MÊME motif que le verrou juste au-dessus (A8b) : le bouton DEMANDE la
     // bascule, il ne décide pas — l'état vit ici, il est lu au posé de chaque
     // trait, et son reflet revient par `tools.setModeLigne`.
-    onToggleModeLigne: () => setModeLigne(!modeLigne),
+    onToggleModeLigne: () => demanderModeLigne(),
+    // La sortie de l'outil de sélection (T7) : le bouton la DEMANDE, elle vit
+    // ici — un seul écrivain, avec son toast (cf. `sortirOutilSelection`).
+    onSortirSelection: () => sortirOutilSelection(),
 }
 tools.install(() => {
   updateEraserCursor(-100, -100)
@@ -7035,6 +7060,35 @@ function finQuickShape(): void {
  */
 function gestureActive(): boolean {
   return drawing || erasing || lassoActive || cutActive || movingSel || xforming
+}
+
+/**
+ * QUITTER L'OUTIL DE SÉLECTION — UN SEUL ÉCRIVAIN pour ses TROIS portes (T7).
+ *
+ * Reda, arbitrage 2.2.3 : « l'outil sélection, même avec un Échap on ne peut
+ * pas en sortir ; sur tablette je ferai comment ». C'était le dernier mode du
+ * projet sans sortie — la règle UX prise en défaut sur son deuxième membre
+ * (jamais d'état sans indicateur NI sortie). Les trois portes sont Échap en fin
+ * de chaîne, le second tap sur le bouton de la barre ouverte, et « Annuler
+ * Échap » de la barre, qui rejoue la touche : elles doivent rendre le MÊME
+ * état, sans quoi « sortir » voudrait dire trois choses.
+ *
+ * `revenirALaBrosse` et pas un `select` de plus : c'est la porte qui re-pointe
+ * les tables par outil, rappelle `onChange` — donc `clearSelection` — et rend
+ * la brosse que la main attend, en un seul appel (constat n°30).
+ *
+ * LE TOAST EST LA MOITIÉ DU CORRECTIF. Quitter un outil est un acte
+ * STRUCTUREL : sans un mot, un tap qui sort ne se distingue pas d'un tap qui
+ * n'a rien fait (leçon n°64). Il reste COURT — le chunk principal est au
+ * plafond du dossier de gate, et le retour à la pointe se VOIT déjà sur les
+ * deux boutons de la barre haute.
+ *
+ * Déclaration de FONCTION, donc hissée : `shellHooks` est construit plus haut
+ * dans le module et la référence (même motif qu'`ajustGele`, leçon n°11).
+ */
+function sortirOutilSelection(): void {
+  tools.revenirALaBrosse()
+  toast('Sélection fermée')
 }
 
 /**
@@ -12364,6 +12418,26 @@ function selectionnerContenuCalque(id: number): void {
   // de `toutSelectionner` : son `clearSelection` s'exécute dans la même tâche,
   // donc aucune frame ne voit une sélection accrochée à l'ancien calque actif.
   if (stack.activeId !== id) stack.setActive(id)
+  /**
+   * ET L'OUTIL DE SÉLECTION S'ALLUME AVEC ELLE (T7, geste C.9 — Reda : « quand
+   * je fais “sélectionner le contenu” dans un calque, normalement l'outil
+   * sélection s'active ? »). Mesuré avant : non. La sélection existait (2
+   * traits), la barre apparaissait pour ses actions, mais l'outil restait la
+   * brosse — pastille S éteinte, onglets de mode absents, et le geste suivant
+   * sur le canvas DESSINAIT par-dessus ce qu'on venait de choisir. Une sélection
+   * vivante sous un outil qui ne sait pas en parler est un état sans indicateur.
+   *
+   * AVANT `toutSelectionner` et non après : le changement d'outil n'efface rien
+   * ici (`onChange` ne vide que si le nouvel outil n'en est pas un de sélection),
+   * et `toutSelectionner` termine par le `syncSelectionBar` qui voit alors
+   * l'outil DÉFINITIF — une seule passe de barre, aucun état intermédiaire
+   * affiché.
+   *
+   * Les deux refus au-dessus gardent leur `return` : un calque verrouillé ou
+   * masqué ne doit surtout pas ouvrir un outil pour une sélection qui n'aura
+   * pas lieu.
+   */
+  tools.ouvrirSelection()
   toutSelectionner()
 }
 
@@ -24652,7 +24726,9 @@ window.addEventListener('keydown', (e) => {
    * Minuscule seulement, comme `k` : `A` (⇧ tenu) ne bascule rien — et sous ⇧
    * le trait est déjà une ligne sans armer quoi que ce soit.
    */
-  if (e.key === 'a' && !e.repeat) setModeLigne(!modeLigne)
+  // `demanderModeLigne` et pas `setModeLigne` : la touche porte la MÊME garde
+  // d'applicabilité que le bouton (T7), sinon elle armerait un mode invisible.
+  if (e.key === 'a' && !e.repeat) demanderModeLigne()
   /**
    * `⇧R` : REDRESSER le canevas (T24) — le jumeau clavier de la pastille, même
    * chemin, même message. `r` seul reste LIBRE pour la rotation à la souris
@@ -25003,6 +25079,54 @@ window.addEventListener('keydown', (e) => {
       return
     }
     /**
+     * ÉCHAP QUITTE L'OUTIL DE SÉLECTION — quand il n'a plus RIEN d'autre à
+     * défaire (C.12 · arbitrage 2.2.3 : « même avec un Échap on ne peut pas en
+     * sortir »). Mesuré avant ce correctif : trois Échap de suite laissaient
+     * `tools.tool === 'lasso'`, la pastille S allumée et la barre à l'écran.
+     *
+     * ⚠️ LA CONDITION SE LIT ICI, EN TÊTE DE LA FIN DE CHAÎNE, et surtout pas en
+     * bas : les huit lignes qui suivent ÉTEIGNENT justement ce qu'elles
+     * consomment (`lassoActive`, `cutActive`, le booléen armé, le mode ligne, la
+     * sélection, les popovers, la pipette, la loupe). Les relire après coup
+     * ferait dire « la touche n'avait rien à faire » à une touche qui vient d'en
+     * faire une — et un seul Échap ferait DEUX choses, ce que toute cette chaîne
+     * évite par ses `return`.
+     *
+     * ⚠️ LE MODE LIGNE N'EST PLUS DANS CE VERDICT, et c'est un correctif de la
+     * garde. Le terme `!modeLigne` lisait le MODÈLE pendant que le bouton, lui,
+     * montre le DÉRIVÉ depuis la tranche A (`ligneVoulue && isBrush()`, donc
+     * éteint et grisé sous la Sélection). Mode allumé sous une brosse puis un
+     * tap sur S : Échap annonçait « Mode ligne quitté » pour un bouton déjà
+     * éteint ET refusait de sortir de l'outil — il en fallait un second, c'est
+     * la plainte C.12 recréée par l'interaction des deux correctifs. Le mode ne
+     * se défait donc plus que LÀ OÙ IL S'APPLIQUE (son bloc ci-dessous), et
+     * sous la Sélection il n'a rien à consommer : un seul Échap sort.
+     *
+     * Sous une BROSSE, rien ne change : `tools.tool === 'lasso'` est faux, le
+     * verdict reste faux, et le mode se désarme comme avant. Le mode survit à la
+     * sortie et se rallume avec la brosse — c'est la propriété de la tranche A.
+     *
+     * `gestureActive()` est là par sûreté et non par nécessité — les gestes de
+     * l'outil sortent tous par `return` plus haut —, mais un septième drapeau
+     * ajouté un jour hériterait de la garde sans la redemander (leçon n°49).
+     * Coût : huit lectures de booléen et une boucle de onze classes, sur une
+     * TOUCHE. Rien par frame, rien par `pointermove`.
+     *
+     * ⚠️ `=== 'lasso'` ET PAS `estOutilSelection`, qui couvrirait aussi les
+     * Ciseaux et la Lame : ce constat porte sur l'outil S, et leur donner une
+     * sortie au clavier serait un second sujet dans le même diff. Ils restent
+     * sans sortie par Échap — dette NOMMÉE, pas oubliée.
+     */
+    const sortieOutilSel =
+      tools.tool === 'lasso' &&
+      !gestureActive() &&
+      !hasSelection() &&
+      chemin === null &&
+      selBool === null &&
+      !pipetteArmed &&
+      !loupeVisible &&
+      !popoverActif()
+    /**
      * LE TRACÉ DE LASSO S'ANNULE ICI (T5) — c'était le seul geste de SÉLECTION
      * dont Échap ne faisait rien : la touche vidait la sélection, le tracé
      * continuait sous la pointe, et le relâché sélectionnait quand même. Mesuré
@@ -25059,11 +25183,21 @@ window.addEventListener('keydown', (e) => {
      * juste au-dessus, `pipetteArmed` juste en dessous) : on désarme, on ne
      * consomme pas la touche.
      *
-     * Conséquence assumée, à porter au gate : mode allumé, un Échap éteint le
-     * mode EN MÊME TEMPS qu'il désélectionne et referme les popovers. Le toast
-     * de `setModeLigne` et l'extinction du bouton le disent tous les deux.
+     * Conséquence assumée, à porter au gate : sous une BROSSE, mode allumé, un
+     * Échap éteint le mode EN MÊME TEMPS qu'il désélectionne et referme les
+     * popovers. Le toast de `setModeLigne` et l'extinction du bouton le disent
+     * tous les deux.
+     *
+     * ⚠️ `tools.isBrush()` EST LA MOITIÉ DU CORRECTIF DE LA GARDE. Le mode ne se
+     * défait que LÀ OÙ IL S'APPLIQUE, c'est-à-dire là où le bouton l'AFFICHE
+     * (tranche A : le reflet vaut `ligneVoulue && isBrush()`). Sans ce terme,
+     * mode allumé sous une brosse puis un tap sur S, Échap annonçait « Mode
+     * ligne quitté » pour un bouton déjà éteint, et volait au passage la sortie
+     * de l'outil — un seul écrivain du verdict, une seule vérité affichée.
+     * C'est `isBrush()` et non une copie de sa règle : deux définitions de
+     * « pose de l'encre » divergeraient au premier correctif (leçon n°79).
      */
-    if (modeLigne) setModeLigne(false)
+    if (modeLigne && tools.isBrush()) setModeLigne(false)
     /**
      * ET C'EST ELLE QUI ÉTEINT LES GESTES — six d'un coup, sans qu'aucun soit
      * nommé ici. La liste est écrite parce qu'elle s'est déjà fait lire de
@@ -25092,6 +25226,11 @@ window.addEventListener('keydown', (e) => {
     // Et la loupe née d'un simple `⌥` tenu, qui n'arme pas la pipette : elle
     // s'éteint par la même touche que tout le reste.
     else finLoupe()
+    // EN DERNIER, et c'est sa place : la touche n'avait rien d'autre à défaire
+    // (le verdict est pris en tête de bloc, cf. `sortieOutilSel`). C'est la
+    // sortie de l'outil de sélection, la seule chose que cette chaîne n'offrait
+    // pas — règle UX de Reda, jamais d'état sans sortie.
+    if (sortieOutilSel) sortirOutilSelection()
   }
 })
 
