@@ -1,5 +1,21 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-17 — REPRISE (SUITE) : LA GOMME NE SE CRISTALLISE PLUS (641e316) ; LE PROCHAIN PAS RESTE LE RETOUR DE REDA SUR LE PUPITRE
+>
+> Après le correctif « refus par croisement » (dbb8681), Reda a retesté sa gomme sur un tag : « à
+> l'horizontale ça marche, à la verticale non ». Diagnostic (5 captures + bilan `window.__encre.gomme()`
+> collé) : ce n'était PAS l'effacement, c'était QuickShape. Un geste de gomme droit et un peu tenu se
+> faisait cristalliser en « Ligne » (toast « Ligne — Échap pour annuler » sur sa capture) ; l'effacement
+> suivait la forme redressée au lieu du geste, et le réflexe Échap (que le toast propose) annulait tout.
+> Ses va-et-vient horizontaux rapides ne cristallisaient jamais → effaçaient. Le mode ligne excluait DÉJÀ
+> la gomme (`ligneArmee = !liveIsErase && …`) mais le déclencheur QuickShape non — un oubli. Correctif :
+> `!liveIsErase` ajouté au déclencheur QuickShape (main.ts ~21347), commit 641e316. banc-quickshape cas 9
+> (gomme tenue ne cristallise pas : verrou true + toast « Ligne » sur HEAD → verrou false + toast masqué
+> après) + cas 10 (le pinceau cristallise TOUJOURS, contrôle) ; garde RAS ; leçon 159 ; gzip 368,82. À
+> rejouer par Reda : recharge FORCÉE (⌘⇧R), tag tracé vite, gomme dessus dans tous les sens — plus jamais
+> de « Ligne » sur la gomme, elle suit toujours la main. Repros : scratchpad/repro-qs-gomme.mjs,
+> repro-qs-edition.mjs. Si un cas résiste, le regarder en direct par le pont (lien via `encre_pont_lien`).
+>
 > # 🟢 2026-09-16 (après-midi) — REPRISE : GOMME PIXEL CORRIGÉE UNE SECONDE FOIS (dbb8681), LE PROCHAIN PAS RESTE LE RETOUR DE REDA SUR LE PUPITRE
 >
 > Reda est revenu (« on reprends ») avec 5 captures : la gomme pixel sur un tag en zigzag, l'aperçu creuse
