@@ -200,6 +200,31 @@ function entailleLigne(g, y) {
   return best
 }
 
+/**
+ * LA LARGEUR DE L'ENTAILLE QUI CONTIENT LA COLONNE `x`, sur la ligne `y`, en px.
+ * **`0` = il y a de l'encre EN `x`** — donc rien n'est ouvert là ; `-1` = la
+ * colonne est hors de la fenêtre relevée, et l'instrument le DIT au lieu de
+ * rendre un 0 qu'on lirait comme un trait continu.
+ *
+ * ⚠️ POURQUOI ELLE EXISTE À CÔTÉ DE `entailleLigne`, QUI SEMBLE Y RÉPONDRE.
+ * `entailleLigne` rend la PLUS LONGUE plage de papier de la ligne. Sur un geste
+ * qui croise le même trait DEUX fois, un croisement ouvert et l'autre refermé,
+ * elle rend la largeur de l'OUVERT : le croisement refermé — le défaut qu'on
+ * traque — lui est rigoureusement invisible. Ici on demande l'entaille D'UN
+ * croisement, nommé par son abscisse.
+ */
+function entailleA(g, y, x) {
+  const l = g.out[y - g.fen[1]]
+  const i = x - g.fen[0]
+  if (l === undefined || l[i] === undefined) return -1
+  if (l[i] === 1) return 0
+  let a = i
+  let b = i
+  while (a - 1 >= 0 && l[a - 1] === 0) a--
+  while (b + 1 < l.length && l[b + 1] === 0) b++
+  return b - a + 1
+}
+
 /** L'ÉPAISSEUR du trait dans la colonne `x` — la plus longue plage AVEC encre. */
 function epaisseurColonne(g, x) {
   const i = x - g.fen[0]
@@ -1016,6 +1041,178 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
         'materialisee true, aucun refus, une coupe, aucune bande',
         `x ${xAveugle} · ${JSON.stringify(bS)} · bandes ${dS.bandes} · bakés ${dS.bakes}`,
         bS.materialisee === true && bS.refus === null && bS.coupes === 1 && dS.bandes === 0,
+      )
+    }
+    /* ══ 5bis-U. LE MÊME TRAIT CROISÉ DEUX FOIS (constat de Reda, 16/09) ══ */
+    {
+      /**
+       * ⚠️ CE QUE CE CAS ATTRAPE — LE REFUS SE DÉCIDAIT PAR TRAIT.
+       *
+       * Le refus de la leçon n°150 se lisait `!mord && axeRencontrePoly(…)` : il
+       * ne tombait donc QUE si le trait n'avait AUCUN point sous la bande. Un
+       * trait qui en avait UN (croisement « voyant ») était mordu, le plan
+       * passait — et ses AUTRES croisements, tombés entre deux points, n'étaient
+       * vus ni par T1 (qui n'interroge le polygone qu'aux POINTS) ni par T2 (qui
+       * ne bissecte qu'entre un point PRIS et un point LIBRE) : rien ne les
+       * découpait, et comme `plan.refus` restait nul, la bande de profondeur
+       * n'était pas posée non plus. Ces croisements-là SE REFERMAIENT au
+       * relâché. L'aveuglement est une propriété du CROISEMENT ; le refus se
+       * décidait à la maille du TRAIT.
+       *
+       * MESURÉ SUR LE BUILD D'AVANT (7e85123) — et c'est bien le geste de Reda,
+       * qui gomme un tag en ZIGZAG, donc croise plusieurs fois le même trait :
+       * balayage d'un pas entier avec un U de 12 px croisant deux fois un trait
+       * à 12 subdivisions (pas médian 46,67 px), **six positions sur huit**
+       * passaient en DÉCOUPE en laissant un croisement à 0 px d'entaille ; les
+       * deux autres (les deux croisements aveugles) refusaient et gardaient les
+       * deux entailles. C'est exactement ce que Reda décrit : « l'aperçu creuse
+       * toutes les entailles, au relâché presque tout se referme ».
+       *
+       * ⚠️ POURQUOI `entailleA` ET PAS `entailleLigne` : cf. le doc-comment de
+       * `entailleA` — la plus longue plage de la ligne est celle du croisement
+       * OUVERT, et elle masque précisément le croisement refermé qu'on traque.
+       */
+      const YT = 420
+      const X0 = 700
+      /** 12 subdivisions sur 560 px, soit le pas LARGE du 5bis (~47 px) — et son
+       * plancher de points pour `couleur`, qui ignore les traits de moins de
+       * 30 flottants. */
+      const SUBDIV = 12
+      /**
+       * L'ÉCART ENTRE LES DEUX PASSAGES, en px — **117**, soit ~2,5 pas. Le
+       * demi-pas de reste met les deux croisements en PHASES OPPOSÉES le long du
+       * pas balayé : c'est la condition pour que l'un soit voyant pendant que
+       * l'autre est aveugle, qui est le cas que le défaut exige.
+       */
+      const ECART = 117
+      /** Un PAS entier en huit positions — même balayage que le 5bis, et pour la
+       * même raison : la grille qui décide est celle de `bakeRadius`, décalée par
+       * le lissage `streamline`, donc on ne la calcule pas, on la balaie. */
+      const BALAYAGE = [0, 6, 12, 18, 24, 30, 36, 42]
+      const relevesU = []
+      let pasU = null
+      for (const d of BALAYAGE) {
+        await recharger(page, { query: SEMIS })
+        await choisirOutil(page, 'pinceau')
+        await reglerTaille(page, TAILLE)
+        await verrouEpaisseur(page, false)
+        await tracer(page, cdp, 420, YT, 980, YT, SUBDIV)
+        if (pasU === null) pasU = await pasDuTrait(page)
+        const hexU = await couleur(page)
+        const x1 = X0 + d
+        const x2 = x1 + ECART
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, GOMME_FINE)
+        // LE U : descente en x1, traversée SOUS le trait, remontée en x2. Les
+        // `slice(1)` ne doublent pas les sommets — un point répété est un
+        // segment de longueur nulle, que `normaleEn` traite en rebroussement.
+        const u = [
+          ...segment(x1, YT - 90, x1, YT + 90, 20, 0.9),
+          ...segment(x1, YT + 90, x2, YT + 90, 12, 0.9).slice(1),
+          ...segment(x2, YT + 90, x2, YT - 90, 20, 0.9).slice(1),
+        ]
+        const gObs = await obstacle(page, u)
+        if (gObs !== null) throw new Error(`la gomme ne va pas au canvas : ${gObs}`)
+        await geste(cdp, u, { type: 'pen' })
+        await reposer(page, 700)
+        const bU = await bilan(page)
+        const dU = await doc(page)
+        const grU = await grille(page, hexU, [x1 - 40, YT - 30, x2 + 40, YT + 30])
+        relevesU.push({
+          d,
+          x1,
+          x2,
+          e1: entailleA(grU, YT, x1),
+          e2: entailleA(grU, YT, x2),
+          materialisee: bU.materialisee,
+          refus: bU.refus,
+          mordus: bU.mordus,
+          coupes: bU.coupes,
+          bandes: dU.bandes,
+        })
+      }
+      const refuseesU = relevesU.filter((r) => r.refus === 'bande plus fine que le pas du trait')
+      const decoupeesU = relevesU.filter((r) => r.materialisee === true)
+      const refermesU = relevesU.filter((r) => r.e1 < GOMME_FINE - ENTAILLE_ECART || r.e2 < GOMME_FINE - ENTAILLE_ECART)
+      const detailU = relevesU
+        .map((r) => `+${r.d}:{${r.materialisee ? 'coupe' : 'bande'} e1 ${r.e1} e2 ${r.e2} m${r.mordus} b${r.bandes}}`)
+        .join(' ')
+
+      j.cas(
+        'prémisse · le trait croisé deux fois est bien échantillonné plus lâche que la gomme',
+        `pas médian > ${GOMME_FINE} px (sinon le U n’exerce aucun croisement aveugle)`,
+        `${pasU.n} points · pas médian ${pasU.median} px · gomme ${GOMME_FINE} px · écart entre passages ${ECART} px`,
+        pasU.median > GOMME_FINE,
+      )
+      // ⚠️ LA PRÉMISSE QUI REND LE CAS FALSIFIABLE. Elle ne peut PAS être « le
+      // balayage trouve une position découpée et une position refusée » : c'est
+      // vrai sur le build d'avant et FAUX sur le correctif, qui refuse dès qu'UN
+      // croisement est aveugle — une prémisse verte avant et rouge après testerait
+      // le défaut, pas la règle. Ce qu'on exige ici, c'est que la bande MORDE le
+      // trait aux huit positions : sans morsure, le balayage ne mesurerait rien.
+      // La polarité (« le refus n'est pas un veto ») est le dernier cas du bloc.
+      j.cas(
+        'prémisse · aux huit positions, la bande mord bien le trait — le balayage exerce quelque chose',
+        'mordus ≥ 1 aux huit positions du pas',
+        detailU,
+        relevesU.every((r) => r.mordus >= 1),
+      )
+      // ⚠️ LE CAS DE REDA DU 16/09, AU PIXEL. C'est celui-ci qui rougit sur le
+      // build d'avant : six positions sur huit y laissent un croisement à 0 px.
+      j.cas(
+        'LE CONSTAT DE REDA (16/09) · les DEUX croisements gardent leur entaille au relâché',
+        `une entaille d’au moins ${GOMME_FINE - ENTAILLE_ECART} px aux DEUX abscisses, aux huit positions`,
+        `${refermesU.length} position(s) sur ${relevesU.length} avec un croisement refermé · ${detailU}`,
+        relevesU.length === BALAYAGE.length &&
+          relevesU.every((r) => r.e1 >= GOMME_FINE - ENTAILLE_ECART && r.e2 >= GOMME_FINE - ENTAILLE_ECART),
+      )
+      j.cas(
+        'la règle · une position refusée garde SA bande, une position découpée n’en laisse aucune',
+        'refusée → materialisee false, mordus ≥ 1, une bande au document ; découpée → une coupe, aucune bande',
+        `refusées ${refuseesU.length} · découpées ${decoupeesU.length} · ${detailU}`,
+        refuseesU.every((r) => r.materialisee === false && r.mordus >= 1 && r.bandes === 1) &&
+          decoupeesU.every((r) => r.coupes === 1 && r.bandes === 0) &&
+          refuseesU.length + decoupeesU.length === relevesU.length,
+      )
+
+      // ── LA POLARITÉ : le MÊME U, la MÊME gomme, sur un trait échantillonné
+      //    SERRÉ — et là, les deux croisements se DÉCOUPENT. Sans ce cas, un
+      //    correctif qui refuserait TOUT rendrait le constat de Reda vert pour
+      //    rien : le refus est une borne, jamais un veto.
+      await recharger(page, { query: SEMIS })
+      await choisirOutil(page, 'pinceau')
+      await reglerTaille(page, TAILLE)
+      await verrouEpaisseur(page, false)
+      await tracer(page, cdp, 420, YT, 980, YT, 220)
+      const pasSerreU = await pasDuTrait(page)
+      const hexS = await couleur(page)
+      const xs1 = X0
+      const xs2 = xs1 + ECART
+      await choisirOutil(page, 'gomme')
+      await reglerTaille(page, GOMME_FINE)
+      const uS = [
+        ...segment(xs1, YT - 90, xs1, YT + 90, 20, 0.9),
+        ...segment(xs1, YT + 90, xs2, YT + 90, 12, 0.9).slice(1),
+        ...segment(xs2, YT + 90, xs2, YT - 90, 20, 0.9).slice(1),
+      ]
+      const gObsS = await obstacle(page, uS)
+      if (gObsS !== null) throw new Error(`la gomme ne va pas au canvas : ${gObsS}`)
+      await geste(cdp, uS, { type: 'pen' })
+      await reposer(page, 700)
+      const bS2 = await bilan(page)
+      const dS2 = await doc(page)
+      const grS = await grille(page, hexS, [xs1 - 40, YT - 30, xs2 + 40, YT + 30])
+      j.cas(
+        'la POLARITÉ · le MÊME U sur un trait échantillonné SERRÉ découpe les DEUX croisements',
+        `pas médian < ${GOMME_FINE} px, materialisee true, aucun refus, une coupe, aucune bande, deux entailles ouvertes`,
+        `pas ${pasSerreU.median} px · ${JSON.stringify(bS2)} · bandes ${dS2.bandes} · e1 ${entailleA(grS, YT, xs1)} · e2 ${entailleA(grS, YT, xs2)}`,
+        pasSerreU.median < GOMME_FINE &&
+          bS2.materialisee === true &&
+          bS2.refus === null &&
+          bS2.coupes === 1 &&
+          dS2.bandes === 0 &&
+          entailleA(grS, YT, xs1) >= GOMME_FINE - ENTAILLE_ECART &&
+          entailleA(grS, YT, xs2) >= GOMME_FINE - ENTAILLE_ECART,
       )
     }
     /* ══ 5ter. LA MORSURE PARTIELLE — la gomme longe le BORD sans traverser ══ */

@@ -375,23 +375,35 @@ export function sectionsTransverses(baked: Float32Array, poly: number[]): Sectio
 }
 
 /**
- * L'AXE DU TRACÉ RENCONTRE-T-IL LE POLYGONE ? — la question que T1 ne pose pas.
+ * UN CROISEMENT QUE LES SECTIONS NE VOIENT PAS — le RIDER de la leçon n°150.
  *
  * ⚠️ POURQUOI ELLE EXISTE À CÔTÉ DE `sectionsTransverses`, QUI SEMBLE Y RÉPONDRE.
  * T1 n'interroge le polygone qu'AUX POINTS du tracé baké. Un polygone plus
  * étroit que le PAS D'ÉCHANTILLONNAGE du trait passe donc ENTRE deux points :
- * toutes les sections sont vides, et la géométrie répond « non mordu » sur une
- * bande qui traverse pourtant le trait de part en part.
+ * les deux sections du segment sont vides, et la géométrie répond « non mordu »
+ * sur une bande qui traverse pourtant le trait de part en part. T2
+ * (`rubansDepuisSections`) ne le rattrape pas : il ne BISSECTE qu'entre un point
+ * PRIS et un point LIBRE, donc un segment dont les deux bouts sont libres reste
+ * entièrement libre pour lui. Un tel croisement n'existe pour AUCUN des deux.
  *
- * MESURÉ (constat de Reda du 2026-09-14, reproduit au navigateur) : un trait de
- * 16 px échantillonné tous les 20 px, une gomme de 8 px en travers — l'aperçu
- * creuse une entaille de 10 px, `mordus` rend 0, et comme rien n'est mordu rien
- * n'est refusé non plus, donc la bande n'est pas posée : **le geste est un
- * non-événement**, l'entaille se referme au relâché (encre de la fenêtre
- * 18 876 px avant, 18 876 px après). Le MÊME trait et la MÊME gomme, sur un
- * tracé échantillonné tous les 2,6 px, se découpent normalement — c'est le pas
- * qui décide, pas la largeur. Seuil relevé en balayage sur un pas de 20 px :
- * gomme 14 → `mordus` 0, gomme 16 → `mordus` 1.
+ * ⚠️ ET C'EST UNE PROPRIÉTÉ DU CROISEMENT, PAS DU TRAIT — c'est la correction du
+ * 2026-09-16. La première version de ce garde (`axeRencontrePoly`) posait la
+ * question sur le trait ENTIER, et son appelant ne l'interrogeait que si AUCUN
+ * point n'était pris : un trait mordu quelque part passait, avec ses autres
+ * croisements aveugles non découpés et aucune bande posée pour les tenir.
+ * MESURÉ (constat de Reda du 2026-09-16, geste en U croisant deux fois le même
+ * trait, balayage d'un pas entier, gomme 12 px sur un pas de 46,67 px) : SIX
+ * positions sur huit passaient en découpe en laissant un croisement à 0 px
+ * d'entaille — « l'aperçu creuse toutes les entailles, au relâché presque tout
+ * se referme ». On répond donc segment par segment.
+ *
+ * MESURE FONDATRICE (constat du 2026-09-14) : un trait de 16 px échantillonné
+ * tous les 20 px, une gomme de 8 px en travers — l'aperçu creuse une entaille de
+ * 10 px, `mordus` rend 0, et comme rien n'est mordu rien n'est refusé non plus,
+ * donc la bande n'est pas posée : **le geste est un non-événement**, l'entaille
+ * se referme au relâché (encre de la fenêtre 18 876 px avant, 18 876 px après).
+ * Le MÊME trait et la MÊME gomme, sur un tracé échantillonné tous les 2,6 px, se
+ * découpent normalement — c'est le pas qui décide, pas la largeur.
  *
  * ⚠️ ET LA GRILLE QUI DÉCIDE N'EST PAS CELLE DES POINTS STOCKÉS : `bakeRadius`
  * repasse par `getStrokePoints`, dont le lissage `streamline` RETARDE chaque
@@ -400,42 +412,60 @@ export function sectionsTransverses(baked: Float32Array, poly: number[]): Sectio
  * depuis `s.points` viserait donc à côté — deux versions du cas de banc s'y sont
  * fait prendre avant que celui-ci ne BALAIE un pas entier au lieu de le calculer.
  *
- * ICI la question porte sur le SEGMENT ENTIER et non sur ses bornes :
- * `segPolyCrossings` rend le nombre de fois où l'axe croise le contour, et un
- * seul croisement suffit. Le test du premier point (`pointInPoly`) est une
- * CEINTURE, pas une couverture : un premier point sous le polygone est déjà vu
- * par T1 (classement par le milieu du sous-intervalle, rayon nul compris), donc
- * `mord` est vrai et cette fonction n'est même pas appelée. Il est gardé pour
- * que la fonction reste vraie SEULE, sans dépendre de qui l'appelle avant.
- *
- * ⚠️ ELLE ÉCRASE LES TAMPONS DE MODULE `segTs`/`segJs` de `segPolyCrossings`,
- * comme tout appelant de celui-ci : ne jamais l'interposer entre un
- * `segPolyCrossings` et la lecture de ses tampons — ça casserait en silence.
- * Aujourd'hui elle ne tourne que quand `sections` n'est plus lu.
+ * ⚠️ `sections` DOIT ÊTRE le résultat de `sectionsTransverses(baked, poly)` avec
+ * CES DEUX MÊMES arguments — rien au typecheck ne le garantit (deux tableaux de
+ * repères différents sont indistinguables, classe n°1 du protocole), l'appelant
+ * unique les passe littéralement, et la garde de longueur ci-dessous attrape au
+ * moins la désynchronisation grossière. Son contrat est l'ALIGNEMENT PAR INDEX :
+ * un élément par point, vide quand le point est libre.
+ * Un point DEDANS a toujours une section non vide — `[0, 0]` à rayon nul, un
+ * intervalle sinon (le sous-intervalle qui contient le centre est entièrement
+ * dedans, donc son milieu classe dedans) — d'où l'absence, ici, du
+ * `pointInPoly(baked[0])` que portait `axeRencontrePoly` : il serait redondant.
  *
  * ⚠️ CONDITION SUFFISANTE DE MORSURE, PAS NÉCESSAIRE — et c'est exactement ce
  * qu'on lui demande : elle sert à REFUSER un geste, jamais à en découper un. Un
  * polygone qui effleure le BORD d'un trait épais sans atteindre son axe rend
  * faux ici ; ce cas-là, T1 le voit dès qu'un point du trait tombe dessous, et la
  * mesure montre qu'il se découpe au pixel (épaisseur 54 → 29 px à l'aperçu comme
- * au relâché, sur huit colonnes, écart 0). RÉSERVE ÉCRITE PARCE QU'ELLE N'EST
- * PAS COUVERTE : un polygone entièrement HORS AXE **et** plus court que le pas
- * reste invisible aux deux tests.
+ * au relâché, sur huit colonnes, écart 0). DEUX RÉSERVES ÉCRITES PARCE QU'ELLES
+ * NE SONT PAS COUVERTES : (a) un polygone entièrement HORS AXE **et** plus court
+ * que le pas reste invisible aux deux tests ; (b) un segment dont les DEUX
+ * points sont PRIS mais dont l'axe SORT et RENTRE entre eux (bande plus fine que
+ * le pas ET courbée entre deux points) est traité par T2 comme entièrement
+ * pris — un plus-manger possible, borné à un pas, que ce garde ne voit pas.
  *
  * `baked` et `poly` dans le MÊME repère local, comme T1 (classe n°1 de la
  * checklist du protocole : deux tableaux de repères différents sont
  * indistinguables au typecheck).
  *
+ * ⚠️ ELLE ÉCRASE LES TAMPONS DE MODULE `segTs`/`segJs` de `segPolyCrossings`,
+ * comme tout appelant de celui-ci : ne jamais l'interposer entre un
+ * `segPolyCrossings` et la lecture de ses tampons — ça casserait en silence.
+ * Aujourd'hui elle ne tourne qu'après la lecture complète de `sections` — et
+ * AVANT `rubansDepuisSections`, sur tous les candidats (l'ancienne ne tournait
+ * que sur les non-mordus) : c'est sûr parce que `sectionSegmentAu` relance son
+ * propre `segPolyCrossings` avant de lire les tampons — aucune lecture différée
+ * n'existe en aval (garde du 2026-09-16).
+ *
  * La BBOX du polygone écarte d'abord les segments qui ne peuvent rien croiser.
  * Sans elle, un long tracé sous une petite bande paierait `segPolyCrossings`
- * pour chacun de ses segments — et cette fonction se paie précisément sur les
- * candidats que T1 a déclarés NON mordus, c'est-à-dire, en zone dense, sur
- * presque tous.
+ * pour chacun de ses segments — et cette fonction se paie sur TOUS les candidats
+ * de la gomme, plus seulement sur ceux que T1 a déclarés non mordus.
  */
-export function axeRencontrePoly(baked: Float32Array, poly: number[]): boolean {
+export function croisementAveugle(
+  baked: Float32Array,
+  sections: SectionTransverse[],
+  poly: number[],
+): boolean {
   const n = baked.length / 3
   if (n < 1 || poly.length < 6) return false
-  if (pointInPoly(baked[0]!, baked[1]!, poly)) return true
+  // L'INVARIANT D'ALIGNEMENT, VÉRIFIÉ et pas supposé : un `sections` d'une autre
+  // longueur que `baked` ne vient pas de `sectionsTransverses(baked, …)`. On
+  // répond « aveugle » — la bande est gardée, l'aperçu est rendu au pixel —
+  // plutôt que de lever un TypeError dans `endStroke` et de perdre le geste en
+  // silence : le refus est le côté sûr (remarque de la garde, 2026-09-16).
+  if (sections.length !== n) return true
   let px0 = Infinity
   let py0 = Infinity
   let px1 = -Infinity
@@ -454,6 +484,10 @@ export function axeRencontrePoly(baked: Float32Array, poly: number[]): boolean {
     const bx = baked[i * 3]!
     const by = baked[i * 3 + 1]!
     if (
+      // LES DEUX BOUTS LIBRES : c'est la seule configuration que ni T1 ni T2 ne
+      // couvrent. Un segment dont un bout est pris est déjà bissecté par T2.
+      sections[i - 1]!.length === 0 &&
+      sections[i]!.length === 0 &&
       Math.max(ax, bx) >= px0 &&
       Math.min(ax, bx) <= px1 &&
       Math.max(ay, by) >= py0 &&

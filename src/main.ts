@@ -71,9 +71,9 @@ import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homograph
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
-  axeRencontrePoly,
   bandeSelfTest,
   contourDeBande,
+  croisementAveugle,
   largeurHorsEmbouts,
   planFaisable,
   pointInPoly,
@@ -7971,7 +7971,7 @@ const GOMME_BUDGET_TRAITS = 64
  * | `symétrie` | un guide est actif — la bande sait creuser le miroir, pas la découpe |
  * | `épaisseur verrouillée` | la largeur vue n'est pas celle de la géométrie |
  * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
- * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points : T1 ne la voit pas |
+ * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points d'un trait, où que ce soit sur le trait |
  * | `budget (N > 64)` | trop de traits pour un seul relâché |
  * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
  * | `bande dégénérée` | garde d'entrée : contour à moins de 3 sommets |
@@ -8072,7 +8072,9 @@ interface PlanGomme {
  *   embouts ronds là où la bande laissait des bords droits ;
  * - **une bande PLUS FINE QUE LE PAS du trait** : T1 n'interroge le polygone
  *   qu'aux points du tracé, la bande passe entre deux d'entre eux, et sans ce
- *   refus le geste était un non-événement (constat de Reda, 2026-09-14) ;
+ *   refus le geste était un non-événement (constat de Reda, 2026-09-14). Le
+ *   refus se décide PAR CROISEMENT et non par trait — un trait mordu ailleurs
+ *   laissait ses autres croisements se refermer (2026-09-16) ;
  * - **le BUDGET** dépassé.
  *
  * Dans TOUS ces cas on garde la BANDE, c'est-à-dire le comportement d'avant
@@ -8208,10 +8210,11 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
      *
      * `sectionsTransverses` n'interroge le contour qu'AUX POINTS du trait. Une
      * bande plus étroite que le PAS d'échantillonnage passe donc entre deux
-     * d'entre eux : toutes les sections sont vides, `mord` reste faux, le trait
-     * est sauté — et comme aucun trait n'a été mordu, aucun refus ne tombe et la
-     * bande n'est pas posée non plus. Le relâché est alors un NON-ÉVÉNEMENT :
-     * l'aperçu montrait une entaille nette, elle se referme.
+     * d'entre eux : les deux sections du segment sont vides, rien ne le mord, et
+     * `rubansDepuisSections` ne le rattrape pas non plus (il ne bissecte qu'entre
+     * un point PRIS et un point LIBRE). Sans refus, la bande de profondeur n'est
+     * pas posée : le relâché est un NON-ÉVÉNEMENT, l'aperçu montrait une entaille
+     * nette, elle se referme.
      *
      * C'EST LE CONSTAT DE REDA DU 2026-09-14, et il est mesuré, pas déduit : six
      * traits de 16 px échantillonnés tous les 20 px, une gomme de 8 px en
@@ -8224,6 +8227,20 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
      * sont bakés), ni le plan de coupe, ni la morsure partielle (mesurée exacte :
      * 54 → 29 px d'épaisseur, aperçu et relâché, écart 0 sur huit colonnes).
      *
+     * ⚠️ ET LE REFUS SE DÉCIDE PAR CROISEMENT, PAS PAR TRAIT — correction du
+     * 2026-09-16, second constat de Reda (il gomme un tag en ZIGZAG : chaque
+     * trait est croisé plusieurs fois). La première version lisait
+     * `!mord && axeRencontrePoly(baked, local)` : le refus ne tombait que si le
+     * trait n'avait AUCUN point sous la bande. Un trait qui en avait UN était
+     * mordu, le plan passait, et ses AUTRES croisements — aveugles à T1 comme à
+     * T2 — n'étaient ni découpés ni tenus par une bande : ils se REFERMAIENT.
+     * MESURÉ au balayage d'un pas entier avec un geste en U qui croise deux fois
+     * le même trait (gomme 12 px, trait à 12 subdivisions, pas médian 46,67 px) :
+     * **six positions sur huit** passaient en découpe en laissant un croisement à
+     * 0 px d'entaille, les deux autres refusaient et gardaient les deux. D'où
+     * `croisementAveugle`, qui pose la question SEGMENT PAR SEGMENT, sur ceux
+     * dont les deux sections sont vides.
+     *
      * ON REFUSE DONC, comme pour le translucide, et pour la même raison : la
      * bande de profondeur EST l'aperçu, donc la garder rend au pixel ce que
      * l'utilisateur voyait. Découper juste demanderait d'INSÉRER des points dans
@@ -8233,13 +8250,18 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
      * C'est un chantier sur le chemin T1/T2 partagé avec le lasso et la lame, pas
      * une tranche.
      *
-     * `axeRencontrePoly` est une condition SUFFISANTE de morsure et ne tourne que
-     * là où T1 n'a rien vu : un candidat que la bande ne touche pas vraiment rend
-     * faux et reste sauté — une bande qui ne mord rien ne doit JAMAIS être posée
-     * (c'est la dette pure que cette tranche existe pour fermer).
+     * `croisementAveugle` est une condition SUFFISANTE de morsure : un candidat
+     * que la bande ne touche pas vraiment rend faux et reste sauté — une bande
+     * qui ne mord rien ne doit JAMAIS être posée (c'est la dette pure que cette
+     * tranche existe pour fermer). SON COÛT : un `segPolyCrossings` par segment
+     * aux DEUX sections vides, écrémé par la bbox du polygone, sur les candidats
+     * seulement et AU RELÂCHÉ — jamais au `pointermove`. C'est le même ordre que
+     * `sectionsTransverses`, qui en paie déjà un par point. Il se paie désormais
+     * sur TOUS les candidats et plus seulement sur ceux que T1 n'a pas vus :
+     * c'est le prix exact de la question posée par croisement.
      */
-    const entreDeuxPoints = !mord && axeRencontrePoly(baked, local)
-    if (!mord && !entreDeuxPoints) continue // la bbox le disait candidat, la géométrie dit non
+    const aveugle = croisementAveugle(baked, sections, local)
+    if (!mord && !aveugle) continue // la bbox le disait candidat, la géométrie dit non
     plan.mordus++
     // Le refus « pas du trait » vient APRÈS « épaisseur verrouillée » et
     // « translucide » (garde du 2026-09-15) : la bande est gardée dans les trois
@@ -8275,7 +8297,7 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
       plan.refus = 'translucide'
       return plan
     }
-    if (entreDeuxPoints) {
+    if (aveugle) {
       plan.refus = 'bande plus fine que le pas du trait'
       return plan
     }
