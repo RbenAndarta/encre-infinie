@@ -21325,6 +21325,15 @@ app.ticker.add(() => {
    * tranche AJOUTE un terme à la conjonction, elle n'en retire aucun.
    */
   /**
+   * `!liveIsErase` (constat de Reda 16/09) : LA GOMME EST EXCLUE de la
+   * cristallisation, pour la MÊME raison que du mode ligne (`:17557`) — une
+   * bande de gomme est INVISIBLE ; lui donner une géométrie parfaite masque
+   * l'effacement derrière une forme redressée, qui suit la ligne au lieu du
+   * geste réel et le fait RATER (le tag reste intact). Le mode ligne l'excluait
+   * déjà via `ligneArmee = !liveIsErase && …` ; QuickShape, l'autre porte de
+   * cristallisation, l'avait oubliée. Terme AJOUTÉ à la conjonction, aucun retiré.
+   */
+  /**
    * `!ligneArmee` (A8a) : un trait tracé EN LIGNE n'a rien à cristalliser, et
    * laisser le déclencheur partir dessus lèverait `quickShaped` pour rien —
    * c'est-à-dire couperait l'exclusion du Ruler Snap au relâché et poserait un
@@ -21335,7 +21344,7 @@ app.ticker.add(() => {
    * sous-projet 1 qui empêche un chemin SVG posé par l'API de se cristalliser.
    * Cette tranche ajoute un terme, elle n'en retire aucun.
    */
-  if (qsActifLatch && !ligneArmee && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
+  if (qsActifLatch && !liveIsErase && !ligneArmee && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
     const shaped = quickShape(livePoints)
     if (shaped) {

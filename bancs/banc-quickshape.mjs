@@ -48,8 +48,8 @@
 import { fileURLToPath } from 'node:url'
 import { mkdirSync } from 'node:fs'
 
-import { frame, geste, jouer, ouvrir, relacher } from './harnais.mjs'
-import { recharger, choisirOutil, etat, maintenirPointe, obstacle } from './pilote.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
+import { recharger, choisirOutil, etat, maintenirPointe, obstacle, reglerTaille } from './pilote.mjs'
 
 /* ─────────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────────── */
 
@@ -220,6 +220,20 @@ const verrou = (page) =>
       : 'sonde absente',
   )
 const forme = (page) => page.evaluate(() => window.__encre.quickShapeVu())
+
+/** Le toast de cristallisation, en clair. « masqué » se prouve sur le DOM, pas
+ * sur le verrou : le constat de Reda était un TOAST « Ligne — Échap » affiché
+ * sur une gomme, un état sans indicateur au sens inverse (une forme annoncée
+ * sur un geste invisible). Absent = `hidden`, jamais un test de présence. */
+const toastQs = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('qs-indic')
+    return { masque: el === null || el.hidden, texte: el && !el.hidden ? el.textContent : null }
+  })
+
+/** Le bilan de la gomme destructive — vérité DOCUMENT (leçon n°48) : `coupes`
+ * ne monte que si la bande a MORDU un trait rangé, jamais sur un pixel. */
+const bilanGomme = (page) => page.evaluate(() => window.__encre.gomme())
 
 /* ───────────────────────── gestes du banc ───────────────────────── */
 
@@ -575,6 +589,92 @@ await jouer('BANC QUICKSHAPE — présence de la pointe (n°19, D1-D4, D8)', asy
       sansEchap !== null && sansEchap.apres === sansEchap.avant,
       { contrePreuve: true },
     )
+
+    /* ── 9. LA GOMME NE SE CRISTALLISE PAS, MÊME TENUE (constat de Reda 16/09) ──
+     *
+     * « À l'horizontale la gomme marche, à la verticale non » : ses gestes
+     * horizontaux sont des va-et-vient rapides (jamais cristallisés, ils
+     * effacent), ses gestes verticaux sont DROITS et un peu tenus. Une gomme
+     * droite tenue franchissait `quickShapeArme()` et se faisait redresser en
+     * ligne — le toast « Ligne — Échap » de sa capture —, puis l'effacement
+     * suivait la ligne au lieu du geste réel et RATAIT (le tag restait intact).
+     *
+     * Oracle TRIPLE : le VERROU (`quickShaped`) doit rester bas, le TOAST
+     * `#qs-indic` masqué, et la gomme doit MORDRE le long du geste réel (`coupes`
+     * ≥ 1, document — leçon n°48). Rouge sur HEAD (verrou true, toast « Ligne »,
+     * bande refusée), vert après le `!liveIsErase`. */
+    {
+      await recharger(page)
+      await choisirOutil(page, 'pinceau')
+      await reglerTaille(page, 32)
+      const avantCibles = (await etat(page)).traits
+      // Trois traits HORIZONTAUX épais, cibles d'une gomme verticale.
+      for (const y of [360, 420, 480]) {
+        const pts = segment(560, y, 860, y, 24, 0.9)
+        const gene = await obstacle(page, pts)
+        if (gene !== null) throw new Error(`cible masquée : ${gene}`)
+        await geste(cdp, pts, { type: 'pen' })
+        await frame(page, 4)
+      }
+      const apresCibles = (await etat(page)).traits
+      if (apresCibles - avantCibles !== 3) {
+        j.cas('9 · la gomme DROITE tenue n’est PAS cristallisée', 'verrou = false', `PRÉMISSE FAUSSE — ${apresCibles - avantCibles} cibles posées au lieu de 3`, false)
+      } else {
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, 22)
+        const pts = segment(710, 320, 710, 520, 20, 0.9)
+        const gene = await obstacle(page, pts)
+        if (gene !== null) throw new Error(`geste de gomme masqué : ${gene}`)
+        await geste(cdp, pts, { type: 'pen', sansRelache: true })
+        await frame(page, 3)
+        await maintenirPointe(cdp, 710, 520, MAINTIEN_MS, { type: 'pen' })
+        const v = await verrou(page)
+        const t = await toastQs(page)
+        await relacher(cdp, 710, 520)
+        await frame(page, 3)
+        const b = await bilanGomme(page)
+        const ok = v === false && t.masque === true && b.materialisee === true && b.coupes >= 1
+        j.cas(
+          '9 · la gomme DROITE tenue n’est PAS cristallisée (verrou bas, toast masqué, elle mord)',
+          `verrou = false ET #qs-indic masqué ET gomme.materialisee ET coupes ≥ 1`,
+          { verrou: v, toast: t, materialisee: b.materialisee, coupes: b.coupes, mordus: b.mordus, refus: b.refus },
+          ok,
+        )
+        if (!ok) j.note(await tombe('qs-9-gomme'))
+      }
+    }
+
+    /* ── 10. LE CONTRÔLE : le PINCEAU droit tenu cristallise TOUJOURS ──
+     *
+     * Le correctif exclut la GOMME, il ne ferme pas QuickShape : le MÊME geste
+     * droit tenu, sous une brosse, doit encore se redresser en ligne. Sans ce
+     * cas, le cas 9 prouverait seulement qu'on a désarmé le déclencheur, pas
+     * qu'on l'a désarmé pour la seule gomme. C'est un contrôle POSITIF (il doit
+     * PASSER), pas un sabotage — d'où un `j.cas` ordinaire, non `contrePreuve`. */
+    let pinceauForme = null
+    {
+      await recharger(page)
+      await choisirOutil(page, 'stylo')
+      const pts = segment(710, 320, 710, 520, 20, 0.9)
+      const gene = await obstacle(page, pts)
+      if (gene !== null) throw new Error(`geste pinceau masqué : ${gene}`)
+      await geste(cdp, pts, { type: 'pen', sansRelache: true })
+      await frame(page, 3)
+      await maintenirPointe(cdp, 710, 520, MAINTIEN_MS, { type: 'pen' })
+      pinceauForme = await forme(page)
+      const v = await verrou(page)
+      const t = await toastQs(page)
+      await relacher(cdp, 710, 520)
+      await frame(page, 3)
+      const ok = v === true && pinceauForme === 'line' && typeof t.texte === 'string' && t.texte.startsWith('Ligne')
+      j.cas(
+        '10 · le pinceau droit tenu se cristallise TOUJOURS (QuickShape intact)',
+        'verrou = true ET forme = line ET toast « Ligne »',
+        { verrou: v, forme: pinceauForme, toast: t },
+        ok,
+      )
+      if (!ok) j.note(await tombe('qs-10-pinceau'))
+    }
 
     /* ── 8. Aucune erreur de page sur toute la campagne ── */
     j.cas('8 · zéro erreur page', 'aucune', erreurs.length === 0 ? 'aucune' : erreurs, erreurs.length === 0)
