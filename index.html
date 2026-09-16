@@ -3494,6 +3494,27 @@
         max-height: 76vh;
         overflow: auto;
       }
+      /* LE COMPTEUR COURT (T10) — collé en haut du panneau qui DÉFILE. Fond
+         OPAQUE (`--charbon-plein`, le repli des deux thèmes) et non `--panneau`,
+         qui est à 0,80 : un bandeau collant translucide laisserait défiler la
+         liste des polices EN TRANSPARENCE derrière les chiffres. Les marges
+         négatives annulent le `padding: 10px` du popover pour qu'il occupe toute
+         la largeur — sinon deux liserés de fond apparaîtraient sur les côtés. */
+      #tx-compte {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        margin: 0 -10px 8px;
+        padding: 6px 10px;
+        background: var(--charbon-plein);
+        border-bottom: 1px solid var(--bord);
+        font-size: 0.75rem;
+        /* Chiffres à chasse fixe : sans ça, « 9 » → « 10 » fait sauter toute la
+           ligne à chaque dizaine, et c'est le genre de frétillement qu'on
+           remarque justement en tapant. */
+        font-variant-numeric: tabular-nums;
+        color: var(--texte-doux);
+      }
       .tx-section {
         font-size: 0.625rem;
         letter-spacing: 0.08em;
@@ -4288,7 +4309,7 @@
              troisième outil qui pose quelque chose dans le MONDE sans être une
              brosse. Le bouton reste ALLUMÉ tant qu'un bloc est en saisie — un
              mode sans indicateur est ce que la règle UX de Reda interdit. -->
-        <button id="btn-texte" title="Texte — poser un bloc de texte en contour (Terminé ou Échap pour le poser)">
+        <button id="btn-texte" title="Texte — ouvre le panneau, puis clique sur le canevas pour poser le bloc là (Terminé ou Échap pour le poser ; un second appui referme)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 5V3.4h12V5"/><path d="M10 3.4v13.2"/><path d="M7.4 16.6h5.2"/></svg>
         </button>
         <span class="sep"></span>
@@ -5186,15 +5207,20 @@
       <div class="pop-titre">Texte</div>
       <div id="tx-vide">
         <p class="sel-rgl-note">
-          Un bloc de texte se pose en <b>contours</b> : chaque lettre devient des
-          traits ordinaires, qui zooment, se gomment, se sélectionnent et
-          s’exportent comme le reste du dessin.
+          <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
+          se pose en <b>contours</b> : chaque lettre devient des traits
+          ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
+          comme le reste du dessin.
         </p>
-        <button id="tx-ajouter" class="pop-action" title="Ouvre une boîte de saisie au centre de la vue">
-          + Ajouter du texte
+        <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
+          + Ajouter du texte (au centre de la vue)
         </button>
       </div>
       <div id="tx-corps" style="display: none">
+        <!-- LE COMPTEUR COURT (T10) — il vit EN HAUT et il COLLE, parce que la
+             note complète est tout en bas, sous les attributs, dans un panneau
+             qui défile : en tapant, on ne défile pas. -->
+        <div id="tx-compte"></div>
         <div class="tx-section">Police</div>
         <div id="tx-polices"></div>
         <button id="tx-importer" class="pop-action" title="Importer un fichier .ttf ou .ttc — les polices SYSTÈME ne sont pas accessibles au navigateur (protection anti-fingerprinting)">

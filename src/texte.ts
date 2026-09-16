@@ -638,6 +638,10 @@ function majuscule(c: string): string {
  * d'effet visible.
  */
 function composer(texte: string, largeur: number, p: Police | null): Mise {
+  // COMPTEUR DE TRAVAIL, écrit à l'endroit MÊME où le travail se fait : c'est
+  // la seule façon pour un banc de prouver « une frappe = une composition »
+  // sans recalculer sa propre arithmétique (leçon n°46). Une incrémentation.
+  texteStats.compositions++
   if (p === null || texte === '') {
     return { ...MISE_VIDE, caretX: new Float64Array(texte.length + 1), caretLigne: new Int32Array(texte.length + 1), rendu: texte }
   }
@@ -898,6 +902,9 @@ export const texteStats = {
   contours: 0,
   /** Coût de la DERNIÈRE composition (mise en page seule), en ms. */
   miseMs: 0,
+  /** NOMBRE d'appels à `composer` depuis le chargement. Un compteur de TRAVAIL,
+   * pas d'état : il sert à prouver qu'une frappe n'en déclenche qu'un seul. */
+  compositions: 0,
   /**
    * ABSCISSE du repère de largeur d'encre effectivement TRACÉ à la dernière
    * frame (px de dessin, origine boîte), ou `null` s'il ne l'a pas été.
@@ -1251,17 +1258,53 @@ export function majCouleurTexte(): void {
 // ─────────────────────────── la saisie (par geste) ───────────────────────────
 
 /**
+ * LE MODE TEXTE EST-IL ARMÉ ? — c'est-à-dire : le prochain posé sur le canevas
+ * ouvrira-t-il une boîte là où il tombe ?
+ *
+ * DÉRIVÉ, JAMAIS UN DRAPEAU DE PLUS (leçon n°79), et c'est ce qui l'exempte de
+ * la n°49 : « armé » n'est pas un état nouveau, c'est « le panneau Texte est
+ * ouvert ET aucun bloc n'est en saisie ». Il naît donc avec le panneau et meurt
+ * avec lui — Échap (`togglePopover(null, false)` en fin de chaîne de main.ts),
+ * un second tap sur T, l'ouverture d'un autre popover (ils sont exclusifs), la
+ * galerie : toutes les sorties du panneau sont déjà les siennes, et il n'y en a
+ * pas une à câbler. Son INDICATEUR l'est aussi — le panneau à l'écran, le bouton
+ * en pastille `ouvert`, et la phrase qui dit le geste.
+ *
+ * MIROIR PUIS DOM, l'idiome exact de `fermerPopoversAuGeste` : une comparaison
+ * de booléen sur tout posé de dessin (le cas courant, panneau fermé), une
+ * lecture de classe seulement quand le panneau est NOMINALEMENT ouvert. Le
+ * miroir seul ne suffirait pas — l'état appliqué et l'état visible sont deux
+ * faits distincts (leçon n°83).
+ */
+function arme(): boolean {
+  return panneauOuvert && elPanneau !== null && elPanneau.classList.contains('ouvert')
+}
+
+/**
  * Le posé sur le canvas EN MODE TEXTE. Rend TOUJOURS vrai tant qu'une
  * composition vit : c'est ce qui garantit qu'un clic ne fuit jamais vers le
- * dessin (« rien ne fuit », exigence de la tranche). Trois issues :
+ * dessin (« rien ne fuit », exigence de la tranche). Quatre issues :
  *
+ *   • AUCUNE composition, mode armé → la boîte s'ouvre LÀ OÙ LE POSÉ TOMBE ;
  *   • sur un nœud latéral → redimensionnement de la boîte ;
  *   • dans la boîte → déplacement, et un posé SANS glissement place le curseur ;
  *   • hors de la boîte → le bloc est POSÉ (le geste de validation du handbook).
  */
 export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
   const c = composition
-  if (c === null) return false
+  if (c === null) {
+    /**
+     * C.3 — « on ne peut pas choisir où poser du texte ». Le posé CONSOMME,
+     * comme les trois autres issues : sans ça, le même contact ouvrirait la
+     * boîte ET commencerait un trait dessous. Il consomme même quand
+     * `ouvrirTexte` REFUSE (geste en cours) — le refus est annoncé par son
+     * toast, et un refus qui laisserait passer un trait serait pire que muet.
+     */
+    if (!arme()) return false
+    const [wx, wy] = cam.screenToWorld(e.clientX, e.clientY)
+    ouvrirTexte({ x: wx, y: wy }, 'ligne-de-base')
+    return true
+  }
   const mise = miseCourante()
   const largeurD = c.bl * c.zoomBase
   const hauteurD = Math.max(mise.hauteur, etat.taille)
@@ -1406,6 +1449,24 @@ function reveillerCaret(): void {
     cligneTimer = setInterval(battre, CLIGNE_MS)
   }
   memo = null
+  /**
+   * LES COMPTEURS SUIVENT LA FRAPPE (C.3 — « je n'ai pas de compteur de
+   * caractères » ; les chiffres de la note restaient à zéro tout du long).
+   *
+   * ICI et nulle part ailleurs : cette fonction est la QUEUE COMMUNE de tout ce
+   * qui change le texte ou le curseur — `inserer`, `effacer`, les quatre
+   * flèches, Début/Fin, `placerCaret`, la porte de banc. Un appel par site aurait
+   * été sept écrivains pour un même affichage, c'est-à-dire sept occasions d'en
+   * oublier un (leçon n°51).
+   *
+   * PAR FRAPPE ET JAMAIS PAR FRAME : le clignotement du caret passe par
+   * `battre()`, qui ne vient pas ici. Et c'est `majNote` et non `majPanneau` —
+   * ce dernier RECONSTRUIT les listes de polices et de styles, du DOM rebâti
+   * sous les doigts à chaque touche. `majNote` sort d'emblée panneau fermé, et
+   * ne compose la mise en page qu'UNE fois : l'autorépétition d'une flèche
+   * maintenue passe ici à la cadence du système, c'est le régime à tenir.
+   */
+  majNote()
   hote?.repeindre()
 }
 
@@ -1642,11 +1703,51 @@ function fermerComposition(): void {
 }
 
 /**
- * Ouvre une composition au centre de la VUE. Sur un canvas infini il n'y a pas
+ * OÙ LE POINT DONNÉ TOMBE DANS LA BOÎTE — deux ancres, et il en faut deux.
+ *
+ *   • `'centre'` — la boîte est CENTRÉE sur le point. C'est l'ancre du bouton
+ *     « + Ajouter du texte », qui n'a qu'un centre de vue à donner, et celle de
+ *     l'API `dessin.texte`, dont le schéma promet déjà « x = centre horizontal
+ *     de la colonne ». Le défaut, donc : ces deux appelants ne bougent pas d'un
+ *     bit.
+ *   • `'ligne-de-base'` — le point EST le début de la première ligne de base,
+ *     c'est-à-dire, en alignement à gauche, le coin bas-gauche de la première
+ *     lettre. C'est l'ancre du POSÉ SUR LE CANEVAS.
+ *
+ * LE HANDBOOK NE TRANCHE PAS, et il faut le dire : Procreate ne pose pas au
+ * clic du tout — Actions ▸ Add ▸ Add Text crée une boîte qu'on DÉPLACE ensuite
+ * (`docs/procreate-handbook/text.md` §2). Le choix est donc celui que font tous
+ * les outils de texte AU CLIC, et c'est le seul qui tienne la promesse « la
+ * lettre naît là où j'ai tapé » : ancrer le coin HAUT-gauche ferait démarrer
+ * l'encre une ascendante plus bas — ~51 px à 64 de corps, visiblement à côté du
+ * doigt, ce qui est la plainte qu'on corrige, décalée de quelques centimètres.
+ */
+export type AncreTexte = 'centre' | 'ligne-de-base'
+
+/**
+ * ASCENDANTE DE REPLI, en fraction du corps, quand AUCUNE fonte n'est encore
+ * décodée — `policeCourante()` rend alors `null`, et un `0` silencieux poserait
+ * la boîte une ascendante trop haut sans que rien ne le dise.
+ *
+ * LE CHIFFRE N'EST PAS UNE MOYENNE, c'est la valeur EXACTE de DejaVu Sans
+ * (`ascender / upem` = 1901 / 2048, relevée au banc : 59,406 px de ligne de base
+ * pour un corps de 64). Et c'est ce qui rend le repli juste au lieu
+ * d'approximatif : il ne peut s'appliquer qu'AVANT le décodage de la première
+ * fonte, instant où la police courante est nécessairement l'embarquée par
+ * défaut. Une moyenne « typographique » à 0,8 aurait posé la boîte 8 px trop
+ * bas à 64 de corps — visible, et pour rien.
+ *
+ * La fenêtre est de toute façon étroite : le panneau lance `chargerEmbarquees()`
+ * en s'ouvrant, et il faut qu'il soit ouvert pour que le mode soit armé.
+ */
+const ASCENT_REPLI = 1901 / 2048
+
+/**
+ * Ouvre une composition sur le point donné. Sur un canvas infini il n'y a pas
  * de « centre du canevas » : le point zéro n'est pas un lieu, il se déplace à
  * chaque rebasage (le raisonnement de l'axe des guides, 8.1).
  */
-export function ouvrirTexte(centre: { x: number; y: number }): void {
+export function ouvrirTexte(centre: { x: number; y: number }, ancre: AncreTexte = 'centre'): void {
   if (composition !== null) return
   if (hote !== null && hote.gesteActif()) {
     hote.toast('Termine le geste avant d’ajouter du texte')
@@ -1654,11 +1755,27 @@ export function ouvrirTexte(centre: { x: number; y: number }): void {
   }
   const zoom = hote?.zoom() ?? 1
   const largeurEcran = 460
+  /**
+   * UNITÉS (leçon n°50) — les deux membres de la soustraction sont en MONDE.
+   * `etat.taille`, `etat.ligneBase` et l'ascendante sont en px de DESSIN (le
+   * référentiel de toute la mise en page) ; `ascender / upem` est sans
+   * dimension ; `/ zoom` fait le pont, et `zoom` EST le `zoomBase` rangé trois
+   * lignes plus bas — le même pour l'ouverture et pour les traits à venir.
+   *
+   * `ascent + ligneBase` est LA MÊME expression que `composer` emploie pour la
+   * première ligne (`y = ascent + 0 · hLigne + etat.ligneBase`) : une seconde
+   * formule ici et les deux divergeraient au premier réglage de ligne de base.
+   */
+  const p = policeCourante()
+  const hautDessin =
+    ancre === 'centre'
+      ? etat.taille / 2
+      : (p === null ? etat.taille * ASCENT_REPLI : (p.ascender * etat.taille) / p.upem) + etat.ligneBase
   composition = {
     texte: '',
     caret: 0,
-    bx: centre.x - largeurEcran / 2 / zoom,
-    by: centre.y - etat.taille / 2 / zoom,
+    bx: centre.x - (ancre === 'centre' ? largeurEcran / 2 / zoom : 0),
+    by: centre.y - hautDessin / zoom,
     bl: largeurEcran / zoom,
     zoomBase: zoom,
     crenages: new Map(),
@@ -1691,11 +1808,14 @@ export function poserLeBloc(): void {
     return
   }
   const traits = traitsDuBloc()
+  // UNE mise en page pour les deux annonces de cette fonction (le refus et le
+  // message de succès) : elles parlent du MÊME bloc, au même instant.
+  const mise = miseCourante()
   if (traits.length === 0) {
     // Le REFUS dit POURQUOI : caractères absents de la fonte, ou glyphes dont
     // le décodage a épuisé son budget. « Aucun contour » tout court laisserait
     // l'utilisateur chercher une faute de frappe.
-    const pourquoi = ennuis()
+    const pourquoi = ennuis(mise)
     hote?.toast(
       `Aucun contour à poser${pourquoi === null ? ' (ces caractères n’existent pas dans cette police)' : ` — ${pourquoi}`}`,
     )
@@ -1707,7 +1827,7 @@ export function poserLeBloc(): void {
   if (n < 0) return
   // CE QUI N'A PAS ÉTÉ POSÉ se dit AVEC ce qui l'a été : un bloc où il manque
   // la moitié des signes ne doit pas sortir sous un message de succès nu.
-  const manquant = ennuis()
+  const manquant = ennuis(mise)
   // A15 — « en contours » se redit ICI, au seul endroit où l'utilisateur
   // regarde forcément après avoir cliqué « Terminé » : la dernière occasion de
   // lire ce que le bloc est devenu.
@@ -1914,7 +2034,7 @@ export function poserTexteApi(o: {
      * une seconde formulation.
      */
     if (composition !== null) {
-      const pourquoi = ennuis()
+      const pourquoi = ennuis(miseCourante())
       annulerTexte()
       return refus('verrou',
         pourquoi ?? 'aucun contour à poser — calque verrouillé ou masqué, ou caractères absents de la police')
@@ -1953,13 +2073,25 @@ export function poserTexteApi(o: {
   }
 }
 
-/** Le bouton de la barre : ouvrir, ou poser si une composition vit. */
-export function basculerTexte(centre: { x: number; y: number }): void {
+/**
+ * LE BOUTON DE LA BARRE — poser si une composition vit, ARMER sinon.
+ *
+ * ⚠️ IL N'OUVRE PLUS DE BLOC À LUI SEUL (C.3) : deux taps sur T posaient un
+ * bloc au milieu de l'espace de travail, et c'est très exactement la plainte
+ * (« il le pose automatiquement au milieu, on ne peut pas choisir où »). Il
+ * ouvre le PANNEAU, ce qui arme le mode ; le lieu, c'est le posé sur le canevas
+ * qui le donne. Un second tap referme le panneau et désarme — la sortie que
+ * `togglePopover` porte déjà, et le contrat que T7 vient d'établir sur les six
+ * boutons d'outil (leçon n°155).
+ *
+ * Le paramètre `centre` n'a plus d'emploi ici et disparaît : le garder ferait
+ * croire qu'un lieu se décide au bouton.
+ */
+export function basculerTexte(): void {
   if (composition !== null) {
     poserLeBloc()
     return
   }
-  ouvrirTexte(centre)
   togglePopover('texte')
 }
 
@@ -2166,8 +2298,71 @@ function majPanneau(): void {
   if (su !== null && su.checked !== etat.souligne) su.checked = etat.souligne
   const mj = champ('tx-majuscules')
   if (mj !== null && mj.checked !== etat.majuscules) mj.checked = etat.majuscules
+  majNote()
+}
+
+/**
+ * LA NOTE ET LE COMPTEUR, SÉPARÉS DU RESTE DU PANNEAU — et c'est cette
+ * séparation qui rend le rafraîchissement à la frappe abordable.
+ *
+ * `majPanneau` reconstruit deux listes et réécrit treize contrôles ; l'appeler
+ * à chaque touche rebâtirait du DOM sous les doigts et volerait le focus d'un
+ * curseur qu'on est en train de tirer. Ici, deux `textContent` et UNE mise en
+ * page — le seul travail que la frappe doit payer.
+ *
+ * ⚠️ CORRECTION D'UN COMMENTAIRE FAUX (garde, T10). La première version de ce
+ * bloc affirmait que le régime ajouté était « strictement plus léger que celui
+ * qui existe », au motif que `majPanneau` composait déjà. C'était faux sur deux
+ * chemins : `phrase`, `ennuis` et `compteCourt` composaient CHACUN, donc trois
+ * fois par touche ET trois fois par `input` de curseur — `apresReglage` passe
+ * ici, jusqu'à la cadence de l'écran pendant qu'on tire une réglette. Depuis la
+ * mise en page partagée ci-dessous, l'affirmation est vraie et mesurée : UNE
+ * composition par frappe, contre deux avant la tranche (`phrase` + `ennuis`).
+ */
+function majNote(): void {
+  /**
+   * PANNEAU FERMÉ, RIEN À ÉCRIRE — et ce n'est pas une optimisation de confort,
+   * c'est un cas RÉEL : ouvrir Calques ou Brosses referme `#texte` pendant que
+   * la composition VIT, et la frappe continuait alors de composer la mise en
+   * page pour l'écrire dans du DOM que personne ne voit. `panneauOuvert` est
+   * remis à jour par `onPopoverChange` AVANT le `majPanneau` qui suit, donc la
+   * réouverture réécrit tout : rien ne reste périmé.
+   */
+  if (!panneauOuvert) return
+  /**
+   * UNE SEULE COMPOSITION POUR LES TROIS LECTEURS (garde, T10). `phrase`,
+   * `ennuis` et `compteCourt` appelaient chacun `miseCourante()`, soit trois
+   * `composer()` complets — trois allocations de tableaux de longueur n — par
+   * touche, autorépétition des flèches comprise. La mise en page est la même
+   * pour les trois : on la compose ici, on la passe.
+   */
+  const mise = composition === null ? MISE_VIDE : miseCourante()
   const note = document.getElementById('tx-note')
-  if (note !== null) note.textContent = phrase()
+  if (note !== null) note.textContent = phrase(mise)
+  const compte = document.getElementById('tx-compte')
+  if (compte !== null) compte.textContent = compteCourt(mise)
+}
+
+/**
+ * LE COMPTEUR COURT — « 7 caractères · 1 ligne », collé en haut du panneau.
+ *
+ * Pourquoi un second endroit alors que la note longue donne déjà les chiffres :
+ * la note vit SOUS les attributs, dans un panneau de 76 vh qui défile, à deux
+ * écrans du haut. Un chiffre qu'il faut aller chercher pendant qu'on tape n'est
+ * pas un compteur. Court ici, complet là-bas (les glyphes, la fonte, le corps,
+ * les alertes) — la hiérarchie, pas la redite.
+ *
+ * LES LIGNES SE COMPTENT SUR LA MISE EN PAGE et non sur les `\n` de la chaîne :
+ * la colonne replie, et « une ligne » est ce que l'œil voit dans la boîte, pas
+ * ce que le clavier a tapé (leçon n°48 — la vérité se prouve sur le document
+ * composé).
+ */
+function compteCourt(mise: Mise): string {
+  const c = composition
+  if (c === null) return ''
+  const n = c.texte.length
+  const l = mise.lignes.length
+  return `${n} caractère${n > 1 ? 's' : ''} · ${l} ligne${l > 1 ? 's' : ''}`
 }
 
 /**
@@ -2178,31 +2373,34 @@ function majPanneau(): void {
  * Deux ennuis possibles, et aucun des deux ne se voit à l'écran par lui-même :
  * des caractères ABSENTS de la fonte (ils ne dessinent rien) et une fonte dont
  * un glyphe a épuisé son budget de composants (son contour est incomplet).
+ *
+ * ⚠️ LA MISE EN PAGE ARRIVE EN ARGUMENT (T10) et n'est plus recomposée ici : ses
+ * trois lecteurs en partageaient trois copies identiques, une par touche. Le
+ * test `composition !== null` qui gardait ce bloc a disparu avec la
+ * recomposition — `MISE_VIDE` n'a ni pose ni absent, donc l'absence de
+ * composition se traite d'elle-même, sans cas particulier.
  */
-function ennuis(): string | null {
+function ennuis(mise: Mise): string | null {
   const bouts: string[] = []
   const p = policeCourante()
-  if (composition !== null) {
-    const mise = miseCourante()
-    /**
-     * PRÉCHAUFFAGE avant de lire l'alerte, et c'est le correctif d'un défaut que
-     * le banc a trouvé dans le correctif précédent : le décodage est PARESSEUX,
-     * donc `alerte()` lue juste après une frappe ne parlait que des glyphes déjà
-     * dessinés — c'est-à-dire d'aucun. La fonte piégée bornait bien son travail
-     * (0,4 ms au lieu de 2 249) mais redevenait MUETTE, ce qui est le défaut
-     * qu'on prétendait fermer (leçon n°64).
-     *
-     * Le coût est borné et payé une fois : `brut()` met en cache, y compris un
-     * échec de budget, et cette fonction n'est appelée que sur événement
-     * d'interface (jamais par frame).
-     */
-    if (p !== null) for (const pose of mise.poses) p.prechauffer(pose.gid)
-    const n = mise.absents
-    if (n > 0) {
-      bouts.push(
-        `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
-      )
-    }
+  /**
+   * PRÉCHAUFFAGE avant de lire l'alerte, et c'est le correctif d'un défaut que
+   * le banc a trouvé dans le correctif précédent : le décodage est PARESSEUX,
+   * donc `alerte()` lue juste après une frappe ne parlait que des glyphes déjà
+   * dessinés — c'est-à-dire d'aucun. La fonte piégée bornait bien son travail
+   * (0,4 ms au lieu de 2 249) mais redevenait MUETTE, ce qui est le défaut
+   * qu'on prétendait fermer (leçon n°64).
+   *
+   * Le coût est borné et payé une fois : `brut()` met en cache, y compris un
+   * échec de budget, et cette fonction n'est appelée que sur événement
+   * d'interface (jamais par frame).
+   */
+  if (p !== null) for (const pose of mise.poses) p.prechauffer(pose.gid)
+  const n = mise.absents
+  if (n > 0) {
+    bouts.push(
+      `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
+    )
   }
   const a = p?.alerte() ?? null
   if (a !== null) bouts.push(a)
@@ -2210,21 +2408,32 @@ function ennuis(): string | null {
 }
 
 /** Ce que le panneau DIT de l'état courant. Une seule source pour la phrase,
- * et elle nomme les hypothèses de ses chiffres (leçon n°78). */
-function phrase(): string {
+ * et elle nomme les hypothèses de ses chiffres (leçon n°78). La mise en page
+ * arrive en argument : son appelant l'a déjà composée pour le compteur court,
+ * et elle ne doit pas l'être deux fois par touche. */
+function phrase(mise: Mise): string {
   if (composition === null) {
-    return polices.length === 0
-      ? 'Aucun bloc en cours. « Ajouter du texte » ouvre une boîte au centre de la vue.'
-      : `Aucun bloc en cours. ${polices.length} face${polices.length > 1 ? 's' : ''} disponible${polices.length > 1 ? 's' : ''}.`
+    /**
+     * PANNEAU OUVERT, AUCUN BLOC = LE MODE EST ARMÉ, et la phrase dit le GESTE
+     * avant l'inventaire : c'est la réponse à « on ne peut pas choisir où poser
+     * du texte » (C.3), et elle doit arriver là où l'on regarde après avoir tapé
+     * sur T. La voie de secours est nommée AVEC ce qu'elle fait de différent —
+     * « au centre de la vue » —, sans quoi deux portes au même nom laisseraient
+     * croire qu'elles font la même chose.
+     */
+    const faces =
+      polices.length === 0
+        ? ''
+        : ` ${polices.length} face${polices.length > 1 ? 's' : ''} disponible${polices.length > 1 ? 's' : ''}.`
+    return `Clique sur le canevas pour poser le texte. « + Ajouter du texte » ouvre une boîte au centre de la vue.${faces}`
   }
   if (!policesPretes) return 'Chargement des polices…'
   const p = policeCourante()
   if (p === null) {
     return `Aucune police lisible.${refusPolices.length > 0 ? ' ' + refusPolices.join(' ; ') : ''}`
   }
-  const mise = miseCourante()
   const nGlyphes = mise.poses.length
-  const mal = ennuis()
+  const mal = ennuis(mise)
   return (
     // A15 (constat n°13) — L'ANNONCE VIENT EN TÊTE, avant la fiche technique.
     // Elle était écrite dans `#tx-vide`, que `majPanneau` masque dès qu'une
@@ -2234,7 +2443,12 @@ function phrase(): string {
     // annoncé après coup par le bandeau, jamais avant. Un refus muet est
     // indiscernable d'un bug (leçon n°64) ; un refus annoncé APRÈS l'est
     // presque autant.
-    `Posé en CONTOURS — chaque lettre devient des traits, pas des lettres pleines. ` +
+    // AU FUTUR PROCHE (arbitrage 2.4.1) — « Posé en CONTOURS » se lisait comme
+    // un constat sur un bloc DÉJÀ posé, alors que rien n'est encore dans le
+    // document : ce panneau ne parle que de la composition EN COURS. Le toast
+    // du posé, lui, garde le passé (« Texte posé en contours ») — c'est le seul
+    // moment où le fait est accompli, et les deux temps se répondent.
+    `Se posera en CONTOURS — chaque lettre devient des traits, pas des lettres pleines. ` +
     `${p.famille} ${p.style}, ${etat.taille} px de dessin, contour de ${etat.epaisseur} px. ` +
     `${composition.texte.length} caractère${composition.texte.length > 1 ? 's' : ''}, ` +
     `${mise.lignes.length} ligne${mise.lignes.length > 1 ? 's' : ''}, ${nGlyphes} glyphe${nGlyphes > 1 ? 's' : ''} ` +
@@ -2258,13 +2472,13 @@ export function installTexte(h: TexteHote, centreVue: () => { x: number; y: numb
     // main.ts (leçon n°70).
     ev.stopPropagation()
     ev.preventDefault()
-    if (composition === null) {
-      ouvrirTexte(centreVue())
-      togglePopover('texte')
-    } else {
-      poserLeBloc()
-    }
+    // La MÊME porte que `basculerTexte` — et une seule : le bouton n'ouvre plus
+    // de bloc, il arme (C.3). Voir le commentaire de `basculerTexte`.
+    basculerTexte()
   })
+  // LA VOIE DE SECOURS, et elle reste : un canevas où l'on vient de dézoomer à
+  // 10⁻⁶ n'offre pas toujours un endroit qu'on veut viser. Elle ouvre au CENTRE
+  // DE LA VUE, et son infobulle le dit — c'est ce qui la distingue du posé.
   bouton('tx-ajouter')?.addEventListener('click', () => ouvrirTexte(centreVue()))
   bouton('tx-termine')?.addEventListener('click', () => poserLeBloc())
   bouton('tx-annuler')?.addEventListener('click', () => annulerTexte())
@@ -2337,6 +2551,10 @@ export function installTexte(h: TexteHote, centreVue: () => { x: number; y: numb
 export function texteLecture(): {
   actif: boolean
   panneauOuvert: boolean
+  /** Le prochain posé sur le canevas ouvrira-t-il une boîte là où il tombe ?
+   * Rendu par la MÊME fonction que le gestionnaire consulte — un banc qui
+   * recomposerait la condition prouverait son arithmétique, pas le geste. */
+  arme: boolean
   etat: EtatTexte
   policesPretes: boolean
   polices: Array<{ cle: string; famille: string; style: string; upem: number; glyphes: number; alerte: string | null }>
@@ -2381,6 +2599,7 @@ export function texteLecture(): {
   return {
     actif: composition !== null,
     panneauOuvert,
+    arme: arme(),
     // Par la porte unique, comme les deux autres lectures — jamais un
     // étalement de plus (le motif de la quatrième porte de `guides.ts`).
     etat: etatTexte(),
@@ -2398,7 +2617,7 @@ export function texteLecture(): {
     refus: [...refusPolices],
     // Ce que le panneau et le toast du posé DISENT, par la même fonction :
     // le banc lit la phrase réelle, jamais une seconde formulation.
-    ennuis: ennuis(),
+    ennuis: ennuis(mise),
     policeCourante: policeCourante()?.cle ?? null,
     composition:
       c === null
@@ -2477,6 +2696,10 @@ export const texteBanc = {
   /** Charge les fontes embarquées et rend la main quand elles sont lisibles :
    * le banc doit pouvoir ATTENDRE, pas deviner. */
   pretes: (): Promise<void> => chargerEmbarquees(),
+  /** LE COMPTEUR DE COMPOSITIONS, lu SANS rien composer — et c'est tout le
+   * point : `texteLecture()` compose pour se rendre, donc l'encadrer d'appels à
+   * `texte()` mesurerait la sonde autant que le sujet (leçon n°75). */
+  compositions: (): number => texteStats.compositions,
   /** Importe depuis des octets bruts — le geste réel est le glisser-déposer,
    * celui-ci évite au banc de fabriquer un `File` par le presse-papiers. */
   importerOctets: (buf: ArrayBuffer, nom: string): number => {

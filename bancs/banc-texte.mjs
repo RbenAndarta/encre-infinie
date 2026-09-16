@@ -634,23 +634,218 @@ await jouer(
       await page.evaluate(async () => {
         const E = window.__encre
         await E.texteOps.pretes()
+        E.texteOps.annuler()
         E.texteOps.reset()
       })
+
+      /* ═══════ C.3 · LE BLOC SE POSE LÀ OÙ L'ON CLIQUE (T10) ═══════ */
       /**
-       * LE VRAI CHEMIN D'INTERFACE, et c'est lui le sujet du cas : `#btn-texte`
-       * ouvre le POPOVER *et* la composition d'un même appui
-       * (`src/texte.ts:2254-2266`). C'est le geste de Reda, et la seule façon
-       * d'avoir la note SOUS LES YEUX — `texteOps.ouvrir()`, qu'on pilotait
-       * jusqu'ici, ouvre la composition en laissant le panneau masqué.
+       * LE CONTRAT D'ENTRÉE A CHANGÉ, ET L'INSTRUMENT AVEC (leçon n°155).
        *
-       * UN SEUL appui, jamais une boucle de rattrapage : sous une composition
-       * déjà ouverte, le MÊME bouton POSE le bloc (la branche `else` du même
-       * gestionnaire), donc réappuyer en aveugle changerait le document au lieu
-       * d'ouvrir le panneau. Si un appui ne suffit pas, la prémisse le dit.
+       * `#btn-texte` ouvrait le POPOVER *et* une composition au centre de la vue
+       * d'un même appui ; c'est la plainte C.3 de Reda (« il le pose
+       * automatiquement au milieu, on ne peut pas choisir où »). Il ARME
+       * désormais : le panneau s'ouvre, le monde ne bouge pas, et c'est le posé
+       * SUR LE CANEVAS qui décide du lieu. Le pilote fait donc les deux gestes —
+       * et les cas ci-dessous prouvent chacun d'eux plutôt que de les supposer.
+       *
+       * ⚠️ Il n'existe AUCUN raccourci clavier `T` dans le projet (vérifié par
+       * grep sur les huit `keydown`) : « taper deux fois sur T » désigne deux
+       * appuis sur le bouton T de la barre, et c'est ce que le cas joue.
        */
+      const traitsAuDepart = await page.evaluate(
+        () => window.__encre.strokes.filter((s) => !s.deleted).length,
+      )
+
+      // ── (b) PREMIER appui sur T : le panneau s'ouvre, RIEN ne naît dans le monde.
       await page.click('#btn-texte')
       await page.waitForTimeout(150)
-      await page.evaluate(() => window.__encre.texteOps.taper('Bonjour'))
+      const tap1 = await page.evaluate(() => {
+        const l = window.__encre.texte()
+        return {
+          arme: l.arme,
+          actif: l.actif,
+          panneau: document.getElementById('texte')?.classList.contains('ouvert') === true,
+          traits: window.__encre.strokes.filter((s) => !s.deleted).length,
+        }
+      })
+      j.cas(
+        'C.3 · UN appui sur T ARME le mode — panneau ouvert, AUCUN bloc',
+        'panneau ouvert, armé, composition close, document inchangé',
+        { ...tap1, traitsAuDepart },
+        tap1.panneau === true && tap1.arme === true && tap1.actif === false && tap1.traits === traitsAuDepart,
+      )
+
+      // ── (b) SECOND appui : il referme et DÉSARME. Toujours aucun bloc, aucun trait.
+      await page.click('#btn-texte')
+      await page.waitForTimeout(150)
+      const tap2 = await page.evaluate(() => {
+        const l = window.__encre.texte()
+        return {
+          arme: l.arme,
+          actif: l.actif,
+          panneau: document.getElementById('texte')?.classList.contains('ouvert') === true,
+          traits: window.__encre.strokes.filter((s) => !s.deleted).length,
+        }
+      })
+      j.cas(
+        'C.3 · DEUX appuis sur T ne posent RIEN (la plainte exacte de Reda)',
+        'panneau refermé, désarmé, composition close, 0 trait ajouté',
+        { ...tap2, traitsAuDepart, ajoutes: tap2.traits - traitsAuDepart },
+        tap2.panneau === false && tap2.arme === false && tap2.actif === false && tap2.traits === traitsAuDepart,
+      )
+
+      // ── (a) LE POSÉ SUR LE CANEVAS décide du lieu. Zone vérifiée libre de tout
+      //    élément d'interface, sinon le clic parlerait à un bouton (leçon n°95).
+      const CIBLES = [[820, 520], [900, 600], [700, 320]]
+      let cible = null
+      for (const [x, y] of CIBLES) {
+        if ((await obstacle(page, [[x, y, 0.5]])) === null) { cible = [x, y]; break }
+      }
+      if (cible === null) throw new Error('aucune zone de canvas libre pour poser le bloc')
+      await page.click('#btn-texte') // ré-armer (le second appui vient de désarmer)
+      await page.waitForTimeout(150)
+      const monde = await page.evaluate(
+        ([x, y]) => {
+          const cam = window.__encre.camera
+          const [wx, wy] = cam.screenToWorld(x, y)
+          const [cx, cy] = cam.screenToWorld(cam.viewW / 2, cam.viewH / 2)
+          return { wx, wy, centreVue: [cx, cy] }
+        },
+        cible,
+      )
+      await geste(cdp, [[cible[0], cible[1], 0.5]])
+      await frame(page, 2)
+      // UNE lettre, pour que la mise en page ait une première ligne à situer :
+      // un bloc vide n'a aucune ligne, donc aucune ligne de base à mesurer.
+      await page.evaluate(() => window.__encre.texteOps.taper('A'))
+      await frame(page, 2)
+      /**
+       * TOUT EST CAPTURÉ ICI, AU CAS VISÉ (leçon n°120) : les cas suivants
+       * taperont dans ce même bloc et changeront sa mise en page. Une relecture
+       * du monde à la fin du banc contesterait l'état d'un autre cas.
+       */
+      const pose = await page.evaluate(() => {
+        const c = window.__encre.texte().composition
+        if (c === null) return null
+        return {
+          bx: c.bx, by: c.by, bl: c.bl, zoomBase: c.zoomBase,
+          hauteur: c.hauteur, premiereLigneY: c.lignesPos[0]?.y ?? null, premierX: c.premierX,
+        }
+      })
+      const dedans =
+        pose !== null &&
+        monde.wx >= pose.bx && monde.wx <= pose.bx + pose.bl &&
+        monde.wy >= pose.by && monde.wy <= pose.by + Math.max(pose.hauteur, 1) / pose.zoomBase
+      j.cas(
+        `C.3 · (a) un posé en (${cible[0]}, ${cible[1]}) ouvre une boîte QUI CONTIENT ce point`,
+        'le point cliqué, en MONDE, est dans [bx, bx+bl] × [by, by+hauteur]',
+        pose === null ? 'aucune composition ouverte' : { clic: [+monde.wx.toFixed(3), +monde.wy.toFixed(3)], ...pose },
+        dedans,
+      )
+      /**
+       * L'ANCRE EXACTE, et c'est elle le vrai sujet : « contenir le point » est
+       * une assertion faible — la boîte fait 460 px de large, elle contiendrait
+       * le point par accident. Ce qui est promis, c'est que le point cliqué EST
+       * le début de la première ligne de base : son abscisse est le bord gauche
+       * de la colonne (donc l'origine du premier glyphe en alignement à gauche)
+       * et son ordonnée est la ligne de base de la première ligne.
+       */
+      const TOL_ANCRE = 0.01
+      const ancre =
+        pose === null || pose.premiereLigneY === null
+          ? null
+          : {
+              dxGlyphe: +(pose.bx + pose.premierX / pose.zoomBase - monde.wx).toFixed(4),
+              dyLigneBase: +(pose.by + pose.premiereLigneY / pose.zoomBase - monde.wy).toFixed(4),
+            }
+      j.cas(
+        'C.3 · (a) le point cliqué EST le début de la première ligne de base',
+        `écart ≤ ${TOL_ANCRE} u en x (origine du 1er glyphe) et en y (ligne de base)`,
+        ancre ?? 'pas de ligne composée',
+        ancre !== null && Math.abs(ancre.dxGlyphe) <= TOL_ANCRE && Math.abs(ancre.dyLigneBase) <= TOL_ANCRE,
+      )
+
+      // ── (c) + (d) la note et le compteur suivent la FRAPPE.
+      await page.evaluate(() => {
+        const E = window.__encre
+        E.texteOps.touche('Backspace') // retirer le « A » du cas d'ancre
+        E.texteOps.taper('abc')
+      })
+      await frame(page, 2)
+      const frappe = await page.evaluate(() => ({
+        note: document.getElementById('tx-note')?.textContent ?? '',
+        compte: document.getElementById('tx-compte')?.textContent ?? '',
+        compteVisible:
+          typeof document.getElementById('tx-compte')?.checkVisibility === 'function'
+            ? document.getElementById('tx-compte').checkVisibility()
+            : (document.getElementById('tx-compte')?.getClientRects().length ?? 0) > 0,
+        texte: window.__encre.texte().composition?.texte ?? null,
+      }))
+      j.cas(
+        'C.3 · (c) après « abc » tapé, la note dit « 3 caractères »',
+        'la note VISIBLE contient « 3 caractères » (elle restait à « 0 caractère »)',
+        { texte: frappe.texte, extrait: frappe.note.slice(90, 150) },
+        frappe.texte === 'abc' && /3 caractères/.test(frappe.note),
+      )
+      j.cas(
+        'C.3 · (c) le compteur COURT du haut du panneau dit la même chose',
+        '#tx-compte visible et = « 3 caractères · 1 ligne »',
+        { compte: frappe.compte, visible: frappe.compteVisible },
+        frappe.compteVisible === true && frappe.compte === '3 caractères · 1 ligne',
+      )
+      j.cas(
+        'C.3 · (d) pendant la frappe, la phrase est au FUTUR',
+        'la note commence par « Se posera »',
+        `« ${frappe.note.slice(0, 40)}… »`,
+        frappe.note.startsWith('Se posera'),
+      )
+
+      await page.evaluate(() => window.__encre.texteOps.taper('def'))
+      await frame(page, 2)
+      const frappe2 = await page.evaluate(() => ({
+        note: document.getElementById('tx-note')?.textContent ?? '',
+        compte: document.getElementById('tx-compte')?.textContent ?? '',
+      }))
+      j.cas(
+        'C.3 · (c) les compteurs SUIVENT — 3 puis 6, sans toucher au panneau',
+        'la note dit « 6 caractères » et le compteur « 6 caractères · 1 ligne »',
+        { compte: frappe2.compte, note6: /6 caractères/.test(frappe2.note) },
+        /6 caractères/.test(frappe2.note) && frappe2.compte === '6 caractères · 1 ligne',
+      )
+
+      /* ── CONTRE-PREUVES de C.3, chacune sur LA mesure de SON cas (n°120) ──
+       * Celles du TOUR DE GARDE (outil, compositions) vivent plus bas, avec les
+       * cas qu'elles sabordent : une contre-preuve séparée de sa mesure finit
+       * par contester l'état d'un autre cas. */
+      j.cas(
+        'CP C.3 · « le bloc s’ouvre au centre de la vue, où qu’on clique »',
+        `doit tomber : bx = centre − 230 = ${(monde.centreVue[0] - 230).toFixed(3)}`,
+        pose === null ? 'aucune composition' : { bx: +pose.bx.toFixed(3), centreMoins230: +(monde.centreVue[0] - 230).toFixed(3) },
+        pose !== null && Math.abs(pose.bx - (monde.centreVue[0] - 230)) <= TOL_ANCRE,
+        { contrePreuve: true },
+      )
+      j.cas(
+        'CP C.3 · « deux appuis sur T posent encore du texte »',
+        'doit tomber : le document a gagné des traits',
+        { traitsAuDepart, apresDeuxTaps: tap2.traits },
+        tap2.traits > traitsAuDepart,
+        { contrePreuve: true },
+      )
+      j.cas(
+        'CP C.3 · « les compteurs restent à zéro pendant la frappe »',
+        'doit tomber : la note dit encore « 0 caractère » après « abc »',
+        { extrait: frappe.note.slice(90, 150) },
+        /0 caractère/.test(frappe.note),
+        { contrePreuve: true },
+      )
+
+      /* ═══ la note sous les yeux, pour les cas A15 — même bloc, texte remplacé ═══ */
+      await page.evaluate(() => {
+        const E = window.__encre
+        for (let i = 0; i < 6; i++) E.texteOps.touche('Backspace')
+        E.texteOps.taper('Bonjour')
+      })
       await frame(page, 2)
       const lu = await noteLue()
 
@@ -695,6 +890,17 @@ await jouer(
       const toast = await page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
       j.cas('A15 · le message de pose redit en quoi le texte a été posé',
         'le toast contient « contour »', `« ${toast} »`, /contour/i.test(toast))
+      /**
+       * C.3 · (d) LES DEUX TEMPS SE RÉPONDENT. Le panneau parle d'un bloc qui
+       * n'est pas encore dans le document (« Se posera »), le toast d'un fait
+       * accompli (« Texte posé ») — c'est le seul instant où il l'est. Les deux
+       * assertions vivent CÔTE À CÔTE parce qu'un seul des deux temps prouvé
+       * laisserait passer la phrase qui dirait « posé » des deux côtés, c'est-
+       * à-dire le défaut d'origine.
+       */
+      j.cas('C.3 · (d) le toast de pose est au PASSÉ',
+        'le toast commence par « Texte posé »', `« ${toast.slice(0, 40)}… »`,
+        toast.startsWith('Texte posé'))
 
       /**
        * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
@@ -705,28 +911,186 @@ await jouer(
        * et tant qu'elle ne le voyait pas, les cas ci-dessus étaient verts sans
        * rien prouver. L'assertion et cette phrase disent donc la même chose.
        *
-       * La fermeture passe par le GESTE QUI FERME RÉELLEMENT un panneau : le
-       * premier contact sur le canvas (`src/tools.ts:881`, règle Procreate) —
-       * il est CONSOMMÉ et ne pose aucun trait. Le bouton `#btn-texte`, lui,
-       * rouvrirait une composition en même temps qu'il referme le popover.
+       * ⚠️ LA FERMETURE A CHANGÉ DE GESTE AVEC LE CONTRAT (T10, leçon n°155).
+       * Elle passait par le premier contact sur le canvas (`src/tools.ts:912`,
+       * règle Procreate) — mais sous le panneau Texte ce contact ARME désormais
+       * le posé : il ouvre une boîte au lieu de refermer le panneau, et ce cas
+       * serait resté rouge pour une raison qui n'est pas la sienne. C'est le
+       * BOUTON T qui referme : il n'ouvre plus de composition, et la
+       * composition en cours vient d'être posée juste au-dessus, si bien qu'il
+       * ne peut plus rien poser non plus. La sortie reste à UN geste.
        */
-      const TAPS = [[900, 600], [980, 640], [700, 300]]
-      let tap = null
-      for (const [x, y] of TAPS) {
-        const pts = [[x, y, 0.5], [x + 2, y + 1, 0.5], [x + 4, y + 2, 0.5]]
-        if ((await obstacle(page, pts)) === null) { tap = pts; break }
-      }
-      if (tap === null) throw new Error('aucune zone de canvas libre pour refermer le panneau')
-      await geste(cdp, tap)
-      await frame(page, 2)
+      await page.click('#btn-texte')
+      await page.waitForTimeout(150)
       const ferme = await noteLue()
-      j.cas('prémisse · le contact sur le canvas a bien REFERMÉ le panneau Texte',
+      j.cas('prémisse · un second appui sur T a bien REFERMÉ le panneau Texte',
         'la classe `ouvert` est retirée', `panneau ${ferme.panneauOuvert}`,
         ferme.panneauOuvert === false)
       j.cas('contre-preuve · panneau FERMÉ, l’oracle DOIT voir `#tx-note` masquée',
         'l’oracle voit encore #tx-note visible',
         `panneau ${ferme.panneauOuvert} · noteVisible ${ferme.noteVisible} · corpsVisible ${ferme.corpsVisible}`,
         ferme.noteVisible === true, { contrePreuve: true })
+
+      /* ══ C.3 · UNE FRAPPE = UNE COMPOSITION (garde, points 2 et 3) ══ */
+      /**
+       * PLACÉ APRÈS LE BLOC A15, et pas au milieu : ces cas CHANGENT d'outil et
+       * posent des traits, donc ils détruiraient la prémisse « une composition
+       * vivante avec Bonjour » que le bloc A15 mesure. Un banc dont un cas
+       * dépend de l'ordre des autres est ce que la leçon n°120 interdit ; ici
+       * l'ordre est explicite et chaque cas remonte son état de départ.
+       *
+       * LE COMPTEUR SE LIT PAR `texteOps.compositions()` ET JAMAIS PAR
+       * `texte()` : la lecture d'état compose pour se rendre, donc l'encadrer
+       * d'appels à `texte()` mesurerait la sonde autant que le sujet (n°75). Les
+       * deux relevés et la frappe tiennent dans UNE évaluation de page — aucune
+       * frame ne peut s'intercaler et ajouter la composition du dessinateur.
+       */
+      await page.click('#btn-texte') // ré-armer (le bloc A15 a laissé tout fermé)
+      await page.waitForTimeout(150)
+      await geste(cdp, [[cible[0], cible[1], 0.5]])
+      await frame(page, 2)
+      const cout = await page.evaluate(() => {
+        const E = window.__encre
+        E.texteOps.taper('abc')
+        const a = E.texteOps.compositions()
+        E.texteOps.taper('x')
+        const b = E.texteOps.compositions()
+        E.texteOps.touche('ArrowLeft')
+        const c = E.texteOps.compositions()
+        return { parLettre: b - a, parFleche: c - b }
+      })
+      j.cas(
+        'C.3 · une frappe ne compose la mise en page QU’UNE fois',
+        '1 appel à composer() par lettre ET par flèche maintenue (3 avant le correctif)',
+        cout,
+        cout.parLettre === 1 && cout.parFleche === 1,
+      )
+      /**
+       * PANNEAU FERMÉ, LA FRAPPE NE COMPOSE PLUS RIEN — le cas RÉEL que la garde
+       * a nommé : ouvrir Calques referme `#texte` (les popovers sont exclusifs)
+       * pendant que la composition VIT, et `majNote` écrivait alors dans du DOM
+       * que personne ne voit. Le geste est celui de l'utilisateur, pas une porte
+       * de banc.
+       */
+      await page.click('#btn-calques')
+      await page.waitForTimeout(150)
+      const cache = await page.evaluate(() => {
+        const E = window.__encre
+        const a = E.texteOps.compositions()
+        E.texteOps.taper('z')
+        const b = E.texteOps.compositions()
+        return {
+          panneauTexte: document.getElementById('texte')?.classList.contains('ouvert') === true,
+          delta: b - a,
+          compositionVivante: E.texte().actif,
+        }
+      })
+      j.cas(
+        'C.3 · panneau FERMÉ, la frappe ne compose plus pour du DOM caché',
+        'texte masqué, 0 composition, et le bloc de texte TOUJOURS vivant',
+        cache,
+        cache.panneauTexte === false && cache.delta === 0 && cache.compositionVivante === true,
+      )
+
+      /* ══ C.3 · ARMÉ NE SURVIT PAS AU CHANGEMENT D'OUTIL (garde, point 1) ══ */
+      /**
+       * LE DÉFAUT QUE LA GARDE A TROUVÉ : `arme()` est vrai dès que `#texte`
+       * porte `ouvert`, et aucun chemin de changement d'outil ne le refermait —
+       * les raccourcis `p/b/t/h/e/v/s` et les boutons Gomme, Ciseaux, Lame
+       * passent tous par `select()` nu, et la ligne `togglePopover(null)` du
+       * bouton Pinceau est morte. Le clic qui aurait dû dessiner posait du texte
+       * pendant que la barre affichait l'autre outil en `.actif` — `texteSaisir`
+       * précède `fermerPopoversAuGeste` dans la chaîne de main.ts.
+       *
+       * Les deux cas couvrent les DEUX familles de chemin : le raccourci
+       * clavier et un bouton de barre. Chacun repart d'un état armé propre.
+       */
+      await page.evaluate(() => window.__encre.texteOps.annuler())
+      await page.click('#btn-calques') // refermer Calques, rien d'ouvert
+      await page.waitForTimeout(150)
+      const ZONE = [[760, 400, 0.5], [800, 430, 0.5], [840, 400, 0.5]]
+      if ((await obstacle(page, ZONE)) !== null) throw new Error('zone masquée pour les cas d’outil')
+      const armerPuis = async (faire) => {
+        await page.click('#btn-texte')
+        await page.waitForTimeout(150)
+        // LA PRÉMISSE EST DANS LA MESURE : un cas qui changerait d'outil sans
+        // avoir été armé serait vert sans rien prouver (leçon n°95).
+        const armeAvant = await page.evaluate(() => window.__encre.texte().arme)
+        await faire()
+        await page.waitForTimeout(150)
+        const t0 = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+        await geste(cdp, ZONE)
+        await frame(page, 3)
+        const apres = await page.evaluate((n) => ({
+          outil: window.__encre.tools.tool,
+          panneau: document.getElementById('texte')?.classList.contains('ouvert') === true,
+          arme: window.__encre.texte().arme,
+          blocOuvert: window.__encre.texte().actif,
+          traitsPoses: window.__encre.strokes.filter((s) => !s.deleted).length - n,
+        }), t0)
+        return { armeAvant, ...apres }
+      }
+      // (a) le RACCOURCI CLAVIER `p` — le chemin `this.select(kind)` nu.
+      const clavier = await armerPuis(async () => { await page.keyboard.press('p') })
+      j.cas(
+        'C.3 · (a) panneau armé + touche `p` : le clic DESSINE, il ne pose pas de texte',
+        'armé avant, puis panneau refermé, désarmé, AUCUN bloc, 1 trait posé',
+        clavier,
+        clavier.armeAvant === true && clavier.panneau === false && clavier.arme === false &&
+          clavier.blocOuvert === false && clavier.traitsPoses === 1,
+      )
+      // (b) le BOUTON GOMME — le chemin `select('eraser')` d'un bouton de barre.
+      const gomme = await armerPuis(async () => { await page.click('#btn-gomme') })
+      j.cas(
+        'C.3 · (b) panneau armé + bouton Gomme : le clic GOMME, il ne pose pas de texte',
+        'outil `eraser`, panneau refermé, désarmé, AUCUN bloc de texte',
+        gomme,
+        gomme.armeAvant === true && gomme.outil === 'eraser' && gomme.panneau === false &&
+          gomme.arme === false && gomme.blocOuvert === false,
+      )
+      /**
+       * CONTRE-PREUVE DU CHEMIN DE LA BIBLIOTHÈQUE (garde, point 1) : le
+       * correctif ne referme QUE les panneaux qui arment. S'il avait fermé tous
+       * les popovers dans `select()`, choisir une brosse dans la grille aurait
+       * refermé `#brosses` — et `choisirOutil` du pilote, qui tape ensuite sur
+       * `#btn-brosse` pour refermer, l'aurait ROUVERTE. Le premier geste de
+       * chaque banc aurait alors été dépensé à refermer un panneau (constat
+       * n°32, les deux faux KO de la bissection du 04/09).
+       */
+      await choisirOutil(page, 'stylo')
+      const biblio = await page.evaluate(() => ({
+        outil: window.__encre.tools.tool,
+        brosses: document.getElementById('brosses')?.classList.contains('ouvert') === true,
+      }))
+      j.cas(
+        'C.3 · choisir une brosse dans la bibliothèque la laisse se refermer normalement',
+        'outil `pen` et #brosses FERMÉ après `choisirOutil` (le contrat du pilote)',
+        biblio,
+        biblio.outil === 'pen' && biblio.brosses === false,
+      )
+
+      /* ── CONTRE-PREUVES du tour de garde, sur LA mesure de LEUR cas (n°120) ── */
+      j.cas(
+        'CP garde · « armé survit au changement d’outil, le clic pose du texte sous le pinceau »',
+        'doit tomber : un bloc de texte s’est ouvert alors que l’outil est le pinceau',
+        clavier,
+        clavier.blocOuvert === true,
+        { contrePreuve: true },
+      )
+      j.cas(
+        'CP garde · « une frappe compose encore trois fois »',
+        'doit tomber : ≥ 2 compositions pour une seule lettre',
+        cout,
+        cout.parLettre >= 2,
+        { contrePreuve: true },
+      )
+      j.cas(
+        'CP garde · « la frappe compose encore panneau fermé »',
+        'doit tomber : ≥ 1 composition alors que #texte est masqué',
+        cache,
+        cache.delta >= 1,
+        { contrePreuve: true },
+      )
 
       /* ── CONTRE-PREUVE n°1 : « le lissage a été désactivé PARTOUT » ── */
       j.cas(

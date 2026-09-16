@@ -850,6 +850,18 @@ export function setPopoverFlottant(id: (typeof POPOVERS)[number], v: boolean): v
   else popoverFlottant.delete(id)
 }
 
+/**
+ * LES PANNEAUX DONT L'OUVERTURE ARME UN GESTE DE CANEVAS (T10).
+ *
+ * `#texte` est le seul aujourd'hui : ouvert, il fait que le prochain contact
+ * sur le canvas pose une boîte de texte au lieu d'un trait. Un tel panneau ne
+ * peut pas survivre à un changement d'outil — la barre dirait « pinceau »
+ * pendant que le clic poserait du texte. Une CONSTANTE plutôt qu'un test en
+ * dur : le jour où un second panneau arme, il s'ajoute ici et hérite de la
+ * règle, au lieu d'être oublié (leçon n°79).
+ */
+const POPOVERS_ARMANT_LE_CANEVAS: ReadonlyArray<(typeof POPOVERS)[number]> = ['texte']
+
 /** Un seul popover ouvert à la fois (comportement Procreate), les flottants
  * exceptés — voir `garderFlottants` ci-dessus. */
 export function togglePopover(
@@ -3687,6 +3699,38 @@ export class Tools {
 
   private select(kind: ToolKind, onChange: () => void): void {
     this.tool = kind
+    /**
+     * LE PANNEAU QUI ARME LE CANEVAS MEURT AVEC LE CHANGEMENT D'OUTIL (T10).
+     *
+     * Le panneau Texte OUVERT arme le posé : le prochain contact sur le canvas
+     * y ouvre une boîte au lieu de dessiner (`texte.ts`, `arme()`). Or `select`
+     * est le SEUL écrivain de `this.tool` et aucun de ses appelants ne refermait
+     * quoi que ce soit — les raccourcis `p/b/t/h/e/v/s`, les boutons Gomme,
+     * Ciseaux et Lame passent tous ici nus, et la ligne `togglePopover(null)`
+     * du bouton Pinceau est MORTE (`select` pose `this.lastBrush = kind` avant
+     * qu'elle ne teste `this.tool !== this.lastBrush`). Résultat mesuré : la
+     * barre montrait le pinceau en `.actif` et le clic posait du texte —
+     * `texteSaisir` est appelé dans main.ts AVANT `fermerPopoversAuGeste`, si
+     * bien que le geste qui refermait le panneau ouvrait un bloc.
+     *
+     * ⚠️ PAS `togglePopover(null)` INCONDITIONNEL, et c'est la garde de ce
+     * correctif : ce même `select` est appelé DEPUIS la bibliothèque de brosses
+     * (choisir une brosse dans la grille). Tout refermer y aurait fermé le
+     * popover que le geste suivant du pilote rouvre pour le refermer
+     * (`pilote.mjs`, `choisirOutil` via `brosse`) — la bibliothèque serait
+     * restée OUVERTE en fin de `choisirOutil`, et le premier geste de chaque
+     * banc aurait été dépensé à la refermer sans dessiner (constat n°32, les
+     * deux faux KO de la bissection du 04/09). Le remède porte donc sur les
+     * seuls panneaux qui ARMENT, et il est bit-identique pour tous les autres :
+     * les popovers étant exclusifs, `#texte` ne peut pas être ouvert pendant
+     * qu'on choisit une brosse dans `#brosses`.
+     *
+     * LE DOM ET PAS LE MIROIR, comme `popoverActif` : une lecture de classe par
+     * changement d'outil — un tap, jamais une frame.
+     */
+    for (const p of POPOVERS_ARMANT_LE_CANEVAS) {
+      if (document.getElementById(p)?.classList.contains('ouvert') === true) togglePopover(null)
+    }
     // La barre choisie MEURT avec l'outil (constat n°31) : les Ciseaux et la
     // Lame ne sont ni S ni V, et une brosse encore moins. Sans cette remise,
     // un retour au lasso rouvrirait la barre de transformation d'un geste
