@@ -162,7 +162,15 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-05 midi) — RUN « DESSINER AVEC L'IA » TERMINÉ, LE PROCHAIN PAS
+**CAP ACTUEL (2026-09-16) — RUN « SUITE DU GATE IA » CLOS, LE PROCHAIN PAS EST LE RETOUR
+DE REDA SUR LE PUPITRE.** Ses 37 gestes / 11 arbitrages / 1 ajout du gate IA sont traités en
+10 commits sur `vague10-theme` (7240cb9 → 1640279 : MCP en langage naturel + onglet masqué,
+gomme fine, formes cristallisées parfaites, outil Sélection, habillage, texte au clic), `main`
+intact. Fichier de run : `docs/gate-ia-run-2026-09-15.md`. Pupitre 00271356 republié (cartes
+« Fait depuis », bloc E, § 2.11). Reprise : bandeau vert du 16/09 en tête de
+`docs/prompts-reprise.md`. Leçons 150-157. Ne JAMAIS `pkill -f serveur/mcp.js`.
+
+**CAP PRÉCÉDENT (2026-09-05 midi) — RUN « DESSINER AVEC L'IA » TERMINÉ, LE PROCHAIN PAS
 EST LE GATE MANUEL DE REDA.** API (4683067) → tas 2 UX outils (33c308a) → MCP T1-T5 +
 vague finale (1e991a5) : tout codé, revu, gardé, committé sur `vague10-theme`, `main`
 intact. **Dossier de gate : `docs/dossier-de-gate-ia.md`** (37 gestes, 42 arbitrages).

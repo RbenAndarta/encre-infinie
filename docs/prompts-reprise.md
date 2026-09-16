@@ -1,5 +1,31 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-16 (03:30) — RUN « SUITE DU GATE IA » CLOS : 10 TRANCHES COMMITTÉES, PUPITRE REPUBLIÉ, LE PROCHAIN PAS EST LE RETOUR DE REDA SUR LES CARTES « FAIT DEPUIS »
+>
+> Reda a joué le gate IA (37/37 gestes, 11/42 arbitrages, 1 ajout, 28 captures, 06 → 14/09) puis a demandé
+> le 15/09 « corrige tout ce que j'ai notifié, sans interruption ». Fait, sur `vague10-theme`
+> (`main` INTACT 799d752, rien de mergé, rien de déployé) — fichier de run `docs/gate-ia-run-2026-09-15.md`
+> (T1-T22, tous FAIT ou PARQUÉ avec raison) : 7240cb9 MCP serveur (invite « dessiner » en UNE phrase,
+> repère par numéro ou nom, sinon la vue ; refus « onglet masqué » ; consigne « n'ouvre aucun navigateur » ;
+> capture d'invite bornée 8 s) · aa90153 gomme fine (« bande plus fine que le pas du trait », leçon 150) ·
+> 17b8953 badge en bas · ad05262 pont onglet (visibilité) · 26277b0 formes cristallisées parfaites
+> (`brosseFermee` + option `ferme` du tessellateur, épaisseur constante, pivot ⌥, tap ⇧, ⌥ triangle ; leçons
+> 151-153) · f694d26 + fe378ea outil Sélection (Échap quitte, second tap S/V, verrou de geste, Sélectionner
+> le contenu ; leçons 154-155) · 575fa6d habillage (actif > survol, `.hors-outil`, copie de secours ; 156) ·
+> 1640279 texte (posé au clic, compteurs vivants, « Se posera en CONTOURS » ; 157). Garde RAS à chaque tranche
+> (deux passes quand elle a trouvé), bancs verts (jonction, habillage, selection-sortie neufs), gzip 368,80 ko
+> (plafond du run 369,80). **Pupitre 00271356 republié** : chaque carte traitée porte un bloc vert « Fait
+> depuis » avec le geste à rejouer, bloc E = 5 tests neufs (onglet masqué, invite en une phrase, sans onglet,
+> mesurer pendant, preset inexistant), § 2.11 = 3 arbitrages nés du run (gomme fine geste entier ou trait
+> par trait, résidu de jonction étoile/hexagone, surplus après Simplifier), ajout « gomme par pixel » marqué
+> traité. **REPRISE** : lire ses réponses par `read_db` (README du pupitre) — d'abord les cartes « Fait
+> depuis » qu'il re-marque KO/à revoir, puis le bloc E, puis § 2.11, puis les 31 arbitrages restants
+> (§ 2.3 → § 2.10, « aujourd'hui » tant qu'il n'a rien dit). Parqués (dans « La suite ») : galerie plein
+> écran (D.1.2), lettres pleines + édition d'un texte posé (C.3), polygones réguliers ⌥ (m ≥ 5), découpe de
+> mcp.js, `sock === onglet`. ⚠️ Pendant le run j'ai tué par erreur le serveur MCP `encre` de sa session
+> (`pkill -f serveur/mcp.js`) : il doit refaire `/mcp` — JAMAIS ce pkill (mémoire encre-jamais-pkill-mcp).
+> À vérifier par Reda seul : que Claude Code transmet bien la phrase entière à l'invite (geste E.2).
+>
 > # 🟢 2026-09-06 (11:00) — GATE IA EN COURS SUR LE PUPITRE — GESTES RÉÉCRITS ET REPUBLIÉS (64fbe37), PLUS RIEN EN VOL
 >
 > La réécriture en langage courant est FAITE et republiée à la même adresse : 37 gestes en étapes

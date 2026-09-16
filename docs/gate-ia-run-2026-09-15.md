@@ -55,15 +55,15 @@ chacune). Chaque tranche note son delta ici ; un dépassement se DIT et se justi
 | T16 | **« N'ouvre pas de navigateur toi-même »** dans les refus sans onglet, les descriptions d'outils et l'invite : donner le lien à l'utilisateur et attendre. | D.1.3 (« il ouvre Claude Chrome et dessine dans n'importe quel canevas ») | FAIT (serveur) — `CONSIGNE_LIEN` sur tous les refus, `tools/list` sans onglet, `encre_pont_etat`, description d'`encre_pont_lien` |
 | T17 | **Badge de pilotage EN BAS** (il est en haut et recouvre le panneau Calques). | D.2.1 (capture) | FAIT — `#pilotage` en bas à droite (index.html), capture vérifiée sur 5174 (lot ouvert) |
 | T18 | **`opId` identique sur brouillon_ouvrir / dessin / valider** : vérifier que c'est le lot (voulu) et l'écrire dans `docs/api.md` ; compteur qui repart à 1 au réappairage. | journal § 13, § 19.2.5 | FAIT (docs) — api.md § 10 : même `opId` pour tout un lot (voulu), compteur propre à la page (repart au rechargement, pas au réappairage) |
-| T19 | **Mesurer PENDANT un dessin** : geste réécrit avec le rythme `vivant` (les appels sont séquentiels). | D.4.2, journal § 19.2.7 | À FAIRE (pupitre) |
+| T19 | **Mesurer PENDANT un dessin** : geste réécrit avec le rythme `vivant` (les appels sont séquentiels). | D.4.2, journal § 19.2.7 | FAIT — geste E.4 du pupitre (phrase complète : rythme vivant → spirale → mesure pendant) + l'invite `tester` le dit à Claude |
 
 ## D. Le pupitre et la clôture
 
 | # | Item | État |
 |---|------|------|
 | T20 | `docs/pupitre-captures.js` cassé (`require` sous `"type": "module"`) → `.cjs`. | FAIT |
-| T21 | Réécrire en clair les cartes non comprises (C.9, 2.2.1, 2.2.2, 2.2.3, 2.2.5) avec CE QUI A ÉTÉ FAIT et ce qu'il reste à vérifier ; ajouter les 8 tests du journal § 19.2 ; marquer l'ajout traité ; onglet Suivi = ce run ; republier. | À FAIRE |
-| T22 | Journal du 06/09 committé ; bandeau vert de `docs/prompts-reprise.md` ; mémoire ; leçons si erreur nouvelle. | À FAIRE |
+| T21 | Réécrire en clair les cartes non comprises (C.9, 2.2.1, 2.2.2, 2.2.3, 2.2.5) avec CE QUI A ÉTÉ FAIT et ce qu'il reste à vérifier ; ajouter les 8 tests du journal § 19.2 ; marquer l'ajout traité ; onglet Suivi = ce run ; republier. | FAIT — 14 gestes et 8 arbitrages portent un bloc « Fait depuis » ; C.9, 2.2.1, 2.2.3 réécrits en clair ; 2.2.5 laissé (aucun code, à trancher) ; bloc E = 5 tests neufs (les 8 du journal : 3 sont couverts par les cartes existantes ou par la doc) ; § 2.11 = N1-N3 ; ajout traité en base ; Suivi = ce run ; republié (label « Run 15-16/09 : 10 tranches faites ») |
+| T22 | Journal du 06/09 committé ; bandeau vert de `docs/prompts-reprise.md` ; mémoire ; leçons si erreur nouvelle. | FAIT — journal (7240cb9), bandeau 16/09, CAP ACTUEL de CLAUDE.md, mémoire close, leçons 150-157 |
 
 ## Arbitrages sans réponse (2.3.1 → 2.10.3, 31)
 
