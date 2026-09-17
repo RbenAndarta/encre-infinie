@@ -1,5 +1,16 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟠 2026-09-17 (01:15, avant /clear) — VERDICT DE REDA APRÈS 585737d : « ÇA FONCTIONNE MIEUX MAIS IL RESTE DES CAS DE GOMME NON TRAITÉS » — LA REPRISE COMMENCE PAR LUI DEMANDER CES CAS
+>
+> Ne pas re-chercher à l'aveugle (les repros synthétiques ont raté deux fois le geste réel, leçons 158/160).
+> Pour CHAQUE cas restant, lui demander : le geste en une phrase (vite/lent, tenu, frôle/traverse, un ou
+> plusieurs traits), `window.__encre.gomme()` collé juste après le relâché, une capture pendant et une après
+> — ou le pont (`encre_pont_lien`, il ouvre lui-même le lien sur 5173, onglet devant). Lire `refus` (neuf
+> causes), `materialisee`, `mordus/candidats`, `coupes`. Pistes connues non couvertes : frôlement couvrant
+> DEUX points d'un tracé lâche ; geste enveloppant → refus budget → bande ; arbitrage 2.11.1 (« bande
+> toujours ») qui supprimerait la classe entière. gzip 369,20/369,80 : 0,60 ko de marge. Puis les 16 gestes
+> (mémoire encre-liste-a-rejouer-2026-09-16). Détail des trois correctifs : bandeau ci-dessous.
+>
 > # 🟢 2026-09-17 (nuit) — GOMME, 3e CORRECTIF (585737d) : LE FRÔLEMENT DE BORD ENTRE DEUX POINTS EST VU, LA COUVERTURE EST COMPLÈTE PAR SOUS-ÉCHANTILLONNAGE ; LE PROCHAIN PAS EST LE RETEST DE REDA PUIS LES 16 GESTES
 >
 > Après 641e316, Reda : « la gomme marche une fois sur deux ». Ses deux bilans : efface MAL = `materialisee
