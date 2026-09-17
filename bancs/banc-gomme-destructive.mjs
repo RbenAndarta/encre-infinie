@@ -33,7 +33,7 @@
  * remplit. **C'est LE geste que Reda refera.**
  */
 
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { recharger, choisirOutil, reglerTaille, verrouEpaisseur, etat, obstacle, contour } from './pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
@@ -176,6 +176,67 @@ const grille = async (page, hex, fen) => {
   // `undefined` que les mesures de forme transformeraient en NaN silencieux.
   if (g.erreur) throw new Error(`grille : ${g.erreur}`)
   return g
+}
+
+/**
+ * LA LIGNE `y` RELEVÉE À L'ÉCRAN, rendue comme `grille` — l'UNIQUE mesure de ce
+ * banc qui ne passe pas par l'export, et la seule qui ne PEUT pas y passer.
+ *
+ * ⚠️ L'APERÇU D'UN COUP DE GOMME N'EST PAS AU DOCUMENT. `liveEraseMesh` vit le
+ * temps du geste, dans la composition ; `exporter({cadre:'vue'})` rend le
+ * DOCUMENT. Lui demander ce que l'aperçu creuse ne rendrait pas une mesure
+ * fausse — il rendrait une mesure VIDE.
+ *
+ * ⚠️ ET CE N'EST PAS NON PLUS `extract.pixels`, QUE TOUT LE RESTE DU DÉPÔT
+ * EMPLOIE POUR « L'ÉCRAN » — c'est MESURÉ, pas supposé. Pendant le geste, sur la
+ * ligne de la gomme, `extract.pixels` sur le stage rend **55 px d'encre continue
+ * moins un trou de 2 px**, quand la capture rend **52 px de papier** au même
+ * instant et au même endroit. La raison est connue du dépôt : l'aperçu de gomme
+ * creuse par le TAMPON DE PROFONDEUR, et `extract` re-rend la scène dans une
+ * cible temporaire qui n'en a pas — c'est la famille du B40, « le coupable est le
+ * FBO d'export sans depth ». On lit donc la CAPTURE, c'est-à-dire ce que Reda
+ * voit, décodée dans la page comme le fait `banc-qs-modificateurs`.
+ *
+ * ⚠️ CE QU'ON LUI DEMANDE EST UNE PRÉSENCE, PAS UN COMPTE — et c'est la raison
+ * pour laquelle la capture est acceptable ICI et nulle part ailleurs dans ce
+ * banc. L'anneau du curseur de gomme y est dessiné (c'est le +284 px du
+ * doc-comment en tête) : il ne peut qu'ÉLARGIR une plage de papier, jamais en
+ * créer une plus large que son propre DIAMÈTRE. Le seuil du cas qui l'emploie se
+ * pose donc au-dessus de ce diamètre, jamais à 1 px.
+ *
+ * La restitution est celle de `grille` — un `0`/`1` par px, indexé en px ÉCRAN —
+ * donc `entailleLigne` s'y applique sans savoir d'où vient l'image.
+ */
+const ligneEcran = async (page, hex, fen, y) => {
+  const w = fen[2] - fen[0] + 1
+  const buf = await page.screenshot({ type: 'png', clip: { x: fen[0], y, width: w, height: 1 } })
+  return page.evaluate(
+    async ([b64, f, yy, larg, h, tol]) => {
+      const img = new Image()
+      img.src = 'data:image/png;base64,' + b64
+      await img.decode()
+      const cv = document.createElement('canvas')
+      cv.width = img.width
+      cv.height = img.height
+      const ctx = cv.getContext('2d', { willReadFrequently: true })
+      ctx.drawImage(img, 0, 0)
+      const d = ctx.getImageData(0, 0, cv.width, cv.height).data
+      const v = parseInt(h.replace('#', ''), 16)
+      const enc = [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+      // La capture peut être en 2× (DPR) : on rend UN point par px ÉCRAN, en
+      // lisant le pixel d'image correspondant — le contrat de `grille`.
+      const k = cv.width / larg
+      const l = []
+      for (let x = 0; x < larg; x++) {
+        const i = Math.min(cv.width - 1, Math.round(x * k)) * 4
+        let m = 0
+        for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(d[i + c] - enc[c]))
+        l.push(m <= tol ? 1 : 0)
+      }
+      return { out: [l], fen: [f[0], yy, f[2], yy] }
+    },
+    [buf.toString('base64'), fen, y, w, hex, TOL],
+  )
 }
 
 /**
@@ -1213,6 +1274,351 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
           dS2.bandes === 0 &&
           entailleA(grS, YT, xs1) >= GOMME_FINE - ENTAILLE_ECART &&
           entailleA(grS, YT, xs2) >= GOMME_FINE - ENTAILLE_ECART,
+      )
+    }
+    /* ══ 5bis-F. LE FRÔLEMENT DE BORD ENTRE DEUX POINTS (constat de Reda, 17/09) ══ */
+    {
+      /**
+       * ⚠️ CE QUE CE CAS ATTRAPE — LE TROISIÈME TROU DE LA MÊME FAMILLE, ET LE
+       * PREMIER QUI NE DEMANDE AUCUNE TRAVERSÉE.
+       *
+       * Les deux précédents (n°150, n°158) parlaient d'une bande qui TRAVERSE le
+       * trait entre deux points. Celui-ci ne le traverse pas : la gomme longe le
+       * BORD, à distance de l'axe, sur une longueur PLUS COURTE que le pas. Deux
+       * régimes en sortent, et aucun des deux mécanismes ne les couvre :
+       *  - la bande ne touche AUCUN point : les deux sections du segment sont
+       *    vides, l'axe n'est pas croisé — ni T1 ni le garde par croisement ne la
+       *    voient. `mordus 0`, `refus null`, rien n'est posé : le geste est un
+       *    NON-ÉVÉNEMENT, l'aperçu se referme (c'est le cas de la leçon n°150,
+       *    sans sa traversée) ;
+       *  - la bande touche UN point : T1 la voit, le plan passe — mais T2
+       *    (`rubansDepuisSections`) bissecte la frontière LE LONG DE L'AXE entre
+       *    ce point pris et ses voisins libres, et l'axe ne croisant jamais le
+       *    polygone, la frontière retombe sur le point. La morsure est réduite à
+       *    UNE TRANCHE.
+       *
+       * MESURÉ SUR HEAD (775c70b), balayage d'un pas entier, trait de 40 px à 8
+       * subdivisions (pas médian 70 px), gomme de 12 px longue de 34 px posée
+       * 13 px au-dessus de l'axe : encre retirée **0, 14, 6, 3, 8, 15, 0 px** aux
+       * sept positions, pour un aperçu de ~400 px. Deux positions ne retirent
+       * RIEN (`mordus 0 · refus null`), les cinq autres DÉCOUPENT en ne retirant
+       * qu'une tranche. Captures : entaille blanche nette pendant le geste, trait
+       * INTACT après.
+       *
+       * ⚠️ POURQUOI ON BALAIE — même raison qu'au 5bis et au 5bis-U : la grille
+       * qui décide est celle de `bakeRadius`, décalée par le lissage `streamline`,
+       * donc on ne la calcule pas, on la parcourt et on laisse le MOTEUR dire.
+       *
+       * ⚠️ LA GRANDEUR EST ICI UNE QUANTITÉ D'ENCRE, PAS UNE LARGEUR D'ENTAILLE —
+       * et c'est le seul cas de ce banc où c'est le bon choix. Le défaut n'est pas
+       * « l'entaille s'est refermée » (elle l'est à deux positions sur sept
+       * seulement) : c'est « la morsure a été réduite à une tranche ». Une largeur
+       * d'entaille sur une ligne ne sépare pas ces deux-là ; l'encre RETIRÉE dans
+       * la fenêtre, si.
+       */
+      const YT = 420
+      /** Le début du balayage — la bande est COURTE, elle n'est pas centrée. */
+      const X0 = 690
+      /**
+       * LE TRAIT EST PLUS ÉPAIS QUE CELUI DU RESTE DU BANC — **40 px** et non 32,
+       * et c'est une contrainte de géométrie, pas un réglage : la gomme doit mordre
+       * le BORD sans atteindre l'AXE, donc il faut `DY_F + rayon de gomme` sous le
+       * rayon du trait (13 + 6 < 20). À 32 px la bande déborderait par-dessus le
+       * bord et le cas mesurerait autre chose.
+       */
+      const TAILLE_F = 40
+      /** 8 subdivisions sur 560 px : ~70 px de pas, soit DEUX FOIS la longueur de
+       * la bande — c'est la condition du cas, et la prémisse la VÉRIFIE. */
+      const SUBDIV_F = 8
+      /** La bande, en px écran : **34**, donc plus courte que le pas. */
+      const LONG_F = 34
+      /** La gomme passe **13 px AU-DESSUS** de l'axe : elle mord le bord et
+       * n'atteint jamais la ligne centrale. C'est ce qui rend le test d'axe
+       * inopérant — il n'y a rien à croiser. */
+      const DY_F = 13
+      /** Un PAS entier en sept positions. */
+      const BALAYAGE_F = [0, 10, 20, 30, 40, 50, 60]
+      /**
+       * L'ENCRE QUE LA MORSURE DOIT RETIRER de la fenêtre, en px, ANNONCÉE AVANT
+       * LA MESURE : **150**. D'où vient le chiffre : l'aperçu creuse 34 × 12 px,
+       * soit ~408 px moins ses deux embouts ; HEAD rendait 0, 14, 6, 3, 8, 15, 0.
+       * Le seuil sépare donc « la morsure est rendue » de « elle est réduite à la
+       * tranche d'un point », avec une marge de 2,5× qui ne dépend d'aucun bord
+       * antialiasé.
+       */
+      const RETIRE_MIN = 150
+      /**
+       * L'ENTAILLE DE L'APERÇU attendue, en px : **24**, soit DEUX FOIS le
+       * diamètre de l'anneau de curseur (12 px). Au-dessus de ce seuil, la plage
+       * de papier relevée à l'écran ne peut pas venir de l'anneau seul — elle
+       * vient de la bande, qui en couvre 46 (34 + deux embouts de 6).
+       */
+      const APERCU_MIN = 24
+      /**
+       * LA COULEUR DU TRAIT, lue ICI et pas par `couleur` — et ce n'est pas un
+       * doublon de complaisance. `couleur` ignore par construction les tracés de
+       * moins de 30 flottants, pour choisir le trait PRINCIPAL d'une scène qui en
+       * porte plusieurs ; un tracé à 8 subdivisions en porte 27 et lui rendrait
+       * `undefined` (le 5bis le dit : le banc LEVAIT au lieu de mesurer, et c'est
+       * pour ça qu'il tient ses deux pas à 12 et 220 subdivisions). La scène d'ici
+       * n'a qu'UN trait non-gomme, et le pas de 70 px EST le sujet du cas : on le
+       * lit sans plancher.
+       */
+      const couleurF = (p) =>
+        p.evaluate(() => {
+          const v = window.__encre.strokes.filter((s) => !s.deleted && !s.erase)
+          const s = v[v.length - 1]
+          return `#${(s.color >>> 0).toString(16).padStart(6, '0')}`
+        })
+
+      const relevesF = []
+      let pasF = null
+      for (const d of BALAYAGE_F) {
+        await recharger(page, { query: SEMIS })
+        await choisirOutil(page, 'pinceau')
+        await reglerTaille(page, TAILLE_F)
+        await verrouEpaisseur(page, false)
+        await tracer(page, cdp, 420, YT, 980, YT, SUBDIV_F)
+        if (pasF === null) pasF = await pasDuTrait(page)
+        const hexF = await couleurF(page)
+        const x0 = X0 + d
+        const x1 = x0 + LONG_F
+        const FEN_F = [x0 - 10, YT - 30, x1 + 10, YT + 30]
+        const avantF = await releve(page, hexF, FEN_F)
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, GOMME_FINE)
+        const gp = segment(x0, YT - DY_F, x1, YT - DY_F, 8, 0.9)
+        const gObsF = await obstacle(page, gp)
+        if (gObsF !== null) throw new Error(`la gomme ne va pas au canvas : ${gObsF}`)
+        // LE GESTE EST LAISSÉ EN COURS : l'aperçu ne vit que là, et c'est lui que
+        // l'utilisateur voit promettre l'effacement.
+        await geste(cdp, gp, { type: 'pen', sansRelache: true })
+        await frame(page, 3)
+        const apercu = entailleLigne(await ligneEcran(page, hexF, FEN_F, YT - DY_F), YT - DY_F)
+        await relacher(cdp, x1, YT - DY_F, 'pen')
+        await reposer(page, 700)
+        const bF = await bilan(page)
+        const dF = await doc(page)
+        const apresF = await releve(page, hexF, FEN_F)
+        relevesF.push({
+          d,
+          apercu,
+          retire: avantF.n - apresF.n,
+          materialisee: bF.materialisee,
+          refus: bF.refus,
+          mordus: bF.mordus,
+          coupes: bF.coupes,
+          bandes: dF.bandes,
+        })
+      }
+      const detailF = relevesF
+        .map((r) => `+${r.d}:{${r.materialisee ? 'coupe' : 'bande'} retiré ${r.retire} aperçu ${r.apercu} m${r.mordus} b${r.bandes}}`)
+        .join(' ')
+
+      j.cas(
+        'prémisse · la bande TIENT ENTRE DEUX POINTS — elle est plus courte que le pas',
+        `pas médian > ${LONG_F} px (la longueur de la bande), sinon le cas n’exerce rien`,
+        `${pasF.n} points · pas médian ${pasF.median} px · bande ${LONG_F} px · gomme ${GOMME_FINE} px`,
+        pasF.median > LONG_F,
+      )
+      // ⚠️ LA PRÉMISSE QUI DIT QUE LE GESTE PROMET QUELQUE CHOSE. Sans elle, un
+      // cas vert ne prouverait que l'absence de promesse : une gomme qui ne
+      // creuse rien à l'aperçu n'a rien à tenir au relâché.
+      j.cas(
+        'prémisse · à CHAQUE position, l’APERÇU entame bien le bord du trait',
+        `une plage de papier d’au moins ${APERCU_MIN} px sur la ligne de la gomme, pendant le geste (relevé d’ÉCRAN : l’aperçu n’est pas au document)`,
+        relevesF.map((r) => `+${r.d}:${r.apercu}`).join(' '),
+        relevesF.length === BALAYAGE_F.length && relevesF.every((r) => r.apercu >= APERCU_MIN),
+      )
+      // ⚠️ LE CAS DE REDA DU 17/09, AU PIXEL. C'est celui-ci qui rougit sur HEAD :
+      // deux positions à 0 px retiré, cinq sous 20 px, pour un aperçu de ~400.
+      j.cas(
+        'LE CONSTAT DE REDA (17/09) · le FRÔLEMENT DE BORD retire vraiment son encre',
+        `au moins ${RETIRE_MIN} px d’encre retirés dans la fenêtre à chacune des sept positions (HEAD : 0, 14, 6, 3, 8, 15, 0)`,
+        `retirés [${relevesF.map((r) => r.retire).join(', ')}] px · ${detailF}`,
+        relevesF.length === BALAYAGE_F.length && relevesF.every((r) => r.retire >= RETIRE_MIN),
+      )
+      j.cas(
+        'la règle · à CHAQUE position, la gomme garde la BANDE et le refus se nomme',
+        'materialisee false, refus « bande plus fine que le pas du trait », au moins un trait mordu, une bande au document',
+        detailF,
+        relevesF.every(
+          (r) =>
+            r.materialisee === false &&
+            r.refus === 'bande plus fine que le pas du trait' &&
+            r.mordus >= 1 &&
+            r.bandes === 1,
+        ),
+      )
+
+      // ── LA POLARITÉ : une TRAVERSÉE FRANCHE du même trait, à 8 subdivisions,
+      //    par une gomme de 44 px. Elle doit rester DÉCOUPÉE. Sans ce cas, un
+      //    correctif qui refuserait TOUT rendrait le constat de Reda vert pour
+      //    rien — le refus est une borne, jamais un veto (même précaution qu'au
+      //    5bis-U). Le balayage est là parce qu'une gomme de 44 px sur un pas de
+      //    70 px tombe PARFOIS entre deux points : ces positions-là sont refusées
+      //    depuis la leçon n°150, et c'est le comportement voulu. Ce qu'on exige
+      //    est qu'il en reste qui découpent, et qu'elles découpent proprement.
+      const GOMME_LARGE = 44
+      const BALAYAGE_T = [0, 18, 36, 54]
+      const relevesT = []
+      for (const d of BALAYAGE_T) {
+        await recharger(page, { query: SEMIS })
+        await choisirOutil(page, 'pinceau')
+        await reglerTaille(page, TAILLE_F)
+        await verrouEpaisseur(page, false)
+        await tracer(page, cdp, 420, YT, 980, YT, SUBDIV_F)
+        const x = X0 + d
+        await gommer(page, cdp, x, YT - 90, x, YT + 90, GOMME_LARGE)
+        const bT = await bilan(page)
+        const dT = await doc(page)
+        relevesT.push({
+          d,
+          materialisee: bT.materialisee,
+          refus: bT.refus,
+          coupes: bT.coupes,
+          bakes: dT.bakes,
+          bandes: dT.bandes,
+        })
+      }
+      const coupeesT = relevesT.filter((r) => r.materialisee === true)
+      j.cas(
+        'la POLARITÉ · une TRAVERSÉE FRANCHE du même trait reste DÉCOUPÉE',
+        'au moins une position sur quatre découpe, et chaque découpe rend une coupe, deux morceaux et aucune bande',
+        relevesT
+          .map((r) => `+${r.d}:{${r.materialisee ? 'coupe' : `bande(${r.refus})`} c${r.coupes} bakés ${r.bakes} b${r.bandes}}`)
+          .join(' '),
+        coupeesT.length >= 1 && coupeesT.every((r) => r.coupes === 1 && r.bakes === 2 && r.bandes === 0),
+      )
+    }
+    /* ══ 5bis-B. LE BUDGET DE SOUS-ÉCHANTILLONNAGE (garde adverse, 17/09) ══ */
+    {
+      /**
+       * ⚠️ CE QUE CE CAS ATTRAPE — LE PRIX DU GARDE PRÉCÉDENT, PAS SA JUSTESSE.
+       *
+       * `bandeInvisibleAT1` sous-échantillonne le trait à la finesse de la BANDE
+       * sur tout segment aux deux sections vides dont la bbox ÉLARGIE rencontre
+       * celle du polygone. Or l'écrémage est la BBOX de la bande, pas la bande :
+       * un geste en **U** englobe tout ce qu'il encercle sans en toucher un seul
+       * trait, et chaque segment survolé paie `k − 1` sections complètes, chacune
+       * en O(sommets du contour). Le produit explose quand le pas du trait est
+       * grand DEVANT le rayon de la gomme — c'est-à-dire le geste fin sur un tracé
+       * rapide, le cas même pour lequel le garde existe.
+       *
+       * MESURÉ PAR LA GARDE ADVERSE hors navigateur (64 candidats sous la bbox
+       * d'un U, aucun touché) : 22 ms pour une gomme de 40 sur un pas de 12, mais
+       * **54 ms pour la gomme PAR DÉFAUT** (14 px, pas 20) — le budget de relâché
+       * en vaut 50 —, 222 ms pour la gomme minimale sur un pas de 40, et jusqu'à
+       * **37 secondes** quand le plancher de sous-pas prend la main, ce qui arrive
+       * dès qu'on a zoomé ~6× depuis le tracé. Un relâché qui gèle est le défaut
+       * que toute cette tranche existe pour ne pas produire.
+       *
+       * LE REMÈDE MESURÉ ICI n'est pas un plafond de `k` — il rendrait le garde
+       * muet sur les tracés les plus lâches, c'est-à-dire là où il sert (c'est le
+       * plafond de `segTs`, leçon écrite dans `transverse.ts`). C'est un BUDGET DE
+       * TRAVAIL par geste : au dépassement, on REFUSE en le nommant, et la bande
+       * garde l'aperçu au pixel. La grandeur qui compte est donc le TEMPS.
+       *
+       * ⚠️ LA SCÈNE EST ADVERSE PAR CONSTRUCTION, et ses trois propriétés sont
+       * VÉRIFIÉES et non supposées : 64 candidats (le plafond de traits, pour que
+       * ce ne soit pas LUI qui tombe), AUCUN touché, et un pas de trait très large
+       * devant la gomme.
+       */
+      const YB0 = 200
+      const YB1 = 578
+      /** 64 traits — exactement le plafond `GOMME_BUDGET_TRAITS`, pour que le
+       * refus mesuré ne soit pas celui du budget de TRAITS. */
+      const TRAITS = 64
+      /** 4 subdivisions sur 700 px : ~175 px de pas, soit ~50 fois le rayon de la
+       * gomme minimale — c'est ce rapport qui fixe le nombre de sous-points. */
+      const SUBDIV_B = 4
+      /** La gomme la plus FINE de l'outil : le pire rapport pas/rayon. */
+      const GOMME_MIN = 6
+      /**
+       * LE TEMPS DU RELÂCHÉ, en ms, ANNONCÉ AVANT LA MESURE : **30**, et c'est le
+       * bilan du MOTEUR (`__encre.gomme().ms`), jamais le temps mural du banc.
+       * D'où vient le chiffre : le budget du relâché est de 50 ms pour une rafale
+       * de 20 traits MORDUS ; une scène où la gomme ne touche RIEN doit rester
+       * franchement en dessous, sans quoi le travail inutile est devenu la
+       * dépense principale.
+       */
+      const MS_MAX = 30
+      /** Le U qui ENCERCLE sans toucher : il longe la gauche, le dessous et la
+       * droite de la pile. Ses branches sont hors des traits, sa bbox les contient
+       * tous — c'est exactement la configuration que l'écrémage ne sait pas
+       * écarter. Beaucoup de points : le contour de la bande est le facteur O() de
+       * chaque section virtuelle, donc il fait partie de l'adversité. */
+      const uLarge = () => [
+        ...segment(200, 150, 200, 690, 120, 0.9),
+        ...segment(200, 690, 1100, 690, 120, 0.9).slice(1),
+        ...segment(1100, 690, 1100, 150, 120, 0.9).slice(1),
+      ]
+      const poserPile = async (n) => {
+        await recharger(page, { query: SEMIS })
+        await choisirOutil(page, 'pinceau')
+        await reglerTaille(page, TAILLE)
+        await verrouEpaisseur(page, false)
+        for (let i = 0; i < n; i++) {
+          const y = Math.round(YB0 + ((YB1 - YB0) * i) / (TRAITS - 1))
+          await tracer(page, cdp, 300, y, 1000, y, SUBDIV_B)
+        }
+      }
+      const gommerEnU = async () => {
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, GOMME_MIN)
+        const u = uLarge()
+        const gObsB = await obstacle(page, u)
+        if (gObsB !== null) throw new Error(`la gomme ne va pas au canvas : ${gObsB}`)
+        await geste(cdp, u, { type: 'pen' })
+        await reposer(page, 700)
+        return { b: await bilan(page), d: await doc(page) }
+      }
+
+      await poserPile(TRAITS)
+      const pasB = await pasDuTrait(page)
+      const { b: bB, d: dB } = await gommerEnU()
+
+      j.cas(
+        'prémisse · la scène est bien ADVERSE — 64 candidats sous la bbox du U, aucun touché',
+        `exactement ${TRAITS} candidats (le plafond de traits ne doit PAS être la cause) et 0 mordu`,
+        `candidats ${bB.candidats} · mordus ${bB.mordus} · refus ${bB.refus}`,
+        bB.candidats === TRAITS && bB.mordus === 0,
+      )
+      j.cas(
+        'prémisse · le pas du trait est très large DEVANT la gomme — c’est lui qui fixe le nombre de sous-points',
+        `pas médian > 10 × ${GOMME_MIN} px`,
+        `${pasB.n} points · pas médian ${pasB.median} px · gomme ${GOMME_MIN} px`,
+        pasB.median > 10 * GOMME_MIN,
+      )
+      // ⚠️ LE CAS DE LA GARDE, ET SA GRANDEUR EST LE TEMPS. Sans budget, ce même
+      // geste paie 15 000 sections virtuelles complètes pour ne rien apprendre.
+      j.cas(
+        'LE RELÂCHÉ NE GÈLE PAS · le sous-échantillonnage a un BUDGET, et il le tient',
+        `coût moteur < ${MS_MAX} ms sur la scène adverse (budget de relâché : 50 ms)`,
+        `${bB.ms} ms · ${JSON.stringify(bB)}`,
+        bB.ms < MS_MAX,
+      )
+      j.cas(
+        'refus 8 · au dépassement, la cause est NOMMÉE à part et la bande est gardée',
+        'materialisee false, refus commençant par « budget de sous-échantillonnage », une bande au document',
+        `refus ${bB.refus} · materialisee ${bB.materialisee} · bandes ${dB.bandes}`,
+        bB.materialisee === false &&
+          typeof bB.refus === 'string' &&
+          bB.refus.startsWith('budget de sous-échantillonnage') &&
+          dB.bandes === 1,
+      )
+
+      // ── LA POLARITÉ : la MÊME gomme, le MÊME U, sur TROIS traits. Le travail
+      //    tombe d'un facteur 20 et le budget ne doit PAS se déclencher — sans ce
+      //    cas, un budget réglé trop bas refuserait tout et le cas ci-dessus
+      //    serait vert pour rien.
+      await poserPile(3)
+      const { b: b3, d: d3 } = await gommerEnU()
+      j.cas(
+        'la POLARITÉ · sur 3 traits, le MÊME geste ne déclenche AUCUN refus de budget',
+        'aucun refus de budget de sous-échantillonnage, et aucune bande laissée au document',
+        `candidats ${b3.candidats} · refus ${b3.refus} · ${b3.ms} ms · bandes ${d3.bandes}`,
+        !(typeof b3.refus === 'string' && b3.refus.startsWith('budget de sous-échantillonnage')) && d3.bandes === 0,
       )
     }
     /* ══ 5ter. LA MORSURE PARTIELLE — la gomme longe le BORD sans traverser ══ */

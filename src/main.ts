@@ -71,9 +71,9 @@ import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homograph
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
+  bandeInvisibleAT1,
   bandeSelfTest,
   contourDeBande,
-  croisementAveugle,
   largeurHorsEmbouts,
   planFaisable,
   pointInPoly,
@@ -7950,6 +7950,73 @@ function porteeGomme(): number[] | null {
 const GOMME_BUDGET_TRAITS = 64
 
 /**
+ * BUDGET DE TRAVAIL DU SOUS-ÉCHANTILLONNAGE (`bandeInvisibleAT1`), en TESTS
+ * D'ARÊTE — **4 millions**, et c'est une borne de TEMPS déguisée en compte.
+ *
+ * Pourquoi une borne existe : l'écrémage par segment est la BBOX de la bande, pas
+ * la bande. Un geste en U englobe tout ce qu'il encercle sans rien toucher, et
+ * chaque segment survolé paie `k − 1` sections complètes. MESURÉ par la garde
+ * adverse (64 candidats sous la bbox d'un U, aucun touché) : la gomme PAR DÉFAUT
+ * y prenait **54 ms** pour un budget de relâché de 50, la gomme minimale sur un
+ * pas de 40 **222 ms**, et jusqu'à **37 secondes** quand le plancher de sous-pas
+ * prend la main — c'est-à-dire dès qu'on a zoomé ~6× depuis le tracé.
+ *
+ * D'où vient le chiffre : une section virtuelle coûte un `segPolyCrossings` plus
+ * un `pointInPoly` par sous-intervalle, tous deux linéaires en SOMMETS du contour
+ * de la bande. La RÈGLE est « le sous-échantillonnage ne prend que le TIERS du
+ * budget de relâché », soit ~16 ms sur 50 ; la VALEUR en découle par le coût d'un
+ * test d'arête, et celui-ci se mesure là où le geste a lieu.
+ *
+ * ⚠️ **LA VALEUR EST CALIBRÉE SUR LE NAVIGATEUR, PAS SUR NODE, ET L'ÉCART EST UN
+ * FACTEUR 2,7.** La garde avait mesuré ~4 ns par sommet visité sous node et
+ * proposé 4e6 pour 16 ms. Dans Chrome, sur ce Mac, la même arithmétique vaut
+ * **~10,8 ns** : 4e6 y coûtait **40,4 ms** sur la scène adverse (mesuré,
+ * `__encre.gomme().ms`, 5 390 sections × 742 sommets), et surtout il laissait
+ * passer à **58 ms** la scène que la garde tenait pour courante (gomme de 40 sur
+ * un pas de 12, 64 candidats sous la bbox d'un U, aucun touché) — au-dessus du
+ * budget de relâché tout entier, sans jamais se déclencher. Un budget qui ne
+ * borne pas le cas qu'il devait borner n'est pas un budget. 1,5e6 × 10,8 ns
+ * ≈ 16 ms : la règle est tenue, cette fois dans le moteur réel.
+ *
+ * Le budget se convertit en sections à l'entrée du plan, en divisant par le
+ * nombre de sommets : une bande à contour lourd a droit à moins de sections, ce
+ * qui est exactement la bonne monnaie.
+ *
+ * ⚠️ CE QUE LA CALIBRATION COÛTE, ET C'EST UN ARBITRAGE, PAS UN DÉTAIL : un geste
+ * ENVELOPPANT qui ne touche rien (un U autour d'une zone dense) retombe désormais
+ * sur la BANDE, laquelle mordra plus tard ce qu'on déposera là — la dette même que
+ * cette tranche existe pour réduire. On l'accepte parce qu'elle est INVISIBLE au
+ * geste (un aperçu qui n'efface rien ne promet rien) alors qu'un relâché de 58 ms
+ * se sent, et que la règle n°1 du projet est la sensation.
+ *
+ * ⚠️ À RECALIBRER SUR LA MACHINE PLANCHER : la grandeur qui décide est
+ * `__encre.gomme().ms`, que `banc:gomme-destructive` rend à chaque cas (bloc
+ * 5bis-B, seuil 30 ms sur la scène adverse). Au-delà, le relâché GÈLE, et un
+ * geste qui gèle est le défaut que toute cette tranche existe pour ne pas
+ * produire.
+ *
+ * ═══ LA SUITE, QUI RENDRAIT CE BUDGET RAREMENT ATTEINT ═══
+ *
+ * Ce budget borne un travail dont l'essentiel est INUTILE, et la cause est un
+ * écrémage mal choisi : `bandeInvisibleAT1` écarte ses segments sur la BBOX du
+ * contour de la bande, qui pour un geste en **U** est l'enveloppe de tout ce
+ * qu'il encercle. Chaque trait de l'intérieur y entre alors qu'aucun n'est à
+ * portée de la gomme.
+ *
+ * Le bon écrémage est la PROXIMITÉ À LA POLYLIGNE de la gomme, pas à son
+ * rectangle : un segment de trait n'est concerné que s'il passe à moins de
+ * `rSeg + rBande` d'un point du tracé de gomme. Un U cesse alors d'attirer son
+ * intérieur, et le budget ne se déclenche plus que sur des gestes qui touchent
+ * vraiment beaucoup de matière. C'est une TRANCHE, pas une ligne : il faut un
+ * index sur les points de la bande (une grille au pas `rBande`, la même idée que
+ * le culling du moteur) pour que la question « à portée ? » ne coûte pas
+ * elle-même O(points de la bande) par segment, et il faut la mesurer contre les
+ * mêmes scènes. Le budget reste de toute façon nécessaire comme dernier filet :
+ * un écrémage plus fin réduit la fréquence du refus, il ne borne pas le pire cas.
+ */
+const GOMME_TRAVAIL_MAX = 1.5e6
+
+/**
  * BILAN DU DERNIER COUP DE GOMME (T7) — la sonde sans laquelle « la gomme a-t-elle
  * découpé ? » n'a pas de réponse.
  *
@@ -7961,7 +8028,7 @@ const GOMME_BUDGET_TRAITS = 64
  * puisse l'interroger.
  *
  * `refus` porte la CAUSE quand la bande est conservée, jamais un simple booléen :
- * les causes ne demandent pas la même action de qui les lit. Elles sont **HUIT**,
+ * les causes ne demandent pas la même action de qui les lit. Elles sont **NEUF**,
  * et cette liste est tenue à jour parce qu'un compte faux y a déjà survécu à sa
  * correction (elle était écrite « trois » quand le code en portait six) :
  *
@@ -7971,15 +8038,19 @@ const GOMME_BUDGET_TRAITS = 64
  * | `symétrie` | un guide est actif — la bande sait creuser le miroir, pas la découpe |
  * | `épaisseur verrouillée` | la largeur vue n'est pas celle de la géométrie |
  * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
- * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points d'un trait, où que ce soit sur le trait |
+ * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points, ou ne touche qu'UN point sans traverser l'axe : T1 ne la voit pas, T2 ne saurait pas la bissecter |
  * | `budget (N > 64)` | trop de traits pour un seul relâché |
+ * | `budget de sous-échantillonnage` | la bande sous l'enveloppe d'un U, ou le plancher de sous-pas actif après un fort zoom : trop de sections virtuelles pour un relâché — géométrie INCOMPLÈTE, bande gardée |
  * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
  * | `bande dégénérée` | garde d'entrée : contour à moins de 3 sommets |
  *
  * Toutes sont exercées par `banc:gomme-destructive` sauf `bande dégénérée`, qui
  * est une garde d'entrée que je ne sais pas déclencher, et elle le dit —
  * `trop de tronçons` depuis que la garde a montré comment l'atteindre, `bande
- * plus fine que le pas du trait` depuis le constat de Reda du 2026-09-14. Les
+ * plus fine que le pas du trait` depuis le constat de Reda du 2026-09-14,
+ * `budget de sous-échantillonnage` depuis le bloc 5bis-B, dont la scène adverse
+ * (64 traits à pas large, gomme minimale en U qui n'en touche aucun) vient de la
+ * garde du 2026-09-17. Les
  * causes se NOMMENT, elles ne se comptent pas : un renvoi ordinal (« la
  * sixième ») a déjà désigné la mauvaise ligne au premier ajout dans ce tableau.
  */
@@ -8074,8 +8145,14 @@ interface PlanGomme {
  *   qu'aux points du tracé, la bande passe entre deux d'entre eux, et sans ce
  *   refus le geste était un non-événement (constat de Reda, 2026-09-14). Le
  *   refus se décide PAR CROISEMENT et non par trait — un trait mordu ailleurs
- *   laissait ses autres croisements se refermer (2026-09-16) ;
- * - **le BUDGET** dépassé.
+ *   laissait ses autres croisements se refermer (2026-09-16) — et la question
+ *   se pose désormais à la FINESSE DE LA BANDE, par sous-échantillonnage, parce
+ *   qu'un frôlement de bord n'a ni croisement ni traversée à montrer
+ *   (2026-09-17, `bandeInvisibleAT1`) ;
+ * - **le BUDGET** dépassé — celui des TRAITS (trop de candidats pour un relâché)
+ *   comme celui du TRAVAIL de sous-échantillonnage, qui est une borne de temps :
+ *   au-delà, la géométrie est incomplète, donc aucune cause géométrique n'est
+ *   établie et le refus le DIT au lieu de se replier sur celle d'à côté.
  *
  * Dans TOUS ces cas on garde la BANDE, c'est-à-dire le comportement d'avant
  * cette tranche. La liste complète des causes, et laquelle est exercée par
@@ -8139,11 +8216,39 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
   }
   // La bande, bakée puis rendue en polygone — dans SON repère local.
   const bandeBaked = bakeRadius(bandePts, bandeBrush)
+  /**
+   * LE RAYON MAXIMUM DE LA BANDE, en px de son repère local — la FINESSE à
+   * laquelle `bandeInvisibleAT1` sous-échantillonnera chaque candidat.
+   *
+   * Le maximum et non le minimum : tout tracé à fuseau finit à un rayon NUL à
+   * chacun de ses bouts (contrat de `bakeRadius`), et un pas de sous-échantillon
+   * nul n'est pas un pas. La réserve que ça laisse — une bande très inégale
+   * glissant sa partie la plus fine entre deux sous-points — est écrite au
+   * doc-comment de `bandeInvisibleAT1` plutôt que supposée absente.
+   */
+  let rBandeLocal = 0
+  for (let i = 2; i < bandeBaked.length; i += 3) {
+    if (bandeBaked[i]! > rBandeLocal) rBandeLocal = bandeBaked[i]!
+  }
   const contour = contourDeBande(bandeBaked)
   if (contour.length < 6) {
     plan.refus = 'bande dégénérée'
     return plan
   }
+  /**
+   * LE BUDGET DE TRAVAIL DU SOUS-ÉCHANTILLONNAGE — créé UNE FOIS ICI, dépensé par
+   * tous les candidats, et converti en SECTIONS VIRTUELLES par le poids du
+   * contour : chacune coûte un balayage d'arêtes, donc un contour lourd achète
+   * moins de sections avec le même temps (cf. `GOMME_TRAVAIL_MAX`).
+   *
+   * ⚠️ IL N'EST PAS ESTIMÉ D'AVANCE, ET C'EST DÉLIBÉRÉ : prévoir le travail
+   * demanderait de recopier ICI la sélection des segments de `bandeInvisibleAT1`
+   * (les deux sections vides, la bbox élargie du rayon) — le doublon de la leçon
+   * n°94, qui divergerait au premier réglage. On le DÉPENSE et on regarde s'il a
+   * manqué.
+   */
+  const budgetSections = Math.max(1, Math.floor(GOMME_TRAVAIL_MAX / (contour.length / 2)))
+  const budget = { reste: budgetSections }
   // …puis porté en MONDE, une seule fois. C'est le repère commun : chaque trait
   // candidat le ramènera ensuite dans le sien. Passer par l'ÉCRAN
   // (`polyToStrokeLocal`) serait un détour ET une dépendance à la caméra, que
@@ -8206,61 +8311,87 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
       }
     }
     /**
-     * ⚠️ LA BANDE PASSÉE ENTRE DEUX POINTS — le geste qui RATE sous les yeux.
+     * ⚠️ LA BANDE QUE T1 NE VOIT PAS — le geste qui RATE sous les yeux.
      *
-     * `sectionsTransverses` n'interroge le contour qu'AUX POINTS du trait. Une
-     * bande plus étroite que le PAS d'échantillonnage passe donc entre deux
-     * d'entre eux : les deux sections du segment sont vides, rien ne le mord, et
-     * `rubansDepuisSections` ne le rattrape pas non plus (il ne bissecte qu'entre
-     * un point PRIS et un point LIBRE). Sans refus, la bande de profondeur n'est
-     * pas posée : le relâché est un NON-ÉVÉNEMENT, l'aperçu montrait une entaille
-     * nette, elle se referme.
+     * `sectionsTransverses` n'interroge le contour qu'AUX POINTS du trait, et
+     * `rubansDepuisSections` ne bissecte sa frontière QUE LE LONG DE L'AXE. Une
+     * bande plus fine que le PAS d'échantillonnage tombe donc dans un angle mort
+     * à TROIS entrées, et il a fallu trois constats de Reda pour les voir toutes
+     * — trois correctifs à la pièce, dont chacun a révélé le suivant : c'est le
+     * signal « la PIÈCE est fausse », pas « il manque un cas » (leçon n°160).
      *
-     * C'EST LE CONSTAT DE REDA DU 2026-09-14, et il est mesuré, pas déduit : six
-     * traits de 16 px échantillonnés tous les 20 px, une gomme de 8 px en
-     * travers — entaille de 10 px pendant le geste, **0 px après**, encre de la
-     * fenêtre identique au pixel avant et après (18 876 px), `candidats 6 ·
-     * mordus 0 · coupes 0 · refus null`. Les mêmes traits sous une gomme de 48 px
-     * se découpent (entaille 58 px à l'aperçu comme au relâché), et la même gomme
-     * de 8 px découpe un trait échantillonné tous les 2,6 px : **c'est le pas qui
-     * décide, pas la largeur** — ni la re-simulation de pression (les morceaux
-     * sont bakés), ni le plan de coupe, ni la morsure partielle (mesurée exacte :
-     * 54 → 29 px d'épaisseur, aperçu et relâché, écart 0 sur huit colonnes).
+     * - **14/09** — la bande passe entre deux points et ne mord RIEN : six traits
+     *   de 16 px échantillonnés tous les 20 px, gomme de 8 px en travers, entaille
+     *   de 10 px pendant le geste et **0 px après**, encre de la fenêtre identique
+     *   au pixel (18 876 px), `candidats 6 · mordus 0 · coupes 0 · refus null`.
+     *   Rien n'étant mordu, aucun refus ne tombait, donc aucune bande n'était
+     *   posée : le relâché était un NON-ÉVÉNEMENT (n°150) ;
+     * - **16/09** — elle croise le même trait deux fois, un croisement vu et
+     *   l'autre non : le refus se décidait par TRAIT, donc un trait mordu ailleurs
+     *   passait en découpe et son croisement aveugle se refermait. **Six positions
+     *   sur huit** d'un pas balayé, avec un U de 12 px sur un trait à 46,67 px de
+     *   pas (n°158) ;
+     * - **17/09** — elle FRÔLE le bord sans jamais croiser l'axe : bande de 12 px
+     *   longue de 34 px (le pas en vaut 70), parallèle au trait, 13 px au-dessus
+     *   de son axe. Deux positions sur sept ne retiraient RIEN, les cinq autres
+     *   DÉCOUPAIENT en ne retirant que **3 à 15 px** d'encre là où l'aperçu en
+     *   creusait ~400 — T2, ne trouvant aucune frontière sur un axe que la bande
+     *   ne traverse pas, rabattait la morsure sur la TRANCHE du seul point vu.
      *
-     * ⚠️ ET LE REFUS SE DÉCIDE PAR CROISEMENT, PAS PAR TRAIT — correction du
-     * 2026-09-16, second constat de Reda (il gomme un tag en ZIGZAG : chaque
-     * trait est croisé plusieurs fois). La première version lisait
-     * `!mord && axeRencontrePoly(baked, local)` : le refus ne tombait que si le
-     * trait n'avait AUCUN point sous la bande. Un trait qui en avait UN était
-     * mordu, le plan passait, et ses AUTRES croisements — aveugles à T1 comme à
-     * T2 — n'étaient ni découpés ni tenus par une bande : ils se REFERMAIENT.
-     * MESURÉ au balayage d'un pas entier avec un geste en U qui croise deux fois
-     * le même trait (gomme 12 px, trait à 12 subdivisions, pas médian 46,67 px) :
-     * **six positions sur huit** passaient en découpe en laissant un croisement à
-     * 0 px d'entaille, les deux autres refusaient et gardaient les deux. D'où
-     * `croisementAveugle`, qui pose la question SEGMENT PAR SEGMENT, sur ceux
-     * dont les deux sections sont vides.
+     * **LA FIDÉLITÉ D'UNE DÉCOUPE PAR ÉCHANTILLONNAGE VIENT DE LA DENSITÉ, PAS DE
+     * LA TRAVERSÉE** : la même morsure de bord, sur un tracé échantillonné serré,
+     * est rendue exactement (52 → 28 px d'épaisseur, une coupe, aucun refus).
+     * `bandeInvisibleAT1` pose donc la question UNE fois, à la finesse de la
+     * BANDE : entre deux points libres elle sous-échantillonne le trait au rayon
+     * de la bande et y demande la MÊME section qu'à un vrai point ; et elle refuse
+     * la morsure ISOLÉE que l'axe ne traverse pas, la seule que ce
+     * sous-échantillonnage ne peut pas voir (le point est PRIS).
      *
-     * ON REFUSE DONC, comme pour le translucide, et pour la même raison : la
-     * bande de profondeur EST l'aperçu, donc la garder rend au pixel ce que
-     * l'utilisateur voyait. Découper juste demanderait d'INSÉRER des points dans
-     * le trait là où la bande le croise ; or `tessellateStroke` lisse une spline
-     * À TRAVERS les points, donc en ajouter déplace la courbe des morceaux
-     * survivants sur tout tracé courbe — la déformation même qu'on ferme ici.
-     * C'est un chantier sur le chemin T1/T2 partagé avec le lasso et la lame, pas
-     * une tranche.
+     * ON REFUSE, comme pour le translucide, et pour la même raison : la bande de
+     * profondeur EST l'aperçu, donc la garder rend au pixel ce que l'utilisateur
+     * voyait. Découper juste demanderait d'INSÉRER des points dans le trait là où
+     * la bande le croise ; or `tessellateStroke` lisse une spline À TRAVERS les
+     * points, donc en ajouter déplace la courbe des morceaux survivants sur tout
+     * tracé courbe — la déformation même qu'on ferme ici. C'est un chantier sur le
+     * chemin T1/T2 partagé avec le lasso et la lame, pas une tranche.
      *
-     * `croisementAveugle` est une condition SUFFISANTE de morsure : un candidat
-     * que la bande ne touche pas vraiment rend faux et reste sauté — une bande
-     * qui ne mord rien ne doit JAMAIS être posée (c'est la dette pure que cette
-     * tranche existe pour fermer). SON COÛT : un `segPolyCrossings` par segment
-     * aux DEUX sections vides, écrémé par la bbox du polygone, sur les candidats
-     * seulement et AU RELÂCHÉ — jamais au `pointermove`. C'est le même ordre que
-     * `sectionsTransverses`, qui en paie déjà un par point. Il se paie désormais
-     * sur TOUS les candidats et plus seulement sur ceux que T1 n'a pas vus :
-     * c'est le prix exact de la question posée par croisement.
+     * `bandeInvisibleAT1` est une condition SUFFISANTE de morsure : un candidat
+     * que la bande ne touche pas vraiment rend faux et reste sauté — une bande qui
+     * ne mord rien ne doit JAMAIS être posée (c'est la dette pure que cette tranche
+     * existe pour fermer). SON COÛT : sur les candidats seulement et AU RELÂCHÉ —
+     * jamais au `pointermove` — `k − 1` sections virtuelles par segment aux DEUX
+     * sections vides écrémé par la bbox, `k = ceil(pas / rayon de la bande)`, soit
+     * 1 pour une gomme plus large que le pas (le cas courant) et ~12 pour la gomme
+     * de 12 px du constat sur un pas de 70.
      */
-    const aveugle = croisementAveugle(baked, sections, local)
+    /**
+     * LE PAS DU SOUS-ÉCHANTILLONNAGE, DANS LE REPÈRE DE **CE** TRAIT — classe n°1
+     * du protocole, écrite parce qu'aucun typecheck ne la voit.
+     *
+     * `rBandeLocal` est un rayon en px du repère local de LA BANDE (celui de
+     * `bandeBaked`, à l'échelle 1). Le contour de la bande a suivi la chaîne
+     * `local bande → monde → local du trait` : `monde` divise par `dz` (le zoom de
+     * naissance du geste), `mondeVersStrokeLocal` multiplie par `s.drawZoom`. Le
+     * rayon doit suivre la MÊME chaîne, sans quoi un trait né à un autre zoom se
+     * verrait sous-échantillonner à un pas qui n'est pas celui de sa gomme.
+     */
+    const sousPas = (rBandeLocal * s.drawZoom) / dz
+    const aveugle = bandeInvisibleAT1(baked, sections, local, sousPas, budget)
+    /**
+     * ⚠️ LE BUDGET ÉPUISÉ SE NOMME À PART, JAMAIS REPLIÉ SUR « bande plus fine que
+     * le pas du trait ». Quand il manque, la géométrie est INCOMPLÈTE : aucune
+     * cause géométrique n'est établie, et une cause fausse est pire qu'une cause
+     * grossière — c'est elle qu'on lira pour décider quoi corriger (n°64).
+     *
+     * Il tombe AVANT `plan.mordus++` : un candidat dont on a arrêté d'examiner la
+     * géométrie n'est pas un candidat MORDU, et le bilan ne doit pas l'affirmer.
+     * `reste` vaut −1 et pas 0 — cf. le décrément de `bandeInvisibleAT1` : 0
+     * signifie « épuisé pile sur le dernier travail utile », un verdict valable.
+     */
+    if (budget.reste < 0) {
+      plan.refus = `budget de sous-échantillonnage (${budgetSections} sections épuisées, contour ${contour.length / 2} sommets)`
+      return plan
+    }
     if (!mord && !aveugle) continue // la bbox le disait candidat, la géométrie dit non
     plan.mordus++
     // Le refus « pas du trait » vient APRÈS « épaisseur verrouillée » et

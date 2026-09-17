@@ -280,6 +280,72 @@ export function normaleEn(baked: Float32Array, i: number, n: number, out: Float6
 const nrm = new Float64Array(2)
 
 /**
+ * LA SECTION TRANSVERSE D'UN SEUL POINT — un centre, un rayon, une normale.
+ *
+ * ⚠️ **EXTRAITE DE `sectionsTransverses`, PAS RÉÉCRITE.** C'est le corps de sa
+ * branche nominale, déplacé tel quel : mêmes opérandes, même ORDRE d'opérations
+ * flottantes, donc même dernier bit sur toutes les coupes du dépôt. Le
+ * déplacement est la seule forme de partage qui ne coûte rien — recopier aurait
+ * été la leçon n°94 en flagrant délit, comme `pointInPoly` et `segPolyCrossings`
+ * l'ont déjà été dans ce fichier.
+ *
+ * Pourquoi elle existe : `bandeInvisibleAT1` pose la MÊME question à des points
+ * VIRTUELS, posés entre deux points du tracé. Une seconde formulation de « où le
+ * polygone coupe cette largeur », même écrite identique le jour J, serait la
+ * paire de jumeaux qui diverge au premier réglage — et les deux réponses doivent
+ * s'accorder au bit, puisque l'une sert à REFUSER ce que l'autre découpe.
+ *
+ * `nx, ny` est la normale UNITAIRE. L'appelant la tient de `normaleEn` (aux
+ * points du tracé) ou du SEGMENT lui-même (entre deux points) ; cette fonction
+ * ne la normalise pas et n'a pas de quoi le vérifier — une normale plus longue
+ * que 1 étirerait la section au-delà du rayon, donc au-delà de l'encre.
+ *
+ * ⚠️ ELLE ÉCRASE LES TAMPONS DE MODULE `segTs`/`segJs` (par `segPolyCrossings`)
+ * et les consomme AVANT de rendre, comme la boucle dont elle est issue : ne
+ * jamais l'interposer entre un `segPolyCrossings` et la lecture de ses tampons.
+ */
+export function sectionTransverseEn(
+  cx: number,
+  cy: number,
+  r: number,
+  nx: number,
+  ny: number,
+  poly: number[],
+): SectionTransverse {
+  // Les deux extrémités de la section, en u = −1 et u = +1.
+  const ax = cx - nx * r
+  const ay = cy - ny * r
+  const bx = cx + nx * r
+  const by = cy + ny * r
+  const nc = segPolyCrossings(ax, ay, bx, by, poly)
+  const iv: number[] = []
+  // Chaque sous-intervalle entre deux croisements consécutifs est
+  // ENTIÈREMENT dedans ou dehors : on le classe par son MILIEU. Jamais par
+  // une parité accumulée, qui dériverait sur un lasso concave — c'est la
+  // même précaution que le clip longitudinal, et pour la même raison.
+  let t0 = 0
+  for (let k = 0; k <= nc; k++) {
+    const t1 = k < nc ? segTs[k]! : 1
+    if (t1 > t0) {
+      const tm = (t0 + t1) / 2
+      if (pointInPoly(ax + (bx - ax) * tm, ay + (by - ay) * tm, poly)) {
+        // u = 2t − 1 : le paramètre du segment vers la fraction de rayon.
+        const u0 = 2 * t0 - 1
+        const u1 = 2 * t1 - 1
+        // Fusion avec l'intervalle précédent s'ils se touchent — deux
+        // croisements confondus (le lasso tangent au segment) produiraient
+        // sinon une paire de largeur nulle que T2 devrait filtrer.
+        const last = iv.length
+        if (last > 0 && u0 - iv[last - 1]! < 1e-9) iv[last - 1] = u1
+        else iv.push(u0, u1)
+      }
+    }
+    t0 = t1
+  }
+  return iv
+}
+
+/**
  * LE CŒUR DE T1 — pour chaque point du tracé baké, la part de sa section
  * transverse qui tombe dans `poly`.
  *
@@ -339,130 +405,177 @@ export function sectionsTransverses(baked: Float32Array, poly: number[]): Sectio
       out.push(disqueTouchePoly(cx, cy, r, poly) ? [-1, 1] : [])
       continue
     }
-    // Les deux extrémités de la section, en u = −1 et u = +1.
-    const ax = cx - nrm[0]! * r
-    const ay = cy - nrm[1]! * r
-    const bx = cx + nrm[0]! * r
-    const by = cy + nrm[1]! * r
-    const nc = segPolyCrossings(ax, ay, bx, by, poly)
-    const iv: number[] = []
-    // Chaque sous-intervalle entre deux croisements consécutifs est
-    // ENTIÈREMENT dedans ou dehors : on le classe par son MILIEU. Jamais par
-    // une parité accumulée, qui dériverait sur un lasso concave — c'est la
-    // même précaution que le clip longitudinal, et pour la même raison.
-    let t0 = 0
-    for (let k = 0; k <= nc; k++) {
-      const t1 = k < nc ? segTs[k]! : 1
-      if (t1 > t0) {
-        const tm = (t0 + t1) / 2
-        if (pointInPoly(ax + (bx - ax) * tm, ay + (by - ay) * tm, poly)) {
-          // u = 2t − 1 : le paramètre du segment vers la fraction de rayon.
-          const u0 = 2 * t0 - 1
-          const u1 = 2 * t1 - 1
-          // Fusion avec l'intervalle précédent s'ils se touchent — deux
-          // croisements confondus (le lasso tangent au segment) produiraient
-          // sinon une paire de largeur nulle que T2 devrait filtrer.
-          const last = iv.length
-          if (last > 0 && u0 - iv[last - 1]! < 1e-9) iv[last - 1] = u1
-          else iv.push(u0, u1)
-        }
-      }
-      t0 = t1
-    }
-    out.push(iv)
+    out.push(sectionTransverseEn(cx, cy, r, nrm[0]!, nrm[1]!, poly))
   }
   return out
 }
 
 /**
- * UN CROISEMENT QUE LES SECTIONS NE VOIENT PAS — le RIDER de la leçon n°150.
+ * LA BANDE QUE T1 NE PEUT PAS VOIR — le garde de la famille 150 / 158 / 160,
+ * et il ne ferme plus des CAS : il ferme la CLASSE.
  *
  * ⚠️ POURQUOI ELLE EXISTE À CÔTÉ DE `sectionsTransverses`, QUI SEMBLE Y RÉPONDRE.
- * T1 n'interroge le polygone qu'AUX POINTS du tracé baké. Un polygone plus
- * étroit que le PAS D'ÉCHANTILLONNAGE du trait passe donc ENTRE deux points :
- * les deux sections du segment sont vides, et la géométrie répond « non mordu »
- * sur une bande qui traverse pourtant le trait de part en part. T2
- * (`rubansDepuisSections`) ne le rattrape pas : il ne BISSECTE qu'entre un point
- * PRIS et un point LIBRE, donc un segment dont les deux bouts sont libres reste
- * entièrement libre pour lui. Un tel croisement n'existe pour AUCUN des deux.
+ * T1 n'interroge le polygone qu'AUX POINTS du tracé baké, et T2
+ * (`rubansDepuisSections`) ne bissecte sa frontière QUE LE LONG DE L'AXE, entre
+ * un point PRIS et un point LIBRE. Un polygone plus étroit que le PAS
+ * d'échantillonnage tombe donc dans un angle mort qui a TROIS entrées — et il a
+ * fallu trois constats de Reda, à trois semaines d'intervalle, pour les voir
+ * toutes :
  *
- * ⚠️ ET C'EST UNE PROPRIÉTÉ DU CROISEMENT, PAS DU TRAIT — c'est la correction du
- * 2026-09-16. La première version de ce garde (`axeRencontrePoly`) posait la
- * question sur le trait ENTIER, et son appelant ne l'interrogeait que si AUCUN
- * point n'était pris : un trait mordu quelque part passait, avec ses autres
- * croisements aveugles non découpés et aucune bande posée pour les tenir.
- * MESURÉ (constat de Reda du 2026-09-16, geste en U croisant deux fois le même
- * trait, balayage d'un pas entier, gomme 12 px sur un pas de 46,67 px) : SIX
- * positions sur huit passaient en découpe en laissant un croisement à 0 px
- * d'entaille — « l'aperçu creuse toutes les entailles, au relâché presque tout
- * se referme ». On répond donc segment par segment.
+ * 1. **14/09 — la bande passe entre deux points et ne mord RIEN.** Six traits de
+ *    16 px échantillonnés tous les 20 px, gomme de 8 px en travers : l'aperçu
+ *    creuse 10 px, le relâché rend **0 px**, l'encre de la fenêtre est identique
+ *    au pixel avant et après (18 876 px), `mordus 0 · coupes 0 · refus null`.
+ *    Rien n'étant mordu, aucun refus ne tombait, donc la bande de profondeur
+ *    n'était pas posée non plus : **le geste était un non-événement** (n°150) ;
+ * 2. **16/09 — elle croise le même trait deux fois, un croisement vu, l'autre
+ *    non.** La première version de ce garde posait la question sur le trait
+ *    ENTIER, et l'appelant ne l'interrogeait que si AUCUN point n'était pris :
+ *    un trait mordu ailleurs passait en découpe, croisement aveugle compris, et
+ *    celui-ci se REFERMAIT. Mesuré au balayage d'un pas avec un U de 12 px sur
+ *    un trait à 46,67 px de pas : **six positions sur huit** laissaient un
+ *    croisement à 0 px d'entaille (n°158) ;
+ * 3. **17/09 — elle FRÔLE le bord et ne croise JAMAIS l'axe.** Bande de 12 px,
+ *    longue de 34 px (un pas en vaut 70), parallèle au trait, 13 px au-dessus de
+ *    son axe : deux positions sur sept ne retiraient rien du tout, et les cinq
+ *    autres DÉCOUPAIENT en ne retirant que **3 à 15 px** d'encre là où l'aperçu
+ *    en creusait ~400. La bissection d'axe de T2, ne trouvant aucune frontière
+ *    sur un axe que la bande ne traverse pas, retombait sur le point pris et
+ *    réduisait la morsure à UNE TRANCHE (n°160).
  *
- * MESURE FONDATRICE (constat du 2026-09-14) : un trait de 16 px échantillonné
- * tous les 20 px, une gomme de 8 px en travers — l'aperçu creuse une entaille de
- * 10 px, `mordus` rend 0, et comme rien n'est mordu rien n'est refusé non plus,
- * donc la bande n'est pas posée : **le geste est un non-événement**, l'entaille
- * se referme au relâché (encre de la fenêtre 18 876 px avant, 18 876 px après).
- * Le MÊME trait et la MÊME gomme, sur un tracé échantillonné tous les 2,6 px, se
- * découpent normalement — c'est le pas qui décide, pas la largeur.
+ * ⚠️ **LA FIDÉLITÉ D'UNE DÉCOUPE PAR ÉCHANTILLONNAGE VIENT DE LA DENSITÉ, PAS DE
+ * LA TRAVERSÉE.** C'est la leçon des trois : la même morsure de bord, sur un
+ * tracé échantillonné serré, est rendue exactement (cas 5ter du banc — 52 → 28 px
+ * d'épaisseur, une coupe, aucun refus), parce que CHAQUE point y voit la bande.
+ * On ne demande donc plus « la bande traverse-t-elle quelque chose ? » — question
+ * à laquelle les trois entrées répondent différemment — mais **« à la finesse de
+ * la BANDE, le trait la verrait-il ? »**, une seule fois, pour toutes.
  *
- * ⚠️ ET LA GRILLE QUI DÉCIDE N'EST PAS CELLE DES POINTS STOCKÉS : `bakeRadius`
- * repasse par `getStrokePoints`, dont le lissage `streamline` RETARDE chaque
- * point d'une fraction du pas (mesuré : ~20 px de décalage pour un pas de
- * 47 px, à `streamline` 0,35). Qui voudrait viser un creux d'échantillonnage
- * depuis `s.points` viserait donc à côté — deux versions du cas de banc s'y sont
- * fait prendre avant que celui-ci ne BALAIE un pas entier au lieu de le calculer.
+ * ═══ LES DEUX CONDITIONS, CHACUNE SUFFISANTE ═══
+ *
+ * 1. **la bande passe ENTRE deux points** : sur les seuls segments dont les DEUX
+ *    sections sont vides (un segment dont un bout est pris est déjà bissecté par
+ *    T2) et dont la bbox ÉLARGIE DU RAYON DU TRAIT rencontre celle du polygone
+ *    — l'axe seul ne suffit pas, un frôlement de bord passe à 13 px d'un axe
+ *    qu'il ne touche jamais —, on pose des points VIRTUELS
+ *    tous les `sousPas`, rayon interpolé (n°59) et normale du SEGMENT, et on leur
+ *    demande la MÊME section qu'à un vrai point. Elle ENGLOBE le garde d'axe de
+ *    la version 158 : une bande qui croise l'axe entre deux points a forcément
+ *    une sous-section non vide, puisque l'axe est le milieu de la section ;
+ * 2. **la morsure est ISOLÉE et ne traverse pas** : le trait n'a qu'UNE SEULE
+ *    section non vide et son axe ne croise le polygone sur AUCUN segment. T2
+ *    n'aura alors aucune frontière à trouver et rabattra la morsure sur la
+ *    tranche de ce point — c'est le cas 3 ci-dessus, et c'est le seul que le
+ *    sous-échantillonnage ne peut pas voir (le point EST pris, donc son segment
+ *    n'a pas ses deux sections vides).
+ *
+ * ⚠️ `sousPas` EST DANS LE REPÈRE LOCAL DU TRAIT, comme `baked` et `poly` — pas
+ * dans celui de la bande (classe n°1 du protocole : trois `number[]` de repères
+ * différents sont indistinguables au typecheck). L'appelant le porte par la MÊME
+ * chaîne que le polygone. Sa valeur juste est le RAYON de la bande : une bande de
+ * largeur 2r ne peut pas se glisser entre deux sous-points espacés de r.
+ * **RÉSERVE ÉCRITE PARCE QU'ELLE N'EST PAS COUVERTE** : l'appelant prend le rayon
+ * MAXIMUM de la bande, donc une bande très inégale pourrait glisser sa partie la
+ * plus FINE entre deux sous-points ; prendre le minimum serait plus sûr et
+ * impraticable — tout tracé à fuseau finit à un rayon nul, ce qui demanderait une
+ * infinité de sous-points. Le plancher `SOUS_PAS_MIN` est là pour la même raison,
+ * et c'est aussi le garde qui empêche `ceil(L / 0)` de boucler sans fin.
+ *
+ * ⚠️ SECONDE RÉSERVE : deux points NON ADJACENTS pris par une bande courbe qui
+ * ressort entre eux restent traités par T2 comme un ruban continu (plus-manger
+ * borné à un pas). Rare, non couverte, consignée plutôt que supposée absente.
+ *
+ * ⚠️ TROISIÈME RÉSERVE, DE LA MÊME CLASSE QUE LE CONSTAT DU 17/09 (garde adverse,
+ * même jour) : la condition (2) exige UNE SEULE section prise, donc un frôlement
+ * de bord un peu plus long, qui en couvre DEUX sur un tracé lâche, passe sans
+ * refus et se découpe d'après la bissection d'axe — la morsure rendue s'étale
+ * alors sur les deux pas voisins au lieu de suivre la bande. MESURÉ sur le tracé
+ * du banc (pas 70, rayon 26, bande à 13 px au-dessus de l'axe) : `prises` 0 et 1
+ * rendent `true`, `prises` 2 et 3 rendent `false`. **ON N'ÉLARGIT PAS LA
+ * CONDITION** : à deux points pris, la morsure du cas 5ter dense est exactement
+ * celle qu'il faut rendre, et refuser là ferait retomber dans la bande le geste
+ * que cette tranche sait déjà découper juste. La frontière est donc un arbitrage
+ * assumé, pas un oubli.
+ *
+ * ⚠️ EFFET DE CONCEPTION, PAS DÉFAUT : un DAB minuscule posé hors axe dans un
+ * trait épais et lâche ne prend qu'une section et ne traverse rien, donc il est
+ * refusé et garde sa BANDE au lieu de découper. C'est fidèle au pixel — la bande
+ * EST l'aperçu — et ça coûte une bande d'effacement de plus au document, avec la
+ * dette qu'elle porte (elle mordra ce qu'on déposera là plus tard).
+ *
+ * ═══ LE BUDGET — pourquoi cette fonction compte ce qu'elle dépense ═══
+ *
+ * ⚠️ **L'ÉCRÉMAGE EST LA BBOX DE LA BANDE, PAS LA BANDE**, et c'est ce qui rend le
+ * coût non borné : un geste en **U** englobe tout ce qu'il encercle sans en
+ * toucher un seul trait, et chaque segment survolé paie `k − 1` sections
+ * complètes, chacune en O(sommets du contour). MESURÉ par la garde adverse, 64
+ * candidats sous la bbox d'un U, aucun touché : 22 ms pour une gomme de 40 sur un
+ * pas de 12, mais **54 ms pour la gomme PAR DÉFAUT** (14 px, pas 20) quand le
+ * budget du relâché en vaut 50, 222 ms pour la gomme minimale sur un pas de 40, et
+ * jusqu'à **37 secondes** quand `SOUS_PAS_MIN` prend la main — ce qui arrive dès
+ * qu'on a zoomé ~6× depuis le tracé, un geste ordinaire.
+ *
+ * ON NE PLAFONNE PAS `k`. Ce serait rendre le garde muet exactement sur les
+ * tracés les plus lâches, c'est-à-dire là où il sert — le plafond de `segTs` en
+ * tête de ce fichier raconte ce que coûte ce réflexe. On borne le TRAVAIL TOTAL
+ * du geste : `budget.reste` compte des SECTIONS VIRTUELLES restantes, il se
+ * décrémente avant chacune, et **quand il manque, la fonction rend `true`
+ * sur-le-champ** — côté sûr, comme le `sections.length !== n`, parce qu'un
+ * verdict rendu sur une géométrie incomplète ne vaut rien et que la bande gardée
+ * rend au pixel ce que l'aperçu montrait.
+ *
+ * Le compteur est MUTABLE et PARTAGÉ par tout le geste : l'appelant en crée un
+ * par plan et le passe à chaque candidat. Un plafond par candidat ne bornerait
+ * rien — 64 candidats vaudraient 64 plafonds.
+ *
+ * ⚠️ CE QUE LE BUDGET NE COMPTE PAS, ET POURQUOI : la condition (2) paie un
+ * `segPolyCrossings` par segment, soit O(points du trait) — le même ordre que T1,
+ * qui en paie déjà un par point et n'est pas budgété non plus. Ce qui explosait
+ * n'était pas le nombre de segments, c'était `k` par segment.
+ *
+ * ⚠️ CONDITION SUFFISANTE DE MORSURE, PAS NÉCESSAIRE — et c'est ce qu'on lui
+ * demande : elle sert à REFUSER un geste, jamais à en découper un.
  *
  * ⚠️ `sections` DOIT ÊTRE le résultat de `sectionsTransverses(baked, poly)` avec
- * CES DEUX MÊMES arguments — rien au typecheck ne le garantit (deux tableaux de
- * repères différents sont indistinguables, classe n°1 du protocole), l'appelant
- * unique les passe littéralement, et la garde de longueur ci-dessous attrape au
- * moins la désynchronisation grossière. Son contrat est l'ALIGNEMENT PAR INDEX :
- * un élément par point, vide quand le point est libre.
- * Un point DEDANS a toujours une section non vide — `[0, 0]` à rayon nul, un
- * intervalle sinon (le sous-intervalle qui contient le centre est entièrement
- * dedans, donc son milieu classe dedans) — d'où l'absence, ici, du
- * `pointInPoly(baked[0])` que portait `axeRencontrePoly` : il serait redondant.
+ * CES DEUX MÊMES arguments ; l'appelant unique les passe littéralement, et la
+ * garde de longueur ci-dessous attrape au moins la désynchronisation grossière.
+ * Son contrat est l'ALIGNEMENT PAR INDEX : un élément par point, vide quand le
+ * point est libre. Un point DEDANS a toujours une section non vide — `[0, 0]` à
+ * rayon nul, un intervalle sinon.
  *
- * ⚠️ CONDITION SUFFISANTE DE MORSURE, PAS NÉCESSAIRE — et c'est exactement ce
- * qu'on lui demande : elle sert à REFUSER un geste, jamais à en découper un. Un
- * polygone qui effleure le BORD d'un trait épais sans atteindre son axe rend
- * faux ici ; ce cas-là, T1 le voit dès qu'un point du trait tombe dessous, et la
- * mesure montre qu'il se découpe au pixel (épaisseur 54 → 29 px à l'aperçu comme
- * au relâché, sur huit colonnes, écart 0). DEUX RÉSERVES ÉCRITES PARCE QU'ELLES
- * NE SONT PAS COUVERTES : (a) un polygone entièrement HORS AXE **et** plus court
- * que le pas reste invisible aux deux tests ; (b) un segment dont les DEUX
- * points sont PRIS mais dont l'axe SORT et RENTRE entre eux (bande plus fine que
- * le pas ET courbée entre deux points) est traité par T2 comme entièrement
- * pris — un plus-manger possible, borné à un pas, que ce garde ne voit pas.
+ * ⚠️ ELLE ÉCRASE LES TAMPONS DE MODULE `segTs`/`segJs`, comme tout appelant de
+ * `segPolyCrossings` : ne jamais l'interposer entre un `segPolyCrossings` et la
+ * lecture de ses tampons. Elle ne tourne qu'après la lecture complète de
+ * `sections`, et AVANT `rubansDepuisSections` qui relance son propre
+ * `segPolyCrossings` avant de lire les tampons — aucune lecture différée en aval.
  *
- * `baked` et `poly` dans le MÊME repère local, comme T1 (classe n°1 de la
- * checklist du protocole : deux tableaux de repères différents sont
- * indistinguables au typecheck).
+ * COÛT, au relâché seulement et sur les seuls candidats : `k − 1` sections
+ * virtuelles par segment aux DEUX sections vides écrémé par la bbox, avec
+ * `k = ceil(L / sousPas)` — soit ~12 pour un pas de 70 px sous une gomme de 12 px,
+ * 1 pour une gomme plus large que le pas (le cas courant). C'est T1 multiplié par
+ * le rapport `pas du trait / rayon de la bande` sur la portion du trait que la
+ * bande survole, et rien ailleurs : une gomme LARGE a une grande bbox mais un
+ * grand `sousPas`, une gomme FINE l'inverse.
  *
- * ⚠️ ELLE ÉCRASE LES TAMPONS DE MODULE `segTs`/`segJs` de `segPolyCrossings`,
- * comme tout appelant de celui-ci : ne jamais l'interposer entre un
- * `segPolyCrossings` et la lecture de ses tampons — ça casserait en silence.
- * Aujourd'hui elle ne tourne qu'après la lecture complète de `sections` — et
- * AVANT `rubansDepuisSections`, sur tous les candidats (l'ancienne ne tournait
- * que sur les non-mordus) : c'est sûr parce que `sectionSegmentAu` relance son
- * propre `segPolyCrossings` avant de lire les tampons — aucune lecture différée
- * n'existe en aval (garde du 2026-09-16).
- *
- * La BBOX du polygone écarte d'abord les segments qui ne peuvent rien croiser.
- * Sans elle, un long tracé sous une petite bande paierait `segPolyCrossings`
- * pour chacun de ses segments — et cette fonction se paie sur TOUS les candidats
- * de la gomme, plus seulement sur ceux que T1 a déclarés non mordus.
+ * MESURÉ (`banc:gomme-destructive`, bilan `__encre.gomme().ms`, budget annoncé
+ * 50 ms) : le pire cas du banc passe de **4,1 à 8,9 ms** (un U de gomme sur un
+ * tracé à 220 subdivisions, où l'élargissement de bbox met presque tous les
+ * segments sous le sous-échantillonnage), la morsure parallèle de 1,5 à 3,3 ms,
+ * et la rafale de 20 traits mordus d'un seul geste reste à 3,3 ms. Le facteur est
+ * donc ~2 sur les cas denses, jamais l'ordre de grandeur.
  */
-export function croisementAveugle(
+export function bandeInvisibleAT1(
   baked: Float32Array,
   sections: SectionTransverse[],
   poly: number[],
+  sousPas: number,
+  budget: { reste: number },
 ): boolean {
   const n = baked.length / 3
   if (n < 1 || poly.length < 6) return false
   // L'INVARIANT D'ALIGNEMENT, VÉRIFIÉ et pas supposé : un `sections` d'une autre
   // longueur que `baked` ne vient pas de `sectionsTransverses(baked, …)`. On
-  // répond « aveugle » — la bande est gardée, l'aperçu est rendu au pixel —
+  // répond « invisible » — la bande est gardée, l'aperçu est rendu au pixel —
   // plutôt que de lever un TypeError dans `endStroke` et de perdre le geste en
   // silence : le refus est le côté sûr (remarque de la garde, 2026-09-16).
   if (sections.length !== n) return true
@@ -478,16 +591,97 @@ export function croisementAveugle(
     if (y < py0) py0 = y
     if (y > py1) py1 = y
   }
+  // ⚠️ `NaN` ET L'INFINI RETOMBENT SUR LE PLANCHER, et les deux comptent.
+  // `NaN` : la comparaison est écrite dans ce sens parce que `NaN > x` est faux
+  // — un `Math.max` rendrait `NaN`, `ceil(L / NaN)` rendrait `NaN`, la boucle des
+  // sous-points ne tournerait pas, et le garde serait muet sans que rien ne le
+  // dise (le mode d'échec de `f9b7305`). L'INFINI, lui, donnerait `k = 2` et un
+  // garde à un seul sous-point : `Number.isFinite` le range du même côté, celui
+  // qui travaille PLUS, et le budget ci-dessous borne ce que ça coûte.
+  const pas = Number.isFinite(sousPas) && sousPas > SOUS_PAS_MIN ? sousPas : SOUS_PAS_MIN
+  let prises = 0
+  for (let i = 0; i < n; i++) if (sections[i]!.length !== 0) prises++
+  // ── (1) LA BANDE PASSE ENTRE DEUX POINTS.
   let ax = baked[0]!
   let ay = baked[1]!
+  let ar = baked[2]!
+  for (let i = 1; i < n; i++) {
+    const bx = baked[i * 3]!
+    const by = baked[i * 3 + 1]!
+    const br = baked[i * 3 + 2]!
+    // ⚠️ LA BBOX DU SEGMENT EST ÉLARGIE DU RAYON DU TRAIT, et c'est tout le sujet
+    // de ce garde. La version précédente (n°158) demandait « l'AXE entre-t-il
+    // dans la bande ? », et la bbox de l'axe seul était le bon écrémage pour
+    // cette question-là ; celle-ci demande « la LARGEUR du trait la
+    // rencontre-t-elle ? ». MESURÉ sur le frôlement du 17/09 : la bbox de la
+    // bande vaut y ∈ [−20,4 ; −5,6] pour un axe à y = 0 — sans l'élargissement,
+    // le segment était écarté AVANT d'être sous-échantillonné, et le garde
+    // restait muet sur le cas même pour lequel on l'écrivait.
+    const rSeg = ar > br ? ar : br
+    if (
+      // LES DEUX BOUTS LIBRES : un segment dont un bout est pris est déjà
+      // bissecté par T2, et la condition (2) traite ce qu'il en rate.
+      sections[i - 1]!.length === 0 &&
+      sections[i]!.length === 0 &&
+      Math.max(ax, bx) + rSeg >= px0 &&
+      Math.min(ax, bx) - rSeg <= px1 &&
+      Math.max(ay, by) + rSeg >= py0 &&
+      Math.min(ay, by) - rSeg <= py1
+    ) {
+      const dx = bx - ax
+      const dy = by - ay
+      const l = Math.hypot(dx, dy)
+      // ⚠️ `Number.isFinite` ET PAS SEULEMENT `> 1e-9` : un flottant aberrant dans
+      // `baked` donne `l = Infinity`, donc `k = Infinity`, donc une boucle QUI NE
+      // FINIT JAMAIS — l'onglet pend sans un mot. Un segment non fini est SAUTÉ et
+      // non refusé : on ne sait rien en dire, et T1 l'a déjà sauté de son côté
+      // (`normaleEn` rend faux, `disqueTouchePoly` compare des `NaN`).
+      if (Number.isFinite(l) && l > 1e-9) {
+        // La normale du SEGMENT et non celle d'un point : entre deux points,
+        // c'est le segment qui porte la direction du trait, et c'est déjà la
+        // direction que la tessellation y donne au ruban.
+        const nx = -dy / l
+        const ny = dx / l
+        // `k` sous-intervalles, donc `k − 1` points virtuels, et JAMAIS zéro :
+        // un segment plus court que le pas garde son MILIEU. Aucun plafond —
+        // tronquer ferait un garde qui se tait sur les tracés les plus lâches,
+        // c'est-à-dire exactement là où il sert (cf. le plafond de `segTs`).
+        const k = Math.max(2, Math.ceil(l / pas))
+        for (let j = 1; j < k; j++) {
+          // ⚠️ LE BUDGET SE DÉPENSE AVANT LA SECTION, JAMAIS APRÈS, et il descend
+          // à −1 pour DIRE qu'il a manqué — c'est ce −1 que `planifierGomme` lit
+          // pour nommer sa cause. Un test `<= 0` après coup confondrait « épuisé
+          // pile au dernier travail utile » (géométrie COMPLÈTE, verdict valable)
+          // et « il en fallait un de plus » (géométrie INCOMPLÈTE) : le premier
+          // aurait refusé un geste parfaitement découpable.
+          if (--budget.reste < 0) return true
+          const t = j / k
+          // Rayon INTERPOLÉ le long du segment, comme partout ailleurs sur un
+          // tracé baké (n°59) : c'est la largeur que la tessellation y donne.
+          if (
+            sectionTransverseEn(ax + dx * t, ay + dy * t, ar + (br - ar) * t, nx, ny, poly).length !== 0
+          ) {
+            return true
+          }
+        }
+      }
+    }
+    ax = bx
+    ay = by
+    ar = br
+  }
+  // ── (2) UNE MORSURE ISOLÉE, SANS AUCUNE TRAVERSÉE DE L'AXE.
+  if (prises !== 1) return false
+  ax = baked[0]!
+  ay = baked[1]!
   for (let i = 1; i < n; i++) {
     const bx = baked[i * 3]!
     const by = baked[i * 3 + 1]!
     if (
-      // LES DEUX BOUTS LIBRES : c'est la seule configuration que ni T1 ni T2 ne
-      // couvrent. Un segment dont un bout est pris est déjà bissecté par T2.
-      sections[i - 1]!.length === 0 &&
-      sections[i]!.length === 0 &&
+      // ICI la bbox de l'AXE SEUL est le bon écrémage, et elle est EXACTE : la
+      // question est « l'axe croise-t-il un bord ? », et un point d'intersection
+      // appartient aux deux bboxes. Pas d'élargissement au rayon, qui ne ferait
+      // que payer des `segPolyCrossings` pour des segments sans croisement.
       Math.max(ax, bx) >= px0 &&
       Math.min(ax, bx) <= px1 &&
       Math.max(ay, by) >= py0 &&
@@ -496,13 +690,28 @@ export function croisementAveugle(
       // consommée ici même, avant tout autre appel qui les réécrirait.
       segPolyCrossings(ax, ay, bx, by, poly) > 0
     ) {
-      return true
+      // L'axe traverse : T2 saura bissecter, la découpe sera fidèle.
+      return false
     }
     ax = bx
     ay = by
   }
-  return false
+  return true
 }
+
+/**
+ * LE PLANCHER DU PAS DE SOUS-ÉCHANTILLONNAGE de `bandeInvisibleAT1`, en px du
+ * repère local du trait — **0,5 px**, soit la moitié du pixel de dessin le plus
+ * fin que le moteur rende.
+ *
+ * Ce n'est pas un réglage de confort : c'est le garde qui empêche `ceil(L / 0)`
+ * de rendre `Infinity` et la boucle des sous-points de ne jamais finir, sur une
+ * bande dont le rayon est nul (tout tracé à fuseau en a un à chaque bout) ou sur
+ * un rapport d'échelles dégénéré. Il vit ICI et pas chez l'appelant : c'est cette
+ * boucle-là qui pendrait, et un plancher qu'un appelant peut oublier n'en est pas
+ * un.
+ */
+const SOUS_PAS_MIN = 0.5
 
 // ————————————————————— T7 : LA BANDE DE GOMME EN POLYGONE —————————————————————
 
