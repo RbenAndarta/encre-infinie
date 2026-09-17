@@ -162,34 +162,12 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-17 soir) — RUN CLOS + REPRISE GOMME, QUATRE CORRECTIFS (dbb8681 croisement,
-641e316 QuickShape, 585737d frôlement/sous-échantillonnage, 6246631 embout rond + morsure partielle
-isolée : `morsurePartielleInfidele`, onze causes nommées, leçon 161, T26). LE PROCHAIN PAS EST LE
-RETEST DE REDA (⌘⇧R) PUIS SON ARBITRAGE : la morsure INTÉRIEURE (pointe plus fine que le trait, sur
-l'axe, tracé lent) reste OUVERTE — tranche « peser les deux composantes » ou 2.11.1 « bande toujours ».
-Bandeau vert « 17/09 (soir) » de `docs/prompts-reprise.md`.** Ses 37 gestes / 11 arbitrages / 1 ajout du gate IA sont traités en
-10 commits sur `vague10-theme` (7240cb9 → 1640279 : MCP en langage naturel + onglet masqué,
-gomme fine, formes cristallisées parfaites, outil Sélection, habillage, texte au clic), `main`
-intact. Fichier de run : `docs/gate-ia-run-2026-09-15.md`. Pupitre 00271356 republié (cartes
-« Fait depuis », bloc E, § 2.11). Reprise : bandeau vert du 16/09 en tête de
-`docs/prompts-reprise.md`. Leçons 150-157. Ne JAMAIS `pkill -f serveur/mcp.js`.
-
-**CAP PRÉCÉDENT (2026-09-05 midi) — RUN « DESSINER AVEC L'IA » TERMINÉ, LE PROCHAIN PAS
-EST LE GATE MANUEL DE REDA.** API (4683067) → tas 2 UX outils (33c308a) → MCP T1-T5 +
-vague finale (1e991a5) : tout codé, revu, gardé, committé sur `vague10-theme`, `main`
-intact. **Dossier de gate : `docs/dossier-de-gate-ia.md`** (37 gestes, 42 arbitrages).
-Reprise : bandeau vert en tête de `docs/prompts-reprise.md`. Après le gate : découpe de
-`serveur/mcp.js`, `sock === onglet` selon l'arbitrage § 2.8.5.
-
-**CAP PRÉCÉDENT (2026-09-02 soir) — CHANTIER « DESSINER AVEC L'IA », RUN AUTONOME
-PRÉPARÉ, DÉMARRE SUR LE « GO » DE REDA.** Cap : `docs/superpowers/specs/
-2026-09-02-ia-api-mcp-cap.md` ; specs des 3 sous-projets (API interne v2 →
-agent intégré + relais → MCP) + analyse des améliorations fonctionnelles
-(tas 1 géométrie partagée `src/primitives.ts` AVANT T2, tas 2 UX outils avant
-l'agent) ; plan d'exécution `docs/superpowers/plans/2026-09-02-api-interne.md`
-(10 tâches P1-P3, T1-T7). **Révision Reda 03/09 : l'agent intégré (IA par
-clé API + relais) est PARQUÉ en fin de projet ; la seule porte IA est le MCP
-(abonnement Claude de l'utilisateur) ; ordre = API → UX outils → MCP.**
+**CAP ACTUEL (2026-09-18 00:15) — RUN CLOS + REPRISE GOMME, CINQ CORRECTIFS (dbb8681 croisement, 641e316
+QuickShape, 585737d frôlement/sous-échantillonnage, 6246631 embout rond, 71296fe RÈGLE UNIQUE : toute
+section PARTIELLE garde la bande, la découpe n'est exacte que sur une traversée pleine ; leçon 161, T26).
+LE PROCHAIN PAS EST LE RETEST DE REDA (⌘⇧R) PUIS LES 16 GESTES. Chantier à proposer après le gate : un
+découpeur du CONTOUR pour la gomme (booléen de polygones), seul vrai « une bonne fois pour toutes ».
+Bandeau vert « 18/09 (00:15) » de `docs/prompts-reprise.md`. Pont : rouvrir le lien COMPLET à chaque rechargement.**
 Régime : bandeau violet en tête de
 `docs/prompts-reprise.md` (garde bloquante en Opus, banc, un commit par
 tranche, gates DIFFÉRÉS → gate global, jamais de merge sur main). Le gate
