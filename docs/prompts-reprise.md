@@ -1,5 +1,33 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-17 (nuit) — GOMME, 3e CORRECTIF (585737d) : LE FRÔLEMENT DE BORD ENTRE DEUX POINTS EST VU, LA COUVERTURE EST COMPLÈTE PAR SOUS-ÉCHANTILLONNAGE ; LE PROCHAIN PAS EST LE RETEST DE REDA PUIS LES 16 GESTES
+>
+> Après 641e316, Reda : « la gomme marche une fois sur deux ». Ses deux bilans : efface MAL = `materialisee
+> true, coupes 1` (DÉCOUPE) ; efface BIEN = refus « bande plus fine » (BANDE gardée). Moteur déterministe
+> (même geste → même résultat, toutes vitesses), découpe PROPRE sur trait isolé (images). Repro décisif :
+> une gomme 12 courte qui frôle le BORD d'un trait à pas 70 sans toucher l'axe → 2/7 positions invisibles
+> (mordus 0, refus null, entaille refermée), 5/7 réduites à une tranche (retiré 3-15 px au lieu de 400).
+> Cause : T1 aux points, T2 bissecte l'AXE ; la fidélité vient de la DENSITÉ (le cas 5ter dense est bon).
+> Correctif 585737d : `sectionTransverseEn` (cœur de T1 extrait, au bit) + `bandeInvisibleAT1(baked,
+> sections, poly, sousPas)` : sous-échantillonne chaque segment aux deux sections vides à la finesse du
+> rayon de la bande (en local du trait : `rBande × s.drawZoom / dz`, bbox élargie du rayon du trait) et
+> refuse une morsure isolée sans traversée (même cause nommée). Bloc 5bis-F du banc (rouge sur
+> HEAD), 5ter et traversée franche restent DÉCOUPÉS, garde (1 bloquant corrigé : coût non borné → budget de
+> TRAVAIL `GOMME_TRAVAIL_MAX = 1,5e6` tests d'arête (10,8 ns/test dans Chrome ≈ 16 ms ; à 4e6 la scène
+> « 64 candidats sous un U » passait à 58 ms sans refus), compteur `{reste}` passé à `bandeInvisibleAT1`,
+> épuisement lu à `< 0`, refus nommé « budget de sous-échantillonnage (N sections épuisées, contour M
+> sommets) », NEUVIÈME cause, bloc 5bis-B `gomme().ms < 30` ; + `l`/`sousPas` non finis → sauté/plancher),
+> leçon 160, gzip 369,20 (plafond 369,80, marge 0,60). Contrepartie du budget : un geste ENVELOPPANT qui ne touche rien retombe sur la bande (dette
+> pré-T7 : une bande qui ne mord rien est posée) — suite propre = pré-filtre par PROXIMITÉ à la polyligne
+> de la gomme au lieu de la bbox globale (le mauvais écrémage pour un U). RÉSERVES écrites, non couvertes : un frôlement qui couvre DEUX
+> points d'un tracé lâche passe encore en découpe (prises=2 ; élargir ferait refuser le 5ter dense) ; un
+> dab minuscule hors axe dans un trait épais et lâche garde désormais la bande (prises=1) — conception, à
+> dire à Reda. **Trois bugs de gomme en 24 h** (croisement dbb8681, QuickShape 641e316, frôlement) :
+> le refus « bande gardée » est désormais FRÉQUENT sur les traits rapides — arbitrage 2.11.1 pour Reda
+> (« bande toujours » ?). Reda : « j'ai choisi Fable pour régler ce problème ». **REPRISE** : il reteste
+> (⌘⇧R, tag, gomme dans tous les sens : chaque entaille de l'aperçu doit rester) ; si bon → lui recoller
+> la liste des 16 gestes (mémoire encre-liste-a-rejouer-2026-09-16) ; si un cas résiste → pont en direct.
+>
 > # 🟢 2026-09-17 — REPRISE (SUITE) : LA GOMME NE SE CRISTALLISE PLUS (641e316) ; LE PROCHAIN PAS RESTE LE RETOUR DE REDA SUR LE PUPITRE
 >
 > Après le correctif « refus par croisement » (dbb8681), Reda a retesté sa gomme sur un tag : « à

@@ -162,7 +162,7 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-17) — RUN CLOS + REPRISE GOMME (dbb8681 croisement, 641e316 QuickShape : le refus « bande plus fine
+**CAP ACTUEL (2026-09-17) — RUN CLOS + REPRISE GOMME (dbb8681 croisement, 641e316 QuickShape, 585737d frôlement/sous-échantillonnage : le refus « bande plus fine
 que le pas » se décide PAR CROISEMENT, leçon 158, cas 5bis-U du banc), LE PROCHAIN PAS EST LE RETOUR
 DE REDA SUR LE PUPITRE.** Ses 37 gestes / 11 arbitrages / 1 ajout du gate IA sont traités en
 10 commits sur `vague10-theme` (7240cb9 → 1640279 : MCP en langage naturel + onglet masqué,
