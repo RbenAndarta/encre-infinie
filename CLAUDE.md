@@ -162,9 +162,12 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-17) — RUN CLOS + REPRISE GOMME (dbb8681 croisement, 641e316 QuickShape, 585737d frôlement/sous-échantillonnage : le refus « bande plus fine
-que le pas » se décide PAR CROISEMENT, leçon 158, cas 5bis-U du banc), LE PROCHAIN PAS EST LE RETOUR
-DE REDA SUR LE PUPITRE.** Ses 37 gestes / 11 arbitrages / 1 ajout du gate IA sont traités en
+**CAP ACTUEL (2026-09-17 soir) — RUN CLOS + REPRISE GOMME, QUATRE CORRECTIFS (dbb8681 croisement,
+641e316 QuickShape, 585737d frôlement/sous-échantillonnage, 6246631 embout rond + morsure partielle
+isolée : `morsurePartielleInfidele`, onze causes nommées, leçon 161, T26). LE PROCHAIN PAS EST LE
+RETEST DE REDA (⌘⇧R) PUIS SON ARBITRAGE : la morsure INTÉRIEURE (pointe plus fine que le trait, sur
+l'axe, tracé lent) reste OUVERTE — tranche « peser les deux composantes » ou 2.11.1 « bande toujours ».
+Bandeau vert « 17/09 (soir) » de `docs/prompts-reprise.md`.** Ses 37 gestes / 11 arbitrages / 1 ajout du gate IA sont traités en
 10 commits sur `vague10-theme` (7240cb9 → 1640279 : MCP en langage naturel + onglet masqué,
 gomme fine, formes cristallisées parfaites, outil Sélection, habillage, texte au clic), `main`
 intact. Fichier de run : `docs/gate-ia-run-2026-09-15.md`. Pupitre 00271356 republié (cartes

@@ -1,5 +1,33 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-17 (soir) — GOMME, 4e CORRECTIF (6246631) : L'EMBOUT ROND MORDU EN PARTIE ET LA MORSURE PARTIELLE ISOLÉE À PAS LÂCHE SONT REFUSÉS (BANDE GARDÉE) ; LE PROCHAIN PAS EST LE RETEST DE REDA (⌘⇧R), PUIS SON ARBITRAGE SUR LA MORSURE INTÉRIEURE
+>
+> Reda est revenu avec sa console (« des `!` pour les traits qui gomment correctement, pas pour les
+> autres »), une vidéo (Bureau, 20:14) et le pont MCP ouvert (il ouvre lui-même le lien d'`encre_pont_lien`).
+> Sa phrase : « une pointe moins grande au début d'un trait… un arrondi avec une gomme plus petite ne
+> fonctionne pas ». Lecture : **la bande gardée (`!`) est toujours juste, c'est la DÉCOUPE qui ment.**
+> Deux mécanismes dans T2 : (a) l'embout rond — `rubansDepuisSections` redonne le rayon plein au cap,
+> juste pour le lasso (le pris s'en va), faux pour la gomme (le pris est détruit, le survivant rebouche) ;
+> une morsure dans le disque au-delà du point 0 n'est vue par personne ; (b) la morsure partielle à un
+> point ISOLÉ d'un tracé lâche — spline déformée, encre AJOUTÉE (−62/−235/−71 px). Correctif :
+> `morsurePartielleInfidele` (transverse.ts, pendant de `bandeInvisibleAT1`), deux causes nommées
+> (« embout rond mordu en partie », « morsure partielle entre deux points trop espacés »), onze au total ;
+> banc 5bis-G (24 positions : rouge 17/24 sur HEAD, vert 24/24 à 43-85 % de l'aperçu) ; gomme-destructive
+> 70/0/6, garde RAS + 3 corrections, gzip 369,53 (marge 0,27). **MESURÉ ET RETIRÉ** (ne pas rejouer sans
+> relire le doc-comment) : la règle R2 large casse 5ter (pas 23 > rayon 8, PAS dense) et les deux peignes ;
+> le refus « morsure intérieure » casse 5ter et le translucide voisin. **RÉSERVE OUVERTE (garde, point 7,
+> « le plus lourd pour le gate »)** : une pointe plus fine que le trait posée sur son AXE, sur un tracé
+> DENSE (tracé lentement), rend `materialisee true · refus null · 6 px sur 466` — même ressenti que le
+> constat, sans bande ni cause : tranche à venir (peser les deux composantes du complément), OU
+> l'arbitrage 2.11.1 « bande toujours » qui ferme toute la classe. Second constat de la vidéo, noté non
+> traité : après une découpe, les bandes ANCIENNES cessent de mordre ~2,5 s (recuisson du champ,
+> 77 → 96 → 77 d'encre) puis reviennent. Le frôlement couvrant deux points (réserve de la n°160) est
+> fidèle (bande 86 % / découpe 92 %). Leçon 161, T26 du fichier de run. **REPRISE** : Reda reteste (⌘⇧R,
+> petite gomme sur des bouts ronds, dans la largeur, entre deux points) ; s'il tombe sur la morsure
+> intérieure sur trait lent → lui poser l'arbitrage ; puis les 16 gestes (mémoire
+> encre-liste-a-rejouer-2026-09-16). `document_traits` du pont rend des unités de CADRE (1 000 sur la
+> largeur de la vue), la boîte de `vision_capturer` prend le MONDE (coin haut-gauche).
+>
 > # 🟠 2026-09-17 (01:15, avant /clear) — VERDICT DE REDA APRÈS 585737d : « ÇA FONCTIONNE MIEUX MAIS IL RESTE DES CAS DE GOMME NON TRAITÉS » — LA REPRISE COMMENCE PAR LUI DEMANDER CES CAS
 >
 > Ne pas re-chercher à l'aveugle (les repros synthétiques ont raté deux fois le geste réel, leçons 158/160).
