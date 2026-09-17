@@ -165,7 +165,7 @@ moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim da
 **CAP ACTUEL (2026-09-18 00:15) — RUN CLOS + REPRISE GOMME, CINQ CORRECTIFS (dbb8681 croisement, 641e316
 QuickShape, 585737d frôlement/sous-échantillonnage, 6246631 embout rond, 71296fe RÈGLE UNIQUE : toute
 section PARTIELLE garde la bande, la découpe n'est exacte que sur une traversée pleine ; leçon 161, T26).
-LE PROCHAIN PAS EST LE RETEST DE REDA (⌘⇧R) PUIS LES 16 GESTES. Chantier à proposer après le gate : un
+GOMME VALIDÉE PAR REDA LE 18/09 01:00 ; EN COURS : LES 16 GESTES, PUIS BLOC E + § 2.11, PUIS LE PUPITRE. Chantier à proposer après le gate : un
 découpeur du CONTOUR pour la gomme (booléen de polygones), seul vrai « une bonne fois pour toutes ».
 Bandeau vert « 18/09 (00:15) » de `docs/prompts-reprise.md`. Pont : rouvrir le lien COMPLET à chaque rechargement.**
 Régime : bandeau violet en tête de
