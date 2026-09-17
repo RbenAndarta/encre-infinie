@@ -179,7 +179,7 @@ const grille = async (page, hex, fen) => {
 }
 
 /**
- * LA LIGNE `y` RELEVÉE À L'ÉCRAN, rendue comme `grille` — l'UNIQUE mesure de ce
+ * LA FENÊTRE RELEVÉE À L'ÉCRAN, rendue comme `grille` — l'UNIQUE mesure de ce
  * banc qui ne passe pas par l'export, et la seule qui ne PEUT pas y passer.
  *
  * ⚠️ L'APERÇU D'UN COUP DE GOMME N'EST PAS AU DOCUMENT. `liveEraseMesh` vit le
@@ -197,21 +197,25 @@ const grille = async (page, hex, fen) => {
  * FBO d'export sans depth ». On lit donc la CAPTURE, c'est-à-dire ce que Reda
  * voit, décodée dans la page comme le fait `banc-qs-modificateurs`.
  *
- * ⚠️ CE QU'ON LUI DEMANDE EST UNE PRÉSENCE, PAS UN COMPTE — et c'est la raison
- * pour laquelle la capture est acceptable ICI et nulle part ailleurs dans ce
- * banc. L'anneau du curseur de gomme y est dessiné (c'est le +284 px du
- * doc-comment en tête) : il ne peut qu'ÉLARGIR une plage de papier, jamais en
- * créer une plus large que son propre DIAMÈTRE. Le seuil du cas qui l'emploie se
- * pose donc au-dessus de ce diamètre, jamais à 1 px.
+ * ⚠️ CE QU'ON LUI DEMANDE EST UNE PRÉSENCE OU UNE SURFACE, JAMAIS UN COMPTE FIN
+ * — et c'est la raison pour laquelle la capture est acceptable ICI et nulle part
+ * ailleurs dans ce banc. L'anneau du curseur de gomme y est dessiné (c'est le
+ * +284 px du doc-comment en tête) : il ne peut qu'ÉLARGIR une plage de papier,
+ * jamais en créer une plus large que son propre DIAMÈTRE. Le seuil du cas qui
+ * l'emploie se pose donc au-dessus de ce diamètre (`entailleLigne`), ou en
+ * FRACTION de ce que l'aperçu promet, calibrée sur des positions dont on sait
+ * déjà qu'elles sont fidèles (`encreEcran`, bloc 5bis-G).
  *
  * La restitution est celle de `grille` — un `0`/`1` par px, indexé en px ÉCRAN —
- * donc `entailleLigne` s'y applique sans savoir d'où vient l'image.
+ * donc `entailleLigne` comme `encreEcran` s'y appliquent sans savoir d'où vient
+ * l'image.
  */
-const ligneEcran = async (page, hex, fen, y) => {
+const ecran = async (page, hex, fen) => {
   const w = fen[2] - fen[0] + 1
-  const buf = await page.screenshot({ type: 'png', clip: { x: fen[0], y, width: w, height: 1 } })
+  const h = fen[3] - fen[1] + 1
+  const buf = await page.screenshot({ type: 'png', clip: { x: fen[0], y: fen[1], width: w, height: h } })
   return page.evaluate(
-    async ([b64, f, yy, larg, h, tol]) => {
+    async ([b64, f, larg, haut, hx, tol]) => {
       const img = new Image()
       img.src = 'data:image/png;base64,' + b64
       await img.decode()
@@ -221,23 +225,37 @@ const ligneEcran = async (page, hex, fen, y) => {
       const ctx = cv.getContext('2d', { willReadFrequently: true })
       ctx.drawImage(img, 0, 0)
       const d = ctx.getImageData(0, 0, cv.width, cv.height).data
-      const v = parseInt(h.replace('#', ''), 16)
+      const v = parseInt(hx.replace('#', ''), 16)
       const enc = [(v >> 16) & 255, (v >> 8) & 255, v & 255]
       // La capture peut être en 2× (DPR) : on rend UN point par px ÉCRAN, en
       // lisant le pixel d'image correspondant — le contrat de `grille`.
       const k = cv.width / larg
-      const l = []
-      for (let x = 0; x < larg; x++) {
-        const i = Math.min(cv.width - 1, Math.round(x * k)) * 4
-        let m = 0
-        for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(d[i + c] - enc[c]))
-        l.push(m <= tol ? 1 : 0)
+      const out = []
+      for (let y = 0; y < haut; y++) {
+        const ligne = Math.min(cv.height - 1, Math.round(y * k))
+        const l = []
+        for (let x = 0; x < larg; x++) {
+          const i = (ligne * cv.width + Math.min(cv.width - 1, Math.round(x * k))) * 4
+          let m = 0
+          for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(d[i + c] - enc[c]))
+          l.push(m <= tol ? 1 : 0)
+        }
+        out.push(l)
       }
-      return { out: [l], fen: [f[0], yy, f[2], yy] }
+      return { out, fen: f }
     },
-    [buf.toString('base64'), fen, y, w, hex, TOL],
+    [buf.toString('base64'), fen, w, h, hex, TOL],
   )
 }
+
+/** LA LIGNE `y` À L'ÉCRAN — `ecran` sur une fenêtre d'UNE ligne, pas une seconde
+ * définition (leçon n°94 : le jumeau ne se signale pas quand on l'écrit). */
+const ligneEcran = (page, hex, fen, y) => ecran(page, hex, [fen[0], y, fen[2], y])
+
+/** L'ENCRE d'une grille — la somme de ses `1`. Elle vaut pour `grille` (le
+ * document, par l'export) comme pour `ecran` (ce que Reda VOIT) : la lecture est
+ * séparée de l'instrument, comme `entailleLigne` juste en dessous. */
+const encreEcran = (g) => g.out.reduce((n, l) => n + l.reduce((a, b) => a + b, 0), 0)
 
 /**
  * LA LARGEUR DE L'ENTAILLE sur la ligne `y` — la plus longue plage SANS encre,
@@ -1491,6 +1509,361 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
         coupeesT.length >= 1 && coupeesT.every((r) => r.coupes === 1 && r.bakes === 2 && r.bandes === 0),
       )
     }
+    /* ══ 5bis-G. L'EMBOUT ROND ET LA MORSURE PARTIELLE À PAS LÂCHE (constat de Reda, 17/09 soir) ══ */
+    /** Le pire coût moteur du bloc, en ms — capturé AU cas, relu à la fin. */
+    let msEmbout = -1
+    /** Les DÉCOUPES du bloc et ce qu'elles ont vraiment retiré, en fraction de ce
+     * que l'aperçu promettait — CAPTURÉES au cas, jamais relues du monde à la fin
+     * (même précaution que `entaillesAveugles` : la section 6 change tout). */
+    let coupesEmbout = []
+    {
+      /**
+       * ⚠️ CE QUE CE CAS ATTRAPE — LA DÉCOUPE QUI TOURNE, RÉUSSIT SES COMPTEURS,
+       * ET NE RETIRE RIEN.
+       *
+       * Reda, 17/09 au soir : « si je gomme avec une pointe moins grande au niveau
+       * du DÉBUT d'un trait, à chaque gomme posée on voit que la gomme
+       * dysfonctionne ; si on gomme un trait dont les bords sont plats ça passe ;
+       * si on gomme un ARRONDI avec une gomme de diamètre plus petit la gomme ne
+       * fonctionne pas. » Et sa console : les gestes qui gomment BIEN affichent le
+       * refus « bande plus fine que le pas du trait » ; ceux qui gomment MAL
+       * n'affichent rien et rendent `materialisee: true`. **La bande est toujours
+       * juste ; c'est la DÉCOUPE qui rate**, pour deux raisons distinctes :
+       *
+       *  1. **L'EMBOUT ROND** — `rubansDepuisSections` redonne le RAYON PLEIN à
+       *     chaque ruban au point 0 d'un trait à `capStart` (et au point n−1 à
+       *     `capEnd`) : « la moitié d'un embout rond n'est pas exprimable en
+       *     rubans ». C'est juste pour le LASSO (le pris s'en va, le reste garde
+       *     son disque de cap) et FAUX pour la GOMME (le pris est DÉTRUIT, et le
+       *     survivant RECOUVRE la morsure avec son disque plein). Une morsure
+       *     posée DANS le disque mais AU-DELÀ du point 0 n'est même vue par
+       *     personne : T1 n'interroge que les points, `bandeInvisibleAT1` ne
+       *     sous-échantillonne qu'ENTRE deux points — `mordus 0`, `refus null`,
+       *     rien n'est posé (le non-événement de la n°150, version cap) ;
+       *  2. **LA MORSURE PARTIELLE À PAS LÂCHE** — quand une section est PARTIELLE
+       *     (l'intervalle n'est pas [−1, 1]) à un point ISOLÉ dont les segments
+       *     voisins sont longs devant la bande, T2 pose un point de ruban décalé
+       *     (`mid · r`) et rétréci (`half · r`), et `tessellateStroke` lisse une
+       *     spline À TRAVERS ces points : le décrochement se propage sur tout le
+       *     pas voisin, avec dépassement — l'encre rendue peut même AUGMENTER.
+       *
+       * ⚠️ LA BROSSE EST UN **STYLO TECHNIQUE**, ET C'EST UNE CONTRAINTE DE
+       * GÉOMÉTRIE, PAS UN GOÛT. Le Pinceau de tout le reste de ce banc porte
+       * `taperStart: 0.8` : son rayon tend vers ZÉRO au point 0, donc son embout
+       * n'a pas de disque et la classe (1) ne peut pas s'y montrer — la première
+       * reproduction, faite au Pinceau, a rendu des écarts de 60 à 235 px qui ne
+       * nommaient pas la cause. Le Stylo technique porte `taperStart: 0`,
+       * `taperEnd: 0`, `defPressure: false` et `defTip: 'round'` : rayon CONSTANT,
+       * embout rond PLEIN — le marqueur de Reda. La prémisse le VÉRIFIE au pixel
+       * au lieu de le supposer.
+       *
+       * MESURÉ SUR HEAD (c5d428e), Stylo technique 25 px à 8 subdivisions (pas
+       * médian 70 px), dab de gomme de 5 px posé autour du point 0 :
+       * **quatorze positions sur vingt-quatre** rendent `materialisee: true` en
+       * retirant **0 px** d'encre, pour un aperçu qui en creuse 145 à 691. Deux
+       * d'entre elles rendent même `mordus 0` (la morsure est dans le disque, au
+       * delà du point 0 : personne ne la voit). Les positions déjà fidèles — celles
+       * que le refus « bande plus fine que le pas » garde depuis le 17/09 matin —
+       * retirent 65 à 84 % de ce que l'aperçu promet.
+       *
+       * ⚠️ LA GRANDEUR EST UNE FRACTION DE CE QUE L'APERÇU PROMET, et pas une
+       * quantité absolue : la morsure d'un dab varie d'un facteur 5 entre la plus
+       * petite position (un coin de disque, 145 px) et la plus grande (un dab de
+       * 20 px en travers, 691 px), donc un seuil unique en px serait soit muet sur
+       * les unes, soit impossible pour les autres. Le rapport, lui, est une
+       * propriété du MÉCANISME.
+       */
+      const YG = 420
+      /** Le point 0 du trait — l'embout rond, le sujet du cas. */
+      const X0G = 420
+      /** 25 px : le MAXIMUM du Stylo technique, donc un disque d'embout de 12,5 px
+       * de rayon — deux fois la gomme fine, « une gomme de diamètre plus petit ». */
+      const TAILLE_G = 25
+      /** 8 subdivisions sur 560 px : ~70 px de pas, quatorze fois le dab. */
+      const SUBDIV_G = 8
+      /** LE DAB : 5 px de long, quatre points — « à chaque gomme posée ». */
+      const LONG_G = 5
+      /** Les deux gommes du constat : plus fine que l'arrondi, et moitié moins. */
+      const GOMMES_G = [GOMME_FINE, 20]
+      /** Les positions du dab relativement au point 0, en px écran. Négatif =
+       * AVANT le début du trait, donc dans le disque d'embout et au-delà du
+       * point 0 — le cas que personne ne voit. 45 tombe au milieu du premier pas. */
+      const DXS_G = [-12, -6, 0, 6, 12, 45]
+      /** Sur l'axe, et 8 px au-dessus — un frôlement d'arrondi. */
+      const DYS_G = [0, 8]
+      /**
+       * LA FRACTION DE L'APERÇU QUE LE DOCUMENT DOIT PERDRE — **40 %**, ANNONCÉE
+       * AVANT LA MESURE.
+       *
+       * D'où vient le chiffre, et pourquoi il n'est pas 100 % : la mesure d'écran
+       * SUR-ESTIME la morsure de deux façons connues — l'anneau du curseur de
+       * gomme masque de l'encre qu'il n'efface pas (c'est le +284 px du
+       * doc-comment en tête de ce banc), et les bords antialiasés comptent des px
+       * partiels des deux côtés. Les positions dont on sait DÉJÀ qu'elles sont
+       * fidèles (celles que le refus « bande plus fine que le pas » garde) rendent
+       * 65 à 84 % sur cette même scène. Le seuil est posé SOUS le pire de ces
+       * rapports et très au-dessus des **0 à 1 %** que HEAD rend aux positions du
+       * constat : il sépare « la morsure est rendue » de « elle est avalée par le
+       * disque d'embout », sans dépendre d'un liseré.
+       */
+      const RETIRE_FRAC = 0.4
+      /** CE QUE L'APERÇU DOIT PROMETTRE pour que la position exerce quelque chose,
+       * en px d'écran : **100**. Sans cette prémisse, un cas vert ne prouverait que
+       * l'absence de promesse — une gomme qui ne creuse rien n'a rien à tenir. */
+      const APERCU_MIN_G = 100
+      /** Le budget moteur du bloc, en ms — celui du 5bis-B, pour la même raison. */
+      const MS_MAX_G = 30
+      const FEN_G = [X0G - 40, YG - 40, X0G + 90, YG + 40]
+      /** Le trait n'a qu'UN tracé non-gomme et 27 flottants : `couleur` le
+       * refuserait (plancher de 30, cf. le 5bis-F, même raison, même remède). */
+      const couleurG = (p) =>
+        p.evaluate(() => {
+          const v = window.__encre.strokes.filter((s) => !s.deleted && !s.erase)
+          const s = v[v.length - 1]
+          return `#${(s.color >>> 0).toString(16).padStart(6, '0')}`
+        })
+      /** La scène : un seul trait à embout rond plein, posé au Stylo technique. */
+      const planterG = async (subdiv = SUBDIV_G) => {
+        await recharger(page, { query: SEMIS })
+        const kind = await choisirOutil(page, 'technique')
+        const taille = await reglerTaille(page, TAILLE_G)
+        await verrouEpaisseur(page, false)
+        await tracer(page, cdp, X0G, YG, 980, YG, subdiv)
+        return { kind, taille }
+      }
+      /**
+       * UN DAB POSÉ, MESURÉ DES DEUX CÔTÉS — l'aperçu pendant le geste (l'ÉCRAN,
+       * seul instrument qui voie une morsure creusée par le depth, n°160) et le
+       * document après le relâché (l'EXPORT).
+       */
+      const dabG = async (hexG, cx, cy, taille, long = LONG_G, fen = FEN_G) => {
+        const avantEcran = encreEcran(await ecran(page, hexG, fen))
+        const avant = await releve(page, hexG, fen)
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, taille)
+        const pts = segment(cx, cy, cx + long, cy, Math.max(4, Math.round(long / 5)), 0.9)
+        const oG = await obstacle(page, pts)
+        if (oG !== null) throw new Error(`le dab de gomme ne va pas au canvas : ${oG}`)
+        // LE GESTE EST LAISSÉ EN COURS : l'aperçu ne vit que là, et c'est lui qui
+        // promet l'effacement à Reda.
+        await geste(cdp, pts, { type: 'pen', sansRelache: true })
+        await frame(page, 3)
+        const apercu = avantEcran - encreEcran(await ecran(page, hexG, fen))
+        await relacher(cdp, cx + long, cy, 'pen')
+        await reposer(page, 700)
+        const b = await bilan(page)
+        const d = await doc(page)
+        const apres = await releve(page, hexG, fen)
+        return {
+          apercu,
+          retire: avant.n - apres.n,
+          materialisee: b.materialisee,
+          refus: b.refus,
+          mordus: b.mordus,
+          coupes: b.coupes,
+          bandes: d.bandes,
+          ms: b.ms,
+        }
+      }
+
+      const relevesG = []
+      let pasG = null
+      let brosseG = ''
+      let epBout = -1
+      let epMilieu = -1
+      for (const taille of GOMMES_G) {
+        for (const dy of DYS_G) {
+          for (const dx of DXS_G) {
+            const dep = await planterG()
+            const hexG = await couleurG(page)
+            if (pasG === null) {
+              pasG = await pasDuTrait(page)
+              const g0 = await grille(page, hexG, FEN_G)
+              // Le disque d'embout se prouve au PIXEL : deux colonnes, l'une à
+              // deux px du bout, l'autre loin. Un fuseau les sépare, un embout
+              // rond plein les égalise.
+              epBout = epaisseurColonne(g0, X0G + 2)
+              epMilieu = epaisseurColonne(g0, X0G + 80)
+              brosseG = `${dep.kind} ${dep.taille} px`
+            }
+            relevesG.push({ taille, dx, dy, ...(await dabG(hexG, X0G + dx, YG - dy, taille)) })
+          }
+        }
+      }
+      msEmbout = Math.max(...relevesG.map((r) => r.ms))
+      const ratio = (r) => (r.apercu > 0 ? r.retire / r.apercu : 0)
+      const manques = relevesG.filter((r) => ratio(r) < RETIRE_FRAC)
+      coupesEmbout = relevesG
+        .filter((r) => r.materialisee === true)
+        .map((r) => ({ nom: `g${r.taille}/${r.dx},${r.dy}`, frac: ratio(r) }))
+      const detailG = relevesG
+        .map(
+          (r) =>
+            `g${r.taille}/${r.dx},${r.dy}:{${r.materialisee ? 'coupe' : 'bande'} ${r.retire}/${r.apercu}=${(100 * ratio(r)).toFixed(0)}% m${r.mordus} b${r.bandes}}`,
+        )
+        .join(' ')
+
+      j.cas(
+        'prémisse · la brosse a un EMBOUT ROND PLEIN, sans fuseau — sinon la classe ne peut pas se montrer',
+        'le trait est aussi épais à deux px de son début qu’en plein milieu (moins de 3 px d’écart)',
+        `brosse ${brosseG} · épaisseur au bout ${epBout} px · au milieu ${epMilieu} px`,
+        epBout > 0 && Math.abs(epBout - epMilieu) <= 3,
+      )
+      j.cas(
+        'prémisse · le pas du trait est LÂCHE devant le dab — la morsure tient entre deux points',
+        `pas médian > ${LONG_G + 2 * 10} px (le dab plus le diamètre de la plus grosse gomme)`,
+        `${pasG.n} points · pas médian ${pasG.median} px · dab ${LONG_G} px · gommes ${GOMMES_G.join(' et ')} px`,
+        pasG.median > LONG_G + 20,
+      )
+      // ⚠️ SANS CETTE PRÉMISSE, LE CAS SUIVANT SERAIT VERT PAR VACUITÉ : un aperçu
+      // qui ne creuse rien ne promet rien, donc il n'y a rien à tenir au relâché.
+      j.cas(
+        'prémisse · à CHAQUE position, l’APERÇU entame vraiment le trait',
+        `au moins ${APERCU_MIN_G} px d’encre en moins à l’écran pendant le geste, aux ${relevesG.length} positions`,
+        relevesG.map((r) => `g${r.taille}/${r.dx},${r.dy}:${r.apercu}`).join(' '),
+        relevesG.length === GOMMES_G.length * DYS_G.length * DXS_G.length &&
+          relevesG.every((r) => r.apercu >= APERCU_MIN_G),
+      )
+      // ⚠️ LE CAS DE REDA DU 17/09 AU SOIR, AU PIXEL. C'est celui-ci qui rougit sur
+      // HEAD : quatorze positions sur vingt-quatre à 0 % pour un aperçu de 145-691.
+      j.cas(
+        'LE CONSTAT DE REDA (17/09 soir) · au bord d’un EMBOUT ROND, l’encre part vraiment',
+        `le document perd au moins ${(100 * RETIRE_FRAC).toFixed(0)} % de ce que l’aperçu promet, aux ${relevesG.length} positions (HEAD : 14 d’entre elles rendent 0 %)`,
+        `${manques.length} position(s) sous le seuil · ${detailG}`,
+        manques.length === 0,
+      )
+      // ⚠️ ET LE COROLLAIRE QUI NOMME LE MÉCANISME : une découpe qui ne retire rien
+      // est le défaut ; garder la bande est la réponse, à condition de DIRE pourquoi
+      // (une gomme silencieuse est un état sans indicateur, règle UX de Reda).
+      j.cas(
+        'la règle · ce qui n’est pas découpé garde la BANDE, avec une cause NOMMÉE',
+        'chaque refus porte une des causes d’échantillonnage et laisse une bande au document ; chaque découpe n’en laisse aucune',
+        detailG,
+        relevesG.every((r) =>
+          r.materialisee === false
+            ? [
+                'bande plus fine que le pas du trait',
+                'embout rond mordu en partie',
+                'morsure partielle entre deux points trop espacés',
+              ].includes(r.refus) && r.bandes === 1
+            : r.refus === null && r.bandes === 0,
+        ),
+      )
+      j.cas(
+        'LE RELÂCHÉ NE GÈLE PAS · le garde de l’embout coûte ce qu’il annonce',
+        `coût moteur < ${MS_MAX_G} ms au pire des ${relevesG.length} dabs (budget de relâché : ${BUDGET_MS} ms)`,
+        `pire ${msEmbout.toFixed(1)} ms · [${relevesG.map((r) => r.ms.toFixed(1)).join(', ')}]`,
+        msEmbout >= 0 && msEmbout < MS_MAX_G,
+      )
+
+      // ── LA POLARITÉ 1 : le bout ENTIÈREMENT AVALÉ par une grosse gomme. Le
+      //    survivant ne contient PLUS le point 0, donc son rayon plein ne recouvre
+      //    rien : ça doit rester DÉCOUPÉ. Sans ce cas, un correctif qui refuserait
+      //    tout ce qui approche un embout rendrait le constat vert pour rien.
+      const GOMME_AVALE = 60
+      {
+        await planterG()
+        const hexA = await couleurG(page)
+        const rA = await dabG(hexA, X0G - 10, YG, GOMME_AVALE)
+        j.cas(
+          'la POLARITÉ · un bout ENTIÈREMENT couvert se DÉCOUPE — le refus est une borne, pas un veto',
+          'materialisee true, aucun refus, une coupe, aucune bande, et l’encre part',
+          `gomme ${GOMME_AVALE} en ${X0G - 10} · retiré ${rA.retire} / aperçu ${rA.apercu} · ${JSON.stringify({ mat: rA.materialisee, refus: rA.refus, coupes: rA.coupes, bandes: rA.bandes })}`,
+          rA.materialisee === true && rA.refus === null && rA.coupes === 1 && rA.bandes === 0 && ratio(rA) >= RETIRE_FRAC,
+        )
+      }
+      // ── LE RELEVÉ NON ASSERTÉ DE LA RÉSERVE n°160 : un frôlement qui couvre DEUX
+      //    points d'un tracé lâche. Il échappe par construction au refus « points
+      //    trop espacés », qui exige un point ISOLÉ, et on veut son chiffre au
+      //    journal plutôt qu'une supposition. Mesuré à l'écriture : 890 px retirés
+      //    sur 969 promis, soit 92 %, AU-DESSUS des 65-84 % des positions déjà
+      //    fidèles — c'est ce chiffre qui interdit d'élargir le refus.
+      {
+        await planterG()
+        const hexL = await couleurG(page)
+        // Fenêtre ÉLARGIE pour ce relevé-là : le dab de 80 px sort de celle du
+        // balayage, et une fenêtre qui coupe la morsure mesurerait autre chose.
+        const rL = await dabG(hexL, X0G + 80, YG - 10, GOMME_FINE, 80, [X0G + 60, YG - 40, X0G + 190, YG + 40])
+        j.cas(
+          'relevé (NON ASSERTÉ) · un frôlement qui couvre DEUX points d’un tracé lâche',
+          'aucune exigence : c’est la réserve écrite de la leçon n°160, et son chiffre sert à décider si le refus doit s’élargir',
+          `long 80 px à 10 px de l’axe · retiré ${rL.retire} / aperçu ${rL.apercu} = ${(100 * ratio(rL)).toFixed(0)} % · ${rL.materialisee ? 'DÉCOUPE' : `bande(${rL.refus})`}`,
+          true,
+        )
+      }
+
+      // ── LA POLARITÉ 2 : UN DAB DE BORD, à la même abscisse, sur le MÊME trait
+      //    échantillonné SERRÉ. C'est le PAS qui décide (leçon n°160) : à 220
+      //    subdivisions chaque point voit la bande, la découpe est fidèle, et elle
+      //    doit rester. C'est la polarité qui garde la classe (2) d'être un veto.
+      //
+      // ⚠️ LE DAB EST DÉCALÉ DE 10 px, ET CE N'EST PAS UN CONFORT. Sur l'AXE, la
+      //    morsure d'un dab plus étroit que le trait est INTÉRIEURE : l'intervalle
+      //    pris ne touche aucun bord de la section, donc son complément a DEUX
+      //    composantes, et T2 les apparie à un seul ruban ouvert qui reprend la
+      //    pleine largeur. MESURÉ sur le trait DENSE, à dab et gomme identiques,
+      //    la seule différence étant les 10 px de décalage : **6 px retirés sur
+      //    l'axe contre 49 px au bord** — la densité ne sauve pas ce cas-là. C'est
+      //    un TROISIÈME mécanisme, distinct des deux que cette tranche ferme ; il
+      //    est SIGNALÉ, pas corrigé ici (protocole §1 : un correctif, un diff). La
+      //    polarité prend donc la morsure de BORD, celle que le dépôt sait déjà
+      //    rendre juste (cas 5ter, 52 → 28 px).
+      {
+        await planterG(220)
+        const pasSerreG = await pasDuTrait(page)
+        const hexS = await couleurG(page)
+        const rS = await dabG(hexS, X0G + 45, YG - 10, GOMME_FINE)
+        j.cas(
+          'prémisse · le même trait échantillonné SERRÉ est plus fin que la gomme',
+          `pas médian < ${GOMME_FINE} px (c’est la POLARITÉ du cas)`,
+          `${pasSerreG.n} points · pas médian ${pasSerreG.median} px · gomme ${GOMME_FINE} px`,
+          pasSerreG.median < GOMME_FINE,
+        )
+        // ⚠️ CE CAS NE PROMET QUE LA DÉCISION, PAS LA FRACTION — et ce n'est pas une
+        //    précaution de style, c'est une LIMITE DE L'INSTRUMENT, mesurée. Le
+        //    biais de la mesure d'écran (l'anneau du curseur, les bords
+        //    antialiasés) est un DÉCALAGE À PEU PRÈS CONSTANT, pas un facteur : à
+        //    profondeur et densité égales, l'écart `aperçu − retiré` vaut
+        //    **188, 193, 189 et 189 px** pour des morsures de 5, 20, 60 et 200 px
+        //    de long. La FRACTION s'effondre donc mécaniquement sur une morsure
+        //    courte (21 %, 47 %, 75 %, 91 %) sans que le moteur perde quoi que ce
+        //    soit. Elle reste le bon discriminant là où l'écart est ÉNORME devant
+        //    ce biais (le balayage ci-dessus : 0 % contre 43-85 %), et elle ne
+        //    l'est pas ici. Ce que ce cas garde est donc ce qu'il mesure : les
+        //    deux refus de cette tranche sont des BORNES, pas des vetos.
+        j.cas(
+          '…et le MÊME dab, à la MÊME abscisse, DÉCOUPE le trait serré — c’est le PAS qui décide',
+          'materialisee true, aucun refus, une coupe, aucune bande (la FRACTION n’est pas assertée ici : sur une morsure de 17 px, le biais constant de la mesure d’écran la domine)',
+          `retiré ${rS.retire} / aperçu ${rS.apercu} = ${(100 * ratio(rS)).toFixed(0)} % · ${JSON.stringify({ mat: rS.materialisee, refus: rS.refus, coupes: rS.coupes, bandes: rS.bandes })}`,
+          rS.materialisee === true && rS.refus === null && rS.coupes === 1 && rS.bandes === 0,
+        )
+      }
+
+      // ── LE TROISIÈME TROU, CHIFFRÉ AU JOURNAL. Même trait dense, même gomme,
+      //    même abscisse que la polarité juste au-dessus : seul le décalage change.
+      //    Sur l'AXE, l'intervalle pris ne touche aucun bord, son complément a
+      //    DEUX composantes, et T2 les rabat sur un ruban de pleine largeur — la
+      //    fente se REFERME. La DENSITÉ n'y peut rien : 6 px rendus sur l'axe
+      //    contre 49 px décalé de 10 px vers le bord, sur le MÊME tracé.
+      //
+      // ⚠️ LA GRANDEUR RELEVÉE EST L'ENTAILLE, PAS LA FRACTION, et c'est mesuré :
+      //    sur cette position la fraction est BRUITÉE d'un run à l'autre (6/466
+      //    puis 49/331 sur deux builds qui ne la touchent pas), parce que la
+      //    morsure est courte devant le biais constant de la mesure d'écran.
+      //    « La fente reste-t-elle ouverte ? » ne l'est pas.
+      {
+        await planterG(220)
+        const hexI = await couleurG(page)
+        const rI = await dabG(hexI, X0G + 45, YG, GOMME_FINE)
+        const entI = entailleA(await grille(page, hexI, FEN_G), YG, X0G + 45 + 8)
+        j.cas(
+          'relevé (NON ASSERTÉ) · la morsure INTÉRIEURE, le troisième trou — il reste OUVERT',
+          'aucune exigence : le refus correspondant a été écrit, joué, et RETIRÉ — il ferme bien ce trou (fente 19 px, 242 px retirés) mais refuse aussi le cas 5ter et la traversée du cas 1, que le moteur découpe juste',
+          `sur l’AXE du trait dense · fente ${entI} px · retiré ${rI.retire} / aperçu ${rI.apercu} · ${JSON.stringify({ mat: rI.materialisee, refus: rI.refus, coupes: rI.coupes, bandes: rI.bandes })}`,
+          true,
+        )
+      }
+    }
     /* ══ 5bis-B. LE BUDGET DE SOUS-ÉCHANTILLONNAGE (garde adverse, 17/09) ══ */
     {
       /**
@@ -1823,6 +2196,17 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
       'moins de 4 px d’épaisseur en moins après le passage de la gomme le long du bord',
       `épaisseur ${epaisseurAvant} → ${epaisseurApres} px`,
       epaisseurAvant - epaisseurApres < 4,
+      { contrePreuve: true },
+    )
+    // ⚠️ CELLE-CI EST LE DÉFAUT DE HEAD, ÉCRIT COMME UNE ASSERTION. Sur c5d428e
+    // elle PASSE (quatorze positions découpées à 0 %) ; après le correctif elle
+    // doit TOMBER — aucune découpe du bloc ne doit plus laisser le disque
+    // d'embout reboucher la morsure.
+    j.cas(
+      'contre-preuve n°6 · une DÉCOUPE au bord d’un embout rond ne retire (presque) rien',
+      'il existe au moins une position découpée qui rend moins de 5 % de ce que l’aperçu promettait',
+      `découpes du bloc : ${coupesEmbout.map((c) => `${c.nom}:${(100 * c.frac).toFixed(0)}%`).join(' ') || 'aucune'}`,
+      coupesEmbout.some((c) => c.frac <= 0.05),
       { contrePreuve: true },
     )
 

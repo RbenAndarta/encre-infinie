@@ -75,6 +75,7 @@ import {
   bandeSelfTest,
   contourDeBande,
   largeurHorsEmbouts,
+  morsurePartielleInfidele,
   planFaisable,
   pointInPoly,
   type RubanTransverse,
@@ -8028,7 +8029,7 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * puisse l'interroger.
  *
  * `refus` porte la CAUSE quand la bande est conservée, jamais un simple booléen :
- * les causes ne demandent pas la même action de qui les lit. Elles sont **NEUF**,
+ * les causes ne demandent pas la même action de qui les lit. Elles sont **ONZE**,
  * et cette liste est tenue à jour parce qu'un compte faux y a déjà survécu à sa
  * correction (elle était écrite « trois » quand le code en portait six) :
  *
@@ -8039,6 +8040,8 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * | `épaisseur verrouillée` | la largeur vue n'est pas celle de la géométrie |
  * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
  * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points, ou ne touche qu'UN point sans traverser l'axe : T1 ne la voit pas, T2 ne saurait pas la bissecter |
+ * | `embout rond mordu en partie` | la bande entame le DISQUE d'un bout vrai : T2 y redonne le rayon PLEIN, donc le survivant reboucherait la morsure |
+ * | `morsure partielle entre deux points trop espacés` | une section partielle à un point ISOLÉ d'un tracé lâche : la spline des survivants décroche sur tout le pas voisin |
  * | `budget (N > 64)` | trop de traits pour un seul relâché |
  * | `budget de sous-échantillonnage` | la bande sous l'enveloppe d'un U, ou le plancher de sous-pas actif après un fort zoom : trop de sections virtuelles pour un relâché — géométrie INCOMPLÈTE, bande gardée |
  * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
@@ -8050,7 +8053,8 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * plus fine que le pas du trait` depuis le constat de Reda du 2026-09-14,
  * `budget de sous-échantillonnage` depuis le bloc 5bis-B, dont la scène adverse
  * (64 traits à pas large, gomme minimale en U qui n'en touche aucun) vient de la
- * garde du 2026-09-17. Les
+ * garde du 2026-09-17, et les deux causes de T2 depuis le bloc 5bis-G, où le
+ * constat du 17/09 AU SOIR est balayé sur vingt-quatre positions. Les
  * causes se NOMMENT, elles ne se comptent pas : un renvoi ordinal (« la
  * sixième ») a déjà désigné la mauvaise ligne au premier ajout dans ce tableau.
  */
@@ -8149,6 +8153,12 @@ interface PlanGomme {
  *   se pose désormais à la FINESSE DE LA BANDE, par sous-échantillonnage, parce
  *   qu'un frôlement de bord n'a ni croisement ni traversée à montrer
  *   (2026-09-17, `bandeInvisibleAT1`) ;
+ * - **une morsure que T2 NE SAIT PAS RENDRE**, alors même que T1 la voit —
+ *   l'EMBOUT ROND entamé (le survivant y reprend le rayon plein et rebouche
+ *   l'entaille ; une morsure au-delà du point 0 n'était même vue par personne)
+ *   et la section PARTIELLE à un point ISOLÉ d'un tracé lâche (la spline des
+ *   survivants décroche sur tout le pas voisin, jusqu'à AJOUTER de l'encre).
+ *   Constat de Reda du 2026-09-17 au soir, `morsurePartielleInfidele` ;
  * - **le BUDGET** dépassé — celui des TRAITS (trop de candidats pour un relâché)
  *   comme celui du TRAVAIL de sous-échantillonnage, qui est une borne de temps :
  *   au-delà, la géométrie est incomplète, donc aucune cause géométrique n'est
@@ -8392,7 +8402,34 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
       plan.refus = `budget de sous-échantillonnage (${budgetSections} sections épuisées, contour ${contour.length / 2} sommets)`
       return plan
     }
-    if (!mord && !aveugle) continue // la bbox le disait candidat, la géométrie dit non
+    /**
+     * ⚠️ CE QUE T1 VOIT ET QUE T2 NE SAIT PAS RENDRE — l'autre bout de la chaîne,
+     * et le constat de Reda du 17/09 AU SOIR (« gommer le DÉBUT d'un trait avec
+     * une pointe plus petite ne fonctionne pas ; les bords plats, si »).
+     *
+     * `bandeInvisibleAT1` juste au-dessus ferme « la bande est INVISIBLE à
+     * l'échantillonnage ». Ici, elle est parfaitement vue — `mordus` monte, le
+     * plan passe — et c'est la DÉCOUPE qui rend autre chose que la morsure : le
+     * rayon plein que T2 redonne aux bouts à embout rond REBOUCHE l'entaille, et
+     * une section partielle à un point ISOLÉ d'un tracé lâche fait décrocher la
+     * spline des survivants jusqu'à AJOUTER de l'encre. Les deux cas et leurs
+     * mesures sont au doc-comment de `morsurePartielleInfidele`.
+     *
+     * ⚠️ SON VERDICT PARTICIPE À « MORD / NE MORD PAS », et il le faut : une
+     * morsure posée dans le disque d'embout mais AU-DELÀ du point 0 ne prend
+     * AUCUNE section (T1 n'interroge que les points) et ne passe entre aucune
+     * paire de points — `candidats 1 · mordus 0 · refus null`, rien n'était posé,
+     * le non-événement de la n°150 appliqué au cap.
+     */
+    const infidele = morsurePartielleInfidele(
+      baked,
+      sections,
+      local,
+      sousPas,
+      s.brush.capStart !== false,
+      s.brush.capEnd !== false,
+    )
+    if (!mord && !aveugle && infidele === null) continue // la bbox le disait candidat, la géométrie dit non
     plan.mordus++
     // Le refus « pas du trait » vient APRÈS « épaisseur verrouillée » et
     // « translucide » (garde du 2026-09-15) : la bande est gardée dans les trois
@@ -8430,6 +8467,19 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
     }
     if (aveugle) {
       plan.refus = 'bande plus fine que le pas du trait'
+      return plan
+    }
+    // Les deux causes de T2 viennent APRÈS celle de T1, et c'est le même principe
+    // que pour « épaisseur verrouillée » / « translucide » : la cause rendue doit
+    // être la plus FONDAMENTALE. Une bande que l'échantillonnage ne voit pas est
+    // d'abord invisible à T1 — savoir qu'elle entame aussi un embout rond ne
+    // changerait rien à ce qu'il faut corriger.
+    if (infidele === 'embout') {
+      plan.refus = 'embout rond mordu en partie'
+      return plan
+    }
+    if (infidele === 'pas') {
+      plan.refus = 'morsure partielle entre deux points trop espacés'
       return plan
     }
     const rubans = rubansDepuisSections(

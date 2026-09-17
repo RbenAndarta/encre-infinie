@@ -196,6 +196,29 @@ export function pointInPoly(px: number, py: number, poly: number[]): boolean {
  */
 function disqueTouchePoly(cx: number, cy: number, r: number, poly: number[]): boolean {
   if (pointInPoly(cx, cy, poly)) return true
+  return bordCoupeDisque(cx, cy, r, poly)
+}
+
+/**
+ * LE BORD DU POLYGONE PASSE-T-IL **DANS** LE DISQUE (centre, rayon) ?
+ *
+ * ⚠️ **EXTRAITE DE `disqueTouchePoly`, PAS RÉÉCRITE.** C'est le corps de sa
+ * boucle d'arêtes, déplacé tel quel : mêmes opérandes, même ORDRE d'opérations
+ * flottantes, donc même dernier bit sur toutes les coupes du dépôt. Le
+ * déplacement est la seule forme de partage qui ne coûte rien — recopier aurait
+ * été la leçon n°94 en flagrant délit, comme `sectionTransverseEn` l'a été de
+ * `sectionsTransverses`.
+ *
+ * Pourquoi elle existe À PART : `morsurePartielleInfidele` a besoin de distinguer
+ * les TROIS positions relatives que `disqueTouchePoly` confond en une — dehors,
+ * ENTAMÉ, entièrement dedans. Et cette question-ci les sépare exactement, sans
+ * second test : un disque est ENTAMÉ (il touche le polygone SANS y être tout
+ * entier) **si et seulement si** un bord le traverse. ⟸ le disque est connexe :
+ * un point dedans et un point dehors imposent une frontière entre les deux ;
+ * ⟹ un bord dans le disque y met un point de chaque côté. Le cas tangent
+ * (distance exactement `r`) tombe du côté ENTAMÉ, qui est le côté sûr.
+ */
+function bordCoupeDisque(cx: number, cy: number, r: number, poly: number[]): boolean {
   const r2 = r * r
   const m = poly.length / 2
   for (let i = 0, j = m - 1; i < m; j = i++) {
@@ -712,6 +735,201 @@ export function bandeInvisibleAT1(
  * un.
  */
 const SOUS_PAS_MIN = 0.5
+
+/**
+ * LA MORSURE QUE T2 NE SAIT PAS RENDRE — le pendant de `bandeInvisibleAT1`,
+ * pris à l'AUTRE bout de la chaîne : ici la bande est bel et bien VUE par T1, et
+ * c'est la DÉCOUPE qui ment.
+ *
+ * ⚠️ POURQUOI ELLE EXISTE À CÔTÉ DU GARDE DE LA DENSITÉ, QUI SEMBLE Y RÉPONDRE.
+ * `bandeInvisibleAT1` ferme la classe « T1 ne voit pas la bande » : il
+ * sous-échantillonne le trait à la finesse de la bande et refuse ce que
+ * l'échantillonnage manque. Les deux cas ci-dessous sont l'inverse — T1 voit,
+ * `mordus` monte, le plan passe, et ce que T2 REND n'est pas la morsure.
+ * Constat de Reda du 17/09 au soir : « si je gomme avec une pointe moins grande
+ * au niveau du début d'un trait, à chaque gomme posée la gomme dysfonctionne ;
+ * si on gomme un trait dont les bords sont plats ça passe ; si on gomme un
+ * ARRONDI avec une gomme de diamètre plus petit ça ne fonctionne pas. »
+ *
+ * ═══ (1) L'EMBOUT ROND MORDU EN PARTIE ═══
+ *
+ * `rubansDepuisSections` redonne le RAYON PLEIN à chaque ruban au point 0 d'un
+ * trait à `capStart` (et au point n−1 à `capEnd`) : « la moitié d'un embout rond
+ * n'est pas exprimable en rubans », et l'union des morceaux couvre alors
+ * EXACTEMENT le cap. C'est juste pour le LASSO — le pris s'en va, le reste garde
+ * son disque — et FAUX pour la GOMME : le pris est DÉTRUIT, et le survivant
+ * RECOUVRE la morsure avec son disque plein. La bande la creusait, le relâché la
+ * rebouche.
+ *
+ * Et une morsure posée DANS ce disque mais AU-DELÀ du point 0 n'est vue par
+ * PERSONNE : T1 n'interroge que les points, le sous-échantillonnage ne travaille
+ * qu'ENTRE deux points — `mordus 0`, `refus null`, rien n'est posé. C'est le
+ * non-événement de la n°150, version cap, et c'est pourquoi ce verdict participe
+ * à la décision « mord / ne mord pas » chez l'appelant.
+ *
+ * MESURÉ (banc 5bis-G, Stylo technique 25 px à 8 subdivisions, pas 70 px, dab de
+ * gomme de 5 px) : **quatorze positions sur vingt-quatre** rendaient
+ * `materialisee: true` en retirant **0 px** d'encre pour un aperçu qui en creuse
+ * 198 à 775.
+ *
+ * ⚠️ ═══ LA MORSURE INTÉRIEURE : UN TROISIÈME TROU, MESURÉ, PAS FERMÉ ICI ═══
+ *
+ * Un intervalle pris STRICTEMENT intérieur — il ne touche ni `u = −1` ni
+ * `u = +1` — décrit une morsure qui entre dans la largeur du trait sans atteindre
+ * aucun de ses deux bords : une pointe plus fine que le trait, posée sur son AXE.
+ * Son complément a alors DEUX composantes, et T2 ne sait pas les porter : son
+ * appariement cherche UN ruban ouvert qui recouvre l'intervalle en `u`, le ruban
+ * plein d'avant la morsure recouvre les deux, le premier est apparié et le second
+ * ouvre un ruban neuf — les deux se recouvrent sur toute la largeur et la fente
+ * se referme.
+ *
+ * ⚠️ **LA DENSITÉ NE SAUVE PAS CE CAS**, et c'est ce qui le sépare des deux
+ * autres : sur un tracé à 220 subdivisions, le MÊME dab sous la MÊME gomme rend
+ * **6 px sur l'axe contre 49 px décalé de 10 px vers le bord**. Le refus ne
+ * regarde donc NI le pas NI les voisins — seulement la forme de l'intervalle.
+ *
+ * **LE REFUS CORRESPONDANT A ÉTÉ ÉCRIT, JOUÉ, ET RETIRÉ** — « un intervalle
+ * strictement intérieur, quelle que soit la densité ». Il ferme bien le trou
+ * (fente de 19 px là où HEAD en laissait 0, 242 px retirés contre 6), et il
+ * REFUSE deux gestes que le moteur découpe juste : `banc:gomme-destructive` rend
+ * **67 OK · 3 KO**, dont le cas 5ter (la gomme qui LONGE le bord : quand son
+ * rayon ne dépasse pas le bord du trait, sa morsure est intérieure elle aussi) et
+ * le cas 1 du translucide voisin (une traversée franche produit un intervalle
+ * intérieur à un point de bordure de bande). La frontière « intérieur ou non » est
+ * donc trop grossière : elle bascule au pixel près selon que la gomme dépasse le
+ * bord. Fermer ce trou demande de distinguer les deux composantes du complément
+ * par leur ÉPAISSEUR, pas par leur existence — une tranche, pas une ligne. Le banc
+ * 5bis-G en garde le relevé chiffré, non asserté.
+ *
+ * ═══ (2) LA MORSURE PARTIELLE À UN POINT ISOLÉ, SUR UN TRACÉ LÂCHE ═══
+ *
+ * Quand la section d'un point est PARTIELLE (l'intervalle pris n'est pas
+ * [−1, 1]), T2 y pose un point de ruban DÉCALÉ (`mid · r`) et RÉTRÉCI
+ * (`half · r`). `tessellateStroke` lisse ensuite une spline À TRAVERS ces
+ * points : si les voisins sont LOIN, le décrochement se propage sur tout le pas
+ * voisin, avec le dépassement de la spline — l'encre rendue peut même AUGMENTER
+ * (mesuré au Pinceau : −62, −235, −71 px « retirés »).
+ *
+ * ⚠️ **LA CONDITION EXIGE QUE LE POINT SOIT ISOLÉ**, c'est-à-dire que ses voisins
+ * existants aient une section VIDE. **NE L'ÉLARGISSEZ PAS SANS RELIRE CE QUI
+ * SUIT : ça a été MESURÉ, la règle large a été jouée, et elle casse trois cas.**
+ *
+ * L'argument pour l'élargir est juste en théorie — la spline déborde à CHAQUE
+ * transition plein → partiel sur un segment long, donc aussi quand la morsure
+ * court sur deux points. Ce que la mesure dit, c'est que ce débordement aux deux
+ * extrémités ne suffit pas à rendre la découpe infidèle quand la morsure COURT,
+ * alors qu'il la ruine quand elle tient sur un seul point. Les deux lignes
+ * `sections[i ± 1]!.length !== 0` retirées, `banc:gomme-destructive` rend
+ * **65 OK · 3 KO**, tous trois des refus À TORT portant cette cause :
+ *
+ *  - **cas 5ter** (la gomme LONGE le bord, pinceau 32 à 24 subdivisions, **pas
+ *    médian 23 px**, gomme 16 donc rayon ~8 — il n'est PAS dense, 23 > 8) :
+ *    attendu `materialisee true · refus null · coupes 1 · bandes 0`, obtenu
+ *    `false · mordus 1 · bandes 1`. C'est la morsure que le dépôt rend
+ *    EXACTEMENT, 52 → 28 px d'épaisseur ;
+ *  - **peigne de 40 dents** : devait découper, refusé ;
+ *  - **peigne de 70 dents** : refusé aussi, et la cause REMPLACE
+ *    `trop de tronçons (140 > 128)` — la règle large masque une cause plus
+ *    fondamentale, ce que le doc-comment de `gommeBilan` interdit.
+ *
+ * Et elle n'achète rien : sur les 24 positions du constat, le banc est vert avec
+ * l'une comme avec l'autre. Le frôlement qui couvre DEUX points d'un tracé lâche
+ * — la réserve de la n°160 — garde son entaille dans les DEUX régimes, et c'est
+ * la seule conclusion qui tienne : le relevé du banc 5bis-G rend une BANDE
+ * (`bande plus fine que le pas du trait`), **903 px sur 1045 promis, soit 86 %**,
+ * quand le même geste posé 100 px plus loin, sur une scène ad hoc, passe en
+ * DÉCOUPE et rend **890 sur 969, soit 92 %**. Lequel des deux mécanismes prend la
+ * main dépend de la position ; ce qui ne varie pas, c'est que l'encre part. Le
+ * relevé est au banc, non asserté.
+ *
+ * ⚠️ `sousPas` EST DANS LE REPÈRE LOCAL DU TRAIT, comme `baked` et `poly` —
+ * classe n°1 du protocole. L'appelant le porte par la MÊME chaîne que le
+ * polygone, et c'est le RAYON de la bande : un point dont les voisins sont plus
+ * loin que ça ne peut pas porter la forme de la morsure. Le plancher
+ * `SOUS_PAS_MIN` y répond de la même façon qu'au sous-échantillonnage (NaN et
+ * l'infini rangés du côté qui refuse PLUS).
+ *
+ * COÛT : `bordCoupeDisque` deux fois — O(sommets du contour), soit le prix d'UN
+ * point de T1, qui en paie déjà un PAR point — puis O(points) sans aucun balayage
+ * de polygone. Rien qui demande un budget, contrairement au sous-échantillonnage
+ * dont le coût était `k` fois celui de T1. Au RELÂCHÉ seulement, jamais au
+ * `pointermove`, et sans une allocation.
+ *
+ * CONDITION SUFFISANTE DE MORSURE, PAS NÉCESSAIRE — comme sa sœur, elle sert à
+ * REFUSER un geste, jamais à en découper un.
+ */
+export function morsurePartielleInfidele(
+  baked: Float32Array,
+  sections: SectionTransverse[],
+  poly: number[],
+  sousPas: number,
+  capStart: boolean,
+  capEnd: boolean,
+): 'embout' | 'pas' | null {
+  const n = baked.length / 3
+  if (n < 1 || poly.length < 6) return null
+  // ── (1) L'EMBOUT ROND ENTAMÉ. Aux BOUTS VRAIS seulement : un bout déjà coupé
+  //    (`capStart === false`) n'a pas de disque, donc rien à reboucher.
+  if (capStart && capEntame(baked, 0, poly)) return 'embout'
+  // `(n > 1 || !capStart)` et non `n > 1` : à n === 1 les deux bouts sont le MÊME
+  // point, et T2 y calcule `capRond = capStart || capEnd` — sans cette clause, un
+  // trait d'un seul point à bout de DÉPART coupé et bout de FIN rond passait au
+  // travers. (Garde adverse.)
+  if (capEnd && (n > 1 || !capStart) && capEntame(baked, n - 1, poly)) return 'embout'
+  // ⚠️ L'INVARIANT D'ALIGNEMENT, VÉRIFIÉ et pas supposé — mais il ne rend PAS ici
+  // le verdict sûr que `bandeInvisibleAT1` rend sur la même désynchronisation :
+  // celle-ci répond déjà `true` pour les mêmes arguments, donc l'appelant unique
+  // a refusé AVANT d'arriver ici. Inventer une cause géométrique sur des sections
+  // qui ne viennent pas de ce tracé serait une cause FAUSSE (n°64) ; on se tait
+  // sur (2) et on garde le verdict de (1), qui ne lit pas `sections`.
+  if (sections.length !== n) return null
+  const pas = Number.isFinite(sousPas) && sousPas > SOUS_PAS_MIN ? sousPas : SOUS_PAS_MIN
+  const pas2 = pas * pas
+  // ── (2) UNE MORSURE PARTIELLE À UN POINT ISOLÉ, ENTRE DEUX POINTS TROP ESPACÉS.
+  for (let i = 0; i < n; i++) {
+    const sec = sections[i]!
+    if (sec.length === 0) continue
+    // Rayon NUL (la pointe d'un fuseau, `[0, 0]`) : T2 la prend ENTIÈRE et ne
+    // déplace rien (`mid · r` = `half · r` = 0) — aucun décrochement possible.
+    if (!(baked[i * 3 + 2]! > 0)) continue
+    // PLEINE : le point disparaît tout entier du survivant, donc aucun point de
+    // ruban décalé n'est posé. L'epsilon est celui du fichier (1e-9) ; une
+    // section sans croisement rend EXACTEMENT [−1, 1] (t0 = 0, t1 = 1).
+    if (sec.length === 2 && sec[0]! <= -1 + 1e-9 && sec[1]! >= 1 - 1e-9) continue
+    // ISOLÉE ? Un voisin mordu porte la forme avec lui : c'est la morsure qui
+    // COURT le long du trait, et le dépôt la rend juste.
+    if (i > 0 && sections[i - 1]!.length !== 0) continue
+    if (i < n - 1 && sections[i + 1]!.length !== 0) continue
+    // ⚠️ DES CARRÉS, pas des `hypot` : deux multiplications et aucune racine, sur
+    // un chemin qui voit tous les points de tous les candidats.
+    //
+    // ⚠️ ET LA COMPARAISON EST NIÉE (`!(l <= pas²)`) PLUTÔT QUE DIRECTE
+    // (`l > pas²`), pour que les DEUX formes de flottant aberrant tombent du côté
+    // qui REFUSE : `Infinity` passait déjà les deux écritures, mais `NaN` rend
+    // toute comparaison fausse, donc `NaN > pas²` ACCEPTAIT en silence. Nié, il
+    // refuse — le côté sûr, le même que celui du sous-échantillonnage. (Garde
+    // adverse.)
+    if (i > 0 && !(long2(baked, i - 1, i) <= pas2)) return 'pas'
+    if (i < n - 1 && !(long2(baked, i, i + 1) <= pas2)) return 'pas'
+  }
+  return null
+}
+
+/** LE DISQUE D'EMBOUT du point `i` est-il ENTAMÉ par le polygone ? Rayon nul (le
+ * fuseau d'un bout effilé, cas NOMINAL du Pinceau) : aucun disque, rien à
+ * reboucher, rien à refuser. */
+function capEntame(baked: Float32Array, i: number, poly: number[]): boolean {
+  const r = baked[i * 3 + 2]!
+  if (!(r > 0)) return false
+  return bordCoupeDisque(baked[i * 3]!, baked[i * 3 + 1]!, r, poly)
+}
+
+/** La longueur AU CARRÉ du segment `a → b` d'un tracé baké. */
+function long2(baked: Float32Array, a: number, b: number): number {
+  const dx = baked[b * 3]! - baked[a * 3]!
+  const dy = baked[b * 3 + 1]! - baked[a * 3 + 1]!
+  return dx * dx + dy * dy
+}
 
 // ————————————————————— T7 : LA BANDE DE GOMME EN POLYGONE —————————————————————
 
@@ -1754,6 +1972,15 @@ export function rubansDepuisSections(
       // disque du cap — et c'est l'approximation assumée : la moitié d'un
       // embout rond n'est pas exprimable en rubans. Un bout PLAT (déjà coupé)
       // n'a pas de disque, donc rien à couvrir : il garde son offset exact.
+      //
+      // ⚠️ CETTE GÉNÉROSITÉ EST JUSTE POUR CE QUI PREND (le lasso : le pris s'en
+      // va, le reste garde son cap) et FAUSSE POUR CE QUI DÉTRUIT (la gomme : le
+      // survivant REBOUCHE la morsure avec son disque plein). La gomme s'en
+      // protège EN AMONT, par le refus `embout rond mordu en partie`
+      // (`morsurePartielleInfidele`, constat de Reda du 17/09 au soir) : elle ne
+      // descend ici que lorsque le cap est intact ou entièrement avalé. Rien à
+      // changer de ce côté-ci — deux outils, deux besoins, et c'est l'appelant
+      // qui sait lequel il est.
       const capRond = (i === 0 && capStartTrait) || (i === n - 1 && capEndTrait)
       const mid = capRond ? 0 : (a + b) / 2
       const half = capRond ? 1 : (b - a) / 2
