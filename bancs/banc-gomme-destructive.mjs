@@ -694,10 +694,10 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
       await gommer(page, cdp, 560, 420, 640, 420)
       const bM = await bilan(page)
       j.cas(
-        'un TRANSLUCIDE proche mais NON MORDU ne fait plus refuser le geste',
-        'materialisee true, aucun refus, une coupe — et moins de traits MORDUS que de candidats',
+        'un TRANSLUCIDE proche mais NON MORDU ne fait plus refuser le geste POUR CETTE RAISON-LÀ',
+        'la cause rendue n’est pas « translucide » — et moins de traits MORDUS que de candidats (arbitrage du 18/09 : la découpe n’est plus autorisée que sur une traversée PLEINE, donc ce geste garde la bande, mais pas à cause du surligneur voisin)',
         JSON.stringify(bM),
-        bM.materialisee === true && bM.refus === null && bM.coupes === 1 && bM.mordus < bM.candidats,
+        bM.refus !== 'translucide' && bM.mordus < bM.candidats,
       )
     }
 
@@ -949,25 +949,25 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
       }
       const bP = await peigne(70, 10, 8)
       j.cas(
-        'refus 6 · un TRAIT EN PEIGNE (70 dents) sous une gomme droite dépasse le plafond de tronçons',
-        'materialisee false, refus « trop de tronçons (N > 128) » avec N > 128, une bande au document',
+        'refus 6 · un TRAIT EN PEIGNE (70 dents) sous une gomme droite garde la BANDE',
+        'materialisee false, la cause de la morsure partielle, un trait mordu, une bande au document',
         `${JSON.stringify(bP)} · bandes ${(await doc(page)).bandes}`,
-        bP.materialisee === false &&
-          typeof bP.refus === 'string' &&
-          /^trop de tronçons \((\d+) > 128\)$/.test(bP.refus) &&
-          Number(/^trop de tronçons \((\d+)/.exec(bP.refus)[1]) > 128 &&
-          bP.mordus === 1 &&
-          (await doc(page)).bandes >= 1,
+        bP.materialisee === false && bP.refus === 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)' && bP.mordus === 1 && (await doc(page)).bandes >= 1,
       )
-      // ⚠️ LA POLARITÉ : sous le plafond, le MÊME geste sur un peigne moins dense
-      // DÉCOUPE. Sans ce cas, un build qui refuserait tous les peignes passerait
-      // le précédent.
+      // ⚠️ ARBITRAGE DU 18/09 — ET UNE CAUSE QUI N'EST PLUS ATTEIGNABLE ICI. Une
+      // gomme droite en travers d'un peigne ne prend pas QUE des sections pleines :
+      // les dents sont inclinées, donc près des bords de la bande leur section est
+      // coupée. La règle unique tombe AVANT le plafond de tronçons, qui n'est donc
+      // plus exercé par ce banc — c'est écrit au doc-comment de `gommeBilan`, seul
+      // endroit qui tienne cette liste. Le peigne moins dense ne sert donc plus de
+      // polarité au plafond : il vérifie que la CAUSE ne dépend pas de la densité
+      // de dents.
       const bP2 = await peigne(40, 18, 8)
       j.cas(
-        '…et un peigne de 40 dents, lui, se DÉCOUPE — le plafond est une borne, pas un veto',
-        'materialisee true, aucun refus, une coupe',
+        '…et un peigne de 40 dents garde la bande AUSSI — la cause ne dépend pas de la densité de dents',
+        'materialisee false, la cause de la morsure partielle, un trait mordu',
         JSON.stringify(bP2),
-        bP2.materialisee === true && bP2.refus === null && bP2.coupes === 1,
+        bP2.materialisee === false && bP2.refus === 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)' && bP2.mordus === 1,
       )
     }
 
@@ -1741,11 +1741,9 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
         detailG,
         relevesG.every((r) =>
           r.materialisee === false
-            ? [
-                'bande plus fine que le pas du trait',
-                'embout rond mordu en partie',
-                'morsure partielle entre deux points trop espacés',
-              ].includes(r.refus) && r.bandes === 1
+            ? ['bande plus fine que le pas du trait', 'embout rond mordu en partie', 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)'].includes(
+                r.refus,
+              ) && r.bandes === 1
             : r.refus === null && r.bandes === 0,
         ),
       )
@@ -1831,20 +1829,26 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
         //    ce biais (le balayage ci-dessus : 0 % contre 43-85 %), et elle ne
         //    l'est pas ici. Ce que ce cas garde est donc ce qu'il mesure : les
         //    deux refus de cette tranche sont des BORNES, pas des vetos.
+        // ⚠️ ARBITRAGE DU 18/09 : la densité ne décide plus. Une morsure de BORD
+        //    prend des sections partielles, donc elle garde la bande même sur un
+        //    tracé à 220 subdivisions — et l'encre part quand même, c'est ce que le
+        //    cas vérifie désormais.
         j.cas(
-          '…et le MÊME dab, à la MÊME abscisse, DÉCOUPE le trait serré — c’est le PAS qui décide',
-          'materialisee true, aucun refus, une coupe, aucune bande (la FRACTION n’est pas assertée ici : sur une morsure de 17 px, le biais constant de la mesure d’écran la domine)',
+          '…et le MÊME dab sur le trait serré garde la bande AUSSI — la densité ne décide plus',
+          `materialisee false, la cause de la morsure partielle, et au moins ${(100 * RETIRE_FRAC).toFixed(0)} % de ce que l’aperçu promet`,
           `retiré ${rS.retire} / aperçu ${rS.apercu} = ${(100 * ratio(rS)).toFixed(0)} % · ${JSON.stringify({ mat: rS.materialisee, refus: rS.refus, coupes: rS.coupes, bandes: rS.bandes })}`,
-          rS.materialisee === true && rS.refus === null && rS.coupes === 1 && rS.bandes === 0,
+          rS.materialisee === false && rS.refus === 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)' && ratio(rS) >= RETIRE_FRAC,
         )
       }
 
-      // ── LE TROISIÈME TROU, CHIFFRÉ AU JOURNAL. Même trait dense, même gomme,
-      //    même abscisse que la polarité juste au-dessus : seul le décalage change.
-      //    Sur l'AXE, l'intervalle pris ne touche aucun bord, son complément a
-      //    DEUX composantes, et T2 les rabat sur un ruban de pleine largeur — la
-      //    fente se REFERME. La DENSITÉ n'y peut rien : 6 px rendus sur l'axe
-      //    contre 49 px décalé de 10 px vers le bord, sur le MÊME tracé.
+      // ── LE TROISIÈME TROU, FERMÉ PAR LA RÈGLE UNIQUE, ET CHIFFRÉ AU JOURNAL.
+      //    Même trait dense, même gomme, même abscisse que la polarité juste
+      //    au-dessus : seul le décalage change. Sur l'AXE, l'intervalle pris ne
+      //    touche aucun bord, son complément a DEUX composantes, et T2 les rabattait
+      //    sur un ruban de pleine largeur — la fente se refermait, 6 px rendus
+      //    contre 49 px au bord, sur le MÊME tracé, la densité n'y pouvant rien.
+      //    Un intervalle strictement intérieur n'est pas PLEIN : la règle du 18/09
+      //    le refuse comme tout le reste, sans avoir eu à le nommer.
       //
       // ⚠️ LA GRANDEUR RELEVÉE EST L'ENTAILLE, PAS LA FRACTION, et c'est mesuré :
       //    sur cette position la fraction est BRUITÉE d'un run à l'autre (6/466
@@ -1857,10 +1861,225 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
         const rI = await dabG(hexI, X0G + 45, YG, GOMME_FINE)
         const entI = entailleA(await grille(page, hexI, FEN_G), YG, X0G + 45 + 8)
         j.cas(
-          'relevé (NON ASSERTÉ) · la morsure INTÉRIEURE, le troisième trou — il reste OUVERT',
-          'aucune exigence : le refus correspondant a été écrit, joué, et RETIRÉ — il ferme bien ce trou (fente 19 px, 242 px retirés) mais refuse aussi le cas 5ter et la traversée du cas 1, que le moteur découpe juste',
+          'relevé (NON ASSERTÉ) · la morsure INTÉRIEURE, le troisième trou — FERMÉ par la règle unique',
+          'aucune exigence : un refus taillé pour ce seul cas avait été écrit puis retiré (il faisait basculer le 5ter et la traversée du cas 1 sans le dire) ; la règle du 18/09 le couvre sans cas particulier — fente 19 px là où le moteur en laissait 0, 242 px retirés contre 6',
           `sur l’AXE du trait dense · fente ${entI} px · retiré ${rI.retire} / aperçu ${rI.apercu} · ${JSON.stringify({ mat: rI.materialisee, refus: rI.refus, coupes: rI.coupes, bandes: rI.bandes })}`,
           true,
+        )
+      }
+    }
+    /* ══ 5bis-H. LA TRAVERSÉE EN BIAIS (constat de Reda, 18/09 — le N de son tag) ══ */
+    {
+      /**
+       * ⚠️ CE QUE CE CAS ATTRAPE — UNE DÉCOUPE JUSTE EN QUANTITÉ ET FAUSSE EN FORME.
+       *
+       * Reda gomme la diagonale du N de son tag avec une petite gomme, EN TRAVERS.
+       * L'aperçu creuse une entaille nette ; le relâché laisse un biseau ONDULÉ.
+       * L'encre retirée, elle, est presque juste — 964 à 1092 px, l'ordre de
+       * grandeur de l'aperçu. **Un compteur d'encre ne peut donc pas voir ce
+       * défaut** (leçon n°122), et c'est pourquoi ce bloc mesure une FORME.
+       *
+       * LE MÉCANISME : la bande traverse la LARGEUR du trait, donc son intervalle
+       * CHANGE d'un point au suivant ([−1, −0,2] puis [0,3, 1]). Les points de
+       * ruban que T2 pose sautent latéralement d'un pas à l'autre, et
+       * `tessellateStroke` lisse ces sauts en VAGUE. C'est un cas de plus de la
+       * même famille, et c'est ce bloc qui a achevé de montrer qu'il fallait une
+       * RÈGLE et non des cas : depuis l'arbitrage du 18/09, toute section partielle
+       * garde la bande, celle-ci comprise. Ce que le bloc mesure n'est donc plus
+       * « quel mécanisme a tourné » mais **la FORME rendue**, la seule grandeur qui
+       * distingue une entaille d'un biseau ondulé — un compteur d'encre n'y arrive
+       * pas, l'encre retirée étant presque juste (leçon n°122).
+       *
+       * MESURÉ SUR 6246631, Stylo technique 25 à 8 subdivisions, pas 70 px, gomme
+       * 12, traversée à 20° : les positions +35, +70 et +85 DÉCOUPAIENT, et les
+       * morceaux survivants portaient un rayon allant de 5,2 à 12,5 px là où le
+       * parent l'avait constant — **453 à 482 px d'encre rongés HORS de la bande et
+       * 572 à 590 px rebouchés DEDANS**, pour une aire de 1122 px. À 45° et à 70°,
+       * la bande était déjà gardée et la forme était juste.
+       *
+       * ⚠️ LA GRANDEUR EST DOUBLE, et aucune des deux ne se déduit de l'autre :
+       * l'encre RONGÉE À TORT (de l'encre disparue HORS de la bande) et l'encre
+       * REBOUCHÉE (de l'encre restée DANS la bande). Une vague fait les deux, et un
+       * total d'encre les compense.
+       */
+      const YH = 420
+      const X0H = 420
+      const TAILLE_H = 25
+      const SUBDIV_H = 8
+      /** Demi-course de la gomme : 55 px le long du trait pour 20 en travers, soit
+       * ~20° — l'angle du constat, celui où la découpe passe et ondule. */
+      const [DXH, DYH] = [55, 20]
+      /** Les trois positions qui DÉCOUPENT sur 6246631. */
+      const DS_H = [35, 70, 85]
+      /**
+       * LA PART TOLÉRÉE, en fraction de l'aire de la bande sur le trait :
+       * **10 %**, ANNONCÉE AVANT LA MESURE. D'où vient le chiffre : les deux
+       * mécanismes diffèrent structurellement d'un liseré — le tranchage net recule
+       * son plan d'environ 0,7 px à chaque bout — et la rastérisation en ajoute un
+       * autre. Sur une bande de 12 px de large et 110 de long, 10 % valent ~130 px,
+       * soit un liseré d'un px sur tout le tour. La vague, elle, ronge des
+       * CENTAINES de px.
+       */
+      const FORME_MAX = 0.1
+      const couleurH = (p) =>
+        p.evaluate(() => {
+          const v = window.__encre.strokes.filter((s) => !s.deleted && !s.erase)
+          const s = v[v.length - 1]
+          return `#${(s.color >>> 0).toString(16).padStart(6, '0')}`
+        })
+      /**
+       * LE RAYON RÉEL DE LA BANDE, MESURÉ À L'IMAGE — et surtout PAS lu sur le
+       * document : `StrokeRec.points` porte la PRESSION, pas le rayon, tant que
+       * `brush.bakedRadius` est faux. La première version de ce cas lisait 0,9 px
+       * pour une gomme de 12 et rendait toute la mesure de forme absurde ; 0,9 est
+       * la pression que le pilote pose. Seuls les MORCEAUX d'une découpe portent un
+       * rayon baké, et une bande gardée n'en est pas un.
+       *
+       * On le prend donc là où il est visible : une traversée PERPENDICULAIRE
+       * ouvre sur la ligne de l'axe une plage de papier large de deux rayons,
+       * capsule comprise, que les deux mécanismes creusent pareil.
+       *
+       * ⚠️ CE QU'ELLE REND EST LE RAYON DE LA MORSURE VISIBLE, PAS LE RAYON
+       * GÉOMÉTRIQUE, et c'est bien celui qu'il faut : une plage de PAPIER inclut
+       * le liseré antialiasé de ses deux bords, que le seuil de couleur range du
+       * côté papier. Mesuré : **8 px pour une gomme réglée à 12**, soit ~2 px de
+       * liseré par bord. Comme toute la mesure de forme compare des PIXELS à cette
+       * même capsule, c'est le rayon visible qui la rend juste — et la polarité
+       * droite le confirme en rendant 0 rongé et 0 rebouché.
+       */
+      const rayonDeLEntaille = (g) => entailleLigne(g, YH) / 2
+      /**
+       * LA FORME, PAR DIFFÉRENCE DE DEUX GRILLES D'EXPORT — trois compteurs sur la
+       * même boucle : l'aire de la bande sur le trait (le dénominateur), l'encre
+       * disparue HORS de la bande, et l'encre restée DEDANS. La « bande » est la
+       * CAPSULE du segment de gomme, embouts ronds compris, d'où la projection
+       * bornée. Le tampon de 1 px de part et d'autre du bord écarte l'antialiasing
+       * sans rien cacher : la vague se joue sur des dizaines de px.
+       */
+      const formeH = (gAv, gAp, seg, R) => {
+        const [ax, ay, bx, by] = seg
+        const dx = bx - ax
+        const dy = by - ay
+        const l2 = dx * dx + dy * dy
+        let aire = 0
+        let ronge = 0
+        let rebouche = 0
+        for (let y = gAv.fen[1]; y <= gAv.fen[3]; y++) {
+          for (let x = gAv.fen[0]; x <= gAv.fen[2]; x++) {
+            const av = gAv.out[y - gAv.fen[1]][x - gAv.fen[0]]
+            const ap = gAp.out[y - gAp.fen[1]][x - gAp.fen[0]]
+            const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0
+            const qx = ax + dx * t - x
+            const qy = ay + dy * t - y
+            const d = Math.hypot(qx, qy)
+            if (av === 1 && d <= R) aire++
+            if (av === 1 && ap === 0 && d > R + 1) ronge++
+            if (ap === 1 && d <= R - 1) rebouche++
+          }
+        }
+        return { aire, ronge, rebouche }
+      }
+      /**
+       * ⚠️ ELLE VÉRIFIE QUE SON TRAIT EST POSÉ, et ce n'est pas de la ceinture :
+       * un tap sur un outil DÉJÀ actif ouvre son popover, et le geste suivant est
+       * alors dépensé à le refermer sans dessiner (constat n°32). Mesuré ici : la
+       * scène du bloc est arrivée VIDE, `couleurH` est tombée sur le trait de la
+       * graine, et le rayon mesuré valait 70,5 px — toute la mesure de forme s'y
+       * est effondrée sans que rien ne le dise. On retrace une fois plutôt que de
+       * mesurer un geste qui n'a pas eu lieu (leçon n°155 : le remède est dans
+       * l'instrument).
+       */
+      const compteH = () => page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted && !s.erase).length)
+      const planterH = async () => {
+        await recharger(page, { query: SEMIS })
+        await choisirOutil(page, 'technique')
+        await reglerTaille(page, TAILLE_H)
+        await verrouEpaisseur(page, false)
+        const av = await compteH()
+        await tracer(page, cdp, X0H, YH, 980, YH, SUBDIV_H)
+        if ((await compteH()) === av) await tracer(page, cdp, X0H, YH, 980, YH, SUBDIV_H)
+        return (await compteH()) - av
+      }
+      /** LA TRAVERSÉE : les deux grilles et le segment, la FORME se calcule après —
+       * le rayon qui la normalise est lui-même mesuré sur l'une d'elles. */
+      const traverseeH = async (hexH, cx, dx, dy) => {
+        const FEN_H = [cx - 70, YH - 50, cx + 70, YH + 50]
+        const gAv = await grille(page, hexH, FEN_H)
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, GOMME_FINE)
+        const pts = segment(cx - dx, YH - dy, cx + dx, YH + dy, 12, 0.9)
+        const oH = await obstacle(page, pts)
+        if (oH !== null) throw new Error(`la gomme ne va pas au canvas : ${oH}`)
+        await geste(cdp, pts, { type: 'pen' })
+        await reposer(page, 700)
+        const b = await bilan(page)
+        const gAp = await grille(page, hexH, FEN_H)
+        return { gAv, gAp, seg: [cx - dx, YH - dy, cx + dx, YH + dy], materialisee: b.materialisee, refus: b.refus, ms: b.ms }
+      }
+
+      // LA TRAVERSÉE DROITE D'ABORD : elle donne le rayon, et elle est ensuite la
+      // POLARITÉ du bloc — même gomme, même endroit, même mesure, seul l'angle
+      // change entre elle et les trois obliques.
+      const poseH = await planterH()
+      j.cas(
+        'prémisse · la scène du bloc porte bien SON trait — un geste dépensé à refermer un popover ne mesure rien',
+        'exactement un trait de plus au document après le tracé',
+        `traits ajoutés : ${poseH}`,
+        poseH === 1,
+      )
+      const tP = await traverseeH(await couleurH(page), X0H + 280 + 70, 0, 45)
+      const RH = rayonDeLEntaille(tP.gAp)
+      j.cas(
+        'prémisse · le RAYON de la bande est MESURÉ à l’image, jamais lu du document',
+        `une demi-entaille entre ${GOMME_FINE / 2 - 2} et ${GOMME_FINE / 2 + 3} px sur une traversée droite — le rayon VISIBLE, liseré antialiasé compris (le document, lui, porte la PRESSION)`,
+        `rayon ${RH} px pour une gomme réglée à ${GOMME_FINE} px`,
+        RH >= GOMME_FINE / 2 - 2 && RH <= GOMME_FINE / 2 + 3,
+      )
+
+      const relevesH = []
+      for (const d of DS_H) {
+        await planterH()
+        const t = await traverseeH(await couleurH(page), X0H + 280 + d, DXH, DYH)
+        relevesH.push({ d, materialisee: t.materialisee, refus: t.refus, ...formeH(t.gAv, t.gAp, t.seg, RH) })
+      }
+      const detailH = relevesH
+        .map(
+          (r) =>
+            `+${r.d}:{${r.materialisee ? 'coupe' : 'bande'} aire ${r.aire} rongé ${r.ronge} rebouché ${r.rebouche}}`,
+        )
+        .join(' ')
+      j.cas(
+        'prémisse · la bande recouvre bien de l’encre aux trois positions',
+        'au moins 400 px d’encre sous la capsule de la gomme, sinon la traversée n’exerce rien',
+        relevesH.map((r) => `+${r.d}:${r.aire}`).join(' '),
+        relevesH.length === DS_H.length && relevesH.every((r) => r.aire >= 400),
+      )
+      // ⚠️ LE CAS DE REDA DU 18/09, EN FORME. Sur 6246631 la vague ronge des
+      // centaines de px HORS de la bande, pour une encre retirée presque juste.
+      j.cas(
+        'LE CONSTAT DE REDA (18/09) · une traversée EN BIAIS ne ronge rien hors de la bande',
+        `moins de ${100 * FORME_MAX} % de l’aire de la bande en encre disparue HORS d’elle, aux trois positions`,
+        detailH,
+        relevesH.every((r) => r.aire > 0 && r.ronge / r.aire < FORME_MAX),
+      )
+      j.cas(
+        '…et elle ne laisse rien DANS la bande non plus — l’entaille de l’aperçu, au pixel',
+        `moins de ${100 * FORME_MAX} % de l’aire de la bande en encre restée DEDANS`,
+        detailH,
+        relevesH.every((r) => r.aire > 0 && r.rebouche / r.aire < FORME_MAX),
+      )
+      // ── LA POLARITÉ LOCALE : la MÊME gomme, à la MÊME position, mais DROITE.
+      //    Elle doit rendre la même forme juste — sinon le cas ne mesurerait que
+      //    la difficulté de la mesure. Les deux autres polarités (le cas 5ter, qui
+      //    longe le bord, et la traversée franche du 5bis-F) vivent à leur place et
+      //    ne sont pas dupliquées ici.
+      {
+        const rP = { materialisee: tP.materialisee, refus: tP.refus, ...formeH(tP.gAv, tP.gAp, tP.seg, RH) }
+        j.cas(
+          'la POLARITÉ · la MÊME gomme DROITE, au MÊME endroit, rend une forme juste',
+          `rongé et rebouché sous ${100 * FORME_MAX} % de l’aire`,
+          `{${rP.materialisee ? 'coupe' : `bande(${rP.refus})`} aire ${rP.aire} rongé ${rP.ronge} rebouché ${rP.rebouche}}`,
+          rP.aire > 0 && rP.ronge / rP.aire < FORME_MAX && rP.rebouche / rP.aire < FORME_MAX,
         )
       }
     }
@@ -2043,11 +2262,17 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
       const gM1 = await grille(page, hexM, FEN_M)
       const epAp = XS.map((x) => epaisseurColonne(gM1, x))
       epaisseurApres = Math.max(...epAp)
+      // ⚠️ ARBITRAGE DU 18/09, ET C'EST LE CAS QUI LE PORTE. Ce geste se DÉCOUPAIT,
+      //    et sa découpe était fidèle en épaisseur (52 → 28 px, mesuré au cas
+      //    suivant, inchangé). Il bascule VOLONTAIREMENT sur la bande parce que la
+      //    règle ne se décide plus cas par cas : T2 reconstruit par rubans et
+      //    spline, donc il n'est exact que sur une traversée PLEINE.
+      //    Pixel-identique, une bande vivante de plus au document.
       j.cas(
-        'la MORSURE PARTIELLE se découpe — elle n’est ni refusée ni traitée comme une traversée',
-        'materialisee true, aucun refus, une coupe, aucune bande',
+        'la MORSURE PARTIELLE garde la BANDE — la découpe n’est exacte que sur une traversée pleine',
+        'materialisee false, la cause de la morsure partielle, une bande au document, aucun morceau baké',
         `${JSON.stringify(bM)} · bandes ${dM.bandes} · bakés ${dM.bakes}`,
-        bM.materialisee === true && bM.refus === null && bM.coupes === 1 && dM.bandes === 0,
+        bM.materialisee === false && bM.refus === 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)' && dM.bandes === 1 && dM.bakes === 0,
       )
       j.cas(
         '…et le trait MAIGRIT de la largeur de la gomme, sans être coupé en deux',

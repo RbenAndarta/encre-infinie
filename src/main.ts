@@ -8041,16 +8041,19 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
  * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points, ou ne touche qu'UN point sans traverser l'axe : T1 ne la voit pas, T2 ne saurait pas la bissecter |
  * | `embout rond mordu en partie` | la bande entame le DISQUE d'un bout vrai : T2 y redonne le rayon PLEIN, donc le survivant reboucherait la morsure |
- * | `morsure partielle entre deux points trop espacés` | une section partielle à un point ISOLÉ d'un tracé lâche : la spline des survivants décroche sur tout le pas voisin |
+ * | `morsure partielle (…)` | une section mordue n'est pas PLEINE : T2 reconstruit par rubans + spline, il ne coupe pas — hors traversée pleine, la forme rendue est devinée |
  * | `budget (N > 64)` | trop de traits pour un seul relâché |
  * | `budget de sous-échantillonnage` | la bande sous l'enveloppe d'un U, ou le plancher de sous-pas actif après un fort zoom : trop de sections virtuelles pour un relâché — géométrie INCOMPLÈTE, bande gardée |
  * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
  * | `bande dégénérée` | garde d'entrée : contour à moins de 3 sommets |
  *
- * Toutes sont exercées par `banc:gomme-destructive` sauf `bande dégénérée`, qui
- * est une garde d'entrée que je ne sais pas déclencher, et elle le dit —
- * `trop de tronçons` depuis que la garde a montré comment l'atteindre, `bande
- * plus fine que le pas du trait` depuis le constat de Reda du 2026-09-14,
+ * Toutes sont exercées par `banc:gomme-destructive` sauf DEUX, et elles le disent.
+ * `bande dégénérée` est une garde d'entrée que je ne sais pas déclencher. Et
+ * `trop de tronçons` ne l'est PLUS depuis l'arbitrage du 18/09 : le seul geste
+ * qui l'atteignait — une gomme droite en travers d'un peigne — prend des sections
+ * partielles avant de faire ses tronçons, donc la règle de la traversée pleine
+ * tombe d'abord. Le plafond reste en place, il n'a simplement plus de cas.
+ * `bande plus fine que le pas du trait` est exercée depuis le constat du 2026-09-14,
  * `budget de sous-échantillonnage` depuis le bloc 5bis-B, dont la scène adverse
  * (64 traits à pas large, gomme minimale en U qui n'en touche aucun) vient de la
  * garde du 2026-09-17, et les deux causes de T2 depuis le bloc 5bis-G, où le
@@ -8153,12 +8156,11 @@ interface PlanGomme {
  *   se pose désormais à la FINESSE DE LA BANDE, par sous-échantillonnage, parce
  *   qu'un frôlement de bord n'a ni croisement ni traversée à montrer
  *   (2026-09-17, `bandeInvisibleAT1`) ;
- * - **une morsure que T2 NE SAIT PAS RENDRE**, alors même que T1 la voit —
- *   l'EMBOUT ROND entamé (le survivant y reprend le rayon plein et rebouche
- *   l'entaille ; une morsure au-delà du point 0 n'était même vue par personne)
- *   et la section PARTIELLE à un point ISOLÉ d'un tracé lâche (la spline des
- *   survivants décroche sur tout le pas voisin, jusqu'à AJOUTER de l'encre).
- *   Constat de Reda du 2026-09-17 au soir, `morsurePartielleInfidele` ;
+ * - **toute morsure qui n'est pas une TRAVERSÉE PLEINE**, alors même que T1 la
+ *   voit. T2 ne coupe pas, il RECONSTRUIT par rubans puis lisse une spline : hors
+ *   traversée pleine, la forme rendue entre deux points est DEVINÉE. S'y ajoute
+ *   l'EMBOUT ROND entamé, qui n'a parfois aucune section à montrer. Quatre
+ *   constats de Reda (17-18/09) et `morsurePartielleInfidele` ;
  * - **le BUDGET** dépassé — celui des TRAITS (trop de candidats pour un relâché)
  *   comme celui du TRAVAIL de sous-échantillonnage, qui est une borne de temps :
  *   au-delà, la géométrie est incomplète, donc aucune cause géométrique n'est
@@ -8409,11 +8411,14 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
      *
      * `bandeInvisibleAT1` juste au-dessus ferme « la bande est INVISIBLE à
      * l'échantillonnage ». Ici, elle est parfaitement vue — `mordus` monte, le
-     * plan passe — et c'est la DÉCOUPE qui rend autre chose que la morsure : le
-     * rayon plein que T2 redonne aux bouts à embout rond REBOUCHE l'entaille, et
-     * une section partielle à un point ISOLÉ d'un tracé lâche fait décrocher la
-     * spline des survivants jusqu'à AJOUTER de l'encre. Les deux cas et leurs
-     * mesures sont au doc-comment de `morsurePartielleInfidele`.
+     * plan passe — et c'est la DÉCOUPE qui rend autre chose que la morsure, parce
+     * que T2 ne coupe pas : il RECONSTRUIT par rubans puis lisse une spline, donc
+     * entre deux points la forme est DEVINÉE. Elle n'est exacte que sur une
+     * traversée PLEINE, où le point disparaît tout entier et la coupe est plate.
+     * Ni le pas, ni la densité, ni les voisins n'entrent dans la décision. S'y
+     * ajoute l'embout rond entamé, qui a besoin de sa propre condition parce
+     * qu'une morsure au-delà du point 0 n'a aucune section à montrer. Les mesures
+     * sont au doc-comment de `morsurePartielleInfidele`.
      *
      * ⚠️ SON VERDICT PARTICIPE À « MORD / NE MORD PAS », et il le faut : une
      * morsure posée dans le disque d'embout mais AU-DELÀ du point 0 ne prend
@@ -8425,7 +8430,6 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
       baked,
       sections,
       local,
-      sousPas,
       s.brush.capStart !== false,
       s.brush.capEnd !== false,
     )
@@ -8478,8 +8482,8 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
       plan.refus = 'embout rond mordu en partie'
       return plan
     }
-    if (infidele === 'pas') {
-      plan.refus = 'morsure partielle entre deux points trop espacés'
+    if (infidele === 'partielle') {
+      plan.refus = 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)'
       return plan
     }
     const rubans = rubansDepuisSections(
