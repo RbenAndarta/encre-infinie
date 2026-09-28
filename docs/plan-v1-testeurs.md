@@ -91,6 +91,22 @@ Ton gate réduit (bloc A + D.1 + D.8 du dossier global + la gomme sur ton docume
 ligne protégée par mot de passe, bouton « Signaler » (~120 lignes, déjà spécifié dans
 `docs/archives-campagnes/campagne-finalisation/sortie-testeurs.md`).
 
+### Avant toute mise en VENTE (obligatoire, décision Reda 28/09)
+
+La gomme par bande est gardée pour les testeurs ; pour un produit vendu, le client ne doit
+jamais voir la différence avec une « vraie » découpe. Trois corrections deviennent donc
+obligatoires avant la vente (aucune ne recalcule les traits vivants) :
+
+1. **Export PDF/SVG = l'écran** : la forme exacte (trait moins ses bandes) calculée au moment
+   de l'export seulement (booléens de polygones, type Clipper2).
+2. **La gomme suit le trait** : chaque bande attachée aux traits qu'elle mord, et emportée
+   quand on les sélectionne, les déplace ou fusionne leur calque.
+3. **Pas d'accumulation** : nettoyage en arrière-plan des bandes (fusion, ou découpe différée
+   quand elle est exacte), pour que gommer beaucoup ne ralentisse jamais.
+
+La porte reste ouverte : la bande garde la forme exacte du geste, donc de vrais morceaux de
+traits pourront en être calculés plus tard, en arrière-plan, sans rien perdre.
+
 ### Étape 5 — Après les testeurs (rangé, pas oublié)
 
 - Gomme : bandes attachées aux traits (sélection au clic, fusion vers le bas, lasso), export
