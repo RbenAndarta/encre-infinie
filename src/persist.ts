@@ -1088,6 +1088,22 @@ export class Persistence {
   }
 
   /**
+   * ÉCRIRE AVANT DE PARTIR (revue du 28/09) : `visibilitychange` → caché et
+   * `pagehide` appellent ceci. Ni promesse ni annonce : la page s'en va peut-être,
+   * et une panne déjà constatée a son propre bandeau. `commit()` demande au
+   * navigateur de ne pas attendre la fin de la tâche pour valider la transaction.
+   */
+  ecrireMaintenant(): void {
+    if (!this.enabled || this.db === null) return
+    if (this.timer !== null) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    this.premiereMarque = 0
+    this.flush(true)
+  }
+
+  /**
    * Ferme la base (T4) — après `flushNow`, jamais à sa place. Une écriture
    * programmée qui survivrait à la fermeture irait chercher une base qui n'est
    * plus là : on désarme le minuteur ici aussi, c'est la sortie de cet état
@@ -1132,10 +1148,22 @@ export class Persistence {
     )
   }
 
-  /** Rend la transaction lancée (ou `null` : rien à écrire), pour que
-   * `flushNow` puisse en attendre la fin. Le chemin débouncé l'ignore. */
-  private flush(): IDBTransaction | null {
-    if (!this.db || this.rienAEcrire()) return null
+  /**
+   * Rend la transaction lancée (ou `null` : rien à écrire), pour que
+   * `flushNow` puisse en attendre la fin. Le chemin débouncé l'ignore.
+   *
+   * `commitDemande` (`ecrireMaintenant`) : ne PAS commiter tout de suite si la
+   * table des nœuds est en cours de fusion (`lu.onsuccess` n'a pas encore
+   * répondu) — un `commit()` prématuré passe la transaction en `committing`,
+   * et le `put` qui suit jetterait `TransactionInactiveError` : les traits
+   * partiraient SANS leur table, un `nd` orphelin au rechargement (T5a, B28,
+   * en pire). Au pire, la page meurt avant l'aller-retour IndexedDB : la
+   * transaction entière avorte, jamais un disque désaccordé.
+   */
+  private flush(commitDemande = false): IDBTransaction | null {
+    // `enabled` ici aussi (revue du 28/09) : c'est le SEUL passage vers le disque,
+    // donc la garde qui couvre les chemins d'écriture qu'on aurait oubliés.
+    if (!this.db || !this.enabled || this.rienAEcrire()) return null
     /**
      * ⚠️ `db.transaction()` JETTE EN SYNCHRONE (`InvalidStateError`) quand la
      * connexion a été fermée sans nous — et on est ici dans un `setTimeout`,
@@ -1221,13 +1249,19 @@ export class Persistence {
     // un `onsuccess` restent dans la transaction), et c'est l'UNION qui part.
     // Un `put` direct de la mémoire pouvait faire RECULER la base — cf.
     // `fusionnerNoeuds`, qui porte la règle et sa raison.
+    // `fusionEnVol` (garde) : tant que la fusion n'a pas répondu, le `commit()`
+    // de fin de fonction doit attendre — sinon il tombe AVANT le `put` de la
+    // table, qui jetterait sur une transaction déjà `committing`.
+    let fusionEnVol = false
     if (this.noeudsDirty) {
       const memoire = this.noeudsDirty
       this.noeudsDirty = null
       const meta = tx.objectStore('meta')
       const lu = meta.get('noeuds')
+      fusionEnVol = true
       lu.onsuccess = () => {
         meta.put(fusionnerNoeuds(lu.result, memoire), 'noeuds')
+        if (commitDemande) tx.commit()
       }
     }
     if (this.layersDirty) {
@@ -1272,6 +1306,7 @@ export class Persistence {
       }
       this.metaApiDirty.clear()
     }
+    if (commitDemande && !fusionEnVol) tx.commit()
     return tx
   }
 }

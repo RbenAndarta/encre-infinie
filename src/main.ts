@@ -19649,6 +19649,16 @@ const persist = new Persistence((id) => {
 // 11A-1 (b) : le niveau FATAL — connexion perdue et non rouverte. Là, la phrase
 // fatale est vraie à l'instant où elle s'affiche.
 ((raison) => suspendreSauvegarde(raison)))
+/**
+ * ÉCRIRE AVANT DE PARTIR (revue du 28/09, bloquant n°1). La file débouncée ne
+ * partait qu'à la bascule de Galerie : un ⌘W ou ⌘R juste après un trait le
+ * perdait. `visibilitychange` (onglet masqué, et aussi avant une fermeture) puis
+ * `pagehide` (dernier événement fiable, y compris sur mobile).
+ */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') persist.ecrireMaintenant()
+})
+window.addEventListener('pagehide', () => persist.ecrireMaintenant())
 {
   const params = new URLSearchParams(location.search)
   const param = params.get('seed')

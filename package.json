@@ -39,6 +39,7 @@
     "banc:paume-variantes": "node bancs/banc-paume-variantes.mjs",
     "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs",
     "banc:pannes": "node bancs/banc-pannes-persistance.mjs",
+    "banc:surete": "node bancs/banc-surete-disque.mjs",
     "banc:secours": "node bancs/banc-secours.mjs",
     "banc:brosses": "node bancs/banc-brosses.mjs",
     "banc:vignettes": "node bancs/banc-vignettes.mjs",
