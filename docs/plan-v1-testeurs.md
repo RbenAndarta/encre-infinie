@@ -30,9 +30,12 @@ faire sentir un accroc**. Le reste est rangé à l'étape 5, avec sa raison.
    lasso/sélection, export PNG/.encre, sauvegarde. Le pilotage par l'IA (MCP), le texte et le
    zoom au-delà de 10^12 restent dans le code mais passent derrière une option
    « Expérimental ».
-2. **Gomme** : on n'écrit PAS de « découpeur du contour » pour les traits vivants. La bande
-   (ce qui efface aujourd'hui) est le bon objet ; on l'attachera aux traits qu'elle mord, et
-   le calcul exact (Clipper2) ne servira qu'à l'export PDF/SVG. C'est l'étape 5.
+2. **Les outils restent tels quels (Reda, 28/09 : « je teste les outils d'abord, on les garde
+   comme ils sont »).** Aucune modification d'outil (gomme, sélection, formes, texte…) avant
+   son test. Gomme : pas de « découpeur du contour » ; la bande — ce qui efface aujourd'hui,
+   validé le 18/09 — reste l'objet. Ses limites connues (export PDF/SVG qui montre l'encre
+   gommée, trait gommé déplacé au clic qui laisse son trou) ne seront traitées que si les
+   testeurs les rencontrent (étape 5).
 3. **La sûreté du disque passe en premier** : c'est la seule famille de problèmes qui peut te
    faire perdre du travail sans prévenir.
 4. **Import d'un `.encre` dans un onglet en lecture seule** : on garde le comportement actuel
@@ -62,7 +65,8 @@ Plan détaillé : `docs/superpowers/plans/2026-09-28-surete-du-disque.md`.
    ~6 s de travail perdues par un ⌘W ou ⌘R).
 2. Demander au navigateur de garder tes documents, et le dire dans la Galerie s'il refuse.
 3. Une compaction du chargement qui échoue se voit (bandeau) au lieu d'écraser des traits.
-4. La gomme pixel dans un repère profond garde la bande (aujourd'hui elle vise la racine).
+4. ~~La gomme pixel dans un repère profond~~ — **SUSPENDU** (outil : on n'y touche pas avant
+   le test de Reda). À vérifier pendant son test : zoomer très profond, gommer au pixel.
 5. La Galerie refuse de supprimer un document ouvert dans un autre onglet.
 
 ### Étape 2 — Fluidité avec beaucoup de calques
