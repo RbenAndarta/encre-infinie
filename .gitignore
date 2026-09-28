@@ -21,3 +21,4 @@ bancs/sorties/
 # entre l'écriture et le renommage, et il ne doit pas plus être versionné.
 .encre-mcp-schemas.json
 .encre-mcp-schemas.json.tmp
+.atelier/

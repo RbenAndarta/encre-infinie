@@ -46,6 +46,20 @@ faire sentir un accroc**. Le reste est rangé à l'étape 5, avec sa raison.
    décompter — un oubli, et la gomme redeviendrait muette (leçons 52 et 63, le pire bug
    possible). Le vrai gain de fluidité vient du cache de l'étape 2.
 
+## Qui teste : l'ATELIER (décision Reda, 29/09)
+
+Reda n'a plus le temps de tester. **Claude teste à sa place en artiste** : il peint une vraie
+scène (modèle n°1 : rue sous la pluie, néons, camion volant — image de référence dans
+`.atelier/`, hors dépôt, œuvre d'un tiers : exercice interne, jamais publié) avec TOUS les
+calques et TOUS les outils, par la vraie interface (stylet simulé) et par l'API IA pour le
+volume. Chaque bug bloquant est corrigé aussitôt (banc + garde + commit) puis la peinture
+reprend ; les mineurs sont notés et traités par lots ; les manques face à Procreate vont dans
+une liste. Journal et captures : `docs/atelier/`. Livrables : un « parcours artiste » rejouable
+comme banc, et un skill « peindre une scène » pour l'agent MCP.
+**Reda garde seulement 10 minutes de RESSENTI à la fin de chaque étape** (dessiner librement,
+dire si ça glisse) — la règle n°1 reste son jugement. Séances d'environ 2 h, un point écrit à
+chaque fin pour qu'il puisse faire /clear. L'atelier démarre après l'étape 1.
+
 ## Les étapes
 
 | # | Étape | Durée | Ton rôle à la fin |
