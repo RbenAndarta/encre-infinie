@@ -1,0 +1,111 @@
+# Feuille de route — de la revue du 28/09 aux premiers testeurs
+
+> Écrite le 28/09 après la revue en équipe (6 relecteurs, lecture seule, verdict unanime
+> « bonne direction, à corriger »). Reda : « organise-toi ». Ce document remplace, pour la
+> suite, tous les CAP empilés : **une étape à la fois, et on ne passe à la suivante qu'avec
+> ton feu vert ressenti.**
+
+## Les trois réponses aux questions « faut-il… ? »
+
+**Faut-il un plan d'abord ?** Oui, mais court : cette page pour l'ensemble, et un plan
+détaillé (fichiers, code, bancs) **seulement pour l'étape en cours**. Planifier en détail
+les étapes 3 à 5 aujourd'hui serait écrire du papier que les retours des testeurs
+rendront faux.
+
+**Faut-il un refactor ?** **Pas maintenant.** Les relecteurs disent tous que la fondation
+est saine (moteur, géométrie pure, undo, sécurité du pont). Les deux gros refactors
+proposés — le contrôleur de gestes (« 11B ») et la sortie de `main.ts` — servent à
+**ajouter des outils sans casser les autres**. Or on arrête d'ajouter des outils jusqu'aux
+testeurs. Ils passent donc APRÈS, et les retours des testeurs diront par quel outil
+commencer. Un refactor maintenant, c'est des jours sans rien que tu puisses sentir, sur
+28 000 lignes, avec un risque de régression : exactement l'anti-pattern « des semaines
+d'infrastructure » de CLAUDE.md.
+
+**Faut-il corriger ?** Oui, mais **seulement ce qui peut te faire perdre un dessin ou te
+faire sentir un accroc**. Le reste est rangé à l'étape 5, avec sa raison.
+
+## Les décisions que j'ai prises à ta place (réversibles, dis-le si l'une te gêne)
+
+1. **On gèle une V1 testeurs** : dessin, zoom/pan, undo, couleurs, brosses, gomme, calques,
+   lasso/sélection, export PNG/.encre, sauvegarde. Le pilotage par l'IA (MCP), le texte et le
+   zoom au-delà de 10^12 restent dans le code mais passent derrière une option
+   « Expérimental ».
+2. **Gomme** : on n'écrit PAS de « découpeur du contour » pour les traits vivants. La bande
+   (ce qui efface aujourd'hui) est le bon objet ; on l'attachera aux traits qu'elle mord, et
+   le calcul exact (Clipper2) ne servira qu'à l'export PDF/SVG. C'est l'étape 5.
+3. **La sûreté du disque passe en premier** : c'est la seule famille de problèmes qui peut te
+   faire perdre du travail sans prévenir.
+4. **Import d'un `.encre` dans un onglet en lecture seule** : on garde le comportement actuel
+   (permis en mémoire, le bandeau prévient).
+5. **Retiré de l'étape 1 après examen** : le « compteur de bandes » proposé à la place du
+   drapeau `eraseEver`. Il ne rendrait service qu'à un document à UN calque dont on aurait
+   annulé toutes les gommes, et chaque site qui retire une bande devrait penser à le
+   décompter — un oubli, et la gomme redeviendrait muette (leçons 52 et 63, le pire bug
+   possible). Le vrai gain de fluidité vient du cache de l'étape 2.
+
+## Les étapes
+
+| # | Étape | Durée | Ton rôle à la fin |
+|---|---|---|---|
+| 0 | Ce plan, et un CAP ACTUEL propre dans CLAUDE.md | fait | lire cette page |
+| 1 | **Sûreté du disque** (5 correctifs courts) | ~1 jour | 5 min de vérif (liste fournie) |
+| 2 | **Fluidité avec beaucoup de calques** (composite en cache) | 2-3 jours | test ressenti : 20 calques, un flou, dessiner |
+| 3 | **Gel V1** : option « Expérimental », fermer les sondes de debug, plafond de taille décidé | ~1 jour | tu vérifies que rien d'utile n'a disparu |
+| 4 | **Gate réduit (30 min) → merge sur `main` → mise en ligne protégée → bouton « Signaler » → 3 à 5 testeurs, 2 semaines** | 1 jour + 2 semaines | ton feu vert pour merger ET pour mettre en ligne |
+| 5 | Après les testeurs, dans l'ordre que leurs retours imposeront | — | — |
+
+### Étape 1 — Sûreté du disque
+
+Plan détaillé : `docs/superpowers/plans/2026-09-28-surete-du-disque.md`.
+
+1. Écrire sur le disque quand l'onglet se ferme ou passe en arrière-plan (aujourd'hui : jusqu'à
+   ~6 s de travail perdues par un ⌘W ou ⌘R).
+2. Demander au navigateur de garder tes documents, et le dire dans la Galerie s'il refuse.
+3. Une compaction du chargement qui échoue se voit (bandeau) au lieu d'écraser des traits.
+4. La gomme pixel dans un repère profond garde la bande (aujourd'hui elle vise la racine).
+5. La Galerie refuse de supprimer un document ouvert dans un autre onglet.
+
+### Étape 2 — Fluidité avec beaucoup de calques
+
+Aujourd'hui tous les calques sont redessinés à chaque image, même au repos, et un seul coup
+de gomme gardé fait passer tout document dans ce mode. Pendant un trait, la caméra est figée :
+on aplatit les calques du dessous et du dessus en deux images, on ne redessine que le calque
+actif ; au repos, on ne redessine rien. Le banc G29 passe de « ≤ 33 ms » à « p95 ≤ 16,6 ms
+avec 20 calques et un flou ». Plan détaillé écrit au début de l'étape.
+
+### Étape 3 — Gel V1
+
+Option « Expérimental » (IA/MCP, texte, zoom > 10^12) ; `window.__encre` et `window.encre`
+fermés hors développement (mais gardés sur ton serveur de test, tu t'en sers avec moi) ;
+un vrai budget de taille au lieu d'un plafond relevé à chaque fois. Plan détaillé au début
+de l'étape.
+
+### Étape 4 — Testeurs
+
+Ton gate réduit (bloc A + D.1 + D.8 du dossier global + la gomme sur ton document), puis —
+**avec ton feu vert explicite, jamais sans** — merge sur `main`, tag `v0.9-testeurs`, mise en
+ligne protégée par mot de passe, bouton « Signaler » (~120 lignes, déjà spécifié dans
+`docs/archives-campagnes/campagne-finalisation/sortie-testeurs.md`).
+
+### Étape 5 — Après les testeurs (rangé, pas oublié)
+
+- Gomme : bandes attachées aux traits (sélection au clic, fusion vers le bas, lasso), export
+  PDF/SVG exact via Clipper2, relâché sans blocage (bande tout de suite, découpe en fond),
+  transitoire de 2,5 s.
+- 11B : contrôleur de gestes, puis sortie de `main.ts` par morceaux.
+- Données : clé disque stable (plus de compaction), origine en méta (le rebasage ne réécrit
+  plus le document), historique borné en mémoire, garde contre un build plus ancien.
+- Fluidité : écriture disque découpée hors geste, glisser une grosse sélection en O(1),
+  plafond mémoire des chunks.
+- IA/MCP : « ok » qui dit vrai (échéance, lecture seule), consignes stockées dans un `.encre`
+  balisées comme données, serveur qui s'arrête avec Claude Code, ~22 outils au lieu de 48.
+- Tests rapides de la géométrie (`node:test`) avec tes N, B et e comme oracles.
+- Les 31 arbitrages ouverts du pupitre : le défaut proposé s'applique d'office, tu ne
+  tranches que ceux qui te gênent.
+
+## Règles de travail (inchangées, allégées)
+
+- Un commit par correctif, garde bloquante (`hot-path-guard`) et banc à chaque correctif qui
+  touche `src/` (`docs/protocole-modif.md`).
+- **Jamais de merge sur `main` ni de mise en ligne sans ton feu vert.**
+- Une leçon = 5 lignes maximum. L'état vivant = cette page (pas de nouveau bandeau empilé).

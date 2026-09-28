@@ -162,16 +162,13 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-18 00:15) — RUN CLOS + REPRISE GOMME, CINQ CORRECTIFS (dbb8681 croisement, 641e316
-QuickShape, 585737d frôlement/sous-échantillonnage, 6246631 embout rond, 71296fe RÈGLE UNIQUE : toute
-section PARTIELLE garde la bande, la découpe n'est exacte que sur une traversée pleine ; leçon 161, T26).
-GOMME VALIDÉE PAR REDA LE 18/09 01:00 ; EN COURS : LES 16 GESTES, PUIS BLOC E + § 2.11, PUIS LE PUPITRE. Chantier à proposer après le gate : un
-découpeur du CONTOUR pour la gomme (booléen de polygones), seul vrai « une bonne fois pour toutes ».
-Bandeau vert « 18/09 (00:15) » de `docs/prompts-reprise.md`. Pont : rouvrir le lien COMPLET à chaque rechargement.**
-Régime : bandeau violet en tête de
-`docs/prompts-reprise.md` (garde bloquante en Opus, banc, un commit par
-tranche, gates DIFFÉRÉS → gate global, jamais de merge sur main). Le gate
-manuel de la campagne ci-dessous reste dû, Reda le joue en parallèle.
+**CAP ACTUEL (2026-09-28) — REVUE EN ÉQUIPE FAITE (6/6 « bonne direction, à corriger »), CAP = PREMIERS TESTEURS.
+État vivant et ordre des étapes : `docs/plan-v1-testeurs.md` (remplace les bandeaux empilés). Étape en cours :
+1 « sûreté du disque », plan détaillé `docs/superpowers/plans/2026-09-28-surete-du-disque.md`. Pas de refactor
+(11B, sortie de main.ts) ni de nouvel outil avant les testeurs. Gomme : la bande est l'objet (pas de découpeur
+du contour vivant) ; Clipper2 seulement à l'export, étape 5. Pupitre : https://claude.ai/artifact/126QZtY7BYEB5ku7U6G6JT.**
+Régime : garde bloquante + banc + un commit par tranche ; FEU VERT RESSENTI de Reda à la fin de
+CHAQUE étape du plan (fin des gates différés) ; jamais de merge sur main ni de mise en ligne sans lui.
 
 **CAP PRÉCÉDENT (2026-09-02 matin) — CAMPAGNE DE FINALISATION CLOSE, LE PROCHAIN PAS EST
 LE GATE MANUEL DE REDA.** `vague10-theme` = dd04a01, `main` intact 799d752.

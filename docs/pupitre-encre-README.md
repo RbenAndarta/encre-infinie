@@ -1,6 +1,6 @@
 # Pupitre Encre Infinie — comment le regénérer et le republier
 
-- Artifact (URL stable, capacité `db`) : https://claude.ai/code/artifact/00271356-7916-44e6-b2e8-a6978cb811b0
+- Artifact (URL stable, capacité `db`) : https://claude.ai/artifact/126QZtY7BYEB5ku7U6G6JT
 - Source de la page : `docs/pupitre-encre.html` (contient DÉJÀ les données intégrées : bloc
   `const PROJET = {…}` puis `const DONNEES = {…};` juste avant `</script>` du premier script).
 - Données du gate : `docs/pupitre-encre-donnees.json` (préalables, blocs/gestes, arbitrages, réserves).
