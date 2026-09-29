@@ -41,6 +41,7 @@
     "banc:pannes": "node bancs/banc-pannes-persistance.mjs",
     "banc:surete": "node bancs/banc-surete-disque.mjs",
     "banc:secours": "node bancs/banc-secours.mjs",
+    "banc:build": "node bancs/banc-build-demarre.mjs",
     "banc:brosses": "node bancs/banc-brosses.mjs",
     "banc:vignettes": "node bancs/banc-vignettes.mjs",
     "banc:visee": "node bancs/banc-visee.mjs",
