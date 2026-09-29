@@ -1375,6 +1375,30 @@ export function detientVerrouEcriture(): boolean {
   return relacherVerrou !== null
 }
 
+/**
+ * DÉTRUIRE UN DOCUMENT SOUS SON VERROU D'ÉCRITURE (revue du 28/09). `fn` ne tourne
+ * que si AUCUN onglet n'écrit dans `base`, et le verrou est gardé pendant toute la
+ * destruction : personne ne peut l'ouvrir en écriture entre-temps.
+ *
+ * ⚠️ PERMISSIF UNIQUEMENT QUAND L'API EST ABSENTE (comme `prendreVerrouEcriture`) —
+ * si elle existe mais REJETTE (ex. `SecurityError`), ce n'est PAS un repli : `fn`
+ * ne tourne pas, l'exception remonte à l'appelant, qui doit la montrer plutôt que
+ * de supprimer en silence (garde, round 1).
+ */
+export async function sousVerrouEcriture(base: string, fn: () => Promise<void>): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !('locks' in navigator)) {
+    await fn()
+    return true
+  }
+  let libre = false
+  await navigator.locks.request(`encre-ecrivain:${base}`, { ifAvailable: true }, async (verrou) => {
+    if (verrou === null) return
+    libre = true
+    await fn()
+  })
+  return libre
+}
+
 /* ═══════════ LA COPIE DE SECOURS SUR DISQUE (tas 2, A27) ═══════════ */
 
 /**

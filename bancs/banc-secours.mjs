@@ -48,6 +48,9 @@ const TRAITS_CROISE_B = 5
  * que c'est lui qui prouve qu'on a restauré CE document-là et pas un résidu
  * d'un cas précédent. */
 const TRAITS_PERDU = 6
+/** Le document dont la base sera PARTAGÉE avec une seconde ligne fabriquée
+ * (garde, round 1) — un septième compte distinct. */
+const TRAITS_JUMEAU = 7
 /** Débounce de `persist` (`persist.ts`), en ms. On attend toujours plus que lui
  * avant de conclure sur le disque : conclure plus tôt mesurerait le minuteur. */
 const DEBOUNCE_MS = 800
@@ -395,6 +398,150 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
         reserveSuivante.base === suivant.base &&
         reserveSuivante.traits === TRAITS_APRES,
     )
+
+    /* ══ UN DOCUMENT QU'UN AUTRE ONGLET ÉCRIT NE SE SUPPRIME PAS (revue du 28/09) ══ */
+    const galAvantVerrou = await etatGalerie(page)
+    const ouvertAilleurs = await documentJetable(page, cdp, TRAITS_BLOQUE, galAvantVerrou.courant, j, 'document ouvert ailleurs')
+    aRanger.push(ouvertAilleurs)
+    // Ce que fait l'onglet qui l'a ouvert : il tient le VERROU d'écriture (pas une
+    // connexion nue — la sienne se ferme d'elle-même sur `versionchange`).
+    await page.evaluate((b) => {
+      window.__verrouTenu = new Promise((pris) => {
+        navigator.locks.request(`encre-ecrivain:${b}`, () => {
+          pris(true)
+          return new Promise((relache) => {
+            window.__relacherVerrou = relache
+          })
+        })
+      })
+      return window.__verrouTenu
+    }, ouvertAilleurs.base)
+    await page.evaluate((id) => window.__encre.galerieOps.supprimer(id), ouvertAilleurs.id)
+    await frame(page, 3)
+    const galVerrou = await etatGalerie(page)
+    const refusVerrou = await toastVu(page)
+    j.cas(
+      'la suppression d’un document OUVERT DANS UN AUTRE ONGLET est refusée, et le dit',
+      'toast « ouvert dans un autre onglet », entrée toujours au catalogue',
+      `${refusVerrou.visible ? `« ${refusVerrou.texte} »` : 'aucun toast'} · encore listé ${galVerrou.docs.some((d) => d.id === ouvertAilleurs.id)}`,
+      refusVerrou.visible === true &&
+        /ouvert dans un autre onglet/i.test(refusVerrou.texte) &&
+        galVerrou.docs.some((d) => d.id === ouvertAilleurs.id),
+    )
+    await page.evaluate(() => window.__relacherVerrou?.())
+
+    /* ══ MESSAGE FAUX : une ligne PARTAGE LA BASE DU DOCUMENT OUVERT (garde, round 1) ══
+     *
+     * Un index abîmé range deux lignes sur la MÊME base ; `valider()` (galerie.ts)
+     * ne marque `alerte` que sur la SECONDE rencontrée. Ici la fabriquée (la
+     * seconde, posée directement au disque) devient le document OUVERT — cet
+     * onglet tient donc déjà le verrou d'écriture de cette base. Supprimer la
+     * PREMIÈRE ligne (A, sans `alerte`) ne doit PAS tenter ce verrou : elle
+     * échouerait et annoncerait « ouvert dans un autre onglet », ce qui serait
+     * FAUX — le document est ouvert ICI, dans CET onglet.
+     */
+    const avantJumeau = await etatGalerie(page)
+    const docA = await documentJetable(page, cdp, TRAITS_JUMEAU, avantJumeau.courant, j, 'document A (base à partager)')
+    aRanger.push(docA)
+    // Posé DIRECTEMENT au disque (hors `ecrireIndex`, jamais vu par `entrees` en
+    // mémoire) : seul un rechargement fait relire l'index et courir `valider()`.
+    const jumeauId = await page.evaluate(
+      (baseA) =>
+        new Promise((res, rej) => {
+          const req = indexedDB.open('encre-galerie')
+          req.onsuccess = () => {
+            const db = req.result
+            const id = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+            const tx = db.transaction(['docs', 'meta'], 'readwrite')
+            tx.objectStore('docs').put({ id, nom: 'Jumeau (banc)', base: baseA, cree: Date.now(), modifie: Date.now(), vignette: null })
+            tx.objectStore('meta').put(id, 'courant')
+            tx.oncomplete = () => {
+              db.close()
+              res(id)
+            }
+            tx.onerror = () => rej(tx.error)
+          }
+          req.onerror = () => rej(req.error)
+        }),
+      docA.base,
+    )
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+    await frame(page, 6)
+    const galJumeau = await etatGalerie(page)
+    const entreeJumeau = galJumeau.docs.find((d) => d.id === jumeauId) ?? null
+    const entreeA = galJumeau.docs.find((d) => d.id === docA.id) ?? null
+    j.cas(
+      'prémisse · l’index abîmé porte deux lignes sur la même base ; le document OUVERT est la SECONDE (celle qui porte `alerte`), A n’en porte pas',
+      'courant = jumeau, jumeau.alerte ≠ null, A.alerte = null',
+      `courant jumeau ${galJumeau.courant === jumeauId} · jumeau alerte ${entreeJumeau?.alerte !== null} · A alerte ${entreeA?.alerte !== null}`,
+      galJumeau.courant === jumeauId && entreeJumeau?.alerte !== null && entreeA?.alerte === null,
+    )
+    await page.evaluate((id) => window.__encre.galerieOps.supprimer(id), docA.id)
+    await frame(page, 3)
+    const galApresPartage = await etatGalerie(page)
+    const refusPartage = await toastVu(page)
+    j.cas(
+      'la suppression de la ligne A (sans `alerte`) qui partage la base du document OUVERT est refusée, et le dit VRAIMENT (pas « un autre onglet »)',
+      'toast « partage sa base avec le document ouvert », entrée A toujours au catalogue',
+      `${refusPartage.visible ? `« ${refusPartage.texte} »` : 'aucun toast'} · encore listé ${galApresPartage.docs.some((d) => d.id === docA.id)}`,
+      refusPartage.visible === true &&
+        /partage sa base avec le document ouvert/i.test(refusPartage.texte) &&
+        galApresPartage.docs.some((d) => d.id === docA.id),
+    )
+    /**
+     * (round 2, garde) — LA CARTE NE DOIT PLUS MENTIR APRÈS LE REFUS. Le clic
+     * « Confirmer » désarme SANS redessiner (`desarmerSuppr(false)`, qui compte
+     * sur `supprimerDoc` pour `rendre()`) : `galerieOps.supprimer` (ci-dessus)
+     * saute l'armement, donc on repasse par le VRAI geste à deux clics sur le
+     * bouton de la carte pour l'exercer.
+     */
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    await frame(page, 2)
+    const boutonSuppr = (nom) =>
+      page.evaluate((n) => {
+        const c = [...document.querySelectorAll('.gal-carte')].find(
+          (el) => el.querySelector('.gal-nom')?.textContent === n,
+        )
+        const btns = c ? [...c.querySelectorAll('.gal-boutons button')] : []
+        const b = btns[btns.length - 1] ?? null
+        return b ? { texte: b.textContent, arme: b.classList.contains('arme') } : null
+      }, nom)
+    const cliquerSuppr = (nom) =>
+      page.evaluate((n) => {
+        const c = [...document.querySelectorAll('.gal-carte')].find(
+          (el) => el.querySelector('.gal-nom')?.textContent === n,
+        )
+        const btns = c ? [...c.querySelectorAll('.gal-boutons button')] : []
+        const b = btns[btns.length - 1] ?? null
+        if (b === null) return false
+        b.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        return true
+      }, nom)
+    const premierClic = await cliquerSuppr(docA.nom)
+    await frame(page, 2)
+    const armee = await boutonSuppr(docA.nom)
+    j.cas(
+      'prémisse (round 2) · un premier clic ARME la carte de A (« Confirmer », classe `arme`)',
+      'clic true, texte « Confirmer », classe arme',
+      `clic ${premierClic} · ${JSON.stringify(armee)}`,
+      premierClic === true && armee?.texte === 'Confirmer' && armee?.arme === true,
+    )
+    await cliquerSuppr(docA.nom)
+    await frame(page, 3)
+    const desarmee = await boutonSuppr(docA.nom)
+    j.cas(
+      '(round 2, garde) · le second clic (« Confirmer ») est REFUSÉ (partage de base) mais la carte redessine : elle redevient « Supprimer », sans `arme` (l’indicateur ne ment plus)',
+      'texte « Supprimer », classe arme ABSENTE',
+      JSON.stringify(desarmee),
+      desarmee?.texte === 'Supprimer' && desarmee?.arme === false,
+    )
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    // On rend la main au document qui était ouvert AVANT ce bloc : les blocs
+    // suivants ne doivent rien hériter de ce montage (même discipline que
+    // `documentJetable`, qui rouvre toujours `retour`).
+    await page.evaluate((r) => window.__encre.galerieOps.ouvrir(r), avantJumeau.courant)
+    await frame(page, 3)
 
     /* ══ DEUX SUPPRESSIONS QUI SE CROISENT (re-garde 2, G2) ══
      *

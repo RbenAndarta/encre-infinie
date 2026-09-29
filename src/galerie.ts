@@ -1,6 +1,6 @@
 import {
   BASE_DEFAUT, SecoursSansSource, ecrireSecours, infoSecours, oublierSecours,
-  promouvoirSecours, restaurerSecours, type InfoSecours,
+  promouvoirSecours, restaurerSecours, sousVerrouEcriture, type InfoSecours,
 } from './persist'
 import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
 import { closeQuick } from './quickmenu'
@@ -1110,39 +1110,8 @@ async function succesTardif(e: DocEntree, enAttente: boolean): Promise<void> {
   )
 }
 
-/**
- * SUPPRESSION — refusée sur le document OUVERT, et c'est un choix.
- *
- * L'alternative (basculer d'abord, supprimer ensuite) enchaîne deux opérations
- * structurelles dont la seconde est irréversible, et elle oblige le programme à
- * répondre tout seul à « basculer vers lequel ? ». Le refus, lui, est à un clic
- * d'être levé par l'utilisateur (ouvre un autre document, puis supprime), il ne
- * devine rien, et il rend IMPOSSIBLE par construction l'état « aucun document ».
- * Il colle en plus à la plateforme : `deleteDatabase` sur une connexion ouverte
- * BLOQUE.
- */
-async function supprimerDoc(e: DocEntree): Promise<void> {
-  if (refuse('supprimer un document')) return
-  if (e.id === courantId) {
-    hote?.toast(`« ${e.nom} » est le document ouvert — ouvre-en un autre avant de le supprimer`)
-    return
-  }
-  if (e.alerte !== undefined) {
-    // Base PARTAGÉE : effacer la base emporterait le document de l'autre ligne.
-    // On ne retire que la ligne, et on le DIT — un « supprimé » qui laisse la
-    // base en place doit s'annoncer, sinon le compte ne tombera jamais juste.
-    try {
-      await ecrireIndex((docs) => docs.delete(e.id))
-      entrees = entrees.filter((x) => x.id !== e.id)
-      hote?.toast(`« ${e.nom} » retiré du catalogue — sa base est partagée, elle est laissée intacte`)
-    } catch (err) {
-      hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
-    }
-    rendre()
-    return
-  }
-  occupe = true
-  rendre()
+/** Le corps de la suppression, inchangé — appelé SOUS le verrou d'écriture. */
+async function detruireDoc(e: DocEntree): Promise<void> {
   /** Une copie de secours a-t-elle été prise pour CETTE suppression ? Une
    * variable locale, et pas un état de module : elle ne survit pas à l'appel,
    * donc aucune sortie de geste n'a à la remettre à faux. Elle ne sert qu'à
@@ -1225,11 +1194,81 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
     )
   } catch (err) {
     hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+/**
+ * SUPPRESSION — refusée sur le document OUVERT, et c'est un choix.
+ *
+ * L'alternative (basculer d'abord, supprimer ensuite) enchaîne deux opérations
+ * structurelles dont la seconde est irréversible, et elle oblige le programme à
+ * répondre tout seul à « basculer vers lequel ? ». Le refus, lui, est à un clic
+ * d'être levé par l'utilisateur (ouvre un autre document, puis supprime), il ne
+ * devine rien, et il rend IMPOSSIBLE par construction l'état « aucun document ».
+ * Il colle en plus à la plateforme : `deleteDatabase` sur une connexion ouverte
+ * BLOQUE.
+ */
+async function supprimerDoc(e: DocEntree): Promise<void> {
+  // `rendre()` sur CHAQUE sortie anticipée (garde, round 2) : le clic
+  // « Confirmer » a déjà désarmé la carte SANS redessiner (`desarmerSuppr(false)`,
+  // qui compte sur nous) — sans ce redessin ici, la carte reste affichée
+  // « Confirmer »/`arme` alors qu'elle est désarmée en mémoire (indicateur qui
+  // ment), et un clic dessus la RÉARME au lieu de confirmer quoi que ce soit.
+  if (refuse('supprimer un document')) {
+    rendre()
+    return
+  }
+  if (e.id === courantId) {
+    hote?.toast(`« ${e.nom} » est le document ouvert — ouvre-en un autre avant de le supprimer`)
+    rendre()
+    return
+  }
+  if (e.alerte !== undefined) {
+    // Base PARTAGÉE : effacer la base emporterait le document de l'autre ligne.
+    // On ne retire que la ligne, et on le DIT — un « supprimé » qui laisse la
+    // base en place doit s'annoncer, sinon le compte ne tombera jamais juste.
+    try {
+      await ecrireIndex((docs) => docs.delete(e.id))
+      entrees = entrees.filter((x) => x.id !== e.id)
+      hote?.toast(`« ${e.nom} » retiré du catalogue — sa base est partagée, elle est laissée intacte`)
+    } catch (err) {
+      hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
+    }
+    rendre()
+    return
+  }
+  /**
+   * MESSAGE FAUX (garde, round 1) : si le document OUVERT dans cet onglet
+   * partage la MÊME base que `e` (deux entrées d'index sur une base abîmée —
+   * une seule porte `alerte`, l'autre peut être celle qu'on tente de
+   * supprimer), le verrou d'écriture est déjà tenu par CET onglet ; tenter de
+   * le reprendre échouerait et annoncerait « ouvert dans un autre onglet »,
+   * ce qui serait faux : il est ouvert ICI. Sortir AVANT `occupe = true`.
+   */
+  const ouvert = entrees.find((x) => x.id === courantId)
+  if (ouvert !== undefined && ouvert.base === e.base && e.base !== '') {
+    hote?.toast(`« ${e.nom} » partage sa base avec le document ouvert — ouvre un autre document d'abord`)
+    rendre()
+    return
+  }
+  occupe = true
+  rendre()
+  try {
+    // Base vide = rien à verrouiller (entrée sans base) : chemin d'avant.
+    const libre = e.base === '' ? (await detruireDoc(e), true) : await sousVerrouEcriture(e.base, () => detruireDoc(e))
+    if (!libre) {
+      hote?.toast(`« ${e.nom} » est ouvert dans un autre onglet — ferme-le, puis réessaie`)
+    }
+  } catch (err) {
+    // ÉCHEC MUET (garde, round 1) : si `navigator.locks.request` REJETTE (API
+    // refusée par le navigateur, ex. `SecurityError`), `detruireDoc` n'a pas
+    // tourné — rien n'a été détruit, mais sans ce `catch` l'exception sortait
+    // en silence (l'appelant fait `void supprimerDoc(e)`). Un geste destructif
+    // qui échoue doit se DIRE, jamais se taire.
+    hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
   } finally {
-    // DANS LE `finally`, donc sur TOUTES les sorties (succès, copie refusée,
-    // destruction refusée, exception) : le cache de la ligne de secours ne doit
-    // jamais survivre d'un geste au suivant, et c'est la seule place qui les
-    // couvre toutes sans les énumérer.
+    // DANS LE `finally`, donc sur TOUTES les sorties : le cache de la ligne de
+    // secours ne doit jamais survivre d'un geste au suivant.
     await relireSecours()
     occupe = false
     rendre()
