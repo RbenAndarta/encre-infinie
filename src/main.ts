@@ -8192,7 +8192,7 @@ interface PlanGomme {
  * (leçon n°58) : c'est le chemin de production d'aujourd'hui, exercé par tout
  * document en `?legacy=1` et par tout trait verrouillé en épaisseur.
  */
-function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: number, oy: number, dz: number, portee: number[] | null, calque: number): PlanGomme {
+function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: number, oy: number, dz: number, nd: number, portee: number[] | null, calque: number): PlanGomme {
   const plan: PlanGomme = { candidats: 0, mordus: 0, coupes: [], avales: [], refus: null }
   if (!useChunks) {
     plan.refus = 'legacy'
@@ -8281,7 +8281,15 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
     y1 = Math.max(y1, monde[i + 1]!)
   }
   const cibles: StrokeRec[] = []
-  index.query(x0, y0, x1, y1, 0, (id) => {
+  /**
+   * L'INDEX DU NŒUD DE NAISSANCE, jamais celui de la racine (constat de Reda du
+   * 29/09). `monde` est en unités de `nd` — `ox/oy/dz` en sortent — et
+   * `indexFor(nd)` ne range que des traits de `nd` : bbox, candidats et
+   * `mondeVersStrokeLocal` parlent donc le même repère (n°50). L'index de la
+   * racine, interrogé avec ces unités-là, rendait 0 candidat hors racine : ni
+   * découpe ni bande, le non-événement de la n°150. `nd = 0` rend `index` même.
+   */
+  indexFor(nd).query(x0, y0, x1, y1, 0, (id) => {
     const s = strokes[id]!
     // LA PORTÉE EST EXACTEMENT CELLE DE LA GOMME D'AUJOURD'HUI — arbitrage 2 du
     // dossier, et il ne se discute pas ici : une gomme qui change de portée en
@@ -18819,8 +18827,9 @@ function endStroke(): void {
       const t0 = performance.now()
       // `ox/oy/dz` sont la MÊME triade que celle passée à `addStroke` vingt lignes
       // plus bas : les trois sortent du nœud de naissance ensemble, ou la bande
-      // serait planifiée à l'échelle d'un autre repère que sa propre origine.
-      const plan = planifierGomme(pts, liveBrush, wx, wy, zoomNaissance, eraseScope, stack.activeId)
+      // serait planifiée à l'échelle d'un autre repère que sa propre origine —
+      // et `ndNe` avec elles, qui choisit l'index où chercher les candidats.
+      const plan = planifierGomme(pts, liveBrush, wx, wy, zoomNaissance, ndNe, eraseScope, stack.activeId)
       if (plan.refus === null) {
         const n = appliquerGomme(plan)
         gommeBilan = {
