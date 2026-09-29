@@ -2551,24 +2551,37 @@ elle-même.
 affiche par défaut le **Color Disc** : un anneau de **Hue** (teinte) extérieur entourant un
 disque de **Saturation** intérieur. Déplacer les réticules pour choisir la couleur ; tap en
 dehors du Color Panel pour le refermer.
+**Usage** : méthode par défaut et la plus intuitive pour un artiste qui découvre Procreate —
+un seul geste circulaire pour la teinte, un seul geste dans le disque pour la nuance.
+**Effet des réglages** : voir Hue Ring et Saturation Disc ci-dessous.
 **Images** : [01-colors-disc.jpg](../photos/colors/colors-disc/01-colors-disc.jpg)
 
 ### Hue Ring
 **Technique** : Contient un réticule qui, déplacé le long de l'anneau, change la teinte de base
 de la couleur.
+**Effet des réglages** : la position angulaire sur l'anneau correspond directement à la
+position sur la roue chromatique (rouge, jaune, vert, cyan, bleu, magenta et retour au rouge).
 
 ### Saturation Disc
 **Technique** : Contient un réticule dont le déplacement contrôle la clarté/obscurité/
 saturation de la couleur : gauche → droite = moins → plus saturé ; bas → haut = moins → plus
 lumineux (brillant).
+**Effet des réglages** : coin bas-gauche = quasi noir désaturé ; coin haut-droit = couleur la
+plus vive et lumineuse possible pour la teinte choisie sur l'anneau ; le centre du disque tend
+vers un gris neutre.
 
 ### Primary and Secondary Colors (Disc)
 **Technique** : Les rectangles en haut à droite du Color Disc affichent les couleurs primaire
 et secondaire — importantes en combinaison avec les brosses utilisant Color Dynamics.
+**Usage** : voir Interface (Colors) § Primary Color / Secondary Color pour le détail d'usage.
 
 ### Fine Color Control (contrôle fin)
 **Technique** : Une fois une teinte choisie, utiliser le disque de saturation **zoomable** pour
 une plage de choix de couleur plus large et plus précise.
+**Usage** : après avoir choisi une teinte approximative sur l'anneau, zoomer le disque (voir
+ci-dessous) pour affiner la nuance exacte au pixel près plutôt que de viser directement sur le
+petit disque non zoomé.
+**Effet des réglages** : voir Zooming the Saturation Disc ci-dessous.
 **Images** : [01-colors-disc.jpg](../photos/colors/colors-disc/01-colors-disc.jpg)
 (même illustration que « Choose a Color »)
 
@@ -2577,6 +2590,10 @@ une plage de choix de couleur plus large et plus précise.
 Une fois agrandi, il fonctionne exactement comme d'habitude, avec simplement plus de contrôle
 sur les ajustements fins. Le disque revient automatiquement à sa taille par défaut dès qu'on
 quitte le Color Panel.
+**Usage** : geste à adopter en réflexe pour toute sélection de couleur précise (ex. teinte de
+peau subtile) — le disque non zoomé est trop petit pour un doigt épais.
+**Effet des réglages** : le zoom n'ajoute pas de nouvelles couleurs, il donne juste plus
+d'espace physique pour viser précisément dans la même plage de couleurs.
 **Images** : [03-colors-disc.jpg](../photos/colors/colors-disc/03-colors-disc.jpg)
 
 ### Snapping the Saturation Disc (aimantation aux valeurs pures)
@@ -2585,6 +2602,10 @@ quitte le Color Panel.
 moyen, demi-saturation, saturation complète.
 **Pro Tip** : le double-tap est un raccourci rapide vers des tons purs très utilisés, sans
 avoir à zoomer ni saisir de valeurs numériques précises.
+**Usage** : pour obtenir un noir ou un blanc PARFAIT (pas presque-noir), double-tap près du
+coin visé plutôt que d'essayer de viser le pixel exact au doigt.
+**Effet des réglages** : aimante vers la valeur pure la plus proche de la position tapée,
+plutôt que de rester à la position exacte du doigt (imprécise par nature au toucher).
 
 ---
 
@@ -2593,16 +2614,25 @@ avoir à zoomer ni saisir de valeurs numériques précises.
 ### Choose a Color (Classic)
 **Technique** : Tap l'Active Color pour ouvrir le Color Panel, puis tap l'onglet **Classic** en
 bas de la popover. Procreate retient cette préférence pour les prochaines ouvertures.
+**Usage** : à privilégier pour un artiste venu d'un autre logiciel de dessin (Photoshop,
+Clip Studio…) où ce type de sélecteur carré + curseurs est la norme historique.
+**Effet des réglages** : non applicable — voir les sous-réglages ci-dessous.
 **Images** : [01-colors-classic.jpg](../photos/colors/colors-classic/01-colors-classic.jpg)
 
 ### Classic Color (champ carré + réticule)
 **Technique** : Interface familière aux vétérans du dessin numérique. On ajuste saturation et
 luminosité en déplaçant le réticule dans le champ de couleur rectangulaire ; pour changer la
 teinte, on utilise le premier des curseurs situés en dessous.
+**Effet des réglages** : axe horizontal du carré = saturation (gauche = désaturé, droite =
+saturé) ; axe vertical = luminosité (bas = sombre, haut = clair) — la teinte de base vient du
+curseur Hue séparé.
 
 ### Hue / Saturation / Brightness Sliders
 **Technique** : Trois curseurs HSB : le premier règle la **teinte** (Hue), le deuxième la
 **saturation**, le troisième la **luminosité** (Brightness).
+**Effet des réglages** : Hue fait défiler la teinte de base sur tout le spectre ; Saturation et
+Brightness dupliquent en curseurs linéaires ce que le champ carré ci-dessus fait au doigt —
+utile pour une valeur précise plutôt qu'approximative.
 
 ### Finishing Up (Classic)
 **Technique** : Les rectangles en haut à droite au-dessus du Color Disc affichent les couleurs
@@ -2615,15 +2645,23 @@ primaire et secondaire. Une fois satisfait, tap en dehors du Color Panel pour le
 ### Choose a Color Scheme (Harmony)
 **Technique** : Tap l'Active Color pour ouvrir le Color Panel, puis tap l'onglet **Harmony**.
 Procreate retient cette préférence.
+**Usage** : à utiliser en tout DÉBUT de projet pour définir la palette générale d'une œuvre
+(quelles couleurs vont ensemble), plutôt qu'en cours de peinture pour une teinte ponctuelle.
+**Effet des réglages** : non applicable — voir les sous-réglages ci-dessous.
 **Images** : [01-colors-harmony.jpg](../photos/colors/colors-harmony/01-colors-harmony.jpg)
 
 ### Hue / Saturation Disc (roue combinée)
 **Technique** : L'interface Harmony combine teinte et saturation en une seule roue de couleur.
 Les couleurs au bord de la roue sont à saturation maximale ; elles se désaturent en se
 rapprochant du centre.
+**Effet des réglages** : position angulaire = teinte ; distance au centre = saturation (bord =
+saturation maximale, centre = gris neutre).
 
 ### Brightness Slider (Harmony)
 **Technique** : Règle la luminosité en glissant le curseur noir-et-blanc situé sous la roue.
+**Effet des réglages** : affecte la luminosité de TOUTES les couleurs du schéma harmonique
+simultanément (primaire et secondaires), sans changer leurs relations de teinte/saturation
+entre elles.
 
 ### Reticles (réticules multiples)
 **Technique** : La roue contient un réticule **principal**, glissable pour choisir une
@@ -2631,12 +2669,21 @@ couleur, ainsi qu'un ou plusieurs **réticules secondaires** dont le nombre dép
 Harmony actif. Les réticules secondaires se repositionnent automatiquement selon où l'on
 déplace le réticule principal, pour afficher les couleurs harmonieuses correspondant au mode
 choisi.
+**Usage** : ne déplacer QUE le réticule principal — les secondaires suivent automatiquement
+selon la règle géométrique du mode choisi (voir Modes ci-dessous), pas besoin de les
+positionner manuellement.
+**Effet des réglages** : déplacer le réticule principal fait pivoter/repositionner TOUT le
+schéma en bloc, préservant la relation géométrique entre les couleurs.
 **Images** : [02-colors-harmony.jpg](../photos/colors/colors-harmony/02-colors-harmony.jpg)
 
 ### Modes (sélecteur de mode Harmony)
 **Technique** : Cinq modes de schéma de couleur harmonique, basés sur la théorie classique des
 couleurs. En haut à gauche de l'interface Harmony, le mode actif s'affiche (par défaut
 **Complementary**) ; tap dessus pour dérouler la liste complète des 5 modes.
+**Usage** : choisir le mode selon l'ambiance recherchée — Complementary pour du contraste
+fort et dynamique, Analogous pour une ambiance douce et cohérente, Triadic/Tetradic pour du
+vibrant et joyeux.
+**Effet des réglages** : voir chaque mode ci-dessous.
 **Images** : [04-colors-harmony.jpg](../photos/colors/colors-harmony/04-colors-harmony.jpg)
 
 #### Complementary
@@ -2645,6 +2692,10 @@ couleurs. En haut à gauche de l'interface Harmony, le mode actif s'affiche (par
 est toujours froide, l'autre toujours chaude. Ensemble elles créent le contraste maximal
 possible sur la roue ; elles peuvent aussi se mélanger pour créer des teintes neutres
 efficaces, ou fondre ensemble pour des ombres.
+**Usage** : idéal pour un point focal qui doit vraiment ressortir (ex. un personnage orange
+sur fond bleu) — le contraste maximal attire l'œil immédiatement.
+**Effet des réglages** : les 2 couleurs se renforcent mutuellement visuellement ; leur mélange
+donne des neutres utiles pour les transitions/ombres entre les deux zones.
 
 #### Split Complementary
 **Technique** : 3 réticules en **triangle serré**. Une couleur de base + deux couleurs
@@ -2653,6 +2704,10 @@ combinaison d'un chaud et deux froids (ou l'inverse). Contrairement à la compl�
 ce schéma est souvent plus équilibré et reposant pour l'œil. En général, la couleur à la
 « pointe aiguë » du triangle est la teinte principale ; les deux secondaires servent de
 touches et d'accents.
+**Usage** : un bon compromis quand la complémentaire pure paraît trop agressive — garder le
+contraste sans la tension visuelle maximale.
+**Effet des réglages** : la couleur de la pointe aiguë domine la composition ; les deux autres
+n'apparaissent qu'en petites touches/accents pour ne pas déséquilibrer.
 
 #### Analogous
 **Technique** : 3 réticules choisissent des couleurs **voisines** dans une même zone de la
@@ -2660,22 +2715,42 @@ roue. Une couleur de base + deux secondaires (comme Split Complementary), base u
 teinte principale, secondaires en touches/accents. Les trois teintes étant très rapprochées, le
 résultat est uniformément chaud ou froid — un schéma élégant et clair, sans tension dans la
 palette.
+**Usage** : recommandé pour une ambiance paisible et cohérente (paysage, scène nocturne
+monochrome-ish) où l'on ne veut aucun contraste agressif.
+**Effet des réglages** : palette homogène, faible contraste de teinte — la variation vient
+plutôt de la luminosité/saturation entre les zones.
 
 #### Triadic
 **Technique** : 3 réticules en triangle **équilatéral** — distance égale entre les trois
 couleurs. Résultat : un trio de couleurs également dominantes, vibrant et percutant, à équilibrer
 avec soin dans l'œuvre.
+**Usage** : pour un style pop/vibrant (illustration jeunesse, BD colorée) où plusieurs couleurs
+fortes doivent coexister sans qu'aucune ne domine visuellement.
+**Effet des réglages** : les 3 couleurs ont un poids visuel comparable — répartir leurs
+surfaces de façon inégale dans la composition (une dominante, deux d'accent) pour éviter un
+résultat criard si l'équilibre 33/33/33 est mal maîtrisé.
 
 #### Tetradic
 **Technique** : 4 réticules en **formation carrée**, couleurs prises à des coins opposés de la
 roue. Comme le Triadic, distance égale entre toutes les couleurs → aucune dominance claire.
 Résultat vibrant et coloré, potentiellement agressif en combinaison — nécessite une approche
 planifiée et sensible.
+**Usage** : le mode le plus risqué des 5 — à réserver à un artiste expérimenté en théorie de
+la couleur, ou à utiliser en désaturant fortement 2-3 des 4 couleurs pour laisser une seule
+dominer.
+**Effet des réglages** : 4 couleurs à poids égal peuvent facilement créer un résultat chaotique
+si appliquées à surface égale — mieux vaut en désigner une dominante et les 3 autres en
+accents mineurs.
 
 ### Selecting Colors (Harmony)
 **Technique** : Tap n'importe quel réticule pour sélectionner sa couleur et peindre
 immédiatement avec ; on peut aussi glisser-déposer, une par une, les couleurs suggérées par
 Harmony dans une palette pour construire un jeu de couleurs harmonieux.
+**Usage — CONSTRUIRE une palette harmonique** : choisir un mode (ex. Triadic), ajuster le
+réticule principal jusqu'à satisfaction, puis glisser-déposer chacun des réticules vers une
+palette ouverte (onglet Palettes) pour les enregistrer comme nuanciers réutilisables tout au
+long du projet, plutôt que de revenir sur l'onglet Harmony à chaque fois.
+**Effet des réglages** : non applicable — action de sélection/enregistrement.
 **Images** : [05-colors-harmony.jpg](../photos/colors/colors-harmony/05-colors-harmony.jpg)
 
 ### Finishing Up (Harmony)
@@ -2692,6 +2767,9 @@ l'Active Color → Color Panel → onglet **Value** en bas (Procreate retient la
 Curseurs ou saisie numérique pour choisir par valeurs **HSB** (Hue/Saturation/Brightness),
 **RGB** (Red/Green/Blue), ou saisie d'un code **hexadécimal** (couleur web-safe) pour une
 correspondance exacte et reproductible.
+**Usage** : l'onglet à utiliser quand une couleur précise et documentée doit être reproduite
+à l'identique (charte graphique client, couleur de marque, teinte notée d'un projet précédent).
+**Effet des réglages** : voir les 3 systèmes ci-dessous (HSB, RGB, Hex).
 **Images** : [01-colors-value.jpg](../photos/colors/colors-value/01-colors-value.jpg)
 
 ### Hue / Saturation / Brightness (Value)
@@ -2704,6 +2782,10 @@ totalement désaturée (noir, blanc ou gris selon la position de Brightness) ; 1
 version la plus vive et éclatante de la teinte choisie. **Brightness** : équilibre clair/foncé
 en pourcentage — 0 % = noir le plus sombre possible, 100 % = version la plus claire possible de
 la couleur.
+**Usage** : saisir directement « 210 » dans le champ Hue pour un bleu précis, plutôt que
+d'essayer de viser 210° au doigt sur un curseur — la saisie numérique est plus fiable pour du
+travail répétable.
+**Effet des réglages** : voir Technique ci-dessus pour l'échelle de chaque curseur.
 
 ### Red / Green / Blue (Value)
 **Technique** : Le mélange de rouge, vert et bleu crée chaque couleur numérique. Les curseurs
@@ -2713,6 +2795,9 @@ millions** de teintes uniques possibles par combinaison. Saisie numérique manue
 **Pro Tip** : les trois curseurs à 0 donnent le noir pur ; à 255 chacun, le blanc pur ; deux à 0
 et un à 255 donnent rouge, vert ou bleu purs ; par exemple rouge et bleu à 255 avec vert à 0
 donne du violet — une bonne façon d'expérimenter le mélange numérique de couleurs.
+**Usage** : préférer RGB à HSB quand on travaille à partir d'une valeur fournie par un autre
+logiciel ou une charte web (souvent donnée en RGB ou hex, rarement en HSB).
+**Effet des réglages** : voir Pro Tip ci-dessus pour les combinaisons de base.
 
 ### Hexadecimal (Value)
 **Technique** : Code à six caractères, autre façon d'exprimer une couleur RGB — idéal pour
@@ -2722,6 +2807,11 @@ l'inverse, ajuster via RGB ou HSB met à jour le code hexadécimal affiché. Tap
 champ pour **Copy** ou **Paste** une valeur hex.
 **Pro Tip** : envoyer un code hexadécimal est un moyen simple et précis de partager une teinte
 exacte avec quelqu'un d'autre.
+**Usage** : coller directement un code hex copié depuis une charte graphique (Figma, site web,
+document de marque) est la méthode la plus rapide et sans erreur pour matcher exactement une
+couleur imposée.
+**Effet des réglages** : saisie exacte, reproductible à 100 % — contrairement aux curseurs
+tactiles, aucune approximation possible.
 
 ### Finishing Up (Value)
 **Technique** : Les rectangles en haut à droite au-dessus du panneau Value affichent primaire
@@ -2735,11 +2825,16 @@ et secondaire. Tap en dehors du Color Panel pour le refermer.
 **Technique** : Représentent chacun une couleur enregistrée individuellement ; ce sont les
 carrés colorés d'une palette. Tap un nuancier pour en faire la couleur courante. La palette
 active courante s'affiche en bas de chaque onglet du Color Panel.
+**Usage** : brique de base de toute palette de projet — un artiste enregistre au fur et à
+mesure les teintes validées (peau, ciel, ombre…) pour ne plus jamais avoir à les reconstruire.
+**Effet des réglages** : non applicable — voir les actions ci-dessous.
 **Images** : [01-colors-palettes.jpg](../photos/colors/colors-palettes/01-colors-palettes.jpg)
 
 ### Compact and Card Palettes (deux vues)
 **Technique** : Deux façons d'afficher les Palettes : **Compact** et **Cards**, basculables via
 les onglets correspondants en haut du panneau Swatches.
+**Usage** : Compact pour parcourir vite beaucoup de palettes ; Cards pour identifier une
+couleur par son nom plutôt que sa seule apparence.
 
 #### Compact
 **Technique** : Vue par défaut, petites vignettes carrées — permet d'afficher davantage de
@@ -2747,6 +2842,9 @@ palettes et de nuanciers à l'écran simultanément. **10 nuanciers par ligne de
 carré représente exactement la couleur du nuancier. Le nom de la palette figure à gauche
 au-dessus d'elle ; une **coche dans un cercle bleu** à côté du nom indique la palette
 **active** ; tap n'importe quel nuancier d'une autre palette pour l'activer à la place.
+**Usage** : privilégier cette vue au quotidien — plus rapide pour retrouver une palette parmi
+plusieurs dizaines.
+**Effet des réglages** : purement un mode d'affichage, aucun effet sur les couleurs elles-mêmes.
 **Images** : [02-colors-palettes.jpg](../photos/colors/colors-palettes/02-colors-palettes.jpg)
 
 #### Cards
@@ -2758,6 +2856,9 @@ nuancier. Même logique de palette active (coche bleue) qu'en vue Compact.
 hexadécimale exacte à la place. En vue Cards, un défilement (haut/bas) peut être nécessaire
 pour retrouver toutes les palettes disponibles.
 **Pro Tip** : renommer un nuancier en tapant son nom et en utilisant le clavier iPad.
+**Usage** : renommer chaque nuancier avec un nom métier (« Ombre visage », « Reflet métal »)
+rend une palette de projet bien plus lisible qu'une liste de codes hexadécimaux anonymes.
+**Effet des réglages** : le nom est purement indicatif, aucun effet sur la couleur stockée.
 **Images** : [04-colors-palettes.jpg](../photos/colors/colors-palettes/04-colors-palettes.jpg)
 
 ### Create a Swatch
@@ -2765,6 +2866,10 @@ pour retrouver toutes les palettes disponibles.
 enregistrer la couleur courante comme nouveau nuancier. S'il n'y a plus d'espace vide, on peut
 **remplacer** un nuancier existant : tap-maintenu dessus puis **Set**. On peut aussi créer sa
 propre palette depuis zéro pour plus d'espace (voir Créer une Palette ci-dessous).
+**Usage — CRÉER un nuancier (chemin le plus rapide)** : choisir/régler une couleur dans
+n'importe quel onglet du Color Panel → tap directement un espace vide de la palette en bas →
+la couleur y est enregistrée instantanément, sans dialogue de confirmation.
+**Effet des réglages** : non applicable — action d'enregistrement ponctuelle.
 
 ### Use a Swatch
 **Technique** : Tap un nuancier de la palette pour en faire la couleur courante.
@@ -2778,6 +2883,9 @@ de l'œuvre ; relâcher pour remplir cette zone par inondation avec la couleur d
 ### Reorder Swatches
 **Technique** : Tap-glisser un nuancier vers une nouvelle position ; lever le doigt pour le
 déposer.
+**Usage** : regrouper visuellement les nuanciers par famille (tous les tons de peau ensemble,
+puis tous les tons de ciel) pour naviguer plus vite dans une grande palette de projet.
+**Effet des réglages** : purement organisationnel.
 **Images** : [06-colors-palettes.jpg](../photos/colors/colors-palettes/06-colors-palettes.jpg)
 
 ### Set a Swatch as a Current Color
@@ -2792,12 +2900,21 @@ vide.
 **Technique** : Une palette est une collection de nuanciers. La Palette Library permet de
 créer, sauvegarder, partager et importer des jeux de couleurs, accessibles depuis n'importe
 quelle œuvre.
+**Usage** : penser « une palette par projet » plutôt qu'une seule palette générale fourre-tout
+— facilite la reprise d'une illustration des mois plus tard avec exactement les mêmes teintes.
+**Effet des réglages** : non applicable — vue d'ensemble du chapitre.
 
 ### Create a Palette
 **Technique** : Ouvrir le Color Panel → onglet **Palettes** → icône **+** en haut à droite →
 crée une nouvelle palette, initialement vide, nommée **Untitled** par défaut (tap le nom pour
 le renommer au clavier). La nouvelle palette devient automatiquement la **palette active**,
 donc visible sur tous les onglets du Color Panel.
+**Usage — CRÉER une palette dédiée à un projet (chemin complet)** : (1) Color Panel → onglet
+Palettes ; (2) tap **+** en haut à droite ; (3) renommer immédiatement (ex. « BD tome 3 ») pour
+ne pas s'y perdre parmi d'autres « Untitled » ; (4) construire ses nuanciers au fur et à mesure
+via Create a Swatch, ou l'importer/la capturer (voir Palette Capture et Import ci-dessous).
+**Effet des réglages** : la nouvelle palette devient active immédiatement, donc visible sur
+tous les onglets du Color Panel dès sa création.
 **Images** : [07-colors-palettes.jpg](../photos/colors/colors-palettes/07-colors-palettes.jpg)
 
 ### Set a Palette as Active
@@ -2806,6 +2923,11 @@ de palette active depuis l'onglet Palettes : tap les **trois points** à droite 
 palette voulue → **Set as active**.
 **Pro Tip** : pour travailler avec plusieurs palettes à la fois (plutôt qu'une seule active),
 l'onglet Palettes est l'endroit adapté.
+**Usage** : basculer la palette active en changeant de projet dans la même session (ex.
+illustration A le matin, illustration B l'après-midi) pour toujours avoir les bonnes teintes
+sous la main sans naviguer dans l'onglet Palettes à chaque sélection de couleur.
+**Effet des réglages** : change QUELLE palette apparaît en bas de Disc/Classic/Harmony/Value —
+sans effet sur le contenu des autres palettes, qui restent accessibles via l'onglet Palettes.
 **Images** : [08-colors-palettes.jpg](../photos/colors/colors-palettes/08-colors-palettes.jpg)
 
 ### Share a Palette (renvoi)
@@ -2815,22 +2937,36 @@ l'onglet Palettes est l'endroit adapté.
 ### Duplicate a Palette
 **Technique** : Onglet Palettes → trois points à droite du nom → **Duplicate** ; la copie
 apparaît en bas de la liste des palettes.
+**Usage** : dupliquer une palette de base avant de créer une variante (ex. version « nuit » de
+la palette « jour » d'un personnage), pour garder l'originale intacte comme référence.
+**Effet des réglages** : copie indépendante et complète, aucun lien conservé avec l'original
+(modifier la copie n'affecte pas l'originale).
 **Images** : [10-colors-palettes.jpg](../photos/colors/colors-palettes/10-colors-palettes.jpg)
 
 ### Reorder Palettes
 **Technique** : Chaque palette a un titre en haut à gauche ; tap-maintenu sur le titre, glisser
 vers une nouvelle position dans la liste, puis relâcher.
+**Usage** : remonter les palettes des projets en cours en tête de liste, reléguer les palettes
+de projets terminés plus bas.
+**Effet des réglages** : purement organisationnel.
 **Images** : [11-colors-palettes.jpg](../photos/colors/colors-palettes/11-colors-palettes.jpg)
 
 ### Delete Palettes
 **Technique** : Onglet Palettes → trois points à droite du nom → **Delete** → confirmer.
 **Danger (avertissement implicite du texte)** : une fois supprimée, une palette **ne peut pas
 être restaurée**.
+**Usage** : exporter (Share) une palette importante AVANT de la supprimer si un doute
+subsiste — contrairement aux brosses, aucune corbeille « Recently Deleted » n'est mentionnée
+pour les palettes.
+**Effet des réglages** : non applicable — action irréversible.
 **Images** : [12-colors-palettes.jpg](../photos/colors/colors-palettes/12-colors-palettes.jpg)
 
 ### Palette Capture (vue d'ensemble)
 **Technique** : Capturer des nuanciers depuis un fichier, une photo, ou en direct depuis la
 caméra de l'iPad, pour créer des palettes personnalisées.
+**Usage** : excellent moyen de construire une palette cohérente à partir d'une référence
+visuelle (photo de repérage, œuvre d'inspiration) plutôt que de deviner des couleurs à l'œil.
+**Effet des réglages** : voir les 3 sources ci-dessous (Camera, File, Photos).
 
 ### Palette Capture from Camera
 **Technique** : Color Panel → onglet Palettes → icône **+** en haut à droite → **New from
@@ -2838,11 +2974,16 @@ Camera**. Affiche le flux caméra en direct, plus une **grille de nuanciers** au
 l'écran. À droite de la grille : 3 boutons — **Cancel**, **Shutter** (obturateur), et une
 bascule **Visual / Indexed** qui change la façon dont Procreate construit la palette à partir
 de l'image captée.
+**Usage** : pointer la caméra sur une scène réelle (un coucher de soleil, un mur texturé) pour
+capturer instantanément sa gamme de couleurs sans avoir à photographier puis importer.
 
 #### Visual mode
 **Technique** : Construit la palette uniquement à partir de ce que la caméra capte **juste
 devant la zone de la palette** — selon le contraste du sujet, peut produire une gamme de
 couleurs assez subtile.
+**Usage** : préférer Visual pour cibler précisément UNE zone du sujet (ex. juste la peau d'un
+visage) sans que des couleurs d'arrière-plan viennent polluer la palette.
+**Effet des réglages** : palette resserrée autour de ce qui est précisément visé.
 **Images** : [13-colors-palettes.jpg](../photos/colors/colors-palettes/13-colors-palettes.jpg)
 
 #### Indexed mode
@@ -2851,25 +2992,42 @@ l'écran** — capture une gamme de couleurs plus large et plus contrastée.
 **Technique (suite)** : Une fois satisfait, tap **Shutter** pour capturer et enregistrer les
 nuanciers dans les Palettes ; titre par défaut : « Color palette » (renommable en tapant le
 titre).
+**Usage** : préférer Indexed pour capturer l'ambiance colorée GLOBALE d'une scène entière
+(ex. toute une rue au coucher du soleil) plutôt qu'un détail précis.
+**Effet des réglages** : palette plus large et plus contrastée que Visual, représentative de
+toute la diversité de couleurs à l'écran.
 **Images** : [14-colors-palettes.jpg](../photos/colors/colors-palettes/14-colors-palettes.jpg)
 
 ### Palette Capture from File
 **Technique** : Color Panel → Palettes → **+** → **New from File** → navigation dans l'app
 Files → tap un fichier `.JPG` ou `.PNG` : Procreate crée une palette personnalisée à partir des
 couleurs captées dans l'image. Titre par défaut : « Palette from image » (renommable).
+**Usage** : méthode à privilégier pour une image déjà enregistrée (référence téléchargée,
+moodboard) plutôt qu'une capture caméra en direct.
+**Effet des réglages** : non applicable — capture automatique, pas de réglage Visual/Indexed
+mentionné pour cette source.
 
 ### Palette Capture from Photos
 **Technique** : Color Panel → Palettes → **+** → **New from Photos** → navigation dans l'app
 Photos → tap une photo : Procreate crée une palette personnalisée à partir de ses couleurs.
 Titre par défaut : « Palette from image » (renommable).
+**Usage** : équivalent de « from File » mais pour une photo déjà présente dans la pellicule
+iOS plutôt que dans Files.
 
 ### Import & Share Palettes (vue d'ensemble)
 **Technique** : Utiliser des palettes Adobe® ou conçues par d'autres artistes ; partager les
 siennes par plusieurs méthodes d'import/export.
+**Usage** : voir les 4 méthodes détaillées ci-dessous selon le sens (import vs export) et le
+canal (glisser-déposer vs menu de partage).
+**Effet des réglages** : non applicable — vue d'ensemble.
 
 ### Import Palettes
 **Technique** : Glisser-déposer un fichier `.swatches` depuis n'importe quel emplacement
 compatible directement dans l'onglet Palettes pour l'importer.
+**Usage — IMPORTER une palette .swatches** : ouvrir Files (ou toute app compatible) à côté de
+Procreate en Split View → localiser le fichier `.swatches` → tap-maintenir et glisser
+directement sur l'onglet Palettes de Procreate → relâcher.
+**Effet des réglages** : la palette importée conserve tous ses nuanciers et son nom d'origine.
 **Images** : [15-colors-palettes.jpg](../photos/colors/colors-palettes/15-colors-palettes.jpg)
 
 ### Import Adobe® color palettes
@@ -2877,17 +3035,33 @@ compatible directement dans l'onglet Palettes pour l'importer.
 Color (.ACO)**. Color Panel → Palettes → **+** → **New from File** → navigation Files → tap un
 fichier `.ASE` ou `.ACO` : Procreate importe la palette, avec pour titre son nom d'export
 d'origine (ou « Untitled » si non nommée, renommable).
+**Usage — IMPORTER une palette Adobe®** : (1) récupérer le fichier `.ASE`/`.ACO` dans Files ;
+(2) Color Panel → Palettes → **+** → **New from File** ; (3) sélectionner le fichier → import
+automatique. Pratique pour réutiliser une charte de couleur conçue à l'origine sous Photoshop
+ou Illustrator sans la reconstruire nuancier par nuancier.
+**Effet des réglages** : conserve les couleurs exactes du fichier Adobe® d'origine.
 
 ### Share with Drag and Drop
 **Technique** : Tap-maintenir une palette pour la ramasser, puis la glisser vers un
 emplacement compatible pour l'exporter en fichier `.swatches`. Export groupé possible : ramasser
 une palette, tap d'autres palettes pour les ajouter à la pile, puis glisser le tout vers la
 destination.
+**Usage — EXPORTER une ou plusieurs palettes** : ouvrir l'app destination (Files, Mail…) à
+côté de Procreate en Split View → tap-maintenir la palette dans l'onglet Palettes jusqu'à ce
+qu'elle se soulève → glisser vers l'app destination et relâcher ; pour un export groupé,
+ajouter d'autres palettes au groupe avec un second doigt avant de glisser.
+**Effet des réglages** : non applicable — préserve tous les nuanciers de la ou des palettes
+exportées.
 **Images** : [16-colors-palettes.jpg](../photos/colors/colors-palettes/16-colors-palettes.jpg)
 
 ### Share Palettes (partage natif iOS)
 **Technique** : Onglet Palettes → trois points à droite du nom → **Share** → ouvre l'interface
 de partage iOS — permet de partager la palette vers diverses apps et services cloud.
+**Usage — PARTAGER une palette sans multitâche** : trois points à droite du nom de la palette
+→ **Share** → choisir la destination dans l'interface de partage iOS classique (AirDrop, Mail,
+Messages, cloud…) — alternative au glisser-déposer quand aucune app n'est ouverte à côté en
+Split View.
+**Effet des réglages** : non applicable — préserve tous les nuanciers de la palette partagée.
 **Images** : [17-colors-palettes.jpg](../photos/colors/colors-palettes/17-colors-palettes.jpg)
 
 ---
@@ -2897,12 +3071,18 @@ de partage iOS — permet de partager la palette vers diverses apps et services 
 ### Color Profiles (vue d'ensemble)
 **Technique** : Écrans et imprimantes gèrent la couleur différemment ; les Color Profiles
 permettent de créer des œuvres qui rendent bien dans les deux cas.
+**Usage** : décision à prendre EN TOUT DÉBUT de projet, à la création du canevas — pas un
+réglage à ajuster en cours de route (voir Change Color Profiles pour les limites).
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [01-colors-profiles.jpg](../photos/colors/colors-profiles/01-colors-profiles.jpg)
 
 ### Accessing Color Profiles
 **Technique** : Accessible lors de la création d'un **Custom Canvas**. Dans la Gallery
 Procreate : tap **+** en haut à droite → menu New Canvas → tap l'icône « rectangle avec + » en
 haut à droite → interface Custom Canvas.
+**Usage** : ne pas manquer cette étape avant de commencer à dessiner — un canevas créé via un
+préréglage rapide (sans passer par Custom Canvas) prend un profil par défaut qui peut ne pas
+convenir au projet visé (impression notamment).
 
 ### Pre-loaded Color Profiles
 **Technique** : Procreate est fourni avec des profils **RGB** et **CMYK** standard,
@@ -2911,6 +3091,12 @@ sélectionnables à la création d'un canevas personnalisé. Pour l'écran : **5
 l'impression : plusieurs profils **CMYK** standard basés sur des réglages d'imprimante courants.
 **Pro Tip** : un canevas en P3 permet d'utiliser des verts, rouges et oranges
 extra-saturés.
+**Usage** : choisir **Display P3** pour une œuvre destinée aux réseaux sociaux/écrans récents
+(couleurs plus vives) ; choisir un profil **CMYK** dès le départ si l'œuvre est destinée à
+l'impression, pour voir dès le début les couleurs telles qu'elles rendront sur papier.
+**Effet des réglages** : P3 étend la gamme de couleurs disponibles au-delà du sRGB classique
+(verts/rouges/oranges plus saturés) ; les profils CMYK restreignent la gamme à ce qu'une
+imprimante peut physiquement reproduire, évitant les mauvaises surprises à l'impression.
 **Images** : [03-colors-profiles.jpg](../photos/colors/colors-profiles/03-colors-profiles.jpg)
 
 ### RGB vs CMYK
@@ -2922,10 +3108,20 @@ imprimantes commerciales. Choisir l'espace colorimétrique adapté à la destina
 l'œuvre pour les couleurs les plus vives et précises possibles.
 **Pro Tip** : une fois le Color Profile d'une œuvre réglé en RGB ou CMYK, **impossible de
 changer d'espace colorimétrique** ensuite. En cas de doute, laisser les réglages par défaut.
+**Usage** : en cas d'hésitation sur la destination finale (écran ET impression), le Pro Tip
+officiel recommande explicitement de garder les réglages par défaut (RGB) plutôt que de
+trancher à l'aveugle — le passage RGB→CMYK étant irréversible.
+**Effet des réglages** : RGB = gamme de couleurs plus large, optimisée écran ; CMYK = gamme
+plus restreinte mais fidèle à ce qu'une presse d'impression peut produire.
 
 ### Import Color Profiles
 **Technique** : On peut télécharger des profils de couleur personnalisés ou créer les siens ;
 tap **Import** pour les ajouter à Procreate.
+**Usage — IMPORTER un profil personnalisé** : obtenir le fichier de profil (fourni par un
+imprimeur professionnel, un studio, ou téléchargé) → tap **Import** dans l'écran Custom
+Canvas → le profil rejoint la liste des profils disponibles pour ce et les prochains canevas.
+**Effet des réglages** : permet de matcher exactement le rendu d'une imprimante ou d'un
+laboratoire spécifique, au-delà des profils standard fournis.
 **Images** : [03-colors-profiles.jpg](../photos/colors/colors-profiles/03-colors-profiles.jpg)
 (même illustration que Pre-loaded Color Profiles)
 
@@ -2938,6 +3134,12 @@ Actions → Canvas → Canvas information → **Color profile** → choisir le n
 terminée.
 **Pro Tip** : les profils de couleur personnalisés sont un sujet avancé, hors du périmètre du
 Handbook — renvoi vers un article explicatif externe (« What is a color profile? »).
+**Usage** : suivre le Heads Up à la lettre — changer de profil EN COURS de travail peut
+provoquer un saut de couleur brutal et visible dans le Time-lapse final, gênant pour une œuvre
+partagée avec sa vidéo de création.
+**Effet des réglages** : change le rendu final des couleurs affichées/exportées sans changer
+les valeurs numériques stockées — un même code hex peut rendre visuellement différent selon le
+profil actif.
 **Images** : [05-colors-profiles.jpg](../photos/colors/colors-profiles/05-colors-profiles.jpg)
 
 ---
@@ -2967,3 +3169,12 @@ Toutes les images nécessaires étaient déjà présentes dans
 `docs/procreate-handbook/photos/manifest.csv` avant ce relevé ; `images-2.csv` (livré à côté de
 ce fichier) documente cette absence de nouveauté et reste donc réduit à son en-tête de
 colonnes.
+
+**Complément du 30/09/2026 (soir)** : les ~288 entrées ci-dessus portent désormais chacune
+(sauf pages de sommaire pur, où c'est noté « non applicable ») un champ **Usage** (geste pas à
+pas d'un artiste) et un champ **Effet des réglages** (ce que change concrètement la valeur, et
+quand choisir haut vs bas). Une attention particulière a été portée aux 14 attributs du Brush
+Studio (effet visuel détaillé de chaque curseur) et aux cycles complets CRÉER / IMPORTER /
+EXPORTER / PARTAGER d'une brosse (Brush Libraries, Import and Share) et d'une palette
+(Palettes § Create a Palette → Import & Share Palettes). Le document est passé de ~2060 à
+~3180 lignes.
