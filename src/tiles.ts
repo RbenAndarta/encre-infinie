@@ -1,4 +1,4 @@
-import { Container, Graphics, MeshSimple, RenderTexture, Sprite, type Renderer, type Shader, type Texture } from 'pixi.js'
+import { Container, Graphics, MeshSimple, RenderTexture, Sprite, Texture, type Renderer, type Shader } from 'pixi.js'
 import { grainMeshEncre, grainMeshRepereEchelle, grainMeshShader } from './grain'
 import type { StrokeRec } from './types'
 import type { SpatialIndex, SpatialCursor } from './spatial'
@@ -176,7 +176,10 @@ export class TileField {
     private renderer: Renderer,
     private index: SpatialIndex<StrokeRec>,
     private strokes: StrokeRec[],
-    private textureFor: (color: string) => Texture,
+    /** `#rrggbb` → teinte `0xrrggbb` (`teinteDe`, main.ts) : un lot de couleur
+     * se peint en TEINTE sur `Texture.WHITE`, jamais sur une texture par couleur
+     * (constat A30 — une IOSurface par texture de canvas, 16 384 au plus). */
+    private teinteFor: (color: string) => number,
     /** Vague 3 : les tuiles cuisent le document À PLAT — ordre (calque,
      * id), calques masqués sautés, opacité de calque pré-mélangée. Les
      * blend modes sont approximés en Normal dans le champ lointain
@@ -474,14 +477,24 @@ export class TileField {
            * MATRICE par lot, écrite ici, et rien du tout par sommet.
            */
           const mesh = new MeshSimple({
-            // La clef porte « couleur|grain » quand il y a du grain : on ne
-            // reteinte donc que la partie couleur.
-            texture: this.textureFor(batch.grain > 0 ? cle.slice(0, cle.indexOf('|')) : cle),
+            texture: Texture.WHITE,
             vertices: batch.pos.subarray(0, batch.posN),
             uvs: new Float32Array(batch.posN),
             indices: batch.idx.subarray(0, batch.idxN),
           })
           let sh: Shader | null = null
+          /**
+           * LA COULEUR DU LOT EST SA TEINTE (A30). Le mesh est la RACINE de la
+           * passe, et une propriété de racine peut être ignorée (leçon n°38 :
+           * le `blendMode`) — pas la teinte : `RenderGroupSystem.render` passe
+           * `worldColorAlpha` de la racine (sa `localColor`, donc `tint`) en
+           * `uWorldColorAlpha`, que le pipe Mesh ET le batcher multiplient
+           * (lu au source de Pixi 8.19, puis mesuré au pixel contre l'ancienne
+           * texture unie par `banc:peinture-dense`). Un lot GRAINÉ garde la
+           * teinte blanche : son shader porte la couleur en uniforme et
+           * multiplie lui aussi par `uWorldColorAlpha`. (Même test `> 0` que
+           * la clef du lot : sans grain, la clef EST la couleur.)
+           */
           if (batch.grain > 0) {
             const sT = 2 ** job.level
             const wT = TILE_PX / sT
@@ -489,7 +502,7 @@ export class TileField {
             grainMeshRepereEchelle(sh, 1 / sT, job.tx * wT, job.ty * wT)
             grainMeshEncre(sh, cle.slice(0, cle.indexOf('|')), batch.grain)
             ;(mesh as unknown as { shader: Shader | null }).shader = sh
-          }
+          } else mesh.tint = this.teinteFor(cle)
           mesh.autoUpdate = false
           this.renderer.render({ container: mesh, target: job.texture!, clear: false })
           mesh.destroy()

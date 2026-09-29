@@ -47,8 +47,10 @@
  *
  * ═══ LA QUANTIFICATION, ET POURQUOI ELLE EST OBLIGATOIRE ═══
  *
- * `textureFor` (`main.ts`) tient une `Map` NON BORNÉE d'une texture 2×2 par
- * couleur — mesuré à **0,5-1,0 kB par entrée** (A/B 1 contre 1 000 couleurs :
+ * `textureFor` (`main.ts`) tenait une `Map` NON BORNÉE d'une texture 2×2 par
+ * couleur (retirée depuis le constat A30 : la couleur d'un mesh est désormais
+ * une TEINTE, cf. `teinteDe` — la grille ci-dessous est restée, elle fixe les
+ * couleurs du document) — mesuré à **0,5-1,0 kB par entrée** (A/B 1 contre 1 000 couleurs :
  * 1 006 577 octets d'écart ; 528 octets par entrée en structure isolée). Une
  * couleur continue par trait, c'est une entrée par trait : 100 000 traits
  * jitterés = **53 à 100 Mo**, rédhibitoire sur la machine plancher de 8 Go.
@@ -557,8 +559,8 @@ export function colorDynSelfTest(saboter = 0, tiragesBorne = 50000): Record<stri
       plafond: (NIVEAUX + 1) ** 3,
       sousPlafond: vues.size <= (NIVEAUX + 1) ** 3,
       horsGrille,
-      /** Mémoire de `textureCache` dans le pire cas ABSOLU, à 1 kB l'entrée
-       * (borne haute de la mesure 0,5-1,0 kB). */
+      /** Mémoire de l'ancien `textureCache` (retiré, A30) dans le pire cas
+       * ABSOLU, à 1 kB l'entrée (borne haute de la mesure 0,5-1,0 kB). */
       pireCasMo: +(((NIVEAUX + 1) ** 3 * 1024) / 1048576).toFixed(1),
     }
 

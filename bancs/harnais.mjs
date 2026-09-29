@@ -46,7 +46,14 @@ const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
  * LUI-MÊME. Mesuré : un témoin délibérément faux rendait « identique ». Une
  * comparaison à deux serveurs passe désormais l'URL, jamais l'environnement.
  */
-export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}) {
+/**
+ * `init` (atelier S2, A30) : une fonction exécutée dans la page AVANT le moindre
+ * script de l'app (`contexte.addInitScript`, posé avant `goto`) — le seul moyen
+ * d'instrumenter ce que l'app crée dès son démarrage (compteurs WebGL de
+ * `banc-peinture-dense`). `initArg` lui est passé tel quel (sérialisable). Absent
+ * = rien de changé pour les appelants existants.
+ */
+export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE, init = null, initArg = undefined } = {}) {
   /**
    * CHROME RÉEL (campagne de finalisation, 2026-09-01) : `ENCRE_HEADED=1` ouvre
    * une vraie fenêtre — GPU, compositeur, rAF à la cadence de l'écran — là où
@@ -70,6 +77,7 @@ export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}
   // `banc:build` (dont le témoin NE DOIT PAS démarrer) tournait encore une
   // heure plus tard, invisible, jusqu'à ce qu'on le tue à la main.
   try {
+    if (init !== null) await contexte.addInitScript(init, initArg)
     await page.goto(base + query, { waitUntil: 'load' })
     await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
       null, { timeout: 20000 })

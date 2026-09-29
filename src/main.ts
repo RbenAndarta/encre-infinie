@@ -553,21 +553,39 @@ document.getElementById('app')!.appendChild(app.canvas)
   r.runners.contextChange.add({ contextChange: register })
 }
 
-// Textures unies par couleur (cache) : les meshes n'ont pas besoin de tint.
-const textureCache = new Map<string, Texture>()
-function textureFor(color: string): Texture {
-  let t = textureCache.get(color)
-  if (!t) {
-    const c = document.createElement('canvas')
-    c.width = 2
-    c.height = 2
-    const ctx = c.getContext('2d')!
-    ctx.fillStyle = color
-    ctx.fillRect(0, 0, 2, 2)
-    t = Texture.from(c)
-    textureCache.set(color, t)
+/**
+ * LA COULEUR D'UN MESH EST UNE TEINTE, PAS UNE TEXTURE (constat A30, cause).
+ *
+ * Chaque couleur distincte fabriquait un canvas 2×2 et sa `Texture.from`, en
+ * cache à vie. Or Chrome sur macOS adosse toute texture WebGL issue d'un CANVAS
+ * à une IOSurface, plafonnée à 16 384 par processus : un document peint (une
+ * couleur par trait — dynamique de couleur, peinture de l'atelier) en créait
+ * une par couleur à la cuisson des tuiles, et le contexte WebGL était PERDU à
+ * la 16 288ᵉ ; chaque restauration re-téléversait tout le cache et le reperdait
+ * (journal macOS « IOSurface creation failed … limit of 16384 », repro au banc
+ * `banc:peinture-dense`). Limite fixe de la plateforme, pas la puissance du Mac.
+ *
+ * Désormais tous les meshes de trait portent `Texture.WHITE` (une seule texture
+ * GPU, téléversée depuis des octets, pas d'IOSurface) et leur couleur dans
+ * `tint` : le pipe Mesh de Pixi multiplie la texture par la teinte × alpha du
+ * mesh, donc `blanc × couleur = couleur` — la même valeur qu'échantillonnait
+ * l'ancienne texture unie. Le nombre de textures ne dépend plus des couleurs.
+ *
+ * `#rrggbb` → `0xrrggbb` sans allocation (le ruban vif l'appelle à chaque
+ * changement de couleur). Illisible → noir, ce que rendait l'ancien canvas (un
+ * `fillStyle` refusé garde son noir par défaut) — et surtout pas une exception :
+ * le parseur de chaînes de Pixi, lui, LÈVE sur une couleur qu'il ne comprend pas.
+ */
+function teinteDe(color: string): number {
+  if (color.length !== 7 || color.charCodeAt(0) !== 35) return 0
+  let v = 0
+  for (let i = 1; i < 7; i++) {
+    const c = color.charCodeAt(i)
+    const h = c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1
+    if (h < 0) return 0
+    v = (v << 4) | h
   }
-  return t
+  return v
 }
 
 /**
@@ -621,10 +639,9 @@ let selTintMix: number =
   new URLSearchParams(location.search).get('teinte') === 'discret'
     ? SEL_TINT_MIX.discret
     : SEL_TINT_MIX.franc
-/** Mémo `mélange|encre → teinte`. Même forme que `textureCache`, et pour la
- * même raison : la teinte est demandée une fois par trait sélectionné, et le
- * chemin mesh en dérive ensuite une texture — deux caches alignés sur la même
- * clef. Le mélange entre dans la clef parce qu'il fait partie du RÉSULTAT :
+/** Mémo `mélange|encre → teinte` : la teinte est demandée une fois par trait
+ * sélectionné (le chemin mesh en fait ensuite sa `tint`, le champ sa couleur de
+ * sommet). Le mélange entre dans la clef parce qu'il fait partie du RÉSULTAT :
  * sans lui, bouger le curseur rendrait la valeur mémorisée pour l'ancien
  * (leçon n°51 — un mémo d'invariance énumère tous les écrivains de son sujet).
  * Il est QUANTIFIÉ au centième par `setSelTintMix`, donc au plus 61 valeurs. */
@@ -712,9 +729,8 @@ function repaintStroke(s: StrokeRec): void {
  * maximum dérivait d'un ulp au-dessus de 100 et le dernier seau devenait
  * inatteignable (un seuil affiché en % doit atteindre ses deux bouts — n°48).
  */
-/** Mémo `hex → rgb`. Même forme et même borne que `textureCache` : la
- * dynamique de couleur quantifie à 5 bits par canal, donc au plus 32 768
- * entrées quoi qu'il arrive (vague 5, T9). */
+/** Mémo `hex → rgb`. Borne : la dynamique de couleur quantifie à 5 bits par
+ * canal, donc au plus 32 768 entrées de SES couleurs (vague 5, T9). */
 const rgbCache = new Map<string, [number, number, number]>()
 function rgbDe(hex: string): [number, number, number] {
   const memo = rgbCache.get(hex)
@@ -1211,7 +1227,7 @@ function nombreDUrl(cle: string, defaut: number): number {
 const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
   tessellateStroke(s.points, { ...s.brush, detail, netCut: s.alpha >= 1 }),
 )
-const tiles = new TileField(app.renderer, index, strokes, textureFor, {
+const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
   alpha: (layerId) => stack.alphaOf(layerId),
 })
@@ -1241,7 +1257,8 @@ function poserMeshShader(m: Mesh, sh: Shader | null): void {
  * lui faisait perdre son grain jusqu'à la désélection (relevé par la garde —
  * leçon n°66, le piège des deux sites, pour la troisième fois de cette tranche).
  *
- * Sans grain, la ligne exécutée est EXACTEMENT celle d'avant la tranche.
+ * Sans grain, la couleur est la TEINTE sur la texture blanche partagée (A30 : plus aucune texture par
+ * couleur) ; avec le shader de grain, la teinte reste blanche et la couleur passe par `uEncre`.
  */
 function appliquerEncreMesh(mesh: MeshSimple, color: string, grain: number): void {
   const sh = meshShader(mesh)
@@ -1258,8 +1275,14 @@ function appliquerEncreMesh(mesh: MeshSimple, color: string, grain: number): voi
   //
   // Sans grain, `f = mix(1.0, g, 0.0) = 1.0` donc `mix(papier, encre, f) = encre`
   // À L'IDENTIQUE : la même couleur, par identité GLSL, sans branche neutre.
-  if (sh !== null) grainMeshEncre(sh, color, grain)
-  else mesh.texture = textureFor(color)
+  //
+  // La TEINTE est écrite dans les DEUX branches (A30) : le shader maison
+  // multiplie lui aussi par `uColor` (teinte × alpha du mesh, `grain.ts`), donc
+  // il la veut BLANCHE — sinon l'encre y serait appliquée deux fois.
+  if (sh !== null) {
+    grainMeshEncre(sh, color, grain)
+    mesh.tint = 0xffffff
+  } else mesh.tint = teinteDe(color)
 }
 
 /**
@@ -1314,7 +1337,9 @@ function meshFromGeo(
 ): MeshSimple {
   const grain = s === null ? 0 : (s.brush.grain ?? 0)
   const mesh = new MeshSimple({
-    texture: textureFor(color),
+    // Blanche et PARTAGÉE : la couleur est posée en teinte par
+    // `appliquerEncreMesh` ci-dessous (A30, cf. `teinteDe`).
+    texture: Texture.WHITE,
     vertices: geo.positions.slice(0, geo.vertexCount * 2),
     uvs: new Float32Array(geo.vertexCount * 2),
     indices: geo.indices.slice(0, geo.indexCount),
@@ -3378,7 +3403,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
 function unmountStroke(s: StrokeRec): void {
   if (!s.mesh) return
   s.mesh.removeFromParent()
-  // Ne JAMAIS destroy(true) : la texture de couleur est partagée entre traits.
+  // Ne JAMAIS destroy(true) : la texture (blanche) est partagée entre tous les traits.
   detruireMeshGrain(s.mesh)
   s.mesh = null
 }
@@ -5046,7 +5071,8 @@ const paletteApi = installPalette(
 // Mesh du trait en cours : coordonnées écran, transform identité — le chemin
 // pointeur→pixel le plus court possible.
 const liveMesh = new MeshSimple({
-  texture: textureFor(COULEURS[0]),
+  // Couleur en TEINTE (A30) : `appliquerEncreVive` la pose à chaque trait.
+  texture: Texture.WHITE,
   vertices: new Float32Array(6),
   uvs: new Float32Array(6),
   indices: new Uint32Array(3),
@@ -5087,8 +5113,10 @@ stack.attachLiveErase(liveEraseMesh)
  * en cours de trait). Écrite deux fois, elle aurait divergé au premier des deux,
  * et le symptôme aurait été un trait qui perd son grain quand sa couleur bouge.
  *
- * Sans grain, la ligne exécutée est EXACTEMENT celle d'avant la tranche : même
- * texture unie, même teinte blanche implicite.
+ * Sans grain, la couleur est la TEINTE du ruban sur sa texture blanche (A30,
+ * cf. `teinteDe`) — même valeur au pixel que l'ancienne texture unie. Un
+ * changement de couleur en cours de trait (Color Pressure) n'écrit donc qu'un
+ * nombre : aucune texture n'est plus créée par le tracé.
  */
 function appliquerEncreVive(color: string): void {
   const grain = liveBrush.grain ?? 0
@@ -5099,15 +5127,18 @@ function appliquerEncreVive(color: string): void {
     shaderGrainVif ??= grainMeshShader()
     grainMeshEncre(shaderGrainVif, color, grain)
     poserMeshShader(liveMesh, shaderGrainVif)
+    // BLANCHE sous le shader de grain : il porte la couleur en uniforme ET
+    // multiplie par la teinte du mesh — une teinte restée d'un trait lisse
+    // précédent teindrait l'encre deux fois.
+    liveMesh.tint = 0xffffff
   } else {
     // RETOUR au pipe STANDARD, et c'est la ligne qui garde le neutre : sans
     // elle, une brosse lisse choisie après une brosse grainée garderait le
     // shader de la précédente. `shader = null` est la bascule que lit
     // `GlMeshAdaptor.execute` (« pas de shader → celui du pipe »).
     poserMeshShader(liveMesh, null)
-    liveMesh.texture = textureFor(color)
+    liveMesh.tint = teinteDe(color)
   }
-  liveMesh.tint = 0xffffff
 }
 
 /**
@@ -5183,9 +5214,13 @@ function synchroniserReplique(rep: Mesh, src: MeshSimple): void {
   // géométrie commune), donc le comportement est inchangé au pixel.
   const sh = meshShader(src)
   if (meshShader(rep) !== sh) poserMeshShader(rep, sh)
-  // La texture change EN COURS de trait quand Color Pressure pilote (T9) : elle
-  // se relit donc à chaque frame, pas seulement au posé.
+  // La texture suit la SOURCE du geste (blanche pour l'encre, transparente pour
+  // la gomme — une réserve pour les deux rubans).
   rep.texture = src.texture
+  // LA COULEUR EST LA TEINTE (A30) : elle change EN COURS de trait quand Color
+  // Pressure pilote (T9), donc elle se relit à chaque frame, pas seulement au
+  // posé. Sans cette ligne, les répliques resteraient blanches.
+  if (rep.tint !== src.tint) rep.tint = src.tint
   const f = src.filters?.[0] ?? null
   if ((rep.filters?.[0] ?? null) !== f) rep.filters = f === null ? [] : [f]
   // L'OPACITÉ AUSSI (N29b, seconde garde) : sous Alpha Lock elle est portée par
@@ -6415,11 +6450,10 @@ function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: numbe
  * frame quand la brosse a armé Color Pressure — jamais depuis un `pointermove`,
  * et jamais du tout au neutre.
  *
- * Le remplacement de texture est conditionné à un changement de la couleur
- * QUANTIFIÉE : la moyenne de pression bouge à chaque point, mais la grille de
- * 32 niveaux ne la suit que par paliers, si bien qu'un geste entier n'appelle
- * `textureFor` qu'une poignée de fois. Un défaut de cache coûte 0,2 ms au pire
- * (mesure de la tranche) ; une frame en paie zéro ou un.
+ * La repeinte est conditionnée à un changement de la couleur QUANTIFIÉE : la
+ * moyenne de pression bouge à chaque point, mais la grille de 32 niveaux ne la
+ * suit que par paliers. Une repeinte n'écrit plus qu'une TEINTE (A30) — plus
+ * aucune texture créée en cours de trait.
  */
 function majCouleurVive(): void {
   const c = couleurDeTrait(
@@ -14131,7 +14165,7 @@ function endPreviewSplit(s: StrokeRec): void {
 
 function destroyPreviewHost(host: Container): void {
   host.removeFromParent()
-  // jamais destroy(true) : la texture de couleur est partagée (leçon n°6) —
+  // jamais destroy(true) : la texture (blanche) est partagée (leçon n°6) —
   // les meshes se détruisent un à un, le conteneur n'en porte aucune.
   for (const m of host.removeChildren()) detruireMeshGrain(m as MeshSimple)
   host.destroy()
@@ -27350,7 +27384,7 @@ app.ticker.add(
    * `neutre.identique` + `neutre.tiragesConsommes === 0` (le neutre rend la
    * primaire au bit et ne touche pas l'aléa — `saboter=1` doit faire tomber les
    * deux) ; `parCanal.*.bouge` (aucun curseur mort) ; `borne.sousPlafond` avec
-   * `horsGrille === 0` (la grille de 5 bits/canal borne `textureCache` à 32 768
+   * `horsGrille === 0` (la grille de 5 bits/canal borne les couleurs tirées à 32 768
    * entrées — `saboter=2` retire la quantification et doit faire exploser le
    * compte) ; `deterministe` (même graine, même suite).
    */

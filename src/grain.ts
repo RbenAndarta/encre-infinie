@@ -185,8 +185,10 @@ function bruitBrut(): Uint8Array {
  * forcées au centre de la texture ne changeaient rien, ce qui a écarté les UV
  * et désigné la source).
  *
- * `textureFor` de `main.ts` fabrique ses couleurs unies par canvas depuis
- * toujours, et ce chemin-là est éprouvé dans les trois pipes. On l'emprunte.
+ * `textureFor` de `main.ts` fabriquait ses couleurs unies par canvas, et ce
+ * chemin-là était éprouvé dans les trois pipes. On l'emprunte — pour UNE
+ * texture ici, pas une par couleur (c'est ce « une par couleur » qui a épuisé
+ * les IOSurfaces de Chrome sur macOS, constat A30).
  */
 function texturiser(alpha: (n: number) => number, label: string): Texture {
   const src = bruitBrut()

@@ -31,6 +31,7 @@
     "banc:reference": "node bancs/banc-reference-composite.mjs",
     "banc:tap": "node bancs/banc-tap-effile.mjs",
     "banc:contexte": "node bancs/banc-contexte-perdu.mjs",
+    "banc:peinture-dense": "node bancs/banc-peinture-dense.mjs",
     "banc:gestes": "node bancs/banc-gestes-interrompus.mjs",
     "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs",
     "banc:plans-coupe": "node bancs/banc-plans-coupe.mjs",
