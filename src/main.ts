@@ -6800,6 +6800,22 @@ let ecritureRefuseeMotif: string | null = null
  * fois (transitoire puis fatal), un garde explicite est nécessaire — sinon un
  * clic sur « Exporter » lancerait deux exports. */
 let secoursCables = false
+/**
+ * LA PERTE DE L'AFFICHAGE (constat A30) — une LIGNE de plus dans le même
+ * bandeau, pas un troisième niveau : elle ne dit rien de l'enregistrement,
+ * elle s'AJOUTE au fatal ou au transitoire sans les écraser ni être écrasée
+ * (c'est `rendreBandeau` qui compose les deux lignes).
+ *
+ * `null` = contexte WebGL sain. Sinon, le sort de l'écriture lancée à la perte :
+ * `'en vol'` tant que sa transaction n'a pas répondu, `'ecrit'` quand le disque
+ * a tout, `'echec'` quand rien n'a pu partir ou que la base l'a refusé.
+ */
+let affichagePerdu: null | 'en vol' | 'ecrit' | 'echec' = null
+/** La transaction dont `'en vol'` attend la réponse (garde A30) : sur des pertes
+ * répétées, celle d'une perte précédente ne doit pas répondre à sa place. */
+let txPerte: IDBTransaction | null = null
+/** Le texte d'ENREGISTREMENT affiché (fatal ou transitoire), `''` = aucun. */
+let ligneEnregistrement = ''
 
 /** Les deux éléments du bandeau, ou `null` s'il manque du DOM. */
 function bandeauSauvegarde(): { el: HTMLElement; txt: HTMLElement } | null {
@@ -6808,13 +6824,30 @@ function bandeauSauvegarde(): { el: HTMLElement; txt: HTMLElement } | null {
   return el === null || txt === null ? null : { el, txt }
 }
 
+/** La ligne d'enregistrement (fatal ou transitoire). */
+function montrerBandeau(texte: string): void {
+  ligneEnregistrement = texte
+  rendreBandeau()
+}
+
 /** DÉVOILER PUIS ÉCRIRE, jamais l'inverse. Un `role="alert"` masqué est absent
  * de l'arbre d'accessibilité : plusieurs lecteurs d'écran n'annoncent pas une
  * région vivante qui apparaît avec son texte DÉJÀ en place. On expose la
- * région, puis on y insère le contenu — c'est l'insertion qui déclenche. */
-function montrerBandeau(texte: string): void {
+ * région, puis on y insère le contenu — c'est l'insertion qui déclenche.
+ *
+ * Deux lignes (A30) — la perte de l'affichage, puis l'enregistrement — et le
+ * bandeau ne se masque que quand les DEUX sont vides. */
+function rendreBandeau(): void {
   const b = bandeauSauvegarde()
   if (b === null) return
+  const affichage = affichagePerdu === null ? '' : texteAffichagePerdu(ligneEnregistrement !== '')
+  const texte = affichage === '' ? ligneEnregistrement : ligneEnregistrement === '' ? affichage : `${affichage} ${ligneEnregistrement}`
+  if (texte === '') {
+    b.el.hidden = true
+    b.txt.textContent = ''
+    document.body.classList.remove('sans-sauvegarde')
+    return
+  }
   b.el.hidden = false
   b.txt.textContent = texte
   // Le toast partage ce couloir : il descend tant que le bandeau est là.
@@ -6829,6 +6862,22 @@ function montrerBandeau(texte: string): void {
   document.getElementById('sans-sauvegarde-recharger')?.addEventListener('click', () => {
     location.reload()
   })
+}
+
+/**
+ * La ligne de la perte (A30). Elle ne dit « enregistré » que sur PREUVE — la
+ * transaction de `ecrireMaintenant` terminée, ou rien en attente — et se tait
+ * sur le sort du dessin quand une ligne d'enregistrement la suit : c'est alors
+ * celle-ci qui le dit, et deux phrases sur le même sujet finiraient par se
+ * contredire.
+ */
+function texteAffichagePerdu(alerte: boolean): string {
+  const tete = "L'affichage graphique a été perdu"
+  if (alerte) return `${tete}.`
+  if (!persist.enabled) return `${tete} — l'enregistrement est coupé sur cette page : exporte ton dessin avant de recharger.`
+  if (affichagePerdu === 'en vol') return `${tete} — enregistrement de ton dessin en cours…`
+  if (affichagePerdu === 'echec') return `${tete} — l'enregistrement n'a pas pu se faire : exporte ton dessin avant de recharger.`
+  return `${tete} — ton dessin est enregistré.`
 }
 
 /**
@@ -6902,11 +6951,9 @@ function passerEnLectureSeule(motif: string): void {
  */
 function leverSuspensionPreservation(): void {
   sauvegardeSuspendue = null
-  const b = bandeauSauvegarde()
-  if (b === null) return
-  b.el.hidden = true
-  b.txt.textContent = ''
-  document.body.classList.remove('sans-sauvegarde')
+  // La ligne d'enregistrement seule : une perte d'affichage (A30) garde la sienne.
+  ligneEnregistrement = ''
+  rendreBandeau()
 }
 
 /**
@@ -6942,12 +6989,8 @@ function leverSuspensionPanne(): void {
   const motif = sauvegardeSuspendue
   sauvegardeSuspendue = null
   ecritureRefuseeMotif = null
-  const b = bandeauSauvegarde()
-  if (b !== null) {
-    b.el.hidden = true
-    b.txt.textContent = ''
-    document.body.classList.remove('sans-sauvegarde')
-  }
+  ligneEnregistrement = ''
+  rendreBandeau()
   console.log(`[encre] enregistrement REPRIS (incident précédent : ${motif})`)
   // La perte de la BASCULE (seconde garde 11A-1) : c'est la même opération qui
   // l'annonce et la lève — un fatal effacé en quelques dizaines de ms n'est pas
@@ -6970,11 +7013,10 @@ function leverSuspensionPanne(): void {
 function ecritureReprise(): void {
   if (sauvegardeSuspendue !== null || ecritureRefuseeMotif === null) return
   ecritureRefuseeMotif = null
-  const b = bandeauSauvegarde()
-  if (b === null) return
-  b.el.hidden = true
-  b.txt.textContent = ''
-  document.body.classList.remove('sans-sauvegarde')
+  // Le lot refusé est repassé : la ligne de la perte (A30) peut dire « enregistré ».
+  if (affichagePerdu === 'echec') affichagePerdu = 'ecrit'
+  ligneEnregistrement = ''
+  rendreBandeau()
 }
 
 // Toast transitoire (messages d'usage : calque masqué…) — DOM, hors chemin chaud.
@@ -19953,6 +19995,69 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') persist.ecrireMaintenant()
 })
 window.addEventListener('pagehide', () => persist.ecrireMaintenant())
+/**
+ * LA PERTE DU CONTEXTE WebGL (constat A30, atelier du 29/09 : 24 258 traits,
+ * 19 calques, GPU réel d'un Air 8 Go). Le canvas devient BLANC — on voit le fond
+ * de page — et rien ne le disait : page blanche muette, alors qu'un
+ * rechargement rend tout. On écrit le document tout de suite (la page peut ne
+ * jamais revenir) et on le dit, avec la sortie « Recharger » du bandeau.
+ *
+ * `preventDefault` : Pixi le fait déjà (`GlContextSystem.handleContextLost`),
+ * redit ici parce que c'est LUI qui autorise le navigateur à rendre le
+ * contexte, et que tout le chemin de restauration ci-dessous en dépend.
+ */
+app.canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault()
+  const tx = persist.enabled ? persist.ecrireMaintenant() : false
+  txPerte = tx === null || tx === false ? null : tx
+  if (tx === null) affichagePerdu = 'ecrit'
+  else if (tx === false) affichagePerdu = 'echec'
+  else {
+    affichagePerdu = 'en vol'
+    // `addEventListener`, jamais `tx.on…` : `flush` écoute la même transaction
+    // pour sa reprise. Le garde `'en vol'` : une restauration survenue entre-temps
+    // a remis la ligne à `null`, la transaction ne doit pas la ressusciter. Le
+    // garde `txPerte` : après perte → restauration → perte, la transaction de la
+    // PREMIÈRE perte répondrait pour la seconde (Pixi restaure au `setTimeout 0`
+    // sous `forceContextLoss`, une rafale de plantages GPU fait pareil).
+    const repondre = (etat: 'ecrit' | 'echec') => () => {
+      if (txPerte !== tx || affichagePerdu !== 'en vol') return
+      affichagePerdu = etat
+      rendreBandeau()
+    }
+    tx.addEventListener('complete', repondre('ecrit'))
+    tx.addEventListener('abort', repondre('echec'))
+    tx.addEventListener('error', repondre('echec'))
+  }
+  console.warn('[encre] contexte WebGL PERDU — affichage blanc, document écrit sur le disque si possible')
+  rendreBandeau()
+})
+/**
+ * LA RESTAURATION — tranchée au banc (`banc:contexte`), pas sur espoir. Pixi
+ * remet tout à zéro sur le runner `contextChange` (tampons, textures, programmes,
+ * cibles) et re-téléverse ce qui a une SOURCE : direct, composite et legacy
+ * reviennent seuls, au pixel près. Mais il recrée VIERGES les textures de rendu,
+ * et deux rasters de l'app y sont mémorisés comme encore valides : les tuiles du
+ * champ lointain (écran vide À VIE après restauration, mesuré) et la couverture
+ * du masque d'effets. On les fait tomber ; le reste suit la frame suivante.
+ * Cet écouteur passe APRÈS celui de Pixi (enregistré à `app.init`).
+ */
+app.canvas.addEventListener('webglcontextrestored', () => {
+  tiles.clear()
+  stack.contexteRestaure()
+  camera.dirty = true
+  // Les invalidations TOUJOURS (une perte pendant `await app.init`, avant notre
+  // écouteur, n'a été vue que de Pixi) ; le toast et le bandeau seulement si la
+  // perte a été annoncée — sinon « rétabli » mentirait, et réécrire le texte
+  // d'un bandeau fatal le ferait réannoncer par les lecteurs d'écran.
+  const etaitPerdu = affichagePerdu !== null
+  affichagePerdu = null
+  txPerte = null
+  console.warn('[encre] contexte WebGL RESTAURÉ — rasters mémorisés invalidés')
+  if (!etaitPerdu) return
+  rendreBandeau()
+  toast('Affichage graphique rétabli')
+})
 {
   const params = new URLSearchParams(location.search)
   const param = params.get('seed')
@@ -22040,6 +22145,10 @@ app.ticker.add(() => {
     // ci-dessus), seul le drapeau de geste manquait — le readback tombait donc
     // en plein milieu des `pointermove` de la lame, à chaque coup.
     !(drawing || erasing || lassoActive || cutActive || movingSel || nudgeActive) &&
+    // Contexte GL PERDU (A30) : l'extraction rend du VIDE, que la vignette
+    // afficherait et déclarerait à jour — mesuré au banc, 838 px → 0, et vide
+    // encore après restauration. Le calque reste sale, capturé au retour.
+    affichagePerdu === null &&
     camera.zoom === camera.tzoom &&
     camera.x === camera.tx &&
     camera.y === camera.ty

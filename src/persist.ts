@@ -326,6 +326,13 @@ export class Persistence {
    * c'est lui qui borne l'attente, voir `ATTENTE_MAX_MS` et `schedule`.
    */
   private premiereMarque = 0
+  /**
+   * LA DERNIÈRE TRANSACTION DE `flush` PAS ENCORE RÉPONDUE (garde A30) — `null`
+   * dès son `complete` ou son `abort`. `flush` vide les files SYNCHRONEMENT, avant
+   * que le disque n'ait rien confirmé : « rien à écrire » ne vaut donc pas
+   * « écrit » tant qu'elle vole, et `ecrireMaintenant` la rend à sa place.
+   */
+  private txEnVol: IDBTransaction | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
   /** Base OUVERTE (T4). Lue par la Galerie pour refuser de supprimer le
@@ -1101,15 +1108,24 @@ export class Persistence {
    * `pagehide` appellent ceci. Ni promesse ni annonce : la page s'en va peut-être,
    * et une panne déjà constatée a son propre bandeau. `commit()` demande au
    * navigateur de ne pas attendre la fin de la tâche pour valider la transaction.
+   *
+   * Rend la transaction lancée — ou, sans rien de neuf à écrire, celle de
+   * `flush` qui vole encore (`txEnVol`) —, `null` s'il n'y a RIEN à écrire ni
+   * en vol, `false` si des écritures attendent sans avoir pu partir (écriture
+   * coupée, base fermée, transaction refusée). La perte de l'affichage (A30)
+   * annonce le sort du dessin sur ce retour : un `null` unique confondait « rien
+   * à écrire », « pas encore gravé » et « plus de base », et aurait fait dire
+   * « enregistré » à tort. Les transactions `readwrite` de même portée sont
+   * sérialisées : une neuve ne répond qu'après celle qui volait.
    */
-  ecrireMaintenant(): void {
-    if (!this.enabled || this.db === null) return
+  ecrireMaintenant(): IDBTransaction | null | false {
+    if (!this.enabled || this.db === null) return this.rienAEcrire() ? this.txEnVol : false
     if (this.timer !== null) {
       clearTimeout(this.timer)
       this.timer = null
     }
     this.premiereMarque = 0
-    this.flush(true)
+    return this.flush(true) ?? (this.rienAEcrire() ? this.txEnVol : false)
   }
 
   /**
@@ -1242,6 +1258,14 @@ export class Persistence {
       this.echecSignale = false
       this.onReprise?.()
     })
+    // `abort` suit toujours `error` (aucun `preventDefault` ici) : deux sorties
+    // suffisent. Le garde d'identité : une transaction plus récente a pris la place.
+    this.txEnVol = tx
+    const repondu = () => {
+      if (this.txEnVol === tx) this.txEnVol = null
+    }
+    tx.addEventListener('complete', repondu)
+    tx.addEventListener('abort', repondu)
     if (this.cameraDirty) {
       tx.objectStore('meta').put(this.cameraDirty, 'camera')
       this.cameraDirty = null

@@ -1148,6 +1148,18 @@ export class LayerStack {
     this.masqueVersion++
   }
 
+  /**
+   * CONTEXTE GL RESTAURÉ (A30). Pixi re-téléverse tout ce qui a une source
+   * (tampons, images, canvas) mais recrée VIERGES les textures de rendu — or la
+   * couverture du masque (`MasqueArdoise`) y est mémorisée, et son mémo la dit
+   * encore valide. Mesuré au banc : l'effet masqué disparaissait jusqu'au
+   * premier pixel de caméra (418 px d'encre floutés avant, 1 345 nets après).
+   * Tout raster mémorisé par la pile doit tomber ici.
+   */
+  contexteRestaure(): void {
+    this.masqueVersion++
+  }
+
   /** SIGNATURE du masque — pour que la fusion voie ce que `fxSignature` ne voit
    * pas : deux calques aux mêmes effets mais aux masques DIFFÉRENTS ne
    * fusionnent pas sans mentir (le visuel n'est pas préservable). */
