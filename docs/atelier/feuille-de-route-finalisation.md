@@ -15,10 +15,11 @@ La V1 est terminée quand TOUS ces critères sont vrais (chacun prouvé par un b
 1. **Aucun bug ressenti ouvert** : P0 entièrement coché ; `constats.md` sans BLOQUANT ni MAJEUR ouvert.
 2. **Le trait** : encre sous la pointe dès la 1re image, jamais d'encre fantôme, fins de trait et courbes sans
    saccade (bancs A28, ruban vif, A37, A38 verts) ; 60 i/s en dessinant sur le MacBook Air 8 Go avec 20 calques.
-3. **La puissance de Procreate en vectoriel** : bibliothèque de brosses vivante (familles, créer, dupliquer,
-   importer), bord doux et opacité à la pression selon la brosse, doigt, pot de peinture, calque-image pour calquer,
-   presse-papiers, texte plein, masque de calque — et chaque ligne P0/P1 du comparatif et du relevé soit faite, soit
-   renvoyée en V2 avec son motif écrit.
+3. **La puissance de Procreate en vectoriel, TOUT sauf l'Animation et la 3D** : bibliothèque de brosses vivante
+   (familles, créer, dupliquer, importer `.brush`), bord doux, opacité et flow à la pression selon la brosse, grain,
+   doigt, Wet Mix, pot de peinture (geste Procreate), outil dégradé, calque-image pour calquer, presse-papiers, texte
+   plein, masque de calque, Warp, Liquify, Clone — chaque fonction du relevé exhaustif des 113 pages faite (ou
+   impossible sur le web, avec son équivalent écrit).
 4. **L'interface de Procreate** : chaque page refaite selon `docs/ui-procreate/`, captures avant/après.
 5. **La robustesse** : 30 minutes de peinture dense sans perte de contexte ; export `.encre` d'un gros document
    réussi hors pilotage ; aucune perte de données (bancs de sûreté verts).
