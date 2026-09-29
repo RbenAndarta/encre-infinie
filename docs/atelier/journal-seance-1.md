@@ -155,3 +155,61 @@
 - Registre UI/UX : `ux.md` (5 points modèles, 14 incohérences, 6 principes, 3 questions de ressenti).
 - **A35** : Chrome s'est FERMÉ seul pendant l'export `.encre` du document de ~24 500 traits (Reda :
   « un plantage, je n'y ai pas touché »). Rejoué en headless (voir bilan).
+
+## Point 8 — 22:19 → 22:55 : A30 committé, A28 refusé par la garde, un phare à ×2·10⁹, le pilote à vitesse de main
+
+- **A28** (le tap invisible), premier jet : sous une longueur utile φ < ½, la pointe de fin remonte vers le
+  disque ; banc:tap 31/27 sur HEAD → 58/0, neutre au bit sur les traits longs. **Refusé par la garde** : pendant
+  le TRACÉ, φ vaut 0 tant que le trait a ≤ 3 points lissés — la tête s'affiche pleine puis perd ~50 % au 4ᵉ point,
+  une pulsation au début de CHAQUE trait sur 11 brosses (c'est la « pulsation de 2-3 frames » que j'avais vue au
+  ressenti sans la juger grave). Diff gardé (`a28-premier-jet.patch`), banc rouge gardé ; la vraie réparation est
+  dans l'échantillonnage de perfect-freehand (piste de la garde dans `constats.md`), avec un banc du ruban vif.
+- **A30** (perte du contexte WebGL) : bandeau honnête + écriture immédiate + « Recharger » ; à la restauration,
+  tuiles et masque d'effets invalidés (sinon écran vide À VIE, mesuré). Garde : aucun bloquant, deux retouches
+  faites avant le commit — « enregistré » n'est dit que sur la réponse de la transaction qui VOLAIT déjà
+  (`txEnVol`), jamais sur celle d'une perte précédente (`txPerte`) ; une restauration sans perte annoncée
+  invalide sans toast. banc:contexte 13/17 → 30/0 (5 contre-preuves) ; ecriture-refusee 19/0, surete 6/0,
+  pannes 43/0. **Commit c50a22a.** Non couvert pendant une perte (noté) : pipette/loupe, export PNG, captures de
+  l'API, cache `coteMax` ; et le bandeau pousse vers « Exporter », chemin de A35.
+- **A35 requalifié** grâce au rapport de Reda : le processus PRINCIPAL de Chrome (`CrBrowserMain`) est tombé en
+  SIGSEGV, avec un fil en faute dans CoreText — une page ne peut pas faire ça ; Chrome 154 piloté par
+  Playwright, après 70 min de rendu lourd. À rejouer dans un Chrome non piloté avant d'y voir un bug de l'app.
+- Leçons 164 à 168 au registre (build jamais démarré, accumulateur opaque, tap, perte de contexte, harnais).
+- **Reda : « est-ce que je peux voir ce que tu fais »** → poste relancé en VISIBLE sur la toile de la séance
+  (rechargée en ~1 min, trou A32 toujours là en vue d'ensemble). Visite des repères (la pièce à ×38), puis
+  plongée à la molette au cœur de l'étoile de la signature : **×2 161 014 325** (2·10⁹, log2 = 31), papier crème
+  de la page. Peint à la main, en direct : « Profond 4 · Nuit » (glacis de ciel et de mer au Pinceau souple),
+  « Profond 4 · Phare » (falaise au Pinceau, phare à la Plume, rayures rouges, lanterne), la lune en spirale,
+  « Profond 4 · Faisceau » en Addition (faisceau en glacis qui s'évase, halo), étoiles en croix (pas de taps :
+  A28), reflets sur l'eau. **1re prise ratée et annulée** : des glacis translucides qui se chevauchent font des
+  STRIES (chaque trait est composé seul) ; 2e prise en bandes OPAQUES qui se recouvrent → dégradé de nuit propre,
+  transparence par l'opacité du calque, glacis réservés à la lumière (calque en Addition). Halos en anneaux
+  concentriques (le Pinceau souple a des bords francs : M1). Repère « Le phare (×2·10⁹) ». Captures 21-22.
+- **Reda : « pourquoi tes traits sont lents ? »** — mesuré dans le journal des gestes : le pilote attendait
+  l'accusé de CHAQUE point, et Chrome n'en traite qu'un par image → 16,6 ms par point (exactement, dès 19:30 sur
+  toile vide) ; mes traits denses (un point / 2-3 px, contre A28) faisaient 400-600 points = 7-10 s. L'app, elle,
+  suivait (~60 i/s à ×2·10⁹) ; ses vrais ralentissements sont ailleurs : 30-50 ms/point entre 20:00 et 21:00 sur
+  la peinture lourde, pics de 180-400 ms pendant les recuissons (A31). **Pilote corrigé** (`rafale` dans
+  `poste.mjs`, par défaut dans `main()`) : les points partent à leur cadence sans attendre leur accusé, Chrome
+  les regroupe par image comme un stylet. Mesuré sur le même geste : 240 points, **240 reçus** dans les deux
+  modes (le chemin des événements coalescés de l'app ne perd rien) ; 4 904 ms point par point → 1 183 ms en
+  rafale (dt 4) → 622 ms (dt 2, 772 px/s). Capture 23.
+
+### Bilan de la séance 1
+
+- **Ce qui tient, en vrai** : peindre à la pression et en glacis sur 20+ calques, le zoom profond jusqu'à
+  ×183 839 (peinture, gomme, repères, texte), lasso → calque → transformation, Alpha Lock, modes de fusion,
+  symétrie, pipette, Galerie, rejeu vidéo. Les toasts qui disent « comment défaire » sont le meilleur de l'UX.
+- **Corrigés ce soir** (4) : A20 build de production, harnais orphelin, A22 référence, A30 perte de contexte.
+  A28 (tap) : premier jet refusé par la garde, à refaire proprement.
+- **Ouverts, par priorité proposée** : (0) A28 à refaire (échantillonnage + banc du ruban vif) ; (1) la CHARGE d'une vraie peinture — A31 recuissons de 15 s à 1 min 30,
+  A32 trou d'un calque masqué en vue dense (étape 2 élargie, banc « peinture dense » à créer à partir du
+  générateur de l'atelier) ; (2) A34 le flou réglé en zoom profond (unités monde lues comme des pixels) ;
+  (3) A35 à rejouer hors automatisation ; (4) le lot UX (A21, A23-A27, A33, U10-U14).
+- **Propositions à arbitrer par Reda** : P1 le vol entre repères à la Google Earth ; P2 le rejeu où le trait se
+  trace ; P4 bis l'image basse résolution au retour d'une plongée — le plan gèle les nouveaux outils avant les
+  testeurs, à lui de dire si elles passent devant.
+- **Ce que je change pour la séance 2** : poste VISIBLE d'office (Reda veut voir) ; gestes en RAFALE à vitesse
+  de main (1 000-2 000 px/s) ; aplats opaques + opacité de calque, glacis pour la lumière seulement ; capture
+  vidéo continue dès le début ; une plongée profonde par heure ; un geste d'artiste AVANT chaque appel d'API ;
+  le build de l'atelier REFAIT (celui de 4180 date de 21:14 : il n'a pas A30).

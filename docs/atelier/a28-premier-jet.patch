@@ -1,0 +1,88 @@
+diff --git a/src/tessellate.ts b/src/tessellate.ts
+index 0c9222b..5cf391e 100644
+--- a/src/tessellate.ts
++++ b/src/tessellate.ts
+@@ -1583,6 +1583,73 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions,
+       }
+     }
+   }
++  /**
++   * UN TRAIT QUE SES POINTS NE PORTENT PAS (constat A28 de l'atelier : vingt-sept
++   * touches tapotées au Pinceau souple, aucune visible).
++   *
++   * La rampe pince les DEUX bouts à zéro quelle que soit la longueur du fuseau
++   * (cf. « LE FONDU PORTE SUR LA PROFONDEUR » ci-dessus), et elle ne s'évalue
++   * qu'AUX POINTS. Or `getStrokePoints` saute tout point tant que la longueur
++   * parcourue n'atteint pas `size`, sauf le dernier : un geste plus court que la
++   * brosse n'a que deux points, ses deux bouts. Et un point SEUL (un tap) en
++   * reçoit un second, fabriqué à ~0,8 px en diagonale — d'où `total > 0` et deux
++   * fuseaux actifs. Deux bouts pincés, rien entre eux : un cheveu là où le corps
++   * vaut 45 px (mesuré, Pinceau souple 30 px, pression 0,8 : tap → 0,8 × 0,8 px ;
++   * 120 px en 3 points → 92,8 × 0,1 px). La forme CONTINUE a pourtant son corps :
++   * plafonnés à 40 %, les fuseaux laissent un plat au milieu. C'est
++   * l'échantillonnage qui le perd, pas le modèle.
++   *
++   * `phi` = le plus fort multiplicateur de fuseau qui ATTEINT la ligne centrale.
++   * Pas celui des points : sur un tracé droit, `smoothCenterline` ne garde que
++   * le premier point, le MILIEU de chaque paire de points intérieurs voisins, et
++   * le dernier — à trois points, une seule quadratique du premier au dernier, et
++   * le point du milieu, plein, n'atteint aucun sous-point (mesuré : 120 px en 3
++   * points restait à 0,1 px avec un `phi` lu sur les points). Une courbe ajoute
++   * des échantillons, jamais n'en retire : ce `phi` est une borne BASSE, donc on
++   * ne manque aucun effondrement. Sous ½, le fuseau de FIN perd de sa profondeur
++   * (le levier de la fermeture : le plancher remonte, la longueur ne bouge pas)
++   * jusqu'à s'effacer à `phi = 0` — un tap devient le disque du corps, posé sur
++   * son dernier point.
++   *
++   * POURQUOI LA FIN SEULE. Le dernier point porte toujours la rampe de départ
++   * pleine (`tStart ≤ 0,4·total < total`) : lever SA fin suffit à rendre un
++   * corps. Et c'est le bout qui bouge : sur le ruban VIF, la fin est sous la
++   * pointe et se refait à chaque frame, alors que le départ, déjà dessiné, garde
++   * sa rampe tout le geste. Lever aussi le départ montrerait une goutte ronde qui
++   * se pince d'un coup, `size` px derrière la main, quand le trait passe à trois
++   * points.
++   *
++   * ⚠️ NEUTRE AU BIT dès que `phi ≥ ½` — tout trait dont un point échappe aux
++   * deux fuseaux, donc tout trait dense plus long que ses fuseaux : `pointeFin`
++   * garde les bits de `pointe`, et la boucle sort au premier échantillon qui
++   * franchit ½ (le premier milieu, au 3e point d'un trait ordinaire). Trois
++   * scalaires, aucune allocation. Une brosse à UN seul fuseau n'est pas
++   * concernée : l'autre bout garde son corps.
++   */
++  let pointeFin = pointe
++  if (tStart > 0 && tEnd > 0) {
++    let phi = 0
++    let prec = 0
++    for (let i = 0; i < n && phi < 0.5; i++) {
++      const parcouru = pts[i]!.runningLength - arc0
++      let mult = 1
++      if (parcouru < tStart) {
++        const t = parcouru / tStart
++        mult = t * (2 - t)
++      }
++      const rem = total - parcouru
++      if (rem < tEnd) {
++        const t = rem / tEnd
++        mult *= t * (2 - t)
++      }
++      // Les deux bouts sont gardés tels quels ; entre eux, seuls les milieux
++      // des paires intérieures (1, 2) … (n − 3, n − 2) atteignent la ligne.
++      const garde = i === 0 || i === n - 1 ? mult : i >= 2 && i <= n - 2 ? (prec + mult) / 2 : 0
++      if (garde > phi) phi = garde
++      prec = mult
++    }
++    if (phi < 0.5) pointeFin = pointe + (1 - pointe) * (1 - 2 * phi)
++  }
+   let simPressure = SIM_PRESSURE_START
+   for (let i = 0; i < n; i++) {
+     const p = pts[i]!
+@@ -1614,7 +1681,8 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions,
+       const rem = total - parcouru
+       if (rem < tEnd) {
+         const t = rem / tEnd
+-        r *= pointe + (1 - pointe) * t * (2 - t)
++        // `pointeFin` : `pointe` AU BIT hors du cas sous-échantillonné (A28).
++        r *= pointeFin + (1 - pointeFin) * t * (2 - t)
+       }
+     }
+     // Thickness Lock appliqué EN FIN de calcul, pas via `size` : voir le

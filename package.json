@@ -29,6 +29,7 @@
     "banc:visee-calques": "node bancs/banc-visee-calques.mjs",
     "banc:alpha-lock": "node bancs/banc-alpha-lock-glisse.mjs",
     "banc:reference": "node bancs/banc-reference-composite.mjs",
+    "banc:tap": "node bancs/banc-tap-effile.mjs",
     "banc:contexte": "node bancs/banc-contexte-perdu.mjs",
     "banc:gestes": "node bancs/banc-gestes-interrompus.mjs",
     "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs",

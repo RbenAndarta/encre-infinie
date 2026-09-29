@@ -67,11 +67,14 @@ Journal : `docs/atelier/journal-seance-1.md` ; constats A20-A35 : `docs/atelier/
 (`atelier-seance-1.mp4`, `atelier-seance-1-trait-en-mouvement.mp4`), document `atelier-seance-1.encre`,
 captures + index : `.atelier/seance-1/index.html` (hors dépôt). Établi : `bancs/atelier/poste.mjs`.
 - **Corrigés et committés** : A20 le build de PRODUCTION ne démarrait pas (83d0171) ; harnais qui laissait des
-  Chrome orphelins (0779192) ; A22 référence invisible dès 2 calques (c28b9a8).
-- **Bloquants ouverts, par priorité proposée** : (1) **A35** le bouton « Exporter .encre » fait planter
-  l'onglet sur un document de ~24 600 traits (2/2 ; l'API exporte, elle) ; (2) **A30** perte de contexte
-  WebGL = page blanche muette (correctif en cours, non committé) ; (3) **A28** un tap / une touche courte
-  avec une brosse effilée ne laisse rien (correctif en cours, non committé).
+  Chrome orphelins (0779192) ; A22 référence invisible dès 2 calques (c28b9a8) ; A30 perte de contexte WebGL =
+  page blanche muette (c50a22a).
+- **Bloquants ouverts, par priorité proposée** : (1) **A28** un tap / une touche courte avec une brosse effilée
+  ne laisse rien — premier jet REFUSÉ par la garde (il fait pulser le début de chaque trait pendant le tracé,
+  11 brosses sur 16) ; diff gardé dans `docs/atelier/a28-premier-jet.patch`, banc rouge `banc:tap`, piste de la
+  garde dans `constats.md` (corriger l'échantillonnage de perfect-freehand, banc du ruban vif) ; (2) **A35** Chrome s'est fermé
+  pendant l'export .encre d'un gros document (2/2 sous Playwright) — le rapport de plantage de Reda montre un
+  plantage NATIF du processus principal de Chrome (probablement hors app) : à rejouer dans un Chrome non piloté.
 - **Charge (étape 2 élargie)** : A31 une vraie peinture (~21 000 gros traits) → recuissons de 15 s à 1 min 30,
   écran vide à ×2 ; A32 trou d'un calque masqué en vue dense ; banc « peinture dense » à créer.
 - **Zoom profond** (cœur du produit, testé à ×38, ×1 696, ×183 839 : peinture, gomme, repères) : ça tient ;
