@@ -5,7 +5,9 @@
 > lecture : les numéros de ligne cités sont ceux de l'arbre du 30/09, à revérifier avant de coder).
 > Demande de Reda (30/09) : « la puissance de Procreate avec du VECTORIEL en ZOOM INFINI » — bibliothèque vivante,
 > bord doux et opacité à la pression selon la brosse, TOUS les réglages du Brush Studio présentés comme dans
-> Procreate, un trait net et juste au-delà de ×10⁹.
+> Procreate, un trait net et juste au-delà de ×10⁹. **Périmètre** (Reda, 30/09 01:10) : « ajoute tout, sauf
+> l'Animation et la 3D » — Wet Mix, grain « Moving », pointes-image complètes et doigt sont des EXIGENCES V1 ; seuls
+> Materials et le grain 3D sont hors périmètre.
 > Lu : `docs/procreate-handbook/brushes.md` (en entier), `docs/comparatif-procreate-2026-09/2-brosses.md`,
 > `docs/comparatif-procreate.md`, `docs/moteur-millions.md`, `docs/zoom-profond.md` (§0-2, §6), `docs/lecons-erreurs.md`
 > (rendu, ordre, depth, translucides, unités), `CLAUDE.md`, et au code : `chunks.ts`, `chunkfield.ts`, `tiles.ts`,
@@ -23,10 +25,14 @@
    disjointes** — chaque pixel n'est évalué qu'une fois par trait, à partir de la ligne centrale (façon Slug/Vello).
 3. D rend exacts : bord doux, pression/vitesse/inclinaison → opacité, effilage d'opacité, fall-off, flow, croisements
    sans stries, grain EN ALPHA (M3), grain « Moving », couleur le long du trait, plume biseautée, gomme douce.
-4. Les tampons (B) deviennent un TYPE D'ÉLÉMENT des mêmes cellules (espacement, scatter, count, jitters, formes image) ;
-   le doigt et la peinture humide restent à trancher entre un passage d'estompe vectoriel (E) et des patchs raster (C).
-5. Zoom infini : exact pour tout ce qui est analytique ou procédural ; une forme ou un grain en IMAGE floute au-delà
-   de sa résolution — arbitrage de goût (§5).
+4. Les tampons (B) deviennent un TYPE D'ÉLÉMENT des mêmes cellules (espacement, scatter, count, jitters, formes
+   image). Tout ce qui LIT la peinture déjà posée (doigt, Wet Mix tirage/flou, modes Blending, bords brûlés, modes de
+   fusion non natifs) passe par une voie hybride H : **lecteurs de fond** évalués en direct par une passe ordonnée,
+   puis mis en cache au posé dans des **tuiles humides RÉGÉNÉRABLES** — recuites depuis les sources vectorielles à
+   chaque palier de zoom, donc justes à tout zoom, au prix d'une « mise au point » transitoire (§2.6).
+5. Zoom infini : exact pour tout ce qui est analytique ou procédural ; une pointe-image garde des BORDS nets (champ de
+   distance multicanal extrait à l'import) mais son intérieur et un grain-image flouent au-delà de leur résolution —
+   arbitrage de goût (§5).
 6. Mémoire : ~80 o par sous-point contre ~540 o pour le ruban actuel (estimé) ; le coût se déplace vers le GPU
    (~10-30 opérations × K éléments par pixel) — risque n°1 sur l'Air, banc de charge dès la 1re tranche.
 7. **Aucun trait existant ne change** : un trait sans `rendu` suit le chemin d'aujourd'hui au bit ; les 16 brosses
@@ -67,14 +73,14 @@ Existant = déjà livré au ruban (`2-brosses.md`).
 | Pressure Taper Opacity | TEL QUEL | rampe d'opacité sur les mêmes longueurs, au rendu ; au ruban vif la rampe de fin suit la pointe comme celle de taille aujourd'hui |
 | Pressure Taper Pressure | ADAPTÉ | option « le fuseau suit la pression réelle du lever » (canal baké) |
 | Touch Taper (jeu séparé doigt/souris) | TEL QUEL | second jeu de rampes choisi par `pointerType` au posé, figé dans `RenduTrait` |
-| Tip Animation, Classic Taper | HORS | UI d'aperçu / compatibilité propre à Procreate |
+| Tip Animation, Classic Taper | TEL QUEL | animation du fuseau dans l'aperçu du Studio (UI) ; « classique » = seconde courbe de rampe dans `RenduTrait` |
 
 ### 1.3 Shape (§5.4)
 
 | Réglage | Verdict | Rendu |
 |---|---|---|
 | Shape Source (bibliothèque) | ADAPTÉ | formes PROCÉDURALES (rond, ellipse, carré arrondi, étoile…) évaluées en SDF : nettes à tout zoom |
-| Shape Source (image importée), Shape Editor | ADAPTÉ | continu : profil transversal P(v, θ) intégré depuis l'image (LUT 2D) ; tampons : atlas d'images mipmappé — **floute en plongée au-delà de sa résolution** (§5 Q2) |
+| Shape Source (image importée), Shape Editor | ADAPTÉ | à l'import, l'image devient un CHAMP DE DISTANCE MULTICANAL (bords nets à tout grossissement) + une texture de niveaux de gris basse résolution (intérieur, qui floute en plongée, §5 Q2) ; continu : profil P(v, θ) intégré (LUT 2D) ; tampons : atlas mipmappé ; éditeur : importer, coller, inverser, recadrer |
 | Input Style Azimuth | TEL QUEL | orientation de la pointe = azimut du stylet (Pointer Events `azimuthAngle`/`tiltX/Y`), baké par point |
 | Input Style Azimuth + barrel roll | ADAPTÉ | `twist` quand le matériel l'expose (Wacom Art Pen) ; sinon inerte, dit dans le Studio |
 | Rotation (relative au trait, −100 à +100 %) | TEL QUEL | angle pointe/tangente → ellipse orientée : largeur = fonction d'appui de l'ellipse dans la normale (plume biseautée, P1 de l'audit) |
@@ -82,7 +88,7 @@ Existant = déjà livré au ruban (`2-brosses.md`).
 | Flip X / Flip Y | TEL QUEL | transformation de la forme source |
 | Roundness Graph, Pressure/Tilt Roundness | TEL QUEL | aplatissement de l'ellipse, baké par point si piloté |
 | Roundness Jitter | ADAPTÉ | tampons : tel quel ; continu : bruit lisse le long de u |
-| Shape Filtering | HORS | sans objet : antialiasing analytique (1 px écran) + MSAA existant ; images en trilinéaire |
+| Shape Filtering | TEL QUEL | trois échantillonnages de la forme-image : au plus proche (« aucun », crénelé voulu), bilinéaire (« classique »), trilinéaire + champ de distance (« amélioré ») ; les formes procédurales ont leur antialiasing analytique |
 
 ### 1.4 Grain (§5.5)
 
@@ -95,24 +101,29 @@ Existant = déjà livré au ruban (`2-brosses.md`).
 | Offset Jitter | TEL QUEL | décalage tiré de la graine du trait |
 | Blend Mode du grain, Brightness, Contrast | TEL QUEL | fonction de transfert du grain dans le shader (LUT), avant la multiplication de la couverture |
 | Grain Source (bibliothèque, import), Grain Editor + Auto Repeat | ADAPTÉ | procédural (le bruit actuel, `grain.ts`) + textures raccordables ; outil de raccord (miroir, fondu de bord) en tranche tardive ; image = résolution finie |
-| Grain Filtering | HORS | mipmaps trilinéaires, sans réglage |
-| 3D Grain Behavior | HORS | peinture 3D |
+| Grain Filtering | TEL QUEL | mêmes trois échantillonnages que la forme |
+| 3D Grain Behavior | HORS | peinture 3D (seule exclusion du grain) |
 
 ### 1.5 Rendering (§5.6) et Wet Mix (§5.7)
 
 | Réglage | Verdict | Rendu |
 |---|---|---|
 | Light / Uniformed / Intense / Heavy Glaze | ADAPTÉ | règle d'accumulation DANS le trait : max à l'intérieur d'un passage, accumulation réglable entre passages, plafond d'opacité (§3.2) ; 3 variantes nommées, calibrées à l'œil contre Procreate |
-| Uniform / Intense Blending | HORS (voie E/C) | mélangent la couleur de la toile : lecture du fond |
+| Uniform / Intense Blending | ADAPTÉ (voie H) | lecteur de fond : le dépôt se mélange à la couleur de la toile relue sous le trait (§2.6) ; « intense » = flux complet et tirage fort |
 | Flow | TEL QUEL | amplitude du profil + taux d'accumulation entre passages |
 | Wet Edges | TEL QUEL | profil transversal à liseré plus dense (LUT) |
-| Burnt Edges (+ mode) | HORS | assombrissement des chevauchements avec la toile : lecture du fond |
-| Blend Mode du trait | ADAPTÉ | modes à fonction de mélange FIXE : Normal, Produit (Multiply), Écran (Screen), Addition (Linear Dodge) ; Éclaircir/Obscurcir approchés ; les autres (Overlay…) demandent le fond → par calque seulement |
-| Luminance Blending | HORS | lecture du fond |
+| Burnt Edges (+ mode) | TEL QUEL (voie H) | lecteur de fond SANS intégrale de chemin : sur la frange, le mode choisi (Color Burn par défaut) appliqué contre le fond relu au même pixel — le lecteur le moins cher |
+| Blend Mode du trait | TEL QUEL | Normal, Produit, Écran, Addition : fonction de mélange FIXE, sans surcoût ; les 22 autres (Incrustation, Lumière tamisée, Teinte…) : lecteur de fond au pixel (voie H), mêmes formules que les modes de calque (`blendmodes.ts`) |
+| Luminance Blending | TEL QUEL (voie H) | lecteur de fond au pixel : on fond la luminance, la teinte du fond est gardée |
 | Alpha Threshold | TEL QUEL | seuil sur M avec antialiasing d'1 px (bords nets d'une brosse texturée) |
-| Classic Normal Combine | HORS | compatibilité Procreate 5.3 |
-| Dilution, Charge, Attack | ADAPTÉ | dynamiques d'opacité : Dilution = plafond, Charge = décroissance en u (comme Fall Off), Attack = amplitude |
-| Pull, Grade, Blur, Blur Jitter, Wetness Jitter | HORS (voie E/C) | déplacer ou flouter le pigment déjà posé |
+| Classic Normal Combine | TEL QUEL | variante du mode de combinaison du Dual Brush (§1.7) |
+| Dilution | TEL QUEL (D) | part d'eau : plafond d'opacité du dépôt et désaturation vers la toile (avec H) |
+| Charge | TEL QUEL (D) | réservoir qui s'épuise avec u (décroissance du dépôt), rechargé à chaque posé |
+| Attack | TEL QUEL (D + H) | part du dépôt qui REMPLACE la peinture tirée (1 = couvrant, 0 = la toile domine) ; réglages avancés : attaque × azimut/inclinaison, canal baké |
+| Pull | ADAPTÉ (voie H) | la brosse transporte la couleur de la toile relue EN AMONT sur son chemin (noyau exponentiel en u, longueur ∝ Pull) ; divergence : le trait ne relit pas ce qu'il vient lui-même d'estomper |
+| Grade | TEL QUEL (D + H) | contraste du grain appliqué au dépôt humide |
+| Blur, Blur Jitter | TEL QUEL (voie H) | la toile relue est prise à un niveau de mip ∝ Blur (flou isotrope sous la pointe) ; jitter = bruit le long de u |
+| Wetness Jitter | TEL QUEL | tirage par trait de la dilution, depuis la graine persistée |
 
 ### 1.6 Color Dynamics, Dynamics, Apple Pencil, Properties, Materials (§5.8-5.12)
 
@@ -134,8 +145,8 @@ Existant = déjà livré au ruban (`2-brosses.md`).
 | Barrel Roll → Size / Opacity / Bleed | ADAPTÉ | `twist` si exposé |
 | Cursor Outline, Hover, Hover Fill | TEL QUEL (UI) | contour de pointe à la taille réelle ; aperçu au survol du stylet (Wacom : `pointerType pen` sans pression) |
 | Max/Min Size, Max/Min Opacity, Preview Size, Orient to Screen | TEL QUEL | bornes de `BrosseDef` ; orientation de la forme relative au canvas ou à l'écran (le canvas tourne) |
-| Stamp Preview, Smudge Pull | TEL QUEL / voie E | aperçu ; force du doigt |
-| Materials (Metallic, Roughness) | HORS | peinture 3D (décision de Reda : « tout sauf l'Animation et la 3D ») |
+| Stamp Preview, Smudge Pull | TEL QUEL / voie H | aperçu ; longueur du noyau de tirage quand la brosse sert au doigt |
+| Materials (Metallic, Roughness) | HORS | peinture 3D (Reda : « tout sauf l'Animation et la 3D ») |
 
 ### 1.7 Outils, Dual Brush, bibliothèque, import (§2, §3, §6, §7)
 
@@ -143,13 +154,13 @@ Existant = déjà livré au ruban (`2-brosses.md`).
 |---|---|---|
 | Gomme avec n'importe quelle brosse | TEL QUEL | empreinte de la brosse choisie ; dure = bande de profondeur (existant) ; douce = ligne suivante |
 | Gomme à opacité réduite / douce | TEL QUEL | trait analytique en mélange « destination-out » dans le flux ordonné : le depth protège l'encre PLUS RÉCENTE, l'ordre de dessin n'atteint que la plus ancienne (§3.5) |
-| Doigt / estompe (M4) | ADAPTÉ (E ou C) | §2.6, question Q5 |
+| Doigt / estompe (M4), avec n'importe quelle brosse | ADAPTÉ (voie H) | lecteur de fond à couverture D : la couleur tirée en amont le long du geste remplace la toile sous l'empreinte ; en direct, passe ordonnée ; posé, tuiles humides régénérables (§2.6) ; question Q5 |
 | Dual Brush, Combine Mode, Uncombine | ADAPTÉ | deux jeux d'éléments évalués dans le même fragment, combinés par un mode (multiplier, écran…) — tranche tardive |
 | Bibliothèque → familles → brosses, créer, dupliquer, renommer, supprimer, réordonner, récents (8), épingler, recherche | TEL QUEL | registre de `BrosseDef` en IndexedDB (§3.3) ; fin de l'union fermée `BrushKind` (`types.ts:17-33`) |
 | Brush Size Memory (4 repères) | existant | déjà au-delà (tout le modèle) |
 | Reset Brush, point de retour, About (auteur, date, signature) | TEL QUEL | métadonnées de `BrosseDef` |
 | Import `.brush` / `.brushset` / `.brushlibrary` | ADAPTÉ | §3.4 ; images Procreate intégrées (`bundledShapePath`) non disponibles → forme procédurale la plus proche + avertissement |
-| Import `.abr` | HORS (V2) | format Photoshop, tranche séparée |
+| Import `.abr` | ADAPTÉ | format Photoshop documenté en partie : pointes échantillonnées (images) et dynamiques de base ; tranche après `.brush` |
 | Export / partage de brosse, glisser-déposer | TEL QUEL | `.encrebrosse` (§3.3) |
 
 ---
@@ -197,7 +208,8 @@ lasso, découpe, export à refaire sur des tampons ; (4) une forme image floute 
 Un trait « pixel » s'imprime dans une image ancrée dans un repère local, à la résolution du geste. Forces : TOUT
 Procreate devient possible, y compris doigt et Wet Mix. Murs : pas de zoom infini pour ces traits (flous comme une
 photo au-delà de la marge) ; mémoire — un trait de 30 × 1 000 px à dpr 2 et marge 2 pèse ~1 Mo en RGBA8 (estimé),
-donc inenvisageable comme mode général ; annulation par instantanés de tuiles ; deux natures d'encre dans un document.
+donc inenvisageable comme mode général ; annulation par instantanés de tuiles ; deux natures d'encre dans un document. C'est le
+REPLI de la voie H (§2.6), pas une voie générale.
 
 ### 2.5 Voie D — couverture analytique par cellules disjointes (RECOMMANDÉE)
 
@@ -224,40 +236,72 @@ segments par tuile), appliquée à un trait à rayon variable plutôt qu'à un c
 - **Coût** : un nouveau shader, un constructeur de cellules (O(sous-points)), un type de chunk, un chemin de tuile ;
   les outils qui lisent le DOCUMENT (lasso, découpe, gomme destructive, export) ne changent pas de modèle.
 
-### 2.6 Voie E — l'estompe comme passe ordonnée (pour le doigt seulement)
+### 2.6 Voie H — les LECTEURS DE FOND : passe ordonnée en direct, tuiles humides régénérables au posé
 
-Un trait de doigt est un chemin vectoriel ; au rendu du calque, quand l'ordre de dessin atteint son `order`, le
-contenu déjà rendu du calque est relu sur l'empreinte du doigt et remplacé par un flou DIRECTIONNEL le long du geste
-(la couleur « tirée » en amont), masqué par la couverture D du doigt. Tout est réévalué à la résolution de l'écran
-depuis des sources vectorielles : une estompe reste nette en plongée. Murs : une passe (copie + flou) par trait de
-doigt visible et par frame, ce qui interdit les centaines de coups de doigt sans cache de calque au repos ; relire la
-cible MSAA impose une résolution intermédiaire ; et c'est inédit — aucune application de référence ne l'a validé.
+Doigt, Wet Mix (tirage, flou), modes Blending, bords brûlés, fusion de luminance et modes de fusion non natifs ont un
+point commun : leur couleur dépend de la peinture DÉJÀ posée sous eux, dans leur calque, à leur rang d'`order`. Aucune
+couverture ne suffit. H garde le trait VECTORIEL (chemin, couverture D, paramètres) et calcule son effet sur la toile
+relue — c'est l'hybride de C (un résultat raster) et d'une estompe ordonnée (des sources vectorielles).
+
+- **Le modèle.** Au pixel x, d'abscisse u et de travers v dans le trait :
+  `tiré(x) = Σₖ wₖ · fond_mip(ℓ)(chemin(u − Δₖ) + v·n)` — la toile relue EN AMONT le long du geste, au même travers, sur
+  un noyau exponentiel de longueur L (Pull, Smudge Pull), à un niveau de mip ℓ ∝ flou ET ∝ pas entre prises
+  (préfiltrage : jamais d'escalier quand le noyau s'étire en plongée). Le dépôt (couleur × charge × dilution) se mêle à
+  `tiré` selon Attack ; le résultat remplace la toile avec l'opacité W = couverture D du trait. Doigt = dépôt nul ;
+  Blending = noyau court ; bords brûlés, luminance et modes non natifs = noyau de longueur nulle (le fond au pixel).
+- **En direct.** Le trait vif est le plus récent de son calque : son fond est le calque lui-même, que le compositeur
+  rend déjà seul dans son RT MSAA (`layers.ts` ~1684 ; un lecteur force le composite, leçon n°52). Une passe par frame :
+  résolution MSAA, copie de la région (empreinte + L), mips si le noyau est long, puis le trait vif lit cette copie.
+  Estimé : 0,3 à 1 ms GPU pour une région de 500 × 500 px et 16 prises.
+- **Posé : les tuiles humides.** Rejouer chaque lecteur à chaque frame exigerait de rendre le calque par tranches
+  d'`order`, une fois par lecteur visible (×50 pour 50 coups de doigt) : impossible. Le RÉSULTAT est donc mis en cache
+  dans des tuiles qui reprennent la pyramide, le LRU, les fondus et la relève hiérarchique de `tiles.ts`. Une tuile
+  humide contient, SOUS le masque des lecteurs, le calque rendu jusqu'au dernier lecteur qu'elle touche ; les traits
+  plus récents se dessinent par-dessus en vectoriel, et hors du masque rien ne change. Ce n'est PAS la tuile menteuse
+  de la leçon n°31 : la cuisson emploie les vrais shaders (ruban et couverture), sans sous-échantillonnage ni largeur
+  constante. Elle demande une FENÊTRE d'`order` (uniforme + `discard`) dans les deux shaders, fenêtre infinie par
+  défaut : un court-circuit, prouvé au pixel par le corpus.
+- **Zoom infini par RECUISSON.** Les sources restent vectorielles : à chaque palier (×2) la tuile se recuit depuis
+  elles, donc un doigt passé sur un bord net redevient juste à ×10⁹ (le fond est re-rendu net, puis ré-estompé).
+  Pendant la recuisson l'ancêtre agrandi reste affiché puis fond vers le net — la « mise au point » de la tranche D,
+  validée par Reda pour le champ lointain.
+- **Invalidation.** Modifier un trait plus ancien sous un lecteur (annuler, lasso, recolorer, gommer) recuit les
+  tuiles de ce lecteur et de ceux qui le recouvrent (cascade par `order`, index spatial des lecteurs par calque).
+  L'estompe devient NON DESTRUCTIVE : déplacer ce qui est dessous le ré-estompe au nouvel endroit (divergence avec
+  Procreate, question Q5).
+- **Coût (estimé).** Mémoire : 64 tuiles 512² ≈ 64 Mo, élargies sur 16 Go (budgets adaptatifs, accord du 17/07).
+  Recuisson d'une tuile : S + 1 rendus fenêtrés des chunks qui la touchent (S = lecteurs dans la tuile) et S copies ;
+  budgétée à 3 ms par frame, soit ~0,5 à 1,5 s de mise au point après un saut de palier dans une zone très estompée.
+  Au repos : un sprite par tuile.
+- **Repli C, critère d'arrêt écrit.** Si la passe vive dépasse 4 ms sur l'Air, ou si Reda refuse la mise au point,
+  les tuiles humides sont FIGÉES à la résolution du geste (+ marge) : classique, léger, flou en plongée.
 
 ### 2.7 Matrice de synthèse
 
-| Critère | A ruban enrichi | B tampons | C raster | **D cellules** | E estompe |
+| Critère | A ruban enrichi | B tampons | C raster | **D cellules** | **H lecteurs de fond** |
 |---|---|---|---|---|---|
-| Bord doux | oui (perles aux jointures) | oui | oui | **exact** | — |
-| Opacité variable sans stries | non hors isolation | non au plafond d'opacité | oui | **exact** | — |
-| Flow / glacis | approché | natif | natif | **modélisé** (§3.2) | — |
-| Grain en alpha / « Moving » | oui / oui | oui / oui | oui / oui | **oui / oui** | — |
-| Formes image, scatter, count | non | **natif** | natif | par élément tampon | — |
-| Doigt, Wet Mix | non | non | **oui** | non | doigt : oui |
-| Net à tout zoom | oui | SDF oui, image non | **non** | oui (image : non) | oui |
-| Mémoire, 100 000 traits, Air 8 Go | ≈ ruban + 20 % | cuisson lourde | **impossible en général** | **≈ ruban ÷ 6** | — |
-| GPU par frame | faible | très fort (sur-dessin) | faible | moyen-fort | fort par coup de doigt |
-| Chunks / tuiles | oui / oui | cuisson + recuisson | patchs à part | nouveau type / approché puis exact | passe de calque |
-| Gomme bandes / douce | oui / non | à refaire / oui | oui / oui | **oui / oui** | — |
-| Sélection, découpe | oui | à refaire | raster | **inchangées** (modèle du document) | — |
-| Export PDF / SVG | maillage / non | lourd | image | PDF exact lourd, SVG approché | image |
-| Ruban vif < 10 ms | oui | oui | oui | **oui, même shader** | — |
+| Bord doux | oui (perles aux jointures) | oui | oui | **exact** | par D |
+| Opacité variable sans stries | non hors isolation | non au plafond d'opacité | oui | **exact** | par D |
+| Flow / glacis | approché | natif | natif | **modélisé** (§3.2) | par D |
+| Grain en alpha / « Moving » | oui / oui | oui / oui | oui / oui | **oui / oui** | Grade |
+| Formes image, scatter, count | non | **natif** | natif | par élément tampon | par D |
+| Doigt, Wet Mix, Blending | non | non | **oui** | non (dépôt seul) | **oui** |
+| Net à tout zoom | oui | SDF oui, image non | **non** | oui (bords d'image : oui) | oui, après recuisson |
+| Mémoire, 100 000 traits, Air 8 Go | ≈ ruban + 20 % | cuisson lourde | **impossible en général** | **≈ ruban ÷ 6** | tuiles bornées (~64 Mo) |
+| GPU par frame | faible | très fort (sur-dessin) | faible | moyen-fort | 1 passe au vif ; recuisson budgétée |
+| Chunks / tuiles | oui / oui | cuisson + recuisson | patchs à part | nouveau type / approché puis exact | fenêtre d'`order` / tuiles humides |
+| Gomme bandes / douce | oui / non | à refaire / oui | oui / oui | **oui / oui** | invalide et recuit |
+| Sélection, découpe | oui | à refaire | raster | **inchangées** (modèle du document) | inchangées + invalidation |
+| Export PDF / SVG | maillage / non | lourd | image | PDF exact lourd, SVG approché | image (PNG exact) |
+| Ruban vif < 10 ms | oui | oui | oui | **oui, même shader** | oui (+0,3 à 1 ms) |
 
 ---
 
 ## 3. Recommandation
 
 **D pour tout le rendu des brosses nouvelles, les tampons de B comme type d'élément de D, le ruban actuel gelé pour
-tout l'existant, et un banc d'essai E contre C pour le doigt.** Une seule sémantique de couverture, un seul shader pour
+tout l'existant, et la voie H pour tout ce qui lit la toile (doigt, Wet Mix, Blending, bords brûlés, modes non
+natifs), C restant son repli écrit.** Une seule sémantique de couverture, un seul shader pour
 le trait vif, le trait posé, les tuiles et l'export PNG — la leçon n°66 (deux constructeurs divergent) appliquée à
 tout le moteur de brosses.
 
@@ -274,6 +318,9 @@ pointeur ─► ingestion (courbe, lissage de pression, vitesse, inclinaison) �
         ├─────────────── chunk analytique dans le flux ordonné (par order) ─────┤──► shader de couverture (UN seul)
         ├─────────────── loupe / 2b (zoom profond) ─────────────────────────────┤
         └─────────────── tuile de champ lointain ───────────────────────────────┘
+                                                                                │ si RenduTrait.lecteur
+      voie H : fond relu (calque rendu seul, fenêtre d'order) ─► prises en amont ─► vif : passe ordonnée
+                                                                                   posé : tuiles humides recuites
 ```
 
 ### 3.2 Le modèle de couverture (la sémantique, écrite une fois)
@@ -324,7 +371,9 @@ interface BrosseDef {
            jitterProfondeur: number; jitterDecalage: boolean; fusion: ModeGrain; luminosite: number; contraste: number }
   rendu: { glacis: 'leger' | 'uniforme' | 'intense' | 'lourd'; flux: number; bordsHumides: number; fusion: ModeTrait;
            seuilAlpha: number }
-  humide: { dilution: number; charge: number; attaque: number }   // le reste réservé (voie E/C)
+  humide: { dilution: number; charge: number; attaque: number; tirage: number; grade: number; flou: number;
+           jitterFlou: number; jitterHumidite: number }                // tirage et flou : voie H
+  brulure: { bords: number; mode: ModeTrait; luminance: boolean }    // voie H (lecteur au pixel)
   couleur: { tampon: Jitter5; trait: Jitter5; pression: Canaux4; inclinaison: Canaux4 }
   dynamique: { vitesse: { taille: number; opacite: number; espacement: number }; jitter: { taille: number; opacite: number } }
   stylet: { courbe: NoeudCourbe[]; pression: Cibles; inclinaison: Cibles & { seuil: number }; rotation: Cibles }
@@ -353,6 +402,10 @@ interface BrosseDef {
   aucun trait ne les référence (comme la purge des effacés). Pas de bump de version.
 - **Bibliothèque** : magasin IndexedDB `brosses` (hors document) + `familles: { id, nom, icone, ordre, brosses[] }`,
   récents (8), épinglées.
+- **Lecteurs de fond** : `RenduTrait.lecteur` (doigt, tirage/flou humide, Blending, bords brûlés, luminance, mode non
+  natif) range le trait dans un index spatial des lecteurs PAR CALQUE, qui sert à l'invalidation des tuiles humides.
+  Le document ne stocke que le vecteur : les tuiles humides sont un cache régénérable, jamais persisté ni exporté tel
+  quel. Les pointes-image stockent leur champ de distance multicanal et leur texture de gris dans la table d'images.
 
 ### 3.4 L'import Procreate
 
@@ -377,8 +430,9 @@ intégrées de Procreate ne sont pas redistribuables : forme procédurale la plu
 | **Tuiles** | v1 : ruban simplifié à MASSE PERÇUE conservée (largeur × ∫profil, couleur mélangée au papier par l'opacité moyenne, `tiles.ts` ~537) ; v2 : le shader de couverture cuit dans la tuile | même couleur perçue d'un mode à l'autre (leçon n°14) |
 | **Gomme** | bande dure : inchangée, elle rejette par profondeur les traits doux plus anciens ; gomme douce : élément « destination-out » dans le flux, depth en test (protège le plus récent) ; exige le composite (leçon n°52) ; ne se découpe pas au relâché, elle reste une bande | l'ordre relatif gomme/encre est transporté par toute opération (leçon n°53) |
 | **Sélection, découpe, transform** | opèrent sur le DOCUMENT (points + canaux bakés) ; hit-test sur l'empreinte M > 0,1 ; coupe = plan analytique | un morceau garde `order`, `rendu`, canaux (leçon n°56) |
-| **Export PNG** | même pipeline | la cible mesurée est celle de l'export (leçon n°137) |
-| **Export PDF** | v1 : traits doux en image à la résolution demandée, AVERTIS ; v2 : masque doux (groupe de transparence en luminosité, triangles ombrés en niveaux de gris, mode Lighten = max) | « mur n°5 » du devis vectoriel |
+| **Lecteurs de fond (voie H)** | vif : passe ordonnée sur le calque rendu seul, copie de région, prises en amont ; posé : la tuile humide reçoit le résultat de la dernière frame vive, puis se recuit à chaque palier et à chaque invalidation | même shader vif / cuisson ; fenêtre d'`order` : aucun lecteur ne voit un trait plus récent que lui ; jamais de tuile cuite autrement qu'avec les vrais shaders (leçon n°31) |
+| **Export PNG** | même pipeline ; les tuiles humides sont recuites à la résolution d'export | la cible mesurée est celle de l'export (leçon n°137) |
+| **Export PDF** | lecteurs de fond : toujours en image (région estompée à la résolution demandée), AVERTIS ; traits doux : v1 en image, v2 : masque doux (groupe de transparence en luminosité, triangles ombrés en niveaux de gris, mode Lighten = max) | « mur n°5 » du devis vectoriel |
 | **Export SVG** | dégradé d'alpha inexprimable en chemin : approximation par flou (`feGaussianBlur`) du cœur à l'opacité moyenne, ou image intégrée — à trancher (Q4) | l'avertissement dit lequel |
 | **Vignettes, bloc d'essai du Studio** | rendus par le pipeline WebGL (cible hors écran puis image), pas en canvas 2D : sinon la vignette ment sur une brosse douce | vignette = sonde (leçon n°54) |
 | **Undo** | inchangé (ajout/retrait de traits) ; la table `rendus` n'est jamais purgée tant qu'un trait de l'historique la référence | — |
@@ -401,14 +455,16 @@ intégrées de Procreate ne sont pas redistribuables : forme procédurale la plu
 Chaque tranche suit `docs/protocole-modif.md` (auto-checklist, `hot-path-guard` bloquant, banc). « Rouge » = le banc
 échoue sur HEAD avant la tranche ; le ressenti se juge au Wacom de Reda sur l'Air (atelier : Claude peint d'abord).
 
-### Phase I — le trait doux (la valeur n°1 pour un peintre)
+### Phase I — le trait doux et le doigt (la valeur n°1 pour un peintre)
 
 | # | Tranche | Banc rouge → vert | Critère de ressenti |
 |---|---|---|---|
 | D0 | **Banc d'abord** : oracle CPU de M(x) (f64, même formule), rendu de référence d'un zigzag doux qui se recroise (le motif de la capture `13`), et banc de charge vide | l'oracle existe, le moteur n'a pas de trait doux : rouge par construction | — |
 | D1 | **Aérographe** (17e brosse, `moteur: 'couverture'`, dureté réglable) : module de cellules + shader, trait vif ET posé en MESH INDIVIDUEL (chemin de la loupe/du glisser), plafond de traits doux montés nommé | écart à l'oracle ≤ 2/255 hors bande d'antialiasing ; identité vif → posé 0 px ; `banc-ruban-vif` : 1re image, latence ≤ Stylo ; corpus existant identique au pixel ; charge : 2 000 traits doux à l'écran, p95 < 16,7 ms sur l'Air | un ciel et une brume à l'aérographe, un gribouillis qui se croise sans strie ni perle |
 | D2 | **Pression → opacité**, effilage d'opacité, fall-off, vitesse → opacité : canal `opa` baké, découpe et transform qui le tranchent | trait coupé au lasso puis recollé : 0 px de différence (leçon n°56) ; aller-retour `.encre` et IndexedDB au pixel | un glacis qui se charge sous l'appui, une fin de trait qui s'évanouit |
+| H1 | **Doigt en direct** : lecteur de fond vif (passe ordonnée, copie de région, prises en amont, mips), toute brosse sert au doigt ; posé en tuile FIGÉE provisoire (le repli C) | le fond relu = le calque SANS le trait vif ni les calques au-dessus ; passe vive ≤ 4 ms sur l'Air (critère d'arrêt de H) ; latence du trait inchangée ; corpus identique au pixel | fondre la brume sur les arêtes des immeubles (M4) |
 | D3 | **Chunks** : type de chunk analytique dans le flux ordonné, recuisson, culling par bbox d'encre, tramage de naissance, teinte de sélection | `?seed=` mixte 100 000 traits dont 20 000 doux : p95 pan/zoom < 16,7 ms ; protocole annuler → blanc → rétablir identique au pixel à chaque étape (leçon n°41) ; ordre sur 24 paires d'`order` consécutifs (leçon n°42) | une page dense peinte à vitesse de main sans accroc |
+| H2 | **Tuiles humides régénérables** : fenêtre d'`order` dans les deux shaders (court-circuit par défaut), cuisson ordonnée, recuisson par palier, invalidation en cascade | tuile cuite = frame vive du même geste, au pixel ; un trait ancien déplacé sous l'estompe → la tuile suit ; plongée de 40 paliers dans une estompe : mise au point < 1,5 s, aucun trait plus récent pris dedans | plonger dans une zone estompée : elle redevient nette et juste |
 | D4 | **Tuiles et zoom profond** : masse perçue en tuile, loupe, modèle linéaire de 2b | bascule chunks ↔ tuiles sans saut de teinte (planche-contact, leçon n°32) ; `banc:zoom-profond` sur traits doux | plongée ×10⁹ dans un halo : bord toujours doux, jamais de marche |
 | D5 | **Grain en alpha (M3) et grain mobile** pour les brosses `couverture` ; 3 brosses d'usine texturées | grain posé sur une encre : le dessous se voit (plus le papier) ; grain identique vif / posé / exporté | fusain et pinceau sec à 40 % d'opacité |
 | D6 | **Gomme douce** et gomme avec n'importe quelle brosse | gomme douce sur un trait ancien et un trait plus récent : seul l'ancien est entamé ; chemin direct mono-calque (leçon n°52) | estomper un bord à la gomme aérographe |
@@ -430,12 +486,14 @@ Chaque tranche suit `docs/protocole-modif.md` (auto-checklist, `hot-path-guard` 
 
 ### Phase IV — le reste du Studio
 
-R1 forme orientée et plume biseautée (ellipse, azimut, profils P(v, θ) de formes image) · R2 tampons (espacement,
-scatter, count, jitters, couleur par tampon) · R3 Rendering (glacis nommés, bords humides, seuil alpha, modes de
-fusion natifs par trait) · R4 couleur par échantillon (Color Pressure/Tilt) · R5 export PDF à masque doux, SVG
-approché · R6 **doigt : banc d'essai E contre C**, critère d'arrêt écrit (E abandonné si > 4 ms pour 50 coups de doigt
-à l'écran) · R7 Dual Brush · R8 Wet Mix partiel (charge, dilution, attaque ; le reste suit R6). Chaque ligne aura sa
-fiche (banc, ressenti) quand la phase I aura mesuré le coût réel.
+R1 forme orientée et plume biseautée (ellipse, azimut, profils P(v, θ)) · R2 **pointes-image complètes** (import,
+éditeur, champ de distance multicanal pour des bords nets en plongée, filtrages) · R3 tampons (espacement, scatter,
+count, jitters, couleur par tampon) · R4 Rendering (glacis nommés, bords humides, seuil alpha, modes de fusion natifs
+par trait) · R5 couleur par échantillon (Color Pressure/Tilt) · R6 **Wet Mix complet** sur D + H (dilution, charge,
+attaque, grade en D ; tirage, flou, jitters en H) et modes Blending · R7 bords brûlés, fusion de luminance et 22
+modes de fusion non natifs par trait (lecteurs au pixel, sur H) · R8 export PDF à masque doux, SVG approché ·
+R9 Dual Brush · R10 import `.abr`. Chaque ligne aura sa fiche (banc, ressenti) quand la phase I aura mesuré le coût
+réel ; rien de ce bloc n'est optionnel (périmètre du 30/09), seul son ordre l'est.
 
 ---
 
@@ -460,21 +518,28 @@ fiche (banc, ressenti) quand la phase I aura mesuré le coût réel.
    lourd. Sans décision, l'export d'une peinture douce sera une image — ce qui est dit, jamais caché.
 5. **Import `.brush`** : clés non documentées, images Procreate non redistribuables, tampons approchés par le modèle
    continu sous le seuil d'espacement ; l'attente « ma brosse Procreate à l'identique » ne sera tenue qu'en partie.
-6. **Périmètre** : la phase IV est un chantier ; elle ne démarre qu'après le ressenti de la phase I.
+6. **Tuiles humides (voie H)** : recuisson de S + 1 rendus par tuile dans une zone très estompée, transitoire de mise
+   au point en plongée, invalidation en cascade ; et la leçon n°31 guette (une tuile qui ment). Parades : cuire avec les
+   vrais shaders seulement, comparer au pixel la tuile cuite et la frame vive du même geste, abandonner tout job de
+   cuisson périmé (leçon n°28). Repli C écrit.
+7. **Périmètre** : la phase IV est un chantier ; elle ne démarre qu'après le ressenti de la phase I, mais elle est
+   entièrement dans la V1.
 
 ### Questions à trancher (goût et compromis)
 
 - **Q1 — Un trait doux qui se recroise** : fonce-t-il au croisement (glacis de Procreate avec flow < 100 %) ou reste-t-il
   uniforme (« Wash ») ? Défaut proposé : comme Procreate, réglé par le flow de chaque brosse.
-- **Q2 — L'échelle du grain et des formes image en plongée** : figée au dessin (grandit et floute au zoom, fidèle au
+- **Q2 — L'échelle du grain et de l'intérieur des pointes-image en plongée** (leurs BORDS restent nets) : figée au dessin (grandit et floute au zoom, fidèle au
   vectoriel), à l'échelle de l'écran (Procreate : même finesse partout mais le grain « glisse » sur le dessin), ou un
   grain PROCÉDURAL qui ajoute des octaves en plongée (papier infini, inédit) ?
 - **Q3 — Les 8 brosses grainées d'usine** (Crayon sec, Fusain…) : leurs NOUVEAUX traits passent-ils au grain en alpha
   (juste, légèrement différent) ou restent-ils à l'identique ? Les traits déjà posés ne changent dans aucun cas.
 - **Q4 — Export SVG des traits doux** : flou approché (vectoriel, pas exact) ou image intégrée (exacte, pas vectorielle) ?
   PDF : image d'abord, masque doux exact ensuite — d'accord ?
-- **Q5 — Le doigt** : estompe vectorielle (E : nette en plongée, coûteuse, inédite) ou patchs raster (C : classique,
-  floue en plongée) ? Proposé : banc d'essai E avec critère d'arrêt, C en repli.
+- **Q5 — Le doigt, destructif ou non ?** En H, une estompe SUIT ce qui est dessous : annuler ou déplacer un trait
+  ancien la recalcule ailleurs, et elle reste juste en plongée (après ~1 s de mise au point dans une zone très
+  estompée). Procreate, lui, FIGE ce que le doigt a touché. Proposé : H non destructif ; une commande « figer
+  l'estompe » (repli C) pour qui veut le comportement de Procreate. La mise au point est-elle acceptable ?
 - **Q6 — Effilage d'opacité en direct** : la fin du trait s'éclaircit sous la pointe pendant le geste (comme l'effilage
   de taille aujourd'hui) — ou seulement au lever ?
 - **Q7 — Quelles brosses Procreate possèdes-tu ?** Le corpus d'I1 doit être le tien (plus une dizaine gratuites).
