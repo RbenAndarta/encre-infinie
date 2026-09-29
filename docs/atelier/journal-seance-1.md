@@ -213,3 +213,15 @@
   de main (1 000-2 000 px/s) ; aplats opaques + opacité de calque, glacis pour la lumière seulement ; capture
   vidéo continue dès le début ; une plongée profonde par heure ; un geste d'artiste AVANT chaque appel d'API ;
   le build de l'atelier REFAIT (celui de 4180 date de 21:14 : il n'a pas A30).
+
+### Retour de Reda sur le bilan (23:00)
+
+- A30 : « pourquoi c'est arrivé ? il faut le corriger de manière définitive — est-ce la puissance de mon Mac ? »
+  → réponse honnête : cause NON établie ; indice fort (la perte revenait toutes les ~6 s, relancée par chaque
+  recuisson) = une charge GPU d'un seul bloc ; son Mac est la machine plancher, c'est à l'app de tenir ; la cure
+  passe par un banc qui reproduit la perte, puis des budgets GPU/mémoire (séance 2, point 3).
+- A28 : « corrige cela » ; A35 : « teste cela » ; nouveau constat **A36** : le dézoom La pièce → Rue sous la
+  pluie est « vraiment perturbant » (vue d'ensemble par morceaux) → « ralentir le dézoom pour que l'affichage
+  soit normal ».
+- Validés : l'ordre de la séance 2, **P1** (« oui pour l'effet Google Earth »), P4 bis et P2 (« je valide tes
+  recos si cela permet de régler les problèmes »).

@@ -1,5 +1,19 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎨 2026-09-29 (23:00) — ATELIER SÉANCE 1 CLOSE (fc3f44e → a4d4d4d + décisions) ; PROCHAIN PAS = ATELIER SÉANCE 2, ORDRE VALIDÉ PAR REDA
+>
+> **Prompt de reprise** : « Reprends l'atelier, séance 2, dans l'ordre validé par Reda
+> (`docs/plan-v1-testeurs.md` § Atelier). Lis d'abord `docs/atelier/journal-seance-1.md` (point 8, bilan, retour
+> de Reda), `docs/atelier/constats.md` (A28, A30, A36) et `docs/lecons-erreurs.md` n° 164-169. Puis : (1) A28 —
+> repars de `docs/atelier/a28-premier-jet.patch` et de la piste de la garde (échantillonnage de perfect-freehand,
+> banc du ruban vif frame par frame), implémenteur + garde bloquante + `banc:tap` vert ; (2) rebâtis le build de
+> l'atelier (`.atelier/dist`, port 4180), poste VISIBLE, gestes en rafale ; (3) charge A31/A32 + CAUSE de A30 :
+> banc « peinture dense » qui reproduit la perte sur ce Mac, puis budgets GPU/mémoire ; (4) A36 + P1 vol à la
+> Google Earth + précuisson + P4 bis ; (5) A34 ; (6) A35 rejoué hors pilotage ; (7) P2. »
+>
+> Régime inchangé : garde bloquante + banc + un commit par tranche ; peindre sur le build à part, jamais sur 5173 ;
+> jamais de merge sur main ni de mise en ligne sans Reda ; 10 min de ressenti de Reda en fin d'étape seulement.
+
 > # ✅ 2026-09-18 (01:00) — GOMME PIXEL VALIDÉE PAR REDA (« c'est bon, tout est ok ») SUR LA RÈGLE UNIQUE ; EN COURS : LES 16 GESTES (mémoire encre-liste-a-rejouer-2026-09-16), PUIS BLOC E + § 2.11, PUIS « TRAITE LE PUPITRE »
 >
 > # 🟢 2026-09-18 (00:15) — GOMME, 5e CORRECTIF (71296fe) : LA RÈGLE UNIQUE — TOUTE MORSURE PARTIELLE GARDE LA BANDE, LA DÉCOUPE N'EST AUTORISÉE QUE SUR UNE TRAVERSÉE PLEINE ; LE PROCHAIN PAS EST LE RETEST DE REDA (⌘⇧R) PUIS LES 16 GESTES

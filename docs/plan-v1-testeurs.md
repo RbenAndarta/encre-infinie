@@ -75,6 +75,13 @@ captures + index : `.atelier/seance-1/index.html` (hors dépôt). Établi : `ban
   garde dans `constats.md` (corriger l'échantillonnage de perfect-freehand, banc du ruban vif) ; (2) **A35** Chrome s'est fermé
   pendant l'export .encre d'un gros document (2/2 sous Playwright) — le rapport de plantage de Reda montre un
   plantage NATIF du processus principal de Chrome (probablement hors app) : à rejouer dans un Chrome non piloté.
+- **ORDRE DE LA SÉANCE 2, VALIDÉ PAR REDA (29/09, 23:00)** : (1) **A28** refait proprement (échantillonnage +
+  banc du ruban vif) ; (2) **build de l'atelier refait** (celui de 4180 date de 21:14, sans A30) ; (3) **charge :
+  A31/A32 + la CAUSE de A30** (banc « peinture dense » qui reproduit la perte sur le Mac de Reda, puis budget GPU
+  par image et budget mémoire — « corrige ça de manière définitive ») ; (4) **A36 + P1 + P4 bis** : le vol entre
+  repères à la Google Earth (VALIDÉ), avec précuisson de la destination et image basse résolution au retour
+  (« le dézoom est vraiment perturbant ») ; (5) **A34** flou en zoom profond ; (6) **A35** export rejoué dans un
+  Chrome NON piloté (« teste cela ») ; (7) P2 rejeu où le trait se trace (validé dans son principe).
 - **Charge (étape 2 élargie)** : A31 une vraie peinture (~21 000 gros traits) → recuissons de 15 s à 1 min 30,
   écran vide à ×2 ; A32 trou d'un calque masqué en vue dense ; banc « peinture dense » à créer.
 - **Zoom profond** (cœur du produit, testé à ×38, ×1 696, ×183 839 : peinture, gomme, repères) : ça tient ;

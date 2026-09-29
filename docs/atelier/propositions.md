@@ -5,6 +5,14 @@
 > complet puis un autre » ; « teste tout, consigne et propose ». Chaque proposition part d'une MESURE
 > faite ce soir. Rien n'est codé ici : ce sont des tranches à arbitrer (le plan gèle les nouveaux outils
 > avant les testeurs — à Reda de dire si celles-ci passent devant).
+>
+> **DÉCISIONS DE REDA (29/09, 23:00)** : « oui pour l'effet Google Earth » (**P1 VALIDÉ**) ; « je valide tes
+> recos si cela permet de régler les problèmes » → **P4 bis VALIDÉ** (c'est le remède à ce qu'il signale : « le
+> dézoom de La pièce vers Rue sous la pluie est vraiment perturbant, il faudrait le ralentir pour que
+> l'affichage soit normal » — constat A36) et **P2 validé dans son principe** (rejeu où le trait se trace, après
+> les correctifs). Ces tranches passent DEVANT le gel « pas de nouvel outil » : ce sont des défauts ressentis.
+> Pour A36, ralentir seul ne suffit pas : le vol doit PRÉCUIRE la destination pendant qu'il glisse, et l'image
+> basse résolution couvre ce qui n'est pas encore cuit — jamais de trous.
 
 ## P1 — Le vol entre repères (« à la Google Earth »)
 

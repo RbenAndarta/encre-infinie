@@ -165,13 +165,13 @@ moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim da
 **CAP ACTUEL (2026-09-29) — ÉTAPE 1 « SÛRETÉ DU DISQUE » FAITE (4ec05a3 → 7e807ac, dont la gomme pixel en
 zoom profond et la règle « au relâché, jamais moins effacé que l'aperçu »). ATELIER SÉANCE 1 FAITE le 29/09 (bilan
 dans `docs/plan-v1-testeurs.md` § Atelier, journal `docs/atelier/journal-seance-1.md`, constats A20-A35) : 4 correctifs
-committés (build de prod, harnais, référence A22, perte de contexte WebGL A30 c50a22a). PROCHAIN PAS = A28 (tap
-invisible) : premier jet REFUSÉ par la garde (pulsation du ruban vif au début de chaque trait) — patch
-`docs/atelier/a28-premier-jet.patch`, banc rouge `banc:tap`, piste dans `docs/atelier/constats.md` ; A35 (Chrome fermé pendant l'export
-.encre d'un gros document) = plantage NATIF de Chrome sous Playwright d'après le rapport de Reda, à rejouer hors
-automatisation ; puis la charge (A31/A32, étape 2 élargie). Claude teste EN ARTISTE (mémoire `reda-atelier-claude-teste`, établi
+committés (build de prod, harnais, référence A22, perte de contexte WebGL A30 c50a22a). PROCHAIN PAS = ATELIER SÉANCE 2, ordre VALIDÉ par Reda (29/09 23:00, `docs/plan-v1-testeurs.md`) : (1) A28 tap
+invisible — premier jet REFUSÉ par la garde (pulsation du ruban vif), patch `docs/atelier/a28-premier-jet.patch`,
+banc rouge `banc:tap`, piste dans `docs/atelier/constats.md` ; (2) rebâtir le build de l'atelier ; (3) charge A31/A32
++ CAUSE de A30 (le bandeau est le filet, pas la cure) ; (4) A36 + P1 vol entre repères à la Google Earth (VALIDÉ) +
+P4 bis image basse résolution au retour ; (5) A34 ; (6) A35 rejoué hors pilotage ; (7) P2 rejeu animé. Claude teste EN ARTISTE (mémoire `reda-atelier-claude-teste`, établi
 `bancs/atelier/poste.mjs`, build servi à part sur 4180, jamais le serveur de dev). Pas de refactor ni de nouvel outil
-avant les testeurs (les propositions P1 vol entre repères / P2 rejeu animé attendent l'arbitrage de Reda).
+avant les testeurs, SAUF P1/P4 bis/P2 validés par Reda le 29/09 (défauts ressentis).
 Pupitre : https://claude.ai/artifact/126QZtY7BYEB5ku7U6G6JT.**
 Régime : garde bloquante + banc + un commit par tranche ; FEU VERT RESSENTI de Reda à la fin de
 CHAQUE étape du plan (fin des gates différés) ; jamais de merge sur main ni de mise en ligne sans lui.
