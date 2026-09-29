@@ -162,11 +162,12 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-28) — REVUE EN ÉQUIPE FAITE (6/6 « bonne direction, à corriger »), CAP = PREMIERS TESTEURS.
-État vivant et ordre des étapes : `docs/plan-v1-testeurs.md` (remplace les bandeaux empilés). Étape en cours :
-1 « sûreté du disque », plan détaillé `docs/superpowers/plans/2026-09-28-surete-du-disque.md`. Pas de refactor
-(11B, sortie de main.ts) ni de nouvel outil avant les testeurs. Gomme : la bande est l'objet (pas de découpeur
-du contour vivant) ; Clipper2 seulement à l'export, étape 5. Pupitre : https://claude.ai/artifact/126QZtY7BYEB5ku7U6G6JT.**
+**CAP ACTUEL (2026-09-29) — ÉTAPE 1 « SÛRETÉ DU DISQUE » FAITE (4ec05a3 → 7e807ac, dont la gomme pixel en
+zoom profond et la règle « au relâché, jamais moins effacé que l'aperçu »). PROCHAIN PAS = L'ATELIER, SÉANCE 1
+(premier jet de 4 h) : Claude teste EN ARTISTE à la place de Reda (mémoire `reda-atelier-claude-teste`, modèle dans
+`.atelier/`, journal et constats dans `docs/atelier/`), sur un BUILD servi à part (jamais le serveur de dev : HMR),
+timelapse sur le Bureau. État vivant : `docs/plan-v1-testeurs.md`. Pas de refactor ni de nouvel outil avant les
+testeurs. Pupitre : https://claude.ai/artifact/126QZtY7BYEB5ku7U6G6JT.**
 Régime : garde bloquante + banc + un commit par tranche ; FEU VERT RESSENTI de Reda à la fin de
 CHAQUE étape du plan (fin des gates différés) ; jamais de merge sur main ni de mise en ligne sans lui.
 

@@ -71,17 +71,29 @@ chaque fin pour qu'il puisse faire /clear ; la séance 1 (PREMIER JET) dure 4 h 
 | 4 | **Gate réduit (30 min) → merge sur `main` → mise en ligne protégée → bouton « Signaler » → 3 à 5 testeurs, 2 semaines** | 1 jour + 2 semaines | ton feu vert pour merger ET pour mettre en ligne |
 | 5 | Après les testeurs, dans l'ordre que leurs retours imposeront | — | — |
 
-### Étape 1 — Sûreté du disque
+### Étape 1 — Sûreté du disque — ✅ FAITE (29/09)
 
-Plan détaillé : `docs/superpowers/plans/2026-09-28-surete-du-disque.md`.
+Plan détaillé : `docs/superpowers/plans/2026-09-28-surete-du-disque.md` ; registre d'exécution :
+`.superpowers/sdd/2026-09-28-surete-du-disque/progress.md` (hors dépôt).
 
-1. Écrire sur le disque quand l'onglet se ferme ou passe en arrière-plan (aujourd'hui : jusqu'à
-   ~6 s de travail perdues par un ⌘W ou ⌘R).
-2. Demander au navigateur de garder tes documents, et le dire dans la Galerie s'il refuse.
-3. Une compaction du chargement qui échoue se voit (bandeau) au lieu d'écraser des traits.
-4. ~~La gomme pixel dans un repère profond~~ — **SUSPENDU** (outil : on n'y touche pas avant
-   le test de Reda). À vérifier pendant son test : zoomer très profond, gommer au pixel.
-5. La Galerie refuse de supprimer un document ouvert dans un autre onglet.
+1. ✅ Écrire sur le disque quand l'onglet se ferme ou passe en arrière-plan — 4ec05a3 (la garde
+   a arrêté un piège : `commit()` avant la fusion de la table des nœuds aurait dégradé un
+   document au premier trait en zoom profond).
+2. ✅ Demander au navigateur de garder tes documents, le dire dans la Galerie s'il refuse — c9757f3.
+3. ✅ Une compaction qui échoue en asynchrone se voit (bandeau) au lieu d'écraser des traits — 074645a.
+4. ✅ **Gomme pixel en zoom profond** (réactivée : Reda l'a rencontrée en testant, noeud 7 à
+   ×10^55, `candidats 0`) — db3b8fe (index du nœud de naissance), 1797fe0 (encre des nœuds
+   ANCÊTRES), 29ab5e3 (**la règle : au relâché, jamais moins effacé que l'aperçu** — découpe
+   seulement si son erreur bornée ≤ 2 px écran, sinon bande, posée aussi dans chaque nœud
+   ancêtre mordu ; au passage : une bande devenue loupe rendait l'ÉCRAN NOIR, corrigé).
+   Coût accepté : bien plus de bandes sur tracé rapide ou zoomé (constats A18/A19).
+5. ✅ La Galerie refuse de supprimer un document ouvert dans un autre onglet (et ne ment plus
+   quand deux entrées partagent la base du document ouvert) — 7e807ac.
+
+Leçons 162 (gomme / unités de nœud / bancs à gestes de main) et 163 (débounce, verrou,
+commit après la fusion). Mineurs reportés : registre SDD + `docs/atelier/constats.md`.
+**Ressenti de Reda (10 min) : à faire** — dessiner un trait, ⌘R tout de suite : il est là ;
+zoomer très profond et gommer au pixel : ça efface et ça reste effacé.
 
 ### Étape 2 — Fluidité avec beaucoup de calques
 
