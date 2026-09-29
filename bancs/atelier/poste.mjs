@@ -100,13 +100,24 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms))
  * Un trait de stylet complet. `pts` = `[x, y]` ou `[x, y, p]` en px de viewport ;
  * `dt` = pause entre deux points (0 = aussi vite que CDP le permet, ~1 ms).
  */
-async function geste({ pts, type = 'pen', pression = 0.5, modif = {}, dt = 0, sansRelache = false, tilt }) {
+async function geste({ pts, type = 'pen', pression = 0.5, modif = {}, dt = 0, sansRelache = false, tilt, rafale = false }) {
   const m = bitsModif(modif)
   const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: type, modifiers: m }
   if (tilt) { commun.tiltX = tilt[0]; commun.tiltY = tilt[1] }
   const p = (pt) => (pt.length > 2 ? pt[2] : pression)
   await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: p(pts[0]) })
-  for (let i = 1; i < pts.length; i++) {
+  if (rafale) {
+    // À LA VITESSE D'UNE MAIN (29/09, question de Reda « pourquoi tes traits sont lents ? ») : attendre
+    // l'accusé de CHAQUE point cale le pilote sur UN point par image (16,6 ms mesurés) — un trait de 600
+    // points durait 10 s. Ici les points partent à leur cadence `dt` SANS attendre leur accusé : Chrome les
+    // regroupe par image comme ceux d'un stylet (événements coalescés), et c'est ce chemin-là qu'on éprouve.
+    const envois = []
+    for (let i = 1; i < pts.length; i++) {
+      if (dt > 0) await dormir(dt)
+      envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]) }))
+    }
+    await Promise.all(envois)
+  } else for (let i = 1; i < pts.length; i++) {
     if (dt > 0) await dormir(dt)
     await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]) })
   }
