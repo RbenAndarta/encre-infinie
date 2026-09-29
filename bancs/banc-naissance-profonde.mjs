@@ -138,7 +138,7 @@ const RESOLUTION_MIN_PX = 1e-30
  * donc dérivé, et sa valeur annoncée est elle-même vérifiée par le dernier cas
  * du run complet.
  */
-const CAS_TOTAL = 40
+const CAS_TOTAL = 45
 let joues = 0
 /** Cas qu'un abandon en amont a empêché de jouer — le code de sortie les porte. */
 let nonJoues = 0
@@ -327,6 +327,12 @@ const TOL_G = 40
  * entaille ne « s'entrouvre » pas —, et la marge absorbe la rastérisation. */
 const PLEIN_G = 0.9
 const VIDE_G = 0.1
+/** Bloc H : le zoom de RACINE où le trait ancêtre est tracé — sous `2³² ≈
+ * 4,29·10⁹`, donc encore au nœud 0 — puis ×4 le fait basculer dans un nœud. Et
+ * l'écart qui l'éloigne du décor (unités monde) : une zone VIERGE, loin du nœud
+ * de la plongée, pour que la bascule ouvre un nœud neuf sans encre d'autrui. */
+const Z_BORD = 3e9
+const ECART_H = 1e5
 
 /**
  * L'ENCRE D'UN RECTANGLE, PAR LA CAPTURE — le seul instrument qui voie
@@ -391,31 +397,41 @@ const encreExport = (page, hex, r) =>
     [r, hex, TOL_G],
   )
 
-/**
- * UN COUP DE GOMME PIXEL EN TRAVERS D'UN TRAIT ÉPAIS NEUF, tracé à la hauteur
- * `y` dans le repère COURANT de la caméra, mesuré PENDANT (geste laissé en
- * cours, capture) puis APRÈS le relâché (export + bilan + document).
- *
- * Le même bloc sert en profondeur et à la racine : le contrôle racine est ce
- * qui prouve que l'instrument SAIT voir un effacement — sans lui, un rouge en
- * profondeur ne dirait pas si c'est le moteur ou la mesure qui ne voit rien.
- */
-async function coupDeGommePixel(page, cdp, y) {
+/** Un trait ÉPAIS au pinceau, horizontal à la hauteur `y`, en `n` points —
+ * rend son obstacle éventuel et le trait tel que le DOCUMENT le porte. */
+async function traitEpais(page, cdp, y, n = 45) {
   await choisirOutil(page, 'pinceau')
   await reglerTaille(page, TAILLE_G)
-  const obsTrait = await tracer(page, cdp, segment(200, y, 1100, y, 45, 0.9))
+  const obsTrait = await tracer(page, cdp, segment(200, y, 1100, y, n, 0.9))
   const t = await page.evaluate(() => {
     const v = window.__encre.strokes.filter((s) => !s.deleted && !s.erase)
     const s = v[v.length - 1]
-    return { id: s.id, nd: s.nd ?? 0, hex: `#${(s.color >>> 0).toString(16).padStart(6, '0')}` }
+    return { id: s.id, nd: s.nd ?? 0, loupe: s.loupe === true, hex: `#${(s.color >>> 0).toString(16).padStart(6, '0')}` }
   })
+  return { obsTrait, t }
+}
+
+/**
+ * UN COUP DE GOMME PIXEL EN TRAVERS du trait `t`, dont l'axe est à la hauteur
+ * `y` À L'ÉCRAN, mesuré PENDANT (geste laissé en cours, capture) puis APRÈS le
+ * relâché (export + bilan + document). Séparé du tracé pour que le trait puisse
+ * changer de repère entre les deux (bloc H : tracé à la racine, gommé depuis un
+ * nœud).
+ *
+ * `[haut, bas]` : la course du geste de part et d'autre de l'axe, en px écran.
+ * Elle doit DÉBORDER le trait affiché de plus que le rayon de la gomme : un
+ * embout de bande qui ne fait qu'EFFLEURER le bord crée une section partielle
+ * ENTRE deux points, que ni T1 ni la règle unique ne voient, et la découpe
+ * rebouche l'entaille (mesuré à la racine comme en profondeur, rapport 4b).
+ */
+async function gommerEnTravers(page, cdp, t, y, [haut, bas] = [90, 110]) {
   const R = [XG - DEMI_G[0], y - DEMI_G[1], XG + DEMI_G[0], y + DEMI_G[1]]
   const aire = 4 * DEMI_G[0] * DEMI_G[1]
   const avant = await encreCapture(page, t.hex, R)
   const avantExport = await encreExport(page, t.hex, R)
   const mode = await choisirGomme(page, TITRE_GOMME_PIXEL)
   await reglerTaille(page, GOMME_G)
-  const g = segment(XG, y - 90, XG, y + 110, 20, 0.9)
+  const g = segment(XG, y - haut, XG, y + bas, 20, 0.9)
   const obsGomme = await obstacle(page, g)
   let pendant = -1
   if (obsGomme === null) {
@@ -423,23 +439,57 @@ async function coupDeGommePixel(page, cdp, y) {
     await geste(cdp, g, { type: 'pen', sansRelache: true })
     await frame(page, 3)
     pendant = await encreCapture(page, t.hex, R)
-    await relacher(cdp, XG, y + 110, 'pen')
+    await relacher(cdp, XG, y + bas, 'pen')
     await dodo(page, 700)
   }
   const bilan = await page.evaluate(() => window.__encre.gomme())
   const apres = await encreExport(page, t.hex, R)
+  // L'écran aussi, APRÈS : si export et capture divergent, c'est un chemin de
+  // rendu qui ment, pas la découpe (n°48 dans l'autre sens).
+  const apresCapture = await encreCapture(page, t.hex, R)
   const doc = await page.evaluate((id) => {
     const E = window.__encre
     const vivants = E.strokes.filter((s) => !s.deleted)
     return {
       parentVivant: vivants.some((s) => s.id === id),
       neufs: vivants.filter((s) => s.id > id && !s.erase).map((s) => s.nd ?? 0),
-      bandes: vivants.filter((s) => s.erase).length,
+      // OÙ la coupe est tombée : l'étendue ÉCRAN (x) de chaque morceau, projetée
+      // par la triade de SON nœud (`noeudVersEcran`, le chemin du rendu). Un
+      // morceau qui couvre `XG` dit « découpé, mais à côté ».
+      etendues: vivants
+        .filter((s) => s.id > id && !s.erase)
+        .map((s) => {
+          const c = E.camera
+          if (!c.noeudVersEcran(s.originX, s.originY, s.nd ?? 0)) return null
+          const ex = c.ecrX
+          const k = c.vueZoom / s.drawZoom
+          let a = Infinity
+          let b = -Infinity
+          for (let i = 0; i < s.points.length; i += 3) {
+            a = Math.min(a, ex + s.points[i] * k)
+            b = Math.max(b, ex + s.points[i] * k)
+          }
+          return [Math.round(a), Math.round(b)]
+        }),
+      bandes: vivants.filter((s) => s.erase).map((s) => s.nd ?? 0),
       composite: E.state().composite,
       node: E.etageCam().node,
     }
   }, t.id)
-  return { obsTrait, obsGomme, t, R, aire, avant, avantExport, mode, pendant, apres, bilan, doc }
+  return { obsGomme, R, aire, avant, avantExport, mode, pendant, apres, apresCapture, bilan, doc }
+}
+
+/**
+ * UN COUP DE GOMME PIXEL EN TRAVERS D'UN TRAIT ÉPAIS NEUF, tracé à la hauteur
+ * `y` dans le repère COURANT de la caméra.
+ *
+ * Le même bloc sert en profondeur et à la racine : le contrôle racine est ce
+ * qui prouve que l'instrument SAIT voir un effacement — sans lui, un rouge en
+ * profondeur ne dirait pas si c'est le moteur ou la mesure qui ne voit rien.
+ */
+async function coupDeGommePixel(page, cdp, y) {
+  const { obsTrait, t } = await traitEpais(page, cdp, y)
+  return { obsTrait, t, ...(await gommerEnTravers(page, cdp, t, y)) }
 }
 
 /** Emmène la caméra LOIN de l'origine du monde, à zoom 1, sans inertie —
@@ -1033,7 +1083,7 @@ await jouer('BANC DE LA NAISSANCE PROFONDE (zoom ∞, T2b-2/T4)', async (j) => {
     cas(
       'G3 · …par la DÉCOUPE, et les morceaux restent dans le nœud du geste',
       `matérialisée, refus nul, ≥ 1 candidat et ≥ 1 coupe ; parent retiré, morceaux à nd = ${plonge.node}, aucune bande`,
-      `bilan ${JSON.stringify(G.bilan)} · parent vivant ${G.doc.parentVivant} · morceaux nd ${JSON.stringify(G.doc.neufs)} · bandes ${G.doc.bandes}`,
+      `bilan ${JSON.stringify(G.bilan)} · parent vivant ${G.doc.parentVivant} · morceaux nd ${JSON.stringify(G.doc.neufs)} · bandes ${JSON.stringify(G.doc.bandes)}`,
       G.bilan.materialisee === true &&
         G.bilan.refus === null &&
         G.bilan.candidats >= 1 &&
@@ -1041,7 +1091,7 @@ await jouer('BANC DE LA NAISSANCE PROFONDE (zoom ∞, T2b-2/T4)', async (j) => {
         !G.doc.parentVivant &&
         G.doc.neufs.length >= 1 &&
         G.doc.neufs.every((nd) => nd === plonge.node) &&
-        G.doc.bandes === 0,
+        G.doc.bandes.length === 0,
     )
     // ⌘Z : UN pas rend le trait entier, AVEC son nœud — la découpe d'un nœud
     // doit être aussi réversible qu'à la racine (`splitStroke` hérite de `s.nd`).
@@ -1085,6 +1135,89 @@ await jouer('BANC DE LA NAISSANCE PROFONDE (zoom ∞, T2b-2/T4)', async (j) => {
       `≤ ${VIDE_G * 100} % de l’encre d’avant, matérialisée avec ≥ 1 coupe`,
       `${GR.apres} px (avant ${GR.avantExport}) · bilan ${JSON.stringify(GR.bilan)}`,
       GR.apres >= 0 && GR.apres <= VIDE_G * GR.avantExport && GR.bilan.materialisee === true && GR.bilan.coupes >= 1,
+    )
+
+    /* ══ H. L'ENCRE D'UN NŒUD ANCÊTRE (tranche 4b) ══
+     *
+     * « J'ai dessiné, j'ai zoomé plus loin, je gomme » : le trait est né dans
+     * le nœud d'AVANT la bascule, la gomme naît dans celui d'après. L'aperçu le
+     * creuse (il mord tout ce qui est à l'écran) ; au relâché, un plan qui ne
+     * cherche que dans le nœud de la gomme ne le voit pas, et il REVIENT — la
+     * n°150 par le repère, une seconde fois. La bande gardée ne le sauverait
+     * pas : elle vit dans le champ du nœud de la gomme, rendu APRÈS celui de la
+     * racine (`fieldFor`). Seule la DÉCOUPE efface ici.
+     *
+     * Le trait est DENSE (450 points, ~2 px) et la gomme le TRAVERSE de part
+     * en part avec de la marge (course 150/180 px pour un trait affiché ~196 px
+     * sous le ×4) : la traversée est PLEINE et la règle unique (n°161) la
+     * découpe. Une morsure PARTIELLE serait refusée, et la bande gardée —
+     * dans le nœud de la gomme — ne tiendrait pas cette encre de racine : elle
+     * revient (mesuré, rapport 4b). C'est un arbitrage ouvert, pas ce cas-ci.
+     */
+    await allerLoin(page, LOIN + ECART_H)
+    await dodo(page, 300)
+    await poserZoom(page, Z_BORD)
+    const hAvant = await etageCam(page)
+    const { obsTrait: obsH, t: tH } = await traitEpais(page, cdp, CY, 450)
+    await page.evaluate(() => {
+      const c = window.__encre.camera
+      c.stopGlide()
+      c.zoomAtDirect(600, 400, 4)
+    })
+    await dodo(page, 400)
+    const hApres = await etageCam(page)
+    const H = await gommerEnTravers(page, cdp, tH, CY, [150, 180])
+    cas(
+      'H · prémisse — un trait ÉPAIS né à la RACINE juste sous la bascule, puis ×4 : il est devenu l’encre d’un ANCÊTRE',
+      `trait à nd = 0 tracé au nœud 0 (zoom ${Z_BORD.toExponential(0)} < 2³²), caméra ensuite dans un nœud ≠ 0 à l’étage 1, mode « pixel », cœur plein (≥ ${PLEIN_G * 100} %)`,
+      `obstacles ${obsH ?? '—'} / ${H.obsGomme ?? '—'} · node ${hAvant.node} → ${hApres.node} (étage ${hApres.etage}, zoom local ${hApres.zoomLocal.toExponential(2)}) · nd ${tH.nd} · mode ${H.mode} · avant ${H.avant} px (export ${H.avantExport})`,
+      obsH === null &&
+        H.obsGomme === null &&
+        hAvant.node === 0 &&
+        tH.nd === 0 &&
+        hApres.node !== 0 &&
+        hApres.etage === 1 &&
+        H.doc.node === hApres.node &&
+        H.mode === 'pixel' &&
+        H.avant >= PLEIN_G * H.aire &&
+        H.avantExport >= PLEIN_G * H.aire,
+    )
+    cas(
+      'H1 · PENDANT, l’aperçu creuse l’encre de l’ancêtre (capture)',
+      `≤ ${VIDE_G * 100} % de l’encre d’avant`,
+      `${H.pendant} px (avant ${H.avant}) · composite ${H.doc.composite}`,
+      H.pendant >= 0 && H.pendant <= VIDE_G * H.avant,
+    )
+    cas(
+      'H2 · APRÈS le relâché, l’encre de l’ancêtre est PARTIE (export)',
+      `≤ ${VIDE_G * 100} % de l’encre d’avant — elle ne REVIENT pas`,
+      `${H.apres} px à l’export, ${H.apresCapture} à l’écran (avant ${H.avantExport}) · bilan ${JSON.stringify(H.bilan)}`,
+      H.apres >= 0 && H.apres <= VIDE_G * H.avantExport,
+    )
+    cas(
+      'H3 · …par la DÉCOUPE, et les morceaux restent dans le nœud du TRAIT (pas celui de la gomme)',
+      'matérialisée, refus nul, ≥ 1 coupe ; parent retiré, morceaux à nd = 0, aucune bande',
+      `bilan ${JSON.stringify(H.bilan)} · parent vivant ${H.doc.parentVivant} · morceaux nd ${JSON.stringify(H.doc.neufs)} en x ${JSON.stringify(H.doc.etendues)} · bandes ${JSON.stringify(H.doc.bandes)}`,
+      H.bilan.materialisee === true &&
+        H.bilan.refus === null &&
+        H.bilan.coupes >= 1 &&
+        !H.doc.parentVivant &&
+        H.doc.neufs.length >= 1 &&
+        H.doc.neufs.every((nd) => nd === 0) &&
+        H.doc.bandes.length === 0,
+    )
+    await page.keyboard.press('Meta+z')
+    await dodo(page, 400)
+    const hUndo = await encreExport(page, tH.hex, H.R)
+    const hUndoDoc = await page.evaluate((id) => {
+      const s = window.__encre.strokes[id]
+      return { vivant: s !== undefined && !s.deleted, nd: s?.nd ?? 0 }
+    }, tH.id)
+    cas(
+      'H4 · ⌘Z rend le trait ancêtre ENTIER, dans son nœud',
+      `le parent revit à nd = 0, cœur de nouveau plein (≥ ${PLEIN_G * 100} %)`,
+      `parent ${JSON.stringify(hUndoDoc)} · ${hUndo} px (avant ${H.avantExport})`,
+      hUndoDoc.vivant && hUndoDoc.nd === 0 && hUndo >= PLEIN_G * H.avantExport,
     )
 
     /* ══ CONTRE-PREUVE — le banc sait-il encore dire non ? ══

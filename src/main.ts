@@ -8192,7 +8192,7 @@ interface PlanGomme {
  * (leçon n°58) : c'est le chemin de production d'aujourd'hui, exercé par tout
  * document en `?legacy=1` et par tout trait verrouillé en épaisseur.
  */
-function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: number, oy: number, dz: number, nd: number, portee: number[] | null, calque: number): PlanGomme {
+function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: number, fy: number, ndNe: number, portee: number[] | null, calque: number): PlanGomme {
   const plan: PlanGomme = { candidats: 0, mordus: 0, coupes: [], avales: [], refus: null }
   if (!useChunks) {
     plan.refus = 'legacy'
@@ -8261,44 +8261,71 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
    */
   const budgetSections = Math.max(1, Math.floor(GOMME_TRAVAIL_MAX / (contour.length / 2)))
   const budget = { reste: budgetSections }
-  // …puis porté en MONDE, une seule fois. C'est le repère commun : chaque trait
-  // candidat le ramènera ensuite dans le sien. Passer par l'ÉCRAN
-  // (`polyToStrokeLocal`) serait un détour ET une dépendance à la caméra, que
-  // rien n'oblige ici — la bande vient d'être posée, pas visée.
-  const monde = new Array<number>(contour.length)
-  for (let i = 0; i < contour.length; i += 2) {
-    monde[i] = ox + contour[i]! / dz
-    monde[i + 1] = oy + contour[i + 1]! / dz
-  }
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (let i = 0; i < monde.length; i += 2) {
-    x0 = Math.min(x0, monde[i]!)
-    x1 = Math.max(x1, monde[i]!)
-    y0 = Math.min(y0, monde[i + 1]!)
-    y1 = Math.max(y1, monde[i + 1]!)
-  }
-  const cibles: StrokeRec[] = []
   /**
-   * L'INDEX DU NŒUD DE NAISSANCE, jamais celui de la racine (constat de Reda du
-   * 29/09). `monde` est en unités de `nd` — `ox/oy/dz` en sortent — et
-   * `indexFor(nd)` ne range que des traits de `nd` : bbox, candidats et
-   * `mondeVersStrokeLocal` parlent donc le même repère (n°50). L'index de la
-   * racine, interrogé avec ces unités-là, rendait 0 candidat hors racine : ni
-   * découpe ni bande, le non-événement de la n°150. `nd = 0` rend `index` même.
+   * TOUS LES NŒUDS ACTIFS — celui de la caméra, qui est le nœud de naissance,
+   * PUIS ses ancêtres, comme `eraseAt`. L'aperçu mord TOUTE l'encre à l'écran,
+   * et un trait tracé avant une bascule d'étage vit dans le nœud d'AVANT
+   * (« j'ai dessiné, j'ai zoomé plus loin, je gomme ») : ne chercher que dans le
+   * nœud de naissance le laissait REVENIR au relâché (tranche 4b). La bande
+   * gardée ne le tiendrait pas non plus — elle vit dans le champ du nœud de
+   * naissance, rendu APRÈS celui de la racine (`fieldFor`). Et l'index de la
+   * RACINE seul (avant la tranche 4) rendait 0 candidat, ou des candidats FAUX :
+   * de l'encre de racine proche de l'origine, découpée hors écran.
+   *
+   * COPIE du tampon partagé de `noeudsActifs()` : `ecranVersNoeud` ne le
+   * réécrit pas, mais un appel imbriqué futur le ferait sous la boucle.
    */
-  indexFor(nd).query(x0, y0, x1, y1, 0, (id) => {
-    const s = strokes[id]!
-    // LA PORTÉE EST EXACTEMENT CELLE DE LA GOMME D'AUJOURD'HUI — arbitrage 2 du
-    // dossier, et il ne se discute pas ici : une gomme qui change de portée en
-    // changeant de mécanisme serait deux corrections dans un diff.
-    if (s.deleted || s.erase) return
-    if (portee === null ? s.layerId !== calque : !portee.includes(s.layerId)) return
-    if (estVerrouille(s)) return // verrou par trait (lame 2) ET verrou de calque
-    cibles.push(s)
-  })
+  const cibles: Array<{ s: StrokeRec; monde: number[]; dz: number }> = []
+  for (const nd of noeudsActifs().slice()) {
+    // La bande dans les unités de CE nœud : son origine d'écran portée par
+    // `ecranVersNoeud`, puis le contour (px d'écran dé-rotés, cf. `endStroke`)
+    // divisé par le zoom du nœud — aucun trait n'est visé par l'écran, c'est la
+    // bande qu'on transporte, une fois par nœud. `ptX/ptY/vueZoom` sont lus
+    // AUSSITÔT (l'appel suivant les réécrit). Au nœud de naissance, c'est le
+    // même appel, aux mêmes arguments, que la triade passée à `addStroke`.
+    if (!camera.ecranVersNoeud(fx, fy, nd)) continue
+    const ox = camera.ptX
+    const oy = camera.ptY
+    const dz = camera.vueZoom
+    const ancetre = nd !== ndNe
+    const monde = new Array<number>(contour.length)
+    for (let i = 0; i < contour.length; i += 2) {
+      monde[i] = ox + contour[i]! / dz
+      monde[i + 1] = oy + contour[i + 1]! / dz
+    }
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (let i = 0; i < monde.length; i += 2) {
+      x0 = Math.min(x0, monde[i]!)
+      x1 = Math.max(x1, monde[i]!)
+      y0 = Math.min(y0, monde[i + 1]!)
+      y1 = Math.max(y1, monde[i + 1]!)
+    }
+    // `indexFor(nd)` ne range que des traits de `nd` : bbox, candidats et
+    // `mondeVersStrokeLocal` parlent le même repère (n°50).
+    indexFor(nd).query(x0, y0, x1, y1, 0, (id) => {
+      const s = strokes[id]!
+      // LA PORTÉE EST EXACTEMENT CELLE DE LA GOMME D'AUJOURD'HUI — arbitrage 2 du
+      // dossier, et il ne se discute pas ici : une gomme qui change de portée en
+      // changeant de mécanisme serait deux corrections dans un diff.
+      if (s.deleted || s.erase) return
+      if (portee === null ? s.layerId !== calque : !portee.includes(s.layerId)) return
+      if (estVerrouille(s)) return // verrou par trait (lame 2) ET verrou de calque
+      // RÉGIME EXACT (arête, 2b) d'un ANCÊTRE : grossi au-delà de 2⁴⁸, sa géométrie
+      // f64 ne résout plus une bande de quelques px — la découper n'a pas de sens
+      // (la raison est la PRÉCISION : le budget, lui, peut aussi être épuisé par
+      // une longue diagonale d'ancêtre NON exacte, le pas étant planché à
+      // `SOUS_PAS_MIN`). Écarté ; son encre sous la bande revient au relâché
+      // (rapport 4b). `vueSeuilExact` est celui de `nd`, posé par l'`ecranVersNoeud`
+      // ci-dessus. Filtre réservé aux ancêtres : au nœud de naissance, un trait
+      // tracé en plein dézoom (drawZoom < 2⁻¹⁶) peut être en arête à Δ = 0
+      // (B23/B24), et ce chemin reste celui d'avant la tranche.
+      if (ancetre && camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) return
+      cibles.push({ s, monde, dz })
+    })
+  }
   plan.candidats = cibles.length
   if (cibles.length > GOMME_BUDGET_TRAITS) {
     plan.refus = `budget (${cibles.length} > ${GOMME_BUDGET_TRAITS})`
@@ -8317,7 +8344,7 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
    * Le BUDGET, lui, reste sur les candidats et c'est délibéré : c'est une borne
    * de COÛT, et elle doit tomber AVANT le travail géométrique qu'elle borne.
    */
-  for (const s of cibles) {
+  for (const { s, monde, dz } of cibles) {
     // Le polygone dans le repère de CE trait — cf. `mondeVersStrokeLocal`, et
     // la note qui dit pourquoi son jumeau du lasso ne peut pas y déléguer.
     const local = mondeVersStrokeLocal(s, monde)
@@ -8390,8 +8417,8 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: nu
      *
      * `rBandeLocal` est un rayon en px du repère local de LA BANDE (celui de
      * `bandeBaked`, à l'échelle 1). Le contour de la bande a suivi la chaîne
-     * `local bande → monde → local du trait` : `monde` divise par `dz` (le zoom de
-     * naissance du geste), `mondeVersStrokeLocal` multiplie par `s.drawZoom`. Le
+     * `local bande → monde → local du trait` : `monde` divise par `dz` (le zoom du
+     * nœud de CE trait), `mondeVersStrokeLocal` multiplie par `s.drawZoom`. Le
      * rayon doit suivre la MÊME chaîne, sans quoi un trait né à un autre zoom se
      * verrait sous-échantillonner à un pas qui n'est pas celui de sa gomme.
      */
@@ -18825,11 +18852,11 @@ function endStroke(): void {
      */
     if (liveIsErase) {
       const t0 = performance.now()
-      // `ox/oy/dz` sont la MÊME triade que celle passée à `addStroke` vingt lignes
-      // plus bas : les trois sortent du nœud de naissance ensemble, ou la bande
-      // serait planifiée à l'échelle d'un autre repère que sa propre origine —
-      // et `ndNe` avec elles, qui choisit l'index où chercher les candidats.
-      const plan = planifierGomme(pts, liveBrush, wx, wy, zoomNaissance, ndNe, eraseScope, stack.activeId)
+      // `fx/fy` (l'origine d'ÉCRAN de `pts`) : le plan en redérive la triade de
+      // CHAQUE nœud actif par `ecranVersNoeud` — pour `ndNe`, le même appel que
+      // celui qui a donné `wx/wy/zoomNaissance` ci-dessus, donc au bit la bande
+      // que `addStroke` posera plus bas si le plan est refusé.
+      const plan = planifierGomme(pts, liveBrush, fx, fy, ndNe, eraseScope, stack.activeId)
       if (plan.refus === null) {
         const n = appliquerGomme(plan)
         gommeBilan = {
