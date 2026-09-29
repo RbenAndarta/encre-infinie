@@ -4073,6 +4073,9 @@ let jetonDocument = 0
  * `pointerdown` ne fait que la lire.
  */
 let lectureSeule = false
+/** Le navigateur a-t-il promis de ne pas évincer nos bases ? `null` tant qu'on ne
+ * sait pas (API absente, erreur, mode banc). Revue du 28/09. */
+let stockagePersistant: boolean | null = null
 /**
  * LA RÈGLE UNIQUE de relecture d'un `nd` de la persistance : le nœud
  * validé-connu, `0` pour la racine (nd absent ou malformé — le contrat
@@ -23397,12 +23400,29 @@ async function changerBaseDocument(base: string): Promise<{
 }
 
 /**
+ * DEMANDER À GARDER NOS DOCUMENTS (revue du 28/09, bloquant n°2). Sans cette
+ * demande, le navigateur peut évincer toute l'origine — documents ET copie de
+ * secours ensemble — s'il manque de place. Un refus n'empêche rien : il se DIT
+ * dans la Galerie, qui conseille d'exporter.
+ */
+async function demanderStockagePersistant(): Promise<void> {
+  const st = navigator.storage
+  if (st === undefined || typeof st.persist !== 'function') return
+  try {
+    stockagePersistant = (await st.persisted()) || (await st.persist())
+  } catch {
+    stockagePersistant = null
+  }
+}
+
+/**
  * La Galerie n'existe que si la persistance existe : sans base, « des
  * documents » n'a pas de sens. `persist.enabled` porte déjà les deux cas où
  * elle n'existe pas (mode banc `?seed=`, IndexedDB indisponible) — on ne
  * réinvente pas la condition, on l'utilise, et le bouton dit LAQUELLE
  * s'applique plutôt que de rester gris sans raison.
  */
+if (persist.enabled && !lectureSeule) void demanderStockagePersistant()
 if (persist.enabled) {
   installGalerie({
     gesteActif: gestureActive,
@@ -23424,6 +23444,7 @@ if (persist.enabled) {
     },
     vignette: (cote) => exporteur.vignette(cote),
     derniereEcriture: () => persist.lastWriteAt,
+    stockagePersistant: () => stockagePersistant,
     // Vérité DOCUMENT, jamais le champ de chunks (leçon n°48).
     traits: () => strokes.filter((s) => !s.deleted).length,
     toast,
@@ -27951,6 +27972,7 @@ app.ticker.add(
     lastWriteAt: persist.lastWriteAt,
     noeudsEnAttente: persist.noeudsDirty !== null,
     verrou: detientVerrouEcriture(),
+    stockagePersistant,
   }),
   /** T5a — vide la file débouncée TOUT DE SUITE : sans lui, chaque cas de
    * banc de persistance paierait 800 ms d'incertitude avant de relire le

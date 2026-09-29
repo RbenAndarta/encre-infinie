@@ -14,6 +14,9 @@
  *        que ce différé n'ait répondu) fait partir les traits SANS leur table.
  *   contre-preuve : SANS masquage ni départ, le débounce tient toujours (rien
  *        n'est écrit avant ses 800 ms) — sinon ce banc ne prouverait rien.
+ *   §2   (tâche 2) `navigator.storage.persist()` est DEMANDÉ au boot ; un
+ *        refus se VOIT dans la Galerie (ligne d'alerte), un accord la laisse
+ *        muette — stub de `navigator.storage` posé AVANT le boot.
  *
  * OÙ IL LIT. Le DISQUE, par une SECONDE connexion IndexedDB ouverte depuis la
  * page (`vivantsSurDisque`) : c'est l'oracle qui ne dépend pas de la mémoire
@@ -240,6 +243,38 @@ await jouer('BANC SÛRETÉ DU DISQUE — rien ne se perd à la fermeture, rien n
           String(n),
           n === 3,
           { contrePreuve: true },
+        )
+      } finally {
+        await s.ctx.close()
+      }
+    }
+    /* ══ §2 — le stockage persistant est DEMANDÉ, et un refus se VOIT dans la Galerie ══ */
+    for (const accorde of [false, true]) {
+      const stub = (ok) => {
+        window.__persistAppels = 0
+        const st = navigator.storage
+        st.persisted = async () => false
+        st.persist = async () => {
+          window.__persistAppels++
+          return ok
+        }
+      }
+      const s = await ouvrirPersistant(nav, { avantBoot: `(${stub})(${accorde})` })
+      try {
+        await s.page.waitForTimeout(300)
+        const etat = await s.page.evaluate(() => ({
+          appels: window.__persistAppels,
+          persistant: window.__encre.ecriture().stockagePersistant,
+        }))
+        await s.page.click('#btn-galerie')
+        await frame(s.page, 3)
+        const note = await s.page.evaluate(() => document.getElementById('gal-note')?.textContent ?? '')
+        const alerte = /peut les effacer/i.test(note)
+        j.cas(
+          `§2 · navigateur qui ${accorde ? 'ACCORDE' : 'REFUSE'} : demande faite, état exposé, Galerie ${accorde ? 'muette' : 'qui prévient'}`,
+          `appels ≥ 1, persistant ${accorde}, alerte ${!accorde}`,
+          `appels ${etat.appels}, persistant ${etat.persistant}, alerte ${alerte}`,
+          etat.appels >= 1 && etat.persistant === accorde && alerte === !accorde,
         )
       } finally {
         await s.ctx.close()

@@ -103,6 +103,8 @@ export interface GalerieHote {
   derniereEcriture(): number
   /** Traits vivants du document courant — vérité DOCUMENT (leçon n°48). */
   traits(): number
+  /** Le navigateur a-t-il promis de garder nos bases ? `null` = on ne sait pas. */
+  stockagePersistant(): boolean | null
   toast(msg: string): void
   /** Fait place nette : un panneau plein ferme aussi les compagnons flottants. */
   fermerPopovers(): void
@@ -867,6 +869,11 @@ function rendre(): void {
   if (!indexVivant) {
     lignes.push(
       "⚠ L'index de galerie est indisponible : ton document est ouvert normalement, mais les changements faits ici ne seront pas retenus.",
+    )
+  }
+  if (hote?.stockagePersistant() === false) {
+    lignes.push(
+      "⚠ Ton navigateur n'a pas promis de garder tes documents : s'il manque de place, il peut les effacer. Exporte régulièrement en .encre.",
     )
   }
   for (const a of alertesIndex) lignes.push(`⚠ ${a}`)
