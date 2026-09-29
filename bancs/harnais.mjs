@@ -61,11 +61,22 @@ export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}
   const erreurs = []
   page.on('pageerror', (e) => erreurs.push(String(e)))
 
-  await page.goto(base + query, { waitUntil: 'load' })
   // L'app n'est prête que quand sa fenêtre de banc existe : attendre le `load`
   // du document prouverait seulement que Vite a servi le HTML.
-  await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
-    null, { timeout: 20000 })
+  //
+  // ⚠️ UN ÉCHEC REFERME LE NAVIGATEUR AVANT DE REMONTER (atelier S1, 29/09) :
+  // sans ce `try`, une app qui ne démarre pas laissait son Chrome ouvert, et ce
+  // Chrome orphelin gardait le processus du banc en vie APRÈS son verdict —
+  // `banc:build` (dont le témoin NE DOIT PAS démarrer) tournait encore une
+  // heure plus tard, invisible, jusqu'à ce qu'on le tue à la main.
+  try {
+    await page.goto(base + query, { waitUntil: 'load' })
+    await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
+      null, { timeout: 20000 })
+  } catch (e) {
+    await navigateur.close()
+    throw e
+  }
   /**
    * GARDE D'OCCLUSION (corpus Q16, 2026-09-02) : en fenêtre RÉELLE, une page
    * cachée a son rAF gelé et ses mesures GPU ne valent rien (leçon n°21). Le
