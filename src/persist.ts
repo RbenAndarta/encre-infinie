@@ -992,6 +992,15 @@ export class Persistence {
     }
     store.delete(IDBKeyRange.lowerBound(count))
     if (noeuds !== undefined) tx.objectStore('meta').put(noeuds, 'noeuds')
+    // L'échec ASYNCHRONE (quota plein pendant la réécriture) était muet : même
+    // conséquence que le jet synchrone ci-dessus, donc même verdict FATAL.
+    // `addEventListener`, jamais `tx.onabort =` (voir `flush`).
+    const echec = (): void => {
+      console.warn('[encre] compaction abandonnée par la base', tx.error)
+      this.perteConnexion('la base a abandonné la compaction du chargement', true)
+    }
+    tx.addEventListener('abort', echec)
+    tx.addEventListener('error', echec)
   }
 
   /**

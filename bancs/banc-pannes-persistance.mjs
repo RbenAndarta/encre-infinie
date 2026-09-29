@@ -20,6 +20,9 @@
  *   §5  La COMPACTION du chargement qui jette : elle n'a AUCUNE file de reprise,
  *       donc elle est FATALE — la rejouer en transitoire promettrait une reprise
  *       qui n'existe pas, et laisserait des clefs ≥ N sur le disque (n°36).
+ *   §5bis (tâche 3) La MÊME compaction, mais abandonnée EN ASYNCHRONE (`abort`/
+ *       `error` de sa transaction, jamais écoutés) : le quota qui cède PENDANT
+ *       la réécriture, pas à l'ouverture — même verdict fatal que §5.
  *   §6  La BASCULE sous connexion perdue : les écritures en attente qu'`init`
  *       va jeter sont annoncées, et le bandeau fatal se LÈVE quand la nouvelle
  *       base s'ouvre (l'état « plus rien n'est enregistré » cesse d'être vrai).
@@ -127,6 +130,19 @@ const INSTRUMENT = () => {
     // qu'on mesure, jamais l'ouverture ni l'autosave.
     if (window.__m.compactJette && Array.isArray(a[0]) && a[0].length === 1 && a[0][0] === 'strokes') {
       throw new DOMException('la connexion est fermée (banc, compaction)', 'InvalidStateError')
+    }
+    if (window.__m.compactAvorte && Array.isArray(a[0]) && a[0].length === 1 && a[0][0] === 'strokes') {
+      const tx = origTx.apply(this, a)
+      // Les `put` sont mis en file de façon synchrone par `compact` ; l'abandon
+      // tombe juste après, EN ASYNCHRONE — le cas d'un quota plein.
+      queueMicrotask(() => {
+        try {
+          tx.abort()
+        } catch {
+          /* déjà finie */
+        }
+      })
+      return tx
     }
     return origTx.apply(this, a)
   }
@@ -643,6 +659,60 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           b.texte.slice(0, 120),
           /repris/i.test(b.texte) || /en file/i.test(b.texte),
           { contrePreuve: true },
+        )
+      } finally {
+        await s.ctx.close()
+      }
+    }
+    /* ══ §5bis — LA COMPACTION QUI AVORTE EN ASYNCHRONE EST FATALE ══
+     *
+     * Copie de §5 (même trou d'ids), sauf le sabotage : ici la transaction de
+     * `compact` s'OUVRE (les `put` partent en file de façon synchrone) puis
+     * s'ABORT en microtâche — le cas d'un quota qui cède PENDANT la
+     * réécriture, pas à l'ouverture de la transaction (§5).
+     */
+    {
+      const s = await ouvrirPersistant(nav)
+      try {
+        await tracer(s.page, 8, 200)
+        await s.page.evaluate(() => window.__encre.flushEcritures())
+        await s.page.waitForTimeout(400)
+        const base = await s.page.evaluate(() => window.__m.base)
+        const trou = await s.page.evaluate(
+          (b) =>
+            new Promise((res, rej) => {
+              const req = indexedDB.open(b)
+              req.onsuccess = () => {
+                const db = req.result
+                const tx = db.transaction('strokes', 'readwrite')
+                tx.objectStore('strokes').delete(2)
+                tx.oncomplete = () => {
+                  db.close()
+                  res('ok')
+                }
+                tx.onerror = () => rej(tx.error)
+              }
+              req.onerror = () => rej(req.error)
+            }),
+          base,
+        )
+        j.cas('§5bis · prémisse : un TROU d’ids a été creusé dans la base (clef 2 supprimée)', '« ok »', trou, trou === 'ok')
+        // Armé AVANT le rechargement : `compact` tourne pendant le boot.
+        await s.page.addInitScript(() => {
+          window.__m.compactAvorte = true
+        })
+        await s.page.reload({ waitUntil: 'load' })
+        await s.page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, {
+          timeout: 20000,
+        })
+        await frame(s.page, 8)
+        await s.page.waitForTimeout(1200)
+        const b = await bandeau(s.page)
+        j.cas(
+          '§5bis · une compaction ABANDONNÉE en asynchrone est FATALE et se voit',
+          'bandeau visible, « n’est plus sauvegardé »',
+          JSON.stringify(b),
+          b.visible === true && /n'est plus sauvegardé/i.test(b.texte),
         )
       } finally {
         await s.ctx.close()
