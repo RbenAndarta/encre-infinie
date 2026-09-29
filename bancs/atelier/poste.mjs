@@ -97,14 +97,99 @@ setInterval(async () => {
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /**
+ * LA CINÉMATIQUE D'UNE MAIN (30/09, Reda : « accélère la cadence de tes traits, vitesse humaine »).
+ *
+ * Avant : un point tous les 2 px toutes les ~5 ms, soit 400 px/s CONSTANTS — trop lent, et une vitesse
+ * constante est la signature d'un robot. Une main qui dessine : 800 à 2 500 px/s en moyenne, un profil en
+ * CLOCHE (départ doux, accélération, freinage avant de lever — Flash & Hogan, « minimum jerk »), un
+ * RALENTISSEMENT dans les courbes (loi des deux tiers de Lacquaniti : v ∝ κ^(−1/3)), et un stylet
+ * échantillonné à cadence fixe (Apple Pencil 240 Hz, Wacom ~200 Hz) — donc des points SERRÉS aux bouts et
+ * ESPACÉS au milieu, comme un vrai trait.
+ *
+ * Le tracé reçu n'est qu'un CHEMIN : on le rééchantillonne en temps. La pression donnée par point est
+ * interpolée le long de l'abscisse curviligne. Rend `[{ x, y, p, t }]`, `t` en ms depuis le posé.
+ */
+function cinematique(pts, { vitesse, hz = 240, pression = 0.5 }) {
+  const n = pts.length
+  const P = (i) => (pts[i].length > 2 ? pts[i][2] : pression)
+  const L = new Float64Array(n)
+  for (let i = 1; i < n; i++) L[i] = L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+  const total = L[n - 1]
+  if (n < 2 || total < 0.5) return pts.map((q, i) => ({ x: q[0], y: q[1], p: P(i), t: i * (1000 / hz) }))
+  // Courbure discrète à chaque point (angle tourné / longueur moyenne des deux segments), lissée sur ±3.
+  const kappa = new Float64Array(n)
+  for (let i = 1; i + 1 < n; i++) {
+    const ax = pts[i][0] - pts[i - 1][0], ay = pts[i][1] - pts[i - 1][1]
+    const bx = pts[i + 1][0] - pts[i][0], by = pts[i + 1][1] - pts[i][1]
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by)
+    if (la < 1e-6 || lb < 1e-6) continue
+    const ang = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb))))
+    kappa[i] = ang / ((la + lb) / 2)
+  }
+  const kl = new Float64Array(n)
+  for (let i = 0; i < n; i++) {
+    let s = 0, c = 0
+    for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { s += kappa[j]; c++ }
+    kl[i] = s / c
+  }
+  // Vitesse RELATIVE le long du chemin : cloche en espace (plancher 12 % aux bouts) ÷ facteur de courbure
+  // (rayon de référence 40 px : un virage serré ralentit, une ligne droite file).
+  const vrel = (i) => {
+    const x = L[i] / total
+    const cloche = 0.12 + 0.88 * Math.pow(Math.sin(Math.PI * x), 0.7)
+    return cloche / Math.cbrt(1 + kl[i] * 40)
+  }
+  // Temps relatif cumulé (∫ ds / v), puis mise à l'échelle pour que la vitesse MOYENNE vaille `vitesse`.
+  const T = new Float64Array(n)
+  for (let i = 1; i < n; i++) T[i] = T[i - 1] + (L[i] - L[i - 1]) / ((vrel(i) + vrel(i - 1)) / 2)
+  const duree = (total / vitesse) * 1000
+  const k = duree / T[n - 1]
+  const out = []
+  const pas = 1000 / hz
+  let j = 1
+  for (let t = 0; t < duree; t += pas) {
+    const tr = t / k
+    while (j < n - 1 && T[j] < tr) j++
+    const u = T[j] > T[j - 1] ? (tr - T[j - 1]) / (T[j] - T[j - 1]) : 1
+    out.push({
+      x: pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * u,
+      y: pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * u,
+      p: P(j - 1) + (P(j) - P(j - 1)) * u,
+      t,
+    })
+  }
+  out.push({ x: pts[n - 1][0], y: pts[n - 1][1], p: P(n - 1), t: duree })
+  return out
+}
+
+/**
  * Un trait de stylet complet. `pts` = `[x, y]` ou `[x, y, p]` en px de viewport ;
  * `dt` = pause entre deux points (0 = aussi vite que CDP le permet, ~1 ms).
+ * `vitesse` (px/s, 30/09) : le trait est joué à la CINÉMATIQUE D'UNE MAIN (cf. `cinematique`), points
+ * horodatés à `hz` et envoyés à leur heure, en rafale — `dt` et `rafale` sont alors ignorés.
  */
-async function geste({ pts, type = 'pen', pression = 0.5, modif = {}, dt = 0, sansRelache = false, tilt, rafale = false }) {
+async function geste({ pts, type = 'pen', pression = 0.5, modif = {}, dt = 0, sansRelache = false, tilt, rafale = false, vitesse, hz = 240 }) {
   const m = bitsModif(modif)
   const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: type, modifiers: m }
   if (tilt) { commun.tiltX = tilt[0]; commun.tiltY = tilt[1] }
   const p = (pt) => (pt.length > 2 ? pt[2] : pression)
+  if (vitesse > 0 && pts.length > 1) {
+    const ech = cinematique(pts, { vitesse, hz, pression })
+    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: ech[0].x, y: ech[0].y, force: ech[0].p })
+    const t0 = performance.now()
+    const envois = []
+    for (let i = 1; i < ech.length; i++) {
+      const attente = t0 + ech[i].t - performance.now()
+      if (attente > 0.5) await dormir(attente)
+      envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: ech[i].x, y: ech[i].y, force: ech[i].p }))
+    }
+    await Promise.all(envois)
+    if (!sansRelache) {
+      const d = ech[ech.length - 1]
+      await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: d.x, y: d.y, force: 0 })
+    }
+    return
+  }
   await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: p(pts[0]) })
   if (rafale) {
     // À LA VITESSE D'UNE MAIN (29/09, question de Reda « pourquoi tes traits sont lents ? ») : attendre
@@ -210,14 +295,17 @@ const ops = {
     await dormir(a.pause ?? 60)
     return { obstacle: obs, traits: await nbTraits(), avant }
   },
-  async gestes({ liste, pause = 30 }) {
+  async gestes({ liste, pause }) {
     const avant = await nbTraits()
     const obstacles = []
     for (const g of liste) {
       const o = await obstacle(g.pts)
       if (o !== null) obstacles.push(o)
       await geste(g)
-      if (pause > 0) await dormir(pause)
+      // Entre deux traits d'une main, le stylet se lève, voyage et se repose : 90 à 220 ms (30/09) ; un
+      // `pause` explicite garde la main (0 = enchaîné, l'ancien comportement des gestes sans `vitesse`).
+      const p = pause ?? (g.vitesse > 0 ? 90 + Math.random() * 130 : 30)
+      if (p > 0) await dormir(p)
     }
     return { obstacles: obstacles.slice(0, 5), nObstacles: obstacles.length, traits: await nbTraits(), avant }
   },

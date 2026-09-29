@@ -108,6 +108,9 @@ puis banc de mesure du §5). Avant tout chantier moteur/rendu, relire
   lui. Mode debug d'entrée : touche `d` (overlay pointerType, pression,
   events/s, points/s, fps).
 - Tranches courtes committées ; messages de commit en français.
+- **Chaque commit est poussé sur GitHub** (`RbenAndarta/encre-infinie`, privé — règle de Reda, 29/09) :
+  hook `.git/hooks/post-commit` (arrière-plan, jamais `--force`), journal `.git/push-auto.log` à relire
+  après les commits ; un ÉCHEC se dit à Reda. Hook absent (clone neuf) → le réinstaller.
 
 ## Compaction (sessions longues sans /clear)
 
