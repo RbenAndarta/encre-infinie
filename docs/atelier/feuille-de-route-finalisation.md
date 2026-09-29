@@ -99,6 +99,10 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [ ] **Pot de peinture / ColorDrop** (M2) : glisser la pastille dans une zone fermée, seuil réglable,
       « continuer à remplir », calque courant ou référence, en zoom profond (options : flood raster + vectorisation,
       booléens de chemins, hybride — `4-couleurs-…md` § Remplissage) ; SwatchDrop
+- [ ] **Outil DÉGRADÉ** (Reda, 30/09) : linéaire, radial (et angulaire), arrêts de COULEUR et d'OPACITÉ, poignées
+      éditables sur le canvas, dans le calque actif, dans une sélection, sous Alpha Lock (le dégradé ne se pose que
+      sur l'encre existante), dans un masque de calque (fondus), en mode de fusion ; vectoriel = net à tout zoom,
+      éditable après coup ; exporté en PDF/SVG comme un vrai dégradé
 - [ ] Calque de RÉFÉRENCE (pour remplir sous un encrage d'un autre calque)
 - [ ] Liquify, Clone (Ajustements) — à cadrer
 - [ ] Couleurs : vérifier primaire/secondaire, historique, import de palettes (`.swatches`, image)
