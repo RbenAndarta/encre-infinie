@@ -56,6 +56,14 @@ d'édition en haut à gauche. Une capture annotée (points 1 à 14) identifie ch
 **Visuel** : plein écran, deux barres horizontales en haut (gauche/droite) + une barre
 verticale latérale ; conçue pour garder le focus sur le canvas.
 
+**Usage** : un artiste n'a rien à configurer pour commencer — il ouvre un canvas et retrouve
+toujours les 3 zones aux mêmes emplacements. Le repérage se fait par habitude : œil vers la
+barre du haut pour changer d'outil ou de calque, main gauche vers la barre latérale pour la
+taille/opacité pendant que la main droite (ou le Pencil) dessine.
+
+**Effet des réglages** : disposition fixe (non un réglage en soi) ; sert de repère avant de
+personnaliser via Dark/Light, Left/Right Sidebar, Movable Sidebar, etc. ci-dessous.
+
 **Images** : `interface-gestures/interface/01-interface.jpg` (capture annotée 1-14).
 
 ### Paint (peindre)
@@ -65,12 +73,28 @@ organisables en bibliothèques, import de brosses personnalisées, partage de cr
 
 **Visuel** : icône pinceau, barre d'outils de peinture (haut droite).
 
+**Usage** : taper l'icône Paint pour l'activer (elle se surligne), puis dessiner directement
+sur le canvas au doigt ou au Pencil. Un second tap sur l'icône alors que Paint est déjà actif
+ouvre la bibliothèque de brosses pour en changer.
+
+**Effet des réglages** : pas de curseur propre à Paint — c'est un sélecteur d'outil ; l'effet
+du trait dépend ensuite de la brosse choisie (Brush Studio) et des curseurs Brush size/
+opacity de la barre latérale.
+
 ### Smudge (estomper/mélanger)
 
 **Technique** : mélange les couleurs et l'artwork ; utilise les mêmes bibliothèques de
 brosses que Paint pour varier les effets d'estompage.
 
 **Visuel** : icône doigt/estompe, barre d'outils de peinture.
+
+**Usage** : activer Smudge puis frotter sur une zone déjà peinte pour fondre les couleurs
+entre elles (dégradés, fondus de carnation, flou directionnel). Choisir une brosse à bords
+doux pour un fondu large, une brosse texturée pour un mélange plus granuleux.
+
+**Effet des réglages** : plus l'opacité/la taille de la brosse Smudge sont hautes, plus le
+mélange est fort et couvre une grande zone en un seul passage — utile pour lisser vite un
+aplat, à réduire pour des transitions fines et contrôlées.
 
 ### Erase (gomme)
 
@@ -79,12 +103,28 @@ bibliothèques de brosses pour assortir la gomme au style du trait.
 
 **Visuel** : icône gomme, barre d'outils de peinture.
 
+**Usage** : activer Erase puis passer sur la zone à effacer. Choisir la **même brosse** que
+celle utilisée pour peindre garde une gomme cohérente avec la texture du trait (bord identique
+à l'aplat au lieu d'un bord de gomme générique).
+
+**Effet des réglages** : opacité basse = gomme partielle (éclaircit sans effacer totalement,
+utile pour estomper un bord) ; opacité 100 % = efface complètement les pixels sous le trait.
+
 ### Layers (calques)
 
 **Technique** : peindre des objets superposés sans altérer le travail déjà fait ; déplacer,
 éditer, recolorer, supprimer chaque élément individuellement.
 
 **Visuel** : icône calques (carrés empilés), barre d'outils de peinture.
+
+**Usage** : ouvrir le panneau Layers avant de commencer une nouvelle étape (esquisse, ligne,
+couleur, ombres sur des calques séparés) pour pouvoir revenir sur chaque étape sans toucher
+aux autres. Workflow typique : calque de croquis en bas, opacité réduite, nouveau calque
+au-dessus pour l'encrage.
+
+**Effet des réglages** : le nombre de calques disponibles dépend de la taille du canvas (voir
+Canvas Information → Layers plus bas) — un canvas plus grand/plus haute résolution réduit le
+nombre maximal de calques.
 
 ### Color (couleur)
 
@@ -93,6 +133,15 @@ sélection selon le workflow ; sauvegarde/import/partage de palettes ; glisser-d
 couleur directement dans l'œuvre.
 
 **Visuel** : pastille de couleur active, barre d'outils de peinture.
+
+**Usage** : taper la pastille pour ouvrir le panneau Couleur (roue/classic/harmonie/valeur/
+palettes selon l'onglet choisi), sélectionner une teinte, puis peindre — la couleur active
+s'applique au trait suivant. Glisser une couleur du panneau directement sur le canvas pour
+la déposer en aplat sans changer d'outil.
+
+**Effet des réglages** : chaque onglet du panneau (Disc, Classic, Harmony, Value, Palettes)
+change seulement la *façon de choisir* la couleur, pas son rendu final — le choix dépend du
+contrôle voulu (teinte précise vs. harmonies automatiques vs. swatches réutilisables).
 
 ### Brush size (taille de la brosse)
 
@@ -105,6 +154,15 @@ Control », voir page Gestures).
 
 **Visuel** : curseur vertical, partie haute de la barre latérale gauche.
 
+**Usage** : ajuster ce curseur avant chaque nouveau type de trait (grosse brosse pour bloquer
+des masses de couleur, petite brosse pour les détails). Pour un réglage précis (ex. reproduire
+exactement la taille d'un trait existant), utiliser le mode fin (glisser latéralement) plutôt
+que de taper directement sur le curseur.
+
+**Effet des réglages** : valeur haute = trait large, couvre vite de grandes surfaces mais perd
+en précision de contour ; valeur basse = trait fin, adapté aux détails et à la finition mais
+plus lent à couvrir une zone.
+
 ### Modify button (bouton Modify)
 
 **Technique** : bouton carré au centre de la barre latérale, entre les deux curseurs.
@@ -116,6 +174,13 @@ personnalisés) via Gesture Controls.
 **Visuel** : bouton carré, centre de la barre latérale gauche, entre le curseur de taille et
 celui d'opacité.
 
+**Usage** : pendant qu'on peint, appuyer sur Modify puis glisser sur une couleur déjà posée
+sur le canvas pour la récupérer comme couleur active sans quitter l'outil en cours — pratique
+pour reprendre une teinte de peau ou d'ombre déjà mélangée.
+
+**Effet des réglages** : si reprogrammé (Gesture Controls) vers une autre fonction que
+l'Eyedropper, le bouton perd son usage pipette par défaut au profit du raccourci choisi.
+
 ### Brush opacity (opacité de la brosse)
 
 **Technique** : curseur vertical (bas de la barre latérale). Glisser haut/bas = opacité de
@@ -123,6 +188,14 @@ transparent à solide. Même mécanisme de réglage fin que Brush size (tenir + 
 latéralement puis haut/bas pour des incréments plus petits).
 
 **Visuel** : curseur vertical, partie basse de la barre latérale gauche.
+
+**Usage** : baisser l'opacité pour construire un effet en plusieurs passages successifs (ombre
+qui s'accumule, glacis de couleur) plutôt qu'un aplat uniforme en un seul geste ; remonter à
+100 % pour un trait plein et définitif (ex. lignes d'encrage).
+
+**Effet des réglages** : opacité basse = chaque passage de brosse s'additionne progressivement
+(zones de croisement plus sombres/saturées) ; opacité 100 % = un seul passage suffit à obtenir
+la couleur pleine, sans accumulation visible en cas de repassage.
 
 ### Undo / Redo arrows (flèches Annuler / Rétablir)
 
@@ -132,6 +205,15 @@ Une notification apparaît en haut de l'interface pour indiquer l'action affect�
 plusieurs actions.
 
 **Visuel** : deux flèches (haut/bas) en bas de la barre latérale gauche.
+
+**Usage** : taper pour annuler/rétablir une action ; maintenir pour reculer/avancer vite sur
+plusieurs étapes (ex. revenir avant une série de traits d'essai). Combiné utile : Undo rapide
+pour comparer un « avant/après » d'un effet en le faisant/défaisant plusieurs fois de suite.
+
+**Effet des réglages** : le plafond de 250 actions et le comportement « Simplified Undos »
+(voir Preferences plus bas) déterminent jusqu'où on peut reculer — avec Simplified Undos actif
+(par défaut), on peut remonter plus loin car les étapes internes d'un même mode (ex.
+Transform) comptent pour une seule action.
 
 ### Gallery (galerie), Actions, Adjustments, Selections, Transform (barre d'édition, haut gauche)
 
@@ -147,6 +229,14 @@ plusieurs actions.
 
 **Visuel** : 5 icônes en barre d'outils d'édition (haut gauche).
 
+**Usage** : ce sont les 5 points d'entrée de tout ce qui n'est pas « peindre directement » —
+un artiste y revient pour changer de canvas (Gallery), exporter/paramétrer (Actions), corriger
+la lumière/le grain (Adjustments), isoler une zone (Selections), ou repositionner un élément
+déjà peint (Transform).
+
+**Effet des réglages** : icônes de navigation, pas de valeur réglable en soi — chacune ouvre
+son propre sous-système détaillé dans les autres chapitres du manuel.
+
 ### Dark / Light interface (mode sombre / clair)
 
 **Technique** : 2 modes visuels. Dark Mode = interface charbon discrète, focus sur l'œuvre.
@@ -155,6 +245,14 @@ Light Mode = contraste plus élevé, adapté aux environnements lumineux. Accès
 
 **Visuel** : bascule (toggle) dans le panneau Prefs.
 
+**Usage** : basculer en Light Interface quand on travaille en extérieur ou sous forte lumière
+ambiante (l'interface sombre devient difficile à lire) ; revenir en Dark pour un jugement des
+couleurs plus neutre en intérieur/faible lumière (un cadre trop clair autour du canvas biaise
+la perception du contraste de l'œuvre).
+
+**Effet des réglages** : bascule binaire — change uniquement le chrome de l'interface (menus,
+panneaux), jamais les couleurs du canvas lui-même.
+
 ### Left / Right Sidebar (barre latérale gauche / droite)
 
 **Technique** : la barre latérale est pensée pour la main gauche pendant que la droite
@@ -162,6 +260,13 @@ peint ; le réglage **Right-hand interface** (Actions → Prefs → Right-hand i
 bascule de l'autre côté du canvas.
 
 **Visuel** : bascule dans Prefs ; change la position physique de toute la barre latérale.
+
+**Usage** : un artiste gaucher (qui tient le Pencil de la main gauche) active Right-hand
+interface pour libérer sa main gauche de dessin et garder la barre latérale sous sa main
+droite libre.
+
+**Effet des réglages** : bascule binaire, purement ergonomique — aucun effet sur le rendu,
+seulement sur le confort de manipulation des curseurs pendant le dessin.
 
 ### Movable Sidebar (barre latérale déplaçable)
 
@@ -172,6 +277,12 @@ positionner. Fonctionne en mode gauche comme en mode droite.
 **Visuel** : geste de drag depuis le bord de l'écran ; pas de réglage numérique, juste un
 positionnement libre en hauteur.
 
+**Usage** : repositionner la barre à hauteur du pouce quand on tient l'iPad en main (dessin
+nomade) plutôt qu'assis à un bureau où la position par défaut convient déjà.
+
+**Effet des réglages** : position libre, sans valeur à retenir — purement un confort de prise
+en main, aucun effet sur le dessin.
+
 ### Brush cursor (curseur de brosse)
 
 **Technique** : quand activé, le contour de la forme de la brosse s'affiche à chaque contact
@@ -179,6 +290,14 @@ avec le canvas (aperçu de la marque avant de peindre). Accès :
 **Actions → Prefs → Brush cursor** (bascule on/off).
 
 **Visuel** : toggle dans Prefs ; contour affiché en surimpression sur le canvas au toucher.
+
+**Usage** : activer pour les brosses à forme irrégulière ou texturée (calligraphie, textures)
+afin de voir l'empreinte avant de poser le trait ; désactiver pour un rendu écran plus épuré
+avec des brosses rondes classiques dont la taille est déjà bien connue.
+
+**Effet des réglages** : bascule binaire ; combinée à **Advanced cursor → Brush outline
+style** (voir Preferences), détermine si ce contour est en niveaux de gris adaptatifs, dans la
+couleur active, ou définie par brosse.
 
 ### Hide Interface (masquer l'interface / plein écran)
 
@@ -190,6 +309,14 @@ restent disponibles pour invoquer les outils les plus courants.
 **Visuel** : geste 4-doigts (tap) ; petit indicateur discret en haut à gauche pendant le mode
 plein écran.
 
+**Usage** : masquer l'interface pour juger une composition sans les distractions des menus
+(vérification finale avant export), ou pour partager l'écran/streamer sans afficher les
+réglages. Les gestes multi-doigts restent utilisables pour changer d'outil sans faire
+réapparaître l'interface.
+
+**Effet des réglages** : bascule binaire, aucun effet sur le document — seulement sur ce qui
+est affiché à l'écran.
+
 ### Project Canvas (projeter le canvas)
 
 **Technique** : connecter un second écran (câble ou AirPlay) puis activer
@@ -197,6 +324,14 @@ plein écran.
 écran, sans interface, zoom ni interruption.
 
 **Visuel** : toggle dans Prefs ; sortie vidéo externe dédiée, canvas seul.
+
+**Usage** : utile en cours/démonstration (l'auditoire voit uniquement l'œuvre sur le
+vidéoprojecteur/écran externe pendant que l'artiste garde son interface complète sur l'iPad),
+ou pour travailler le détail sur l'iPad tout en surveillant l'effet d'ensemble sur le grand
+écran.
+
+**Effet des réglages** : bascule binaire ; aucun réglage de qualité/résolution associé — le
+second écran affiche simplement le canvas à sa résolution native.
 
 **Images (page Interface)** : `interface-gestures/interface/01-interface.jpg` (disposition
 annotée), `02-interface.jpg`, `03-interface.png` (icône main), `04-interface.jpg`,
@@ -214,11 +349,28 @@ fonctionne au doigt, pas besoin d'Apple Pencil. Astuce : si on utilise l'Apple P
 réassigner le tap 1 doigt à QuickMenu (Gesture Controls) plutôt qu'à la peinture.
 
 **Visuel** : icône main « 1 doigt ».
+
+**Usage** : pratique surtout sans Pencil (démonstration rapide, correction d'un détail sans
+prendre le stylet posé plus loin). Un artiste équipé d'un Pencil désactive souvent ce
+comportement par défaut pour éviter de peindre accidentellement au doigt en manipulant
+l'iPad.
+
+**Effet des réglages** : geste sans valeur réglable — juste une bascule d'assignation (tap
+1 doigt = peindre ou = QuickMenu) via Gesture Controls.
+
 **Images** : `interface-gestures/gestures/02-gestures.png`.
 
 ### Pinch to Zoom (pincer pour zoomer)
 
 **Technique** : pincer les doigts (rapprocher) = dézoomer ; écarter = zoomer.
+
+**Usage** : geste de navigation permanent — dézoomer pour juger la composition d'ensemble,
+zoomer pour peindre un détail fin (yeux, texte, contours), va-et-vient constant pendant une
+session.
+
+**Effet des réglages** : pas de curseur — l'amplitude du zoom suit directement l'écart des
+doigts ; combiné à **Rotate with pinch zoom** (Gesture Options) le pincement peut aussi
+tourner le canvas en même temps, ou rester zoom pur si cette option est désactivée.
 
 **Images** : `interface-gestures/gestures/04-gestures.png`.
 
@@ -227,6 +379,14 @@ réassigner le tap 1 doigt à QuickMenu (Gesture Controls) plutôt qu'à la pein
 **Technique** : en pinçant le canvas, tourner les doigts en rotation fait pivoter le canvas à
 l'angle voulu.
 
+**Usage** : pivoter le canvas à l'angle naturel du poignet pour tracer une courbe confortable
+(technique classique de dessin traditionnel transposée au numérique), puis repasser à plat
+pour vérifier que le trait a l'air juste sans l'inclinaison.
+
+**Effet des réglages** : rotation libre, sans valeur numérique ; se désactive globalement via
+**Gesture Options → Rotate with pinch zoom** (off) si l'on veut zoomer sans jamais tourner par
+erreur.
+
 **Images** : `04-gestures.png` (même illustration que Pinch to Zoom).
 
 ### Quick Pinch to Fit to Screen (pincement rapide pour ajuster à l'écran)
@@ -234,6 +394,13 @@ l'angle voulu.
 **Technique** : même geste que Pinch to Zoom mais effectué très vite ; le canvas « pop » à sa
 taille maximale d'affichage. Conseil : relâcher les doigts en fin de geste pour un résultat
 net. Refaire le Quick-Pinch en sens inverse pour retrouver exactement la vue précédente.
+
+**Usage** : geste réflexe pour revenir instantanément à la vue d'ensemble après avoir zoomé
+loin dans un détail, sans avoir à dézoomer manuellement par étapes.
+
+**Effet des réglages** : bascule entre deux états (ajusté à l'écran / dernier zoom) — aucune
+valeur à régler, seulement la vitesse d'exécution du geste qui détermine s'il est reconnu
+comme « Quick » ou comme un pincement normal.
 
 **Images** : `interface-gestures/gestures/07-gestures.png`.
 
@@ -246,11 +413,26 @@ Galerie ou quitter Procreate **efface tous les états d'Undo** (équivalent à u
 définitive). Le délai avant déclenchement du Rapid Undo se règle via
 **Actions → Prefs → Rapid Undo Delay** (slider, 0 → 1,5 s).
 
+**Usage** : réflexe le plus utilisé de Procreate — annuler un trait raté immédiatement après
+l'avoir posé. Pour revenir loin en arrière (essais multiples), maintenir 2 doigts plutôt que
+de taper en rafale.
+
+**Effet des réglages** : **Rapid Undo Delay** proche de 0 = le défilement rapide démarre
+presque immédiatement au maintien (pratique en retouche intensive, mais risque de déclencher
+un Undo rapide par accident lors d'un tap un peu long) ; proche de 1,5 s = plus de marge avant
+le déclenchement (plus sûr pour un tap intentionnel).
+
 **Images** : `interface-gestures/gestures/09-gestures.png`.
 
 ### Three-finger Tap to Redo (tap 3 doigts pour rétablir)
 
 **Technique** : tap 3 doigts = Redo ; maintenir 3 doigts = Redo rapide en rafale.
+
+**Usage** : rétablir une action après un Undo par excès de prudence ; utile en A/B rapide
+(Undo/Redo alternés) pour comparer une retouche avant/après.
+
+**Effet des réglages** : pas de valeur propre ; dépend du même plafond de 250 actions et du
+mode Simplified Undos que Undo.
 
 **Images** : `interface-gestures/gestures/10-gestures.png`.
 
@@ -258,6 +440,13 @@ définitive). Le délai avant déclenchement du Rapid Undo se règle via
 
 **Technique** : mouvement de « frottement » latéral avec 3 doigts sur le canvas = vide
 entièrement le contenu du calque actif.
+
+**Usage** : effacer rapidement un calque d'essai (croquis raté, calque de test de couleur)
+sans passer par le panneau Layers → Clear.
+
+**Effet des réglages** : action tout-ou-rien — vide 100 % du calque Primary actif, jamais un
+calque Secondary ni une zone partielle (pour une zone partielle, utiliser une Sélection puis
+Clear).
 
 **Images** : `10-gestures.png`.
 
@@ -267,12 +456,23 @@ entièrement le contenu du calque actif.
 Copy, Copy All, Duplicate, Cut & Paste, Paste). Voir la page dédiée **Copy Paste Menu**
 ci-dessous.
 
+**Usage** : accès le plus rapide au presse-papiers en plein dessin, sans lâcher le canvas pour
+aller chercher Actions → Add.
+
+**Effet des réglages** : geste d'invocation seulement — le choix du bouton dans le menu qui
+s'ouvre détermine l'action réelle (voir détail de chaque option dans Copy Paste Menu).
+
 **Images** : `10-gestures.png`.
 
 ### Four-finger Tap for Full Screen (tap 4 doigts pour le plein écran)
 
 **Technique** : tap 4 doigts = active/désactive le mode Full Screen (voir aussi « Hide
 Interface » ci-dessus).
+
+**Usage** : à utiliser juste avant une capture d'écran propre de l'œuvre, ou pour se
+concentrer sans la distraction des menus sur une session longue.
+
+**Effet des réglages** : bascule binaire, aucun effet sur le document.
 
 ### Draw and Hold for QuickShape (dessiner et maintenir pour QuickShape)
 
@@ -281,11 +481,27 @@ Interface » ci-dessus).
 maintenant, un second doigt qui tap = passe à la version « parfaite » de cette forme (double
 niveau de perfection).
 
+**Usage** : tracer une ellipse ou un rectangle à main levée puis maintenir pour obtenir une
+forme nette — beaucoup plus rapide que de passer par un outil de forme dédié pour des
+éléments géométriques simples (cases de BD, cadres, ballons de dialogue).
+
+**Effet des réglages** : le premier niveau de maintien donne une forme « redressée » proche du
+tracé d'origine (angles arrondis conservés) ; le second niveau (tap d'un 2ᵉ doigt) force la
+forme géométrique parfaite (cercle/rectangle exact).
+
 ### Precise Slider Control (contrôle précis des curseurs)
 
 **Technique** : sur n'importe quel curseur de Procreate, saisir le curseur puis éloigner le
 doigt de la barre latérale avant de glisser haut/bas = incréments plus fins. Plus le doigt
 est éloigné du curseur, plus le contrôle est fin.
+
+**Usage** : à utiliser chaque fois qu'une valeur doit être ajustée finement (taille de brosse
+pour un détail précis, opacité pour un glacis subtil) plutôt que de viser directement le bon
+point sur le curseur.
+
+**Effet des réglages** : plus la distance au curseur est grande au moment du glissement, plus
+un même mouvement de doigt correspond à un petit delta de valeur — c'est la distance, pas la
+vitesse, qui pilote la finesse.
 
 ### Accessibility Gestures — Single Touch Gestures Companion
 
@@ -298,6 +514,15 @@ tap-glisser 2 doigts par un geste 1 doigt ; bouton blanc→bleu activé), **Fit 
 (remplace le Quick-Pinch par un tap 1 doigt).
 
 **Visuel** : fenêtre flottante au-dessus du canvas, 5 boutons, capture annotée (points 1-5).
+
+**Usage** : pour un artiste ne pouvant pas faire de gestes multi-doigts (mobilité réduite),
+active la fenêtre puis pilote tout au doigt unique — Undo/Redo redeviennent un simple tap, et
+Zoom/Move deviennent des bascules qu'on active avant le geste 1 doigt correspondant.
+
+**Effet des réglages** : chaque bouton est un simple **remplaçant** d'un geste multi-doigts
+par un geste 1 doigt équivalent — aucune perte de fonctionnalité, seulement un changement du
+nombre de doigts requis.
+
 **Images** : `interface-gestures/gestures/09-gestures.png` (icônes) puis capture annotée.
 
 ### Single Touch Zoom (zoom à un seul doigt)
@@ -311,10 +536,23 @@ tap-glisser sur le bord du canvas fait apparaître la même ligne bleue, la tour
 pivoter le canvas (même astuce de finesse près du bord). Désactivation : re-taper le bouton
 Zoom (repasse de bleu à blanc). Limite : active, Zoom empêche Paint/Smudge/Erase au doigt.
 
+**Usage** : activer le bouton Zoom, puis tap-maintenir-glisser vers le bord de l'écran pour
+zoomer/tourner sans geste à 2 doigts ; penser à redésactiver le bouton avant de reprendre le
+dessin au doigt (sinon impossible de peindre).
+
+**Effet des réglages** : la longueur de la ligne radiale = facteur de zoom appliqué ; démarrer
+le geste loin du centre donne un contrôle plus progressif qu'un démarrage près du centre (où
+un petit mouvement change beaucoup le zoom).
+
 ### Single Touch Move (déplacement à un seul doigt)
 
 **Technique** : tap-glisser sur le canvas déplace la vue ; désactivation en re-tapant le
 bouton Move. Limite : actif, empêche Paint/Smudge/Erase au doigt.
+
+**Usage** : activer Move pour repositionner la vue au doigt seul, puis redésactiver avant de
+reprendre le dessin.
+
+**Effet des réglages** : bascule binaire ; aucun réglage de vitesse/inertie associé.
 
 ### Hover Gestures (gestes de survol Apple Pencil)
 
@@ -325,6 +563,14 @@ Cursor activé, ce geste permet d'ajuster à la taille d'un trait déjà présen
 alter brush opacity** — glisser gauche/droite (ou haut/bas au doigt) en survol = diminue/
 augmente l'opacité. Prérequis : **iPadOS 16.1+**, **iPad Pro 12.9″ (6ᵉ gén.) ou 11″
 (4ᵉ gén.)**, **Apple Pencil 2ᵉ génération**.
+
+**Usage** : ajuster taille/opacité sans toucher la barre latérale ni lâcher le Pencil — geste
+au ras du canvas juste avant de poser le trait, très utilisé en dessin rapide pour rester dans
+le flux.
+
+**Effet des réglages** : le pincement pilote la même valeur que le curseur Brush size (barre
+latérale) — c'est un raccourci gestuel, pas une valeur indépendante ; idem pour le
+glissement/opacité.
 
 ### Layer Gestures (gestes sur le panneau Calques)
 
@@ -346,6 +592,18 @@ augmente l'opacité. Prérequis : **iPadOS 16.1+**, **iPad Pro 12.9″ (6ᵉ gé
   sélectionne uniquement son contenu peint (les zones transparentes ne sont pas
   sélectionnées).
 
+**Usage** : ces gestes évitent d'ouvrir les menus contextuels du panneau Layers pour les
+opérations les plus fréquentes — fusionner deux esquisses, choisir plusieurs calques à
+déplacer ensemble (Primary + Secondary) avant un Transform groupé, ajuster l'opacité d'un
+calque d'ombre en le regardant réagir en direct, verrouiller la transparence d'un calque de
+base pour le texturer sans déborder, ou récupérer juste le contenu peint d'un calque pour le
+recolorer ailleurs.
+
+**Effet des réglages** : Alpha Lock ne change rien tant qu'on ne peint pas dessus — il
+restreint où la peinture peut ensuite s'appliquer (uniquement sur les pixels déjà opaques du
+calque) ; l'opacité de calque (2-finger tap) affecte le rendu final de tout le calque, à
+distinguer de l'opacité de la brosse qui n'affecte qu'un trait donné.
+
 ### Customize Gestures (personnaliser les gestes)
 
 **Technique** : panneau **Gesture Controls** (Actions → Prefs → Gesture Controls) : la
@@ -354,6 +612,14 @@ fonction, désactivation des fonctions peu utilisées. Un même raccourci ne peu
 assigné à deux fonctions différentes ; en cas de conflit, une icône d'avertissement jaune
 clignote à côté de la fonction en conflit. (Détail complet du panneau : voir page
 **Preferences → Gesture Controls** ci-dessous, dans la section Actions.)
+
+**Usage** : à faire une fois, en début de prise en main, pour adapter les raccourcis à sa
+façon de tenir l'iPad et le Pencil (ex. libérer le tap 1 doigt de la peinture pour QuickMenu
+si on ne dessine qu'au Pencil).
+
+**Effet des réglages** : chaque case cochée ajoute un déclencheur possible pour la fonction —
+en cocher plusieurs pour une même fonction la rend accessible par plusieurs gestes ; désactiver
+un raccourci libère cette combinaison de doigts pour une autre fonction.
 
 **Images (page Gestures, toutes captures/icônes numérotées 01→31)** :
 `interface-gestures/gestures/01…31-gestures.{jpg,png}` — les `.png` sont les pictogrammes de
@@ -369,6 +635,11 @@ annotées (Single Touch Companion, Layers panel).
 **Technique** : renvoie vers Gestures → Single Touch Gestures Companion (déjà détaillé
 ci-dessus) comme fonctionnalité d'accessibilité pour la mobilité réduite des mains.
 
+**Usage** : voir la fiche Gestures → Single Touch Gestures Companion ci-dessus (même geste,
+même panneau).
+
+**Effet des réglages** : voir la fiche Gestures correspondante.
+
 ### VoiceOver
 
 **Technique** : support natif iPadOS. Activation : **iPadOS Settings → Accessibility →
@@ -376,6 +647,15 @@ VoiceOver**. **On ne peut pas dessiner tant que VoiceOver est actif.** Raccourci
 **iPadOS Settings → Accessibility → Accessibility Shortcut → VoiceOver**, puis triple-clic sur
 le bouton power/home pour bascule on/off ; si plusieurs raccourcis d'accessibilité sont
 configurés, le triple-clic ouvre un panneau de choix où l'on tape VoiceOver.
+
+**Usage** : activer VoiceOver pour naviguer les menus de Procreate au son (nommer les
+boutons, lire les libellés) avant de le désactiver pour passer en mode dessin proprement dit
+— d'où l'intérêt du raccourci triple-clic pour basculer vite entre les deux états sans
+revenir dans les réglages iPadOS.
+
+**Effet des réglages** : bascule binaire ; actif, bloque totalement le dessin (Paint/Smudge/
+Erase inopérants) — à réserver à la phase de navigation dans les menus, jamais pendant le
+tracé.
 
 ### Larger Accessibility Text (Dynamic Type)
 
@@ -385,17 +665,39 @@ curseur de taille de texte. À partir de **66 % ou plus**, les petits boutons de
 tap-and-hold pour afficher un pop-up agrandi (icône + nom du bouton) — concerne tout bouton
 hors barre de navigation supérieure.
 
+**Usage** : augmenter le curseur de taille de texte iPadOS puis, dans Procreate, utiliser le
+tap-maintien sur les petits boutons peu lisibles pour confirmer leur fonction avant de les
+taper réellement.
+
+**Effet des réglages** : plus le pourcentage est élevé, plus les libellés/menus sont gros
+(lisibilité accrue) ; au-delà de 66 %, le comportement des petits boutons change (pop-up
+d'identification au lieu d'un tap direct) — un compromis lisibilité/rapidité à connaître avant
+de pousser le curseur très haut.
+
 ### Color Cards (cartes couleur)
 
 **Technique** : dans les Palettes, affiche des swatches plus grands + le nom de la couleur
 sur chaque swatch. Aide les malvoyants et daltoniens. (Détail complet renvoyé à la section
 Color → Palettes.)
 
+**Usage** : activer Cards sur une palette de travail pour choisir une couleur par son **nom**
+plutôt que par sa seule apparence — utile en équipe pour se référer à une teinte par son nom
+exact plutôt que « le bleu un peu plus foncé ».
+
+**Effet des réglages** : bascule d'affichage seulement — ne change aucune couleur, seulement
+la taille des swatches et l'ajout du texte du nom sur chacun.
+
 ### Color Description Notifications (notifications de description de couleur)
 
 **Technique** : affiche en haut de l'écran le nom de la couleur active à chaque changement
 (via Eyedropper ou sélection d'un nouveau swatch dans Palettes). Activation :
 **iPadOS Settings → Procreate → Color Description Notifications** (toggle).
+
+**Usage** : activer avant une session de mélange de couleurs pour confirmer par le nom
+(au lieu de l'œil seul) qu'on a bien sélectionné la teinte voulue après un coup d'Eyedropper.
+
+**Effet des réglages** : bascule binaire, purement informative — n'affecte jamais la couleur
+réellement appliquée, seulement l'affichage de son nom à l'écran.
 
 **Images** : `interface-gestures/accessibility/05-accessibility.png`.
 
@@ -405,6 +707,12 @@ Color → Palettes.)
 a été correctement/incorrectement effectuée. Activation :
 **iPadOS Settings → Procreate → Feedback sounds** (toggle).
 
+**Usage** : activer pour confirmer à l'oreille qu'une action a bien été prise en compte
+(utile si l'on regarde ailleurs que l'écran, ou en cas de gêne visuelle).
+
+**Effet des réglages** : bascule binaire ; aucun effet sur le document, seulement un retour
+sonore supplémentaire à chaque action reconnue/refusée.
+
 ### Tap Assistance – Initial Touch Location Support
 
 **Technique** : fonctionnalité d'accessibilité iPadOS pour les tremblements : ne retient que
@@ -412,6 +720,13 @@ le **premier point de contact**, ignore les contacts suivants pendant le même g
 l'activer **à la fois** dans les réglages iPadOS globaux **et** dans
 **iPadOS Settings → Procreate → Tap Assistance - Initial Touch Location Support** pour
 qu'elle s'applique dans Procreate.
+
+**Usage** : à activer une fois pour toutes si des tremblements font que le premier tap sur un
+bouton déclenche parfois un second contact parasite qui invalide le geste.
+
+**Effet des réglages** : bascule binaire ; ignore tout contact ultérieur au premier pendant un
+même geste — supprime les doubles-déclenchements involontaires, au prix d'une petite perte de
+réactivité si l'on cherche à corriger volontairement la position d'un tap en cours de geste.
 
 ### Stroke Stabilization (stabilisation du trait) — réglages globaux
 
@@ -432,12 +747,35 @@ combinables :
   tremblements qui empêchent de poser précisément le premier point).
 
 **Visuel** : 4 curseurs/bascules dans un panneau dédié, capture annotée (points 1-4).
+
+**Usage** : un artiste avec des tremblements légers commence par monter Stabilization
+progressivement en traçant des lignes test sur un canvas vierge, jusqu'à trouver le niveau qui
+lisse sans « retarder » trop le trait ; s'il a besoin de plus, il passe à Motion Filtering
+Amount (effet plus radical), puis remonte un peu Motion Filtering Expression si le trait
+devient trop mécanique/sans vie.
+
+**Effet des réglages** : Stabilization haute = trait plus doux mais qui « traîne » derrière le
+geste réel (latence perçue) ; Motion Filtering Amount haut = tremblements quasi supprimés mais
+risque de perdre l'expressivité naturelle du poignet ; Motion Filtering Expression compense en
+réintroduisant de la variation ; Tip Attachment **off** aide si le premier point posé est
+souvent décalé/mal placé à cause des tremblements — cela moyenne plusieurs points de départ au
+lieu de se fier au tout premier contact, au prix d'un début de trait légèrement moins précis
+en position.
+
 **Images** : présentes sur la page Preferences (voir plus bas, `actions-preferences/03…`).
 
 ### Brush Stabilization Settings (stabilisation par brosse)
 
 **Technique** : les mêmes réglages de stabilisation sont assignables individuellement à
 chaque brosse via **Brush Studio → Stabilization** (renvoi à la section Brushes du manuel).
+
+**Usage** : réserver la stabilisation globale (ci-dessus) aux artistes en ayant besoin partout,
+et préférer un réglage par brosse pour ne stabiliser que certaines brosses (ex. une brosse
+d'encrage très stabilisée, une brosse de croquis rapide non stabilisée).
+
+**Effet des réglages** : un réglage par brosse prime sur le comportement par défaut de cette
+brosse spécifique sans toucher aux autres — permet de garder un geste naturel sur les brosses
+d'esquisse tout en lissant uniquement les brosses de finition.
 
 ---
 
@@ -450,6 +788,12 @@ Procreate le reconnaît directement. Les brosses par défaut réagissent nativem
 pression et à l'inclinaison (tilt) de l'Apple Pencil, et au squeeze / barrel roll de l'Apple
 Pencil Pro.
 
+**Usage** : appairer le Pencil une fois dans iPadOS, puis ouvrir Procreate et dessiner
+directement — aucune étape d'appairage supplémentaire côté app.
+
+**Effet des réglages** : rien à régler ici ; le comportement fin (quelle propriété du Pencil
+pilote quel paramètre de brosse) se règle ensuite dans Brush Studio, brosse par brosse.
+
 **Images** : `interface-gestures/pencil/02-pencil.png`.
 
 ### Properties (propriétés captées)
@@ -460,6 +804,16 @@ stylet). Exemples d'association possibles dans Brush Studio : taille ↔ pressio
 tilt, scatter ↔ tilt, changement de teinte ↔ pression, morphing entre deux textures selon
 l'input du Pencil, teinte/forme ↔ barrel roll (Pro).
 
+**Usage** : un artiste choisit dans Brush Studio quelle propriété du Pencil pilote quel
+paramètre de la brosse active, en fonction de l'effet cherché (ex. taille liée à la pression
+pour une brosse d'encrage expressive, opacité liée au tilt pour une brosse de crayon qui
+s'estompe en couchant la pointe).
+
+**Effet des réglages** : plus une propriété du Pencil est associée à un paramètre visuel
+marqué (taille, opacité, teinte), plus le geste physique (appuyer, incliner, tordre) a un
+impact visible sur le trait — à l'inverse, ne rien associer donne un trait à comportement
+constant, indépendant du geste.
+
 ### Double-Tap Shortcut (raccourci double-tap, Pencil 2ᵉ gén.)
 
 **Technique** : double-tap sur le côté du Pencil 2ᵉ génération. Options côté **iOS
@@ -469,6 +823,13 @@ substituent au réglage iOS si activées) : Toggle Drawing Assist, Invoke Eyedro
 QuickShape, Invoke QuickMenu, Toggle Full Screen, Clear Layer, Invoke Copy Paste menu.
 Désactivation totale : **Off** dans iOS Settings.
 
+**Usage** : réglage par défaut (bascule vers la gomme) pratique pour l'esquisse/correction
+rapide ; un artiste qui gomme peu mais bascule souvent d'outil (pinceau ↔ dernier outil) choisit
+plutôt Switch Between Current Tool and Last Used.
+
+**Effet des réglages** : un seul comportement actif à la fois (le double-tap n'a qu'une seule
+fonction assignée) — choisir un réglage Procreate écrase le réglage iOS par défaut.
+
 **Images** : `02-pencil.png`.
 
 ### App Pressure Sensitivity (courbe de sensibilité à la pression)
@@ -477,6 +838,11 @@ Désactivation totale : **Off** dans iOS Settings.
 section Actions, plus bas) pour adapter la réponse de Procreate à la pression réelle du
 Pencil (grande plage dynamique native : il faut appuyer fort pour atteindre 100 %).
 
+**Usage** : voir le détail pas-à-pas dans **Actions → Preferences → App Pressure
+Sensitivity** ci-dessous (section Actions) — même réglage, décrit en profondeur là-bas.
+
+**Effet des réglages** : voir la fiche Preferences correspondante.
+
 ### Scribble
 
 **Technique** : intégration de Scribble (iPadOS 14+) : le Pencil écrit directement dans tout
@@ -484,7 +850,13 @@ champ texte/numérique de Procreate (nom de calque, pourcentages/nombres dans Br
 saisie dans Add Text). Tous les gestes Scribble s'appliquent (encercler pour sélectionner,
 barrer pour supprimer, etc.).
 
-**Images** : `02-pencil.png`.
+**Usage** : renommer un calque ou saisir une valeur numérique (Brush Studio, Add Text) sans
+faire apparaître le clavier virtuel — écrire directement au Pencil dans le champ, comme sur
+papier.
+
+**Effet des réglages** : fonctionnalité binaire dépendante de la version d'iPadOS (14+) ;
+aucun réglage de sensibilité propre à Procreate, le comportement de Scribble est géré par
+iPadOS.
 
 ### Hover (survol)
 
@@ -492,6 +864,14 @@ barrer pour supprimer, etc.).
 avant contact, pour Paint/Smudge/Erase. Prérequis : **iPadOS 16.1+**, **iPad Pro 12.9″
 (6ᵉ gén.) ou 11″ (4ᵉ gén.) ou plus récent**, **Apple Pencil 2ᵉ gén. ou Apple Pencil Pro**.
 Gestes dédiés d'ajustement taille/opacité : voir page Gestures → Hover Gestures.
+
+**Usage** : approcher le Pencil du canvas avant de poser le trait pour vérifier la taille/
+forme exacte de la brosse à l'endroit visé (utile pour un pinceau texturé large où le contour
+réel diffère de la simple taille en pixels), puis ajuster taille/opacité par les gestes de
+survol si besoin avant de poser le trait.
+
+**Effet des réglages** : nécessite le matériel/logiciel compatible listé — sans eux, le
+survol ne montre simplement aucun curseur (pas d'erreur, juste absence de l'aperçu).
 
 **Images** : `02-pencil.png`.
 
@@ -505,6 +885,13 @@ Switch between Current Tool and Last Used (bascule entre les 2 derniers outils
 paint/smudge/erase) ; Show Color Palette → panneau Couleur ; Show Ink Attributes → menu
 Bibliothèque de brosses. Désactivation totale : **Off** dans iPadOS Settings.
 
+**Usage** : un artiste qui aime rester en un seul geste choisit une fonction Procreate pour le
+squeeze (ex. Trigger Eyedropper) afin de piocher une couleur sans lâcher le Pencil ni changer
+de main.
+
+**Effet des réglages** : une seule fonction active à la fois pour le squeeze — activer une
+option Procreate désactive de fait le comportement iPadOS par défaut pour ce geste.
+
 ### Barrel roll (Apple Pencil Pro requis)
 
 **Technique** : rotation du corps du Pencil, assignable dans **Brush Studio** à un ou
@@ -513,6 +900,15 @@ Attack**, **Color dynamics → Color barrel roll**, **Apple Pencil → Barrel ro
 sert aussi aux gestes twirl gauche/droite de l'outil **Liquify** — à activer via
 **Actions → Prefs → Gesture controls → General → Rotate Liquify with Apple Pencil Pro**.
 
+**Usage** : en calligraphie ou brosses orientées, tourner le Pencil entre les doigts pendant le
+tracé pour faire pivoter la forme de la pointe en direct (effet plume/calligraphie) sans
+changer d'outil ni de réglage à l'écran.
+
+**Effet des réglages** : plus l'association barrel roll → paramètre est marquée (ex. `Shape →
+Input style` fortement lié), plus une rotation même légère du Pencil change visiblement la
+forme/couleur/taille du trait ; en Liquify, active le twirl gauche/droite au lieu d'affecter
+une brosse.
+
 ---
 
 ## Keyboard Shortcuts — https://help.procreate.com/procreate/handbook/interface-gestures/keyboard
@@ -520,6 +916,13 @@ sert aussi aux gestes twirl gauche/droite de l'outil **Liquify** — à activer 
 ### Keyboard Connection (connexion clavier)
 
 **Technique** : tout clavier compatible via Bluetooth ou le Smart Connector de l'iPad Pro.
+
+**Usage** : appairer/brancher un clavier avant une session de retouche intensive — les
+raccourcis remplacent alors une partie des gestes tactiles pour aller plus vite (Undo/Redo,
+changement d'outil, nudge au pixel près).
+
+**Effet des réglages** : simple connexion, rien à régler ; tous les raccourcis ci-dessous
+deviennent disponibles dès qu'un clavier est détecté.
 
 ### Liste complète des raccourcis (par onglet de menu macOS-style)
 
@@ -554,6 +957,15 @@ sert aussi aux gestes twirl gauche/droite de l'outil **Liquify** — à activer 
   `⌥🌐 ◀` Déplacer Procreate en Slide Over (gauche ou droite, même raccourci noté deux fois
   dans le manuel source) · `🌐 \` Masquer Slide Over.
 
+**Usage** : les raccourcis les plus utilisés en pratique sont `⌘Z`/`⇧⌘Z` (Undo/Redo),
+`B`/`E`/`S`/`V` (changer d'outil sans lever la main du clavier), `[`/`]` (ajuster la taille de
+brosse par petits paliers pendant qu'on regarde le canvas), et les flèches en mode Transform
+pour un nudge au pixel près (retouche de mise en page fine).
+
+**Effet des réglages** : les raccourcis `[`/`]` et leurs variantes `⌘`/`⇧` offrent 3 granularités
+de la même action (±1 %, ±5 %, ±10 % de taille de brosse) — choisir la combinaison selon
+l'ampleur de l'ajustement voulu, du plus fin au plus rapide.
+
 ### Shortcut access methods (accès aux raccourcis en mode fenêtré)
 
 **Technique** : activer le mode Windowed (**Settings → Multitasking & Gestures → Windowed
@@ -564,6 +976,14 @@ maintenir la touche **CMD** pour afficher les raccourcis clavier.
 
 **Visuel** : capture annotée (points 1-2) : « Set Procreate to Windowed » puis « Swipe
 downwards to summon menu ».
+
+**Usage** : pour retrouver le raccourci exact d'une fonction précise sans le connaître par
+cœur, passer en mode Windowed, faire apparaître la barre de menus et chercher le mot-clé dans
+l'onglet Help plutôt que de mémoriser toute la liste.
+
+**Effet des réglages** : ne change aucun réglage — c'est une méthode de consultation, la
+liste de raccourcis reste identique qu'on la consulte ainsi ou en maintenant CMD.
+
 **Images** : `interface-gestures/keyboard/03-keyboard.png`.
 
 ---
@@ -579,29 +999,67 @@ menu flottant à 6 boutons.
 iPadOS ; collable ailleurs sur le même canvas, sur un autre canvas Procreate, ou dans une
 autre app.
 
+**Usage** : isoler un élément (avec Selections) puis Cut pour le retirer et le recoller
+ailleurs, sur ce canvas ou un autre — équivalent d'un déplacement entre documents.
+
+**Effet des réglages** : action destructive sur l'original (retiré du calque) tant qu'on n'a
+pas encore collé — Undo la récupère si besoin avant de quitter le canvas.
+
 ### Copy (copier)
 
 **Technique** : identique à Cut, sans retirer la sélection d'origine.
+
+**Usage** : dupliquer un motif (ex. un élément récurrent d'un pattern) pour le coller plusieurs
+fois à différents endroits sans retoucher l'original.
+
+**Effet des réglages** : non destructif — l'original reste intact quel que soit le nombre de
+Paste réalisés ensuite.
 
 ### Copy All (tout copier)
 
 **Technique** : copie le contenu de **tous les calques visibles** en une seule image
 aplatie (contrairement à Cut/Copy qui n'affectent qu'un calque).
 
+**Usage** : récupérer un aperçu aplati de toute la composition pour le coller dans une autre
+app (mail, notes) ou dans un nouveau calque de référence, sans avoir à exporter un fichier.
+
+**Effet des réglages** : seuls les calques **visibles** (œil activé) sont inclus — masquer un
+calque avant Copy All l'exclut du résultat aplati.
+
 ### Duplicate (dupliquer)
 
 **Technique** : duplique le contenu du calque ou de la sélection active dans un **nouveau
 calque**, en laissant l'original en place.
+
+**Usage** : dupliquer un calque avant d'essayer un effet destructif (Adjustments, Liquify) pour
+garder un filet de sécurité comparable sans dépendre uniquement de l'Undo.
+
+**Effet des réglages** : crée toujours un **calque supplémentaire** (augmente le compte de
+calques utilisés) — à surveiller si l'on approche du plafond de calques du canvas.
 
 ### Cut & Paste (couper-coller)
 
 **Technique** : retire le contenu du calque/sélection actif de son calque d'origine et le
 colle comme **nouveau calque**, en une seule action.
 
+**Usage** : extraire un élément d'un calque partagé (ex. un objet dessiné parmi d'autres sur
+le même calque) pour l'isoler sur son propre calque et pouvoir le retravailler/déplacer
+indépendamment.
+
+**Effet des réglages** : combine Cut + Paste en un geste — le contenu disparaît du calque
+d'origine et réapparaît immédiatement en nouveau calque, sans étape de presse-papiers visible
+à gérer soi-même.
+
 ### Paste (coller)
 
 **Technique** : dépose le contenu coupé/copié ailleurs — sur le canvas courant, un autre
 canvas, ou dans une autre app compatible (emails, chats…).
+
+**Usage** : coller un élément recopié dans un autre canvas Procreate pour réutiliser un motif
+d'une œuvre à l'autre, ou coller dans une app tierce pour partager rapidement un fragment.
+
+**Effet des réglages** : le contenu collé arrive toujours comme **nouveau calque**, positionné
+selon le contenu d'origine — à repositionner ensuite via Transform si besoin.
 
 **Visuel (menu global)** : capture annotée à 6 points numérotés (1 par bouton).
 **Images** : `interface-gestures/copypaste/01-copypaste.jpg` (capture annotée 1-6).
@@ -620,6 +1078,14 @@ d'invocation via **Actions → Prefs → Gesture controls → QuickMenu** (bascu
 son choix). Recommandation du manuel pour les utilisateurs Pencil : Touch (tap) ou Squeeze
 (Apple Pencil Pro).
 
+**Usage** : première étape avant de pouvoir utiliser QuickMenu : choisir un geste
+d'invocation (QuickMenu est **désactivé par défaut**), puis tester l'ouverture du menu radial
+pour vérifier que le geste choisi ne rentre pas en conflit avec un autre raccourci déjà pris.
+
+**Effet des réglages** : sans geste assigné, QuickMenu reste inaccessible — assigner Touch le
+rend disponible d'un simple tap, assigner Squeeze (Pro) le rend disponible sans même lever le
+doigt du Pencil.
+
 **Images** : `interface-gestures/quickmenu/04-quickmenu.png`.
 
 ### Use QuickMenu (utiliser QuickMenu)
@@ -628,6 +1094,13 @@ son choix). Recommandation du manuel pour les utilisateurs Pencil : Touch (tap) 
 sélection d'un bouton. Technique recommandée : **touch-drag** — tap, maintenir, glisser vers
 le bouton voulu, relâcher pour sélectionner (devient, avec l'habitude, un simple « flick »
 dans la bonne direction).
+
+**Usage** : au début, ouvrir QuickMenu et regarder l'écran pour choisir le bouton ; avec la
+pratique, mémoriser la position des 6 boutons pour un « flick » direct sans même regarder,
+gagnant en vitesse d'exécution en cours de dessin.
+
+**Effet des réglages** : geste d'invocation seulement — l'action réelle dépend du bouton
+choisi (voir Customize QuickMenu).
 
 **Images** : `interface-gestures/quickmenu/06-quickmenu.png`.
 
@@ -648,6 +1121,15 @@ Layer Contents, Selection Tool, Single touch move, Single touch zoom, Smudge, So
 Symmetry guide Visibility, Transform tool, Undo. Les réglages personnalisés sont mémorisés
 par Procreate.
 
+**Usage** : repérer, sur une session de travail typique, les 6 actions les plus répétées (ex.
+Eyedropper, Flip Horizontally pour vérifier la composition, Clear Layer, New Layer) et les
+assigner aux 6 boutons pour éviter tout aller-retour dans les menus classiques.
+
+**Effet des réglages** : chaque bouton ne peut porter qu'**une seule** action à la fois — en
+changer un remplace l'action précédente sans affecter les 5 autres ; **No Action** laisse un
+bouton vide (utile pour éviter un déclenchement accidentel sur un bouton dont on n'a pas
+l'usage).
+
 ### QuickMenu Profiles (profils QuickMenu)
 
 **Technique** : nombre illimité de profils (jeux de 6 boutons) créables. Création : invoquer
@@ -655,6 +1137,15 @@ QuickMenu → tap le bouton central « QuickMenu 1 » → menu des profils → b
 droit) = nouveau profil, les 6 boutons démarrant à **No Action** → appui long sur chaque
 bouton pour l'assigner. Renommage : **double-tap** le titre d'un profil. Changement de
 profil : tap le bouton central puis choisir le profil dans la liste.
+
+**Usage** : créer un profil « Sketch » (avec Eyedropper, New Layer, Undo…) et un profil
+« Color » (avec Adjustments, Recolor, Alpha Lock…) puis basculer de l'un à l'autre selon la
+phase du travail, sans reconfigurer les boutons à chaque fois.
+
+**Effet des réglages** : chaque profil est un jeu de 6 boutons **indépendant** — modifier un
+bouton dans un profil n'affecte pas les autres profils ; le nombre de profils n'est pas
+plafonné, seule leur gestion (les retrouver, les renommer) devient plus lourde si l'on en crée
+beaucoup.
 
 **Images** : `04-quickmenu.png`.
 
@@ -667,6 +1158,13 @@ profil : tap le bouton central puis choisir le profil dans la liste.
 **Technique** : widget iPadOS ajoutable à l'écran d'accueil, affichant la dernière œuvre
 travaillée. Taper le widget **contourne la Galerie** et ouvre directement cette œuvre, prête à
 continuer. Prérequis : **iPadOS 14+**.
+
+**Usage** : ajouter le widget à l'écran d'accueil de l'iPad (long-press sur l'écran d'accueil
+→ Add Widget → Procreate) pour reprendre une œuvre en cours en un tap, sans passer par la
+Galerie.
+
+**Effet des réglages** : pas de réglage — le widget affiche toujours la **dernière** œuvre
+modifiée, il se met à jour automatiquement à chaque nouvelle session de travail.
 
 **Images** : aucune sur cette page.
 
@@ -692,6 +1190,13 @@ creations with the world. »
 **Technique** : bouton **+** en haut à droite de la Galerie ouvre le menu **New Canvas**.
 
 **Visuel** : bouton **+**, coin supérieur droit de la Galerie.
+
+**Usage** : premier geste de toute nouvelle œuvre — taper **+**, puis choisir un modèle
+prédéfini (rapide) ou construire un Custom Canvas si aucun préréglage ne convient (voir
+ci-dessous).
+
+**Effet des réglages** : aucun réglage à ce stade, juste l'ouverture du menu.
+
 **Images** : `gallery/gallery-create/02-gallery-create.png`.
 
 ### Canvas Templates (modèles de canvas prédéfinis)
@@ -700,6 +1205,16 @@ creations with the world. »
 4K** (haute résolution), **A4**, **4 × 6 Photo**, **US Paper**.
 
 **Visuel** : liste de tuiles, geste swipe pour révéler les actions (voir ci-dessous).
+
+**Usage** : choisir **Screen Size** pour un dessin numérique pur (réseaux sociaux, wallpaper),
+**A4/US Paper** pour un document destiné à l'impression, **Square** pour un post Instagram,
+**4 × 6 Photo** pour un tirage photo standard, **4K** pour un fond d'écran ou une illustration
+haute résolution.
+
+**Effet des réglages** : chaque modèle fixe d'un coup dimensions + DPI + profil colorimétrique
+adaptés à son usage — un choix de modèle pertinent évite d'avoir à ajuster ces 3 paramètres
+soi-même ensuite.
+
 **Images** : `gallery/gallery-create/05-gallery-create.png`.
 
 ### Edit or Delete Presets (éditer/supprimer un modèle)
@@ -708,10 +1223,24 @@ creations with the world. »
 **Delete**. Edit ouvre l'interface Custom Canvas (mêmes attributs que ci-dessous) et affiche
 le nombre maximal de calques offert par ce gabarit.
 
+**Usage** : un artiste qui utilise souvent un format non standard (ex. bannière de chaîne
+YouTube) édite un préréglage existant proche puis l'enregistre sous ses propres dimensions,
+pour ne plus avoir à les ressaisir à chaque nouveau projet.
+
+**Effet des réglages** : éditer un préréglage ne modifie que ce préréglage (les canvases déjà
+créés avec l'ancienne version ne changent pas rétroactivement) ; Delete retire définitivement
+le préréglage de la liste.
+
 ### Create a Custom Canvas — Name (nom)
 
 **Technique** : taper sur « Untitled Canvas » en haut de l'écran ouvre le clavier système
 (ou saisie Scribble au Pencil) pour renommer le préréglage.
+
+**Usage** : nommer le préréglage avant de le sauvegarder pour le retrouver facilement dans la
+liste de New Canvas par la suite (ex. « Bannière YouTube », « BD A5 »).
+
+**Effet des réglages** : purement descriptif, n'affecte ni les dimensions ni le rendu — juste
+le libellé affiché dans la liste des préréglages.
 
 ### Dimensions (dimensions)
 
@@ -721,6 +1250,14 @@ de calques ; plus petit = plus de calques). Plage : de **1×1 pixel** jusqu'à *
 sens, selon le modèle d'iPad. Unité de mesure sélectionnable : **millimètres, centimètres,
 pouces ou pixels** via les boutons à gauche du clavier numérique.
 
+**Usage** : régler la taille selon la destination finale : petite (écran, réseaux sociaux) =
+plus de calques disponibles et fichier plus léger ; grande (impression, affiche) = moins de
+calques mais plus de détail exploitable en zoom/impression.
+
+**Effet des réglages** : c'est l'arbitrage central du canvas — **taille ↑ = calques
+disponibles ↓** (contrainte matérielle de mémoire) ; choisir la taille minimale suffisante
+pour l'usage final maximise la marge de manœuvre en calques pendant tout le projet.
+
 ### Color Profile (profil colorimétrique, à la création)
 
 **Technique** : **RGB** (mélange rouge/vert/bleu, adapté à l'écran) vs **CMYK** (cyan/
@@ -728,6 +1265,16 @@ magenta/jaune/noir, adapté à l'impression professionnelle). **17 profils** pr�
 profils par défaut : **Display P3** et **Generic CMYK Profile**. Bouton **Import** pour
 ajouter ses propres profils ICC. Remarque : un canvas Display P3 permet des verts/rouges/
 oranges plus saturés.
+
+**Usage** : choisir RGB (Display P3 par défaut) pour une œuvre destinée à l'écran (web, réseaux
+sociaux, jeux) ; choisir un profil CMYK si l'artiste sait déjà que le fichier ira chez un
+imprimeur professionnel qui demande ce mode de couleur.
+
+**Effet des réglages** : Display P3 = gamme de couleurs élargie (verts/rouges/oranges plus
+vifs) mais couleurs qui peuvent légèrement changer d'apparence une fois converties pour
+l'impression ; CMYK = rendu plus proche du résultat imprimé final, au prix d'une gamme de
+couleurs plus restreinte à l'écran. « En cas de doute, garder le réglage par défaut » est la
+recommandation du manuel.
 
 ### Time-lapse Settings (réglages du time-lapse, à la création du canvas)
 
@@ -738,6 +1285,21 @@ autorise un **canal alpha exportable** (fond transparent) — nécessite un prof
 **sRGB IEC61966-2.1** pour exporter un time-lapse à fond transparent ; support pas encore
 universel.
 
+**Usage** : avant de commencer à peindre, décider si la vidéo du processus sera partagée
+(réseaux sociaux, tutoriel) ou seulement gardée en interne : dans le premier cas régler une
+résolution/qualité raisonnable pour un partage facile (1080p, Good/Better) ; pour un rendu
+professionnel ou un montage ultérieur, choisir 4K + Lossless dès la création (**ces réglages
+ne peuvent plus changer une fois le canvas créé**, seulement avant). Pour un time-lapse à
+poser plus tard sur un fond personnalisé en montage vidéo, activer HEVC ET régler le profil
+couleur sur **sRGB IEC61966-2.1** dès cette étape, afin de garder un canal alpha exploitable
+à l'export.
+
+**Effet des réglages** : **résolution** ↑ = vidéo plus nette mais fichier plus lourd et export
+plus long ; **qualité Low→Lossless** = arbitrage taille de fichier contre fidélité (artefacts
+de compression visibles en Low, surtout sur des dégradés/aplats larges) ; **HEVC on** = fichier
+plus léger à qualité égale et seul moyen d'obtenir un fond transparent à l'export, mais
+compatibilité de lecture plus limitée (format encore récent) que les formats classiques.
+
 ### Canvas Properties (propriétés du canvas)
 
 **Technique** : couleur de fond par défaut du préréglage, ou choix de garder le fond masqué
@@ -745,6 +1307,14 @@ universel.
 
 **Visuel (Custom Canvas)** : capture annotée à 5 points (Name, Dimensions, Color profile,
 Time-lapse settings, Canvas properties).
+
+**Usage** : régler une couleur de fond neutre (gris moyen, par exemple) pour juger les
+couleurs de l'œuvre sans l'effet d'un fond blanc ou noir qui fausse la perception du contraste
+; masquer le fond si l'export final doit être transparent (logo, sticker, superposition).
+
+**Effet des réglages** : le fond choisi ici n'est qu'un **calque de fond visuel par défaut** —
+il reste modifiable à tout moment depuis le panneau Layers ; « fond masqué » n'est pas
+supprimé, juste rendu invisible/transparent au rendu et à l'export.
 
 ---
 
@@ -756,6 +1326,12 @@ Time-lapse settings, Canvas properties).
 un aperçu plein écran. En mode Preview : pincer vers l'intérieur = fermer ; tap = affiche les
 flèches de navigation Galerie ; double-tap = ouvre le canvas.
 
+**Usage** : geste de consultation rapide sans quitter la Galerie — juger une œuvre en plein
+écran avant de décider de l'ouvrir pour de vrai, ou simplement montrer une pièce à quelqu'un
+sans risquer d'y toucher (le mode Preview n'autorise aucune modification).
+
+**Effet des réglages** : aucun réglage — bascule d'affichage entre vignette et plein écran.
+
 **Images** : `gallery/gallery-preview/02-gallery-preview.png`.
 
 ### Hover to Preview (survol Pencil pour prévisualiser)
@@ -765,11 +1341,24 @@ une œuvre Procreate : lecture d'un Time-lapse ; pour une animation Animation As
 de l'animation ; pour un fichier 3D : rotation sur plateau tournant virtuel. Prérequis :
 **iPadOS 16.1+**, **iPad Pro 12.9″ (6ᵉ gén.) ou 11″ (4ᵉ gén.)**, **Apple Pencil 2ᵉ gén.**
 
+**Usage** : survoler plusieurs vignettes à la suite pour se remémorer rapidement le contenu/
+l'évolution de chaque œuvre (mini time-lapse) sans avoir à ouvrir chacune individuellement.
+
+**Effet des réglages** : le type de contenu prévisualisé dépend automatiquement du type de
+fichier (Procreate = time-lapse, Animation Assist = boucle animée, 3D = rotation) — rien à
+choisir, l'aperçu s'adapte seul.
+
 ### Preview by Selection (aperçu par sélection multiple)
 
 **Technique** : bouton **Select** dans la barre d'outils Galerie → mode sélection (petit
 cercle à côté de chaque nom d'œuvre, tap pour cocher). Bouton **Preview** = parcourt
 uniquement les œuvres sélectionnées, en commençant par la plus haute de la Galerie/du Stack.
+
+**Usage** : cocher un sous-ensemble d'œuvres (ex. celles d'une même série) pour les
+prévisualiser à la suite, sans faire défiler toute la Galerie entre chaque œuvre choisie.
+
+**Effet des réglages** : restreint le parcours de navigation (Swipe/Tap ci-dessous) à la seule
+sélection — les œuvres non cochées sont ignorées lors du défilement.
 
 **Images** : `gallery/gallery-preview/04-gallery-preview.png`.
 
@@ -779,10 +1368,23 @@ uniquement les œuvres sélectionnées, en commençant par la plus haute de la G
 apparaître/disparaître les flèches de navigation ; on peut aussi taper les bords gauche/droit
 du canvas sans les flèches visibles. En mode Select actif, ne parcourt que la sélection.
 
+**Usage** : parcourir tout un dossier/Stack d'un geste continu pour repérer une œuvre précise
+sans revenir à la grille de vignettes entre chaque image.
+
+**Effet des réglages** : masquer les flèches (tap) libère l'écran pour la vue plein écran ;
+les rafficher aide à la navigation précise quand on cherche une œuvre spécifique dans une
+longue liste.
+
 ### Open from Preview (ouvrir depuis l'aperçu)
 
 **Technique** : **double-tap** (1 doigt, rapide) sur l'image d'aperçu = charge le canvas et
 permet de peindre immédiatement.
+
+**Usage** : enchaîner la consultation et l'ouverture en un seul geste (Pinch to Preview puis
+double-tap) au lieu de fermer l'aperçu et rouvrir l'œuvre depuis la grille.
+
+**Effet des réglages** : passe directement du mode consultation (lecture seule) au mode
+édition (dessin actif) — à partir de là, toute action dessine réellement sur le canvas.
 
 **Images** : `gallery/gallery-preview/06-gallery-preview.png`.
 
@@ -795,6 +1397,14 @@ permet de peindre immédiatement.
 **Technique** : glisser une vignette **vers la gauche** révèle 3 actions : **Share**,
 **Duplicate**, **Delete**. Attention : la suppression est **définitive, non annulable**.
 
+**Usage** : geste de tri au fil de l'eau — glisser sur une vignette pour partager une œuvre
+finie, la dupliquer avant un essai risqué (variante de couleurs à tester sans perdre
+l'original), ou supprimer un brouillon devenu inutile.
+
+**Effet des réglages** : Duplicate crée une copie **indépendante** (modifier la copie ne
+touche pas l'original) ; Delete retire l'œuvre **sans corbeille ni confirmation supplémentaire
+au-delà de l'avertissement** — à réserver aux œuvres dont on est sûr de ne plus avoir besoin.
+
 **Images** : `gallery/gallery-organize/02-gallery-organize.png`.
 
 ### Bulk Actions (actions groupées)
@@ -806,6 +1416,14 @@ légèrement le doigt à travers plusieurs vignettes pour toutes les cocher d'un
 Réorganisation groupée : tap-maintien sur une vignette pour « ramasser » tout le groupe
 sélectionné puis glisser vers l'emplacement voulu.
 
+**Usage** : faire le ménage périodique de la Galerie — sélectionner tous les brouillons d'une
+série pour les regrouper en Stack d'un coup, ou sélectionner et supprimer plusieurs essais
+ratés en une seule confirmation au lieu de répéter le geste de swipe sur chacun.
+
+**Effet des réglages** : les actions groupées s'appliquent identiquement à **toutes** les
+œuvres cochées — utile pour la cohérence (même action partout) mais à vérifier avant de
+confirmer un Delete groupé, puisqu'il n'y a pas de retour en arrière.
+
 **Images** : `gallery/gallery-organize/04-gallery-organize.png`.
 
 ### Rearrange Artwork (réarranger la Galerie)
@@ -813,6 +1431,13 @@ sélectionné puis glisser vers l'emplacement voulu.
 **Technique** : tap-maintien sur une vignette pour la sortir de la grille, glisser vers
 l'emplacement voulu puis relâcher. Déplacer plusieurs éléments à la fois : après avoir
 « ramassé » un canvas, taper sur d'autres canvases pour les ajouter au groupe déplacé.
+
+**Usage** : ranger la Galerie par ordre de priorité (travaux en cours en premier) ou par
+thème, en déplaçant les vignettes à la main plutôt que de subir l'ordre chronologique par
+défaut.
+
+**Effet des réglages** : l'ordre manuel ainsi défini est mémorisé par Procreate — il persiste
+tant qu'on ne redéplace pas les vignettes soi-même.
 
 **Images** : `gallery/gallery-organize/02-gallery-organize.png` (même illustration que
 Share/Duplicate/Delete).
@@ -822,12 +1447,26 @@ Share/Duplicate/Delete).
 **Technique** : maintenir **2 doigts** sur la vignette et tourner jusqu'à l'orientation
 voulue — corrige les aperçus de travers ou à l'envers.
 
+**Usage** : corriger l'aperçu d'une œuvre importée à l'envers (photo prise en mauvais sens,
+scan) sans avoir à l'ouvrir puis utiliser Flip Canvas.
+
+**Effet des réglages** : ne change que l'**aperçu/la vignette** dans la Galerie (orientation
+d'affichage) — à ne pas confondre avec Flip Canvas (Actions → Canvas) qui, lui, modifie
+réellement le contenu du canvas.
+
 **Images** : `gallery/gallery-organize/07-gallery-organize.png`.
 
 ### Rename artwork (renommer une œuvre)
 
 **Technique** : chaque vignette affiche un titre sous elle (par défaut **« Untitled
 Artwork »**). Taper le titre ouvre le clavier pour le modifier.
+
+**Usage** : renommer dès la création plutôt que de laisser s'accumuler des « Untitled Artwork »
+indistincts, surtout si la Galerie contient beaucoup de projets similaires.
+
+**Effet des réglages** : purement descriptif ; ce nom est aussi celui qui apparaît dans
+Canvas Information → Artwork Title et dans les noms de fichiers à l'export si l'app de
+destination l'utilise.
 
 **Images** : `02-gallery-organize.png`.
 
@@ -837,12 +1476,25 @@ Artwork »**). Taper le titre ouvre le clavier pour le modifier.
 bouton **Stack** ; (2) glisser-déposer : faire glisser une vignette au-dessus d'une autre (la
 vignette cible devient bleue) puis relâcher pour fusionner les deux en une pile.
 
+**Usage** : regrouper une série d'études, les variantes d'un même projet, ou toutes les œuvres
+d'un client dans une seule pile pour garder la grille principale de la Galerie lisible.
+
+**Effet des réglages** : un Stack n'altère aucune œuvre qu'il contient — c'est un simple
+regroupement visuel/organisationnel, réversible (voir Moving artwork out of a Stack).
+
 ### Adding artwork to a Stack (ajouter une œuvre à une pile existante)
 
 **Technique** : même geste de drag-and-drop, mais il faut maintenir la vignette **un instant
 de plus** jusqu'à ce que la pile clignote deux fois en bleu ; la pile s'ouvre alors pour
 laisser déposer l'œuvre à l'endroit choisi parmi les vignettes internes. Le dépôt groupé est
 possible via les actions en masse.
+
+**Usage** : ranger une nouvelle œuvre dans un Stack thématique existant au fur et à mesure
+qu'elle est terminée, plutôt que d'attendre d'en avoir plusieurs à regrouper d'un coup.
+
+**Effet des réglages** : le double clignotement bleu est le seul signal distinguant « fusionner
+en nouveau Stack » (une seule pulsation, œuvre sur œuvre) de « ajouter à ce Stack existant »
+(deux pulsations) — un temps de maintien trop court risque de déclencher le mauvais geste.
 
 ### Moving artwork out of a Stack (sortir une œuvre d'une pile)
 
@@ -851,10 +1503,23 @@ autre doigt, taper le bouton retour **« ‹ Stack »** en haut à gauche de la 
 pour les redéposer dans la Galerie. Alternative : glisser directement les éléments sur ce
 bouton retour.
 
+**Usage** : sortir une œuvre d'un Stack devenu trop encombré, ou n'appartenant plus vraiment
+au regroupement thématique d'origine.
+
+**Effet des réglages** : l'œuvre retrouve sa place parmi les vignettes de premier niveau de la
+Galerie ; si le Stack ne contient plus qu'une seule œuvre après ce retrait, il **redevient une
+vignette simple** (le Stack disparaît automatiquement).
+
 ### Rename a Stack (renommer une pile)
 
 **Technique** : toute pile s'appelle **« Stack »** par défaut ; renommage identique à une
 œuvre (taper le titre → clavier).
+
+**Usage** : renommer chaque Stack selon son thème (« Portraits 2026 », « Commandes client X »)
+dès sa création pour garder la Galerie navigable une fois qu'elle contient plusieurs piles.
+
+**Effet des réglages** : purement descriptif, aucun effet sur le contenu ou l'ordre des
+œuvres à l'intérieur du Stack.
 
 ---
 
@@ -865,6 +1530,14 @@ bouton retour.
 **Technique** : bouton **Import** (menu Galerie, haut droit) ouvre l'app Files ; naviguer
 jusqu'au dossier puis taper le fichier à importer.
 
+**Usage** : récupérer un fichier stocké sur iCloud Drive, un serveur réseau ou une clé USB
+connectée (tout emplacement visible dans Files) pour le faire entrer dans Procreate comme
+nouveau canvas.
+
+**Effet des réglages** : crée un **nouveau canvas** dimensionné sur l'image importée (pas
+d'ajout dans une œuvre existante) — pour ajouter l'image dans un canvas déjà ouvert, utiliser
+plutôt Actions → Add → Insert a file.
+
 **Images** : `gallery/gallery-import-share/02-gallery-import-share.png`.
 
 ### Drag and Drop Images from Files (glisser-déposer depuis Fichiers)
@@ -872,6 +1545,13 @@ jusqu'au dossier puis taper le fichier à importer.
 **Technique** : maintenir un fichier pour le « ramasser » et le glisser dans Procreate ; une
 fois un premier fichier ramassé, taper d'autres fichiers pour les ajouter à la pile et tout
 importer en une fois.
+
+**Usage** : en Split View (Files + Procreate côte à côte), glisser plusieurs fichiers d'un
+coup pour créer plusieurs nouveaux canvases en une seule manipulation, plus rapide que des
+imports un par un.
+
+**Effet des réglages** : chaque fichier de la pile devient un **canvas séparé**, pas des
+calques d'un même canvas (contrairement à l'import de PDF multi-page, voir ci-dessous).
 
 ### Import PDF from Files (importer un PDF)
 
@@ -881,6 +1561,15 @@ les pages. Le rendu **rasterise** tout vecteur/texte du PDF ; tout fond blanc de
 en **transparent** (le fond par défaut de Procreate étant blanc, le rendu visuel reste
 identique au PDF d'origine).
 
+**Usage** : importer un scénario de BD ou un document annoté en PDF pour le corriger/dessiner
+par-dessus page par page, en utilisant la timeline pour naviguer entre les pages comme dans
+Page Assist.
+
+**Effet des réglages** : la rasterisation du texte/vecteurs est **irréversible** — un PDF
+contenant du texte éditable devient de simples pixels une fois importé ; le fond transparent
+(sur fond blanc d'origine) permet de superposer proprement un calque de dessin par-dessus
+sans qu'un blanc opaque ne masque quoi que ce soit en dessous.
+
 **Images** : `gallery/gallery-import-share/04-gallery-import-share.png`.
 
 ### Drag and Drop PDF from Files (glisser-déposer un PDF)
@@ -888,20 +1577,44 @@ identique au PDF d'origine).
 **Technique** : identique au glisser-déposer d'image (maintenir, glisser, ajouter d'autres
 fichiers à la pile avant de tout déposer).
 
+**Usage** : mêmes cas d'usage que l'import PDF classique, mais en partant de Files affiché en
+Split View plutôt que du bouton Import.
+
+**Effet des réglages** : identique à Import PDF from Files (une page = un calque, rasterisé).
+
 ### Import Images from Photos (importer depuis Photos)
 
 **Technique** : bouton **Photo** (menu Galerie, haut droit) ouvre l'app Photos ; taper l'image
 à importer.
+
+**Usage** : démarrer une étude d'après photo (référence de pose, paysage) en l'important
+directement comme premier calque du nouveau canvas.
+
+**Effet des réglages** : crée un nouveau canvas dimensionné sur la photo importée.
 
 ### Drag and Drop Images from Photos (glisser-déposer depuis Photos)
 
 **Technique** : taper une photo pour la ramasser, glisser dans Procreate ; ajout d'autres
 photos à la pile en les tapant avant de relâcher.
 
+**Usage** : en Split View (Photos + Procreate), glisser plusieurs photos d'une pellicule pour
+créer rapidement plusieurs canvases de référence.
+
+**Effet des réglages** : chaque photo devient un canvas séparé, comme pour le glisser-déposer
+depuis Files.
+
 ### Share a Single Image (partager une œuvre)
 
 **Technique** : glisser une vignette à gauche pour révéler le bouton **Share**, taper pour
 choisir format de fichier + destination.
+
+**Usage** : geste le plus direct pour envoyer une œuvre terminée à un client/sur les réseaux
+sans ouvrir le canvas — choisir le format adapté à la destination (voir la page **Share**,
+section Actions, pour le détail de chaque format).
+
+**Effet des réglages** : le format choisi à cette étape détermine la fidélité du résultat
+(voir Share → Procreate/PSD/PDF/JPEG/PNG/TIFF plus bas pour l'arbitrage qualité/poids/
+compatibilité de chacun).
 
 **Images** : `04-gallery-import-share.png`, puis `02-gallery-import-share.png`.
 
@@ -909,6 +1622,12 @@ choisir format de fichier + destination.
 
 **Technique** : bouton **Select** → mode sélection (coche bleue) → bouton **Share** (haut
 droit de la Galerie) = partage groupé dans le format choisi.
+
+**Usage** : envoyer un lot d'œuvres d'un coup (portfolio, livraison de commande à plusieurs
+pièces) plutôt que de répéter le partage œuvre par œuvre.
+
+**Effet des réglages** : le même format s'applique à **toutes** les œuvres sélectionnées — pas
+de format différent par œuvre dans un même geste de partage groupé.
 
 **Images** : `04-gallery-import-share.png`.
 
@@ -919,10 +1638,26 @@ format est déterminé par l'app de destination ; à défaut de format requis, e
 en **.procreate** ou **PNG** — personnalisable dans les Advanced Settings (voir section
 Actions → Help ci-dessous, réglage **Drag and Drop Export**).
 
+**Usage** : glisser directement une vignette de la Galerie vers Files, Photos, ou une autre
+app en Split View, sans passer par le menu Share — le plus rapide pour un export ponctuel vers
+une app déjà ouverte à l'écran.
+
+**Effet des réglages** : régler à l'avance **Preferred file format** / **Preferred image
+format** (Advanced Settings) évite d'avoir à choisir un format à chaque glisser-déposer — le
+format par défaut s'applique alors automatiquement.
+
 ### iPadOS Sharing (partage système)
 
 **Technique** : Procreate utilise le système de partage iPadOS natif — AirDrop, AirPrint, ou
 toute app/service fournissant une « document extension ».
+
+**Usage** : choisir AirDrop pour envoyer instantanément à un autre appareil Apple à proximité,
+AirPrint pour imprimer directement, ou toute autre app installée qui apparaît dans la feuille
+de partage système.
+
+**Effet des réglages** : les apps disponibles dans cette feuille de partage varient selon ce
+qui est installé sur l'iPad — aucun réglage Procreate ne les ajoute/retire, c'est géré par
+iPadOS.
 
 **Images** : `04-gallery-import-share.png`.
 
@@ -935,6 +1670,14 @@ dans Finder, onglet **Files** → dossier **Pocket** (contient Fonts, ACC, Inbox
 puis choisir **iTunes** comme destination fait apparaître les fichiers dans le dossier
 Procreate du Mac.
 
+**Usage** : sauvegarder ou transférer un fichier `.procreate` volumineux vers un Mac pour
+archivage ou traitement dans un autre logiciel, via iCloud Drive (sans câble) ou USB (sur
+Mac pré-Catalina).
+
+**Effet des réglages** : choisir **On My iPad** garde le fichier local uniquement (pas de
+synchronisation) ; choisir **iCloud Drive** le rend accessible depuis tout appareil Apple
+connecté au même compte iCloud, au prix de l'espace de stockage cloud utilisé.
+
 ---
 
 ## File Types — https://help.procreate.com/procreate/handbook/gallery/gallery-file-types
@@ -946,11 +1689,27 @@ poids réduit sur l'iPad ; partage facile entre artistes Procreate ; **sauvegard
 continue** pendant le dessin (pas de bouton « enregistrer ») ; stocke aussi les **données
 vidéo du Time-lapse** à l'intérieur du fichier image (rejouable/partageable ensuite).
 
+**Usage** : format à utiliser par défaut pour tout travail en cours ou tout archivage — c'est
+le seul qui garde 100 % de la modifiabilité (calques, masques, effets, historique visuel du
+Time-lapse). Ne passer aux autres formats qu'au moment de la livraison finale.
+
+**Effet des réglages** : aucun réglage propre ; le poids du fichier grandit avec le nombre de
+calques, la taille du canvas et la durée du Time-lapse embarqué.
+
 ### File Types for Import (formats importables)
 
 **Technique** — liste verbatim : **.procreate, PSD, JPEG, PNG, TIFF, GIF, PDF, MP4, HEVC,
 HEIC, OBJ** (projets 3D), **USDZ** (projets 3D). Import vidéo : chaque frame est rendue dans
 **Animation Assist**, jusqu'à la limite de calques maximale de l'iPad utilisé.
+
+**Usage** : choisir le format d'import selon la source — PSD pour continuer un travail
+Photoshop avec ses calques, une vidéo (MP4/HEVC) pour transformer un clip existant en
+animation frame-by-frame éditable dans Animation Assist, OBJ/USDZ pour démarrer une peinture
+3D.
+
+**Effet des réglages** : importer une vidéo longue peut **dépasser le plafond de calques** de
+l'iPad utilisé (chaque frame = un calque) — sur un modèle avec peu de mémoire, seules les
+premières frames jusqu'à la limite seront rendues.
 
 ### File Types for Export (formats exportables)
 
@@ -958,6 +1717,13 @@ HEIC, OBJ** (projets 3D), **USDZ** (projets 3D). Import vidéo : chaque frame es
 calque : **PNG** (un fichier par calque) et **PNG animé**. Import PSD : préserve calques
 verrouillés, groupes de calques, filtres compatibles et blend modes ; rasterise et importe
 les calques vectoriels/texte.
+
+**Usage** : voir le détail complet de chaque format d'export (quand choisir Procreate/PSD/
+PDF/JPEG/PNG/TIFF, et les options d'export par calque) dans la page **Share**, section
+Actions, plus bas — c'est là que chaque format et ses options sont détaillés en profondeur.
+
+**Effet des réglages** : le choix du format détermine ce qui est préservé (calques, qualité,
+transparence, compatibilité logicielle) — voir la page Share pour l'arbitrage complet.
 
 ---
 
@@ -977,6 +1743,11 @@ Preferences (Prefs), Help**.
 
 **Technique** : icône **clé à molette** dans la barre de menu du haut ; tap = ouvre le menu
 Actions.
+
+**Usage** : point d'entrée systématique vers tout ce qui n'est pas peindre directement —
+réflexe à prendre pour insérer, exporter, régler l'interface ou accéder à l'aide.
+
+**Effet des réglages** : ouvre un menu, aucun réglage propre.
 
 **Images** : `actions/actions-interface/02-actions-interface.png`.
 
@@ -999,6 +1770,13 @@ Actions.
 
 **Visuel** : capture annotée à 6 points (1 par onglet).
 
+**Usage** : naviguer les 6 onglets dans l'ordre logique d'un projet — Add pour démarrer/
+enrichir, Canvas pour le format et les guides, Share/Video pour la livraison, Prefs pour le
+confort de travail, Help en dernier recours.
+
+**Effet des réglages** : onglets de navigation seulement — chaque détail de réglage est propre
+à sa page dédiée (voir Add/Canvas/Share/Video/Preferences/Help ci-dessous).
+
 ---
 
 ## Add — https://help.procreate.com/procreate/handbook/actions/actions-add
@@ -1011,15 +1789,35 @@ navigation complète). Formats acceptés : **PNG, JPEG, PSD**. Un PSD importé a
 
 **Visuel** : capture annotée à 3 points (Insert a File / Insert a Photo / Take a Photo).
 
+**Usage** : ajouter une référence, une texture ou un élément externe dans un canvas **déjà
+ouvert** (à la différence de l'import Galerie qui crée un nouveau canvas) — ex. glisser une
+photo de texture sur un calque dédié pendant qu'on peint.
+
+**Effet des réglages** : le fichier arrive comme **nouveau calque** dans le canvas courant,
+à sa taille native (à recadrer/redimensionner ensuite avec Transform si besoin) ; un PSD
+importé ici perd toujours ses calques (aplati), contrairement à un import depuis la Galerie.
+
 ### Insert a Photo (insérer une photo)
 
 **Technique** : **Actions → Add → Insert a photo** ouvre l'app Photos. Mêmes formats/
 limitation PSD que ci-dessus.
 
+**Usage** : insérer une photo de référence directement depuis la pellicule pendant une
+session de dessin (ex. photo de pose prise plus tôt) sans quitter le canvas en cours.
+
+**Effet des réglages** : identique à Insert a File — nouveau calque, PSD toujours aplati.
+
 ### Take a Photo (prendre une photo)
 
 **Technique** : **Actions → Add → Take a photo** ouvre l'appareil photo de l'iPad ; taper
 **Use Photo** l'ajoute directement au canvas ouvert.
+
+**Usage** : capturer une référence sur l'instant (objet réel, expression du visage, texture
+d'un matériau) sans quitter Procreate ni jongler avec l'app Appareil photo séparément.
+
+**Effet des réglages** : la photo arrive en nouveau calque à sa résolution native — sur un
+canvas plus petit que la photo, elle apparaîtra surdimensionnée et nécessitera un
+redimensionnement via Transform.
 
 ### Insert a File / Photo / Take a Photo as a Private Layer (calque privé)
 
@@ -1031,6 +1829,17 @@ impossible d'importer un **PSD en calques** comme calque privé (toujours aplati
 créé porte la mention **« Private »** sous son nom dans le panneau Layers.
 
 **Visuel** : geste swipe sur l'onglet (glisser à gauche pour révéler le bouton privé, gris).
+
+**Usage** : utiliser systématiquement le calque privé pour toute image de référence qui ne
+doit **jamais** apparaître dans l'aperçu de Galerie ni dans une vidéo Time-lapse partagée
+(photo de pose, croquis préparatoire d'un client, image sous droits utilisée seulement comme
+guide).
+
+**Effet des réglages** : masque uniquement l'**aperçu de Galerie et l'export Time-lapse** —
+le calque reste bien visible/actif dans l'édition normale et sera inclus dans un export
+classique (PNG, PSD…) si sa visibilité (œil) est activée ; penser à le masquer manuellement
+avant un export si on veut aussi l'exclure de celui-ci.
+
 **Images** : `actions/actions-add/03-actions-add.png`.
 
 ### Add Text (ajouter du texte)
@@ -1042,6 +1851,16 @@ forme/options d'édition. Pour appliquer des effets pixel : ouvrir Layers, taper
 calque texte, **Rasterize** (convertit le vectoriel en pixels, irréversible). Détail complet
 renvoyé à la section **Text** du manuel.
 
+**Usage** : ajouter un titre, une bulle de dialogue ou une légende — rester en vectoriel
+(éditable) le plus longtemps possible (modifier la police/le texte à volonté), et ne
+rasteriser qu'au tout dernier moment, une fois le texte définitivement validé, pour pouvoir
+ensuite lui appliquer des Adjustments ou des effets de brosse.
+
+**Effet des réglages** : tant que le calque reste vectoriel, aucun effet pixel (Adjustments,
+Liquify…) ne peut s'y appliquer ; Rasterize débloque ces effets mais **supprime
+définitivement** l'éditabilité du texte (plus de changement de police/contenu possible
+ensuite).
+
 ### Cut / Copy / Copy canvas / Paste (Actions → Add)
 
 **Technique** : accès alternatif aux mêmes 4 actions que le geste 3-doigts et QuickMenu.
@@ -1050,6 +1869,14 @@ renvoyé à la section **Text** du manuel.
 contenu du presse-papiers ailleurs (canvas courant, autre canvas, autre app).
 
 **Visuel** : capture annotée à 4 points.
+
+**Usage** : identique aux fiches Cut/Copy/Copy All/Paste de la page **Copy Paste Menu**
+ci-dessus — cet accès par menu convient quand on préfère naviguer au menu plutôt que gérer un
+geste à 3 doigts.
+
+**Effet des réglages** : voir la page Copy Paste Menu pour le détail (Cut retire l'original,
+Copy le préserve, Copy canvas aplati tous les calques visibles, Paste crée toujours un
+nouveau calque).
 
 ---
 

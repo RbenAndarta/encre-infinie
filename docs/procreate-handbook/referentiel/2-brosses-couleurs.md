@@ -19,6 +19,13 @@ Relevé exhaustif des sections **Brushes** et **Colors** du manuel officiel Proc
   intégrée (non capturée) » plutôt que de citer un fichier trompeur.
 - Légende d'adaptabilité : aucune ici — ce document est un relevé neutre du comportement et
   de l'interface Procreate, pas un arbitrage de faisabilité web.
+- **Complément du 30/09/2026 (soir)** : à la demande de Reda (« je veux tout »), chaque entrée
+  reçoit deux champs supplémentaires en plus de Technique/Visuel/Images : **Usage** (le geste
+  pas à pas d'un artiste — ordre des étapes, cas typiques, pièges à éviter) et **Effet des
+  réglages** (ce que la valeur change concrètement dans le trait/la couleur, avec des repères
+  « choisir haut/bas pour... »). Ces deux champs sont une **analyse dérivée** du texte officiel
+  (raisonnement à partir du fonctionnement décrit, combiné à la pratique connue de Procreate) —
+  pas une citation du manuel, contrairement à Technique.
 
 Chemins d'images relatifs à ce fichier : `../photos/<section>/<page>/NN-page.ext`.
 
@@ -47,6 +54,10 @@ un lien « See section » :
    unique brushes. »
 **Visuel** : cartes textuelles empilées verticalement (pas de captures d'écran sur cette page
 hub), chacune cliquable vers sa sous-page. Fil d'Ariane en tête : Procreate for iPad › Handbook.
+**Usage** : un artiste qui découvre Procreate atterrit ici depuis le sommaire général du
+Handbook, ou depuis un lien de recherche ; il tape une carte pour approfondir le sujet qui
+l'intéresse (aucune action de dessin possible depuis cette page).
+**Effet des réglages** : non applicable — page de sommaire, aucun réglage.
 **Images** : aucune capture dédiée sur cette page (confirmé : 0 image dans le manifeste pour
 `brushes/brushes`).
 
@@ -61,6 +72,15 @@ haut à droite de l'interface) sélectionne l'outil ; un second tap sur l'outil 
 ouvre la bibliothèque de brosses (Brushes) pour en choisir une, valable pour les 3 outils.
 **Visuel** : trois icônes alignées près du coin supérieur droit de l'interface (pinceau,
 doigt/estompe, gomme). L'outil actif se distingue visuellement des deux autres.
+**Usage** : geste d'ouverture de session type — (1) tap l'icône Paint pour activer l'outil ;
+(2) si la brosse actuelle ne convient pas, retap la même icône pour ouvrir Brushes et en
+choisir une autre ; (3) dessiner. Pour passer à l'estompe ou à la gomme sans changer de
+brosse, on tape simplement l'icône Smudge/Erase (la brosse active reste la même par défaut
+avant tout choix explicite dans sa propre bibliothèque). Piège fréquent chez le débutant :
+oublier que les 3 outils partagent une seule bibliothèque — changer de brosse sous Paint la
+change aussi pour Smudge et Erase.
+**Effet des réglages** : aucun curseur propre à ce niveau ; c'est un sélecteur d'outil, pas un
+réglage continu.
 **Images** : [01-paint-smudge-erase.jpg](../photos/brushes/paint-smudge-erase/01-paint-smudge-erase.jpg)
 
 ### Paint (Peindre)
@@ -74,6 +94,15 @@ opacité.
 **Visuel** : barre latérale verticale à gauche du canevas avec deux curseurs superposés (taille
 en haut, opacité en bas). Astuce officielle : expérimenter différents niveaux de pression et
 d'angle avec l'Apple Pencil ; certaines brosses varient aussi selon la vitesse du geste.
+**Usage** : choisir une brosse, régler taille/opacité par tâtonnement rapide sur les deux
+curseurs latéraux (le pouce ou l'index gauche pendant que la main droite dessine), puis
+tracer. Un artiste qui esquisse commence souvent taille moyenne/opacité basse pour poser des
+volumes, puis remonte l'opacité pour les passes définitives.
+**Effet des réglages** : **Taille** — curseur haut = trait plus large (couvre plus vite de
+grandes surfaces, moins de contrôle fin) ; curseur bas = trait fin (détails, contours). **
+Opacité** — curseur haut = couleur pleinement couvrante dès le premier passage ; curseur bas =
+chaque passage superpose une fine couche semi-transparente (utile pour construire une teinte
+par glacis successifs, ou simuler un crayon léger).
 **Images** : aucune capture dédiée à ce sous-outil sur cette page (l'image 01 illustre les
 trois outils ensemble).
 
@@ -89,6 +118,16 @@ Partage la bibliothèque de brosses avec Paint et Erase ; chaque brosse produit 
 d'estompe différent selon ses caractéristiques.
 **Visuel** : même barre latérale (taille/opacité) ; pas d'indicateur visuel distinct autre que
 l'icône Smudge activée.
+**Usage** : après avoir peint des zones de couleur adjacentes, sélectionner Smudge, choisir
+une brosse texturée (ex. un fusain ou une brosse à grain marqué donne un mélange plus
+organique qu'une brosse ronde lisse), puis frotter à la jonction des couleurs pour les fondre.
+Piège : une opacité trop haute sur une grande zone peut « baver » davantage que prévu et
+détruire des détails fins — mieux vaut plusieurs passages courts à opacité modérée qu'un seul
+passage à opacité maximale.
+**Effet des réglages** : **Opacité haute** → mélange rapide et prononcé, traces de traînée
+visibles (façon peinture encore humide) ; bon pour un premier fondu grossier. **Opacité
+basse** → transition subtile, contrôlable au pixel près par petites touches répétées ; bon
+pour les dégradés de peau, d'ombre portée, ou adoucir un trait de crayon trop dur.
 **Images** : aucune capture dédiée.
 
 ### Erase (Gommer)
@@ -104,6 +143,14 @@ bascule rapide entre les trois outils sans perdre la configuration de brosse/tai
 **Visuel** : icône Erase (gomme) dans le même groupe des trois icônes ; le tap-maintenu sur une
 icône inactive déclenche un transfert de réglages (pas d'animation décrite, comportement au
 relâché).
+**Usage** : pour un gommage au style cohérent avec le trait (ex. bord irrégulier d'un pinceau
+à l'encre), garder la MÊME brosse qu'à la peinture plutôt qu'une gomme générique « dure ». Pour
+un repentir précis, monter la taille et baisser l'opacité pour grignoter progressivement plutôt
+que d'effacer d'un coup toute une zone.
+**Effet des réglages** : **Opacité haute** = efface presque totalement en un passage (retrait
+franc) ; **Opacité basse** = chaque passage n'enlève qu'une fraction du pigment — permet un
+fondu progressif vers la transparence, très utilisé pour adoucir des bords ou simuler de la
+lumière qui « mange » un contour.
 **Images** : aucune capture dédiée.
 
 ### Brush Size Memory (Mémoire de taille de brosse)
@@ -118,6 +165,14 @@ devient **−**), puis taper le **−**.
 **Visuel** : petites marques/traits perpendiculaires sur la piste des curseurs de taille et
 d'opacité, à la position du réglage mémorisé ; fenêtre de prévisualisation flottante avec
 pourcentage numérique et bouton +/− en haut à droite.
+**Usage** : régler le curseur à une taille utilisée souvent (ex. trait fin de contour) → tap
+**+** dans la fenêtre de prévisualisation pour la mémoriser → répéter pour 3 autres tailles
+courantes (esquisse large, remplissage, détail très fin). Ensuite, glisser le doigt à
+proximité d'un repère fait « claquer » le curseur dessus (aimantation), sans viser au pixel
+près. Pratique pour alterner rapidement entre 2-3 échelles de travail sur une même brosse sans
+taper de valeur numérique à chaque fois.
+**Effet des réglages** : réglage purement organisationnel — ne change pas le trait en
+lui-même, mais accélère l'accès à des tailles/opacités déjà validées.
 **Images** : [02-paint-smudge-erase.jpg](../photos/brushes/paint-smudge-erase/02-paint-smudge-erase.jpg)
 
 ### Paint with Apple Pencil (Peindre avec l'Apple Pencil)
@@ -129,6 +184,15 @@ Brush Studio (personnalisation fine du comportement) et vers Preferences (régla
 l'interaction Apple Pencil ↔ Procreate).
 **Visuel** : non décrit au-delà du texte (pas de nouvelle capture propre — réutilise les
 visuels de la section Apple Pencil d'Interface & Gestures).
+**Usage** : dessiner normalement avec l'Apple Pencil ; l'artiste module l'appui (pression) et
+l'angle du stylet (tilt) comme avec un crayon physique — appuyer fort pour un trait sombre et
+épais, incliner fortement pour une texture de « flanc de mine » façon fusain. Pour aller plus
+loin, ouvrir Brush Studio et lier explicitement pression/tilt/barrel roll aux réglages voulus
+(Taper, Grain, Color Dynamics…).
+**Effet des réglages** : dépend entièrement de la configuration de la brosse active dans
+Brush Studio (voir Brush Studio Settings pour le détail réglage par réglage) — ce n'est pas un
+réglage en soi mais le canal d'entrée qui pilote tous les réglages « Pressure »/« Tilt »/
+« barrel roll » du document.
 **Images** : [03-paint-smudge-erase.jpg](../photos/brushes/paint-smudge-erase/03-paint-smudge-erase.jpg) ;
 [04-paint-smudge-erase.png](../photos/brushes/paint-smudge-erase/04-paint-smudge-erase.png)
 (pictogramme main tenant l'Apple Pencil, réutilisé depuis la section Interface & Gestures).
@@ -141,6 +205,9 @@ visuels de la section Apple Pencil d'Interface & Gestures).
 **Technique** : « Organized into themed categories, Procreate's brush libraries offer various
 brushes for different artistic workflows. »
 **Visuel** : non illustré spécifiquement sur cette page (description générale).
+**Usage** : un artiste choisit sa bibliothèque de travail selon le style visé (traits
+réalistes vs esthétique classique) avant même d'entrer dans le détail des brosses.
+**Effet des réglages** : non applicable — page d'introduction.
 **Images** : aucune.
 
 ### Access your Brushes (accéder à ses brosses)
@@ -149,6 +216,10 @@ L'écran se divise en deux panneaux : les **sets de brosses** à gauche, les **b
 actif** à droite.
 **Visuel** : panneau à deux colonnes, gauche = liste des sets (catégories), droite = grille des
 brosses du set sélectionné.
+**Usage** : double-tap l'icône d'outil actif (pas simple tap, qui se contente de le
+sélectionner) → la bibliothèque s'ouvre déjà sur le dernier set consulté → parcourir à gauche,
+choisir à droite, puis dessiner directement (la bibliothèque se referme au premier trait).
+**Effet des réglages** : aucun réglage ; c'est une vue de sélection.
 **Images** : [01-brush-library.jpg](../photos/brushes/brush-library/01-brush-library.jpg)
 
 ### Brush sets (sets de brosses)
@@ -156,6 +227,11 @@ brosses du set sélectionné.
 fait défiler la liste et on tape un set pour afficher son contenu à droite. Le set sélectionné
 voit son icône **s'allumer en bleu**.
 **Visuel** : liste verticale scrollable, icône par set, surbrillance bleue sur sélection.
+**Usage** : parcourir les sets comme un rayon de magasin de fournitures — un artiste qui
+cherche une texture de crayon graphite ira dans « Pencils », un qui encre en manga ira dans
+« Comics » ou « Inking ».
+**Effet des réglages** : la sélection change simplement le contenu affiché à droite ; aucun
+effet sur le trait tant qu'aucune brosse n'est choisie.
 **Images** : aucune capture propre (couverte par 01).
 
 ### Brushes (liste des brosses d'un set)
@@ -163,6 +239,12 @@ voit son icône **s'allumer en bleu**.
 + aperçu du trait qu'elle produit. On fait défiler, on tape pour sélectionner, puis on
 dessine sur le canevas.
 **Visuel** : grille/liste avec vignette de trait par brosse.
+**Usage** : comparer les vignettes de trait avant de choisir (la vignette anime un trait de
+gauche à droite avec variation de pression, donc donne un vrai aperçu du comportement) plutôt
+que de se fier seulement au nom.
+**Effet des réglages** : chaque brosse embarque son propre jeu complet de réglages Brush
+Studio ; changer de brosse peut donc changer radicalement forme, grain, taper, dynamique de
+couleur, etc. — voir Brush Studio Settings pour le détail de chaque attribut.
 **Images** : aucune capture propre.
 
 ### Create and import brushes and sets (créer et importer)
@@ -176,6 +258,17 @@ réglages combinables.
 brosse entre-temps.
 **Visuel** : bouton « + » (ou icône contextuelle) en haut à droite de l'interface Brushes,
 ouvrant un menu contextuel à 3 entrées.
+**Usage — CRÉER une brosse** : tap le bouton « + » → **Create new brush** → on entre
+directement en Brush Studio, brosse vierge (forme/grain par défaut) → régler les attributs un
+par un (voir Brush Studio Settings) → **Done** en haut à droite pour l'enregistrer dans le set
+courant. **Usage — CRÉER un set** : tap « + » → **Create new set** → nommer au clavier → le set
+vide apparaît en tête de la bibliothèque active, prêt à recevoir des brosses (dupliquées ou
+créées dedans directement). **Usage — IMPORTER** : tap « + » → **Import from Files** → naviguer
+jusqu'au fichier `.brush` (une brosse), `.brushset` (un set) ou `.brushlibrary` (une
+bibliothèque entière) → tap pour valider l'import (voir aussi la page Import and Share pour le
+détail complet, y compris le glisser-déposer et l'association de fichier).
+**Effet des réglages** : non applicable à ce niveau (menu de création, pas un réglage de
+trait) — l'effet réel se joue ensuite dans Brush Studio.
 **Images** : aucune capture propre sur cette sous-section.
 
 ### Access your Brush Libraries (changer de bibliothèque)
@@ -186,6 +279,13 @@ bibliothèque, elle devient la bibliothèque courante pour Paint/Smudge/Erase **
 filtres Pencil des Adjustments.
 **Visuel** : geste de pincement à deux doigts (pictogramme main « Pinch-Open ») ; titre cliquable
 en tête de la vue Brushes avec option « Back to libraries ».
+**Usage** : le pincement à deux doigts (comme un zoom-arrière photo) est le raccourci le plus
+rapide pour un artiste qui bascule souvent entre sa bibliothèque « Procreate » et une
+bibliothèque personnalisée (ex. brosses de BD achetées) ; le titre cliquable convient mieux à
+qui découvre l'interface.
+**Effet des réglages** : change la bibliothèque active globalement pour Paint/Smudge/Erase et
+les filtres Pencil des Adjustments — donc affecte quelles brosses sont disponibles, pas leur
+comportement individuel.
 **Images** : [02-brush-library.jpg](../photos/brushes/brush-library/02-brush-library.jpg) ;
 [03-brush-library.png](../photos/brushes/brush-library/03-brush-library.png) (pictogramme main
 « Pinch-Open ») ; [04-brush-library.jpg](../photos/brushes/brush-library/04-brush-library.jpg)
@@ -202,6 +302,11 @@ Procreate.
 (fichiers/dossiers), du fait des contraintes du système de fichiers : `< > : " / \ | ? \ % *`
 et un point (`.`) en début de nom.
 **Visuel** : arborescence Files standard iPadOS.
+**Usage** : un artiste qui gère un gros catalogue de brosses personnalisées (des centaines)
+préfère souvent réorganiser en masse depuis Files (copier-coller entre dossiers, renommer par
+lots) plutôt que brosse par brosse dans l'interface Procreate.
+**Effet des réglages** : organisationnel uniquement, aucun effet sur le comportement des
+brosses elles-mêmes.
 **Images** : [06-brush-library.png](../photos/brushes/brush-library/06-brush-library.png)
 (dossiers de bibliothèques) ; [07-brush-library.jpg](../photos/brushes/brush-library/07-brush-library.jpg)
 (dossiers de sets et fichiers `.brush`).
@@ -211,6 +316,10 @@ et un point (`.`) en début de nom.
 vice-versa, **après un court délai**. En iCloud Drive, ce délai peut être plus long (attendre
 la synchronisation).
 **Visuel** : non illustré (texte + renvoi à une vidéo de démonstration).
+**Usage** : après une modification côté Files (ex. renommage en masse), revenir sur Procreate
+et attendre quelques secondes avant de s'inquiéter d'un nom qui n'a pas encore changé —
+particulièrement en iCloud Drive.
+**Effet des réglages** : non applicable — comportement de synchronisation, pas un réglage.
 **Images** : vidéo de démonstration intégrée (non capturée).
 
 ### Creating and Importing Brush Libraries (créer/importer une bibliothèque)
@@ -219,6 +328,12 @@ avec : **Create a new brush library** (dans la zone de stockage actuellement sé
 iCloud ou On My iPad) et **Import from Files** (une bibliothèque entière `.brushlibrary`,
 stockée ensuite dans la zone active).
 **Visuel** : bouton contextuel en haut à droite de la vue d'ensemble des bibliothèques.
+**Usage — CRÉER une bibliothèque** : depuis la vue d'ensemble des bibliothèques, tap le bouton
+contextuel → **Create a new brush library** → nommer → elle apparaît vide, prête à recevoir
+des sets. **Usage — IMPORTER une bibliothèque** : même bouton → **Import from Files** →
+sélectionner un fichier `.brushlibrary` (typiquement reçu d'un autre artiste ou téléchargé) →
+elle s'ajoute en tête de la liste des bibliothèques, utilisable immédiatement.
+**Effet des réglages** : non applicable — action de gestion de fichiers.
 **Images** : [08-brush-library.jpg](../photos/brushes/brush-library/08-brush-library.jpg)
 
 ### Manage Your Individual Brush Libraries (gérer une bibliothèque)
@@ -233,6 +348,12 @@ contextuel avec 4 actions :
 **Heads Up (avertissement officiel)** : une connexion internet est nécessaire pour synchroniser
 les brosses stockées en iCloud ; penser à synchroniser avant de partir sans réseau stable.
 **Visuel** : menu contextuel à 4 entrées sur tap-maintenu.
+**Usage — EXPORTER/PARTAGER une bibliothèque** : tap-maintenu sur la bibliothèque → **Share** →
+choisir la destination (autre app, AirDrop, Files) → Procreate empaquette tout (sets + brosses)
+en un seul fichier `.brushlibrary` transmissible. Alternative : glisser-déposer directement la
+bibliothèque hors de Procreate vers Files ou une autre app. Avant un voyage sans réseau, dupliquer
+ou vérifier la synchro iCloud pour ne pas se retrouver avec une bibliothèque incomplète.
+**Effet des réglages** : non applicable — gestion de fichiers, aucun effet sur un trait.
 **Images** : [09-brush-library.png](../photos/brushes/brush-library/09-brush-library.png)
 
 ### Brush Search (recherche de brosse)
@@ -247,6 +368,10 @@ active, d'aller directement à son set d'origine, ou de la partager. « Cancel �
 referme la recherche.
 **Visuel** : champ de recherche déployé par glissement depuis le haut, résultats en 3 sections
 distinctes sous le champ.
+**Usage** : quand on se souvient du nom approximatif d'une brosse (« il y avait un feutre
+appelé... ») mais pas de son set ni de sa bibliothèque, swipe vers le bas → taper 2-3 lettres
+→ parcourir les 3 groupes de résultats plutôt que de fouiller manuellement dans chaque set.
+**Effet des réglages** : aucun ; outil de repérage uniquement.
 **Images** : [10-brush-library.jpg](../photos/brushes/brush-library/10-brush-library.jpg)
 (geste d'ouverture) ; [11-brush-library.png](../photos/brushes/brush-library/11-brush-library.png)
 (résultats affichés).
@@ -262,6 +387,11 @@ une brosse de Recent sans la supprimer de son set d'origine : swipe gauche puis 
 **Visuel** : set « Recent » toujours en première position ; symbole épingle en coin haut-droit
 de la vignette pour les brosses pinnées ; actions de swipe gauche (Find / Pin / Unpin / Clear)
 révélées par glissement horizontal sur la vignette.
+**Usage** : un artiste qui alterne sans cesse entre 3-4 brosses sur une même illustration
+épingle ces brosses précises (Pin) pour ne jamais les perdre du set Recent (qui, lui,
+défile automatiquement au bout de 8 brosses) — au lieu de naviguer set par set à chaque
+changement d'outil.
+**Effet des réglages** : purement organisationnel, sans effet sur le trait.
 **Images** : [12-brush-library.jpg](../photos/brushes/brush-library/12-brush-library.jpg)
 (set Recent) ; [13-brush-library.jpg](../photos/brushes/brush-library/13-brush-library.jpg)
 (brosse épinglée, symbole épingle visible).
@@ -282,6 +412,11 @@ architecture, drafting), **Grunge** (texturé, grésillant), **Street Art** (tex
 aussi finesse de couleur), **Digital** (formes géométriques nettes ou crunchy), **Creative**
 (marques inhabituelles et expressives).
 **Visuel** : liste de sets avec icône par catégorie dans le panneau gauche.
+**Usage** : point de départ pour choisir un médium avant même d'écouter les brosses une par
+une — un artiste qui veut de l'encrage net va directement dans « Inks » ou « Pens » plutôt que
+de tester tous les sets.
+**Effet des réglages** : chaque set change radicalement le rendu par défaut (voir la
+description par set ci-dessus) — c'est un point de départ à affiner ensuite dans Brush Studio.
 **Images** : aucune capture propre (couvert par 01/02 déjà cités).
 
 ### Classic Library (catégories de la bibliothèque « Classic »)
@@ -299,6 +434,9 @@ galaxies, étincelles, bokeh), **Industrial** (béton, métal, pierre, rouille),
 (herbe, feuilles, écorce, encrage au roseau/bambou, pinceau de martre), **Water** (aquarelle
 réaliste, éclaboussures, giclées, taches, coulures).
 **Visuel** : idem, liste de sets.
+**Usage** : sets à choisir pour un rendu « à l'ancienne » ou proche des logiciels concurrents
+historiques ; bon point de départ pour qui vient d'un autre logiciel de peinture numérique.
+**Effet des réglages** : voir description par set ci-dessus.
 **Images** : aucune capture propre.
 
 ### Brush Library Basics (créer, gérer, organiser)
@@ -306,27 +444,55 @@ réaliste, éclaboussures, giclées, taches, coulures).
 organiser (drag & drop), renommer, dupliquer, personnaliser l'icône, partager, déplacer entre
 bibliothèques, supprimer, réinitialiser, importer.
 **Visuel** : bouton contextuel en haut à droite (identique aux sections précédentes).
+**Usage** : ce sous-chapitre est la référence opérationnelle pour tout le cycle de vie d'une
+brosse — de sa création à son partage, en passant par son organisation. Voir chaque
+sous-entrée ci-dessous pour le geste précis.
+**Effet des réglages** : non applicable au niveau du sous-chapitre.
 **Images** : [14-brush-library.jpg](../photos/brushes/brush-library/14-brush-library.jpg)
 
 #### Create new brush
 **Technique** : Tap → entre immédiatement dans le Brush Studio pour construire la brosse.
+**Usage — CRÉER une brosse (chemin complet)** : (1) ouvrir Brushes → tap le bouton
+contextuel en haut à droite → **Create new brush** ; (2) Procreate ouvre le Brush Studio sur
+une brosse neuve (forme ronde et grain neutre par défaut) ; (3) parcourir les 14 attributs à
+gauche (Stroke Path, Stabilization, Taper, Shape, Grain, Rendering, Wet Mix, Color Dynamics,
+Dynamics, Apple Pencil, Properties, Materials, Preview, About this Brush) et régler ceux qui
+comptent pour l'effet recherché (voir la page Brush Studio Settings pour chaque réglage en
+détail) ; (4) tester en direct dans le Drawing Pad à chaque changement ; (5) tap **Done** en
+haut à droite pour l'enregistrer dans le set courant, ou **Cancel** pour abandonner.
+**Effet des réglages** : une brosse neuve part d'un comportement neutre ; chaque attribut
+modifié l'éloigne progressivement du « rond simple » vers le comportement voulu.
 
 #### Create new set
 **Technique** : Tap → invite le clavier iPadOS pour nommer le nouveau set ; **Apply** pour
 confirmer, **Cancel** pour annuler.
+**Usage** : créer un set dédié à un projet (ex. « BD tome 3 ») pour regrouper les brosses
+dupliquées et réglées spécifiquement pour ce projet, sans polluer les sets par défaut.
 
 #### Import from Files
 **Technique** : Importe un `.brush` (brosse unique), `.brushset` (set) ou `.brushlibrary`
 (bibliothèque entière) depuis l'app Fichiers.
+**Usage — IMPORTER une brosse/un set/une bibliothèque** : tap le bouton contextuel → **Import
+from Files** → naviguer dans l'app Files jusqu'au fichier voulu → tap dessus. Selon le type de
+fichier, Procreate range l'import différemment (voir « Import (bibliothèque) » et la page
+Import and Share pour le détail complet, y compris l'association de fichier et le
+glisser-déposer).
 
 #### Edit a Brush
 **Technique** : Tap pour sélectionner une brosse existante, tap à nouveau pour ouvrir le Brush
 Studio et la modifier (renvoi vers Brush Studio Settings).
+**Usage** : premier tap = juste sélectionner (pour dessiner avec) ; deuxième tap sur la MÊME
+brosse déjà sélectionnée = entrer dans ses réglages. Piège fréquent : taper deux fois trop vite
+sur deux brosses différentes n'ouvre pas le Brush Studio, il faut deux taps successifs sur la
+même vignette déjà active.
 
 #### Organize Your Brushes and Brush Sets
 **Technique** : Dupliquer une brosse : swipe gauche puis **Duplicate**. Dupliquer un set :
 double-tap le set puis **Duplicate** — la copie apparaît sous l'original.
 **Heads Up** : un numéro est ajouté au nom pour garantir l'unicité dans le système de fichiers.
+**Usage** : avant de modifier fortement une brosse existante, la dupliquer d'abord — la copie
+sert de brouillon jetable, l'originale reste intacte comme référence.
+**Effet des réglages** : aucun changement de comportement, seulement une copie identique.
 **Images** : [15-brush-library.jpg](../photos/brushes/brush-library/15-brush-library.jpg)
 
 #### Rename a Brush or Brush Set
@@ -336,16 +502,22 @@ vue Brushes principale ou l'app Files. Renommer un set : double-tap (ou tap-main
 **Rename** ; on peut aussi y accéder à **Share** (export) et choisir une icône depuis la
 bibliothèque d'icônes.
 **Astuce officielle** : renommage possible aussi directement depuis l'app Files.
+**Usage** : donner un nom parlant à chaque variante créée (ex. « Encre fine v2 ») évite de se
+perdre dans une bibliothèque personnelle qui grossit vite.
 
 #### Duplicate a Brush or Brush Set
 **Technique** : Swipe gauche puis **Duplicate**, ou tap-maintenu puis **Duplicate** dans le
 menu.
+**Usage** : voir « Organize Your Brushes and Brush Sets » ci-dessus — c'est le même geste.
 
 #### Customize Icon (Brush Set only)
 **Technique** : Tap-maintenu sur un set puis **Customize icon** : choix parmi des icônes
 prédéfinies fournies par Procreate.
 **Astuce officielle** : si aucune icône n'est assignée, Procreate utilise automatiquement le
 premier **emoji** présent dans le nom du set comme icône.
+**Usage** : nommer un set « 🎨 Palette BD » lui donne automatiquement l'icône palette sans
+passer par le menu Customize icon — raccourci pratique pour repérer visuellement ses sets
+personnalisés au premier coup d'œil dans une longue liste.
 
 #### Share a Brush or Brush Set
 **Technique** : Partager une brosse individuelle : swipe gauche sur sa vignette puis
@@ -353,6 +525,15 @@ premier **emoji** présent dans le nom du set comme icône.
 choix d'une destination pour le fichier `.brushset`.
 **Heads Up** : pour une sauvegarde, préférer un disque externe compatible iPad ou un service
 cloud dédié ; les bibliothèques entières se partagent aussi.
+**Usage — PARTAGER une brosse ou un set (chemin complet)** : (1) pour une seule brosse, swipe
+gauche sur sa vignette → **Share** ; pour tout un set, double-tap dessus → **Share** ; (2)
+Procreate empaquette respectivement en `.brush` ou `.brushset` ; (3) choisir la destination
+dans l'interface de partage iOS (AirDrop, Mail, Files, cloud…) ; (4) le destinataire reçoit un
+fichier qu'il importe via **Import from Files** ou en l'ouvrant directement (association de
+fichier). Pour une bibliothèque complète, utiliser plutôt **Share** depuis la vue d'ensemble des
+bibliothèques (§ Manage Your Individual Brush Libraries).
+**Effet des réglages** : non applicable — action de partage, préserve tous les réglages de la
+brosse/du set tels quels.
 
 #### Drag and drop Brushes and Brush Sets
 **Technique** : Tap-maintenu sur une brosse/un set → après un court délai elle « se soulève »
@@ -365,6 +546,10 @@ dépose parmi les brosses existantes, c'est un déplacement. Pour déplacer/copi
 doigt sur d'autres éléments pour les ajouter à la pile (un compteur numérique s'affiche à côté
 de l'icône), puis déposer la pile entière à la nouvelle position.
 **Visuel** : icône verte de pile pendant le multi-drag, avec compteur numérique.
+**Usage** : pour réorganiser une bibliothèque personnelle en fin de projet (regrouper toutes
+les brosses utilisées dans un seul set « Favoris »), il est plus rapide d'utiliser le multi-drag
+(ramasser + taper les autres brosses à ajouter) que de déplacer une par une.
+**Effet des réglages** : purement organisationnel.
 **Images** : [16-brush-library.jpg](../photos/brushes/brush-library/16-brush-library.jpg)
 
 #### Moving Brushes and Brush Sets between Brush Libraries
@@ -376,6 +561,11 @@ réordonnancement intra-bibliothèque.
 **Heads Up** : depuis Procreate 5.4, déplacer une brosse/un set entre bibliothèques **déplace
 réellement les fichiers** (ce n'est pas une copie) — dupliquer au préalable si on veut
 conserver l'élément dans les deux bibliothèques.
+**Usage** : piège classique — vouloir juste « essayer » une brosse dans une autre
+bibliothèque en la déplaçant, puis se rendre compte qu'elle a disparu de la bibliothèque
+d'origine. Toujours dupliquer AVANT de déplacer entre bibliothèques si l'original doit rester.
+**Effet des réglages** : aucun sur le comportement de la brosse, seulement sur son
+emplacement de stockage.
 **Images** : [17-brush-library.jpg](../photos/brushes/brush-library/17-brush-library.jpg)
 
 #### Delete a Brush or Brush Set
@@ -384,12 +574,21 @@ Supprimer un set personnalisé : double-tap puis **Delete**.
 **Danger (avertissement officiel)** : suppression **permanente**, répercutée à la fois dans
 Procreate et dans Files. En cas de suppression accidentelle, se rendre dans « Recently
 Deleted » dans les Emplacements de l'app Files pour tenter une récupération.
+**Usage** : avant de supprimer un set entier de brosses personnalisées, exporter d'abord
+(Share) un `.brushset` de sauvegarde — la suppression est permanente et ne repasse par la
+corbeille Files que pendant une fenêtre limitée.
+**Effet des réglages** : non applicable.
 
 #### Reset a Brush
 **Technique** : Entrer dans le Brush Studio (double-tap la brosse), aller sur **About this
 Brush** dans le menu de gauche, taper **Reset Brush** et confirmer — renvoie la brosse à un
 état antérieur (voir Brush Studio Settings § About this Brush pour les « points de
 réinitialisation »).
+**Usage** : après une longue session d'expérimentation qui a « cassé » une brosse, Reset Brush
+est le filet de sécurité — mais seulement si un Reset Point a été posé auparavant (sinon retour
+à l'état de création/import d'origine).
+**Effet des réglages** : annule TOUS les changements faits depuis le dernier Reset Point (ou
+depuis la création) sur les 14 attributs — geste global, pas sélectif.
 
 #### Import (bibliothèque)
 **Technique** : Bouton contextuel en haut à droite → **Import from Files** pour un `.brush`,
@@ -397,6 +596,13 @@ réinitialisation »).
 fichier `.brush` isolé importé depuis l'extérieur de l'app crée/rejoint un set nommé
 **Imported**, placé en bas de la liste des sets (avec dossier correspondant dans Files) ; un
 `.brushlibrary` importé apparaît en tête des bibliothèques.
+**Usage — IMPORTER (résumé opérationnel)** : brosse seule reçue par email/AirDrop → tap dessus
+→ elle atterrit dans le set **Imported** en bas de la bibliothèque courante, à déplacer/
+renommer ensuite si besoin. Set complet reçu → apparaît en tête de la bibliothèque courante,
+utilisable tel quel. Bibliothèque complète reçue → apparaît en tête de la liste des
+bibliothèques, à activer via Access your Brush Libraries.
+**Effet des réglages** : aucun — la brosse/le set/la bibliothèque importée conserve tous ses
+réglages Brush Studio d'origine.
 **Images** : [20-brush-library.jpg](../photos/brushes/brush-library/20-brush-library.jpg)
 
 ---
@@ -412,6 +618,11 @@ Erase → bouton **+** en haut à droite → **Create new brush**.
 existante (tap pour sélectionner, tap à nouveau pour entrer) ; taper **Done** en haut à droite
 sauvegarde les changements, **Cancel** les annule.
 **Visuel** : non illustré directement (description d'accès).
+**Usage** : deux profils d'artiste typiques — celui qui sait exactement ce qu'il veut (ex.
+« un feutre qui tremble légèrement en fin de trait ») va directement au réglage concerné ;
+celui qui explore ouvre le Drawing Pad, change un réglage à la fois, et observe. Les deux
+méthodes sont légitimes et le manuel les présente comme équivalentes.
+**Effet des réglages** : non applicable à ce niveau — vue d'ensemble.
 **Images** : aucune.
 
 ### Interface (structure en 3 zones)
@@ -420,6 +631,10 @@ and Drawing Pad. » Taper un attribut dans le menu de gauche affiche ses réglag
 se met à jour **en direct** dans le Drawing Pad.
 **Visuel** : 3 colonnes/zones : liste des 14 **Attributes** à gauche, panneau de **Settings**
 au centre, **Drawing Pad** (zone d'essai) à droite/en aperçu.
+**Usage** : flux de travail type — tap un attribut à gauche, ajuster un curseur au centre,
+tracer un trait test dans le Drawing Pad à droite pour juger l'effet en direct, sans jamais
+quitter l'écran.
+**Effet des réglages** : non applicable — organisation de l'écran.
 **Images** : [01-brush-studio.jpg](../photos/brushes/brush-studio/01-brush-studio.jpg)
 
 ### Attributes (menu des 14 attributs)
@@ -429,12 +644,20 @@ paramètres : Shape et Grain (forme et texture), Stroke Path (comportement du tr
 via l'Apple Pencil), Wet Mix (déplacement du pigment), Apple Pencil (comportement du stylet),
 Properties (limites), About this Brush (signature).
 **Visuel** : menu vertical à gauche du Brush Studio, un intitulé par attribut.
+**Usage** : pour une brosse d'encrage, l'ordre de priorité typique est Shape → Stroke Path
+(Stabilization/Taper) → Rendering ; pour une brosse de peinture, plutôt Shape/Grain → Wet Mix →
+Color Dynamics ; pour une brosse « chaotique », Dynamics et les Jitter de Shape/Color Dynamics.
+**Effet des réglages** : voir la page Brush Studio Settings pour le détail exhaustif de
+chacun des 14 attributs.
 **Images** : aucune capture propre (couvert par 01).
 
 ### Settings (panneau de réglages par attribut)
 **Technique** : Sélectionner un attribut dans le menu de gauche affiche un panneau de réglages
 dédié — curseurs, bascules et autres contrôles simples ; le contenu diffère pour chaque
 attribut (détaillé dans Brush Studio Settings).
+**Usage** : naviguer attribut par attribut, tester, revenir en arrière si besoin — rien n'est
+irréversible tant qu'on n'a pas tapé **Done**.
+**Effet des réglages** : voir Brush Studio Settings.
 **Images** : aucune capture propre.
 
 ### Sliders: Numerical Adjustments (ajustement numérique des curseurs)
@@ -442,6 +665,11 @@ attribut (détaillé dans Brush Studio Settings).
 précision : taper la valeur numérique du curseur ouvre le panneau de réglages avancés, où l'on
 peut saisir la valeur exacte au clavier numérique, ou l'écrire à la main via **Scribble** avec
 l'Apple Pencil.
+**Usage** : pour reproduire une valeur exacte notée ailleurs (ex. un tutoriel qui donne
+« Spacing 4 % »), taper le champ numérique et saisir 4 directement plutôt que d'essayer de
+positionner le doigt au pixel près sur le curseur.
+**Effet des réglages** : aucun effet propre — c'est une méthode de saisie alternative,
+équivalente en résultat au glissement du curseur.
 **Images** : aucune capture propre sur cette sous-section (couvert par « Numeric » ci-dessous).
 
 ### Sliders: Tilt, Pressure, and barrel roll Adjustments
@@ -449,6 +677,12 @@ l'Apple Pencil.
 permet, si le réglage le supporte, de rattacher **Tilt** (inclinaison), **Pressure**
 (pression) et/ou **barrel roll** au curseur, indépendamment les uns des autres — pour lier un
 comportement de brosse à l'entrée physique de l'Apple Pencil.
+**Usage** : pour une brosse qui doit épaissir sous la pression ET s'aplatir sous le tilt,
+lier Size à la fois à Pressure et à Tilt depuis ce même panneau, indépendamment l'un de
+l'autre.
+**Effet des réglages** : transforme un réglage statique en réglage dynamique piloté par
+l'Apple Pencil — voir chaque attribut « Apple Pencil » de Brush Studio Settings pour le détail
+par courbe.
 **Images** : aucune capture propre.
 
 ### Drawing Pad (zone d'essai)
@@ -456,6 +690,11 @@ comportement de brosse à l'entrée physique de l'Apple Pencil.
 l'interface de réglage (« comme un carnet pour tester la couleur d'un marqueur »). Les traits
 tracés dedans se mettent à jour en direct à chaque changement de réglage. Pour l'effacer :
 gratter avec **3 doigts**, ou utiliser le bouton dans les réglages du Drawing Pad.
+**Usage** : tracer le MÊME geste de test (ex. une même courbe en S) après chaque changement de
+réglage permet de comparer objectivement l'effet d'un réglage à l'autre, plutôt que de juger
+sur des traits différents à chaque fois.
+**Effet des réglages** : reflète en direct l'état courant de TOUS les réglages de la brosse en
+cours d'édition.
 **Images** : aucune capture propre.
 
 ### Drawing Pad Settings (réglages du carnet d'essai)
@@ -465,6 +704,10 @@ uniquement à la brosse courante), réglage de la **Preview Size** (taille du tr
 choix parmi **8 cercles de couleur** pour la couleur d'aperçu.
 **Visuel** : icône carré-et-crayon en coin supérieur gauche du Drawing Pad ; 8 pastilles de
 couleur sélectionnables.
+**Usage** : changer la couleur d'aperçu pour une couleur contrastée (ex. un rouge vif sur fond
+clair) aide à mieux juger les effets de Grain/Wet Mix qu'un gris neutre.
+**Effet des réglages** : **Reset all Brush Settings** ramène la brosse en cours d'édition à
+zéro — irréversible une fois **Done** tapé ensuite, donc à utiliser prudemment.
 **Images** : aucune capture propre.
 
 ### Advanced Brush Settings (panneau de réglages avancés — vue d'ensemble)
@@ -473,11 +716,18 @@ doubles as a button to reveal the advanced brush settings panel. » Ce panneau p
 jusqu'à **4 sous-réglages** : **Numeric**, **Pressure**, **Tilt** et **barrel roll**. Le pavé
 numérique est toujours présent ; Pressure/Tilt/barrel roll n'apparaissent que sur les réglages
 qui les supportent.
+**Usage** : le réflexe à prendre est de toujours taper le champ numérique d'un curseur
+important pour voir s'il propose Pressure/Tilt/barrel roll — beaucoup de réglages puissants
+(Size, Opacity, Flow…) sont invisibles tant qu'on ne les a pas explorés ainsi.
+**Effet des réglages** : voir les 4 sous-sections ci-dessous.
 **Images** : aucune capture propre (couvert par les 4 sous-sections suivantes).
 
 #### Numeric
 **Technique** : Saisie précise d'une valeur, via un pavé de type calculatrice, plus précis que
 le glissement du curseur.
+**Usage** : taper le champ numérique → saisir la valeur exacte au pavé → valider. Utile pour
+reproduire une valeur documentée ou pour un réglage fin à 1 % près.
+**Effet des réglages** : identique à déplacer le curseur, juste plus précis.
 **Images** : [02-brush-studio.png](../photos/brushes/brush-studio/02-brush-studio.png)
 
 #### Pressure
@@ -486,6 +736,13 @@ le glissement du curseur.
 diagonale à 2 points ; on tape/glisse sur la ligne bleue pour ajouter des points (jusqu'à 4
 points supplémentaires) et modifier la forme de la courbe.
 **Visuel** : graphe carré avec ligne bleue diagonale modifiable par ajout de points.
+**Usage** : pour un effet de réponse « paresseuse » en début de pression puis brutale en fin
+(façon feutre qui bave sous forte pression), courber la ligne pour qu'elle reste plate au
+début du graphe puis grimpe abruptement vers la fin, plutôt que de garder la diagonale par
+défaut.
+**Effet des réglages** : une courbe **concave vers le bas** (montée lente puis rapide) rend le
+réglage peu sensible à faible pression, très sensible à forte pression ; une courbe **convexe**
+fait l'inverse (sensible dès l'appui léger, plafonne vite).
 **Images** : [04-brush-studio.png](../photos/brushes/brush-studio/04-brush-studio.png)
 
 #### Tilt
@@ -493,6 +750,12 @@ points supplémentaires) et modifier la forme de la courbe.
 Interface : une ligne coupant un quart de cercle, représentant l'angle de tilt du crayon ;
 désactivé par défaut. Une fois activé, angle par défaut **9°**, réglable de **0° à 90°** en
 glissant le point bleu.
+**Usage** : pour un effet qui ne se déclenche qu'en couchant fortement le stylet (façon
+estompe au flanc de mine), pousser l'angle de déclenchement vers 60-70° plutôt que de garder
+les 9° par défaut, qui réagissent dès une légère inclinaison naturelle de la main.
+**Effet des réglages** : angle bas = le réglage se déclenche dès une faible inclinaison
+(sensibilité au tilt élevée) ; angle haut = il faut coucher fortement le stylet pour que le
+réglage prenne effet.
 **Images** : [05-brush-studio.png](../photos/brushes/brush-studio/05-brush-studio.png)
 
 #### Barrel Roll
@@ -502,6 +765,12 @@ au réglage concerné. Interface : une bascule **Relative to stroke**, activée 
 désactivé, on contrôle la rotation initiale avant de commencer à dessiner (prévisualisable via
 **Hover**). Selon le réglage, une seconde bascule active/désactive le barrel roll lui-même
 (désactivée par défaut).
+**Usage** : pour un pinceau calligraphique dont l'orientation doit rester fixe par rapport à la
+page (pas au poignet), désactiver « Relative to stroke » et fixer l'angle initial via Hover
+avant de commencer chaque trait.
+**Effet des réglages** : « Relative to stroke » activé = comportement prévisible et répétable
+trait après trait ; désactivé = contrôle manuel de l'orientation de départ, plus expressif mais
+moins reproductible.
 **Images** : [06-brush-studio.png](../photos/brushes/brush-studio/06-brush-studio.png)
 
 ### How Brushes Work (principe général, résumé pédagogique)
@@ -516,6 +785,11 @@ ou introduisent du hasard (jitter). **Apple Pencil** règle les fondamentaux pre
 la création.
 **Astuce officielle** : si un réglage semble sans effet, une autre valeur voisine peut
 l'annuler — essayer les réglages alentour.
+**Usage** : cette section sert de carte mentale avant de se lancer dans le détail de Brush
+Studio Settings — comprendre que Shape+Grain définissent LA MATIÈRE du trait, Stroke Path+Taper
+son ALLURE, Rendering+Wet Mix son INTERACTION avec les autres traits, Color Dynamics+Dynamics
+sa VARIABILITÉ, Apple Pencil le CANAL D'ENTRÉE.
+**Effet des réglages** : voir Brush Studio Settings, page suivante, pour le détail exhaustif.
 **Images** : aucune (section de synthèse textuelle).
 
 ---
@@ -533,6 +807,10 @@ un `####`. Sur cette page, chaque attribut porte sa propre capture d'écran de p
 finger or Apple Pencil creates as it moves across the screen. » Regroupe les réglages qui
 définissent comment Procreate échantillonne et fait vibrer ce chemin de points : espacement,
 lissage, tremblement (jitter), et extinction du trait.
+**Usage** : c'est le PREMIER attribut à explorer pour définir l'allure générale d'un trait —
+avant même la forme ou la couleur, Stroke Path décide si le trait sera continu et lisse ou
+composé de tampons visibles et texturés.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [01-brush-studio-settings.png](../photos/brushes/brush-studio-settings/01-brush-studio-settings.png)
 
 #### Stroke Properties (regroupement)
@@ -544,6 +822,13 @@ and how quickly a stroke fades away. »
 Un espacement élevé fait apparaître la brosse comme une série de tampons individuels séparés
 par des vides ; réduit à zéro, les tampons fusionnent en un trait fluide continu.
 **Visuel** : curseur pourcentage.
+**Usage** : pousser temporairement Spacing très haut (ex. 50 %+) est LA technique officielle
+pour visualiser les autres réglages de Shape/Color Dynamics tampon par tampon (le manuel le
+recommande explicitement pour Shape Behavior et Stamp Color Jitter), puis le rebaisser une fois
+le réglage compris.
+**Effet des réglages** : bas (proche de 0 %) = trait lisse et continu, type feutre ou pinceau
+classique ; haut = trait « pointillé » de tampons distincts, type brosse à motif (feuilles,
+étoiles, éclaboussures répétées).
 
 #### Spacing Jitter
 **Technique** : Ajoute une variabilité aléatoire à la valeur d'espacement, rendant l'espace
@@ -551,11 +836,22 @@ entre tampons plus grand et plus « aléatoire » à valeur élevée. Interagit 
 Jitter Lateral et Jitter Linear ; peut être lié à la pression de l'Apple Pencil.
 **Heads Up** : même avec Spacing à 0 %, un Spacing Jitter élevé produit quand même des
 variations visibles, car il existe un espacement minimum plancher.
+**Usage** : ajouter un peu de Spacing Jitter (10-20 %) sur une brosse à motif répétitif casse
+la régularité mécanique et donne un aspect plus organique/dessiné-main, sans changer l'espacement
+moyen perçu.
+**Effet des réglages** : à 0 %, espacement parfaitement régulier (mécanique) ; monté, le
+rythme des tampons devient irrégulier — utile pour simuler la main humaine plutôt qu'un motif
+imprimé.
 
 #### Jitter Lateral
 **Technique** : Contrôle le décalage des tampons **perpendiculairement** au trait. Exemple :
 un trait tracé de gauche à droite verra ses tampons pousser verticalement (haut/bas) le long
 du chemin si la valeur est élevée.
+**Usage** : pour une brosse « feuillage » ou « herbe » dont chaque tampon doit déborder
+légèrement du tracé plutôt que de rester aligné au pixel près, monter Jitter Lateral crée cette
+dispersion perpendiculaire naturelle.
+**Effet des réglages** : bas = tampons parfaitement alignés sur le tracé (trait net) ; haut =
+tampons dispersés de part et d'autre, élargissant visuellement le trait de façon irrégulière.
 
 #### Jitter Linear
 **Technique** : Décale les tampons mais **dans la même direction** que le trait. À valeur
@@ -564,17 +860,32 @@ du geste.
 **Pro Tip** : Jitter Lateral et Jitter Linear peuvent tous deux être liés à la pression, au
 tilt de l'Apple Pencil, et en plus au barrel roll avec l'Apple Pencil Pro (taper la valeur
 numérique pour activer ces liaisons).
+**Usage** : pour un effet « éclaboussure qui déborde toujours un peu au-delà du geste »
+(brosse encre/spray), monter Jitter Linear plutôt que Lateral, qui lui reste perpendiculaire.
+**Effet des réglages** : bas = tampons strictement confinés au segment tracé ; haut = les
+tampons débordent avant/après les extrémités réelles du geste, adoucissant le début/la fin du
+trait de façon aléatoire plutôt que nette.
 
 #### Fall Off
 **Technique** : Démarre le trait à pleine opacité puis le fait s'estomper progressivement à
 mesure qu'il avance. À zéro, aucun fondu ; poussé au maximum, le trait s'évanouit rapidement
 jusqu'à l'invisibilité.
+**Usage** : pour une brosse « craie qui s'épuise » ou « pinceau qui perd son pigment » sans
+toucher à Wet Mix (plus complexe), un Fall Off modéré donne un effet d'épuisement simple et
+immédiat.
+**Effet des réglages** : 0 % = trait d'opacité uniforme sur toute sa longueur (comportement
+par défaut de la plupart des brosses) ; élevé = le trait s'éteint rapidement, utile pour des
+effets de trait unique et éphémère (étincelle, trace qui s'efface).
 
 ### Attribute: Stabilization (Stabilisation)
 **Technique** : « Stabilization smooths out strokes as you draw them. This makes hand drawn
 lines straighter than they would naturally be. » Peut s'appliquer **globalement** (tous les
 pinceaux) ou **par brosse** ; les réglages globaux se trouvent dans Accessibility, section
 Interface and Gestures du manuel.
+**Usage** : à régler EN PREMIER pour une brosse dédiée à l'encrage ou au lettering — c'est
+l'attribut qui détermine si le trait rendra fidèlement le tremblement de la main ou le
+lissera pour un rendu plus professionnel/net.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [02-brush-studio-settings.png](../photos/brushes/brush-studio-settings/02-brush-studio-settings.png)
 
 #### StreamLine (regroupement)
@@ -585,32 +896,61 @@ pour l'encrage et la calligraphie. Se pilote via deux sous-réglages : **Amount*
 #### Amount (StreamLine)
 **Technique** : Curseur monté = résultat lisse et régulier ; curseur baissé/coupé = tracé plus
 naturel, moins lissé.
+**Usage** : StreamLine haut est LE réglage classique pour l'encrage propre et le lettering —
+un artiste qui trace un grand cercle ou une lettre calligraphique monte StreamLine avant de
+commencer, pour que la main tremblante soit corrigée en temps réel par Procreate.
+**Effet des réglages** : haut = ligne quasi parfaite même avec une main peu sûre (idéal
+encrage/lettrage) ; bas = fidélité maximale au geste réel, y compris ses tremblements
+(idéal croquis expressif, esquisse rapide).
 
 #### Pressure (StreamLine)
 **Technique** : Curseur monté = application de la pression plus longue et plus lissée sur le
 trait ; curseur baissé = la pression prend effet plus vite dès qu'on appuie.
+**Effet des réglages** : haut = transition de pression progressive et étalée dans le temps
+(bon pour un taper doux et long) ; bas = la pression appliquée par le stylet se répercute
+presque instantanément sur le trait (réactivité immédiate, bon pour des à-coups voulus).
 
 #### Stabilization → Amount
 **Technique** : La Stabilization calcule une **moyenne mobile** du tracé et l'affiche sur le
 canevas ; plus la valeur est élevée, plus les tremblements sont lissés — traits
 délibérément plus doux et plus droits. Dépend aussi de la **vitesse** du geste : plus on
 dessine vite, plus l'effet de lissage est fort.
+**Usage** : pour des lignes architecturales ou des contours très propres, monter ce réglage
+ET dessiner vite (le lissage est renforcé par la vitesse) plutôt que de dessiner lentement en
+espérant plus de précision manuelle.
+**Effet des réglages** : bas = trait fidèle à la main ; haut = moyenne mobile forte, trait
+visiblement plus droit et plus doux, au prix d'un léger délai de réponse ressenti.
 
 #### Motion Filtering → Amount
 **Technique** : Version alternative de la stabilisation, avec un algorithme plus avancé :
 **supprime entièrement** les extrémités du tremblement (au lieu de les moyenner/écraser comme
 Stabilization). Résultat plus lisse et plus droit **quelle que soit la vitesse** du trait —
 les secousses sont donc moins représentées, peu importe la vitesse de dessin.
+**Usage** : préférer Motion Filtering à Stabilization classique quand on dessine LENTEMENT
+(ex. détail fin) mais qu'on veut quand même un lissage fort — Stabilization classique dépend
+de la vitesse et lisse peu à faible vitesse, Motion Filtering reste efficace même lent.
+**Effet des réglages** : haut = suppression quasi totale du tremblement à toute vitesse ;
+combiné à Expression (ci-dessous), peut réintroduire un peu de vie dans un trait devenu trop
+mécanique.
 
 #### Motion Filtering → Expression
 **Technique** : N'agit que si Motion Filtering est actif. Motion Filtering seul peut rendre le
 trait trop lisse/trop droit ; Expression réintroduit une part de sensation expressive dans le
 tracé.
 **Heads Up** : plus Motion Filtering est réglé haut, moins Expression peut avoir d'effet.
+**Usage** : après avoir poussé Motion Filtering très haut pour un trait ultra-propre, remonter
+Expression progressivement jusqu'à retrouver un peu de vivant sans revenir au tremblement
+d'origine — un compromis entre précision et sensation de main.
+**Effet des réglages** : bas = trait mécaniquement lisse (peut sembler « mort ») ; haut =
+réinjection d'un peu de variation naturelle, tout en gardant la correction de base.
 
 ### Attribute: Taper (Effilement du trait)
 **Technique** : « Adjusts your brushes thickness and opacity at the beginning and end of your
 stroke. This helps give your brush a natural, tapered appearance. »
+**Usage** : à régler après la forme et la stabilisation — le Taper est ce qui donne à un
+trait son « départ » et sa « fin » naturels, essentiel pour l'encrage et la calligraphie où
+chaque trait doit sembler posé et relevé par une vraie main.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [03-brush-studio-settings.png](../photos/brushes/brush-studio-settings/03-brush-studio-settings.png)
 
 #### Pressure Taper (regroupement)
@@ -624,40 +964,70 @@ une ligne plus élégante.
 **Technique** : Représentation visuelle du double curseur d'effilement (début/fin du trait).
 On déplace les curseurs vers le milieu du trait pour ajuster la longueur d'effilement ; on peut
 régler le début, la fin, ou les deux.
+**Usage** : pour une calligraphie asiatique typique (départ fin, ventre épais, fin fine et
+longue), tirer le curseur de fin nettement plus loin vers le milieu que celui de début.
+**Effet des réglages** : curseur proche du bord = effilement court et net ; curseur tiré vers
+le centre = effilement long et progressif, occupant une grande partie du trait.
 
 #### Link Tip Sizes (Pressure Taper)
 **Technique** : Active la synchronisation des deux curseurs de Pressure Taper — déplacer l'un
 déplace l'autre à l'identique.
+**Usage** : activer pour un trait symétrique (même effilement au début et à la fin) sans
+avoir à régler les deux curseurs séparément.
+**Effet des réglages** : lié = les deux effilements varient toujours ensemble ; délié =
+contrôle indépendant du début et de la fin (utile pour un trait asymétrique).
 
 #### Size (Pressure Taper)
 **Technique** : Règle la sévérité de la transition épais → fin de l'effilement.
+**Effet des réglages** : bas = transition douce, presque imperceptible ; haut = transition
+brutale, la pointe s'amincit très vite juste avant la fin.
 
 #### Opacity (Pressure Taper)
 **Technique** : Règle le niveau de transparence atteint aux extrémités effilées.
+**Effet des réglages** : bas = les extrémités restent opaques même fines ; haut = les
+extrémités deviennent transparentes en plus de s'amincir, effet de trait qui « s'évapore ».
 
 #### Pressure (Pressure Taper)
 **Technique** : Utilise le retour de pression de l'Apple Pencil pour un effilement plus
 naturel et réactif, qui s'amincit plus vite en fin de trait.
 **Tip officiel** : réglages bas = pointe très fine ; réglages hauts = pointe épaisse et
 « charnue ».
+**Usage** : pour imiter un stylo-plume fin, garder ce réglage bas ; pour un feutre large façon
+brush-pen épais, le monter.
+**Effet des réglages** : voir Tip officiel ci-dessus — c'est un curseur d'échelle de la
+pointe, du très fin au très charnu.
 
 #### Tip Animation
 **Technique** : Bascule affichant (ou masquant) l'animation que Procreate applique à
 l'effilement du trait, à la préférence de l'utilisateur.
+**Usage** : désactiver si l'animation distrait pendant le réglage fin d'autres paramètres ;
+sans effet sur le rendu final du trait, uniquement sur le retour visuel pendant l'édition.
+**Effet des réglages** : purement visuel/pédagogique, aucun effet sur le trait produit.
 
 #### Touch Taper (regroupement)
 **Technique** : Ajoute un effilement en début/fin de trait pour les traits tracés **au
 doigt**. Procreate ne peut pas utiliser la pression avec le doigt, rendant l'effilement basé
 pression impossible ; Touch Taper l'ajoute artificiellement.
+**Usage** : indispensable pour quiconque dessine au doigt (pas d'Apple Pencil) et veut quand
+même un effilement de trait crédible — sans ce réglage, un trait au doigt garde une épaisseur
+constante du début à la fin.
 
 #### Touch Taper Slider / Link Tip Sizes / Size / Opacity / Tip (doigt)
 **Technique** : Mêmes réglages et même logique que leurs équivalents Pressure Taper
 ci-dessus, mais appliqués au tracé au doigt (pas de sous-réglage Pressure ici, puisqu'il n'y a
 pas de capteur de pression au doigt).
+**Usage** : régler ce groupe en dessinant explicitement au doigt (pas au stylet) pour juger
+l'effet réel, puisqu'il ne s'applique qu'à ce mode d'entrée.
+**Effet des réglages** : voir les entrées Pressure Taper équivalentes ci-dessus (Size, Opacity,
+Tip) — même logique, appliquée au doigt.
 
 #### Taper Properties → Classic Taper
 **Technique** : Bascule qui restaure le comportement et l'apparence de l'effilement des
 **anciennes versions** de Procreate (le rendu de l'effilement a été mis à jour depuis).
+**Usage** : à activer seulement pour retrouver le rendu exact d'une brosse conçue sous une
+ancienne version de Procreate, dont le taper semblerait « différent » sinon.
+**Effet des réglages** : change subtilement la courbe de transition d'épaisseur/opacité de
+l'effilement pour matcher l'ancien algorithme plutôt que l'actuel.
 
 ### Attribute: Shape (Forme du tampon)
 **Technique** : « Change the shape of a brush tip by importing an image into the Shape
