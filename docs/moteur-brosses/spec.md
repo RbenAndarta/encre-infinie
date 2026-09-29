@@ -559,3 +559,63 @@ réel ; rien de ce bloc n'est optionnel (périmètre du 30/09), seul son ordre l
   https://terathon.com/blog/decade-slug.html ; Vello (listes de segments par tuile, rastérisation fine analytique) :
   https://dev.to/kolkov/porting-vellos-gpu-tile-rasterizer-to-pure-go-7i8
 - Concepts (traits vectoriels rendus « vector-hybrid ») : https://concepts.app/en/manual/brushes-and-tools
+
+---
+
+## 6. DÉCISION D'ARBITRAGE (30/09, 01:30) — la voie D est retenue, premier pas réordonné
+
+Contre-avis de l'agent d'arbitrage (lecture de la spec, du code et du source de Pixi 8.19), décision de l'orchestrateur :
+
+- **Voie D retenue** (couverture analytique par cellules disjointes, tampons de B comme type d'élément de D, ruban gelé
+  pour l'existant). Ce n'est pas l'option ambitieuse mais la **seule exacte et chunkable** : la pré-passe de profondeur
+  encodant la couverture, le « ruban disjoint » (bissectrices) et l'hybride « vif seul » ont été essayés et cassent
+  (isolation déguisée ; stries ou coutures dans les virages serrés, le geste le plus fréquent ; ruban vif qui change
+  au relâché). Le « 80 % plus tôt » = D1 + D2.
+- **Premier pas = D0′ : oracle CPU f64 + SPIKE du shader HORS MOTEUR** (page WebGL2 autonome, sans Pixi, avec LE GLSL
+  de production et LE module TS de construction des cellules que le moteur importera), 2 000 traits doux synthétiques
+  (100-2 000 px, r 5-60 px, dureté 0-50 %), un draw call par 256 traits, 2 880 × 1 800 (Air à dpr 2), profondeur ≥ 3.
+  **Critères d'arrêt** : écart à l'oracle ≤ 2/255 hors bande d'antialiasing ; **p95 GPU < 8 ms sur l'Air M2** (la
+  moitié du budget, le reste va au composite, aux chunks, à l'UI) ; K p95 ≤ 16 à ×1 et ≤ 48 à ×100. Au-delà de 12 ms
+  après décimation → repli écrit (A en isolation pour le vif + tuiles exactes par palier, en disant que le zoom infini
+  est abandonné pour les traits doux).
+- **Le critère « 2 000 traits doux » quitte D1 pour D3** (en mesh individuel il mesurerait les draw calls, pas le
+  shader) ; D1 reçoit un critère de REMPLISSAGE (50 gros traits couvrant l'écran, profondeur 5, dpr 2) + latence.
+
+### Les angles morts et leurs parades (à respecter dans toutes les tranches)
+a. K n'est PAS borné par la taille de cellule (K ≈ 2r/pas, ∝ √(r·detail) au zoom) : le levier est la DÉCIMATION des
+   éléments (tolérance de corde 1 px écran + tolérances sur r et o) ; réserve : élément « arc quadratique ». Banc :
+   histogramme de K par cellule à ×1, ×10, ×100, ×1000.
+b. Le ruban vif peut reconstruire toutes ses cellules à chaque frame (~1 ms) ; la « queue seule » est une optimisation.
+   Invariant de `banc-ruban-vif` : aucun pixel déjà encré ne s'éclaircit hors de la fenêtre de queue.
+c. GPU Apple (TBDR) : fragment en **`highp` partout** (en `mediump`, Apple passe en f16 et le bord doux fait des
+   bandes) ; `discard` seulement pour le tramage de naissance.
+d. Évaluer M au centre EXACT du pixel, SANS le `clamp` de §3.2 (la marge de couronne + 1 px rend la liste complète) :
+   le clamp ferait une encoche par cellule sur un bord dur.
+e. Les cellules peuvent garder `depthMask` à vrai (disjointes dans un trait) : même état GPU que le flux actuel.
+f. **Piège Pixi** : `TextureStyle` par défaut en `linear` → texture flottante INCOMPLÈTE sans
+   `OES_texture_float_linear` → texels NOIRS sans erreur. Donc `nearest`, sans mipmaps, et D0′ asserte un texel non
+   nul. Le téléversement partiel manquant est sans conséquence mesurable avant D3.
+g. Zoom profond : f32 local au chunk comme les sommets ; soustraire dans le repère local AVANT toute distance.
+h. Mémoire réelle ≈ 100-140 o par élément (toujours ~4× sous le ruban) ; un chunk de 256 traits ≈ 2-3 Mo de texture,
+   à compter dans le budget < 400 Mo.
+i. Fragmentation du flux (alterner ruban translucide et trait doux = un chunk par trait) : à trancher en D3 sur un cas
+   alterné MESURÉ (format de sommet en union, ou migration des rubans translucides vers D, gated par Reda).
+j. Tuiles v1 à masse perçue = un pont ; D4 vise la v2 (le shader dans la tuile), sinon saut à la bascule.
+k. Ordre : D0′ → D1 (remplissage + latence) → D2 → D3 (charge 2 000 traits, types de chunk) → D4 → D5 → D6.
+
+### Réponses par défaut aux questions (parité Procreate ; Reda tranche au ressenti)
+- **Q1** : un trait doux FONCE au croisement (Light Glaze), piloté par le flow/glacis de chaque brosse ; Uniform Glaze
+  = max. Le surligneur existant reste au ruban.
+- **Q2** : grain et formes image FIGÉS AU DESSIN (déjà le comportement, et celui de Procreate) ; l'octave procédurale
+  « papier infini » = option tardive pour les grains procéduraux.
+- **Q3** : les NOUVEAUX traits des 8 brosses grainées passent au grain en alpha (parité Procreate) — comparaison côte à
+  côte au ressenti en D5 ; les traits posés ne bougent pas.
+- **Q4** : SVG = image intégrée + avertissement ; PDF = image d'abord, masque doux exact ensuite.
+- **Q5** : doigt = voie E en spike limité dans le temps (mesurer aussi la fragmentation du flux : 50 coups de doigt
+  entre 2 000 traits), C en repli au-delà de 4 ms.
+- **Q6** : effilage d'opacité EN DIRECT, comme l'effilage de taille ; rien n'éclaircit hors de la fenêtre de queue.
+- **Q7** : les brosses `.brush` de Reda (demandé) + une dizaine de brosses gratuites.
+- **Q8** : MacBook Air **M2**, 8 Go, GPU 8 cœurs (mesuré) — ne pas relâcher le plancher de 8 ms pour autant.
+
+Ce qui renverserait le verdict : spike > 12 ms p95 après décimation ; identité vif → posé intenable sous la garde ;
+deux « looks » de bord visibles côte à côte (AA analytique de D contre MSAA du ruban).
