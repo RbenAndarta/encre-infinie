@@ -8,6 +8,25 @@
 > (`docs/comparatif-procreate.md` + `docs/comparatif-procreate-2026-09/`), étude UI/UX page par page
 > (`docs/ui-procreate/`), registres de l'atelier (`constats.md`, `manques.md`, `ux.md`).
 
+## Définition de la V1 « produit final » — les critères qui disent « terminé »
+
+La V1 est terminée quand TOUS ces critères sont vrais (chacun prouvé par un banc, une capture ou une œuvre) :
+
+1. **Aucun bug ressenti ouvert** : P0 entièrement coché ; `constats.md` sans BLOQUANT ni MAJEUR ouvert.
+2. **Le trait** : encre sous la pointe dès la 1re image, jamais d'encre fantôme, fins de trait et courbes sans
+   saccade (bancs A28, ruban vif, A37, A38 verts) ; 60 i/s en dessinant sur le MacBook Air 8 Go avec 20 calques.
+3. **La puissance de Procreate en vectoriel** : bibliothèque de brosses vivante (familles, créer, dupliquer,
+   importer), bord doux et opacité à la pression selon la brosse, doigt, pot de peinture, calque-image pour calquer,
+   presse-papiers, texte plein, masque de calque — et chaque ligne P0/P1 du comparatif et du relevé soit faite, soit
+   renvoyée en V2 avec son motif écrit.
+4. **L'interface de Procreate** : chaque page refaite selon `docs/ui-procreate/`, captures avant/après.
+5. **La robustesse** : 30 minutes de peinture dense sans perte de contexte ; export `.encre` d'un gros document
+   réussi hors pilotage ; aucune perte de données (bancs de sûreté verts).
+6. **La preuve par l'œuvre** : au moins deux peintures réalistes faites dans l'app à vitesse de main, avec calques,
+   transformations et une plongée en zoom profond (repères), et leurs timelapses.
+7. **Le dossier pour Reda** : ce qui a changé, les arbitrages de goût appliqués par défaut, ses 10 minutes de
+   ressenti. Le merge sur `main` et la mise en ligne restent SA décision.
+
 ## Hors périmètre (décidé en juillet, `docs/comparatif-procreate.md` § 4)
 
 3D et Materials, Animation (V2), Scribble/survol/squeeze, widgets, FacePaint, Live Broadcast, CMYK/ICC, PWA,
@@ -19,8 +38,10 @@ ressenti, atelier S1, M4). Toute réouverture d'une exclusion = décision de Red
 
 - [x] Comparatif Procreate refait au code, 5 zones (`docs/comparatif-procreate-2026-09/`), synthèse
       `docs/comparatif-procreate.md`, ancien archivé
-- [ ] Étude UI/UX page par page, captures Procreate contre captures Encre (`docs/ui-procreate/1…4`, outil
+- [x] Étude UI/UX page par page, captures Procreate contre captures Encre (`docs/ui-procreate/1…4`, outil
       `bancs/atelier/visite-ui.mjs`) → section P6
+- [ ] Relevé EXHAUSTIF des 113 pages du manuel en ligne (technique, usage, effet des réglages, visuel, images —
+      `docs/procreate-handbook/referentiel/1…4`) → chaque manque versé dans les sections ci-dessous
 
 ## P0 — Les bugs ressentis (séance 2, en cours)
 
@@ -102,11 +123,43 @@ ressenti, atelier S1, M4). Toute réouverture d'une exclusion = décision de Red
 
 ## P6 — UI/UX au plus près de Procreate (page par page)
 
-- [ ] Refonte de chaque page selon `docs/ui-procreate/` (bibliothèque de brosses et Studio, calques, couleurs,
-      Actions et Préférences, Galerie, barres, ajustements, sélection, transformation, guides, texte) — détail
-      versé ici quand l'étude sera rendue ; captures AVANT/APRÈS par `bancs/atelier/visite-ui.mjs`
-- [ ] Système visuel commun (surfaces, rayons, espacements, typographie, icônes, retours) aligné sur les principes
-      Procreate constatés
+> Études rendues le 30/09 (`docs/ui-procreate/1…4`, captures Procreate contre captures Encre, maquettes chiffrées à
+> 1× pour 1320×840, tranches ordonnées). Arbitrages : par défaut le COMPORTEMENT DE PROCREATE (thèse de Reda),
+> chacun listé pour ses 10 minutes de ressenti (`docs/ui-procreate/*` § arbitrages). Captures AVANT/APRÈS par
+> `bancs/atelier/visite-ui.mjs` à chaque tranche.
+
+- [ ] **Correctifs P0 immédiats** : menu Ajustements affiché en texte brut (`#ajust .pop-action` sans CSS) ; titre
+      périmé du bouton Actions ; Doigt « à venir » masqué tant qu'il n'existe pas ; focus du texte volé (A27) ;
+      barre de sélection qui vole le geste (U11) ; consigne du flou de mouvement (A26) ; infobulles périmées ;
+      toast et carte d'ajustement au même endroit
+- [ ] **Indicateur de zoom et de rotation** (aucun hors debug, sur un canvas qui descend à ×10¹²) ; toast
+      d'annulation / rétablissement
+- [ ] **Bibliothèque de brosses** en deux colonnes (familles nommées | cartes nom + trait rendu), réglages rapides
+      rendus à la barre latérale (repères de mémoire sur la piste, aperçu de pointe), gomme sans piège
+- [ ] **Brush Studio** plein écran, sections à icônes, SANS prose (≈ 8 000 caractères d'explications d'ingénieur à
+      retirer), réglage = libellé + capsule de valeur + curseur fin, saisie numérique, Annuler / Terminé
+- [ ] **Calques** : rangées ~56 px, vignettes 68×44, sous-libellé d'état au lieu des pastilles, menu d'options ancré
+      au tap sur le calque actif, fusion/opacité dépliées dans la liste, gestes de liste (balayer, pincer, lot)
+- [ ] **Couleurs** : panneau ~360 px, disque Ø ~296 à anneau épais, onglets en pied (icône + libellé), historique et
+      palette en grilles jointives, Palettes en cartes, Valeur en cartes HSB/RVB/hexa ; **pipette** en anneau évidé
+- [ ] **Barre du haut** : 10 boutons dans l'ordre de Procreate (Galerie · Actions · Ajustements · Sélection ·
+      Transformation | Brosse · Doigt · Gomme · Calques · Couleur), le reste (repères, guides, texte, ciseaux,
+      cutter) rangé à sa place ; carré de la barre latérale = pipette (comme Procreate)
+- [ ] **Actions** : 6 onglets à icônes (Ajouter, Canvas, Partager, Vidéo, Préférences, Aide), pages en RANGÉES
+      (une action / un interrupteur / une valeur par ligne, aucun paragraphe), Infos du canvas en écran plein,
+      Préférences avec sous-pages, « Pression et lissage » global, écran « Contrôles gestuels »
+- [ ] **Galerie** en écran plein : vignettes sans cadre, actions au balayage, sélection multiple, piles, aperçu plein
+      écran
+- [ ] **Ajustements** : bande de valeur en haut, panneau de commandes en bas, croix d'actions au tap (Appliquer,
+      Défaire, Aperçu, Annuler, Réinitialiser), 3 curseurs côte à côte, libellés tous en français
+- [ ] **Sélection et Transformation** : barres à deux étages (modes en contrôle segmenté, puis icônes libellées),
+      cadre pointillé animé, nœud de rotation carré, un seul vert ; vocabulaire aligné (Feather, remplissage)
+- [ ] **Guides** : écran d'édition modal (teinte, Annuler/Terminé, 4 modes, Dessin assisté)
+- [ ] **Texte** : boîte créée tout de suite, barre compagnon, feuille de style en bas (4 colonnes)
+- [ ] **QuickMenu** : secteurs en pilules larges, liste d'actions élargie
+- [ ] Système visuel commun (composants C1-C7 de l'étude 4, jetons du thème sombre, couleurs mesurées de Procreate :
+      valider #EBA243, actif #3076F2, fonds #1E1E1E / #212121), trois niveaux de texte (22 / 14 / 11), glyphes au
+      trait, aucun emoji
 
 ## P7 — Vers les testeurs (plan V1, avec Reda)
 
