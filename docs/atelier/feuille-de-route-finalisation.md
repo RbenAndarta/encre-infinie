@@ -41,8 +41,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       `docs/comparatif-procreate.md`, ancien archivé
 - [x] Étude UI/UX page par page, captures Procreate contre captures Encre (`docs/ui-procreate/1…4`, outil
       `bancs/atelier/visite-ui.mjs`) → section P6
-- [ ] Relevé EXHAUSTIF des 113 pages du manuel en ligne (technique, usage, effet des réglages, visuel, images —
-      `docs/procreate-handbook/referentiel/1…4`) → chaque manque versé dans les sections ci-dessous
+- [x] Relevé EXHAUSTIF des 113 pages du manuel en ligne (technique, usage, effet des réglages, visuel, images —
+      `docs/procreate-handbook/referentiel/1…4`), croisé avec le code et les plans → `ecarts-v1.md`, versé ci-dessous
 
 ## P0 — Les bugs ressentis (séance 2, en cours)
 
@@ -60,6 +60,10 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
 - [ ] Grain : il peint la couleur du PAPIER à alpha plein (`grain.ts:461`) — sur une encre posée, il montre le
       papier au lieu de l'encre du dessous
+- [ ] **Bout gomme du stylet Wacom ignoré** (`if (e.button !== 0) return`, `main.ts:17386`) : retourner le stylet doit
+      gommer (écarts-v1 n°4)
+- [ ] **« Fusionner vers le bas » perd l'opacité et le mode de fusion** du calque du dessus sans prévenir
+      (`main.ts:20785`) — à confirmer au banc, puis corriger (écarts-v1 n°3)
 - [ ] Lot UX de la séance 1 : A21, A23-A27, A29, A33, U10-U14
 
 ## P1 — La sensation du trait (Reda : « pas harmonieux », « des saccades »)
@@ -119,6 +123,11 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 - [ ] **Masque de calque** peignable (niveaux de gris) ; toucher le canvas pour choisir son calque (Layer Select) ;
       actions EN LOT (tout sélectionner, fusionner, partager)
+- [ ] **La sélection comme MASQUE** : peindre, gommer, remplir, flouter DANS une sélection (aujourd'hui changer
+      d'outil vide la sélection, `tools.ts:2064`) — écarts-v1 n°1 (P0, L)
+- [ ] Transformer SANS sélection = tout le calque actif (aujourd'hui `V` ouvre une barre vide) — écarts-v1 n°2
+- [ ] Sélectionner et transformer sur PLUSIEURS calques (principal + secondaires, groupe entier) — n°6
+- [ ] QuickShape « Modifier la forme » (Edit Shape) — n°9
 - [ ] Warp (maillage) ; Liquify si retenu en P3
 - [ ] **Presse-papiers réel** (copier / coller / Copier tout, entre documents et depuis le système) ; miroir du
       canvas entier
@@ -172,7 +181,15 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [ ] CMYK et profils ICC (création de canvas, export) ; PWA installable et hors-ligne ; survol du stylet (aperçu de
       pointe) ; FacePaint et fond caméra ; diffusion en direct ; outils à ancres (Path Eraser, Join, Average,
       Reshape, formes composées) ; équivalents web de squeeze / Scribble / widgets
-- [ ] Tout manque restant du relevé exhaustif (`docs/procreate-handbook/referentiel/`), hors Animation et 3D
+- [ ] **Écarts du relevé exhaustif** (`docs/procreate-handbook/referentiel/ecarts-v1.md` : 71 écarts, 4 P0 · 11 P1 ·
+      56 P2), dont en P1 : catalogue de brosses d'usine au niveau de Procreate (~200 brosses en 18 familles, grains et
+      formes — le contenu, la spec donnant les mécanismes) ; option « le doigt ne peint pas » ; taille/opacité au
+      survol du stylet (équivalent web : touche + glisser) ; fenêtre de référence en mode Canvas (mini-carte vivante
+      du canvas infini, avec pipette) ; contrôle précis sur TOUS les curseurs ; boutons latéraux du stylet
+      assignables ; image de référence persistée avec le document et pivotable ; importer une image dans la Galerie =
+      nouveau document ; polices du système (Local Font Access API) ; + les 5 fonctions qu'une spec repoussait
+      « après la V1 » (Remplir la sélection, Recolor, ColorDrop au survol, découpe d'un aplat, Wet Mix complet) ;
+      + les 56 P2 ; + les 16 équivalents web des fonctions impossibles
 
 ## P7 — Vers les testeurs (plan V1, avec Reda)
 
