@@ -3,6 +3,15 @@
 > Reformulation de la demande de Reda (« continue sans t'arrêter, sans moi »). Elle fait foi jusqu'à nouvel
 > ordre de sa part. Les règles de sûreté du projet restent au-dessus d'elle.
 
+## La thèse du produit (Reda, 30/09, 01:00)
+
+> **« La puissance de Procreate avec du vectoriel en zoom infini. »** Regarder TOUTES les fonctionnalités que
+> Procreate propose, TOUS les réglages, TOUTE la façon dont c'est présenté — et les rendre ici, en vectoriel, à
+> n'importe quel zoom. Précisions de Reda : la bibliothèque de brosses est à développer ; le rendu des brosses doit
+> avoir le BORD DOUX et l'OPACITÉ À LA PRESSION selon la brosse utilisée ; le POT DE PEINTURE se fait comme dans
+> Procreate — appuyer sur la pastille de couleur, rester appuyé (doigt ou stylet posé), glisser jusque dans la zone
+> fermée, relâcher : la zone se remplit.
+
 ## Le but
 
 **Finaliser Encre Infinie** (Reda, 30/09 : « prends le lead, sois autonome, finalise-moi cette application — pas

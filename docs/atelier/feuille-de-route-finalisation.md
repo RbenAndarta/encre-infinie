@@ -8,6 +8,13 @@
 > (`docs/comparatif-procreate.md` + `docs/comparatif-procreate-2026-09/`), étude UI/UX page par page
 > (`docs/ui-procreate/`), registres de l'atelier (`constats.md`, `manques.md`, `ux.md`).
 
+## Hors périmètre (décidé en juillet, `docs/comparatif-procreate.md` § 4)
+
+3D et Materials, Animation (V2), Scribble/survol/squeeze, widgets, FacePaint, Live Broadcast, CMYK/ICC, PWA,
+compte/paywall, outils à ancres d'Illustrator : NON codés. Wet Mix et grain « Moving » : exclus sauf si
+l'arbitrage du moteur de brosses les rouvre. Le doigt (Smudge) est RENTRÉ dans le périmètre (réclamé par le
+ressenti, atelier S1, M4). Toute réouverture d'une exclusion = décision de Reda.
+
 ## P-1 — Connaître l'écart (30/09)
 
 - [x] Comparatif Procreate refait au code, 5 zones (`docs/comparatif-procreate-2026-09/`), synthèse
