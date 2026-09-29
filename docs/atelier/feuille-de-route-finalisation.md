@@ -48,8 +48,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 - [ ] A28 — un tap ne laisse rien (3e jet : échantillon de plateau réservé au trait FINI, ruban vif ≡ HEAD ;
       critère local d'encre fantôme au banc)
-- [ ] A30 — perte du contexte WebGL : CAUSE = une texture par couleur (limite IOSurface 16 384) ; cure en cours
-      (une couleur ≠ une texture, banc « peinture dense » au vrai GPU)
+- [x] A30 — perte du contexte WebGL : CAUSE = une texture par couleur (limite IOSurface 16 384 de macOS) ; cure
+      « une couleur n'est plus une texture » (32b94b2 : 0 perte en 240 s de peinture dense, 17 textures max)
 - [ ] A31 — charge : cuisson d'une tuile en UNE passe (couleur par sommet, ordre d'empilement juste), géométries
       détruites (188 000 tampons GPU jamais libérés mesurés), budget par image ; A32 — gomme en vue lointaine qui
       perce TOUS les calques du dessous ; erreur après restauration (« useProgram: program not valid »)
@@ -143,10 +143,11 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 > chacun listé pour ses 10 minutes de ressenti (`docs/ui-procreate/*` § arbitrages). Captures AVANT/APRÈS par
 > `bancs/atelier/visite-ui.mjs` à chaque tranche.
 
-- [ ] **Correctifs P0 immédiats** : menu Ajustements affiché en texte brut (`#ajust .pop-action` sans CSS) ; titre
-      périmé du bouton Actions ; Doigt « à venir » masqué tant qu'il n'existe pas ; focus du texte volé (A27) ;
-      barre de sélection qui vole le geste (U11) ; consigne du flou de mouvement (A26) ; infobulles périmées ;
-      toast et carte d'ajustement au même endroit
+- [x] **Correctifs P0 visibles** (5952c4c) : menu Ajustements en rangées, infobulles justes (7 + 5 apostrophes), Doigt
+      mort masqué, toast sous la carte d'ajustement
+- [ ] Restent du lot P0 : focus du texte volé (A27) ; barre de sélection qui vole le geste (U11) ; consigne du flou
+      de mouvement (A26) ; entrées de menu qui ne s'ouvrent pas à la touche Entrée ; pincement au trackpad au-dessus
+      d'un panneau non intercepté (la page zoome)
 - [ ] **Indicateur de zoom et de rotation** (aucun hors debug, sur un canvas qui descend à ×10¹²) ; toast
       d'annulation / rétablissement
 - [ ] **Bibliothèque de brosses** en deux colonnes (familles nommées | cartes nom + trait rendu), réglages rapides
