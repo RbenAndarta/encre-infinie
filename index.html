@@ -659,6 +659,12 @@
       #topbar button.ouvert:hover:not(:disabled) {
         background: var(--accent-appui);
       }
+      /* `hidden` ne suffit pas seul : l'attribut ne pèse que la feuille du
+         navigateur, et `#topbar button { display: inline-flex }` la bat. Même
+         idiome que `#qs-indic[hidden]` — l'attribut dit, la règle obéit. */
+      #btn-doigt[hidden] {
+        display: none;
+      }
       #topbar #btn-galerie {
         width: auto;
         padding: 0 6px;
@@ -1071,7 +1077,12 @@
         border: none;
         margin-top: 8px;
       }
-      #actions .exp-sep {
+      /* `#ajust` partage ce séparateur (« une seule grammaire de séparateur
+         dans la coquille », dit sa règle) mais n'était pas nommé ici : son
+         `<hr>` retombait sur le trait par défaut du navigateur, un double
+         liseré clair et épais entre les deux moitiés du menu. */
+      #actions .exp-sep,
+      #ajust .exp-sep {
         border: 0;
         border-top: 1px solid var(--separateur);
         margin: 14px 0 10px;
@@ -3130,9 +3141,42 @@
       #ajust {
         left: 10px;
         width: 280px;
+        /* LA BORNE DE `#actions`, reprise telle quelle (même calcul, même
+           raison) : en rangées, le menu mesure ≈ 800 px et la fenêtre du
+           MacBook Air en offre 788 sous l'ancrage — sans borne, « Glitch »
+           tombait hors de l'écran, un bas injoignable. */
+        max-height: calc(100vh - 64px - 22px);
+        overflow-y: auto;
       }
       #ajust .aj-moitie {
         margin: 8px 0 6px;
+      }
+      /* LE MENU EN RANGÉES (P0 de l'étude UI du 30/09). Les quatorze entrées
+         n'avaient AUCUNE règle — `#actions`, `#guides`, `#texte` et
+         `#sel-simplify` habillaient leur `.pop-action`, pas ce panneau —, si
+         bien qu'elles retombaient sur le `button` nu, `inline-block` sans fond,
+         et s'enchaînaient en texte courant (« Balance des couleurs Inverser
+         Courbes » sur une ligne). Une entrée par rangée, au matériau de
+         `#actions .pop-action.sobre` (surface, sans liseré), mais alignée à
+         gauche et en 13 px : c'est une LISTE de choix, pas une action centrée
+         — la lecture du menu Procreate (lignes ≈ 40, texte 13). */
+      #ajust .pop-action {
+        display: block;
+        width: 100%;
+        min-height: 34px;
+        margin-top: 4px;
+        padding: 6px 12px;
+        text-align: left;
+        background: var(--surface);
+        color: var(--texte);
+        border: none;
+        border-radius: var(--rayon-petit);
+        font: inherit;
+        font-size: 0.8125rem;
+        cursor: pointer;
+      }
+      #ajust .pop-action:hover {
+        background: var(--surface-survol);
       }
       /* LA BARRE DU MODE. En HAUT (le plan : « barre de valeur en haut avec le
          % en direct »), sous la barre d'outils, centrée. `display: none` au
@@ -4302,7 +4346,7 @@
              les deux posent des marques dans le MONDE plutôt que sur l'encre ;
              le bouton s'allume tant qu'un guide est actif, pas quand le panneau
              est ouvert (l'état indiqué est celui du dessin, pas de l'écran). -->
-        <button id="btn-guides" title="Guides de dessin — symétrie (l'axe se déplace au nœud bleu, se tourne au vert)">
+        <button id="btn-guides" title="Guides de dessin — symétrie, grille, isométrique, points, perspective">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 2.5v15" stroke-dasharray="2.4 2"/><path d="M7.6 6.2 3.4 10l4.2 3.8z"/><path d="M12.4 6.2 16.6 10l-4.2 3.8z"/></svg>
         </button>
         <!-- TEXTE (vague 8, T7) : à côté des guides parce que c'est le
@@ -4315,16 +4359,16 @@
         <span class="sep"></span>
         <!-- ACTIONS ▸ PARTAGER (vague 7, T1). L'adresse Procreate de l'export,
              et elle était libre : ce bouton était désactivé depuis le début. -->
-        <button id="btn-actions" title="Actions — partager (export PNG / JPEG)">
+        <button id="btn-actions" title="Actions — partager, préférences, information, aide">
           <svg viewBox="0 0 20 20"><path d="M15.8 4.2a4 4 0 0 1-5 5.2L5.6 14.6a1.5 1.5 0 0 1-2.2-2.2l5.2-5.2a4 4 0 0 1 5.2-5l-2.5 2.5 1.7 1.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         </button>
         <!-- AJUSTEMENTS (vague 9, T1) : la porte était verrouillée depuis le
              premier jour. Le bouton reste ALLUMÉ tant qu'un ajustement est en
              cours — un mode sans indicateur est ce que la règle UX interdit. -->
-        <button id="btn-ajust" title="Ajustements — teinte, saturation, luminosité du calque actif">
+        <button id="btn-ajust" title="Ajustements — couleur, flous et effets du calque actif">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 16 12 8"/><path d="M14 3v3M12.5 4.5h3"/><path d="M16.5 8.5v2M15.5 9.5h2"/></svg>
         </button>
-        <button id="btn-selection" title="Sélection — lasso (S)">
+        <button id="btn-selection" title="Sélection — lasso, polygonal, rectangle, ellipse, automatic (S)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.8 4.5c-1-1.2-3.4-1.4-4.9-.4C7.2 5.2 7 7 8.5 8c1.7 1.2 4 1 5 2.6 1 1.7-.3 3.6-2.3 4.1-1.7.4-3.7-.2-4.6-1.4" stroke-dasharray="2.6 2.1"/></svg>
         </button>
         <button id="btn-transform" title="Transformation — déplacer, tourner, mettre à l'échelle la sélection (V)">
@@ -4358,7 +4402,7 @@
       <button
         id="btn-masquer"
         class="voile-ui"
-        title="Masquer l'interface — le canvas seul (même bouton pour revenir, ou Échap)"
+        title="Masquer l'interface — le canvas seul (⇧F) ; Échap, ⇧F ou le bandeau du coin pour revenir"
         aria-pressed="false"
       >
         <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
@@ -4369,7 +4413,11 @@
         <button id="btn-brosse" title="Brosses (B)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M16.5 3.5 10 10"/><path d="M9.3 10.7c-1.9.2-3 1.4-3.4 3.9 2.5-.4 3.7-1.5 3.9-3.4z" fill="currentColor" stroke="none"/></svg>
         </button>
-        <button id="btn-doigt" title="Doigt (mélange) — à venir" disabled>
+        <!-- DOIGT : MASQUÉ tant que l'estompe n'existe pas (P0 de l'étude UI,
+             30/09 — un bouton mort visible se lit comme un bug). Gardé dans le
+             DOM, id compris : il reviendra au même endroit, en retirant
+             l'attribut `hidden` (règle `#btn-doigt[hidden]` de la feuille). -->
+        <button id="btn-doigt" title="Doigt (mélange) — à venir" disabled hidden>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.2 10.4V4.9a1.3 1.3 0 0 1 2.6 0v4.6l3.6.8c.9.2 1.5 1 1.3 1.9l-.4 2.1a3.4 3.4 0 0 1-3.3 2.7H10c-2.4 0-4.3-1.9-4.3-4.3v-1.6"/></svg>
         </button>
         <button id="btn-gomme" title="Gomme (E)">
@@ -4941,22 +4989,22 @@
       <button id="ajust-motion" class="pop-action" title="Flou de mouvement — glisse sur le canvas dans la direction voulue : le geste donne la direction ET la course">
         Flou de mouvement
       </button>
-      <button id="ajust-sharpen" class="pop-action" title="Renforce les transitions clair/sombre — masque flou, rayon en pixels d écran">
+      <button id="ajust-sharpen" class="pop-action" title="Renforce les transitions clair/sombre — masque flou, rayon en pixels d’écran">
         Netteté
       </button>
       <button id="ajust-noise" class="pop-action" title="Bruit procédural ancré au dessin — Clouds / Billows / Ridges, Scale / Octaves / Turbulence">
         Bruit
       </button>
-      <button id="ajust-bloom" class="pop-action" title="Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l encre">
+      <button id="ajust-bloom" class="pop-action" title="Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l’encre">
         Lueur (Bloom)
       </button>
-      <button id="ajust-chroma" class="pop-action" title="Décale les plans rouge et bleu — radial autour d un point focal déplaçable, ou uniforme">
+      <button id="ajust-chroma" class="pop-action" title="Décale les plans rouge et bleu — radial autour d’un point focal déplaçable, ou uniforme">
         Aberration chromatique
       </button>
-      <button id="ajust-persp" class="pop-action" title="Flou radial autour d un disque déplaçable — Positional ou Directional">
+      <button id="ajust-persp" class="pop-action" title="Flou radial autour d’un disque déplaçable — Positional ou Directional">
         Flou de perspective
       </button>
-      <button id="ajust-trame" class="pop-action" title="Trame d imprimerie — Full Color, Screen Print, Newspaper">
+      <button id="ajust-trame" class="pop-action" title="Trame d’imprimerie — Full Color, Screen Print, Newspaper">
         Trame (Halftone)
       </button>
       <button id="ajust-glitch" class="pop-action" title="Corruption de signal — Artifact, Wave, Signal, Diverge">
@@ -5017,8 +5065,8 @@
       <span id="ajust-lecture"></span>
       <div class="aj-actions">
         <button id="ajust-apercu" class="sobre" title="MAINTENIR pour revoir l’avant — relâcher rend le réglage">Aperçu</button>
-        <button id="ajust-reinit" class="sobre" title="Remettre les trois canaux à zéro">Réinitialiser</button>
-        <button id="ajust-appliquer" title="Écrire ces couleurs dans le document (⌘Z les rend)">Appliquer</button>
+        <button id="ajust-reinit" class="sobre" title="Revenir au neutre de l’effet — ses canaux à zéro ou à leur minimum (Courbes : droite ; Carte de dégradé : premier préréglage)">Réinitialiser</button>
+        <button id="ajust-appliquer" title="Écrire ce réglage dans le document — couleurs des traits ou effet du calque (⌘Z le retire)">Appliquer</button>
         <button id="ajust-annuler" class="sobre" title="Sortir sans rien écrire (Échap)">Annuler</button>
       </div>
       <!-- La ligne d'aide dit ce qu'un posé sur le canvas FAIT, et elle change

@@ -7062,6 +7062,35 @@ function toast(msg: string): void {
   if (toastTimer !== null) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2400)
 }
+/**
+ * UN OCCUPANT PAR VOIE, suite (P0 de l'étude UI, 30/09). La carte d'ajustement
+ * (`#ajust-barre`) et le toast partageaient `top: 52px` : carte ouverte, le
+ * toast passait dessous et s'y perdait — « Ajustement en cours — Appliquer,
+ * Annuler ou Échap », la réponse même à la baguette retapée, n'était jamais
+ * lue. La règle de `#sans-sauvegarde` (le toast descend d'un cran, en CSS) ne
+ * suffit pas ici : la hauteur de la carte dépend de l'effet (graphe de Courbes,
+ * bande et préréglages du dégradé, rangée du masque), ≈ 155 à 335 px mesurés.
+ * Le toast se pose donc SOUS la carte, à la cote LUE.
+ *
+ * Un `ResizeObserver` et non une mesure dans `toast()` : la carte peut s'OUVRIR
+ * sur un toast déjà affiché, grandir sous lui ou se refermer — c'est elle qui
+ * bouge, c'est donc elle qu'on écoute. Il rappelle à chacun de ces changements,
+ * après la mise en page et avant la peinture : aucune frame de recouvrement,
+ * aucun layout forcé, rien par frame ni dans le chemin pointeur→pixel. Carte
+ * fermée (hauteur nulle), le style en ligne est retiré et la feuille reprend la
+ * main (voie haute, ou 100 px sous le bandeau d'enregistrement suspendu).
+ */
+const ajustBarreEl = document.getElementById('ajust-barre')
+if (ajustBarreEl !== null) {
+  let topSousCarte = ''
+  new ResizeObserver(() => {
+    const r = ajustBarreEl.getBoundingClientRect()
+    const top = r.height > 0 ? `${Math.round(r.bottom + 8)}px` : ''
+    if (top === topSousCarte) return
+    topSousCarte = top
+    toastEl.style.top = top
+  }).observe(ajustBarreEl)
+}
 
 function cancelStroke(): void {
   drawing = false
