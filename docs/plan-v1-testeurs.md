@@ -60,6 +60,26 @@ comme banc, et un skill « peindre une scène » pour l'agent MCP.
 dire si ça glisse) — la règle n°1 reste son jugement. Séances d'environ 2 h, un point écrit à
 chaque fin pour qu'il puisse faire /clear ; la séance 1 (PREMIER JET) dure 4 h (Reda, 29/09). L'atelier démarre après l'étape 1.
 
+### Atelier — séance 1 (29/09, 19:05 → ~23:00) : bilan
+
+Journal : `docs/atelier/journal-seance-1.md` ; constats A20-A35 : `docs/atelier/constats.md` ; manques M1-M6 :
+`manques.md` ; UI/UX : `ux.md` ; propositions : `propositions.md`. Vidéos sur le Bureau de Reda
+(`atelier-seance-1.mp4`, `atelier-seance-1-trait-en-mouvement.mp4`), document `atelier-seance-1.encre`,
+captures + index : `.atelier/seance-1/index.html` (hors dépôt). Établi : `bancs/atelier/poste.mjs`.
+- **Corrigés et committés** : A20 le build de PRODUCTION ne démarrait pas (83d0171) ; harnais qui laissait des
+  Chrome orphelins (0779192) ; A22 référence invisible dès 2 calques (c28b9a8).
+- **Bloquants ouverts, par priorité proposée** : (1) **A35** le bouton « Exporter .encre » fait planter
+  l'onglet sur un document de ~24 600 traits (2/2 ; l'API exporte, elle) ; (2) **A30** perte de contexte
+  WebGL = page blanche muette (correctif en cours, non committé) ; (3) **A28** un tap / une touche courte
+  avec une brosse effilée ne laisse rien (correctif en cours, non committé).
+- **Charge (étape 2 élargie)** : A31 une vraie peinture (~21 000 gros traits) → recuissons de 15 s à 1 min 30,
+  écran vide à ×2 ; A32 trou d'un calque masqué en vue dense ; banc « peinture dense » à créer.
+- **Zoom profond** (cœur du produit, testé à ×38, ×1 696, ×183 839 : peinture, gomme, repères) : ça tient ;
+  défaut A34 = les effets (flou…) réglés au glissé ignorent le zoom.
+- **Propositions à arbitrer par Reda** (nouveautés, donc hors gel « pas de nouvel outil ») : P1 vol entre
+  repères à la Google Earth ; P2 rejeu vidéo où le trait se trace ; P4 bis image basse résolution au retour
+  d'une plongée. Et le lot UX (14 incohérences, 6 principes).
+
 ## Les étapes
 
 | # | Étape | Durée | Ton rôle à la fin |

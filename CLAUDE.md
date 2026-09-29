@@ -163,11 +163,15 @@ moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim da
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
 **CAP ACTUEL (2026-09-29) — ÉTAPE 1 « SÛRETÉ DU DISQUE » FAITE (4ec05a3 → 7e807ac, dont la gomme pixel en
-zoom profond et la règle « au relâché, jamais moins effacé que l'aperçu »). PROCHAIN PAS = L'ATELIER, SÉANCE 1
-(premier jet de 4 h) : Claude teste EN ARTISTE à la place de Reda (mémoire `reda-atelier-claude-teste`, modèle dans
-`.atelier/`, journal et constats dans `docs/atelier/`), sur un BUILD servi à part (jamais le serveur de dev : HMR),
-timelapse sur le Bureau. État vivant : `docs/plan-v1-testeurs.md`. Pas de refactor ni de nouvel outil avant les
-testeurs. Pupitre : https://claude.ai/artifact/126QZtY7BYEB5ku7U6G6JT.**
+zoom profond et la règle « au relâché, jamais moins effacé que l'aperçu »). ATELIER SÉANCE 1 FAITE le 29/09 (bilan
+dans `docs/plan-v1-testeurs.md` § Atelier, journal `docs/atelier/journal-seance-1.md`, constats A20-A35) : 3 correctifs
+committés (build de prod, harnais, référence A22). PROCHAIN PAS = les BLOQUANTS de l'atelier, dans l'ordre : A35 (le
+bouton « Exporter .encre » plante l'onglet sur un gros document), A30 (perte de contexte WebGL muette) et A28 (tap
+invisible) — ces deux-là ont des diffs NON COMMITTÉS dans l'arbre (implémenteurs du 29/09) à passer en garde ; puis
+la charge (A31/A32, étape 2 élargie). Claude teste EN ARTISTE (mémoire `reda-atelier-claude-teste`, établi
+`bancs/atelier/poste.mjs`, build servi à part sur 4180, jamais le serveur de dev). Pas de refactor ni de nouvel outil
+avant les testeurs (les propositions P1 vol entre repères / P2 rejeu animé attendent l'arbitrage de Reda).
+Pupitre : https://claude.ai/artifact/126QZtY7BYEB5ku7U6G6JT.**
 Régime : garde bloquante + banc + un commit par tranche ; FEU VERT RESSENTI de Reda à la fin de
 CHAQUE étape du plan (fin des gates différés) ; jamais de merge sur main ni de mise en ligne sans lui.
 
