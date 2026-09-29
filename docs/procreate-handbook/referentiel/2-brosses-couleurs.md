@@ -1037,16 +1037,30 @@ shape. » Une brosse Procreate est faite d'une **forme** (contenant) qui héberg
 trait. Une forme lisse et circulaire donne un trait lisse et régulier ; une forme irrégulière
 et tachetée donne un trait plus rugueux, dont l'épaisseur et la texture varient selon la
 direction du geste.
+**Usage** : deuxième attribut fondamental après Stroke Path — c'est ici qu'on choisit LA
+silhouette de base du trait (rond, plat, feuille, éclaboussure…) avant d'affiner son
+comportement dynamique.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [04-brush-studio-settings.png](../photos/brushes/brush-studio-settings/04-brush-studio-settings.png)
 
 #### Shape Source
 **Technique** : Importe une image comme base de la forme du tampon. Tap sur le bouton **Edit**
 en coin supérieur droit de l'aperçu → ouvre le **Shape Editor**.
+**Usage — IMPORTER une forme personnalisée** : tap **Edit** → **Import** → choisir Photo,
+Fichier, Source Library ou Paste (voir Shape Editor ci-dessous) → la nouvelle forme remplace
+celle de la brosse en cours d'édition.
+**Effet des réglages** : change la silhouette de base de CHAQUE tampon du trait — c'est le
+réglage qui a l'impact visuel le plus radical de tout l'attribut Shape.
 
 #### Shape Editor
 **Technique** : Tap **Import** pour importer une nouvelle forme depuis une photo ou un
 fichier ; on peut aussi coller une image copiée, ou piocher dans la **Source Library**
 (formes prédéfinies).
+**Usage** : pour une forme 100 % personnalisée (ex. la silhouette d'une feuille photographiée),
+photographier l'objet sur fond contrasté, importer via Photo, puis ajuster le cadrage dans
+l'éditeur avant de valider.
+**Effet des réglages** : la forme importée devient le moule de chaque tampon ; une forme à
+fort contraste noir/blanc donne les bords les plus nets.
 
 #### Source Library (formes)
 **Technique** : Bibliothèque de formes prédéfinies (« unique shapes »), accessible depuis le
@@ -1054,6 +1068,10 @@ Shape Editor (Shape → Edit → Import → Source Library). Un champ de **reche
 filtrer par type (ex. « gouache » retrouve toutes les formes basées sur des marques de gouache).
 Tap **Done** referme l'éditeur et permet de commencer à ajuster le comportement de la forme
 importée/choisie.
+**Usage** : point de départ recommandé pour un débutant en création de brosse — piocher une
+forme déjà propre dans la bibliothèque plutôt que se lancer directement dans l'import de photo.
+**Effet des réglages** : chaque forme de la bibliothèque a ses propres irrégularités
+(texture des bords, symétrie…) qui se répercutent ensuite sur tout le comportement du tampon.
 **Images** : [05-brush-studio-settings.png](../photos/brushes/brush-studio-settings/05-brush-studio-settings.png)
 
 #### Shape Behavior (regroupement)
@@ -1063,6 +1081,8 @@ barrel roll de l'Apple Pencil lorsqu'il change de direction.
 **Pro Tip** : pour visualiser ces réglages, augmenter temporairement le Spacing (Stroke Path)
 afin de voir les tampons individuels plutôt qu'un trait fondu ; revenir ensuite au Spacing
 normal ne change pas la compréhension acquise du réglage.
+**Usage** : suivre le Pro Tip à la lettre — sans Spacing élevé temporaire, Rotation/Scatter/
+Count sont quasiment invisibles à juger.
 
 #### Input style (regroupement) — Touch only / Azimuth / Azimuth and barrel roll
 **Technique** : Trois choix de source d'entrée pour le comportement de la forme :
@@ -1077,21 +1097,40 @@ normal ne change pas la compréhension acquise du réglage.
   contrôle la rotation initiale avant de dessiner (prévisualisable via **Hover**).
 **Heads Up** : si « Azimuth and barrel roll » est sélectionné mais que l'Apple Pencil utilisé
 ne supporte pas le barrel roll, le réglage retombe automatiquement sur le simple azimut.
+**Usage** : choisir **Azimuth** pour une brosse calligraphique classique (plume large qui
+s'oriente selon l'angle du poignet) ; réserver **Azimuth and barrel roll** aux brosses conçues
+spécifiquement pour Apple Pencil Pro où l'artiste tourne activement le stylet en dessinant.
+**Effet des réglages** : Touch only = comportement identique quel que soit l'outil d'entrée ;
+Azimuth = orientation dynamique selon l'inclinaison réelle du stylet ; Azimuth + barrel roll =
+contrôle total de l'orientation par rotation du poignet.
 
 #### Rotation (Touch properties)
 **Technique** : Règle la rotation de la forme relativement à la direction du trait. À 0 %
 (milieu du curseur), la direction de la forme reste statique quelle que soit la direction du
 geste. À +100 % (extrême droite), la forme suit la rotation du trait. À −100 % (extrême
 gauche), la forme tourne dans la direction **inverse** du trait.
+**Effet des réglages** : 0 % = forme toujours dans la même orientation (utile pour une texture
+qui ne doit jamais paraître pivotée, ex. un motif de brique) ; +100 % = la forme s'oriente
+naturellement avec le geste (utile pour une feuille, un poil, une écaille) ; −100 % = effet
+inhabituel de contre-rotation, pour des effets délibérément étranges.
 
 #### Scatter (Shape properties)
 **Technique** : Par défaut la forme se tamponne toujours dans la même direction sans tourner ;
 Scatter randomise sa rotation à chaque tampon, indépendamment de la direction du trait.
+**Usage** : Scatter est le réglage clé des brosses « nature » (feuillage, herbe, texture de
+peau) — chaque tampon pivote un peu différemment, cassant la répétition mécanique.
+**Effet des réglages** : 0 % = tous les tampons parfaitement alignés ; haut = chaque tampon
+pivote aléatoirement, donnant un aspect naturel et non-répétitif.
 
 #### Count
 **Technique** : Fait tamponner la forme plusieurs fois à chaque point, jusqu'à **16 tampons**
 par point. Effet le plus visible combiné à Scatter (chaque tampon multiple tourne alors
 aléatoirement).
+**Usage** : monter Count est la technique pour des brosses « touffe » (plusieurs poils/brins à
+la fois par point) plutôt qu'un seul tampon net — combiné à Scatter, chaque touffe semble
+naturellement désordonnée.
+**Effet des réglages** : 1 = un seul tampon par point (trait net et simple) ; élevé (jusqu'à
+16) = accumulation dense de tampons superposés par point, effet de texture épaisse/touffue.
 
 #### Count Jitter
 **Technique** : Fait varier aléatoirement le nombre de tampons appliqués à un point, en
@@ -1099,32 +1138,57 @@ fonction du réglage Count. À 0 %, le nombre reste constant (égal à Count) ; 
 entre 1 et le Count maximum. Exemple officiel : Count = 10 et Count Jitter = 100 % →
 tamponnage aléatoire entre 1 et 10 fois ; Count Jitter = 0 % → toujours 10 tampons ; Count
 Jitter = 50 % → entre 5 et 10 tampons.
+**Effet des réglages** : 0 % = densité de tampons parfaitement régulière tout au long du
+trait ; élevé = densité qui varie d'un point à l'autre, donnant un aspect plus organique et
+moins mécanique à une brosse à fort Count.
 
 #### Randomized
 **Technique** : Randomise la rotation de la forme **au début de chaque trait** — rend chaque
 trait différent du précédent, pour un rendu plus organique.
+**Effet des réglages** : désactivé = même orientation de départ à chaque nouveau trait
+(reproductible) ; activé = chaque trait démarre avec une orientation aléatoire, garantissant
+qu'aucun coup de pinceau ne ressemble exactement au précédent.
 
 #### Flip X / Flip Y
 **Technique** : Retourne la forme horizontalement ou verticalement, pour des effets plus
 organiques et variés.
+**Usage** : utile pour des formes asymétriques (ex. une feuille pointue d'un côté) — activer
+Flip X/Y en plus de Scatter multiplie encore la variété apparente sans changer la forme
+importée elle-même.
+**Effet des réglages** : bascule binaire, retourne la forme sur son axe correspondant à
+chaque application (souvent combinée avec du hasard via Randomized/Scatter).
 
 #### Brush Roundness Graph
 **Technique** : Faire glisser le **nœud vert** autour du bord du cercle change la rotation de
 base de la forme ; faire glisser les **nœuds bleus** écrase/comprime la forme.
 **Visuel** : graphe circulaire avec un nœud vert périphérique et des nœuds bleus internes.
+**Effet des réglages** : nœud vert = oriente la forme de base ; nœuds bleus rapprochés du
+centre = forme très écrasée (quasi plate) ; nœuds bleus proches du bord = forme proche de sa
+silhouette d'origine, peu déformée.
 
 #### Pressure Roundness
 **Technique** : Écrase la forme en fonction de la pression appliquée avec l'Apple Pencil.
+**Usage** : pour un pinceau calligraphique occidental (pointe qui s'aplatit sous la pression
+comme un stylo-plume), lier l'écrasement de forme à la pression via ce réglage.
+**Effet des réglages** : haut = plus on appuie, plus la forme s'aplatit visiblement ; bas =
+la forme garde sa silhouette d'origine quelle que soit la pression.
 
 #### Tilt Roundness
 **Technique** : Écrase la forme en fonction de l'inclinaison (tilt) appliquée avec l'Apple
 Pencil.
+**Usage** : combiné à une brosse façon crayon graphite, coucher le stylet aplatit
+progressivement le tampon pour simuler le flanc de la mine plutôt que sa pointe.
+**Effet des réglages** : haut = fort effet d'aplatissement en couchant le stylet ; bas =
+la forme reste quasi ronde quelle que soit l'inclinaison.
 
 #### Roundness Vertical Jitter / Roundness Horizontal Jitter
 **Technique** : Règle la compression aléatoire, verticale ou horizontale, du tampon de forme
 le long du trait.
 **Pro Tip** : les deux Roundness Jitter peuvent être contrôlés par la pression de l'Apple
 Pencil (taper le champ numérique de valeur en haut à droite du curseur).
+**Effet des réglages** : 0 % = tampons de forme constante ; élevé = chaque tampon est
+aléatoirement plus ou moins écrasé sur son axe vertical ou horizontal, ajoutant de
+l'irrégularité organique au trait.
 
 #### Shape Filtering (antialiasing de la forme)
 **Technique** : Ajuste l'anticrénelage (antialiasing) — la façon dont le moteur graphique
@@ -1134,6 +1198,11 @@ traite les bords de la forme :
 - **Classic Filtering** — adoucit les bords selon les réglages des versions antérieures de
   Procreate.
 - **Improved Filtering** — antialiasing amélioré, utilisé dans les versions plus récentes.
+**Usage** : choisir **No Filtering** délibérément pour du pixel art ou une esthétique
+volontairement crénelée/rétro ; garder **Improved Filtering** (par défaut) pour un rendu net et
+moderne dans tous les autres cas.
+**Effet des réglages** : voir description Technique ci-dessus — du plus cru (No Filtering) au
+plus lissé (Improved Filtering).
 **Images** : [06-brush-studio-settings.jpg](../photos/brushes/brush-studio-settings/06-brush-studio-settings.jpg)
 
 ### Attribute: Grain (Texture)
@@ -1142,11 +1211,20 @@ whether the grain stays still behind your stroke or moves along with it. Also tw
 depth, blend mode and more. » Le grain est la texture logée à l'intérieur de la forme ; la
 forme agit comme un contenant, le grain comme un rouleau de peinture qui roule dans la forme
 et se dépose sur le canevas au fil du trait.
+**Usage** : troisième attribut fondamental — après avoir choisi la silhouette (Shape), le
+Grain donne le GRAIN MATIÈRE du trait (papier, toile, aquarelle, métal…). C'est souvent
+l'attribut qui distingue le plus une brosse « générique » d'une brosse qui semble avoir une
+vraie matérialité physique.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [07-brush-studio-settings.png](../photos/brushes/brush-studio-settings/07-brush-studio-settings.png)
 
 #### Grain Source
 **Technique** : Importe des images au choix pour servir de texture au grain. Tap **Edit** dans
 Grain Source → ouvre le **Grain Editor** et l'accès à la Source Library.
+**Usage — IMPORTER une texture de grain** : tap **Edit** → Grain Editor → Import (Photo,
+Fichier, Source Library ou Paste) → Auto Repeat pour la rendre tuilable si besoin → Done.
+**Effet des réglages** : change la matière visuelle de base de tout le trait — l'équivalent,
+pour le grain, de ce que Shape Source est pour la silhouette.
 
 #### Grain Behavior (regroupement) — Moving vs Texturized
 **Technique** : Deux modes de comportement du grain à l'intérieur de la forme :
@@ -1156,57 +1234,99 @@ Grain Source → ouvre le **Grain Editor** et l'accès à la Source Library.
 - **Texturized** — le grain reste une texture statique « derrière » le trait, effet net et
   précis (métaphore : le rouleau est déverrouillé, création d'un « tampon » continu sans
   traînage ni fondu). Peint la texture comme un pochoir plutôt que comme une brosse.
+**Usage** : choisir **Moving** pour un pinceau de peinture qui doit sembler « étaler » de la
+matière (huile, gouache, aquarelle) ; choisir **Texturized** pour un crayon/pastel qui doit
+révéler le grain du papier de façon constante, indépendamment de la direction du trait.
+**Effet des réglages** : Moving = le motif de grain s'étire/se traîne selon le mouvement du
+trait (dynamique, dépend du geste) ; Texturized = le motif reste fixe et net quel que soit le
+geste (statique, dépend seulement de la position sur le canevas).
 **Images** : [08-brush-studio-settings.png](../photos/brushes/brush-studio-settings/08-brush-studio-settings.png)
 
 #### Movement
 **Technique** : Curseur bas = plus de traînage (effet fondu/étalé) ; curseur haut = effet
 « rouleau », proche du réglage Texturized.
+**Effet des réglages** : voir Technique — c'est le curseur qui règle À QUEL POINT le mode
+Moving se rapproche du comportement Texturized.
 
 #### Scale
 **Technique** : Règle la taille de la texture de grain à l'intérieur de la forme.
+**Effet des réglages** : bas = motif de grain fin et dense (grain serré, presque un bruit) ;
+haut = motif de grain large et visible (chaque élément de texture se distingue à l'œil nu).
 
 #### Zoom (grain)
 **Technique** : Curseur à l'extrême droite (**Cropped**) = taille de texture fixe, quelle que
 soit la taille du pinceau. Curseur à l'extrême gauche (**Follow Size**) = le grain se met à
 l'échelle avec la taille du pinceau. Disponible **uniquement** si le grain est en mode Moving.
+**Usage** : préférer **Cropped** pour une texture de papier qui doit garder un grain constant
+peu importe la taille du pinceau utilisée ; préférer **Follow Size** pour une texture qui doit
+rester proportionnée au trait (ex. un motif d'écailles qui grossit avec le pinceau).
+**Effet des réglages** : voir Technique — Cropped = grain à échelle fixe, Follow Size = grain
+proportionnel à la taille du pinceau.
 
 #### Rotation (grain)
 **Technique** : Étale l'image de grain selon les changements directionnels du trait (effet
 proche de Moving). À 100 % inversé, le grain tourne dans le sens **opposé** au trait ; à 0 %,
 la rotation du grain reste verrouillée en place ; **Follow Stroke** fait suivre la rotation du
 trait au grain. Disponible uniquement en mode Moving.
+**Effet des réglages** : 0 % = grain figé en orientation ; Follow Stroke = grain qui pivote
+avec la direction du geste (cohérent, façon fibre de bois suivant le trait) ; inversé = grain
+qui pivote à contre-sens (effet de torsion, moins naturel mais parfois recherché).
 
 #### Depth
 **Technique** : Règle la force de la texture par rapport à la couleur de base du pinceau. Au
 minimum, la texture n'apparaît pas du tout ; au maximum, elle est sombre et vive. En mode
 Moving, la pression du trait influe sur l'intensité du contraste.
+**Usage** : un artiste qui veut un trait de couleur pure sans texture visible baisse Depth à
+zéro ; celui qui veut une brosse à l'aspect très texturé (aquarelle granuleuse, pastel rugueux)
+monte Depth au maximum.
+**Effet des réglages** : bas = trait presque uni, texture invisible ; haut = contraste fort
+entre les creux et les reliefs du grain, texture très marquée et sombre par endroits.
 
 #### Depth Minimum
 **Technique** : Fixe le niveau de contraste **minimal** de la texture, plancher au-delà duquel
 le pinceau ne peut pas descendre, quelle que soit la pression appliquée. Disponible uniquement
 en mode Moving ; n'a d'effet que si Depth Jitter (ou les réglages avancés de Depth) est activé.
+**Effet des réglages** : haut = même en pressant légèrement, la texture reste visible (jamais
+totalement uniforme) ; bas = une pression légère peut faire disparaître presque toute la
+texture.
 
 #### Depth Jitter
 **Technique** : Alterne aléatoirement entre la texture et la couleur sous-jacente du trait.
 Disponible uniquement en mode Moving.
+**Effet des réglages** : 0 % = intensité de texture stable ; élevé = l'intensité du grain
+varie de façon imprévisible tout au long du trait, pour un effet moins uniforme et plus vivant.
 
 #### Offset Jitter
 **Technique** : Décale l'emplacement de la texture à chaque nouveau trait, pour un effet plus
 organique. Pour des brosses conçues avec un motif régulier (ex. la brosse « Grid »), désactiver
 Offset Jitter conserve la cohérence du motif. Disponible uniquement en mode Moving.
+**Usage** : désactiver explicitement pour toute brosse à motif géométrique voulu (grille,
+trame de points régulière) ; laisser activé pour toute brosse « naturelle » où la répétition
+serait perçue comme artificielle.
+**Effet des réglages** : activé = chaque trait démarre le motif de texture à un endroit
+différent (variété, anti-répétition) ; désactivé = le motif reste calé au même point à chaque
+trait (cohérence, motifs répétitifs voulus).
 
 #### Blend Mode (grain)
 **Technique** : Contrôle comment la texture de grain se mélange avec la couleur sous-jacente du
 trait ; fonctionne à la fois en mode Moving et Texturized.
+**Effet des réglages** : chaque mode de fusion change la façon dont les tons clairs/sombres du
+grain interagissent avec la couleur du trait (assombrissement, éclaircissement, contraste…) —
+mêmes familles de modes que les Blend Modes de calques.
 
 #### Brightness / Contrast (grain)
 **Technique** : Éclaircit ou assombrit le grain ; augmente ou diminue l'écart entre zones
 claires et sombres.
+**Effet des réglages** : Brightness haut = grain plus clair/discret ; bas = grain plus sombre/
+marqué. Contrast haut = écart accentué entre les zones claires et sombres du grain (texture
+plus « graphique ») ; bas = grain plus doux et estompé.
 
 #### Grain Filtering (antialiasing du grain)
 **Technique** : Même principe que Shape Filtering, appliqué au grain — **No Filtering**
 (bords crus, tous les détails préservés), **Classic Filtering** (adoucissement façon
 versions antérieures), **Improved Filtering** (antialiasing amélioré et actuel).
+**Effet des réglages** : voir Shape Filtering ci-dessus — même logique, appliquée aux bords
+internes du motif de texture plutôt qu'au contour de la forme.
 
 #### 3D Grain Behavior → Grain follows camera
 **Technique** : Détermine si le motif de grain reste statique ou suit l'angle de la caméra
@@ -1215,38 +1335,64 @@ caméra — idéal pour de grandes zones à motif parfaitement répétitif (ex. 
 **Activé** : le motif se décale selon l'angle de caméra et ne se répète plus à l'identique,
 peignant par-dessus les zones déjà peintes si l'objet 3D bouge — idéal pour simuler le
 mouvement d'un motif sur un pli/contour de matière (tissu).
+**Usage** : réglage exclusif à la 3D Painting — à ignorer pour toute brosse 2D classique.
+**Effet des réglages** : voir Technique ci-dessus.
 
 #### Grain Editor (regroupement)
 **Technique** : Importe de nouvelles textures depuis des photos ou fichiers ; on peut aussi
 coller une image copiée, ou piocher les textures prédéfinies de la Source Library.
 **Pro Tip** : créer des brosses originales en photographiant des textures environnementales
 avec l'iPad — pierre, bois, tissu, marques d'encre/peinture sont de bonnes bases.
+**Usage — CRÉER un grain personnalisé (chemin complet)** : (1) photographier ou choisir une
+texture à fort contraste et éclairage plat (éviter les ombres portées qui créeraient un faux
+relief) ; (2) Import a Photo/File/Paste ; (3) Auto Repeat pour la rendre tuilable sans jointure
+visible ; (4) Done pour valider et revenir régler Depth/Movement/Scale dans le panneau Grain.
+**Effet des réglages** : non applicable à ce niveau (c'est l'éditeur, pas un réglage de
+trait).
 **Images** : [09-brush-studio-settings.jpg](../photos/brushes/brush-studio-settings/09-brush-studio-settings.jpg)
 
 #### Import (Grain Editor) — Import a Photo / Import a File / Source Library / Paste
 **Technique** : Quatre façons d'importer une image comme base de texture : **Import a Photo**
 (app Photos, y compris ses propres photos), **Import a File** (app Files), **Source Library**
 (textures prédéfinies Procreate), **Paste** (coller une image copiée dans le presse-papiers).
+**Usage** : Paste est la méthode la plus rapide si la texture voulue est déjà copiée depuis
+une autre app (ex. un scan de papier texturé ouvert ailleurs) ; Import a Photo convient pour
+une capture faite directement avec l'iPad.
 
 #### Auto Repeat (regroupement)
 **Technique** : Transforme un instantané de texture en tuile parfaitement raccordable
 (« seamless tile »). Toutes les modifications sont **prévisualisées en direct**.
+**Usage** : étape quasi obligatoire pour toute texture photographiée à la main — sans Auto
+Repeat, le motif répété sur un grand trait montrerait des jointures visibles et périodiques.
 
 #### Grain Scale (Auto Repeat)
 **Technique** : Règle la taille de la texture à l'intérieur de chaque tuile.
+**Effet des réglages** : bas = motif dense et répété souvent dans la tuile ; haut = motif
+large, moins de répétitions par tuile.
 
 #### Rotate (Auto Repeat)
 **Technique** : Règle l'angle de la texture à l'intérieur de chaque tuile.
+**Effet des réglages** : change l'orientation du motif dans la tuile sans changer sa taille ni
+son raccord.
 
 #### Border Overlap
 **Technique** : Change le chevauchement des bords entre tuiles adjacentes.
+**Effet des réglages** : plus de chevauchement = transition entre tuiles plus douce mais
+motif potentiellement plus flou aux jointures ; moins = jointures plus nettes mais plus
+risquées visuellement.
 
 #### Mask Hardness
 **Technique** : Règle la quantité de flou utilisée pour fondre les tuiles ensemble.
+**Effet des réglages** : bas = fondu doux et progressif entre tuiles (dissimule bien les
+jointures) ; haut = transition plus nette (peut révéler la jointure sur des motifs irréguliers).
 
 #### Mirror Overlap
 **Technique** : Retourne (miroir) le motif au bord de chaque tuile pour qu'il se raccorde avec
 les tuiles voisines et masque les jointures.
+**Usage** : activer sur des textures asymétriques dont les bords ne se raccordent pas
+naturellement (ex. une photo de bois avec un grain directionnel).
+**Effet des réglages** : activé = les bords de tuile sont symétrisés pour un raccord parfait,
+au prix d'une légère répétition en miroir perceptible sur un œil attentif.
 
 #### Pyramid Blending
 **Technique** : Nouvelle forme de fusion qui recoud des motifs complexes à niveaux de détail
@@ -1254,12 +1400,20 @@ différents pour un grain sans couture.
 **Pro Tip** : Pyramid Blending est idéal pour les textures naturelles irrégulières (bois,
 pierre) ; les modes de fusion de bord plus simples fonctionnent mieux sur des motifs réguliers
 à fort contraste.
+**Usage** : essayer Pyramid Blending en premier pour une texture naturelle complexe ; revenir
+à Mask Hardness/Mirror Overlap simples si le motif est déjà très régulier (le rendu sera
+similaire mais le calcul plus prévisible).
+**Effet des réglages** : fusionne plusieurs échelles de détail simultanément, donnant un
+raccord de tuile plus convaincant qu'un simple fondu de bord sur les textures complexes.
 
 #### Return to Brush Studio — Cancel / Done
 **Technique** : **Cancel** quitte l'éditeur sans appliquer de changement ; **Done** ferme le
 Grain Editor et permet de commencer à ajuster le comportement du grain créé.
 **Pro Tip** : un double-tap à deux doigts sur la texture **inverse les tons de gris** de
 l'image (zones sombres ↔ claires) ; un second double-tap annule l'inversion.
+**Usage** : le double-tap à deux doigts (inversion des tons) est utile quand une texture
+importée donne un rendu inversé de ce qui était attendu (zones qui devraient être en relief
+apparaissant en creux) — un raccourci plus rapide que de rééditer la photo source.
 
 #### Source Library (grain — détail)
 **Technique** : Accessible depuis le Grain Editor (Grain Source → Import → Source Library).
@@ -1267,6 +1421,8 @@ Offre plus de **100 textures** prédéfinies et recherchables, adaptées à la c
 pinceaux.
 **Pro Tip** : la Shape Source peut aussi servir à créer des textures de grain, et
 réciproquement les textures de la Source Library peuvent servir de base à des formes.
+**Usage** : explorer cette bibliothèque avant de se lancer dans une capture photo maison —
+souvent plus rapide et déjà optimisée (contraste, tuilage) pour un usage en grain de brosse.
 
 #### Search Library
 **Technique** : Recherche les textures par nom (ex. « Paper » retrouve toutes les textures à
@@ -1279,6 +1435,10 @@ base de papier).
 ### Attribute: Rendering (Rendu)
 **Technique** : « Procreate offers many ways to render the brush to the screen. » Contrôle
 comment les traits interagissent entre eux au rendu.
+**Usage** : à régler après Shape/Grain, une fois la matière définie — Rendering décide
+comment CETTE matière se comporte quand plusieurs traits de la même brosse se superposent
+(couche par couche, ou fusion immédiate).
+**Effet des réglages** : voir Rendering Mode ci-dessous pour l'échelle complète.
 **Images** : [11-brush-studio-settings.png](../photos/brushes/brush-studio-settings/11-brush-studio-settings.png)
 
 #### Rendering Mode (échelle du plus léger au plus fort)
@@ -1293,6 +1453,13 @@ peinture épaisse. Liste dans l'ordre du plus léger au plus fort :
   couleur ; effet Wet Mix très prononcé.
 - **Intense Blending** — mode le plus lourd disponible, idéal pour brosses humides qui
   écrasent/mélangent les couleurs, effet de flux complet du Wet Mix.
+**Usage** : choisir **Light Glaze** pour une brosse d'esquisse/crayon où chaque passage doit
+rester distinct et cumulable proprement en glacis ; choisir **Intense Blending** pour une
+brosse de peinture à l'huile où les repasses doivent fondre et « écraser » les couches
+précédentes comme de la vraie peinture fraîche.
+**Effet des réglages** : plus on descend la liste vers Intense Blending, plus chaque nouveau
+passage de la brosse « mange » et se mélange aux couches déjà posées (au lieu de simplement se
+superposer) — combiné à un Wet Mix actif, l'effet de mélange devient très marqué.
 
 #### Blending (regroupement)
 **Technique** : Options ajustant la façon dont les traits interagissent : dilution du pigment,
@@ -1301,25 +1468,47 @@ mélange des couleurs, flux de la brosse, effets de bords humides/brûlés.
 #### Flow
 **Technique** : Règle la quantité de couleur et de texture qui s'écoule de la brosse vers le
 canevas.
+**Usage** : Flow bas + plusieurs passages est la technique classique pour construire une
+teinte progressivement (façon aérographe) ; Flow haut + un seul passage pour un aplat de
+couleur immédiat et franc. Ne pas confondre avec Opacity (barre latérale) qui plafonne la
+couverture max, alors que Flow règle le débit par passage.
+**Effet des réglages** : bas = chaque coup de pinceau dépose peu de couleur (contrôle fin,
+construction progressive) ; haut = dépôt massif dès le premier passage (rapidité, aplats).
 
 #### Wet Edges
 **Technique** : Adoucit et floute les bords du trait pour imiter le pigment qui saigne dans le
 papier.
+**Effet des réglages** : activé/haut = bords doux et diffus type aquarelle sur papier absorbant ;
+désactivé/bas = bords nets et définis, type feutre sur surface non absorbante.
 
 #### Burnt Edges
 **Technique** : Crée un effet de « brûlure de couleur » sur les bords du trait quand des
 traits se superposent ; assombrit aussi les zones de chevauchement de couleurs.
+**Usage** : utile pour simuler un marqueur qui repasse sur lui-même et fonce visiblement aux
+zones de chevauchement — un artiste qui veut au contraire une couleur parfaitement plate
+désactivera ce réglage.
+**Effet des réglages** : bas/désactivé = chevauchements invisibles, aplat uniforme même en
+repassant plusieurs fois ; haut = chaque chevauchement s'assombrit visiblement, cumulatif.
 
 #### Burnt Edges Mode
 **Technique** : Définit le Blend Mode appliqué à l'effet Burnt Edges — permet une variété
 d'effets de superposition limités aux **bords** du trait uniquement.
+**Effet des réglages** : change la façon dont l'assombrissement de bord interagit avec la
+couleur sous-jacente (mêmes familles de comportement que les Blend Modes de calques, mais
+restreintes aux bords).
 
 #### Blend Mode (rendering)
 **Technique** : Définit le Blend Mode pour **l'ensemble** du trait (pas seulement ses bords).
+**Usage** : utile pour une brosse dédiée à un usage précis (ex. toujours en Multiply pour
+une brosse d'ombrage) sans avoir à changer le blend mode du calque à chaque utilisation.
+**Effet des réglages** : le trait entier hérite en permanence de ce mode de fusion, quel que
+soit le blend mode réglé sur le calque lui-même.
 
 #### Luminance Blending
 **Technique** : Les modes de fusion affectent normalement les valeurs de **couleur** du trait ;
 cette bascule les fait affecter les valeurs de **luminosité** à la place.
+**Effet des réglages** : change la grandeur physique sur laquelle le Blend Mode agit — utile
+pour des effets de fusion basés sur la clarté/obscurité plutôt que la teinte pure.
 
 #### Alpha Threshold
 **Technique** : Une fois activé, fixe un seuil au-delà duquel chaque pixel produit par la
@@ -1328,12 +1517,18 @@ curseur règle ce seuil : à valeurs basses, davantage de pixels peu opaques son
 100 % opaques ; à valeurs hautes, les pixels de faible opacité sont au contraire annulés
 complètement. Utile pour éviter l'antialiasing sur des brosses nécessitant des bords très nets
 (ex. pixel art).
+**Usage** : activer pour toute brosse pixel art ou tampon vectoriel voulu — sans ce réglage,
+les bords anticrénelés « bavent » légèrement même à faible zoom.
+**Effet des réglages** : seuil bas = plus de pixels basculent en opaque plein (bords plus
+« gras ») ; seuil haut = plus de pixels basculent en transparent total (bords plus « maigres »).
 
 #### Classic Normal Combine mode
 **Technique** : Rétablit, lorsqu'activé, la façon dont les Dual Brush se mélangeaient en mode
 « Normal » dans Procreate 5.3 et versions antérieures.
 **Pro Tip** : à laisser désactivé dans la plupart des cas, sauf habitude d'un Dual Brush «
 Normal » issu d'une ancienne version.
+**Effet des réglages** : change uniquement le calcul interne de fusion « Normal » d'un Dual
+Brush pour matcher l'ancien algorithme — sans effet sur une brosse simple (non Dual Brush).
 
 ### Attribute: Wet Mix (Mélange humide)
 **Technique** : « Tweak how your brush interacts with color, and how the color you lay down
@@ -1341,11 +1536,18 @@ interacts with the canvas. » Dilue le pigment sur la brosse, charge plus ou moi
 au départ, fait saigner le pigment dans d'autres couleurs ou les entraîne. Le jeu fin entre
 Dilution, Attack et Charge peut se superposer aux autres réglages pour des comportements très
 réalistes.
+**Usage** : attribut central pour toute brosse « médium humide » (aquarelle, huile, gouache) —
+c'est LUI qui simule le comportement de charge/décharge et de mélange d'un vrai pinceau, à
+combiner avec un Rendering Mode situé plutôt vers Blending pour un effet complet.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [12-brush-studio-settings.png](../photos/brushes/brush-studio-settings/12-brush-studio-settings.png)
 
 #### Dilution
 **Technique** : Règle la quantité d'eau mélangée à la peinture sur la brosse ; augmenter la
 Dilution rend la peinture plus transparente.
+**Effet des réglages** : bas = peinture épaisse et couvrante (façon gouache concentrée) ;
+haut = peinture diluée et transparente (façon aquarelle très étendue à l'eau), combiné avec
+Charge pour un effet de dégradé naturel en fin de trait.
 
 #### Charge
 **Technique** : Règle la quantité de peinture chargée sur la brosse en début de trait. Comme
@@ -1353,6 +1555,11 @@ un vrai pinceau, plus le trait est long, plus la brosse dépose de peinture, jus
 épuisement — la traînée de couleur devient alors moins intense. Recharger la brosse en levant
 le trait puis en reposant équivaut à retremper le pinceau dans la couleur de la palette ; effet
 particulièrement visible combiné à une Dilution élevée.
+**Usage** : pour un pinceau aquarelle réaliste, régler Charge à un niveau modéré ET Dilution
+haute — chaque trait long s'épuisera visiblement vers sa fin, imitant un vrai coup de pinceau
+qui se vide.
+**Effet des réglages** : bas = la brosse s'épuise vite, traits courts et intenses seulement ;
+haut = réserve de peinture importante, traits longs restant intenses sur toute leur longueur.
 
 #### Attack
 **Technique** : Règle la quantité de peinture qui adhère au canevas. Réglé haut = apparence
@@ -1360,26 +1567,44 @@ d'une peinture épaisse et franche, appliquée uniformément sur tout le trait.
 **Astuce officielle** : taper la valeur au-dessus du curseur Attack ouvre des réglages avancés
 pour lier Attack à l'azimut, au tilt et au barrel roll (barrel roll réservé à l'Apple Pencil
 Pro).
+**Effet des réglages** : bas = adhérence faible, la peinture semble « glisser » sans bien
+accrocher au support ; haut = adhérence forte et homogène, effet de peinture franche et
+posée d'un geste sûr.
 
 #### Pull
 **Technique** : Règle la force avec laquelle la brosse **tire** la peinture sur le canevas, y
 compris la peinture déjà posée — bon moyen de mélanger et d'étaler les couleurs pour un effet
 organique.
+**Usage** : monter Pull est la technique pour un pinceau qui doit mélanger les couleurs
+adjacentes en peignant par-dessus (façon huile fraîche qu'on étale), plutôt que de simplement
+les recouvrir.
+**Effet des réglages** : bas = la couleur sous-jacente reste peu affectée (dépôt propre par-
+dessus) ; haut = la couleur sous-jacente est activement entraînée et mélangée par le nouveau
+trait.
 
 #### Grade
 **Technique** : Règle le grain/la « chunkiness » et le contraste de la texture de la brosse.
+**Effet des réglages** : bas = texture fine et homogène ; haut = texture plus grossière et
+contrastée, avec des « grumeaux » de matière plus visibles.
 
 #### Blur
 **Technique** : Règle la quantité de flou que la brosse applique à la peinture sur le
 canevas, et jusqu'où ce flou se propage lors du trait.
+**Effet des réglages** : bas = bords et détails nets malgré le Wet Mix ; haut = flou
+prononcé qui adoucit et diffuse la matière, façon peinture qui bave sur un support humide.
 
 #### Blur Jitter
 **Technique** : Randomise la quantité de flou appliquée à chaque tampon posé par la brosse
 pendant le trait.
+**Effet des réglages** : 0 % = flou constant sur tout le trait ; élevé = intensité du flou qui
+varie d'un tampon à l'autre, effet moins uniforme et plus organique.
 
 #### Wetness Jitter
 **Technique** : Randomise la quantité d'eau mélangée à la peinture à tout moment du trait —
 donne un effet plus réaliste.
+**Effet des réglages** : 0 % = dilution constante (résultat prévisible) ; élevé = la
+transparence/dilution varie de façon imprévisible le long du trait, pour un rendu moins
+mécanique et plus proche d'un vrai médium humide inconstant.
 
 ### Attribute: Color Dynamics (Dynamiques de couleur)
 **Technique** : « Set your brush to change color, saturation, brightness and more based on
@@ -1387,35 +1612,60 @@ the pressure, tilt, or color you apply to your Apple Pencil. Rotation is only av
 the Apple Pencil Pro with barrel roll. » Permet de faire varier teinte, saturation, clarté et
 obscurité — individuellement ou combinées — et de basculer entre couleur primaire et
 secondaire selon différents déclencheurs.
+**Usage** : attribut à explorer une fois la brosse déjà satisfaisante en forme/texture — il
+transforme une brosse « monochrome » en brosse qui varie naturellement de couleur, très
+recherché pour peindre du feuillage, une texture de ciel, ou tout effet qui semble avoir été
+mélangé sur une vraie palette plutôt qu'appliqué en aplat numérique uniforme.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [13-brush-studio-settings.png](../photos/brushes/brush-studio-settings/13-brush-studio-settings.png)
 
 #### Stamp Color Jitter (regroupement)
 **Technique** : Randomise la couleur **à chaque tampon individuel** dans le trait.
+**Usage** : c'est le réglage clé pour un feuillage multicolore en un seul geste — chaque
+tampon de la brosse « feuille » tire une variation de couleur légèrement différente, sans
+avoir à changer de couleur manuellement entre chaque touche.
 
 #### Hue (Stamp Color Jitter)
 **Technique** : Chaque tampon dévie aléatoirement de la couleur choisie. Bas = déviations
 mineures ; haut = jitter sur un spectre de couleurs plus large.
 **Astuce officielle** : pour visualiser, augmenter le Spacing (Stroke Path) afin de voir les
 tampons individuellement, et s'assurer que Saturation (ci-dessous) est aussi réglée haut.
+**Effet des réglages** : bas = variations de teinte discrètes (subtile richesse de couleur) ;
+haut = chaque tampon peut prendre une teinte très différente du voisin (effet arc-en-ciel si
+poussé à l'extrême).
 
 #### Saturation (Stamp Color Jitter)
 **Technique** : Chaque tampon dévie aléatoirement de la saturation choisie. Bas = déviations
 mineures ; haut = jitter entre désaturation totale et saturation complète.
+**Effet des réglages** : bas = tous les tampons restent proches de la saturation d'origine ;
+haut = certains tampons ressortent ternes/gris, d'autres très vifs, dans le même trait.
 
 #### Lightness (Stamp Color Jitter)
 **Technique** : Chaque tampon dévie aléatoirement vers des teintes **plus claires**.
+**Effet des réglages** : bas = peu d'éclaircissement aléatoire ; haut = certains tampons
+peuvent aller jusqu'au blanc, créant des points de lumière dispersés dans le trait.
 
 #### Darkness (Stamp Color Jitter)
 **Technique** : Inverse de Lightness — chaque tampon dévie aléatoirement vers des teintes
 **plus sombres**.
+**Effet des réglages** : bas = peu d'assombrissement aléatoire ; haut = certains tampons
+peuvent aller jusqu'au noir, créant des zones d'ombre dispersées.
 
 #### Secondary Color (Stamp Color Jitter)
 **Technique** : Chaque tampon du trait jitter aléatoirement entre la couleur Primaire choisie
 et une couleur **Secondaire** réglable dans le Color Panel.
+**Usage** : régler une couleur Secondaire complémentaire ou légèrement décalée (ex. vert clair
+si le Primaire est un vert foncé) donne un feuillage crédible en un seul trait sans mélange
+manuel.
+**Effet des réglages** : bas = quasi tous les tampons restent proches du Primaire ; haut =
+mélange équilibré et aléatoire entre Primaire et Secondaire tampon par tampon.
 
 #### Stroke Color Jitter (regroupement)
 **Technique** : À chaque **nouveau trait**, ces jitters modifient un attribut de couleur pour
 l'ensemble du trait (et non tampon par tampon).
+**Usage** : à préférer à Stamp Color Jitter quand on veut de la variété **entre** les traits
+(chaque coup de pinceau une teinte légèrement différente) plutôt qu'un bariolage **à
+l'intérieur** d'un même trait.
 
 #### Hue / Saturation / Lightness / Darkness / Secondary Color (Stroke Color Jitter)
 **Technique** : Mêmes logiques que leurs équivalents Stamp, mais appliquées à **tout le
@@ -1423,10 +1673,16 @@ trait** d'un coup, tirée aléatoirement à chaque nouveau trait : Hue (spectre 
 si réglé au maximum), Saturation (jusqu'à totalement désaturé si maximum), Lightness (jusqu'au
 blanc pur si maximum), Darkness (jusqu'au noir pur si maximum), Secondary Color (nuance
 aléatoire entre Primaire et Secondaire).
+**Effet des réglages** : voir les entrées Stamp Color Jitter équivalentes ci-dessus — même
+échelle d'effet, appliquée par trait entier plutôt que par tampon.
 
 #### Color Pressure (regroupement)
 **Technique** : « The pressure applied with your Apple Pencil determines what color you will
 apply to the canvas. »
+**Usage** : contrairement aux Jitter (aléatoires), Color Pressure donne un contrôle DÉLIBÉRÉ
+sur la couleur via la pression — un artiste peut ainsi assombrir sciemment une zone en
+appuyant plus fort, geste répétable et intentionnel plutôt qu'un hasard.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [14-brush-studio-settings.jpg](../photos/brushes/brush-studio-settings/14-brush-studio-settings.jpg)
 
 #### Hue / Saturation / Brightness / Secondary Color (Color Pressure)
@@ -1435,23 +1691,39 @@ apply to the canvas. »
 transite du blanc à une couleur pleinement saturée ; Brightness transite du blanc au noir ;
 Secondary Color transite de la couleur Primaire à la Secondaire — le tout piloté par la
 pression exercée pendant le geste.
+**Usage** : Brightness lié à la pression est LA technique pour un crayon d'ombrage naturel —
+appuyer fort assombrit instantanément la zone, sans changer de couleur ni d'outil.
+**Effet des réglages** : à 100 %, la pression pilote entièrement la transition indiquée ; à
+0 %, la pression n'a aucun effet sur la couleur (comportement neutre).
 
 #### Color Tilt (regroupement) — Hue / Saturation / Lightness / Secondary Color
 **Technique** : Même principe que Color Pressure, mais piloté par l'**inclinaison** (tilt) de
 l'Apple Pencil au lieu de la pression : Hue (change la couleur selon le tilt), Saturation
 (change la vivacité perçue), Lightness (change la clarté/obscurité perçue), Secondary Color
 (transition Primaire → Secondaire selon le tilt).
+**Usage** : pratique pour un artiste qui préfère moduler la couleur par l'angle du poignet
+plutôt que par la force d'appui (geste parfois plus fin et moins fatiguant sur de longues
+sessions).
+**Effet des réglages** : voir Color Pressure ci-dessus, même logique appliquée au tilt.
 
 #### Color barrel roll (regroupement) — Hue / Saturation / Lightness / Secondary Color
 **Technique** : Même principe, piloté par la **rotation** (barrel roll) de l'Apple Pencil Pro :
 Hue, Saturation, Lightness et Secondary Color varient selon la rotation du stylet pendant le
 trait.
+**Usage** : réservé aux artistes équipés d'Apple Pencil Pro qui exploitent activement la
+rotation du stylet en dessinant (calligraphie, brosses orientées).
+**Effet des réglages** : voir Color Pressure ci-dessus, même logique appliquée à la rotation
+du stylet.
 
 ### Attribute: Dynamics (Dynamiques de vitesse et de hasard)
 **Technique** : « Set your brush to make dynamic changes based on how fast you make strokes.
 Add unpredictability to a brush by setting your brush to jitter size and opacity at random. »
 Ces réglages ne dépendent **pas** de la pression/tilt de l'Apple Pencil — utiles en particulier
 pour qui dessine au doigt.
+**Usage** : LE recours principal pour donner du caractère à une brosse quand on dessine au
+doigt (donc sans pression ni tilt disponibles) — Speed et Jitter restent actifs même sans
+Apple Pencil.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [15-brush-studio-settings.png](../photos/brushes/brush-studio-settings/15-brush-studio-settings.png)
 
 #### Speed (regroupement) — Size / Opacity / Spacing
@@ -1463,17 +1735,28 @@ pour qui dessine au doigt.
   (dessiner vite réduit l'opacité) ; à 0 %, opacité uniforme à 100 %.
 - **Spacing** : règle l'espacement des tampons selon la vitesse — valeur plus haute = plus
   d'espacement, plus le trait est rapide.
+**Usage** : Size à −100 % imite un pinceau d'encre traditionnel (les traits rapides et légers
+donnent un filet fin, les traits lents et appuyés un trait large) — un choix fréquent pour les
+brosses de calligraphie orientale.
+**Effet des réglages** : voir Technique ci-dessus pour chaque signe/valeur.
 
 #### Jitter (regroupement) — Size / Opacity
 **Technique** : Altère dynamiquement l'apparence du tampon de forme tout au long du trait, de
 façon **aléatoire** (non liée à la vitesse). **Size** : varie aléatoirement la taille du
 tampon ; **Opacity** : varie aléatoirement l'opacité du tampon.
+**Effet des réglages** : 0 % = tampons uniformes en taille/opacité ; élevé = chaque tampon
+varie aléatoirement, donnant un aspect irrégulier et texturé même sur une forme/un grain
+simples.
 
 ### Attribute: Apple Pencil (Réglages fins du stylet)
 **Technique** : « Make fine adjustments to how the Apple Pencil interacts with your brush. Set
 pressure or tilt to affect fundamental behaviors of your brush, such as size, opacity, flow,
 bleed and more. » Renvoi vers Actions → Preferences pour les réglages globaux de l'Apple
 Pencil (hors brosse individuelle).
+**Usage** : cœur du réalisme d'une brosse pour qui dessine à l'Apple Pencil — c'est ici que se
+règlent les 4 leviers fondamentaux (Size, Opacity, Flow, Bleed) en fonction de la pression, du
+tilt et du barrel roll, en plus de l'apparence du curseur.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [16-brush-studio-settings.png](../photos/brushes/brush-studio-settings/16-brush-studio-settings.png)
 
 #### Pressure Graph (regroupement)
@@ -1487,12 +1770,22 @@ accessibles en tapant le champ de valeur puis le bouton Pression — donnant acc
 de pression** et à la **vitesse de réponse**, tout en respectant le graphe de pression global.
 **Heads Up** : le graphe de pression s'applique aux propriétés de la brosse, mais respecte
 toujours les réglages globaux d'Actions → Prefs → Pressure & Smoothing.
+**Usage** : ce graphe est un multiplicateur GLOBAL par-dessus chaque courbe de pression
+individuelle (Size, Opacity…) — modifier ce graphe recalibre toute la sensibilité de la
+brosse d'un coup, plutôt que de retoucher chaque réglage un par un.
+**Effet des réglages** : voir les 4 sous-réglages ci-dessous.
 
 #### Size / Opacity / Flow / Bleed (Pressure)
 **Technique** : **Size** règle l'amplitude de variation de taille de pointe selon la pression ;
 **Opacity** règle la plage transparent-à-opaque selon la pression ; **Flow** règle la quantité
 de peinture déposée selon la pression ; **Bleed** règle le débordement des bords selon la
 pression.
+**Usage** : la combinaison la plus courante pour un crayon/pinceau naturel est de lier Size
+ET Opacity à la pression — appui léger = trait fin et clair, appui fort = trait large et
+franc, imitant fidèlement un crayon physique.
+**Effet des réglages** : pour chacun, curseur haut = large amplitude de variation entre
+pression min et max ; curseur bas = peu de variation, comportement presque constant quelle que
+soit la pression.
 
 #### Tilt (regroupement)
 **Technique** : Règle la réponse au tilt (inclinaison) de l'Apple Pencil ; ces réglages ont un
@@ -1505,12 +1798,20 @@ façon naturelle de tenir un crayon.
 **Pro Tip officiel** : utiliser le Tilt Graph pour créer une brosse façon crayon graphite —
 pointe fine à la verticale, bascule vers une surface large et douce pour l'estompe une fois
 incliné.
+**Usage** : suivre le Pro Tip officiel à la lettre pour une brosse graphite crédible ; pour
+une brosse qui NE doit PAS réagir au tilt (ex. feutre technique toujours net), laisser tous
+les réglages Tilt à zéro plutôt que de les explorer.
+**Effet des réglages** : voir les sous-réglages ci-dessous (Opacity, Gradation, Bleed, Size,
+Size Compression).
 
 #### Tilt Graph
 **Technique** : Représentation visuelle du point de déclenchement du tilt (« trigger point ») :
 un angle au-delà duquel les autres réglages de tilt s'activent brutalement. Ex. : réglé à 45°,
 tous les autres réglages de tilt ne se déclenchent qu'une fois le stylet incliné à 45°. On
 ajuste en tirant le **nœud bleu**.
+**Effet des réglages** : seuil bas = les effets de tilt se déclenchent dès une légère
+inclinaison naturelle de la main ; seuil haut = il faut coucher franchement le stylet pour
+déclencher les effets, réservant le comportement « couché » à un geste délibéré.
 
 #### Opacity / Gradation / Bleed / Size / Size Compression (Tilt)
 **Technique** : **Opacity** règle l'effet du tilt sur l'opacité du trait. **Gradation** monte
@@ -1518,6 +1819,9 @@ pour créer un effet d'adoucissement en ombrage sur un angle (imite le crayon ph
 **Bleed** règle le débordement des bords quand le stylet est incliné (réduit le détail fin).
 **Size** règle l'effet du tilt sur l'épaisseur du trait. **Size Compression** (bascule) empêche
 la texture interne de la brosse de grossir avec la taille du trait.
+**Usage** : pour une brosse graphite/fusain, monter Gradation + Bleed en tilt donne l'effet
+recherché d'estompe douce dès qu'on couche le stylet pour ombrer une grande surface.
+**Effet des réglages** : voir Technique ci-dessus pour chaque sous-réglage.
 
 #### Barrel roll (regroupement — Apple Pencil)
 **Technique** : Règle la réponse de la brosse (taille, opacité, bleed) à la rotation de
@@ -1531,6 +1835,10 @@ l'Apple Pencil Pro.
 **Pro Tip** : chaque réglage de barrel roll ci-dessus a sa propre bascule **Relative to
 stroke** — activée, la forme démarre toujours à la même position ; désactivée, on contrôle la
 rotation initiale avant de dessiner (prévisualisable via Hover).
+**Usage** : réservé aux artistes avec Apple Pencil Pro qui tournent activement le stylet en
+dessinant — technique avancée de calligraphie occidentale (plume large qui change d'épaisseur
+selon l'angle tenu).
+**Effet des réglages** : voir Technique ci-dessus pour chaque sous-réglage.
 
 #### Cursor Outline (regroupement)
 **Technique** : Change le contraste et la couleur du contour du curseur de brosse : **None**
@@ -1539,6 +1847,11 @@ teinte selon la couleur de fond survolée), **Active color** (affiche le curseur
 couleur active choisie).
 **Heads Up** : nécessite que « Brush outline style » soit réglé sur **Per Brush** dans Actions
 → Prefs → Advanced cursor, sinon ces réglages sont ignorés et ne s'affichent pas.
+**Usage** : **Contrast** est le choix le plus sûr universellement (toujours visible quel que
+soit le fond) ; **Active color** aide à prévisualiser la teinte réelle du prochain trait avant
+de le poser.
+**Effet des réglages** : change uniquement le retour visuel du curseur, aucun effet sur le
+trait produit.
 
 #### Hover (regroupement)
 **Technique** : Change l'opacité de l'aperçu de brosse visible à l'intérieur du contour du
@@ -1546,17 +1859,29 @@ curseur pendant le survol (hover). Le curseur **Estimated pressure** simule la q
 couleur contrôlée par pression affichée dans le contour pendant le survol : **Disabled** =
 aucun pigment affiché ; **Max** = 100 % affiché ; positions intermédiaires = pourcentage de
 couleur choisi.
+**Usage** : utile pour prévisualiser précisément l'effet d'une brosse fortement liée à la
+pression AVANT de poser le stylet — régler Estimated pressure à un niveau représentatif du
+geste prévu.
+**Effet des réglages** : purement un aperçu ; aucun effet sur le trait effectivement produit.
 **Images** : [17-brush-studio-settings.jpg](../photos/brushes/brush-studio-settings/17-brush-studio-settings.jpg)
 
 #### Hover fill (regroupement) — None / Shape / All
 **Technique** : Change la couleur et la texture de l'aperçu affiché dans le contour du curseur
 pendant le survol : **None** (contour seul, sans couleur ni texture), **Shape** (couleur unie à
 l'intérieur du contour), **All** (texture ET couleur de la brosse affichées dans le contour).
+**Usage** : **All** donne l'aperçu le plus fidèle avant de poser le trait (utile pour des
+brosses très texturées) ; **None** convient à un travail de précision où l'on veut juste voir
+le canevas sans occlusion.
+**Effet des réglages** : purement un aperçu ; aucun effet sur le trait effectivement produit.
 
 ### Attribute: Properties (Propriétés diverses)
 **Technique** : « Establish miscellaneous settings that establish how the brush looks in
 preview form in the Brush Library. This also sets how it behaves within the Procreate
 interface. »
+**Usage** : dernier attribut à régler, une fois le comportement du trait finalisé — Properties
+concerne l'ergonomie de la brosse dans l'interface (aperçu, bornes de taille/opacité) plutôt
+que le rendu du trait lui-même.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [18-brush-studio-settings.png](../photos/brushes/brush-studio-settings/18-brush-studio-settings.png)
 
 #### Brush Properties (regroupement) — Use Stamp Preview / Orient to Screen / Preview Size / Smudge Pull
@@ -1567,16 +1892,28 @@ dans son trait. Désactivé = orientation de la forme cohérente avec le canevas
 la rotation de l'appareil ; activé = orientation cohérente avec l'orientation **actuelle de
 l'écran**. **Preview Size** règle la taille du trait/tampon dans l'aperçu bibliothèque.
 **Smudge Pull** règle l'intensité d'estompe quand la brosse est utilisée comme outil Smudge.
+**Usage** : activer **Use Stamp Preview** pour une brosse dont l'intérêt est surtout sa
+silhouette (tampons décoratifs) plutôt que son comportement en trait continu — plus lisible en
+bibliothèque.
+**Effet des réglages** : voir Technique ci-dessus pour chaque sous-réglage ; Smudge Pull haut =
+estompe agressive quand la brosse est utilisée comme outil Smudge, bas = estompe subtile.
 
 #### Brush Behavior (regroupement) — Maximum/Minimum Size, Maximum/Minimum Opacity
 **Technique** : Fixe les bornes haute et basse des curseurs de taille et d'opacité de la barre
 latérale de Procreate pour cette brosse spécifiquement.
+**Usage** : utile pour une brosse destinée exclusivement au détail fin — fixer un Maximum Size
+bas empêche de la sélectionner accidentellement à une taille trop grande pour son usage prévu.
+**Effet des réglages** : resserre la plage utile des curseurs latéraux de taille/opacité pour
+CETTE brosse uniquement, sans affecter les autres brosses de la bibliothèque.
 
 ### Attribute: Materials (Matériaux 3D)
 **Technique** : « Use metallic and roughness to recreate real world materials and finishes
 from matte to shiny as a brush for 3D painting. » Une brosse Matériau combine 3 valeurs :
 **couleur** (fournie par la couleur active), **Metallic** et **Roughness** (réglés dans les
 paramètres 3D Materials du Brush Studio) — indépendants mais complémentaires.
+**Usage** : réservé à la 3D Painting — ignorer entièrement cet attribut pour une brosse 2D
+classique (il n'a aucun effet en dessin 2D standard).
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [19-brush-studio-settings.jpg](../photos/brushes/brush-studio-settings/19-brush-studio-settings.jpg)
 
 #### Metallic (regroupement)
@@ -1588,6 +1925,10 @@ grain textural ces traits portent.
 **Technique** : Règle le niveau d'aspect métallique, de 0 % (non-métallique) à 100 %
 (métallique). En pratique, la plupart des matériaux réels sont soit métalliques soit non — peu
 sont réellement « entre les deux ».
+**Usage** : pour un objet 3D réaliste (bijou, armure, carrosserie), pousser Amount vers 100 %
+plutôt qu'une valeur intermédiaire, conformément au constat officiel que le métal réel est
+rarement « à moitié métallique ».
+**Effet des réglages** : voir Technique ci-dessus.
 
 #### Metallic Source
 **Technique** : Agit comme le grain d'une brosse classique, ajoutant des qualités texturales à
@@ -1595,17 +1936,26 @@ la façon dont la brosse dépose son effet métallique. Toutes les sources Metal
 **niveaux de gris** : les zones blanches laissent apparaître l'effet métallique, les zones
 sombres/noires le bloquent. Tap **Edit** (paysage) ou le carré blanc (portrait) → ouvre le
 **Metallic Editor** (import + édition de textures tuilables, identique au Grain Editor).
+**Usage — CRÉER une texture métallique** : suivre le même chemin que pour le Grain Editor
+(voir Attribute: Grain) : photographier/choisir une texture en niveaux de gris à fort
+contraste, Import, Auto Repeat, Done.
+**Effet des réglages** : les zones blanches de la source deviennent les parties brillantes/
+métalliques du trait, les zones noires restent mates — c'est un masque, pas une couleur.
 
 #### Import / Auto Repeat / Return to Brush Studio / Source Library (Metallic — mêmes contrôles que Grain)
 **Technique** : Reprend à l'identique les contrôles du Grain Editor (Import a Photo / Import a
 File / Source Library / Paste ; Auto Repeat avec Grain Scale, Rotate, Border Overlap, Mask
 Hardness, Mirror Overlap, Pyramid Blending ; Cancel/Done ; astuce du double-tap à deux doigts
 pour inverser les tons de gris).
+**Usage** : voir la section Grain Editor plus haut pour le détail geste par geste — identique.
+**Effet des réglages** : voir Grain Editor.
 **Images** : [21-brush-studio-settings.png](../photos/brushes/brush-studio-settings/21-brush-studio-settings.png)
 
 #### Scale (Metallic)
 **Technique** : Une fois une Metallic Source choisie, règle la taille à laquelle elle apparaît
 dans le trait.
+**Effet des réglages** : bas = motif métallique fin et dense ; haut = motif large, reflets
+plus espacés et visibles individuellement.
 
 #### Roughness (regroupement)
 **Technique** : Définit à quel point les traits paraissent glacés (glossy) ou mats (matte), et
@@ -1614,6 +1964,10 @@ quel grain textural ils portent.
 
 #### Amount (Roughness)
 **Technique** : Règle le niveau de rugosité, de 0 % (Glossy, brillant) à 100 % (Matte, mat).
+**Usage** : combiner Metallic Amount haut + Roughness Amount bas donne un métal poli/chromé ;
+Metallic haut + Roughness haut donne un métal brossé ou vieilli.
+**Effet des réglages** : bas = surface qui réfléchit nettement la lumière (aspect verni/
+poli) ; haut = surface qui diffuse la lumière (aspect mat/dépoli).
 
 #### Roughness Source / Scale (Roughness)
 **Technique** : Même principe que Metallic Source (import en niveaux de gris, zones blanches
@@ -1621,16 +1975,25 @@ laissent passer l'effet de rugosité) ; le Roughness Editor fonctionne à l'iden
 Editor. **Scale** règle la taille d'apparition de la texture choisie dans le trait.
 **Pro Tip** : le Drawing Pad permet de tester la brosse Matériau, mais pour voir le plein
 effet, sélectionner un objet 3D depuis la Gallery et essayer la brosse avec la couleur voulue.
+**Usage** : suivre impérativement le Pro Tip officiel — juger une brosse Matériau dans le
+Drawing Pad 2D est trompeur, le rendu réel n'apparaît que sur un objet 3D éclairé.
+**Effet des réglages** : voir Amount (Roughness) ci-dessus pour la logique générale ; Scale
+suit la même logique que pour Metallic.
 
 ### Attribute: Preview (Aperçu de la brosse)
 **Technique** : « Change the way your brush preview looks in the Brushes interface. »
 L'aperçu est une démo de trait qui se déplace de gauche à droite, en **augmentant la pression**
 puis en la relâchant vers la fin — tout effet lié à la pression se démontre donc dans l'aperçu.
+**Usage** : à régler en tout dernier, une fois la brosse finalisée — c'est purement la vitrine
+de la brosse dans la liste Brushes, sans effet sur son comportement réel de dessin.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [23-brush-studio-settings.png](../photos/brushes/brush-studio-settings/23-brush-studio-settings.png)
 
 #### Preview Render
 **Technique** : Zone de rendu qui affiche l'aperçu de la brosse et se met à jour en direct
 selon les Preview Properties.
+**Effet des réglages** : reflète en direct les Preview Properties ci-dessous ; n'affecte pas
+le trait réel produit en dessinant.
 
 #### Preview Properties (regroupement) — Use stamp preview / Size / Pressure Minimum / Pressure Scale / Wet Mix / Tilt Angle
 **Technique** : **Use stamp preview** (bascule) affiche un tampon unique plutôt qu'un trait
@@ -1639,20 +2002,33 @@ augmente le plancher de pression affiché dans l'aperçu (au maximum, pression u
 long). **Pressure Scale** étend ou contracte la plage d'effets de pression démontrée. **Wet
 Mix** active/désactive les effets Wet Mix dans l'aperçu. **Tilt Angle** règle l'angle utilisé
 pour tout effet basé sur l'azimut ou le barrel roll (souvent utilisé par Shape → Input style).
+**Usage** : pour une brosse dont l'intérêt est surtout son tampon (texture, feuillage), activer
+**Use stamp preview** pour qu'elle se reconnaisse mieux dans une longue liste ; pour une brosse
+d'encrage, garder l'aperçu en trait pour juger son taper au premier coup d'œil.
+**Effet des réglages** : chaque réglage ajuste uniquement l'AFFICHAGE de l'aperçu en
+bibliothèque, jamais le comportement réel de la brosse en dessinant.
 
 ### Attribute: About this Brush (Signature et point de réinitialisation)
 **Technique** : « Sign your name and add your picture to your custom brushes, and create
 'reset points'. » Une brosse signée embarque ces informations dans son fichier `.brush` ;
 quiconque ouvre la brosse dans Procreate voit ce crédit dans « About this Brush ».
+**Usage** : à remplir avant de PARTAGER une brosse personnalisée (voir Brush Libraries §
+Share a Brush or Brush Set, et la page Import and Share) — c'est ce qui permet au destinataire
+de savoir qui l'a créée.
+**Effet des réglages** : voir chaque sous-réglage ci-dessous.
 **Images** : [24-brush-studio-settings.jpg](../photos/brushes/brush-studio-settings/24-brush-studio-settings.jpg)
 
 #### Brush Title
 **Technique** : Depuis Procreate 5.4, le titre d'une brosse **ne se modifie plus** depuis le
 Brush Studio — tap-maintenu sur la brosse dans le menu Brushes puis **Rename** à la place.
+**Usage** : renommer AVANT d'entrer dans le Brush Studio si besoin (voir Brush Libraries §
+Rename a Brush or Brush Set) — le champ ici est purement informatif, pas éditable.
 
 #### Author Picture
 **Technique** : Tap pour importer une image (ouvre l'app Photos) à joindre à la brosse ; cette
 image devient visible par quiconque reçoit la brosse.
+**Usage** : ajouter un logo ou une photo reconnaissable si la brosse est destinée à être
+partagée/vendue, pour se faire identifier facilement.
 
 #### Made by Name
 **Technique** : Tap le mot grisé « Name » pour faire apparaître le clavier et saisir son nom.
@@ -1663,10 +2039,17 @@ image devient visible par quiconque reçoit la brosse.
 #### Signature
 **Technique** : Signer de son nom sur la ligne pointillée, au doigt ou à l'Apple Pencil. Icône
 **(x)** pour effacer et recommencer.
+**Usage** : signer directement à l'Apple Pencil donne un rendu plus personnel/manuscrit qu'au
+doigt, pour une brosse destinée au partage public.
 
 #### Create New Reset Point
 **Technique** : Sauvegarde un point de retour sur la brosse actuelle avant de continuer à
 expérimenter — un seul point de reset actif à la fois, par brosse.
+**Usage** : à poser systématiquement dès qu'une brosse atteint un état satisfaisant, AVANT de
+continuer à expérimenter — c'est le filet de sécurité qui permet ensuite d'utiliser Reset
+Brush sans crainte.
+**Effet des réglages** : capture l'état COMPLET des 14 attributs à cet instant ; un seul point
+actif à la fois (poser un nouveau point remplace l'ancien).
 
 #### Reset brush
 **Technique** : Supprime tous les changements et renvoie la brosse à l'état de son dernier
@@ -1674,6 +2057,10 @@ Reset Point ; si aucun point n'a été défini, renvoie à l'état par défaut d
 la brosse.
 **Pro Tip** : dupliquer une brosse avant de créer plusieurs variantes, pour que chacune ait son
 propre point de réinitialisation indépendant.
+**Usage** : voir aussi Brush Libraries § Reset a Brush pour le chemin d'accès complet depuis
+la liste des brosses.
+**Effet des réglages** : action globale et irréversible une fois confirmée — remet TOUS les
+attributs à l'état du dernier Reset Point (ou de création), sans granularité par attribut.
 
 ---
 
@@ -1684,6 +2071,10 @@ propre point de réinitialisation indépendant.
 Procreate brushes. This transformative feature uses each brush's editable shape and grain to
 create a unique new brush. » Sélectionner, combiner, éditer, mélanger et découpler des Dual
 Brush.
+**Usage** : technique avancée pour un artiste qui a déjà deux brosses satisfaisantes
+séparément (ex. une texture de grain intéressante + une forme intéressante) et veut les
+combiner sans repartir de zéro dans Brush Studio.
+**Effet des réglages** : non applicable à ce niveau — vue d'ensemble du chapitre.
 **Images** : aucune capture propre (couvert par la section Create ci-dessous).
 
 ### Create (combiner deux brosses)
@@ -1700,6 +2091,13 @@ des Dual Brush.
 **Visuel** : couleur de sélection différenciée (bleu vif = Primary, bleu foncé = Secondary) ;
 libellé « Combine » apparaissant dynamiquement en haut à droite dès que 2 brosses du même set
 sont sélectionnées.
+**Usage — CRÉER une Dual Brush (chemin complet)** : (1) si nécessaire, dupliquer les 2 brosses
+dans le MÊME set (contrainte du système) ; (2) tap la première → Primary (bleu vif) ; (3)
+swipe/tap la seconde → Secondary (bleu foncé) ; (4) tap **Combine** en haut à droite ; (5)
+renommer la nouvelle Dual Brush si besoin. Piège fréquent : essayer de combiner deux brosses
+de sets différents échoue — toujours vérifier qu'elles sont dans le même set d'abord.
+**Effet des réglages** : la nouvelle brosse hérite du comportement combiné des deux (forme de
+l'une + grain de l'autre par exemple), réglable ensuite indépendamment via Edit.
 **Images** : [01-dual-brush.jpg](../photos/brushes/dual-brush/01-dual-brush.jpg)
 
 ### Edit (éditer les composantes d'une Dual Brush)
@@ -1709,6 +2107,11 @@ aperçu montre les deux brosses composantes. On peut éditer les réglages de ch
 toute modification ne s'applique qu'à la brosse sélectionnée.
 **Visuel** : double aperçu en haut à gauche du Brush Studio, ligne bleue indiquant la brosse
 active dans la paire.
+**Usage** : vérifier systématiquement QUELLE brosse de la paire est sélectionnée (ligne bleue)
+avant de modifier un réglage — un piège classique est de croire régler la Primary alors que la
+Secondary est encore sélectionnée depuis la dernière session.
+**Effet des réglages** : chaque brosse composante garde ses 14 attributs Brush Studio propres
+et indépendants ; seul le Combine Mode (ci-dessous) régit leur interaction.
 **Images** : [02-dual-brush.jpg](../photos/brushes/dual-brush/02-dual-brush.jpg)
 
 ### Combine Mode (mode de fusion des deux brosses)
@@ -1720,6 +2123,11 @@ modes de combinaison ; tap un mode pour voir le résultat se mettre à jour en d
 Drawing Pad (renvoi vers la section Blend Modes pour le détail de chaque mode).
 **Pro Tip** : pour retrouver le comportement du mode « Normal » d'une ancienne version, activer
 la bascule correspondante en bas de l'onglet Rendering du Brush Studio.
+**Usage** : tester plusieurs Combine Modes dans le Drawing Pad avant de valider — le résultat
+visuel varie énormément d'un mode à l'autre pour la même paire de brosses.
+**Effet des réglages** : chaque mode change la façon dont grain/couleur/opacité des deux
+brosses se superposent (mêmes familles de comportement que les Blend Modes de calques, voir
+la page Layers § Blend Modes pour le détail par mode).
 **Images** : [04-dual-brush.jpg](../photos/brushes/dual-brush/04-dual-brush.jpg)
 
 ### Uncombine (découpler une Dual Brush)
@@ -1727,6 +2135,10 @@ la bascule correspondante en bas de l'onglet Rendering du Brush Studio.
 Brush → Brush Studio → tap l'un des deux aperçus pour étendre le panneau → tap l'aperçu de la
 **Secondary Brush** → tap **Uncombine**. La Dual Brush se sépare alors en ses deux brosses
 d'origine, redevenues indépendantes.
+**Usage** : utile si une combinaison ne donne pas satisfaction et qu'on veut récupérer les
+deux brosses d'origine intactes plutôt que de les recréer depuis zéro.
+**Effet des réglages** : action réversible dans le sens où les deux brosses d'origine
+réapparaissent avec leurs réglages propres inchangés ; la Dual Brush elle-même disparaît.
 **Images** : [06-dual-brush.jpg](../photos/brushes/dual-brush/06-dual-brush.jpg)
 
 ---
@@ -1737,6 +2149,9 @@ d'origine, redevenues indépendantes.
 **Technique** : « Import Procreate (.brush, .brushset and .brushlibrary) Adobe® Photoshop®
 (.abr) brushes into Procreate. » Deux méthodes d'import possibles : import in-app, ou
 association de fichier.
+**Usage** : Procreate accepte aussi les brosses **Adobe® Photoshop® (.abr)**, un pont pratique
+pour un artiste qui possède déjà une collection de brosses Photoshop et migre vers Procreate.
+**Effet des réglages** : non applicable — vue d'ensemble du chapitre.
 **Images** : [01-brushes-share.jpg](../photos/brushes/brushes-share/01-brushes-share.jpg)
 
 ### In-app Import
@@ -1746,16 +2161,30 @@ brosses → **Import from Files** → naviguer jusqu'au fichier `.brush`, `.brus
 spécialement, nommé **Imported**, en tête de la bibliothèque courante. Un `.brushset` importé
 apparaît en tête de la bibliothèque courante. Un `.brushlibrary` importé apparaît en tête de
 la vue d'ensemble des bibliothèques.
+**Usage — IMPORTER via le bouton (méthode la plus fiable)** : ouvrir Brushes → bouton
+contextuel en haut à droite → **Import from Files** → naviguer et sélectionner → l'élément
+importé se range automatiquement selon son type (voir Technique). C'est la méthode à
+privilégier quand le fichier est déjà rangé dans l'app Files.
+**Effet des réglages** : non applicable — action de gestion de fichiers, préserve tous les
+réglages Brush Studio d'origine.
 **Images** : aucune capture propre (couvert par 01).
 
 ### File Association
 **Technique** : Ouvrir un fichier `.brush`, `.brushset`, `.brushlibrary` ou `.abr` reçu en
 ligne ou par email déclenche automatiquement une invite d'import dans Procreate (mêmes règles
 de placement que ci-dessus selon le type de fichier).
+**Usage — IMPORTER depuis un lien/email** : taper directement sur la pièce jointe ou le lien
+reçu → Procreate propose automatiquement l'import sans avoir à passer par l'app Files
+manuellement. Pratique quand la brosse arrive par un canal externe (message, forum, réseau
+social).
+**Effet des réglages** : non applicable.
 **Images** : aucune capture propre.
 
 ### Drag and Drop Brushes (vue d'ensemble)
 **Technique** : « Share or import brushes in and out of Procreate using drag and drop. »
+**Usage** : méthode la plus rapide en usage multitâche iPad (Split View/Slide Over) — glisser
+directement entre Procreate et une autre app ouverte à côté, sans passer par un menu.
+**Effet des réglages** : non applicable.
 **Images** : [03-brushes-share.jpg](../photos/brushes/brushes-share/03-brushes-share.jpg)
 
 ### Export Brushes
@@ -1763,6 +2192,13 @@ de placement que ci-dessus selon le type de fichier).
 quelle application compatible. Pour exporter **plusieurs** brosses simultanément : ramasser
 une première brosse, puis tap d'autres brosses avec l'autre main pour les ajouter à la
 sélection, puis glisser-déposer le tout d'un coup.
+**Usage — PARTAGER/EXPORTER une brosse par glisser-déposer (chemin complet)** : (1) ouvrir
+l'app destination à côté de Procreate en Split View ; (2) tap-maintenir la brosse dans
+Brushes jusqu'à ce qu'elle se soulève ; (3) glisser vers l'app destination et relâcher ; pour
+plusieurs brosses, ajouter les autres au groupe avec un second doigt avant de glisser. Une
+alternative sans multitâche : swipe gauche sur la brosse → **Share** (voir Brush Libraries §
+Share a Brush or Brush Set) qui ouvre l'interface de partage iOS classique.
+**Effet des réglages** : non applicable — préserve tous les réglages de la brosse exportée.
 **Images** : aucune capture propre (couvert par 03).
 
 ### Import Brushes (drag & drop entrant)
@@ -1772,6 +2208,11 @@ l'importer. Import multiple possible de la même façon (ramasser un fichier, ta
 fichiers pour les ajouter, puis glisser-déposer le groupe).
 **Heads Up** : renvoi vers la section Brush Libraries pour l'organisation et la gestion des
 brosses, sets et bibliothèques importés.
+**Usage** : la méthode la plus rapide pour importer plusieurs fichiers de brosses à la fois
+depuis Files — ramasser le premier, taper les autres avec un second doigt pour les regrouper,
+puis un seul glisser-déposer pour tout importer d'un coup.
+**Effet des réglages** : non applicable — le fichier importé conserve tous ses réglages
+d'origine.
 **Images** : aucune capture propre.
 
 ---

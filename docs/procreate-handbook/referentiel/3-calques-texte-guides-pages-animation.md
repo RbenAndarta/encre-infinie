@@ -1403,6 +1403,11 @@ Résumé : « Add Text, and access all the typography tools you need in one vers
 Texte (bounding box) se déplace et se redimensionne ; conversion possible en graphisme raster
 pour l'ajouter définitivement à l'œuvre.
 **Visuel** : (description générale, pas de capture propre)
+**Usage** : principe à garder en tête pour tout usage du Texte — rester en vectoriel tant que
+la mise en forme n'est pas finalisée (retouches faciles et sans perte), puis rasteriser
+seulement à la toute fin si un effet pixel (Adjustment, déformation) est nécessaire.
+**Effet des réglages** : pas un réglage en soi — un principe d'organisation du workflow Texte,
+détaillé entrée par entrée ci-dessous.
 **Images** : docs/procreate-handbook/photos/text/text-interface/01-text-interface.png
 
 ### Add Text
@@ -1411,6 +1416,12 @@ pour l'ajouter définitivement à l'œuvre.
 de Procreate : Helvetica Neue.
 **Visuel** : bounding box centrée à l'ajout, texte placeholder « Text » déjà en surbrillance
 pour saisie immédiate.
+**Usage** : pour un rendu cohérent, choisir la couleur active AVANT de taper Add Text, car le
+texte hérite directement de la couleur sélectionnée au moment de sa création (modifiable
+ensuite, mais autant l'anticiper).
+**Effet des réglages** : pas de paramètre à ce stade ; un nouveau calque de Texte apparaît
+systématiquement avec le même contenu placeholder et la même police par défaut, prêt à être
+retapé immédiatement.
 **Images** : docs/procreate-handbook/photos/actions/actions-interface/02-actions-interface.png
 
 ### Edit Text
@@ -1421,6 +1432,11 @@ Entry Companion (aligner, sélectionner, couper/copier/coller, choisir le style 
 Tap sur le nom de la police dans le Text Entry Companion (ou sur « Edit Style »/« Aa » en haut
 à droite du clavier) = ouvre l'Edit Style Panel (page dédiée).
 **Visuel** : Text Entry Companion = barre contextuelle compacte au-dessus du texte sélectionné.
+**Usage** : flux typique — taper directement pour remplacer le placeholder, double-tap pour
+revenir éditer plus tard, puis tap sur le nom de police dès que la mise en forme (taille,
+espacement) doit être affinée au-delà de la simple saisie.
+**Effet des réglages** : la boîte s'agrandit automatiquement selon le contenu tapé — aucun
+réglage manuel de taille de boîte n'est nécessaire pendant la simple saisie de texte.
 **Images** : docs/procreate-handbook/photos/text/text-interface/03-text-interface.png
 
 ### Move Text
@@ -1428,6 +1444,11 @@ Tap sur le nom de la police dans le Text Entry Companion (ou sur « Edit Style �
 que le Texte reste en mode vectoriel (voir ci-dessous), il peut déborder hors du bord du
 canevas sans être rogné.
 **Visuel** : bounding box mobile par drag standard.
+**Usage** : profiter du fait que le texte vectoriel peut déborder du canevas pour composer une
+mise en page (ex. positionner un titre à cheval sur le bord) sans craindre un rognage
+prématuré — le rognage effectif n'intervient qu'à l'export ou après rasterisation.
+**Effet des réglages** : déplacement libre en continu, aucune grille d'accroche documentée
+spécifique au Texte (voir Drawing Guides pour un alignement assisté si besoin).
 **Images** : docs/procreate-handbook/photos/text/text-interface/04-text-interface.png
 
 ### Resize Text Box
@@ -1436,6 +1457,12 @@ l'élargir/la rétrécir. Redimensionner la boîte ne change QUE la forme du con
 taille ou la forme du texte lui-même. Cas limite : si la boîte devient plus étroite que le
 texte qu'elle contient, le texte se répartit automatiquement sur plusieurs lignes.
 **Visuel** : nodes bleus aux extrémités latérales de la bounding box.
+**Usage** : à utiliser pour forcer un retour à la ligne à un endroit précis (rétrécir la boîte
+jusqu'à ce que le texte se répartisse comme voulu) plutôt que de compter sur des retours à la
+ligne manuels qui se comporteraient mal si le texte est retapé.
+**Effet des réglages** : seule la largeur/hauteur du conteneur change ; pour changer la
+TAILLE du texte lui-même, utiliser le slider Size du panneau Edit Style (page dédiée), pas ce
+geste de redimensionnement de boîte.
 **Images** : docs/procreate-handbook/photos/text/text-interface/05-text-interface.png
 
 ### Vector Text vs Raster Text
@@ -1453,6 +1480,13 @@ Dans le panneau Layers, un calque de Texte vectoriel affiche un « A » dans sa 
 nom du calque se met à jour automatiquement pour refléter le contenu du Texte (ce nommage
 automatique peut être surchargé via Layer Options > Rename).
 **Visuel** : lettre « A » visible dans la vignette du calque tant que le Texte reste vectoriel.
+**Usage** : garder le texte vectoriel le plus longtemps possible pendant la mise en page
+(toutes les retouches de contenu/police restent gratuites), et ne rasteriser qu'au moment où
+un besoin précis d'outil pixel apparaît (ex. vouloir peindre une texture par-dessus, ou
+appliquer un flou).
+**Effet des réglages** : le choix vectoriel/raster n'est pas un slider mais un état
+irréversible (hors Undo) déclenché par Rasterize — vérifier la vignette « A » du calque avant
+toute action pour savoir dans quel état on se trouve.
 **Images** : docs/procreate-handbook/photos/text/text-interface/06-text-interface.png
 
 ### Rasterize (Texte)
@@ -1460,6 +1494,11 @@ automatique peut être surchargé via Layer Options > Rename).
 Rasterize convertit définitivement le Texte vectoriel en pixels.
 **Visuel** : action irréversible depuis Layer Options (pas de retour à l'état vectoriel après
 rasterisation, hors Undo immédiat).
+**Usage** : dernière étape avant d'appliquer un effet pixel sur du texte (ex. Liquify pour
+déformer les lettres, ou un Adjustment de texture) ; à faire seulement quand toute retouche de
+contenu/police est terminée, puisque le retour arrière n'est possible que par Undo immédiat.
+**Effet des réglages** : conversion totale et définitive ; le calque perd la lettre « A » dans
+sa vignette et devient un calque pixel standard, éligible à tous les outils Procreate.
 **Images** : (aucune image dédiée à cette étape précise)
 
 ---
@@ -1475,6 +1514,12 @@ tap sur le nom de la police pour ouvrir l'Edit Style Panel. Se ferme en tapant e
 texte ou en commençant à éditer un autre calque. Réouverture possible à tout moment par le
 même chemin. Le panneau contrôle 4 groupes : Font, Style, Design, Attributes.
 **Visuel** : panneau overlay avec 4 sections empilées.
+**Usage** : parcours logique du panneau pour un artiste — choisir d'abord Font, puis Style
+(variantes de cette police), puis affiner Design (espacements) et enfin Attributes
+(alignement, effets). Se referme automatiquement dès qu'on quitte le contexte du texte, donc
+pas besoin de le fermer explicitement pour continuer à travailler ailleurs.
+**Effet des réglages** : pas un réglage en soi — porte d'entrée vers les 4 groupes détaillés
+ci-dessous.
 **Images** : docs/procreate-handbook/photos/text/text-edit/01-text-edit.png
 
 ### Font (liste)
@@ -1482,6 +1527,10 @@ même chemin. Le panneau contrôle 4 groupes : Font, Style, Design, Attributes.
 elle-même d'aperçu visuel (le nom de la police est rendu dans cette police). Tap sur une
 police = l'applique immédiatement au Texte sélectionné.
 **Visuel** : liste scrollable, chaque ligne typographiée dans sa propre police.
+**Usage** : sélectionner d'abord le texte concerné (ou une portion) avant de taper une police
+dans la liste, pour n'appliquer le changement qu'à la sélection plutôt qu'à tout le bloc.
+**Effet des réglages** : chaque tap remplace immédiatement la police du texte sélectionné,
+aperçu direct sur le canevas — pas de prévisualisation séparée, l'application est instantanée.
 **Images** : docs/procreate-handbook/photos/text/text-edit/01-text-edit.png
 
 ### Style (variantes)
@@ -1489,6 +1538,12 @@ police = l'applique immédiatement au Texte sélectionné.
 et parfois ultralight/thin/black...). Tap sur une police dans la liste Font affiche ses
 variantes disponibles dans la section Style ; tap sur une variante l'applique.
 **Visuel** : sous-section liée dynamiquement au choix de police.
+**Usage** : pour une hiérarchie typographique (titre en Bold, corps en Regular) sans changer
+de famille de police — rester sur la même Font et varier seulement le Style entre les
+différents blocs de texte de l'œuvre.
+**Effet des réglages** : le nombre de variantes disponibles dépend entièrement de la police
+choisie — certaines n'offrent que Regular, d'autres une gamme complète ; à vérifier avant de
+compter sur un style précis.
 **Images** : (aucune image dédiée à cette sous-section)
 
 ### Design — Size / Kerning / Tracking / Leading / Baseline / Opacity
@@ -1502,12 +1557,26 @@ variantes disponibles dans la section Style ; tap sur une variante l'applique.
 - **Baseline** : position de la ligne invisible sur laquelle repose le texte dans sa boîte.
 - **Opacity** : transparence du texte.
 **Visuel** : 6 sliders empilés dans la section Design.
+**Usage** : Kerning s'ajuste paire de lettres par paire de lettres (placer le curseur entre
+deux lettres précises avant de glisser le slider), alors que Tracking s'applique en une fois
+à tout un mot ou bloc sélectionné — bien choisir la bonne granularité de sélection avant de
+toucher au bon slider.
+**Effet des réglages** : Size grossit/rétrécit tout le texte proportionnellement ; Kerning et
+Tracking resserrent ou espacent les lettres (Kerning localement, Tracking globalement) ;
+Leading espace les lignes entre elles (utile pour la lisibilité d'un paragraphe) ; Baseline
+décale le texte verticalement dans sa boîte sans changer sa taille ; Opacity rend le texte
+progressivement transparent, de 100 % (plein) à 0 % (invisible).
 **Images** : docs/procreate-handbook/photos/text/text-edit/03-text-edit.png
 
 ### Attributes — Alignment
 **Technique** : 4 boutons du haut de la section Attributes règlent l'alignement de paragraphe :
 gauche, centré, droite, justifié.
 **Visuel** : rangée de 4 icônes d'alignement.
+**Usage** : choisir l'alignement AVANT de peaufiner Kerning/Tracking, car changer
+l'alignement après coup peut redistribuer visuellement l'espacement déjà ajusté par bloc.
+**Effet des réglages** : détermine comment les lignes multiples d'un même bloc de texte se
+positionnent les unes par rapport aux autres (gauche = aligné à gauche, justifié = étiré pour
+remplir toute la largeur de la boîte sur chaque ligne sauf la dernière).
 **Images** : docs/procreate-handbook/photos/text/text-edit/03-text-edit.png
 
 ### Attributes — Underline / Outline / Orientation
@@ -1516,6 +1585,12 @@ gauche, centré, droite, justifié.
 - **Outline** : convertit une police pleine en version contourée (outline seul).
 - **Orientation** : bascule le texte entre orientation horizontale et verticale.
 **Visuel** : 3 boutons/toggles au centre de la section Attributes.
+**Usage** : les 3 toggles se combinent librement — par exemple Outline + Orientation
+verticale pour un titre de bande dessinée japonaise stylisé, sans avoir à créer plusieurs
+calques de texte séparés.
+**Effet des réglages** : chaque toggle est binaire et indépendant des deux autres ; Outline
+remplace le remplissage plein par un simple contour (utile pour superposer du texte sur une
+image chargée sans l'écraser visuellement).
 **Images** : docs/procreate-handbook/photos/text/text-edit/03-text-edit.png
 
 ### Attributes — Capitalization
@@ -1523,12 +1598,22 @@ gauche, centré, droite, justifié.
 indépendamment de la casse d'origine saisie. Désactiver le toggle restaure la casse
 d'origine.
 **Visuel** : toggle isolé en bas de la section Attributes.
+**Usage** : pratique pour tester un rendu en capitales sans retaper le texte — activer pour
+voir l'effet, désactiver pour revenir instantanément à la saisie d'origine si le rendu ne
+convient pas.
+**Effet des réglages** : bascule non destructive — le contenu réellement saisi n'est jamais
+modifié, seul l'AFFICHAGE bascule en capitales ; désactiver révèle la casse exacte telle que
+tapée à l'origine.
 **Images** : docs/procreate-handbook/photos/text/text-edit/03-text-edit.png
 
 ### Done / Cancel (Edit Style)
 **Technique** : tap Done applique tous les changements effectués dans le panneau ; tap
 Cancel annule l'ensemble des changements de la session d'édition.
 **Visuel** : deux boutons en pied ou en tête du panneau Edit Style.
+**Usage** : Cancel est le filet de sécurité pour annuler toute une session d'essais de mise
+en forme d'un coup, sans avoir à défaire chaque réglage un par un.
+**Effet des réglages** : Done committe l'état actuel de TOUS les sliders/toggles du panneau
+en une fois ; Cancel revient à l'état du texte tel qu'il était avant l'ouverture du panneau.
 **Images** : (aucune image dédiée)
 
 ---
@@ -1548,6 +1633,11 @@ Alkatra (hindi), Poppins (hindi + latin), Teko (hindi), Kazuki Reiwa (japonais),
 (chinois simplifié), Yusei Magic (japonais), Zen Antique (japonais), Daruma Drop One
 (hiragana + katakana uniquement), Pridi (thaï).
 **Visuel** : liste simple, chaque entrée dans son propre rendu typographique (Font list).
+**Usage** : bon point de départ quand aucune police personnalisée n'est encore importée ; la
+licence open-source permet de les utiliser même dans une œuvre destinée à la vente, sans
+démarche supplémentaire.
+**Effet des réglages** : pas de réglage — simple catalogue disponible immédiatement, sans
+import ni configuration.
 **Images** : docs/procreate-handbook/photos/text/text-fonts/01-text-fonts.png
 
 ### iOS System Fonts
@@ -1556,6 +1646,11 @@ centaine par défaut, allant du ludique au professionnel (cursive, capitales, ma
 bâton). Le nombre exact varie selon la version d'iOS de l'appareil.
 **Visuel** : intégrées à la même Font list que les polices Procreate, sans distinction
 visuelle de catégorie documentée.
+**Usage** : à explorer avant d'importer une police tierce — l'éventail iOS est large et peut
+déjà couvrir le besoin (ex. une police manuscrite pour un effet informel) sans sortir de
+l'app.
+**Effet des réglages** : disponibilité variable selon la version d'iOS de l'appareil — une
+police vue sur un iPad peut être absente sur un autre avec un iOS plus ancien.
 **Images** : (aucune image dédiée)
 
 ### Browse Fonts
@@ -1563,6 +1658,11 @@ visuelle de catégorie documentée.
 par ordre alphabétique) ; chaque nom de police est rendu dans sa propre police pour aperçu
 immédiat. Tap sur une police l'applique au Texte sélectionné.
 **Visuel** : liste alphabétique scrollable.
+**Usage** : comme chaque entrée s'affiche déjà dans sa propre police, il n'est pas nécessaire
+d'appliquer une police pour la « tester » — un simple défilement visuel suffit à comparer
+plusieurs options avant de taper la bonne.
+**Effet des réglages** : classement alphabétique fixe, pas de tri par catégorie ni de
+favoris documentés.
 **Images** : docs/procreate-handbook/photos/text/text-fonts/01-text-fonts.png
 
 ### Import Fonts (vue d'ensemble)
@@ -1570,6 +1670,12 @@ immédiat. Tap sur une police l'applique au Texte sélectionné.
 drag-and-drop, ou en import en lot. Formats supportés : TTC, TTF, OTF. Cas limite documenté :
 une police téléchargée en ZIP doit être décompressée avant import.
 **Visuel** : (vue d'ensemble textuelle, détails par méthode ci-dessous)
+**Usage** : choisir la méthode d'import selon le contexte : Files/Drag-and-drop si la police
+est déjà sur l'iPad, AirDrop si elle vient d'un Mac à proximité, import direct depuis Edit
+Style si on est déjà en train d'éditer du texte.
+**Effet des réglages** : les 3 formats supportés (TTC, TTF, OTF) couvrent la quasi-totalité
+des polices du marché ; un format non supporté ou un ZIP non décompressé fera simplement
+échouer l'import sans autre effet.
 **Images** : (aucune image dédiée à cette sous-section globale)
 
 ### Import Fonts — Edit Text interface
@@ -1577,6 +1683,10 @@ une police téléchargée en ZIP doit être décompressée avant import.
 navigation dans l'app Files jusqu'au dossier contenant la police, tap pour l'importer ; elle
 apparaît alors dans la Fonts list de Procreate.
 **Visuel** : bouton « Import Font » dans le panneau Edit Style.
+**Usage** : méthode la plus directe quand on est déjà en train d'écrire du texte et qu'on se
+rend compte qu'il manque une police précise — pas besoin de sortir du contexte d'édition.
+**Effet des réglages** : une fois importée, la police reste disponible pour toutes les
+œuvres futures, pas seulement celle en cours d'édition.
 **Images** : (aucune image dédiée à cette méthode précise)
 
 ### Import Fonts — Drag and Drop
@@ -1584,6 +1694,10 @@ apparaît alors dans la Fonts list de Procreate.
 polices, glisser-déposer la police choisie depuis Files vers Procreate ; elle apparaît dans
 la Fonts list.
 **Visuel** : geste de drag-and-drop inter-apps en Split View.
+**Usage** : pratique pour importer plusieurs polices d'un coup en les sélectionnant toutes
+dans Files avant de les glisser ensemble vers Procreate.
+**Effet des réglages** : import immédiat et silencieux, sans confirmation modale documentée ;
+la police apparaît directement dans la Fonts list une fois le drop effectué.
 **Images** : (aucune image dédiée)
 
 ### Import Fonts — Files App
@@ -1593,6 +1707,11 @@ Procreate stocke toutes les polices importées) ; déposer la police dedans pour
 Suppression : retirer la police de ce même dossier.
 **Visuel** : geste multi-doigts (un doigt maintient la police, l'autre navigue dans
 l'arborescence Files).
+**Usage** : méthode de référence pour GÉRER une bibliothèque de polices déjà importées (voir,
+organiser, supprimer) — c'est le seul endroit documenté où l'on peut retirer une police
+précédemment installée.
+**Effet des réglages** : le dossier Procreate > Fonts fait office de source de vérité ;
+ajouter un fichier dedans l'installe, le retirer le désinstalle.
 **Images** : (aucune image dédiée)
 
 ### Import Fonts — AirDrop
@@ -1602,6 +1721,11 @@ Share > AirDrop, choisir l'iPad dans la liste. Un popup apparaît sur l'iPad pou
 l'app d'ouverture — sélectionner Procreate. La police apparaît immédiatement dans la section
 Font de l'interface Edit Text.
 **Visuel** : popup système « Open with... » côté iPad.
+**Usage** : le plus rapide quand on travaille avec un Mac à proximité — sélectionner
+plusieurs fichiers de police d'un coup dans le Finder pour un import en lot via un seul
+AirDrop.
+**Effet des réglages** : import immédiat dès la sélection de Procreate dans le popup « Open
+with... », sans étape intermédiaire de confirmation.
 **Images** : docs/procreate-handbook/photos/text/text-fonts/03-text-fonts.jpg
 
 ### Using Alternative Font Characters
@@ -1612,6 +1736,12 @@ puis le coller dans le champ de texte de Procreate. Sur Mac, l'app native Font B
 aussi d'accéder et copier les caractères alternatifs. Avertissement officiel : installer un
 logiciel tiers se fait aux risques de l'utilisateur, prudence recommandée.
 **Visuel** : (pas de capture, procédure hors app Procreate)
+**Usage** : pour des polices avec ligatures ou glyphes alternatifs décoratifs (ex. typographie
+calligraphique), utiliser Font Book sur Mac (ou une app tierce équivalente sur iPad) pour
+localiser et copier le caractère exact, puis le coller dans le champ de texte Procreate — il
+n'existe pas de sélecteur de glyphes intégré à Procreate lui-même.
+**Effet des réglages** : n'est pas un réglage Procreate — un contournement via le
+presse-papiers du système, dont la fiabilité dépend entièrement de l'app tierce utilisée.
 **Images** : (aucune image dédiée)
 
 ---
@@ -1637,6 +1767,12 @@ tap Canvas, puis bascule le switch Drawing Guide. Activation possible aussi depu
 Layers : tap simple sur le calque Primary pour ouvrir Layer Options, puis tap Drawing Assist.
 Répéter le même geste pour désactiver.
 **Visuel** : toggle switch dans Actions > Canvas.
+**Usage** : à activer avant de commencer un dessin technique (architecture, BD, motif
+symétrique) plutôt qu'en cours de route — l'accroche du premier trait donne le ton de toute
+la construction qui suit.
+**Effet des réglages** : bascule binaire ; l'activation seule ne fait qu'AFFICHER le guide, il
+faut ensuite activer Drawing Assist séparément (Assisted Drawing Toggle, voir plus bas) pour
+que les traits s'y accrochent réellement.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/01-guide-create.jpg
 
 ### Default Settings (Drawing Guide)
@@ -1644,6 +1780,11 @@ Répéter le même geste pour désactiver.
 défaut sur le mode 2D Grid. Si un Drawing Guide a déjà été utilisé sur ce canevas, Procreate
 se souvient des réglages précédents et les réapplique par défaut.
 **Visuel** : (comportement système, pas de capture dédiée)
+**Usage** : à savoir pour ne pas être surpris — rouvrir un guide déjà configuré restaure
+exactement les réglages précédents (couleur, opacité, mode), pas besoin de tout reconfigurer
+à chaque session.
+**Effet des réglages** : la mémorisation est par CANEVAS, pas globale à l'app — un autre
+document démarrera toujours avec un 2D Grid par défaut.
 **Images** : (aucune image dédiée)
 
 ### Drawing Guides Screen (accès)
@@ -1652,41 +1793,71 @@ zoome automatiquement pour afficher l'œuvre entière (pour visualiser l'effet c
 guide choisi). Les guides servent de repères visuels seuls, ou peuvent être combinés à
 Drawing Assist pour aligner automatiquement les traits dans la direction des lignes du guide.
 **Visuel** : plein écran dédié, zoom automatique sur le cadre complet du canevas.
+**Usage** : le zoom automatique sur l'œuvre entière permet de juger l'effet global du guide
+avant de valider — utile pour un guide Perspective ou Symmetry dont l'effet ne se voit
+vraiment qu'à l'échelle de tout le canevas.
+**Effet des réglages** : pas un réglage — point d'entrée vers les 8 contrôles ci-dessous.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/01-guide-create.jpg
 
 ### Drawing Guides Interface — Cancel
 **Technique** : bouton Cancel = annule les modifications en cours et retourne au canevas sans
 appliquer les changements.
 **Visuel** : bouton dans la barre d'outils de l'écran Drawing Guides.
+**Usage** : filet de sécurité pour explorer librement plusieurs réglages de guide sans crainte
+de devoir défaire un mauvais choix manuellement.
+**Effet des réglages** : restaure l'état du guide tel qu'il était avant l'ouverture de cet
+écran, en ignorant tout ajustement fait pendant la session.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Drawing Guides Interface — Done
 **Technique** : bouton Done = valide les modifications en cours et retourne au canevas avec
 le guide appliqué.
 **Visuel** : bouton dans la barre d'outils de l'écran Drawing Guides.
+**Usage** : dernier geste avant de commencer à dessiner avec le guide fraîchement configuré.
+**Effet des réglages** : committe simultanément TOUS les réglages ajustés dans cet écran
+(couleur, opacité, épaisseur, taille, mode, assistance).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Drawing Guides Interface — Color
 **Technique** : réglage de la couleur des lignes du guide, via une barre de teinte.
 **Visuel** : barre de teinte (hue bar) en haut de l'écran Drawing Guides.
+**Usage** : choisir une couleur qui contraste avec la palette de l'œuvre (ex. guide bleu vif
+sur un dessin aux tons chauds) pour que les lignes restent lisibles sans se confondre avec le
+dessin en cours.
+**Effet des réglages** : change uniquement la teinte des lignes affichées ; n'affecte jamais
+le rendu final de l'œuvre (le guide n'est jamais exporté).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Drawing Guides Interface — Modes
 **Technique** : accès aux 4 modes de guide : 2D Grid, Isometric, Perspective, Symmetry
 (chacun détaillé sur sa propre page).
 **Visuel** : boutons de sélection de mode sous le canevas.
+**Usage** : voir « Choose a Drawing Guide » ci-dessous pour le détail de quand choisir quel
+mode.
+**Effet des réglages** : chaque mode a ses propres sous-réglages (voir Grid Size pour 2D/
+Isometric, points de fuite pour Perspective, type de symétrie pour Symmetry) ; changer de
+mode réinitialise l'affichage du guide sur le canevas.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Drawing Guides Interface — Opacity
 **Technique** : réglage de l'opacité des lignes de la grille (slider, plage non chiffrée
 explicitement dans le texte source, mais décrite ailleurs comme allant de invisible à opaque).
 **Visuel** : slider dans la barre d'outils de l'écran Drawing Guides.
+**Usage** : baisser l'opacité une fois la construction bien avancée, pour que le guide gêne
+moins la lecture du dessin déjà posé, sans avoir à le désactiver complètement.
+**Effet des réglages** : de invisible (guide toujours actif pour l'accroche, mais non
+affiché) à pleinement opaque (lignes très visibles) — l'accroche de Drawing Assist reste
+active même à opacité minimale.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Drawing Guides Interface — Thickness
 **Technique** : réglage de l'épaisseur des lignes de la grille (slider, plage décrite comme
 allant d'invisible à marquée/« noticeable »).
 **Visuel** : slider dans la barre d'outils de l'écran Drawing Guides.
+**Usage** : des lignes plus épaisses aident sur une grille à grosses mailles (Grid Size élevé),
+alors que des lignes fines conviennent mieux à une grille dense pour ne pas noyer le dessin.
+**Effet des réglages** : purement visuel, comme Opacity — n'affecte pas la précision de
+l'accroche de Drawing Assist, seulement la lisibilité des lignes à l'écran.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Drawing Guides Interface — Grid Size
@@ -1694,12 +1865,22 @@ allant d'invisible à marquée/« noticeable »).
 en tapant directement sur la valeur numérique affichée pour saisir une taille de grille
 exacte.
 **Visuel** : slider + lecture numérique éditable.
+**Usage** : saisir une valeur numérique exacte plutôt que d'utiliser le slider quand on veut
+reproduire une grille identique sur plusieurs œuvres, ou caler une grille sur une mesure
+précise (ex. pixels par case pour un pixel art).
+**Effet des réglages** : plus la valeur est petite, plus la grille est dense (plus de lignes
+rapprochées) ; plus elle est grande, plus les cases sont grandes et espacées.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Drawing Guides Interface — Assisted Drawing Toggle
 **Technique** : active/désactive Drawing Assist directement depuis l'écran Drawing Guides
 (toggle).
 **Visuel** : toggle dans la barre d'outils de l'écran Drawing Guides.
+**Usage** : le réglage qui transforme le guide d'un simple repère visuel en véritable
+assistance au tracé — à activer dès qu'on veut que les traits « collent » réellement aux
+lignes plutôt que de simplement les voir en fond.
+**Effet des réglages** : bascule binaire ; actif = les traits du calque Primary s'accrochent
+à la direction des lignes du guide (voir page Drawing Assist pour le détail complet).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ### Choose a Drawing Guide (4 types)
@@ -1715,6 +1896,12 @@ pour un usage différent :
   fonctionne horizontalement, verticalement, en quadrant ou de façon radiale ; idéal pour
   formes réfléchies, motifs en mosaïque, images kaléidoscopiques.
 **Visuel** : 4 boutons de sélection de mode, sous le canevas de l'écran Drawing Guides.
+**Usage** : choisir le mode en fonction du SUJET à construire : 2D Grid pour de l'aplat
+proportionné, Isometric pour un objet technique sans perspective réaliste, Perspective pour
+une scène avec profondeur réaliste, Symmetry pour un motif ou un personnage à reproduire en
+miroir.
+**Effet des réglages** : un seul mode actif à la fois ; changer de mode ne supprime pas les
+réglages des autres modes (ils sont mémorisés séparément et restaurés si on y revient).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guide-create/03-guide-create.jpg
 
 ---
@@ -1730,44 +1917,74 @@ aligned. »
 canevas. Reset disponible : tap sur un des deux nœuds (Positional ou Rotational), puis tap
 Reset pour revenir à la position par défaut.
 **Visuel** : nœud bleu superposé au centre/point de contrôle de la grille.
+**Usage** : à ajuster en premier pour caler l'origine de la grille sur un point précis du
+dessin (ex. un coin de bâtiment déjà esquissé) avant d'en régler la rotation ou la taille.
+**Effet des réglages** : déplacement libre en continu, sans accroche à des positions
+prédéfinies ; Reset ramène instantanément au centre du canevas.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ### Rotation (nœud vert Rotational)
 **Technique** : glisser le nœud vert Rotational fait pivoter les lignes de la grille autour
 du point de contrôle. Même mécanisme de Reset que le nœud Positional.
 **Visuel** : nœud vert distinct du nœud bleu Positional.
+**Usage** : après avoir positionné la grille, pivoter pour l'aligner sur un axe existant du
+dessin (ex. une ligne d'horizon esquissée qui n'est pas parfaitement horizontale).
+**Effet des réglages** : rotation libre en continu autour du point Positional ; aucun angle
+prédéfini en accroche magnétique documenté.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ### Appearance — Color (2D Grid)
 **Technique** : ajuster la couleur des lignes du guide via la barre de teinte en haut de
 l'écran Drawing Guides.
 **Visuel** : barre de teinte.
+**Usage** : voir Drawing Guides Interface — Color plus haut pour la logique générale de choix
+de couleur, applicable identiquement ici.
+**Effet des réglages** : purement visuel, sans effet sur la précision de l'accroche.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ### Appearance — Opacity (2D Grid)
 **Technique** : ajuste la transparence des lignes du guide, d'invisible à opaque.
 **Visuel** : slider dédié.
+**Usage** : réduire à mesure que le dessin avance pour laisser voir le rendu final sans
+distraction du quadrillage.
+**Effet des réglages** : n'affecte que l'affichage, pas l'accroche de Drawing Assist qui
+reste pleinement active même à opacité proche de zéro.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ### Appearance — Thickness (2D Grid)
 **Technique** : ajuste l'épaisseur des lignes du guide, d'invisible à marquée.
 **Visuel** : slider dédié.
+**Usage** : à monter pour une grille grossière destinée à un simple cadrage, à baisser pour
+une grille fine destinée à un tracé de précision.
+**Effet des réglages** : purement visuel, comme Opacity.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ### Appearance — Grid Size (2D Grid)
 **Technique** : ajuste l'échelle de la grille (slider).
 **Visuel** : slider dédié.
+**Usage** : caler la taille des cases sur l'unité de construction voulue (ex. une case = une
+brique, un pixel, une unité de motif) avant de commencer à dessiner dessus.
+**Effet des réglages** : grille plus dense (cases petites) = accroche plus fine mais plus de
+lignes à l'écran ; grille plus grosse (cases grandes) = accroche plus large, écran plus
+dégagé.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ### Appearance — Drawing Assist (2D Grid)
 **Technique** : ajuste automatiquement les traits pour suivre la direction des lignes de la
 grille (toggle, voir aussi page Drawing Assist dédiée).
 **Visuel** : toggle dédié.
+**Usage** : à activer pour tracer des lignes parfaitement droites et alignées sur la grille
+(ex. architecture, cases de BD) sans avoir à viser manuellement chaque ligne.
+**Effet des réglages** : bascule binaire ; actif = tout trait sur le calque Primary
+s'accroche à l'horizontale/verticale de la grille (voir détail en page Drawing Assist).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ### Cancel or Commit (2D Grid)
 **Technique** : Cancel = retour au canevas sans changement ; Done = valide les changements.
 **Visuel** : deux boutons dans la barre d'outils.
+**Usage** : identique au comportement générique Cancel/Done décrit en page Create.
+**Effet des réglages** : Done committe position, rotation, couleur, opacité, épaisseur, taille
+et assistance en une fois.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-2d/01-guides-2d.jpg
 
 ---
@@ -1781,6 +1998,10 @@ This is ideal for engineering, architecture, and other technical graphics. »
 **Technique** : identique au 2D Grid — nœud bleu Positional déplace toute la grille, nœud
 vert Rotational la fait pivoter. Reset via tap sur un nœud puis Reset.
 **Visuel** : mêmes nœuds bleu/vert que le 2D Grid, appliqués à une grille triangulaire.
+**Usage** : même logique que le 2D Grid — positionner d'abord l'origine sur un point de
+référence du dessin, puis pivoter si l'axe du sujet n'est pas parfaitement standard.
+**Effet des réglages** : mêmes plages de réglage libre que le 2D Grid, appliquées à une
+géométrie triangulaire au lieu d'une géométrie carrée.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-isometric/01-guides-isometric.jpg
 
 ### Appearance (Isometric)
@@ -1788,11 +2009,20 @@ vert Rotational la fait pivoter. Reset via tap sur un nœud puis Reset.
 (invisible → opaque), Thickness (invisible → marquée), Grid Size (échelle), Drawing Assist
 (toggle d'alignement automatique des traits).
 **Visuel** : mêmes contrôles que 2D Grid, appliqués au rendu triangulaire isométrique.
+**Usage** : le choix décisif ici est le mode lui-même (Isometric plutôt que 2D Grid) — dès
+qu'on veut suggérer un volume 3D sans perspective réaliste (ex. schéma technique, jeu vidéo
+isométrique), c'est le seul des 4 modes adapté.
+**Effet des réglages** : avec Drawing Assist actif, les traits s'accrochent aux 3 axes à 120°
+de la grille isométrique plutôt qu'aux 2 axes perpendiculaires du 2D Grid — c'est cette
+différence d'angle d'accroche qui crée l'illusion de volume.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-isometric/01-guides-isometric.jpg
 
 ### Cancel or Commit (Isometric)
 **Technique** : Cancel = retour sans changement ; Done = valide.
 **Visuel** : mêmes boutons que les autres écrans Drawing Guides.
+**Usage** : identique au comportement générique Cancel/Done décrit en page Create.
+**Effet des réglages** : Done committe l'ensemble des réglages de position, rotation et
+apparence en une fois.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-isometric/01-guides-isometric.jpg
 
 ---
@@ -1806,6 +2036,12 @@ realistic objects and backgrounds in your artwork. »
 **Technique** : glisser les nœuds bleus et la ligne d'horizon pour ajuster la position et
 l'angle exacts des lignes de la grille.
 **Visuel** : nœuds bleus + ligne d'horizon distincte, manipulables séparément.
+**Usage** : à régler en tout premier (avant même de poser des points de fuite) — la ligne
+d'horizon détermine où se trouve le niveau des yeux du spectateur dans la scène, tout le
+reste de la construction en dépend.
+**Effet des réglages** : déplacer la ligne d'horizon change le niveau des yeux perçu (plus
+elle est haute dans le cadre, plus on regarde la scène depuis le sol ; plus elle est basse,
+plus on la regarde depuis les airs).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/01-guides-perspective.jpg
 
 ### Add Vanishing Points
@@ -1813,6 +2049,12 @@ l'angle exacts des lignes de la grille.
 fuite simultanés possibles, permettant une perspective à un, deux ou trois points. Glisser les
 nœuds individuels pour ajuster le guide.
 **Visuel** : points de fuite matérialisés par des nœuds sur le canevas.
+**Usage** : le nombre de points de fuite posés détermine directement le TYPE de perspective
+(voir les 3 entrées suivantes) — décider du type voulu avant de commencer à taper des points
+sur l'écran.
+**Effet des réglages** : chaque point de fuite ajouté fait converger de nouvelles familles de
+lignes vers lui ; les positionner loin du sujet principal donne une perspective plus douce,
+les rapprocher accentue la distorsion.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/03-guides-perspective.jpg
 
 ### One-Point Perspective
@@ -1822,6 +2064,10 @@ distorsion — lignes verticales et horizontales parallèles aux bords du caneva
 d'horizon de l'œuvre. Seules les surfaces s'éloignant/se rapprochant du spectateur sont
 déformées, convergeant vers un unique point de fuite (le « one point »).
 **Visuel** : 1 point de fuite actif sur l'écran Drawing Guides.
+**Usage** : à choisir pour une scène vue de face (ex. un couloir, une rue droite) où l'on veut
+un effet de profondeur simple sans complexité de calcul.
+**Effet des réglages** : un seul point de fuite ; déplacer ce point change la direction vers
+laquelle « fuient » toutes les lignes de profondeur de la scène.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/04-guides-perspective.jpg
 
 ### Two-Point Perspective
@@ -1830,6 +2076,10 @@ toutes les lignes horizontales convergent vers l'un des deux points sur la ligne
 Résultat plus réaliste que la perspective à un point, mais moins de profondeur qu'à trois
 points.
 **Visuel** : 2 points de fuite actifs.
+**Usage** : le choix le plus courant pour dessiner un bâtiment ou un objet vu « de coin »
+(deux façades visibles) — le compromis le plus utilisé entre simplicité et réalisme.
+**Effet des réglages** : écarter les deux points de fuite l'un de l'autre adoucit la
+distorsion ; les rapprocher l'accentue (effet grand-angle).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/05-guides-perspective.jpg
 
 ### Three-Point Perspective
@@ -1838,38 +2088,65 @@ vers l'un des trois points de fuite, imitant la façon dont l'œil perçoit le m
 (objets qui s'éloignent sur chaque axe). Donne une profondeur, largeur et hauteur crédibles
 aux structures de l'œuvre.
 **Visuel** : 3 points de fuite actifs.
+**Usage** : à réserver aux scènes avec un angle de vue prononcé vers le haut ou vers le bas
+(ex. vue en contre-plongée d'un gratte-ciel, ou vue plongeante depuis un point haut) où même
+les verticales doivent converger.
+**Effet des réglages** : le 3e point de fuite (généralement vertical, en haut ou en bas du
+cadre) contrôle l'intensité de la plongée/contre-plongée ; plus il est proche, plus l'effet
+est marqué.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/06-guides-perspective.jpg
 
 ### Remove Vanishing Points
 **Technique** : tap sur un point de fuite, puis tap Delete pour le retirer.
 **Visuel** : popup/bouton Delete contextuel au point sélectionné.
+**Usage** : pour repasser d'une perspective à 3 points vers 2 points (ou 2 vers 1) sans
+reconstruire tout le guide depuis zéro.
+**Effet des réglages** : supprimer un point de fuite fait immédiatement disparaître toutes
+les lignes de convergence associées à ce point ; les autres points restent inchangés.
 **Images** : (aucune image dédiée à cette action précise)
 
 ### Appearance — Color (Perspective)
 **Technique** : ajuste la couleur des lignes du guide via la barre de teinte en haut de
 l'écran.
 **Visuel** : barre de teinte.
+**Usage** : même logique que pour les autres guides — choisir une teinte qui contraste avec
+la palette du dessin en cours.
+**Effet des réglages** : purement visuel, sans effet sur la construction géométrique.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/01-guides-perspective.jpg
 
 ### Appearance — Thickness (Perspective)
 **Technique** : ajuste l'épaisseur des lignes du guide, d'invisible à marquée.
 **Visuel** : slider dédié.
+**Usage** : des lignes fines conviennent mieux à une perspective à 3 points (déjà dense en
+lignes) pour ne pas surcharger l'écran.
+**Effet des réglages** : purement visuel.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/01-guides-perspective.jpg
 
 ### Appearance — Opacity (Perspective)
 **Technique** : ajuste la transparence des lignes du guide, d'invisible à opaque.
 **Visuel** : slider dédié.
+**Usage** : à réduire progressivement à mesure que la structure principale de la scène est
+posée, pour juger du rendu final sans la grille en surimpression.
+**Effet des réglages** : n'affecte que l'affichage, pas l'accroche de Drawing Assist.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/01-guides-perspective.jpg
 
 ### Appearance — Assisted Drawing (Perspective)
 **Technique** : Drawing Assist ajuste automatiquement les traits pour suivre la direction des
 lignes du guide de perspective.
 **Visuel** : toggle dédié.
+**Usage** : à activer pour que chaque trait de construction (arêtes de bâtiments, bords de
+route) s'accroche automatiquement au point de fuite le plus proche, sans avoir à viser à main
+levée.
+**Effet des réglages** : bascule binaire ; actif = les traits du calque Primary s'accrochent
+à la ligne de fuite la plus proche de leur direction initiale.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/01-guides-perspective.jpg
 
 ### Cancel or Commit (Perspective)
 **Technique** : Cancel = retour sans changement ; Done = valide.
 **Visuel** : mêmes boutons que les autres écrans Drawing Guides.
+**Usage** : identique au comportement générique Cancel/Done décrit en page Create.
+**Effet des réglages** : Done committe la position de la ligne d'horizon, tous les points de
+fuite posés et leurs réglages d'apparence en une fois.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-perspective/01-guides-perspective.jpg
 
 ---
@@ -1883,17 +2160,26 @@ effects. »
 **Technique** : à la première ouverture du mode Symmetry, le guide Vertical Symmetry est
 affiché par défaut.
 **Visuel** : ligne verticale médiane par défaut sur le canevas.
+**Usage** : le point de départ le plus courant (visage, corps, objet symétrique de face) —
+pas besoin de choisir un sous-mode si Vertical convient déjà au sujet.
+**Effet des réglages** : bascule immédiate vers un autre sous-mode possible à tout moment
+(Horizontal, Quadrant, Radial — voir ci-dessous).
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/01-guides-symmetry.jpg
 
 ### Position and Rotation (Symmetry) — Blue Node
 **Technique** : le nœud bleu Positional déplace l'ensemble de la grille sur le canevas.
 **Visuel** : nœud bleu de contrôle.
+**Usage** : à ajuster si le sujet à symétriser n'est pas centré sur le canevas — recaler
+l'axe de symétrie sur l'axe réel du sujet (ex. le centre d'un visage déjà esquissé).
+**Effet des réglages** : déplacement libre en continu de l'axe/du centre de symétrie.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/03-guides-symmetry.jpg
 
 ### Position and Rotation (Symmetry) — Green Node
 **Technique** : le nœud vert Rotational fait pivoter les lignes de la grille. Reset via tap
 sur un nœud puis Reset (identique aux autres guides).
 **Visuel** : nœud vert de contrôle.
+**Usage** : pour un axe de symétrie en biais (ex. un objet photographié/posé de travers).
+**Effet des réglages** : rotation libre en continu de l'axe de symétrie.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/03-guides-symmetry.jpg
 
 ### Vertical Symmetry
@@ -1901,6 +2187,10 @@ sur un nœud puis Reset (identique aux autres guides).
 dessiné d'un côté est reproduit en temps réel de l'autre côté. Le guide peut être déplacé et
 pivoté pour un résultat miroir en biais.
 **Visuel** : ligne verticale traversant le canevas.
+**Usage** : le mode de référence pour un visage ou un personnage vu de face — dessiner
+seulement une moitié, l'autre se complète automatiquement en temps réel.
+**Effet des réglages** : chaque trait posé d'un côté de la ligne produit instantanément son
+reflet exact de l'autre côté ; aucun décalage ni délai.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/04-guides-symmetry.jpg
 
 ### Horizontal Symmetry
@@ -1908,6 +2198,10 @@ pivoté pour un résultat miroir en biais.
 en haut est reproduit en temps réel en bas, et vice versa. Déplaçable et pivotable pour un
 résultat en biais.
 **Visuel** : ligne horizontale traversant le canevas.
+**Usage** : pour un effet de réflexion (ex. un reflet dans l'eau) ou une composition
+haut-bas symétrique.
+**Effet des réglages** : même mécanique que Vertical Symmetry, appliquée sur l'axe horizontal
+plutôt que vertical.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/05-guides-symmetry.jpg
 
 ### Quadrant Symmetry
@@ -1915,12 +2209,21 @@ résultat en biais.
 verticale ; ce qui est dessiné dans un quadrant est reproduit en temps réel dans les trois
 autres.
 **Visuel** : croix (lignes H+V) divisant le canevas en 4.
+**Usage** : pour des motifs décoratifs à répétition (ex. mandala simple, motif de tissu) où
+un seul quart suffit à définir tout le motif.
+**Effet des réglages** : un trait posé dans un quadrant se reproduit 3 fois (une fois par
+quadrant restant), en miroir selon les deux axes.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/06-guides-symmetry.jpg
 
 ### Radial Symmetry
 **Technique** : divise le canevas en 8 segments via des lignes horizontale, verticale et
 diagonales ; ce qui est dessiné dans un segment est reproduit en temps réel dans les 7 autres.
 **Visuel** : étoile à 8 branches divisant le canevas.
+**Usage** : pour des motifs kaléidoscopiques ou des mandalas complexes — le mode le plus
+générateur de complexité visuelle à partir d'un tracé simple, puisqu'un seul segment suffit à
+peupler tout le cercle.
+**Effet des réglages** : un trait posé dans un segment se reproduit 7 fois autour du centre ;
+combiné à Rotational Symmetry (voir ci-dessous), l'effet devient encore plus riche.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/07-guides-symmetry.jpg
 
 ### Mirrored vs Rotational
@@ -1929,21 +2232,35 @@ diagonales ; ce qui est dessiné dans un segment est reproduit en temps réel da
 Symmetry réfléchit ET fait pivoter le trait — la reproduction est essentiellement retournée
 horizontalement ET verticalement en même temps. Bascule via le toggle Rotational Symmetry.
 **Visuel** : toggle dédié entre les deux comportements.
+**Usage** : Mirror convient à un sujet organique (visage, corps) où l'on veut un reflet fidèle
+classique ; Rotational convient à un motif plus abstrait/décoratif où une rotation ajoute du
+dynamisme plutôt qu'une simple symétrie miroir.
+**Effet des réglages** : bascule binaire ; l'effet se voit immédiatement en dessinant un
+premier trait test de chaque côté pour comparer les deux comportements.
 **Images** : (aucune image dédiée à ce toggle précis)
 
 ### Drawing Guide Appearance — Color (Symmetry)
 **Technique** : ajuste la couleur des lignes via la barre de teinte en haut de l'écran.
 **Visuel** : barre de teinte.
+**Usage** : même logique que les autres guides — contraster avec la palette du dessin.
+**Effet des réglages** : purement visuel.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/01-guides-symmetry.jpg
 
 ### Drawing Guide Appearance — Opacity (Symmetry)
 **Technique** : ajuste la transparence des lignes, d'invisible à opaque.
 **Visuel** : slider dédié.
+**Usage** : à réduire une fois le dessin symétrique bien avancé, pour juger le rendu sans la
+ligne de construction en surimpression.
+**Effet des réglages** : n'affecte que l'affichage, pas la réflexion/rotation elle-même qui
+continue de fonctionner même à opacité nulle.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/01-guides-symmetry.jpg
 
 ### Drawing Guide Appearance — Thickness (Symmetry)
 **Technique** : ajuste l'épaisseur des lignes, d'invisible à marquée.
 **Visuel** : slider dédié.
+**Usage** : à monter pour bien repérer l'axe sur un dessin déjà chargé, à baisser pour un
+dessin épuré.
+**Effet des réglages** : purement visuel.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/01-guides-symmetry.jpg
 
 ### Drawing Guide Appearance — Assisted Drawing (Symmetry)
@@ -1951,11 +2268,19 @@ horizontalement ET verticalement en même temps. Bascule via le toggle Rotationa
 guide. Particularité : en mode Symmetry, Drawing Assist est activé par défaut (contrairement
 aux autres types de guide où il faut l'activer manuellement).
 **Visuel** : toggle dédié, coché par défaut en mode Symmetry.
+**Usage** : en pratique, c'est ce toggle qui fait tout le travail de reproduction du trait en
+miroir — le désactiver revient à n'avoir qu'un simple repère visuel sans reproduction
+automatique, ce qui va à l'encontre de l'intérêt principal du mode Symmetry.
+**Effet des réglages** : bascule binaire, activée par défaut spécifiquement pour ce mode
+(contrairement aux 3 autres modes de guide) — signe de son importance centrale pour Symmetry.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/01-guides-symmetry.jpg
 
 ### Cancel or Commit (Symmetry)
 **Technique** : Cancel = retour sans changement ; Done = valide les changements.
 **Visuel** : deux boutons distincts dans la barre d'outils.
+**Usage** : identique au comportement générique Cancel/Done décrit en page Create.
+**Effet des réglages** : Done committe le sous-mode choisi (Vertical/Horizontal/Quadrant/
+Radial), le comportement Mirror/Rotational et tous les réglages d'apparence en une fois.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-symmetry/01-guides-symmetry.jpg
 
 ---
@@ -1971,6 +2296,10 @@ faster. »
 le calque Primary. Une fois actif, un tag « Assisted » apparaît sur ce calque dans le panneau
 Layers. Particularité : configurer un guide Symmetry active Drawing Assist par défaut.
 **Visuel** : tag « Assisted » visible sur la ligne du calque concerné, dans le panneau Layers.
+**Usage** : méthode à privilégier quand on configure un guide pour la première fois — les deux
+étapes (choisir le guide, activer l'assistance) se font au même endroit, dans le même écran.
+**Effet des réglages** : bascule binaire par calque ; l'activation s'accroche au type de guide
+actuellement configuré dans l'écran Drawing Guides.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-drawing-assist/01-guides-drawing-assist.jpg
 
 ### Activate via Layer Options menu
@@ -1978,6 +2307,11 @@ Layers. Particularité : configurer un guide Symmetry active Drawing Assist par 
 bascule l'état. Activer Drawing Assist depuis ce menu réactive automatiquement le dernier
 Drawing Guide utilisé sur le canevas courant, avec tous ses réglages précédents mémorisés.
 **Visuel** : entrée de menu dans Layer Options.
+**Usage** : raccourci pratique pour activer/désactiver l'assistance sur UN calque précis sans
+rouvrir tout l'écran Drawing Guides — utile pour alterner entre traits assistés et traits
+libres sur des calques différents d'une même œuvre.
+**Effet des réglages** : réactive automatiquement le dernier guide utilisé avec SES réglages
+mémorisés — pas de reconfiguration nécessaire si le même guide convient encore.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-drawing-assist/03-guides-drawing-assist.jpg
 
 ### Draw Freehand
@@ -1987,6 +2321,12 @@ même avec Drawing Assist actif, on n'est pas obligé de rester sur les lignes d
 ne sont là que pour aider, on peut dessiner n'importe où sur le canevas, sur une ligne guide
 ou non.
 **Visuel** : (comportement, pas de capture dédiée)
+**Usage** : technique courante — garder un calque Assisted pour la structure (architecture,
+symétrie) et un calque normal juste au-dessus pour les détails organiques à main levée
+(ex. végétation, imperfections voulues) qui ne doivent pas s'accrocher à la grille.
+**Effet des réglages** : le choix se fait au niveau du CALQUE (Assisted ou non), pas d'un
+geste ponctuel — pour alterner souvent, mieux vaut multiplier les calques que de rebasculer
+le toggle en continu.
 **Images** : docs/procreate-handbook/photos/drawing-guides/guides-drawing-assist/05-guides-drawing-assist.jpg
 
 ### Settings (Drawing Assist)
@@ -1994,6 +2334,10 @@ ou non.
 permettant de configurer de nombreux raccourcis tactiles et Pencil pour intégrer Drawing
 Assist au workflow.
 **Visuel** : (pas de capture dédiée, renvoi vers Gesture Controls)
+**Usage** : pour les artistes qui basculent très souvent Drawing Assist on/off, assigner un
+raccourci geste dédié évite de repasser par Layer Options à chaque fois.
+**Effet des réglages** : personnalise le DÉCLENCHEUR (quel geste active/désactive), pas le
+comportement de l'assistance elle-même.
 **Images** : (aucune image dédiée)
 
 ---
@@ -2009,6 +2353,12 @@ le canevas sans le relâcher ; après un court instant, QuickShape se déclenche
 et le trait « s'accroche » (snap) en une forme parfaite : ligne, arc, poly-ligne, ellipse,
 triangle ou quadrilatère.
 **Visuel** : transformation en temps réel du tracé brut en forme géométrique nette.
+**Usage** : geste réflexe pour toute forme géométrique dans un dessin (cadre de case BD,
+bulle de dialogue, roue, fenêtre) — dessiner approximativement puis maintenir plutôt que de
+chercher à être précis à main levée.
+**Effet des réglages** : le type de forme reconnu dépend de la forme approximative dessinée
+(une boucle fermée devient ellipse/cercle, un tracé à 3 sommets devient triangle, etc.) —
+aucun réglage manuel du type de forme, la reconnaissance est automatique.
 **Images** : docs/procreate-handbook/photos/drawing-guides/quickshape/01-quickshape.jpg
 
 ### Snap to Perfect Form
@@ -2017,18 +2367,32 @@ le tracé et poser un second doigt sur le canevas = force la forme vers sa versi
 (un rectangle devient un carré, un ovale devient un cercle, un triangle inégal devient
 équilatéral).
 **Visuel** : geste à deux doigts (un qui maintient, un qui déclenche le snap).
+**Usage** : pour des formes réellement parfaites (cercle exact, carré exact) plutôt qu'une
+approximation — poser le second doigt dès l'apparition de la forme QuickShape plutôt
+qu'après avoir commencé à ajuster son échelle.
+**Effet des réglages** : bascule le TYPE de contrainte de forme (proportions libres → parfaite)
+; le second doigt doit rester posé pour maintenir la contrainte, le retirer revient à la forme
+proportionnée initiale.
 **Images** : docs/procreate-handbook/photos/drawing-guides/quickshape/03-quickshape.jpg
 
 ### Scale and Rotate (QuickShape)
 **Technique** : sans relâcher le doigt du canevas après la création de la forme, glisser pour
 ajuster son échelle et sa rotation.
 **Visuel** : manipulation directe par drag continu, sans relâchement du contact.
+**Usage** : à faire immédiatement après le snap, avant de relâcher — une fois relâché, il faut
+rouvrir le mode Edit Shape (ci-dessous) pour continuer à ajuster.
+**Effet des réglages** : glissement libre en continu ; la direction et la distance du
+glissement déterminent respectivement la rotation et l'échelle appliquées à la forme.
 **Images** : docs/procreate-handbook/photos/drawing-guides/quickshape/04-quickshape.jpg
 
 ### Magnetic Rotate
 **Technique** : pour une rotation par incréments précis, maintenir un second doigt sur le
 canevas tout en glissant la forme ; permet une rotation par incréments de 15 degrés.
 **Visuel** : geste à deux doigts, rotation magnétique par paliers.
+**Usage** : à utiliser pour aligner une forme sur un angle exact (0°, 15°, 30°, 45°...) plutôt
+que d'espérer tomber juste avec une rotation libre à un seul doigt.
+**Effet des réglages** : la rotation « accroche » (snap) tous les 15 degrés au lieu d'être
+continue — impossible d'obtenir un angle intermédiaire tant que le second doigt reste posé.
 **Images** : docs/procreate-handbook/photos/drawing-guides/quickshape/04-quickshape.jpg
 
 ### Edit QuickShape (accès)
@@ -2036,12 +2400,21 @@ canevas tout en glissant la forme ; permet une rotation par incréments de 15 de
 notification en haut du canevas. Pour ignorer l'édition, continuer à peindre ou tap n'importe
 où pour faire disparaître le bouton. Tap sur Edit Shape entre en mode QuickShape Edit.
 **Visuel** : bouton temporaire dans la barre de notification supérieure.
+**Usage** : fenêtre d'opportunité limitée — le bouton disparaît dès qu'on continue à peindre
+ailleurs ; pour retoucher une forme déjà validée, il faut la re-sélectionner via Selections
+plutôt que revenir à ce bouton.
+**Effet des réglages** : simple porte d'entrée, pas de valeur réglable ici.
 **Images** : docs/procreate-handbook/photos/drawing-guides/quickshape/06-quickshape.jpg
 
 ### Edit Shape (options contextuelles)
 **Technique** : en mode Edit Shape, les options disponibles dépendent du type de forme
 initiale ; elles apparaissent comme des boutons dans la barre de notification.
 **Visuel** : boutons contextuels variables selon le type de forme.
+**Usage** : à consulter pour découvrir les options spécifiques à chaque type de forme (ex. un
+rectangle propose des options différentes d'une ellipse) plutôt que de deviner.
+**Effet des réglages** : le jeu d'options change selon la forme, donc l'effet exact de chaque
+bouton dépend du contexte — pas de comportement universel documenté au-delà de Transform
+(ci-dessous).
 **Images** : docs/procreate-handbook/photos/drawing-guides/quickshape/06-quickshape.jpg
 
 ### Transform (Edit Shape)
@@ -2049,18 +2422,31 @@ initiale ; elles apparaissent comme des boutons dans la barre de notification.
 un contrôle précis. Glisser un node ajuste cette partie précise de la forme. Glisser la forme
 elle-même (entre les nodes) la met à l'échelle de façon uniforme.
 **Visuel** : nodes de contrôle disposés sur le contour de la forme.
+**Usage** : à utiliser pour des ajustements fins après le snap initial — par exemple étirer
+un seul côté d'un rectangle pour en faire un trapèze, sans perdre la netteté géométrique du
+QuickShape.
+**Effet des réglages** : glisser un node isolé déforme localement ; glisser la forme entière
+la redimensionne globalement et proportionnellement.
 **Images** : docs/procreate-handbook/photos/drawing-guides/quickshape/07-quickshape.jpg
 
 ### Commit (QuickShape)
 **Technique** : tap n'importe où sur le canevas pour sortir du mode Edit Shape et valider la
 forme définitivement.
 **Visuel** : (pas de capture dédiée à cette validation)
+**Usage** : dernier geste de la séquence QuickShape — une fois validé, la forme redevient un
+tracé normal sur son calque, éditable ensuite comme n'importe quel autre contenu peint.
+**Effet des réglages** : aucun paramètre ; simple validation qui fige la géométrie actuelle
+de la forme.
 **Images** : (aucune image dédiée)
 
 ### Settings (QuickShape)
 **Technique** : réglages fins via Actions → Prefs → Gesture Controls → QuickShape, permettant
 de configurer de nombreux raccourcis tactiles et Pencil pour intégrer QuickShape au workflow.
 **Visuel** : (pas de capture dédiée, renvoi vers Gesture Controls)
+**Usage** : à explorer si le délai de déclenchement automatique de QuickShape (le temps de
+maintien avant le snap) paraît trop long ou trop court dans la pratique.
+**Effet des réglages** : personnalise le déclenchement (raccourcis geste), pas le comportement
+de reconnaissance de forme lui-même.
 **Images** : (aucune image dédiée)
 
 ---
@@ -2085,6 +2471,11 @@ Actions ; tap Canvas, puis bascule le toggle Page Assist. Si l'œuvre ouverte co
 plusieurs calques au moment de l'activation, ces calques deviennent automatiquement des
 pages individuelles. Répéter le geste pour désactiver Page Assist.
 **Visuel** : toggle switch dans Actions > Canvas.
+**Usage** : à activer sur une œuvre déjà structurée en calques (ex. un calque par page de
+storyboard déjà dessiné) pour basculer instantanément vers une navigation en pages, sans
+avoir à recréer le contenu.
+**Effet des réglages** : bascule binaire ; l'activation convertit automatiquement TOUS les
+calques existants en pages — aucune sélection partielle possible à l'activation.
 **Images** : docs/procreate-handbook/photos/page-assist/interface/01-interface.jpg
 
 ### Activate — PDF (import)
@@ -2104,6 +2495,12 @@ selon 3 méthodes d'import :
   ouverture automatique si une œuvre Procreate est déjà ouverte au moment de l'import.
 **Visuel** : panneau système « Open with... » (AirDrop), interface Files native (Import,
 Drag and Drop).
+**Usage** : workflow typique pour annoter un PDF existant (contrat, planche à corriger,
+document scanné) — l'import automatique en Page Assist permet d'attaquer directement
+l'annotation page par page sans étape de configuration manuelle.
+**Effet des réglages** : le comportement d'ouverture automatique ne se déclenche QUE pour un
+import d'un seul PDF depuis la Gallery, sans œuvre déjà ouverte — sortir de ces conditions
+(import multiple, œuvre déjà active) désactive l'ouverture automatique.
 **Images** : docs/procreate-handbook/photos/actions/actions-interface/02-actions-interface.png
 
 ### Page Assist Screen — Canvas
@@ -2112,6 +2509,11 @@ tous les calques existants deviennent des pages dans la Timeline. Le canevas aff
 actuellement sélectionnée ; dessiner/peindre affecte uniquement cette page sélectionnée dans
 la Timeline.
 **Visuel** : zoom automatique sur l'ensemble du document au moment de l'activation.
+**Usage** : vérifier quelle page est active (soulignée en bleu dans la Timeline) avant de
+commencer à dessiner, exactement comme on vérifierait le calque Primary dans une œuvre
+standard.
+**Effet des réglages** : pas de réglage — comportement identique au dessin sur un calque
+normal, simplement recontextualisé comme une « page ».
 **Images** : docs/procreate-handbook/photos/page-assist/interface/03-interface.jpg
 
 ### Page Assist Screen — Timeline
@@ -2122,12 +2524,20 @@ tap sur une vignette pour y sauter, glisser la Timeline pour la faire défiler, 
 (mouvement rapide) pour un défilement rapide. La page actuellement sélectionnée est toujours
 soulignée en bleu.
 **Visuel** : bande de vignettes horizontale en bas de l'écran, page active soulignée en bleu.
+**Usage** : le flick rapide est le geste le plus efficace pour parcourir un long document
+(ex. un carnet de 30 pages) sans avoir à taper chaque vignette une par une.
+**Effet des réglages** : navigation libre, sans limite de vitesse documentée ; le tap direct
+reste le plus précis pour sauter à une page connue.
 **Images** : docs/procreate-handbook/photos/page-assist/interface/04-interface.jpg
 
 ### New Page
 **Technique** : bouton New Page, disponible à tout moment, ajoute une page vierge à droite de
 la page actuelle dans la Timeline.
 **Visuel** : bouton dans la barre d'outils de la Timeline.
+**Usage** : geste répété au fil de la création d'un carnet de croquis ou d'un storyboard —
+ajouter une page à chaque nouvelle idée, dans l'ordre de production.
+**Effet des réglages** : pas de valeur réglable ; chaque tap ajoute exactement une page vierge
+à droite de la page active.
 **Images** : docs/procreate-handbook/photos/page-assist/interface/04-interface.jpg
 
 ### Layers (dans Page Assist)
@@ -2138,11 +2548,20 @@ Ajouter un nouveau calque dans le panneau Layers ajoute simultanément une nouve
 la Timeline.
 **Visuel** : panneau Layers réinterprété comme une liste de pages, synchronisé avec la
 Timeline.
+**Usage** : les deux vues (Timeline horizontale, Layers vertical) restent synchronisées en
+permanence — utiliser celle qui est la plus pratique selon le contexte (Timeline pour
+naviguer vite, Layers pour une vue d'ensemble verticale plus dense).
+**Effet des réglages** : toute action dans l'une des deux vues (ajout, réordonnancement) se
+répercute immédiatement et à l'identique dans l'autre.
 **Images** : docs/procreate-handbook/photos/page-assist/interface/05-interface.jpg
 
 ### QuickMenu — Page Assist (bouton)
 **Technique** : option de QuickMenu qui assigne un bouton pour activer/désactiver Page Assist.
 **Visuel** : bouton QuickMenu configurable.
+**Usage** : à configurer si l'on bascule fréquemment entre mode page unique et mode Page
+Assist, pour éviter de repasser par Actions > Canvas à chaque fois.
+**Effet des réglages** : purement un raccourci d'accès ; le comportement de bascule
+lui-même reste identique à l'activation via le menu Actions.
 **Images** : docs/procreate-handbook/photos/page-assist/interface/06-interface.jpg
 
 ### QuickMenu — Next Page
@@ -2150,12 +2569,21 @@ Timeline.
 Timeline. Cas limite : sur la dernière page à droite de la Timeline, utiliser Next Page crée
 automatiquement une nouvelle page vierge plutôt que de ne rien faire.
 **Visuel** : bouton QuickMenu configurable.
+**Usage** : particulièrement utile en dessin continu (ex. remplir un carnet de croquis page
+après page) — Next Page fait à la fois office de navigation ET de création de page quand on
+atteint la fin, en un seul geste.
+**Effet des réglages** : le comportement change automatiquement selon la position — avance
+simple entre pages existantes, ou création + avance en bout de Timeline.
 **Images** : docs/procreate-handbook/photos/page-assist/interface/06-interface.jpg
 
 ### QuickMenu — Previous Page
 **Technique** : option de QuickMenu qui assigne un bouton pour reculer d'une page dans la
 Timeline.
 **Visuel** : bouton QuickMenu configurable.
+**Usage** : pratique en binôme avec Next Page pour naviguer d'avant en arrière sans jamais
+lâcher le stylet ni toucher la Timeline directement.
+**Effet des réglages** : simple navigation, aucune création de page (contrairement à Next
+Page en fin de Timeline).
 **Images** : docs/procreate-handbook/photos/page-assist/interface/06-interface.jpg
 
 ---
@@ -2168,18 +2596,30 @@ Résumé : « Access and adjust options for individual pages of your Page Assist
 **Technique** : tap sur une page dans la Timeline la sélectionne ; un second tap sur cette
 même page ouvre le menu Page Options.
 **Visuel** : menu contextuel ancré à la page sélectionnée.
+**Usage** : identique en mécanique au Layer Options d'une œuvre standard — premier tap pour
+sélectionner, second tap pour ouvrir le menu d'actions.
+**Effet des réglages** : pas un réglage — porte d'entrée vers Duplicate, Delete et Background
+détaillés ci-dessous.
 **Images** : docs/procreate-handbook/photos/page-assist/options/01-options.jpg
 
 ### Duplicate (page)
 **Technique** : dans Page Options, tap Duplicate crée une copie de la page sélectionnée,
 positionnée juste à côté d'elle dans la Timeline. Annulable par tap à deux doigts (Undo).
 **Visuel** : entrée de menu dans Page Options.
+**Usage** : pratique pour créer une variante d'une page existante (ex. tester une mise en
+page alternative) sans perdre l'original, ou pour répéter une trame commune (ex. un
+gabarit de case BD) sur plusieurs pages.
+**Effet des réglages** : copie fidèle du contenu de la page, aucun paramètre de variation.
 **Images** : docs/procreate-handbook/photos/page-assist/options/01-options.jpg
 
 ### Delete (page)
 **Technique** : dans Page Options, tap Delete retire la page sélectionnée. Annulable par tap
 à deux doigts (Undo).
 **Visuel** : entrée de menu dans Page Options.
+**Usage** : nettoyage courant d'un carnet (supprimer une page d'essai ratée) ; comme pour les
+calques, garder en tête que l'Undo n'est disponible que temporairement.
+**Effet des réglages** : suppression totale de la page et de son contenu, récupérable
+uniquement par Undo immédiat.
 **Images** : docs/procreate-handbook/photos/page-assist/options/01-options.jpg
 
 ### Background Page
@@ -2194,6 +2634,13 @@ panneau Layers, la page Background est verrouillée en position la plus basse (n
 page normale.
 **Visuel** : toggle Background dans Page Options, disponible uniquement sur la page la plus à
 gauche.
+**Usage** : idéal pour un gabarit commun à tout un carnet (ex. une texture de papier, un
+cadre de page, un logo) — le poser une seule fois en Background plutôt que de le dupliquer
+sur chaque page individuellement.
+**Effet des réglages** : bascule binaire, mais avec des contraintes structurelles fortes (une
+seule page Background possible, toujours à l'extrême gauche) — à mettre en place avant de
+créer beaucoup de pages, car repositionner une page existante tout à gauche pour la désigner
+Background demande de la réorganiser au préalable.
 **Images** : docs/procreate-handbook/photos/page-assist/options/02-options.jpg
 
 ---
@@ -2207,6 +2654,10 @@ layers. »
 **Technique** : tap-and-hold sur une page dans la Timeline pour la décrocher, puis glisser
 horizontalement (gauche/droite) vers la position souhaitée.
 **Visuel** : geste de drag horizontal dans la bande de la Timeline.
+**Usage** : pour réordonner un storyboard ou un carnet après coup (ex. inverser deux pages
+dans l'ordre de lecture) sans avoir à recréer le contenu.
+**Effet des réglages** : le nouvel ordre dans la Timeline détermine directement l'ordre de
+lecture/export du document.
 **Images** : docs/procreate-handbook/photos/page-assist/organize/01-organize.jpg
 
 ### Move Pages — Layers
@@ -2214,6 +2665,11 @@ horizontalement (gauche/droite) vers la position souhaitée.
 glisser verticalement (haut/bas) vers la position souhaitée (équivalent vertical du
 déplacement dans la Timeline).
 **Visuel** : geste de drag vertical dans le panneau Layers.
+**Usage** : alternative au déplacement dans la Timeline pour ceux qui préfèrent travailler
+dans la vue Layers verticale, notamment sur un document à beaucoup de pages où la Timeline
+horizontale devient longue à faire défiler.
+**Effet des réglages** : identique en effet au déplacement dans la Timeline — les deux vues
+étant synchronisées, le résultat final est le même quel que soit le panneau utilisé.
 **Images** : docs/procreate-handbook/photos/page-assist/organize/03-organize.jpg
 
 ### Layered Pages — Create
@@ -2223,6 +2679,11 @@ les calques sélectionnés dans un Group. Ce Group est nommé « New Group » pa
 apparaît comme une seule page dans la Timeline. Renommage : tap sur le Group ouvre Layer
 Options, puis tap Rename.
 **Visuel** : bouton Group contextuel, apparu lors d'une multi-sélection.
+**Usage** : indispensable dès qu'une page nécessite plusieurs calques (ex. esquisse + encrage
++ couleur sur une même page de BD) — grouper ces calques pour qu'ils comptent comme une
+seule page dans la Timeline plutôt que plusieurs pages séparées.
+**Effet des réglages** : aucun paramètre ; le groupement transforme N calques en 1 page
+composite, éditable en interne comme une pile de calques classique.
 **Images** : docs/procreate-handbook/photos/page-assist/organize/04-organize.jpg
 
 ### Layered Pages — View
@@ -2230,6 +2691,10 @@ Options, puis tap Rename.
 moment. L'organisation des calques et groupes en Page Assist suit exactement le même
 comportement qu'une œuvre Procreate standard (voir page Organize de Layers).
 **Visuel** : flèche/chevron d'expansion sur la ligne du Group.
+**Usage** : replier les pages non concernées par le travail en cours pour garder le panneau
+Layers lisible sur un document à nombreuses pages multi-calques.
+**Effet des réglages** : purement visuel, sans effet sur le contenu ni sur l'ordre des
+calques à l'intérieur de la page groupée.
 **Images** : docs/procreate-handbook/photos/page-assist/organize/05-organize.jpg
 
 ---
