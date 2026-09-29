@@ -519,12 +519,21 @@ Par priorité, annoncée dans la barre et changeable d'un tap :
    frontière. Le Feather n'adoucit pas le bord de l'aplat : c'est la divergence déjà écrite du Feather
    vectoriel (`main.ts:2601`, un halo de rendu, pas une appartenance). Une sélection d'OBJETS sans frontière
    (tap, Automatique) n'a pas de zone : « Entourez la zone à remplir » (D3).
-2. **Alpha Lock sur le calque** → zone = l'emprise de l'encre du calque, aplat `alphaLocked` : le dégradé ne se
-   dépose que sur l'encre (mélange `DST_ALPHA, 1−αs`, le chemin des traits sous verrou alpha, qui passent par le
-   flux ordonné, `chunkfield.ts:299`). La sémantique de `fillLayer` (`main.ts:17016`).
+2. **Alpha Lock sur le calque** → ne teinter que l'encre existante. Deux façons en vectoriel :
+   (a) DÉCOUPER l'aplat par l'empreinte de l'encre du calque — l'union de toutes ses capsules, c'est-à-dire
+   Clipper2 et le coût de l'option B (§ 2.3), une géométrie figée au geste, juste à la précision de la découpe ;
+   (b) le MÉLANGE Alpha Lock DÉJÀ en place : l'aplat `alphaLocked` couvre l'emprise de l'encre du calque et ne se
+   dépose que là où le calque a de l'alpha (`DST_ALPHA, 1−αs`, le chemin des traits sous verrou alpha, qui
+   passent par le flux ordonné, `chunkfield.ts:299` ; l'emprise, celle de `fillLayer`, `main.ts:17016`).
+   **Retenu : (b).** C'est l'encre elle-même qui découpe, à sa propre résolution, donc exact au pixel à TOUT zoom,
+   sans une ligne de géométrie. Conséquence à dire à Reda : la teinte est VIVANTE — une encre plus ancienne
+   glissée ensuite sous l'aplat est teintée, une encre plus récente ne l'est pas (profondeur), une encre gommée
+   cesse de l'être. Procreate, lui, cuit la teinte dans les pixels.
 3. **Appui sur un aplat du calque** → sa PEINTURE devient le dégradé, la zone ne change pas : ColorDrop puis
    dégradé, le cas « colorier une forme en dégradé ».
-4. **Sinon** → zone = la vue (le « canvas du moment », la règle de `fillLayer`) — D7.
+4. **Tout le calque** (sans sélection, sans Alpha Lock) → un calque de canvas infini n'a pas de bord : zone =
+   la vue au moment du geste (le « canvas du moment », la règle de `fillLayer`), agrandissable ensuite par la
+   transformation ; un aplat « illimité » couvrant tout le plan est la question D7.
 5. **Masque de calque actif** → § 6.9.
 
 ### 6.5 Le rendu, net à tout zoom
@@ -591,8 +600,8 @@ les dégradés, les coniques approchés en SVG et les fusions par objet que le f
 ### 6.9 Dans un masque de calque (fondus)
 
 Il n'existe aujourd'hui que le masque des EFFETS (`layers.ts:144` `fxMasque` : des traits BINAIRES rastérisés sur
-une ardoise à l'échelle de la vue) ; le masque de calque en niveaux de gris manque (comparatif § 1, Calques), et
-le fondu en dépend. Proposition pour ce chantier-là, pour que le dégradé y entre sans code neuf : **un masque de
+une ardoise à l'échelle de la vue) ; le masque de calque en niveaux de gris manque (comparatif § 1, Calques ;
+chantier P5 de `atelier/feuille-de-route-finalisation.md`), et le fondu en dépend. Proposition pour ce chantier-là, pour que le dégradé y entre sans code neuf : **un masque de
 calque est un calque-masque attaché** — des objets du document (traits, aplats) peints en gris, dont la
 luminance, rendue à l'échelle de la vue comme l'ardoise, multiplie l'alpha du calque. Un fondu = un aplat dégradé
 blanc → noir dans ce calque-masque : même peinture, même rendu, même persistance. La cible 5 du § 6.4 s'allume
@@ -620,7 +629,7 @@ quand le masque est actif (« Dans le masque ») ; les couleurs y sont ramenées
   déplacer / transformer. Banc : un pas par séance ; A et B suivent une rotation de 30° au dixième de px.
 - **G5 — Export SVG/PDF** (§ 6.8). Banc : SVG et PDF rastérisés ≡ PNG à la tolérance du banc d'export existant ;
   conique PDF exact, conique SVG sous l'écart annoncé.
-- **G6 — Dans le masque**, après le chantier du masque de calque (§ 6.9). Banc : un fondu linéaire dans le masque
+- **G6 — Dans le masque**, après le masque de calque du chantier P5 (§ 6.9). Banc : un fondu linéaire dans le masque
   donne une rampe d'alpha du calque conforme à l'analytique.
 
 Effort : G0 S, G1a M, G1b M-L (moteur de l'ordre), G2 M, G3 M, G4 S-M, G5 M, G6 S une fois le masque fait.
