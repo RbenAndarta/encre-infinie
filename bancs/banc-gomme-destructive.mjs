@@ -1469,44 +1469,80 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
         ),
       )
 
-      // ── LA POLARITÉ : une TRAVERSÉE FRANCHE du même trait, à 8 subdivisions,
-      //    par une gomme de 44 px. Elle doit rester DÉCOUPÉE. Sans ce cas, un
-      //    correctif qui refuserait TOUT rendrait le constat de Reda vert pour
+      // ── LA POLARITÉ : une TRAVERSÉE FRANCHE par une gomme de 44 px. Sans ce cas,
+      //    un correctif qui refuserait TOUT rendrait le constat de Reda vert pour
       //    rien — le refus est une borne, jamais un veto (même précaution qu'au
       //    5bis-U). Le balayage est là parce qu'une gomme de 44 px sur un pas de
-      //    70 px tombe PARFOIS entre deux points : ces positions-là sont refusées
-      //    depuis la leçon n°150, et c'est le comportement voulu. Ce qu'on exige
-      //    est qu'il en reste qui découpent, et qu'elles découpent proprement.
+      //    ~60 px tombe PARFOIS entre deux points : ces positions-là sont refusées
+      //    depuis la leçon n°150, et c'est le comportement voulu.
+      //
+      //    ⚠️ DEPUIS LE ROUND 2 DE LA TRANCHE 4c, LE PAS DÉCIDE — et le cas le dit
+      //    en deux temps. Une frontière pleine est bissectée à pas / 32 près (le jeu
+      //    de `sectionsTransverses`) ; la découpe n'est permise que si cette borne
+      //    tient sous 2 px ÉCRAN (« dans le doute, la bande »). À 8 subdivisions
+      //    (pas 70, borne 2,19 px) la traversée garde donc la BANDE : c'est la
+      //    règle, pas une régression, et le rendu est l'aperçu lui-même. Le refus
+      //    se nomme par son mécanisme — le jeu de bissection —, jamais « morsure
+      //    partielle » : une traversée perpendiculaire n'a rien de partiel (n°64). La
+      //    polarité se prouve à 9 subdivisions (pas 62, borne 1,94 px) : juste sous
+      //    la tolérance, la découpe DOIT revenir — la borne tranche, elle ne mure pas.
       const GOMME_LARGE = 44
-      const BALAYAGE_T = [0, 18, 36, 54]
-      const relevesT = []
-      for (const d of BALAYAGE_T) {
-        await recharger(page, { query: SEMIS })
-        await choisirOutil(page, 'pinceau')
-        await reglerTaille(page, TAILLE_F)
-        await verrouEpaisseur(page, false)
-        await tracer(page, cdp, 420, YT, 980, YT, SUBDIV_F)
-        const x = X0 + d
-        await gommer(page, cdp, x, YT - 90, x, YT + 90, GOMME_LARGE)
-        const bT = await bilan(page)
-        const dT = await doc(page)
-        relevesT.push({
-          d,
-          materialisee: bT.materialisee,
-          refus: bT.refus,
-          coupes: bT.coupes,
-          bakes: dT.bakes,
-          bandes: dT.bandes,
-        })
+      /** 9 subdivisions sur 560 px : 62 px de pas, 62 / 32 = 1,94 px < 2. */
+      const SUBDIV_POLE = 9
+      const traverser = async (subdiv, balayage) => {
+        const releves = []
+        for (const d of balayage) {
+          await recharger(page, { query: SEMIS })
+          await choisirOutil(page, 'pinceau')
+          await reglerTaille(page, TAILLE_F)
+          await verrouEpaisseur(page, false)
+          await tracer(page, cdp, 420, YT, 980, YT, subdiv)
+          const x = X0 + d
+          await gommer(page, cdp, x, YT - 90, x, YT + 90, GOMME_LARGE)
+          const bT = await bilan(page)
+          const dT = await doc(page)
+          releves.push({
+            d,
+            materialisee: bT.materialisee,
+            refus: bT.refus,
+            coupes: bT.coupes,
+            erreur: bT.erreurFrontierePx,
+            bakes: dT.bakes,
+            bandes: dT.bandes,
+          })
+        }
+        return releves
       }
+      const detailT = (rs) =>
+        rs
+          .map(
+            (r) =>
+              `+${r.d}:{${r.materialisee ? 'coupe' : `bande(${r.refus})`} borne ${r.erreur} px c${r.coupes} bakés ${r.bakes} b${r.bandes}}`,
+          )
+          .join(' ')
+      const relevesL = await traverser(SUBDIV_F, [0, 18, 36, 54])
+      j.cas(
+        'la POLARITÉ · à pas 70 px, la traversée franche garde la BANDE et publie sa borne',
+        'à chaque position : bande, refus « jeu de bissection, pas lâche », borne publiée entre 2 et 2,3 px (70 / 32), aucune coupe',
+        detailT(relevesL),
+        relevesL.every(
+          (r) =>
+            r.materialisee === false &&
+            r.refus === 'frontière de découpe (jeu de bissection, pas lâche)' &&
+            r.erreur > 2 &&
+            r.erreur < 2.3 &&
+            r.bakes === 0 &&
+            r.bandes === 1,
+        ),
+      )
+      const relevesT = await traverser(SUBDIV_POLE, [0, 16, 32, 48])
       const coupeesT = relevesT.filter((r) => r.materialisee === true)
       j.cas(
-        'la POLARITÉ · une TRAVERSÉE FRANCHE du même trait reste DÉCOUPÉE',
-        'au moins une position sur quatre découpe, et chaque découpe rend une coupe, deux morceaux et aucune bande',
-        relevesT
-          .map((r) => `+${r.d}:{${r.materialisee ? 'coupe' : `bande(${r.refus})`} c${r.coupes} bakés ${r.bakes} b${r.bandes}}`)
-          .join(' '),
-        coupeesT.length >= 1 && coupeesT.every((r) => r.coupes === 1 && r.bakes === 2 && r.bandes === 0),
+        'la POLARITÉ · à pas 62 px, une TRAVERSÉE FRANCHE du même trait reste DÉCOUPÉE',
+        'au moins une position sur quatre découpe, et chaque découpe rend une coupe, deux morceaux, aucune bande, une borne ≤ 2 px',
+        detailT(relevesT),
+        coupeesT.length >= 1 &&
+          coupeesT.every((r) => r.coupes === 1 && r.bakes === 2 && r.bandes === 0 && r.erreur <= 2),
       )
     }
     /* ══ 5bis-G. L'EMBOUT ROND ET LA MORSURE PARTIELLE À PAS LÂCHE (constat de Reda, 17/09 soir) ══ */
@@ -1756,18 +1792,65 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
 
       // ── LA POLARITÉ 1 : le bout ENTIÈREMENT AVALÉ par une grosse gomme. Le
       //    survivant ne contient PLUS le point 0, donc son rayon plein ne recouvre
-      //    rien : ça doit rester DÉCOUPÉ. Sans ce cas, un correctif qui refuserait
-      //    tout ce qui approche un embout rendrait le constat vert pour rien.
+      //    rien : le refus D'EMBOUT ne doit pas tomber. Sans ce cas, un correctif
+      //    qui refuserait tout ce qui approche un embout rendrait le constat vert
+      //    pour rien.
+      //
+      //    ⚠️ ET LE RÉSULTAT SE JUGE À LA FORME, QUEL QUE SOIT LE MÉCANISME (garde,
+      //    round 1 de la tranche 4c). La version précédente acceptait la découpe
+      //    sur un TOTAL (« l'encre part ») : or cette découpe rongeait HORS de la
+      //    bande — un total ne le voit pas (n°122). Trois captures, AVANT / PENDANT
+      //    / APRÈS, au même endroit : « rongé » = effacé après sans l'être pendant,
+      //    « rebouché » = effacé pendant et revenu après, chacun à plus d'un pixel
+      //    du bord de ce que l'aperçu creusait, rapporté à l'aire creusée. L'anneau
+      //    du curseur est le même pendant et après (la pointe n'a pas bougé) : il
+      //    s'annule dans la différence.
       const GOMME_AVALE = 60
+      const FORME_MAX_A = 0.1
       {
         await planterG()
         const hexA = await couleurG(page)
-        const rA = await dabG(hexA, X0G - 10, YG, GOMME_AVALE)
+        const gAv = await ecran(page, hexA, FEN_G)
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, GOMME_AVALE)
+        const cxA = X0G - 10
+        const ptsA = segment(cxA, YG, cxA + LONG_G, YG, Math.max(4, Math.round(LONG_G / 5)), 0.9)
+        const oA = await obstacle(page, ptsA)
+        if (oA !== null) throw new Error(`le dab de gomme ne va pas au canvas : ${oA}`)
+        await geste(cdp, ptsA, { type: 'pen', sansRelache: true })
+        await frame(page, 3)
+        const gP = await ecran(page, hexA, FEN_G)
+        await relacher(cdp, cxA + LONG_G, YG, 'pen')
+        await reposer(page, 700)
+        const bA = await bilan(page)
+        const dA = await doc(page)
+        const gAp = await ecran(page, hexA, FEN_G)
+        const hA = gAv.out.length
+        const wA = gAv.out[0].length
+        const at = (g, x, y) => x >= 0 && y >= 0 && x < wA && y < hA && g.out[y][x] === 1
+        const creuse = (x, y) => at(gAv, x, y) && !at(gP, x, y)
+        const voisin = (x, y, f) => {
+          for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) if (f(xx, yy)) return true
+          return false
+        }
+        let aireA = 0
+        let rongeA = 0
+        let reboucheA = 0
+        for (let y = 0; y < hA; y++) {
+          for (let x = 0; x < wA; x++) {
+            if (creuse(x, y)) aireA++
+            if (at(gP, x, y) && !at(gAp, x, y) && !voisin(x, y, creuse)) rongeA++
+            if (creuse(x, y) && at(gAp, x, y) && !voisin(x, y, (xx, yy) => at(gAv, xx, yy) && !creuse(xx, yy))) reboucheA++
+          }
+        }
         j.cas(
-          'la POLARITÉ · un bout ENTIÈREMENT couvert se DÉCOUPE — le refus est une borne, pas un veto',
-          'materialisee true, aucun refus, une coupe, aucune bande, et l’encre part',
-          `gomme ${GOMME_AVALE} en ${X0G - 10} · retiré ${rA.retire} / aperçu ${rA.apercu} · ${JSON.stringify({ mat: rA.materialisee, refus: rA.refus, coupes: rA.coupes, bandes: rA.bandes })}`,
-          rA.materialisee === true && rA.refus === null && rA.coupes === 1 && rA.bandes === 0 && ratio(rA) >= RETIRE_FRAC,
+          'la POLARITÉ · un bout ENTIÈREMENT couvert n’est PAS refusé au titre de l’EMBOUT, et ce qui reste a la FORME de l’aperçu',
+          `aucun refus « embout rond mordu en partie » ; rongé hors de l’aperçu et rebouché dedans < ${100 * FORME_MAX_A} % de l’aire creusée, quel que soit le mécanisme`,
+          `gomme ${GOMME_AVALE} en ${cxA} · aire creusée ${aireA} · rongé ${rongeA} · rebouché ${reboucheA} · ${JSON.stringify({ mat: bA.materialisee, refus: bA.refus, coupes: bA.coupes, bandes: dA.bandes })}`,
+          bA.refus !== 'embout rond mordu en partie' &&
+            aireA > 0 &&
+            rongeA / aireA < FORME_MAX_A &&
+            reboucheA / aireA < FORME_MAX_A,
         )
       }
       // ── LE RELEVÉ NON ASSERTÉ DE LA RÉSERVE n°160 : un frôlement qui couvre DEUX

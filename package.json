@@ -46,6 +46,7 @@
     "banc:visee": "node bancs/banc-visee.mjs",
     "banc:gomme-destructive": "node bancs/banc-gomme-destructive.mjs",
     "banc:gomme-echelle": "node bancs/banc-gomme-echelle.mjs",
+    "banc:gomme-regle": "node bancs/banc-gomme-regle.mjs",
     "banc:capture-gomme": "node bancs/banc-gomme-echelle.mjs --capture",
     "banc:etage": "node bancs/banc-etage.mjs",
     "banc:capture-etage": "node bancs/banc-etage.mjs --capture",

@@ -871,10 +871,16 @@ export function morsurePartielleInfidele(
  * second (n°148 : un garde se pilote par le CONTRAT, pas par le contexte d'appel).
  */
 function sectionPleine(sec: SectionTransverse, r: number): boolean {
-  if (sec.length !== 2) return false
+  return sec.length === 2 && intervallePlein(sec[0]!, sec[1]!, r)
+}
+
+/** Le cœur de `sectionPleine`, sur un intervalle NU — pour que la frontière que
+ * T2 bissecte entre deux points (`frontiereFenetre`) soit jugée par la MÊME
+ * tolérance que les sections de T1, et pas par une seconde (n°66/94). */
+function intervallePlein(a: number, b: number, r: number): boolean {
   if (!(r > 0)) return true
   const d = Math.min(0.5, 1 / r)
-  return sec[0]! <= -1 + d && sec[1]! >= 1 - d
+  return a <= -1 + d && b >= 1 - d
 }
 
 /** LE DISQUE D'EMBOUT du point `i` est-il ENTAMÉ par le polygone ? Rayon nul (le
@@ -1089,6 +1095,63 @@ export function dansLaBande(baked: Float32Array, px: number, py: number): boolea
   return false
 }
 
+/**
+ * UN SOMMET DU POLYGONE EST-IL DANS L'ENCRE du tracé baké (union des capsules) ?
+ *
+ * Le filet de la règle « jamais moins effacé que l'aperçu » (tranche 4c) : T1
+ * n'interroge le polygone qu'aux points du tracé, le sous-échantillonnage entre
+ * deux points s'arrête à `SOUS_PAS_MIN` — une bande posée DANS l'encre d'un trait
+ * fortement grossi ne touche ni l'un ni l'autre, et le geste était un
+ * non-événement. Ce test ne sait pas DÉCOUPER : il dit seulement « la bande mord
+ * cette encre », pour que l'appelant refuse (la bande reste). Même capsule que
+ * `dansLaBande`, avec un écrémage par la bbox du polygone : O(sommets) sur les
+ * seuls segments qui la rencontrent, au relâché.
+ */
+export function sommetDansEncre(baked: Float32Array, poly: number[]): boolean {
+  const n = baked.length / 3
+  if (n < 1 || poly.length < 2) return false
+  let px0 = Infinity
+  let py0 = Infinity
+  let px1 = -Infinity
+  let py1 = -Infinity
+  for (let k = 0; k < poly.length; k += 2) {
+    px0 = Math.min(px0, poly[k]!)
+    px1 = Math.max(px1, poly[k]!)
+    py0 = Math.min(py0, poly[k + 1]!)
+    py1 = Math.max(py1, poly[k + 1]!)
+  }
+  for (let i = 0; i < n; i++) {
+    const ax = baked[i * 3]!
+    const ay = baked[i * 3 + 1]!
+    const ar = baked[i * 3 + 2]!
+    // Le DERNIER point n'ouvre une capsule que s'il est seul : sinon son disque
+    // est déjà le bout (t = 1) de la capsule précédente.
+    if (i + 1 === n && n > 1) break
+    const j = i + 1 < n ? i + 1 : i
+    const bx = baked[j * 3]!
+    const by = baked[j * 3 + 1]!
+    const br = baked[j * 3 + 2]!
+    const rm = ar > br ? ar : br
+    if (Math.max(ax, bx) + rm < px0 || Math.min(ax, bx) - rm > px1) continue
+    if (Math.max(ay, by) + rm < py0 || Math.min(ay, by) - rm > py1) continue
+    const dx = bx - ax
+    const dy = by - ay
+    const len2 = dx * dx + dy * dy
+    for (let k = 0; k < poly.length; k += 2) {
+      const qx = poly[k]!
+      const qy = poly[k + 1]!
+      let t = len2 > 0 ? ((qx - ax) * dx + (qy - ay) * dy) / len2 : 0
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+      const rr = ar + (br - ar) * t
+      const ex = qx - (ax + dx * t)
+      const ey = qy - (ay + dy * t)
+      if (ex * ex + ey * ey < rr * rr) return true
+    }
+  }
+  return false
+}
+
 // ————————————————————————— T2 : DES SECTIONS AUX RUBANS —————————————————————————
 
 /**
@@ -1145,7 +1208,35 @@ export interface RubanTransverse {
    */
   dirStart?: [number, number]
   dirEnd?: [number, number]
+  /**
+   * LA BORNE D'ERREUR DE SES FRONTIÈRES PARTIELLES, en px du repère LOCAL — 0 si
+   * toutes sont pleines. À une frontière bissectée dont l'intervalle n'est PAS
+   * plein (`sectionPleine`), le ruban passe du dernier point plein au point de
+   * frontière par un coin DEVINÉ, et toute l'erreur de forme tient dans ce coin.
+   *
+   * Pour la GOMME (`gomme`), deux points changent, et c'est ce qui rend la borne
+   * vraie : le point PLEIN du début de transition est posé (le coin ne couvre
+   * plus que la transition), et le point de frontière est RECENTRÉ sur l'axe.
+   * Laissé au bord du trait, il mangeait l'arc du tranchage net (la fenêtre se
+   * mesure en arc depuis le bout) et des disques d'axe plus lointains
+   * débordaient le plan sans être tranchés — l'embout qui effleure, A13.
+   * Borne = le plus grand de la TRANSITION et du DEMI-SEGMENT de grille : le
+   * lissage de la ligne centrale arrondit chaque sommet, rayon compris, depuis le
+   * milieu du segment voisin (round 2, mesuré par rastérisation du tessellateur).
+   * Une frontière PLEINE compte le jeu de sa bissection (pas / 32). Hors gomme, la
+   * borne garde le décalage latéral (le lasso et la lame ne la lisent pas).
+   */
+  frontiereFenetre?: number
+  /** Le mécanisme qui fixe cette borne — la gomme nomme son refus par lui : trois
+   * défauts distincts ne doivent pas sortir sous une même cause, fausse pour deux
+   * d'entre eux (n°64 ; une traversée perpendiculaire n'a rien de « partiel »). */
+  frontiereCause?: CauseFrontiere
 }
+
+/** `transition` : transition ou demi-segment d'une frontière PARTIELLE ;
+ * `bissection` : jeu de la bissection d'une frontière PLEINE (pas / 32) ;
+ * `lisere` : liseré toléré par T1, porté par un point de grille (borne infinie). */
+export type CauseFrontiere = 'transition' | 'bissection' | 'lisere'
 
 /**
  * Section transverse d'un point INTERPOLÉ le long du segment (i−1 → i), à la
@@ -1365,6 +1456,66 @@ function bissectionFrontiere(
   bissRes.t = sens === 'apparition' ? lo : hi
 }
 
+/** Résultat de `bissectionPlein` (tampon module, même discipline que `bissRes`) :
+ * seul `t` sert à poser le point plein, que l'appelant pose EXACTEMENT plein. */
+const pleinRes = { t: 0, fa: -1, fb: 1 }
+
+/**
+ * LE DÉBUT DE LA TRANSITION d'une frontière PARTIELLE (gomme, tranche 4c) : le
+ * `tt` le plus proche de la frontière où l'intervalle du ruban est encore PLEIN
+ * au sens de `intervallePlein`, entre `tPlein` (le point de grille voisin) et
+ * `tPartiel` (le point de frontière) — dans un sens comme dans l'autre.
+ *
+ * Pourquoi : sans ce point, le ruban va du point de grille au point de frontière
+ * par un coin interpolé qui commence à rétrécir DÈS le point de grille, alors que
+ * le trait est plein jusqu'au début de la transition. Avec lui, le coin ne couvre
+ * plus que la transition elle-même — exact pour un bord de bande droit.
+ *
+ * `tPlein` non plein à la normale du segment (un virage) : rien à insérer, et
+ * `pleinRes.t` rend `tPlein` inchangé.
+ */
+function bissectionPlein(
+  baked: Float32Array,
+  i: number,
+  a: number,
+  b: number,
+  poly: number[],
+  tPlein: number,
+  tPartiel: number,
+  inside: boolean,
+): void {
+  const ar = baked[(i - 1) * 3 + 2]!
+  const br = baked[i * 3 + 2]!
+  const plein = (tt: number): boolean => {
+    sectionSegmentAu(baked, i, tt, poly, ivBiss, ivBissJ)
+    const iv = inside ? ivBiss : (complementIv(ivBiss, ivBiss2, null, null), ivBiss2)
+    for (let k = 0; k + 1 < iv.length; k += 2) {
+      if (iv[k]! < b && iv[k + 1]! > a) {
+        if (!intervallePlein(iv[k]!, iv[k + 1]!, ar + (br - ar) * tt)) return false
+        pleinRes.fa = iv[k]!
+        pleinRes.fb = iv[k + 1]!
+        return true
+      }
+    }
+    return false
+  }
+  pleinRes.t = tPlein
+  pleinRes.fa = -1
+  pleinRes.fb = 1
+  if (!plein(tPlein)) return
+  let lo = tPlein
+  let hi = tPartiel
+  for (let k = 0; k < 6; k++) {
+    const mid = (lo + hi) / 2
+    if (plein(mid)) lo = mid
+    else hi = mid
+  }
+  // Re-fixe l'intervalle AU point retenu : la boucle peut avoir fini sur un
+  // `mid` non plein, qui a laissé `fa/fb` d'une autre position.
+  plein(lo)
+  pleinRes.t = lo
+}
+
 /**
  * ═══ IL N'Y A PLUS DE SEUIL D'ANGLE — LA CONDITION L'A REMPLACÉ ═══
  *
@@ -1559,6 +1710,14 @@ export function rubansDepuisSections(
    * réinterroge entre deux points de grille. Le passer deux fois est le prix
    * d'une signature qui ne stocke rien : T1 et T2 restent des fonctions pures. */
   polyRef: number[],
+  /**
+   * LA GOMME (tranche 4c) : à une frontière PARTIELLE d'un ruban DEHORS, poser en
+   * plus le point PLEIN du début de la transition (`bissectionPlein`), et
+   * mesurer la fenêtre depuis lui. Le lasso et la lame ne le passent pas : leur
+   * géométrie ne bouge pas d'un bit (chez eux le pris et le reste se RECOUVRENT,
+   * chez la gomme le pris est détruit et le coin se voit).
+   */
+  gomme = false,
 ): RubanTransverse[] {
   const n = baked.length / 3
   const finis: RubanTransverse[] = []
@@ -1570,6 +1729,8 @@ export function rubansDepuisSections(
     a: number
     b: number
     vu: boolean
+    fenetre: number
+    cause: CauseFrontiere | undefined
   }
   /**
    * REPLI quand le trait porte un bout DÉJÀ coupé mais AUCUN plan pour le
@@ -1609,6 +1770,8 @@ export function rubansDepuisSections(
       capEnd,
       dirStart: o.dirStart,
       dirEnd,
+      frontiereFenetre: o.fenetre,
+      frontiereCause: o.cause,
     }
     finis.push(r)
     return r
@@ -1942,17 +2105,31 @@ export function rubansDepuisSections(
       const px = cx + (okN ? nrm[0]! * mid * r : 0)
       const py = cy + (okN ? nrm[1]! * mid * r : 0)
       const pw = half * r
+      /**
+       * LE LISERÉ TOLÉRÉ (gomme, round 2) : la règle unique (T1) tient pour PLEINE
+       * une section prise à un px de dessin près — le reste DEHORS est alors un
+       * liseré au bord, que ce point de grille porte décalé et minuscule. La spline
+       * qui passe par lui ondule et perd de l'encre voisine (mesuré : 3,5 à 5,4 px
+       * sur des dabs et des gommes ondulées). Doute, donc bande : borne infinie.
+       */
+      const lisere = gomme && !inside && !capRond && !intervallePlein(a, b, r)
       if (pris) {
         pris.vu = true
         pris.a = a
         pris.b = b
         pris.pts.push(px, py, pw)
+        if (lisere) {
+          pris.fenetre = Infinity
+          pris.cause = 'lisere'
+        }
         rest.push(pris)
       } else {
         const pts: number[] = []
         /** Le plan de CE bout, lu sur l'arête du lasso qui a fait la frontière
          * (`planFrontiere`) — la tangente du segment n'en est plus que le repli. */
         let dirFrontiere: [number, number] | undefined
+        let fenetre = 0
+        let cause: CauseFrontiere | undefined
         if (i > 0) {
           // PRÉFIXE AU POINT DE FRONTIÈRE, bissecté le long du segment — l'équi-
           // valent du point de croisement que le clip longitudinal insère. Le
@@ -1970,8 +2147,39 @@ export function rubansDepuisSections(
           const fr = pr + (r - pr) * tf
           const fmid = (bissRes.fa + bissRes.fb) / 2
           const fhalf = (bissRes.fb - bissRes.fa) / 2
+          // Apparition PARTIELLE : le coin va de la frontière (tf) au premier point
+          // plein — le début de transition posé ici pour la gomme, sinon le point
+          // de grille SUIVANT (i). Cf. `frontiereFenetre` pour ce que la gomme
+          // change au point de frontière lui-même (recentré sur l'axe).
+          const partielleA = !intervallePlein(bissRes.fa, bissRes.fb, fr)
+          const recentre = gomme && !inside && partielleA
           // normale du SEGMENT au point de frontière (cf. `snx`/`sny` plus haut)
-          pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
+          if (recentre) pts.push(fx, fy, fhalf * fr)
+          else pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
+          if (partielleA) {
+            let tS = 1
+            if (recentre) {
+              bissectionPlein(baked, i, a, b, polyRef, 1, tf, inside)
+              if (pleinRes.t < 1) {
+                tS = pleinRes.t
+                // EXACTEMENT plein : sur l'axe, au rayon du trait — pas l'intervalle
+                // « plein à la tolérance », qui peut être d'un px court et décentré
+                // et rongeait un liseré le long du bord (garde, round 2).
+                pts.push(pcx + (cx - pcx) * tS, pcy + (cy - pcy) * tS, pr + (r - pr) * tS)
+              }
+            }
+            // La transition, et le DEMI-SEGMENT de grille : le lissage de la ligne
+            // centrale (`smoothCenterline`) arrondit chaque sommet — rayon compris —
+            // depuis le MILIEU du segment voisin, donc le rétrécissement commence
+            // jusqu'à un demi-segment avant le point plein (garde, round 2).
+            fenetre = recentre
+              ? Math.max((tS - tf) * slen, slen / 2)
+              : Math.max((tS - tf) * slen, Math.abs(fmid) * fr)
+            cause = 'transition'
+          } else {
+            fenetre = slen / 32 // frontière pleine : le seul jeu est celui de la bissection
+            cause = 'bissection'
+          }
         }
         pts.push(px, py, pw)
         const neuf: Ouvert = {
@@ -1988,6 +2196,8 @@ export function rubansDepuisSections(
           a,
           b,
           vu: true,
+          fenetre: lisere ? Infinity : fenetre,
+          cause: lisere ? 'lisere' : cause,
         }
         rest.push(neuf)
         // Le point 0 n'est pas une coupure du lasso mais le bout du TRAIT : il
@@ -2013,7 +2223,30 @@ export function rubansDepuisSections(
         const fr = pr + (r - pr) * tf
         const fmid = (bissRes.fa + bissRes.fb) / 2
         const fhalf = (bissRes.fb - bissRes.fa) / 2
-        o.pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
+        // Disparition PARTIELLE : le coin va du dernier point plein — le début de
+        // transition posé ici pour la gomme, sinon le point de grille PRÉCÉDENT
+        // (i − 1) — à la frontière (tf). Même borne qu'à l'apparition.
+        const partielleD = !intervallePlein(bissRes.fa, bissRes.fb, fr)
+        const recentreD = gomme && !o.inside && partielleD
+        let f: number
+        if (partielleD) {
+          let tS = 0
+          if (recentreD) {
+            bissectionPlein(baked, i, o.a, o.b, polyRef, 0, tf, o.inside)
+            if (pleinRes.t > 0) {
+              tS = pleinRes.t
+              // EXACTEMENT plein (cf. l'apparition).
+              o.pts.push(pcx + (cx - pcx) * tS, pcy + (cy - pcy) * tS, pr + (r - pr) * tS)
+            }
+          }
+          f = Math.max((tf - tS) * slen, recentreD ? slen / 2 : Math.abs(fmid) * fr)
+        } else f = slen / 32 // frontière pleine : jeu de la bissection
+        if (f > o.fenetre) {
+          o.fenetre = f
+          o.cause = partielleD ? 'transition' : 'bissection'
+        }
+        if (recentreD) o.pts.push(fx, fy, fhalf * fr)
+        else o.pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
       }
       // Fermé en cours de tracé : le bout est une COUPURE, et son plan est celui
       // de L'ARÊTE DU LASSO qui l'a faite. L'appariement ci-dessous le donne au

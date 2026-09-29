@@ -73,6 +73,7 @@ import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
   bandeInvisibleAT1,
   bandeSelfTest,
+  type CauseFrontiere,
   contourDeBande,
   largeurHorsEmbouts,
   morsurePartielleInfidele,
@@ -84,6 +85,7 @@ import {
   sectionsTransverses,
   segPolyCrossings,
   segTs,
+  sommetDansEncre,
   transverse2SelfTest,
   transverseSelfTest,
 } from './transverse'
@@ -1406,7 +1408,15 @@ function meshFromGeo(
  * serait exactement la divergence que cette porte supprime.
  */
 function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
-  const masque = s.dragging && s.erase
+  /**
+   * MASQUE dès qu'une bande de gomme est sur un mesh — qu'elle GLISSE ou qu'elle
+   * soit devenue LOUPE (S1, garde du round 1 de la 4c). Une bande gardée passe en
+   * loupe comme n'importe quel trait (A > seuil) ; sans ceci elle était peinte en
+   * NOIR (sa couleur de convention) et ne gravait plus son trou — mesuré : l'écran
+   * entier noir après ×10³. Le masque la range aussi dans `dragEraseHostFor`,
+   * AVANT le champ, là où sa profondeur tient l'encre plus ancienne.
+   */
+  const masque = s.erase && (s.dragging || s.loupe)
   /**
    * ⚠️ LA PROFONDEUR, ET C'EST LE PIÈGE LE PLUS PROBABLE DE LA PHASE 1 (mur n°4
    * de `docs/zoom-profond.md`). Un mesh individuel qui n'écrit pas la profondeur
@@ -8029,7 +8039,7 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * puisse l'interroger.
  *
  * `refus` porte la CAUSE quand la bande est conservée, jamais un simple booléen :
- * les causes ne demandent pas la même action de qui les lit. Elles sont **ONZE**,
+ * les causes ne demandent pas la même action de qui les lit. Elles sont **SEIZE**,
  * et cette liste est tenue à jour parce qu'un compte faux y a déjà survécu à sa
  * correction (elle était écrite « trois » quand le code en portait six) :
  *
@@ -8042,12 +8052,24 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points, ou ne touche qu'UN point sans traverser l'axe : T1 ne la voit pas, T2 ne saurait pas la bissecter |
  * | `embout rond mordu en partie` | la bande entame le DISQUE d'un bout vrai : T2 y redonne le rayon PLEIN, donc le survivant reboucherait la morsure |
  * | `morsure partielle (…)` | une section mordue n'est pas PLEINE : T2 reconstruit par rubans + spline, il ne coupe pas — hors traversée pleine, la forme rendue est devinée |
+ * | `morsure partielle (bande dans l’encre, entre deux sous-points)` | (4c) la bande est DANS l'encre d'un trait fortement grossi, entre deux points et deux sous-points : ni section ni croisement — un sommet de la bande dans l'encre suffit à dire qu'elle mord |
+ * | `frontière de découpe partielle (transition)` | (4c) la frontière que T2 bissecte entre deux points n'est pas pleine, et sa transition ou son demi-segment de grille dépasse 2 px écran — l'embout qui effleure le bord d'un trait épais : la découpe rebouchait l'entaille |
+ * | `frontière de découpe (jeu de bissection, pas lâche)` | (4c) la frontière est PLEINE mais la bissection ne la situe qu'à pas / 32 près, et ce jeu dépasse 2 px écran : traversée franche d'un trait lâche (pas > 64 px écran) |
+ * | `frontière de découpe (liseré toléré)` | (4c) T1 a tenu pour pleine une section prise à un px de dessin près : un point de grille du survivant porte le liseré restant, et la spline qui passe par lui ondule — borne infinie (`lisereTolere`) |
+ * | `encre ancienne sous la gomme (régime exact …)` | (4c) un ancêtre grossi au-delà de 2⁴⁸ a son encre sous la bande : on ne sait pas le découper, la bande du nœud de naissance tient son mesh d'arête |
  * | `budget (N > 64)` | trop de traits pour un seul relâché |
  * | `budget de sous-échantillonnage` | la bande sous l'enveloppe d'un U, ou le plancher de sous-pas actif après un fort zoom : trop de sections virtuelles pour un relâché — géométrie INCOMPLÈTE, bande gardée |
  * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
  * | `bande dégénérée` | garde d'entrée : contour à moins de 3 sommets |
  *
- * Toutes sont exercées par `banc:gomme-destructive` sauf DEUX, et elles le disent.
+ * Un geste REFUSÉ en profondeur pose en plus des bandes SŒURS dans les nœuds
+ * ancêtres (`soeursNoeuds`) ; `noeudsImprecis` compte ceux où la précision
+ * l'interdisait. Les causes (4c) sont exercées par `banc:gomme-regle`, sauf deux :
+ * le jeu de bissection l'est par `banc:gomme-destructive` (traversée à pas 70), et
+ * le liseré toléré par la seule sonde de la garde, qui rastérise le tessellateur
+ * (aucun geste de banc ne le déclenche encore).
+ *
+ * Toutes les autres sont exercées par `banc:gomme-destructive` sauf DEUX, et elles le disent.
  * `bande dégénérée` est une garde d'entrée que je ne sais pas déclencher. Et
  * `trop de tronçons` ne l'est PLUS depuis l'arbitrage du 18/09 : le seul geste
  * qui l'atteignait — une gomme droite en travers d'un peigne — prend des sections
@@ -8077,6 +8099,16 @@ let gommeBilan: {
    * contient ses propres attentes de frames et ne dit rien du moteur. Jumeau de
    * `coutLasso.ms`. */
   ms: number
+  /** Geste REFUSÉ en profondeur (tranche 4c) : bandes sœurs posées dans des
+   * nœuds ANCÊTRES, et nœuds où la précision l'interdisait — leur encre sous la
+   * gomme peut revenir (selon l'ordre des champs), et c'est ce compteur qui le
+   * dit. */
+  soeursNoeuds: number
+  noeudsImprecis: number
+  /** La plus grande borne FINIE d'erreur de frontière du plan, en px écran ; un
+   * liseré (borne infinie, `null` une fois sérialisé) se dit par `lisereTolere`. */
+  erreurFrontierePx: number
+  lisereTolere: boolean
 } = {
   materialisee: false,
   refus: null,
@@ -8086,6 +8118,10 @@ let gommeBilan: {
   candidats: 0,
   mordus: 0,
   ms: 0,
+  soeursNoeuds: 0,
+  noeudsImprecis: 0,
+  erreurFrontierePx: 0,
+  lisereTolere: false,
 }
 
 /**
@@ -8115,10 +8151,53 @@ interface PlanGomme {
    * corriger (leçon n°64), et il y en a plusieurs ici qui n'ont rien à voir.
    */
   refus: string | null
+  /**
+   * LES NŒUDS ANCÊTRES dont au moins un trait est MORDU, avec la triade de la
+   * bande dans LEURS unités (tranche 4c). Si le geste est refusé, la bande gardée
+   * naît dans le nœud de naissance, dont le champ est rendu APRÈS celui de la
+   * racine, et à une place entre nœuds que rien ne garantit (`fieldFor`) : elle
+   * ne tient pas forcément leur encre. `endStroke` y pose donc des bandes SŒURS —
+   * une par nœud, comme `bandesSoeurs` en pose une par calque.
+   */
+  ancetres: NoeudGomme[]
+  /** La plus grande borne FINIE d'erreur de frontière rencontrée
+   * (`frontiereFenetre`), en px ÉCRAN — publiée au bilan, pour que le banc
+   * vérifie qu'une découpe ne passe qu'avec une borne sous `TOL_FRONTIERE_PX`.
+   * Un liseré n'a pas de borne finie : il lève `lisereTolere`. */
+  erreurFrontierePx: number
+  lisereTolere: boolean
 }
+
+/** Un nœud ancêtre sous la bande, et la bande exprimée dans ses unités. */
+interface NoeudGomme {
+  nd: number
+  ox: number
+  oy: number
+  dz: number
+}
+/** Le cas de tous les jours (racine, ou geste matérialisé) : aucune allocation. */
+const AUCUN_NOEUD: readonly NoeudGomme[] = []
+/**
+ * LA PRÉCISION EXIGÉE d'une bande sœur de nœud, en px écran : `ulp(origine) ·
+ * zoom du nœud`, le pas dont sa position peut sauter. Au-delà d'un demi-pixel,
+ * elle serait posée À CÔTÉ de l'aperçu — on ne la pose pas, et le bilan le dit
+ * (`noeudsImprecis`) : de l'encre qui revient, jamais en silence.
+ */
+const PRECISION_SOEUR_PX = 0.5
+/**
+ * LA TOLÉRANCE D'UNE FRONTIÈRE DE DÉCOUPE, en px ÉCRAN — la borne maximale de
+ * l'écart de forme qu'une découpe peut laisser (cf. `frontiereFenetre`). 2 px :
+ * celle que `banc:gomme-regle` annonce pour la FORME (effacé-après ⊇
+ * effacé-pendant), pour que le moteur et son banc parlent de la même grandeur.
+ */
+const TOL_FRONTIERE_PX = 2
 
 /**
  * LA GOMME DEVIENT DESTRUCTIVE (T7) — le plan d'un coup de gomme.
+ *
+ * **LA RÈGLE (tranche 4c) : au relâché, tout pixel que l'aperçu effaçait reste
+ * effacé, dans tous les nœuds visibles — la découpe n'est permise que CERTAINE ;
+ * dans le doute, la bande reste, posée dans chaque nœud dont l'encre est dessous.**
  *
  * ⛔ **JAMAIS APPELÉE PENDANT LE GESTE.** Un dab de gomme est O(1) aujourd'hui
  * (une bande qui écrit sa profondeur) ; en destructif il devient
@@ -8193,7 +8272,7 @@ interface PlanGomme {
  * document en `?legacy=1` et par tout trait verrouillé en épaisseur.
  */
 function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: number, fy: number, ndNe: number, portee: number[] | null, calque: number): PlanGomme {
-  const plan: PlanGomme = { candidats: 0, mordus: 0, coupes: [], avales: [], refus: null }
+  const plan: PlanGomme = { candidats: 0, mordus: 0, coupes: [], avales: [], refus: null, ancetres: [], erreurFrontierePx: 0, lisereTolere: false }
   if (!useChunks) {
     plan.refus = 'legacy'
     return plan
@@ -8275,7 +8354,13 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
    * COPIE du tampon partagé de `noeudsActifs()` : `ecranVersNoeud` ne le
    * réécrit pas, mais un appel imbriqué futur le ferait sous la boucle.
    */
-  const cibles: Array<{ s: StrokeRec; monde: number[]; dz: number }> = []
+  const cibles: Array<{ s: StrokeRec; monde: number[]; dz: number; nd: number }> = []
+  /** Les ancêtres en RÉGIME EXACT : jamais découpés (cf. le filtre plus bas),
+   * mais regardés — leur encre sous la bande impose le refus. */
+  const exacts: Array<{ s: StrokeRec; monde: number[]; nd: number }> = []
+  /** La triade de la bande dans chaque nœud ANCÊTRE qui a des candidats : ne
+   * deviendra une bande sœur que si l'un d'eux est MORDU (`mordusNd`, B3). */
+  const triades = new Map<number, NoeudGomme>()
   for (const nd of noeudsActifs().slice()) {
     // La bande dans les unités de CE nœud : son origine d'écran portée par
     // `ecranVersNoeud`, puis le contour (px d'écran dé-rotés, cf. `endStroke`)
@@ -8305,6 +8390,7 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     }
     // `indexFor(nd)` ne range que des traits de `nd` : bbox, candidats et
     // `mondeVersStrokeLocal` parlent le même repère (n°50).
+    const avant = cibles.length + exacts.length
     indexFor(nd).query(x0, y0, x1, y1, 0, (id) => {
       const s = strokes[id]!
       // LA PORTÉE EST EXACTEMENT CELLE DE LA GOMME D'AUJOURD'HUI — arbitrage 2 du
@@ -8317,19 +8403,48 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
       // f64 ne résout plus une bande de quelques px — la découper n'a pas de sens
       // (la raison est la PRÉCISION : le budget, lui, peut aussi être épuisé par
       // une longue diagonale d'ancêtre NON exacte, le pas étant planché à
-      // `SOUS_PAS_MIN`). Écarté ; son encre sous la bande revient au relâché
-      // (rapport 4b). `vueSeuilExact` est celui de `nd`, posé par l'`ecranVersNoeud`
-      // ci-dessus. Filtre réservé aux ancêtres : au nœud de naissance, un trait
-      // tracé en plein dézoom (drawZoom < 2⁻¹⁶) peut être en arête à Δ = 0
-      // (B23/B24), et ce chemin reste celui d'avant la tranche.
-      if (ancetre && camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) return
-      cibles.push({ s, monde, dz })
+      // `SOUS_PAS_MIN`). Jamais découpé, mais mis À PART : si la bande est dans
+      // son encre, le geste est refusé (ci-dessous). `vueSeuilExact` est celui de
+      // `nd`, posé par l'`ecranVersNoeud` ci-dessus. Filtre réservé aux ancêtres :
+      // au nœud de naissance, un trait tracé en plein dézoom (drawZoom < 2⁻¹⁶)
+      // peut être en arête à Δ = 0 (B23/B24), et ce chemin reste celui d'avant.
+      if (ancetre && camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) {
+        exacts.push({ s, monde, nd })
+        return
+      }
+      cibles.push({ s, monde, dz, nd })
     })
+    if (ancetre && cibles.length + exacts.length > avant) triades.set(nd, { nd, ox, oy, dz })
   }
   plan.candidats = cibles.length
-  if (cibles.length > GOMME_BUDGET_TRAITS) {
-    plan.refus = `budget (${cibles.length} > ${GOMME_BUDGET_TRAITS})`
+  // Les exacts comptent dans le budget de TRAITS (B4) : chacun coûte un
+  // `bakeRadius` et un `sommetDansEncre`, et rien d'autre ne les borne.
+  if (cibles.length + exacts.length > GOMME_BUDGET_TRAITS) {
+    plan.refus = `budget (${cibles.length + exacts.length} > ${GOMME_BUDGET_TRAITS})`
+    // La géométrie n'a pas été examinée : on ne sait pas QUI est mordu. Les
+    // bandes sœurs vont donc à tout ancêtre qui a un candidat — une bande de
+    // trop plutôt que de l'encre qui revient.
+    plan.ancetres = [...triades.values()]
     return plan
+  }
+  /** Les nœuds ANCÊTRES dont au moins un trait est MORDU — les seuls qui recevront
+   * une bande sœur si le geste est refusé (B3 : une bande qui ne mord rien est
+   * une dette pure). */
+  const mordusNd = new Set<number>()
+  /**
+   * L'ENCRE ANCIENNE EN RÉGIME EXACT SOUS LA BANDE — on ne sait pas la découper,
+   * donc la bande reste. Elle est rendue en MESH d'arête (`sc.meshes`), APRÈS tous
+   * les champs : la bande du nœud de naissance la tient. Le test est celui de la
+   * capsule en unités locales ; à ce grossissement il est grossier près d'un bord
+   * (quantum `ulp · drawZoom`), exact dans l'« uni » — et un refus de trop ne coûte
+   * qu'une bande, jamais de l'encre.
+   */
+  for (const { s, monde, nd } of exacts) {
+    if (!sommetDansEncre(bakeRadius(s.points, s.brush), mondeVersStrokeLocal(s, monde))) continue
+    mordusNd.add(nd)
+    if (plan.refus !== null) continue
+    plan.mordus++
+    plan.refus = 'encre ancienne sous la gomme (régime exact : ni découpe ni section possibles)'
   }
   /**
    * ⚠️ LES REFUS PAR TRAIT SE DÉCIDENT SUR LA MORSURE, PAS SUR LA BBOX.
@@ -8344,7 +8459,15 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
    * Le BUDGET, lui, reste sur les candidats et c'est délibéré : c'est une borne
    * de COÛT, et elle doit tomber AVANT le travail géométrique qu'elle borne.
    */
-  for (const { s, monde, dz } of cibles) {
+  /**
+   * ⚠️ UN REFUS NE SORT PLUS DE LA BOUCLE (B3) : le PREMIER fixe la cause, puis
+   * seuls les candidats des nœuds ANCÊTRES sont encore examinés — jusqu'à « mord /
+   * ne mord pas », jamais jusqu'à T2 — pour savoir quels nœuds recevront une
+   * bande sœur. À la racine, rien n'est examiné après le refus : le plan rendu
+   * est celui d'avant. Borné par le budget : épuisé, un ancêtre compte MORDU.
+   */
+  for (const { s, monde, dz, nd } of cibles) {
+    if (plan.refus !== null && nd === ndNe) continue
     // Le polygone dans le repère de CE trait — cf. `mondeVersStrokeLocal`, et
     // la note qui dit pourquoi son jumeau du lasso ne peut pas y déléguer.
     const local = mondeVersStrokeLocal(s, monde)
@@ -8436,8 +8559,9 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
      * signifie « épuisé pile sur le dernier travail utile », un verdict valable.
      */
     if (budget.reste < 0) {
-      plan.refus = `budget de sous-échantillonnage (${budgetSections} sections épuisées, contour ${contour.length / 2} sommets)`
-      return plan
+      if (nd !== ndNe) mordusNd.add(nd)
+      plan.refus ??= `budget de sous-échantillonnage (${budgetSections} sections épuisées, contour ${contour.length / 2} sommets)`
+      continue
     }
     /**
      * ⚠️ CE QUE T1 VOIT ET QUE T2 NE SAIT PAS RENDRE — l'autre bout de la chaîne,
@@ -8468,7 +8592,18 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
       s.brush.capStart !== false,
       s.brush.capEnd !== false,
     )
-    if (!mord && !aveugle && infidele === null) continue // la bbox le disait candidat, la géométrie dit non
+    /**
+     * ⚠️ LE DOUTE DEVIENT UN REFUS (tranche 4c, angle mort C) : une bande posée
+     * DANS l'encre d'un trait fortement grossi tombe entre deux points ET entre
+     * deux sous-points (plancher `SOUS_PAS_MIN`) — ni section, ni croisement, ni
+     * embout, et le geste était un non-événement. Un sommet de la bande dans
+     * l'encre suffit à dire « elle mord » ; on ne sait pas la découper, on garde
+     * la bande. Évalué seulement quand tout le reste s'est tu.
+     */
+    const dansEncre = !mord && !aveugle && infidele === null && sommetDansEncre(baked, local)
+    if (!mord && !aveugle && infidele === null && !dansEncre) continue // la bbox le disait candidat, la géométrie dit non
+    if (nd !== ndNe) mordusNd.add(nd)
+    if (plan.refus !== null) continue
     plan.mordus++
     // Le refus « pas du trait » vient APRÈS « épaisseur verrouillée » et
     // « translucide » (garde du 2026-09-15) : la bande est gardée dans les trois
@@ -8476,7 +8611,7 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     // que la bande croise entre deux points est d'abord translucide.
     if (s.thicknessLocked) {
       plan.refus = 'épaisseur verrouillée'
-      return plan
+      continue
     }
     /**
      * ⚠️ L'ENCRE TRANSLUCIDE — le MUR n°4, et la lame le refuse déjà.
@@ -8502,11 +8637,15 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
      */
     if (s.alpha < 1) {
       plan.refus = 'translucide'
-      return plan
+      continue
     }
     if (aveugle) {
       plan.refus = 'bande plus fine que le pas du trait'
-      return plan
+      continue
+    }
+    if (dansEncre) {
+      plan.refus = 'morsure partielle (bande dans l’encre, entre deux sous-points)'
+      continue
     }
     // Les deux causes de T2 viennent APRÈS celle de T1, et c'est le même principe
     // que pour « épaisseur verrouillée » / « translucide » : la cause rendue doit
@@ -8515,11 +8654,11 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     // changerait rien à ce qu'il faut corriger.
     if (infidele === 'embout') {
       plan.refus = 'embout rond mordu en partie'
-      return plan
+      continue
     }
     if (infidele === 'partielle') {
       plan.refus = 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)'
-      return plan
+      continue
     }
     const rubans = rubansDepuisSections(
       baked,
@@ -8529,6 +8668,7 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
       s.brush.cutStartDir,
       s.brush.cutEndDir,
       local,
+      true, // la gomme : point plein au début de transition, fenêtre bornée (4c)
     )
     // ON GARDE CE QUI EST DEHORS. C'est l'inverse du lasso — là-bas le `inside`
     // est ce qu'on prend, ici c'est ce qu'on efface — et c'est la seule ligne de
@@ -8536,7 +8676,46 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     const survivants = rubans.filter((r) => !r.inside)
     if (rubans.length > TRONCONS_MAX) {
       plan.refus = `trop de tronçons (${rubans.length} > ${TRONCONS_MAX})`
-      return plan
+      continue
+    }
+    /**
+     * LES FRONTIÈRES QUE T2 A BISSECTÉES, JUGÉES PAR LEUR ERREUR (tranche 4c, A13 ;
+     * rounds 1 et 2 de la garde). `rubansDepuisSections(…, gomme)` pose le point
+     * EXACTEMENT plein du début de transition et recentre le point de frontière
+     * sur l'axe ; `frontiereFenetre` borne alors l'écart de forme par la plus
+     * grande de trois longueurs : la transition, le DEMI-SEGMENT de grille (le
+     * lissage de la ligne centrale arrondit chaque sommet depuis le milieu du
+     * segment voisin), et, pour une frontière pleine, le jeu de sa bissection
+     * (pas / 32). Un liseré toléré par T1 porté par un point de grille la rend
+     * infinie. Au-delà de la tolérance annoncée, en px ÉCRAN : bande — dans le
+     * doute, la bande. Unités : px locaux → unités du nœud (÷ drawZoom) → px
+     * écran (× dz). Mesuré par rastérisation du tessellateur (garde) : pire
+     * découpe restante 1,68 px.
+     */
+    let fenetre = 0
+    let finie = 0
+    let cause: CauseFrontiere | undefined
+    for (const r of survivants) {
+      const f = r.frontiereFenetre ?? 0
+      if (f > fenetre) {
+        fenetre = f
+        cause = r.frontiereCause
+      }
+      if (f < Infinity && f > finie) finie = f
+    }
+    const erreurPx = (fenetre * dz) / s.drawZoom
+    const erreurFinie = (finie * dz) / s.drawZoom
+    if (erreurFinie > plan.erreurFrontierePx) plan.erreurFrontierePx = erreurFinie
+    if (fenetre === Infinity) plan.lisereTolere = true
+    if (erreurPx > TOL_FRONTIERE_PX) {
+      // La cause est celle de la plus grande borne : trois défauts, trois noms (n°64).
+      plan.refus =
+        cause === 'lisere'
+          ? 'frontière de découpe (liseré toléré)'
+          : cause === 'bissection'
+            ? 'frontière de découpe (jeu de bissection, pas lâche)'
+            : 'frontière de découpe partielle (transition)'
+      continue
     }
     if (survivants.length === 0) {
       // La bande recouvre TOUT le trait : il n'en reste rien.
@@ -8554,6 +8733,7 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
       })),
     })
   }
+  plan.ancetres = [...mordusNd].map((n) => triades.get(n)!).filter((t) => t !== undefined)
   return plan
 }
 
@@ -18647,40 +18827,87 @@ function bandesSoeurs(rec: StrokeRec, pts: Float32Array): StrokeRec[] {
   const out: StrokeRec[] = []
   for (const layerId of eraseScope!) {
     if (layerId === rec.layerId) continue
-    // Buffer PROPRE par bande : les points d'un trait sont re-swappés par l'undo
-    // d'un transform et réécrits par une simplification — deux traits qui
-    // partageraient un Float32Array se corrompraient l'un l'autre (leçon n°7,
-    // prise du côté des données).
-    const soeur = addStroke(
-      pts.slice(),
-      rec.originX,
-      rec.originY,
-      rec.drawZoom,
-      rec.brush,
-      rec.color,
-      false, // la gomme pixel n'est jamais verrouillée en épaisseur
-      rec.alpha,
-      layerId,
-      rec.nd ?? 0, // bande sœur de gomme : le nœud du trait qu'elle suit
-      true,
-      rec.alphaLocked,
-    )
-    soeur.epoch = epoch
-    mountStroke(soeur)
-    if (soeur.mesh) mounted.push(soeur)
-    // Même entretien que la bande du calque actif, branche par branche : sans
-    // ce `recentStrokes`, une sœur posée en vue DENSE serait démontée par la
-    // purge avant que la tuile qui la porte soit recuite — le trou clignoterait
-    // sur les autres calques et pas sur l'actif (leçon n°49 : un état de trait
-    // s'honore dans CHAQUE branche de montage, vue dense comprise).
-    recentStrokes.push(soeur)
-    if (recentStrokes.length > 64) recentStrokes.shift()
-    tiles.invalidate(soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1)
-    persist.markDirty(soeur.id)
-    stack.touch(layerId)
-    out.push(soeur)
+    out.push(poserBandeSoeur(rec, pts, layerId, rec.nd ?? 0, rec.originX, rec.originY, rec.drawZoom))
   }
   return out
+}
+
+/**
+ * UNE BANDE SŒUR de `rec` — sur `layerId`, dans le nœud `nd`, à l'origine et au
+ * zoom de CE nœud. Le corps d'origine de `bandesSoeurs`, extrait pour que les
+ * sœurs par calque et par nœud (4c) ne soient qu'UNE écriture (n°66).
+ */
+function poserBandeSoeur(
+  rec: StrokeRec,
+  pts: Float32Array,
+  layerId: number,
+  nd: number,
+  ox: number,
+  oy: number,
+  dz: number,
+): StrokeRec {
+  // Buffer PROPRE par bande : les points d'un trait sont re-swappés par l'undo
+  // d'un transform et réécrits par une simplification — deux traits qui
+  // partageraient un Float32Array se corrompraient l'un l'autre (leçon n°7,
+  // prise du côté des données).
+  const soeur = addStroke(
+    pts.slice(),
+    ox,
+    oy,
+    dz,
+    rec.brush,
+    rec.color,
+    false, // la gomme pixel n'est jamais verrouillée en épaisseur
+    rec.alpha,
+    layerId,
+    nd, // bande sœur de gomme : le nœud dont elle doit tenir l'encre
+    true,
+    rec.alphaLocked,
+  )
+  soeur.epoch = epoch
+  mountStroke(soeur)
+  if (soeur.mesh) mounted.push(soeur)
+  // Même entretien que la bande du calque actif, branche par branche : sans
+  // ce `recentStrokes`, une sœur posée en vue DENSE serait démontée par la
+  // purge avant que la tuile qui la porte soit recuite — le trou clignoterait
+  // sur les autres calques et pas sur l'actif (leçon n°49 : un état de trait
+  // s'honore dans CHAQUE branche de montage, vue dense comprise).
+  recentStrokes.push(soeur)
+  if (recentStrokes.length > 64) recentStrokes.shift()
+  tiles.invalidate(soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1)
+  persist.markDirty(soeur.id)
+  stack.touch(layerId)
+  return soeur
+}
+
+/**
+ * LES BANDES SŒURS PAR NŒUD (tranche 4c) — le pendant de `bandesSoeurs` sur
+ * l'autre axe : une bande par nœud ANCÊTRE qui a de l'encre sous la gomme, sur
+ * le calque actif et sur chaque calque de la portée, dans les unités de CE nœud
+ * (la triade que le plan a calculée). Même pas d'historique que `rec`.
+ *
+ * Un nœud où la bande ne tiendrait pas sa place à un demi-pixel près
+ * (`PRECISION_SOEUR_PX`) n'en reçoit pas : il est COMPTÉ, pour le bilan.
+ */
+function bandesNoeuds(
+  rec: StrokeRec,
+  pts: Float32Array,
+  ancetres: readonly NoeudGomme[],
+): { bandes: StrokeRec[]; imprecis: number } {
+  const bandes: StrokeRec[] = []
+  let imprecis = 0
+  for (const a of ancetres) {
+    if (Math.max(Math.abs(a.ox), Math.abs(a.oy)) * 2 ** -52 * a.dz >= PRECISION_SOEUR_PX) {
+      imprecis++
+      continue
+    }
+    bandes.push(poserBandeSoeur(rec, pts, rec.layerId, a.nd, a.ox, a.oy, a.dz))
+    if (eraseScope === null) continue
+    for (const layerId of eraseScope) {
+      if (layerId !== rec.layerId) bandes.push(poserBandeSoeur(rec, pts, layerId, a.nd, a.ox, a.oy, a.dz))
+    }
+  }
+  return { bandes, imprecis }
 }
 
 function endStroke(): void {
@@ -18850,6 +19077,8 @@ function endStroke(): void {
      * repli inventé pour l'occasion (leçon n°58) — c'est le chemin de production
      * de `?legacy=1` et de tout trait à épaisseur verrouillée.
      */
+    /** Les nœuds ancêtres du plan REFUSÉ — lus plus bas pour leurs bandes sœurs. */
+    let ancetresGomme: readonly NoeudGomme[] = AUCUN_NOEUD
     if (liveIsErase) {
       const t0 = performance.now()
       // `fx/fy` (l'origine d'ÉCRAN de `pts`) : le plan en redérive la triade de
@@ -18868,6 +19097,10 @@ function endStroke(): void {
           candidats: plan.candidats,
           mordus: plan.mordus,
           ms: +(performance.now() - t0).toFixed(3),
+          soeursNoeuds: 0,
+          noeudsImprecis: 0,
+          erreurFrontierePx: +plan.erreurFrontierePx.toFixed(3),
+          lisereTolere: plan.lisereTolere,
         }
         // RIEN N'EST AJOUTÉ AU DOCUMENT — pas même quand la gomme n'a mordu
         // personne. Une bande qui ne mord rien est une dette pure : elle
@@ -18913,7 +19146,12 @@ function endStroke(): void {
         candidats: plan.candidats,
         mordus: plan.mordus,
         ms: +(performance.now() - t0).toFixed(3),
+        soeursNoeuds: 0,
+        noeudsImprecis: 0,
+        erreurFrontierePx: +plan.erreurFrontierePx.toFixed(3),
+        lisereTolere: plan.lisereTolere,
       }
+      ancetresGomme = plan.ancetres
       console.warn(`[encre] gomme : bande CONSERVÉE (${plan.refus}) — elle mordra ce qui passera dessous`)
     }
     const rec = addStroke(
@@ -18944,13 +19182,30 @@ function endStroke(): void {
     // d'historique poussé est alors LITTÉRALEMENT celui d'avant le diff.
     const soeurs = liveIsErase && eraseScope !== null ? bandesSoeurs(rec, pts) : VIDE
     /**
+     * LES BANDES SŒURS PAR NŒUD (tranche 4c) : la bande de `rec` vit dans le champ
+     * du nœud de naissance, rendu après celui de la racine et à une place entre
+     * nœuds non garantie — elle ne tient pas forcément l'encre des ancêtres. Vide
+     * hors profondeur et sur tout geste matérialisé : le pas d'historique est
+     * alors LITTÉRALEMENT celui d'avant.
+     */
+    let soeursNoeuds: StrokeRec[] = VIDE
+    if (ancetresGomme.length > 0) {
+      const b = bandesNoeuds(rec, pts, ancetresGomme)
+      soeursNoeuds = b.bandes
+      gommeBilan.soeursNoeuds = b.bandes.length
+      gommeBilan.noeudsImprecis = b.imprecis
+      if (b.imprecis > 0) {
+        console.warn(`[encre] gomme : ${b.imprecis} nœud(s) ancêtre(s) sans bande sœur (précision < ${PRECISION_SOEUR_PX} px non tenue) — leur encre sous la gomme peut revenir`)
+      }
+    }
+    /**
      * SYMÉTRIE (8.1) : les répliques du même coup de pinceau. `VIDE` — et sans
      * une allocation — dès que la symétrie est éteinte, donc le pas d'historique
      * poussé est alors LITTÉRALEMENT celui d'avant le diff.
      */
     const repliques = symetrieActive() ? emettreRepliques(rec, pts) : VIDE
     history.push(
-      soeurs.length === 0 && repliques.length === 0
+      soeurs.length === 0 && soeursNoeuds.length === 0 && repliques.length === 0
         ? { type: 'add', id: rec.id }
         : // UN SEUL pas d'undo pour UN SEUL coup de pinceau : sans le `batch`, ⌘Z
           // défairait les bandes (ou les répliques) une par une et laisserait le
@@ -18958,7 +19213,7 @@ function endStroke(): void {
           // geste symétrique, ou le trou creusé sur certains calques seulement.
           {
             type: 'batch',
-            ops: [rec, ...soeurs, ...repliques].map((r) => ({ type: 'add', id: r.id }) as HistoryOp),
+            ops: [rec, ...soeurs, ...soeursNoeuds, ...repliques].map((r) => ({ type: 'add', id: r.id }) as HistoryOp),
           },
     )
     persist.markDirty(rec.id)
