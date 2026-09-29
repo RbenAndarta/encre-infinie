@@ -2242,6 +2242,10 @@ suggest complimentary colors to suit the mood of your piece. » 7 cartes de navi
    on screen or in print. Choose from Procreate's native sRGB, P3 Wide Color, and CMYK
    options. Or you can import your own custom color profiles. »
 **Visuel** : cartes textuelles empilées, pas de capture d'écran (page hub pure).
+**Usage** : point d'entrée pour un artiste qui découvre la gestion de la couleur dans
+Procreate ; chaque carte mène à une méthode de sélection différente adaptée à un besoin
+précis (rapidité, précision, harmonie, impression…).
+**Effet des réglages** : non applicable — page de sommaire.
 **Images** : aucune capture (confirmé : 0 image dans le manifeste pour `colors/colors`).
 
 ---
@@ -2251,15 +2255,25 @@ suggest complimentary colors to suit the mood of your piece. » 7 cartes de navi
 ### Colors Panel (le panneau lui-même)
 **Technique** : « The Colors panel is where you choose, modify, and save colors. » Point
 d'entrée central de toutes les fonctions couleur.
+**Usage** : accessible en permanence en haut à droite de l'écran, quel que soit l'outil actif
+— un artiste peut ouvrir le Color Panel entre deux traits sans jamais changer d'outil.
+**Effet des réglages** : non applicable — conteneur des sous-fonctions ci-dessous.
 **Images** : [01-colors-interface.png](../photos/colors/colors-interface/01-colors-interface.png)
 
 ### Active Color
 **Technique** : Affiche la couleur actuellement sélectionnée.
+**Effet des réglages** : non applicable — affichage seul.
 
 ### Primary Color / Secondary Color
 **Technique** : En haut à droite du Color Panel, une paire de rectangles côte à côte affiche la
 couleur **primaire** (gauche) et la couleur **secondaire** (droite). La couleur secondaire
 prend tout son sens combinée aux réglages de Color Dynamics des brosses (Brush Studio).
+**Usage** : régler une couleur Secondaire complémentaire ou décalée AVANT de peindre avec une
+brosse à Color Dynamics activé (voir Brush Studio Settings § Color Dynamics) — sans Secondaire
+définie, ces réglages restent inertes.
+**Effet des réglages** : la couleur Secondaire ne s'exprime QUE si la brosse active a des
+réglages Color Dynamics (Stamp/Stroke Color Jitter, Color Pressure/Tilt/barrel roll) qui la
+référencent.
 
 ### Reticle (réticule)
 **Technique** : La roue de couleur contient un réticule — un cercle transparent qu'on fait
@@ -2269,6 +2283,10 @@ gauche la couleur la plus récente de l'**History** — permettant de comparer e
 nouveau choix avec la dernière teinte utilisée.
 **Visuel** : petit cercle divisé en deux moitiés de couleur, agissant comme repère de
 comparaison pendant le glissé.
+**Usage** : utiliser ce comparateur en direct pour juger si une nouvelle teinte est
+suffisamment différente de la précédente avant de relâcher, plutôt que de valider et comparer
+après coup sur le canevas.
+**Effet des réglages** : purement un aperçu de comparaison, aucun effet propre.
 
 ### History (historique des couleurs)
 **Technique** : Affiche les **10 dernières couleurs** utilisées. Vide à l'ouverture d'une
@@ -2277,11 +2295,19 @@ nouvelle œuvre ; chaque couleur choisie s'y ajoute, jusqu'à 10 ; au-delà, la 
 **Clear** pour vider l'historique.
 **Pro Tip** : également accessible depuis le Color Companion, en haut des Palettes (vues
 Compact ou Cards).
+**Usage** : retrouver rapidement une teinte utilisée il y a quelques minutes sans avoir à la
+recréer manuellement — pratique en cours de session pour revenir à une couleur de base entre
+deux essais.
+**Effet des réglages** : purement organisationnel, sans effet sur le trait.
 
 ### Active Palette
 **Technique** : La palette active s'affiche en bas du Color Panel, sur les onglets Disc,
 Classic, Harmony et Value (également disponible sur l'onglet Palettes). On change la palette
 active depuis l'onglet Palettes.
+**Usage** : garder une palette de projet toujours visible en bas du panneau, quel que soit
+l'onglet de sélection utilisé, pour rester cohérent avec la charte de couleurs de l'œuvre.
+**Effet des réglages** : non applicable — affichage de la palette choisie ailleurs (voir
+Palettes § Set a Palette as Active).
 
 ### Color Disc / Classic / Harmony / Value / Palettes (onglets du sélecteur)
 **Technique** : À l'ouverture, le Color Panel affiche par défaut le **Color Disc**. Cinq
@@ -2291,10 +2317,19 @@ d'un disque de saturation zoomable — contrôle tactile fin), **Classic** (curs
 sur la teinte choisie), **Value** (curseurs de précision + valeurs numériques/hexadécimales),
 **Palettes** (accès aux jeux de nuanciers — palettes standard, importées ou personnelles ; la
 palette active s'affiche en bas de chacun des autres onglets).
+**Usage** : choisir l'onglet selon le besoin du moment — Disc pour une sélection intuitive
+rapide, Value pour reproduire un code exact, Harmony pour construire une palette cohérente,
+Palettes pour piocher dans des couleurs déjà validées.
+**Effet des réglages** : chaque onglet est une MÉTHODE différente d'arriver à la même chose
+(une couleur RGB) — voir les pages Disc/Classic/Harmony/Value/Palettes pour le détail de
+chacune.
 
 ### Color History Toggle (bascule historique/palette, petits iPad)
 **Technique** : Sur un iPad à écran plus petit, un bouton **ellipse (…)** ouvre un menu pour
 basculer entre l'affichage de la palette active ou de l'Historique des couleurs.
+**Usage** : sur un petit écran où palette ET historique ne peuvent pas s'afficher en même
+temps, ce bouton permet de choisir lequel des deux prime selon le moment du travail.
+**Effet des réglages** : non applicable — bascule d'affichage.
 **Images** : [02-colors-interface.png](../photos/colors/colors-interface/02-colors-interface.png)
 
 #### History/Palette Button
@@ -2322,6 +2357,11 @@ l'onglet Palettes — il apparaît en tête de la liste des Palettes (scroller v
 vues Compact ou Cards).
 **Visuel** : poignée grise en haut du panneau détaché, servant de zone de préhension pour le
 repositionnement libre sur le canevas.
+**Usage** : repositionner le Color Companion près de la zone active de travail (ex. en bas à
+gauche si l'artiste dessine principalement dans le coin supérieur droit du canevas) pour
+réduire les déplacements de main répétés vers le coin d'ancrage par défaut.
+**Effet des réglages** : purement ergonomique — aucun effet sur la sélection de couleur
+elle-même, juste sur son accessibilité physique à l'écran.
 **Images** : [03-colors-interface.png](../photos/colors/colors-interface/03-colors-interface.png)
 
 ### Active Color (accès rapide en barre supérieure)
@@ -2329,6 +2369,10 @@ repositionnement libre sur le canevas.
 courante. Tap pour ouvrir le Color Panel. Tap-maintenu bascule entre couleur courante et
 précédente. On peut aussi la **faire glisser sur le canevas** pour invoquer **ColorDrop** —
 remplissage rapide d'une zone par inondation de couleur.
+**Usage** : le tap-maintenu (bascule couleur courante/précédente) est un raccourci rapide pour
+alterner entre deux teintes fréquemment utilisées (ex. couleur de peau et couleur d'ombre) sans
+rouvrir le Color Panel à chaque fois.
+**Effet des réglages** : non applicable — voir ColorDrop ci-dessous pour l'effet du glisser.
 **Images** : [04-colors-interface.jpg](../photos/colors/colors-interface/04-colors-interface.jpg)
 
 #### Switch to Previous Color
@@ -2342,6 +2386,14 @@ répand vers l'extérieur jusqu'à rencontrer une frontière — un contour, ou 
 différente.
 **Pro Tip** : combiner ColorDrop avec les **Reference Layers** pour garder facilement encrage
 et mise en couleur séparés.
+**Usage — METTRE EN COULEUR un encrage (chemin complet)** : (1) préparer un calque d'encrage
+propre aux contours fermés (indispensable — un contour ouvert laisse le remplissage fuir sur
+tout le canevas) ; (2) définir ce calque comme Reference Layer ; (3) sur un calque couleur
+séparé en dessous, glisser l'Active Color depuis le coin supérieur droit vers chaque zone à
+remplir et relâcher. Piège classique : un contour avec la moindre brèche fait déborder la
+couleur bien au-delà de la zone visée — vérifier la fermeture des contours avant de commencer.
+**Effet des réglages** : action ponctuelle de remplissage ; voir ColorDrop Threshold ci-dessous
+pour régler son agressivité.
 **Images** : [06-colors-interface.png](../photos/colors/colors-interface/06-colors-interface.png)
 
 ### ColorDrop Threshold (seuil de débordement)
@@ -2356,6 +2408,12 @@ zones de couleur très différente.
 **Heads Up** : ColorDrop retient le dernier réglage de Threshold utilisé jusqu'à
 modification ; si réglé à 100 %, Procreate l'enregistre en réalité à **97,6 %** pour éviter un
 débordement incontrôlé.
+**Usage** : pour un encrage avec de fines zones de transition (anti-aliasing sur les bords),
+un Threshold trop haut fait fuir la couleur au-delà du contour prévu — baisser le seuil en cas
+de débordement, plutôt que de reprendre le contour lui-même.
+**Effet des réglages** : bas = remplissage précis, respecte fidèlement les frontières même
+proches en couleur ; haut = remplissage agressif qui traverse des frontières de couleur
+significativement différente.
 **Images** : [08-colors-interface.png](../photos/colors/colors-interface/08-colors-interface.png)
 
 ### Continue Filling
@@ -2363,6 +2421,11 @@ débordement incontrôlé.
 filling** dans la barre supérieure puis tap le canevas pour remplir d'autres zones avec la même
 Active Color, sans répéter le geste de glisser. Tap n'importe quelle icône de la barre de menu
 pour désactiver Continue filling.
+**Usage** : pour mettre en couleur rapidement de nombreuses zones de la même teinte (ex. tous
+les yeux d'une planche de personnages), activer Continue filling une fois puis enchaîner les
+tap au lieu de refaire le glisser-déposer à chaque zone.
+**Effet des réglages** : non applicable — bascule d'activation, le comportement de
+remplissage reste celui de ColorDrop/Threshold.
 **Images** : [06-colors-interface.png](../photos/colors/colors-interface/06-colors-interface.png)
 (même illustration que ColorDrop)
 
@@ -2374,11 +2437,19 @@ taper pour remplir d'autres zones avec la même Active Color. Double-tap l'Apple
 nouveau, ou taper une icône de la barre de menu, pour désactiver et revenir au dessin normal.
 **Heads Up** : nécessite iPadOS 16.1+ sur iPad Pro 12,9 po (6ᵉ génération) ou iPad Pro 11 po
 (4ᵉ génération), avec Apple Pencil 2ᵉ génération.
+**Usage** : variante plus précise de Continue Filling, réservée au matériel compatible —
+utile pour remplir des zones minuscules où un doigt masquerait la cible, puisque le point de
+ColorDrop reste visible sous la pointe du stylet.
+**Effet des réglages** : non applicable — même comportement de remplissage que ColorDrop.
 
 ### SwatchDrop
 **Technique** : Tap-maintenu-glisser une couleur de nuancier (swatch) depuis une palette vers
 n'importe quelle zone du canevas ; relâcher pour remplir par inondation avec cette couleur de
 nuancier. Comme ColorDrop, la couleur se répand jusqu'à rencontrer une frontière.
+**Usage** : préférer SwatchDrop à ColorDrop quand la couleur voulue est déjà enregistrée dans
+une palette de projet — évite de la resélectionner dans le Color Panel avant de remplir.
+**Effet des réglages** : identique à ColorDrop, mais la couleur source est un nuancier de
+palette plutôt que l'Active Color.
 
 ### SwatchDrop Threshold
 **Technique** : Même logique que ColorDrop Threshold, appliquée au SwatchDrop : tap-maintenu
@@ -2387,6 +2458,7 @@ sur un nuancier, glisser sur la zone à remplir en maintenant appuyé jusqu'à l
 seuil. Relâcher pour valider le remplissage.
 **Heads Up** : mémorise le dernier seuil utilisé ; 100 % est en réalité enregistré à **97,6 %**
 pour éviter le débordement.
+**Effet des réglages** : voir ColorDrop Threshold ci-dessus — même logique bas/haut.
 **Images** : [09-colors-interface.jpg](../photos/colors/colors-interface/09-colors-interface.jpg)
 
 ### Recolor
@@ -2399,6 +2471,15 @@ bas de l'écran : la couleur choisie remplit progressivement, et plus on glisse 
 elle déborde sur des teintes voisines similaires. On peut déplacer le réticule pour voir
 l'effet sur une autre zone du calque ; tap sur le canevas pour valider et démarrer une nouvelle
 instance de Recolor ; tap l'Active Color à tout moment pour changer de couleur de remplacement.
+**Usage — CHANGER une couleur déjà peinte (chemin complet)** : (1) assigner Recolor à un
+bouton QuickMenu au préalable (une seule fois) ; (2) activer Recolor depuis QuickMenu ; (3)
+glisser le réticule croix sur la zone à recolorer ; (4) tap Active Color → choisir la nouvelle
+teinte ; (5) glisser Flood pour doser le débordement sur les teintes voisines ; (6) tap le
+canevas pour valider. Idéal pour changer la couleur d'un vêtement déjà peint sans reprendre le
+calque au pinceau.
+**Effet des réglages** : Flood bas = remplacement limité à la zone précise sous le réticule ;
+Flood haut = le remplacement s'étend aux teintes voisines similaires, plus généreux mais moins
+contrôlé.
 **Images** : [10-colors-interface.jpg](../photos/colors/colors-interface/10-colors-interface.jpg)
 (activation) ; [11-colors-interface.jpg](../photos/colors/colors-interface/11-colors-interface.jpg)
 (choix de la couleur de remplacement)
@@ -2406,6 +2487,10 @@ instance de Recolor ; tap l'Active Color à tout moment pour changer de couleur 
 ### Eyedropper (pipette)
 **Technique** : Échantillonne instantanément une nouvelle couleur depuis n'importe quel point
 du canevas.
+**Usage** : geste réflexe pour reprendre exactement une teinte déjà posée ailleurs sur l'œuvre
+(ex. reprendre la couleur de peau d'un personnage pour peindre sa main dans un coin différent
+du canevas).
+**Effet des réglages** : non applicable — voir les 4 méthodes d'invocation ci-dessous.
 **Images** : [12-colors-interface.jpg](../photos/colors/colors-interface/12-colors-interface.jpg)
 
 #### Sample Color with Touch-and-Hold
@@ -2413,6 +2498,8 @@ du canevas.
 apparue, la glisser vers l'emplacement voulu et relâcher pour sélectionner la couleur. Une
 loupe affiche la **nouvelle couleur en moitié haute** et la **couleur courante en moitié
 basse** ; lever le doigt valide la nouvelle couleur.
+**Usage** : la méthode la plus intuitive et directe, sans réglage préalable — geste universel
+pour prélever une couleur en plein milieu d'un autre geste de dessin.
 
 #### Sample Active Layer
 **Technique** : Pendant l'invocation de la pipette, tap avec un **second doigt** sur le
@@ -2422,12 +2509,19 @@ calques 3D et calques matériau.
 **Pro Tip** : Procreate retient le dernier choix pendant la session, mais revient à
 l'échantillonnage composite à chaque retour depuis la Gallery. Utile pour récupérer une
 couleur exacte du calque actif avant tout effet de mélange.
+**Usage** : si un calque de couleur plate est recouvert par un calque d'ombre en Multiply,
+échantillonner le calque actif (couleur plate) plutôt que le composite (couleur assombrie)
+pour retrouver la teinte pure d'origine.
+**Effet des réglages** : composite = couleur telle qu'elle apparaît visuellement (mélangée) ;
+calque actif = couleur brute de ce calque seul, avant tout blend mode des calques au-dessus.
 **Images** : [13-colors-interface.png](../photos/colors/colors-interface/13-colors-interface.png)
 
 #### Sample Color by Holding Modify Button
 **Technique** : Maintenir le bouton **Modify** de la barre latérale ; de l'autre main, tap
 n'importe où sur le canevas pour invoquer la pipette. Glisser jusqu'à l'emplacement voulu,
 relâcher pour sélectionner (même loupe à deux moitiés que ci-dessus).
+**Usage** : méthode à deux mains pratique en usage sans Apple Pencil, pour ne pas déclencher
+accidentellement un trait en touchant le canevas.
 **Images** : [12-colors-interface.jpg](../photos/colors/colors-interface/12-colors-interface.jpg)
 (même illustration que Eyedropper)
 
@@ -2435,11 +2529,17 @@ relâcher pour sélectionner (même loupe à deux moitiés que ci-dessus).
 **Technique** : Variante à **une main** : tap le bouton Modify pour invoquer une pipette
 **flottante**, qui reste en place jusqu'à ce qu'on la touche et la glisse vers la couleur
 voulue.
+**Usage** : la seule méthode à une main pour invoquer la pipette — pratique si l'autre main
+tient l'iPad ou n'est pas disponible.
 **Images** : [14-colors-interface.jpg](../photos/colors/colors-interface/14-colors-interface.jpg)
 
 ### Eyedropper Settings
 **Technique** : Réglages fins des raccourcis tactile/Apple Pencil pour intégrer la pipette au
 flux de travail — Actions → Prefs → Gesture Controls → Eyedropper.
+**Usage** : personnaliser le raccourci (ex. tap-maintenu plus court) pour un artiste qui
+échantillonne très fréquemment, afin de réduire le temps d'invocation.
+**Effet des réglages** : change le geste déclencheur, pas le comportement de la pipette
+elle-même.
 **Images** : [15-colors-interface.jpg](../photos/colors/colors-interface/15-colors-interface.jpg)
 
 ---

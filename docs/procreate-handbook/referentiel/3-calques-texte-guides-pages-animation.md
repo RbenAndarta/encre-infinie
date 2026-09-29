@@ -2701,6 +2701,12 @@ calques à l'intérieur de la page groupée.
 
 ## Animation — https://help.procreate.com/procreate/handbook/animation
 
+> **HORS PÉRIMÈTRE V1 (V2 candidate).** Décision du propriétaire (Reda, 30/09) : l'Animation
+> est explicitement exclue de la V1 d'Encre Infinie (avec la peinture 3D), reportée à une
+> version supérieure. Le relevé ci-dessous est néanmoins complet, à la demande du propriétaire
+> (« je veux tout ») — à conserver comme référence prête à l'emploi pour le jour où ce
+> chantier sera rouvert.
+
 Page de sommaire. Résumé officiel : « Animation Assist offers a simple, but robust interface
 aimed at animators. It comes with essential features like onion skinning, instant playback
 plus a visual Timeline. Animation Assist offers the ability to swiftly edit and manage
@@ -2714,6 +2720,9 @@ consignées dans `docs/procreate-handbook/referentiel/images-3.csv`).
 
 ## Interface and Basics — https://help.procreate.com/procreate/handbook/animation/animation-interface
 
+> **HORS PÉRIMÈTRE V1 (V2 candidate).** Voir note de périmètre en tête de la section
+> Animation ci-dessus.
+
 Résumé : « Master animation with professional motion graphics tools in a clean and simple
 interface. »
 
@@ -2723,6 +2732,11 @@ Canvas, puis bascule le toggle Animation Assist. Répéter le même geste pour q
 l'interface Animation Assist.
 **Visuel** : toggle switch dans Actions > Canvas, en bleu quand actif ; le panneau Actions
 liste aussi Page Assist et Drawing Guide juste en dessous.
+**Usage** : à activer sur une œuvre déjà découpée en calques successifs (un dessin par étape
+de mouvement) pour basculer instantanément en mode animation, sans avoir à réorganiser le
+contenu au préalable.
+**Effet des réglages** : bascule binaire ; l'activation convertit automatiquement TOUS les
+calques existants en frames, dans l'ordre où ils étaient empilés.
 **Images** : docs/procreate-handbook/photos/animation/animation-interface/01-animation-interface.jpg
 
 ### Animation Assist Screen
@@ -2732,12 +2746,21 @@ l'œuvre deviennent des frames dans la Timeline. L'Onion skinning est activé pa
 première ouverture.
 **Visuel** : zoom automatique sur le document complet ; Timeline de vignettes affichée en bas
 de l'écran, avec les boutons Play, Settings et Add Frame.
+**Usage** : le zoom automatique permet de juger tout de suite le cadrage global de
+l'animation avant de commencer à ajouter des frames.
+**Effet des réglages** : l'Onion Skinning actif par défaut aide immédiatement à juger la
+cohérence du mouvement entre frames dès la première frame ajoutée (voir page Settings pour
+ses réglages fins).
 **Images** : docs/procreate-handbook/photos/animation/animation-interface/02-animation-interface.jpg
 
 ### Canvas (Animation Assist)
 **Technique** : le canevas affiche la frame d'animation actuellement sélectionnée à pleine
 opacité. Dessiner/peindre affecte uniquement la frame sélectionnée dans la Timeline.
 **Visuel** : rendu plein écran classique, Timeline en overlay bas d'écran.
+**Usage** : vérifier quelle frame est active (soulignée en bleu) avant chaque nouveau trait,
+exactement comme on vérifierait le calque Primary d'une œuvre standard.
+**Effet des réglages** : pas de réglage — comportement de dessin identique à un calque normal,
+simplement recontextualisé comme une « frame ».
 **Images** : docs/procreate-handbook/photos/animation/animation-interface/01-animation-interface.jpg
 
 ### Timeline (Animation Assist)
@@ -2751,6 +2774,11 @@ dans une seule frame d'animation, utiliser des calques groupés — un Group est
 UNE seule frame dans la Timeline (voir section Organize de Layers pour grouper des calques).
 **Visuel** : bande de vignettes horizontale en bas de l'écran, frame active soulignée en
 bleu.
+**Usage** : grouper systématiquement les calques d'une même frame complexe (ex. personnage +
+accessoire séparés pour faciliter l'édition) avant de lancer l'animation, sinon chaque calque
+compterait comme une frame séparée au lieu d'un seul instant du mouvement.
+**Effet des réglages** : navigation libre par tap/glisser/flick, sans limite documentée sur la
+longueur de la Timeline.
 **Images** : docs/procreate-handbook/photos/animation/animation-interface/02-animation-interface.jpg
 
 ### Play/Pause
@@ -2759,12 +2787,20 @@ interrompre le flux de travail. Tap sur Play démarre la lecture ; on peut l'arr
 tapant sur le canevas, sur la Timeline, ou en tapant sur Pause.
 **Visuel** : bouton « Play » en bas à gauche de la Timeline (devient Pause pendant la
 lecture).
+**Usage** : réflexe à prendre après chaque frame ajoutée ou modifiée — relancer Play pour
+juger le mouvement en contexte plutôt que de se fier uniquement à l'Onion Skinning statique.
+**Effet des réglages** : la vitesse de lecture dépend du réglage Frames per Second (page
+Settings) ; pas de contrôle de vitesse propre au bouton Play lui-même.
 **Images** : docs/procreate-handbook/photos/animation/animation-interface/01-animation-interface.jpg
 
 ### Add Frame
 **Technique** : tap sur Add Frame à tout moment ajoute une frame vierge juste à côté de la
 frame courante dans la Timeline.
 **Visuel** : bouton « Add Frame » en bas à droite de la Timeline.
+**Usage** : geste répété en continu pendant la création d'une animation — bien vérifier quelle
+frame est active avant de taper, la nouvelle frame se positionnant toujours juste à côté
+d'elle (et non systématiquement en bout de Timeline).
+**Effet des réglages** : pas de valeur réglable ; un tap = une frame vierge.
 **Images** : docs/procreate-handbook/photos/animation/animation-interface/01-animation-interface.jpg
 
 ### Frame Options (accès)
@@ -2772,11 +2808,18 @@ frame courante dans la Timeline.
 (spécifique à cette frame — détaillé en page Options), proposant Duplicate, Delete, et
 ajustement de la Hold Duration.
 **Visuel** : popup contextuel ancré au-dessus de la frame sélectionnée.
+**Usage** : point de passage pour tout réglage fin propre à UNE frame précise (voir page
+Options pour le détail de chaque option).
+**Effet des réglages** : pas un réglage en soi — porte d'entrée vers Hold Duration, Duplicate,
+Delete, Foreground et Background détaillés en page Options.
 **Images** : docs/procreate-handbook/photos/animation/animation-options/01-animation-options.jpg
 
 ---
 
 ## Options — https://help.procreate.com/procreate/handbook/animation/animation-options
+
+> **HORS PÉRIMÈTRE V1 (V2 candidate).** Voir note de périmètre en tête de la section
+> Animation ci-dessus.
 
 Résumé : « Access and adjust options for individual frames of your animation. »
 
@@ -2786,6 +2829,11 @@ Frame Options, qui contrôle les réglages propres à CETTE frame individuelle (
 menu Settings qui régit l'animation entière — voir page Settings).
 **Visuel** : popup « Frame options » ancré à la frame, contenant le slider Hold duration puis
 les boutons Duplicate/Delete.
+**Usage** : bien distinguer Frame Options (une frame) de Settings (toute l'animation) — un
+réglage de vitesse global se fait dans Settings, un ajustement ponctuel (tenir une pose plus
+longtemps) se fait ici.
+**Effet des réglages** : pas un réglage — porte d'entrée vers Hold Duration, Duplicate,
+Delete, Foreground et Background.
 **Images** : docs/procreate-handbook/photos/animation/animation-options/01-animation-options.jpg
 
 ### Hold Duration
@@ -2798,18 +2846,30 @@ affiche 5 frames grisées à la suite. Ramener le slider à « None » supprime 
 **Visuel** : slider horizontal dans le popup Frame Options, valeur numérique affichée à
 droite (« None » ou un nombre) ; frames tenues affichées grisées dans la bande de la
 Timeline juste après la frame concernée.
+**Usage** : à utiliser pour marquer un temps fort (ex. une pose clé qui doit « respirer »
+avant de reprendre le mouvement) sans avoir à dupliquer manuellement la frame plusieurs fois.
+**Effet des réglages** : la valeur de hold, combinée au FPS de l'animation (page Settings),
+détermine la durée réelle de la pause en secondes — utiliser la formule (hold ÷ FPS) pour
+calculer précisément le temps de pause voulu.
 **Images** : docs/procreate-handbook/photos/animation/animation-options/02-animation-options.jpg
 
 ### Duplicate (frame)
 **Technique** : dans Frame Options, tap Duplicate crée une copie de la frame sélectionnée,
 positionnée juste à côté d'elle dans la Timeline. Annulable par tap à deux doigts.
 **Visuel** : entrée du popup Frame Options.
+**Usage** : point de départ pratique pour dessiner une frame très proche de la précédente
+(ex. un mouvement à variations subtiles) — dupliquer puis ne retoucher que le détail qui
+change, plutôt que de tout redessiner.
+**Effet des réglages** : copie fidèle du contenu de la frame, aucun paramètre de variation.
 **Images** : docs/procreate-handbook/photos/animation/animation-options/01-animation-options.jpg
 
 ### Delete (frame)
 **Technique** : dans Frame Options, tap Delete retire la frame sélectionnée. Annulable par
 tap à deux doigts.
 **Visuel** : entrée du popup Frame Options.
+**Usage** : nettoyage courant d'une animation en cours de montage (retirer une frame d'essai
+ratée) ; l'Undo reste le seul filet de sécurité, à utiliser rapidement en cas de doute.
+**Effet des réglages** : suppression totale de la frame et de son contenu.
 **Images** : docs/procreate-handbook/photos/animation/animation-options/01-animation-options.jpg
 
 ### Animation Foreground
@@ -2824,6 +2884,12 @@ plus haute (ne peut pas glisser sous d'autres calques). Répéter le tap sur le 
 revenir à une frame normale.
 **Visuel** : toggle Foreground dans Frame Options, disponible uniquement sur la frame la plus
 à droite ; visible dans l'exemple sur une animation de formes abstraites.
+**Usage** : pour un élément fixe qui doit rester visible en permanence par-dessus toute
+l'animation (ex. un cadre décoratif, un logo, un élément de premier plan statique comme des
+brins d'herbe devant un personnage qui bouge).
+**Effet des réglages** : bascule binaire avec fortes contraintes de position (toujours
+tout à droite, une seule à la fois) — à mettre en place tôt dans la création plutôt qu'après
+avoir déjà ajouté beaucoup de frames, pour éviter d'avoir à repositionner.
 **Images** : docs/procreate-handbook/photos/animation/animation-options/03-animation-options.jpg
 
 ### Animation Background
@@ -2837,11 +2903,18 @@ Background. Dans le panneau Layers, la frame Background se verrouille en positio
 basse. Répéter le tap sur le toggle pour revenir à une frame normale.
 **Visuel** : toggle Background dans Frame Options, disponible uniquement sur la frame la plus
 à gauche ; la Timeline affiche alors une vignette blanche/vide en première position.
+**Usage** : symétrique du Foreground — pour un décor fixe sous une animation qui bouge
+par-dessus (ex. un fond de paysage statique sous un personnage qui marche).
+**Effet des réglages** : mêmes contraintes de position que Foreground, à l'extrémité opposée
+de la Timeline (toujours tout à gauche).
 **Images** : docs/procreate-handbook/photos/animation/animation-options/04-animation-options.jpg
 
 ---
 
 ## Settings — https://help.procreate.com/procreate/handbook/animation/animation-settings
+
+> **HORS PÉRIMÈTRE V1 (V2 candidate).** Voir note de périmètre en tête de la section
+> Animation ci-dessus.
 
 Résumé : « Change the timing, appearance and attributes of your animation. »
 
@@ -2851,6 +2924,10 @@ Settings, qui contrôle les réglages de l'animation ENTIÈRE et de l'interface 
 (par opposition à Frame Options qui régit une frame individuelle — voir page Options).
 **Visuel** : panneau overlay intitulé « Settings », ancré près du bouton Settings de la
 Timeline.
+**Usage** : à consulter en tout début de projet (choisir FPS et mode de lecture avant de
+dessiner la première frame) et à réajuster en fin de montage pour le calibrage final.
+**Effet des réglages** : pas un réglage — porte d'entrée vers les 6 contrôles détaillés
+ci-dessous (FPS, Onion Skinning et ses 4 sous-réglages, Loop/Ping Pong/One Shot).
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/01-animation-settings.jpg
 
 ### Frames per Second
@@ -2862,6 +2939,13 @@ accélérer/ralentir une animation existante (ralentir en abaissant le FPS, ou e
 davantage de frames intermédiaires).
 **Visuel** : slider horizontal, valeur numérique affichée à droite (exemples observés : 17,
 puis 24).
+**Usage** : à décider avant de dessiner beaucoup de frames — un FPS bas (ex. 8-12) convient à
+un style « animation limitée » avec peu de dessins, un FPS élevé (24+) demande beaucoup plus
+de frames dessinées pour un mouvement fluide.
+**Effet des réglages** : change la VITESSE de lecture, pas le nombre de frames dessinées — à
+12 FPS, une seconde d'animation = 12 frames jouées ; à 24 FPS, la même seconde = 24 frames (ou
+les mêmes frames jouées deux fois plus lentement en proportion si elles sont moins
+nombreuses).
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/02-animation-settings.jpg
 
 ### Onion Skinning (mécanisme)
@@ -2872,6 +2956,11 @@ Les frames immédiatement voisines de la frame courante apparaissent presque ple
 plus éloignées deviennent progressivement plus transparentes.
 **Visuel** : silhouettes fantômes semi-transparentes superposées au dessin actif sur le
 canevas.
+**Usage** : à observer en continu pendant le dessin de chaque nouvelle frame — les
+« fantômes » servent de guide visuel direct pour juger si le mouvement progresse de façon
+cohérente entre deux poses, sans devoir relancer Play à chaque fois.
+**Effet des réglages** : mécanisme activé par défaut, réglable finement via les 3 contrôles
+suivants (Onion Skin Frames, Opacity, Colors).
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/01-animation-settings.jpg
 
 ### Onion Skin Frames
@@ -2879,6 +2968,12 @@ canevas.
 Plage : de « None » (seule la frame courante visible) à un maximum de 12 frames environnantes
 (valeur « Max » observée dans l'interface).
 **Visuel** : slider horizontal, valeur numérique ou « Max » affichée à droite.
+**Usage** : monter la valeur pour un mouvement lent et progressif où il faut voir loin dans le
+passé/futur de l'animation ; la baisser pour un mouvement rapide où seules les frames
+immédiatement voisines sont pertinentes.
+**Effet des réglages** : plus la valeur est haute, plus l'écran se charge de fantômes
+superposés — au-delà d'un certain seuil, la lisibilité du dessin actif peut devenir difficile,
+d'où l'intérêt de combiner avec un réglage d'Opacity plus bas.
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/04-animation-settings.jpg
 
 ### Onion Skin Opacity
@@ -2886,6 +2981,11 @@ Plage : de « None » (seule la frame courante visible) à un maximum de 12 fram
 (frames environnantes invisibles) à 100 % (frames environnantes presque totalement solides).
 **Visuel** : slider horizontal, valeur en pourcentage affichée à droite (exemples observés :
 32 %, puis 40 %).
+**Usage** : à ajuster en fonction du nombre de frames affichées (Onion Skin Frames) — plus il
+y a de frames fantômes, plus il vaut baisser l'opacité pour garder le dessin actif lisible.
+**Effet des réglages** : à 100 %, les fantômes deviennent presque aussi visibles que la frame
+active (peut prêter à confusion) ; à 0 %, l'Onion Skinning devient invisible malgré le nombre
+de frames réglé — combiner les deux sliders pour un équilibre confortable.
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/04-animation-settings.jpg
 
 ### Blend Primary Frame
@@ -2893,6 +2993,11 @@ Plage : de « None » (seule la frame courante visible) à un maximum de 12 fram
 solide par-dessus toutes les frames secondaires (onion-skinnées). Activer ce toggle lui donne
 un rendu plus fondu/transparent, mélangé aux frames environnantes.
 **Visuel** : toggle simple dans le panneau Settings.
+**Usage** : à activer si l'on veut évaluer l'harmonie globale du mouvement (frame active
+fondue avec les autres) plutôt que de se concentrer uniquement sur le dessin en cours.
+**Effet des réglages** : bascule binaire ; actif = la frame active elle-même devient
+semi-transparente comme les autres, perdant sa distinction visuelle habituelle de « frame au
+premier plan ».
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/01-animation-settings.jpg
 
 ### Onion skin colors
@@ -2904,6 +3009,11 @@ haut à gauche pour changer la couleur des frames secondaires arrière.
 **Visuel** : panneau Colors avec deux barres de sélection au sommet (une par couleur avant/
 arrière), roue teinte/saturation classique de Procreate en dessous ; sur le canevas, les
 fantômes d'onion-skin changent immédiatement de teinte (cyan observé en exemple).
+**Usage** : le code couleur vert/rouge par défaut aide à distinguer instantanément « ce qui
+vient » de « ce qui est déjà passé » sans avoir à lire les numéros de frame ; à ajuster
+seulement si ces couleurs se confondent avec la palette du dessin en cours.
+**Effet des réglages** : chaque couleur peut être changée indépendamment ; le changement
+s'applique immédiatement et se voit en temps réel sur les fantômes affichés sur le canevas.
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/03-animation-settings.jpg
 
 ### One Shot / Loop / Ping Pong (mécanisme)
@@ -2920,11 +3030,21 @@ de l'animation entière :
   pour une animation narrative simple avec un début et une fin.
 **Visuel** : 3 boutons en haut du panneau Settings, l'option active surlignée en bleu avec une
 coche (« Loop » coché dans les captures observées).
+**Usage** : à choisir en fonction du CONTENU de l'animation, pas de la destination d'export —
+un cycle de marche mérite Loop, un salut ou un geste ponctuel mérite One Shot, un mouvement de
+balancier mérite Ping Pong ; le mauvais choix se voit immédiatement à la lecture (un One Shot
+sur un cycle laisse un « à-coup » final visible).
+**Effet des réglages** : un seul mode actif à la fois ; le choix affecte uniquement la
+PRÉVISUALISATION dans Procreate et le comportement par défaut à l'export en GIF/APNG/vidéo
+(voir page Share) — chaque format d'export a ensuite ses propres nuances de boucle.
 **Images** : docs/procreate-handbook/photos/animation/animation-settings/01-animation-settings.jpg
 
 ---
 
 ## Share — https://help.procreate.com/procreate/handbook/animation/animation-share
+
+> **HORS PÉRIMÈTRE V1 (V2 candidate).** Voir note de périmètre en tête de la section
+> Animation ci-dessus.
 
 Résumé : « Share your animation with the world in a variety of useful formats. »
 
@@ -2935,6 +3055,10 @@ d'animation (Animated GIF/PNG/MP4, plus Animated HEVC) ; chaque format utilise l
 l'œuvre différemment. Règle commune : seuls les calques visibles sont exportés.
 **Visuel** : menu Actions déroulé sur l'onglet Share, sections « Share Image » (formats
 statiques) et « Share Layers » (formats multi-calques/animation) clairement séparées.
+**Usage** : vérifier la visibilité de toutes les frames voulues avant d'exporter — une frame
+masquée par erreur (case décochée) sera silencieusement absente de l'export final.
+**Effet des réglages** : le format choisi ensuite (voir les 4 entrées suivantes) détermine
+poids de fichier, qualité et capacité de transparence.
 **Images** : docs/procreate-handbook/photos/animation/animation-share/01-animation-share.jpg
 
 ### Animated GIF (page Share Animation)
@@ -2947,6 +3071,15 @@ est le format le plus courant et le plus polyvalent pour les animations web. Exe
 fichier « Swirl », Max Resolution, 24 FPS, Dithering activé, poids annoncé 183,6 Mo.
 **Visuel** : interface plein écran dédiée, nom et poids du fichier affichés en haut, aperçu
 live de l'animation à droite, réglages à gauche, boutons Cancel/Export en haut à droite.
+**Usage** : le choix par défaut pour un partage web universel (réseaux sociaux, forums,
+messagerie) où la compatibilité prime sur le poids du fichier — accepter le compromis de
+poids plus lourd en échange d'une lecture garantie partout.
+**Effet des réglages** : Max Resolution vs Web Ready = arbitrage qualité/poids ; Dithering
+réduit les bandes de couleur visibles sur les dégradés (utile sur une animation aux couleurs
+douces) au prix d'un léger bruit ; Per frame color palette optimise la fidélité couleur de
+chaque frame individuellement (plus lourd, utile si les couleurs varient beaucoup d'une frame
+à l'autre) ; Transparent background ouvre un réglage de seuil Alpha une fois activé, pour
+calibrer la sensibilité de la découpe transparente.
 **Images** : docs/procreate-handbook/photos/animation/animation-share/02-animation-share.jpg
 
 ### Animated PNG (page Share Animation)
@@ -2959,6 +3092,12 @@ contrairement au GIF). Astuce officielle : le PNG est idéal pour les animations
 FPS, poids 306 Mo (le plus lourd des 4 formats comparés).
 **Visuel** : même interface type que Animated GIF, avec moins de réglages (pas de Dithering ni
 de palette par frame).
+**Usage** : à choisir plutôt que GIF quand la fidélité couleur ET la transparence priment
+sur le poids du fichier, et que la destination est connue pour supporter l'APNG — sinon
+préférer GIF pour la compatibilité universelle.
+**Effet des réglages** : le fond transparent est ici en tout-ou-rien (pas de seuil réglable
+comme sur le GIF) ; poids nettement supérieur au GIF dans l'exemple observé (306 Mo contre
+183,6 Mo) pour un contenu comparable, à surveiller sur une animation destinée au partage.
 **Images** : docs/procreate-handbook/photos/animation/animation-share/03-animation-share.jpg
 
 ### Animated MP4 (page Share Animation)
@@ -2970,6 +3109,11 @@ s'appuie sur des JPEG comme base de ses frames, d'où un poids potentiellement r
 observé : même fichier « Dark Matter », Max Resolution, 24 FPS, poids 2,4 Mo (environ 127×
 plus léger que le PNG animé équivalent).
 **Visuel** : même interface type que GIF/PNG, SANS toggle Transparent background.
+**Usage** : le choix par défaut pour un partage rapide où le poids compte (ex. message,
+story de réseau social) et où le fond opaque ne pose pas de problème.
+**Effet des réglages** : gain de poids spectaculaire par rapport à GIF/PNG (voir chiffres
+observés) ; l'absence de fond transparent est définitive pour ce format, aucun réglage ne
+peut la contourner — passer au HEVC si la transparence est requise.
 **Images** : docs/procreate-handbook/photos/animation/animation-share/04-animation-share.jpg
 
 ### Animated HEVC (page Share Animation)
@@ -2980,5 +3124,12 @@ Resolution/Web Ready, boucle par défaut, slider Frames per second. Exemple obse
 fichier « Dark Matter », Max Resolution, 24 FPS, poids 2,4 Mo (identique au MP4 dans
 l'exemple, malgré la capacité de transparence en plus).
 **Visuel** : même interface type que MP4, AVEC toggle Transparent background.
+**Usage** : à choisir plutôt que le MP4 dès qu'un fond transparent est nécessaire ET que le
+poids du fichier doit rester faible — le seul format de la liste à combiner ces deux
+qualités ; vérifier au préalable la compatibilité HEVC de la plateforme de destination (moins
+universelle que le MP4).
+**Effet des réglages** : mêmes leviers Max Resolution/Web Ready/FPS que le MP4, plus le
+toggle Transparent Background propre au HEVC, sans coût de poids supplémentaire observé dans
+l'exemple testé.
 **Images** : docs/procreate-handbook/photos/animation/animation-share/05-animation-share.jpg
 
