@@ -619,3 +619,34 @@ k. Ordre : D0′ → D1 (remplissage + latence) → D2 → D3 (charge 2 000 trai
 
 Ce qui renverserait le verdict : spike > 12 ms p95 après décimation ; identité vif → posé intenable sous la garde ;
 deux « looks » de bord visibles côte à côte (AA analytique de D contre MSAA du ruban).
+
+### 6 bis. ARBITRAGE AMENDÉ — la voie H (lecteurs de fond : doigt, tirage/flou humides, Blending, modes non natifs)
+
+- **H retenue** comme architecture (estompe ordonnée + cache régénérable, C en repli), avec trois corrections :
+  1. **PAS de fenêtre d'`order` dans les shaders** (ni ruban, ni couverture) : elle toucherait le chemin de 100 % des
+     traits et casserait la garde §3.6. L'ordre existe déjà dans les DONNÉES et la PROFONDEUR :
+     - *au bake* : un `ChunkField` temporaire par intervalle entre lecteurs, nourri depuis le DOCUMENT (ids qui touchent
+       la bbox des lecteurs, triés par `order`, VRAI tessellateur au `detail` de la tuile), rendu dans le RT de tuile
+       (MSAA + depth), lecteur appliqué entre deux intervalles ; scissor sur la bbox, budget CPU 3 ms/frame ; une gomme
+       à bande entre deux lecteurs se rend en dst-out + profondeur au bake ;
+     - *à l'affichage* : la tuile humide = quad à DEUX passes (dst-out par le masque, puis addition tuile × masque) dans
+       la bande du flux à `zIndex = STREAM_Z + k_max − 0,25`, depthTest + depthMask à `depthFor(k_max)` : l'opaque plus
+       récent est protégé par sa profondeur, une gomme plus récente rejette la tuile comme l'encre ;
+     - *une règle* : un lecteur force une COUPURE de chunk dans le flux (sinon halo à la frange, leçon n°68).
+  2. **H1 inclut la cuisson ordonnée UNIQUE au relâché ET au chargement** (sinon l'estompe ne survit pas au
+     rechargement) ; H2 ajoute la recuisson par palier de zoom et l'invalidation en cascade.
+  3. **Ordre : D0′ → D1 → D2 → D3 → H1 → H2 → D4 → D5 → D6** (la tuile humide se conçoit sur le vrai type de chunk ;
+     la passe vive de H1 peut être prototypée en parallèle dans `layers.ts`).
+- Vif (H1), vérifié au code : calque actif déjà rendu seul dans `msaaRT` → deux passes (calque sans le vif → copie de
+  région + mips → vif lisant la copie), « remplacer avec le poids W » = deux tirages (dst-out puis addition) ; commencer
+  par le NOYAU TANGENT, le chemin exact seulement si Reda voit la différence ; compteur `readerEver` ; l'EXPORT doit
+  fournir un depth (leçon n°137).
+- Risques propres à H, par gravité : (1) la « mise au point » dans le champ de travail à chaque palier ET au pan (LRU)
+  — le vrai gate, cf. A36 ; (2) les 22 modes non natifs par trait = lecteurs PERMANENTS : en R7, mesurer une passe
+  `BlendPass` par SUITE de traits de même mode plutôt que des tuiles ; (3) le champ lointain perd l'estompe si les
+  tuiles lointaines ne sont pas nourries (à décider en H2) ; (4) persistance (cf. correction 2) ; (5) identité vif →
+  tuile ≤ 2/255 de moyenne à la première recuisson ; (6) convergence prouvée du bake budgété (leçons 33, 28) ;
+  (7) retouche SOUS une estompe = recuisson visible, à dire.
+- Q5 amendée : H non destructive par défaut, commande « figer » = repli C ; H1 → H2 donne l'A/B naturel pour Reda.
+- Ce qui renverserait : passe vive > 4 ms sur l'Air M2 ; mise au point refusée par Reda ; bake > 5 s sur le modèle de
+  l'atelier (alors fenêtre uniforme sur les chunks d'affichage, gatée comme plomberie).
