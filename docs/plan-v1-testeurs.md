@@ -58,7 +58,7 @@ une liste. Journal et captures : `docs/atelier/`. Livrables : un « parcours art
 comme banc, et un skill « peindre une scène » pour l'agent MCP.
 **Reda garde seulement 10 minutes de RESSENTI à la fin de chaque étape** (dessiner librement,
 dire si ça glisse) — la règle n°1 reste son jugement. Séances d'environ 2 h, un point écrit à
-chaque fin pour qu'il puisse faire /clear. L'atelier démarre après l'étape 1.
+chaque fin pour qu'il puisse faire /clear ; la séance 1 (PREMIER JET) dure 4 h (Reda, 29/09). L'atelier démarre après l'étape 1.
 
 ## Les étapes
 
