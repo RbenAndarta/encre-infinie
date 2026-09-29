@@ -27,12 +27,12 @@ La V1 est terminée quand TOUS ces critères sont vrais (chacun prouvé par un b
 7. **Le dossier pour Reda** : ce qui a changé, les arbitrages de goût appliqués par défaut, ses 10 minutes de
    ressenti. Le merge sur `main` et la mise en ligne restent SA décision.
 
-## Hors périmètre (décidé en juillet, `docs/comparatif-procreate.md` § 4)
+## Périmètre (DÉCISION DE REDA, 30/09 01:10 : « ajoute tout, sauf l'Animation et la 3D »)
 
-3D et Materials, Animation (V2), Scribble/survol/squeeze, widgets, FacePaint, Live Broadcast, CMYK/ICC, PWA,
-compte/paywall, outils à ancres d'Illustrator : NON codés. Wet Mix et grain « Moving » : exclus sauf si
-l'arbitrage du moteur de brosses les rouvre. Le doigt (Smudge) est RENTRÉ dans le périmètre (réclamé par le
-ressenti, atelier S1, M4). Toute réouverture d'une exclusion = décision de Reda.
+Reportés à une version supérieure : **Animation** et **Peinture 3D / Materials** — non codés en V1. TOUT le reste de
+Procreate est dans la V1, adapté au web et au vectoriel (Wet Mix, grain Moving, doigt, CMYK/ICC, PWA, survol du
+stylet, FacePaint, diffusion, outils à ancres…) ; ce qu'aucune API web ne permet (squeeze, Scribble, widgets) est
+noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` § 4.
 
 ## P-1 — Connaître l'écart (30/09)
 
@@ -86,7 +86,8 @@ ressenti, atelier S1, M4). Toute réouverture d'une exclusion = décision de Red
 - [ ] Bord doux / aérographe (M1) ; pression, vitesse, inclinaison → OPACITÉ et flow (M6) ; effilage d'opacité
 - [ ] Grain à toute opacité (M3), grain « mobile » ; Shape (source, rotation, scatter, count, roundness)
 - [ ] Rendering : flow, glaze, bords humides, mode de fusion par trait ; Dual Brush
-- [ ] Doigt / estompe (M4) ; peinture humide (Wet Mix) si l'architecture le permet
+- [ ] Doigt / estompe (M4) ; peinture humide (Wet Mix : dilution, charge, attaque, tirage, grade, flou) ; grain
+      « Moving » ; pointes-image complètes
 - [ ] **Bibliothèque vivante** : familles (sets), créer / dupliquer / renommer / supprimer / réordonner, récents,
       épinglés, recherche, vignettes de trait RENDUES (fin de `BrushKind` liste fermée)
 - [ ] **Import / export de brosses** : format maison + lecture des `.brush` / `.brushset` Procreate (forme,
@@ -161,7 +162,17 @@ ressenti, atelier S1, M4). Toute réouverture d'une exclusion = décision de Red
       valider #EBA243, actif #3076F2, fonds #1E1E1E / #212121), trois niveaux de texte (22 / 14 / 11), glyphes au
       trait, aucun emoji
 
+## P6 bis — Le reste de Procreate, adapté au web (décision du 30/09)
+
+- [ ] CMYK et profils ICC (création de canvas, export) ; PWA installable et hors-ligne ; survol du stylet (aperçu de
+      pointe) ; FacePaint et fond caméra ; diffusion en direct ; outils à ancres (Path Eraser, Join, Average,
+      Reshape, formes composées) ; équivalents web de squeeze / Scribble / widgets
+- [ ] Tout manque restant du relevé exhaustif (`docs/procreate-handbook/referentiel/`), hors Animation et 3D
+
 ## P7 — Vers les testeurs (plan V1, avec Reda)
+
+- [ ] Décisions PRODUIT de Reda : compte, abonnement / paywall, galerie publique hébergée (pas des fonctions de
+      dessin)
 
 - [ ] Étape 2 du plan : fluidité avec beaucoup de calques (composite en cache)
 - [ ] Étape 3 : gel V1 (option Expérimental, sondes fermées hors dev, budget de taille)

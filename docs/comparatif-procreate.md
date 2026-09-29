@@ -61,21 +61,19 @@ bute sur un seul mur : le trait est un RUBAN vectoriel d'une seule opacité. Tro
 
 → À instruire par une spec et un arbitrage (P2 de la feuille de route), avant tout code.
 
-## 4. Hors périmètre — les exclusions DÉCIDÉES (juillet 2026, `docs/plan-vagues.md` § Hors périmètre)
+## 4. Périmètre — DÉCISION DE REDA du 30/09 (01:10) : « ajoute tout, sauf l'Animation et la 3D »
 
-Reprises telles quelles de l'ancien comparatif (§ 4 « Hors périmètre V1, documenté, assumé ») et du plan des
-vagues. Elles tiennent jusqu'à ce que Reda en décide autrement ; les relevés et les specs les signalent sans les
-coder.
+Les exclusions de juillet sont LEVÉES, sauf deux, reportées à une version supérieure :
 
-| Exclu | Motif d'origine | Statut au 30/09 |
-|---|---|---|
-| Peinture 3D, Materials | hors canvas 2D infini | **exclu** |
-| Animation (Animation Assist, onion skin, export GIF/MP4 animé) | « ajoutée plus tard sur demande » | **exclu de la V1** (candidat V2) |
-| Wet Mix (peinture humide), grain « Moving », pointes-image raster complètes | incompatibles avec le rendu en rubans vectoriels | **à réexaminer** par la spec du moteur de brosses (thèse du 30/09 : « la puissance de Procreate en vectoriel ») — reste exclu tant que l'arbitrage ne l'a pas rouvert |
-| Doigt / estompe (Smudge) | « option après la vague 4 si le ressenti le réclame » | **le ressenti l'a réclamé** (atelier S1, M4) → dans P2, selon l'architecture retenue |
-| Scribble, survol, pression latérale (squeeze) de l'Apple Pencil | matériel iPad | exclu |
-| Widgets iPadOS, FacePaint et fond caméra, Live Broadcast | propre à iPadOS / hors usage | exclu |
-| CMYK, profils ICC | chaîne d'impression | exclu |
-| PWA | — | exclu (à revoir avec la mise en ligne) |
-| Compte, abonnement, paywall ; galerie publique hébergée | choix produit : gratuit et local | exclu |
-| Path Eraser, Join, Average, Reshape, formes composées non destructives (Illustrator) | usages de dessin technique à ancres | exclu |
+| Reporté (version supérieure) | |
+|---|---|
+| **Animation** (Animation Assist, onion skin, export GIF/MP4/APNG animé) | V2+ |
+| **Peinture 3D, Materials** | V2+ |
+
+Tout le reste ENTRE dans le périmètre de la V1 : Wet Mix, grain « Moving », pointes-image complètes, doigt, CMYK
+et profils ICC, PWA (installable, hors-ligne), survol du stylet (hover — le Wacom le donne au web), FacePaint et fond
+caméra, diffusion en direct, outils à ancres (Path Eraser, Join, Average, Reshape, formes composées) — chacun
+ADAPTÉ au web et au vectoriel. Ce qu'aucune API web ne permet (pression latérale « squeeze » de l'Apple Pencil,
+Scribble, widgets iPadOS) est noté « impossible sur le web » avec son meilleur équivalent (raccourci, geste, champ
+de saisie). Compte, abonnement, paywall et galerie publique hébergée ne sont pas des fonctions de dessin : ce sont
+des décisions PRODUIT, rangées en P7 pour Reda.
