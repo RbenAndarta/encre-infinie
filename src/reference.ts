@@ -11,16 +11,17 @@ import { Container, Sprite, Texture } from 'pixi.js'
  * export, transformation de sélection — soit trois à quatre tranches.
  *
  * D'où le périmètre, tranché par le plan et appliqué ici à la lettre : **une
- * image affichée POUR DÉCALQUER, hors composite, hors tuiles, hors export.**
+ * image affichée POUR DÉCALQUER, hors calques, hors tuiles, hors export.**
  * Elle délivre la valeur réelle — dessiner par-dessus une photo — pour une
  * fraction du coût, et surtout **elle ne ment sur rien, parce qu'elle ne
  * prétend pas faire partie du document.**
  *
  * ─────────── CE QUI REND LES TROIS « HORS » VRAIS PAR CONSTRUCTION ───────────
  *
- *  • hors COMPOSITE : le sprite est un enfant direct du `stage`, jamais d'un
- *    `sc.root` de calque. `LayerStack.compose` ne compose que ses scènes ; il ne
- *    peut pas voir ce qui n'est pas dedans.
+ *  • hors CALQUES : le sprite est un enfant direct du `stage`, jamais d'un
+ *    `sc.root` de calque. `LayerStack.compose` ne compose que ses scènes ; sous
+ *    l'encre, il rend l'image seulement comme FOND de l'accumulateur (sinon
+ *    celui-ci, opaque, la recouvrirait — constat A22), jamais en capture.
  *  • hors TUILES : le champ lointain cuit `strokes[]`. L'image n'y est pas.
  *  • hors EXPORT : le sprite rejoint les SURCOUCHES, que la capture éteint déjà
  *    (le cadre de sélection, le lasso, la lame). Le mécanisme est celui de la

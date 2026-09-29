@@ -28,6 +28,7 @@
     "banc:gomme-ordre": "node bancs/banc-gomme-ordre.mjs",
     "banc:visee-calques": "node bancs/banc-visee-calques.mjs",
     "banc:alpha-lock": "node bancs/banc-alpha-lock-glisse.mjs",
+    "banc:reference": "node bancs/banc-reference-composite.mjs",
     "banc:gestes": "node bancs/banc-gestes-interrompus.mjs",
     "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs",
     "banc:plans-coupe": "node bancs/banc-plans-coupe.mjs",

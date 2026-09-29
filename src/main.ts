@@ -24154,13 +24154,18 @@ installAjust({
  * caler un trait sur un détail plutôt que l'inverse.
  *
  * Elle n'est enfant d'AUCUN `sc.root` de calque, et c'est ce qui la tient hors
- * du composite : `LayerStack.compose` ne compose que ses propres scènes.
+ * des calques : `LayerStack.compose` ne compose que ses propres scènes. Sous
+ * l'encre, il la rend seulement comme FOND de son accumulateur (constat A22),
+ * via `stack.referenceSous` — hors capture et hors vue lointaine.
  */
 installReference({
   monter: (conteneur, dessus) => {
     conteneur.removeFromParent()
     if (dessus) app.stage.addChild(conteneur)
     else app.stage.addChildAt(conteneur, app.stage.getChildIndex(stack.host))
+    // En composite, l'accumulateur opaque recouvre ce qui est sous `host` : la
+    // pile doit rendre l'image dans son propre fond (constat A22, `compose`).
+    stack.referenceSous = dessus ? null : conteneur
   },
   /** Posée dans la VUE courante, aux deux tiers, en gardant ses proportions :
    * l'utilisateur voit son image tout de suite, sans avoir à la chercher. */

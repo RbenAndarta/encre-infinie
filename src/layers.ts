@@ -454,6 +454,14 @@ export class LayerStack {
    * drapeau de geste (leçon n°49) — il n'a pas de durée.
    */
   capture: { fondTransparent: boolean } | null = null
+  /**
+   * IMAGE DE RÉFÉRENCE SOUS L'ENCRE (constat A22 de l'atelier) — le conteneur
+   * de `reference.ts`, posé par l'hôte quand l'image est montée SOUS l'encre,
+   * `null` quand elle est au-dessus. Un pointeur et non un import : l'image
+   * reste hors du document, `LayerStack` ne sait que la rendre dans le fond de
+   * l'accumulateur (`compose`). Lu une fois par frame, jamais écrit ici.
+   */
+  referenceSous: Container | null = null
   private maintainCursor = 0
   private composite = false
   /** Vue dense couverte par les tuiles : chunks cachés, accumulateur en
@@ -1608,6 +1616,46 @@ export class LayerStack {
     /** Le masque (clipTex) contient la base VIVANTE de la chaîne courante. */
     let maskValid = false
     let first = true
+    /**
+     * LA RÉFÉRENCE « SOUS L'ENCRE » FAIT PARTIE DU FOND (constat A22).
+     *
+     * En direct, l'image est un enfant du `stage` posé juste sous `host` : on
+     * voit papier + image + encre. Ici l'accumulateur part d'une base OPAQUE et
+     * son sprite la recouvre — dès le 2ᵉ calque, décalquer devenait impossible,
+     * sans un mot. On la rend donc DANS l'accumulateur, au clear de la base, et
+     * `first` tombe : aucune branche ne re-vide, les calques se composent
+     * par-dessus (les modes avancés la lisent comme ils lisent le papier). Le
+     * sprite est déjà posé en px écran par `layoutReference` (ticker, avant
+     * nous), dans le repère exact des `sc.root` rendus plus bas.
+     *
+     * ⚠️ CE « REPÈRE EXACT » TIENT À DEUX FAITS NON ÉCRITS AILLEURS (garde A22) :
+     *  - `render` prend la transformation LOCALE de `ref` et ignore celle de
+     *    son parent : l'égalité avec l'écran ne vaut que parce que le `stage`
+     *    n'est JAMAIS déplacé (ni position, ni échelle, ni rotation, ni pivot).
+     *    Le jour où il le serait, l'image se décalerait ici en silence.
+     *  - le premier appel fait de `ref` un GROUPE DE RENDU pour de bon
+     *    (`enableRenderGroup`) ; il n'est pas détaché du `stage` et son rendu y
+     *    reste identique (transformation recalculée à chaque frame).
+     * Bords : `accumA` n'est pas MSAA — en composite, le contour de l'image est
+     * crénelé (invisible à angle 0, un escalier possible canevas TOURNÉ, leçon
+     * n°15) ; rendre via `msaaRT` coûterait une passe : à trancher au ressenti.
+     *
+     * Chaque exclusion est porteuse :
+     *  - `visible` : l'export ET le rejeu vidéo éteignent les surcouches, et le
+     *    rejeu ne pose PAS `capture` — c'est ce test qui l'exclut. Et Pixi sort
+     *    de `render` AVANT le clear sur une racine masquée : sans lui,
+     *    l'accumulateur garderait l'image de la frame d'avant.
+     *  - `children` : `oublierReference` vide le conteneur sans prévenir
+     *    l'hôte ; vide, il coûterait une passe par frame pour rien.
+     *  - `farMode` : base transparente, l'image du `stage` se voit déjà entre
+     *    les tuiles et l'accumulateur — la rendre ici la doublerait.
+     *  - `capture` : « hors export » (`reference.ts`), dit ici en toutes lettres.
+     */
+    const ref = this.referenceSous
+    if (ref !== null && ref.visible && ref.children.length > 0 && !this.farMode && this.capture === null) {
+      renderer.render({ container: ref, target: accums()[0], clear: true, clearColor: base })
+      first = false
+    }
     for (let i = 0; i < this.scenes.length; i++) {
       const sc = this.scenes[i]!
       const isClip = clipOn && i > 0 && sc.rec.clip === true
