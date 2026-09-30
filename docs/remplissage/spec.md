@@ -123,7 +123,7 @@ la couleur active mais nourrit l'History (§ 5 Q5).
 |---|---|---|
 | Fuite (zone ouverte ou plus grande que ce qui est calculé) | hachures + badge « fuite » | rien posé ; toast : « Zone non fermée : le remplissage s'échappe. Fermez le contour, montez « Fermer les trous », ou dézoomez pour voir la zone entière. » |
 | Zone minuscule (< 1 px² écran) | aperçu normal | posée quand même (Procreate aussi) |
-| Profondeurs mêlées (zone bordée par deux étages de nœuds, V1) | aperçu barré | refus : « Cette zone mêle deux profondeurs de dessin : zoomez un peu pour la remplir. » |
+| Profondeurs mêlées (zone bordée par deux étages de nœuds, V1) | aperçu barré | refus : « Cette zone mêle deux profondeurs de dessin : zoomez un peu pour la remplir. » *(T0 § 1 : ni le rendu ni le masque ne l'exigent pour l'encre opaque d'un même calque — refus à re-décider en T4)* |
 | Calcul lent (> 150 ms) | anneau d'attente sur la goutte | l'aplat apparaît dès qu'il est prêt ; Échap annule |
 | Même calque, créneau d'ordre impossible (§ 3.2) | — | posé en deux morceaux ; bilan en console, aucun message |
 
@@ -200,11 +200,26 @@ Intersecter les lignes centrales, construire les faces, colorier une face ; trou
    la forme que l'export SVG déclare déjà « le contour de l'écran ») ; chaque aplat existant, de ses anneaux.
    Seuls les objets dont le contraste dépasse le seuil sont peints. **Ordre du peintre** : on rastérise dans
    l'ordre d'empilement ; un trait de gomme pixel remet à zéro ce qu'il couvre — sur un masque binaire, c'est
-   exactement la sémantique de profondeur (une gomme n'efface que plus ancien qu'elle).
+   exactement la sémantique de profondeur (une gomme n'efface que plus ancien qu'elle). *(T1, à confirmer —
+   Q12 : une encre OPAQUE — `a ≥ 1` strictement — sous le seuil remet aussi à zéro ce qu'elle couvre — à l'œil,
+   et pour la comparaison de pixels de Procreate, il n'y a plus de barrière sous elle ; une encre TRANSLUCIDE
+   sous le seuil ne change rien. **Alpha Lock** : le masque a alors un SECOND PLAN, « encre présente » (toute
+   encre du calque, sous le seuil comprise, remise à zéro par la gomme) ; une encre sous verrou suit la même
+   règle que les autres, mais seulement sur son emprise ∩ l'encre présente — une esquisse claire repassée en
+   noir sous verrou fait barrière, un verrou sur le papier ne pose rien. Ce plan n'est calculé que si le lot
+   contient de l'encre sous verrou : sans elle, la carte est celle d'un seul plan, au bit et au temps près.)*
+   Le découpage d'un trait en disques et quads est celui de `emettreContour` (`vectoriel.ts`), le producteur
+   que l'export SVG et le PDF partagent déjà : le masque en est une troisième syntaxe.
 2. **Zone** : flood depuis la graine avec fermeture des trous — distance à la barrière (transformée de distance
    euclidienne en deux passes, la technique de Krita reprise de MyPaint), cœur = pixels à distance > g, puis
    croissance géodésique de g dans le libre (la zone retrouve le bord de l'encre partout, sauf dans les trous où
-   elle s'arrête sur une frontière nette). Touche le bord du masque → fuite.
+   elle s'arrête sur une frontière nette). Touche le bord du masque → fuite. *(T1 : la fermeture est une
+   LARGEUR, donc g = fermeture / 2 — plus ½ px en distance de CENTRES de pixels, un centre d'encre étant en
+   moyenne à ½ px à l'intérieur du vrai bord : sans lui un trou de 2 px passait pour ouvert à fermeture 3.
+   Tolérance : ±1 px de MASQUE sur la largeur réellement fermée, mesurée à l'échelle 1 et à quatre phases
+   sous-pixel — fermeture 3 ferme jusqu'à 3,5 px et laisse fuir dès 4 ; fermeture 8 ferme 8 et fuit dès 8,5 ;
+   un trou de fermeture + 2 fuit toujours (cas négatif du banc). Les poches restées sans zone — coins aigus
+   plus fins que la fermeture — reviennent à la zone qui les borde seule.)*
 3. **Frontière médiane** : deux distances, à la zone F et au reste du libre O ; un pixel d'encre revient à
    l'aplat s'il est plus près de F que de O (et à ≤ 32 px CSS de F) : la frontière tombe au milieu de l'encre ;
    un îlot entouré par F est absorbé (moins de trous, et il reste dessiné par-dessus, § 3.2).
@@ -241,8 +256,10 @@ Intersecter les lignes centrales, construire les faces, colorier une face ; trou
 Un **enregistrement de `strokes[]`**, pas un tableau à part : tout ce qui est indexé par `id` et `order` — index
 spatial, slots de chunk, historique (`add`, `erase`, `move`, `recolor`, `arrange`, `lock`, `group`, opérations
 de calque), persistance, `.encre`, sélection — le porte sans une ligne de plus. Mais un aplat n'a ni ligne
-centrale ni brosse, et ~145 lignes du code lisent `.points` (110 dans `main.ts`, 9 dans `transverse.ts`, 9 dans
-`ajust.ts`, les tuiles, `encre.ts`…) en le prenant pour un tracé. D'où la forme :
+centrale ni brosse, et **73 lignes dans 50 fonctions** lisent `StrokeRec.points` en le prenant pour un tracé
+(main.ts pour l'essentiel, plus `tiles.ts`, `encre.ts` et `api/commandes/document.ts` — inventaire exact et
+décision par site : `t0-verifications.md` § 3 ; des 155 `.points` du grep, les 9 d'`ajust.ts` sont les
+préréglages du dégradé et 8 des 9 de `transverse.ts` des rubans, pas des traits). D'où la forme :
 
 ```ts
 type StrokeRec = TraitRec | AplatRec          // union DISCRIMINÉE
@@ -269,8 +286,13 @@ Conséquence du § 2.1 : l'aplat doit être SOUS l'encre qui le borne. Trois cas
    nœud. C'est le cas idéal, celui du flux d'encrage.
 2. **Même calque** : l'aplat se glisse dans le CRÉNEAU D'ORDRE entre les gommes pixel qu'il recouvre (il doit
    être plus récent qu'elles, sinon elles le trouent) et les encres qui le bordent (il doit être plus ancien) :
-   `max(ordre des gommes recouvertes) < order < min(ordre des encres touchées)`, au pas `1/1024` et à ≥ 0,15
-   d'écart pour que la profondeur tranche (`order.ts`, leçon n°42). Le moteur-ordre a été conçu pour ces
+   `max(ordre des gommes recouvertes) < order < min(ordre des encres touchées)`, au MILIEU d'un intervalle
+   unité entre deux valeurs d'`order` consécutives du calque (x,5) : 0,5 d'écart = 3,35 quanta D24 de chaque
+   côté après la transformation de viewport (`order.ts`, leçon n°42 — l'ancien « ≥ 0,15 » n'en faisait qu'UN,
+   sous les 4 que la leçon exige ; T0 § 2). Mesuré sur l'atelier : les `order` d'un calque sont des entiers
+   consécutifs ; un créneau `]max gommes ; min encres[` non vide contient donc autant d'intervalles unité que
+   d'`order` qui séparent ses deux bornes (combien, en usage réel : non mesuré, R1) ; deux aplats qui se
+   RECOUVRENT sous une même encre ne doivent pas se partager un intervalle. Le moteur-ordre a été conçu pour ces
    insertions « en retard » (cellule marquée désordonnée puis recuite, `chunkfield.ts` en-tête). Si le créneau
    est vide (une gomme plus récente qu'une encre du bord, recouvrant la zone) : l'aplat se pose en DEUX morceaux
    — le corps dans le créneau des encres, et le morceau sous l'emprise de cette gomme avec un `order` au-dessus
@@ -280,11 +302,14 @@ Conséquence du § 2.1 : l'aplat doit être SOUS l'encre qui le borne. Trois cas
    il s'arrête au BORD de l'encre (pas d'extension médiane), juste au zoom du geste seulement. Message unique
    la première fois : « Placez le calque de couleur sous l'encrage pour des bords justes à tout zoom. »
 
-Nœuds : l'aplat naît dans le nœud du regard (`ndNaissance()`, `main.ts:3979`) ; ses sommets viennent de l'écran
-par `ecranVersNoeud`, donc petits. Le cas 2 suppose que l'encre du bord est dans le MÊME champ de chunks : une
-zone bordée par deux étages (2³² d'écart) est refusée en V1 (§ 1.9) — l'ordre de dessin et le partage du depth
-entre les champs de nœuds différents est à vérifier au code en T0 (leçon n°162 : « une bande de nœud ne masque
-pas le champ d'un ancêtre »).
+Nœuds : l'aplat naît dans le nœud du regard (`ndNaissance()`, `main.ts:4019`) ; ses sommets viennent de l'écran
+par `ecranVersNoeud`, donc petits. **Vérifié en T0 (§ 1)** : tous les champs de nœuds d'un calque sont rendus
+dans la même cible et PARTAGENT sa profondeur (remise à neuf par calque) ; l'encre OPAQUE d'un autre nœud du
+même calque se tranche donc par `order` — le cas 2 exige le même CALQUE, pas le même champ. Deux réserves :
+une encre TRANSLUCIDE d'un champ dessiné avant celui de l'aplat le masque au lieu de le glacer (T0 § 1.3), et
+le chemin DIRECT (un calque neutre) doit être prouvé ou évité par l'exigence du composite (T0 § 1.4). Une bande
+de gomme d'un nœud ne mord que ce qui est dessiné après elle (leçon n°162) : `planifierGomme` devra compter les
+aplats parmi l'encre mordue pour poser ses bandes sœurs.
 
 ### 3.3 Comment il se rend
 
@@ -338,6 +363,21 @@ refuse vraiment est à vérifier en T2 — § 5 R9).
 Budgets cibles, Air 8 Go : fil principal ≤ 8,33 ms/frame au p95 pendant tout le geste ; Worker ≤ 150 ms pour la
 carte sur une vue dense (5 000 traits), ≤ 60 ms pour la zone ; mémoire transitoire ≤ 64 Mo ; masque ≤ 4 Mpx.
 
+*Mesuré en T1* (`banc:remplissage-noyau`, Node sur l'Air M2, machine partagée) :
+- vue RÉELLE de l'atelier (les trois calques les plus peuplés, 5 330 à 7 347 traits dans le cadre, 4 Mpx) —
+  **assertion ≤ 150 ms à chaud** : 92 à 118 ms machine calme (relevé de la garde, charge 3,8-4,4) ; 86 à
+  114 ms à chaud sous charge ≥ 6 (cas alors « non joué », chiffre indicatif) ;
+- vue de STRESS synthétique (5 000 traits larges, encre ~4 fois recouvrante) — **mesure DÉCLARÉE, budget NON
+  TENU, dette T4** : 251 à 329 ms selon la charge (310-330 ms machine calme, relevé de la garde), dont lignes
+  centrales ~50-65 et rastérisation ~110-135 ;
+- plan de présence (Alpha Lock, un trait sur dix) : +42 à +53 ms sur la vue de stress quand il est calculé ;
+  sans encre sous verrou, coût nul au bruit près (rapport 0,986 contre la version sans plan, rondes entrelacées) ;
+- zone ≤ 26 ms ; 56 Mo comptés (60 Mo avec le plan de présence) ; masque 4,00 Mpx.
+
+Leviers pour T4 : garder les lignes centrales (et le masque d'un calque inchangé) d'un geste à l'autre dans le
+Worker, une carte grossière d'abord pour l'aperçu, et l'échelle du masque (1,17 au plafond de 4 Mpx sur une vue
+de 1 440 × 900 et sa marge).
+
 ### 3.7 Écarté, et pourquoi
 
 - **L'aplat en « trait baké »** (bandes à embout plat, le truc de `fillLayer`, `main.ts:17016`) : un trait ne
@@ -366,9 +406,11 @@ au-delà, les deux suites sont indépendantes.
   Pixi). `banc:remplissage-noyau` (Node) : cercle fermé ; cercle à trou de 2 px (fermeture 0 → fuite,
   fermeture 3 → fermé) ; jonction en T « presque » ; îlot ; contour repassé trois fois ; bande de gomme qui
   ouvre le contour (→ fuite) ; trait translucide sous le seuil (→ traversé). Assertions de forme : aire à ±1 %
-  de l'analytique, **frontière à [0,25 r ; 0,75 r] du bord intérieur de l'encre sur 100 % de sa longueur
-  bordée**, fuite détectée. Contre-preuve : sans l'étape médiane, l'assertion de frontière tombe. Rouge : module
-  absent.
+  de l'analytique, **frontière à [0,25 ; 0,75] de la LARGEUR locale de l'encre depuis son bord intérieur (soit à
+  ρ/2 près de la ligne médiane, ρ le rayon — la tolérance du § 2.1) sur 100 % de sa longueur bordée**, fuite
+  détectée. Contre-preuve : sans l'étape médiane, l'assertion de frontière tombe. Rouge : module absent.
+  *(Corrigé en T0 : la première rédaction disait « [0,25 r ; 0,75 r] du bord intérieur » ; avec r le rayon, la
+  médiane elle-même, à 1,0 r du bord, en sortait.)*
 - **T2 — Le genre « aplat » dans le document** (union discriminée, les ~145 sites, persistance, version de
   format, `.encre`) ; aucune UI. `banc:aplat-document` : un aplat posé par le crochet de banc survit au
   rechargement au bit, à l'undo/redo, au déplacement, à la duplication/fusion/suppression de calque, à la gomme
@@ -383,6 +425,13 @@ au-delà, les deux suites sont indépendantes.
   contour, et la largeur de la ligne intacte (±0,5 % de ses pixels), à ×1, ×100 et ×10⁴** ; un tap sur la
   pastille ouvre toujours la palette ; frame p95 ≤ 8,33 ms pendant le glisser ; fuite → rien posé + toast.
   Rouge : aucun aplat.
+  *Consignes de la garde de T1 (30/09), à tenir en T4 :* le LOT se construit sur le fil principal en ≤ 8,33 ms
+  (brosses dédupliquées, UN `Float32Array` de points pré-dimensionné, aucun étalement `{...}` par trait) ;
+  `calculerCarte` ne se replie JAMAIS sur le fil principal (pas de Worker = pas de ColorDrop, refus annoncé) ;
+  les `versVue` non finis sont filtrés avant l'envoi (`vueZoom` peut valoir `Infinity` au fond d'une chaîne
+  de nœuds, et un disque infini remplirait le masque — le noyau les écarte aussi et les compte,
+  `Carte.objetsNonFinis`) ; le test du NŒUD PROFOND se refait sur le lot réel de T4, composé en f64 (celui de
+  T1 ne prouve que le contrat du noyau, qui ne voit que des px de vue).
 - **T5 ✋ — Seuil et fermeture des trous** (maintien, barre, glissers horizontal et vertical, mémoire, plafond
   97,6 %). `banc:colordrop-seuil` : ligne grise de contraste 0,3 bloque à 20 %, se traverse à 50 % ; trou de
   3 px fuit à fermeture 0, se ferme à 4 ; valeurs relues après rechargement (leçon n°80 : écrit ET relu).
@@ -405,9 +454,16 @@ au-delà, les deux suites sont indépendantes.
 
 ### Risques
 
-- **R1 — Créneau d'ordre** (même calque). La règle du § 3.2 dépend de la densité réelle des `order` (découpes à
-  ε, pas de 1/1024, séparation de profondeur ≥ 0,15). T0 la mesure sur un document de l'atelier ; si les créneaux
-  manquent souvent, la parade (deux morceaux) devient le cas courant et il faut la revoir.
+- **R1 — Créneau d'ordre** (même calque) — **OUVERT**. La règle du § 3.2 dépend de la densité réelle des `order`.
+  **Mesuré en T0 (§ 2)** : les découpes ne consomment aucun créneau (les morceaux partagent l'`order` du
+  parent), et les `order` d'un calque de l'atelier sont des entiers consécutifs (0 fraction sur 24 596 traits,
+  dont 37 gommes — document peint par automate, peu représentatif). **Non mesuré** : la fréquence du créneau
+  VIDE, qui survient quand une gomme recouvrant la zone est PLUS RÉCENTE qu'une encre du bord — le flux banal
+  « encrer, nettoyer un débord dans la zone, remplir » la produit ; la parade des deux morceaux pourrait donc être
+  courante. À mesurer en T4 par la GÉOMÉTRIE (gomme ∩ zone, et son `order` face aux encres du bord). Second
+  risque : l'écart de profondeur exige le MILIEU d'un intervalle unité (§ 3.2), donc deux aplats qui se
+  recouvrent sous une même encre (§ 1.8, sous-zone d'un aplat) ne peuvent pas partager un intervalle —
+  politique d'attribution à écrire en T4.
 - **R2 — Les ~145 lecteurs de `.points`**. La garde au type les rend visibles, pas corrects : chaque site
   (pioche, accrochage, QuickShape, découpe transverse, gomme destructive, simplification, jointure, texte,
   ajustements « Peindre ») doit décider. Tranche longue, à garder très mécanique.
@@ -422,8 +478,10 @@ au-delà, les deux suites sont indépendantes.
 - **R6 — Pastille ouverte au relâché** : nécessaire au glisser ; ~100 ms de plus à l'ouverture de la palette, et
   un contrat d'entrée que des bancs supposent peut-être (leçon n°155).
 - **R7 — Lignes très fines** : sous ~1,5 px de masque de demi-largeur au moment du geste, la frontière peut
-  pointer au zoom ; la résolution adaptative couvre jusqu'à ~1 px écran, en dessous la garantie est annoncée
-  comme telle. Et la topologie dépend du zoom du GESTE (une fente invisible y est fermée) — voulu : « on remplit
+  pointer au zoom. *(Corrigé en T1 : la résolution adaptative ne couvre PAS « jusqu'à ~1 px écran ». Sur une vue
+  de 1 440 × 900 et sa marge, le plafond de 4 Mpx borne l'échelle à 1,17 px de masque par px CSS : le domaine
+  garanti est une encre d'au moins ~2,56 px CSS de LARGE (1,5 / 1,17 de demi-largeur) au zoom du geste ; en
+  dessous, la garantie est annoncée comme telle.)* Et la topologie dépend du zoom du GESTE (une fente invisible y est fermée) — voulu : « on remplit
   ce qu'on voit fermé » ; le résultat, lui, ne dépend plus du zoom.
 - **R8 — Zoom profond** : aplats immenses vus de près (loupe + clip), zones à cheval sur deux étages (refus V1).
 - **R9 — Compatibilité des documents** : version de format incrémentée, un build antérieur refuse au lieu de
@@ -452,6 +510,14 @@ au-delà, les deux suites sont indépendantes.
   calque ») ?
 - **Q11** — Clipper2 (Boost 1.0, WASM) : à instruire comme UN arbitrage couvrant la découpe d'aplats, la gomme en
   export vectoriel et le texte plein — pas avant la fin de T8.
+- **Q12** (T1) — Une encre OPAQUE sous le seuil posée PAR-DESSUS une ligne (du blanc qui « corrige » un contour)
+  ouvre-t-elle le contour ? Proposé et codé en T1 : oui — c'est ce que l'œil voit et ce que ferait la comparaison
+  de pixels. L'autre lecture (seule l'encre au-dessus du seuil compte, § 2.5 d'origine) remplirait une zone
+  visiblement ouverte. « Opaque » veut dire **a ≥ 1 strictement** : un blanc à 95 % sur une ligne noire laisse
+  voir la ligne, donc ne l'ouvre pas. **Et le plan « encre présente » de l'Alpha Lock est BINAIRE** (garde du
+  30/09) : une esquisse TRANSLUCIDE (a = 0,3) repassée en noir sous verrou donne « fermé », alors que le blend
+  rend un noir à α 0,3 (contraste ≈ 0,26 < 0,4) — sur-fermeture, le sens prudent (pas de fuite) ; remède
+  possible : garder l'alpha dans le plan et comparer a_verrou · α_présence · écart au seuil.
 
 ## 6. L'outil dégradé
 

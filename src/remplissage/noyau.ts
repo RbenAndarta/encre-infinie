@@ -1,0 +1,868 @@
+import type { BrushOptions } from '../tessellate'
+import type { TraitVectoriel } from '../vectoriel'
+import { aireSignee, marcher, simplifierAnneau } from './contour'
+import { decalagesEtiquettes, decalagesMasque, plusProche, procheDeLEncre } from './distance'
+import { decimer, GENRE_GOMME, GENRE_VERROU_ALPHA, ligneCentrale, Rasteriseur, rasteriser } from './masque'
+
+export { GENRE_ENCRE, GENRE_GOMME, GENRE_VERROU_ALPHA } from './masque'
+
+/**
+ * ═══ LE NOYAU DE DÉTECTION DU POT DE PEINTURE (ColorDrop) ═══
+ * `docs/remplissage/spec.md`, recommandation « H » (§ 2.5), tranche T1.
+ *
+ * Deux appels, et c'est tout le contrat :
+ *  1. `calculerCarte` — à l'APPUI sur la pastille : l'encre de la source sur la
+ *     vue est rastérisée DEPUIS LE DOCUMENT (jamais lue à l'écran), les zones
+ *     fermées de la vue reçoivent chacune une étiquette. Survoler ne coûtera
+ *     ensuite qu'une lecture d'étiquette (`etiquetteEn`).
+ *  2. `zoneDeLaGraine` — au RELÂCHÉ : la zone visée, sa frontière MÉDIANE sous
+ *     l'encre qui la borne, vectorisée en anneaux.
+ *
+ * PUR : ni DOM ni Pixi, aucune fermeture sur l'état de `main.ts`. Les entrées et
+ * les sorties sont des tableaux typés (transférables à un Worker) et des objets
+ * simples (clonage structuré) ; `tamponsDe` liste ce qui se transfère.
+ *
+ * ═══ LA RÈGLE QUI COMMANDE TOUT (spec § 2.1) ═══ La frontière d'un aplat ne se
+ * voit jamais contre une encre : elle passe SOUS elle, à mi-largeur. L'encre
+ * change de forme avec le zoom (spline, LOD des disques) ; une frontière collée
+ * à son bord ne peut pas la suivre, une frontière cachée à ρ/2 sous elle (ρ le
+ * rayon) le peut, parce que l'erreur et l'encre grandissent ensemble.
+ *
+ * ═══ TROIS UNITÉS, ET ELLES NE SE MÉLANGENT PAS (leçon n°50) ═══
+ *  - px de DESSIN : les points d'un trait, dans son repère local ;
+ *  - px de VUE : px CSS de l'écran au moment du geste — le cadre, la graine, la
+ *    fermeture des trous, le plafond de la médiane, les aires rendues ;
+ *  - px de MASQUE : `vue × echelle`, la seule unité où l'on rastérise et mesure
+ *    des distances. Toute grandeur de vue est convertie ICI, une fois.
+ */
+
+/** Plafond du masque, en pixels (spec § 3.6 : ≤ 4 Mpx). */
+export const MASQUE_MAX_PX = 4_000_000
+/** Demi-largeur d'encre visée, en px de masque (spec § 2.5 : ≥ 1,5). */
+const DEMI_LARGEUR_VISEE = 1.5
+/** Échelle maximale : au-delà, le masque ne gagne plus rien de visible. */
+const ECHELLE_MAX = 8
+/** Au-delà de cette distance (px de VUE) de la zone, l'encre ne lui revient
+ * plus (spec § 2.5 : « à ≤ 32 px CSS de F »). */
+const PLAFOND_MEDIANE_VUE = 32
+/** Tolérance de simplification des anneaux, px de masque (spec § 2.5). */
+const TOLERANCE_SIMPLIFICATION = 0.25
+/** Tolérance de la décimation des lignes centrales avant rastérisation, px de
+ * masque (cf. `decimer` : l'encre bouge de moins de deux fois cette valeur). */
+const TOLERANCE_DECIMATION = 0.2
+/** Un trou plus petit qu'un pixel de masque est un artefact du contour. */
+const TROU_MIN_PX2 = 1
+
+/**
+ * L'ENCRE DE LA SOURCE SUR LA VUE, telle que le fil principal l'envoie. Les
+ * objets sont dans l'ORDRE DU PEINTRE (empilement croissant) : c'est l'ordre de
+ * rastérisation, donc la sémantique de la gomme (elle n'efface que plus ancien
+ * qu'elle).
+ */
+export interface LotSource {
+  /** Le rectangle du masque, en px de VUE : `[x0, y0, x1, y1]` — la vue et sa
+   * marge d'un quart d'écran (spec § 2.5). */
+  cadre: Float64Array
+  /** Triplets `(x, y, pression)` en px de DESSIN, repère local de chaque objet,
+   * bout à bout — exactement `StrokeRec.points`. */
+  points: Float32Array
+  /** Début de chaque objet dans `points`, en TRIPLETS ; `n + 1` entrées. */
+  debuts: Uint32Array
+  /** Dessin → vue, 6 f64 par objet `(a, b, c, d, e, f)` : `X = a·x + c·y + e`,
+   * `Y = b·x + d·y + f`. Une SIMILITUDE (caméra : rotation + zoom + translation) —
+   * calculée en f64 par le fil principal dans les unités du nœud de l'objet. */
+  versVue: Float64Array
+  /** `r, g, b, a` ∈ [0, 1] par objet, alpha NON prémultiplié (la couleur et
+   * l'opacité du trait, pas la teinte de sélection). */
+  couleurs: Float32Array
+  /** `GENRE_ENCRE`, `GENRE_GOMME` ou `GENRE_VERROU_ALPHA`, par objet. */
+  genres: Uint8Array
+  /** Index de la brosse de chaque objet dans `brosses`. */
+  brosseDe: Uint32Array
+  /** Options de tessellation — celles que l'ÉCRAN emploie pour ce trait
+   * (`tessOptionsFor`, détail et verrou d'épaisseur compris) : le masque doit
+   * voir la forme que l'œil voit. Objets simples, clonables. */
+  brosses: BrushOptions[]
+}
+
+export interface ReglagesCarte {
+  /** Couleur de la graine supposée (le papier, ou l'aplat visé), r, g, b ∈ [0, 1]. */
+  graine: readonly [number, number, number]
+  /** Seuil ∈ [0, 1] : une encre fait barrière si son contraste le DÉPASSE. */
+  seuil: number
+  /** LARGEUR maximale d'un interstice traité comme fermé, en px de VUE
+   * (0 = aucune fermeture). Un trou de 2 px est fermé à `fermeture` 3. */
+  fermeture: number
+  /**
+   * TÉMOIN DU BANC, jamais faux en production : sans l'étape médiane, l'encre
+   * ne revient jamais à la zone et la frontière colle au BORD de l'encre. C'est
+   * la contre-preuve de `banc:remplissage-noyau` — l'assertion de frontière doit
+   * y TOMBER (même rôle que `ENCRE_TEMOIN_SANS_CHUNK_PIXI` au build).
+   */
+  mediane?: boolean
+}
+
+export interface Carte {
+  /** Taille du masque, px de masque. */
+  w: number
+  h: number
+  /** px de masque par px de vue. */
+  echelle: number
+  /** Coin haut-gauche du masque, en px de vue. */
+  ox: number
+  oy: number
+  /**
+   * RAYON DE FERMETURE, en distance de CENTRES de pixels du masque : un pixel
+   * libre est du CŒUR d'une zone s'il n'a aucun centre d'encre à ≤ G.
+   * `G = fermeture × echelle / 2 + ½` — le demi-pixel parce qu'un centre d'encre
+   * est en moyenne à ½ px À L'INTÉRIEUR du vrai bord de l'encre : sans lui, un
+   * interstice de 2 px bord à bord en mesure jusqu'à 4 entre centres et passait
+   * pour ouvert à `fermeture` 3 (mesuré au banc, cas C). La largeur réellement
+   * fermée tient à ±1 px de MASQUE près pour un trou HORIZONTAL (discrétisation,
+   * banc cas C2 : à l'échelle 1, `fermeture` 3 ferme 3,5 px et fuit à 4 ; `fermeture`
+   * + 2 fuit à toutes les phases) — mais PAS en diagonale : sur 24 orientations
+   * (garde du 30/09), `fermeture` 3 ferme encore 4 px 19 fois sur 24 et `fermeture`
+   * 8 ferme 10 px 3 fois sur 24 : la largeur fermée va jusqu'à `fermeture` + 1,5 à
+   * + 2. Piste T5 : un cœur 8-connexe quand G ≥ 1 (sûr : deux cœurs en diagonale
+   * ne peuvent pas enjamber une encre à ≤ G des deux).
+   */
+  G: number
+  /**
+   * L'ÉTIQUETTE de chaque pixel :
+   *  - `L > 0` : pixel LIBRE de la zone `L` ;
+   *  - `0` : pixel libre sans zone (passage plus étroit que la fermeture) ;
+   *  - `−(L + 1)` : pixel d'ENCRE qui revient à la zone `L` (la moitié de l'encre
+   *    la plus proche de `L`) ; `−1` : encre qui ne revient à aucune zone.
+   */
+  etiquettes: Int32Array
+  /**
+   * Le SITE de chaque pixel (index du pixel source le plus proche, `-1` sans) :
+   * pour un pixel libre, le pixel de CŒUR le plus proche (lui-même s'il est du
+   * cœur ; pour un pixel resté sans zone ou rattaché par une poche, ce cœur peut
+   * être celui d'une AUTRE zone, et `zoneDeLaGraine` le vérifie avant de s'en
+   * servir) ; pour un pixel d'encre, le pixel LIBRE le plus proche. C'est ce qui
+   * place la frontière au sous-pixel, sur la médiatrice de deux sources.
+   */
+  sites: Int32Array
+  nZones: number
+  /** Par zone (index 1..nZones) : 1 si un de ses pixels libres touche le bord du
+   * masque — la FUITE (zone ouverte, ou plus grande que ce qui est calculé). */
+  bord: Uint8Array
+  /** Durées des étapes, en ms. */
+  mesures: Record<string, number>
+  /** PIC de mémoire transitoire (octets des tableaux tenus en même temps). */
+  octets: number
+  /** Objets rastérisés (les autres étaient sous le seuil et translucides). */
+  objetsRasterises: number
+  /** Objets ÉCARTÉS parce que leur affine dessin → vue n'est pas finie. */
+  objetsNonFinis: number
+  /** Le second plan (présence d'encre) a été calculé : le lot portait de l'encre
+   * sous Alpha Lock qui agit sur la barrière. */
+  planPresence: boolean
+  /** Sub-points rastérisés après décimation, sur combien sortis de la spline. */
+  subpoints: number
+  subpointsSpline: number
+  /** Pixels écrits par la rastérisation, recouvrements compris. */
+  pixelsEcrits: number
+}
+
+export type ResultatZone =
+  | {
+      etat: 'zone'
+      etiquette: number
+      /** `(x, y)` dans l'unité de sortie (`versSortie`, sinon px de vue), anneaux
+       * bout à bout : l'anneau 0 est le contour EXTÉRIEUR (aire > 0), les
+       * suivants sont les TROUS (aire < 0). */
+      anneaux: Float32Array
+      /** Début de chaque anneau, en POINTS ; `n + 1` entrées. */
+      debuts: Uint32Array
+      /** Aire de l'aplat (extérieur − trous), px de VUE². */
+      aireVue: number
+      /** Autres contours extérieurs trouvés et NON rendus (morceaux détachés) :
+       * leur nombre et leur aire totale en px de vue². 0 attendu. */
+      ecartes: number
+      aireEcartee: number
+      mesures: Record<string, number>
+    }
+  | { etat: 'fuite'; etiquette: number }
+  | { etat: 'encre' | 'etroit' | 'hors-cadre' }
+
+/**
+ * LE CONTRASTE d'une encre avec la graine — « distance couleur + alpha en
+ * prémultiplié, normalisée [0, 1] » (spec § 1.4) : ce que l'encre CHANGE à la
+ * couleur de la graine quand elle s'y pose, `α · |c − graine|`, au canal le plus
+ * touché. Métrique provisoire (spec Q4 : écart max par canal ou Lab), écrite en
+ * UN seul exemplaire pour que l'aperçu, le relâché et le réglage du seuil la
+ * lisent tous ici.
+ */
+export function contraste(r: number, g: number, b: number, a: number, graine: readonly [number, number, number]): number {
+  return a * Math.max(Math.abs(r - graine[0]), Math.abs(g - graine[1]), Math.abs(b - graine[2]))
+}
+
+/** Les tampons d'un lot à TRANSFÉRER au Worker (`postMessage(lot, tamponsDe(lot))`).
+ * Chaque tableau du lot doit POSSÉDER son tampon (pas de vue sur un tampon
+ * partagé, ni sur les points d'un trait vivant) : un transfert détache le tampon
+ * côté fil principal, et un tampon listé deux fois fait échouer `postMessage`. */
+export function tamponsDe(lot: LotSource): ArrayBuffer[] {
+  return [lot.cadre, lot.points, lot.debuts, lot.versVue, lot.couleurs, lot.genres, lot.brosseDe].map(
+    (t) => t.buffer as ArrayBuffer,
+  )
+}
+
+/** L'étiquette sous un point de VUE — la lecture de l'aperçu, O(1), sans
+ * allocation (spec § 1.3 : aucun calcul par `pointermove`). */
+export function etiquetteEn(c: Carte, vx: number, vy: number): number {
+  const x = Math.floor((vx - c.ox) * c.echelle)
+  const y = Math.floor((vy - c.oy) * c.echelle)
+  if (x < 0 || y < 0 || x >= c.w || y >= c.h) return 0
+  return c.etiquettes[y * c.w + x]!
+}
+
+const maintenant = (): number => performance.now()
+
+/** Le point `(x, y)` est-il dans l'anneau `pts` (x, y bout à bout) ? Pair-impair. */
+function dansAnneau(pts: number[], x: number, y: number): boolean {
+  let dedans = false
+  const n = pts.length / 2
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = pts[2 * i]!
+    const yi = pts[2 * i + 1]!
+    const xj = pts[2 * j]!
+    const yj = pts[2 * j + 1]!
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) dedans = !dedans
+  }
+  return dedans
+}
+
+/**
+ * Ce qu'un objet fait à la BARRIÈRE, dans l'ordre du peintre : 1 = il en pose,
+ * 0 = il en retire, −1 = il n'y change rien.
+ *
+ * La comparaison de pixels de Procreate, faite PAR TRAIT (spec R10) : une encre
+ * au-dessus du seuil fait barrière ; une encre OPAQUE (`a ≥ 1` strictement : un
+ * blanc à 95 % sur une ligne noire la laisse voir, donc ne l'ouvre pas) sous le
+ * seuil RECOUVRE ce qui est dessous d'une couleur proche de la graine — à l'œil
+ * (et pour Procreate) il n'y a plus de barrière là, elle en retire donc ; une
+ * encre TRANSLUCIDE sous le seuil laisse voir ce qui est dessous et ne change
+ * rien. Une gomme retire toujours. Une encre sous Alpha Lock suit la même règle,
+ * mais seulement là où le calque a déjà de l'encre (écriture CONDITIONNELLE au
+ * plan de présence, cf. `Rasteriseur.conditionnel`) : repassée en noir sur une
+ * esquisse claire, elle y pose une barrière ; sur le papier, elle ne pose rien.
+ */
+function effet(genre: number, c: number, a: number, seuil: number): number {
+  if (genre === GENRE_GOMME) return 0
+  if (c > seuil) return 1
+  return a >= 1 ? 0 : -1
+}
+
+/** Ce qu'un objet fait au plan de PRÉSENCE (« le calque a-t-il de l'encre ici ? ») :
+ * 1 pour toute encre, sous le seuil comprise ; 0 pour une gomme ; −1 pour l'encre
+ * sous Alpha Lock, qui ne se dépose que sur de l'encre déjà présente. */
+function presence(genre: number): number {
+  return genre === GENRE_GOMME ? 0 : genre === GENRE_VERROU_ALPHA ? -1 : 1
+}
+
+/** Pixel libre à ≤ G d'une encre : ni cœur, ni encore rattaché (étape 6). */
+const HORS_COEUR = -3
+
+/*
+ * Les boucles lourdes de la carte vivent dans des fonctions de module, petites et
+ * monomorphes, plutôt que dans le corps de `calculerCarte` : V8 optimise mieux un
+ * petit corps chaud qu'un grand qui en contient huit — mesuré sur la vue réelle
+ * de l'atelier (étape des cœurs, ~55 ms de 4 Mpx avant l'extraction).
+ */
+
+/** Racine d'union-find, avec compression de chemin par moitiés. */
+function racine(parent: Int32Array, x: number): number {
+  while (parent[x]! !== x) {
+    parent[x] = parent[parent[x]!]!
+    x = parent[x]!
+  }
+  return x
+}
+
+/**
+ * Les CŒURS et leurs COMPOSANTES, en un seul balayage. Un pixel libre est du
+ * cœur s'il n'a aucun centre d'encre à ≤ G — la réponse est lue dans `proche`
+ * (`procheDeLEncre`, un bit par pixel) ; `proche === null` : pas de fermeture,
+ * tout le libre est du cœur. Les pixels du cœur sont aussitôt réunis en
+ * composantes 4-connexes (union-find, première passe) : leur voisin du haut et
+ * celui de gauche sont déjà décidés. Rend le nombre d'étiquettes provisoires + 1.
+ */
+function coeursEtComposantes(
+  masque: Uint8Array,
+  proche: Uint32Array | null,
+  mots: number,
+  etiquettes: Int32Array,
+  parent: Int32Array,
+  w: number,
+  h: number,
+): number {
+  let prochaine = 1
+  for (let y = 0; y < h; y++) {
+    const base = y * w
+    const ob = y * mots
+    for (let x = 0; x < w; x++) {
+      const p = base + x
+      if (masque[p] === 1) {
+        etiquettes[p] = -1
+        continue
+      }
+      if (proche !== null && ((proche[ob + (x >>> 5)]! >>> (x & 31)) & 1) === 1) {
+        etiquettes[p] = HORS_COEUR
+        continue
+      }
+      const lh = y > 0 && etiquettes[p - w]! > 0 ? etiquettes[p - w]! : 0
+      const lg = x > 0 && etiquettes[p - 1]! > 0 ? etiquettes[p - 1]! : 0
+      if (lh === 0 && lg === 0) {
+        parent[prochaine] = prochaine
+        etiquettes[p] = prochaine++
+      } else if (lh !== 0 && lg !== 0 && lh !== lg) {
+        const a = racine(parent, lh)
+        const b = racine(parent, lg)
+        if (a < b) parent[b] = a
+        else if (b < a) parent[a] = b
+        etiquettes[p] = a < b ? a : b
+      } else {
+        etiquettes[p] = lh !== 0 ? lh : lg
+      }
+    }
+  }
+  return prochaine
+}
+
+/**
+ * CROISSANCE : un pixel libre hors cœur prend la zone du cœur le plus proche s'il
+ * est à ≤ G — au-delà, ce cœur ne peut être atteint qu'en TRAVERSANT de l'encre
+ * (il en est à plus de G), donc la borne est exactement celle qui empêche une
+ * étiquette de passer une barrière. `d` : décalages vers les pixels du cœur
+ * (`decalagesEtiquettes`). Chaque pixel du cœur devient son propre site. Rend les
+ * pixels restés SANS zone (les germes des poches), `sans.n` d'entre eux.
+ */
+function croissance(
+  d: Float32Array,
+  etiquettes: Int32Array,
+  sites: Int32Array,
+  w: number,
+  h: number,
+  G2: number,
+  unSite: Int32Array,
+  sans: { t: Int32Array; n: number },
+): void {
+  for (let y = 0; y < h; y++) {
+    const base = y * w
+    for (let x = 0; x < w; x++) {
+      const p = base + x
+      const e = etiquettes[p]!
+      if (e > 0) {
+        sites[p] = p
+        continue
+      }
+      if (e !== HORS_COEUR) continue
+      const d2 = plusProche(d, w, h, x, y, G2, unSite)
+      const s = unSite[0]!
+      sites[p] = s
+      const l = d2 <= G2 && s >= 0 ? etiquettes[s]! : 0
+      etiquettes[p] = l
+      if (l === 0) {
+        if (sans.n === sans.t.length) {
+          const plus = new Int32Array(sans.t.length * 2)
+          plus.set(sans.t)
+          sans.t = plus
+        }
+        sans.t[sans.n++] = p
+      }
+    }
+  }
+}
+
+/**
+ * Les POCHES restées sans zone (coins aigus plus fins que la fermeture, cellules
+ * fermées trop étroites pour avoir un cœur) : une poche qui ne touche qu'UNE zone
+ * et pas le bord lui revient (sinon le coin d'un V resterait en papier, et ce
+ * papier grandirait avec le zoom) ; une poche qui ne touche aucune zone EST une
+ * zone ; une poche entre deux zones, ou qui mène au bord, est un passage fermé et
+ * reste sans zone. Les germes sont les pixels que `croissance` a laissés sans
+ * zone — pas un balayage du masque. La file est à part et grandit à la demande :
+ * les poches sont de petites surfaces. Rend le nouveau nombre de zones.
+ */
+function poches(etiquettes: Int32Array, w: number, h: number, nZones: number, germes: Int32Array, nGermes: number): number {
+  let file = new Int32Array(1024)
+  const sansZone: number[] = []
+  const VISITE = -2
+  const SANS = -2147483648
+  for (let g = 0; g < nGermes; g++) {
+    const p0 = germes[g]!
+    if (etiquettes[p0] !== 0) continue
+    etiquettes[p0] = VISITE
+    let tete = 0
+    let queue = 0
+    file[queue++] = p0
+    let voisine = 0
+    let plusieurs = false
+    let auBord = false
+    while (tete < queue) {
+      const q = file[tete++]!
+      const x = q % w
+      const y = (q - x) / w
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) auBord = true
+      for (let k = 0; k < 4; k++) {
+        let nq: number
+        if (k === 0) {
+          if (x === 0) continue
+          nq = q - 1
+        } else if (k === 1) {
+          if (x === w - 1) continue
+          nq = q + 1
+        } else if (k === 2) {
+          if (y === 0) continue
+          nq = q - w
+        } else {
+          if (y === h - 1) continue
+          nq = q + w
+        }
+        const e = etiquettes[nq]!
+        if (e === 0) {
+          etiquettes[nq] = VISITE
+          if (queue === file.length) {
+            const plus = new Int32Array(file.length * 2)
+            plus.set(file)
+            file = plus
+          }
+          file[queue++] = nq
+        } else if (e > 0) {
+          if (voisine === 0) voisine = e
+          else if (e !== voisine) plusieurs = true
+        }
+      }
+    }
+    const val = voisine === 0 ? ++nZones : !plusieurs && !auBord ? voisine : SANS
+    for (let i = 0; i < queue; i++) etiquettes[file[i]!] = val
+    if (val === SANS) for (let i = 0; i < queue; i++) sansZone.push(file[i]!)
+  }
+  for (const p of sansZone) etiquettes[p] = 0
+  return nZones
+}
+
+/**
+ * La MÉDIANE : chaque pixel d'encre revient à la zone de son pixel libre le plus
+ * proche — la frontière tombe à mi-largeur de l'encre (§ 2.1), un îlot entouré par
+ * une seule zone lui revient en entier. La recherche s'arrête au plafond de 32 px
+ * de vue : une encre plus loin de tout libre ne revient à rien. `d` : décalages
+ * vers le libre (`decalagesMasque(…, 0)`). `avec = false` : le témoin du banc,
+ * aucune encre ne revient à aucune zone.
+ */
+function mediane(
+  masque: Uint8Array,
+  d: Float32Array,
+  etiquettes: Int32Array,
+  sites: Int32Array,
+  w: number,
+  h: number,
+  plafond2: number,
+  avec: boolean,
+  unSite: Int32Array,
+): void {
+  for (let y = 0; y < h; y++) {
+    const base = y * w
+    for (let x = 0; x < w; x++) {
+      const p = base + x
+      if (masque[p] !== 1) continue
+      const d2 = plusProche(d, w, h, x, y, plafond2, unSite)
+      const s = unSite[0]!
+      sites[p] = s
+      const l = avec && s >= 0 && d2 <= plafond2 ? etiquettes[s]! : 0
+      etiquettes[p] = -((l > 0 ? l : 0) + 1)
+    }
+  }
+}
+
+export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
+  const mesures: Record<string, number> = {}
+  let t = maintenant()
+  const top = (nom: string): void => {
+    const u = maintenant()
+    mesures[nom] = u - t
+    t = u
+  }
+  const cx0 = lot.cadre[0]!
+  const cy0 = lot.cadre[1]!
+  const cw = Math.max(1, lot.cadre[2]! - cx0)
+  const ch = Math.max(1, lot.cadre[3]! - cy0)
+  const n = lot.debuts.length - 1
+
+  // ── 1. Lignes centrales des objets qui changent le masque, et l'encre la plus fine.
+  // Le plan de PRÉSENCE n'existe que si une encre sous Alpha Lock agit sur la
+  // barrière : sans elle, rien ne le lit, et la carte est celle d'un seul plan.
+  const effets = new Int8Array(n)
+  let avecPresence = false
+  let ecartesNonFinis = 0
+  for (let i = 0; i < n; i++) {
+    const a = lot.couleurs[4 * i + 3]!
+    const c = contraste(lot.couleurs[4 * i]!, lot.couleurs[4 * i + 1]!, lot.couleurs[4 * i + 2]!, a, reglages.graine)
+    effets[i] = effet(lot.genres[i]!, c, a, reglages.seuil)
+    if (lot.genres[i] === GENRE_VERROU_ALPHA && effets[i]! >= 0) avecPresence = true
+  }
+  const traits: TraitVectoriel[] = []
+  const objets: number[] = []
+  let octetsLignes = 0
+  let subpointsSpline = 0
+  let demiMin = Infinity
+  for (let i = 0; i < n; i++) {
+    const v = effets[i]!
+    if (v < 0 && !(avecPresence && presence(lot.genres[i]!) >= 0)) continue
+    // une affine non finie (un `vueZoom` infini au fond d'une chaîne de nœuds)
+    // ferait un disque infini, qui remplirait le masque : l'objet est écarté
+    let fini = true
+    for (let k = 0; k < 6; k++) if (!Number.isFinite(lot.versVue[6 * i + k]!)) fini = false
+    if (!fini) {
+      ecartesNonFinis++
+      continue
+    }
+    const pts = lot.points.subarray(3 * lot.debuts[i]!, 3 * lot.debuts[i + 1]!)
+    if (pts.length === 0) continue
+    const tr = ligneCentrale(pts, lot.brosses[lot.brosseDe[i]!]!)
+    const m = tr.x.length
+    if (m === 0) continue
+    octetsLignes += m * 24
+    subpointsSpline += m
+    // demi-largeur MOYENNE le long du tracé (pondérée par la longueur d'arc) —
+    // le corps du trait, pas la pointe de ses fuseaux — en px de VUE.
+    const o = 6 * i
+    const k = Math.sqrt(Math.abs(lot.versVue[o]! * lot.versVue[o + 3]! - lot.versVue[o + 1]! * lot.versVue[o + 2]!))
+    let somme = 0
+    let long = 0
+    for (let j = 1; j < m; j++) {
+      const l = Math.hypot(tr.x[j]! - tr.x[j - 1]!, tr.y[j]! - tr.y[j - 1]!)
+      somme += l * (tr.r[j]! + tr.r[j - 1]!) * 0.5
+      long += l
+    }
+    const moy = (long > 0 ? somme / long : tr.r[0]!) * k
+    if (moy > 0 && moy < demiMin) demiMin = moy
+    traits.push(tr)
+    objets.push(i)
+  }
+  top('lignesCentrales')
+
+  // ── 2. La résolution : demi-largeur la plus fine ≥ 1,5 px de masque, sous le
+  // plafond de 4 Mpx ; jamais plus grossier que la vue elle-même.
+  const plafond = Math.min(ECHELLE_MAX, Math.sqrt(MASQUE_MAX_PX / (cw * ch)))
+  const voulue = demiMin === Infinity ? 1 : Math.max(1, DEMI_LARGEUR_VISEE / demiMin)
+  const echelle = Math.min(plafond, voulue)
+  const w = Math.max(1, Math.floor(cw * echelle))
+  const h = Math.max(1, Math.floor(ch * echelle))
+  const N = w * h
+  const fermer = reglages.fermeture > 0
+  const G = (Math.max(0, reglages.fermeture) * echelle) / 2 + 0.5
+  const G2 = G * G
+  const plafondM = PLAFOND_MEDIANE_VUE * echelle
+  const plafond2 = plafondM * plafondM
+
+  // ── 3. Le masque, dans l'ordre du peintre, à la résolution du masque — et, s'il
+  // y a de l'encre sous Alpha Lock, son second plan : la présence d'encre.
+  const masque = new Uint8Array(N)
+  const presente = avecPresence ? new Uint8Array(N) : null
+  const ras = new Rasteriseur(masque, w, h)
+  ras.presente = presente
+  let subpoints = 0
+  for (let j = 0; j < traits.length; j++) {
+    const i = objets[j]!
+    const o = 6 * i
+    const V = lot.versVue
+    const a = V[o]! * echelle
+    const b = V[o + 1]! * echelle
+    const c = V[o + 2]! * echelle
+    const d = V[o + 3]! * echelle
+    ras.poserTransformation(a, b, c, d, (V[o + 4]! - cx0) * echelle, (V[o + 5]! - cy0) * echelle)
+    // sans plan de présence, seuls des objets d'effet ≥ 0 arrivent ici (étape 1)
+    ras.valeur = effets[i]!
+    ras.valeurPresence = avecPresence ? presence(lot.genres[i]!) : -1
+    ras.conditionnel = avecPresence && lot.genres[i] === GENRE_VERROU_ALPHA
+    // tolérance de masque ramenée en px de DESSIN de CET objet (n°50)
+    const tr = decimer(traits[j]!, TOLERANCE_DECIMATION / Math.sqrt(Math.abs(a * d - b * c)))
+    subpoints += tr.x.length
+    rasteriser(ras, tr)
+  }
+  const objetsRasterises = traits.length
+  traits.length = 0
+  top('masque')
+
+  // ── 4. Les CŒURS et leurs COMPOSANTES, en un seul balayage (cf. `coeursEtComposantes`).
+  // `etiquettes` : −1 encre, HORS_COEUR libre près de l'encre, > 0 étiquette
+  // PROVISOIRE du cœur. La table des parents vit dans `sites`, qui n'a pas encore
+  // d'autre usage.
+  const etiquettes = new Int32Array(N)
+  const sites = new Int32Array(N)
+  const d = new Float32Array(N)
+  const unSite = new Int32Array(1)
+  const parent = sites
+  const proche = fermer ? procheDeLEncre(masque, w, h, G) : null
+  top('proche')
+  const prochaine =
+    proche === null
+      ? coeursEtComposantes(masque, null, 0, etiquettes, parent, w, h)
+      : coeursEtComposantes(masque, proche.bits, proche.mots, etiquettes, parent, w, h)
+  top('coeurs')
+
+  // ── 5. Compactage des composantes : toute racine est ≤ ses membres (on unit
+  // toujours vers le minimum), donc un parcours croissant voit la racine avant
+  // ses membres ; le numéro compact s'écrit en NÉGATIF à la place du parent. La
+  // RENUMÉROTATION des pixels, elle, se fait dans le balayage suivant.
+  let nZones = 0
+  for (let r = 1; r < prochaine; r++) {
+    const pr = parent[r]!
+    parent[r] = pr === r ? -++nZones : parent[pr]!
+  }
+  top('composantes')
+
+  if (fermer) {
+    // ── 6. CROISSANCE (cf. `croissance`), après les décalages vers le cœur — qui
+    // renumérotent les pixels du cœur au passage. `sites` cesse ensuite d'être la
+    // table des parents : chaque pixel du cœur devient son propre site.
+    decalagesEtiquettes(d, w, h, etiquettes, parent)
+    const sans = { t: new Int32Array(1024), n: 0 }
+    croissance(d, etiquettes, sites, w, h, G2, unSite, sans)
+    top('croissance')
+
+    // ── 7. Les POCHES restées sans zone (cf. `poches`).
+    nZones = poches(etiquettes, w, h, nZones, sans.t, sans.n)
+    top('poches')
+  } else {
+    // sans fermeture, tout le libre EST du cœur : renumérotation, puis chaque
+    // pixel libre est son propre site (deux boucles : `sites` est encore la table
+    // des parents pendant la première)
+    for (let p = 0; p < N; p++) {
+      const e = etiquettes[p]!
+      if (e > 0) etiquettes[p] = -parent[e]!
+    }
+    for (let p = 0; p < N; p++) if (etiquettes[p]! > 0) sites[p] = p
+  }
+
+  // ── 8. La MÉDIANE (cf. `mediane`).
+  decalagesMasque(d, w, h, masque, 0)
+  mediane(masque, d, etiquettes, sites, w, h, plafond2, reglages.mediane !== false, unSite)
+  top('mediane')
+
+  // ── 9. La FUITE : une zone dont un pixel libre touche le bord du masque.
+  const bord = new Uint8Array(nZones + 1)
+  const marquer = (p: number): void => {
+    const e = etiquettes[p]!
+    if (e > 0) bord[e] = 1
+  }
+  for (let x = 0; x < w; x++) {
+    marquer(x)
+    marquer((h - 1) * w + x)
+  }
+  for (let y = 0; y < h; y++) {
+    marquer(y * w)
+    marquer(y * w + w - 1)
+  }
+  top('bord')
+
+  const octets =
+    masque.byteLength + etiquettes.byteLength + sites.byteLength + d.byteLength + octetsLignes +
+    (proche === null ? 0 : proche.octets) + (presente === null ? 0 : presente.byteLength)
+  return {
+    w,
+    h,
+    echelle,
+    ox: cx0,
+    oy: cy0,
+    G,
+    etiquettes,
+    sites,
+    nZones,
+    bord,
+    mesures,
+    octets,
+    objetsRasterises,
+    objetsNonFinis: ecartesNonFinis,
+    planPresence: avecPresence,
+    subpoints,
+    subpointsSpline,
+    pixelsEcrits: ras.ecrits,
+  }
+}
+
+/**
+ * LA ZONE DE LA GRAINE `(gx, gy)` (px de VUE), vectorisée.
+ *
+ * `versSortie` (facultatif) : vue → unité de sortie, 6 f64 `(a, b, c, d, e, f)`
+ * comme `LotSource.versVue` — le fil principal y met « px de vue → px de DESSIN
+ * de l'aplat, relatifs à son origine », calculé en f64 dans le nœud du regard,
+ * pour que les anneaux sortent PETITS et se rangent en f32 sans perte (spec
+ * § 2.5, étape 4).
+ */
+export function zoneDeLaGraine(
+  c: Carte,
+  gx: number,
+  gy: number,
+  versSortie: Float64Array | null = null,
+): ResultatZone {
+  const mesures: Record<string, number> = {}
+  let t = maintenant()
+  const top = (nom: string): void => {
+    const u = maintenant()
+    mesures[nom] = u - t
+    t = u
+  }
+  const { w, h, etiquettes: E, sites: S, G } = c
+  const mx = Math.floor((gx - c.ox) * c.echelle)
+  const my = Math.floor((gy - c.oy) * c.echelle)
+  if (mx < 0 || my < 0 || mx >= w || my >= h) return { etat: 'hors-cadre' }
+  const L = E[my * w + mx]!
+  if (L < 0) return { etat: 'encre' }
+  if (L === 0) return { etat: 'etroit' }
+  if (c.bord[L] === 1) return { etat: 'fuite', etiquette: L }
+
+  // la boîte de la zone : ses pixels libres et l'encre qui lui revient
+  const encreL = -(L + 1)
+  let gx0 = w
+  let gy0 = h
+  let gx1 = -1
+  let gy1 = -1
+  for (let y = 0; y < h; y++) {
+    const base = y * w
+    let premier = -1
+    let dernier = -1
+    for (let x = 0; x < w; x++) {
+      const e = E[base + x]!
+      if (e === L || e === encreL) {
+        if (premier < 0) premier = x
+        dernier = x
+      }
+    }
+    if (premier < 0) continue
+    if (premier < gx0) gx0 = premier
+    if (dernier > gx1) gx1 = dernier
+    if (y < gy0) gy0 = y
+    gy1 = y
+  }
+  const gw = gx1 - gx0 + 1
+  const gh = gy1 - gy0 + 1
+  // la zone sur sa boîte, bordée d'un pixel à 0 de chaque côté (contrat de `marcher`)
+  const PW = gw + 2
+  const dans = new Uint8Array(PW * (gh + 2))
+  for (let y = 0; y < gh; y++) {
+    const base = (gy0 + y) * w + gx0
+    const o = (y + 1) * PW + 1
+    for (let x = 0; x < gw; x++) {
+      const e = E[base + x]!
+      if (e === L || e === encreL) dans[o + x] = 1
+    }
+  }
+  top('zone')
+
+  // Le point de passage entre p (dedans) et q (dehors), sur la médiatrice de
+  // deux SITES : là où `|x − sO| − |x − sF|` s'annule — le champ signé
+  // d_O − d_F du § 2.5, évalué sur les seules arêtes de bord.
+  const distSite = (p: number, s: number): number => {
+    const px = p % w
+    const sx = s % w
+    return Math.hypot(px - sx, (p - px) / w - (s - sx) / w)
+  }
+  const coeurValide = (p: number, l: number): boolean => {
+    const s = S[p]!
+    return s >= 0 && E[s] === l && distSite(p, s) <= G + 1e-9
+  }
+  const traversee = (p: number, q: number): number => {
+    if (q < 0) return 0.5
+    const ep = E[p]!
+    const eq = E[q]!
+    let fp: number
+    let fq: number
+    if (eq < 0) {
+      // q est de l'ENCRE qui ne revient pas à L : médiatrice entre le libre de L
+      // le plus proche de p et le libre (autre) le plus proche de q
+      const sO = S[q]!
+      if (sO < 0) return 0.5
+      const sF = ep < 0 ? S[p]! : p
+      if (sF < 0) return 0.5
+      fp = distSite(p, sO) - distSite(p, sF)
+      fq = distSite(q, sO) - distSite(q, sF)
+    } else {
+      // q est LIBRE, d'une autre zone ou sans zone : la frontière d'une
+      // FERMETURE de trou — médiatrice des deux cœurs, ou cercle de rayon G
+      // autour du cœur de L (la « croissance »)
+      if (ep < 0 || !coeurValide(p, L)) return 0.5
+      const cF = S[p]!
+      if (eq > 0) {
+        if (!coeurValide(q, eq)) return 0.5
+        const cO = S[q]!
+        fp = distSite(p, cO) - distSite(p, cF)
+        fq = distSite(q, cO) - distSite(q, cF)
+      } else {
+        fp = G - distSite(p, cF)
+        fq = G - distSite(q, cF)
+      }
+    }
+    if (!(fp >= 0) || !(fq <= 0) || fp - fq <= 0) return 0.5
+    return fp / (fp - fq)
+  }
+  const brut = marcher(dans, gx0, gy0, gw, gh, w, h, traversee)
+  top('contour')
+
+  // simplification, orientation, classement extérieur / trous
+  const nb = brut.debuts.length - 1
+  const simples: number[][] = []
+  const aires: number[] = []
+  let iExt = -1
+  for (let i = 0; i < nb; i++) {
+    const pts = simplifierAnneau(brut.xy, brut.debuts[i]!, brut.debuts[i + 1]!, TOLERANCE_SIMPLIFICATION)
+    if (pts.length < 6) continue
+    const a = aireSignee(Float64Array.from(pts), 0, pts.length / 2)
+    simples.push(pts)
+    aires.push(a)
+    if (iExt < 0 || Math.abs(a) > Math.abs(aires[iExt]!)) iExt = simples.length - 1
+  }
+  if (iExt < 0) return { etat: 'etroit' }
+  const signeExt = Math.sign(aires[iExt]!)
+  const ordre: number[] = [iExt]
+  let ecartes = 0
+  let aireEcartee = 0
+  const ext = simples[iExt]!
+  for (let i = 0; i < simples.length; i++) {
+    if (i === iExt) continue
+    if (Math.sign(aires[i]!) === signeExt) {
+      ecartes++
+      aireEcartee += Math.abs(aires[i]!)
+    } else if (Math.abs(aires[i]!) >= TROU_MIN_PX2 && dansAnneau(ext, simples[i]![0]!, simples[i]![1]!)) {
+      // un trou n'est rendu que s'il est DANS le contour extérieur rendu : celui
+      // d'un morceau écarté ne doit pas se retrouver attaché à un autre contour
+      ordre.push(i)
+    }
+  }
+  // sortie : masque → vue (→ unité de l'aplat), en f64 puis f32 ; l'extérieur
+  // d'aire positive, les trous d'aire négative, DANS l'unité de sortie (une
+  // affine à déterminant négatif retourne les sens)
+  let total = 0
+  for (const i of ordre) total += simples[i]!.length / 2
+  const anneaux = new Float32Array(total * 2)
+  const debuts = new Uint32Array(ordre.length + 1)
+  const inv = 1 / c.echelle
+  const s2 = c.echelle * c.echelle
+  const V = versSortie
+  const det = V === null ? 1 : V[0]! * V[3]! - V[1]! * V[2]!
+  let k = 0
+  let aireVue = 0
+  for (let r = 0; r < ordre.length; r++) {
+    const pts = simples[ordre[r]!]!
+    const m = pts.length / 2
+    debuts[r] = k
+    const signeVoulu = r === 0 ? 1 : -1
+    const signeSortie = Math.sign(aires[ordre[r]!]!) * Math.sign(det)
+    const inverser = signeSortie !== signeVoulu
+    for (let j = 0; j < m; j++) {
+      const s = inverser ? m - 1 - j : j
+      const vx = c.ox + pts[2 * s]! * inv
+      const vy = c.oy + pts[2 * s + 1]! * inv
+      anneaux[2 * k] = V === null ? vx : V[0]! * vx + V[2]! * vy + V[4]!
+      anneaux[2 * k + 1] = V === null ? vy : V[1]! * vx + V[3]! * vy + V[5]!
+      k++
+    }
+    aireVue += ((r === 0 ? 1 : -1) * Math.abs(aires[ordre[r]!]!)) / s2
+  }
+  debuts[ordre.length] = k
+  top('vectorisation')
+  return { etat: 'zone', etiquette: L, anneaux, debuts, aireVue, ecartes, aireEcartee: aireEcartee / s2, mesures }
+}
