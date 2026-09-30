@@ -11,7 +11,22 @@ try {
   // hors dépôt git : tampon horaire seul
 }
 
+/**
+ * LE SERVEUR DE DEV NE SURVEILLE QUE LE PROJET, pas les copies de travail des
+ * agents (30/09, Reda : « je vois un écran blanc qui se charge ») : chaque
+ * édition d'un `index.html` dans `.claude/worktrees/…` faisait RECHARGER
+ * l'onglet de Reda sur 5173 (`page reload .claude/worktrees/agent-…/index.html`
+ * dans le journal de Vite), une dizaine de fois par heure. Chemins absolus
+ * depuis la racine où tourne le serveur : dans un worktree, sa propre `src/`
+ * reste surveillée (son `.claude/` à lui est vide).
+ */
+const racine = process.cwd()
+const horsProjet = [`${racine}/.claude/`, `${racine}/.atelier/`, `${racine}/bancs/sorties/`]
+
 export default defineConfig({
+  server: {
+    watch: { ignored: [(chemin: string) => horsProjet.some((d) => chemin.startsWith(d))] },
+  },
   define: {
     __ENCRE_BUILD__: JSON.stringify(`${commit} · ${new Date().toLocaleString('fr-FR')}`),
   },
