@@ -82,8 +82,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       navigation, le Texte, les Guides ni une sélection vivante (refus nommé) ; efface le masque d'ajustement ; une
       gomme « tous les calques » interrompue efface comme au relâché — à vérifier sur la vraie Wacom de Reda
 - [ ] A41 — l'APERÇU de la gomme pixel « tous les calques » ne montre que le calque actif (le relâché efface tout)
-- [ ] **« Fusionner vers le bas » perd l'opacité et le mode de fusion** du calque du dessus sans prévenir
-      (`main.ts:20785`) — à confirmer au banc, puis corriger (écarts-v1 n°3)
+- [x] **« Fusionner vers le bas »** ne change plus le dessin en silence (règle symétrique opacité / mode / visibilité,
+      refus nommés, brouillons de l'IA qui « dessinent dans la cible » ; banc:fusion-bas HEAD 21 KO → 0) — commit
+      « Fusion vers le bas » ; « Aplatir en image » (exact comme Procreate) viendra avec le calque-image (P4)
 - [ ] Lot UX de la séance 1 : A21, A23-A27, A29, A33, U10-U14
 
 ## P1 — La sensation du trait (Reda : « pas harmonieux », « des saccades »)

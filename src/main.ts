@@ -272,7 +272,7 @@ import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
-import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
+import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
@@ -7903,6 +7903,14 @@ const historyHooks: HistoryHooks = {
   },
   layerClip: (id, v) => {
     stack.setClip(id, v)
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
+  // Les mêmes gestes que l'œil du panneau (`onToggleVisible`) — seule une
+  // fusion pousse cette op (P0), l'œil lui-même reste hors historique.
+  layerVisible: (id, v) => {
+    stack.setVisible(id, v)
     tiles.clear()
     camera.dirty = true
     persist.markLayers(stack.layers())
@@ -21108,7 +21116,7 @@ const layerOps: LayerPanelHooks = {
     history.push({ type: 'layer-duplicate', rec: { ...rec }, index: idx, strokeIds: newIds })
     persist.markLayers(stack.layers())
   },
-  onMergeDown: (id) => {
+  onMergeDown: (id, o) => {
     // Les DEUX calques sont réécrits par une fusion : la source disparaît, la
     // destination reçoit. Il faut donc interroger les deux, pas seulement celui
     // qu'on a désigné.
@@ -21120,7 +21128,8 @@ const layerOps: LayerPanelHooks = {
     const idx = stack.orderIndex(id)
     if (idx <= 0) return
     const below = stack.layers()[idx - 1]!
-    clearSelection()
+    // (`clearSelection` vient APRÈS le dernier refus : un refus ne touche à
+    // rien, pas même à la sélection ou à une transformation en cours.)
     // ÉCRÊTAGE CUIT DANS LES TRAITS. Le drapeau `clip` vit sur le CALQUE :
     // fusionner le faisait disparaître avec lui et les traits débordaient
     // de leur base — la fusion altérait le dessin en silence, alors que son
@@ -21201,6 +21210,125 @@ const layerOps: LayerPanelHooks = {
       )
       return
     }
+    /**
+     * L'ASPECT DES DEUX CALQUES (P0, écarts-v1 n°3) — QUATRIÈME refus de la même
+     * famille. L'aspect = opacité, mode de fusion et visibilité (l'œil du calque
+     * ET celui de son groupe ; jamais le Solo, état d'édition qui ferait refuser
+     * toute fusion pendant qu'on isole un calque). Trois réglages portés par le
+     * CALQUE, que la fusion jetait avec le dessus ou imposait depuis le
+     * dessous : un dessus à 40 % ressortait à 100 %, un dessus masqué
+     * réapparaissait, un dessous à 50 % pâlissait le dessus — sans un mot.
+     *
+     * Aucun ne se reporte EXACTEMENT sur les traits : l'opacité d'un calque
+     * s'applique au calque APLATI (`LayerRec.opacity`), alors que 40 % posés sur
+     * chaque trait se recouvrent entre eux (64 % là où deux traits se croisent —
+     * mesuré, `banc:fusion-bas` N1) ; un mode ou un œil n'a aucune expression
+     * par trait. Le contrat :
+     *  - dessus sans encre : la recopie telle quelle, comme avant ;
+     *  - dessous sans encre : fusion, et le calque fusionné REPREND l'aspect du
+     *    dessus là où il diffère du sien — il ne porte plus que l'encre du
+     *    dessus, il se compose donc comme lui. Une impasse : dessus visible,
+     *    dessous dans un groupe masqué (l'œil d'un groupe ne se reprend pas) →
+     *    refus ;
+     *  - les deux encrés : fusion seulement si les DEUX aspects sont neutres
+     *    (Normal, 100 %, visibles) ; sinon refus qui nomme chaque calque fautif
+     *    et le geste qui lève sa faute.
+     * L'œil d'un groupe que les deux calques PARTAGENT n'est pas une faute : il
+     * gouverne le fusionné comme il gouvernait les deux (le fusionné reste dans
+     * le groupe du dessous).
+     * « Sans encre » se lit au DOCUMENT (compteur O(1), leçon n°48) — un calque
+     * qui ne porte que des bandes de gomme est sans encre. Hors de ce contrat,
+     * et connu : les bandes de gomme du DESSUS recopiées dans le dessous y
+     * mordent son encre (constat A40, leçon n°53 — chantier à part).
+     *
+     * EXCEPTION NOMMÉE, `dessinerDansLaCible` — passée par `brouillon.valider`
+     * de l'API et par PERSONNE d'autre (ni le panneau ni le QuickMenu ne la
+     * passent, et aucune commande publique ne l'expose). Valider un brouillon, c'est DESSINER DANS LA
+     * CIBLE : une IA qui peint dans un calque de glacis à 60 % doit pouvoir y
+     * verser son brouillon, et l'encre y prend l'aspect de la cible comme un
+     * trait tracé à la main dans ce calque (le comportement d'avant, gardé).
+     * Seul l'aspect du BROUILLON compte alors : neutre, la fusion se fait sans
+     * rien reprendre ni refuser côté cible ; rendu non neutre par l'appelant
+     * (opacité, mode, œil), elle est refusée, cible vide comprise — lui
+     * reprendre l'aspect du brouillon réécrirait les réglages de la cible.
+     * Une exception à l'exception : une cible MASQUÉE (son œil ou celui de son
+     * groupe) refuse — on ne dessine pas dans un calque qu'on ne voit pas.
+     */
+    const haut = stack.layers()[idx]!
+    const groupeMasque = (r: typeof below): boolean => stack.groupOf(r.id)?.visible === false
+    const vu = (r: typeof below): boolean => r.visible && !groupeMasque(r)
+    // L'œil d'un GROUPE que les deux calques PARTAGENT gouverne le fusionné comme
+    // il gouvernait les deux : il ne compte que s'ils ne le partagent pas.
+    const groupeCommun = haut.groupId !== undefined && haut.groupId === below.groupId
+    /** Une faute d'aspect : ce qu'on en dit, et le geste qui la lève —
+     * `neutraliser` (Normal, 100 %, visible), `oeil` (rallumer l'œil, sans
+     * toucher aux réglages), `groupe` (afficher son groupe). */
+    type Faute = { nom: string; dit: string[]; neutraliser: boolean; oeil: boolean; groupe: boolean }
+    const faute = (r: typeof below, groupeCompte: boolean): Faute | null => {
+      const dit: string[] = []
+      if (r.opacity < 1) dit.push(`à ${Math.min(99, Math.round(r.opacity * 100))} %`)
+      if (r.blend !== 'normal') dit.push(`en ${libelleBlend(r.blend)}`)
+      if (!r.visible) dit.push('masqué')
+      const neutraliser = dit.length > 0
+      const groupe = groupeCompte && groupeMasque(r)
+      if (groupe) dit.push('dans un groupe masqué')
+      return dit.length === 0 ? null : { nom: r.name, dit, neutraliser, oeil: false, groupe }
+    }
+    const encreHaut = !stack.isEmpty(id)
+    const encreBas = !stack.isEmpty(below.id)
+    const dansLaCible = o?.dessinerDansLaCible === true
+    const fautes: Faute[] = []
+    const noter = (f: Faute | null): void => {
+      if (f !== null) fautes.push(f)
+    }
+    if (dansLaCible) {
+      if (encreHaut) {
+        // Seul l'aspect du BROUILLON est une cause — jamais les réglages de la
+        // cible, qu'on ne conseille donc pas de remettre à 100 %. Mais on ne
+        // dessine pas dans un calque qu'on ne voit pas : une cible masquée
+        // refuse, comme le canvas (`pointerdown`) et `refusDeCalqueApi` le
+        // font d'un trait — et comme `brouillon.ouvrir`, dont la cible a pu
+        // être masquée ou changer (`calques.reordonner`) depuis.
+        noter(faute(haut, !groupeCommun))
+        if (!vu(below)) {
+          const dit: string[] = []
+          if (!below.visible) dit.push('masqué')
+          if (groupeMasque(below)) dit.push('dans un groupe masqué')
+          fautes.push({ nom: below.name, dit, neutraliser: false, oeil: !below.visible, groupe: groupeMasque(below) })
+        }
+      }
+    } else if (encreHaut && encreBas) {
+      noter(faute(haut, !groupeCommun))
+      noter(faute(below, !groupeCommun))
+    } else if (encreHaut && vu(haut) && groupeMasque(below)) {
+      fautes.push({ nom: below.name, dit: ['dans un groupe masqué'], neutraliser: false, oeil: false, groupe: true })
+    }
+    if (fautes.length > 0) {
+      // Le geste de chaque faute, au pronom quand il vaut pour toutes, au nom
+      // sinon (« remets « X » en Normal… et affiche le groupe de « Y » »).
+      const un = fautes.length === 1
+      const geste = (fs: Faute[], seul: string, deux: string, nomme: (n: string) => string): string | null =>
+        fs.length === 0 ? null : fs.length === fautes.length ? (un ? seul : deux) : nomme(fs[0]!.nom)
+      const gestes = [
+        geste(fautes.filter((f) => f.neutraliser), 'remets-le en Normal, 100 %, visible',
+          'remets-les en Normal, 100 %, visibles', (n) => `remets « ${n} » en Normal, 100 %, visible`),
+        geste(fautes.filter((f) => f.oeil), 'affiche-le', 'affiche-les', (n) => `affiche « ${n} »`),
+        geste(fautes.filter((f) => f.groupe), 'affiche son groupe', 'affiche leurs groupes',
+          (n) => `affiche le groupe de « ${n} »`),
+      ].filter((g): g is string => g !== null).join(' et ')
+      // « Combiner » n'est proposé que s'il marchera — il refuse un calque déjà
+      // groupé (`onGroupCreate`, pas de groupes imbriqués) — et jamais à un
+      // brouillon, qu'on valide pour le VERSER dans sa cible.
+      const combinable = !dansLaCible && stack.groupOf(id) === null && stack.groupOf(below.id) === null
+      toast(
+        `Fusion impossible, le dessin changerait : ${fautes.map((f) => `« ${f.nom} » ${f.dit.join(', ')}`).join(' ; ')}. ` +
+          gestes.charAt(0).toUpperCase() + gestes.slice(1) +
+          (combinable ? ' ou « Combiner vers le bas (groupe) ».' : '.'),
+      )
+      return
+    }
+    clearSelection()
+    const reprendAspect = !dansLaCible && encreHaut && !encreBas
     // (La gomme survit désormais à la fusion : sa disparition venait du
     // retour au chemin DIRECT quand il ne restait qu'un calque, où le
     // backbuffer n'offre pas de depth buffer. `notifyEraseContent` force le
@@ -21223,9 +21351,36 @@ const layerOps: LayerPanelHooks = {
     if (encreVerrouillee) stack.notifyLockedContent()
     const srcIds = src.map((s) => s.id)
     for (const sid of srcIds) removeStroke(sid)
+    // Dessous sans encre (le refus plus haut a écarté l'autre cas) : il prend
+    // l'aspect du dessus, dans le MÊME pas d'annulation. Posé AVANT la
+    // suppression du dessus, dont le `onChange` rafraîchit le panneau —
+    // `setOpacity`, lui, ne le fait pas.
+    const aspect: HistoryOp[] = []
+    if (reprendAspect) {
+      if (below.opacity !== haut.opacity) {
+        aspect.push({ type: 'layer-opacity', layerId: below.id, from: below.opacity, to: haut.opacity })
+        stack.setOpacity(below.id, haut.opacity)
+      }
+      if (below.blend !== haut.blend) {
+        aspect.push({ type: 'layer-blend', layerId: below.id, from: below.blend, to: haut.blend })
+        stack.setBlend(below.id, haut.blend)
+      }
+      // L'œil. Groupe PARTAGÉ : il reste celui du fusionné, on ne reprend que
+      // l'œil propre du dessus. Sinon, la visibilité EFFECTIVE du dessus : le
+      // groupe du dessous est visible dès que le dessus l'est (le refus plus
+      // haut a écarté l'impasse), donc poser `visible` suffit — et un dessus
+      // éteint éteint le fusionné, même si son groupe se rallume plus tard.
+      const oeil = groupeCommun ? haut.visible : vu(haut)
+      if (below.visible !== oeil) {
+        aspect.push({ type: 'layer-visible', layerId: below.id, to: oeil })
+        stack.setVisible(below.id, oeil)
+      }
+    }
     const res = stack.deleteLayer(id)
     if (res) {
-      history.push({ type: 'layer-merge', rec: { ...res.rec }, index: res.index, srcIds, newIds })
+      const op: HistoryOp = { type: 'layer-merge', rec: { ...res.rec }, index: res.index, srcIds, newIds }
+      // l'undo défait en LIFO : l'aspect du dessous revient, PUIS le dessus
+      history.push(aspect.length === 0 ? op : { type: 'batch', ops: [op, ...aspect] })
     }
     tiles.clear()
     camera.dirty = true
@@ -27003,7 +27158,7 @@ const api = creerApi({
     persist.markLayers(stack.layers())
     return opId
   },
-  fusionnerVersLeBas: (layerId) => {
+  fusionnerVersLeBas: (layerId, o) => {
     /**
      * LE CHEMIN DU BOUTON, ET SA RÉPONSE LUE SUR LE DOCUMENT. `onMergeDown`
      * refuse en TOASTANT puis rend la main : son verdict n'est écrit nulle
@@ -27015,7 +27170,8 @@ const api = creerApi({
     // va consulter — après, le calque source a disparu et l'index a bougé.
     const idx = stack.orderIndex(layerId)
     const cible = idx > 0 ? (stack.layers()[idx - 1]?.id ?? null) : null
-    layerOps.onMergeDown(layerId)
+    // `o` n'est fourni que par `brouillon.valider` (`dessinerDansLaCible`)
+    layerOps.onMergeDown(layerId, o)
     return { fusionne: !stack.has(layerId), cible }
   },
   calqueExiste: (id) => stack.has(id),

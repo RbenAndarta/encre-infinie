@@ -23,7 +23,9 @@ export interface LayerPanelHooks {
   onRename(id: number, name: string): void
   onActivate(id: number): void
   onDuplicate(id: number): void
-  onMergeDown(id: number): void
+  /** `dessinerDansLaCible` : réservé à `brouillon.valider` de l'API (voir
+   * `layerOps.onMergeDown`) — le panneau ne le passe jamais. */
+  onMergeDown(id: number, o?: { dessinerDansLaCible?: boolean }): void
   onClear(id: number): void
   /**
    * SÉLECTIONNER LE CONTENU du calque (A18) — le « Select Layer Contents » de
@@ -124,6 +126,13 @@ const BLEND_GROUPS: Array<[string, Array<[BlendKind, string, string]>]> = [
   ],
 ]
 const BLENDS: Array<[BlendKind, string, string]> = BLEND_GROUPS.flatMap(([, modes]) => modes)
+
+/** Le libellé d'un mode TEL QUE le panneau l'affiche (« Multiplier »…), pour
+ * les messages qui le nomment ailleurs — une seconde table de noms divergerait
+ * au premier renommage. */
+export function libelleBlend(b: BlendKind): string {
+  return BLENDS.find(([v]) => v === b)?.[2] ?? b
+}
 
 const THUMB_W = 88
 const THUMB_H = 60

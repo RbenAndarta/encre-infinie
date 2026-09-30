@@ -195,9 +195,19 @@ export function commandesHistorique(
         if (b === null) throw erreur('inconnu', 'aucun brouillon ouvert')
         /**
          * LA FUSION PASSE PAR LE MÊME CHEMIN QUE LE BOUTON DU PANNEAU
-         * (`layerOps.onMergeDown`) : ses trois refus (écrêtage, flou, masque)
-         * sont ceux que l'utilisateur connaît, et son op `layer-merge` tombe
-         * dans le lot puisque le lot vit dans `History`.
+         * (`layerOps.onMergeDown`) : ses refus (écrêtage, flou, masque ;
+         * opacité, mode ou visibilité du brouillon) sont ceux que l'utilisateur
+         * connaît, et son op `layer-merge` tombe dans le lot puisque le lot vit
+         * dans `History`.
+         *
+         * `dessinerDansLaCible` : valider, c'est DESSINER DANS LA CIBLE. Une
+         * cible à 60 % ou en Multiplier ne refuse PAS le brouillon — son encre
+         * y prend l'aspect de la cible, comme un trait tracé à la main dans ce
+         * calque. Ce qui fait refuser : un brouillon rendu non neutre (opacité,
+         * mode, œil), ou une cible MASQUÉE — on ne dessine pas dans un calque
+         * masqué (`brouillon.ouvrir` le refuse déjà, mais l'œil a pu se fermer
+         * ou la pile changer depuis). Le panneau, lui, refuse aussi sur les
+         * réglages de la cible.
          *
          * ⚠️ ET CE CHEMIN REFUSE EN SILENCE — il toaste et rend la main. Le
          * croire sur parole aurait refermé le lot sur un calque de brouillon
@@ -205,10 +215,10 @@ export function commandesHistorique(
          * On garde donc le brouillon OUVERT sur un refus, et on nomme les deux
          * gestes qui débloquent.
          */
-        const fusion = hote.fusionnerVersLeBas(b.calqueId)
+        const fusion = hote.fusionnerVersLeBas(b.calqueId, { dessinerDansLaCible: true })
         if (!fusion.fusionne) {
           throw erreur('verrou',
-            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${fusion.cible ?? b.cible} a été refusée — le message du panneau dit laquelle des trois causes (écrêtage, effets, masque) ; le brouillon reste ouvert, tu peux le rejeter`)
+            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${fusion.cible ?? b.cible} a été refusée — le message du panneau dit laquelle des causes (écrêtage, effets, masque ; opacité, mode ou visibilité du brouillon ; cible masquée) ; le brouillon reste ouvert, tu peux le rejeter`)
         }
         const r = hote.history.fermerLot()
         etatBrouillon.courant = null
@@ -225,11 +235,21 @@ export function commandesHistorique(
          * chaque appel noierait le cas normal sous un champ toujours redondant.
          */
         const cible = fusion.cible ?? b.cible
+        /**
+         * L'ENCRE A PRIS L'ASPECT DE LA CIBLE — et l'appelant doit le savoir
+         * (leçons n°64/78) : son brouillon était à 100 % en Normal, ce qu'il a
+         * versé s'affiche à l'opacité et dans le mode du calque qui l'a reçu.
+         * `aspectCible` n'apparaît QUE si la cible n'est pas neutre, même règle
+         * que `cibleDemandee` : le cas courant n'a rien à dire.
+         */
+        const c = hote.calques().find((l) => l.id === cible)
+        const neutre = c === undefined || (c.opacite === 1 && c.fusion === 'normal')
         return {
           fusionne: true,
           operations: r?.n ?? 0,
           calqueCible: cible,
           ...(cible === b.cible ? {} : { cibleDemandee: b.cible }),
+          ...(neutre ? {} : { aspectCible: { opacite: c.opacite, fusion: c.fusion } }),
           opId: r?.opId ?? null,
         }
       },

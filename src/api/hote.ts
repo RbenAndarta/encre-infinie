@@ -303,7 +303,12 @@ export interface ApiHote {
   reordonnerCalques(ordre: number[]): number | null
   /**
    * FUSION VERS LE BAS, par le chemin du bouton du panneau — donc avec ses
-   * trois refus (écrêtage, flou, masque), que l'utilisateur connaît déjà.
+   * refus (écrêtage, flou, masque, opacité, mode ou visibilité du calque du
+   * dessus ou de celui du dessous), que l'utilisateur connaît déjà.
+   *
+   * `o.dessinerDansLaCible` : RÉSERVÉ à `brouillon.valider` — l'aspect de la
+   * cible n'est alors plus une cause de refus, seul celui du brouillon l'est
+   * (sémantique et raison : `layerOps.onMergeDown`).
    *
    * ⚠️ CE CHEMIN-LÀ REFUSE EN SILENCE (un toast, et il rend la main). La
    * réponse dit donc si le calque a VRAIMENT disparu : sans ça,
@@ -317,7 +322,7 @@ export interface ApiHote {
    * juste-en-apparence (leçon n°78). `null` = il n'y a pas de calque en
    * dessous, donc rien à fusionner.
    */
-  fusionnerVersLeBas(layerId: number): { fusionne: boolean; cible: number | null }
+  fusionnerVersLeBas(layerId: number, o?: { dessinerDansLaCible?: boolean }): { fusionne: boolean; cible: number | null }
   /** Ce calque existe-t-il encore dans la pile ? */
   calqueExiste(id: number): boolean
 

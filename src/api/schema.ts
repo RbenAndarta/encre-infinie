@@ -1071,7 +1071,7 @@ export const SCHEMAS = {
   'brouillon.valider': {
     entree: VIDE,
     description:
-      'Fusionne le brouillon dans sa cible et ferme le lot : tout le dessin ne coûte qu’UN annuler.',
+      'Fusionne le brouillon dans sa cible et ferme le lot : tout le dessin ne coûte qu’UN annuler. Valider, c’est dessiner DANS la cible : l’encre y prend son opacité et son mode de fusion, que la réponse rend dans `aspectCible` quand ils ne sont pas Normal à 100 %. Refuse (`verrou`) si le brouillon porte de l’encre et que sa cible est masquée, ou si le brouillon n’est plus Normal, à 100 % et visible.',
     mutante: true,
   },
   'brouillon.rejeter': {

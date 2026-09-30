@@ -83,6 +83,15 @@ export type HistoryOp =
   | { type: 'layer-blend'; layerId: number; from: BlendKind; to: BlendKind }
   | { type: 'layer-duplicate'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-merge'; rec: LayerRec; index: number; srcIds: number[]; newIds: number[] }
+  /**
+   * ŒIL D'UN CALQUE changé PAR UNE FUSION (P0, écarts-v1 n°3) : un dessous sans
+   * encre reprend la visibilité du dessus. L'œil du PANNEAU reste hors
+   * historique (état d'édition, `onToggleVisible`) — cette op n'est poussée que
+   * dans le lot d'une fusion, pour que son ⌘Z rende exactement l'état d'avant.
+   * Une seule valeur `to`, comme `layer-clip` : elle n'est poussée que sur un
+   * changement, donc l'état d'avant vaut `!to`.
+   */
+  | { type: 'layer-visible'; layerId: number; to: boolean }
   // ——— tranche 3C ———
   | { type: 'layer-clip'; layerId: number; to: boolean }
   /** Réordonnancement complet (déplacement groupé Primary/Secondary) :
@@ -165,6 +174,8 @@ export interface HistoryHooks {
   layerOpacity(id: number, v: number): void
   layerBlend(id: number, b: BlendKind): void
   layerClip(id: number, v: boolean): void
+  /** Œil d'un calque, rendu par l'annulation d'une fusion (P0). */
+  layerVisible(id: number, v: boolean): void
   /** Effet raster d'un calque (T5) : `passe` nomme lequel, `v` sa valeur. */
   layerFx(id: number, passe: string, r: Record<string, number> | null): void
   /** Masque d'effets d'un calque (T9). `null` = aucun masque. */
@@ -597,6 +608,9 @@ export class History {
         break
       case 'layer-clip':
         this.hooks.layerClip(op.layerId, inverse ? !op.to : op.to)
+        break
+      case 'layer-visible':
+        this.hooks.layerVisible(op.layerId, inverse ? !op.to : op.to)
         break
       case 'layer-fx-masque':
         this.hooks.layerFxMasque(op.layerId, inverse ? op.from : op.to)
