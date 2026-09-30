@@ -417,10 +417,10 @@ const MESH_FRAGMENT_SRC = /* glsl */ `#version 300 es
   in highp vec2 vMonde;
   uniform sampler2D uGrainTex;
   uniform vec3 uGrainPapier;
-  // Intensite et couleur d'encre par UNIFORME : un mesh individuel, un lot de
-  // tuile et le ruban vif ont chacun UNE brosse, donc UNE intensite et UNE
-  // couleur. C'est la seule difference avec le shader de chunk, dont l'intensite
-  // est par sommet parce qu'un chunk mele les brosses.
+  // Intensite et couleur d'encre par UNIFORME : un mesh individuel et le ruban
+  // vif ont chacun UNE brosse, donc UNE intensite et UNE couleur. C'est la seule
+  // difference avec le shader de chunk (et celui des lots de tuile, depuis A31),
+  // dont l'intensite est par sommet parce qu'un chunk mele les brosses.
   uniform float uGrain;
   uniform vec3 uEncre;
   out vec4 finalColor;
@@ -481,8 +481,9 @@ const MESH_FRAGMENT_SRC = /* glsl */ `#version 300 es
  *
  * ⚠️ Le `BindGroup` pose un écouteur `change` sur la texture de grain et sur son
  * style, deux ressources PARTAGÉES : un shader de mesh se DÉTRUIT avec son mesh
- * (`detruireMeshGrain` dans main.ts, `destroy()` dans tiles.ts), sinon chaque
- * mesh monté puis démonté en laisse deux de plus, à vie.
+ * (`detruireMeshGrain` dans main.ts), sinon chaque mesh monté puis démonté en
+ * laisse deux de plus, à vie. (Les lots de tuile ne portent plus ce shader depuis
+ * A31 : le leur est unique et partagé, `tiles.ts`.)
  */
 let meshProgram: GlProgram | null = null
 
@@ -500,12 +501,13 @@ export function grainMeshShader(): Shader {
          * (0,0,0) NE DOIT JAMAIS ATTEINDRE L'ÉCRAN — et c'est délibérément une
          * valeur ABSURDE, pas une valeur plausible.
          *
-         * Tout mesh qui porte ce shader reçoit son encre à la construction, aux
-         * deux seuls sites qui le fabriquent : `meshFromGeo` (main.ts, via
-         * `appliquerEncreMesh`, trois lignes plus bas — impossible à dissocier
-         * par accident) et `tiles.ts` (`grainMeshEncre` juste après).
+         * Tout mesh qui porte ce shader reçoit son encre à la construction :
+         * `meshFromGeo` (main.ts, via `appliquerEncreMesh`, trois lignes plus
+         * bas — impossible à dissocier par accident). (`tiles.ts` en était le
+         * second site jusqu'au constat A31 : ses lots portent désormais leur
+         * couleur par sommet.)
          *
-         * Le jour où un troisième site l'oublie, le rendu sort NOIR : personne
+         * Le jour où un nouveau site l'oublie, le rendu sort NOIR : personne
          * ne confond ça avec « correct ». Une valeur de repli plausible (du
          * blanc, l'encre courante) rendrait le même oubli invisible — « une
          * couleur un peu à côté ». C'est exactement ce qui est arrivé le
@@ -568,9 +570,8 @@ export function grainMeshSansCouleur(sh: Shader): void {
 
 /**
  * LOCAL → MONDE quand la transformation est une homothétie plus une translation
- * — le cas du mesh individuel (`origine + position / drawZoom`) et du lot de
- * tuile (`origine + position / 2^niveau`). Écriture EN PLACE : le groupe tient
- * cette instance et se ré-uploade à chaque liaison.
+ * — le cas du mesh individuel (`origine + position / drawZoom`). Écriture EN
+ * PLACE : le groupe tient cette instance et se ré-uploade à chaque liaison.
  */
 export function grainMeshRepereEchelle(sh: Shader, k: number, ox: number, oy: number): void {
   const m = uniformesMesh(sh).uVersMonde

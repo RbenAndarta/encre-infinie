@@ -53,7 +53,12 @@ const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
  * `banc-peinture-dense`). `initArg` lui est passé tel quel (sérialisable). Absent
  * = rien de changé pour les appelants existants.
  */
-export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE, init = null, initArg = undefined } = {}) {
+/**
+ * `dpr` (atelier S2, A31) : le `deviceScaleFactor` du contexte — 2 rejoue un
+ * écran Retina (suréchantillonnage des tuiles, `TILE_OVERSAMPLE`). Absent = rien
+ * de changé pour les appelants existants.
+ */
+export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE, init = null, initArg = undefined, dpr = null } = {}) {
   /**
    * CHROME RÉEL (campagne de finalisation, 2026-09-01) : `ENCRE_HEADED=1` ouvre
    * une vraie fenêtre — GPU, compositeur, rAF à la cadence de l'écran — là où
@@ -62,7 +67,7 @@ export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE, init 
    * La fenêtre doit rester au premier plan (rAF gelé en onglet occlus).
    */
   const navigateur = await chromium.launch({ executablePath: CHROME, headless: process.env.ENCRE_HEADED !== '1' })
-  const contexte = await navigateur.newContext({ viewport: { width: w, height: h } })
+  const contexte = await navigateur.newContext({ viewport: { width: w, height: h }, ...(dpr !== null ? { deviceScaleFactor: dpr } : {}) })
   const page = await contexte.newPage()
 
   const erreurs = []

@@ -2166,7 +2166,7 @@ export class LayerStack {
    * les chunks de tous les calques et ce sont les TUILES qui affichent : le
    * calque qui arrive ici est alors presque vide, et son flou ne porte sur
    * rien. Les tuiles, elles, sont cuites À PLAT (tous calques confondus, lots
-   * groupés par COULEUR — `tiles.ts`), donc elles n'ont aucun moyen d'isoler la
+   * dans l'ordre (calque, order) — `tiles.ts`), donc elles n'ont aucun moyen d'isoler la
    * contribution d'un calque pour la flouter. Rendre le flou au champ lointain
    * demande de séparer les tuiles PAR CALQUE : c'est un chantier de tuiles, pas
    * une branche à ajouter ici.

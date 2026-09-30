@@ -1,5 +1,6 @@
-import { Container, Graphics, MeshSimple, RenderTexture, Sprite, Texture, type Renderer, type Shader } from 'pixi.js'
-import { grainMeshEncre, grainMeshRepereEchelle, grainMeshShader } from './grain'
+import { Container, Geometry, GlProgram, Graphics, Mesh, RenderTexture, Shader, Sprite, type Renderer } from 'pixi.js'
+import { packRgb } from './chunks'
+import { grainFrame, grainTexture } from './grain'
 import type { StrokeRec } from './types'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
@@ -62,58 +63,179 @@ interface Tile {
   alpha: number
 }
 
-/** Lot de géométrie par couleur : typed arrays à croissance ×2 — jamais de
- * number[] géant ni de conversion massive en fin de cuisson (pointes GC). */
-interface ColorBatch {
+/**
+ * UN LOT DE TUILE = DES TRAITS DANS L'ORDRE, COULEUR PAR SOMMET (constat A31).
+ *
+ * Les lots étaient PAR COULEUR : un `MeshSimple` et une passe `render` par
+ * couleur distincte de la tuile. Sur une vraie peinture (une couleur par trait)
+ * une tuile coûtait des milliers de passes, et chaque passe à racine NEUVE
+ * laissait derrière elle un batcher Pixi à vie (`BatcherPipe` en garde un par
+ * jeu d'instructions, jamais libéré) avec ses tampons GPU, plus deux tableaux
+ * de 16 Ko par couleur. Mesuré (`banc:peinture-dense`, 24 000 traits à 24 001
+ * couleurs, Air, Chrome visible) : 7 424 passes pour une tuile, 59 748 tampons
+ * GPU nés de la cuisson ×1 et 0 détruit, +1 085 Mo de tas JS, 10 s jusqu'à la
+ * couverture, 30 images/s pendant. Et regrouper par couleur cassait
+ * l'EMPILEMENT : tous les traits d'une couleur rendus avant ceux de la
+ * suivante, donc un trait récent passait SOUS un ancien dès que sa couleur
+ * était apparue plus tôt dans la tuile (leçon n°12).
+ *
+ * Désormais la couleur est un attribut de SOMMET, au format des chunks
+ * (`aColor` rgba8 `unorm8x4` par `packRgb`, `aGrain` `unorm8x2`), et les quads
+ * s'écrivent dans l'ordre (calque, order) du tri : un lot suit l'empilement par
+ * construction.
+ *
+ * LA MÉMOIRE EST CELLE D'UN SEUL LOT, quelle que soit la densité de la tuile
+ * (garde A31) : un lot de capacité FIXE (`LOT_SOMMETS`), alloué une fois pour
+ * le champ, RENDU dès qu'il est plein puis remis à zéro — la phase de
+ * génération le remplit, le vide dans la texture de la tuile, recommence. Une
+ * première version gardait tous les lots d'une tuile jusqu'au rendu final, à
+ * croissance ×2 : ~2,5 Mo par lot de 65 536 sommets, 274 lots coexistant sur
+ * la tuile la plus dense (×1,8 l'ancien lot unique d'une tuile monochrome).
+ */
+interface TileBatch {
   pos: Float32Array
-  posN: number
-  idx: Uint32Array
+  /** rgba8 prémultiplié par sommet (`packRgb`) — toujours opaque ici : la
+   * couleur d'une tuile est déjà pré-mélangée vers le fond (leçon n°14). */
+  col: Uint32Array
+  /** GRAIN (8.9) : intensité par sommet sur 8 bits, canal x — le format et la
+   * quantification des chunks (`Chunk.append`), donc la même matière de près
+   * et de loin. Canal y libre (jamais écrit, zéro). */
+  grain: Uint8Array
+  /** Uint16 : la capacité (`LOT_SOMMETS`) tient dans 16 bits, SOUS l'index de
+   * redémarrage 0xFFFF (cf. `LOT_SOMMETS`). */
+  idx: Uint16Array
+  /** Sommets écrits. */
+  vN: number
   idxN: number
-  /** GRAIN (8.9) : l'intensité de la brosse dont ce lot est fait. Elle entre
-   * dans la CLEF du lot, parce qu'elle change la texture : sans elle, un trait
-   * grainé et un trait lisse de même couleur atterriraient dans le même mesh et
-   * le second hériterait de la matière du premier. */
-  grain: number
+  /** Couleur et grain du trait EN COURS d'écriture : `appendStroke` les pose
+   * avant ses quads, `pushQuad` les recopie sur chaque sommet. */
+  couleur: number
+  grainOctet: number
 }
 
-function ensureBatch(b: ColorBatch, quads: number): void {
-  const needPos = b.posN + quads * 8
-  if (needPos > b.pos.length) {
-    let cap = b.pos.length
-    while (cap < needPos) cap *= 2
-    const np = new Float32Array(cap)
-    np.set(b.pos.subarray(0, b.posN))
-    b.pos = np
-  }
-  const needIdx = b.idxN + quads * 6
-  if (needIdx > b.idx.length) {
-    let cap = b.idx.length
-    while (cap < needIdx) cap *= 2
-    const ni = new Uint32Array(cap)
-    ni.set(b.idx.subarray(0, b.idxN))
-    b.idx = ni
+/**
+ * Capacité FIXE d'un lot : 65 532 sommets, soit 16 383 quads et ~1,1 Mo de
+ * tableaux. Un lot plein fait une passe ; une tuile en fait autant qu'il faut
+ * de lots pour sa géométrie (1 pour une tuile ordinaire de la vue d'ensemble),
+ * jamais une par couleur. Un lot ne DÉBORDE jamais : il est rendu avant le
+ * trait qui ne tiendrait pas, et un trait plus gros qu'un lot entier est coupé
+ * entre deux passes — identique au pixel, ses quads sont opaques, d'une seule
+ * couleur, et rendus dans l'ordre.
+ *
+ * ⚠️ 65 532 ET PAS 65 536 : les index sont en Uint16, et WebGL 2 garde le
+ * REDÉMARRAGE DE PRIMITIVE toujours actif, sur l'index fixe = le max du type
+ * (0xFFFF). Un sommet d'index 65 535 n'est donc jamais dessiné : le dernier
+ * triangle d'un lot plein de 65 536 sautait, en silence. Mesuré au banc (phase
+ * D, `?seed=100000` au texel) : un texel manquant dans une tuile, là où le
+ * tapis dense de la tuile lourde (phase E) le cachait. D'où le plus grand
+ * multiple de 4 sous 65 535.
+ */
+const LOT_SOMMETS = (1 << 16) - 4
+
+function newBatch(): TileBatch {
+  return {
+    pos: new Float32Array(LOT_SOMMETS * 2),
+    col: new Uint32Array(LOT_SOMMETS),
+    grain: new Uint8Array(LOT_SOMMETS * 2),
+    idx: new Uint16Array((LOT_SOMMETS / 4) * 6),
+    vN: 0,
+    idxN: 0,
+    couleur: 0,
+    grainOctet: 0,
   }
 }
 
+/** Écrit un quad. L'appelant a vérifié la place (`vN + 4 <= LOT_SOMMETS`). La
+ * couleur ET le grain sont écrits sur chaque sommet, zéro compris : le lot est
+ * réutilisé, rien n'y est supposé vierge. */
 function pushQuad(
-  b: ColorBatch,
+  b: TileBatch,
   x0: number, y0: number, x1: number, y1: number,
   x2: number, y2: number, x3: number, y3: number,
 ): void {
-  const v = b.posN / 2
+  const v = b.vN
   const p = b.pos
-  let n = b.posN
+  let n = v * 2
   p[n++] = x0; p[n++] = y0
   p[n++] = x1; p[n++] = y1
   p[n++] = x2; p[n++] = y2
   p[n++] = x3; p[n++] = y3
-  b.posN = n
+  const c = b.col
+  const k = b.couleur
+  c[v] = k; c[v + 1] = k; c[v + 2] = k; c[v + 3] = k
+  const g = b.grain
+  const gr = b.grainOctet
+  g[v * 2] = gr; g[v * 2 + 2] = gr; g[v * 2 + 4] = gr; g[v * 2 + 6] = gr
+  b.vN = v + 4
   const idx = b.idx
   let m = b.idxN
   idx[m++] = v; idx[m++] = v + 1; idx[m++] = v + 2
   idx[m++] = v + 1; idx[m++] = v + 3; idx[m++] = v + 2
   b.idxN = m
 }
+
+/**
+ * LE SHADER DES LOTS DE TUILE — celui des chunks (`chunks.ts`) sans ce qu'une
+ * tuile n'a pas : ni profondeur (la cible est une RenderTexture sans depth, et
+ * l'ordre est celui des quads), ni fondu de naissance (la tuile a le sien, sur
+ * son sprite). La couleur et la formule du grain sont les MÊMES, mot pour mot :
+ * leçon n°14, une couleur perçue identique de près et de loin.
+ *
+ * Le repère du grain est celui de la tuile : sommets en px de TUILE, monde =
+ * position / 2^niveau + origine de la tuile — `uGrainMonde` = (origine x,
+ * origine y, 1 / 2^niveau), la même forme que `uGrainMonde` des chunks.
+ *
+ * (Commentaires en // dans le GLSL, et aucun backtick : ces sources vivent dans
+ * des template literals — leçon n°86.)
+ */
+const TUILE_VERTEX_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 aPosition;
+  in vec4 aColor;
+  in vec2 aGrain;
+  out vec4 vColor;
+  out float vGrain;
+  // highp des deux côtés : une coordonnée monde dépasse vite ce que tient un fp16.
+  out highp vec2 vMonde;
+
+  uniform mat3 uProjectionMatrix;
+  uniform mat3 uWorldTransformMatrix;
+  uniform vec4 uWorldColorAlpha;
+  uniform mat3 uTransformMatrix;
+  uniform vec3 uGrainMonde;
+  uniform float uGrainEchelle;
+
+  void main() {
+    mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+    vColor = aColor * uWorldColorAlpha;
+    vGrain = aGrain.x;
+    vMonde = (aPosition * uGrainMonde.z + uGrainMonde.xy) * uGrainEchelle;
+  }
+`
+
+const TUILE_FRAGMENT_SRC = /* glsl */ `#version 300 es
+  precision mediump float;
+  in vec4 vColor;
+  in float vGrain;
+  in highp vec2 vMonde;
+  uniform sampler2D uGrainTex;
+  uniform vec3 uGrainPapier;
+  out vec4 finalColor;
+
+  void main() {
+    // LE NEUTRE EST UN COURT-CIRCUIT (leçon n°76) : sans grain, aucun
+    // prélèvement. Avec grain, la formule jumelle des chunks : la couleur va
+    // vers le papier, l'alpha reste plein.
+    if (vGrain > 0.0) {
+      float g = texture(uGrainTex, vMonde).a;
+      float f = mix(1.0, g, vGrain);
+      finalColor = vec4(mix(uGrainPapier, vColor.rgb, f), vColor.a);
+    } else {
+      finalColor = vColor;
+    }
+  }
+`
 
 /**
  * Approximation de l'opacité dans les tuiles : couleur pré-mélangée vers le
@@ -142,14 +264,18 @@ interface BakeJob {
   collect: SpatialCursor | null
   ids: number[]
   cursor: number
-  byColor: Map<string, ColorBatch>
+  /** Reprise DANS le trait `ids[cursor]` : prochain point à écrire, 0 = trait
+   * pas commencé. Seul un trait plus gros qu'un lot entier est coupé (A31). */
+  point: number
   /** Compensation de largeur (√stride) quand la tuile est sous-échantillonnée :
    * la masse d'encre perçue reste constante d'un niveau à l'autre. */
   widthBoost: number
-  /** Phase 3 : rendu INCRÉMENTAL — un lot de couleur par frame vers la
-   * texture (clear:false), sinon le rendu final d'un coup coûte 20-45 ms. */
+  /** Phase 2 : la texture naît au DÉBUT de la génération, fond opaque compris,
+   * et reçoit chaque lot dès qu'il est plein (clear:false), dans l'ordre. */
   texture: RenderTexture | null
-  renderQueue: Array<[string, ColorBatch]> | null
+  /** Fond posé dans `texture`. Distinct de sa création : une passe de fond qui
+   * lève se rejoue sur la MÊME texture, jamais sur une seconde (garde A31). */
+  fond: boolean
 }
 
 export class TileField {
@@ -171,14 +297,37 @@ export class TileField {
   private tiles = new Map<string, Tile>()
   private job: BakeJob | null = null
   private clock = 0
+  /**
+   * RACINE PERSISTANTE de toutes les passes de cuisson (A31). Une passe dont la
+   * racine est un objet NEUF fait naître un jeu d'instructions neuf, et Pixi
+   * 8.19 lui attache un batcher qu'il ne libère JAMAIS (`BatcherPipe.
+   * _batchersByInstructionSet`, lu au source) — avec ses tampons GPU dès qu'il
+   * a servi (le fond de tuile est une `Graphics`, donc batchée). Une racine
+   * unique = un seul jeu d'instructions, un seul batcher, réutilisés. Jamais
+   * dans la scène ; jamais de propriété de rendu posée dessus (leçon n°38) ;
+   * VIDE entre deux passes (chaque passe y accroche un enfant et le détruit).
+   */
+  private racine = new Container()
+  /** Shader des lots (`TUILE_*_SRC`), UN pour toutes les cuissons : programme,
+   * groupe de frame du grain et texture de grain sont partagés ; seul le repère
+   * de la tuile change, écrit EN PLACE avant chaque passe (groupe non statique,
+   * ré-uploadé à chaque liaison — même contrat que `Chunk.setRepere`). */
+  private shader: Shader | null = null
+  private repere = new Float32Array(3)
+  /** LE lot (A31) : un seul, de capacité fixe, alloué à la première cuisson et
+   * réutilisé par toutes — une cuisson à la fois. Rendu dès qu'il est plein,
+   * puis remis à zéro : la mémoire de génération d'une tuile est celle d'UN lot,
+   * quelle que soit sa densité. */
+  private lot: TileBatch | null = null
 
   constructor(
     private renderer: Renderer,
     private index: SpatialIndex<StrokeRec>,
     private strokes: StrokeRec[],
-    /** `#rrggbb` → teinte `0xrrggbb` (`teinteDe`, main.ts) : un lot de couleur
-     * se peint en TEINTE sur `Texture.WHITE`, jamais sur une texture par couleur
-     * (constat A30 — une IOSurface par texture de canvas, 16 384 au plus). */
+    /** `#rrggbb` → `0xrrggbb` (`teinteDe`, main.ts), sans allocation : la
+     * couleur d'un trait devient un attribut de SOMMET (`packRgb`), jamais une
+     * texture par couleur (constat A30 — une IOSurface par texture de canvas,
+     * 16 384 au plus) ni une passe par couleur (A31). */
     private teinteFor: (color: string) => number,
     /** Vague 3 : les tuiles cuisent le document À PLAT — ordre (calque,
      * id), calques masqués sautés, opacité de calque pré-mélangée. Les
@@ -418,10 +567,16 @@ export class TileField {
       collect: this.index.queryStart(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s),
       ids: [],
       cursor: 0,
-      byColor: new Map(),
+      point: 0,
       widthBoost: 1,
       texture: null,
-      renderQueue: null,
+      fond: false,
+    }
+    // Un job neuf part d'un lot VIDE : celui d'un job abandonné en pleine
+    // génération ne doit pas finir dans la tuile suivante.
+    if (this.lot !== null) {
+      this.lot.vN = 0
+      this.lot.idxN = 0
     }
   }
 
@@ -457,66 +612,25 @@ export class TileField {
       sortIdsByLayerThenOrder(job.ids, this.strokes, this.layerOrderOf)
       return // le tri suffit pour cette passe — les quads attendront la suivante
     }
-    // Phase 3 : rendu incrémental — un lot de couleur par appel.
-    if (job.renderQueue) {
-      const next = job.renderQueue.shift()
-      if (next) {
-        const [cle, batch] = next
-        if (batch.idxN > 0) {
-          /**
-           * GRAIN dans le champ LOINTAIN (8.9) — troisième et dernier chemin
-           * `MeshSimple`, et le plus important à ne pas oublier : `farMode` se
-           * décide sur la DENSITÉ, pas sur le zoom (`MAX_MOUNTED`), si bien
-           * qu'un document chargé bascule en tuiles à un zoom où le grain est
-           * parfaitement visible. L'omettre y ferait redevenir l'encre lisse
-           * quand la vue bascule — c'est la leçon n°14 (« tout mode de rendu
-           * doit produire la MÊME couleur perçue »), et la n°31 juste à côté.
-           *
-           * Les sommets du lot sont en px de TUILE : le passage au monde est
-           * l'homothétie `local / s + origine`, connue pour toute la tuile. Une
-           * MATRICE par lot, écrite ici, et rien du tout par sommet.
-           */
-          const mesh = new MeshSimple({
-            texture: Texture.WHITE,
-            vertices: batch.pos.subarray(0, batch.posN),
-            uvs: new Float32Array(batch.posN),
-            indices: batch.idx.subarray(0, batch.idxN),
-          })
-          let sh: Shader | null = null
-          /**
-           * LA COULEUR DU LOT EST SA TEINTE (A30). Le mesh est la RACINE de la
-           * passe, et une propriété de racine peut être ignorée (leçon n°38 :
-           * le `blendMode`) — pas la teinte : `RenderGroupSystem.render` passe
-           * `worldColorAlpha` de la racine (sa `localColor`, donc `tint`) en
-           * `uWorldColorAlpha`, que le pipe Mesh ET le batcher multiplient
-           * (lu au source de Pixi 8.19, puis mesuré au pixel contre l'ancienne
-           * texture unie par `banc:peinture-dense`). Un lot GRAINÉ garde la
-           * teinte blanche : son shader porte la couleur en uniforme et
-           * multiplie lui aussi par `uWorldColorAlpha`. (Même test `> 0` que
-           * la clef du lot : sans grain, la clef EST la couleur.)
-           */
-          if (batch.grain > 0) {
-            const sT = 2 ** job.level
-            const wT = TILE_PX / sT
-            sh = grainMeshShader()
-            grainMeshRepereEchelle(sh, 1 / sT, job.tx * wT, job.ty * wT)
-            grainMeshEncre(sh, cle.slice(0, cle.indexOf('|')), batch.grain)
-            ;(mesh as unknown as { shader: Shader | null }).shader = sh
-          } else mesh.tint = this.teinteFor(cle)
-          mesh.autoUpdate = false
-          this.renderer.render({ container: mesh, target: job.texture!, clear: false })
-          mesh.destroy()
-          // Le shader meurt AVEC son mesh : son `BindGroup` a posé deux
-          // écouteurs sur la texture de grain PARTAGÉE, et une tuile en cuit un
-          // lot par couleur, à chaque recuisson (cf. `detruireMeshGrain` dans
-          // main.ts, même règle).
-          sh?.destroy()
-        }
+    // Phase 2 : la texture et son fond OPAQUE d'abord, une fois par tuile (la
+    // pyramide se recouvre proprement, sans fantômes par transparence).
+    if (!job.fond) {
+      job.texture ??= RenderTexture.create({ width: TILE_PX, height: TILE_PX })
+      const bg = new Graphics().rect(0, 0, TILE_PX, TILE_PX).fill(this.bgInt)
+      this.racine.addChild(bg)
+      // `finally` : la racine doit être VIDE entre deux passes — un fond resté
+      // accroché repeindrait la tuile par-dessus chacun des lots suivants.
+      try {
+        this.renderer.render({ container: this.racine, target: job.texture, clear: true })
+      } finally {
+        bg.destroy()
       }
-      if (job.renderQueue.length === 0) this.finishBake(job)
-      return
+      job.fond = true
     }
-    // Phase 2 : génération des quads, budgétée.
+    // Puis la génération des quads, budgétée, dans LE lot : plein, il est rendu
+    // AUSSITÔT dans la tuile et l'appel s'arrête là — au plus un rendu de lot
+    // par appel, et jamais plus d'un lot en mémoire.
+    const lot = (this.lot ??= newBatch())
     const s = 2 ** job.level
     const w = TILE_PX / s
     const ox = job.tx * w
@@ -524,22 +638,96 @@ export class TileField {
     let budget = BAKE_BUDGET
     while (budget > 0 && job.cursor < job.ids.length) {
       const rec = this.strokes[job.ids[job.cursor]!]!
+      const q = this.appendStroke(job, lot, rec, ox, oy, s)
+      if (q < 0) {
+        // Plus de place pour ce trait (ou pour sa suite) : le lot part dans la
+        // tuile, le trait reprend à l'appel suivant (`job.point`).
+        this.renderLot(job, lot)
+        return
+      }
       job.cursor++
-      budget -= this.appendStroke(job, rec, ox, oy, s)
+      // Le trait suivant commence au DÉBUT. `appendStroke` ne remet `point` à 0
+      // qu'au bout d'un ruban complet, pas sur ses retours anticipés (trait
+      // écarté — `previewSplit`, calque masqué — ou réduit à un quad) : un
+      // `point` resté d'un trait coupé ferait reprendre le suivant en son
+      // milieu, voire le sauter en entier (garde A31, remarque 1). Inatteignable
+      // aujourd'hui — masquer un trait invalide ses tuiles, donc abandonne ce
+      // job — mais l'invariant ne doit pas tenir à cette seule discipline.
+      job.point = 0
+      budget -= q
     }
     if (job.cursor >= job.ids.length) {
-      // fond OPAQUE tout de suite (la pyramide se recouvre proprement,
-      // sans fantômes par transparence), puis un lot de couleur par frame
-      job.texture = RenderTexture.create({ width: TILE_PX, height: TILE_PX })
-      const bg = new Graphics().rect(0, 0, TILE_PX, TILE_PX).fill(this.bgInt)
-      this.renderer.render({ container: bg, target: job.texture, clear: true })
-      bg.destroy()
-      job.renderQueue = [...job.byColor]
+      if (lot.idxN > 0) this.renderLot(job, lot)
+      this.finishBake(job)
     }
   }
 
-  /** Ruban simplifié en pixels de tuile. Retourne le nombre de quads émis. */
-  private appendStroke(job: BakeJob, rec: StrokeRec, ox: number, oy: number, s: number): number {
+  /**
+   * UNE passe pour le lot : sa géométrie naît, se rend et MEURT ici — ses quatre
+   * tampons GPU avec elle (`geometry.destroy(true)` : `mesh.destroy()` seul la
+   * détache sans la détruire, et ses tampons attendaient le ramasse-miettes de
+   * Pixi, 60 s sans usage). Aucun tampon ne survit à une cuisson (A31). Le
+   * shader, lui, est partagé et survit (leçon n°6). Les tableaux du lot aussi :
+   * les tampons n'en tiennent que des VUES, et le lot n'est remis à zéro qu'après
+   * un rendu réussi (un rendu qui lève se rejoue, identique, à l'appel suivant).
+   *
+   * GRAIN dans le champ LOINTAIN (8.9) : `farMode` se décide sur la DENSITÉ, pas
+   * sur le zoom (`MAX_MOUNTED`), si bien qu'un document chargé bascule en tuiles
+   * à un zoom où le grain est parfaitement visible — l'omettre ferait redevenir
+   * l'encre lisse à la bascule (leçon n°14, et la n°31 juste à côté). Il est
+   * désormais par sommet, comme dans les chunks.
+   */
+  private renderLot(job: BakeJob, b: TileBatch): void {
+    const sT = 2 ** job.level
+    const wT = TILE_PX / sT
+    this.repere[0] = job.tx * wT
+    this.repere[1] = job.ty * wT
+    this.repere[2] = 1 / sT
+    const geometry = new Geometry({
+      attributes: {
+        aPosition: { buffer: b.pos.subarray(0, b.vN * 2), format: 'float32x2' },
+        aColor: { buffer: b.col.subarray(0, b.vN), format: 'unorm8x4' },
+        aGrain: { buffer: b.grain.subarray(0, b.vN * 2), format: 'unorm8x2' },
+      },
+      indexBuffer: b.idx.subarray(0, b.idxN),
+    })
+    const mesh = new Mesh({ geometry, shader: this.shaderLots() })
+    this.racine.addChild(mesh)
+    try {
+      this.renderer.render({ container: this.racine, target: job.texture!, clear: false })
+    } finally {
+      mesh.destroy()
+      geometry.destroy(true)
+    }
+    b.vN = 0
+    b.idxN = 0
+  }
+
+  private shaderLots(): Shader {
+    if (this.shader !== null) return this.shader
+    const tex = grainTexture()
+    this.shader = new Shader({
+      glProgram: GlProgram.from({ vertex: TUILE_VERTEX_SRC, fragment: TUILE_FRAGMENT_SRC }),
+      // Même contrat de ressources que `chunkShader` : uniformes simples
+      // synchronisés par nom, groupe de FRAME du grain partagé par référence
+      // (la taille du motif et le papier ne peuvent pas dire deux choses selon
+      // le chemin de rendu), sampler = source + style sous deux noms.
+      resources: {
+        grainFrame,
+        tuileRepere: { uGrainMonde: { value: this.repere, type: 'vec3<f32>' } },
+        uGrainTex: tex.source,
+        uGrainTexSampler: tex.source.style,
+      },
+    })
+    return this.shader
+  }
+
+  /**
+   * Ruban simplifié en pixels de tuile, écrit dans le lot `b`. Retourne le nombre
+   * de quads émis, ou −1 quand le lot doit d'abord être rendu (plein) : le trait
+   * n'est alors pas fini, `job.point` dit où il reprend.
+   */
+  private appendStroke(job: BakeJob, b: TileBatch, rec: StrokeRec, ox: number, oy: number, s: number): number {
     // Parent d'une découpe EN ATTENTE : il a quitté le champ de chunks et son
     // rendu est assuré par ses meshes d'aperçu (tronçons pris atténués). Le
     // cuire ENTIER le repeindrait à pleine couleur SOUS son propre aperçu —
@@ -553,7 +741,7 @@ export class TileField {
     const bx = (rec.originX - ox) * s
     const by = (rec.originY - oy) * s
     const half = (Math.max(rec.brush.size * sc, 0.9) / 2) * job.widthBoost
-    // clef de lot = couleur résolue (opacité trait × calque pré-mélangée
+    // couleur de sommet = couleur résolue (opacité trait × calque pré-mélangée
     // vers le fond). Gomme pixel : ruban couleur du FOND (approximation à
     // plat du champ lointain — cohérente avec les blends approximés Normal).
     const eff = rec.alpha * layerAlpha
@@ -564,37 +752,49 @@ export class TileField {
         : rec.color
     // La gomme n'est jamais grainée (sa géométrie sculpte la profondeur).
     const grain = rec.erase ? 0 : (rec.brush.grain ?? 0)
-    const key = grain > 0 ? `${couleur}|${grain}` : couleur
-    let batch = job.byColor.get(key)
-    if (!batch) {
-      batch = { pos: new Float32Array(1 << 12), posN: 0, idx: new Uint32Array(1 << 12), idxN: 0, grain }
-      job.byColor.set(key, batch)
-    }
+    // Les traits arrivent triés (calque, order) et s'écrivent à la suite dans
+    // le lot : l'empilement est celui du tri.
+    b.couleur = packRgb(this.teinteFor(couleur), 1)
+    b.grainOctet = grain > 0 ? Math.round(grain * 255) : 0
+
+    const appSize = rec.wSize * s
+    const pts = rec.points
+    const n = pts.length / 3
+    // PLACE : un trait qui ne tient plus dans le lot en cours le fait rendre
+    // d'abord (`q` majore ses quads) — le lot se ferme AVANT de déborder, entre
+    // deux traits. Seul un trait plus gros qu'un lot VIDE est coupé, plus bas.
+    // Le contrôle ne dépend PAS de `point` : à la reprise d'un trait coupé, le
+    // lot est vide après un rendu réussi (contrôle sans effet), ou encore plein
+    // si ce rendu a levé — et rendre −1 est alors exactement ce que ferait la
+    // boucle plus bas au point de reprise (garde A31, remarque 1).
+    const q = appSize < 2.5 || n <= 1 ? 1 : n - 1
+    if (b.vN > 0 && b.vN + q * 4 > LOT_SOMMETS) return -1
 
     // Trait quasi sub-pixel à cette échelle : un seul quad sur sa bbox —
     // 10× moins de géométrie et le nuage lointain reste dense.
-    const appSize = rec.wSize * s
     if (appSize < 2.5) {
       const cx = ((rec.wx0 + rec.wx1) / 2 - ox) * s
       const cy = ((rec.wy0 + rec.wy1) / 2 - oy) * s
       const h = (Math.max(appSize, 0.9) / 2) * job.widthBoost
-      ensureBatch(batch, 1)
-      pushQuad(batch, cx - h, cy - h, cx + h, cy - h, cx - h, cy + h, cx + h, cy + h)
+      pushQuad(b, cx - h, cy - h, cx + h, cy - h, cx - h, cy + h, cx + h, cy + h)
       return 1
     }
 
-    const pts = rec.points
-    const n = pts.length / 3
+    // Reprise éventuelle d'un trait coupé : le segment `i` part du point `i − 1`,
+    // quel que soit le lot qui a reçu le précédent.
+    const i0 = job.point > 0 ? job.point : 1
     let quads = 0
-    let px = bx + pts[0]! * sc
-    let py = by + pts[1]! * sc
+    let px = bx + pts[(i0 - 1) * 3]! * sc
+    let py = by + pts[(i0 - 1) * 3 + 1]! * sc
     if (n === 1) {
-      ensureBatch(batch, 1)
-      pushQuad(batch, px - half, py - half, px + half, py - half, px - half, py + half, px + half, py + half)
+      pushQuad(b, px - half, py - half, px + half, py - half, px - half, py + half, px + half, py + half)
       return 1
     }
-    ensureBatch(batch, n - 1)
-    for (let i = 1; i < n; i++) {
+    for (let i = i0; i < n; i++) {
+      if (b.vN + 4 > LOT_SOMMETS) {
+        job.point = i
+        return -1
+      }
       const cx = bx + pts[i * 3]! * sc
       const cy = by + pts[i * 3 + 1]! * sc
       const dx = cx - px
@@ -607,7 +807,7 @@ export class TileField {
         const ex = (dx / len) * half
         const ey = (dy / len) * half
         pushQuad(
-          batch,
+          b,
           px - ex + nx, py - ey + ny,
           px - ex - nx, py - ey - ny,
           cx + ex + nx, cy + ey + ny,
@@ -618,6 +818,7 @@ export class TileField {
       px = cx
       py = cy
     }
+    job.point = 0
     return Math.max(1, quads)
   }
 
