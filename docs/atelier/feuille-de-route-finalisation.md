@@ -201,7 +201,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       palette en grilles jointives, Palettes en cartes, Valeur en cartes HSB/RVB/hexa ; **pipette** en anneau évidé
 - [x] **Barre du haut** (commit « P6 barre du haut », banc:ui-barre 25 KO → 0) : 10 boutons dans l'ordre de Procreate (Galerie · Actions · Ajustements · Sélection ·
       Transformation | Brosse · Doigt · Gomme · Calques · Couleur), le reste (repères, guides, texte, ciseaux,
-      cutter) rangé à sa place ; carré de la barre latérale = pipette (comme Procreate)
+      cutter) rangé à sa place
+- [ ] Carré de la barre latérale = pipette (comme Procreate) — PAS fait par la tranche barre du haut
 - [ ] **Actions** : 6 onglets à icônes (Ajouter, Canvas, Partager, Vidéo, Préférences, Aide), pages en RANGÉES
       (une action / un interrupteur / une valeur par ligne, aucun paragraphe), Infos du canvas en écran plein,
       Préférences avec sous-pages, « Pression et lissage » global, écran « Contrôles gestuels »
