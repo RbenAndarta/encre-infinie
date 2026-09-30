@@ -284,12 +284,23 @@ export class Rejeu {
         `${nb(verrouilles)} trait${verrouilles > 1 ? 's' : ''} à épaisseur verrouillée ${verrouilles > 1 ? 'ne vivent' : 'ne vit'} pas dans le champ de chunks : ${verrouilles > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
-    // Les traits DOUX (moteur de brosses, D1) : même raison, même aveu.
+    // Les traits DOUX (moteur de brosses, D1) : même raison, même aveu. Les
+    // APLATS (pot de peinture, T2) n'ont pas encore de rendu du tout (T3) : même
+    // aveu, compté à part — un aplat n'a pas de brosse à interroger.
     let doux = 0
-    for (const s of vivants) if (s.brush.couverture !== undefined) doux++
+    let aplats = 0
+    for (const s of vivants) {
+      if (s.forme !== undefined) aplats++
+      else if (s.brush.couverture !== undefined) doux++
+    }
     if (doux > 0) {
       avertissements.push(
         `${nb(doux)} trait${doux > 1 ? 's' : ''} doux (aérographe) ${doux > 1 ? 'ne vivent' : 'ne vit'} pas encore dans le champ de chunks : ${doux > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
+      )
+    }
+    if (aplats > 0) {
+      avertissements.push(
+        `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} ${aplats > 1 ? 'n’ont' : 'n’a'} pas encore de rendu : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
     return { refus: null, lecture, avertissements }

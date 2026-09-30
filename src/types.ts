@@ -107,7 +107,24 @@ export function estBoutGomme(e: PointerEvent): boolean {
   return e.pointerType === 'pen' && e.button === 5
 }
 
-export interface StrokeRec {
+/**
+ * ═══ LES GENRES D'OBJETS DU DOCUMENT (pot de peinture, tranche T2) ═══
+ *
+ * `strokes[]` ne range plus seulement des traits : c'est une UNION DISCRIMINÉE
+ * par `forme` — un trait (`forme` absente, tous les documents d'avant), un
+ * APLAT (`remplissage/spec.md` § 3.1), et demain une image (`calque-image/
+ * spec.md` § 2.2) : un membre de plus ici, jamais un tableau à part. Tout ce
+ * qui est indexé par `id` et `order` (index spatial, historique, calques,
+ * persistance, sélection) les porte sans une ligne de plus.
+ *
+ * ⚠️ LA GÉOMÉTRIE D'UN APLAT NE S'APPELLE PAS `points`, ET C'EST TOUTE LA GARDE.
+ * Un drapeau optionnel sur le trait aurait laissé chacun des ~145 lecteurs de
+ * `.points` dessiner un polygone comme une ligne centrale, en silence ; ici le
+ * compilateur les a TOUS rougis, et chacun a dû dire ce qu'il fait d'un aplat
+ * (la garde au type de `PRESET_COMPLET` et des témoins `Record<>`, leçons
+ * n°79-80, appliquée au plus grand mur du projet).
+ */
+export interface ObjetCommun {
   /** IDENTITÉ : numéro unique = index dans `strokes[]`, clef de persistance,
    * de l'index spatial, des slots de chunk. NE sert PLUS à l'ordre d'empilement
    * (voir `order`) — un trait DÉCOUPÉ garde son identité mais reçoit un `order`
@@ -210,9 +227,8 @@ export interface StrokeRec {
    */
   locked?: boolean
   tessAtZoom: number
-  /** triplets x, y, pression en px « écran de dessin », relatifs au premier point. */
-  points: Float32Array
-  brush: BrushOptions
+  /** La couleur de l'objet — celle d'un trait, ou d'un aplat à peinture unie
+   * (`AplatRec.peinture`), qui n'en porte pas d'autre. */
   color: string
   /** TEINTE DE SÉLECTION (vague 6 T1) — couleur de RENDU tant que le trait est
    * sélectionné, `null` sinon. Ce n'est PAS une seconde couleur de document :
@@ -291,4 +307,70 @@ export interface StrokeRec {
    * divergence est écrite au dossier.
    */
   groupId?: number
+}
+
+/** UN TRAIT — le genre de tous les documents écrits avant les aplats. */
+export interface TraitRec extends ObjetCommun {
+  /** ABSENTE, et c'est ce qui garde un document de traits identique au bit : ni
+   * la mémoire, ni le disque, ni le fichier n'écrivent la clef pour un trait. */
+  forme?: undefined
+  /** triplets x, y, pression en px « écran de dessin », relatifs au premier point. */
+  points: Float32Array
+  brush: BrushOptions
+}
+
+/**
+ * LA PEINTURE D'UN APLAT — ce qu'il met DANS sa zone. `unie` : la couleur est
+ * `color`, rien d'autre. Le dégradé (`degrade/spec.md` § 2.2, tranche G0) sera
+ * un membre de plus : un lecteur qui rencontre un genre qu'il ne connaît pas
+ * REFUSE le document comme « d'une version plus récente » (`genrePeintureConnu`),
+ * il ne le lit jamais comme un uni.
+ */
+export type Peinture = { genre: 'unie' }
+
+/**
+ * UN APLAT (pot de peinture, `remplissage/spec.md` § 3.1) — une ZONE polygonale
+ * à trous, dans le repère de son nœud, qui porte une PEINTURE.
+ *
+ * ⚠️ T2 : AUCUN RENDU. Il vit dans le document (index spatial, historique,
+ * calques, persistance, `.encre`, façade) et chaque chemin de rendu l'ignore en
+ * le nommant (« T3 ») — chunks, tuiles, loupe, vignettes, export.
+ */
+export interface AplatRec extends ObjetCommun {
+  forme: 'aplat'
+  /** (x, y) en px de DESSIN, relatifs à `originX/originY`, anneaux enchaînés —
+   * l'unité et le repère mêmes que les points d'un trait (leçon n°50). */
+  anneaux: Float32Array
+  /** Premier SOMMET de chaque anneau dans `anneaux` (0 en tête, strictement
+   * croissants, ≥ 3 sommets chacun) : l'anneau 0 est le contour extérieur, les
+   * suivants sont ses trous. */
+  debutsAnneaux: Uint32Array
+  peinture: Peinture
+}
+
+export type StrokeRec = TraitRec | AplatRec
+/** Les genres qui ne sont PAS des traits — ceux que porte `forme`. */
+export type FormeObjet = AplatRec['forme']
+
+/** Témoins de complétude (leçon n°80) : un genre ajouté à l'union sans être
+ * posé ici ne compile pas, donc aucun lecteur ne l'accepterait par oubli. */
+const FORMES_CONNUES: Record<FormeObjet, true> = { aplat: true }
+const PEINTURES_CONNUES: Record<Peinture['genre'], true> = { unie: true }
+
+/** Ce `forme` lu sur le disque ou dans un fichier est-il un genre que CE build
+ * sait lire ? (`undefined` = un trait, toujours lisible.) Fonction hissée,
+ * comme les prédicats d'outil ci-dessus (leçon n°11). */
+export function formeConnue(f: unknown): f is FormeObjet | undefined {
+  return f === undefined || (typeof f === 'string' && Object.prototype.hasOwnProperty.call(FORMES_CONNUES, f))
+}
+
+/** Même question pour la peinture d'un aplat (`peinture.genre`). */
+export function genrePeintureConnu(g: unknown): g is Peinture['genre'] {
+  return typeof g === 'string' && Object.prototype.hasOwnProperty.call(PEINTURES_CONNUES, g)
+}
+
+/** Le témoin d'un `switch` EXHAUSTIF sur `forme` : un genre de plus dans l'union
+ * rend son `default` incompilable, donc le site doit décider. Ne s'exécute pas. */
+export function genreInattendu(x: never): never {
+  throw new Error(`genre d'objet inattendu : ${String((x as { forme?: unknown } | null)?.forme)}`)
 }

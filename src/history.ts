@@ -2,11 +2,17 @@ import type { BlendKind, LayerRec } from './layers'
 import type { MasqueTrait } from './fx'
 import type { BrushOptions } from './tessellate'
 
+/** Géométrie complète d'un objet — un trait ou un aplat (pot de peinture, T2),
+ * discriminés comme leurs enregistrements (`forme`). Undo = re-swap des
+ * buffers, pour les deux genres. */
+export type StrokeGeom = GeomTrait | GeomAplat
+
 /** Géométrie complète d'un trait (tranche 3E). Les Float32Array sont
  * immuables/partagés dans ce moteur : une transformation crée des buffers
  * NEUFS et l'op référence les anciens — undo = re-swap, JAMAIS de matrice
  * inverse rejouée (dérive flottante à chaque cycle). */
-export interface StrokeGeom {
+export interface GeomTrait {
+  forme?: undefined
   points: Float32Array
   originX: number
   originY: number
@@ -25,6 +31,18 @@ export interface StrokeGeom {
    * d'historique pour la brosse aurait été deux vérités à garder d'accord.
    */
   brush?: BrushOptions
+}
+
+/** Géométrie complète d'un APLAT (T2) : ses anneaux, dans le même repère que
+ * les points d'un trait, et la même règle de buffers neufs. Les débuts
+ * d'anneaux et la peinture ne changent pas sous une transformation : ils ne
+ * sont pas dans le snapshot. */
+export interface GeomAplat {
+  forme: 'aplat'
+  anneaux: Float32Array
+  originX: number
+  originY: number
+  drawZoom: number
 }
 
 /**

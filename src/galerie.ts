@@ -370,8 +370,17 @@ export async function ouvrirGalerieAuDemarrage(): Promise<{
  * Le filet .encre garde son rôle là où il est un filet : avant une bascule.
  */
 async function copierBase(src: string, dst: string): Promise<number> {
+  /**
+   * ⚠️ LA SOURCE S'OUVRE À LA VERSION QU'ELLE A, ET SES MAGASINS S'ÉNUMÈRENT
+   * (pot de peinture, T2 — le défaut que `calque-image/spec.md` § 5.4 nommait).
+   * Ouverte au numéro fixe 1, une base passée en v2 par son premier aplat
+   * refusait de se dupliquer (`VersionError`) ; nommés en dur, `strokes` et
+   * `meta` auraient laissé derrière eux, EN SILENCE, tout magasin que le format
+   * gagne (les originaux d'images). La copie de secours fait déjà les deux
+   * (`ecrireSecours`) ; la duplication, désormais, aussi.
+   */
   const source = await new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(src, GAL_VERSION)
+    const req = indexedDB.open(src)
     // Une base qui n'existe pas serait CRÉÉE vide par `open` : on refuse plutôt
     // que de dupliquer un document fantôme.
     let creee = false
@@ -389,32 +398,52 @@ async function copierBase(src: string, dst: string): Promise<number> {
     }
     req.onerror = () => reject(req.error as Error)
   })
-  let traits: unknown[] = []
-  const metas: Array<{ clef: IDBValidKey; valeur: unknown }> = []
+  const version = source.version
+  /** Chaque magasin : sa forme (pour le recréer à l'identique) et ses paires
+   * clef/valeur — la clef n'est reposée que pour les magasins à clef EXTERNE. */
+  const magasins: Array<{
+    nom: string
+    keyPath: string | string[] | null
+    autoIncrement: boolean
+    paires: Array<{ clef: IDBValidKey; valeur: unknown }>
+  }> = []
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = source.transaction(['strokes', 'meta'], 'readonly')
-      const req = tx.objectStore('strokes').getAll()
-      tx.objectStore('meta').openCursor().onsuccess = (ev) => {
-        const cur = (ev.target as IDBRequest<IDBCursorWithValue>).result
-        if (cur) {
-          metas.push({ clef: cur.key, valeur: cur.value })
-          cur.continue()
+      const noms = Array.from(source.objectStoreNames)
+      if (noms.length === 0) {
+        resolve()
+        return
+      }
+      const tx = source.transaction(noms, 'readonly')
+      for (const nom of noms) {
+        const st = tx.objectStore(nom)
+        const m = { nom, keyPath: st.keyPath, autoIncrement: st.autoIncrement, paires: [] as Array<{ clef: IDBValidKey; valeur: unknown }> }
+        magasins.push(m)
+        st.openCursor().onsuccess = (ev) => {
+          const cur = (ev.target as IDBRequest<IDBCursorWithValue>).result
+          if (cur) {
+            m.paires.push({ clef: cur.primaryKey, valeur: cur.value })
+            cur.continue()
+          }
         }
       }
-      tx.oncomplete = () => {
-        traits = (req.result as unknown[]) ?? []
-        resolve()
-      }
+      tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error as Error)
     })
   } finally {
     source.close()
   }
   const cible = await new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(dst, GAL_VERSION)
+    const req = indexedDB.open(dst, version)
     req.onupgradeneeded = () => {
       const d = req.result
+      for (const m of magasins) {
+        if (!d.objectStoreNames.contains(m.nom)) {
+          d.createObjectStore(m.nom, { keyPath: m.keyPath, autoIncrement: m.autoIncrement })
+        }
+      }
+      // Les deux magasins de TOUT document, même si la source les avait perdus :
+      // la copie doit s'ouvrir comme un document (`openDb` les crée de même).
       if (!d.objectStoreNames.contains('strokes')) d.createObjectStore('strokes', { keyPath: 'id' })
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta')
     }
@@ -423,11 +452,18 @@ async function copierBase(src: string, dst: string): Promise<number> {
   })
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = cible.transaction(['strokes', 'meta'], 'readwrite')
-      const st = tx.objectStore('strokes')
-      for (const t of traits) st.put(t)
-      const mt = tx.objectStore('meta')
-      for (const m of metas) mt.put(m.valeur, m.clef)
+      if (magasins.length === 0) {
+        resolve()
+        return
+      }
+      const tx = cible.transaction(magasins.map((m) => m.nom), 'readwrite')
+      for (const m of magasins) {
+        const st = tx.objectStore(m.nom)
+        for (const p of m.paires) {
+          if (m.keyPath === null) st.put(p.valeur, p.clef)
+          else st.put(p.valeur)
+        }
+      }
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error as Error)
       tx.onabort = () => reject(tx.error as Error)
@@ -435,7 +471,7 @@ async function copierBase(src: string, dst: string): Promise<number> {
   } finally {
     cible.close()
   }
-  return traits.length
+  return magasins.find((m) => m.nom === 'strokes')?.paires.length ?? 0
 }
 
 /**

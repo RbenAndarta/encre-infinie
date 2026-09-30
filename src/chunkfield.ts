@@ -473,7 +473,9 @@ export class ChunkField {
       // avec la couleur et la profondeur. Posée dans un seul des deux, elle se
       // défait au premier changement de zoom — c'est très exactement ce qui est
       // arrivé à la teinte de sélection (leçon n°66, deux constructeurs).
-      s.erase ? 0 : (s.brush.grain ?? 0),
+      // Un APLAT n'a pas de brosse : grain nul (`remplissage/spec.md` § 3.3).
+      // Aucun n'entre au champ avant T3 — l'expression est déjà la sienne.
+      s.erase || s.forme !== undefined ? 0 : (s.brush.grain ?? 0),
     )
     // premier append de l'entrée : zIndex de bande posé INCONDITIONNELLEMENT
     // (le cliquet « < » ne s'engage jamais vers la bande négative de la
@@ -967,7 +969,7 @@ export class ChunkField {
         Chunk.depthFor(s.order),
         job.births.get(id) ?? 0,
         // Le second des deux sites — cf. le commentaire jumeau dans `add`.
-        s.erase ? 0 : (s.brush.grain ?? 0),
+        s.erase || s.forme !== undefined ? 0 : (s.brush.grain ?? 0),
       )
       f.slots.set(id, slot)
       if (s.order < f.firstOrder) f.firstOrder = s.order

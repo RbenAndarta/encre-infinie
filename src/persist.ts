@@ -1,6 +1,7 @@
 import type { BrushOptions } from './tessellate'
 import type { LayerGroup, LayerRec } from './layers'
 import { ndValide } from './etage'
+import { formeConnue, genrePeintureConnu, type Peinture } from './types'
 // LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON DÉCLARÉE ICI — elle vit dans
 // `src/metas.ts` depuis le constat I4, pour que `encre.ts` puisse en dériver
 // sans importer ce module. Ré-exportée plus bas : les importateurs d'ici ne
@@ -72,9 +73,40 @@ interface Lot {
    */
   readonly noeuds: unknown
 }
-const DB_VERSION = 1
+/**
+ * ═══ LA VERSION DE LA BASE, MONTÉE PARESSEUSEMENT (pot de peinture, T2) ═══
+ *
+ * Une base de TRAITS reste en v1, identique à l'octet à ce qu'elle était : un
+ * document sans aplat ne voit jamais passer ce qui suit. Elle passe en v2 — LA
+ * montée des genres non-traits, une seule pour les aplats, les images
+ * (`calque-image/spec.md` § 5.2) et les dégradés (`degrade/spec.md` § 2.3) —
+ * juste AVANT que son premier enregistrement non-trait parte (`monterVersion`).
+ *
+ * POURQUOI LA VERSION ET PAS LE `v:` DE L'ENREGISTREMENT : un build antérieur ne
+ * relit jamais `v` (aucun lecteur), il prendrait un aplat pour un trait sans
+ * points et pourrait le réécrire tel. Il ouvre sa base à la version 1 : une base
+ * v2 lui rend `VersionError`, il REFUSE au lieu de corrompre (R9 de la spec).
+ *
+ * Ce build-ci ouvre SANS numéro (la base à la version qu'elle a) et refuse
+ * lui-même tout ce qui dépasse `DB_VERSION_GENRES` (`BasePlusRecente`).
+ */
+const DB_VERSION_GENRES = 2
 
-export interface SavedStroke {
+/**
+ * LA BASE A ÉTÉ ÉCRITE PAR UNE VERSION PLUS RÉCENTE — elle dépasse ce que ce
+ * build sait lire. Une classe à part, comme `OuvertureBloquee` : l'appelant doit
+ * pouvoir le DIRE (« mets l'application à jour »), pas « IndexedDB indisponible ».
+ */
+export class BasePlusRecente extends Error {}
+
+/** La phrase de ce refus — la même que celle de la copie de secours (`refusBase`)
+ * et que celle du fichier `.encre` : un seul sens pour « version plus récente ». */
+const MESSAGE_PLUS_RECENTE = 'ce document a été écrit par une version plus récente de l’application'
+
+/** UN TRAIT sur le disque — tous les enregistrements d'avant les aplats. */
+export interface SavedTrait {
+  /** Absente : la clef n'est jamais écrite pour un trait (disque identique au bit). */
+  forme?: undefined
   v: 1 | 2 | 3
   id: number
   /**
@@ -132,6 +164,57 @@ export interface SavedStroke {
   deleted: boolean
   /** triplets x, y, pression (px de dessin, relatifs au premier point). */
   points: Float32Array
+}
+
+/**
+ * UN APLAT sur le disque (pot de peinture, T2). `v: 4` — le premier
+ * enregistrement qui n'est pas un trait, le même numéro que les images
+ * (`calque-image/spec.md` § 5.2) : un lecteur futur distingue sans deviner.
+ * Il n'existe QUE dans une base v2 (`monterVersion`, gardé par `flush`).
+ *
+ * Mêmes clefs que le trait pour tout ce qu'ils partagent (`ox/oy`, `order`,
+ * `nd`, `layerId`, `groupId`, `alock`, `objLock`), et la même règle : optionnel =
+ * absent tant qu'il vaut son défaut. Ni `brush`, ni `erase`, ni verrou
+ * d'épaisseur, ni `alpha` : un aplat n'en a pas (il est OPAQUE par construction,
+ * `addAplat` — l'opacité se règle au calque, spec § 1.8).
+ */
+export interface SavedAplat {
+  forme: 'aplat'
+  v: 4
+  id: number
+  nd?: number
+  order?: number
+  layerId?: number
+  groupId?: number
+  alock?: boolean
+  ox: number
+  oy: number
+  drawZoom: number
+  color: string
+  objLock?: boolean
+  deleted: boolean
+  /** (x, y) en px de dessin relatifs à `ox/oy`, anneaux bout à bout (`AplatRec.anneaux`). */
+  anneaux: Float32Array
+  /** Débuts des anneaux en sommets, `nAnneaux + 1` entrées (`AplatRec.debutsAnneaux`). */
+  debuts: Uint32Array
+  peinture: Peinture
+}
+
+export type SavedStroke = SavedTrait | SavedAplat
+
+/**
+ * CET ENREGISTREMENT EST-IL D'UN GENRE QUE CE BUILD SAIT LIRE ? — un `forme`
+ * connu, et pour un aplat une peinture connue. Faux = écrit par une version plus
+ * récente : il n'est ni purgé (`init`) ni chargé, il est PRÉSERVÉ et l'écriture
+ * se coupe (`appliquerBase`, `main.ts`) — jamais lu comme un trait, jamais perdu.
+ */
+export function enregistrementLisible(rec: { forme?: unknown; peinture?: unknown }): boolean {
+  if (!formeConnue(rec.forme)) return false
+  if (rec.forme === 'aplat') {
+    const p = rec.peinture as { genre?: unknown } | null | undefined
+    return typeof p === 'object' && p !== null && genrePeintureConnu(p.genre)
+  }
+  return true
 }
 
 export interface SavedCamera {
@@ -227,6 +310,13 @@ function fusionnerNoeuds(enBase: unknown, enMemoire: unknown): unknown {
  */
 export class OuvertureBloquee extends Error {}
 
+const MESSAGE_OUVERTURE_BLOQUEE = 'une autre fenêtre de ce canvas tient encore la base — ferme les autres onglets, puis « Recharger »'
+
+/** Le pire délai d'une ouverture SAINE, très au-delà : une ouverture ne lit rien
+ * (la lecture des traits vient après, dans sa propre transaction). Au-delà, elle
+ * attend une fenêtre qui ne lâchera pas — voir `borne` d'`openDb`. */
+const ATTENTE_OUVERTURE_MS = 10_000
+
 /**
  * ⚠️ `onblocked` EST OBLIGATOIRE (11A-1, panne c). Sans lui, une ouverture
  * bloquée ne rend NI `success` NI `error` : la promesse ne se règle **jamais**.
@@ -236,41 +326,78 @@ export class OuvertureBloquee extends Error {}
  * (panneau ouvert et non refermable). Une promesse qui ne se règle pas n'est
  * pas une attente, c'est une panne muette : on REFUSE, et on dit pourquoi.
  *
- * `regle` garde les trois sorties parce qu'elles ne s'excluent pas : `blocked`
+ * `regle` garde les sorties (trois événements, et la borne plus bas) parce qu'elles ne s'excluent pas : `blocked`
  * peut être suivi, quand l'autre onglet se ferme, d'un `success` en retard.
  * Une connexion arrivée après le refus est FERMÉE — la garder ouverte
  * bloquerait à son tour la fenêtre qu'on vient d'inviter à recharger.
  */
-function openDb(name: string): Promise<IDBDatabase> {
+/**
+ * `version` : ABSENTE (le cas de toutes les ouvertures) = la base à la version
+ * qu'elle a, créée en v1 si elle n'existe pas — exactement ce que l'ancien
+ * numéro fixe `1` faisait sur une base v1, et la seule façon de relire une base
+ * v2. `DB_VERSION_GENRES` : la montée (`monterVersion`), qui crée au passage le
+ * magasin `images` — vide jusqu'à calque-image T1 (§ 5.1, clef = empreinte
+ * `img`) : c'est ce qui fait de cette montée la SEULE des genres non-traits.
+ *
+ * ⚠️ `borne` : UNE OUVERTURE PEUT AUSSI PENDRE SANS `blocked` (garde T2). Toute
+ * ouverture d'une base passe EN FILE derrière une montée de version qu'une
+ * fenêtre ancienne (sans `onversionchange`) bloque — et cette montée SURVIT au
+ * rechargement comme à la fermeture de la page qui l'a émise (sonde du 30/09 :
+ * ouverture sans numéro PENDUE tant que la fenêtre ancienne reste ouverte ; à sa
+ * fermeture, la montée d'une page morte est ABANDONNÉE, la base reste v1). Seule
+ * la requête de montée reçoit `blocked` ; celles qui attendent derrière elle, rien.
+ * Même doctrine que `onblocked` : au-delà d'`ATTENTE_OUVERTURE_MS`, on REFUSE
+ * avec la même phrase. `false` : la seule ouverture qui DOIT attendre — celle qui
+ * suit une montée bloquée (`rouvrirApresMontee`), que personne n'attend.
+ */
+function openDb(name: string, version?: number, borne = true): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(name, DB_VERSION)
+    const req = version === undefined ? indexedDB.open(name) : indexedDB.open(name, version)
     let regle = false
+    const minuteur = !borne
+      ? null
+      : setTimeout(() => {
+          if (regle) return
+          regle = true
+          reject(new OuvertureBloquee(MESSAGE_OUVERTURE_BLOQUEE))
+        }, ATTENTE_OUVERTURE_MS)
+    const fin = (): void => {
+      regle = true
+      if (minuteur !== null) clearTimeout(minuteur)
+    }
     req.onupgradeneeded = () => {
       const db = req.result
       if (!db.objectStoreNames.contains('strokes')) db.createObjectStore('strokes', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta')
+      if (db.version >= DB_VERSION_GENRES && !db.objectStoreNames.contains('images')) {
+        db.createObjectStore('images', { keyPath: 'img' })
+      }
     }
     req.onsuccess = () => {
       if (regle) {
         req.result.close()
         return
       }
-      regle = true
+      fin()
+      // PLUS RÉCENTE QUE CE BUILD : refusée ici, comme un build antérieur refuse
+      // une v2 par `VersionError` — sans rien lire, donc sans rien écrire.
+      if (req.result.version > DB_VERSION_GENRES) {
+        req.result.close()
+        reject(new BasePlusRecente(MESSAGE_PLUS_RECENTE))
+        return
+      }
       resolve(req.result)
     }
     req.onerror = () => {
       if (regle) return
-      regle = true
-      reject(req.error as Error)
+      fin()
+      // La montée (`version` fournie) rencontre une base DÉJÀ plus haute : même refus.
+      reject(req.error?.name === 'VersionError' ? new BasePlusRecente(MESSAGE_PLUS_RECENTE) : (req.error as Error))
     }
     req.onblocked = () => {
       if (regle) return
-      regle = true
-      reject(
-        new OuvertureBloquee(
-          'une autre fenêtre de ce canvas tient encore la base — ferme les autres onglets, puis « Recharger »',
-        ),
-      )
+      fin()
+      reject(new OuvertureBloquee(MESSAGE_OUVERTURE_BLOQUEE))
     }
   })
 }
@@ -377,6 +504,28 @@ export class Persistence {
    * suivantes écriraient l'encre du document PRÉCÉDENT dans la base du nouveau.
    */
   private generation = 0
+  /**
+   * LA MONTÉE EN V2 EN VOL (`monterVersion`) — `null` hors d'elle. Pendant
+   * qu'elle vole, `db` est `null` : `flush` sort sur son garde et la file reste
+   * intacte, `compact` se met en attente, `flushNow` l'ATTEND (sans quoi une
+   * bascule de Galerie y lirait une panne qui n'en est pas une).
+   */
+  private montee: Promise<void> | null = null
+  /** UNE montée par document, comme la réouverture (`reouvertureTentee`) : une
+   * base qui refuse de monter ne se relance pas à chaque flush — ce serait une
+   * boucle de fermetures-réouvertures. Remise à faux par `init`. */
+  private monteeRefusee = false
+  /** La compaction demandée PENDANT une montée : elle part juste après, avant
+   * toute autre écriture (`compact` ne peut pas se perdre, leçon n°36). */
+  private compactionEnAttente: { count: number; noeuds?: unknown } | null = null
+  /**
+   * LA RÉOUVERTURE D'APRÈS-MONTÉE EN VOL (`rouvrirApresMontee`) — `null` hors
+   * d'elle. La montée, elle, est déjà RÉGLÉE (personne ne l'attend plus) ; mais
+   * `db` reste nul jusqu'à cette réouverture, qui peut durer autant que la
+   * fenêtre qui bloque. Une compaction demandée entre-temps l'attend, comme
+   * pendant la montée. Remise à `null` par `init` : elle appartient à la base.
+   */
+  private rouverture: Promise<void> | null = null
 
   constructor(
     private snapshot: (id: number) => SavedStroke | null,
@@ -396,6 +545,13 @@ export class Persistence {
      * console : muet dans l'interface, mais jamais menteur.
      */
     private onPanne?: (raison: string) => void,
+    /**
+     * APPELÉ quand l'écriture REPART EN SESSION après une panne annoncée — un
+     * seul cas : la montée BLOQUÉE (T2) qui aboutit quand l'autre fenêtre lâche
+     * la base. C'est le pendant vivant de `repriseApresPanne` d'`init` : le
+     * bandeau fatal cesse d'être vrai sans qu'aucune bascule ne le dise.
+     */
+    private onRetablie?: () => void,
   ) {}
 
   /**
@@ -532,6 +688,150 @@ export class Persistence {
       if (this.db !== db) return
       this.perteConnexion('la base s’est fermée toute seule', false)
     }
+  }
+
+  /**
+   * ═══ LA MONTÉE EN V2 (pot de peinture, T2) ═══ — la base passe au format des
+   * genres non-traits juste avant que son premier aplat parte. Appelée par
+   * `flush` et `compact` quand ils en TIENNENT un face à une base v1 ; jamais
+   * depuis le chemin chaud (un `setTimeout` de débounce, ou le chargement).
+   *
+   * Fermer puis rouvrir en v2 : une montée ne se fait pas sur une connexion
+   * ouverte. Pendant l'aller-retour, `db` est nul (la file ne bouge pas) ; les
+   * AUTRES fenêtres sur cette base reçoivent `versionchange` et lâchent la leur
+   * (`surveillerConnexion` : panne annoncée de leur côté, sortie = recharger —
+   * leur connexion v1 ne sait de toute façon plus rien écrire ici).
+   *
+   * REFUS (disque plein, base déjà plus haute) : on rouvre la base À SA version
+   * pour que les traits continuent de partir, on le DIT, et on ne retente pas
+   * avant le prochain document (`monteeRefusee`) — les aplats de la session
+   * restent en mémoire, jamais écrits dans une base qu'un build antérieur lirait
+   * de travers.
+   *
+   * ⚠️ BLOCAGE ≠ REFUS (garde T2). Une fenêtre qui ne lâche pas (build antérieur
+   * sans `onversionchange`) rend `blocked`, et la requête de montée RESTE EN
+   * VIE : toute ouverture de cette base passe en file derrière elle. La promesse
+   * de la montée se RÈGLE pourtant tout de suite — l'attendre (réouverture DANS
+   * elle) pendait `flushNow`, donc la bascule de Galerie, pour aussi longtemps
+   * que la fenêtre restait ouverte. La réouverture part à côté, tirée et oubliée
+   * (`rouvrirApresMontee`), et le bandeau dit la VÉRITÉ : RIEN ne s'écrit tant
+   * que l'autre fenêtre tient la base — ni aplat, ni trait. Quand elle lâche, la
+   * montée passe, la réouverture trouve la v2, et la panne se LÈVE (`onRetablie`).
+   */
+  private monterVersion(): void {
+    const ancienne = this.db
+    if (this.montee !== null || this.monteeRefusee || ancienne === null) return
+    if (ancienne.version >= DB_VERSION_GENRES) return
+    const gen = this.generation
+    const base = this.base
+    this.db = null
+    ancienne.close()
+    // Le champ `montee` se vide EN TÊTE de chaque issue, pas dans un `finally` :
+    // la compaction en attente y repart, et `compact` la remettrait en attente
+    // d'une montée qu'il croirait encore en vol (leçon n°36).
+    const p: Promise<void> = openDb(base, DB_VERSION_GENRES).then(
+      (neuve) => {
+        if (this.montee === p) this.montee = null
+        if (this.generation !== gen) {
+          neuve.close()
+          return
+        }
+        this.db = neuve
+        this.surveillerConnexion(neuve)
+        console.log(`[encre] base « ${base} » passée au format v${DB_VERSION_GENRES} (premier objet qui n’est pas un trait)`)
+        this.reprendreApresMontee()
+      },
+      (err: unknown) => {
+        if (this.montee === p) this.montee = null
+        if (this.generation !== gen) return
+        const bloquee = err instanceof OuvertureBloquee
+        if (bloquee) {
+          console.warn('[encre] montée de la base BLOQUÉE par une autre fenêtre — rien ne s’écrit tant qu’elle la tient')
+          this.annoncerPanne(
+            'une autre fenêtre de ce canvas tient la base : RIEN n’est enregistré tant qu’elle est ouverte — ferme-la, l’enregistrement reprendra de lui-même',
+          )
+        } else this.refuserMontee(err instanceof Error ? err.message : String(err))
+        this.rouvrirApresMontee(gen, base, bloquee)
+      },
+    )
+    this.montee = p
+  }
+
+  /** LE REFUS de la montée — dit, et définitif pour ce document : les traits
+   * repartent sur la base à sa version, les aplats restent en mémoire. */
+  private refuserMontee(raison: string): void {
+    this.monteeRefusee = true
+    console.warn(`[encre] la base n’a pas pu passer au format v${DB_VERSION_GENRES} (${raison}) — les aplats ne seront pas enregistrés`)
+    this.echecSignale = true
+    this.onEchec?.(`les aplats de cette session ne peuvent pas être enregistrés (${raison})`)
+  }
+
+  /**
+   * LA RÉOUVERTURE QUI SUIT UNE MONTÉE REFUSÉE OU BLOQUÉE — tirée et oubliée,
+   * gardée par le jeton comme celle de `perteConnexion` : la montée est déjà
+   * réglée, et personne n'attend CECI.
+   *
+   * Après un BLOCAGE, elle est en file derrière la requête de montée et
+   * n'aboutit qu'après elle : sur une base v2 si la montée a fini par passer (le
+   * cas attendu — la panne annoncée se lève, l'aplat part), v1 si elle a échoué
+   * entre-temps (on retombe sur le refus ordinaire). Non bornée (`borne` à faux) :
+   * attendre la fenêtre est ici le comportement juste, et rien ne pend derrière.
+   */
+  private rouvrirApresMontee(gen: number, base: string, bloquee: boolean): void {
+    const r: Promise<void> = openDb(base, undefined, false).then(
+      (rouverte) => {
+        if (this.rouverture === r) this.rouverture = null
+        if (this.generation !== gen || this.db !== null) {
+          rouverte.close()
+          return
+        }
+        this.db = rouverte
+        this.surveillerConnexion(rouverte)
+        if (bloquee) {
+          // La panne cesse d'être vraie : l'écriture repart. Levée AVANT un
+          // éventuel refus, qui prend alors sa place — un transitoire ne
+          // s'affiche pas par-dessus un fatal.
+          this.panneAnnoncee = false
+          this.onRetablie?.()
+          if (rouverte.version >= DB_VERSION_GENRES) {
+            console.log(`[encre] base « ${base} » passée au format v${DB_VERSION_GENRES} en différé (l’autre fenêtre a lâché la base)`)
+          } else this.refuserMontee('la mise à jour a échoué après le départ de l’autre fenêtre')
+        }
+        this.reprendreApresMontee()
+      },
+      (e: unknown) => {
+        if (this.rouverture === r) this.rouverture = null
+        if (this.generation !== gen) return
+        this.annoncerPanne(`la base ne se rouvre plus (${e instanceof Error ? e.message : String(e)}) — plus rien ne sera enregistré`)
+      },
+    )
+    this.rouverture = r
+  }
+
+  /** LA FILE REPREND après la montée (faite, différée ou refusée) : la
+   * compaction demandée entre-temps PASSE D'ABORD (elle vide les clefs hautes),
+   * puis le minuteur. */
+  private reprendreApresMontee(): void {
+    const c = this.compactionEnAttente
+    this.compactionEnAttente = null
+    if (c !== null) this.compact(c.count, c.noeuds)
+    this.schedule()
+  }
+
+  /**
+   * UN OBJET QUI N'EST PAS UN TRAIT VIENT D'ÊTRE POSÉ (T2) — la montée part TOUT
+   * DE SUITE, sans attendre le flush débouncé : sinon un aplat posé puis
+   * l'onglet fermé dans les 800 ms partait avec la page (le flush de `pagehide`
+   * le RETIENT face à une base v1, et la montée qu'il lance n'a pas le temps
+   * d'aboutir). Hors de la tâche de l'appelant, comme l'écriture (`schedule`) :
+   * l'outil de T4 posera ses aplats depuis un relâché.
+   */
+  preparerGenres(): void {
+    if (!this.enabled || this.db === null || this.db.version >= DB_VERSION_GENRES) return
+    const gen = this.generation
+    setTimeout(() => {
+      if (this.generation === gen) this.monterVersion()
+    }, 0)
   }
 
   /**
@@ -693,6 +993,12 @@ export class Persistence {
     // non à chaque connexion : une réouverture automatique ne le rend PAS, sinon
     // deux pertes successives rejoueraient la boucle qu'il sert à borner.
     this.reouvertureTentee = false
+    // La montée aussi : elle appartient à la base, et une compaction en attente
+    // désignait les ids du document précédent. Une réouverture d'après-montée
+    // encore en file se refermera d'elle-même (jeton) : on cesse de l'attendre.
+    this.monteeRefusee = false
+    this.compactionEnAttente = null
+    this.rouverture = null
     this.surveillerConnexion(this.db)
     // La mémoire de la panne se CONSOMME ici : l'état « plus rien ne sera
     // enregistré » vient de cesser d'être vrai, et il ne doit pas re-signaler
@@ -758,7 +1064,10 @@ export class Persistence {
           // plus lire ; s'il est légitime, `compact` ou une écriture de
           // session recouvrira sa clef de toute façon (les effacés ne
           // survivent jamais longtemps, ils ne font que mourir moins tôt).
-          if (rec.deleted) {
+          // Même règle pour un GENRE inconnu (pot de peinture, T2), et plus
+          // dure : effacé ou non, il part au chargeur, qui refuse le document
+          // (« version plus récente ») au lieu d'en purger une partie.
+          if (rec.deleted && enregistrementLisible(rec)) {
             if (ndValide(rec.nd) === 0) purge.push(rec.id)
           } else out.push(rec)
           cur.continue()
@@ -971,7 +1280,30 @@ export class Persistence {
    * remplacer un document remplace sa table, comme la plage ses traits.
    */
   compact(count: number, noeuds?: unknown): void {
+    // PENDANT UNE MONTÉE (T2), `db` est nul : sans cette file, le garde suivant
+    // PERDRAIT la compaction en silence — la leçon n°36 mot pour mot. De même
+    // pendant la réouverture qui la suit (montée refusée ou bloquée).
+    if (this.montee !== null || this.rouverture !== null) {
+      this.compactionEnAttente = { count, noeuds }
+      return
+    }
     if (!this.db || !this.enabled) return
+    // UNE SEULE PASSE de snapshots, relue ensuite : un aplat ne part JAMAIS vers
+    // une base v1 (un build antérieur le lirait comme un trait). S'il y en a un,
+    // la compaction entière attend la montée — jamais une moitié sans l'autre.
+    const snaps: (SavedStroke | null)[] = new Array(count)
+    let nonTrait = false
+    for (let i = 0; i < count; i++) {
+      const snap = this.snapshot(i)
+      snaps[i] = snap
+      if (snap !== null && snap.forme !== undefined) nonTrait = true
+    }
+    const v1 = this.db.version < DB_VERSION_GENRES
+    if (nonTrait && v1 && !this.monteeRefusee) {
+      this.compactionEnAttente = { count, noeuds }
+      this.monterVersion()
+      return
+    }
     // Le MÊME garde que `flush` (11A-1, panne b) : ce site-ci est appelé depuis
     // le chargement, où une exception synchrone abandonnerait la compaction au
     // milieu — et la leçon n°105 dit qu'un motif corrigé à un seul de ses deux
@@ -994,8 +1326,12 @@ export class Persistence {
     }
     const store = tx.objectStore('strokes')
     for (let i = 0; i < count; i++) {
-      const snap = this.snapshot(i)
-      if (snap) store.put(snap)
+      const snap = snaps[i]!
+      // Base restée en v1 parce qu'elle a REFUSÉ de monter (déjà annoncé) : la
+      // clef de l'aplat est VIDÉE plutôt que laissée à un ancien occupant — les
+      // clefs de la base égalent les ids de session, ou n'existent pas (n°36).
+      if (snap !== null && snap.forme !== undefined && v1) store.delete(i)
+      else if (snap) store.put(snap)
     }
     store.delete(IDBKeyRange.lowerBound(count))
     if (noeuds !== undefined) tx.objectStore('meta').put(noeuds, 'noeuds')
@@ -1070,6 +1406,11 @@ export class Persistence {
    * affirmation quand la suite consiste à ouvrir une AUTRE base.
    */
   flushNow(): Promise<void> {
+    // UNE MONTÉE EN VOL (T2) : `db` est nul le temps de l'aller-retour, et le
+    // garde ci-dessous y lirait une panne. On l'attend, puis on écrit — elle se
+    // règle toujours vite, BLOQUÉE comprise (`monterVersion`) : on n'attend
+    // jamais la fenêtre qui bloque, seulement la réponse du navigateur.
+    if (this.montee !== null) return this.montee.then(() => this.flushNow())
     if (this.timer !== null) {
       clearTimeout(this.timer)
       this.timer = null
@@ -1089,8 +1430,15 @@ export class Persistence {
       this.annoncerPanne('des écritures en attente n’ont pas pu être enregistrées avant la bascule')
     }
     const tx = this.flush()
-    if (tx === null) return Promise.resolve()
-    return new Promise((resolve) => {
+    // LA MONTÉE A PU PARTIR PENDANT CE FLUSH (T2) : il a retenu un aplat face à
+    // une base v1. « Écrit » ne vaut qu'une fois la montée faite et l'aplat
+    // parti — sinon une bascule fermerait la base avec l'aplat encore en file.
+    // (Relu APRÈS `flush` : le compilateur garde le rétrécissement du garde
+    // d'entrée, alors que `flush` a pu écrire le champ entre-temps.)
+    const montee = this.montee as Promise<void> | null
+    const puis = (): Promise<void> => (montee === null ? Promise.resolve() : montee.then(() => this.flushNow()))
+    if (tx === null) return puis()
+    return new Promise<void>((resolve) => {
       tx.oncomplete = () => resolve()
       // Un échec d'écriture ne bloque pas la bascule : il se voit, il ne se
       // pend pas. L'appelant a déjà pris sa copie .encre — c'est elle le filet,
@@ -1100,7 +1448,7 @@ export class Persistence {
         resolve()
       }
       tx.onabort = () => resolve()
-    })
+    }).then(puis)
   }
 
   /**
@@ -1230,15 +1578,28 @@ export class Persistence {
       grainSale: this.grainSale,
       noeuds: this.noeudsDirty,
     }
+    // UN APLAT NE PART JAMAIS VERS UNE BASE V1 (T2) : il reste en file, la montée
+    // part, et la file reprend à son retour (`monterVersion`). Le trait, lui,
+    // n'attend personne — une base qui n'a jamais vu d'aplat ne voit rien changer.
+    const v1 = this.db.version < DB_VERSION_GENRES
+    let retenus: number[] | null = null
     for (const id of this.dirty) {
       const snap = this.snapshot(id)
       if (snap) {
+        if (v1 && snap.forme !== undefined) {
+          ;(retenus ??= []).push(id)
+          continue
+        }
         store.put(snap)
         this.traitsEcrits++
         lot.ids.push(id)
       }
     }
     this.dirty.clear()
+    if (retenus !== null) {
+      for (const id of retenus) this.dirty.add(id)
+      this.monterVersion()
+    }
     /**
      * ⚠️ `addEventListener` et JAMAIS `tx.onabort = …` : `flushNow()` écrit
      * `tx.oncomplete`/`tx.onerror`/`tx.onabort` sur cette même transaction, et
@@ -1554,7 +1915,8 @@ interface FicheSecours {
   quand: number
   traits: number
   /** La version de la base SOURCE, pour rouvrir la restaurée à l'identique.
-   * Aujourd'hui toujours `DB_VERSION`, mais la copie ne le suppose pas. */
+   * 1 pour un document de traits, `DB_VERSION_GENRES` (2) dès son premier
+   * aplat (T2) — la copie ne suppose ni l'une ni l'autre. */
   version: number
   /** L'emplacement où vivent ses enregistrements. */
   slot: Slot

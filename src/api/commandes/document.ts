@@ -221,10 +221,16 @@ export function commandesDocument(
          * question « combien y a-t-il de traits », pas « combien ici ».
          */
         let nbTraits = 0
+        /** Les APLATS (pot de peinture, T2) — comptés À PART, jamais pris pour des
+         * traits ; la clef n'est rendue que s'il y en a (un document de traits
+         * répond exactement comme avant). Leur emprise entre dans les bornes :
+         * ce sont des objets du document, comme l'encre. */
+        let nbAplats = 0
         let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity
         for (const s of hote.strokes) {
           if (!vivant(s)) continue
-          nbTraits++
+          if (s.forme === undefined) nbTraits++
+          else nbAplats++
           if (r === null || (s.nd ?? 0) !== r.nd) continue
           if (s.wx0 < wx0) wx0 = s.wx0
           if (s.wy0 < wy0) wy0 = s.wy0
@@ -256,6 +262,7 @@ export function commandesDocument(
           build: hote.build,
           versionApi: VERSION_API,
           nbTraits,
+          ...(nbAplats > 0 ? { nbAplats } : {}),
           bornes,
           cadre: r === null ? null : { nd: r.nd, hUnites: +r.hUnites.toFixed(3) },
           cadreRefus,
@@ -307,6 +314,10 @@ export function commandesDocument(
               if ((i & 255) === 0 && performance.now() >= finMs) return false
               const s = hote.strokes[i]!
               i++
+              // Un APLAT n'est pas un trait (T2) : ni points, ni brosse, ni taille.
+              // Sa relecture par la façade (genre « aplat », sommets d'anneaux)
+              // est une commande à venir ; ici il n'est ni décrit, ni travesti.
+              if (s.forme !== undefined) continue
               if (!vivant(s) || (s.nd ?? 0) !== r.nd) continue
               if (e.calqueId !== undefined && s.layerId !== e.calqueId) continue
               if (filtreObjet !== null && s.groupId !== filtreObjet.groupId) continue
@@ -364,6 +375,11 @@ export function commandesDocument(
         const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         const s = hote.strokes[e.id]
         if (s === undefined || s.deleted) throw erreur('inconnu', `aucun trait ${e.id}`)
+        // UN APLAT N'EST PAS UN TRACÉ (T2) : le re-exprimer en chemin le ferait
+        // rejouer comme une ligne. Refus NOMMÉ plutôt qu'un `d` qui mentirait.
+        if (s.forme !== undefined) {
+          throw erreur('entree-invalide', `l’objet ${e.id} est un aplat, pas un trait — il n’a ni points ni brosse à relire`)
+        }
         const nd = s.nd ?? 0
         if (nd !== r.nd) {
           throw erreur('entree-invalide',

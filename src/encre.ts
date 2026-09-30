@@ -13,6 +13,10 @@ import { couvertureLisible } from './couverture/modele'
 // d'autre : ce module peut donc en dériver ses six sites sans rien devoir à
 // `persist.ts` ni à IndexedDB, ce qui est tout ce qui fait sa valeur.
 import { CLES_META_API, type CleMetaApi } from './metas'
+// LES GENRES D'OBJETS (T2) — les prédicats du module feuille et la règle de
+// géométrie du module pur : ni l'un ni l'autre ne sait rien du moteur.
+import { formeConnue, genreInattendu, genrePeintureConnu, type Peinture } from './types'
+import { raisonAnneauxInvalides } from './aplat'
 
 /**
  * VAGUE 7, TRANCHE 2/3 — LE FORMAT NATIF `.encre` (docs/vague7-tranches.md,
@@ -85,13 +89,24 @@ import { CLES_META_API, type CleMetaApi } from './metas'
 
 export const ENCRE_MAGIE = 'ENCREDOC'
 /** Version du CONTENEUR et du manifeste — distincte du `v:` par trait de la
- * persistance IndexedDB, qui garde sa propre vie (décision C). */
-export const ENCRE_VERSION = 1
+ * persistance IndexedDB, qui garde sa propre vie (décision C).
+ *
+ * v2 (pot de peinture, T2) = le manifeste peut porter des objets qui ne sont PAS
+ * des traits (`forme`) — LA montée des genres non-traits, une seule pour les
+ * aplats, les images (`calque-image/spec.md` § 5.5) et les dégradés. Elle n'est
+ * écrite QUE si le document en porte : un document de traits sort en v1,
+ * identique à l'octet, et un lecteur v1 refuse déjà un fichier v2 (« version
+ * plus récente ») au lieu d'y lire des aplats comme des traits. */
+export const ENCRE_VERSION = 2
+/** La version d'un fichier sans aucun objet non-trait — celle d'avant T2. */
+const ENCRE_VERSION_TRAITS = 1
 const ENTETE = 12 // magie (8) + longueur du manifeste (4)
 
 /** Un trait, tel que le manifeste le décrit (les points sont dans la région
  * binaire, désignés par `off`/`n`). */
-export interface EncreStrokeMeta {
+export interface EncreTraitMeta {
+  /** Absente pour un trait — jamais écrite (fichier de traits identique au bit). */
+  forme?: undefined
   id: number
   order: number
   /**
@@ -124,6 +139,37 @@ export interface EncreStrokeMeta {
   off: number
   n: number
 }
+
+/**
+ * UN APLAT (pot de peinture, T2), tel que le manifeste le décrit : ses anneaux
+ * sont dans la MÊME région binaire que les points des traits (paires x, y en
+ * Float32, `off`/`n` avec `n` pair), donc sous la même empreinte FNV ; leurs
+ * débuts et la peinture, dans le manifeste. Mêmes clefs que le trait pour tout
+ * ce qu'ils partagent, et la même règle : optionnel = absent tant qu'il vaut
+ * son défaut. Ni brosse, ni gomme, ni verrou d'épaisseur, ni opacité (un aplat
+ * est OPAQUE par construction — `addAplat`, spec § 1.8).
+ */
+export interface EncreAplatMeta {
+  forme: 'aplat'
+  id: number
+  order: number
+  nd?: number
+  layerId: number
+  groupId?: number
+  alock: boolean
+  objLock?: boolean
+  ox: number
+  oy: number
+  drawZoom: number
+  color: string
+  /** Débuts des anneaux en SOMMETS, `nAnneaux + 1` entrées (`AplatRec.debutsAnneaux`). */
+  debuts: number[]
+  peinture: Peinture
+  off: number
+  n: number
+}
+
+export type EncreStrokeMeta = EncreTraitMeta | EncreAplatMeta
 
 export interface EncreManifeste extends Partial<Record<CleMetaApi, unknown>> {
   format: 'encre'
@@ -249,7 +295,7 @@ export interface EncreSource extends Partial<Record<CleMetaApi, unknown>> {
   layers: readonly LayerRec[]
   groups: readonly LayerGroup[]
   bbox: { x0: number; y0: number; x1: number; y1: number } | null
-  strokes: ReadonlyArray<Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> & { points: Float32Array }>
+  strokes: ReadonlyArray<EncreSourceObjet>
   /** Repères spatiaux (7.5) — opaques pour ce module : il les transporte, il ne
    * les comprend pas. C'est `reperes.ts` qui valide à la relecture. */
   bookmarks?: unknown
@@ -262,10 +308,20 @@ export interface EncreSource extends Partial<Record<CleMetaApi, unknown>> {
      `chargerKit` et `chargerSelections` valident à la relecture. */
 }
 
+/** Un objet à écrire : les points d'un trait, ou les anneaux d'un aplat, donnés tels quels. */
+export type EncreSourceObjet =
+  | (Omit<EncreTraitMeta, 'off' | 'n' | 'id'> & { points: Float32Array })
+  | (Omit<EncreAplatMeta, 'off' | 'n' | 'id' | 'debuts'> & { anneaux: Float32Array; debuts: Uint32Array })
+
+/** Un objet relu : ses métadonnées validées + sa géométrie reliée (en VUE sur le tampon). */
+export type EncreDocObjet =
+  | (EncreTraitMeta & { points: Float32Array })
+  | (EncreAplatMeta & { anneaux: Float32Array; debutsAnneaux: Uint32Array })
+
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
 export interface EncreDoc {
   manifeste: EncreManifeste
-  strokes: Array<EncreStrokeMeta & { points: Float32Array }>
+  strokes: EncreDocObjet[]
   /** Champs inconnus ou invalides, NOMMÉS et ignorés (leçon n°80 : on n'expulse
    * pas le dessinateur pour la ligne oubliée d'un développeur). */
   avertissements: string[]
@@ -337,14 +393,24 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
   // fois. Matérialiser la région pour la hacher coûterait une copie pleine
   // taille au pic, ce que la machine plancher ne pardonne pas.
   let h = 2166136261
+  // LA VERSION SUIT LE CONTENU (T2) : v2 dès qu'un objet n'est pas un trait,
+  // v1 sinon — un document de traits sort donc à l'octet près comme avant.
+  let version = ENCRE_VERSION_TRAITS
   for (let i = 0; i < src.strokes.length; i++) {
     const s = src.strokes[i]!
+    // La géométrie de l'objet, dans la MÊME région : points d'un trait, anneaux
+    // d'un aplat — l'empreinte ci-dessous les couvre sans rien savoir du genre.
+    const flottants = geometrieSource(s)
     // Les ids sont RÉÉCRITS en 0..N−1 dans l'ordre d'écriture : le fichier sort
     // donc déjà compacté, et la relecture n'a aucune renumérotation à faire
     // (leçon n°36 fermée par construction plutôt que par une passe de plus).
-    metas.push({ ...stripPoints(s), id: i, off: taille, n: s.points.length })
-    taille += s.points.length * 4
-    const o = new Uint8Array(s.points.buffer, s.points.byteOffset, s.points.length * 4)
+    if (s.forme === undefined) metas.push({ ...stripPoints(s), id: i, off: taille, n: flottants.length })
+    else {
+      version = ENCRE_VERSION
+      metas.push({ ...stripAnneaux(s), id: i, off: taille, n: flottants.length })
+    }
+    taille += flottants.length * 4
+    const o = new Uint8Array(flottants.buffer, flottants.byteOffset, flottants.length * 4)
     for (let k = 0; k < o.length; k++) h = Math.imul(h ^ o[k]!, 16777619)
   }
   /**
@@ -362,7 +428,7 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
   }
   const manifeste: EncreManifeste = {
     format: 'encre',
-    version: ENCRE_VERSION,
+    version,
     app: 'Encre Infinie',
     build: src.build,
     date: new Date().toISOString(),
@@ -421,17 +487,30 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
   buf.set(json, ENTETE)
   const base = ENTETE + json.length
   for (let i = 0; i < src.strokes.length; i++) {
-    const p = src.strokes[i]!.points
+    const p = geometrieSource(src.strokes[i]!)
     buf.set(new Uint8Array(p.buffer, p.byteOffset, p.length * 4), base + metas[i]!.off)
   }
   return gzip(buf)
 }
 
+/** Les flottants qu'un objet range dans la région binaire — un `switch` sur le
+ * genre, et le témoin `never` fait rougir tout genre de plus (leçon n°80). */
+function geometrieSource(s: EncreSourceObjet): Float32Array {
+  switch (s.forme) {
+    case undefined:
+      return s.points
+    case 'aplat':
+      return s.anneaux
+    default:
+      return genreInattendu(s)
+  }
+}
+
 function stripPoints(
-  s: Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> & { points: Float32Array },
-): Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> {
+  s: Omit<EncreTraitMeta, 'off' | 'n' | 'id'> & { points: Float32Array },
+): Omit<EncreTraitMeta, 'off' | 'n' | 'id'> {
   const { order, layerId, groupId, nd, erase, alock, objLock, ox, oy, drawZoom, brush, color, alpha, locked } = s
-  const m: Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> = {
+  const m: Omit<EncreTraitMeta, 'off' | 'n' | 'id'> = {
     order, layerId, erase, alock, ox, oy, drawZoom, brush, color, alpha, locked,
   }
   // Champs OPTIONNELS : absents du fichier tant qu'ils valent leur défaut, comme
@@ -442,6 +521,23 @@ function stripPoints(
   // rangeait tous les traits à la racine et le manifeste annonçait des `noeuds`
   // dont plus aucun trait ne se réclamait. Un document racine (le cas de tous
   // les jours) sort à l'octet près comme avant.
+  if (nd !== undefined && nd > 0) m.nd = nd
+  if (objLock === true) m.objLock = true
+  return m
+}
+
+/** Le jumeau de `stripPoints` pour un aplat — mêmes clefs partagées, même règle
+ * des optionnels ; les débuts d'anneaux passent en tableau JSON (quelques
+ * entiers), la géométrie reste dans la région binaire. */
+function stripAnneaux(
+  s: Omit<EncreAplatMeta, 'off' | 'n' | 'id' | 'debuts'> & { anneaux: Float32Array; debuts: Uint32Array },
+): Omit<EncreAplatMeta, 'off' | 'n' | 'id'> {
+  const { order, layerId, groupId, nd, alock, objLock, ox, oy, drawZoom, color, debuts, peinture } = s
+  const m: Omit<EncreAplatMeta, 'off' | 'n' | 'id'> = {
+    forme: 'aplat', order, layerId, alock, ox, oy, drawZoom, color,
+    debuts: Array.from(debuts), peinture: { ...peinture },
+  }
+  if (groupId !== undefined) m.groupId = groupId
   if (nd !== undefined && nd > 0) m.nd = nd
   if (objLock === true) m.objLock = true
   return m
@@ -544,6 +640,31 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   if (!Array.isArray(m.layers)) {
     throw new EncreErreur('schema', "Manifeste .encre incomplet : la liste « layers » est absente. Refusé plutôt que lu comme un document vide.")
   }
+  /**
+   * UN GENRE INCONNU REFUSE LE FICHIER (pot de peinture, T2) — un objet qu'on ne
+   * sait pas lire n'est ni lu comme un trait ni sauté : sauté, il disparaîtrait
+   * au premier enregistrement, en silence. C'est un fichier d'une version plus
+   * récente, et on le dit comme la version du conteneur le dit.
+   *
+   * ⚠️ AVANT L'EMPREINTE, et c'est voulu : un format plus récent peut ranger
+   * après les points une région que ce lecteur ne connaît pas (les originaux
+   * d'images, `calque-image/spec.md` § 5.5) — l'empreinte y crierait
+   * « corrompu », ce qui serait faux et ne dirait pas quoi faire.
+   */
+  for (const brutObjet of m.strokes as unknown[]) {
+    if (brutObjet === null || typeof brutObjet !== 'object') continue
+    const r = brutObjet as Record<string, unknown>
+    if (!formeConnue(r.forme)) {
+      throw new EncreErreur('version', `Ce fichier contient un objet de genre « ${String(r.forme)} » que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
+    }
+    if (r.forme === 'aplat') {
+      const p = r.peinture as Record<string, unknown> | null | undefined
+      const genre = p !== null && typeof p === 'object' ? p.genre : undefined
+      if (!genrePeintureConnu(genre)) {
+        throw new EncreErreur('version', `Ce fichier contient un aplat à peinture « ${String(genre)} » que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
+      }
+    }
+  }
   // EMPREINTE DE LA RÉGION BINAIRE : le gzip ne garantit que le transport.
   // Absente (fichier d'une version qui ne l'écrivait pas) → on n'invente pas de
   // refus ; présente et fausse → la géométrie est abîmée, et un filet qui rend
@@ -560,6 +681,14 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const strokes: EncreDoc['strokes'] = []
   for (let i = 0; i < brutStrokes.length; i++) {
     const r = brutStrokes[i]!
+    // UN APLAT (T2) — sa propre relecture, puis le trait suivant. Le genre a déjà
+    // été jugé connu plus haut ; ici, sa GÉOMÉTRIE : illisible, il est NOMMÉ et
+    // ignoré, comme un trait aux points hors du fichier (leçon n°80).
+    if (r.forme === 'aplat') {
+      const a = lireAplat(r, i, buf, base, noter)
+      if (a !== null) strokes.push({ ...a, id: strokes.length })
+      continue
+    }
     const off = entier(r.off, -1)
     const n = entier(r.n, -1)
     // `off % 4` avec les autres, et pas laissé au constructeur : un décalage non
@@ -829,9 +958,81 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.
-    strokes: strokes.map(({ points: _p, ...meta }) => meta),
+    strokes: strokes.map(metaSeule),
   }
   return { manifeste, strokes, avertissements }
+}
+
+/** Les métadonnées d'un objet relu, sans sa géométrie (en vue sur le tampon). */
+function metaSeule(s: EncreDocObjet): EncreStrokeMeta {
+  switch (s.forme) {
+    case undefined: {
+      const { points: _p, ...meta } = s
+      return meta
+    }
+    case 'aplat': {
+      const { anneaux: _a, debutsAnneaux: _d, ...meta } = s
+      return meta
+    }
+    default:
+      return genreInattendu(s)
+  }
+}
+
+/**
+ * RELIT UN APLAT (T2) — même défense que les traits : chaque champ est validé
+ * avec son usine, et ce qui rendrait la GÉOMÉTRIE fausse (anneaux hors du
+ * fichier, débuts incohérents, coordonnée non finie) écarte l'aplat en le
+ * NOMMANT. Le genre de peinture est déjà prouvé connu (le refus plus haut) : il
+ * est reconstruit ici, jamais recopié tel quel.
+ */
+function lireAplat(
+  r: Record<string, unknown>,
+  i: number,
+  buf: Uint8Array,
+  base: number,
+  noter: (msg: string) => void,
+): Omit<Extract<EncreDocObjet, { forme: 'aplat' }>, 'id'> | null {
+  const off = entier(r.off, -1)
+  const n = entier(r.n, -1)
+  if (off < 0 || off % 4 !== 0 || n < 0 || n % 2 !== 0 || base + off + n * 4 > buf.length) {
+    noter(`aplat #${i} : anneaux hors du fichier ou mal alignés (off=${String(r.off)}, n=${String(r.n)}) — aplat ignoré`)
+    return null
+  }
+  const brutDebuts = Array.isArray(r.debuts) ? (r.debuts as unknown[]) : null
+  if (brutDebuts === null || brutDebuts.some((d) => entier(d, -1) < 0)) {
+    noter(`aplat #${i} : débuts d’anneaux absents ou invalides — aplat ignoré`)
+    return null
+  }
+  const debuts = Uint32Array.from(brutDebuts as number[])
+  // VUE sur le tampon, pas une copie — comme les points d'un trait.
+  const anneaux = new Float32Array(buf.buffer, buf.byteOffset + base + off, n)
+  const raison = raisonAnneauxInvalides(anneaux, debuts)
+  if (raison !== null) {
+    noter(`aplat #${i} : géométrie illisible (${raison}) — aplat ignoré`)
+    return null
+  }
+  return {
+    forme: 'aplat',
+    order: nombre(r.order, i),
+    layerId: entier(r.layerId, 0),
+    ...(entier(r.groupId, -1) >= 0 ? { groupId: entier(r.groupId, 0) } : {}),
+    // Le NŒUD, TRANSPORTÉ comme celui d'un trait : c'est `ndRestaure`, chez
+    // l'appelant, qui sait s'il existe.
+    ...(ndValide(r.nd) > 0 ? { nd: ndValide(r.nd) } : {}),
+    alock: booleen(r.alock),
+    ...(r.objLock === true ? { objLock: true as const } : {}),
+    ox: nombre(r.ox, 0),
+    oy: nombre(r.oy, 0),
+    drawZoom: nombre(r.drawZoom, 1) || 1,
+    color: hexa(r.color, '#1c1c1e'),
+    debuts: Array.from(debuts),
+    peinture: { genre: 'unie' },
+    off,
+    n,
+    anneaux,
+    debutsAnneaux: debuts,
+  }
 }
 
 /** Nom de fichier du jour, date LOCALE (pas UTC : un export à minuit et demi

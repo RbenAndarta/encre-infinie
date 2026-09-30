@@ -1330,6 +1330,10 @@ export class TileField {
     // en champ lointain, la sélection ne se verrait plus (pendant exact de la
     // leçon n°45). Même règle que `deleted`, que l'index spatial exclut déjà.
     if (rec.previewSplit) return 0
+    // UN APLAT n'a pas encore de rendu (pot de peinture, T2) : il est écarté ici
+    // comme le parent d'une découpe, et c'est T3 qui lui donnera ses triangles à
+    // l'échelle de la tuile (ou un quad sous 2,5 px, le raccourci ci-dessous).
+    if (rec.forme !== undefined) return 0
     // calque masqué : le trait n'existe pas dans le champ lointain
     const layerAlpha = this.layerInfo.alpha(rec.layerId)
     if (layerAlpha <= 0) return 0
