@@ -1,4 +1,4 @@
-import { Container, Geometry, GlProgram, Graphics, Mesh, RenderTexture, Shader, Sprite, type Renderer } from 'pixi.js'
+import { Container, Geometry, GlProgram, Graphics, Mesh, RenderTarget, RenderTexture, Shader, Sprite, State, type Renderer } from 'pixi.js'
 import { packRgb } from './chunks'
 import { grainFrame, grainTexture } from './grain'
 import type { StrokeRec } from './types'
@@ -101,23 +101,30 @@ interface TileBatch {
    * quantification des chunks (`Chunk.append`), donc la même matière de près
    * et de loin. Canal y libre (jamais écrit, zéro). */
   grain: Uint8Array
+  /** PROFONDEUR par sommet (A32), en z de clip : celle du RANG du trait dans le
+   * tri (calque, order) quand la tuile porte une gomme (`BakeJob.prof`), 0
+   * sinon — exactement le z d'avant, profondeur inutilisée. */
+  dep: Float32Array
   /** Uint16 : la capacité (`LOT_SOMMETS`) tient dans 16 bits, SOUS l'index de
    * redémarrage 0xFFFF (cf. `LOT_SOMMETS`). */
   idx: Uint16Array
   /** Sommets écrits. */
   vN: number
   idxN: number
-  /** Couleur et grain du trait EN COURS d'écriture : `appendStroke` les pose
-   * avant ses quads, `pushQuad` les recopie sur chaque sommet. */
+  /** Couleur, grain et profondeur du trait EN COURS d'écriture :
+   * `appendStroke` les pose avant ses quads, `pushQuad` les recopie sur chaque
+   * sommet. */
   couleur: number
   grainOctet: number
+  profondeur: number
 }
 
 /**
- * Capacité FIXE d'un lot : 65 532 sommets, soit 16 383 quads et ~1,1 Mo de
- * tableaux. Un lot plein fait une passe ; une tuile en fait autant qu'il faut
- * de lots pour sa géométrie (1 pour une tuile ordinaire de la vue d'ensemble),
- * jamais une par couleur. Un lot ne DÉBORDE jamais : il est rendu avant le
+ * Capacité FIXE d'un lot : 65 532 sommets, soit 16 383 quads et ~1,4 Mo de
+ * tableaux (dont 256 Ko de profondeur, A32). Un lot plein fait une passe ; une
+ * tuile en fait autant qu'il faut de lots pour sa géométrie (1 pour une tuile
+ * ordinaire de la vue d'ensemble), jamais une par couleur. Un lot ne DÉBORDE
+ * jamais : il est rendu avant le
  * trait qui ne tiendrait pas, et un trait plus gros qu'un lot entier est coupé
  * entre deux passes — identique au pixel, ses quads sont opaques, d'une seule
  * couleur, et rendus dans l'ordre.
@@ -137,17 +144,19 @@ function newBatch(): TileBatch {
     pos: new Float32Array(LOT_SOMMETS * 2),
     col: new Uint32Array(LOT_SOMMETS),
     grain: new Uint8Array(LOT_SOMMETS * 2),
+    dep: new Float32Array(LOT_SOMMETS),
     idx: new Uint16Array((LOT_SOMMETS / 4) * 6),
     vN: 0,
     idxN: 0,
     couleur: 0,
     grainOctet: 0,
+    profondeur: 0,
   }
 }
 
 /** Écrit un quad. L'appelant a vérifié la place (`vN + 4 <= LOT_SOMMETS`). La
- * couleur ET le grain sont écrits sur chaque sommet, zéro compris : le lot est
- * réutilisé, rien n'y est supposé vierge. */
+ * couleur, le grain ET la profondeur sont écrits sur chaque sommet, zéro
+ * compris : le lot est réutilisé, rien n'y est supposé vierge. */
 function pushQuad(
   b: TileBatch,
   x0: number, y0: number, x1: number, y1: number,
@@ -166,6 +175,9 @@ function pushQuad(
   const g = b.grain
   const gr = b.grainOctet
   g[v * 2] = gr; g[v * 2 + 2] = gr; g[v * 2 + 4] = gr; g[v * 2 + 6] = gr
+  const d = b.dep
+  const z = b.profondeur
+  d[v] = z; d[v + 1] = z; d[v + 2] = z; d[v + 3] = z
   b.vN = v + 4
   const idx = b.idx
   let m = b.idxN
@@ -176,10 +188,12 @@ function pushQuad(
 
 /**
  * LE SHADER DES LOTS DE TUILE — celui des chunks (`chunks.ts`) sans ce qu'une
- * tuile n'a pas : ni profondeur (la cible est une RenderTexture sans depth, et
- * l'ordre est celui des quads), ni fondu de naissance (la tuile a le sien, sur
- * son sprite). La couleur et la formule du grain sont les MÊMES, mot pour mot :
- * leçon n°14, une couleur perçue identique de près et de loin.
+ * tuile n'a pas : ni fondu de naissance (la tuile a le sien, sur son sprite), ni
+ * profondeur d'EMPILEMENT (l'ordre est celui des quads). La profondeur `aDepth`
+ * ne sert qu'à la GOMME (A32), et seulement dans une tuile qui en porte une
+ * (`BakeJob.prof`) : ailleurs elle vaut 0, le z d'avant. La couleur et la
+ * formule du grain sont les MÊMES, mot pour mot : leçon n°14, une couleur
+ * perçue identique de près et de loin.
  *
  * Le repère du grain est celui de la tuile : sommets en px de TUILE, monde =
  * position / 2^niveau + origine de la tuile — `uGrainMonde` = (origine x,
@@ -193,6 +207,7 @@ const TUILE_VERTEX_SRC = /* glsl */ `#version 300 es
   in vec2 aPosition;
   in vec4 aColor;
   in vec2 aGrain;
+  in float aDepth;
   out vec4 vColor;
   out float vGrain;
   // highp des deux côtés : une coordonnée monde dépasse vite ce que tient un fp16.
@@ -207,7 +222,7 @@ const TUILE_VERTEX_SRC = /* glsl */ `#version 300 es
 
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
-    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, aDepth, 1.0);
     vColor = aColor * uWorldColorAlpha;
     vGrain = aGrain.x;
     vMonde = (aPosition * uGrainMonde.z + uGrainMonde.xy) * uGrainEchelle;
@@ -236,6 +251,17 @@ const TUILE_FRAGMENT_SRC = /* glsl */ `#version 300 es
     }
   }
 `
+
+/**
+ * L'état GL posé avant le clear de la CIBLE À GOMME (A32) : `depthMask` vrai
+ * (défaut de `State`). Le clear de profondeur du bind (`CLEAR.ALL`) ne porte que
+ * sous un masque vrai, et Pixi ne pose ce masque que par DRAW : il reste tel que
+ * le dernier draw l'a laissé — faux après un chunk alpha-locked (`chunkfield.ts`)
+ * ou un aperçu qui ne grave pas (`main.ts`). La tuile suivante hériterait alors
+ * de la profondeur de la précédente, et son encre serait rejetée. Même piège,
+ * même garde que `ETAT_CAPTURE` dans `exporter.ts`.
+ */
+const ETAT_CLEAR_PROFONDEUR = new State()
 
 /**
  * Approximation de l'opacité dans les tuiles : couleur pré-mélangée vers le
@@ -276,6 +302,10 @@ interface BakeJob {
   /** Fond posé dans `texture`. Distinct de sa création : une passe de fond qui
    * lève se rejoue sur la MÊME texture, jamais sur une seconde (garde A31). */
   fond: boolean
+  /** GOMME (A32) : profondeur de `ids[i]`, dérivée de son rang dans le tri —
+   * `null` quand la tuile ne porte aucune gomme, et la cuisson est alors
+   * exactement celle d'avant (cf. `gommesEnTete`). */
+  prof: Float32Array | null
 }
 
 export class TileField {
@@ -319,6 +349,17 @@ export class TileField {
    * puis remis à zéro : la mémoire de génération d'une tuile est celle d'UN lot,
    * quelle que soit sa densité. */
   private lot: TileBatch | null = null
+  /**
+   * CIBLE DES TUILES À GOMME (A32) : 512² avec un tampon de PROFONDEUR, que la
+   * texture d'une tuile n'a pas (une `RenderTexture` nue n'en porte aucun, cf.
+   * `layers.ts`). UNE pour le champ, allouée à la première tuile qui porte une
+   * gomme (~2 Mo, couleur + profondeur) : la tuile s'y cuit, puis sa couleur est
+   * COPIÉE dans sa propre texture (`finirCibleGomme`). Jamais une cible par
+   * tuile : Pixi garde à vie le framebuffer de toute `RenderTarget` qu'on lui a
+   * passée (`_gpuRenderTargetHash`, lu au source) — une par cuisson serait une
+   * fuite de 1 Mo de profondeur par tuile (leçon n°170).
+   */
+  private cibleGomme: RenderTarget | null = null
 
   constructor(
     private renderer: Renderer,
@@ -345,13 +386,12 @@ export class TileField {
   /** Fond de canvas des tuiles (3B.2) : les cuissons futures l'utilisent —
    * l'appelant fait `clear()` pour recuire l'existant. Un fond MASQUÉ garde
    * sa couleur dans le champ lointain (approximation documentée : pas de
-   * damier raster à cette échelle). */
-  private bgHex = '#f7f5f0'
+   * damier raster à cette échelle). (Plus de forme `#rrggbb` : son seul
+   * lecteur était le ruban de gomme couleur du fond, retiré par A32.) */
   private bgInt = 0xf7f5f0
   setBackground(hex: string): void {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
     if (!m) return
-    this.bgHex = '#' + m[1]!.toLowerCase()
     this.bgInt = parseInt(m[1]!, 16)
   }
 
@@ -571,6 +611,7 @@ export class TileField {
       widthBoost: 1,
       texture: null,
       fond: false,
+      prof: null,
     }
     // Un job neuf part d'un lot VIDE : celui d'un job abandonné en pleine
     // génération ne doit pas finir dans la tuile suivante.
@@ -610,6 +651,7 @@ export class TileField {
       // du budget de cuisson), gain net dès n ≈ 500, ×2,2 à 60 000. Tableau
       // complet et protocole dans src/order.ts.
       sortIdsByLayerThenOrder(job.ids, this.strokes, this.layerOrderOf)
+      this.gommesEnTete(job)
       return // le tri suffit pour cette passe — les quads attendront la suivante
     }
     // Phase 2 : la texture et son fond OPAQUE d'abord, une fois par tuile (la
@@ -620,8 +662,16 @@ export class TileField {
       this.racine.addChild(bg)
       // `finally` : la racine doit être VIDE entre deux passes — un fond resté
       // accroché repeindrait la tuile par-dessus chacun des lots suivants.
+      // `clear: true` efface AUSSI la profondeur de la cible des gommes : elle
+      // repart vierge à chaque tuile qui s'y cuit — à condition que le masque de
+      // profondeur soit vrai AU MOMENT du clear (`ETAT_CLEAR_PROFONDEUR`).
+      // (`Renderer` est une union côté types ; `state` n'existe que sur WebGL et
+      // WebGPU — même cast que `exporter.ts`, l'app force WebGL.)
+      if (job.prof !== null) {
+        ;(this.renderer as Renderer & { state?: { set(s: State): void } }).state?.set(ETAT_CLEAR_PROFONDEUR)
+      }
       try {
-        this.renderer.render({ container: this.racine, target: job.texture, clear: true })
+        this.renderer.render({ container: this.racine, target: this.cibleDe(job), clear: true })
       } finally {
         bg.destroy()
       }
@@ -658,8 +708,90 @@ export class TileField {
     }
     if (job.cursor >= job.ids.length) {
       if (lot.idxN > 0) this.renderLot(job, lot)
+      if (job.prof !== null) this.finirCibleGomme(job)
       this.finishBake(job)
     }
+  }
+
+  /**
+   * LA GOMME NE MORD QUE SON CALQUE, dans la tuile comme de près (constat A32).
+   *
+   * Une tuile cuit le document À PLAT, tous calques mêlés dans une seule texture.
+   * La gomme y était un ruban couleur du FOND, écrit à son rang du tri : il
+   * repeignait le papier par-dessus TOUT ce qui le précède — l'encre plus
+   * ancienne de son calque, comme voulu, mais aussi celle de TOUS les calques du
+   * dessous. De près, elle ne mord que son calque (chaque calque a sa cible et sa
+   * profondeur, `layers.ts`). Mesuré à l'atelier (capture c80) : les sept bandes
+   * du calque « Pluie », posées sur l'enseigne pour en retirer la pluie, ouvraient
+   * en vue dense un parallélogramme couleur du fond à travers toute la peinture
+   * de dessous — le calque « Enseignes », masqué, n'y était pour rien.
+   *
+   * Le remède est celui des chunks : la gomme n'écrit que sa PROFONDEUR (couleur
+   * nulle), et l'encre plus ancienne de son calque, plus lointaine, est rejetée
+   * là où elle passe. Il faut pour cela que la bande soit posée AVANT cette encre :
+   * dans la plage de chaque calque, les gommes passent EN TÊTE, et chaque trait
+   * garde la profondeur de son RANG dans le tri (calque, order). Les calques du
+   * dessous sont déjà peints quand la bande arrive — elle ne peut plus les
+   * toucher ; ceux du dessus ont des rangs plus proches — elle ne les rejette pas.
+   * Aucun effacement de profondeur entre deux calques n'est donc nécessaire.
+   *
+   * Le pas de profondeur est `1 / (n + 1)` en z de clip, soit ≥ 8,3e-6 après la
+   * transformation de viewport pour n ≤ 60 000 (`MAX_STROKES_PER_TILE`) : ~140
+   * quanta du tampon D24, loin du piège de la leçon n°42 (≥ 4 visés).
+   *
+   * LE NEUTRE EST UN COURT-CIRCUIT (leçon n°76) : sans gomme dans la tuile, rien
+   * n'est alloué ni réordonné, `prof` reste `null` et la cuisson est exactement
+   * celle d'avant — même cible, z = 0, aucun test de profondeur.
+   */
+  private gommesEnTete(job: BakeJob): void {
+    const strokes = this.strokes
+    const ids = job.ids
+    const n = ids.length
+    let gommes = 0
+    for (let i = 0; i < n; i++) if (strokes[ids[i]!]!.erase) gommes++
+    if (gommes === 0) return
+    const prof = new Float32Array(n)
+    const out = ids.slice()
+    let k = 0
+    for (let a = 0; a < n; ) {
+      const calque = strokes[ids[a]!]!.layerId
+      let b = a + 1
+      while (b < n && strokes[ids[b]!]!.layerId === calque) b++
+      // Deux passages sur la plage du calque : ses gommes, puis son encre — dans
+      // l'ordre du tri l'un comme l'autre, chacun à la profondeur de son rang.
+      for (let i = a; i < b; i++) {
+        if (!strokes[ids[i]!]!.erase) continue
+        out[k] = ids[i]!
+        prof[k++] = 1 - (i + 1) / (n + 1)
+      }
+      for (let i = a; i < b; i++) {
+        if (strokes[ids[i]!]!.erase) continue
+        out[k] = ids[i]!
+        prof[k++] = 1 - (i + 1) / (n + 1)
+      }
+      a = b
+    }
+    job.ids = out
+    job.prof = prof
+  }
+
+  /** La cible d'une cuisson : la texture de la tuile, ou la cible à profondeur
+   * quand la tuile porte une gomme (A32). */
+  private cibleDe(job: BakeJob): RenderTexture | RenderTarget {
+    if (job.prof === null) return job.texture!
+    return (this.cibleGomme ??= new RenderTarget({ width: TILE_PX, height: TILE_PX, colorTextures: 1, depth: true }))
+  }
+
+  /** Tuile à gomme finie : sa couleur passe de la cible à profondeur à sa propre
+   * texture, texel pour texel (copie GPU, aucun échantillonnage). */
+  private finirCibleGomme(job: BakeJob): void {
+    this.renderer.renderTarget.copyToTexture(
+      this.cibleGomme!,
+      job.texture!,
+      { x: 0, y: 0 },
+      { width: TILE_PX, height: TILE_PX },
+      { x: 0, y: 0 },
+    )
   }
 
   /**
@@ -688,13 +820,20 @@ export class TileField {
         aPosition: { buffer: b.pos.subarray(0, b.vN * 2), format: 'float32x2' },
         aColor: { buffer: b.col.subarray(0, b.vN), format: 'unorm8x4' },
         aGrain: { buffer: b.grain.subarray(0, b.vN * 2), format: 'unorm8x2' },
+        aDepth: { buffer: b.dep.subarray(0, b.vN), format: 'float32' },
       },
       indexBuffer: b.idx.subarray(0, b.idxN),
     })
     const mesh = new Mesh({ geometry, shader: this.shaderLots() })
+    if (job.prof !== null) {
+      // Tuile à gomme (A32) : test + écriture, comme les chunks. La bande, de
+      // couleur nulle, n'écrit que sa profondeur (blend normal prémultiplié).
+      mesh.state.depthTest = true
+      mesh.state.depthMask = true
+    }
     this.racine.addChild(mesh)
     try {
-      this.renderer.render({ container: this.racine, target: job.texture!, clear: false })
+      this.renderer.render({ container: this.racine, target: this.cibleDe(job), clear: false })
     } finally {
       mesh.destroy()
       geometry.destroy(true)
@@ -742,20 +881,19 @@ export class TileField {
     const by = (rec.originY - oy) * s
     const half = (Math.max(rec.brush.size * sc, 0.9) / 2) * job.widthBoost
     // couleur de sommet = couleur résolue (opacité trait × calque pré-mélangée
-    // vers le fond). Gomme pixel : ruban couleur du FOND (approximation à
-    // plat du champ lointain — cohérente avec les blends approximés Normal).
+    // vers le fond). Gomme pixel : couleur NULLE — elle n'écrit que sa
+    // profondeur, et ne mord que l'encre plus ancienne de SON calque (A32,
+    // `gommesEnTete`) ; plus jamais un ruban couleur du fond, qui perçait tous
+    // les calques du dessous.
     const eff = rec.alpha * layerAlpha
-    const couleur = rec.erase
-      ? this.bgHex
-      : eff < 1
-        ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt)
-        : rec.color
+    const couleur = eff < 1 ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt) : rec.color
     // La gomme n'est jamais grainée (sa géométrie sculpte la profondeur).
     const grain = rec.erase ? 0 : (rec.brush.grain ?? 0)
     // Les traits arrivent triés (calque, order) et s'écrivent à la suite dans
-    // le lot : l'empilement est celui du tri.
-    b.couleur = packRgb(this.teinteFor(couleur), 1)
+    // le lot : l'empilement est celui du tri (gommes en tête de leur calque).
+    b.couleur = rec.erase ? 0 : packRgb(this.teinteFor(couleur), 1)
     b.grainOctet = grain > 0 ? Math.round(grain * 255) : 0
+    b.profondeur = job.prof !== null ? job.prof[job.cursor]! : 0
 
     const appSize = rec.wSize * s
     const pts = rec.points
