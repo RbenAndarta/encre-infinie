@@ -138,6 +138,7 @@ import {
   maxNoeuds,
   onCourbeChange,
   porteeEditable,
+  pressionDe,
   pressionIdentite,
   reinitialiser,
   shapePressure,
@@ -674,8 +675,11 @@ function remplirLot(
 
 /** `[x, y, pression BRUTE, horodatage]` — cf. `Essai.pts`. L'horodatage vient
  * de l'ÉVÉNEMENT (donc de chaque échantillon coalescé), jamais d'une horloge
- * lue au traitement : c'est ce qui rend la vitesse rejouable à l'identique. */
-function pointEssai(e: PointerEvent, r: DOMRect): number[] {
+ * lue au traitement : c'est ce qui rend la vitesse rejouable à l'identique.
+ * La pression passe par `pressionDe`, comme au canvas (A37) : `tenue` est la
+ * pression du point précédent de l'essai, le repli 0,5 au posé — l'essai n'a
+ * donc pas d'état à lui, son dernier point en tient lieu. */
+function pointEssai(e: PointerEvent, r: DOMRect, tenue: number): number[] {
   /**
    * L'inclinaison est lue INCONDITIONNELLEMENT ici, contrairement au canvas qui
    * saute la trigonométrie quand le réglage est neutre : c'est le bloc d'essai
@@ -688,7 +692,7 @@ function pointEssai(e: PointerEvent, r: DOMRect): number[] {
   // couvre aussi le tout premier point. (Le repli « et si c'est le premier »
   // était mort, écrit par réflexe.)
   if (t > tiltVuMax) tiltVuMax = t
-  return [e.clientX - r.left, e.clientY - r.top, e.pressure || 0.5, e.timeStamp, t]
+  return [e.clientX - r.left, e.clientY - r.top, pressionDe(e, tenue), e.timeStamp, t]
 }
 
 /** Inclinaison MAXIMALE vue dans le bloc d'essai, en degrés. `-1` = aucun essai
@@ -737,7 +741,7 @@ function installPad(): void {
     // de valeur de la sidebar).
     rect = cnv!.getBoundingClientRect()
     essaiEnCours = {
-      pts: [pointEssai(e, rect)],
+      pts: [pointEssai(e, rect, 0.5)],
       type: e.pointerType,
       // Couleur figée au tracé : ce n'est PAS un réglage de brosse, donc elle
       // ne suit pas les changements « live » (l'opacité, elle, les suit).
@@ -752,8 +756,9 @@ function installPad(): void {
     // Événements coalescés comme au canvas : même densité de points, donc même
     // tracé — un essai qui reçoit moins de points mentirait sur le lissage.
     const co = e.getCoalescedEvents ? e.getCoalescedEvents() : []
-    if (co.length > 0) for (const ev of co) essaiEnCours.pts.push(pointEssai(ev, rect))
-    else essaiEnCours.pts.push(pointEssai(e, rect))
+    const pts = essaiEnCours.pts
+    if (co.length > 0) for (const ev of co) pts.push(pointEssai(ev, rect, pts[pts.length - 1]![2]!))
+    else pts.push(pointEssai(e, rect, pts[pts.length - 1]![2]!))
     // Le total grossit PENDANT le geste, pas seulement à son début : c'est ici
     // que le plafond doit mordre. Coût : une boucle sur ≤ 10 essais.
     bornerEssais()

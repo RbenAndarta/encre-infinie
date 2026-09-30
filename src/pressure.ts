@@ -282,6 +282,44 @@ export function shapePressure(p: number): number {
 }
 
 /**
+ * LA PRESSION D'UN ÉCHANTILLON DE POINTEUR — la SEULE lecture de
+ * `PointerEvent.pressure` des trois gestes qui peignent à la pression (le trait
+ * du canvas, l'essai du Studio, le pinceau de masque des Ajustements), avant la
+ * courbe (constat A37 de l'atelier : « la pointe fait des formes saccadées en fin
+ * de tracé avec la pression »).
+ *
+ * `e.pressure || 0.5` confondait deux choses que seul `pointerType` distingue.
+ * Par spec, une souris — et un doigt sans capteur de force — rendent 0,5 bouton
+ * enfoncé : le repli n'y change rien, il ne rattrape qu'un matériel qui rend 0 ou
+ * NaN faute de mieux. Un STYLET, lui, rend une vraie mesure : un 0 au contact est
+ * une pointe qui ne presse plus — au lever, quand la main relâche —, et le repli
+ * le changeait en 0,5. Le rayon REMONTAIT alors au bout du trait : queue de
+ * poisson au Fusain, nœud papillon au Surligneur, bouton au Feutre et sur un rond
+ * presque fermé (mesuré avec un dernier échantillon à 0, `banc:harmonie`).
+ *
+ * Règle : un stylet au contact (`buttons !== 0`) qui rend 0 garde la DERNIÈRE
+ * pression valide de SON trait, `tenue` — la continuité, jamais une constante
+ * injectée ; un 0 isolé au milieu d'un trait n'y fait donc ni bosse ni creux. Au
+ * posé, rien n'a encore été dit : l'appelant passe 0,5, le repli d'avant, si
+ * bien qu'un pilote de tablette encore froid qui rend 0 sur tout un trait
+ * (« PRESSION AU PREMIER TRAIT », `docs/passation-opus.md`) trace exactement
+ * comme avant. Tout le reste — souris, doigt, NaN, stylet en survol — prend le
+ * repli d'avant. NB : `buttons !== 0` n'est pas strictement « au contact » :
+ * le bouton de CÔTÉ tenu en survol donne aussi `buttons = 2` (accord chordé,
+ * sans pointerup — défaut du geste préexistant, constat A51) ; ce cas prend
+ * alors la pression tenue au lieu de 0,5, ce qui n'est pas une régression.
+ *
+ * L'appelant range la valeur RENDUE et la repasse en `tenue` à l'échantillon
+ * suivant : un scalaire par geste, aucune allocation. C'est une pression BRUTE :
+ * la courbe, la vitesse et l'inclinaison s'appliquent après, comme à toute autre.
+ */
+export function pressionDe(e: Pick<PointerEvent, 'pressure' | 'pointerType' | 'buttons'>, tenue: number): number {
+  const p = e.pressure
+  if (p === 0 && e.pointerType === 'pen' && e.buttons !== 0) return tenue
+  return p || 0.5
+}
+
+/**
  * LA MÊME transformation, pour une brosse QUELCONQUE — celle dont on donne la
  * clef, active ou non.
  *
@@ -616,7 +654,7 @@ export function pressureSelfTest(cas = 4001): {
     // (b bis) une entrée SALE ne traverse pas. `p <= 0` laissait passer NaN
     //     (les deux comparaisons sont fausses) jusqu'à `lut[NaN | 0]` ; la
     //     forme négative le rabat sur la borne basse. Le canvas neutralise
-    //     déjà NaN en amont (`e.pressure || 0.5`), donc ceci est une SECONDE
+    //     déjà NaN en amont (`pressionDe` : `p || 0.5`), donc ceci est une SECONDE
     //     ligne — mais une seconde ligne se prouve comme la première.
     //     La table de test n'est pas l'identité en 0, sinon le test ne
     //     distinguerait pas « borné » de « traversé ».

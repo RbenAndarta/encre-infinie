@@ -285,7 +285,7 @@ import type {
 } from './vectoriel'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
 import { Tools, fermerPopoversAuGeste, onPopoverChange, popoverActif, togglePopover, type ShellHooks, type SelMode } from './tools'
-import { shapePressure, pressureSelfTest } from './pressure'
+import { shapePressure, pressureSelfTest, pressionDe } from './pressure'
 import {
   debutTrace,
   finTrace,
@@ -6130,6 +6130,20 @@ tools.setModeLigne(modeLigne)
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
 let livePoints: number[][] = []
+/**
+ * LA DERNIÈRE PRESSION VALIDE DU TRAIT EN COURS (A37) — ce que `pressionDe`
+ * rend à un échantillon de stylet qui dit 0 au contact. Brute, avant la courbe.
+ *
+ * Même cycle de vie que `livePoints` : reposée au POSÉ depuis le repli 0,5 —
+ * jamais depuis le trait précédent —, avant le premier `ingerer`, puis réécrite
+ * par chaque échantillon du tracé. Aucune sortie n'a à la nettoyer (leçon n°49) :
+ * rien ne la lit hors du geste qui vient de la poser (le ruban vif de l'API range
+ * ses propres points, sous un porteur sentinelle que les pointeurs ne passent
+ * pas). Lue et écrite par les seuls handlers de pointeur, jamais pendant
+ * l'évaluation du module — le couloir `tools.install → clearSelection` de la
+ * leçon n°11 ne la voit pas.
+ */
+let pressionTenue = 0.5
 /**
  * LE RUBAN DU RYTHME VIVANT (API interne, T10) — le TABLEAU que la façade a
  * posé dans `livePoints`, ou `null` quand aucun trait vif ne court.
@@ -18377,7 +18391,10 @@ surface.addEventListener('pointerdown', (e) => {
    */
   assistArme = stack.active.assisted === true && assistContraint()
   if (assistArme) assistDebut(e.clientX, e.clientY, camera)
-  livePoints = [ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e))]
+  // Le posé repose la pression tenue depuis le repli (A37) : un trait ne tient
+  // jamais celle du précédent.
+  pressionTenue = pressionDe(e, 0.5)
+  livePoints = [ingerer(e.clientX, e.clientY, pressionTenue, e.timeStamp, tiltDe(e))]
   /**
    * RULER SNAP (T19) — PREMIÈRE des deux requêtes d'index du tracé, et la
    * frontière est ici : `ingerer` n'a pas gagné une ligne, donc rien ne peut
@@ -19064,13 +19081,15 @@ surface.addEventListener('pointermove', (e) => {
       // l'horodatage : c'est lui le point du trait, et le stylet a bougé entre
       // deux paquets. La lire sur l'événement porteur figerait l'angle du
       // dernier échantillon sur tout le paquet.
+      pressionTenue = pressionDe(ev, pressionTenue)
       livePoints.push(
-        ingerer(ev.clientX, ev.clientY, ev.pressure || 0.5, ev.timeStamp, tiltDe(ev)),
+        ingerer(ev.clientX, ev.clientY, pressionTenue, ev.timeStamp, tiltDe(ev)),
       )
     }
     debug.sample(e, coalesced.length)
   } else {
-    livePoints.push(ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e)))
+    pressionTenue = pressionDe(e, pressionTenue)
+    livePoints.push(ingerer(e.clientX, e.clientY, pressionTenue, e.timeStamp, tiltDe(e)))
     debug.sample(e, 1)
   }
   // CONTRE-PREUVE de la borne du Ruler Snap (T19), jamais vraie en production :

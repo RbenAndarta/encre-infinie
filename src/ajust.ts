@@ -2,6 +2,7 @@ import { jeton, onApparence } from './theme'
 import { fxEstLongueur, fxLongueur, fxNeutre } from './fx'
 import type { MasqueTrait } from './fx'
 import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
+import { pressionDe } from './pressure'
 import { togglePopover } from './tools'
 import { estBoutGomme } from './types'
 
@@ -3077,11 +3078,18 @@ function peindreMasque(e: PointerEvent): boolean {
    */
   const base = h.masqueLire(id)
   const traits = base.traits
-  /** Rayon en px ÉCRAN, de 40 % à 100 % selon la pression. `|| 0.5` comme
-   * l'encre : souris et tactile rendent 0, et un pinceau qui s'évanouirait à la
-   * souris serait un outil cassé. */
+  /**
+   * Rayon en px ÉCRAN, de 40 % à 100 % selon la pression, lue par `pressionDe`
+   * comme l'encre (A37) : la souris garde son repli 0,5, et un stylet qui rend 0
+   * au lever garde la dernière pression RETENUE de ce geste, `tenue`, au lieu de
+   * faire remonter le dernier morceau du masque de ~11 à ~18 px (rayon à 0,5 contre
+   * rayon à une pression quasi nulle). `tenue` vit dans la fermeture du geste :
+   * chaque posé la repart du repli, et rien d'autre ne la lit ni ne la nettoie.
+   */
+  let tenue = 0.5
   const rayonEcran = (ev: PointerEvent): number => {
-    const p = Math.min(1, Math.max(0, ev.pressure || 0.5))
+    tenue = pressionDe(ev, tenue)
+    const p = Math.min(1, Math.max(0, tenue))
     return MASQUE_RAYON_PX * (MASQUE_PRESSION_MIN + (1 - MASQUE_PRESSION_MIN) * p)
   }
   const pasDe = (rp: number): number => Math.round(Math.log(rp) / MASQUE_PAS)
