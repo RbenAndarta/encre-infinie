@@ -1,5 +1,6 @@
 import { getStrokePoints } from 'perfect-freehand'
 import type { StrokePoint } from 'perfect-freehand'
+import type { OpaciteTrait } from './couverture/opacite'
 
 /**
  * Tessellation d'un trait en triangles : lissage spline de la ligne centrale
@@ -291,8 +292,14 @@ export interface BrushOptions {
    * rendu (`RenduTrait`, spec § 3.3) — les réglages riches des tranches
    * suivantes (pression → opacité, grain en alpha…) s'y ajouteront en champs
    * optionnels, absents = valeur de D1.
+   *
+   * `opacite` (D2) : les réglages d'opacité de la brosse — pression, vitesse,
+   * fondus, atténuation (`src/couverture/opacite.ts`). ABSENT tant qu'ils sont
+   * au neutre (le trait est alors celui de D1, au bit). Lus au TRACÉ seulement
+   * (saisie et relâché) : ce que le trait en garde est son canal `opa`, figé par
+   * point — la brosse n'en porte qu'une mémoire que personne ne rejoue.
    */
-  couverture?: { durete: number }
+  couverture?: { durete: number; opacite?: OpaciteTrait }
   /**
    * ═══ ÉCHANTILLONNAGE, VERSION 2 (A38a) — « les points SONT la ligne lissée » ═══
    * (Reda : « une pression et une stabilisation harmonieuses, pas de saccade sur
@@ -2548,6 +2555,110 @@ export interface LigneCentraleVue {
   x: Float32Array
   y: Float32Array
   r: Float32Array
+  /** Opacité par sous-point (D2), en vue elle aussi ; `null` = 1 partout (le trait n'a pas de canal `opa`). */
+  o: Float32Array | null
+}
+
+/**
+ * L'OPACITÉ D'UN TRAIT DOUX sur son profil (`rawO`) puis sur sa ligne lissée
+ * (`subO`) — moteur de brosses, D2. Tampons du module comme leurs voisins,
+ * grandis à la demande, jamais rendus : le trait vif les relit à chaque frame.
+ * Un ruban ne les touche jamais.
+ */
+let rawO = new Float32Array(0)
+let subO = new Float32Array(0)
+
+/**
+ * PASSE 1 BIS (D2) — l'opacité de chaque échantillon du PROFIL que `buildProfile`
+ * vient d'écrire, interpolée sur les points RANGÉS par longueur d'arc.
+ *
+ * La longueur d'arc et pas l'indice, parce que le profil n'est pas les points :
+ * en version 2 il les reprend un pour un mais écarte les points confondus, donne
+ * au tap son second point et au trait fini son échantillon de plateau (A28, posé
+ * SUR la corde) ; en version 1, `getStrokePoints` saute le départ et lisse la
+ * ligne. La longueur parcourue se lit des deux côtés — et en version 2 celle d'un
+ * échantillon naturel est EXACTEMENT celle de son point (mêmes flottants, mêmes
+ * racines, un point confondu y ajoute zéro) : il reçoit l'opacité de SON point au
+ * bit, le plateau celle de sa corde, interpolée. En version 1 (façade, formes
+ * synthétisées) la correspondance est approchée du retard du lissage — c'est dit.
+ *
+ * Deux curseurs monotones, O(points + échantillons), sans fermeture ni
+ * allocation hors croissance : le trait vif l'appelle à chaque frame.
+ */
+function opaciteProfil(raw: number[][] | Float32Array, opa: ArrayLike<number>, n: number): void {
+  if (rawO.length < rawCap) rawO = new Float32Array(rawCap)
+  const plat = !Array.isArray(raw)
+  const P = raw as Float32Array
+  const Q = raw as number[][]
+  const N = plat ? P.length / 3 : Q.length
+  if (N <= 1) {
+    const v = N === 1 ? opa[0]! : 1
+    for (let k = 0; k < n; k++) rawO[k] = v
+    return
+  }
+  // Le segment courant des points rangés : i → i + 1, longueurs parcourues sA → sB.
+  let i = 0
+  let ax = plat ? P[0]! : Q[0]![0]!
+  let ay = plat ? P[1]! : Q[0]![1]!
+  let bx = plat ? P[3]! : Q[1]![0]!
+  let by = plat ? P[4]! : Q[1]![1]!
+  let sA = 0
+  let sB = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
+  let a = 0
+  for (let k = 0; k < n; k++) {
+    if (k > 0) {
+      const ex = rawX[k]! - rawX[k - 1]!
+      const ey = rawY[k]! - rawY[k - 1]!
+      a += Math.sqrt(ex * ex + ey * ey)
+    }
+    // `<` strict : à longueur ÉGALE on reste sur le premier des points
+    // confondus, celui que la version 2 garde (`echantillonsV2`).
+    while (i + 2 < N && sB < a) {
+      i++
+      ax = bx
+      ay = by
+      bx = plat ? P[(i + 1) * 3]! : Q[i + 1]![0]!
+      by = plat ? P[(i + 1) * 3 + 1]! : Q[i + 1]![1]!
+      sA = sB
+      sB += Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
+    }
+    const d = sB - sA
+    const t = d > 0 ? (a - sA) / d : 0
+    const o0 = opa[i]!
+    const o1 = opa[i + 1]!
+    rawO[k] = t <= 0 ? o0 : t >= 1 ? o1 : o0 + (o1 - o0) * t
+  }
+}
+
+/**
+ * La spline de `smoothCenterline` appliquée à l'OPACITÉ du profil (D2) — la MÊME
+ * fonction, pas une copie (leçon n°66) : on lui fait lisser `rawO` comme si
+ * c'était le rayon. Ses décisions (sous-points gardés, pas des arcs) ne lisent
+ * que les POSITIONS, jamais le rayon : les sous-points de ce passage sont donc
+ * ceux du passage des rayons, et chacun reçoit l'opacité avec les poids mêmes de
+ * son rayon. L'appelant compare les deux comptes, par précaution.
+ *
+ * Le moyen : échanger, le temps d'un appel, `rawR ↔ rawO` et `subR ↔ subO`, et les
+ * rendre dans un `finally` — une exception (un tampon qui ne peut plus grandir)
+ * ne doit pas laisser le ruban lire l'opacité comme un rayon. `ensureSub` peut
+ * réallouer les trois tampons pendant l'appel : `subO` reprend alors le NEUF,
+ * qui porte l'opacité, et `subR` un tampon à la capacité du jour.
+ */
+function splineOpacite(n: number, qualite: number, exact: boolean, ferme: boolean): number {
+  if (subO.length < subCap) subO = new Float32Array(subCap)
+  const r = rawR
+  const s = subR
+  rawR = rawO
+  subR = subO
+  let m = -1
+  try {
+    m = smoothCenterline(n, qualite, exact, ferme)
+  } finally {
+    subO = subR
+    rawR = r
+    subR = s.length >= subCap ? s : new Float32Array(subCap)
+  }
+  return m
 }
 
 /**
@@ -2570,24 +2681,42 @@ export interface LigneCentraleVue {
  * Signalé plutôt qu'extrait, pour la raison de `centerlineFor` : le corps de
  * `tessellateStroke` est sur le chemin pointeur→pixel et ne bouge pas d'un
  * octet dans les tranches D (spec § 3.6).
+ *
+ * `opa` (D2) : le canal d'opacité FIGÉ du trait, un nombre par point rangé
+ * (`StrokeRec.opa`, ou la frame du trait vif), ou `null` — `sortie.o` est alors
+ * `null` et rien de ce qui suit ne s'exécute. Présent, il passe sur le profil
+ * (`opaciteProfil`) puis sur la ligne lissée (`splineOpacite`), et `sortie.o`
+ * porte une opacité par sous-point.
  */
 export function ligneCentraleDans(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
   vif: boolean,
   sortie: LigneCentraleVue,
+  opa: ArrayLike<number> | null = null,
 ): LigneCentraleVue {
   const n = buildProfile(rawPoints, opts, true, !vif)
   if (n === 0) {
     sortie.n = 0
+    sortie.o = null
     return sortie
   }
   const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
-  sortie.n = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true,
-    opts.ferme === true && contourFerme(rawPoints))
+  const qualite = Math.min(20, Math.sqrt(detail))
+  const exact = opts.exactCenterline === true
+  const ferme = opts.ferme === true && contourFerme(rawPoints)
+  // L'opacité AVANT les rayons : son passage de spline réutilise les tampons de
+  // sous-points, que celui des rayons doit laisser tels qu'ils sortent.
+  let mO = -1
+  if (opa !== null) {
+    opaciteProfil(rawPoints, opa, n)
+    mO = splineOpacite(n, qualite, exact, ferme)
+  }
+  sortie.n = smoothCenterline(n, qualite, exact, ferme)
   sortie.x = subX
   sortie.y = subY
   sortie.r = subR
+  sortie.o = mO === sortie.n ? subO : null
   return sortie
 }
 

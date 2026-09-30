@@ -1,5 +1,6 @@
 import { Container, Geometry, GlProgram, Graphics, Mesh, RenderTarget, RenderTexture, Shader, Sprite, State, type Renderer } from 'pixi.js'
 import { packRgb } from './chunks'
+import { opaciteMoyenne } from './couverture/opacite'
 import { grainFrame, grainTexture } from './grain'
 import type { StrokeRec } from './types'
 import type { SpatialIndex, SpatialCursor } from './spatial'
@@ -1353,8 +1354,15 @@ export class TileField {
     // opacité de plus : même largeur, même encre par unité de longueur qu'à
     // l'écran de près, donc pas de saut de teinte à la bascule — et jamais un
     // trait doux qui disparaît au dézoom. Un ruban ne lit pas cette branche.
+    // Son canal d'opacité (D2), s'il en a un, compte de même : son opacité
+    // MOYENNE LE LONG DU TRAIT (pondérée par la longueur, jamais par point — la
+    // densité des points suit la vitesse de la main, cf. `opaciteMoyenne`), une
+    // opacité de plus. Un trait sans canal : ×1, au bit.
     const doux = rec.brush.couverture
-    const eff = doux === undefined ? rec.alpha * layerAlpha : rec.alpha * layerAlpha * ((1 + doux.durete) / 2)
+    const eff =
+      doux === undefined
+        ? rec.alpha * layerAlpha
+        : rec.alpha * layerAlpha * ((1 + doux.durete) / 2) * (rec.opa === undefined ? 1 : opaciteMoyenne(rec.opa, rec.points))
     const couleur = eff < 1 ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt) : rec.color
     // La gomme n'est jamais grainée (sa géométrie sculpte la profondeur).
     const grain = rec.erase ? 0 : (rec.brush.grain ?? 0)

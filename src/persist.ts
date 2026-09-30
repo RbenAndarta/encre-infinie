@@ -89,8 +89,27 @@ interface Lot {
  *
  * Ce build-ci ouvre SANS numéro (la base à la version qu'elle a) et refuse
  * lui-même tout ce qui dépasse `DB_VERSION_GENRES` (`BasePlusRecente`).
+ *
+ * UN TRAIT À CANAL D'OPACITÉ (moteur de brosses, D2) EXIGE AUSSI LA V2 (`exigeV2`)
+ * — décision de l'orchestrateur, doctrine R9 « refuser plutôt que perdre en
+ * silence » : un build d'avant le lirait comme un trait à opacité pleine, puis le
+ * RÉÉCRIRAIT sans son canal au premier enregistrement (mesuré par la garde D2).
+ * Refusé par la version, il ne peut plus le perdre. RÉSIDU NOMMÉ : le seul build
+ * qui accepte la v2 sans connaître le canal est `d046684` (ColorDrop T2 seul,
+ * jamais publié) — il lirait un trait à canal à opacité pleine. Une base sans
+ * trait à canal ni aplat reste en v1, à l'octet.
  */
 const DB_VERSION_GENRES = 2
+
+/**
+ * CET ENREGISTREMENT EXIGE-T-IL UNE BASE V2 ? — un objet qui n'est pas un trait
+ * (T2), ou un trait qui porte un canal d'opacité (D2). LE prédicat des trois
+ * sites qui décident (`flush`, les deux passes de `compact`) : une règle dite en
+ * un seul endroit ne peut pas être vraie d'un site et fausse d'un autre (n°105).
+ */
+function exigeV2(snap: SavedStroke): boolean {
+  return snap.forme !== undefined || snap.opa !== undefined
+}
 
 /**
  * LA BASE A ÉTÉ ÉCRITE PAR UNE VERSION PLUS RÉCENTE — elle dépasse ce que ce
@@ -164,6 +183,14 @@ export interface SavedTrait {
   deleted: boolean
   /** triplets x, y, pression (px de dessin, relatifs au premier point). */
   points: Float32Array
+  /**
+   * CANAL D'OPACITÉ d'un trait doux (moteur de brosses, D2) — une valeur par
+   * point, figée au relâché (`StrokeRec.opa`). Absent sur tout autre trait : un
+   * enregistrement d'hier se relit à l'identique. PRÉSENT, il exige une base v2
+   * (`exigeV2`) — l'enregistrement garde son `v:3`, c'est la BASE qui monte ; un
+   * canal illisible est écarté et NOMMÉ par `addStroke` (leçon n°152).
+   */
+  opa?: Float32Array
 }
 
 /**
@@ -738,7 +765,7 @@ export class Persistence {
         }
         this.db = neuve
         this.surveillerConnexion(neuve)
-        console.log(`[encre] base « ${base} » passée au format v${DB_VERSION_GENRES} (premier objet qui n’est pas un trait)`)
+        console.log(`[encre] base « ${base} » passée au format v${DB_VERSION_GENRES} (premier objet qui l’exige : un aplat, ou un trait à canal d’opacité)`)
         this.reprendreApresMontee()
       },
       (err: unknown) => {
@@ -761,9 +788,9 @@ export class Persistence {
    * repartent sur la base à sa version, les aplats restent en mémoire. */
   private refuserMontee(raison: string): void {
     this.monteeRefusee = true
-    console.warn(`[encre] la base n’a pas pu passer au format v${DB_VERSION_GENRES} (${raison}) — les aplats ne seront pas enregistrés`)
+    console.warn(`[encre] la base n’a pas pu passer au format v${DB_VERSION_GENRES} (${raison}) — les aplats et les traits doux à opacité variable ne seront pas enregistrés`)
     this.echecSignale = true
-    this.onEchec?.(`les aplats de cette session ne peuvent pas être enregistrés (${raison})`)
+    this.onEchec?.(`les aplats et les traits doux à opacité variable de cette session ne peuvent pas être enregistrés (${raison})`)
   }
 
   /**
@@ -1296,7 +1323,7 @@ export class Persistence {
     for (let i = 0; i < count; i++) {
       const snap = this.snapshot(i)
       snaps[i] = snap
-      if (snap !== null && snap.forme !== undefined) nonTrait = true
+      if (snap !== null && exigeV2(snap)) nonTrait = true
     }
     const v1 = this.db.version < DB_VERSION_GENRES
     if (nonTrait && v1 && !this.monteeRefusee) {
@@ -1330,7 +1357,7 @@ export class Persistence {
       // Base restée en v1 parce qu'elle a REFUSÉ de monter (déjà annoncé) : la
       // clef de l'aplat est VIDÉE plutôt que laissée à un ancien occupant — les
       // clefs de la base égalent les ids de session, ou n'existent pas (n°36).
-      if (snap !== null && snap.forme !== undefined && v1) store.delete(i)
+      if (snap !== null && exigeV2(snap) && v1) store.delete(i)
       else if (snap) store.put(snap)
     }
     store.delete(IDBKeyRange.lowerBound(count))
@@ -1578,15 +1605,16 @@ export class Persistence {
       grainSale: this.grainSale,
       noeuds: this.noeudsDirty,
     }
-    // UN APLAT NE PART JAMAIS VERS UNE BASE V1 (T2) : il reste en file, la montée
-    // part, et la file reprend à son retour (`monterVersion`). Le trait, lui,
-    // n'attend personne — une base qui n'a jamais vu d'aplat ne voit rien changer.
+    // UN APLAT NE PART JAMAIS VERS UNE BASE V1 (T2), NI UN TRAIT À CANAL
+    // D'OPACITÉ (D2, `exigeV2`) : il reste en file, la montée part, et la file
+    // reprend à son retour (`monterVersion`). Le trait ordinaire, lui, n'attend
+    // personne — une base qui n'a jamais vu l'un ou l'autre ne voit rien changer.
     const v1 = this.db.version < DB_VERSION_GENRES
     let retenus: number[] | null = null
     for (const id of this.dirty) {
       const snap = this.snapshot(id)
       if (snap) {
-        if (v1 && snap.forme !== undefined) {
+        if (v1 && exigeV2(snap)) {
           ;(retenus ??= []).push(id)
           continue
         }

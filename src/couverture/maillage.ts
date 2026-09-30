@@ -236,7 +236,7 @@ export class ConstructeurCouverture {
     couleur: [1, 1, 1],
   }
   private readonly traits: TraitEmpaquetable[] = [this.trait]
-  private readonly ligne: { n: number; x: Float32Array; y: Float32Array; r: Float32Array; o: null } = {
+  private readonly ligne: { n: number; x: Float32Array; y: Float32Array; r: Float32Array; o: Float32Array | null } = {
     n: 0,
     x: new Float32Array(0),
     y: new Float32Array(0),
@@ -257,6 +257,9 @@ export class ConstructeurCouverture {
     this.ligne.x = vue.x
     this.ligne.y = vue.y
     this.ligne.r = vue.r
+    // L'opacité par sous-point (D2), ou `null` = 1 partout : `decimer` la garde
+    // dans sa tolérance (1/128) et l'émet aux deux bouts de chaque élément.
+    this.ligne.o = vue.o
     this.rendu.durete = durete
     this.rendu.plafond = plafond
     decimer(l, tolerancesPour(pixel, diametre), this.elements)

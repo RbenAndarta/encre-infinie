@@ -1,5 +1,6 @@
 import { peindreGeometrie, toggleStudio } from './brushstudio'
 import { dansUnChamp } from './champs'
+import { ATTENUATION_DIAMETRES, type OpaciteTrait } from './couverture/opacite'
 // `prefs.ts` n'importe RIEN de `src/` : aucun cycle possible en venant y lire.
 import { delaiAmorcageMs, experimentalActif, onExperimental, RAFALE_PERIODE_MS } from './prefs'
 import {
@@ -321,10 +322,34 @@ interface BrushSettings {
    * nature. Rangée par brosse comme ses voisines, persistée avec elles.
    */
   durete: number
+  /**
+   * L'OPACITÉ d'une brosse à COUVERTURE (moteur de brosses, D2) — ce que
+   * Procreate range sous Apple Pencil (Pressure → Opacity), Dynamics (Speed →
+   * Opacity), Taper (Opacity) et Stroke Path (Fall Off). ZÉRO partout d'usine :
+   * un trait doux neuf est celui de D1, au bit. Les rubans les ignorent et les
+   * gardent à zéro (le setter refuse hors couverture), comme la dureté. Figés
+   * dans le trait au relâché (`src/couverture/opacite.ts`), jamais relus après.
+   */
+  /** Pression → opacité, 0 à 1 (stylet seulement). */
+  opaPression: number
+  /** Vitesse → opacité, −1 à 1 : le SIGNE choisit le bout qui s'éclaircit, comme la vitesse → taille. */
+  opaVitesse: number
+  /** Fondus d'opacité de début et de fin, en MULTIPLES de la taille, comme les fuseaux. */
+  fonduDebut: number
+  fonduFin: number
+  /** Atténuation, 0 à 1 : à 100 % le trait s'éteint après `ATTENUATION_DIAMETRES` diamètres. */
+  attenuation: number
 }
 
 /** Bornes de la DURETÉ (D1), au MODÈLE comme ses voisines. */
 const DURETE_DEF = { min: 0, max: 1, step: 0.05 }
+/** Bornes des réglages d'OPACITÉ (D2), au MODÈLE comme leurs voisines. Les
+ * fondus prennent la course des fuseaux (`TAPER_DEF`) : même unité, même sens. */
+const OPA_PRESSION_DEF = { min: 0, max: 1, step: 0.05 }
+const OPA_VITESSE_DEF = { min: -1, max: 1, step: 0.05 }
+const ATTENUATION_DEF = { min: 0, max: 1, step: 0.05 }
+/** Les cinq réglages d'opacité, par leur nom de setter (`setOpacite`). */
+export type CleOpacite = 'pression' | 'vitesse' | 'fonduDebut' | 'fonduFin' | 'attenuation'
 
 /** Bornes des réglages d'effilage — au MODÈLE, comme `OPACITE_DEF` et
  * `LISSAGE_DEF`. Les longueurs vont jusqu'à 3 fois la taille de brosse (au-delà
@@ -365,6 +390,12 @@ function defaultsEraser(): BrushSettings {
     grain: 0,
     // La gomme est une bande dure (profondeur) : pas de bord doux (gomme douce : D6).
     durete: 1,
+    // Ni opacité variable (D2) : une bande de profondeur passe ou rejette.
+    opaPression: 0,
+    opaVitesse: 0,
+    fonduDebut: 0,
+    fonduFin: 0,
+    attenuation: 0,
   }
 }
 /** Clef HISTORIQUE de l'effilage — **lue en repli, jamais réécrite** depuis B3,
@@ -689,6 +720,40 @@ export interface ToolFacet {
   actif: boolean
 }
 
+/**
+ * LA COUVERTURE qu'une brosse à couverture pose dans le trait (D1, D2). `opacite` n'y
+ * entre que si l'un des cinq réglages est tiré de zéro : au neutre l'objet est
+ * EXACTEMENT celui de D1 (`{ durete }`), donc le trait, le disque et le `.encre`
+ * aussi (leçon n°76). Les longueurs passent en px de DESSIN comme les fuseaux
+ * (multiple × taille) ; l'atténuation devient la longueur où le trait s'éteint.
+ * Appelée par `brushParams`, une fois par trait — jamais par point.
+ */
+function couvertureDe(s: BrushSettings): { durete: number; opacite?: OpaciteTrait } {
+  if (s.opaPression === 0 && s.opaVitesse === 0 && s.fonduDebut === 0 && s.fonduFin === 0 && s.attenuation === 0) {
+    return { durete: s.durete }
+  }
+  return {
+    durete: s.durete,
+    opacite: {
+      pression: s.opaPression,
+      vitesse: s.opaVitesse,
+      fonduDebut: s.fonduDebut * s.size,
+      fonduFin: s.fonduFin * s.size,
+      attenuation: s.attenuation > 0 ? (s.size * ATTENUATION_DIAMETRES) / s.attenuation : 0,
+    },
+  }
+}
+
+/** Recopie bornes, valeur et disponibilité dans une facette RÉUTILISÉE — sans
+ * allocation, comme tout `facets()` (appelé à chaque `input` d'un curseur). */
+function poserFacette(x: ToolFacet, d: { min: number; max: number; step: number }, value: number, actif: boolean): void {
+  x.min = d.min
+  x.max = d.max
+  x.step = d.step
+  x.value = value
+  x.actif = actif
+}
+
 /** Instantané complet de l'outil courant pour le Brush Studio. */
 export interface ToolFacets {
   nom: string
@@ -714,6 +779,23 @@ export interface ToolFacets {
   /** DURETÉ du bord (D1) — `actif` = la brosse courante est à COUVERTURE (un
    * ruban est net par nature : le curseur n'apparaît pas pour lui). */
   durete: ToolFacet
+  /**
+   * OPACITÉ (D2) — `actif` sur chaque facette = la brosse courante est à
+   * COUVERTURE (un ruban est à opacité unique : les curseurs n'apparaissent pas
+   * pour lui). Les fondus en MULTIPLES de la taille, et leur RÉSULTAT en px de
+   * dessin (`fonduDebutPx`…), comme les fuseaux ; `attenuationPx` = la longueur
+   * d'extinction servie au moteur (0 = aucune).
+   */
+  opacite: {
+    pression: ToolFacet
+    vitesse: ToolFacet
+    fonduDebut: ToolFacet
+    fonduFin: ToolFacet
+    attenuation: ToolFacet
+    fonduDebutPx: number
+    fonduFinPx: number
+    attenuationPx: number
+  }
   taperLie: boolean
   tip: 'round' | 'flat'
   /** La forme est-elle réglable ? (faux pour le lasso) */
@@ -746,6 +828,13 @@ function defaultsFor(kind: BrushKind): BrushSettings {
     grain: d.defGrain,
     // Un ruban est net par nature (1) ; une brosse à couverture part de SA dureté.
     durete: d.couverture?.durete ?? 1,
+    // L'opacité (D2) part du NEUTRE, brosse à couverture comprise : l'Aérographe
+    // d'usine dessine le trait de D1 au bit (cf. `BrushSettings`).
+    opaPression: 0,
+    opaVitesse: 0,
+    fonduDebut: 0,
+    fonduFin: 0,
+    attenuation: 0,
   }
 }
 
@@ -1380,8 +1469,11 @@ export class Tools {
        * donc dans le document (cf. `BrushOptions.couverture`). Étalée, jamais
        * énumérée : un ruban n'en reçoit pas la CLEF (l'objet est celui d'avant,
        * au champ près — leçon n°76, le neutre est un court-circuit).
+       *
+       * Et son OPACITÉ (D2), dans le même objet et au même régime : absente tant
+       * que les cinq réglages sont au neutre (`couvertureDe`).
        */
-      ...(d.couverture !== undefined ? { couverture: { durete: s.durete } } : {}),
+      ...(d.couverture !== undefined ? { couverture: couvertureDe(s) } : {}),
     }
     return {
       geo,
@@ -2400,6 +2492,16 @@ export class Tools {
     pointe: { min: 0, max: 1, step: 1, value: 0, actif: false },
     grain: { min: 0, max: 1, step: 0.05, value: 0, actif: false, raison: '' },
     durete: { min: 0, max: 1, step: 0.05, value: 1, actif: false },
+    opacite: {
+      pression: { min: 0, max: 1, step: 0.05, value: 0, actif: false },
+      vitesse: { min: -1, max: 1, step: 0.05, value: 0, actif: false },
+      fonduDebut: { min: 0, max: 3, step: 0.1, value: 0, actif: false },
+      fonduFin: { min: 0, max: 3, step: 0.1, value: 0, actif: false },
+      attenuation: { min: 0, max: 1, step: 0.05, value: 0, actif: false },
+      fonduDebutPx: 0,
+      fonduFinPx: 0,
+      attenuationPx: 0,
+    },
     taperLie: false,
     tip: 'round',
     tipActif: false,
@@ -2475,6 +2577,19 @@ export class Tools {
     f.durete.step = DURETE_DEF.step
     f.durete.actif = s !== null && doux
     f.durete.value = s !== null ? s.durete : 1
+    // OPACITÉ (D2) : bornes du MODÈLE, et les longueurs servies au moteur par
+    // `brushParams` — le Studio en affiche la valeur réelle, il ne la recalcule pas.
+    const fo = f.opacite
+    const edOpa = s !== null && doux
+    poserFacette(fo.pression, OPA_PRESSION_DEF, s !== null ? s.opaPression : 0, edOpa)
+    poserFacette(fo.vitesse, OPA_VITESSE_DEF, s !== null ? s.opaVitesse : 0, edOpa)
+    poserFacette(fo.fonduDebut, TAPER_DEF, s !== null ? s.fonduDebut : 0, edOpa)
+    poserFacette(fo.fonduFin, TAPER_DEF, s !== null ? s.fonduFin : 0, edOpa)
+    poserFacette(fo.attenuation, ATTENUATION_DEF, s !== null ? s.attenuation : 0, edOpa)
+    const op = p.geo.couverture?.opacite
+    fo.fonduDebutPx = op?.fonduDebut ?? 0
+    fo.fonduFinPx = op?.fonduFin ?? 0
+    fo.attenuationPx = op?.attenuation ?? 0
     f.taperLie = s !== null ? s.taperLie : false
     f.tipActif = s !== null && !doux
     f.tip = p.tip
@@ -2574,6 +2689,29 @@ export class Tools {
   }
 
   /**
+   * OPACITÉ (D2) — même couple que `setDurete`, et refusée comme elle hors d'une
+   * brosse à couverture (un ruban est à opacité unique). Valeur ramenée sur la
+   * grille de SON curseur ; figée dans le trait au relâché, jamais rejouée sur
+   * un trait posé.
+   */
+  setOpacite(cle: CleOpacite, v: number): void {
+    if (!this.isBrush()) return
+    const kind = this.tool as BrushKind
+    if (BRUSHES[kind].couverture === undefined) return
+    const x = Number(v)
+    if (!Number.isFinite(x)) return
+    const s = this.settings[kind]
+    if (cle === 'pression') s.opaPression = surGrille(x, OPA_PRESSION_DEF.min, OPA_PRESSION_DEF.max, OPA_PRESSION_DEF.step)
+    else if (cle === 'vitesse') s.opaVitesse = surGrille(x, OPA_VITESSE_DEF.min, OPA_VITESSE_DEF.max, OPA_VITESSE_DEF.step)
+    else if (cle === 'fonduDebut') s.fonduDebut = surGrille(x, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
+    else if (cle === 'fonduFin') s.fonduFin = surGrille(x, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
+    else s.attenuation = surGrille(x, ATTENUATION_DEF.min, ATTENUATION_DEF.max, ATTENUATION_DEF.step)
+    this.taperSale = true
+    this.refreshControls()
+    this.changed()
+  }
+
+  /**
    * FORME DU BOUT (4.8) — même couple que les autres réglages de brosse :
    * modèle → `refreshControls` → moteur, et marque d'écriture différée.
    *
@@ -2631,6 +2769,8 @@ export class Tools {
           taille: s.size, opacite: s.opacity, pression: s.pressure, lissage: s.streamline,
           fuseauD: s.taperStart, fuseauF: s.taperEnd, pointe: s.taperTip,
           lie: s.taperLie, plat: s.tip === 'flat', grain: s.grain, durete: s.durete,
+          opaPression: s.opaPression, opaVitesse: s.opaVitesse, fonduD: s.fonduDebut, fonduF: s.fonduFin,
+          attenuation: s.attenuation,
         }
       }
       for (const k of CLES_BROSSE) mets(k, this.settings[k])
@@ -2677,6 +2817,12 @@ export class Tools {
         s.grain = nb(r.grain, GRAIN_DEF, s.grain)
         // Absente des réglages d'avant D1 : la brosse garde son usine.
         s.durete = nb(r.durete, DURETE_DEF, s.durete)
+        // L'opacité (D2), absente d'avant la tranche : l'usine, c'est-à-dire le neutre.
+        s.opaPression = nb(r.opaPression, OPA_PRESSION_DEF, s.opaPression)
+        s.opaVitesse = nb(r.opaVitesse, OPA_VITESSE_DEF, s.opaVitesse)
+        s.fonduDebut = nb(r.fonduD, TAPER_DEF, s.fonduDebut)
+        s.fonduFin = nb(r.fonduF, TAPER_DEF, s.fonduFin)
+        s.attenuation = nb(r.attenuation, ATTENUATION_DEF, s.attenuation)
         if (typeof r.pression === 'boolean') s.pressure = r.pression
         if (typeof r.lie === 'boolean') s.taperLie = r.lie
         if (typeof r.plat === 'boolean') s.tip = r.plat ? 'flat' : 'round'
@@ -2806,6 +2952,12 @@ export class Tools {
     this.setGrain(p.base.grain)
     // DURETÉ (D1) : même couple ; sans effet hors d'une brosse à couverture.
     this.setDurete(p.base.durete)
+    // L'OPACITÉ (D2) : les cinq, par le même setter — sans effet hors couverture.
+    this.setOpacite('pression', p.base.opaPression)
+    this.setOpacite('vitesse', p.base.opaVitesse)
+    this.setOpacite('fonduDebut', p.base.fonduDebut)
+    this.setOpacite('fonduFin', p.base.fonduFin)
+    this.setOpacite('attenuation', p.base.attenuation)
     /**
      * La courbe passe par le chemin qui RECONSTRUIT les tables : poser les
      * nœuds sans lui laisserait le trait sur la LUT d'avant.
@@ -3392,6 +3544,14 @@ export class Tools {
     // brosse, cette fois (une brosse à couverture n'est pas nette d'usine), et
     // jamais un rejet (leçon n°80).
     const durete = b.durete === undefined ? USINE[cle].durete : nb(b.durete, DURETE_DEF.min, DURETE_DEF.max, DURETE_DEF.step)
+    // L'OPACITÉ (D2), même politique que la dureté : absente = l'usine (le
+    // neutre), présente mais illisible = rejet de l'emplacement entier.
+    const u = USINE[cle]
+    const opaPression = b.opaPression === undefined ? u.opaPression : nb(b.opaPression, OPA_PRESSION_DEF.min, OPA_PRESSION_DEF.max, OPA_PRESSION_DEF.step)
+    const opaVitesse = b.opaVitesse === undefined ? u.opaVitesse : nb(b.opaVitesse, OPA_VITESSE_DEF.min, OPA_VITESSE_DEF.max, OPA_VITESSE_DEF.step)
+    const fonduDebut = b.fonduDebut === undefined ? u.fonduDebut : nb(b.fonduDebut, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
+    const fonduFin = b.fonduFin === undefined ? u.fonduFin : nb(b.fonduFin, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
+    const attenuation = b.attenuation === undefined ? u.attenuation : nb(b.attenuation, ATTENUATION_DEF.min, ATTENUATION_DEF.max, ATTENUATION_DEF.step)
     if (
       size === null ||
       opacity === null ||
@@ -3400,7 +3560,12 @@ export class Tools {
       taperEnd === null ||
       taperTip === null ||
       grain === null ||
-      durete === null
+      durete === null ||
+      opaPression === null ||
+      opaVitesse === null ||
+      fonduDebut === null ||
+      fonduFin === null ||
+      attenuation === null
     )
       return null
     // La dynamique et les trois stabilisations passent par la MÊME grille que
@@ -3463,6 +3628,11 @@ export class Tools {
       tip: b.tip === 'flat' ? 'flat' : 'round',
       grain,
       durete,
+      opaPression,
+      opaVitesse,
+      fonduDebut,
+      fonduFin,
+      attenuation,
     }
     /**
      * GARDE DE COMPLÉTUDE — le dernier site de la mémoire qui ÉNUMÈRE.
@@ -3583,6 +3753,12 @@ export class Tools {
           tip: avant.base.tip === 'flat' ? 'round' : 'flat',
           grain: avant.base.grain === 0.5 ? 0.25 : 0.5,
           durete: avant.base.durete === 0.5 ? 0.25 : 0.5,
+          // L'opacité (D2) : cinq valeurs DISTINCTES, pour qu'une permutation se voie.
+          opaPression: avant.base.opaPression === 0.6 ? 0.3 : 0.6,
+          opaVitesse: avant.base.opaVitesse === -0.4 ? 0.4 : -0.4,
+          fonduDebut: avant.base.fonduDebut === 1.2 ? 0.7 : 1.2,
+          fonduFin: avant.base.fonduFin === 1.7 ? 0.9 : 1.7,
+          attenuation: avant.base.attenuation === 0.35 ? 0.15 : 0.35,
         },
         courbe: [
           [0, 0],

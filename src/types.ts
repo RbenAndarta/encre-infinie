@@ -316,6 +316,18 @@ export interface TraitRec extends ObjetCommun {
   forme?: undefined
   /** triplets x, y, pression en px « écran de dessin », relatifs au premier point. */
   points: Float32Array
+  /**
+   * CANAL D'OPACITÉ d'un trait DOUX (moteur de brosses, D2) — une opacité par
+   * point de `points`, dans [0, 1] : pression, vitesse, fondus et atténuation
+   * FIGÉS au relâché (`src/couverture/opacite.ts`). Jamais recalculé : relecture,
+   * copie, undo et transformation le portent tel quel (leçon n°59) ; immuable et
+   * partagé comme `points` (une copie de trait le partage, ne le recopie pas).
+   *
+   * ABSENT sur tout ruban, et sur un trait doux dont toutes les opacités valent
+   * 1 : le trait est alors celui de D1, au bit. `addStroke` le vérifie à la
+   * naissance (longueur, valeurs) et l'écarte en le NOMMANT (leçon n°152).
+   */
+  opa?: Float32Array
   brush: BrushOptions
 }
 

@@ -99,6 +99,7 @@
     "banc:couverture-temoin": "node bancs/banc-couverture-temoin.mjs",
     "banc:couverture-geste": "node bancs/banc-couverture-geste.mjs",
     "banc:couverture-charge": "node bancs/banc-couverture-charge.mjs",
+    "banc:couverture-opacite": "node bancs/banc-couverture-opacite.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",
     "banc:lasso-profond": "node bancs/banc-lasso-profond.mjs",

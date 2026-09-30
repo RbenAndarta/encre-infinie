@@ -75,6 +75,7 @@ import {
 } from './tessellate'
 import { ACCUMULATION_V1, ConstructeurCouverture, MaillageCouverture, PLAFOND_EVALUATIONS_VIF } from './couverture/maillage'
 import { couvertureLisible } from './couverture/modele'
+import { opaciteALaSaisie, opaciteLisible, opaciteSaisie, opacitesDeSaisie, opaciteTrait, type OpaciteTrait } from './couverture/opacite'
 import { couperFlux, refaireCoupesFlux } from './chunkfield'
 import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homographie, type Quad } from './homography'
 import { Camera } from './camera'
@@ -302,6 +303,9 @@ import {
   dynamiqueNeutre,
   dynamiquePiloteLargeur,
   dynamicsSelfTest,
+  avancerSuivi,
+  debut as debutSuivi,
+  nouveauSuivi,
 } from './dynamics'
 import {
   debutStabTrace,
@@ -1300,7 +1304,7 @@ function estDoux(s: StrokeRec): boolean {
   return s.forme === undefined && s.brush.couverture !== undefined
 }
 /** Vue sur la ligne centrale du module de tessellation (réutilisée, jamais copiée). */
-const vueLigneDoux: LigneCentraleVue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0) }
+const vueLigneDoux: LigneCentraleVue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0), o: null }
 /** Le constructeur des traits doux POSÉS : chaque construction cède son lot au mesh. */
 const constructeurPose = new ConstructeurCouverture()
 /** Le constructeur du trait doux VIF, rappelé à chaque frame de tracé. */
@@ -1348,6 +1352,36 @@ let couverturesRetirees = 0
  * découpe pas un trait doux, et on le DIT (garde D1).
  */
 const douxEpargnes = { lame: 0, ciseaux: 0, lasso: 0 }
+
+/**
+ * ═══ L'OPACITÉ DU TRAIT DOUX (moteur de brosses, D2) ═══ — état de GESTE et
+ * tampon du vif, ici avec le reste du trait doux, avant `tools.install` (leçon
+ * n°11 : `desarmerVifDoux`, qui les remet à zéro, est appelée par les sorties
+ * de geste).
+ *
+ * `opaSaisie` : les réglages dont la SAISIE a besoin (pression, vitesse),
+ * latchés au posé par `armerVifDoux` depuis `liveBrush`, remis à `null` par
+ * `desarmerVifDoux` sur CHAQUE sortie du trait (leçon n°49). `null` : `ingerer`
+ * rend le point d'avant la tranche, au bit. `opaStylet` : la pression mord-elle
+ * (stylet) ? Latché avec. `suiviOpacite` : la vitesse du geste pour l'opacité —
+ * un suivi PROPRE (leçon n°55 : celui de la vitesse → taille n'avance que
+ * lorsqu'elle est armée), ouvert au posé, fermé par `desarmerVifDoux`.
+ */
+let opaSaisie: OpaciteTrait | null = null
+let opaStylet = false
+const suiviOpacite = nouveauSuivi()
+/**
+ * Le canal d'opacité de la DERNIÈRE frame du vif (`majVifDoux`) : tampon
+ * réutilisé, grandi ×2 — rien n'est alloué par frame en régime établi.
+ * `vifDouxOpaN` = son nombre de points utiles, −1 = la frame n'a porté aucun
+ * canal. Relu UNE fois au relâché (`opaciteVifEgale`).
+ */
+let vifDouxOpa = new Float32Array(0)
+let vifDouxOpaN = -1
+/** Compteur de SONDE (`__encre.vifDoux`) : canaux d'opacité écartés (naissance, ou rendu d'un canal désaccordé). */
+let opacitesEcartees = 0
+/** Le désaccord d'un canal au RENDU n'est dit qu'une fois par session (il se relirait à chaque montage). */
+let opaciteDesaccordDite = false
 
 /**
  * Une brosse relue dont la `couverture` est illisible (`couvertureLisible`) —
@@ -1717,6 +1751,26 @@ function poserMeshDeTrait(s: TraitRec, geo: StrokeGeometry): void {
 }
 
 /**
+ * Le canal d'opacité d'un trait doux (D2), s'il compte un flottant par point ;
+ * sinon `null` — le trait se rend à opacité pleine — et c'est NOMMÉ. `addStroke`
+ * a déjà vérifié le canal à la naissance : un désaccord ici voudrait dire qu'une
+ * réécriture de géométrie a changé le NOMBRE de points sans lui (Simplifier
+ * épargne ces traits pour cette raison ; transformations et undo gardent le
+ * compte). Lu à chaque montage : l'avis est dit une fois par session.
+ */
+function opaciteDe(s: TraitRec): Float32Array | null {
+  const o = s.opa
+  if (o === undefined) return null
+  if (o.length * 3 === s.points.length) return o
+  opacitesEcartees++
+  if (!opaciteDesaccordDite) {
+    opaciteDesaccordDite = true
+    console.warn(`[encre] trait #${s.id} : canal d'opacité de ${o.length} valeurs pour ${s.points.length / 3} points — ignoré, trait rendu à opacité pleine`)
+  }
+  return null
+}
+
+/**
  * ═══ LA PORTE DU MESH D'UN TRAIT DOUX (D1) ═══ — la branche couverture de
  * `poserMeshDeTrait`, et le SEUL site qui en pose un sur un trait.
  *
@@ -1761,7 +1815,8 @@ function poserCouverture(s: TraitRec, geo: StrokeGeometry | null): void {
     const nd = s.nd ?? 0
     const zoomVue = camera.poserVue(nd) ? camera.vueZoom : camera.zoom
     const pixel = s.drawZoom / (zoomVue * app.renderer.resolution)
-    ligneCentraleDans(s.points, opts, false, vueLigneDoux)
+    // Le canal FIGÉ du trait (D2), tel quel : rien n'est recalculé au montage.
+    ligneCentraleDans(s.points, opts, false, vueLigneDoux, opaciteDe(s))
     // La fenêtre de loupe est dans le repère du TRAIT ; les éléments dans le
     // repère DÉCALÉ par l'ancre (cf. `tessellateStroke`, la même conversion).
     const fen = opts.fenetre
@@ -7804,7 +7859,15 @@ function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: numbe
     cumulPression += brut
     nbPtsPression++
   }
-  return [lx, ly, canalLargeur(brut, px, py, tMs, tiltDeg)]
+  const largeur = canalLargeur(brut, px, py, tMs, tiltDeg)
+  // OPACITÉ D'UN TRAIT DOUX (D2) : la part que l'ÉVÉNEMENT seul connaît —
+  // pression courbée du stylet, vitesse de la main mesurée sur la position
+  // stabilisée comme la largeur — rangée en 4ᵉ canal (le contrat des points :
+  // on ne lit que p[0..2]). `opaSaisie` nul (tout trait qui ne la demande pas) :
+  // une comparaison, et le triplet d'avant la tranche, au bit.
+  if (opaSaisie === null) return [lx, ly, largeur]
+  const vitesse = opaSaisie.vitesse !== 0 ? avancerSuivi(suiviOpacite, px, py, tMs) : -1
+  return [lx, ly, largeur, opaciteSaisie(opaStylet ? shapePressure(brut) : null, vitesse, opaSaisie)]
 }
 
 /**
@@ -8485,6 +8548,13 @@ function armerVifDoux(): void {
   vifDouxN = 0
   vifDouxBrosse = null
   vifDouxAverti = false
+  vifDouxOpaN = -1
+  // OPACITÉ (D2) : la saisie range l'opacité locale au point si la brosse le
+  // demande (pression ou vitesse) ; la pression ne mord qu'au stylet. Le suivi
+  // de vitesse s'ouvre au posé, avec les autres (`debutTrace`).
+  const op = vifDouxActif ? liveBrush.couverture!.opacite : undefined
+  opaSaisie = op !== undefined && opaciteALaSaisie(op) ? op : null
+  opaStylet = liveType === 'pen'
   if (!vifDouxActif) return
   maillageVifVivant().visible = false
 }
@@ -8559,7 +8629,21 @@ function majVifDoux(): void {
       vifDouxPts[i] = q
     }
   }
-  ligneCentraleDans(vifDouxPts, liveBrush, true, vueLigneDoux)
+  /**
+   * L'OPACITÉ DE CETTE FRAME (D2) : la saisie (4ᵉ canal de `livePoints`, points
+   * prédits compris — ils reprennent celle du dernier point réel) × fondus et
+   * atténuation, par la fonction même du relâché (`opaciteTrait`, règle du vif :
+   * le fondu de début ne grandit pas avec le trait), sur les MÊMES points f32
+   * que le posé rangera. Tampon réutilisé ; absent, la ligne de D1 au bit.
+   */
+  let opa: Float32Array | null = null
+  const oc = liveBrush.couverture!.opacite
+  if (oc !== undefined) {
+    if (vifDouxOpa.length < n) vifDouxOpa = new Float32Array(Math.max(n, 2 * vifDouxOpa.length))
+    opacitesDeSaisie(livePoints, n, vifDouxOpa)
+    if (opaciteTrait(vifDouxPts, n, vifDouxOpa, oc, true, vifDouxOpa)) opa = vifDouxOpa
+  }
+  ligneCentraleDans(vifDouxPts, liveBrush, true, vueLigneDoux, opa)
   // Un px CSS par unité locale au relâché (`drawZoom` = le zoom de la vue) :
   // un pixel d'appareil vaut donc 1 / résolution.
   const k = constructeurVif.construire(vueLigneDoux, 1 / app.renderer.resolution, liveBrush.size, liveBrush.couverture!.durete, liveAlpha, null)
@@ -8586,6 +8670,21 @@ function majVifDoux(): void {
   vifDouxN = n
   vifDouxBrosse = liveBrush
   vifDouxAlpha = liveAlpha
+  vifDouxOpaN = opa === null ? -1 : n
+}
+
+/**
+ * Le canal d'opacité de la dernière frame du vif est-il celui du trait posé
+ * (D2) ? Au bit, point par point — `vifDouxEgalPose` juge les points, ceci le
+ * canal : le relâché peut l'avoir changé (fondus ramenés à la longueur du trait,
+ * cf. `opaciteTrait`), et céder le mesh du vif afficherait alors l'ancien. Hors
+ * chemin chaud : une fois, au relâché.
+ */
+function opaciteVifEgale(opa: Float32Array | undefined): boolean {
+  if (opa === undefined) return vifDouxOpaN === -1
+  if (vifDouxOpaN !== opa.length) return false
+  for (let i = 0; i < opa.length; i++) if (vifDouxOpa[i] !== opa[i]) return false
+  return true
 }
 
 /**
@@ -8615,6 +8714,11 @@ function desarmerVifDoux(): void {
   vifDouxActif = false
   vifDouxN = 0
   vifDouxBrosse = null
+  // OPACITÉ (D2) : la saisie cesse de ranger, le suivi de vitesse se ferme, et
+  // la frame du vif ne peut plus se comparer à un trait posé.
+  opaSaisie = null
+  suiviOpacite.v = -1
+  vifDouxOpaN = -1
   // `destroyed` ici aussi : un calque supprimé en plein geste a pu l'emporter.
   if (maillageVif !== null && !maillageVif.destroyed) {
     maillageVif.visible = false
@@ -18729,8 +18833,19 @@ function traitsASimplifier(): TraitRec[] {
   const out: TraitRec[] = []
   // Un APLAT (T2) n'est pas simplifié : un polygone n'a ni rayon baké ni ligne
   // centrale à décimer (T0 § 3) — il reste tel quel dans la sélection.
-  for (const s of selected) if (!s.deleted && s.forme === undefined) out.push(s)
+  // Un trait doux à opacité variable (D2) est ÉPARGNÉ : son canal `opa` compte
+  // un flottant PAR POINT, et retirer des points le désaccorderait (le trait
+  // perdrait son opacité). Le rééchantillonner avec eux est la tranche qui
+  // découpera les traits doux ; d'ici là, épargné et DIT (`doucesEpargnees`).
+  for (const s of selected) if (!s.deleted && s.forme === undefined && s.opa === undefined) out.push(s)
   return out
+}
+
+/** Traits doux à opacité variable de la sélection, que Simplifier épargne (D2). */
+function doucesEpargnees(): number {
+  let n = 0
+  for (const s of selected) if (!s.deleted && s.forme === undefined && s.opa !== undefined) n++
+  return n
 }
 
 interface BilanSimplification {
@@ -18876,10 +18991,18 @@ function simplifierSelection(): void {
   // comme pour un retournement (`flipSelection`).
   materializeSelection()
   const cibles = traitsASimplifier()
+  // D2 : les traits doux à opacité variable sont épargnés, et c'est DIT.
+  const epargnes = doucesEpargnees()
+  const noteEpargnes = epargnes === 0 ? '' : ` — ${epargnes} trait(s) doux à opacité variable épargné(s)`
   if (cibles.length === 0) {
     sealPendingSplitOp()
-    // « Vide » serait faux si la sélection ne porte que des aplats (T2).
-    toast(selected.size > 0 ? 'Rien à simplifier — la sélection ne contient aucun trait' : 'Rien à simplifier — la sélection est vide')
+    // « Vide » serait faux si la sélection ne porte que des aplats (T2) ou que
+    // des traits doux à opacité variable, épargnés (D2).
+    toast(
+      epargnes > 0
+        ? `Rien à simplifier${noteEpargnes} (leur opacité est portée point par point)`
+        : selected.size > 0 ? 'Rien à simplifier — la sélection ne contient aucun trait' : 'Rien à simplifier — la sélection est vide',
+    )
     return
   }
   const ids: number[] = []
@@ -18922,7 +19045,7 @@ function simplifierSelection(): void {
   }
   if (ids.length === 0) {
     sealPendingSplitOp()
-    toast('Rien à retirer à cette tolérance')
+    toast(`Rien à retirer à cette tolérance${noteEpargnes}`)
     return
   }
   for (let i = 0; i < ids.length; i++) setStrokeGeometry(strokes[ids[i]!]!, after[i]!)
@@ -18935,7 +19058,7 @@ function simplifierSelection(): void {
   const pct = Math.round((1 - ptsApres / ptsAvant) * 1000) / 10
   toast(
     `${ids.length} trait(s) simplifié(s) : −${String(pct).replace('.', ',')} % de points, ` +
-      `déviation max ${deviation.toFixed(2).replace('.', ',')} px`,
+      `déviation max ${deviation.toFixed(2).replace('.', ',')} px${noteEpargnes}`,
   )
   /**
    * APPLIQUER REFERME LE RÉGLAGE (E42) — un panneau qui reste ouvert sur un
@@ -20475,6 +20598,9 @@ surface.addEventListener('pointerdown', (e) => {
   debutTrace(e.clientX, e.clientY, e.timeStamp)
   debutStabTrace(e.clientX, e.clientY, e.timeStamp)
   debutPrediction(e.clientX, e.clientY, e.timeStamp)
+  // La vitesse → opacité d'un trait doux (D2) a son suivi à elle, ouvert ici
+  // pour la même raison ; une comparaison quand la brosse ne la demande pas.
+  if (opaSaisie !== null) debutSuivi(suiviOpacite, e.clientX, e.clientY, e.timeStamp)
   // TOUS les réglages d'entrée s'appliquent ICI, à l'INGESTION (4.4, 4.5, 4.6,
   // 4.13) : ce qui est rangé dans le trait est déjà la grandeur définitive, donc
   // un trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
@@ -21277,6 +21403,14 @@ function addStroke(
    * un document rechargé doit retrouver l'ordre exact qu'il avait, pas un
    * ordre re-dérivé de ses nouveaux ids. Partout ailleurs : compteur. */
   orderOverride?: number,
+  /**
+   * CANAL D'OPACITÉ d'un trait doux (D2) — figé, jamais recalculé ici : le
+   * relâché le produit, la relecture et les copies le TRANSMETTENT. Vérifié à
+   * la naissance, la seule (même règle que `couverture`) : un canal illisible
+   * (`opaciteLisible`), ou posé sur un trait qui n'est pas doux, est ÉCARTÉ et
+   * NOMMÉ — le trait naît à opacité pleine (leçon n°152).
+   */
+  opa?: Float32Array,
 ): TraitRec {
   // LA BUTÉE SUIT L'ENCRE, en une comparaison : un trait posé plus profond
   // ouvre le zoom d'autant (cf. `maxDrawZoomDoc`). C'est le seul endroit où le
@@ -21287,6 +21421,11 @@ function addStroke(
   // TRAIT DOUX (D1) : la `couverture` se vérifie À LA NAISSANCE, la seule —
   // disque, façade et `.encre` (qui l'a déjà dit dans son rapport) passent ici.
   if (brush.couverture !== undefined && !couvertureLisible(brush.couverture)) brush = sansCouverture(brush)
+  if (opa !== undefined && !(brush.couverture !== undefined && opaciteLisible(opa, points.length / 3))) {
+    opacitesEcartees++
+    console.warn(`[encre] trait #${strokes.length} : canal d'opacité illisible (${opa.length} valeurs pour ${points.length / 3} points${brush.couverture === undefined ? ', trait non doux' : ''}) — écarté, trait à opacité pleine`)
+    opa = undefined
+  }
   const dzRacine = drawZoomRacine(drawZoom, nd)
   if (dzRacine > maxDrawZoomDoc) {
     maxDrawZoomDoc = dzRacine
@@ -21338,6 +21477,9 @@ function addStroke(
     thicknessLocked: locked,
     tessAtZoom: drawZoom,
     points,
+    // Le canal d'opacité (D2), seulement s'il existe : un trait sans canal —
+    // tout ruban, tout trait doux au neutre — a exactement la forme d'avant.
+    ...(opa !== undefined ? { opa } : {}),
     brush,
     color,
     // Jamais teinté À LA NAISSANCE, morceaux de découpe compris : c'est
@@ -21476,9 +21618,10 @@ function addAplat(
 function copierObjet(s: StrokeRec, layerId: number, alphaLocked = s.alphaLocked): StrokeRec {
   switch (s.forme) {
     case undefined:
+      // Le canal d'opacité d'un trait doux (D2) suit ses points, PARTAGÉ comme eux.
       return addStroke(
         s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked,
-        s.alpha, layerId, s.nd ?? 0, s.erase, alphaLocked,
+        s.alpha, layerId, s.nd ?? 0, s.erase, alphaLocked, undefined, s.opa,
       )
     case 'aplat':
       return addAplat(
@@ -21552,6 +21695,10 @@ function emettreRepliques(rec: TraitRec, pts: Float32Array): StrokeRec[] {
       rec.nd ?? 0, // réplique de guide : le nœud du trait répliqué
       rec.erase,
       rec.alphaLocked,
+      undefined,
+      // Le canal d'opacité (D2) : les points de la réplique sont ceux du trait,
+      // un pour un, par une isométrie — même canal, partagé.
+      rec.opa,
     )
     rep.epoch = epoch
     mountStroke(rep)
@@ -21931,13 +22078,30 @@ function endStroke(): void {
       console.warn(`[encre] gomme : bande CONSERVÉE (${plan.refus}) — elle mordra ce qui passera dessous`)
     }
     /**
+     * LE CANAL D'OPACITÉ D'UN TRAIT DOUX (D2) — calculé ICI, une fois, et FIGÉ :
+     * la saisie de chaque point (4ᵉ canal) × fondus et atténuation à la règle du
+     * relâché, sur les points qu'on range. Après cette ligne, plus rien ne le
+     * recalcule (relecture, copie, undo, transformation le portent tel quel —
+     * leçon n°59). Une allocation par trait posé, hors du chemin par point ;
+     * aucune pour un trait qui ne le demande pas, ni quand toutes les opacités
+     * valent 1 (neutre = pas de canal).
+     */
+    let opa: Float32Array | undefined
+    const oc = liveIsErase ? undefined : liveBrush.couverture?.opacite
+    if (oc !== undefined) {
+      const o = new Float32Array(livePoints.length)
+      opacitesDeSaisie(livePoints, livePoints.length, o)
+      if (opaciteTrait(pts, livePoints.length, o, oc, false, o)) opa = o
+    }
+    /**
      * TRAIT DOUX (D1) : le vif CÈDE son mesh au posé s'il a construit exactement
-     * ce trait (`vifDouxEgalPose`) — `poserCouverture` le reprend pendant
+     * ce trait (`vifDouxEgalPose`, et depuis D2 le même canal d'opacité,
+     * `opaciteVifEgale`) — `poserCouverture` le reprend pendant
      * `enrolerTrait`, sans rien recalculer. Sinon (Ruler Snap au relâché,
      * prédiction restée dans la dernière frame…), le posé se construit, comme
      * tout trait monté.
      */
-    if (vifDouxEgalPose(pts)) transfertDoux = { points: pts, maillage: maillageVif! }
+    if (vifDouxEgalPose(pts) && opaciteVifEgale(opa)) transfertDoux = { points: pts, maillage: maillageVif! }
     const rec = addStroke(
       pts,
       wx,
@@ -21955,6 +22119,8 @@ function endStroke(): void {
       ndNe,
       liveIsErase,
       liveLocked,
+      undefined,
+      opa,
     )
     if (liveLocked) stack.notifyLockedContent()
     // la gomme pixel exige le depth buffer, donc un render target par calque
@@ -22003,6 +22169,11 @@ function endStroke(): void {
           },
     )
     persist.markDirty(rec.id)
+    // UN TRAIT À CANAL D'OPACITÉ (D2) EXIGE UNE BASE V2, comme un aplat
+    // (`exigeV2`, persist.ts) : la montée part DÈS la pose, pas au flush
+    // débouncé — un onglet fermé dans les 800 ms ne perd pas le trait. Sort sur
+    // une comparaison si la base est déjà en v2 ; hors de la tâche (`setTimeout`).
+    if (rec.opa !== undefined) persist.preparerGenres()
     stack.touch(rec.layerId)
     // USAGE ENGAGÉ de la couleur (vague 5 T5) : ici, et pas au choix de la
     // couleur. Un trait ABANDONNÉ passe par `cancelStroke`, qui ne vient jamais
@@ -22771,6 +22942,10 @@ const persist = new Persistence((id): SavedStroke | null => {
     alpha: s.alpha,
     deleted: s.deleted,
     points: s.points,
+    // Le canal d'opacité d'un trait doux (D2) — la CLEF n'est écrite que s'il
+    // existe : l'enregistrement de tout autre trait garde exactement ses clefs
+    // d'avant (et un trait, canal ou non, ne fait pas monter la base en v2).
+    ...(s.opa !== undefined ? { opa: s.opa } : {}),
   }
 },
 /**
@@ -23148,10 +23323,12 @@ function appliquerBase(
     // portait l'ordre jusqu'ici. Surtout pas le nouvel id : il vient
     // d'être compacté, et un document découpé y perdrait son empilement.
     // Un APLAT (T2) renaît par son jumeau, peinture RECONSTRUITE (son genre est
-    // prouvé connu juste au-dessus, jamais recopié tel quel).
+    // prouvé connu juste au-dessus, jamais recopié tel quel). Un trait, avec son
+    // canal d'opacité (D2) relu tel quel — `addStroke` le vérifie, rien ne le
+    // recalcule.
     const rec: StrokeRec = r.forme === 'aplat'
       ? addAplat(r.anneaux, r.debuts, { genre: 'unie' }, r.ox, r.oy, r.drawZoom, r.color, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
-      : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id)
+      : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa)
     // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
     // enregistrement écrit par une version future, tronqué ou trafiqué ne
     // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
@@ -25945,6 +26122,7 @@ function documentPourEncre(): EncreSource {
           alpha: s.alpha,
           locked: s.thicknessLocked,
           points: s.points,
+          opa: s.opa, // le canal d'opacité d'un trait doux (D2), écrit à la suite des points
         }),
   }
 }
@@ -26126,6 +26304,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
     // Les garder retiendrait tout le fichier en mémoire pour la session. Les
     // anneaux d'un APLAT (T2) aussi, par son jumeau ; ses débuts sont déjà une
     // copie (`lireAplat`), sa peinture est RECONSTRUITE (genre prouvé connu).
+    // Le canal d'opacité d'un trait doux (D2) est une VUE lui aussi : copié de même.
     const rec: StrokeRec = t.forme === 'aplat'
       ? addAplat(
           t.anneaux.slice(), t.debutsAnneaux, { genre: 'unie' }, t.ox, t.oy, t.drawZoom, t.color,
@@ -26133,7 +26312,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
         )
       : addStroke(
           t.points.slice(), t.ox, t.oy, t.drawZoom, t.brush, t.color, t.locked,
-          t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order,
+          t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order, t.opa?.slice(),
         )
     if (t.groupId !== undefined) {
       rec.groupId = t.groupId
@@ -31355,6 +31534,10 @@ app.ticker.add(
     transferts: transfertsDoux,
     couverturesRetirees,
     epargnes: { ...douxEpargnes },
+    // D2 : la dernière frame du vif porte-t-elle un canal d'opacité (points), et
+    // combien de canaux ont été écartés (naissance, ou désaccord au rendu).
+    opaVif: vifDouxOpaN,
+    opacitesEcartees,
   }),
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et

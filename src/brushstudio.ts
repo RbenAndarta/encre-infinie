@@ -147,7 +147,7 @@ import {
   type Portee,
 } from './pressure'
 import { lisserPas, nouvelEtatLissage, tauLissage, tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
-import type { Tools } from './tools'
+import type { ToolFacet, Tools } from './tools'
 
 export interface StudioHooks {
   /** Profil de trait de l'outil COURANT, construit par le MÊME `makeBrush` que
@@ -455,17 +455,36 @@ function lecture(host: HTMLElement, libelle: string): HTMLElement {
   return val
 }
 
-function intro(host: HTMLElement, texte: string): void {
+/** Rend le paragraphe : une note qui ne vaut que pour une famille de brosses (D2)
+ * se montre ou se cache au refresh de sa section. */
+function intro(host: HTMLElement, texte: string): HTMLParagraphElement {
   const p = document.createElement('p')
   p.className = 'studio-intro'
   p.textContent = texte
   host.appendChild(p)
+  return p
 }
 
-function titre(host: HTMLElement, texte: string): void {
+/**
+ * Recopie une facette d'OPACITÉ (D2) dans son curseur, et montre ou cache sa
+ * ligne : un curseur qui n'agit pas sur la brosse courante (un ruban est à
+ * opacité unique) ne s'affiche pas — il n'est pas grisé, il n'existe pas pour
+ * elle, comme la dureté (D1). `lib` écrit la valeur affichée.
+ */
+function refleterOpacite(c: { input: HTMLInputElement; valeur: HTMLSpanElement }, f: ToolFacet, lib: string): void {
+  c.input.parentElement!.style.display = f.actif ? '' : 'none'
+  c.input.min = String(f.min)
+  c.input.max = String(f.max)
+  c.input.step = String(f.step)
+  c.input.value = String(f.value)
+  c.valeur.textContent = lib
+}
+
+function titre(host: HTMLElement, texte: string): HTMLHeadingElement {
   const h = document.createElement('h3')
   h.textContent = texte
   host.appendChild(h)
+  return h
 }
 
 // ═══════════════ le bloc d'essai ═══════════════
@@ -1185,6 +1204,11 @@ function construireSections(): void {
     row.appendChild(lab)
     const b = bouton(row, 'Pression → épaisseur', 'Activer/désactiver la réponse à la pression', () => t().togglePressure())
     host.appendChild(row)
+    // ——— PRESSION → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
+    const cOpaP = curseur(host, 'Pression → opacité', "0 % : aucun effet. 100 % : l'opacité suit la pression — main légère, trait léger.", (v) =>
+      t().setOpacite('pression', v),
+    )
+    const noteOpaP = intro(host, "Trait DOUX : la pression règle aussi son OPACITÉ, point par point — un glacis qui se charge sous l'appui —, à travers la courbe ci-dessous. Au STYLET seulement : une souris ou un doigt ne donnent pas de pression. L'opacité est FIGÉE dans le trait quand tu le poses.")
 
     // ——— Pressure Graph (tranche 4.4) ———
     titre(host, 'Courbe de pression')
@@ -1275,6 +1299,9 @@ function construireSections(): void {
       const f = t().facets()
       b.classList.toggle('actif', f.pressure.value)
       b.disabled = !f.pressure.actif
+      const fp = f.opacite.pression
+      refleterOpacite(cOpaP, fp, `${Math.round(fp.value * 100)} %`)
+      noteOpaP.style.display = fp.actif ? '' : 'none'
       rafraichirCourbe()
       const a = tiltAmount()
       const s = tiltSeuil()
@@ -1405,9 +1432,31 @@ function construireSections(): void {
     const pointe = curseur(host, 'Pointe', "Épaisseur restante au bout du fuseau (0 = pointe fine)", (v) => t().setTaper('pointe', v))
     const enPx = lecture(host, 'Longueurs obtenues')
     intro(host, "Ces réglages sont FIGÉS DANS LE TRAIT au moment où tu le poses : les changer ne retouche jamais un trait déjà là, même quand le zoom le fait recalculer. Ils ne mordent que sur les traits SUIVANTS.")
-    intro(host, "OPACITÉ d'effilage (le fondu de transparence aux bouts, chez Procreate) : pas possible chez nous, pour la même raison que la vitesse → opacité de la tranche précédente — notre trait est un ruban à opacité unique, pas une file de tampons.")
+    const refusOpa = intro(host, "OPACITÉ d'effilage (le fondu de transparence aux bouts, chez Procreate) : pas possible sur cette brosse — un ruban est à opacité unique, pas une file de tampons. Les brosses à trait DOUX l'ont (l'Aérographe, sous la préférence « Expérimental »).")
+    // ——— EFFILAGE D'OPACITÉ ET ATTÉNUATION (moteur de brosses, D2) — trait doux seulement ———
+    const titreOpa = titre(host, "Effilage d'opacité")
+    const noteOpa = intro(host, "Trait DOUX : ses bouts peuvent s'ÉVANOUIR — l'opacité monte de zéro à pleine sur le fondu de début et redescend sur le fondu de fin, sans toucher aux fuseaux de taille. En multiples de la taille de brosse. Un trait plus court que ses fondus garde sa touche : ils se proportionnent à ce qui existe. L'ATTÉNUATION (« Fall Off ») éteint le trait peu à peu le long du tracé.")
+    const cFD = curseur(host, 'Fondu de début', "Longueur du fondu d'opacité du début, en multiples de la taille de brosse", (v) => t().setOpacite('fonduDebut', v))
+    const cFF = curseur(host, 'Fondu de fin', "Longueur du fondu d'opacité de la fin, en multiples de la taille de brosse", (v) => t().setOpacite('fonduFin', v))
+    const cAtt = curseur(host, 'Atténuation', "0 % : aucune. Plus haut, le trait s'éteint plus tôt le long du tracé — à 100 %, après dix fois la taille de brosse.", (v) =>
+      t().setOpacite('attenuation', v),
+    )
+    const lecOpa = lecture(host, 'Fondus obtenus')
     return () => {
       const f = t().facets()
+      const fo = f.opacite
+      const doux = fo.fonduDebut.actif
+      refusOpa.style.display = doux ? 'none' : ''
+      titreOpa.style.display = doux ? '' : 'none'
+      noteOpa.style.display = doux ? '' : 'none'
+      refleterOpacite(cFD, fo.fonduDebut, '×' + vir(fo.fonduDebut.value))
+      refleterOpacite(cFF, fo.fonduFin, '×' + vir(fo.fonduFin.value))
+      refleterOpacite(cAtt, fo.attenuation, `${Math.round(fo.attenuation.value * 100)} %`)
+      lecOpa.parentElement!.style.display = doux ? '' : 'none'
+      // Le RÉSULTAT en px de dessin, tel que servi au moteur (`brushParams`).
+      lecOpa.textContent =
+        `${libTaille(fo.fonduDebutPx)} → ${libTaille(fo.fonduFinPx)}` +
+        (fo.attenuationPx > 0 ? ` · éteint après ${libTaille(Math.round(fo.attenuationPx))}` : '')
       const m = f.taperMul
       for (const [c, v] of [[deb, m.debut], [fin, m.fin]] as Array<[{ input: HTMLInputElement; valeur: HTMLSpanElement }, number]>) {
         c.input.min = String(m.min)
@@ -1485,8 +1534,15 @@ function construireSections(): void {
     c.input.step = String(DYN_DEF.step)
     const sens = lecture(host, 'Effet')
     intro(host, "La vitesse est mesurée à l'ÉCRAN et lissée sur quelques dizaines de millisecondes : le zoom ne change donc rien à la brosse, et un tremblement de la main non plus. Au posé, la pointe est à l'arrêt — un trait démarre du côté « lent » de ton réglage.")
-    intro(host, "VITESSE → OPACITÉ : pas encore. Notre moteur rend un trait comme UN ruban à opacité unique, pas comme une file de tampons : faire varier l'opacité le long du ruban rouvrirait les coutures de recouvrement que les leçons 40-42 ont fermées. C'est un chantier à part, pas un curseur.")
+    // ——— VITESSE → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
+    const cOpaV = curseur(host, 'Vitesse → opacité', "Négatif : les gestes lents s'éclaircissent. Positif : les gestes rapides. 0 : uniforme.", (v) =>
+      t().setOpacite('vitesse', v),
+    )
+    const refusOpaV = intro(host, "VITESSE → OPACITÉ : pas sur cette brosse. Un ruban est rendu à opacité unique : faire varier l'opacité le long du ruban rouvrirait les coutures de recouvrement que les leçons 40-42 ont fermées. Les brosses à trait DOUX l'ont, par leur couverture analytique (l'Aérographe, sous la préférence « Expérimental »).")
     return () => {
+      const fv = t().facets().opacite.vitesse
+      refleterOpacite(cOpaV, fv, `${fv.value > 0 ? '+' : ''}${Math.round(fv.value * 100)} %`)
+      refusOpaV.style.display = fv.actif ? 'none' : ''
       const a = amplitude()
       const ed = dynamiqueEditable()
       c.input.value = String(a)

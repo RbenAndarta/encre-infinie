@@ -96,7 +96,13 @@ export const ENCRE_MAGIE = 'ENCREDOC'
  * aplats, les images (`calque-image/spec.md` § 5.5) et les dégradés. Elle n'est
  * écrite QUE si le document en porte : un document de traits sort en v1,
  * identique à l'octet, et un lecteur v1 refuse déjà un fichier v2 (« version
- * plus récente ») au lieu d'y lire des aplats comme des traits. */
+ * plus récente ») au lieu d'y lire des aplats comme des traits.
+ *
+ * Un trait à CANAL D'OPACITÉ (moteur de brosses, D2, `opaOff`) la demande aussi —
+ * doctrine R9, « refuser plutôt que perdre en silence » : un lecteur v1 l'ouvrait
+ * `ok` et sans avertissement, à opacité pleine, et son ré-export PERDAIT le canal
+ * (mesuré par la garde D2). RÉSIDU NOMMÉ : le seul lecteur qui accepte la v2 sans
+ * connaître le canal est `d046684` (ColorDrop T2 seul, jamais publié). */
 export const ENCRE_VERSION = 2
 /** La version d'un fichier sans aucun objet non-trait — celle d'avant T2. */
 const ENCRE_VERSION_TRAITS = 1
@@ -138,6 +144,17 @@ export interface EncreTraitMeta {
   /** Position des points dans la région binaire : octets, puis nb de flottants. */
   off: number
   n: number
+  /**
+   * CANAL D'OPACITÉ d'un trait doux (moteur de brosses, D2) : position, en
+   * octets depuis le début de la région binaire, de ses `n / 3` flottants (un
+   * par point), écrits juste après les points du trait. Absent sur tout autre
+   * trait — un document sans trait doux à opacité variable a donc un manifeste
+   * et une région identiques à l'octet près à ceux d'avant. PRÉSENT, il fait
+   * écrire le fichier en v2 (cf. `ENCRE_VERSION`) : un lecteur d'avant les genres
+   * le REFUSE au lieu de l'ouvrir à opacité pleine ; l'empreinte de la région
+   * couvre ces octets comme les autres.
+   */
+  opaOff?: number
 }
 
 /**
@@ -308,14 +325,16 @@ export interface EncreSource extends Partial<Record<CleMetaApi, unknown>> {
      `chargerKit` et `chargerSelections` valident à la relecture. */
 }
 
-/** Un objet à écrire : les points d'un trait, ou les anneaux d'un aplat, donnés tels quels. */
+/** Un objet à écrire : les points d'un trait, ou les anneaux d'un aplat, donnés tels quels.
+ * `opa` (D2) : le canal d'opacité d'un trait doux, un flottant par point — écrit à la suite de ses points. */
 export type EncreSourceObjet =
-  | (Omit<EncreTraitMeta, 'off' | 'n' | 'id'> & { points: Float32Array })
+  | (Omit<EncreTraitMeta, 'off' | 'n' | 'id' | 'opaOff'> & { points: Float32Array; opa?: Float32Array })
   | (Omit<EncreAplatMeta, 'off' | 'n' | 'id' | 'debuts'> & { anneaux: Float32Array; debuts: Uint32Array })
 
-/** Un objet relu : ses métadonnées validées + sa géométrie reliée (en VUE sur le tampon). */
+/** Un objet relu : ses métadonnées validées + sa géométrie reliée (en VUE sur le tampon).
+ * `opa` (D2) : le canal d'opacité d'un trait doux, en vue lui aussi (longueur vérifiée à la lecture, valeurs par `addStroke`). */
 export type EncreDocObjet =
-  | (EncreTraitMeta & { points: Float32Array })
+  | (EncreTraitMeta & { points: Float32Array; opa?: Float32Array })
   | (EncreAplatMeta & { anneaux: Float32Array; debutsAnneaux: Uint32Array })
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -412,6 +431,22 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     taille += flottants.length * 4
     const o = new Uint8Array(flottants.buffer, flottants.byteOffset, flottants.length * 4)
     for (let k = 0; k < o.length; k++) h = Math.imul(h ^ o[k]!, 16777619)
+    // Le canal d'opacité d'un trait doux (D2) suit ses points, dans le MÊME ordre
+    // ici et à l'assemblage — l'empreinte est celle de la région telle qu'écrite.
+    // Un canal qui ne compte pas un flottant par point n'est pas écrit (le moteur
+    // n'en produit pas ; c'est la forme que la relecture exige). ÉCRIT, il fait
+    // passer le fichier en v2, comme un aplat (cf. `ENCRE_VERSION`).
+    const meta = metas[i]!
+    if (s.forme === undefined && meta.forme === undefined) {
+      const opa = s.opa
+      if (opa !== undefined && opa.length * 3 === s.points.length) {
+        version = ENCRE_VERSION
+        meta.opaOff = taille
+        taille += opa.length * 4
+        const q = new Uint8Array(opa.buffer, opa.byteOffset, opa.length * 4)
+        for (let k = 0; k < q.length; k++) h = Math.imul(h ^ q[k]!, 16777619)
+      }
+    }
   }
   /**
    * LES MÉTAS DE LA FAÇADE, DÉRIVÉES DE LA TABLE (constat I4) — la règle est
@@ -489,6 +524,11 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
   for (let i = 0; i < src.strokes.length; i++) {
     const p = geometrieSource(src.strokes[i]!)
     buf.set(new Uint8Array(p.buffer, p.byteOffset, p.length * 4), base + metas[i]!.off)
+    const m = metas[i]!
+    const s = src.strokes[i]!
+    if (m.forme === undefined && m.opaOff !== undefined && s.forme === undefined && s.opa !== undefined) {
+      buf.set(new Uint8Array(s.opa.buffer, s.opa.byteOffset, s.opa.length * 4), base + m.opaOff)
+    }
   }
   return gzip(buf)
 }
@@ -507,7 +547,7 @@ function geometrieSource(s: EncreSourceObjet): Float32Array {
 }
 
 function stripPoints(
-  s: Omit<EncreTraitMeta, 'off' | 'n' | 'id'> & { points: Float32Array },
+  s: Omit<EncreTraitMeta, 'off' | 'n' | 'id' | 'opaOff'> & { points: Float32Array; opa?: Float32Array },
 ): Omit<EncreTraitMeta, 'off' | 'n' | 'id'> {
   const { order, layerId, groupId, nd, erase, alock, objLock, ox, oy, drawZoom, brush, color, alpha, locked } = s
   const m: Omit<EncreTraitMeta, 'off' | 'n' | 'id'> = {
@@ -716,6 +756,19 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       const { couverture: _retiree, ...reste } = br
       brosse = reste
     }
+    // CANAL D'OPACITÉ (D2) : un flottant par point, en VUE comme les points.
+    // Mal placé ou mal aligné → écarté et NOMMÉ, le trait passe à opacité pleine
+    // (jamais une exception, jamais une opacité décalée d'un point) ; ses
+    // VALEURS se vérifient à la naissance du trait (`addStroke`, un seul prédicat).
+    let opa: Float32Array | undefined
+    if (r.opaOff !== undefined) {
+      const oo = entier(r.opaOff, -1)
+      if (oo < 0 || oo % 4 !== 0 || base + oo + (n / 3) * 4 > buf.length) {
+        noter(`trait #${i} : canal d'opacité hors du fichier ou mal aligné (opaOff=${String(r.opaOff)}) — canal ignoré, trait lu à opacité pleine`)
+      } else {
+        opa = new Float32Array(buf.buffer, buf.byteOffset + base + oo, n / 3)
+      }
+    }
     strokes.push({
       id: strokes.length,
       order: nombre(r.order, strokes.length),
@@ -755,6 +808,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       n,
       // VUE sur le tampon, pas une copie : c'est l'alignement à 4 qui le permet.
       points: new Float32Array(buf.buffer, buf.byteOffset + base + off, n),
+      ...(opa !== undefined ? { opaOff: entier(r.opaOff, 0), opa } : {}),
     })
   }
 
@@ -967,7 +1021,8 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
 function metaSeule(s: EncreDocObjet): EncreStrokeMeta {
   switch (s.forme) {
     case undefined: {
-      const { points: _p, ...meta } = s
+      // Le canal d'opacité (D2) est une géométrie comme les points : hors du manifeste rendu.
+      const { points: _p, opa: _o, ...meta } = s
       return meta
     }
     case 'aplat': {
