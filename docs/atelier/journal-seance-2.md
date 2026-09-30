@@ -55,3 +55,30 @@
 - **En cours à 02:10** : A28 (3e jet option b, filet de gomme demandé par la garde : un tap fini ne doit pas être avalé en
   entier par la gomme ; « Simplifier » ne doit plus l'effacer), A31 (cuisson des tuiles en une passe), D0′ (spike GPU du
   trait doux), bout gomme de la Wacom (P0).
+
+## Point 2 — 30/09, 02:10 → 05:20 : sept tranches gardées et poussées, et le moteur de brosses change de forme
+
+- **Le spike du trait doux (D0′) est ROUGE sur le temps, vert sur l'exactitude** : 0,004/255 contre l'oracle, mais
+  38 ms par écran à profondeur 6 sur l'Air M2 (seuil 8 ms), dominé par les lectures de texture. Arbitrage (§ 6 ter de
+  `docs/moteur-brosses/spec.md`, 9cd89a6) : **D devient un CUISEUR** — le trait vif se rend par D à chaque frame, les
+  traits doux posés se cuisent dans des TUILES DE CALQUE (composite ordonné sous masque binaire, append incrémental,
+  résolution adaptative). Le zoom infini est gardé, le modèle aussi ; prix nommé pour le ressenti de Reda : une
+  couture possible des rubans sous le masque entre deux paliers, une mise au point de 100-250 ms. Spike archivé sur
+  la branche `spike-d0-couverture`.
+- **Livré, gardé, poussé** :
+  - A31 (297623f) — la cuisson d'une tuile en UNE passe : une peinture dense s'affiche en 0,8 s au dézoom (10 à 37 s
+    avant, parfois jamais), pic des lots 1 Mo (232 Mo) ;
+  - bout gomme du stylet Wacom (fd521eb) — retourner le stylet gomme, sans voler la navigation ni le texte ; au
+    passage, une gomme « tous les calques » interrompue n'effaçait qu'un calque ;
+  - A9 (2e947cd) — l'aimant d'une sélection en zoom profond ;
+  - A32 (4108383) — une gomme en vue lointaine ne perce plus les calques du dessous (le « trou BOJA » de la séance 1) ;
+  - A28 (e96610d) — un tap laisse une touche, et ni la gomme, ni le lasso, ni la lame, ni les Ciseaux ne l'avalent.
+- **Méthode** : chaque tranche passe par une garde qui MESURE (transcriptions en Node, sondes au navigateur) ; elle a
+  bloqué 9 fois cette nuit sur des défauts réels (Espace + bout gomme qui gommait, cas miroir de la fusion,
+  visibilité, cible masquée d'un brouillon, filet trop large…). Le scratchpad est PARTAGÉ entre agents : une collision
+  de builds à 03:32 → chaque agent a son sous-dossier et vérifie le hash du bundle servi.
+- **Constats nouveaux** : A39 (bulbe de départ tranché), A40 (une bande de gomme migre à la fusion), A41 (aperçu de la
+  gomme « tous les calques »), A42 (lasso inerte à ×10²⁰), A43 (saut de zoom hors bande), A44 (la tuile ment sur
+  l'écrêtage, l'Alpha Lock, l'opacité, les effets), A46 (messages de la lame sur un tap d'un point).
+- **En cours à 05:20** : fusion vers le bas (passe 4 chez la garde : règle symétrique opacité / mode / visibilité,
+  refus nommés, brouillons de l'IA), B13+B16 (transformations en zoom profond), A44 (écrêtage et Alpha Lock en tuiles).

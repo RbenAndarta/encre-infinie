@@ -46,8 +46,10 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 ## P0 — Les bugs ressentis (séance 2, en cours)
 
-- [ ] A28 — un tap ne laisse rien (3e jet : échantillon de plateau réservé au trait FINI, ruban vif ≡ HEAD ;
-      critère local d'encre fantôme au banc)
+- [x] A28 — un tap laisse une touche (e96610d : échantillon de plateau dans le profil brut, ruban vif ≡ HEAD, filets
+      de la gomme / du lasso / de la lame, Ciseaux ; 4 jets refusés par la garde avant le RAS)
+- [ ] A39 — la lame et le lasso tranchent le BULBE de départ des traits effilés (préexistant, même cause que A38) ;
+      A46 — messages de la lame sur un tap d'un point (dette de message, résultat juste)
 - [x] A30 — perte du contexte WebGL : CAUSE = une texture par couleur (limite IOSurface 16 384 de macOS) ; cure
       « une couleur n'est plus une texture » (32b94b2 : 0 perte en 240 s de peinture dense, 17 textures max)
 - [x] A31 — charge : cuisson d'une tuile en UNE passe (297623f : couleur et grain par sommet, tri (calque, order), un
