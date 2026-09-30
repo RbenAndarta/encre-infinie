@@ -104,6 +104,7 @@
     "banc:fusion-bas": "node bancs/banc-fusion-bas.mjs",
     "banc:remplissage-noyau": "node bancs/banc-remplissage-noyau.mjs",
     "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
+    "banc:u11": "node bancs/banc-u11.mjs",
     "mcp": "node serveur/mcp.js",
     "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },

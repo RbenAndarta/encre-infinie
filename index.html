@@ -2789,6 +2789,71 @@
         background: var(--bord);
         margin: 0 2px;
       }
+      /* L'ANTI-VOL (U11, étude 4 § 2.1). Deux classes, un seul écrivain
+         (`syncBarreGeste`, aux transitions) :
+         - `geste` : un geste commencé sur la toile est en cours — la barre
+           s'efface et ne prend plus rien (ni la pointe, ni une paume, ni un
+           second doigt). `pointer-events` s'hérite : aucun bouton n'y échappe.
+         - `repliee` : la sélection ou la pointe passe SOUS la barre — elle cède
+           sa place à la pastille. `!important` parce que `syncSelectionBar`
+           écrit `display` EN LIGNE (sa visibilité à lui) : les deux états se
+           composent sans qu'aucun n'écrase l'autre.
+         LE FONDU ATTEND 100 ms : un simple tap sur la toile n'assombrit pas la
+         barre, seul un geste qui dure le fait. Le retour part tout de suite (la
+         transition de la règle de base). `pointer-events` ne se fond pas : la
+         barre cesse de prendre les pointeurs dès la frame du posé. */
+      #selection-bar,
+      #sel-pastille {
+        transition: opacity 120ms;
+      }
+      #selection-bar.geste {
+        opacity: 0.35;
+        pointer-events: none;
+        transition: opacity 120ms 100ms;
+      }
+      #selection-bar.repliee {
+        display: none !important;
+      }
+      /* LA PASTILLE « S ▴ » : la barre repliée, 44 × 44 au bord bas. Sa VISIBILITÉ
+         est DÉRIVÉE de celle de la barre par le combinateur `+` (elle doit rester
+         son frère immédiat dans le DOM) : aucun second écrivain, donc elle ne peut
+         pas survivre à sa barre ni la contredire. Sa PLACE : au centre (celle de
+         la barre) par défaut ; `placerPastille` écrit son abscisse (`left`, le
+         `translateX(-50%)` d'ici en fait celle du CENTRE) pour ne jamais poser
+         la pastille sur une poignée de la boîte qui a fait replier la barre, et
+         jamais à moins de 110 px d'un bord (au-delà de `#pastille-rot`). Sa
+         largeur est REFLÉTÉE par `PASTILLE_DEMI_PX` dans main.ts. */
+      #sel-pastille {
+        position: fixed;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        background: var(--charbon);
+        backdrop-filter: var(--flou);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        box-shadow: 0 8px 28px var(--ombre-35);
+        font-size: 0.75rem;
+        font-weight: 600;
+        z-index: 22;
+        user-select: none;
+      }
+      #sel-pastille:hover {
+        background: var(--surface-haute);
+      }
+      #selection-bar.repliee + #sel-pastille {
+        display: flex;
+      }
+      #selection-bar.geste + #sel-pastille {
+        opacity: 0.35;
+        pointer-events: none;
+        transition: opacity 120ms 100ms;
+      }
 
         /* Aide-mémoire des raccourcis (touche ?) — un seul panneau centré,
          colonnes automatiques : rien à mesurer, rien à placer en JS. */
@@ -4192,6 +4257,16 @@
         #toast {
           transition: none;
         }
+        /* L'anti-vol (U11) perd son fondu, pas son délai : un tap n'assombrit
+           toujours pas la barre, un geste qui dure la fait passer d'un coup. */
+        #selection-bar,
+        #sel-pastille {
+          transition: none;
+        }
+        #selection-bar.geste,
+        #selection-bar.geste + #sel-pastille {
+          transition: opacity 0s 100ms;
+        }
       }
 
       /**
@@ -4231,7 +4306,8 @@
        *     mode plein écran est celui où l'on dessine. (Le bandeau de
        *     raccourcis que cette liste excluait n'existe plus : la T9 l'a
        *     retiré, et son information a une adresse — hub Actions, onglet
-       *     Aide.)
+       *     Aide.) `#sel-pastille` (U11) est la barre de sélection REPLIÉE :
+       *     la masquer ferait disparaître la barre sans indicateur ni sortie.
        *
        * Conséquence de méthode : l'ordre des `Échap` redevient évident. Le
        * premier ferme un ajustement qu'on VOIT, le second sort du plein écran.
@@ -4242,7 +4318,7 @@
        * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
        * doublement : il doit battre les `display` des panneaux ouverts.
        */
-      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #qs-indic, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #sel-pastille, #pastille-rot, #xform-angle, #qs-indic, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
         display: none !important;
       }
       /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
@@ -5742,6 +5818,17 @@
         <div id="sel-zones"></div>
       </div>
     </div>
+    <!-- LA BARRE REPLIÉE (U11) : quand la sélection ou la pointe d'un geste est
+         dans la bande basse, la barre cède sa place à cette pastille ; un clic
+         la rouvre. FRÈRE IMMÉDIAT de `#selection-bar`, et c'est une contrainte :
+         la feuille la montre par `#selection-bar.repliee + #sel-pastille`. -->
+    <button
+      id="sel-pastille"
+      title="Barre de sélection repliée : la sélection ou le geste est dessous — cliquer pour la rouvrir"
+      aria-label="Rouvrir la barre de sélection"
+    >
+      S ▴
+    </button>
     <!-- Aide-mémoire (touche ?) : DOM pur, écrit en dur — aucun coût tant
          qu'il est fermé. Ouverture/fermeture : src/aide.ts. -->
     <div id="aide" role="dialog" aria-modal="true" aria-label="Aide-mémoire des raccourcis">

@@ -457,6 +457,7 @@ export const PARCOURS = {
         return { seed, e }
       }
       const armer = async () => {
+        await pilote.deplierBarreSelection(page) // U11 : une barre repliée n'a pas de bouton à cliquer
         await page.click('#btn-sel-bool-add')
         await page.waitForTimeout(100)
         return bool(page)

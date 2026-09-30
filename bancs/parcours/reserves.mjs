@@ -300,7 +300,10 @@ async function passeBiais(ctx, poly, { saisie = SAISIE, decalage = DECALAGE, fen
   return { avant, apres, attente, extra, transverse: attente[0]?.transverse ?? null }
 }
 
-async function tourner90(page) {
+/** Le champ d'angle vit dans la barre de sélection : repliée en pastille (U11 —
+ * la pièce tournée finit sous la barre), elle se déplie d'abord par le pilote. */
+async function tourner90(page, pilote) {
+  await pilote.deplierBarreSelection(page)
   await page.click('#sel-angle')
   await page.evaluate(() => { document.getElementById('sel-angle').value = '' })
   await page.keyboard.type('90')
@@ -356,6 +359,7 @@ export const PARCOURS = {
       j.cas('TRANSLUCIDE · le verrou est respecté AUSSI (aucune bande erase posée, toast nommant le verrou)', '0 candidat, 0 erase, trait vivant', `candidats ${b2.candidats} · refus ${b2.refus} · erase ${JSON.stringify(d3.gommes)} · vivant ${d3.vivants.includes(tr.id)} · toast « ${t2.texte.slice(0, 60)} »`, b2.candidats === 0 && d3.gommes.length === 0 && d3.vivants.includes(tr.id) && /verrouill/.test(t2.texte))
       // contre-poids : sans verrou, la même gomme pose bien une bande sur le translucide
       await ctx.pilote.choisirOutil(page, 'selection')
+      await ctx.pilote.deplierBarreSelection(page) // U11
       await page.click('#btn-sel-deverrouiller')
       await harnais.frame(page, 4)
       await gomme(ctx, 'pixel')
@@ -523,6 +527,7 @@ export const PARCOURS = {
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
       await tracer(ctx, { y: 400 })
       await outilSelectionLasso(ctx)
+      await ctx.pilote.deplierBarreSelection(page) // U11
       await page.click('#btn-sel-bool-add')
       await harnais.frame(page, 3)
       const b0 = await page.evaluate(() => window.__encre.bool())
@@ -571,6 +576,7 @@ export const PARCOURS = {
       // ⏎ referme le chemin du lasso : ouvert, le mémo ne serait pas repris au posé suivant (cf. banc-t3 cas 6)
       await page.keyboard.press('Enter')
       await harnais.frame(page, 2)
+      await ctx.pilote.deplierBarreSelection(page) // U11
       await page.click('#btn-sel-bool-add')
       await harnais.frame(page, 3)
       const b0 = await page.evaluate(() => window.__encre.bool())
@@ -672,7 +678,7 @@ export const PARCOURS = {
       const { j } = ctx
       const suite = async (page) => {
         const avant = await aireEncre(page, FEN_ROTATION)
-        await tourner90(page)
+        await tourner90(page, ctx.pilote)
         const apres = await aireEncre(page, FEN_ROTATION)
         return { avant, apres }
       }

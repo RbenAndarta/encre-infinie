@@ -173,6 +173,8 @@ export async function choisirOutil(page, nom) {
  * serait un état affirmé sans preuve (leçon n°48).
  */
 export async function choisirModeSelection(page, mode) {
+  // Repliée en pastille (U11), la barre cache ses onglets : on la déplie d'abord.
+  await deplierBarreSelection(page)
   if (!(await visible(page, '#sel-modes'))) {
     throw new Error('les onglets de mode sont cachés : choisis d’abord l’outil de sélection')
   }
@@ -184,6 +186,31 @@ export async function choisirModeSelection(page, mode) {
 }
 
 /* ───────────────────── barre de sélection ───────────────────── */
+
+/**
+ * DÉPLIE LA BARRE DE SÉLECTION SI ELLE EST REPLIÉE EN PASTILLE (U11) — par le
+ * VRAI contrôle, un clic sur `#sel-pastille`, comme une main le ferait.
+ *
+ * Depuis U11, une sélection (ou une pointe) SOUS la barre la replie en pastille
+ * « S ▴ » : ses boutons sont alors `display: none`, et un `page.click` attendrait
+ * 30 s un bouton qui n'est pas là (E40 et R11 l'ont fait). C'est LE helper
+ * unique que tout accès à la barre appelle d'abord — `cliquerBarreSelection` le
+ * fait lui-même ; un parcours qui clique un bouton de la barre à la main
+ * l'appelle avant. Barre dépliée (ou app d'avant U11, sans pastille) : rien.
+ *
+ * Il REFUSE plutôt que de laisser croire : une barre encore repliée après le
+ * clic est une erreur nommée (leçon n°48 — un état affirmé sans preuve).
+ * Rend `true` si un dépliage a eu lieu.
+ */
+export async function deplierBarreSelection(page) {
+  const repliee = () =>
+    page.evaluate(() => document.getElementById('selection-bar')?.classList.contains('repliee') === true)
+  if (!(await repliee())) return false
+  await page.click('#sel-pastille')
+  await frame(page, 2)
+  if (await repliee()) throw new Error('la barre de sélection reste repliée après un clic sur sa pastille')
+  return true
+}
 
 /**
  * ATTEINT UN BOUTON DE LA BARRE DE SÉLECTION, OÙ QU'IL VIVE (constat n°31).
@@ -205,8 +232,10 @@ export async function choisirModeSelection(page, mode) {
  * la première branche suffit et rien n'est ouvert.
  *
  * Rend « direct », « transform » ou « plus » — par où il a fallu passer.
+ * Une barre REPLIÉE en pastille (U11) est d'abord dépliée par sa pastille.
  */
 export async function cliquerBarreSelection(page, id) {
+  await deplierBarreSelection(page)
   const vis = () =>
     page.evaluate((k) => {
       const el = document.getElementById(k)

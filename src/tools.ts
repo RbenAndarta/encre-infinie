@@ -789,6 +789,12 @@ export interface ShellHooks {
    * `select` appelle `clearSelection`, qui annulerait sous la main le geste en
    * cours. L'appelant est seul juge du message (il en affiche un). */
   canSwitchTool(): boolean
+  /** Un geste de canvas est-il en cours ? Lu EN SILENCE par les onglets de mode
+   * de la barre de sélection (U11) : pendant un geste, un posé sur la barre
+   * vient d'une AUTRE main (paume, second doigt) — la barre est alors
+   * `pointer-events: none`, ce crochet ferme la frame qui précède et le rejeu
+   * clavier. Même verrou, même silence que les autres boutons de la barre. */
+  gesteEnCours(): boolean
   /** Bascule le VERROU D'ÉPAISSEUR (tranche 12). L'état vit dans main.ts — il
    * est lu au posé de chaque trait — et il a trois entrées (touche `k`, ce
    * bouton, QuickMenu) : ce crochet ne fait que le DEMANDER, le reflet revient
@@ -1514,7 +1520,10 @@ export class Tools {
         continue
       }
       this.selModeButtons.set(m.id, b)
-      press(b, () => this.setSelMode(m.id))
+      press(b, () => {
+        if (shell.gesteEnCours()) return
+        this.setSelMode(m.id)
+      })
     }
     press(document.getElementById('btn-calques')!, () => togglePopover('calques'))
     press(document.getElementById('btn-couleur')!, () => togglePopover('palette'))

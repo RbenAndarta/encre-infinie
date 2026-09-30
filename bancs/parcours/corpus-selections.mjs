@@ -19,7 +19,7 @@
  */
 
 import { frame, geste, relacher, segment } from '../harnais.mjs'
-import { choisirModeSelection, choisirOutil, cliquerBarreSelection, contour, etat, obstacle, reglerTaille } from '../pilote.mjs'
+import { choisirModeSelection, choisirOutil, cliquerBarreSelection, contour, deplierBarreSelection, etat, obstacle, reglerTaille } from '../pilote.mjs'
 
 export const ONGLET = 'corpus-selections'
 
@@ -1549,6 +1549,7 @@ export const PARCOURS = {
       await selectionPolygonale(page, cdp, TOUT)
       const t1 = await selIds(page)
       j.cas('C : témoin — 5 pris par un polygone fermé', '5', String(t1.length), t1.length === 5)
+      await deplierBarreSelection(page) // U11 : une barre repliée n'a pas de bouton à cliquer
       await page.click('#btn-sel-bool-remove')
       await frame(page, 3)
       await lasso(page, cdp, DEUX)
@@ -1614,6 +1615,7 @@ export const PARCOURS = {
       // compose, dès lors qu'il ne PROLONGE pas ce chemin (`!lassoReprise`).
       const chA = await page.evaluate(() => window.__encre.state().cheminOuvert)
       j.cas('le lasso à main levée laisse son chemin OUVERT (contrat E07/E12)', 'un chemin ouvert', JSON.stringify(chA), chA !== null)
+      await deplierBarreSelection(page) // U11 : une barre repliée n'a pas de bouton à cliquer
       const vis = await page.evaluate(() => {
         const b = document.getElementById('btn-sel-bool-inter')
         const r = b === null ? null : b.getBoundingClientRect()
@@ -1667,6 +1669,7 @@ export const PARCOURS = {
       await selectionPolygonale(page, cdp, CA)
       const t1 = await selIds(page)
       j.cas('témoin : A pris par un polygone fermé', '4', String(t1.length), t1.length === 4)
+      await deplierBarreSelection(page) // U11
       await page.click('#btn-sel-bool-inter')
       await frame(page, 3)
       await lasso(page, cdp, CB)
@@ -1696,11 +1699,13 @@ export const PARCOURS = {
       const s1 = await accordSelection(page, j, 'sélection de 3')
       j.cas('prémisse : 3 pris sur 10', '3', String(s1.length), s1.length === 3)
       const tousVus = (await traits(page, false)).map((t) => t.id).sort((a, b) => a - b)
+      await deplierBarreSelection(page) // U11 : une barre repliée n'a pas de bouton à cliquer
       await page.click('#btn-sel-inverser')
       await frame(page, 4)
       const s2 = await accordSelection(page, j, 'après Inverser')
       const attendu = tousVus.filter((i) => !s1.includes(i))
       const a = j.cas('Inverser rend le complément EXACT', `${attendu.length} traits`, `${s2.length} : ${JSON.stringify(s2)}`, JSON.stringify(attendu) === JSON.stringify(s2))
+      await deplierBarreSelection(page) // U11
       await page.click('#btn-sel-inverser')
       await frame(page, 4)
       const s3 = await accordSelection(page, j, 'après re-Inverser')
@@ -2440,20 +2445,14 @@ export const PARCOURS = {
       const leurre = await poser(page, cdp, { taille: 8, pts: barre(950, 620, 30) })
       await choisirOutil(page, 'selection')
       await tap(page, cdp, 950, 620)
-      const vis = await page.evaluate(() => {
-        const b2 = document.getElementById('btn-sel-deverrouiller')
-        const r = b2 === null ? null : b2.getBoundingClientRect()
-        return r !== null && r.width > 0 && r.height > 0
-      })
-      if (!vis) {
-        j.nonJoue('Tout déverrouiller', '#btn-sel-deverrouiller n’est pas visible même sous une sélection vivante')
-      } else {
-        await page.evaluate(() => {
-          document
-            .getElementById('btn-sel-deverrouiller')
-            ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true }))
-        })
+      // Le leurre tombe SOUS la barre (son nœud jaune pend dans la bande) : depuis
+      // U11 elle se replie en pastille, et le bouton s'atteint comme une main le
+      // ferait — par la pastille, que `cliquerBarreSelection` déplie d'abord.
+      try {
+        await cliquerBarreSelection(page, 'btn-sel-deverrouiller')
         await frame(page, 4)
+      } catch (e) {
+        j.nonJoue('Tout déverrouiller', `#btn-sel-deverrouiller injoignable sous une sélection vivante : ${e.message}`)
       }
       await page.keyboard.press('Escape')
       await frame(page, 3)

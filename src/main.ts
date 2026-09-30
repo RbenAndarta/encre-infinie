@@ -6252,6 +6252,80 @@ let angleChampVu: string | null = null
 let marqueCadreVu: boolean | null = null
 let selVerrouilles = -1
 let selBarShown = false
+/**
+ * L'ANTI-VOL DE LA BARRE (U11, étude 4 § 2.1) — `syncBarreGeste` en est le
+ * seul écrivain, une fois par frame, et le DOM ne bouge qu'aux transitions.
+ *
+ * `barreGesteVu` et `barreRepliee` sont les MÉMOS de ce qui est écrit : les
+ * classes `geste` (opacité 0,35, `pointer-events: none`) et `repliee` (la barre
+ * cède sa place à la pastille « S ▴ », que la feuille dérive de cette classe).
+ * `barreRouverte` : la main a rouvert la barre par la pastille — retombe dès que
+ * la bande basse se libère. `barreBandeGeste` : la pointe du geste EN COURS est
+ * passée dans la bande — tenu jusqu'au relâché, sans quoi la barre clignoterait
+ * à chaque fois que la pointe en ressort.
+ *
+ * DÉCLARÉS ICI, au-dessus de `tools.install` : `syncSelectionBar` les remet à
+ * zéro quand la barre disparaît, et elle s'exécute dès l'installation par le
+ * couloir `install → clearSelection` (leçon n°11).
+ */
+let barreGesteVu = false
+let barreRepliee = false
+let barreRouverte = false
+let barreBandeGeste = false
+/** La boîte était SOUS la barre à la frame d'avant — le seuil recule alors de
+ * `BANDE_HYST_PX` (hystérésis : un pan lent à la lisière ne fait pas battre la
+ * barre et la pastille). Remis à faux avec la sélection et avec la barre. */
+let boiteSousBarreVu = false
+/** L'abscisse ÉCRITE du centre de la pastille (px CSS, `style.left`) — mémo, le
+ * DOM ne bouge qu'au changement. `NaN` : rien d'écrit, la feuille la centre. */
+let pastilleXVu = NaN
+/** Brouillon de `placerPastille` (meilleure place candidate et sa note) — en
+ * tête de module pour ne rien allouer à chaque frame. */
+let placeX = 0
+let placeNote = -1
+/** La pointe du geste en cours, à l'ÉCRAN (px CSS, ceux de `clientX/Y`) : deux
+ * nombres écrits au posé et par `pointermove`, rien d'autre. */
+let pointeurGesteX = -1
+let pointeurGesteY = -1
+/** L'emprise de la boîte de sélection À L'ÉCRAN (px CSS), posée par
+ * `drawSelectionBox` dans le même tick que sa lecture — `boiteEcranVue` faux :
+ * pas de boîte (sélection à cheval, nœud hors de la chaîne). */
+let boiteEcranVue = false
+let boiteEcrX0 = 0
+let boiteEcrX1 = 0
+let boiteEcrY1 = 0
+/**
+ * L'EMPRISE DE LA BARRE DÉPLIÉE, en px CSS de la fenêtre : sa hauteur depuis le
+ * bas (`barreEmprise` — une à quatre rangées selon la largeur, 154 px mesurés à
+ * 1 280 px, sélection vivante) et ses bords gauche et droit. La barre ne se
+ * replie que pour ce qu'elle COUVRE : une sélection dans la bande mais à côté
+ * d'elle la laisse entière. Remesurée par le ticker quand `syncSelectionBar`
+ * est passée (`barreEmpriseSale`) ou que la fenêtre a changé de largeur —
+ * jamais par frame, et avant de décider, pour que la barre ne couvre pas la
+ * boîte le temps d'une frame.
+ */
+let barreEmprise = 0
+let barreGauche = 0
+let barreDroite = 0
+let barreEmpriseSale = true
+let barreEmpriseW = 0
+/** La bande basse de la spec, en px CSS depuis le bas de la fenêtre. */
+const BANDE_BASSE_PX = 120
+/** Hystérésis au bord de l'emprise (px CSS), cf. `boiteSousBarreVu`. */
+const BANDE_HYST_PX = 10
+/** La pastille : demi-largeur (44 px — DOIT suivre `#sel-pastille` dans la
+ * feuille) et distance minimale de son bord à celui de la fenêtre : au-delà de
+ * `#pastille-rot` (~84 px de large dans son coin bas, à droite ou à gauche
+ * selon la main). */
+const PASTILLE_DEMI_PX = 22
+const PASTILLE_BORD_PX = 110
+/** Les deux menus de la barre posés HORS d'elle (le troisième, `#sel-plus`, est
+ * dedans) : ouverts, ils disent que la barre sert — le repli attend. */
+const selReglagesEl = document.getElementById('sel-reglages')
+const selSimplifyEl = document.getElementById('sel-simplify')
+/** La pastille « S ▴ » (U11) : sa VISIBILITÉ est dérivée de la barre par la
+ * feuille ; son ABSCISSE (`style.left`) est écrite par `placerPastille`. */
+const selPastille = document.getElementById('sel-pastille') as HTMLButtonElement
 let selActionsShown = true
 /** Mémo du régime « zones seules » (ruling B) — comme les autres reflets de
  * cette barre, écrit une fois par transition et pas à chaque appel. */
@@ -6455,6 +6529,9 @@ function syncSelectionBar(): void {
   if (want !== selBarShown) {
     selBarShown = want
     selBar.style.display = want ? 'flex' : 'none'
+    // U11 : une barre qui s'en va emporte son anti-vol — elle reviendra entière,
+    // et la pastille (dérivée de `repliee`) ne survit pas à sa barre.
+    if (!want) quitterAntiVol()
   }
   if (voirActions !== selActionsShown) {
     selActionsShown = voirActions
@@ -6492,6 +6569,9 @@ function syncSelectionBar(): void {
     selDeverrouiller.style.display = nv > 0 ? '' : 'none'
     selDeverrouiller.textContent = `Tout déverrouiller (${nv})`
   }
+  // U11 : le contenu de la barre a pu changer de rangées — le ticker la
+  // remesure avant sa prochaine décision (une lecture, pas une par frame).
+  barreEmpriseSale = true
 }
 
 /**
@@ -6501,6 +6581,281 @@ function syncSelectionBar(): void {
  * abonnement peut vivre au-dessus d'elle sans réveiller la leçon n°11.
  */
 onBarreSelection(() => syncSelectionBar())
+
+/**
+ * L'ANTI-VOL DE LA BARRE (U11, étude 4 § 2.1) — appelée par le ticker à chaque
+ * frame, juste après `drawSelectionBox`, qui vient d'y poser l'emprise de la
+ * boîte. Deux règles, et le DOM n'est écrit qu'à leurs transitions :
+ *
+ *  1. Pendant un geste commencé sur la toile (les six drapeaux de
+ *     `gestureActive`, moins le trait vif de la façade, qui n'a pas de main), la
+ *     barre s'efface : opacité 0,35 et `pointer-events: none`. La capture de
+ *     pointeur protégeait la pointe elle-même, pas les AUTRES pointeurs — mesuré
+ *     sur HEAD (banc:u11) : une paume posée sur « Annuler Échap » annulait le
+ *     trait en cours, un doigt sur « Rectangle » changeait le mode sous le glissé.
+ *  2. Si la boîte de la sélection, ou la pointe d'un geste, passe SOUS la barre,
+ *     la barre se REPLIE en pastille « S ▴ », posée hors des poignées de la
+ *     boîte (`placerPastille`). Un clic la rouvre ; elle revient d'elle-même
+ *     quand la place se libère (Échap, la sélection déplacée, le geste fini).
+ *     La pastille est l'indicateur, le clic et la place libre sont ses sorties
+ *     (règle UX de Reda).
+ *
+ * « Sous la barre » : dans la bande basse — celle de la spec (120 px) ou la
+ * hauteur RÉELLE de la barre si elle est plus haute (la lisière entre les deux,
+ * 34 px à 1 280 px de large, laissait la barre masquer la sélection) — ET dans
+ * son emprise HORIZONTALE, à un rayon de poignée près. Une sélection posée dans
+ * un coin bas, à côté de la barre, la laisse entière : la replier là coûtait un
+ * tap de plus pour chaque action sans rien révéler (la moitié des positions de
+ * la bande à 1 280 px, mesuré par la garde).
+ *
+ * Coût : une lecture de booléen quand la barre n'est pas là (le dessin
+ * ordinaire), une vingtaine de comparaisons sinon. Aucune allocation.
+ */
+function syncBarreGeste(): void {
+  if (!selBarShown) return
+  if (!barreRepliee && (barreEmpriseSale || camera.viewW !== barreEmpriseW)) mesurerBarre()
+  const geste = gestureActive() && vifRuban === null
+  if (geste !== barreGesteVu) {
+    barreGesteVu = geste
+    selBar.classList.toggle('geste', geste)
+  }
+  const boite = boiteSousBarre()
+  if (!geste) barreBandeGeste = false
+  else if (boite || pointeurSousBarre()) barreBandeGeste = true
+  const cause = barreBandeGeste || boite
+  if (!cause) barreRouverte = false
+  const replier = cause && !barreRouverte
+  let vientDePlier = false
+  if (replier !== barreRepliee) {
+    if (replier) {
+      // Un champ de la barre a le focus, ou l'un de ses menus est ouvert : on ne
+      // retire pas la barre sous une saisie en cours — le repli attend.
+      if (barreOccupee()) return
+      poserRepli(true)
+      vientDePlier = true
+    } else {
+      poserRepli(false)
+      // La barre revient, et son contenu a pu changer pendant qu'elle était
+      // repliée (une sélection née du geste : deux rangées de plus). On la mesure
+      // MAINTENANT — une lecture de layout, à cette transition seulement — et on
+      // la replie aussitôt si elle couvre la boîte : avant la peinture, donc sans
+      // clignoter.
+      mesurerBarre()
+      if (boiteSousBarre()) {
+        poserRepli(true)
+        vientDePlier = true
+      }
+    }
+  }
+  // La place de la pastille : posée au repli, puis suivie à chaque frame HORS
+  // geste (écrite au changement seulement). Pendant un geste elle est effacée et
+  // intouchable : elle ne sautille pas sous la main.
+  if (barreRepliee && (vientDePlier || !geste)) placerPastille()
+}
+
+/**
+ * La boîte de sélection est-elle SOUS LA BARRE, à l'écran ? Tout en px CSS de
+ * la fenêtre (`boiteEcr*` sortent de `boiteEcranX/Y`, qui ajoutent `viewW/2`,
+ * `viewH/2` ; `barre*` de `getBoundingClientRect`).
+ *
+ * Verticalement, son bord BAS est à l'écran et lui ou le nœud JAUNE (qui pend
+ * `BOXROT_OFFSET` sous le cadre, et qu'une barre par-dessus rend insaisissable)
+ * est dans la bande. Une boîte qui DÉBORDE sous l'écran traverse la bande sans
+ * y être : c'est ⌘A ou « Sélectionner le contenu » sur un document plus grand
+ * que la vue, et replier la barre là la retirerait à qui vient de sélectionner
+ * pour s'en servir (mesuré : deux bancs de la barre la cherchaient et ne la
+ * trouvaient plus). Horizontalement, elle chevauche la barre à un rayon de
+ * poignée près (`HANDLE_HIT`).
+ *
+ * HYSTÉRÉSIS : une boîte déjà sous la barre à la frame d'avant n'en sort
+ * qu'une fois `BANDE_HYST_PX` au-delà de chaque bord — un pan lent à la lisière
+ * ne fait pas battre barre et pastille.
+ */
+function boiteSousBarre(): boolean {
+  if (!hasSelection() || !boiteEcranVue) {
+    boiteSousBarreVu = false
+    return false
+  }
+  const h = boiteSousBarreVu ? BANDE_HYST_PX : 0
+  const m = HANDLE_HIT + h
+  const haut = camera.viewH - Math.max(BANDE_BASSE_PX, barreEmprise) - h
+  boiteSousBarreVu =
+    boiteEcrY1 + BOXROT_OFFSET > haut &&
+    boiteEcrY1 < camera.viewH + h &&
+    boiteEcrX1 > barreGauche - m &&
+    boiteEcrX0 < barreDroite + m
+  return boiteSousBarreVu
+}
+
+/** La pointe du geste en cours est-elle SOUS LA BARRE ? Même emprise que la
+ * boîte (bande basse × bords de la barre, à un rayon de poignée près), en px
+ * CSS de la fenêtre des deux côtés (`clientX/Y`). */
+function pointeurSousBarre(): boolean {
+  return (
+    pointeurGesteY > camera.viewH - Math.max(BANDE_BASSE_PX, barreEmprise) &&
+    pointeurGesteX > barreGauche - HANDLE_HIT &&
+    pointeurGesteX < barreDroite + HANDLE_HIT
+  )
+}
+
+/**
+ * LA PLACE DE LA PASTILLE — jamais sur une poignée de la boîte qui a fait
+ * replier la barre (garde U11 : centrée, elle couvrait la poignée basse de
+ * toute sélection centrée dans la bande — exactement ce que produit
+ * « Recentrer » ; un glissé sur la poignée ROUVRAIT la barre au lieu de mettre
+ * à l'échelle).
+ *
+ * UNE ABSCISSE CALCULÉE, pas des places fixes, et c'est la contre-garde qui l'a
+ * mesuré : trois places (centre, deux côtés) étaient toutes couvertes par les
+ * trois colonnes de poignées du bas (sw, s + nœud jaune, se) d'un cadre centré
+ * de 948 à 1 084 px de large — « Recentrer » sur un paysage 4:3, A4 ou 3:2. Un
+ * nombre fixe de places ne tient que si elles sont assez nombreuses ET espacées
+ * de plus de deux demi-emprises, ce qu'une fenêtre étroite ne permet pas ;
+ * trois zones interdites de 68 px ne recouvrent jamais la plage permise
+ * [`PASTILLE_BORD_PX` + 22, largeur − 132] au-delà de 468 px de large.
+ *
+ * Chaque abscisse est notée (`notePlace`) : 2 = hors de la boîte, 1 = sur la
+ * boîte mais loin des poignées du bas, 0 = sur une poignée, −1 = hors de la
+ * plage. On essaie le centre (la place de la barre), les deux bords de la
+ * plage, juste à côté de la boîte de chaque côté, et le milieu des deux
+ * intervalles entre poignées — c'est-à-dire un point de CHAQUE segment libre ;
+ * la meilleure note gagne, à égalité la plus proche du centre.
+ *
+ * STABLE : la place ÉCRITE est gardée tant qu'elle vaut la meilleure — la
+ * pastille ne suit pas la boîte pendant une animation de caméra, elle ne bouge
+ * que quand on vient à la couvrir. Une barre repliée par la seule POINTE (pas
+ * de boîte sous la barre) : toute place de la plage vaut 2, elle reste.
+ *
+ * `style.left` écrit au CHANGEMENT seulement (la feuille garde le
+ * `translateX(-50%)` : l'abscisse est celle du CENTRE) ; aucune lecture de
+ * layout — tout vient de `boiteEcr*` et de `camera.viewW`.
+ */
+function placerPastille(): void {
+  const c = camera.viewW / 2
+  const actuel = Number.isNaN(pastilleXVu) ? c : pastilleXVu
+  const e = PASTILLE_DEMI_PX + HANDLE_HIT
+  const xm = (boiteEcrX0 + boiteEcrX1) / 2
+  const lo = PASTILLE_BORD_PX + PASTILLE_DEMI_PX
+  const hi = camera.viewW - lo
+  placeNote = -2
+  essayerPlace(c)
+  essayerPlace(lo)
+  essayerPlace(hi)
+  essayerPlace(boiteEcrX0 - e - 1)
+  essayerPlace(boiteEcrX1 + e + 1)
+  essayerPlace((boiteEcrX0 + xm) / 2)
+  essayerPlace((xm + boiteEcrX1) / 2)
+  if (notePlace(actuel) >= placeNote) return
+  const x = Math.round(placeX)
+  if (x === pastilleXVu) return
+  pastilleXVu = x
+  selPastille.style.left = `${x}px`
+}
+
+/** Un candidat de `placerPastille`, ramené dans la plage permise : gardé s'il a
+ * une meilleure note, ou la même et plus près du centre. */
+function essayerPlace(x0: number): void {
+  const lo = PASTILLE_BORD_PX + PASTILLE_DEMI_PX
+  const hi = camera.viewW - lo
+  const x = x0 < lo ? lo : x0 > hi ? hi : x0
+  const n = notePlace(x)
+  const c = camera.viewW / 2
+  if (n > placeNote || (n === placeNote && Math.abs(x - c) < Math.abs(placeX - c))) {
+    placeNote = n
+    placeX = x
+  }
+}
+
+/** Note de la pastille centrée en `x` (px CSS) contre la boîte : 2 hors d'elle
+ * (ou pas de boîte sous la barre), 1 sur elle mais loin de ses poignées du bas
+ * — les deux coins, le milieu et le nœud jaune qui pend sous lui —, 0 sur une
+ * poignée, −1 hors de la plage permise. */
+function notePlace(x: number): number {
+  const lo = PASTILLE_BORD_PX + PASTILLE_DEMI_PX
+  if (x < lo - 0.5 || x > camera.viewW - lo + 0.5) return -1
+  if (!boiteSousBarreVu) return 2
+  const m = HANDLE_HIT
+  if (x + PASTILLE_DEMI_PX + m < boiteEcrX0 || x - PASTILLE_DEMI_PX - m > boiteEcrX1) return 2
+  const e = PASTILLE_DEMI_PX + m
+  const xm = (boiteEcrX0 + boiteEcrX1) / 2
+  if (Math.abs(x - boiteEcrX0) < e || Math.abs(x - xm) < e || Math.abs(x - boiteEcrX1) < e) return 0
+  return 1
+}
+
+/** La barre SERT en ce moment : un de ses champs a le focus (l'angle en cours
+ * de saisie), ou l'un de ses menus est ouvert. */
+function barreOccupee(): boolean {
+  return (
+    selBar.contains(document.activeElement) ||
+    selPlus.classList.contains('ouvert') ||
+    selReglagesEl?.classList.contains('ouvert') === true ||
+    selSimplifyEl?.classList.contains('ouvert') === true
+  )
+}
+
+/** SEUL écrivain de la classe `repliee`. */
+function poserRepli(r: boolean): void {
+  barreRepliee = r
+  selBar.classList.toggle('repliee', r)
+}
+
+/** L'emprise de la barre DÉPLIÉE : hauteur depuis le bas de la fenêtre, bords
+ * gauche et droit. Appelée par le seul ticker, barre affichée : la seule
+ * lecture de layout de l'anti-vol. */
+function mesurerBarre(): void {
+  const r = selBar.getBoundingClientRect()
+  if (r.height > 0) {
+    barreEmprise = camera.viewH - r.top
+    barreGauche = r.left
+    barreDroite = r.right
+  }
+  barreEmpriseW = camera.viewW
+  barreEmpriseSale = false
+}
+
+/** La barre disparaît (plus de sélection, plus d'outil de sélection) : tout
+ * l'état d'anti-vol meurt avec elle. Appelée depuis `syncSelectionBar`, donc
+ * dès `tools.install` — elle ne touche que des variables déclarées au-dessus. */
+function quitterAntiVol(): void {
+  barreRouverte = false
+  barreBandeGeste = false
+  boiteSousBarreVu = false
+  if (barreGesteVu) {
+    barreGesteVu = false
+    selBar.classList.remove('geste')
+  }
+  if (barreRepliee) poserRepli(false)
+}
+
+/**
+ * LA PASTILLE « S ▴ » — un clic ROUVRE la barre, qui reste ouverte tant que la
+ * bande n'est pas libérée (`barreRouverte`). Même câblage que les boutons de la
+ * barre : `pointerdown`, rien ne traverse jusqu'au canvas, et rien pendant un
+ * geste (elle est alors `pointer-events: none`, ceci est la ceinture). Entrée
+ * et Espace passent par le même posé (`boutonAuClavier`).
+ *
+ * AU CLAVIER, LE FOCUS SUIT : la pastille se cache en rouvrant la barre, et un
+ * focus laissé sur un élément caché renverrait la frappe suivante on ne sait
+ * où. Il passe au premier bouton VISIBLE de la barre — qui, focalisé, tient
+ * la barre ouverte (`barreOccupee`). « Au clavier » se lit sur le focus : un
+ * posé de souris ou de doigt ne l'a pas donné à la pastille (`preventDefault`
+ * sur le posé), le rejeu de la frappe si.
+ */
+selPastille.addEventListener('pointerdown', (e) => {
+  e.stopPropagation()
+  e.preventDefault()
+  if (gestureActive()) return
+  const auClavier = document.activeElement === selPastille
+  barreRouverte = true
+  if (barreRepliee) poserRepli(false)
+  if (!auClavier) return
+  for (const b of selBar.querySelectorAll('button')) {
+    if (!b.disabled && b.getClientRects().length > 0) {
+      b.focus()
+      break
+    }
+  }
+})
 
 /**
  * VERROU D'ÉPAISSEUR — déclaré ICI, au-dessus de `tools.install`, et pas avec
@@ -6655,6 +7010,9 @@ const shellHooks: ShellHooks = {
       toast("Terminez le geste pour changer d'outil")
       return false
     },
+    // Le même verrou, SANS toast (U11) : les onglets de mode de la barre le lisent
+    // pour refuser le posé d'une autre main pendant un geste (cf. `ShellHooks`).
+    gesteEnCours: () => gestureActive(),
     onToggleThickness: () => setThicknessLock(!thicknessLock),
     // MÊME motif que le verrou juste au-dessus (A8b) : le bouton DEMANDE la
     // bascule, il ne décide pas — l'état vit ici, il est lu au posé de chaque
@@ -18297,6 +18655,8 @@ function dessinerChemin(w: number[], nd: number): void {
 
 function drawSelectionBox(): void {
   selGfx.clear()
+  // Pas de boîte tant que ses coins ne sont pas projetés plus bas (U11).
+  boiteEcranVue = false
   // La boîte du CADRE (constat n°28) : identique à la bbox droite tant que le
   // nœud jaune n'a rien fait, recadrée sur le contenu dès que le cadre penche.
   const b = boiteCadre()
@@ -18334,6 +18694,12 @@ function drawSelectionBox(): void {
   const c1 = toScreen(q1[0], q1[1])
   const c2 = toScreen(q2[0], q2[1])
   const c3 = toScreen(q3[0], q3[1])
+  // L'EMPRISE À L'ÉCRAN du cadre tel qu'il est dessiné — geste en cours compris
+  // (matrice, quad de Distort) —, lue par `syncBarreGeste` dans ce même tick.
+  boiteEcranVue = true
+  boiteEcrX0 = Math.min(c0[0], c1[0], c2[0], c3[0])
+  boiteEcrX1 = Math.max(c0[0], c1[0], c2[0], c3[0])
+  boiteEcrY1 = Math.max(c0[1], c1[1], c2[1], c3[1])
   selGfx
     .poly([c0[0], c0[1], c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]], true)
     .stroke({ color: ACCENT_GPU, width: 1.5 })
@@ -19041,6 +19407,10 @@ surface.addEventListener('pointerdown', (e) => {
     // pointeur déjà relâché (stylet sorti de proximité, événement synthétique)
   }
   e.preventDefault()
+  // U11 : la pointe du geste qui commence, pour l'anti-vol de la barre (lue par
+  // le ticker, `syncBarreGeste`). Deux nombres — rien du DOM ici.
+  pointeurGesteX = e.clientX
+  pointeurGesteY = e.clientY
 
   // Dessiner/gommer/sélectionner sur un calque INVISIBLE = piège silencieux
   // (retour Reda : « impossible de dessiner dedans ») : masqué par le Solo
@@ -19658,6 +20028,10 @@ surface.addEventListener('pointermove', (e) => {
     gestureRefusals++
     return
   }
+  // U11 : la pointe du geste, lue une fois par frame par `syncBarreGeste` — deux
+  // affectations de nombres, jamais une écriture du DOM par mouvement.
+  pointeurGesteX = e.clientX
+  pointeurGesteY = e.clientY
   /**
    * LOUPE DE PIPETTE (T10) — deux nombres et un drapeau, JAMAIS une lecture GPU.
    * `⌥` est lu sur l'événement lui-même : aucun écouteur clavier de plus, et la
@@ -23203,11 +23577,14 @@ for (const [bid, fn] of [
  * vérités à tenir d'accord (leçon n°79), et c'est exactement la classe de bug
  * qui a produit les leçons n°94 et n°96.
  *
- * HORS de la table ci-dessus, et c'est délibéré : son verrou `gestureActive()`
- * refuse EN SILENCE, alors que ces deux touches ont déjà leur propre réponse à
- * un geste en cours (⏎ toaste « Terminez le geste pour valider », Échap annule
- * le geste — c'est tout son rôle). Passer par la table leur retirerait la moitié
- * de ce que le bouton annonce.
+ * HORS de la table ci-dessus : les deux TOUCHES ont leur propre réponse à un
+ * geste en cours (⏎ toaste « Terminez le geste pour valider », Échap annule le
+ * geste — c'est tout son rôle), et le clavier les garde. Mais les BOUTONS, eux,
+ * refusent pendant un geste, en silence, comme la table (U11) : un posé qui les
+ * atteint alors vient d'une AUTRE main que celle du geste — mesuré sur HEAD
+ * (banc:u11), une paume sur « Annuler Échap » annulait le trait en cours. La
+ * barre est `pointer-events: none` pendant le geste (`syncBarreGeste`) ; ce
+ * refus ferme la frame qui précède et le rejeu clavier d'un bouton focalisé.
  *
  * LE DESTINATAIRE SUIT LE FOCUS (garde d'après-diff), et ce n'est pas un détail
  * : `preventDefault` sur le posé garde le focus là où il est, donc une saisie
@@ -23231,6 +23608,7 @@ for (const [bid, key] of [
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
+    if (gestureActive()) return
     const cible: EventTarget = document.activeElement === selAngleInput ? selAngleInput : window
     cible.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
   })
@@ -23746,6 +24124,9 @@ app.ticker.add(() => {
   majCouleurTexte()
   dessinerTexte(camera)
   if (hasSelection()) drawSelectionBox()
+  // L'anti-vol de la barre (U11) : juste après la boîte, qui vient de poser son
+  // emprise à l'écran. Une lecture de booléen quand la barre n'est pas là.
+  syncBarreGeste()
   // Frontière de sélection — jamais pendant le TRACÉ, qui dessine déjà dans le
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
   // pointillés montrent le résultat au repos).

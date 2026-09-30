@@ -184,7 +184,7 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       mort masqué, toast sous la carte d'ajustement
 - [x] Lot P0 d'interface, suite (commit « Lot P0 d'interface ») : A27 focus du texte, A26 consigne, Entrée/Espace dans les
       menus + anneau de focus, pincement au-dessus d'un panneau, ⏎ valide et quitte / Échap renonce (banc:ui-p0b 26 KO → 0)
-- [ ] U11 — la barre de sélection qui vole le geste (anti-vol pendant un geste commencé sur la toile, repli en pastille)
+- [x] U11 — la barre de sélection ne vole plus le geste (commit « U11 » : anti-vol, repli en pastille à place calculée ; banc:u11 25 KO → 0)
 - [ ] **Indicateur de zoom et de rotation** (aucun hors debug, sur un canvas qui descend à ×10¹²) ; toast
       d'annulation / rétablissement
 - [ ] **Bibliothèque de brosses** en deux colonnes (familles nommées | cartes nom + trait rendu), réglages rapides

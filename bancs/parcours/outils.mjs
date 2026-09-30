@@ -15,7 +15,7 @@
  */
 
 import { frame, geste, relacher, segment } from '../harnais.mjs'
-import { choisirModeSelection, choisirOutil, cliquerBarreSelection, contour, etat, obstacle, recharger, reglerOpacite, reglerTaille } from '../pilote.mjs'
+import { choisirModeSelection, choisirOutil, cliquerBarreSelection, contour, deplierBarreSelection, etat, obstacle, recharger, reglerOpacite, reglerTaille } from '../pilote.mjs'
 
 export const ONGLET = 'outils'
 
@@ -181,6 +181,8 @@ async function materialiserSansBouger(page) {
   // Constat n°31 : « Verrouiller » a rejoint le menu « Plus ⋯ », dont le
   // bouton n'apparaît qu'avec une sélection vivante — la prémisse est donc
   // « l'un des deux est joignable », et le pilote ouvre le menu s'il le faut.
+  // Une barre repliée en pastille (U11) se déplie d'abord.
+  await deplierBarreSelection(page)
   const vis = await page.evaluate(() =>
     ['btn-sel-verrouiller', 'btn-sel-plus'].some((k) => {
       const b = document.getElementById(k)
@@ -1298,6 +1300,7 @@ export const PARCOURS = {
       const cap1 = await capture('verrouille-survit')
       // Déverrouiller par le bouton, puis repasser LA MÊME gomme.
       await choisirOutil(page, 'selection')
+      await deplierBarreSelection(page) // U11
       await page.evaluate(() => {
         document
           .getElementById('btn-sel-deverrouiller')
