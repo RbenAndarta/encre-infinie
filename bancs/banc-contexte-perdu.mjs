@@ -35,11 +35,19 @@
  * Régimes joués (leçon n°27) : direct, composite (2 calques), legacy, champ
  * lointain (tuiles), effet de calque masqué, et la persistance (écriture réussie,
  * puis refusée). `ENCRE_HEADED=1` rejoue le tout sur le GPU réel.
+ *
+ * § 7 — LES PROGRAMMES COMPILÉS PENDANT LA PERTE (P0 « useProgram: program not
+ * valid » + `TypeError … 'location'`, série A30 de l'atelier S2) : on DESSINE
+ * pendant la perte, sur des chemins de shader que la génération de contexte
+ * courante n'a pas encore liés — seconde perte, et premier usage pendant une
+ * perte —, puis on compare l'écran restauré à un ORACLE joué sans perte.
+ * `CONTEXTE_BLOC=7` ne joue que lui.
  */
 
 import { chromium } from 'playwright-core'
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { choisirOutil, obstacle } from './pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -195,9 +203,484 @@ async function regime(j, nom, query, prep, premisse) {
   }
 }
 
+/* ─────────── 7. les programmes compilés PENDANT la perte ─────────── */
+
+/**
+ * LE DÉFAUT (série A30 de l'atelier S2 : « useProgram: program not valid »,
+ * `TypeError: Cannot read properties of undefined (reading 'location')`, puis
+ * plus une seule frame — le ticker de Pixi ne se réarme pas après une exception).
+ * Pixi rend PENDANT une perte : un programme lié pour la première fois depuis la
+ * dernière restauration y est compilé MORT (aucun uniforme trouvé). Ses synchros
+ * d'uniformes, mémorisées par programme et jamais vidées au changement de
+ * contexte, se retrouvaient dépareillées :
+ *  - SECONDE PERTE : synchro née saine + compilation morte → `TypeError` dans le
+ *    rendu, ticker mort, écran figé MÊME après la restauration ;
+ *  - PREMIER USAGE PENDANT UNE PERTE : synchro née morte (vide), gardée à vie →
+ *    après la restauration, ce programme ne reçoit plus un uniforme : son encre
+ *    reste invisible.
+ * Les §§ 1-5 dessinent pendant la perte, mais avec des programmes déjà liés dans
+ * la génération courante : c'est ce qui les laissait verts.
+ *
+ * LE PROTOCOLE — chaque régime est joué trois fois : ORACLE (sans perte),
+ * PREMIER USAGE (perte d'entrée, TOUT est posé pendant) et SECONDE PERTE (posé,
+ * caméra GARÉE loin de l'encre, perte, restauration — aucun programme de la
+ * scène n'est relié —, seconde perte, retour sur l'encre et gestes pendant).
+ * Après la dernière restauration : un trait, un zoom, un dézoom, et l'écran
+ * comparé à l'oracle zone par zone. Les erreurs console PENDANT une perte sont
+ * relevées (notes) ; après une restauration, il n'en faut aucune.
+ */
+
+/**
+ * Écart moyen toléré par zone entre l'écran restauré et l'oracle, en niveaux
+ * 0-255 (moyenne des trois canaux sur la zone). Le rendu headless est
+ * déterministe : deux oracles joués l'un après l'autre donnent 0 sur toutes les
+ * zones (mesuré le 30/09, `CONTEXTE_BRUIT=1` rejoue cette mesure — à refaire
+ * sous `ENCRE_HEADED=1`) ; un chemin de shader muet après restauration en fait
+ * plusieurs dizaines (18 à 69 mesurés : encre → papier), un écran figé noir 225.
+ */
+const TOL_ZONE = 1.5
+/** Où la caméra se gare entre deux pertes : loin de toute encre. */
+const GARAGE = [5e5, 5e5, 1]
+/** La pose de mesure : le cadre du banc au centre de la fenêtre, à ×1. */
+const POSE7 = [500, 350, 1]
+/** 1 unité de cadre = 1 px monde (le motif de `banc-tuiles-calques`). */
+const CADRE7 = { type: 'boite', x: 0, y: 0, w: 1000, h: 700 }
+
+/** La façade de l'app, avec un délai : un appel qui ne répond plus (ticker
+ * mort) fait tomber le cas au lieu de figer le banc. */
+const appeler = (page, nom, entree, ms = 30000) =>
+  page.evaluate(
+    ([n, e, t]) =>
+      Promise.race([
+        window.encre.appeler(n, e),
+        new Promise((r) => setTimeout(() => r({ ok: false, erreur: { code: 'delai', message: `${n} : > ${t} ms` } }), t)),
+      ]),
+    [nom, entree, ms],
+  )
+
+async function exiger(page, nom, entree) {
+  const r = await appeler(page, nom, entree)
+  if (!r.ok) throw new Error(`${nom} : ${JSON.stringify(r.erreur)}`)
+  return r.sortie
+}
+
+const poser7 = (page, [x, y, z]) => page.evaluate(([a, b, c]) => window.__encre.teleporter(0, a, b, c), [x, y, z])
+
+/** Point MONDE → px ÉCRAN, dérivé de la caméra au moment du geste (leçon n°46). */
+const ecranDe = (page, wx, wy) =>
+  page.evaluate(([x, y]) => {
+    const c = window.__encre.camera
+    return [c.worldToScreenX(x, y), c.worldToScreenY(x, y)]
+  }, [wx, wy])
+
+/** Un geste horizontal de VRAI pointeur entre deux points MONDE, à l'outil courant. */
+async function tracerMonde(page, cdp, wx0, wx1, wy) {
+  const [a, y] = await ecranDe(page, wx0, wy)
+  const [b] = await ecranDe(page, wx1, wy)
+  const pts = segment(a, y, b, y, 40, 0.8)
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`geste masqué : ${gene}`)
+  await geste(cdp, pts, { type: 'pen', pression: 0.8 })
+  await frame(page, 3)
+}
+
+/** Les px RGBA d'une zone MONDE à la pose de mesure, par capture d'écran. */
+async function pixelsZone(page, [x0, x1, y0, y1]) {
+  const [sx0, sy0] = await ecranDe(page, x0, y0)
+  const [sx1, sy1] = await ecranDe(page, x1, y1)
+  const clip = { x: Math.round(sx0), y: Math.round(sy0), width: Math.round(sx1 - sx0), height: Math.round(sy1 - sy0) }
+  const buf = await page.screenshot({ type: 'png', clip })
+  return page.evaluate(async (b64) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + b64
+    await img.decode()
+    const cv = document.createElement('canvas')
+    cv.width = img.width
+    cv.height = img.height
+    const ctx = cv.getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(img, 0, 0)
+    return Array.from(ctx.getImageData(0, 0, cv.width, cv.height).data)
+  }, buf.toString('base64'))
+}
+
+/** Écart moyen (0-255, trois canaux) entre deux relevés d'une même zone. */
+function ecartMoyen(a, b) {
+  if (a.length !== b.length) return 255
+  let s = 0
+  for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])
+  return s / ((a.length / 4) * 3)
+}
+
+/** Px MARQUÉS d'un relevé — tout ce qui s'écarte du papier (0xf7f5f0) de plus
+ * de 30 sur un canal, translucides compris (le seuil de luminance des §§ 1-5
+ * ne voit pas un surligneur) : dit si une zone est vide. */
+const encreDe = (px) => {
+  let n = 0
+  for (let i = 0; i < px.length; i += 4) {
+    if (Math.max(Math.abs(px[i] - 247), Math.abs(px[i + 1] - 245), Math.abs(px[i + 2] - 240)) > 30) n++
+  }
+  return n
+}
+
+/** Le ticker de Pixi avance-t-il ? Mort, il ne se réarme plus (`Ticker._tick`). */
+async function tickerVivant(page) {
+  const t0 = await page.evaluate(() => window.__encre.app.ticker.lastTime)
+  await dodo(page, 350)
+  const t1 = await page.evaluate(() => window.__encre.app.ticker.lastTime)
+  return t1 > t0
+}
+
+/** Relève les messages console GRAVES par phase (perte / après restauration). */
+function suivreConsole(page) {
+  const s = { phase: 'avant', vus: { avant: [], perte: [], entre: [], apres: [] } }
+  page.on('console', (m) => {
+    const t = m.text()
+    if (m.type() === 'error' || /^WebGL: |PixiJS (Error|Warning)/.test(t)) s.vus[s.phase].push(t.slice(0, 120))
+  })
+  return s
+}
+
+/**
+ * SABOTAGE (contre-preuve) : la purge de `main.ts` défaite à la restauration —
+ * un écouteur posé APRÈS celui de Pixi et le runner de l'app remet le cache de
+ * synchros d'AVANT la restauration. Sur un build sans le correctif, c'est déjà
+ * l'état des choses.
+ */
+const saboterPurge = (page) =>
+  page.evaluate(() => {
+    const E = window.__encre
+    const g = E.app.renderer.uniformGroup
+    const ancien = g._uniformGroupSyncHash
+    E.app.canvas.addEventListener('webglcontextrestored', () => { g._uniformGroupSyncHash = ancien }, { once: true })
+  })
+
+/* ── les scènes : ce qui est posé, ce qui est tracé pendant, ce qui suit ── */
+
+const droit = (x0, x1, y, brosse, taille, couleur) => ({ d: `M ${x0} ${y} L ${x1} ${y}`, brosse, taille, couleur, opacite: 1 })
+
+/**
+ * LA SCÈNE COMPLÈTE — un chemin de shader maison par zone (composite : 8
+ * calques). Les zones sont des rectangles MONDE [x0, x1, y0, y1].
+ */
+const SCENE = {
+  nom: 'scène complète',
+  query: '?seed=1',
+  zones: {
+    'trait lisse (chunks)': [60, 320, 75, 125],
+    'Fusain grainé (chunks, grain)': [60, 320, 165, 215],
+    'Surligneur (flux translucide)': [60, 320, 255, 305],
+    'Aérographe (trait doux)': [360, 640, 55, 145],
+    'calque en Produit (fusion)': [360, 640, 140, 240],
+    'calque écrêté': [360, 640, 255, 305],
+    'calque en Alpha Lock (+ geste)': [690, 940, 75, 125],
+    'calque à Flou (effet)': [690, 940, 160, 220],
+    'ruban vif lisse (geste)': [690, 940, 260, 300],
+    'ruban vif grainé (geste Fusain)': [690, 940, 345, 395],
+    'trait posé après restauration': [60, 320, 430, 470],
+  },
+  async poser(page, cdp) {
+    const fond = (await exiger(page, 'calques.lister', {})).actif
+    const chemins = (calqueId, liste) => exiger(page, 'dessin.chemins', { cadre: CADRE7, calqueId, chemins: liste })
+    const creer = async (nom, dessous) => (await exiger(page, 'calques.creer', { nom, auDessusDe: dessous })).id
+    await chemins(fond, [
+      droit(80, 300, 100, 'tech', 30, '#d94f3d'),
+      droit(80, 300, 190, 'fusain', 30, '#2b2b3a'),
+      { ...droit(80, 300, 280, 'highlight', 30, '#3d7fd9'), opacite: 0.5 },
+      { d: 'M 500 150 L 500 230', brosse: 'tech', taille: 40, couleur: '#3d7fd9', opacite: 1 },
+    ])
+    const doux = await creer('Doux', fond)
+    await chemins(doux, [droit(380, 620, 100, 'aerographe', 60, '#7a3fb0')])
+    const produit = await creer('Produit', doux)
+    await chemins(produit, [droit(380, 620, 190, 'tech', 30, '#e0c020')])
+    await exiger(page, 'calques.modifier', { id: produit, fusion: 'multiply' })
+    const base = await creer('Base', produit)
+    await chemins(base, [droit(380, 520, 280, 'tech', 30, '#3daa55')])
+    const ecrete = await creer('Écrêté', base)
+    await chemins(ecrete, [droit(440, 620, 280, 'tech', 16, '#e8892b')])
+    await page.evaluate((id) => window.__encre.layerHooks.onClip(id), ecrete)
+    const verrou = await creer('Verrou', ecrete)
+    await chemins(verrou, [droit(720, 860, 100, 'tech', 30, '#3d7fd9')])
+    // L'Alpha Lock n'a pas d'entrée dans la façade : un VRAI geste, calque verrouillé.
+    await page.evaluate((id) => window.__encre.layerHooks.onAlphaLock(id), verrou)
+    await exiger(page, 'calques.modifier', { id: verrou, actif: true })
+    await choisirOutil(page, 'technique')
+    await tracerMonde(page, cdp, 700, 920, 100)
+    const flou = await creer('Flou', verrou)
+    await chemins(flou, [droit(720, 920, 190, 'tech', 20, '#2b2b3a')])
+    await page.evaluate((id) => window.__encre.stack.setFx(id, 'flou', { rayon: 8 }), flou)
+    await creer('Ruban', flou) // actif : les gestes qui suivent y vont
+  },
+  async tracer(page, cdp) {
+    await choisirOutil(page, 'technique')
+    await tracerMonde(page, cdp, 700, 920, 280)
+    await choisirOutil(page, 'fusain')
+    await tracerMonde(page, cdp, 700, 920, 370)
+  },
+  async ensuite(page, cdp) {
+    await choisirOutil(page, 'technique')
+    await tracerMonde(page, cdp, 80, 300, 450)
+  },
+}
+
+/** LE RÉGIME NU — un calque, trois traits : A posé, B pendant, C après. */
+const nu = (nom, query) => ({
+  nom,
+  query,
+  zones: {
+    'A (posé avant)': [360, 640, 125, 175],
+    'B (tracé pendant la perte)': [360, 640, 225, 275],
+    'C (tracé après restauration)': [360, 640, 325, 375],
+  },
+  async poser(page, cdp) {
+    await choisirOutil(page, 'technique')
+    await tracerMonde(page, cdp, 380, 620, 150)
+  },
+  async tracer(page, cdp) { await tracerMonde(page, cdp, 380, 620, 250) },
+  async ensuite(page, cdp) { await tracerMonde(page, cdp, 380, 620, 350) },
+})
+
+/** Ce qui suit la dernière restauration : le trait d'après, un zoom, un dézoom, retour. */
+async function finir(page, cdp, sc) {
+  await sc.ensuite(page, cdp)
+  await poser7(page, [POSE7[0], POSE7[1], 3])
+  await frame(page, 8)
+  await dodo(page, 250)
+  await poser7(page, [POSE7[0], POSE7[1], 0.25])
+  await frame(page, 8)
+  await dodo(page, 250)
+  await poser7(page, POSE7)
+  await stable(page)
+  await dodo(page, 300)
+  await frame(page, 6)
+}
+
+/**
+ * UN PASSAGE : `mode` = 'oracle' | 'premier' | 'seconde'. Rend les relevés par
+ * zone, les erreurs de page, la console par phase, le ticker, et les prémisses
+ * de la perte (le contexte était-il vraiment perdu, puis rendu ?).
+ */
+async function passage(sc, mode, { sabotage = false } = {}) {
+  const h = await ouvrir({ query: sc.query, base: BASE, w: W, h: H })
+  const { page, cdp, erreurs } = h
+  const suivi = suivreConsole(page)
+  const pertes = []
+  const perdreNote = async (phase) => {
+    suivi.phase = phase
+    await perdre(page)
+    pertes.push((await etat(page)).perdu)
+  }
+  const restaurerNote = async (phase) => {
+    await restaurer(page)
+    suivi.phase = phase
+    pertes.push(!(await etat(page)).perdu)
+  }
+  try {
+    await poser7(page, POSE7)
+    await frame(page, 3)
+    if (mode === 'oracle') {
+      await sc.poser(page, cdp)
+      await stable(page)
+      await sc.tracer(page, cdp)
+      await stable(page)
+      suivi.phase = 'apres'
+    } else if (mode === 'premier') {
+      await perdreNote('perte')
+      await sc.poser(page, cdp)
+      await sc.tracer(page, cdp)
+      await frame(page, 6)
+      await restaurerNote('apres')
+    } else {
+      await sc.poser(page, cdp)
+      await stable(page)
+      await poser7(page, GARAGE)
+      await frame(page, 4)
+      if (sabotage) await saboterPurge(page)
+      await perdreNote('perte')
+      await restaurerNote('entre')
+      await perdreNote('perte')
+      await poser7(page, POSE7)
+      await frame(page, 4)
+      await sc.tracer(page, cdp)
+      await frame(page, 6)
+      await restaurerNote('apres')
+    }
+    await stable(page)
+    const vivant = await tickerVivant(page)
+    await finir(page, cdp, sc)
+    const releves = {}
+    for (const [nom, r] of Object.entries(sc.zones)) releves[nom] = await pixelsZone(page, r)
+    return { releves, erreurs: [...erreurs], console: suivi.vus, vivant: vivant && (await tickerVivant(page)), pertes, echec: null }
+  } catch (e) {
+    return { releves: {}, erreurs: [...erreurs], console: suivi.vus, vivant: false, pertes, echec: String(e && e.message ? e.message : e).slice(0, 200) }
+  } finally {
+    await h.fermer()
+  }
+}
+
+/** Compare un passage à l'oracle : la liste des zones hors tolérance. */
+function ecarts(sc, oracle, p) {
+  const hors = []
+  for (const nom of Object.keys(sc.zones)) {
+    const a = oracle.releves[nom]
+    const b = p.releves[nom]
+    const e = a === undefined || b === undefined ? 255 : ecartMoyen(a, b)
+    if (e > TOL_ZONE) hors.push(`${nom} : écart ${e.toFixed(1)}, encre ${b === undefined ? '—' : encreDe(b)}/${a === undefined ? '—' : encreDe(a)}`)
+  }
+  return hors
+}
+
+/** Le verdict d'un passage (premier usage ou seconde perte) contre l'oracle. */
+function juger(j, sc, oracle, p, libelle, o = {}) {
+  const hors = ecarts(sc, oracle, p)
+  const graves = [...p.console.entre, ...p.console.apres]
+  const bon = p.echec === null && p.erreurs.length === 0 && p.vivant && graves.length === 0 && hors.length === 0 && p.pertes.every(Boolean)
+  j.cas(`${sc.nom} · ${libelle}`,
+    `perte puis restauration effectives, 0 erreur de page, ticker vivant, 0 erreur console après restauration, ${Object.keys(sc.zones).length} zones ≈ oracle (écart ≤ ${TOL_ZONE})`,
+    p.echec !== null
+      ? `EXCEPTION ${p.echec} · erreurs ${JSON.stringify(p.erreurs.slice(0, 2))}`
+      : `pertes/restaurations ${JSON.stringify(p.pertes)} · erreurs ${JSON.stringify(p.erreurs.slice(0, 2))} · ticker ${p.vivant ? 'vivant' : 'MORT'} · console après ${JSON.stringify(graves.slice(0, 2))} · zones hors tolérance ${hors.length === 0 ? 'aucune' : JSON.stringify(hors)}`,
+    bon, o)
+  if (!o.contrePreuve && p.console.perte.length > 0) {
+    j.note(`${sc.nom} · ${libelle} : ${p.console.perte.length} message(s) console PENDANT la perte (compilations mortes, attendu) — ex. « ${p.console.perte[0]} »`)
+  }
+}
+
+/**
+ * LE CHAMP LOINTAIN (?seed=8000) — le programme des TUILES, cuit par lots dans
+ * le ticker. Mesuré comme au § 4 (encre d'une large zone, ±5 % : la cuisson est
+ * budgétée), contre un oracle sans perte à la MÊME pose. Après la dernière
+ * restauration : un zoom avant (×20) et le retour au loin.
+ */
+async function passageLointain(mode, oracle) {
+  const h = await ouvrir({ query: '?seed=8000', base: BASE, w: W, h: H })
+  const { page, erreurs } = h
+  const suivi = suivreConsole(page)
+  const pertes = []
+  const loin = async () => {
+    await poser7(page, oracle.pose)
+    await dodo(page, 2500)
+    await frame(page, 10)
+  }
+  /** Attend la recuisson des tuiles (jusqu'à ~8 s) vers l'encre de l'oracle. */
+  const recuite = async () => {
+    let n = 0
+    for (let i = 0; i < 26; i++) {
+      await dodo(page, 300)
+      await frame(page, 4)
+      n = await encre(page, Z_FAR)
+      if (proche(n, oracle.n, 0.05)) break
+    }
+    return n
+  }
+  try {
+    await dodo(page, 1200)
+    if (mode === 'oracle') {
+      await page.evaluate(() => {
+        const c = window.__encre.camera
+        c.zoomAtDirect(600, 400, 0.05 / c.tzoom)
+      })
+      await dodo(page, 2500)
+      await frame(page, 10)
+      await dodo(page, 1500)
+      await frame(page, 10)
+      suivi.phase = 'apres'
+      const c = await page.evaluate(() => ({ x: window.__encre.camera.x, y: window.__encre.camera.y, z: window.__encre.camera.zoom }))
+      return { pose: [c.x, c.y, c.z], far: (await etat(page)).far, n: await encre(page, Z_FAR), erreurs: [...erreurs], console: suivi.vus, echec: null }
+    }
+    if (mode === 'premier') {
+      suivi.phase = 'perte'
+      await perdre(page)
+      pertes.push((await etat(page)).perdu)
+      await loin()
+    } else {
+      await loin()
+      await poser7(page, GARAGE)
+      await frame(page, 6)
+      suivi.phase = 'perte'
+      await perdre(page)
+      pertes.push((await etat(page)).perdu)
+      await restaurer(page)
+      suivi.phase = 'entre'
+      pertes.push(!(await etat(page)).perdu)
+      suivi.phase = 'perte'
+      await perdre(page)
+      pertes.push((await etat(page)).perdu)
+      await loin()
+    }
+    await restaurer(page)
+    suivi.phase = 'apres'
+    pertes.push(!(await etat(page)).perdu)
+    const vivant = await tickerVivant(page)
+    const n = await recuite()
+    // Puis zoomer, et revenir au loin.
+    await poser7(page, [oracle.pose[0], oracle.pose[1], oracle.pose[2] * 20])
+    await frame(page, 8)
+    await dodo(page, 400)
+    await poser7(page, oracle.pose)
+    const n2 = await recuite()
+    return { n, n2, erreurs: [...erreurs], console: suivi.vus, vivant: vivant && (await tickerVivant(page)), pertes, echec: null }
+  } catch (e) {
+    return { n: -1, n2: -1, erreurs: [...erreurs], console: suivi.vus, vivant: false, pertes, echec: String(e && e.message ? e.message : e).slice(0, 200) }
+  } finally {
+    await h.fermer()
+  }
+}
+
+async function blocLointain(j) {
+  const oracle = await passageLointain('oracle', { pose: null, n: 0 })
+  j.cas('lointain · prémisse : l’oracle (sans perte) est en champ lointain, planche à l’écran, sans erreur',
+    'farMode true, encre > 500, 0 erreur', `${oracle.echec ?? ''} farMode ${oracle.far} · encre ${oracle.n} · erreurs ${oracle.erreurs.length} · console ${JSON.stringify(oracle.console.apres.slice(0, 2))}`,
+    oracle.echec === null && oracle.far === true && oracle.n > 500 && oracle.erreurs.length === 0 && oracle.console.apres.length === 0)
+  if (oracle.echec !== null) return
+  for (const [mode, libelle] of [
+    ['premier', 'PREMIER USAGE des tuiles pendant la perte : recuites après restauration'],
+    ['seconde', 'SECONDE PERTE (tuiles non reliées depuis la restauration) : recuites après restauration'],
+  ]) {
+    const p = await passageLointain(mode, oracle)
+    const graves = [...p.console.entre, ...p.console.apres]
+    j.cas(`lointain · ${libelle}`,
+      `perte puis restauration effectives, 0 erreur de page, ticker vivant, 0 erreur console après restauration, encre ≈ ${oracle.n} (±5 %) au retour et après un zoom`,
+      `${p.echec ?? ''} pertes/restaurations ${JSON.stringify(p.pertes)} · erreurs ${JSON.stringify(p.erreurs.slice(0, 2))} · ticker ${p.vivant ? 'vivant' : 'MORT'} · console après ${JSON.stringify(graves.slice(0, 2))} · encre ${p.n} puis ${p.n2}`,
+      p.echec === null && p.pertes.every(Boolean) && p.erreurs.length === 0 && p.vivant && graves.length === 0 && proche(p.n, oracle.n, 0.05) && proche(p.n2, oracle.n, 0.05))
+    if (p.console.perte.length > 0) {
+      j.note(`lointain · ${mode} : ${p.console.perte.length} message(s) console PENDANT la perte (compilations mortes, attendu) — ex. « ${p.console.perte[0]} »`)
+    }
+  }
+}
+
+async function blocRestauration(j) {
+  for (const sc of [nu('direct', '?seed=1'), nu('legacy', '?seed=1&legacy=1'), SCENE]) {
+    const oracle = await passage(sc, 'oracle')
+    const vides = Object.entries(oracle.releves).filter(([, px]) => encreDe(px) < 50).map(([n]) => n)
+    j.cas(`${sc.nom} · prémisse : l'oracle (sans perte) montre de l'encre dans chaque zone, sans erreur`,
+      `${Object.keys(sc.zones).length} zones encrées, 0 erreur`,
+      `${oracle.echec ?? ''} zones vides ${JSON.stringify(vides)} · erreurs ${JSON.stringify(oracle.erreurs.slice(0, 2))} · console ${JSON.stringify(oracle.console.apres.slice(0, 2))}`,
+      oracle.echec === null && vides.length === 0 && oracle.erreurs.length === 0 && oracle.console.apres.length === 0)
+    if (process.env.CONTEXTE_BRUIT === '1') {
+      // Le PLANCHER de `TOL_ZONE` : un second oracle, zone par zone.
+      const o2 = await passage(sc, 'oracle')
+      const e = Object.keys(sc.zones).map((n) => (oracle.releves[n] && o2.releves[n] ? ecartMoyen(oracle.releves[n], o2.releves[n]) : 255))
+      j.note(`${sc.nom} · bruit entre deux oracles, par zone : ${e.map((v) => v.toFixed(2)).join(' · ')}`)
+    }
+    juger(j, sc, oracle, await passage(sc, 'premier'), 'PREMIER USAGE pendant la perte : tout est re-rendu après restauration')
+    juger(j, sc, oracle, await passage(sc, 'seconde'), 'SECONDE PERTE (programmes non reliés depuis la restauration) : tout est re-rendu')
+    if (sc.nom === 'direct') {
+      // CONTRE-PREUVE : la purge défaite à la PREMIÈRE restauration — la seconde
+      // perte doit retrouver le défaut (TypeError, ticker mort, écran figé).
+      juger(j, sc, oracle, await passage(sc, 'seconde', { sabotage: true }),
+        'sans la purge des synchros à la restauration, la seconde perte casse le rendu', { contrePreuve: true })
+    }
+  }
+}
+
 /* ──────────────────────────────── le banc ──────────────────────────────── */
 
 await jouer('BANC DU CONTEXTE PERDU — une perte WebGL se DIT, écrit le document, et se répare si le navigateur rend le contexte', async (j) => {
+  if (process.env.CONTEXTE_BLOC === '7') {
+    await blocRestauration(j)
+    await blocLointain(j)
+    return
+  }
   /* ══ 1. DIRECT (?seed=1, un calque) — le parcours complet ══ */
   {
     const h = await ouvrir({ query: '?seed=1', base: BASE, w: W, h: H })
@@ -616,4 +1099,8 @@ await jouer('BANC DU CONTEXTE PERDU — une perte WebGL se DIT, écrit le docume
       await nav.close()
     }
   }
+
+  /* ══ 7. PROGRAMMES COMPILÉS PENDANT LA PERTE — seconde perte, premier usage ══ */
+  await blocRestauration(j)
+  await blocLointain(j)
 })

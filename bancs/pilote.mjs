@@ -96,6 +96,8 @@ const OUTILS = {
   surligneur: { via: 'brosse', kind: 'highlight', titre: 'Surligneur (h)' },
   // D1 du moteur de brosses : le premier trait DOUX.
   aerographe: { via: 'brosse', kind: 'aerographe', titre: 'Aérographe' },
+  // Grain d'usine 1 : son ruban vif porte le shader de grain des meshes.
+  fusain: { via: 'brosse', kind: 'fusain', titre: 'Fusain' },
   gomme: { bouton: '#btn-gomme', kind: 'eraser' },
   selection: { bouton: '#btn-selection', kind: 'lasso' },
   lasso: { bouton: '#btn-selection', kind: 'lasso' },

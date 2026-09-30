@@ -567,6 +567,44 @@ document.getElementById('app')!.appendChild(app.canvas)
 }
 
 /**
+ * LES SYNCHROS D'UNIFORMES MEURENT AVEC LE CONTEXTE (P0 « useProgram: program
+ * not valid » + `TypeError … 'location'` après une restauration, atelier S2).
+ *
+ * Pixi rend PENDANT une perte (le ticker tourne, les appels GL sont muets) : un
+ * programme lié pour la première fois depuis la dernière restauration y est
+ * compilé MORT — aucun uniforme trouvé, `_uniformData = {}` écrit sur le
+ * `GlProgram`, objet partagé par référence (`GlProgram.from`, nos caches de
+ * module). Or `GlUniformGroupSystem` mémorise ses fonctions de synchro par
+ * (signature de groupe, `program._key`) et, seul parmi les caches par programme
+ * (lu au source, 8.19), ne les vide JAMAIS au `contextChange` :
+ *  - synchro née d'une compilation SAINE d'une génération précédente +
+ *    compilation morte → `ud["uX"]` indéfini, `TypeError` dans le rendu, et le
+ *    ticker de Pixi ne se réarme plus (`_tick` sans `finally`) : écran NOIR et
+ *    FIGÉ même après restauration (`banc:contexte` § 7, seconde perte) ;
+ *  - synchro née d'une compilation MORTE (premier usage pendant la perte) →
+ *    fonction VIDE à vie : ce programme ne reçoit plus un uniforme, son encre
+ *    reste invisible après restauration (§ 7, premier usage).
+ * Vidée ici, chaque synchro renaît de la compilation de SA génération de
+ * contexte (Pixi vient de vider son cache de programmes, juste avant) : saine
+ * avec saine, morte avec morte — et une morte ne passe pas la restauration
+ * suivante. Les fonctions saines restent dans `_cache` (clé = noms et types) :
+ * rien n'est régénéré, c'est une recherche par programme.
+ * « program not valid » est la trace GL d'une compilation morte faite AVANT que
+ * la page apprenne une vraie perte GPU : elle peut encore s'écrire, sans suite.
+ */
+{
+  const r = app.renderer as unknown as {
+    uniformGroup: { _uniformGroupSyncHash: Record<string, Record<string, unknown>> }
+    runners: { contextChange: { add(o: { contextChange(): void }): void } }
+  }
+  r.runners.contextChange.add({
+    contextChange: () => {
+      r.uniformGroup._uniformGroupSyncHash = {}
+    },
+  })
+}
+
+/**
  * LA COULEUR D'UN MESH EST UNE TEINTE, PAS UNE TEXTURE (constat A30, cause).
  *
  * Chaque couleur distincte fabriquait un canvas 2×2 et sa `Texture.from`, en
