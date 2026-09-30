@@ -98,9 +98,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 - [x] **A37** — fin de trait saccadée à la pression : cause = `e.pressure || 0.5` au lever (commit « A37 », `pressionDe`,
       banc:harmonie 56 KO → 0) ; à vérifier sur la Wacom de Reda (overlay `d`)
-- [ ] **A38** — saccades sur les arrondis : début de trait en CORDE droite de `size` px (perfect-freehand saute
-      ces points), lissage par échantillon et non par temps, largeur qui ondule. Banc de courbure (cercles,
-      spirales, lettres) à vitesse de main
+- [x] **A38** — saccades sur les arrondis (acc00a5, géométrie v2 des traits neufs : départ 435 → 18 crans, arrondis
+      1 866 → 0, anciens traits au bit) ; dettes nommées A38-fermeture-vif, A38a-calage-240Hz, A38-fuseau-depart (choix
+      au dossier de Reda), A38a-60Hz ; coût mémoire des chunks +19-27 % à confirmer par perf() sur l'Air
 - [ ] Encre sous la pointe dès la 1re image (aujourd'hui ~4 images invisibles au début d'un trait effilé) sans
       jamais d'encre fantôme — refonte de l'échantillonnage (notre propre lissage, sans le saut de perfect-freehand)
 - [ ] Lissage de la PRESSION, contour de pointe au survol (toutes brosses), saisie numérique des curseurs,
