@@ -40,11 +40,14 @@
  * la page vit ; le tas JS (CDP) ne dérive pas de plus de `TAS_MAX_MO`. Au
  * retour : la scène est intacte (sélection, composition).
  *
- * ET DEUX PREUVES FONCTIONNELLES, parce qu'une garde qui cache tout serait
+ * ET TROIS PREUVES FONCTIONNELLES, parce qu'une garde qui cache tout serait
  * verte aussi :
  *  - le MASQUE AU PIXEL : la texture de couverture lue à la GPU, comparée à la
  *    couverture ATTENDUE du document (distance aux traits du masque, `fxMasque`,
  *    projetés), à ×1, ×40, ×10³ et ×10⁶ (le disque devient son arc visible) ;
+ *  - le TEXTE À ×10²⁰ : la boîte s'ouvre sous le posé — et au centre de la vue
+ *    par la voie de secours « Ajouter » —, suit l'encre au pan, et « Terminé »
+ *    pose les traits dans le nœud de la caméra, là où la boîte les montrait ;
  *  - (d) ×1 IDENTIQUE AU BIT (`ENCRE_TEMOIN=<url>`) : les deux scènes, leurs
  *    tracés et l'image, témoin contre ce build.
  *
@@ -71,7 +74,7 @@ const H = 800
 const QUERY = process.env.BANC_QUERY ?? ''
 const TEMOIN = process.env.ENCRE_TEMOIN ?? null
 /** `BANC_PARTIES=C,masque` ne joue que ces parties (scènes A, B, C ; preuves
- * `masque`, `bit`) — pour rejouer un sabotage sans les huit minutes
+ * `masque`, `texte`, `bit`) — pour rejouer un sabotage sans les huit minutes
  * du banc entier. Absent : tout. */
 const PARTIES = process.env.BANC_PARTIES ? process.env.BANC_PARTIES.split(',') : null
 const joue = (partie) => PARTIES === null || PARTIES.includes(partie)
@@ -414,6 +417,57 @@ const couverture = (page, decale) =>
     return out
   }, decale)
 
+/** La boîte de texte d'après la COMPOSITION (son nœud, ses unités), à l'écran. */
+const boiteTexte = (page) =>
+  page.evaluate(() => {
+    const E = window.__encre
+    const c = E.texte().composition
+    if (c === null) return null
+    const cam = E.camera
+    const nd = c.nd ?? 0
+    const pt = (x, y) => (cam.noeudVersEcran(x, y, nd) ? [cam.ecrX, cam.ecrY] : null)
+    return { nd, hg: pt(c.bx, c.by), hd: pt(c.bx + c.bl, c.by) }
+  })
+
+/** Le tracé RÉEL de l'overlay de texte : distance de son sommet le plus proche
+ * au point donné. */
+const ecartAuTraceTexte = (page, pt) =>
+  page.evaluate(([x, y]) => {
+    const ch = window.__encre.app.stage.children
+    const g = ch[ch.length - 5]
+    let best = Infinity
+    for (const i of g.context.instructions) {
+      for (const p of i.data?.path?.instructions ?? []) {
+        if (p.action !== 'moveTo' && p.action !== 'lineTo') continue
+        const d = Math.hypot(p.data[0] - x, p.data[1] - y)
+        if (d < best) best = d
+      }
+    }
+    return best
+  }, pt)
+
+/** Les traits nés depuis l'indice `n0` : leurs nœuds et leur emprise à l'écran,
+ * chacun projeté depuis SON nœud. */
+const tracesPoses = (page, n0) =>
+  page.evaluate((debut) => {
+    const E = window.__encre
+    const c = E.camera
+    const out = { n: 0, nds: new Set(), x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }
+    for (const s of E.strokes.slice(debut)) {
+      if (s.deleted) continue
+      out.n++
+      out.nds.add(s.nd ?? 0)
+      for (const [x, y] of [[s.wx0, s.wy0], [s.wx1, s.wy1]]) {
+        if (!c.noeudVersEcran(x, y, s.nd ?? 0)) continue
+        out.x0 = Math.min(out.x0, c.ecrX)
+        out.x1 = Math.max(out.x1, c.ecrX)
+        out.y0 = Math.min(out.y0, c.ecrY)
+        out.y1 = Math.max(out.y1, c.ecrY)
+      }
+    }
+    return { ...out, nds: [...out.nds] }
+  }, n0)
+
 /** (d) — tout ce que les Graphics d'outil contiennent, et l'image du composite. */
 const releveBit = (page) =>
   page.evaluate((noms) => {
@@ -594,6 +648,95 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
       j.cas('masque · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
     } catch (e) {
       j.cas('masque · déroulé', 'sans exception', String(e?.message ?? e).slice(0, 160), false)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ Preuve 2 : LE TEXTE À ×10²⁰ — la boîte sous le posé, qui suit l'encre, et
+   *    des traits posés dans le nœud de la caméra, là où elle les montrait ══ */
+  if (joue('texte')) {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: QUERY, w: W, h: H })
+    try {
+      await poserEchelons(page, cdp, 3)
+      // Vers un point À CÔTÉ du centre : le centre de la vue part vers x racine
+      // ≈ 460, là où l'ulp de la racine vaut 5,7·10⁶ px à ×10²⁰ (le décor du
+      // constat A42) — au centre exact, la racine tiendrait encore le pixel.
+      await zoomPar(page, 1e20, [1100, 150], 800)
+      const cam = await camEtat(page)
+      j.cas('texte ×10²⁰ · prémisse — la caméra est à l’étage 2', 'étage 2', `étage ${cam.etage} · zoom ${cam.zoom.toExponential(2)}`, cam.etage === 2)
+      await page.evaluate(() => window.__encre.texteOps.pretes())
+      await page.click('#btn-texte')
+      await dodo(page, 200)
+      const TAP = [820, 520]
+      await geste(cdp, [[TAP[0], TAP[1], 0.5]], { type: 'pen' })
+      await dodo(page, 200)
+      await page.evaluate(() => window.__encre.texteOps.taper('AB'))
+      await dodo(page, 300)
+      const b0 = await boiteTexte(page)
+      j.cas('texte ×10²⁰ · la boîte naît dans le nœud de la caméra, son bord gauche sous le posé', `nd = ${cam.node}, bord gauche à x = ${TAP[0]} (± 0,5 px)`, b0 === null ? 'aucune composition' : `nd ${b0.nd} · bord gauche ${b0.hg === null ? 'injoignable' : b0.hg[0].toFixed(3)}`, b0 !== null && b0.nd === cam.node && b0.hg !== null && Math.abs(b0.hg[0] - TAP[0]) <= 0.5)
+      const d0 = b0?.hg ? await ecartAuTraceTexte(page, b0.hg) : Infinity
+      j.cas('texte ×10²⁰ · l’overlay trace la boîte là où la composition la met', 'un sommet du tracé à ≤ 0,5 px du coin', `écart ${d0.toExponential(2)} px`, d0 <= 0.5)
+      await page.evaluate(() => window.__encre.camera.panDirect(37, -23))
+      await dodo(page, 300)
+      const b1 = await boiteTexte(page)
+      const d1 = b1?.hg ? await ecartAuTraceTexte(page, b1.hg) : Infinity
+      const bouge = b0?.hg && b1?.hg ? Math.hypot(b1.hg[0] - b0.hg[0], b1.hg[1] - b0.hg[1]) : NaN
+      j.cas('texte ×10²⁰ · après un pan de 44 px, la boîte suit et l’overlay aussi', 'coin déplacé de 43,6 px ± 0,5 · tracé à ≤ 0,5 px', `déplacé ${Number.isFinite(bouge) ? bouge.toFixed(3) : bouge} px · écart du tracé ${d1.toExponential(2)} px`, Math.abs(bouge - Math.hypot(37, 23)) <= 0.5 && d1 <= 0.5)
+      // « Terminé » : les traits naissent dans le nœud de la boîte, DANS la boîte.
+      const avant = await page.evaluate(() => window.__encre.strokes.length)
+      await page.evaluate(() => window.__encre.texteOps.poser())
+      await dodo(page, 400)
+      const poses = await tracesPoses(page, avant)
+      const dansBoite = b1?.hg && b1?.hd && poses.x0 >= b1.hg[0] - 2 && poses.x1 <= b1.hd[0] + 2 && poses.x1 - poses.x0 > 5
+      j.cas(
+        'texte ×10²⁰ · « Terminé » pose les traits dans le nœud de la boîte, là où elle les montrait',
+        `traits à nd ${b1?.nd} · x dans [${b1?.hg?.[0].toFixed(1)}, ${b1?.hd?.[0].toFixed(1)}] ± 2 px`,
+        `${poses.n} traits · nd ${JSON.stringify(poses.nds)} · x [${poses.x0.toFixed(1)}, ${poses.x1.toFixed(1)}] · y [${poses.y0.toFixed(1)}, ${poses.y1.toFixed(1)}]`,
+        poses.n > 0 && poses.nds.length === 1 && poses.nds[0] === b1?.nd && dansBoite === true,
+      )
+      /* ── La VOIE DE SECOURS « Ajouter » (`#tx-ajouter`) : la boîte au centre de la
+       *    vue, dans le nœud de la caméra, 460 px de large — et ses traits posés
+       *    dedans. La porte que la garde d'A53 a trouvée encore à la racine
+       *    (boîte de largeur nulle, six traits au centre de l'écran). ── */
+      const panneau = await page.evaluate(() => {
+        const el = document.getElementById('tx-ajouter')
+        if (el === null) return 'absent'
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.height > 0 ? 'visible' : 'caché'
+      })
+      if (panneau !== 'visible') {
+        await page.click('#btn-texte')
+        await dodo(page, 200)
+      }
+      await page.click('#tx-ajouter')
+      await dodo(page, 200)
+      await page.evaluate(() => window.__encre.texteOps.taper('CD'))
+      await dodo(page, 300)
+      const camB = await camEtat(page)
+      const b2 = await boiteTexte(page)
+      const largeur = b2?.hg && b2?.hd ? Math.hypot(b2.hd[0] - b2.hg[0], b2.hd[1] - b2.hg[1]) : NaN
+      const centreX = b2?.hg && b2?.hd ? (b2.hg[0] + b2.hd[0]) / 2 : NaN
+      j.cas(
+        'texte ×10²⁰ · « Ajouter » ouvre la boîte au centre de la vue, dans le nœud de la caméra',
+        `nd = ${camB.node} · 460 px de large (± 0,5) · centrée en x = ${W / 2} (± 0,5)`,
+        b2 === null ? 'aucune composition' : `nd ${b2.nd} · largeur ${Number.isFinite(largeur) ? largeur.toFixed(3) : largeur} px · centre x ${Number.isFinite(centreX) ? centreX.toFixed(3) : centreX}`,
+        b2 !== null && b2.nd === camB.node && Math.abs(largeur - 460) <= 0.5 && Math.abs(centreX - W / 2) <= 0.5,
+      )
+      const avantB = await page.evaluate(() => window.__encre.strokes.length)
+      await page.evaluate(() => window.__encre.texteOps.poser())
+      await dodo(page, 400)
+      const posesB = await tracesPoses(page, avantB)
+      const dansB = b2?.hg && b2?.hd && posesB.x0 >= b2.hg[0] - 2 && posesB.x1 <= b2.hd[0] + 2 && posesB.x1 - posesB.x0 > 5
+      j.cas(
+        'texte ×10²⁰ · « Ajouter » puis « Terminé » : les traits dans le nœud de la boîte, dedans',
+        `traits à nd ${b2?.nd} · x dans la boîte ± 2 px`,
+        `${posesB.n} traits · nd ${JSON.stringify(posesB.nds)} · x [${posesB.x0.toFixed(1)}, ${posesB.x1.toFixed(1)}]`,
+        posesB.n > 0 && posesB.nds.length === 1 && posesB.nds[0] === b2?.nd && dansB === true,
+      )
+      j.cas('texte ×10²⁰ · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
+    } catch (e) {
+      j.cas('texte ×10²⁰ · déroulé', 'sans exception', String(e?.message ?? e).slice(0, 160), false)
     } finally {
       await fermer()
     }

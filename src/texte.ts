@@ -154,13 +154,23 @@ interface Composition {
   texte: string
   /** Index du curseur, dans `texte` (unités UTF-16). */
   caret: number
-  /** Coin HAUT-GAUCHE de la boîte, en MONDE. */
+  /** Coin HAUT-GAUCHE de la boîte, en MONDE — celui du nœud `nd`. */
   bx: number
   by: number
-  /** Largeur de la boîte, en MONDE. */
+  /** Largeur de la boîte, en MONDE — du nœud `nd`. */
   bl: number
-  /** Zoom figé à l'ouverture — le `drawZoom` des traits à venir. */
+  /** Zoom figé à l'ouverture — le `drawZoom` des traits à venir, dans les
+   * unités du nœud `nd` (son zoom LOCAL). */
   zoomBase: number
+  /**
+   * LE NŒUD DONT `bx`, `by`, `bl` ET `zoomBase` PORTENT LES UNITÉS (A53) — celui
+   * de la caméra au posé qui a ouvert la boîte, et celui où les traits
+   * naîtront. Rangée à la racine, une boîte ouverte à ×10²⁰ s'y effondrait
+   * (l'ulp de la racine y vaut 5,7·10⁶ px) et son mémo, clé sur la pose
+   * composée, ne voyait pas un pan (leçon n°179). `0` pour la façade et le
+   * banc, qui parlent en unités de racine.
+   */
+  nd: number
   /**
    * CRÉNAGES par paire (le curseur *Kerning* du handbook, qui agit « entre deux
    * lettres précises »). Clef = index de CARET, c'est-à-dire l'espace AVANT ce
@@ -210,10 +220,11 @@ export interface TexteHote {
    * un refus laisse la composition OUVERTE, sinon le texte serait perdu sans
    * que rien ne l'ait posé.
    */
-  poser(traits: TraitTexte[], drawZoom: number, couleur: string, alpha: number, epaisseur: number): number
+  poser(traits: TraitTexte[], drawZoom: number, couleur: string, alpha: number, epaisseur: number, nd: number): number
 }
 
-/** Un contour prêt à devenir un `StrokeRec`. L'origine est en MONDE, les points
+/** Un contour prêt à devenir un `StrokeRec`. L'origine est en MONDE (celui du
+ * nœud de la composition, qui accompagne les traits jusqu'à `poser`), les points
  * en px de dessin RELATIFS au premier — exactement le contrat de `addStroke`. */
 export interface TraitTexte {
   ox: number
@@ -552,7 +563,9 @@ export function chargerTexte(brut: unknown): string[] {
  * (une translation) ne touche pas.
  */
 export function shiftTexte(dx: number, dy: number): void {
-  if (composition === null) return
+  // Le rebasage translate le monde de la RACINE : une boîte ouverte dans un
+  // autre nœud y est invariante (A53, le filtre des traits profonds).
+  if (composition === null || composition.nd !== 0) return
   composition.bx -= dx
   composition.by -= dy
   memo = null
@@ -880,14 +893,46 @@ let memo: {
   reglages: string
   crenages: number
   couleur: string
+  /** La pose LOCALE de la caméra et son nœud, plus le nœud de la boîte (A53) :
+   * à ×10²⁰ un pan ne change pas un bit de la pose composée (leçon n°179). À la
+   * racine, les mêmes champs qu'avant, au bit. */
   cx: number
   cy: number
   zoom: number
+  node: number
+  nd: number
   cangle: number
   vw: number
   vh: number
 } | null = null
 
+/**
+ * LA VUE DU NŒUD DE LA BOÎTE (A53) — posée par `poserVueTexte`, lue par
+ * `ecranTexteX/Y`. Le montage du lasso et du cadre de sélection : UN
+ * `poserVue` par tracé ou par saisie, jamais par sommet (hors du nœud de la
+ * caméra, `table.chaine` alloue).
+ */
+let tvX = 0
+let tvY = 0
+let tvZ = 1
+/** Faux si le nœud de la boîte n'est pas dans la chaîne de la caméra, ou si son
+ * zoom déborde : l'appelant s'abstient (rien n'est tracé, rien n'est visé). */
+function poserVueTexte(cam: Camera, nd: number): boolean {
+  if (!cam.poserVue(nd) || !Number.isFinite(cam.vueZoom)) return false
+  tvX = cam.vueX
+  tvY = cam.vueY
+  tvZ = cam.vueZoom
+  return true
+}
+/** Un point du nœud de la boîte à l'écran. La MÊME expression que
+ * `cam.worldToScreenX/Y`, opérande pour opérande : à la racine, `poserVue(0)`
+ * recopie la pose et la boîte tombe au bit là où elle tombait. */
+function ecranTexteX(cam: Camera, wx: number, wy: number): number {
+  return (wx - tvX) * tvZ * cam.cosA - (wy - tvY) * tvZ * cam.sinA + cam.viewW / 2
+}
+function ecranTexteY(cam: Camera, wx: number, wy: number): number {
+  return (wx - tvX) * tvZ * cam.sinA + (wy - tvY) * tvZ * cam.cosA + cam.viewH / 2
+}
 /** Tampon d'un contour de glyphe à l'écran, réutilisé d'un contour à l'autre. */
 const contourEcran: number[] = []
 
@@ -1057,6 +1102,12 @@ export function dessinerTexte(cam: Camera): void {
   }
   const m = memo
   const reglages = empreinteReglages()
+  // La pose LOCALE de la caméra (cf. `memo.cx`) : à son propre nœud, `poserVue`
+  // recopie trois champs, sans parcours ni allocation.
+  cam.poserVue(cam.node)
+  const camX = cam.vueX
+  const camY = cam.vueY
+  const camZ = cam.vueZoom
   if (
     m !== null &&
     m.texte === c.texte &&
@@ -1068,13 +1119,25 @@ export function dessinerTexte(cam: Camera): void {
     m.reglages === reglages &&
     m.crenages === c.crenages.size &&
     m.couleur === couleurLue &&
-    m.cx === cam.x &&
-    m.cy === cam.y &&
-    m.zoom === cam.zoom &&
+    m.cx === camX &&
+    m.cy === camY &&
+    m.zoom === camZ &&
+    m.node === cam.node &&
+    m.nd === c.nd &&
     m.cangle === cam.angle &&
     m.vw === cam.viewW &&
     m.vh === cam.viewH
   ) {
+    return
+  }
+  // Le nœud de la boîte hors de la chaîne de la caméra (on a dézoomé au-dessus
+  // de lui) : rien n'est tracé — caché, pas faux ; il revient avec la caméra.
+  // Le mémo nul redemande le tracé à la frame où il redevient joignable.
+  if (!poserVueTexte(cam, c.nd)) {
+    if (memo !== null) {
+      gfx.clear()
+      memo = null
+    }
     return
   }
   const t0 = performance.now()
@@ -1082,16 +1145,18 @@ export function dessinerTexte(cam: Camera): void {
   texteStats.contours = 0
   const p = policeCourante()
   const mise = miseCourante()
-  const ech = cam.zoom / c.zoomBase
+  // Le zoom du nœud de la boîte sur celui de l'ouverture : à la racine,
+  // `cam.zoom / c.zoomBase`, au bit.
+  const ech = tvZ / c.zoomBase
   const s = p === null ? 0 : etat.taille / p.upem
-  // Un point de la mise en page (px de dessin, origine boîte) → l'écran.
-  const px = (X: number, Y: number): number => cam.worldToScreenX(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
-  const py = (X: number, Y: number): number => cam.worldToScreenY(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  // Un point de la mise en page (px de dessin, origine boîte) → l'écran, depuis
+  // le nœud de la boîte (A53).
+  const px = (X: number, Y: number): number => ecranTexteX(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  const py = (X: number, Y: number): number => ecranTexteY(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
   /**
    * LA GARDE DU TRACÉ (A53, `trace.ts`) : une boîte ouverte à ×1 et regardée à
    * ×10⁸ a ses glyphes à des centaines de millions de px, et son trait (qui suit
-   * le zoom : `etat.epaisseur × ech`) aussi large ; au mur du f64, des
-   * coordonnées non finies (mesuré : 1 006 par tracé). Un contour hors garde est
+   * le zoom : `etat.epaisseur × ech`) aussi large. Un contour hors garde est
    * rogné à la fenêtre ; une épaisseur ne dépasse jamais deux diagonales de la
    * vue (au-delà, elle couvrirait déjà tout ce que la vue montre de son
    * contour). Dans la garde, les appels d'avant, au bit.
@@ -1269,9 +1334,11 @@ export function dessinerTexte(cam: Camera): void {
     reglages,
     crenages: c.crenages.size,
     couleur: couleurLue,
-    cx: cam.x,
-    cy: cam.y,
-    zoom: cam.zoom,
+    cx: camX,
+    cy: camY,
+    zoom: camZ,
+    node: cam.node,
+    nd: c.nd,
     cangle: cam.angle,
     vw: cam.viewW,
     vh: cam.viewH,
@@ -1347,8 +1414,11 @@ export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
      * toast, et un refus qui laisserait passer un trait serait pire que muet.
      */
     if (!arme()) return false
-    const [wx, wy] = cam.screenToWorld(e.clientX, e.clientY)
-    ouvrirTexte({ x: wx, y: wy }, 'ligne-de-base')
+    // Dans le nœud de la CAMÉRA (A53) — son `poserVue` recopie la pose, l'appel
+    // ne peut pas refuser. Le zoom de la boîte est alors le zoom LOCAL : c'est le
+    // `drawZoom` que ses traits auront dans ce nœud.
+    cam.ecranVersNoeud(e.clientX, e.clientY, cam.node)
+    ouvrirTexte({ x: cam.ptX, y: cam.ptY }, 'ligne-de-base', cam.node, cam.vueZoom)
     return true
   }
   /**
@@ -1366,23 +1436,30 @@ export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
   const largeurD = c.bl * c.zoomBase
   const hauteurD = Math.max(mise.hauteur, etat.taille)
   const my = hauteurD / 2
-  const sx = (X: number, Y: number): number => cam.worldToScreenX(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
-  const sy = (X: number, Y: number): number => cam.worldToScreenY(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
-  const dG = Math.hypot(e.clientX - sx(0, my), e.clientY - sy(0, my))
-  const dD = Math.hypot(e.clientX - sx(largeurD, my), e.clientY - sy(largeurD, my))
-  if (dG <= PRISE || dD <= PRISE) {
-    demarrer(e, dD <= dG ? 'droite' : 'gauche', cam)
-    return true
-  }
-  // Dedans ? Le test se fait en coordonnées de MISE EN PAGE (px de dessin), pas
-  // à l'écran : la boîte suit la rotation du canevas, et un test de rectangle
-  // écran la manquerait dès que l'angle n'est plus nul.
-  const [wx, wy] = cam.screenToWorld(e.clientX, e.clientY)
-  const X = (wx - c.bx) * c.zoomBase
-  const Y = (wy - c.by) * c.zoomBase
-  if (X >= -4 && X <= largeurD + 4 && Y >= -4 && Y <= hauteurD + 4) {
-    demarrer(e, 'boite', cam)
-    return true
+  /**
+   * DEPUIS LE NŒUD DE LA BOÎTE (A53). Injoignable (on a dézoomé au-dessus de
+   * lui), la boîte n'est plus tracée : le posé tombe « hors de la boîte », et
+   * c'est la sortie qui POSE le bloc — dans son nœud, là où il a été composé.
+   */
+  if (poserVueTexte(cam, c.nd)) {
+    const sx = (X: number, Y: number): number => ecranTexteX(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+    const sy = (X: number, Y: number): number => ecranTexteY(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+    const dG = Math.hypot(e.clientX - sx(0, my), e.clientY - sy(0, my))
+    const dD = Math.hypot(e.clientX - sx(largeurD, my), e.clientY - sy(largeurD, my))
+    if (dG <= PRISE || dD <= PRISE) {
+      demarrer(e, dD <= dG ? 'droite' : 'gauche', cam)
+      return true
+    }
+    // Dedans ? Le test se fait en coordonnées de MISE EN PAGE (px de dessin), pas
+    // à l'écran : la boîte suit la rotation du canevas, et un test de rectangle
+    // écran la manquerait dès que l'angle n'est plus nul.
+    cam.ecranVersNoeud(e.clientX, e.clientY, c.nd)
+    const X = (cam.ptX - c.bx) * c.zoomBase
+    const Y = (cam.ptY - c.by) * c.zoomBase
+    if (X >= -4 && X <= largeurD + 4 && Y >= -4 && Y <= hauteurD + 4) {
+      demarrer(e, 'boite', cam)
+      return true
+    }
   }
   // Hors de la boîte : on POSE. Le clic est CONSOMMÉ — sans ça, le même geste
   // validerait le texte ET commencerait un trait, ce que personne n'a demandé.
@@ -1394,9 +1471,15 @@ function demarrer(e: PointerEvent, quoi: 'boite' | 'gauche' | 'droite', cam: Cam
   const c = composition
   if (c === null) return
   const pid = e.pointerId
-  const [mx, my] = cam.screenToWorld(e.clientX, e.clientY)
-  const ax = c.bx - mx
-  const ay = c.by - my
+  // Dans le nœud de la boîte (A53) : joignable au posé, `texteSaisir` vient de
+  // le vérifier. La caméra, elle, N'EST PAS gelée pendant un glissé de boîte (la
+  // molette et le pincement continuent) : chaque mouvement se reconvertit dans
+  // ce nœud (`bouger`), et un mouvement fait pendant qu'il est injoignable ne
+  // déplace rien.
+  if (!cam.ecranVersNoeud(e.clientX, e.clientY, c.nd)) return
+  const ax = c.bx - cam.ptX
+  const ay = c.by - cam.ptY
+  const nd = c.nd
   const bl0 = c.bl
   const bx0 = c.bx
   const x0 = e.clientX
@@ -1409,7 +1492,9 @@ function demarrer(e: PointerEvent, quoi: 'boite' | 'gauche' | 'droite', cam: Cam
   const bouger = (ev: PointerEvent): void => {
     if (ev.pointerId !== pid || composition === null) return
     if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 3) bouge = true
-    const [wx, wy] = cam.screenToWorld(ev.clientX, ev.clientY)
+    if (!cam.ecranVersNoeud(ev.clientX, ev.clientY, nd)) return
+    const wx = cam.ptX
+    const wy = cam.ptY
     if (quoi === 'boite') {
       composition.bx = wx + ax
       composition.by = wy + ay
@@ -1455,9 +1540,9 @@ function placerCaret(ex: number, ey: number, cam: Camera): void {
   const p = policeCourante()
   if (c === null || p === null) return
   const mise = miseCourante()
-  const [wx, wy] = cam.screenToWorld(ex, ey)
-  const X = (wx - c.bx) * c.zoomBase
-  const Y = (wy - c.by) * c.zoomBase
+  if (!cam.ecranVersNoeud(ex, ey, c.nd)) return
+  const X = (cam.ptX - c.bx) * c.zoomBase
+  const Y = (cam.ptY - c.by) * c.zoomBase
   const s = etat.taille / p.upem
   const hL = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
   let meilleur = 0
@@ -1818,13 +1903,21 @@ const ASCENT_REPLI = 1901 / 2048
  * de « centre du canevas » : le point zéro n'est pas un lieu, il se déplace à
  * chaque rebasage (le raisonnement de l'axe des guides, 8.1).
  */
-export function ouvrirTexte(centre: { x: number; y: number }, ancre: AncreTexte = 'centre'): void {
+export function ouvrirTexte(
+  centre: { x: number; y: number },
+  ancre: AncreTexte = 'centre',
+  nd = 0,
+  zoomNoeud: number | null = null,
+): void {
   if (composition !== null) return
   if (hote !== null && hote.gesteActif()) {
     hote.toast('Termine le geste avant d’ajouter du texte')
     return
   }
-  const zoom = hote?.zoom() ?? 1
+  // `centre` et le zoom sont dans les unités de `nd` (A53) : le posé du canevas
+  // les donne dans le nœud de la caméra ; la façade et le banc parlent en
+  // racine, avec le zoom composé de l'hôte — le chemin d'avant.
+  const zoom = zoomNoeud ?? hote?.zoom() ?? 1
   const largeurEcran = 460
   /**
    * UNITÉS (leçon n°50) — les deux membres de la soustraction sont en MONDE.
@@ -1850,6 +1943,7 @@ export function ouvrirTexte(centre: { x: number; y: number }, ancre: AncreTexte 
     bl: largeurEcran / zoom,
     zoomBase: zoom,
     crenages: new Map(),
+    nd,
   }
   couleurLue = hote?.couleur() ?? '#000000'
   caretVisible = true
@@ -1892,7 +1986,7 @@ export function poserLeBloc(): void {
     )
     return
   }
-  const n = hote?.poser(traits, c.zoomBase, couleurLue, etat.opacite, etat.epaisseur) ?? -1
+  const n = hote?.poser(traits, c.zoomBase, couleurLue, etat.opacite, etat.epaisseur, c.nd) ?? -1
   // L'hôte a REFUSÉ (calque verrouillé, invisible…) : il l'a dit, et la
   // composition reste ouverte — sinon le texte disparaîtrait sans avoir été posé.
   if (n < 0) return
@@ -2528,7 +2622,10 @@ function phrase(mise: Mise): string {
   )
 }
 
-export function installTexte(h: TexteHote, centreVue: () => { x: number; y: number }): void {
+export function installTexte(
+  h: TexteHote,
+  centreVue: () => { x: number; y: number; nd: number; zoom: number },
+): void {
   hote = h
   gfx.label = 'texte'
   elPanneau = document.getElementById('texte')
@@ -2550,7 +2647,11 @@ export function installTexte(h: TexteHote, centreVue: () => { x: number; y: numb
   // LA VOIE DE SECOURS, et elle reste : un canevas où l'on vient de dézoomer à
   // 10⁻⁶ n'offre pas toujours un endroit qu'on veut viser. Elle ouvre au CENTRE
   // DE LA VUE, et son infobulle le dit — c'est ce qui la distingue du posé.
-  bouton('tx-ajouter')?.addEventListener('click', () => ouvrirTexte(centreVue()))
+  // Dans le nœud de la caméra et à son zoom local (A53), comme le posé.
+  bouton('tx-ajouter')?.addEventListener('click', () => {
+    const c = centreVue()
+    ouvrirTexte({ x: c.x, y: c.y }, 'centre', c.nd, c.zoom)
+  })
   bouton('tx-termine')?.addEventListener('click', () => poserLeBloc())
   bouton('tx-annuler')?.addEventListener('click', () => annulerTexte())
   bouton('tx-reset')?.addEventListener('click', () => resetTexte())
@@ -2640,6 +2741,8 @@ export function texteLecture(): {
     by: number
     bl: number
     zoomBase: number
+    /** Le nœud dont `bx`/`by`/`bl`/`zoomBase` portent les unités (A53). */
+    nd: number
     crenages: Array<[number, number]>
     lignes: number
     /** Position et largeur de CHAQUE ligne, en px de dessin. Sans elles, un
@@ -2700,6 +2803,7 @@ export function texteLecture(): {
             by: c.by,
             bl: c.bl,
             zoomBase: c.zoomBase,
+            nd: c.nd,
             crenages: [...c.crenages],
             lignes: mise.lignes.length,
             lignesPos: mise.lignes.map((l) => ({

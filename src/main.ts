@@ -26533,7 +26533,7 @@ installTexte(
     enregistrer: () => persist.markTexte(texteEnregistrement()),
     couleur: () => paletteApi.getColor(),
     zoom: () => camera.zoom,
-    poser: (traits, drawZoom, couleur, alpha, epaisseur) => {
+    poser: (traits, drawZoom, couleur, alpha, epaisseur, nd) => {
       // Les MÊMES refus que le posé de pinceau, et par la même porte : un
       // calque verrouillé ou invisible qui accepterait du texte serait une
       // exception à retenir, et un refus muet est indiscernable d'un bug.
@@ -26576,20 +26576,16 @@ installTexte(
           // Jamais verrouillé en épaisseur : un texte doit grossir avec le
           // dessin, comme l'encre à côté de lui.
           /**
-           * ⚠️ `0`, ET SURTOUT PAS `ndNaissance()` (T2b-2/T4) — même raison
-           * qu'au remplissage, et elle se lit dans `texte.ts` : la boîte de
-           * texte vit ENTIÈREMENT en repère de racine. Son ancre `bx/by` sort
-           * de `screenToWorld`, son `zoomBase` est `cam.zoom`, et ses treize
-           * projections passent par `cam.worldToScreenX/Y`. Les `t.ox/t.oy` et
-           * le `drawZoom` reçus ici sont donc de racine ; leur donner le nœud
-           * du REGARD poserait les glyphes à 2³² de leur place et gonflerait
-           * `maxDrawZoomDoc` de 4·10⁹ (la butée du constat n°22, désarmée par
-           * un bloc de texte).
-           *
-           * Un texte qui naîtrait dans un nœud demande que la boîte y vive :
-           * c'est `texte.ts` en entier, pas un argument d'appel.
+           * `nd`, LE NŒUD DE LA BOÎTE (A53) — et surtout pas `ndNaissance()` :
+           * la boîte vit dans le nœud de la caméra AU POSÉ QUI L'A OUVERTE
+           * (`texte.ts`, `Composition.nd`), ses `t.ox/t.oy` et son `drawZoom`
+           * sont dans les unités de CE nœud-là. Le nœud du regard, si la caméra
+           * a changé d'étage depuis, poserait les glyphes à 2³² de leur place et
+           * gonflerait `maxDrawZoomDoc` de 4·10⁹ (la butée du constat n°22). La
+           * façade et le banc ouvrent leurs boîtes à la racine : `nd = 0`, le
+           * chemin d'avant.
            */
-          false, alpha, stack.activeId, 0, false, false,
+          false, alpha, stack.activeId, nd, false, false,
         )
         // Même entretien que tout trait neuf, par la porte commune : sans
         // `recentStrokes`, un bloc posé en vue DENSE serait démonté par la
@@ -26617,9 +26613,15 @@ installTexte(
       return ops.length
     },
   },
+  // Le centre de la vue dans le nœud de la CAMÉRA, avec son zoom LOCAL (A53) : la
+  // voie de secours « Ajouter » ouvre la boîte là où le posé l'ouvrirait. Par
+  // `screenToWorld` (la racine), une boîte ouverte à ×10²⁰ naissait de largeur
+  // nulle et posait ses traits au centre de l'écran (mesuré par la garde). À la
+  // racine, `ecranVersNoeud` et `vueZoom` rendent le bit de `screenToWorld` et de
+  // `camera.zoom`.
   () => {
-    const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
-    return { x: wx, y: wy }
+    camera.ecranVersNoeud(camera.viewW / 2, camera.viewH / 2, camera.node)
+    return { x: camera.ptX, y: camera.ptY, nd: camera.node, zoom: camera.vueZoom }
   },
 )
 
