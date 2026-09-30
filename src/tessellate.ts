@@ -1,4 +1,5 @@
 import { getStrokePoints } from 'perfect-freehand'
+import type { StrokePoint } from 'perfect-freehand'
 
 /**
  * Tessellation d'un trait en triangles : lissage spline de la ligne centrale
@@ -907,6 +908,37 @@ function toInput(rawPoints: number[][] | Float32Array): number[][] {
 }
 
 /**
+ * DEUX POINTS BRUTS GARDENT LEUR PRESSION (constat A28 de l'atelier).
+ *
+ * `getStrokePoints` densifie un tracé de deux points en cinq, par
+ * `lrp(p₀, p₁, i/4)` — un vecteur à DEUX composantes : les quatre points
+ * fabriqués perdent la pression et prennent la valeur par défaut, 0,5. Une
+ * touche posée à 0,8 sortait donc à 0,5 partout sauf sur son premier point. On
+ * fait ici la même densification, AUX MÊMES POSITIONS (l'expression de `lrp`,
+ * `A + (B − A)·t`, donc les mêmes bits), en interpolant la pression : la
+ * bibliothèque reçoit cinq points et ne densifie plus rien.
+ *
+ * Tampon de MODULE, réécrit à chaque appel : `getStrokePoints` ne garde aucune
+ * référence à ses entrées (il recopie les coordonnées) et ce fichier est
+ * synchrone de bout en bout — aucune allocation sur le chemin du ruban vif.
+ */
+const DEUX_POINTS: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
+function deuxPointsPresses(a: number[], b: number[]): number[][] {
+  const d0 = DEUX_POINTS[0]!
+  d0[0] = a[0]!
+  d0[1] = a[1]!
+  d0[2] = a[2]!
+  for (let i = 1; i < 5; i++) {
+    const t = i / 4
+    const d = DEUX_POINTS[i]!
+    d[0] = a[0]! + (b[0]! - a[0]!) * t
+    d[1] = a[1]! + (b[1]! - a[1]!) * t
+    d[2] = a[2]! + (b[2]! - a[2]!) * t
+  }
+  return DEUX_POINTS
+}
+
+/**
  * BAKAGE DU RAYON (moteur-ordre Temps 2, point 3 — le fix de la déformation,
  * leçon n°56).
  *
@@ -979,7 +1011,7 @@ export interface SimplifyResult {
    * été retiré — l'appelant qui veut une copie la fait (cf. `bakeRadius`). */
   points: Float32Array
   /** Écart maximal, en px de dessin, entre un sommet SUPPRIMÉ et la polyligne
-   * qui le remplace. EXACT et non estimé : quand Douglas-Peucker ferme un
+   * qui le remplace — en position OU en rayon (cf. `simplifyBaked`). EXACT et non estimé : quand Douglas-Peucker ferme un
    * intervalle [a, b], c'est qu'aucun de ses sommets intérieurs ne sera retenu,
    * donc le segment (a, b) contre lequel il vient de les mesurer EST une arête
    * du résultat. La grandeur tombe donc du calcul, sans la seconde boucle en
@@ -1004,6 +1036,19 @@ export interface SimplifyResult {
  * valeur vaut donc la même fraction d'épaisseur sur un trait fait à ×1 et sur un
  * trait fait à ×100 ; une tolérance en px monde ou en px écran n'aurait pas
  * cette propriété (leçon n°50).
+ *
+ * ⚠️ LE RAYON COMPTE COMME LA POSITION (A28, garde du 30/09). Un sommet dont le
+ * rayon s'écarte de l'interpolation linéaire de plus de `tolerance` est gardé,
+ * même aligné sur la corde — même unité, même seuil. Sans lui, le corps d'un tap
+ * fini (une paire de rayon plein posée SUR la corde de ~0,75 px entre deux bouts
+ * de rayon nul) partait au premier « Simplifier » : rayon max 3,72 → 0 px, la
+ * touche effacée. Et un sommet DOUBLÉ garde son jumeau : un point de contrôle
+ * seul n'est pas un point de passage de la spline (cf. le bloc du plateau de
+ * `buildProfile`) — garder un seul exemplaire perdrait le même corps au rendu.
+ * Pour la MÊME raison, un résultat ne garde jamais UN seul point intérieur : à
+ * trois points, la spline n'est qu'une quadratique d'un bout à l'autre et le
+ * rayon du milieu n'atteint aucun sous-point (jeté de 40 px au Stylo 6,
+ * tolérance 2 : rayon rendu 3,72 → 0,05). On garde alors son voisin d'origine.
  *
  * Les deux EXTRÉMITÉS sont toujours retenues : un tracé simplifié commence et
  * finit exactement où l'original commençait et finissait. Sans quoi la jonction
@@ -1033,8 +1078,10 @@ export function simplifyBaked(baked: Float32Array, tolerance: number): SimplifyR
     if (b - a < 2) continue
     const ax = baked[a * 3]!
     const ay = baked[a * 3 + 1]!
+    const ar = baked[a * 3 + 2]!
     const vx = baked[b * 3]! - ax
     const vy = baked[b * 3 + 1]! - ay
+    const vr = baked[b * 3 + 2]! - ar
     const len2 = vx * vx + vy * vy
     let pire = -1
     let pireD2 = 0
@@ -1050,7 +1097,8 @@ export function simplifyBaked(baked: Float32Array, tolerance: number): SimplifyR
       else if (t > 1) t = 1
       const dx = px - vx * t
       const dy = py - vy * t
-      const d2 = dx * dx + dy * dy
+      const dr = baked[i * 3 + 2]! - (ar + vr * t)
+      const d2 = Math.max(dx * dx + dy * dy, dr * dr)
       if (d2 > pireD2) {
         pireD2 = d2
         pire = i
@@ -1064,6 +1112,21 @@ export function simplifyBaked(baked: Float32Array, tolerance: number): SimplifyR
     }
     keep[pire] = 1
     pile.push(a, pire, pire, b)
+  }
+  let interieurs = 0
+  let dernier = 0
+  for (let i = 1; i < n - 1; i++) {
+    if (keep[i] === 1) {
+      interieurs++
+      dernier = i
+    }
+  }
+  if (interieurs === 1 && n >= 4) keep[dernier + 1 < n - 1 ? dernier + 1 : dernier - 1] = 1
+  for (let i = 1; i < n; i++) {
+    if ((keep[i] === 1 || keep[i - 1] === 1) && baked[i * 3] === baked[i * 3 - 3] && baked[i * 3 + 1] === baked[i * 3 - 2]) {
+      keep[i] = 1
+      keep[i - 1] = 1
+    }
   }
   let m = 0
   for (let i = 0; i < n; i++) m += keep[i]!
@@ -1233,6 +1296,73 @@ export function bakeSelfTest(
 let profileMaxR = 0
 
 /**
+ * Rayon du CORPS à la pression `p` — avant fuseaux, échelle et plancher. Une
+ * seule expression pour la boucle de `buildProfile` et pour l'échantillon du
+ * plateau (A28) : deux copies divergeraient au premier réglage (leçon n°66).
+ */
+function rayonCorps(p: number, opts: BrushOptions): number {
+  return Math.max(opts.size * (0.5 - opts.thinning * (0.5 - p)), opts.minRadius ?? 0.35)
+}
+
+/**
+ * Les deux rampes de fuseau appliquées à `r`, à la longueur parcourue
+ * `parcouru` : `pointe + (1 − pointe)·t·(2 − t)`. À `pointe = 0` (le défaut)
+ * l'expression se réduit exactement à `t·(2 − t)`, la rampe d'avant la tranche
+ * — c'est ce qui rend le neutre bit-identique.
+ *
+ * ⚠️ `r` EST MULTIPLIÉ DEUX FOIS, dans cet ordre, et pas par le produit des
+ * deux rampes : `(r·a)·b` et `r·(a·b)` diffèrent d'un ulp, et la boucle de
+ * `buildProfile` garde ainsi ses bits. `rampes(1, …)` rend le multiplicateur.
+ */
+function rampes(r: number, parcouru: number, total: number, tStart: number, tEnd: number, pointe: number): number {
+  if (tStart > 0 && parcouru < tStart) {
+    const t = parcouru / tStart
+    r *= pointe + (1 - pointe) * t * (2 - t)
+  }
+  if (tEnd > 0) {
+    const rem = total - parcouru
+    if (rem < tEnd) {
+      const t = rem / tEnd
+      r *= pointe + (1 - pointe) * t * (2 - t)
+    }
+  }
+  return r
+}
+
+/**
+ * Pression de l'échantillon `i` — réelle, ou SIMULÉE par la récurrence de la
+ * boucle de `buildProfile`, rejouée depuis le premier point (O(i)). Réservée à
+ * l'échantillon du plateau, qui ne s'insère que sur un trait court.
+ */
+function pressionEn(pts: StrokePoint[], i: number, opts: BrushOptions): number {
+  if (!opts.simulatePressure) return pts[i]!.pressure
+  let sp = SIM_PRESSURE_START
+  for (let j = 0; j <= i; j++) sp = stepSimPressure(sp, pts[j]!.distance, opts.size)
+  return sp
+}
+
+/**
+ * Les deux échantillons NATURELS que moyenne le sous-point `j` de
+ * `smoothCenterline` sur un tracé droit : le premier point, puis le milieu de
+ * chaque paire intérieure `(j, j + 1)`, puis le dernier — et à deux ou trois
+ * points, les deux bouts seuls (la spline n'a alors qu'une quadratique, dont le
+ * point du milieu n'est que le contrôle).
+ */
+function sousA(j: number, n: number): number {
+  if (n < 4) return j === 0 ? 0 : n - 1
+  return j === n - 2 ? n - 1 : j
+}
+function sousB(j: number, n: number): number {
+  if (n < 4) return j === 0 ? 0 : n - 1
+  return j === 0 ? 0 : j === n - 2 ? n - 1 : j + 1
+}
+
+/** Écart minimal (px de dessin) entre l'échantillon du plateau et l'échantillon
+ * naturel qui le précède : en deçà de 1e-4 px, `smoothCenterline` fondrait les
+ * deux sommets et l'échantillon ne serait jamais émis (cf. le bloc du plateau). */
+const ECART_PLATEAU = 0.01
+
+/**
  * PASSE 1 — remplit l'échafaudage `rawX/rawY/rawR` (ligne centrale + rayon par
  * point) et renvoie le nombre de points. UNE seule implémentation, appelée par
  * la tessellation ET par le bakage : deux copies de cette passe divergeraient
@@ -1251,6 +1381,9 @@ let profileMaxR = 0
  * au bakage, qui doit stocker le rayon à l'échelle 1 pour que le Thickness Lock
  * puisse le remettre à l'échelle au rendu.
  *
+ * `plateau = false` : le tracé est EN COURS (cf. `tessellateStroke`) — pas
+ * d'échantillon du plateau (A28, fin de fonction).
+ *
  * CONTRAT SUR LES POINTS, à ne pas resserrer sans raison : d'un tableau de
  * tableaux, on ne lit QUE `p[0]`, `p[1]`, `p[2]` — ici comme dans
  * `flattenPoints` et dans perfect-freehand. Tout ce qui suit est ignoré, et des
@@ -1260,7 +1393,12 @@ let profileMaxR = 0
  * quand aucun réglage d'entrée n'est actif. Un `Float32Array`, lui, reste
  * strictement des triplets — c'est la forme rangée dans `StrokeRec.points`.
  */
-function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, floorRadius = true): number {
+function buildProfile(
+  rawPoints: number[][] | Float32Array,
+  opts: BrushOptions,
+  floorRadius = true,
+  plateau = true,
+): number {
   let maxR = 0
   const scale = opts.radiusScale ?? 1
   /**
@@ -1350,6 +1488,17 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
       entree = queue.concat(entree)
     }
   }
+  // Deux points bruts : la pression est rendue avant que la bibliothèque ne la
+  // perde (cf. `deuxPointsPresses`). Rien sous pression SIMULÉE, qui ignore le
+  // canal, ni si une pression est invalide (le repli reste celui de la
+  // bibliothèque). Hors de ce cas : une comparaison de longueur.
+  if (entree.length === 2 && !opts.simulatePressure) {
+    const a = entree[0]!
+    const b = entree[1]!
+    const pa = a[2]
+    const pb = b[2]
+    if (pa !== undefined && pa >= 0 && pb !== undefined && pb >= 0) entree = deuxPointsPresses(a, b)
+  }
   const brut = getStrokePoints(entree, { size: opts.size, streamline: opts.streamline })
   /**
    * LE PREMIER POINT DU CONTOUR DANS LA SORTIE — celui dont la longueur
@@ -1366,7 +1515,8 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
     profileMaxR = 0
     return 0
   }
-  ensureRaw(n)
+  // `+ 2` : la place de l'échantillon du plateau (A28, fin de fonction).
+  ensureRaw(n + 2)
   // Les longueurs sont REBASÉES sur le début du contour : l'amorce n'a pas de
   // longueur pour ce qui suit (cf. le bloc ci-dessus). `arc0` vaut 0 hors
   // contour fermé, et l'arithmétique est alors celle d'avant AU BIT.
@@ -1596,27 +1746,12 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
       simPressure = stepSimPressure(simPressure, p.distance, opts.size)
       pressure = simPressure
     }
-    let r = Math.max(
-      opts.size * (0.5 - opts.thinning * (0.5 - pressure)),
-      opts.minRadius ?? 0.35,
-    )
-    // Rampe des fuseaux : `pointe + (1 − pointe)·t·(2 − t)`. À `pointe = 0`
-    // (le défaut) l'expression se réduit exactement à `t·(2 − t)`, la rampe
-    // d'avant la tranche — c'est ce qui rend le neutre bit-identique.
     // Longueur parcourue REBASÉE (cf. l'amorce plus haut) : `arc0` vaut 0 hors
     // contour fermé, donc `p.runningLength - 0` est l'expression d'avant, au bit.
+    // Corps puis rampes des fuseaux : les expressions d'avant la tranche A28,
+    // extraites sans changer une opération (cf. `rayonCorps`, `rampes`).
     const parcouru = p.runningLength - arc0
-    if (tStart > 0 && parcouru < tStart) {
-      const t = parcouru / tStart
-      r *= pointe + (1 - pointe) * t * (2 - t)
-    }
-    if (tEnd > 0) {
-      const rem = total - parcouru
-      if (rem < tEnd) {
-        const t = rem / tEnd
-        r *= pointe + (1 - pointe) * t * (2 - t)
-      }
-    }
+    let r = rampes(rayonCorps(pressure, opts), parcouru, total, tStart, tEnd, pointe)
     // Thickness Lock appliqué EN FIN de calcul, pas via `size` : voir le
     // commentaire de `radiusScale`. `max(a,b)·s = max(a·s, b·s)` pour s > 0,
     // donc l'ancienne mise à l'échelle de `size`/`minRadius` est reproduite à
@@ -1627,8 +1762,143 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
     rawR[i] = r
     if (r > maxR) maxR = r
   }
+  /**
+   * ═══ LE PLATEAU QUE LES ÉCHANTILLONS NE PORTENT PAS (constat A28 de
+   * l'atelier : un tap, ou une touche courte, ne laissait AUCUNE encre aux onze
+   * brosses à fuseaux) ═══
+   *
+   * Le modèle CONTINU est juste : corps × rampe de départ × rampe de fin, les
+   * fuseaux plafonnés à 40 % de la longueur chacun — il garde donc toujours un
+   * plateau plein d'au moins 20 %, centré en `sP`. Ce sont ses ÉCHANTILLONS qui
+   * le perdent : `getStrokePoints` saute tout point tant que la longueur
+   * parcourue n'atteint pas `size` (son « TODO: Backfill »), si bien qu'un geste
+   * plus court que la brosse n'a que ses deux bouts, pincés par la rampe (un tap
+   * reçoit un second point fabriqué à ~0,8 px) ; et `smoothCenterline` ne passe
+   * que par le premier point, les MILIEUX des paires intérieures et le dernier —
+   * à trois points, celui du milieu n'est qu'un contrôle, son rayon plein
+   * n'atteint aucun sous-point (jeté de 120 px en 3 points : 92,8 × 0,1 px).
+   *
+   * On ajoute au centre du plateau un échantillon SYNTHÉTIQUE dont le poids
+   * s'annule quand les échantillons naturels le couvrent :
+   *
+   *     rayon = enveloppe(sP) + (1 − g) × corps(pression en sP)
+   *
+   * où `g` et `enveloppe` sont le multiplicateur de fuseau et le rayon (sans
+   * échelle ni plancher) que la ligne DESSINÉE a déjà en `sP`, lus sur les
+   * sous-points qu'émettra `smoothCenterline` (`sousA`/`sousB`), pas sur les
+   * points bruts. À pression constante `enveloppe = g × corps` : l'échantillon
+   * vaut le corps quel que soit `g`. Quand `g` atteint 1, il coïnciderait avec
+   * l'enveloppe et n'est plus inséré : deux gestes voisins ne diffèrent pas d'un
+   * saut, et tout trait dont le plateau est couvert — tout trait dense plus long
+   * que ses fuseaux — sort AU BIT comme avant.
+   *
+   * ⚠️ RÉSERVÉ AU TRAIT FINI : jamais sur le ruban VIF (`plateau = false`). Le
+   * 2e jet l'insérait aussi pendant le tracé, et la garde a mesuré de l'ENCRE
+   * FANTÔME : le corps posé en `sP` près du point de pose, puis `tStart =
+   * min(taperStart, 0,4·total)` qui grandit avec le trait et ronge après coup la
+   * tête déjà affichée, puis, à la bascule, la rampe naturelle de la spline qui
+   * reprend bien plus loin — une encre affichée puis retirée à chaque trait
+   * (Pinceau souple 14 : demi-largeur 9,3 → 0,0 en ~80 ms au point de pose). Le
+   * ruban vif reste donc celui d'avant la tranche, et le trait fini vaut sa
+   * dernière frame PLUS cet échantillon.
+   *
+   * ⚠️ PAS NON PLUS sur un contour FERMÉ ni sur une ligne centrale EXACTE :
+   * `sousA`/`sousB` décrivent la spline OUVERTE de `smoothCenterline`, alors que
+   * `smoothCenterlineFermee` émet d'autres sous-points (`mid(0, 1)`,
+   * `mid(n − 2, n − 1)`) et que `copyCenterline` n'en fabrique aucun. Un contour
+   * fermé n'a de toute façon pas de fuseau (`brosseFermee`).
+   *
+   * ⚠️ DANS LE PROFIL BRUT, ET DOUBLÉ. Un point de contrôle doublé est un point
+   * de passage : seul, la spline passerait à côté de son rayon ; doublé, la
+   * quadratique qui y arrive s'y termine (`l2 = 0`) et le second exemplaire est
+   * dédoublonné (d'où `ECART_PLATEAU`). Et dans le profil parce que c'est ce que
+   * rend `bakeRadius` : l'ÉCRAN, le BAKÉ (morceaux de découpe, simplification),
+   * la gomme (`sommetDansEncre`) et l'export voient la MÊME touche — un tap
+   * gommé ou découpé ne bouge pas. Le rayon est calculé sans échelle ni plancher
+   * PUIS mis à l'échelle et planché comme les échantillons naturels : le bakage
+   * (échelle 1, sans plancher) le reproduit au bit.
+   *
+   * ⚠️ LE PRIX, MESURÉ ET ARBITRÉ (A28, 3e jet) : un sommet ajouté au profil
+   * change les arcs de ses voisins, donc sur un geste court et COURBE la ligne
+   * centrale finale n'est pas tout à fait celle de la dernière frame du ruban vif
+   * (~0,7 px dans un crochet de rayon 12 tracé vite) — au relâché, un liseré
+   * peut disparaître à l'intérieur du virage : 3 gestes sur 1 980 au-delà de
+   * 0,02 disque de corps, 0,035 au pire. L'autre option — poser l'échantillon
+   * APRÈS le lissage, sur la ligne déjà dessinée — n'ôte jamais rien au relâché,
+   * mais le baké ne redonne plus l'écran (jusqu'à 0,45 disque : un tap gommé ou
+   * découpé bougeait). L'orchestrateur a retenu celle-ci ; `banc:ruban-vif`
+   * tient la tolérance (0,05 disque) et l'égalité écran ≡ baké.
+   *
+   * Coût : une comparaison pour une brosse sans fuseau ; sinon une recherche
+   * dichotomique et quatre rampes, puis — seulement si l'on insère, donc sur un
+   * trait court — un décalage des tampons et au plus six rejeux de la pression
+   * simulée. Aucune allocation.
+   */
+  let nOut = n
+  if ((tStart > 0 || tEnd > 0) && n >= 2 && plateau && !fermeIn && opts.exactCenterline !== true) {
+    const sP = (tStart + (total - tEnd)) / 2
+    // `k` : le dernier échantillon naturel à ou avant `sP` (longueurs
+    // strictement croissantes : la bibliothèque saute les points confondus).
+    let k = 0
+    let hi = n - 1
+    while (hi - k > 1) {
+      const mi = (k + hi) >> 1
+      if (pts[mi]!.runningLength - arc0 <= sP) k = mi
+      else hi = mi
+    }
+    // `j` : le sous-point qui précède `sP` — celui de `k − 1` le précède
+    // toujours, le suivant au plus un pas plus loin.
+    const nS = n >= 4 ? n - 1 : 2
+    let j = n >= 4 && k > 1 ? k - 1 : 0
+    while (j + 2 < nS && (pts[sousA(j + 1, n)]!.runningLength + pts[sousB(j + 1, n)]!.runningLength) / 2 - arc0 <= sP) j++
+    const a0 = sousA(j, n)
+    const b0 = sousB(j, n)
+    const a1 = sousA(j + 1, n)
+    const b1 = sousB(j + 1, n)
+    const la0 = pts[a0]!.runningLength - arc0
+    const lb0 = pts[b0]!.runningLength - arc0
+    const la1 = pts[a1]!.runningLength - arc0
+    const lb1 = pts[b1]!.runningLength - arc0
+    const w = (sP - (la0 + lb0) / 2) / ((la1 + lb1) / 2 - (la0 + lb0) / 2)
+    const g0 = (rampes(1, la0, total, tStart, tEnd, pointe) + rampes(1, lb0, total, tStart, tEnd, pointe)) / 2
+    const g1 = (rampes(1, la1, total, tStart, tEnd, pointe) + rampes(1, lb1, total, tStart, tEnd, pointe)) / 2
+    const g = g0 + (g1 - g0) * w
+    if (g < 1) {
+      const e0 = (rampes(rayonCorps(pressionEn(pts, a0, opts), opts), la0, total, tStart, tEnd, pointe) +
+        rampes(rayonCorps(pressionEn(pts, b0, opts), opts), lb0, total, tStart, tEnd, pointe)) / 2
+      const e1 = (rampes(rayonCorps(pressionEn(pts, a1, opts), opts), la1, total, tStart, tEnd, pointe) +
+        rampes(rayonCorps(pressionEn(pts, b1, opts), opts), lb1, total, tStart, tEnd, pointe)) / 2
+      const lk = pts[k]!.runningLength - arc0
+      const f = (sP - lk) / (pts[k + 1]!.runningLength - arc0 - lk)
+      const pk = pressionEn(pts, k, opts)
+      const corps = rayonCorps(pk + (pressionEn(pts, k + 1, opts) - pk) * f, opts)
+      let rp = (e0 + (e1 - e0) * w + (1 - g) * corps) * scale
+      if (floorRadius && rp < 0.05) rp = 0.05
+      // Position : sur la corde k → k + 1, à la même fraction de longueur
+      // parcourue — décalée en f64, comme les échantillons naturels.
+      const pA = pts[k]!.point
+      const pB = pts[k + 1]!.point
+      const ux = pB[0]! - pA[0]!
+      const uy = pB[1]! - pA[1]!
+      const seg = Math.hypot(ux, uy)
+      const fp = f * seg < ECART_PLATEAU && seg > 2 * ECART_PLATEAU ? ECART_PLATEAU / seg : f
+      const qx = pA[0]! + ux * fp - ax
+      const qy = pA[1]! + uy * fp - ay
+      rawX.copyWithin(k + 3, k + 1, n)
+      rawY.copyWithin(k + 3, k + 1, n)
+      rawR.copyWithin(k + 3, k + 1, n)
+      rawX[k + 1] = qx
+      rawX[k + 2] = qx
+      rawY[k + 1] = qy
+      rawY[k + 2] = qy
+      rawR[k + 1] = rp
+      rawR[k + 2] = rp
+      if (rp > maxR) maxR = rp
+      nOut = n + 2
+    }
+  }
   profileMaxR = maxR
-  return n
+  return nOut
 }
 
 /**
@@ -1997,11 +2267,28 @@ function echangerClip(cnt: number): number {
   return cnt
 }
 
+/**
+ * `vif` — le tracé est EN COURS (le ruban vif du canvas, l'essai sous la main
+ * du bloc d'essai) : sa géométrie reste celle d'avant la tranche A28, sans
+ * l'échantillon du plateau que reçoit le trait FINI (cf. `buildProfile`).
+ *
+ * ⚠️ UN ARGUMENT, ET PAS UN CHAMP DE `BrushOptions` : `liveBrush` est rangé TEL
+ * QUEL dans le trait par `addStroke` au relâché. Un drapeau posé sur lui serait
+ * persisté, et priverait le trait fini de l'échantillon pour toujours.
+ *
+ * ⚠️ TOUT RENDU D'UN TRACÉ « EN TRAIN DE SE FAIRE » le passe à `true` — dont le
+ * futur REJEU ANIMÉ (P2), qui retesselle chaque trait PRÉFIXE PAR PRÉFIXE : sans
+ * lui, chaque préfixe court recevrait son échantillon et le rejeu montrerait
+ * l'encre fantôme que la garde a mesurée sur le 2e jet d'A28 (un corps posé près
+ * du point de pose, puis rongé à mesure que le trait s'allonge). Seul le dernier
+ * préfixe — le trait fini — le passe à `false`.
+ */
 export function tessellateStroke(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
+  vif = false,
 ): StrokeGeometry {
-  const n = buildProfile(rawPoints, opts)
+  const n = buildProfile(rawPoints, opts, true, !vif)
   if (n === 0) {
     return {
       positions: scratchPos,

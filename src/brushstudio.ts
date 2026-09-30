@@ -563,7 +563,9 @@ function dessinerPad(): void {
   ctx.clearRect(0, 0, padW, padH)
   for (const e of essais) {
     const { brush, alpha, pressureOn } = hooks.brush(e.type)
-    const geo = tessellateStroke(courber(e.pts, pressureOn), brush)
+    // L'essai sous la main est un tracé EN COURS, comme le ruban vif du canvas
+    // (A28) ; au lâcher, `refresh()` le redessine fini.
+    const geo = tessellateStroke(courber(e.pts, pressureOn), brush, e === essaiEnCours)
     if (geo.indexCount === 0) continue
     sctx.clearRect(0, 0, padW, padH)
     sctx.fillStyle = e.color

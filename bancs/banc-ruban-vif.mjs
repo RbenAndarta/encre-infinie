@@ -1,0 +1,590 @@
+/**
+ * BANC DU RUBAN VIF — le trait EN COURS frame par frame, et ce que le relâché
+ * en fait (constat A28 de l'atelier, leçon n°166).
+ *
+ * ═══ POURQUOI CE BANC EXISTE, ET POURQUOI IL A CHANGÉ DE CRITÈRE ═══
+ *
+ * Le trait en cours est re-tessellé ENTIER à chaque frame depuis `livePoints`
+ * (`main.ts`, `tessellateStroke(livePoints, liveBrush, true)`). Deux jets du
+ * correctif A28 ont été refusés pour ce qu'ils faisaient à CE ruban-là, que le
+ * trait fini ne montre pas :
+ *  - le 1er jet (`docs/atelier/a28-premier-jet.patch`) faisait PULSER la tête :
+ *    pleine sur les premières frames, puis ~50 % de moins au 4ᵉ point ;
+ *  - le 2e jet (`docs/atelier/a28-deuxieme-jet.patch`) posait le corps plein
+ *    près du point de pose, que le fuseau de départ rongeait ensuite à mesure
+ *    que le trait s'allongeait : de l'ENCRE FANTÔME, affichée à une frame et
+ *    absente du trait fini (garde, 30/09 : > ¼ de disque de corps dans
+ *    3 604 rejeux sur 3 960).
+ * La version de ce banc qui a laissé passer le 2e jet jugeait des grandeurs
+ * GLOBALES — rayon max, demi-largeur max, aire —, dont aucune ne baisse quand
+ * le corps GLISSE vers l'avant. Le critère est désormais LOCAL : l'encre qu'une
+ * frame a montrée et que le trait fini ne contient pas.
+ *
+ * ═══ LE CADRE DU 3e JET, QUE CE BANC ÉPINGLE ═══
+ *
+ *  (V) le ruban vif est celui de HEAD, AU BIT, à toutes les frames — à une
+ *      exception près, voulue et nommée : une frame qui ne voit que DEUX points
+ *      bruts. La pression y est rendue (perfect-freehand la remplaçait par 0,5
+ *      en densifiant) ; on prouve alors que l'arbre y rend EXACTEMENT ce que
+ *      rendrait HEAD nourri des cinq points densifiés avec leur pression — la
+ *      pression est la seule différence ;
+ *  (S) le trait fini CONTIENT sa dernière frame, à ε près : au relâché, l'encre
+ *      est ajoutée (l'échantillon du plateau), et n'est retirée qu'en liseré ;
+ *  (F) ENCRE FANTÔME = (union des frames du ruban vif) − (trait fini), en
+ *      disques de corps : arbre ≤ base + ε sur chaque rejeu, et aucun rejeu
+ *      au-dessus de ¼ de disque là où la base n'y était pas ;
+ *  (T) le trait fini d'un geste court est VISIBLE (demi-largeur ≥ ¼ × corps) ;
+ *  (C) le trait fini DENSE et long ≡ base au bit, options du ruban vif et d'un
+ *      trait rangé ;
+ *  (K) le BAKÉ ≡ l'ÉCRAN : `tessellateStroke(bakeRadius(…), bakedBrush(…))`
+ *      redonne le trait fini — c'est ce que lisent la gomme (`sommetDansEncre`),
+ *      les morceaux de découpe, la simplification et l'export. Contre-preuve :
+ *      l'« option (a) » du 3e jet (`docs/atelier/a28-troisieme-jet-option-a.patch`,
+ *      l'échantillon posé APRÈS le lissage à l'écran) doit y tomber — un tap gommé
+ *      ou découpé y bougeait jusqu'à 0,45 disque.
+ *
+ * ═══ LA TOLÉRANCE ε = 0,05 DISQUE DE CORPS, ET POURQUOI ELLE EXISTE ═══
+ *
+ * Arbitrage de l'orchestrateur (30/09), pris sur mesures. L'échantillon est un
+ * sommet du PROFIL BRUT — c'est ce qui rend (K) exact —, donc il change les arcs
+ * de la spline voisins : sur un geste court, courbe et rapide, la ligne centrale
+ * finale s'écarte de celle de la dernière frame (~0,7 px dans un crochet de
+ * rayon 12 à 2 500 px/s), et un liseré peut disparaître au relâché à
+ * l'intérieur du virage. Mesuré sur la matrice de ce banc : 3 gestes sur 1 980
+ * au-delà de 0,02 disque, 0,035 au pire ; encre fantôme au pire base + 0,024.
+ * 0,05 disque borne ce prix avec la marge du bruit de rastérisation (grille au
+ * sixième du rayon, plafonnée à 0,5 px) ; les deux jets refusés restent, eux,
+ * à des DISQUES entiers au-dessus (pire 2,2 et 2,5).
+ * Contre-preuves : les deux jets refusés doivent tomber sur (F) — à ε = 0,05
+ * disque comme au-delà ; l'option (a) doit tomber sur (K) ; la base doit tomber
+ * sur (T) ; les comparateurs doivent voir un sommet déplacé et une encre
+ * manquante.
+ *
+ * ═══ CE QUI EST REJOUÉ ═══
+ *
+ * Les formes de la garde — droite, crochet (R 12), c (R 25), S (R 20), V
+ * (100°) — sur 30, 60 et 120 px, à 300, 800 et 2 500 px/s (60 ms
+ * d'accélération : leçon n°59), stylet 120 Hz coalescé par frame sous les deux
+ * phases (la 1re frame voit 1 puis 3, 5… points, ou 2 puis 4, 6…) et souris
+ * (pression simulée). Les onze brosses à fuseaux, lues dans `src/tools.ts`, à
+ * leur taille par défaut et à 30 (bornée au maximum de la brosse), avec les
+ * options EXACTES du ruban vif (`makeBrush`). (V) est aussi rejoué à 60 et
+ * 240 Hz.
+ *
+ *     BANC_BASE=<commit> npm run banc:ruban-vif     (défaut 8fe0580)
+ *
+ * Aucun serveur, aucun navigateur : la question est géométrique, déterministe
+ * au bit. Le CÂBLAGE (qui tessellise en mode vif) est relu dans `main.ts` et
+ * `brushstudio.ts` en prémisse — rouge s'il a bougé.
+ */
+
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { jouer } from './harnais.mjs'
+
+const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..')
+const BASE = process.env.BANC_BASE ?? '8fe0580'
+const JETS = [
+  ['jet1', 'docs/atelier/a28-premier-jet.patch'],
+  ['jet2', 'docs/atelier/a28-deuxieme-jet.patch'],
+  ['optA', 'docs/atelier/a28-troisieme-jet-option-a.patch'],
+]
+
+/* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
+
+const PRESSION = 0.7
+const FORMES = ['droite', 'crochet', 'c', 's', 'v']
+const LONGUEURS = [30, 60, 120]
+const VITESSES = [300, 800, 2500]
+const GRANDE_TAILLE = 30
+/** ¼ de disque de corps : le seuil de la garde pour « une encre fantôme ». */
+const SEUIL_FANTOME = 0.25
+/** Tolérance de (S) et de (F), en disques de corps — ARBITRÉE, cf. l'en-tête
+ * (« LA TOLÉRANCE ε = 0,05 DISQUE DE CORPS »). */
+const EPS_DISQUE = 0.05
+const SEUIL_VISIBLE = 0.25
+
+/* ───────────────────── les brosses, lues dans tools.ts ───────────────────── */
+
+function brosses() {
+  const src = readFileSync(join(RACINE, 'src/tools.ts'), 'utf8')
+  const debut = src.indexOf('const BRUSHES: Record<BrushKind, BrushDef> = {')
+  if (debut < 0) throw new Error('tools.ts : table BRUSHES introuvable')
+  const fin = src.indexOf('\n}\n', debut)
+  const out = []
+  for (const l of src.slice(debut, fin).split('\n')) {
+    const m = /^\s+(\w+): (\{.*\}),?\s*$/.exec(l)
+    if (m) out.push({ kind: m[1], ...Function(`return ${m[2]}`)() })
+  }
+  return out
+}
+
+/** `brushParams().geo` puis `makeBrush` (main.ts), aux réglages d'usine. */
+function optionsVives(d, taille, stylet) {
+  return {
+    size: taille,
+    thinning: d.defPressure ? d.thinning : 0,
+    streamline: d.defStreamline,
+    simulatePressure: d.defPressure ? !stylet : false,
+    taperStart: d.taperStart * taille,
+    taperEnd: d.taperEnd * taille,
+    taperTip: d.defTaperTip,
+    tip: d.defTip,
+    grain: d.defOpacity >= 1 ? d.defGrain : 0,
+  }
+}
+/** `tessOptionsFor` d'un trait rangé, à son zoom de dessin, sans verrou. */
+const optionsRangees = (o) => ({ ...o, minRadius: 0.35, detail: 1, radiusScale: 1, netCut: true })
+const corps = (o, p) => Math.max(o.size * (0.5 - o.thinning * (0.5 - p)), 0.35)
+
+/* ─────────────────────────────── les gestes ─────────────────────────────── */
+
+/** Position à l'abscisse curviligne `s` — les formes de la garde. */
+function pos(forme, s, L) {
+  if (forme === 'droite') return [200 + s, 400]
+  if (forme === 'crochet' || forme === 'c') {
+    const R = forme === 'crochet' ? 12 : 25
+    const th = s / R
+    return [200 + R * Math.sin(th), 400 - R * (1 - Math.cos(th))]
+  }
+  if (forme === 's') {
+    const R = 20
+    const h = L / 2
+    if (s <= h) {
+      const th = s / R
+      return [200 + R * Math.sin(th), 400 - R * (1 - Math.cos(th))]
+    }
+    const th0 = h / R
+    const cx = 200 + R * Math.sin(th0)
+    const cy = 400 - R * (1 - Math.cos(th0))
+    const tx = Math.cos(th0)
+    const ty = -Math.sin(th0)
+    const th = (s - h) / R
+    // Le second arc tourne à l'OPPOSÉ du premier (c'est ce qui fait un S).
+    return [cx + R * Math.sin(th) * tx - R * (1 - Math.cos(th)) * ty, cy + R * Math.sin(th) * ty + R * (1 - Math.cos(th)) * tx]
+  }
+  // V : un aller, puis une branche relevée (l'expression de la garde, a = 100°).
+  const h = L / 2
+  if (s <= h) return [200 + s, 400]
+  const a = (100 * Math.PI) / 180
+  return [200 + h - (s - h) * Math.cos(a), 400 - (s - h) * Math.sin(a)]
+}
+
+/** Échantillons à `hz` : départ lent (accélération linéaire), puis croisière. */
+function geste(forme, v, L, stylet, hz = 120) {
+  const a = v / 0.06
+  const arc = (t) => (t < 0.06 ? 0.5 * a * t * t : 0.5 * v * 0.06 + v * (t - 0.06))
+  const pts = []
+  for (let i = 0; ; i++) {
+    const s = Math.min(L, arc(i / hz))
+    const [x, y] = pos(forme, s, L)
+    pts.push([x, y, stylet ? PRESSION : 0.5])
+    if (s >= L) break
+  }
+  return pts
+}
+/** Points vus par la frame `f`, `k` points par frame. */
+const vus = (f, phase, N, k) => Math.min(N, 1 + phase + k * f)
+
+/** Les cinq points que `deuxPointsPresses` (tessellate.ts) donne à deux points
+ * bruts — l'expression de `lrp`, pression interpolée. Sert à prouver que la
+ * seule différence d'une frame à deux points est la pression rendue. */
+function densifie(a, b) {
+  const out = [[a[0], a[1], a[2]]]
+  for (let i = 1; i < 5; i++) {
+    const t = i / 4
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t])
+  }
+  return out
+}
+
+/* ───────────────────── les tessellateurs, dans Node ───────────────────── */
+
+async function bâtir() {
+  const tmp = mkdtempSync(join(tmpdir(), 'banc-ruban-'))
+  const src = execFileSync('git', ['show', `${BASE}:src/tessellate.ts`], { cwd: RACINE, encoding: 'utf8', maxBuffer: 1 << 24 })
+  writeFileSync(join(tmp, 'base.ts'), src)
+  const entrees = [['base', join(tmp, 'base.ts')], ['arbre', join(RACINE, 'src/tessellate.ts')]]
+  // Les JETS REFUSÉS, chacun sur une COPIE de la base (jamais l'arbre partagé).
+  for (const [nom, patch] of JETS) {
+    mkdirSync(join(tmp, nom, 'src'), { recursive: true })
+    writeFileSync(join(tmp, nom, 'src/tessellate.ts'), src)
+    execFileSync('patch', ['-p1', '-s', '-i', join(RACINE, patch)], { cwd: join(tmp, nom) })
+    entrees.push([nom, join(tmp, nom, 'src/tessellate.ts')])
+  }
+  const esbuild = await import('esbuild')
+  const T = {}
+  for (const [nom, entree] of entrees) {
+    await esbuild.build({
+      entryPoints: [entree], bundle: true, format: 'esm', platform: 'node',
+      outfile: join(tmp, `${nom}.mjs`), logLevel: 'warning', absWorkingDir: RACINE,
+      nodePaths: [join(RACINE, 'node_modules')],
+    })
+    T[nom] = await import(join(tmp, `${nom}.mjs`))
+  }
+  return T
+}
+
+/* ───────────────────────────── rastérisation ───────────────────────────── */
+
+/** Cellules dont le CENTRE est dans un triangle de la géométrie. */
+function raster(g, grid) {
+  const { x0, y0, W, H, h } = grid
+  const m = new Uint8Array(W * H)
+  const P = g.positions
+  const I = g.indices
+  for (let t = 0; t < g.indexCount; t += 3) {
+    const ax = P[2 * I[t]], ay = P[2 * I[t] + 1]
+    const bx = P[2 * I[t + 1]], by = P[2 * I[t + 1] + 1]
+    const cx = P[2 * I[t + 2]], cy = P[2 * I[t + 2] + 1]
+    const a2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    if (a2 === 0) continue
+    const sg = a2 > 0 ? 1 : -1
+    const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - x0) / h - 0.5))
+    const i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx, cx) - x0) / h - 0.5))
+    const j0 = Math.max(0, Math.ceil((Math.min(ay, by, cy) - y0) / h - 0.5))
+    const j1 = Math.min(H - 1, Math.floor((Math.max(ay, by, cy) - y0) / h - 0.5))
+    for (let jj = j0; jj <= j1; jj++) {
+      const py = y0 + (jj + 0.5) * h
+      for (let ii = i0; ii <= i1; ii++) {
+        const px = x0 + (ii + 0.5) * h
+        if (sg * ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) >= 0 &&
+          sg * ((cx - bx) * (py - by) - (cy - by) * (px - bx)) >= 0 &&
+          sg * ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) >= 0) m[jj * W + ii] = 1
+      }
+    }
+  }
+  return m
+}
+/** Cellules de `a` absentes de `b`. */
+function manque(a, b) {
+  let n = 0
+  for (let i = 0; i < a.length; i++) if (a[i] && !b[i]) n++
+  return n
+}
+/** Demi-largeur : plus grand disque inscrit, par transformée de distance
+ * euclidienne exacte (Felzenszwalb), en cellules. */
+function demiLargeur(m, W, H) {
+  const INF = 1e20
+  const d = new Float64Array(W * H)
+  for (let k = 0; k < m.length; k++) d[k] = m[k] ? INF : 0
+  const L = Math.max(W, H)
+  const f = new Float64Array(L), dd = new Float64Array(L), v = new Int32Array(L), z = new Float64Array(L + 1)
+  const passe = (len) => {
+    let k = 0
+    v[0] = 0; z[0] = -INF; z[1] = INF
+    for (let q = 1; q < len; q++) {
+      let s2 = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k])
+      while (s2 <= z[k]) { k--; s2 = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]) }
+      k++; v[k] = q; z[k] = s2; z[k + 1] = INF
+    }
+    k = 0
+    for (let q = 0; q < len; q++) {
+      while (z[k + 1] < q) k++
+      dd[q] = (q - v[k]) * (q - v[k]) + f[v[k]]
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < H; y++) f[y] = d[y * W + x]
+    passe(H)
+    for (let y = 0; y < H; y++) d[y * W + x] = dd[y]
+  }
+  let max2 = 0
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) f[x] = d[y * W + x]
+    passe(W)
+    for (let x = 0; x < W; x++) if (m[y * W + x] && dd[x] > max2) max2 = dd[x]
+  }
+  return Math.max(0, Math.sqrt(max2) - 0.5)
+}
+
+function geoBits(g) {
+  return { pos: Array.from(g.positions.subarray(0, g.vertexCount * 2)), idx: Array.from(g.indices.subarray(0, g.indexCount)) }
+}
+function memesBits(a, b) {
+  if (a.pos.length !== b.pos.length || a.idx.length !== b.idx.length) return false
+  for (let k = 0; k < a.pos.length; k++) if (!Object.is(a.pos[k], b.pos[k])) return false
+  for (let k = 0; k < a.idx.length; k++) if (a.idx[k] !== b.idx[k]) return false
+  return true
+}
+
+/**
+ * Un rejeu : le ruban vif frame par frame (le mode `vif` de l'arbre ; les
+ * autres versions n'ont pas ce mode, leur ruban EST leur tracé), puis le trait
+ * fini. Rend l'encre fantôme, le manque de la dernière frame dans le trait fini,
+ * et le raster du trait fini.
+ */
+function rejeu(M, pts, o, phase, k, grid, vif) {
+  const N = pts.length
+  const union = new Uint8Array(grid.W * grid.H)
+  let derniere = null
+  for (let f = 0; ; f++) {
+    const nv = vus(f, phase, N, k)
+    const m = raster(vif ? M.tessellateStroke(pts.slice(0, nv), o, true) : M.tessellateStroke(pts.slice(0, nv), o), grid)
+    for (let i = 0; i < m.length; i++) union[i] |= m[i]
+    derniere = m
+    if (nv === N) break
+  }
+  const fini = raster(M.tessellateStroke(pts, o), grid)
+  return { fantome: manque(union, fini), manqueDerniere: manque(derniere, fini), fini }
+}
+
+const disq = (x) => (x === Infinity ? '—' : x.toFixed(3))
+
+/* ─────────────────────────────── le banc ─────────────────────────────── */
+
+await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fini ⊇ dernière frame (A28)', async (j) => {
+  const t0 = Date.now()
+  const T = await bâtir()
+  j.note(`base ${BASE} · arbre = src/tessellate.ts · jet1/jet2/optA = base + ${JETS.map((x) => x[1]).join(' / ')}`)
+
+  /* ── prémisses de câblage ── */
+  const main = readFileSync(join(RACINE, 'src/main.ts'), 'utf8')
+  const studio = readFileSync(join(RACINE, 'src/brushstudio.ts'), 'utf8')
+  const vifs = (main.match(/tessellateStroke\(livePoints[^)]*\)/g) ?? [])
+  j.cas('prémisse : le ruban vif est tessellé EN MODE VIF, et c’est le seul tessellage de livePoints (main.ts)',
+    '1 appel, `(livePoints, liveBrush, true)`', vifs.join(' · ') || 'aucun',
+    vifs.length === 1 && vifs[0] === 'tessellateStroke(livePoints, liveBrush, true)')
+  const cablage = main.includes('...p.geo,') && main.includes("simulatePressure: dyn ? false : p.pressureOn ? pointerType !== 'pen' : false")
+  j.cas('prémisse : liveBrush = { ...geo, thinning, simulatePressure } (makeBrush)', 'câblage relu',
+    cablage ? 'câblage relu' : 'A BOUGÉ — options du banc à revoir', cablage)
+  const pad = studio.includes('tessellateStroke(courber(e.pts, pressureOn), brush, e === essaiEnCours)')
+  j.cas('prémisse : l’essai EN COURS du bloc d’essai (Brush Studio) est tessellé en mode vif', 'présent', pad ? 'présent' : 'ABSENT', pad)
+  const toutes = brosses()
+  const effilees = toutes.filter((d) => d.taperStart > 0 || d.taperEnd > 0)
+  j.cas('prémisse : brosses à fuseaux lues dans tools.ts', '11 sur 16', `${effilees.length} sur ${toutes.length}`,
+    effilees.length === 11 && toutes.length === 16)
+
+  const bilan = []
+  let framesV = 0, framesVDiff = 0, frames2 = 0, frames2Diff = 0, frames2Pression = 0
+  const vHorsDeux = []
+  let nC = 0, cIdem = 0
+  const cDiff = []
+  let cpS = 0
+  let cpSCfg = ''
+  for (const d of effilees) {
+    for (const taille of [...new Set([d.def, Math.min(GRANDE_TAILLE, d.max)])]) {
+      for (const stylet of [true, false]) {
+        const o = optionsVives(d, taille, stylet)
+        const Rc = corps(o, stylet ? PRESSION : 0.5)
+        const disque = Math.PI * Rc * Rc
+        for (const forme of FORMES) for (const L of LONGUEURS) for (const v of VITESSES) {
+          const pts = geste(forme, v, L, stylet)
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+          for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]) }
+          const mg = taille + 4
+          const h = Math.max(0.1, Math.min(0.5, Rc / 6))
+          const grid = { x0: x0 - mg, y0: y0 - mg, h, W: Math.ceil((x1 - x0 + 2 * mg) / h) + 1, H: Math.ceil((y1 - y0 + 2 * mg) / h) + 1 }
+          const cell = h * h
+          for (const phase of [0, 1]) {
+            const rb = rejeu(T.base, pts, o, phase, 2, grid, false)
+            const ra = rejeu(T.arbre, pts, o, phase, 2, grid, true)
+            const r1 = rejeu(T.jet1, pts, o, phase, 2, grid, false)
+            const r2 = rejeu(T.jet2, pts, o, phase, 2, grid, false)
+            const dlA = phase === 0 ? demiLargeur(ra.fini, grid.W, grid.H) * h / Rc : NaN
+            const dlB = phase === 0 ? demiLargeur(rb.fini, grid.W, grid.H) * h / Rc : NaN
+            // (K) une fois par geste (phase 0) : le baké relissé contre l'écran,
+            // au bit et au raster ; et l'option (a) en contre-preuve.
+            let bkA = NaN, bkBits = true, bkOptA = NaN
+            if (phase === 0) {
+              const gE = geoBits(T.arbre.tessellateStroke(pts, o))
+              const gK = geoBits(T.arbre.tessellateStroke(T.arbre.bakeRadius(pts, o), T.arbre.bakedBrush(o)))
+              bkBits = memesBits(gE, gK)
+              const bakeA = raster(T.arbre.tessellateStroke(T.arbre.bakeRadius(pts, o), T.arbre.bakedBrush(o)), grid)
+              bkA = ((manque(ra.fini, bakeA) + manque(bakeA, ra.fini)) * cell) / disque
+              const finiOpt = raster(T.optA.tessellateStroke(pts, o), grid)
+              const bakeOpt = raster(T.optA.tessellateStroke(T.optA.bakeRadius(pts, o), T.optA.bakedBrush(o)), grid)
+              bkOptA = ((manque(finiOpt, bakeOpt) + manque(bakeOpt, finiOpt)) * cell) / disque
+            }
+            bilan.push({
+              d, taille, stylet, forme, L, v, phase,
+              cfg: `${d.title} ${taille} · ${stylet ? 'stylet' : 'souris'} · ${forme} ${L} px · ${v} px/s · phase ${phase}`,
+              fB: (rb.fantome * cell) / disque, fA: (ra.fantome * cell) / disque,
+              f1: (r1.fantome * cell) / disque, f2: (r2.fantome * cell) / disque,
+              sA: (ra.manqueDerniere * cell) / disque, dlA, dlB, bkA, bkBits, bkOptA,
+            })
+            // Contre-preuve de (S) : le trait fini de la BASE ne contient pas
+            // l'encre que l'arbre ajoute au relâché — l'instrument doit le voir.
+            const cp = (manque(ra.fini, rb.fini) * cell) / disque
+            if (cp > cpS) {
+              cpS = cp
+              cpSCfg = `${d.title} ${taille} · ${stylet ? 'stylet' : 'souris'} · ${forme} ${L} px · ${v} px/s · phase ${phase}`
+            }
+          }
+          // (V) le ruban vif ≡ HEAD au bit, frame par frame, à 60, 120 et 240 Hz.
+          for (const [hz, phases] of [[60, [0]], [120, [0, 1]], [240, [0, 1]]]) {
+            const ph = hz === 120 ? pts : geste(forme, v, L, stylet, hz)
+            const kk = hz / 60
+            for (const phase of phases) {
+              for (let f = 0; ; f++) {
+                const nv = vus(f, phase, ph.length, kk)
+                const pre = ph.slice(0, nv)
+                const a = geoBits(T.arbre.tessellateStroke(pre, o, true))
+                const b = geoBits(T.base.tessellateStroke(pre, o))
+                framesV++
+                if (nv === 2) frames2++
+                if (!memesBits(a, b)) {
+                  framesVDiff++
+                  if (nv !== 2) { if (vHorsDeux.length < 5) vHorsDeux.push(`${d.title} ${taille} ${forme} ${L} ${v} ${hz} Hz f${f} (${nv} pts)`) } else {
+                    frames2Diff++
+                    // La SEULE différence permise : la pression rendue.
+                    if (memesBits(a, geoBits(T.base.tessellateStroke(densifie(pre[0], pre[1]), o)))) frames2Pression++
+                  }
+                }
+                if (nv === ph.length) break
+              }
+            }
+          }
+        }
+        // (C) le trait FINI dense et long ≡ base au bit.
+        for (const forme of ['droite', 'c', 's']) for (const v of VITESSES) {
+          const pts = geste(forme === 'c' ? 'droite' : forme, v, 360, stylet)
+          if (forme === 'c') for (const p of pts) { const th = (p[0] - 200) / 140; p[0] = 200 + 140 * Math.sin(th); p[1] = 400 - 140 * (1 - Math.cos(th)) }
+          for (const [oo, pp] of [[o, pts], [optionsRangees(o), new Float32Array(pts.flat())]]) {
+            nC++
+            if (memesBits(geoBits(T.base.tessellateStroke(pp, oo)), geoBits(T.arbre.tessellateStroke(pp, oo)))) cIdem++
+            else if (cDiff.length < 6) cDiff.push(`${d.title} ${taille} ${stylet ? 'stylet' : 'souris'} ${forme} ${v}`)
+          }
+        }
+      }
+    }
+  }
+
+  /* ── (V) ruban vif ≡ HEAD ── */
+  j.cas(`(V) ruban vif ≡ HEAD au bit sur toute frame qui voit ≠ 2 points bruts (${framesV} frames, 60/120/240 Hz)`,
+    '0 frame différente', `${framesVDiff - frames2Diff} frame(s) différente(s)${vHorsDeux.length ? ' — ' + vHorsDeux.join(' ; ') : ''}`,
+    framesVDiff - frames2Diff === 0)
+  j.cas(`(V) aux ${frames2} frames à DEUX points bruts : la seule différence est la pression rendue (≡ HEAD nourri des 5 points densifiés)`,
+    `${frames2Diff}/${frames2Diff}`, `${frames2Pression}/${frames2Diff} (${frames2Diff} frames diffèrent de HEAD, ${frames2 - frames2Diff} identiques)`,
+    frames2Pression === frames2Diff)
+
+  /* ── (S) trait fini ⊇ dernière frame ── */
+  const pireS = bilan.reduce((m, b) => (b.sA > m.sA ? b : m), bilan[0])
+  j.cas(`(S) le trait FINI contient sa dernière frame (${bilan.length} rejeux)`, `manque ≤ ${EPS_DISQUE} disque`,
+    `pire ${disq(pireS.sA)} disque (${pireS.cfg})`, pireS.sA <= EPS_DISQUE)
+  j.cas('contre-preuve : le trait fini de la BASE contiendrait partout celui de l’arbre (l’instrument de (S) voit l’encre ajoutée)', `manque ≤ ${EPS_DISQUE}`,
+    `pire manque ${disq(cpS)} disque (${cpSCfg})`, cpS <= EPS_DISQUE, { contrePreuve: true })
+
+  /* ── (F) encre fantôme ── */
+  const pireF = (cle) => bilan.reduce((m, b) => (b[cle] > m[cle] ? b : m), bilan[0])
+  const excA = bilan.filter((b) => b.fA > b.fB + EPS_DISQUE)
+  const neufA = bilan.filter((b) => b.fA > SEUIL_FANTOME && b.fB <= SEUIL_FANTOME)
+  const pA = pireF('fA'), pB = pireF('fB')
+  j.cas(`(F) encre fantôme de l’arbre ≤ base + ${EPS_DISQUE} disque, sur chaque rejeu (${bilan.length})`, '0 rejeu au-dessus',
+    `${excA.length} au-dessus${excA.length ? ' — ' + excA.slice(0, 3).map((b) => `${b.cfg} : ${disq(b.fA)} contre ${disq(b.fB)}`).join(' ; ') : ''} · pire arbre ${disq(pA.fA)}, pire base ${disq(pB.fB)}`,
+    excA.length === 0)
+  j.cas(`(F) aucun rejeu au-dessus de ${SEUIL_FANTOME} disque là où la base n’y était pas`, '0', `${neufA.length}`, neufA.length === 0)
+  for (const [cle, nom] of [['f1', 'PREMIER'], ['f2', 'DEUXIÈME']]) {
+    const exc = bilan.filter((b) => b[cle] > b.fB + EPS_DISQUE)
+    const neuf = bilan.filter((b) => b[cle] > SEUIL_FANTOME && b.fB <= SEUIL_FANTOME)
+    const p = pireF(cle)
+    j.cas(`contre-preuve : le ${nom} jet passerait (F)`, '0 rejeu au-dessus de la base',
+      `${exc.length} au-dessus, ${neuf.length} neufs > ¼ disque — pire ${disq(p[cle])} disque (${p.cfg})`,
+      exc.length === 0 && neuf.length === 0, { contrePreuve: true })
+  }
+
+  /* ── (T) le trait fini d'un geste court est visible ── */
+  const courts = bilan.filter((b) => b.phase === 0)
+  const pireT = courts.reduce((m, b) => (b.dlA < m.dlA ? b : m), courts[0])
+  j.cas(`(T) le trait FINI est visible : demi-largeur ≥ ¼ × corps (${courts.length} gestes de 30 à 120 px)`, `≥ ${SEUIL_VISIBLE}`,
+    `pire ${pireT.dlA.toFixed(3)} × corps (${pireT.cfg})`, pireT.dlA >= SEUIL_VISIBLE)
+  const baseVis = courts.filter((b) => b.dlB >= SEUIL_VISIBLE).length
+  j.cas('contre-preuve : le trait fini de la BASE serait toujours visible', `${courts.length}/${courts.length}`,
+    `${baseVis}/${courts.length} (pire ${Math.min(...courts.map((b) => b.dlB)).toFixed(3)} × corps)`, baseVis === courts.length, { contrePreuve: true })
+
+  /* ── (C) le trait fini dense ≡ base ── */
+  j.cas('(C) trait FINI dense (360 px, départ lent) ≡ base au bit, options du ruban vif ET d’un trait rangé', `${nC}/${nC}`,
+    `${cIdem}/${nC}${cDiff.length ? ' — ' + cDiff.join(' ; ') : ''}`, cIdem === nC)
+  const g0 = geoBits(T.arbre.tessellateStroke(geste('droite', 800, 120, true), optionsVives(effilees[0], effilees[0].def, true)))
+  const nudge = { pos: g0.pos.slice(), idx: g0.idx }
+  nudge.pos[1] = Math.fround(nudge.pos[1] + Math.abs(nudge.pos[1]) * 2 ** -20 + 1e-6)
+  j.cas('contre-preuve : le comparateur tiendrait pour égales deux géométries dont UN sommet diffère', 'égales',
+    memesBits(g0, nudge) ? 'égales' : 'différentes', memesBits(g0, nudge), { contrePreuve: true })
+
+  /* ── (K) le baké ≡ l'écran ── */
+  const g1 = bilan.filter((b) => b.phase === 0)
+  const q = (cle, p) => { const v = g1.map((b) => b[cle]).sort((x, y) => x - y); return v[Math.min(v.length - 1, Math.floor(p * v.length))] }
+  const resume = (cle) => `> 0 : ${g1.filter((b) => b[cle] > 0).length}/${g1.length} · p90 ${disq(q(cle, 0.9))} · p99 ${disq(q(cle, 0.99))} · max ${disq(q(cle, 1))}`
+  const bitsK = g1.filter((b) => b.bkBits).length
+  j.cas(`(K) le BAKÉ relissé ≡ le trait fini à l’écran (${g1.length} gestes) — différence symétrique au raster, et au bit`, '0 disque · tous au bit',
+    `max ${disq(q('bkA', 1))} disque · ${bitsK}/${g1.length} au bit`, q('bkA', 1) === 0 && bitsK === g1.length)
+  const pireOpt = g1.reduce((m, b) => (b.bkOptA > m.bkOptA ? b : m), g1[0])
+  j.cas('contre-preuve : l’option (a) du 3e jet (échantillon posé après le lissage) passerait (K)', '0 disque',
+    `${resume('bkOptA')} (pire : ${pireOpt.cfg})`, q('bkOptA', 1) === 0, { contrePreuve: true })
+
+  /* ── tables ── */
+  j.note('— encre fantôme par brosse (pire rejeu, en disques de corps) : base | arbre | 1er jet | 2e jet ; rejeux > ¼ disque ; (S) pire manque ; (T) pire visibilité du trait fini')
+  for (const d of effilees) {
+    for (const taille of [...new Set([d.def, Math.min(GRANDE_TAILLE, d.max)])]) {
+      const sel = bilan.filter((b) => b.d === d && b.taille === taille)
+      const mx = (c) => Math.max(...sel.map((b) => b[c]))
+      const nb = (c) => sel.filter((b) => b[c] > SEUIL_FANTOME).length
+      const selT = sel.filter((b) => b.phase === 0)
+      j.note(`${(d.title + ' ' + taille).padEnd(26)} ${disq(mx('fB'))} | ${disq(mx('fA'))} | ${disq(mx('f1'))} | ${disq(mx('f2'))}` +
+        ` · > ¼ : ${nb('fB')} | ${nb('fA')} | ${nb('f1')} | ${nb('f2')} sur ${sel.length}` +
+        ` · (S) ${disq(mx('sA'))} · (T) arbre ≥ ${Math.min(...selT.map((b) => b.dlA)).toFixed(2)}, base ≥ ${Math.min(...selT.map((b) => b.dlB)).toFixed(2)}`)
+    }
+  }
+  const tot = (c, s) => bilan.filter((b) => b[c] > s).length
+  j.note(`TOTAL ${bilan.length} rejeux · > ¼ disque : base ${tot('fB', 0.25)} | arbre ${tot('fA', 0.25)} | 1er jet ${tot('f1', 0.25)} | 2e jet ${tot('f2', 0.25)}` +
+    ` · > 1 disque : ${tot('fB', 1)} | ${tot('fA', 1)} | ${tot('f1', 1)} | ${tot('f2', 1)}` +
+    ` · pire : ${disq(pB.fB)} | ${disq(pA.fA)} | ${disq(pireF('f1').f1)} | ${disq(pireF('f2').f2)}`)
+
+  /* ── (d) la tête du trait au point de pose, frame par frame ── */
+  // Demi-largeur sur la verticale x = 200 + dx d'une DROITE (y = 400), comme la
+  // garde : c'est là que le 2e jet posait puis retirait son corps.
+  const coupe = (g, x) => {
+    const P = g.positions, I = g.indices
+    let lo = Infinity, hi = -Infinity
+    for (let t = 0; t < g.indexCount; t += 3) {
+      for (let e = 0; e < 3; e++) {
+        const ax = P[2 * I[t + e]], ay = P[2 * I[t + e] + 1]
+        const bx = P[2 * I[t + (e + 1) % 3]], by = P[2 * I[t + (e + 1) % 3] + 1]
+        if ((ax - x) * (bx - x) <= 0 && ax !== bx) {
+          const y = ay + ((by - ay) * (x - ax)) / (bx - ax)
+          lo = Math.min(lo, y)
+          hi = Math.max(hi, y)
+        }
+      }
+    }
+    return hi > lo ? (hi - lo) / 2 : 0
+  }
+  for (const [kind, taille, dx] of [['pinceauSouple', 14, 6], ['plume', 20, 6]]) {
+    const d = effilees.find((b) => b.kind === kind)
+    const o = optionsVives(d, taille, true)
+    const pts = geste('droite', 800, 120, true)
+    j.note(`— (d) ${d.title} ${taille} · stylet · droite 120 px · 800 px/s · phase 0 : demi-largeur à x = +${dx} px du point de pose, frame par frame (corps ${corps(o, PRESSION).toFixed(2)} px)`)
+    j.note('   frame  pts |  base | arbre vif | 1er jet | 2e jet')
+    const w = (g) => coupe(g, 200 + dx).toFixed(2).padStart(6)
+    for (let f = 0; f < 12; f++) {
+      const nv = vus(f, 0, pts.length, 2)
+      const pre = pts.slice(0, nv)
+      j.note(`   f${String(f).padStart(2)}  ${String(nv).padStart(3)} | ${w(T.base.tessellateStroke(pre, o))} | ${w(T.arbre.tessellateStroke(pre, o, true))}    | ${w(T.jet1.tessellateStroke(pre, o))}  | ${w(T.jet2.tessellateStroke(pre, o))}`)
+      if (nv === pts.length) break
+    }
+    j.note(`   FINI  ${String(pts.length).padStart(3)} | ${w(T.base.tessellateStroke(pts, o))} | ${w(T.arbre.tessellateStroke(pts, o))}    | ${w(T.jet1.tessellateStroke(pts, o))}  | ${w(T.jet2.tessellateStroke(pts, o))}`)
+  }
+  // (d′) un geste COURT : c'est au relâché que l'échantillon apparaît, et
+  // seulement là — la dernière frame est celle de HEAD, le trait fini l'épaissit.
+  j.note('— (d′) gestes courts (droite, stylet, phase 0) : demi-largeur au milieu du geste — dernière frame du ruban vif, puis trait FINI')
+  j.note('   brosse · geste                   |  base frame → fini | arbre frame → fini | corps')
+  for (const [kind, taille] of [['pinceauSouple', 14], ['pinceauSouple', 30], ['plume', 20], ['paint', 30], ['calligraphie', 30]]) {
+    const d = effilees.find((b) => b.kind === kind)
+    const o = optionsVives(d, taille, true)
+    for (const [L, v] of [[30, 800], [60, 2500]]) {
+      const pts = geste('droite', v, L, true)
+      const x = 200 + L / 2
+      const f = (g) => coupe(g, x).toFixed(2).padStart(5)
+      j.note(`   ${(d.title + ' ' + taille).padEnd(22)} ${String(L).padStart(3)} px ${String(v).padStart(4)} px/s | ${f(T.base.tessellateStroke(pts, o))} → ${f(T.base.tessellateStroke(pts, o))}    | ${f(T.arbre.tessellateStroke(pts, o, true))} → ${f(T.arbre.tessellateStroke(pts, o))}     | ${corps(o, PRESSION).toFixed(2)}`)
+    }
+  }
+  mkdirSync(join(RACINE, 'bancs/sorties'), { recursive: true })
+  writeFileSync(join(RACINE, 'bancs/sorties/ruban-vif.json'), JSON.stringify({
+    base: BASE,
+    bilan: bilan.map(({ d, ...b }) => ({ brosse: d.kind, ...b })),
+  }))
+  j.note(`détail : bancs/sorties/ruban-vif.json · ${((Date.now() - t0) / 1000).toFixed(0)} s`)
+})

@@ -75,6 +75,8 @@ import {
   bandeSelfTest,
   type CauseFrontiere,
   contourDeBande,
+  debordDesBouts,
+  disqueDebordantEntame,
   largeurHorsEmbouts,
   morsurePartielleInfidele,
   planFaisable,
@@ -8208,7 +8210,7 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * puisse l'interroger.
  *
  * `refus` porte la CAUSE quand la bande est conservée, jamais un simple booléen :
- * les causes ne demandent pas la même action de qui les lit. Elles sont **SEIZE**,
+ * les causes ne demandent pas la même action de qui les lit. Elles sont **DIX-HUIT**,
  * et cette liste est tenue à jour parce qu'un compte faux y a déjà survécu à sa
  * correction (elle était écrite « trois » quand le code en portait six) :
  *
@@ -8220,6 +8222,8 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
  * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points, ou ne touche qu'UN point sans traverser l'axe : T1 ne la voit pas, T2 ne saurait pas la bissecter |
  * | `embout rond mordu en partie` | la bande entame le DISQUE d'un bout vrai : T2 y redonne le rayon PLEIN, donc le survivant reboucherait la morsure |
+ * | `disque intérieur débordant un bout, mordu en partie` | (A28) la bande entame le disque d'un point INTÉRIEUR qui passe au-delà du disque d'un bout de plus de 2 px écran — le tap fini, le départ d'un trait effilé lent : ni T1 ni T2 ne voient cette encre, la découpe avalait le tap entier |
+ * | `bande à fuseaux : son disque déborde son contour` | (A28) la BANDE (gomme à fuseaux, touche courte) porte un disque que `contourDeBande` ne voit pas : la découpe couperait une fente là où la bande gardée efface le disque |
  * | `morsure partielle (…)` | une section mordue n'est pas PLEINE : T2 reconstruit par rubans + spline, il ne coupe pas — hors traversée pleine, la forme rendue est devinée |
  * | `morsure partielle (bande dans l’encre, entre deux sous-points)` | (4c) la bande est DANS l'encre d'un trait fortement grossi, entre deux points et deux sous-points : ni section ni croisement — un sommet de la bande dans l'encre suffit à dire qu'elle mord |
  * | `frontière de découpe partielle (transition)` | (4c) la frontière que T2 bissecte entre deux points n'est pas pleine, et sa transition ou son demi-segment de grille dépasse 2 px écran — l'embout qui effleure le bord d'un trait épais : la découpe rebouchait l'entaille |
@@ -8238,6 +8242,8 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * le liseré toléré par la seule sonde de la garde, qui rastérise le tessellateur
  * (aucun geste de banc ne le déclenche encore).
  *
+ * Les deux causes (A28) sont exercées par `banc:gomme-plateau`, sur la chaîne de
+ * décision rejouée hors navigateur (T1, filets, T2) — tap, touches, gomme à fuseaux.
  * Toutes les autres sont exercées par `banc:gomme-destructive` sauf DEUX, et elles le disent.
  * `bande dégénérée` est une garde d'entrée que je ne sais pas déclencher. Et
  * `trop de tronçons` ne l'est PLUS depuis l'arbitrage du 18/09 : le seul geste
@@ -8501,6 +8507,20 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     plan.refus = 'bande dégénérée'
     return plan
   }
+  /**
+   * LA BANDE DONT LE CONTOUR NE DIT PAS TOUT (A28). Une gomme à FUSEAUX (réglage
+   * du Studio) posée en touche courte porte l'échantillon de plateau de son trait
+   * fini : un disque plein sur une corde de quelques px. `contourDeBande` ne voit
+   * que les sections en travers de la corde — un losange, une fente (garde,
+   * 30/09 : 4 % de la bande rendue sur un tap, 19 % à 6 px) —, alors que la bande
+   * gardée, elle, efface le disque. Matérialiser ici couperait une fente là où le
+   * refus efface un disque : on garde la bande dès que ce débord passe la
+   * tolérance d'une frontière. `bandeBaked` est en px d'ÉCRAN dé-rotés (cf.
+   * `endStroke`) : la même unité que `TOL_FRONTIERE_PX`. Le refus ne tombe qu'au
+   * premier candidat MORDU (plus bas) — une bande qui ne mord rien n'est jamais
+   * posée (B3).
+   */
+  const bandeDebordante = debordDesBouts(bandeBaked) > TOL_FRONTIERE_PX
   /**
    * LE BUDGET DE TRAVAIL DU SOUS-ÉCHANTILLONNAGE — créé UNE FOIS ICI, dépensé par
    * tous les candidats, et converti en SECTIONS VIRTUELLES par le poids du
@@ -8776,10 +8796,35 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
      * la bande. Évalué seulement quand tout le reste s'est tu.
      */
     const dansEncre = !mord && !aveugle && infidele === null && sommetDansEncre(baked, local)
-    if (!mord && !aveugle && infidele === null && !dansEncre) continue // la bbox le disait candidat, la géométrie dit non
+    /**
+     * ⚠️ LE DISQUE QUI DÉBORDE UN BOUT (A28, garde du 30/09) — l'encre que ni T1 ni
+     * T2 ne représentent : un point INTÉRIEUR dont le disque passe au-delà du
+     * disque d'un bout (cf. `debordEn`). Le tap fini en est le cas extrême — corps
+     * plein sur une corde de ~0,75 px entre deux bouts de rayon nul : une gomme en
+     * travers de la corde prenait toutes les sections et AVALAIT la touche entière
+     * (12 angles sur 36 au Fusain 20, 154 px² hors bande perdus). Le départ d'un
+     * trait effilé lent en porte aussi un, plus petit (jusqu'à 11 px mesurés AVANT
+     * A28). Une bande qui ENTAME un tel disque — bord dans le disque — se garde ;
+     * un disque entier sous la bande part avec elle, bout compris.
+     *
+     * Seuil : la tolérance d'une frontière de découpe, ramenée dans le repère de
+     * CE trait (px écran → unités du nœud ÷ `dz` → px locaux × `drawZoom`, le
+     * chemin inverse de `erreurPx` plus bas) : un débord plus petit ne peut
+     * déplacer la frontière de plus que la découpe ne s'autorise déjà. Il COMPTE
+     * COMME MORSURE, sinon une bande qui ne touche QUE ce disque serait un
+     * non-événement (n°150) alors que son aperçu y creuse.
+     */
+    const debordant = disqueDebordantEntame(baked, local, true, (TOL_FRONTIERE_PX * s.drawZoom) / dz)
+    if (!mord && !aveugle && infidele === null && !dansEncre && !debordant) continue // la bbox le disait candidat, la géométrie dit non
     if (nd !== ndNe) mordusNd.add(nd)
     if (plan.refus !== null) continue
     plan.mordus++
+    // La bande elle-même n'est pas son contour (cf. `bandeDebordante`) : la cause
+    // la plus fondamentale, elle précède tout ce qui tient au trait mordu.
+    if (bandeDebordante) {
+      plan.refus = 'bande à fuseaux : son disque déborde son contour'
+      continue
+    }
     // Le refus « pas du trait » vient APRÈS « épaisseur verrouillée » et
     // « translucide » (garde du 2026-09-15) : la bande est gardée dans les trois
     // cas, mais la cause rendue doit être la plus fondamentale — un surligneur
@@ -8829,6 +8874,10 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     // changerait rien à ce qu'il faut corriger.
     if (infidele === 'embout') {
       plan.refus = 'embout rond mordu en partie'
+      continue
+    }
+    if (debordant) {
+      plan.refus = 'disque intérieur débordant un bout, mordu en partie'
       continue
     }
     if (infidele === 'partielle') {
@@ -10741,6 +10790,15 @@ function selectByLasso(poly: number[]): void {
    * lui faut SON compteur et SA phrase, jamais ceux-ci (leçon n°117).
    */
   let rabattusInvisibles = 0
+  /**
+   * Traits COURTS dont le bord du lasso entame le corps (la paire du plateau,
+   * A28) : on ne sait pas les découper juste, repli « pris ENTIER si la médiane
+   * est dedans, rien sinon ». Deux issues, donc DEUX compteurs et deux phrases :
+   * « pris entier » n'est dit que là où `tintSelected` a été appelé (n°117).
+   * Les bandes de gomme n'y entrent pas — on ne s'excuse pas de l'invisible.
+   */
+  let plateauxPris = 0
+  let plateauxLaisses = 0
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
   let polyX0 = Infinity
   let polyY0 = Infinity
@@ -11023,6 +11081,29 @@ function selectByLasso(poly: number[]): void {
       continue
     }
     const baked = bakeRadius(s.points, s.brush)
+    /**
+     * LA PAIRE DU PLATEAU (A28) — cf. `disqueDebordantEntame` et le filet de
+     * `planifierGomme`. Transverse ou longitudinale, la découpe ne voit que l'AXE
+     * et ses sections : un lasso dont le bord traverse le corps d'un tap (disque
+     * plein sur une corde de ~0,75 px) le couperait selon la corde, pas selon le
+     * lasso. On ne sait pas le découper juste : repli des cas dégénérés ci-dessus,
+     * déjà exercé (n°58) — PRIS ENTIER si la médiane est dedans, rien sinon. Seuil :
+     * la tolérance d'une frontière, en px écran ramenés au repère par `sc`. Les
+     * deux issues se DISENT (`plateauxPris`, `plateauxLaisses`, n°117).
+     *
+     * ⚠️ LA PAIRE SEULE (`paires`), jamais tout disque débordant : le départ bombé
+     * d'un trait effilé ordinaire déborde aussi (préexistant, constat A39), et le
+     * filet large y prenait ENTIER, sans compteur ni phrase (n°117), des traits
+     * que HEAD découpait juste. Un trait ordinaire garde donc ici le chemin d'avant.
+     */
+    if (disqueDebordantEntame(baked, polyLocal, true, TOL_FRONTIERE_PX / sc, true)) {
+      if (anyIn) tintSelected(s)
+      if (!s.erase) {
+        if (anyIn) plateauxPris++
+        else plateauxLaisses++
+      }
+      continue
+    }
     if (anyBord) {
       /**
        * LA COUPE TRANSVERSE (T3) — le constat fondateur de Reda : son lasso
@@ -11176,6 +11257,18 @@ function selectByLasso(poly: number[]): void {
     // POURQUOI rien n'a bougé, pas seulement que rien n'a bougé.
     causes.push(
       `${nTraits(rabattusInvisibles)} pris entier${rabattusInvisibles > 1 ? 's' : ''} — la lamelle découpée aurait été invisible`,
+    )
+  }
+  if (plateauxPris > 0) {
+    console.warn(`[encre] découpe : ${plateauxPris} traits courts pris ENTIERS (le lasso entame leur corps, A28)`)
+    const p = plateauxPris > 1 ? 's' : ''
+    causes.push(`${nTraits(plateauxPris)} pris entier${p} — trop court${p} pour être découpé${p} au bord du lasso`)
+  }
+  if (plateauxLaisses > 0) {
+    console.warn(`[encre] découpe : ${plateauxLaisses} traits courts LAISSÉS (le lasso entame leur corps, A28)`)
+    const p = plateauxLaisses > 1 ? 's' : ''
+    causes.push(
+      `${nTraits(plateauxLaisses)} laissé${p} hors de la sélection — trop court${p} pour être découpé${p} au bord du lasso`,
     )
   }
   // GROUPES (T14) : l'extension a lieu ICI, une fois le balayage terminé — un
@@ -11512,6 +11605,23 @@ function couperAuxCiseaux(px: number, py: number): void {
   /** Index du sommet de coupure quand elle est confondue avec l'un d'eux, −1
    * sinon (coupure STRICTEMENT à l'intérieur du segment). */
   const sommet = surA ? bestSeg - 1 : surB ? bestSeg : -1
+  /**
+   * LA PAIRE DU PLATEAU (A28) — le corps d'une touche courte est un sommet DOUBLÉ
+   * (deux points confondus), et une visée près du corps tombe dessus. Couper AU
+   * premier jumeau donnait au morceau d'après un départ `Q1, Q2` de longueur NULLE :
+   * le tessellateur y devine son plan de coupe sur un segment nul (`L = 0`), n'en
+   * pose aucun, et le morceau garde un bout ROND au lieu d'une coupe nette. Chaque
+   * morceau prend donc SON jumeau : l'un finit sur le premier, l'autre part du
+   * second — même position, donc le point de coupure reste partagé.
+   */
+  let sommetAvant = sommet
+  let sommetApres = sommet
+  if (sommet >= 0) {
+    const jumeau = (i: number, j: number): boolean =>
+      baked[i * 3] === baked[j * 3] && baked[i * 3 + 1] === baked[j * 3 + 1]
+    if (sommet + 1 < n && jumeau(sommet, sommet + 1)) sommetApres = sommet + 1
+    else if (sommet > 0 && jumeau(sommet, sommet - 1)) sommetAvant = sommet - 1
+  }
   // Longueurs d'arc de part et d'autre, sur la polyligne bakée elle-même.
   let arcAvant = 0
   for (let i = 1; i < bestSeg; i++) {
@@ -11554,13 +11664,13 @@ function couperAuxCiseaux(px: number, py: number): void {
   // devinette du tessellateur y est exacte (le morceau part dans l'axe).
   const pieces: SplitPiece[] = [
     {
-      points: coupeAvant(baked, bestSeg, sommet, cx, cy, cr),
+      points: coupeAvant(baked, bestSeg, sommetAvant, cx, cy, cr),
       capStart: s.brush.capStart !== false,
       capEnd: false,
       dirStart: s.brush.cutStartDir,
     },
     {
-      points: coupeApres(baked, bestSeg, sommet, cx, cy, cr),
+      points: coupeApres(baked, bestSeg, sommetApres, cx, cy, cr),
       capStart: false,
       capEnd: s.brush.capEnd !== false,
       dirEnd: s.brush.cutEndDir,
@@ -11683,6 +11793,9 @@ let lameBilan = {
   verrouilles: 0,
   /** Coupes REFUSÉES par le garde d'arc de la 2bis (lamelle invisible). */
   lamelles: 0,
+  /** Traits du calque actif laissés ENTIERS parce que la lame entame le corps
+   * d'une touche courte (la paire du plateau, A28) — bandes de gomme exclues. */
+  plateaux: 0,
   /** Candidats retenus sur d'AUTRES calques (bbox seule, hors portée). */
   autresCalques: 0,
 }
@@ -11736,6 +11849,7 @@ function performCut(line: number[]): void {
     translucides: 0,
     verrouilles: 0,
     lamelles: 0,
+    plateaux: 0,
     autresCalques: 0,
   }
   // Calque actif invisible autrement qu'à l'œil : `pointerdown` garde déjà le
@@ -11773,6 +11887,7 @@ function performCut(line: number[]): void {
   const translucides: StrokeRec[] = []
   let verrouilles = 0
   let lamelles = 0
+  let plateaux = 0
   const tScan = performance.now()
   for (const s of selectionCandidates(line).slice()) {
     if (s.deleted) continue
@@ -11887,7 +12002,28 @@ function performCut(line: number[]): void {
     // `osx/osy`), et le repli est celui de la lame qui ne tranche pas — un trait
     // qu'on ne sait pas situer n'est pas coupé, jamais coupé au hasard.
     if (lineLocal === null) continue
-    const pieces = cutBakedByLine(bakeRadius(s.points, s.brush), lineLocal, s.brush)
+    const bakedL = bakeRadius(s.points, s.brush)
+    /**
+     * LA PAIRE DU PLATEAU (A28) — la lame tranche l'AXE, là où elle le croise ; le
+     * corps d'un tap est un disque plein sur une corde de ~0,75 px. Tranché sur la
+     * corde, le tap garderait un demi-disque (le plan de coupe rogne le corps) et
+     * perdrait l'autre (jusqu'à 48 % mesurés). On ne sait pas le trancher juste :
+     * le trait n'est pas coupé, comme celui qu'on ne sait pas situer ci-dessus.
+     * Seuil : la tolérance d'une frontière, px écran ramenés au repère par `sc`.
+     * Ce refus S'ANNONCE (n°64) : `plateaux` le nomme au toast, que la coupe ait
+     * échoué ou réussi ailleurs — sauf pour une bande de gomme, invisible.
+     *
+     * ⚠️ LA PAIRE SEULE (`paires`) : le départ bombé d'un trait effilé ordinaire
+     * déborde aussi, et le filet large y bloquait ~40 % de coupes JUSTES sur HEAD
+     * (garde du 30/09 : 1 006 sur 2 985), avec un message qui mentait (« la lame
+     * doit traverser un trait »). La perte d'encre que la lame y cause DÉJÀ au
+     * bulbe de départ est un défaut préexistant, consigné à part (constat A39).
+     */
+    if (disqueDebordantEntame(bakedL, lineLocal, false, TOL_FRONTIERE_PX / sc, true)) {
+      if (!s.erase) plateaux++
+      continue
+    }
+    const pieces = cutBakedByLine(bakedL, lineLocal, s.brush)
     // Moins de 2 morceaux = la ligne n'a rien tranché (elle frôle, ou elle croise
     // hors de la matière). Remplacer le trait par une copie de lui-même coûterait
     // des ids neufs, un pas d'undo et une écriture disque pour RIEN.
@@ -11929,7 +12065,12 @@ function performCut(line: number[]): void {
   lameBilan.translucides = translucides.length
   lameBilan.verrouilles = verrouilles
   lameBilan.lamelles = lamelles
+  lameBilan.plateaux = plateaux
   lameBilan.autresCalques = autresCalques.length
+  // Les traits courts laissés entiers (cf. `plateaux`), en une phrase partagée
+  // par l'échec et le succès : même compte, mêmes mots.
+  const pl = plateaux > 1 ? 's' : ''
+  const tropCourts = `${nTraits(plateaux)} trop court${pl} pour être tranché${pl} ici`
   if (groups.length === 0) {
     /**
      * LE GESTE RÉPOND TOUJOURS, y compris quand il ne fait rien : une coupe
@@ -11965,8 +12106,12 @@ function performCut(line: number[]): void {
     // ORDRE DES CAUSES : de la plus SPÉCIFIQUE à la plus générale, parce qu'un
     // message qui nomme la vraie raison vaut mieux qu'un message vrai. Le
     // translucide passe devant : lui, on l'a bel et bien vu sur le calque actif.
+    // Le trait court aussi (A28) : la lame a entamé son corps, et c'est NOUS qui
+    // avons refusé — jamais « la lame doit traverser un trait ».
     if (translucides.length > 0 && lameCroiseUn(translucides, line)) {
       toast('Les traits translucides ne se tranchent pas net — arbitrage en attente')
+    } else if (plateaux > 0) {
+      toast(`Rien de tranché — ${tropCourts} : gommez-le${pl} ou coupez plus loin du bout`)
     } else if (lamelles > 0) {
       toast('Trop près du bout pour trancher — la lame ne détacherait rien de visible')
     } else if (horsCalque > 0) {
@@ -12013,11 +12158,14 @@ function performCut(line: number[]): void {
   // d'undo) sans changer un pixel : sans ce mot, le geste redeviendrait
   // exactement le silence que cette tranche existe pour tuer.
   const visibles = ids.filter((id) => !strokes[id]!.erase)
+  // Un trait court laissé entier se dit DANS le même toast (un second l'écraserait).
+  const laisses =
+    plateaux > 0 ? ` · ${nTraits(plateaux)} laissé${pl} entier${pl} (trop court${pl} pour être tranché${pl} ici)` : ''
   if (visibles.length === 0) {
-    toast('Seules des bandes de gomme ont été tranchées — rien de visible n’a changé')
+    toast(`Seules des bandes de gomme ont été tranchées — rien de visible n’a changé${laisses}`)
   } else {
     toast(
-      `${nTraits(groups.length)} tranché${groups.length > 1 ? 's' : ''} — ${ids.length} morceaux`,
+      `${nTraits(groups.length)} tranché${groups.length > 1 ? 's' : ''} — ${ids.length} morceaux${laisses}`,
     )
   }
   // Le translucide épargné se dit MÊME quand la coupe a réussi par ailleurs :
@@ -22391,7 +22539,9 @@ app.ticker.add(() => {
      */
     let geo: StrokeGeometry
     try {
-      geo = tessellateStroke(livePoints, liveBrush)
+      // `true` = tracé EN COURS : pas d'échantillon de plateau (A28) — seul le
+      // trait fini le reçoit, au relâché (cf. `buildProfile`).
+      geo = tessellateStroke(livePoints, liveBrush, true)
     } finally {
       livePoints.length -= nPred
     }

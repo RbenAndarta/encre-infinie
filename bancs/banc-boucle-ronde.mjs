@@ -514,17 +514,29 @@ for (const [cle, b] of Object.entries(BROSSES)) {
  * levait un TypeError (lectures de voisins AVANT leur garde, garde comptant
  * les points LISSÉS au lieu des BRUTS) pour toute brosse à fuseau — 11 des 16.
  * Aucun des autres cas ne tessellise moins de 18 points : celui-ci ferme la
- * porte, et compare AU BIT au rendu attendu (30 sommets, 78 index pour la
- * plume d'usine — le rendu d'AVANT la tranche, vérifié à la sonde adverse).
+ * porte, et compare AU BIT au rendu attendu : 47 sommets, 120 index pour la
+ * plume d'usine — trois disques, les deux bouts pincés et le CORPS posé au
+ * plateau (constat A28 : un tap laisse une touche), et une touche large de la
+ * taille de la brosse. Avant A28 l'attendu était 30/78 : deux disques de
+ * 0,05 px, c'est-à-dire le tap INVISIBLE que ce cas figeait sans le savoir.
  */
 {
   const o = { size: 6, thinning: 0.6, streamline: 0.3, simulatePressure: true, taperStart: 3.6, taperEnd: 8.4, detail: 1 }
   let g = null
   let jette = ''
   try { g = APRES.tessellateStroke([[400, 300, 0.5]], o) } catch (e) { jette = `${e.constructor.name}: ${e.message}` }
-  cas('0 — un POINT POSÉ (1 point, brosse à fuseau) se tessellise sans jeter',
-    jette === '' && g !== null && g.vertexCount === 30 && g.indexCount === 78,
-    jette !== '' ? `JETTE — ${jette}` : `${g.vertexCount} sommets, ${g.indexCount} index (attendu 30/78)`)
+  let largeur = 0
+  if (g !== null) {
+    let x0 = Infinity, x1 = -Infinity
+    for (let i = 0; i < g.vertexCount; i++) {
+      x0 = Math.min(x0, g.positions[2 * i])
+      x1 = Math.max(x1, g.positions[2 * i])
+    }
+    largeur = x1 - x0
+  }
+  cas('0 — un POINT POSÉ (1 point, brosse à fuseau) se tessellise sans jeter, et laisse une touche',
+    jette === '' && g !== null && g.vertexCount === 47 && g.indexCount === 120 && largeur >= 0.5 * o.size,
+    jette !== '' ? `JETTE — ${jette}` : `${g.vertexCount} sommets, ${g.indexCount} index, ${largeur.toFixed(2)} px de large (attendu 47/120, ≥ ${0.5 * o.size} px)`)
 }
 
 cas('1 — la plume descend sous 12 % d\'ondulation', ondulPlumeApres < 12, {

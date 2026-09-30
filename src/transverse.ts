@@ -883,6 +883,117 @@ function intervallePlein(a: number, b: number, r: number): boolean {
   return a <= -1 + d && b >= 1 - d
 }
 
+/**
+ * LE DÉBORD D'UN POINT INTÉRIEUR AU-DELÀ D'UN BOUT — de combien (px du repère
+ * de `baked`) son disque dépasse celui du bout le plus exposé :
+ * `r_i − |p_i − p_bout| − r_bout`, le pire des deux bouts. Négatif ou nul : le
+ * disque tient dans ce que T1/T2 voient (sections en travers de l'axe, et le
+ * disque d'embout que `capEntame` garde).
+ *
+ * ⚠️ POURQUOI CE N'EST PAS UN CAS D'ÉCOLE. T1 n'échantillonne l'encre que par des
+ * sections PERPENDICULAIRES à l'axe, aux points ; au-delà d'un bout, seul le
+ * disque d'embout est vu. Un disque intérieur qui passe au-delà de ce bout est
+ * donc de l'encre que ni la découpe ni le contour de bande ne représentent :
+ *  - le TAP fini (A28) : son corps est une paire doublée de rayon plein sur une
+ *    corde de ~0,75 px entre deux bouts de rayon nul — débord de presque tout le
+ *    rayon ; une gomme en travers de la corde prenait toutes les sections et
+ *    AVALAIT la touche entière (garde, 30/09 : 154 px² hors bande perdus sur un
+ *    tap de Fusain 20) ;
+ *  - le DÉPART d'un trait effilé tracé lentement, AVANT A28 déjà : le premier
+ *    échantillon retenu porte le rayon plein à quelques px du point de pose
+ *    (mesuré jusqu'à 11 px au Pinceau souple 30).
+ * D'où un seuil en tolérance (cf. les appelants), jamais « > 0 » : le second cas
+ * ferait refuser un geste de gomme sur trois.
+ *
+ * Distance EUCLIDIENNE au bout, pas longueur d'arc : l'arc la majore, donc
+ * sous-estimerait le débord d'un départ courbe. O(n), sans allocation.
+ */
+function debordEn(baked: Float32Array, i: number, n: number): number {
+  const x = baked[i * 3]!
+  const y = baked[i * 3 + 1]!
+  const r = baked[i * 3 + 2]!
+  const d0 = r - Math.hypot(x - baked[0]!, y - baked[1]!) - baked[2]!
+  const k = (n - 1) * 3
+  const d1 = r - Math.hypot(x - baked[k]!, y - baked[k + 1]!) - baked[k + 2]!
+  return d0 > d1 ? d0 : d1
+}
+
+/** Le plus grand débord des points intérieurs de `baked` (cf. `debordEn`) — 0
+ * pour un tracé de moins de trois points, qui n'a pas d'intérieur. */
+export function debordDesBouts(baked: Float32Array): number {
+  const n = baked.length / 3
+  let m = 0
+  for (let i = 1; i < n - 1; i++) {
+    const d = debordEn(baked, i, n)
+    if (d > m) m = d
+  }
+  return m
+}
+
+/**
+ * UNE FRONTIÈRE ENTAME-T-ELLE UN DISQUE QUI DÉBORDE UN BOUT de plus de `tol` ?
+ *
+ * `fermee` : un polygone (contour de bande, lasso) — ENTAMÉ au sens de
+ * `bordCoupeDisque`, un bord dans le disque (ni dedans tout entier, ni dehors
+ * tout entier) ; sinon une polyligne OUVERTE (la lame), qui entame un disque dès
+ * qu'un de ses segments passe à moins du rayon. Un disque tout entier dans la
+ * bande part avec elle, bout compris (un débord positif le fait CONTENIR le
+ * disque du bout) : rien à refuser.
+ *
+ * CONDITION SUFFISANTE de refus (« dans le doute, la bande »), jamais une
+ * découpe. `tol` est dans le repère de `baked` : c'est à l'appelant d'y ramener
+ * sa tolérance en px d'écran (n°50).
+ *
+ * `paires` : ne regarder que les points DOUBLÉS — un jumeau aux mêmes
+ * coordonnées juste avant ou juste après, c'est-à-dire l'échantillon de plateau
+ * d'un trait COURT (A28). `getStrokePoints` ne rend jamais deux points confondus,
+ * donc un trait ordinaire n'en porte aucun : sous ce drapeau, son départ bombé
+ * (débord préexistant, constat A39) est laissé au comportement d'avant.
+ */
+export function disqueDebordantEntame(
+  baked: Float32Array,
+  frontiere: number[],
+  fermee: boolean,
+  tol: number,
+  paires = false,
+): boolean {
+  const n = baked.length / 3
+  if (n < 3 || frontiere.length < 4) return false
+  for (let i = 1; i < n - 1; i++) {
+    if (paires && !(jumeau(baked, i, i - 1) || jumeau(baked, i, i + 1))) continue
+    if (!(debordEn(baked, i, n) > tol)) continue
+    const cx = baked[i * 3]!
+    const cy = baked[i * 3 + 1]!
+    const r = baked[i * 3 + 2]!
+    if (fermee ? bordCoupeDisque(cx, cy, r, frontiere) : ligneCoupeDisque(cx, cy, r, frontiere)) return true
+  }
+  return false
+}
+
+/** Les points `i` et `j` de `baked` sont-ils CONFONDUS (mêmes coordonnées, au
+ * bit) ? C'est la marque de la paire doublée du plateau (A28). */
+function jumeau(baked: Float32Array, i: number, j: number): boolean {
+  return baked[i * 3] === baked[j * 3] && baked[i * 3 + 1] === baked[j * 3 + 1]
+}
+
+/** Une polyligne OUVERTE passe-t-elle à moins de `r` du centre ? Le pendant de
+ * `bordCoupeDisque` sans l'arête de fermeture. */
+function ligneCoupeDisque(cx: number, cy: number, r: number, ligne: number[]): boolean {
+  const r2 = r * r
+  for (let i = 2; i + 1 < ligne.length; i += 2) {
+    const x0 = ligne[i - 2]!
+    const y0 = ligne[i - 1]!
+    const dx = ligne[i]! - x0
+    const dy = ligne[i + 1]! - y0
+    const l2 = dx * dx + dy * dy
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((cx - x0) * dx + (cy - y0) * dy) / l2)) : 0
+    const px = x0 + dx * t - cx
+    const py = y0 + dy * t - cy
+    if (px * px + py * py < r2) return true
+  }
+  return false
+}
+
 /** LE DISQUE D'EMBOUT du point `i` est-il ENTAMÉ par le polygone ? Rayon nul (le
  * fuseau d'un bout effilé, cas NOMINAL du Pinceau) : aucun disque, rien à
  * reboucher, rien à refuser. */
