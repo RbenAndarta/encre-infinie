@@ -3,6 +3,7 @@ import { dansUnChamp as dansUnChampPartage } from './champs'
 import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
 import { estRefus, lirePolice, type Police } from './police'
+import { estBoutGomme } from './types'
 import { ACCENT_GPU } from './theme'
 
 /**
@@ -1291,6 +1292,14 @@ function arme(): boolean {
  *   • hors de la boîte → le bloc est POSÉ (le geste de validation du handbook).
  */
 export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
+  /**
+   * LE BOUT GOMME DU STYLET N'Y FAIT RIEN (P0 n°4) — ni boîte ouverte, ni bloc
+   * posé ou déplacé : c'est le comportement d'avant la tranche, où il n'arrivait
+   * jamais ici. AVALÉ quand le mode tient le posé (composition vivante, ou
+   * panneau armé) : rendu à l'appelant, il gommerait sous un bloc en saisie.
+   * Hors mode Texte, rendu — il gomme comme ailleurs.
+   */
+  if (estBoutGomme(e)) return composition !== null || arme()
   const c = composition
   if (c === null) {
     /**

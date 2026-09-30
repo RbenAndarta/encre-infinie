@@ -484,7 +484,7 @@ import {
   type SabotageEtage,
 } from './etage'
 import { exactSelfTest, type SabotageExact } from './exact'
-import { estOutilCoupe, estOutilSelection, type StrokeRec, type ToolKind } from './types'
+import { estBoutGomme, estOutilCoupe, estOutilSelection, type StrokeRec, type ToolKind } from './types'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -5396,9 +5396,55 @@ function clearLassoGfx(): void {
   lassoDrawn = null
 }
 
+/**
+ * LE BOUT GOMME DU STYLET EST POSÉ (P0 n°4, écarts V1 IG1) — ce geste-ci est un
+ * geste de GOMME quel que soit l'outil, et l'outil n'a PAS changé.
+ *
+ * Pointer Events : le bout gomme arrive en `pointerType 'pen'`, `button` 5 au
+ * posé et `buttons & 32` pendant le glissé (table « Pen eraser button » de la
+ * spécification W3C ; Blink traduit ainsi le type `kEraser`, que Chrome sur
+ * macOS dérive de la proximité tablette). Le posé lisait `button !== 0` et le
+ * jetait : retourner la Wacom ne faisait rien.
+ *
+ * AUCUN SECOND CHEMIN DE GOMME (leçon n°66) : ce drapeau ne fait que DÉSIGNER
+ * la gomme au posé ; tout le reste est le chemin de la gomme existante, porté
+ * par ses latchs à elle (`erasing`, `liveIsErase`, `eraseScope`, `echelleGomme`,
+ * `liveBrush`). Les tables d'entrée par outil (pression, dynamique, stab,
+ * inclinaison) sont re-pointées sur la gomme pour la durée du geste — sans ça
+ * elle tracerait avec la stabilisation du pinceau.
+ *
+ * ⚠️ DÉCLARÉ AVANT `tools.install`, et c'est obligatoire : `updateEraserCursor`
+ * le lit et `install` l'appelle dès son premier `select` (leçon n°11, le
+ * premier des trois murs était précisément `eraserGfx`, dans cette fonction).
+ *
+ * INVARIANT : vrai ⇒ `erasing || drawing`. Levé au posé, à l'endroit même où
+ * l'un des deux se lève ; remis à faux par `finBoutGomme` aux TROIS seules
+ * fonctions qui les abaissent (`finGomme`, `endStroke` — ses deux sorties —,
+ * `cancelStroke`), donc par toutes leurs sorties : relâché, `pointercancel`,
+ * `blur`, Échap, second doigt, relâché hors canvas, trait vif. Le changement
+ * d'outil pendant le geste est refusé (`canSwitchTool`) ; s'il passait quand
+ * même, `finBoutGomme` re-pointe sur l'outil COURANT à la sortie — rien ne
+ * reste coincé sur la gomme.
+ */
+let boutGomme = false
+
+/**
+ * REND L'OUTIL — les tables d'entrée de `tools.tool` et un curseur sans anneau.
+ * Idempotente et muette hors bout gomme (une lecture de booléen), donc
+ * appelable sur chaque sortie sans condition.
+ */
+function finBoutGomme(): void {
+  if (!boutGomme) return
+  boutGomme = false
+  tools.repointerTables(tools.tool)
+  // L'anneau disparaît avec le geste. Sous l'outil gomme, le survol suivant
+  // le redessine ; sous tout autre outil, plus personne ne l'effacerait.
+  eraserGfx.clear()
+}
+
 function updateEraserCursor(x: number, y: number): void {
   eraserGfx.clear()
-  if (tools.tool !== 'eraser') return
+  if (tools.tool !== 'eraser' && !boutGomme) return
   eraserGfx.circle(x, y, tools.eraserSize).stroke({ color: 0x666666, width: 1.5 })
   // PORTÉE MULTI-CALQUES (T16a) : un SECOND anneau, à l'endroit même où la main
   // regarde. Le bouton du popover dit le réglage, cet anneau dit l'état PENDANT
@@ -6241,7 +6287,7 @@ let liveAlpha = 1
  */
 let livePressureOn = true
 
-function makeBrush(pointerType: string): {
+function makeBrush(pointerType: string, pour?: ToolKind): {
   brush: BrushOptions
   alpha: number
   /** Remonté avec le reste du profil (4.5) : `canalLargeur` en a besoin à
@@ -6250,7 +6296,9 @@ function makeBrush(pointerType: string): {
    * déjà de lire. */
   pressureOn: boolean
 } {
-  const p = tools.brushParams()
+  // `pour` absent = l'outil courant (le défaut de `brushParams`, au caractère
+  // près) ; le bout gomme du stylet (P0 n°4) y passe la gomme.
+  const p = tools.brushParams(pour)
   /**
    * DYNAMICS (4.5) : dès que le réglage n'est pas neutre, c'est LUI qui pilote
    * le canal de largeur, et deux paramètres doivent lui céder la place. Voir
@@ -7098,6 +7146,7 @@ function cancelStroke(): void {
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
   ligneArmee = false // le mode ligne (A8a) meurt avec le geste, comme l'échelle
+  finBoutGomme() // le bout gomme (P0 n°4) rend l'outil avec le geste
   // Les suivis de geste (4.5 vitesse, 4.6 stabilisation, 4.14 prédiction) se
   // ferment sur CHAQUE sortie du trait, pas seulement la nominale (leçon n°49) :
   // leurs `debut…` les rouvriront de toute façon, mais un suivi laissé ouvert
@@ -7982,6 +8031,7 @@ function finGomme(): void {
   erasing = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
+  finBoutGomme() // le bout gomme (P0 n°4) rend l'outil avec le geste
   if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
   eraseHits = []
 }
@@ -17412,7 +17462,28 @@ surface.addEventListener('pointerdown', (e) => {
    * par `pointermove`.
    */
   if (vifRuban !== null) vifAnnuler()
-  if (e.button !== 0 || nav.capturesPointer(e)) return
+  // BOUT GOMME DU STYLET (P0 n°4) : le seul bouton non principal qui passe le
+  // filtre — cf. `boutGomme`. Le bouton latéral (2, le clic droit) et le milieu
+  // restent refusés ici, comme avant. Espace ou R tenus : `nav` le capte comme
+  // la pointe (même prédicat, `estBoutGomme`), il navigue et ne gomme pas.
+  const gommeStylet = estBoutGomme(e)
+  if ((e.button !== 0 && !gommeStylet) || nav.capturesPointer(e)) return
+  /**
+   * UNE SÉLECTION VIVANTE (ou une découpe en attente) ÉTEINT LE BOUT GOMME : il
+   * ne fait RIEN, comme avant la tranche. Gommer sous une sélection couperait
+   * des traits sélectionnés et des parents de découpe en attente — une gomme
+   * limitée à la sélection est le chantier « la sélection comme masque », pas
+   * celui-ci. Refusé ICI, au filtre, pour que rien ne soit armé ni avalé
+   * (pipette, panneau refermé) : exactement le posé d'avant.
+   *
+   * ET IL PARLE (leçon n°64) : un refus muet est indiscernable d'un bout gomme
+   * que le pilote ne présenterait pas — Reda chercherait le bug au mauvais
+   * endroit. Un toast par POSÉ, jamais par frame, comme le calque verrouillé.
+   */
+  if (gommeStylet && hasSelection()) {
+    toast('Sélection active — Échap pour la quitter, puis gommez')
+    return
+  }
 
   // Pipette : alt+clic, ou armée par le bouton du popover de brosse.
   if (e.altKey || pipetteArmed) {
@@ -17461,8 +17532,10 @@ surface.addEventListener('pointerdown', (e) => {
   //
   // Placé AVANT `setPointerCapture` : capturer l'intrus détournerait aussi ses
   // `pointermove`. Et refusé seulement s'il DIFFÈRE du porteur — un geste resté
-  // levé par accident se laisse ainsi reprendre par le même pointeur au lieu de
-  // bloquer le dessin pour la session (même repli qu'au filet, leçon n°49).
+  // levé par accident laisse ainsi passer le même pointeur, qui le TERMINE
+  // (annulé ou finalisé par `abortGestures`, plus bas, avant l'outil du geste)
+  // puis ouvre un geste neuf, au lieu de bloquer le dessin pour la session
+  // (même repli qu'au filet, leçon n°49).
   if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) {
     gestureRefusals++
     // Refusé ne veut pas dire « laissé au navigateur » : sans ça, un stylet
@@ -17589,6 +17662,38 @@ surface.addEventListener('pointerdown', (e) => {
     }
   }
 
+  /**
+   * REPRISE APRÈS UN RELÂCHÉ PERDU — un geste est encore levé, et le filtre de
+   * propriété plus haut ne laisse arriver ici que SON porteur (ou un geste sans
+   * porteur) : ce posé prouve que le relâché du précédent n'est jamais venu
+   * (stylet sorti de proximité). Le geste précédent se termine ICI, avant qu'on
+   * lève quoi que ce soit pour le nouveau, par la sortie d'interruption de tout
+   * le fichier : l'encre et la gomme déjà posées sont FINALISÉES, jamais
+   * jetées. Sans ça, une gomme au trait restée levée survivait sous le trait
+   * suivant — `erasing` et `drawing` vrais à la fois, et le relâché sortait par
+   * `finGomme` sans jamais finir le trait. `abortGestures` rend aussi l'outil
+   * d'un bout gomme (`finBoutGomme`, P0 n°4).
+   */
+  if (gestureActive()) abortGestures()
+  /**
+   * L'OUTIL DU GESTE (P0 n°4) : la gomme si le bout gomme est posé, l'outil
+   * courant sinon. Latché ICI, après tous les refus qui précèdent (calque
+   * verrouillé ou masqué, panneau refermé…) : un posé refusé ne re-pointe rien,
+   * donc n'a rien à rendre.
+   *
+   * Les tables re-pointées font de la GOMME l'outil « actif » des réglages
+   * d'entrée pendant le geste : un réglage écrit à cet instant (Studio, autre
+   * main) irait à la gomme. Jugé négligeable (arbitrage de l'orchestrateur,
+   * 30/09) — rien n'est fait pour l'empêcher, c'est décidé ici.
+   */
+  // Filet : l'invariant (`boutGomme ⇒ erasing || drawing`) le rend inutile
+  // aujourd'hui ; il protège un futur chemin qui baisserait `drawing` sans
+  // passer par les trois portes, et qui laisserait les tables sur la gomme.
+  finBoutGomme()
+  boutGomme = gommeStylet
+  if (boutGomme) tools.repointerTables('eraser')
+  const outil = boutGomme ? 'eraser' : tools.tool
+
   // PORTÉE DE LA GOMME (T16a), latchée pour tout le geste : ici et pas plus bas,
   // parce que les DEUX modes en dépendent et que la branche du mode « trait »
   // s'en sert dès son premier `eraseAt`, deux lignes plus loin. Elle est
@@ -17598,13 +17703,13 @@ surface.addEventListener('pointerdown', (e) => {
   // gomme est active : un latch qu'on ne réécrit que dans un cas est un latch
   // dont la durée de vie se démontre par énumération des sorties (leçon n°71).
   // Ici elle se lit sur cette ligne.
-  eraseScope = tools.tool === 'eraser' ? porteeGomme() : null
+  eraseScope = outil === 'eraser' ? porteeGomme() : null
   // ÉCHELLE DE LA GOMME (A20), latchée sur la MÊME ligne et pour les mêmes
   // raisons : un coup de gomme garde l'échelle qu'il avait au départ, et le
   // chemin chaud ne relit jamais l'interface. Écrite — vraie comme fausse — à
   // CHAQUE posé, jamais seulement quand la gomme est active.
-  echelleGomme = tools.tool === 'eraser' && tools.eraserEchelle
-  if (tools.tool === 'eraser' && tools.eraserMode === 'stroke') {
+  echelleGomme = outil === 'eraser' && tools.eraserEchelle
+  if (outil === 'eraser' && tools.eraserMode === 'stroke') {
     erasing = true
     gesturePointer = e.pointerId // porteur du geste (1bis) — cf. `gesturePointer`
     eraseHits = []
@@ -17636,8 +17741,11 @@ surface.addEventListener('pointerdown', (e) => {
    *    dessiner — c'est le premier interdit du chemin pointeur→pixel, et c'est
    *    la raison pour laquelle la boîte de transform est montée dans la branche
    *    de sélection et non en tête du handler.
+   *
+   * `outil` et non `tools.tool` : le bout gomme (P0 n°4) prend la branche 3 ou
+   * 5 sous un outil de sélection aussi — il gomme, il n'entoure pas.
    */
-  if (estOutilSelection(tools.tool)) {
+  if (estOutilSelection(outil)) {
     // (La garde « un second pointeur ne prend pas la main » était ICI depuis la
     // leçon n°55 — un stylet posé pendant qu'un doigt glisse réaffectait le
     // propriétaire, remettait à zéro `moveTotal*`/`moveIds`, et le pas `move`
@@ -17900,7 +18008,7 @@ surface.addEventListener('pointerdown', (e) => {
   // transparent à écriture de profondeur ; QuickShape valable aussi)
   drawing = true
   gesturePointer = e.pointerId // porteur du geste (1bis) — cf. `gesturePointer`
-  liveIsErase = tools.tool === 'eraser'
+  liveIsErase = outil === 'eraser'
   // Alpha Lock du calque actif capturé au départ du trait ; l'aperçu live
   // est masqué pareil (même blend custom) — pas de saut au lâcher
   liveLocked = !liveIsErase && stack.active.alphaLock === true
@@ -17909,7 +18017,9 @@ surface.addEventListener('pointerdown', (e) => {
   if (liveIsErase) {
     // Gomme = vraie brosse (4.1) : même voie que les brosses (makeBrush →
     // tools.brushParams() renvoie le profil de gomme réglable). Fin du hardcode.
-    const mb = makeBrush(e.pointerType)
+    // Le profil est DEMANDÉ à la gomme (P0 n°4) : sous le bout gomme, l'outil
+    // courant est un autre ; sous l'outil gomme, c'est le même appel qu'avant.
+    const mb = makeBrush(e.pointerType, 'eraser')
     liveBrush = mb.brush
     liveAlpha = mb.alpha
     livePressureOn = mb.pressureOn
@@ -18149,7 +18259,9 @@ surface.addEventListener('pointermove', (e) => {
     // `⌥` relâché pendant le survol : la loupe s'éteint là où elle est née.
     finLoupe()
   }
-  if (tools.tool === 'eraser') {
+  // `boutGomme` (P0 n°4) : une lecture de booléen, et seulement quand l'outil
+  // n'est pas la gomme — l'anneau et la gomme au trait suivent le bout gomme.
+  if (tools.tool === 'eraser' || boutGomme) {
     updateEraserCursor(e.clientX, e.clientY)
     if (tools.eraserMode === 'stroke') {
       // Un clic = UN trait effacé. En glissant, on n'efface à nouveau
@@ -19243,6 +19355,9 @@ function endStroke(): void {
         // fonction inventée pour l'occasion : sortir plus tôt sans elles
         // laisserait QuickShape armé après un coup de gomme.
         finQuickShape()
+        // Le bout gomme (P0 n°4) : c'est LA sortie de son cas courant — un
+        // passage de gomme pixel réussi s'arrête ici, jamais en bas.
+        finBoutGomme()
         return
       }
       gommeBilan = {
@@ -19353,6 +19468,7 @@ function endStroke(): void {
   // `quickShaped` au-dessus pour s'exclure d'une forme parfaite — l'éteindre
   // avant le ferait accrocher le bout d'une ellipse à un voisin.
   finQuickShape()
+  finBoutGomme() // le bout gomme (P0 n°4) rend l'outil avec le geste
 }
 
 /**
@@ -19783,7 +19899,21 @@ function handlePointerUp(e: PointerEvent): void {
  */
 function abortGestures(abandonnerLeTrait = false): void {
   endNudge() // une salve de flèches se referme comme les autres gestes
-  finGomme() // drapeau, portée ET pas d'undo de ce qu'elle a déjà détruit
+  /**
+   * LA GOMME AU TRAIT, ET ELLE SEULE — drapeau, portée ET pas d'undo de ce
+   * qu'elle a déjà détruit.
+   *
+   * ⚠️ SOUS `erasing`, et c'est un correctif (leçon n°172). Appelée sans
+   * condition, `finGomme` remettait `eraseScope` à `null` AVANT l'`endStroke`
+   * plus bas : une gomme PIXEL « tous les calques » interrompue (blur,
+   * `pointercancel`, relâché hors canvas) était finalisée sur le seul calque
+   * actif — ses bandes sœurs n'étaient jamais posées, et un relâché
+   * interrompu effaçait MOINS qu'un relâché normal. La gomme pixel a sa porte
+   * à elle (`endStroke`/`cancelStroke`, qui lisent puis remettent la portée) ;
+   * `finGomme` hors `erasing` n'avait rien d'autre à faire (`eraseHits` n'est
+   * rempli que sous `erasing`).
+   */
+  if (erasing) finGomme()
   if (xforming) {
     cancelXform() // transform interrompu = abandonné (points inchangés)
     endSelectionDrag()

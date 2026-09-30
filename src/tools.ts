@@ -3687,6 +3687,26 @@ export class Tools {
   }
 
   /**
+   * RE-POINTE LES TABLES D'ENTRÉE PAR OUTIL sur `kind` — courbe de pression
+   * (4.4), dynamique (4.5), stabilisation (4.6), inclinaison (4.13), couleur
+   * dynamique (T9) — et RIEN d'autre : ni `this.tool`, ni les boutons, ni
+   * `onChange`. Cinq pointeurs, aucun recalcul.
+   *
+   * Sortie de `select` pour le BOUT GOMME DU STYLET (P0 n°4) : main.ts trace le
+   * geste du bout gomme avec les réglages d'entrée de la GOMME sans changer
+   * d'outil, puis rend ceux de `this.tool` au relâché. UNE liste pour les deux
+   * appelants : une sixième table par outil ajoutée ici arrive aux deux sans
+   * qu'on y pense (leçon n°66 — le second constructeur qu'on oublie).
+   */
+  repointerTables(kind: ToolKind): void {
+    setPressureTool(kind)
+    setDynamicsTool(kind) // même règle, même raison (4.5)
+    setStabTool(kind) // idem (4.6)
+    tiltOutil(estOutilSelection(kind) ? null : kind) // idem (4.13)
+    cdOutil(estOutilSelection(kind) ? null : kind) // idem (vague 5, T9)
+  }
+
+  /**
    * SEUL ÉCRIVAIN de `selBarre` côté choix (constat n°31) : les deux boutons de
    * la barre haute et les touches `s`/`v` passent tous par ici. Il pose la
    * barre PUIS `select`, dans cet ordre — `select` rappelle `onChange`, donc
@@ -3739,12 +3759,8 @@ export class Tools {
     // Courbe de pression (4.4) : elle est PAR OUTIL, et c'est ici — le seul
     // endroit qui écrit `this.tool` — que sa table active se re-pointe. Un
     // pointeur de tableau, aucun recalcul : les tables ne se reconstruisent
-    // qu'à l'édition de la courbe.
-    setPressureTool(kind)
-    setDynamicsTool(kind) // même règle, même raison (4.5)
-    setStabTool(kind) // idem (4.6)
-    tiltOutil(estOutilSelection(kind) ? null : kind) // idem (4.13)
-    cdOutil(estOutilSelection(kind) ? null : kind) // idem (vague 5, T9)
+    // qu'à l'édition de la courbe. La liste vit dans `repointerTables`.
+    this.repointerTables(kind)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     // T9 — LES DEUX SIGNES. Un OUTIL qui pose de l'encre teinte son glyphe

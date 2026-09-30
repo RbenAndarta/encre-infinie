@@ -3,6 +3,7 @@ import { fxEstLongueur, fxLongueur, fxNeutre } from './fx'
 import type { MasqueTrait } from './fx'
 import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
 import { togglePopover } from './tools'
+import { estBoutGomme } from './types'
 
 /**
  * VAGUE 9 — LE MENU AJUSTEMENTS ET SES EFFETS DE COULEUR.
@@ -3064,7 +3065,9 @@ function peindreMasque(e: PointerEvent): boolean {
   // jamais nul, et le relire dans chaque fermeture n'apporterait qu'un `!`.
   const h = hote
   const id = cible.layerId
-  const retrait = sousMode === 'gomme'
+  // Le BOUT GOMME du stylet (P0 n°4) EFFACE le masque, même en Peindre : jamais
+  // il ne le peint. Latché au posé, comme le sous-mode.
+  const retrait = sousMode === 'gomme' || estBoutGomme(e)
   const pid = e.pointerId
   /**
    * LE MASQUE D'ENTRÉE, PAR COPIE, FIGÉ POUR LE GESTE. Les morceaux du trait en
@@ -3179,6 +3182,9 @@ export function ajustSaisir(e: PointerEvent): boolean {
    * perdrait pas son pinceau pour autant.
    */
   if (sousMode !== 'regler' && voieR() !== null) return peindreMasque(e)
+  // En Régler, le BOUT GOMME (P0 n°4) ne règle rien : avalé sans effet — le
+  // comportement d'avant la tranche, et surtout pas un trait de gomme dessous.
+  if (estBoutGomme(e)) return true
   const k = canalDef(canal)
   // Un effet SANS canal (Inverser) n'a rien à régler : le posé est quand même
   // AVALÉ — il ne doit surtout pas dessiner par-dessus l'aperçu — mais il

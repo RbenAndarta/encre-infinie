@@ -2,6 +2,7 @@ import { Graphics } from 'pixi.js'
 import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
 import { ACCENT_GPU } from './theme'
+import { estBoutGomme } from './types'
 
 /**
  * VAGUE 8, TRANCHE 1 — SOCLE DE GUIDES + SYMÉTRIE V/H
@@ -1554,6 +1555,13 @@ export function reactiverDernierGuide(centre?: { x: number; y: number }): boolea
  * Rend VRAI si elle a pris le geste ; l'appelant renonce alors au sien.
  */
 export function guidesSaisir(e: PointerEvent, cam: Camera): boolean {
+  /**
+   * LE BOUT GOMME DU STYLET N'Y FAIT RIEN (P0 n°4) tant que l'écran d'édition
+   * est ouvert — ni nœud saisi, ni point de fuite, ni gomme : le comportement
+   * d'avant la tranche. AVALÉ plutôt que rendu, y compris pendant le geste
+   * d'une autre main (`geste !== null`). Écran fermé, rendu : il gomme.
+   */
+  if (estBoutGomme(e)) return panneauOuvert && etat.mode !== 'aucun'
   if (!panneauOuvert || etat.mode === 'aucun' || geste !== null) return false
   /**
    * PERSPECTIVE (8.4) — la seule NOUVEAUTÉ de grammaire de la vague : **taper

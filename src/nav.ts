@@ -1,5 +1,6 @@
 import { G_ANNULER, G_PLEIN_ECRAN, G_RETABLIR, G_VIDER, scrubActif, seuilTapMs, tapVers } from './gestes'
 import type { Camera } from './camera'
+import { estBoutGomme } from './types'
 
 /**
  * Navigation : molette/pincement (calibrage du viewer EP), pan trackpad,
@@ -638,9 +639,19 @@ export function installNavigation(
    * vibrer le canevas dès qu'on longe un multiple de 90°. */
   let rotColle = false
 
+  /**
+   * LE BOUTON QUI PREND LE CANEVAS — le principal, ET le BOUT GOMME du stylet
+   * (`estBoutGomme`, P0 n°4). Depuis que main.ts laisse passer le bout gomme
+   * pour gommer, Espace ou `R` tenus + bout gomme doivent naviguer comme la
+   * pointe — sans ce terme, `capturesPointer` le laissait filer vers la gomme
+   * et le document était entamé là où la main demandait un pan.
+   * Lu au POSÉ seulement : la suite du geste se suit par `pointerId`.
+   */
+  const principal = (e: PointerEvent) => e.button === 0 || estBoutGomme(e)
+
   const isMouseRot = (e: PointerEvent) =>
     (e.pointerType === 'mouse' || e.pointerType === 'pen') &&
-    e.button === 0 &&
+    principal(e) &&
     rotHeld &&
     // Espace PRIME sur `R` quand les deux sont tenus : le pan est le geste que
     // la main de Reda connaît depuis l'étape 2, et une combinaison ambiguë doit
@@ -684,7 +695,7 @@ export function installNavigation(
 
   const isMousePan = (e: PointerEvent) =>
     (e.pointerType === 'mouse' || e.pointerType === 'pen') &&
-    (e.button === 1 || (e.button === 0 && spaceHeld))
+    (e.button === 1 || (principal(e) && spaceHeld))
 
   surface.addEventListener('pointerdown', (e) => {
     // AVANT le pan : `isMouseRot` exige déjà `!spaceHeld`, donc les deux branches

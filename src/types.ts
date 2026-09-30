@@ -85,6 +85,24 @@ export function estOutilCoupe(t: ToolKind): t is OutilCoupe {
   return Object.prototype.hasOwnProperty.call(OUTILS_COUPE, t)
 }
 
+/**
+ * CE POSÉ EST-IL CELUI DU BOUT GOMME DU STYLET ? (P0 n°4, écarts V1 IG1)
+ *
+ * Pointer Events, table « Pen eraser button » de la spécification W3C :
+ * `pointerType 'pen'`, `button` 5 au posé et au relâché (`buttons & 32` en
+ * glissé, que personne ici ne lit : tout se décide au POSÉ, puis se suit par
+ * `pointerId`). C'est ainsi que Blink présente un stylet de type `kEraser`.
+ *
+ * PARTAGÉ, comme les deux prédicats ci-dessus : main.ts (router le geste vers
+ * la gomme), nav.ts (Espace/R + bout gomme naviguent), et les modes qui tiennent
+ * le posé (texte, guides, masque d'ajustement) posent tous LA MÊME question —
+ * trois copies divergeraient au premier pilote qui présenterait la gomme
+ * autrement (leçon n°79).
+ */
+export function estBoutGomme(e: PointerEvent): boolean {
+  return e.pointerType === 'pen' && e.button === 5
+}
+
 export interface StrokeRec {
   /** IDENTITÉ : numéro unique = index dans `strokes[]`, clef de persistance,
    * de l'index spatial, des slots de chunk. NE sert PLUS à l'ordre d'empilement
