@@ -32,9 +32,26 @@
  * deux sont rendus côte à côte pour qu'une divergence se voie).
  */
 
-import { bitsModif, frame } from './harnais.mjs'
+import { bitsModif, frame, refuserPortProtege } from './harnais.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
+
+/**
+ * LA BASE D'UNE PAGE, relue sur la page elle-même (origine + chemin, sans la
+ * requête) : celle que `ouvrir({ base })` lui a donnée.
+ *
+ * ⚠️ `recharger` rechargeait sur `ENCRE_URL`, pas sur la base de la page. Un
+ * banc qui ouvre ses pages par `ouvrir({ base })` sans poser `ENCRE_URL` — deux
+ * serveurs, arbre et témoin, dans un même processus : c'est la seule façon —
+ * repartait donc en SILENCE sur 5173, le serveur de dev de Reda (trois fois
+ * pendant A38, le 30/09 ; profil de navigateur séparé et `?seed=1`, donc sans
+ * dommage, mais par chance). La page sait où elle est : c'est elle qui fait
+ * foi. `ENCRE_URL` ne sert plus qu'à une page qui n'a encore rien chargé.
+ */
+function baseDe(page) {
+  const u = new URL(page.url())
+  return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin + u.pathname : BASE
+}
 
 /* ───────────────────────── remise à zéro ───────────────────────── */
 
@@ -45,9 +62,14 @@ const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
  * false`) — c'est le SEUL régime où un banc peut dessiner sans écrire dans le
  * document de Reda. `?seed=0` ne le ferait PAS : le compteur retombe à zéro et
  * l'app charge IndexedDB comme au démarrage normal.
+ *
+ * Recharge sur la base de la PAGE (cf. `baseDe`), jamais sur un port protégé
+ * (cf. `refuserPortProtege`, harnais).
  */
 export async function recharger(page, { query = '?seed=1' } = {}) {
-  await page.goto(BASE + query, { waitUntil: 'load' })
+  const base = baseDe(page)
+  refuserPortProtege(base, 'recharger')
+  await page.goto(base + query, { waitUntil: 'load' })
   await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
     null, { timeout: 20000 })
   await frame(page, 2)

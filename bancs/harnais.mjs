@@ -28,6 +28,27 @@ import { chromium } from 'playwright-core'
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 
+/**
+ * LES PORTS PROTÉGÉS — 5173, le serveur de dev de Reda (un onglet neuf y prend
+ * la main sur son document), et 4180, le build de l'atelier (que
+ * `bancs/atelier/poste.mjs` ouvre lui-même, sans ce harnais). `ouvrir`, et
+ * `recharger` de `pilote.mjs`, refusent d'y aller AVANT toute navigation, sauf
+ * `ENCRE_PORT_PROTEGE=1` posé À DESSEIN.
+ *
+ * ⚠️ Un banc lancé sans `ENCRE_URL` échoue donc NET au lieu d'ouvrir 5173 :
+ * `BASE` y retombe, et c'est par là — ce défaut, et un `recharger` qui le
+ * relisait — que des pages de banc sont arrivées sur le serveur de Reda (trois
+ * fois pendant A38, le 30/09 : profil séparé et `?seed=1`, sans dommage, mais
+ * par chance).
+ */
+export function refuserPortProtege(url, qui) {
+  if (process.env.ENCRE_PORT_PROTEGE === '1') return
+  const port = new URL(url).port
+  if (port === '5173' || port === '4180') {
+    throw new Error(`${qui} : ${url} est un port PROTÉGÉ (5173 = serveur de dev de Reda, 4180 = build de l'atelier) — servir l'app à part et passer ENCRE_URL (ou \`base\`), ou poser ENCRE_PORT_PROTEGE=1 à dessein`)
+  }
+}
+
 /* ───────────────────────────── ouverture ───────────────────────────── */
 
 /**
@@ -59,6 +80,8 @@ const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
  * de changé pour les appelants existants.
  */
 export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE, init = null, initArg = undefined, dpr = null } = {}) {
+  // Avant le navigateur même : cf. `refuserPortProtege`.
+  refuserPortProtege(base, 'ouvrir')
   /**
    * CHROME RÉEL (campagne de finalisation, 2026-09-01) : `ENCRE_HEADED=1` ouvre
    * une vraie fenêtre — GPU, compositeur, rAF à la cadence de l'écran — là où
