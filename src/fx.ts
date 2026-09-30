@@ -1,4 +1,5 @@
 import { Container, Geometry, Graphics, Mesh, RenderTexture, Shader, Texture, type Renderer, type TextureSource } from 'pixi.js'
+import { pointTracable, rognerPolygone, tousTracables, TRACE_MARGE_PX } from './trace'
 
 /**
  * VAGUE 9, T5 — LE SOCLE DES EFFETS RASTER, ET SON PREMIER EFFET : LE FLOU.
@@ -1576,6 +1577,91 @@ export class PasseMasque {
 }
 
 /**
+ * RAYON ÉCRAN au-delà duquel un disque de masque n'est plus un `circle` de Pixi
+ * (~2,3·√(2r) sommets : 147 ici, 3 250 à 10⁶ px, une boucle sans fin à l'infini)
+ * mais sa seule partie VISIBLE (`disqueBorne`). En deçà — tout masque vu à un
+ * zoom ordinaire —, le disque d'avant, au bit.
+ */
+const RAYON_CERCLE_MAX_PX = 2048
+/** Erreur de corde tolérée sur l'arc visible d'un grand disque, px écran — celle
+ * du `circle` de Pixi qu'il remplace (~0,03 px) : à 0,25, le bord RECULAIT de
+ * jusqu'à 0,22 px au franchissement de `rMax` (garde d'A53). */
+const FLECHE_ARC_PX = 0.03
+/** Plafond de sommets de l'arc visible d'un disque — ~136 au pire en 1280×800
+ * (à `rp = rMax`, l'arc le plus ouvert), c'est la borne dure de la garde. */
+const ARC_SOMMETS_MAX = 256
+/** Tampon du quad rogné (≤ 8 sommets), recopié à la pose (Pixi garde la
+ * référence du tableau qu'il reçoit). */
+const quadRogne: number[] = []
+
+/**
+ * UN DISQUE DE MASQUE, SOUS LA GARDE DU TRACÉ (A53) — centre `(x, y)` et rayon
+ * `rp` en px ÉCRAN de la cible (`[0, w] × [0, h]`). Quatre cas, par
+ * l'emprise `rho` (le demi-diamètre de la fenêtre élargie de `TRACE_MARGE_PX`,
+ * centrée sur C) et la distance `d` du centre du disque à C :
+ *
+ *  1. `rp ≤ rMax` et le centre dans la garde (`pointTracable`) → le `circle`
+ *     d'avant, visible ou non : c'est tout masque vu à un zoom ordinaire, et ses
+ *     appels restent ceux d'avant, au bit ;
+ *  2. entièrement dehors (`d > rp + rho` — ce qui est le cas de tout disque de
+ *     rayon `≤ rMax` dont le centre sort de la garde), ou non fini → rien ;
+ *  3. la fenêtre entière dedans (`d + rho ≤ rp`) → un rectangle qui la couvre ;
+ *  4. un grand disque dont le bord TRAVERSE la fenêtre → son arc visible et deux
+ *     points intérieurs. L'arc balaie l'angle sous lequel le centre du disque
+ *     VOIT le disque d'emprise (`asin(rho / d)`, et `d > rho` ici puisque
+ *     `rp > 2·rho`) ; la corde intérieure est posée à `L ≥ 2·rho` sous le bord,
+ *     plus profond que tout point de la fenêtre (`rp − d < rho`). Le polygone
+ *     couvre donc exactement le disque DANS la fenêtre, et ses sommets restent à
+ *     quelques `rho` de C quel que soit le zoom. Les points de l'arc s'écrivent
+ *     depuis C, par la flèche `2·rp·sin²(φ/2)`, et jamais `centre + rp·u(θ)` :
+ *     deux nombres de 10⁸ px qui s'annulent y perdraient le pixel.
+ */
+function disqueBorne(
+  g: Graphics, x: number, y: number, rp: number, teinte: number,
+  w: number, h: number, rho: number, rMax: number,
+): void {
+  if (rp <= rMax && pointTracable(x, y)) {
+    g.circle(x, y, rp).fill(teinte)
+    return
+  }
+  const vx = x - w / 2
+  const vy = y - h / 2
+  const d = Math.hypot(vx, vy)
+  // Dehors, ou non fini. (Un disque de rayon `≤ rMax` arrive ici seulement si son
+  // centre est hors garde, donc à plus de 10⁶ px : il est dehors.)
+  if (!Number.isFinite(d) || !(d <= rp + rho) || rp <= rMax) return
+  if (d + rho <= rp) {
+    g.rect(-TRACE_MARGE_PX, -TRACE_MARGE_PX, w + 2 * TRACE_MARGE_PX, h + 2 * TRACE_MARGE_PX).fill(teinte)
+    return
+  }
+  // `u` : du centre du disque VERS C ; `v` : sa normale.
+  const ux = -vx / d
+  const uy = -vy / d
+  const e = rp - d // enfoncement de C sous le bord, |e| < rho
+  const delta = Math.asin(Math.min(1, rho / d))
+  const pas = 2 * Math.sqrt((2 * FLECHE_ARC_PX) / rp)
+  const k = Math.min(ARC_SOMMETS_MAX, Math.max(2, Math.ceil((2 * delta) / pas)))
+  const L = Math.min(3 * rho, rp)
+  const pts: number[] = []
+  for (let i = 0; i <= k; i++) {
+    const phi = -delta + (2 * delta * i) / k
+    const s = Math.sin(phi / 2)
+    const a = e - 2 * rp * s * s // le long de u, depuis C
+    const b = rp * Math.sin(phi) // le long de la normale
+    pts.push(w / 2 + a * ux - b * uy, h / 2 + a * uy + b * ux)
+  }
+  // Les deux points intérieurs, à L sous les extrémités de l'arc (vers le centre
+  // du disque, le long de leur rayon).
+  for (const phi of [delta, -delta]) {
+    const s = Math.sin(phi / 2)
+    const a = e - 2 * rp * s * s - L * Math.cos(phi)
+    const b = (rp - L) * Math.sin(phi)
+    pts.push(w / 2 + a * ux - b * uy, h / 2 + a * uy + b * ux)
+  }
+  g.poly(pts).fill(teinte)
+}
+
+/**
  * RASTERISE les traits de masque en COUVERTURE, à l'échelle de la vue.
  *
  * Mini-tessellateur DÉLIBÉRÉ, et il faut dire pourquoi il ne réutilise pas
@@ -1645,6 +1731,15 @@ export class MasqueArdoise {
     m.v = version; m.x = p0[0]; m.y = p0[1]; m.x2 = p1[0]; m.y2 = p1[1]; m.z = echelle; m.w = w; m.h = h
     const g = this.gfx
     g.clear()
+    // LA GARDE DU TRACÉ (A53, `trace.ts`) : le rayon d'un disque est en px
+    // ÉCRAN (`r` monde × `echelle`, le zoom de la projection) et il croît comme
+    // le zoom — Pixi pose ~2,3·√(2r) sommets par disque, c'est ce qui faisait
+    // +368 Mo et 1,5 s par frame à ×10⁶ (mesuré, 123 disques), et une boucle sans
+    // fin au zoom infini. Chaque disque et chaque quad passent donc par la garde
+    // (`disqueBorne`, `rognerPolygone`) ; un masque au zoom ordinaire garde ses
+    // appels d'avant, au bit.
+    const rho = Math.hypot(w, h) / 2 + TRACE_MARGE_PX
+    const rMax = Math.max(RAYON_CERCLE_MAX_PX, 2 * rho)
     for (const t of traits) {
       const n = t.pts.length / 2
       if (n === 0) continue
@@ -1653,7 +1748,7 @@ export class MasqueArdoise {
       const teinte = t.retrait === true ? 0x000000 : 0xffffff
       const rp = Math.max(0.75, t.r * echelle)
       let [px, py] = projeter(t.pts[0]!, t.pts[1]!)
-      g.circle(px, py, rp).fill(teinte)
+      disqueBorne(g, px, py, rp, teinte, w, h, rho, rMax)
       for (let i = 1; i < n; i++) {
         const [cx, cy] = projeter(t.pts[i * 2]!, t.pts[i * 2 + 1]!)
         const dx = cx - px
@@ -1662,9 +1757,11 @@ export class MasqueArdoise {
         if (len > 1e-6) {
           const nx = (-dy / len) * rp
           const ny = (dx / len) * rp
-          g.poly([px + nx, py + ny, cx + nx, cy + ny, cx - nx, cy - ny, px - nx, py - ny]).fill(teinte)
+          const q = [px + nx, py + ny, cx + nx, cy + ny, cx - nx, cy - ny, px - nx, py - ny]
+          if (tousTracables(q, 4)) g.poly(q).fill(teinte)
+          else if (rognerPolygone(q, 4, w, h, quadRogne) >= 3) g.poly(quadRogne.slice()).fill(teinte)
         }
-        g.circle(cx, cy, rp).fill(teinte)
+        disqueBorne(g, cx, cy, rp, teinte, w, h, rho, rMax)
         px = cx
         py = cy
       }

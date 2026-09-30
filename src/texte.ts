@@ -5,6 +5,7 @@ import { onPopoverChange, togglePopover } from './tools'
 import { estRefus, lirePolice, type Police } from './police'
 import { estBoutGomme } from './types'
 import { ACCENT_GPU } from './theme'
+import { pointTracable, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
 
 /**
  * VAGUE 8, TRANCHE 7 — TEXTE : l'outil, la boîte, le style, les polices.
@@ -887,6 +888,9 @@ let memo: {
   vh: number
 } | null = null
 
+/** Tampon d'un contour de glyphe à l'écran, réutilisé d'un contour à l'autre. */
+const contourEcran: number[] = []
+
 /** Empreinte des réglages pour le mémo — dérivée de la STRUCTURE, jamais d'une
  * seconde énumération qui oublierait le champ suivant (leçon n°79). */
 function empreinteReglages(): string {
@@ -1083,27 +1087,45 @@ export function dessinerTexte(cam: Camera): void {
   // Un point de la mise en page (px de dessin, origine boîte) → l'écran.
   const px = (X: number, Y: number): number => cam.worldToScreenX(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
   const py = (X: number, Y: number): number => cam.worldToScreenY(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  /**
+   * LA GARDE DU TRACÉ (A53, `trace.ts`) : une boîte ouverte à ×1 et regardée à
+   * ×10⁸ a ses glyphes à des centaines de millions de px, et son trait (qui suit
+   * le zoom : `etat.epaisseur × ech`) aussi large ; au mur du f64, des
+   * coordonnées non finies (mesuré : 1 006 par tracé). Un contour hors garde est
+   * rogné à la fenêtre ; une épaisseur ne dépasse jamais deux diagonales de la
+   * vue (au-delà, elle couvrirait déjà tout ce que la vue montre de son
+   * contour). Dans la garde, les appels d'avant, au bit.
+   */
+  const w = cam.viewW
+  const h = cam.viewH
+  const LARGEUR_MAX = 2 * Math.hypot(w, h)
 
   // ——— LE TEXTE, en contour, dans la couleur active ———
   if (p !== null && mise.poses.length > 0) {
     const tol = TOL_DESSIN / s
+    const e = contourEcran
     for (const pose of mise.poses) {
       const g = p.glyphe(pose.gid, tol)
       for (const ct of g.contours) {
         const n = ct.length >> 1
         if (n < 3) continue
-        gfx.moveTo(px(pose.x + ct[0]! * s, pose.y - ct[1]! * s), py(pose.x + ct[0]! * s, pose.y - ct[1]! * s))
-        for (let i = 1; i < n; i++) {
+        e.length = n * 2
+        for (let i = 0; i < n; i++) {
           const X = pose.x + ct[i * 2]! * s
           const Y = pose.y - ct[i * 2 + 1]! * s
-          gfx.lineTo(px(X, Y), py(X, Y))
+          e[i * 2] = px(X, Y)
+          e[i * 2 + 1] = py(X, Y)
         }
+        if (tousTracables(e, n)) {
+          gfx.moveTo(e[0]!, e[1]!)
+          for (let i = 1; i < n; i++) gfx.lineTo(e[i * 2]!, e[i * 2 + 1]!)
+        } else tracerPolyligneRognee(gfx, e, n, false, w, h)
         texteStats.contours++
       }
     }
     gfx.stroke({
       color: Number.parseInt(couleurLue.slice(1), 16),
-      width: Math.max(etat.epaisseur * ech, 0.5),
+      width: Math.min(Math.max(etat.epaisseur * ech, 0.5), LARGEUR_MAX),
       alpha: etat.opacite,
     })
   }
@@ -1111,13 +1133,11 @@ export function dessinerTexte(cam: Camera): void {
     const yU = -p.souligneY * s
     for (const l of mise.lignes) {
       if (l.largeur <= 0) continue
-      gfx
-        .moveTo(px(l.x0, l.y + yU), py(l.x0, l.y + yU))
-        .lineTo(px(l.x0 + l.largeur, l.y + yU), py(l.x0 + l.largeur, l.y + yU))
+      segmentGarde(gfx, px(l.x0, l.y + yU), py(l.x0, l.y + yU), px(l.x0 + l.largeur, l.y + yU), py(l.x0 + l.largeur, l.y + yU), w, h)
     }
     gfx.stroke({
       color: Number.parseInt(couleurLue.slice(1), 16),
-      width: Math.max(p.souligneEpaisseur * s * ech, 1),
+      width: Math.min(Math.max(p.souligneEpaisseur * s * ech, 1), LARGEUR_MAX),
       alpha: etat.opacite,
     })
   }
@@ -1131,10 +1151,16 @@ export function dessinerTexte(cam: Camera): void {
     [largeurD, hauteurD],
     [0, hauteurD],
   ]
-  gfx.moveTo(px(coins[0]![0], coins[0]![1]), py(coins[0]![0], coins[0]![1]))
-  for (let i = 1; i < 4; i++) gfx.lineTo(px(coins[i]![0], coins[i]![1]), py(coins[i]![0], coins[i]![1]))
-  gfx.closePath()
-  gfx.stroke({ color: XBOITE, width: 1.5, alpha: 0.9 })
+  const cadre: number[] = []
+  for (const [X, Y] of coins) cadre.push(px(X, Y), py(X, Y))
+  if (tousTracables(cadre, 4)) {
+    gfx.moveTo(cadre[0]!, cadre[1]!)
+    for (let i = 1; i < 4; i++) gfx.lineTo(cadre[i * 2]!, cadre[i * 2 + 1]!)
+    gfx.closePath()
+    gfx.stroke({ color: XBOITE, width: 1.5, alpha: 0.9 })
+  } else if (tracerPolyligneRognee(gfx, cadre, 4, true, w, h)) {
+    gfx.stroke({ color: XBOITE, width: 1.5, alpha: 0.9 })
+  }
 
   /**
    * ——— LE REPÈRE DE LARGEUR D'ENCRE (constat n°20) ———
@@ -1185,12 +1211,21 @@ export function dessinerTexte(cam: Camera): void {
     const dy = py(largeurD, 0) - py(xEncre, 0)
     if (Math.hypot(dx, dy) >= REPERE_MIN_PX) {
       repere = xEncre
-      gfx
-        .moveTo(px(xEncre, 0), py(xEncre, 0))
-        .lineTo(px(xEncre, hauteurD), py(xEncre, hauteurD))
-        // LE PIED — ce qui empêche de le lire comme un caret. Voir REPERE_PIED.
-        .lineTo(px(xEncre + REPERE_PIED, hauteurD), py(xEncre + REPERE_PIED, hauteurD))
-        .stroke({ color: XBOITE, width: REPERE_LARGEUR, alpha: REPERE_ALPHA })
+      // LE PIED — ce qui empêche de le lire comme un caret. Voir REPERE_PIED.
+      const r3 = [
+        px(xEncre, 0), py(xEncre, 0),
+        px(xEncre, hauteurD), py(xEncre, hauteurD),
+        px(xEncre + REPERE_PIED, hauteurD), py(xEncre + REPERE_PIED, hauteurD),
+      ]
+      if (tousTracables(r3, 3)) {
+        gfx
+          .moveTo(r3[0]!, r3[1]!)
+          .lineTo(r3[2]!, r3[3]!)
+          .lineTo(r3[4]!, r3[5]!)
+          .stroke({ color: XBOITE, width: REPERE_LARGEUR, alpha: REPERE_ALPHA })
+      } else if (tracerPolyligneRognee(gfx, r3, 3, false, w, h)) {
+        gfx.stroke({ color: XBOITE, width: REPERE_LARGEUR, alpha: REPERE_ALPHA })
+      }
     }
   }
   texteStats.repereEncre = repere
@@ -1199,8 +1234,11 @@ export function dessinerTexte(cam: Camera): void {
   // boîte, donc le retour à la ligne — jamais la taille du texte) ———
   const my = hauteurD / 2
   for (const X of [0, largeurD]) {
+    const nx = px(X, my)
+    const ny = py(X, my)
+    if (!pointTracable(nx, ny)) continue
     gfx
-      .circle(px(X, my), py(X, my), 6)
+      .circle(nx, ny, 6)
       .fill({ color: XNOEUD })
       .stroke({ color: 0xffffff, width: 1.5 })
   }
@@ -1213,10 +1251,9 @@ export function dessinerTexte(cam: Camera): void {
     const hL = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
     const y1 = etat.ligneBase + l * hL
     const y2 = y1 + hL
-    gfx
-      .moveTo(px(cxD, y1), py(cxD, y1))
-      .lineTo(px(cxD, y2), py(cxD, y2))
-      .stroke({ color: XBOITE, width: 2, alpha: 1 })
+    if (segmentGarde(gfx, px(cxD, y1), py(cxD, y1), px(cxD, y2), py(cxD, y2), w, h)) {
+      gfx.stroke({ color: XBOITE, width: 2, alpha: 1 })
+    }
   }
 
   texteStats.rebuilds++

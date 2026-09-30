@@ -3,6 +3,7 @@ import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
 import { ACCENT_GPU } from './theme'
 import { estBoutGomme } from './types'
+import { pointTracable, TRACE_MARGE_PX } from './trace'
 
 /**
  * VAGUE 8, TRANCHE 1 — SOCLE DE GUIDES + SYMÉTRIE V/H
@@ -781,6 +782,10 @@ function familleLignes(
   vw: number,
   vh: number,
 ): number {
+  // LA GARDE DU TRACÉ (A53) : une ancre non représentable à ce zoom (un centre
+  // de guide à 10³⁰⁹ px déborde en `Infinity`) faisait partir la boucle d'un
+  // indice infini — `-Infinity + 1` vaut `-Infinity`, elle ne s'arrêtait plus.
+  if (!Number.isFinite(sx) || !Number.isFinite(sy)) return 0
   const ux = Math.cos(ang)
   const uy = Math.sin(ang)
   // Normale de la famille : la distance signée d'un point à la droite qui passe
@@ -801,6 +806,15 @@ function familleLignes(
   }
   const j0 = Math.ceil(dmin / sp)
   const j1 = Math.floor(dmax / sp)
+  // Le plafond DUR : la géométrie borne déjà ce compte (la vue divisée par un
+  // pas que `decade` tient dans une bande) ; il ne sert que si elle ment.
+  // ET L'INDICE DOIT RESTER EXACT (A53, mesuré : la page FIGÉE) — une ancre à
+  // 1,4·10¹⁸ px (un centre de guide posé à ×1, regardé à ×10¹⁶) donne des
+  // indices au-delà de 2⁵³, où `j++` n'incrémente plus rien : la boucle ne
+  // s'arrêtait jamais. À cette distance, la phase de la famille est de toute
+  // façon perdue (l'ulp de l'ancre dépasse le pas) : on ne trace rien.
+  if (!(Math.abs(j0) < INDICE_EXACT && Math.abs(j1) < INDICE_EXACT)) return 0
+  if (!(j1 - j0 <= GUIDES_TRAITS_MAX)) return 0
   let n = 0
   for (let j = j0; j <= j1; j++) {
     const px = sx + nx * (j * sp)
@@ -831,6 +845,9 @@ let alphaCourant = 1
  * décade, mais SANS subdivision : un point est plus lourd qu'un segment, et une
  * décade de plus en multiplierait le nombre par cent (arbitrage n°15). */
 function grillePoints(sx: number, sy: number, ang: number, sp: number, vw: number, vh: number): number {
+  // Même garde que `familleLignes` (A53) : une ancre non finie, ou un pavage qui
+  // dépasserait le plafond dur, ne se trace pas.
+  if (!Number.isFinite(sx) || !Number.isFinite(sy)) return 0
   const ux = Math.cos(ang)
   const uy = Math.sin(ang)
   const r = Math.max(0.8, etat.epaisseur)
@@ -852,6 +869,8 @@ function grillePoints(sx: number, sy: number, ang: number, sp: number, vw: numbe
     if (dv < j0) j0 = dv
     if (dv > j1) j1 = dv
   }
+  if (!(Math.abs(i0) < INDICE_EXACT && Math.abs(i1) < INDICE_EXACT && Math.abs(j0) < INDICE_EXACT && Math.abs(j1) < INDICE_EXACT)) return 0
+  if (!((Math.floor(i1) - Math.ceil(i0) + 1) * (Math.floor(j1) - Math.ceil(j0) + 1) <= GUIDES_TRAITS_MAX * 16)) return 0
   let n = 0
   for (let j = Math.ceil(j0); j <= Math.floor(j1); j++) {
     for (let i = Math.ceil(i0); i <= Math.floor(i1); i++) {
@@ -1240,7 +1259,9 @@ export function dessinerGuides(cam: Camera): void {
       for (let i = 0; i < etat.pf.length; i++) {
         const qx = cam.worldToScreenX(etat.pf[i]!.x, etat.pf[i]!.y)
         const qy = cam.worldToScreenY(etat.pf[i]!.x, etat.pf[i]!.y)
-        if (qx < -40 || qy < -40 || qx > cam.viewW + 40 || qy > cam.viewH + 40) continue
+        // Écrit « dedans ou rien » (A53) : un point NaN (projection au-delà de
+        // 10³⁰⁸) rate les quatre comparaisons de sortie et se traçait.
+        if (!(qx >= -40 && qy >= -40 && qx <= cam.viewW + 40 && qy <= cam.viewH + 40)) continue
         gfx
           .circle(qx, qy, i === pfSelection ? 8 : 6)
           .fill({ color: ACCENT_GPU })
@@ -1287,8 +1308,9 @@ export function dessinerGuides(cam: Camera): void {
     const ang0 = (dirs[0] ?? angleAxe()) + cam.angle
     const bx = sx + Math.cos(ang0) * BRAS
     const by = sy + Math.sin(ang0) * BRAS
-    gfx.circle(bx, by, 6).fill({ color: XROT_VERT }).stroke({ color: 0xffffff, width: 1.5 })
-    gfx.circle(sx, sy, 6).fill({ color: ACCENT_GPU }).stroke({ color: 0xffffff, width: 1.5 })
+    // Sous la garde du tracé (A53) : un centre hors de toute vue ne se trace pas.
+    if (pointTracable(bx, by)) gfx.circle(bx, by, 6).fill({ color: XROT_VERT }).stroke({ color: 0xffffff, width: 1.5 })
+    if (pointTracable(sx, sy)) gfx.circle(sx, sy, 6).fill({ color: ACCENT_GPU }).stroke({ color: 0xffffff, width: 1.5 })
   }
   guidesStats.rebuilds++
   guidesStats.dernierMs = +(performance.now() - t0).toFixed(3)
@@ -1346,6 +1368,9 @@ function centreEcran(cam: Camera): [number, number] {
 const segClip = [0, 0, 0, 0]
 
 function clipViewport(sx: number, sy: number, ux: number, uy: number, w: number, h: number): boolean {
+  // LA GARDE DU TRACÉ (A53) : une origine non finie rendait des extrémités NaN
+  // (les bornes infinies y restaient telles quelles), passées au Graphics.
+  if (!Number.isFinite(sx) || !Number.isFinite(sy)) return false
   let t0 = -Infinity
   let t1 = Infinity
   for (let i = 0; i < 4; i++) {
@@ -1369,12 +1394,28 @@ function clipViewport(sx: number, sy: number, ux: number, uy: number, w: number,
     }
   }
   if (!(t1 > t0)) return false
-  segClip[0] = sx + ux * t0
-  segClip[1] = sy + uy * t0
-  segClip[2] = sx + ux * t1
-  segClip[3] = sy + uy * t1
+  // Ramenées DANS la fenêtre élargie de la marge du tracé : depuis une origine à
+  // 10²⁰ px, `sx + ux · t` hérite de son arrondi (~10⁴ px, 10²⁸⁴ à 10³⁰⁰). Une
+  // extrémité ordinaire est sur un bord à 10⁻¹² près, bien en deçà de la marge :
+  // elle ne bouge pas d'un bit.
+  segClip[0] = dansLaMarge(sx + ux * t0, w)
+  segClip[1] = dansLaMarge(sy + uy * t0, h)
+  segClip[2] = dansLaMarge(sx + ux * t1, w)
+  segClip[3] = dansLaMarge(sy + uy * t1, h)
   return true
 }
+
+/** `v` ramené dans `[−TRACE_MARGE_PX, n + TRACE_MARGE_PX]`. */
+function dansLaMarge(v: number, n: number): number {
+  return v < -TRACE_MARGE_PX ? -TRACE_MARGE_PX : v > n + TRACE_MARGE_PX ? n + TRACE_MARGE_PX : v
+}
+
+/** Plafond DUR de lignes par famille (×16 pour les points d'une grille) — jamais
+ * atteint dans le domaine, c'est la borne de la garde du tracé (A53). */
+const GUIDES_TRAITS_MAX = 4096
+/** Au-delà, un indice de ligne n'est plus un entier exact en f64 (2⁵², une
+ * marge sous 2⁵³) : `j++` peut ne rien changer. */
+const INDICE_EXACT = 2 ** 52
 
 // ─────────────────────── LE DRAWING ASSIST (8.5) ─────────────────────────────
 

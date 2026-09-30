@@ -349,6 +349,7 @@ import { gestesSelfTest, tapVers } from './gestes'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
+import { pointTracable, rog, rognerSegment, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
 import type { MasqueTrait } from './fx'
 import { fermerRegion, installRegion, ouvrirRegion, regionActive } from './region'
 /** ⚠️ `ajust*` = le MENU AJUSTEMENTS (vague 9) ; `*Ajustement` juste en dessous
@@ -5790,115 +5791,9 @@ function lassoEcranY(wx: number, wy: number): number {
   return (wx - lassoVueX) * lassoVueZ * camera.sinA + (wy - lassoVueY) * lassoVueZ * camera.cosA + camera.viewH / 2
 }
 
-/**
- * LA GARDE DU TRACÉ (A52) — ce que `lassoGfx` a le droit de recevoir.
- *
- * LA CAUSE MESURÉE du plantage : la frontière se trace en TIRETS, un
- * `moveTo`/`lineTo` tous les 10 px de sa longueur À L'ÉCRAN, et rien ne bornait
- * cette longueur — elle croît comme le zoom. Un lasso de ~650 px de tour, relâché
- * puis zoomé : ×10² → 13 052 instructions de chemin, ×10⁴ → 1,3 million (tas
- * 594 Mo, 106 ms par reconstruction), ×10⁵ → 13 millions (4,7 Go, 1,5 s), et la
- * page tombe aux crans suivants (« Target crashed »). À la RACINE comme au fond : ce
- * n'était pas un défaut de précision, et le chemin ouvert n'y était pour rien —
- * Échap guérissait parce qu'il vide la sélection, donc la frontière.
- *
- * Deux bornes en px ÉCRAN, les deux membres de chaque comparaison étant des
- * coordonnées du `stage` (non transformé) :
- *  - `TRACE_MARGE_PX` — les TIRETS ne se posent que dans la fenêtre élargie de
- *    cette marge (plus que le demi-halo du Feather, `SEL_FEATHER_MAX`, et que
- *    l'anneau d'un nœud) : leur nombre est borné par ce qui se VOIT, quel que
- *    soit le zoom ;
- *  - `TRACE_BORNE_PX` — au-delà, ou non fini, un sommet n'est JAMAIS passé tel
- *    quel au Graphics : sa polyligne est rognée à la fenêtre élargie. En deçà,
- *    le tracé d'avant, à l'identique (une polyligne de n sommets reste n
- *    sommets, et un f32 tient encore le pixel à 10⁶).
- */
-const TRACE_MARGE_PX = 64
-const TRACE_BORNE_PX = 1e6
-/** Le sommet peut-il être passé tel quel au Graphics ? Une comparaison `<=` est
- * fausse sur NaN, et ±Infinity la rate aussi : non fini ⇒ non traçable. */
-function pointTracable(x: number, y: number): boolean {
-  return Math.abs(x) <= TRACE_BORNE_PX && Math.abs(y) <= TRACE_BORNE_PX
-}
-/** Les `n` sommets de `p` passent-ils tous la garde ? */
-function tousTracables(p: ArrayLike<number>, n: number): boolean {
-  for (let i = 0; i < n; i++) if (!pointTracable(p[i * 2]!, p[i * 2 + 1]!)) return false
-  return true
-}
-/** Ramène `v` dans `[a, b]`. */
-function borner(v: number, a: number, b: number): number {
-  return v < a ? a : v > b ? b : v
-}
-/** Résultat de `rognerSegment` — des scalaires et non un tableau : la frontière
- * les lit par segment et par reconstruction. `rogU0/rogU1` = paramètres le long
- * du segment ; les extrémités valent EXACTEMENT celles d'entrée quand rien n'est
- * rogné (0 et 1), c'est ce qui rend le tracé d'avant au bit. */
-let rogU0 = 0
-let rogU1 = 1
-let rogX0 = 0
-let rogY0 = 0
-let rogX1 = 0
-let rogY1 = 0
-/**
- * Rogne le segment écran A→B à la fenêtre élargie de `TRACE_MARGE_PX`
- * (Liang-Barsky). Faux s'il est entièrement dehors ou non fini. Un point rogné
- * est ramené DANS le cadre : calculé depuis une extrémité à 10²⁰ px, il hérite de
- * son arrondi (~10⁴ px), et la garde doit tenir quand même.
- */
-function rognerSegment(ax: number, ay: number, bx: number, by: number): boolean {
-  const dx = bx - ax
-  const dy = by - ay
-  if (!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(dx) || !Number.isFinite(dy)) return false
-  const x0 = -TRACE_MARGE_PX
-  const y0 = -TRACE_MARGE_PX
-  const x1 = camera.viewW + TRACE_MARGE_PX
-  const y1 = camera.viewH + TRACE_MARGE_PX
-  let u0 = 0
-  let u1 = 1
-  // Les quatre bords : p = composante sortante, q = distance au bord.
-  for (let k = 0; k < 4; k++) {
-    const p = k === 0 ? -dx : k === 1 ? dx : k === 2 ? -dy : dy
-    const q = k === 0 ? ax - x0 : k === 1 ? x1 - ax : k === 2 ? ay - y0 : y1 - ay
-    if (p === 0) {
-      if (q < 0) return false
-      continue
-    }
-    const r = q / p
-    if (p < 0) {
-      if (r > u0) u0 = r
-    } else if (r < u1) u1 = r
-  }
-  if (!(u0 <= u1)) return false
-  rogU0 = u0
-  rogU1 = u1
-  rogX0 = u0 > 0 ? borner(ax + u0 * dx, x0, x1) : ax
-  rogY0 = u0 > 0 ? borner(ay + u0 * dy, y0, y1) : ay
-  rogX1 = u1 < 1 ? borner(ax + u1 * dx, x0, x1) : bx
-  rogY1 = u1 < 1 ? borner(ay + u1 * dy, y0, y1) : by
-  return true
-}
-/** Une polyligne écran ROGNÉE dans `lassoGfx` : chaque segment visible, la plume
- * levée là où un segment sort du cadre. Le repli de la garde, jamais le chemin
- * courant (un tracé dont tous les sommets sont `pointTracable` garde ses appels
- * d'avant). L'appelant pose le `stroke` — seulement si elle rend vrai (quelque
- * chose de visible a été tracé). */
-function tracerPolyligneRognee(p: ArrayLike<number>, n: number, fermee: boolean): boolean {
-  let plume = false
-  let trace = false
-  const fin = fermee ? n : n - 1
-  for (let i = 0; i < fin; i++) {
-    const j = (i + 1) % n
-    if (!rognerSegment(p[i * 2]!, p[i * 2 + 1]!, p[j * 2]!, p[j * 2 + 1]!)) {
-      plume = false
-      continue
-    }
-    if (!plume || rogU0 > 0) lassoGfx.moveTo(rogX0, rogY0)
-    lassoGfx.lineTo(rogX1, rogY1)
-    plume = rogU1 === 1
-    trace = true
-  }
-  return trace
-}
+// LA GARDE DU TRACÉ (A52, A53) vit dans `trace.ts` : `pointTracable`,
+// `rognerSegment`, `tracerPolyligneRognee` — une écriture pour le lasso, le cadre
+// de sélection, la boîte de texte et l'ardoise du masque d'effet.
 /** Tampon des sommets ÉCRAN de la frontière, réutilisé d'une reconstruction à
  * l'autre (une par mouvement de caméra, jamais au repos). */
 const frontiereEcran: number[] = []
@@ -18484,7 +18379,7 @@ function dessinerHalo(e: number[], n: number, tracable: boolean): void {
       lassoGfx.moveTo(e[0]!, e[1]!)
       for (let i = 1; i < n; i++) lassoGfx.lineTo(e[i * 2]!, e[i * 2 + 1]!)
       lassoGfx.lineTo(e[0]!, e[1]!) // fermé, comme la frontière
-    } else if (!tracerPolyligneRognee(e, n, true)) return
+    } else if (!tracerPolyligneRognee(lassoGfx, e, n, true, camera.viewW, camera.viewH)) return
     lassoGfx.stroke({
       color: ACCENT_GPU,
       width: selFeather * 2 * f,
@@ -18554,21 +18449,21 @@ function dessinerFrontiere(w: number[], nd: number, decalage = 0, provisoire = f
      * rogné à la fenêtre élargie, la phase AVANCE de ce qui est rogné (les
      * tirets visibles restent à leur place pendant un pan), et leur nombre est
      * borné par la longueur visible — plus par la longueur à l'écran, qui croît
-     * comme le zoom. Segment entièrement visible (`rogU0 = 0`, `rogU1 = 1`) :
+     * comme le zoom. Segment entièrement visible (`rog.u0 = 0`, `rog.u1 = 1`) :
      * ni `ax…by` ni `len` ne changent, la boucle est celle d'avant, au bit.
      */
     let apres = 0
-    if (!rognerSegment(ax, ay, bx, by)) {
+    if (!rognerSegment(ax, ay, bx, by, camera.viewW, camera.viewH)) {
       if (Number.isFinite(len)) phase = (phase + len) % (DASH + GAP)
       continue
     }
-    if (rogU0 > 0 || rogU1 < 1) {
-      if (rogU0 > 0) phase = (phase + rogU0 * len) % (DASH + GAP)
-      apres = (1 - rogU1) * len
-      ax = rogX0
-      ay = rogY0
-      bx = rogX1
-      by = rogY1
+    if (rog.u0 > 0 || rog.u1 < 1) {
+      if (rog.u0 > 0) phase = (phase + rog.u0 * len) % (DASH + GAP)
+      apres = (1 - rog.u1) * len
+      ax = rog.x0
+      ay = rog.y0
+      bx = rog.x1
+      by = rog.y1
       dx = bx - ax
       dy = by - ay
       len = Math.hypot(dx, dy)
@@ -18633,9 +18528,9 @@ function dessinerChemin(w: number[], nd: number): void {
         lassoGfx.moveTo(ax, ay)
         lassoGfx.lineTo(bx, by)
         lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
-      } else if (rognerSegment(ax, ay, bx, by)) {
-        lassoGfx.moveTo(rogX0, rogY0)
-        lassoGfx.lineTo(rogX1, rogY1)
+      } else if (rognerSegment(ax, ay, bx, by, camera.viewW, camera.viewH)) {
+        lassoGfx.moveTo(rog.x0, rog.y0)
+        lassoGfx.lineTo(rog.x1, rog.y1)
         lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
       }
     }
@@ -18700,9 +18595,20 @@ function drawSelectionBox(): void {
   boiteEcrX0 = Math.min(c0[0], c1[0], c2[0], c3[0])
   boiteEcrX1 = Math.max(c0[0], c1[0], c2[0], c3[0])
   boiteEcrY1 = Math.max(c0[1], c1[1], c2[1], c3[1])
-  selGfx
-    .poly([c0[0], c0[1], c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]], true)
-    .stroke({ color: ACCENT_GPU, width: 1.5 })
+  /**
+   * LA GARDE DU TRACÉ (A53, `trace.ts`) sur tout ce qui suit : une sélection
+   * faite à ×10¹² et regardée à ×10²⁰ a un cadre à 5,5·10¹¹ px (mesuré) — en f32
+   * le trait de ±0,75 px s'y effondre, et un bord qui traverse la vue devient
+   * invisible ou se déplace. Hors garde, le cadre est rogné à la fenêtre, les
+   * poignées hors de toute vue ne se tracent pas ; dans la garde, les appels
+   * d'avant, au bit.
+   */
+  const cadre = [c0[0], c0[1], c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]]
+  if (tousTracables(cadre, 4)) {
+    selGfx.poly(cadre, true).stroke({ color: ACCENT_GPU, width: 1.5 })
+  } else if (tracerPolyligneRognee(selGfx, cadre, 4, true, camera.viewW, camera.viewH)) {
+    selGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
+  }
   /**
    * GUIDES D'ACCROCHAGE (T19). Une ligne pleine largeur/hauteur d'écran, BLEUE
    * quand la boîte s'aligne sur un trait voisin, JAUNE sur un axe du canvas ou
@@ -18730,18 +18636,16 @@ function drawSelectionBox(): void {
   if (!Number.isNaN(snapGuideXv) && camera.poserVue(snapNd) && camera.noeudVersEcran(snapGuideXv, camera.vueY, snapNd)) {
     const x = camera.ecrX
     const y = camera.ecrY
-    selGfx
-      .moveTo(x + camera.sinA * DIAG, y - camera.cosA * DIAG)
-      .lineTo(x - camera.sinA * DIAG, y + camera.cosA * DIAG)
-      .stroke({ color: snapGuideXj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
+    if (segmentGarde(selGfx, x + camera.sinA * DIAG, y - camera.cosA * DIAG, x - camera.sinA * DIAG, y + camera.cosA * DIAG, camera.viewW, camera.viewH)) {
+      selGfx.stroke({ color: snapGuideXj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
+    }
   }
   if (!Number.isNaN(snapGuideYv) && camera.poserVue(snapNd) && camera.noeudVersEcran(camera.vueX, snapGuideYv, snapNd)) {
     const x = camera.ecrX
     const y = camera.ecrY
-    selGfx
-      .moveTo(x - camera.cosA * DIAG, y - camera.sinA * DIAG)
-      .lineTo(x + camera.cosA * DIAG, y + camera.sinA * DIAG)
-      .stroke({ color: snapGuideYj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
+    if (segmentGarde(selGfx, x - camera.cosA * DIAG, y - camera.sinA * DIAG, x + camera.cosA * DIAG, y + camera.sinA * DIAG, camera.viewW, camera.viewH)) {
+      selGfx.stroke({ color: snapGuideYj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
+    }
   }
   // poignées : seulement au repos (pendant un geste le pointeur est capturé).
   // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT au-dessus =
@@ -18757,15 +18661,21 @@ function drawSelectionBox(): void {
   // Une tige par nœud, de SA couleur : le vert monte du bord haut, le jaune
   // descend du bord bas. La tige verte unique qui traversait les deux laissait
   // croire que le jaune était l'extrémité du geste vert.
-  selGfx.moveTo(p.n[0], p.n[1]).lineTo(p.rotate[0], p.rotate[1]).stroke({ color: XROT_GREEN, width: 1.5 })
-  selGfx.moveTo(p.s[0], p.s[1]).lineTo(p.boxrot[0], p.boxrot[1]).stroke({ color: XBOX_YELLOW, width: 1.5 })
+  if (segmentGarde(selGfx, p.n[0], p.n[1], p.rotate[0], p.rotate[1], camera.viewW, camera.viewH)) selGfx.stroke({ color: XROT_GREEN, width: 1.5 })
+  if (segmentGarde(selGfx, p.s[0], p.s[1], p.boxrot[0], p.boxrot[1], camera.viewW, camera.viewH)) selGfx.stroke({ color: XBOX_YELLOW, width: 1.5 })
   for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as XformHandle[]) {
     const pos = p[h]
+    if (!pointTracable(pos[0], pos[1])) continue
     selGfx.circle(pos[0], pos[1], 5.5).fill({ color: ACCENT_GPU }).stroke({ color: 0xffffff, width: 1.5 })
   }
-  selGfx.circle(p.rotate[0], p.rotate[1], 6).fill({ color: XROT_GREEN }).stroke({ color: 0xffffff, width: 1.5 })
-  selGfx.circle(p.boxrot[0], p.boxrot[1], 6).fill({ color: XBOX_YELLOW }).stroke({ color: 0xffffff, width: 1.5 })
+  if (pointTracable(p.rotate[0], p.rotate[1])) {
+    selGfx.circle(p.rotate[0], p.rotate[1], 6).fill({ color: XROT_GREEN }).stroke({ color: 0xffffff, width: 1.5 })
+  }
+  if (pointTracable(p.boxrot[0], p.boxrot[1])) {
+    selGfx.circle(p.boxrot[0], p.boxrot[1], 6).fill({ color: XBOX_YELLOW }).stroke({ color: 0xffffff, width: 1.5 })
+  }
 }
+
 
 function deleteSelection(): void {
   if (!hasSelection()) return
@@ -19577,10 +19487,15 @@ surface.addEventListener('pointerdown', (e) => {
      * prolonger en Polygonal le ferait repartir d'un repère qu'on ne sait pas
      * projeter. C'est le posé d'un geste de l'outil, et la caméra est gelée
      * jusqu'à son relâché : tout ce qui suit dans ce geste voit un chemin
-     * projetable ou pas de chemin. Même porte que ⌘Z (`abandonnerCheminOuvert`,
-     * muette : rien de visible ne disparaît).
+     * projetable ou pas de chemin. Même porte que ⌘Z (`abandonnerCheminOuvert`),
+     * mais ANNONCÉE (A53) : un état qu'on ne voyait plus disparaît, et le geste
+     * qui commence ne le prolonge pas — sans un mot, un Polygonal qui repart de
+     * zéro ressemblerait à un tap perdu (leçon n°64).
      */
-    if (chemin !== null && !poserVueLasso(cheminNd)) abandonnerCheminOuvert()
+    if (chemin !== null && !poserVueLasso(cheminNd)) {
+      abandonnerCheminOuvert()
+      toast('Chemin de sélection abandonné : il est hors de vue (sur un autre étage du zoom)')
+    }
     lassoReprise =
       chemin !== null &&
       (lassoMode === 'polygonal' ||
@@ -20226,7 +20141,7 @@ surface.addEventListener('pointermove', (e) => {
       const n = lassoPts.length / 2
       if (tousTracables(lassoPts, n)) {
         lassoGfx.poly(lassoPts, estMarquee(lassoMode)).stroke({ color: ACCENT_GPU, width: 1.5 })
-      } else if (tracerPolyligneRognee(lassoPts, n, estMarquee(lassoMode))) {
+      } else if (tracerPolyligneRognee(lassoGfx, lassoPts, n, estMarquee(lassoMode), camera.viewW, camera.viewH)) {
         lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
       }
     }
@@ -23460,9 +23375,13 @@ function rechargerZone(id: number): void {
     return
   }
   // En unités de RACINE (cf. `enregistrerZone`) : la racine est dans toute
-  // chaîne, la projection ne refuse pas — le `null` n'est qu'un filet.
+  // chaîne, et la projection ne refuse que si son zoom déborde (au-delà de
+  // 10³⁰⁸) — un refus qui se DIT, comme les deux autres de cette fonction.
   const e = cheminVersEcran(z.poly, 0)
-  if (e === null) return
+  if (e === null) {
+    toast(`Zone « ${z.nom} » : le zoom est trop profond pour la rejouer d’ici — dézoome pour la rappeler`)
+    return
+  }
   selectByLasso(e)
   camera.dirty = true
   toast(`Zone « ${z.nom} » — ${nTraits(selected.size)} pris`)
