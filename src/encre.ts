@@ -1,5 +1,6 @@
 import type { BrushOptions } from './tessellate'
 import { migrerFx } from './layers'
+import { fxEstLongueur } from './fx'
 import type { MasqueTrait } from './fx'
 import type { BlendKind, LayerGroup, LayerRec } from './layers'
 // LA RÈGLE DE RELECTURE D'UN `nd`, IMPORTÉE ET NON RECOPIÉE — une seule
@@ -654,10 +655,12 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     }
     /**
      * LA CARTE D'EFFETS (T6). Relue passe par passe, et chaque valeur BORNÉE :
-     * un fichier n'est pas une source de confiance, et un rayon de 10 000 ferait
-     * descendre la pyramide jusqu'à sa saturation pour un écran uni. On garde
-     * les nombres FINIS uniquement — un `NaN` traverserait tout le pipeline
-     * jusqu'au shader, où il ne se voit qu'à l'écran noir.
+     * un fichier n'est pas une source de confiance. On garde les nombres FINIS
+     * uniquement — un `NaN` traverserait tout le pipeline jusqu'au shader, où il
+     * ne se voit qu'à l'écran noir. Les LONGUEURS monde (A34) ne sont bornées
+     * qu'à zéro : leur valeur légitime dépend du zoom où elles ont été réglées,
+     * et un rayon démesuré ne coûte rien de plus — la pyramide SATURE (`fx.ts`,
+     * `NIVEAUX_MAX`), elle ne s'emballe pas.
      */
     if (r.fx !== null && typeof r.fx === 'object') {
       const carte: Record<string, Record<string, number>> = {}
@@ -666,7 +669,12 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
         const reglage: Record<string, number> = {}
         for (const [k, v] of Object.entries(brut as Record<string, unknown>)) {
           if (typeof v === 'number' && Number.isFinite(v)) {
-            reglage[k] = Math.max(-360, Math.min(360, v))
+            // Une LONGUEUR monde (rayon, course, étalement) n'a pas de borne
+            // haute que le fichier connaisse (A34) : réglée en px, elle vaut
+            // 600 u posée à ×0,1. La borne ±360 la ramenait en silence à 360,
+            // donc −40 % à l'aller-retour. Seul le signe se garde : une
+            // longueur n'est pas négative.
+            reglage[k] = fxEstLongueur(passe, k) ? Math.max(0, v) : Math.max(-360, Math.min(360, v))
           }
         }
         if (Object.keys(reglage).length > 0) carte[passe] = reglage

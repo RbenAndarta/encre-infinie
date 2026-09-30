@@ -208,6 +208,45 @@ export function fxNeutre(passe: string, r: Record<string, number>): boolean {
 }
 
 /**
+ * LES LONGUEURS DU DESSIN — pour chaque passe, la clef de son réglage qui est
+ * une LONGUEUR en unités MONDE (A34) : le rayon du flou, la course du flou de
+ * mouvement, l'étalement de la lueur. Chacune est multipliée par
+ * `camera.zoom` au rendu (`layers.ts`, `appliquerUnFx`) : elle suit le dessin.
+ *
+ * Écrite ICI, UNE fois, et lue par les deux sites qui doivent savoir qu'une
+ * valeur est une longueur et pas un pourcentage : `ajust.ts`, qui en fait un
+ * canal réglé et lu en px ÉCRAN, et `encre.ts`, qui la relit sans la borne ±360
+ * des autres réglages. Une longueur monde n'a pas de borne haute que le fichier
+ * connaisse : 60 px posés à ×0,1 valent 600 u — la course du glissé est en px,
+ * c'est au zoom de dire ce qu'elle vaut en monde.
+ *
+ * ⚠️ Pas le bruit (Scale), la trame (Taille) ni le glitch (Block Size, Zoom),
+ * bien qu'en unités monde eux aussi : leurs passes les planchent en MONDE
+ * (0,5 u, 0,05 u, 0,01 u) et évaluent le motif en coordonnées monde f32 — les
+ * régler en px exige de reprendre ces passes, ce qui n'est pas cette tranche.
+ */
+const LONGUEURS: Readonly<Record<string, string>> = { flou: 'rayon', motion: 'longueur', bloom: 'size' }
+
+export function fxEstLongueur(passe: string, clef: string): boolean {
+  return Object.hasOwn(LONGUEURS, passe) && LONGUEURS[passe] === clef
+}
+
+/**
+ * UNE LONGUEUR MONDE en toutes lettres — l'unité « u » que le document garde
+ * pour les rayons des flous et de la lueur.
+ *
+ * Depuis A34 elle n'est plus un entier : réglée en px au zoom du geste, 18 px
+ * posés à ×38 valent 0,47 u, et 1,8e-8 u à ×10⁹. L'arrondi à l'unité l'aurait
+ * annoncée « 0 u » sur un calque bel et bien flouté (leçon n°78) : deux chiffres
+ * significatifs sous 10, l'entier au-delà — un entier s'écrit comme avant.
+ * Écrite ICI, une fois, pour la pastille du panneau et pour la lecture de la
+ * barre d'ajustement (leçon n°66).
+ */
+export function fxLongueur(u: number): string {
+  return u >= 10 || u === 0 ? String(Math.round(u)) : String(Number(u.toPrecision(2))).replace('.', ',')
+}
+
+/**
  * Ce qu'une passe réglée DIT à l'utilisateur — une ligne, avec ses unités.
  *
  * Écrit ici, à côté du neutre, parce que les deux répondent à la même question
@@ -218,11 +257,11 @@ export function fxNeutre(passe: string, r: Record<string, number>): boolean {
  */
 export function fxLibelle(passe: string, r: Record<string, number>): string {
   const v = (k: string): number => Math.round(r[k] ?? 0)
-  if (passe === 'flou') return `flou gaussien ${v('rayon')} u`
-  if (passe === 'motion') return `flou de mouvement ${v('longueur')} u à ${v('angle')}°`
+  if (passe === 'flou') return `flou gaussien ${fxLongueur(r.rayon ?? 0)} u`
+  if (passe === 'motion') return `flou de mouvement ${fxLongueur(r.longueur ?? 0)} u à ${v('angle')}°`
   if (passe === 'sharpen') return `netteté ${v('intensite')} %`
   if (passe === 'noise') return `bruit ${v('intensite')} %`
-  if (passe === 'bloom') return `lueur ${v('burn')} % (taille ${v('size')} u)`
+  if (passe === 'bloom') return `lueur ${v('burn')} % (taille ${fxLongueur(r.size ?? 0)} u)`
   if (passe === 'chroma') return `aberration ${v('amount')} %`
   if (passe === 'persp') return `flou de perspective ${v('amount')} %`
   if (passe === 'trame') return `trame ${v('pas')} u`

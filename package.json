@@ -85,6 +85,7 @@
     "banc:habillage": "node bancs/banc-habillage.mjs",
     "banc:ui-p0": "node bancs/banc-ui-p0.mjs",
     "banc:mcp": "node bancs/banc-mcp.mjs",
+    "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "mcp": "node serveur/mcp.js",
     "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },

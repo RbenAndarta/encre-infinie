@@ -1,5 +1,5 @@
 import { jeton, onApparence } from './theme'
-import { fxNeutre } from './fx'
+import { fxEstLongueur, fxLongueur, fxNeutre } from './fx'
 import type { MasqueTrait } from './fx'
 import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
 import { togglePopover } from './tools'
@@ -990,16 +990,18 @@ const AJUST_DEFS = {
         clef: 'rayon',
         nom: 'Flou',
         min: 0,
-        // 60 UNITÉS DE DESSIN, et la borne se justifie par la matière, pas par
-        // le coût (la pyramide rend un grand rayon MOINS cher qu'un petit) :
-        // 60 est la taille de la plus large brosse du programme (la gomme,
-        // `tools.ts:138` — le surligneur monte à 48). Un rayon de flou égal à
-        // la largeur entière du trait le plus gros DISSOUT ce trait ; au-delà,
-        // il n'y a plus de forme à lire, seulement une tache qui pâlit.
+        // 60 PX ÉCRAN au glissé (A34), et la borne se justifie par la matière,
+        // pas par le coût (la pyramide rend un grand rayon MOINS cher qu'un
+        // petit) : 60 est la taille de la plus large brosse du programme (la
+        // gomme, `tools.ts:138` — le surligneur monte à 48), et une taille de
+        // brosse se pose elle aussi en px écran au zoom du tracé. Un rayon de
+        // flou égal à la largeur entière du trait le plus gros DISSOUT ce
+        // trait ; au-delà, il n'y a plus de forme à lire, seulement une tache
+        // qui pâlit.
         max: 60,
-        unite: ' u',
+        unite: ' px',
         titre:
-          'Rayon du flou en unités de DESSIN (= px écran au zoom ×1) — il suit le dessin, pas la vitre : zoomer agrandit le flou avec le trait',
+          'Rayon du flou, réglé en px à l’écran au zoom courant — il est gardé en unités de DESSIN, donc il suit le dessin : zoomer agrandit le flou avec le trait',
       },
     ],
     onglets: [],
@@ -1027,8 +1029,8 @@ const AJUST_DEFS = {
         nom: 'Course',
         min: 0,
         max: 60,
-        unite: ' u',
-        titre: 'Longueur de la trainée, en unités de DESSIN — glisse sur le canvas dans la direction voulue',
+        unite: ' px',
+        titre: 'Longueur de la trainée, réglée en px à l’écran au zoom courant et gardée en unités de DESSIN — glisse sur le canvas dans la direction voulue',
       },
       {
         clef: 'angle',
@@ -1098,7 +1100,7 @@ const AJUST_DEFS = {
     canaux: [
       { clef: 'burn', nom: 'Burn', min: 0, max: 100, unite: ' %', titre: 'Intensité de la lueur (le mot du handbook : Burn = intensité, pas assombrissement)' },
       { clef: 'amount', nom: 'Seuil', min: 0, max: 100, unite: ' %', titre: 'Quels tons rayonnent : bas = les zones claires seules, haut = la lueur gagne les tons sombres' },
-      { clef: 'size', nom: 'Size', min: 0, max: 60, unite: ' u', titre: 'Étalement de la lueur, en unités de DESSIN — elle émane de l’encre, donc elle appartient au dessin' },
+      { clef: 'size', nom: 'Size', min: 0, max: 60, unite: ' px', titre: 'Étalement de la lueur, réglé en px à l’écran au zoom courant et gardé en unités de DESSIN — elle émane de l’encre, donc elle appartient au dessin' },
       { clef: 'transition', nom: 'Transition', min: 0, max: 100, unite: ' %', titre: 'Dureté du bord de sélection des tons (0 = doux, 100 = franc)' },
     ],
     onglets: [],
@@ -1244,6 +1246,33 @@ function def(): AjustDef {
 function voieR(): AjustDefR | null {
   const d = def()
   return d.voie === 'R' ? d : null
+}
+
+/**
+ * CANAL RÉGLÉ EN PX ÉCRAN, STOCKÉ EN UNITÉS MONDE (A34) — une LONGUEUR du
+ * dessin : rayon d'un flou, course d'une trainée, étalement d'une lueur. La
+ * liste vit dans `fx.ts` (`fxEstLongueur`), UNE fois, parce que `encre.ts` doit
+ * la connaître aussi : c'est la déclaration de la PASSE qui dit qu'une clef est
+ * une longueur, pas celle du curseur.
+ *
+ * Le STOCKAGE ne change pas : l'effet suit le dessin (`layers.ts`, `rayon ×
+ * camera.zoom`), et l'undo, le disque et le `.encre` portent l'unité monde
+ * telle quelle — aucune migration. Ce qui change, c'est le GESTE et la
+ * LECTURE : l'artiste règle ce qu'il VOIT. Avant, le glissé écrivait des
+ * unités monde comme des px, et le même geste qui rend 18 px à ×1 rendait
+ * 684 px à ×38 — la lumière de la lampe dissoute (atelier S1).
+ *
+ * Donc : `min`/`max` du canal sont des px ÉCRAN, bornes du GLISSÉ ; le glissé
+ * avance par crans de 1 px ; la valeur écrite est `px × mondeParPixel`, au zoom
+ * du posé. Et la porte d'écriture ne la borne ni ne l'arrondit EN MONDE :
+ * 60 px posés à ×0,1 valent 600 u, 18 px posés à ×38 valent 0,47 u, et rouvrir
+ * l'effet ailleurs ne doit ni écrêter l'un ni arrondir l'autre à zéro. Seul
+ * zéro est une borne commune aux deux unités : la porte ne garde que lui (une
+ * longueur n'est pas négative), et les trois canaux partent de `min: 0`.
+ */
+function canalEcran(k: AjustCanalDef): boolean {
+  const d = voieR()
+  return d !== null && fxEstLongueur(d.passe, k.clef)
 }
 
 /**
@@ -1832,6 +1861,18 @@ const memo = new Map<number, number>()
 /** La lecture affichée est en retard d'une frame au plus : le geste écrit un
  * booléen, le ticker écrit le DOM. Aucune écriture de DOM par `pointermove`. */
 let lectureSale = false
+/**
+ * A34 — la lecture affiche-t-elle un canal écran, et à quel `mondeParPixel` en
+ * a-t-elle converti la valeur en px. C'est un MÉMO D'INVARIANCE (leçon n°51) :
+ * ce que la lecture dit d'un canal écran dépend du réglage ET du zoom. Les
+ * écrivains du réglage lèvent déjà `lectureSale` ; le zoom n'en lève aucun, donc
+ * `ajustTick` compare ce mémo au zoom de la frame. Reposés par `majLecture`
+ * seule, à chaque lecture. Un BOOLÉEN à part plutôt qu'une sentinelle
+ * `lectureMpp = 0` : au-delà de l'étage 32, `mondeParPixel` vaut 0 pour de vrai,
+ * et la sentinelle se confondait avec « aucun canal écran ».
+ */
+let lectureEcran = false
+let lectureMpp = 0
 
 /** Geste de réglage en cours (un seul porteur — leçons n°70/71). */
 let geste: { pid: number; fin: () => void } | null = null
@@ -2100,6 +2141,11 @@ export function ajustPasseEnCours(): boolean {
 export function ajustTick(budgetMs: number): void {
   if (!actif) return
   majDisque()
+  // A34 : zoomer barre ouverte change ce que vaut À L'ÉCRAN un canal écran,
+  // sans toucher au réglage. Une comparaison par frame (`Object.is` : un NaN
+  // égale un NaN, sinon il relirait à chaque frame) ; la lecture n'est refaite
+  // que sur les frames où le zoom a bougé, et n'écrit le DOM que sur différence.
+  if (lectureEcran && hote !== null && !Object.is(hote.mondeParPixel(), lectureMpp)) lectureSale = true
   if (lectureSale) {
     majLecture()
     lectureSale = false
@@ -2542,13 +2588,41 @@ function reglerUn(clef: string, v: number): boolean {
    * 0/1, 0/60, 0/100, 1/6, 1/60). Le jour où une passe déclarera un canal
    * discret à borne FRACTIONNAIRE, les deux ordres divergeront au bord.
    */
-  const borne = Number.isFinite(v) ? Math.max(k.min, Math.min(k.max, v)) : 0
-  const n = k.continu === true ? borne : Math.round(borne)
+  // UN CANAL ÉCRAN S'ÉCRIT ICI EN MONDE, sans borne ni arrondi de monde (A34) :
+  // ses bornes et son cran sont des px, appliqués par le glissé.
+  // Écrêter ici à 60 u ferait fondre un flou posé en plein dézoom à sa
+  // réouverture, et arrondir ferait d'un flou posé à ×38 un flou nul.
+  const ecran = canalEcran(k)
+  const borne = !Number.isFinite(v) ? 0 : ecran ? Math.max(0, v) : Math.max(k.min, Math.min(k.max, v))
+  const n = k.continu === true || ecran ? borne : Math.round(borne)
   // Comparaison des valeurs TELLES QU'ÉCRITES, sans epsilon : un seuil « assez
   // proche » sur un canal continu serait une re-quantification déguisée, donc
   // le défaut qu'on vient de retirer, sous un autre nom.
   if (n === reglage[clef]) return false
   reglage[clef] = n
+  return true
+}
+
+/**
+ * L'ÉCHELLE D'UN GESTE SUR UN CANAL ÉCRAN (A34) : combien d'unités monde vaut
+ * un px au POSÉ — ou `null` quand le zoom est hors du domaine où un px a une
+ * taille monde représentable (au-delà de l'étage 32, `camera.zoom` déborde et
+ * `mondeParPixel` vaut 0 ; au bord, la valeur en place ramenée en px déborde).
+ * `null` = le geste est AVALÉ sans rien écrire : écrire là-bas, c'était écrire
+ * `NaN`, que la porte change en 0 — l'effet effacé par un simple posé.
+ */
+function echelleGeste(k: AjustCanalDef): number | null {
+  if (hote === null) return null
+  const mpp = hote.mondeParPixel()
+  return mpp > 0 && Number.isFinite(lire(reglage, k.clef) / mpp) ? mpp : null
+}
+
+/** Le posé AVALÉ d'un canal écran hors d'échelle : rien n'est écrit, et on le
+ * DIT — un posé sans effet ni message serait indiscernable d'une panne (leçon
+ * n°64). La lecture le dit aussi, tant que la vue reste là (`majLecture`). */
+function horsEchelle(): true {
+  hote?.toast('Trop profond pour régler cette longueur à l’écran — dézoome un peu : la valeur posée est gardée')
+  lectureSale = true
   return true
 }
 
@@ -3181,14 +3255,21 @@ export function ajustSaisir(e: PointerEvent): boolean {
     const kL = canalDef(d2.longueur)
     const kA = canalDef(d2.angle)
     if (kL !== null && kA !== null) {
+      // A34 : la course d'un canal écran se règle en px, convertis au zoom du
+      // POSÉ ; hors du domaine du zoom, le posé est avalé sans rien écrire.
+      const ecran2 = canalEcran(kL)
+      const mpp2 = ecran2 ? echelleGeste(kL) : 1
+      if (mpp2 === null) return horsEchelle()
       const bouger2 = (ev: PointerEvent): void => {
         if (ev.pointerId !== pid) return
         const dx = ev.clientX - x0
         const dy = ev.clientY - y0
         // La COURSE suit la longueur du glissé, à la même échelle que le glissé
         // horizontal des autres effets (la largeur de fenêtre balaie la plage).
+        // Elle DÉSIGNE une longueur depuis zéro, elle n'en incrémente aucune :
+        // l'arrondir au px ne recale donc rien de ce qui était posé avant.
         const long = (Math.hypot(dx, dy) / Math.max(1, innerWidth)) * (kL.max - kL.min)
-        let change = reglerUn(d2.longueur, long)
+        let change = reglerUn(d2.longueur, ecran2 ? Math.round(Math.min(kL.max, long)) * mpp2 : long)
         // L'ANGLE n'est écrit qu'au-delà d'un seuil : sous quelques pixels, la
         // direction d'un glissé est du bruit de main, et elle ferait tourner la
         // trainée follement au départ du geste.
@@ -3221,14 +3302,47 @@ export function ajustSaisir(e: PointerEvent): boolean {
     }
   }
   const canalDuGeste = canal
-  const depart = lire(reglage, canalDuGeste)
+  /**
+   * A34 — UN CANAL ÉCRAN SE GLISSE EN PX ÉCRAN : sa valeur de départ (monde)
+   * est ramenée en px au zoom du POSÉ, et chaque cran y retourne par le même
+   * facteur. Un canal ordinaire garde `mpp = 1`, donc le départ tel quel.
+   *
+   * `haut` : un rayon posé à un autre zoom peut dépasser la course en px (18 u
+   * posés à ×1 font 684 px à ×38). La borne haute du geste devient alors ce
+   * départ, et la largeur de fenêtre balaie `[min, haut]` au lieu de la course :
+   * le glissé le ramène vers la course sans SAUT au premier cran, sans onze
+   * largeurs d'écran, et un glissé vers la droite ne le fait jamais fondre.
+   */
+  const ecran = canalEcran(k)
+  const mpp = ecran ? echelleGeste(k) : 1
+  if (mpp === null) return horsEchelle()
+  const departMonde = lire(reglage, canalDuGeste)
+  const depart = departMonde / mpp
+  const haut = Math.max(k.max, depart)
   // COURSE : la largeur de la fenêtre balaie la PLAGE ENTIÈRE du canal. Les
   // deux membres sont en px ÉCRAN ; le quotient est sans dimension, et c'est lui
   // seul qui multiplie une amplitude exprimée dans l'unité du canal.
-  const amplitude = (k.max - k.min) / Math.max(1, innerWidth)
+  const amplitude = ((ecran ? haut : k.max) - k.min) / Math.max(1, innerWidth)
   const bouger = (ev: PointerEvent): void => {
     if (ev.pointerId !== pid) return
-    if (reglerUn(canalDuGeste, depart + (ev.clientX - x0) * amplitude)) generation()
+    const brut = (ev.clientX - x0) * amplitude
+    /**
+     * CANAL ÉCRAN : c'est le DÉPLACEMENT qui se quantifie au px, jamais la
+     * valeur. Arrondir la valeur absolue recalait le départ sur la grille des
+     * px du zoom courant au premier `pointermove`, même immobile : 18 u
+     * rouverts à ×0,01 (0,18 px) tombaient à 0, à ×37,9 à 17,9947 u — et
+     * « Appliquer » l'engageait. Cran nul (ou départ en butée) : la valeur
+     * MONDE d'origine, au bit.
+     */
+    let change: boolean
+    if (ecran) {
+      const cran = Math.round(brut)
+      const px = Math.max(k.min, Math.min(haut, depart + cran))
+      change = reglerUn(canalDuGeste, cran === 0 || px === depart ? departMonde : px * mpp)
+    } else {
+      change = reglerUn(canalDuGeste, depart + brut)
+    }
+    if (change) generation()
   }
   const fin = (): void => {
     window.removeEventListener('pointermove', bouger)
@@ -3277,6 +3391,9 @@ function majBouton(): void {
 
 function majLecture(): void {
   if (lectureEl === null || jaugeEl === null || railEl === null || reinitEl === null) return
+  // Éteint à CHAQUE lecture, avant les sorties anticipées des éditeurs : seule
+  // une lecture qui affiche un canal écran le rallume (plus bas).
+  lectureEcran = false
   const visibles = canauxVisibles()
   // RAIL ET « RÉINITIALISER » suivent la présence de canaux, ils ne sont pas
   // cachés par un test d'effet : un rail sans canal à montrer et un bouton qui
@@ -3324,9 +3441,28 @@ function majLecture(): void {
     return
   }
   const parts: string[] = []
+  // A34 : un canal écran se LIT en px à l'écran AU ZOOM COURANT — sa valeur
+  // (monde) suit le dessin, donc ce qu'elle vaut à l'écran change quand on
+  // zoome. L'unité monde reste dite entre parenthèses : c'est elle que le
+  // document garde, et la pastille du panneau la répète. Le nombre de px est
+  // cadré sur quatre caractères (la lecture est en chasse fixe) : suivre un zoom
+  // barre ouverte ne fait pas respirer la barre à chaque dizaine franchie.
+  // Hors d'échelle (au-delà de l'étage 32), le px n'a plus de taille monde
+  // représentable : la lecture le DIT au lieu d'afficher « NaN px ».
+  const mpp = hote?.mondeParPixel() ?? 1
   for (const k of visibles) {
     const v = lire(reglage, k.clef)
-    const txt = `${k.nom} ${v > 0 ? '+' : ''}${v}${k.unite}`
+    let txt: string
+    if (!canalEcran(k)) {
+      txt = `${k.nom} ${v > 0 ? '+' : ''}${v}${k.unite}`
+    } else {
+      lectureEcran = true
+      lectureMpp = mpp
+      const px = v / mpp
+      txt = mpp > 0 && Number.isFinite(px)
+        ? `${k.nom} ${`${v > 0 ? '+' : ''}${Math.round(px)}`.padStart(4, '\u2007')}${k.unite} à l’écran (${fxLongueur(v)} u)`
+        : `${k.nom} hors d’échelle à cette profondeur (${fxLongueur(v)} u gardés) — dézoome pour le régler`
+    }
     parts.push(k.clef === canal ? `▸ ${txt}` : txt)
   }
   /**
@@ -3344,12 +3480,22 @@ function majLecture(): void {
     def().voie === 'R'
       ? '   · rendu à l’échelle de la vue — la vue dense (tuiles) ne le porte pas, et un zoom fort finit par montrer son grain'
       : ''
-  lectureEl.textContent = identite
-    ? `${parts.join('   ')}   — aperçu : AVANT`
-    : parts.join('   ') + suffixe
+  // Le DOM n'est réécrit que sur DIFFÉRENCE (motif de `majDisque`) : suivre un
+  // zoom barre ouverte relit la lecture à chaque frame qui bouge, et une frame
+  // qui ne change aucun chiffre ne doit rien écrire. La comparaison se fait
+  // contre le DOM lui-même, pas contre un mémo : les éditeurs écrivent aussi ce
+  // nœud (plus haut), et un mémo qu'ils ne tiendraient pas figerait un texte faux.
+  const texte = identite ? `${parts.join('   ')}   — aperçu : AVANT` : parts.join('   ') + suffixe
+  if (lectureEl.textContent !== texte) lectureEl.textContent = texte
   const k = canalDef(canal)
   if (k !== null) {
-    jaugeEl.style.left = `${((lire(reglage, canal) - k.min) / (k.max - k.min)) * 100}%`
+    // La jauge d'un canal écran se place en px, comme son glissé ; un rayon
+    // posé à un autre zoom peut dépasser la course, et la jauge reste alors en
+    // butée plutôt que de sortir du rail (et à zéro si la valeur est illisible).
+    const v = canalEcran(k) ? lire(reglage, canal) / mpp : lire(reglage, canal)
+    const p = ((v - k.min) / (k.max - k.min)) * 100
+    const left = `${Number.isFinite(p) ? Math.min(100, p) : p > 0 ? 100 : 0}%`
+    if (jaugeEl.style.left !== left) jaugeEl.style.left = left
   }
 }
 
