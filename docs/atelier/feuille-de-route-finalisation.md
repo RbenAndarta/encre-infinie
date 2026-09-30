@@ -139,6 +139,11 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 ## P4 — Images : importer pour calquer
 
+- [x] Spec du calque-image (`docs/calque-image/spec.md`, 30/09) : une image = un OBJET de `strokes[]` (genre « image »,
+      union partagée avec l'aplat du pot de peinture), insérée dans un calque neuf ; visible à tout zoom (ancre f64,
+      repère de texels au centre de l'écran) ; affichage plafonné à 4 096 px (original intact), 160 Mo GPU sur l'Air ;
+      décodage en Worker, jamais de canvas par image (leçon n°170) ; `.encre` v2 seulement avec des images ; 10 tranches
+      T0-T9 ; défaut trouvé : `copierBase` (`galerie.ts:372`) copie une liste de magasins écrite à la main
 - [ ] **Calque-image** : insérer une photo comme vrai calque (persisté, composé, cuit en tuiles, exporté),
       transformable, opacité, verrouillable, mode de fusion — « le mur n°5 » nommé par le code, 3-4 tranches
 - [ ] Glisser-déposer d'images (et de `.encre`, de polices déjà faits) ; fenêtre de référence flottante
