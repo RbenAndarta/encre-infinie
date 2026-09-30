@@ -507,6 +507,19 @@
         opacity: 0.32;
         cursor: default;
       }
+      /* LE FOCUS CLAVIER SE VOIT (lot P0 d'interface). Tab atteint chaque
+         bouton, Entrée et Espace l'activent (main.ts, `boutonAuClavier`) : il
+         faut voir OÙ l'on est. `:focus-visible` et pas `:focus` — un bouton
+         touché à la souris ne s'entoure de rien. L'accent du thème, décollé de
+         2 px : lisible sur un bouton allumé (fond accent) comme sur la barre,
+         là où l'anneau par défaut du navigateur se perdait sur le charbon. */
+      button:focus-visible,
+      [role='button']:focus-visible,
+      [role='menuitem']:focus-visible,
+      [role='tab']:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
       /* ————— « CE RÉGLAGE N'AGIT PAS SOUS L'OUTIL COURANT » (T9) —————
          UNE classe, UNE règle, pour toute l'interface — la doctrine de
          l'arbitrage 2.2.1, tranchée en « ATTÉNUER » : un réglage qui disparaît

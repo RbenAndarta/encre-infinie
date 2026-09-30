@@ -719,13 +719,11 @@ export function installPrefs(infosDoc?: InfosDoc): void {
      * les filets `window.pointer*` de `main.ts` — leçon n°70, où un tap
      * tronquait le trait en cours.
      *
-     * Conséquence assumée, et elle n'est pas propre à ces onglets : aucun bouton
-     * de cette application ne s'active au CLAVIER, puisque aucun n'écoute
-     * `click` ni `keydown`. Les `role`/`aria-selected` posés ici décrivent donc
-     * juste ce que ces boutons SONT et dans quel état ils sont, sans rendre le
-     * clavier opérant. C'est le chantier de la T6 (accessibilité), et il est
-     * transverse : le régler pour ces deux onglets seulement ferait un widget
-     * navigable au milieu de vingt-six qui ne le sont pas.
+     * Le CLAVIER passe par un seul écouteur transverse (lot P0 d'interface,
+     * main.ts, `boutonAuClavier`) : Entrée ou Espace sur un onglet focalisé par
+     * Tab rejoue ce tap. Rien à câbler ici — c'était la condition pour ne pas
+     * faire de ces onglets un widget navigable au milieu de vingt-six qui ne
+     * l'étaient pas.
      */
     onglet.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation()

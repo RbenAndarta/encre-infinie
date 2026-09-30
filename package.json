@@ -90,6 +90,7 @@
     "banc:selection-sortie": "node bancs/banc-selection-sortie.mjs",
     "banc:habillage": "node bancs/banc-habillage.mjs",
     "banc:ui-p0": "node bancs/banc-ui-p0.mjs",
+    "banc:ui-p0b": "node bancs/banc-ui-p0b.mjs",
     "banc:mcp": "node bancs/banc-mcp.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",

@@ -2201,6 +2201,23 @@ function majDisque(force = false): void {
 const AIDE_REGLER = 'Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.'
 
 /**
+ * LA CONSIGNE DU GESTE 2D (A26, atelier S1 : les reflets). Le Flou de mouvement
+ * ne se règle pas « horizontalement sur le canal choisi » : le glissé DÉSIGNE
+ * la traînée — son sens donne la Direction, sa longueur la Course, les deux à la
+ * fois, quel que soit l'onglet allumé. L'ancienne phrase a fait choisir
+ * « Direction » puis glisser à l'horizontale : la Course bougeait, l'angle
+ * restait à 0°. Dite au TOAST d'entrée (texte de l'étude 4 § 1.2) et gardée
+ * dans la ligne d'aide ; posée par la CAPACITÉ `geste2D`, jamais par le nom de
+ * l'effet.
+ */
+const CONSIGNE_GESTE_2D = 'Glisse dans le sens de la traînée : la longueur règle la course'
+
+/** La ligne d'aide du sous-mode « Régler » pour l'effet OUVERT. */
+function aideRegler(): string {
+  return voieR()?.geste2D !== undefined ? `${CONSIGNE_GESTE_2D}. Échap = annuler.` : AIDE_REGLER
+}
+
+/**
  * LA RANGÉE DU MASQUE, ET CE QU'ELLE DIT (T9).
  *
  * Trois choses au même endroit, parce qu'elles décrivent le même état et que
@@ -2244,7 +2261,7 @@ function majMasque(): void {
         ? 'Peins sur le canvas : la zone peinte reçoit l’effet. Échap = revenir au réglage.'
         : sousMode === 'gomme'
           ? 'Frotte sur le canvas : la zone frottée perd l’effet. Échap = revenir au réglage.'
-          : AIDE_REGLER
+          : aideRegler()
   }
 }
 
@@ -2463,6 +2480,9 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   sousMode = 'regler'
   majMasque()
   majBouton()
+  // A26 : le geste 2D se DIT en entrant, là où l'œil est (le toast se range
+  // sous la carte d'ajustement, 5952c4c) — la ligne d'aide le répète ensuite.
+  if (dR?.geste2D !== undefined) hote.toast(CONSIGNE_GESTE_2D)
 }
 
 /**

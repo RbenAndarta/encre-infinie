@@ -1,5 +1,5 @@
 import { Graphics } from 'pixi.js'
-import { dansUnChamp as dansUnChampPartage } from './champs'
+import { boutonAuClavier, capteLesFleches, dansUnChamp as dansUnChampPartage, estUnChamp } from './champs'
 import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
 import { estRefus, lirePolice, type Police } from './police'
@@ -1314,6 +1314,17 @@ export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
     ouvrirTexte({ x: wx, y: wy }, 'ligne-de-base')
     return true
   }
+  /**
+   * LE POSÉ REND LE CLAVIER À LA COMPOSITION (A27 : « recliquer dans la boîte ne
+   * le rend pas »). Le `pointerdown` du canvas fait `preventDefault`, donc ne
+   * déplace pas le focus : le curseur Taille qu'on venait de régler le gardait,
+   * et ses flèches bougeaient la taille au lieu du curseur de texte. Un contrôle
+   * focalisé est donc relâché — jamais une SAISIE (`estUnChamp`). ICI et pas
+   * plus haut : seulement quand une composition vit, jamais sur le posé d'un
+   * trait (le chemin du dessin ne touche pas au DOM).
+   */
+  const focalise = document.activeElement
+  if (focalise instanceof HTMLElement && focalise !== document.body && !estUnChamp(focalise)) focalise.blur()
   const mise = miseCourante()
   const largeurD = c.bl * c.zoomBase
   const hauteurD = Math.max(mise.hauteur, etat.taille)
@@ -1436,17 +1447,33 @@ export function finGesteTexte(): void {
 
 // ──────────────────────────────── le clavier ─────────────────────────────────
 
-/** Le focus est-il dans un champ du DOM ? Prédicat PROPRE à l'éditeur de texte
- * — plus large que `dansUnChamp` de src/champs.ts (tout INPUT compte, curseurs
- * compris) et c'est voulu : la question ici n'est pas « quelle touche d'état
- * passe » mais « où vont les caractères tapés », et un contrôle focalisé du
- * panneau Texte ne doit jamais voir ses frappes détournées vers le bloc. */
-function dansUnChamp(e: KeyboardEvent): boolean {
-  const t = e.target as HTMLElement | null
-  return t !== null && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
-}
-/** Le prédicat ÉTROIT partagé (src/champs.ts), pour les touches d'ÉTAT. */
+/** Le prédicat ÉTROIT partagé (src/champs.ts) : une SAISIE garde toutes ses
+ * touches — lettres, Échap, ⌘Z compris. */
 const dansUnChampEtroit = dansUnChampPartage
+
+/** Les touches qu'un contrôle d'interface se RÉSERVE : ses flèches et ses pages. */
+const TOUCHES_DE_REGLAGE = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'])
+
+/**
+ * LA FRAPPE VA AU BLOC, SAUF CE QU'UN CONTRÔLE CONSOMME LUI-MÊME (A27, atelier
+ * S1 : « NYC TAXI »). Avant, tout `input` focalisé gardait TOUTES ses touches —
+ * un prédicat plus large que celui des raccourcis, si bien qu'après un réglage
+ * du curseur Taille les lettres ne revenaient ni au bloc ni au curseur (qui n'en
+ * fait rien) : elles filaient aux RACCOURCIS (X permutait les couleurs, C
+ * ouvrait le sélecteur, E prenait la gomme et refermait le panneau), ⌘Z
+ * défaisait un trait d'AVANT sous le bloc. Or l'ordre naturel est « poser,
+ * régler la taille, taper ».
+ *
+ * Un curseur, une case, un radio gardent leurs flèches (et Début/Fin/Page,
+ * `capteLesFleches`) ; un bouton focalisé AU CLAVIER garde Entrée et Espace
+ * (`boutonAuClavier`, c'est son activation). Le reste — lettres, Espace,
+ * Retour arrière, Entrée, ⌘Z — est au bloc.
+ */
+function toucheDuControle(e: KeyboardEvent): boolean {
+  if (TOUCHES_DE_REGLAGE.has(e.key)) return capteLesFleches(e)
+  if (e.key === 'Enter' || e.key === ' ') return boutonAuClavier(e.target) !== null
+  return false
+}
 
 /** Le curseur redevient visible et le compte à rebours repart : un curseur
  * éteint pile au moment où l'on tape donnerait l'impression que la touche n'est
@@ -1591,13 +1618,11 @@ function bordDeLigne(fin: boolean): void {
  */
 function surTouche(e: KeyboardEvent): void {
   if (composition === null) return
-  // ÉCHAP EST UNE TOUCHE D'ÉTAT (V9, seconde garde) : elle passe par le prédicat
-  // ÉTROIT partagé — un curseur `#tx-taille` ou une case `#tx-souligne` du
-  // panneau focalisés ne doivent pas laisser Échap filer à main.ts, qui
-  // fermerait le panneau PENDANT que la composition survit (bloc et caret sur
-  // le canvas, Terminé/Annuler disparus). Les caractères, eux, gardent le
-  // prédicat large : un contrôle focalisé du panneau reçoit ses frappes.
-  if (e.key === 'Escape' ? dansUnChampEtroit(e) : dansUnChamp(e)) return
+  // UNE SAISIE garde tout ; un CONTRÔLE ne garde que ce qu'il consomme (A27,
+  // cf. `toucheDuControle`). Échap n'est à aucun contrôle (V9, seconde garde) :
+  // un curseur `#tx-taille` focalisé ne la laisse pas filer à main.ts, qui
+  // fermerait le panneau PENDANT que la composition survit.
+  if (dansUnChampEtroit(e) || toucheDuControle(e)) return
   const cmd = e.metaKey || e.ctrlKey
   const consommer = (): void => {
     e.preventDefault()

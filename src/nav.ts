@@ -1,5 +1,6 @@
 import { G_ANNULER, G_PLEIN_ECRAN, G_RETABLIR, G_VIDER, scrubActif, seuilTapMs, tapVers } from './gestes'
 import type { Camera } from './camera'
+import { dansUnChamp } from './champs'
 import { estBoutGomme } from './types'
 
 /**
@@ -120,7 +121,17 @@ export function installNavigation(
       // Molette au-dessus de l'UI (panneaux, popovers, listes) : défilement
       // NATIF — le zoom ne confisque la molette que sur le canvas
       // (retour Reda : « simplifier le scroll dans la partie »).
-      if (e.target !== surface) return
+      //
+      // SAUF LE PINCEMENT (lot P0 d'interface) : le trackpad de macOS l'envoie
+      // en `wheel` + `ctrlKey`, et laissé au navigateur il zoomait la PAGE
+      // entière — barre, panneaux et toile grossis, sortie par un pincement
+      // inverse. Au-dessus de l'interface il ne fait RIEN : un pincement n'est
+      // pas un défilement (celui-ci reste le glissé à deux doigts, sans `ctrl`),
+      // et Procreate ne zoome pas la toile depuis un panneau.
+      if (e.target !== surface) {
+        if (e.ctrlKey) e.preventDefault()
+        return
+      }
       e.preventDefault()
       if (hooks.isDrawing()) return
       const mode = e.deltaMode
@@ -156,13 +167,21 @@ export function installNavigation(
    *
    * Sans `preventDefault` ici, contrairement à Espace : `R` n'a pas de
    * comportement natif à confisquer, et l'écraser priverait un champ de saisie
-   * de sa lettre. La garde INPUT/SELECT/TEXTAREA vit dans main.ts, qui possède
-   * le clavier applicatif ; ici on ne fait que lever un drapeau, et un drapeau
-   * levé pendant qu'on tape « rouge » dans un renommage n'a d'effet que si un
-   * clic gauche tombe sur le canvas au même instant.
+   * de sa lettre.
+   *
+   * NI L'UN NI L'AUTRE DANS UNE SAISIE (lot P0 d'interface, A27) : le prédicat
+   * partagé (`dansUnChamp`, src/champs.ts) les écarte ici aussi. Sans lui, Espace
+   * était CONFISQUÉE par le `preventDefault` du pan — impossible de taper une
+   * espace dans le champ hexadécimal, un champ numérique, un menu déroulant — et
+   * un `r` tapé dans un renommage armait la rotation au prochain clic. Le revers
+   * est fermé ailleurs : une saisie restée focalisée pendant qu'on redessine
+   * (le posé du canvas ne déplace pas le focus) est QUITTÉE par ce posé
+   * (champs.ts, `suivreLeFocus`) — sinon « Espace + glisser » y écrirait une
+   * espace et poserait un trait au lieu de panner.
    */
   let rotHeld = false
   window.addEventListener('keydown', (e) => {
+    if (dansUnChamp(e)) return
     if (e.code === 'Space') {
       spaceHeld = true
       camera.stopGlide() // la touche de pan reprend la main

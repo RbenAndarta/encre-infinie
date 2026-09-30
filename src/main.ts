@@ -11,7 +11,7 @@ import {
   UPDATE_PRIORITY,
   type Shader,
 } from 'pixi.js'
-import { dansUnChamp, capteLesFleches } from './champs'
+import { abandonnerSaisie, boutonAuClavier, dansUnChamp, capteLesFleches, suivreLeFocus } from './champs'
 import { quickShape, type ShapeResult } from './quickshape'
 // UN SEUL import de `./primitives`, et il est NOMMÉ : `linePoints` et
 // `ellipsePoints` sont appelées à chaque `pointermove` d'un QuickShape, où un
@@ -26082,6 +26082,79 @@ function sensCrochet(e: KeyboardEvent): -1 | 0 | 1 {
   return 0
 }
 
+/**
+ * ENTRÉE ET ESPACE ACTIVENT LE BOUTON FOCALISÉ AU CLAVIER (lot P0 d'interface,
+ * « les entrées de menu ne s'ouvrent pas à la touche Entrée »).
+ *
+ * La coquille arme presque tous ses boutons au `pointerdown` (+ `preventDefault`,
+ * leçon n°70 : un tap d'interface ne descend jamais aux filets du canvas), et le
+ * clavier n'émet qu'un `click` : Tab atteignait l'entrée de menu, Entrée ne
+ * faisait rien — dans tout le Hub, le menu Ajustements, le menu du calque, la
+ * barre haute (prefs.ts le notait : « aucun bouton de cette application ne
+ * s'active au CLAVIER »). Le correctif est TRANSVERSE, en un écouteur, sans
+ * réécrire un bouton : la touche REJOUE LE TAP que la souris aurait fait au
+ * centre du bouton — `pointerdown`, `pointerup`, `click` —, si bien que chacun
+ * répond exactement comme au doigt, qu'il s'arme au posé (la coquille), au
+ * relâché (secteurs du QuickMenu) ou au clic (guides, texte, galerie). Un TAP,
+ * jamais un maintien : la rafale d'Annuler fait un pas, l'Aperçu clignote.
+ *
+ * Trois bornes, et chacune ferme un piège :
+ * - le pointeur rejoué porte un id RÉSERVÉ, qu'aucun pointeur réel ne porte et
+ *   distinct du −1 « aucun porteur » : les suivis par porteur (rafale,
+ *   `sidePointers`, `gesturePointer`) le voient naître et mourir dans le même
+ *   tour, et un geste en cours d'une vraie main ne se confond jamais avec lui ;
+ * - le tap n'est rejoué que là où un vrai tap ARRIVERAIT (`elementFromPoint`) :
+ *   sous le voile du rejeu, sous un panneau plein, le clavier n'ouvre pas ce que
+ *   la souris ne peut pas toucher — la touche est alors avalée, pas rendue au
+ *   `click` natif ;
+ * - seulement au FOCUS CLAVIER (`boutonAuClavier`, modalité relevée à `focusin`
+ *   par `suivreLeFocus`) : un bouton cliqué garde son Entrée native et Espace y
+ *   reste le pan ; et un posé ailleurs rend le focus (même module).
+ *
+ * En CAPTURE : il passe avant nav.ts (le pan d'Espace) et avant le grand
+ * gestionnaire ci-dessous (⏎ qui valide une sélection) — une touche, une action.
+ * Aucune allocation hors de la touche elle-même : rien par frame, rien par
+ * `pointermove`.
+ */
+suivreLeFocus(surface)
+const POINTEUR_CLAVIER = 0x7ffffffe
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    const el = boutonAuClavier(e.target)
+    if (el === null) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    // Une touche TENUE n'est pas une rafale de taps (la rafale d'Annuler a son
+    // propre maintien, au doigt) : la répétition est avalée.
+    if (e.repeat) return
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    const dessus = document.elementFromPoint(x, y)
+    if (dessus === null || !el.contains(dessus)) return
+    const init: PointerEventInit = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerId: POINTEUR_CLAVIER,
+      pointerType: 'mouse',
+      isPrimary: true,
+      clientX: x,
+      clientY: y,
+      button: 0,
+      buttons: 1,
+    }
+    el.dispatchEvent(new PointerEvent('pointerdown', init))
+    init.buttons = 0
+    el.dispatchEvent(new PointerEvent('pointerup', init))
+    el.click()
+  },
+  true,
+)
+
 window.addEventListener('keydown', (e) => {
   /**
    * REJEU (T8) — L'ENTRÉE EST GELÉE, et le clavier est la moitié qu'un voile ne
@@ -26304,7 +26377,27 @@ window.addEventListener('keydown', (e) => {
   // MÊME prédicat que les blocs à modificateurs ci-dessus, et plus la copie
   // élargie qui vivait ici : un curseur de la sidebar laisse passer Échap,
   // Suppr, ⏎ et les lettres (cf. `dansUnChamp`).
-  if (dansUnChamp(e)) return
+  if (dansUnChamp(e)) {
+    // …et Échap SORT du champ en l'ABANDONNANT (lot P0 d'interface ; U1/A21 :
+    // Échap, même deux fois, laissait le champ hexadécimal focalisé et le
+    // sélecteur ouvert). Un champ qui sait déjà renoncer (renommages, angle)
+    // prend Échap lui-même et n'arrive pas ici ; les autres retrouvent leur
+    // valeur d'entrée avant d'être quittés — aucun `change`, rien d'écrit
+    // (`abandonnerSaisie`). Le second Échap, hors du champ, ferme ce qui est
+    // ouvert.
+    //
+    // ⏎ VALIDE ET QUITTE une saisie d'une ligne — la règle que le champ d'angle
+    // porte déjà (« ⏎ VALIDE, Échap RENONCE »), étendue aux champs qui ne
+    // gèrent pas Entrée eux-mêmes (hexadécimal, valeurs du sélecteur, DPI).
+    // Garde du lot P0 : Entrée validait sans rendre le focus, et l'Espace pressé
+    // juste après pour panner allait AU CHAMP (une espace tapée, le glissé
+    // posait un trait). Le `blur` ici porte le seul `change` (mesuré : un).
+    // `textarea` et `select` ne sont pas concernés ; les champs qui gèrent
+    // Entrée (renommages, angle) arrêtent la propagation et n'arrivent pas ici.
+    if (e.key === 'Escape') abandonnerSaisie(e.target)
+    else if (e.key === 'Enter' && !e.isComposing && e.target instanceof HTMLInputElement) e.target.blur()
+    return
+  }
   if (e.key === 'd') debug.toggle()
   // raccourcis façon Procreate : L = calques, C = couleurs (verrou → k)
   if (e.key === 'l' || e.key === 'L') togglePopover('calques')
