@@ -111,6 +111,7 @@ const TOUTES: Record<CleCourbe, true> = {
   feutre: true,
   pinceauSouple: true,
   pinceauSec: true,
+  aerographe: true,
   eraser: true,
 }
 const CLES = Object.keys(TOUTES) as CleCourbe[]

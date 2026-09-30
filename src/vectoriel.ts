@@ -66,6 +66,9 @@ export interface InventaireVectoriel {
   alphaLock: number
   ecretes: string[]
   boutsCoupes: number
+  /** Traits DOUX (moteur de brosses, D1) : leur couverture en dégradé n'a pas
+   * d'équivalent en chemin — ils sortent en contour NET, et c'est dit. */
+  doux: number
   /** Calques dont le mode de fusion n'a pas d'équivalent dans le format. */
   blendsPerdus: Array<{ nom: string; blend: BlendKind }>
   /** Calques à opacité < 1 : leur opacité de GROUPE est aplatie trait par
@@ -221,6 +224,11 @@ export function planifierVectoriel(
   }
   if (inv.boutsCoupes > 0) {
     av.push(`${nb(inv.boutsCoupes)} bout(s) de trait découpé(s) ressortiront ARRONDIS (le tranchage net est une opération de rendu).`)
+  }
+  if (inv.doux > 0) {
+    av.push(
+      `${nb(inv.doux)} trait${inv.doux > 1 ? 's' : ''} DOUX (aérographe) ${inv.doux > 1 ? 'sortiront' : 'sortira'} en contour NET, sans leur bord doux : leur dégradé de couverture n'a pas encore d'équivalent ${fmt.nom} (image ou masque doux : à venir). L'export PNG, lui, le rend tel qu'à l'écran.`,
+    )
   }
   if (inv.opacitesGroupe.length > 0) {
     av.push(

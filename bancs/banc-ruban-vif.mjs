@@ -72,6 +72,7 @@
  * 240 Hz.
  *
  *     BANC_BASE=<commit> npm run banc:ruban-vif     (défaut 8fe0580)
+ *     BANC_SEUL=A npm run banc:ruban-vif            (la seule section (A), l'Aérographe)
  *
  * Aucun serveur, aucun navigateur : la question est géométrique, déterministe
  * au bit. Le CÂBLAGE (qui tessellise en mode vif) est relu dans `main.ts` et
@@ -334,12 +335,233 @@ function rejeu(M, pts, o, phase, k, grid, vif) {
 
 const disq = (x) => (x === Infinity ? '—' : x.toFixed(3))
 
+/* ───────────── (A) l'Aérographe : le trait DOUX vif, frame par frame ───────────── */
+
+/**
+ * LE TRAIT DOUX VIF (moteur de brosses, D1). Il ne se tessellise pas : sa ligne
+ * centrale (`ligneCentraleDans`, mode vif — les MÊMES `buildProfile` et
+ * `smoothCenterline` que le ruban) devient des éléments décimés, des cellules et
+ * un lot, reconstruits à chaque frame (`majVifDoux`, main.ts). On rejoue ici
+ * exactement cette chaîne, préfixe par préfixe, et la couverture M(x) de chaque
+ * frame est calculée par l'ORACLE (`couverture`, f64, tous les éléments) sur une
+ * grille au sixième du rayon.
+ *
+ *  (A1) ENCRE DÈS LA PREMIÈRE IMAGE : la frame 0 (un ou deux points) a de l'encre.
+ *  (A2) AUCUN PIXEL DÉJÀ ENCRÉ NE S'ÉCLAIRCIT HORS DE LA FENÊTRE DE QUEUE : entre
+ *       deux frames, M ne baisse de plus d'un demi-niveau (0,5/255) nulle part
+ *       hors de la QUEUE — les éléments que la frame a reconstruits (tout ce qui
+ *       suit le plus long préfixe d'éléments identiques au bit entre les deux
+ *       frames), capsules gonflées de 2 px —, et une fois que le tracé a dépassé
+ *       1,5 fois la taille de la brosse (perfect-freehand saute les points de ce
+ *       début — même régime que le ruban, cf. `buildProfile`). La LONGUEUR de
+ *       cette queue est rendue : la décimation par blocs la borne (≈ un bloc de
+ *       32 px et les arcs de spline des derniers points) ; sans blocs, un point
+ *       ajouté au bout pouvait redécimer tout le trait.
+ *  (A3) LATENCE ≤ STYLO : le coût CPU de la frame du trait doux (ligne centrale,
+ *       décimation, cellules, empaquetage) comparé à la tessellation du Stylo
+ *       sur le MÊME geste — et borné à 2 ms au p95 sur un geste de 1 000 points.
+ *       Le coût GPU (le fragment) se mesure au navigateur, pas ici.
+ * CONTRE-PREUVE : la même comparaison de frames, fenêtre de queue RETIRÉE, doit
+ * voir l'éclaircissement légitime de la tête.
+ */
+async function aerographe(j, T, toutes) {
+  const esbuild = await import('esbuild')
+  const tmp = mkdtempSync(join(tmpdir(), 'banc-ruban-doux-'))
+  await esbuild.build({ entryPoints: [join(RACINE, 'src/couverture/modele.ts')], bundle: true, format: 'esm', platform: 'node', outfile: join(tmp, 'modele.mjs'), logLevel: 'warning' })
+  const Mo = await import(join(tmp, 'modele.mjs'))
+  const aero = toutes.find((d) => d.kind === 'aerographe')
+  const stylo = toutes.find((d) => d.kind === 'pen')
+  j.cas('(A) prémisse : l’Aérographe est lu dans tools.ts, à couverture et sans fuseau', 'couverture, fuseaux 0',
+    aero === undefined ? 'ABSENT' : { couverture: aero.couverture, fuseaux: [aero.taperStart, aero.taperEnd] },
+    aero !== undefined && aero.couverture !== undefined && aero.taperStart === 0 && aero.taperEnd === 0)
+  if (aero === undefined) return
+  const el = Mo.nouveauxElements(256)
+  const cel = Mo.nouvellesCellules(256)
+  const lot = Mo.empaqueter([])
+  const vue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0) }
+  const ligne = { n: 0, x: null, y: null, r: null, o: null }
+  /** La frame du vif, telle que `majVifDoux` → `ConstructeurCouverture.construire` la fait (pixel = 1).
+   * `sansBlocs` : la décimation du D0′ (un seul bloc) — la contre-preuve de la queue bornée. */
+  const construire = (pre, o, rendu, sansBlocs = false) => {
+    T.arbre.ligneCentraleDans(pre, o, true, vue)
+    ligne.n = vue.n
+    ligne.x = vue.x
+    ligne.y = vue.y
+    ligne.r = vue.r
+    Mo.decimer(ligne, sansBlocs ? { ...Mo.tolerancesPour(1), bloc: Infinity } : Mo.tolerancesPour(1, o.size), el)
+    Mo.construireCellules(el, Mo.tailleCellule(el, 1), 2, null, cel)
+    Mo.empaqueterDans([{ elements: el, cellules: cel, rendu, couleur: [1, 1, 1] }], lot)
+  }
+  let frames = 0, sansEncre = 0, pireEcl = 0, pireCfg = '', nEcl = 0, pireSansFenetre = 0, pireQueue = 0
+  /** Distance d'un point au segment d'un élément (x0, y0, dx, dy) — la capsule se gonfle à part. */
+  const distSeg = (d, b, x, y) => {
+    const wx = x - d[b], wy = y - d[b + 1], dx = d[b + 2], dy = d[b + 3]
+    const L2 = dx * dx + dy * dy
+    const t = L2 > 0 ? Math.max(0, Math.min(1, (wx * dx + wy * dy) / L2)) : 0
+    return Math.hypot(wx - t * dx, wy - t * dy)
+  }
+  const tA = [], tS = []
+  for (const taille of [aero.def, 120]) {
+    for (const stylet of [true, false]) {
+      const o = { ...optionsVives(aero, taille, stylet), couverture: aero.couverture }
+      const oS = optionsVives(stylo, stylo.def, stylet)
+      const rendu = { durete: aero.couverture.durete, plafond: 1, accumulation: 1 }
+      const Rc = corps(o, stylet ? PRESSION : 0.5)
+      for (const forme of ['droite', 'crochet', 's', 'v']) for (const L of [60, 180]) for (const v of [800, 2500]) {
+        const pts = geste(forme, v, L, stylet)
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]) }
+        const mg = taille + 4
+        const h = Math.max(0.5, Rc / 6)
+        const GW = Math.ceil((x1 - x0 + 2 * mg) / h) + 1
+        const GH = Math.ceil((y1 - y0 + 2 * mg) / h) + 1
+        let prec = null
+        let precEl = null
+        for (let f = 0; ; f++) {
+          const nv = vus(f, 0, pts.length, 2)
+          const pre = pts.slice(0, nv)
+          construire(pre, o, rendu)
+          frames++
+          const Mg = new Float64Array(GW * GH)
+          let encre = 0
+          for (let gy = 0; gy < GH; gy++) {
+            const y = y0 - mg + gy * h
+            for (let gx = 0; gx < GW; gx++) {
+              const m = Mo.couverture(el, null, 0, el.n, x0 - mg + gx * h, y, 1, rendu)
+              Mg[gy * GW + gx] = m
+              if (m > 0) encre++
+            }
+          }
+          if (f === 0 && encre === 0) sansEncre++
+          // Longueur parcourue par la main : sous la taille de la brosse, tout
+          // le tracé est sa propre queue (perfect-freehand saute ces points).
+          let arc = 0
+          for (let k = 1; k < nv; k++) arc += Math.hypot(pre[k][0] - pre[k - 1][0], pre[k][1] - pre[k - 1][1])
+          const cur = { n: el.n, d: el.d.slice(0, el.n * 9) }
+          if (prec !== null && arc > 1.5 * taille) {
+            // LA QUEUE : les éléments hors du plus long préfixe identique au bit.
+            let commun = 0
+            while (commun < cur.n && commun < precEl.n) {
+              let egal = true
+              for (let q = 0; q < 9; q++) if (!Object.is(cur.d[commun * 9 + q], precEl.d[commun * 9 + q])) { egal = false; break }
+              if (!egal) break
+              commun++
+            }
+            let lq = 0
+            for (let e = commun; e < cur.n; e++) lq += Math.hypot(cur.d[e * 9 + 2], cur.d[e * 9 + 3])
+            if (lq > pireQueue) pireQueue = lq
+            for (let gy = 0; gy < GH; gy++) {
+              const y = y0 - mg + gy * h
+              for (let gx = 0; gx < GW; gx++) {
+                const k = gy * GW + gx
+                const baisse = prec[k] - Mg[k]
+                if (!(baisse > 0.5 / 255)) continue
+                if (baisse > pireSansFenetre) pireSansFenetre = baisse
+                const x = x0 - mg + gx * h
+                let dansQueue = false
+                for (const E of [cur, precEl]) {
+                  for (let e = commun; e < E.n && !dansQueue; e++) {
+                    const b = e * 9
+                    const r = Math.max(E.d[b + 4], E.d[b + 4] + E.d[b + 5]) + 2
+                    if (distSeg(E.d, b, x, y) <= r) dansQueue = true
+                  }
+                }
+                if (dansQueue) continue
+                nEcl++
+                if (baisse > pireEcl) {
+                  pireEcl = baisse
+                  pireCfg = `${taille} · ${stylet ? 'stylet' : 'souris'} · ${forme} ${L} px · ${v} px/s · f${f} (${nv} pts) en (${x.toFixed(0)}, ${y.toFixed(0)})`
+                }
+              }
+            }
+          }
+          prec = Mg
+          precEl = cur
+          if (nv === pts.length) break
+        }
+      }
+      // (A3) la latence : un geste LONG (≈ 1 000 points à 120 Hz), frame par frame.
+      const long = geste('s', 1200, 7000, stylet)
+      for (let f = 0; ; f++) {
+        const nv = vus(f, 0, long.length, 2)
+        const pre = long.slice(0, nv)
+        const a = performance.now()
+        construire(pre, o, rendu)
+        const b = performance.now()
+        T.arbre.tessellateStroke(pre, oS, true)
+        const c = performance.now()
+        tA.push(b - a)
+        tS.push(c - b)
+        if (nv === long.length) break
+      }
+    }
+  }
+  // LA QUEUE BORNÉE, et sa contre-preuve : sur de longs gestes, la longueur des
+  // éléments reconstruits d'une frame à l'autre, avec et sans blocs.
+  const queueMax = (sansBlocs) => {
+    let pire = 0
+    for (const forme of ['s', 'crochet', 'v']) {
+      const o = { ...optionsVives(aero, aero.def, true), couverture: aero.couverture }
+      const rendu = { durete: 0, plafond: 1, accumulation: 1 }
+      const pts = geste(forme, 1500, 1200, true)
+      let precEl = null
+      for (let f = 0; ; f++) {
+        const nv = vus(f, 0, pts.length, 2)
+        construire(pts.slice(0, nv), o, rendu, sansBlocs)
+        const cur = { n: el.n, d: el.d.slice(0, el.n * 9) }
+        if (precEl !== null) {
+          let commun = 0
+          while (commun < cur.n && commun < precEl.n) {
+            let egal = true
+            for (let q = 0; q < 9; q++) if (!Object.is(cur.d[commun * 9 + q], precEl.d[commun * 9 + q])) { egal = false; break }
+            if (!egal) break
+            commun++
+          }
+          let lq = 0
+          for (let e = commun; e < cur.n; e++) lq += Math.hypot(cur.d[e * 9 + 2], cur.d[e * 9 + 3])
+          if (lq > pire) pire = lq
+        }
+        precEl = cur
+        if (nv === pts.length) break
+      }
+    }
+    return pire
+  }
+  const qAvec = queueMax(false)
+  const qSans = queueMax(true)
+  // Borne : un bloc (max(32 px, 2 diamètres) — 96 px à la taille d'usine) plus
+  // la reprise des arcs de spline des derniers points (~ un bloc de plus au pire).
+  const blocUsine = Mo.tolerancesPour(1, aero.def).bloc
+  j.cas(`(A2) la queue reconstruite reste BORNÉE sur un geste de 1 200 px (blocs de ${blocUsine} px)`, `≤ 2 blocs (${2 * blocUsine} px)`, `${qAvec.toFixed(0)} px`, qAvec <= 2 * blocUsine)
+  j.cas('(A2) contre-preuve : sans blocs (un seul Douglas-Peucker, D0′), la queue serait bornée aussi', `≤ ${2 * blocUsine} px`, `${qSans.toFixed(0)} px`, qSans <= 2 * blocUsine, { contrePreuve: true })
+  const p = (v, q) => { const s = [...v].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(q * s.length))] }
+  j.cas(`(A1) encre dès la première image (${frames} frames rejouées)`, '0 geste sans encre à la frame 0', sansEncre, sansEncre === 0)
+  j.cas('(A2) aucun pixel déjà encré ne s’éclaircit hors de la fenêtre de queue (les éléments reconstruits)', '≤ 0,5/255',
+    nEcl === 0 ? `0 point · queue la plus longue ${pireQueue.toFixed(0)} px` : `${nEcl} point(s), pire ${(pireEcl * 255).toFixed(2)}/255 — ${pireCfg} · queue max ${pireQueue.toFixed(0)} px`, nEcl === 0)
+  j.cas('(A2) contre-preuve : sans la fenêtre de queue, la tête qui se refait se verrait', '≤ 0,5/255',
+    `pire baisse ${(pireSansFenetre * 255).toFixed(1)}/255`, pireSansFenetre * 255 <= 0.5, { contrePreuve: true })
+  const moyA = tA.reduce((s, x) => s + x, 0) / tA.length
+  const moyS = tS.reduce((s, x) => s + x, 0) / tS.length
+  // Le critère est la FRAME, pas le rapport : Stylo et Aérographe doivent tenir
+  // dans la même frame (le budget d'une frame à 120 Hz est 8,33 ms, la
+  // tessellation du Stylo en prend ~0,3) ; le rapport, lui, est rendu.
+  j.cas('(A3) coût CPU d’une frame du trait doux vif, geste de ~1 000 points (même frame que le Stylo)', 'p95 ≤ 2 ms',
+    { frames: tA.length, aerographe: { moy: +moyA.toFixed(3), p95: +p(tA, 0.95).toFixed(3), max: +Math.max(...tA).toFixed(3) },
+      stylo: { moy: +moyS.toFixed(3), p95: +p(tS, 0.95).toFixed(3) } },
+    p(tA, 0.95) <= 2)
+}
+
 /* ─────────────────────────────── le banc ─────────────────────────────── */
 
 await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fini ⊇ dernière frame (A28)', async (j) => {
   const t0 = Date.now()
   const T = await bâtir()
   j.note(`base ${BASE} · arbre = src/tessellate.ts · jet1/jet2/optA = base + ${JETS.map((x) => x[1]).join(' / ')}`)
+  // `BANC_SEUL=A` : la seule section de l'Aérographe (itération sur D1).
+  if (process.env.BANC_SEUL === 'A') {
+    await aerographe(j, T, brosses())
+    return
+  }
 
   /* ── prémisses de câblage ── */
   const main = readFileSync(join(RACINE, 'src/main.ts'), 'utf8')
@@ -355,8 +577,9 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
   j.cas('prémisse : l’essai EN COURS du bloc d’essai (Brush Studio) est tessellé en mode vif', 'présent', pad ? 'présent' : 'ABSENT', pad)
   const toutes = brosses()
   const effilees = toutes.filter((d) => d.taperStart > 0 || d.taperEnd > 0)
-  j.cas('prémisse : brosses à fuseaux lues dans tools.ts', '11 sur 16', `${effilees.length} sur ${toutes.length}`,
-    effilees.length === 11 && toutes.length === 16)
+  // 17 depuis D1 du moteur de brosses : l'Aérographe (sans fuseau, cf. (A) en fin de banc).
+  j.cas('prémisse : brosses à fuseaux lues dans tools.ts', '11 sur 17', `${effilees.length} sur ${toutes.length}`,
+    effilees.length === 11 && toutes.length === 17)
 
   const bilan = []
   let framesV = 0, framesVDiff = 0, frames2 = 0, frames2Diff = 0, frames2Pression = 0
@@ -581,6 +804,9 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
       j.note(`   ${(d.title + ' ' + taille).padEnd(22)} ${String(L).padStart(3)} px ${String(v).padStart(4)} px/s | ${f(T.base.tessellateStroke(pts, o))} → ${f(T.base.tessellateStroke(pts, o))}    | ${f(T.arbre.tessellateStroke(pts, o, true))} → ${f(T.arbre.tessellateStroke(pts, o))}     | ${corps(o, PRESSION).toFixed(2)}`)
     }
   }
+  /* ── (A) L'AÉROGRAPHE — le trait DOUX vif (moteur de brosses, D1) ── */
+  await aerographe(j, T, toutes)
+
   mkdirSync(join(RACINE, 'bancs/sorties'), { recursive: true })
   writeFileSync(join(RACINE, 'bancs/sorties/ruban-vif.json'), JSON.stringify({
     base: BASE,

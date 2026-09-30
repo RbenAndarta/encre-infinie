@@ -1,7 +1,7 @@
 import { peindreGeometrie, toggleStudio } from './brushstudio'
 import { dansUnChamp } from './champs'
 // `prefs.ts` n'importe RIEN de `src/` : aucun cycle possible en venant y lire.
-import { delaiAmorcageMs, RAFALE_PERIODE_MS } from './prefs'
+import { delaiAmorcageMs, experimentalActif, onExperimental, RAFALE_PERIODE_MS } from './prefs'
 import {
   shapePressureDe,
   estIdentitePortee,
@@ -158,6 +158,14 @@ interface BrushDef {
   defTip: 'round' | 'flat'
   defTaperTip: number
   defGrain: number
+  /**
+   * TRAIT DOUX (moteur de brosses, D1) — présent : la brosse ne peint pas en
+   * ruban mais en COUVERTURE analytique (`src/couverture/`), et `durete` est la
+   * dureté d'usine de son bord (fraction du rayon à pleine couverture : 0 = tout
+   * en dégradé, 1 = bord net). Absent : un ruban, comme les seize d'avant.
+   * Optionnel, donc sans une ligne de plus aux seize brosses existantes.
+   */
+  couverture?: { durete: number }
 }
 
 /**
@@ -196,6 +204,10 @@ const BRUSHES: Record<BrushKind, BrushDef> = {
   feutre: { title: 'Feutre à pointe souple', min: 3, max: 30, step: 1, def: 9, thinning: 0.65, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.3, taperEnd: 1, defTip: 'round', defTaperTip: 0.2, defGrain: 0.1 },
   pinceauSouple: { title: 'Pinceau souple', min: 4, max: 48, step: 1, def: 14, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2.2, defTip: 'round', defTaperTip: 0, defGrain: 0.1 },
   pinceauSec: { title: 'Pinceau sec', min: 6, max: 44, step: 1, def: 16, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.25, taperStart: 0.4, taperEnd: 1, defTip: 'flat', defTaperTip: 0.15, defGrain: 0.85 },
+  // D1 : le premier trait DOUX. Grosse course (un ciel se peint large), pression
+  // → taille comme les autres (pression → opacité : D2), bord entièrement doux
+  // d'usine, sans fuseau ni grain (le grain en alpha des traits doux : D5).
+  aerographe: { title: 'Aérographe', min: 6, max: 160, step: 1, def: 48, thinning: 0.45, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0, couverture: { durete: 0 } },
 }
 
 /**
@@ -240,6 +252,7 @@ const NOMS: Record<ToolKind, string> = {
   feutre: 'Feutre à pointe souple',
   pinceauSouple: 'Pinceau souple',
   pinceauSec: 'Pinceau sec',
+  aerographe: 'Aérographe',
   eraser: 'Gomme',
   lasso: 'Lasso',
   scissors: 'Ciseaux',
@@ -301,7 +314,17 @@ interface BrushSettings {
   /** Forme du bout (4.8). Le moteur sait faire les deux depuis l'étape 1 — le
    * surligneur est `flat` — mais seule la gomme le laissait en dur. */
   tip: 'round' | 'flat'
+  /**
+   * DURETÉ du bord (moteur de brosses, D1), 0 à 1 — fraction du rayon à pleine
+   * couverture. Ne vaut que pour une brosse à COUVERTURE (`BrushDef.couverture`,
+   * l'Aérographe) : les rubans l'ignorent, et elle y reste à 1 (net), leur
+   * nature. Rangée par brosse comme ses voisines, persistée avec elles.
+   */
+  durete: number
 }
+
+/** Bornes de la DURETÉ (D1), au MODÈLE comme ses voisines. */
+const DURETE_DEF = { min: 0, max: 1, step: 0.05 }
 
 /** Bornes des réglages d'effilage — au MODÈLE, comme `OPACITE_DEF` et
  * `LISSAGE_DEF`. Les longueurs vont jusqu'à 3 fois la taille de brosse (au-delà
@@ -340,6 +363,8 @@ function defaultsEraser(): BrushSettings {
     // La gomme n'est jamais grainée : sa géométrie sculpte la profondeur, un
     // grain y ferait des trous dans le trou.
     grain: 0,
+    // La gomme est une bande dure (profondeur) : pas de bord doux (gomme douce : D6).
+    durete: 1,
   }
 }
 /** Clef HISTORIQUE de l'effilage — **lue en repli, jamais réécrite** depuis B3,
@@ -422,6 +447,7 @@ const TOUS_PRESETS: Record<ClePreset, true> = {
   feutre: true,
   pinceauSouple: true,
   pinceauSec: true,
+  aerographe: true,
   eraser: true,
 }
 const CLES_PRESET = Object.keys(TOUS_PRESETS) as ClePreset[]
@@ -685,6 +711,9 @@ export interface ToolFacets {
    * rien changer est indiscernable d'un bug (leçon n°64).
    */
   grain: { min: number; max: number; step: number; value: number; actif: boolean; raison: string }
+  /** DURETÉ du bord (D1) — `actif` = la brosse courante est à COUVERTURE (un
+   * ruban est net par nature : le curseur n'apparaît pas pour lui). */
+  durete: ToolFacet
   taperLie: boolean
   tip: 'round' | 'flat'
   /** La forme est-elle réglable ? (faux pour le lasso) */
@@ -715,6 +744,8 @@ function defaultsFor(kind: BrushKind): BrushSettings {
     // court-circuite son prélèvement) ; les brosses de matière de B2 le
     // demandent explicitement.
     grain: d.defGrain,
+    // Un ruban est net par nature (1) ; une brosse à couverture part de SA dureté.
+    durete: d.couverture?.durete ?? 1,
   }
 }
 
@@ -741,6 +772,7 @@ const USINE: Record<ClePreset, BrushSettings> = {
   feutre: defaultsFor('feutre'),
   pinceauSouple: defaultsFor('pinceauSouple'),
   pinceauSec: defaultsFor('pinceauSec'),
+  aerographe: defaultsFor('aerographe'),
   eraser: defaultsEraser(),
 }
 
@@ -1052,6 +1084,7 @@ export class Tools {
     feutre: defaultsFor('feutre'),
     pinceauSouple: defaultsFor('pinceauSouple'),
     pinceauSec: defaultsFor('pinceauSec'),
+    aerographe: defaultsFor('aerographe'),
   }
   /** Réglages PROPRES de la gomme (vague 4.1) — la gomme est une brosse
    * indépendante : sa taille/pression/streamline ne suivent pas la brosse de
@@ -1109,7 +1142,12 @@ export class Tools {
   selBarre: SelBarre = 'selection'
 
   private lastBrush: BrushKind = 'pen'
+  /** La brosse qu'une brosse EXPÉRIMENTALE (D1) a remplacée — le retour quand le
+   * drapeau tombe (`quitterBrosseExperimentale`). Le Pinceau à défaut. */
+  private avantExperimentale: BrushKind = 'paint'
   private brushButtons = new Map<BrushKind, HTMLButtonElement>()
+  /** La grille de la bibliothèque, pour y remettre ou en retirer les brosses expérimentales. */
+  private grilleBrosses: HTMLDivElement | null = null
   /** La toile d'aperçu de chaque tuile (B4). Une par brosse, posée à
    * l'installation, jamais recréée. */
   private vignettes = new Map<BrushKind, HTMLCanvasElement>()
@@ -1210,6 +1248,7 @@ export class Tools {
     feutre: new Array<Preset | null>(PRESETS_N).fill(null),
     pinceauSouple: new Array<Preset | null>(PRESETS_N).fill(null),
     pinceauSec: new Array<Preset | null>(PRESETS_N).fill(null),
+    aerographe: new Array<Preset | null>(PRESETS_N).fill(null),
     eraser: new Array<Preset | null>(PRESETS_N).fill(null),
   }
   private presetBtns: HTMLButtonElement[] = []
@@ -1324,8 +1363,19 @@ export class Tools {
        * composition non prouvé, et le translucide de ce projet a déjà sa
        * sémantique à part (glaze, flux ordonné, leçons n°40-42).
        * L'interface le DIT plutôt que d'offrir un curseur qui ment.
+       *
+       * Et pas de grain non plus sur un trait DOUX (D1) : le shader de
+       * couverture ne le prélève pas encore (le grain EN ALPHA des traits doux
+       * est la tranche D5) — même refus dit, même point unique.
        */
-      grain: s.opacity >= 1 ? s.grain : 0,
+      grain: s.opacity >= 1 && d.couverture === undefined ? s.grain : 0,
+      /**
+       * LE TRAIT DOUX (D1) : la brosse à couverture pose sa DURETÉ dans le trait,
+       * donc dans le document (cf. `BrushOptions.couverture`). Étalée, jamais
+       * énumérée : un ruban n'en reçoit pas la CLEF (l'objet est celui d'avant,
+       * au champ près — leçon n°76, le neutre est un court-circuit).
+       */
+      ...(d.couverture !== undefined ? { couverture: { durete: s.durete } } : {}),
     }
     return {
       geo,
@@ -1783,6 +1833,12 @@ export class Tools {
       this.brushButtons.set(kind, b)
     }
     host.appendChild(grid)
+    this.grilleBrosses = grid
+    // Les brosses EXPÉRIMENTALES (D1, l'Aérographe) : dans la grille seulement
+    // si Préférences → Expérimental (ou `?labo=1`). Refait à chaque changement
+    // du réglage, jamais par frame.
+    this.majBrossesExperimentales()
+    onExperimental(() => this.majBrossesExperimentales())
 
     const reglage = (libelle: string, titre: string): HTMLInputElement => {
       const row = document.createElement('div')
@@ -2334,6 +2390,7 @@ export class Tools {
     taperMul: { min: 0, max: 1, step: 1, debut: 0, fin: 0, actif: false },
     pointe: { min: 0, max: 1, step: 1, value: 0, actif: false },
     grain: { min: 0, max: 1, step: 0.05, value: 0, actif: false, raison: '' },
+    durete: { min: 0, max: 1, step: 0.05, value: 1, actif: false },
     taperLie: false,
     tip: 'round',
     tipActif: false,
@@ -2391,16 +2448,26 @@ export class Tools {
     f.grain.max = GRAIN_DEF.max
     f.grain.step = GRAIN_DEF.step
     f.grain.value = s !== null ? s.grain : 0
+    // Le trait DOUX (D1) : ni grain (D5) ni embout (sa couverture est ronde par
+    // construction) — les deux refus se DISENT, comme celui du translucide.
+    const doux = d !== null && 'couverture' in d && d.couverture !== undefined
     // Le grain est réservé à l'encre OPAQUE, et le refus se DIT.
-    f.grain.actif = s !== null && kind !== 'eraser' && s.opacity >= 1
+    f.grain.actif = s !== null && kind !== 'eraser' && s.opacity >= 1 && !doux
     f.grain.raison =
       s === null || kind === 'eraser'
         ? ''
-        : s.opacity >= 1
-          ? ''
-          : 'Le grain ne s’applique qu’à l’encre OPAQUE — remonte l’opacité de la brosse à 100 %.'
+        : doux
+          ? 'Pas encore de grain sur un trait doux : il viendra en modulant sa COUVERTURE (le dessous se verra à travers).'
+          : s.opacity >= 1
+            ? ''
+            : 'Le grain ne s’applique qu’à l’encre OPAQUE — remonte l’opacité de la brosse à 100 %.'
+    f.durete.min = DURETE_DEF.min
+    f.durete.max = DURETE_DEF.max
+    f.durete.step = DURETE_DEF.step
+    f.durete.actif = s !== null && doux
+    f.durete.value = s !== null ? s.durete : 1
     f.taperLie = s !== null ? s.taperLie : false
-    f.tipActif = s !== null
+    f.tipActif = s !== null && !doux
     f.tip = p.tip
     f.eraserMode = kind === 'eraser' ? this.eraserMode : null
     return f
@@ -2481,6 +2548,23 @@ export class Tools {
   }
 
   /**
+   * DURETÉ (D1) — même couple que `setGrain` : modèle → `refreshControls` →
+   * moteur, marque d'écriture différée, valeur FIGÉE DANS LE TRAIT au posé
+   * (`brushParams` la pose dans `BrushOptions.couverture`). Refusée hors d'une
+   * brosse à couverture : un ruban n'a pas de bord doux.
+   */
+  setDurete(v: number): void {
+    if (!this.isBrush()) return
+    const kind = this.tool as BrushKind
+    if (BRUSHES[kind].couverture === undefined) return
+    const s = this.settings[kind]
+    s.durete = surGrille(Number(v), DURETE_DEF.min, DURETE_DEF.max, DURETE_DEF.step)
+    this.taperSale = true
+    this.refreshControls()
+    this.changed()
+  }
+
+  /**
    * FORME DU BOUT (4.8) — même couple que les autres réglages de brosse :
    * modèle → `refreshControls` → moteur, et marque d'écriture différée.
    *
@@ -2537,7 +2621,7 @@ export class Tools {
         o[k] = {
           taille: s.size, opacite: s.opacity, pression: s.pressure, lissage: s.streamline,
           fuseauD: s.taperStart, fuseauF: s.taperEnd, pointe: s.taperTip,
-          lie: s.taperLie, plat: s.tip === 'flat', grain: s.grain,
+          lie: s.taperLie, plat: s.tip === 'flat', grain: s.grain, durete: s.durete,
         }
       }
       for (const k of CLES_BROSSE) mets(k, this.settings[k])
@@ -2582,6 +2666,8 @@ export class Tools {
         s.taperEnd = nb(r.fuseauF, TAPER_DEF, s.taperEnd)
         s.taperTip = nb(r.pointe, POINTE_DEF, s.taperTip)
         s.grain = nb(r.grain, GRAIN_DEF, s.grain)
+        // Absente des réglages d'avant D1 : la brosse garde son usine.
+        s.durete = nb(r.durete, DURETE_DEF, s.durete)
         if (typeof r.pression === 'boolean') s.pressure = r.pression
         if (typeof r.lie === 'boolean') s.taperLie = r.lie
         if (typeof r.plat === 'boolean') s.tip = r.plat ? 'flat' : 'round'
@@ -2709,6 +2795,8 @@ export class Tools {
      * l'opacité plus haut, et pour la même raison : elle n'a pas de grain.
      */
     this.setGrain(p.base.grain)
+    // DURETÉ (D1) : même couple ; sans effet hors d'une brosse à couverture.
+    this.setDurete(p.base.durete)
     /**
      * La courbe passe par le chemin qui RECONSTRUIT les tables : poser les
      * nœuds sans lui laisserait le trait sur la LUT d'avant.
@@ -3028,6 +3116,9 @@ export class Tools {
   private refreshVignettes(): void {
     if (popoverOuvert !== 'brosses') return
     for (const kind of CLES_BROSSE) {
+      // Une tuile hors de la grille (brosse expérimentale masquée, D1) ne se
+      // peint pas : sa signature reste à refaire, elle le sera à son retour.
+      if (this.brushButtons.get(kind)?.isConnected !== true) continue
       const sig = this.signatureVignette(kind)
       if (this.vignetteSig.get(kind) === sig) continue
       this.vignetteSig.set(kind, sig)
@@ -3048,7 +3139,48 @@ export class Tools {
 
   /** Rend les seize sales — le thème a changé, ou la boîte. */
   private toutesVignettesSales(): void {
-    for (const kind of CLES_BROSSE) this.vignettesSales.add(kind)
+    for (const kind of CLES_BROSSE) if (this.brushButtons.get(kind)?.isConnected === true) this.vignettesSales.add(kind)
+  }
+
+  /**
+   * LES BROSSES EXPÉRIMENTALES (moteur de brosses, D1) : une brosse à
+   * COUVERTURE (l'Aérographe) n'est dans la grille que si `experimentalActif()`
+   * — tant que ses tuiles de calque (D3′) ne sont pas là. Le bouton existe
+   * toujours (réglages, préréglages, Studio le connaissent) : il est RETIRÉ de
+   * la grille, pas détruit, et sa signature de vignette est oubliée pour qu'il
+   * se repeigne à son retour. Les traits doux déjà posés, eux, s'affichent
+   * toujours : on ne cache jamais une donnée.
+   */
+  /**
+   * LE DRAPEAU EXPÉRIMENTAL VIENT DE TOMBER (D1) — règle UX de Reda : jamais un
+   * outil actif sans sa tuile. Si l'outil courant est une brosse expérimentale,
+   * on revient à la brosse qu'elle remplaçait (le Pinceau à défaut) et on rend
+   * son titre, que l'appelant DIT (toast, main.ts) ; sinon `null`. Un tap sur
+   * une case du panneau, jamais une frame.
+   */
+  quitterBrosseExperimentale(): string | null {
+    if (experimentalActif()) return null
+    const k = this.tool as BrushKind
+    if (!(k in BRUSHES) || BRUSHES[k].couverture === undefined) return null
+    const vers = BRUSHES[this.avantExperimentale].couverture === undefined ? this.avantExperimentale : 'paint'
+    this.select(vers, this.changed)
+    return BRUSHES[vers].title
+  }
+
+  private majBrossesExperimentales(): void {
+    const grille = this.grilleBrosses
+    if (grille === null) return
+    const voir = experimentalActif()
+    for (const kind of CLES_BROSSE) {
+      if (BRUSHES[kind].couverture === undefined) continue
+      const b = this.brushButtons.get(kind)
+      if (b === undefined) continue
+      if (voir && !b.isConnected) {
+        grille.appendChild(b)
+        this.vignetteSig.delete(kind)
+      } else if (!voir && b.isConnected) b.remove()
+    }
+    this.refreshVignettes()
   }
 
   /**
@@ -3150,7 +3282,17 @@ export class Tools {
     toile.fillStyle = this.encreVignette(kind)
     peindreGeometrie(toile, geo)
     g.globalAlpha = p.alpha
+    /**
+     * TRAIT DOUX (D1) : la vignette est un canvas 2D, qui ne sait peindre qu'un
+     * ruban NET — sans ceci elle mentirait sur l'Aérographe (leçon n°54, la
+     * vignette est une sonde). Un flou gaussien proportionnel à la part douce du
+     * rayon en donne l'IDÉE, pas la mesure : la vraie vignette d'une brosse à
+     * couverture passera par le pipeline WebGL (spec § 3.5, « Vignettes »).
+     */
+    const doux = p.geo.couverture
+    if (doux !== undefined) g.filter = `blur(${((1 - doux.durete) * p.size * 0.25).toFixed(1)}px)`
     g.drawImage(toile.canvas, 0, 0, w, h)
+    g.filter = 'none'
     g.globalAlpha = 1
   }
 
@@ -3237,6 +3379,10 @@ export class Tools {
     // enregistrements pourrait porter une brosse grainée, ce zéro devrait
     // devenir `USINE[cle].grain`. Inatteignable aujourd'hui, dit plutôt que su.
     const grain = b.grain === undefined ? 0 : nb(b.grain, GRAIN_DEF.min, GRAIN_DEF.max, GRAIN_DEF.step)
+    // DURETÉ (D1) : absente des emplacements d'avant la tranche — l'USINE de la
+    // brosse, cette fois (une brosse à couverture n'est pas nette d'usine), et
+    // jamais un rejet (leçon n°80).
+    const durete = b.durete === undefined ? USINE[cle].durete : nb(b.durete, DURETE_DEF.min, DURETE_DEF.max, DURETE_DEF.step)
     if (
       size === null ||
       opacity === null ||
@@ -3244,7 +3390,8 @@ export class Tools {
       taperStart === null ||
       taperEnd === null ||
       taperTip === null ||
-      grain === null
+      grain === null ||
+      durete === null
     )
       return null
     // La dynamique et les trois stabilisations passent par la MÊME grille que
@@ -3306,6 +3453,7 @@ export class Tools {
       // tessellateur.
       tip: b.tip === 'flat' ? 'flat' : 'round',
       grain,
+      durete,
     }
     /**
      * GARDE DE COMPLÉTUDE — le dernier site de la mémoire qui ÉNUMÈRE.
@@ -3390,7 +3538,9 @@ export class Tools {
      * qu'atterrit un réglage qu'`appliquer` aurait oublié — un « rien de
      * perdu » sur une liste incomplète n'est pas une preuve. Attendu : vide sur
      * une brosse, `['opacity', 'grain']` sur la GOMME (elle n'a ni opacité
-     * réglable ni grain — contrat, pas échec). C'est cette liste qui a nommé le
+     * réglable ni grain — contrat, pas échec). Depuis D1, `durete` s'y ajoute
+     * sur toute brosse RUBAN et sur la gomme (le setter la refuse hors d'une
+     * brosse à couverture — contrat, pas échec). C'est cette liste qui a nommé le
      * grain quand il manquait à `appliquer` : il y figurait pour TOUS les
      * outils, brosses comprises.
      */
@@ -3423,6 +3573,7 @@ export class Tools {
           taperLie: false,
           tip: avant.base.tip === 'flat' ? 'round' : 'flat',
           grain: avant.base.grain === 0.5 ? 0.25 : 0.5,
+          durete: avant.base.durete === 0.5 ? 0.25 : 0.5,
         },
         courbe: [
           [0, 0],
@@ -3761,6 +3912,10 @@ export class Tools {
     // pointeur de tableau, aucun recalcul : les tables ne se reconstruisent
     // qu'à l'édition de la courbe. La liste vit dans `repointerTables`.
     this.repointerTables(kind)
+    // Une brosse EXPÉRIMENTALE (D1) retient celle qu'elle remplace.
+    if (this.isBrush() && BRUSHES[kind as BrushKind].couverture !== undefined && BRUSHES[this.lastBrush].couverture === undefined) {
+      this.avantExperimentale = this.lastBrush
+    }
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     // T9 — LES DEUX SIGNES. Un OUTIL qui pose de l'encre teinte son glyphe

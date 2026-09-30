@@ -1166,7 +1166,15 @@ export class TileField {
     // profondeur, et ne mord que l'encre plus ancienne de SON calque (A32,
     // `gommesEnTete`) ; plus jamais un ruban couleur du fond, qui perçait tous
     // les calques du dessous.
-    const eff = rec.alpha * layerAlpha
+    //
+    // TRAIT DOUX (moteur de brosses, D1) : ce ruban simplifié le rend à sa
+    // MASSE PERÇUE (leçon n°14) — la couverture moyenne en travers de son profil,
+    // ∫₀¹ (1 − smoothstep(dureté, 1, ρ)) dρ = (1 + dureté) / 2, prise comme une
+    // opacité de plus : même largeur, même encre par unité de longueur qu'à
+    // l'écran de près, donc pas de saut de teinte à la bascule — et jamais un
+    // trait doux qui disparaît au dézoom. Un ruban ne lit pas cette branche.
+    const doux = rec.brush.couverture
+    const eff = doux === undefined ? rec.alpha * layerAlpha : rec.alpha * layerAlpha * ((1 + doux.durete) / 2)
     const couleur = eff < 1 ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt) : rec.color
     // La gomme n'est jamais grainée (sa géométrie sculpte la profondeur).
     const grain = rec.erase ? 0 : (rec.brush.grain ?? 0)

@@ -284,6 +284,14 @@ export class Rejeu {
         `${nb(verrouilles)} trait${verrouilles > 1 ? 's' : ''} à épaisseur verrouillée ${verrouilles > 1 ? 'ne vivent' : 'ne vit'} pas dans le champ de chunks : ${verrouilles > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
+    // Les traits DOUX (moteur de brosses, D1) : même raison, même aveu.
+    let doux = 0
+    for (const s of vivants) if (s.brush.couverture !== undefined) doux++
+    if (doux > 0) {
+      avertissements.push(
+        `${nb(doux)} trait${doux > 1 ? 's' : ''} doux (aérographe) ${doux > 1 ? 'ne vivent' : 'ne vit'} pas encore dans le champ de chunks : ${doux > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
+      )
+    }
     return { refus: null, lecture, avertissements }
   }
 

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spike D0′ — couverture analytique</title>
+    <style>
+      html, body { margin: 0; background: #1e1e1e; color: #ddd; font: 12px/1.4 ui-monospace, monospace; }
+      #toile { display: block; width: 960px; height: 600px; background: #000; }
+      #journal { white-space: pre-wrap; padding: 8px; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <!-- Réduction de la cible 2 880 × 1 800 : les mesures se font hors écran. -->
+    <canvas id="toile" width="1440" height="900"></canvas>
+    <pre id="journal">chargement…</pre>
+    <script type="module" src="./spike.ts"></script>
+  </body>
+</html>

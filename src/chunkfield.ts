@@ -37,7 +37,7 @@ export interface VueCamera {
   worldToScreenY(wx: number, wy: number): number
 }
 import type { StrokeGeometry } from './tessellate'
-import { sortIdsByOrder } from './order'
+import { ORDER_UNIT, sortIdsByOrder } from './order'
 
 /**
  * Gestion des chunks (tranches A+B+D, docs/moteur-millions.md §2) : traits
@@ -88,6 +88,102 @@ const ERASE_Z = -(1 << 30)
  * chaînes de recouvrement d'ids sont toujours incluses en entier (l'ordre
  * ne se répare qu'ensemble). */
 const STREAM_SEGMENT = 4096
+
+/**
+ * ═══ LES COUPURES DU FLUX — les traits DOUX (moteur de brosses, D1) ═══
+ *
+ * Un trait doux ne vit pas dans un chunk : c'est un mesh individuel (le « sas »
+ * du § 6 ter de `docs/moteur-brosses/spec.md`, avant les tuiles de D3′), et il
+ * se mélange comme un translucide — par l'ordre de DESSIN (il n'écrit pas de
+ * profondeur, ses cellules sont des carrés dont les coins ont M = 0). Il doit
+ * donc être dessiné À SA PLACE dans le flux : après les translucides plus
+ * anciens, avant les plus récents. `attacherDoux` le range dans le conteneur du
+ * champ à `STREAM_Z + order` ; encore faut-il qu'AUCUN chunk du flux ne couvre
+ * une plage d'ordres qui contient le sien — un chunk dessine toute sa plage à
+ * son zIndex (son plus grand `order`), et un translucide plus ancien du même
+ * chunk passerait alors PAR-DESSUS le trait doux (leçons n°40-41, la
+ * contiguïté).
+ *
+ * D'où les coupures : l'`order` de chaque trait doux du DOCUMENT, posé à sa
+ * naissance (`couperFlux`, appelé par `addStroke`) — avant que le moindre chunk
+ * puisse l'enjamber, puisqu'un trait naît plus récent que tout (ou, rechargé,
+ * avant tout montage). Deux lectures, et deux seulement :
+ *  - `add` ne route pas un translucide vers la tête s'il y a une coupure entre
+ *    elle et lui (un chunk neuf s'ouvre, comme au changement de niveau) ;
+ *  - la recuisson ferme son chunk de coulisse au franchissement d'une coupure
+ *    (comme au dépassement de capacité) — plages contiguës ET coupées.
+ * Une insertion en retard (undo) passe toujours par le drapeau `disordered`, que
+ * la recuisson répare en coupant : aucune nouvelle voie de recuisson, donc
+ * aucune boucle possible (leçon n°33) — les coupures ne font que FERMER des
+ * chunks plus tôt.
+ *
+ * ⚠️ `order` EST MUTABLE, et les coupures le suivent sur ses TROIS écrivains
+ * (garde D1, mesuré : un Aérographe « Reculé » sous trois surligneurs fondait le
+ * flux en un seul chunk, deux surligneurs PLUS ANCIENS peints par-dessus lui,
+ * sans désordre détecté, donc pour toujours) :
+ *  - ARRANGER (`appliquerOrdres`, main.ts — barre, ⌘[ ⌘], et leur ⌘Z) : le
+ *    nouvel `order` d'un trait doux est coupé (`couperFlux`), et les chunks du
+ *    flux qui l'enjambent DÉJÀ sont marqués désordonnés (`coupeRecue`) — la
+ *    recuisson les refend ;
+ *  - la COMPACTION des ordres (`compresserOrdres`) : les coupures sont
+ *    RECONSTRUITES sur les ordres compactés (`refaireCoupesFlux`) ;
+ *  - le document VIDÉ (`viderDocument`) : remises à zéro — les coupures d'un
+ *    document ne fragmentent pas le suivant (leçon n°51).
+ * Et la lecture tolère les bornes PÉRIMÉES : `remove` ne rabaisse pas le
+ * `lastOrder` d'un chunk, qui peut donc valoir l'`order` qu'un trait doux vient
+ * de prendre — d'où `coupeEntre` INCLUSIVE à gauche.
+ *
+ * PARTAGÉES par tous les champs (tous calques, tous nœuds) : un trait doux qui
+ * change de calque garde sa coupure où qu'il aille, et une coupure dans un champ
+ * qui n'a pas ce trait ne fait qu'ouvrir un chunk de plus (sans effet visible).
+ * Jamais retirées en session : un trait doux effacé peut revenir par ⌘Z, et une
+ * coupure périmée (l'`order` a changé de main) ne coûte qu'un chunk de plus.
+ * Triées, sans doublon ; lues par dichotomie (O(log n) par trait routé).
+ */
+const coupesFlux: number[] = []
+
+/** Enregistre l'`order` d'un trait doux (idempotent). Hors chemin chaud : une fois par trait posé. */
+export function couperFlux(order: number): void {
+  let lo = 0
+  let hi = coupesFlux.length
+  while (lo < hi) {
+    const mi = (lo + hi) >> 1
+    if (coupesFlux[mi]! < order) lo = mi + 1
+    else hi = mi
+  }
+  if (coupesFlux[lo] !== order) coupesFlux.splice(lo, 0, order)
+}
+
+/**
+ * Les coupures RECONSTRUITES sur les ordres donnés (ceux des traits doux, après
+ * une compaction), ou remises à zéro (liste vide : document vidé).
+ */
+export function refaireCoupesFlux(ordres: readonly number[]): void {
+  coupesFlux.length = 0
+  for (const o of ordres) coupesFlux.push(o)
+  coupesFlux.sort((a, b) => a - b)
+  let k = 0
+  for (let i = 0; i < coupesFlux.length; i++) if (i === 0 || coupesFlux[i] !== coupesFlux[k - 1]) coupesFlux[k++] = coupesFlux[i]!
+  coupesFlux.length = k
+}
+
+/**
+ * Une coupure `c` avec `a ≤ c < b` ? Faux si a ≥ b. INCLUSIVE à gauche : `a`
+ * est un `lastOrder` de chunk, qui peut être PÉRIMÉ (le trait qui le portait a
+ * été retiré, `remove` ne le rabaisse pas) et valoir l'`order` qu'un trait doux
+ * vient de prendre. Une coupure périmée égale à `a` ne coûte qu'un chunk de plus.
+ */
+function coupeEntre(a: number, b: number): boolean {
+  if (coupesFlux.length === 0 || !(a < b)) return false
+  let lo = 0
+  let hi = coupesFlux.length
+  while (lo < hi) {
+    const mi = (lo + hi) >> 1
+    if (coupesFlux[mi]! < a) lo = mi + 1
+    else hi = mi
+  }
+  return lo < coupesFlux.length && coupesFlux[lo]! < b
+}
 
 interface ChunkEntry {
   chunk: Chunk
@@ -336,7 +432,9 @@ export class ChunkField {
         (!translucent ||
           (top.level === level &&
             Math.abs(s.originX * scale - top.ox) < STREAM_DIST &&
-            Math.abs(s.originY * scale - top.oy) < STREAM_DIST))
+            Math.abs(s.originY * scale - top.oy) < STREAM_DIST &&
+            // Un trait DOUX entre la tête et ce trait : chunk neuf (cf. `coupesFlux`).
+            !coupeEntre(top.lastOrder, s.order)))
       ) {
         entry = top
       }
@@ -408,6 +506,39 @@ export class ChunkField {
 
   has(id: number): boolean {
     return this.byStroke.has(id)
+  }
+
+  /**
+   * Range le mesh d'un trait DOUX À SA PLACE dans le flux de ce champ (D1, cf.
+   * `coupesFlux`) : même conteneur que les chunks, zIndex dans la bande des
+   * translucides à son `order`. Le champ n'en devient PAS propriétaire — le mesh
+   * reste celui du trait (`StrokeRec.mesh`), démonté par `removeFromParent` et
+   * détruit par ses propres sites, comme un mesh du conteneur des meshes.
+   */
+  attacherDoux(mesh: Container, order: number): void {
+    // `+ ½ / ORDER_UNIT` — un DEMI-CRÉNEAU, strictement entre deux `order`
+    // valides (le contrat admet des multiples de 1/1024, cf. `ORDER_UNIT`) : un
+    // chunk dont le `lastOrder` PÉRIMÉ vaut cet `order` (cf. `coupesFlux`) ne
+    // porte que des traits plus anciens et passe dessous, sans dépendre de
+    // l'ordre d'insertion des enfants ; le chunk de l'`order` valide suivant,
+    // si proche soit-il, passe dessus. (`+ 0,5` n'était sûr que pour des ordres
+    // entiers : un translucide plus récent d'`order` dans ]d, d + 0,5] passait
+    // SOUS le trait doux.)
+    mesh.zIndex = STREAM_Z + order + 0.5 / ORDER_UNIT
+    this.layer.addChild(mesh)
+  }
+
+  /**
+   * UNE COUPURE NOUVELLE à `order` (un trait doux ré-ordonné, Arranger) : les
+   * chunks du flux de ce champ dont la plage l'ENJAMBE ont été cuits avant elle —
+   * ils sont marqués désordonnés, la recuisson les refend (plages contiguës ET
+   * coupées). Bornes périmées comprises : au pire une recuisson de plus, qui
+   * converge (les chunks refaits ne l'enjambent plus). Hors chemin chaud.
+   */
+  coupeRecue(order: number): void {
+    const list = this.entries.get(STREAM)
+    if (list === undefined) return
+    for (const e of list) if (e.firstOrder < order && order < e.lastOrder) e.disordered = true
   }
 
   recolor(id: number, color: string, alpha: number): void {
@@ -810,7 +941,9 @@ export class ChunkField {
             level !== f.level ||
             f.locked !== (s.alphaLocked && !s.erase) ||
             Math.abs(s.originX * f.scale - f.ox) >= STREAM_DIST ||
-            Math.abs(s.originY * f.scale - f.oy) >= STREAM_DIST
+            Math.abs(s.originY * f.scale - f.oy) >= STREAM_DIST ||
+            // Un trait DOUX entre le chunk de coulisse et ce trait (cf. `coupesFlux`).
+            coupeEntre(f.lastOrder, s.order)
         }
         if (split) {
           if (f.slots.size > 0) job.freshDone.push(f)

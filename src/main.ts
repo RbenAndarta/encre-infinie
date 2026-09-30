@@ -2,6 +2,7 @@ import {
   AlphaFilter,
   Application,
   Container,
+  type Geometry,
   Graphics,
   Matrix,
   Mesh,
@@ -63,10 +64,15 @@ import {
   bakedBrush,
   centerlineFor,
   brosseFermee,
+  ligneCentraleDans,
   simplifyBaked,
   type BrushOptions,
+  type LigneCentraleVue,
   type StrokeGeometry,
 } from './tessellate'
+import { ACCUMULATION_V1, ConstructeurCouverture, MaillageCouverture, PLAFOND_EVALUATIONS_VIF } from './couverture/maillage'
+import { couvertureLisible } from './couverture/modele'
+import { couperFlux, refaireCoupesFlux } from './chunkfield'
 import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
@@ -328,6 +334,7 @@ import {
   barreSelection,
   installPrefs,
   onBarreSelection,
+  onExperimental,
   pleinEcranActif,
   prefsCourantes,
   prefsSelfTest,
@@ -1079,6 +1086,10 @@ function compresserOrdres(raison: string, reconstruire: boolean): number {
   // annoncerait un plancher regagné qui ne survivrait pas à la session.
   for (const s of strokes) persist.markDirtyQuiet(s.id)
   persist.schedulePending()
+  // LES COUPURES DU FLUX (D1) suivent les ordres compactés : posées à la
+  // naissance avec les ANCIENS ordres, elles tomberaient à côté des traits doux
+  // (cf. `coupesFlux`, chunkfield.ts). Rien n'est encore monté au chargement.
+  refaireCoupesFlux(strokes.filter(estDoux).map((t) => t.order))
   if (reconstruire) rebatirApresOrdres()
   // La DURÉE fait partie du message : cette routine tourne au chargement, sur
   // tout le document, et c'est le seul endroit où quelqu'un pourra constater
@@ -1210,6 +1221,93 @@ function nombreDUrl(cle: string, defaut: number): number {
   const v = Number(brut)
   return Number.isFinite(v) && v > 0 ? v : defaut
 }
+
+/**
+ * ═══════════ LE TRAIT DOUX (moteur de brosses, tranche D1) ═══════════
+ *
+ * Un trait dont la brosse porte `couverture` (l'Aérographe) ne se rend PAS en
+ * ruban : sa ligne centrale devient une couverture analytique évaluée au pixel
+ * (`src/couverture/`). Il vit sur un mesh INDIVIDUEL (`MaillageCouverture`),
+ * jamais dans un chunk — le « sas » du § 6 ter de la spec, avant les tuiles de
+ * calque de D3′ — rangé À SA PLACE dans le flux des translucides
+ * (`ChunkField.attacherDoux`, `couperFlux`).
+ *
+ * « Mesh par nature », comme un trait à épaisseur verrouillée : les sites qui
+ * décident « champ ou mesh » le lisent par `estDoux` (montage, file, visibilité,
+ * découpe au glisser, retour d'aperçu, glisser de sélection, réécriture de
+ * géométrie, rejeu). La porte du mesh reste `poserMeshDeTrait`.
+ *
+ * Tout l'état de module est ICI, en tête et avant `tools.install` — la file des
+ * sorties de geste (`cancelStroke`, `endStroke`) le touche, et le couloir
+ * `tools.install → clearSelection` est un piège à TDZ récurrent (leçon n°11).
+ */
+function estDoux(s: StrokeRec): boolean {
+  return s.brush.couverture !== undefined
+}
+/** Vue sur la ligne centrale du module de tessellation (réutilisée, jamais copiée). */
+const vueLigneDoux: LigneCentraleVue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0) }
+/** Le constructeur des traits doux POSÉS : chaque construction cède son lot au mesh. */
+const constructeurPose = new ConstructeurCouverture()
+/** Le constructeur du trait doux VIF, rappelé à chaque frame de tracé. */
+const constructeurVif = new ConstructeurCouverture()
+/**
+ * Le mesh du trait doux VIF — objet de SESSION (comme `liveMesh`), créé au
+ * premier trait doux et CÉDÉ au trait posé au relâché (`transfertDoux`) : il en
+ * naît alors un neuf au trait doux suivant.
+ */
+let maillageVif: MaillageCouverture | null = null
+/** Un trait doux est en cours de tracé (posé par `armerVifDoux`, remis à faux
+ * par `desarmerVifDoux` sur CHAQUE sortie du trait — leçon n°49). */
+let vifDouxActif = false
+/**
+ * Les points du trait vif dans le repère qu'aura le trait POSÉ — relatifs au
+ * premier point, dé-tournés, arrondis en f32 comme `endStroke` les range —, en
+ * tableaux RÉUTILISÉS : le pool grandit, jamais ne rétrécit, et `vifDouxPts` en
+ * est la vue de la bonne longueur. Rien n'est alloué par frame en régime établi.
+ */
+const vifDouxPool: number[][] = []
+const vifDouxPts: number[][] = []
+/** Ce que la DERNIÈRE frame a construit, relu au relâché pour décider du transfert. */
+let vifDouxN = 0
+let vifDouxBrosse: BrushOptions | null = null
+let vifDouxAlpha = 1
+/**
+ * LE RELÂCHÉ CÈDE LE MESH VIF AU TRAIT POSÉ (spec § 3.5 : « endStroke transfère
+ * éléments et cellules DÉJÀ calculés ») : posé par `endStroke` juste avant
+ * `addStroke`, lu UNE fois par `poserCouverture` (l'identité du tableau de points
+ * désigne le trait), remis à `null` par `endStroke` quoi qu'il arrive.
+ */
+let transfertDoux: { points: Float32Array; maillage: MaillageCouverture } | null = null
+/** Compteur de SONDE (`__encre.vifDoux`) : transferts vif → posé réussis. */
+let transfertsDoux = 0
+/** Le plafond d'évaluations du vif a été DIT pour ce trait (un avis par trait ; remis à faux par `armerVifDoux`). */
+let vifDouxAverti = false
+/** Compteur de SONDE (`__encre.vifDoux`) : couvertures illisibles retirées à la naissance (`sansCouverture`). */
+let couverturesRetirees = 0
+/**
+ * Compteurs de SONDE (`__encre.vifDoux`) : traits doux ÉPARGNÉS par un découpeur.
+ * La couverture ignore les embouts de coupe (`capStart`/`capEnd`/`netCut`) :
+ * chaque morceau d'un trait doux tranché serait une capsule à bouts RONDS et
+ * DOUX — une gomme qui n'efface (presque) rien au relâché, une couture sombre
+ * au droit d'une coupe. Jusqu'au plan de coupe analytique (spec § 3.2), on ne
+ * découpe pas un trait doux, et on le DIT (garde D1).
+ */
+const douxEpargnes = { lame: 0, ciseaux: 0, lasso: 0 }
+
+/**
+ * Une brosse relue dont la `couverture` est illisible (`couvertureLisible`) —
+ * `null`, `{}`, une dureté NaN ou hors [0, 1] — perd ce champ, et le reste de la
+ * brosse passe entier : le trait se lit comme un ruban. NOMMÉ (console, compte),
+ * jamais tu. Sans ça : `null` jetait dans `mountStroke` à CHAQUE frame, `{}`
+ * mettait un NaN dans la texture (trait invisible) — leçon n°152.
+ */
+function sansCouverture(brush: BrushOptions): BrushOptions {
+  couverturesRetirees++
+  console.warn(`[encre] trait #${strokes.length} : couverture illisible (${JSON.stringify(brush.couverture) ?? String(brush.couverture)}) — champ retiré, trait lu comme un ruban`)
+  const { couverture: _retiree, ...reste } = brush
+  return reste
+}
+
 // Pile de calques (vague 3) : chaque calque possède son ChunkField et son
 // conteneur de meshes (zIndex = `order`, PAS l'id — l'empilement fait foi DANS le
 // calque, l'empilement inter-calques prime).
@@ -1245,7 +1343,7 @@ app.stage.addChild(stack.host)
  * fichier. Deux fonctions plutôt qu'un cast dispersé : le jour où Pixi élargit
  * le type, il y a UN endroit à corriger.
  */
-function meshShader(m: Mesh): Shader | null {
+function meshShader(m: Mesh | MaillageCouverture): Shader | null {
   return (m as unknown as { shader: Shader | null }).shader ?? null
 }
 function poserMeshShader(m: Mesh, sh: Shader | null): void {
@@ -1264,7 +1362,14 @@ function poserMeshShader(m: Mesh, sh: Shader | null): void {
  * Sans grain, la couleur est la TEINTE sur la texture blanche partagée (A30 : plus aucune texture par
  * couleur) ; avec le shader de grain, la teinte reste blanche et la couleur passe par `uEncre`.
  */
-function appliquerEncreMesh(mesh: MeshSimple, color: string, grain: number): void {
+function appliquerEncreMesh(mesh: MeshSimple | MaillageCouverture, color: string, grain: number): void {
+  // TRAIT DOUX (D1) : son shader de couverture multiplie par `uColor` — la
+  // TEINTE du mesh —, comme le pipe standard ; pas de grain (tranche D5). Il ne
+  // porte ni texture ni shader de grain : rien d'autre à écrire.
+  if (mesh instanceof MaillageCouverture) {
+    mesh.tint = teinteDe(color)
+    return
+  }
   const sh = meshShader(mesh)
   // LE SHADER D'ABORD, le grain ENSUITE — et surtout pas l'inverse. Un mesh qui
   // porte le shader maison ne lit plus JAMAIS sa texture : `GlMeshAdaptor.execute`
@@ -1301,7 +1406,7 @@ function appliquerEncreMesh(mesh: MeshSimple, color: string, grain: number): voi
  * Elle est appelée par TOUS les sites qui détruisent un mesh de trait ; la
  * liste s'établit par `grep '\.destroy()'`, jamais de mémoire.
  */
-function detruireMeshGrain(mesh: MeshSimple): void {
+function detruireMeshGrain(mesh: MeshSimple | MaillageCouverture): void {
   const sh = meshShader(mesh)
   mesh.destroy()
   sh?.destroy()
@@ -1437,6 +1542,21 @@ function meshFromGeo(
  * serait exactement la divergence que cette porte supprime.
  */
 function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
+  // TRAIT DOUX (D1) : sa propre porte, qui ne lit du ruban que l'étendue de la
+  // loupe. Tout ce qui suit (masque, profondeur, filtre d'opacité) est une
+  // décision de RUBAN : un trait doux teste la profondeur sans l'écrire et porte
+  // son opacité dans sa couverture (le plafond).
+  //
+  // SAUF en régime d'ARÊTE (2b, au-delà de ce que le f64 adresse) : `geo` y est
+  // un demi-plan en unités du nœud de la CAMÉRA, que `layoutStroke` pose comme
+  // tel — une couverture construite dans le repère du trait y serait posée à la
+  // mauvaise échelle. Le trait doux y garde donc l'arête du ruban (bord NET, à
+  // son opacité) : approché mais EN PLACE et stable. Le « modèle linéaire local
+  // de M » de ce régime est la tranche D4 (spec § 3.5).
+  if (estDoux(s) && !(s.loupe && ancreArete(s))) {
+    poserCouverture(s, geo)
+    return
+  }
   /**
    * MASQUE dès qu'une bande de gomme est sur un mesh — qu'elle GLISSE ou qu'elle
    * soit devenue LOUPE (S1, garde du round 1 de la 4c). Une bande gardée passe en
@@ -1534,6 +1654,106 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
   }
   ;(masque ? stack.dragEraseHostFor(s.layerId) : stack.meshHostFor(s.layerId)).addChild(s.mesh)
   layoutStroke(s)
+}
+
+/**
+ * ═══ LA PORTE DU MESH D'UN TRAIT DOUX (D1) ═══ — la branche couverture de
+ * `poserMeshDeTrait`, et le SEUL site qui en pose un sur un trait.
+ *
+ * La couverture se construit depuis la ligne centrale, par les MÊMES options
+ * d'écran que le ruban (`optionsEcran` : verrou d'épaisseur, détail, ancre et
+ * fenêtre de loupe) — ou se REPREND du trait vif au relâché (`transfertDoux`),
+ * quand ce que le vif a construit est exactement ce que le posé construirait :
+ * mêmes points au bit, même brosse, même opacité, même échelle, pas de loupe,
+ * pas de fuseau (l'échantillon de plateau A28 ne vaut que pour le trait fini).
+ * Le transfert rend l'identité vif → posé VRAIE PAR CONSTRUCTION (même mesh,
+ * mêmes données GPU) et le relâché ne recalcule rien.
+ *
+ * `geo` : le ruban que l'appelant a DÉJÀ tessellé (fenêtre de loupe comprise),
+ * ou `null` quand il s'en est dispensé. Il ne sert qu'à l'étendue mesurée de la
+ * loupe (`precisionEcran`), comme dans `poserMeshDeTrait`.
+ *
+ * UNITÉS (leçon n°50) : les éléments sont en px de DESSIN, repère du trait
+ * décalé de l'ancre de loupe s'il y en a une (`originShift`, soustrait en f64
+ * dans `buildProfile` — angle mort g) ; `pixel` = un pixel d'APPAREIL en px de
+ * dessin, l'inverse de l'échelle que `layoutStroke` pose (`vueZoom / drawZoom`,
+ * dans la vue du NŒUD du trait) fois la résolution du renderer.
+ *
+ * PLACE : dans le flux du champ du trait, à son `order` (`attacherDoux`,
+ * `couperFlux`) — ou, en `?legacy=1` où il n'y a pas de flux, dans le
+ * conteneur des meshes à zIndex = `order`, l'ordre peintre de tous les autres.
+ */
+function poserCouverture(s: StrokeRec, geo: StrokeGeometry | null): void {
+  const opts = optionsEcran(s)
+  let m: MaillageCouverture
+  const t = transfertDoux
+  if (t !== null && t.points === s.points && transfertDouxPossible(opts)) {
+    transfertDoux = null
+    transfertsDoux++
+    m = t.maillage
+    m.removeFromParent()
+    // Le mesh et le lot qu'il référence partent au trait posé : le vif en
+    // reprendra de neufs au trait doux suivant.
+    if (maillageVif === m) maillageVif = null
+    constructeurVif.ceder()
+    m.rogner()
+  } else {
+    const nd = s.nd ?? 0
+    const zoomVue = camera.poserVue(nd) ? camera.vueZoom : camera.zoom
+    const pixel = s.drawZoom / (zoomVue * app.renderer.resolution)
+    ligneCentraleDans(s.points, opts, false, vueLigneDoux)
+    // La fenêtre de loupe est dans le repère du TRAIT ; les éléments dans le
+    // repère DÉCALÉ par l'ancre (cf. `tessellateStroke`, la même conversion).
+    const fen = opts.fenetre
+    const dx = opts.originShift?.[0] ?? 0
+    const dy = opts.originShift?.[1] ?? 0
+    const clip = fen === undefined ? null : { x0: fen[0] - dx, y0: fen[1] - dy, x1: fen[2] - dx, y1: fen[3] - dy }
+    const c = constructeurPose
+    // Le diamètre NOMINAL, dans le repère des éléments : la taille de la brosse,
+    // à l'échelle du verrou d'épaisseur (`radiusScale`, 1 sinon) — la même
+    // grandeur que celle du vif, où l'échelle vaut 1 (cf. `tolerancesPour`).
+    const diametre = opts.size * (opts.radiusScale ?? 1)
+    if (c.construire(vueLigneDoux, pixel, diametre, s.brush.couverture!.durete, s.alpha, clip) === 0) return
+    m = new MaillageCouverture()
+    m.charger(c.lot, c.bornes, c.evaluations)
+    c.ceder()
+  }
+  m.visible = true
+  m.profondeur = Chunk.depthFor(s.order)
+  m.tint = teinteDe(s.selTint ?? s.color)
+  // ALPHA LOCK : le même blend que le chunk, le ruban vif et le mesh individuel
+  // (cf. `poserMeshDeTrait`) — `inherit` sinon, qui est le défaut d'un conteneur.
+  ;(m as unknown as { blendMode: string }).blendMode = s.alphaLocked && !s.erase ? 'alpha-lock' : 'inherit'
+  s.mesh = m
+  // Les deux tenues de livres de `poserMeshDeTrait`, pour la même raison.
+  s.tessAtZoom = camera.zoom
+  if (s.loupe && geo !== null) {
+    const anc = ancresLoupe.get(s)
+    if (anc !== undefined) anc.etendue = geo.etendue
+  }
+  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherDoux(m, s.order)
+  else {
+    m.zIndex = s.order
+    stack.meshHostFor(s.layerId).addChild(m)
+  }
+  layoutStroke(s)
+}
+
+/**
+ * Le vif et le posé construisent-ils la MÊME chose avec ces options d'écran ?
+ * Le vif lit `liveBrush` tel quel : détail 1, pas de mise à l'échelle, pas
+ * d'ancre ni de fenêtre ; et sans fuseau, le trait fini n'a pas d'échantillon
+ * de plateau (A28). Le reste d'`opts` est `s.brush`, c'est-à-dire `liveBrush`.
+ */
+function transfertDouxPossible(o: BrushOptions): boolean {
+  return (
+    (o.detail ?? 1) === 1 &&
+    (o.radiusScale ?? 1) === 1 &&
+    o.originShift === undefined &&
+    o.fenetre === undefined &&
+    (o.taperStart ?? 0) === 0 &&
+    (o.taperEnd ?? 0) === 0
+  )
 }
 
 /**
@@ -1874,6 +2094,25 @@ function layoutStroke(s: StrokeRec): void {
       return
     }
   }
+  // L'ANCRE DU MESH — l'origine du trait, ou le point de ré-ancrage quand il
+  // porte une loupe. Les deux sont dans les unités du NŒUD DU TRAIT (T-B27a :
+  // `ancreGrilleTrait` — la racine n'en est que le cas `nd` absent) et passent
+  // par la même conversion `poserVue(s.nd)` : c'est ce qui garantit que la
+  // géométrie décalée (`optionsEcran`) et la position qui la porte parlent du
+  // MÊME point. Les dissocier remettrait le trait à des millions de px de sa
+  // place, sans une erreur.
+  placerMeshTrait(s.mesh, ancreX(s), ancreY(s), s.drawZoom, s.nd ?? 0)
+}
+
+/**
+ * LA POSE D'UN MESH DE TRAIT dans la vue de SON nœud — la fin de `layoutStroke`,
+ * extraite telle quelle (mêmes opérandes, même ordre : les mêmes bits) pour un
+ * second appelant qui n'a pas encore de trait : le trait DOUX vif (D1), qui se
+ * pose dans le repère qu'aura le trait posé, afin que le relâché ne le déplace
+ * pas d'un bit (`majVifDoux`). Une copie de ces lignes aurait été le jumeau que
+ * la leçon n°66 punit.
+ */
+function placerMeshTrait(mesh: Container, ancX: number, ancY: number, drawZoom: number, nd: number): void {
   // LA VUE DU NŒUD DU TRAIT (phase 2, T2b) — et pas la caméra. Un trait est
   // rendu dans les unités de SON nœud ; `poserVue` recopie simplement la pose
   // quand c'est celui de la caméra, ce qui est le cas courant (on dessine là où
@@ -1882,17 +2121,8 @@ function layoutStroke(s: StrokeRec): void {
   // `false` = nœud inconnu. On ne pose PAS le mesh : le laisser où il est vaut
   // mieux que le poser à la racine, qui l'afficherait à un endroit faux avec
   // l'aplomb d'un calcul juste (n°64).
-  if (!camera.poserVue(s.nd ?? 0)) return
-  const sc = camera.vueZoom / s.drawZoom
-  // L'ANCRE DU MESH — l'origine du trait, ou le point de ré-ancrage quand il
-  // porte une loupe. Les deux sont dans les unités du NŒUD DU TRAIT (T-B27a :
-  // `ancreGrilleTrait` — la racine n'en est que le cas `nd` absent) et passent
-  // par la même conversion `poserVue(s.nd)` : c'est ce qui garantit que la
-  // géométrie décalée (`optionsEcran`) et la position qui la porte parlent du
-  // MÊME point. Les dissocier remettrait le trait à des millions de px de sa
-  // place, sans une erreur.
-  const ancX = ancreX(s)
-  const ancY = ancreY(s)
+  if (!camera.poserVue(nd)) return
+  const sc = camera.vueZoom / drawZoom
   const dxv = ancX - camera.vueX
   const dyv = ancY - camera.vueY
   const zv = camera.vueZoom
@@ -1901,14 +2131,14 @@ function layoutStroke(s: StrokeRec): void {
   // conversion de ce site invisible tant que tout le document y vit.
   const sx = dxv * zv * camera.cosA - dyv * zv * camera.sinA + camera.viewW / 2
   const sy = dxv * zv * camera.sinA + dyv * zv * camera.cosA + camera.viewH / 2
-  s.mesh.position.set(sx, sy)
-  s.mesh.scale.set(sc)
+  mesh.position.set(sx, sy)
+  mesh.scale.set(sc)
   // Les points d'un trait sont dans un repère aligné sur le MONDE (la
   // dérotation de la finalisation s'en charge) : c'est donc ici, et une seule
   // fois par trait, que l'angle du canevas s'applique. `= 0` était déjà écrit
   // en clair pour effacer le reste d'un geste de transformation — la ligne
   // change de valeur, pas de rôle.
-  s.mesh.rotation = camera.angle
+  mesh.rotation = camera.angle
 }
 
 /**
@@ -3361,6 +3591,17 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
   // legacy), le trait de gomme n'a aucun effet — on ne le monte pas.
   if (!useChunks && s.erase) return
+  // TRAIT DOUX (D1) hors loupe : toujours un mesh, et aucun ruban à tesseller
+  // pour rien — sa porte construit la couverture (ou la reprend du trait vif au
+  // relâché). Ni fondu ni montage grossier : une couverture n'a pas de détail
+  // de spline à dégrader, et sans écriture de profondeur elle ne peut masquer
+  // aucun trait plus ancien pendant un remplissage (ce contre quoi le tramage
+  // de naissance protège les chunks, leçon n°35). Sous loupe, le chemin commun
+  // ci-dessous lui donne son ruban fenêtré, dont la porte lit l'étendue.
+  if (estDoux(s) && !s.loupe) {
+    poserCouverture(s, null)
+    return
+  }
   // File en surcharge : montage GROSSIER (détail 1) — l'important est de
   // couvrir vite, la recuisson LOD raffinera (continuum net ← flou).
   // ⚠️ LA PORTE, et le montage GROSSIER n'y entre pas : une arête exacte n'a pas
@@ -3418,7 +3659,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // `loupe` s'ajoute à `dragging` pour la MÊME raison et par le MÊME test : le
   // trait est ré-ancré, sa géométrie n'est plus dans le repère que le champ
   // attend, et l'y insérer la placerait à des millions de px de sa place.
-  if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe) {
+  if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe && !estDoux(s)) {
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       field.add(s, geo, detail ?? 1, fade)
@@ -4374,7 +4615,9 @@ function refreshVisible(): void {
       // recevoir ? ». Depuis T3, une loupe peut légitimement n'avoir AUCUN mesh
       // (sa fenêtre ne contient rien), et `!!s.mesh` la remettait alors en file
       // à chaque frame — cf. `videZoom`.
-      if (!s.queued && !(useChunks && !s.loupe ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : loupeATesseller(s))) {
+      // Un trait DOUX (D1) vit sur un mesh comme une loupe : c'est la présence du
+      // mesh qui dit s'il est monté (`loupeATesseller` rend `!!s.mesh` hors loupe).
+      if (!s.queued && !(useChunks && !s.loupe && !estDoux(s) ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : loupeATesseller(s))) {
         s.queued = true
         mountQueue.push(s)
       }
@@ -4703,7 +4946,7 @@ function processMountQueue(capture = false): void {
     // l'ancien → mesh orphelin visible à jamais à l'ancienne position (leçons
     // 34-35, et le trou (b) de la leçon n°49 rejoué à l'identique).
     if (s.epoch !== epoch || s.deleted || s.dragging || s.previewSplit) continue
-    if (useChunks && !s.thicknessLocked && !s.loupe) {
+    if (useChunks && !s.thicknessLocked && !s.loupe && !estDoux(s)) {
       if (!stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
@@ -4770,6 +5013,17 @@ function layoutPreview(): void {
 
 // --- outils / palette / coquille ---
 const tools = new Tools()
+/**
+ * LE DRAPEAU EXPÉRIMENTAL DÉCOCHÉ pendant que l'Aérographe est l'outil actif —
+ * règle UX de Reda : jamais un outil actif sans sa tuile. La bibliothèque la
+ * retire (`tools.ts`), et l'outil revient à la brosse d'avant, en le DISANT.
+ * Enregistré juste après `tools` (leçon n°11), appelé au changement du
+ * réglage — un tap, jamais une frame.
+ */
+onExperimental(() => {
+  const titre = tools.quitterBrosseExperimentale()
+  if (titre !== null) toast(`Brosses expérimentales désactivées — retour à « ${titre} »`)
+})
 /** Pipette armée par le bouton du popover de brosse (un coup). */
 let pipetteArmed = false
 /** Curseur de pipette (dessin ORIGINAL, jamais un asset copié) : la marque qui
@@ -5354,6 +5608,68 @@ function cacherRepliquesVives(): void {
     // l'enfant de personne. C'est ce qui la met hors d'atteinte de la
     // destruction d'un calque (`root.destroy({ children: true })`), et ça
     // n'ajoute aucun travail au chemin chaud — on est au lâcher.
+    if (r.parent !== null) r.removeFromParent()
+  }
+}
+
+/**
+ * RÉPLIQUES DU TRAIT DOUX VIF (moteur de brosses, D1) — la symétrie (8.1) pour
+ * le vif en COUVERTURE. Même principe que celles du ruban : N meshes qui
+ * PARTAGENT la géométrie (les cellules instanciées) et le shader (le lot, sa
+ * texture) du mesh vif, et ne portent qu'une MATRICE — N appels de dessin, pas
+ * N constructions. Réserve à part : la source n'est pas un `MeshSimple` (ni
+ * texture, ni grain) et elle CHANGE à chaque trait (le vif est cédé au posé au
+ * relâché), d'où la géométrie et le shader re-pointés à chaque frame.
+ *
+ * La matrice : celle de la symétrie (écran) COMPOSÉE avec la pose du mesh vif
+ * (`placerMeshTrait` : translation, rotation, échelle uniforme) — le ruban vif,
+ * lui, est déjà en px écran. Les répliques POSÉES sont des traits ordinaires
+ * (`emettreRepliques`), construits en couverture par leur propre porte.
+ */
+const repliquesDouces: Mesh<Geometry, Shader>[] = []
+const matSourceDouce = new Matrix()
+
+function majRepliquesDouces(src: MaillageCouverture): void {
+  if (!symetrieActive()) return
+  const mats = matricesEcran(camera)
+  const parent = src.parent
+  const co = Math.cos(src.rotation) * src.scale.x
+  const si = Math.sin(src.rotation) * src.scale.x
+  matSourceDouce.set(co, si, -si, co, src.position.x, src.position.y)
+  const bm = (src as unknown as { blendMode: string }).blendMode
+  for (let i = 0; i < mats.length; i++) {
+    let rep = repliquesDouces[i]
+    // `destroyed` : un calque supprimé en plein geste détruit ses enfants (cf.
+    // `majRepliquesVives`, même garde et même raison).
+    if (rep === undefined || rep.destroyed) {
+      rep = new Mesh({ geometry: src.geometry, shader: src.shader!, state: src.state })
+      repliquesDouces[i] = rep
+    }
+    if (rep.geometry !== src.geometry) rep.geometry = src.geometry
+    if (rep.shader !== src.shader) rep.shader = src.shader
+    if (rep.state !== src.state) rep.state = src.state
+    if (rep.tint !== src.tint) rep.tint = src.tint
+    if ((rep as unknown as { blendMode: string }).blendMode !== bm) (rep as unknown as { blendMode: string }).blendMode = bm
+    rep.zIndex = src.zIndex
+    if (parent !== null && rep.parent !== parent) {
+      rep.removeFromParent()
+      parent.addChild(rep)
+    }
+    const m = mats[i]!
+    matReplique.set(m.a, m.b, m.c, m.d, m.tx, m.ty).append(matSourceDouce)
+    rep.setFromMatrix(matReplique)
+    rep.visible = src.visible
+  }
+  for (let i = mats.length; i < repliquesDouces.length; i++) repliquesDouces[i]!.visible = false
+}
+
+/** Les répliques douces suivent le vif dans TOUTES ses sorties (`desarmerVifDoux`,
+ * leçon n°49) : cachées, et hors de tout calque — hors d'atteinte de la
+ * destruction d'un calque, comme celles du ruban. */
+function cacherRepliquesDouces(): void {
+  for (const r of repliquesDouces) {
+    if (r.destroyed) continue
+    r.visible = false
     if (r.parent !== null) r.removeFromParent()
   }
 }
@@ -7409,6 +7725,163 @@ if (ajustBarreEl !== null) {
   }).observe(ajustBarreEl)
 }
 
+/**
+ * ═══ LE TRAIT DOUX VIF (moteur de brosses, D1) ═══
+ *
+ * ARME le trait vif d'une brosse à couverture. Appelée par les DEUX départs de
+ * trait — le `pointerdown` de la main et `vifDebut` de la façade — APRÈS que
+ * `liveBrush`, `liveColor`, `liveAlpha`, `liveLocked` et `liveIsErase` sont
+ * posés : un seul corps pour deux sites (leçon n°66). Sans couverture, elle
+ * n'arme rien et le ruban d'aujourd'hui court seul, au bit.
+ *
+ * Le mesh vit dans le conteneur des meshes du calque ACTIF — celui où le trait
+ * sera posé —, au-dessus de tout (zIndex maximal) : c'est le plus récent du
+ * calque, et le conteneur est composé avec le calque comme le ruban vif (la
+ * sémantique « glaze »). Profondeur 0 : devant tout, comme le pipe du ruban.
+ */
+function armerVifDoux(): void {
+  vifDouxActif = !liveIsErase && liveBrush.couverture !== undefined
+  vifDouxN = 0
+  vifDouxBrosse = null
+  vifDouxAverti = false
+  if (!vifDouxActif) return
+  maillageVifVivant().visible = false
+}
+
+/**
+ * Le mesh du vif, VIVANT et rangé dans le calque actif. `destroyed` n'est pas
+ * une précaution de style (cf. `majRepliquesVives`) : `LayerStack.deleteLayer`
+ * et `restoreAll` détruisent le root d'un calque AVEC SES ENFANTS — un calque
+ * supprimé EN PLEIN trait doux (façade, MCP) emporte le mesh vif, qui jetterait
+ * ensuite à chaque frame (`charger` sur un mort) et ressusciterait mort au trait
+ * suivant. On en refait un, dans le calque actif du moment.
+ */
+function maillageVifVivant(): MaillageCouverture {
+  let m = maillageVif
+  if (m === null || m.destroyed) {
+    m = new MaillageCouverture()
+    maillageVif = m
+  }
+  m.profondeur = 0
+  m.tint = teinteDe(liveColor)
+  ;(m as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
+  m.zIndex = Number.MAX_SAFE_INTEGER
+  const hote = stack.meshHostFor(stack.activeId)
+  if (m.parent !== hote) hote.addChild(m)
+  return m
+}
+
+/**
+ * La frame du trait doux vif — appelée par le ticker à la place de la
+ * tessellation du ruban, au plus une fois par frame, jamais par `pointermove`.
+ *
+ * Les points passent dans le repère qu'aura le trait POSÉ, par les MÊMES
+ * expressions que `endStroke` (relatifs au premier point, dé-tournés, arrondis
+ * en f32 comme le `Float32Array` qui les rangera) : ligne centrale, éléments et
+ * cellules sont alors ceux que le posé construirait, et le mesh est placé par la
+ * MÊME pose (`placerMeshTrait`, depuis l'origine que `endStroke` calculera).
+ * C'est ce qui permet au relâché de REPRENDRE ce mesh tel quel (`transfertDoux`).
+ *
+ * Coût : une passe O(points) de recopie dans un pool réutilisé (aucune
+ * allocation en régime établi), puis la reconstruction entière — ligne
+ * centrale, décimation, cellules, empaquetage, téléversement (§ 6 b : la
+ * « queue seule » est une optimisation, pas une nécessité).
+ */
+function majVifDoux(): void {
+  const m = maillageVif === null || maillageVif.destroyed ? maillageVifVivant() : maillageVif
+  const n = livePoints.length
+  const first = livePoints[0]!
+  const fx = first[0]!
+  const fy = first[1]!
+  while (vifDouxPool.length < n) vifDouxPool.push([0, 0, 0])
+  vifDouxPts.length = n
+  if (camera.angle === 0) {
+    for (let i = 0; i < n; i++) {
+      const p = livePoints[i]!
+      const q = vifDouxPool[i]!
+      q[0] = Math.fround(p[0]! - fx)
+      q[1] = Math.fround(p[1]! - fy)
+      q[2] = Math.fround(p[2]!)
+      vifDouxPts[i] = q
+    }
+  } else {
+    const c = camera.cosA
+    const sn = camera.sinA
+    for (let i = 0; i < n; i++) {
+      const p = livePoints[i]!
+      const q = vifDouxPool[i]!
+      const dx = p[0]! - fx
+      const dy = p[1]! - fy
+      q[0] = Math.fround(dx * c + dy * sn)
+      q[1] = Math.fround(dy * c - dx * sn)
+      q[2] = Math.fround(p[2]!)
+      vifDouxPts[i] = q
+    }
+  }
+  ligneCentraleDans(vifDouxPts, liveBrush, true, vueLigneDoux)
+  // Un px CSS par unité locale au relâché (`drawZoom` = le zoom de la vue) :
+  // un pixel d'appareil vaut donc 1 / résolution.
+  const k = constructeurVif.construire(vueLigneDoux, 1 / app.renderer.resolution, liveBrush.size, liveBrush.couverture!.durete, liveAlpha, null)
+  m.charger(constructeurVif.lot, constructeurVif.bornes, constructeurVif.evaluations)
+  // La couleur peut changer EN COURS de trait (Color Pressure, T9).
+  m.tint = teinteDe(liveColor)
+  m.visible = k > 0
+  // LE PLAFOND D'ÉVALUATIONS (§ 6 ter) : jamais un ralentissement silencieux.
+  // Un avis par trait — le toast est du DOM : il est REPORTÉ hors de la frame du
+  // trait (`setTimeout`), jamais écrit dans le ticker.
+  if (!vifDouxAverti && constructeurVif.evaluations > PLAFOND_EVALUATIONS_VIF) {
+    vifDouxAverti = true
+    setTimeout(() => toast(`Trait doux très couvrant (plus de ${PLAFOND_EVALUATIONS_VIF / 1e6} M évaluations par image) : le tracé peut ralentir — levez la pointe pour le poser`), 0)
+  }
+  const nd = ndNaissance()
+  if (camera.ecranVersNoeud(fx, fy, nd)) {
+    const ox = camera.ptX
+    const oy = camera.ptY
+    placerMeshTrait(m, ox, oy, camera.vueZoom, nd)
+  }
+  // SYMÉTRIE (8.1) : les répliques douces réutilisent ce que la frame vient de
+  // construire — sort sur un booléen quand aucun guide n'émet.
+  majRepliquesDouces(m)
+  vifDouxN = n
+  vifDouxBrosse = liveBrush
+  vifDouxAlpha = liveAlpha
+}
+
+/**
+ * Ce que la dernière frame du vif a construit EST-il le trait qu'on pose ? Les
+ * points au bit (un Ruler Snap au relâché, un suffixe de prédiction resté dans
+ * la dernière frame, un point arrivé après elle : non), la même brosse (objet),
+ * la même opacité. Hors chemin chaud : une fois, au relâché.
+ */
+function vifDouxEgalPose(pts: Float32Array): boolean {
+  if (!vifDouxActif || maillageVif === null || maillageVif.destroyed || !maillageVif.visible) return false
+  if (vifDouxBrosse !== liveBrush || vifDouxAlpha !== liveAlpha) return false
+  if (pts.length !== vifDouxN * 3) return false
+  for (let i = 0; i < vifDouxN; i++) {
+    const q = vifDouxPool[i]!
+    if (q[0] !== pts[i * 3] || q[1] !== pts[i * 3 + 1] || q[2] !== pts[i * 3 + 2]) return false
+  }
+  return true
+}
+
+/**
+ * DÉSARME le trait doux vif — sur CHAQUE sortie du trait (`endStroke`, ses deux
+ * issues, et `cancelStroke`, par où passent Échap, `pointercancel`, `blur` et
+ * la façade — leçon n°49). Le mesh de session reste alloué, caché et détaché ;
+ * s'il vient d'être cédé au posé, `maillageVif` est déjà à `null`.
+ */
+function desarmerVifDoux(): void {
+  vifDouxActif = false
+  vifDouxN = 0
+  vifDouxBrosse = null
+  // `destroyed` ici aussi : un calque supprimé en plein geste a pu l'emporter.
+  if (maillageVif !== null && !maillageVif.destroyed) {
+    maillageVif.visible = false
+    maillageVif.removeFromParent()
+  }
+  cacherRepliquesDouces()
+}
+
 function cancelStroke(): void {
   drawing = false
   liveIsErase = false
@@ -7429,6 +7902,7 @@ function cancelStroke(): void {
   liveMesh.visible = false
   liveEraseMesh.visible = false
   cacherRepliquesVives() // symétrie (8.1) : elles suivent le ruban, ici aussi
+  desarmerVifDoux() // le trait doux vif (D1) meurt avec le geste, ici aussi
   liveDirty = false
   cumulPressionActif = false // T9, seconde sortie du trait (leçon n°49)
   finQuickShape() // le verrou et la forme meurent avec le geste (leçon n°49)
@@ -7965,7 +8439,9 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): numbe
     // VERROUILLÉ vit déjà sur un mesh hors champ (le marquer ferait tenter à
     // `endSelectionDrag` de l'insérer dans le champ), et en legacy rien ne
     // « quitte le champ » puisqu'il n'y en a pas.
-    if (forDrag && piece.inside === true && useChunks && !s.erase && !s.thicknessLocked) {
+    // Un morceau de trait DOUX (D1) vit aussi sur un mesh par nature : même
+    // exclusion que le verrouillé, et pour la même raison.
+    if (forDrag && piece.inside === true && useChunks && !s.erase && !s.thicknessLocked && !estDoux(s)) {
       p.dragging = true
       p.epoch = epoch // épinglé comme tout mesh de geste (leçon n°49, trou (a))
     }
@@ -9095,6 +9571,17 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     // que la bande croise entre deux points est d'abord translucide.
     if (s.thicknessLocked) {
       plan.refus = 'épaisseur verrouillée'
+      continue
+    }
+    /**
+     * TRAIT DOUX (D1) : le même mur que le translucide, en plus dur — sa
+     * couverture ignore les embouts de coupe, donc chaque morceau serait une
+     * capsule à bouts ronds et DOUX, et la gomme n'effacerait (presque) rien au
+     * relâché alors que son aperçu montrait le papier (« jamais moins effacé
+     * que l'aperçu »). La bande reste : sa profondeur efface exactement.
+     */
+    if (estDoux(s)) {
+      plan.refus = 'trait doux'
       continue
     }
     /**
@@ -11066,6 +11553,7 @@ function selectByLasso(poly: number[]): void {
    */
   let plateauxPris = 0
   let plateauxLaisses = 0
+  let douxPris = 0
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
   let polyX0 = Infinity
   let polyY0 = Infinity
@@ -11229,6 +11717,16 @@ function selectByLasso(poly: number[]): void {
       // `rubansDepuisSections` n'a AUCUN filet pour ce cas (garde de T2,
       // point 4). Le garde reste donc ICI, en amont, exactement comme avant.
       if (anyIn) tintSelected(s)
+      continue
+    }
+    // TRAIT DOUX (D1) : jamais découpé (cf. `douxEpargnes`) — le repli des cas
+    // dégénérés, déjà exercé (n°58) : PRIS ENTIER si la médiane est dedans, rien
+    // sinon. À cheval, le rabat est COMPTÉ et DIT (n°117).
+    if (estDoux(s)) {
+      if (anyIn) {
+        tintSelected(s)
+        if (anyOut) douxPris++
+      }
       continue
     }
     // PLAFOND d'aperçus, testé AVANT de payer le moindre clip — décision de la
@@ -11526,6 +12024,12 @@ function selectByLasso(poly: number[]): void {
       `${nTraits(rabattusInvisibles)} pris entier${rabattusInvisibles > 1 ? 's' : ''} — la lamelle découpée aurait été invisible`,
     )
   }
+  if (douxPris > 0) {
+    douxEpargnes.lasso += douxPris
+    console.warn(`[encre] découpe : ${douxPris} traits doux pris ENTIERS (un trait doux ne se découpe pas encore, D1)`)
+    const p = douxPris > 1 ? 's' : ''
+    causes.push(`${nTraits(douxPris)} doux pris entier${p} — un trait doux ne se découpe pas encore`)
+  }
   if (plateauxPris > 0) {
     console.warn(`[encre] découpe : ${plateauxPris} traits courts pris ENTIERS (le lasso entame leur corps, A28)`)
     const p = plateauxPris > 1 ? 's' : ''
@@ -11809,6 +12313,12 @@ function couperAuxCiseaux(px: number, py: number): void {
     return
   }
   const s = pile[0]!
+  // TRAIT DOUX (D1) : épargné, et DIT (cf. `douxEpargnes`) — rien n'est muté.
+  if (estDoux(s)) {
+    douxEpargnes.ciseaux++
+    toast('Un trait doux ne se coupe pas encore — gommez-le, ou sélectionnez-le entier')
+    return
+  }
   const baked = bakeRadius(s.points, s.brush)
   const n = baked.length / 3
   if (n < 2) {
@@ -12066,6 +12576,8 @@ let lameBilan = {
   /** Traits du calque actif laissés ENTIERS parce que la lame entame le corps
    * d'une touche courte (la paire du plateau, A28) — bandes de gomme exclues. */
   plateaux: 0,
+  /** Candidats du calque actif ÉPARGNÉS parce que DOUX (D1, cf. `douxEpargnes`). */
+  doux: 0,
   /** Candidats retenus sur d'AUTRES calques (bbox seule, hors portée). */
   autresCalques: 0,
 }
@@ -12120,6 +12632,7 @@ function performCut(line: number[]): void {
     verrouilles: 0,
     lamelles: 0,
     plateaux: 0,
+    doux: 0,
     autresCalques: 0,
   }
   // Calque actif invisible autrement qu'à l'œil : `pointerdown` garde déjà le
@@ -12155,6 +12668,7 @@ function performCut(line: number[]): void {
    * seulement pour ça : leur test de croisement se paie plus bas, borné. */
   const autresCalques: StrokeRec[] = []
   const translucides: StrokeRec[] = []
+  const doux: StrokeRec[] = []
   let verrouilles = 0
   let lamelles = 0
   let plateaux = 0
@@ -12221,6 +12735,12 @@ function performCut(line: number[]): void {
      * l'arbitrage qui manque. Les bandes de gomme sont opaques par nature
      * (`brushParams` rend `alpha: 1`) et ne passent donc jamais par ici.
      */
+    // TRAIT DOUX (D1) : épargné et DIT, comme le translucide (cf. `douxEpargnes`).
+    // Avant lui : un doux translucide est d'abord doux.
+    if (estDoux(s)) {
+      doux.push(s)
+      continue
+    }
     if (!s.erase && s.alpha < 1) {
       translucides.push(s)
       continue
@@ -12336,6 +12856,10 @@ function performCut(line: number[]): void {
   lameBilan.verrouilles = verrouilles
   lameBilan.lamelles = lamelles
   lameBilan.plateaux = plateaux
+  // Les doux RÉELLEMENT traversés : la bbox seule ne vaut pas un mot.
+  const douxCroises = doux.length > 0 && lameCroiseUn(doux, line)
+  lameBilan.doux = douxCroises ? doux.length : 0
+  if (douxCroises) douxEpargnes.lame++
   lameBilan.autresCalques = autresCalques.length
   // Les traits courts laissés entiers (cf. `plateaux`), en une phrase partagée
   // par l'échec et le succès : même compte, mêmes mots.
@@ -12378,7 +12902,9 @@ function performCut(line: number[]): void {
     // translucide passe devant : lui, on l'a bel et bien vu sur le calque actif.
     // Le trait court aussi (A28) : la lame a entamé son corps, et c'est NOUS qui
     // avons refusé — jamais « la lame doit traverser un trait ».
-    if (translucides.length > 0 && lameCroiseUn(translucides, line)) {
+    if (douxCroises) {
+      toast('Les traits doux ne se tranchent pas encore — gommez-les, ou sélectionnez-les entiers')
+    } else if (translucides.length > 0 && lameCroiseUn(translucides, line)) {
       toast('Les traits translucides ne se tranchent pas net — arbitrage en attente')
     } else if (plateaux > 0) {
       toast(`Rien de tranché — ${tropCourts} : gommez-le${pl} ou coupez plus loin du bout`)
@@ -12429,8 +12955,10 @@ function performCut(line: number[]): void {
   // exactement le silence que cette tranche existe pour tuer.
   const visibles = ids.filter((id) => !strokes[id]!.erase)
   // Un trait court laissé entier se dit DANS le même toast (un second l'écraserait).
+  // Le trait doux épargné aussi (D1).
   const laisses =
-    plateaux > 0 ? ` · ${nTraits(plateaux)} laissé${pl} entier${pl} (trop court${pl} pour être tranché${pl} ici)` : ''
+    (plateaux > 0 ? ` · ${nTraits(plateaux)} laissé${pl} entier${pl} (trop court${pl} pour être tranché${pl} ici)` : '') +
+    (douxCroises ? ` · ${nTraits(doux.length)} doux épargné${doux.length > 1 ? 's' : ''} (un trait doux ne se tranche pas encore)` : '')
   if (visibles.length === 0) {
     toast(`Seules des bandes de gomme ont été tranchées — rien de visible n’a changé${laisses}`)
   } else {
@@ -13876,6 +14404,12 @@ function appliquerOrdres(ids: number[], ordres: number[]): void {
     const s = strokes[ids[i]!]!
     if (s.order === ordres[i]!) continue
     s.order = ordres[i]!
+    // TRAIT DOUX (D1) : sa coupure du flux SUIT son nouvel `order`, et les chunks
+    // qui l'enjambent déjà seront refendus (cf. `coupesFlux`, chunkfield.ts).
+    if (estDoux(s)) {
+      couperFlux(s.order)
+      if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).coupeRecue(s.order)
+    }
     // Le trait en cours de DÉPLACEMENT ou d'APERÇU vit hors du champ : le
     // toucher ici le remettrait en file et redémarrerait son fondu (leçon n°47).
     // Son mesh, lui, porte le `zIndex` et doit suivre tout de suite.
@@ -14780,7 +15314,7 @@ function restorePreviewParent(s: StrokeRec): void {
   // (`appendStroke`) : symétrique de l'invalidation de `beginPreviewSplit`,
   // exactement comme `restoreStroke` répond à `removeStroke`.
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
-  if (useChunks && !s.thicknessLocked) {
+  if (useChunks && !s.thicknessLocked && !estDoux(s)) {
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       const opts = tessOptionsFor(s)
@@ -15303,7 +15837,8 @@ function beginSelectionDrag(): void {
   // limite connue de ce chemin, mesurée et consignée.
   const coarse = selected.size > 64
   for (const s of selected) {
-    if (s.dragging || s.thicknessLocked) continue // verrouillé = déjà un mesh
+    // verrouillé ou DOUX (D1) = déjà un mesh, que `moveStrokes` déplace en place
+    if (s.dragging || s.thicknessLocked || estDoux(s)) continue
     // LA LOUPE CÈDE LA PLACE AU GESTE. Un trait qui glisse voit son `originX`
     // réécrit à la fin du geste : son ancre de loupe, elle, est figée — les deux
     // ne parleraient plus du même point, et le morceau atterrirait à des
@@ -16411,7 +16946,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   // jamais un drapeau qui n'en est qu'un reflet partiel.
   if (s.previewSplit || pendingSplits.has(s.id)) restorePreviewParent(s)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
-  const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted
+  const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted && !estDoux(s)
   indexFor(s.nd ?? 0).remove(s.id)
   if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   // La brosse AVANT les points : tout ce qui suit (`recomputeBounds` par
@@ -18946,6 +19481,8 @@ surface.addEventListener('pointerdown', (e) => {
       liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
     }
   }
+  // TRAIT DOUX (D1) : armé ici, profil et couleur posés (gomme comprise : elle le désarme).
+  armerVifDoux()
   /**
    * DYNAMIQUE DE COULEUR (T9) — le TIRAGE a lieu ici, une fois par trait.
    *
@@ -19768,6 +20305,9 @@ function addStroke(
   // …et la comparaison se fait dans les unités de la RACINE, parce que c'est
   // celles de `plafondZoom` : `drawZoom` seul est LOCAL au nœud du trait depuis
   // la levée (cf. `drawZoomRacine`).
+  // TRAIT DOUX (D1) : la `couverture` se vérifie À LA NAISSANCE, la seule —
+  // disque, façade et `.encre` (qui l'a déjà dit dans son rapport) passent ici.
+  if (brush.couverture !== undefined && !couvertureLisible(brush.couverture)) brush = sansCouverture(brush)
   const dzRacine = drawZoomRacine(drawZoom, nd)
   if (dzRacine > maxDrawZoomDoc) {
     maxDrawZoomDoc = dzRacine
@@ -19846,6 +20386,11 @@ function addStroke(
   indexFor(rec.nd ?? 0).insert(rec.id)
   if (!erase) stack.noteInk(layerId, 1)
   if (locked) lockedStrokes.push(rec)
+  // TRAIT DOUX (D1) : sa COUPURE du flux, posée à la naissance — avant qu'un
+  // chunk de translucides puisse enjamber son ordre (cf. `coupesFlux`,
+  // chunkfield.ts). `addStroke` est la seule naissance d'un trait : main,
+  // façade, découpe, réplique, rechargement, import passent tous ici.
+  if (brush.couverture !== undefined) couperFlux(order)
   return rec
 }
 
@@ -20237,6 +20782,7 @@ function endStroke(): void {
         liveMesh.visible = false
         liveEraseMesh.visible = false
         cacherRepliquesVives()
+        desarmerVifDoux() // inarmé sous la gomme ; écrit pour que la sortie soit complète (leçon n°49)
         liveIsErase = false
         eraseScope = null
         /**
@@ -20284,6 +20830,14 @@ function endStroke(): void {
       ancetresGomme = plan.ancetres
       console.warn(`[encre] gomme : bande CONSERVÉE (${plan.refus}) — elle mordra ce qui passera dessous`)
     }
+    /**
+     * TRAIT DOUX (D1) : le vif CÈDE son mesh au posé s'il a construit exactement
+     * ce trait (`vifDouxEgalPose`) — `poserCouverture` le reprend pendant
+     * `enrolerTrait`, sans rien recalculer. Sinon (Ruler Snap au relâché,
+     * prédiction restée dans la dernière frame…), le posé se construit, comme
+     * tout trait monté.
+     */
+    if (vifDouxEgalPose(pts)) transfertDoux = { points: pts, maillage: maillageVif! }
     const rec = addStroke(
       pts,
       wx,
@@ -20306,6 +20860,8 @@ function endStroke(): void {
     // la gomme pixel exige le depth buffer, donc un render target par calque
     if (liveIsErase) stack.notifyEraseContent()
     enrolerTrait(rec)
+    // Consommé par `poserCouverture`, ou refusé par elle : il ne survit pas au relâché.
+    transfertDoux = null
     tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
     // GOMME MULTI-CALQUES (T16a) : les bandes SŒURS, une par autre calque de la
     // portée. `soeurs` est vide dès que la portée est le calque actif, et le pas
@@ -20361,6 +20917,9 @@ function endStroke(): void {
   // Les répliques du ruban s'éteignent avec lui : l'encre définitive vient
   // d'être posée, une réplique vive de plus serait un doublon d'une frame.
   cacherRepliquesVives()
+  // Le trait doux vif (D1) aussi — ou il vient d'être cédé au posé, et
+  // `maillageVif` est déjà à `null`.
+  desarmerVifDoux()
   liveIsErase = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
@@ -20530,6 +21089,8 @@ function vifDebut(o: {
     liveMesh.alpha = 1
     liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   }
+  // TRAIT DOUX (D1) : le même armement que le posé de la main (leçon n°66).
+  armerVifDoux()
   // Les drapeaux de geste partent tous à zéro, comme au posé : aucun ne doit
   // survivre au geste précédent (leçon n°49).
   cumulPression = 0
@@ -20953,6 +21514,17 @@ function retessVisible(): void {
     if (!s.mesh) continue
     const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
     if (drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
+    // TRAIT DOUX (D1) hors loupe : sa porte reconstruit la couverture au zoom
+    // courant (décimation, cellules, marge — tout dérive du pixel), sans ruban
+    // à tesseller pour rien (cf. `mountStroke`). Même budget, même dérive.
+    if (estDoux(s) && !s.loupe) {
+      s.mesh.removeFromParent()
+      detruireMeshGrain(s.mesh)
+      s.mesh = null
+      poserCouverture(s, null)
+      budget--
+      continue
+    }
     const geo = geoEcran(s)
     /**
      * ⚠️ T3 — UNE LOUPE PEUT DEVENIR VIDE ICI AUSSI, et son ancien mesh est
@@ -23016,7 +23588,10 @@ app.ticker.add(() => {
       // deux chemins de rendu détiennent la même grandeur, les deux doivent la
       // rafraîchir ici. Le ruban VIF n'est pas concerné — sa matrice est
       // réécrite à chaque frame par `uploadLive`.
-      if (s.mesh) {
+      // Un mesh DOUX (D1) n'a pas de grain, et ses éléments sont relatifs au
+      // premier point du trait : le rebasage ne le touche pas (`layoutStroke`
+      // le replace), et son shader n'a pas le groupe du grain.
+      if (s.mesh && !(s.mesh instanceof MaillageCouverture)) {
         const sh = meshShader(s.mesh)
         if (sh !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, ancreX(s), ancreY(s))
       }
@@ -23354,22 +23929,36 @@ app.ticker.add(() => {
      * à **45 points au lieu de 41**, empreinte différente. Avec ce `finally` :
      * 41 points, empreinte identique au bit. Le chemin sans jet ne paie rien.
      */
-    let geo: StrokeGeometry
-    try {
-      // `true` = tracé EN COURS : pas d'échantillon de plateau (A28) — seul le
-      // trait fini le reçoit, au relâché (cf. `buildProfile`).
-      geo = tessellateStroke(livePoints, liveBrush, true)
-    } finally {
-      livePoints.length -= nPred
-    }
-    if (geo.indexCount > 0) {
-      const target = liveIsErase ? liveEraseMesh : liveMesh
-      uploadLive(target, geo)
-      target.visible = true
-      // SYMÉTRIE (8.1) : les répliques réutilisent la géométrie qu'on vient
-      // d'uploader — une tessellation, N matrices. Sort sur une comparaison
-      // quand aucun guide n'émet.
-      majRepliquesVives(target)
+    /**
+     * LE TRAIT DOUX (D1) prend la place du ruban, sous le MÊME `finally` et
+     * pour la même raison (la propriété 1 de la prédiction ci-dessus : rien de
+     * prédit ne survit à la frame). Sans couverture, `vifDouxActif` est faux et
+     * le bloc du ruban est celui d'avant, au caractère près.
+     */
+    if (vifDouxActif) {
+      try {
+        majVifDoux()
+      } finally {
+        livePoints.length -= nPred
+      }
+    } else {
+      let geo: StrokeGeometry
+      try {
+        // `true` = tracé EN COURS : pas d'échantillon de plateau (A28) — seul le
+        // trait fini le reçoit, au relâché (cf. `buildProfile`).
+        geo = tessellateStroke(livePoints, liveBrush, true)
+      } finally {
+        livePoints.length -= nPred
+      }
+      if (geo.indexCount > 0) {
+        const target = liveIsErase ? liveEraseMesh : liveMesh
+        uploadLive(target, geo)
+        target.visible = true
+        // SYMÉTRIE (8.1) : les répliques réutilisent la géométrie qu'on vient
+        // d'uploader — une tessellation, N matrices. Sort sur une comparaison
+        // quand aucun guide n'émet.
+        majRepliquesVives(target)
+      }
     }
     /**
      * CE QUE LA PAUSE COÛTE, mesuré sur un trait LONG (c'est là que la question
@@ -23897,7 +24486,9 @@ const majLectureExport = panneauExport.majLecture
  * panneau COMPTE cette absence avant le clic plutôt que de la taire.
  */
 function rejeuMonter(s: StrokeRec): void {
-  if (s.thicknessLocked) return
+  // Le trait DOUX (D1) non plus : il ne vit pas dans un champ, et le rejeu ne
+  // rejoue que le champ — son absence est COMPTÉE par le panneau (`rejeu.ts`).
+  if (s.thicknessLocked || estDoux(s)) return
   const opts = tessOptionsFor(s)
   const geo = tessellateStroke(s.points, opts)
   if (geo.indexCount === 0) return
@@ -24123,6 +24714,9 @@ function viderDocument(): number[] {
   indexParNoeud.clear()
   tiles.clear()
   nextOrder = 0
+  // Les coupures du flux (D1) parlent des traits doux d'un document qui
+  // n'existe plus : laissées, elles fragmenteraient le suivant (leçon n°51).
+  refaireCoupesFlux([])
   // Le mémo de cadrage parle d'un document qui n'existe plus.
   fitMemo = null
   /**
@@ -25853,6 +26447,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
   let gommes = 0
   let alphaLock = 0
   let boutsCoupes = 0
+  let doux = 0
   for (const rec of stack.layers()) {
     if (!stack.visibleById(rec.id)) continue
     if (rec.clip === true) ecretes.push(`« ${rec.name} »`)
@@ -25878,8 +26473,9 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     pointsBruts += s.points.length / 3
     if (s.alphaLocked) alphaLock++
     if (s.brush.capStart === false || s.brush.capEnd === false) boutsCoupes++
+    if (s.brush.couverture !== undefined) doux++
   }
-  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, blendsPerdus, opacitesGroupe }
+  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, doux, blendsPerdus, opacitesGroupe }
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
@@ -28309,8 +28905,10 @@ app.ticker.add(
       pireA = Math.max(pireA, aRendu(s))
       if (ancreArete(s)) aretesActives++
       if (s.mesh !== null && mounted.indexOf(s) < 0) orphelins++
-      const g = s.mesh?.geometry
-      if (g === undefined) continue
+      // Un mesh DOUX (D1) n'a ni sommets ni triangles de ruban : il n'entre pas
+      // dans ces comptes (sa géométrie est un quad instancié par cellule).
+      if (s.mesh === null || s.mesh instanceof MaillageCouverture) continue
+      const g = s.mesh.geometry
       sommets += g.positions.length / 2
       triangles += g.indices.length / 3
     }
@@ -29279,6 +29877,77 @@ app.ticker.add(
     const l = centerlineFor(s.points, tessOptionsFor(s))
     return { x: Array.from(l.x), y: Array.from(l.y), r: Array.from(l.r) }
   },
+  /**
+   * TRAIT DOUX (moteur de brosses, D1) — la sonde de l'oracle DANS Pixi
+   * (`banc:couverture-pixi`). Elle RECONSTRUIT le mesh du trait maintenant, par
+   * sa porte (`poserCouverture`, donc au zoom courant), et rend les éléments f64
+   * EXACTS que le constructeur vient d'empaqueter — ceux-là mêmes que le GPU
+   * évalue —, la pose du mesh et le rendu : de quoi recalculer M(x) en f64 au
+   * centre de chaque pixel d'appareil et le composer sur le papier. Mutation
+   * assumée (le mesh est rebâti à l'identique de ce que `retessVisible` ferait),
+   * aucune écriture au document. `texel` : la première ligne de la texture de
+   * données RELUE AU GPU (angle mort f : un filtre par défaut y lirait du noir).
+   */
+  doux: (id: number) => {
+    const s = strokes[id]
+    if (!s || s.deleted || !estDoux(s)) return null
+    unmountStroke(s)
+    poserCouverture(s, null)
+    const m = s.mesh
+    if (!(m instanceof MaillageCouverture)) return null
+    if (mounted.indexOf(s) < 0) mounted.push(s)
+    const c = constructeurPose
+    const gl = (app.renderer as unknown as { gl: WebGL2RenderingContext }).gl
+    let texel: number[] | null = null
+    const src = (m as unknown as { donnees: import('pixi.js').TextureSource }).donnees
+    const glTex = (app.renderer as unknown as { texture: { getGlSource(s: unknown): { texture: WebGLTexture } } }).texture.getGlSource(src)
+    if (gl.getExtension('EXT_color_buffer_float') !== null) {
+      const fb = gl.createFramebuffer()
+      const avant = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glTex.texture, 0)
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+        const px = new Float32Array(4 * 8)
+        gl.readPixels(0, 0, 8, 1, gl.RGBA, gl.FLOAT, px)
+        texel = Array.from(px)
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, avant)
+      gl.deleteFramebuffer(fb)
+    }
+    return {
+      d: Array.from(c.elements.d.subarray(0, c.elements.n * 9)),
+      n: c.elements.n,
+      corde: c.elements.corde,
+      cellules: c.cellules.n,
+      taille: c.cellules.taille,
+      evaluations: c.evaluations,
+      durete: s.brush.couverture!.durete,
+      plafond: s.alpha,
+      accumulation: ACCUMULATION_V1,
+      origine: [s.originX, s.originY],
+      drawZoom: s.drawZoom,
+      pos: [m.position.x, m.position.y],
+      echelle: m.scale.x,
+      rotation: m.rotation,
+      resolution: app.renderer.resolution,
+      teinte: m.tint,
+      lot: { baseElements: m.lot!.baseElements, baseListes: m.lot!.baseListes, lignes: m.lot!.lignes },
+      premiersFlottants: Array.from(m.lot!.donnees.subarray(0, 32)),
+      texel,
+    }
+  },
+  /** Le trait doux VIF (D1) : armé, visible, et combien de transferts vif → posé depuis le chargement. */
+  vifDoux: () => ({
+    actif: vifDouxActif,
+    visible: maillageVif?.visible ?? false,
+    points: vifDouxN,
+    cellules: maillageVif?.lot?.nCellules ?? 0,
+    evaluations: maillageVif?.evaluations ?? 0,
+    averti: vifDouxAverti,
+    transferts: transfertsDoux,
+    couverturesRetirees,
+    epargnes: { ...douxEpargnes },
+  }),
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */

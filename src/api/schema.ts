@@ -258,11 +258,18 @@ export const S_CADRE: Schema = {
  * doit vivre à l'exécution. C'est la seule duplication assumée du fichier : une
  * brosse ajoutée au moteur et oubliée ici sera REFUSÉE par la façade, bruyamment
  * — jamais acceptée puis silencieusement remplacée.
+ *
+ * `aerographe` (moteur de brosses, D1, le premier trait DOUX) est accepté par la
+ * façade SANS le drapeau « Expérimental » : ce drapeau ne règle que la
+ * BIBLIOTHÈQUE de l'interface (`experimentalActif`, prefs.ts), et un appelant
+ * de l'API qui nomme l'Aérographe le demande explicitement. Le prix est le même
+ * qu'à la main (au-delà d'une quarantaine de grands traits doux à l'écran, la
+ * frame ralentit — D3′).
  */
 export const BROSSES = [
   'pen', 'paint', 'tech', 'highlight', 'crayon', 'crayonGras', 'fusain', 'bille',
   'plume', 'calligraphie', 'monoligne', 'traceur', 'marqueur', 'feutre',
-  'pinceauSouple', 'pinceauSec',
+  'pinceauSouple', 'pinceauSec', 'aerographe',
 ] as const
 
 /**

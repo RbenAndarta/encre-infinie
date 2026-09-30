@@ -72,6 +72,8 @@ const OUTILS = {
   pinceau: { via: 'brosse', kind: 'paint', titre: 'Pinceau (b)' },
   technique: { via: 'brosse', kind: 'tech', titre: 'Stylo technique (t)' },
   surligneur: { via: 'brosse', kind: 'highlight', titre: 'Surligneur (h)' },
+  // D1 du moteur de brosses : le premier trait DOUX.
+  aerographe: { via: 'brosse', kind: 'aerographe', titre: 'Aérographe' },
   gomme: { bouton: '#btn-gomme', kind: 'eraser' },
   selection: { bouton: '#btn-selection', kind: 'lasso' },
   lasso: { bouton: '#btn-selection', kind: 'lasso' },

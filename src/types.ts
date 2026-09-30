@@ -1,4 +1,5 @@
 import type { MeshSimple } from 'pixi.js'
+import type { MaillageCouverture } from './couverture/maillage'
 import type { BrushOptions } from './tessellate'
 
 /**
@@ -31,6 +32,9 @@ export type BrushKind =
   | 'feutre'
   | 'pinceauSouple'
   | 'pinceauSec'
+  // D1 du moteur de brosses : le premier trait DOUX (couverture analytique,
+  // `src/couverture/`), et la première brosse qui n'est pas un ruban.
+  | 'aerographe'
 
 /**
  * Les outils qui DÉSIGNENT au lieu de peindre — le vocabulaire d'outils vit ici,
@@ -142,7 +146,7 @@ export interface StrokeRec {
    */
   nd?: number
   /** Mesh monté, ou null si le trait est hors vue (dormant). */
-  mesh: MeshSimple | null
+  mesh: MeshSimple | MaillageCouverture | null
   /** Effacé (gomme/lasso) mais conservé pour l'undo illimité. */
   deleted: boolean
   /** Trait de GOMME PIXEL (vague 3B) : couleur (0,0,0,0) mais écrit sa

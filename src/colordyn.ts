@@ -122,6 +122,7 @@ const TOUTES: Record<CleCouleur, true> = {
   feutre: true,
   pinceauSouple: true,
   pinceauSec: true,
+  aerographe: true,
   eraser: true,
 }
 const CLES = Object.keys(TOUTES) as CleCouleur[]

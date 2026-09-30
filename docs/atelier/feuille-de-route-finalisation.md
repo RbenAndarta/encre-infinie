@@ -115,7 +115,11 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       analytique par cellules disjointes, oracle exact), lecteurs de fond H ; spike GPU D0′ du 30/09 : exact
       (0,004/255) mais 38 ms/écran à profondeur 6 sur l'Air M2 → **D devient un CUISEUR** (vif par frame, posé en
       TUILES DE CALQUE à composite ordonné sous masque binaire). Ordre : D1 → D2 → D3′ → H1 → H2 → D4 → D5 → D6
-- [ ] Bord doux / aérographe (M1) ; pression, vitesse, inclinaison → OPACITÉ et flow (M6) ; effilage d'opacité
+- [x] D1 — l'Aérographe, premier trait DOUX (commit « D1 ») : couverture analytique exacte (≤ 0,5/255 contre l'oracle dans
+      Pixi, jusqu'à ×10⁶), vif ≡ posé au pixel, dureté réglable, symétrie ; derrière la préférence « Expérimental » tant que
+      D3′ n'est pas là (remplissage de 50 grands doux : 21-25 ms au p95, rouge ASSUMÉ)
+- [ ] D2 (pression, vitesse, inclinaison → OPACITÉ et flow, M6 ; effilage d'opacité) → D3′ (tuiles de calque : absorbe le
+      sas, fait tomber le rouge du remplissage, porte A44 2e moitié) → H1/H2 (doigt, Wet Mix) → D4-D6
 - [ ] Grain à toute opacité (M3), grain « mobile » ; Shape (source, rotation, scatter, count, roundness)
 - [ ] Rendering : flow, glaze, bords humides, mode de fusion par trait ; Dual Brush
 - [ ] Doigt / estompe (M4) ; peinture humide (Wet Mix : dilution, charge, attaque, tirage, grade, flou) ; grain

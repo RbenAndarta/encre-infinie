@@ -77,6 +77,7 @@ const TOUTES: Record<CleDyn, true> = {
   feutre: true,
   pinceauSouple: true,
   pinceauSec: true,
+  aerographe: true,
   eraser: true,
 }
 const CLES = Object.keys(TOUTES) as CleDyn[]
@@ -165,6 +166,8 @@ const USINE: Record<CleDyn, number> = {
   feutre: 0.2,
   pinceauSouple: 0.3,
   pinceauSec: 0.35,
+  // L'aérographe ne réagit pas à la vitesse (D1) : la pression seule pilote sa taille.
+  aerographe: 0,
   eraser: 0,
 }
 

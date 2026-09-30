@@ -137,6 +137,16 @@ export interface Prefs {
   qsMaintienMs: number
   qsImmobilePx: number
   quickShape: 'actif' | 'inactif'
+  /**
+   * BROSSES EXPÉRIMENTALES (moteur de brosses, D1) — l'Aérographe, premier trait
+   * DOUX, n'apparaît dans la bibliothèque que si ce réglage est ACTIF (ou avec
+   * `?labo=1`) tant que ses tuiles de calque (D3′) ne sont pas là : au-delà
+   * d'une quarantaine de grands traits doux à l'écran, il ralentit. ÉTEINT
+   * d'usine — la règle de la vague : un réglage neuf ne change rien tant que
+   * personne ne l'a ouvert. Il ne CACHE jamais une donnée : un trait doux déjà
+   * posé s'affiche toujours.
+   */
+  experimental: 'actif' | 'inactif'
 }
 
 /**
@@ -180,6 +190,7 @@ const USINE: Required<Prefs> = {
   qsMaintienMs: 1000,
   qsImmobilePx: 3,
   quickShape: 'actif',
+  experimental: 'inactif',
 }
 
 /**
@@ -215,6 +226,7 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   qsMaintienMs: { type: 'nombre', min: 300, max: 3000, pas: 50 },
   qsImmobilePx: { type: 'nombre', min: 1, max: 12, pas: 1 },
   quickShape: { type: 'choix', valeurs: ['actif', 'inactif'] },
+  experimental: { type: 'choix', valeurs: ['actif', 'inactif'] },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -414,6 +426,9 @@ export function reglerPref<K extends keyof Prefs>(clef: K, v: Prefs[K]): void {
   // liste : un septième réglage de geste se compilera sans qu'on y pense, là où
   // une énumération l'aurait oublié (leçon n°79).
   if (clef.startsWith('geste')) compilerGestes()
+  // Les brosses expérimentales (D1) : la bibliothèque se refait à l'écriture,
+  // case du panneau ou « Valeurs d'usine » — un seul site, pas deux.
+  if (clef === 'experimental') for (const f of abonnesExperimental) f()
 }
 
 /**
@@ -451,6 +466,22 @@ export function barreSelection(): 'deux' | 'classique' {
 const abonnesBarre: Array<() => void> = []
 export function onBarreSelection(fn: () => void): void {
   abonnesBarre.push(fn)
+}
+
+/**
+ * LES BROSSES EXPÉRIMENTALES (D1) : le réglage, OU `?labo=1` dans l'adresse
+ * (bancs, démonstration — jamais écrit sur le disque). Lu à l'installation de
+ * la bibliothèque et à chaque changement du réglage (`onExperimental`), jamais
+ * par frame.
+ */
+const LABO = typeof location !== 'undefined' && new URLSearchParams(location.search).get('labo') === '1'
+export function experimentalActif(): boolean {
+  assurerCharge()
+  return LABO || valeurs.experimental === 'actif'
+}
+const abonnesExperimental: Array<() => void> = []
+export function onExperimental(fn: () => void): void {
+  abonnesExperimental.push(fn)
 }
 
 /**
@@ -916,11 +947,14 @@ export function installPrefs(infosDoc?: InfosDoc): void {
   const echelleEl = document.getElementById('pref-echelle') as HTMLInputElement | null
   const echelleVal = document.getElementById('pref-echelle-val')
   const annonceEl = document.getElementById('pref-annonce') as HTMLInputElement | null
+  const experimentalEl = document.getElementById('pref-experimental') as HTMLInputElement | null
   const majAcces = (): void => {
     document.documentElement.style.setProperty('--echelle-texte', String(valeurs.echelleTexte))
     if (echelleEl !== null) echelleEl.value = String(valeurs.echelleTexte)
     if (echelleVal !== null) echelleVal.textContent = `${Math.round(valeurs.echelleTexte * 100)} %`
     if (annonceEl !== null) annonceEl.checked = valeurs.annonceCouleur === 'actif'
+    // La case dit le RÉGLAGE ; `?labo=1` l'active en plus sans l'écrire.
+    if (experimentalEl !== null) experimentalEl.checked = valeurs.experimental === 'actif'
   }
   majAcces()
   echelleEl?.addEventListener('input', () => {
@@ -930,6 +964,11 @@ export function installPrefs(infosDoc?: InfosDoc): void {
   echelleEl?.addEventListener('change', enregistrerPrefs)
   annonceEl?.addEventListener('change', () => {
     reglerPref('annonceCouleur', annonceEl.checked ? 'actif' : 'inactif')
+    majAcces()
+    enregistrerPrefs()
+  })
+  experimentalEl?.addEventListener('change', () => {
+    reglerPref('experimental', experimentalEl.checked ? 'actif' : 'inactif')
     majAcces()
     enregistrerPrefs()
   })
@@ -1009,6 +1048,8 @@ export function installPrefs(infosDoc?: InfosDoc): void {
     // « Valeurs d'usine » appelle, et un contrôle qu'il oublierait garderait à
     // l'écran une valeur que le modèle n'a plus.
     majQs()
+    // La case des brosses expérimentales (D1), pour la même raison.
+    if (experimentalEl !== null) experimentalEl.checked = valeurs.experimental === 'actif'
   }
   refleter()
 

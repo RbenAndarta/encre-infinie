@@ -1606,12 +1606,33 @@ function construireSections(): void {
     const bRond = bouton(row, 'Rond', 'Extrémités et virages arrondis', () => t().setTip('round'))
     const bPlat = bouton(row, 'Rectangulaire', 'Extrémités coupées droit, façon marqueur', () => t().setTip('flat'))
     host.appendChild(row)
+    /**
+     * DURETÉ (moteur de brosses, D1) — le bord DOUX d'une brosse à couverture
+     * (l'Aérographe). Un ruban est net par nature : le curseur n'apparaît que
+     * pour une brosse qui sait l'honorer, et la note dit pourquoi l'embout est
+     * alors grisé (une couverture est ronde par construction).
+     */
+    const durete = curseur(host, 'Dureté', "Part du rayon peinte à pleine opacité : 0 % = tout le bord en dégradé, 100 % = bord net", (v) =>
+      t().setDurete(v),
+    )
+    const lignDurete = durete.input.parentElement!
+    const noteDoux = document.createElement('p')
+    noteDoux.className = 'studio-intro'
+    noteDoux.textContent = "Brosse à trait DOUX : son bord se règle par la dureté, et son embout est toujours rond."
+    host.appendChild(noteDoux)
     return () => {
       const f = t().facets()
       bRond.classList.toggle('actif', f.tip === 'round')
       bPlat.classList.toggle('actif', f.tip === 'flat')
       bRond.disabled = !f.tipActif
       bPlat.disabled = !f.tipActif
+      lignDurete.style.display = f.durete.actif ? '' : 'none'
+      noteDoux.style.display = f.durete.actif ? '' : 'none'
+      durete.input.min = String(f.durete.min)
+      durete.input.max = String(f.durete.max)
+      durete.input.step = String(f.durete.step)
+      durete.input.value = String(f.durete.value)
+      durete.valeur.textContent = `${Math.round(f.durete.value * 100)} %`
     }
   })
 

@@ -7,6 +7,7 @@ import type { BlendKind, LayerGroup, LayerRec } from './layers'
 // écriture pour les six surfaces (`etage.ts`), comme le fait déjà `reperes.ts`.
 // Une septième copie aurait divergé au premier durcissement (n°66).
 import { ndValide } from './etage'
+import { couvertureLisible } from './couverture/modele'
 // LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON RECOPIÉE (constat I4).
 // `src/metas.ts` est un module SANS MOTEUR — la constante et son type, rien
 // d'autre : ce module peut donc en dériver ses six sites sans rien devoir à
@@ -576,6 +577,16 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       noter(`trait #${i} : brosse absente ou invalide — trait ignoré`)
       continue
     }
+    // TRAIT DOUX (moteur de brosses, D1) : `couverture` illisible → le champ
+    // est RETIRÉ et NOMMÉ, le reste de la brosse passe entier (cf. ci-dessous) ;
+    // le trait se lit comme un ruban. `addStroke` refait le même contrôle pour
+    // les autres entrées (disque, façade) — un seul prédicat, `couvertureLisible`.
+    let brosse = br
+    if ('couverture' in br && br.couverture !== undefined && !couvertureLisible(br.couverture)) {
+      noter(`trait #${i} : couverture illisible (${JSON.stringify(br.couverture) ?? String(br.couverture)}) — champ retiré, trait lu comme un ruban`)
+      const { couverture: _retiree, ...reste } = br
+      brosse = reste
+    }
     strokes.push({
       id: strokes.length,
       order: nombre(r.order, strokes.length),
@@ -607,7 +618,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
        * Reda a vu le 2026-08-02, mais ressuscité par la porte de la relecture.
        * Valider cette structure = énumérer TOUS ses champs, embouts compris.
        */
-      brush: br as unknown as BrushOptions,
+      brush: brosse as unknown as BrushOptions,
       color: hexa(r.color, '#1c1c1e'),
       alpha: Math.min(1, Math.max(0, nombre(r.alpha, 1))),
       locked: booleen(r.locked),

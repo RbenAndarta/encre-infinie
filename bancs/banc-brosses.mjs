@@ -72,7 +72,11 @@ const ARBRE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 
 const SEMIS = '?seed=1'
 /** Les seize, dans l'ordre de la bibliothèque. Le TITRE est la clef de clic —
- * exact et non par préfixe : « Stylo » désignerait aussi « Stylo bille ». */
+ * exact et non par préfixe : « Stylo » désignerait aussi « Stylo bille ».
+ * La dix-septième, l'Aérographe (moteur de brosses, D1), n'est PAS dans la
+ * grille sans Préférences → Expérimental (ou `?labo=1`) : ce banc joue la page
+ * d'usine, donc seize tuiles — son cas « avec le drapeau » est au
+ * `banc:couverture-geste`. Ses réglages d'usine, eux, existent toujours (`USINES`). */
 const BROSSES = [
   ['pen', 'Stylo (p)'],
   ['paint', 'Pinceau (b)'],
@@ -109,7 +113,9 @@ const BROSSES = [
  * Une référence doit donc être EXTÉRIEURE au produit, sinon elle est
  * tautologique. Elle est gelée ici, avec sa source :
  *
- *     src/tools.ts `BRUSHES` + `defaultsFor`, commit 1f19740, blob 5caa9b9.
+ *     src/tools.ts `BRUSHES` + `defaultsFor`, commit 1f19740, blob 5caa9b9 ;
+ *     `aerographe` ajouté par la tranche D1 du moteur de brosses (VOULU : une
+ *     brosse neuve, aucune valeur des seize ne bouge).
  *
  * ⚠️ ELLE SE RE-GÈLE VOLONTAIREMENT QUAND UNE USINE CHANGE — jamais pour
  * verdir. Si ce cas rougit, la question est « ai-je voulu changer cette valeur
@@ -137,7 +143,10 @@ const USINES = {
   feutre:        { size: 9,    opacity: 1,    pressure: true,  streamline: 0.35, taperStart: 0.3, taperEnd: 1,   taperTip: 0.2,  tip: 'round', grain: 0.1 },
   pinceauSouple: { size: 14,   opacity: 1,    pressure: true,  streamline: 0.4,  taperStart: 0.8, taperEnd: 2.2, taperTip: 0,    tip: 'round', grain: 0.1 },
   pinceauSec:    { size: 16,   opacity: 1,    pressure: true,  streamline: 0.25, taperStart: 0.4, taperEnd: 1,   taperTip: 0.15, tip: 'flat',  grain: 0.85 },
+  aerographe:    { size: 48,   opacity: 1,    pressure: true,  streamline: 0.3,  taperStart: 0,   taperEnd: 0,   taperTip: 0,    tip: 'round', grain: 0 },
 }
+/** Toutes les brosses qui ont un réglage — les seize de la grille et l'Aérographe. */
+const NU = Object.keys(USINES).length
 /** Les neuf champs comparés, dans l'ordre où le cas les imprime. */
 const CHAMPS_USINE = ['size', 'opacity', 'pressure', 'streamline', 'taperStart', 'taperEnd', 'taperTip', 'tip', 'grain']
 
@@ -262,11 +271,11 @@ await jouer('brosses', async (j) => {
       return out
     }, CHAMPS_USINE)
     const empreintes = new Set(Object.values(defauts).map((v) => JSON.stringify(v)))
-    const manquantes = BROSSES.filter(([k]) => defauts[k] === undefined).map(([k]) => k)
+    const manquantes = Object.keys(USINES).filter((k) => defauts[k] === undefined)
     /** Écarts à la table gelée, champ par champ — tolérance sur les nombres,
      * égalité stricte sur les chaînes et les booléens. */
     const ecarts = []
-    for (const [k] of BROSSES) {
+    for (const k of Object.keys(USINES)) {
       const attendu = USINES[k]
       const lu = defauts[k]
       if (attendu === undefined || lu === undefined) continue
@@ -278,14 +287,14 @@ await jouer('brosses', async (j) => {
       }
     }
     j.cas(
-      'chaque brosse a SES valeurs d’usine — les 16 × 9 réglages sont ceux de la table gelée, et les 16 empreintes sont distinctes',
-      'les 16 brosses ont un réglage, chacun de leurs 9 champs vaut la référence gelée (src/tools.ts @1f19740), et les 16 empreintes diffèrent',
+      `chaque brosse a SES valeurs d’usine — les ${NU} × 9 réglages sont ceux de la table gelée, et les ${NU} empreintes sont distinctes`,
+      `les ${NU} brosses ont un réglage, chacun de leurs 9 champs vaut la référence gelée (src/tools.ts @1f19740 + D1), et les ${NU} empreintes diffèrent`,
       manquantes.length > 0
         ? `brosses sans réglage : ${manquantes.join(', ')}`
         : `${Object.keys(defauts).length} brosses · ${empreintes.size} empreintes distinctes · ` +
-          `${16 * CHAMPS_USINE.length - ecarts.length}/${16 * CHAMPS_USINE.length} champs conformes` +
+          `${NU * CHAMPS_USINE.length - ecarts.length}/${NU * CHAMPS_USINE.length} champs conformes` +
           (ecarts.length > 0 ? ` — ÉCARTS : ${ecarts.join(' · ')}` : ''),
-      manquantes.length === 0 && Object.keys(defauts).length === 16 && empreintes.size === 16 && ecarts.length === 0,
+      manquantes.length === 0 && Object.keys(defauts).length === NU && empreintes.size === NU && ecarts.length === 0,
     )
 
     /**

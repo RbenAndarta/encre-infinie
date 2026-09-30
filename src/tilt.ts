@@ -109,6 +109,7 @@ const TOUTES: Record<CleTilt, true> = {
   feutre: true,
   pinceauSouple: true,
   pinceauSec: true,
+  aerographe: true,
   eraser: true,
 }
 const CLES = Object.keys(TOUTES) as CleTilt[]
@@ -168,6 +169,7 @@ const USINE: Record<CleTilt, Reglage> = {
   feutre: { amount: 0.3, seuil: SEUIL_USINE },
   pinceauSouple: { amount: 0.6, seuil: SEUIL_USINE },
   pinceauSec: { amount: 0.5, seuil: SEUIL_USINE },
+  aerographe: { amount: 0, seuil: SEUIL_USINE },
   eraser: { amount: 0, seuil: SEUIL_USINE },
 }
 

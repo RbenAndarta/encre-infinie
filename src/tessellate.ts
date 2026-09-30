@@ -270,6 +270,29 @@ export interface BrushOptions {
    * BRANCHES neuves, aucune ligne existante n'est réécrite (leçon n°76).
    */
   ferme?: boolean
+  /**
+   * ═══ LE TRAIT DOUX (moteur de brosses, tranche D1 — voie D) ═══
+   *
+   * Présent : ce trait ne se rend PAS en ruban. Sa ligne centrale (les mêmes
+   * `buildProfile` et `smoothCenterline` que le ruban, via `ligneCentraleDans`)
+   * devient une couverture analytique évaluée au pixel (`src/couverture/`) :
+   * bord doux réglé par `durete` (fraction du rayon à pleine couverture, 0 =
+   * tout en dégradé, 1 = bord net), croisements sans perle ni strie.
+   *
+   * Il vit dans `BrushOptions` pour la raison exacte de `grain` : c'est une
+   * propriété de la brosse qui a servi, donc du TRAIT — posé par `brushParams`
+   * (l'Aérographe), étalé par `makeBrush`, rangé tel quel par `addStroke`,
+   * persisté avec la brosse (IndexedDB et `.encre` la passent entière), hérité
+   * par les morceaux d'une découpe (`bakedBrush` étale). Absent = le trait
+   * d'aujourd'hui, au bit : ce module ne le lit NULLE PART (la couverture n'est
+   * pas une géométrie de ruban), c'est `main.ts` qui route.
+   *
+   * Un OBJET et non un booléen + un nombre : c'est l'amorce de l'instantané de
+   * rendu (`RenduTrait`, spec § 3.3) — les réglages riches des tranches
+   * suivantes (pression → opacité, grain en alpha…) s'y ajouteront en champs
+   * optionnels, absents = valeur de D1.
+   */
+  couverture?: { durete: number }
 }
 
 /**
@@ -2206,6 +2229,55 @@ export function centerlineFor(
     r[i] = subR[i]!
   }
   return { x, y, r }
+}
+
+/** Ligne centrale lissée, en VUE sur les tampons du module (cf. `ligneCentraleDans`). */
+export interface LigneCentraleVue {
+  n: number
+  x: Float32Array
+  y: Float32Array
+  r: Float32Array
+}
+
+/**
+ * LA LIGNE CENTRALE D'UN TRAIT DOUX (moteur de brosses, D1) — les deux
+ * premières passes de `tessellateStroke`, arrêtées avant les triangles, SANS
+ * COPIE : `sortie.x/y/r` sont des vues sur les tampons du module, valables
+ * jusqu'à la prochaine tessellation. C'est ce qui permet au trait vif de la
+ * relire à chaque frame sans rien allouer (le chemin pointeur→pixel), là où
+ * `centerlineFor` copie pour l'export.
+ *
+ * `vif` a le sens exact de `tessellateStroke` : tracé EN COURS, pas
+ * d'échantillon de plateau (A28).
+ *
+ * ⚠️ TROISIÈME EXEMPLAIRE DES TROIS EXPRESSIONS DE MISE EN PLACE (le
+ * `buildProfile`, l'écrêtage de `detail`, le `smoothCenterline(n, min(20,
+ * √detail), exactCenterline, fermé)`) — cf. `centerlineFor`, qui en est le
+ * deuxième. Même règle : les modifier dans `tessellateStroke` sans les modifier
+ * ici désynchronise le trait doux du ruban EN SILENCE. `banc:couverture` le
+ * garde : la ligne rendue ici est comparée au bit à celle de `centerlineFor`.
+ * Signalé plutôt qu'extrait, pour la raison de `centerlineFor` : le corps de
+ * `tessellateStroke` est sur le chemin pointeur→pixel et ne bouge pas d'un
+ * octet dans les tranches D (spec § 3.6).
+ */
+export function ligneCentraleDans(
+  rawPoints: number[][] | Float32Array,
+  opts: BrushOptions,
+  vif: boolean,
+  sortie: LigneCentraleVue,
+): LigneCentraleVue {
+  const n = buildProfile(rawPoints, opts, true, !vif)
+  if (n === 0) {
+    sortie.n = 0
+    return sortie
+  }
+  const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
+  sortie.n = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true,
+    opts.ferme === true && contourFerme(rawPoints))
+  sortie.x = subX
+  sortie.y = subY
+  sortie.r = subR
+  return sortie
 }
 
 
