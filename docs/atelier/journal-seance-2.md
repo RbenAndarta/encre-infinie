@@ -34,3 +34,24 @@
     (`isWebGLSupported` fait `loseContext()` sur le sien) — l'écouteur ne doit viser que le canvas de l'app.
 - Outils (scratchpad de la session, hors dépôt) : `repro-a30.mjs` (compteurs WebGL, pertes, RSS du GPU,
   `ENVOI=1` rejoue la passe peintre), `micro-iosurface.mjs`.
+
+## Point 1 — 30/09, 00:00 → 02:10 : Reda donne le lead (mandat autonome), la carte complète, trois tranches livrées
+
+- **Mandat** (Reda, 00:15 → 01:10) : « déroule tout sans moi, jusqu'à plus de bug », « prends le lead, finalise-moi cette
+  application », « la puissance de Procreate avec du vectoriel en zoom infini », « ajoute tout, sauf l'Animation et la
+  3D » ; peinture réaliste à vitesse de main ; UI/UX au plus près de Procreate ; pot de peinture (geste Procreate), outil
+  dégradé, brosses à importer et créer, bord doux et opacité à la pression. Écrit dans `mandat-autonome.md` ; `/goal`
+  lancé sur la « Définition de la V1 » (7 critères) de `feuille-de-route-finalisation.md`.
+- **Outillage** : push GitHub à chaque commit (hook post-commit, journal `.git/push-auto.log` — la sauvegarde s'était
+  arrêtée le 02/08, 306 commits) ; compaction à 400 000 tokens + hook de reprise après compaction ; worktrees d'agents
+  tirés de HEAD (`worktree.baseRef: head`) ; effort xhigh ; le pilote de l'atelier dessine à la CINÉMATIQUE D'UNE MAIN
+  (profil en cloche, ralenti dans les courbes, stylet 240 Hz, 900-2 200 px/s).
+- **La carte** : comparatif Procreate refait au code (5 zones), relevé EXHAUSTIF des 113 pages du manuel (~870 fonctions :
+  technique, usage, effet des réglages, visuel), 4 études UI/UX page par page (captures Procreate contre Encre), 71 écarts
+  hors plan (`ecarts-v1.md`), specs du moteur de brosses (voie D : couverture analytique par cellules disjointes ; voie H :
+  lecteurs de fond ; arbitrage : spike GPU D0′ d'abord, pas de fenêtre d'ordre dans les shaders) et du pot de peinture +
+  outil dégradé (frontière sous l'encre, objet « aplat » à peinture unie ou dégradée).
+- **Livré, gardé, poussé** : A30 (32b94b2, la cause et la cure), interface P0 (5952c4c), A34 (00e1ac6).
+- **En cours à 02:10** : A28 (3e jet option b, filet de gomme demandé par la garde : un tap fini ne doit pas être avalé en
+  entier par la gomme ; « Simplifier » ne doit plus l'effacer), A31 (cuisson des tuiles en une passe), D0′ (spike GPU du
+  trait doux), bout gomme de la Wacom (P0).

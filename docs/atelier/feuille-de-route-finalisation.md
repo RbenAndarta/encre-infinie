@@ -55,7 +55,10 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       perce TOUS les calques du dessous ; erreur après restauration (« useProgram: program not valid »)
 - [ ] A36 + P1 + P4 bis — vol entre repères à la Google Earth, précuisson de la destination, image basse
       résolution au retour (jamais de trous)
-- [ ] A34 — flou / Bloom / flou de mouvement réglés en zoom profond (rayon écran, stocké en monde)
+- [x] A34 — flou / Lueur / flou de mouvement réglés en zoom profond (00e1ac6 : rayon écran, stocké en monde)
+- [ ] A34b — bruit (échelle), trame (taille), glitch (bloc, zoom) : même classe, planchers en unités monde dans leurs
+      passes ; + zone morte avant le premier cran d'une valeur rouverte ; `fxSignature` en flottants exacts (fusion
+      refusée) ; foyerX/foyerY bornés à ±360 à la relecture ; angle du flou de mouvement sous rotation
 - [ ] A9 — accrochage (magnétisme) d'une sélection en zoom profond : index RACINE au lieu du nœud (`main.ts:14412`)
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
 - [ ] Grain : il peint la couleur du PAPIER à alpha plein (`grain.ts:461`) — sur une encre posée, il montre le
