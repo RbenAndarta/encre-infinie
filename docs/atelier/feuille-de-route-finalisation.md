@@ -189,7 +189,7 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [x] Lot P0 d'interface, suite (commit « Lot P0 d'interface ») : A27 focus du texte, A26 consigne, Entrée/Espace dans les
       menus + anneau de focus, pincement au-dessus d'un panneau, ⏎ valide et quitte / Échap renonce (banc:ui-p0b 26 KO → 0)
 - [x] U11 — la barre de sélection ne vole plus le geste (commit « U11 » : anti-vol, repli en pastille à place calculée ; banc:u11 25 KO → 0)
-- [ ] **Indicateur de zoom et de rotation** (aucun hors debug, sur un canvas qui descend à ×10¹²) ; toast
+- [x] **Indicateur de zoom et de rotation** (commit « P6 barre du haut » : HUD de vue bridé, zoom composé en exposant ; aucun hors debug, sur un canvas qui descend à ×10¹²) ; toast
       d'annulation / rétablissement
 - [ ] **Bibliothèque de brosses** en deux colonnes (familles nommées | cartes nom + trait rendu), réglages rapides
       rendus à la barre latérale (repères de mémoire sur la piste, aperçu de pointe), gomme sans piège
@@ -199,7 +199,7 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       au tap sur le calque actif, fusion/opacité dépliées dans la liste, gestes de liste (balayer, pincer, lot)
 - [ ] **Couleurs** : panneau ~360 px, disque Ø ~296 à anneau épais, onglets en pied (icône + libellé), historique et
       palette en grilles jointives, Palettes en cartes, Valeur en cartes HSB/RVB/hexa ; **pipette** en anneau évidé
-- [ ] **Barre du haut** : 10 boutons dans l'ordre de Procreate (Galerie · Actions · Ajustements · Sélection ·
+- [x] **Barre du haut** (commit « P6 barre du haut », banc:ui-barre 25 KO → 0) : 10 boutons dans l'ordre de Procreate (Galerie · Actions · Ajustements · Sélection ·
       Transformation | Brosse · Doigt · Gomme · Calques · Couleur), le reste (repères, guides, texte, ciseaux,
       cutter) rangé à sa place ; carré de la barre latérale = pipette (comme Procreate)
 - [ ] **Actions** : 6 onglets à icônes (Ajouter, Canvas, Partager, Vidéo, Préférences, Aide), pages en RANGÉES
