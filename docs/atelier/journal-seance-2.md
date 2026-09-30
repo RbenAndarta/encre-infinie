@@ -106,3 +106,37 @@
   temps, réservé aux nouveaux traits), B13+B16 (transformations en zoom profond, blocage du toast « à cheval »
   corrigé), lot P0 d'interface (focus du texte, Entrée dans les menus, pincement au-dessus d'un panneau). Le Mac est
   très chargé (6 à 10) : quatre implémenteurs au plus en même temps.
+
+## Point 4 — 30/09, 07:25 → 17:15 : le zoom profond ne plante plus, l'Aérographe, et la barre de sélection rend le geste
+
+- **Livré, gardé, poussé** (chaque tranche : garde bloquante jusqu'à RAS, banc rouge sur la base → vert patché) :
+  - B13 + B16 (b923503) — les TRANSFORMATIONS en zoom profond : cadre, poignées, rotation, échelle, bulle d'angle,
+    « Recentrer » et découpe au lasso à ×10¹², ×10²⁰ et depuis un nœud ancêtre ; le toast « à cheval » ne bloque plus ;
+  - spec du calque-image (8c4cf6e) — une image est un OBJET du document (genre « image », union partagée avec l'aplat
+    du pot de peinture), dix tranches T0-T9 ;
+  - lot P0 d'interface (6833c5b) — le texte tapé va à la boîte (A27), Entrée et Espace ouvrent les menus avec un anneau
+    de focus visible, un pincement au-dessus d'un panneau ne zoome plus la page ;
+  - A52 + A42 (7c6631d) — un lasso ne fait plus PLANTER la page au zoom (frontière pointillée rognée à la vue) et
+    sélectionne à ×10²⁰ ; une GARDE DU TRACÉ commune naît (`src/trace.ts` : point traçable, rognage de segment et de
+    polygone) ;
+  - D1 (942e41a) — l'AÉROGRAPHE, premier trait DOUX : bord doux à dureté réglable, couverture analytique exacte
+    (≤ 0,5/255 contre l'oracle), trait vif identique au trait posé au pixel ; derrière la préférence « Expérimental »
+    tant que les tuiles de calque (D3′) ne sont pas là — 50 grands traits doux coûtent 21-25 ms au remplissage, rouge
+    ASSUMÉ et nommé ;
+  - U11 (3722387) — la barre de sélection ne vole plus le geste : une paume posée sur « Annuler » pendant un trait ne
+    l'annule plus ; la barre se replie en pastille « S ▴ » quand elle couvrirait la sélection ;
+  - A53 (a) (f14b041) — TOUS les overlays d'outil bornés de ×1 à ×10³⁰⁸ : le masque d'effet peint ne fait plus exploser
+    la mémoire (+818 Mo avant), une grille de guides ne FIGE plus la page au-delà de ×10¹⁶ (A54), le cadre et le texte
+    n'envoient plus 10³⁰⁸ px ni de NaN au rendu ; A53 (b) (3d3fd37) — le TEXTE vit dans les unités du nœud de la
+    caméra : à ×10²⁰ la boîte naît sous la pointe et pose ses lettres là où elle les montrait.
+- **Hors code** : l'écran blanc vu par Reda sur 5173 était le serveur de dev qui rechargeait son onglet à chaque
+  édition d'un agent dans `.claude/worktrees/` — corrigé (650e4d5, le serveur ne surveille plus que le projet).
+- **Constats nouveaux** : A52, A53, A54 (trois plantages de la même classe — un overlay tracé en pixels d'écran non
+  bornés — tous fermés), A46 (lame et tap d'un point), A49 (trait à loupe pendant une poignée), A50 (recuisson au-delà
+  de 32 étages).
+- **Refusé en route** : A38a SEUL (départ sans corde) — ses débuts de trait étaient plus laids à ×6 ; exigé la
+  géométrie v2 COMPLÈTE (lissage par le temps + rampe de départ bornée + raccords), en cours.
+- **En cours à 17:15** : A38 géométrie v2 (reprise des défauts de garde : éclats, rampe à 240 Hz, Ruler Snap), A36 vol
+  entre repères (sous-couche : multiplier qui noircissait et calques translucides doublés, corrigés en cours), barre du
+  haut et HUD de vue (écriture DOM bornée, libellé des lots), spec de l'outil Dégradé. Trois à quatre agents au plus :
+  la limite est la mémoire de l'Air (swap 2 Go sur 3), pas l'usage.
