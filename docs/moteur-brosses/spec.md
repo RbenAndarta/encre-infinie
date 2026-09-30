@@ -650,3 +650,70 @@ deux « looks » de bord visibles côte à côte (AA analytique de D contre MSAA
 - Q5 amendée : H non destructive par défaut, commande « figer » = repli C ; H1 → H2 donne l'A/B naturel pour Reda.
 - Ce qui renverserait : passe vive > 4 ms sur l'Air M2 ; mise au point refusée par Reda ; bake > 5 s sur le modèle de
   l'atelier (alors fenêtre uniforme sur les chunks d'affichage, gatée comme plomberie).
+
+### 6 ter. DÉCISION APRÈS LE SPIKE D0′ (30/09, 03:10) — D devient un CUISEUR
+
+**Le spike D0′** (worktree du 30/09, branche `spike-d0-couverture` : `src/couverture/modele.ts`, `oracle.ts`, `shader.ts`,
+`bancs/spike-couverture/`, `bancs/banc-spike-couverture.mjs`) :
+- *Exactitude VERTE* : 0,004/255 au pire hors bande ; les contre-preuves rougissent (shader faussé de 3 % → 6,36/255,
+  filtres par défaut → texel nul, sans décimation → K p95 54).
+- *Temps ROUGE* : **38,3 ms au p95** à ×1 (2 000 traits doux, profondeur moyenne 5,95, 2 880 × 1 800, Air M2), soit
+  395 M évaluations à 0,09 ns. Le poste dominant est la LECTURE DE TEXTURE (~44 ms en p50) : c'est une propriété du
+  GPU sous ANGLE-Metal, pas un défaut du shader.
+- *Plongée au point dense* : ×100 → 386-480 ms. K p95 : 10 à ×1 (OK), 60 à ×100 (KO).
+- *Deux instruments mentent* : `gl.finish()` ne bloque pas, et `EXT_disjoint_timer_query_webgl2` rend ×26-54. La
+  mesure se fait par relecture d'un pixel.
+- *Un défaut de la règle des passages (§ 3.2)* : encoche sombre à bord net au creux des virages serrés (ΔM ≤ 0,185).
+
+**Contre-avis de l'agent d'arbitrage, retenu.** Le shader de D est exact, mais il coûte 36 ms par écran à profondeur 6.
+C'est un coût de CUISSON, pas de frame : le critère « p95 < 8 ms » gardait le contrat du ruban (tout recomposé à
+chaque frame), que seul un fragment trivial supporte.
+
+**Décision :**
+- Le trait VIF se rend par D à chaque frame : UBO (16 Ko = 512 éléments, lectures ×3 plus rapides), basse résolution
+  quand il est très doux (il est seul, donc sans problème d'ordre), plafond de 30 M évaluations par frame.
+- Les traits doux POSÉS se cuisent par D dans des **TUILES DE CALQUE** :
+  - la tuile contient le COMPOSITE du calque jusqu'à `k_max` (le dernier trait doux qui la touche), rubans compris,
+    sous le masque BINAIRE des cellules des traits doux ;
+  - cuisson ordonnée depuis le document (`sortIdsByOrder`, vrai tessellateur au `detail` de la tuile, `ChunkField`
+    temporaire, RT MSAA×4 partagé), sans profondeur dans la tuile (ordre par tri, gommes en dst-out) ;
+  - append INCRÉMENTAL au relâché, recuisson au palier ×2 et à l'invalidation ;
+  - résolution de cuisson ADAPTATIVE, réglée sur la rampe de bord la plus étroite ;
+  - LRU adaptatif en pool commun avec le champ lointain ;
+  - affichage : un quad sans blend, `discard` hors masque, `depthTest` + `depthMask` à `depthFor(k_max)`,
+    `zIndex = STREAM_Z + k_max − 0,25`. Le masque binaire ne fait pas de halo, donc **la coupure de chunk du 6 bis est
+    supprimée**.
+- Le mesh D individuel (D1) reste le SAS entre le relâché et l'absorption dans les tuiles, borné en évaluations et
+  sans fondu (leçons n°13, 47). Un trait doux sélectionné sort de ses tuiles et vit en mesh teinté (`moveStrokes`).
+- **R écarté** : même tuilage, mais un modèle plus pauvre (union des capsules seulement, pas de Light Glaze, pas de
+  tampons, crans A37) et deux « looks ».
+- **L absorbé** : la résolution libre d'une tuile EST la cadence réduite, sans casser l'ordre du flux.
+- Le plancher de 8 ms s'applique au chemin PAR FRAME : chunks ruban, sprites de tuiles, vif, sas. La cuisson a ses
+  propres critères : débit par tuile, convergence prouvée (leçon n°33), identité à palier exact.
+
+**Prix nommé** : sous le masque, les RUBANS sont raster entre deux paliers. Ils sont sous-échantillonnés, jamais
+agrandis, ce qui peut laisser une couture très légère aux bords de cellules. Pendant la mise au point après un palier
+(100-250 ms), l'intérieur du masque est flou et l'extérieur net. Cette couture se mesure colonne par colonne à trois
+zooms, et c'est un GATE RESSENTI de Reda. Réserve si Reda la voit : recuisson au zoom exact au repos, limitée aux tuiles
+qui contiennent un ruban sous masque.
+
+**Nouvel ordre : D1 → D2 → D3′ (tuiles de calque) → H1 → H2 → D4 → D5 → D6.** La tuile humide de H EST la tuile de
+calque de D3′, avec les lecteurs comme coupures d'intervalle à la cuisson.
+
+**Amendements à D1** :
+- l'encoche des virages se corrige EN D1 avec l'oracle : aucune décision discrète sur Δu, un poids continu de « même
+  passage » ; invariant de banc |∇M| ≤ le gradient du profil ; contre-preuve = le zigzag ×8 ;
+- le vif passe par UBO (à mesurer) et en basse résolution quand il est très doux ;
+- un critère « oracle ≤ 2/255 DANS Pixi » ;
+- le vif plein écran ≤ 6 ms GPU.
+
+**Critères de D3′** (banc rouge par construction sur D1), sur la scène du spike :
+- p95 par frame < 8 ms au repos ET au pan ;
+- écran net après un palier en < 250 ms à ×1, et < 1 s au point dense à ×100 ;
+- bascule mesh → tuile ≤ 1/255 de moyenne, sans trou ni flash ;
+- annuler → blanc → rétablir identique au pixel (leçon n°41) ;
+- 24 paires d'`order` consécutifs mêlant doux, marqueur translucide et opaque, toutes justes (leçon n°42) ;
+- couture ruban sous masque mesurée à ×1, ×1,4 et ×6.
+
+**Critère d'arrêt de T** : Reda refuse la mise au point ou la couture. On passe alors à la recuisson au zoom exact au
+repos ; si elle ne suffit pas, on baisse la QUALITÉ (K, paliers), jamais le modèle.

@@ -89,8 +89,10 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 > par sommet (u, v, alpha), (B) tampons instanciés procéduraux, (C) patchs raster pour le doigt / la peinture
 > humide. Spec + arbitrage AVANT tout code ; aucun document existant ne doit changer d'aspect sans accord de Reda.
 
-- [ ] Spec et arbitrage d'architecture (compatibilité zoom profond, chunks, tuiles, gomme, export PDF/SVG,
-      mémoire sur le MacBook Air 8 Go)
+- [x] Spec et arbitrage d'architecture (`docs/moteur-brosses/spec.md` § 6, 6 bis, 6 ter) : voie D (couverture
+      analytique par cellules disjointes, oracle exact), lecteurs de fond H ; spike GPU D0′ du 30/09 : exact
+      (0,004/255) mais 38 ms/écran à profondeur 6 sur l'Air M2 → **D devient un CUISEUR** (vif par frame, posé en
+      TUILES DE CALQUE à composite ordonné sous masque binaire). Ordre : D1 → D2 → D3′ → H1 → H2 → D4 → D5 → D6
 - [ ] Bord doux / aérographe (M1) ; pression, vitesse, inclinaison → OPACITÉ et flow (M6) ; effilage d'opacité
 - [ ] Grain à toute opacité (M3), grain « mobile » ; Shape (source, rotation, scatter, count, roundness)
 - [ ] Rendering : flow, glaze, bords humides, mode de fusion par trait ; Dual Brush
