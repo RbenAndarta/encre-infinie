@@ -74,8 +74,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       refusée) ; foyerX/foyerY bornés à ±360 à la relecture ; angle du flou de mouvement sous rotation
 - [x] A9 — accrochage (magnétisme) d'une sélection en zoom profond (2e947cd : lignes, seuil et guides dans les unités du
       nœud de la sélection ; banc:snap-profond HEAD 15 KO → 0)
-- [ ] B13 — cadre, poignées, bulle d'angle d'une sélection INVISIBLES en profondeur (projetés depuis la racine) + B16
-      `layoutStrokeXform` — « transformations en zoom profond » du mandat
+- [x] B13 + B16 — transformations en zoom profond (commit « B13 + B16 » : cadre, poignées, rotation, échelle, découpe,
+      Recentrer jusqu'à ×10²⁰ ; banc:transform-profond 47 KO → 0)
+- [ ] **A52 (BLOQUANT)** — lasso relâché à ×10¹² puis zoom à ×10¹⁸ : la page PLANTE (tranche en cours, avec A42)
 - [ ] A42 — lasso à main levée INERTE à ×10²⁰ (chemin en unités de racine) ; A43 — saut de zoom direct hors bande (avec A36)
 - [ ] A40 — une bande de gomme du calque du dessus MIGRE avec la fusion et mord l'encre du dessous (leçon n°53)
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
