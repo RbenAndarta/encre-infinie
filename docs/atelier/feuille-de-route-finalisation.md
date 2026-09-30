@@ -66,8 +66,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       de 32 étages
 - [x] Suites A32 (R1-R4 : unorm16, rang dense, calques masqués) — dans 9a5fefa ; A45 (legacy : gomme pixel inerte de près mais appliquée par les tuiles) reste ouvert
 - [ ] Erreur après restauration du contexte (« useProgram: program not valid » + `TypeError … 'location'`)
-- [ ] A36 + P1 + P4 bis — vol entre repères à la Google Earth, précuisson de la destination, image basse
-      résolution au retour (jamais de trous)
+- [x] A36 + P1 + P4 bis — vol entre repères à la Google Earth (8d1729e : trous 81,5 % → 3,2 %, précuisson, jamais de
+      tuile sous un chunk) ; cadence (phase T) à mesurer en Chrome fenêtré sur l'Air
+- [ ] A59 — zone froide en fin de plongée (précuire la vue de bascule) ; A55 — vues lentes de la signature ; A56
 - [x] A34 — flou / Lueur / flou de mouvement réglés en zoom profond (00e1ac6 : rayon écran, stocké en monde)
 - [ ] A34b — bruit (échelle), trame (taille), glitch (bloc, zoom) : même classe, planchers en unités monde dans leurs
       passes ; + zone morte avant le premier cran d'une valeur rouverte ; `fxSignature` en flottants exacts (fusion
