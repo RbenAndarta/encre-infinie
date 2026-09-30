@@ -76,8 +76,11 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       nœud de la sélection ; banc:snap-profond HEAD 15 KO → 0)
 - [x] B13 + B16 — transformations en zoom profond (commit « B13 + B16 » : cadre, poignées, rotation, échelle, découpe,
       Recentrer jusqu'à ×10²⁰ ; banc:transform-profond 47 KO → 0)
-- [ ] **A52 (BLOQUANT)** — lasso relâché à ×10¹² puis zoom à ×10¹⁸ : la page PLANTE (tranche en cours, avec A42)
-- [ ] A42 — lasso à main levée INERTE à ×10²⁰ (chemin en unités de racine) ; A43 — saut de zoom direct hors bande (avec A36)
+- [x] A52 + A42 — plus de plantage au zoom après un lasso, lasso actif à ×10²⁰ (commit « A52 + A42 » : garde du tracé,
+      unités du nœud ; banc:lasso-profond 20 KO → 0)
+- [ ] **A53 (BLOQUANT)** — masque d'effet : disques de rayon r × zoom → plantage probable au zoom ; + TOUS les overlays d'outil
+      sous la garde du tracé (cadre de sélection, texte en unités de racine) et un banc qui balaie ×1 → ×10³⁰⁸ (leçon 179)
+- [x] A42 (dans A52) ; A43 — saut de zoom direct hors bande (avec A36) reste ouvert
 - [ ] A40 — une bande de gomme du calque du dessus MIGRE avec la fusion et mord l'encre du dessous (leçon n°53)
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
 - [ ] Grain : il peint la couleur du PAPIER à alpha plein (`grain.ts:461`) — sur une encre posée, il montre le
