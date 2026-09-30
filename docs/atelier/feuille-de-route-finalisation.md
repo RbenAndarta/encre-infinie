@@ -53,7 +53,13 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [x] A31 — charge : cuisson d'une tuile en UNE passe (297623f : couleur et grain par sommet, tri (calque, order), un
       seul lot réutilisé ; couverture ×1 d'une peinture dense 0,8 s au lieu de 10-37 s, pic des lots 1,06 Mo au lieu
       de 232) — suites : génération et rendu en deux appels (120 Hz), appel isolé à 729-789 ms sous charge à trancher
-- [ ] A32 — gomme en vue lointaine qui perce TOUS les calques du dessous (+ calque masqué qui participerait à la cuisson)
+- [x] A32 — gomme en vue lointaine qui perçait TOUS les calques du dessous (4108383 : profondeur sans couleur, en tête
+      de la plage de son calque ; le calque masqué n'y était pour rien)
+- [ ] A44 — la tuile MENT encore (mesuré, `banc:tuiles-calques`) : écrêtage hors base (197/255), Alpha Lock hors encre
+      (219), opacité de calque et Multiplier sur de l'encre (108, 133), effets absents (144) → stencil par plage de
+      calque pour écrêtage/Alpha Lock ; « tuiles par calque » pour le reste, à concevoir AVEC D3′ (tuiles de calque)
+- [ ] Suites A32 : `aDepth` pour toute tuile (+28 % d'octets par lot → unorm16), égalités d'order au rang dense ;
+      A45 : en `?legacy=1`, gomme pixel inerte de près mais appliquée par les tuiles
 - [ ] Erreur après restauration du contexte (« useProgram: program not valid » + `TypeError … 'location'`)
 - [ ] A36 + P1 + P4 bis — vol entre repères à la Google Earth, précuisson de la destination, image basse
       résolution au retour (jamais de trous)
