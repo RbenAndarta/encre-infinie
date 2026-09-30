@@ -65,8 +65,10 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
 - [ ] Grain : il peint la couleur du PAPIER à alpha plein (`grain.ts:461`) — sur une encre posée, il montre le
       papier au lieu de l'encre du dessous
-- [ ] **Bout gomme du stylet Wacom ignoré** (`if (e.button !== 0) return`, `main.ts:17386`) : retourner le stylet doit
-      gommer (écarts-v1 n°4)
+- [x] **Bout gomme du stylet Wacom** (fd521eb) : retourner le stylet gomme, au trait comme au pixel, sans voler la
+      navigation, le Texte, les Guides ni une sélection vivante (refus nommé) ; efface le masque d'ajustement ; une
+      gomme « tous les calques » interrompue efface comme au relâché — à vérifier sur la vraie Wacom de Reda
+- [ ] A41 — l'APERÇU de la gomme pixel « tous les calques » ne montre que le calque actif (le relâché efface tout)
 - [ ] **« Fusionner vers le bas » perd l'opacité et le mode de fusion** du calque du dessus sans prévenir
       (`main.ts:20785`) — à confirmer au banc, puis corriger (écarts-v1 n°3)
 - [ ] Lot UX de la séance 1 : A21, A23-A27, A29, A33, U10-U14
