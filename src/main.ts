@@ -2696,15 +2696,27 @@ let selFill = true
  *
  * Déclaré ICI, au-dessus de `tools.install`, parce que `clearSelection` le
  * referme (leçon n°11).
+ *
+ * ⚠️ LE MONDE D'UN NŒUD, PAS CELUI DE LA RACINE (zoom ∞, constats A42/A52) :
+ * les sommets sont dans les unités de `cheminNd`, le nœud de la caméra au geste
+ * qui les a posés. Rangés à la racine, ils s'effondraient dès que `ulp(x racine)
+ * × zoom` dépassait le pixel — mesuré à ×10²⁰ (étage 2, x ≈ 460) : tous les
+ * sommets d'un lasso ramenés au CENTRE de la vue (352 px d'écart), 0 candidat.
  */
 let chemin: number[] | null = null
+/** Le nœud dont `chemin` porte les unités — écrit par `setChemin` avec lui, et
+ * lu seulement quand il n'est pas nul. */
+let cheminNd = 0
 /** La pointe survole le nœud de DÉPART (cercle de fermeture allumé). Dérivé du
  * survol, jamais persistant : il retombe avec le chemin. */
 let cheminPres = false
 /** SEUL écrivain du chemin, pour que son survol ne puisse pas lui survivre —
- * un anneau allumé sur un chemin fermé serait un indicateur qui ment. */
-function setChemin(v: number[] | null): void {
+ * un anneau allumé sur un chemin fermé serait un indicateur qui ment. Le nœud
+ * des sommets s'écrit ICI et nulle part ailleurs : un chemin et son unité ne
+ * peuvent pas diverger. */
+function setChemin(v: number[] | null, nd = 0): void {
   chemin = v
+  cheminNd = nd
   cheminPres = false
 }
 /** Rayon dessiné d'un nœud de chemin, px écran. */
@@ -3154,8 +3166,14 @@ let pendingSplitOp: HistoryOp | null = null
  * Effacée à la MATÉRIALISATION : une fois la coupe faite et le geste engagé,
  * la frontière ne décrit plus rien — elle dit « où la coupe PASSERA », pas
  * « où elle est passée ». Et à toute désélection, par `clearSelection`.
+ *
+ * Le monde du NŒUD de la caméra au geste (`selLassoNd`), comme `chemin` et pour
+ * la même raison (A42) : la racine ne tient plus le pixel au fond du zoom.
  */
 let selLassoWorld: number[] | null = null
+/** Le nœud dont `selLassoWorld` porte les unités — écrit par `selectByLasso`
+ * avec elle, lu seulement quand elle n'est pas nulle. */
+let selLassoNd = 0
 
 /**
  * OUTIL CUTTER (vague 6, T20) — tracé de la LAME en cours, px ÉCRAN.
@@ -5404,6 +5422,10 @@ let lassoDrawn: {
    * c'est voulu — une animation dont le mémo ne connaîtrait pas la phase
    * n'animerait rien tant que la caméra ne bouge pas. */
   phase: number
+  /** La pose LOCALE de la caméra (dans son nœud), pas la composée (A42) : à
+   * ×10²⁰, un pan de 37 px ne change pas un bit de `camera.x` — il est sous
+   * l'ulp de la racine —, et la frontière restait figée à 43,6 px de l'encre
+   * (mesuré, `banc:lasso-profond`). À la racine, c'est le même champ, au bit. */
   x: number
   y: number
   zoom: number
@@ -5414,7 +5436,156 @@ let lassoDrawn: {
   angle: number
   vw: number
   vh: number
+  /** Le nœud de la caméra (A42) : la frontière et le chemin se projettent
+   * depuis LEUR nœud à travers la chaîne de la caméra, donc une bascule d'étage
+   * est un membre du repère écran — elle peut rendre leur nœud injoignable
+   * (tracé caché) sans bouger la pose composée d'un bit. */
+  node: number
 } | null = null
+
+/**
+ * LA VUE DU NŒUD DE LA FRONTIÈRE OU DU CHEMIN (zoom ∞, A42) — posée par
+ * `poserVueLasso`, lue par `lassoEcranX/Y`. Même montage que `poserVueBoite`
+ * (B13) : UN `poserVue` par tracé ou par conversion, jamais par sommet (hors
+ * du nœud de la caméra, `table.chaine` alloue).
+ */
+let lassoVueX = 0
+let lassoVueY = 0
+let lassoVueZ = 1
+/** Rend faux si `nd` n'est pas dans la chaîne de la caméra (nœud injoignable :
+ * caméra remontée au-dessus, ou partie dans une autre branche) ou si son zoom
+ * déborde : l'appelant s'abstient — un tracé projeté par défaut depuis la racine
+ * serait posé à côté de l'encre avec l'aplomb d'un calcul juste (n°64). */
+function poserVueLasso(nd: number): boolean {
+  if (!camera.poserVue(nd) || !Number.isFinite(camera.vueZoom)) return false
+  lassoVueX = camera.vueX
+  lassoVueY = camera.vueY
+  lassoVueZ = camera.vueZoom
+  return true
+}
+/** Un sommet à l'écran depuis la vue posée par `poserVueLasso`. La MÊME
+ * expression que `camera.worldToScreenX/Y`, opérande pour opérande (ancrage
+ * écrit sur `noeudVersEcran`) : à la racine, `poserVue(0)` recopie la pose et
+ * la frontière tombe au bit là où elle tombait. */
+function lassoEcranX(wx: number, wy: number): number {
+  return (wx - lassoVueX) * lassoVueZ * camera.cosA - (wy - lassoVueY) * lassoVueZ * camera.sinA + camera.viewW / 2
+}
+function lassoEcranY(wx: number, wy: number): number {
+  return (wx - lassoVueX) * lassoVueZ * camera.sinA + (wy - lassoVueY) * lassoVueZ * camera.cosA + camera.viewH / 2
+}
+
+/**
+ * LA GARDE DU TRACÉ (A52) — ce que `lassoGfx` a le droit de recevoir.
+ *
+ * LA CAUSE MESURÉE du plantage : la frontière se trace en TIRETS, un
+ * `moveTo`/`lineTo` tous les 10 px de sa longueur À L'ÉCRAN, et rien ne bornait
+ * cette longueur — elle croît comme le zoom. Un lasso de ~650 px de tour, relâché
+ * puis zoomé : ×10² → 13 052 instructions de chemin, ×10⁴ → 1,3 million (tas
+ * 594 Mo, 106 ms par reconstruction), ×10⁵ → 13 millions (4,7 Go, 1,5 s), et la
+ * page tombe aux crans suivants (« Target crashed »). À la RACINE comme au fond : ce
+ * n'était pas un défaut de précision, et le chemin ouvert n'y était pour rien —
+ * Échap guérissait parce qu'il vide la sélection, donc la frontière.
+ *
+ * Deux bornes en px ÉCRAN, les deux membres de chaque comparaison étant des
+ * coordonnées du `stage` (non transformé) :
+ *  - `TRACE_MARGE_PX` — les TIRETS ne se posent que dans la fenêtre élargie de
+ *    cette marge (plus que le demi-halo du Feather, `SEL_FEATHER_MAX`, et que
+ *    l'anneau d'un nœud) : leur nombre est borné par ce qui se VOIT, quel que
+ *    soit le zoom ;
+ *  - `TRACE_BORNE_PX` — au-delà, ou non fini, un sommet n'est JAMAIS passé tel
+ *    quel au Graphics : sa polyligne est rognée à la fenêtre élargie. En deçà,
+ *    le tracé d'avant, à l'identique (une polyligne de n sommets reste n
+ *    sommets, et un f32 tient encore le pixel à 10⁶).
+ */
+const TRACE_MARGE_PX = 64
+const TRACE_BORNE_PX = 1e6
+/** Le sommet peut-il être passé tel quel au Graphics ? Une comparaison `<=` est
+ * fausse sur NaN, et ±Infinity la rate aussi : non fini ⇒ non traçable. */
+function pointTracable(x: number, y: number): boolean {
+  return Math.abs(x) <= TRACE_BORNE_PX && Math.abs(y) <= TRACE_BORNE_PX
+}
+/** Les `n` sommets de `p` passent-ils tous la garde ? */
+function tousTracables(p: ArrayLike<number>, n: number): boolean {
+  for (let i = 0; i < n; i++) if (!pointTracable(p[i * 2]!, p[i * 2 + 1]!)) return false
+  return true
+}
+/** Ramène `v` dans `[a, b]`. */
+function borner(v: number, a: number, b: number): number {
+  return v < a ? a : v > b ? b : v
+}
+/** Résultat de `rognerSegment` — des scalaires et non un tableau : la frontière
+ * les lit par segment et par reconstruction. `rogU0/rogU1` = paramètres le long
+ * du segment ; les extrémités valent EXACTEMENT celles d'entrée quand rien n'est
+ * rogné (0 et 1), c'est ce qui rend le tracé d'avant au bit. */
+let rogU0 = 0
+let rogU1 = 1
+let rogX0 = 0
+let rogY0 = 0
+let rogX1 = 0
+let rogY1 = 0
+/**
+ * Rogne le segment écran A→B à la fenêtre élargie de `TRACE_MARGE_PX`
+ * (Liang-Barsky). Faux s'il est entièrement dehors ou non fini. Un point rogné
+ * est ramené DANS le cadre : calculé depuis une extrémité à 10²⁰ px, il hérite de
+ * son arrondi (~10⁴ px), et la garde doit tenir quand même.
+ */
+function rognerSegment(ax: number, ay: number, bx: number, by: number): boolean {
+  const dx = bx - ax
+  const dy = by - ay
+  if (!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(dx) || !Number.isFinite(dy)) return false
+  const x0 = -TRACE_MARGE_PX
+  const y0 = -TRACE_MARGE_PX
+  const x1 = camera.viewW + TRACE_MARGE_PX
+  const y1 = camera.viewH + TRACE_MARGE_PX
+  let u0 = 0
+  let u1 = 1
+  // Les quatre bords : p = composante sortante, q = distance au bord.
+  for (let k = 0; k < 4; k++) {
+    const p = k === 0 ? -dx : k === 1 ? dx : k === 2 ? -dy : dy
+    const q = k === 0 ? ax - x0 : k === 1 ? x1 - ax : k === 2 ? ay - y0 : y1 - ay
+    if (p === 0) {
+      if (q < 0) return false
+      continue
+    }
+    const r = q / p
+    if (p < 0) {
+      if (r > u0) u0 = r
+    } else if (r < u1) u1 = r
+  }
+  if (!(u0 <= u1)) return false
+  rogU0 = u0
+  rogU1 = u1
+  rogX0 = u0 > 0 ? borner(ax + u0 * dx, x0, x1) : ax
+  rogY0 = u0 > 0 ? borner(ay + u0 * dy, y0, y1) : ay
+  rogX1 = u1 < 1 ? borner(ax + u1 * dx, x0, x1) : bx
+  rogY1 = u1 < 1 ? borner(ay + u1 * dy, y0, y1) : by
+  return true
+}
+/** Une polyligne écran ROGNÉE dans `lassoGfx` : chaque segment visible, la plume
+ * levée là où un segment sort du cadre. Le repli de la garde, jamais le chemin
+ * courant (un tracé dont tous les sommets sont `pointTracable` garde ses appels
+ * d'avant). L'appelant pose le `stroke` — seulement si elle rend vrai (quelque
+ * chose de visible a été tracé). */
+function tracerPolyligneRognee(p: ArrayLike<number>, n: number, fermee: boolean): boolean {
+  let plume = false
+  let trace = false
+  const fin = fermee ? n : n - 1
+  for (let i = 0; i < fin; i++) {
+    const j = (i + 1) % n
+    if (!rognerSegment(p[i * 2]!, p[i * 2 + 1]!, p[j * 2]!, p[j * 2 + 1]!)) {
+      plume = false
+      continue
+    }
+    if (!plume || rogU0 > 0) lassoGfx.moveTo(rogX0, rogY0)
+    lassoGfx.lineTo(rogX1, rogY1)
+    plume = rogU1 === 1
+    trace = true
+  }
+  return trace
+}
+/** Tampon des sommets ÉCRAN de la frontière, réutilisé d'une reconstruction à
+ * l'autre (une par mouvement de caméra, jamais au repos). */
+const frontiereEcran: number[] = []
 
 /**
  * INSTRUMENT de la frontière (T8/T9) : combien de fois sa géométrie a été
@@ -10822,16 +10993,14 @@ function selectByLasso(poly: number[]): void {
   // exactement la leçon n°51. On COPIE, toujours, et chaque géométrie neuve
   // arrive avec une identité neuve.
   //
-  // ⚠️ ET CETTE FRONTIÈRE-LÀ RESTE À LA RACINE, délibérément : elle décrit le
-  // CADRE et non le contenu — `drawSelectionLasso` la reprojette à chaque frame
-  // par `worldToScreenX/Y`, l'inverse exact de la conversion faite ici. C'est la
-  // paire cohérente de la catégorie V du plan d'interaction, et le site P de
-  // cette fonction est ailleurs : la projection des CANDIDATS, plus bas, qui
-  // parle du nœud de chaque trait testé. Même REPÈRE, vérifié composé : la
-  // conversion reste cohérente même caméra descendue. La réserve à porter au
-  // jour où l'on dessinera profond est de PRÉCISION — un aller-retour par la
-  // racine perd des chiffres significatifs quand le zoom composé est grand (le
-  // même point que `mondeParPixel` fait valoir pour le pinceau de masque).
+  // ⚠️ ET CETTE FRONTIÈRE-LÀ EST DANS LES UNITÉS DU NŒUD DE LA CAMÉRA
+  // (`selLassoNd`), plus de la racine (A42) : la réserve de PRÉCISION écrite ici
+  // s'est réalisée — à ×10²⁰ l'aller-retour par la racine ramenait tous les
+  // sommets au centre de la vue. `drawSelectionLasso` la reprojette depuis ce
+  // nœud (`poserVueLasso`), l'inverse exact de `ecranVersNoeud` ; à la racine,
+  // les deux expressions sont celles de `screenToWorld`/`worldToScreenX`, au bit.
+  // Le site P de cette fonction reste la projection des CANDIDATS, plus bas, qui
+  // parle du nœud de chaque trait testé.
   //
   // ⚠️ MAIS CE DÉTENTEUR DE MONDE EST ABSENT DU RITE DE REBASAGE
   // (`camera.rebaseDemande`, dans la boucle du ticker) : ce rite décale les
@@ -10842,15 +11011,20 @@ function selectByLasso(poly: number[]): void {
   // **Bug PRÉEXISTANT, indépendant des nœuds** — trouvé en contre-vérifiant ce
   // verdict-ci —, versé au registre `docs/dettes-zoom-phase2.md`. Ce que la
   // racine garantissait n'était pas seulement un repère commun : c'était aussi
-  // une origine STABLE (leçon n°106).
+  // une origine STABLE (leçon n°106). (Hors racine, le monde d'un nœud est
+  // INVARIANT par ce rite : la dette ne vaut que pour `selLassoNd === 0`.)
   {
     const w = new Array<number>(poly.length)
+    // Le nœud de la caméra : `poserVue` y recopie la pose, l'appel ne peut pas
+    // refuser et n'alloue rien.
+    const nd = camera.node
     for (let i = 0; i < poly.length; i += 2) {
-      const [wx, wy] = camera.screenToWorld(poly[i]!, poly[i + 1]!)
-      w[i] = wx
-      w[i + 1] = wy
+      camera.ecranVersNoeud(poly[i]!, poly[i + 1]!, nd)
+      w[i] = camera.ptX
+      w[i + 1] = camera.ptY
     }
     selLassoWorld = w
+    selLassoNd = nd
   }
   /**
    * Traits à cheval RABATTUS sur « pris entiers », par CAUSE et jamais agrégés.
@@ -14194,12 +14368,17 @@ function selectionnerMeme(attr: AttrMeme): void {
  * bouger, et un tableau d'écran mémorisé serait faux dès le premier pan (c'est
  * précisément pourquoi le chemin vit en monde). Appelée deux fois par geste au
  * plus — à la reprise et à l'application —, jamais par frame.
+ *
+ * `nd` = le nœud dont `w` porte les unités (`cheminNd`, `selLassoNd`, 0 pour une
+ * zone nommée). `null` quand ce nœud n'est pas joignable depuis la caméra : on ne
+ * sait pas où est ce chemin, l'appelant s'abstient (A42).
  */
-function cheminVersEcran(w: number[]): number[] {
+function cheminVersEcran(w: number[], nd: number): number[] | null {
+  if (!poserVueLasso(nd)) return null
   const out = new Array<number>(w.length)
   for (let i = 0; i < w.length; i += 2) {
-    out[i] = camera.worldToScreenX(w[i]!, w[i + 1]!)
-    out[i + 1] = camera.worldToScreenY(w[i]!, w[i + 1]!)
+    out[i] = lassoEcranX(w[i]!, w[i + 1]!)
+    out[i + 1] = lassoEcranY(w[i]!, w[i + 1]!)
   }
   return out
 }
@@ -14220,19 +14399,26 @@ function cheminVersEcran(w: number[]): number[] {
  * tracé compare le chemin par identité, comme la frontière (cf. le garde de
  * `selectByLasso`). Une extension alloue donc un tableau — un par tap ou par
  * segment, c'est-à-dire par événement discret, jamais par frame.
+ *
+ * `w` est dans les unités de `nd`, TOUJOURS le nœud de la caméra (A42) : ses
+ * deux appelants viennent de le convertir depuis l'écran, donc la projection ne
+ * peut pas refuser — le `null` n'est pas un chemin qu'on emprunte.
  */
-function appliquerChemin(w: number[], ouvert: boolean): void {
-  if (w.length >= 6) selectByLasso(cheminVersEcran(w))
+function appliquerChemin(w: number[], ouvert: boolean, nd: number): void {
+  const e = w.length >= 6 ? cheminVersEcran(w, nd) : null
+  if (e !== null) selectByLasso(e)
   else clearSelection()
-  setChemin(ouvert ? w : null)
+  setChemin(ouvert ? w : null, nd)
   camera.dirty = true
 }
 
-/** Distance ÉCRAN de la pointe à un sommet du chemin (monde → écran une fois,
- * deux soustractions) — le seul calcul du survol. */
-function distanceAuNoeud(w: number[], i: number, px: number, py: number): number {
-  const sx = camera.worldToScreenX(w[i]!, w[i + 1]!)
-  const sy = camera.worldToScreenY(w[i]!, w[i + 1]!)
+/** Distance ÉCRAN de la pointe à un sommet du chemin (monde du nœud `nd` →
+ * écran une fois, deux soustractions) — le seul calcul du survol. `Infinity`
+ * quand le nœud est injoignable : aucun nœud n'est « assez près » (A42). */
+function distanceAuNoeud(w: number[], nd: number, i: number, px: number, py: number): number {
+  if (!poserVueLasso(nd)) return Infinity
+  const sx = lassoEcranX(w[i]!, w[i + 1]!)
+  const sy = lassoEcranY(w[i]!, w[i + 1]!)
   return Math.hypot(px - sx, py - sy)
 }
 
@@ -14300,17 +14486,25 @@ function fermerChemin(): void {
  */
 function finirTapDeSelection(): void {
   const ch = chemin
-  if (ch !== null && ch.length >= 6 && distanceAuNoeud(ch, 0, lassoDownX, lassoDownY) <= NODE_TOL_PX) {
+  if (ch !== null && ch.length >= 6 && distanceAuNoeud(ch, cheminNd, 0, lassoDownX, lassoDownY) <= NODE_TOL_PX) {
     fermerChemin()
     return
   }
   if (lassoMode === 'polygonal') {
-    // Un SOMMET DE CHEMIN, donc de la RACINE — comme `selLassoWorld`, et pour la
-    // même raison : le chemin décrit le cadre du geste, et `cheminVersEcran` le
-    // renvoie à l'écran par l'inverse exact de cette conversion. Ce qui interroge
-    // les traits, ici, c'est `selectByLasso` en aval, qui reçoit le polygone en
-    // px ÉCRAN et le relit dans le nœud de chaque candidat. Même repère, vérifié
-    // composé.
+    // Un SOMMET DE CHEMIN, dans les unités du NŒUD DE LA CAMÉRA (A42) — comme
+    // `selLassoWorld`, et pour la même raison : à la racine, ×10²⁰ le posait au
+    // centre de la vue. `cheminVersEcran` le renvoie à l'écran par l'inverse
+    // exact de cette conversion ; ce qui interroge les traits, c'est
+    // `selectByLasso` en aval, qui reçoit le polygone en px ÉCRAN et le relit
+    // dans le nœud de chaque candidat.
+    //
+    // Un chemin posé dans un AUTRE nœud (un zoom a franchi un étage entre deux
+    // taps) est RÉ-EXPRIMÉ dans celui de la caméra, par l'écran — exactement ce
+    // que fait la reprise à main levée (`lassoPts` au posé, reconverti au
+    // relâché) : tout geste qui prolonge le chemin le range là où l'on regarde,
+    // et le sommet neuf garde sa précision au lieu de prendre celle d'un
+    // ancêtre. Même nœud (le cas courant, et la racine) : le tableau d'avant,
+    // au bit.
     //
     // ⚠️ MAIS `chemin` EST ABSENT DU RITE DE REBASAGE (`camera.rebaseDemande`),
     // et c'est ici que ça pique le plus : ce chemin vit en MONDE précisément
@@ -14318,9 +14512,29 @@ function finirTapDeSelection(): void {
     // rebasage peut tomber, et il décalerait le chemin SOUS lui, sommets déjà
     // posés compris. Bug PRÉEXISTANT, indépendant des nœuds, versé au registre
     // `docs/dettes-zoom-phase2.md` : ce que la racine garantissait, c'était le
-    // repère ET une origine stable (leçon n°106).
-    const [wx, wy] = camera.screenToWorld(lassoDownX, lassoDownY)
-    appliquerChemin(ch === null ? [wx, wy] : [...ch, wx, wy], true)
+    // repère ET une origine stable (leçon n°106). (Hors racine, le monde d'un
+    // nœud est invariant par ce rite : la dette ne vaut qu'à `cheminNd === 0`.)
+    const nd = camera.node
+    camera.ecranVersNoeud(lassoDownX, lassoDownY, nd)
+    const wx = camera.ptX
+    const wy = camera.ptY
+    let w: number[]
+    if (ch === null) w = [wx, wy]
+    else if (cheminNd === nd) w = [...ch, wx, wy]
+    else {
+      // Injoignable, il aurait été abandonné au posé de ce geste (caméra gelée
+      // depuis) : le `[]` n'est qu'un filet.
+      const e = cheminVersEcran(ch, cheminNd) ?? []
+      w = new Array<number>(e.length + 2)
+      for (let i = 0; i < e.length; i += 2) {
+        camera.ecranVersNoeud(e[i]!, e[i + 1]!, nd)
+        w[i] = camera.ptX
+        w[i + 1] = camera.ptY
+      }
+      w[e.length] = wx
+      w[e.length + 1] = wy
+    }
+    appliquerChemin(w, true, nd)
     // Le premier sommet ouvre un ÉTAT : il se dit, avec ses deux sorties. Les
     // suivants se voient (les nœuds, la frontière) et n'ont plus rien à
     // annoncer — un message par tap serait du bruit sur un geste répété.
@@ -17298,6 +17512,12 @@ function drawSelectionLasso(): void {
   // caméra immobile : le coût par frame de la frontière passe de 0,4 ms à 0.
   const d = lassoDrawn
   const phase = antsPhase()
+  // La pose LOCALE (cf. `lassoDrawn.x`) : au nœud de la caméra, `poserVue`
+  // recopie ses trois champs, sans parcours ni allocation.
+  camera.poserVue(camera.node)
+  const cx = camera.vueX
+  const cy = camera.vueY
+  const cz = camera.vueZoom
   if (
     d !== null &&
     d.w === w &&
@@ -17305,12 +17525,13 @@ function drawSelectionLasso(): void {
     d.pres === cheminPres &&
     d.feather === selFeather &&
     d.phase === phase &&
-    d.x === camera.x &&
-    d.y === camera.y &&
-    d.zoom === camera.zoom &&
+    d.x === cx &&
+    d.y === cy &&
+    d.zoom === cz &&
     d.angle === camera.angle &&
     d.vw === camera.viewW &&
-    d.vh === camera.viewH
+    d.vh === camera.viewH &&
+    d.node === camera.node
   ) {
     return
   }
@@ -17320,8 +17541,12 @@ function drawSelectionLasso(): void {
   // alors dans son style PROVISOIRE (T9). C'est la seule façon de distinguer
   // « voilà ce que ça donnerait » de « voilà ce qui est pris », et sans elle un
   // polygonal à mi-parcours et une sélection finie sont le même écran.
-  if (w && w.length >= 6) dessinerFrontiere(w, phase, ch !== null)
-  if (ch !== null) dessinerChemin(ch)
+  //
+  // Chacun depuis SON nœud (A42) ; un nœud injoignable n'est pas tracé — caché,
+  // pas faux : il revient avec la caméra, comme l'encre de ce nœud, et un chemin
+  // ouvert resté injoignable est abandonné au posé suivant (`handlePointerDown`).
+  if (w && w.length >= 6) dessinerFrontiere(w, selLassoNd, phase, ch !== null)
+  if (ch !== null) dessinerChemin(ch, cheminNd)
   frontiereStats.rebuilds++
   frontiereStats.sommets = (w ? w.length / 2 : 0) + (ch ? ch.length / 2 : 0)
   frontiereStats.dernierMs = +(performance.now() - t0).toFixed(3)
@@ -17332,12 +17557,13 @@ function drawSelectionLasso(): void {
     pres: cheminPres,
     feather: selFeather,
     phase,
-    x: camera.x,
-    y: camera.y,
-    zoom: camera.zoom,
+    x: cx,
+    y: cy,
+    zoom: cz,
     angle: camera.angle,
     vw: camera.viewW,
     vh: camera.viewH,
+    node: camera.node,
   }
 }
 
@@ -17353,14 +17579,19 @@ function drawSelectionLasso(): void {
  *
  * Dessiné AVANT les tirets, donc dessous : le halo est un fond, pas un
  * second bord qui viendrait concurrencer la frontière.
+ *
+ * `e` = les sommets ÉCRAN de la frontière ; `tracable` = tous passent la garde
+ * (`pointTracable`) — sinon le contour est ROGNÉ à la fenêtre élargie (A52).
  */
-function dessinerHalo(n: number, sx: (i: number) => number, sy: (i: number) => number): void {
+function dessinerHalo(e: number[], n: number, tracable: boolean): void {
   const COUCHES = 3
   for (let c = COUCHES; c >= 1; c--) {
     const f = c / COUCHES
-    lassoGfx.moveTo(sx(0), sy(0))
-    for (let i = 1; i < n; i++) lassoGfx.lineTo(sx(i), sy(i))
-    lassoGfx.lineTo(sx(0), sy(0)) // fermé, comme la frontière
+    if (tracable) {
+      lassoGfx.moveTo(e[0]!, e[1]!)
+      for (let i = 1; i < n; i++) lassoGfx.lineTo(e[i * 2]!, e[i * 2 + 1]!)
+      lassoGfx.lineTo(e[0]!, e[1]!) // fermé, comme la frontière
+    } else if (!tracerPolyligneRognee(e, n, true)) return
     lassoGfx.stroke({
       color: ACCENT_GPU,
       width: selFeather * 2 * f,
@@ -17383,54 +17614,96 @@ function dessinerHalo(n: number, sx: (i: number) => number, sy: (i: number) => n
  * chemin encore ouvert d'une sélection validée (T9) — motif plus fin, trait
  * plus léger : « voilà ce que ça donnerait » ne doit pas ressembler à « voilà ce
  * qui est pris ».
+ *
+ * `w` est dans les unités du nœud `nd` (A42) : projetée depuis lui, UNE vue
+ * posée pour tout le tracé ; injoignable, rien n'est tracé.
  */
-function dessinerFrontiere(w: number[], decalage = 0, provisoire = false): void {
+function dessinerFrontiere(w: number[], nd: number, decalage = 0, provisoire = false): void {
   // Le motif du PROVISOIRE est plus serré ET son total reste 10 px : la phase
   // des fourmis, exprimée dans le même modulo, reste valable pour les deux.
   const DASH = provisoire ? 3 : 6
   const GAP = provisoire ? 7 : 4
   const n = w.length / 2
+  if (!poserVueLasso(nd)) return
+  // Les sommets à l'écran, UNE fois (ils étaient projetés deux fois, par le
+  // segment qui arrive et par celui qui part) — et la garde du tracé (A52) sur
+  // chacun.
+  const e = frontiereEcran
+  e.length = w.length
+  let tracable = true
+  for (let i = 0; i < w.length; i += 2) {
+    const x = lassoEcranX(w[i]!, w[i + 1]!)
+    const y = lassoEcranY(w[i]!, w[i + 1]!)
+    e[i] = x
+    e[i + 1] = y
+    if (!pointTracable(x, y)) tracable = false
+  }
   // FEATHER = 0 : court-circuit AVANT toute allocation (leçon n°76). Le rendu
   // est alors bit-identique à celui d'avant la tranche.
-  if (selFeather > 0) {
-    dessinerHalo(
-      n,
-      (i) => camera.worldToScreenX(w[i * 2]!, w[i * 2 + 1]!),
-      (i) => camera.worldToScreenY(w[i * 2]!, w[i * 2 + 1]!),
-    )
-  }
+  if (selFeather > 0) dessinerHalo(e, n, tracable)
   // Les fourmis MARCHENT : la phase de départ recule quand le temps avance, ce
   // qui fait courir les tirets dans le sens du tracé. Sans le `+ DASH + GAP` le
   // modulo d'un négatif resterait négatif en JS, et `phase < DASH` mentirait.
   let phase = (DASH + GAP - (decalage % (DASH + GAP))) % (DASH + GAP)
+  let tirets = 0
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n // fermé : le dernier segment revient au premier point
-    const ax = camera.worldToScreenX(w[i * 2]!, w[i * 2 + 1]!)
-    const ay = camera.worldToScreenY(w[i * 2]!, w[i * 2 + 1]!)
-    const bx = camera.worldToScreenX(w[j * 2]!, w[j * 2 + 1]!)
-    const by = camera.worldToScreenY(w[j * 2]!, w[j * 2 + 1]!)
-    const dx = bx - ax
-    const dy = by - ay
-    const len = Math.hypot(dx, dy)
+    let ax = e[i * 2]!
+    let ay = e[i * 2 + 1]!
+    let bx = e[j * 2]!
+    let by = e[j * 2 + 1]!
+    let dx = bx - ax
+    let dy = by - ay
+    let len = Math.hypot(dx, dy)
     if (!(len > 1e-6)) continue // `!(… > …)` attrape aussi NaN (cf. tessOptionsFor)
-    const ux = dx / len
-    const uy = dy / len
-    let t = 0
-    while (t < len) {
-      const on = phase < DASH
-      const step = Math.min(on ? DASH - phase : DASH + GAP - phase, len - t)
-      if (on) {
-        lassoGfx.moveTo(ax + ux * t, ay + uy * t)
-        lassoGfx.lineTo(ax + ux * (t + step), ay + uy * (t + step))
-      }
-      t += step
-      phase = (phase + step) % (DASH + GAP)
+    /**
+     * LES TIRETS NE SE POSENT QUE LÀ OÙ ILS SE VOIENT (A52) : le segment est
+     * rogné à la fenêtre élargie, la phase AVANCE de ce qui est rogné (les
+     * tirets visibles restent à leur place pendant un pan), et leur nombre est
+     * borné par la longueur visible — plus par la longueur à l'écran, qui croît
+     * comme le zoom. Segment entièrement visible (`rogU0 = 0`, `rogU1 = 1`) :
+     * ni `ax…by` ni `len` ne changent, la boucle est celle d'avant, au bit.
+     */
+    let apres = 0
+    if (!rognerSegment(ax, ay, bx, by)) {
+      if (Number.isFinite(len)) phase = (phase + len) % (DASH + GAP)
+      continue
     }
+    if (rogU0 > 0 || rogU1 < 1) {
+      if (rogU0 > 0) phase = (phase + rogU0 * len) % (DASH + GAP)
+      apres = (1 - rogU1) * len
+      ax = rogX0
+      ay = rogY0
+      bx = rogX1
+      by = rogY1
+      dx = bx - ax
+      dy = by - ay
+      len = Math.hypot(dx, dy)
+    }
+    if (len > 0) {
+      const ux = dx / len
+      const uy = dy / len
+      let t = 0
+      while (t < len) {
+        const on = phase < DASH
+        const step = Math.min(on ? DASH - phase : DASH + GAP - phase, len - t)
+        if (on) {
+          lassoGfx.moveTo(ax + ux * t, ay + uy * t)
+          lassoGfx.lineTo(ax + ux * (t + step), ay + uy * (t + step))
+          tirets++
+        }
+        t += step
+        phase = (phase + step) % (DASH + GAP)
+      }
+    }
+    if (apres > 0) phase = (phase + apres) % (DASH + GAP)
   }
   // Épaisseur en px ÉCRAN, donc constante à tout zoom : `lassoGfx` vit sur le
   // `stage` et ne subit aucun transform de caméra (vérifié — les sommets y sont
   // déjà projetés à la main, ligne par ligne, au-dessus).
-  lassoGfx.stroke({ color: ACCENT_GPU, width: provisoire ? 1 : 1.5, alpha: provisoire ? 0.65 : 1 })
+  if (tirets > 0) {
+    lassoGfx.stroke({ color: ACCENT_GPU, width: provisoire ? 1 : 1.5, alpha: provisoire ? 0.65 : 1 })
+  }
 }
 
 /**
@@ -17446,23 +17719,45 @@ function dessinerFrontiere(w: number[], decalage = 0, provisoire = false): void 
  * polygonal à deux taps serait invisible. Au-delà, la frontière fermée passe
  * déjà par ces points — la redessiner serait un second tracé pour la même
  * géométrie, donc une seconde vérité à tenir d'accord.
+ *
+ * Depuis le nœud `nd` des sommets (A42), sous la garde du tracé (A52) : un nœud
+ * dont le centre ne passe pas `pointTracable` est hors de la fenêtre de bien
+ * plus que son rayon — il ne se voit pas, il ne se trace pas.
  */
-function dessinerChemin(w: number[]): void {
+function dessinerChemin(w: number[], nd: number): void {
+  if (!poserVueLasso(nd)) return
   const n = w.length / 2
-  const sx = (i: number): number => camera.worldToScreenX(w[i * 2]!, w[i * 2 + 1]!)
-  const sy = (i: number): number => camera.worldToScreenY(w[i * 2]!, w[i * 2 + 1]!)
+  const sx = (i: number): number => lassoEcranX(w[i * 2]!, w[i * 2 + 1]!)
+  const sy = (i: number): number => lassoEcranY(w[i * 2]!, w[i * 2 + 1]!)
   if (n < 3) {
     if (n >= 2) {
-      lassoGfx.moveTo(sx(0), sy(0))
-      for (let i = 1; i < n; i++) lassoGfx.lineTo(sx(i), sy(i))
-      lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
+      // Deux sommets, donc UN segment.
+      const ax = sx(0)
+      const ay = sy(0)
+      const bx = sx(1)
+      const by = sy(1)
+      if (pointTracable(ax, ay) && pointTracable(bx, by)) {
+        lassoGfx.moveTo(ax, ay)
+        lassoGfx.lineTo(bx, by)
+        lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
+      } else if (rognerSegment(ax, ay, bx, by)) {
+        lassoGfx.moveTo(rogX0, rogY0)
+        lassoGfx.lineTo(rogX1, rogY1)
+        lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
+      }
     }
   }
-  lassoGfx.circle(sx(n - 1), sy(n - 1), 3).fill({ color: ACCENT_GPU })
-  lassoGfx
-    .circle(sx(0), sy(0), NODE_R)
-    .fill({ color: cheminPres && n >= 3 ? ACCENT_GPU : 0xffffff })
-    .stroke({ color: ACCENT_GPU, width: 1.5 })
+  const lx = sx(n - 1)
+  const ly = sy(n - 1)
+  if (pointTracable(lx, ly)) lassoGfx.circle(lx, ly, 3).fill({ color: ACCENT_GPU })
+  const px = sx(0)
+  const py = sy(0)
+  if (pointTracable(px, py)) {
+    lassoGfx
+      .circle(px, py, NODE_R)
+      .fill({ color: cheminPres && n >= 3 ? ACCENT_GPU : 0xffffff })
+      .stroke({ color: ACCENT_GPU, width: 1.5 })
+  }
 }
 
 function drawSelectionBox(): void {
@@ -18370,12 +18665,22 @@ surface.addEventListener('pointerdown', (e) => {
      * CALCULÉE AVANT LE MÉMO ci-dessous, et c'est elle qui l'arbitre : les deux
      * répondent à la même question (« ce posé ouvre-t-il un geste NEUF ? »), et
      * les faire répondre par deux tests différents était le bug E21/E22/E23.
+     *
+     * UN CHEMIN INJOIGNABLE EST ABANDONNÉ ICI, AVANT (A42) : son nœud n'est plus
+     * dans la chaîne de la caméra (remontée au-dessus, ou partie dans une autre
+     * branche), on ne sait plus où il est — il n'est d'ailleurs plus tracé. Le
+     * prolonger en Polygonal le ferait repartir d'un repère qu'on ne sait pas
+     * projeter. C'est le posé d'un geste de l'outil, et la caméra est gelée
+     * jusqu'à son relâché : tout ce qui suit dans ce geste voit un chemin
+     * projetable ou pas de chemin. Même porte que ⌘Z (`abandonnerCheminOuvert`,
+     * muette : rien de visible ne disparaît).
      */
+    if (chemin !== null && !poserVueLasso(cheminNd)) abandonnerCheminOuvert()
     lassoReprise =
       chemin !== null &&
       (lassoMode === 'polygonal' ||
         (lassoMode === 'lasso' &&
-          distanceAuNoeud(chemin, chemin.length - 2, e.clientX, e.clientY) <= NODE_TOL_PX))
+          distanceAuNoeud(chemin, cheminNd, chemin.length - 2, e.clientX, e.clientY) <= NODE_TOL_PX))
     /**
      * MÉMO DES BOOLÉENS (T7) — la sélection d'AVANT ce geste, prise ICI parce
      * que c'est le dernier instant où elle existe encore : `selectByLasso`,
@@ -18582,7 +18887,9 @@ surface.addEventListener('pointerdown', (e) => {
     // longueur parcourue, la sélection au relâché — travaille alors sur le
     // chemin ENTIER sans savoir qu'il a été repris : un seul chemin de code,
     // et « lever/reposer » rend exactement le même polygone qu'un tracé continu.
-    lassoPts = lassoReprise && chemin !== null ? cheminVersEcran(chemin) : []
+    // Le chemin est projetable (l'injoignable a été abandonné en tête de
+    // branche) : le `?? []` n'est qu'un filet.
+    lassoPts = lassoReprise && chemin !== null ? (cheminVersEcran(chemin, cheminNd) ?? []) : []
     lassoBaseLen = lassoPts.length
     lassoPts.push(e.clientX, e.clientY)
     return
@@ -18945,7 +19252,7 @@ surface.addEventListener('pointermove', (e) => {
    */
   if (chemin !== null && !lassoActive) {
     const pres =
-      chemin.length >= 6 && distanceAuNoeud(chemin, 0, e.clientX, e.clientY) <= NODE_TOL_PX
+      chemin.length >= 6 && distanceAuNoeud(chemin, cheminNd, 0, e.clientX, e.clientY) <= NODE_TOL_PX
     if (pres !== cheminPres) {
       cheminPres = pres
       camera.dirty = true
@@ -18998,8 +19305,19 @@ surface.addEventListener('pointermove', (e) => {
     clearLassoGfx()
     // Marquee = contour FERMÉ (c'est déjà la frontière définitive) ; lasso =
     // polyligne ouverte qui suit la pointe, refermée seulement au relâché.
+    //
+    // LA GARDE DU TRACÉ (A52) : une REPRISE porte le chemin déjà posé, reconverti
+    // à l'écran — à ×10⁶ de là où il a été tracé, ses sommets sont à des
+    // millions de px. Hors garde, la polyligne est rognée à la fenêtre ; le
+    // balayage ne coûte que deux comparaisons par sommet, sans allocation, sur
+    // un tracé que `poly()` recopie de toute façon en entier à chaque événement.
     if (lassoPts.length >= 4) {
-      lassoGfx.poly(lassoPts, estMarquee(lassoMode)).stroke({ color: ACCENT_GPU, width: 1.5 })
+      const n = lassoPts.length / 2
+      if (tousTracables(lassoPts, n)) {
+        lassoGfx.poly(lassoPts, estMarquee(lassoMode)).stroke({ color: ACCENT_GPU, width: 1.5 })
+      } else if (tracerPolyligneRognee(lassoPts, n, estMarquee(lassoMode))) {
+        lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
+      }
     }
     return
   }
@@ -20443,25 +20761,29 @@ function handlePointerUp(e: PointerEvent): void {
        * RELÂCHÉ. La désélection a donc bien lieu, simplement différée d'un
        * événement par rapport au posé (cf. la garde du `pointerdown`).
        */
-      // Le chemin du segment à main levée : de la RACINE, comme les deux autres
-      // frontières (`selLassoWorld`, le sommet polygonal). Il décrit le cadre du
-      // geste et repart à l'écran par `cheminVersEcran` — c'est `selectByLasso`
-      // qui, en aval, dira de quel nœud parle chaque trait testé. Même repère,
-      // vérifié composé.
+      // Le chemin du segment à main levée : dans les unités du NŒUD DE LA CAMÉRA
+      // (A42), comme les deux autres frontières (`selLassoWorld`, le sommet
+      // polygonal) — rangé à la racine, il s'effondrait au centre de la vue à
+      // ×10²⁰ et le lasso ne prenait plus rien. Il repart à l'écran par
+      // `cheminVersEcran` depuis ce nœud ; c'est `selectByLasso` qui, en aval,
+      // dira de quel nœud parle chaque trait testé. À la racine, `ecranVersNoeud`
+      // est l'expression de `screenToWorld`, au bit.
       //
       // ⚠️ MAIS ce chemin, comme les deux autres frontières, EST ABSENT DU RITE
       // DE REBASAGE (`camera.rebaseDemande`) : un rebasage pendant sa vie — et
       // il vit jusqu'au tap suivant, qui peut arriver après un long pan — le
       // décale SOUS lui. Bug PRÉEXISTANT, indépendant des nœuds, versé au
       // registre `docs/dettes-zoom-phase2.md` (leçon n°106 : la racine
-      // garantissait le repère ET une origine stable).
+      // garantissait le repère ET une origine stable). Hors racine, le monde
+      // d'un nœud est invariant par ce rite.
+      const nd = camera.node
       const w = new Array<number>(lassoPts.length)
       for (let i = 0; i < lassoPts.length; i += 2) {
-        const [wx, wy] = camera.screenToWorld(lassoPts[i]!, lassoPts[i + 1]!)
-        w[i] = wx
-        w[i + 1] = wy
+        camera.ecranVersNoeud(lassoPts[i]!, lassoPts[i + 1]!, nd)
+        w[i] = camera.ptX
+        w[i + 1] = camera.ptY
       }
-      appliquerChemin(w, true)
+      appliquerChemin(w, true, nd)
     } else {
       finirTapDeSelection()
     }
@@ -22110,10 +22432,29 @@ function enregistrerZone(): void {
     toast('Termine le geste avant d’enregistrer la zone')
     return
   }
-  const w = selLassoWorld
+  let w = selLassoWorld
   if (w === null || w.length < 6) {
     toast('Cette sélection n’a pas de contour — trace un lasso ou un rectangle pour pouvoir l’enregistrer comme zone')
     return
+  }
+  // Une zone est en unités de RACINE (son repère d'enregistrement,
+  // `origineSelections`), la frontière dans celles de SON nœud depuis A42 : une
+  // frontière née profond y est ramenée par l'écran — exactement ce que faisait
+  // `selectByLasso` avant A42, donc la même zone qu'avant, au même arrondi. À la
+  // racine, le tableau lui-même, comme avant.
+  if (selLassoNd !== 0) {
+    const e = cheminVersEcran(w, selLassoNd)
+    if (e === null) {
+      toast('Le contour de cette sélection est hors de vue — reviens vers lui pour l’enregistrer comme zone')
+      return
+    }
+    const r = new Array<number>(e.length)
+    for (let i = 0; i < e.length; i += 2) {
+      const [wx, wy] = camera.screenToWorld(e[i]!, e[i + 1]!)
+      r[i] = wx
+      r[i + 1] = wy
+    }
+    w = r
   }
   const nom = window.prompt('Nom de la zone', `Zone ${etatSelections().selections.length + 1}`)
   // Annulé : rien n'est écrit, et surtout pas une zone au nom d'usine que
@@ -22172,7 +22513,11 @@ function rechargerZone(id: number): void {
     toast(`Zone « ${z.nom} » : le repère du dessin a changé depuis (rebasage d’origine) — elle ne désigne plus rien. Refais-la.`)
     return
   }
-  selectByLasso(cheminVersEcran(z.poly))
+  // En unités de RACINE (cf. `enregistrerZone`) : la racine est dans toute
+  // chaîne, la projection ne refuse pas — le `null` n'est qu'un filet.
+  const e = cheminVersEcran(z.poly, 0)
+  if (e === null) return
+  selectByLasso(e)
   camera.dirty = true
   toast(`Zone « ${z.nom} » — ${nTraits(selected.size)} pris`)
 }

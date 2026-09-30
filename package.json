@@ -94,6 +94,7 @@
     "banc:mcp": "node bancs/banc-mcp.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",
+    "banc:lasso-profond": "node bancs/banc-lasso-profond.mjs",
     "banc:fusion-bas": "node bancs/banc-fusion-bas.mjs",
     "banc:remplissage-noyau": "node bancs/banc-remplissage-noyau.mjs",
     "banc:transform-profond": "node bancs/banc-transform-profond.mjs",

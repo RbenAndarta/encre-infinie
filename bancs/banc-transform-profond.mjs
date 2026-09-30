@@ -73,13 +73,14 @@
  * identiques) : HEAD 129 OK · 47 KO (×1 et ×10⁶ verts ; ancêtre racine vert
  * sauf le cas 9) ; premier jet (toast au posé, sans abandon) 184 OK · 8 KO
  * (cas 8, 9 et 10) ; correctif 192 OK · 0 KO · 14 contre-preuves · 2 non joués
- * (A42), idem en `?legacy=1`.
+ * (A42), idem en `?legacy=1`. Depuis A42/A52 (lasso dans les unités du nœud de
+ * la caméra, `banc:lasso-profond`), la découpe au lasso se JOUE aussi à ×10²⁰
+ * et dans l'étage 2 : base 5082b01 202 OK · 1 KO (la découpe à ×10²⁰), correctif
+ * A42 210 OK · 0 KO · 14 contre-preuves.
  *
- * ⚠️ Un chemin de lasso à main levée laissé OUVERT (il l'est toujours au
- * relâché) puis un zoom vers ×10¹⁸ fait tomber la PAGE (« Target crashed »),
- * sur HEAD comme sur le correctif — défaut préexistant, hors tranche (famille
- * A42 : le chemin est rangé en unités de racine). Le banc referme le chemin
- * (Échap) après tout lasso.
+ * Le banc referme le chemin (Échap) après tout lasso — il le faisait contre le
+ * plantage d'A52 (un chemin ouvert puis un zoom vers ×10¹⁸), corrigé depuis ;
+ * la sortie reste la sienne.
  *
  * ⚠️ Un geste qui n'a RIEN écrit (HEAD en profondeur) n'est pas suivi de son
  * ⌘Z : annuler déferait le DÉCOR (la naissance de C) et contaminerait les cas
@@ -91,9 +92,9 @@
  * sélection vide — zéro attendu dans le cas courant (sélection dans le nœud de
  * la caméra), une poignée par frame quand la sélection vit dans un ANCÊTRE.
  *
- * ⚠️ Le lasso à main levée est INERTE à ×10²⁰ et dans l'étage 2 (constat A42,
- * hors tranche : son chemin est rangé en unités de racine) — la découpe y est
- * déclarée NON JOUÉE ; la sélection s'y fait au tap.
+ * La sélection d'un trait se fait au TAP à tous les paliers (il vise par
+ * `noeudsActifs()`) ; la découpe, au lasso — le lasso était INERTE à ×10²⁰ et
+ * dans l'étage 2 jusqu'à A42.
  *
  * ⚠️ SANS `?seed=` — un semis pose des traits dans le décor. Le contexte
  * Playwright fournit une IndexedDB VIERGE et ÉPHÉMÈRE, sur un port qui n'est
@@ -393,8 +394,8 @@ async function planterDecor(page, cdp, j, nom, { etage, traits = ['T', 'C'] }) {
   return ids
 }
 
-/** Sélectionne un trait d'un TAP sur son encre (le lasso est inerte au fond,
- * A42 ; le tap vise par `noeudsActifs()` et marche à tout palier). */
+/** Sélectionne un trait d'un TAP sur son encre (le tap vise par
+ * `noeudsActifs()` et marche à tout palier). */
 async function tapSur(page, cdp, j, nom, id, p) {
   await deselectionner(page)
   const g = await tracer(page, cdp, [[p[0], p[1], 0.5]])
@@ -1061,7 +1062,7 @@ await jouer('BANC — transformations d’une sélection en zoom profond (B13, B
         ['×1', 1, 0, true],
         ['×10⁶', 1e6, 0, true],
         ['×10¹²', 1e12, 1, true],
-        ['×10²⁰', 1e20, 2, false],
+        ['×10²⁰', 1e20, 2, true],
       ]) {
         if (z !== 1) await poserZoom(page, z, ANCRE_ZOOM)
         const ids = await planterDecor(page, cdp, j, nom, { etage })
@@ -1121,7 +1122,7 @@ await jouer('BANC — transformations d’une sélection en zoom profond (B13, B
           await poserZoom(page, 2 ** 32 * 4.5e9, [W / 2, H / 2])
           const cam = await etageCam(page)
           j.cas('ancêtre · prémisse — la caméra est descendue dans l’étage 2', 'étage 2', `étage ${cam.etage}`, cam.etage === 2)
-          if (cam.etage === 2) await jouerPalier(page, cdp, j, 'ancêtre', { idT: ids.T, idC: ids.C, lasso: false, cout: true })
+          if (cam.etage === 2) await jouerPalier(page, cdp, j, 'ancêtre', { idT: ids.T, idC: ids.C, lasso: true, cout: true })
         }
       }
       j.cas('ancêtre · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
