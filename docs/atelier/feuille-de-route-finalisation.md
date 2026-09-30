@@ -61,7 +61,12 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [ ] A34b — bruit (échelle), trame (taille), glitch (bloc, zoom) : même classe, planchers en unités monde dans leurs
       passes ; + zone morte avant le premier cran d'une valeur rouverte ; `fxSignature` en flottants exacts (fusion
       refusée) ; foyerX/foyerY bornés à ±360 à la relecture ; angle du flou de mouvement sous rotation
-- [ ] A9 — accrochage (magnétisme) d'une sélection en zoom profond : index RACINE au lieu du nœud (`main.ts:14412`)
+- [x] A9 — accrochage (magnétisme) d'une sélection en zoom profond (2e947cd : lignes, seuil et guides dans les unités du
+      nœud de la sélection ; banc:snap-profond HEAD 15 KO → 0)
+- [ ] B13 — cadre, poignées, bulle d'angle d'une sélection INVISIBLES en profondeur (projetés depuis la racine) + B16
+      `layoutStrokeXform` — « transformations en zoom profond » du mandat
+- [ ] A42 — lasso à main levée INERTE à ×10²⁰ (chemin en unités de racine) ; A43 — saut de zoom direct hors bande (avec A36)
+- [ ] A40 — une bande de gomme du calque du dessus MIGRE avec la fusion et mord l'encre du dessous (leçon n°53)
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
 - [ ] Grain : il peint la couleur du PAPIER à alpha plein (`grain.ts:461`) — sur une encre posée, il montre le
       papier au lieu de l'encre du dessous
