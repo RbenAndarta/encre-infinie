@@ -78,8 +78,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       Recentrer jusqu'à ×10²⁰ ; banc:transform-profond 47 KO → 0)
 - [x] A52 + A42 — plus de plantage au zoom après un lasso, lasso actif à ×10²⁰ (commit « A52 + A42 » : garde du tracé,
       unités du nœud ; banc:lasso-profond 20 KO → 0)
-- [ ] **A53 (BLOQUANT)** — masque d'effet : disques de rayon r × zoom → plantage probable au zoom ; + TOUS les overlays d'outil
-      sous la garde du tracé (cadre de sélection, texte en unités de racine) et un banc qui balaie ×1 → ×10³⁰⁸ (leçon 179)
+- [x] A53 — tous les overlays d'outil bornés de ×1 à ×10³⁰⁸ (f14b041 : masque d'effet, grille de guides qui figeait la
+      page — A54 —, cadre, texte) ; texte dans les unités du nœud (3d3fd37) ; guides et masque encore en unités de racine
+      (bornés, mais placés à la racine en profondeur : dette)
 - [x] A42 (dans A52) ; A43 — saut de zoom direct hors bande (avec A36) reste ouvert
 - [ ] A40 — une bande de gomme du calque du dessus MIGRE avec la fusion et mord l'encre du dessous (leçon n°53)
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
