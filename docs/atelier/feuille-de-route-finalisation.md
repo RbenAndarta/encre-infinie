@@ -122,7 +122,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [x] D1 — l'Aérographe, premier trait DOUX (commit « D1 ») : couverture analytique exacte (≤ 0,5/255 contre l'oracle dans
       Pixi, jusqu'à ×10⁶), vif ≡ posé au pixel, dureté réglable, symétrie ; derrière la préférence « Expérimental » tant que
       D3′ n'est pas là (remplissage de 50 grands doux : 21-25 ms au p95, rouge ASSUMÉ)
-- [ ] D2 (pression, vitesse, inclinaison → OPACITÉ et flow, M6 ; effilage d'opacité) → D3′ (tuiles de calque : absorbe le
+- [x] D2 — pression / vitesse → OPACITÉ, fondus, atténuation (ff16cec ; inclinaison et flow restent à faire avec D3′)
+- [ ] D3′ (tuiles de calque : absorbe le
       sas, fait tomber le rouge du remplissage, porte A44 2e moitié) → H1/H2 (doigt, Wet Mix) → D4-D6
 - [ ] Grain à toute opacité (M3), grain « mobile » ; Shape (source, rotation, scatter, count, roundness)
 - [ ] Rendering : flow, glaze, bords humides, mode de fusion par trait ; Dual Brush
