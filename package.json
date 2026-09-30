@@ -95,6 +95,7 @@
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",
     "banc:fusion-bas": "node bancs/banc-fusion-bas.mjs",
     "banc:remplissage-noyau": "node bancs/banc-remplissage-noyau.mjs",
+    "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
     "mcp": "node serveur/mcp.js",
     "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },

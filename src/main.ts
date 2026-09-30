@@ -4715,13 +4715,33 @@ function layoutMounted(): void {
  * sur leur conteneur, les place tous — exactement comme `layoutStroke` place le
  * mesh d'un trait. Appelé aussi À LA CRÉATION du conteneur : un objet ajouté à
  * la scène après le layout de la frame doit être positionné tout de suite
- * (leçons n°9 et 34), jamais « au prochain layout ». */
+ * (leçons n°9 et 34), jamais « au prochain layout ».
+ *
+ * LA VUE DU NŒUD DU PARENT (B16), comme `layoutStroke` : son origine et son
+ * `drawZoom` sont dans les unités de SON nœud. Posé par la racine, l'aperçu
+ * d'un trait profond partait à ~10¹⁴ px — et comme le parent quitte le champ
+ * pour lui laisser la place, découper un trait profond le faisait DISPARAÎTRE.
+ * Nœud hors de la chaîne de la caméra (on a dézoomé au-dessus de lui, découpe
+ * toujours en attente) : l'aperçu se CACHE au lieu de rester figé à sa dernière
+ * place d'écran pendant que la vue bouge — la règle que le champ de ce nœud
+ * suit déjà pour toute son encre (`ChunkField.cacherTout`). Il réapparaît par
+ * la même ligne dès que le nœud redevient joignable. */
 function layoutPreviewOf(s: StrokeRec, host: Container): void {
+  if (!camera.poserVue(s.nd ?? 0)) {
+    host.visible = false
+    return
+  }
+  host.visible = true
+  const dxv = s.originX - camera.vueX
+  const dyv = s.originY - camera.vueY
+  const zv = camera.vueZoom
+  // La MÊME expression que `camera.worldToScreenX/Y`, opérande pour opérande :
+  // à la racine, l'aperçu tombe au bit là où il tombait.
   host.position.set(
-    camera.worldToScreenX(s.originX, s.originY),
-    camera.worldToScreenY(s.originX, s.originY),
+    dxv * zv * camera.cosA - dyv * zv * camera.sinA + camera.viewW / 2,
+    dxv * zv * camera.sinA + dyv * zv * camera.cosA + camera.viewH / 2,
   )
-  host.scale.set(camera.zoom / s.drawZoom)
+  host.scale.set(zv / s.drawZoom)
   host.rotation = camera.angle
 }
 
@@ -5711,8 +5731,31 @@ let selGeomEpoch = 0
 const bboxMemo: [number, number, number, number] = [0, 0, 0, 0]
 let bboxMemoEpoch = -1
 let bboxMemoVide = true
+/**
+ * LE NŒUD DONT `bboxMemo` PARLE (zoom ∞, B13) — celui des traits qui l'ont
+ * bornée, ou `-1` s'ils n'en partagent pas. Calculé dans la MÊME boucle que les
+ * bornes et armé par la MÊME époque : un nœud et des bornes qui viendraient de
+ * deux passes pourraient parler de deux sélections, et c'est exactement la n°50
+ * que ce champ existe pour fermer (des bornes de nœud projetées par la racine).
+ * Lu par `noeudBoite()`, jamais directement.
+ */
+let bboxMemoNd = 0
 const cadreMemo: [number, number, number, number] = [0, 0, 0, 0]
 let cadreMemoEpoch = -1
+/**
+ * LA VUE DE LA BOÎTE (B13) — la pose de la caméra dans les unités du nœud de la
+ * sélection, posée par `poserVueBoite()` et lue par `boiteEcranX/Y`. Trois
+ * scalaires et pas `camera.vueX/Y/Zoom` : ceux-là sont réécrits par tout appel
+ * de la caméra (les guides de l'aimant en posent d'autres au milieu du cadre),
+ * et une poignée projetée avec la pose d'un AUTRE nœud tomberait à 2³² près.
+ *
+ * En tête de module, avec le reste de ce que la boîte touche : la boîte est lue
+ * par le ticker et par le `pointerdown`, et tout ce qui la borde traverse le
+ * couloir `tools.install → clearSelection` (leçon n°11).
+ */
+let boiteVueX = 0
+let boiteVueY = 0
+let boiteVueZ = 1
 /** Dernière valeur ÉCRITE dans le champ d'angle, et dernier état du marqueur —
  * pour n'écrire dans le DOM que sur CHANGEMENT (garde N28 : six écritures par
  * pointermove pendant une rotation de cadre, dont un `title` de 180 caractères
@@ -5735,6 +5778,30 @@ let selBarresVu = ''
 let selSelShown = true
 let selXformShown = true
 let selCommunShown = true
+/**
+ * LE REFUS DE BOÎTE, À DEMEURE (B13, garde) — les contrôles de la barre qui
+ * transforment D'APRÈS la boîte (retourner, tourner de 45°, l'angle saisi,
+ * recentrer) sont GRISÉS, leur raison dans `title`, tant que la sélection est
+ * à cheval sur deux nœuds : elle n'a pas de boîte, donc ni pivot ni cadrage —
+ * leurs actions prendraient le centre d'une bbox qui mêle deux unités. Règle
+ * UX de Reda : jamais d'état sans indicateur (et, Color Fill éteint, ce grisé
+ * est le seul signe qu'une sélection à cheval existe).
+ *
+ * `selChevalVu` est le mémo de ce qui est ÉCRIT (le DOM ne bouge qu'à la
+ * transition) ; `titresBoite`, les titres d'origine, relevés au premier grisé.
+ * Déclarés ICI, au-dessus de `tools.install` : `syncChevalBoite` est appelée
+ * par `syncSelectionBar`, donc depuis `clearSelection` (leçon n°11).
+ */
+let selChevalVu = false
+const CONTROLES_BOITE = ['btn-sel-fliph', 'btn-sel-flipv', 'btn-sel-rot45', 'btn-sel-recentrer', 'sel-angle'].map(
+  (id) => document.getElementById(id) as HTMLButtonElement | HTMLInputElement | null,
+)
+const titresBoite: string[] = []
+const CHEVAL_TITRE =
+  'Sélection à cheval sur deux profondeurs : pas de boîte, donc ni retournement, ni rotation, ni recentrage — sélectionnez à une seule profondeur'
+/** Le même état, DIT À LA FORMATION : ⌘A et le lasso l'ajoutent à leur propre
+ * toast — le slot est unique, un second toast écraserait le leur. */
+const CHEVAL_ANNONCE = 'à cheval sur deux profondeurs : ni cadre ni poignées'
 /** Mémos de la pastille S/V : le DOM n'est touché que sur CHANGEMENT, comme
  * partout ailleurs dans cette fonction. */
 let pastilleSelVue = false
@@ -5768,6 +5835,8 @@ function syncSelectionBar(): void {
   // puis Échap, il affichait encore « −0 % de points · déviation max 0,00 px »
   // avec `selection = 0`. Fermé, l'appel ne coûte rien (garde dans la fonction).
   syncSimplify()
+  // Le grisé « à cheval » (B13) suit la sélection par la même porte.
+  syncChevalBoite()
   const sel = hasSelection()
   // La barre vit sous l'OUTIL de sélection (pour ses onglets de mode) ou avec
   // une sélection (pour ses actions). Appelée aussi au changement d'outil —
@@ -11310,6 +11379,9 @@ function selectByLasso(poly: number[]): void {
   // 6 de `banc:t3` lit la CONSOLE, pas le toast), et à traiter quand le toast
   // deviendra une file plutôt qu'un slot.
   if (enGroupe > 0) causes.push(`Groupe — ${nTraits(enGroupe)} de plus pris`)
+  // À cheval (B13) : une cause de plus, APRÈS les groupes (ils peuvent faire
+  // entrer un trait d'un autre nœud), dans le MÊME toast.
+  if (noeudBoite() === -1) causes.push(`Sélection ${CHEVAL_ANNONCE}`)
   if (causes.length > 0) toast(causes.join(' · '))
   // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
   selOriginal.clear()
@@ -13162,10 +13234,12 @@ function toutSelectionner(): void {
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
   syncSelectionBar()
   camera.dirty = true
+  // À cheval (B13) : dit DANS ce toast, pas dans un second qui l'écraserait.
   toast(
     selected.size === 0
       ? 'Ce calque est vide — rien à sélectionner'
-      : `Tout sélectionner — ${nTraits(selected.size)} sur le calque actif`,
+      : `Tout sélectionner — ${nTraits(selected.size)} sur le calque actif` +
+          (noeudBoite() === -1 ? ` · ${CHEVAL_ANNONCE}` : ''),
   )
 }
 
@@ -13310,6 +13384,19 @@ function appliquerVerrous(ids: number[], to: boolean): void {
  *
  * `stopGlide` d'abord, comme `fitToInk` : une nouvelle commande de caméra rend
  * la main à l'utilisateur au lieu de composer avec l'inertie en cours.
+ *
+ * ⚠️ LES BORNES SONT DANS LES UNITÉS DU NŒUD DE LA SÉLECTION (B13) — et `fitTo`
+ * vise une pose de RACINE (il y remonte d'abord). Sur une sélection profonde il
+ * envoyait la caméra à ses coordonnées LOCALES lues comme des coordonnées de
+ * racine : 2³² fois trop loin par étage, l'encre hors de l'écran. Racine : le
+ * chemin d'avant, au bit. Nœud : le MÊME cadrage (même marge, même étendue du
+ * quad penché), posé DANS ce nœud par `allerEtage` — la porte des repères
+ * profonds, qui glisse dans l'étage de la caméra et saute net vers un autre
+ * (T5c). Le plafond du document n'y est pas appliqué, et il n'a pas à l'être :
+ * la boîte porte la marge `brush.size / drawZoom` de chaque trait, donc le
+ * cadrage vaut au plus ~`viewH · drawZoom / (2 · size)`, quelques décades
+ * au-dessus du zoom de dessin, là où le plafond en laisse `RATIO_MAX` = 10¹¹.
+ * À cheval sur deux nœuds : pas de boîte, donc pas de cadrage — refus annoncé.
  */
 function recentrerSelection(): void {
   const b = selectionBBoxWorld()
@@ -13317,8 +13404,35 @@ function recentrerSelection(): void {
     toast('Rien à recentrer')
     return
   }
-  camera.stopGlide()
-  camera.fitTo(b[0], b[1], b[2], b[3], Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
+  const nd = noeudBoite()
+  if (nd === -1) {
+    toast('Sélection à cheval sur deux profondeurs — rien à recentrer d’un seul cadre')
+    return
+  }
+  const marge = Math.min(camera.viewW, camera.viewH) * FIT_MARGE
+  if (nd === 0) {
+    camera.stopGlide()
+    camera.fitTo(b[0], b[1], b[2], b[3], marge)
+  } else {
+    // L'arithmétique de `fitTo`, dans les unités du nœud. Son cas dégénéré
+    // (aire nulle, fenêtre plus étroite que ses marges) CENTRE sans zoomer ;
+    // ici il est inatteignable (la boîte porte ses marges de brosse) et il se
+    // REFUSE plutôt que d'inventer un zoom — `!(z > 0)` attrape aussi NaN.
+    const w = b[2] - b[0]
+    const h = b[3] - b[1]
+    const ew = Math.abs(w * camera.cosA) + Math.abs(h * camera.sinA)
+    const eh = Math.abs(w * camera.sinA) + Math.abs(h * camera.cosA)
+    const z = Math.min((camera.viewW - 2 * marge) / ew, (camera.viewH - 2 * marge) / eh)
+    if (!(z > 0 && Number.isFinite(z)) || camera.table.get(nd) === undefined) {
+      toast('Recentrage impossible à cette profondeur — la vue n’a pas bougé')
+      return
+    }
+    camera.stopGlide()
+    camera.allerEtage(nd, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, z, false)
+    // `allerEtage` ne touche pas `dirty` (contrat écrit) : le saut net vers un
+    // autre étage pose la vue sans passer par l'interpolation.
+    camera.dirty = true
+  }
   // Le mémo d'aller-retour de `F` est ABANDONNÉ : il décrit une pose de retour
   // qui n'a plus de sens une fois qu'une autre commande a bougé la caméra, et
   // le sens SÛR de l'échec est de refaire un cadrage neuf (cf. `fitMemo`).
@@ -15219,11 +15333,16 @@ function selectionBBoxWorld(): [number, number, number, number] | null {
   let y0 = Infinity
   let x1 = -Infinity
   let y1 = -Infinity
+  // Le nœud des bornes (B13), dans la même boucle : -2 = « aucun trait vu ».
+  let nd = -2
   for (const s of selected) {
     if (s.wx0 < x0) x0 = s.wx0
     if (s.wy0 < y0) y0 = s.wy0
     if (s.wx1 > x1) x1 = s.wx1
     if (s.wy1 > y1) y1 = s.wy1
+    const v = s.nd ?? 0
+    if (nd === -2) nd = v
+    else if (nd !== v) nd = -1
   }
   // Découpes EN ATTENTE : la boîte cadre les tronçons INTÉRIEURS, jamais les
   // traits parents entiers (qui débordent largement du lasso). Les bornes sont
@@ -15242,15 +15361,104 @@ function selectionBBoxWorld(): [number, number, number, number] | null {
     if (wy0 < y0) y0 = wy0
     if (wx1 > x1) x1 = wx1
     if (wy1 > y1) y1 = wy1
+    // Le parent en attente COMPTE : ses tronçons sont dans la boîte, dans ses
+    // unités — et `selected` peut être VIDE (un lasso qui ne fait que couper).
+    const v = s.nd ?? 0
+    if (nd === -2) nd = v
+    else if (nd !== v) nd = -1
   }
   bboxMemoEpoch = selGeomEpoch
   bboxMemoVide = x0 > x1
+  bboxMemoNd = nd === -2 ? 0 : nd
   if (bboxMemoVide) return null
   bboxMemo[0] = x0
   bboxMemo[1] = y0
   bboxMemo[2] = x1
   bboxMemo[3] = y1
   return bboxMemo
+}
+
+/**
+ * LE NŒUD DE LA BOÎTE DE SÉLECTION (zoom ∞, B13/B16) — celui dont les bornes de
+ * `selectionBBoxWorld` et de `boiteCadre` sont les unités, ou `-1` pour une
+ * sélection À CHEVAL sur deux nœuds.
+ *
+ * C'est le nœud de la BOÎTE, pas celui de `selected` : un lasso qui ne fait que
+ * COUPER laisse `selected` vide et met ses tronçons dans la boîte par
+ * `pendingInsideBox` — `ndCommun(selected)` y rendait la racine, et le posé
+ * dans la boîte, la poignée saisie et la matrice du geste mesuraient alors un
+ * pointeur de racine contre des bornes de nœud. Lu par les instruments de la
+ * boîte (cadre, poignées, bulle, recentrage) et par le geste qu'ils ouvrent.
+ *
+ * MÉMORISÉ avec les bornes (`bboxMemoNd`), sur la même époque, qui compte déjà
+ * chaque écrivain d'appartenance et de géométrie (garde N28) : le `nd` d'un
+ * trait ne change jamais après sa naissance, donc rien d'autre ne peut le
+ * périmer. O(1) par frame au repos — là où `ndCommun(selected)` parcourait la
+ * sélection à chaque appel.
+ */
+function noeudBoite(): number {
+  selectionBBoxWorld()
+  return bboxMemoNd
+}
+
+/**
+ * POSE LA VUE DE LA BOÎTE (B13) — `boiteVueX/Y/Z` dans les unités du nœud de la
+ * sélection. Rend **false** sur une sélection à cheval (`-1` : pas de boîte),
+ * ou sur un nœud que la caméra ne sait pas placer (hors de sa chaîne) ; le
+ * lecteur s'abstient alors, comme `layoutStroke` : projeter par la racine
+ * afficherait le cadre à 2³² près avec l'aplomb d'un calcul juste (n°64).
+ *
+ * Sans allocation dans le cas courant (sélection dans le nœud de la caméra, et
+ * TOUJOURS tant que tout le document est à la racine) : `poserVue` y recopie la
+ * pose. Un nœud ancêtre coûte un tableau de chaîne par appel.
+ */
+function poserVueBoite(): boolean {
+  const nd = noeudBoite()
+  if (nd === -1 || !camera.poserVue(nd)) return false
+  boiteVueX = camera.vueX
+  boiteVueY = camera.vueY
+  boiteVueZ = camera.vueZoom
+  return true
+}
+
+/** Un point de la boîte à l'écran, depuis la vue posée par `poserVueBoite`.
+ * La MÊME expression que `camera.worldToScreenX/Y`, opérande pour opérande
+ * (ancrage écrit sur `noeudVersEcran`) : à la racine, `poserVue(0)` recopie la
+ * pose et la boîte tombe au bit là où la 3E la posait. */
+function boiteEcranX(wx: number, wy: number): number {
+  return (wx - boiteVueX) * boiteVueZ * camera.cosA - (wy - boiteVueY) * boiteVueZ * camera.sinA + camera.viewW / 2
+}
+function boiteEcranY(wx: number, wy: number): number {
+  return (wx - boiteVueX) * boiteVueZ * camera.sinA + (wy - boiteVueY) * boiteVueZ * camera.cosA + camera.viewH / 2
+}
+
+/**
+ * SEUL écrivain du grisé « à cheval » (cf. `CONTROLES_BOITE`) — dérivé de la
+ * sélection, jamais un drapeau : `syncSelectionBar` l'appelle à chaque
+ * changement de sélection, et `drawSelectionBox` à chaque frame où une
+ * sélection vit, parce qu'une sélection peut PERDRE un membre sans passer par
+ * la barre (`removeStroke` ne la resynchronise que quand elle se vide : un ⌘Z
+ * qui retire l'unique trait de l'autre nœud laisserait sinon les boutons
+ * grisés sous une boîte redevenue réelle). Le DOM ne bouge qu'à la transition.
+ * `hasSelection()` d'abord : au démarrage (`tools.install → clearSelection`),
+ * la boîte n'est pas lue.
+ */
+function syncChevalBoite(): void {
+  const cheval = hasSelection() && noeudBoite() === -1
+  if (cheval === selChevalVu) return
+  selChevalVu = cheval
+  CONTROLES_BOITE.forEach((el, i) => {
+    if (el === null) {
+      console.warn('[encre] barre de sélection : un contrôle de la boîte manque au DOM')
+      return
+    }
+    if (cheval) {
+      titresBoite[i] = el.title
+      el.title = CHEVAL_TITRE
+    } else if (titresBoite[i]) el.title = titresBoite[i]!
+    else el.removeAttribute('title')
+    el.disabled = cheval
+  })
 }
 
 // ————————————————————— transformation de sélection (3E) —————————————————————
@@ -15773,10 +15981,22 @@ function boiteCadre(): [number, number, number, number] | null {
  * arrive à l'écran en pos + R·diag(sx,sy)·p·(zoom/drawZoom). */
 function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
   if (!s.mesh) return
+  // LA VUE DU NŒUD DU TRAIT (B16), comme `layoutStroke` : l'origine, la matrice
+  // (pivot et translation sont dans les unités de la boîte, donc de ce nœud) et
+  // `drawZoom` en sont toutes les trois. Projetée par la racine, la sélection
+  // profonde partait à ~10¹⁴ px dès le premier mouvement de la poignée — ce qui
+  // n'était inoffensif que parce que la poignée ne mordait pas (B13). Refus = le
+  // mesh reste où il est, jamais posé à la racine (n°64).
+  if (!camera.poserVue(s.nd ?? 0)) return
   const [wox, woy] = xformPoint(s.originX, s.originY, tf)
-  const px = camera.worldToScreenX(wox, woy)
-  const py = camera.worldToScreenY(wox, woy)
-  const k = camera.zoom / s.drawZoom
+  const dxv = wox - camera.vueX
+  const dyv = woy - camera.vueY
+  const zv = camera.vueZoom
+  // La MÊME expression que `camera.worldToScreenX/Y`, opérande pour opérande :
+  // à la racine, le geste de la 3E au bit.
+  const px = dxv * zv * camera.cosA - dyv * zv * camera.sinA + camera.viewW / 2
+  const py = dxv * zv * camera.sinA + dyv * zv * camera.cosA + camera.viewH / 2
+  const k = zv / s.drawZoom
   // L'angle du canevas se COMPOSE avec celui du geste, il ne s'y substitue pas :
   // R(caméra)·R(θ) = R(caméra + θ). À angle 0 la somme rend `tf.theta` au bit,
   // donc le geste validé en 3E reste littéralement le même calcul.
@@ -16064,11 +16284,23 @@ function applyTransformOp(tf: XformState): void {
 }
 
 /** Coordonnées écran des 8 poignées d'échelle + rotation + nœud de boîte,
- * depuis la bbox monde (tournée de `selBoxAngle` autour de son centre, T17). */
-function handlePositions(b: [number, number, number, number]): Record<XformHandle, [number, number]> {
+ * depuis la bbox monde (tournée de `selBoxAngle` autour de son centre, T17).
+ *
+ * Projetées depuis le NŒUD de la sélection (B13), dont la bbox porte les
+ * unités : depuis la racine, les poignées d'une sélection profonde partaient à
+ * ~10¹⁴ px et le hit-test ne mordait jamais — ni rotation ni échelle en
+ * profondeur. `null` = pas de boîte projetable (sélection à cheval, nœud hors
+ * de la chaîne de la caméra) : les trois lecteurs s'abstiennent.
+ *
+ * `posee` : l'appelant vient de poser la vue de la boîte (`drawSelectionBox`,
+ * par frame) — un second `poserVue` coûterait un second tableau de chaîne par
+ * frame quand la sélection vit dans un nœud ANCÊTRE de la caméra. Seul le cadre
+ * le passe, et rien n'appelle `poserVueBoite` entre les deux. */
+function handlePositions(b: [number, number, number, number], posee = false): Record<XformHandle, [number, number]> | null {
+  if (!posee && !poserVueBoite()) return null
   const ecran = (wx: number, wy: number): [number, number] => {
     const [x, y] = pointBoite(wx, wy, b)
-    return [camera.worldToScreenX(x, y), camera.worldToScreenY(x, y)]
+    return [boiteEcranX(x, y), boiteEcranY(x, y)]
   }
   const mwx = (b[0] + b[2]) / 2
   const mwy = (b[1] + b[3]) / 2
@@ -16109,6 +16341,7 @@ function handlePositions(b: [number, number, number, number]): Record<XformHandl
  * arêtes. */
 function hitTestHandle(cx: number, cy: number, b: [number, number, number, number]): XformHandle | null {
   const p = handlePositions(b)
+  if (p === null) return null
   const order: XformHandle[] = ['boxrot', 'rotate', 'nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']
   for (const h of order) {
     const pos = p[h]
@@ -16187,8 +16420,10 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   const [pvx, pvy] = pivotFor(h, b)
   // L'ancre de transformation vit dans le nœud des traits transformés : la
   // boîte, le pivot et le point saisi doivent être dans LE MÊME repère, sans
-  // quoi la matrice composée mélangerait deux unités (n°50).
-  const ndXf = ndCommun(selected)
+  // quoi la matrice composée mélangerait deux unités (n°50). Le nœud de la
+  // BOÎTE (B13), pas celui de `selected` : une découpe en attente seule laisse
+  // `selected` vide, et `ndCommun` y rendait la racine sous des bornes de nœud.
+  const ndXf = noeudBoite()
   // LE REFUS SE PREND AVANT LA PREMIÈRE ÉCRITURE D'ÉTAT (dette B2, soldée à la
   // levée) — et il est ATTEIGNABLE depuis qu'un trait peut naître profond : un
   // lasso à cheval sur deux nœuds n'a pas de delta unique, donc pas de matrice.
@@ -16278,14 +16513,25 @@ function showXformAngle(theta: number): void {
   let deg = Math.round((theta * 180) / Math.PI)
   deg = (((deg % 360) + 360) % 360) // → [0, 360)
   if (deg > 180) deg -= 360 // → (-180, 180]
-  showLecture(
-    `${deg}°`,
-    camera.worldToScreenX(twx, twy),
-    // Les 40 px sont un décalage d'ÉCRAN (la bulle se pose au-dessus du haut de
-    // la fenêtre, pas au-dessus du haut de la boîte) : ils restent hors de la
-    // projection, sans quoi la bulle tournerait autour de son ancre.
-    camera.worldToScreenY(twx, twy) - 40,
-  )
+  // Le haut de la boîte est dans les unités du NŒUD de la sélection (B13) : la
+  // bulle se projette depuis lui, comme le cadre qu'elle accompagne. Sur un
+  // refus, la bulle se CACHE — laissée, elle afficherait un angle périmé à une
+  // place qui ne veut plus rien dire. Ce refus est aujourd'hui INATTEIGNABLE :
+  // `updateXform`, le seul appelant, vient de convertir le pointeur dans le
+  // MÊME nœud et sort avant sur le même refus ; une caméra qui emporte la boîte
+  // hors de portée en plein geste (la molette) est traitée par le ticker, qui
+  // abandonne le geste et cache la bulle (`abandonnerXformHorsVue`). Le cacher
+  // ici quand même coûte une ligne et ferme la porte à un appelant futur.
+  if (poserVueBoite()) {
+    showLecture(
+      `${deg}°`,
+      boiteEcranX(twx, twy),
+      // Les 40 px sont un décalage d'ÉCRAN (la bulle se pose au-dessus du haut de
+      // la fenêtre, pas au-dessus du haut de la boîte) : ils restent hors de la
+      // projection, sans quoi la bulle tournerait autour de son ancre.
+      boiteEcranY(twx, twy) - 40,
+    )
+  } else hideLecture()
   // Le champ de la barre (T17) affiche la MÊME grandeur au même instant : deux
   // lectures d'angle qui divergeraient seraient un chiffre invérifiable
   // (leçon n°78). Il redit l'angle de BOÎTE dès que le geste se referme, par
@@ -16320,8 +16566,10 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
   if (!xformStarted && Math.hypot(cx - xDownX, cy - xDownY) <= DRAG_EPS_PX) return
   const tf = activeXform
   // Même repère qu'à l'ouverture du geste — `tf` porte déjà la boîte de départ
-  // dans ce nœud-là.
-  const ndXf = ndCommun(selected)
+  // dans ce nœud-là. Le nœud de la BOÎTE, comme `startXform` : au premier
+  // mouvement la découpe n'est pas encore matérialisée (`selected` peut être
+  // vide), et ses morceaux héritent ensuite du nœud de leur parent.
+  const ndXf = noeudBoite()
   if (ndXf === -1 || !camera.ecranVersNoeud(cx, cy, ndXf)) return
   const wx = camera.ptX
   const wy = camera.ptY
@@ -16694,6 +16942,32 @@ function cancelXform(): void {
   xHandle = null
   activeXform = null
   hideLecture()
+}
+
+/**
+ * LA BOÎTE A QUITTÉ LA VUE EN PLEIN GESTE DE POIGNÉE (B13/B16, garde) — la
+ * molette zoome pendant une poignée (`isDrawing` n'inclut pas `xforming`), et
+ * une dizaine de crans vers l'arrière font remonter la caméra AU-DESSUS du
+ * nœud de la sélection : `poserVueBoite` refuse alors, `layoutStrokeXform` ne
+ * pose plus les meshes (ils resteraient FIGÉS à l'écran pendant que la vue
+ * bouge) et le pointeur ne se convertit plus dans les unités de la matrice.
+ * Le geste n'a plus de repère : il est ANNULÉ, par la porte de l'Échap —
+ * `cancelXform` rend les points intacts, `endSelectionDrag` les traits au
+ * champ, une découpe déjà matérialisée reste son propre pas d'undo — et on le
+ * DIT si quelque chose avait bougé (même règle que l'Échap : un geste qui
+ * n'avait rien fait ne s'annonce pas « annulé »).
+ *
+ * Appelée par le ticker, et seulement sous `xforming`. Le relâché qui suivra
+ * traverse `handlePointerUp` sans rien commettre : plus aucun drapeau levé.
+ */
+function abandonnerXformHorsVue(): void {
+  const avaitBouge = xformStarted
+  cancelXform()
+  endSelectionDrag()
+  sealPendingSplitOp()
+  gesturePointer = -1 // le porteur meurt avec le geste (leçon n°71)
+  camera.dirty = true
+  if (avaitBouge) toast('Transformation annulée — la vue a quitté la profondeur de la sélection')
 }
 
 /** Retourne la sélection (bouton barre) autour de son centre — op immédiate. */
@@ -17196,12 +17470,22 @@ function drawSelectionBox(): void {
   // La boîte du CADRE (constat n°28) : identique à la bbox droite tant que le
   // nœud jaune n'a rien fait, recadrée sur le contenu dès que le cadre penche.
   const b = boiteCadre()
-  if (!b) return
+  // Le grisé « à cheval » tenu À CHAQUE frame où une sélection vit (cf.
+  // `syncChevalBoite` : un membre peut partir sans passer par la barre). Une
+  // comparaison de booléens hors transition.
+  syncChevalBoite()
+  // Les bornes sont dans les unités du NŒUD de la sélection (B13) : elles se
+  // projettent depuis lui, jamais depuis la racine — qui envoyait le cadre et
+  // les poignées d'une sélection profonde à ~10¹⁴ px. Sélection à cheval ou
+  // nœud hors de la chaîne de la caméra : ni cadre ni poignées. À cheval, la
+  // barre le dit (grisé et `title`, `syncChevalBoite`) et la formation l'a
+  // annoncé (⌘A, lasso) ; la teinte (Color Fill allumé) montre les traits pris.
+  if (!b || !poserVueBoite()) return
   const toScreen = (wx: number, wy: number): [number, number] => {
     let x = wx
     let y = wy
     if (activeXform) [x, y] = xformPoint(wx, wy, activeXform)
-    return [camera.worldToScreenX(x, y), camera.worldToScreenY(x, y)]
+    return [boiteEcranX(x, y), boiteEcranY(x, y)]
   }
   // cadre : 4 coins transformés par la matrice pendant un geste (le rectangle
   // tourne/s'échelle avec le contenu, façon Procreate) — et INCLINÉS de l'angle
@@ -17270,7 +17554,10 @@ function drawSelectionBox(): void {
   // plus du même côté). La décision de Reda en 3E (« Procreate fidèle ») n'est
   // pas touchée : le jaune s'AJOUTE, il ne remplace rien.
   if (xforming) return
-  const p = handlePositions(b)
+  // La vue de la boîte est posée en tête de fonction ; les guides n'écrivent
+  // que `camera.vue*`, jamais `boiteVue*`.
+  const p = handlePositions(b, true)
+  if (p === null) return
   // Une tige par nœud, de SA couleur : le vert monte du bord haut, le jaune
   // descend du bord bas. La tige verte unique qui traversait les deux laissait
   // croire que le jaune était l'extrémité du geste vert.
@@ -18157,18 +18444,19 @@ surface.addEventListener('pointerdown', (e) => {
        * — on saisirait à côté de ce qu'on voit. À angle nul, `pointBoiteLocal`
        * rend ses arguments et la comparaison est celle de la 3E, au bit.
        *
-       * SÉLECTION À CHEVAL sur deux nœuds (`ndCommun` rend `-1`), ou nœud
+       * SÉLECTION À CHEVAL sur deux nœuds (`noeudBoite` rend `-1`), ou nœud
        * injoignable : la question « le posé est-il dans la boîte ? » n'a pas de
        * réponse, donc on ne répond pas — le geste tombe dans la branche du
        * dessous, comme un clic à côté. AUCUN état n'est armé au passage :
        * `movingSel` et les six mémos du glissement ne s'écrivent que dans la
        * branche prise, jamais avant elle.
        *
-       * Le parcours de `selected` que coûte `ndCommun` est du même ordre que
-       * celui de `selectionBBoxWorld`, fait douze lignes plus haut sur le MÊME
-       * ensemble — et c'est un `pointerdown`, pas un `pointermove`.
+       * Le nœud de la BOÎTE (B13), et non `ndCommun(selected)` : un lasso qui ne
+       * fait que COUPER un trait profond laisse `selected` vide, `ndCommun` y
+       * rendait la racine, et le posé de racine tombait hors d'une boîte de
+       * nœud — on ne pouvait pas saisir le morceau qu'on venait de découper.
        */
-      const ndBoite = ndCommun(selected)
+      const ndBoite = noeudBoite()
       let dansBoite = false
       if (ndBoite !== -1 && camera.ecranVersNoeud(e.clientX, e.clientY, ndBoite)) {
         const m = 8 / camera.vueZoom
@@ -21964,6 +22252,10 @@ for (const [bid, fn] of [
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
+    // Un bouton GRISÉ n'agit pas (B13 : les contrôles de la boîte, à cheval) —
+    // l'indicateur dit l'état effectif, quel que soit le sort que le navigateur
+    // réserve aux événements de pointeur sur un contrôle désactivé.
+    if ((e.currentTarget as HTMLButtonElement).disabled) return
     // MÊME verrou de geste que ⌘C/⌘X, que le clavier et que les boutons
     // Annuler/Rétablir : ces six-là étaient les derniers points d'entrée à
     // muter la sélection sans le porter. Scénario réel : un doigt glisse la
@@ -22251,6 +22543,10 @@ app.ticker.add(() => {
   // chemin qui n'a existé à AUCUNE frame. C'est exactement pour ça que
   // `lassoActive` y figure : même donnée, conséquence moins grave.
   if (!drawing && !movingSel && !lassoActive && !cutActive) camera.update(app.ticker.deltaMS)
+  // Une bascule d'étage qui emporte la caméra AU-DESSUS du nœud de la sélection
+  // pendant une poignée abandonne le geste (B13/B16, cf. la fonction). Hors
+  // geste de poignée : une lecture de booléen par frame.
+  if (xforming && !poserVueBoite()) abandonnerXformHorsVue()
   /**
    * LE RITE DE REBASAGE, DEMANDÉ PUIS JUGÉ (bug de l'encre fine, 2026-09-01).
    * La caméra propose ; l'encre dispose (`rebaseAcceptable`) ; un refus est un

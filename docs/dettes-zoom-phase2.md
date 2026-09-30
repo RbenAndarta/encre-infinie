@@ -158,8 +158,8 @@
 
 ## B'. DETTES OUVERTES PAR LA LEVÉE (T2b-2/T4) — atteignables MAINTENANT
 
-- [ ] **B13 — LES INSTRUMENTS DE SÉLECTION PROJETTENT EN RACINE, et c'est
-  VISIBLE.** `drawSelectionBox` (main.ts:13611) et `handlePositions`
+- [x] ~~**B13 — LES INSTRUMENTS DE SÉLECTION PROJETTENT EN RACINE, et c'est
+  VISIBLE.**~~ `drawSelectionBox` (main.ts:13611) et `handlePositions`
   (main.ts:12544) prennent une boîte rendue par `selectionBBoxWorld` — donc en
   unités du nœud des traits sélectionnés — et la projettent par
   `camera.worldToScreenX/Y`, c'est-à-dire depuis la RACINE. Sélectionner un
@@ -176,6 +176,79 @@
   d'où une tranche courte dédiée (mémoriser le nœud de la sélection à sa
   formation) plutôt qu'une ligne. **Découvert en mesurant la levée ; hors de son
   périmètre, et pas corrigé par elle.**
+  → **SOLDÉE par la tranche « B13 + B16 » (P0, 30/09), avec B16** (mêmes sites,
+  même triade). `ouvrirSnapBoite` et les guides l'étaient déjà par A9 (2e947cd).
+  Le nœud mémorisé est celui de la BOÎTE (`noeudBoite()`), calculé dans la MÊME
+  boucle que les bornes de `selectionBBoxWorld` et armé par la même époque
+  (`selGeomEpoch`, qui compte déjà chaque écrivain d'appartenance et de
+  géométrie ; le `nd` d'un trait ne change jamais) : O(1) par frame, aucun état
+  de plus à remettre à zéro. Cadre, poignées et bulle se projettent par
+  `poserVueBoite()` + `boiteEcranX/Y` (l'expression de `worldToScreenX/Y` sur la
+  pose du nœud) ; `startXform`, `updateXform` et le posé dans la boîte lisent le
+  même nœud ; « Recentrer » cadre DANS le nœud par `allerEtage` (glisse dans
+  l'étage de la caméra, saut net vers un autre — la porte des repères T5c), la
+  racine gardant `fitTo` au bit.
+  AMENDEMENT au texte ci-dessus : « le déplacement, lui, fonctionne » n'était vrai
+  que si `selected` était NON VIDE. Un lasso qui ne fait que COUPER un trait
+  profond laisse `selected` vide (la découpe vit dans `pendingInsideBox`) :
+  `ndCommun(∅)` rendait la racine, le posé tombait hors de la boîte — le morceau
+  découpé ne se SAISISSAIT pas (mesuré sur HEAD, ×10¹² et décor à cheval), et le
+  jour où la poignée aurait mordu, `startXform` aurait mesuré un pointeur de
+  racine contre des bornes de nœud. D'où le nœud de la BOÎTE et pas celui de
+  `selected`.
+  DÉCISION « à cheval » (sélection sur DEUX nœuds, ⌘A sur un document profond),
+  telle que la garde de la tranche l'a tranchée : pas de boîte — ses bornes
+  mêleraient deux unités, et aucun geste d'écran n'y a de matrice unique (le
+  glissement la refusait déjà, B3) — donc ni cadre ni poignées. L'état est DIT À
+  LA FORMATION (le toast de ⌘A et les causes du lasso portent « à cheval sur deux
+  profondeurs : ni cadre ni poignées », dans LEUR toast — le slot est unique) et
+  TENU tant qu'il dure : les contrôles qui transforment d'après la boîte
+  (Retourner H/V, ↻ 45°, la saisie d'angle, Recentrer) sont GRISÉS, leur raison
+  en `title` (`syncChevalBoite`, appelée par `syncSelectionBar` ET à chaque
+  frame par `drawSelectionBox` : `removeStroke` ne resynchronise la barre que
+  quand la sélection se vide, et un ⌘Z qui retire l'unique trait de l'autre nœud
+  laissait sinon la barre grisée sous une boîte redevenue réelle). Un contrôle
+  grisé N'AGIT PAS : Chrome délivre bel et bien `pointerdown` à un bouton
+  désactivé (mesuré, sabotage S9 : sans la garde du câblage, « Retourner H »
+  retourne une sélection à cheval autour d'un centre qui mêle deux unités). Le
+  premier jet disait l'état par un toast au POSÉ : refusé par la garde — il
+  partait sur TOUT posé, y compris le tap qui rendait un cadre. Le grisé ferme
+  aussi le résidu « Color Fill éteint + ⌘A à cheval = rien de visible » (la
+  rangée commune, angle et ↻ 45°, est visible sous S comme sous V). Pas de
+  conversion vers le nœud commun : elle exigerait une matrice par nœud, et
+  convertir un pivot de racine vers un nœud profond est la conversion « vers le
+  bas » que le §6.2-3 a mesurée non tenable.
+  ET LA MOLETTE PENDANT UNE POIGNÉE (garde) : `isDrawing` n'inclut pas
+  `xforming`, donc la molette zoome sous une poignée tenue ; quelques crans
+  vers l'arrière (onze juste après une descente, davantage plus haut dans
+  l'étage) font remonter la caméra au-dessus du nœud de la sélection, et le premier jet laissait le mesh FIGÉ à l'écran, la bulle
+  périmée, puis COMMETTAIT la rotation au relâché. Le ticker abandonne
+  désormais le geste dès que `poserVueBoite` refuse sous `xforming`
+  (`abandonnerXformHorsVue` : la porte de l'Échap — `cancelXform`,
+  `endSelectionDrag`, découpe matérialisée scellée — et un toast si quelque
+  chose avait bougé).
+  Banc `banc:transform-profond` (paliers ×1, ×10⁶, ×10¹², ×10²⁰, décors à cheval,
+  ancêtre — sélection dans l'étage 1, caméra dans l'étage 2 — et ancêtre racine ;
+  bases 49d184a et 2148999, chiffres identiques) : HEAD **129 OK · 47 KO** (×1
+  et ×10⁶ verts), premier jet rebasé **184 OK · 8 KO** (le toast au posé, le
+  grisé absent, la molette),
+  correctif **192 OK · 0 KO · 14 contre-preuves · 2 non joués** (la découpe au
+  lasso à ×10²⁰ et dans l'étage 2 : constat A42, lasso inerte), idem en
+  `?legacy=1`. Dix sabotages : les six des sites (S1-S6, mesurés sur la base
+  8e82d59 avec le premier jet) ne font tomber que les oracles de leur site, aux
+  paliers profonds seulement ; S7 (grisé non tenu par frame) → 1 KO, le ⌘Z qui
+  retire X ; S8 (pas d'abandon) → 3 KO, la molette ; S9 (garde du bouton
+  désactivé retirée) → 1 KO, le contrôle grisé qui agit ; S10 (bulle non cachée
+  sur refus de `showXformAngle`) → 0 KO, ATTENDU : ce refus est inatteignable
+  (`updateXform` sort avant, sur le même nœud), c'est l'abandon du ticker qui
+  cache la bulle. A/B à la racine sur `?seed=8000` (×0,5 ; ×0,02 avec 2 412
+  traits sélectionnés, 64 découpes en attente, 2 478 meshes en vol) : poignées,
+  bulle, meshes pendant la rotation, géométrie au lâcher, ⌘Z, pose après
+  « Recentrer », hôtes d'aperçu et images IDENTIQUES AU BIT (seule l'image
+  d'après « Recentrer » varie — témoin contre témoin aussi : cuisson asynchrone,
+  pas le correctif). Coût : 0 appel à `table.chaine()` par frame dans le cas
+  courant (sélection dans le nœud de la caméra), 1 par frame quand elle vit dans
+  un nœud ANCÊTRE.
 - [x] ~~**B14 — Un export SORT la caméra de son étage.**~~ `exporter.ts` restaure sa
   pose par les six SETTERS, qui appellent `racine()` : la caméra remonte, puis la
   bascule d'après la fait redescendre — et la pose locale reconvertie a perdu de
@@ -227,8 +300,8 @@
   px 15 242→0) devient px ~20 000 stables sur 7 DÉCADES ; la bande B27
   sans protection SE FERME (butée 10^11 < relais d'arête — aucune fenêtre
   sans régime sur le domaine navigable). (T-B27a.)
-- [ ] **B16 — L'APERÇU DE DÉCOUPE est posé par la RACINE : découper un trait
-  profond le ferait DISPARAÎTRE.** `layoutPreviewOf` (main.ts) écrit
+- [x] ~~**B16 — L'APERÇU DE DÉCOUPE est posé par la RACINE : découper un trait
+  profond le ferait DISPARAÎTRE.**~~ `layoutPreviewOf` (main.ts) écrit
   `host.position.set(camera.worldToScreenX(s.originX, s.originY), …)` et
   `host.scale.set(camera.zoom / s.drawZoom)` — deux grandeurs de RACINE sur une
   origine et un `drawZoom` qui sont, pour un trait profond, ceux de son nœud. Or
@@ -249,6 +322,51 @@
   non corrigé l'aurait dit couvert. Les trois se ressemblent assez pour qu'on
   croie l'un couvert par l'autre. À solder avec B13 : mêmes sites, même triade.
   (T2b-2/T4, garde src — reformulé par sa passe delta.)
+  → **SOLDÉE avec B13, dans la même tranche, les DEUX sites** : `layoutPreviewOf`
+  et `layoutStrokeXform` posent par `poserVue(s.nd ?? 0)` et l'expression de
+  `worldToScreenX/Y` sur la vue du nœud, échelle `vueZoom / drawZoom` — le
+  modèle de `layoutStroke`, au bit à la racine. Nœud injoignable : le mesh de
+  la poignée reste où il est (comme `layoutStroke`) ; l'APERÇU se CACHE
+  (`host.visible`), la règle que `ChunkField.cacherTout` applique déjà au champ
+  du même nœud — une découpe en attente survit à un dézoom qui ferait remonter
+  la caméra au-dessus du nœud, et un hôte figé à sa dernière place d'écran
+  serait de l'encre qui flotte. Mesuré par `banc:transform-profond` : l'aperçu
+  d'une découpe au lasso est vu à sa place (dehors ET dedans, pixels) à ×10¹² et
+  à cheval (HEAD : papier aux deux sondes — l'encre DISPARAISSAIT) ; pendant une
+  rotation par la poignée l'encre suit la matrice (pixels, HEAD : papier) ; le
+  morceau glissé et le morceau resté sont visibles chacun à sa place, ⌘Z rend le
+  trait entier au bit et au pixel, ⇧⌘Z les morceaux au pixel et, dans le nœud
+  (×10¹², à cheval), au bit. Seul le décor « ancêtre racine » (morceaux de
+  racine, caméra dans l'étage 1) rend après ⇧⌘Z une empreinte différente à
+  géométrie égale au millième de px — sur HEAD comme sur le correctif : un glissé
+  accumule ses deltas un par un, son rétablissement les rejoue d'un seul, autre
+  arrondi dès que les deltas ne sont plus exacts (préexistant, hors tranche). Les
+  sabotages S3 (aperçu par la racine) et S4 (mesh de poignée par la racine) font
+  tomber chacun son oracle, et lui seul.
+- [ ] **B56 — Les AUTRES lecteurs de `selectionBBoxWorld` ignorent son nœud.**
+  (a) `flipSelection` et `rotationExacte` (↔, ↕, ↻ 45°, saisie d'angle) prennent
+  le centre de la bbox pour PIVOT : sur une sélection À CHEVAL (⌘A sur un
+  document profond), ce centre mêle deux unités et `applyTransformOp` l'applique
+  à chaque trait dans les siennes — une partie de la sélection tourne autour
+  d'un point sans rapport avec elle (⌘Z la ramène). Même décision que B13 à
+  prendre : refus annoncé. → **(a) FERMÉE par la garde de B13** : les quatre
+  entrées (↔, ↕, ↻ 45°, saisie d'angle) sont GRISÉES sur une sélection à cheval
+  et le câblage refuse un bouton grisé (S9) ; les deux fonctions, elles, ne
+  refusent pas — un appelant futur hors de la barre devra le faire. (b)
+  `tiles.invalidate(b…)` — fin de glissé
+  (`handlePointerUp`), `endNudge`, `copySelectionToNewLayer`, la branche
+  `dragging` d'`applyTransformOp` — reçoit des bornes de NŒUD pour une sélection
+  profonde, alors que le champ lointain vit en unités de racine : la zone
+  invalidée n'a rien à voir avec celle qui a changé. **Lu au code, NON MESURÉ**
+  (tranche B13 + B16, hors de son périmètre : ces sites ne projettent rien à
+  l'écran).
+- [ ] **B57 — « Ajuster à l'écran » (`F`, 🌍 Vue globale) cadre en RACINE des
+  bornes de tous les nœuds.** `bboxEncreVisible` prend `wx0…wy1` de chaque trait
+  sans son `nd`, puis `fitTo` les lit comme des coordonnées de racine : un
+  document dont l'encre vit (aussi) en profondeur cadre un rectangle qui mêle
+  les unités — la même classe que le `recentrerSelection` de B13, sur le
+  document entier ; l'export « tout le dessin » lit le MÊME rectangle (7.1).
+  **Lu au code, NON MESURÉ** (tranche B13 + B16).
 - [ ] **B17 — Un ⌘Z sur le premier trait d'un nœud laisse un nœud MATÉRIALISÉ
   orphelin.** `addStroke` matérialise (le nœud quitte les « provisoires » et
   entre dans `entrees()`), et l'annulation ne le dé-matérialise pas. Le fichier
