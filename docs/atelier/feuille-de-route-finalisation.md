@@ -57,11 +57,14 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       de 232) — suites : génération et rendu en deux appels (120 Hz), appel isolé à 729-789 ms sous charge à trancher
 - [x] A32 — gomme en vue lointaine qui perçait TOUS les calques du dessous (4108383 : profondeur sans couleur, en tête
       de la plage de son calque ; le calque masqué n'y était pour rien)
-- [ ] A44 — la tuile MENT encore (mesuré, `banc:tuiles-calques`) : écrêtage hors base (197/255), Alpha Lock hors encre
-      (219), opacité de calque et Multiplier sur de l'encre (108, 133), effets absents (144) → stencil par plage de
-      calque pour écrêtage/Alpha Lock ; « tuiles par calque » pour le reste, à concevoir AVEC D3′ (tuiles de calque)
-- [ ] Suites A32 : `aDepth` pour toute tuile (+28 % d'octets par lot → unorm16), égalités d'order au rang dense ;
-      A45 : en `?legacy=1`, gomme pixel inerte de près mais appliquée par les tuiles
+- [x] A44 (1re moitié) — écrêtage et Alpha Lock EXACTS dans les tuiles (9a5fefa : stencil de la cible à profondeur,
+      époque des chaînes ; banc:tuiles-calques 16 KO → 0) ; suites d'A32 incluses (unorm16, rang dense)
+- [ ] A44 (2e moitié) — opacité de calque et Multiplier sur de l'encre, effets absents des tuiles → tuiles de calque,
+      avec D3′ ; latence : une tuile à P plages à stencil coûte ~3P appels de cuisson
+- [ ] A47 — la tuile rebouche une coupe plus étroite que deux rayons ; A48 — meshes d'un calque écrêté posés sur les
+      tuiles sans écrêtage ; A49 — trait à loupe qui saute pendant une poignée ; A50 — `retessPreview` en boucle au-delà
+      de 32 étages
+- [x] Suites A32 (R1-R4 : unorm16, rang dense, calques masqués) — dans 9a5fefa ; A45 (legacy : gomme pixel inerte de près mais appliquée par les tuiles) reste ouvert
 - [ ] Erreur après restauration du contexte (« useProgram: program not valid » + `TypeError … 'location'`)
 - [ ] A36 + P1 + P4 bis — vol entre repères à la Google Earth, précuisson de la destination, image basse
       résolution au retour (jamais de trous)
@@ -83,8 +86,7 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       gomme « tous les calques » interrompue efface comme au relâché — à vérifier sur la vraie Wacom de Reda
 - [ ] A41 — l'APERÇU de la gomme pixel « tous les calques » ne montre que le calque actif (le relâché efface tout)
 - [x] **« Fusionner vers le bas »** ne change plus le dessin en silence (règle symétrique opacité / mode / visibilité,
-      refus nommés, brouillons de l'IA qui « dessinent dans la cible » ; banc:fusion-bas HEAD 21 KO → 0) — commit
-      « Fusion vers le bas » ; « Aplatir en image » (exact comme Procreate) viendra avec le calque-image (P4)
+      refus nommés, brouillons de l'IA qui « dessinent dans la cible » ; banc:fusion-bas HEAD 21 KO → 0) — 49d184a ; « Aplatir en image » (exact comme Procreate) viendra avec le calque-image (P4)
 - [ ] Lot UX de la séance 1 : A21, A23-A27, A29, A33, U10-U14
 
 ## P1 — La sensation du trait (Reda : « pas harmonieux », « des saccades »)
