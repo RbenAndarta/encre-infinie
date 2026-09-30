@@ -293,6 +293,45 @@ export interface BrushOptions {
    * optionnels, absents = valeur de D1.
    */
   couverture?: { durete: number }
+  /**
+   * ═══ ÉCHANTILLONNAGE, VERSION 2 (A38a) — « les points SONT la ligne lissée » ═══
+   * (Reda : « une pression et une stabilisation harmonieuses, pas de saccade sur
+   * les arrondis »)
+   *
+   * ABSENT (toute valeur autre que `2`) : l'algorithme d'avant, AU BIT — les
+   * points bruts passent par `getStrokePoints`, dont le lissage est une moyenne
+   * PAR ÉCHANTILLON et qui SAUTE les points tant que la longueur parcourue
+   * n'atteint pas `size`. C'est ce qui laissait une CORDE droite au départ, une
+   * longueur parcourue gonflée (le bulbe de départ, A39 : le disque plein posé à
+   * ~4 px du point de pose), et un retard qui dépendait de la CADENCE du stylet
+   * (quatre fois plus à 60 Hz qu'à 240 Hz, et qui ondulait sous une cadence
+   * irrégulière).
+   *
+   * `2` : le lissage a eu lieu À LA SAISIE, à constante de TEMPS
+   * (`lisserPas`, appelé par `ingerer` de `main.ts` et par l'essai du Studio) —
+   * c'est la seule place où l'horodatage existe, les points rangés n'en portent
+   * pas. Le tessellateur prend donc les points TELS QUELS (`echantillonsV2`) :
+   * aucun saut, longueur parcourue VRAIE, aucune densification, aucune amorce.
+   * Et sur le RUBAN VIF, le fuseau de départ est FIXE (cf. `buildProfile`) : sans
+   * le saut, un fuseau qui grandirait avec le trait rongerait après coup une tête
+   * déjà affichée — l'encre fantôme du 2e jet d'A28.
+   *
+   * La même version porte la GÉOMÉTRIE d'A38 — une sémantique par version (leçon
+   * n°66) : la rampe de départ BORNÉE (`r(s) ≤ r₀ + s`, `buildProfile`) et le
+   * CONTOUR (A38b, `tessellateStroke`) — quads tangents aux disques, raccords de
+   * disque, disques emboîtés omis ; l'export vectoriel suit (`emettreContour`).
+   *
+   * ⚠️ PERSISTÉ, comme `grain` ou `exactCenterline` : c'est une propriété de ce
+   * qui a PRODUIT les points (le trait a été lissé à la saisie), pas une décision
+   * de la frame. Posé par le seul `makeBrush` (le trait de la main et l'essai du
+   * Studio) ; les tracés SYNTHÉTISÉS (QuickShape, mode ligne, API) ne le portent
+   * pas et gardent l'algorithme d'avant. Lu par une égalité STRICTE à chaque
+   * usage (leçon n°152) : une valeur inconnue relue d'un fichier rend l'ancien
+   * algorithme, jamais une géométrie inventée. Un morceau découpé l'hérite sans
+   * dommage — ses points sont bakés (`bakedRadius`), l'échantillonneur ne les
+   * relit plus.
+   */
+  echantillonnage?: 2
 }
 
 /**
@@ -946,6 +985,8 @@ function toInput(rawPoints: number[][] | Float32Array): number[][] {
  * synchrone de bout en bout — aucune allocation sur le chemin du ruban vif.
  */
 const DEUX_POINTS: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
+/** L'entrée de la version 2 : jamais lue ni modifiée (cf. `buildProfile`). */
+const AUCUNE_ENTREE: number[][] = []
 function deuxPointsPresses(a: number[], b: number[]): number[][] {
   const d0 = DEUX_POINTS[0]!
   d0[0] = a[0]!
@@ -959,6 +1000,171 @@ function deuxPointsPresses(a: number[], b: number[]): number[][] {
     d[2] = a[2]! + (b[2]! - a[2]!) * t
   }
   return DEUX_POINTS
+}
+
+/**
+ * ═══ LE LISSAGE À CONSTANTE DE TEMPS — la saisie de l'échantillonnage v2 (A38a) ═══
+ *
+ * Ce que `getStrokePoints` fait PAR ÉCHANTILLON (`x += t·(p − x)`, `t` tiré du
+ * StreamLine), fait ici PAR MILLISECONDE : le retard ne dépend plus de la
+ * cadence du stylet. Par échantillon, il valait `pas·(1 − t)/t` — le pas étant
+ * `vitesse / cadence`, un stylet à 60 Hz traînait quatre fois plus qu'à 240 Hz,
+ * et une cadence irrégulière faisait onduler la ligne dans les virages (un
+ * échantillon court y traîne moins qu'un long).
+ *
+ * LE FILTRE : `dx/dt = (p(t) − x)/τ`, résolu EXACTEMENT sur chaque intervalle en
+ * supposant la main en ligne droite à vitesse constante entre deux
+ * échantillons. Découper un intervalle en deux ne change donc rien au résultat —
+ * c'est ce qui rend la ligne indépendante de la cadence (au dessin près de ce
+ * que l'échantillonnage n'a pas vu : une courbe prise à 60 Hz a des cordes plus
+ * longues, aucun filtre ne les rend). En régime établi le retard vaut `τ·v` :
+ * nul à l'arrêt, donc la fin d'un trait, où la main ralentit, tombe où la pointe
+ * s'est levée.
+ *
+ * `τ` est calé pour que, à la cadence de RÉFÉRENCE de 240 Hz (celle du stylet de
+ * tous les bancs et de `stabilize.ts`), le retard soit exactement celui de
+ * l'ancien filtre : `τ = Δt_ref·(1 − t)/t`. Un trait de la main au stylet à
+ * cette cadence garde donc sa douceur ; seul ce qui dépendait de la cadence
+ * disparaît. StreamLine 0 → `τ = 0` → la ligne est la main, au bit.
+ *
+ * Le PREMIER point passe tel quel (le trait part sous la pointe) ; un intervalle
+ * nul ou négatif (deux échantillons au même instant) ne déplace pas la ligne —
+ * c'est la solution exacte d'une main qui aurait sauté en un temps nul — mais la
+ * main est mémorisée, et le point suivant rattrape l'écart.
+ */
+const DT_LISSAGE_REF = 1000 / 240
+
+/** Constante de temps (ms) du lissage v2 pour un StreamLine donné ; 0 = aucun lissage. */
+export function tauLissage(streamline: number): number {
+  const t = 0.15 + (1 - streamline) * 0.85
+  return t >= 1 ? 0 : (DT_LISSAGE_REF * (1 - t)) / t
+}
+
+/** État du lissage d'UN chemin de saisie (le canvas, l'essai du Studio) — jamais
+ * partagé entre deux chemins (leçon n°55). `x, y` : la ligne lissée courante ;
+ * `bx, by` : la main au dernier échantillon ; `t` : son instant ; `n` : 0 = geste
+ * neuf, le prochain point passe tel quel. */
+export interface EtatLissage {
+  x: number
+  y: number
+  bx: number
+  by: number
+  t: number
+  n: number
+}
+
+export function nouvelEtatLissage(): EtatLissage {
+  return { x: 0, y: 0, bx: 0, by: 0, t: 0, n: 0 }
+}
+
+/**
+ * Un échantillon de la main → la ligne lissée, écrite dans `e.x`, `e.y`.
+ * CHEMIN CHAUD — une fois par point ingéré : une exponentielle, aucune
+ * allocation.
+ */
+export function lisserPas(e: EtatLissage, x: number, y: number, tMs: number, tau: number): void {
+  if (e.n === 0 || !(tau > 0)) {
+    e.x = x
+    e.y = y
+    e.bx = x
+    e.by = y
+    e.t = tMs
+    e.n = 1
+    return
+  }
+  const dt = tMs - e.t
+  if (dt > 0) {
+    // e(t) = (e₀ + τ·v)·e^(−dt/τ) − τ·v, avec e = ligne − main et v la vitesse
+    // de la main sur l'intervalle : la solution exacte pour une main rectiligne.
+    const E = Math.exp(-dt / tau)
+    const k = tau / dt
+    const dx = x - e.bx
+    const dy = y - e.by
+    e.x = x + (e.x - e.bx + k * dx) * E - k * dx
+    e.y = y + (e.y - e.by + k * dy) * E - k * dy
+    e.t = tMs
+  }
+  e.bx = x
+  e.by = y
+  e.n++
+}
+
+/**
+ * LES ÉCHANTILLONS DE LA VERSION 2 — les points rangés TELS QUELS (ils sont déjà
+ * la ligne lissée, cf. `lisserPas`), sous la forme que `buildProfile` lit de
+ * `getStrokePoints` : `point`, `pressure`, `distance`, `runningLength`.
+ *
+ * Ce qui change, et c'est tout le correctif du départ : AUCUN saut (la
+ * bibliothèque jetait tout point tant que la longueur parcourue n'atteignait pas
+ * `size`), une longueur parcourue VRAIE (elle y cumulait les distances au premier
+ * point des points sautés — d'où le rayon plein posé à ~4 px de la pose), aucune
+ * densification de deux points (elle en fabriquait cinq, sans leur pression).
+ * Seuls les points CONFONDUS avec leur prédécesseur sont écartés, comme le fait
+ * la bibliothèque : ils n'ont ni direction ni longueur.
+ *
+ * ⚠️ SAUF LE POINT SEUL (le tap) : il reçoit le second point que la bibliothèque
+ * lui fabriquait — décalé de (1, 1), rapproché par son lissage —, AU BIT. C'est
+ * lui qui oriente l'embout PLAT d'un tap : sans lui, le tap du Marqueur passait
+ * d'un losange de 43 px à un disque de 30 (mesuré, `banc:tap`). Un tap garde sa
+ * forme d'une version à l'autre ; `streamline` ne sert qu'à ce point-là.
+ *
+ * Bassin d'objets RÉUTILISÉS d'une tessellation à l'autre (le ruban vif en fait
+ * une par frame) : aucune allocation en régime établi, là où la bibliothèque
+ * rendait un objet neuf par point et par frame. Rend le NOMBRE d'échantillons —
+ * le bassin, lui, peut être plus long.
+ */
+const V2: StrokePoint[] = []
+const V2_VECTEUR: [number, number] = [0, 0]
+function echantillonsV2(raw: number[][] | Float32Array, streamline: number): number {
+  const plat = !Array.isArray(raw)
+  const N = plat ? (raw as Float32Array).length / 3 : (raw as number[][]).length
+  let n = 0
+  let run = 0
+  let px = 0
+  let py = 0
+  for (let i = 0; i < N; i++) {
+    const x = plat ? (raw as Float32Array)[i * 3]! : (raw as number[][])[i]![0]!
+    const y = plat ? (raw as Float32Array)[i * 3 + 1]! : (raw as number[][])[i]![1]!
+    const p = plat ? (raw as Float32Array)[i * 3 + 2] : (raw as number[][])[i]![2]
+    if (n > 0 && x === px && y === py) continue
+    const d = n === 0 ? 0 : Math.hypot(x - px, y - py)
+    run += d
+    let s = V2[n]
+    if (s === undefined) {
+      s = { point: [0, 0], pressure: 0, distance: 0, runningLength: 0, vector: V2_VECTEUR }
+      V2[n] = s
+    }
+    s.point[0] = x
+    s.point[1] = y
+    // Même repli que la bibliothèque pour une pression absente ou invalide
+    // (`NaN >= 0` est faux) — sauf au premier point, où elle mettait 0,25 : un
+    // point n'a pas de raison d'être plus fin parce qu'il est le premier.
+    s.pressure = p !== undefined && p >= 0 ? p : 0.5
+    s.distance = d
+    s.runningLength = run
+    px = x
+    py = y
+    n++
+  }
+  if (n === 1) {
+    // L'arithmétique EXACTE de la bibliothèque : `lrp(P0, P0 + (1, 1), t)`, puis
+    // la distance par `hypot(dy, dx)` — dans cet ordre, pour le bit.
+    const t = 0.15 + (1 - streamline) * 0.85
+    const x = px + (px + 1 - px) * t
+    const y = py + (py + 1 - py) * t
+    let s = V2[1]
+    if (s === undefined) {
+      s = { point: [0, 0], pressure: 0, distance: 0, runningLength: 0, vector: V2_VECTEUR }
+      V2[1] = s
+    }
+    s.point[0] = x
+    s.point[1] = y
+    s.pressure = V2[0]!.pressure
+    s.distance = Math.hypot(y - py, x - px)
+    s.runningLength = s.distance
+    n = 2
+  }
+  return n
 }
 
 /**
@@ -1497,9 +1703,19 @@ function buildProfile(
    * contour fermé, rien de tout ceci ne s'évalue : une comparaison de booléen.
    */
   const fermeIn = opts.ferme === true && contourFerme(rawPoints)
-  let entree = toInput(rawPoints)
+  /**
+   * VERSION 2 (A38a, cf. `BrushOptions.echantillonnage`) : les points rangés sont
+   * déjà la ligne lissée, et `echantillonsV2` les prend tels quels. Rien de ce
+   * qui suit jusqu'à `pts` ne s'y applique — ni l'amorce d'un contour fermé (elle
+   * réchauffe un filtre qui n'existe plus ici), ni la densification de deux
+   * points, ni `getStrokePoints` ; l'entrée n'est même pas recopiée. Hors version
+   * 2 : une comparaison, et le chemin d'avant AU BIT.
+   */
+  const v2 = opts.echantillonnage === 2
+  const nV2 = v2 ? echantillonsV2(rawPoints, opts.streamline) : 0
+  let entree = v2 ? AUCUNE_ENTREE : toInput(rawPoints)
   let baseArc = 0
-  if (fermeIn) {
+  if (fermeIn && !v2) {
     const k = amorceFermeture(entree.length)
     if (k > 0) {
       const queue = entree.slice(entree.length - 1 - k, entree.length - 1)
@@ -1522,7 +1738,7 @@ function buildProfile(
     const pb = b[2]
     if (pa !== undefined && pa >= 0 && pb !== undefined && pb >= 0) entree = deuxPointsPresses(a, b)
   }
-  const brut = getStrokePoints(entree, { size: opts.size, streamline: opts.streamline })
+  const brut = v2 ? V2 : getStrokePoints(entree, { size: opts.size, streamline: opts.streamline })
   /**
    * LE PREMIER POINT DU CONTOUR DANS LA SORTIE — celui dont la longueur
    * parcourue atteint l'amorce. Recherche linéaire sur au plus huit points
@@ -1533,7 +1749,8 @@ function buildProfile(
     while (depart + 1 < brut.length && brut[depart + 1]!.runningLength < baseArc) depart++
   }
   const pts = depart === 0 ? brut : brut.slice(depart)
-  const n = pts.length
+  // Version 2 : le bassin peut être plus long que ce tracé-ci.
+  const n = v2 ? nV2 : pts.length
   if (n === 0) {
     profileMaxR = 0
     return 0
@@ -1546,7 +1763,41 @@ function buildProfile(
   const arc0 = depart === 0 ? 0 : pts[0]!.runningLength
   const total = pts[n - 1]!.runningLength - arc0
   // Sur un trait court, les fuseaux se réduisent pour ne jamais l'avaler.
-  const tStart = Math.min(opts.taperStart ?? 0, total * 0.4)
+  /**
+   * ⚠️ SAUF LE FUSEAU DE DÉPART DU RUBAN VIF EN VERSION 2 (`plateau` faux = tracé
+   * EN COURS), qui garde sa longueur réglée. Réduit à `0,4 × total`, il GRANDIT
+   * avec le trait : un point posé à 2 px du départ s'affiche épais tant que le
+   * trait est court, puis s'amincit quand `total` atteint `2,5 × taperStart` —
+   * une encre montrée puis retirée à chaque trait, l'encre fantôme que la garde
+   * a refusée au 2e jet d'A28. L'ancien échantillonnage la cachait par son saut
+   * (rien d'affiché avant `size` px… puis le bulbe) ; sans le saut, il faut
+   * que le rayon d'un point ne dépende que de SON abscisse. Le fuseau de FIN,
+   * lui, ne rogne rien quand il grandit (le bout ne fait qu'avancer). Le trait
+   * FINI garde la règle d'avant : un trait court y garde son corps, et le
+   * relâché n'y fait qu'AJOUTER de l'encre au départ (`fini ⊇ dernière frame`).
+   *
+   * ⚠️ CET AJOUT EST LE PRIX DU FUSEAU FIXE, et il est MESURÉ (contre-garde A38,
+   * `banc:ruban-vif` (B), rouge connu `A38-fuseau-depart`) : sur un trait plus
+   * court que 2,5 fuseaux, le relâché raccourcit le fuseau et ÉPAISSIT le
+   * départ, au-delà de ce qu'ajoute la version 1 (+ 0,05 disque) —
+   *  - 12 boucles sur 1 056, toutes Plume calligraphique 30 sur R15 : jusqu'à
+   *    0,166 disque contre 0,005 (souris, 0,9 tour, 2 500 px/s : 117,5 px²) ;
+   *    en surface, jusqu'à 122,5 px² (stylet, 0,9 tour, 2 500 px/s : 0,113 disque) ;
+   *  - 142 gestes courts ouverts sur 3 960 à 240 Hz, tous Plume calligraphique
+   *    12 et 30 : pire en valeur 0,654 contre 0,515 (crochet de 30 px, 2 500
+   *    px/s) ; plus grand ÉCART à la version 1 : 0,425 contre 0,119 (souris,
+   *    crochet de 30 px, 300 px/s ; une droite de 30 px : 0,421 contre 0,127) ;
+   *  - 54 sur 3 960 à 120 Hz (Plume calligraphique, Pinceau et Pinceau souple
+   *    à 30) : pire en valeur 0,426 contre 0,330 ; plus grand écart 0,226
+   *    contre 0,000.
+   * Au fuseau RÉDUIT comme le trait fini, l'ajout retombe à la version 1 (0,000
+   * à 0,005 disque sur ces boucles) mais l'encre FANTÔME revient : 0,024 à
+   * 0,166 disque sur ces boucles, jusqu'à 0,150 sur ces gestes. Fantôme
+   * pendant le tracé, ou ajout au lever : le CHOIX est au dossier de Reda. Pour
+   * mesure, la version 1 ajoute elle-même au relâché d'un trait court jusqu'à
+   * 1,37 disque — l'échantillon du plateau (A28), voulu.
+   */
+  const tStart = v2 && !plateau ? (opts.taperStart ?? 0) : Math.min(opts.taperStart ?? 0, total * 0.4)
   const tEnd = Math.min(opts.taperEnd ?? 0, total * 0.4)
   /**
    * Épaisseur RÉSIDUELLE au bout du fuseau (le « Tip » de Procreate), et le
@@ -1757,6 +2008,62 @@ function buildProfile(
     }
   }
   let simPressure = SIM_PRESSURE_START
+  /**
+   * ═══ LA RAMPE DE DÉPART BORNÉE (A38, version 2 seulement) — `r(s) ≤ r₀ + s` ═══
+   *
+   * Un fuseau de départ plus RAIDE que 45° (`dr/ds > 1` : Feutre, Fusain, Pinceau
+   * sec, Plume d'encrage… dès que la pression est tenue à la pose) pose des
+   * disques qui débordent le disque de pose EN ARRIÈRE : de l'encre là où la
+   * pointe n'est pas passée — mesuré jusqu'à 10 px au Feutre 30 appuyé. L'ancien
+   * échantillonnage le cachait sous son saut des `size` premiers px (sa rampe
+   * s'étalait sur la corde), la version 2 le montrait ; c'est aussi le bulbe que
+   * la lame et le lasso tranchent (A39). Borné ici, AUCUN disque ne s'étend
+   * derrière celui de la pose, sur un départ droit ; une rampe douce (`dr/ds ≤ 1`)
+   * n'est pas touchée.
+   *
+   * `r₀` est le rayon du PREMIER échantillon, `s` la longueur parcourue VRAIE
+   * (version 2), tous deux en px de dessin AVANT le Thickness Lock : la borne fait
+   * partie de la forme de la brosse, comme les fuseaux dont les longueurs sont
+   * elles aussi en px de dessin — et le bakage (échelle 1) la reproduit donc au
+   * bit, à tout zoom. L'échantillon du plateau (A28, plus bas) n'y est PAS soumis :
+   * la touche d'un tap EST là où la pointe s'est posée.
+   *
+   * ⚠️ `r₀` SUIT LA RÈGLE DE FERMETURE, et c'est un compromis MESURÉ DANS LES
+   * DEUX SENS. Cette règle (plus haut) relève `pointe` quand le tracé repasse
+   * près de son départ, et le ruban vif la RECALCULE à chaque frame : un crochet
+   * qui revient vers son départ puis s'en écarte la monte puis la redescend, et
+   * `r₀` avec elle — la tête déjà affichée grossit puis maigrit.
+   *  - ENCRE FANTÔME (ce qu'une frame a montré et que le trait fini n'a pas) :
+   *    0,071 disque contre 0,000 en version 1 sur UN rejeu de 3 960 (Plume
+   *    d'encrage 6, souris, crochet de 120 px à 2 500 px/s, 240 Hz) — le rouge
+   *    connu `A38-fermeture-vif` de `banc:ruban-vif`, attribué par rejeu. Le
+   *    défaut est PRÉEXISTANT et plus fort en version 1 : 93 boucles sur 792 au-
+   *    dessus de 0,05 disque chez la garde, pire 0,743 ; sur les 1 056 boucles
+   *    du cas (B) du banc, 45 en version 1 (pire 0,230) contre 19 en version 2
+   *    (pire 0,157).
+   *  - ENCRE AJOUTÉE AU RELÂCHÉ (le trait fini hors de la dernière frame) : la
+   *    fermeture n'en ajoute pas — sur ces 1 056 boucles, la version 2 reste à
+   *    la version 1 + 0,05 disque, sauf 12 rejeux (Plume calligraphique 30 sur
+   *    R15, jusqu'à 0,166 disque — 117,5 px² — et 122,5 px² en surface) qui
+   *    relèvent du fuseau de départ
+   *    FIXE du ruban vif, pas de cette règle : ils ne bougent pas quand on la
+   *    neutralise (cf. `tStart`, plus haut, et ses chiffres).
+   * L'autre choix — geler `r₀` sur le ruban vif en y prenant la pointe de la
+   * brosse SANS la fermeture (le remède « a′ ») — a été REFUSÉ par la garde : il
+   * ôtait le fantôme du crochet mais déplaçait le défaut au relâché, en plus
+   * gros. Pendant le tracé d'une boucle presque fermée, un gros point au départ,
+   * un étranglement, un cône — puis tout se remplit au lever : 187 boucles sur
+   * 792 au-dessus de 0,05 disque, jusqu'à 0,431 disque, ~75 px² (Plume
+   * calligraphique 12, stylet, R60 fermé à 90 %, 800 px/s : de l'écriture
+   * normale) et, en surface, jusqu'à 390,8 px² (Pinceau sec 30, stylet, R60,
+   * 0,9 tour, 2 500 px/s : 0,337 disque) ; au cas (B), 314 rejeux sur 1 056 où
+   * il ajoute plus que l'arbre ET que la version 1, jusqu'à 0,428 disque
+   * (74,5 px²) et, en surface, 389,5 px² (Pinceau sec 30, 0,336 disque). C'est
+   * sa contre-preuve.
+   * Hors de cette règle — tracé ouvert, brosse sans fuseau — le rayon d'un point
+   * ne dépend que de SON abscisse et du premier point.
+   */
+  let r0Depart = 0
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
     // Le lissage de `getStrokePoints` a tourné sur les coordonnées d'ORIGINE,
@@ -1775,6 +2082,10 @@ function buildProfile(
     // extraites sans changer une opération (cf. `rayonCorps`, `rampes`).
     const parcouru = p.runningLength - arc0
     let r = rampes(rayonCorps(pressure, opts), parcouru, total, tStart, tEnd, pointe)
+    if (v2) {
+      if (i === 0) r0Depart = r
+      else if (r > r0Depart + parcouru) r = r0Depart + parcouru
+    }
     // Thickness Lock appliqué EN FIN de calcul, pas via `size` : voir le
     // commentaire de `radiusScale`. `max(a,b)·s = max(a·s, b·s)` pour s > 0,
     // donc l'ancienne mise à l'échelle de `size`/`minRadius` est reproduite à
@@ -2340,6 +2651,118 @@ function echangerClip(cnt: number): number {
 }
 
 /**
+ * INCLINAISON DES TANGENTES EXTÉRIEURES communes à deux disques (A38b) : le
+ * sinus de l'angle dont elles tournent par rapport à l'axe `P1 → P2`, pour des
+ * rayons `r1`, `r2` à une distance `len`. Les points de contact sont
+ * `P ± r·(cos α·n) + r·sin α·u` (`n` la normale, `u` l'axe). NaN quand un disque
+ * contient l'autre (`|r1 − r2| ≥ len`) : pas de tangente extérieure, et le quad
+ * perpendiculaire est alors tout entier dans le plus grand disque.
+ *
+ * UNE expression pour les deux producteurs de contour — la tessellation et
+ * `emettreContour` (export SVG/PDF, masque du pot de peinture) : deux copies
+ * divergeraient au premier réglage (leçon n°66).
+ */
+export function inclinaisonTangente(r1: number, r2: number, len: number): number {
+  const s = (r1 - r2) / len
+  return s > -1 && s < 1 ? s : NaN
+}
+
+const DEUX_PI = 2 * Math.PI
+/** Angle de `(x, y)` ramené dans `[0, 2π)`, l'intervalle des sommets de disque. */
+function angleTour(y: number, x: number): number {
+  const a = Math.atan2(y, x)
+  return a < 0 ? a + DEUX_PI : a
+}
+/** Écart d'angle ramené dans `(−π, π]` : l'arc COURT, signé. */
+function demiTour(d: number): number {
+  let e = d % DEUX_PI
+  if (e > Math.PI) e -= DEUX_PI
+  else if (e <= -Math.PI) e += DEUX_PI
+  return e
+}
+/** Écart d'angle ramené dans `[0, 2π)`. */
+function modTour(d: number): number {
+  const e = d % DEUX_PI
+  return e < 0 ? e + DEUX_PI : e
+}
+
+/**
+ * ═══ LE RACCORD DES COINS DE QUADS À LEUR DISQUE (A38b, version 2) ═══
+ *
+ * Un disque est un POLYGONE à `N` côtés (`segmentsFor`), inscrit dans le cercle ;
+ * les coins des quads sont posés SUR le cercle. Là où le bord passe d'un quad au
+ * disque, il tombait donc du cercle sur la corde du polygone : une MARCHE de la
+ * profondeur de la flèche `r·(1 − cos π/N)` — 0,3 px à la brosse de 9 px, 0,5 à
+ * 15 —, à l'extérieur de chaque virage et au pied de chaque embout. C'était le
+ * cran des arrondis (A38-1b). Les quads TANGENTS le rendaient partout (leurs
+ * coins ne tombent plus sur un sommet du polygone, même sur un trait droit), et
+ * en ajoutaient un second : leur bord de bout est une corde DÉCALÉE du centre de
+ * `r·sin α`, si bien qu'entre elle, le rayon du coin et le polygone restait une
+ * écharde découverte de la même profondeur (mesurée : 0,18 px à 9 px de rayon).
+ *
+ * Le raccord pose des ÉCLATS : des triangles dont les TROIS sommets sont sur
+ * le cercle (sommets du polygone, coins des quads) — il est donc DANS le disque
+ * vrai et ne pose aucune encre que le modèle (disques et quads tangents) n'a
+ * pas. Pour l'arc qui va du coin `q1` (angle `a1`) au coin `q2`, dans le sens
+ * `sens`, d'ouverture `ouverture`, avec `s₀` le sommet du polygone qui PRÉCÈDE
+ * `q1` et `s₃` celui qui SUIT `q2` : sans sommet entre les deux coins, les
+ * éclats `(s₀, q1, q2)` et `(s₀, q2, s₃)` couvrent le quadrilatère inscrit
+ * `s₀ q1 q2 s₃` (convexe : quatre points du cercle, dans l'ordre) ; sinon
+ * `(s₀, q1, s₁)` et `(s₂, q2, s₃)`, `s₁` et `s₂` les sommets de l'arc les plus
+ * proches de chaque coin — le polygone couvre le reste. Le bord est alors une
+ * suite de cordes du cercle : convexe, sans marche ni écharde. Deux triangles,
+ * six indices, aucun sommet créé.
+ *
+ * ⚠️ DES ÉCLATS, PAS DES SECTEURS partis du centre (garde A38, bloquant) : un
+ * secteur recouvre le polygone que le disque a déjà peint, et la première
+ * écriture coûtait +44 % de triangles à chaque trait neuf — au ruban vif à
+ * chaque frame, et dans chaque cellule de chunk. Les éclats rendent le même
+ * bord (0,000 px² d'écart mesuré par la garde, crans identiques) pour +29 %.
+ * (Triangles des traits finis du corpus de `banc:harmonie` contre ceux du
+ * témoin sur les mêmes gestes, gestes presque fermés exclus ; +52 % et +34 %
+ * en les comptant. Les sommets, eux, ne bougent que de +5 %.)
+ *
+ * Réservé aux disques émis avec leurs `N` sommets (entiers, ou rabattus par un
+ * plan de coupe — leurs sommets glissent SUR le cercle, devant le plan) et aux
+ * quads ordinaires : un disque clippé au visible, un quad clippé n'ont plus ces
+ * indices-là. Aucune allocation.
+ */
+function raccord(
+  idx: Uint32Array, ii: number, c: number, N: number,
+  q1: number, a1: number, q2: number, sens: number, ouverture: number,
+): number {
+  const pas = DEUX_PI / N
+  const s = sens < 0 ? -1 : 1
+  const o = ouverture > 0 ? ouverture : 0
+  const a2 = a1 + s * o
+  // Sommets : celui qui précède `q1`, le premier et le dernier STRICTEMENT dans
+  // l'arc, celui qui suit `q2` — en indices non réduits, dans le sens `s`.
+  const kAv = s > 0 ? Math.floor(a1 / pas) : Math.ceil(a1 / pas)
+  const k1 = s > 0 ? Math.floor(a1 / pas) + 1 : Math.ceil(a1 / pas) - 1
+  const k2 = s > 0 ? Math.ceil(a2 / pas) - 1 : Math.floor(a2 / pas) + 1
+  const kAp = s > 0 ? Math.ceil(a2 / pas) : Math.floor(a2 / pas)
+  const dedans = s > 0 ? k2 >= k1 : k2 <= k1
+  const s0 = c + 1 + (((kAv % N) + N) % N)
+  const s3 = c + 1 + (((kAp % N) + N) % N)
+  if (dedans) {
+    idx[ii++] = s0
+    idx[ii++] = q1
+    idx[ii++] = c + 1 + (((k1 % N) + N) % N)
+    idx[ii++] = c + 1 + (((k2 % N) + N) % N)
+    idx[ii++] = q2
+    idx[ii++] = s3
+  } else {
+    idx[ii++] = s0
+    idx[ii++] = q1
+    idx[ii++] = q2
+    idx[ii++] = s0
+    idx[ii++] = q2
+    idx[ii++] = s3
+  }
+  return ii
+}
+
+/**
  * `vif` — le tracé est EN COURS (le ruban vif du canvas, l'essai sous la main
  * du bloc d'essai) : sa géométrie reste celle d'avant la tranche A28, sans
  * l'échantillon du plateau que reçoit le trait FINI (cf. `buildProfile`).
@@ -2442,9 +2865,18 @@ export function tessellateStroke(
    * d'où `JOIN_SEGMENTS + 6` contre `JOIN_SEGMENTS + 1` alloués, soit `+ 5` ;
    * on prend `+ 6` pour n'avoir pas à raisonner à un sommet près.
    */
+  /**
+   * CONTOUR DE LA VERSION 2 (A38b) : quads TANGENTS aux disques et RACCORDS de
+   * disque (cf. `raccord`). Un trait d'avant garde ses quads perpendiculaires et
+   * son budget, au bit. Budget des raccords : deux éclats par côté et par
+   * disque — `12` indices par sous-point, plus un raccord par embout (`12`),
+   * sans aucun sommet de plus (ils réutilisent les sommets des disques et les
+   * coins des quads).
+   */
+  const tangentes = opts.echantillonnage === 2
   ensureGeometry(
     (m * (JOIN_SEGMENTS + (fenOn ? 6 : 1)) + quads * (quadCoupe ? (fenOn ? 10 : 6) : fenOn ? 8 : 4)) * 2,
-    m * (JOIN_SEGMENTS + (fenOn ? 4 : 0)) * 3 + quads * (quadCoupe ? (fenOn ? 24 : 12) : fenOn ? 18 : 6),
+    m * (JOIN_SEGMENTS + (fenOn ? 4 : 0)) * 3 + quads * (quadCoupe ? (fenOn ? 24 : 12) : fenOn ? 18 : 6) + (tangentes ? m * 12 + 12 : 0),
   )
   const pos = scratchPos
   const idx = scratchIdx
@@ -2642,11 +3074,32 @@ export function tessellateStroke(
   let arc = 0
   let v = 0
   let ii = 0
+  /**
+   * RACCORDS (A38b, version 2 — cf. `raccord`) : le centre du disque courant
+   * s'il est raccordable (émis avec ses `N` sommets, rabattu ou non ; pas clippé
+   * au visible),
+   * sinon `-1` ; les deux coins de FIN du quad précédent, posés SUR ce disque, et
+   * leurs angles (`-1` : pas de quad précédent raccordable).
+   */
+  let rcC = -1
+  let rcL = -1
+  let rcR = -1
+  let rcAL = 0
+  let rcAR = 0
+  /**
+   * LES DEUX DISQUES DE BOUT QUI SAUTENT (cf. `skipDisk`), une fois pour tout le
+   * tracé : l'embout plat, et le bout tranché à plan deviné. Lus par `skipDisk`,
+   * par l'omission des disques contenus et par les quads tangents (A38b) — qui
+   * ne doivent JAMAIS s'appuyer sur un disque absent.
+   */
+  const sauteDebut = !fermeGeo && m > 1 && (flatStart || (clipStart && !cutSFourni))
+  const sauteFin = !fermeGeo && m > 1 && (flat || (clipEnd && !cutEFourni))
 
   for (let i = 0; i < m; i++) {
     const x = subX[i]!
     const y = subY[i]!
     const r = subR[i]!
+    rcC = -1
     // LA FENÊTRE D'UN PLAN FOURNI, en une expression et trois termes (cf.
     // `PLAN_LAISSE`) : un PLANCHER à `r` — la règle d'origine, celle qui
     // protégeait déjà l'embout d'en face —, un plafond à la LAISSE, et entre les
@@ -2701,11 +3154,43 @@ export function tessellateStroke(
     // n'importe quel sommet intérieur — c'est la seconde moitié de la
     // suppression des embouts, et sans elle un embout plat laisserait un trou
     // là où le cap carré ne vient plus.
-    const skipDisk =
-      !fermeGeo &&
-      ((i === 0 && (flatStart || (clipStart && !cutSFourni))) ||
-        (i === m - 1 && (flat || (clipEnd && !cutEFourni)))) &&
-      m > 1
+    const skipDisk = (i === 0 && sauteDebut) || (i === m - 1 && sauteFin)
+    /**
+     * UN DISQUE CONTENU DANS SON VOISIN N'EST PAS ÉMIS (A38b, version 2).
+     *
+     * Là où le rayon varie aussi vite que l'abscisse (`|dr/ds| ≥ 1` : la rampe de
+     * départ bornée de `buildProfile`, un fuseau de fin très raide), les cercles
+     * voisins sont emboîtés — intérieurement tangents au pire. Leurs POLYGONES,
+     * eux, ne le sont pas : près du point de contact, les sommets du petit
+     * dépassent les cordes du grand, et l'union y gagnait des coins RENTRANTS
+     * (mesuré : jusqu'à 0,21 px au départ du Fusain en spirale). Le grand disque
+     * contient déjà tout le petit (le cercle vrai, comme le quad perpendiculaire
+     * qui les relie) : on ne l'émet pas. « Contenu dans le suivant » est large
+     * (tangent compris, à la tolérance près), « contenu dans le précédent »
+     * strict : une chaîne d'inclusions a des rayons strictement croissants, elle
+     * finit donc toujours sur un disque émis.
+     *
+     * ⚠️ …SAUF SI LE GRAND N'EST PAS ÉMIS, et c'est ce qui décide de la règle :
+     * le premier et le dernier disque sautent sur un embout plat ou un bout
+     * tranché (`skipDisk`). Omettre le petit à côté d'eux faisait un TROU dans
+     * les morceaux de découpe — mesuré au relevé A39, jusqu'à 378 px² d'encre
+     * perdue au lasso et 361 à la lame. On ne s'appuie donc que sur un voisin
+     * émis (rabattu par un plan, il reste émis : le petit l'aurait été par le
+     * même plan).
+     */
+    let inclus = false
+    if (tangentes && m > 1) {
+      const sauteSuivant = i + 1 === m - 1 && sauteFin
+      const sautePrecedent = i - 1 === 0 && sauteDebut
+      if (i + 1 < m && !sauteSuivant) {
+        const d = Math.hypot(subX[i + 1]! - x, subY[i + 1]! - y)
+        inclus = subR[i + 1]! - r >= d - 1e-6 * (1 + d)
+      }
+      if (!inclus && i > 0 && !sautePrecedent) {
+        const d = Math.hypot(x - subX[i - 1]!, y - subY[i - 1]!)
+        inclus = subR[i - 1]! - r > d + 1e-6 * (1 + d)
+      }
+    }
     /**
      * ═══ LE CLIP AU VISIBLE, CÔTÉ DISQUE (T3) — trois cas, et deux d'entre eux
      * ne coûtent qu'une comparaison de bbox ═══
@@ -2732,7 +3217,7 @@ export function tessellateStroke(
      */
     const disqueDehors = fenOn && (x + r < fx0 || x - r > fx1 || y + r < fy0 || y - r > fy1)
     const disqueACheval = fenOn && !disqueDehors && (x - r < fx0 || x + r > fx1 || y - r < fy0 || y + r > fy1)
-    if (fenOn && !skipDisk && !disqueDehors && disqueACheval) {
+    if (fenOn && !skipDisk && !inclus && !disqueDehors && disqueACheval) {
       // COURONNE BRUTE dans les tampons du clip, puis les plans de coupe
       // (`netCut`) et enfin les quatre bords de la fenêtre. L'éventail part du
       // sommet 0 du polygone résultant : une intersection de convexes est
@@ -2765,7 +3250,7 @@ export function tessellateStroke(
           idx[ii++] = c + k + 1
         }
       }
-    } else if (!skipDisk && !disqueDehors) {
+    } else if (!skipDisk && !inclus && !disqueDehors) {
       if (fenOn) {
         // DEDANS : l'étendue émise est celle de la bbox du disque. Majorant sous
         // `anyClamp` (le rabattement rentre des sommets), et c'est le bon sens :
@@ -2775,6 +3260,11 @@ export function tessellateStroke(
         if (e > etendue) etendue = e
       }
       const c = v
+      // ⚠️ LES RACCORDS (A38b, `raccord`) LISENT CET ORDRE : le centre en `c`,
+      // puis les `JOIN_SEGMENTS` sommets de couronne en `c + 1 + k`, DANS L'ORDRE
+      // DE LA LUT (angle `2πk/N`) — ici comme dans le rabattement ci-dessous.
+      // Réordonner, sauter ou insérer un sommet de couronne sans les reprendre
+      // ferait pointer leurs éclats sur de mauvais sommets, en silence.
       // Le CENTRE n'est jamais derrière un plan (le plan est reculé de `eps`
       // au-delà de l'extrémité, et le centre est un sub-point du morceau).
       pos[v * 2] = x
@@ -2862,10 +3352,30 @@ export function tessellateStroke(
         idx[ii++] = c + 1 + k
         idx[ii++] = c + 1 + ((k + 1) % JOIN_SEGMENTS)
       }
+      if (tangentes) {
+        // Rabattu par un plan de coupe (`anyClamp`), le disque garde ses `N`
+        // sommets dans l'ordre, glissés SUR le cercle et devant le plan : un
+        // raccord (sommets de couronne et coins d'un quad ordinaire, tous devant
+        // le plan) reste devant lui — convexe.
+        rcC = c
+        // L'EMBOUT DE FIN : l'arc de devant, du coin gauche au coin droit du
+        // dernier quad, dans le sens horaire (par l'avant).
+        if (i === m - 1 && rcL >= 0) {
+          ii = raccord(idx, ii, c, JOIN_SEGMENTS, rcL, rcAL, rcR, -1, modTour(rcAL - rcAR))
+        }
+      }
     }
 
     // Quad vers le point suivant.
     if (i < m - 1) {
+      // Les coins du quad PRÉCÉDENT sont lus ici une fois, puis oubliés : seul un
+      // quad ordinaire (non clippé) les remplace, plus bas.
+      const pL = rcL
+      const pR = rcR
+      const pAL = rcAL
+      const pAR = rcAR
+      rcL = -1
+      rcR = -1
       let x2 = subX[i + 1]!
       let y2 = subY[i + 1]!
       let x1 = x
@@ -2893,6 +3403,17 @@ export function tessellateStroke(
         const nx = -dy / len
         const ny = dx / len
         const r2 = subR[i + 1]!
+        // A38b (version 2) : l'inclinaison des tangentes communes aux deux disques
+        // (cf. `inclinaisonTangente`) — 0 hors version 2, quand les rayons sont
+        // égaux, et contre un disque de BOUT QUI SAUTE (`sauteDebut`/`sauteFin` :
+        // cap carré, bout tranché à plan deviné). ⚠️ Le quad tangent commence à la
+        // corde de contact, décalée de `r·sin α` du centre : sans le disque du
+        // bout, la bande entre le point de coupure et cette corde restait VIDE —
+        // mesuré au relevé A39, un bout de 3 points coupé à la lame perdait 153
+        // px² (la bande entière). Le quad perpendiculaire part du point même.
+        // NaN quand un disque contient l'autre.
+        const sa = tangentes && !((i === 0 && sauteDebut) || (i === m - 2 && sauteFin)) ? inclinaisonTangente(r, r2, len) : 0
+        const tangent = sa !== 0 && sa === sa
         /**
          * LES QUADS SONT RABATTUS — MAIS SEULEMENT PRÈS D'UNE COUPURE, et
          * c'est le renversement d'une décision dont la prémisse est morte.
@@ -2942,14 +3463,44 @@ export function tessellateStroke(
          * coin entre le quad clippé et le plan. Les deux ensemble, ou la
          * silhouette gagne une ENCOCHE là où elle avait une DENT.
          */
-        const l1x = x1 + nx * r
-        const l1y = y1 + ny * r
-        const r1x = x1 - nx * r
-        const r1y = y1 - ny * r
-        const l2x = x2 + nx * r2
-        const l2y = y2 + ny * r2
-        const r2x = x2 - nx * r2
-        const r2y = y2 - ny * r2
+        let l1x, l1y, r1x, r1y, l2x, l2y, r2x, r2y
+        if (tangent) {
+          /**
+           * QUAD TANGENT (A38b) : ses côtés sont les tangentes EXTÉRIEURES
+           * communes aux deux disques, touchés en `P ± r·m`, `m = ±cos α·n +
+           * sin α·u`. Le quad perpendiculaire (`P ± r·n`) s'en écarte vers
+           * l'intérieur dès que le rayon varie — c'était le CRAN entre deux
+           * disques d'une rampe de fuseau, profond de ~`r·α²/2` quel que soit le
+           * pas. Ici l'union disques + quads est exactement l'enveloppe convexe
+           * de chaque paire de disques : plus de cran. Même anneau (L1, R1, L2,
+           * R2), toujours convexe : les triangles, les plans de coupe et le clip
+           * au visible le lisent sans rien savoir de l'inclinaison.
+           */
+          const ca = Math.sqrt(1 - sa * sa)
+          const ux = dx / len
+          const uy = dy / len
+          const mlx = nx * ca + ux * sa
+          const mly = ny * ca + uy * sa
+          const mrx = -nx * ca + ux * sa
+          const mry = -ny * ca + uy * sa
+          l1x = x1 + mlx * r
+          l1y = y1 + mly * r
+          r1x = x1 + mrx * r
+          r1y = y1 + mry * r
+          l2x = x2 + mlx * r2
+          l2y = y2 + mly * r2
+          r2x = x2 + mrx * r2
+          r2y = y2 + mry * r2
+        } else {
+          l1x = x1 + nx * r
+          l1y = y1 + ny * r
+          r1x = x1 - nx * r
+          r1y = y1 - ny * r
+          l2x = x2 + nx * r2
+          l2y = y2 + ny * r2
+          r2x = x2 - nx * r2
+          r2y = y2 - ny * r2
+        }
         // FENÊTRE DU QUAD : la LAISSE SEULE (`QUAD_LAISSE`), SANS le plancher ni
         // la borne du bout d'en face qui bornent celle du disque. Elle n'est donc
         // JAMAIS plus serrée qu'elle — la phrase inverse a vécu ici et elle était
@@ -3021,6 +3572,11 @@ export function tessellateStroke(
             const e = Math.max(Math.abs(qMinX), Math.abs(qMaxX), Math.abs(qMinY), Math.abs(qMaxY))
             if (e > etendue) etendue = e
           }
+          // ⚠️ LES RACCORDS (A38b) LISENT CET ORDRE : L1, R1, L2, R2 en `a` …
+          // `a + 3` — les coins de départ en `a` (gauche) et `a + 1` (droite), ceux
+          // de fin en `a + 2` et `a + 3` (retenus plus bas dans `rcL`/`rcR` pour le
+          // disque suivant). Le changer sans les reprendre raccorderait le
+          // mauvais côté.
           const a = v
           pos[v * 2] = l1x
           pos[v * 2 + 1] = l1y
@@ -3040,6 +3596,31 @@ export function tessellateStroke(
           idx[ii++] = a + 1
           idx[ii++] = a + 3
           idx[ii++] = a + 2
+          if (tangentes) {
+            // Angles des deux points de contact, les MÊMES aux deux bouts du quad.
+            const aL = tangent ? angleTour(l1y - y1, l1x - x1) : angleTour(ny, nx)
+            const aR = tangent ? angleTour(r1y - y1, r1x - x1) : angleTour(-ny, -nx)
+            if (rcC >= 0) {
+              if (pL >= 0) {
+                // JOINT : l'arc court entre le coin du quad précédent et celui-ci,
+                // de chaque côté.
+                const dL = demiTour(aL - pAL)
+                const dR = demiTour(aR - pAR)
+                ii = raccord(idx, ii, rcC, JOIN_SEGMENTS, pL, pAL, a, dL < 0 ? -1 : 1, Math.abs(dL))
+                ii = raccord(idx, ii, rcC, JOIN_SEGMENTS, pR, pAR, a + 1, dR < 0 ? -1 : 1, Math.abs(dR))
+              } else if (i === 0) {
+                // L'EMBOUT DE DÉPART : l'arc de derrière, du coin droit au coin
+                // gauche, dans le sens horaire (par l'arrière).
+                ii = raccord(idx, ii, rcC, JOIN_SEGMENTS, a + 1, aR, a, -1, modTour(aR - aL))
+              }
+            }
+            // Les coins de FIN de ce quad (L2 en `a + 2`, R2 en `a + 3` — cf. l'ordre
+            // d'émission ci-dessus), posés sur le disque suivant.
+            rcL = a + 2
+            rcR = a + 3
+            rcAL = aL
+            rcAR = aR
+          }
         } else {
           // ANNEAU du quad, dans l'ordre : L1 → L2 → R2 → R1.
           qAx[0] = l1x

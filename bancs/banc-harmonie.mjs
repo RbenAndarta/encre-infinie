@@ -41,33 +41,58 @@
  *  (A37-d) PINCEAU DE MASQUE des Ajustements (le troisième geste qui peint à la
  *          pression) : le rayon de ses traits de masque ne remonte pas au lever
  *          — contre-preuve sur le témoin, où le même geste doit le montrer.
- *  (A38-1) CRANS hors de la zone de fin (départ, arrondis).
+ *  (A38-1a) CRANS DU DÉPART (les `3 × taille` premiers px d'arc) : le coude de
+ *          la corde de l'ancien échantillonnage (A38a), et les crans du CONTOUR
+ *          sur la rampe du fuseau (A38b : quads tangents, raccords de disque).
+ *  (A38-1b) CRANS DES ARRONDIS (entre le départ et la zone de fin) : les marches
+ *          entre les coins des quads, posés sur le CERCLE, et le POLYGONE du
+ *          disque — à l'extérieur de chaque virage (A38b).
+ *          Les deux se mesurent avec des rayons à normale CONTINUE (cf. `bord`),
+ *          et se jugent contre le TÉMOIN : sous lui en nombre ET en creux, sur les
+ *          mêmes gestes. Le décompte absolu est rapporté à côté.
  *  (A38-3) CORDE DE DÉPART : premier segment de la ligne centrale, écart du geste
  *          à cette corde, encre posée EN ARRIÈRE du point de pose au-delà du
- *          disque (ou de l'embout plat) de pose.
+ *          disque (ou de l'embout plat) de pose. Embout rond (A38-3b, le bulbe
+ *          d'A39) : au-delà du disque de pose ET du MODÈLE — le même tracé vingt
+ *          fois plus fin, dont la rampe de fuseau peut elle-même déborder (brosse
+ *          au fuseau plus raide que 45°, rapportée à part).
  *          (A38-1 et A38-3 sur les gestes OUVERTS : un geste presque fermé repasse
  *          près de sa pose, et sa fin y serait lue comme du départ.)
- *  (A38-4) CADENCE : le même geste échantillonné à 60, 120, 240 Hz et à 240 Hz
- *          irrégulier doit donner la même forme à ε près (écart moyen du bord).
- *          En Node, entrée MODÉLISÉE (pression tenue au lever) : la question est
- *          celle du lissage, pas de la saisie. La coalescence irrégulière, elle,
- *          ne change pas le trait fini (tous les échantillons coalescés sont
- *          ingérés) : elle ne change que le découpage en frames du ruban vif,
- *          que (A37-b) balaie déjà.
- *  Les trois (A38-·) sont des ROUGES CONNUS (`dette: 'A38'`) : ils disent la
- *  propriété voulue et le chiffre de l'arbre, sans rendre le banc rouge d'un
- *  défaut déjà nommé (harnais, 4ᵉ état) — et ils CRIERONT le jour où la tranche
- *  A38 les soldera.
+ *  (A38-4) CADENCE, en Node : le même geste échantillonné à 60, 120 Hz et à
+ *          240 Hz irrégulier, contre 240 Hz régulier — écart moyen du bord. Le
+ *          seuil est ATTEIGNABLE (leçon n°48) : il se mesure au-dessus d'un
+ *          PLANCHER, le même écart pour le même geste sans aucun lissage — ce que
+ *          l'échantillonnage n'a pas vu (une courbe prise à 60 Hz a des cordes plus
+ *          longues), aucun filtre ne le rend. Entrée MODÉLISÉE (pression tenue au
+ *          lever, lissage de la saisie par `lisserPas`) : la question est celle du
+ *          lissage. La coalescence irrégulière, elle, ne change pas le trait fini
+ *          (tous les échantillons coalescés sont ingérés) : elle ne change que le
+ *          découpage en frames du ruban vif, que (A37-b) balaie déjà.
+ *  (A38-5) ENCRE SOUS LA POINTE, en Node : à chaque frame du ruban vif (60 Hz
+ *          d'écran), la distance de la pointe à l'encre la plus proche — sur les
+ *          100 premières ms et sur tout le trait. Nouvel échantillonnage contre
+ *          ancien, sur la MÊME main : jamais plus loin (« latence inchangée ou
+ *          meilleure »).
+ *  Les cas A38 portent sur les traits NEUFS (version 2) ; le corpus de l'ancien
+ *  échantillonnage se mesure en jouant le banc sur un serveur de la base.
  *
  * ═══ LE TÉMOIN (`BANC_TEMOIN_URL`) ═══
  *
- * Les mêmes gestes sur un second serveur (la base) : les POSITIONS rangées
- * identiques AU BIT partout ; sur les brosses neutres (le canal d'une brosse à
- * vitesse → taille dépend de l'horodatage, qui n'est pas celui de l'autre
- * navigateur), le canal identique AU BIT hors des échantillons à pression nulle,
- * la pression précédente rangée à chacun d'eux, l'encre de l'arbre INCLUSE dans
- * celle du témoin et les pixels qui diffèrent au BOUT du trait seulement. Sans
- * témoin, ces cas sont déclarés NON JOUÉS (sortie 3).
+ * Les mêmes gestes sur un second serveur (la base). Ce qu'on y compare dépend de
+ * ce que les deux servent (lu dans leur `main.ts`) :
+ *  - MÊME échantillonnage des deux côtés (le cadre d'A37) : les POSITIONS rangées
+ *    identiques AU BIT partout ; sur les brosses neutres (le canal d'une brosse à
+ *    vitesse → taille dépend de l'horodatage, qui n'est pas celui de l'autre
+ *    navigateur), le canal identique AU BIT hors des échantillons à pression
+ *    nulle, la pression précédente rangée à chacun d'eux, l'encre de l'arbre
+ *    INCLUSE dans celle du témoin et les pixels qui diffèrent au BOUT seulement ;
+ *  - témoin à l'ANCIEN échantillonnage, arbre au nouveau (A38a) : les positions
+ *    rangées DIFFÈRENT par construction (lissées à la saisie) — on vérifie que
+ *    le témoin montre bien la corde de départ que l'arbre n'a plus (contre-preuve
+ *    de l'instrument A38-3 sur de vrais traits de navigateur) ;
+ *  - témoin sans le lecteur de pression unique (avant A37) : la contre-preuve du
+ *    pinceau de masque (A37-d).
+ * Sans témoin, ces cas sont déclarés NON JOUÉS (sortie 3).
  *
  *     ENCRE_URL=http://localhost:<arbre> BANC_TEMOIN_URL=http://localhost:<base> \
  *       npm run banc:harmonie
@@ -147,14 +172,22 @@ function vitesseUsine() {
   return out
 }
 /** `makeBrush` au stylet, réglages d'usine (cf. `banc-ruban-vif`), puis
- * `tessOptionsFor` d'un trait rangé à son zoom de dessin — pour la partie Node. */
-function optionsRangees(d) {
-  return {
+ * `tessOptionsFor` d'un trait rangé à son zoom de dessin — pour la partie Node.
+ * `v2` : l'échantillonnage des traits NEUFS de la main (A38a). */
+function optionsRangees(d, v2 = false) {
+  const o = {
     size: d.def, thinning: d.defPressure ? d.thinning : 0, streamline: d.defStreamline,
     simulatePressure: false, taperStart: d.taperStart * d.def, taperEnd: d.taperEnd * d.def,
     taperTip: d.defTaperTip, tip: d.defTip, grain: d.defOpacity >= 1 ? d.defGrain : 0,
     minRadius: 0.35, detail: 1, radiusScale: 1, netCut: d.defOpacity >= 1,
   }
+  if (v2) o.echantillonnage = 2
+  return o
+}
+/** Les mêmes, SANS les options d'un trait rangé : ce que le ruban vif reçoit (`liveBrush`). */
+const optionsVives = (o) => {
+  const { minRadius: _m, detail: _d, radiusScale: _r, netCut: _n, ...vif } = o
+  return vif
 }
 
 /* ─────────────────────────────── les gestes ─────────────────────────────── */
@@ -289,17 +322,20 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms))
 /** Le geste par CDP : posé, mouvements partis À LEUR HEURE sans attendre leur accusé, relâché. */
 async function tracer(cdp, pts) {
   const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', modifiers: 0 }
-  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: pts[0].x, y: pts[0].y, force: pts[0].p })
+  // Heure PRÉVUE de chaque échantillon (`timestamp` CDP), pas celle de son
+  // arrivée : la saisie v2 lisse sur l'horodatage (cf. `horodatage`, harnais).
+  const T0 = Date.now() / 1000
+  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: pts[0].x, y: pts[0].y, force: pts[0].p, timestamp: T0 })
   const t0 = performance.now()
   const envois = []
   for (let i = 1; i < pts.length; i++) {
     const attente = t0 + pts[i].t - performance.now()
     if (attente > 0.5) await dormir(attente)
-    envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i].x, y: pts[i].y, force: pts[i].p }))
+    envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i].x, y: pts[i].y, force: pts[i].p, timestamp: T0 + pts[i].t / 1000 }))
   }
   await Promise.all(envois)
   const d = pts[pts.length - 1]
-  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: d.x, y: d.y, force: 0 })
+  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: d.x, y: d.y, force: 0, timestamp: T0 + d.t / 1000 })
 }
 
 /* ───────────────────────── le navigateur ───────────────────────── */
@@ -374,7 +410,7 @@ const empreinteServie = (page) =>
     const txt = await (await fetch('/src/main.ts')).text()
     let h = 0x811c9dc5
     for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
-    return { fnv: h.toString(16), pressionDe: txt.includes('pressionDe('), taille: txt.length }
+    return { fnv: h.toString(16), pressionDe: txt.includes('pressionDe('), v2: txt.includes('echantillonnage: 2'), taille: txt.length }
   })
 
 /** Joue les huit gestes pour chaque brosse sur un serveur ; rend le corpus. */
@@ -383,7 +419,9 @@ async function corpusDe(j, base, BR, etiquette) {
   const corpus = []
   try {
     const e = await empreinteServie(page)
-    j.note(`${etiquette} ${base}${SEMIS} — main.ts servi fnv ${e.fnv} (${e.taille} car.), lecteur de pression unique : ${e.pressionDe ? 'OUI' : 'non'}`)
+    corpus.servi = e
+    j.note(`${etiquette} ${base}${SEMIS} — main.ts servi fnv ${e.fnv} (${e.taille} car.), lecteur de pression unique : ${e.pressionDe ? 'OUI' : 'non'}, ` +
+      `échantillonnage des traits de la main : ${e.v2 ? 'version 2 (A38a)' : 'ancien'}`)
     for (const d of BR) {
       await recharger(page, base)
       const ch = await choisirBrosse(page, d.title)
@@ -488,11 +526,24 @@ async function masqueLever(page, cdp, base) {
 
 /* ───────────────────── le tessellateur, dans Node ───────────────────── */
 
-async function bâtir() {
+/** `remplacements` : une VARIANTE de l'arbre (contre-preuve), compilée d'une copie
+ * — jamais l'arbre lui-même. Chaque motif doit exister, sinon la variante ne
+ * prouverait plus rien. */
+async function bâtir(remplacements = []) {
   const tmp = mkdtempSync(join(tmpdir(), 'banc-harmonie-'))
   const esbuild = await import('esbuild')
+  let entree = join(RACINE, 'src/tessellate.ts')
+  if (remplacements.length) {
+    let src = readFileSync(entree, 'utf8')
+    for (const [a, b] of remplacements) {
+      if (!src.includes(a)) throw new Error(`variante du tessellateur : motif introuvable « ${a} »`)
+      src = src.split(a).join(b)
+    }
+    entree = join(tmp, 'variante.ts')
+    writeFileSync(entree, src)
+  }
   await esbuild.build({
-    entryPoints: [join(RACINE, 'src/tessellate.ts')], bundle: true, format: 'esm', platform: 'node',
+    entryPoints: [entree], bundle: true, format: 'esm', platform: 'node',
     outfile: join(tmp, 'tess.mjs'), logLevel: 'warning', absWorkingDir: RACINE,
     nodePaths: [join(RACINE, 'node_modules')],
   })
@@ -617,13 +668,35 @@ function zoneFin(cl, longueurDescente) {
  * LE BORD le long de la ligne centrale : à chaque abscisse (pas `DS`), l'étendue
  * de l'encre des deux côtés, par lancer de rayon exact. `depuis` : n'échantillonne
  * qu'au-delà de cet arc (la zone de fin des frames du ruban vif).
+ *
+ * `lisse` — des rayons à normale CONTINUE (A38), interpolée le long de chaque
+ * segment entre les tangentes CENTRÉES de ses deux sous-points, au lieu de la
+ * normale du segment. ⚠️ La normale par segment SAUTE de l'angle du virage à
+ * chaque sous-point : elle ne regarde jamais l'arc qui relie deux quads à
+ * l'extérieur d'un virage — exactement là où le polygone du disque creusait ses
+ * marches (mesuré sur les mêmes points : 1 860 crans d'arrondis à normale
+ * continue sur le contour d'avant, 19 vus par la normale par segment) — et, à
+ * l'intérieur, elle traverse le quad suivant de biais et lit une bosse qui
+ * n'existe pas (`r / cos δ`), dont le pied comptait pour un cran. A37 garde la
+ * normale par segment : ses critères comparent deux encres à l'instrument égal,
+ * et ils ont été rendus ainsi.
  */
-function bord(G, cl, depuis = -Infinity) {
+function bord(G, cl, depuis = -Infinity, lisse = false) {
   let rmax = 0
   for (const r of cl.r) if (r > rmax) rmax = r
+  const n = cl.x.length
+  const tx = lisse ? new Float64Array(n) : null, ty = lisse ? new Float64Array(n) : null
+  if (lisse) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1)
+      const dx = cl.x[b] - cl.x[a], dy = cl.y[b] - cl.y[a], L = Math.hypot(dx, dy) || 1
+      tx[i] = dx / L
+      ty[i] = dy / L
+    }
+  }
   const out = { s: [], g: [], d: [] }
   let s0 = 0
-  for (let i = 0; i + 1 < cl.x.length; i++) {
+  for (let i = 0; i + 1 < n; i++) {
     const ax = cl.x[i], ay = cl.y[i], bx = cl.x[i + 1], by = cl.y[i + 1]
     const L = Math.hypot(bx - ax, by - ay)
     if (L < 1e-6) continue
@@ -631,13 +704,32 @@ function bord(G, cl, depuis = -Infinity) {
     for (let t = Math.ceil(s0 / DS) * DS - s0; t < L; t += DS) {
       if (s0 + t < depuis) continue
       const x = ax + ux * t, y = ay + uy * t
+      let vx = ux, vy = uy
+      if (lisse) {
+        const f = t / L
+        vx = tx[i] * (1 - f) + tx[i + 1] * f
+        vy = ty[i] * (1 - f) + ty[i + 1] * f
+        const lv = Math.hypot(vx, vy) || 1
+        vx /= lv
+        vy /= lv
+      }
       out.s.push(s0 + t)
-      out.g.push(etendue(G, x, y, -uy, ux, rmax * 3 + 2))
-      out.d.push(etendue(G, x, y, uy, -ux, rmax * 3 + 2))
+      out.g.push(etendue(G, x, y, -vy, vx, rmax * 3 + 2))
+      out.d.push(etendue(G, x, y, vy, -vx, rmax * 3 + 2))
     }
     s0 += L
   }
   return out
+}
+/** (A38-1) Crans du départ et des arrondis d'un tracé, rayons à normale continue. */
+function cransA38(T, pts, o, iPic) {
+  const cl = T.centerlineFor(pts, o)
+  const Bh = bord(grille(geo(T, pts, o)), cl, -Infinity, true)
+  const z = zoneFin(cl, arcBrut(pts, iPic))
+  const depart = Math.min(3 * o.size, z.a[z.i0])
+  const cd = crans(Bh, -Infinity, depart)
+  const ca = crans(Bh, depart, z.a[z.i0])
+  return { cransDepart: cd.nb, cransDepartMax: cd.max, cransArrondis: ca.nb, cransArrondisMax: ca.max }
 }
 /** CRANS d'un bord : suites de creux de plus de `SEUIL_CRAN` sous la corde de ±`L_CRAN`, sur
  * les échantillons d'arc ≥ `a` et < `b`. Rend `{ nb, max }`. */
@@ -754,9 +846,29 @@ function devant(G, cl, rmax) {
  * la référence sans injection (la ligne centrale est la même des deux côtés : la
  * référence ne change que des rayons).
  */
+/**
+ * LA LIGNE CENTRALE D'UNE FRAME : celle du ruban VIF (`ligneCentraleDans(…, vif)`,
+ * copiée — ce sont des vues sur les tampons du module) ou celle du trait fini.
+ *
+ * ⚠️ POURQUOI PLUS `centerlineFor` SEUL : il rend la ligne du trait FINI, et le
+ * banc SAUTAIT les frames où celle du ruban vif en diffère (l'échantillon du
+ * plateau A28, le fuseau de départ fixe du ruban vif v2). Sauter n'est sûr que
+ * tant que ces frames sont rares : sous le remède (a′) d'A38 (refusé depuis par
+ * la garde), la rampe de départ bornée d'une boucle presque fermée différait
+ * elle aussi, et la contre-preuve de la queue de poisson au cercle R20 est
+ * devenue complaisante — toutes ses frames sautées, rien de mesuré. Chaque
+ * frame se mesure donc sur SA ligne, et le nombre de celles qui diffèrent du
+ * trait fini est imprimé.
+ */
+function ligneDe(T, p, o, vif) {
+  if (!vif || typeof T.ligneCentraleDans !== 'function') return T.centerlineFor(p, o)
+  const v = T.ligneCentraleDans(p, o, true, { n: 0, x: null, y: null, r: null })
+  return { x: Float64Array.from(v.x.subarray(0, v.n)), y: Float64Array.from(v.y.subarray(0, v.n)), r: Float64Array.from(v.r.subarray(0, v.n)) }
+}
+
 function finDe(T, pts, o, iPic, zeros, vif, marge) {
   const un = (p) => {
-    const cl = T.centerlineFor(p, o)
+    const cl = ligneDe(T, p, o, vif)
     const z = zoneFin(cl, arcBrut(p, iPic))
     const debut = z.a[z.i0]
     const G = grille(geo(T, p, o, vif))
@@ -815,14 +927,14 @@ function mesurer(T, c, neutre) {
    * centièmes de px, c'est son réglage, pas la pression (mesuré : 0,01 px sur
    * une frame de spirale). L'absolue est rapportée à côté.
    */
-  const remonteeFin = (p, oo) => {
-    const clx = T.centerlineFor(p, oo)
+  const remonteeFin = (p, oo, vif = false) => {
+    const clx = ligneDe(T, p, oo, vif)
     const zx = zoneFin(clx, arcBrut(p, c.iPic))
     return remontee(Array.from(clx.r).slice(zx.i0))
   }
-  const rayonDe = (p, oo) => {
-    const a = remonteeFin(p, oo)
-    return { absolue: a, pression: neutre ? a : Math.max(0, a - remonteeFin(sansInjection(p, zeros, margeDe(neutre)), oo)) }
+  const rayonDe = (p, oo, vif = false) => {
+    const a = remonteeFin(p, oo, vif)
+    return { absolue: a, pression: neutre ? a : Math.max(0, a - remonteeFin(sansInjection(p, zeros, margeDe(neutre)), oo, vif)) }
   }
   const cl = T.centerlineFor(pts, o)
   const g = geo(T, pts, o)
@@ -837,9 +949,16 @@ function mesurer(T, c, neutre) {
   m.cransFin = ff.crans
   m.cransFinMax = ff.max
   m.creuxPression = ff.creuxPression
-  const ch = crans(bord(G, cl), -Infinity, z.a[z.i0])
-  m.cransHors = ch.nb
-  m.cransHorsMax = ch.max
+  // Hors de la zone de fin : le DÉPART (les `3 × taille` premiers px d'arc, où
+  // l'ancien échantillonnage posait sa corde) et les ARRONDIS au-delà.
+  const Bh = bord(G, cl, -Infinity, true)
+  const depart = Math.min(3 * o.size, z.a[z.i0])
+  const cd = crans(Bh, -Infinity, depart)
+  const ca = crans(Bh, depart, z.a[z.i0])
+  m.cransDepart = cd.nb
+  m.cransDepartMax = cd.max
+  m.cransArrondis = ca.nb
+  m.cransArrondisMax = ca.max
   m.arc = z.a[z.a.length - 1]
   // Un geste PRESQUE FERMÉ (bouts à moins de trois tailles : le cercle R20) repasse
   // près de sa pose — l'encre de sa FIN y serait comptée comme crans ou débord du
@@ -860,19 +979,18 @@ function mesurer(T, c, neutre) {
         const nv = Math.min(N, 1 + phase + k * f)
         if (nv - 1 > c.iPic && nv >= 2) {
           const pre = pts.subarray(0, nv * 3)
-          // la ligne centrale de `centerlineFor` est celle du trait FINI : elle ne
-          // décrit la frame que si l'échantillon du plateau (A28) n'y est pas
+          // Chaque frame sur SA ligne centrale (cf. `ligneDe`) ; on compte celles
+          // où le ruban vif diffère du trait fini (plateau A28, fuseau de départ
+          // fixe du ruban vif v2), pour le dire.
           if (!memes(geo(T, pre, ov, true).pos, geo(T, pre, ov, false).pos)) m.vifSautees++
-          else {
-            m.vifFrames++
-            const rv = rayonDe(pre, ov)
-            if (rv.pression > m.vifRayon) m.vifRayon = rv.pression
-            if (rv.absolue > m.vifRayonAbsolu) m.vifRayonAbsolu = rv.absolue
-            if (k === 4) {
-              const fv = finDe(T, pre, ov, c.iPic, zeros, true, margeDe(neutre))
-              if (fv.creuxPression > m.vifCreuxPression) m.vifCreuxPression = fv.creuxPression
-              if (fv.pixel > m.vifPixel) m.vifPixel = fv.pixel
-            }
+          m.vifFrames++
+          const rv = rayonDe(pre, ov, true)
+          if (rv.pression > m.vifRayon) m.vifRayon = rv.pression
+          if (rv.absolue > m.vifRayonAbsolu) m.vifRayonAbsolu = rv.absolue
+          if (k === 4) {
+            const fv = finDe(T, pre, ov, c.iPic, zeros, true, margeDe(neutre))
+            if (fv.creuxPression > m.vifCreuxPression) m.vifCreuxPression = fv.creuxPression
+            if (fv.pixel > m.vifPixel) m.vifPixel = fv.pixel
           }
         }
         if (nv === N) break
@@ -894,18 +1012,76 @@ function mesurer(T, c, neutre) {
   }
   m.ecartCorde = ecart
   // encre en ARRIÈRE du point de pose, au-delà du disque (ou de l'embout plat) de pose
-  let u = null
-  for (let i = 1; i < N; i++) {
-    const L = Math.hypot(pts[3 * i] - pts[0], pts[3 * i + 1] - pts[1])
-    if (L >= 3) { u = [(pts[3 * i] - pts[0]) / L, (pts[3 * i + 1] - pts[1]) / L]; break }
-  }
-  let deb = 0
-  if (u) for (let i = 0; i < g.pos.length; i += 2) {
-    if (Math.hypot(g.pos[i] - pts[0], g.pos[i + 1] - pts[1]) > 1.5 * o.size) continue
-    deb = Math.max(deb, -((g.pos[i] - pts[0]) * u[0] + (g.pos[i + 1] - pts[1]) * u[1]))
-  }
+  const u = directionPose(pts)
+  const deb = u ? encreArriere(T, pts, o, u, g, cl) : 0
   m.debord = Math.max(0, deb - cl.r[0])
+  // … et au-delà du MODÈLE : le même tracé vingt fois plus fin (cf. `densifier`)
+  m.rampeModele = 0
+  m.debordModele = m.debord
+  if (u) {
+    const fin = encreArriere(T, densifier(pts), { ...o, echantillonnage: 2 }, u)
+    m.rampeModele = Math.max(0, fin - cl.r[0])
+    m.debordModele = Math.max(0, deb - Math.max(fin, cl.r[0]))
+  }
+  m.embout = o.tip === 'flat' ? 'plat' : 'rond'
   return m
+}
+
+/** (A38-3) direction du départ : de la pose au premier point rangé à 3 px ou plus. */
+function directionPose(pts) {
+  for (let i = 1; i < pts.length / 3; i++) {
+    const L = Math.hypot(pts[3 * i] - pts[0], pts[3 * i + 1] - pts[1])
+    if (L >= 3) return [(pts[3 * i] - pts[0]) / L, (pts[3 * i + 1] - pts[1]) / L]
+  }
+  return null
+}
+/**
+ * (A38-3) L'encre la plus en ARRIÈRE de la pose (px, le long de `−u`). Seule
+ * l'encre du DÉPART compte : un sommet est retenu s'il est proche de la pose ET
+ * si le sous-point le plus proche de lui est dans les `2 × taille` premiers px
+ * d'arc. Mesuré au premier jet sur une spirale : son tour suivant repasse à moins
+ * de `1,5 × taille` de la pose, et comptait 8,8 px de « débord » qui n'avaient
+ * rien à voir avec le départ.
+ */
+function encreArriere(T, pts, o, u, g = geo(T, pts, o), cl = T.centerlineFor(pts, o)) {
+  const arcsCl = arcs(cl)
+  let deb = 0
+  for (let i = 0; i < g.pos.length; i += 2) {
+    const vx = g.pos[i], vy = g.pos[i + 1]
+    if (Math.hypot(vx - pts[0], vy - pts[1]) > 1.5 * o.size) continue
+    let kmin = 0, dmin = Infinity
+    for (let k = 0; k < cl.x.length; k++) {
+      const dd = Math.hypot(vx - cl.x[k], vy - cl.y[k])
+      if (dd < dmin) { dmin = dd; kmin = k }
+    }
+    if (arcsCl[kmin] > 2 * o.size) continue
+    deb = Math.max(deb, -((vx - pts[0]) * u[0] + (vy - pts[1]) * u[1]))
+  }
+  return deb
+}
+/**
+ * (A38-3b) Le MÊME tracé, `k` fois plus fin (position et canal interpolés en
+ * ligne droite entre deux points rangés), rendu au NOUVEL échantillonnage : la
+ * limite continue du modèle — des disques au rayon de la longueur VRAIE, posés
+ * sur le chemin saisi. L'encre qu'un trait a en arrière de la pose AU-DELÀ de ce
+ * tracé-là, c'est son échantillonnage qui l'a posée (le bulbe d'A39 : un disque
+ * intérieur au rayon d'une longueur parcourue gonflée) ; celle que le tracé fin
+ * a lui-même au-delà du disque de pose, c'est la forme de la BROSSE — un fuseau
+ * de départ qui monte plus vite que 45° (Feutre : 2,7 px de fuseau pour un rayon
+ * de 4,5), qu'aucun échantillonnage ne doit ni poser ni retirer.
+ */
+function densifier(pts, k = 20) {
+  const n = pts.length / 3
+  const out = new Float32Array(Math.max(1, (n - 1) * k + 1) * 3)
+  let j = 0
+  for (let i = 0; i < n; i++) {
+    const pas = i + 1 < n ? k : 1
+    for (let s = 0; s < pas; s++) {
+      const t = s / k
+      for (let c = 0; c < 3; c++) out[j++] = pts[3 * i + c] + (i + 1 < n ? (pts[3 * i + 3 + c] - pts[3 * i + c]) * t : 0)
+    }
+  }
+  return out
 }
 
 /** (A38-4) écart moyen du bord entre deux géométries : aire de la différence symétrique / 2L. */
@@ -917,18 +1093,72 @@ function ecartMoyen(a, b, L, h = 0.25) {
   for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) x++
   return (x * h * h) / (2 * L)
 }
-/** Un geste synthétique, ingéré comme par l'app (pression nulle d'un stylet TENUE), rangé. */
-function rangeSynthetique(g, temps) {
+/**
+ * Un geste synthétique, ingéré comme par l'app (pression nulle d'un stylet
+ * TENUE, `pressionDe`), rangé. `tau` : la constante de temps du lissage à la
+ * saisie (A38a, `lisserPas` de l'ARBRE — la même fonction que `ingerer`) ; 0 =
+ * la main telle quelle (ancien échantillonnage, ou plancher « sans lissage »).
+ * Rend aussi `brut` (la main, relative au premier point) et `t` (ms), pour
+ * l'écart pointe → encre (A38-5).
+ */
+function rangeSynthetique(T, g, temps, tau = 0) {
   const { pts } = preparer(g, temps)
   let tenue = 0.5
+  const e = tau > 0 ? T.nouvelEtatLissage() : null
   const out = new Float32Array(pts.length * 3)
+  const brut = new Float64Array(pts.length * 2)
+  const t = new Float64Array(pts.length)
   for (let i = 0; i < pts.length; i++) {
     if (pts[i].p !== 0) tenue = pts[i].p
-    out[3 * i] = pts[i].x - pts[0].x
-    out[3 * i + 1] = pts[i].y - pts[0].y
+    let x = pts[i].x
+    let y = pts[i].y
+    if (e) {
+      T.lisserPas(e, x, y, pts[i].t, tau)
+      x = e.x
+      y = e.y
+    }
+    out[3 * i] = x - pts[0].x
+    out[3 * i + 1] = y - pts[0].y
     out[3 * i + 2] = tenue
+    brut[2 * i] = pts[i].x - pts[0].x
+    brut[2 * i + 1] = pts[i].y - pts[0].y
+    t[i] = pts[i].t
   }
+  out.brut = brut
+  out.t = t
   return out
+}
+
+/**
+ * (A38-5) ÉCART POINTE → ENCRE sur le ruban vif, 60 Hz d'écran (4 échantillons
+ * de 240 Hz par frame) : à chaque frame, la distance de la pointe (échantillon
+ * BRUT le plus récent) à la cellule d'encre la plus proche du ruban, raster au
+ * quart de px dans une fenêtre de ±30 px autour de la pointe. Une frame SANS
+ * encre compte pour le chemin parcouru depuis la pose (on ne peut pas attendre
+ * d'encre avant la pose ; au-delà, chaque px parcouru sans encre en manque) —
+ * pas pour un plafond arbitraire, qui pesait plus que tout le reste de la
+ * moyenne (mesuré au premier jet : un point de 0,5 px à la frame 0 contre rien).
+ * Rend la moyenne sur les frames des 100 premières ms, et sur tout le trait.
+ */
+function ecartPointe(T, pts, o) {
+  const N = pts.length / 3
+  const h = 0.25, R = 30, C = Math.ceil((2 * R) / h)
+  let sDebut = 0, nDebut = 0, sTout = 0, nTout = 0
+  for (let f = 0; ; f++) {
+    const nv = Math.min(N, 1 + 4 * f)
+    const tx = pts.brut[2 * (nv - 1)], ty = pts.brut[2 * (nv - 1) + 1]
+    const m = raster(geo(T, pts.subarray(0, nv * 3), o, true), tx - R, ty - R, C, C, h)
+    let best = Math.min(R, Math.hypot(tx - pts.brut[0], ty - pts.brut[1]))
+    for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) {
+      if (!m[j * C + i]) continue
+      const d = Math.hypot(tx - R + (i + 0.5) * h - tx, ty - R + (j + 0.5) * h - ty)
+      if (d < best) best = d
+    }
+    sTout += best; nTout++
+    if (pts.t[nv - 1] <= 100) { sDebut += best; nDebut++ }
+    if (nv === N) break
+  }
+  return { debut: nDebut ? sDebut / nDebut : 0, tout: sTout / nTout }
 }
 
 /* ─────────────────────────────── le banc ─────────────────────────────── */
@@ -986,7 +1216,7 @@ await jouer('HARMONIE DU TRAIT — fin de trait à la pression (A37), départ et
       `${pire(xs, 'rayon')}${VU[d.kind] === 0 ? '' : ` (absolue, vitesse → taille comprise : ${pire(xs, 'rayonAbsolu')})`}`, max(xs, 'rayon') <= TOL_RAYON)
     j.cas(`${d.title} · A37-b ruban vif, frame par frame (60 et 120 Hz d'écran) : ${quoi}`, `≤ ${TOL_RAYON} px`,
       `${pire(xs, 'vifRayon')}${VU[d.kind] === 0 ? '' : ` (absolue : ${pire(xs, 'vifRayonAbsolu')})`} sur ${xs.reduce((a, x) => a + x.m.vifFrames, 0)} frames ` +
-      `(${xs.reduce((a, x) => a + x.m.vifSautees, 0)} à plateau A28, non mesurées)`,
+      `(dont ${xs.reduce((a, x) => a + x.m.vifSautees, 0)} où le ruban vif diffère du trait fini — plateau A28, fuseau de départ fixe du ruban vif v2 —, mesurées sur leur propre ligne)`,
       max(xs, 'vifRayon') <= TOL_RAYON)
     j.cas(`${d.title} · A37-c au pixel : la demi-largeur de l'encre ne monte pas en fin de trait plus que sans la pression du lever — trait fini ; ruban vif à 60 Hz`,
       `≤ ${TOL_PIXEL} px · ≤ ${TOL_PIXEL} px`, `${pire(xs, 'pixel')} · ${pire(xs, 'vifPixel')} (montée propre aux facettes et virages : ${pire(xs, 'monteeRef')})`,
@@ -997,41 +1227,162 @@ await jouer('HARMONIE DU TRAIT — fin de trait à la pression (A37), départ et
       max(xs, 'creuxPression') <= TOL_PIXEL && max(xs, 'vifCreuxPression') <= TOL_PIXEL)
     const xo = xs.filter((x) => !x.m.presqueFerme)
     const arcTot = xo.reduce((a, x) => a + x.m.arc, 0)
-    j.note(`${d.title} · A38-1 crans hors de la zone de fin : ${xo.reduce((a, x) => a + x.m.cransHors, 0)} ` +
-      `(${((100 * xo.reduce((a, x) => a + x.m.cransHors, 0)) / arcTot).toFixed(1)}/100 px, creux max ${pire(xo, 'cransHorsMax')}) · ` +
-      `A38-3 corde ${pire(xo, 'corde')} (pas brut ≤ ${f2(max(xo, 'pasBrut'))}), écart ${pire(xo, 'ecartCorde')}, débord ${pire(xo, 'debord')}` +
-      ` — hors ${xs.length - xo.length} geste(s) presque fermé(s)`)
+    j.note(`${d.title} · A38-1 crans du départ ${xo.reduce((a, x) => a + x.m.cransDepart, 0)} (creux max ${pire(xo, 'cransDepartMax')}), ` +
+      `des arrondis ${xo.reduce((a, x) => a + x.m.cransArrondis, 0)} (${((100 * xo.reduce((a, x) => a + x.m.cransArrondis, 0)) / arcTot).toFixed(1)}/100 px, ` +
+      `creux max ${pire(xo, 'cransArrondisMax')}) · A38-3 corde ${pire(xo, 'corde')} (pas brut ≤ ${f2(max(xo, 'pasBrut'))}), écart ${pire(xo, 'ecartCorde')}, ` +
+      `débord ${pire(xo, 'debord')} (au-delà du modèle ${pire(xo, 'debordModele')}) — hors ${xs.length - xo.length} geste(s) presque fermé(s)`)
   }
-  /* ── (A38-1, A38-3) une ligne chacune, sur tout le corpus OUVERT : la dette ne
-   * se solde qu'une fois soldée pour TOUTES les brosses ── */
+  /* ── (A38-1, A38-3) une ligne chacune, sur tout le corpus OUVERT ── */
+  const v2 = corpus.servi.v2
+  const quels = v2 ? 'traits NEUFS (échantillonnage v2)' : 'traits de l’ANCIEN échantillonnage'
   const MO = M.filter((x) => !x.m.presqueFerme)
-  const cransHors = MO.filter((x) => x.m.cransHors > 0)
-  j.cas('A38-1 aucun CRAN hors de la zone de fin (départ, arrondis), toutes brosses, gestes ouverts', '0 trait',
-    `${cransHors.length}/${MO.length} traits, ${MO.reduce((a, x) => a + x.m.cransHors, 0)} crans, creux max ${pire(MO, 'cransHorsMax')}`,
-    cransHors.length === 0, { dette: 'A38' })
-  const cordes = MO.filter((x) => !(x.m.corde <= Math.max(CORDE_MIN, 1.5 * x.m.pasBrut) && x.m.debord <= DEBORD_MAX))
-  j.cas(`A38-3 corde de départ ≤ max(${CORDE_MIN} px, 1,5 × pas brut) et encre en arrière de la pose ≤ ${DEBORD_MAX} px, toutes brosses, gestes ouverts`, '0 trait',
-    `${cordes.length}/${MO.length} traits — corde ${pire(MO, 'corde')}, débord ${pire(MO, 'debord')}`,
-    cordes.length === 0, { dette: 'A38' })
+  /**
+   * ⚠️ LES CRANS SONT DU CONTOUR, PAS DE L'ÉCHANTILLONNAGE — mesuré au premier jet
+   * d'A38a : sur la rampe du fuseau, chaque jonction de quads PERPENDICULAIRES
+   * laisse un cran (≈ r·θ²/2) ; à l'extérieur de chaque virage, la marche entre
+   * un coin de quad (sur le cercle) et le polygone du disque. A38b : quads
+   * TANGENTS, raccords de disque, disques emboîtés omis (`tessellate.ts`).
+   * Jugés contre le TÉMOIN (plus bas), sur les mêmes gestes ; ici, le décompte.
+   * Ce qui en reste, relevé au premier jet d'A38b : au DÉPART, la pointe
+   * (s ≈ 1 px) d'une rampe qui s'ACCÉLÈRE — la pression monte pendant que la
+   * pointe se pose, et la corde de ±1 px passe au-dessus d'un bord lisse et
+   * convexe (un creux de courbure, pas de marche) ; dans les arrondis, rien.
+   */
+  const cransDepart = MO.filter((x) => x.m.cransDepart > 0)
+  const cransArr = MO.filter((x) => x.m.cransArrondis > 0)
+  j.note(`A38-1 décompte (${quels}, normale continue) : départ ${cransDepart.length}/${MO.length} traits, ${MO.reduce((a, x) => a + x.m.cransDepart, 0)} crans, creux max ${pire(MO, 'cransDepartMax')} · ` +
+    `arrondis ${cransArr.length}/${MO.length} traits, ${MO.reduce((a, x) => a + x.m.cransArrondis, 0)} crans, creux max ${pire(MO, 'cransArrondisMax')}`)
+  /**
+   * CONTRE-PREUVE DE L'INSTRUMENT : les MÊMES points, rendus par le contour
+   * d'AVANT (quads perpendiculaires, polygone sans raccord, disques emboîtés
+   * émis — la variante qui éteint `tangentes`) doivent montrer leurs crans
+   * d'arrondis. Sinon un A38-1b vert ne dirait rien.
+   */
+  if (v2) {
+    const Tavant = await bâtir([['const tangentes = opts.echantillonnage === 2', 'const tangentes = false']])
+    let nA = 0, maxA = 0, trA = 0
+    for (const x of MO) {
+      const k = cransA38(Tavant, Float32Array.from(x.c.points), x.c.opts, x.c.iPic)
+      nA += k.cransArrondis
+      if (k.cransArrondis) trA++
+      if (k.cransArrondisMax > maxA) maxA = k.cransArrondisMax
+    }
+    j.cas('contre-preuve : le contour d’AVANT (quads perpendiculaires, sans raccord) sur les MÊMES points passerait A38-1b (normale continue)', '> 0 cran',
+      `${trA}/${MO.length} traits, ${nA} crans, creux max ${f2(maxA)}`, nA === 0, { contrePreuve: true })
+  }
+  const cordes = MO.filter((x) => !(x.m.corde <= Math.max(CORDE_MIN, 1.5 * x.m.pasBrut)))
+  j.cas(`A38-3a corde de départ ≤ max(${CORDE_MIN} px, 1,5 × pas brut), toutes brosses, gestes ouverts — ${quels}`, '0 trait',
+    `${cordes.length}/${MO.length} traits — corde ${pire(MO, 'corde')}`, cordes.length === 0)
+  /**
+   * Le BULBE, c'est de l'encre que le modèle n'a pas : on mesure donc au-delà du
+   * disque de pose ET du même tracé vingt fois plus fin (`densifier`). Mesuré au
+   * premier jet, sur le seul disque de pose : le Feutre à pointe souple sortait
+   * à 0,29-0,40 px sur trois gestes — le sommet fautif sur le disque de POSE, le
+   * chemin tourné de 4° au plus, et son tracé fin débordait autant (0,33-0,45) :
+   * la rampe de sa brosse, que l'ancien échantillonnage étalait sur sa corde.
+   */
+  const ronds = MO.filter((x) => x.m.embout === 'rond')
+  const debRonds = ronds.filter((x) => x.m.debordModele > DEBORD_MAX)
+  j.cas(`A38-3b le BULBE (A39) : encre en arrière de la pose ≤ ${DEBORD_MAX} px au-delà du disque de pose et du MODÈLE (le même tracé vingt fois plus fin), embouts RONDS, gestes ouverts — ${quels}`, '0 trait',
+    `${debRonds.length}/${ronds.length} traits — ${pire(ronds, 'debordModele')} (au-delà du seul disque de pose : ${pire(ronds, 'debord')})`, debRonds.length === 0)
+  /**
+   * LA RAMPE DE DÉPART BORNÉE (`r(s) ≤ r₀ + s`, `buildProfile`, version 2) : sur
+   * un départ DROIT, aucun disque ne s'étend derrière celui de la pose — c'est ce
+   * qu'elle garantit, et c'est jugé ici au seul disque (ou cap) de pose, sans
+   * l'excuse du modèle. Sur un départ COURBE (spirale, crochet), la longueur
+   * parcourue dépasse l'avancée le long de la direction de pose : le tracé tourne,
+   * et un disque de la rampe peut passer légèrement derrière sans que la brosse
+   * déborde — ce que rapporte la note, et que juge le cas « au-delà du modèle ».
+   */
+  const droits = (xs) => xs.filter((x) => x.c.geste.forme === 'droite' || x.c.geste.forme === 'glisse')
+  const debDroitsRonds = droits(ronds).filter((x) => x.m.debord > DEBORD_MAX)
+  j.cas(`A38-3b départs DROITS : encre en arrière de la pose ≤ ${DEBORD_MAX} px au-delà du disque de pose (la rampe bornée), embouts RONDS — ${quels}`, '0 trait',
+    `${debDroitsRonds.length}/${droits(ronds).length} traits — ${pire(droits(ronds), 'debord')}`, debDroitsRonds.length === 0)
+  const courbesDeb = MO.filter((x) => x.m.debord > DEBORD_MAX)
+  j.note(`A38-3 au-delà du SEUL disque (ou cap) de pose, tous départs — ` +
+    (courbesDeb.length === 0 ? 'aucun trait' : `${courbesDeb.length}/${MO.length} traits : ` +
+      courbesDeb.map((x) => `${x.c.titre}, ${x.c.geste.forme} ${f2(x.m.debord)} (modèle ${f2(x.m.rampeModele)})`).join(' · ')))
+  /**
+   * Embout PLAT : le cap carré de la pose s'étend d'un rayon de pose en arrière.
+   * Au premier jet d'A38a, les disques RONDS de la rampe — rayon qui monte avec
+   * le fuseau (Fusain) ou la pression du posé (Surligneur, Marqueur) — le
+   * débordaient (11/35 traits, 1,92 px) ; la rampe bornée les ramène derrière
+   * lui. Mêmes deux lectures qu'au rond : départs droits au seul cap, tous
+   * départs au-delà du modèle.
+   */
+  const plats = MO.filter((x) => x.m.embout === 'plat')
+  const debDroitsPlats = droits(plats).filter((x) => x.m.debord > DEBORD_MAX)
+  j.cas(`A38-3c départs DROITS : encre en arrière de la pose ≤ ${DEBORD_MAX} px au-delà du cap de pose (la rampe bornée), embouts PLATS — ${quels}`, '0 trait',
+    `${debDroitsPlats.length}/${droits(plats).length} traits — ${pire(droits(plats), 'debord')}`, debDroitsPlats.length === 0)
+  const debPlats = plats.filter((x) => x.m.debordModele > DEBORD_MAX)
+  j.cas(`A38-3c encre en arrière de la pose ≤ ${DEBORD_MAX} px au-delà du cap de pose et du MODÈLE, embouts PLATS, gestes ouverts — ${quels}`, '0 trait',
+    `${debPlats.length}/${plats.length} traits — ${pire(plats, 'debordModele')} (au-delà du seul cap : ${pire(plats, 'debord')})`, debPlats.length === 0)
 
-  /* ── (A38-4) cadence, en Node ── */
-  let cadencePire = 0, cadenceOu = ''
+  /* ── (A38-4) cadence, en Node : nouveau et ancien échantillonnage, et le plancher ── */
+  const CADENCES = [['60 Hz', reguliers(60)], ['120 Hz', reguliers(120)], ['240 Hz irrégulier', irreguliers(240)]]
+  const cad = Object.fromEntries(CADENCES.map(([nom]) => [nom, { pire: -Infinity, ou: '', ancien: 0 }]))
   for (const d of BR) {
-    const o = optionsRangees(d)
-    let pireC = 0, ou = ''
+    const o1 = optionsRangees(d)
+    const o2 = optionsRangees(d, true)
+    const tau = T.tauLissage(d.defStreamline)
+    const parBr = []
     for (const g of GESTES.slice(0, 5)) {
-      const ref = geo(T, rangeSynthetique(g, reguliers(240)), o)
-      const L = arcs(T.centerlineFor(rangeSynthetique(g, reguliers(240)), o)).at(-1)
-      for (const [nom, temps] of [['60 Hz', reguliers(60)], ['120 Hz', reguliers(120)], ['240 Hz irrégulier', irreguliers(240)]]) {
-        const e = ecartMoyen(ref, geo(T, rangeSynthetique(g, temps), o), L)
-        if (e > pireC) { pireC = e; ou = `${g.forme}, ${nom}` }
+      const r2 = rangeSynthetique(T, g, reguliers(240), tau)
+      const ref2 = geo(T, r2, o2)
+      const L = arcs(T.centerlineFor(r2, o2)).at(-1)
+      const ref0 = geo(T, rangeSynthetique(T, g, reguliers(240), 0), o2)
+      const ref1 = geo(T, rangeSynthetique(T, g, reguliers(240), 0), o1)
+      for (const [nom, temps] of CADENCES) {
+        const e2 = ecartMoyen(ref2, geo(T, rangeSynthetique(T, g, temps, tau), o2), L)
+        const e0 = ecartMoyen(ref0, geo(T, rangeSynthetique(T, g, temps, 0), o2), L)
+        const e1 = ecartMoyen(ref1, geo(T, rangeSynthetique(T, g, temps, 0), o1), L)
+        const c = cad[nom]
+        if (e2 - e0 > c.pire) { c.pire = e2 - e0; c.ou = `${d.title}, ${g.forme} : ${f2(e2)} px pour un plancher de ${f2(e0)}` }
+        if (e1 > c.ancien) c.ancien = e1
+        parBr.push({ nom, d2: e2 - e0 })
       }
     }
-    j.note(`${d.title} · A38-4 écart moyen du bord entre cadences : ${f2(pireC)} px (${ou})`)
-    if (pireC > cadencePire) { cadencePire = pireC; cadenceOu = `${d.title}, ${ou}` }
+    j.note(`${d.title} · A38-4 au-dessus du plancher : ` + CADENCES.map(([nom]) =>
+      `${nom} ${f2(Math.max(0, ...parBr.filter((x) => x.nom === nom).map((x) => x.d2)))} px`).join(', '))
   }
-  j.cas('A38-4 le même geste à 60/120/240 Hz et à 240 Hz irrégulier donne la même forme, toutes brosses',
-    `écart moyen du bord ≤ ${EPS_CADENCE} px`, `${f2(cadencePire)} px (${cadenceOu})`, cadencePire <= EPS_CADENCE, { dette: 'A38' })
+  const dire4 = (nom) => `${f2(Math.max(0, cad[nom].pire))} px (${cad[nom].ou}) — ancien échantillonnage : jusqu’à ${f2(cad[nom].ancien)} px`
+  j.cas('A38-4a le même geste à 240 Hz IRRÉGULIER (±35 % de gigue) donne la forme du 240 Hz régulier, à EPS près au-dessus du plancher — nouvel échantillonnage, toutes brosses',
+    `≤ ${EPS_CADENCE} px`, dire4('240 Hz irrégulier'), cad['240 Hz irrégulier'].pire <= EPS_CADENCE)
+  j.cas('A38-4b le même geste à 120 Hz donne la forme du 240 Hz, à EPS près au-dessus du plancher — nouvel échantillonnage, toutes brosses',
+    `≤ ${EPS_CADENCE} px`, dire4('120 Hz'), cad['120 Hz'].pire <= EPS_CADENCE)
+  /**
+   * 60 Hz : LE PRIX D'UN FILTRE QUI N'INVENTE PAS DE TRAJECTOIRE (A38a). Le
+   * lissage suppose la main rectiligne entre deux échantillons ; sur une courbe
+   * serrée prise à 60 Hz (17 ms entre deux points), la ligne en retard tombe à
+   * l'intérieur de la corde. Un maintien d'ORDRE 2 (parabole des trois derniers
+   * échantillons) ramenait ce reste sous 0,20 px — mais une parabole extrapole :
+   * mesuré sur des hachures nerveuses, l'encre DÉPASSAIT le rebroussement vrai de
+   * 1,24 px à 60 Hz, 0,61 à 120 Hz, 0,13 à 240 Hz, là où l'ordre 1 (moyenne
+   * convexe) ne dépasse jamais. Rouge CONNU, à arbitrer (cf. le rapport d'A38a).
+   */
+  j.cas('A38-4c le même geste à 60 Hz donne la forme du 240 Hz, à EPS près au-dessus du plancher — nouvel échantillonnage, toutes brosses',
+    `≤ ${EPS_CADENCE} px`, dire4('60 Hz'), cad['60 Hz'].pire <= EPS_CADENCE, { dette: 'A38a-60Hz' })
+
+  /* ── (A38-5) encre sous la pointe, en Node : même main, deux échantillonnages ── */
+  let latPire = -Infinity, latOu = ''
+  for (const d of BR) {
+    const o1 = optionsVives(optionsRangees(d))
+    const o2 = optionsVives(optionsRangees(d, true))
+    const tau = T.tauLissage(d.defStreamline)
+    let sD1 = 0, sD2 = 0, sT1 = 0, sT2 = 0
+    for (const g of GESTES) {
+      const a = ecartPointe(T, rangeSynthetique(T, g, reguliers(240), 0), o1)
+      const b = ecartPointe(T, rangeSynthetique(T, g, reguliers(240), tau), o2)
+      sD1 += a.debut; sD2 += b.debut; sT1 += a.tout; sT2 += b.tout
+    }
+    const n = GESTES.length
+    const pd = sD2 / n - sD1 / n, pt = sT2 / n - sT1 / n
+    j.note(`${d.title} · A38-5 écart pointe → encre (moyenne) : 100 premières ms ${f2(sD1 / n)} → ${f2(sD2 / n)} px, tout le trait ${f2(sT1 / n)} → ${f2(sT2 / n)} px`)
+    const pireD = Math.max(pd, pt)
+    if (pireD > latPire) { latPire = pireD; latOu = `${d.title} : départ ${f2(sD1 / n)} → ${f2(sD2 / n)}, tout ${f2(sT1 / n)} → ${f2(sT2 / n)}` }
+  }
+  j.cas('A38-5 l’encre du ruban vif n’est jamais plus loin de la pointe qu’avec l’ancien échantillonnage (100 premières ms et tout le trait, 60 Hz d’écran), toutes brosses',
+    `≤ ancien + ${EPS_CADENCE} px`, `pire écart ajouté ${f2(Math.max(0, latPire))} px (${latOu})`, latPire <= EPS_CADENCE)
 
   /* ── état transitoire ── */
   const e = corpus.etat
@@ -1053,7 +1404,14 @@ await jouer('HARMONIE DU TRAIT — fin de trait à la pression (A37), départ et
   // — nœud papillon d'un embout plat sans fuseau (Surligneur), languette d'un
   // embout plat effilé qui glisse (Fusain), bouton d'un bout rond sur un virage
   // (Feutre : le seul des trois qui creuse un CRAN).
-  for (const [kind, forme] of [['highlight', 'droite'], ['fusain', 'glisse'], ['feutre', 'cercle R20']]) {
+  // ⚠️ Le Surligneur sur « glisse » et non plus sur « droite » (A38a) : en
+  // échantillonnage v2, le dernier échantillon d'une droite arrive souvent au
+  // MÊME instant que le précédent — le lissage ne le déplace pas, l'échantillonneur
+  // l'écarte comme point confondu, et sa pression n'est jamais lue. La queue de
+  // poisson réinjectée y était donc invisible par construction (contre-preuve
+  // passée « complaisante » au premier jet d'A38a) ; « glisse » porte trois
+  // échantillons nuls qui AVANCENT.
+  for (const [kind, forme] of [['highlight', 'glisse'], ['fusain', 'glisse'], ['feutre', 'cercle R20']]) {
     const src = corpus.find((c) => c.kind === kind && c.geste.forme === forme)
     if (!src) continue
     const sab = { ...src, points: src.points.slice() }
@@ -1084,16 +1442,55 @@ await jouer('HARMONIE DU TRAIT — fin de trait à la pression (A37), départ et
     memes(nudge, c0.geo) ? 'égales' : 'différentes', memes(nudge, c0.geo), { contrePreuve: true })
   {
     const d = BR.find((b) => b.kind === 'pinceauSouple') ?? BR[0]
-    const o = optionsRangees(d)
-    const a = rangeSynthetique(GESTES[0], reguliers(240))
+    const o = optionsRangees(d, true)
+    const a = rangeSynthetique(T, GESTES[0], reguliers(240), T.tauLissage(d.defStreamline))
     const b = a.slice()
     for (let i = 0; i < b.length; i += 3) b[i + 1] += 1
     const e1 = ecartMoyen(geo(T, a, o), geo(T, b, o), arcs(T.centerlineFor(a, o)).at(-1))
     j.cas('contre-preuve : l’écart de cadence ne verrait pas un trait décalé de 1 px', `> ${EPS_CADENCE} px`, `${f2(e1)} px`, e1 <= EPS_CADENCE, { contrePreuve: true })
+    /**
+     * L'ANCIEN ÉCHANTILLONNAGE, sur la même main en Node : les mesures de départ
+     * doivent y voir la corde et son coude (A38-1a, A38-3) — sans quoi leur vert
+     * sur les traits neufs ne dirait rien.
+     */
+    const g = GESTES[0]
+    const { pts: envoye, iPic } = preparer(g)
+    const brut = rangeSynthetique(T, g, reguliers(240), 0)
+    const o1 = optionsRangees(d)
+    const m1 = mesurer(T, { points: Array.from(brut), opts: o1, brush: optionsVives(o1), envoye, iPic, geste: g, kind: d.kind }, VU[d.kind] === 0)
+    j.cas(`contre-preuve : sur l’ANCIEN échantillonnage (${d.title}, ${g.forme}, en Node), A38-1a et A38-3 ne verraient ni coude ni corde`,
+      `crans du départ > 0 ou corde > ${CORDE_MIN} px`, `${m1.cransDepart} crans (creux ${f2(m1.cransDepartMax)}), corde ${f2(m1.corde)} px`,
+      m1.cransDepart === 0 && m1.corde <= Math.max(CORDE_MIN, 1.5 * m1.pasBrut), { contrePreuve: true })
+    /**
+     * A38-3b doit VOIR un bulbe : le profil v2 du même trait, dont les deux disques
+     * à une demi-taille de la pose reçoivent le rayon d'une longueur parcourue
+     * gonflée (ce que faisait l'ancien début de `getStrokePoints`) et débordent la
+     * pose d'1 px. Deux, pas un : la ligne centrale passe par les MILIEUX des
+     * paires, un seul disque gonflé y est moyenné avec ses voisins (mesuré au
+     * premier jet : 8,36 rendu 7,00, rien derrière la pose). Rendu tel quel
+     * (`bakedRadius`), il doit dépasser le modèle.
+     */
+    const prof = T.bakeRadius(a, o)
+    let kb = 1
+    while (kb + 2 < prof.length / 3 && Math.hypot(prof[3 * kb] - prof[0], prof[3 * kb + 1] - prof[1]) < o.size / 2) kb++
+    const bulbe = prof.slice()
+    for (const k of [kb, kb + 1]) bulbe[3 * k + 2] = Math.hypot(prof[3 * k] - prof[0], prof[3 * k + 1] - prof[1]) + prof[2] + 1
+    const ub = directionPose(a)
+    const surModele = encreArriere(T, bulbe, { ...o, bakedRadius: true }, ub) - Math.max(encreArriere(T, densifier(a), o, ub), prof[2])
+    j.cas(`contre-preuve : A38-3b ne verrait pas un BULBE (${d.title}, ${g.forme} : les deux disques à une demi-taille de la pose, au rayon qui déborde la pose d’1 px)`,
+      `> ${DEBORD_MAX} px`, `${f2(surModele)} px au-delà du modèle`, surModele <= DEBORD_MAX, { contrePreuve: true })
+    // A38-5 : un lissage dix fois plus long doit éloigner l'encre de la pointe.
+    const o2 = optionsVives(optionsRangees(d, true))
+    const tau = T.tauLissage(d.defStreamline)
+    const lent = ecartPointe(T, rangeSynthetique(T, g, reguliers(240), 10 * tau), o2)
+    const juste = ecartPointe(T, rangeSynthetique(T, g, reguliers(240), tau), o2)
+    j.cas('contre-preuve : un lissage dix fois plus long passerait A38-5 (l’encre ne s’éloignerait pas de la pointe)', `> ${EPS_CADENCE} px de plus`,
+      `tout le trait ${f2(juste.tout)} → ${f2(lent.tout)} px`, lent.tout - juste.tout <= EPS_CADENCE, { contrePreuve: true })
   }
 
   /* ── le témoin ── */
   if (URL_TEMOIN === null) {
+    j.nonJoue('A38-1a/1b crans du départ et des arrondis sous le TÉMOIN', 'BANC_TEMOIN_URL absent')
     j.nonJoue('témoin : points rangés identiques au bit hors pression nulle, encre incluse, différence au bout seulement',
       'BANC_TEMOIN_URL absent — servir la base sur un second port et le passer')
   } else {
@@ -1106,9 +1503,37 @@ await jouer('HARMONIE DU TRAIT — fin de trait à la pression (A37), départ et
      * partout.
      */
     const tem = await corpusDe(j, URL_TEMOIN, BR, 'TÉMOIN')
+    const memeEchantillonnage = tem.servi.v2 === corpus.servi.v2
+    /**
+     * (A38-1) LES CRANS DU TÉMOIN, mêmes gestes, même instrument (normale
+     * continue) : l'arbre doit être SOUS lui en nombre ET en creux, au départ
+     * comme dans les arrondis. Ses traits sont rendus par ce tessellateur-ci, à
+     * leurs options (l'ancien échantillonnage y passe par le chemin d'avant, au
+     * bit — c'est la géométrie que le témoin montre).
+     */
+    {
+      const TO = tem.filter((c) => {
+        const p = c.points, n = p.length / 3
+        return Math.hypot(p[3 * (n - 1)] - p[0], p[3 * (n - 1) + 1] - p[1]) >= 3 * c.opts.size
+      })
+      let dT = 0, aT = 0, dMaxT = 0, aMaxT = 0
+      for (const c of TO) {
+        const k = cransA38(T, Float32Array.from(c.points), c.opts, c.iPic)
+        dT += k.cransDepart
+        aT += k.cransArrondis
+        if (k.cransDepartMax > dMaxT) dMaxT = k.cransDepartMax
+        if (k.cransArrondisMax > aMaxT) aMaxT = k.cransArrondisMax
+      }
+      const dA = MO.reduce((a, x) => a + x.m.cransDepart, 0), aA = MO.reduce((a, x) => a + x.m.cransArrondis, 0)
+      const dMaxA = max(MO, 'cransDepartMax'), aMaxA = max(MO, 'cransArrondisMax')
+      j.cas(`A38-1a crans du DÉPART sous le TÉMOIN en nombre ET en creux (mêmes gestes, normale continue) — ${quels}`, `≤ ${dT} crans · creux ≤ ${f2(dMaxT)}`,
+        `${dA} crans (${MO.length} traits) · creux max ${f2(dMaxA)} — témoin ${dT} (${TO.length} traits), creux max ${f2(dMaxT)}`, dA <= dT && dMaxA <= dMaxT)
+      j.cas(`A38-1b crans des ARRONDIS sous le TÉMOIN en nombre ET en creux (mêmes gestes, normale continue) — ${quels}`, `≤ ${aT} crans · creux ≤ ${f2(aMaxT)}`,
+        `${aA} crans · creux max ${f2(aMaxA)} — témoin ${aT}, creux max ${f2(aMaxT)}`, aA <= aT && aMaxA <= aMaxT)
+    }
     let positions = 0, horsZero = 0, zeros = 0, tenus = 0, inclus = 0, bout = 0, n = 0, nN = 0
     const fautes = []
-    for (const c of corpus) {
+    for (const c of memeEchantillonnage ? corpus : []) {
       const t = tem.find((x) => x.kind === c.kind && x.geste.forme === c.geste.forme)
       if (!t || t.points.length !== c.points.length) { fautes.push(`${c.titre}/${c.geste.forme} : longueurs`); continue }
       n++
@@ -1149,16 +1574,57 @@ await jouer('HARMONIE DU TRAIT — fin de trait à la pression (A37), départ et
       if (horsInclus === 0) inclus++
       if (loin === 0) bout++
     }
-    j.cas('témoin : POSITIONS rangées identiques AU BIT, toutes brosses', `${corpus.length}/${corpus.length}`,
-      `${positions}/${n}${fautes.length ? ' — ' + fautes.slice(0, 4).join(', ') : ''}`, positions === corpus.length && n === corpus.length)
-    j.cas('témoin : CANAL rangé identique AU BIT hors des échantillons à pression nulle (brosses neutres)', `${nN}/${nN}`,
-      `${horsZero}/${nN}`, horsZero === nN && nN > 0)
-    j.cas('témoin : l’arbre range à chaque échantillon nul la pression du précédent (brosses neutres)', `${zeros}/${zeros}`,
-      `${tenus}/${zeros}`, tenus === zeros && zeros > 0)
-    j.cas('témoin : l’encre de l’arbre est INCLUSE dans celle du témoin — le correctif ne fait que retirer (brosses neutres)', `${nN}/${nN}`, `${inclus}/${nN}`, inclus === nN && nN > 0)
-    j.cas('témoin : les pixels qui diffèrent sont tous au BOUT du trait, ≤ 2 × rayon max + 3 px du dernier point (brosses neutres)', `${nN}/${nN}`, `${bout}/${nN}`, bout === nN && nN > 0)
-    j.cas('contre-preuve : sur le TÉMOIN, le pinceau de masque ne remonterait pas au lever (le même geste doit y montrer le repli 0,5)',
-      'remontée > 0', dire(tem.masque), !tem.masque.premisse || apresPic(tem.masque.r) === 0, { contrePreuve: true })
+    if (memeEchantillonnage) {
+      j.cas('témoin : POSITIONS rangées identiques AU BIT, toutes brosses', `${corpus.length}/${corpus.length}`,
+        `${positions}/${n}${fautes.length ? ' — ' + fautes.slice(0, 4).join(', ') : ''}`, positions === corpus.length && n === corpus.length)
+      j.cas('témoin : CANAL rangé identique AU BIT hors des échantillons à pression nulle (brosses neutres)', `${nN}/${nN}`,
+        `${horsZero}/${nN}`, horsZero === nN && nN > 0)
+      j.cas('témoin : l’arbre range à chaque échantillon nul la pression du précédent (brosses neutres)', `${zeros}/${zeros}`,
+        `${tenus}/${zeros}`, tenus === zeros && zeros > 0)
+      j.cas('témoin : l’encre de l’arbre est INCLUSE dans celle du témoin — le correctif ne fait que retirer (brosses neutres)', `${nN}/${nN}`, `${inclus}/${nN}`, inclus === nN && nN > 0)
+      j.cas('témoin : les pixels qui diffèrent sont tous au BOUT du trait, ≤ 2 × rayon max + 3 px du dernier point (brosses neutres)', `${nN}/${nN}`, `${bout}/${nN}`, bout === nN && nN > 0)
+    } else {
+      /**
+       * TÉMOIN À L'ANCIEN ÉCHANTILLONNAGE, ARBRE AU NOUVEAU (A38a) : les positions
+       * rangées diffèrent par construction (lissées à la saisie), les égalités
+       * d'A37 ne s'appliquent pas. Le témoin sert alors de contre-preuve : sur de
+       * VRAIS traits de navigateur de l'ancien échantillonnage, la mesure de la
+       * corde de départ (A38-3) doit voir ce que l'arbre n'a plus.
+       */
+      j.note(`témoin à l’échantillonnage ${tem.servi.v2 ? 'v2' : 'ancien'}, arbre au ${corpus.servi.v2 ? 'v2' : 'ancien'} : positions lissées à la saisie d’un côté seulement, les égalités d’A37 ne s’appliquent pas`)
+      let cordesT = 0, ouvertsT = 0, pireT = 0, bulbesT = 0, rondsT = 0, pireBulbeT = 0, ouBulbeT = ''
+      for (const c of tem) {
+        const p = Float32Array.from(c.points)
+        const N = p.length / 3
+        if (Math.hypot(p[3 * (N - 1)] - p[0], p[3 * (N - 1) + 1] - p[1]) < 3 * c.opts.size) continue
+        ouvertsT++
+        const prof = T.bakeRadius(p, c.opts)
+        const corde = Math.hypot(prof[3] - prof[0], prof[4] - prof[1])
+        let pas = 0
+        for (let i = 1; i < Math.min(N, 6); i++) pas = Math.max(pas, Math.hypot(p[3 * i] - p[3 * i - 3], p[3 * i + 1] - p[3 * i - 2]))
+        if (corde > Math.max(CORDE_MIN, 1.5 * pas)) cordesT++
+        if (corde > pireT) pireT = corde
+        // (A38-3b) le bulbe, au-delà du modèle, sur les embouts ronds
+        const u = directionPose(p)
+        if (c.opts.tip === 'flat' || !u) continue
+        rondsT++
+        const cl = T.centerlineFor(p, c.opts)
+        const sur = encreArriere(T, p, c.opts, u, geo(T, p, c.opts), cl) -
+          Math.max(encreArriere(T, densifier(p), { ...c.opts, echantillonnage: 2 }, u), cl.r[0])
+        if (sur > DEBORD_MAX) bulbesT++
+        if (sur > pireBulbeT) { pireBulbeT = sur; ouBulbeT = `${c.titre}, ${c.geste.forme}` }
+      }
+      j.cas('contre-preuve : sur le TÉMOIN (ancien échantillonnage, vrais traits de navigateur), A38-3 ne verrait aucune corde de départ',
+        `> 0 trait sur ${ouvertsT}`, `${cordesT}/${ouvertsT} traits, corde jusqu’à ${f2(pireT)} px`, cordesT === 0, { contrePreuve: true })
+      j.cas('contre-preuve : sur le TÉMOIN, A38-3b ne verrait aucun BULBE (encre en arrière de la pose au-delà du modèle, embouts ronds)',
+        `> 0 trait sur ${rondsT}`, `${bulbesT}/${rondsT} traits, jusqu’à ${f2(pireBulbeT)} px (${ouBulbeT})`, bulbesT === 0, { contrePreuve: true })
+    }
+    if (!tem.servi.pressionDe) {
+      j.cas('contre-preuve : sur le TÉMOIN, le pinceau de masque ne remonterait pas au lever (le même geste doit y montrer le repli 0,5)',
+        'remontée > 0', dire(tem.masque), !tem.masque.premisse || apresPic(tem.masque.r) === 0, { contrePreuve: true })
+    } else {
+      j.note(`témoin postérieur à A37 (lecteur de pression unique) : son pinceau de masque ne remonte plus — ${dire(tem.masque)} ; la contre-preuve A37-d ne s’y joue pas`)
+    }
     j.cas('témoin : aucune erreur de page', '0', tem.erreurs.length ? tem.erreurs.join(' / ').slice(0, 200) : '0', tem.erreurs.length === 0)
   }
 

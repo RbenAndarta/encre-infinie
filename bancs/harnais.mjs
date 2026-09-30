@@ -137,6 +137,42 @@ export function bitsModif(modif = {}) {
 }
 
 /**
+ * L'HORLOGE DES GESTES (A38) : chaque événement d'un geste porte un `timestamp`
+ * CDP RÉGULIER, à `HZ_GESTE`, au lieu de l'heure où CDP a fini de l'acheminer.
+ *
+ * ⚠️ C'EST UN CORRECTIF D'INSTRUMENT, et il est devenu nécessaire avec
+ * l'échantillonnage v2 (A38a) : les traits de la main y sont lissés à la saisie
+ * par une constante de TEMPS (`lisserPas`, sur `event.timeStamp`). Sans horodatage,
+ * `event.timeStamp` est l'heure d'arrivée — 1 à 5 ms par événement selon la
+ * charge de la machine —, si bien que le MÊME geste de banc rangeait des points
+ * différents d'une exécution à l'autre, et qu'une coupe ou une gomme jouée
+ * dessus tombait un coup sur un sommet, un coup entre deux (mesuré : la lame de
+ * `banc:plan-lame` détruisait 9 ou 18 px selon un décalage de 3 px du trait, sur
+ * HEAD comme sur la v2). Horodaté, le geste est le même à chaque exécution
+ * AU GRAIN DE CHROME PRÈS — voir ci-dessous. Rien d'autre que la saisie ne lit
+ * `event.timeStamp` (lissage, stabilisation, prédiction, dynamiques de vitesse).
+ *
+ * ⚠️ LE RÉSIDU, IRRÉDUCTIBLE DEPUIS UN BANC : Chrome arrondit `event.timeStamp`
+ * à 100 µs avec un seuil pseudo-aléatoire par case (son « clamping » anti-
+ * minutage). Les écarts reçus valent donc 4,1, 4,2 ou 4,3 ms au lieu de
+ * 4,1667 — et encore 4,1/4,2/4,3 avec un pas de 4,2 ms, multiple du grain
+ * (mesuré) : aucun pas ne l'annule. Le geste est le même à ±0,1 ms près (contre
+ * 1 à 5 ms sans horodatage) : assez pour qu'une coupe ne saute plus d'un sommet
+ * à l'autre, PAS pour une égalité au pixel entre deux exécutions — l'empreinte
+ * d'une séance de traits v2 bouge de quelques pixels d'antialiasing d'une
+ * exécution à l'autre. Un banc qui compare des traits NEUFS au pixel doit le
+ * savoir.
+ *
+ * Monotone d'un geste à l'autre (jamais avant le dernier horodatage émis), et
+ * jamais avant l'heure réelle au posé.
+ */
+const HZ_GESTE = 240
+let horlogeGeste = 0
+function horodatage(i, t0) {
+  return t0 + i / HZ_GESTE
+}
+
+/**
  * Un geste de pointeur complet, DE CONFIANCE.
  *
  * @param {object} cdp
@@ -153,17 +189,20 @@ export async function geste(cdp, pts, o = {}) {
   const m = bitsModif(modif)
   const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: type, modifiers: m }
   const p = (pt) => (pt.length > 2 ? pt[2] : pression)
+  // secondes depuis l'époque, comme le veut `Input.dispatchMouseEvent`
+  const t0 = Math.max(Date.now() / 1000, horlogeGeste + 1 / HZ_GESTE)
+  horlogeGeste = horodatage(pts.length - 1, t0)
 
   await cdp.send('Input.dispatchMouseEvent',
-    { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: p(pts[0]) })
+    { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: p(pts[0]), timestamp: horodatage(0, t0) })
   for (let i = 1; i < pts.length; i++) {
     await cdp.send('Input.dispatchMouseEvent',
-      { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]) })
+      { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]), timestamp: horodatage(i, t0) })
   }
   if (!sansRelache) {
     const d = pts[pts.length - 1]
     await cdp.send('Input.dispatchMouseEvent',
-      { ...commun, type: 'mouseReleased', buttons: 0, x: d[0], y: d[1], force: 0 })
+      { ...commun, type: 'mouseReleased', buttons: 0, x: d[0], y: d[1], force: 0, timestamp: horodatage(pts.length - 1, t0) })
   }
 }
 

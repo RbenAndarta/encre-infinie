@@ -274,11 +274,20 @@ await jouer('TAP ET GESTE COURT AUX BROSSES EFFILÉES (A28)', async (j) => {
     j.cas('prémisse : Node (arbre) reproduit tessGeo du navigateur AU BIT, trait par trait', `${corpus.length}/${corpus.length}`,
       `${fideles}/${corpus.length}${infideles.length ? ' — ' + infideles.join(', ') : ''}`, fideles === corpus.length && corpus.length > 0)
 
+    /**
+     * La neutralité se juge à l'ÉCHANTILLONNAGE D'AVANT (champ `echantillonnage`
+     * retiré) : c'est celui des documents existants, que ce banc garde au bit.
+     * Les traits NEUFS de la main portent la version 2 (A38a), qui change leur
+     * départ PAR CONSTRUCTION — elle a son banc (`banc:harmonie`, `banc:ruban-vif`).
+     */
+    const v2 = corpus.filter((x) => x.opts.echantillonnage === 2).length
+    j.note(`traits de la main à l’échantillonnage v2 : ${v2}/${corpus.length} — la neutralité ci-dessous rejoue leurs points à l’échantillonnage d’avant`)
     for (const c of corpus.filter((x) => !x.court)) {
-      const a = geoNode(T.base, c.points, c.opts)
-      const b = geoNode(T.arbre, c.points, c.opts)
+      const { echantillonnage: _, ...avant } = c.opts
+      const a = geoNode(T.base, c.points, avant)
+      const b = geoNode(T.arbre, c.points, avant)
       const same = memesBits(a.pos, b.pos) && memesBits(a.idx, b.idx)
-      j.cas(`neutralité · ${c.brosse} · ${c.geste} (${c.points.length / 3} pts) : base ≡ arbre au bit`, 'positions + index identiques',
+      j.cas(`neutralité · ${c.brosse} · ${c.geste} (${c.points.length / 3} pts) : base ≡ arbre au bit, échantillonnage d’avant`, 'positions + index identiques',
         same ? `identiques (${a.pos.length / 2} sommets)` : `DIFFÉRENTS (${a.pos.length / 2} / ${b.pos.length / 2} sommets)`, same)
     }
     // Le correctif SE VOIT au comparateur : sur une brosse effilée, le tap

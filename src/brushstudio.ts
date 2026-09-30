@@ -146,7 +146,7 @@ import {
   type CleCourbe,
   type Portee,
 } from './pressure'
-import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
+import { lisserPas, nouvelEtatLissage, tauLissage, tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
 import type { Tools } from './tools'
 
 export interface StudioHooks {
@@ -565,8 +565,10 @@ function dessinerPad(): void {
   for (const e of essais) {
     const { brush, alpha, pressureOn } = hooks.brush(e.type)
     // L'essai sous la main est un tracé EN COURS, comme le ruban vif du canvas
-    // (A28) ; au lâcher, `refresh()` le redessine fini.
-    const geo = tessellateStroke(courber(e.pts, pressureOn), brush, e === essaiEnCours)
+    // (A28) ; au lâcher, `refresh()` le redessine fini. Le lissage à la saisie
+    // (A38a) suit la brosse, comme au posé du canvas.
+    const tau = brush.echantillonnage === 2 ? tauLissage(brush.streamline) : 0
+    const geo = tessellateStroke(courber(e.pts, pressureOn, tau), brush, e === essaiEnCours)
     if (geo.indexCount === 0) continue
     sctx.clearRect(0, 0, padW, padH)
     sctx.fillStyle = e.color
@@ -582,15 +584,19 @@ function dessinerPad(): void {
 const suiviPad = nouveauSuivi()
 /** État de stabilisation PROPRE au bloc d'essai, même raison (leçon n°55). */
 const etatPad = nouvelEtat()
+/** État du lissage à constante de temps PROPRE au bloc d'essai (A38a), même raison. */
+const lissagePad = nouvelEtatLissage()
 
 /**
  * Rejoue les DEUX réglages d'entrée sur les points bruts d'un essai — la courbe
  * de pression (4.4) puis le facteur de vitesse (4.5), dans le même ordre et par
  * les mêmes fonctions que `canalLargeur` du canvas.
  *
- * COURT-CIRCUIT quand les deux sont neutres : `pts` repart tel quel, donc zéro
- * copie et un essai bit-identique à celui d'avant les tranches — c'est l'état
- * de tout le monde tant que personne n'a ouvert l'éditeur. Sinon on copie : le
+ * COURT-CIRCUIT quand les deux sont neutres ET que la brosse ne lisse rien à la
+ * saisie (`tau` nul : échantillonnage d'avant, ou StreamLine 0 — A38a) : `pts`
+ * repart tel quel, donc zéro copie et un essai bit-identique à celui d'avant les
+ * tranches. Depuis A38a ce n'est plus le cas courant : les brosses d'usine ont
+ * toutes un StreamLine, et l'essai lisse comme le canvas. Sinon on copie : le
  * brut doit rester intact pour que l'édition SUIVANTE reparte de lui
  * (transformer en place ferait composer le réglage avec lui-même à chaque
  * frame). La copie est bornée par `MAX_POINTS` et n'a lieu qu'au redessin d'un
@@ -603,9 +609,9 @@ const etatPad = nouvelEtat()
  * à CHAQUE redessin dans le cas neutre, c'est-à-dire dans le cas de tout le
  * monde, pour une uniformité que personne ne consomme.
  */
-function courber(pts: number[][], pressureOn: boolean): number[][] {
+function courber(pts: number[][], pressureOn: boolean, tau: number): number[][] {
   const a = amplitude()
-  if (pressionIdentite() && a === 0 && stabilisationNeutre() && tiltNeutre()) return pts
+  if (tau === 0 && pressionIdentite() && a === 0 && stabilisationNeutre() && tiltNeutre()) return pts
   const rs = reglage('stab')
   const rf = reglage('filtre')
   const re = reglage('expression')
@@ -617,18 +623,31 @@ function courber(pts: number[][], pressureOn: boolean): number[][] {
     debut(suiviPad, p0[0]!, p0[1]!, p0[3]!)
     debutStab(etatPad, p0[0]!, p0[1]!, p0[3]!)
   }
+  lissagePad.n = 0
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!
     // MÊME ORDRE qu'au canvas (`ingerer` dans main.ts) : position d'abord,
     // largeur ensuite, et la largeur se mesure sur la position stabilisée.
     const s = stabiliser(etatPad, p[0]!, p[1]!, p[3]!, rs, rf, re)
-    const f = facteur(suiviPad, s.x, s.y, p[3]!, a)
+    const sx = s.x
+    const sy = s.y
+    const f = facteur(suiviPad, sx, sy, p[3]!, a)
     const base = a === 0 || pressureOn ? shapePressure(p[2]!) : 1
+    // Le lissage à constante de temps (A38a), comme au canvas : après la
+    // stabilisation, sur l'horodatage de l'échantillon ; la vitesse ci-dessus
+    // reste mesurée sur la position stabilisée.
+    let lx = sx
+    let ly = sy
+    if (tau > 0) {
+      lisserPas(lissagePad, sx, sy, p[3]!, tau)
+      lx = lissagePad.x
+      ly = lissagePad.y
+    }
     // MÊME produit qu'au canvas (`canalLargeur`), avec le même facteur exact 1
     // quand l'inclinaison est neutre. Un essai tracé à la SOURIS porte un angle
     // de 0° : le bloc montre alors ce que la souris montre, c'est-à-dire rien —
     // et c'est la vérité, pas une panne.
-    out[i] = [s.x, s.y, base * f * facteurTilt(p[4] ?? 0)]
+    out[i] = [lx, ly, base * f * facteurTilt(p[4] ?? 0)]
   }
   return out
 }

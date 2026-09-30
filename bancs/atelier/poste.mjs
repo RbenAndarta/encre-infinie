@@ -173,24 +173,33 @@ async function geste({ pts, type = 'pen', pression = 0.5, modif = {}, dt = 0, sa
   const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: type, modifiers: m }
   if (tilt) { commun.tiltX = tilt[0]; commun.tiltY = tilt[1] }
   const p = (pt) => (pt.length > 2 ? pt[2] : pression)
+  /**
+   * HORODATAGE (A38) : chaque événement porte son heure PRÉVUE (`timestamp` CDP, en
+   * secondes depuis l'époque), pas celle où CDP l'a acheminé — la saisie lisse
+   * les traits par une constante de temps (`lisserPas`), et un horodatage
+   * d'arrivée ferait dépendre le trait de la charge de la machine. Cinématique :
+   * l'heure de l'échantillon ; sinon `dt`, ou 240 Hz quand `dt` est nul.
+   */
+  const T0 = Date.now() / 1000
   if (vitesse > 0 && pts.length > 1) {
     const ech = cinematique(pts, { vitesse, hz, pression })
-    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: ech[0].x, y: ech[0].y, force: ech[0].p })
+    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: ech[0].x, y: ech[0].y, force: ech[0].p, timestamp: T0 })
     const t0 = performance.now()
     const envois = []
     for (let i = 1; i < ech.length; i++) {
       const attente = t0 + ech[i].t - performance.now()
       if (attente > 0.5) await dormir(attente)
-      envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: ech[i].x, y: ech[i].y, force: ech[i].p }))
+      envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: ech[i].x, y: ech[i].y, force: ech[i].p, timestamp: T0 + ech[i].t / 1000 }))
     }
     await Promise.all(envois)
     if (!sansRelache) {
       const d = ech[ech.length - 1]
-      await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: d.x, y: d.y, force: 0 })
+      await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: d.x, y: d.y, force: 0, timestamp: T0 + d.t / 1000 })
     }
     return
   }
-  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: p(pts[0]) })
+  const pasS = (dt > 0 ? dt : 1000 / 240) / 1000
+  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: p(pts[0]), timestamp: T0 })
   if (rafale) {
     // À LA VITESSE D'UNE MAIN (29/09, question de Reda « pourquoi tes traits sont lents ? ») : attendre
     // l'accusé de CHAQUE point cale le pilote sur UN point par image (16,6 ms mesurés) — un trait de 600
@@ -199,16 +208,16 @@ async function geste({ pts, type = 'pen', pression = 0.5, modif = {}, dt = 0, sa
     const envois = []
     for (let i = 1; i < pts.length; i++) {
       if (dt > 0) await dormir(dt)
-      envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]) }))
+      envois.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]), timestamp: T0 + i * pasS }))
     }
     await Promise.all(envois)
   } else for (let i = 1; i < pts.length; i++) {
     if (dt > 0) await dormir(dt)
-    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]) })
+    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]), timestamp: T0 + i * pasS })
   }
   if (!sansRelache) {
     const d = pts[pts.length - 1]
-    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: d[0], y: d[1], force: 0 })
+    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: d[0], y: d[1], force: 0, timestamp: T0 + (pts.length - 1) * pasS })
   }
 }
 

@@ -258,7 +258,11 @@ export function ligneCentrale(points: Float32Array, brosse: BrushOptions): Trait
   // Seuls `x`, `y`, `r` sont lus par `emettreContour` ; le placement du fichier
   // (`tx`…`k`) et la couleur n'ont pas de sens pour un masque — le placement
   // passe par `poserTransformation`.
-  return { x: c.x, y: c.y, r: c.r, tx: 0, ty: 0, deg: 0, k: 1, couleur: '', alpha: 1 }
+  return {
+    x: c.x, y: c.y, r: c.r, tx: 0, ty: 0, deg: 0, k: 1, couleur: '', alpha: 1,
+    // Le contour de l'écran (A38b) : quads tangents pour un trait de la version 2.
+    ...(brosse.echantillonnage === 2 ? { tangentes: true } : {}),
+  }
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { BlendKind } from './layers'
+import { inclinaisonTangente } from './tessellate'
 
 /**
  * VAGUE 7 — CE QUE LES DEUX FORMATS VECTORIELS PARTAGENT (SVG en 7.6, PDF en
@@ -43,6 +44,13 @@ export interface TraitVectoriel {
   k: number
   couleur: string
   alpha: number
+  /**
+   * Quads TANGENTS aux disques (A38b) : vrai pour un trait de la version 2
+   * (`BrushOptions.echantillonnage`), comme à l'écran. Absent : les quads
+   * perpendiculaires d'avant, au bit. Les disques du fichier sont de vrais
+   * cercles — ni facettes ni raccords à reproduire ici, la tangente suffit.
+   */
+  tangentes?: boolean
 }
 
 export interface CalqueVectoriel {
@@ -164,14 +172,23 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
     const ny = dx / L
     const r0 = t.r[i]!
     const r1 = t.r[i + 1]!
-    const ax = x0 + nx * r0
-    const ay = y0 + ny * r0
-    const bx = x1 + nx * r1
-    const by = y1 + ny * r1
-    const cx = x1 - nx * r1
-    const cy = y1 - ny * r1
-    const ex = x0 - nx * r0
-    const ey = y0 - ny * r0
+    // Quad TANGENT (version 2) : la même inclinaison que la tessellation
+    // (`inclinaisonTangente`), sinon le quad perpendiculaire d'avant.
+    const sa = t.tangentes === true ? inclinaisonTangente(r0, r1, L) : 0
+    const tg = sa !== 0 && sa === sa
+    const ca = tg ? Math.sqrt(1 - sa * sa) : 1
+    const lx = tg ? nx * ca + (dx / L) * sa : nx
+    const ly = tg ? ny * ca + (dy / L) * sa : ny
+    const rx = tg ? -nx * ca + (dx / L) * sa : -nx
+    const ry = tg ? -ny * ca + (dy / L) * sa : -ny
+    const ax = tg ? x0 + lx * r0 : x0 + nx * r0
+    const ay = tg ? y0 + ly * r0 : y0 + ny * r0
+    const bx = tg ? x1 + lx * r1 : x1 + nx * r1
+    const by = tg ? y1 + ly * r1 : y1 + ny * r1
+    const cx = tg ? x1 + rx * r1 : x1 - nx * r1
+    const cy = tg ? y1 + ry * r1 : y1 - ny * r1
+    const ex = tg ? x0 + rx * r0 : x0 - nx * r0
+    const ey = tg ? y0 + ry * r0 : y0 - ny * r0
     // Aire signée (lacet) : positive = même sens que le disque, dans un repère
     // à Y VERS LE BAS. Mesurée, jamais supposée — c'est elle qui empêche le
     // trou de la règle non nulle.

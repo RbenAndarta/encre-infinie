@@ -66,6 +66,9 @@ import {
   brosseFermee,
   ligneCentraleDans,
   simplifyBaked,
+  lisserPas,
+  nouvelEtatLissage,
+  tauLissage,
   type BrushOptions,
   type LigneCentraleVue,
   type StrokeGeometry,
@@ -7144,6 +7147,23 @@ let livePoints: number[][] = []
  */
 let pressionTenue = 0.5
 /**
+ * LE LISSAGE DU TRAIT EN COURS, À CONSTANTE DE TEMPS (A38a — échantillonnage
+ * v2, cf. `BrushOptions.echantillonnage` et `lisserPas` dans `tessellate.ts`).
+ *
+ * `tauTrait` est LATCHÉ au posé depuis `liveBrush` (0 = pas de lissage à la
+ * saisie : trait de version 1, ou StreamLine nul) ; `etatLissage` est remis à
+ * neuf au même endroit (`n = 0` : le premier point passe tel quel). Même cycle
+ * de vie que `pressionTenue` : lus et écrits sous un geste que le posé vient
+ * d'ouvrir — par `ingerer`, par le Ruler Snap du posé (la ligne lissée repart
+ * du point accroché) et par celui du relâché (`endStroke`, qui sort sur
+ * `!drawing` avant de les lire) ; aucune sortie n'a à les nettoyer (leçon n°49).
+ * Déclarés avec `livePoints`, donc après `tools.install` — sans danger pour la
+ * même raison qu'elle (leçon n°11) : seuls les handlers de pointeur les lisent,
+ * jamais l'évaluation du module.
+ */
+const etatLissage = nouvelEtatLissage()
+let tauTrait = 0
+/**
  * LE RUBAN DU RYTHME VIVANT (API interne, T10) — le TABLEAU que la façade a
  * posé dans `livePoints`, ou `null` quand aucun trait vif ne court.
  *
@@ -7360,10 +7380,21 @@ function makeBrush(pointerType: string, pour?: ToolKind): {
      *   prend la main — elle fournit alors elle-même le canal, y compris à la
      *   souris où la vitesse est la seule expression disponible.
      */
+    /**
+     * `echantillonnage: 2` (A38a) — LE SEUL PRODUCTEUR du champ : un trait de la
+     * main est lissé à la saisie (`ingerer`, `lisserPas`) et le tessellateur prend
+     * ses points tels quels. Posé ici et pas dans `geo`, parce que c'est une
+     * propriété de la SAISIE et non de la brosse : les vignettes de la
+     * bibliothèque (points synthétiques, `geo` seul) gardent l'ancien
+     * échantillonnage, comme les formes de QuickShape et la ligne
+     * (`brosseSynthetique` le retire). L'essai du Studio passe par ici : il reçoit
+     * la même version, et lisse ses points de la même façon (`courber`).
+     */
     brush: {
       ...p.geo,
       thinning: dyn && p.thinning === 0 ? p.thinningBrosse : p.thinning,
       simulatePressure: dyn ? false : p.pressureOn ? pointerType !== 'pen' : false,
+      echantillonnage: 2,
     },
     alpha: p.alpha,
     pressureOn: p.pressureOn,
@@ -7417,7 +7448,21 @@ function makeBrush(pointerType: string, pour?: ToolKind): {
  * d'options ne peut diverger de l'autre (leçon n°66).
  */
 function brosseSynthetique(b: BrushOptions, ferme: boolean): BrushOptions {
-  const sansSim = b.simulatePressure ? { ...b, simulatePressure: false } : b
+  /**
+   * ═══ 3. UN TRACÉ SYNTHÉTISÉ N'A PAS ÉTÉ LISSÉ À LA SAISIE (A38a) ═══
+   *
+   * `echantillonnage: 2` dit « ces points sont déjà la ligne lissée » : vrai
+   * d'un geste de la main (`ingerer`), faux des points d'un générateur. Le
+   * champ est donc retiré, et la forme garde l'échantillonnage d'avant — au
+   * bit, amorce de fermeture comprise (leçon n°151). Le geste de la main reste
+   * seul porteur de la version 2.
+   */
+  let base = b
+  if (b.echantillonnage !== undefined) {
+    const { echantillonnage: _, ...reste } = b
+    base = reste
+  }
+  const sansSim = base.simulatePressure ? { ...base, simulatePressure: false } : base
   return ferme ? brosseFermee(sansSim) : sansSim
 }
 
@@ -7503,11 +7548,27 @@ function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: numbe
     px = s[0]!
     py = s[1]!
   }
+  /**
+   * LE LISSAGE À CONSTANTE DE TEMPS (A38a, échantillonnage v2) — ICI, après la
+   * stabilisation et l'assist, là où le StreamLine agissait jusqu'ici dans le
+   * tessellateur (qui, en version 2, prend désormais les points tels quels).
+   * `tauTrait` nul — trait de version 1, StreamLine 0 — : une comparaison, et
+   * `lx, ly` valent `px, py` au bit. Le point RANGÉ est le point lissé ; la
+   * vitesse des dynamiques (`canalLargeur`), elle, se mesure toujours sur
+   * `px, py`, comme avant cette tranche.
+   */
+  let lx = px
+  let ly = py
+  if (tauTrait > 0) {
+    lisserPas(etatLissage, px, py, tMs, tauTrait)
+    lx = etatLissage.x
+    ly = etatLissage.y
+  }
   // PRÉDICTION (4.14) : le prédicteur se nourrit du point FILTRÉ, celui que le
   // ruban suit — jamais du brut, qui est dans un autre référentiel. Ici et
   // nulle part ailleurs : ce seul appel couvre le posé et chaque échantillon
   // coalescé. Sort sur une comparaison quand le réglage est éteint.
-  avancerPrediction(px, py, tMs)
+  avancerPrediction(lx, ly, tMs)
   // COLOR PRESSURE (T9) : la pression BRUTE se somme ici, le seul entonnoir que
   // TOUS les points du trait traversent — posé compris, échantillons coalescés
   // compris. Une comparaison de booléen quand la brosse ne l'a pas armée, et
@@ -7518,7 +7579,7 @@ function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: numbe
     cumulPression += brut
     nbPtsPression++
   }
-  return [px, py, canalLargeur(brut, px, py, tMs, tiltDeg)]
+  return [lx, ly, canalLargeur(brut, px, py, tMs, tiltDeg)]
 }
 
 /**
@@ -9434,8 +9495,9 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * ancêtres (`soeursNoeuds`) ; `noeudsImprecis` compte ceux où la précision
  * l'interdisait. Les causes (4c) sont exercées par `banc:gomme-regle`, sauf deux :
  * le jeu de bissection l'est par `banc:gomme-destructive` (traversée à pas 70), et
- * le liseré toléré par la seule sonde de la garde, qui rastérise le tessellateur
- * (aucun geste de banc ne le déclenche encore).
+ * le liseré toléré par la sonde de la garde, qui rastérise le tessellateur, et par
+ * `banc:gomme-destructive` sur un trait neuf (échantillonnage v2, A38 : la gomme
+ * de 20 px à 45 px du bout rond).
  *
  * Les deux causes (A28) sont exercées par `banc:gomme-plateau`, sur la chaîne de
  * décision rejouée hors navigateur (T1, filets, T2) — tap, touches, gomme à fuseaux.
@@ -20015,6 +20077,9 @@ surface.addEventListener('pointerdown', (e) => {
   // Le posé repose la pression tenue depuis le repli (A37) : un trait ne tient
   // jamais celle du précédent.
   pressionTenue = pressionDe(e, 0.5)
+  // Et le lissage du trait (A38a) : latché sur la brosse du geste, état neuf.
+  tauTrait = liveBrush.echantillonnage === 2 ? tauLissage(liveBrush.streamline) : 0
+  etatLissage.n = 0
   livePoints = [ingerer(e.clientX, e.clientY, pressionTenue, e.timeStamp, tiltDe(e))]
   /**
    * RULER SNAP (T19) — PREMIÈRE des deux requêtes d'index du tracé, et la
@@ -20035,6 +20100,14 @@ surface.addEventListener('pointerdown', (e) => {
       const p = livePoints[0]!
       p[0] = a[0]
       p[1] = a[1]
+      // Échantillonnage v2 (A38a) : la LIGNE lissée repart du point accroché —
+      // sinon le point suivant, lissé depuis la position brute, ferait revenir
+      // le trait vers elle (un crochet au départ). La main (`bx/by`) reste celle
+      // qui a posé : c'est elle que les filtres doivent voir (leçon n°77).
+      if (tauTrait > 0) {
+        etatLissage.x = a[0]
+        etatLissage.y = a[1]
+      }
     }
   }
   // Après le premier point, donc avec une moyenne de pression déjà réelle : un
@@ -21160,7 +21233,11 @@ function endStroke(): void {
     // le `pointermove` ; le `grep` la met ici, et c'est ici qu'elle mord.
     if (accrocheTraits && !liveIsErase && !quickShaped && !ligneArmee && vifRuban === null && livePoints.length > 1) {
       const p = livePoints[livePoints.length - 1]!
-      const a = accrocherAuVoisin(p[0]!, p[1]!)
+      // Échantillonnage v2 (A38a) : le dernier point RANGÉ est lissé, donc en
+      // retard sur la pointe ; la requête part de là où la MAIN s'est levée
+      // (`etatLissage.bx/by`, la position que la version 1 rangeait), comme au
+      // posé elle part de `clientX/Y`.
+      const a = tauTrait > 0 ? accrocherAuVoisin(etatLissage.bx, etatLissage.by) : accrocherAuVoisin(p[0]!, p[1]!)
       if (a !== null) {
         p[0] = a[0]
         p[1] = a[1]
@@ -24489,6 +24566,13 @@ app.ticker.add(() => {
      * points — 52 s de tracé continu sans lever la pointe — pour atteindre
      * 4 ms/frame. Si ce régime devenait réel, la sortie serait de ne ré-armer
      * qu'au-dessus d'une avance visible, ou de plafonner la pause à une frame.
+     * ⚠️ TRAIT NEUF (A38, échantillonnage et contour v2) : sa tessellation vive
+     * coûte JUSQU'À ~×1,55 celle d'un trait d'avant — mesuré par la garde (30/09)
+     * de ×1,21 à ×1,39 sur 3 000 et 6 000 points d'une grande sinusoïde à
+     * pression variable, et de ×1,29 à ×1,54 sous 150 points, où les raccords de
+     * disque pèsent le plus (×0,94 à ×1,07 seulement sur une ondulation à
+     * pression constante). Au pire, ~0,45 µs/point : le point de bascule tombe
+     * vers ~9 000 points (37 s de tracé continu), même conclusion.
      */
     liveDirty = nPred > 0
   }
@@ -26906,6 +26990,7 @@ function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'p
         k: echelle / s.drawZoom,
         couleur: s.color,
         alpha: s.alpha,
+        ...(s.brush.echantillonnage === 2 ? { tangentes: true } : {}),
       })
     }
     calques.push({ nom: rec.name, opacite: rec.opacity, blend: rec.blend, traits })

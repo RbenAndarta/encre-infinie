@@ -43,6 +43,32 @@
  *      l'échantillon posé APRÈS le lissage à l'écran) doit y tomber — un tap gommé
  *      ou découpé y bougeait jusqu'à 0,45 disque.
  *
+ * ═══ L'ÉCHANTILLONNAGE V2 (A38a) ═══
+ *
+ * Les traits NEUFS de la main portent `echantillonnage: 2` : leurs points sont
+ * lissés à la SAISIE (`ingerer`, `lisserPas`, sur l'horodatage de chaque
+ * échantillon) et le tessellateur les prend tels quels, sans le saut des
+ * `taille` premiers px. Le même geste y est rejoué lissé comme au canvas, et
+ * (S), (F), (T), (K) s'y rejouent — (F) contre le ruban vif ACTUEL (arbre,
+ * version 1) : un trait neuf ne montre pas plus d'encre fantôme que ceux
+ * d'aujourd'hui, à 240 Hz où les deux lissent autant (le calage de τ) ; à
+ * 120 Hz, où la v2 lisse deux fois moins, l'écart est un rouge connu nommé et
+ * attribué (cf. le cas). (V) et (C) ne s'y appliquent pas (HEAD n'a pas de
+ * version 2).
+ * Contre-preuve : le ruban vif v2 dont le fuseau de départ se réduit avec le
+ * trait (la règle du trait fini, que l'arbre lui retire) doit tomber sur (F) —
+ * c'est l'encre fantôme de la leçon n°166.
+ * À 240 Hz, (F) porte un second rouge connu nommé : la règle de FERMETURE fait
+ * pulser la tête du ruban vif (attribution rejouée, règle neutralisée).
+ *  (B) l'encre AJOUTÉE au relâché ≤ version 1 + ε, sur des boucles presque
+ *      fermées ou fermées et sur les gestes courts du banc — ce que ni (S) ni
+ *      (F) ne voyaient. Un test de RÉGRESSION, pas une borne de ressenti (la
+ *      version 1 ajoute elle-même au relâché d'un trait court : le plateau
+ *      A28). Rouge connu nommé : le fuseau de départ FIXE du ruban vif v2
+ *      (`A38-fuseau-depart`, attribué par rejeu au fuseau réduit). Contre-preuve :
+ *      le remède (a′) (ruban vif borné par `r₀` SANS la fermeture), refusé par
+ *      la garde, doit y tomber.
+ *
  * ═══ LA TOLÉRANCE ε = 0,05 DISQUE DE CORPS, ET POURQUOI ELLE EXISTE ═══
  *
  * Arbitrage de l'orchestrateur (30/09), pris sur mesures. L'échantillon est un
@@ -88,6 +114,16 @@ import { jouer } from './harnais.mjs'
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..')
 const BASE = process.env.BANC_BASE ?? '8fe0580'
+/** La règle du fuseau de départ du ruban vif v2, telle que `buildProfile` l'écrit. */
+const REGLE_FUSEAU_V2 = 'const tStart = v2 && !plateau ? (opts.taperStart ?? 0) : Math.min(opts.taperStart ?? 0, total * 0.4)'
+/** Le rayon de départ de la rampe bornée v2 (A38), tel que `buildProfile` l'écrit. */
+const RAMPE_R0 = '      if (i === 0) r0Depart = r\n'
+/** Le remède (a′), REFUSÉ par la garde (30/09) : la borne du ruban vif prenait
+ * `r₀` SANS la fermeture. Rejoué en contre-preuve de (B). */
+const RAMPE_R0_A_PRIME = '      if (i === 0) r0Depart = plateau ? r : rampes(rayonCorps(pressure, opts), parcouru, total, tStart, tEnd, opts.taperTip ?? 0)\n'
+/** La règle de fermeture, là où elle relève `pointe` — neutralisée pour
+ * l'ATTRIBUTION du rouge connu de (F) v2 à 240 Hz. */
+const FERMETURE_POINTE = '      if (f < 1) {\n        pointe = pointe + (1 - pointe) * (1 - f)\n      }\n'
 const JETS = [
   ['jet1', 'docs/atelier/a28-premier-jet.patch'],
   ['jet2', 'docs/atelier/a28-deuxieme-jet.patch'],
@@ -187,6 +223,32 @@ function geste(forme, v, L, stylet, hz = 120) {
   }
   return pts
 }
+/** (B) Une BOUCLE presque fermée : cercle de rayon `R`, `tours` tours, même
+ * départ lent que `geste` — la règle de fermeture y joue (bouts proches, même
+ * tangente). */
+function boucle(R, tours, v, stylet, hz) {
+  const L = tours * 2 * Math.PI * R
+  const a = v / 0.06
+  const arc = (t) => (t < 0.06 ? 0.5 * a * t * t : 0.5 * v * 0.06 + v * (t - 0.06))
+  const pts = []
+  for (let i = 0; ; i++) {
+    const s = Math.min(L, arc(i / hz))
+    const th = s / R
+    pts.push([200 + R * Math.sin(th), 400 - R * (1 - Math.cos(th)), stylet ? PRESSION : 0.5])
+    if (s >= L) break
+  }
+  return pts
+}
+/** (A38a) Le lissage de la SAISIE (`ingerer`, `lisserPas`) sur un geste
+ * échantillonné à `hz` : positions lissées, canal inchangé. */
+function lisse(M, pts, hz, streamline) {
+  const tau = M.tauLissage(streamline)
+  const e = M.nouvelEtatLissage()
+  return pts.map((p, i) => {
+    M.lisserPas(e, p[0], p[1], (1000 * i) / hz, tau)
+    return [e.x, e.y, p[2]]
+  })
+}
 /** Points vus par la frame `f`, `k` points par frame. */
 const vus = (f, phase, N, k) => Math.min(N, 1 + phase + k * f)
 
@@ -216,6 +278,20 @@ async function bâtir() {
     execFileSync('patch', ['-p1', '-s', '-i', join(RACINE, patch)], { cwd: join(tmp, nom) })
     entrees.push([nom, join(tmp, nom, 'src/tessellate.ts')])
   }
+  // CONTRE-PREUVE DU FUSEAU DE DÉPART FIXE (A38a) : l'arbre, où le ruban vif v2
+  // réduit son fuseau de départ comme le trait fini (la règle d'avant).
+  const arbre = readFileSync(join(RACINE, 'src/tessellate.ts'), 'utf8')
+  if (!arbre.includes(REGLE_FUSEAU_V2)) throw new Error('tessellate.ts : règle du fuseau de départ v2 introuvable — contre-preuve à revoir')
+  writeFileSync(join(tmp, 'v2fuseau.ts'), arbre.replace(REGLE_FUSEAU_V2, 'const tStart = Math.min(opts.taperStart ?? 0, total * 0.4)'))
+  entrees.push(['v2fuseau', join(tmp, 'v2fuseau.ts')])
+  // CONTRE-PREUVE DE (B) : l'arbre sous le remède (a′), refusé par la garde.
+  if (!arbre.includes(RAMPE_R0)) throw new Error('tessellate.ts : rayon de départ de la rampe bornée introuvable — contre-preuve (B) à revoir')
+  writeFileSync(join(tmp, 'aPrime.ts'), arbre.replace(RAMPE_R0, RAMPE_R0_A_PRIME))
+  entrees.push(['aPrime', join(tmp, 'aPrime.ts')])
+  // ATTRIBUTION du rouge connu de (F) v2 à 240 Hz : l'arbre SANS la règle de fermeture.
+  if (!arbre.includes(FERMETURE_POINTE)) throw new Error('tessellate.ts : règle de fermeture introuvable — attribution de (F) v2 240 Hz à revoir')
+  writeFileSync(join(tmp, 'sansFermeture.ts'), arbre.replace(FERMETURE_POINTE, ''))
+  entrees.push(['sansFermeture', join(tmp, 'sansFermeture.ts')])
   const esbuild = await import('esbuild')
   const T = {}
   for (const [nom, entree] of entrees) {
@@ -316,7 +392,8 @@ function memesBits(a, b) {
  * Un rejeu : le ruban vif frame par frame (le mode `vif` de l'arbre ; les
  * autres versions n'ont pas ce mode, leur ruban EST leur tracé), puis le trait
  * fini. Rend l'encre fantôme, le manque de la dernière frame dans le trait fini,
- * et le raster du trait fini.
+ * l'encre AJOUTÉE au relâché (le trait fini hors de la dernière frame) et le
+ * raster du trait fini.
  */
 function rejeu(M, pts, o, phase, k, grid, vif) {
   const N = pts.length
@@ -330,7 +407,17 @@ function rejeu(M, pts, o, phase, k, grid, vif) {
     if (nv === N) break
   }
   const fini = raster(M.tessellateStroke(pts, o), grid)
-  return { fantome: manque(union, fini), manqueDerniere: manque(derniere, fini), fini }
+  return { fantome: manque(union, fini), manqueDerniere: manque(derniere, fini), ajout: manque(fini, derniere), fini }
+}
+
+/** La grille de rastérisation d'un geste : sa boîte, une marge d'une taille, un
+ * pas au sixième du rayon de corps (plafonné à 0,5 px). */
+function grilleDe(pts, taille, Rc) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]) }
+  const mg = taille + 4
+  const h = Math.max(0.1, Math.min(0.5, Rc / 6))
+  return { x0: x0 - mg, y0: y0 - mg, h, W: Math.ceil((x1 - x0 + 2 * mg) / h) + 1, H: Math.ceil((y1 - y0 + 2 * mg) / h) + 1 }
 }
 
 const disq = (x) => (x === Infinity ? '—' : x.toFixed(3))
@@ -363,6 +450,13 @@ const disq = (x) => (x === Infinity ? '—' : x.toFixed(3))
  *       Le coût GPU (le fragment) se mesure au navigateur, pas ici.
  * CONTRE-PREUVE : la même comparaison de frames, fenêtre de queue RETIRÉE, doit
  * voir l'éclaircissement légitime de la tête.
+ *
+ * REJOUÉ EN VERSION 2 (A38, garde du 30/09) : c'est le chemin de production —
+ * `makeBrush` pose `echantillonnage: 2` sur tout trait de la main, l'Aérographe
+ * compris, et `ingerer` le lisse à la saisie. Les gestes sont donc lissés
+ * (`lisse`, au τ de son StreamLine) et portent `echantillonnage: 2`, le Stylo
+ * de (A3) aussi. (Aucun point n'y est plus sauté au départ ; le seuil de 1,5
+ * taille de (A2) garde la marge d'avant.)
  */
 async function aerographe(j, T, toutes) {
   const esbuild = await import('esbuild')
@@ -403,12 +497,12 @@ async function aerographe(j, T, toutes) {
   const tA = [], tS = []
   for (const taille of [aero.def, 120]) {
     for (const stylet of [true, false]) {
-      const o = { ...optionsVives(aero, taille, stylet), couverture: aero.couverture }
-      const oS = optionsVives(stylo, stylo.def, stylet)
+      const o = { ...optionsVives(aero, taille, stylet), couverture: aero.couverture, echantillonnage: 2 }
+      const oS = { ...optionsVives(stylo, stylo.def, stylet), echantillonnage: 2 }
       const rendu = { durete: aero.couverture.durete, plafond: 1, accumulation: 1 }
       const Rc = corps(o, stylet ? PRESSION : 0.5)
       for (const forme of ['droite', 'crochet', 's', 'v']) for (const L of [60, 180]) for (const v of [800, 2500]) {
-        const pts = geste(forme, v, L, stylet)
+        const pts = lisse(T.arbre, geste(forme, v, L, stylet), 120, o.streamline)
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
         for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]) }
         const mg = taille + 4
@@ -481,7 +575,7 @@ async function aerographe(j, T, toutes) {
         }
       }
       // (A3) la latence : un geste LONG (≈ 1 000 points à 120 Hz), frame par frame.
-      const long = geste('s', 1200, 7000, stylet)
+      const long = lisse(T.arbre, geste('s', 1200, 7000, stylet), 120, o.streamline)
       for (let f = 0; ; f++) {
         const nv = vus(f, 0, long.length, 2)
         const pre = long.slice(0, nv)
@@ -501,9 +595,9 @@ async function aerographe(j, T, toutes) {
   const queueMax = (sansBlocs) => {
     let pire = 0
     for (const forme of ['s', 'crochet', 'v']) {
-      const o = { ...optionsVives(aero, aero.def, true), couverture: aero.couverture }
+      const o = { ...optionsVives(aero, aero.def, true), couverture: aero.couverture, echantillonnage: 2 }
       const rendu = { durete: 0, plafond: 1, accumulation: 1 }
-      const pts = geste(forme, 1500, 1200, true)
+      const pts = lisse(T.arbre, geste(forme, 1500, 1200, true), 120, o.streamline)
       let precEl = null
       for (let f = 0; ; f++) {
         const nv = vus(f, 0, pts.length, 2)
@@ -573,8 +667,12 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
   const cablage = main.includes('...p.geo,') && main.includes("simulatePressure: dyn ? false : p.pressureOn ? pointerType !== 'pen' : false")
   j.cas('prémisse : liveBrush = { ...geo, thinning, simulatePressure } (makeBrush)', 'câblage relu',
     cablage ? 'câblage relu' : 'A BOUGÉ — options du banc à revoir', cablage)
-  const pad = studio.includes('tessellateStroke(courber(e.pts, pressureOn), brush, e === essaiEnCours)')
+  const pad = studio.includes('tessellateStroke(courber(e.pts, pressureOn, tau), brush, e === essaiEnCours)')
   j.cas('prémisse : l’essai EN COURS du bloc d’essai (Brush Studio) est tessellé en mode vif', 'présent', pad ? 'présent' : 'ABSENT', pad)
+  const v2 = main.includes('      echantillonnage: 2,\n    },') && main.includes('lisserPas(etatLissage, px, py, tMs, tauTrait)') &&
+    main.includes('tauTrait = liveBrush.echantillonnage === 2 ? tauLissage(liveBrush.streamline) : 0')
+  j.cas('prémisse : un trait de la main porte `echantillonnage: 2` (makeBrush), lissé à la saisie par `lisserPas` au τ de son StreamLine (ingerer, posé)',
+    'câblage relu', v2 ? 'câblage relu' : 'A BOUGÉ — le rejeu v2 du banc est à revoir', v2)
   const toutes = brosses()
   const effilees = toutes.filter((d) => d.taperStart > 0 || d.taperEnd > 0)
   // 17 depuis D1 du moteur de brosses : l'Aérographe (sans fuseau, cf. (A) en fin de banc).
@@ -592,27 +690,41 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     for (const taille of [...new Set([d.def, Math.min(GRANDE_TAILLE, d.max)])]) {
       for (const stylet of [true, false]) {
         const o = optionsVives(d, taille, stylet)
+        const o2 = { ...o, echantillonnage: 2 }
         const Rc = corps(o, stylet ? PRESSION : 0.5)
         const disque = Math.PI * Rc * Rc
         for (const forme of FORMES) for (const L of LONGUEURS) for (const v of VITESSES) {
           const pts = geste(forme, v, L, stylet)
-          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-          for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]) }
-          const mg = taille + 4
-          const h = Math.max(0.1, Math.min(0.5, Rc / 6))
-          const grid = { x0: x0 - mg, y0: y0 - mg, h, W: Math.ceil((x1 - x0 + 2 * mg) / h) + 1, H: Math.ceil((y1 - y0 + 2 * mg) / h) + 1 }
+          const grid = grilleDe(pts, taille, Rc)
+          const h = grid.h
           const cell = h * h
+          const pl = lisse(T.arbre, pts, 120, o.streamline)
+          // (A38a) le même geste à 240 Hz — le taux où le lissage v2 est CALÉ sur
+          // celui de la version 1 (`DT_LISSAGE_REF`) : même lissage des deux côtés
+          const p240 = geste(forme, v, L, stylet, 240)
+          const pl240 = lisse(T.arbre, p240, 240, o.streamline)
           for (const phase of [0, 1]) {
             const rb = rejeu(T.base, pts, o, phase, 2, grid, false)
             const ra = rejeu(T.arbre, pts, o, phase, 2, grid, true)
             const r1 = rejeu(T.jet1, pts, o, phase, 2, grid, false)
             const r2 = rejeu(T.jet2, pts, o, phase, 2, grid, false)
+            // (A38a) le même geste LISSÉ À LA SAISIE, en version 2 ; et la
+            // contre-preuve au fuseau de départ qui se réduit avec le trait
+            const rv = rejeu(T.arbre, pl, o2, phase, 2, grid, true)
+            const rvf = rejeu(T.v2fuseau, pl, o2, phase, 2, grid, true)
+            const dlV = phase === 0 ? demiLargeur(rv.fini, grid.W, grid.H) * h / Rc : NaN
+            const ra240 = rejeu(T.arbre, p240, o, phase, 4, grid, true)
+            const rv240 = rejeu(T.arbre, pl240, o2, phase, 4, grid, true)
             const dlA = phase === 0 ? demiLargeur(ra.fini, grid.W, grid.H) * h / Rc : NaN
             const dlB = phase === 0 ? demiLargeur(rb.fini, grid.W, grid.H) * h / Rc : NaN
             // (K) une fois par geste (phase 0) : le baké relissé contre l'écran,
             // au bit et au raster ; et l'option (a) en contre-preuve.
-            let bkA = NaN, bkBits = true, bkOptA = NaN
+            let bkA = NaN, bkBits = true, bkOptA = NaN, bkV = NaN, bkVBits = true
             if (phase === 0) {
+              bkVBits = memesBits(geoBits(T.arbre.tessellateStroke(pl, o2)),
+                geoBits(T.arbre.tessellateStroke(T.arbre.bakeRadius(pl, o2), T.arbre.bakedBrush(o2))))
+              const bakeV = raster(T.arbre.tessellateStroke(T.arbre.bakeRadius(pl, o2), T.arbre.bakedBrush(o2)), grid)
+              bkV = ((manque(rv.fini, bakeV) + manque(bakeV, rv.fini)) * cell) / disque
               const gE = geoBits(T.arbre.tessellateStroke(pts, o))
               const gK = geoBits(T.arbre.tessellateStroke(T.arbre.bakeRadius(pts, o), T.arbre.bakedBrush(o)))
               bkBits = memesBits(gE, gK)
@@ -628,6 +740,12 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
               fB: (rb.fantome * cell) / disque, fA: (ra.fantome * cell) / disque,
               f1: (r1.fantome * cell) / disque, f2: (r2.fantome * cell) / disque,
               sA: (ra.manqueDerniere * cell) / disque, dlA, dlB, bkA, bkBits, bkOptA,
+              fV: (rv.fantome * cell) / disque, fVf: (rvf.fantome * cell) / disque,
+              sV: (rv.manqueDerniere * cell) / disque, dlV, bkV, bkVBits,
+              fA240: (ra240.fantome * cell) / disque, fV240: (rv240.fantome * cell) / disque,
+              // (B) l'encre AJOUTÉE au relâché : version 1, v2, v2 au fuseau réduit (120 Hz) ; 240 Hz
+              aA: (ra.ajout * cell) / disque, aV: (rv.ajout * cell) / disque, aVf: (rvf.ajout * cell) / disque,
+              aA240: (ra240.ajout * cell) / disque, aV240: (rv240.ajout * cell) / disque,
             })
             // Contre-preuve de (S) : le trait fini de la BASE ne contient pas
             // l'encre que l'arbre ajoute au relâché — l'instrument doit le voir.
@@ -738,23 +856,229 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
   j.cas('contre-preuve : l’option (a) du 3e jet (échantillon posé après le lissage) passerait (K)', '0 disque',
     `${resume('bkOptA')} (pire : ${pireOpt.cfg})`, q('bkOptA', 1) === 0, { contrePreuve: true })
 
+  /* ── (A38a) l'échantillonnage v2 : les traits NEUFS de la main ── */
+  const pireSV = bilan.reduce((m, b) => (b.sV > m.sV ? b : m), bilan[0])
+  j.cas(`(S) v2 — le trait FINI contient sa dernière frame (${bilan.length} rejeux lissés à la saisie)`, `manque ≤ ${EPS_DISQUE} disque`,
+    `pire ${disq(pireSV.sV)} disque (${pireSV.cfg})`, pireSV.sV <= EPS_DISQUE)
+  /**
+   * (F) v2 se juge d'abord à 240 Hz : c'est le taux où le lissage v2 est CALÉ sur
+   * celui de la version 1 (`DT_LISSAGE_REF`, `tessellate.ts`), les deux rubans y
+   * lissent autant. À 120 Hz, la version 1 lissait par ÉCHANTILLON, donc deux
+   * fois plus longtemps qu'à 240 Hz ; la v2 lisse le même temps partout — deux
+   * fois moins que la version 1 à 120 Hz, c'est ce qui rend sa latence
+   * meilleure. Mesuré au premier jet : 24 rejeux sur 3 960 au-dessus de la
+   * version 1 à 120 Hz, tous à 2 500 px/s dans un virage de rayon ≤ 25 px (un
+   * échantillon tous les 21 px), l'encre fantôme au MILIEU de la courbe (les
+   * coins du polygone qu'affiche la fin du ruban, que le trait fini arrondit),
+   * pas au départ (identique au fuseau de départ réduit) ; au τ calé sur 120 Hz,
+   * ils retombent au niveau de la version 1. Le prix du calage — rouge connu
+   * nommé, attribution rejouée ci-dessous.
+   */
+  const pV = pireF('fV')
+  /**
+   * ⚠️ LE ROUGE CONNU DE LA FERMETURE (garde A38, 30/09) — nommé, attribué, borné.
+   *
+   * La règle de FERMETURE (`buildProfile`) relève `pointe` quand le tracé repasse
+   * près de son départ, et le ruban vif la RECALCULE à chaque frame : un crochet
+   * qui revient vers son départ puis s'en écarte la monte puis la redescend. En
+   * version 2, le rayon de départ `r₀` de la rampe bornée la suit — la tête déjà
+   * affichée grossit puis maigrit, et ce qu'elle a montré manque au trait fini.
+   * PRÉEXISTANT, et plus fort en version 1 : sur les 792 boucles de la garde,
+   * 93 au-dessus de 0,05 disque d'encre fantôme en version 1, pire 0,743 ; la
+   * version 2 n'en porte ici qu'un rejeu. Le remède (a′), qui gelait `r₀` sur le
+   * ruban vif, a été REFUSÉ : il déplaçait le défaut au relâché (cf. (B)).
+   *
+   * ATTRIBUTION REJOUÉE, pas supposée : un rejeu au-dessus n'est porté à cette
+   * dette que si, la règle de fermeture neutralisée des DEUX côtés, il retombe à
+   * la version 1 + ε. Tout autre rejeu au-dessus reste un KO.
+   */
+  const attribueFermeture = (b) => {
+    const pts = geste(b.forme, b.v, b.L, b.stylet)
+    const p240 = geste(b.forme, b.v, b.L, b.stylet, 240)
+    const oo = optionsVives(b.d, b.taille, b.stylet)
+    const Rc = corps(oo, b.stylet ? PRESSION : 0.5)
+    const grid = grilleDe(pts, b.taille, Rc)
+    const cellD = (grid.h * grid.h) / (Math.PI * Rc * Rc)
+    const v2 = rejeu(T.sansFermeture, lisse(T.arbre, p240, 240, oo.streamline), { ...oo, echantillonnage: 2 }, b.phase, 4, grid, true)
+    const v1 = rejeu(T.sansFermeture, p240, oo, b.phase, 4, grid, true)
+    return v2.fantome * cellD <= v1.fantome * cellD + EPS_DISQUE
+  }
+  const exc240 = bilan.filter((b) => b.fV240 > b.fA240 + EPS_DISQUE)
+  const ferm240 = exc240.filter(attribueFermeture)
+  const autres240 = exc240.filter((b) => !ferm240.includes(b))
+  const neuf240 = bilan.filter((b) => b.fV240 > SEUIL_FANTOME && b.fA240 <= SEUIL_FANTOME)
+  const p240 = pireF('fV240'), p240A = pireF('fA240')
+  j.cas(`(F) v2 — à 240 Hz (même lissage que la version 1) : encre fantôme ≤ version 1 + ${EPS_DISQUE} disque, sur chaque rejeu (${bilan.length}) hors ceux de la règle de fermeture (dette ci-dessous)`, '0 rejeu au-dessus',
+    `${autres240.length} au-dessus${autres240.length ? ' — ' + autres240.slice(0, 3).map((b) => `${b.cfg} : ${disq(b.fV240)} contre ${disq(b.fA240)}`).join(' ; ') : ''} · pire v2 ${disq(p240.fV240)} (${p240.cfg}), pire version 1 ${disq(p240A.fA240)}`,
+    autres240.length === 0)
+  j.cas('(F) v2 — à 240 Hz, la règle de FERMETURE fait pulser la tête du ruban vif (rejeux attribués : règle neutralisée des deux côtés, ils retombent à la version 1 + ε)',
+    '0 rejeu au-dessus de la version 1',
+    `${ferm240.length} rejeu(x)${ferm240.length ? ' — ' + ferm240.map((b) => `${b.cfg} : ${disq(b.fV240)} contre ${disq(b.fA240)}`).join(' ; ') : ''} · préexistant, plus fort en version 1 (garde, 792 boucles : 93 au-dessus de 0,05 disque, pire 0,743) · remède (a′) refusé, cf. (B)`,
+    ferm240.length === 0, { dette: 'A38-fermeture-vif' })
+  j.cas(`(F) v2 — à 240 Hz, aucun rejeu au-dessus de ${SEUIL_FANTOME} disque là où la version 1 n’y était pas`, '0', `${neuf240.length}`, neuf240.length === 0)
+  const excV = bilan.filter((b) => b.fV > b.fA + EPS_DISQUE)
+  const neufV = bilan.filter((b) => b.fV > SEUIL_FANTOME && b.fA <= SEUIL_FANTOME)
+  // L'attribution : les rejeux fautifs, au τ calé sur 120 Hz (deux fois plus long).
+  const Tcale = { ...T.arbre, tauLissage: (sl) => 2 * T.arbre.tauLissage(sl) }
+  let excCale = 0
+  for (const b of new Set([...excV, ...neufV])) {
+    const pts = geste(b.forme, b.v, b.L, b.stylet)
+    const oo = optionsVives(b.d, b.taille, b.stylet)
+    const Rc = corps(oo, b.stylet ? PRESSION : 0.5)
+    const grid = grilleDe(pts, b.taille, Rc)
+    const r = rejeu(T.arbre, lisse(Tcale, pts, 120, oo.streamline), { ...oo, echantillonnage: 2 }, b.phase, 2, grid, true)
+    if ((r.fantome * grid.h * grid.h) / (Math.PI * Rc * Rc) > b.fA + EPS_DISQUE) excCale++
+  }
+  const nbPire = bilan.filter((b) => b.fA > b.fV + EPS_DISQUE).length
+  j.cas(`(F) v2 — à 120 Hz (la v2 y lisse deux fois moins que la version 1) : encre fantôme ≤ version 1 + ${EPS_DISQUE} disque, sur chaque rejeu (${bilan.length})`, '0 rejeu au-dessus',
+    `${excV.length} au-dessus, ${neufV.length} neuf(s) > ¼ disque${excV.length ? ' — ' + excV.slice(0, 2).map((b) => `${b.cfg} : ${disq(b.fV)} contre ${disq(b.fA)}`).join(' ; ') : ''}` +
+    ` · au τ calé sur 120 Hz : ${excCale} au-dessus · la version 1 au-dessus de la v2 : ${nbPire} rejeux · pire v2 ${disq(pV.fV)}, pire version 1 ${disq(pA.fA)}`,
+    excV.length === 0 && neufV.length === 0, { dette: 'A38a-calage-240Hz' })
+  {
+    const exc = bilan.filter((b) => b.fVf > b.fA + EPS_DISQUE)
+    const neuf = bilan.filter((b) => b.fVf > SEUIL_FANTOME && b.fA <= SEUIL_FANTOME)
+    const p = pireF('fVf')
+    j.cas('contre-preuve : le ruban vif v2 au fuseau de départ RÉDUIT avec le trait (la règle du trait fini) passerait (F)', '0 rejeu au-dessus de la version 1',
+      `${exc.length} au-dessus, ${neuf.length} neufs > ¼ disque — pire ${disq(p.fVf)} disque (${p.cfg})`,
+      exc.length === 0 && neuf.length === 0, { contrePreuve: true })
+  }
+  const pireTV = courts.reduce((m, b) => (b.dlV < m.dlV ? b : m), courts[0])
+  j.cas(`(T) v2 — le trait FINI est visible : demi-largeur ≥ ¼ × corps (${courts.length} gestes de 30 à 120 px)`, `≥ ${SEUIL_VISIBLE}`,
+    `pire ${pireTV.dlV.toFixed(3)} × corps (${pireTV.cfg})`, pireTV.dlV >= SEUIL_VISIBLE)
+  const bitsV = g1.filter((b) => b.bkVBits).length
+  j.cas(`(K) v2 — le BAKÉ relissé ≡ le trait fini à l’écran (${g1.length} gestes) — différence symétrique au raster, et au bit`, '0 disque · tous au bit',
+    `max ${disq(q('bkV', 1))} disque · ${bitsV}/${g1.length} au bit`, q('bkV', 1) === 0 && bitsV === g1.length)
+
+  /* ── (B) l'encre AJOUTÉE au relâché ── */
+  /**
+   * (B) CE QU'AUCUN CAS NE VOYAIT (garde A38, 30/09). (S) mesure ce que le trait
+   * fini RETIRE à la dernière frame, (F) ce que les frames ont montré et que le
+   * fini n'a pas ; rien ne mesurait ce que le relâché AJOUTE. Sous le remède
+   * (a′) — le ruban vif borné par `r₀` SANS la fermeture, le trait fini AVEC —,
+   * une boucle presque fermée montrait pendant le tracé un gros point au départ,
+   * un étranglement, un cône, et tout se remplissait au lever (garde : jusqu'à
+   * 0,431 disque, ~75 px², à la Plume calligraphique 12, stylet, R60 fermé à
+   * 90 %, 800 px/s — de l'écriture normale ; en surface, jusqu'à 390,8 px² au
+   * Pinceau sec 30, stylet, R60, 0,9 tour, 2 500 px/s, 0,337 disque).
+   *
+   * Rejoué sur DEUX familles, à 240 Hz (et à 120 Hz pour les gestes du banc) :
+   *  - des BOUCLES presque fermées ou fermées — les onze brosses à fuseaux ×
+   *    taille d'usine et 30 × stylet et souris × R15, R25, R60 × 0,9 et 1 tour ×
+   *    800 et 2 500 px/s, les deux phases (1 056 rejeux) ;
+   *  - les GESTES du banc (courts, ouverts : 30 à 120 px), déjà rejoués plus haut.
+   * L'encre ajoutée (le trait fini hors de la dernière frame), en disques de
+   * corps, doit rester ≤ version 1 + ε sur chaque rejeu.
+   *
+   * ⚠️ « VERSION 1 + ε » EST UN TEST DE RÉGRESSION, PAS UNE BORNE DE RESSENTI :
+   * sur un trait court, la version 1 AJOUTE elle-même au relâché — l'échantillon
+   * du plateau (A28, voulu : la touche d'un tap), jusqu'à plus d'un disque (le
+   * maximum est imprimé). Ce cas dit « pas plus que la version 1 », pas « rien ».
+   *
+   * ⚠️ LE ROUGE CONNU DU FUSEAU DE DÉPART FIXE (contre-garde A38, 30/09). Le
+   * ruban vif v2 garde son fuseau de départ RÉGLÉ (`REGLE_FUSEAU_V2`), le trait
+   * fini le réduit à 0,4 × total : sur un trait plus court que 2,5 fuseaux, le
+   * relâché raccourcit le fuseau et ÉPAISSIT le départ. C'est l'autre face de
+   * ce qui ferme l'encre FANTÔME de la leçon n°166 (contre-preuve `v2fuseau` de
+   * (F)) : fantôme pendant le tracé, ou ajout au lever — un CHOIX porté au
+   * dossier de Reda, pas tranché ici. Nommé `A38-fuseau-depart` ; un rejeu
+   * au-dessus n'y est porté que si le ruban vif au fuseau RÉDUIT (`v2fuseau`)
+   * y ramène l'ajout à la version 1 + ε — attribution rejouée, et le fantôme
+   * que cette variante créerait est imprimé. Tout autre rejeu au-dessus reste
+   * un KO.
+   * CONTRE-PREUVE : (a′) doit tomber — là où il ajoute plus que l'arbre ET que
+   * la version 1 (le fuseau fixe ne peut donc pas en être la cause).
+   */
+  const effetsB = []
+  for (const d of effilees) {
+    for (const taille of [...new Set([d.def, Math.min(GRANDE_TAILLE, d.max)])]) for (const stylet of [true, false]) for (const R of [15, 25, 60]) for (const tours of [0.9, 1]) for (const v of [800, 2500]) {
+      const o = optionsVives(d, taille, stylet)
+      const o2 = { ...o, echantillonnage: 2 }
+      const Rc = corps(o, stylet ? PRESSION : 0.5)
+      const pts = boucle(R, tours, v, stylet, 240)
+      const pl = lisse(T.arbre, pts, 240, o.streamline)
+      const grid = grilleDe(pts, taille, Rc)
+      const c = (grid.h * grid.h) / (Math.PI * Rc * Rc)
+      for (const phase of [0, 1]) {
+        const r1 = rejeu(T.arbre, pts, o, phase, 4, grid, true)
+        const r2 = rejeu(T.arbre, pl, o2, phase, 4, grid, true)
+        const ra = rejeu(T.aPrime, pl, o2, phase, 4, grid, true)
+        const b = {
+          cfg: `${d.title} ${taille} · ${stylet ? 'stylet' : 'souris'} · R${R} ${String(tours).replace('.', ',')} tour · ${v} px/s · phase ${phase}`,
+          a1: r1.ajout * c, a2: r2.ajout * c, aA: ra.ajout * c, a2px: r2.ajout * grid.h * grid.h, aApx: ra.ajout * grid.h * grid.h,
+          f1: r1.fantome * c, f2: r2.fantome * c, aF: NaN, fF: NaN,
+        }
+        // L'attribution au fuseau fixe, à la demande (les rejeux au-dessus seulement).
+        if (b.a2 > b.a1 + EPS_DISQUE) {
+          const rf = rejeu(T.v2fuseau, pl, o2, phase, 4, grid, true)
+          b.aF = rf.ajout * c
+          b.fF = rf.fantome * c
+        }
+        effetsB.push(b)
+      }
+    }
+  }
+  // Les gestes du banc à 240 Hz : l'attribution, à la demande aussi.
+  const gestes240 = bilan.map((b) => ({ ...b, cfg: `${b.cfg} · 240 Hz`, a1: b.aA240, a2: b.aV240, aF: NaN, fF: NaN }))
+  for (const b of gestes240) {
+    if (!(b.a2 > b.a1 + EPS_DISQUE)) continue
+    const pts = geste(b.forme, b.v, b.L, b.stylet)
+    const oo = optionsVives(b.d, b.taille, b.stylet)
+    const Rc = corps(oo, b.stylet ? PRESSION : 0.5)
+    const grid = grilleDe(pts, b.taille, Rc)
+    const c = (grid.h * grid.h) / (Math.PI * Rc * Rc)
+    const rf = rejeu(T.v2fuseau, lisse(T.arbre, geste(b.forme, b.v, b.L, b.stylet, 240), 240, oo.streamline), { ...oo, echantillonnage: 2 }, b.phase, 4, grid, true)
+    b.aF = rf.ajout * c
+    b.fF = rf.fantome * c
+  }
+  // …et à 120 Hz, où la variante au fuseau réduit est déjà rejouée (`fVf`).
+  const gestes120 = bilan.map((b) => ({ ...b, cfg: `${b.cfg} · 120 Hz`, a1: b.aA, a2: b.aV, aF: b.aVf, fF: b.fVf }))
+  const juger = (famille, lignes) => {
+    const exc = lignes.filter((b) => b.a2 > b.a1 + EPS_DISQUE)
+    const fuseau = exc.filter((b) => b.aF <= b.a1 + EPS_DISQUE)
+    const autres = exc.filter((b) => !fuseau.includes(b))
+    const p2 = lignes.reduce((m, b) => (b.a2 > m.a2 ? b : m), lignes[0])
+    const p1 = lignes.reduce((m, b) => (b.a1 > m.a1 ? b : m), lignes[0])
+    const cas = (b) => `${b.cfg} : ${disq(b.a2)} contre ${disq(b.a1)}`
+    j.cas(`(B) v2 — ${famille} : l’encre AJOUTÉE au relâché ≤ version 1 + ${EPS_DISQUE} disque, sur chaque rejeu (${lignes.length}) hors fuseau de départ fixe (dette ci-dessous)`, '0 rejeu au-dessus',
+      `${autres.length} au-dessus${autres.length ? ' — ' + autres.slice(0, 3).map(cas).join(' ; ') : ''} · pire v2 ${disq(p2.a2)} (${p2.cfg}) · la version 1 ajoute elle-même jusqu’à ${disq(p1.a1)} (${p1.cfg} — plateau A28, voulu)`,
+      autres.length === 0)
+    const pf = fuseau.reduce((m, b) => (m === null || b.a2 > m.a2 ? b : m), null)
+    const fantomes = fuseau.map((b) => b.fF)
+    j.cas(`(B) v2 — ${famille} : le FUSEAU DE DÉPART FIXE du ruban vif épaissit le départ au relâché d’un trait court (rejeux attribués : au fuseau réduit, l’ajout retombe à la version 1 + ε)`,
+      '0 rejeu au-dessus de la version 1',
+      `${fuseau.length} rejeu(x)${pf ? ` — pire ${cas(pf)}${pf.a2px !== undefined ? ` (${pf.a2px.toFixed(1)} px²)` : ''} · au fuseau réduit : ajout ≤ ${disq(Math.max(...fuseau.map((b) => b.aF)))}, mais encre FANTÔME ${disq(Math.min(...fantomes))} à ${disq(Math.max(...fantomes))} disque` : ''} · choix au dossier de Reda`,
+      fuseau.length === 0, { dette: 'A38-fuseau-depart' })
+  }
+  juger('boucles presque fermées ou fermées, 240 Hz', effetsB)
+  juger('gestes du banc (30 à 120 px, ouverts), 240 Hz', gestes240)
+  juger('gestes du banc (30 à 120 px, ouverts), 120 Hz', gestes120)
+  {
+    const exc = effetsB.filter((b) => b.aA > b.a2 + EPS_DISQUE && b.aA > b.a1 + EPS_DISQUE)
+    const p = effetsB.reduce((m, b) => (b.aA > m.aA ? b : m), effetsB[0])
+    j.cas('contre-preuve : le remède (a′) (ruban vif borné par r₀ SANS la fermeture) passerait (B) — boucles, là où il ajoute plus que l’arbre ET que la version 1', '0 rejeu',
+      `${exc.length} rejeux — pire ${disq(p.aA)} disque, ${p.aApx.toFixed(1)} px² (${p.cfg})`,
+      exc.length === 0, { contrePreuve: true })
+  }
+  const pireB = (cle) => effetsB.reduce((m, b) => (b[cle] > m[cle] ? b : m), effetsB[0])
+  j.note(`(B) encre FANTÔME des mêmes boucles : version 1 pire ${disq(pireB('f1').f1)} (${effetsB.filter((b) => b.f1 > EPS_DISQUE).length} au-dessus de ${EPS_DISQUE}) · v2 pire ${disq(pireB('f2').f2)} (${effetsB.filter((b) => b.f2 > EPS_DISQUE).length} au-dessus)`)
+
   /* ── tables ── */
-  j.note('— encre fantôme par brosse (pire rejeu, en disques de corps) : base | arbre | 1er jet | 2e jet ; rejeux > ¼ disque ; (S) pire manque ; (T) pire visibilité du trait fini')
+  j.note('— encre fantôme par brosse (pire rejeu, en disques de corps) : base | arbre | 1er jet | 2e jet | v2 ; rejeux > ¼ disque ; (S) pire manque ; (T) pire visibilité du trait fini')
   for (const d of effilees) {
     for (const taille of [...new Set([d.def, Math.min(GRANDE_TAILLE, d.max)])]) {
       const sel = bilan.filter((b) => b.d === d && b.taille === taille)
       const mx = (c) => Math.max(...sel.map((b) => b[c]))
       const nb = (c) => sel.filter((b) => b[c] > SEUIL_FANTOME).length
       const selT = sel.filter((b) => b.phase === 0)
-      j.note(`${(d.title + ' ' + taille).padEnd(26)} ${disq(mx('fB'))} | ${disq(mx('fA'))} | ${disq(mx('f1'))} | ${disq(mx('f2'))}` +
-        ` · > ¼ : ${nb('fB')} | ${nb('fA')} | ${nb('f1')} | ${nb('f2')} sur ${sel.length}` +
-        ` · (S) ${disq(mx('sA'))} · (T) arbre ≥ ${Math.min(...selT.map((b) => b.dlA)).toFixed(2)}, base ≥ ${Math.min(...selT.map((b) => b.dlB)).toFixed(2)}`)
+      j.note(`${(d.title + ' ' + taille).padEnd(26)} ${disq(mx('fB'))} | ${disq(mx('fA'))} | ${disq(mx('f1'))} | ${disq(mx('f2'))} | ${disq(mx('fV'))}` +
+        ` · > ¼ : ${nb('fB')} | ${nb('fA')} | ${nb('f1')} | ${nb('f2')} | ${nb('fV')} sur ${sel.length}` +
+        ` · (S) ${disq(mx('sA'))} | v2 ${disq(mx('sV'))} · (T) arbre ≥ ${Math.min(...selT.map((b) => b.dlA)).toFixed(2)}, base ≥ ${Math.min(...selT.map((b) => b.dlB)).toFixed(2)}, v2 ≥ ${Math.min(...selT.map((b) => b.dlV)).toFixed(2)}`)
     }
   }
   const tot = (c, s) => bilan.filter((b) => b[c] > s).length
-  j.note(`TOTAL ${bilan.length} rejeux · > ¼ disque : base ${tot('fB', 0.25)} | arbre ${tot('fA', 0.25)} | 1er jet ${tot('f1', 0.25)} | 2e jet ${tot('f2', 0.25)}` +
-    ` · > 1 disque : ${tot('fB', 1)} | ${tot('fA', 1)} | ${tot('f1', 1)} | ${tot('f2', 1)}` +
-    ` · pire : ${disq(pB.fB)} | ${disq(pA.fA)} | ${disq(pireF('f1').f1)} | ${disq(pireF('f2').f2)}`)
+  j.note(`TOTAL ${bilan.length} rejeux · > ¼ disque : base ${tot('fB', 0.25)} | arbre ${tot('fA', 0.25)} | 1er jet ${tot('f1', 0.25)} | 2e jet ${tot('f2', 0.25)} | v2 ${tot('fV', 0.25)} | v2 au fuseau réduit ${tot('fVf', 0.25)}` +
+    ` · > 1 disque : ${tot('fB', 1)} | ${tot('fA', 1)} | ${tot('f1', 1)} | ${tot('f2', 1)} | ${tot('fV', 1)} | ${tot('fVf', 1)}` +
+    ` · pire : ${disq(pB.fB)} | ${disq(pA.fA)} | ${disq(pireF('f1').f1)} | ${disq(pireF('f2').f2)} | ${disq(pV.fV)} | ${disq(pireF('fVf').fVf)}`)
 
   /* ── (d) la tête du trait au point de pose, frame par frame ── */
   // Demi-largeur sur la verticale x = 200 + dx d'une DROITE (y = 400), comme la
@@ -780,15 +1104,17 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     const o = optionsVives(d, taille, true)
     const pts = geste('droite', 800, 120, true)
     j.note(`— (d) ${d.title} ${taille} · stylet · droite 120 px · 800 px/s · phase 0 : demi-largeur à x = +${dx} px du point de pose, frame par frame (corps ${corps(o, PRESSION).toFixed(2)} px)`)
-    j.note('   frame  pts |  base | arbre vif | 1er jet | 2e jet')
+    j.note('   frame  pts |  base | arbre vif | 1er jet | 2e jet | v2 vif')
     const w = (g) => coupe(g, 200 + dx).toFixed(2).padStart(6)
+    const o2 = { ...o, echantillonnage: 2 }
+    const pl = lisse(T.arbre, pts, 120, o.streamline)
     for (let f = 0; f < 12; f++) {
       const nv = vus(f, 0, pts.length, 2)
       const pre = pts.slice(0, nv)
-      j.note(`   f${String(f).padStart(2)}  ${String(nv).padStart(3)} | ${w(T.base.tessellateStroke(pre, o))} | ${w(T.arbre.tessellateStroke(pre, o, true))}    | ${w(T.jet1.tessellateStroke(pre, o))}  | ${w(T.jet2.tessellateStroke(pre, o))}`)
+      j.note(`   f${String(f).padStart(2)}  ${String(nv).padStart(3)} | ${w(T.base.tessellateStroke(pre, o))} | ${w(T.arbre.tessellateStroke(pre, o, true))}    | ${w(T.jet1.tessellateStroke(pre, o))}  | ${w(T.jet2.tessellateStroke(pre, o))} | ${w(T.arbre.tessellateStroke(pl.slice(0, nv), o2, true))}`)
       if (nv === pts.length) break
     }
-    j.note(`   FINI  ${String(pts.length).padStart(3)} | ${w(T.base.tessellateStroke(pts, o))} | ${w(T.arbre.tessellateStroke(pts, o))}    | ${w(T.jet1.tessellateStroke(pts, o))}  | ${w(T.jet2.tessellateStroke(pts, o))}`)
+    j.note(`   FINI  ${String(pts.length).padStart(3)} | ${w(T.base.tessellateStroke(pts, o))} | ${w(T.arbre.tessellateStroke(pts, o))}    | ${w(T.jet1.tessellateStroke(pts, o))}  | ${w(T.jet2.tessellateStroke(pts, o))} | ${w(T.arbre.tessellateStroke(pl, o2))}`)
   }
   // (d′) un geste COURT : c'est au relâché que l'échantillon apparaît, et
   // seulement là — la dernière frame est celle de HEAD, le trait fini l'épaissit.

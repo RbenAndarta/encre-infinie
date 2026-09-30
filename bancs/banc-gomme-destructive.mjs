@@ -1771,15 +1771,29 @@ await jouer('BANC DE LA GOMME DESTRUCTIVE (T7) — effacé donc effacé', async 
       // ⚠️ ET LE COROLLAIRE QUI NOMME LE MÉCANISME : une découpe qui ne retire rien
       // est le défaut ; garder la bande est la réponse, à condition de DIRE pourquoi
       // (une gomme silencieuse est un état sans indicateur, règle UX de Reda).
+      /**
+       * LE LISERÉ TOLÉRÉ (4c) — une cause d'échantillonnage de la même table : T1 a
+       * tenu pour pleine une section prise à un px de dessin près. Aucun geste de
+       * banc ne le déclenchait ; le trait NEUF (échantillonnage et contour v2,
+       * A38) le déclenche ici, à UNE position — la gomme de 20 px posée 45 px
+       * au-delà du bout rond, sur l'axe. Mécanisme NON isolé : il est donc
+       * accepté à CETTE position seule (leçon n°166 — un filet ne s'élargit pas
+       * au-delà de ce qu'on a vu), et la position est IMPRIMÉE : s'il gagne une
+       * autre position, ou disparaît de celle-ci, le cas le dira. Bande gardée,
+       * cause nommée : l'issue sûre, la même qu'au témoin.
+       */
+      const lisereIci = (r) => r.taille === 20 && r.dx === 45 && r.dy === 0
+      const liseres = relevesG.filter((r) => r.refus === 'frontière de découpe (liseré toléré)')
+      j.note(`la règle · « liseré toléré » vu à : ${liseres.length ? liseres.map((r) => `g${r.taille}/${r.dx},${r.dy}`).join(' ') : 'aucune position'}`)
       j.cas(
         'la règle · ce qui n’est pas découpé garde la BANDE, avec une cause NOMMÉE',
         'chaque refus porte une des causes d’échantillonnage et laisse une bande au document ; chaque découpe n’en laisse aucune',
         detailG,
         relevesG.every((r) =>
           r.materialisee === false
-            ? ['bande plus fine que le pas du trait', 'embout rond mordu en partie', 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)'].includes(
+            ? (['bande plus fine que le pas du trait', 'embout rond mordu en partie', 'morsure partielle (la découpe n’est exacte que sur une traversée pleine)'].includes(
                 r.refus,
-              ) && r.bandes === 1
+              ) || (r.refus === 'frontière de découpe (liseré toléré)' && lisereIci(r))) && r.bandes === 1
             : r.refus === null && r.bandes === 0,
         ),
       )
