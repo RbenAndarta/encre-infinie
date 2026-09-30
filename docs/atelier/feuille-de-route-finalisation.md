@@ -50,9 +50,11 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       critère local d'encre fantôme au banc)
 - [x] A30 — perte du contexte WebGL : CAUSE = une texture par couleur (limite IOSurface 16 384 de macOS) ; cure
       « une couleur n'est plus une texture » (32b94b2 : 0 perte en 240 s de peinture dense, 17 textures max)
-- [ ] A31 — charge : cuisson d'une tuile en UNE passe (couleur par sommet, ordre d'empilement juste), géométries
-      détruites (188 000 tampons GPU jamais libérés mesurés), budget par image ; A32 — gomme en vue lointaine qui
-      perce TOUS les calques du dessous ; erreur après restauration (« useProgram: program not valid »)
+- [x] A31 — charge : cuisson d'une tuile en UNE passe (297623f : couleur et grain par sommet, tri (calque, order), un
+      seul lot réutilisé ; couverture ×1 d'une peinture dense 0,8 s au lieu de 10-37 s, pic des lots 1,06 Mo au lieu
+      de 232) — suites : génération et rendu en deux appels (120 Hz), appel isolé à 729-789 ms sous charge à trancher
+- [ ] A32 — gomme en vue lointaine qui perce TOUS les calques du dessous (+ calque masqué qui participerait à la cuisson)
+- [ ] Erreur après restauration du contexte (« useProgram: program not valid » + `TypeError … 'location'`)
 - [ ] A36 + P1 + P4 bis — vol entre repères à la Google Earth, précuisson de la destination, image basse
       résolution au retour (jamais de trous)
 - [x] A34 — flou / Lueur / flou de mouvement réglés en zoom profond (00e1ac6 : rayon écran, stocké en monde)
