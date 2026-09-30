@@ -175,9 +175,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 - [x] **Correctifs P0 visibles** (5952c4c) : menu Ajustements en rangées, infobulles justes (7 + 5 apostrophes), Doigt
       mort masqué, toast sous la carte d'ajustement
-- [ ] Restent du lot P0 : focus du texte volé (A27) ; barre de sélection qui vole le geste (U11) ; consigne du flou
-      de mouvement (A26) ; entrées de menu qui ne s'ouvrent pas à la touche Entrée ; pincement au trackpad au-dessus
-      d'un panneau non intercepté (la page zoome)
+- [x] Lot P0 d'interface, suite (commit « Lot P0 d'interface ») : A27 focus du texte, A26 consigne, Entrée/Espace dans les
+      menus + anneau de focus, pincement au-dessus d'un panneau, ⏎ valide et quitte / Échap renonce (banc:ui-p0b 26 KO → 0)
+- [ ] U11 — la barre de sélection qui vole le geste (anti-vol pendant un geste commencé sur la toile, repli en pastille)
 - [ ] **Indicateur de zoom et de rotation** (aucun hors debug, sur un canvas qui descend à ×10¹²) ; toast
       d'annulation / rétablissement
 - [ ] **Bibliothèque de brosses** en deux colonnes (familles nommées | cartes nom + trait rendu), réglages rapides
