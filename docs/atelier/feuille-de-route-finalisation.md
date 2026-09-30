@@ -91,10 +91,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 ## P1 — La sensation du trait (Reda : « pas harmonieux », « des saccades »)
 
-- [ ] **A37** — fin de trait saccadée à la pression. Pistes, à MESURER d'abord : `e.pressure || 0.5` change la
-      pression nulle du lever en 0,5 (`main.ts:17925, 18611, 18616`) ; pression jamais lissée ; `getStrokePoints`
-      sans `last: true` ; coins de quads perpendiculaires qui crantent quand le rayon chute vite. Banc sur des
-      gestes de stylet réels (pression qui retombe au lever), au pixel et au ruban vif
+- [x] **A37** — fin de trait saccadée à la pression : cause = `e.pressure || 0.5` au lever (commit « A37 », `pressionDe`,
+      banc:harmonie 56 KO → 0) ; à vérifier sur la Wacom de Reda (overlay `d`)
 - [ ] **A38** — saccades sur les arrondis : début de trait en CORDE droite de `size` px (perfect-freehand saute
       ces points), lissage par échantillon et non par temps, largeur qui ondule. Banc de courbure (cercles,
       spirales, lettres) à vitesse de main
