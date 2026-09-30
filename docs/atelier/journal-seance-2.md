@@ -82,3 +82,27 @@
   l'écrêtage, l'Alpha Lock, l'opacité, les effets), A46 (messages de la lame sur un tap d'un point).
 - **En cours à 05:20** : fusion vers le bas (passe 4 chez la garde : règle symétrique opacité / mode / visibilité,
   refus nommés, brouillons de l'IA), B13+B16 (transformations en zoom profond), A44 (écrêtage et Alpha Lock en tuiles).
+
+## Point 3 — 30/09, 05:20 → 07:25 : la fusion, l'écrêtage lointain, la fin de trait, et le pot de peinture commence
+
+- **Livré, gardé, poussé** :
+  - « Fusionner vers le bas » (49d184a) — le dessin ne change plus en silence : fusion seulement quand elle est EXACTE
+    (règle symétrique opacité / mode / visibilité), sinon un refus qui nomme le calque et le geste ; les brouillons de
+    l'IA « dessinent dans la cible » ; 4 passes de garde (cas miroir, visibilité, cible masquée d'un brouillon) ;
+  - A44, 1re moitié (9a5fefa) — en vue lointaine, l'écrêtage et l'Alpha Lock sont exacts (stencil de la cible à
+    profondeur, époque des chaînes d'écrêtage) ; restent l'opacité et la fusion sur de l'encre et les effets, qui
+    rejoignent les tuiles de calque du moteur de brosses (D3′) ;
+  - A37 (d69db62) — une fin de trait ne regonfle plus au lever : cause unique et mesurée, `e.pressure || 0.5` qui
+    changeait la pression NULLE du lever en 0,5 (queue de poisson au Fusain, nœud papillon au Surligneur) ; les
+    autres pistes mesurées sans effet ; un seul lecteur de pression dans toute l'app ; banc:harmonie à la
+    cinématique d'une main, 56 KO → 0 ; les documents existants ne changent pas ;
+  - pot de peinture T0 + T1 (8f8a997) — le noyau de détection des zones fermées (masque depuis le document,
+    fermeture des trous, frontière sous le milieu de l'encre), pur et testé contre une encre analytique ; pas encore
+    branché.
+- **Constats nouveaux** : A47 (la tuile rebouche une coupe étroite), A48 (meshes écrêtés sur les tuiles), A49
+  (trait à loupe qui saute pendant une poignée), A50 (boucle de recuisson au-delà de 32 étages), A51 (bouton de côté
+  du stylet tenu en survol : le trait continue).
+- **En cours à 07:25** : D1 (l'Aérographe, premier trait doux), A38a (départ du trait sans corde et lissage par le
+  temps, réservé aux nouveaux traits), B13+B16 (transformations en zoom profond, blocage du toast « à cheval »
+  corrigé), lot P0 d'interface (focus du texte, Entrée dans les menus, pincement au-dessus d'un panneau). Le Mac est
+  très chargé (6 à 10) : quatre implémenteurs au plus en même temps.
