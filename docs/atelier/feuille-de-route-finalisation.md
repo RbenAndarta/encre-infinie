@@ -124,6 +124,7 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 
 ## P3 — Remplissage et couleur
 
+- [x] ColorDrop T0 + T1 — le noyau de détection (commit « Pot de peinture (ColorDrop) T0 + T1 ») ; suite : T2 (genre « aplat » dans le document), T3 (rendu), T4 (le geste), T5-T9
 - [ ] **Pot de peinture / ColorDrop** (M2) : glisser la pastille dans une zone fermée, seuil réglable,
       « continuer à remplir », calque courant ou référence, en zoom profond (options : flood raster + vectorisation,
       booléens de chemins, hybride — `4-couleurs-…md` § Remplissage) ; SwatchDrop
