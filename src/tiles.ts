@@ -61,6 +61,10 @@ interface Tile {
   lastUsed: number
   /** Opacité courante du fondu (0 → 1 voulu, → 0 retiré). */
   alpha: number
+  /** Précuite d'un vol et TENUE à alpha 1 à la dernière frame (A36) — pour
+   * voir la SORTIE de cet état : une tuile tenue mais pas montrée ne doit pas
+   * repartir en fondu de sortie depuis 1 (cf. la boucle des fondus). */
+  tenue: boolean
 }
 
 /**
@@ -330,6 +334,20 @@ function mixToBg(hex: string, alpha: number, bg: number): string {
   return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * LA DESTINATION D'UN VOL, EN TUILES (A36, P4 bis) — le niveau et la grille de
+ * tuiles qui couvriront la vue d'ARRIVÉE, calculés UNE fois au lancement du vol
+ * (`TileField.viser`) et passés à chaque `update` du vol. Unités : indices de
+ * tuiles du niveau `L` (monde de RACINE — la seule que les tuiles connaissent).
+ */
+export interface TuilesVisees {
+  readonly L: number
+  readonly tx0: number
+  readonly ty0: number
+  readonly tx1: number
+  readonly ty1: number
+}
+
 interface BakeJob {
   key: string
   level: number
@@ -375,6 +393,19 @@ export class TileField {
   readonly layer = new Container()
   /** Vrai quand toutes les tuiles du niveau courant sont cuites et affichées. */
   coverageComplete = true
+  /**
+   * PENDANT UN VOL (A36) : chaque case de la vue est couverte par une tuile
+   * VOULUE et PLEINEMENT apparue — la sienne, ou un ancêtre à n'importe quel
+   * niveau, même quand une tuile plus fine monte en fondu par-dessus. Le
+   * ticker cache alors les chunks en vue dense comme si la couverture était
+   * complète : la vue se rend comme toute vue dense couverte (tuiles seules,
+   * floues puis nettes) au lieu de chunks à moitié montés sur le fond — c'est
+   * « jamais de trou » (P4 bis) —, et c'est aussi elle qui tient la cadence
+   * (mesuré sur la peinture de l'atelier : un dézoom lent ×1 695 → ×1
+   * composait les 25 calques de tous les chunks montés en route, des frames à
+   * 35 ms). Écrit à chaque `update` (faux hors vol) : il ne survit pas au vol.
+   */
+  couvertureVol = false
   /**
    * Tuiles CUITES depuis le chargement (vague 9, T1). Jumeau de
    * `Persistence.traitsEcrits`, et pour la même question : « une structure a-t-
@@ -479,6 +510,25 @@ export class TileField {
   }
 
   /**
+   * LES TUILES DE LA VUE D'ARRIVÉE D'UN VOL (A36) — la même sélection que
+   * `update` fera À L'ARRIVÉE (même `levelFor`, même rectangle de vue), pour que
+   * les tuiles précuites pendant le vol soient EXACTEMENT celles qu'on voudra.
+   * `(x0, y0, x1, y1)` : le rectangle monde (racine) de la vue d'arrivée,
+   * `zoom` son zoom (racine). `null` quand la grille dépasse la garde d'`update`
+   * (fenêtre géante) : on ne précuit pas ce qu'on n'afficherait pas.
+   */
+  viser(x0: number, y0: number, x1: number, y1: number, zoom: number): TuilesVisees | null {
+    const L = TileField.levelFor(zoom)
+    const w = TILE_PX / 2 ** L
+    const v = { L, tx0: Math.floor(x0 / w), ty0: Math.floor(y0 / w), tx1: Math.floor(x1 / w), ty1: Math.floor(y1 / w) }
+    if (![v.tx0, v.ty0, v.tx1, v.ty1].every(Number.isFinite)) return null
+    return (v.tx1 - v.tx0 + 1) * (v.ty1 - v.ty0 + 1) <= 120 ? v : null
+  }
+
+  /** Les tuiles visées manquantes au dernier `update` (banc : 0 = précuit). */
+  precuitesManquantes = 0
+
+  /**
    * COMPTEUR D'INVALIDATIONS — la sonde qui compte, elle, à tous les coups.
    *
    * `jobsAbandonnes` ne monte que si une cuisson était EN VOL au moment de
@@ -537,8 +587,40 @@ export class TileField {
    * mode dense — près de la frontière, ses traits sub-pixel cuits en
    * mini-carrés (plancher 0,9 px) agrandis ×2-4 deviennent de petits traits
    * fantômes qui s'évanouissent au fondu (retour Reda, zoom à froid). */
-  update(camera: Camera, active: boolean, allowAncestors: boolean, allowBake: boolean, dtMs: number): void {
+  /**
+   * `enVol` / `visees` (A36, P4 bis) — PENDANT UN VOL ENTRE REPÈRES, et
+   * seulement là (l'export et tout autre appelant gardent les défauts) :
+   *  - en champ lointain (`allowAncestors`), la relève par ancêtre n'a plus de
+   *    limite de niveaux : la vue défile à travers plusieurs niveaux de la
+   *    pyramide par seconde, aucune tuile du niveau courant n'aurait le temps
+   *    de cuire, et l'image basse résolution d'un ancêtre lointain (floue) vaut
+   *    mieux que le fond. La borne de `MAX_ANCESTOR_LEVELS` protège l'image AU
+   *    REPOS des fantômes agrandis (leçon n°31) — au repos, elle revient ;
+   *  - la cuisson sert d'abord la vue d'ARRIVÉE (`visees`, tuile la plus proche
+   *    du centre courant d'abord), et son travail n'est pas abandonné quand le
+   *    niveau courant change (leçon n°28 : ce qui est abandonné ici, c'est le
+   *    travail PÉRIMÉ — la destination ne l'est pas). Le niveau courant ne cuit
+   *    qu'une fois la destination prête, et à son niveau seulement ;
+   *  - les tuiles précuites sont tenues à pleine opacité, montrées seulement
+   *    voulues (cf. la boucle des fondus).
+   * À l'échelle de travail (pas de relève par ancêtre), `active` reste vrai
+   * tout le vol pour la précuisson : les tuiles DÉJÀ CUITES du niveau courant
+   * y sont donc voulues, comme pendant les 400 ms du continuum hors vol. En
+   * mode composite l'accumulateur (base opaque) les couvre ; en mode DIRECT
+   * (un seul calque neutre) elles restent visibles sous les chunks le temps du
+   * vol — même régime que ce continuum, prolongé (m2, garde A36).
+   */
+  update(
+    camera: Camera,
+    active: boolean,
+    allowAncestors: boolean,
+    allowBake: boolean,
+    dtMs: number,
+    enVol = false,
+    visees: TuilesVisees | null = null,
+  ): void {
     this.clock++
+    this.couvertureVol = false
 
     // UNE CHAÎNE D'ÉCRÊTAGE RECOMPOSÉE PAR LA STRUCTURE DE LA PILE (A44) : un
     // calque ajouté, supprimé, déplacé, restauré — ou annulé — peut changer la
@@ -575,8 +657,42 @@ export class TileField {
       // stable). Remplace l'ancien scan « toute tuile qui intersecte la
       // vue », dont la sélection instable faisait surgir/disparaître des
       // fantômes (les « traits parasites » de Reda).
-      const wantAncestor = (tx: number, ty: number): void => {
-        if (!allowAncestors) return
+      // En VOL (A36) : tous les niveaux plus grossiers présents dans le cache,
+      // du plus proche au plus lointain — la liste des niveaux EXISTANTS, pour
+      // ne pas sonder quarante clés vides par tuile manquante. Et l'ancêtre
+      // rendu est le plus proche DÉJÀ PLEINEMENT APPARU (alpha 1), pas le
+      // premier trouvé : une tuile d'un niveau intermédiaire cuite à une visite
+      // d'avant, revenue à alpha 0, repart en fondu (150 ms) — le niveau change
+      // toutes les ~9 frames, elle n'atteint jamais 1, et rendue seule elle
+      // laissait la case « non couverte », donc les chunks seuls sur le papier
+      // (garde A36, B3 : 1,1 s de vol sur 1,7 à 98-100 % de fond). Les plus
+      // proches trouvés en chemin restent VOULUS : ils montent en fondu
+      // PAR-DESSUS (`zIndex` = niveau), l'image s'affine sans jamais s'ouvrir.
+      let niveauxVol: number[] | null = null
+      if (enVol && allowAncestors) {
+        niveauxVol = []
+        for (const t of this.tiles.values()) {
+          if (t.level < L && !niveauxVol.includes(t.level)) niveauxVol.push(t.level)
+        }
+        niveauxVol.sort((a, b) => b - a)
+      }
+      const wantAncestor = (tx: number, ty: number): Tile | null => {
+        if (!allowAncestors) return null
+        if (niveauxVol !== null) {
+          let proche: Tile | null = null
+          for (const lv of niveauxVol) {
+            const k = 2 ** (L - lv)
+            const ak = `${lv}:${Math.floor(tx / k)}:${Math.floor(ty / k)}`
+            const anc = this.tiles.get(ak)
+            if (anc) {
+              wanted.add(ak)
+              anc.lastUsed = this.clock
+              if (anc.alpha >= 1) return anc
+              if (proche === null) proche = anc
+            }
+          }
+          return proche
+        }
         for (let up = 1; up <= MAX_ANCESTOR_LEVELS; up++) {
           const k = 2 ** up
           const ak = `${L - up}:${Math.floor(tx / k)}:${Math.floor(ty / k)}`
@@ -584,10 +700,14 @@ export class TileField {
           if (anc) {
             wanted.add(ak)
             anc.lastUsed = this.clock
-            return
+            return anc
           }
         }
+        return null
       }
+      /** Cases de la vue qu'AUCUNE tuile pleinement apparue ne couvre (ni la
+       * sienne, ni un ancêtre à alpha 1) — cf. `couvertureVol`. */
+      let nonCouvertes = 0
 
       if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 120) {
         const missing = new Set<string>()
@@ -601,14 +721,16 @@ export class TileField {
               if (tile.alpha < 1) {
                 // apparition en cours : garder l'ancêtre dessous → fondu croisé
                 notReady++
-                wantAncestor(tx, ty)
+                const anc = wantAncestor(tx, ty)
+                if (anc === null || anc.alpha < 1) nonCouvertes++
               }
               continue
             }
             absent++
             notReady++
             missing.add(`${tx}:${ty}`)
-            wantAncestor(tx, ty)
+            const anc = wantAncestor(tx, ty)
+            if (anc === null || anc.alpha < 1) nonCouvertes++
             // Candidate à la cuisson, la plus proche du centre d'abord.
             const dcx = (tx + 0.5) * w - camera.x
             const dcy = (ty + 0.5) * w - camera.y
@@ -630,12 +752,37 @@ export class TileField {
           }
         }
         this.coverageComplete = notReady === 0
+        this.couvertureVol = enVol && nonCouvertes === 0
       } else {
         // Grille trop vaste (fenêtre géante) : pas de tuilage possible — le
         // signaler comme couverture incomplète garde les chunks affichés au
         // lieu d'un écran vide.
         this.coverageComplete = false
       }
+
+      // LA VUE D'ARRIVÉE D'UN VOL (A36) : ses tuiles manquantes, la plus proche
+      // du centre courant d'abord ; les cuites sont tenues contre l'éviction
+      // LRU (elles sont invisibles tant que la vue ne les rejoint pas).
+      let manquantes = 0
+      let meilleureVisee: { tx: number; ty: number; d: number } | null = null
+      if (visees !== null) {
+        const wv = TILE_PX / 2 ** visees.L
+        for (let ty = visees.ty0; ty <= visees.ty1; ty++) {
+          for (let tx = visees.tx0; tx <= visees.tx1; tx++) {
+            const t = this.tiles.get(`${visees.L}:${tx}:${ty}`)
+            if (t) {
+              t.lastUsed = this.clock
+              continue
+            }
+            manquantes++
+            const dcx = (tx + 0.5) * wv - camera.x
+            const dcy = (ty + 0.5) * wv - camera.y
+            const d = dcx * dcx + dcy * dcy
+            if (!meilleureVisee || d < meilleureVisee.d) meilleureVisee = { tx, ty, d }
+          }
+        }
+      }
+      this.precuitesManquantes = manquantes
 
       // Cuisson incrémentale (accélérée tant que des tuiles manquent :
       // c'est la phase où l'utilisateur attend la couverture) — bornée par
@@ -644,21 +791,50 @@ export class TileField {
         // Un zoom rapide traverse plusieurs niveaux : abandonner le job d'un
         // niveau périmé, sinon les cuissons obsolètes se sérialisent et
         // affament le niveau courant (couverture qui « n'arrive jamais »).
-        if (this.job && this.job.level !== L) this.abandonJob()
-        if (!this.job && bestWanted) this.startBake(bestWanted.level, bestWanted.tx, bestWanted.ty)
+        // Le niveau de la destination d'un vol n'est pas périmé (A36).
+        if (this.job && this.job.level !== L && (visees === null || this.job.level !== visees.L)) this.abandonJob()
+        if (!this.job) {
+          if (meilleureVisee !== null) this.startBake(visees!.L, meilleureVisee.tx, meilleureVisee.ty)
+          // En vol, le niveau courant change à chaque frame : il ne cuit
+          // qu'une fois la destination prête, et seulement AU NIVEAU de
+          // l'arrivée — une tuile d'un niveau de passage serait abandonnée à la
+          // frame suivante (3 ms et une RenderTexture 512² créée puis détruite
+          // par niveau traversé, garde A36). Destination sans tuiles : rien.
+          else if (bestWanted && (!enVol || (visees !== null && bestWanted.level === visees.L))) this.startBake(bestWanted.level, bestWanted.tx, bestWanted.ty)
+        }
         const t0 = performance.now()
         if (this.job) this.processBake()
-        while (this.job && absent > 1 && performance.now() - t0 < 3) this.processBake()
+        while (this.job && (absent > 1 || manquantes > 0) && performance.now() - t0 < 3) this.processBake()
       }
     }
 
     // --- fondus + placement : le continuum remplace la bascule binaire ---
     for (const [key, t] of this.tiles) {
+      // UNE TUILE PRÉCUITE D'UN VOL (A36) est tenue à pleine opacité et ne se
+      // montre QUE voulue : pas de fondu d'apparition à rattraper quand la vue
+      // la rejoint — sinon la dernière frame du vol, au niveau de l'arrivée,
+      // montrait des tuiles à mi-fondu, donc des chunks par-dessus le fond
+      // (mesuré : jusqu'à 76 % de fond seul à l'avant-dernière frame). Le vol
+      // bouge : l'apparition sèche ne s'y voit pas. Hors vol, `visees` est nul.
+      // À la SORTIE de cet état (vol arrivé, interrompu, ou relancé ailleurs),
+      // une tuile tenue qui n'est pas voulue et n'était PAS MONTRÉE à la frame
+      // d'avant (`sprite.visible`, écrit par la frame d'avant) repart de 0 : un
+      // fondu de sortie depuis 1 ferait apparaître 220 ms ce qu'on n'a jamais
+      // vu (m1). Montrée, elle s'efface comme toute tuile, sans disparaître sec.
+      const precuite = visees !== null && t.level === visees.L &&
+        t.tx >= visees.tx0 && t.tx <= visees.tx1 && t.ty >= visees.ty0 && t.ty <= visees.ty1
       const target = wanted.has(key) ? 1 : 0
-      if (t.alpha < target) t.alpha = Math.min(1, t.alpha + dtMs / FADE_IN_MS)
+      if (!precuite && t.tenue) {
+        t.tenue = false
+        if (target === 0 && !t.sprite.visible) t.alpha = 0
+      }
+      if (precuite) {
+        t.alpha = 1
+        t.tenue = true
+      } else if (t.alpha < target) t.alpha = Math.min(1, t.alpha + dtMs / FADE_IN_MS)
       else if (t.alpha > target) t.alpha = Math.max(0, t.alpha - dtMs / FADE_OUT_MS)
       t.sprite.alpha = t.alpha
-      const vis = t.alpha > 0
+      const vis = precuite ? target === 1 : t.alpha > 0
       t.sprite.visible = vis
       if (vis) {
         const ts = 2 ** t.level
@@ -1270,6 +1446,7 @@ export class TileField {
       sprite,
       lastUsed: this.clock,
       alpha: 0,
+      tenue: false,
     })
   }
 }

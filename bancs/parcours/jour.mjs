@@ -140,8 +140,10 @@ async function converger(page, maxMs = 8000) {
   const t0 = Date.now()
   let stable = 0, p = null
   while (Date.now() - t0 < maxMs) {
-    p = await page.evaluate(() => window.__encre.camera.poseLocale())
-    if (p.x === p.tx && p.y === p.ty && p.z === p.tz) { if (++stable >= 2) break } else stable = 0
+    // Un VOL entre repères (A36) pose sa cible égale à sa pose à chaque frame :
+    // « pose = cible » n'est l'arrivée qu'une fois le vol fini.
+    p = await page.evaluate(() => ({ ...window.__encre.camera.poseLocale(), vol: typeof window.__encre.vol === 'function' && window.__encre.vol().actif }))
+    if (!p.vol && p.x === p.tx && p.y === p.ty && p.z === p.tz) { if (++stable >= 2) break } else stable = 0
     await dodo(page, 100)
   }
   return { ...p, ms: Date.now() - t0 }

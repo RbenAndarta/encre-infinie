@@ -79,6 +79,14 @@ const dodo = async (page, ms = 400) => {
   await frame(page, 6)
 }
 
+/** LE CLIC D'UN REPÈRE VOLE (A36 + P1) : 0,6 à 3 s. On attend la fin du vol
+ * (temps RÉEL) avant de lire la pose d'arrivée — sonde absente (arbre d'avant
+ * le vol) : l'ancienne attente fixe. */
+const finDuVol = async (page) => {
+  await page.waitForFunction(() => typeof window.__encre.vol !== 'function' || !window.__encre.vol().actif, null, { timeout: 5000 }).catch(() => {})
+  await dodo(page, 300)
+}
+
 /** Pose le zoom SANS geste : `zoomAtDirect` est l'écrivain direct, le seul par
  * lequel la bascule d'étage soit exercée (idiome de banc-naissance-profonde). */
 const poserZoom = async (page, z) => {
@@ -1120,6 +1128,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
       // depuis là comparerait du vide à du vide, n°101) ; et la prémisse
       // crie si la bande est morte.
       await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await finDuVol(page) // 🌍 VOLE depuis A36 (0,6 à 3 s) : la fin du vol, puis la cuisson
       await dodo(page, 1200)
       const pxRacineAvant = await pixelsEncre(page, 200, 600)
       const premissePx = j.cas(
@@ -1173,6 +1182,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
        * prouve deux cas plus bas, sur le rendu FRAIS d'après reload.
        */
       await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await finDuVol(page) // 🌍 VOLE depuis A36 (0,6 à 3 s) : la fin du vol, puis la cuisson
       await dodo(page, 1200)
       await dodo(page, 1200)
       const retour = await page.evaluate(() => ({
@@ -1202,6 +1212,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         doc1.total === 704 && profonds1 === 315 && (doc1.ndPreserves === 0 || doc1.ndPreserves === null),
       )
       await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await finDuVol(page) // 🌍 VOLE depuis A36 (0,6 à 3 s) : la fin du vol, puis la cuisson
       await dodo(page, 1500)
       const pxFrais = await pixelsEncre(page, 200, 600)
       j.cas(
@@ -1267,31 +1278,37 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
       await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
       await dodo(page, 1100)
       await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await finDuVol(page) // 🌍 VOLE depuis A36 (0,6 à 3 s) : la fin du vol, puis la cuisson
       await dodo(page, 1200)
       const loin = await page.evaluate(() => window.__encre.camera.node)
       j.cas('prémisse · la vue globale a quitté l’étage', 'node 0', `node ${loin}`, loin === 0)
       await page.evaluate((id) => window.__encre.reperesOps.aller(id), pose.id)
-      const sitot = await page.evaluate(() => window.__encre.camera.poseLocale())
-      await dodo(page, 900)
+      // A36 + P1 : le clic INTER-étage VOLE (il sautait) — la DESTINATION du vol
+      // est la pose exacte dès le clic, l'arrivée l'est au bout du vol.
+      const vise = await page.evaluate(() => window.__encre.vol?.().etat?.arrivee ?? null)
+      await finDuVol(page)
+      const arrive = await page.evaluate(() => window.__encre.camera.poseLocale())
       const pxFond = await pixelsEncre(page, 460, 540)
       j.cas(
-        'T5c · le clic INTER-étage est un SAUT NET vers la pose EXACTE — l’encre du fond au pixel (⌛ ROUGE ATTENDU sur l’arbre nu)',
-        'node 2 et pose au bit SITÔT le clic (sans attendre un lissage), bande vivante',
-        `node ${sitot.nd} · pose ${sitot.x === pose.x && sitot.z === pose.zoom ? 'au bit' : 'DIFFÈRE'} · ${pxFond.n} px`,
-        sitot.nd === 2 && sitot.x === pose.x && sitot.y === pose.y && sitot.z === pose.zoom && pxFond.n > 0,
+        'T5c · le clic INTER-étage VOLE vers la pose EXACTE — destination au bit dès le clic, arrivée au bit, l’encre du fond au pixel (A36 : il sautait)',
+        'vol visant node 2 au bit, puis node 2 et pose au bit, bande vivante',
+        `vise ${vise === null ? 'AUCUN VOL' : `nd ${vise.nd} ${vise.x === pose.x && vise.zoom === pose.zoom ? 'au bit' : 'DIFFÈRE'}`} · arrivée node ${arrive.nd} · pose ${arrive.x === pose.x && arrive.z === pose.zoom ? 'au bit' : 'DIFFÈRE'} · ${pxFond.n} px`,
+        vise !== null && vise.nd === 2 && vise.x === pose.x && vise.y === pose.y && vise.zoom === pose.zoom &&
+          arrive.nd === 2 && arrive.x === pose.x && arrive.y === pose.y && arrive.z === pose.zoom && pxFond.n > 0,
       )
-      // §7b — INTRA-étage : le glissement (cibles posées, le lissage voyage).
+      // §7b — INTRA-étage : le vol aussi (A36 : il glissait par les cibles).
       await page.evaluate(() => window.__encre.camera.panDirect(120, 60))
       await dodo(page, 400)
       await page.evaluate((id) => window.__encre.reperesOps.aller(id), pose.id)
-      const glisse = await page.evaluate(() => window.__encre.camera.poseLocale())
+      const glisse = await page.evaluate(() => ({ ...window.__encre.camera.poseLocale(), vise: window.__encre.vol?.().etat?.arrivee ?? null }))
       j.cas(
-        'T5c · le clic INTRA-étage GLISSE : cibles posées au bit, la pose courante suit par le lissage existant',
-        'node 2, tx/ty/tz = la cible, x encore en route (≠ cible) sitôt le clic',
-        `node ${glisse.nd} · cibles ${glisse.tx === pose.x && glisse.tz === pose.zoom ? 'au bit' : 'DIFFÈRENT'} · en-route ${glisse.x !== pose.x}`,
-        glisse.nd === 2 && glisse.tx === pose.x && glisse.ty === pose.y && glisse.tz === pose.zoom && glisse.x !== pose.x,
+        'T5c · le clic INTRA-étage VOLE : destination au bit, la pose courante en route (A36 : il glissait)',
+        'node 2, destination du vol = la pose, x encore en route (≠ cible) sitôt le clic',
+        `node ${glisse.nd} · destination ${glisse.vise !== null && glisse.vise.x === pose.x && glisse.vise.zoom === pose.zoom ? 'au bit' : 'DIFFÈRE'} · en-route ${glisse.x !== pose.x}`,
+        glisse.nd === 2 && glisse.vise !== null && glisse.vise.nd === 2 && glisse.vise.x === pose.x && glisse.vise.y === pose.y &&
+          glisse.vise.zoom === pose.zoom && glisse.x !== pose.x,
       )
-      await dodo(page, 800)
+      await finDuVol(page)
       // §7c — LA TÉLÉPORTATION (le prérequis du banc T6).
       const tp = await page.evaluate(() => {
         const E = window.__encre
@@ -1401,9 +1418,10 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         profondsIntacts ? 'au bit' : `DÉCALÉS (ex : ${JSON.stringify(apresRecs.find((s) => s.nd !== 0))})`,
         profondsIntacts,
       )
-      // Le re-clic du repère profond APRÈS le rebasage : l'encre au pixel.
+      // Le re-clic du repère profond APRÈS le rebasage : l'encre au pixel — au
+      // bout du VOL (A36), plus au bout d'une attente fixe.
       await page.evaluate((id) => window.__encre.reperesOps.aller(id), rep.id)
-      await dodo(page, 900)
+      await finDuVol(page)
       const arrive = await page.evaluate(() => window.__encre.camera.poseLocale())
       const pxApresRebase = await pixelsEncre(page, 460, 540)
       j.cas(

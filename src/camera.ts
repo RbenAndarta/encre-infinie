@@ -4,6 +4,7 @@ import {
   doitMonter,
   E as ETAGE_E,
   monter,
+  normaliserPose,
   RACINE,
   SEUIL_EXACT,
   TableNoeuds,
@@ -11,6 +12,7 @@ import {
   type Vue,
   vue as vueDepuis,
 } from './etage'
+import { planifierVol, poserVol, type PoseVol, type Vol } from './vol'
 
 /**
  * Caméra infinie : centre monde (f64) + zoom composé (f64, ~10^12 de
@@ -383,6 +385,11 @@ export class Camera {
    * remise est un test et une affectation : le neutre est intact au bit.
    */
   private racine(): void {
+    // Une pose ABSOLUE écrite pendant un vol le remplace : sans cette ligne, le
+    // vol réécrirait la sienne à la frame suivante et la commande serait perdue
+    // (les six setters, `fitTo`, `setAngleAround`, `viderTable` passent tous
+    // par ici — A36).
+    this.vol = null
     if (this.node === 0) return
     this.composer(this._x, this._y)
     const x = this._cx
@@ -488,6 +495,7 @@ export class Camera {
    */
   allerEtage(nd: number, x: number, y: number, zoom: number, instantane: boolean): boolean {
     if (this.table.get(nd) === undefined) return false
+    this.vol = null // une pose d'étage remplace un vol en cours (A36)
     if (nd === this.node && !instantane) {
       this._tx = x
       this._ty = y
@@ -496,6 +504,94 @@ export class Camera {
       this.restaurerPose({ nd, x, y, z: zoom, tx: x, ty: y, tz: zoom })
     }
     return true
+  }
+
+  /* ─────────────── LE VOL ENTRE REPÈRES (A36 + P1, `src/vol.ts`) ───────────────
+   *
+   * Un vol est une POSE PAR FRAME calculée depuis le temps, jamais une cible
+   * lissée : `update` écrit la pose ET la cible à la même valeur (le lissage
+   * exponentiel n'a donc rien à faire), dans le nœud que le vol choisit — le
+   * vol franchit les étages lui-même, toujours DANS la bande stable (A43).
+   *
+   * ⚠️ L'ÉTAT TRANSITOIRE (classe n°49) : `vol` n'a qu'un écrivain qui l'arme
+   * (`lancerVol`) et il retombe à `null` sur CHAQUE sortie —
+   *  · l'arrivée (`update`, dernier pas posé au bit) ;
+   *  · toute entrée de l'utilisateur : `stopGlide` (posé de pointeur en phase
+   *    de capture, molette, Espace, R — `nav.ts`), `interrompreVol` (Échap) ;
+   *  · toute autre commande de caméra : `zoomAt`/`zoomAtDirect`, `panBy`/
+   *    `panDirect`, les six setters, `fitTo`, `setAngleAround`, `viderTable`
+   *    (tous par `racine`), `allerEtage`, `rebaseAppliquer`.
+   * `restaurerPose` ne l'interrompt PAS, et c'est voulu : les captures du cadre
+   * « vue » (`vision.capturer`, `capturerCadre`) posent leur pose puis REPOSENT
+   * celle d'avant — le vol reprend à la frame suivante, là où il en était. Un
+   * export d'un AUTRE cadre arrête le vol d'abord (`Exporteur.capturer` :
+   * `interrompreVol`, sinon son `fitTo` l'arrêterait en silence). Un
+   * chargement de document passe par `viderTable`, qui, lui, l'arrête.
+   *
+   * Pendant un vol la pose est égale à la cible à chaque frame : les prédicats
+   * « au repos » le verraient posé. `auRepos` et `rebaseDemande` le lisent donc
+   * explicitement (un rite de rebasage au milieu d'un vol viderait les tuiles
+   * que le vol précuit).
+   */
+  private vol: Vol | null = null
+
+  /** Un vol est-il en cours ? Lu par le ticker (précuisson, vignettes, LOD). */
+  get volActif(): boolean {
+    return this.vol !== null
+  }
+
+  /** Où le vol en cours arrive (unités de son nœud), ou `null` — la pose VISÉE
+   * de la façade et de la persistance : pendant un vol, `tx/ty/tzoom` valent la
+   * pose de la frame, plus la destination. */
+  volCible(): Readonly<PoseVol> | null {
+    return this.vol === null ? null : this.vol.arrivee
+  }
+
+  /** Lecture de banc : où en est le vol (ms), sa durée et sa longueur. */
+  volEtat(): { t: number; duree: number; S: number; arrivee: PoseVol } | null {
+    const v = this.vol
+    return v === null ? null : { t: v.t, duree: v.duree, S: v.S, arrivee: { ...v.arrivee } }
+  }
+
+  /**
+   * LANCE UN VOL de la pose RENDUE vers `(nd, x, y, zoom)` (unités de `nd`).
+   *
+   * Rend `false` sans rien bouger quand le nœud est inconnu, la pose non finie,
+   * le chemin nul ou hors du domaine du f64 (`planifierVol`) — l'appelant fait
+   * alors le saut d'avant. Le départ est la pose RENDUE, pas la cible : un vol
+   * lancé pendant un lissage part de ce qu'on voit.
+   *
+   * Les deux bouts sont d'abord ramenés dans leur bande stable
+   * (`normaliserPose`, les bascules exactes de `basculer`) : une pose de repère
+   * d'avant T5c, composée à la racine au-delà de 2³², redescend ainsi par la
+   * même adoption de nœud que la molette l'aurait faite à l'arrivée.
+   */
+  lancerVol(nd: number, x: number, y: number, zoom: number): boolean {
+    if (this.table.get(nd) === undefined) return false
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zoom) || !(zoom > 0)) return false
+    const depart = normaliserPose(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z })
+    const arrivee = normaliserPose(this.table, { nd, x, y, zoom })
+    const v = planifierVol(this.table, depart, arrivee, this.viewW)
+    if (v === null) return false
+    this.vol = v
+    this.gvx = 0
+    this.gvy = 0
+    if (depart.nd !== this.node) this.bascules++
+    this.node = depart.nd
+    this._x = this._tx = depart.x
+    this._y = this._ty = depart.y
+    this._z = this._tz = depart.zoom
+    this.dirty = true
+    return true
+  }
+
+  /** Arrête le vol LÀ OÙ IL EST (Échap). La pose rendue est déjà la cible : la
+   * caméra s'immobilise sans glisser. `dirty` pour que la pose d'arrêt soit
+   * celle qu'on enregistre (la frame d'avant enregistrait la destination). */
+  interrompreVol(): void {
+    if (this.vol === null) return
+    this.vol = null
+    this.dirty = true
   }
 
   set x(v: number) {
@@ -842,6 +938,21 @@ export class Camera {
    */
   private basculer(): void {
     /**
+     * ⚠️ TOUTES LES MARCHES D'UN COUP (A43). Une marche par frame laissait une
+     * pose posée d'un saut (`zoomAtDirect` ×10⁶ → ×10²⁰, un repère composé)
+     * rendre UNE frame hors de sa bande — zoom local 2,3·10¹⁰ à l'étage 1,
+     * mesuré — et plus longtemps si `update` ne tournait pas. On enchaîne donc
+     * les bascules jusqu'à la bande. Aucune oscillation possible : une descente
+     * atterrit à ≥ 1 (jamais sous 2⁻⁴), une montée sous 2²⁸ (jamais au-dessus de
+     * 2³²). La borne (`normaliserPose` a la même) est un filet contre un zoom
+     * non fini, pas une borne de profondeur.
+     */
+    for (let i = 0; i < 64 && this.basculerUneMarche(); i++);
+  }
+
+  /** Une bascule au plus ; `true` si elle a eu lieu. */
+  private basculerUneMarche(): boolean {
+    /**
      * ⚠️ **LE GARDE-FOU DE PROFONDEUR EST RETIRÉ (T4).** Il disait
      * `log₂ zoomₐ ≤ SEUIL_EXACT`, et il n'avait qu'une raison d'être : au-delà
      * du seuil, l'adresse d'un trait ancien calculée en f64 ne veut plus rien
@@ -882,14 +993,14 @@ export class Camera {
       // referait mot pour mot le défaut du 19/08 (un ×10^17 affiché à une
       // butée 10^15) que le getter interdit deux lignes au-dessus de sa doc.
       this.buteeDomaine = true
-      return
+      return false
     }
     if (doitDescendre(this._z)) {
       const p = descendre(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z })
       // La CIBLE traverse la MÊME transformation, avec la MÊME ancre : c'est
       // l'origine du nœud créé qui la porte, pas un second arrondi.
       const n = this.table.get(p.nd)
-      if (n === undefined) return
+      if (n === undefined) return false
       this._tx = (this._tx - n.ox) * 2 ** ETAGE_E
       this._ty = (this._ty - n.oy) * 2 ** ETAGE_E
       this._tz = this._tz * 2 ** -ETAGE_E
@@ -898,11 +1009,11 @@ export class Camera {
       this._y = p.y
       this._z = p.zoom
       this.bascules++
-      return
+      return true
     }
     if (doitMonter(this._z) && this.node !== 0) {
       const n = this.table.get(this.node)
-      if (n === undefined) return
+      if (n === undefined) return false
       const p = monter(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z })
       this._tx = n.ox + this._tx * 2 ** -ETAGE_E
       this._ty = n.oy + this._ty * 2 ** -ETAGE_E
@@ -912,7 +1023,9 @@ export class Camera {
       this._y = p.y
       this._z = p.zoom
       this.bascules++
+      return true
     }
+    return false
   }
   viewW: number
   viewH: number
@@ -1051,6 +1164,7 @@ export class Camera {
 
   /** Pan en pixels écran, appliqué à la cible (glisse via le lissage). */
   panBy(dxPx: number, dyPx: number): void {
+    this.vol = null // la main reprend la main sur un vol (A36)
     this._tx += (dxPx * this.cosA + dyPx * this.sinA) / this._tz
     this._ty += (dyPx * this.cosA - dxPx * this.sinA) / this._tz
   }
@@ -1129,6 +1243,7 @@ export class Camera {
 
   /** Zoom ×f vers un point écran, appliqué à la cible (glisse via le lissage). */
   zoomAt(px: number, py: number, f: number): void {
+    this.vol = null // la main reprend la main sur un vol (A36)
     // L'ancre est le point écran ramené dans les axes du MONDE (R⁻¹) : c'est
     // dans ce repère que vivent `tx`/`ty`, et c'est la seule façon que le point
     // sous le curseur reste sous le curseur quand le canevas est de travers.
@@ -1251,10 +1366,13 @@ export class Camera {
     this.gvy = vy * c
   }
 
-  /** Toute nouvelle entrée reprend la main : arrêt NET, sans queue subpixel. */
+  /** Toute nouvelle entrée reprend la main : arrêt NET, sans queue subpixel —
+   * glisse d'inertie ET vol entre repères (A36 : « toute entrée l'interrompt
+   * là où il est »). Tous les écrivains d'entrée passent déjà par ici. */
   stopGlide(): void {
     this.gvx = 0
     this.gvy = 0
+    this.interrompreVol()
   }
 
   /**
@@ -1286,11 +1404,27 @@ export class Camera {
     this.racine()
     this._tx = (x0 + x1) / 2
     this._ty = (y0 + y1) / 2
+    const c = this.poseCadrage(x0, y0, x1, y1, marginPx)
+    if (c === null) return
+    // `racine()` a été appelée en tête : `facteurRacine` vaut 1 ici par
+    // construction, et l'expression est celle d'avant la tranche, au bit.
+    this._tz = c.zoom
+  }
+
+  /**
+   * LA POSE DE `fitTo`, CALCULÉE SANS RIEN ÉCRIRE (A36) — le centre et le zoom
+   * (unités de RACINE) qui inscrivent le rectangle dans la fenêtre, ou `null`
+   * dans le cas dégénéré (où `fitTo` ne fait que centrer). C'est ce que le vol
+   * de 🌍 Vue globale vise : `fitTo` ramène d'abord la caméra à la racine
+   * (`racine()`), ce qui, depuis un étage, perdrait la chaîne de nœuds d'où le
+   * vol doit partir. UNE arithmétique pour les deux (n°66).
+   */
+  poseCadrage(x0: number, y0: number, x1: number, y1: number, marginPx: number): { x: number; y: number; zoom: number } | null {
     const w = x1 - x0
     const h = y1 - y0
     const dispoW = this.viewW - 2 * marginPx
     const dispoH = this.viewH - 2 * marginPx
-    if (w <= 0 || h <= 0 || dispoW <= 0 || dispoH <= 0) return
+    if (w <= 0 || h <= 0 || dispoW <= 0 || dispoH <= 0) return null
     // Sous rotation, le rectangle arrive à l'écran PENCHÉ : ce qu'il faut faire
     // tenir dans la fenêtre est l'étendue de son quad, pas ses côtés. À angle 0
     // les deux valent `w` et `h` au bit (`|w·1| + |h·0|`), donc le cadrage
@@ -1304,9 +1438,7 @@ export class Camera {
     // tenir, et « Ajuster » y arriverait par la porte de derrière.
     // (T4 : plus de borne arithmétique à composer — cf. `MAX_ZOOM`.)
     const plafondFit = this.plafondZoom
-    // `racine()` a été appelée en tête : `facteurRacine` vaut 1 ici par
-    // construction, et l'expression est celle d'avant la tranche, au bit.
-    this._tz = z < MIN_ZOOM ? MIN_ZOOM : z > plafondFit ? plafondFit : z
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, zoom: z < MIN_ZOOM ? MIN_ZOOM : z > plafondFit ? plafondFit : z }
   }
 
   /**
@@ -1394,6 +1526,30 @@ export class Camera {
 
   /** Interpolation exponentielle vers la cible. À appeler chaque frame. */
   update(dtMs: number): void {
+    /**
+     * LE VOL (A36) : la pose de la frame se CALCULE depuis le temps écoulé, dans
+     * le nœud que le vol a choisi (toujours dans la bande stable), et la cible
+     * suit à l'identique — ni glisse (remise à zéro au lancement), ni lissage,
+     * ni bascule à faire. Le temps est celui du ticker (`deltaMS`, écrêté à
+     * 100 ms comme pour la glisse) : un hoquet étire le vol au lieu de le faire
+     * sauter, et un banc à frames pilotées le rejoue au bit.
+     */
+    if (this.vol !== null) {
+      const v = this.vol
+      v.t += dtMs
+      const p = poserVol(v, v.t)
+      if (p.nd !== this.node) {
+        this.node = p.nd
+        this.bascules++
+      }
+      this._x = this._tx = p.x
+      this._y = this._ty = p.y
+      this._z = this._tz = p.zoom
+      // Le dernier pas a posé l'ARRIVÉE au bit (`poserVol`) : le vol se termine.
+      if (v.t >= v.duree) this.vol = null
+      this.dirty = true
+      return
+    }
     // Inertie : la glisse pousse le MÊME chemin que le pan (`panDirect`, cible
     // ET valeur rendue), donc le lâcher continue exactement à la vitesse qu'y
     // avait la main — un passage par la cible seule y ajouterait le lissage de
@@ -1499,7 +1655,9 @@ export class Camera {
    * chaque frame pendant qu'elle dérive.
    */
   get auRepos(): boolean {
-    return this.gvx === 0 && this.gvy === 0 &&
+    // Un VOL pose la cible égale à la pose à chaque frame (A36) : sans ce
+    // terme, il passerait pour « au repos » d'un bout à l'autre.
+    return this.vol === null && this.gvx === 0 && this.gvy === 0 &&
       this._x === this._tx && this._y === this._ty && this._z === this._tz
   }
 
@@ -1609,6 +1767,16 @@ export class Camera {
       this.rebaseNon = 'racine'
       return false
     }
+    // UN VOL N'EST PAS POSÉ, même si sa cible égale sa pose à chaque frame
+    // (A36) : un rite au milieu du vol viderait les tuiles qu'il précuit
+    // (`tiles.clear()`) et décalerait les bouts qu'il a planifiés. Le rite a
+    // lieu à l'arrivée, caméra posée — UN rite par voyage, comme avant. Au fil
+    // du vol la caméra reste dans sa bande (`poserVol`) : à la racine, le zoom
+    // local y est < 2³², le produit reste celui d'un zoom de molette.
+    if (this.vol !== null) {
+      this.rebaseNon = 'envol'
+      return false
+    }
     const m = Math.max(Math.abs(this._x), Math.abs(this._y))
     const produitRendu = m * this._z
     const posee = this._x === this._tx && this._y === this._ty && this._z === this._tz
@@ -1635,6 +1803,10 @@ export class Camera {
 
   /** Exécute un rebasage accepté : cible ET pose rendue, du même offset. */
   rebaseAppliquer(dx: number, dy: number): void {
+    // Jamais pendant un vol par le ticker (`rebaseDemande` s'y refuse) ; une
+    // sonde de banc qui le forcerait déplacerait le monde sous des bouts déjà
+    // planifiés : le vol s'arrête plutôt que de viser à côté.
+    this.vol = null
     this._x -= dx
     this._y -= dy
     this._tx -= dx

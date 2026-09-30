@@ -509,6 +509,13 @@ export class Exporteur {
     }
 
     const { renderer: r, camera: cam, stack } = this.hote
+    // UN VOL ENTRE REPÈRES (A36) s'arrête AVANT un export qui cadre autre chose
+    // que la vue : son `fitTo` l'arrêterait de toute façon (`racine`), mais en
+    // silence, après la pose relevée ci-dessous. Arrêté ici, la pose rendue à la
+    // fin est celle où le vol s'est posé, et la caméra le sait (`dirty`). Le
+    // cadre « vue » (captures de la façade) repose sa propre pose : le vol y
+    // reprend là où il en était.
+    if (d.cadre !== 'vue') cam.interrompreVol()
     // LES SIX CHAMPS DE LA CAMÉRA (plan §6.4) + l'angle, le viewport et
     // l'inertie. Ne restaurer que la pose rendue laisserait le lissage repartir
     // vers l'ancienne cible : la vue « glisserait » toute seule après l'export.

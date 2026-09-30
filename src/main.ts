@@ -279,7 +279,7 @@ function chargerGrainTaille(raw: unknown): string[] {
 import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
-import { TileField } from './tiles'
+import { TileField, type TuilesVisees } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
@@ -3737,7 +3737,7 @@ function syncPastilleRot(): void {
 pastilleRotEl.addEventListener('click', redresserCanevas)
 
 
-function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
+function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: number): void {
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
   // legacy), le trait de gomme n'a aucun effet — on ne le monte pas.
   if (!useChunks && s.erase) return
@@ -3758,7 +3758,11 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // de « détail » — c'est un demi-plan de quatre sommets, déjà au plus grossier
   // qu'une géométrie puisse être. Le court-circuit `s.loupe` garde le chemin du
   // trait ordinaire inchangé, `coarse` compris.
-  const opts = optionsEcran(s)
+  // `echelle` (A36) : la PRÉCUISSON d'un vol monte la vue d'ARRIVÉE au détail
+  // que son zoom voudra (`tessOptionsFor(s, echelle)`, le même constructeur).
+  // Jamais pour une loupe — la précuisson ne les monte pas : sans `echelle`,
+  // c'est l'appel d'avant, au caractère près.
+  const opts = echelle === undefined || s.loupe ? optionsEcran(s) : tessOptionsFor(s, echelle)
   const detail = coarse ? 1 : opts.detail
   const geo =
     s.loupe && (ancresLoupe.get(s)?.arete ?? false)
@@ -4558,6 +4562,13 @@ let stockagePersistant: boolean | null = null
  * remonte la chaîne — un nd matérialisé n'a jamais d'ancêtre provisoire.
  */
 function poseCameraEnregistrable(): { x: number; y: number; zoom: number; nd?: number } {
+  // UN VOL EN COURS (A36) : ses cibles valent la pose de la frame, plus la
+  // destination — c'est la destination qui se rouvre, comme le faisait la
+  // cible d'un glissement. Nœud provisoire : repli sur la règle ci-dessous.
+  const v = camera.volCible()
+  if (v !== null && (v.nd === 0 || !camera.table.estProvisoire(v.nd))) {
+    return v.nd === 0 ? { x: v.x, y: v.y, zoom: v.zoom } : { x: v.x, y: v.y, zoom: v.zoom, nd: v.nd }
+  }
   const p = camera.poseLocale()
   if (p.nd === 0) return { x: p.tx, y: p.ty, zoom: p.tz }
   if (camera.table.estProvisoire(p.nd)) return { x: camera.tx, y: camera.ty, zoom: camera.tzoom }
@@ -5114,6 +5125,144 @@ function processMountQueue(capture = false): void {
       stack.touch(s.layerId)
       budget--
     }
+  }
+}
+
+/**
+ * ═══ LA PRÉCUISSON D'UN VOL ENTRE REPÈRES (A36, P1 + P4 bis) ═══
+ *
+ * Un vol dure 0,6 à 3 s : c'est le temps de préparer l'ARRIVÉE pour qu'elle
+ * soit nette à la dernière frame. Décidé UNE fois, au lancement
+ * (`preparerPrecuisson`), selon la densité de la vue d'arrivée — la même
+ * mesure que `refreshVisible` (`MAX_MOUNTED`, tous les nœuds actifs de
+ * l'arrivée, sans filtre de taille) :
+ *  - DENSE (elle sera en tuiles) : les tuiles de la vue d'arrivée
+ *    (`TileField.viser`), cuites en priorité par `tiles.update` pendant le vol ;
+ *  - sinon : ses traits, montés dans leurs chunks par `precuireVol`, AU DÉTAIL
+ *    de l'arrivée (`mountStroke(…, echelle)`), le dessus de la pile d'abord
+ *    (leçon n°35). Ils naissent en fondu : ils APPARAISSENT (leçon n°47), et le
+ *    fondu est fini bien avant l'arrivée.
+ *
+ * ⚠️ L'ÉTAT N'A QU'UNE VÉRITÉ, `camera.volActif` : un vol interrompu (pointe,
+ * molette, Échap, autre commande de caméra, document rechargé) ou arrivé rend
+ * `precuisson` caduque, et `precuireVol` la jette à la première frame qui le
+ * constate — avant de monter quoi que ce soit (un document rechargé ne reçoit
+ * jamais un trait de l'ancien). Les traits non montés reviennent par le chemin
+ * normal (`refreshVisible`), comme toute zone froide.
+ */
+interface Precuisson {
+  /** Les tuiles de la vue d'arrivée — seulement si elle sera DENSE, et à la
+   * racine (les tuiles ne connaissent que le monde de racine). */
+  tuiles: TuilesVisees | null
+  /** Les traits à monter, triés par `order` CROISSANT : on dépile la fin. */
+  traits: StrokeRec[]
+  /** Le zoom de RACINE de l'arrivée — l'unité de `camera.zoom`, celle que
+   * `tessOptionsFor` attend. Peut valoir `Infinity` au fond (le détail y est
+   * de toute façon plafonné, `tessOptionsFor`). */
+  echelle: number
+}
+let precuisson: Precuisson | null = null
+/** Sondes de banc : traits précuits (montés) depuis le chargement, et vols
+ * lancés. Des compteurs et non des drapeaux (on teste l'effet, leçon n°104). */
+let precuitsMontes = 0
+let volsLances = 0
+/** Budget TEMPS de la précuisson par frame, à côté des 2,5 ms de la file de
+ * montage : le vol ne dessine pas, mais il doit rester à 60 i/s. */
+const PRECUISSON_MS = 2
+
+/**
+ * PRÉPARE la précuisson du vol qu'on vient de lancer (`camera.volCible`). Un
+ * clic de repère, hors du chemin pointeur → pixel : une requête d'index par
+ * nœud de l'arrivée, bornée par `MAX_MOUNTED`.
+ */
+function preparerPrecuisson(): void {
+  precuisson = null
+  const a = camera.volCible()
+  if (a === null) return
+  // Les bornes de la vue d'arrivée dans chaque nœud de sa chaîne, du nœud
+  // d'arrivée à la racine : le centre se compose VERS LE HAUT (exact au sens du
+  // §6.2-3), le zoom se multiplie par 2^E à chaque marche. La marge de 32 px
+  // ÉCRAN est celle de `refreshVisible`, convertie par le zoom de chaque nœud.
+  const ca = Math.abs(camera.cosA)
+  const sa = Math.abs(camera.sinA)
+  const bornes: { nd: number; x0: number; y0: number; x1: number; y1: number; z: number }[] = []
+  let nd = a.nd
+  let x = a.x
+  let y = a.y
+  let z = a.zoom
+  let etage = 0
+  for (;;) {
+    const hw = camera.viewW / 2 / z
+    const hh = camera.viewH / 2 / z
+    const m = 32 / z
+    const ex = hw * ca + hh * sa + m
+    const ey = hw * sa + hh * ca + m
+    bornes.push({ nd, x0: x - ex, y0: y - ey, x1: x + ex, y1: y + ey, z })
+    const n = camera.table.get(nd)
+    if (n === undefined || n.parent === RACINE_ETAGE) break
+    x = n.ox + x * 2 ** -ETAGE_E
+    y = n.oy + y * 2 ** -ETAGE_E
+    z = z * 2 ** ETAGE_E
+    nd = n.parent
+    etage++
+  }
+  let densite = 0
+  for (const b of bornes) {
+    densite += indexFor(b.nd).count(b.x0, b.y0, b.x1, b.y1, 0, MAX_MOUNTED + 1 - densite)
+    if (densite > MAX_MOUNTED) break
+  }
+  const p: Precuisson = { tuiles: null, traits: [], echelle: a.zoom * 2 ** (ETAGE_E * etage) }
+  if (densite > MAX_MOUNTED) {
+    if (a.nd === 0) {
+      // Le rectangle SANS marge, comme `camera.viewWorldBounds()` que lit
+      // `tiles.update` : la grille visée est celle que l'arrivée demandera.
+      const hw = camera.viewW / 2 / a.zoom
+      const hh = camera.viewH / 2 / a.zoom
+      const ex = hw * ca + hh * sa
+      const ey = hw * sa + hh * ca
+      p.tuiles = tiles.viser(a.x - ex, a.y - ey, a.x + ex, a.y + ey, a.zoom)
+    }
+  } else if (useChunks) {
+    for (const b of bornes) {
+      indexFor(b.nd).query(b.x0, b.y0, b.x1, b.y1, BASE_MIN_PX / b.z, (id) => {
+        const s = strokes[id]!
+        // Les exclusions de `refreshVisible` et de `processMountQueue` : ce qui
+        // ne vit pas dans un champ de chunks, ou dont un geste tient le rendu.
+        // Le TRAIT DOUX (D1) vit sur un mesh individuel, tenu par `mounted` :
+        // le monter ici poserait un mesh qu'aucune purge ne connaît (n°49/138).
+        if (s.deleted || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) return
+        if (stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) return
+        p.traits.push(s)
+      })
+    }
+    p.traits.sort((u, v) => u.order - v.order)
+  }
+  precuisson = p
+}
+
+/**
+ * UNE TRANCHE DE PRÉCUISSON — dans le ticker, avant la file de montage (la
+ * destination passe d'abord : le niveau courant d'un vol change à chaque
+ * frame). Chaque trait est re-vérifié AU MOMENT de le monter : entre le
+ * lancement et maintenant, il a pu être effacé, saisi, mis en loupe, ou déjà
+ * monté par le chemin normal.
+ */
+function precuireVol(): void {
+  if (precuisson === null) return
+  if (!camera.volActif) {
+    precuisson = null
+    return
+  }
+  const traits = precuisson.traits
+  if (traits.length === 0) return
+  const fin = performance.now() + PRECUISSON_MS
+  while (traits.length > 0 && performance.now() < fin) {
+    const s = traits.pop()!
+    if (s.deleted || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) continue
+    if (stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) continue
+    mountStroke(s, true, false, precuisson.echelle)
+    stack.touch(s.layerId) // vignette à jour quand le montage aboutit
+    precuitsMontes++
   }
 }
 
@@ -23947,6 +24096,12 @@ const perf = { refresh: 0, chunks: 0, mount: 0, tiles: 0, compose: 0, autres: 0 
  * dernier besoin — l'oscillation de la file de montage autour de zéro ne
  * fait plus pomper la base raster pendant un remplissage de zone froide. */
 let tilesNeededUntil = 0
+/** Les vignettes attendent 400 ms APRÈS un vol entre repères (A36) : la
+ * précuisson a sali des calques entiers, et leurs relectures GPU tombaient pile
+ * à l'atterrissage (des pics de ~180 ms mesurés toutes les ~5 frames sur la
+ * peinture de l'atelier, 25 calques). Une échéance et non un drapeau : elle
+ * retombe seule, aucune sortie à ne pas oublier. */
+let vignettesApresVol = 0
 /** Détection du repos caméra (rafraîchissement des vignettes). */
 let lastCamX = NaN
 let lastCamY = NaN
@@ -24279,7 +24434,23 @@ app.ticker.add(() => {
   // Au dézoom dense, les tuiles couvrent tout : chunks cachés, et la
   // composition passe en base transparente (les tuiles restent visibles
   // sous les meshes verrouillés/récents — jamais de bascule binaire).
-  stack.setFarHidden(farMode && tiles.coverageComplete)
+  /**
+   * VOL (A36, P4 bis : « jamais de trou ») : en vue dense, une couverture par
+   * les tuiles ANCÊTRES — n'importe quel niveau, précuites ou déjà en cache —
+   * suffit (`TileField.couvertureVol`) : la vue est rendue comme toute vue
+   * dense couverte (chunks cachés, tuiles seules), floue puis nette, et c'est
+   * aussi elle qui tient la cadence. Hors vol : l'expression d'avant.
+   *
+   * ⚠️ PAS DE « SOUS-COUCHE » sous les chunks (1er jet, bloqué par la garde) :
+   * une base d'accumulateur transparente noircissait les calques Produit
+   * (blend natif sur rgba 0) et doublait les calques translucides (opacité
+   * déjà pré-mélangée dans la tuile + chunk par-dessus). En vue dense, c'est
+   * donc tout l'un (tuiles) ou tout l'autre (chunks, composés exactement comme
+   * au repos). En vol, la décision est RÉÉCRITE après `tiles.update` (plus
+   * bas) : ici, `couvertureVol` est encore celle de la frame d'avant.
+   */
+  stack.setFarHidden(farMode && (tiles.coverageComplete || tiles.couvertureVol))
+  if (camera.volActif) vignettesApresVol = tickStart + 400
   // Les chunks se remplissent en différé (file budgétée) : layout chaque
   // frame — un transform par chunk, négligeable.
   if (useChunks) {
@@ -24292,10 +24463,15 @@ app.ticker.add(() => {
     // annuler encore. Oscillation bornée mais pure perte — et une recuisson qui
     // lit des couleurs à moitié rafraîchies n'a rien de bon à cuire. Elle
     // reprend d'elle-même à la convergence, donc dès que la main s'arrête.
-    stack.maintain(camera, !drawing && !farMode && !ajustPasseEnCours())
+    // Ni pendant un VOL (A36) : le zoom y change à chaque frame, toute
+    // recuisson LOD y serait périmée avant d'aboutir — et elle ramènerait au
+    // détail du vol les traits que la précuisson a montés au détail de
+    // l'ARRIVÉE. Elle reprend à l'arrivée.
+    stack.maintain(camera, !drawing && !farMode && !ajustPasseEnCours() && !camera.volActif)
   }
   const t3 = performance.now()
   if (t3 - t2 > perf.chunks) perf.chunks = t3 - t2
+  precuireVol() // la vue d'ARRIVÉE d'un vol d'abord (A36) — sort à `null` sinon
   processMountQueue()
   const t4 = performance.now()
   if (t4 - t3 > perf.mount) perf.mount = t4 - t3
@@ -24313,8 +24489,24 @@ app.ticker.add(() => {
   // (requête bbox + sous-échantillonnage + rubans à largeur constante) MENT —
   // c'était la source des « traits fantômes » pendant le remplissage d'une
   // zone froide. Là, le continuum = papier + émergence fondue des chunks.
-  if (farMode) tilesNeededUntil = tickStart + 400
-  tiles.update(camera, tickStart < tilesNeededUntil, farMode, !drawing, app.ticker.deltaMS)
+  // VOL (A36) : les tuiles restent ACTIVES pendant tout le vol — elles
+  // précuisent la vue d'ARRIVÉE (`precuisson.tuiles`) ; la relève par ancêtre
+  // reste réservée au champ lointain (`farMode`), comme hors vol. À l'échelle
+  // de travail, les tuiles déjà cuites du niveau courant sont voulues comme
+  // pendant les 400 ms du continuum : couvertes par l'accumulateur en mode
+  // composite, visibles sous les chunks en mode direct (cf. `TileField.update`).
+  const enVol = camera.volActif
+  if (farMode || enVol) tilesNeededUntil = tickStart + 400
+  tiles.update(
+    camera, tickStart < tilesNeededUntil, farMode, !drawing, app.ticker.deltaMS,
+    enVol, enVol && precuisson !== null ? precuisson.tuiles : null,
+  )
+  // EN VOL, « chunks cachés » se décide sur la couverture de CETTE frame
+  // (garde A36) : l'appel du haut lisait `couvertureVol` de la frame d'avant,
+  // pour une vue qui a déjà bougé. `setFarHidden` n'écrit que des drapeaux lus
+  // au rendu (`compose`, vignettes) — `layout` a posé tous les transforms, un
+  // chunk démasqué ici n'a rien de périmé. Hors vol : l'appel du haut, seul.
+  if (enVol) stack.setFarHidden(farMode && (tiles.coverageComplete || tiles.couvertureVol))
   const t5 = performance.now()
   if (t5 - t4 > perf.tiles) perf.tiles = t5 - t4
   // GUIDES (8.1) : l'axe se projette comme la frontière du lasso — une fois par
@@ -24617,6 +24809,12 @@ app.ticker.add(() => {
     // afficherait et déclarerait à jour — mesuré au banc, 838 px → 0, et vide
     // encore après restauration. Le calque reste sale, capturé au retour.
     affichagePerdu === null &&
+    // Un VOL (A36) pose sa cible égale à sa pose à chaque frame : sans ce
+    // terme, les trois égalités suivantes le verraient au repos, et la
+    // précuisson (qui touche les calques) lancerait un readback par frame. Et
+    // 400 ms de plus après l'arrivée (`vignettesApresVol`) : pas de relecture
+    // GPU à l'atterrissage.
+    !camera.volActif && tickStart >= vignettesApresVol &&
     camera.zoom === camera.tzoom &&
     camera.x === camera.tx &&
     camera.y === camera.ty
@@ -27260,7 +27458,30 @@ function allerAPose(p: Pose, instantane: boolean): boolean {
    *    persistés : T5a/T5b le garantissent), et `F` reste la sortie.
    */
   const nd = ndValide(p.nd)
+  /**
+   * A36 + P1 — SANS `instantane`, LE VOYAGE VOLE (`Camera.lancerVol`,
+   * `src/vol.ts`) : dézoom, glissé, replongée à la van Wijk, les étages
+   * traversés sans saut, et la vue d'arrivée PRÉCUITE pendant le vol
+   * (`preparerPrecuisson`). L'angle se pose d'abord, net, comme avant (T22 :
+   * il n'a pas de cible interpolée) — la précuisson vise le cadre penché.
+   * Les trois branches ne changent pas : un `nd` inconnu ne vole pas (et le
+   * DIT plus bas), et un vol qui se refuse (même pose, domaine du f64) laisse
+   * le voyage d'avant. `instantane` (liens au démarrage, façade par défaut,
+   * sondes de banc) garde le saut.
+   */
+  const voler = (ndV: number): boolean => {
+    if (!camera.lancerVol(ndV, p.x, p.y, p.zoom)) return false
+    volsLances++
+    preparerPrecuisson()
+    camera.dirty = true
+    fitMemo = null
+    return true
+  }
   if (nd !== 0) {
+    if (!instantane && camera.table.get(nd) !== undefined) {
+      camera.setAngle(p.angle)
+      if (voler(nd)) return true
+    }
     if (!camera.allerEtage(nd, p.x, p.y, p.zoom, instantane)) {
       toast('Ce repère référence un étage inconnu de ce document')
       return false
@@ -27274,6 +27495,7 @@ function allerAPose(p: Pose, instantane: boolean): boolean {
     toast('Repère d’une version antérieure — position approximative à cette profondeur')
   }
   camera.setAngle(p.angle)
+  if (!instantane && voler(0)) return true
   camera.tx = p.x
   camera.ty = p.y
   camera.tzoom = p.zoom
@@ -27326,7 +27548,31 @@ installReperes({
   }),
   etageDuNoeud: (nd: number) => (camera.table.get(nd) === undefined ? null : camera.table.etage(nd)),
   allerA: allerAPose,
-  cadrerTout: () => fitToInk(false),
+  /**
+   * 🌍 VUE GLOBALE VOLE, comme les autres rangées du panneau (A36 : c'est le
+   * retour de ×183 839 vers la vue d'ensemble que Reda a vu arriver « par
+   * morceaux »). Même rectangle que la touche `F` (`bboxEncreVisible`, la même
+   * marge), visé par `poseCadrage` — sans passer par `fitTo`, qui ramènerait
+   * d'abord la caméra à la racine et perdrait la chaîne d'où le vol part. Le
+   * mémo de `F` est posé comme `fitToInk` le pose. Vol refusé, ou rien à
+   * cadrer : `fitToInk` d'avant, qui le dit.
+   */
+  cadrerTout: () => {
+    const b = bboxEncreVisible()
+    const c = b === null ? null : camera.poseCadrage(b.x0, b.y0, b.x1, b.y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
+    if (c !== null) {
+      const depart = { fx: camera.tx, fy: camera.ty, fz: camera.tzoom }
+      camera.stopGlide()
+      if (camera.lancerVol(0, c.x, c.y, c.zoom)) {
+        volsLances++
+        preparerPrecuisson()
+        camera.dirty = true
+        fitMemo = { ...depart, tx: c.x, ty: c.y, tz: c.zoom }
+        return true
+      }
+    }
+    return fitToInk(false)
+  },
   /**
    * L'ORIGINE DU DOCUMENT = le premier trait de la PILE (le plus bas `order`),
    * pris sur `strokes[]` — la vérité du document, jamais le champ de chunks
@@ -27715,6 +27961,15 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault()
       rejeu.interrompre()
     }
+    return
+  }
+  // UN VOL ENTRE REPÈRES (A36) : Échap l'arrête LÀ OÙ IL EST, et ne fait que
+  // ça — c'est le mode le plus intérieur, on le quitte d'abord (la sélection,
+  // un panneau ouvert attendent l'Échap suivant). Hors d'une saisie : Échap y
+  // RENONCE à la saisie (leçon n°178).
+  if (e.key === 'Escape' && camera.volActif && !dansUnChamp(e)) {
+    e.preventDefault()
+    camera.interrompreVol()
     return
   }
   // ——— `[` / `]` : paliers de taille (⌘ 1 %, seul 5 %, ⇧ 10 %) et d'opacité
@@ -28833,6 +29088,19 @@ const api = creerApi({
     }
   },
   poseVisee: () => {
+    // UN VOL (A36) : la cible de la caméra est la pose de la frame, la pose
+    // VISÉE est l'arrivée du vol — dans les unités de SON nœud, avec l'étage
+    // de ce nœud (addition d'exposants, comme `profondeur()`).
+    const v = camera.volCible()
+    if (v !== null) {
+      const etage = camera.table.etage(v.nd)
+      return {
+        x: v.x, y: v.y, zoom: v.zoom,
+        angle: (camera.angle * 180) / Math.PI,
+        nd: v.nd, etage,
+        log2: Math.log2(v.zoom) + ETAGE_E * etage,
+      }
+    }
     const p = camera.poseLocale()
     const d = camera.profondeur()
     /**
@@ -29415,6 +29683,21 @@ app.ticker.add(
     plafondProduitSansRebase: camera.plafondProduitSansRebase,
     seuilPrecisionEncre: SEUIL_PRECISION_ENCRE,
     rebaseBrut: REBASE_BRUT,
+  }),
+  /**
+   * LE VOL ENTRE REPÈRES (A36) — où il en est, et ce que sa précuisson a fait.
+   * Une VUE d'états existants (la caméra, `precuisson`, les tuiles), jamais un
+   * second état : le banc lit la même vérité que le ticker.
+   */
+  vol: () => ({
+    actif: camera.volActif,
+    etat: camera.volEtat(),
+    lances: volsLances,
+    precuitsMontes,
+    precuissonTraits: precuisson === null ? null : precuisson.traits.length,
+    precuissonTuiles: precuisson === null || precuisson.tuiles === null ? null : { ...precuisson.tuiles },
+    tuilesManquantes: tiles.precuitesManquantes,
+    couvertureVol: tiles.couvertureVol,
   }),
   strokes,
   mounted: () => mounted.length,
