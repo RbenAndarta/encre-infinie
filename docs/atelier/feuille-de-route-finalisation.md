@@ -65,7 +65,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       tuiles sans écrêtage ; A49 — trait à loupe qui saute pendant une poignée ; A50 — `retessPreview` en boucle au-delà
       de 32 étages
 - [x] Suites A32 (R1-R4 : unorm16, rang dense, calques masqués) — dans 9a5fefa ; A45 (legacy : gomme pixel inerte de près mais appliquée par les tuiles) reste ouvert
-- [ ] Erreur après restauration du contexte (« useProgram: program not valid » + `TypeError … 'location'`)
+- [x] Erreur après restauration du contexte (f61d2cc : synchros d'uniformes de Pixi purgées ; plus d'écran noir figé à
+      une 2e perte ni d'encre invisible) — à rejouer au vrai GPU
+- [ ] A57 — une exception dans une frame fige le ticker pour toujours (filet) ; A58 — bancs sourds à la console
 - [x] A36 + P1 + P4 bis — vol entre repères à la Google Earth (8d1729e : trous 81,5 % → 3,2 %, précuisson, jamais de
       tuile sous un chunk) ; cadence (phase T) à mesurer en Chrome fenêtré sur l'Air
 - [ ] A59 — zone froide en fin de plongée (précuire la vue de bascule) ; A55 — vues lentes de la signature ; A56
