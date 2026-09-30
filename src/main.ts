@@ -2782,6 +2782,17 @@ const snapBleuX: number[] = []
 const snapBleuY: number[] = []
 const snapJauneX: number[] = []
 const snapJauneY: number[] = []
+/**
+ * LE NŒUD DONT CES LIGNES PARLENT (zoom ∞, constat A9) — celui de la sélection
+ * glissée, posé par `ouvrirSnapBoite`, une fois par geste. Les lignes, la boîte,
+ * le glissement libre et le seuil sont TOUS dans ses unités ; le guide se
+ * projette par lui (`drawSelectionBox`), jamais par la racine.
+ *
+ * Déclaré ICI, au-dessus de `tools.install`, avec le reste du bloc : il est
+ * remis à zéro par `finSnapBoite`, que `clearSelection` atteint dès
+ * l'installation (leçon n°11).
+ */
+let snapNd = 0
 /** La ligne qui MORD en ce moment (NaN = aucune), et sa couleur. C'est un
  * ÉVÉNEMENT, pas un état : recalculé à chaque `pointermove` depuis la pose
  * courante, il s'allume et s'éteint tout seul — rien à remettre à faux sur les
@@ -8336,12 +8347,18 @@ interface NoeudGomme {
 /** Le cas de tous les jours (racine, ou geste matérialisé) : aucune allocation. */
 const AUCUN_NOEUD: readonly NoeudGomme[] = []
 /**
- * LA PRÉCISION EXIGÉE d'une bande sœur de nœud, en px écran : `ulp(origine) ·
- * zoom du nœud`, le pas dont sa position peut sauter. Au-delà d'un demi-pixel,
- * elle serait posée À CÔTÉ de l'aperçu — on ne la pose pas, et le bilan le dit
- * (`noeudsImprecis`) : de l'encre qui revient, jamais en silence.
+ * LA PRÉCISION EXIGÉE d'une grandeur posée dans un AUTRE nœud que celui où l'on
+ * travaille, en px écran : `ulp(origine) · zoom du nœud`, le pas dont sa
+ * position peut sauter. DEUX clients, et régler ce nombre pour l'un déplace
+ * l'autre :
+ *  - la GOMME (bandes sœurs de nœud, `bandesNoeuds`) : au-delà d'un demi-pixel,
+ *    la bande serait posée À CÔTÉ de l'aperçu — on ne la pose pas, et le bilan
+ *    le dit (`noeudsImprecis`) : de l'encre qui revient, jamais en silence ;
+ *  - l'AIMANT de la sélection (`ouvrirSnapBoite`, A9) : un nœud ancêtre qui ne
+ *    tient pas le demi-pixel ne propose pas de lignes — un guide posé à côté de
+ *    l'encre qu'il prétend border mentirait.
  */
-const PRECISION_SOEUR_PX = 0.5
+const PRECISION_NOEUD_PX = 0.5
 /**
  * LA TOLÉRANCE D'UNE FRONTIÈRE DE DÉCOUPE, en px ÉCRAN — la borne maximale de
  * l'écart de forme qu'une découpe peut laisser (cf. `frontiereFenetre`). 2 px :
@@ -14467,6 +14484,7 @@ function finSnapBoite(): void {
   snapJauneY.length = 0
   snapGuideXv = NaN
   snapGuideYv = NaN
+  snapNd = 0
   // Le déplacement LIBRE se remet à zéro ICI et nulle part ailleurs : c'est la
   // seule porte que tous les chemins traversent, ouverture comprise
   // (`ouvrirSnapBoite` commence par appeler cette fonction). Le remettre à zéro
@@ -14512,31 +14530,117 @@ function ouvrirSnapBoite(): void {
   moveBaseY0 = b[1]
   moveBaseX1 = b[2]
   moveBaseY1 = b[3]
+  /**
+   * LE NŒUD DE LA SÉLECTION (zoom ∞, constat A9) — la boîte `b` et le
+   * glissement libre (`vecteurVersNoeud` du `pointermove`) sont dans SES
+   * unités, donc les lignes et le seuil doivent l'être aussi. Une sélection à
+   * cheval (-1) ne bouge pas (le `pointermove` la refuse) : rien à aligner ; un
+   * nœud hors de la chaîne de la caméra, ou dont le zoom déborde, non plus. À la
+   * racine, `ndCommun` rend 0 et `poserVue(0)` recopie la pose : ce qui suit y
+   * est le chemin d'avant, au bit.
+   */
+  const ndSel = ndCommun(selected)
+  if (ndSel === -1 || !camera.poserVue(ndSel) || !Number.isFinite(camera.vueZoom)) return
+  snapNd = ndSel
+  // Centre de la vue et zoom du nœud de la sélection, capturés AUSSITÔT :
+  // `bornesVue` et `poserVue` les réécrivent plus bas.
+  const selX = camera.vueX
+  const selY = camera.vueY
+  const selZ = camera.vueZoom
   const t0 = performance.now()
   snapRequetes++
   // JAUNE — les repères ABSOLUS : l'origine du monde (les axes du canvas) et le
   // centre de la vue. Deux par axe, jamais évincés par la densité.
-  snapJauneX.push(0, camera.x)
-  snapJauneY.push(0, camera.y)
-  // BLEU — les bords et les centres des autres traits du calque actif.
+  // L'origine du monde est le (0, 0) de la RACINE : hors racine, on la ramène
+  // dans les unités de la sélection par le rapport des deux vues (même centre
+  // d'écran). ⚠️ La pose de la racine est COMPOSÉE à travers la chaîne
+  // (`poserVue`) : elle hérite de l'arrondi de CHAQUE étage traversé, soit, en
+  // px, la somme des `ulp(centre de l'étage) × zoom de l'étage` — pour la racine
+  // ~2⁻⁵² × la distance de l'axe à l'écran (négligeable quand il est proche),
+  // pour chaque étage intermédiaire ~2⁻⁵² × la distance en px de SON origine,
+  // qui ne devient grande qu'au prix d'un déplacement qu'aucune main ne fait à
+  // ce zoom. Non fini (zoom de racine débordé), l'axe n'est pas proposé ; et si
+  // `poserVue(0)` refusait (table incohérente), on ne le calcule pas avec la
+  // pose d'un autre nœud restée dans les scalaires (k = 1, un faux axe).
+  if (ndSel === 0) {
+    snapJauneX.push(0, selX)
+    snapJauneY.push(0, selY)
+  } else {
+    if (camera.poserVue(0)) {
+      const k = camera.vueZoom / selZ
+      const axeX = selX - camera.vueX * k
+      const axeY = selY - camera.vueY * k
+      if (Number.isFinite(axeX)) snapJauneX.push(axeX)
+      if (Number.isFinite(axeY)) snapJauneY.push(axeY)
+    }
+    snapJauneX.push(selX)
+    snapJauneY.push(selY)
+  }
+  // BLEU — les bords et les centres des autres traits du calque actif, dans
+  // TOUS les nœuds dont l'encre se voit (`noeudsActifs()`, comme la gomme et le
+  // lasso). Chaque nœud est interrogé dans SES unités et par SON index — les
+  // bornes de la racine contre l'index de la racine rendaient 0 candidat en
+  // profondeur, ou des bords de racine lus comme des bords de nœud (A9, même
+  // classe que A1, leçon n°162) — puis ses lignes sont ramenées dans les unités
+  // de la sélection par le rapport des deux vues.
+  //
+  // LE BUDGET EST PAR NŒUD : à la racine il n'y en a qu'un, donc la borne
+  // d'avant, au bit ; en profondeur, la chaîne (≤ 32 étages, mur du f64), et un
+  // ancêtre regardé à travers une fenêtre minuscule n'en visite qu'une branche.
+  // Une fois par GESTE, jamais par `pointermove`.
   const refX = (b[0] + b[2]) / 2
   const refY = (b[1] + b[3]) / 2
-  const [vx0, vy0, vx1, vy1] = camera.viewWorldBounds()
-  const cur = index.queryStart(vx0, vy0, vx1, vy1, 0)
   let vus = 0
-  index.queryStep(cur, SNAP_SCAN_MAX, (id) => {
-    const s = strokes[id]!
-    // La sélection elle-même n'est pas un repère : elle se déplace AVEC la
-    // boîte, s'y aligner serait s'aligner sur soi. La gomme non plus (invisible).
-    if (s.deleted || s.erase || selected.has(s) || s.layerId !== stack.activeId) return
-    vus++
-    insererLigne(snapBleuX, s.wx0, refX)
-    insererLigne(snapBleuX, (s.wx0 + s.wx1) / 2, refX)
-    insererLigne(snapBleuX, s.wx1, refX)
-    insererLigne(snapBleuY, s.wy0, refY)
-    insererLigne(snapBleuY, (s.wy0 + s.wy1) / 2, refY)
-    insererLigne(snapBleuY, s.wy1, refY)
-  })
+  for (const nd of noeudsActifs()) {
+    if (!camera.bornesVue(nd, 0)) continue
+    // Capturés AUSSITÔT, comme dans `refreshVisible` : le prochain appel de la
+    // caméra réécrit ces scalaires.
+    const qx0 = camera.bx0
+    const qy0 = camera.by0
+    const qx1 = camera.bx1
+    const qy1 = camera.by1
+    const ndX = camera.vueX
+    const ndY = camera.vueY
+    const k = camera.vueZoom / selZ
+    const memeNoeud = nd === ndSel
+    // Un AUTRE nœud dont la position ne tient pas au demi-pixel ici
+    // (`ulp(centre) × zoom du nœud`, en px écran) ne propose rien : une ligne
+    // posée à côté de l'encre qu'elle prétend border serait un guide qui ment.
+    // Même borne que les bandes sœurs de la gomme (`PRECISION_NOEUD_PX`). C'est
+    // le terme de CET étage ; ceux des étages plus profonds que la composition
+    // traverse s'y ajoutent (cf. l'axe ci-dessus), négligeables tant que leur
+    // origine est à portée de main. `!(… < …)` rejette aussi NaN.
+    const precisionPx = Math.max(Math.abs(ndX), Math.abs(ndY)) * 2 ** -52 * camera.vueZoom
+    if (!memeNoeud && !(precisionPx < PRECISION_NOEUD_PX)) continue
+    const ix = indexFor(nd)
+    const cur = ix.queryStart(qx0, qy0, qx1, qy1, 0)
+    ix.queryStep(cur, SNAP_SCAN_MAX, (id) => {
+      const s = strokes[id]!
+      // La sélection elle-même n'est pas un repère : elle se déplace AVEC la
+      // boîte, s'y aligner serait s'aligner sur soi. La gomme non plus (invisible).
+      if (s.deleted || s.erase || selected.has(s) || s.layerId !== stack.activeId) return
+      vus++
+      if (memeNoeud) {
+        insererLigne(snapBleuX, s.wx0, refX)
+        insererLigne(snapBleuX, (s.wx0 + s.wx1) / 2, refX)
+        insererLigne(snapBleuX, s.wx1, refX)
+        insererLigne(snapBleuY, s.wy0, refY)
+        insererLigne(snapBleuY, (s.wy0 + s.wy1) / 2, refY)
+        insererLigne(snapBleuY, s.wy1, refY)
+        return
+      }
+      const x0 = selX + (s.wx0 - ndX) * k
+      const x1 = selX + (s.wx1 - ndX) * k
+      const y0 = selY + (s.wy0 - ndY) * k
+      const y1 = selY + (s.wy1 - ndY) * k
+      insererLigne(snapBleuX, x0, refX)
+      insererLigne(snapBleuX, (x0 + x1) / 2, refX)
+      insererLigne(snapBleuX, x1, refX)
+      insererLigne(snapBleuY, y0, refY)
+      insererLigne(snapBleuY, (y0 + y1) / 2, refY)
+      insererLigne(snapBleuY, y1, refY)
+    })
+  }
   snapScanItems = vus
   snapScanMs = performance.now() - t0
 }
@@ -14590,11 +14694,15 @@ function corrigerSnapBoite(dx: number, dy: number, alt: boolean): void {
   moveFreeY += dy
   let cx = 0
   let cy = 0
-  if (alt) {
+  if (alt || !camera.poserVue(snapNd)) {
     snapGuideXv = NaN
     snapGuideYv = NaN
   } else {
-    const tol = SNAP_BOITE_PX / camera.zoom
+    // Le seuil dans les unités du NŒUD des lignes (A9), lu aussitôt après
+    // `poserVue` : `camera.zoom` est celui de la RACINE, 2³² fois trop grand par
+    // étage — le seuil tombait sous le milliardième de pixel et plus rien
+    // n'accrochait en profondeur. À la racine, c'est le même champ : au bit.
+    const tol = SNAP_BOITE_PX / camera.vueZoom
     const x0 = moveBaseX0 + moveFreeX
     const x1 = moveBaseX1 + moveFreeX
     cx = corrigerAxe(snapBleuX, snapJauneX, x0, (x0 + x1) / 2, x1, tol)
@@ -15071,7 +15179,17 @@ const LS_MAGNET = 'encre-magnetisme-v1'
 const LS_ACCROCHE = 'encre-accroche-traits-v1'
 
 /** SEUL écrivain du magnétisme de boîte. Écriture disque immédiate : une
- * bascule se tape, elle ne se glisse pas (même raison que `setSelMode`). */
+ * bascule se tape, elle ne se glisse pas (même raison que `setSelMode`).
+ *
+ * ⚠️ JAMAIS PENDANT UN GESTE, et le glissé en dépend : son seul appelant, le
+ * bouton de la barre, passe par la table verrouillée par `gestureActive()`
+ * (mesuré au banc `snap-profond`, décor 4 : la bascule tentée pointe posée est
+ * refusée). C'est ce qui permet à `ouvrirSnapBoite` de ne s'ouvrir qu'au
+ * franchissement du seuil : un magnétisme ALLUMÉ en plein glissé ferait tourner
+ * `corrigerSnapBoite` sans base ni candidats (`snapDX = libre − appliqué`, la
+ * boîte reculerait de tout le chemin fait), ÉTEINT il laisserait le dernier
+ * guide allumé jusqu'au relâché. Un nouvel écrivain doit tenir ce verrou, ou
+ * ouvrir et fermer la boîte lui-même (garde d'A9). */
 function setMagnetisme(on: boolean): void {
   if (on === magnetisme) return
   magnetisme = on
@@ -16950,18 +17068,24 @@ function drawSelectionBox(): void {
   // par un point et une DIRECTION, sur une longueur qui traverse la fenêtre
   // dans tous les cas (sa diagonale). À angle 0, `dir` vaut (0, 1) et (1, 0) et
   // le segment retombe sur le bord-à-bord d'avant, au pixel.
+  //
+  // Les deux valeurs sont dans les unités du NŒUD de la sélection (`snapNd`,
+  // A9) : elles se projettent depuis CE nœud, jamais depuis la racine. Le point
+  // de la ligne est le centre de la vue dans ces unités (`vueX/vueY`, lu dans
+  // les arguments, juste après `poserVue`) — `camera.x/y` à la racine, où
+  // `noeudVersEcran` rend `worldToScreenX/Y` au bit (même expression).
   const DIAG = Math.hypot(camera.viewW, camera.viewH)
-  if (!Number.isNaN(snapGuideXv)) {
-    const x = camera.worldToScreenX(snapGuideXv, camera.y)
-    const y = camera.worldToScreenY(snapGuideXv, camera.y)
+  if (!Number.isNaN(snapGuideXv) && camera.poserVue(snapNd) && camera.noeudVersEcran(snapGuideXv, camera.vueY, snapNd)) {
+    const x = camera.ecrX
+    const y = camera.ecrY
     selGfx
       .moveTo(x + camera.sinA * DIAG, y - camera.cosA * DIAG)
       .lineTo(x - camera.sinA * DIAG, y + camera.cosA * DIAG)
       .stroke({ color: snapGuideXj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
   }
-  if (!Number.isNaN(snapGuideYv)) {
-    const x = camera.worldToScreenX(camera.x, snapGuideYv)
-    const y = camera.worldToScreenY(camera.x, snapGuideYv)
+  if (!Number.isNaN(snapGuideYv) && camera.poserVue(snapNd) && camera.noeudVersEcran(camera.vueX, snapGuideYv, snapNd)) {
+    const x = camera.ecrX
+    const y = camera.ecrY
     selGfx
       .moveTo(x - camera.cosA * DIAG, y - camera.sinA * DIAG)
       .lineTo(x + camera.cosA * DIAG, y + camera.sinA * DIAG)
@@ -19107,7 +19231,7 @@ function poserBandeSoeur(
  * (la triade que le plan a calculée). Même pas d'historique que `rec`.
  *
  * Un nœud où la bande ne tiendrait pas sa place à un demi-pixel près
- * (`PRECISION_SOEUR_PX`) n'en reçoit pas : il est COMPTÉ, pour le bilan.
+ * (`PRECISION_NOEUD_PX`) n'en reçoit pas : il est COMPTÉ, pour le bilan.
  */
 function bandesNoeuds(
   rec: StrokeRec,
@@ -19117,7 +19241,7 @@ function bandesNoeuds(
   const bandes: StrokeRec[] = []
   let imprecis = 0
   for (const a of ancetres) {
-    if (Math.max(Math.abs(a.ox), Math.abs(a.oy)) * 2 ** -52 * a.dz >= PRECISION_SOEUR_PX) {
+    if (Math.max(Math.abs(a.ox), Math.abs(a.oy)) * 2 ** -52 * a.dz >= PRECISION_NOEUD_PX) {
       imprecis++
       continue
     }
@@ -19418,7 +19542,7 @@ function endStroke(): void {
       gommeBilan.soeursNoeuds = b.bandes.length
       gommeBilan.noeudsImprecis = b.imprecis
       if (b.imprecis > 0) {
-        console.warn(`[encre] gomme : ${b.imprecis} nœud(s) ancêtre(s) sans bande sœur (précision < ${PRECISION_SOEUR_PX} px non tenue) — leur encre sous la gomme peut revenir`)
+        console.warn(`[encre] gomme : ${b.imprecis} nœud(s) ancêtre(s) sans bande sœur (précision < ${PRECISION_NOEUD_PX} px non tenue) — leur encre sous la gomme peut revenir`)
       }
     }
     /**
@@ -27516,6 +27640,14 @@ app.ticker.add(
     scanItems: snapScanItems,
     scanMs: +snapScanMs.toFixed(3),
     lignesBleues: [snapBleuX.length, snapBleuY.length],
+    /** A9 — le nœud dont parlent les lignes, et les lignes ELLES-MÊMES (unités
+     * de ce nœud) : « ce sont les bonnes » se vérifie ligne à ligne, pas
+     * seulement au compte. Des COPIES : la fenêtre reste en lecture seule. */
+    noeud: snapNd,
+    bleuesX: snapBleuX.slice(),
+    bleuesY: snapBleuY.slice(),
+    jaunesX: snapJauneX.slice(),
+    jaunesY: snapJauneY.slice(),
     guideX: Number.isNaN(snapGuideXv) ? null : { v: snapGuideXv, jaune: snapGuideXj },
     guideY: Number.isNaN(snapGuideYv) ? null : { v: snapGuideYv, jaune: snapGuideYj },
     cranRotationDeg: xRotCran === null ? null : +((xRotCran * 180) / Math.PI).toFixed(3),
