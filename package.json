@@ -84,6 +84,7 @@
     "banc:selection-sortie": "node bancs/banc-selection-sortie.mjs",
     "banc:habillage": "node bancs/banc-habillage.mjs",
     "banc:mcp": "node bancs/banc-mcp.mjs",
+    "banc:spike-couverture": "node bancs/banc-spike-couverture.mjs",
     "mcp": "node serveur/mcp.js",
     "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },
