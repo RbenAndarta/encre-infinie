@@ -92,11 +92,17 @@ async function compositionSurCurseur(page) {
     await page.click('#btn-texte')
     await page.waitForTimeout(150)
   }
-  await page.evaluate(() => {
+  // Le bloc se pose À DROITE du panneau Texte, jamais dessous. Il était à 560 px
+  // en dur : depuis P6 le panneau s'ancre sous le bloc Encre de la barre
+  // (310 → 612 px), et le centre de la boîte tombait sur son curseur Taille —
+  // le clic « dans la boîte » du cas 1d cliquait le panneau (mesuré :
+  // `elementFromPoint` = `tx-taille`). Dérivé du panneau RENDU, pas d'un chiffre.
+  const x = await page.evaluate(() => Math.round(document.getElementById('texte').getBoundingClientRect().right) + 120)
+  await page.evaluate((px) => {
     const E = window.__encre
-    E.texteOps.ouvrir(E.camera.screenToWorld(560, 420)[0], E.camera.screenToWorld(560, 420)[1])
+    E.texteOps.ouvrir(E.camera.screenToWorld(px, 420)[0], E.camera.screenToWorld(px, 420)[1])
     E.texteOps.taper('AB')
-  })
+  }, x)
   await frame(page, 2)
   await page.focus('#tx-taille')
   return page.evaluate(() => ({

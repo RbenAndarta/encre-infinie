@@ -152,7 +152,7 @@ export const PARCOURS = {
     mode: 'MAIN',
     raison: 'Lever UN doigt sur trois en plein mouvement (saut de centroïde réel) et jugement de visibilité du toast : injouable/injugeable en headless.',
     consigne: 'Ouvre ?seed=1, 3 traits. (1) Frotte à trois doigts et LÈVE un doigt en plein mouvement en continuant à bouger les deux autres : le canevas doit suivre les doigts sans saut (avant : 204 px de saut). '
-      + '(2) Frotte franchement : toast « Calque vidé — ⌘Z pour annuler » (2,4 s). (3) Re-frotte sur le calque vide : toast « Calque déjà vide ». '
+      + '(2) Frotte franchement : toast « Calque vidé — ⌘Z pour annuler » (≈ 3,3 s : 2 s + 45 ms par caractère). (3) Re-frotte sur le calque vide : toast « Calque déjà vide ». '
       + 'Bon = pas de saut, les deux messages lus. Dis si une action aussi destructrice mérite plus visible qu\'un toast (ex. flash du calque). '
       + 'Déjà vérifié en headless : les deux toasts sont exactement ces textes-là ; le saut à la transition n\'a pas été rejoué (le centroïde synthétique ne saute pas comme une main).',
   },

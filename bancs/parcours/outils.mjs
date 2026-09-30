@@ -88,6 +88,29 @@ const toast = (page) =>
     return { visible: el !== null && el.classList.contains('visible'), texte: el === null ? '' : (el.textContent ?? '') }
   })
 
+/**
+ * ATTEND L'EXTINCTION RÉELLE du toast (classe `visible` retirée), 7 s au plus,
+ * puis le fondu (0,18 s). Depuis P6 sa durée suit sa longueur (2 s + 45 ms par
+ * caractère, plafonnée à 6 s, `dureeToast`) : un sommeil fixe calé sur les
+ * 2,4 s d'avant laissait traîner les messages longs (« Tout sélectionner — … »
+ * vit 4,2 s) et faisait lire à un cas le toast du précédent. Rend vrai s'il
+ * s'est éteint. Les quatre appelants ne lisent PAS ce booléen : la durée d'un
+ * toast est plafonnée à 6 s, donc il ne peut rendre faux que si un toast est
+ * réémis en boucle — et chacun relit le toast juste après (D61 et D62 en font
+ * une assertion explicite, D42 et D71 lisent celui du geste suivant).
+ */
+async function toastEteint(page, maxMs = 7000) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < maxMs) {
+    if (!(await toast(page)).visible) {
+      await sleep(page, 250)
+      return true
+    }
+    await sleep(page, 100)
+  }
+  return false
+}
+
 /** Un trait posé par le VRAI pipeline (outil par la bibliothèque, taille et
  * opacité par les curseurs, pointeur de confiance). Rend le trait né. */
 async function poser(page, cdp, { outil = 'pinceau', taille = 32, opacite = 1, pts }) {
@@ -1334,7 +1357,7 @@ export const PARCOURS = {
       await verrouiller(page, cdp, 350, 950, Y)
       const mode = await modeGomme(page, 'pixel')
       j.cas('prémisse · trait verrouillé, gomme PIXEL', 'locked true, eraserMode « pixel »', `locked ${(await vivants(page)).find((s) => s.id === trait.id)?.locked} · mode ${mode}`, mode === 'pixel')
-      await sleep(page, 2600) // le toast du verrouillage s'éteint : le suivant sera celui de la gomme
+      await toastEteint(page) // le toast du verrouillage s'éteint (sa vraie durée, P6) : le suivant sera celui de la gomme
       const avantPx = await pixels(page, [340, 280, 960, 320], trait.color)
       const v1 = await vivants(page)
       await gommer(page, cdp, 500, 800, Y)
@@ -1441,7 +1464,7 @@ export const PARCOURS = {
       const capMur = await capture('mur-x1e11')
       // Descente d'un facteur > 2 (4 crans = 1,25⁴ ≈ 2,4), le toast s'éteint.
       const z2 = await molette(page, cdp, cx, cy, 4, 1)
-      await sleep(page, 2600)
+      await toastEteint(page) // l'extinction RÉELLE (durée selon la longueur depuis P6), pas 2,6 s supposées
       const t2 = await toast(page)
       const c2 = await cam(page)
       j.cas('redescendu d’un facteur > 2 : plus de butée, le toast s’est éteint', 'butée fausse, toast masqué', `zoom ${z2.toExponential(2)} (÷${(c1.tzoom / c2.tzoom).toFixed(2)}) · butée ${c2.butee} · toast ${JSON.stringify(t2)}`, c2.butee === false && c1.tzoom / c2.tzoom > 2 && t2.visible === false)
@@ -1477,7 +1500,7 @@ export const PARCOURS = {
       j.cas('prémisse · document vidé (⌘A, ⌫)', '0 trait vivant', `${vide.length} vivant(s)`, vide.length === 0)
       await poser(page, cdp, { outil: 'stylo', taille: 2, opacite: 1, pts: [[640, 400, 0.3], [640, 400, 0.3]] })
       const avant = await cam(page)
-      await sleep(page, 2600) // qu'aucun toast antérieur ne traîne
+      await toastEteint(page) // qu'aucun toast antérieur ne traîne — extinction RÉELLE (P6 : « Tout sélectionner — … » vit 4,2 s)
       const t0 = await toast(page)
       // Les curseurs de la sidebar gardent le FOCUS après un réglage, et les
       // raccourcis sont neutralisés dans un champ : on rend le focus au document
@@ -1512,7 +1535,7 @@ export const PARCOURS = {
       const st1 = await etat(page)
       j.cas('prémisse · chemin polygonal OUVERT à 3 sommets, un trait à annuler', 'mode polygonal, 3 sommets, canUndo', `mode ${mode} · chemin ${st1.chemin} · canUndo ${await page.evaluate(() => window.__encre.history.canUndo())}`, mode === 'polygonal' && st1.chemin === 3)
       const cap1 = await capture('chemin-ouvert')
-      await sleep(page, 2600) // le toast « Chemin ouvert » du 1er sommet s'éteint
+      await toastEteint(page) // le toast « Chemin ouvert » du 1er sommet s'éteint (extinction réelle, P6)
       await page.keyboard.press('Meta+z')
       await frame(page, 4)
       const st2 = await etat(page)

@@ -36,15 +36,21 @@ export interface StrokeGeom {
  */
 
 export type HistoryOp =
-  | { type: 'add'; id: number }
+  /** `nom` (P6) : ce que la notification d'historique dit de ce trait quand ce
+   * n'est pas un tracé de la main — posé par les deux seuls sites qui le
+   * savent (le bloc de texte, le remplissage). Absent = « Trait » ou « Gomme ».
+   * Il ne sert qu'à NOMMER : `apply` ne le lit pas. */
+  | { type: 'add'; id: number; nom?: 'Texte' | 'Remplissage' }
   | { type: 'erase'; ids: number[] }
   | { type: 'move'; ids: number[]; dx: number; dy: number }
   /** Transformation de sélection (3E) : échelle/rotation/flip. Undo/redo par
    * re-swap des géométries avant/après (bit-exact, cf. StrokeGeom). */
   | { type: 'transform'; ids: number[]; before: StrokeGeom[]; after: StrokeGeom[] }
   /** Découpe : 1 original → N morceaux. Aucun trait n'est détruit (seul
-   * `deleted` bascule), donc annuler/rétablir est bit-exact. */
-  | { type: 'split'; groups: { origId: number; pieceIds: number[] }[] }
+   * `deleted` bascule), donc annuler/rétablir est bit-exact. `nom` (P6) : la
+   * découpe que la GOMME fait en mordant se nomme « Effacement » dans la
+   * notification d'historique — comme ses traits avalés —, pas « Découpe ». */
+  | { type: 'split'; groups: { origId: number; pieceIds: number[] }[]; nom?: 'Effacement' }
   /** Recollage (vague 6, T11) : N morceaux → 1 trait. Le miroir exact de
    * `split`, et bit-exact pour la même raison — rien n'est détruit, seul
    * `deleted` bascule, donc l'undo re-swappe au lieu de rejouer une opération
@@ -460,7 +466,12 @@ export class History {
     this.push(op)
   }
 
-  undo(): void {
+  /**
+   * Rend le pas ANNULÉ, ou `null` si la pile était vide — c'est ce que la
+   * notification d'historique nomme (P6, `libellePas`). Le retour est neuf, le
+   * comportement ne l'est pas : les appelants qui l'ignorent ne voient rien.
+   */
+  undo(): HistoryOp | null {
     /**
      * ⌘Z PENDANT UN LOT LE FERME D'ABORD, et c'est exactement l'UX voulue :
      * « ⌘Z retire toute la maison d'un coup ». Le refuser laisserait
@@ -469,23 +480,26 @@ export class History {
      */
     if (this.lot !== null) this.fermerLot()
     const op = this.done.pop()
-    if (!op) return
+    if (!op) return null
     this.apply(op, true)
     this.undone.push(op)
     this.onChange?.()
+    return op
   }
 
-  redo(): void {
+  /** Rend le pas RÉTABLI, ou `null` si rien n'était à rétablir (cf. `undo`). */
+  redo(): HistoryOp | null {
     // Même règle que `undo` : un lot ouvert se ferme AVANT qu'on touche aux
     // piles. Il ne peut de toute façon rien y avoir à rétablir (chaque `push`
     // du lot a vidé `undone`), mais laisser un lot ouvert traverser un
     // rétablissement le ferait avaler des ops d'un pas qu'on vient de reprendre.
     if (this.lot !== null) this.fermerLot()
     const op = this.undone.pop()
-    if (!op) return
+    if (!op) return null
     this.apply(op, false)
     this.done.push(op)
     this.onChange?.()
+    return op
   }
 
   private apply(op: HistoryOp, inverse: boolean): void {
@@ -654,6 +668,97 @@ export class History {
           for (const o of op.ops) this.apply(o, false)
         }
         break
+    }
+  }
+}
+
+/**
+ * LE NOM D'UN PAS D'ANNULATION (P6, étude UI 3 § 6) — ce que la pilule
+ * « Annuler : … » / « Rétablir : … » affiche. Procreate confirme chaque tap à
+ * deux doigts par une notification ; sans elle, un ⌘Z qui retire un trait
+ * hors de la vue ne se distingue pas d'un ⌘Z qui n'a rien fait.
+ *
+ * Ici et non dans main.ts parce que la table SUIT le type : une op ajoutée à
+ * `HistoryOp` sans libellé est une erreur de compilation (le `switch` est
+ * exhaustif et chaque branche rend), jamais une pilule muette découverte en
+ * peignant (leçon n°79 : une liste tenue à la main est un oubli en attente).
+ *
+ * `nomTrait` est la seule chose que l'historique ne sait pas : il ne porte que
+ * des ids. L'appelant dit si l'id désigne une GOMME pixel ou de l'encre.
+ *
+ * Un `batch` prend le nom de son op PRINCIPALE, et elle n'est pas toujours au
+ * même bout (correctif de la garde P6) :
+ *  - le plus souvent c'est la PREMIÈRE — un trait et ses répliques de
+ *    symétrie, une copie vers un calque et son groupe, un déplacement de calque
+ *    et son changement de groupe, un bloc de texte et ses glyphes ;
+ *  - MAIS une découpe en tête est un PRÉALABLE : la sélection partielle pousse
+ *    la découpe à l'instant où elle mute le document, puis `mergeTop` y soude
+ *    l'op du geste (`batch[split, op]`) — Suppr, déplacement, transformation,
+ *    salve de flèches, copier/couper vers un calque. Ce que la main a fait est
+ *    la DERNIÈRE op ; « Annuler : Découpe » après un Suppr serait un mensonge.
+ *    Une découpe qui porte son `nom` n'est pas un préalable : c'est celle de la
+ *    GOMME qui mord (« Effacement », seule ou avec ses avalés). Les ciseaux et
+ *    le cutter, qui poussent la découpe SEULE, disent « Découpe ».
+ * Appelée au pas, jamais par frame.
+ */
+export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): string {
+  switch (op.type) {
+    case 'add':
+      return op.nom ?? nomTrait(op.id)
+    case 'erase':
+      return op.ids.length > 1 ? `Effacement de ${op.ids.length} traits` : 'Effacement'
+    case 'move':
+      return 'Déplacement'
+    case 'transform':
+      return 'Transformation'
+    case 'split':
+      return op.nom ?? 'Découpe'
+    case 'join':
+      return 'Recollage'
+    case 'arrange':
+      return 'Ordre des traits'
+    case 'group':
+      return 'Groupe de traits'
+    case 'recolor':
+      return 'Couleur'
+    case 'lock':
+      return op.to ? 'Verrouillage' : 'Déverrouillage'
+    case 'layer-add':
+      return 'Nouveau calque'
+    case 'layer-delete':
+      return 'Suppression du calque'
+    case 'layer-move':
+    case 'layer-reorder':
+      return 'Ordre des calques'
+    case 'layer-opacity':
+      return 'Opacité du calque'
+    case 'layer-blend':
+      return 'Mode de fusion'
+    case 'layer-duplicate':
+      return 'Duplication du calque'
+    case 'layer-merge':
+      return 'Fusion des calques'
+    case 'layer-visible':
+      return 'Visibilité du calque'
+    case 'layer-clip':
+      return 'Masque d’écrêtage'
+    case 'layer-paste':
+      return op.cutIds.length > 0 ? 'Couper vers un calque' : 'Copier vers un calque'
+    case 'group-create':
+    case 'layer-group':
+      return 'Groupe de calques'
+    case 'group-dissolve':
+      return 'Groupe dissous'
+    case 'layer-fx':
+      return 'Effet du calque'
+    case 'layer-fx-masque':
+      return 'Masque d’effets'
+    case 'batch': {
+      const n = op.ops.length
+      if (n === 0) return 'Action'
+      const tete = op.ops[0]!
+      const prealable = n > 1 && tete.type === 'split' && tete.nom === undefined
+      return libellePas(prealable ? op.ops[n - 1]! : tete, nomTrait)
     }
   }
 }

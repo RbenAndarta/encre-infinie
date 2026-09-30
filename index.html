@@ -422,8 +422,17 @@
          miroir parce que leur bouton le suit : un panneau qui s'ouvrirait à
          l'autre bout de l'écran du bouton qu'on vient de taper se cherche —
          c'est la règle déjà écrite sur `#actions` et sur `#sel-reglages`. */
+      /* P6 : la barre gauche porte deux blocs (Procreate, puis Encre) que le
+         miroir range contre le bord DROIT, bloc Encre au bord. Les panneaux du
+         bloc Encre y prennent donc les 10 px du bord ; ceux de Procreate
+         (Actions, Ajustements) s'ancrent sous le leur, 298 px plus loin — le
+         reflet exact des 310 px de la main droite (576 + 2 − 280). */
       html[data-main='gauche'] #actions,
-      html[data-main='gauche'] #ajust,
+      html[data-main='gauche'] #ajust {
+        left: auto;
+        right: 298px;
+      }
+      html[data-main='gauche'] #reperes,
       html[data-main='gauche'] #guides,
       html[data-main='gauche'] #texte {
         left: auto;
@@ -689,8 +698,8 @@
       /* CONSOLIDATION : le `<span class="sep">` était dans le DOM depuis
          toujours, à `display: none` — un élément mort. Il reprend son office
          maintenant que les deux zones ont le même pas : c'est LUI qui porte le
-         groupement (à gauche : ce qui pose dans le monde / ce qui agit sur
-         l'encre ; à droite : les outils de trait / les panneaux). `--separateur`
+         groupement (à gauche : les cinq adresses de Procreate / le bloc propre
+         à Encre, depuis P6 ; à droite : les outils de trait / les panneaux). `--separateur`
          et non `--bord` : c'est un voile NOIR, donc une rainure et non une
          arête — la lecture que la T9 a fixée pour tout filet interne. */
       #topbar .sep {
@@ -1888,6 +1897,11 @@
       #calques .entete .sel-chip + .solo-chip {
         margin-left: 0;
       }
+      /* LE TOAST EN PILULE (P6, étude UI 3 § 6 et tableau n°10) — la forme des
+         notifications de Procreate : 32 px au moins, rayon de pastille, 13 px,
+         centré, borné à 520 px (au-delà il passe à la ligne au lieu de barrer
+         l'écran). Nos messages disent quoi ET comment défaire, ils sont longs :
+         la durée suit la longueur (`dureeToast`, src/main.ts), plus la forme. */
       #toast {
         position: fixed;
         top: 52px;
@@ -1896,9 +1910,14 @@
         background: var(--charbon);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: var(--rayon-petit);
-        padding: 8px 14px;
-        font: 0.75rem -apple-system, sans-serif;
+        border-radius: var(--rayon-pastille);
+        box-sizing: border-box;
+        min-height: 32px;
+        max-width: min(92vw, 520px);
+        width: max-content;
+        padding: 7px 16px;
+        font: 0.8125rem/1.35 -apple-system, sans-serif;
+        text-align: center;
         z-index: 50;
         opacity: 0;
         pointer-events: none;
@@ -2012,6 +2031,36 @@
         pointer-events: none; /* il annonce, il ne se clique pas */
       }
       #qs-indic[hidden] {
+        display: none !important;
+      }
+      /* LE HUD DE VUE (P6) — zoom et angle pendant le geste de vue. Le couloir
+         HAUT de `#qs-indic`, pour sa raison même : il parle d'un geste EN COURS
+         et ne doit pas recouvrir le message de la dernière action (`#toast`,
+         52 px) — qui, pendant un zoom, est justement celui de la butée. Les deux
+         occupants du couloir ne se croisent pas : la cristallisation vit sous
+         la pointe, et la vue est gelée pendant un trait.
+         OPAQUE (`--charbon-plein`) et non `--panneau` : il se pose sur la barre
+         haute, au-dessus du « ••• », et un matériau translucide y laisserait
+         transparaître les trois points sous les chiffres. Chiffres TABULAIRES :
+         la pilule ne tremble pas en largeur pendant que le zoom défile. */
+      #vue-hud {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 40;
+        padding: 5px 14px;
+        border-radius: var(--rayon-pastille);
+        white-space: nowrap;
+        font: 600 0.75rem/1.4 -apple-system, sans-serif;
+        font-variant-numeric: tabular-nums;
+        background: var(--charbon-plein);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+        pointer-events: none; /* il annonce, il ne se clique pas — le « ••• » dessous reste joignable */
+      }
+      #vue-hud[hidden] {
         display: none !important;
       }
       /* BADGE DE PILOTAGE (API interne, sous-projet 1). Même matériau que
@@ -3544,8 +3593,12 @@
          guide, commun à tous les modes (handbook § « Contrôles communs »). Écrit
          UNE fois : un éditeur écrit deux fois est un éditeur qui diverge
          (leçon n°66 en préventif). Ancré sous son bouton, comme ses voisins. */
+      /* `left: 310px` et non 10 (P6) : Guides a quitté le bord gauche de la
+         barre pour le bloc propre à Encre (Repères x ≈ 320 → Cutter ≈ 576). Le
+         panneau s'ancre sous CE bloc, à 10 px de son premier bouton — le même
+         jeu que les panneaux de Procreate sous Galerie (10 px pour 12). */
       #guides {
-        left: 10px;
+        left: 310px;
         width: 280px;
       }
       .gd-modes {
@@ -3611,7 +3664,7 @@
          Toutes les couleurs d'état vivent ICI, sur `.actif` — jamais en style
          en ligne, qui neutraliserait silencieusement la feuille (leçon n°83). ————— */
       #texte {
-        left: 10px;
+        left: 310px; /* sous le bloc propre à Encre (P6), cf. `#guides` */
         width: 280px;
         max-height: 76vh;
         overflow: auto;
@@ -3720,6 +3773,10 @@
          `rowdrag.ts` — elles sont ici, jamais en ligne (leçon n°83 : un style en
          ligne neutralise silencieusement la feuille). ————— */
       #reperes {
+        /* Sous le bloc propre à Encre (P6), cf. `#guides`. Il n'avait aucune
+           cote horizontale : sa place statique (le bord gauche) tombait sous son
+           bouton tant que celui-ci suivait la Galerie. */
+        left: 310px;
         width: 280px;
         max-height: 70vh;
         overflow: auto;
@@ -4303,7 +4360,9 @@
        *     (A11) est de cette famille : il dit qu'une forme vient de REMPLACER
        *     le tracé de la main. Le masquer ici rendrait le geste destructif
        *     muet exactement là où l'utilisateur a le moins de repères, et le
-       *     mode plein écran est celui où l'on dessine. (Le bandeau de
+       *     mode plein écran est celui où l'on dessine. `#vue-hud` (P6) aussi :
+       *     il dit à quel zoom et sous quel angle le pincement vient de poser
+       *     la vue, et sans barre haute c'est le seul endroit où le lire. (Le bandeau de
        *     raccourcis que cette liste excluait n'existe plus : la T9 l'a
        *     retiré, et son information a une adresse — hub Actions, onglet
        *     Aide.) `#sel-pastille` (U11) est la barre de sélection REPLIÉE :
@@ -4318,7 +4377,7 @@
        * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
        * doublement : il doit battre les `display` des panneaux ouverts.
        */
-      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #sel-pastille, #pastille-rot, #xform-angle, #qs-indic, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #sel-pastille, #pastille-rot, #xform-angle, #qs-indic, #vue-hud, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
         display: none !important;
       }
       /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
@@ -4418,15 +4477,43 @@
          y en a sept, et ils nomment tous un groupe, pas un contrôle.
          ═══════════════════════════════════════════════════════════════════════ -->
     <div id="topbar">
+      <!-- LA BARRE HAUTE DANS L'ORDRE DE PROCREATE (P6, étude UI 3 § 1). À
+           gauche, les cinq adresses de Procreate DANS SON ORDRE — Galerie ·
+           Actions · Ajustements · Sélection · Transformation — pour que la
+           mémoire de la main passe d'une app à l'autre ; puis le filet, puis le
+           bloc PROPRE À ENCRE (Repères · Guides · Texte · Ciseaux · Cutter),
+           qui pose dans le monde ou découpe l'encre et n'a pas d'adresse chez
+           Procreate. Aucun `id` n'a bougé (bancs, pilote, raccourcis) : seul
+           l'ordre du DOM a changé, et le nombre de boutons est le même — la
+           barre garde sa largeur au pixel. -->
       <div class="zone gauche">
         <!-- GALERIE (vague 7, T4) : l'adresse Procreate du multi-document. Le
              bouton est allumé par src/galerie.ts une fois l'index ouvert — s'il
              reste éteint, son `title` DIT pourquoi (mode banc, persistance
              indisponible) plutôt que d'être un bouton mort. -->
         <button id="btn-galerie" title="Galerie — indisponible" disabled>Galerie</button>
-        <!-- REPÈRES (vague 7, T5) : la navigation d'un canvas infini. À côté de
-             la Galerie parce que les deux répondent à « où suis-je ? » — l'une
-             entre les documents, l'autre dans le document. -->
+        <!-- ACTIONS ▸ PARTAGER (vague 7, T1). L'adresse Procreate de l'export,
+             et elle était libre : ce bouton était désactivé depuis le début. -->
+        <button id="btn-actions" title="Actions — partager, préférences, information, aide">
+          <svg viewBox="0 0 20 20"><path d="M15.8 4.2a4 4 0 0 1-5 5.2L5.6 14.6a1.5 1.5 0 0 1-2.2-2.2l5.2-5.2a4 4 0 0 1 5.2-5l-2.5 2.5 1.7 1.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        </button>
+        <!-- AJUSTEMENTS (vague 9, T1) : la porte était verrouillée depuis le
+             premier jour. Le bouton reste ALLUMÉ tant qu'un ajustement est en
+             cours — un mode sans indicateur est ce que la règle UX interdit. -->
+        <button id="btn-ajust" title="Ajustements — couleur, flous et effets du calque actif">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 16 12 8"/><path d="M14 3v3M12.5 4.5h3"/><path d="M16.5 8.5v2M15.5 9.5h2"/></svg>
+        </button>
+        <button id="btn-selection" title="Sélection — lasso, polygonal, rectangle, ellipse, automatic (S)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.8 4.5c-1-1.2-3.4-1.4-4.9-.4C7.2 5.2 7 7 8.5 8c1.7 1.2 4 1 5 2.6 1 1.7-.3 3.6-2.3 4.1-1.7.4-3.7-.2-4.6-1.4" stroke-dasharray="2.6 2.1"/></svg>
+        </button>
+        <button id="btn-transform" title="Transformation — déplacer, tourner, mettre à l'échelle la sélection (V)">
+          <svg viewBox="0 0 20 20"><path d="M6 3.5v11l2.9-2.6 1.8 4.1 1.9-.8-1.8-4.1 3.9-.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        </button>
+        <span class="sep"></span>
+        <!-- REPÈRES (vague 7, T5) : la navigation d'un canvas infini. EN TÊTE du
+             bloc propre à Encre (P6) : la Galerie répond à « où suis-je ? »
+             entre les documents, les repères dans le document — Procreate n'a
+             pas d'infini à parcourir, donc pas d'adresse à leur prêter. -->
         <button id="btn-reperes" title="Repères — enregistrer et retrouver des vues (dossiers, liens)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 3.2h8v13.6l-4-3.2-4 3.2z"/></svg>
         </button>
@@ -4445,29 +4532,14 @@
         <button id="btn-texte" title="Texte — ouvre le panneau, puis clique sur le canevas pour poser le bloc là (Terminé ou Échap pour le poser ; un second appui referme)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 5V3.4h12V5"/><path d="M10 3.4v13.2"/><path d="M7.4 16.6h5.2"/></svg>
         </button>
-        <span class="sep"></span>
-        <!-- ACTIONS ▸ PARTAGER (vague 7, T1). L'adresse Procreate de l'export,
-             et elle était libre : ce bouton était désactivé depuis le début. -->
-        <button id="btn-actions" title="Actions — partager, préférences, information, aide">
-          <svg viewBox="0 0 20 20"><path d="M15.8 4.2a4 4 0 0 1-5 5.2L5.6 14.6a1.5 1.5 0 0 1-2.2-2.2l5.2-5.2a4 4 0 0 1 5.2-5l-2.5 2.5 1.7 1.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-        </button>
-        <!-- AJUSTEMENTS (vague 9, T1) : la porte était verrouillée depuis le
-             premier jour. Le bouton reste ALLUMÉ tant qu'un ajustement est en
-             cours — un mode sans indicateur est ce que la règle UX interdit. -->
-        <button id="btn-ajust" title="Ajustements — couleur, flous et effets du calque actif">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 16 12 8"/><path d="M14 3v3M12.5 4.5h3"/><path d="M16.5 8.5v2M15.5 9.5h2"/></svg>
-        </button>
-        <button id="btn-selection" title="Sélection — lasso, polygonal, rectangle, ellipse, automatic (S)">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.8 4.5c-1-1.2-3.4-1.4-4.9-.4C7.2 5.2 7 7 8.5 8c1.7 1.2 4 1 5 2.6 1 1.7-.3 3.6-2.3 4.1-1.7.4-3.7-.2-4.6-1.4" stroke-dasharray="2.6 2.1"/></svg>
-        </button>
-        <button id="btn-transform" title="Transformation — déplacer, tourner, mettre à l'échelle la sélection (V)">
-          <svg viewBox="0 0 20 20"><path d="M6 3.5v11l2.9-2.6 1.8 4.1 1.9-.8-1.8-4.1 3.9-.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-        </button>
-        <!-- CISEAUX (vague 6, T10) : un clic sur un trait le coupe en deux. Ici,
-             à côté du lasso, parce que c'est un outil de SÉLECTION au sens du
-             posé (la boîte de transform répond sous lui, la sélection lui
-             survit) — et parce que ce qu'il produit se manipule aussitôt. Pas
-             de lettre : cf. `KEYS` dans tools.ts. -->
+        <!-- CISEAUX (vague 6, T10) : un clic sur un trait le coupe en deux. C'est
+             un outil de SÉLECTION au sens du posé (la boîte de transform répond
+             sous lui, la sélection lui survit), mais il n'a pas d'équivalent
+             chez Procreate : il quitte le bloc Procreate pour la FIN du bloc
+             propre à Encre (P6), avec le cutter — l'étude le range un jour dans
+             la barre de l'outil Sélection (arbitrage Reda), et ce bout de barre
+             est le seul qui bougera alors. Pas de lettre : cf. `KEYS` dans
+             tools.ts. -->
         <button id="btn-ciseaux" title="Ciseaux — un clic sur un trait le coupe en deux à cet endroit">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.2 6 14 14.5M13.8 6 6 14.5"/><circle cx="5.2" cy="15.4" r="1.9"/><circle cx="14.8" cy="15.4" r="1.9"/></svg>
         </button>
@@ -4513,7 +4585,7 @@
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="m5.5 12.6 5.6-5.6a1.4 1.4 0 0 1 2 0l2.3 2.3a1.4 1.4 0 0 1 0 2l-4.2 4.2H8z"/><path d="M4.5 15.5h11" stroke-linecap="round"/></svg>
         </button>
         <!-- CONSOLIDATION : le filet qui remplace le double pas. À gauche il
-             sépare ce qui pose dans le monde de ce qui agit sur l'encre ; ici
+             sépare les adresses de Procreate du bloc propre à Encre (P6) ; ici
              il sépare les OUTILS DE TRAIT (brosse, doigt, gomme) des PANNEAUX
              (calques, couleur) — exactement le groupement que le `gap: 28px`
              portait, dit en 1 px au lieu de 14. -->
@@ -5473,6 +5545,18 @@
          ne doit pas couper la lecture en cours. Un indicateur d'état qu'un
          lecteur d'écran n'annonce pas n'est pas un indicateur. -->
     <div id="qs-indic" role="status" aria-live="polite" hidden></div>
+    <!-- LE HUD DE VUE (P6, étude UI 3 § 6) — le zoom et l'angle pendant un
+         pincement, un cran de molette ou une rotation, comme la pastille de
+         Procreate ; il s'efface une seconde après le dernier changement. Sur un
+         canvas qui descend à ×10¹², c'était la seule grandeur de la vue qu'on
+         ne pouvait lire nulle part hors de l'overlay de debug. Écrit par
+         `tickVueHud` (src/main.ts), dans le ticker, et seulement quand le texte
+         change.
+
+         `aria-hidden` et non `role="status"` : pendant un pincement le texte
+         change à chaque frame, et un lecteur d'écran qui l'annoncerait réciterait
+         soixante zooms par seconde. -->
+    <div id="vue-hud" aria-hidden="true" hidden></div>
     <!-- ENREGISTREMENT SUSPENDU (vague 11, ID-02) — le seul état GLOBAL du
          projet qui pouvait vivre sans indicateur. Quand IndexedDB refuse au
          démarrage ou qu'une bascule de document échoue des DEUX côtés, le code

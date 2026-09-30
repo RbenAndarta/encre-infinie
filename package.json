@@ -91,6 +91,7 @@
     "banc:habillage": "node bancs/banc-habillage.mjs",
     "banc:ui-p0": "node bancs/banc-ui-p0.mjs",
     "banc:ui-p0b": "node bancs/banc-ui-p0b.mjs",
+    "banc:ui-barre": "node bancs/banc-ui-barre.mjs",
     "banc:mcp": "node bancs/banc-mcp.mjs",
     "banc:spike-couverture": "node bancs/banc-spike-couverture.mjs",
     "banc:couverture": "node bancs/banc-couverture.mjs",

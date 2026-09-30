@@ -476,7 +476,7 @@ import {
   toggleQuick,
   type QuickAction,
 } from './quickmenu'
-import { History, type HistoryHooks, type HistoryOp, type StrokeGeom } from './history'
+import { History, libellePas, type HistoryHooks, type HistoryOp, type StrokeGeom } from './history'
 import {
   CLES_META_API, Persistence, detientVerrouEcriture, prendreVerrouEcriture, OuvertureBloquee,
   infoSecours, oublierSecours,
@@ -3109,6 +3109,146 @@ const NOM_FORME: Readonly<Record<string, string>> = {
 const qsIndicEl = document.getElementById('qs-indic') as HTMLDivElement | null
 
 /**
+ * LE HUD DE VUE (P6, étude UI 3 § 6 et tableau n°9) — pendant un pincement, un
+ * cran de molette ou une rotation, une pilule en haut au centre dit le zoom
+ * (« 38 % », « ×250 », « ×3,2·10⁹ ») et l'angle (« · 20° »), et s'efface une
+ * seconde après le dernier changement, comme celle de Procreate. Sur un canvas
+ * qui descend à ×10¹², c'était la seule grandeur de la vue qu'on ne pouvait
+ * lire nulle part hors de l'overlay de debug.
+ *
+ * DANS LE TICKER, JAMAIS DANS UN HANDLER : il lit la pose que la frame va
+ * RENDRE — lissage de la molette et glisse compris —, une fois par frame. Hors
+ * geste de vue : quelques comparaisons de nombres par frame, zéro allocation,
+ * zéro accès au DOM. Rien par `pointermove`, et rien pendant un trait : la vue
+ * y est gelée (`camera.update` ne tourne pas).
+ *
+ * ⚠️ L'ÉCRITURE DU TEXTE EST BRIDÉE (garde P6, mesuré) : un `textContent` par
+ * frame de pincement coûtait un recalcul de style ET un layout À CHAQUE frame
+ * du geste de vue (0,13 à 0,37 ms, 0,9 ms sous charge) là où la base n'en fait
+ * aucun. Le texte s'écrit donc au plus toutes les `VUE_HUD_ECRITURE_MS` — un
+ * chiffre qui défile à 12 Hz se lit aussi bien qu'à 60 — et la valeur FINALE
+ * s'écrit au plus 80 ms après l'arrêt (`vueHudSale`), toujours AVANT le
+ * masquage. La première écriture d'un geste part tout de suite (`vueHudEcrit`
+ * est vieux) : la pilule ne montre jamais un chiffre du geste d'avant.
+ *
+ * La grandeur lue est le log₂ du zoom TOTAL (`camera.profondeur()`, que le
+ * ticker lit déjà une fois par frame pour l'overlay) : une addition d'exposants
+ * qui ne déborde jamais, là où `camera.zoom` sature à l'étage 32 — et le zoom
+ * LOCAL d'un étage n'est pas le zoom du document (leçon n°50).
+ *
+ * Il ne dit que ce qui CHANGE, donc ce qui bouge la vue sans geste le montre
+ * aussi (`F`, un repère, ⇧R) : c'est la même question — « où en est ma vue ? ».
+ * La pose de démarrage ne s'affiche pas (première frame = amorce).
+ *
+ * Déclaré ICI, à côté de `qsIndicEl` et au-dessus de `tools.install` : les deux
+ * pilules partagent le couloir haut, et `montrerCristallisation` éteint
+ * celle-ci (`masquerVueHud`) — tout ce qu'elle touche existe avant elle (n°11).
+ */
+const vueHudEl = document.getElementById('vue-hud') as HTMLDivElement
+const VUE_HUD_MS = 1000
+/** Pas minimal entre deux écritures du texte, en ms réelles (≤ 12,5 Hz). */
+const VUE_HUD_ECRITURE_MS = 80
+/** La pose AFFICHÉE, QUANTIFIÉE au 1/1024 d'octave (0,07 %) : plus fin que tout
+ * arrondi d'affichage, assez gros pour que la queue exponentielle du lissage —
+ * qui ne converge au bit qu'après ~10 τ ≈ 0,9 s — cesse de « changer » bien
+ * avant ; sinon la pilule ne s'effacerait qu'une seconde après la fin de la
+ * queue, soit deux secondes après le dernier cran. L'angle, lui, ne s'écrit
+ * que par `setAngle` : il ne dérive jamais seul, sa comparaison est exacte. */
+let vueHudCle = 0
+let vueHudAngle = 0
+let vueHudAmorce = false
+let vueHudVu = false
+let vueHudJusqua = 0
+let vueHudTexte = ''
+/** Le dernier log₂ vu, et s'il attend encore d'être écrit (écriture bridée). */
+let vueHudLog2 = 0
+let vueHudSale = false
+let vueHudEcrit = -Infinity
+/** Chiffres en exposant — l'exposant est un ENTIER calculé, jamais un `10^N` en dur. */
+const EXPOSANTS = '⁰¹²³⁴⁵⁶⁷⁸⁹'
+const ENTIER_FR = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
+
+function exposant(n: number): string {
+  const s = String(Math.abs(n))
+  let out = n < 0 ? '⁻' : ''
+  for (let i = 0; i < s.length; i++) out += EXPOSANTS[s.charCodeAt(i) - 48]
+  return out
+}
+
+/** Le zoom comme on le lit : en % de 1 % à 10 000 %, en « ×250 » jusqu'à ×10⁴,
+ * en notation à exposant au-delà (et en deçà de 1 %). Tout part du log₂ : aucun
+ * `2 ** log2` n'est formé hors de la plage où il est petit. */
+function texteVueHud(log2: number): string {
+  const l10 = log2 * Math.LN2 * Math.LOG10E
+  let z: string
+  if (l10 >= -2 && l10 < 2) {
+    const p = 100 * 2 ** log2
+    z = p < 9.95 ? `${p.toFixed(1).replace('.', ',')} %` : `${ENTIER_FR.format(p)} %`
+  } else if (l10 >= 2 && l10 < 4) {
+    z = `×${ENTIER_FR.format(2 ** log2)}`
+  } else {
+    let n = Math.floor(l10)
+    let m = Math.round(10 ** (l10 - n) * 10) / 10
+    if (m >= 10) {
+      m = 1
+      n++
+    }
+    z = `×${m.toFixed(1).replace('.', ',')}·10${exposant(n)}`
+  }
+  // L'angle, s'il n'est pas nul AU BIT — la règle de `#pastille-rot` : un
+  // canevas penché de 0,3° affiche « 0° » plutôt que de se taire.
+  return camera.angle !== 0 ? `${z} · ${degresCanevas()}°` : z
+}
+
+/** Éteint la pilule, texte compris (la règle de `#pastille-rot` : un indicateur
+ * éteint qui garderait « 195 % » serait une valeur périmée que le prochain
+ * lecteur — une sonde, un banc — prendrait pour la vue courante). Gratuite
+ * quand elle est déjà éteinte : une lecture de booléen. */
+function masquerVueHud(): void {
+  if (!vueHudVu) return
+  vueHudVu = false
+  vueHudSale = false
+  vueHudTexte = ''
+  vueHudEl.textContent = ''
+  vueHudEl.hidden = true
+}
+
+function tickVueHud(log2: number, now: number): void {
+  if (!Number.isFinite(log2)) return
+  const cle = Math.round(log2 * 1024)
+  const angle = camera.angle
+  if (!vueHudAmorce) {
+    vueHudAmorce = true
+    vueHudCle = cle
+    vueHudAngle = angle
+    return
+  }
+  if (cle !== vueHudCle || angle !== vueHudAngle) {
+    vueHudCle = cle
+    vueHudAngle = angle
+    vueHudLog2 = log2
+    vueHudSale = true
+    vueHudJusqua = now + VUE_HUD_MS
+    if (!vueHudVu) {
+      vueHudVu = true
+      vueHudEl.hidden = false
+    }
+  } else if (vueHudVu && !vueHudSale && now >= vueHudJusqua) {
+    masquerVueHud()
+    return
+  }
+  if (vueHudSale && now - vueHudEcrit >= VUE_HUD_ECRITURE_MS) {
+    vueHudSale = false
+    vueHudEcrit = now
+    const t = texteVueHud(vueHudLog2)
+    if (t !== vueHudTexte) {
+      vueHudTexte = t
+      vueHudEl.textContent = t
+    }
+  }
+}
+
+/**
  * LA SUPPRESSION D'UNE ZONE NOMMÉE EST ARMÉE (A19, constat C1 de la revue de
  * branche) — l'id de la zone dont le `×` attend sa confirmation, `null` quand
  * aucune ne l'attend. Le motif EXACT de `src/reperes.ts` (`supprArme` /
@@ -3168,6 +3308,11 @@ function montrerCristallisation(r: ShapeResult): void {
   const cle = r.kind === 'poly' ? `poly:${r.forme}` : r.kind
   qsIndicEl.hidden = false
   qsIndicEl.textContent = `${NOM_FORME[cle] ?? 'Forme'} — Échap pour annuler le trait`
+  // UN OCCUPANT PAR VOIE : le HUD de vue (P6) vit dans ce couloir. Un trait
+  // posé moins d'une seconde après un zoom, tenu jusqu'à la forme, l'y
+  // trouverait encore — la forme qui mord prime (la vue est gelée pendant le
+  // trait, rien ne le rallumera avant la fin du geste).
+  masquerVueHud()
 }
 
 /** ET IL MEURT AVEC SON GESTE (leçon n°49) : les TROIS sorties de `shapeState`,
@@ -3587,6 +3732,7 @@ function syncPastilleRot(): void {
   pastilleRotEl.textContent = penche ? `${degresCanevas()}°  ⟲` : ''
 }
 pastilleRotEl.addEventListener('click', redresserCanevas)
+
 
 function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
@@ -6854,6 +7000,50 @@ function demanderModeLigne(): void {
 }
 
 /**
+ * LA NOTIFICATION D'HISTORIQUE (P6, étude UI 3 § 6 et tableau n°8) — chaque pas
+ * d'annulation DIT ce qu'il a défait : « Annuler : Trait », « Rétablir :
+ * Déplacement ». Procreate confirme ainsi son tap à deux doigts ; sans elle, un
+ * ⌘Z qui retire un trait hors de la vue était indiscernable d'un ⌘Z mort (leçon
+ * n°64). Ses portes : ⌘Z / ⇧⌘Z, les deux boutons de la sidebar (rafale
+ * comprise), le QuickMenu et les taps à 2/3 doigts — les quatre dernières par
+ * `shellHooks`, la première par le `keydown`. L'API, qui dépile pour le modèle,
+ * ne passe pas par ici : ce n'est pas un geste de la main.
+ *
+ * EN RAFALE, LE COMPTEUR MONTE ET LA PILULE RESTE (« Annuler ×12 : Trait ») :
+ * tant que la pilule du pas précédent est encore à l'écran et va dans le même
+ * sens. Tout AUTRE toast la remplace — `toast()` remet `pasJusqua` à 0, et la
+ * rafale suivante repart à 1 au lieu de compter des pas qu'on n'a pas vus.
+ *
+ * ⚠️ DÉCLARÉ ICI, AVANT `tools.install` (leçon n°11) : `annoncerPas` est appelé
+ * par les crochets ci-dessous, que `tools.install` reçoit. Aucun ne s'exécute
+ * pendant l'installation, mais un état ajouté à ce couloir se déclare avant lui
+ * par règle, pas par analyse.
+ */
+const PAS_ANNONCE_MS = 1200
+/** Le sens de la rafale affichée : 1 rétablir, −1 annuler, 0 aucune. */
+let pasSens = 0
+let pasCompte = 0
+/** Fin d'affichage de la pilule du dernier pas (`performance.now`, ms). */
+let pasJusqua = 0
+/** Le nom d'un trait pour la pilule : l'historique ne porte que des ids. */
+function nomTraitPas(id: number): string {
+  return strokes[id]?.erase === true ? 'Gomme' : 'Trait'
+}
+function annoncerPas(op: HistoryOp | null, retablir: boolean): void {
+  // Pile vide : rien n'a bougé, rien à nommer — le bouton est déjà grisé.
+  if (op === null) return
+  const now = performance.now()
+  const sens = retablir ? 1 : -1
+  const n = sens === pasSens && now < pasJusqua ? pasCompte + 1 : 1
+  toast(`${retablir ? 'Rétablir' : 'Annuler'}${n > 1 ? ` ×${n}` : ''} : ${libellePas(op, nomTraitPas)}`, PAS_ANNONCE_MS)
+  // APRÈS `toast()`, qui vient de remettre `pasJusqua` à 0 : c'est ce pas-ci
+  // qui arme la rafale, pas un autre message.
+  pasSens = sens
+  pasCompte = n
+  pasJusqua = now + PAS_ANNONCE_MS
+}
+
+/**
  * Les crochets de la coquille, NOMMÉS pour la même raison que `layerOps`
  * (tranche 4.10) : le QuickMenu doit annuler et rétablir par le chemin qui
  * porte DÉJÀ le verrou de geste et son message, jamais par un `history.undo()`
@@ -6878,7 +7068,7 @@ const shellHooks: ShellHooks = {
       // mesuré par la garde, le premier ⌘Z de réflexe sur un document frais
       // détruisait le chemin ouvert (49 sommets) sans rien annuler.
       if (history.canUndo()) abandonnerCheminOuvert() // porte 1/2 (cf. la fonction)
-      history.undo()
+      annoncerPas(history.undo(), false)
       return true
     },
     onRedo: () => {
@@ -6888,7 +7078,7 @@ const shellHooks: ShellHooks = {
         return false
       }
       if (history.canRedo()) abandonnerCheminOuvert() // même garde, côté redo
-      history.redo()
+      annoncerPas(history.redo(), true)
       return true
     },
     onPipette: () => setPipette(!pipetteArmed),
@@ -7942,11 +8132,23 @@ function ecritureReprise(): void {
 // Toast transitoire (messages d'usage : calque masqué…) — DOM, hors chemin chaud.
 const toastEl = document.getElementById('toast') as HTMLDivElement
 let toastTimer: ReturnType<typeof setTimeout> | null = null
-function toast(msg: string): void {
+/**
+ * LA DURÉE SUIT LA LONGUEUR (P6, étude UI 3 § 6, tableau n°10) : 2 s + 45 ms
+ * par caractère, plafonnée à 6 s. Les 2,4 s fixes d'avant coupaient la lecture
+ * des messages qui disent quoi ET comment défaire (« Zoom limité ici… reviens
+ * vers elle : touche f », ~140 caractères, ne se lisait pas en entier).
+ */
+function dureeToast(msg: string): number {
+  return Math.min(6000, 2000 + 45 * msg.length)
+}
+function toast(msg: string, dureeMs = dureeToast(msg)): void {
+  // Tout message remplace la pilule d'historique : la rafale de ⌘Z repart à 1
+  // (`annoncerPas` la réarme juste après son propre appel).
+  pasJusqua = 0
   toastEl.textContent = msg
   toastEl.classList.add('visible')
   if (toastTimer !== null) clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2400)
+  toastTimer = setTimeout(() => toastEl.classList.remove('visible'), dureeMs)
 }
 /**
  * UN OCCUPANT PAR VOIE, suite (P0 de l'étude UI, 30/09). La carte d'ajustement
@@ -9992,7 +10194,9 @@ function appliquerGomme(plan: PlanGomme): number {
     // historiser. Même garde que les Ciseaux, et pour la même raison.
     if (ids.length > 0) groups.push({ origId: s.id, pieceIds: ids })
   }
-  if (groups.length > 0) ops.push({ type: 'split', groups })
+  // `nom` : la notification d'historique (P6) dit « Effacement » d'un coup de
+  // gomme qui mord, comme d'un coup qui avale — pas « Découpe ».
+  if (groups.length > 0) ops.push({ type: 'split', groups, nom: 'Effacement' })
   if (plan.avales.length > 0) {
     const ids = plan.avales.map((s) => s.id)
     for (const id of ids) removeStroke(id)
@@ -18903,7 +19107,7 @@ function fillLayer(layerId: number): void {
   recentStrokes.push(fill)
   if (recentStrokes.length > 64) recentStrokes.shift()
   tiles.invalidate(fill.wx0, fill.wy0, fill.wx1, fill.wy1)
-  history.push({ type: 'add', id: fill.id })
+  history.push({ type: 'add', id: fill.id, nom: 'Remplissage' }) // nommé pour la pilule d'historique (P6)
   persist.markDirty(fill.id)
   stack.touch(layerId)
   camera.dirty = true
@@ -23713,6 +23917,13 @@ app.ticker.add(() => {
    * ici : personne ne dessine, et c'est la définition du mode.
    */
   if (rejeu !== null && rejeu.actif()) {
+    // LE HUD DE VUE (P6) ne passe plus par `tickVueHud` pendant le mode : une
+    // pilule allumée au lancement y resterait FIGÉE sur le zoom d'avant (garde
+    // P6, mesuré « 183 % » pendant > 4 s pour ≈ 4 % réels). On l'éteint ici —
+    // une lecture de booléen quand elle l'est déjà. Au retour, la caméra rend
+    // la pose d'avant le rejeu, donc la clé mémorisée : rien ne se rallume —
+    // sauf un lissage resté en vol, qui reprend et se montre comme tout zoom.
+    masquerVueHud()
     rejeu.pas()
     return
   }
@@ -24347,6 +24558,9 @@ app.ticker.add(() => {
   // (leçon n°66). Un petit objet par frame, dans une fonction qui en construit
   // déjà un — aucune chaîne n'est formée tant que l'overlay est fermé.
   const prof = camera.profondeur()
+  // HUD DE VUE (P6) : le même log₂ que l'overlay, lu une fois ; deux
+  // comparaisons par frame hors geste de vue (cf. `tickVueHud`).
+  tickVueHud(prof.log2, tickStart)
   debug.frame({
     fps: app.ticker.FPS,
     tickMs: tickMsEma,
@@ -26593,7 +26807,7 @@ installTexte(
         enrolerTrait(rec)
         tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
         persist.markDirty(rec.id)
-        ops.push({ type: 'add', id: rec.id })
+        ops.push({ type: 'add', id: rec.id, nom: 'Texte' }) // nommé pour la pilule d'historique (P6)
       }
       if (ops.length === 0) return 0
       stack.touch(stack.activeId)
@@ -27511,8 +27725,8 @@ window.addEventListener('keydown', (e) => {
     // Même garde qu'à la porte 1 : pile vide ⇒ rien à dépiler ⇒ rien à abandonner.
     if (e.shiftKey ? history.canRedo() : history.canUndo())
       abandonnerCheminOuvert() // porte 2/2 (cf. la fonction)
-    if (e.shiftKey) history.redo()
-    else history.undo()
+    if (e.shiftKey) annoncerPas(history.redo(), true)
+    else annoncerPas(history.undo(), false)
     return
   }
   // ⌘C / ⌘X sur une sélection au lasso : copier/couper vers un nouveau

@@ -1051,7 +1051,7 @@ export const PARCOURS = {
    *      porte bien `.actif` — sinon « rien n'affiche le seuil » ne dirait que
    *      « le mode n'était pas armé ».
    * La contre-preuve, elle, est le chemin d'EXTINCTION (leçon n°83/92) : après
-   * le relâché et l'extinction du toast (2 400 ms, `src/main.ts` l. 6180), le
+   * le relâché et l'extinction du toast (durée selon sa longueur depuis P6, `dureeToast`), le
    * seuil SURVIT dans `auto().seuil` mais plus rien à l'écran ne le porte.
    */
   E17: {
@@ -1149,9 +1149,18 @@ export const PARCOURS = {
       await frame(page, 4)
       await epingler(page)
 
-      // ── APRÈS EXTINCTION DU TOAST (2 400 ms) : le RÉGLAGE survit, et
-      // l'indicateur avec lui. C'est là que le premier verdict lisait 0.
-      await sleep(page, 3000)
+      // ── APRÈS EXTINCTION DU TOAST : le RÉGLAGE survit, et l'indicateur avec
+      // lui. C'est là que le premier verdict lisait 0. L'extinction RÉELLE est
+      // attendue (7 s au plus), plus un sommeil fixe : depuis P6 la durée du
+      // toast suit sa longueur (2 s + 45 ms par caractère, ≤ 6 s), et un toast
+      // encore affiché qui porterait le seuil rendrait l'attestation
+      // complaisante.
+      for (let t0 = Date.now(); Date.now() - t0 < 7000; ) {
+        const vu = await page.evaluate(() => document.getElementById('toast')?.classList.contains('visible') === true)
+        if (!vu) break
+        await sleep(page, 100)
+      }
+      await sleep(page, 400)
       const c = await scan()
       const e = await etat(page)
       j.cas(
