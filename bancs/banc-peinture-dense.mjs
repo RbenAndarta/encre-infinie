@@ -252,8 +252,8 @@ const instrumenterCuisson = (page) =>
     const gl = E.gl
     const m = { appels: 0, ms: 0, msMax: 0, passes: 0, passesJob: 0, parTuile: [], bufCrees: 0, bufDetruits: 0, longs: [], pireRendu: 0, pireQuads: 0, lotsPic: 0, tasPic: 0 }
     /** Octets des tableaux d'un lot (quelle que soit sa forme). `dep` : la
-     * profondeur par sommet du lot unique depuis A32 (absente des builds d'avant,
-     * qui comptent donc comme avant). */
+     * profondeur par sommet du lot unique d'A32 (absente des builds d'avant, qui
+     * comptent donc comme avant, et de ceux d'après A44, où elle vit dans `grain`). */
     const octetsLot = (b) => (b ? ['pos', 'col', 'grain', 'dep', 'idx'].reduce((a, k) => a + (b[k] && b[k].byteLength ? b[k].byteLength : 0), 0) : 0)
     const octetsTenus = (job) => {
       let o = octetsLot(T.lot)
@@ -1204,9 +1204,10 @@ async function phaseD(j) {
 /** Traits de la tuile lourde : 76 points chacun (pas d'échantillonnage de la
  * façade = taille / 2 = 1 u, cf. `api/chemin.ts`), donc 75 quads. */
 const LOURD_N = Number(process.env.PEINTURE_LOURD_N ?? 20000)
-/** UN lot du lot unique : 65 532 sommets × (8 + 4 + 2 + 4 octets — la profondeur
- * par sommet d'A32 comprise) + 98 298 index Uint16 — le plafond du critère (13). */
-const LOT_OCTETS = 65532 * 18 + (65532 / 4) * 6 * 2
+/** UN lot du lot unique : 65 532 sommets × (8 + 4 + 4 octets — le grain et la
+ * profondeur d'A32 partagent un `unorm16x2` depuis A44, garde A32 R1 ; 18 avec le
+ * tampon de profondeur à part) + 98 298 index Uint16 — le plafond du critère (13). */
+const LOT_OCTETS = 65532 * 16 + (65532 / 4) * 6 * 2
 
 async function tuileLourde(base, dpr, j) {
   const s = await ouvrir({ base, query: '?seed=1', w: W, h: H, dpr, init: instrumenter, initArg: null })

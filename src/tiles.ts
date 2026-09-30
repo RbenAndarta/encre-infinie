@@ -97,34 +97,36 @@ interface TileBatch {
   /** rgba8 prémultiplié par sommet (`packRgb`) — toujours opaque ici : la
    * couleur d'une tuile est déjà pré-mélangée vers le fond (leçon n°14). */
   col: Uint32Array
-  /** GRAIN (8.9) : intensité par sommet sur 8 bits, canal x — le format et la
-   * quantification des chunks (`Chunk.append`), donc la même matière de près
-   * et de loin. Canal y libre (jamais écrit, zéro). */
-  grain: Uint8Array
-  /** PROFONDEUR par sommet (A32), en z de clip : celle du RANG du trait dans le
-   * tri (calque, order) quand la tuile porte une gomme (`BakeJob.prof`), 0
-   * sinon — exactement le z d'avant, profondeur inutilisée. */
-  dep: Float32Array
+  /** GRAIN et PROFONDEUR par sommet, en `unorm16x2` (garde A32, R1) :
+   * - x = le GRAIN (8.9), l'octet des chunks (`Chunk.append`) × 257 — même
+   *   valeur normalisée à l'octet près (g × 257 / 65 535 = g / 255), donc la
+   *   même matière de près et de loin ;
+   * - y = la PROFONDEUR (A32), en z de clip : celle du RANG du trait
+   *   (`BakeJob.prof`) dans une tuile à profondeur, 0 sinon — exactement le z
+   *   d'avant, profondeur inutilisée.
+   * La profondeur avait son propre tampon `float32` (A32), écrit pour TOUTE
+   * tuile : 18 octets par sommet au lieu de 14. Logée ici, elle en coûte 16. */
+  grain: Uint16Array
   /** Uint16 : la capacité (`LOT_SOMMETS`) tient dans 16 bits, SOUS l'index de
    * redémarrage 0xFFFF (cf. `LOT_SOMMETS`). */
   idx: Uint16Array
   /** Sommets écrits. */
   vN: number
   idxN: number
-  /** Couleur, grain et profondeur du trait EN COURS d'écriture :
-   * `appendStroke` les pose avant ses quads, `pushQuad` les recopie sur chaque
-   * sommet. */
+  /** Couleur, grain (×257) et profondeur (unorm16) du trait EN COURS
+   * d'écriture : `appendStroke` les pose avant ses quads, `pushQuad` les
+   * recopie sur chaque sommet. */
   couleur: number
-  grainOctet: number
+  grainMot: number
   profondeur: number
 }
 
 /**
- * Capacité FIXE d'un lot : 65 532 sommets, soit 16 383 quads et ~1,4 Mo de
- * tableaux (dont 256 Ko de profondeur, A32). Un lot plein fait une passe ; une
- * tuile en fait autant qu'il faut de lots pour sa géométrie (1 pour une tuile
- * ordinaire de la vue d'ensemble), jamais une par couleur. Un lot ne DÉBORDE
- * jamais : il est rendu avant le
+ * Capacité FIXE d'un lot : 65 532 sommets, soit 16 383 quads et ~1,2 Mo de
+ * tableaux (16 octets par sommet + les index). Un lot plein fait une passe ;
+ * une tuile en fait autant qu'il faut de lots pour sa géométrie (1 pour une
+ * tuile ordinaire de la vue d'ensemble), jamais une par couleur. Un lot ne
+ * DÉBORDE jamais : il est rendu avant le
  * trait qui ne tiendrait pas, et un trait plus gros qu'un lot entier est coupé
  * entre deux passes — identique au pixel, ses quads sont opaques, d'une seule
  * couleur, et rendus dans l'ordre.
@@ -143,13 +145,12 @@ function newBatch(): TileBatch {
   return {
     pos: new Float32Array(LOT_SOMMETS * 2),
     col: new Uint32Array(LOT_SOMMETS),
-    grain: new Uint8Array(LOT_SOMMETS * 2),
-    dep: new Float32Array(LOT_SOMMETS),
+    grain: new Uint16Array(LOT_SOMMETS * 2),
     idx: new Uint16Array((LOT_SOMMETS / 4) * 6),
     vN: 0,
     idxN: 0,
     couleur: 0,
-    grainOctet: 0,
+    grainMot: 0,
     profondeur: 0,
   }
 }
@@ -173,11 +174,13 @@ function pushQuad(
   const k = b.couleur
   c[v] = k; c[v + 1] = k; c[v + 2] = k; c[v + 3] = k
   const g = b.grain
-  const gr = b.grainOctet
-  g[v * 2] = gr; g[v * 2 + 2] = gr; g[v * 2 + 4] = gr; g[v * 2 + 6] = gr
-  const d = b.dep
+  const gr = b.grainMot
   const z = b.profondeur
-  d[v] = z; d[v + 1] = z; d[v + 2] = z; d[v + 3] = z
+  n = v * 2
+  g[n++] = gr; g[n++] = z
+  g[n++] = gr; g[n++] = z
+  g[n++] = gr; g[n++] = z
+  g[n++] = gr; g[n] = z
   b.vN = v + 4
   const idx = b.idx
   let m = b.idxN
@@ -189,10 +192,10 @@ function pushQuad(
 /**
  * LE SHADER DES LOTS DE TUILE — celui des chunks (`chunks.ts`) sans ce qu'une
  * tuile n'a pas : ni fondu de naissance (la tuile a le sien, sur son sprite), ni
- * profondeur d'EMPILEMENT (l'ordre est celui des quads). La profondeur `aDepth`
- * ne sert qu'à la GOMME (A32), et seulement dans une tuile qui en porte une
- * (`BakeJob.prof`) : ailleurs elle vaut 0, le z d'avant. La couleur et la
- * formule du grain sont les MÊMES, mot pour mot : leçon n°14, une couleur
+ * profondeur d'EMPILEMENT (l'ordre est celui des quads). La profondeur
+ * (`aGrain.y`) ne sert qu'à la GOMME (A32), et seulement dans une tuile à
+ * profondeur (`BakeJob.prof`) : ailleurs elle vaut 0, le z d'avant. La couleur
+ * et la formule du grain sont les MÊMES, mot pour mot : leçon n°14, une couleur
  * perçue identique de près et de loin.
  *
  * Le repère du grain est celui de la tuile : sommets en px de TUILE, monde =
@@ -206,8 +209,8 @@ const TUILE_VERTEX_SRC = /* glsl */ `#version 300 es
   precision highp float;
   in vec2 aPosition;
   in vec4 aColor;
+  // x = grain, y = profondeur (unorm16 l'un et l'autre, cf. TileBatch.grain).
   in vec2 aGrain;
-  in float aDepth;
   out vec4 vColor;
   out float vGrain;
   // highp des deux côtés : une coordonnée monde dépasse vite ce que tient un fp16.
@@ -222,7 +225,7 @@ const TUILE_VERTEX_SRC = /* glsl */ `#version 300 es
 
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
-    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, aDepth, 1.0);
+    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, aGrain.y, 1.0);
     vColor = aColor * uWorldColorAlpha;
     vGrain = aGrain.x;
     vMonde = (aPosition * uGrainMonde.z + uGrainMonde.xy) * uGrainEchelle;
@@ -264,6 +267,53 @@ const TUILE_FRAGMENT_SRC = /* glsl */ `#version 300 es
 const ETAT_CLEAR_PROFONDEUR = new State()
 
 /**
+ * L'ÉCRÊTAGE ET L'ALPHA LOCK DANS LA TUILE (constat A44) — par le STENCIL de la
+ * cible à profondeur, deux bits, et un ÉTAT DE STENCIL PAR LOT.
+ *
+ * De près, un calque ÉCRÊTÉ ne montre son encre que là où sa BASE en a (la base
+ * rendue brute, gommes comprises, sans son opacité : `compose`, `clipTex`), et un
+ * trait sous ALPHA LOCK ne dépose la sienne que là où SON calque en a déjà
+ * (blend `alpha-lock`, `main.ts`). La tuile cuisait les deux en normal : l'écrêté
+ * débordait de sa base, le trait verrouillé de l'encre (banc:tuiles-calques,
+ * 197/255 et 219/255 d'écart). Elle n'a qu'une texture pour tous les calques, et
+ * son fond est opaque : aucune couverture à lire dans l'alpha. D'où le stencil :
+ *  - `BIT_BASE`   : l'encre de la base de la chaîne d'écrêtage EN COURS ;
+ *  - `BIT_PROPRE` : l'encre du calque EN COURS, pour ses traits verrouillés.
+ * Une encre ne MARQUE son bit que là où elle passe aussi la profondeur : sous une
+ * gomme (posée en tête de la plage, `gommesEnTete`), l'encre plus ancienne est
+ * rejetée et ne marque rien — la couverture est celle de l'encre RESTÉE, comme de
+ * près. Un trait verrouillé ne marque rien (de près, il ne change pas l'alpha de
+ * son calque) ; un calque écrêté ne touche pas `BIT_BASE`, donc deux écrêtés
+ * empilés lisent la même base. Un bit se remet à zéro au début de la plage qui
+ * va le marquer, et seulement s'il a déjà servi dans la tuile (`clear` de
+ * stencil sous masque d'écriture : les autres bits tiennent).
+ *
+ * Le RÉGIME d'un lot : [comparaison (0 = toujours, 1 = égal), référence, masque
+ * lu, masque écrit] — l'écriture est un REPLACE de la référence sous le masque
+ * écrit, au seul passage stencil ET profondeur. Le régime 0 est NEUTRE : stencil
+ * éteint, exactement le lot d'avant (gommes, calques ordinaires).
+ */
+const BIT_BASE = 1
+const BIT_PROPRE = 2
+const REGIMES: readonly (readonly [number, number, number, number])[] = [
+  [0, 0, 0, 0], // 0 — neutre : jamais posé
+  [0, BIT_BASE, 0, BIT_BASE], // 1 — encre d'une BASE
+  [0, BIT_PROPRE, 0, BIT_PROPRE], // 2 — encre d'un calque qui a des traits verrouillés
+  [0, BIT_BASE | BIT_PROPRE, 0, BIT_BASE | BIT_PROPRE], // 3 — les deux à la fois
+  [1, BIT_PROPRE, BIT_PROPRE, 0], // 4 — trait verrouillé : sur l'encre de son calque
+  [1, BIT_BASE, BIT_BASE, 0], // 5 — encre d'un ÉCRÊTÉ : sur l'encre de sa base
+  [1, BIT_BASE | BIT_PROPRE, BIT_BASE, BIT_PROPRE], // 6 — écrêté qui a des verrouillés : sur la base, et marque
+  [1, BIT_BASE | BIT_PROPRE, BIT_BASE | BIT_PROPRE, 0], // 7 — verrouillé dans un écrêté : sur les deux
+]
+/** `BakeJob.etat[i]` = régime (3 bits bas) | bits à remettre à zéro AVANT ce
+ * trait, décalés de `ETAT_RAZ` (posés sur le premier trait de la plage). */
+const ETAT_REGIME = 7
+const ETAT_RAZ = 3
+/** Ce que la cuisson touche du moteur WebGL de Pixi hors de ses types d'union
+ * (`Renderer` couvre aussi WebGPU ; l'app force WebGL). */
+type MoteurGl = { gl?: WebGL2RenderingContext; stencil?: { resetState(): void } }
+
+/**
  * Approximation de l'opacité dans les tuiles : couleur pré-mélangée vers le
  * FOND de canvas (papier par défaut). Exact au-dessus du fond, approché
  * au-dessus d'encre — mais la teinte ne SAUTE plus quand la vue bascule
@@ -302,10 +352,23 @@ interface BakeJob {
   /** Fond posé dans `texture`. Distinct de sa création : une passe de fond qui
    * lève se rejoue sur la MÊME texture, jamais sur une seconde (garde A31). */
   fond: boolean
-  /** GOMME (A32) : profondeur de `ids[i]`, dérivée de son rang dans le tri —
-   * `null` quand la tuile ne porte aucune gomme, et la cuisson est alors
-   * exactement celle d'avant (cf. `gommesEnTete`). */
-  prof: Float32Array | null
+  /** GOMME (A32) : profondeur de `ids[i]` (unorm16, `TileBatch.grain` y),
+   * dérivée de son rang dans le tri — `null` quand la tuile ne porte ni gomme,
+   * ni écrêtage, ni trait verrouillé, et la cuisson est alors exactement celle
+   * d'avant (cf. `gommesEnTete`). Non nulle : la tuile se cuit dans la cible à
+   * profondeur et stencil (`cibleGomme`). */
+  prof: Uint16Array | null
+  /** ÉCRÊTAGE / ALPHA LOCK (A44) : état de stencil de `ids[i]` (`ETAT_REGIME`,
+   * `ETAT_RAZ`) — `null` sans écrêtage ni trait verrouillé : aucun stencil. */
+  etat: Uint8Array | null
+  /** Régime des traits DANS le lot en cours (sens seulement s'il n'est pas
+   * vide : il est reposé avant chaque trait écrit dans un lot vide). */
+  regimeLot: number
+  /** Bits de stencil à remettre à zéro au rendu du lot en cours — cumulés tant
+   * que le lot est vide (un trait écarté ne cuit rien mais sa remise à zéro
+   * doit précéder le trait suivant), vidés dès qu'ils SONT remis à zéro, avant
+   * le draw (cf. `renderLot`). */
+  razLot: number
 }
 
 export class TileField {
@@ -358,6 +421,11 @@ export class TileField {
    * tuile : Pixi garde à vie le framebuffer de toute `RenderTarget` qu'on lui a
    * passée (`_gpuRenderTargetHash`, lu au source) — une par cuisson serait une
    * fuite de 1 Mo de profondeur par tuile (leçon n°170).
+   *
+   * Et son STENCIL (A44) : l'écrêtage et l'Alpha Lock s'y cuisent aussi. Le
+   * tampon est le même (`_initStencil` attache un DEPTH24_STENCIL8 dès que
+   * `depth` OU `stencil`) : aucun octet de plus — `stencil: true` DÉCLARE
+   * l'exigence au lieu de la laisser tenir à ce détail (leçon n°52).
    */
   private cibleGomme: RenderTarget | null = null
 
@@ -373,8 +441,15 @@ export class TileField {
     /** Vague 3 : les tuiles cuisent le document À PLAT — ordre (calque,
      * id), calques masqués sautés, opacité de calque pré-mélangée. Les
      * blend modes sont approximés en Normal dans le champ lointain
-     * (documenté, docs/vague3-calques.md §1.7). */
-    private layerInfo: { order(layerId: number): number; alpha(layerId: number): number },
+     * (documenté, docs/vague3-calques.md §1.7). `clipBase` (A44) : l'id de la
+     * base d'un calque ÉCRÊTÉ (Solo compris : −1 sinon), l'écrêtage se cuit ;
+     * `chaines` : l'époque des chaînes d'écrêtage (`LayerStack.chainesEpoque`). */
+    private layerInfo: {
+      order(layerId: number): number
+      alpha(layerId: number): number
+      clipBase(layerId: number): number
+      chaines(): number
+    },
   ) {
     this.layer.sortableChildren = true
   }
@@ -382,6 +457,10 @@ export class TileField {
   /** Lié une fois pour toutes : le tri d'empilement le reçoit à chaque cuisson
    * de tuile, on ne veut pas d'une closure neuve par cuisson. */
   private layerOrderOf = (layerId: number): number => this.layerInfo.order(layerId)
+
+  /** Époque des chaînes d'écrêtage cuite dans les tuiles en place (A44, cf.
+   * `update`). La pile naît sans écrêtage, à l'époque 0. */
+  private chainesVues = 0
 
   /** Fond de canvas des tuiles (3B.2) : les cuissons futures l'utilisent —
    * l'appelant fait `clear()` pour recuire l'existant. Un fond MASQUÉ garde
@@ -460,6 +539,18 @@ export class TileField {
    * fantômes qui s'évanouissent au fondu (retour Reda, zoom à froid). */
   update(camera: Camera, active: boolean, allowAncestors: boolean, allowBake: boolean, dtMs: number): void {
     this.clock++
+
+    // UNE CHAÎNE D'ÉCRÊTAGE RECOMPOSÉE PAR LA STRUCTURE DE LA PILE (A44) : un
+    // calque ajouté, supprimé, déplacé, restauré — ou annulé — peut changer la
+    // base d'un écrêté sans toucher un trait, donc sans invalidation par bbox.
+    // Une tuile cuite avant mentirait (leçon n°31) : tout recuit. L'époque ne
+    // bouge que si la pile porte un écrêté (`LayerStack.chainesEpoque`) ; ici, une
+    // comparaison d'entiers par frame.
+    const chaines = this.layerInfo.chaines()
+    if (chaines !== this.chainesVues) {
+      this.chainesVues = chaines
+      this.clear()
+    }
 
     // --- sélection : les tuiles qui participent au continuum cette frame ---
     const wanted = new Set<string>()
@@ -612,6 +703,9 @@ export class TileField {
       texture: null,
       fond: false,
       prof: null,
+      etat: null,
+      regimeLot: 0,
+      razLot: 0,
     }
     // Un job neuf part d'un lot VIDE : celui d'un job abandonné en pleine
     // génération ne doit pas finir dans la tuile suivante.
@@ -686,7 +780,23 @@ export class TileField {
     const ox = job.tx * w
     const oy = job.ty * w
     let budget = BAKE_BUDGET
+    const etats = job.etat
     while (budget > 0 && job.cursor < job.ids.length) {
+      if (etats !== null) {
+        // UN LOT, UN ÉTAT DE STENCIL (A44) : un trait d'un autre régime, ou le
+        // premier d'une plage qui remet un bit à zéro, fait d'abord rendre le lot
+        // — au plus un rendu par appel, comme un lot plein. Hors reprise d'un
+        // trait coupé : sa remise à zéro a déjà eu lieu avec son premier lot.
+        const e = etats[job.cursor]!
+        const regime = e & ETAT_REGIME
+        const raz = job.point === 0 ? e >> ETAT_RAZ : 0
+        if (lot.vN > 0 && (regime !== job.regimeLot || raz !== 0)) {
+          this.renderLot(job, lot)
+          return
+        }
+        job.regimeLot = regime
+        job.razLot |= raz
+      }
       const rec = this.strokes[job.ids[job.cursor]!]!
       const q = this.appendStroke(job, lot, rec, ox, oy, s)
       if (q < 0) {
@@ -735,51 +845,161 @@ export class TileField {
    * toucher ; ceux du dessus ont des rangs plus proches — elle ne les rejette pas.
    * Aucun effacement de profondeur entre deux calques n'est donc nécessaire.
    *
-   * Le pas de profondeur est `1 / (n + 1)` en z de clip, soit ≥ 8,3e-6 après la
-   * transformation de viewport pour n ≤ 60 000 (`MAX_STROKES_PER_TILE`) : ~140
-   * quanta du tampon D24, loin du piège de la leçon n°42 (≥ 4 visés).
+   * La profondeur est celle du RANG DENSE du trait dans le tri (calque, order) :
+   * deux traits d'`order` égal (les morceaux d'une découpe, leçon n°61) ont la
+   * MÊME profondeur, et la gomme gagne à égalité — comme de près, où elle passe
+   * avant l'encre à `Chunk.depthFor(order)` égal (garde A32, R2). En unorm16 :
+   * z de clip = (65 534 − rang) / 65 535, un pas de 1 / 65 535, soit 7,6e-6
+   * après la transformation de viewport — ~128 quanta du tampon D24, loin du
+   * piège de la leçon n°42 (≥ 4 visés) ; le rang reste sous 65 534 puisque
+   * n ≤ `MAX_STROKES_PER_TILE` (60 000).
    *
-   * LE NEUTRE EST UN COURT-CIRCUIT (leçon n°76) : sans gomme dans la tuile, rien
-   * n'est alloué ni réordonné, `prof` reste `null` et la cuisson est exactement
-   * celle d'avant — même cible, z = 0, aucun test de profondeur.
+   * ÉCRÊTAGE ET ALPHA LOCK (A44, cf. `REGIMES`) : la même plage porte aussi, par
+   * trait, l'état de stencil de son lot (`etat`). Un calque écrêté ne marque
+   * rien et lit la base de sa chaîne, qui doit être la DERNIÈRE plage non
+   * écrêtée cuite avant lui : sinon sa base n'a pas d'encre dans la tuile, ou
+   * elle n'est pas cuite (masquée, opacité nulle) — de près, `compose` saute
+   * alors toute la chaîne (`maskValid`), et la tuile l'écarte de la cuisson.
+   *
+   * Un calque MASQUÉ n'est pas cuit (`appendStroke`) : ses gommes, ses traits
+   * verrouillés et son écrêtage ne décident de rien, et ses traits ne passent pas
+   * dans une tuile à profondeur (garde A32, R3).
+   *
+   * LE NEUTRE EST UN COURT-CIRCUIT (leçon n°76) : sans gomme, sans écrêtage et
+   * sans trait verrouillé visibles dans la tuile, rien n'est alloué ni réordonné,
+   * `prof` et `etat` restent `null` et la cuisson est exactement celle d'avant —
+   * même cible, z = 0, aucun test de profondeur, aucun stencil. Ce qu'elle paie
+   * de plus : deux champs lus par trait (`layerId`, `alphaLocked`) et deux
+   * questions par calque dans le balayage qui comptait déjà les gommes.
    */
   private gommesEnTete(job: BakeJob): void {
     const strokes = this.strokes
+    const info = this.layerInfo
     const ids = job.ids
     const n = ids.length
     let gommes = 0
-    for (let i = 0; i < n; i++) if (strokes[ids[i]!]!.erase) gommes++
-    if (gommes === 0) return
-    const prof = new Float32Array(n)
-    const out = ids.slice()
-    let k = 0
+    let verrous = 0
+    let ecretes = 0
     for (let a = 0; a < n; ) {
       const calque = strokes[ids[a]!]!.layerId
-      let b = a + 1
-      while (b < n && strokes[ids[b]!]!.layerId === calque) b++
-      // Deux passages sur la plage du calque : ses gommes, puis son encre — dans
-      // l'ordre du tri l'un comme l'autre, chacun à la profondeur de son rang.
-      for (let i = a; i < b; i++) {
-        if (!strokes[ids[i]!]!.erase) continue
-        out[k] = ids[i]!
-        prof[k++] = 1 - (i + 1) / (n + 1)
+      let b = a
+      let g = 0
+      let v = 0
+      for (; b < n; b++) {
+        const s = strokes[ids[b]!]!
+        if (s.layerId !== calque) break
+        if (s.erase) g++
+        else if (s.alphaLocked) v++
       }
-      for (let i = a; i < b; i++) {
-        if (strokes[ids[i]!]!.erase) continue
-        out[k] = ids[i]!
-        prof[k++] = 1 - (i + 1) / (n + 1)
+      if (info.alpha(calque) > 0) {
+        gommes += g
+        verrous += v
+        if (info.clipBase(calque) >= 0) ecretes++
       }
       a = b
     }
+    if (gommes === 0 && verrous === 0 && ecretes === 0) return
+
+    // Les plages du tri, et ce que chacune fait du stencil. Une tuile a au plus
+    // une plage par calque (`MAX_LAYERS`).
+    const debut: number[] = []
+    const calques: number[] = []
+    for (let a = 0; a < n; ) {
+      const calque = strokes[ids[a]!]!.layerId
+      debut.push(a)
+      calques.push(calque)
+      let b = a + 1
+      while (b < n && strokes[ids[b]!]!.layerId === calque) b++
+      a = b
+    }
+    debut.push(n)
+    const P = calques.length
+    const cuite: boolean[] = []
+    const base: number[] = []
+    const verrouillee: boolean[] = []
+    const marqueBase: boolean[] = []
+    let derniereBase = -1
+    for (let p = 0; p < P; p++) {
+      const vis = info.alpha(calques[p]!) > 0
+      const bs = vis ? info.clipBase(calques[p]!) : -1
+      let ver = false
+      if (vis) {
+        for (let i = debut[p]!; i < debut[p + 1]! && !ver; i++) {
+          const s = strokes[ids[i]!]!
+          ver = s.alphaLocked && !s.erase
+        }
+      }
+      marqueBase.push(false)
+      base.push(bs)
+      verrouillee.push(ver)
+      if (!vis) {
+        cuite.push(false)
+      } else if (bs < 0) {
+        cuite.push(true)
+        derniereBase = p
+      } else {
+        const appuie = derniereBase >= 0 && calques[derniereBase] === bs
+        if (appuie) marqueBase[derniereBase] = true
+        cuite.push(appuie)
+      }
+    }
+
+    const stencil = verrous > 0 || ecretes > 0
+    const out: number[] = []
+    const prof = new Uint16Array(n)
+    const etat = stencil ? new Uint8Array(n) : null
+    let k = 0
+    let rang0 = 0
+    /** Bits de stencil déjà marqués dans la tuile : seuls ceux-là se remettent à zéro. */
+    let sale = 0
+    for (let p = 0; p < P; p++) {
+      if (!cuite[p]) continue
+      const a = debut[p]!
+      const b = debut[p + 1]!
+      const ecrete = base[p]! >= 0
+      const ver = verrouillee[p]!
+      const bits = (ecrete ? 0 : marqueBase[p] ? BIT_BASE : 0) | (ver ? BIT_PROPRE : 0)
+      let raz = bits & sale
+      sale |= bits
+      const regimeEncre = ecrete ? (ver ? 6 : 5) : bits
+      const regimeVerrou = ecrete ? 7 : 4
+      // Trois passages sur la plage du calque : ses gommes, son encre, puis ses
+      // traits verrouillés — dans l'ordre du tri chacun, chaque trait à la
+      // profondeur de son rang. Le test de profondeur tient l'empilement quel que
+      // soit l'ordre des passages (le plus récent est le plus proche) : un trait
+      // verrouillé passé APRÈS une encre plus récente en est recouvert là où elle
+      // passe, et partout ailleurs il lit l'encre de son calque au stencil. Trois
+      // régimes au plus par plage, donc trois lots au plus, quel que soit
+      // l'entrelacement des traits verrouillés et des autres.
+      let r = rang0
+      for (let pass = 0; pass < 3; pass++) {
+        r = rang0
+        for (let i = a; i < b; i++) {
+          const s = strokes[ids[i]!]!
+          if (i > a && s.order !== strokes[ids[i - 1]!]!.order) r++
+          if ((s.erase ? 0 : s.alphaLocked ? 2 : 1) !== pass) continue
+          out.push(ids[i]!)
+          prof[k] = 65534 - r
+          if (etat !== null) {
+            etat[k] = (pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre) | (raz << ETAT_RAZ)
+            raz = 0
+          }
+          k++
+        }
+      }
+      rang0 = r + 1
+    }
     job.ids = out
     job.prof = prof
+    job.etat = etat
   }
 
   /** La cible d'une cuisson : la texture de la tuile, ou la cible à profondeur
-   * quand la tuile porte une gomme (A32). */
+   * et stencil quand la tuile porte une gomme, un écrêtage ou un trait
+   * verrouillé (A32, A44). */
   private cibleDe(job: BakeJob): RenderTexture | RenderTarget {
     if (job.prof === null) return job.texture!
-    return (this.cibleGomme ??= new RenderTarget({ width: TILE_PX, height: TILE_PX, colorTextures: 1, depth: true }))
+    return (this.cibleGomme ??= new RenderTarget({ width: TILE_PX, height: TILE_PX, colorTextures: 1, depth: true, stencil: true }))
   }
 
   /** Tuile à gomme finie : sa couleur passe de la cible à profondeur à sa propre
@@ -808,6 +1028,14 @@ export class TileField {
    * à un zoom où le grain est parfaitement visible — l'omettre ferait redevenir
    * l'encre lisse à la bascule (leçon n°14, et la n°31 juste à côté). Il est
    * désormais par sommet, comme dans les chunks.
+   *
+   * Tuile à écrêtage ou Alpha Lock (A44) : le lot se rend sous SON état de
+   * stencil (`poserStencil`), rendu au contexte dans le `finally`. Un lot qui
+   * lève se rejoue sous le même état, mais SANS refaire sa remise à zéro, déjà
+   * faite : si la levée suit le draw, l'encre a marqué ses bits, et les effacer
+   * pour la redessiner à profondeur ÉGALE (test LESS, rien n'est écrit sur un
+   * échec de profondeur) les perdrait — l'écrêté ou le trait verrouillé perdrait
+   * sa couverture dans la tuile (garde A44, remarque A).
    */
   private renderLot(job: BakeJob, b: TileBatch): void {
     const sT = 2 ** job.level
@@ -819,8 +1047,7 @@ export class TileField {
       attributes: {
         aPosition: { buffer: b.pos.subarray(0, b.vN * 2), format: 'float32x2' },
         aColor: { buffer: b.col.subarray(0, b.vN), format: 'unorm8x4' },
-        aGrain: { buffer: b.grain.subarray(0, b.vN * 2), format: 'unorm8x2' },
-        aDepth: { buffer: b.dep.subarray(0, b.vN), format: 'float32' },
+        aGrain: { buffer: b.grain.subarray(0, b.vN * 2), format: 'unorm16x2' },
       },
       indexBuffer: b.idx.subarray(0, b.idxN),
     })
@@ -831,15 +1058,69 @@ export class TileField {
       mesh.state.depthTest = true
       mesh.state.depthMask = true
     }
+    const cible = this.cibleDe(job)
     this.racine.addChild(mesh)
     try {
-      this.renderer.render({ container: this.racine, target: this.cibleDe(job), clear: false })
+      if (job.etat !== null) {
+        this.poserStencil(cible, job.regimeLot, job.razLot)
+        job.razLot = 0 // remis à zéro : un rejeu ne l'efface plus
+      }
+      this.renderer.render({ container: this.racine, target: cible, clear: false })
     } finally {
+      if (job.etat !== null) this.leverStencil()
       mesh.destroy()
       geometry.destroy(true)
     }
     b.vN = 0
     b.idxN = 0
+  }
+
+  /**
+   * L'ÉTAT DE STENCIL D'UN LOT (A44, cf. `REGIMES`), posé EN DIRECT sur le
+   * contexte GL. Pixi n'offre que ses modes de MASQUE (`STENCIL_MODES` : test
+   * « égal » à une référence sur les 8 bits, écriture par incrément sous ce même
+   * test) : ils ne savent ni marquer sans restreindre, ni lire un seul bit. Lu au
+   * source (8.19) : `GlStencilSystem` ne pose son état qu'aux CHANGEMENTS de
+   * cible (`onRenderTargetChange`, l'état mémorisé par cible — « désactivé »
+   * pour la nôtre) et par ses masques (`StencilMaskPipe` : l'app n'en a aucun) ;
+   * il ne touche jamais au masque d'écriture (`stencilMask`) ni à la valeur de
+   * clear. D'où l'ordre :
+   *  1. lier la cible ICI : le système de stencil y pose maintenant l'état qu'il
+   *     lui connaît, et le `render` qui suit, trouvant la même cible liée, ne
+   *     pose plus rien (`bind` : `didChange` faux) ;
+   *  2. remettre à zéro les bits de la plage qui commence (clear de stencil sous
+   *     masque d'écriture : les autres bits tiennent) ;
+   *  3. poser le régime — le neutre n'allume rien.
+   * `leverStencil` rend ensuite le contexte tel que Pixi le croit.
+   */
+  private poserStencil(cible: RenderTexture | RenderTarget, regime: number, raz: number): void {
+    const gl = (this.renderer as unknown as MoteurGl).gl
+    if (gl === undefined) return
+    this.renderer.renderTarget.bind(cible, false)
+    if (raz !== 0) {
+      gl.stencilMask(raz)
+      gl.clear(gl.STENCIL_BUFFER_BIT)
+    }
+    if (regime === 0) return
+    const [egal, ref, lu, ecrit] = REGIMES[regime]!
+    gl.enable(gl.STENCIL_TEST)
+    gl.stencilFunc(egal === 1 ? gl.EQUAL : gl.ALWAYS, ref, lu)
+    gl.stencilOp(gl.KEEP, gl.KEEP, ecrit !== 0 ? gl.REPLACE : gl.KEEP)
+    gl.stencilMask(ecrit)
+  }
+
+  /** Après `poserStencil` : test éteint, masque d'écriture PLEIN (le clear de
+   * stencil des cibles en dépend, dont `CLEAR.ALL` au fond de la tuile
+   * suivante), et le cache du système de stencil de Pixi vidé — il reposera
+   * fonction et opérations à son prochain mode au lieu de croire les siennes
+   * toujours en place (`resetState` : éteint, mode inconnu). */
+  private leverStencil(): void {
+    const m = this.renderer as unknown as MoteurGl
+    const gl = m.gl
+    if (gl === undefined) return
+    gl.disable(gl.STENCIL_TEST)
+    gl.stencilMask(0xff)
+    m.stencil?.resetState()
   }
 
   private shaderLots(): Shader {
@@ -890,9 +1171,11 @@ export class TileField {
     // La gomme n'est jamais grainée (sa géométrie sculpte la profondeur).
     const grain = rec.erase ? 0 : (rec.brush.grain ?? 0)
     // Les traits arrivent triés (calque, order) et s'écrivent à la suite dans
-    // le lot : l'empilement est celui du tri (gommes en tête de leur calque).
+    // le lot : l'empilement est celui du tri (gommes en tête de leur calque ;
+    // traits verrouillés en queue dans une tuile à stencil, où c'est la
+    // profondeur qui tient l'empilement, cf. `gommesEnTete`).
     b.couleur = rec.erase ? 0 : packRgb(this.teinteFor(couleur), 1)
-    b.grainOctet = grain > 0 ? Math.round(grain * 255) : 0
+    b.grainMot = grain > 0 ? Math.round(grain * 255) * 257 : 0
     b.profondeur = job.prof !== null ? job.prof[job.cursor]! : 0
 
     const appSize = rec.wSize * s

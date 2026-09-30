@@ -1232,6 +1232,8 @@ const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
 const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
   alpha: (layerId) => stack.alphaOf(layerId),
+  clipBase: (layerId) => stack.clipBaseOf(layerId),
+  chaines: () => stack.chainesEpoque,
 })
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)

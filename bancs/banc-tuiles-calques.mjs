@@ -38,7 +38,31 @@
  *     (dans la base, hors de la base), Alpha Lock (dans l'encre, hors de l'encre),
  *     groupe masqué, Solo, Flou. Ce que la tuile ne sait pas faire (elle cuit à
  *     plat, sans cible par calque) est déclaré en DETTE (rouge connu, `A32-c…`) :
- *     le banc crie le jour où une tuile cesse de mentir sur l'un d'eux.
+ *     le banc crie le jour où une tuile cesse de mentir sur l'un d'eux. L'écrêtage
+ *     hors base et l'Alpha Lock hors encre en étaient (197/255 et 219/255 d'écart
+ *     sur 13f0dec) : soldés par A44 (stencil de la cible à profondeur), ils sont
+ *     des cas ordinaires ; restent l'opacité et le Produit sur de l'encre, et les
+ *     effets.
+ * (e) A44 — L'ÉCRÊTAGE ET L'ALPHA LOCK DANS LA TUILE, les cas qui les combinent :
+ *     un écrêté sur une base qui porte une GOMME (sous la bande, la base n'a plus
+ *     d'encre : l'écrêté n'y montre rien) ; DEUX écrêtés empilés sur la même base
+ *     (chacun seul, l'un sur l'autre, chacun hors de la base) ; un trait sous
+ *     Alpha Lock posé APRÈS une gomme de son calque (sous la bande il ne trouve
+ *     plus d'encre), et croisé par une encre PLUS RÉCENTE de son calque, qui doit
+ *     rester dessus (la tuile cuit les traits verrouillés après l'encre de leur
+ *     calque : c'est la profondeur qui tient l'empilement) ; un écrêté MASQUÉ (sa
+ *     base se montre seule) ; un écrêté sur
+ *     une base MASQUÉE (de près, `compose` saute la chaîne sans support : rien) ;
+ *     un trait sous Alpha Lock DANS un écrêté (sur l'encre de son calque ET dans
+ *     la base ; sur la base sans l'encre de son calque : la base seule) ; le
+ *     SOLO sur un écrêté, qui le montre BRUT de près (`compose`) comme loin ; et
+ *     deux chaînes d'écrêtage, puis deux calques à Alpha Lock, dans la MÊME tuile,
+ *     la 2e plage croisant l'encre de la 1re là où elle n'en a pas (la remise à
+ *     zéro des bits de stencil entre deux plages) ; enfin un calque VIDE glissé
+ *     entre la base et l'écrêté de (c) par le « + » du panneau — la base change
+ *     sans qu'un trait bouge, seule l'époque des chaînes recuit les tuiles — puis
+ *     ⌘Z, LOIN = PRÈS à chaque temps (contre-preuve : l'époque figée dans la page,
+ *     la vue lointaine reste périmée).
  * (d) LA PROFONDEUR REPART VIERGE — la tuile (0, 0), qui porte les deux bandes,
  *     recuite après un draw à `depthMask = false` (état Pixi, comme un chunk
  *     alpha-locked) : identique à sa première cuisson. Sans la garde
@@ -55,8 +79,12 @@
  * Contre-preuves : le relevé distingue deux aplats de couleurs différentes ; (d)
  * rejoué avec le masque faux posé SOUS le cache de Pixi (la garde ne peut pas le
  * voir) doit montrer la tuile abîmée ; et, avec un témoin (`ENCRE_URL_TEMOIN`, le
- * build SANS le correctif), la même scène doit y TOMBER sur (a) et (b) — sinon le
- * banc ne verrait pas le défaut qu'il épingle. Sans témoin : déclarée non jouée.
+ * build SANS le correctif), la même scène doit y TOMBER sur (a), (b), (e) ou
+ * l'écrêtage / l'Alpha Lock de (c) — sinon le banc ne verrait pas le défaut qu'il
+ * épingle (d'avant A32 : (a)/(b) ; d'avant A44 : le reste). Sans témoin : déclarée
+ * non jouée. Et les deux mécanismes d'A44 sabotés un à un dans le build testé
+ * (`recuireSabote`) : sans remise à zéro des bits, les cas `e-raz-…` tombent ; les
+ * traits verrouillés posés au plus proche, `e-v-recouvre` tombe.
  *
  * Usage : ENCRE_URL=http://localhost:5232/ [ENCRE_URL_TEMOIN=http://localhost:5231/] \
  *           npm run banc:tuiles-calques
@@ -193,12 +221,31 @@ const CALQUES = [
   { cle: 'produit', nom: 'Produit', traits: [aplat(100, 330, 660, 80, C.jaune)] }, // x 60..370
   { cle: 'quarante', nom: 'Quarante', traits: [aplat(420, 600, 660, 80, C.bleu)] }, // x 380..640
   { cle: 'base', nom: 'Base écrêtage', traits: [aplat(700, 760, 660, 80, C.vert)] }, // x 660..800
-  { cle: 'ecrete', nom: 'Écrêté', traits: [aplat(720, 880, 660, 40, C.orange)] }, // x 700..900, y 640..680
+  { cle: 'ecrete', nom: 'Écrêté', clip: true, traits: [aplat(720, 880, 660, 40, C.orange)] }, // x 700..900, y 640..680
   // (c) — Alpha Lock, groupe, effet
   { cle: 'verrou', nom: 'Verrou alpha', traits: [aplat(100, 200, 790, 60, C.bleu)] }, // x 70..230, y 760..820
   { cle: 'groupeA', nom: 'Groupé A', traits: [aplat(380, 450, 790, 60, C.magenta)] }, // x 350..480
   { cle: 'groupeB', nom: 'Groupé B', traits: [aplat(490, 560, 790, 60, C.turquoise)] }, // x 460..590
   { cle: 'flou', nom: 'Flou', traits: [aplat(660, 760, 790, 60, C.sombre)] }, // x 630..790
+  // (e) — A44 : écrêtage et Alpha Lock cuits dans la tuile (`clip` : écrêté sur le calque du dessous)
+  { cle: 'baseG', nom: 'Base gommée', traits: [aplat(520, 660, 440, 60, C.vert)] }, // x 490..690, y 410..470
+  { cle: 'ecreteG', nom: 'Écrêté sur base gommée', clip: true, traits: [aplat(500, 700, 440, 30, C.orange)] }, // x 485..715, y 425..455
+  { cle: 'baseD', nom: 'Base double', traits: [aplat(540, 700, 520, 50, C.bleu)] }, // x 515..725, y 495..545
+  { cle: 'ecrete1', nom: 'Écrêté 1', clip: true, traits: [aplat(500, 620, 520, 30, C.jaune)] }, // x 485..635, y 505..535
+  { cle: 'ecrete2', nom: 'Écrêté 2', clip: true, traits: [aplat(600, 780, 520, 30, C.magenta)] }, // x 585..795
+  { cle: 'verrouG', nom: 'Verrou gommé', traits: [aplat(840, 950, 500, 70, C.rouge)] }, // x 805..985, y 465..535
+  { cle: 'baseM', nom: 'Base d’un écrêté masqué', traits: [aplat(520, 620, 585, 30, C.vert)] }, // x 505..635, y 570..600
+  { cle: 'ecreteM', nom: 'Écrêté masqué', clip: true, traits: [aplat(540, 600, 585, 20, C.turquoise)] }, // x 530..610, y 575..595
+  { cle: 'baseCachee', nom: 'Base masquée', traits: [aplat(700, 800, 585, 30, C.vert)] }, // x 685..815
+  { cle: 'ecreteC', nom: 'Écrêté sur base masquée', clip: true, traits: [aplat(680, 820, 585, 20, C.orange)] }, // x 670..830
+  { cle: 'baseV', nom: 'Base d’un écrêté verrouillé', traits: [aplat(860, 940, 260, 60, C.vert)] }, // x 830..970, y 230..290
+  { cle: 'ecreteV', nom: 'Écrêté verrouillé', clip: true, traits: [aplat(830, 900, 260, 40, C.jaune)] }, // x 810..920, y 240..280
+  // (e) — la REMISE À ZÉRO des bits entre deux plages qui les marquent, dans la même tuile (1, 0)/(1, 1)
+  { cle: 'base1', nom: 'Base de la 1re chaîne', traits: [aplat(500, 620, 360, 50, C.vert)] }, // x 475..645, y 335..385
+  { cle: 'ecreteB1', nom: 'Écrêté de la 1re chaîne', clip: true, traits: [aplat(610, 620, 360, 20, C.orange)] }, // x 600..630
+  { cle: 'base2', nom: 'Base de la 2e chaîne', traits: [aplat(700, 900, 360, 50, C.bleu)] }, // x 675..925
+  { cle: 'ecreteB2', nom: 'Écrêté de la 2e chaîne', clip: true, traits: [aplat(520, 880, 360, 30, C.magenta)] }, // x 505..895, y 345..375
+  { cle: 'verrou2', nom: 'Second calque à Alpha Lock', traits: [aplat(955, 965, 590, 30, C.vert)] }, // x 940..980, y 575..605
 ]
 
 /**
@@ -231,6 +278,11 @@ async function poserScene(page, cdp) {
     const [b] = await ecran(page, wx1, wy)
     return segment(a, y, b, y, n, 0.6)
   }
+  const segMondeV = async (wx, wy0, wy1, n = 30) => {
+    const [x, a] = await ecran(page, wx, wy0)
+    const [, b] = await ecran(page, wx, wy1)
+    return segment(x, a, x, b, n, 0.6)
+  }
   const outilGomme = await choisirOutil(page, 'gomme')
   const modeGomme = await page.evaluate(() => window.__encre.tools.eraserMode)
   const tailleGomme = await reglerTaille(page, 40)
@@ -240,12 +292,37 @@ async function poserScene(page, cdp) {
   // (b) : la bande dans PLUIE, sur l'enseigne
   await exiger(page, 'calques.modifier', { id: ids.pluie, actif: true })
   await tracer(await segMonde(110, 330, 460, 30))
+  // (e) : une bande VERTICALE dans Base gommée (sous son écrêté), une dans Verrou gommé.
+  // Chacune s'arrête DANS l'aplat : une morsure partielle garde sa bande (refus
+  // « morsure partielle »). Une traversée pleine serait DÉCOUPÉE (gomme destructive,
+  // T7) — deux morceaux et plus de bande, un autre sujet : mesuré, la tuile rebouche
+  // alors la coupe, ses rubans étant prolongés d'un demi-rayon aux deux bouts.
+  await exiger(page, 'calques.modifier', { id: ids.baseG, actif: true })
+  await tracer(await segMondeV(590, 390, 432))
+  await exiger(page, 'calques.modifier', { id: ids.verrouG, actif: true })
+  await tracer(await segMondeV(895, 450, 505))
   // (c) : un trait sous ALPHA LOCK qui déborde de l'aplat du calque
   await page.evaluate((id) => window.__encre.layerHooks.onAlphaLock(id), ids.verrou)
   await exiger(page, 'calques.modifier', { id: ids.verrou, actif: true })
   const outilTrait = await choisirOutil(page, 'technique')
   const tailleTrait = await reglerTaille(page, 30)
   await tracer(await segMonde(140, 330, 790, 40))
+  // (e) : sous Alpha Lock APRÈS la gomme de son calque, à travers la bande et au-delà
+  // de l'encre ; puis sous Alpha Lock DANS un écrêté, débordant de son encre et de sa base
+  await page.evaluate((id) => window.__encre.layerHooks.onAlphaLock(id), ids.verrouG)
+  await exiger(page, 'calques.modifier', { id: ids.verrouG, actif: true })
+  await tracer(await segMonde(850, 1000, 500, 40))
+  await page.evaluate((id) => window.__encre.layerHooks.onAlphaLock(id), ids.ecreteV)
+  await exiger(page, 'calques.modifier', { id: ids.ecreteV, actif: true })
+  await tracer(await segMonde(820, 1000, 260, 40))
+  // (e) : un second calque à Alpha Lock, dont le trait traverse l'encre du PREMIER
+  // (Verrou gommé) sans en avoir lui-même là : il n'y dépose rien.
+  await page.evaluate((id) => window.__encre.layerHooks.onAlphaLock(id), ids.verrou2)
+  await exiger(page, 'calques.modifier', { id: ids.verrou2, actif: true })
+  await tracer(await segMondeV(960, 480, 600))
+  // (e) : une encre PLUS RÉCENTE que le trait verrouillé, dans le même calque, qui le
+  // croise (la façade ne verrouille pas) : l'empilement doit la garder dessus.
+  await exiger(page, 'dessin.chemins', { cadre: CADRE, calqueId: ids.verrouG, chemins: [{ d: 'M 935 440 L 935 560', brosse: 'tech', taille: 16, couleur: C.turquoise, opacite: 1 }] })
 
   // ─── LE REMPLISSAGE : 5 000 petits traits au bas de la vue ×1, sur le calque
   // du fond (sous tout le reste), loin de tous les points de mesure ───
@@ -284,7 +361,10 @@ async function poserScene(page, cdp) {
     if (g !== null) E.layerHooks.onGroupToggleVisible(g.id)
     return g === null ? null : g.id
   }, [ids.enseigne, ids.groupeA, ids.groupeB, ids.flou])
-  await page.evaluate((id) => window.__encre.layerHooks.onClip(id), ids.ecrete)
+  for (const c of CALQUES) if (c.clip) await page.evaluate((id) => window.__encre.layerHooks.onClip(id), ids[c.cle])
+  // (e) : un écrêté masqué, une base masquée
+  await exiger(page, 'calques.modifier', { id: ids.ecreteM, visible: false })
+  await exiger(page, 'calques.modifier', { id: ids.baseCachee, visible: false })
 
   // ─── CE QUE LE DOCUMENT DIT ───
   const doc = await page.evaluate(([idsJ, gidJ]) => {
@@ -293,27 +373,46 @@ async function poserScene(page, cdp) {
     const I = JSON.parse(idsJ)
     // L'EMPRISE d'une bande = sa ligne centrale ± son rayon (monde), pas sa bbox
     // `wx0…wy1`, qui est une borne CONSERVATRICE (marge d'une taille entière).
-    const bandes = (layerId) => E.strokes.filter((s) => !s.deleted && s.erase && s.layerId === layerId)
-      .map((s) => {
-        const r = s.brush.size / 2 / s.drawZoom
-        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
-        for (let i = 0; i < s.points.length; i += 3) {
-          const x = s.originX + s.points[i] / s.drawZoom
-          const y = s.originY + s.points[i + 1] / s.drawZoom
-          if (x < x0) x0 = x
-          if (x > x1) x1 = x
-          if (y < y0) y0 = y
-          if (y > y1) y1 = y
-        }
-        return { x0: +(x0 - r).toFixed(1), x1: +(x1 + r).toFixed(1), y0: +(y0 - r).toFixed(1), y1: +(y1 + r).toFixed(1), r: +r.toFixed(1) }
-      })
+    const emprise = (s) => {
+      const r = s.brush.size / 2 / s.drawZoom
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+      for (let i = 0; i < s.points.length; i += 3) {
+        const x = s.originX + s.points[i] / s.drawZoom
+        const y = s.originY + s.points[i + 1] / s.drawZoom
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+      return { x0: +(x0 - r).toFixed(1), x1: +(x1 + r).toFixed(1), y0: +(y0 - r).toFixed(1), y1: +(y1 + r).toFixed(1), r: +r.toFixed(1) }
+    }
+    const bandes = (layerId) => E.strokes.filter((s) => !s.deleted && s.erase && s.layerId === layerId).map(emprise)
     const verrous = E.strokes.filter((s) => !s.deleted && s.layerId === I.verrou && s.alphaLocked)
       .map((s) => ({ x0: +s.wx0.toFixed(1), x1: +s.wx1.toFixed(1), y0: +s.wy0.toFixed(1), y1: +s.wy1.toFixed(1), couleur: s.color }))
+    // (e) : l'emprise RÉELLE (centrale ± rayon) des traits verrouillés, et leur ordre
+    // par rapport à la bande de leur calque (le trait doit être PLUS RÉCENT qu'elle).
+    const verrousE = (layerId) => E.strokes.filter((s) => !s.deleted && !s.erase && s.layerId === layerId && s.alphaLocked)
+      .map((s) => ({ ...emprise(s), couleur: s.color, order: s.order }))
+    const ordreBandes = (layerId) => E.strokes.filter((s) => !s.deleted && s.erase && s.layerId === layerId).map((s) => s.order)
     const rec = (id) => S.layers().find((l) => l.id === id)
     return {
       bandesMilieu: bandes(I.milieu),
       bandesPluie: bandes(I.pluie),
       verrous,
+      bandesBaseG: bandes(I.baseG),
+      encreBaseG: E.strokes.filter((s) => !s.deleted && !s.erase && s.layerId === I.baseG).length,
+      encreVerrouG: E.strokes.filter((s) => !s.deleted && !s.erase && !s.alphaLocked && s.layerId === I.verrouG).length,
+      recouvreVerrouG: E.strokes.filter((s) => !s.deleted && !s.erase && s.layerId === I.verrouG && s.color.toLowerCase() === '#2aa198')
+        .map((s) => ({ verrouille: s.alphaLocked, order: s.order })),
+      bandesVerrouG: bandes(I.verrouG),
+      ordreBandesVerrouG: ordreBandes(I.verrouG),
+      verrousG: verrousE(I.verrouG),
+      verrousV: verrousE(I.ecreteV),
+      verrous2: verrousE(I.verrou2),
+      ecretesE: ['ecreteG', 'ecrete1', 'ecrete2', 'ecreteM', 'ecreteC', 'ecreteV', 'ecreteB1', 'ecreteB2'].map((c) => S.isClipped(I[c])),
+      basesE: ['baseG', 'baseD', 'baseD', 'baseM', 'baseCachee', 'baseV', 'base1', 'base2'].map((c) => I[c]),
+      basesLues: ['ecreteG', 'ecrete1', 'ecrete2', 'ecreteM', 'ecreteC', 'ecreteV', 'ecreteB1', 'ecreteB2'].map((c) => S.clipBaseRec(I[c])?.id ?? null),
+      masquesE: { ecreteM: rec(I.ecreteM).visible === false, baseCachee: rec(I.baseCachee).visible === false },
       enseigneMasquee: rec(I.enseigne).visible === false,
       enseigneFx: S.fxActifs(I.enseigne).map((f) => f.passe),
       produit: rec(I.produit).blend,
@@ -353,15 +452,43 @@ const POINTS = [
   { cle: 'c-40-encre', groupe: 'c', nom: '(c) calque à 40 % sur de l’encre', x: 460, y: 660, attendu: null, dette: 'A32-c-opacite' },
   { cle: 'c-40-fond', groupe: 'c', nom: '(c) calque à 40 % sur le fond', x: 580, y: 660, attendu: null },
   { cle: 'c-ecrete-dans', groupe: 'c', nom: '(c) écrêté, dans sa base', x: 740, y: 660, attendu: C.orange },
-  { cle: 'c-ecrete-hors', groupe: 'c', nom: '(c) écrêté, HORS de sa base', x: 860, y: 660, attendu: 'fond', dette: 'A32-c-ecretage' },
+  // Soldés par A44 (dettes « A32-c-ecretage » et « A32-c-alpha-lock » : 197 et 219 d'écart sur 13f0dec).
+  { cle: 'c-ecrete-hors', groupe: 'c', nom: '(c) écrêté, HORS de sa base', x: 860, y: 660, attendu: 'fond' },
   { cle: 'c-verrou-dans', groupe: 'c', nom: '(c) Alpha Lock, dans l’encre du calque', x: 170, y: 790, attendu: 'trait' },
-  { cle: 'c-verrou-hors', groupe: 'c', nom: '(c) Alpha Lock, HORS de l’encre du calque', x: 290, y: 790, attendu: 'fond', dette: 'A32-c-alpha-lock' },
+  { cle: 'c-verrou-hors', groupe: 'c', nom: '(c) Alpha Lock, HORS de l’encre du calque', x: 290, y: 790, attendu: 'fond' },
   { cle: 'c-groupe-a', groupe: 'c', nom: '(c) groupe masqué, membre A', x: 400, y: 790, attendu: 'fond' },
   { cle: 'c-groupe-b', groupe: 'c', nom: '(c) groupe masqué, membre B', x: 540, y: 790, attendu: 'fond' },
   { cle: 'c-flou-dans', groupe: 'c', nom: '(c) Flou 20, cœur de l’aplat', x: 700, y: 790, attendu: null },
   // 4 u EN DEÇÀ du bord droit (x = 790) : dans l'encre nette de la tuile, dans le
   // dégradé du flou de près (10 u AU-DELÀ du bord, l'écart n'est que de 2/255).
   { cle: 'c-flou-bord', groupe: 'c', nom: '(c) Flou 20, 4 u en deçà du bord', x: 786, y: 790, attendu: null, dette: 'A32-c-effets' },
+  // (e) — A44
+  { cle: 'e-g-dans', groupe: 'e', nom: '(e) écrêté sur base gommée, dans la base hors bande', x: 540, y: 440, attendu: C.orange },
+  { cle: 'e-g-bande', sousBande: true, groupe: 'e', nom: '(e) écrêté sur base gommée, SOUS la bande : le fond', x: 590, y: 432, attendu: 'fond' },
+  { cle: 'e-g-hors', groupe: 'e', nom: '(e) écrêté sur base gommée, hors de la base : le fond', x: 700, y: 440, attendu: 'fond' },
+  { cle: 'e-g-base', groupe: 'e', nom: '(e) témoin : la base gommée seule', x: 650, y: 463, attendu: C.vert },
+  { cle: 'e-d-1', groupe: 'e', nom: '(e) deux écrêtés : le 1er seul, dans la base', x: 560, y: 520, attendu: C.jaune },
+  { cle: 'e-d-12', groupe: 'e', nom: '(e) deux écrêtés : le 2e sur le 1er, dans la base', x: 610, y: 520, attendu: C.magenta },
+  { cle: 'e-d-2', groupe: 'e', nom: '(e) deux écrêtés : le 2e seul, dans la base', x: 680, y: 520, attendu: C.magenta },
+  { cle: 'e-d-2-hors', groupe: 'e', nom: '(e) deux écrêtés : le 2e hors de la base : le fond', x: 760, y: 520, attendu: 'fond' },
+  { cle: 'e-d-1-hors', groupe: 'e', nom: '(e) deux écrêtés : le 1er hors de la base : le fond', x: 498, y: 520, attendu: 'fond' },
+  { cle: 'e-v-dans', groupe: 'e', nom: '(e) Alpha Lock après gomme : sur l’encre hors bande', x: 855, y: 500, attendu: { trait: 'verrousG' } },
+  { cle: 'e-v-bande', sousBande: true, groupe: 'e', nom: '(e) Alpha Lock après gomme : SOUS la bande, plus d’encre : le fond', x: 895, y: 500, attendu: 'fond' },
+  { cle: 'e-v-hors', groupe: 'e', nom: '(e) Alpha Lock après gomme : hors de l’encre : le fond', x: 995, y: 500, attendu: 'fond' },
+  { cle: 'e-v-encre', groupe: 'e', nom: '(e) témoin : l’encre du calque verrouillé, hors trait', x: 855, y: 527, attendu: C.rouge },
+  { cle: 'e-v-recouvre', groupe: 'e', nom: '(e) Alpha Lock : une encre PLUS RÉCENTE de son calque le recouvre (l’empilement tient)', x: 935, y: 500, attendu: C.turquoise },
+  { cle: 'e-m', groupe: 'e', nom: '(e) écrêté MASQUÉ : sa base seule', x: 570, y: 585, attendu: C.vert },
+  { cle: 'e-c', groupe: 'e', nom: '(e) écrêté sur base MASQUÉE : le fond (chaîne sans support)', x: 750, y: 585, attendu: 'fond' },
+  { cle: 'e-e-dans', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : sur son encre, dans la base', x: 855, y: 260, attendu: { trait: 'verrousV' } },
+  { cle: 'e-e-base', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : dans la base, hors de son encre : la base', x: 945, y: 260, attendu: C.vert },
+  { cle: 'e-e-hors', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : sur son encre, hors de la base : le fond', x: 818, y: 260, attendu: 'fond' },
+  { cle: 'e-e-rien', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : ni encre ni base : le fond', x: 990, y: 260, attendu: 'fond' },
+  // La remise à zéro des bits : sans elle, la 2e plage lirait les marques de la 1re.
+  { cle: 'e-raz-base', groupe: 'e', nom: '(e) deux chaînes : l’écrêté de la 2e ne lit pas la base de la 1re (bit de base remis à zéro)', x: 560, y: 360, attendu: C.vert },
+  { cle: 'e-raz-base-1', groupe: 'e', nom: '(e) deux chaînes : l’écrêté de la 1re, sur sa base', x: 615, y: 360, attendu: C.orange },
+  { cle: 'e-raz-base-2', groupe: 'e', nom: '(e) deux chaînes : l’écrêté de la 2e, sur sa base', x: 800, y: 360, attendu: C.magenta },
+  { cle: 'e-raz-propre', groupe: 'e', nom: '(e) deux calques à Alpha Lock : le trait du 2e ne lit pas l’encre du 1er (bit propre remis à zéro)', x: 960, y: 525, attendu: C.rouge },
+  { cle: 'e-raz-propre-2', groupe: 'e', nom: '(e) deux calques à Alpha Lock : le trait du 2e, sur son encre', x: 960, y: 590, attendu: { trait: 'verrous2' } },
 ]
 
 /** LOIN puis PRÈS sur une liste de points : rend { loin, pres, ... } par clef. */
@@ -440,8 +567,115 @@ async function recuireSousMasqueFaux(page, mode, points) {
   return { n, loin }
 }
 
+/**
+ * LES DEUX MÉCANISMES D'A44 SABOTÉS, un à la fois, dans la page (contre-preuves du
+ * build testé) — sans quoi rien ne prouverait que (e) les voit :
+ *  - 'raz'   : les remises à zéro de bits retirées (`etat & 7`, le seul régime, cf.
+ *              `ETAT_REGIME` de tiles.ts) : la 2e plage qui marque un bit lit alors
+ *              les marques de la 1re (`e-raz-…` doivent tomber) ;
+ *  - 'ordre' : les traits verrouillés posés AU PLUS PROCHE (`prof` = 1) : l'empilement
+ *              ne tient plus que par l'ordre des passages, où ils viennent APRÈS
+ *              l'encre de leur calque (`e-v-recouvre` doit tomber).
+ * Les tuiles sont recuites sabotées et relevées LOIN, puis la cuisson est rendue.
+ */
+async function recuireSabote(page, sabotage, points) {
+  // Un build sans stencil de tuile (d'avant A44) n'a rien à saboter.
+  if (!(await page.evaluate(() => typeof window.__encre.tiles.poserStencil === 'function'))) return null
+  await page.evaluate((sab) => {
+    const T = window.__encre.tiles
+    const orig = T.gommesEnTete
+    T.gommesEnTete = function (job) {
+      orig.call(this, job)
+      if (!job.etat) return
+      for (let i = 0; i < job.etat.length; i++) {
+        if (sab === 'raz') job.etat[i] &= 7
+        else if ((job.etat[i] & 7) === 4 || (job.etat[i] & 7) === 7) job.prof[i] = 1
+      }
+    }
+    window.__rendreCuisson = () => {
+      delete T.gommesEnTete
+      T.clear()
+    }
+    T.clear()
+  }, sabotage)
+  await pose(page, 500, 500, 1)
+  await page.waitForFunction(() => window.__encre.state().farMode && window.__encre.tiles.coverageComplete, null, { timeout: 90000 }).catch(() => {})
+  await dodo(1200) // fondu d'apparition des tuiles : ms RÉELLES (leçon n°41)
+  const loin = new Map()
+  for (const p of points) loin.set(p.cle, await couleurEn(page, p.x, p.y))
+  await page.evaluate(() => window.__rendreCuisson())
+  return loin
+}
+
+/** LOIN seulement (tuiles déjà en cache ou recuites) : rend une Map par clef. */
+async function releverLoin(page, points) {
+  await pose(page, 500, 500, 1)
+  await page.waitForFunction(() => window.__encre.state().farMode && window.__encre.tiles.coverageComplete, null, { timeout: 90000 }).catch(() => {})
+  await dodo(1200) // fondu d'apparition des tuiles : ms RÉELLES (leçon n°41)
+  const loin = new Map()
+  for (const p of points) loin.set(p.cle, await couleurEn(page, p.x, p.y))
+  return loin
+}
+
+/**
+ * UN CALQUE VIDE GLISSÉ ENTRE LA BASE ET L'ÉCRÊTÉ de (c), par le vrai chemin (le
+ * « + » du panneau : `onAdd`, au-dessus du calque ACTIF), puis ⌘Z (A44). La base de
+ * l'écrêté devient le calque vide — de près l'écrêté disparaît — sans qu'aucun trait
+ * bouge : aucune invalidation par bbox ne le voit, seule l'époque des chaînes
+ * (`LayerStack.chainesEpoque`) fait recuire les tuiles. Relevé LOIN et PRÈS après
+ * l'insertion, puis après ⌘Z. `figer` (contre-preuve, build à époque seulement) :
+ * l'époque lue par les tuiles est figée dans la page — la vue lointaine doit alors
+ * rester PÉRIMÉE (relevé LOIN seul, sur les tuiles d'avant l'insertion).
+ */
+async function insererEntreBaseEtEcrete(page, ids, figer = false) {
+  const pts = [
+    { cle: 'x-dans', x: 740, y: 660 },
+    { cle: 'x-hors', x: 860, y: 660 },
+  ]
+  await exiger(page, 'calques.modifier', { id: ids.base, actif: true })
+  if (figer) {
+    await page.evaluate(() => {
+      const T = window.__encre.tiles
+      T.__chaines = T.layerInfo.chaines
+      T.layerInfo.chaines = () => T.chainesVues
+    })
+  }
+  const avant = await page.evaluate(() => window.__encre.stack.layers().length)
+  const nouveau = await page.evaluate(() => {
+    const E = window.__encre
+    E.layerHooks.onAdd()
+    return E.stack.activeId
+  })
+  const docInsere = await page.evaluate(([e, b, n]) => {
+    const E = window.__encre
+    const S = E.stack
+    return {
+      n: S.layers().length,
+      base: S.clipBaseRec(e)?.id ?? null,
+      vide: E.strokes.filter((s) => !s.deleted && s.layerId === n).length,
+      entre: S.orderIndex(b) < S.orderIndex(n) && S.orderIndex(n) < S.orderIndex(e),
+    }
+  }, [ids.ecrete, ids.base, nouveau])
+  const insere = figer ? { loin: await releverLoin(page, pts) } : await relever(page, pts)
+  if (figer) {
+    await page.evaluate(() => {
+      const T = window.__encre.tiles
+      T.layerInfo.chaines = T.__chaines
+      delete T.__chaines
+    })
+  }
+  await page.keyboard.press('Meta+z')
+  await frame(page, 3)
+  const docAnnule = await page.evaluate(([e, n]) => {
+    const S = window.__encre.stack
+    return { n: S.layers().length, base: S.clipBaseRec(e)?.id ?? null, parti: !S.has(n) }
+  }, [ids.ecrete, nouveau])
+  const annule = figer ? null : await relever(page, pts.slice(0, 1))
+  return { avant, nouveau, docInsere, insere, docAnnule, annule }
+}
+
 /** Points de (a) et (b) dans la tuile (0, 0) du niveau 0 (monde [0, 512[²). */
-const POINTS_00 = () => POINTS.filter((q) => q.groupe !== 'c' && q.x < 512 && q.y < 512)
+const POINTS_00 = () => POINTS.filter((q) => (q.groupe === 'a' || q.groupe === 'b') && q.x < 512 && q.y < 512)
 
 /** Joue la scène sur un build et rend tout ce qu'il faut pour les verdicts.
  * `profondeur` : joue aussi la recuisson sous masque faux (build testé seulement). */
@@ -459,12 +693,31 @@ async function jouerScene(base, j, etiquette, profondeur = false) {
       { cle: 's-haut', x: 660, y: 300 },
     ])
     await page.evaluate((id) => window.__encre.layerHooks.onSolo(id), sc.ids.milieu)
+    // SOLO sur un calque ÉCRÊTÉ (A44) : il se montre BRUT, de près (`compose` : pas
+    // d'écrêtage sous Solo) comme loin (`clipBaseOf` : −1 sous Solo).
+    await page.evaluate((id) => window.__encre.layerHooks.onSolo(id), sc.ids.ecrete)
+    const soloEcrete = await relever(page, [
+      { cle: 's-ecrete-dans', x: 740, y: 660 },
+      { cle: 's-ecrete-hors', x: 860, y: 660 },
+    ])
+    await page.evaluate((id) => window.__encre.layerHooks.onSolo(id), sc.ids.ecrete)
+    // Un calque vide glissé entre la base et l'écrêté, puis ⌘Z — et, sur un build à
+    // époque des chaînes, la même chose l'époque figée (contre-preuve).
+    const insertion = await insererEntreBaseEtEcrete(page, sc.ids)
+    const aEpoque = await page.evaluate(() => typeof window.__encre.tiles.layerInfo.chaines === 'function')
+    const insertionFigee = profondeur && aEpoque ? await insererEntreBaseEtEcrete(page, sc.ids, true) : null
+    const sabotages = profondeur
+      ? {
+          raz: await recuireSabote(page, 'raz', POINTS.filter((q) => q.cle.startsWith('e-raz-'))),
+          ordre: await recuireSabote(page, 'ordre', POINTS.filter((q) => q.cle === 'e-v-recouvre')),
+        }
+      : null
     // En DERNIER : le sabotage 'gl' laisse le cache d'état de Pixi faux.
     const masqueFaux = profondeur
       ? { pixi: await recuireSousMasqueFaux(page, 'pixi', POINTS_00()), gl: await recuireSousMasqueFaux(page, 'gl', POINTS_00()) }
       : null
     if (s.erreurs.length > 0) j.note(`${etiquette} : erreurs de page ${s.erreurs.slice(0, 3).join(' | ')}`)
-    return { ...sc, ...r, solo, masqueFaux, erreurs: s.erreurs.length }
+    return { ...sc, ...r, solo, soloEcrete, insertion, insertionFigee, sabotages, masqueFaux, erreurs: s.erreurs.length }
   } finally {
     await Promise.race([s.fermer().catch(() => {}), dodo(15000)])
   }
@@ -475,6 +728,7 @@ function attenduDe(p, t) {
   if (p.attendu === null) return null
   if (p.attendu === 'fond') return [(t.doc.fondTuiles >> 16) & 255, (t.doc.fondTuiles >> 8) & 255, t.doc.fondTuiles & 255]
   if (p.attendu === 'trait') return t.doc.verrous.length > 0 ? rgbDe(t.doc.verrous[0].couleur) : null
+  if (typeof p.attendu === 'object') return t.doc[p.attendu.trait].length > 0 ? rgbDe(t.doc[p.attendu.trait][0].couleur) : null
   return rgbDe(p.attendu)
 }
 
@@ -498,6 +752,29 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
   j.cas('prémisse · propriétés de calque lues sur le document', 'Enseigne masquée + Lueur · Produit multiply · Quarante 0,4 · Écrêté écrêté · Verrou alpha · groupe masqué · Flou',
     JSON.stringify({ m: d.enseigneMasquee, fx: d.enseigneFx, p: d.produit, q: d.quarante, e: d.ecreteClip, v: d.verrouCalque, g: d.groupeMasque, f: d.flouFx }),
     d.enseigneMasquee && d.enseigneFx.includes('bloom') && d.produit === 'multiply' && d.quarante === 0.4 && d.ecreteClip && d.verrouCalque && d.groupeMasque && d.flouFx.includes('flou'))
+  // (e) — A44
+  const bg = d.bandesBaseG
+  j.cas('prémisse · (e) UNE bande dans Base gommée, qui couvre (590, 432), ni x = 540 ni x = 650, et s’arrête dans l’aplat (morsure partielle) ; l’aplat reste UN trait', '1 bande, x0 ∈ ]543, 587[, x1 ∈ ]593, 647[, y0 < 429, y1 ∈ ]435, 470[ · 1 trait d’encre',
+    JSON.stringify({ bg, encre: d.encreBaseG }), bg.length === 1 && bg[0].x0 > 543 && bg[0].x0 < 587 && bg[0].x1 > 593 && bg[0].x1 < 647 && bg[0].y0 < 429 && bg[0].y1 > 435 && bg[0].y1 < 470 && d.encreBaseG === 1)
+  const bvg = d.bandesVerrouG
+  const vg = d.verrousG
+  j.cas('prémisse · (e) UNE bande dans Verrou gommé, qui couvre (895, 500), pas x = 855, et s’arrête dans l’aplat ; l’aplat reste UN trait (+ l’encre turquoise)', '1 bande, x0 ∈ ]858, 892[, x1 > 898, y0 < 497, y1 ∈ ]503, 535[ · 2 traits d’encre',
+    JSON.stringify({ bvg, encre: d.encreVerrouG }), bvg.length === 1 && bvg[0].x0 > 858 && bvg[0].x0 < 892 && bvg[0].x1 > 898 && bvg[0].y0 < 497 && bvg[0].y1 > 503 && bvg[0].y1 < 535 && d.encreVerrouG === 2)
+  j.cas('prémisse · (e) UN trait sous Alpha Lock dans Verrou gommé, PLUS RÉCENT que sa bande, de x < 852 à x > 998 sur y = 500, sans toucher y = 524', '1 trait alphaLocked, order > bande',
+    JSON.stringify({ vg, bande: d.ordreBandesVerrouG }), vg.length === 1 && d.ordreBandesVerrouG.length === 1 && vg[0].order > d.ordreBandesVerrouG[0] &&
+    vg[0].x0 < 852 && vg[0].x1 > 998 && vg[0].y0 < 497 && vg[0].y1 > 503 && vg[0].y1 < 524)
+  const rv = d.recouvreVerrouG
+  j.cas('prémisse · (e) UNE encre turquoise NON verrouillée dans Verrou gommé, PLUS RÉCENTE que le trait verrouillé', '1 trait, non verrouillé, order > verrouillé',
+    JSON.stringify(rv), rv.length === 1 && rv[0].verrouille === false && vg.length === 1 && rv[0].order > vg[0].order)
+  const vv = d.verrousV
+  j.cas('prémisse · (e) UN trait sous Alpha Lock dans « Écrêté verrouillé », de x < 815 à x > 993 sur y = 260', '1 trait alphaLocked',
+    JSON.stringify(vv), vv.length === 1 && vv[0].x0 < 815 && vv[0].x1 > 993 && vv[0].y0 < 257 && vv[0].y1 > 263)
+  const v2 = d.verrous2
+  j.cas('prémisse · (e) UN trait sous Alpha Lock dans le second calque verrouillé, de y < 522 à y > 593 sur x = 960', '1 trait alphaLocked',
+    JSON.stringify(v2), v2.length === 1 && v2[0].x0 < 957 && v2[0].x1 > 963 && v2[0].y0 < 522 && v2[0].y1 > 593)
+  j.cas('prémisse · (e) huit écrêtés EFFECTIFS sur les bases voulues ; « Écrêté masqué » et « Base masquée » masqués', '8 × écrêté, bases = voulues, 2 masqués',
+    JSON.stringify({ e: d.ecretesE, lues: d.basesLues, voulues: d.basesE, m: d.masquesE }),
+    d.ecretesE.every((x) => x === true) && d.basesLues.every((b, i) => b === d.basesE[i]) && d.masquesE.ecreteM && d.masquesE.baseCachee)
   j.cas('prémisse · ×1 en champ lointain, couverture complète ; points libres de toute interface', 'farMode, couverture, 0 obstacle',
     `${JSON.stringify(t.etatFar)} · obstacles ${JSON.stringify(t.gene)} · ${d.traits} traits`, t.okFar && t.etatFar.far && t.etatFar.couv && t.gene.length === 0)
   j.cas('prémisse · ×3 en chunks à chaque point', '0 point en champ lointain', `${t.farPres}`, t.farPres === 0)
@@ -519,7 +796,7 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
     j.cas(`prémisse · ${p.nom} : la vue PROCHE est juste`, txt(a), txt(pr), ecartMax(pr, a) <= TOL)
   }
 
-  // ─── (a) et (b) : LA GOMME ET LE CALQUE MASQUÉ ───
+  // ─── (a) et (b) : LA GOMME ET LE CALQUE MASQUÉ ; (e) : L'ÉCRÊTAGE ET L'ALPHA LOCK (A44) ───
   for (const p of POINTS.filter((q) => q.groupe !== 'c')) {
     const lo = t.loin.get(p.cle)
     const pr = t.pres.get(p.cle)
@@ -544,6 +821,15 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
     const pr = t.solo.pres.get(cle)
     j.cas(`(c) Solo sur Milieu — ${nom} : LOIN = PRÈS`, `tuiles ${txt(pr)} (±${TOL})`, `tuiles ${txt(lo)} · chunks ${txt(pr)}`, ecartMax(lo, pr) <= TOL)
   }
+  const se = t.soloEcrete
+  j.cas('prémisse · SOLO sur l’écrêté : ×1 en champ lointain couvert, ×3 en chunks, et de près il se montre BRUT (orange dans et hors de sa base)', 'farMode, couverture, 0 point loin, 2 × orange',
+    `${JSON.stringify(se.etatFar)} · ${se.farPres} · ${txt(se.pres.get('s-ecrete-dans'))} ${txt(se.pres.get('s-ecrete-hors'))}`,
+    se.okFar && se.etatFar.couv && se.farPres === 0 && ecartMax(se.pres.get('s-ecrete-dans'), rgbDe(C.orange)) <= TOL && ecartMax(se.pres.get('s-ecrete-hors'), rgbDe(C.orange)) <= TOL)
+  for (const [cle, nom] of [['s-ecrete-dans', 'dans sa base'], ['s-ecrete-hors', 'HORS de sa base : brut, donc orange']]) {
+    const lo = se.loin.get(cle)
+    const pr = se.pres.get(cle)
+    j.cas(`(e) Solo sur l’écrêté — ${nom} : LOIN = PRÈS`, `tuiles ${txt(pr)} (±${TOL})`, `tuiles ${txt(lo)} · chunks ${txt(pr)}`, ecartMax(lo, pr) <= TOL)
+  }
 
   // ─── LA PROFONDEUR REPART VIERGE À CHAQUE TUILE, même sous un masque faux ───
   const ecartsMasque = (mf) => POINTS_00().filter((p) => ecartMax(mf.loin.get(p.cle), t.loin.get(p.cle)) > TOL)
@@ -562,19 +848,69 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
       `${fg.length} écart(s) : ${fg.map((p) => `${p.cle} ${txt(mg.loin.get(p.cle))}`).join(' ; ')}`, fg.length === 0, { contrePreuve: true })
   }
 
+  // ─── A44 : UN CALQUE VIDE ENTRE LA BASE ET L'ÉCRÊTÉ, puis ⌘Z ───
+  const ins = t.insertion
+  j.cas('prémisse · (e) « + » sur la base : un calque VIDE naît entre la base et l’écrêté, qui devient la nouvelle base', '1 calque de plus, entre les deux, 0 trait, base = le nouveau',
+    JSON.stringify({ avant: ins.avant, ...ins.docInsere, nouveau: ins.nouveau }),
+    ins.docInsere.n === ins.avant + 1 && ins.docInsere.entre && ins.docInsere.vide === 0 && ins.docInsere.base === ins.nouveau)
+  const fondRgb = [(d.fondTuiles >> 16) & 255, (d.fondTuiles >> 8) & 255, d.fondTuiles & 255]
+  j.cas('prémisse · (e) calque vide inséré : de près l’écrêté disparaît (sa base est vide) — la base seule, puis le fond',
+    `${txt(rgbDe(C.vert))} · ${txt(fondRgb)}`, `${txt(ins.insere.pres.get('x-dans'))} · ${txt(ins.insere.pres.get('x-hors'))}`,
+    ecartMax(ins.insere.pres.get('x-dans'), rgbDe(C.vert)) <= TOL && ecartMax(ins.insere.pres.get('x-hors'), fondRgb) <= TOL)
+  for (const [cle, nom] of [['x-dans', 'dans l’ancienne base'], ['x-hors', 'hors de l’ancienne base']]) {
+    const lo = ins.insere.loin.get(cle)
+    const pr = ins.insere.pres.get(cle)
+    j.cas(`(e) calque vide glissé entre la base et l’écrêté — ${nom} : LOIN = PRÈS`, `tuiles ${txt(pr)} (±${TOL})`, `tuiles ${txt(lo)} · chunks ${txt(pr)}`, ecartMax(lo, pr) <= TOL)
+  }
+  j.cas('prémisse · (e) ⌘Z retire le calque vide : l’écrêté retrouve sa base, et de près il revient', `parti, base = « Base écrêtage », ${txt(rgbDe(C.orange))}`,
+    `${JSON.stringify(ins.docAnnule)} · ${txt(ins.annule.pres.get('x-dans'))}`,
+    ins.docAnnule.parti && ins.docAnnule.n === ins.avant && ins.docAnnule.base === t.ids.base && ecartMax(ins.annule.pres.get('x-dans'), rgbDe(C.orange)) <= TOL)
+  {
+    const lo = ins.annule.loin.get('x-dans')
+    const pr = ins.annule.pres.get('x-dans')
+    j.cas('(e) … puis ⌘Z — l’écrêté sur sa base : LOIN = PRÈS', `tuiles ${txt(pr)} (±${TOL})`, `tuiles ${txt(lo)} · chunks ${txt(pr)}`, ecartMax(lo, pr) <= TOL)
+  }
+  if (t.insertionFigee === null) {
+    j.nonJoue('contre-preuve · époque des chaînes FIGÉE : la vue lointaine suit quand même le calque inséré', 'build sans époque des chaînes (d’avant A44)')
+  } else {
+    const f = t.insertionFigee
+    const lo = f.insere.loin.get('x-dans')
+    const pr = ins.insere.pres.get('x-dans')
+    j.cas('contre-preuve · époque des chaînes FIGÉE : la vue lointaine suit quand même le calque inséré', `tuiles ${txt(pr)} (±${TOL})`,
+      `tuiles ${txt(lo)} · vérité ${txt(pr)} · base lue ${f.docInsere.base === f.nouveau ? 'le calque vide' : f.docInsere.base} · ⌘Z ${f.docAnnule.parti ? 'fait' : 'RATÉ'}`,
+      ecartMax(lo, pr) <= TOL, { contrePreuve: true })
+  }
+
+  // ─── A44 : chaque mécanisme saboté doit se voir ───
+  if (t.sabotages === null || t.sabotages.raz === null) {
+    j.nonJoue('contre-preuve · A44 sabotée (remise à zéro, ordre des verrouillés)', 'build sans stencil de tuile (d’avant A44) : rien à saboter')
+  } else {
+    const faux = (loin, cles) => cles.filter((c) => ecartMax(loin.get(c), t.pres.get(c)) > TOL)
+    const fr = faux(t.sabotages.raz, ['e-raz-base', 'e-raz-base-1', 'e-raz-base-2', 'e-raz-propre', 'e-raz-propre-2'])
+    j.cas('contre-preuve · sans REMISE À ZÉRO des bits, la 2e plage qui marque ne lit pas les marques de la 1re', '0 écart',
+      `${fr.length} écart(s) : ${fr.map((c) => `${c} ${txt(t.sabotages.raz.get(c))}`).join(' ; ')}`, fr.length === 0, { contrePreuve: true })
+    const fo = faux(t.sabotages.ordre, ['e-v-recouvre'])
+    j.cas('contre-preuve · traits verrouillés AU PLUS PROCHE : l’encre plus récente de leur calque reste dessus', '0 écart',
+      `${fo.length} écart(s) : ${fo.map((c) => `${c} ${txt(t.sabotages.ordre.get(c))}`).join(' ; ')}`, fo.length === 0, { contrePreuve: true })
+  }
+
   // ─── CONTRE-PREUVES ───
   const r1 = t.loin.get('a-t-bas')
   const r2 = t.loin.get('a-t-milieu')
   j.cas('contre-preuve · le relevé confond l’aplat rouge et l’aplat bleu', `${txt(r1)} ≡ ${txt(r2)}`, `${txt(r1)} vs ${txt(r2)}`, ecartMax(r1, r2) <= TOL, { contrePreuve: true })
   if (TEMOIN === null) {
-    j.nonJoue('contre-preuve · le témoin (build sans le correctif) passe (a) et (b)', 'ENCRE_URL_TEMOIN absent — servir le build SANS le correctif et passer son URL')
-  } else if (LEGACY) {
-    j.nonJoue('contre-preuve · le témoin (build sans le correctif) passe (a) et (b)', 'legacy=1 : ses écarts sont SOUS les bandes, qui n’ont pas de référence de près dans ce moteur')
+    j.nonJoue('contre-preuve · le témoin (build sans le correctif) passe (a), (b), (e) et l’écrêtage / l’Alpha Lock de (c)', 'ENCRE_URL_TEMOIN absent — servir le build SANS le correctif et passer son URL')
   } else {
     const w = await jouerScene(TEMOIN, j, 'témoin')
-    const faux = POINTS.filter((q) => q.groupe !== 'c').filter((p) => ecartMax(w.loin.get(p.cle), w.pres.get(p.cle)) > TOL)
+    // Tout ce que le build testé doit tenir hors dette : (a), (b), (e) et les deux cas de
+    // (c) soldés par A44. Un témoin d'avant A32 tombe sur (a)/(b), un témoin d'avant A44
+    // (13f0dec) sur (e) et les cas soldés. Sous legacy=1, les points SOUS une bande n'ont
+    // pas de référence de près (cf. `LEGACY`) : le témoin se juge sur les autres.
+    const faux = POINTS.filter((q) => q.groupe !== 'c' || q.cle === 'c-ecrete-hors' || q.cle === 'c-verrou-hors')
+      .filter((q) => !(LEGACY && q.sousBande))
+      .filter((p) => ecartMax(w.loin.get(p.cle), w.pres.get(p.cle)) > TOL)
     j.note(`témoin : ${faux.map((p) => `${p.cle} tuiles ${txt(w.loin.get(p.cle))} ≠ chunks ${txt(w.pres.get(p.cle))}`).join(' ; ') || 'aucun écart'}`)
-    j.cas('contre-preuve · le témoin (build sans le correctif) passe (a) et (b)', '0 écart sur (a) et (b)',
+    j.cas('contre-preuve · le témoin (build sans le correctif) passe (a), (b), (e) et l’écrêtage / l’Alpha Lock de (c)', '0 écart',
       `${faux.length} écart(s) : ${faux.map((p) => p.cle).join(', ')}`, w.okFar && faux.length === 0, { contrePreuve: true })
   }
 })

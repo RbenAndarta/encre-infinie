@@ -573,10 +573,11 @@ export class LayerStack {
   }
 
   /** Opacité effective pour les tuiles : 0 si masqué (Solo compris). Un
-   * calque écrêté dont la base est masquée est invisible aussi — le champ
-   * lointain approxime l'écrêtage en normal (comme les blend modes, leçon
-   * n°31 : les tuiles ne vivent qu'aux échelles où l'à-peu-près ne ment
-   * pas trop), mais il respecte la visibilité. */
+   * calque écrêté dont la base est masquée est invisible aussi, comme dans
+   * `compose` (chaîne sans support). L'écrêtage lui-même se cuit dans la
+   * tuile (A44, `clipBaseOf`) ; les blend modes, eux, y restent approximés en
+   * normal (leçon n°31 : les tuiles ne vivent qu'aux échelles où l'à-peu-près
+   * ne ment pas trop). */
   alphaOf(id: number): number {
     const sc = this.byId.get(id)
     if (!sc || !this.effVisible(sc.rec)) return 0
@@ -586,6 +587,33 @@ export class LayerStack {
     }
     return sc.rec.opacity
   }
+
+  /** Base d'écrêtage EFFECTIVE pour les tuiles (A44) : l'id de la base quand le
+   * calque est écrêté (drapeau posé, pas rangée du bas) hors Solo — le calque
+   * isolé se montre BRUT, comme dans `compose` (`clipOn`) ; −1 sinon. */
+  clipBaseOf(id: number): number {
+    if (this.soloId !== null || !this.isClipped(id)) return -1
+    return this.clipBaseRec(id)?.id ?? -1
+  }
+
+  /**
+   * ÉPOQUE DES CHAÎNES D'ÉCRÊTAGE (A44), lue par les tuiles qui cuisent
+   * l'écrêtage : elles se recuisent quand elle bouge. Une chaîne est
+   * POSITIONNELLE — sa base est le premier calque non écrêté en dessous — donc
+   * un changement de STRUCTURE de la pile la recompose sans toucher un trait :
+   * un calque vide glissé entre la base et l'écrêté change la base, et aucune
+   * invalidation par bbox ne le voit. Deux écrivains, et ce sont les seuls :
+   *  - `reindex`, passage OBLIGÉ de l'ajout, de la suppression, du déplacement,
+   *    du réordonnancement et de la restauration de la pile — donc aussi de
+   *    leurs annulations, qui rappellent ces mêmes méthodes, du collage, de la
+   *    duplication, de la fusion, du chargement et de l'import ;
+   *  - `setClip`.
+   * `reindex` ne la bouge que si la pile porte un calque écrêté : sans
+   * écrêtage, aucune recuisson de plus. (Supprimer le DERNIER écrêté ne
+   * recompose aucune autre chaîne — un écrêté n'est la base de personne — et ses
+   * traits, retirés, invalident déjà leurs tuiles.)
+   */
+  chainesEpoque = 0
 
   /** Écrêtage EFFECTIF (positionnel) : drapeau posé ET pas rangée du bas. */
   isClipped(id: number): boolean {
@@ -909,6 +937,7 @@ export class LayerStack {
     const sc = this.byId.get(id)
     if (!sc) return
     sc.rec.clip = v
+    this.chainesEpoque++
     this.syncMode()
     this.onChange?.()
   }
@@ -2135,7 +2164,13 @@ export class LayerStack {
 
   private reindex(): void {
     this.orderById.clear()
-    for (let i = 0; i < this.scenes.length; i++) this.orderById.set(this.scenes[i]!.rec.id, i)
+    let ecrete = false
+    for (let i = 0; i < this.scenes.length; i++) {
+      const rec = this.scenes[i]!.rec
+      this.orderById.set(rec.id, i)
+      if (rec.clip === true) ecrete = true
+    }
+    if (ecrete) this.chainesEpoque++
   }
 
   /** Le calque a-t-il quelque chose à dessiner cette frame ? */
