@@ -59,6 +59,7 @@
     "banc:gomme-echelle": "node bancs/banc-gomme-echelle.mjs",
     "banc:gomme-regle": "node bancs/banc-gomme-regle.mjs",
     "banc:gomme-stylet": "node bancs/banc-gomme-stylet.mjs",
+    "banc:gomme-apercu-calques": "node bancs/banc-gomme-apercu-calques.mjs",
     "banc:capture-gomme": "node bancs/banc-gomme-echelle.mjs --capture",
     "banc:etage": "node bancs/banc-etage.mjs",
     "banc:capture-etage": "node bancs/banc-etage.mjs --capture",

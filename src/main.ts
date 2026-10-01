@@ -6545,6 +6545,94 @@ function cacherRepliquesVives(): void {
 }
 
 /**
+ * SŒURS VIVES DU RUBAN DE GOMME (constat A41) — l'aperçu de la gomme pixel
+ * « tous les calques » sur les calques AUTRES que l'actif.
+ *
+ * Le ruban de gomme vif ne creuse que là où il est rendu : premier enfant du
+ * root ACTIF, il écrit sa profondeur dans le render target de ce calque-là, que
+ * `compose` vide au calque suivant. L'aperçu ne montrait donc que l'actif, alors
+ * que le relâché efface chaque calque de la portée (`planifierGomme` y découpe,
+ * ou `bandesSoeurs` y pose une bande sœur) — mesuré : encoches 289/289/0 px à
+ * l'écran pendant le geste, 0/0/0 au relâché. L'aperçu promettait MOINS que le
+ * résultat.
+ *
+ * LA PORTÉE EST `eraseScope`, le latch du posé, et rien d'autre : la valeur que
+ * `bandesSoeurs`, `bandesNoeuds` et `planifierGomme` lisent au relâché. Une
+ * seule décision (`porteeGomme`), deux lecteurs (leçon n°105) — verrouillé et
+ * masqué sont exclus ici parce qu'ils le sont là, et pour aucune autre raison.
+ * Le calque sauté est l'actif DU MOMENT, comme `bandesSoeurs` saute
+ * `rec.layerId` (l'actif au relâché) : relu à chaque frame, l'ensemble creusé
+ * reste celui du relâché même si l'actif change en plein geste.
+ *
+ * Même principe que les répliques juste au-dessus : des meshes qui PARTAGENT la
+ * géométrie, la texture et l'état GPU du ruban (`synchroniserReplique`) — aucune
+ * tessellation, aucun buffer, un appel de dessin par calque mordu. Sous un guide
+ * de symétrie, chaque calque reçoit AUSSI les répliques miroir : au relâché,
+ * `emettreRepliques` pose les bandes sœurs de chaque réplique.
+ *
+ * Appelée depuis le ticker juste après `majRepliquesVives`, donc au plus une
+ * fois par frame, jamais par point ; sort sur une comparaison quand la portée
+ * est le calque actif seul (`eraseScope === null`, le défaut).
+ */
+const soeursVives: Mesh[] = []
+/** L'identité, pour une sœur qui portait une matrice miroir à la frame d'avant. */
+const matIdentite = new Matrix()
+
+function majSoeursVives(src: MeshSimple): void {
+  if (eraseScope === null) return
+  const mats = symetrieActive() ? matricesEcran(camera) : null
+  const n = mats === null ? 1 : 1 + mats.length
+  let k = 0
+  for (const layerId of eraseScope) {
+    if (layerId === stack.activeId) continue
+    // `null` : calque supprimé en plein geste — il n'y a plus rien à creuser.
+    const root = stack.rootOf(layerId)
+    if (root === null) continue
+    for (let i = 0; i < n; i++) {
+      let s = soeursVives[k]
+      // `destroyed` : la garde des répliques, pour la même raison — supprimer un
+      // calque détruit son root AVEC ses enfants.
+      if (s === undefined || s.destroyed) {
+        s = new Mesh({ geometry: src.geometry, texture: src.texture, state: src.state })
+        soeursVives[k] = s
+      }
+      k++
+      synchroniserReplique(s, src)
+      // En PREMIER enfant, là où `setActive` range le ruban de gomme : avant les
+      // chunks, sa profondeur rejette ce que le calque dessine ensuite.
+      if (s.parent !== root) {
+        s.removeFromParent()
+        root.addChildAt(s, 0)
+      }
+      if (i === 0) s.setFromMatrix(matIdentite)
+      else {
+        const m = mats![i - 1]!
+        matReplique.set(m.a, m.b, m.c, m.d, m.tx, m.ty)
+        s.setFromMatrix(matReplique)
+      }
+      s.visible = true
+    }
+  }
+  // Les sœurs en surnombre (un calque sorti de la portée réelle en plein geste :
+  // devenu l'actif, ou supprimé) s'éteignent — une détruite n'a rien à éteindre.
+  for (let i = k; i < soeursVives.length; i++) {
+    const s = soeursVives[i]!
+    if (!s.destroyed) s.visible = false
+  }
+}
+
+/** Les sœurs suivent le ruban dans TOUTES ses sorties, aux trois sites de
+ * `cacherRepliquesVives` (leçon n°49), et QUITTENT leur calque comme elles :
+ * hors d'un geste, elles ne sont l'enfant de personne. */
+function cacherSoeursVives(): void {
+  for (const s of soeursVives) {
+    if (s.destroyed) continue
+    s.visible = false
+    if (s.parent !== null) s.removeFromParent()
+  }
+}
+
+/**
  * RÉPLIQUES DU TRAIT DOUX VIF (moteur de brosses, D1) — la symétrie (8.1) pour
  * le vif en COUVERTURE. Même principe que celles du ruban : N meshes qui
  * PARTAGENT la géométrie (les cellules instanciées) et le shader (le lot, sa
@@ -9275,6 +9363,7 @@ function cancelStroke(): void {
   liveMesh.visible = false
   liveEraseMesh.visible = false
   cacherRepliquesVives() // symétrie (8.1) : elles suivent le ruban, ici aussi
+  cacherSoeursVives() // gomme « tous les calques » (A41) : elles aussi
   desarmerVifDoux() // le trait doux vif (D1) meurt avec le geste, ici aussi
   liveDirty = false
   cumulPressionActif = false // T9, seconde sortie du trait (leçon n°49)
@@ -22828,6 +22917,8 @@ function endStroke(): void {
         liveMesh.visible = false
         liveEraseMesh.visible = false
         cacherRepliquesVives()
+        // Les sœurs (A41) : la découpe vient de creuser les mêmes calques qu'elles.
+        cacherSoeursVives()
         desarmerVifDoux() // inarmé sous la gomme ; écrit pour que la sortie soit complète (leçon n°49)
         liveIsErase = false
         eraseScope = null
@@ -22987,6 +23078,9 @@ function endStroke(): void {
   // Les répliques du ruban s'éteignent avec lui : l'encre définitive vient
   // d'être posée, une réplique vive de plus serait un doublon d'une frame.
   cacherRepliquesVives()
+  // Les sœurs de la gomme « tous les calques » (A41) : leurs bandes sœurs
+  // viennent d'être posées, même raison.
+  cacherSoeursVives()
   // Le trait doux vif (D1) aussi — ou il vient d'être cédé au posé, et
   // `maillageVif` est déjà à `null`.
   desarmerVifDoux()
@@ -26234,6 +26328,9 @@ app.ticker.add(() => {
         // d'uploader — une tessellation, N matrices. Sort sur une comparaison
         // quand aucun guide n'émet.
         majRepliquesVives(target)
+        // GOMME « TOUS LES CALQUES » (A41) : la même géométrie, sur chaque autre
+        // calque de la portée. Sort sur une comparaison hors de ce réglage.
+        if (liveIsErase) majSoeursVives(target)
       }
     }
     /**

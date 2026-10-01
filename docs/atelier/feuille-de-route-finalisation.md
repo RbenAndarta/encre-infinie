@@ -96,7 +96,7 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [x] **Bout gomme du stylet Wacom** (fd521eb) : retourner le stylet gomme, au trait comme au pixel, sans voler la
       navigation, le Texte, les Guides ni une sélection vivante (refus nommé) ; efface le masque d'ajustement ; une
       gomme « tous les calques » interrompue efface comme au relâché — à vérifier sur la vraie Wacom de Reda
-- [ ] A41 — l'APERÇU de la gomme pixel « tous les calques » ne montre que le calque actif (le relâché efface tout)
+- [x] A41 — l'aperçu de la gomme pixel « tous les calques » creuse toute la portée (commit « A41 ») ; restent A64-A66
 - [x] **« Fusionner vers le bas »** ne change plus le dessin en silence (règle symétrique opacité / mode / visibilité,
       refus nommés, brouillons de l'IA qui « dessinent dans la cible » ; banc:fusion-bas HEAD 21 KO → 0) — 49d184a ; « Aplatir en image » (exact comme Procreate) viendra avec le calque-image (P4)
 - [ ] Lot UX de la séance 1 : A21, A23-A27, A29, A33, U10-U14

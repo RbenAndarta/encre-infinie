@@ -594,6 +594,14 @@ export class LayerStack {
     return this.byId.get(this.activeId)!.root
   }
 
+  /** Racine de rendu d'un calque QUELCONQUE — `null` s'il n'existe plus (pas de
+   * repli sur le bas de pile : un calque supprimé ne reçoit rien). Exposée pour
+   * l'aperçu de la gomme « tous les calques » (A41), qui range une sœur du ruban
+   * de gomme vif en PREMIER enfant de chaque calque de la portée. */
+  rootOf(id: number): Container | null {
+    return this.byId.get(id)?.root ?? null
+  }
+
   count(): number {
     return this.scenes.length
   }
