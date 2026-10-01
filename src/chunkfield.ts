@@ -474,7 +474,6 @@ export class ChunkField {
       // défait au premier changement de zoom — c'est très exactement ce qui est
       // arrivé à la teinte de sélection (leçon n°66, deux constructeurs).
       // Un APLAT n'a pas de brosse : grain nul (`remplissage/spec.md` § 3.3).
-      // Aucun n'entre au champ avant T3 — l'expression est déjà la sienne.
       s.erase || s.forme !== undefined ? 0 : (s.brush.grain ?? 0),
     )
     // premier append de l'entrée : zIndex de bande posé INCONDITIONNELLEMENT
@@ -508,6 +507,20 @@ export class ChunkField {
 
   has(id: number): boolean {
     return this.byStroke.has(id)
+  }
+
+  /**
+   * Range le mesh d'un APLAT SOUS LOUPE (pot de peinture, T3) dans la bande
+   * OPAQUE de ce champ, à son `order` — le jumeau d'`attacherDoux` pour l'encre
+   * opaque. Il y teste et y ÉCRIT la profondeur comme un chunk opaque : dessiné
+   * après la bande des gommes (qui le trouent) et avant le flux (qui le glace ou
+   * passe dessous selon l'`order`). L'ordre de dessin DANS la bande est
+   * indifférent (le depth tranche), le zIndex ne fait que l'y ranger. Même
+   * propriété que pour le trait doux : le champ n'en devient pas propriétaire.
+   */
+  attacherOpaque(mesh: Container, order: number): void {
+    mesh.zIndex = order
+    this.layer.addChild(mesh)
   }
 
   /**

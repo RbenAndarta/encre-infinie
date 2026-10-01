@@ -508,6 +508,7 @@ import {
   type AplatRec, type Peinture, type StrokeRec, type ToolKind, type TraitRec,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
+import { aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1000,7 +1001,7 @@ function repaintStroke(s: StrokeRec): void {
   const col = s.selTint ?? s.color
   // MÊME porte que la création du mesh (`meshFromGeo`) : une seconde expression
   // ici perdait le grain du trait sélectionné (leçon n°66). Un APLAT n'a ni
-  // brosse ni grain (T2 : ni mesh non plus — la branche l'attend pour T3).
+  // brosse ni grain : son mesh (legacy, geste, loupe — T3) se teinte sans grain.
   if (s.mesh) appliquerEncreMesh(s.mesh, col, s.forme === undefined ? (s.brush.grain ?? 0) : 0)
   if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).recolor(s.id, col, s.alpha)
 }
@@ -1329,6 +1330,23 @@ const strokes: StrokeRec[] = []
  * docs/moteur-ordre.md §« Confirmation empirique »). Suivi : `__encre.state()`.
  */
 let nextOrder = 0
+/**
+ * APLATS VIVANTS du document (pot de peinture, T3) — non supprimés, tous nœuds
+ * confondus. Son lecteur est la cuisson des tuiles (crochet `aplats` de
+ * `TileField`) : à zéro, la collecte d'une tuile est celle d'avant au caractère
+ * près, sans un trait lu ; au-dessus, elle range les aplats à part pour que le
+ * « 1 sur N » ne les écarte jamais. L'invariant tenu est donc « zéro ⇒ aucun
+ * aplat dans un index » : trop haut, il ne coûte qu'une lecture par id collecté ;
+ * trop bas, un aplat serait échantillonné hors de sa tuile (un trou).
+ *
+ * Ses écrivains, et il n'y en a pas d'autre : la naissance (`addAplat`, seule
+ * porte d'un aplat — geste, disque, `.encre`, copie de calque, fusion, façade),
+ * la suppression et la résurrection (`removeStroke` / `restoreStroke`, seuls
+ * écrivains de `deleted` — ⌘Z, ⇧⌘Z, Suppr, calque supprimé passent par eux), et
+ * la remise à neuf du document (`viderDocument`). En tête de module : lu par une
+ * closure que le constructeur des tuiles reçoit (leçon n°11).
+ */
+let aplatsVivants = 0
 
 /**
  * COMPRESS ZINDEXES (vague 6, T12) — la commande de maintenance qui rend au
@@ -1653,18 +1671,23 @@ function sansCouverture(brush: BrushOptions): BrushOptions {
 // VERROUILLÉE n'entre jamais dans le champ de chunks, les cinq sites d'ajout
 // gardent tous `useChunks && !s.thicknessLocked`, donc ce callback ne le voit
 // jamais et le seul constructeur qui le tessellera est `tessOptionsFor`.)
-// Un APLAT n'entre au champ qu'en T3 (triangulation en cache par `id`, spec
-// § 3.3) : aucun chemin ne l'y pose avant, et s'il y arrivait, la géométrie VIDE
-// est le cas nominal que la recuisson sait déjà écarter (`indexCount === 0`).
-// `GEO_VIDE` est déclarée plus bas : lue à l'APPEL, jamais à la construction.
+// Un APLAT (pot de peinture, T3) : ses anneaux et leur triangulation EN CACHE
+// (`aplat-rendu.ts`) — sans LOD, donc sans `detail` : la recuisson d'une cellule
+// qui le porte le recopie tel quel, et un polygone à côtés droits y est exact à
+// tout zoom. Jamais ancré ni clippé ici : c'est la géométrie du CHAMP, celle que
+// `convert` range dans le repère de la cellule ; la loupe a sa propre porte
+// (`geoEcran`).
 const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
-  s.forme === undefined ? tessellateStroke(s.points, { ...s.brush, detail, netCut: s.alpha >= 1 }) : GEO_VIDE,
+  s.forme === undefined
+    ? tessellateStroke(s.points, { ...s.brush, detail, netCut: s.alpha >= 1 })
+    : geometrieAplat(s.anneaux, s.debutsAnneaux),
 )
 const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
   alpha: (layerId) => stack.alphaOf(layerId),
   clipBase: (layerId) => stack.clipBaseOf(layerId),
   chaines: () => stack.chainesEpoque,
+  aplats: () => aplatsVivants,
 })
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
@@ -1777,7 +1800,7 @@ function meshFromGeo(
    */
   masque = false,
 ): MeshSimple {
-  // Un APLAT n'a pas de grain (spec § 3.3) — T2 ne lui pose aucun mesh, T3 oui.
+  // Un APLAT n'a pas de grain (spec § 3.3).
   const grain = s === null || s.forme !== undefined ? 0 : (s.brush.grain ?? 0)
   const mesh = new MeshSimple({
     // Blanche et PARTAGÉE : la couleur est posée en teinte par
@@ -1875,7 +1898,7 @@ function meshFromGeo(
  * `selTint` est toujours nul et l'expression rend son `color`. Un paramètre
  * serait exactement la divergence que cette porte supprime.
  */
-function poserMeshDeTrait(s: TraitRec, geo: StrokeGeometry): void {
+function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
   // TRAIT DOUX (D1) : sa propre porte, qui ne lit du ruban que l'étendue de la
   // loupe. Tout ce qui suit (masque, profondeur, filtre d'opacité) est une
   // décision de RUBAN : un trait doux teste la profondeur sans l'écrire et porte
@@ -1887,7 +1910,7 @@ function poserMeshDeTrait(s: TraitRec, geo: StrokeGeometry): void {
   // mauvaise échelle. Le trait doux y garde donc l'arête du ruban (bord NET, à
   // son opacité) : approché mais EN PLACE et stable. Le « modèle linéaire local
   // de M » de ce régime est la tranche D4 (spec § 3.5).
-  if (estDoux(s) && !(s.loupe && ancreArete(s))) {
+  if (s.forme === undefined && estDoux(s) && !(s.loupe && ancreArete(s))) {
     poserCouverture(s, geo)
     return
   }
@@ -1948,6 +1971,28 @@ function poserMeshDeTrait(s: TraitRec, geo: StrokeGeometry): void {
    * `alpha = 1`, le cas de tous les jours, aucune des deux branches ne change rien.
    */
   const verrouille = s.alphaLocked && !s.erase
+  /**
+   * ═══ UN APLAT SOUS LOUPE RESTE DANS LA BANDE OPAQUE DE SON CHAMP (T3) ═══
+   *
+   * Le mesh d'un trait sous loupe vit dans le conteneur des meshes, rendu APRÈS
+   * tout le champ, et TESTE la profondeur sans l'écrire. Pour un aplat, c'est
+   * faux, et de façon visible : un surligneur PLUS RÉCENT resté au champ (son
+   * `A` est petit, celui de l'aplat grand — l'aplat est vaste) s'y dessine
+   * d'abord et grave sa profondeur ; l'aplat, dessiné ensuite, est REJETÉ sous
+   * lui — le surligneur se montrerait sur le PAPIER, comme découpé dans l'aplat,
+   * au lieu de le glacer. Un aplat est de l'encre OPAQUE : sous loupe il garde
+   * donc la place et le contrat d'un chunk opaque — la bande opaque du champ de
+   * son (calque, nœud), profondeur TESTÉE ET ÉCRITE à son `order`. Les gommes
+   * (bande d'avant) le trouent, les translucides (bande d'après) le glacent ou
+   * passent dessous selon leur `order` : l'empilement du champ, sans exception.
+   *
+   * Pas en `?legacy=1` (aucun champ, aucune profondeur : l'ordre des meshes y
+   * fait foi), pas en GLISSEMENT (transitoire, la discipline de n°47 : test sans
+   * écriture dans le conteneur des meshes, comme un trait), pas sous ALPHA LOCK
+   * (son blend lit la destination et n'écrit pas la profondeur — il suit le
+   * chemin du trait verrouillé ; son rang dans le flux est une dette nommée).
+   */
+  const aplatAuChamp = s.forme !== undefined && s.loupe && !s.dragging && useChunks && !verrouille
   s.mesh = meshFromGeo(
     geo,
     s.selTint ?? s.color,
@@ -1956,6 +2001,7 @@ function poserMeshDeTrait(s: TraitRec, geo: StrokeGeometry): void {
     horsChamp ? Chunk.depthFor(s.order) : null,
     masque,
   )
+  if (aplatAuChamp) s.mesh.state.depthMask = true
   // `blendMode` n'est pas dans le type de `Mesh` (nom custom) : même cast
   // explicite qu'aux deux autres sites, `chunkfield.ts` et le ruban vif.
   // ⚠️ ARBITRAGE NOMMÉ (garde du 2026-09-02, point 4) : sans partage de
@@ -1986,7 +2032,8 @@ function poserMeshDeTrait(s: TraitRec, geo: StrokeGeometry): void {
     const anc = ancresLoupe.get(s)
     if (anc !== undefined) anc.etendue = geo.etendue
   }
-  ;(masque ? stack.dragEraseHostFor(s.layerId) : stack.meshHostFor(s.layerId)).addChild(s.mesh)
+  if (aplatAuChamp) stack.fieldFor(s.layerId, s.nd ?? 0).attacherOpaque(s.mesh, s.order)
+  else (masque ? stack.dragEraseHostFor(s.layerId) : stack.meshHostFor(s.layerId)).addChild(s.mesh)
   layoutStroke(s)
 }
 
@@ -2169,14 +2216,34 @@ function tessOptionsFor(s: TraitRec, echelle = camera.zoom): BrushOptions {
  */
 function optionsEcran(s: TraitRec): BrushOptions {
   const o = tessOptionsFor(s)
+  const d = ancrageEcran(s)
+  if (d === null) return o
+  return d.fenetre === undefined ? { ...o, originShift: [d.dx, d.dy] } : { ...o, originShift: [d.dx, d.dy], fenetre: d.fenetre }
+}
+
+/**
+ * L'ANCRE ET LA FENÊTRE D'UNE LOUPE, en px de DESSIN — la moitié « rendu à
+ * l'écran » d'`optionsEcran`, extraite pour son SECOND client : l'APLAT (T3),
+ * dont la géométrie ne sort pas du tessellateur (`geometrieAplatAncree`) mais
+ * qui doit se clipper à la MÊME fenêtre, autour de la MÊME ancre, rangée au MÊME
+ * endroit (`ancresLoupe`, que `fenetreCouvre` relit). Deux calculs de la fenêtre
+ * auraient été deux loupes qui ne couvrent pas la même vue (leçon n°66).
+ *
+ * `null` hors loupe — le court-circuit d'avant, au bit (et avant la Map : le
+ * booléen faux de tous les traits du document). `fenetre` absente = pas de
+ * clip (désarmé par `?fenetre=0`, ou régime d'arête) ; ses bornes sont dans le
+ * repère du trait NON décalé (`BrushOptions.fenetre`).
+ */
+function ancrageEcran(s: StrokeRec): { dx: number; dy: number; fenetre?: [number, number, number, number] } | null {
+  if (!s.loupe) return null
   const a = ancresLoupe.get(s)
-  if (!s.loupe || a === undefined) return o
+  if (a === undefined) return null
   // px de DESSIN, repère du trait : la même unité que `s.points`, et la seule
   // que `BrushOptions.originShift` accepte (leçon n°50 — l'ancre est en MONDE,
   // le décalage en DESSIN, et c'est ici que la conversion a lieu, une fois).
   const dx = (a.x - s.originX) * s.drawZoom
   const dy = (a.y - s.originY) * s.drawZoom
-  if (!clipFenetreActif) return { ...o, originShift: [dx, dy] }
+  if (!clipFenetreActif) return { dx, dy }
   /**
    * ⚠️ **UNE ARÊTE NE RANGE PAS DE FENÊTRE — question d'UNITÉS (n°50), pas de
    * coût.** `mountStroke` appelle cette fonction SANS CONDITION, arête
@@ -2195,7 +2262,7 @@ function optionsEcran(s: TraitRec): BrushOptions {
    * MONDE »), qui ne liste pas ces quatre champs parmi ceux dont `arete`
    * change l'unité.
    */
-  if (a.arete) return { ...o, originShift: [dx, dy] }
+  if (a.arete) return { dx, dy }
   /**
    * ═══ T3 — LA FENÊTRE, POSÉE ICI ET NULLE PART AILLEURS ═══
    *
@@ -2269,7 +2336,7 @@ function optionsEcran(s: TraitRec): BrushOptions {
     a.fy0 = 1
     a.fx1 = -1
     a.fy1 = -1
-    return { ...o, originShift: [dx, dy], fenetre: [Infinity, Infinity, -Infinity, -Infinity] }
+    return { dx, dy, fenetre: [Infinity, Infinity, -Infinity, -Infinity] }
   }
   const zoomNoeud = nd === 0 ? camera.zoom : camera.vueZoom
   const demiMonde = (LOUPE_FENETRE_M * Math.max(camera.viewW, camera.viewH)) / zoomNoeud / 2
@@ -2278,11 +2345,24 @@ function optionsEcran(s: TraitRec): BrushOptions {
   a.fx1 = a.x + demiMonde
   a.fy1 = a.y + demiMonde
   const demiDessin = demiMonde * s.drawZoom
-  return {
-    ...o,
-    originShift: [dx, dy],
-    fenetre: [dx - demiDessin, dy - demiDessin, dx + demiDessin, dy + demiDessin],
-  }
+  return { dx, dy, fenetre: [dx - demiDessin, dy - demiDessin, dx + demiDessin, dy + demiDessin] }
+}
+
+/**
+ * LE `detail` QU'UN APLAT ANNONCE AU CHAMP (T3) — une seule écriture pour ses
+ * trois sites (`mountStroke`, `endSelectionDrag`, `poserGeometrieAplat`).
+ *
+ * Ses triangles n'en dépendent pas : il ne sert qu'à l'ENTRÉE de chunk que
+ * l'aplat ouvrirait, dont la recuisson compare le détail au zoom courant. C'est
+ * l'expression de `tessOptionsFor` (trait non verrouillé), mot pour mot : une
+ * cellule ouverte par un aplat annonce le détail qu'un trait au même zoom y
+ * annoncerait — la recuisson LOD la traite alors comme n'importe quelle cellule
+ * (converge après une passe : elle recopie les mêmes triangles en cache), jamais
+ * comme une cellule « dérivée » à tort ni comme une cellule qu'aucun zoom ne
+ * satisfait (un détail infini ou NaN y serait une boucle, leçon n°33).
+ */
+function detailAplat(s: AplatRec, echelle = camera.zoom): number {
+  return Math.min(Math.max(echelle / s.drawZoom, 1), 1e6)
 }
 
 /**
@@ -2301,7 +2381,19 @@ function optionsEcran(s: TraitRec): BrushOptions {
  * toucher à la Map. Sur le chemin du trait ordinaire, ce diff coûte une lecture
  * de booléen.
  */
-function geoEcran(s: TraitRec): StrokeGeometry {
+function geoEcran(s: StrokeRec): StrokeGeometry {
+  /**
+   * UN APLAT (T3) : ses triangles en cache, tels quels hors loupe (legacy,
+   * glissement), ANCRÉS et CLIPPÉS sous loupe — la même ancre, la même fenêtre
+   * que le trait (`ancrageEcran`). Jamais d'arête : un aplat ne prend pas ce
+   * régime (`refreshVisible`), la loupe f64 le porte jusqu'à sa limite.
+   */
+  if (s.forme !== undefined) {
+    const d = ancrageEcran(s)
+    return d === null
+      ? geometrieAplat(s.anneaux, s.debutsAnneaux)
+      : geometrieAplatAncree(s.anneaux, s.debutsAnneaux, d.dx, d.dy, d.fenetre)
+  }
   if (s.loupe) {
     const a = ancresLoupe.get(s)
     if (a !== undefined && a.arete) return geoArete(s, a)
@@ -4089,11 +4181,6 @@ pastilleRotEl.addEventListener('click', redresserCanevas)
 
 
 function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: number): void {
-  // UN APLAT N'A PAS ENCORE DE RENDU (pot de peinture, T2) : ni chunk, ni mesh,
-  // ni loupe — T3 lui donnera sa triangulation. Aucune file ne l'amène ici
-  // (`refreshVisible` l'écarte à la requête) : ce garde est la ceinture, et il
-  // ne touche aucun état, donc rien ne peut le remettre en file en boucle.
-  if (s.forme !== undefined) return
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
   // legacy), le trait de gomme n'a aucun effet — on ne le monte pas.
   if (!useChunks && s.erase) return
@@ -4104,7 +4191,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
   // aucun trait plus ancien pendant un remplissage (ce contre quoi le tramage
   // de naissance protège les chunks, leçon n°35). Sous loupe, le chemin commun
   // ci-dessous lui donne son ruban fenêtré, dont la porte lit l'étendue.
-  if (estDoux(s) && !s.loupe) {
+  if (s.forme === undefined && estDoux(s) && !s.loupe) {
     poserCouverture(s, null)
     return
   }
@@ -4118,12 +4205,25 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
   // que son zoom voudra (`tessOptionsFor(s, echelle)`, le même constructeur).
   // Jamais pour une loupe — la précuisson ne les monte pas : sans `echelle`,
   // c'est l'appel d'avant, au caractère près.
-  const opts = echelle === undefined || s.loupe ? optionsEcran(s) : tessOptionsFor(s, echelle)
-  const detail = coarse ? 1 : opts.detail
-  const geo =
-    s.loupe && (ancresLoupe.get(s)?.arete ?? false)
-      ? geoEcran(s)
-      : tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+  let detail: number | undefined
+  let geo: StrokeGeometry
+  if (s.forme !== undefined) {
+    /**
+     * UN APLAT (T3) — sa porte de géométrie (`geoEcran` : triangles en cache,
+     * ancrés et clippés sous loupe), puis LE MÊME routage qu'un trait : champ,
+     * ou mesh (legacy, glissement, loupe). Ni grossier ni fin : un polygone à
+     * côtés droits n'a pas de LOD (`detailAplat`).
+     */
+    detail = detailAplat(s, echelle)
+    geo = geoEcran(s)
+  } else {
+    const opts = echelle === undefined || s.loupe ? optionsEcran(s) : tessOptionsFor(s, echelle)
+    detail = coarse ? 1 : opts.detail
+    geo =
+      s.loupe && (ancresLoupe.get(s)?.arete ?? false)
+        ? geoEcran(s)
+        : tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+  }
   if (geo.indexCount === 0) {
     /**
      * ⚠️ **LE QUATRIÈME SITE QUI TESSÈLE UNE LOUPE — DATÉ PAR COHÉRENCE, ET NON
@@ -4349,7 +4449,7 @@ function ancreGrilleTrait(s: StrokeRec): { x: number; y: number } {
  * re-tessèle. UN pas de grille = UNE re-tessellation, jamais deux (le nouveau
  * `P` est point fixe de sa propre grille).
  */
-function recalerLoupe(s: TraitRec, px: number, py: number, force = false, arete = false): void {
+function recalerLoupe(s: StrokeRec, px: number, py: number, force = false, arete = false): void {
   const a = ancresLoupe.get(s)
   // ⚠️ `a.arete !== arete` FAIT PARTIE DE LA CONDITION, et ce n'est pas une
   // précaution : un trait qui SORT du régime exact (on remonte d'un étage)
@@ -4394,7 +4494,7 @@ function recalerLoupe(s: TraitRec, px: number, py: number, force = false, arete 
   if (mounted.indexOf(s) < 0) mounted.push(s)
 }
 
-function poserLoupe(s: TraitRec, px: number, py: number, arete = false): void {
+function poserLoupe(s: StrokeRec, px: number, py: number, arete = false): void {
   if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   s.loupe = true
   loupePoses++
@@ -4506,6 +4606,23 @@ function retirerLoupes(): void {
  */
 function aChamp(s: StrokeRec): number {
   if (!camera.poserVue(s.nd ?? 0)) return 0
+  /**
+   * ⚠️ UN APLAT SE MESURE PAR SON SOMMET LE PLUS LOINTAIN (T3), pas par son
+   * origine. L'erreur du champ vaut `magnitude × 2⁻²⁴` PAR SOMMET, et une arête
+   * qui traverse la vue hérite de celle de ses deux bouts : un trait a ses
+   * sommets serrés (arêtes courtes), un aplat a des arêtes de centaines de px
+   * de dessin — une arête dont un bout est hors écran et loin se tord sur tout
+   * son parcours visible. Mesurée à l'origine, la loupe se poserait tard : le
+   * bord d'un aplat vu près de son coin d'origine partirait de travers dès ×10⁴.
+   * La bbox MONDE (sans marge : son bord EST son emprise) donne le pire sommet
+   * en O(1). Même unité que la ligne d'après (px ÉCRAN, repère du nœud de
+   * l'aplat) ; l'ancre de CELLULE reste ignorée, comme pour le trait.
+   */
+  if (s.forme !== undefined) {
+    const cx = camera.vueX
+    const cy = camera.vueY
+    return Math.max(Math.abs(s.wx0 - cx), Math.abs(s.wx1 - cx), Math.abs(s.wy0 - cy), Math.abs(s.wy1 - cy)) * camera.vueZoom
+  }
   return Math.max(Math.abs(s.originX - camera.vueX), Math.abs(s.originY - camera.vueY)) * camera.vueZoom
 }
 
@@ -5054,13 +5171,13 @@ function refreshVisible(): void {
   /** Candidats à la loupe, loupes à rendre, loupes à RECALER — relevés pendant
    * la requête et traités après elle. Tampons de fonction : la vue en contient
    * une poignée. `pGrille` est calculé UNE fois par passe, pas par trait. */
-  const candidatsLoupe: TraitRec[] = []
+  const candidatsLoupe: StrokeRec[] = []
   const rendusLoupe: StrokeRec[] = []
-  const recalesLoupe: TraitRec[] = []
+  const recalesLoupe: StrokeRec[] = []
   /** Loupes dont la FENÊTRE tessellée ne couvre plus la vue (T3) — voir
    * `fenetreCouvre`. Liste à part de `recalesLoupe` parce que leur ancre, elle,
    * n'a PAS bougé : c'est une re-tessellation forcée, et elle se compte à part. */
-  const forcesLoupe: TraitRec[] = []
+  const forcesLoupe: StrokeRec[] = []
   /** Loupes SANS mesh sorties de l'écran (T3) — elles ne sont pas dans
    * `mounted`, donc la boucle de démontage ne les rendrait jamais. */
   const orphelinsLoupe: StrokeRec[] = []
@@ -5124,10 +5241,8 @@ function refreshVisible(): void {
       const minWorldNd = BASE_MIN_PX / zNd
       indexFor(nd).query(nx0, ny0, nx1, ny1, minWorldNd, (id) => {
       const s = strokes[id]!
-      // UN APLAT (T2) est dans l'index — il est du document — mais n'a pas
-      // encore de rendu : ni file de montage, ni loupe, ni époque (il n'a rien à
-      // démonter). T3 le fera entrer ici. Une lecture de champ par trait visible.
-      if (s.forme !== undefined) return
+      // UN APLAT (T3) suit le chemin d'un trait : époque, file de montage, loupe
+      // — à une exception près, l'arête (plus bas).
       if (s.thicknessLocked) return // traités à part (taille écran constante)
       if (!useChunks && s.erase) return // gomme pixel : chunks uniquement
       s.epoch = epoch
@@ -5146,7 +5261,15 @@ function refreshVisible(): void {
       // à chaque frame — cf. `videZoom`.
       // Un trait DOUX (D1) vit sur un mesh comme une loupe : c'est la présence du
       // mesh qui dit s'il est monté (`loupeATesseller` rend `!!s.mesh` hors loupe).
-      if (!s.queued && !(useChunks && !s.loupe && !estDoux(s) ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : loupeATesseller(s))) {
+      // Un APLAT que la triangulation n'a pas su remplir (T3, nommé une fois à la
+      // console) ne se dessine nulle part : le remettre en file à chaque
+      // mouvement de caméra referait un montage vide et toucherait sa vignette,
+      // pour rien (leçon n°33). Lecture du cache seule, pour ce qui irait en file.
+      if (
+        !s.queued &&
+        !(useChunks && !s.loupe && !estDoux(s) ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : loupeATesseller(s)) &&
+        !(s.forme !== undefined && aplatNonDessinable(s.anneaux, s.debutsAnneaux))
+      ) {
         s.queued = true
         mountQueue.push(s)
       }
@@ -5211,8 +5334,16 @@ function refreshVisible(): void {
          * caméra, la réponse est fausse par construction (bande stable
          * `< 2³² ≪ 2⁴⁸`) : le chemin de tous les jours paie une
          * multiplication et une comparaison.
+         *
+         * ⚠️ UN APLAT NE PREND PAS CE RÉGIME (T3) : l'arête exacte est celle d'un
+         * RUBAN (`evaluerArete` lit son rayon baké), un polygone n'en a pas. Il
+         * reste sur la loupe f64, fidèle tant que `|sommet| × zoomₐ × 2⁻⁵³` tient
+         * sous le pixel (≈ 10¹⁶ pour une zone de 10³ px de dessin) ; au-delà, une
+         * ancre ou une fenêtre non finie rend sa géométrie VIDE plutôt que fausse
+         * (`geometrieAplatAncree`). Le plein/vide/arête exact d'un polygone est
+         * une dette nommée (T9).
          */
-        if (camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) {
+        if (s.forme === undefined && camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) {
           if (!s.loupe) candidatsArete.push(s)
           else {
             const anc = ancresLoupe.get(s)
@@ -5613,9 +5744,13 @@ function densiteDeVue(bornes: readonly { nd: number; x0: number; y0: number; x1:
  * de chunks, ce dont un geste tient le rendu — et rien de déjà monté. Le TRAIT
  * DOUX (D1) vit sur un mesh individuel, tenu par `mounted` : le monter ici
  * poserait un mesh qu'aucune purge ne connaît (n°49/138). L'APLAT (ColorDrop
- * T2) n'a pas encore de rendu : T3 le fera entrer ici. */
+ * T3) vit dans le champ comme un trait : il se précuit. Ses triangles viennent
+ * du cache (`geoEcran`), sans LOD — le montage GROSSIER de la bascule ne lui
+ * retire rien (`mountStroke` n'a pas de détail à lui ôter, il n'a donc rien à
+ * raffiner après le vol) — et il suit la règle de fondu du trait
+ * (`!stack.chunksCaches`) : il APPARAÎT, ou il naît sous des tuiles. */
 function precuisable(s: StrokeRec): boolean {
-  if (s.deleted || s.forme !== undefined || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) return false
+  if (s.deleted || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) return false
   return !stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)
 }
 
@@ -9668,6 +9803,7 @@ function removeStroke(id: number): void {
   const s = strokes[id]!
   if (s.deleted) return
   s.deleted = true
+  if (s.forme !== undefined) aplatsVivants--
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
@@ -9718,6 +9854,7 @@ function restoreStroke(id: number): void {
   const s = strokes[id]!
   if (!s.deleted) return
   s.deleted = false
+  if (s.forme !== undefined) aplatsVivants++
   indexFor(s.nd ?? 0).insert(id)
   if (!s.erase) stack.noteInk(s.layerId, 1)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
@@ -13946,10 +14083,11 @@ function performCut(line: number[]): void {
     if (s.deleted) continue
     if (s.erase && !useChunks) continue // legacy : gomme inerte, rien à trancher
     // UN APLAT (T2) : la lame ne le tranche pas (un polygone demande des
-    // booléens, V2 — spec § 3.4). Il n'entre pas non plus dans les excuses de
-    // fin de geste tant qu'il n'a pas de rendu : on ne s'excuse pas de ce que
-    // personne ne voit (la règle des bandes de gomme, plus bas). Dette NOMMÉE de
-    // T3 : un aplat traversé et visible devra être DIT (leçon n°124).
+    // booléens, V2 — spec § 3.4). Il se VOIT depuis T3 : une lame qui ne
+    // traverse que lui n'est pas muette (elle reçoit le « Rien de tranché » de
+    // fin de geste), mais elle ne le NOMME pas, et une lame qui coupe des traits
+    // en passant sur lui le laisse entier sans le dire. Dette NOMMÉE (leçon
+    // n°124) : le compter parmi les excuses, avec son test de croisement.
     if (s.forme !== undefined) continue
     const n = s.points.length / 3
     if (n < 2) continue
@@ -17125,10 +17263,9 @@ function beginSelectionDrag(): void {
   const coarse = selected.size > 64
   for (const s of selected) {
     // verrouillé ou DOUX (D1) = déjà un mesh, que `moveStrokes` déplace en place.
-    // Un APLAT (T2) n'a encore aucun rendu à emporter : il n'est pas `dragging`,
-    // ses données suivent la pointe par `moveStrokes` et l'op `move` du lâcher.
-    // T3 lui donnera ici son mesh de geste (sans fondu, leçon n°47).
-    if (s.forme !== undefined || s.dragging || s.thicknessLocked || estDoux(s)) continue
+    // Un APLAT (T3) prend le chemin du trait ci-dessous : il sort du champ UNE
+    // fois, sur un mesh qui suit la pointe, et y revient SANS fondu (leçon n°47).
+    if (s.dragging || s.thicknessLocked || estDoux(s)) continue
     // LA LOUPE CÈDE LA PLACE AU GESTE. Un trait qui glisse voit son `originX`
     // réécrit à la fin du geste : son ancre de loupe, elle, est figée — les deux
     // ne parleraient plus du même point, et le morceau atterrirait à des
@@ -17149,8 +17286,11 @@ function beginSelectionDrag(): void {
      * ce que la bande fait une fois cuite (couleur nulle à `ERASE_Z`). Sa
      * profondeur étant celle de son `order`, elle n'entame que les traits plus
      * anciens qu'elle — jamais ceux posés après.
+     *
+     * (Un aplat n'est jamais une bande de gomme : `forme` n'est testée que pour
+     * le compilateur.)
      */
-    if (s.erase) {
+    if (s.erase && s.forme === undefined) {
       if (!s.mesh) {
         const opts = tessOptionsFor(s)
         const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
@@ -17175,8 +17315,13 @@ function beginSelectionDrag(): void {
     // trait sans géométrie exploitable resterait « dragging », hors chunks et
     // sans mesh — invisible pour de bon.
     if (!s.mesh) {
-      const opts = tessOptionsFor(s)
-      const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+      let geo: StrokeGeometry
+      // Un APLAT : ses triangles en cache (ni grossier ni fin — cf. `mountStroke`).
+      if (s.forme !== undefined) geo = geometrieAplat(s.anneaux, s.debutsAnneaux)
+      else {
+        const opts = tessOptionsFor(s)
+        geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+      }
       if (geo.indexCount === 0) continue
       // Le trait déplacé sort du champ, donc du depth buffer où les gommes
       // creusent leur trou : sans profondeur il réapparaissait ENTIER le temps
@@ -17204,17 +17349,22 @@ function endSelectionDrag(): void {
     if (!s.dragging) continue
     any = true
     s.dragging = false
-    // (Un aplat n'est jamais `dragging` en T2 : cf. `beginSelectionDrag`.)
-    if (s.deleted || s.forme !== undefined) {
+    if (s.deleted) {
       unmountStroke(s)
       continue
     }
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
-      const opts = tessOptionsFor(s)
-      const detail = coarse ? 1 : (opts.detail ?? 1)
-      const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
-      if (geo.indexCount > 0) field.add(s, geo, detail, false)
+      if (s.forme !== undefined) {
+        // Un APLAT : ses triangles en cache.
+        const geo = geometrieAplat(s.anneaux, s.debutsAnneaux)
+        if (geo.indexCount > 0) field.add(s, geo, detailAplat(s), false)
+      } else {
+        const opts = tessOptionsFor(s)
+        const detail = coarse ? 1 : (opts.detail ?? 1)
+        const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+        if (geo.indexCount > 0) field.add(s, geo, detail, false)
+      }
     }
     // la sélection reste teintée — sauf la gomme, invisible par nature. Le
     // `field.add` ci-dessus a déjà cuit la teinte (il lit `selTint`) ; cette
@@ -18332,10 +18482,15 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
 }
 
 /**
- * LA GÉOMÉTRIE D'UN APLAT, REPOSÉE (T2) — le jumeau de `setStrokeGeometry` pour
- * ce genre, par les mêmes étapes moins le rendu : ancienne emprise invalidée,
- * index retiré puis remis, bornes recalculées, disque marqué. Aucun champ ni
- * mesh à refaire avant T3 — c'est T3 qui ajoutera ici sa triangulation.
+ * LA GÉOMÉTRIE D'UN APLAT, REPOSÉE (T2, rendu en T3) — le jumeau de
+ * `setStrokeGeometry` pour ce genre, par les MÊMES étapes dans le MÊME ordre :
+ * ancienne emprise invalidée, sortie du champ, loupe rendue (son ancre ne suit
+ * pas l'origine — l'écrivain partagé `poserBrosse` fait la même chose pour le
+ * trait), anneaux reposés, bornes, index, nouvelle emprise, puis le RENDU :
+ * mesh reconstruit s'il en portait un (legacy, glissement d'une salve de
+ * flèches), sinon retour au champ SANS fondu — il ne naît pas, il change de
+ * forme (leçon n°47). Ses triangles se recalculent d'eux-mêmes : les anneaux
+ * sont un tampon NEUF, donc une clef neuve du cache.
  */
 function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
   if (geom.forme !== 'aplat') {
@@ -18343,7 +18498,10 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
     return
   }
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  const inField = useChunks && !s.dragging && !s.deleted
   indexFor(s.nd ?? 0).remove(s.id)
+  if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
+  retirerLoupe(s, false)
   s.anneaux = geom.anneaux
   s.originX = geom.originX
   s.originY = geom.originY
@@ -18352,6 +18510,18 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
   if (!s.deleted) {
     indexFor(s.nd ?? 0).insert(s.id)
     tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  }
+  if (s.mesh) {
+    s.mesh.removeFromParent()
+    detruireMeshGrain(s.mesh)
+    s.mesh = null
+    if (!s.deleted) {
+      const geo = geometrieAplat(s.anneaux, s.debutsAnneaux)
+      if (geo.indexCount > 0) poserMeshDeTrait(s, geo)
+    }
+  } else if (inField && !s.deleted) {
+    const geo = geometrieAplat(s.anneaux, s.debutsAnneaux)
+    if (geo.indexCount > 0) stack.fieldFor(s.layerId, s.nd ?? 0).add(s, geo, detailAplat(s), false)
   }
   s.tessAtZoom = camera.zoom
   persist.markDirty(s.id)
@@ -18371,9 +18541,15 @@ function applyTransformOp(tf: XformState): void {
   let anyDragging = false
   for (const id of ids) {
     const s = strokes[id]!
-    // Un APLAT n'est jamais `dragging` en T2 (`beginSelectionDrag`) : il prend
-    // toujours la seconde branche, celle de `setStrokeGeometry`.
-    if (s.dragging && s.forme === undefined) {
+    // Un APLAT EN GLISSEMENT (T3) : son écrivain (`poserGeometrieAplat`) sait
+    // reposer un aplat `dragging` — mesh du geste refait, pas de champ — et
+    // `endSelectionDrag`, que ce drapeau appelle ci-dessous, le rend au champ
+    // depuis ses anneaux NEUFS, comme le trait. Sans `anyDragging`, une
+    // sélection d'aplats seuls resterait en glissement après la transformation.
+    if (s.dragging && s.forme !== undefined) {
+      anyDragging = true
+      poserGeometrieAplat(s, applyXformToStroke(s, tf))
+    } else if (s.dragging && s.forme === undefined) {
       const geom = applyXformToStroke(s, tf)
       anyDragging = true
       tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
@@ -21892,7 +22068,9 @@ function addStroke(
  * Ce qu'il ne fait PAS, et pourquoi : pas de brosse (donc pas de marge de rayon
  * à la bbox — le bord de la zone EST son emprise), pas de verrou d'épaisseur,
  * pas de coupure de flux (il est OPAQUE : `alpha` vaut 1 par construction, spec
- * § 1.8 — l'opacité se règle au calque), et AUCUN RENDU avant T3.
+ * § 1.8 — l'opacité se règle au calque), et aucun montage ICI : il se rend par
+ * le chemin commun (file de montage, ou `enrolerTrait` pour ce qui naît d'un
+ * geste), comme le trait que `addStroke` crée.
  *
  * La géométrie est supposée VALIDE (`raisonAnneauxInvalides`) : chaque appelant
  * l'a déjà prouvée ou relue.
@@ -21962,6 +22140,7 @@ function addAplat(
     loupe: false,
   }
   strokes.push(rec)
+  aplatsVivants++
   materialiserNoeud(nd)
   indexFor(rec.nd ?? 0).insert(rec.id)
   stack.noteInk(layerId, 1)
@@ -23146,15 +23325,16 @@ function retessVisible(): void {
   for (let k = 0; k < n && budget > 0; k++) {
     retessCursor = (retessCursor + 1) % n
     const s = mounted[retessCursor]!
-    // (Un aplat n'est jamais monté en T2 : `mountStroke` le refuse. Le test ne
-    // coûte qu'une lecture, sur un trait qui a déjà un mesh.)
-    if (!s.mesh || s.forme !== undefined) continue
+    // (Un APLAT monté — legacy, glissement, loupe — passe par la même porte,
+    // `geoEcran` : ses triangles ne changent pas avec le zoom, mais la FENÊTRE
+    // de sa loupe, si, et c'est ce que cette dérive refait.)
+    if (!s.mesh) continue
     const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
     if (drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
     // TRAIT DOUX (D1) hors loupe : sa porte reconstruit la couverture au zoom
     // courant (décimation, cellules, marge — tout dérive du pixel), sans ruban
     // à tesseller pour rien (cf. `mountStroke`). Même budget, même dérive.
-    if (estDoux(s) && !s.loupe) {
+    if (s.forme === undefined && estDoux(s) && !s.loupe) {
       s.mesh.removeFromParent()
       detruireMeshGrain(s.mesh)
       s.mesh = null
@@ -26321,8 +26501,8 @@ const majLectureExport = panneauExport.majLecture
 function rejeuMonter(s: StrokeRec): void {
   // Le trait DOUX (D1) non plus : il ne vit pas dans un champ, et le rejeu ne
   // rejoue que le champ — son absence est COMPTÉE par le panneau (`rejeu.ts`).
-  // L'APLAT (T2) pas davantage : il n'a pas encore de rendu (T3), et son
-  // absence est comptée au même endroit.
+  // L'APLAT pas davantage : le rejeu ne le rejoue pas encore (dette nommée de
+  // T3), et son absence est comptée au même endroit.
   if (s.forme !== undefined || s.thicknessLocked || estDoux(s)) return
   const opts = tessOptionsFor(s)
   const geo = tessellateStroke(s.points, opts)
@@ -26561,6 +26741,7 @@ function viderDocument(): number[] {
   for (const s of strokes) unmountStroke(s)
   const anciensIds = strokes.map((s) => s.id)
   strokes.length = 0
+  aplatsVivants = 0
   mounted = []
   mountQueue.length = 0
   // Remise à neuf du document : TOUS les index partent, et la table des nœuds
@@ -27467,8 +27648,8 @@ function peindreCouleurs(
     const hex = hexDeRgb(rgb[i]!)
     s.color = hex
     if (s.selTint !== null) s.selTint = selectionTint(hex)
-    // (Un APLAT, T2 : sa couleur unie change comme celle d'un trait ; il n'a ni
-    // grain ni, avant T3, de mesh.)
+    // (Un APLAT : sa couleur unie change comme celle d'un trait ; il n'a pas de
+    // grain, et son mesh éventuel — legacy, geste, loupe — se reteint ici.)
     if (s.mesh) appliquerEncreMesh(s.mesh, s.selTint ?? hex, s.forme === undefined ? (s.brush.grain ?? 0) : 0)
     // Le lot est celui d'un (CALQUE, NŒUD) : `recolorBatch` écrit dans UN champ,
     // et deux nœuds n'en partagent pas. Un trait d'un autre nœud tombe donc dans
@@ -28251,10 +28432,9 @@ function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'p
     dedans.sort((a, b) => a.order - b.order || a.id - b.id)
     const traits: TraitVectoriel[] = []
     for (const s of dedans) {
-      // Un APLAT (T2) n'a pas encore de rendu — ni à l'écran, ni en PNG : le
-      // fichier vectoriel dit donc la même chose qu'eux. Son chemin `evenodd`
-      // sous ses lignes est T8 ; dès T3 (où il se voit), le devis devra le
-      // COMPTER, sans quoi l'export le perdrait en silence (dette nommée).
+      // Un APLAT n'a pas encore de chemin vectoriel : son `evenodd` sous ses
+      // lignes est T8. Il se voit à l'écran et en PNG depuis T3 : le devis le
+      // COMPTE et l'annonce (`inventaireVectoriel`) — jamais perdu en silence.
       if (s.forme !== undefined) continue
       if (vue !== null && horsCadre(s, vue)) continue
       const ligne = centerlineFor(s.points, tessOptionsFor(s, echelle))
@@ -28341,6 +28521,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     // ne l'annonce que là où elle ment.
     if (format === 'pdf' && rec.opacity < 1) opacitesGroupe.push(`« ${rec.name} »`)
   }
+  let aplats = 0
   for (const s of strokes) {
     if (s.deleted || !stack.visibleById(s.layerId)) continue
     if (!retenuParCadre(s, cadre)) continue
@@ -28349,15 +28530,20 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
       gommes++
       continue
     }
-    // Un APLAT (T2) n'est pas un trait du fichier (cf. `sourceVectorielle`).
-    if (s.forme !== undefined) continue
+    // Un APLAT n'est pas (encore) un trait du fichier (cf. `sourceVectorielle`) —
+    // mais il se VOIT depuis T3 : le devis le COMPTE, sans quoi l'export le
+    // perdrait en silence (son chemin `evenodd` est T8).
+    if (s.forme !== undefined) {
+      aplats++
+      continue
+    }
     traits++
     pointsBruts += s.points.length / 3
     if (s.alphaLocked) alphaLock++
     if (s.brush.capStart === false || s.brush.capEnd === false) boutsCoupes++
     if (s.brush.couverture !== undefined) doux++
   }
-  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, doux, blendsPerdus, opacitesGroupe }
+  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, doux, aplats, blendsPerdus, opacitesGroupe }
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
@@ -32152,6 +32338,17 @@ app.ticker.add(
    * débuts d'anneaux en sommets (`nAnneaux + 1` entrées, absents = un seul
    * anneau). Refus NOMMÉ, rien de posé : géométrie illisible, calque absent ou
    * verrouillé.
+   *
+   * `ici` (T3) : l'aplat naît comme une encre VIVE — dans le nœud du REGARD
+   * (`ndNaissance`), son origine au centre de la vue, `drawZoom` = le zoom de la
+   * vue dans ce nœud : ses anneaux sont alors des px d'ÉCRAN du moment (axes du
+   * monde, canevas supposé droit), et `ox/oy/drawZoom` sont ignorés. C'est la
+   * seule façon de poser un aplat DANS un étage sans que le banc ait à composer
+   * lui-même la pose d'un nœud profond.
+   *
+   * Rendu (T3) : enrôlé comme le trait posé par la façade (`enrolerTrait` :
+   * monté tout de suite, sans fondu — il est posé par un GESTE, n°47) et son
+   * emprise invalidée dans les tuiles.
    */
   poserAplat: (o: {
     anneaux: number[]
@@ -32161,6 +32358,7 @@ app.ticker.add(
     drawZoom?: number
     couleur?: string
     calque?: number
+    ici?: boolean
   }): { ok: true; id: number } | { ok: false; raison: string } => {
     const anneaux = Float32Array.from(o.anneaux)
     const debuts = Uint32Array.from(o.debuts ?? [0, anneaux.length / 2])
@@ -32169,10 +32367,23 @@ app.ticker.add(
     const layerId = o.calque ?? stack.activeId
     if (!stack.has(layerId)) return { ok: false, raison: `calque ${layerId} absent` }
     if (stack.isLocked(layerId)) return { ok: false, raison: `calque ${layerId} verrouillé` }
+    let nd = 0
+    let ox = o.ox ?? 0
+    let oy = o.oy ?? 0
+    let dz = o.drawZoom ?? 1
+    if (o.ici === true) {
+      nd = ndNaissance()
+      if (!camera.poserVue(nd)) return { ok: false, raison: `vue du nœud ${nd} injoignable` }
+      ox = camera.vueX
+      oy = camera.vueY
+      dz = camera.vueZoom
+    }
     const rec = addAplat(
-      anneaux, debuts, { genre: 'unie' }, o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1,
-      o.couleur ?? currentColor, layerId, 0,
+      anneaux, debuts, { genre: 'unie' }, ox, oy, dz,
+      o.couleur ?? currentColor, layerId, nd,
     )
+    enrolerTrait(rec)
+    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
     // La montée de la base part DÈS la pose, pas au flush débouncé (l'outil de
@@ -32213,8 +32424,18 @@ app.ticker.add(
       mesh: s.mesh !== null,
       dragging: s.dragging,
       queued: s.queued,
+      // T3 — OÙ il est rendu : au champ de chunks, sur une loupe (et son mesh
+      // est alors dans la bande opaque du champ), ou sur un mesh (legacy, geste).
+      loupe: s.loupe,
+      auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id),
     }
   },
+  /** Compteurs du rendu des aplats (T3) : triangulations calculées depuis le
+   * chargement (le cache fait qu'un même aplat n'en coûte qu'UNE, recuissons et
+   * ré-ancrages compris), zones que la triangulation n'a pas su remplir, et le
+   * compte d'aplats VIVANTS que lisent les tuiles (le banc le confronte au
+   * document, `strokes[]`). */
+  aplatRendu: () => ({ ...sondeAplatRendu, vivants: aplatsVivants }),
   /**
    * T5c — TÉLÉPORTATION directe dans un étage : le prérequis du banc
    * > 10^308 de T6 (aucun geste ne sait y naviguer en temps de banc).

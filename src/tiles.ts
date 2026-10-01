@@ -2,7 +2,8 @@ import { Container, Geometry, GlProgram, Graphics, Mesh, RenderTarget, RenderTex
 import { packRgb } from './chunks'
 import { opaciteMoyenne } from './couverture/opacite'
 import { grainFrame, grainTexture } from './grain'
-import type { StrokeRec } from './types'
+import type { AplatRec, StrokeRec } from './types'
+import { trianglesAplat } from './aplat-rendu'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
 import { sortIdsByLayerThenOrder } from './order'
@@ -194,6 +195,34 @@ function pushQuad(
   b.idxN = m
 }
 
+/** Écrit un TRIANGLE (les aplats, T3) — le jumeau de `pushQuad` : couleur,
+ * grain et profondeur du lot recopiés sur ses trois sommets. L'appelant a
+ * vérifié la place (`vN + 3 <= LOT_SOMMETS`) ; les index d'un lot en portent
+ * 1,5 par sommet, un triangle n'en prend qu'un par sommet. */
+function pushTriangle(b: TileBatch, x0: number, y0: number, x1: number, y1: number, x2: number, y2: number): void {
+  const v = b.vN
+  const p = b.pos
+  let n = v * 2
+  p[n++] = x0; p[n++] = y0
+  p[n++] = x1; p[n++] = y1
+  p[n++] = x2; p[n] = y2
+  const c = b.col
+  const k = b.couleur
+  c[v] = k; c[v + 1] = k; c[v + 2] = k
+  const g = b.grain
+  const gr = b.grainMot
+  const z = b.profondeur
+  n = v * 2
+  g[n++] = gr; g[n++] = z
+  g[n++] = gr; g[n++] = z
+  g[n++] = gr; g[n] = z
+  b.vN = v + 3
+  const idx = b.idx
+  let m = b.idxN
+  idx[m++] = v; idx[m++] = v + 1; idx[m++] = v + 2
+  b.idxN = m
+}
+
 /**
  * LE SHADER DES LOTS DE TUILE — celui des chunks (`chunks.ts`) sans ce qu'une
  * tuile n'a pas : ni fondu de naissance (la tuile a le sien, sur son sprite), ni
@@ -358,6 +387,11 @@ interface BakeJob {
    * jamais une pointe de ~100 ms sur un nuage d'un million de traits. */
   collect: SpatialCursor | null
   ids: number[]
+  /** APLATS de la tuile (T3), relevés À PART pendant la collecte : ils
+   * échappent au « 1 sur N » et rejoignent `ids` avant le tri. `null` tant
+   * qu'aucun pas de collecte n'a tourné avec des aplats au document —
+   * toujours, sur un document sans aplat. */
+  aplats: number[] | null
   cursor: number
   /** Reprise DANS le trait `ids[cursor]` : prochain point à écrire, 0 = trait
    * pas commencé. Seul un trait plus gros qu'un lot entier est coupé (A31). */
@@ -422,6 +456,11 @@ export class TileField {
    * Un compteur et non un journal : on teste l'EFFET, pas les causes.
    */
   cuissons = 0
+  /** SONDES (T3) : tuiles collectées au-delà du plafond, donc échantillonnées
+   * « 1 sur N » ; aplats collectés À PART (hors échantillonnage) — le banc
+   * prouve par elles que la branche qu'il vise a tourné (leçon n°104). */
+  echantillonnees = 0
+  aplatsCollectes = 0
   private tiles = new Map<string, Tile>()
   private job: BakeJob | null = null
   private clock = 0
@@ -478,12 +517,15 @@ export class TileField {
      * blend modes sont approximés en Normal dans le champ lointain
      * (documenté, docs/vague3-calques.md §1.7). `clipBase` (A44) : l'id de la
      * base d'un calque ÉCRÊTÉ (Solo compris : −1 sinon), l'écrêtage se cuit ;
-     * `chaines` : l'époque des chaînes d'écrêtage (`LayerStack.chainesEpoque`). */
+     * `chaines` : l'époque des chaînes d'écrêtage (`LayerStack.chainesEpoque`).
+     * `aplats` (T3) : le nombre d'APLATS vivants du document — zéro, la
+     * collecte d'une tuile ne lit aucun trait (cf. `processBake`). */
     private layerInfo: {
       order(layerId: number): number
       alpha(layerId: number): number
       clipBase(layerId: number): number
       chaines(): number
+      aplats(): number
     },
   ) {
     this.layer.sortableChildren = true
@@ -891,6 +933,7 @@ export class TileField {
       ty,
       collect: this.index.queryStart(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s),
       ids: [],
+      aplats: null,
       cursor: 0,
       point: 0,
       widthBoost: 1,
@@ -914,10 +957,26 @@ export class TileField {
     // Phase 1 : collecte incrémentale (budgétée) puis échantillonnage + tri.
     if (job.collect) {
       const ids = job.ids
-      if (!this.index.queryStep(job.collect, COLLECT_BUDGET, (id) => ids.push(id))) return
+      /**
+       * UN APLAT (T3) n'est JAMAIS écarté par l'échantillonnage qui suit : « 1 sur
+       * N, ×√N plus large » garde la masse perçue d'un nuage de traits fins, pas
+       * celle d'une ZONE — l'écarter ouvrirait un trou de sa taille dans la
+       * tuile (leçon n°29). Il se repère donc ICI, dans la collecte budgétée, et
+       * se range à part : une lecture de `forme` par id rendu, sur l'objet que
+       * `queryStep` vient de lire (l'index range `strokes` lui-même) — jamais
+       * une passe sur tous les ids après coup, qui coûtait O(n) dans UNE frame.
+       * Sans aplat vivant au document (le cas de tous les jours), la collecte
+       * est celle d'avant au caractère près : aucun trait lu. (L'autre rappel
+       * vit dans sa propre méthode : il ne capture rien d'ici, `processBake`
+       * garde les variables du témoin.)
+       */
+      if (this.layerInfo.aplats() === 0) {
+        if (!this.index.queryStep(job.collect, COLLECT_BUDGET, (id) => ids.push(id))) return
+      } else if (!this.collecterAvecAplats(job, job.collect)) return
       job.collect = null
       // Au-delà du plafond : sous-échantillonnage UNIFORME (1 sur N) — jamais
       // de troncature spatiale (leçon : les « escaliers » blancs du quadtree).
+      // Le plafond se compte en TRAITS : les aplats sont déjà à part.
       if (ids.length > MAX_STROKES_PER_TILE) {
         const stride = Math.ceil(ids.length / MAX_STROKES_PER_TILE)
         const sampled: number[] = []
@@ -926,6 +985,13 @@ export class TileField {
         // 1 trait sur N dessiné → chaque trait ×√N plus large : la densité
         // d'encre perçue ne saute plus d'un niveau de la pyramide à l'autre.
         job.widthBoost = Math.sqrt(stride)
+        this.echantillonnees++
+      }
+      // Les aplats, TOUS, hors échantillonnage : le tri qui suit les range à
+      // leur place dans l'empilement.
+      if (job.aplats !== null) {
+        for (const id of job.aplats) job.ids.push(id)
+        this.aplatsCollectes += job.aplats.length
       }
       // Ordre d'empilement À PLAT : d'abord le calque (bas → haut), puis
       // l'`order` du trait — l'empilement inter-calques prime.
@@ -1348,13 +1414,11 @@ export class TileField {
     // en champ lointain, la sélection ne se verrait plus (pendant exact de la
     // leçon n°45). Même règle que `deleted`, que l'index spatial exclut déjà.
     if (rec.previewSplit) return 0
-    // UN APLAT n'a pas encore de rendu (pot de peinture, T2) : il est écarté ici
-    // comme le parent d'une découpe, et c'est T3 qui lui donnera ses triangles à
-    // l'échelle de la tuile (ou un quad sous 2,5 px, le raccourci ci-dessous).
-    if (rec.forme !== undefined) return 0
     // calque masqué : le trait n'existe pas dans le champ lointain
     const layerAlpha = this.layerInfo.alpha(rec.layerId)
     if (layerAlpha <= 0) return 0
+    // UN APLAT (pot de peinture, T3) : ses TRIANGLES à l'échelle de la tuile.
+    if (rec.forme !== undefined) return this.appendAplat(job, b, rec, ox, oy, s, layerAlpha)
     const sc = s / rec.drawZoom
     const bx = (rec.originX - ox) * s
     const by = (rec.originY - oy) * s
@@ -1454,6 +1518,78 @@ export class TileField {
     }
     job.point = 0
     return Math.max(1, quads)
+  }
+
+  /**
+   * UN APLAT DANS LA TUILE (pot de peinture, T3) — ses triangles en cache
+   * (`trianglesAplat`, la MÊME triangulation que le champ et la loupe : une
+   * zone n'a qu'une forme), passés en px de tuile, à la couleur que la tuile
+   * donnerait à un trait du même calque (opacité de calque pré-mélangée vers le
+   * fond, leçon n°14 — un aplat est opaque, `alpha` vaut 1). Mêmes rendements
+   * que le ruban : `-1` quand le lot doit être rendu d'abord, reprise au
+   * triangle `job.point`, et l'aplat quasi sub-pixel à cette échelle réduit à
+   * un quad sur sa bbox (le raccourci des traits, sans l'élargissement de
+   * sous-échantillonnage : un aplat n'est jamais sous-échantillonné).
+   *
+   * Un aplat plus grand que la tuile y pose TOUS ses triangles — le rastériseur
+   * découpe au bord de la cible, un sommet hors tuile n'y coûte rien de faux.
+   * Son coût est donc O(triangles) par tuile touchée ; un clip par tuile est
+   * une optimisation laissée à la mesure.
+   */
+  private appendAplat(job: BakeJob, b: TileBatch, rec: AplatRec, ox: number, oy: number, s: number, layerAlpha: number): number {
+    const eff = rec.alpha * layerAlpha
+    const couleur = eff < 1 ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt) : rec.color
+    b.couleur = packRgb(this.teinteFor(couleur), 1)
+    b.grainMot = 0
+    b.profondeur = job.prof !== null ? job.prof[job.cursor]! : 0
+    const appSize = rec.wSize * s
+    if (appSize < 2.5) {
+      if (b.vN > 0 && b.vN + 4 > LOT_SOMMETS) return -1
+      const cx = ((rec.wx0 + rec.wx1) / 2 - ox) * s
+      const cy = ((rec.wy0 + rec.wy1) / 2 - oy) * s
+      const h = Math.max(appSize, 0.9) / 2
+      pushQuad(b, cx - h, cy - h, cx + h, cy - h, cx - h, cy + h, cx + h, cy + h)
+      return 1
+    }
+    const tri = trianglesAplat(rec.anneaux, rec.debutsAnneaux)
+    const nt = tri.length / 3
+    if (nt === 0) return 1
+    // PLACE : comme le ruban, l'aplat qui ne tient plus dans le lot en cours le
+    // fait rendre d'abord ; seul un aplat plus gros qu'un lot VIDE est coupé.
+    if (job.point === 0 && b.vN > 0 && b.vN + nt * 3 > LOT_SOMMETS) return -1
+    const sc = s / rec.drawZoom
+    const bx = (rec.originX - ox) * s
+    const by = (rec.originY - oy) * s
+    const a = rec.anneaux
+    for (let t = job.point; t < nt; t++) {
+      if (b.vN + 3 > LOT_SOMMETS) {
+        job.point = t
+        return -1
+      }
+      const i0 = tri[t * 3]! * 2
+      const i1 = tri[t * 3 + 1]! * 2
+      const i2 = tri[t * 3 + 2]! * 2
+      pushTriangle(b, bx + a[i0]! * sc, by + a[i0 + 1]! * sc, bx + a[i1]! * sc, by + a[i1 + 1]! * sc, bx + a[i2]! * sc, by + a[i2 + 1]! * sc)
+    }
+    job.point = 0
+    return Math.max(1, nt)
+  }
+
+  /**
+   * UN PAS DE COLLECTE QUAND LE DOCUMENT PORTE DES APLATS (T3) — le même pas
+   * budgété que `processBake`, qui range en plus chaque aplat À PART
+   * (`job.aplats`) au lieu de le mêler aux traits que le « 1 sur N » trie. La
+   * lecture de `forme` porte sur l'objet que `queryStep` vient de lire, pas sur
+   * une passe après coup. Rend vrai quand le parcours est terminé.
+   */
+  private collecterAvecAplats(job: BakeJob, curseur: SpatialCursor): boolean {
+    const ids = job.ids
+    const aplats = (job.aplats ??= [])
+    const strokes = this.strokes
+    return this.index.queryStep(curseur, COLLECT_BUDGET, (id) => {
+      if (strokes[id]!.forme === undefined) ids.push(id)
+      else aplats.push(id)
+    })
   }
 
   /** Phase finale : la texture est complète, on l'installe dans la pyramide. */

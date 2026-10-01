@@ -146,6 +146,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 ## P3 — Remplissage et couleur
 
 - [x] ColorDrop T0 + T1 — le noyau de détection (commit « Pot de peinture (ColorDrop) T0 + T1 ») ; suite : T2 (genre « aplat » dans le document), T3 (rendu), T4 (le geste), T5-T9
+- [x] ColorDrop T3 — le RENDU de l'aplat (commit « ColorDrop T3 » : triangulation en cache, chunks, loupe f64, tuiles, PNG,
+      vignettes, vol ; coût nul sans aplat) ; dette T4 : +1 ms par pas de collecte de tuile dès qu'un aplat existe →
+      collecte plate + aplats de la tuile depuis une liste par nœud au-delà du plafond ; triangulation au Worker
 - [x] ColorDrop T2 — le genre « aplat » dans le document (commit « ColorDrop T2 » : union TraitRec | AplatRec, UNE montée de
       version pour aplats + images + dégradés, refus « version plus récente », montée bloquée bornée et dite) ; AVANT T4 :
       borner copierBase et la source du secours, message de borne sans cause affirmée + « la base répond de nouveau »,

@@ -77,6 +77,9 @@ export interface InventaireVectoriel {
   /** Traits DOUX (moteur de brosses, D1) : leur couverture en dégradé n'a pas
    * d'équivalent en chemin — ils sortent en contour NET, et c'est dit. */
   doux: number
+  /** APLATS (pot de peinture) : visibles à l'écran et en PNG depuis T3, pas
+   * encore écrits dans le fichier vectoriel (T8) — ils y MANQUENT, et c'est dit. */
+  aplats: number
   /** Calques dont le mode de fusion n'a pas d'équivalent dans le format. */
   blendsPerdus: Array<{ nom: string; blend: BlendKind }>
   /** Calques à opacité < 1 : leur opacité de GROUPE est aplatie trait par
@@ -247,6 +250,11 @@ export function planifierVectoriel(
       `${nb(inv.doux)} trait${inv.doux > 1 ? 's' : ''} DOUX (aérographe) ${inv.doux > 1 ? 'sortiront' : 'sortira'} en contour NET, sans leur bord doux ni leur opacité variable : leur dégradé de couverture n'a pas encore d'équivalent ${fmt.nom} (image ou masque doux : à venir). L'export PNG, lui, le rend tel qu'à l'écran.`,
     )
   }
+  if (inv.aplats > 0) {
+    av.push(
+      `${nb(inv.aplats)} aplat${inv.aplats > 1 ? 's' : ''} (pot de peinture) ${inv.aplats > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : leur export vectoriel n'existe pas encore. L'export PNG, lui, les rend tels qu'à l'écran.`,
+    )
+  }
   if (inv.opacitesGroupe.length > 0) {
     av.push(
       `Opacité de calque appliquée TRAIT PAR TRAIT (${inv.opacitesGroupe.join(', ')}) : là où deux traits d'un même calque se recouvrent, le fichier sera plus dense que l'écran.`,
@@ -254,7 +262,9 @@ export function planifierVectoriel(
   }
   const refus =
     traits === 0
-      ? 'Rien à exporter — aucune encre visible dans le document'
+      ? inv.aplats > 0
+        ? `Rien à exporter en ${fmt.nom} — le document ne porte que des aplats, et leur export vectoriel n'existe pas encore (l'export PNG les rend)`
+        : 'Rien à exporter — aucune encre visible dans le document'
       : octets > fmt.budget
         ? `Ce ${fmt.nom} ferait environ ${mo(octets)} (${nb(traits)} traits, ${nb(points)} points de tracé) — au-delà du budget de ${mo(fmt.budget)}. ${fmt.sortie}`
         : null

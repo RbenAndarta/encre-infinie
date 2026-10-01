@@ -355,16 +355,18 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
         'wx0..wx1 = −150..150 · wy0..wy1 = −100..100',
         a0 === null ? '—' : `${a0.wx0}..${a0.wx1} · ${a0.wy0}..${a0.wy1}`,
         a0 !== null && a0.wx0 === -150 && a0.wx1 === 150 && a0.wy0 === -100 && a0.wy1 === 100)
-      // Le RENDU l'ignore (T3) : ni file, ni mesh, même caméra en mouvement.
+      // Le RENDU (T3) le prend par le CHAMP de chunks, comme un trait : ni resté
+      // en file, ni sur un mesh individuel, même caméra en mouvement. (Son rendu
+      // au pixel est `banc:aplat-rendu`.) `auChamp` n'existe qu'à partir de T3.
       await page.evaluate(() => { const c = window.__encre.camera; c.tx += 40; c.ty -= 25; c.tzoom *= 1.7 })
       await frame(page, 20)
       await page.evaluate(() => { const c = window.__encre.camera; c.tx -= 40; c.ty += 25; c.tzoom /= 1.7 })
       await frame(page, 20)
       const aRendu = await aplat(page, idA)
-      j.cas('B · aucun chemin de rendu ne le prend avant T3 (ni file de montage, ni mesh), caméra en mouvement',
-        'queued false · mesh false · aucune erreur de page',
-        `queued ${aRendu?.queued} · mesh ${aRendu?.mesh} · erreurs ${erreurs.length}`,
-        aRendu !== null && aRendu.queued === false && aRendu.mesh === false && erreurs.length === 0)
+      j.cas('B · au rendu, l’aplat est pris par le CHAMP (ni en file, ni sur un mesh), caméra en mouvement',
+        'queued false · mesh false · au champ · aucune erreur de page',
+        `queued ${aRendu?.queued} · mesh ${aRendu?.mesh} · au champ ${aRendu?.auChamp} · erreurs ${erreurs.length}`,
+        aRendu !== null && aRendu.queued === false && aRendu.mesh === false && aRendu.auChamp !== false && erreurs.length === 0)
 
       await page.evaluate(() => window.__encre.flushEcritures())
       const baseB = await lireBase(page)

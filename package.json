@@ -109,6 +109,7 @@
     "banc:fusion-bas": "node bancs/banc-fusion-bas.mjs",
     "banc:remplissage-noyau": "node bancs/banc-remplissage-noyau.mjs",
     "banc:aplat-document": "node bancs/banc-aplat-document.mjs",
+    "banc:aplat-rendu": "node bancs/banc-aplat-rendu.mjs",
     "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
     "banc:u11": "node bancs/banc-u11.mjs",
     "banc:vol-reperes": "node bancs/banc-vol-reperes.mjs",

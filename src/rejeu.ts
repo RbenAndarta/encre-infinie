@@ -285,8 +285,9 @@ export class Rejeu {
       )
     }
     // Les traits DOUX (moteur de brosses, D1) : même raison, même aveu. Les
-    // APLATS (pot de peinture, T2) n'ont pas encore de rendu du tout (T3) : même
-    // aveu, compté à part — un aplat n'a pas de brosse à interroger.
+    // APLATS (pot de peinture) se voient à l'écran et en PNG depuis T3, mais le
+    // rejeu ne les remonte pas encore (`rejeuMonter`) : même aveu, compté à part
+    // — un aplat n'a pas de brosse à interroger.
     let doux = 0
     let aplats = 0
     for (const s of vivants) {
@@ -300,7 +301,7 @@ export class Rejeu {
     }
     if (aplats > 0) {
       avertissements.push(
-        `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} ${aplats > 1 ? 'n’ont' : 'n’a'} pas encore de rendu : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
+        `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} ${aplats > 1 ? 'ne sont' : 'n’est'} pas encore ${aplats > 1 ? 'rejoués' : 'rejoué'} : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
     return { refus: null, lecture, avertissements }
