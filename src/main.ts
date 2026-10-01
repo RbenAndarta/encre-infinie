@@ -8,6 +8,7 @@ import {
   Mesh,
   MeshSimple,
   Rectangle,
+  State,
   Texture,
   TexturePool,
   UPDATE_PRIORITY,
@@ -581,6 +582,47 @@ document.getElementById('app')!.appendChild(app.canvas)
   // et un nom inconnu retombe en silence sur 'normal' (revue hot-path) :
   // ré-enregistrement systématique (ce runner s'exécute après GlStateSystem)
   r.runners.contextChange.add({ contextChange: register })
+}
+
+/**
+ * TOUTE PASSE DE RENDU COMMENCE SOUS `depthMask` VRAI (leçon n°173, troisième
+ * site après `ETAT_CAPTURE` et `ETAT_CLEAR_PROFONDEUR` — ici pour TOUS).
+ *
+ * Pixi ne pose le masque de profondeur qu'au DRAW, et le clear de profondeur du
+ * bind (`CLEAR.ALL`) n'écrit que sous un masque vrai : il reste tel que le
+ * dernier draw de la passe d'avant l'a laissé. Un trait doux (D1) teste sans
+ * écrire ; dernier draw de la frame en chemin DIRECT, il laissait le masque
+ * faux, le clear d'écran suivant ne vidait rien, et toute l'encre du champ
+ * échouait contre sa propre profondeur périmée : le dessin DISPARAISSAIT, trait
+ * doux excepté. Le navigateur re-vide l'écran après chaque composition (masques
+ * forcés), d'où une frame ordinaire indemne ; mais une seconde passe avant la
+ * composition — la frame qui suit un export (sa repeinture), la capture de
+ * l'API — et toute frame pilotée montraient le papier (`banc:masque-profondeur`).
+ *
+ * Au `prerender` de CHAQUE `render`, avant le bind et son clear : l'écran, le
+ * RT des calques, les cibles des tuiles et de l'export, les extractions —
+ * quel que soit l'écrivain du masque faux (trait doux, chunk sous Alpha Lock,
+ * aperçu qui glisse). Un `set` d'un `State` par défaut, sans allocation : des
+ * bits comparés au cache de Pixi ; au plus courant, le test de profondeur coupé
+ * ici puis rallumé par le premier chunk (deux appels GL par passe, mesurés sans
+ * effet sur la frame).
+ *
+ * ⚠️ PORTÉE EXACTE : toute passe faite PAR `renderer.render`. Elle ne couvre ni
+ * un clear DIRECT (`renderer.clear`, `renderTarget.clear`, un `bind`/`push` à
+ * clear vrai), ni un bind IMBRIQUÉ dans une passe (filtres, masques de Pixi qui
+ * passent par `ensureDepthStencil`, `cacheAsTexture`). Aucun de ces chemins ne
+ * vise aujourd'hui une cible qui porte une profondeur (textures de filtres du
+ * pool sans profondeur, ni masque ni `cacheAsTexture` dans l'app, `poserStencil`
+ * des tuiles lie à clear faux et ne vide que le stencil) ; un chemin neuf qui
+ * en viserait une devra poser son propre état, comme `ETAT_CAPTURE`.
+ */
+{
+  const ETAT_PASSE = new State()
+  const r = app.renderer as unknown as {
+    state: { set(s: State): void }
+    runners: { prerender: { add(o: { prerender(): void }): void } }
+  }
+  r.runners.prerender.add({ prerender: () => r.state.set(ETAT_PASSE) })
 }
 
 /**

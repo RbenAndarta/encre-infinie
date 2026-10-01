@@ -296,7 +296,9 @@ const TUILE_FRAGMENT_SRC = /* glsl */ `#version 300 es
  * le dernier draw l'a laissé — faux après un chunk alpha-locked (`chunkfield.ts`)
  * ou un aperçu qui ne grave pas (`main.ts`). La tuile suivante hériterait alors
  * de la profondeur de la précédente, et son encre serait rejetée. Même piège,
- * même garde que `ETAT_CAPTURE` dans `exporter.ts`.
+ * même garde que `ETAT_CAPTURE` dans `exporter.ts`. Depuis la leçon n°196, le
+ * runner `prerender` de `main.ts` pose ce même état au début de CHAQUE
+ * `render` : ce `set` est devenu un no-op (mêmes bits), gardé comme filet local.
  */
 const ETAT_CLEAR_PROFONDEUR = new State()
 

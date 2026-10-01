@@ -741,10 +741,11 @@ export class Exporteur {
     const r = this.hote.renderer
     // `depthMask` VRAI AVANT LA CAPTURE, tenu et non hérité (seconde garde) :
     // le clear de profondeur du bind ne porte que si le masque est vrai, or il
-    // reste tel que le DERNIER draw de `compose()` l'a laissé — vrai aujourd'hui
-    // parce que la passe finit sur un quad, ce que rien n'assure. Une frame
-    // finie sur un draw à `depthMask = false` (chunkfield) rendrait l'export
-    // VIDE, pas mal ordonné.
+    // reste tel que le DERNIER draw de `compose()` l'a laissé. Une frame finie
+    // sur un draw à `depthMask = false` (chunkfield) rendrait l'export VIDE, pas
+    // mal ordonné. Depuis la leçon n°196, le runner `prerender` de `main.ts`
+    // pose ce même état au début de CHAQUE `render` : ce `set` est devenu un
+    // no-op (mêmes bits que `ETAT_PASSE`), gardé comme filet local.
     // (`Renderer` est une union WebGL/WebGPU/Canvas côté types ; `state` n'existe
     // que sur les deux premiers — l'app force WebGL.)
     ;(r as Renderer & { state?: { set(s: State): void } }).state?.set(ETAT_CAPTURE)
