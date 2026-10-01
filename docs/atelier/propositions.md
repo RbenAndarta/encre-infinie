@@ -78,3 +78,17 @@ l'afficher TOUT DE SUITE, floue, pendant que les tuiles fines cuisent — jamais
 fait Google Earth (on ne voit jamais le vide, on voit flou puis net).
 
 ## P5 — UI/UX : voir `ux.md` (13 incohérences, 6 principes)
+
+## P6 — Glisser une sélection SANS la sortir du dessin (garde d'A69, 02/10) — chantier à proposer à Reda
+
+**Le constat** : aujourd'hui, glisser une sélection sort chaque trait du « champ » (le moteur qui dessine le document
+par blocs) pour en faire un objet à part, puis A69 doit FENDRE les blocs autour pour garder l'ordre des
+translucides. Sur un dessin travaillé, la sélection au lasso alterne presque toujours avec le reste : 500
+surligneurs sélectionnés = ~500 fragments + 500 objets, un pic de 6 à 14 ms au départ du geste et autant
+d'appels de dessin de plus à chaque frame pendant le glissement.
+**Proposé** (piste de la garde) : ne plus sortir les traits glissés du champ. Un drapeau par sommet sur les
+traits sélectionnés (canal libre du grain) et UNE transformation partagée appliquée dans le dessin des blocs ;
+au départ, on écrit les drapeaux une fois ; à chaque frame, un seul nombre change ; au relâché, on applique la
+transformation pour de bon. Ni fragment, ni objet par trait, ni re-tessellation grossière au départ ; l'ordre,
+la transparence et la gomme restent exacts par construction. Coût : une vraie tranche moteur (shader des
+blocs, culling étendu par la transformation, relâché).

@@ -1,8 +1,9 @@
 // Complément de flash.mjs : la couleur du PAPIER et celle d'un trait Fusain
 // établi (pointe posée, frames normales), au même endroit du tampon.
-const WT = '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/agent-a0e003baa7a6537cf'
-const { ouvrir, geste, frame, relacher } = await import(WT + '/bancs/harnais.mjs')
-const { recharger } = await import(WT + '/bancs/pilote.mjs')
+// Le harnais du dépôt, relatif à CE fichier (l'ancien chemin visait le worktree
+// d'A75, supprimé depuis).
+const { ouvrir, geste, frame, relacher } = await import(new URL('../../../bancs/harnais.mjs', import.meta.url).href)
+const { recharger } = await import(new URL('../../../bancs/pilote.mjs', import.meta.url).href)
 const { page, cdp, fermer } = await ouvrir({ query: '?seed=1', base: process.env.ENCRE_URL, w: 1000, h: 700 })
 await recharger(page, { query: '?seed=1' })
 const lire = (x, y) => page.evaluate(([x, y]) => {

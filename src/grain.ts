@@ -499,9 +499,13 @@ const MESH_FRAGMENT_SRC = /* glsl */ `#version 300 es
  * avertissement : UN par paire géométrie × programme, donc au premier trait
  * grainé de la session (et, lu au source sans être mesuré, après un ramassage
  * du VAO par le GC de Pixi, ~1 min sans tracer) — jamais par frame ni par
- * trait. (Le même drapeau périmé rend aujourd'hui BLANCHES les premières
- * frames d'un trait grainé qui suit un tap lisse — défaut d'avant, signalé à
- * part avec A75.)
+ * trait. (Le même drapeau périmé rendait BLANCHES les frames d'un trait grainé
+ * qui suivait un tap lisse — A76 : le ruban vif est désormais HORS LOT
+ * (`batchMode = 'no-batch'`, `main.ts`), son drapeau ne peut plus être périmé.
+ * Un échange au posé vers une `GeometrieMaison` (jamais en lot) y est donc sûr ;
+ * mais `batchMode` vit sur l'INSTANCE : toute `MeshGeometry` NEUVE posée sur le
+ * ruban doit porter `'no-batch'`, sinon la classe se rouvre. L'échange n'est pas
+ * fait : c'est la dette A75-vif, une tranche à part.)
  */
 export class GeometrieMaison extends Geometry {
   constructor(positions: Float32Array, indices: Uint32Array) {

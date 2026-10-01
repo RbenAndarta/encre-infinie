@@ -121,6 +121,7 @@
     "banc:images-magasin": "node bancs/banc-images-magasin.mjs",
     "banc:image-document": "node bancs/banc-image-document.mjs",
     "banc:avertissements-pixi": "node bancs/banc-avertissements-pixi.mjs",
+    "banc:premiere-frame": "node bancs/banc-premiere-frame.mjs",
     "mcp": "node serveur/mcp.js",
     "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },

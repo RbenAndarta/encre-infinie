@@ -6431,6 +6431,47 @@ const liveMesh = new MeshSimple({
 })
 liveMesh.autoUpdate = false
 liveMesh.visible = false
+/**
+ * HORS LOT, TOUJOURS (A76) — sinon un trait GRAINÉ qui suit un trait LISSE est
+ * BLANC sous la pointe.
+ *
+ * Pixi met en lot (batcher) tout mesh sans shader de ≤ 100 sommets
+ * (`Mesh.batched`), et `MeshPipe` range cette décision dans un cache
+ * (`meshData.batched`) que seul `validateRenderable` rafraîchit. Or
+ * `RenderGroupSystem` SAUTE cette validation sur toute frame où la structure du
+ * groupe a changé — le `visible` du ruban bascule à CHAQUE posé —, et
+ * `validateRenderables` s'arrête au premier renderable qui demande une
+ * reconstruction (un `Graphics` en lot vidé dans la frame en est un) : le cache
+ * du ruban garde alors la valeur d'un trait d'AVANT. Lisse (en lot) puis grainé :
+ * le pipe confie le ruban au lot, qui ignore le shader de grain — texture
+ * blanche × teinte blanche = 255,255,255 sur le papier 247,245,240, dès la
+ * 1re frame et jusqu'à la revalidation, parfois jusqu'au relâché (lu au source
+ * de Pixi 8.19, mesuré : `banc:premiere-frame`, rouge sur HEAD sur les huit
+ * brosses grainées, au stylet, à la souris et au doigt, répliques comprises).
+ *
+ * `no-batch` rend `batched` CONSTANT (faux) : le cache ne peut plus être
+ * périmé, quoi que le posé change (shader, nombre de sommets) sur CETTE
+ * géométrie. ⚠️ `batchMode` est porté par l'INSTANCE de géométrie, pas par le
+ * mesh : toute `MeshGeometry` NEUVE posée un jour sur `liveMesh` (la dette
+ * A75-vif, par exemple) repartirait en `auto` et rouvrirait la classe sans
+ * bruit — elle DOIT porter `'no-batch'` elle aussi (une `GeometrieMaison`, qui
+ * n'est pas une `MeshGeometry`, n'est jamais en lot). Les répliques de symétrie
+ * partagent cette géométrie, donc cette décision (`synchroniserReplique`).
+ * L'aperçu de gomme n'est jamais en lot : il TESTE la profondeur
+ * (`Mesh.batched` exclut tout état à depthTest).
+ *
+ * Ce que ça coûte (garde A76) : face à HEAD SAIN, rien ne change au-delà de 100
+ * sommets — `auto` y prenait déjà le chemin direct, un appel de dessin pour le
+ * ruban et un par réplique. En deçà (taps, 1-3 premières frames d'un trait),
+ * plus de reconstruction du groupe de rendu par frame : tap 260 → 167 µs.
+ * Face à l'état du DÉFAUT (ruban forcé en lot par le cache périmé, recopié au
+ * CPU à chaque frame) : trait de 1 200 points 832 → 645 µs. Au pixel : le
+ * ruban est identique au bit ; une réplique, transformée sur le GPU au lieu du
+ * CPU sur les frames ≤ 100 sommets, peut basculer un échantillon MSAA d'arête
+ * (0 à 2 px mesurés) — le chemin est désormais le même du début à la fin du
+ * trait, au lieu d'une bascule lot → direct à 100 sommets.
+ */
+liveMesh.geometry.batchMode = 'no-batch'
 // Le trait en cours vit DANS le calque actif : il est composé avec lui
 // (sémantique « glaze » du surligneur), le chemin pointeur→pixel est inchangé.
 stack.attachLive(liveMesh)
