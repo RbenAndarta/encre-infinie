@@ -104,6 +104,7 @@ import {
   transverseSelfTest,
 } from './transverse'
 import {
+  GeometrieMaison,
   GRAIN_BORNES,
   grainCoutureSelfTest,
   grainLecture,
@@ -1859,15 +1860,31 @@ function meshFromGeo(
 ): MeshSimple {
   // Un APLAT n'a pas de grain (spec § 3.3).
   const grain = s === null || s.forme !== undefined ? 0 : (s.brush.grain ?? 0)
-  const mesh = new MeshSimple({
-    // Blanche et PARTAGÉE : la couleur est posée en teinte par
-    // `appliquerEncreMesh` ci-dessous (A30, cf. `teinteDe`).
-    texture: Texture.WHITE,
-    vertices: geo.positions.slice(0, geo.vertexCount * 2),
-    uvs: new Float32Array(geo.vertexCount * 2),
-    indices: geo.indices.slice(0, geo.indexCount),
-  })
-  if (grain > 0 || depth !== null) {
+  /**
+   * LE SHADER MAISON (grain, profondeur, masque) ne lit QU'`aPosition` : sa
+   * géométrie ne porte donc pas `aUV` (A75, cf. `GeometrieMaison` — un
+   * avertissement Pixi et un tampon de zéros uploadé par mesh, sinon). D'où un
+   * `Mesh` nu et pas un `MeshSimple`, dont la `MeshGeometry` crée `aUV`
+   * d'office. Le TYPE reste `MeshSimple` pour les appelants (même cast explicite
+   * que `meshShader`) : `MeshSimple` n'ajoute que `vertices`, `autoUpdate` et un
+   * `onRender` (rappelé à chaque frame, inerte sous `autoUpdate` faux), qu'aucun
+   * lecteur ne touche sur un trait (`autoUpdate = false` ci-dessous est inerte
+   * ici, et c'est la valeur qu'il demande ; le `Mesh` nu ne s'inscrit même plus
+   * au rappel de frame). Une décision PAR MESH, pour sa vie : aucun site ne lui
+   * retire ce shader après la création — un `poserMeshShader(meshDeTrait, null)`
+   * le renverrait au pipe standard, qui exige `aUV` et lèverait à chaque frame
+   * (dette nommée au constat A75 : garde ou typage `Mesh<MeshGeometry |
+   * GeometrieMaison>` de `StrokeRec.mesh`).
+   */
+  const maison = grain > 0 || depth !== null
+  const vertices = geo.positions.slice(0, geo.vertexCount * 2)
+  const indices = geo.indices.slice(0, geo.indexCount)
+  // Blanche et PARTAGÉE : la couleur est posée en teinte par
+  // `appliquerEncreMesh` ci-dessous (A30, cf. `teinteDe`).
+  const mesh = maison
+    ? (new Mesh({ geometry: new GeometrieMaison(vertices, indices), texture: Texture.WHITE }) as unknown as MeshSimple)
+    : new MeshSimple({ texture: Texture.WHITE, vertices, uvs: new Float32Array(geo.vertexCount * 2), indices })
+  if (maison) {
     /**
      * GRAIN sur un mesh INDIVIDUEL — verrou d'épaisseur, sélection en
      * déplacement, aperçu de découpe, `?legacy=1`.

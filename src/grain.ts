@@ -1,4 +1,4 @@
-import { GlProgram, Shader, Texture, UniformGroup } from 'pixi.js'
+import { Geometry, GlProgram, Shader, Texture, UniformGroup } from 'pixi.js'
 import type { Camera } from './camera'
 
 /**
@@ -463,6 +463,60 @@ const MESH_FRAGMENT_SRC = /* glsl */ `#version 300 es
     finalColor = vec4(mix(uGrainPapier, uEncre, f), 1.0) * vColor;
   }
 `
+
+/**
+ * LA GÉOMÉTRIE DE CE PROGRAMME — `aPosition` et des indices, RIEN d'autre (A75).
+ *
+ * Le vertex ci-dessus ne lit qu'`aPosition`. Un `MeshSimple`, lui, porte
+ * TOUJOURS `aUV` : `MeshGeometry` la crée d'office (chez nous, que des zéros —
+ * cf. `scratchUv`). Pixi le relève à la CRÉATION de chaque VAO géométrie ×
+ * programme (`GlGeometrySystem.initGeometryVao` → `ensureAttributes`, lu au
+ * source de Pixi 8.19, pas supposé) : UN avertissement par mesh neuf sous ce
+ * shader. Or ces meshes se refont souvent — un trait grainé sous verrou
+ * d'épaisseur à CHAQUE cran de molette, un trait sous loupe à chaque pas de sa
+ * grille — et Pixi se TAIT après 500 : la console de Reda en était pleine
+ * (499, document de 111 traits), donc muette pour tout le reste. Mesuré au
+ * diagnostic A75 : 111 traits « Stylo bille » sous verrou rendaient 112
+ * avertissements au tracé puis 20 à 54 par cran de molette, et ~65 Ko de zéros
+ * alloués par cran — envoyés au GPU avec le reste (`updateBuffers` charge TOUS
+ * les tampons d'une géométrie, lu au source), et que personne ne lit.
+ *
+ * `positions` et `indices` y sont lisibles comme sur une `MeshGeometry` : les
+ * lecteurs de la géométrie d'un trait (`__encre.reancrage`, les bancs de loupe,
+ * `MeshPipe.addRenderable` de Pixi) n'ont pas à savoir laquelle ils tiennent.
+ * `uvs` n'y est PAS, et c'est le contrat : rien ne lit les UV d'un mesh sous ce
+ * shader. Chaque tableau devient un `Buffer` comme dans `MeshGeometry` (même
+ * cible GL, même indication `DYNAMIC_DRAW` — lu au source).
+ *
+ * ⚠️ LE RUBAN VIF N'EN PORTE PAS, et ce n'est pas un oubli. Il ALTERNE entre le
+ * pipe standard (qui lit `aUV`) et ce shader ; lui échanger sa géométrie au
+ * posé a été écrit, et `banc:brosses` l'a fait PLANTER (« reading 'buffer' ») :
+ * quand la structure du groupe change dans la même frame (son `visible` passe à
+ * vrai à chaque posé), Pixi SAUTE `validateRenderable` et `MeshPipe` relit un
+ * `batched` PÉRIMÉ (relevé à la sonde : `true` sous le shader de grain, après
+ * un tap lisse de 30 sommets) — le lot reçoit alors cette géométrie et lui
+ * demande `getBuffer('aUV')`. Il garde donc sa `MeshGeometry`, et son unique
+ * avertissement : UN par paire géométrie × programme, donc au premier trait
+ * grainé de la session (et, lu au source sans être mesuré, après un ramassage
+ * du VAO par le GC de Pixi, ~1 min sans tracer) — jamais par frame ni par
+ * trait. (Le même drapeau périmé rend aujourd'hui BLANCHES les premières
+ * frames d'un trait grainé qui suit un tap lisse — défaut d'avant, signalé à
+ * part avec A75.)
+ */
+export class GeometrieMaison extends Geometry {
+  constructor(positions: Float32Array, indices: Uint32Array) {
+    super({
+      attributes: { aPosition: { buffer: positions, format: 'float32x2', stride: 2 * 4, offset: 0 } },
+      indexBuffer: indices,
+    })
+  }
+  get positions(): Float32Array {
+    return this.getBuffer('aPosition').data as Float32Array
+  }
+  get indices(): Uint32Array {
+    return this.indexBuffer.data as Uint32Array
+  }
+}
 
 /**
  * UN Shader PAR MESH GRAINÉ — même architecture que les chunks, et pour la même
