@@ -140,3 +140,35 @@
   entre repères (sous-couche : multiplier qui noircissait et calques translucides doublés, corrigés en cours), barre du
   haut et HUD de vue (écriture DOM bornée, libellé des lots), spec de l'outil Dégradé. Trois à quatre agents au plus :
   la limite est la mémoire de l'Air (swap 2 Go sur 3), pas l'usage.
+
+## Point 5 — 30/09 17:15 → 01/10 14:00 : vingt tranches, le pot de peinture et l'image entrent au document, et un bug de Reda
+
+- **Livré, gardé, poussé** (garde bloquante jusqu'à RAS, souvent deux ou trois passes ; banc rouge → vert ; un commit
+  par tranche) :
+  - spec de l'outil DÉGRADÉ (d76aa5b) — une peinture de l'aplat, 11 tranches G0-G9, 15 questions de goût ;
+  - barre du haut dans l'ordre de Procreate + HUD de vue + notification d'historique nommée (2db2692) ;
+  - A38 géométrie v2 des traits neufs (acc00a5) — départ sans corde ni bulbe, arrondis sans crans ; le remède (a′)
+    choisi par moi a été REFUSÉ par la garde (encre qui apparaissait au lever), leçon n°184 ;
+  - garde-fou des bancs (ac62ae8) — harnais et pilote refusent 5173 et 4180 ;
+  - A36 + P1 + P4 bis, le VOL entre repères à la Google Earth (8d1729e), puis A59 + A56, fin de plongée sans papier
+    (75b4deb) ;
+  - restauration WebGL (f61d2cc) — plus d'écran noir figé ; A57, le FILET du ticker (cda1f31) ;
+  - ColorDrop T2, le genre « aplat » (d046684), et T3, son rendu (5e5a0d0) ;
+  - D2, la pression règle l'opacité des traits doux (ff16cec) ;
+  - L1, la bibliothèque de brosses vivante (5472663) ; L2a, partager ses brosses (d3ec6df) ; L2a-bis, fichier hostile
+    et import tout-ou-rien (731579c) ;
+  - A40, la gomme ne migre plus à la fusion — planchers et ères (632bc71) ;
+  - calque-image T0 + T1, le magasin d'images (f10d882), puis T2, l'image dans le document (435d043) ;
+  - A41, l'aperçu de la gomme « tous les calques » (b535093) ;
+  - **A68, signalé par Reda sur l'aperçu** (580c735) — un marqueur translucide devenait NOIR au-delà de ×748 :
+    régression du 19/08 (la loupe), mesh de loupe qui ne dédupliquait pas son encre ; corrigé, banc de plongée neuf.
+- **Reda** : a demandé « aucune fenêtre Chrome au premier plan » (tous les bancs en headless, mémoire
+  reda-chrome-jamais-premier-plan) ; a vu un aperçu du dernier commit sur 4190 (ouvert puis refermé à sa demande) ;
+  testera en fin de V1. Coupures : deux limites d'usage (« reprends ») et une coupure réseau — aucun travail perdu.
+- **Constats nouveaux** : A55-A71 (dont A60 export legacy d'une vue dense, A62 Alpha Lock qui migre à la fusion, A64
+  trait verrouillé, A65 calque supprimé en plein geste, A67 importeur .encre hostile, A69 trait ancien sous loupe
+  caché par un translucide récent, A70 partie linéaire d'une image loin de l'origine).
+- **Leçons** : 183 à 195.
+- **En cours à 14:00 (avant la pause demandée par Reda)** : D3′a, tuiles de calque des traits doux (en garde) ; le
+  correctif d'un bug ancien de D1 (encre opaque qui disparaît sous un trait d'Aérographe en chemin direct) ; ColorDrop
+  T4, le GESTE du pot de peinture (correction des remplissages imbriqués invisibles) ; A69.
