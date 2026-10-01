@@ -1,7 +1,7 @@
 import type { BrushOptions } from './tessellate'
 import type { LayerGroup, LayerRec } from './layers'
 import { ndValide } from './etage'
-import { formeConnue, genrePeintureConnu, type Peinture } from './types'
+import { formeConnue, genreInattendu, genrePeintureConnu, type Peinture } from './types'
 // LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON DÉCLARÉE ICI — elle vit dans
 // `src/metas.ts` depuis le constat I4, pour que `encre.ts` puisse en dériver
 // sans importer ce module. Ré-exportée plus bas : les importateurs d'ici ne
@@ -248,6 +248,122 @@ export interface SavedAplat {
 export type SavedStroke = SavedTrait | SavedAplat
 
 /**
+ * UN ORIGINAL D'IMAGE sur le disque (calque-image, T1 ; spec § 5.1) — le magasin
+ * `images`, clef = `img`, qui n'existe que dans une base v2 (`monterVersion`).
+ * Les OCTETS d'origine, intacts (un `Blob` reste sur le disque tant qu'on ne le
+ * lit pas), et ce qu'en a dit le décodeur à l'import (`src/images/`). Partagé
+ * avec les formes et grains-image du moteur de brosses : même clef, même purge.
+ */
+export interface ImageStockee {
+  /** SHA-256 (hex) des octets d'origine — l'EMPREINTE, et la clef du magasin. */
+  img: string
+  /** Type MIME reconnu aux octets (`image/jpeg`…). */
+  type: string
+  octets: Blob
+  /** Taille de l'image ORIENTÉE (EXIF appliqué), en texels. */
+  w: number
+  h: number
+  /** L'orientation EXIF d'origine (1-8) — pour l'export, qui rend les octets tels quels. */
+  orientation: number
+  /** Aucun texel à α < 255 (tout JPEG ; un PNG mesuré au décodage). */
+  opaque: boolean
+  /** Le nom du fichier d'origine (calque, toast, bilan de relecture). */
+  nom: string
+  /** PNG de 256 px de côté au plus : relecture sans décoder l'original. */
+  vignette: Blob
+  /**
+   * LES FAMILLES DE DÉSIGNATEURS de cet original (garde T1, bloquant) — qui, dans le
+   * document, PEUT le désigner : `'calque'` = un objet image d'un calque (T2). Une
+   * forme de brosse-image écrira la sienne. Écrites à l'import, par le magasin.
+   *
+   * C'est ce qui rend la purge SÛRE d'un build à l'autre : un build ne purge un
+   * original que s'il CONNAÎT toutes ses familles (`USAGES_CONNUS`) et qu'aucun
+   * enregistrement ne le désigne. Une famille qu'il ne connaît pas veut dire « je ne
+   * sais pas lire ce qui le désigne » : GARDÉ et nommé, jamais jugé orphelin.
+   */
+  usages: string[]
+}
+
+/** La famille des originaux posés comme IMAGES dans un calque (calque-image). */
+export const USAGE_CALQUE = 'calque'
+
+/**
+ * LES FAMILLES DE DÉSIGNATEURS QUE CE BUILD SAIT LIRE — celles dont il connaît
+ * TOUS les désignateurs possibles (`originauxDesignes`). Ajouter une famille ici
+ * sans lui ajouter ses désignateurs ferait purger ses originaux : les deux vont
+ * ensemble, dans le même diff.
+ *
+ * DEUX RÈGLES QUE CHAQUE TRANCHE SUIVANTE DOIT TENIR (garde de T1) — sinon un build
+ * plus ANCIEN, rouvert sur la même origine, purgera un original encore désigné :
+ *  - UNE FAMILLE EST FERMÉE : ses désignateurs sont fixés le jour où elle entre
+ *    ici. Un NOUVEAU chemin de désignation (un masque de calque, une forme de
+ *    brosse…) prend une NOUVELLE famille, jamais une famille existante ;
+ *  - un original RÉUTILISÉ (dédoublonné par empreinte) par une nouvelle famille
+ *    reçoit cette famille dans `usages` AVANT d'être désigné.
+ * (Dette T2 : une table typée `DESIGNATEURS` par famille, d'où se déduirait cet
+ * ensemble, ferait refuser à la compilation une famille sans désignateur.)
+ */
+const USAGES_CONNUS: ReadonlySet<string> = new Set([USAGE_CALQUE])
+
+/** Ce que l'INDEX en mémoire garde d'un original — ses champs, jamais ses octets. */
+export type FicheImage = Omit<ImageStockee, 'octets' | 'vignette'> & { taille: number }
+
+/**
+ * CET ORIGINAL NON DÉSIGNÉ EST-IL PURGEABLE PAR CE BUILD ? — seulement si on
+ * connaît TOUTES ses familles. Aucune famille (un enregistrement écrit sans elles)
+ * ou une famille inconnue (un build plus récent) : non.
+ */
+function usagesConnus(f: FicheImage): boolean {
+  return f.usages.length > 0 && f.usages.every((u) => USAGES_CONNUS.has(u))
+}
+
+/**
+ * Relecture DÉFENSIVE d'un original (leçon n°80) : ce qui vient du disque est une
+ * donnée étrangère. Illisible ⇒ `null` (l'appelant le NOMME) ; il n'est pas purgé
+ * pour autant — purger ce qu'on ne sait pas lire, c'est la perte silencieuse.
+ */
+function ficheLisible(v: unknown): FicheImage | null {
+  if (typeof v !== 'object' || v === null) return null
+  const r = v as Record<string, unknown>
+  if (typeof r.img !== 'string' || !(r.octets instanceof Blob)) return null
+  const entier = (x: unknown): boolean => typeof x === 'number' && Number.isInteger(x) && x > 0
+  if (!entier(r.w) || !entier(r.h)) return null
+  return {
+    img: r.img,
+    type: typeof r.type === 'string' ? r.type : '',
+    w: r.w as number,
+    h: r.h as number,
+    orientation: typeof r.orientation === 'number' && r.orientation >= 1 && r.orientation <= 8 ? r.orientation : 1,
+    opaque: r.opaque === true,
+    nom: typeof r.nom === 'string' ? r.nom : '',
+    // Absentes ou illisibles → AUCUNE famille → jamais purgeable (`usagesConnus`).
+    usages: Array.isArray(r.usages) ? r.usages.filter((u): u is string => typeof u === 'string') : [],
+    taille: r.octets.size,
+  }
+}
+
+/**
+ * LES ORIGINAUX QU'UN ENREGISTREMENT DÉSIGNE (calque-image, T1) — ce qui les GARDE
+ * à la purge du chargement. Aucun genre d'aujourd'hui n'en désigne : un trait
+ * (les formes de brosse-image se liront ici) ni un aplat. `switch` exhaustif :
+ * le genre « image » de T2 rougit ce site, qui doit dire ce qu'il désigne.
+ *
+ * ⚠️ N'appeler que sur un enregistrement LISIBLE (`enregistrementLisible`) : un
+ * genre inconnu tombe sur le témoin `never`, et c'est voulu — un document qui
+ * porte un genre inconnu ne purge AUCUN original (`init`).
+ */
+const AUCUN_ORIGINAL: readonly string[] = []
+function originauxDesignes(rec: SavedStroke): readonly string[] {
+  switch (rec.forme) {
+    case undefined:
+    case 'aplat':
+      return AUCUN_ORIGINAL
+    default:
+      return genreInattendu(rec)
+  }
+}
+
+/**
  * CET ENREGISTREMENT EST-IL D'UN GENRE QUE CE BUILD SAIT LIRE ? — un `forme`
  * connu, et pour un aplat une peinture connue. Faux = écrit par une version plus
  * récente : il n'est ni purgé (`init`) ni chargé, il est PRÉSERVÉ et l'écriture
@@ -363,6 +479,15 @@ const MESSAGE_OUVERTURE_BLOQUEE = 'une autre fenêtre de ce canvas tient encore 
 const ATTENTE_OUVERTURE_MS = 10_000
 
 /**
+ * LA BORNE EXPIRÉE SANS `blocked` (garde T1, retouche de T2) — on ne sait pas QUI
+ * retient la base (une montée en file derrière une fenêtre ancienne, un disque
+ * lent, le fil principal pris au démarrage) : on le dit sans affirmer la cause.
+ * `blocked`, lui, prouve une autre fenêtre : il garde `MESSAGE_OUVERTURE_BLOQUEE`.
+ */
+const MESSAGE_SANS_REPONSE =
+  `la base ne répond pas depuis ${ATTENTE_OUVERTURE_MS / 1000} s (une autre fenêtre la tient peut-être) — ferme les autres onglets, puis « Recharger »`
+
+/**
  * ⚠️ `onblocked` EST OBLIGATOIRE (11A-1, panne c). Sans lui, une ouverture
  * bloquée ne rend NI `success` NI `error` : la promesse ne se règle **jamais**.
  * Au démarrage c'est un `await` de top-level — l'évaluation du module se
@@ -381,8 +506,9 @@ const ATTENTE_OUVERTURE_MS = 10_000
  * qu'elle a, créée en v1 si elle n'existe pas — exactement ce que l'ancien
  * numéro fixe `1` faisait sur une base v1, et la seule façon de relire une base
  * v2. `DB_VERSION_GENRES` : la montée (`monterVersion`), qui crée au passage le
- * magasin `images` — vide jusqu'à calque-image T1 (§ 5.1, clef = empreinte
- * `img`) : c'est ce qui fait de cette montée la SEULE des genres non-traits.
+ * magasin `images` — les originaux de calque-image T1 (`ImageStockee`, clef en
+ * ligne = l'empreinte `img`) : c'est ce qui fait de cette montée la SEULE des
+ * genres non-traits.
  *
  * ⚠️ `borne` : UNE OUVERTURE PEUT AUSSI PENDRE SANS `blocked` (garde T2). Toute
  * ouverture d'une base passe EN FILE derrière une montée de version qu'une
@@ -392,19 +518,28 @@ const ATTENTE_OUVERTURE_MS = 10_000
  * fermeture, la montée d'une page morte est ABANDONNÉE, la base reste v1). Seule
  * la requête de montée reçoit `blocked` ; celles qui attendent derrière elle, rien.
  * Même doctrine que `onblocked` : au-delà d'`ATTENTE_OUVERTURE_MS`, on REFUSE
- * avec la même phrase. `false` : la seule ouverture qui DOIT attendre — celle qui
- * suit une montée bloquée (`rouvrirApresMontee`), que personne n'attend.
+ * (`MESSAGE_SANS_REPONSE` : la cause n'est pas prouvée, elle n'est pas affirmée).
+ * `false` : la seule ouverture qui DOIT attendre — celle qui suit une montée
+ * bloquée (`rouvrirApresMontee`), que personne n'attend.
+ *
+ * `revenue` (garde T1) : la requête REFUSÉE pour attente (`blocked` ou borne)
+ * aboutit quand même plus tard. La connexion est refermée comme avant, mais ce
+ * n'est plus SILENCIEUX : l'appelant le dit (« la base répond de nouveau »), parce
+ * que la sortie qu'il a affichée (« Recharger ») réussira désormais.
  */
-function openDb(name: string, version?: number, borne = true): Promise<IDBDatabase> {
+function openDb(name: string, version?: number, borne = true, revenue?: () => void): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = version === undefined ? indexedDB.open(name) : indexedDB.open(name, version)
     let regle = false
+    /** Refusée pour ATTENTE (borne ou `blocked`) — la seule issue qu'un succès en retard dément. */
+    let refuseeEnAttente = false
     const minuteur = !borne
       ? null
       : setTimeout(() => {
           if (regle) return
           regle = true
-          reject(new OuvertureBloquee(MESSAGE_OUVERTURE_BLOQUEE))
+          refuseeEnAttente = true
+          reject(new OuvertureBloquee(MESSAGE_SANS_REPONSE))
         }, ATTENTE_OUVERTURE_MS)
     const fin = (): void => {
       regle = true
@@ -421,6 +556,7 @@ function openDb(name: string, version?: number, borne = true): Promise<IDBDataba
     req.onsuccess = () => {
       if (regle) {
         req.result.close()
+        if (refuseeEnAttente) revenue?.()
         return
       }
       fin()
@@ -442,9 +578,19 @@ function openDb(name: string, version?: number, borne = true): Promise<IDBDataba
     req.onblocked = () => {
       if (regle) return
       fin()
+      refuseeEnAttente = true
       reject(new OuvertureBloquee(MESSAGE_OUVERTURE_BLOQUEE))
     }
   })
+}
+
+/** Le refus d'écriture d'un original d'image, DIT en français et avec sa sortie
+ * (le nom technique entre parenthèses sert au diagnostic, pas au message). */
+function raisonEcriture(err: DOMException | null): string {
+  const nom = err?.name ?? ''
+  if (nom === 'QuotaExceededError') return 'il n’y a plus de place sur le disque pour cette image — libère de l’espace, puis réessaie'
+  if (nom === 'UnknownError') return 'le navigateur a refusé d’écrire l’image sur le disque (espace insuffisant ?) — libère de la place, puis réessaie'
+  return `la base a refusé l’écriture de l’image${nom === '' ? '' : ` (${nom})`}`
 }
 
 export class Persistence {
@@ -597,6 +743,13 @@ export class Persistence {
      * bandeau fatal cesse d'être vrai sans qu'aucune bascule ne le dise.
      */
     private onRetablie?: () => void,
+    /**
+     * APPELÉ quand la base d'un `init` REFUSÉ pour attente (`blocked`, borne de
+     * 10 s) répond quand même plus tard, et que rien n'a été rouvert depuis
+     * (garde T1). L'écriture ne repart PAS d'elle-même — le document n'a pas été
+     * chargé — mais « Recharger » réussira désormais : le bandeau doit le dire.
+     */
+    private onBaseRevenue?: (raison: string) => void,
   ) {}
 
   /**
@@ -783,7 +936,7 @@ export class Persistence {
         }
         this.db = neuve
         this.surveillerConnexion(neuve)
-        console.log(`[encre] base « ${base} » passée au format v${DB_VERSION_GENRES} (premier objet qui l’exige : un aplat, ou un trait à canal d’opacité)`)
+        console.log(`[encre] base « ${base} » passée au format v${DB_VERSION_GENRES} (premier objet qui l’exige : un aplat, un trait à canal d’opacité, ou un original d’image)`)
         this.reprendreApresMontee()
       },
       (err: unknown) => {
@@ -806,9 +959,9 @@ export class Persistence {
    * repartent sur la base à sa version, les aplats restent en mémoire. */
   private refuserMontee(raison: string): void {
     this.monteeRefusee = true
-    console.warn(`[encre] la base n’a pas pu passer au format v${DB_VERSION_GENRES} (${raison}) — les aplats et les traits doux à opacité variable ne seront pas enregistrés`)
+    console.warn(`[encre] la base n’a pas pu passer au format v${DB_VERSION_GENRES} (${raison}) — les aplats, les images et les traits doux à opacité variable ne seront pas enregistrés`)
     this.echecSignale = true
-    this.onEchec?.(`les aplats et les traits doux à opacité variable de cette session ne peuvent pas être enregistrés (${raison})`)
+    this.onEchec?.(`les aplats, les images et les traits doux à opacité variable de cette session ne peuvent pas être enregistrés (${raison})`)
   }
 
   /**
@@ -963,6 +1116,19 @@ export class Persistence {
   private panneAnnoncee = false
 
   /**
+   * LA BASE RÉPOND APRÈS LE REFUS DE `init` (garde T1, retouche de T2) — la
+   * connexion arrivée en retard est déjà refermée (`openDb`) : le document n'a pas
+   * été chargé, rien ne s'écrit. On le DIT, seulement si rien n'a été rouvert
+   * depuis : après une bascule ratée, `init(precedente)` a changé le jeton, et
+   * l'onglet travaille sur un autre document que cette base ne concerne plus.
+   */
+  private baseRevenue(gen: number, base: string): void {
+    if (this.generation !== gen || this.db !== null) return
+    console.log(`[encre] la base « ${base} » répond de nouveau après le refus de son ouverture`)
+    this.onBaseRevenue?.('la base répond de nouveau — « Recharger » rouvre le document et reprend l’enregistrement')
+  }
+
+  /**
    * Ouvre `base` et rend tout ce qu'elle contient. Le nom par défaut est celui
    * du document historique : un appelant qui l'ignore obtient exactement le
    * comportement d'avant la 7.4, à l'octet près.
@@ -1015,6 +1181,12 @@ export class Persistence {
      * préservation).
      */
     repriseApresPanne: boolean
+    /**
+     * L'INDEX DES ORIGINAUX D'IMAGES (calque-image T1) — les fiches, jamais les
+     * octets ; vide pour une base v1 (pas de magasin). Les orphelins purgés au
+     * chargement n'y sont plus.
+     */
+    images: FicheImage[]
   }> {
     // LE JETON AVANT L'ATTENTE (11A-1, panne b) : une réouverture partie juste
     // avant peut aboutir PENDANT cet `await`. Invalidée d'emblée, elle se
@@ -1022,7 +1194,7 @@ export class Persistence {
     // connexion ouverte que plus personne ne tient, et qui bloquerait la
     // prochaine migration.
     const gen = ++this.generation
-    const neuve = await openDb(base)
+    const neuve = await openDb(base, undefined, true, () => this.baseRevenue(gen, base))
     // ET RELU AU RETOUR (réserve 5 de la garde) : l'ouverture, elle aussi, dure.
     // Un `close()` ou un `init(autre)` passé pendant cette attente rend CETTE
     // ouverture périmée — l'installer rouvrirait une base que quelqu'un vient
@@ -1095,9 +1267,16 @@ export class Persistence {
     this.metaApiDirty.clear()
     const db = this.db
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['strokes', 'meta'], 'readwrite')
+      // Le magasin d'images n'existe que dans une base v2 : une base de traits
+      // garde EXACTEMENT la transaction d'avant (calque-image T1).
+      const avecImages = db.objectStoreNames.contains('images')
+      const tx = db.transaction(avecImages ? ['strokes', 'meta', 'images'] : ['strokes', 'meta'], 'readwrite')
       const out: SavedStroke[] = []
       const purge: number[] = []
+      /** Les originaux que désigne un enregistrement GARDÉ sur le disque — purgés
+       * ou non, c'est la seule question que la purge des images pose. */
+      const designes = new Set<string>()
+      let genreInconnu = false
       const store = tx.objectStore('strokes')
       store.openCursor().onsuccess = (ev) => {
         const cur = (ev.target as IDBRequest<IDBCursorWithValue>).result
@@ -1112,10 +1291,29 @@ export class Persistence {
           // Même règle pour un GENRE inconnu (pot de peinture, T2), et plus
           // dure : effacé ou non, il part au chargeur, qui refuse le document
           // (« version plus récente ») au lieu d'en purger une partie.
-          if (rec.deleted && enregistrementLisible(rec)) {
+          const lisible = enregistrementLisible(rec)
+          if (rec.deleted && lisible) {
             if (ndValide(rec.nd) === 0) purge.push(rec.id)
-          } else out.push(rec)
+            else for (const img of originauxDesignes(rec)) designes.add(img)
+          } else {
+            out.push(rec)
+            if (lisible) for (const img of originauxDesignes(rec)) designes.add(img)
+            else genreInconnu = true
+          }
           cur.continue()
+        }
+      }
+      const fiches: FicheImage[] = []
+      let originauxIllisibles = 0
+      if (avecImages) {
+        tx.objectStore('images').openCursor().onsuccess = (ev) => {
+          const cur = (ev.target as IDBRequest<IDBCursorWithValue>).result
+          if (cur) {
+            const f = ficheLisible(cur.value)
+            if (f === null || f.img !== cur.primaryKey) originauxIllisibles++
+            else fiches.push(f)
+            cur.continue()
+          }
         }
       }
       const camReq = tx.objectStore('meta').get('camera')
@@ -1131,12 +1329,45 @@ export class Persistence {
       // lit sans qu'on y pense, et sans qu'on puisse l'oublier ici.
       const apiReqs = CLES_META_API.map((cle) => [cle, tx.objectStore('meta').get(cle)] as const)
       tx.oncomplete = () => {
+        /**
+         * LES ORIGINAUX ORPHELINS (calque-image T1, spec § 5.4) — ceux qu'aucun
+         * enregistrement GARDÉ ne désigne partent avec les effacés, dans la même
+         * transaction : un objet effacé purgé emporte l'original qu'il était seul
+         * à désigner. Jamais en session (l'annulation doit retrouver l'original) :
+         * seulement ici, au chargement, où l'historique est déjà perdu (n°37).
+         *
+         * ⚠️ « NE PURGER QUE CE QU'ON SAIT LIRE », sur les deux bouts :
+         *  • un enregistrement d'un genre INCONNU (une image d'un build plus récent)
+         *    → AUCUNE purge : on ne sait pas ce qu'il désigne, et le document sera
+         *    préservé tel quel (`appliquerBase`) ;
+         *  • un original dont une FAMILLE de désignateurs est inconnue de ce build
+         *    (`usages` — une forme de brosse-image posée par un build plus récent,
+         *    désignée par un TRAIT d'un genre connu dont ce build ne lit pas la
+         *    brosse) ou absente → GARDÉ et nommé, jamais jugé orphelin ;
+         *  • un original illisible → gardé hors de l'index, nommé.
+         */
+        const orphelins: FicheImage[] = []
+        let usagesInconnus = 0
+        if (this.enabled && !genreInconnu) {
+          for (const f of fiches) {
+            if (designes.has(f.img)) continue
+            if (usagesConnus(f)) orphelins.push(f)
+            else usagesInconnus++
+          }
+        }
+        if (usagesInconnus > 0) {
+          console.warn(`[encre] ${usagesInconnus} original(aux) d’image d’un usage que ce build ne connaît pas — gardé(s), jamais purgé(s)`)
+        }
         // Purge des traits effacés (l'undo ne survit pas à la session).
         // `enabled` la garde (T5a) : en lecture seule (?ro=1, verrou perdu),
         // OUVRIR un document ne doit rien écrire — la purge est une écriture.
-        if (this.enabled && purge.length > 0) {
-          const tx2 = db.transaction('strokes', 'readwrite')
+        if (this.enabled && (purge.length > 0 || orphelins.length > 0)) {
+          const tx2 = db.transaction(orphelins.length > 0 ? ['strokes', 'images'] : 'strokes', 'readwrite')
           for (const id of purge) tx2.objectStore('strokes').delete(id)
+          for (const f of orphelins) tx2.objectStore('images').delete(f.img)
+        }
+        if (originauxIllisibles > 0) {
+          console.warn(`[encre] ${originauxIllisibles} original(aux) d’image illisible(s) au disque — gardé(s), hors de l’index`)
         }
         // Tri par ORDRE d'empilement, pas par id (moteur-ordre) : l'ordre
         // d'itération ici FIXE les nouveaux ids, et on veut que les ids
@@ -1161,10 +1392,93 @@ export class Persistence {
             apiReqs.map(([cle, req]) => [cle, req.result ?? null]),
           ) as Record<CleMetaApi, unknown>,
           repriseApresPanne: apresPanne,
+          images: orphelins.length === 0 ? fiches : fiches.filter((f) => !orphelins.includes(f)),
         })
       }
       tx.onerror = () => reject(tx.error as Error)
     })
+  }
+
+  /**
+   * ÉCRIT UN ORIGINAL D'IMAGE dans le magasin de la base `base` (calque-image T1,
+   * spec § 5.3) — et rend la main quand le disque a CONFIRMÉ (`complete`), ou
+   * JETTE avec la raison dite. Appelée par `src/images/magasin.ts`, hors du
+   * chemin chaud (un import est un geste d'interface).
+   *
+   * La base monte en v2 d'abord si elle ne l'est pas (`baseGenres`) : LA montée
+   * des genres non-traits, la même que celle d'un aplat. Un seul `put` dans sa
+   * propre transaction : tout ou rien — un refus (quota, base fermée) ne laisse
+   * aucune écriture partielle.
+   *
+   * `base` : celle du document qui a DEMANDÉ l'import. Une bascule de Galerie
+   * survenue pendant le décodage rend la demande caduque — l'original irait dans
+   * le document suivant.
+   */
+  async ecrireOriginal(rec: ImageStockee, base: string): Promise<void> {
+    if (!this.enabled) throw new Error('rien n’est enregistré dans cet onglet (lecture seule ou mode d’essai)')
+    const db = await this.baseGenres(base)
+    await new Promise<void>((resolve, reject) => {
+      let tx: IDBTransaction
+      try {
+        tx = db.transaction('images', 'readwrite')
+      } catch {
+        reject(new Error('la base a refusé l’écriture de l’image — recharge la page, puis réessaie'))
+        return
+      }
+      tx.objectStore('images').put(rec)
+      tx.oncomplete = () => resolve()
+      const echec = (): void => reject(new Error(raisonEcriture(tx.error)))
+      tx.onerror = echec
+      tx.onabort = echec
+    })
+    this.lastWriteAt = Date.now()
+  }
+
+  /**
+   * RELIT UN ORIGINAL de la base ouverte — `null` s'il n'y est pas (base v1,
+   * purgé, connexion tombée). Lecture seule : le `Blob` rendu reste sur le disque
+   * tant qu'on ne lit pas ses octets.
+   */
+  lireOriginal(img: string): Promise<ImageStockee | null> {
+    const db = this.db
+    if (db === null || !db.objectStoreNames.contains('images')) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      let tx: IDBTransaction
+      try {
+        tx = db.transaction('images', 'readonly')
+      } catch {
+        resolve(null)
+        return
+      }
+      const q = tx.objectStore('images').get(img)
+      tx.oncomplete = () => resolve((q.result as ImageStockee | undefined) ?? null)
+      tx.onerror = () => resolve(null)
+      tx.onabort = () => resolve(null)
+    })
+  }
+
+  /**
+   * LA BASE AU FORMAT DES GENRES (v2), montée s'il le faut — attendue, jamais
+   * supposée. La montée elle-même est celle d'un aplat (`monterVersion`) : réglée
+   * vite dans tous les cas, BLOQUÉE comprise (on n'attend jamais la fenêtre qui
+   * bloque). Après elle : v2 ouverte → on écrit ; refusée ou bloquée → on JETTE
+   * avec la phrase du bandeau, et l'image n'est pas posée.
+   */
+  private async baseGenres(base: string): Promise<IDBDatabase> {
+    const gen = this.generation
+    if (this.montee !== null) await this.montee
+    if (this.db !== null && this.db.version < DB_VERSION_GENRES && !this.monteeRefusee) {
+      this.monterVersion()
+      if (this.montee !== null) await this.montee
+    }
+    if (this.generation !== gen || this.base !== base) {
+      throw new Error('le document a changé pendant l’import — l’image n’a pas été posée')
+    }
+    const db = this.db
+    if (db !== null && db.version >= DB_VERSION_GENRES) return db
+    if (this.monteeRefusee) throw new Error('cette base n’a pas pu passer au format des images — l’image n’a pas été posée')
+    if (this.rouverture !== null) throw new Error(MESSAGE_OUVERTURE_BLOQUEE)
+    throw new Error('la base de ce document n’est pas accessible — l’image n’a pas été posée')
   }
 
   markDirty(id: number): void {

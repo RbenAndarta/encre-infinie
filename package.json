@@ -114,6 +114,8 @@
     "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
     "banc:u11": "node bancs/banc-u11.mjs",
     "banc:vol-reperes": "node bancs/banc-vol-reperes.mjs",
+    "banc:t0-images": "node bancs/t0-images.mjs",
+    "banc:images-magasin": "node bancs/banc-images-magasin.mjs",
     "mcp": "node serveur/mcp.js",
     "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
   },

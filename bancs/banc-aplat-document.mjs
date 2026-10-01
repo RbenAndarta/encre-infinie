@@ -842,12 +842,14 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
       // document chargé (il n'y avait pas de blocage) ou rien du tout (PENDU).
       const chargesTiers = await tiers.evaluate(() => window.__encre?.strokes?.length ?? -1).catch(() => -1)
       await tiers.close()
-      j.cas('I · un AUTRE onglet ouvert pendant le blocage refuse sa base EN LE DISANT (« tient encore la base »), il ne pend pas',
+      // Calque-image T1 (retouche de la garde) : sa borne expire SANS `blocked` —
+      // la phrase ne prétend plus savoir qui tient la base (« … peut-être »).
+      j.cas('I · un AUTRE onglet ouvert pendant le blocage refuse sa base EN LE DISANT (« ne répond pas … peut-être »), il ne pend pas',
         'refus nommé en moins de 16 s',
         refusTiers !== null ? `en ${dTiers} s · « ${refusTiers.slice(0, 140)} »` :
           chargesTiers > 0 ? `aucun refus en ${dTiers} s — document chargé (${chargesTiers} objet(s)) : pas de blocage` :
             `aucun refus en ${dTiers} s — rien chargé, aucun message : démarrage PENDU`,
-        refusTiers !== null && /tient encore la base/.test(refusTiers))
+        refusTiers !== null && /la base ne répond pas depuis \d+ s \(une autre fenêtre la tient peut-être\)/.test(refusTiers))
       // La fenêtre LÂCHE : la montée passe, l'écriture repart d'elle-même.
       await vieux.evaluate(() => window.__tenue.close())
       let b2 = await bandeau()

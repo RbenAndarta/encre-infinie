@@ -12,6 +12,10 @@
 > `exporter.ts`, `vectoriel.ts`, `pdf.ts`, `nav.ts`, `main.ts` (grep ciblé : fusion, ⌘V, nœuds, Distort, référence).
 > Aucun banc joué. Statut : **PROPOSITION**, à arbitrer (§ 10) avant toute ligne de code. Ce document ne touche pas
 > `src/`.
+>
+> **01/10 — T0 et T1 faits** (`src/images/`, `banc:images-magasin`, `banc:t0-images`) : les mesures, les deux arrêts
+> (T0 non atteint mais non prouvé en headless ; T1 atteint dans le scénario « onglet de `main` ouvert ») et SEPT
+> amendements à ce document sont dans `t0-verifications.md` (§ 0 et § 8) — à reporter ici à l'arbitrage.
 
 ## 0. En bref
 

@@ -175,6 +175,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       repère de texels au centre de l'écran) ; affichage plafonné à 4 096 px (original intact), 160 Mo GPU sur l'Air ;
       décodage en Worker, jamais de canvas par image (leçon n°170) ; `.encre` v2 seulement avec des images ; 10 tranches
       T0-T9 ; défaut trouvé : `copierBase` (`galerie.ts:372`) copie une liste de magasins écrite à la main
+- [x] Calque-image T0 + T1 — vérifications (`docs/calque-image/t0-verifications.md`) et MAGASIN d'images (commit « calque-image
+      T0 + T1 ») ; à jouer par Reda en fenêtre : `ENCRE_HEADED=1 npm run banc:t0-images` phase B, glisser-déposer, ⇧⌘4 + ⌘V
 - [ ] **Calque-image** : insérer une photo comme vrai calque (persisté, composé, cuit en tuiles, exporté),
       transformable, opacité, verrouillable, mode de fusion — « le mur n°5 » nommé par le code, 3-4 tranches
 - [ ] Glisser-déposer d'images (et de `.encre`, de polices déjà faits) ; fenêtre de référence flottante

@@ -17,6 +17,9 @@ import { CLES_META_API, type CleMetaApi } from './metas'
 // géométrie du module pur : ni l'un ni l'autre ne sait rien du moteur.
 import { formeConnue, genreInattendu, genrePeintureConnu, type Peinture } from './types'
 import { raisonAnneauxInvalides } from './aplat'
+// L'EMPREINTE DES ORIGINAUX D'IMAGES (calque-image T1) — le module feuille que le
+// magasin partage : la même clef à l'écriture du magasin et à la relecture d'ici.
+import { empreinteDisponible, empreinteOctets, FORME_EMPREINTE } from './images/empreinte'
 
 /**
  * VAGUE 7, TRANCHE 2/3 — LE FORMAT NATIF `.encre` (docs/vague7-tranches.md,
@@ -106,9 +109,19 @@ export const ENCRE_MAGIE = 'ENCREDOC'
  *
  * Une bande à PLANCHER (constat A40, `plancher`) la demande aussi, pour la même
  * raison : relue sans lui, elle mordrait l'encre que la fusion avait épargnée. Les
- * lecteurs v2 d'avant A40 (`d046684` → cette tranche) l'ouvrent sans le connaître
- * (clef inconnue, ignorée) : résidu nommé, comme celui du canal. */
-export const ENCRE_VERSION = 2
+ * lecteurs v2 d'avant A40 (`d046684` → 4c4cd2d) l'ouvrent sans le connaître
+ * (clef inconnue, ignorée) : résidu nommé, comme celui du canal.
+ *
+ * v3 (calque-image T1) = le fichier porte une RÉGION D'ORIGINAUX d'images après
+ * les points. Un lecteur v2 (d046684 → 4c4cd2d) l'aurait refusée sous « corrompu »
+ * (son empreinte couvrait toute la région) : la version le fait dire « version
+ * plus récente », la seule phrase qui donne la sortie (mettre à jour). Écrite
+ * QUE s'il y a des originaux ; un fichier sans image garde sa version d'avant.
+ * C'est aussi la plus haute que CE lecteur accepte. */
+export const ENCRE_VERSION = 3
+/** La version d'un fichier à objets non-traits, à canal d'opacité ou à bande à
+ * plancher, SANS original d'image. */
+const ENCRE_VERSION_GENRES = 2
 /** La version d'un fichier sans aucun objet non-trait — celle d'avant T2. */
 const ENCRE_VERSION_TRAITS = 1
 const ENTETE = 12 // magie (8) + longueur du manifeste (4)
@@ -155,7 +168,7 @@ export interface EncreTraitMeta {
    * par point), écrits juste après les points du trait. Absent sur tout autre
    * trait — un document sans trait doux à opacité variable a donc un manifeste
    * et une région identiques à l'octet près à ceux d'avant. PRÉSENT, il fait
-   * écrire le fichier en v2 (cf. `ENCRE_VERSION`) : un lecteur d'avant les genres
+   * écrire le fichier en v2 (cf. `ENCRE_VERSION_GENRES`) : un lecteur d'avant les genres
    * le REFUSE au lieu de l'ouvrir à opacité pleine ; l'empreinte de la région
    * couvre ces octets comme les autres.
    */
@@ -201,6 +214,35 @@ export interface EncreAplatMeta {
 
 export type EncreStrokeMeta = EncreTraitMeta | EncreAplatMeta
 
+/**
+ * UN ORIGINAL D'IMAGE (calque-image T1, spec § 5.5), tel que le manifeste le
+ * décrit — ses OCTETS d'origine sont dans la région binaire, APRÈS tous les
+ * points, chacun aligné sur 4. `off` : octets depuis le début de la région (la
+ * convention des traits), `n` : leur NOMBRE d'octets (pas de flottants ici).
+ *
+ * ⚠️ L'EMPREINTE `pointsFnv` NE COUVRE QUE LES POINTS, et c'est voulu : un
+ * original abîmé ne doit pas faire refuser tout le fichier. Chacun est vérifié
+ * par sa propre empreinte `img` (SHA-256), RECALCULÉE à la relecture ; fausse,
+ * l'image est dite « manquante » et le reste du document se relit (Q12).
+ */
+export interface EncreImageMeta {
+  img: string
+  type: string
+  w: number
+  h: number
+  orientation: number
+  opaque: boolean
+  nom: string
+  /** Ses familles de désignateurs (`ImageStockee.usages`, `persist.ts`) — transportées
+   * telles quelles : c'est le magasin qui les juge à la purge. */
+  usages: string[]
+  off: number
+  n: number
+}
+
+/** Un original relu et VÉRIFIÉ : ses métadonnées + ses octets (en vue sur le tampon). */
+export type EncreImageLue = EncreImageMeta & { octets: Uint8Array }
+
 export interface EncreManifeste extends Partial<Record<CleMetaApi, unknown>> {
   format: 'encre'
   version: number
@@ -229,11 +271,16 @@ export interface EncreManifeste extends Partial<Record<CleMetaApi, unknown>> {
    * (elle changerait la couleur courante de l'utilisateur, cf. `appliquerTheme`). */
   theme: string | null
   nextOrder: number
-  /** FNV-1a de la RÉGION BINAIRE entière — le gzip ne couvre que le transport. */
+  /** FNV-1a de la région des POINTS — toute la région binaire quand le fichier ne
+   * porte aucun original d'image (qui ont chacun leur empreinte, `images[].img`).
+   * Le gzip ne couvre que le transport. */
   pointsFnv: string
   layers: LayerRec[]
   groups: LayerGroup[]
   strokes: EncreStrokeMeta[]
+  /** LES ORIGINAUX D'IMAGES (calque-image T1) — absent tant qu'il n'y en a pas :
+   * un fichier sans image a un manifeste identique à l'octet près à celui d'avant. */
+  images?: EncreImageMeta[]
   /**
    * REPÈRES SPATIAUX (7.5) — champ OPTIONNEL, et ce n'est pas une négligence :
    * `strokes` et `layers` sont structurels (leur absence est fatale, cf. le
@@ -326,6 +373,10 @@ export interface EncreSource extends Partial<Record<CleMetaApi, unknown>> {
   groups: readonly LayerGroup[]
   bbox: { x0: number; y0: number; x1: number; y1: number } | null
   strokes: ReadonlyArray<EncreSourceObjet>
+  /** Les originaux d'images à embarquer (calque-image T1) — leurs octets d'origine
+   * en `Blob`, qui ne passent jamais par le tas JS avant la compression. Absent ou
+   * vide : fichier identique à l'octet. */
+  images?: ReadonlyArray<Omit<EncreImageMeta, 'off' | 'n'> & { octets: Blob }>
   /** Repères spatiaux (7.5) — opaques pour ce module : il les transporte, il ne
    * les comprend pas. C'est `reperes.ts` qui valide à la relecture. */
   bookmarks?: unknown
@@ -357,6 +408,12 @@ export interface EncreDoc {
   /** Champs inconnus ou invalides, NOMMÉS et ignorés (leçon n°80 : on n'expulse
    * pas le dessinateur pour la ligne oubliée d'un développeur). */
   avertissements: string[]
+  /** Les originaux d'images relus, empreinte VÉRIFIÉE (calque-image T1). */
+  images: EncreImageLue[]
+  /** Les originaux que le fichier annonce et ne rend pas — empreinte fausse,
+   * octets hors du fichier : NOMMÉS un par un (le bilan, la « photo manquante »
+   * de T2), jamais tus, et le reste du document relu quand même. */
+  imagesManquantes: Array<{ img: string; nom: string; raison: string }>
 }
 
 /** Refus NOMMÉ. Chaque cause a son message : « le fichier est illisible » ne dit
@@ -393,7 +450,11 @@ function empreinteBinaire(octets: Uint8Array, debut: number, fin: number): strin
 // ------------------------------------------------------------------ gzip
 
 async function gzip(octets: Uint8Array): Promise<Uint8Array> {
-  const flux = new Blob([octets as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))
+  return gzipFlux(new Blob([octets as BlobPart]))
+}
+
+async function gzipFlux(source: Blob): Promise<Uint8Array> {
+  const flux = source.stream().pipeThrough(new CompressionStream('gzip'))
   return new Uint8Array(await new Response(flux).arrayBuffer())
 }
 
@@ -440,9 +501,9 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
       metas.push({ ...stripPoints(s), id: i, off: taille, n: flottants.length })
       // Une bande à PLANCHER (A40) demande la v2, comme un canal d'opacité : un
       // lecteur v1 la relirait sans lui, en silence.
-      if (s.plancher !== undefined) version = ENCRE_VERSION
+      if (s.plancher !== undefined) version = ENCRE_VERSION_GENRES
     } else {
-      version = ENCRE_VERSION
+      version = ENCRE_VERSION_GENRES
       metas.push({ ...stripAnneaux(s), id: i, off: taille, n: flottants.length })
     }
     taille += flottants.length * 4
@@ -452,18 +513,35 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     // ici et à l'assemblage — l'empreinte est celle de la région telle qu'écrite.
     // Un canal qui ne compte pas un flottant par point n'est pas écrit (le moteur
     // n'en produit pas ; c'est la forme que la relecture exige). ÉCRIT, il fait
-    // passer le fichier en v2, comme un aplat (cf. `ENCRE_VERSION`).
+    // passer le fichier en v2, comme un aplat (cf. `ENCRE_VERSION_GENRES`).
     const meta = metas[i]!
     if (s.forme === undefined && meta.forme === undefined) {
       const opa = s.opa
       if (opa !== undefined && opa.length * 3 === s.points.length) {
-        version = ENCRE_VERSION
+        version = ENCRE_VERSION_GENRES
         meta.opaOff = taille
         taille += opa.length * 4
         const q = new Uint8Array(opa.buffer, opa.byteOffset, opa.length * 4)
         for (let k = 0; k < q.length; k++) h = Math.imul(h ^ q[k]!, 16777619)
       }
     }
+  }
+  /**
+   * LES ORIGINAUX D'IMAGES (calque-image T1) — APRÈS les points, chacun aligné
+   * sur 4, HORS de l'empreinte `pointsFnv` (déjà close ci-dessus : chaque original
+   * a la sienne, `img`). Ils font passer le fichier en v3 (cf. `ENCRE_VERSION`) ;
+   * sans image, rien de ce bloc n'existe dans le fichier.
+   */
+  const taillePoints = taille
+  const imagesSrc = src.images ?? []
+  const imagesMeta: EncreImageMeta[] = []
+  for (const im of imagesSrc) {
+    version = ENCRE_VERSION
+    imagesMeta.push({
+      img: im.img, type: im.type, w: im.w, h: im.h, orientation: im.orientation, opaque: im.opaque, nom: im.nom,
+      usages: [...im.usages], off: taille, n: im.octets.size,
+    })
+    taille += aligne4(im.octets.size)
   }
   /**
    * LES MÉTAS DE LA FAÇADE, DÉRIVÉES DE LA TABLE (constat I4) — la règle est
@@ -484,8 +562,9 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     app: 'Encre Infinie',
     build: src.build,
     date: new Date().toISOString(),
-    layout:
-      'gzip( "ENCREDOC" | uint32LE longueurManifeste | manifesteJSON UTF-8 paddé à 4 | points Float32LE bout à bout, adressés par strokes[].off/.n )',
+    layout: imagesMeta.length === 0
+      ? 'gzip( "ENCREDOC" | uint32LE longueurManifeste | manifesteJSON UTF-8 paddé à 4 | points Float32LE bout à bout, adressés par strokes[].off/.n )'
+      : 'gzip( "ENCREDOC" | uint32LE longueurManifeste | manifesteJSON UTF-8 paddé à 4 | points Float32LE bout à bout, adressés par strokes[].off/.n | originaux d’images bout à bout, chacun aligné sur 4, adressés par images[].off/.n (octets) ) — pointsFnv couvre les seuls points (jusqu’au premier original) ; chaque original se vérifie par son SHA-256 images[].img',
     corbeille: 'exclue',
     origine: {
       convention: 'flottante-relative-a-la-session',
@@ -510,6 +589,8 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     layers: src.layers.map((l) => ({ ...l })),
     groups: src.groups.map((g) => ({ ...g })),
     strokes: metas,
+    // Pas d'image, pas de clef : un fichier de traits reste identique à l'octet.
+    ...(imagesMeta.length === 0 ? {} : { images: imagesMeta }),
     // Absent quand il n'y en a pas : un document sans repère n'écrit pas la
     // clef, exactement comme un trait non groupé n'écrit pas `groupId`.
     ...(src.bookmarks === undefined || src.bookmarks === null ? {} : { bookmarks: src.bookmarks }),
@@ -531,7 +612,7 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     j2.fill(0x20, json.length) // espaces : le JSON reste valide tel quel
     json = j2
   }
-  const total = ENTETE + json.length + taille
+  const total = ENTETE + json.length + taillePoints
   const buf = new Uint8Array(total)
   const vue = new DataView(buf.buffer)
   for (let i = 0; i < 8; i++) buf[i] = ENCRE_MAGIE.charCodeAt(i)
@@ -547,7 +628,21 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
       buf.set(new Uint8Array(s.opa.buffer, s.opa.byteOffset, s.opa.length * 4), base + m.opaOff)
     }
   }
-  return gzip(buf)
+  if (imagesSrc.length === 0) return gzip(buf)
+  // EN FLUX : les `Blob` d'origine suivent l'en-tête et les points dans la
+  // compression sans jamais être recopiés dans le tas JS (spec § 5.5, A35).
+  const parties: BlobPart[] = [buf as BlobPart]
+  for (const im of imagesSrc) {
+    parties.push(im.octets)
+    const bourrage = aligne4(im.octets.size) - im.octets.size
+    if (bourrage > 0) parties.push(new Uint8Array(bourrage))
+  }
+  return gzipFlux(new Blob(parties))
+}
+
+/** Arrondi au multiple de 4 supérieur — l'alignement de la région binaire. */
+function aligne4(n: number): number {
+  return (n + 3) & ~3
 }
 
 /** Les flottants qu'un objet range dans la région binaire — un `switch` sur le
@@ -669,7 +764,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const CONNUS = new Set<string>([
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
-    'bookmarks', 'guides', 'texte', 'noeuds',
+    'bookmarks', 'guides', 'texte', 'noeuds', 'images',
     // Les métas de la façade viennent de la TABLE (constat I4) : sans ça, une
     // cinquième clef écrite par l'écrivain d'à côté se serait fait annoncer
     // « champ de manifeste inconnu » par le lecteur du même fichier.
@@ -724,12 +819,25 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       }
     }
   }
+  /**
+   * OÙ FINISSENT LES POINTS (calque-image T1) : au premier original d'image, dont
+   * la région suit. Sans image, à la fin du fichier — exactement comme avant.
+   * Un `off` d'image qui mentirait vers l'intérieur des points raccourcirait la
+   * région hachée : l'empreinte tomberait, le fichier serait refusé — le défaut
+   * va du côté du refus, jamais de la géométrie en charpie.
+   */
+  const brutImages = Array.isArray(m.images) ? (m.images as unknown[]) : []
+  let finPoints = buf.length
+  for (const bi of brutImages) {
+    const off = entier((bi as Record<string, unknown> | null)?.off, -1)
+    if (off >= 0 && base + off < finPoints) finPoints = base + off
+  }
   // EMPREINTE DE LA RÉGION BINAIRE : le gzip ne garantit que le transport.
   // Absente (fichier d'une version qui ne l'écrivait pas) → on n'invente pas de
   // refus ; présente et fausse → la géométrie est abîmée, et un filet qui rend
   // des traits en charpie est pire qu'un filet qui refuse.
   if (typeof m.pointsFnv === 'string') {
-    const reel = empreinteBinaire(buf, base, buf.length)
+    const reel = empreinteBinaire(buf, base, finPoints)
     if (reel !== m.pointsFnv) {
       throw new EncreErreur('corrompu', `Fichier .encre corrompu : les points ne correspondent pas à leur empreinte (${reel} au lieu de ${m.pointsFnv}). Le fichier est lisible mais son dessin est abîmé — utilisez une autre copie.`)
     }
@@ -744,7 +852,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // été jugé connu plus haut ; ici, sa GÉOMÉTRIE : illisible, il est NOMMÉ et
     // ignoré, comme un trait aux points hors du fichier (leçon n°80).
     if (r.forme === 'aplat') {
-      const a = lireAplat(r, i, buf, base, noter)
+      const a = lireAplat(r, i, buf, base, finPoints, noter)
       if (a !== null) strokes.push({ ...a, id: strokes.length })
       continue
     }
@@ -756,7 +864,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // « trait ignoré » et laissent le reste du document se charger. Un même
     // défaut mérite un même traitement, sinon la robustesse dépend de quel
     // champ est abîmé.
-    if (off < 0 || off % 4 !== 0 || n < 0 || n % 3 !== 0 || base + off + n * 4 > buf.length) {
+    if (off < 0 || off % 4 !== 0 || n < 0 || n % 3 !== 0 || base + off + n * 4 > finPoints) {
       noter(`trait #${i} : points hors du fichier ou mal alignés (off=${String(r.off)}, n=${String(r.n)}) — trait ignoré`)
       continue
     }
@@ -782,7 +890,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     let opa: Float32Array | undefined
     if (r.opaOff !== undefined) {
       const oo = entier(r.opaOff, -1)
-      if (oo < 0 || oo % 4 !== 0 || base + oo + (n / 3) * 4 > buf.length) {
+      if (oo < 0 || oo % 4 !== 0 || base + oo + (n / 3) * 4 > finPoints) {
         noter(`trait #${i} : canal d'opacité hors du fichier ou mal aligné (opaOff=${String(r.opaOff)}) — canal ignoré, trait lu à opacité pleine`)
       } else {
         opa = new Float32Array(buf.buffer, buf.byteOffset + base + oo, n / 3)
@@ -965,6 +1073,73 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     })
   }
 
+  /**
+   * LES ORIGINAUX D'IMAGES (calque-image T1) — chacun RE-HACHÉ (SHA-256) et
+   * comparé à son empreinte : faux, hors du fichier ou illisible, il est dit
+   * « manquant » et NOMMÉ (`imagesManquantes`, et la ligne d'avertissement), et
+   * le reste du document se relit (Q12). Jamais rendu sous une empreinte qui
+   * n'est pas la sienne : le magasin le rangerait sous une clef fausse.
+   */
+  const images: EncreImageLue[] = []
+  const imagesManquantes: EncreDoc['imagesManquantes'] = []
+  const imagesVues = new Set<string>()
+  for (let i = 0; i < brutImages.length; i++) {
+    const r = (brutImages[i] ?? {}) as Record<string, unknown>
+    const nom = typeof r.nom === 'string' && r.nom.length > 0 ? r.nom : `image #${i}`
+    const manque = (img: string, raison: string): void => {
+      imagesManquantes.push({ img, nom, raison })
+      noter(`image « ${nom} » MANQUANTE : ${raison} — le reste du document est relu`)
+    }
+    const img = typeof r.img === 'string' && FORME_EMPREINTE.test(r.img) ? r.img : null
+    if (img === null) {
+      manque(String(r.img ?? ''), 'empreinte absente ou illisible')
+      continue
+    }
+    if (imagesVues.has(img)) {
+      noter(`image « ${nom} » : original en double dans le manifeste — ignoré`)
+      continue
+    }
+    const off = entier(r.off, -1)
+    const n = entier(r.n, -1)
+    const w = entier(r.w, 0)
+    const h = entier(r.h, 0)
+    if (off < 0 || off % 4 !== 0 || n < 0 || base + off < finPoints || base + off + n > buf.length) {
+      manque(img, `octets hors du fichier (off=${String(r.off)}, n=${String(r.n)})`)
+      continue
+    }
+    if (w === 0 || h === 0) {
+      manque(img, `dimensions illisibles (${String(r.w)} × ${String(r.h)})`)
+      continue
+    }
+    if (!empreinteDisponible()) {
+      manque(img, 'empreinte invérifiable hors d’une adresse sûre (https ou localhost)')
+      continue
+    }
+    const octets = buf.subarray(base + off, base + off + n)
+    const reelle = await empreinteOctets(octets)
+    if (reelle !== img) {
+      manque(img, 'empreinte fausse : les octets ne sont plus ceux de l’original')
+      continue
+    }
+    imagesVues.add(img)
+    const orientation = entier(r.orientation, 1)
+    images.push({
+      img,
+      type: typeof r.type === 'string' ? r.type : '',
+      w,
+      h,
+      orientation: orientation >= 1 && orientation <= 8 ? orientation : 1,
+      opaque: r.opaque === true,
+      nom,
+      // Absentes ou illisibles → aucune famille : le magasin le GARDERA à vie
+      // (jamais purgeable) plutôt que de deviner qui le désigne.
+      usages: Array.isArray(r.usages) ? (r.usages as unknown[]).filter((u): u is string => typeof u === 'string') : [],
+      off,
+      n,
+      octets,
+    })
+  }
+
   const cam = (m.camera ?? {}) as Record<string, unknown>
   const bg = (m.background ?? {}) as Record<string, unknown>
   let maxOrder = 0
@@ -1041,8 +1216,11 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.
     strokes: strokes.map(metaSeule),
+    // Les originaux VÉRIFIÉS, sans leurs octets (en vue dans `doc.images`) ;
+    // absent → absent, comme les repères.
+    ...(Array.isArray(m.images) ? { images: images.map(({ octets: _o, ...meta }) => meta) } : {}),
   }
-  return { manifeste, strokes, avertissements }
+  return { manifeste, strokes, avertissements, images, imagesManquantes }
 }
 
 /** Les métadonnées d'un objet relu, sans sa géométrie (en vue sur le tampon). */
@@ -1067,18 +1245,20 @@ function metaSeule(s: EncreDocObjet): EncreStrokeMeta {
  * avec son usine, et ce qui rendrait la GÉOMÉTRIE fausse (anneaux hors du
  * fichier, débuts incohérents, coordonnée non finie) écarte l'aplat en le
  * NOMMANT. Le genre de peinture est déjà prouvé connu (le refus plus haut) : il
- * est reconstruit ici, jamais recopié tel quel.
+ * est reconstruit ici, jamais recopié tel quel. `fin` : la fin de la région des
+ * points (les originaux d'images, s'il y en a, viennent après).
  */
 function lireAplat(
   r: Record<string, unknown>,
   i: number,
   buf: Uint8Array,
   base: number,
+  fin: number,
   noter: (msg: string) => void,
 ): Omit<Extract<EncreDocObjet, { forme: 'aplat' }>, 'id'> | null {
   const off = entier(r.off, -1)
   const n = entier(r.n, -1)
-  if (off < 0 || off % 4 !== 0 || n < 0 || n % 2 !== 0 || base + off + n * 4 > buf.length) {
+  if (off < 0 || off % 4 !== 0 || n < 0 || n % 2 !== 0 || base + off + n * 4 > fin) {
     noter(`aplat #${i} : anneaux hors du fichier ou mal alignés (off=${String(r.off)}, n=${String(r.n)}) — aplat ignoré`)
     return null
   }

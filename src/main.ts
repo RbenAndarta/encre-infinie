@@ -491,6 +491,7 @@ import {
   infoSecours, oublierSecours, BasePlusRecente, enregistrementLisible,
   type CleMetaApi, type SavedAplat, type SavedStroke,
 } from './persist'
+import { MagasinImages } from './images/magasin'
 import {
   E as ETAGE_E,
   etageSelfTest,
@@ -8874,6 +8875,21 @@ function suspendreSauvegarde(raison: string): void {
   // bandeau FATAL.
   ecritureRefuseeMotif = null
   montrerBandeau(`Enregistrement suspendu — ton travail n'est plus sauvegardé (${raison}). Exporte-le, puis recharge.`)
+}
+
+/**
+ * LA BASE RÉPOND DE NOUVEAU (garde T1, retouche de T2) — l'ouverture avait été
+ * refusée pour attente et le fatal posé (« la base ne répond pas… ») ; la requête
+ * a fini par aboutir. Le fatal RESTE (rien n'a été chargé, rien ne s'écrit dans
+ * cette page), mais son texte cessait d'être vrai : on le REMPLACE, et sa sortie
+ * « Recharger » est désormais celle qui réussit. Rien en lecture seule : son état
+ * (un autre onglet a la main) n'a pas changé, et sa phrase reste la vraie.
+ */
+function annoncerBaseRevenue(raison: string): void {
+  if (sauvegardeSuspendue === null || lectureSeule) return
+  sauvegardeSuspendue = raison
+  ecritureRefuseeMotif = null
+  montrerBandeau(`Enregistrement suspendu — ${raison}.`)
 }
 
 /**
@@ -23762,7 +23778,17 @@ const persist = new Persistence((id): SavedStroke | null => {
   const motif = sauvegardeSuspendue
   leverSuspensionPanne()
   if (motif !== null && sauvegardeSuspendue === null) toast('Enregistrement repris — l’autre fenêtre a lâché la base')
-}))
+}),
+// Garde T1 : la base d'une ouverture REFUSÉE pour attente répond plus tard — le
+// bandeau ne doit plus dire « elle ne répond pas » (`annoncerBaseRevenue`).
+((raison) => annoncerBaseRevenue(raison)))
+/**
+ * LE MAGASIN D'IMAGES (calque-image T1) — les originaux du document ouvert,
+ * indexés par `appliquerBase`. DÉCLARÉ ICI, juste après `persist` et AVANT le
+ * bloc de démarrage : `appliquerBase` tourne pendant l'évaluation du module
+ * (leçon n°11, zone morte temporelle).
+ */
+const magasin = new MagasinImages(persist)
 /**
  * ÉCRIRE AVANT DE PARTIR (revue du 28/09, bloquant n°1). La file débouncée ne
  * partait qu'à la bascule de Galerie : un ⌘W ou ⌘R juste après un trait le
@@ -24043,6 +24069,10 @@ function appliquerBase(
    * document neuf ne doit pas hériter du grain du précédent, et le chargeur
    * n'écrit rien (sinon la restauration réécrirait ce qu'elle vient de lire). */
   for (const a of chargerGrainTaille(savedGrain)) console.warn(`[encre] ${a}`)
+  /** L'INDEX DES ORIGINAUX D'IMAGES (calque-image T1) — même règle, cinquième
+   * application : chargé inconditionnellement (une base v1 en rend un vide). Un
+   * document neuf ne doit pas hériter des originaux du précédent. */
+  magasin.charger(data.images)
   /** Un seul avertissement pour tout le chargement : un document dont TOUS
    * les groupes sont invalides ne doit pas produire cent mille lignes. */
   let groupIdSignale = false
@@ -32694,6 +32724,59 @@ app.ticker.add(
    * compte d'aplats VIVANTS que lisent les tuiles (le banc le confronte au
    * document, `strokes[]`). */
   aplatRendu: () => ({ ...sondeAplatRendu, vivants: aplatsVivants }),
+  /**
+   * LE CROCHET DE BANC DU MAGASIN D'IMAGES (calque-image T1) — faute de geste
+   * d'insertion (T5). `importer` passe par le SEUL chemin d'import
+   * (`magasin.importer` : empreinte, décodeur, place, montée, écriture), celui
+   * que T5 appellera. Le reste LIT : l'index, les octets relus, la vignette, un
+   * texel de l'image orientée, et un `.encre` écrit/relu avec des originaux (aucun
+   * objet ne les désigne avant T2 : c'est le banc qui dit lesquels embarquer).
+   */
+  images: {
+    importer: (b64: string, nom: string, type = '') =>
+      magasin.importer(new Blob([octetsBase64(b64) as BlobPart], { type }), nom),
+    fiches: () => magasin.fiches(),
+    octets: async (img: string) => {
+      const r = await magasin.lire(img)
+      return r === null ? null : base64Octets(new Uint8Array(await r.octets.arrayBuffer()))
+    },
+    vignette: async (img: string) => {
+      const r = await magasin.lire(img)
+      if (r === null) return null
+      const bm = await createImageBitmap(r.vignette)
+      const v = { w: bm.width, h: bm.height, type: r.vignette.type, taille: r.vignette.size }
+      bm.close()
+      return v
+    },
+    texel: (img: string, x: number, y: number) => magasin.texel(img, x, y),
+    encre: async (imgs: string[]) => {
+      const { originaux, absents } = await magasin.pourEncre(imgs)
+      const octets = await ecrireEncre({ ...documentPourEncre(), images: originaux })
+      return { b64: base64Octets(octets), absents }
+    },
+    lireEncre: async (b64: string) => {
+      try {
+        const d = await lireEncre(octetsBase64(b64))
+        return {
+          ok: true as const,
+          version: d.manifeste.version,
+          traits: d.strokes.length,
+          images: d.images.map((i) => ({
+            img: i.img, nom: i.nom, type: i.type, w: i.w, h: i.h, orientation: i.orientation, opaque: i.opaque, usages: i.usages,
+            b64: base64Octets(i.octets),
+          })),
+          manquantes: d.imagesManquantes,
+          avertissements: d.avertissements,
+        }
+      } catch (e) {
+        return {
+          ok: false as const,
+          cause: e instanceof EncreErreur ? e.cause_ : 'inconnue',
+          refus: e instanceof Error ? e.message : String(e),
+        }
+      }
+    },
+  },
   /**
    * T5c — TÉLÉPORTATION directe dans un étage : le prérequis du banc
    * > 10^308 de T6 (aucun geste ne sait y naviguer en temps de banc).
