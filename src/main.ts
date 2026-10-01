@@ -295,6 +295,7 @@ import type {
   TraitVectoriel,
 } from './vectoriel'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource, type EncreSourceObjet } from './encre'
+import { estFichierBrosses } from './encrebrosse'
 import { Tools, fermerPopoversAuGeste, onPopoverChange, popoverActif, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest, pressionDe } from './pressure'
 import {
@@ -7746,6 +7747,9 @@ const shellHooks: ShellHooks = {
     // PENDANT `tools.install` : `toast` lit `toastEl`, déclaré plus bas (leçon
     // n°11) — elle ne part que d'un geste ou du chargement asynchrone des brosses.
     annoncer: (msg) => toast(msg),
+    // L'export d'un fichier de brosses (L2a) passe par le téléchargeur du `.encre`
+    // — une déclaration de fonction, donc hissée : aucune TDZ (leçon n°11).
+    telecharger: (octets, nom) => telechargerOctets(octets, nom),
 }
 tools.install(() => {
   updateEraserCursor(-100, -100)
@@ -9388,6 +9392,9 @@ const nav = installNavigation(surface, camera, {
     if (enCours) showLecture(`${degresCanevas()}°`, sx, sy - 36)
     else hideLecture()
   },
+  // Un fichier de brosses lâché sur la page (L2a) : la bibliothèque l'importe et
+  // le dit. Un dépôt, jamais une frame.
+  importerBrosses: (f) => tools.importerFichierBrosses(f),
 })
 
 /** Marge du cadrage : 5 % du plus PETIT côté de la fenêtre, de chaque côté. */
@@ -27133,9 +27140,13 @@ async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
   })
   zone?.addEventListener('dragleave', () => zone.classList.remove('depot'))
   zone?.addEventListener('drop', (e) => {
-    e.preventDefault()
     zone.classList.remove('depot')
     const f = e.dataTransfer?.files?.[0]
+    // Un fichier de BROSSES (L2a) n'est pas un document : il continue jusqu'au
+    // filet de dépôt (`nav.ts`), qui l'importe dans la bibliothèque — ici, il
+    // aurait été refusé comme « pas un .encre ».
+    if (f !== undefined && estFichierBrosses(f.name)) return
+    e.preventDefault()
     if (f) ouvrirFichier(f)
   })
 }
@@ -29989,11 +30000,13 @@ const api = creerApi({
     butee: camera.buteeEffective,
   }),
   profilBrosse: (kind) => {
-    // Le nom est déjà contraint à `BrushKind` par l'`enum` du schéma : la
-    // validation a eu lieu dans le pas drainé, avant d'arriver ici.
+    // L'IDENTIFIANT rendu par `resoudreBrosse` (L2a) — une brosse d'usine ou une
+    // perso qui existe : la façade ne passe jamais un nom brut ici.
     const p = tools.brushParams(kind as ToolKind)
     return { geo: p.geo, size: p.size, alpha: p.alpha }
   },
+  resoudreBrosse: (nom) => tools.resoudreBrosse(nom),
+  bibliotheque: () => tools.bibliotheque(),
   repereParId: (id) => repereParId(id),
   calqueCourant: () => stack.activeId,
   refusDeCalque: refusDeCalqueApi,

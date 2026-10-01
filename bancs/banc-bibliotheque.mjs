@@ -41,6 +41,30 @@
  *      +0,25) ramené à 0 dans le Studio est relu 0 après rechargement (la base le
  *      relisait 0,25 : le zéro n'était pas écrit).
  *
+ * L2a — PARTAGER SES BROSSES (`.encrebrosse`, `.encrebrosses`) :
+ *  (F) FICHIERS, par les vrais boutons (téléchargement et sélecteur capturés) :
+ *      un trait posé par la FAÇADE avec la brosse perso (points fixes, donc
+ *      reproductible au pixel) ; « Exporter → Brosse » (le fichier relu en Node :
+ *      signature, version, nom, moteur, réglages = l'instantané au bit) ;
+ *      « Supprimer » ; « Importer » : la brosse revient, réglages AU BIT, et le
+ *      même trait posé avec elle est identique AU PIXEL (et sa `BrushOptions` au
+ *      JSON près) ; réimportée : « Stylo 2 (2) », l'autre intacte ; « Famille »
+ *      et « Toutes » ; une brosse d'USINE exportée revient « Fusain (2) » ;
+ *      refus NOMMÉS et rien d'écrit (registre ET base) : fichier tronqué, version
+ *      plus récente, document `.encre`, une brosse illisible dans un fichier de
+ *      trois (atomique).
+ *  (H) EXPÉRIMENTAL : une copie de l'Aérographe importée drapeau décoché — rangée,
+ *      cachée (ni tuile ni outil), et c'est DIT.
+ *  (G) GLISSER-DÉPOSER (`DataTransfer`) : sur la toile, sur le panneau des
+ *      brosses, sur le panneau Partager et sur celui du texte — importé chaque
+ *      fois (ces deux panneaux le laissent passer au filet) ; un `.encre` lâché
+ *      sur la toile n'importe rien (le document reste) ; un `.txt` non plus.
+ *  (A) FAÇADE : `style.brosses` liste la perso ; `style.definir` / `dessin.chemins`
+ *      / `dessin.trait` la désignent par son NOM ou son identifiant, et le trait
+ *      porte SES réglages ; un nom inconnu est refusé « inconnu » en nommant les
+ *      brosses connues ; deux perso du même nom : « ambiguë » ; le preset qui la
+ *      nomme survit au rechargement du document (la base le ramenait à « pen »).
+ *
  * Le CORPUS au pixel (`?seed=100000` ×3 vues, `?seed=8000`, document de Reda,
  * `legacy`) est le banc existant `banc:couverture-temoin`, joué arbre ↔ témoin.
  *
@@ -55,7 +79,8 @@
  *     BANC_SEUL=D,P …   (sections)
  */
 
-import { gunzipSync } from 'node:zlib'
+import { readFileSync } from 'node:fs'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
 
@@ -138,16 +163,20 @@ async function fermerBiblio(page) {
   }
   if (await visible(page, '#brosses')) throw new Error('la bibliothèque de brosses ne se ferme pas')
 }
-/** Un bouton de la rangée « Gérer » (L1), par son libellé ; `null` s'il n'existe pas (témoin). */
+/** Un bouton de la rangée « Gérer » (L1), par son libellé ; `null` s'il n'existe pas (témoin).
+ * Le VISIBLE d'abord : « Toutes » est aussi un bouton de la rangée d'échelle de la
+ * gomme, cachée hors de la gomme (L2a). */
 async function boutonGerer(page, texte) {
   return page.evaluate((t) => {
-    const b = [...document.querySelectorAll('#brosses .reglage button')].find((x) => x.textContent.trim() === t)
+    const tous = [...document.querySelectorAll('#brosses .reglage button')].filter((x) => x.textContent.trim() === t)
+    const b = tous.find((x) => x.getClientRects().length > 0) ?? tous[0]
     return b === undefined ? null : { disabled: b.disabled, title: b.title }
   }, texte)
 }
 async function cliquerGerer(page, texte) {
   const ok = await page.evaluate((t) => {
-    const b = [...document.querySelectorAll('#brosses .reglage button')].find((x) => x.textContent.trim() === t)
+    const tous = [...document.querySelectorAll('#brosses .reglage button')].filter((x) => x.textContent.trim() === t)
+    const b = tous.find((x) => x.getClientRects().length > 0) ?? tous[0]
     if (b === undefined) return false
     b.setAttribute('data-banc-cible', '1')
     return true
@@ -866,6 +895,377 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
       j.cas('(Z) Fusain (dynamique d’usine +0,25) ramené à 0 dans le Studio : relu 0 après rechargement', 'usine 0.25 → posé 0 → relu 0',
         { pose, relu }, pose.lu === 0.25 && pose.apres === 0 && relu.outil === 'fusain' && relu.titre === 'Fusain' && relu.lu === 0)
       j.cas('(Z) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ═══════════════ L2a — partager ses brosses ═══════════════ */
+
+  /** Le fichier d'un export, par le VRAI bouton : le téléchargement est capturé. */
+  const exporterPar = async (page, bouton) => {
+    await ouvrirBiblio(page)
+    const [dl, ok] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }).catch(() => null),
+      cliquerGerer(page, bouton),
+    ])
+    if (!ok || dl === null) return null
+    const chemin = await dl.path()
+    return { nom: dl.suggestedFilename(), octets: readFileSync(chemin) }
+  }
+  /** Le conteneur relu en Node, depuis sa description (`encrebrosse.ts`). */
+  const relireFichier = (octets) => {
+    const f = gunzipSync(octets)
+    const magie = f.subarray(0, 8).toString('latin1')
+    const lm = f.readUInt32LE(8)
+    return { magie, manifeste: JSON.parse(f.subarray(12, 12 + lm).toString('utf8')) }
+  }
+  /** Un conteneur RÉÉCRIT en Node (fichiers abîmés à dessein). */
+  const ecrireFichier = (manifeste, magie = 'ENCREBRS') => {
+    let json = JSON.stringify(manifeste)
+    while (Buffer.byteLength(json) % 4 !== 0) json += ' '
+    const corps = Buffer.from(json, 'utf8')
+    const tete = Buffer.alloc(12)
+    tete.write(magie, 0, 'latin1')
+    tete.writeUInt32LE(corps.length, 8)
+    return gzipSync(Buffer.concat([tete, corps]))
+  }
+  /** « Importer » par le VRAI bouton : le sélecteur de fichiers est capturé. */
+  const importerPar = async (page, nom, octets) => {
+    await ouvrirBiblio(page)
+    const [fc, ok] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 15000 }).catch(() => null),
+      cliquerGerer(page, 'Un fichier de brosses…'),
+    ])
+    if (!ok || fc === null) return false
+    await fc.setFiles({ name: nom, mimeType: 'application/gzip', buffer: octets })
+    return true
+  }
+  /** Attend (≤ 5 s) qu'un toast contienne `motif`, et le rend. */
+  const attendreToast = async (page, motif) => {
+    for (let k = 0; k < 50; k++) {
+      const t = await toast(page)
+      if (motif.test(t)) return t
+      await page.waitForTimeout(100)
+    }
+    return toast(page)
+  }
+  /** Les brosses PERSO du registre, par nom. */
+  const persos = async (page) => ((await biblio(page)) ?? []).filter((x) => !x.usine)
+  /** Un trait posé par la FAÇADE (points fixes : reproductible au pixel), et sa brosse. */
+  const POINTS = Array.from({ length: 40 }, (_, i) => [150 + i * 18, 470 + 40 * Math.sin(i / 5), 0.3 + 0.6 * Math.sin((i / 39) * Math.PI)])
+  const poserFacade = async (page, brosse) => {
+    const r = await page.evaluate(([b, pts]) => window.encre.appeler('dessin.trait', { points: pts, brosse: b, taille: 9, couleur: '#203040' }), [brosse, POINTS])
+    await frame(page, 3)
+    const s = await page.evaluate(() => {
+      const v = window.__encre.strokes.filter((x) => !x.deleted)
+      const t = v[v.length - 1]
+      return t ? JSON.stringify(t.brush) : null
+    })
+    return { r, brush: s }
+  }
+  const RF = { x: 150, y: 250, w: 900, h: 450 }
+
+  /* ─────────────── (F) export → suppression → import, au bit et au pixel ─────────────── */
+  if (joue('F')) {
+    const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+    try {
+      await surStylo(page)
+      await ouvrirBiblio(page)
+      if (!(await cliquerGerer(page, 'Dupliquer'))) {
+        j.cas('(F) une brosse perso se crée', 'bouton « Dupliquer »', 'absent', false)
+      } else {
+        const id0 = await outil(page)
+        // L'état RICHE, sur chaque famille de réglages (le motif de (D)).
+        const ref = await instantane(page)
+        const riche = {
+          ...ref,
+          base: { ...ref.base, size: 9, opacity: 1, streamline: 0.45, taperStart: 1.2, taperEnd: 1.6, taperTip: 0.25, taperLie: false, tip: 'flat', grain: 0.4 },
+          courbe: [[0, 0], [0.35, 0.65], [1, 1]],
+          dyn: 0.25,
+          stab: [0.15, 0.2, 0.05],
+          tilt: [0.3, 40],
+          couleur: [0.05, 0, 0.1, 0, 0, 0],
+        }
+        await page.evaluate((p) => window.__encre.tools.poserInstantane(p), riche)
+        const instA = await instantane(page)
+        // Le trait de référence, posé par la façade avec la brosse perso.
+        const tA = await poserFacade(page, 'Stylo 2')
+        await fermerBiblio(page)
+        const imgA = await stable(page, RF)
+        j.cas('(F) prémisse : le trait de la façade avec « Stylo 2 » est posé, encré, et porte SES réglages (embout plat, grain 0,4)', 'ok, encre, tip flat',
+          { ok: tA.r?.ok, encre: encre(imgA, RF), brush: tA.brush?.slice(0, 120) },
+          tA.r?.ok === true && encre(imgA, RF) > 1500 && /"tip":"flat"/.test(tA.brush ?? '') && /"grain":0\.4/.test(tA.brush ?? ''))
+        await page.evaluate(() => window.encre.appeler('historique.annuler'))
+        await frame(page, 3)
+        // EXPORT — le vrai bouton, le vrai téléchargement.
+        const f1 = await exporterPar(page, 'Brosse')
+        const lu1 = f1 === null ? null : relireFichier(f1.octets)
+        const b1 = lu1?.manifeste?.brosses?.[0]
+        j.cas('(F) « Exporter → Brosse » : « Stylo 2.encrebrosse », signature ENCREBRS, format v1, une brosse « Stylo 2 » (moteur pen), réglages = l’instantané AU BIT',
+          'Stylo 2.encrebrosse · ENCREBRS · v1 · 1 · égaux',
+          { nom: f1?.nom, magie: lu1?.magie, format: lu1?.manifeste?.format, version: lu1?.manifeste?.version, n: lu1?.manifeste?.brosses?.length, b: b1 && { nom: b1.nom, moteur: b1.moteur }, egal: JSON.stringify(b1?.reglages) === JSON.stringify(instA) },
+          f1?.nom === 'Stylo 2.encrebrosse' && lu1?.magie === 'ENCREBRS' && lu1.manifeste.format === 'encre-brosses' && lu1.manifeste.version === 1 &&
+            lu1.manifeste.brosses.length === 1 && b1.nom === 'Stylo 2' && b1.moteur === 'pen' && JSON.stringify(b1.reglages) === JSON.stringify(instA))
+        // Sans fichier exporté (la base n'a pas « Exporter »), la suite n'a pas d'objet.
+        if (f1 === null) {
+          j.cas('(F) « Exporter » produit un fichier', 'un téléchargement', 'aucun', false)
+        } else {
+          // SUPPRIMER (deux temps).
+          await cliquerGerer(page, 'Supprimer')
+          await cliquerGerer(page, 'Confirmer')
+          const apresSuppr = await persos(page)
+          // IMPORTER — le vrai bouton, le vrai sélecteur.
+          const okImp = f1 !== null && (await importerPar(page, f1.nom, f1.octets))
+          const tImp = await attendreToast(page, /importée/)
+          const ps = await persos(page)
+          const instB = await instantane(page)
+          j.cas('(F) « Importer » après suppression : la brosse revient (« Stylo 2 », identifiant NEUF), devient courante, et c’est dit',
+            '0 perso → 1 « Stylo 2 », outil = elle, toast « importée »', { avant: apresSuppr.length, apres: ps.map((x) => x.nom), outil: await outil(page), toast: tImp },
+            apresSuppr.length === 0 && okImp && ps.length === 1 && ps[0].nom === 'Stylo 2' && ps[0].id !== id0 && (await outil(page)) === ps[0].id && /importée/.test(tImp))
+          j.cas('(F) réglages AU BIT : l’instantané de la brosse importée est celui d’avant l’export', 'égaux (JSON)', { egal: JSON.stringify(instB) === JSON.stringify(instA) },
+            JSON.stringify(instB) === JSON.stringify(instA))
+          j.cas('(F) contre-preuve : un seul frère altéré (dynamique) ne vaut pas l’original', 'égaux (JSON)', 'comparé',
+            JSON.stringify({ ...instB, dyn: -0.25 }) === JSON.stringify(instA), { contrePreuve: true })
+          const tB = await poserFacade(page, 'Stylo 2')
+          await fermerBiblio(page)
+          const imgB = await stable(page, RF)
+          j.cas('(F) le MÊME trait posé avec la brosse importée : `BrushOptions` identique au JSON près, et identique AU PIXEL', '0 px, brush égal',
+            { px: differents(imgA, imgB, 0, RF), brush: tA.brush === tB.brush }, tA.brush === tB.brush && differents(imgA, imgB, 0, RF) === 0)
+          j.cas('(F) contre-preuve : décalée d’un pixel', '0 px', differents(imgA, imgB, 1, RF), differents(imgA, imgB, 1, RF) === 0, { contrePreuve: true })
+          // COLLISION : le même fichier, encore.
+          await importerPar(page, f1.nom, f1.octets)
+          const tCol = await attendreToast(page, /renommée/)
+          const ps2 = await persos(page)
+          const stylo2 = ps2.find((x) => x.nom === 'Stylo 2')
+          const intacte = stylo2 === undefined ? null : await page.evaluate((id) => {
+            const t = window.__encre.tools
+            t.choisirBrosse(id)
+            return JSON.stringify(t.instantane())
+          }, stylo2.id)
+          j.cas('(F) réimporté : « Stylo 2 (2) », jamais d’écrasement — « Stylo 2 » intacte, et le renommage est DIT',
+            '[Stylo 2, Stylo 2 (2)], intacte, toast « renommée »', { noms: ps2.map((x) => x.nom), intacte: intacte === JSON.stringify(instA), toast: tCol },
+            JSON.stringify(ps2.map((x) => x.nom).sort()) === '["Stylo 2","Stylo 2 (2)"]' && intacte === JSON.stringify(instA) && /renommée/.test(tCol))
+          // FAMILLE et TOUTES.
+          await ouvrirBiblio(page)
+          await taperTuile(page, 'Stylo technique (t)')
+          await cliquerGerer(page, 'Dupliquer')
+          await taperTuile(page, 'Fusain')
+          await cliquerGerer(page, 'Dupliquer')
+          await taperTuile(page, 'Stylo 2')
+          const fF = await exporterPar(page, 'Famille')
+          const fT = await exporterPar(page, 'Toutes')
+          const luF = fF === null ? null : relireFichier(fF.octets).manifeste
+          const luT = fT === null ? null : relireFichier(fT.octets).manifeste
+          j.cas('(F) « Famille » : les 3 perso d’Encrage (« Brosses Encrage.encrebrosses ») ; « Toutes » : les 4 perso',
+            'Encrage 3 · Toutes 4', { famille: fF && { nom: fF.nom, fam: luF.famille, noms: luF.brosses.map((b) => b.nom) }, toutes: fT && { nom: fT.nom, n: luT.brosses.length } },
+            fF?.nom === 'Brosses Encrage.encrebrosses' && luF.famille === 'encrage' && luF.brosses.length === 3 &&
+              fT?.nom === 'Brosses perso.encrebrosses' && luT.brosses.length === 4 && luT.famille === null)
+          // Une brosse d'USINE exportée : elle revient en perso « Fusain (2) ».
+          await ouvrirBiblio(page)
+          await taperTuile(page, 'Fusain')
+          const fU = await exporterPar(page, 'Brosse')
+          const bU = fU === null ? null : relireFichier(fU.octets).manifeste.brosses[0]
+          if (fU !== null) await importerPar(page, fU.nom, fU.octets)
+          await attendreToast(page, /Fusain \(2\)/)
+          const ps3 = await persos(page)
+          j.cas('(F) une brosse d’USINE exportée (« Fusain.encrebrosse », moteur fusain) revient en perso « Fusain (2) » — le nom d’usine est pris',
+            'Fusain.encrebrosse · fusain · Fusain (2)', { nom: fU?.nom, b: bU && { nom: bU.nom, moteur: bU.moteur }, noms: ps3.map((x) => x.nom) },
+            fU?.nom === 'Fusain.encrebrosse' && bU?.nom === 'Fusain' && bU?.moteur === 'fusain' && ps3.some((x) => x.nom === 'Fusain (2)' && x.moteur === 'fusain'))
+          // LES REFUS : nommés, rien d'écrit — ni au registre, ni dans la base.
+          const etatDisque = async () => {
+            await page.evaluate(() => window.__encre.tools.brossesEcrites())
+            return { registre: (await persos(page)).length, base: (await baseBrosses(page))?.brosses?.length ?? null }
+          }
+          const avantRefus = await etatDisque()
+          const refus = []
+          const essayer = async (etiquette, nom, octets, motif) => {
+            await importerPar(page, nom, octets)
+            const t = await attendreToast(page, motif)
+            const e = await etatDisque()
+            refus.push({ etiquette, toast: t.slice(0, 110), ok: motif.test(t) && e.registre === avantRefus.registre && e.base === avantRefus.base })
+          }
+          await essayer('tronqué', 'abime.encrebrosse', f1.octets.subarray(0, Math.floor(f1.octets.length / 2)), /décompression|tronqué/)
+          const m2 = relireFichier(f1.octets).manifeste
+          await essayer('version 2', 'futur.encrebrosse', ecrireFichier({ ...m2, version: 2 }), /plus récente/)
+          await page.evaluate(() => window.__encre.encreExporter(false))
+          const doc = Buffer.from(await page.evaluate(() => window.__encre.encreOctets()), 'base64')
+          await essayer('document .encre', 'doc.encrebrosse', doc, /DOCUMENT/)
+          if (fF !== null && relireFichier(fF.octets).manifeste.brosses.length === 3) {
+            const trois = relireFichier(fF.octets).manifeste
+            trois.brosses[2] = { ...trois.brosses[2], moteur: 'inexistant' }
+            await essayer('une brosse illisible sur trois', 'trois.encrebrosses', ecrireFichier(trois), /rien n’a été importé/)
+          }
+          j.cas('(F) refus NOMMÉS, et RIEN d’écrit (registre et base inchangés) : tronqué · version plus récente · document .encre · une brosse illisible sur trois',
+            '4 refus dits, 0 brosse écrite', { avant: avantRefus, refus }, refus.length === 4 && refus.every((x) => x.ok))
+        }
+      }
+      j.cas('(F) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ─────────────── (H) une copie de l'Aérographe importée drapeau décoché ─────────────── */
+  if (joue('H')) {
+    const A = await ouvrir({ base: BASE, query: '?seed=0&labo=1', w: W, h: H })
+    let fA = null
+    try {
+      await choisirOutil(A.page, 'aerographe')
+      await ouvrirBiblio(A.page)
+      if (await cliquerGerer(A.page, 'Dupliquer')) fA = await exporterPar(A.page, 'Brosse')
+    } finally {
+      await A.fermer()
+    }
+    if (fA === null) {
+      j.cas('(H) une copie de l’Aérographe s’exporte', 'fichier', 'aucun', false)
+    } else {
+      const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+      try {
+        await importerPar(page, fA.nom, fA.octets)
+        const t = await attendreToast(page, /cachée/)
+        const ps = await persos(page)
+        const tu = await tuiles(page)
+        j.cas('(H) importée drapeau décoché : rangée (cachée), ni tuile ni outil, et c’est DIT', 'Aérographe 2 cachée · pas de tuile · outil pen · toast « cachée »',
+          { ps: ps.map((x) => ({ nom: x.nom, cachee: x.cachee })), tuile: tu.includes('Aérographe 2'), outil: await outil(page), toast: t },
+          ps.length === 1 && ps[0].nom === 'Aérographe 2' && ps[0].cachee === true && !tu.includes('Aérographe 2') && (await outil(page)) === 'pen' && /cachée/.test(t))
+        j.cas('(H) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+      } finally {
+        await fermer()
+      }
+    }
+  }
+
+  /* ─────────────── (G) glisser-déposer ─────────────── */
+  if (joue('G')) {
+    const S = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+    let f1 = null
+    try {
+      await surStylo(S.page)
+      await ouvrirBiblio(S.page)
+      if (await cliquerGerer(S.page, 'Dupliquer')) f1 = await exporterPar(S.page, 'Brosse')
+    } finally {
+      await S.fermer()
+    }
+    const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+    try {
+      /** Un dépôt de fichier SIMULÉ (`DataTransfer`) sur une cible : 'toile' ou un sélecteur. */
+      const deposer = (cible, nom, octets) =>
+        page.evaluate(({ cible, nom, b64 }) => {
+          const bin = atob(b64)
+          const u = new Uint8Array(bin.length)
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+          const dt = new DataTransfer()
+          dt.items.add(new File([u], nom))
+          const el = cible === 'toile' ? window.__encre.app.canvas : document.querySelector(cible)
+          if (el === null) return false
+          el.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }))
+          el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
+          return true
+        }, { cible, nom, b64: Buffer.from(octets).toString('base64') })
+      const noms = async () => (await persos(page)).map((x) => x.nom)
+      const attendreN = async (n) => {
+        for (let k = 0; k < 50 && (await persos(page)).length < n; k++) await page.waitForTimeout(100)
+        return noms()
+      }
+      if (f1 === null) {
+        j.cas('(G) un fichier de brosse à déposer', 'fichier', 'aucun', false)
+      } else {
+        const r = []
+        await deposer('toile', f1.nom, f1.octets)
+        r.push({ cible: 'toile', noms: await attendreN(1) })
+        await ouvrirBiblio(page)
+        await deposer('#brosses', f1.nom, f1.octets)
+        r.push({ cible: 'panneau des brosses', noms: await attendreN(2) })
+        await deposer('#actions', f1.nom, f1.octets)
+        r.push({ cible: 'panneau Partager', noms: await attendreN(3), toast: await toast(page) })
+        await deposer('#texte', f1.nom, f1.octets)
+        r.push({ cible: 'panneau du texte', noms: await attendreN(4) })
+        const final = await noms()
+        j.cas('(G) un .encrebrosse déposé sur la toile, le panneau des brosses, le panneau Partager et celui du texte : importé CHAQUE fois',
+          'Stylo 2, (2), (3), (4)', r, JSON.stringify(final.sort()) === '["Stylo 2","Stylo 2 (2)","Stylo 2 (3)","Stylo 2 (4)"]' && !/pas un/.test(r[2].toast ?? ''))
+        // Un .encre lâché sur la toile n'importe RIEN (le document n'est pas remplacé sur un geste manqué).
+        await page.evaluate(() => window.encre.appeler('dessin.trait', { points: [[100, 100, 0.5], [300, 120, 0.5]], brosse: 'pen', taille: 6, couleur: '#000000' }))
+        await frame(page, 3)
+        const traitsAvant = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+        await page.evaluate(() => window.__encre.encreExporter(false))
+        const doc = Buffer.from(await page.evaluate(() => window.__encre.encreOctets()), 'base64')
+        await deposer('toile', 'document.encre', doc)
+        await deposer('toile', 'note.txt', Buffer.from('bonjour'))
+        await page.waitForTimeout(400)
+        const traitsApres = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+        j.cas('(G) un .encre et un .txt lâchés sur la toile : rien d’importé, le document et la bibliothèque inchangés',
+          'traits égaux, 4 perso', { traitsAvant, traitsApres, perso: (await noms()).length }, traitsAvant === traitsApres && traitsAvant > 0 && (await noms()).length === 4)
+      }
+      j.cas('(G) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ─────────────── (A) la façade désigne une brosse perso par son nom ─────────────── */
+  if (joue('A')) {
+    const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '', w: W, h: H })
+    try {
+      await surStylo(page)
+      await ouvrirBiblio(page)
+      const okDup = await cliquerGerer(page, 'Dupliquer')
+      const id = await outil(page)
+      // Un trait d'embout PLAT : le Stylo d'usine est rond — la différence se lit sur le trait.
+      await page.evaluate(() => {
+        const t = window.__encre.tools
+        const p = t.instantane()
+        if (p) t.poserInstantane({ ...p, base: { ...p.base, tip: 'flat', taperTip: 0.3 } })
+      })
+      await fermerBiblio(page)
+      await page.evaluate(() => window.__encre.tools.brossesEcrites?.())
+      const appel = (nom, e) => page.evaluate(([n, x]) => window.encre.appeler(n, x), [nom, e])
+      const dernier = () => page.evaluate(() => {
+        const v = window.__encre.strokes.filter((s) => !s.deleted)
+        return v.length === 0 ? null : v[v.length - 1].brush
+      })
+      const liste = await appel('style.brosses', {})
+      const lp = liste.ok ? liste.sortie.brosses.find((b) => b.nom === 'Stylo 2') : null
+      j.cas('(A) `style.brosses` liste la perso (nom, identifiant, moteur) parmi les 17 d’usine', 'Stylo 2, perso-…, pen, 17 usine',
+        { ok: liste.ok, perso: lp, usine: liste.ok ? liste.sortie.brosses.filter((b) => b.usine).length : null, err: liste.erreur?.message?.slice(0, 80) },
+        okDup && liste.ok && lp?.id === id && lp.moteur === 'pen' && lp.usine === false && liste.sortie.brosses.filter((b) => b.usine).length === 17)
+      const def = await appel('style.definir', { nom: 'fin', brosse: 'Stylo 2', taille: 6, couleur: '#204060' })
+      const ch = await appel('dessin.chemins', { chemins: [{ d: 'M 100 300 L 900 320', style: 'fin' }] })
+      const b1 = await dernier()
+      const tr = await appel('dessin.trait', { points: [[100, 600, 0.5], [500, 640, 0.8], [900, 600, 0.5]], brosse: id, taille: 7, couleur: '#402010' })
+      const b2 = await dernier()
+      j.cas('(A) `style.definir` puis `dessin.chemins { style }` (par le NOM), et `dessin.trait` (par l’identifiant) : posés, avec SES réglages (embout plat, pointe 0,3)',
+        'ok ×3, tip flat ×2', { def: def.ok, chemins: ch.ok, trait: tr.ok, b1: b1 && [b1.tip, b1.taperTip], b2: b2 && [b2.tip, b2.taperTip], err: (def.erreur ?? ch.erreur ?? tr.erreur)?.message?.slice(0, 120) },
+        def.ok && ch.ok && tr.ok && b1?.tip === 'flat' && b1?.taperTip === 0.3 && b2?.tip === 'flat' && b2?.taperTip === 0.3)
+      const inconnue = await appel('dessin.trait', { points: [[100, 100, 0.5], [200, 100, 0.5]], brosse: 'Bidule', taille: 5, couleur: '#000000' })
+      j.cas('(A) une brosse inconnue : refus « inconnu » qui NOMME les brosses connues (usine et perso)', 'inconnu · pen · « Stylo 2 »',
+        { code: inconnue.erreur?.code, message: inconnue.erreur?.message?.slice(0, 200) },
+        inconnue.ok === false && inconnue.erreur.code === 'inconnu' && /pen/.test(inconnue.erreur.message) && /Stylo 2/.test(inconnue.erreur.message))
+      // Deux perso du même nom : ambiguë (le renommage de L1 n'interdit pas les doublons).
+      const id2 = await page.evaluate(() => {
+        const t = window.__encre.tools
+        t.choisirBrosse('fusain')
+        const n = t.dupliquerBrosse()
+        t.renommerBrosse(n, 'Stylo 2')
+        t.choisirBrosse('pen')
+        return n
+      })
+      const ambigue = await appel('dessin.trait', { points: [[100, 100, 0.5], [200, 100, 0.5]], brosse: 'Stylo 2', taille: 5, couleur: '#000000' })
+      j.cas('(A) deux brosses perso « Stylo 2 » : refus « ambiguë » qui donne leurs identifiants', 'inconnu · ambiguë · les deux ids',
+        { code: ambigue.erreur?.code, message: ambigue.erreur?.message?.slice(0, 200) },
+        ambigue.ok === false && /ambiguë/.test(ambigue.erreur.message) && ambigue.erreur.message.includes(id) && ambigue.erreur.message.includes(id2))
+      await page.evaluate((n) => window.__encre.tools.supprimerBrosse(n), id2)
+      // Le preset qui la NOMME survit au rechargement du document.
+      await vider(page)
+      await recharger(page)
+      await attendrePerso(page, 'Stylo 2')
+      const kit = await appel('style.kit', {})
+      const ch2 = await appel('dessin.chemins', { chemins: [{ d: 'M 100 400 L 900 420', style: 'fin' }] })
+      const b3 = await dernier()
+      j.cas('(A) rechargé : le preset « fin » nomme toujours « Stylo 2 » (la base le ramenait à « pen »), et il dessine avec elle', 'brosse Stylo 2 · ok · tip flat',
+        { brosse: kit.sortie?.presets?.fin?.brosse, chemins: ch2.ok, tip: b3?.tip, err: ch2.erreur?.message?.slice(0, 120) },
+        kit.ok && kit.sortie.presets.fin?.brosse === 'Stylo 2' && ch2.ok && b3?.tip === 'flat')
+      j.cas('(A) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
     } finally {
       await fermer()
     }

@@ -4,6 +4,7 @@ import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
 import { estRefus, lirePolice, type Police } from './police'
 import { estBoutGomme } from './types'
+import { estFichierBrosses } from './encrebrosse'
 import { ACCENT_GPU } from './theme'
 import { pointTracable, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
 
@@ -2699,9 +2700,12 @@ export function installTexte(
   })
   elPanneau.addEventListener('dragleave', () => elPanneau?.classList.remove('depot'))
   elPanneau.addEventListener('drop', (ev) => {
-    ev.preventDefault()
     elPanneau?.classList.remove('depot')
     const f = ev.dataTransfer?.files?.[0]
+    // Un fichier de BROSSES (L2a) n'est pas une police : il continue jusqu'au
+    // filet de dépôt (`nav.ts`), qui l'importe dans la bibliothèque.
+    if (f !== undefined && estFichierBrosses(f.name)) return
+    ev.preventDefault()
     if (f) void importerPolice(f)
   })
   // Le clavier : en CAPTURE, pour précéder tous les gestionnaires du projet.

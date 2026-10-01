@@ -73,8 +73,17 @@ export interface ApiHote {
     layerId: number
     nd: number
   }): number
-  /** Le profil géométrique d'une brosse nommée (`tools.brushParams`). */
+  /** Le profil géométrique d'une brosse, par son IDENTIFIANT (`tools.brushParams`) —
+   * celui que `resoudreBrosse` rend, jamais un nom brut. */
   profilBrosse(kind: string): { geo: BrushOptions; size: number; alpha: number }
+  /**
+   * DÉSIGNE UNE BROSSE (L2a) : l'identifiant d'une brosse d'usine, celui d'une
+   * brosse perso, ou le NOM d'une brosse perso. Rend son identifiant, ou la raison
+   * du refus — qui nomme ce qui existe (`tools.resoudreBrosse`).
+   */
+  resoudreBrosse(nom: string): string | { refus: string }
+  /** La bibliothèque de brosses, dans l'ordre d'affichage (`tools.bibliotheque`). */
+  bibliotheque(): Array<{ id: string; nom: string; famille: string; moteur: string; usine: boolean; cachee: boolean }>
   /**
    * Un repère par son id, ou `null` — **en lecture seule**.
    *

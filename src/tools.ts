@@ -4,6 +4,7 @@ import {
   ecrireRecentes,
   effacerBrosse,
   lireRecentes,
+  NOM_BROSSE_MAX,
   nomBrosseNormalise,
   nouvelIdPerso,
   RECENTES_N,
@@ -11,6 +12,13 @@ import {
   type BrosseDef,
 } from './bibliotheque'
 import { peindreGeometrie, toggleStudio } from './brushstudio'
+import {
+  ecrireFichierBrosses,
+  EXT_BROSSE,
+  EXT_BROSSES,
+  lireFichierBrosses,
+  nomFichierBrosses,
+} from './encrebrosse'
 import { dansUnChamp } from './champs'
 import { ATTENUATION_DIAMETRES, type OpaciteTrait } from './couverture/opacite'
 // `prefs.ts` n'importe RIEN de `src/` : aucun cycle possible en venant y lire.
@@ -385,6 +393,26 @@ interface BrushSettings {
 /** Longueur de la RACINE d'un nom de copie — laisse la place au numéro (« Stylo 12 »)
  * sous `NOM_BROSSE_MAX` (40), sans quoi la troncature rendrait le même nom. */
 const NOM_RACINE_MAX = 34
+
+/** Ce qu'« Exporter » emporte (L2a) : la brosse courante, sa famille (perso), toutes les perso. */
+type PorteeExport = 'brosse' | 'famille' | 'toutes'
+
+/**
+ * UN NOM LIBRE pour une brosse IMPORTÉE (L2a) : le sien s'il est libre, sinon
+ * « nom (2) », « nom (3) »… — jamais d'écrasement silencieux. Un suffixe entre
+ * parenthèses et non « nom 2 » : une copie importée de « Stylo 2 » ne doit pas
+ * passer pour la troisième duplication du Stylo. La racine est raccourcie pour
+ * que le suffixe tienne sous `NOM_BROSSE_MAX`.
+ */
+function nomSansCollision(nom: string, pris: ReadonlySet<string>): string {
+  if (!pris.has(nom)) return nom
+  const racine = nom.slice(0, NOM_BROSSE_MAX - 8).trimEnd()
+  for (let n = 2; n < 100000; n++) {
+    const c = `${racine} (${n})`
+    if (!pris.has(c)) return c
+  }
+  return `${racine} (${Date.now().toString(36)})`
+}
 
 /** Bornes de la DURETÉ (D1), au MODÈLE comme ses voisines. */
 const DURETE_DEF = { min: 0, max: 1, step: 0.05 }
@@ -969,6 +997,9 @@ export interface ShellHooks {
    * disque indisponible) — le toast de main.ts. Jamais appelé pendant `install`
    * (leçon n°11 : `toast` lit un élément déclaré après l'installation). */
   annoncer(msg: string): void
+  /** TÉLÉCHARGE des octets sous ce nom (L2a : l'export d'un fichier de brosses) —
+   * le téléchargeur de main.ts, celui du `.encre`. Appelé sur un tap seulement. */
+  telecharger(octets: Uint8Array, nom: string): void
 }
 
 // `sel-reglages` (vague 6, T8) entre ici et nulle part ailleurs : ouverture,
@@ -1458,13 +1489,19 @@ export class Tools {
   private dupliquerBtn: HTMLButtonElement | null = null
   private renommerBtn: HTMLButtonElement | null = null
   private supprimerBtn: HTMLButtonElement | null = null
-  /** Ce que la rangée « Gérer » montre DÉJÀ (outil, armement) — `refreshControls`
-   * part jusqu'à ~120/s quand un curseur est tenu, la rangée n'écrit qu'aux
-   * transitions. */
+  /** Ce que les rangées « Gérer » et « Exporter » montrent DÉJÀ (outil, armement,
+   * état de la bibliothèque) — `refreshControls` part jusqu'à ~120/s quand un
+   * curseur est tenu, les rangées n'écrivent qu'aux transitions. */
   private gestionVu: string | null = null
-  private gestionArmeVu = false
+  /** Les boutons d'EXPORT (L2a) : la brosse courante, sa famille, toutes les perso. */
+  private exporterBtn: HTMLButtonElement | null = null
+  private exporterFamilleBtn: HTMLButtonElement | null = null
+  private exporterToutesBtn: HTMLButtonElement | null = null
+  /** Le téléchargeur, posé par `install` (un tap seulement — cf. `ShellHooks`). */
+  private telecharger: (octets: Uint8Array, nom: string) => void = () => {}
   /** Compteur des changements de la bibliothèque (création, renommage,
-   * suppression, chargement) — le mémo des récentes le lit. */
+   * suppression, chargement, import) — les mémos des récentes et de la rangée
+   * d'export le lisent. */
   private versionBiblio = 0
   /**
    * SUPPRESSION ARMÉE (deux temps, le motif des zones et de la Galerie) : la
@@ -1630,6 +1667,7 @@ export class Tools {
     // (leçon n°11) — et rien ici ne l'appelle, les annonces viennent des gestes
     // et du chargement asynchrone de la bibliothèque.
     this.annoncer = (m) => shell.annoncer(m)
+    this.telecharger = (o, n) => shell.telecharger(o, n)
     // AVANT tout câblage : les réglages persistés doivent être en place quand
     // le premier `refreshControls` recopie le modèle dans le DOM.
     // Le réglage complet d'abord ; l'ancienne clef d'effilage en repli, pour
@@ -2279,6 +2317,57 @@ export class Tools {
     })
     gererRow.append(gererLab, this.dupliquerBtn, this.renommerBtn, this.supprimerBtn)
     host.appendChild(gererRow)
+
+    /**
+     * ——— partager ses brosses : exporter, importer (L2a) ———
+     *
+     * Deux rangées sous « Gérer » et pas trois boutons de plus dans la sienne : une
+     * rangée de 280 px ne tient pas six libellés lisibles. « Brosse » exporte la
+     * brosse COURANTE (d'usine comprise : ses réglages d'aujourd'hui, comme une
+     * brosse perso à naître), « Famille » et « Toutes » les brosses PERSO — une
+     * brosse d'usine est déjà chez tout le monde. « Importer » ouvre le sélecteur
+     * de fichiers ; le dépôt d'un fichier sur la toile ou le panneau fait de même
+     * (`nav.ts`, le filet de dépôt). Aucune confirmation : importer AJOUTE des
+     * brosses, ne remplace rien, et un nom déjà pris reçoit un suffixe.
+     */
+    const exporterRow = document.createElement('div')
+    exporterRow.className = 'reglage'
+    const exporterLab = document.createElement('label')
+    exporterLab.textContent = 'Exporter'
+    exporterLab.title = `Partager des brosses : un fichier ${EXT_BROSSE} (une brosse) ou ${EXT_BROSSES} (plusieurs)`
+    const exporter = (portee: PorteeExport) => (): void => {
+      this.desarmer()
+      void this.exporterBrosses(portee).then((r) => {
+        if (!r.ok && r.refus !== null) this.annoncer(r.refus)
+      })
+    }
+    this.exporterBtn = bouton('Brosse', exporter('brosse'))
+    this.exporterFamilleBtn = bouton('Famille', exporter('famille'))
+    this.exporterToutesBtn = bouton('Toutes', exporter('toutes'))
+    exporterRow.append(exporterLab, this.exporterBtn, this.exporterFamilleBtn, this.exporterToutesBtn)
+    host.appendChild(exporterRow)
+    const importerRow = document.createElement('div')
+    importerRow.className = 'reglage'
+    const importerLab = document.createElement('label')
+    importerLab.textContent = 'Importer'
+    importerLab.title = `Ajouter les brosses d'un fichier ${EXT_BROSSE} ou ${EXT_BROSSES} — ou dépose le fichier sur la toile`
+    const fichier = document.createElement('input')
+    fichier.type = 'file'
+    fichier.accept = `${EXT_BROSSE},${EXT_BROSSES}`
+    fichier.style.display = 'none'
+    fichier.addEventListener('change', () => {
+      const f = fichier.files?.[0]
+      if (f !== undefined) this.importerFichierBrosses(f)
+      // Remis à zéro : sans ça, réimporter LE MÊME fichier n'émet plus de `change`.
+      fichier.value = ''
+    })
+    const importerBtn = bouton('Un fichier de brosses…', () => {
+      this.desarmer()
+      fichier.click()
+    })
+    importerBtn.title = importerLab.title
+    importerRow.append(importerLab, importerBtn, fichier)
+    host.appendChild(importerRow)
     // Tout basculement de popover DÉSARME (fermer le panneau vaut annuler, comme
     // pour les zones) et rattrape les récentes, qui ne se peignent que visibles.
     onPopoverChange(() => {
@@ -3576,6 +3665,8 @@ export class Tools {
     this.refreshVignettes()
     // Les récentes suivent la même règle de visibilité (mémoïsées : un appel de trop ne coûte rien).
     this.refreshRecentes()
+    // Et la rangée de partage, dont les comptes suivent la bibliothèque (mémoïsée, L2a).
+    this.refreshGestion()
   }
 
   /**
@@ -4410,10 +4501,13 @@ export class Tools {
    * dans l'ordre d'affichage : par famille, l'usine puis les perso. Alloue : un
    * appel d'instrument, jamais par frame.
    */
-  bibliotheque(): Array<{ id: IdBrosse; nom: string; titre: string; famille: string; moteur: BrushKind; usine: boolean }> {
-    const out: Array<{ id: IdBrosse; nom: string; titre: string; famille: string; moteur: BrushKind; usine: boolean }> = []
+  bibliotheque(): Array<{ id: IdBrosse; nom: string; titre: string; famille: string; moteur: BrushKind; usine: boolean; cachee: boolean }> {
+    const out: Array<{ id: IdBrosse; nom: string; titre: string; famille: string; moteur: BrushKind; usine: boolean; cachee: boolean }> = []
     const ligne = (id: IdBrosse): void => {
-      out.push({ id, nom: this.nomDe(id), titre: this.titreDe(id), famille: this.familleDe(id), moteur: this.moteurDe(id), usine: !estPerso(id) })
+      out.push({
+        id, nom: this.nomDe(id), titre: this.titreDe(id), famille: this.familleDe(id), moteur: this.moteurDe(id),
+        usine: !estPerso(id), cachee: this.tuileCachee(id),
+      })
     }
     for (const f of ORDRE_FAMILLES) {
       for (const k of CLES_BROSSE) if (BRUSHES[k].famille === f) ligne(k)
@@ -4741,6 +4835,217 @@ export class Tools {
     hote.style.display = n === 0 ? 'none' : ''
   }
 
+  // ═══════════ PARTAGER SES BROSSES (moteur de brosses, L2a) ═══════════
+
+  /** Les brosses PERSO qu'exporte « Famille » (celle de la brosse courante) ou
+   * « Toutes », dans l'ordre d'affichage (ordre de création). */
+  private persoAExporter(portee: 'famille' | 'toutes'): IdPerso[] {
+    const ids = [...this.perso.keys()]
+    if (portee === 'toutes') return ids
+    if (!this.isBrush()) return []
+    const f = this.familleDe(this.tool as IdBrosse)
+    return ids.filter((id) => this.familleDe(id) === f)
+  }
+
+  /**
+   * LA DÉFINITION QU'ON EXPORTE d'une brosse — une COPIE figée. Une perso part
+   * telle que la base la range, après écriture de son état courant si on la tient
+   * (`persisterPerso` relit les modules ACTIFS). La brosse d'usine COURANTE part
+   * comme une brosse perso à naître : son nom, sa famille, elle-même pour moteur,
+   * ses réglages d'aujourd'hui (son point de retour aussi : c'est ce qu'on
+   * partage) et sa mémoire.
+   */
+  private definitionExportee(id: IdBrosse): BrosseDef<Preset> | null {
+    if (estPerso(id)) {
+      if (this.tool === id) this.persisterPerso(id)
+      const d = this.perso.get(id)
+      return d === undefined ? null : structuredClone(d)
+    }
+    if (this.tool !== id) return null
+    const cap = this.capturer()
+    if (cap === null) return null
+    return {
+      format: 'encre-brosse',
+      version: 1,
+      id: nouvelIdPerso((x) => this.perso.has(x)),
+      nom: this.nomDe(id),
+      famille: BRUSHES[id].famille,
+      moteur: id,
+      creee: Date.now(),
+      reglages: cap,
+      retour: structuredClone(cap),
+      memoires: (this.presets[id] ?? []).map((p) => (p === null ? null : structuredClone(p))),
+    }
+  }
+
+  /**
+   * EXPORTER — la brosse courante (`.encrebrosse`), les brosses perso de sa famille
+   * ou toutes (`.encrebrosses`). Rend les octets (le banc les relit) ; télécharge
+   * le fichier si `telecharger`. Un refus est RENDU (et dit par l'appelant), jamais
+   * un fichier vide.
+   */
+  async exporterBrosses(portee: PorteeExport, telecharger = true): Promise<{
+    ok: boolean
+    refus: string | null
+    nom: string | null
+    n: number
+    octets: Uint8Array | null
+  }> {
+    const non = (refus: string) => ({ ok: false, refus, nom: null, n: 0, octets: null })
+    let defs: Array<BrosseDef<Preset>>
+    let nom: string
+    let famille: string | null = null
+    if (portee === 'brosse') {
+      if (!this.isBrush()) return non('Choisis une brosse à exporter : la gomme et les outils de sélection ne s’exportent pas')
+      const d = this.definitionExportee(this.tool as IdBrosse)
+      if (d === null) return non('Cette brosse ne peut pas être exportée')
+      defs = [d]
+      nom = nomFichierBrosses(d.nom, false)
+    } else {
+      // La brosse tenue d'abord sur le disque : sa définition est alors à jour.
+      if (estPerso(this.tool)) this.persisterPerso(this.tool)
+      const ids = this.persoAExporter(portee)
+      if (ids.length === 0) {
+        return non(portee === 'famille'
+          ? 'Aucune brosse perso dans cette famille — duplique une brosse pour en créer une'
+          : 'Aucune brosse perso à exporter — duplique une brosse pour en créer une')
+      }
+      defs = ids.map((id) => structuredClone(this.perso.get(id)!))
+      if (portee === 'famille') {
+        const f = this.familleDe(this.tool as IdBrosse)
+        famille = f
+        nom = nomFichierBrosses(`Brosses ${FAMILLES[f]}`, true)
+      } else {
+        nom = nomFichierBrosses('Brosses perso', true)
+      }
+    }
+    const octets = await ecrireFichierBrosses({ brosses: defs, famille, build: __ENCRE_BUILD__ })
+    if (telecharger) {
+      this.telecharger(octets, nom)
+      this.annoncer(defs.length === 1 ? `« ${defs[0]!.nom} » exportée — ${nom}` : `${defs.length} brosses exportées — ${nom}`)
+    }
+    return { ok: true, refus: null, nom, n: defs.length, octets }
+  }
+
+  /** Les noms qu'une brosse IMPORTÉE ne peut pas prendre : ceux des brosses perso,
+   * et ceux des brosses d'usine (nom court et titre de tuile — « Fusain » et
+   * « Stylo (p) ») : deux tuiles du même nom seraient indiscernables. */
+  private nomsPris(): Set<string> {
+    const pris = new Set<string>()
+    for (const d of this.perso.values()) pris.add(d.nom)
+    for (const k of CLES_BROSSE) {
+      pris.add(NOMS[k])
+      pris.add(BRUSHES[k].title)
+    }
+    return pris
+  }
+
+  /**
+   * IMPORTER un fichier de brosses — les brosses AJOUTÉES à la bibliothèque, jamais
+   * une brosse existante écrasée. TOUTES les brosses sont validées (l'enveloppe,
+   * puis les réglages aux bornes de leur moteur) AVANT qu'une seule soit écrite :
+   * un fichier dont une brosse est illisible est refusé en entier, et rien n'est
+   * écrit. Chaque brosse reçoit un identifiant NEUF ; un nom déjà pris reçoit un
+   * suffixe (« Stylo 2 (2) ») — jamais d'écrasement silencieux. Une brosse à
+   * moteur EXPÉRIMENTAL arrive même drapeau décoché : rangée, cachée, et c'est dit.
+   */
+  async importerBrosses(donnees: Uint8Array | ArrayBuffer): Promise<{
+    ok: boolean
+    refus: string | null
+    importees: Array<{ id: IdPerso; nom: string; nomFichier: string; cachee: boolean }>
+  }> {
+    const refuser = (refus: string) => ({ ok: false, refus, importees: [] })
+    let lu: Awaited<ReturnType<typeof lireFichierBrosses>>
+    try {
+      lu = await lireFichierBrosses(donnees)
+    } catch (e) {
+      return refuser(e instanceof Error ? e.message : String(e))
+    }
+    for (const a of lu.avertissements) console.warn(`[encre] fichier de brosses : ${a}`)
+    const pretes: Array<BrosseDef<Preset>> = []
+    for (let i = 0; i < lu.brosses.length; i++) {
+      const env = relireEnveloppe(lu.brosses[i], estMoteur)
+      if (typeof env === 'string') return refuser(`Fichier de brosses refusé, rien n’a été importé — brosse n°${i + 1} : ${env}`)
+      const reglages = this.relirePreset(env.reglages, env.moteur)
+      if (reglages === null) return refuser(`Fichier de brosses refusé, rien n’a été importé — « ${env.nom} » : réglages illisibles`)
+      pretes.push({
+        ...env,
+        reglages,
+        retour: this.relirePreset(env.retour, env.moteur) ?? structuredClone(reglages),
+        memoires: env.memoires.slice(0, PRESETS_N).map((m) => (m === null ? null : this.relirePreset(m, env.moteur))),
+      })
+    }
+    const pris = this.nomsPris()
+    const t0 = Date.now()
+    const importees: Array<{ id: IdPerso; nom: string; nomFichier: string; cachee: boolean }> = []
+    for (let i = 0; i < pretes.length; i++) {
+      const d = pretes[i]!
+      const nom = nomSansCollision(d.nom, pris)
+      pris.add(nom)
+      // `creee` NEUVE : une brosse importée se range APRÈS celles qu'on a déjà.
+      const def: BrosseDef<Preset> = { ...d, id: nouvelIdPerso((x) => this.perso.has(x)), nom, creee: t0 + i }
+      this.ouvrirPerso(def)
+      this.persisterPerso(def.id)
+      importees.push({ id: def.id, nom, nomFichier: d.nom, cachee: this.tuileCachee(def.id) })
+    }
+    this.ranger()
+    // Une seule brosse, visible : elle devient la brosse courante (le geste de « Dupliquer »).
+    const seule = importees.length === 1 ? importees[0]! : null
+    if (seule !== null && !seule.cachee) this.select(seule.id, this.changed)
+    return { ok: true, refus: null, importees }
+  }
+
+  /** IMPORTE un fichier choisi ou déposé, et DIT le résultat — succès comme refus.
+   * Un tap ou un dépôt, jamais une frame. */
+  importerFichierBrosses(f: File): void {
+    f.arrayBuffer()
+      .then((b) => this.importerBrosses(b))
+      .then((r) => {
+        if (!r.ok) {
+          this.annoncer(r.refus ?? 'Fichier de brosses refusé')
+          return
+        }
+        const renommees = r.importees.filter((x) => x.nom !== x.nomFichier)
+        const cachees = r.importees.filter((x) => x.cachee)
+        const seule = r.importees.length === 1 ? r.importees[0]! : null
+        let msg = seule !== null ? `Brosse « ${seule.nom} » importée` : `${r.importees.length} brosses importées`
+        if (seule !== null && renommees.length === 1) msg += ` — renommée : « ${seule.nomFichier} » était pris`
+        else if (renommees.length > 0) msg += ` — ${renommees.length} renommée(s), leur nom était pris`
+        if (cachees.length > 0) {
+          msg += seule !== null
+            ? ' — cachée tant que le réglage Expérimental est décoché (Préférences)'
+            : ` — ${cachees.length} cachée(s) tant que le réglage Expérimental est décoché (Préférences)`
+        }
+        this.annoncer(msg)
+      })
+      .catch((e: unknown) => {
+        this.annoncer(`Lecture du fichier de brosses impossible — ${e instanceof Error ? e.message : String(e)}`)
+      })
+  }
+
+  /**
+   * DÉSIGNE UNE BROSSE pour la façade (L2a) : l'identifiant d'une brosse d'usine
+   * (`pen`, `fusain`…), celui d'une brosse perso (`perso-…`), ou le NOM d'une
+   * brosse perso. Rend son identifiant, ou la raison du refus — qui NOMME ce qui
+   * existe. Deux brosses perso du même nom : refus « ambigu », avec leurs
+   * identifiants. Une brosse cachée (expérimentale) reste désignable, comme
+   * l'Aérographe d'usine : l'appelant la demande explicitement.
+   */
+  resoudreBrosse(nom: string): IdBrosse | { refus: string } {
+    if (estMoteur(nom)) return nom
+    if (estPerso(nom) && this.perso.has(nom)) return nom
+    const n = nomBrosseNormalise(nom)
+    const memes = [...this.perso.values()].filter((d) => d.nom === n)
+    if (memes.length === 1) return memes[0]!.id
+    if (memes.length > 1) {
+      return { refus: `« ${n} » est ambiguë : ${memes.length} brosses perso portent ce nom — désigne-la par son identifiant (${memes.map((d) => d.id).join(', ')})` }
+    }
+    const persos = [...this.perso.values()].map((d) => `« ${d.nom} »`)
+    return {
+      refus: `brosse « ${nom} » inconnue — brosses d’usine : ${CLES_BROSSE.join(', ')} ; brosses perso : ${persos.join(', ') || '(aucune)'}`,
+    }
+  }
+
   /** Reflet de la rangée « Gérer » — mémoïsé sur (outil, armement). */
   private refreshGestion(): void {
     const dup = this.dupliquerBtn
@@ -4749,9 +5054,11 @@ export class Tools {
     if (dup === null || ren === null || sup === null) return
     const perso = estPerso(this.tool)
     const arme = perso && this.supprArmee === this.tool
-    if (this.tool === this.gestionVu && arme === this.gestionArmeVu) return
-    this.gestionVu = this.tool
-    this.gestionArmeVu = arme
+    // La clef du mémo : l'outil, l'armement, et l'état de la bibliothèque (les
+    // comptes de l'export en dépendent — une brosse perso créée, importée, supprimée).
+    const cle = `${this.tool}|${arme}|${this.versionBiblio}`
+    if (cle === this.gestionVu) return
+    this.gestionVu = cle
     const brosse = this.isBrush()
     dup.disabled = !brosse
     dup.title = brosse
@@ -4767,6 +5074,28 @@ export class Tools {
       : arme
         ? 'Un second tap supprime cette brosse — les traits déjà posés avec elle ne changent pas'
         : 'Supprimer cette brosse — un second tap confirmera (les traits déjà posés avec elle ne changent pas)'
+    // PARTAGER (L2a) : chaque bouton grisé dit pourquoi (règle UX de Reda).
+    const exp = this.exporterBtn
+    const expF = this.exporterFamilleBtn
+    const expT = this.exporterToutesBtn
+    if (exp === null || expF === null || expT === null) return
+    exp.disabled = !brosse
+    exp.title = brosse
+      ? `Exporter « ${this.nomDe(this.tool)} » dans un fichier ${EXT_BROSSE} — ses réglages, sa courbe, sa mémoire`
+      : 'Choisis une brosse : la gomme et les outils de sélection ne s’exportent pas'
+    const nF = brosse ? this.persoAExporter('famille').length : 0
+    const nomF = brosse ? FAMILLES[this.familleDe(this.tool as IdBrosse)] : ''
+    expF.disabled = nF === 0
+    expF.title = !brosse
+      ? 'Choisis une brosse : sa famille sera exportée'
+      : nF === 0
+        ? `Aucune brosse perso dans « ${nomF} » — duplique une brosse pour en créer une`
+        : `Exporter les ${nF} brosse(s) perso de « ${nomF} » dans un fichier ${EXT_BROSSES}`
+    const nT = this.persoAExporter('toutes').length
+    expT.disabled = nT === 0
+    expT.title = nT === 0
+      ? 'Aucune brosse perso à exporter — duplique une brosse pour en créer une'
+      : `Exporter tes ${nT} brosse(s) perso dans un fichier ${EXT_BROSSES}`
   }
 
   /** DÉSARME la suppression — la sortie UNIQUE de l'état armé (cf. `supprArmee`). */

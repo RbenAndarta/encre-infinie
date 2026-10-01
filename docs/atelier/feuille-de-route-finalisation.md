@@ -137,6 +137,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       épingler, recherche, réordonner, vignettes rendues ; L2 : import `.brush`, `.encrebrosse`
 - [ ] **Bibliothèque vivante** : familles (sets), créer / dupliquer / renommer / supprimer / réordonner, récents,
       épinglés, recherche, vignettes de trait RENDUES (fin de `BrushKind` liste fermée)
+- [x] L2a — partager ses brosses (commit « L2a ») : export/import `.encrebrosse(s)`, glisser-déposer, façade par nom ;
+      suites L2a-bis (import en UNE transaction, pas de bascule d'outil pendant un geste, `famille` bornée)
 - [ ] **Import / export de brosses** : format maison + lecture des `.brush` / `.brushset` Procreate (forme,
       grain, réglages principaux), créer une brosse depuis une image, glisser-déposer
 - [ ] ~20 brosses d'usine de qualité (croquis, encrage, peinture, aérographe, textures, artistique)

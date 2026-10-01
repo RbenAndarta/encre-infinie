@@ -143,7 +143,15 @@ export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): v
     const opacite = typeof p.opacite === 'number' && Number.isFinite(p.opacite)
       ? borner(p.opacite, BORNES_STYLE.opacite.min, BORNES_STYLE.opacite.max) : 1
     const couleur = typeof p.couleur === 'string' && HEX.test(p.couleur) ? p.couleur : '#000000'
-    const brosse = typeof p.brosse === 'string' && BROSSES_CONNUES.has(p.brosse) ? p.brosse : 'pen'
+    /**
+     * Une brosse d'usine, OU un nom de brosse PERSO (L2a) — gardé tel quel : la
+     * bibliothèque perso se charge APRÈS le document (et vit sur l'appareil, pas
+     * dans le fichier), son existence ne peut donc se juger qu'à l'USAGE, où
+     * `profilDuStyle` refuse « inconnu » en nommant les brosses connues. Ce qui
+     * n'est pas un texte plausible retombe à l'usine, comme avant.
+     */
+    const brosse = typeof p.brosse === 'string' && (BROSSES_CONNUES.has(p.brosse) || (p.brosse.length > 0 && p.brosse.length <= BORNES_STYLE.nom.max))
+      ? p.brosse : 'pen'
     if (taille !== p.taille || opacite !== p.opacite || couleur !== p.couleur || brosse !== p.brosse) repares++
     /**
      * ⚠️ LA TRONCATURE PEUT FAIRE COLLISION, ET ELLE SE COMPTE. Deux noms de
@@ -231,7 +239,11 @@ export function profilDuStyle(
     throw erreur('entree-invalide',
       'style : donne un preset (`style`) ou les trois paramètres `brosse`, `taille` et `couleur`')
   }
-  const p = hote.profilBrosse(nomBrosse)
+  // UNE brosse d'usine, ou une brosse perso par son nom (L2a) : résolue ICI, avant
+  // le moteur — une brosse inconnue est un refus NOMMÉ, jamais un `interne`.
+  const id = hote.resoudreBrosse(nomBrosse)
+  if (typeof id !== 'string') throw erreur('inconnu', `brosse : ${id.refus}`)
+  const p = hote.profilBrosse(id)
   /**
    * LE FACTEUR EST SANS UNITÉ : `taille` (unités de cadre = px de dessin) sur
    * `p.geo.size` (px de dessin, la taille calibrée de la brosse). Il ne

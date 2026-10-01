@@ -255,9 +255,11 @@ export const S_CADRE: Schema = {
  *
  * ⚠️ LA LISTE DES BROSSES EST CELLE DE `BrushKind` (`src/types.ts`), recopiée
  * ici parce qu'un type TypeScript s'évapore au build et qu'un `enum` de schéma
- * doit vivre à l'exécution. C'est la seule duplication assumée du fichier : une
- * brosse ajoutée au moteur et oubliée ici sera REFUSÉE par la façade, bruyamment
- * — jamais acceptée puis silencieusement remplacée.
+ * doit vivre à l'exécution. Depuis L2a (bibliothèque vivante) elle est
+ * DOCUMENTAIRE : c'est l'énumération que le modèle voit, mais l'existence d'une
+ * brosse se juge à l'usage, sur la table du moteur (`tools.resoudreBrosse`) — une
+ * brosse ajoutée au moteur et oubliée ici reste utilisable, elle manque seulement
+ * à la liste montrée ; un nom inconnu est REFUSÉ « inconnu », bruyamment.
  *
  * `aerographe` (moteur de brosses, D1, le premier trait DOUX) est accepté par la
  * façade SANS le drapeau « Expérimental » : ce drapeau ne règle que la
@@ -294,9 +296,23 @@ export const BORNES_STYLE = {
  * relecture défensive du kit. */
 export const MOTIF_HEX = '^#[0-9a-fA-F]{6}$'
 
+/**
+ * LA BROSSE D'UN PROFIL (L2a, bibliothèque vivante) — une brosse d'USINE par son
+ * identifiant (`BROSSES`, l'énumération que le modèle voit), OU une brosse PERSO
+ * par son NOM (« Encre fine ») ou son identifiant (`perso-…`). Le texte libre
+ * n'est borné ici qu'en longueur : l'EXISTENCE se juge à l'usage
+ * (`profilDuStyle`, `style.definir`), qui refuse « inconnu » en nommant les
+ * brosses connues — une brosse perso naît et meurt pendant la session, une
+ * énumération figée au chargement des schémas mentirait.
+ */
+const S_BROSSE: Schema = {
+  t: 'union',
+  de: [{ t: 'enum', valeurs: BROSSES }, { t: 'texte', max: BORNES_STYLE.nom.max }],
+}
+
 const S_PROFIL_STYLE: Readonly<Record<string, Schema>> = {
   style: { t: 'texte', max: BORNES_STYLE.nom.max },
-  brosse: { t: 'enum', valeurs: BROSSES },
+  brosse: S_BROSSE,
   taille: { t: 'nombre', ...BORNES_STYLE.taille },
   couleur: { t: 'texte', max: 9, motif: MOTIF_HEX },
   opacite: { t: 'nombre', ...BORNES_STYLE.opacite },
@@ -911,7 +927,7 @@ const DURABLES = new Set<string>([
 ])
 
 /**
- * LA TABLE — 46 commandes, une entrée chacune, et rien nulle part ailleurs.
+ * LA TABLE — 47 commandes (L2a : `style.brosses`), une entrée chacune, et rien nulle part ailleurs.
  *
  * `mutante` et `durable` y figurent parce que c'est ce que le MCP lira pour
  * décider s'il faut demander une confirmation avant d'appeler : voir la note
@@ -1162,6 +1178,12 @@ export const SCHEMAS = {
   'style.kit': {
     entree: VIDE,
     description: 'Le kit du canevas : les presets nommés. Il ne porte pas de palette.',
+    mutante: false,
+  },
+  'style.brosses': {
+    entree: VIDE,
+    description:
+      'La bibliothèque de brosses : celles d’usine (à désigner par leur identifiant, `pen`, `fusain`…) et les brosses perso de cet appareil (à désigner par leur NOM, ou leur identifiant `perso-…`). Une brosse `cachee` (expérimentale) reste utilisable ici.',
     mutante: false,
   },
   'style.definir': {

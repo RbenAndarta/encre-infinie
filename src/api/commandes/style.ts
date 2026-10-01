@@ -41,6 +41,14 @@ export function commandesStyle(hote: ApiHote, kit: () => Kit): Commande<never, u
       ...fiche('style.definir'),
       executer: (e: { nom: string; brosse: string; taille: number; couleur: string; opacite?: number }) => {
         /**
+         * LA BROSSE DOIT EXISTER AU MOMENT OÙ ON LA NOMME (L2a) — d'usine, ou perso
+         * par son nom. Le nom est RANGÉ tel quel (le preset suit un renommage s'il
+         * désigne l'identifiant, pas s'il désigne le nom) ; à l'usage, une brosse
+         * disparue depuis est un refus nommé (`profilDuStyle`).
+         */
+        const id = hote.resoudreBrosse(e.brosse)
+        if (typeof id !== 'string') throw erreur('inconnu', `brosse : ${id.refus}`)
+        /**
          * LE PLAFOND REFUSE UNE ENTRÉE NEUVE, JAMAIS UNE MISE À JOUR. Redéfinir
          * un preset qui existe ne fait pas grossir le kit : le refuser au
          * plafond bloquerait la seule action qui aide — corriger une couleur —
@@ -56,6 +64,11 @@ export function commandesStyle(hote: ApiHote, kit: () => Kit): Commande<never, u
         enregistrer()
         return { nom: e.nom, presets: Object.keys(kit().presets) }
       },
+    },
+    {
+      // LA BIBLIOTHÈQUE (L2a) : ce que `brosse` peut désigner, d'usine et perso.
+      ...fiche('style.brosses'),
+      executer: () => ({ brosses: hote.bibliotheque() }),
     },
     {
       ...fiche('style.oublier'),

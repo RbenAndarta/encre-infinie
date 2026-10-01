@@ -1,6 +1,9 @@
 import { G_ANNULER, G_PLEIN_ECRAN, G_RETABLIR, G_VIDER, scrubActif, seuilTapMs, tapVers } from './gestes'
 import type { Camera } from './camera'
 import { dansUnChamp } from './champs'
+// Le routage du dépôt par EXTENSION — une fonction pure du module de format
+// (`encrebrosse.ts` n'importe que des types) : aucun cycle, aucun DOM.
+import { estFichierBrosses } from './encrebrosse'
 import { estBoutGomme } from './types'
 
 /**
@@ -78,6 +81,12 @@ export interface NavHooks {
    * (rien ne navigue) et la console dit ce qui a été ignoré.
    */
   importerFichier?(f: File): void
+  /**
+   * Un fichier de BROSSES (`.encrebrosse`, `.encrebrosses`, L2a) a été lâché sur la
+   * page — la toile ou le panneau des brosses. Optionnel, même contrat que
+   * `importerFichier` : non câblé, le dépôt est neutralisé et nommé en console.
+   */
+  importerBrosses?(f: File): void
 }
 
 export interface Navigation {
@@ -1099,6 +1108,17 @@ export function installNavigation(
     if (servie) return
     const f = e.dataTransfer?.files?.[0]
     if (f === undefined) return
+    // Un fichier de BROSSES (L2a) : AJOUTER des brosses ne remplace rien, il
+    // s'importe donc d'où qu'il soit lâché — toile comprise, à l'inverse du
+    // document, qu'on ne remplace pas sur un geste manqué.
+    if (estFichierBrosses(f.name)) {
+      if (hooks.importerBrosses === undefined) {
+        console.info(`[encre] nav : fichier de brosses déposé sans hook d'import câblé (${f.name})`)
+        return
+      }
+      hooks.importerBrosses(f)
+      return
+    }
     if (!f.name.toLowerCase().endsWith('.encre')) {
       // Silence à l'écran : ce module n'a pas de toast, et en inventer un ici
       // serait du DOM dans un fichier qui n'en fait pas.
