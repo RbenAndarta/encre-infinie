@@ -16,6 +16,7 @@ import type { MasqueTrait } from './fx'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
+import { ereDe as ereDansPlanchers } from './order'
 
 export type { BlendKind } from './blendmodes'
 
@@ -295,6 +296,9 @@ const PAPER_RGBA: [number, number, number, number] = [0xf7 / 255, 0xf5 / 255, 0x
  */
 export const FOND_USINE: { color: string; visible: boolean } = { color: '#f7f5f0', visible: true }
 
+/** Les planchers d'un calque qui n'en a pas (A40) — lu, jamais écrit. */
+const AUCUN_PLANCHER: readonly number[] = []
+
 /**
  * Mémo du troc de champs du REJEU (T8). Opaque à l'appelant — il le reçoit de
  * `rejeuDebut` et le rend à `rejeuFin`, sans jamais avoir à le lire : la scène
@@ -319,6 +323,10 @@ export type RejeuMemo = Array<{
    * qu'une branche qu'on ajoute quand l'état arrive est une branche qu'on
    * oublie (classe n°49). */
   noeudsVisibles: Array<[number, boolean]>
+  /** Les meshes et les bandes déplacées des GROUPES D'ÈRE (A40), éteints pour
+   * les raisons exactes de `meshesVisible` et `dragEraseVisible` : [groupe,
+   * meshes visibles, bandes visibles]. Vide hors calque à planchers. */
+  eresVisibles: Array<[GroupeEre, boolean, boolean]>
 }>
 
 interface LayerScene {
@@ -350,6 +358,28 @@ interface LayerScene {
    * comme l'aperçu de gomme vive : elles n'écrivent qu'une profondeur, et tout
    * ce qui suit est rejeté là où elles passent. `null` tant qu'aucune gomme de
    * ce calque n'a été déplacée (alloué à la demande). */
+  dragErase: Container | null
+  /**
+   * LES ÈRES > 0 DU CALQUE (constat A40, cf. `ereDe` dans `order.ts`) — un
+   * groupe de rendu par plancher, rangés par plancher croissant JUSTE APRÈS
+   * `meshes` (et avant le ruban vif, ajouté en dernier) : tout ce qui dessine
+   * l'ère d'avant — bandes, chunks, champs de nœud, meshes individuels — est
+   * passé quand le groupe commence, donc ses bandes ne peuvent plus le mordre.
+   * Même tampon de profondeur que le reste du calque : une bande d'ère 0 (sans
+   * plancher, dessinée en tête de tout) mord toujours toutes les ères.
+   *
+   * VIDE sur tout calque sans plancher : la scène est alors exactement celle
+   * d'avant la tranche.
+   */
+  eres: Map<number, GroupeEre>
+}
+
+/** Le groupe de rendu d'une ère > 0 (A40) — le patron de la scène en réduction :
+ * [bandes déplacées (0), chunks du champ racine (1), chunks des champs de nœud
+ * (2), meshes individuels (3)], par zIndex. */
+interface GroupeEre {
+  root: Container
+  meshes: Container
   dragErase: Container | null
 }
 
@@ -984,6 +1014,110 @@ export class LayerStack {
   }
   private eraseEver = false
 
+  // ------------------------------------------------ planchers de gomme (A40)
+
+  /**
+   * LES PLANCHERS DE CHAQUE CALQUE (constat A40) — les `plancher` de ses bandes
+   * de gomme, triés, sans doublon. Ils découpent le calque en ÈRES (`ereDe`,
+   * `order.ts`) que le champ et la scène dessinent l'une après l'autre.
+   *
+   * UN tableau par calque, jamais remplacé : les champs du calque (racine, nœuds,
+   * rejeu) en gardent la RÉFÉRENCE et le lisent à chaque trait routé. Il survit
+   * à la scène (un calque supprimé puis rendu par ⌘Z retrouve ses ères) et ne se
+   * vide qu'au remplacement du document (`restoreAll`) ou se reconstruit après
+   * une compaction des ordres (`refairePlanchers`).
+   *
+   * Enregistré à la NAISSANCE d'une bande (`ajouterPlancher`, via `addStroke` et
+   * le recalage des copies), donc avant tout montage : rechargement, fusion,
+   * duplication posent leurs traits puis la frame suivante les monte, ère connue.
+   * Jamais retiré en session : une bande effacée peut revenir par ⌘Z, et une ère
+   * vide ne coûte qu'un conteneur.
+   */
+  private planchers = new Map<number, number[]>()
+
+  /** Les planchers d'un calque, en LECTURE (les tuiles) — sans rien créer. */
+  planchersDe(layerId: number): readonly number[] {
+    return this.planchers.get(layerId) ?? AUCUN_PLANCHER
+  }
+
+  /** LE tableau d'un calque, créé vide au besoin — celui que ses champs gardent. */
+  private tableauPlanchers(layerId: number): number[] {
+    let pl = this.planchers.get(layerId)
+    if (pl === undefined) {
+      pl = []
+      this.planchers.set(layerId, pl)
+    }
+    return pl
+  }
+
+  /** Enregistre un plancher (idempotent). Hors chemin chaud : une fois par bande
+   * recopiée ou relue. */
+  ajouterPlancher(layerId: number, p: number): void {
+    if (!(p > 0)) return
+    const pl = this.tableauPlanchers(layerId)
+    let lo = 0
+    let hi = pl.length
+    while (lo < hi) {
+      const mi = (lo + hi) >> 1
+      if (pl[mi]! < p) lo = mi + 1
+      else hi = mi
+    }
+    if (pl[lo] !== p) pl.splice(lo, 0, p)
+  }
+
+  /** Les planchers RECONSTRUITS sur le document (après une compaction des
+   * ordres, qui les a recalés) — en place, les champs gardent leurs références. */
+  refairePlanchers(strokes: readonly StrokeRec[]): void {
+    for (const pl of this.planchers.values()) pl.length = 0
+    for (const s of strokes) if (s.forme === undefined && s.erase && s.plancher !== undefined) this.ajouterPlancher(s.layerId, s.plancher)
+  }
+
+  /** L'ère d'un trait dans son calque (0 hors calque à planchers). */
+  ereDe(s: StrokeRec): number {
+    const pl = this.planchers.get(s.layerId)
+    return pl === undefined ? 0 : ereDansPlanchers(pl, s)
+  }
+
+  /** L'ère du PROCHAIN trait d'un calque — la dernière : un trait neuf est plus
+   * récent que tout plancher (le ruban doux vif s'y range). */
+  ereDeTete(layerId: number): number {
+    const pl = this.planchers.get(layerId)
+    return pl === undefined || pl.length === 0 ? 0 : pl[pl.length - 1]!
+  }
+
+  /**
+   * Le groupe de rendu de l'ère `p` > 0 d'une scène, créé au premier besoin et
+   * inséré à SA place : après `meshes` et les ères plus basses, avant les plus
+   * hautes (et avant le ruban vif, toujours ajouté en dernier).
+   */
+  private groupeEre(sc: LayerScene, p: number): GroupeEre {
+    let g = sc.eres.get(p)
+    if (g === undefined) {
+      const root = new Container()
+      root.sortableChildren = true
+      const meshes = new Container()
+      meshes.sortableChildren = true
+      meshes.zIndex = 3
+      root.addChild(meshes)
+      let i = sc.root.getChildIndex(sc.meshes) + 1
+      for (const q of sc.eres.keys()) if (q < p) i++
+      g = { root, meshes, dragErase: null }
+      sc.eres.set(p, g)
+      sc.root.addChildAt(root, i)
+    }
+    return g
+  }
+
+  /** Le placeur des conteneurs d'ère d'un champ (cf. `ChunkField.placer`). */
+  private placeurEres(layerId: number, nd: number): (p: number, c: Container) => void {
+    return (p, c) => {
+      const sc = this.byId.get(layerId)
+      if (sc === undefined) return
+      c.zIndex = nd === 0 ? 1 : 2
+      this.groupeEre(sc, p).root.addChild(c)
+    }
+  }
+
   // ------------------------------------------------ effets raster (T5)
 
   /**
@@ -1268,6 +1402,9 @@ export class LayerStack {
     }
     this.scenes = []
     this.byId.clear()
+    // Les planchers du document qu'on quitte (A40) : le suivant pose les siens à
+    // la naissance de ses bandes, APRÈS cet appel (calques avant traits).
+    this.planchers.clear()
     /**
      * LA VERSION DU MASQUE CHANGE ICI, parce que TOUT le document change (T9).
      *
@@ -1339,7 +1476,7 @@ export class LayerStack {
     if (nd === 0) return sc.chunks
     let f = sc.chunksParNoeud.get(nd)
     if (f === undefined) {
-      f = new ChunkField(this.strokes, this.tessellate)
+      f = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(sc.rec.id), this.placeurEres(sc.rec.id, nd))
       sc.root.addChildAt(f.layer, sc.root.getChildIndex(sc.chunks.layer) + 1)
       sc.chunksParNoeud.set(nd, f)
     }
@@ -1363,8 +1500,11 @@ export class LayerStack {
     return [sc.chunks, ...sc.chunksParNoeud.values()]
   }
 
-  meshHostFor(layerId: number): Container {
-    return (this.byId.get(layerId) ?? this.scenes[0]!).meshes
+  /** `ere` (A40) : l'ère du trait (`ereDe`) — 0, le conteneur d'avant ; sinon
+   * celui de son groupe d'ère, après tout ce qui dessine les ères plus basses. */
+  meshHostFor(layerId: number, ere = 0): Container {
+    const sc = this.byId.get(layerId) ?? this.scenes[0]!
+    return ere === 0 ? sc.meshes : this.groupeEre(sc, ere).meshes
   }
 
   /**
@@ -1383,8 +1523,19 @@ export class LayerStack {
    * Alloué à la demande : un document où l'on n'a jamais déplacé de gomme a la
    * scène EXACTE d'avant cette tranche, sans un enfant de plus à parcourir.
    */
-  dragEraseHostFor(layerId: number): Container {
+  dragEraseHostFor(layerId: number, ere = 0): Container {
     const sc = this.byId.get(layerId) ?? this.scenes[0]!
+    // Une bande À PLANCHER (A40) se déplace en tête de SON ère, jamais en tête du
+    // calque : elle y mordrait l'encre des ères d'avant, celle qu'elle ne mord pas.
+    if (ere !== 0) {
+      const g = this.groupeEre(sc, ere)
+      if (g.dragErase === null) {
+        g.dragErase = new Container()
+        g.dragErase.zIndex = 0
+        g.root.addChild(g.dragErase)
+      }
+      return g.dragErase
+    }
     if (sc.dragErase === null) {
       sc.dragErase = new Container()
       // index 0 : avant le champ, quoi qu'il arrive ensuite au reste du root
@@ -1431,16 +1582,24 @@ export class LayerStack {
       meshesVisible: sc.meshes.visible,
       dragEraseVisible: sc.dragErase?.visible ?? true,
       noeudsVisibles: [...sc.chunksParNoeud].map(([nd, f]) => [nd, f.layer.visible] as [number, boolean]),
+      eresVisibles: [...sc.eres.values()].map((g) => [g, g.meshes.visible, g.dragErase?.visible ?? true] as [GroupeEre, boolean, boolean]),
     }))
     for (const e of memo) {
-      const neuf = new ChunkField(this.strokes, this.tessellate)
+      // Le champ de rejeu a les ères du calque, comme celui qu'il remplace (A40).
+      const neuf = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(e.sc.rec.id), this.placeurEres(e.sc.rec.id, 0))
       const i = e.sc.root.getChildIndex(e.champ.layer)
       e.sc.root.removeChild(e.champ.layer)
       e.sc.root.addChildAt(neuf.layer, i)
+      // Ses ères, elles, RESTENT dans la scène (leurs groupes) : on les éteint.
+      e.champ.afficherEres(false)
       e.sc.chunks = neuf
       e.sc.meshes.visible = false
       if (e.sc.dragErase) e.sc.dragErase.visible = false
-      for (const f of e.sc.chunksParNoeud.values()) f.layer.visible = false
+      for (const f of e.sc.chunksParNoeud.values()) f.afficher(false)
+      for (const [g] of e.eresVisibles) {
+        g.meshes.visible = false
+        if (g.dragErase) g.dragErase.visible = false
+      }
     }
     return memo
   }
@@ -1455,8 +1614,14 @@ export class LayerStack {
       e.sc.root.removeChild(rejeu.layer)
       rejeu.destroy()
       e.sc.root.addChildAt(e.champ.layer, i)
+      // Ses ères reprennent la visibilité de son conteneur, qu'elles suivent.
+      e.champ.afficherEres(e.champ.layer.visible)
       e.sc.chunks = e.champ
       e.sc.meshes.visible = e.meshesVisible
+      for (const [g, mv, dv] of e.eresVisibles) {
+        g.meshes.visible = mv
+        if (g.dragErase) g.dragErase.visible = dv
+      }
       // `dragErase` a pu naître PENDANT le rejeu (un déplacement de gomme lancé
       // depuis la fenêtre de rejeu) : on ne restaure que ce qu'on a éteint, et
       // la valeur mémorisée d'un conteneur alors inexistant est `true`.
@@ -1466,7 +1631,7 @@ export class LayerStack {
       // rallumer d'office écraserait une visibilité qu'on n'a pas choisie.
       for (const [nd, vis] of e.noeudsVisibles) {
         const f = e.sc.chunksParNoeud.get(nd)
-        if (f !== undefined) f.layer.visible = vis
+        if (f !== undefined) f.afficher(vis)
       }
     }
   }
@@ -1603,7 +1768,7 @@ export class LayerStack {
    * calques (les meshes verrouillés restent visibles, comme avant). */
   setFarHidden(hidden: boolean): void {
     this.farMode = hidden
-    for (const sc of this.scenes) for (const f of this.champs(sc)) f.layer.visible = !hidden
+    for (const sc of this.scenes) for (const f of this.champs(sc)) f.afficher(!hidden)
   }
 
   /** Les chunks sont-ils CACHÉS (vue dense couverte par les tuiles) ? L'état
@@ -2188,8 +2353,13 @@ export class LayerStack {
     // JAMAIS composé : de l'encre invisible, sans un message. C'est un LECTEUR
     // du champ, pas une boucle qui le parcourt — et c'est cette distinction que
     // ma première énumération avait manquée.
-    const chunksToDraw = this.champs(sc).some((f) => f.layer.visible && f.layer.children.length > 0)
-    return chunksToDraw || sc.meshes.children.length > 0 || liveHere
+    // Toutes ères comprises (A40) : un calque fusionné dont l'encre d'avant a été
+    // effacée ne vit plus que dans ses ères — l'oublier ici le rendrait invisible.
+    const chunksToDraw = this.champs(sc).some((f) => f.layer.visible && f.aDuContenu())
+    if (chunksToDraw || sc.meshes.children.length > 0 || liveHere) return true
+    if (sc.eres.size === 0) return false
+    for (const g of sc.eres.values()) if (g.meshes.children.length > 0) return true
+    return false
   }
 
   /**
@@ -2449,12 +2619,12 @@ export class LayerStack {
 
   private makeScene(rec: LayerRec): LayerScene {
     const root = new Container()
-    const chunks = new ChunkField(this.strokes, this.tessellate)
+    const chunks = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(rec.id), this.placeurEres(rec.id, 0))
     const meshes = new Container()
     meshes.sortableChildren = true
     root.addChild(chunks.layer, meshes)
     root.visible = rec.visible
-    return { rec, root, chunks, chunksParNoeud: new Map(), meshes, dragErase: null }
+    return { rec, root, chunks, chunksParNoeud: new Map(), meshes, dragErase: null, eres: new Map() }
   }
 
   /** Direct (pipeline actuel) ssi un seul calque « neutre » ; sinon les

@@ -353,6 +353,20 @@ export interface TraitRec extends ObjetCommun {
    * naissance (longueur, valeurs) et l'écarte en le NOMMANT (leçon n°152).
    */
   opa?: Float32Array
+  /**
+   * LE PLANCHER D'UNE BANDE DE GOMME (constat A40) — l'`order` en dessous duquel
+   * cette bande ne MORD PLUS : elle n'entame que l'encre de son calque dont
+   * l'`order` est dans [plancher, order[ (cf. `ereDe`, `src/order.ts`).
+   *
+   * ABSENT (= 0) sur toute bande tracée à la main : elle mord toute l'encre plus
+   * ancienne de son calque, le comportement de toujours. Posé SEULEMENT quand une
+   * opération fait renaître des bandes AU-DESSUS d'une encre qu'elles ne mordaient
+   * pas (la fusion vers un calque encré) ; recalé par celles qui recopient des
+   * bandes qui en portent déjà un à des `order` neufs (fusion, duplication, copie
+   * vers un calque), transmis tel quel par celles qui gardent l'`order` (découpe,
+   * recollage). Jamais sur un aplat ni sur un trait d'encre.
+   */
+  plancher?: number
   brush: BrushOptions
 }
 

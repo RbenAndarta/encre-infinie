@@ -77,8 +77,13 @@ export type HistoryOp =
   /** Arrange (vague 6, T13) : réordonnancement de la sélection DANS son calque.
    * Une PERMUTATION des `order` déjà occupés — donc les deux listes portent les
    * mêmes valeurs, redistribuées. Undo = réappliquer `before`, jamais une
-   * opération inverse recalculée (même doctrine que `transform`). */
-  | { type: 'arrange'; ids: number[]; before: number[]; after: number[] }
+   * opération inverse recalculée (même doctrine que `transform`).
+   * `planchers` (A40) : les bandes de gomme fusionnées dont la permutation a
+   * RECALÉ le plancher — absent sur tout autre réordonnancement. */
+  | {
+      type: 'arrange'; ids: number[]; before: number[]; after: number[]
+      planchers?: { ids: number[]; before: number[]; after: number[] }
+    }
   /** Groupe de TRAITS (vague 6, T14) — `undefined` = pas groupé. Une seule op
    * pour grouper ET dégrouper : ce sont deux valeurs d'une même écriture, pas
    * deux opérations, donc un seul chemin d'undo à tenir juste. */
@@ -178,8 +183,9 @@ export interface HistoryHooks {
   moveStrokes(ids: number[], dx: number, dy: number): void
   /** Réécrit la géométrie des traits (3E) — pour undo/redo d'un transform. */
   transformGeom(ids: number[], geoms: StrokeGeom[]): void
-  /** Réécrit l'`order` des traits (T13) et reconstruit ce qui l'avait cuit. */
-  applyOrders(ids: number[], orders: number[]): void
+  /** Réécrit l'`order` des traits (T13) et reconstruit ce qui l'avait cuit —
+   * et, s'ils sont donnés, les PLANCHERS des bandes recalées avec eux (A40). */
+  applyOrders(ids: number[], orders: number[], planchers?: { ids: number[]; valeurs: number[] }): void
   /** Réécrit l'appartenance de GROUPE des traits (T14). */
   applyGroups(ids: number[], groupIds: (number | undefined)[]): void
   /** Réécrit la COULEUR des traits (vague 9, T1) — couleurs packées `0xrrggbb`.
@@ -576,7 +582,11 @@ export class History {
         // La sélection SURVIT, contrairement à `split`/`join` : Arrange ne
         // change l'identité d'aucun trait, seulement sa place dans la pile —
         // et annuler pendant qu'on empile est un geste normal (⌘] ⌘] ⌘Z).
-        this.hooks.applyOrders(op.ids, inverse ? op.before : op.after)
+        this.hooks.applyOrders(
+          op.ids,
+          inverse ? op.before : op.after,
+          op.planchers && { ids: op.planchers.ids, valeurs: inverse ? op.planchers.before : op.planchers.after },
+        )
         break
       case 'join':
         // Annuler : retirer le recollé, ressusciter les morceaux ; rétablir :

@@ -212,8 +212,89 @@ export function compacterOrdres(strokes: StrokeRec[]): number {
   if (identite) return distincts.length
   const neuf = new Map<number, number>()
   for (let i = 0; i < distincts.length; i++) neuf.set(distincts[i]!, i)
-  for (const s of strokes) s.order = neuf.get(s.order)!
+  for (const s of strokes) {
+    s.order = neuf.get(s.order)!
+    // LE PLANCHER D'UNE BANDE (A40) suit la même bijection : c'est un `order`, et
+    // il désigne « le premier `order` ≥ lui ». Recalé sur le rang de cette valeur
+    // (dichotomie : il peut ne plus être l'`order` de personne), la bande mord
+    // exactement les mêmes traits qu'avant la compaction. Rang 0 = rien en
+    // dessous : la clef disparaît, comme sur une bande qui n'en a jamais eu.
+    if (s.forme === undefined && s.plancher !== undefined) {
+      let lo = 0
+      let hi = distincts.length
+      while (lo < hi) {
+        const mi = (lo + hi) >> 1
+        if (distincts[mi]! < s.plancher) lo = mi + 1
+        else hi = mi
+      }
+      if (lo > 0) s.plancher = lo
+      else delete s.plancher
+    }
+  }
   return distincts.length
+}
+
+/**
+ * LE PLANCHER D'UN OBJET (A40) — celui d'une bande de gomme, 0 pour tout le reste
+ * (une bande sans plancher, un trait d'encre, un aplat). Cf. `TraitRec.plancher`.
+ */
+export function plancherDe(s: StrokeRec): number {
+  return s.forme === undefined && s.erase ? (s.plancher ?? 0) : 0
+}
+
+/**
+ * LE PLUS GRAND PLANCHER ≤ `cle` dans `planchers` (triés, sans doublon, tous
+ * > 0), ou 0 s'il n'y en a pas — dichotomie, O(log n).
+ */
+export function plancherSous(planchers: readonly number[], cle: number): number {
+  const lo = rangSous(planchers, cle)
+  return lo === 0 ? 0 : planchers[lo - 1]!
+}
+
+/** Le NOMBRE de planchers ≤ `cle` — le rang de l'ère (0 = la première). */
+function rangSous(planchers: readonly number[], cle: number): number {
+  let lo = 0
+  let hi = planchers.length
+  while (lo < hi) {
+    const mi = (lo + hi) >> 1
+    if (planchers[mi]! <= cle) lo = mi + 1
+    else hi = mi
+  }
+  return lo
+}
+
+/** Le RANG de l'ère d'un objet (0 … `planchers.length`), même règle que `ereDe` —
+ * pour qui trie par ère (la cuisson des tuiles) plutôt qu'il ne la nomme. */
+export function rangEre(planchers: readonly number[], s: StrokeRec): number {
+  return rangSous(planchers, s.forme === undefined && s.erase ? (s.plancher ?? 0) : s.order)
+}
+
+/**
+ * L'ÈRE D'UN OBJET DANS SON CALQUE (A40) — la PORTÉE DE PROFONDEUR où il se dessine.
+ *
+ * Une bande de gomme mord par le tampon de profondeur tout ce qui se dessine
+ * APRÈS elle avec un `order` plus petit que le sien. Un plancher (« ne mord pas
+ * sous `p` ») ne s'exprime donc PAS en profondeur : l'encre d'`order` < p est
+ * plus lointaine que la bande, donc rejetée, quoi qu'on fasse de la profondeur
+ * (et l'encre qu'elle DOIT mordre est au-dessus de celle qu'elle ne doit pas
+ * mordre). Il s'exprime en ORDRE DE DESSIN : tout ce qui est sous `p` se dessine
+ * AVANT la bande, qui ne peut plus le toucher — exactement ce qui protège déjà
+ * l'encre d'un calque du dessous (`layers.ts`, un tampon par calque ; `tiles.ts`,
+ * les gommes en tête de LEUR plage).
+ *
+ * Les planchers d'un calque le découpent donc en ÈRES successives, dessinées
+ * l'une après l'autre dans le même tampon de profondeur : l'ère d'une ENCRE est
+ * le plus grand plancher ≤ son `order` ; celle d'une BANDE, son propre plancher
+ * (0 : elle se dessine en tête de tout et mord toute l'encre plus ancienne, comme
+ * toujours). L'ère est rendue sous la forme du plancher qui l'ouvre (0 pour la
+ * première) — une valeur, pas un rang : un plancher ajouté plus tard ne
+ * renumérote personne.
+ *
+ * Un calque SANS plancher (tous, avant A40) : une comparaison, et 0.
+ */
+export function ereDe(planchers: readonly number[], s: StrokeRec): number {
+  if (planchers.length === 0) return 0
+  return plancherSous(planchers, s.forme === undefined && s.erase ? (s.plancher ?? 0) : s.order)
 }
 
 /**

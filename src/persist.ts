@@ -98,17 +98,27 @@ interface Lot {
  * qui accepte la v2 sans connaître le canal est `d046684` (ColorDrop T2 seul,
  * jamais publié) — il lirait un trait à canal à opacité pleine. Une base sans
  * trait à canal ni aplat reste en v1, à l'octet.
+ *
+ * UNE BANDE À PLANCHER (constat A40) EXIGE AUSSI LA V2, même doctrine : un build
+ * d'avant les genres la relirait sans plancher et la réécrirait telle, et elle
+ * mordrait l'encre que la fusion lui avait laissée. RÉSIDU NOMMÉ, plus large que
+ * celui du canal : les builds v2 d'avant A40 (`d046684` → `4c4cd2d`, branche
+ * jamais déployée) acceptent la base sans connaître la clef — et celui d'entre
+ * eux qui COMPACTE les ordres au chargement (`ORDER_COMPACT_SEUIL`) réécrit
+ * toutes les bandes SANS elle : perte définitive (rouvrir une ancienne branche
+ * sur le même navigateur après A40). Risque accepté par l'orchestrateur.
  */
 const DB_VERSION_GENRES = 2
 
 /**
  * CET ENREGISTREMENT EXIGE-T-IL UNE BASE V2 ? — un objet qui n'est pas un trait
- * (T2), ou un trait qui porte un canal d'opacité (D2). LE prédicat des trois
+ * (T2), un trait qui porte un canal d'opacité (D2), ou une bande à plancher
+ * (A40). LE prédicat des trois
  * sites qui décident (`flush`, les deux passes de `compact`) : une règle dite en
  * un seul endroit ne peut pas être vraie d'un site et fausse d'un autre (n°105).
  */
 function exigeV2(snap: SavedStroke): boolean {
-  return snap.forme !== undefined || snap.opa !== undefined
+  return snap.forme !== undefined || snap.opa !== undefined || snap.plancher !== undefined
 }
 
 /**
@@ -191,6 +201,14 @@ export interface SavedTrait {
    * canal illisible est écarté et NOMMÉ par `addStroke` (leçon n°152).
    */
   opa?: Float32Array
+  /**
+   * LE PLANCHER d'une bande de gomme (constat A40, `TraitRec.plancher`). Absent sur
+   * toute autre bande et tout trait : un enregistrement d'hier se relit à
+   * l'identique. PRÉSENT, il exige une base v2 (`exigeV2`), comme `opa` — un
+   * build d'avant les genres le perdrait au premier enregistrement, et la bande
+   * mordrait alors l'encre du dessous. Illisible : écarté et NOMMÉ (`poserPlancher`).
+   */
+  plancher?: number
 }
 
 /**

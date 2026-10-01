@@ -514,6 +514,7 @@ import {
   orderFallbackCount,
   allocateSplitOrders,
   compacterOrdres,
+  plancherDe,
   sortIdsByLayerThenOrder,
   ORDER_PLANCHER,
   ORDER_COMPACT_SEUIL,
@@ -1399,6 +1400,10 @@ function compresserOrdres(raison: string, reconstruire: boolean): number {
   // naissance avec les ANCIENS ordres, elles tomberaient à côté des traits doux
   // (cf. `coupesFlux`, chunkfield.ts). Rien n'est encore monté au chargement.
   refaireCoupesFlux(strokes.filter(estDoux).map((t) => t.order))
+  // LES PLANCHERS DE GOMME (A40) aussi : `compacterOrdres` les a recalés sur les
+  // ordres compactés, les ères des calques se reconstruisent dessus — en place,
+  // avant tout montage (chargement) ou avant la reconstruction (sonde).
+  stack.refairePlanchers(strokes)
   if (reconstruire) rebatirApresOrdres()
   // La DURÉE fait partie du message : cette routine tourne au chargement, sur
   // tout le document, et c'est le seul endroit où quelqu'un pourra constater
@@ -1688,6 +1693,7 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   clipBase: (layerId) => stack.clipBaseOf(layerId),
   chaines: () => stack.chainesEpoque,
   aplats: () => aplatsVivants,
+  planchers: (layerId) => stack.planchersDe(layerId),
 })
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
@@ -2032,8 +2038,16 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
     const anc = ancresLoupe.get(s)
     if (anc !== undefined) anc.etendue = geo.etendue
   }
+  // L'ÈRE du trait (A40) : un mesh individuel d'un calque à planchers se range
+  // dans le groupe de son ère — l'encre d'avant un plancher sous la bande qui ne
+  // la mord pas, une bande à plancher en tête de son ère et non du calque.
+  // L'APLAT sous loupe (T3) va dans la bande opaque de son champ, et
+  // `attacherOpaque` le range lui-même dans l'ère de son `order`.
   if (aplatAuChamp) stack.fieldFor(s.layerId, s.nd ?? 0).attacherOpaque(s.mesh, s.order)
-  else (masque ? stack.dragEraseHostFor(s.layerId) : stack.meshHostFor(s.layerId)).addChild(s.mesh)
+  else {
+    const ere = stack.ereDe(s)
+    ;(masque ? stack.dragEraseHostFor(s.layerId, ere) : stack.meshHostFor(s.layerId, ere)).addChild(s.mesh)
+  }
   layoutStroke(s)
 }
 
@@ -9073,7 +9087,9 @@ function maillageVifVivant(): MaillageCouverture {
   m.tint = teinteDe(liveColor)
   ;(m as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
   m.zIndex = Number.MAX_SAFE_INTEGER
-  const hote = stack.meshHostFor(stack.activeId)
+  // La DERNIÈRE ère du calque (A40) : le trait vif est plus récent que tout
+  // plancher, il se dessine après toutes les ères — une lecture de Map par frame.
+  const hote = stack.meshHostFor(stack.activeId, stack.ereDeTete(stack.activeId))
   if (m.parent !== hote) hote.addChild(m)
   return m
 }
@@ -9766,6 +9782,9 @@ function splitStroke(s: TraitRec, pieces: SplitPiece[], forDrag = false): number
       s.erase,
       s.alphaLocked,
       orders[i]!,
+      undefined,
+      // Le PLANCHER d'une bande, hérité comme l'`order` (A40) : même portée.
+      s.plancher,
     )
     // Le GROUPE se transmet aux morceaux (T14), au même titre que l'`order` :
     // couper un trait groupé ne le fait pas sortir de son groupe — les deux
@@ -9929,7 +9948,7 @@ const historyHooks: HistoryHooks = {
   // Arrange (T13) : le MÊME chemin que la commande, donc l'undo ne peut pas
   // reconstruire autrement qu'elle. Deux implémentations de « poser des order »
   // auraient fini par ne plus démonter les mêmes structures de rendu.
-  applyOrders: (ids, orders) => appliquerOrdres(ids, orders),
+  applyOrders: (ids, orders, planchers) => appliquerOrdres(ids, orders, planchers),
   applyGroups: (ids, gids) => appliquerGroupes(ids, gids),
   applyLocks: (ids, to) => appliquerVerrous(ids, to),
   /**
@@ -14619,6 +14638,9 @@ function joindreSelection(): void {
     a.erase,
     a.alphaLocked,
     a.order,
+    undefined,
+    // Le plancher d'une bande (A40) : les deux morceaux portent celui du parent.
+    a.plancher,
   )
   // Groupe conservé (T14) : les deux moitiés en faisaient partie, le recollé
   // aussi. `a` et `b` ont forcément le même — ce sont deux morceaux d'un même
@@ -15817,8 +15839,68 @@ function permuterUnites(n: number, prises: boolean[], op: ArrangeOp): number[] {
  * Sert aussi à l'undo/redo, ce qui rend l'op bit-exacte par construction : on
  * réapplique des VALEURS mémorisées, jamais une opération inverse recalculée
  * (doctrine de la 3E).
+ *
+ * `planchers` (A40) : les bandes de gomme fusionnées dont la permutation recale
+ * le plancher (`recalerPlanchers`), et les valeurs à leur donner — mémorisées
+ * elles aussi, pour l'undo/redo.
  */
-function appliquerOrdres(ids: number[], ordres: number[]): void {
+function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: number[]; valeurs: number[] }): void {
+  /**
+   * LES ÈRES (A40). Dans un calque à planchers, l'ère d'un trait (`ereDe`) dépend
+   * de son `order` ET des planchers : une permutation, ou un plancher recalé,
+   * peut changer l'ère d'un trait qui, lui, ne bouge pas — sa place dans le champ
+   * (la clef de son entrée, le groupe de son mesh) devient fausse, il doit être
+   * repris comme ceux qui bougent. Relevé AVANT, comparé APRÈS. Un calque sans
+   * plancher ne relève rien : la boucle d'avant, à l'identique.
+   */
+  let eresAvant: Map<number, number> | null = null
+  if (useChunks) {
+    const calques = new Set<number>()
+    for (const id of ids) calques.add(strokes[id]!.layerId)
+    for (const l of calques) {
+      if (stack.planchersDe(l).length === 0) continue
+      eresAvant ??= new Map()
+      for (const s of strokes) if (!s.deleted && s.layerId === l) eresAvant.set(s.id, stack.ereDe(s))
+    }
+  }
+  if (planchers !== undefined) {
+    for (let i = 0; i < planchers.ids.length; i++) {
+      const s = strokes[planchers.ids[i]!]!
+      if (s.forme !== undefined || !s.erase) continue
+      const v = planchers.valeurs[i]!
+      if (v > 0) poserPlancher(s, v)
+      else delete s.plancher
+      persist.markDirtyQuiet(s.id)
+    }
+  }
+  /** Remet un trait à sa place après un changement d'`order` ou d'ère. */
+  const reprendre = (s: StrokeRec): void => {
+    // Le trait en cours de DÉPLACEMENT ou d'APERÇU vit hors du champ : le
+    // toucher ici le remettrait en file et redémarrerait son fondu (leçon n°47).
+    // Son mesh, lui, porte le `zIndex` et doit suivre tout de suite.
+    if (s.dragging || s.previewSplit) {
+      if (s.mesh) {
+        s.mesh.zIndex = s.order
+        // Son ÈRE (A40) : un mesh qui change d'ère change de groupe — `addChild`
+        // le déplace, sans fondu. Une bande suit l'ère de son plancher (son
+        // masque vit en tête de son ère) ; un trait doux vit dans le champ
+        // (`attacherDoux`), pas dans un groupe.
+        if (s.mesh.parent !== null && !estDoux(s)) {
+          const hote = s.erase ? stack.dragEraseHostFor(s.layerId, stack.ereDe(s)) : stack.meshHostFor(s.layerId, stack.ereDe(s))
+          if (s.mesh.parent !== hote) hote.addChild(s.mesh)
+        }
+      }
+    } else {
+      if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
+      unmountStroke(s)
+      s.epoch = 0
+      s.queued = false
+      const mi = mounted.indexOf(s)
+      if (mi >= 0) mounted.splice(mi, 1)
+    }
+    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    stack.touch(s.layerId)
+  }
   for (let i = 0; i < ids.length; i++) {
     const s = strokes[ids[i]!]!
     if (s.order === ordres[i]!) continue
@@ -15829,25 +15911,93 @@ function appliquerOrdres(ids: number[], ordres: number[]): void {
       couperFlux(s.order)
       if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).coupeRecue(s.order)
     }
-    // Le trait en cours de DÉPLACEMENT ou d'APERÇU vit hors du champ : le
-    // toucher ici le remettrait en file et redémarrerait son fondu (leçon n°47).
-    // Son mesh, lui, porte le `zIndex` et doit suivre tout de suite.
-    if (s.dragging || s.previewSplit) {
-      if (s.mesh) s.mesh.zIndex = s.order
-    } else {
-      if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
-      unmountStroke(s)
-      s.epoch = 0
-      s.queued = false
-      const mi = mounted.indexOf(s)
-      if (mi >= 0) mounted.splice(mi, 1)
-    }
-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    reprendre(s)
     persist.markDirtyQuiet(s.id)
-    stack.touch(s.layerId)
+    // Repris : il n'a plus à l'être par le relevé des ères ci-dessous.
+    eresAvant?.delete(s.id)
+  }
+  /**
+   * LE FILET DES ÈRES — un trait qui n'a PAS bougé mais dont l'ère a changé.
+   * Pour Arranger à une bande, c'est inatteignable, et on le sait : les unités qui
+   * ne bougent pas sont sous l'unité déplacée, donc sous le plancher recalé
+   * (la plus basse encre de la portée APRÈS permutation), et une bande dont le
+   * plancher change change aussi de rang. Gardé pour ce que le banc n'exerce pas
+   * (plusieurs planchers, registre après compaction), et DIT quand il sert —
+   * un filet muet serait une branche qu'on ne saurait jamais morte ou vivante.
+   */
+  if (eresAvant !== null) {
+    let reprises = 0
+    for (const [id, avant] of eresAvant) {
+      const s = strokes[id]!
+      if (stack.ereDe(s) !== avant) {
+        reprendre(s)
+        reprises++
+      }
+    }
+    if (reprises > 0) console.warn(`[encre] réordonnancement : ${reprises} trait(s) immobile(s) ont changé d'ère (planchers de gomme) — repris`)
   }
   persist.schedulePending()
   camera.dirty = true
+}
+
+/**
+ * ARRANGER DANS UN CALQUE À GOMMES FUSIONNÉES (garde A40, P1).
+ *
+ * Une bande à plancher `p` mord l'encre d'`order` dans [p, son order[ — un
+ * INTERVALLE. Arranger redistribue les `order` de toutes les unités du calque
+ * (prises ET non prises) : sans rien de plus, une encre fusionnée peut passer
+ * sous `p` et sortir de la morsure (l'orange gommé réapparaissait, 817 px), ou
+ * une encre du dessous passer au-dessus et y entrer.
+ *
+ * La règle, pour chaque bande à plancher : sa PORTÉE est l'encre qu'elle pouvait
+ * mordre (`order` ≥ p AVANT) ; après la permutation, elle doit mordre exactement
+ * la part de sa portée qui reste sous elle (la sémantique d'un réordonnancement
+ * ordinaire), et AUCUNE encre hors portée. C'est représentable si, sous la
+ * bande, toute l'encre hors portée est plus basse que toute l'encre de sa
+ * portée : le plancher est alors CONSERVÉ s'il sépare encore les deux, RECALÉ
+ * sur la plus basse encre de sa portée sinon. Dans le cas contraire, aucun
+ * plancher ne sépare les deux : `null`, et l'appelant REFUSE en le nommant.
+ *
+ * `undefined` : rien à recaler (calque sans plancher, ou aucun plancher qui
+ * bouge). Coût O(bandes à plancher × traits du calque), une fois par commande
+ * — jamais par frame.
+ */
+function recalerPlanchers(ids: number[], apres: number[]): { ids: number[]; before: number[]; after: number[] } | null | undefined {
+  const calque = stack.activeId
+  if (stack.planchersDe(calque).length === 0) return undefined
+  const neuf = new Map<number, number>()
+  for (let i = 0; i < ids.length; i++) neuf.set(ids[i]!, apres[i]!)
+  const encre: StrokeRec[] = []
+  const bandes: TraitRec[] = []
+  for (const s of strokes) {
+    if (s.deleted || s.layerId !== calque) continue
+    if (s.forme === undefined && s.erase) {
+      if (s.plancher !== undefined) bandes.push(s)
+    } else encre.push(s)
+  }
+  const out = { ids: [] as number[], before: [] as number[], after: [] as number[] }
+  for (const b of bandes) {
+    const p = b.plancher!
+    const ob = neuf.get(b.id) ?? b.order
+    let basPortee = Infinity
+    let hautHors = -Infinity
+    for (const u of encre) {
+      const ou = neuf.get(u.id) ?? u.order
+      if (ou >= ob) continue
+      if (u.order >= p) {
+        if (ou < basPortee) basPortee = ou
+      } else if (ou > hautHors) hautHors = ou
+    }
+    if (hautHors >= basPortee) return null
+    const garde = hautHors < p && p <= basPortee
+    const nouveau = garde ? p : basPortee !== Infinity ? basPortee : ob
+    if (nouveau !== p) {
+      out.ids.push(b.id)
+      out.before.push(p)
+      out.after.push(nouveau)
+    }
+  }
+  return out.ids.length > 0 ? out : undefined
 }
 
 function arrangerSelection(op: ArrangeOp): void {
@@ -15883,8 +16033,16 @@ function arrangerSelection(op: ArrangeOp): void {
     toast(`${ARRANGE[op]} : déjà en place`)
     return
   }
-  appliquerOrdres(ids, apres)
-  history.push({ type: 'arrange', ids, before: avant, after: apres })
+  // LES GOMMES FUSIONNÉES (A40) : leurs planchers suivent la permutation, ou elle
+  // est refusée — jamais une gomme qui se met à mordre l'encre qu'elle épargnait,
+  // ni une encre gommée qui réapparaît. Un refus ne touche à rien.
+  const recale = recalerPlanchers(ids, apres)
+  if (recale === null) {
+    toast(`${ARRANGE[op]} refusé : ce calque porte des gommes venues d’une fusion, et cet ordre ferait passer de l’encre de l’autre côté de leur limite — une gomme mordrait l’encre qu’elle épargnait ou lâcherait la sienne. L’empilement est inchangé.`)
+    return
+  }
+  appliquerOrdres(ids, apres, recale && { ids: recale.ids, valeurs: recale.after })
+  history.push({ type: 'arrange', ids, before: avant, after: apres, ...(recale !== undefined ? { planchers: recale } : {}) })
   // Le compte annoncé est celui des TRAITS déplacés, pas des unités : une unité
   // peut en contenir plusieurs (les morceaux d'une découpe), et « Avancer —
   // 2 traits » sur six morceaux serait un chiffre invérifiable (leçon n°78).
@@ -16696,7 +16854,9 @@ function buildPreviewHost(s: TraitRec, runs: ClipRun[]): Container | null {
   // sont aplatis ensemble avant composition, comme le mesh unique du parent
   // l'était. Bénéfice de bord : une passe de filtre par trait, pas par tronçon.
   if (s.alpha < 1) host.filters = [alphaFilterFor(s.alpha)]
-  stack.meshHostFor(s.layerId).addChild(host)
+  // Dans l'ère de son trait (A40) : hors du champ, il doit rester sous les bandes
+  // à plancher qui ne le mordent pas.
+  stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(host)
   return host
 }
 
@@ -20109,12 +20269,17 @@ function copySelectionToNewLayer(cut: boolean): void {
     // AVANT le { ...rec } de l'op : l'undo/redo doit restaurer le drapeau
     if (stack.isClipped(lid)) stack.setClip(rec.id, true)
     const newIds: number[] = []
-    for (const s of parSource.get(lid)!) {
+    const copies: StrokeRec[] = []
+    const srcCalque = parSource.get(lid)!
+    for (const s of srcCalque) {
       // Le COPIEUR PAR GENRE (T2) : un aplat sélectionné part en aplat.
       const c = copierObjet(s, rec.id)
       newIds.push(c.id)
+      copies.push(c)
       persist.markDirty(c.id)
     }
+    // Calque NEUF, rien en dessous : seuls les planchers déjà portés se recalent (A40).
+    planchersDesCopies(srcCalque, copies, false)
     stack.touch(rec.id)
     // les traits coupés ne sont portés QUE par la première op : le batch
     // s'annule en ordre inverse, ils sont donc restaurés en dernier
@@ -21951,6 +22116,12 @@ function addStroke(
    * NOMMÉ — le trait naît à opacité pleine (leçon n°152).
    */
   opa?: Float32Array,
+  /**
+   * LE PLANCHER d'une bande de gomme (A40) — TRANSMIS, jamais décidé ici : la
+   * relecture (disque, `.encre`) et la découpe le recopient tel quel. Les copies
+   * qui changent les `order` le recalent après coup (`planchersDesCopies`).
+   */
+  plancher?: number,
 ): TraitRec {
   // LA BUTÉE SUIT L'ENCRE, en une comparaison : un trait posé plus profond
   // ouvre le zoom d'autant (cf. `maxDrawZoomDoc`). C'est le seul endroit où le
@@ -22052,7 +22223,76 @@ function addStroke(
   // chunkfield.ts). `addStroke` est la seule naissance d'un trait : main,
   // façade, découpe, réplique, rechargement, import passent tous ici.
   if (brush.couverture !== undefined) couperFlux(order)
+  if (erase && plancher !== undefined) poserPlancher(rec, plancher)
   return rec
+}
+
+/**
+ * POSE LE PLANCHER D'UNE BANDE (A40) et l'enregistre dans son calque — l'écriture
+ * de `plancher` des naissances, des copies et du réordonnancement
+ * (`appliquerOrdres`), pour que le champ et la scène connaissent l'ère avant que
+ * la bande ne soit (re)montée, à la frame suivante. (La compaction des ordres le
+ * recalcule en masse puis reconstruit le registre : `refairePlanchers`.) Un
+ * plancher illisible (non fini, négatif) est écarté et NOMMÉ : la bande mord
+ * alors toute l'encre plus ancienne de son calque, comme une bande tracée là.
+ */
+function poserPlancher(rec: TraitRec, p: number): void {
+  if (!Number.isFinite(p) || p < 0) {
+    console.warn(`[encre] bande #${rec.id} : plancher illisible (${String(p)}) — écarté, la bande mord tout son calque`)
+    return
+  }
+  if (p === 0) return
+  rec.plancher = p
+  stack.ajouterPlancher(rec.layerId, p)
+}
+
+/**
+ * LES PLANCHERS DES BANDES RECOPIÉES (constat A40) — après une copie qui fait
+ * renaître des traits à des `order` NEUFS, en tête du document : la fusion vers
+ * le bas, la duplication, la copie (ou coupe) vers un nouveau calque.
+ *
+ * Une bande mord par profondeur toute l'encre plus ancienne de son calque. Copiée
+ * en tête d'un calque qui porte DÉJÀ de l'encre (la fusion vers un calque encré),
+ * elle mordrait celle du dessous qu'elle n'a jamais touchée — 950 px changés sur
+ * le scénario du constat, le bleu du dessous percé jusqu'au papier. Elle reçoit
+ * donc un PLANCHER : l'`order` de la première copie, sous lequel elle ne mord plus
+ * (`ereDe`, `order.ts`). Une bande qui en portait déjà un (un calque déjà fusionné
+ * qu'on refusionne, qu'on duplique) voit le sien RECALÉ sur les ordres neufs : le
+ * premier trait copié dont l'ancien `order` l'atteint. Un calque neuf
+ * (duplication, copie) n'a rien en dessous : seul ce recalage s'y applique.
+ *
+ * `src` trié par `order` croissant, `copies[i]` née de `src[i]` — les copies
+ * reçoivent des ordres neufs croissants, donc le recalage est une dichotomie sur
+ * `src`. Hors chemin chaud : une fois par commande de calque.
+ */
+function planchersDesCopies(src: readonly StrokeRec[], copies: readonly StrokeRec[], encreDessous: boolean): void {
+  let pose = false
+  for (let i = 0; i < copies.length; i++) {
+    const c = copies[i]!
+    if (c.forme !== undefined || !c.erase) continue
+    const p = plancherDe(src[i]!)
+    if (p === 0) {
+      if (encreDessous) {
+        poserPlancher(c, copies[0]!.order)
+        pose = true
+      }
+      continue
+    }
+    let lo = 0
+    let hi = src.length
+    while (lo < hi) {
+      const mi = (lo + hi) >> 1
+      if (src[mi]!.order < p) lo = mi + 1
+      else hi = mi
+    }
+    // Personne au-dessus de l'ancien plancher : la bande ne mordait rien de ce
+    // qu'on copie — elle ne mordra rien (au-dessus de toutes les copies).
+    poserPlancher(c, lo < copies.length ? copies[lo]!.order : nextOrder)
+    pose = true
+  }
+  // Une bande à plancher exige la base v2 (`exigeV2`) : la montée part DÈS la
+  // commande, comme pour un trait à canal posé — pas au flush débouncé.
+  if (pose) persist.preparerGenres()
 }
 
 /**
@@ -23490,6 +23730,10 @@ const persist = new Persistence((id): SavedStroke | null => {
     // existe : l'enregistrement de tout autre trait garde exactement ses clefs
     // d'avant (et un trait, canal ou non, ne fait pas monter la base en v2).
     ...(s.opa !== undefined ? { opa: s.opa } : {}),
+    // Le PLANCHER d'une bande (A40), même règle : la clef n'existe que posée — et
+    // posée, elle fait monter la base en v2 (`exigeV2`) : un build qui la perdrait
+    // rendrait au dessous l'encre que la fusion lui avait laissée.
+    ...(s.plancher !== undefined ? { plancher: s.plancher } : {}),
   }
 },
 /**
@@ -23869,10 +24113,10 @@ function appliquerBase(
     // Un APLAT (T2) renaît par son jumeau, peinture RECONSTRUITE (son genre est
     // prouvé connu juste au-dessus, jamais recopié tel quel). Un trait, avec son
     // canal d'opacité (D2) relu tel quel — `addStroke` le vérifie, rien ne le
-    // recalcule.
+    // recalcule. Le plancher d'une bande (A40) de même (`poserPlancher` le vérifie).
     const rec: StrokeRec = r.forme === 'aplat'
       ? addAplat(r.anneaux, r.debuts, { genre: 'unie' }, r.ox, r.oy, r.drawZoom, r.color, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
-      : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa)
+      : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa, r.plancher)
     // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
     // enregistrement écrit par une version future, tronqué ou trafiqué ne
     // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
@@ -24224,13 +24468,17 @@ const layerOps: LayerPanelHooks = {
     const masqueSrc = stack.masqueDe(id)
     if (masqueSrc.length > 0) stack.setMasque(rec.id, masqueSrc, srcRec.fxMasqueInverse === true)
     const newIds: number[] = []
+    const copies: StrokeRec[] = []
     for (const s of src) {
       // les points (Float32Array) sont immuables : partagés, pas copiés — par le
       // COPIEUR PAR GENRE (T2) : l'aplat d'un calque dupliqué reste un aplat.
       const c = copierObjet(s, rec.id)
       newIds.push(c.id)
+      copies.push(c)
       persist.markDirty(c.id)
     }
+    // Calque NEUF, rien en dessous : seuls les planchers déjà portés se recalent (A40).
+    planchersDesCopies(src, copies, false)
     tiles.clear()
     camera.dirty = true
     stack.touch(rec.id)
@@ -24358,9 +24606,9 @@ const layerOps: LayerPanelHooks = {
      * gouverne le fusionné comme il gouvernait les deux (le fusionné reste dans
      * le groupe du dessous).
      * « Sans encre » se lit au DOCUMENT (compteur O(1), leçon n°48) — un calque
-     * qui ne porte que des bandes de gomme est sans encre. Hors de ce contrat,
-     * et connu : les bandes de gomme du DESSUS recopiées dans le dessous y
-     * mordent son encre (constat A40, leçon n°53 — chantier à part).
+     * qui ne porte que des bandes de gomme est sans encre. Les bandes de gomme
+     * du DESSUS recopiées dans un dessous encré y reçoivent un PLANCHER : elles
+     * ne mordent que l'encre venue avec elles (constat A40, `planchersDesCopies`).
      *
      * EXCEPTION NOMMÉE, `dessinerDansLaCible` — passée par `brouillon.valider`
      * de l'API et par PERSONNE d'autre (ni le panneau ni le QuickMenu ne la
@@ -24458,6 +24706,7 @@ const layerOps: LayerPanelHooks = {
     // le calque du dessous (l'ordre id = l'empilement), puis l'original part
     const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
     const newIds: number[] = []
+    const copies: StrokeRec[] = []
     let encreVerrouillee = false
     for (const s of src) {
       const lock = s.alphaLocked || bakeClip
@@ -24466,8 +24715,15 @@ const layerOps: LayerPanelHooks = {
       // d'ids du dessous, avec l'écrêtage cuit comme un trait.
       const c = copierObjet(s, below.id, lock)
       newIds.push(c.id)
+      copies.push(c)
       persist.markDirty(c.id)
     }
+    // LES BANDES DU DESSUS NE MORDENT QUE LEUR ENCRE (A40) : en tête du dessous,
+    // sans plancher, elles perçaient son encre jusqu'au papier. Un dessous sans
+    // encre n'a rien à protéger (au document, leçon n°48 : ses bandes seules ne
+    // sont pas de l'encre). Le brouillon versé dans sa cible (`dessinerDansLaCible`)
+    // suit la même règle : ses gommes n'ont jamais touché la cible à l'aperçu.
+    planchersDesCopies(src, copies, encreBas)
     // le blend DST_ALPHA du verrou exige un render target par calque — mais
     // le verrou est INERTE sur une gomme : un calque écrêté qui ne contient
     // que des gommes ne doit pas forcer le composite pour rien
@@ -26683,6 +26939,7 @@ function documentPourEncre(): EncreSource {
           locked: s.thicknessLocked,
           points: s.points,
           opa: s.opa, // le canal d'opacité d'un trait doux (D2), écrit à la suite des points
+          plancher: s.plancher, // le plancher d'une bande (A40) — absent, la clef n'est pas écrite
         }),
   }
 }
@@ -26874,6 +27131,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
       : addStroke(
           t.points.slice(), t.ox, t.oy, t.drawZoom, t.brush, t.color, t.locked,
           t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order, t.opa?.slice(),
+          t.plancher, // le plancher d'une bande (A40), relu tel quel
         )
     if (t.groupId !== undefined) {
       rec.groupId = t.groupId

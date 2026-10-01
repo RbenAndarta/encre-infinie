@@ -6,7 +6,7 @@ import type { AplatRec, StrokeRec } from './types'
 import { trianglesAplat } from './aplat-rendu'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
-import { sortIdsByLayerThenOrder } from './order'
+import { rangEre, sortIdsByLayerThenOrder } from './order'
 
 /**
  * Champ lointain en tuiles raster (le « secret » des millions de traits) :
@@ -503,6 +503,15 @@ export class TileField {
    */
   private cibleGomme: RenderTarget | null = null
 
+  /** Échafaudages du tri par ère de `gommesEnTete` (A40) — réutilisés, jamais
+   * une allocation par cuisson ; ils ne grandissent que vers la plus grosse
+   * plage vue. `gommesEnTete` est synchrone : aucun partage entre deux appels. */
+  private eresTampons: Uint32Array[] = [new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0)]
+  private scratchEres(k: number, n: number): Uint32Array {
+    if (this.eresTampons[k]!.length < n) this.eresTampons[k] = new Uint32Array(Math.max(n, this.eresTampons[k]!.length * 2))
+    return this.eresTampons[k]!
+  }
+
   constructor(
     private renderer: Renderer,
     private index: SpatialIndex<StrokeRec>,
@@ -519,13 +528,16 @@ export class TileField {
      * base d'un calque ÉCRÊTÉ (Solo compris : −1 sinon), l'écrêtage se cuit ;
      * `chaines` : l'époque des chaînes d'écrêtage (`LayerStack.chainesEpoque`).
      * `aplats` (T3) : le nombre d'APLATS vivants du document — zéro, la
-     * collecte d'une tuile ne lit aucun trait (cf. `processBake`). */
+     * collecte d'une tuile ne lit aucun trait (cf. `processBake`).
+     * `planchers` (A40) : les planchers de gomme du calque, qui le découpent en
+     * ères (`LayerStack.planchersDe`, vide hors calque fusionné sur de l'encre). */
     private layerInfo: {
       order(layerId: number): number
       alpha(layerId: number): number
       clipBase(layerId: number): number
       chaines(): number
       aplats(): number
+      planchers(layerId: number): readonly number[]
     },
   ) {
     this.layer.sortableChildren = true
@@ -1231,15 +1243,60 @@ export class TileField {
       // passe, et partout ailleurs il lit l'encre de son calque au stencil. Trois
       // régimes au plus par plage, donc trois lots au plus, quel que soit
       // l'entrelacement des traits verrouillés et des autres.
+      //
+      const pl = info.planchers(calques[p]!)
       let r = rang0
-      for (let pass = 0; pass < 3; pass++) {
-        r = rang0
+      if (pl.length === 0) {
+        for (let pass = 0; pass < 3; pass++) {
+          r = rang0
+          for (let i = a; i < b; i++) {
+            const s = strokes[ids[i]!]!
+            if (i > a && s.order !== strokes[ids[i - 1]!]!.order) r++
+            if ((s.erase ? 0 : s.alphaLocked ? 2 : 1) !== pass) continue
+            out.push(ids[i]!)
+            prof[k] = 65534 - r
+            if (etat !== null) {
+              etat[k] = (pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre) | (raz << ETAT_RAZ)
+              raz = 0
+            }
+            k++
+          }
+        }
+      } else {
+        // LES ÈRES D'UN CALQUE À PLANCHERS (A40, cf. `ereDe`) : les trois
+        // passages se rejouent ÈRE PAR ÈRE, dans l'ordre des planchers — une
+        // bande à plancher arrive après toute l'encre des ères d'avant, qu'elle ne
+        // peut plus mordre, exactement comme les calques du dessous. Chaque trait
+        // garde la profondeur de son rang dans la plage.
+        //
+        // UN SEUL BALAYAGE (garde A40) : l'ère et le rang de chaque trait sont
+        // calculés une fois, puis un tri par SEAUX stable sur la clé (ère,
+        // passage) rend la suite exacte qu'aurait rendue « pour chaque ère, pour
+        // chaque passage, pour chaque trait » — mais en O(n log E + n + 3E), et
+        // non O(3·E·n·log E) : 31,6 ms à 20 ères sur 60 000 traits mesurés par la
+        // garde avec la triple boucle, dans le ticker, E ne redescendant jamais.
+        const m = b - a
+        const nCles = (pl.length + 1) * 3
+        const cles = this.scratchEres(0, m)
+        const rangs = this.scratchEres(1, m)
+        const suite = this.scratchEres(2, m)
+        const debuts = this.scratchEres(3, nCles + 1)
+        debuts.fill(0, 0, nCles + 1)
         for (let i = a; i < b; i++) {
           const s = strokes[ids[i]!]!
           if (i > a && s.order !== strokes[ids[i - 1]!]!.order) r++
-          if ((s.erase ? 0 : s.alphaLocked ? 2 : 1) !== pass) continue
-          out.push(ids[i]!)
-          prof[k] = 65534 - r
+          const c = rangEre(pl, s) * 3 + (s.erase ? 0 : s.alphaLocked ? 2 : 1)
+          cles[i - a] = c
+          rangs[i - a] = r
+          debuts[c + 1]!++
+        }
+        for (let c = 0; c < nCles; c++) debuts[c + 1]! += debuts[c]!
+        for (let j = 0; j < m; j++) suite[debuts[cles[j]!]!++] = j
+        for (let q = 0; q < m; q++) {
+          const j = suite[q]!
+          const pass = cles[j]! % 3
+          out.push(ids[a + j]!)
+          prof[k] = 65534 - rangs[j]!
           if (etat !== null) {
             etat[k] = (pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre) | (raz << ETAT_RAZ)
             raz = 0

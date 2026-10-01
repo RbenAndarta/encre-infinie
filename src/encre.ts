@@ -102,7 +102,12 @@ export const ENCRE_MAGIE = 'ENCREDOC'
  * doctrine R9, « refuser plutôt que perdre en silence » : un lecteur v1 l'ouvrait
  * `ok` et sans avertissement, à opacité pleine, et son ré-export PERDAIT le canal
  * (mesuré par la garde D2). RÉSIDU NOMMÉ : le seul lecteur qui accepte la v2 sans
- * connaître le canal est `d046684` (ColorDrop T2 seul, jamais publié). */
+ * connaître le canal est `d046684` (ColorDrop T2 seul, jamais publié).
+ *
+ * Une bande à PLANCHER (constat A40, `plancher`) la demande aussi, pour la même
+ * raison : relue sans lui, elle mordrait l'encre que la fusion avait épargnée. Les
+ * lecteurs v2 d'avant A40 (`d046684` → cette tranche) l'ouvrent sans le connaître
+ * (clef inconnue, ignorée) : résidu nommé, comme celui du canal. */
 export const ENCRE_VERSION = 2
 /** La version d'un fichier sans aucun objet non-trait — celle d'avant T2. */
 const ENCRE_VERSION_TRAITS = 1
@@ -155,6 +160,14 @@ export interface EncreTraitMeta {
    * couvre ces octets comme les autres.
    */
   opaOff?: number
+  /**
+   * LE PLANCHER d'une bande de gomme (constat A40, `TraitRec.plancher`) : l'`order`
+   * sous lequel elle ne mord plus. Absent sur toute autre bande et tout trait — un
+   * document sans fusion de gommes sur de l'encre a un manifeste identique à
+   * l'octet. PRÉSENT, il fait écrire le fichier en v2, comme `opaOff` : un lecteur
+   * d'avant l'ouvrirait sans lui, et la bande y mordrait l'encre qu'elle épargnait.
+   */
+  plancher?: number
 }
 
 /**
@@ -423,8 +436,12 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     // Les ids sont RÉÉCRITS en 0..N−1 dans l'ordre d'écriture : le fichier sort
     // donc déjà compacté, et la relecture n'a aucune renumérotation à faire
     // (leçon n°36 fermée par construction plutôt que par une passe de plus).
-    if (s.forme === undefined) metas.push({ ...stripPoints(s), id: i, off: taille, n: flottants.length })
-    else {
+    if (s.forme === undefined) {
+      metas.push({ ...stripPoints(s), id: i, off: taille, n: flottants.length })
+      // Une bande à PLANCHER (A40) demande la v2, comme un canal d'opacité : un
+      // lecteur v1 la relirait sans lui, en silence.
+      if (s.plancher !== undefined) version = ENCRE_VERSION
+    } else {
       version = ENCRE_VERSION
       metas.push({ ...stripAnneaux(s), id: i, off: taille, n: flottants.length })
     }
@@ -563,6 +580,8 @@ function stripPoints(
   // les jours) sort à l'octet près comme avant.
   if (nd !== undefined && nd > 0) m.nd = nd
   if (objLock === true) m.objLock = true
+  // Le PLANCHER d'une bande (A40), au même régime : absent tant qu'il n'est pas posé.
+  if (s.plancher !== undefined) m.plancher = s.plancher
   return m
 }
 
@@ -769,6 +788,14 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
         opa = new Float32Array(buf.buffer, buf.byteOffset + base + oo, n / 3)
       }
     }
+    // LE PLANCHER d'une bande (A40) : un nombre fini ≥ 0, sur une bande — sinon
+    // écarté et NOMMÉ, la bande mord alors tout son calque (comme tracée là).
+    let plancher: number | undefined
+    if (r.plancher !== undefined) {
+      const p = r.plancher
+      if (typeof p === 'number' && Number.isFinite(p) && p >= 0 && booleen(r.erase)) plancher = p
+      else noter(`trait #${i} : plancher illisible (${String(p)}) — ignoré, la bande mord tout son calque`)
+    }
     strokes.push({
       id: strokes.length,
       order: nombre(r.order, strokes.length),
@@ -809,6 +836,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       // VUE sur le tampon, pas une copie : c'est l'alignement à 4 qui le permet.
       points: new Float32Array(buf.buffer, buf.byteOffset + base + off, n),
       ...(opa !== undefined ? { opaOff: entier(r.opaOff, 0), opa } : {}),
+      ...(plancher !== undefined ? { plancher } : {}),
     })
   }
 

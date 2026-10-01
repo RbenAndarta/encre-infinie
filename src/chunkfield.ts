@@ -37,7 +37,7 @@ export interface VueCamera {
   worldToScreenY(wx: number, wy: number): number
 }
 import type { StrokeGeometry } from './tessellate'
-import { ORDER_UNIT, sortIdsByOrder } from './order'
+import { ORDER_UNIT, ereDe, plancherSous, sortIdsByOrder } from './order'
 
 /**
  * Gestion des chunks (tranches A+B+D, docs/moteur-millions.md §2) : traits
@@ -88,6 +88,40 @@ const ERASE_Z = -(1 << 30)
  * chaînes de recouvrement d'ids sont toujours incluses en entier (l'ordre
  * ne se répare qu'ensemble). */
 const STREAM_SEGMENT = 4096
+
+/**
+ * LES ÈRES D'UN CALQUE À PLANCHERS (constat A40, cf. `ereDe` dans `order.ts`).
+ *
+ * Une bande de gomme à plancher `p` ne mord que l'encre d'`order` ≥ p : tout ce
+ * qui est sous `p` doit être DESSINÉ AVANT elle — la profondeur seule ne sait pas
+ * le dire. Le champ range donc chaque entrée dans l'ère de ses traits : la clef
+ * d'une entrée d'ère `p` > 0 est préfixée de `p|` (une cellule, une bande, un
+ * flux par ère : aucun chunk n'enjambe un plancher, et la recuisson, qui travaille
+ * clef par clef, ne mélange jamais deux ères), et son mesh vit dans le conteneur
+ * de son ère, que la SCÈNE place après tout ce qui dessine les ères d'avant
+ * (`placer`, `layers.ts`) — meshes individuels compris, qui ne sont pas d'ici.
+ *
+ * L'ère 0 est celle d'avant la tranche, mot pour mot : clef sans préfixe,
+ * `this.layer`. Un calque sans plancher n'en a pas d'autre, et son champ est
+ * exactement celui d'avant (même scène, mêmes clefs, mêmes zIndex).
+ *
+ * Le retrait se fait PAR ID (`byStroke`), jamais par clef recalculée : l'`order`
+ * est mutable (Arranger), et une ère redérivée au retrait viserait la mauvaise
+ * entrée (leçon n°180, la valeur mutable).
+ */
+const SANS_PLANCHER: readonly number[] = []
+
+/** L'ère portée par une clef d'entrée (0 sans préfixe). Hors chemin chaud : à
+ * l'ouverture d'une recuisson. */
+function ereDeCle(key: string): number {
+  const i = key.indexOf('|')
+  return i < 0 ? 0 : Number(key.slice(0, i))
+}
+/** La clef sans son préfixe d'ère — `T`, `E:…` ou une cellule opaque. */
+function baseDeCle(key: string): string {
+  const i = key.indexOf('|')
+  return i < 0 ? key : key.slice(i + 1)
+}
 
 /**
  * ═══ LES COUPURES DU FLUX — les traits DOUX (moteur de brosses, D1) ═══
@@ -188,6 +222,8 @@ function coupeEntre(a: number, b: number): boolean {
 interface ChunkEntry {
   chunk: Chunk
   cellKey: string
+  /** L'ère de ses traits (A40) — 0 hors calque à planchers. */
+  ere: number
   level: number
   wx: number
   wy: number
@@ -237,6 +273,11 @@ interface FreshChunk {
 
 interface RebakeJob {
   cellKey: string
+  /** Lus sur la clef À L'OUVERTURE, une fois (A40) : l'ère de la cellule, et ce
+   * qu'elle est sans son préfixe — le flux, une bande de gomme, ou l'opaque. */
+  ere: number
+  flux: boolean
+  gomme: boolean
   /** Chunks du SEGMENT au démarrage du job (seuls eux seront remplacés —
    * une entrée créée PENDANT le job survit à la bascule). */
   snapshot: ChunkEntry[]
@@ -274,12 +315,65 @@ export class ChunkField {
   private camAngle = 0
   private camCos = 1
   private camSin = 0
+  /** Les conteneurs des ères > 0 (A40), nés à la demande — vide hors calque à
+   * planchers. Leur visibilité SUIT celle de `layer` (`afficher`). */
+  private eres = new Map<number, Container>()
 
   constructor(
     private strokes: StrokeRec[],
     private tessellate: (s: StrokeRec, detail: number) => StrokeGeometry,
+    /** Les planchers du calque (A40) : le tableau du `LayerStack`, PARTAGÉ et tenu
+     * à jour par lui (trié, sans doublon) — ce champ ne fait que le lire. */
+    private planchers: readonly number[] = SANS_PLANCHER,
+    /** Range le conteneur d'une ère > 0 à sa place dans la scène du calque. */
+    private placer: ((ere: number, c: Container) => void) | null = null,
   ) {
     this.layer.sortableChildren = true
+  }
+
+  /** Le conteneur de l'ère `ere` : `layer` pour l'ère 0, sinon le sien, créé et
+   * placé par la scène au premier besoin. */
+  private conteneur(ere: number): Container {
+    if (ere === 0) return this.layer
+    let c = this.eres.get(ere)
+    if (c === undefined) {
+      c = new Container()
+      c.sortableChildren = true
+      // Né pendant le champ lointain (`setFarHidden`) : caché comme le reste.
+      c.visible = this.layer.visible
+      this.eres.set(ere, c)
+      if (this.placer !== null) this.placer(ere, c)
+      else this.layer.addChild(c) // inatteignable : sans placeur, pas de planchers
+    }
+    return c
+  }
+
+  /**
+   * VISIBILITÉ DES CHUNKS, toutes ères (A40). Le SEUL écrivain qui doit les tenir
+   * ensemble : le champ lointain (`setFarHidden`) et le rejeu cachent le champ —
+   * un conteneur d'ère oublié laisserait son encre à l'écran par-dessus les tuiles.
+   */
+  afficher(v: boolean): void {
+    this.layer.visible = v
+    this.afficherEres(v)
+  }
+
+  /** Les seules ères > 0 — pour le rejeu, qui retire `layer` de la scène sans
+   * toucher à sa visibilité, alors que les ères restent dans la scène. */
+  afficherEres(v: boolean): void {
+    // Appelée à CHAQUE frame par le champ lointain (`setFarHidden`) : sans ère,
+    // pas même un itérateur.
+    if (this.eres.size === 0) return
+    for (const c of this.eres.values()) c.visible = v
+  }
+
+  /** Y a-t-il quelque chose à dessiner, toutes ères confondues ? (par frame,
+   * `sceneDrawable` : sans ère, la seule lecture d'avant). */
+  aDuContenu(): boolean {
+    if (this.layer.children.length > 0) return true
+    if (this.eres.size === 0) return false
+    for (const c of this.eres.values()) if (c.children.length > 0) return true
+    return false
   }
 
   private static levelFor(drawZoom: number): number {
@@ -317,7 +411,7 @@ export class ChunkField {
     }
   }
 
-  private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number, locked = false): ChunkEntry {
+  private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number, locked = false, ere = 0): ChunkEntry {
     const scale = 2 ** level
     // GRAIN (8.9), site 1 sur 2 de l'ancre monde d'un chunk (l'autre est
     // `openFresh`) : le chunk PORTE son affine locale → monde, celle que
@@ -329,6 +423,7 @@ export class ChunkField {
     const entry: ChunkEntry = {
       chunk: new Chunk(vcap, icap, wx, wy, scale),
       cellKey,
+      ere,
       locked,
       level,
       wx,
@@ -363,7 +458,7 @@ export class ChunkField {
       entry.chunk.mesh.visible = false
     }
     if (locked) ChunkField.applyLockedState(entry.chunk)
-    this.layer.addChild(entry.chunk.mesh)
+    this.conteneur(ere).addChild(entry.chunk.mesh)
     return entry
   }
 
@@ -394,11 +489,15 @@ export class ChunkField {
     // opaque → cellule spatiale ; gomme → bande AVANT (ERASE_Z).
     const locked = s.alphaLocked && !s.erase
     const translucent = (s.alpha < 1 || locked) && !s.erase
-    const key = s.erase
+    const base = s.erase
       ? `E:${level}:${cellX}:${cellY}`
       : translucent
         ? STREAM
         : `${level}:${cellX}:${cellY}`
+    // L'ÈRE (A40) : 0 — et la clef d'avant, à l'identique — hors calque à
+    // planchers ; sinon la clef porte son ère et l'entrée vit dans son conteneur.
+    const ere = ereDe(this.planchers, s)
+    const key = ere === 0 ? base : `${ere}|${base}`
 
     let list = this.entries.get(key)
     if (!list) {
@@ -446,7 +545,7 @@ export class ChunkField {
       const baseI = translucent ? 1 << 12 : 1 << 14
       const need = Math.max(baseV, 1 << Math.ceil(Math.log2(geo.vertexCount + 1)))
       const needIdx = Math.max(baseI, 1 << Math.ceil(Math.log2(geo.indexCount + 1)))
-      entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail, locked)
+      entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail, locked, ere)
       list.push(entry)
     }
     // NE PAS « abaisser tessDetail » ici quand `detail` est plus grossier :
@@ -520,7 +619,9 @@ export class ChunkField {
    */
   attacherOpaque(mesh: Container, order: number): void {
     mesh.zIndex = order
-    this.layer.addChild(mesh)
+    // Dans l'ère de son `order` (A40) : un aplat est de l'encre — même règle
+    // qu'`attacherDoux`. Sans plancher, le conteneur de l'ère 0 est `layer`.
+    this.conteneur(this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)).addChild(mesh)
   }
 
   /**
@@ -540,7 +641,8 @@ export class ChunkField {
     // entiers : un translucide plus récent d'`order` dans ]d, d + 0,5] passait
     // SOUS le trait doux.)
     mesh.zIndex = STREAM_Z + order + 0.5 / ORDER_UNIT
-    this.layer.addChild(mesh)
+    // Dans l'ère de son `order` (A40) : un trait doux est de l'encre.
+    this.conteneur(this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)).addChild(mesh)
   }
 
   /**
@@ -551,7 +653,10 @@ export class ChunkField {
    * converge (les chunks refaits ne l'enjambent plus). Hors chemin chaud.
    */
   coupeRecue(order: number): void {
-    const list = this.entries.get(STREAM)
+    // Le flux de l'ère de cet `order` (A40) — ceux des autres ères ne couvrent
+    // pas de plage qui le contienne.
+    const ere = this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)
+    const list = this.entries.get(ere === 0 ? STREAM : `${ere}|${STREAM}`)
     if (list === undefined) return
     for (const e of list) if (e.firstOrder < order && order < e.lastOrder) e.disordered = true
   }
@@ -755,7 +860,8 @@ export class ChunkField {
         const e = list[i]!
         if (e.slots.size === 0) {
           e.dead = true
-          this.layer.removeChild(e.chunk.mesh)
+          // Son PARENT, et pas `layer` : une entrée d'ère vit ailleurs (A40).
+          e.chunk.mesh.removeFromParent()
           e.chunk.destroy()
           list.splice(i, 1)
         }
@@ -803,13 +909,15 @@ export class ChunkField {
     }
     if (!bestKey) return false
     const list = this.entries.get(bestKey)!
+    // La clef SANS son ère (A40) dit ce qu'est la cellule ; l'ère dit où elle vit.
+    const base = baseDeCle(bestKey)
     // SEGMENTATION du flux (revue hot-path) : la cellule « T » agrège tout
     // le document — le job ne prend qu'un segment borné d'entrées, choisi
     // en ordre de dessin, en incluant TOUJOURS les chaînes de recouvrement
     // d'ids en entier (l'ordre ne se répare qu'ensemble). Les cellules
     // spatiales (bornées par nature) partent entières.
     let snapshot: ChunkEntry[]
-    if (bestKey === STREAM && list.length > 1) {
+    if (base === STREAM && list.length > 1) {
       const byZ = [...list].sort((a, b) => a.chunk.mesh.zIndex - b.chunk.mesh.zIndex)
       const needy: boolean[] = new Array(byZ.length)
       let prevMax = -1
@@ -873,6 +981,9 @@ export class ChunkField {
     }
     this.job = {
       cellKey: bestKey,
+      ere: ereDeCle(bestKey),
+      flux: base === STREAM,
+      gomme: base.startsWith('E:'),
       snapshot,
       snapshotSet: new Set(snapshot),
       freshDone: [],
@@ -893,7 +1004,7 @@ export class ChunkField {
     let level: number
     let ox: number
     let oy: number
-    if (job.cellKey === STREAM) {
+    if (job.flux) {
       level = ChunkField.levelFor(s.drawZoom)
       const sc = 2 ** level
       ox = Math.floor((s.originX * sc) / CELL) * CELL
@@ -917,7 +1028,7 @@ export class ChunkField {
       scale,
       ox,
       oy,
-      locked: job.cellKey === STREAM && s.alphaLocked && !s.erase,
+      locked: job.flux && s.alphaLocked && !s.erase,
       bx0: Infinity,
       by0: Infinity,
       bx1: -Infinity,
@@ -931,7 +1042,7 @@ export class ChunkField {
    * contiguës par construction (leçons n°40-41). */
   private stepRebake(deadline: number): void {
     const job = this.job!
-    const stream = job.cellKey === STREAM
+    const stream = job.flux
     while (job.cursor < job.ids.length) {
       // deadline en TÊTE d'itération : les chemins deleted/vide/débordement
       // doivent aussi la respecter (revue hot-path)
@@ -1005,6 +1116,7 @@ export class ChunkField {
       const entry: ChunkEntry = {
         chunk: f.chunk,
         cellKey: job.cellKey,
+        ere: job.ere,
         locked: f.locked,
         level: f.level,
         wx: f.ox / f.scale,
@@ -1046,9 +1158,9 @@ export class ChunkField {
         f.chunk.mesh.visible = false
       }
       f.chunk.mesh.zIndex =
-        (job.cellKey.startsWith('E:') ? ERASE_Z : stream ? STREAM_Z : 0) + f.lastOrder
+        (job.gomme ? ERASE_Z : stream ? STREAM_Z : 0) + f.lastOrder
       if (f.locked) ChunkField.applyLockedState(f.chunk)
-      this.layer.addChild(f.chunk.mesh)
+      this.conteneur(job.ere).addChild(f.chunk.mesh)
       for (const [id, slot] of f.slots) this.byStroke.set(id, { entry, slot })
       newEntries.push(entry)
     }
@@ -1057,7 +1169,7 @@ export class ChunkField {
     for (let i = list.length - 1; i >= 0; i--) {
       if (job.snapshotSet.has(list[i]!)) {
         list[i]!.dead = true
-        this.layer.removeChild(list[i]!.chunk.mesh)
+        list[i]!.chunk.mesh.removeFromParent()
         list[i]!.chunk.destroy()
         list.splice(i, 1)
       }
@@ -1084,7 +1196,8 @@ export class ChunkField {
     let x1 = -Infinity
     let y1 = -Infinity
     for (const [key, list] of this.entries) {
-      if (key.startsWith('E:')) continue
+      // Une bande, de toute ère (A40 : `p|E:…`).
+      if (key.startsWith('E:') || key.includes('|E:')) continue
       for (const e of list) {
         if (e.bx1 < e.bx0 || e.slots.size === 0) continue
         if (e.bx0 < x0) x0 = e.bx0
@@ -1131,12 +1244,16 @@ export class ChunkField {
     for (const list of this.entries.values()) {
       for (const e of list) {
         e.dead = true
-        this.layer.removeChild(e.chunk.mesh)
+        e.chunk.mesh.removeFromParent()
         e.chunk.destroy()
       }
     }
     this.entries.clear()
     this.byStroke.clear()
     this.topCache.clear()
+    // Les conteneurs d'ère vivent dans la scène, pas dans `layer` (A40) : un
+    // champ détruit (calque supprimé, champ de rejeu rendu) les en retire.
+    for (const c of this.eres.values()) c.removeFromParent()
+    this.eres.clear()
   }
 }
