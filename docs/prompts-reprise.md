@@ -1,5 +1,34 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⏸️ 2026-10-01 (~15:00) — PAUSE DEMANDÉE PAR REDA, MANDAT AUTONOME EN COURS (V1) ; REPRISE = A72 D'ABORD
+>
+> **Prompt de reprise** : « Reprends le mandat autonome V1 (`docs/atelier/mandat-autonome.md`, goal « V1 TERMINÉE »).
+> Lis d'abord le bandeau ci-dessous, `docs/atelier/journal-seance-2.md` point 5, `docs/atelier/feuille-de-route-
+> finalisation.md`, `docs/atelier/constats.md` (A55 → A72), `docs/atelier/en-attente/` et `docs/atelier/dossier-reda.md`.
+> Puis : (1) A72 — demande à Reda le bug au zoom qu'il a vu sur l'aperçu (geste, zoom, outil, capture) et traite-le en
+> priorité ; (2) intègre ce qui est en attente (voir ci-dessous) ; (3) reprends la feuille de route avec 3-4 agents. »
+>
+> **Où en est la branche** : `vague10-theme` à jour sur GitHub (dernier commit du bandeau : voir `git log -1`) ; `main`
+> intact ; rien de mis en ligne. ~45 tranches livrées depuis le 30/09 (journal points 1-5), chacune garde RAS + banc
+> rouge → vert + poussée.
+>
+> **En attente (patchs NON committés, dans `docs/atelier/en-attente/` ou le scratchpad de la session)** :
+> - D3′a tuiles de calque — garde BLOQUANTE (boucle de cuisson au repos, plafond) : `en-attente/d3a-tuiles-calque.md` ;
+>   doit passer APRÈS le correctif « depthMask » de D1 (en chemin direct, un trait doux fait disparaître l'encre opaque
+>   plus ancienne — bug CONFIRMÉ, préexistant) ;
+> - (état final des trois agents de la fin de session consigné juste en dessous au moment de la pause).
+>
+> **Prochains chantiers** (feuille de route) : A72 ; depthMask D1 ; D3′a puis D3′b-d ; ColorDrop T4 (geste, en cours)
+> puis T5-T9 ; calque-image T3 (le rendu) + A70 ; outil Dégradé G0-G9 ; A67 (importeur .encre hostile) ; A69 ;
+> P5 (masque de calque, presse-papiers, texte plein…) ; P6 UI page par page ; peintures de l'atelier (critère 6).
+>
+> **Règles (inchangées)** : garde bloquante + banc rouge → vert + un commit par tranche + push ; 3-4 agents au plus
+> (Air 8 Go) ; TOUS les bancs en HEADLESS (aucune fenêtre Chrome au premier plan, Reda travaille à côté) ; harnais et
+> pilote refusent 5173 et 4180 (ENCRE_URL obligatoire) ; cacheDir Vite PRIVÉ par agent ; jamais de merge sur main ni
+> de mise en ligne sans Reda ; aperçu pour Reda = build du dernier commit servi à part sur 4190, fermé à sa demande ;
+> Reda teste en fin de V1 ; limite d'usage → il change de compte et dit « reprends ».
+
+
 > # 🎨 2026-09-29 (23:00) — ATELIER SÉANCE 1 CLOSE (fc3f44e → a4d4d4d + décisions) ; PROCHAIN PAS = ATELIER SÉANCE 2, ORDRE VALIDÉ PAR REDA
 >
 > **Prompt de reprise** : « Reprends l'atelier, séance 2, dans l'ordre validé par Reda
