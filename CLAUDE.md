@@ -165,7 +165,12 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-29) — ÉTAPE 1 « SÛRETÉ DU DISQUE » FAITE (4ec05a3 → 7e807ac, dont la gomme pixel en
+**CAP AU 01/10 (~15:00) — MANDAT AUTONOME V1 EN PAUSE (demandée par Reda).** ~45 tranches livrées depuis le 30/09
+(journal séance 2, points 1-5). Reprise = bandeau ⏸️ 01/10 de `docs/prompts-reprise.md` ; premier point A72 (bug au zoom
+vu par Reda, à lui faire décrire) ; patchs en attente dans `docs/atelier/en-attente/` ; questions de goût dans
+`docs/atelier/dossier-reda.md`. Tous les bancs en HEADLESS (Reda travaille à côté) ; 3-4 agents au plus.
+
+**CAP PRÉCÉDENT (2026-09-29) — ÉTAPE 1 « SÛRETÉ DU DISQUE » FAITE (4ec05a3 → 7e807ac, dont la gomme pixel en
 zoom profond et la règle « au relâché, jamais moins effacé que l'aperçu »). ATELIER SÉANCE 1 FAITE le 29/09 (bilan
 dans `docs/plan-v1-testeurs.md` § Atelier, journal `docs/atelier/journal-seance-1.md`, constats A20-A35) : 4 correctifs
 committés (build de prod, harnais, référence A22, perte de contexte WebGL A30 c50a22a). PROCHAIN PAS = ATELIER SÉANCE 2, ordre VALIDÉ par Reda (29/09 23:00, `docs/plan-v1-testeurs.md`) : (1) A28 tap
