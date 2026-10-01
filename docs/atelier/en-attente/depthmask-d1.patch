@@ -1,0 +1,321 @@
+diff --git a/bancs/banc-masque-profondeur.mjs b/bancs/banc-masque-profondeur.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d18ea00024d498976203d7fca9f1069ebe7b24ee
+--- /dev/null
++++ b/bancs/banc-masque-profondeur.mjs
+@@ -0,0 +1,240 @@
++/**
++ * BANC DU MASQUE DE PROFONDEUR AU CLEAR — toute passe de rendu commence sous
++ * `depthMask` vrai (défaut préexistant de D1, relevé par le banc de D3′a ;
++ * leçon n°173, troisième site).
++ *
++ * LE DÉFAUT. Pixi ne pose le masque de profondeur qu'au DRAW ; le clear de
++ * profondeur du bind n'écrit que sous un masque vrai. Un trait doux (D1) teste
++ * sans écrire : dernier draw de la frame en chemin DIRECT, il laissait le masque
++ * faux, le clear d'écran suivant ne vidait rien, et l'encre du champ échouait
++ * contre sa propre profondeur périmée — la ligne de Stylo DISPARAISSAIT. Le
++ * navigateur re-vide l'écran après chaque composition (masques forcés) : la
++ * frame ordinaire n'en voyait rien, d'où un défaut resté invisible au ressenti
++ * comme aux bancs qui lisent par `app.render()` dans une tâche neuve.
++ *
++ *  (S) SANS trait doux : la ligne seule, frames pilotées — le décor du banc.
++ *  (P) DIRECT, FRAMES PILOTÉES (`ticker.update` en boucle, comme tout banc et
++ *      toute capture pilotée) : une ligne de Stylo, puis un trait d'Aérographe
++ *      qui la croise (le plus récent : dernier draw de la frame) — la ligne
++ *      reste VISIBLE à chacune de 12 frames, à deux abscisses loin du trait
++ *      doux ; et CHAQUE clear de profondeur d'une cible qui en porte (écran
++ *      compris) se fait sous `DEPTH_WRITEMASK` vrai.
++ *  (D) DIRECT, FRAMES RÉELLES (rAF, compositeur) : la frame ordinaire garde la
++ *      ligne (déjà vrai avant) ; une SECONDE passe d'écran dans la frame, à la
++ *      place de la repeinture de la capture de l'API (après le rendu de Pixi),
++ *      la garde ; la frame qui suit un EXPORT lancé depuis une tâche (comme un
++ *      clic) la garde — c'est elle que le navigateur compose.
++ *  (C) COMPOSITE (un second calque, vide) : même scène, frames pilotées — la
++ *      ligne et les masques. Déjà juste avant (le blit de chaque calque repose
++ *      le masque) : non-régression du mode.
++ *  (T) TÉMOIN (`ENCRE_URL_TEMOIN`, l'arbre d'avant) : (P) et (D) y DOIVENT
++ *      tomber. Sans témoin : NON JOUÉ (code 3).
++ *
++ * CONTRE-PREUVES : la sonde « ligne présente » lue sur du papier nu doit
++ * tomber ; un clear d'écran FORCÉ sous masque faux (sabotage, l'état exact du
++ * défaut) doit faire tomber la ligne et les masques ; le témoin.
++ *
++ * Mesure : le canal le plus sombre d'une colonne de 13 px CSS autour de la
++ * ligne, relu au tampon (`readPixels`) juste après la passe — l'encre du Stylo
++ * y vaut ≈ 28, le papier ≈ 240 ; seuil 120.
++ *
++ *     ENCRE_URL=http://localhost:55xx/ [ENCRE_URL_TEMOIN=…] npm run banc:masque-profondeur
++ */
++
++import { geste, jouer, ouvrir, segment } from './harnais.mjs'
++import { choisirOutil } from './pilote.mjs'
++
++const BASE = process.env.ENCRE_URL
++if (!BASE) throw new Error('ENCRE_URL obligatoire (jamais 5173 ni 4180)')
++const TEMOIN = process.env.ENCRE_URL_TEMOIN ?? null
++const SEUIL = 120
++const FRAMES = 12
++
++/** Les outils de mesure, posés dans la page. */
++function instruments() {
++  const E = window.__encre
++  const gl = E.gl
++  const LIGNE_Y = 450
++  // Après la passe de rendu de Pixi (LOW), comme le drainage de l'API.
++  const UTILITE = -50
++  /** Le plus sombre d'une colonne de 13 px CSS centrée sur `y`, au tampon. */
++  const sombre = (x, y = LIGNE_Y) => {
++    const k = gl.drawingBufferWidth / innerWidth
++    const n = Math.round(13 * k)
++    const px = new Uint8Array(4 * n)
++    gl.readPixels(Math.round(x * k), gl.drawingBufferHeight - 1 - Math.round((y + 6) * k), 1, n, gl.RGBA, gl.UNSIGNED_BYTE, px)
++    let m = 255
++    for (let i = 0; i < px.length; i += 4) m = Math.min(m, px[i], px[i + 1], px[i + 2])
++    return m
++  }
++  /** La cible liée porte-t-elle une profondeur ? (l'écran : attribut du contexte) */
++  const aProfondeur = () => {
++    if (gl.getParameter(gl.FRAMEBUFFER_BINDING) === null) return gl.getContextAttributes().depth === true
++    try {
++      return gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) !== gl.NONE
++    } catch {
++      return false
++    }
++  }
++  const clears = []
++  const clearBrut = gl.clear.bind(gl)
++  let saboter = false
++  gl.clear = (bits) => {
++    if ((bits & gl.DEPTH_BUFFER_BIT) !== 0 && aProfondeur()) {
++      const ecran = gl.getParameter(gl.FRAMEBUFFER_BINDING) === null
++      // Sabotage (contre-preuve) : l'état exact du défaut — le clear d'écran
++      // sous masque faux — puis le masque rendu tel que le cache de Pixi le croit.
++      if (saboter && ecran) gl.depthMask(false)
++      clears.push({ ecran, masque: gl.getParameter(gl.DEPTH_WRITEMASK) === true })
++      clearBrut(bits)
++      if (saboter && ecran) gl.depthMask(true)
++      return
++    }
++    clearBrut(bits)
++  }
++  const tick = () => E.app.ticker.update(performance.now())
++  const rafs = (n) => new Promise((ok) => {
++    let i = 0
++    const t = () => (++i >= n ? ok() : requestAnimationFrame(t))
++    requestAnimationFrame(t)
++  })
++  window.__mp = {
++    sombre,
++    saboter: (v) => { saboter = v },
++    /** `n` frames pilotées : la ligne aux deux abscisses, et les clears de profondeur. */
++    pilotees(n) {
++      clears.length = 0
++      const lignes = []
++      for (let i = 0; i < n; i++) {
++        tick()
++        lignes.push(Math.max(sombre(300), sombre(1100)))
++      }
++      const c = clears.splice(0)
++      return { pire: Math.max(...lignes), lignes, clears: c.length, ecran: c.filter((x) => x.ecran).length, faux: c.filter((x) => !x.masque).length }
++    },
++    /** Frames RÉELLES : la frame ordinaire, puis une seconde passe d'écran dans la frame. */
++    async reelles(n) {
++      const ordinaire = []
++      const doublee = []
++      let doubler = false
++      const lire = () => {
++        ordinaire.push(Math.max(sombre(300), sombre(1100)))
++        if (doubler) {
++          E.app.render()
++          doublee.push(Math.max(sombre(300), sombre(1100)))
++        }
++      }
++      E.app.ticker.add(lire, undefined, UTILITE)
++      await rafs(n)
++      doubler = true
++      await rafs(n)
++      E.app.ticker.remove(lire)
++      return { ordinaire: Math.max(...ordinaire.slice(0, n)), doublee: Math.max(...doublee), nDoublee: doublee.length }
++    },
++    /** L'EXPORT lancé depuis une tâche (comme un clic), puis la frame suivante. */
++    async export() {
++      const apres = []
++      const lire = () => apres.push(Math.max(sombre(300), sombre(1100)))
++      await rafs(2)
++      await new Promise((ok) => setTimeout(() => {
++        E.exporter({ cadre: 'vue', taille: 1 })
++        ok()
++      }, 0))
++      E.app.ticker.add(lire, undefined, UTILITE)
++      await rafs(3)
++      E.app.ticker.remove(lire)
++      return { suivante: apres[0], pire: Math.max(...apres), n: apres.length }
++    },
++  }
++}
++
++async function scene(base, { doux = true, composite = false } = {}) {
++  const o = await ouvrir({ base, query: '?seed=0&labo=1', w: 1440, h: 900, dpr: 2 })
++  const { page, cdp } = o
++  await choisirOutil(page, 'stylo')
++  await page.evaluate(() => window.__encre.tools.setFacet('size', 4))
++  await geste(cdp, segment(100, 450, 1340, 450, 60, 0.6), { type: 'pen' })
++  if (doux) {
++    await choisirOutil(page, 'aerographe')
++    await page.evaluate(() => window.__encre.tools.setFacet('size', 120))
++    await geste(cdp, segment(720, 200, 728, 700, 40, 0.6), { type: 'pen' })
++  }
++  if (composite) {
++    await page.evaluate(() => { const E = window.__encre; const a = E.stack.activeId; E.stack.addLayer(); E.stack.setActive(a) })
++  }
++  await page.evaluate(instruments)
++  // la scène posée et montée (fondus de naissance en ms réelles)
++  await page.waitForTimeout(400)
++  await page.evaluate(() => window.__mp.pilotees(4))
++  const etat = await page.evaluate(() => ({
++    composite: window.__encre.stack.isComposite,
++    traits: window.__encre.strokes.filter((s) => !s.deleted).length,
++  }))
++  return { ...o, etat }
++}
++
++await jouer('MASQUE DE PROFONDEUR AU CLEAR — toute passe commence sous depthMask vrai', async (j) => {
++  // (S) le décor : la ligne seule
++  {
++    const { page, fermer, erreurs, etat } = await scene(BASE, { doux: false })
++    try {
++      const p = await page.evaluate((n) => window.__mp.pilotees(n), FRAMES)
++      j.cas('S · sans trait doux, direct : la ligne visible à chaque frame pilotée', `≤ ${SEUIL}, direct, 1 trait`, { pire: p.pire, ...etat }, p.pire <= SEUIL && !etat.composite && etat.traits === 1)
++      j.cas('S · aucune exception', '[]', erreurs, erreurs.length === 0)
++    } finally { await fermer() }
++  }
++  // (P) (D) direct, ligne + trait doux
++  {
++    const { page, fermer, erreurs, etat } = await scene(BASE)
++    try {
++      j.cas('P · prémisse : chemin DIRECT, 2 traits (Stylo puis Aérographe)', 'composite faux, 2', etat, !etat.composite && etat.traits === 2)
++      const p = await page.evaluate((n) => window.__mp.pilotees(n), FRAMES)
++      j.cas(`P · direct, ${FRAMES} frames pilotées : la ligne plus ancienne reste VISIBLE`, `≤ ${SEUIL} à chaque frame`, { pire: p.pire, lignes: p.lignes.join(' ') }, p.pire <= SEUIL)
++      j.cas('P · chaque clear de profondeur (écran compris) sous DEPTH_WRITEMASK vrai', '0 faux', { clears: p.clears, ecran: p.ecran, faux: p.faux }, p.faux === 0 && p.ecran >= FRAMES)
++      // relu JUSTE APRÈS une passe : dans une tâche neuve, le tampon déjà composé
++      // est vide (`preserveDrawingBuffer` faux) et lirait 0 partout
++      const papier = await page.evaluate(() => {
++        window.__encre.app.ticker.update(performance.now())
++        return Math.max(window.__mp.sombre(300, 600), window.__mp.sombre(1100, 600))
++      })
++      j.cas('P · la sonde « ligne présente » lue sur du papier nu', `≤ ${SEUIL}`, { papier }, papier <= SEUIL, { contrePreuve: true })
++      await page.evaluate(() => window.__mp.saboter(true))
++      const s = await page.evaluate((n) => window.__mp.pilotees(n), FRAMES)
++      await page.evaluate(() => window.__mp.saboter(false))
++      j.cas('P · sabotage : clear d\'écran forcé sous masque faux — la ligne', `≤ ${SEUIL} à chaque frame`, { pire: s.pire, lignes: s.lignes.join(' ') }, s.pire <= SEUIL, { contrePreuve: true })
++      j.cas('P · sabotage : clear d\'écran forcé sous masque faux — les masques', '0 faux', { faux: s.faux }, s.faux === 0, { contrePreuve: true })
++      const d = await page.evaluate(() => window.__mp.reelles(6))
++      j.cas('D · frames réelles, frame ordinaire : la ligne visible', `≤ ${SEUIL}`, { pire: d.ordinaire }, d.ordinaire <= SEUIL)
++      j.cas('D · frames réelles, seconde passe d\'écran dans la frame (repeinture de l\'API) : la ligne visible', `≤ ${SEUIL}`, { pire: d.doublee, passes: d.nDoublee }, d.doublee <= SEUIL && d.nDoublee > 0)
++      const e = await page.evaluate(() => window.__mp.export())
++      j.cas('D · la frame qui suit un export lancé d\'une tâche (comme un clic) : la ligne visible', `≤ ${SEUIL}`, e, e.pire <= SEUIL && e.n > 0)
++      j.cas('P/D · aucune exception', '[]', erreurs, erreurs.length === 0)
++    } finally { await fermer() }
++  }
++  // (C) composite
++  {
++    const { page, fermer, erreurs, etat } = await scene(BASE, { composite: true })
++    try {
++      j.cas('C · prémisse : COMPOSITE (second calque vide), 2 traits', 'composite vrai, 2', etat, etat.composite && etat.traits === 2)
++      const p = await page.evaluate((n) => window.__mp.pilotees(n), FRAMES)
++      j.cas(`C · composite, ${FRAMES} frames pilotées : la ligne visible`, `≤ ${SEUIL}`, { pire: p.pire }, p.pire <= SEUIL)
++      j.cas('C · chaque clear de profondeur (RT des calques compris) sous masque vrai', '0 faux', { clears: p.clears, ecran: p.ecran, faux: p.faux }, p.faux === 0 && p.clears > p.ecran)
++      j.cas('C · aucune exception', '[]', erreurs, erreurs.length === 0)
++    } finally { await fermer() }
++  }
++  // (T) le témoin : (P) et (D) DOIVENT y tomber
++  if (TEMOIN === null) {
++    j.nonJoue('T · témoin (l\'arbre d\'avant) : (P) et (D) DOIVENT y tomber', 'ENCRE_URL_TEMOIN absent — servir l\'arbre de base à part et le passer')
++  } else {
++    const { page, fermer, etat } = await scene(TEMOIN)
++    try {
++      const p = await page.evaluate((n) => window.__mp.pilotees(n), FRAMES)
++      j.cas('T · témoin, direct, frames pilotées : la ligne', `≤ ${SEUIL}`, { pire: p.pire, lignes: p.lignes.join(' '), ...etat }, p.pire <= SEUIL, { contrePreuve: true })
++      j.cas('T · témoin : les masques au clear', '0 faux', { faux: p.faux, ecran: p.ecran }, p.faux === 0, { contrePreuve: true })
++      const d = await page.evaluate(() => window.__mp.reelles(6))
++      j.cas('T · témoin, frames réelles, seconde passe dans la frame : la ligne', `≤ ${SEUIL}`, { pire: d.doublee, ordinaire: d.ordinaire }, d.doublee <= SEUIL, { contrePreuve: true })
++      const e = await page.evaluate(() => window.__mp.export())
++      j.cas('T · témoin, la frame qui suit un export : la ligne', `≤ ${SEUIL}`, e, e.pire <= SEUIL, { contrePreuve: true })
++    } finally { await fermer() }
++  }
++})
+diff --git a/docs/lecons-erreurs.md b/docs/lecons-erreurs.md
+index 6c3526e520ff025e9403259e772d122a4eb95511..77522749cccae6a845594f184134125ca31f6cc0 100644
+--- a/docs/lecons-erreurs.md
++++ b/docs/lecons-erreurs.md
+@@ -250,6 +250,7 @@
+ | 193 | **UNE PURGE NE SUPPRIME QUE CE QU'ELLE SAIT LIRE — à travers les builds** (calque-image T1, 01/10) | La purge des originaux d'images orphelins supprimait tout original qu'aucun enregistrement LISIBLE ne désignait aux yeux de CE build ; elle ne se gardait que des genres inconnus. Or un genre CONNU (un trait) pourra désigner un original dans un build futur (forme de brosse) : rouvert par un build plus ancien sur la même origine (la branche change sur 5173), l'original aurait été purgé sans un mot — et la règle gravée en T1 aurait vécu dans tous les builds suivants | Chaque original porte sa FAMILLE de désignateurs, écrite à l'écriture ; on ne purge que si TOUTES ses familles sont connues de ce build et qu'il n'est pas désigné ; une famille est FERMÉE (un nouveau chemin de désignation prend une famille neuve) ; une règle de purge se décide le jour où elle naît, parce qu'elle vivra dans des builds qu'on ne pourra plus corriger ; le headless de Chrome 154 rend par le vrai GPU mais reste aveugle aux IOSurfaces |
+ | 194 | **UN FICHIER PARTAGÉ EST UNE ENTRÉE HOSTILE : toute chaîne qu'il porte est bornée AVANT d'atteindre un message, un nom ou une boucle** (L2a / L2a-bis, 01/10) | L'import de brosses validait bien les réglages, mais recopiait l'id, le moteur, le format, la version et chaque clef inconnue tels quels dans les toasts et la console : un fichier de 30 Ko gelait la page 4 à 11 s (un toast de 31 M caractères), un million de clefs 23 s (un console.warn chacune) ; `famille` était rangée brute (30 Mo relus à chaque démarrage) ; normaliser un nom par `replace(/\s+/g)` AVANT de le couper coûtait 1,1 s | Une aide `citer` (≈ 40 caractères + « … ») sur toute valeur du fichier qui finit dans un message ; avertissements PLAFONNÉS (N premiers + « et K autres »), un seul `console.warn` ; les champs RANGÉS bornés à la lecture ; les normalisations travaillent à la volée et s'arrêtent à la borne ; chaque lecteur de fichier a sa section de banc « fichier hostile » (bombe, géant, million de clefs) mesurée en trou entre deux frames |
+ | 195 | **UNE CAPACITÉ DU CHAMP DOIT SUIVRE LE TRAIT QUAND IL QUITTE LE CHAMP** (A68, signalé par Reda, 01/10) | Le champ déduplique un translucide par sa PROFONDEUR (chaque fragment du même `order` après le premier est rejeté). Depuis la loupe (0fa5d4e, 19/08), un trait passé sous loupe est rendu par un mesh individuel qui teste sans écrire : ses ~10 primitives par pixel re-saturaient l'encre (1 − (1 − α)ⁿ) — le marqueur gris de Reda devenait noir au-delà de ×748, durablement. Aucun banc ne plongeait un translucide au-delà du seuil de loupe ; le grand trait franchit le seuil bien avant le petit | Tout chemin qui sort un trait du champ (loupe, glissement, aperçu, verrou d'épaisseur, legacy) reprend les invariants du champ (profondeur, ordre, déduplication, gomme) ou les nomme ; chaque type de trait a un banc de PLONGÉE (×1 → butée, retour) qui compare l'alpha effectif au centre ET aux auto-croisements à celui de ×1 |
++| 196 | **UN CLEAR DE PROFONDEUR SOUS MASQUE FAUX, TROISIÈME SITE — et le compositeur le cachait** (défaut de D1 relevé par le banc de D3′a, 01/10) | Le trait doux teste sans écrire ; dernier draw de la frame en chemin DIRECT, il laissait `depthMask` faux, et le clear d'écran suivant ne vidait rien : toute l'encre du champ échouait contre sa propre profondeur, trait doux excepté. Invisible en frame ordinaire — le navigateur re-vide l'écran après chaque composition, masques forcés — donc au ressenti et aux bancs qui relisent par `app.render()` dans une tâche neuve ; visible à toute seconde passe avant la composition (la frame qui suit un export, la capture de l'API) et à toute frame pilotée. La leçon n°173 avait posé la garde à deux sites (`ETAT_CAPTURE`, `ETAT_CLEAR_PROFONDEUR`), pas à la classe | Au troisième site, la classe se ferme : un état à `depthMask` vrai au `prerender` de CHAQUE `render` (`main.ts`), quel que soit l'écrivain du masque faux. Un défaut de tampon d'écran se mesure aussi en frames PILOTÉES et en double passe : une frame ordinaire est re-vidée par le navigateur et ne prouve rien (`banc:masque-profondeur`) |
+ 
+ ## 6. Précision numérique du monde (2026-09-01)
+ 
+diff --git a/package.json b/package.json
+index 742750fb7225833544cb9ca93a5bbdcab6e85397..5b3c8cfd361273e98669bedc266b64e43f4632c8 100644
+--- a/package.json
++++ b/package.json
+@@ -112,6 +112,7 @@
+     "banc:remplissage-noyau": "node bancs/banc-remplissage-noyau.mjs",
+     "banc:aplat-document": "node bancs/banc-aplat-document.mjs",
+     "banc:opacite-zoom": "node bancs/banc-opacite-zoom.mjs",
++    "banc:masque-profondeur": "node bancs/banc-masque-profondeur.mjs",
+     "banc:aplat-rendu": "node bancs/banc-aplat-rendu.mjs",
+     "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
+     "banc:u11": "node bancs/banc-u11.mjs",
+diff --git a/src/main.ts b/src/main.ts
+index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..0d04695899e0a90a66e2a5df666137e7e82b9347 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -8,6 +8,7 @@ import {
+   Mesh,
+   MeshSimple,
+   Rectangle,
++  State,
+   Texture,
+   TexturePool,
+   UPDATE_PRIORITY,
+@@ -579,6 +580,38 @@ document.getElementById('app')!.appendChild(app.canvas)
+   r.runners.contextChange.add({ contextChange: register })
+ }
+ 
++/**
++ * TOUTE PASSE DE RENDU COMMENCE SOUS `depthMask` VRAI (leçon n°173, troisième
++ * site après `ETAT_CAPTURE` et `ETAT_CLEAR_PROFONDEUR` — ici pour TOUS).
++ *
++ * Pixi ne pose le masque de profondeur qu'au DRAW, et le clear de profondeur du
++ * bind (`CLEAR.ALL`) n'écrit que sous un masque vrai : il reste tel que le
++ * dernier draw de la passe d'avant l'a laissé. Un trait doux (D1) teste sans
++ * écrire ; dernier draw de la frame en chemin DIRECT, il laissait le masque
++ * faux, le clear d'écran suivant ne vidait rien, et toute l'encre du champ
++ * échouait contre sa propre profondeur périmée : le dessin DISPARAISSAIT, trait
++ * doux excepté. Le navigateur re-vide l'écran après chaque composition (masques
++ * forcés), d'où une frame ordinaire indemne ; mais une seconde passe avant la
++ * composition — la frame qui suit un export (sa repeinture), la capture de
++ * l'API — et toute frame pilotée montraient le papier (`banc:masque-profondeur`).
++ *
++ * Au `prerender` de CHAQUE `render`, avant le bind et son clear : l'écran, le
++ * RT des calques, les cibles des tuiles et de l'export, les extractions —
++ * quel que soit l'écrivain du masque faux (trait doux, chunk sous Alpha Lock,
++ * aperçu qui glisse). Un `set` d'un `State` par défaut, sans allocation : des
++ * bits comparés au cache de Pixi ; au plus courant, le test de profondeur coupé
++ * ici puis rallumé par le premier chunk (deux appels GL par passe, mesurés sans
++ * effet sur la frame).
++ */
++{
++  const ETAT_PASSE = new State()
++  const r = app.renderer as unknown as {
++    state: { set(s: State): void }
++    runners: { prerender: { add(o: { prerender(): void }): void } }
++  }
++  r.runners.prerender.add({ prerender: () => r.state.set(ETAT_PASSE) })
++}
++
+ /**
+  * LES SYNCHROS D'UNIFORMES MEURENT AVEC LE CONTEXTE (P0 « useProgram: program
+  * not valid » + `TypeError … 'location'` après une restauration, atelier S2).
