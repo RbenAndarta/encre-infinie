@@ -554,6 +554,18 @@ export class Camera {
   }
 
   /**
+   * LA POSE DU VOL EN COURS À L'INSTANT `t` (ms depuis son départ), COPIÉE, ou
+   * `null` hors vol — pour qui prépare la suite du trajet (la vue de bascule
+   * d'une fin de plongée, A59). La copie n'est pas un luxe : `poserVol` écrit
+   * dans un objet PARTAGÉ (`sortie`), celui qu'`update` relit à chaque frame.
+   */
+  volPoseA(t: number): PoseVol | null {
+    if (this.vol === null) return null
+    const p = poserVol(this.vol, t)
+    return { nd: p.nd, x: p.x, y: p.y, zoom: p.zoom }
+  }
+
+  /**
    * LANCE UN VOL de la pose RENDUE vers `(nd, x, y, zoom)` (unités de `nd`).
    *
    * Rend `false` sans rien bouger quand le nœud est inconnu, la pose non finie,

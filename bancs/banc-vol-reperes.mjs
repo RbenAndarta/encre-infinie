@@ -42,6 +42,16 @@
  *      correctif d'avant rendait le 1er ancêtre trouvé, même à alpha 0 : chunks
  *      seuls sur le papier 1,1 s sur 1,7. Contre-preuve : le même vol, chunks
  *      forcés visibles (`setFarHidden(false)`), DOIT ouvrir des trous.
+ * PHASE B — LA BASCULE D'UNE PLONGÉE À FROID (A59) : rue → pièce sur une page
+ *  neuve ; de la bascule tuiles → chunks jusqu'à 10 frames après l'arrivée,
+ *  CHAQUE frame contre sa référence cuite, ≤ SEUIL_TROUS ; charge notée, et les
+ *  ms de papier visible du vol contre celles du SAUT du témoin (dossier de gate).
+ *  Et le FONDU (garde D1, `?seed=40000`) : une plongée au cache de tuiles vidé
+ *  montre ses chunks en vue dense — tout trait précuit y naît en fondu (`birth`
+ *  lu dans la géométrie) ; contre-preuve : sous tuiles couvrantes, secs.
+ * PHASE C, cas A56 : la 1re frame d'un dézoom DIRECT vers une vue dense (hors
+ *  vol) juge ses quatre sondes comme les autres frames — contre-preuve : le
+ *  drapeau de couverture forcé périmé.
  * PHASE T — TEMPS RÉEL (Chrome VISIBLE, `ENCRE_HEADED=1`) : intervalles rAF
  *  pendant chaque vol → (6) p95 ≤ celui de la même page AU REPOS (+0,5 ms) :
  *  au repos, sur ce Mac, les horodatages rAF donnent déjà 18,5 ms au p95 (la
@@ -81,7 +91,7 @@ import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
 const TEMOIN = process.env.ENCRE_URL_TEMOIN ?? null
-const PHASES = process.env.VOL_PHASES ?? 'PCFTIZA'
+const PHASES = process.env.VOL_PHASES ?? 'PCFBTIZA'
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PLANCHES = process.env.VOL_PLANCHES ?? null
 const W = 1280
@@ -539,6 +549,211 @@ async function phaseFPerimes(base, j) {
     j.cas('contre-preuve · F · niveaux périmés · chunks forcés visibles pendant le vol : le comparateur voit les trous', `trous ≤ ${SEUIL_TROUS * 100} %`,
       `pire ${(cp.pire.part * 100).toFixed(1)} % · frame:trous ${cp.parts.join(' ')}`, cp.pire.part <= SEUIL_TROUS, { contrePreuve: true })
     j.cas('F · niveaux périmés · aucune erreur de page', '0', s.erreurs.length === 0 ? '0' : s.erreurs.slice(0, 3).join(' | '), s.erreurs.length === 0)
+  } finally {
+    await s.fermer()
+  }
+}
+
+/**
+ * PHASE B — LA BASCULE D'UNE PLONGÉE, À FROID (A59). Page neuve, peinture
+ * importée, « Rue » cuite, puis rue → « La pièce » filmée en frames pilotées.
+ * De la BASCULE (1re frame non dense après une frame dense : la vue repasse en
+ * chunks) jusqu'à 10 frames après l'arrivée, CHAQUE frame est re-posée, cuite
+ * et comparée à sa référence (trous = fond seul là où la référence a de
+ * l'encre). Critère : ≤ SEUIL_TROUS à chaque frame. La charge est notée : la
+ * précuisson et la file de montage ont des budgets en temps RÉEL. Pour le
+ * dossier de gate : les ms de papier visible (frames > SEUIL × 1/60 s).
+ * Le témoin d'avant le vol SAUTE (pas de bascule) : ses frames sont jugées de
+ * la première à 10 après l'immobilité — mêmes ms, même charge, en notes.
+ */
+async function phaseB(base, jBanc, estTemoin) {
+  const j = estTemoin
+    ? {
+        cas: (nom, attendu, mesure, verdict, o = {}) =>
+          o.contrePreuve ? jBanc.cas(`témoin · ${nom}`, attendu, mesure, verdict, o) : (jBanc.note(`témoin · ${nom} | ${mesure} | ${verdict ? 'tiendrait' : 'ne tient pas'}`), verdict),
+        note: (t) => jBanc.note(t),
+        nonJoue: (n, r) => jBanc.nonJoue(n, r),
+      }
+    : jBanc
+  const tag = estTemoin ? 'témoin' : 'patch'
+  const s = await ouvrir({ base, w: W, h: H })
+  try {
+    const imp = await s.page.evaluate((b) => window.__encre.encreImporter(b), readFileSync(DOC).toString('base64'))
+    await dodo(800)
+    const liste = await s.page.evaluate(() => window.__encre.reperes().reperes)
+    const rue = liste.find((r) => r.nom.startsWith('Rue')) ?? null
+    const piece = liste.find((r) => r.nom.startsWith('La pièce')) ?? null
+    if (!j.cas(`B · prémisse (${tag}) · la peinture et ses repères « Rue » et « La pièce »`, 'importée, deux repères', `${imp.ok} · ${imp.traits} traits · rue ${rue !== null} · pièce ${piece !== null}`,
+      imp.ok === true && rue !== null && piece !== null)) return
+    await poser(s.page, rue)
+    await cuire(s.page)
+    const charge = loadavg()[0]
+    const lancesAvant = await s.page.evaluate(() => (window.__encre.vol ? window.__encre.vol().lances : 0))
+    const film = await filmer(s.page, piece.id, 260)
+    const F = film.frames
+    // La bascule : la 1re frame non dense qui suit une frame dense. Sans vue
+    // dense (le saut du témoin), la 1re frame du film.
+    let b = F.findIndex((f, i) => i > 0 && !f.far && F[i - 1].far)
+    const aBascule = b >= 0
+    if (!aBascule) b = 0
+    let finVol = -1
+    for (let i = 0; i < F.length; i++) if (F[i].vol) finVol = i
+    const dernier = Math.min(F.length - 1, Math.max(finVol, b) + 10)
+    if (!estTemoin) {
+      j.cas(`B · prémisse (${tag}) · c'est un vol, et il bascule de tuiles en chunks`, 'vol lancé, une bascule dense → chunks',
+        `vol ${film.lance} · bascule ${aBascule ? `frame ${b} (×${r3(F[b].z)})` : 'AUCUNE'} · arrivée frame ${finVol}`, film.lance === true && aBascule)
+    }
+    const parts = []
+    let pire = { part: 0, i: -1 }
+    let trouees = 0
+    for (let i = b; i <= dernier; i++) {
+      const f = F[i]
+      await poser(s.page, { nd: f.nd, x: f.x, y: f.y, zoom: f.z })
+      await cuire(s.page)
+      await masqueReference(s.page)
+      const t = await trous(s.page, i)
+      if (t.part > SEUIL_TROUS) trouees++
+      if (t.part > pire.part) pire = { part: t.part, i }
+      if (t.part > SEUIL_TROUS || (i - b) % 8 === 0) parts.push(`${i}:${(t.part * 100).toFixed(1)}%`)
+    }
+    const ms = Math.round((trouees * 1000) / 60)
+    j.cas(`B · rue → pièce à froid · de la ${aBascule ? 'bascule' : '1re frame'} à 10 frames après l'arrivée, CHAQUE frame ≤ ${SEUIL_TROUS * 100} % de trous (${tag})`,
+      `≤ ${SEUIL_TROUS * 100} % sur ${dernier - b + 1} frames`,
+      `${pire.i < 0 ? 'aucun trou' : `pire ${(pire.part * 100).toFixed(1)} % (frame ${pire.i}, ×${r3(F[pire.i].z)})`} · ${trouees} frame(s) trouée(s) ≈ ${ms} ms de papier · frame:trous ${parts.join(' ')} · charge ${charge.toFixed(1)}`,
+      pire.part <= SEUIL_TROUS)
+    j.note(`B · ${tag} · ${estTemoin ? 'SAUT' : 'VOL'} rue → pièce à froid : ${ms} ms de papier visible (${trouees} frame(s) > ${SEUIL_TROUS * 100} %) sur ${dernier - b + 1} frames jugées · charge ${charge.toFixed(1)}${estTemoin ? '' : ` · vols lancés ${lancesAvant} → +1`}`)
+    // CONTRE-PREUVE du comparateur : la dernière référence, calques masqués.
+    if (!estTemoin) {
+      const cp = await s.page.evaluate(() => {
+        const E = window.__encre
+        const b = window.__bancVol
+        const gl = E.gl
+        const ids = E.state().calques.map((c) => c.id)
+        for (const id of ids) E.layers.setVisible(id, false)
+        E.app.ticker.stop()
+        E.app.ticker.update(performance.now())
+        const GW = gl.drawingBufferWidth, GH = gl.drawingBufferHeight
+        const buf = new Uint8Array(GW * GH * 4)
+        gl.readPixels(0, 0, GW, GH, gl.RGBA, gl.UNSIGNED_BYTE, buf)
+        for (const id of ids) E.layers.setVisible(id, true)
+        E.app.ticker.start()
+        let encre = 0, trou = 0
+        for (let y = 0; y < b.MH; y++) {
+          for (let x = 0; x < b.MW; x++) {
+            const sx = Math.floor(((x * 4 + 2) * GW) / 1280), sy = GH - 1 - Math.floor(((y * 4 + 2) * GH) / 800)
+            const k = (sy * GW + sx) * 4
+            const fo = Math.abs(buf[k] - b.FR) <= 2 && Math.abs(buf[k + 1] - b.FG) <= 2 && Math.abs(buf[k + 2] - b.FB) <= 2
+            if (b.reference[y * b.MW + x] === 0) {
+              encre++
+              if (fo) trou++
+            }
+          }
+        }
+        return encre === 0 ? 0 : trou / encre
+      })
+      j.cas('contre-preuve · B · le comparateur voit les trous de calques tous masqués', `trous ≤ ${SEUIL_TROUS * 100} %`, `${(cp * 100).toFixed(1)} %`, cp <= SEUIL_TROUS, { contrePreuve: true })
+    }
+    j.cas(`B · aucune erreur de page (${tag})`, '0', s.erreurs.length === 0 ? '0' : s.erreurs.slice(0, 3).join(' | '), s.erreurs.length === 0)
+  } finally {
+    await s.fermer()
+  }
+}
+
+/**
+ * PHASE B, FONDU DES TRAITS PRÉCUITS (A59, garde D1) — `?seed=40000` : une
+ * plongée ×0,125 → ×4 dont le cache de tuiles est VIDÉ au départ (1er vol dans
+ * une zone jamais cuite, rebasage, `clear`, éviction) : ses frames denses n'ont
+ * aucune couverture, leurs chunks sont VISIBLES. Chaque trait monté pendant ces
+ * frames APPARAÎT : il doit naître en fondu (`birth` > 0 dans son slot de
+ * chunk, lu dans la géométrie — l'effet, pas la décision). Contre-preuve : la
+ * même plongée vers une autre arrivée, départ cuit et COUVERT (chunks cachés) —
+ * là les traits naissent secs, et l'instrument doit le voir.
+ */
+async function phaseBFondu(base, j) {
+  const s = await ouvrir({ base, w: W, h: H, query: '?seed=40000' })
+  const { page } = s
+  try {
+    await dodo(1500)
+    await page.evaluate(() => window.encre.appeler('calques.creer', { nom: 'Vide (banc)' }))
+    const c = await page.evaluate(() => {
+      const E = window.__encre
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (const t of E.strokes) {
+        if (!t || t.deleted) continue
+        x0 = Math.min(x0, t.wx0); y0 = Math.min(y0, t.wy0); x1 = Math.max(x1, t.wx1); y1 = Math.max(y1, t.wy1)
+      }
+      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }
+    })
+    // Deux arrivées non denses, loin l'une de l'autre (leurs vues de bascule
+    // se recouvrent peu) : A pour le cas, B pour la contre-preuve.
+    const arrivees = {}
+    for (const [cle, dx] of [['A', 0], ['B', -6000]]) {
+      await poser(page, { nd: 0, x: c.x + dx, y: c.y + dx, zoom: 4 })
+      await frame(page, 4)
+      arrivees[cle] = await page.evaluate((n) => ({ ...window.__encre.reperesOps.ajouter(n), far: window.__encre.state().farMode }), `arrivée ${cle} (banc)`)
+    }
+    /** Une plongée ×0,125 → arrivée, frames pilotées ; par frame DENSE du vol,
+     * les traits NOUVEAUX dans les champs de chunks, secs ou en fondu, selon que
+     * la pile a rendu la frame chunks cachés ou visibles. */
+    const plonger = async (arr, dx, vider) => {
+      await poser(page, { nd: 0, x: c.x + dx, y: c.y + dx, zoom: 0.125 })
+      await cuire(page, 20000)
+      return page.evaluate(({ id, vider }) => {
+        const E = window.__encre
+        const app = E.app
+        const lire = () => {
+          const m = new Map()
+          for (const sc of E.layers.scenes) {
+            for (const f of [sc.chunks, ...sc.chunksParNoeud.values()]) {
+              for (const list of f.entries.values()) for (const e of list) for (const [sid, slot] of e.slots) m.set(sid, slot.birth)
+            }
+          }
+          return m
+        }
+        app.ticker.stop()
+        let t = performance.now()
+        app.ticker.update(t)
+        let vus = lire()
+        if (vider) E.tiles.clear()
+        E.reperesOps.aller(id)
+        const r = { secsVisibles: 0, fondusVisibles: 0, secsCaches: 0, fondusCaches: 0, densesVisibles: 0, densesCaches: 0, lance: E.vol().actif }
+        for (let i = 0; i < 260; i++) {
+          t += 1000 / 60
+          app.ticker.update(t)
+          const actif = E.vol().actif
+          const far = E.state().farMode
+          const cache = E.layers.farMode === true
+          const m = lire()
+          if (actif && far) {
+            if (cache) r.densesCaches++
+            else r.densesVisibles++
+            for (const [sid, b] of m) {
+              if (vus.has(sid)) continue
+              if (cache) { if (b === 0) r.secsCaches++; else r.fondusCaches++ }
+              else if (b === 0) r.secsVisibles++
+              else r.fondusVisibles++
+            }
+          }
+          vus = m
+          if (!actif) break
+        }
+        app.ticker.start()
+        return r
+      }, { id: arr.id, vider })
+    }
+    const a = await plonger(arrivees.A, 0, true)
+    j.cas('B · fondu · prémisse · plongée ×0,125 → ×4, cache vidé : des frames denses aux chunks VISIBLES où la précuisson monte',
+      'vol lancé · arrivée non dense · ≥ 1 frame dense visible · des traits montés',
+      `vol ${a.lance} · arrivée dense ${arrivees.A.far} · ${a.densesVisibles} frame(s) dense(s) visible(s), ${a.densesCaches} cachée(s) · ${a.secsVisibles + a.fondusVisibles} trait(s) monté(s) visibles`,
+      a.lance === true && arrivees.A.far === false && a.densesVisibles > 0 && a.secsVisibles + a.fondusVisibles > 0)
+    j.cas('B · fondu · (D1) tout trait précuit dans des chunks VISIBLES naît en FONDU (n°47)', '0 trait sec',
+      `${a.secsVisibles} sec(s) · ${a.fondusVisibles} en fondu`, a.secsVisibles === 0)
+    const b = await plonger(arrivees.B, -6000, false)
+    j.cas('contre-preuve · B · fondu · sous tuiles COUVRANTES (chunks cachés) les traits naissent secs, et l\'instrument le voit',
+      'doit tomber : 0 trait sec',
+      `${b.densesCaches} frame(s) dense(s) cachée(s) · ${b.secsCaches} sec(s) · ${b.fondusCaches} en fondu · (visibles : ${b.secsVisibles} secs, ${b.fondusVisibles} fondus)`,
+      b.secsCaches === 0, { contrePreuve: true })
+    j.cas('B · fondu · aucune erreur de page', '0', s.erreurs.length === 0 ? '0' : s.erreurs.slice(0, 3).join(' | '), s.erreurs.length === 0)
   } finally {
     await s.fermer()
   }
@@ -1065,16 +1280,26 @@ async function phaseC(base, jBanc, estTemoin) {
     await s.page.evaluate((p) => window.__encre.teleporter(0, p.x, p.y, p.zoom), proche)
     await cuire(s.page)
     const film = await filmer(`E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, ${global.zoom} / E.camera.zoom)`, 40)
-    // ⚠️ LA PREMIÈRE FRAME est jugée À PART, et c'est un défaut PRÉEXISTANT,
-    // identique au témoin : `tiles.coverageComplete` n'est écrit que tuiles
-    // ACTIVES, donc il garde la réponse de la dernière vue dense visitée ; à la
-    // première frame dense d'après, `setFarHidden` le lit périmé (vrai), cache
-    // les chunks sur des tuiles encore effacées — une frame presque vide. Hors
-    // de la tranche (le hors-vol doit rester le témoin) : noté, pas masqué.
+    // LA PREMIÈRE FRAME, jugée À PART (A56) : `tiles.coverageComplete` n'était
+    // écrit que tuiles ACTIVES, donc il gardait la réponse de la dernière vue
+    // dense visitée ; à la première frame dense d'après, `setFarHidden` le lisait
+    // périmé (vrai) et cachait les chunks sur des tuiles encore éteintes — 4
+    // sondes sur 4 fausses, 161/255. Corrigé : faux tuiles inactives.
     const f0 = juger(film.slice(0, 1))
-    j.note(`${tag} · hors vol, 1re frame du dézoom direct (drapeau de couverture périmé, préexistant) : ${dire(f0)}`)
+    j.cas(`C · A56 · hors vol, 1re frame du dézoom direct vers la vue dense · (9) fidélité de couleur (${tag})`, `≤ ${TOL_COULEUR}/255, aucune sonde sur le fond seul`,
+      dire(f0), f0.fautes === 0 && f0.trous === 0 && f0.vues > 0)
     const hv = juger(film.slice(1))
     j.cas(`C · hors vol, dézoom direct vers la vue dense · (9) fidélité de couleur pendant la cuisson, dès la 2e frame (${tag})`, `≤ ${TOL_COULEUR}/255`, dire(hv), hv.fautes === 0 && hv.vues > 0)
+    // CONTRE-PREUVE d'A56 : le même dézoom, le drapeau REMIS à vrai à la main
+    // juste avant (le périmé d'avant le correctif) — la 1re frame doit retomber.
+    if (!estTemoin) {
+      await s.page.evaluate((p) => window.__encre.teleporter(0, p.x, p.y, p.zoom), proche)
+      await cuire(s.page)
+      const filmCP = await filmer(`E.tiles.coverageComplete = true; E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, ${global.zoom} / E.camera.zoom)`, 3)
+      const cp0 = juger(filmCP.slice(0, 1))
+      j.cas('contre-preuve · A56 · le drapeau de couverture forcé PÉRIMÉ refait tomber la 1re frame', `≤ ${TOL_COULEUR}/255, aucune sonde sur le fond seul`,
+        dire(cp0), cp0.fautes === 0 && cp0.trous === 0 && cp0.vues > 0, { contrePreuve: true })
+    }
     // CONTRE-PREUVE : le calque à 40 % passé à 64 % (le défaut B2) — la sonde
     // 40 %/papier doit sortir des deux couleurs justes.
     if (!estTemoin) {
@@ -1116,6 +1341,12 @@ await jouer(`banc:vol-reperes — ${BASE}${TEMOIN ? ` (témoin ${TEMOIN})` : ''}
       else j.nonJoue('F · témoin', 'ENCRE_URL_TEMOIN absent')
     }
     if (process.env.VOL_F_TEMOIN_SEUL !== '1') await phaseFPerimes(BASE, j)
+  }
+  if (PHASES.includes('B')) {
+    await phaseBFondu(BASE, j)
+    await phaseB(BASE, j, false)
+    if (TEMOIN) await phaseB(TEMOIN, j, true)
+    else j.nonJoue('B · témoin (le saut, pour le dossier de gate)', 'ENCRE_URL_TEMOIN absent')
   }
   if (PHASES.includes('I')) await phaseI(BASE, j)
   if (PHASES.includes('A')) await phaseA(BASE, j)

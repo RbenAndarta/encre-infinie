@@ -5507,8 +5507,20 @@ function processMountQueue(capture = false): void {
  *    (`TileField.viser`), cuites en priorité par `tiles.update` pendant le vol ;
  *  - sinon : ses traits, montés dans leurs chunks par `precuireVol`, AU DÉTAIL
  *    de l'arrivée (`mountStroke(…, echelle)`), le dessus de la pile d'abord
- *    (leçon n°35). Ils naissent en fondu : ils APPARAISSENT (leçon n°47), et le
- *    fondu est fini bien avant l'arrivée.
+ *    (leçon n°35). Ils naissent en fondu quand ils APPARAISSENT (leçon n°47) :
+ *    une frame dense, chunks cachés sous les tuiles, les monte sans fondu (A59).
+ *
+ * LA FIN D'UNE PLONGÉE (A59) : un vol qui finit dans une vue non dense passe
+ * souvent, avant, par des vues DENSES (tuiles seules) — puis la vue repasse en
+ * chunks à la BASCULE, bien plus large que l'arrivée : ses traits hors de
+ * l'arrivée n'étaient préparés par personne, et la file de montage les rattrapait
+ * sous les yeux (97-99,9 % de papier sur ~15 frames de rue → pièce, charge 13).
+ * La vue de bascule est donc précuite aussi (`bascule`), en montage GROSSIER —
+ * ce que la file ferait en surcharge (> 400 en attente) —, APRÈS l'arrivée ; et
+ * une frame dense du vol, qui ne rend que des tuiles, donne à la précuisson un
+ * budget plus large (`PRECUISSON_DENSE_MS`) : tout est monté, et a fini son
+ * fondu, avant la bascule. Aucune tuile ne passe sous un chunk : la vue reste
+ * tout l'un (tuiles, chunks cachés) ou tout l'autre.
  *
  * ⚠️ L'ÉTAT N'A QU'UNE VÉRITÉ, `camera.volActif` : un vol interrompu (pointe,
  * molette, Échap, autre commande de caméra, document rechargé) ou arrivé rend
@@ -5527,6 +5539,13 @@ interface Precuisson {
    * `tessOptionsFor` attend. Peut valoir `Infinity` au fond (le détail y est
    * de toute façon plafonné, `tessOptionsFor`). */
   echelle: number
+  /** A59 — les traits de la vue de BASCULE qui ne sont pas de l'arrivée, triés
+   * comme `traits` ; montés en grossier une fois l'arrivée finie. Vide sans
+   * bascule (arrivée dense, ou vol sans vue dense). */
+  bascule: StrokeRec[]
+  /** L'instant (ms depuis le départ) de la vue de bascule retenue, ou `null` —
+   * lu par le banc, qui le confronte à la frame où la vue repasse en chunks. */
+  basculeT: number | null
 }
 let precuisson: Precuisson | null = null
 /** Sondes de banc : traits précuits (montés) depuis le chargement, et vols
@@ -5536,27 +5555,27 @@ let volsLances = 0
 /** Budget TEMPS de la précuisson par frame, à côté des 2,5 ms de la file de
  * montage : le vol ne dessine pas, mais il doit rester à 60 i/s. */
 const PRECUISSON_MS = 2
+/** Le budget d'une frame DENSE du vol (A59) : elle ne rend que des tuiles (ni
+ * file de montage, ni cuisson du niveau courant en vol), son tick coûte ~2 ms —
+ * 5 ms de précuisson la laissent sous 8 ms, à 60 i/s. */
+const PRECUISSON_DENSE_MS = 5
+/** Recherche de la bascule (A59) : pas réguliers depuis l'arrivée, puis
+ * dichotomie — un comptage d'index borné par pas, au clic, jamais par frame. */
+const BASCULE_PAS = 12
+const BASCULE_AFFINAGE = 6
 
-/**
- * PRÉPARE la précuisson du vol qu'on vient de lancer (`camera.volCible`). Un
- * clic de repère, hors du chemin pointeur → pixel : une requête d'index par
- * nœud de l'arrivée, bornée par `MAX_MOUNTED`.
- */
-function preparerPrecuisson(): void {
-  precuisson = null
-  const a = camera.volCible()
-  if (a === null) return
-  // Les bornes de la vue d'arrivée dans chaque nœud de sa chaîne, du nœud
-  // d'arrivée à la racine : le centre se compose VERS LE HAUT (exact au sens du
-  // §6.2-3), le zoom se multiplie par 2^E à chaque marche. La marge de 32 px
-  // ÉCRAN est celle de `refreshVisible`, convertie par le zoom de chaque nœud.
+/** Les bornes d'une vue `(x, y, zoom)` de `nd` dans chaque nœud de sa chaîne,
+ * du nœud à la racine : le centre se compose VERS LE HAUT (exact au sens du
+ * §6.2-3), le zoom se multiplie par 2^E à chaque marche. La marge de 32 px
+ * ÉCRAN est celle de `refreshVisible`, convertie par le zoom de chaque nœud.
+ * `etage` : le nombre de marches jusqu'à la racine. */
+function bornesDeVue(nd: number, x: number, y: number, z: number): {
+  bornes: { nd: number; x0: number; y0: number; x1: number; y1: number; z: number }[]
+  etage: number
+} {
   const ca = Math.abs(camera.cosA)
   const sa = Math.abs(camera.sinA)
   const bornes: { nd: number; x0: number; y0: number; x1: number; y1: number; z: number }[] = []
-  let nd = a.nd
-  let x = a.x
-  let y = a.y
-  let z = a.zoom
   let etage = 0
   for (;;) {
     const hw = camera.viewW / 2 / z
@@ -5573,16 +5592,98 @@ function preparerPrecuisson(): void {
     nd = n.parent
     etage++
   }
+  return { bornes, etage }
+}
+
+/** La densité d'une vue — la même mesure que `refreshVisible` (tous les nœuds
+ * de la chaîne, sans filtre de taille), bornée à `MAX_MOUNTED + 1`. L'AABB
+ * seule (pas le quad penché) : sous rotation elle compte PLUS, jamais moins. */
+function densiteDeVue(bornes: readonly { nd: number; x0: number; y0: number; x1: number; y1: number }[]): number {
   let densite = 0
   for (const b of bornes) {
     densite += indexFor(b.nd).count(b.x0, b.y0, b.x1, b.y1, 0, MAX_MOUNTED + 1 - densite)
     if (densite > MAX_MOUNTED) break
   }
-  const p: Precuisson = { tuiles: null, traits: [], echelle: a.zoom * 2 ** (ETAGE_E * etage) }
+  return densite
+}
+
+/** Un trait que la précuisson peut monter MAINTENANT : les exclusions de
+ * `refreshVisible` et de `processMountQueue` — ce qui ne vit pas dans un champ
+ * de chunks, ce dont un geste tient le rendu — et rien de déjà monté. Le TRAIT
+ * DOUX (D1) vit sur un mesh individuel, tenu par `mounted` : le monter ici
+ * poserait un mesh qu'aucune purge ne connaît (n°49/138). L'APLAT (ColorDrop
+ * T2) n'a pas encore de rendu : T3 le fera entrer ici. */
+function precuisable(s: StrokeRec): boolean {
+  if (s.deleted || s.forme !== undefined || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) return false
+  return !stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)
+}
+
+/**
+ * A59 — LA VUE DE BASCULE du vol en cours : ses traits HORS de `arrivee`, triés
+ * par `order` croissant, ou `[]` quand le vol ne finit pas par une plongée (aucune
+ * vue dense sur le trajet). La bascule est le dernier passage dense → non dense :
+ * du bout vers le départ par `BASCULE_PAS` pas, puis `BASCULE_AFFINAGE`
+ * dichotomies — la vue retenue est la plus large de la fin du vol qui reste non
+ * dense (au pas près), et les vues d'après en sont presque toutes des parties
+ * (la fin d'un vol de van Wijk est une plongée qui se recentre). Mêmes bornes,
+ * même seuil de taille à SON zoom que `refreshVisible` : ce qu'il mettra en
+ * file à la bascule.
+ */
+function traitsDeBascule(arrivee: ReadonlySet<StrokeRec>): { traits: StrokeRec[]; t: number | null } {
+  const e = camera.volEtat()
+  if (e === null) return { traits: [], t: null }
+  const dense = (t: number): boolean => {
+    const q = camera.volPoseA(t)
+    return q !== null && densiteDeVue(bornesDeVue(q.nd, q.x, q.y, q.zoom).bornes) > MAX_MOUNTED
+  }
+  let tNon = e.duree
+  let tDense = -1
+  for (let k = 1; k <= BASCULE_PAS; k++) {
+    const t = e.duree * (1 - k / BASCULE_PAS)
+    if (dense(t)) {
+      tDense = t
+      break
+    }
+    tNon = t
+  }
+  if (tDense < 0) return { traits: [], t: null }
+  for (let i = 0; i < BASCULE_AFFINAGE; i++) {
+    const m = (tDense + tNon) / 2
+    if (dense(m)) tDense = m
+    else tNon = m
+  }
+  const q = camera.volPoseA(tNon)!
+  const out: StrokeRec[] = []
+  for (const b of bornesDeVue(q.nd, q.x, q.y, q.zoom).bornes) {
+    indexFor(b.nd).query(b.x0, b.y0, b.x1, b.y1, BASE_MIN_PX / b.z, (id) => {
+      const s = strokes[id]!
+      if (!arrivee.has(s) && precuisable(s)) out.push(s)
+    })
+  }
+  out.sort((u, v) => u.order - v.order)
+  return { traits: out, t: tNon }
+}
+
+/**
+ * PRÉPARE la précuisson du vol qu'on vient de lancer (`camera.volCible`). Un
+ * clic de repère, hors du chemin pointeur → pixel : une requête d'index par
+ * nœud de l'arrivée, bornée par `MAX_MOUNTED` — et, pour une fin de plongée,
+ * la recherche de la bascule (~20 comptages bornés ; mesuré 3,6 à 8,5 ms au
+ * clic sur la peinture de l'atelier, contre 0,5 à 2,7 ms sans).
+ */
+function preparerPrecuisson(): void {
+  precuisson = null
+  const a = camera.volCible()
+  if (a === null) return
+  const { bornes, etage } = bornesDeVue(a.nd, a.x, a.y, a.zoom)
+  const densite = densiteDeVue(bornes)
+  const p: Precuisson = { tuiles: null, traits: [], echelle: a.zoom * 2 ** (ETAGE_E * etage), bascule: [], basculeT: null }
   if (densite > MAX_MOUNTED) {
     if (a.nd === 0) {
       // Le rectangle SANS marge, comme `camera.viewWorldBounds()` que lit
       // `tiles.update` : la grille visée est celle que l'arrivée demandera.
+      const ca = Math.abs(camera.cosA)
+      const sa = Math.abs(camera.sinA)
       const hw = camera.viewW / 2 / a.zoom
       const hh = camera.viewH / 2 / a.zoom
       const ex = hw * ca + hh * sa
@@ -5593,17 +5694,13 @@ function preparerPrecuisson(): void {
     for (const b of bornes) {
       indexFor(b.nd).query(b.x0, b.y0, b.x1, b.y1, BASE_MIN_PX / b.z, (id) => {
         const s = strokes[id]!
-        // Les exclusions de `refreshVisible` et de `processMountQueue` : ce qui
-        // ne vit pas dans un champ de chunks, ou dont un geste tient le rendu.
-        // Le TRAIT DOUX (D1) vit sur un mesh individuel, tenu par `mounted` :
-        // le monter ici poserait un mesh qu'aucune purge ne connaît (n°49/138).
-        // L'APLAT (ColorDrop T2) n'a pas encore de rendu : T3 le fera entrer ici.
-        if (s.deleted || s.forme !== undefined || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) return
-        if (stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) return
-        p.traits.push(s)
+        if (precuisable(s)) p.traits.push(s)
       })
     }
     p.traits.sort((u, v) => u.order - v.order)
+    const b = traitsDeBascule(new Set(p.traits))
+    p.bascule = b.traits
+    p.basculeT = b.t
   }
   precuisson = p
 }
@@ -5621,14 +5718,31 @@ function precuireVol(): void {
     precuisson = null
     return
   }
-  const traits = precuisson.traits
-  if (traits.length === 0) return
-  const fin = performance.now() + PRECUISSON_MS
-  while (traits.length > 0 && performance.now() < fin) {
-    const s = traits.pop()!
-    if (s.deleted || s.forme !== undefined || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) continue
-    if (stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) continue
-    mountStroke(s, true, false, precuisson.echelle)
+  const p = precuisson
+  if (p.traits.length === 0 && p.bascule.length === 0) return
+  // Une frame DENSE du vol ne rend que des tuiles : la place de préparer la
+  // bascule avant qu'elle arrive (A59). `farMode` est celui de CETTE frame
+  // (`refreshVisible` a tourné plus haut dans le tick).
+  const fin = performance.now() + (farMode ? PRECUISSON_DENSE_MS : PRECUISSON_MS)
+  // PAS DE FONDU DE NAISSANCE sous des chunks CACHÉS (A59) : le trait n'y
+  // APPARAÎT pas à son montage (n°47) — il apparaîtra avec toute la vue, à la
+  // bascule, qui est un passage net tuiles → chunks. Le fondu, en temps RÉEL
+  // (~150 ms), n'y aurait fait que laisser à mi-chemin les derniers montés :
+  // mesuré, 99,8 → 71 % de papier sur les 9 frames d'après. ⚠️ L'état RÉEL de
+  // la pile, pas `farMode` : une vue dense SANS couverture opaque (1er vol dans
+  // une zone jamais cuite, après un rebasage, un `clear`, une éviction) MONTRE
+  // ses chunks — un trait y apparaît, il naît en fondu (garde D1).
+  const fondu = !stack.chunksCaches
+  while (performance.now() < fin) {
+    // L'arrivée d'abord, à SON détail ; puis la bascule, en GROSSIER — ce que
+    // la file de montage en surcharge en ferait, rien de moins. Ils le RESTENT
+    // jusqu'à sortir du champ (`maintain` est coupé en vol) : à regarder au gate.
+    const deArrivee = p.traits.length > 0
+    const s = deArrivee ? p.traits.pop() : p.bascule.pop()
+    if (s === undefined) return
+    if (!precuisable(s)) continue
+    if (deArrivee) mountStroke(s, fondu, false, p.echelle)
+    else mountStroke(s, fondu, true)
     stack.touch(s.layerId) // vignette à jour quand le montage aboutit
     precuitsMontes++
   }
@@ -25393,6 +25507,7 @@ app.ticker.add(() => {
   // composite, visibles sous les chunks en mode direct (cf. `TileField.update`).
   const enVol = camera.volActif
   if (farMode || enVol) tilesNeededUntil = tickStart + 400
+  const couvertAvant = tiles.coverageComplete
   tiles.update(
     camera, tickStart < tilesNeededUntil, farMode, !drawing, app.ticker.deltaMS,
     enVol, enVol && precuisson !== null ? precuisson.tuiles : null,
@@ -25403,6 +25518,14 @@ app.ticker.add(() => {
   // au rendu (`compose`, vignettes) — `layout` a posé tous les transforms, un
   // chunk démasqué ici n'a rien de périmé. Hors vol : l'appel du haut, seul.
   if (enVol) stack.setFarHidden(farMode && (tiles.coverageComplete || tiles.couvertureVol))
+  // LA COUVERTURE QUI ARRIVE (A56) : en vue dense, `refreshVisible` GARDE les
+  // meshes montés tant que les tuiles ne couvrent pas — jamais d'écran blanc
+  // pendant la cuisson — et ne tourne qu'à caméra bougée. La couverture qui
+  // arrive caméra IMMOBILE doit donc le relancer, une fois, sinon ces meshes
+  // restent par-dessus les tuiles (legacy : tout le calque, écrêtage ignoré,
+  // `banc:tuiles-calques` (e)). Le drapeau périmé « couvert » d'avant A56 les
+  // démontait dès la 1re frame dense, au prix d'une frame de papier.
+  if (farMode && tiles.coverageComplete && !couvertAvant) refreshVisible()
   const t5 = performance.now()
   if (t5 - t4 > perf.tiles) perf.tiles = t5 - t4
   // GUIDES (8.1) : l'axe se projette comme la frontière du lasso — une fois par
@@ -25968,6 +26091,13 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
       tiles.update(camera, true, true, true, 200)
     } while (!tiles.coverageComplete && performance.now() < finTuiles)
   }
+  // ⚠️ NON RELANCÉ ICI, et c'est une DETTE nommée (garde A59/A56, d) : le
+  // `refreshVisible` du haut tourne AVANT la cuisson, couverture fausse, donc il
+  // GARDE les meshes montés ; rien ne le relance quand la boucle l'a rendue
+  // vraie. En legacy, l'export d'un cadre dense garderait les meshes de la vue
+  // d'avant par-dessus les tuiles. Correctif jumeau de celui du ticker, non
+  // posé faute d'un banc d'export legacy qui le prouve :
+  // `if (farMode && tiles.coverageComplete) refreshVisible()` après la boucle.
   stack.setFarHidden(farMode && tiles.coverageComplete)
   if (useChunks) {
     stack.layout(camera)
@@ -30633,6 +30763,9 @@ app.ticker.add(
     lances: volsLances,
     precuitsMontes,
     precuissonTraits: precuisson === null ? null : precuisson.traits.length,
+    // A59 : les traits de la vue de bascule encore à monter, et l'instant prévu.
+    precuissonBascule: precuisson === null ? null : precuisson.bascule.length,
+    basculeT: precuisson === null ? null : precuisson.basculeT,
     precuissonTuiles: precuisson === null || precuisson.tuiles === null ? null : { ...precuisson.tuiles },
     tuilesManquantes: tiles.precuitesManquantes,
     couvertureVol: tiles.couvertureVol,

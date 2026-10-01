@@ -71,7 +71,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [ ] A58 — bancs sourds à la console
 - [x] A36 + P1 + P4 bis — vol entre repères à la Google Earth (8d1729e : trous 81,5 % → 3,2 %, précuisson, jamais de
       tuile sous un chunk) ; cadence (phase T) à mesurer en Chrome fenêtré sur l'Air
-- [ ] A59 — zone froide en fin de plongée (précuire la vue de bascule) ; A55 — vues lentes de la signature ; A56
+- [x] A59 + A56 — fin de plongée sans papier (vue de bascule précuite, fondu selon l'état réel de la pile) ; couverture des
+      tuiles juste au dézoom direct, au démarrage et après un vidage (commit « A59 + A56 »)
+- [ ] A55 — vues lentes de la signature ; A60 — export legacy d'un cadre dense ; A61 — banc persistance-profonde instable
 - [x] A34 — flou / Lueur / flou de mouvement réglés en zoom profond (00e1ac6 : rayon écran, stocké en monde)
 - [ ] A34b — bruit (échelle), trame (taille), glitch (bloc, zoom) : même classe, planchers en unités monde dans leurs
       passes ; + zone morte avant le premier cran d'une valeur rouverte ; `fxSignature` en flottants exacts (fusion

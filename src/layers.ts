@@ -1606,6 +1606,13 @@ export class LayerStack {
     for (const sc of this.scenes) for (const f of this.champs(sc)) f.layer.visible = !hidden
   }
 
+  /** Les chunks sont-ils CACHÉS (vue dense couverte par les tuiles) ? L'état
+   * posé par le dernier `setFarHidden`, en lecture : « vue dense » ne le dit
+   * pas — une vue dense sans couverture montre ses chunks (A59, garde D1). */
+  get chunksCaches(): boolean {
+    return this.farMode
+  }
+
   /**
    * Fin de ticker, avant le rendu de la scène : en mode composite, rend
    * chaque calque visible dans le RT MSAA partagé puis le blitte dans

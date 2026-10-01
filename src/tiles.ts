@@ -392,8 +392,11 @@ interface BakeJob {
 
 export class TileField {
   readonly layer = new Container()
-  /** Vrai quand toutes les tuiles du niveau courant sont cuites et affichées. */
-  coverageComplete = true
+  /** Vrai quand toutes les tuiles du niveau courant sont cuites et affichées.
+   * FAUX tant qu'aucune passe active ne l'a vérifié (A56) : à la naissance, après
+   * `clear`, tuiles inactives — un « couvert » qu'aucune tuile ne porte fait
+   * cacher les chunks sur du papier. */
+  coverageComplete = false
   /**
    * PENDANT UN VOL (A36) : chaque case de la vue est couverte par une tuile
    * VOULUE et PLEINEMENT apparue — la sienne, ou un ancêtre à n'importe quel
@@ -550,12 +553,19 @@ export class TileField {
       }
     }
     this.abandonJob() // au pire on recuit, c'est rare
+    // ⚠️ `coverageComplete` N'EST PAS remis à faux ici, et c'est un CHOIX (garde
+    // A56) : une retouche en vue dense ferait alors réapparaître les chunks à la
+    // frame suivante (le papier sous les tuiles abandonnées), un changement
+    // visible que ce correctif-là n'a pas mesuré. La vérité revient à la
+    // prochaine passe active, qui recompte la couverture.
   }
 
   /** Origine flottante déplacée : la grille monde a changé, tout recuit. */
   clear(): void {
     for (const [key, t] of this.tiles) this.dropTile(key, t)
     this.abandonJob()
+    // Plus aucune tuile : rien ne couvre (A56, même classe que `!active`).
+    this.coverageComplete = false
   }
 
   /**
@@ -807,6 +817,13 @@ export class TileField {
         if (this.job) this.processBake()
         while (this.job && (absent > 1 || manquantes > 0) && performance.now() - t0 < 3) this.processBake()
       }
+    } else {
+      // TUILES INACTIVES (A56) : aucune n'est voulue, donc rien ne couvre la vue.
+      // Garder la réponse de la dernière passe active faisait lire à la 1re frame
+      // d'un dézoom direct vers une vue dense un « couvert » PÉRIMÉ : le ticker
+      // cachait les chunks sur des tuiles encore éteintes (161/255 d'écart,
+      // `banc:vol-reperes` C). On ne lit pas un mémo avant son écrivain (n°51).
+      this.coverageComplete = false
     }
 
     // --- fondus + placement : le continuum remplace la bascule binaire ---
