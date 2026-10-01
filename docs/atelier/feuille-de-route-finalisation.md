@@ -73,6 +73,7 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       tuile sous un chunk) ; cadence (phase T) à mesurer en Chrome fenêtré sur l'Air
 - [x] A59 + A56 — fin de plongée sans papier (vue de bascule précuite, fondu selon l'état réel de la pile) ; couverture des
       tuiles juste au dézoom direct, au démarrage et après un vidage (commit « A59 + A56 »)
+      **RESSENTI DE REDA (01/10 soir, son 5173) : « les changements de repère sont parfaits »** — vol validé
 - [ ] A55 — vues lentes de la signature ; A60 — export legacy d'un cadre dense ; A61 — banc persistance-profonde instable
 - [x] A34 — flou / Lueur / flou de mouvement réglés en zoom profond (00e1ac6 : rayon écran, stocké en monde)
 - [ ] A34b — bruit (échelle), trame (taille), glitch (bloc, zoom) : même classe, planchers en unités monde dans leurs
