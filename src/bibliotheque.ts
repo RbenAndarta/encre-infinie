@@ -58,9 +58,49 @@ export interface BrosseDef<R = unknown> {
   memoires: Array<R | null>
 }
 
-/** Le nom NORMALISÉ — celui qui sera rangé et affiché ; vide = refus de l'appelant. */
+/**
+ * CITE une valeur venue d'un FICHIER dans un message — BORNÉE (garde L2a-bis).
+ * Les refus recopiaient la valeur telle quelle : un fichier de 30 Ko portant un
+ * identifiant, un moteur ou un format de 30 Mo rendait un toast de 31 M
+ * caractères — 3 à 8 s de gel à sa mise en page, joignable par n'importe quel
+ * fichier partagé. Une chaîne garde ses `NOM_BROSSE_MAX` premiers caractères
+ * (puis « … ») ; une structure n'est pas recopiée du tout.
+ */
+export function citer(v: unknown): string {
+  const s = typeof v === 'string' ? v : v !== null && typeof v === 'object' ? (Array.isArray(v) ? '[…]' : '{…}') : String(v)
+  return s.length > NOM_BROSSE_MAX ? `${s.slice(0, NOM_BROSSE_MAX)}…` : s
+}
+
+/** Une suite de blancs, une suite de non-blancs (au plus une borne) — collantes (`y`) :
+ * chacune ne lit qu'à partir de `lastIndex`, posé avant chaque essai. */
+const BLANCS = /\s+/y
+const PLEINS = new RegExp(`\\S{1,${NOM_BROSSE_MAX}}`, 'y')
+
+/**
+ * Le nom NORMALISÉ — celui qui sera rangé et affiché ; vide = refus de l'appelant.
+ * Exactement `nom.replace(/\s+/g, ' ').trim().slice(0, NOM_BROSSE_MAX)`, mais À LA
+ * VOLÉE (garde L2a-bis) : la forme d'avant remplaçait TOUT le nom avant de le
+ * couper — un fichier de 30 Ko portant un nom de 30 Mo à espaces alternés gelait
+ * la page 1,15 s pour en garder 40 caractères. Ici, la lecture s'arrête dès que la
+ * sortie est pleine. Un blanc intérieur devient une espace ; en tête ou en fin
+ * (rien de non-blanc après lui), il disparaît — le `trim`.
+ */
 export function nomBrosseNormalise(nom: string): string {
-  return nom.replace(/\s+/g, ' ').trim().slice(0, NOM_BROSSE_MAX)
+  let out = ''
+  let i = 0
+  while (i < nom.length && out.length < NOM_BROSSE_MAX) {
+    BLANCS.lastIndex = i
+    if (BLANCS.test(nom)) {
+      i = BLANCS.lastIndex
+      if (out.length > 0 && i < nom.length) out += ' '
+      continue
+    }
+    PLEINS.lastIndex = i
+    PLEINS.test(nom)
+    out += nom.slice(i, PLEINS.lastIndex)
+    i = PLEINS.lastIndex
+  }
+  return out.slice(0, NOM_BROSSE_MAX)
 }
 
 /** Un identifiant neuf, qu'aucune brosse connue ne porte. */
@@ -82,16 +122,25 @@ export function relireEnveloppe(brut: unknown, moteurConnu: (m: string) => m is 
   if (brut === null || typeof brut !== 'object') return 'enregistrement illisible'
   const r = brut as Record<string, unknown>
   if (typeof r.id !== 'string' || !r.id.startsWith('perso-')) return 'identifiant absent ou invalide'
-  if (r.format !== 'encre-brosse') return `« ${r.id} » : format inconnu`
-  if (r.version !== 1) return `« ${r.id} » : écrite par une version plus récente de l’application`
-  if (typeof r.moteur !== 'string' || !moteurConnu(r.moteur)) return `« ${r.id} » : brosse d’origine inconnue (${String(r.moteur)})`
+  if (r.format !== 'encre-brosse') return `« ${citer(r.id)} » : format inconnu`
+  if (r.version !== 1) return `« ${citer(r.id)} » : écrite par une version plus récente de l’application`
+  if (typeof r.moteur !== 'string' || !moteurConnu(r.moteur)) return `« ${citer(r.id)} » : brosse d’origine inconnue (${citer(r.moteur)})`
   const nom = typeof r.nom === 'string' ? nomBrosseNormalise(r.nom) : ''
   return {
     format: 'encre-brosse',
     version: 1,
     id: r.id as IdPerso,
     nom: nom.length > 0 ? nom : 'Brosse sans nom',
-    famille: typeof r.famille === 'string' ? r.famille : '',
+    /**
+     * BORNÉE (garde L2a) : le seul champ texte de l'enveloppe que rien ne bornait —
+     * un fichier de 30 Ko (gzip) y portait 30 Mo, rangés tels quels, relus à chaque
+     * démarrage et resérialisés à chaque repos (21-23 ms de `JSON.stringify` par
+     * écriture). C'est un IDENTIFIANT (`encrage`…) : une famille inconnue de
+     * longueur raisonnable est gardée (une version plus récente saura la ranger,
+     * `familleDe` la montre sous celle de son moteur) ; au-delà, elle ne désigne
+     * rien — et un identifiant tronqué non plus.
+     */
+    famille: typeof r.famille === 'string' && r.famille.length <= NOM_BROSSE_MAX ? r.famille : '',
     moteur: r.moteur,
     creee: typeof r.creee === 'number' && Number.isFinite(r.creee) ? r.creee : 0,
     reglages: r.reglages,
@@ -183,15 +232,28 @@ function ecrire(fn: (m: IDBObjectStore) => void): Promise<void> {
     (d) =>
       new Promise<void>((resolve, reject) => {
         const tx = d.transaction(MAGASIN, 'readwrite')
-        fn(tx.objectStore(MAGASIN))
+        try {
+          fn(tx.objectStore(MAGASIN))
+        } catch (e) {
+          // Une requête REFUSÉE sur-le-champ (clonage, quota levé au `put`) : celles
+          // déjà posées dans la même transaction ne se valident pas seules à la fin
+          // de la tâche — un lot s'écrit en entier ou pas du tout (garde L2a).
+          try {
+            tx.abort()
+          } catch {
+            // déjà finie : rien n'a été validé
+          }
+          reject(e)
+          return
+        }
         /**
          * VALIDÉE SANS ATTENDRE LA FIN DE LA TÂCHE — la doctrine d'`ecrireMaintenant`
          * (persist.ts). Sans elle, l'écriture lancée par `visibilitychange` /
          * `pagehide` au rechargement (F5, « Recharger » d'A30/A57) mourait avec le
          * document avant l'auto-validation : le dernier réglage d'une brosse perso
-         * était PERDU (garde L1 : 0 sur 5). La requête est unique et déjà posée —
-         * rien ne s'enchaîne dans un `onsuccess` —, donc `commit()` vient bien
-         * APRÈS la dernière requête (leçon n°163).
+         * était PERDU (garde L1 : 0 sur 5). Les requêtes sont toutes posées par
+         * `fn`, d'affilée — rien ne s'enchaîne dans un `onsuccess` —, donc
+         * `commit()` vient bien APRÈS la dernière (leçon n°163).
          */
         tx.commit()
         tx.oncomplete = () => resolve()
@@ -203,6 +265,17 @@ function ecrire(fn: (m: IDBObjectStore) => void): Promise<void> {
 
 export function ecrireBrosse(def: BrosseDef): Promise<void> {
   return ecrire((m) => m.put(def))
+}
+
+/**
+ * UN LOT EN UNE TRANSACTION — l'import d'un fichier (garde L2a). Une écriture par
+ * brosse laissait, sur une panne de la 2e, un lot AMPUTÉ sur le disque et entier
+ * en mémoire (« Lot 1, 3 » relus après F5) ; ici, tout ou rien.
+ */
+export function ecrireBrosses(defs: readonly BrosseDef[]): Promise<void> {
+  return ecrire((m) => {
+    for (const d of defs) m.put(d)
+  })
 }
 
 export function effacerBrosse(id: IdPerso): Promise<void> {

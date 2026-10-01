@@ -1,4 +1,4 @@
-import type { BrosseDef } from './bibliotheque'
+import { citer, type BrosseDef } from './bibliotheque'
 
 /**
  * LE FICHIER DE BROSSES — `.encrebrosse` (une brosse) et `.encrebrosses` (une
@@ -214,18 +214,40 @@ export async function lireFichierBrosses(donnees: Uint8Array | ArrayBuffer): Pro
     throw new ErreurFichierBrosses('json', 'Fichier de brosses illisible : le manifeste est corrompu.')
   }
   if (m.format !== 'encre-brosses') {
-    throw new ErreurFichierBrosses('format', `Ce fichier annonce le format « ${String(m.format)} », pas « encre-brosses ».`)
+    throw new ErreurFichierBrosses('format', `Ce fichier annonce le format « ${citer(m.format)} », pas « encre-brosses ».`)
   }
   const version = typeof m.version === 'number' && Number.isInteger(m.version) ? m.version : 0
   if (version > BROSSES_VERSION) {
     throw new ErreurFichierBrosses('version', `Ce fichier de brosses a été écrit par une version plus récente (format v${version}, cette application lit jusqu’à v${BROSSES_VERSION}) — mets l’application à jour.`)
   }
   if (version < 1) {
-    throw new ErreurFichierBrosses('format', `Fichier de brosses sans version lisible (« ${String(m.version)} »).`)
+    throw new ErreurFichierBrosses('format', `Fichier de brosses sans version lisible (« ${citer(m.version)} »).`)
   }
   const avertissements: string[] = []
   const CONNUS = new Set(['format', 'version', 'app', 'build', 'date', 'famille', 'brosses'])
-  for (const k of Object.keys(m)) if (!CONNUS.has(k)) avertissements.push(`champ de manifeste inconnu, ignoré : « ${k} »`)
+  /**
+   * Les champs inconnus, NOMMÉS mais PLAFONNÉS (garde L2a-bis) : un avertissement
+   * par clef, recopiée telle quelle, puis un `console.warn` chacun — un manifeste
+   * de 2,3 Mo à un million de clefs gelait la page ~10 s, une clef de 30 Mo
+   * partait entière en console. Les cinq premières sont citées, les autres comptées.
+   *
+   * LA MAIN RENDUE AVANT DE LES ÉNUMÉRER : sur ce manifeste, `JSON.parse` coûte
+   * ~260 ms (inévitable) et `Object.keys` ~150 ms de plus (V8 retrie l'ordre
+   * d'insertion d'un objet en mode dictionnaire). Dans la même tâche, le gel
+   * s'additionne ; séparées, une frame passe entre les deux (mesuré : 455 → 280 ms).
+   * Un saut de tâche (~1 ms) sur un fichier sain : c'est un dépôt, pas une frame.
+   */
+  await new Promise<void>((ok) => setTimeout(ok, 0))
+  const inconnus: string[] = []
+  let autres = 0
+  for (const k of Object.keys(m)) {
+    if (CONNUS.has(k)) continue
+    if (inconnus.length < 5) inconnus.push(`« ${citer(k)} »`)
+    else autres++
+  }
+  if (inconnus.length > 0) {
+    avertissements.push(`champ(s) de manifeste inconnu(s), ignoré(s) : ${inconnus.join(', ')}${autres > 0 ? ` et ${autres} autre(s)` : ''}`)
+  }
   if (!Array.isArray(m.brosses) || m.brosses.length === 0) {
     throw new ErreurFichierBrosses('vide', 'Ce fichier de brosses ne contient aucune brosse.')
   }

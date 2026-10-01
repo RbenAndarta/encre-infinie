@@ -65,6 +65,34 @@
  *      brosses connues ; deux perso du même nom : « ambiguë » ; le preset qui la
  *      nomme survit au rechargement du document (la base le ramenait à « pen »).
  *
+ * L2a-bis — LES TROIS DÉFAUTS DE LA GARDE L2a :
+ *  (K) PANNE DE DISQUE pendant l'import d'un lot de 3 — la 2e écriture refusée
+ *      sur-le-champ (quota levé au `put`, l'injection de la garde), la 2e qui
+ *      échoue après coup (la transaction avorte), la base tenue par un autre
+ *      onglet (10 s) : mémoire, disque et relecture après F5 disent la même chose,
+ *      le lot ENTIER ou RIEN, et UN seul message, vrai (la base : « 3 brosses
+ *      importées » puis l'échec de la seule « Lot 3 », lot amputé « Lot 1, 3 »).
+ *      Et deux imports du même fichier qui se CHEVAUCHENT : deux noms distincts
+ *      (le lot n'est ouvert qu'après le disque — les noms en vol sont réservés).
+ *  (V) L'IMPORT D'UNE BROSSE PENDANT UN GESTE — en plein lasso et en plein trait :
+ *      l'outil ne change pas, la sélection du lasso est celle du même lasso sans
+ *      import, les points du trait ceux du même trait sans import (la base :
+ *      l'outil passe à la brosse importée sous la main — sélection posée sous une
+ *      brosse, fin du trait passée à sa courbe), et « importée » est dit.
+ *  (B) UNE FAMILLE DE 30 Mo dans un fichier de 30 Ko, avec tous les autres
+ *      champs libres géants (nom, champs inconnus, mémoires) : la définition
+ *      rangée reste petite, la famille bornée, une écriture au repos ≤ 1 ms (la
+ *      base : 30 Mo rangés, ~20 ms de `JSON.stringify` par repos).
+ *  (T) LES CHAÎNES D'UN FICHIER HOSTILE DANS LES MESSAGES (garde L2a-bis) — un
+ *      identifiant, un moteur, un format, une version de 30 Mo, un million de
+ *      clefs inconnues, une clef de 30 Mo, un nom de 30 Mo à espaces alternés (et
+ *      la normalisation du nom, désormais à la volée, prouvée ÉQUIVALENTE à celle
+ *      d'avant sur un corpus) : le toast reste court, la console reçoit
+ *      au plus UN avertissement, et le plus grand trou entre deux frames ne dépasse
+ *      pas la part inévitable (décoder + parser le manifeste) de plus de 100 ms
+ *      (avant : toasts de 31 M caractères, des secondes de gel ; un `console.warn`
+ *      par clef inconnue, plus de 20 s).
+ *
  * Le CORPUS au pixel (`?seed=100000` ×3 vues, `?seed=8000`, document de Reda,
  * `legacy`) est le banc existant `banc:couverture-temoin`, joué arbre ↔ témoin.
  *
@@ -81,7 +109,7 @@
 
 import { readFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { frame, geste, jouer, ouvrir } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
@@ -1268,6 +1296,667 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
       j.cas('(A) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
     } finally {
       await fermer()
+    }
+  }
+
+  /* ═══════════════ L2a-bis — les trois défauts de la garde L2a ═══════════════ */
+
+  /** Les toasts au fil de l'eau : chaque texte que `#toast` a PORTÉ, dans l'ordre
+   * (observateur posé avant le moindre script de l'app, `ouvrir({ init })`). */
+  const ECOUTE_TOASTS = () => {
+    window.__toasts = []
+    const brancher = () => {
+      const el = document.getElementById('toast')
+      if (el === null) {
+        setTimeout(brancher, 20)
+        return
+      }
+      new MutationObserver(() => {
+        const s = el.textContent ?? ''
+        if (s !== '' && window.__toasts.at(-1) !== s) window.__toasts.push(s)
+      }).observe(el, { childList: true, characterData: true, subtree: true })
+    }
+    brancher()
+  }
+  /** Les octets d'un export de la brosse COURANTE, en base64 (le gabarit des fichiers forgés). */
+  const exportCourant = (page) =>
+    page.evaluate(async () => {
+      const r = await window.__encre.tools.exporterBrosses('brosse', false)
+      if (!r.ok) return null
+      let s = ''
+      for (let i = 0; i < r.octets.length; i += 0x8000) s += String.fromCharCode(...r.octets.subarray(i, i + 0x8000))
+      return btoa(s)
+    })
+  /** IMPORTE des octets par le chemin de la main (`importerFichierBrosses`, celui du
+   * bouton et du dépôt) ; le journal des toasts repart de zéro. */
+  const importerOctets = (page, nom, octets) =>
+    page.evaluate(({ nom, b64 }) => {
+      const bin = atob(b64)
+      const u = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+      window.__toasts.length = 0
+      window.__encre.tools.importerFichierBrosses(new File([u], nom))
+    }, { nom, b64: Buffer.from(octets).toString('base64') })
+  /** Attend l'ISSUE d'un import (un toast qui en parle, ≤ `ms`), puis les écritures
+   * en vol et 300 ms : rend les toasts portés depuis l'import. */
+  const issueImport = async (page, ms) => {
+    const fin = Date.now() + ms
+    while (Date.now() < fin && !(await page.evaluate(() => window.__toasts.some((s) => /import/i.test(s))))) await page.waitForTimeout(100)
+    await page.evaluate(() => window.__encre.tools.brossesEcrites())
+    await page.waitForTimeout(300)
+    return page.evaluate(() => [...window.__toasts])
+  }
+  const nomsPerso = async (page) => ((await biblio(page)) ?? []).filter((x) => !x.usine).map((x) => x.nom)
+
+  /* ─────────────── (K) panne de disque pendant un import : tout ou rien, un seul message vrai ─────────────── */
+  if (joue('K')) {
+    /**
+     * LE JUGE : la mémoire, le disque et la relecture après F5 portent le MÊME lot —
+     * ENTIER (3) ou VIDE (0) —, et UN seul message a été porté, vrai : « 3 brosses
+     * importées » pour le lot entier ; pour le lot vide, un refus qui dit « rien n'a
+     * été ajouté » et NOMME la cause.
+     */
+    const jugerLot = (e, cause) => {
+      const meme = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+      if (!meme(e.memoire, e.disque) || !meme(e.memoire, e.relue) || e.toasts.length !== 1) return false
+      if (e.memoire.length === 3) return /3 brosses importées/.test(e.toasts[0])
+      return e.memoire.length === 0 && /non importé/.test(e.toasts[0]) && /rien n’a été ajouté/.test(e.toasts[0]) && cause.test(e.toasts[0])
+    }
+    const lots = (noms) => noms.filter((x) => /^Lot \d$/.test(x)).sort()
+    const PANNES = [
+      { nom: 'la 2e écriture REFUSÉE sur-le-champ (quota levé au `put`, l’injection de la garde)', cle: 'immediate', cause: /quota simulé/ },
+      // Une requête qui échoue À L'EXÉCUTION fait avorter la transaction ; le message
+      // nomme alors le refus sans le détail de la requête (`tx.error` n'est posé qu'à l'abandon).
+      { nom: 'la 2e écriture qui ÉCHOUE après coup (la transaction avorte)', cle: 'differee', cause: /refusée|exists/i },
+      { nom: 'la base TENUE par un autre onglet (ouverture bloquée, 10 s)', cle: 'tenue', cause: /ne répond pas/ },
+    ]
+    for (const panne of PANNES) {
+      const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H, init: ECOUTE_TOASTS })
+      try {
+        // Une perso DÉJÀ sur le disque : son retour après F5 dit que la base a été relue.
+        await page.evaluate(async () => {
+          const t = window.__encre.tools
+          t.choisirBrosse('pen')
+          t.dupliquerBrosse()
+          await t.brossesEcrites()
+          t.choisirBrosse('pen')
+        })
+        const gabarit = relireFichier(Buffer.from(await exportCourant(page), 'base64')).manifeste
+        const oct = ecrireFichier({ ...gabarit, brosses: [1, 2, 3].map((k) => ({ ...gabarit.brosses[0], nom: `Lot ${k}` })) })
+        let tenue = null
+        if (panne.cle === 'tenue') {
+          // Le motif de la garde : un onglet B tient une connexion v1 sans jamais la
+          // rendre, un onglet C demande la v2 (bloquée) — toute ouverture suivante
+          // de la base attend derrière elle. Deux pages du même contexte, hors de l'app.
+          const ctx = page.context()
+          const B = await ctx.newPage()
+          await B.goto(new URL('package.json', BASE).href)
+          await B.evaluate(() => new Promise((ok) => {
+            const q = indexedDB.open('encre-brosses', 1)
+            q.onsuccess = () => {
+              window.__tenue = q.result
+              ok()
+            }
+          }))
+          const C = await ctx.newPage()
+          await C.goto(new URL('package.json', BASE).href)
+          await C.evaluate(() => {
+            const q = indexedDB.open('encre-brosses', 2)
+            q.onblocked = () => {
+              window.__bloquee = true
+            }
+            window.__q = q
+          })
+          await page.waitForTimeout(300)
+          tenue = { B, C }
+        } else {
+          await page.evaluate((immediate) => {
+            const put = IDBObjectStore.prototype.put
+            window.__putOrigine = put
+            let id1 = null
+            IDBObjectStore.prototype.put = function (v, ...a) {
+              if (this.name === 'brosses' && v?.nom === 'Lot 1') id1 = v.id
+              if (this.name === 'brosses' && v?.nom === 'Lot 2') {
+                if (immediate) throw new DOMException('quota simulé', 'QuotaExceededError')
+                // `add` sur la clef de « Lot 1 » : une ConstraintError à l'EXÉCUTION.
+                return this.add({ ...v, id: id1 })
+              }
+              return put.call(this, v, ...a)
+            }
+          }, panne.cle === 'immediate')
+        }
+        const t0 = Date.now()
+        await importerOctets(page, 'lot.encrebrosses', oct)
+        const toasts = await issueImport(page, 15000)
+        const ms = Date.now() - t0
+        const memoire = lots(await nomsPerso(page))
+        let bloquee = null
+        if (tenue !== null) {
+          bloquee = await tenue.C.evaluate(() => window.__bloquee === true)
+          // C D'ABORD : B fermé le premier laisserait passer la montée v2 de C, et
+          // l'app (v1) ne rouvrirait plus la base après F5.
+          await tenue.C.close()
+          await tenue.B.close()
+        } else {
+          await page.evaluate(() => {
+            IDBObjectStore.prototype.put = window.__putOrigine
+          })
+        }
+        const disque = lots(((await baseBrosses(page))?.brosses ?? []).map((x) => x.nom))
+        await recharger(page)
+        const temoinRelu = await attendrePerso(page, 'Stylo 2')
+        const relue = lots(await nomsPerso(page))
+        const etat = { memoire, disque, relue, toasts }
+        j.cas(`(K) ${panne.nom}, sur un lot de 3 : mémoire = disque = relue après F5 (les 3 ou aucune), et UN seul message, vrai`,
+          'tout ou rien · 1 message', { ...etat, ms, ...(bloquee === null ? {} : { bloquee }), baseRelue: temoinRelu !== null },
+          temoinRelu !== null && bloquee !== false && jugerLot(etat, panne.cause))
+        j.cas(`(K) ${panne.cle} : aucune erreur de page`, '[]', erreurs, erreurs.length === 0)
+      } finally {
+        await fermer()
+      }
+    }
+    // DEUX IMPORTS QUI SE CHEVAUCHENT — le disque d'abord ouvre une fenêtre entre le
+    // choix des noms et l'ouverture du lot : le même fichier lancé deux fois sans
+    // attendre le premier rend deux noms distincts, jamais deux tuiles « Double ».
+    {
+      const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+      try {
+        await page.evaluate(() => window.__encre.tools.choisirBrosse('pen'))
+        const gabarit = relireFichier(Buffer.from(await exportCourant(page), 'base64')).manifeste
+        const oct = ecrireFichier({ ...gabarit, brosses: [{ ...gabarit.brosses[0], nom: 'Double' }] })
+        const r = await page.evaluate(async (b64) => {
+          const bin = atob(b64)
+          const octets = () => {
+            const u = new Uint8Array(bin.length)
+            for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+            return u
+          }
+          const t = window.__encre.tools
+          const [a, b] = await Promise.all([t.importerBrosses(octets()), t.importerBrosses(octets())])
+          await t.brossesEcrites()
+          return { noms: [a.importees[0]?.nom, b.importees[0]?.nom], registre: t.bibliotheque().filter((x) => !x.usine).map((x) => x.nom).sort() }
+        }, oct.toString('base64'))
+        const disque = ((await baseBrosses(page))?.brosses ?? []).map((x) => x.nom).sort()
+        j.cas('(K) deux imports du même fichier qui se CHEVAUCHENT : deux noms distincts, au registre comme sur le disque', '« Double » · « Double (2) »',
+          { ...r, disque }, JSON.stringify(r.registre) === '["Double","Double (2)"]' && JSON.stringify(disque) === '["Double","Double (2)"]')
+        j.cas('(K) chevauchement : aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+      } finally {
+        await fermer()
+      }
+    }
+    j.cas('(K) contre-preuve : l’état que la garde a mesuré (mémoire « Lot 1, 2, 3 », disque et relue « Lot 1, 3 », deux messages) ne passe pas le juge',
+      'tout ou rien · 1 message', 'jugé',
+      jugerLot({
+        memoire: ['Lot 1', 'Lot 2', 'Lot 3'], disque: ['Lot 1', 'Lot 3'], relue: ['Lot 1', 'Lot 3'],
+        toasts: ['3 brosses importées', 'La brosse « Lot 2 » n’a pas pu être enregistrée (quota simulé) — elle vit le temps de la session'],
+      }, /quota simulé/),
+      { contrePreuve: true })
+  }
+
+  /* ─────────────── (V) l'import d'UNE brosse pendant un geste : l'outil ne bouge pas ─────────────── */
+  if (joue('V')) {
+    /**
+     * Un geste en DEUX TEMPS : le posé et la première moitié, `entre()`, la seconde
+     * moitié et le relâché. Horloge RÉGULIÈRE (le motif de `geste`, harnais) : les
+     * deux moitiés sont horodatées sur la même grille de 240 Hz quel que soit le
+     * temps passé dans `entre()` — le même geste, à l'événement près, avec ou sans import.
+     */
+    const gesteEnDeux = async (cdp, pts, k, entre, type) => {
+      const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: type, modifiers: 0 }
+      const t0 = Date.now() / 1000
+      const ev = (i, quoi) => ({ ...commun, type: quoi, x: pts[i][0], y: pts[i][1], force: pts[i][2] ?? 0.5, timestamp: t0 + i / 240 })
+      await cdp.send('Input.dispatchMouseEvent', ev(0, 'mousePressed'))
+      for (let i = 1; i < k; i++) await cdp.send('Input.dispatchMouseEvent', ev(i, 'mouseMoved'))
+      await entre()
+      for (let i = k; i < pts.length; i++) await cdp.send('Input.dispatchMouseEvent', ev(i, 'mouseMoved'))
+      await cdp.send('Input.dispatchMouseEvent', { ...ev(pts.length - 1, 'mouseReleased'), buttons: 0, force: 0 })
+    }
+    /**
+     * LA BROSSE À IMPORTER : une copie du Stylo à la courbe de pression EXTRÊME
+     * (toute pression ≥ 0,1 devient 1) — choisie en plein trait, elle marquerait
+     * chaque point de la seconde moitié. Exportée puis supprimée : la bibliothèque
+     * repart du Stylo seul, et l'import la ramène sous son nom, « Stylo 2 ».
+     */
+    const preparer = async (page) => {
+      const pose = await page.evaluate(() => {
+        const t = window.__encre.tools
+        t.choisirBrosse('pen')
+        const id = t.dupliquerBrosse()
+        window.__copie = id
+        return t.poserInstantane({ ...t.instantane(), courbe: [[0, 0], [0.1, 1], [1, 1]] })
+      })
+      const b64 = await exportCourant(page)
+      await page.evaluate(async () => {
+        const t = window.__encre.tools
+        t.supprimerBrosse(window.__copie)
+        await t.brossesEcrites()
+        t.choisirBrosse('pen')
+      })
+      return pose && b64 !== null ? Buffer.from(b64, 'base64') : null
+    }
+    /** Pendant le geste : l'import, attendu jusqu'à son annonce, complété à 400 ms
+     * (la pause du geste témoin) — et l'outil lu à cet instant. */
+    const importerPendant = (page, fichier, lu) => async () => {
+      const t0 = Date.now()
+      await importerOctets(page, 'Stylo 2.encrebrosse', fichier)
+      for (let i = 0; i < 100 && !(await page.evaluate(() => window.__toasts.some((s) => /import/i.test(s)))); i++) await page.waitForTimeout(50)
+      lu.outil = await outil(page)
+      const reste = 400 - (Date.now() - t0)
+      if (reste > 0) await page.waitForTimeout(reste)
+    }
+    const apres = (page) =>
+      page.evaluate(() => ({
+        outil: window.__encre.tools.tool,
+        perso: window.__encre.tools.bibliotheque().filter((x) => !x.usine).map((x) => x.nom),
+        toasts: [...window.__toasts],
+        toast: document.getElementById('toast')?.textContent ?? '',
+      }))
+    /** Le dernier trait vivant : ses points bruts (x, y, pression) et sa brosse. */
+    const traitBrut = (page) =>
+      page.evaluate(() => {
+        const v = window.__encre.strokes.filter((s) => !s.deleted)
+        const s = v[v.length - 1]
+        return s ? { id: s.id, pts: Array.from(s.points), brush: JSON.stringify(s.brush) } : null
+      })
+    /** L'écart entre deux traits du même geste : max |Δ| des positions et des
+     * pressions, point à point (∞ si leur nombre diffère). */
+    const ecart = (a, b) => {
+      if (a === null || b === null || a.pts.length !== b.pts.length) return { pos: Infinity, p: Infinity, n: [a && a.pts.length / 3, b && b.pts.length / 3] }
+      let pos = 0
+      let p = 0
+      for (let i = 0; i < a.pts.length; i += 3) {
+        pos = Math.max(pos, Math.abs(a.pts[i] - b.pts[i]), Math.abs(a.pts[i + 1] - b.pts[i + 1]))
+        p = Math.max(p, Math.abs(a.pts[i + 2] - b.pts[i + 2]))
+      }
+      return { pos: +pos.toFixed(4), p: +p.toFixed(4), n: a.pts.length / 3 }
+    }
+    // Le bruit admis : l'horloge des gestes au grain de Chrome (harnais, `HZ_GESTE`).
+    // Un trait passé à la courbe extrême s'en écarte de plusieurs dixièmes en pression.
+    const intact = (e) => e.pos <= 0.5 && e.p <= 0.02
+
+    // ─── en plein TRAIT ───
+    {
+      const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H, init: ECOUTE_TOASTS })
+      try {
+        const fichier = await preparer(page)
+        if (fichier === null) {
+          j.cas('(V) la brosse à importer se prépare (copie, courbe extrême, export)', 'fichier', 'aucun', false)
+        } else {
+          const pts = vague(250, 950, 400, 60)
+          const k = 30
+          await gesteEnDeux(cdp, pts, k, () => page.waitForTimeout(400), 'pen')
+          await frame(page, 3)
+          const temoin = await traitBrut(page)
+          await page.waitForTimeout(300)
+          const lu = { outil: null }
+          await gesteEnDeux(cdp, pts, k, importerPendant(page, fichier, lu), 'pen')
+          await frame(page, 3)
+          const trait = await traitBrut(page)
+          const a = await apres(page)
+          j.cas('(V) import d’UNE brosse en plein TRAIT : l’outil reste le Stylo (pendant et après), la brosse est rangée, et « importée » est dit',
+            'pen · pen · Stylo 2 rangée · « importée »', { pendant: lu.outil, ...a },
+            temoin !== null && trait !== null && trait.id !== temoin.id && lu.outil === 'pen' && a.outil === 'pen' && a.perso.includes('Stylo 2') &&
+              /« Stylo 2 » importée/.test(a.toast) && /importée/.test(a.toasts.at(-1) ?? ''))
+          const e = ecart(temoin, trait)
+          j.cas('(V) …et le trait FINIT INTACT : les points du même geste sans import (positions ≤ 0,5 px, pressions ≤ 0,02), même brosse',
+            '≤ 0,5 px · ≤ 0,02 · brush égal', { ...e, brush: trait?.brush === temoin?.brush },
+            intact(e) && trait?.brush === temoin?.brush)
+          // CONTRE-PREUVE : le même geste tracé AVEC la brosse importée — ce qu'aurait
+          // donné une bascule au posé ; l'écart doit se voir.
+          await page.evaluate(() => {
+            const t = window.__encre.tools
+            const b = t.bibliotheque().find((x) => !x.usine && x.nom === 'Stylo 2')
+            if (b) t.choisirBrosse(b.id)
+          })
+          await page.waitForTimeout(300)
+          await gesteEnDeux(cdp, pts, k, () => page.waitForTimeout(400), 'pen')
+          await frame(page, 3)
+          const ec = ecart(temoin, await traitBrut(page))
+          j.cas('(V) contre-preuve : le même geste avec la brosse importée a les points du Stylo', '≤ 0,5 px · ≤ 0,02', ec, intact(ec), { contrePreuve: true })
+        }
+        j.cas('(V) trait : aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+      } finally {
+        await fermer()
+      }
+    }
+
+    // ─── en plein LASSO ─── (deux pages : le même document — trois traits posés par
+    // les mêmes gestes —, le même lasso, avec et sans import)
+    const lasso = async (avecImport) => {
+      const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H, init: ECOUTE_TOASTS })
+      try {
+        const fichier = await preparer(page)
+        for (const y of [360, 400, 440]) await geste(cdp, segment(500, y, 700, y, 12, 0.6), { type: 'pen' })
+        await frame(page, 3)
+        await choisirOutil(page, 'lasso')
+        const avant = await outil(page)
+        const coins = [[400, 300], [800, 300], [800, 500], [400, 500], [400, 305]]
+        const poly = []
+        for (let c = 0; c < coins.length - 1; c++) {
+          for (let i = 0; i < 16; i++) {
+            const u = i / 16
+            poly.push([coins[c][0] + (coins[c + 1][0] - coins[c][0]) * u, coins[c][1] + (coins[c + 1][1] - coins[c][1]) * u, 0.5])
+          }
+        }
+        poly.push([...coins[coins.length - 1], 0.5])
+        const lu = { outil: null }
+        const entre = avecImport && fichier !== null ? importerPendant(page, fichier, lu) : () => page.waitForTimeout(400)
+        await gesteEnDeux(cdp, poly, 32, entre, 'mouse')
+        // La sélection se résout après le relâché (le motif de `banc:lasso-profond`).
+        await page.waitForTimeout(400)
+        await frame(page, 3)
+        const a = await apres(page)
+        const sel = await page.evaluate(() => window.__encre.selectionIds().slice().sort((x, y) => x - y))
+        return { fichier: fichier !== null, avant, pendant: lu.outil, ...a, sel, erreurs: [...erreurs] }
+      } finally {
+        await fermer()
+      }
+    }
+    const lt = await lasso(false)
+    const li = await lasso(true)
+    j.cas('(V) prémisse : le lasso SANS import prend des traits du document', 'lasso · > 0 trait', { outil: lt.outil, n: lt.sel.length },
+      lt.fichier && lt.avant === 'lasso' && lt.outil === 'lasso' && lt.sel.length > 0)
+    j.cas('(V) import d’UNE brosse en plein LASSO : l’outil reste le lasso, la sélection est celle du même lasso sans import, la brosse est rangée et « importée » est dit',
+      'lasso · même sélection · Stylo 2 · « importée »',
+      { pendant: li.pendant, outil: li.outil, n: li.sel.length, memeSel: JSON.stringify(li.sel) === JSON.stringify(lt.sel), perso: li.perso, toasts: li.toasts, toast: li.toast },
+      li.fichier && li.pendant === 'lasso' && li.outil === 'lasso' && li.sel.length > 0 && JSON.stringify(li.sel) === JSON.stringify(lt.sel) &&
+        li.perso.includes('Stylo 2') && /« Stylo 2 » importée/.test(li.toast))
+    j.cas('(V) lasso : aucune erreur de page', '[] []', [lt.erreurs, li.erreurs], lt.erreurs.length + li.erreurs.length === 0)
+  }
+
+  /* ─────────────── (B) une famille de 30 Mo : bornée à l'entrée ─────────────── */
+  if (joue('B')) {
+    const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+    try {
+      await page.evaluate(() => window.__encre.tools.choisirBrosse('pen'))
+      const gabarit = relireFichier(Buffer.from(await exportCourant(page), 'base64')).manifeste
+      const b0 = gabarit.brosses[0]
+      const MO = 1024 * 1024
+      const KO = 1024
+      // TOUS les champs libres géants (le « seul champ libre » se vérifie, il ne se
+      // suppose pas) : la famille (30 Mo, la mesure de la garde), le nom, un champ
+      // inconnu de l'enveloppe, des réglages et de leur base, cent mémoires — le
+      // tout sous le plafond de décompression du conteneur (32 Mo).
+      const lourde = {
+        ...b0,
+        nom: 'Lourde' + 'x'.repeat(256 * KO),
+        famille: 'x'.repeat(30 * MO),
+        licorne: 'x'.repeat(256 * KO),
+        reglages: { ...b0.reglages, licorne: 'x'.repeat(256 * KO), base: { ...b0.reglages.base, licorne: 'x'.repeat(256 * KO) } },
+        memoires: Array(100).fill(b0.reglages),
+      }
+      const oct = ecrireFichier({ ...gabarit, brosses: [lourde] })
+      const r = await page.evaluate(async (b64) => {
+        const bin = atob(b64)
+        const u = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+        const t = window.__encre.tools
+        const imp = await t.importerBrosses(u)
+        await t.brossesEcrites()
+        const id = imp.importees[0]?.id ?? null
+        if (id === null) return { ok: imp.ok, refus: imp.refus, id: null }
+        const def = t.perso.get(id)
+        // Une ÉCRITURE AU REPOS (`persisterPerso`) resérialise la définition à chaque
+        // fois, même inchangée — médiane de 15, la brosse n'étant pas l'outil courant.
+        const tours = []
+        for (let i = 0; i < 15; i++) {
+          const t1 = performance.now()
+          t.persisterPerso(id)
+          tours.push(performance.now() - t1)
+        }
+        tours.sort((a, b) => a - b)
+        // Le gabarit SANS borne : la même définition portant 30 Mo de famille (la contre-preuve).
+        const geante = { ...def, famille: 'x'.repeat(30 * 1024 * 1024) }
+        const t2 = performance.now()
+        JSON.stringify(geante)
+        const sansBorneMs = performance.now() - t2
+        return {
+          ok: imp.ok, id, kio: +(JSON.stringify(def).length / 1024).toFixed(1), famille: def.famille.length, nom: def.nom.length,
+          memoires: def.memoires.length, rangee: t.bibliotheque().find((x) => x.id === id)?.famille,
+          persisterMs: +tours[7].toFixed(3), sansBorneMs: +sansBorneMs.toFixed(1),
+        }
+      }, oct.toString('base64'))
+      const disque = r.id === null ? null : await page.evaluate(async (id) => {
+        const db = await new Promise((res, rej) => {
+          const q = indexedDB.open('encre-brosses')
+          q.onsuccess = () => res(q.result)
+          q.onerror = () => rej(q.error)
+        })
+        try {
+          const rec = await new Promise((res, rej) => {
+            const tx = db.transaction('brosses', 'readonly')
+            const g = tx.objectStore('brosses').get(id)
+            tx.oncomplete = () => res(g.result)
+            tx.onerror = () => rej(tx.error)
+          })
+          return rec ? { famille: rec.famille.length, kio: +(JSON.stringify(rec).length / 1024).toFixed(1) } : null
+        } finally {
+          db.close()
+        }
+      }, r.id)
+      j.cas('(B) un fichier de 30 Ko à champs libres géants (famille 30 Mo, nom, champs inconnus, 100 mémoires) : famille bornée (≤ 40, rangée sous « encrage », celle du moteur), nom ≤ 40, 4 mémoires, définition < 16 Kio en mémoire ET sur le disque',
+        '≤ 40 · encrage · ≤ 40 · 4 · < 16 Kio ×2', { compresseKio: Math.round(oct.length / 1024), ...r, disque },
+        r.ok === true && r.famille <= 40 && r.rangee === 'encrage' && r.nom <= 40 && r.memoires === 4 && r.kio < 16 && disque !== null && disque.famille <= 40 && disque.kio < 16)
+      j.cas('(B) une écriture au repos de cette brosse (`persisterPerso`) : ≤ 1 ms (médiane de 15)', '≤ 1 ms', r.persisterMs, r.persisterMs <= 1)
+      j.cas('(B) contre-preuve : la même définition portant ses 30 Mo de famille se sérialise en ≤ 1 ms', '≤ 1 ms', r.sansBorneMs, r.sansBorneMs <= 1, { contrePreuve: true })
+      if (r.id !== null) {
+        await recharger(page)
+        let relue = null
+        for (let k = 0; k < 100 && relue === null; k++) {
+          relue = await page.evaluate((id) => window.__encre.tools.perso.get(id)?.famille.length ?? null, r.id)
+          if (relue === null) await page.waitForTimeout(100)
+        }
+        j.cas('(B) rechargée : la brosse revient, sa famille relue reste bornée', 'relue, ≤ 40', relue, relue !== null && relue <= 40)
+      }
+      j.cas('(B) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ─────────────── (T) les chaînes d'un fichier HOSTILE dans les messages : bornées, sans gel ─────────────── */
+  if (joue('T')) {
+    /** Toasts ET `console.warn` au fil de l'eau. Le `console.warn` d'origine est
+     * TOUJOURS appelé : c'est son coût (un million d'appels) qu'on mesure. */
+    const ECOUTE_TOASTS_WARNS = () => {
+      window.__toasts = []
+      window.__warns = []
+      const w = console.warn.bind(console)
+      console.warn = (...a) => {
+        window.__warns.push(a.map(String).join(' '))
+        w(...a)
+      }
+      const brancher = () => {
+        const el = document.getElementById('toast')
+        if (el === null) {
+          setTimeout(brancher, 20)
+          return
+        }
+        new MutationObserver(() => {
+          const s = el.textContent ?? ''
+          if (s !== '' && window.__toasts.at(-1) !== s) window.__toasts.push(s)
+        }).observe(el, { childList: true, characterData: true, subtree: true })
+      }
+      brancher()
+    }
+    /**
+     * UN IMPORT CHRONOMÉTRÉ par le chemin de la main (`importerFichierBrosses`) :
+     * le plus grand trou entre deux frames, de l'import à 1,5 s après son annonce ;
+     * et, mesurée À PART avant (même texte), la part INÉVITABLE — décoder et parser
+     * le manifeste : aucun correctif d'interpolation ne la retire.
+     */
+    const importChrono = (page, b64, nomFichier) =>
+      page.evaluate(async ({ b64, nomFichier }) => {
+        const bin = atob(b64)
+        const u = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+        const brut = new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+        const lm = new DataView(brut.buffer).getUint32(8, true)
+        const tp = performance.now()
+        JSON.parse(new TextDecoder().decode(brut.subarray(12, 12 + lm)))
+        const parseMs = performance.now() - tp
+        await new Promise((ok) => setTimeout(ok, 300))
+        let dernier = performance.now()
+        let trou = 0
+        let actif = true
+        const boucle = () => {
+          const n = performance.now()
+          trou = Math.max(trou, n - dernier)
+          dernier = n
+          if (actif) requestAnimationFrame(boucle)
+        }
+        requestAnimationFrame(boucle)
+        await new Promise((ok) => setTimeout(ok, 200))
+        trou = 0
+        window.__toasts.length = 0
+        window.__warns.length = 0
+        const t0 = performance.now()
+        window.__encre.tools.importerFichierBrosses(new File([u], nomFichier))
+        await new Promise((ok) => {
+          const v = () => (window.__toasts.length > 0 || performance.now() - t0 > 90000 ? ok() : setTimeout(v, 5))
+          v()
+        })
+        const toastMs = performance.now() - t0
+        await new Promise((ok) => setTimeout(ok, 1500))
+        actif = false
+        const warns = window.__warns.filter((s) => s.includes('fichier de brosses'))
+        const toast = window.__toasts[0] ?? ''
+        return {
+          parseMs: +parseMs.toFixed(1), trouMs: Math.round(trou), toastMs: Math.round(toastMs),
+          longueurToast: toast.length, toast: toast.slice(0, 150),
+          warns: warns.length, longueurWarns: warns.reduce((a, s) => a + s.length, 0), warn: (warns[0] ?? '').slice(0, 150),
+        }
+      }, { b64, nomFichier })
+    const G = 'x'.repeat(30 * 1024 * 1024)
+    const CAS = [
+      { cle: 'normal', nom: 'un fichier SAIN (prémisse : l’instrument ne voit pas de gel là où il n’y en a pas)', faire: (m) => m },
+      { cle: 'id', nom: 'identifiant de 30 Mo (moteur inconnu : le refus cite l’identifiant)', faire: (m) => ({ ...m, brosses: [{ ...m.brosses[0], id: 'perso-' + G, moteur: 'licorne' }] }) },
+      { cle: 'moteur', nom: 'moteur de 30 Mo', faire: (m) => ({ ...m, brosses: [{ ...m.brosses[0], moteur: G }] }) },
+      { cle: 'format', nom: 'format de manifeste de 30 Mo', faire: (m) => ({ ...m, format: G }) },
+      { cle: 'version', nom: 'version de manifeste de 30 Mo (une chaîne)', faire: (m) => ({ ...m, version: G }) },
+      {
+        cle: 'clefs', nom: 'un MILLION de clefs inconnues au manifeste',
+        faire: (m) => {
+          const o = { ...m }
+          for (let i = 0; i < 1000000; i++) o['k' + i] = 0
+          return o
+        },
+      },
+      { cle: 'clefGeante', nom: 'une clef inconnue de 30 Mo', faire: (m) => ({ ...m, [G]: 0 }) },
+      // `nomBrosseNormalise` remplaçait TOUT le nom avant d'en garder 40 caractères.
+      { cle: 'nomAlterne', nom: 'un nom de 30 Mo à espaces alternés (« x x x … »)', faire: (m) => ({ ...m, brosses: [{ ...m.brosses[0], nom: 'x '.repeat(15 * 1024 * 1024) }] }) },
+    ]
+    let gabarit = null
+    for (const cas of CAS) {
+      const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H, init: ECOUTE_TOASTS_WARNS })
+      try {
+        if (gabarit === null) {
+          await page.evaluate(() => window.__encre.tools.choisirBrosse('pen'))
+          gabarit = relireFichier(Buffer.from(await exportCourant(page), 'base64')).manifeste
+        }
+        const oct = ecrireFichier(cas.faire(gabarit))
+        const r = await importChrono(page, oct.toString('base64'), `${cas.cle}.encrebrosse`)
+        // Le budget : la part inévitable (décoder + parser), plus 100 ms.
+        const budget = r.parseMs + 100
+        const borne = r.longueurToast > 0 && r.longueurToast <= 300 && r.warns <= 1 && r.longueurWarns <= 1000
+        j.cas(`(T) ${cas.nom} : message borné (toast ≤ 300 car., au plus UN avertissement en console ≤ 1 000 car.) et pas de gel (plus grand trou entre deux frames ≤ parse inévitable + 100 ms)`,
+          `≤ 300 · ≤ 1 × 1 000 · ≤ ${Math.round(budget)} ms`, { compresseKio: Math.round(oct.length / 1024), ...r },
+          borne && r.trouMs <= budget)
+        j.cas(`(T) ${cas.cle} : aucune erreur de page`, '[]', erreurs, erreurs.length === 0)
+      } finally {
+        await fermer()
+      }
+    }
+    /**
+     * LA NORMALISATION À LA VOLÉE ≡ CELLE D'AVANT, dans le vrai moteur (le module
+     * servi) : `replace(/\s+/g, ' ').trim().slice(0, 40)` sur un corpus écrit à la
+     * main (blancs en tête, en fin, multiples, tabulations, sauts de ligne, blancs
+     * unicode, BOM, émojis coupés à la borne, surrogats isolés, nom vide), chacune
+     * des 65 536 unités UTF-16 (seule, entre deux lettres, en bordure) et 50 000
+     * noms tirés au hasard. Contre-preuve : la même forme SANS `trim` doit s'en écarter.
+     */
+    {
+      const { page, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+      try {
+        const r = await page.evaluate(async () => {
+          const { nomBrosseNormalise, NOM_BROSSE_MAX } = await import('/src/bibliotheque.ts')
+          const ancien = (s) => s.replace(/\s+/g, ' ').trim().slice(0, NOM_BROSSE_MAX)
+          const sansTrim = (s) => s.replace(/\s+/g, ' ').slice(0, NOM_BROSSE_MAX)
+          const corpus = [
+            '', ' ', '   ', '\t', '\n', 'a', ' a', 'a ', '  a  b  ', 'a\t\tb', '\ta\tb\t', 'a\n\r\nb', 'a \t \n b',
+            ' a ', '　x　y　', '﻿x﻿', 'x y', ' ', '    ',
+            '​x​', '᠎x', 'é'.repeat(50), 'Stylo 2', '  Stylo   2  ', 'Brosse perso',
+            '😀'.repeat(30), 'a' + '😀'.repeat(25), 'a'.repeat(39) + '😀', 'é'.repeat(30), '\ud800 a', 'a \udc00',
+            'a'.repeat(39) + ' b', 'a'.repeat(39) + '  b', 'a'.repeat(38) + ' b c', 'a'.repeat(40) + ' ', 'a'.repeat(40),
+            'a'.repeat(41), ' '.repeat(100) + 'x', 'x' + ' '.repeat(100), 'a b'.repeat(30), 'x '.repeat(100), ' x'.repeat(100),
+          ]
+          for (let c = 0; c < 0x10000; c++) {
+            const ch = String.fromCharCode(c)
+            corpus.push(ch, 'a' + ch + 'b', ch + 'a' + ch)
+          }
+          const ALPHA = ['a', 'b', 'é', 'Z', '1', ' ', ' ', '\t', '\n', '\r', ' ', '　', '﻿', ' ', '​', '᠎', '😀', '\ud83d', '\ude00', 'é']
+          let graine = 12345
+          const alea = () => {
+            graine = (graine * 1103515245 + 12345) & 0x7fffffff
+            return graine / 0x7fffffff
+          }
+          for (let k = 0; k < 50000; k++) {
+            const n = Math.floor(alea() * 121)
+            let s = ''
+            for (let i = 0; i < n; i++) s += ALPHA[Math.floor(alea() * ALPHA.length)]
+            corpus.push(s)
+          }
+          let ecarts = 0
+          let ecartsSansTrim = 0
+          const exemples = []
+          for (const s of corpus) {
+            const a = ancien(s)
+            if (nomBrosseNormalise(s) !== a) {
+              ecarts++
+              if (exemples.length < 3) exemples.push(JSON.stringify(s).slice(0, 60))
+            }
+            if (sansTrim(s) !== a) ecartsSansTrim++
+          }
+          return { noms: corpus.length, ecarts, exemples, ecartsSansTrim }
+        })
+        j.cas('(T) `nomBrosseNormalise` à la volée ≡ `replace(/\\s+/g, " ").trim().slice(0, 40)` : 0 écart sur le corpus, les 65 536 unités UTF-16 et 50 000 noms tirés',
+          '0 écart', r, r.ecarts === 0 && r.noms > 240000)
+        j.cas('(T) contre-preuve : la forme SANS `trim` ne s’en écarte jamais sur ce corpus', '0 écart', { ecartsSansTrim: r.ecartsSansTrim }, r.ecartsSansTrim === 0, { contrePreuve: true })
+        j.cas('(T) équivalence : aucune erreur de page', '[]', erreurs, erreurs.length === 0)
+      } finally {
+        await fermer()
+      }
+    }
+    // CONTRE-PREUVE : un toast de 31 M caractères posé À LA MAIN, sans import — le
+    // gel que l'instrument doit voir (parse inévitable nul : le budget est 100 ms).
+    {
+      const { page, fermer } = await ouvrir({ base: BASE, query: '?seed=0', w: W, h: H })
+      try {
+        const trou = await page.evaluate(async () => {
+          const s = 'x'.repeat(31 * 1024 * 1024)
+          let dernier = performance.now()
+          let max = 0
+          let actif = true
+          const boucle = () => {
+            const n = performance.now()
+            max = Math.max(max, n - dernier)
+            dernier = n
+            if (actif) requestAnimationFrame(boucle)
+          }
+          requestAnimationFrame(boucle)
+          await new Promise((ok) => setTimeout(ok, 200))
+          max = 0
+          const el = document.getElementById('toast')
+          el.textContent = s
+          el.classList.add('visible')
+          await new Promise((ok) => setTimeout(ok, 1500))
+          actif = false
+          return Math.round(max)
+        })
+        j.cas('(T) contre-preuve : un toast de 31 M caractères posé à la main ne gèle pas la page (≤ 100 ms)', '≤ 100 ms', trou, trou <= 100, { contrePreuve: true })
+      } finally {
+        await fermer()
+      }
     }
   }
 

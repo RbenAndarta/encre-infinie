@@ -1,6 +1,7 @@
 import {
   chargerBrosses,
   ecrireBrosse,
+  ecrireBrosses,
   ecrireRecentes,
   effacerBrosse,
   lireRecentes,
@@ -1477,6 +1478,14 @@ export class Tools {
   /** Les écritures en vol — `brossesEcrites` les attend (banc). Chacune part
    * dès qu'elle est demandée (`persisterPerso`) ; cette promesse ne fait qu'attendre. */
   private ecrituresPerso: Promise<void> = Promise.resolve()
+  /**
+   * LES NOMS D'UN IMPORT EN VOL — choisis et partis sur le disque, pas encore
+   * ouverts (`importerBrosses` n'ouvre un lot qu'une fois le disque d'accord).
+   * ÉTAT TRANSITOIRE (leçon n°49) : posés juste avant l'écriture, retirés dans son
+   * `finally` (succès comme refus) ; lus par `nomsPris` et `nomLibre` — un second
+   * import ou une duplication pendant l'écriture ne prend jamais le même nom.
+   */
+  private nomsEnVol = new Set<string>()
   /** Les brosses récentes (8), la plus récente d'abord. */
   private recentes: string[] = lireRecentes()
   private recentesEl: HTMLDivElement | null = null
@@ -1499,6 +1508,9 @@ export class Tools {
   private exporterToutesBtn: HTMLButtonElement | null = null
   /** Le téléchargeur, posé par `install` (un tap seulement — cf. `ShellHooks`). */
   private telecharger: (octets: Uint8Array, nom: string) => void = () => {}
+  /** Le VERROU DE GESTE de main.ts (`ShellHooks.canSwitchTool`), posé par
+   * `install` — lu par l'import, qui ne choisit pas une brosse sous un geste. */
+  private peutChangerOutil: () => boolean = () => true
   /** Compteur des changements de la bibliothèque (création, renommage,
    * suppression, chargement, import) — les mémos des récentes et de la rangée
    * d'export le lisent. */
@@ -1668,6 +1680,7 @@ export class Tools {
     // et du chargement asynchrone de la bibliothèque.
     this.annoncer = (m) => shell.annoncer(m)
     this.telecharger = (o, n) => shell.telecharger(o, n)
+    this.peutChangerOutil = () => shell.canSwitchTool()
     // AVANT tout câblage : les réglages persistés doivent être en place quand
     // le premier `refreshControls` recopie le modèle dans le DOM.
     // Le réglage complet d'abord ; l'ancienne clef d'effilage en repli, pour
@@ -4585,7 +4598,7 @@ export class Tools {
   /** Un nom libre pour une copie : « Stylo 2 », « Stylo 3 »… (Procreate numérote
    * aussi). La racine est raccourcie pour que le numéro tienne dans la borne. */
   private nomLibre(base: string): string {
-    const pris = new Set<string>()
+    const pris = new Set<string>(this.nomsEnVol)
     for (const d of this.perso.values()) pris.add(d.nom)
     const racine = nomBrosseNormalise(base).slice(0, NOM_RACINE_MAX)
     for (let n = 2; n < 10000; n++) {
@@ -4927,11 +4940,12 @@ export class Tools {
     return { ok: true, refus: null, nom, n: defs.length, octets }
   }
 
-  /** Les noms qu'une brosse IMPORTÉE ne peut pas prendre : ceux des brosses perso,
-   * et ceux des brosses d'usine (nom court et titre de tuile — « Fusain » et
-   * « Stylo (p) ») : deux tuiles du même nom seraient indiscernables. */
+  /** Les noms qu'une brosse IMPORTÉE ne peut pas prendre : ceux des brosses perso
+   * (ouvertes ou d'un import en vol), et ceux des brosses d'usine (nom court et
+   * titre de tuile — « Fusain » et « Stylo (p) ») : deux tuiles du même nom
+   * seraient indiscernables. */
   private nomsPris(): Set<string> {
-    const pris = new Set<string>()
+    const pris = new Set<string>(this.nomsEnVol)
     for (const d of this.perso.values()) pris.add(d.nom)
     for (const k of CLES_BROSSE) {
       pris.add(NOMS[k])
@@ -4948,6 +4962,16 @@ export class Tools {
    * écrit. Chaque brosse reçoit un identifiant NEUF ; un nom déjà pris reçoit un
    * suffixe (« Stylo 2 (2) ») — jamais d'écrasement silencieux. Une brosse à
    * moteur EXPÉRIMENTAL arrive même drapeau décoché : rangée, cachée, et c'est dit.
+   *
+   * LE DISQUE D'ABORD, PUIS LA MÉMOIRE (garde L2a). Le lot part en UNE transaction
+   * (`ecrireBrosses`), ATTENDUE ; il n'est ouvert qu'une fois le disque d'accord.
+   * Un refus du disque (quota, base tenue par un autre onglet) refuse donc
+   * l'import ENTIER, en un seul message — la même règle que la validation, et le
+   * fichier reste là pour un nouvel essai. L'autre issue, garder les brosses
+   * « pour la session », était un état dont le seul indicateur est un toast qui
+   * passe : elles disparaissaient au rechargement suivant (mesuré avant : trois
+   * annoncées « importées », un seul échec dit, celui de la 3e — la base bloquée
+   * les perdait toutes ; une panne sur la 2e relisait « Lot 1, 3 » après F5).
    */
   async importerBrosses(donnees: Uint8Array | ArrayBuffer): Promise<{
     ok: boolean
@@ -4961,7 +4985,9 @@ export class Tools {
     } catch (e) {
       return refuser(e instanceof Error ? e.message : String(e))
     }
-    for (const a of lu.avertissements) console.warn(`[encre] fichier de brosses : ${a}`)
+    // UN seul `console.warn` (garde L2a-bis) : la console d'un fichier hostile ne
+    // doit pas coûter un appel par avertissement — `lireFichierBrosses` les plafonne.
+    if (lu.avertissements.length > 0) console.warn(`[encre] fichier de brosses : ${lu.avertissements.join(' · ')}`)
     const pretes: Array<BrosseDef<Preset>> = []
     for (let i = 0; i < lu.brosses.length; i++) {
       const env = relireEnveloppe(lu.brosses[i], estMoteur)
@@ -4976,22 +5002,65 @@ export class Tools {
       })
     }
     const pris = this.nomsPris()
+    // Les identifiants du LOT aussi : il n'est pas encore ouvert, et des centaines
+    // de tirages dans la même milliseconde se croiseraient (36⁴ suffixes).
+    const ids = new Set<string>()
     const t0 = Date.now()
-    const importees: Array<{ id: IdPerso; nom: string; nomFichier: string; cachee: boolean }> = []
+    const defs: Array<BrosseDef<Preset>> = []
+    const jsons: string[] = []
     for (let i = 0; i < pretes.length; i++) {
       const d = pretes[i]!
       const nom = nomSansCollision(d.nom, pris)
       pris.add(nom)
-      // `creee` NEUVE : une brosse importée se range APRÈS celles qu'on a déjà.
-      const def: BrosseDef<Preset> = { ...d, id: nouvelIdPerso((x) => this.perso.has(x)), nom, creee: t0 + i }
+      const id = nouvelIdPerso((x) => this.perso.has(x) || ids.has(x))
+      ids.add(id)
+      // `creee` NEUVE : une brosse importée se range APRÈS celles qu'on a déjà. La
+      // mémoire à `PRESETS_N` emplacements : la forme qu'`ouvrirPerso` pose et que
+      // `persisterPerso` écrivait — le disque porte ce que la mémoire relira.
+      const def: BrosseDef<Preset> = {
+        ...d,
+        id,
+        nom,
+        creee: t0 + i,
+        memoires: Array.from({ length: PRESETS_N }, (_, k) => d.memoires[k] ?? null),
+      }
+      defs.push(def)
+      jsons.push(JSON.stringify(def))
+    }
+    // L'objet ÉCRIT est une copie figée, comme dans `persisterPerso`.
+    const ecrite = ecrireBrosses(jsons.map((j) => JSON.parse(j) as BrosseDef))
+    this.ecrituresPerso = this.ecrituresPerso.then(() => ecrite.then(() => undefined, () => undefined))
+    for (const d of defs) this.nomsEnVol.add(d.nom)
+    try {
+      await ecrite
+    } catch (e) {
+      return refuser(`Fichier de brosses non importé — le disque n’a pas pu l’enregistrer (${e instanceof Error ? e.message : String(e)}) : rien n’a été ajouté, réimporte-le plus tard`)
+    } finally {
+      for (const d of defs) this.nomsEnVol.delete(d.nom)
+    }
+    const importees: Array<{ id: IdPerso; nom: string; nomFichier: string; cachee: boolean }> = []
+    for (let i = 0; i < defs.length; i++) {
+      const def = defs[i]!
       this.ouvrirPerso(def)
-      this.persisterPerso(def.id)
-      importees.push({ id: def.id, nom, nomFichier: d.nom, cachee: this.tuileCachee(def.id) })
+      // Ce qui est sur le disque, tel quel : un repos sans changement n'écrit rien.
+      this.persoEcrit.set(def.id, jsons[i]!)
+      importees.push({ id: def.id, nom: def.nom, nomFichier: pretes[i]!.nom, cachee: this.tuileCachee(def.id) })
     }
     this.ranger()
-    // Une seule brosse, visible : elle devient la brosse courante (le geste de « Dupliquer »).
+    /**
+     * Une seule brosse, visible : elle devient la brosse courante (le geste de
+     * « Dupliquer ») — SAUF SOUS UN GESTE (garde L2a). L'import est asynchrone
+     * (lecture du fichier, disque) : il changeait l'outil sous la main — en plein
+     * lasso (`select` → `clearSelection` : lasso perdu, ou sélection posée sous
+     * une brosse), en plein trait, dont la fin prenait la courbe, la dynamique et
+     * la stabilisation de la nouvelle brosse. Le verrou
+     * ENTIER de main.ts, celui du clavier et des boutons d'outil (poignée de courbe
+     * comprise) : son refus écrit « Terminez le geste… », que l'annonce de
+     * l'import remplace dans la même tâche, avant toute peinture — le motif de ⏎.
+     * La brosse est rangée, et l'annonce dit seulement « importée ».
+     */
     const seule = importees.length === 1 ? importees[0]! : null
-    if (seule !== null && !seule.cachee) this.select(seule.id, this.changed)
+    if (seule !== null && !seule.cachee && this.peutChangerOutil()) this.select(seule.id, this.changed)
     return { ok: true, refus: null, importees }
   }
 
