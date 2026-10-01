@@ -67,7 +67,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [x] Suites A32 (R1-R4 : unorm16, rang dense, calques masqués) — dans 9a5fefa ; A45 (legacy : gomme pixel inerte de près mais appliquée par les tuiles) reste ouvert
 - [x] Erreur après restauration du contexte (f61d2cc : synchros d'uniformes de Pixi purgées ; plus d'écran noir figé à
       une 2e perte ni d'encre invisible) — à rejouer au vrai GPU
-- [ ] A57 — une exception dans une frame fige le ticker pour toujours (filet) ; A58 — bancs sourds à la console
+- [x] A57 — une exception dans une frame ne fige plus l'écran (filet du ticker, pile de filtres refermée)
+- [ ] A58 — bancs sourds à la console
 - [x] A36 + P1 + P4 bis — vol entre repères à la Google Earth (8d1729e : trous 81,5 % → 3,2 %, précuisson, jamais de
       tuile sous un chunk) ; cadence (phase T) à mesurer en Chrome fenêtré sur l'Air
 - [ ] A59 — zone froide en fin de plongée (précuire la vue de bascule) ; A55 — vues lentes de la signature ; A56
