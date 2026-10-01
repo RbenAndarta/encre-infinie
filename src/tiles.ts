@@ -1474,6 +1474,9 @@ export class TileField {
     // calque masqué : le trait n'existe pas dans le champ lointain
     const layerAlpha = this.layerInfo.alpha(rec.layerId)
     if (layerAlpha <= 0) return 0
+    // UNE IMAGE (calque-image T2) ne se cuit pas encore : son rendu en tuile est
+    // la tranche T4 (`dessinerImage`, spec § 4.3). Rien d'émis, la tuile continue.
+    if (rec.forme === 'image') return 0
     // UN APLAT (pot de peinture, T3) : ses TRIANGLES à l'échelle de la tuile.
     if (rec.forme !== undefined) return this.appendAplat(job, b, rec, ox, oy, s, layerAlpha)
     const sc = s / rec.drawZoom
@@ -1644,8 +1647,10 @@ export class TileField {
     const aplats = (job.aplats ??= [])
     const strokes = this.strokes
     return this.index.queryStep(curseur, COLLECT_BUDGET, (id) => {
-      if (strokes[id]!.forme === undefined) ids.push(id)
-      else aplats.push(id)
+      const forme = strokes[id]!.forme
+      if (forme === undefined) ids.push(id)
+      else if (forme === 'aplat') aplats.push(id)
+      // Une IMAGE (calque-image T2) : ni trait ni aplat — pas cuite avant T4.
     })
   }
 

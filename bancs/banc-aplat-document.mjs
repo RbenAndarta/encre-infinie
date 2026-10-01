@@ -634,7 +634,8 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
         `import ${reimp?.ok} · ${empAvant} → ${empApres}`,
         reimp?.ok === true && empAvant === empApres)
       // Un GENRE inconnu, et une PEINTURE inconnue : refus « version plus récente ».
-      const b64Image = reecrireEncre(b64, (m) => { const s = m.strokes.find((x) => x.forme === 'aplat'); s.forme = 'image' })
+      // (Depuis calque-image T2, l'image est un genre CONNU : le genre inconnu est inventé.)
+      const b64Image = reecrireEncre(b64, (m) => { const s = m.strokes.find((x) => x.forme === 'aplat'); s.forme = 'genre-futur' })
       const refusImage = await importerB64(page, b64Image)
       const empImage = await empreinte(page)
       j.cas('E · un `.encre` portant un objet de GENRE inconnu est REFUSÉ « version plus récente », document intact',
@@ -708,7 +709,7 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
       await page.evaluate(() => window.__encre.flushEcritures())
       const baseF2 = await lireBase(page)
       const cle = Math.max(...baseF2.recs.map((r) => r.id)) + 1
-      await ecrireBrut(page, { forme: 'image', v: 4, id: cle, order: 1e6, layerId: 0, ox: 0, oy: 0, drawZoom: 1, deleted: false, img: 'f'.repeat(64) })
+      await ecrireBrut(page, { forme: 'genre-futur', v: 5, id: cle, order: 1e6, layerId: 0, ox: 0, oy: 0, drawZoom: 1, deleted: false, img: 'f'.repeat(64) })
       const baseF3 = await lireBase(page)
       await page.reload({ waitUntil: 'load' })
       await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null)

@@ -301,6 +301,12 @@ export function commandesObjets(
               `echelle : le centre (${cf.x}, ${cf.y}) ne s’exprime pas dans ce cadre — donne un cadre utilisable`)
           }
           transformation = { centre, k: e.echelle?.k ?? 1, theta: ((e.rotation ?? 0) * Math.PI) / 180 }
+          // Une IMAGE que cette matrice rendrait illisible (calque-image T2) : refus
+          // ICI, avant la première écriture, comme les trois conversions au-dessus.
+          const refus = hote.refusTransformation(ids, centre, transformation.k, transformation.theta)
+          if (refus !== null) {
+            throw erreur('entree-invalide', `echelle/rotation : une image deviendrait illisible (${refus})`)
+          }
         }
 
         /* ── À partir d'ici, plus rien ne refuse : on n'écrit que du sûr. ── */

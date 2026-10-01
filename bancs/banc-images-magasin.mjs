@@ -443,18 +443,19 @@ await jouer('BANC DU MAGASIN D’IMAGES (calque-image, T1)', async (j) => {
         rc.ok === true && JSON.stringify(noms) === '["forme-de-brosse.png","sans-famille.png"]' &&
           logsF.some((l) => /2 original\(aux\) d’image d’un usage que ce build ne connaît pas/.test(l)))
       // Un original DÉSIGNÉ par un enregistrement d'un genre que CE build ne lit pas
-      // (une image posée par un build futur) : préservé, et RIEN n'est purgé.
+      // (un genre posé par un build futur — depuis calque-image T2 l'image est un genre CONNU,
+      // d'où un genre inventé) : préservé, et RIEN n'est purgé.
       const rg = await importer(page, PNG_PLEIN, 'garde.png')
       const ro = await importer(page, PNG_RVB, 'orphelin.png')
       await page.evaluate(() => window.__encre.flushEcritures())
       await ecrireBrut(page, 'strokes', {
-        forme: 'image', v: 4, id: 9000, order: 9000, layerId: 0, ox: 0, oy: 0, drawZoom: 1, deleted: false,
+        forme: 'genre-futur', v: 5, id: 9000, order: 9000, layerId: 0, ox: 0, oy: 0, drawZoom: 1, deleted: false,
         img: rg.img, w: 4, h: 4, m: [1, 0, 0, 0, 1, 0, 0, 0, 1], filtre: 'lisse',
       })
       await recharger(page)
       const apresFutur = await lireBase(page)
       const ecr = await page.evaluate(() => window.__encre.ecriture())
-      j.cas('F · un genre INCONNU (image d’un build futur) dans la base : AUCUN original purgé (ni le désigné, ni l’autre), document préservé',
+      j.cas('F · un genre INCONNU (posé par un build futur) dans la base : AUCUN original purgé (ni le désigné, ni l’autre), document préservé',
         'garde.png et orphelin.png gardés · préservation active · écriture coupée',
         `${apresFutur.images.map((i) => i.nom).join(', ')} · genre inconnu ${ecr.genreInconnuVu} · écriture ${ecr.enabled ? 'ALLUMÉE' : 'coupée'}`,
         rg.ok && ro.ok && apresFutur.images.some((i) => i.img === rg.img) &&

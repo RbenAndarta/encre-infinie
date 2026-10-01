@@ -273,6 +273,14 @@ export interface ApiHote {
   transformerObjet(
     ids: number[], centre: { x: number; y: number }, k: number, theta: number,
   ): number | null
+  /**
+   * LA MÊME TRANSFORMATION RENDRAIT-ELLE UNE IMAGE ILLISIBLE ? (calque-image T2)
+   * — la raison, ou `null`. Lecture PURE, mêmes arguments que `transformerObjet` :
+   * l'appelant la prend AVANT sa première écriture (la règle de `objets.modifier`).
+   */
+  refusTransformation(
+    ids: number[], centre: { x: number; y: number }, k: number, theta: number,
+  ): string | null
   /** Gomme LOGIQUE (le trait n'est jamais détruit), en un pas d'annulation. */
   effacerTraits(ids: number[]): number
   /** Le nœud dans lequel un trait est né — pour refuser d'additionner les

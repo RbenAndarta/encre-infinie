@@ -1,7 +1,7 @@
 import type { BrushOptions } from './tessellate'
 import type { LayerGroup, LayerRec } from './layers'
 import { ndValide } from './etage'
-import { formeConnue, genreInattendu, genrePeintureConnu, type Peinture } from './types'
+import { formeConnue, genreInattendu, genrePeintureConnu, type FiltreImage, type Peinture } from './types'
 // LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON DÉCLARÉE ICI — elle vit dans
 // `src/metas.ts` depuis le constat I4, pour que `encre.ts` puisse en dériver
 // sans importer ce module. Ré-exportée plus bas : les importateurs d'ici ne
@@ -245,7 +245,36 @@ export interface SavedAplat {
   peinture: Peinture
 }
 
-export type SavedStroke = SavedTrait | SavedAplat
+/**
+ * UNE IMAGE sur le disque (calque-image, T2 ; spec § 5.2). `v: 4`, comme l'aplat.
+ * Mêmes clefs que lui pour tout ce qu'ils partagent, et la même règle :
+ * optionnel = absent tant qu'il vaut son défaut. Ni couleur, ni brosse, ni
+ * gomme : l'objet ne porte que l'EMPREINTE de son original (le magasin `images`
+ * de la même base le garde, `DESIGNATEURS`) et son homographie.
+ */
+export interface SavedImage {
+  forme: 'image'
+  v: 4
+  id: number
+  nd?: number
+  order?: number
+  layerId?: number
+  groupId?: number
+  alock?: boolean
+  ox: number
+  oy: number
+  drawZoom: number
+  objLock?: boolean
+  deleted: boolean
+  img: string
+  w: number
+  h: number
+  /** 9 réels en f64 (`ImageRec.m`) — le clone structuré les rend au bit. */
+  m: Float64Array
+  filtre: FiltreImage
+}
+
+export type SavedStroke = SavedTrait | SavedAplat | SavedImage
 
 /**
  * UN ORIGINAL D'IMAGE sur le disque (calque-image, T1 ; spec § 5.1) — le magasin
@@ -281,17 +310,44 @@ export interface ImageStockee {
    * enregistrement ne le désigne. Une famille qu'il ne connaît pas veut dire « je ne
    * sais pas lire ce qui le désigne » : GARDÉ et nommé, jamais jugé orphelin.
    */
-  usages: string[]
+  usages: Usage[]
 }
 
 /** La famille des originaux posés comme IMAGES dans un calque (calque-image). */
 export const USAGE_CALQUE = 'calque'
 
 /**
- * LES FAMILLES DE DÉSIGNATEURS QUE CE BUILD SAIT LIRE — celles dont il connaît
- * TOUS les désignateurs possibles (`originauxDesignes`). Ajouter une famille ici
- * sans lui ajouter ses désignateurs ferait purger ses originaux : les deux vont
- * ensemble, dans le même diff.
+ * LES FAMILLES DE DÉSIGNATEURS ET LEURS DÉSIGNATEURS (calque-image T2, dette de la
+ * garde de T1) — UNE table typée, d'où se DÉDUISENT les familles que ce build
+ * connaît : une famille sans désignateur ne compile plus (le type exige une
+ * entrée par membre de `Usage`), et une entrée sans famille non plus. Ce que la
+ * garde craignait — « ajouter une famille ici sans ses désignateurs » — est
+ * devenu inexprimable.
+ *
+ * Chaque désignateur dit, pour UN enregistrement LISIBLE, les originaux qu'il
+ * désigne dans SA famille ; son `switch` sur `forme` est exhaustif (témoin
+ * `never`) : un genre de plus rougit chaque famille, qui doit dire s'il désigne.
+ */
+export type Usage = typeof USAGE_CALQUE
+const AUCUN_ORIGINAL: readonly string[] = []
+const DESIGNATEURS: { readonly [U in Usage]: (rec: SavedStroke) => readonly string[] } = {
+  /** Un objet IMAGE désigne son original ; un trait ou un aplat, rien. */
+  calque: (rec) => {
+    switch (rec.forme) {
+      case undefined:
+      case 'aplat':
+        return AUCUN_ORIGINAL
+      case 'image':
+        return [rec.img]
+      default:
+        return genreInattendu(rec)
+    }
+  },
+}
+
+/**
+ * LES FAMILLES DE DÉSIGNATEURS QUE CE BUILD SAIT LIRE — DÉDUITES de `DESIGNATEURS`
+ * (jamais énumérées à part : deux listes divergeraient au premier ajout).
  *
  * DEUX RÈGLES QUE CHAQUE TRANCHE SUIVANTE DOIT TENIR (garde de T1) — sinon un build
  * plus ANCIEN, rouvert sur la même origine, purgera un original encore désigné :
@@ -303,10 +359,12 @@ export const USAGE_CALQUE = 'calque'
  * (Dette T2 : une table typée `DESIGNATEURS` par famille, d'où se déduirait cet
  * ensemble, ferait refuser à la compilation une famille sans désignateur.)
  */
-const USAGES_CONNUS: ReadonlySet<string> = new Set([USAGE_CALQUE])
+const USAGES_CONNUS: ReadonlySet<string> = new Set(Object.keys(DESIGNATEURS))
 
-/** Ce que l'INDEX en mémoire garde d'un original — ses champs, jamais ses octets. */
-export type FicheImage = Omit<ImageStockee, 'octets' | 'vignette'> & { taille: number }
+/** Ce que l'INDEX en mémoire garde d'un original — ses champs, jamais ses octets.
+ * `usages` en CHAÎNES : une base écrite par un build plus récent peut porter une
+ * famille que ce build ne connaît pas, et c'est justement ce qui le garde. */
+export type FicheImage = Omit<ImageStockee, 'octets' | 'vignette' | 'usages'> & { usages: string[]; taille: number }
 
 /**
  * CET ORIGINAL NON DÉSIGNÉ EST-IL PURGEABLE PAR CE BUILD ? — seulement si on
@@ -343,24 +401,15 @@ function ficheLisible(v: unknown): FicheImage | null {
 }
 
 /**
- * LES ORIGINAUX QU'UN ENREGISTREMENT DÉSIGNE (calque-image, T1) — ce qui les GARDE
- * à la purge du chargement. Aucun genre d'aujourd'hui n'en désigne : un trait
- * (les formes de brosse-image se liront ici) ni un aplat. `switch` exhaustif :
- * le genre « image » de T2 rougit ce site, qui doit dire ce qu'il désigne.
+ * LES ORIGINAUX QU'UN ENREGISTREMENT DÉSIGNE, toutes familles confondues — ce qui
+ * les GARDE à la purge du chargement (`DESIGNATEURS`).
  *
  * ⚠️ N'appeler que sur un enregistrement LISIBLE (`enregistrementLisible`) : un
  * genre inconnu tombe sur le témoin `never`, et c'est voulu — un document qui
  * porte un genre inconnu ne purge AUCUN original (`init`).
  */
-const AUCUN_ORIGINAL: readonly string[] = []
-function originauxDesignes(rec: SavedStroke): readonly string[] {
-  switch (rec.forme) {
-    case undefined:
-    case 'aplat':
-      return AUCUN_ORIGINAL
-    default:
-      return genreInattendu(rec)
-  }
+function originauxDesignes(rec: SavedStroke, dans: Set<string>): void {
+  for (const u of Object.keys(DESIGNATEURS) as Usage[]) for (const img of DESIGNATEURS[u](rec)) dans.add(img)
 }
 
 /**
@@ -1132,8 +1181,14 @@ export class Persistence {
    * Ouvre `base` et rend tout ce qu'elle contient. Le nom par défaut est celui
    * du document historique : un appelant qui l'ignore obtient exactement le
    * comportement d'avant la 7.4, à l'octet près.
+   *
+   * `purger: false` — LE REPLI D'UNE BASCULE RATÉE (garde calque-image T2). La
+   * purge (effacés, originaux orphelins) n'est sûre qu'au CHARGEMENT, là où
+   * l'historique est déjà perdu. Le repli rouvre la base d'un document resté EN
+   * MÉMOIRE avec son historique : y purger, c'est purger en session — un ⇧⌘Z
+   * ramenait alors une image SANS sa photo, sans un mot (perte définitive).
    */
-  async init(base = BASE_DEFAUT): Promise<{
+  async init(base = BASE_DEFAUT, { purger = true }: { purger?: boolean } = {}): Promise<{
     strokes: SavedStroke[]
     camera: SavedCamera | null
     layers: LayerRec[] | null
@@ -1294,10 +1349,10 @@ export class Persistence {
           const lisible = enregistrementLisible(rec)
           if (rec.deleted && lisible) {
             if (ndValide(rec.nd) === 0) purge.push(rec.id)
-            else for (const img of originauxDesignes(rec)) designes.add(img)
+            else originauxDesignes(rec, designes)
           } else {
             out.push(rec)
-            if (lisible) for (const img of originauxDesignes(rec)) designes.add(img)
+            if (lisible) originauxDesignes(rec, designes)
             else genreInconnu = true
           }
           cur.continue()
@@ -1348,7 +1403,7 @@ export class Persistence {
          */
         const orphelins: FicheImage[] = []
         let usagesInconnus = 0
-        if (this.enabled && !genreInconnu) {
+        if (purger && this.enabled && !genreInconnu) {
           for (const f of fiches) {
             if (designes.has(f.img)) continue
             if (usagesConnus(f)) orphelins.push(f)
@@ -1361,7 +1416,8 @@ export class Persistence {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         // `enabled` la garde (T5a) : en lecture seule (?ro=1, verrou perdu),
         // OUVRIR un document ne doit rien écrire — la purge est une écriture.
-        if (this.enabled && (purge.length > 0 || orphelins.length > 0)) {
+        // `purger` la garde aussi : le repli d'une bascule ratée est en SESSION.
+        if (purger && this.enabled && (purge.length > 0 || orphelins.length > 0)) {
           const tx2 = db.transaction(orphelins.length > 0 ? ['strokes', 'images'] : 'strokes', 'readwrite')
           for (const id of purge) tx2.objectStore('strokes').delete(id)
           for (const f of orphelins) tx2.objectStore('images').delete(f.img)

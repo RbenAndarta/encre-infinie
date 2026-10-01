@@ -80,6 +80,9 @@ export interface InventaireVectoriel {
   /** APLATS (pot de peinture) : visibles à l'écran et en PNG depuis T3, pas
    * encore écrits dans le fichier vectoriel (T8) — ils y MANQUENT, et c'est dit. */
   aplats: number
+  /** IMAGES (calque-image T2) : pas encore rendues (T3) ni exportées (T7) — elles
+   * MANQUENT au fichier, et c'est dit, jamais perdu en silence. */
+  images: number
   /** Calques dont le mode de fusion n'a pas d'équivalent dans le format. */
   blendsPerdus: Array<{ nom: string; blend: BlendKind }>
   /** Calques à opacité < 1 : leur opacité de GROUPE est aplatie trait par
@@ -253,6 +256,11 @@ export function planifierVectoriel(
   if (inv.aplats > 0) {
     av.push(
       `${nb(inv.aplats)} aplat${inv.aplats > 1 ? 's' : ''} (pot de peinture) ${inv.aplats > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : leur export vectoriel n'existe pas encore. L'export PNG, lui, les rend tels qu'à l'écran.`,
+    )
+  }
+  if (inv.images > 0) {
+    av.push(
+      `${nb(inv.images)} image${inv.images > 1 ? 's' : ''} ${inv.images > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : leur export n'existe pas encore.`,
     )
   }
   if (inv.opacitesGroupe.length > 0) {

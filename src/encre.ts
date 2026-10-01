@@ -15,8 +15,11 @@ import { couvertureLisible } from './couverture/modele'
 import { CLES_META_API, type CleMetaApi } from './metas'
 // LES GENRES D'OBJETS (T2) — les prédicats du module feuille et la règle de
 // géométrie du module pur : ni l'un ni l'autre ne sait rien du moteur.
-import { formeConnue, genreInattendu, genrePeintureConnu, type Peinture } from './types'
+import { formeConnue, genreInattendu, genrePeintureConnu, type FiltreImage, type Peinture } from './types'
 import { raisonAnneauxInvalides } from './aplat'
+// LA RELECTURE D'UNE IMAGE (calque-image T2) — la règle du module pur, la même
+// qu'à la relecture du disque et qu'à la pose (n°66).
+import { raisonImageInvalide } from './images/geometrie'
 // L'EMPREINTE DES ORIGINAUX D'IMAGES (calque-image T1) — le module feuille que le
 // magasin partage : la même clef à l'écriture du magasin et à la relecture d'ici.
 import { empreinteDisponible, empreinteOctets, FORME_EMPREINTE } from './images/empreinte'
@@ -212,7 +215,34 @@ export interface EncreAplatMeta {
   n: number
 }
 
-export type EncreStrokeMeta = EncreTraitMeta | EncreAplatMeta
+/**
+ * UNE IMAGE (calque-image T2), telle que le manifeste la décrit : l'empreinte de
+ * son original (dans la région des originaux, `images`), sa taille en texels, son
+ * filtre, et son HOMOGRAPHIE — dans le MANIFESTE et non la région binaire : la
+ * région est en Float32, et `JSON` rend un f64 AU BIT (le plus court décimal qui
+ * le redonne). Ni `off` ni `n` : elle n'a pas de géométrie dans la région. Mêmes
+ * clefs que l'aplat pour tout ce qu'ils partagent, même règle des optionnels.
+ */
+export interface EncreImageObjetMeta {
+  forme: 'image'
+  id: number
+  order: number
+  nd?: number
+  layerId: number
+  groupId?: number
+  alock: boolean
+  objLock?: boolean
+  ox: number
+  oy: number
+  drawZoom: number
+  img: string
+  w: number
+  h: number
+  m: number[]
+  filtre: FiltreImage
+}
+
+export type EncreStrokeMeta = EncreTraitMeta | EncreAplatMeta | EncreImageObjetMeta
 
 /**
  * UN ORIGINAL D'IMAGE (calque-image T1, spec § 5.5), tel que le manifeste le
@@ -394,12 +424,14 @@ export interface EncreSource extends Partial<Record<CleMetaApi, unknown>> {
 export type EncreSourceObjet =
   | (Omit<EncreTraitMeta, 'off' | 'n' | 'id' | 'opaOff'> & { points: Float32Array; opa?: Float32Array })
   | (Omit<EncreAplatMeta, 'off' | 'n' | 'id' | 'debuts'> & { anneaux: Float32Array; debuts: Uint32Array })
+  | (Omit<EncreImageObjetMeta, 'id' | 'm'> & { m: Float64Array })
 
 /** Un objet relu : ses métadonnées validées + sa géométrie reliée (en VUE sur le tampon).
  * `opa` (D2) : le canal d'opacité d'un trait doux, en vue lui aussi (longueur vérifiée à la lecture, valeurs par `addStroke`). */
 export type EncreDocObjet =
   | (EncreTraitMeta & { points: Float32Array; opa?: Float32Array })
   | (EncreAplatMeta & { anneaux: Float32Array; debutsAnneaux: Uint32Array })
+  | (Omit<EncreImageObjetMeta, 'm'> & { m: Float64Array })
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
 export interface EncreDoc {
@@ -491,6 +523,13 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
   let version = ENCRE_VERSION_TRAITS
   for (let i = 0; i < src.strokes.length; i++) {
     const s = src.strokes[i]!
+    // UNE IMAGE (calque-image T2) : tout dans le manifeste, rien dans la région —
+    // un genre non-trait, donc au moins la v2 (ses ORIGINAUX, eux, font la v3).
+    if (s.forme === 'image') {
+      version = Math.max(version, ENCRE_VERSION_GENRES)
+      metas.push({ ...stripImage(s), id: i })
+      continue
+    }
     // La géométrie de l'objet, dans la MÊME région : points d'un trait, anneaux
     // d'un aplat — l'empreinte ci-dessous les couvre sans rien savoir du genre.
     const flottants = geometrieSource(s)
@@ -503,7 +542,7 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
       // lecteur v1 la relirait sans lui, en silence.
       if (s.plancher !== undefined) version = ENCRE_VERSION_GENRES
     } else {
-      version = ENCRE_VERSION_GENRES
+      version = Math.max(version, ENCRE_VERSION_GENRES)
       metas.push({ ...stripAnneaux(s), id: i, off: taille, n: flottants.length })
     }
     taille += flottants.length * 4
@@ -620,9 +659,11 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
   buf.set(json, ENTETE)
   const base = ENTETE + json.length
   for (let i = 0; i < src.strokes.length; i++) {
-    const p = geometrieSource(src.strokes[i]!)
-    buf.set(new Uint8Array(p.buffer, p.byteOffset, p.length * 4), base + metas[i]!.off)
     const m = metas[i]!
+    // Une image n'a rien dans la région (son homographie est au manifeste).
+    if (m.forme === 'image') continue
+    const p = geometrieSource(src.strokes[i]!)
+    buf.set(new Uint8Array(p.buffer, p.byteOffset, p.length * 4), base + m.off)
     const s = src.strokes[i]!
     if (m.forme === undefined && m.opaOff !== undefined && s.forme === undefined && s.opa !== undefined) {
       buf.set(new Uint8Array(s.opa.buffer, s.opa.byteOffset, s.opa.length * 4), base + m.opaOff)
@@ -653,9 +694,28 @@ function geometrieSource(s: EncreSourceObjet): Float32Array {
       return s.points
     case 'aplat':
       return s.anneaux
+    case 'image':
+      // Rien dans la région (les deux boucles d'écriture l'écartent avant).
+      return VIDE_REGION
     default:
       return genreInattendu(s)
   }
+}
+const VIDE_REGION = new Float32Array(0)
+
+/** Le jumeau de `stripAnneaux` pour une image : les clefs partagées, la même
+ * règle des optionnels, l'homographie en tableau JSON (f64 au bit). */
+function stripImage(
+  s: Omit<EncreImageObjetMeta, 'id' | 'm'> & { m: Float64Array },
+): Omit<EncreImageObjetMeta, 'id'> {
+  const { order, layerId, groupId, nd, alock, objLock, ox, oy, drawZoom, img, w, h, m: mat, filtre } = s
+  const m: Omit<EncreImageObjetMeta, 'id'> = {
+    forme: 'image', order, layerId, alock, ox, oy, drawZoom, img, w, h, m: Array.from(mat), filtre,
+  }
+  if (groupId !== undefined) m.groupId = groupId
+  if (nd !== undefined && nd > 0) m.nd = nd
+  if (objLock === true) m.objLock = true
+  return m
 }
 
 function stripPoints(
@@ -851,6 +911,13 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // UN APLAT (T2) — sa propre relecture, puis le trait suivant. Le genre a déjà
     // été jugé connu plus haut ; ici, sa GÉOMÉTRIE : illisible, il est NOMMÉ et
     // ignoré, comme un trait aux points hors du fichier (leçon n°80).
+    // UNE IMAGE (calque-image T2) — sa propre relecture : homographie f64 au bit
+    // depuis le manifeste, la règle du module pur ; illisible, NOMMÉE et ignorée.
+    if (r.forme === 'image') {
+      const im = lireImageObjet(r, i, noter)
+      if (im !== null) strokes.push({ ...im, id: strokes.length })
+      continue
+    }
     if (r.forme === 'aplat') {
       const a = lireAplat(r, i, buf, base, finPoints, noter)
       if (a !== null) strokes.push({ ...a, id: strokes.length })
@@ -1140,6 +1207,17 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     })
   }
 
+  // UNE IMAGE DONT L'ORIGINAL N'EST PAS RENDU (calque-image T2) — absent du
+  // fichier, ou déjà dit faux ci-dessus : l'OBJET reste (sa place, sa
+  // transformation : la « photo manquante » de T3), et il est NOMMÉ une fois par
+  // empreinte. Jamais jeté (leçon n°80).
+  for (const s of strokes) {
+    if (s.forme !== 'image' || imagesVues.has(s.img)) continue
+    if (imagesManquantes.some((x) => x.img === s.img)) continue
+    imagesManquantes.push({ img: s.img, nom: `image #${s.id}`, raison: 'original absent du fichier' })
+    noter(`image #${s.id} : son original n’est pas dans le fichier — l’objet est gardé, « photo manquante »`)
+  }
+
   const cam = (m.camera ?? {}) as Record<string, unknown>
   const bg = (m.background ?? {}) as Record<string, unknown>
   let maxOrder = 0
@@ -1235,8 +1313,51 @@ function metaSeule(s: EncreDocObjet): EncreStrokeMeta {
       const { anneaux: _a, debutsAnneaux: _d, ...meta } = s
       return meta
     }
+    case 'image':
+      // L'homographie EST une métadonnée (au manifeste) : rendue en tableau.
+      return { ...s, m: Array.from(s.m) }
     default:
       return genreInattendu(s)
+  }
+}
+
+/**
+ * RELIT UNE IMAGE (calque-image T2) — la défense de l'aplat : chaque champ avec
+ * son usine, et ce qui rendrait la GÉOMÉTRIE fausse (homographie non finie ou
+ * dégénérée, empreinte mal formée) l'écarte en la NOMMANT. Son ORIGINAL n'est
+ * pas exigé ici : absent ou faux, l'objet reste (la « photo manquante » de T3),
+ * et `lireEncre` le nomme dans `imagesManquantes`.
+ */
+function lireImageObjet(
+  r: Record<string, unknown>,
+  i: number,
+  noter: (msg: string) => void,
+): Omit<Extract<EncreDocObjet, { forme: 'image' }>, 'id'> | null {
+  const brute = Array.isArray(r.m) ? (r.m as unknown[]) : null
+  const m = brute !== null && brute.length === 9 && brute.every((x) => typeof x === 'number')
+    ? Float64Array.from(brute as number[])
+    : null
+  const raison = raisonImageInvalide(r.img, r.w, r.h, m)
+  if (raison !== null || m === null) {
+    noter(`image #${i} : ${raison ?? 'homographie illisible'} — image ignorée`)
+    return null
+  }
+  return {
+    forme: 'image',
+    order: nombre(r.order, i),
+    layerId: entier(r.layerId, 0),
+    ...(entier(r.groupId, -1) >= 0 ? { groupId: entier(r.groupId, 0) } : {}),
+    ...(ndValide(r.nd) > 0 ? { nd: ndValide(r.nd) } : {}),
+    alock: booleen(r.alock),
+    ...(r.objLock === true ? { objLock: true as const } : {}),
+    ox: nombre(r.ox, 0),
+    oy: nombre(r.oy, 0),
+    drawZoom: nombre(r.drawZoom, 1) || 1,
+    img: r.img as string,
+    w: r.w as number,
+    h: r.h as number,
+    m,
+    filtre: r.filtre === 'net' || r.filtre === 'bicubique' ? r.filtre : 'lisse',
   }
 }
 

@@ -5,7 +5,7 @@ import type { BrushOptions } from './tessellate'
 /** Géométrie complète d'un objet — un trait ou un aplat (pot de peinture, T2),
  * discriminés comme leurs enregistrements (`forme`). Undo = re-swap des
  * buffers, pour les deux genres. */
-export type StrokeGeom = GeomTrait | GeomAplat
+export type StrokeGeom = GeomTrait | GeomAplat | GeomImage
 
 /** Géométrie complète d'un trait (tranche 3E). Les Float32Array sont
  * immuables/partagés dans ce moteur : une transformation crée des buffers
@@ -40,6 +40,18 @@ export interface GeomTrait {
 export interface GeomAplat {
   forme: 'aplat'
   anneaux: Float32Array
+  originX: number
+  originY: number
+  drawZoom: number
+}
+
+/** Géométrie complète d'une IMAGE (calque-image T2) : son homographie texel →
+ * px de dessin (f64), et la même règle de tampons neufs. L'empreinte, la taille
+ * en texels et le filtre ne changent pas sous une transformation : ils ne sont
+ * pas dans le snapshot. */
+export interface GeomImage {
+  forme: 'image'
+  m: Float64Array
   originX: number
   originY: number
   drawZoom: number

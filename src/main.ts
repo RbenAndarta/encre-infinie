@@ -485,7 +485,7 @@ import {
   toggleQuick,
   type QuickAction,
 } from './quickmenu'
-import { History, libellePas, type GeomTrait, type HistoryHooks, type HistoryOp, type StrokeGeom } from './history'
+import { History, libellePas, type GeomImage, type GeomTrait, type HistoryHooks, type HistoryOp, type StrokeGeom } from './history'
 import {
   CLES_META_API, Persistence, detientVerrouEcriture, prendreVerrouEcriture, OuvertureBloquee,
   infoSecours, oublierSecours, BasePlusRecente, enregistrementLisible,
@@ -506,10 +506,14 @@ import {
 import { exactSelfTest, type SabotageExact } from './exact'
 import {
   estBoutGomme, estOutilCoupe, estOutilSelection, genreInattendu,
-  type AplatRec, type Peinture, type StrokeRec, type ToolKind, type TraitRec,
+  type AplatRec, type FiltreImage, type ImageRec, type Peinture, type StrokeRec, type ToolKind, type TraitRec,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
+import {
+  DEBUTS_QUAD, anneauImage, bornesImage, composerHomographie, composerLineaire, normaliserHomographie,
+  raisonImageInvalide, sansZeroNegatif,
+} from './images/geometrie'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1683,10 +1687,14 @@ function sansCouverture(brush: BrushOptions): BrushOptions {
 // tout zoom. Jamais ancré ni clippé ici : c'est la géométrie du CHAMP, celle que
 // `convert` range dans le repère de la cellule ; la loupe a sa propre porte
 // (`geoEcran`).
+// Une IMAGE (calque-image T2) n'entre JAMAIS au champ (`mountStroke` la refuse) :
+// sa branche rend la géométrie vide pour le compilateur, jamais pour un pixel.
 const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
   s.forme === undefined
     ? tessellateStroke(s.points, { ...s.brush, detail, netCut: s.alpha >= 1 })
-    : geometrieAplat(s.anneaux, s.debutsAnneaux),
+    : s.forme === 'aplat'
+      ? geometrieAplat(s.anneaux, s.debutsAnneaux)
+      : GEO_VIDE,
 )
 const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
@@ -2001,7 +2009,7 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
    * (son blend lit la destination et n'écrit pas la profondeur — il suit le
    * chemin du trait verrouillé ; son rang dans le flux est une dette nommée).
    */
-  const aplatAuChamp = s.forme !== undefined && s.loupe && !s.dragging && useChunks && !verrouille
+  const aplatAuChamp = s.forme === 'aplat' && s.loupe && !s.dragging && useChunks && !verrouille
   /**
    * ═══ UN TRAIT TRANSLUCIDE SOUS LOUPE ÉCRIT SA PROFONDEUR (opacité au zoom) ═══
    *
@@ -2434,6 +2442,9 @@ function geoEcran(s: StrokeRec): StrokeGeometry {
    * que le trait (`ancrageEcran`). Jamais d'arête : un aplat ne prend pas ce
    * régime (`refreshVisible`), la loupe f64 le porte jusqu'à sa limite.
    */
+  // Une IMAGE (calque-image T2) ne se rend pas encore (T3) : jamais montée, donc
+  // jamais ici ; la branche dit « rien à poser » plutôt qu'une forme fausse.
+  if (s.forme === 'image') return GEO_VIDE
   if (s.forme !== undefined) {
     const d = ancrageEcran(s)
     return d === null
@@ -4230,6 +4241,14 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
   // legacy), le trait de gomme n'a aucun effet — on ne le monte pas.
   if (!useChunks && s.erase) return
+  /**
+   * UNE IMAGE (calque-image T2) NE SE MONTE PAS : son rendu est T3 (maille à
+   * homographie, spec § 4.1). LA porte de montage la refuse — file, enrôlement,
+   * précuisson du vol, copies de calque, toutes passent ici — et les passes de
+   * visibilité ne la mettent jamais en file (`refreshVisible`) : sans ça, elle y
+   * reviendrait à chaque frame pour un montage vide (leçon n°33).
+   */
+  if (s.forme === 'image') return
   // TRAIT DOUX (D1) hors loupe : toujours un mesh, et aucun ruban à tesseller
   // pour rien — sa porte construit la couverture (ou la reprend du trait vif au
   // relâché). Ni fondu ni montage grossier : une couverture n'a pas de détail
@@ -5287,6 +5306,10 @@ function refreshVisible(): void {
       const minWorldNd = BASE_MIN_PX / zNd
       indexFor(nd).query(nx0, ny0, nx1, ny1, minWorldNd, (id) => {
       const s = strokes[id]!
+      // UNE IMAGE (calque-image T2) : aucun rendu avant T3 — ni époque, ni file de
+      // montage, ni loupe, ni `A` (la sonde de précision parle de ce qu'on VOIT).
+      // Jamais en file : elle y reviendrait à chaque frame (leçon n°33).
+      if (s.forme === 'image') return
       // UN APLAT (T3) suit le chemin d'un trait : époque, file de montage, loupe
       // — à une exception près, l'arête (plus bas).
       if (s.thicknessLocked) return // traités à part (taille écran constante)
@@ -7930,10 +7953,11 @@ let pasCompte = 0
 /** Fin d'affichage de la pilule du dernier pas (`performance.now`, ms). */
 let pasJusqua = 0
 /** Le nom d'un trait pour la pilule : l'historique ne porte que des ids. Un
- * APLAT (pot de peinture, T2) se nomme comme tel — jamais « Trait ». */
+ * APLAT (pot de peinture, T2) se nomme comme tel — jamais « Trait » ; une IMAGE
+ * (calque-image T2) aussi. */
 function nomTraitPas(id: number): string {
   const s = strokes[id]
-  return s?.forme === 'aplat' ? 'Aplat' : s?.erase === true ? 'Gomme' : 'Trait'
+  return s?.forme === 'aplat' ? 'Aplat' : s?.forme === 'image' ? 'Image' : s?.erase === true ? 'Gomme' : 'Trait'
 }
 function annoncerPas(op: HistoryOp | null, retablir: boolean): void {
   // Pile vide : rien n'a bougé, rien à nommer — le bouton est déjà grisé.
@@ -9958,7 +9982,7 @@ function removeStroke(id: number): void {
   const s = strokes[id]!
   if (s.deleted) return
   s.deleted = true
-  if (s.forme !== undefined) aplatsVivants--
+  if (s.forme === 'aplat') aplatsVivants--
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
@@ -10009,7 +10033,7 @@ function restoreStroke(id: number): void {
   const s = strokes[id]!
   if (!s.deleted) return
   s.deleted = false
-  if (s.forme !== undefined) aplatsVivants++
+  if (s.forme === 'aplat') aplatsVivants++
   indexFor(s.nd ?? 0).insert(id)
   if (!s.erase) stack.noteInk(s.layerId, 1)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
@@ -10841,6 +10865,8 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
       if (s.deleted || s.erase) return
       if (portee === null ? s.layerId !== calque : !portee.includes(s.layerId)) return
       if (estVerrouille(s)) return // verrou par trait (lame 2) ET verrou de calque
+      // Une IMAGE (calque-image T2) suit l'aplat : la bande est GARDÉE (spec § 1.4,
+      // « bande conservée »), une photo ne se découpe pas.
       if (s.forme !== undefined) {
         aplatsSous.push(nd)
         return
@@ -10899,7 +10925,7 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     mordusNd.add(nd)
     if (plan.refus !== null) continue
     plan.mordus++
-    plan.refus = 'aplat sous la gomme (un polygone ne se découpe pas : bande conservée)'
+    plan.refus = 'aplat ou image sous la gomme (ne se découpe pas : bande conservée)'
   }
   /**
    * ⚠️ LES REFUS PAR TRAIT SE DÉCIDENT SUR LA MORSURE, PAS SUR LA BBOX.
@@ -11292,7 +11318,12 @@ function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): bool
    * GESTE pour seul rayon : il n'a pas de brosse à y ajouter. Mêmes unités que
    * le trait (px de dessin locaux, `rWorld × drawZoom`).
    */
-  if (s.forme !== undefined) return disqueToucheAnneaux(lx, ly, rWorld * s.drawZoom, s.anneaux, s.debutsAnneaux)
+  if (s.forme === 'aplat') return disqueToucheAnneaux(lx, ly, rWorld * s.drawZoom, s.anneaux, s.debutsAnneaux)
+  // UNE IMAGE (calque-image T2) se touche par son QUADRILATÈRE, ENTIÈRE (la pioche
+  // de T6 lira la transparence du texel) — l'anneau d'un aplat à quatre sommets.
+  // Jamais la gomme au trait (`eraseAt` l'écarte avant) : un tableau neuf par
+  // appel ne coûte qu'au TAP de la pioche.
+  if (s.forme === 'image') return disqueToucheAnneaux(lx, ly, rWorld * s.drawZoom, anneauImage(s.m, s.w, s.h), DEBUTS_QUAD)
   const pts = s.points
   const n = pts.length / 3
   const bake = s.brush.bakedRadius === true
@@ -11546,7 +11577,9 @@ function eraseAt(px: number, py: number): void {
       const zNd = camera.vueZoom
       indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
-      if (s.erase || s.layerId !== stack.activeId) return
+      // Une IMAGE (calque-image T2) : la gomme AU TRAIT ne l'efface pas (spec Q5 —
+      // une photo emportée d'un coup de pinceau serait une surprise destructrice).
+      if (s.erase || s.forme === 'image' || s.layerId !== stack.activeId) return
       // BRANCHE 1/2 — le verrou. Testé AVANT le hit-test, comme les deux autres
       // rejets : un trait qu'on n'a pas le droit de toucher ne mérite pas un
       // `strokeHitAt`.
@@ -11628,7 +11661,8 @@ function eraseAt(px: number, py: number): void {
       const zNd = camera.vueZoom
       indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
-      if (s.erase || !scope.includes(s.layerId)) return
+      // L'IMAGE épargnée ici aussi (calque-image T2) : la même règle aux deux branches (n°105).
+      if (s.erase || s.forme === 'image' || !scope.includes(s.layerId)) return
       // BRANCHE 2/2 — le MÊME verrou. Deux boucles, deux écritures : c'est la
       // leçon n°105, et elle se paie ici en une ligne plutôt qu'en une session.
       if (estVerrouille(s)) return
@@ -13129,6 +13163,12 @@ function selectByLasso(poly: number[]): void {
      * découpe partielle, qui demanderait des booléens (V2). Même classification
      * que les traits, en px ÉCRAN, par la triade de SON nœud (n°50).
      */
+    /**
+     * UNE IMAGE (calque-image T2) est prise ENTIÈRE de la même façon, sur son
+     * QUADRILATÈRE (l'anneau à quatre sommets) : deux coins sur quatre dans le
+     * lasso. Spec § 1.4 : « son centre ou ≥ 50 % de son quadrilatère » — le centre
+     * est la tranche T6 (lasso entier), les coins suffisent ici.
+     */
     if (s.forme !== undefined) {
       if (!camera.noeudVersEcran(s.originX, s.originY, s.nd ?? 0)) continue
       const scA = camera.vueZoom / s.drawZoom
@@ -13136,11 +13176,12 @@ function selectByLasso(poly: number[]): void {
       const oyA = camera.ecrY
       const cA = camera.cosA
       const snA = camera.sinA
-      const fin = s.debutsAnneaux[1]!
+      const anneau = s.forme === 'aplat' ? s.anneaux : anneauImage(s.m, s.w, s.h)
+      const fin = s.forme === 'aplat' ? s.debutsAnneaux[1]! : 4
       let dedans = 0
       for (let i = 0; i < fin; i++) {
-        const lx = s.anneaux[i * 2]!
-        const ly = s.anneaux[i * 2 + 1]!
+        const lx = anneau[i * 2]!
+        const ly = anneau[i * 2 + 1]!
         const px = oxA + scA * (lx * cA - ly * snA)
         const py = oyA + scA * (lx * snA + ly * cA)
         if (px >= polyX0 && px <= polyX1 && py >= polyY0 && py <= polyY1 && pointInPoly(px, py, poly)) dedans++
@@ -13870,8 +13911,9 @@ function couperAuxCiseaux(px: number, py: number): void {
   const s = pile[0]!
   // UN APLAT (T2) ne se coupe pas : un polygone demande des booléens (V2, spec
   // § 3.4). Refus DIT, comme le trait doux (leçon n°124) — rien n'est muté.
+  // Une IMAGE (calque-image T2) de même : la découper est un polygone de découpe (V2).
   if (s.forme !== undefined) {
-    toast('Un aplat ne se coupe pas — sélectionnez-le entier')
+    toast(s.forme === 'image' ? 'Une image ne se coupe pas — sélectionnez-la entière' : 'Un aplat ne se coupe pas — sélectionnez-le entier')
     return
   }
   // TRAIT DOUX (D1) : épargné, et DIT (cf. `douxEpargnes`) — rien n'est muté.
@@ -14855,6 +14897,12 @@ function autoPoser(px: number, py: number): void {
     return
   }
   const ref = pile[0]!
+  // Une IMAGE (calque-image T2) n'a pas UNE couleur à prendre pour référence (la
+  // lecture d'un texel est la pioche fine de T6) : refus DIT, rien de sélectionné.
+  if (ref.forme === 'image') {
+    toast('Une image n’a pas une couleur de référence — pose la pointe sur un trait')
+    return
+  }
   autoRef = ref
   autoSeuilBase = autoSeuil
   const refRgb = rgbDe(ref.color)
@@ -14865,7 +14913,8 @@ function autoPoser(px: number, py: number): void {
     // courante au moment du tracé, elles ne montrent aucune encre de cette
     // teinte. Les prendre par la couleur serait arbitraire (cf. « Même calque »,
     // qui les prend, lui, parce qu'il désigne un CONTENU — leçon n°53).
-    if (s.erase || !dansPorteeVisible(s)) continue
+    // Une IMAGE non plus (calque-image T2) : son gris de `color` n'est pas une encre.
+    if (s.erase || s.forme === 'image' || !dansPorteeVisible(s)) continue
     const d = distanceRgb(refRgb, rgbDe(s.color))
     // `ceil` et non `round` : `ceil(d) <= seuil ⟺ d <= seuil` pour un seuil
     // ENTIER, donc le seau n'approxime rien — il range.
@@ -16565,7 +16614,9 @@ function selectionnerMeme(attr: AttrMeme): void {
   const sigs = new Set<string>()
   const calques = new Set<number>()
   for (const s of refs) {
-    if (!vues.has(s.color)) {
+    // Une IMAGE (calque-image T2) n'a pas UNE couleur (son gris de `color` n'est
+    // pas une encre) : elle ne donne ni référence de couleur ni signature.
+    if (s.forme !== 'image' && !vues.has(s.color)) {
       vues.add(s.color)
       couleurs.push(rgbDe(s.color))
     }
@@ -16582,7 +16633,8 @@ function selectionnerMeme(attr: AttrMeme): void {
     let pris = false
     if (attr === 'calque') pris = calques.has(s.layerId)
     else if (attr === 'brosse') pris = s.forme === undefined && sigs.has(brosseSignature(s))
-    else {
+    // « Même couleur » ne prend jamais une IMAGE : son gris n'est pas une encre.
+    else if (s.forme !== 'image') {
       const c = rgbDe(s.color)
       for (const r of couleurs) {
         if (distanceRgb(r, c) <= MEME_COULEUR_PCT) {
@@ -17562,6 +17614,10 @@ function beginSelectionDrag(): void {
     // Un APLAT (T3) prend le chemin du trait ci-dessous : il sort du champ UNE
     // fois, sur un mesh qui suit la pointe, et y revient SANS fondu (leçon n°47).
     if (s.dragging || s.thicknessLocked || estDoux(s)) continue
+    // Une IMAGE (calque-image T2) n'a rien à l'écran (rendu T3) : ni mesh à
+    // poser, ni champ à quitter, ni `dragging` à lever. `moveStrokes` la déplace
+    // pendant le geste comme le reste (origine, bornes, index).
+    if (s.forme === 'image') continue
     // LA LOUPE CÈDE LA PLACE AU GESTE. Un trait qui glisse voit son `originX`
     // réécrit à la fin du geste : son ancre de loupe, elle, est figée — les deux
     // ne parleraient plus du même point, et le morceau atterrirait à des
@@ -17649,6 +17705,9 @@ function endSelectionDrag(): void {
       unmountStroke(s)
       continue
     }
+    // Une IMAGE ne glisse jamais (`beginSelectionDrag` la saute, rendu T3) : la
+    // ligne ne sert qu'au compilateur, et dit qu'elle ne rejoint aucun champ.
+    if (s.forme === 'image') continue
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       if (s.forme !== undefined) {
@@ -17979,8 +18038,13 @@ function snapshotGeom(s: StrokeRec): StrokeGeom
 function snapshotGeom(s: StrokeRec): StrokeGeom {
   // UN APLAT (T2) : ses anneaux et son repère — rien d'autre ne bouge sous une
   // transformation (débuts d'anneaux, peinture). Le re-swap de l'undo vaut pour lui.
-  if (s.forme !== undefined) {
+  if (s.forme === 'aplat') {
     return { forme: 'aplat', anneaux: s.anneaux, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+  }
+  // UNE IMAGE (calque-image T2) : son homographie et son repère — l'empreinte, la
+  // taille en texels et le filtre ne bougent pas sous une transformation.
+  if (s.forme === 'image') {
+    return { forme: 'image', m: s.m, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
   }
   const g: GeomTrait = { points: s.points, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
   /**
@@ -18246,7 +18310,7 @@ function rotationExacte(deg: number): void {
     sealPendingSplitOp()
     return
   }
-  applyTransformOp({
+  const faite = applyTransformOp({
     pivotX: (b[0] + b[2]) / 2,
     pivotY: (b[1] + b[3]) / 2,
     theta: (d * Math.PI) / 180,
@@ -18259,7 +18323,8 @@ function rotationExacte(deg: number): void {
     // oubli, c'est le chemin court-circuité de `xformPoint`.
     phi: 0,
   })
-  toast(`Sélection tournée de ${Math.round(d)}°`)
+  // Un refus (une image illisible) a déjà dit le sien : pas de « tournée » menteur.
+  if (faite) toast(`Sélection tournée de ${Math.round(d)}°`)
 }
 
 /** Recalcule bbox locale + monde (mêmes formules qu'addStroke) après un
@@ -18272,8 +18337,11 @@ function recomputeBounds(s: StrokeRec): void {
   selGeomEpoch++
   // UN APLAT (T2) : les bornes de ses SOMMETS, sans marge — pas de rayon d'encre,
   // son bord EST son emprise. Les mêmes formules que sa naissance (`addAplat`).
+  // UNE IMAGE (calque-image T2) : les bornes de son QUADRILATÈRE, sans marge non
+  // plus — mêmes formules que sa naissance (`addImage`).
   if (s.forme !== undefined) {
-    bornesAnneaux(s.anneaux, bornesAplat)
+    if (s.forme === 'aplat') bornesAnneaux(s.anneaux, bornesAplat)
+    else bornesImage(s.m, s.w, s.h, bornesAplat)
     const [ax0, ay0, ax1, ay1] = bornesAplat as [number, number, number, number]
     s.minX = ax0
     s.minY = ay0
@@ -18604,6 +18672,20 @@ function applyXformToStroke(s: StrokeRec, tf: XformState): StrokeGeom {
    * affine garde les droites — donc rien à re-trianguler de faux, et rien à
    * re-simuler (il n'a pas de largeur). Même `drawZoom` que le trait.
    */
+  /**
+   * UNE IMAGE (calque-image T2) : la MÊME matrice, composée dans son homographie
+   * au lieu d'être appliquée à des sommets — jamais de rééchantillonnage (spec
+   * § 1.4). La partie LINÉAIRE de `xformPoint` se lit sur deux vecteurs unités
+   * autour du pivot (une affine : exacte) ; l'origine suit comme celle de l'aplat,
+   * et le facteur `newDrawZoom / drawZoom` ramène les px de dessin au repère neuf.
+   */
+  if (s.forme === 'image') {
+    const [px, py] = xformPoint(tf.pivotX, tf.pivotY, tf)
+    const [ex, ey] = xformPoint(tf.pivotX + 1, tf.pivotY, tf)
+    const [fx, fy] = xformPoint(tf.pivotX, tf.pivotY + 1, tf)
+    const m = composerLineaire(s.m, ex - px, fx - px, ey - py, fy - py, newDrawZoom / s.drawZoom)
+    return { forme: 'image', m, originX: nox, originY: noy, drawZoom: newDrawZoom }
+  }
   if (s.forme !== undefined) {
     const na = new Float32Array(s.anneaux.length)
     for (let i = 0; i < s.anneaux.length; i += 2) {
@@ -18722,9 +18804,14 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   // Règle générale : quand un état vit dans une structure, l'interroger ELLE,
   // jamais un drapeau qui n'en est qu'un reflet partiel.
   if (s.previewSplit || pendingSplits.has(s.id)) restorePreviewParent(s)
-  // UN APLAT (T2) a son propre écrivain : ni brosse, ni champ, ni mesh.
-  if (s.forme !== undefined) {
+  // UN APLAT (T2) a son propre écrivain : ni brosse, ni champ, ni mesh. UNE
+  // IMAGE (calque-image T2) aussi, sans rendu du tout (T3).
+  if (s.forme === 'aplat') {
     poserGeometrieAplat(s, geom)
+    return
+  }
+  if (s.forme === 'image') {
+    poserGeometrieImage(s, geom)
     return
   }
   // Une géométrie d'APLAT sur un trait n'a pas de producteur (chaque snapshot est
@@ -18824,14 +18911,83 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
   stack.touch(s.layerId)
 }
 
+/**
+ * LA GÉOMÉTRIE D'UNE IMAGE, REPOSÉE (calque-image T2) — le jumeau de
+ * `poserGeometrieAplat` pour ce genre, par les MÊMES étapes sauf le rendu (T3) :
+ * ancienne emprise invalidée, index, homographie et repère reposés, bornes,
+ * index, nouvelle emprise, disque. Ni champ ni mesh : une image n'y entre pas
+ * (`mountStroke`). Le tampon `m` est NEUF (chaque producteur en crée un), l'undo
+ * reste un re-swap bit-exact.
+ */
+function poserGeometrieImage(s: ImageRec, geom: StrokeGeom): void {
+  if (geom.forme !== 'image') {
+    console.warn(`[encre] géométrie d’un autre genre reposée sur l’image #${s.id} — ignorée`)
+    return
+  }
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  indexFor(s.nd ?? 0).remove(s.id)
+  // Sans −0 (garde T2) : une rotation de 180° en fait naître, que le `.encre`
+  // écrirait +0 — le document réimporté ne serait plus le même au bit.
+  s.m = sansZeroNegatif(geom.m)
+  s.originX = geom.originX
+  s.originY = geom.originY
+  s.drawZoom = geom.drawZoom
+  recomputeBounds(s)
+  if (!s.deleted) {
+    indexFor(s.nd ?? 0).insert(s.id)
+    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  }
+  persist.markDirty(s.id)
+  stack.touch(s.layerId)
+}
+
+/**
+ * UNE MATRICE QUI RENDRAIT UNE IMAGE ILLISIBLE (garde calque-image T2) — la
+ * raison, ou `null`. La géométrie neuve de chaque image de `ids` passe par la
+ * MÊME règle que la relecture du disque (`raisonImageInvalide`) : sans elle, une
+ * transformation écrivait une homographie que le rechargement REFUSE — l'image
+ * préservée « illisible », et l'écriture de tout le document coupée. Calcul
+ * PUR : les appelants le prennent AVANT toute mutation. Un document sans image
+ * ne paie qu'un test de genre par objet, une fois par geste.
+ */
+function raisonXformImages(ids: readonly number[], tf: XformState): string | null {
+  for (const id of ids) {
+    const s = strokes[id]
+    if (s === undefined || s.deleted || s.forme !== 'image') continue
+    const g = applyXformToStroke(s, tf)
+    const raison = g.forme === 'image' ? raisonImageInvalide(s.img, s.w, s.h, g.m) : null
+    if (raison !== null) return raison
+  }
+  return null
+}
+
+/** La matrice d'une transformation d'OBJET par la façade (`transformerObjet`,
+ * `refusTransformation`) : échelle uniforme `k` et rotation `theta` (radians)
+ * autour de `centre`, en unités monde du nœud des traits. */
+function xformObjet(centre: { x: number; y: number }, k: number, theta: number): XformState {
+  return { pivotX: centre.x, pivotY: centre.y, theta, sx: k, sy: k, tx: 0, ty: 0, phi: 0 }
+}
+
 /** Applique une matrice à TOUTE la sélection et pousse UNE op d'historique
  * (bit-exact). Traits en cours de drag (chunk) → réécriture en place puis
- * endSelectionDrag (retour au champ sans fondu) ; sinon → setStrokeGeometry. */
-function applyTransformOp(tf: XformState): void {
+ * endSelectionDrag (retour au champ sans fondu) ; sinon → setStrokeGeometry.
+ * Rend `false` quand une IMAGE l'a fait refuser : rien n'a bougé, c'est dit. */
+function applyTransformOp(tf: XformState): boolean {
   const ids = [...selected].filter((s) => !s.deleted).map((s) => s.id)
   if (ids.length === 0) {
     sealPendingSplitOp() // rien à transformer : la découpe reste annulable seule
-    return
+    return true
+  }
+  // Refus AVANT toute mutation, par la porte de l'identité (`commitXform`) : les
+  // traits sortis du champ y reviennent tels quels, sans fondu, et une découpe
+  // matérialisée par la poignée reste son propre pas d'annulation.
+  const refus = raisonXformImages(ids, tf)
+  if (refus !== null) {
+    endSelectionDrag()
+    sealPendingSplitOp()
+    toast(`Transformation refusée : une image deviendrait illisible (${refus})`)
+    camera.dirty = true
+    return false
   }
   const before = ids.map((id) => snapshotGeom(strokes[id]!))
   let anyDragging = false
@@ -18842,7 +18998,7 @@ function applyTransformOp(tf: XformState): void {
     // `endSelectionDrag`, que ce drapeau appelle ci-dessous, le rend au champ
     // depuis ses anneaux NEUFS, comme le trait. Sans `anyDragging`, une
     // sélection d'aplats seuls resterait en glissement après la transformation.
-    if (s.dragging && s.forme !== undefined) {
+    if (s.dragging && s.forme === 'aplat') {
       anyDragging = true
       poserGeometrieAplat(s, applyXformToStroke(s, tf))
     } else if (s.dragging && s.forme === undefined) {
@@ -18873,6 +19029,7 @@ function applyTransformOp(tf: XformState): void {
   pushGestureOp({ type: 'transform', ids, before, after })
   persist.schedulePending()
   camera.dirty = true
+  return true
 }
 
 /** Coordonnées écran des 8 poignées d'échelle + rotation + nœud de boîte,
@@ -19392,6 +19549,24 @@ function brosseDistordue(s: TraitRec, H: Homographie): BrushOptions {
   return { ...s.brush, cutStartDir: porter(ds, 0), cutEndDir: porter(de, n - 1) }
 }
 
+/**
+ * UNE IMAGE SOUS L'HOMOGRAPHIE D'UN DISTORT (calque-image T2) : `H` COMPOSÉE dans
+ * la sienne, jamais appliquée à des texels — `m' = repère'⁻¹ ∘ H ∘ repère ∘ m`, où
+ * `repère` mène les px de dessin au monde (`origine + p / drawZoom`). Le même
+ * `drawZoom` et la même origine que l'aplat ; ramenée à q = 1 au centre (une
+ * homographie est définie à un facteur près, et le produit peut le rendre
+ * négatif). Calcul PUR : la garde d'`appliquerDistort` le prend avant toute
+ * mutation, l'application le reprend — une seule écriture des deux.
+ */
+function imageDistordue(s: ImageRec, H: Homographie, echelle: number): GeomImage {
+  const zA = s.drawZoom / echelle
+  const [oxA, oyA] = appliquerH(H, s.originX, s.originY)
+  const versMonde = [1 / s.drawZoom, 0, s.originX, 0, 1 / s.drawZoom, s.originY, 0, 0, 1]
+  const versLocal = [zA, 0, -zA * oxA, 0, zA, -zA * oyA, 0, 0, 1]
+  const m = composerHomographie(versLocal, composerHomographie(H, composerHomographie(versMonde, s.m)))
+  return { forme: 'image', m: normaliserHomographie(m, s.w, s.h), originX: oxA, originY: oyA, drawZoom: zA }
+}
+
 function appliquerDistort(): void {
   if (distSrc === null || distDst === null) return
   const src = distSrc
@@ -19422,14 +19597,6 @@ function appliquerDistort(): void {
     camera.dirty = true
     return
   }
-  // Distort MUTE : la découpe en attente devient réelle d'abord (même contrat
-  // que le retournement et la rotation exacte).
-  materializeSelection()
-  const ids = [...selected].filter((s) => !s.deleted).map((s) => s.id)
-  if (ids.length === 0) {
-    sealPendingSplitOp()
-    return
-  }
   const H = quadHomographie(src, dst)
   // ÉCHELLE de référence, prise au CENTRE du quad source : elle ne sert qu'à
   // choisir un `drawZoom` qui garde les coordonnées locales dans une plage
@@ -19438,6 +19605,31 @@ function appliquerDistort(): void {
   const cx = (src[0][0] + src[2][0]) / 2
   const cy = (src[0][1] + src[2][1]) / 2
   const echelle = facteurLocal(H, cx, cy) || 1
+  /**
+   * GARDE DES IMAGES (calque-image T2) — même place et même raison que la garde
+   * de convexité : AVANT toute mutation. Un quad APLATI (une arête tirée pile sur
+   * l'arête opposée : ses virages sont nuls, `quadConvexe` l'admet) écrase
+   * l'image en un segment ; écrire cette homographie, c'était écrire un objet
+   * que la relecture du disque REFUSE (`raisonImageInvalide`, la même règle ici).
+   * Les images ne se découpent pas : celles de `selected` sont déjà les bonnes.
+   */
+  for (const s of selected) {
+    if (s.deleted || s.forme !== 'image') continue
+    const raison = raisonImageInvalide(s.img, s.w, s.h, imageDistordue(s, H, echelle).m)
+    if (raison !== null) {
+      toast(`Déformation impossible : une image deviendrait illisible (${raison})`)
+      camera.dirty = true
+      return
+    }
+  }
+  // Distort MUTE : la découpe en attente devient réelle d'abord (même contrat
+  // que le retournement et la rotation exacte).
+  materializeSelection()
+  const ids = [...selected].filter((s) => !s.deleted).map((s) => s.id)
+  if (ids.length === 0) {
+    sealPendingSplitOp()
+    return
+  }
   const before = ids.map((id) => snapshotGeom(strokes[id]!))
   const after: StrokeGeom[] = []
   for (const id of ids) {
@@ -19448,6 +19640,12 @@ function appliquerDistort(): void {
      * les droites (la convexité du quad, gardée plus haut, tient la ligne de
      * fuite hors du dessin). Même origine et même `drawZoom` que le trait.
      */
+    // UNE IMAGE (calque-image T2) : l'homographie COMPOSÉE dans la sienne
+    // (`imageDistordue`, la géométrie que la garde ci-dessus a validée).
+    if (s.forme === 'image') {
+      after.push(imageDistordue(s, H, echelle))
+      continue
+    }
     if (s.forme !== undefined) {
       const zA = s.drawZoom / echelle
       const [oxA, oyA] = appliquerH(H, s.originX, s.originY)
@@ -19631,10 +19829,20 @@ function selectionModifiee(): boolean {
 }
 
 /** Le tampon qu'une transformation REMPLACE — les points d'un trait, les
- * anneaux d'un aplat (T2) —, sur un objet comme sur son snapshot : les deux
- * comparaisons par identité ci-dessus et ci-dessous le lisent par genre. */
-function tamponGeom(g: StrokeRec | StrokeGeom): Float32Array {
-  return g.forme === undefined ? g.points : g.anneaux
+ * anneaux d'un aplat (T2), l'homographie d'une image (calque-image T2) —, sur un
+ * objet comme sur son snapshot : les deux comparaisons par IDENTITÉ ci-dessus et
+ * ci-dessous le lisent par genre. Un `switch` exhaustif : un genre de plus rougit. */
+function tamponGeom(g: StrokeRec | StrokeGeom): Float32Array | Float64Array {
+  switch (g.forme) {
+    case undefined:
+      return g.points
+    case 'aplat':
+      return g.anneaux
+    case 'image':
+      return g.m
+    default:
+      return genreInattendu(g)
+  }
 }
 
 /** Réinitialise la sélection à sa géométrie d'origine (au moment du lasso). */
@@ -20382,6 +20590,14 @@ function copySelectionToNewLayer(cut: boolean): void {
   if (stack.count() + sources.length > MAX_LAYERS) {
     toast(`Plafond de ${MAX_LAYERS} calques atteint`)
     sealPendingSplitOp() // la copie est refusée, la découpe a bien eu lieu
+    return
+  }
+  // Le plafond d'IMAGES (calque-image T2), à la même place et de la même façon :
+  // COPIER en ajoute, COUPER en recrée autant qu'il en retire.
+  const refusImages = cut ? null : refusPlafondImages(src)
+  if (refusImages !== null) {
+    toast(`Copie refusée : ${refusImages}`)
+    sealPendingSplitOp()
     return
   }
   const cutIds = cut ? src.map((s) => s.id) : []
@@ -22547,9 +22763,143 @@ function copierObjet(s: StrokeRec, layerId: number, alphaLocked = s.alphaLocked)
         s.anneaux, s.debutsAnneaux, s.peinture, s.originX, s.originY, s.drawZoom, s.color,
         layerId, s.nd ?? 0, alphaLocked,
       )
+    case 'image':
+      // MÊME EMPREINTE, zéro octet de plus (spec § 1.4) : la copie désigne le même
+      // original, que la purge garde tant que l'une ou l'autre vit.
+      return addImage(s.img, s.w, s.h, s.m, s.filtre, s.originX, s.originY, s.drawZoom, layerId, s.nd ?? 0, alphaLocked)
     default:
       return genreInattendu(s)
   }
+}
+
+/** Le FILTRE relu (disque, fichier, crochet) : un des trois, sinon « Lisse », le
+ * défaut — un réglage douteux n'expulse pas la photo (leçon n°80). */
+function filtreLu(f: unknown): FiltreImage {
+  return f === 'net' || f === 'bicubique' ? f : 'lisse'
+}
+
+/** LE PLAFOND D'IMAGES PAR DOCUMENT (spec § 3.6, leçon n°170) — une ressource
+ * GPU par image viendra avec T3 : le plafond est écrit AVANT elle. Tenu à la POSE
+ * (crochet aujourd'hui, geste de T5 demain) et aux COPIES qui en AJOUTENT
+ * (`refusPlafondImages`), jamais à la relecture : un document existant ne perd
+ * jamais une image. */
+const IMAGES_MAX = 128
+
+/** Les images VIVANTES du document — compté sur le document (leçon n°48). */
+function imagesVivantes(): number {
+  let n = 0
+  for (const s of strokes) if (!s.deleted && s.forme === 'image') n++
+  return n
+}
+
+/**
+ * LE PLAFOND TENU AUX COPIES (garde calque-image T2) — le refus à DIRE si recopier
+ * `sources` ferait passer le document au-delà d'`IMAGES_MAX`, sinon `null`. Seules
+ * les copies qui AJOUTENT s'y soumettent (dupliquer un calque, copier vers un
+ * calque) : une fusion et un « couper vers un calque » recréent autant d'images
+ * qu'ils en retirent, ils ne franchissent jamais le plafond. Sans image dans la
+ * copie, rien d'autre qu'un test de genre par objet.
+ */
+function refusPlafondImages(sources: Iterable<StrokeRec>): string | null {
+  let ajout = 0
+  for (const s of sources) if (s.forme === 'image') ajout++
+  if (ajout === 0) return null
+  const vivantes = imagesVivantes()
+  if (vivantes + ajout <= IMAGES_MAX) return null
+  return `${IMAGES_MAX} images au plus par document (il y en a ${vivantes}, la copie en ajouterait ${ajout})`
+}
+
+/** Gris NEUTRE de la `color` d'une image : une photo n'a pas UNE couleur (la
+ * recoloration la refuse) ; ce gris est celui que dira la pipette d'un document
+ * qui ne la rend pas encore (T3), jamais une encre. */
+const COULEUR_IMAGE = '#808080'
+
+/**
+ * LA NAISSANCE D'UNE IMAGE (calque-image T2) — le jumeau d'`addAplat` et le
+ * SEUL : disque, fichier, copie de calque, fusion et crochet de banc passent
+ * tous ici (leçon n°66). Ce qu'il partage avec lui, ligne pour ligne : l'id,
+ * l'`order` du compteur de document (ou restitué), le nœud MATÉRIALISÉ, la butée
+ * de zoom, l'index spatial, le compteur d'encre du calque (une image EST du
+ * contenu — la vacuité se prouve sur le document, leçon n°48). Ni brosse, ni
+ * marge : son bord EST son emprise. Aucun montage (rendu T3, `mountStroke` la
+ * refuse) et pas d'`aplatsVivants` (il gouverne la collecte des APLATS).
+ *
+ * La géométrie est supposée VALIDE (`raisonImageInvalide`) : chaque appelant l'a
+ * déjà prouvée ou relue. `m` est PARTAGÉE (immuable, comme `points`), sauf si
+ * elle porte un −0 : `sansZeroNegatif` en rend alors une copie à +0 (garde T2).
+ */
+function addImage(
+  img: string,
+  w: number,
+  h: number,
+  m: Float64Array,
+  filtre: FiltreImage,
+  originX: number,
+  originY: number,
+  drawZoom: number,
+  layerId: number,
+  /** Le nœud de naissance — OBLIGATOIRE, pour la raison écrite à `addStroke`. */
+  nd: number,
+  alphaLocked = false,
+  /** Ordre IMPOSÉ (restauration et copie) ; sinon le compteur de document. */
+  orderOverride?: number,
+): ImageRec {
+  const dzRacine = drawZoomRacine(drawZoom, nd)
+  if (dzRacine > maxDrawZoomDoc) {
+    maxDrawZoomDoc = dzRacine
+    majPlafondZoom()
+  }
+  bornesImage(m, w, h, bornesAplat)
+  const [minX, minY, maxX, maxY] = bornesAplat as [number, number, number, number]
+  const wx0 = originX + minX / drawZoom
+  const wy0 = originY + minY / drawZoom
+  const wx1 = originX + maxX / drawZoom
+  const wy1 = originY + maxY / drawZoom
+  const order = orderOverride ?? nextOrder
+  if (order >= nextOrder) nextOrder = order + 1
+  const rec: ImageRec = {
+    forme: 'image',
+    id: strokes.length,
+    order,
+    layerId,
+    ...(nd !== 0 ? { nd } : {}),
+    mesh: null,
+    deleted: false,
+    erase: false,
+    alphaLocked,
+    alpha: 1,
+    originX,
+    originY,
+    drawZoom,
+    thicknessLocked: false,
+    tessAtZoom: drawZoom,
+    img,
+    w,
+    h,
+    m: sansZeroNegatif(m),
+    filtre,
+    color: COULEUR_IMAGE,
+    selTint: null,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    wx0,
+    wy0,
+    wx1,
+    wy1,
+    wSize: Math.max(wx1 - wx0, wy1 - wy0),
+    epoch: 0,
+    queued: false,
+    dragging: false,
+    previewSplit: false,
+    loupe: false,
+  }
+  strokes.push(rec)
+  materialiserNoeud(nd)
+  indexFor(rec.nd ?? 0).insert(rec.id)
+  stack.noteInk(layerId, 1)
+  return rec
 }
 
 /** Tableau vide PARTAGÉ du chemin court-circuité de `endStroke` : la portée par
@@ -23818,6 +24168,35 @@ const persist = new Persistence((id): SavedStroke | null => {
    * clefs que le trait pour tout ce qu'ils partagent, et la même règle des
    * optionnels. `persist` ne l'écrit que dans une base v2 (`monterVersion`).
    */
+  /**
+   * UNE IMAGE (calque-image T2) — `SavedImage`, v:4 : l'empreinte de son original
+   * (que la purge garde par elle, `DESIGNATEURS`), sa taille en texels, son
+   * homographie en Float64Array (le clone structuré la rend AU BIT), son filtre.
+   * Mêmes clefs que l'aplat pour tout ce qu'ils partagent ; ni couleur ni
+   * peinture. Base v2 exigée comme l'aplat (`exigeV2` : `forme` présente).
+   */
+  if (s.forme === 'image') {
+    return {
+      forme: 'image',
+      v: 4,
+      id: s.id,
+      order: s.order,
+      layerId: s.layerId,
+      nd: s.nd,
+      groupId: s.groupId,
+      alock: s.alphaLocked,
+      ox: s.originX,
+      oy: s.originY,
+      drawZoom: s.drawZoom,
+      objLock: s.locked,
+      deleted: s.deleted,
+      img: s.img,
+      w: s.w,
+      h: s.h,
+      m: s.m,
+      filtre: s.filtre,
+    }
+  }
   if (s.forme !== undefined) {
     return {
       forme: 'aplat',
@@ -24250,9 +24629,17 @@ function appliquerBase(
       genreInconnuVu = true
       continue
     }
-    const illisible = r.forme === 'aplat' ? raisonAplatIllisible(r) : null
+    // Une IMAGE (calque-image T2) relue au MÊME régime que l'aplat : empreinte,
+    // taille, homographie f64 finie et devant l'œil — sinon PRÉSERVÉE, jamais
+    // jetée (n°80). Son original n'est PAS exigé ici : absent du magasin, elle
+    // reste dans le document (la « photo manquante » est le rendu de T3).
+    const illisible = r.forme === 'aplat'
+      ? raisonAplatIllisible(r)
+      : r.forme === 'image'
+        ? raisonImageInvalide(r.img, r.w, r.h, r.m)
+        : null
     if (illisible !== null) {
-      console.warn(`[encre] aplat #${r.id} illisible au disque (${illisible}) — préservé`)
+      console.warn(`[encre] ${r.forme === 'image' ? 'image' : 'aplat'} #${r.id} illisible au disque (${illisible}) — préservé`)
       objetsPreserves++
       continue
     }
@@ -24269,9 +24656,13 @@ function appliquerBase(
     // prouvé connu juste au-dessus, jamais recopié tel quel). Un trait, avec son
     // canal d'opacité (D2) relu tel quel — `addStroke` le vérifie, rien ne le
     // recalcule. Le plancher d'une bande (A40) de même (`poserPlancher` le vérifie).
+    // Une IMAGE (calque-image T2) renaît par SON jumeau, son homographie au bit
+    // (la Float64Array du disque), son filtre relu défensivement (`filtreLu`).
     const rec: StrokeRec = r.forme === 'aplat'
       ? addAplat(r.anneaux, r.debuts, { genre: 'unie' }, r.ox, r.oy, r.drawZoom, r.color, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
-      : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa, r.plancher)
+      : r.forme === 'image'
+        ? addImage(r.img, r.w, r.h, r.m, filtreLu(r.filtre), r.ox, r.oy, r.drawZoom, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
+        : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa, r.plancher)
     // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
     // enregistrement écrit par une version future, tronqué ou trafiqué ne
     // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
@@ -24330,7 +24721,7 @@ function appliquerBase(
     persist.noeudsDirty = null // même bombe différée que ci-dessus (correctif B2)
     const msg = genreInconnuVu
       ? `ce document a été écrit par une version plus récente de l’application : ${objetsPreserves} objet(s) qu’elle ne sait pas lire sont préservés sur le disque, et rien ne sera écrit — mets l’application à jour pour le rouvrir en entier`
-      : `${objetsPreserves} aplat(s) illisible(s) sont préservés sur le disque, et rien ne sera écrit — réimporte un fichier .encre sain pour les retrouver`
+      : `${objetsPreserves} objet(s) illisible(s) (aplat ou image) sont préservés sur le disque, et rien ne sera écrit — réimporte un fichier .encre sain pour les retrouver`
     console.warn(`[encre] ${msg}`)
     suspendreSauvegarde(msg)
   }
@@ -24570,6 +24961,12 @@ const layerOps: LayerPanelHooks = {
     const srcRec = stack.layers().find((l) => l.id === id)
     if (!srcRec) return
     const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
+    // Le plafond d'IMAGES (calque-image T2) : refus AVANT le calque neuf.
+    const refusImages = refusPlafondImages(src)
+    if (refusImages !== null) {
+      toast(`Duplication refusée : ${refusImages}`)
+      return
+    }
     const idx = stack.orderIndex(id) + 1
     const rec = stack.addLayer(undefined, idx)
     if (!rec) return
@@ -24863,6 +25260,8 @@ const layerOps: LayerPanelHooks = {
     const newIds: number[] = []
     const copies: StrokeRec[] = []
     let encreVerrouillee = false
+    // Le plafond d'IMAGES (calque-image T2) n'a rien à refuser ici : chaque image
+    // du dessus renaît au dessous et l'originale part — autant après qu'avant.
     for (const s of src) {
       const lock = s.alphaLocked || bakeClip
       if (lock && !s.erase) encreVerrouillee = true
@@ -27063,7 +27462,29 @@ function documentPourEncre(): EncreSource {
     // Un APLAT (T2) part avec ses anneaux et leurs débuts : `ecrireEncre` le range
     // dans la même région que les points, et passe le fichier en v2 — un document
     // de traits sort en v1, à l'octet près.
-    strokes: vivants.map((s): EncreSourceObjet => s.forme !== undefined
+    // UNE IMAGE (calque-image T2) part avec son empreinte et son homographie (f64,
+    // au manifeste) ; son ORIGINAL, lui, est joint par `documentPourEncreComplet`
+    // (une lecture du magasin, donc asynchrone) — un appelant qui n'en a pas
+    // besoin (la copie de sécurité d'avant un import) reste synchrone.
+    strokes: vivants.map((s): EncreSourceObjet => s.forme === 'image'
+      ? {
+          forme: 'image',
+          order: s.order,
+          layerId: s.layerId,
+          nd: s.nd,
+          groupId: s.groupId,
+          alock: s.alphaLocked,
+          objLock: s.locked,
+          ox: s.originX,
+          oy: s.originY,
+          drawZoom: s.drawZoom,
+          img: s.img,
+          w: s.w,
+          h: s.h,
+          m: s.m,
+          filtre: s.filtre,
+        }
+      : s.forme !== undefined
       ? {
           forme: 'aplat',
           order: s.order,
@@ -27232,6 +27653,26 @@ function viderDocument(): number[] {
   return anciensIds
 }
 
+/**
+ * LE DOCUMENT À ÉCRIRE, AVEC LES ORIGINAUX DE SES IMAGES (calque-image T2) — les
+ * octets d'origine que le magasin garde, lus pour les seules images VIVANTES du
+ * document (celles que `documentPourEncre` a retenues : effacés exclus). Un
+ * document SANS image rend l'objet de `documentPourEncre` tel quel, donc un
+ * fichier identique à l'octet. Un original introuvable est dit en console :
+ * l'objet part quand même, et sa relecture le nommera « manquant ».
+ */
+async function documentPourEncreComplet(): Promise<EncreSource> {
+  const src = documentPourEncre()
+  const imgs: string[] = []
+  for (const o of src.strokes) if (o.forme === 'image') imgs.push(o.img)
+  if (imgs.length === 0) return src
+  const { originaux, absents } = await magasin.pourEncre(imgs)
+  if (absents.length > 0) {
+    console.warn(`[encre] .encre : ${absents.length} image(s) sans original au magasin — exportée(s) sans, « photo manquante » à la relecture`)
+  }
+  return { ...src, images: originaux }
+}
+
 function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // Le retour (les anciens ids) ne sert plus : `compact` supprime par PLAGE
   // toute clef hors session (T5a), il n'a plus besoin de les connaître.
@@ -27281,11 +27722,16 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
     // anneaux d'un APLAT (T2) aussi, par son jumeau ; ses débuts sont déjà une
     // copie (`lireAplat`), sa peinture est RECONSTRUITE (genre prouvé connu).
     // Le canal d'opacité d'un trait doux (D2) est une VUE lui aussi : copié de même.
+    // Une IMAGE (calque-image T2) par SON jumeau : homographie déjà copiée par la
+    // relecture (`lireImageObjet`, une Float64Array neuve) ; son original a été
+    // versé au magasin AVANT ce remplacement (`importerEncre`).
     const rec: StrokeRec = t.forme === 'aplat'
       ? addAplat(
           t.anneaux.slice(), t.debutsAnneaux, { genre: 'unie' }, t.ox, t.oy, t.drawZoom, t.color,
           layerId, ndRestaure(t.nd), t.alock, t.order,
         )
+      : t.forme === 'image'
+      ? addImage(t.img, t.w, t.h, t.m, t.filtre, t.ox, t.oy, t.drawZoom, layerId, ndRestaure(t.nd), t.alock, t.order)
       : addStroke(
           t.points.slice(), t.ox, t.oy, t.drawZoom, t.brush, t.color, t.locked,
           t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order, t.opa?.slice(),
@@ -27542,7 +27988,8 @@ async function exporterEncre(telecharger = true): Promise<{
     toast(m)
     return { ok: false, refus: m, nom: null, octets: 0, traits: 0, ms: 0 }
   }
-  const src = documentPourEncre()
+  // Avec les ORIGINAUX des images (calque-image T2) — sans image, l'objet d'avant.
+  const src = await documentPourEncreComplet()
   const octets = await ecrireEncre(src)
   const nom = nomFichierEncre()
   if (telecharger) {
@@ -27658,7 +28105,9 @@ async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
     // (leçon n°64). On l'annonce, et on annule pour la raison qui compte : sans
     // filet, on ne touche pas au document.
     try {
-      const octets = await ecrireEncre(documentPourEncre())
+      // Les ORIGINAUX du document quitté partent avec sa copie (calque-image T2) :
+      // une copie de sécurité qui perdrait ses photos ne serait pas un filet.
+      const octets = await ecrireEncre(await documentPourEncreComplet())
       copie = nomFichierEncre('encre-sauvegarde')
       derniereCopie = { nom: copie, octets }
       telechargerOctets(octets, copie)
@@ -27681,6 +28130,22 @@ async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
    * préexistait ; `fichiers.importer` le rend DÉCLENCHABLE À DISTANCE, donc il
    * se ferme ici.
    */
+  /**
+   * LES ORIGINAUX DU FICHIER VERSÉS AU MAGASIN (calque-image T2) — AVANT le
+   * remplacement : un objet image ne part jamais au disque avant son original
+   * (spec § 5.3). Chacun passe par le SEUL chemin d'import (empreinte, décodeur,
+   * place, montée de la base, écriture) ; déjà rangé, il est retrouvé sans rien
+   * écrire. Un refus est NOMMÉ au bilan ; l'objet reste (« photo manquante »), le
+   * reste du document s'importe. Le dernier `await` de la fonction, donc AVANT le
+   * troisième test de geste ci-dessous.
+   */
+  for (const im of doc.images) {
+    const r = await magasin.importer(new Blob([im.octets as BlobPart], { type: im.type }), im.nom)
+    if (!r.ok) doc.avertissements.push(`image « ${im.nom} » : son original n’a pas pu être rangé (${r.raison}) — « photo manquante »`)
+    else if (r.w !== im.w || r.h !== im.h) {
+      doc.avertissements.push(`image « ${im.nom} » : le fichier annonce ${im.w} × ${im.h} texels, l’original en porte ${r.w} × ${r.h}`)
+    }
+  }
   if (gestureActive()) return echec("Terminez le geste avant d'importer un document")
   const bilan = remplacerDocument(doc)
   for (const a of doc.avertissements) console.warn(`[encre] import : ${a}`)
@@ -27816,7 +28281,10 @@ async function changerBaseDocument(base: string): Promise<{
       }
       // Même règle qu'au chemin nominal : si la précédente se rouvre après une
       // panne, l'écriture repart sur ELLE, et le bandeau doit tomber.
-      if ((await persist.init(precedente)).repriseApresPanne) leverSuspensionPanne()
+      // SANS PURGE (garde calque-image T2) : le document est resté en mémoire
+      // avec son historique — un effacé que ⇧⌘Z ramène doit retrouver son
+      // original au magasin. Purger ici, c'est purger EN SESSION.
+      if ((await persist.init(precedente, { purger: false })).repriseApresPanne) leverSuspensionPanne()
     } catch (err2) {
       persist.enabled = false
       console.warn('[encre] base précédente irrécupérable', err2)
@@ -27891,7 +28359,7 @@ if (persist.enabled) {
      */
     copieSecurite: async () => {
       if (!strokes.some((s) => !s.deleted)) return null
-      const octets = await ecrireEncre(documentPourEncre())
+      const octets = await ecrireEncre(await documentPourEncreComplet())
       const nom = nomFichierEncre('encre-avant-bascule')
       derniereCopie = { nom, octets }
       return nom
@@ -28061,6 +28529,10 @@ function peindreCouleurs(
     // (0,0,0,0) : elle sculpte l'encre, elle n'en est pas). Elle est déjà hors
     // de la cible, ce test couvre l'annulation d'un pas ancien.
     if (s === undefined || s.erase) continue
+    // Une IMAGE (calque-image T2) non plus : une photo n'a pas UNE couleur (spec
+    // § 1.4 ; ses ajustements passeront par une matrice, T8). La cible et la façade
+    // l'écartent déjà ; ce test couvre un pas d'annulation qui la nommerait.
+    if (s.forme === 'image') continue
     const hex = hexDeRgb(rgb[i]!)
     s.color = hex
     if (s.selTint !== null) s.selTint = selectionTint(hex)
@@ -28245,8 +28717,15 @@ installAjust({
     }
     const liste: number[] = []
     let verrouilles = 0
+    /** Les IMAGES du calque (calque-image T2) : pas recolorées (T8, matrice de
+     * couleur) — comptées et DITES, jamais un effet partiel muet (règle du 30/09). */
+    let images = 0
     for (const s of strokes) {
       if (s.layerId !== layerId || s.deleted || s.erase) continue
+      if (voie === 'V' && s.forme === 'image') {
+        images++
+        continue
+      }
       // Un trait VERROUILLÉ ne se recolore pas (voie V) — mais il se rend, donc
       // il passe sous un effet de rendu (voie R) exactement comme les autres.
       // La portée d'un flou est le calque composé, pas une liste de traits
@@ -28262,10 +28741,13 @@ installAjust({
       toast(
         verrouilles > 0
           ? `« ${rec.name} » : ses ${verrouilles} traits sont verrouillés — rien à ajuster`
-          : `« ${rec.name} » n’a aucune encre à ajuster`,
+          : images > 0
+            ? `« ${rec.name} » ne porte que des images — leur ajustement de couleur viendra plus tard`
+            : `« ${rec.name} » n’a aucune encre à ajuster`,
       )
       return null
     }
+    if (images > 0) toast(`${images} image${images > 1 ? 's' : ''} de « ${rec.name} » ne ${images > 1 ? 'seront' : 'sera'} pas ${images > 1 ? 'ajustées' : 'ajustée'} — leur ajustement de couleur viendra plus tard`)
     const ids = new Uint32Array(liste)
     const base = new Uint32Array(liste.length)
     for (let i = 0; i < liste.length; i++) {
@@ -28938,6 +29420,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     if (format === 'pdf' && rec.opacity < 1) opacitesGroupe.push(`« ${rec.name} »`)
   }
   let aplats = 0
+  let images = 0
   for (const s of strokes) {
     if (s.deleted || !stack.visibleById(s.layerId)) continue
     if (!retenuParCadre(s, cadre)) continue
@@ -28949,8 +29432,13 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     // Un APLAT n'est pas (encore) un trait du fichier (cf. `sourceVectorielle`) —
     // mais il se VOIT depuis T3 : le devis le COMPTE, sans quoi l'export le
     // perdrait en silence (son chemin `evenodd` est T8).
-    if (s.forme !== undefined) {
+    if (s.forme === 'aplat') {
       aplats++
+      continue
+    }
+    // Une IMAGE (calque-image T2) : comptée à part — son export est T7.
+    if (s.forme === 'image') {
+      images++
       continue
     }
     traits++
@@ -28959,7 +29447,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     if (s.brush.capStart === false || s.brush.capEnd === false) boutsCoupes++
     if (s.brush.couverture !== undefined) doux++
   }
-  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, doux, aplats, blendsPerdus, opacitesGroupe }
+  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, doux, aplats, images, blendsPerdus, opacitesGroupe }
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
@@ -30876,6 +31364,10 @@ const api = creerApi({
      * par pas sur un gros document, et l'annulation est illimitée.
      */
     const packee = Number.parseInt(hex.slice(1), 16)
+    // Une IMAGE (calque-image T2) ne se recolore pas (cf. `peindreCouleurs`) :
+    // écartée ici pour qu'aucun pas d'annulation ne la nomme.
+    ids = ids.filter((id) => strokes[id]?.forme !== 'image')
+    if (ids.length === 0) return null
     const idsU = new Uint32Array(ids)
     const avant = new Uint32Array(ids.length)
     const apres = new Uint32Array(ids.length)
@@ -30917,14 +31409,15 @@ const api = creerApi({
      * la largeur du trait suit sa taille, ce que « agrandis le toit » veut dire,
      * et rien n'est re-simulé — donc pas de pression recalculée (leçon n°56).
      */
-    const tf: XformState = {
-      pivotX: centre.x, pivotY: centre.y, theta, sx: k, sy: k, tx: 0, ty: 0, phi: 0,
-    }
+    const tf = xformObjet(centre, k, theta)
     const vivants = ids.filter((id) => {
       const s = strokes[id]
       return s !== undefined && !s.deleted
     })
     if (vivants.length === 0) return null
+    // Filet : la façade a déjà demandé `refusTransformation` avant sa première
+    // écriture. Un appelant qui l'aurait sautée n'écrit pas d'image illisible.
+    if (raisonXformImages(vivants, tf) !== null) return null
     const before = vivants.map((id) => snapshotGeom(strokes[id]!))
     for (const id of vivants) setStrokeGeometry(strokes[id]!, applyXformToStroke(strokes[id]!, tf))
     // `after` relu SUR LE DOCUMENT après écriture, jamais sur les objets
@@ -30936,6 +31429,10 @@ const api = creerApi({
     // En ajouter une seconde ne ferait qu'un clearTimeout+setTimeout de plus.
     return history.push({ type: 'transform', ids: vivants, before, after })
   },
+  refusTransformation: (ids, centre, k, theta) =>
+    // La MÊME matrice que `transformerObjet` juste au-dessus (`xformObjet`), la
+    // MÊME règle que la sélection (`raisonXformImages`) : une écriture de chacune.
+    raisonXformImages(ids, xformObjet(centre, k, theta)),
   effacerTraits: (ids) => {
     // GOMME LOGIQUE : `removeStroke` bascule `deleted`, il ne détruit rien —
     // c'est ce qui rend l'annulation bit-exacte.
@@ -32853,6 +33350,79 @@ app.ticker.add(
    * document, `strokes[]`). */
   aplatRendu: () => ({ ...sondeAplatRendu, vivants: aplatsVivants }),
   /**
+   * LE CROCHET DE BANC DE L'IMAGE (calque-image T2) — pose un OBJET image, faute
+   * de geste d'insertion (T5). Il passe par le SEUL jumeau de naissance
+   * (`addImage`) et pousse le MÊME pas d'annulation qu'un trait posé (`add`) : tout
+   * ce que le banc exerce ensuite (rechargement, ⌘Z, calques, `.encre`, purge) est
+   * le chemin de production.
+   *
+   * L'ORIGINAL d'abord : l'empreinte doit être au magasin (`images.importer`) —
+   * jamais un objet qui désigne un original absent (spec § 5.3). `m` : 9 réels en
+   * ligne, texel → px de DESSIN relatifs à `ox/oy` (l'identité par défaut : un
+   * texel = un px de dessin). Refus NOMMÉ, rien de posé : original absent,
+   * homographie illisible, calque absent ou verrouillé, plafond de 128 images.
+   */
+  poserImage: (o: {
+    img: string
+    m?: number[]
+    ox?: number
+    oy?: number
+    drawZoom?: number
+    calque?: number
+    filtre?: string
+  }): { ok: true; id: number } | { ok: false; raison: string } => {
+    const f = magasin.fiche(o.img)
+    if (f === null) return { ok: false, raison: 'original absent du magasin — importe-le d’abord' }
+    const m = o.m === undefined ? Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1) : Float64Array.from(o.m)
+    const raison = raisonImageInvalide(f.img, f.w, f.h, m)
+    if (raison !== null) return { ok: false, raison }
+    const layerId = o.calque ?? stack.activeId
+    if (!stack.has(layerId)) return { ok: false, raison: `calque ${layerId} absent` }
+    if (stack.isLocked(layerId)) return { ok: false, raison: `calque ${layerId} verrouillé` }
+    const vivantes = imagesVivantes()
+    if (vivantes >= IMAGES_MAX) return { ok: false, raison: `${IMAGES_MAX} images au plus par document (il y en a ${vivantes})` }
+    const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1, layerId, 0)
+    history.push({ type: 'add', id: rec.id })
+    persist.markDirty(rec.id)
+    // La montée de la base part DÈS la pose (même raison que l'aplat) — d'ordinaire
+    // déjà faite par l'original, rangé avant.
+    persist.preparerGenres()
+    stack.touch(layerId)
+    camera.dirty = true
+    return { ok: true, id: rec.id }
+  },
+  /** L'image `id` telle que le DOCUMENT la porte — l'oracle du banc (leçon n°48) ;
+   * l'homographie en tableau de f64 (`evaluate` les rend au bit). `null` : pas une image. */
+  image: (id: number) => {
+    const s = strokes[id]
+    if (s === undefined || s.forme !== 'image') return null
+    return {
+      id: s.id,
+      order: s.order,
+      layerId: s.layerId,
+      nd: s.nd ?? 0,
+      deleted: s.deleted,
+      originX: s.originX,
+      originY: s.originY,
+      drawZoom: s.drawZoom,
+      img: s.img,
+      w: s.w,
+      h: s.h,
+      m: Array.from(s.m),
+      filtre: s.filtre,
+      locked: s.locked === true,
+      groupId: s.groupId ?? null,
+      wx0: s.wx0,
+      wy0: s.wy0,
+      wx1: s.wx1,
+      wy1: s.wy1,
+      mesh: s.mesh !== null,
+      queued: s.queued,
+      dragging: s.dragging,
+      selTint: s.selTint,
+    }
+  },
+  /**
    * LE CROCHET DE BANC DU MAGASIN D'IMAGES (calque-image T1) — faute de geste
    * d'insertion (T5). `importer` passe par le SEUL chemin d'import
    * (`magasin.importer` : empreinte, décodeur, place, montée, écriture), celui
@@ -32958,13 +33528,25 @@ app.ticker.add(
       tampon.setFloat32(0, s.originY, true)
       avaler(tampon.getUint32(0, true))
       // Les points d'un trait, les ANNEAUX d'un aplat (T2) — plus leurs débuts :
-      // un document de traits rend exactement l'empreinte d'avant.
+      // un document de traits rend exactement l'empreinte d'avant. L'HOMOGRAPHIE
+      // d'une image (calque-image T2) AU BIT de ses f64, plus son empreinte
+      // d'original : une image qui changerait de photo changerait de document.
       const g = tamponGeom(s)
-      for (let i = 0; i < g.length; i++) {
-        tampon.setFloat32(0, g[i]!, true)
-        avaler(tampon.getUint32(0, true))
+      if (s.forme === 'image') {
+        const t64 = new DataView(new ArrayBuffer(8))
+        for (let i = 0; i < g.length; i++) {
+          t64.setFloat64(0, g[i]!, true)
+          avaler(t64.getUint32(0, true))
+          avaler(t64.getUint32(4, true))
+        }
+        for (let i = 0; i < s.img.length; i++) avaler(s.img.charCodeAt(i))
+      } else {
+        for (let i = 0; i < g.length; i++) {
+          tampon.setFloat32(0, g[i]!, true)
+          avaler(tampon.getUint32(0, true))
+        }
       }
-      if (s.forme !== undefined) for (const d of s.debutsAnneaux) avaler(d)
+      if (s.forme === 'aplat') for (const d of s.debutsAnneaux) avaler(d)
     }
     return {
       base: persist.base,

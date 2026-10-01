@@ -179,6 +179,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       T0-T9 ; défaut trouvé : `copierBase` (`galerie.ts:372`) copie une liste de magasins écrite à la main
 - [x] Calque-image T0 + T1 — vérifications (`docs/calque-image/t0-verifications.md`) et MAGASIN d'images (commit « calque-image
       T0 + T1 ») ; à jouer par Reda en fenêtre : `ENCRE_HEADED=1 npm run banc:t0-images` phase B, glisser-déposer, ⇧⌘4 + ⌘V
+- [x] Calque-image T2 — le genre « image » dans le document (commit « calque-image T2 ») ; restent A70 (partie linéaire
+      analytique), A71, et T3 (le rendu)
 - [ ] **Calque-image** : insérer une photo comme vrai calque (persisté, composé, cuit en tuiles, exporté),
       transformable, opacité, verrouillable, mode de fusion — « le mur n°5 » nommé par le code, 3-4 tranches
 - [ ] Glisser-déposer d'images (et de `.encre`, de polices déjà faits) ; fenêtre de référence flottante

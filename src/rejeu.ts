@@ -290,13 +290,22 @@ export class Rejeu {
     // — un aplat n'a pas de brosse à interroger.
     let doux = 0
     let aplats = 0
+    // Les IMAGES (calque-image T2) : ni rendues ni rejouées avant T3 — comptées à
+    // part, jamais prises pour des aplats.
+    let images = 0
     for (const s of vivants) {
-      if (s.forme !== undefined) aplats++
+      if (s.forme === 'aplat') aplats++
+      else if (s.forme === 'image') images++
       else if (s.brush.couverture !== undefined) doux++
     }
     if (doux > 0) {
       avertissements.push(
         `${nb(doux)} trait${doux > 1 ? 's' : ''} doux (aérographe) ${doux > 1 ? 'ne vivent' : 'ne vit'} pas encore dans le champ de chunks : ${doux > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
+      )
+    }
+    if (images > 0) {
+      avertissements.push(
+        `${nb(images)} image${images > 1 ? 's' : ''} ${images > 1 ? 'ne sont' : 'n’est'} pas encore ${images > 1 ? 'rejouées' : 'rejouée'} : ${images > 1 ? 'elles n’apparaîtront' : 'elle n’apparaîtra'} pas dans la vidéo.`,
       )
     }
     if (aplats > 0) {

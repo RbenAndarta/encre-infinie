@@ -399,13 +399,54 @@ export interface AplatRec extends ObjetCommun {
   peinture: Peinture
 }
 
-export type StrokeRec = TraitRec | AplatRec
+/** Le filtre de rendu d'une image (spec § 3.2) — NON destructif : appliqué au
+ * rendu (T3), jamais aux texels. « Lisse » = bilinéaire, défaut de Procreate. */
+export type FiltreImage = 'lisse' | 'net' | 'bicubique'
+
+/**
+ * UNE IMAGE (calque-image, T2 ; spec § 2.2) — une photo posée dans un calque :
+ * l'EMPREINTE de son original (le magasin d'images, `src/images/magasin.ts`, la
+ * garde ; l'objet ne porte jamais les octets) et une HOMOGRAPHIE texel → repère
+ * du nœud.
+ *
+ * ⚠️ T2 : AUCUN RENDU (T3). Elle vit dans le document — index spatial,
+ * historique, calques, persistance, `.encre`, sélection entière — et chaque
+ * chemin de rendu l'ignore en le NOMMANT (« T3 ») : champ de chunks, file de
+ * montage, meshes, tuiles, loupe, vignettes, exports, rejeu.
+ *
+ * Les champs communs sans objet pour elle ont leur valeur NEUTRE, posée par son
+ * seul constructeur (`addImage`) : `erase` faux, `alpha` 1 (l'opacité se règle au
+ * calque, spec Q6), `thicknessLocked` faux, `color` un gris neutre (une photo n'a
+ * pas UNE couleur : la recoloration la refuse).
+ */
+export interface ImageRec extends ObjetCommun {
+  forme: 'image'
+  /** SHA-256 (hex) de l'original dans le magasin — la clef qui le GARDE à la purge. */
+  img: string
+  /** Taille de l'original ORIENTÉ (EXIF appliqué), en texels. */
+  w: number
+  h: number
+  /**
+   * L'HOMOGRAPHIE texel → px de DESSIN relatifs à `originX/originY` (9 réels, en
+   * ligne : [m0 m1 m2 ; m3 m4 m5 ; m6 m7 m8], le point (u, v) du texel va en
+   * ((m0u+m1v+m2)/q, (m3u+m4v+m5)/q) avec q = m6u+m7v+m8). L'UNITÉ ET LE REPÈRE
+   * MÊMES que les anneaux d'un aplat et les points d'un trait (leçon n°50) : le
+   * monde est `origine + m(texel) / drawZoom`, si bien que toute transformation
+   * qui sait reposer un aplat sait reposer une image. Affine tant que m6 = m7 = 0.
+   * En f64 : la persistance la rend AU BIT. Immuable comme `points` — une
+   * transformation en crée une neuve.
+   */
+  m: Float64Array
+  filtre: FiltreImage
+}
+
+export type StrokeRec = TraitRec | AplatRec | ImageRec
 /** Les genres qui ne sont PAS des traits — ceux que porte `forme`. */
-export type FormeObjet = AplatRec['forme']
+export type FormeObjet = AplatRec['forme'] | ImageRec['forme']
 
 /** Témoins de complétude (leçon n°80) : un genre ajouté à l'union sans être
  * posé ici ne compile pas, donc aucun lecteur ne l'accepterait par oubli. */
-const FORMES_CONNUES: Record<FormeObjet, true> = { aplat: true }
+const FORMES_CONNUES: Record<FormeObjet, true> = { aplat: true, image: true }
 const PEINTURES_CONNUES: Record<Peinture['genre'], true> = { unie: true }
 
 /** Ce `forme` lu sur le disque ou dans un fichier est-il un genre que CE build

@@ -226,11 +226,15 @@ export function commandesDocument(
          * répond exactement comme avant). Leur emprise entre dans les bornes :
          * ce sont des objets du document, comme l'encre. */
         let nbAplats = 0
+        /** Les IMAGES (calque-image T2) — même règle que les aplats : comptées à
+         * part, clef rendue seulement s'il y en a, emprise dans les bornes. */
+        let nbImages = 0
         let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity
         for (const s of hote.strokes) {
           if (!vivant(s)) continue
           if (s.forme === undefined) nbTraits++
-          else nbAplats++
+          else if (s.forme === 'aplat') nbAplats++
+          else nbImages++
           if (r === null || (s.nd ?? 0) !== r.nd) continue
           if (s.wx0 < wx0) wx0 = s.wx0
           if (s.wy0 < wy0) wy0 = s.wy0
@@ -263,6 +267,7 @@ export function commandesDocument(
           versionApi: VERSION_API,
           nbTraits,
           ...(nbAplats > 0 ? { nbAplats } : {}),
+          ...(nbImages > 0 ? { nbImages } : {}),
           bornes,
           cadre: r === null ? null : { nd: r.nd, hUnites: +r.hUnites.toFixed(3) },
           cadreRefus,
@@ -378,7 +383,7 @@ export function commandesDocument(
         // UN APLAT N'EST PAS UN TRACÉ (T2) : le re-exprimer en chemin le ferait
         // rejouer comme une ligne. Refus NOMMÉ plutôt qu'un `d` qui mentirait.
         if (s.forme !== undefined) {
-          throw erreur('entree-invalide', `l’objet ${e.id} est un aplat, pas un trait — il n’a ni points ni brosse à relire`)
+          throw erreur('entree-invalide', `l’objet ${e.id} est ${s.forme === 'image' ? 'une image' : 'un aplat'}, pas un trait — il n’a ni points ni brosse à relire`)
         }
         const nd = s.nd ?? 0
         if (nd !== r.nd) {
