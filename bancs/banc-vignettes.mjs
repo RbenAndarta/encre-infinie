@@ -118,6 +118,7 @@ const BROSSES = [
   ['pinceauSouple', 'Pinceau souple'],
   ['pinceauSec', 'Pinceau sec'],
 ]
+const TITRES = BROSSES.map(([, t]) => t)
 
 /**
  * LE RELEVÉ DES SEIZE TUILES — passé tel quel à `page.evaluate`, qui sérialise
@@ -139,9 +140,19 @@ const BROSSES = [
  * qu'un stylo opaque — la sienne, celle de l'encre. Une clarté pondérée par
  * l'alpha aurait mesuré l'opacité de la brosse en croyant mesurer le thème.
  */
-function releveTuiles() {
+/**
+ * ⚠️ LES TUILES SONT RENDUES DANS L'ORDRE DE `BROSSES`, RETROUVÉES PAR LEUR TITRE —
+ * et non dans l'ordre du DOM. La bibliothèque vivante (L1) range les tuiles par
+ * FAMILLE : l'ordre de la grille n'est plus celui de la table, et un relevé par
+ * rang associait la vignette du Stylo technique au Pinceau (leçon n°145 : une
+ * règle d'interface changée sous un banc, qui accusait alors la vignette). Le
+ * titre est la clef exacte du clic : c'est elle qui associe une tuile à sa brosse.
+ * Une tuile absente du DOM manque au relevé — le cas qui compte ses seize le dit.
+ */
+function releveTuiles(titres) {
   const out = []
-  for (const b of document.querySelectorAll('#brosses .grille button')) {
+  const boutons = [...document.querySelectorAll('#brosses .grille button')]
+  for (const b of titres.map((t) => boutons.find((x) => x.title === t)).filter((x) => x !== undefined)) {
     const c = b.querySelector('canvas')
     const rb = b.getBoundingClientRect()
     const base = {
@@ -409,7 +420,7 @@ await jouer('vignettes de brosses', async (j) => {
     await page.waitForFunction(() => window.__b4.pret === true, null, { timeout: 10000 })
     const budget = await page.evaluate(() => window.__b4)
     const ouverte = await bibliothequeOuverte(page)
-    const tuiles = await page.evaluate(releveTuiles)
+    const tuiles = await page.evaluate(releveTuiles, TITRES)
 
     const inkees = tuiles.filter((t) => t.encre > 0).length
     const BUDGET_MS = 50
@@ -614,11 +625,11 @@ await jouer('vignettes de brosses', async (j) => {
      */
     await page.click('#brosses .grille button[title="Fusain"]')
     await frame(page, 2)
-    const avant = await page.evaluate(releveTuiles)
+    const avant = await page.evaluate(releveTuiles, TITRES)
     const coutAvant = await page.evaluate(() => window.__encre.tools.coutVignettes())
     const poseur = await poserTaille(page, 52)
     await frame(page, 2)
-    const apres = await page.evaluate(releveTuiles)
+    const apres = await page.evaluate(releveTuiles, TITRES)
     const coutApres = await page.evaluate(() => window.__encre.tools.coutVignettes())
 
     const iFusain = BROSSES.findIndex(([k]) => k === 'fusain')
@@ -690,7 +701,7 @@ await jouer('vignettes de brosses', async (j) => {
     const apresTheme = await page.evaluate(() => window.__encre.apparenceEtat())
     await page.click('#btn-brosse') // rouvre la bibliothèque
     await frame(page, 3)
-    const clair = await page.evaluate(releveTuiles)
+    const clair = await page.evaluate(releveTuiles, TITRES)
 
     const moy = (liste) => (liste.length === 0 ? -1 : liste.reduce((s, t) => s + t.clarte, 0) / liste.length)
     const inactivesSombre = apres.filter((t) => !t.actif)
@@ -762,7 +773,7 @@ await jouer('vignettes de brosses', async (j) => {
     await frame(page, 2)
     // Relevé pris APRÈS le tap : le tap rend la Plume ACTIVE, donc change SON
     // encre et celle de la tuile qu'elle détrône (cf. le ⚠️ du cas 4).
-    const avantCourbe = await page.evaluate(releveTuiles)
+    const avantCourbe = await page.evaluate(releveTuiles, TITRES)
     const usineAvant = await brosseHorsUsine(page)
     const studioPlume = await ouvrirStudioSur(page, "Plume d'encrage")
     if (studioPlume) {
@@ -809,7 +820,7 @@ await jouer('vignettes de brosses', async (j) => {
     await page.waitForTimeout(250)
     await ouvrirBibliotheque(page)
     await frame(page, 3)
-    const apresCourbe = await page.evaluate(releveTuiles)
+    const apresCourbe = await page.evaluate(releveTuiles, TITRES)
     const iPlume = BROSSES.findIndex(([k]) => k === 'plume')
     const bougesCourbe = apresCourbe
       .map((t, i) => (t.sig !== avantCourbe[i].sig ? t.titre : null))

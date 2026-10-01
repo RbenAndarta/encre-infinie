@@ -49,11 +49,15 @@
  * bit-identique à celui d'avant la tranche.
  */
 
-import { estOutilSelection, type BrushKind } from './types'
+import { estOutilSelection, type BrushKind, type IdPerso } from './types'
 import type { ToolKind } from './tools'
 import { VITESSE_REF, avancerSuivi, nouveauSuivi, type Suivi } from './dynamics'
 
-export type CleStab = BrushKind | 'eraser'
+/** Une brosse PERSO (L1) a sa stabilisation, ouverte par `stabPerso` — hors du
+ * témoin, donc toute lecture de table dit ce qu'elle fait d'une clef absente. */
+export type CleStab = BrushKind | 'eraser' | IdPerso
+/** Les clefs d'USINE — le témoin et `localStorage`. */
+type CleUsine = BrushKind | 'eraser'
 
 /**
  * ⚠️ **LA LISTE EST DÉRIVÉE D'UN TÉMOIN, PAS ÉCRITE À LA MAIN.** `Record<CleStab, true>`
@@ -76,7 +80,7 @@ export type CleStab = BrushKind | 'eraser'
  * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleStab, true> = {
+const TOUTES: Record<CleUsine, true> = {
   pen: true,
   paint: true,
   tech: true,
@@ -96,7 +100,7 @@ const TOUTES: Record<CleStab, true> = {
   aerographe: true,
   eraser: true,
 }
-const CLES = Object.keys(TOUTES) as CleStab[]
+const CLES = Object.keys(TOUTES) as CleUsine[]
 const LS_KEY = 'encre-stabilisation-v1'
 
 /** Bornes et PAS des trois curseurs — au modèle, même raison qu'en 4.5
@@ -467,7 +471,7 @@ export function stabEstUsine(): boolean {
 
 export function reglage(k: CleReglage): number {
   if (cleActive === null) return 0
-  return parOutil[cleActive][k]
+  return parOutil[cleActive]?.[k] ?? 0
 }
 
 export function stabilisationEditable(): boolean {
@@ -477,14 +481,16 @@ export function stabilisationEditable(): boolean {
 export function setReglage(k: CleReglage, v: number): void {
   if (cleActive === null) return
   const b = v < 0 ? 0 : v > 1 ? 1 : v
-  parOutil[cleActive][k] = b
+  const r = parOutil[cleActive]
+  if (r === undefined) return
+  r[k] = b
   rafraichirActif()
   for (const f of abonnes) f()
   sale = true
 }
 
 function rafraichirActif(): void {
-  const r = cleActive === null ? null : parOutil[cleActive]
+  const r = cleActive === null ? null : (parOutil[cleActive] ?? null)
   stabActive = r === null ? 0 : r.stab
   filtreActive = r === null ? 0 : r.filtre
   exprActive = r === null ? 0 : r.expression
@@ -495,6 +501,16 @@ export function setStabTool(kind: ToolKind): void {
   // Cf. `setPressureTool` : outil qui désigne ⇒ pas de brosse, pas de réglage.
   cleActive = estOutilSelection(kind) ? null : kind
   rafraichirActif()
+}
+
+/** OUVRE (`[stab, filtre, expression]`) ou FERME (`null`) la stabilisation d'une
+ * brosse PERSO (L1) — même contrat que `courbePerso` : bornée, recopiée, jamais
+ * écrite dans `localStorage` (elle voyage avec la définition de la brosse). */
+export function stabPerso(cle: IdPerso, v: readonly [number, number, number] | null): void {
+  const b = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : Number.isFinite(x) ? x : 0)
+  if (v === null) delete parOutil[cle]
+  else parOutil[cle] = { stab: b(v[0]), filtre: b(v[1]), expression: b(v[2]) }
+  if (cle === cleActive) rafraichirActif()
 }
 
 export function onStabChange(fn: () => void): void {

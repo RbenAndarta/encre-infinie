@@ -66,10 +66,14 @@
  * mesure nativement l'altitude (le navigateur fait la conversion inverse).
  */
 
-import type { BrushKind } from './types'
+import { estPerso, type BrushKind, type IdPerso } from './types'
 
-/** Les outils qui ont une inclinaison (le lasso ne trace pas). */
-export type CleTilt = BrushKind | 'eraser'
+/** Les outils qui ont une inclinaison (le lasso ne trace pas). Une brosse PERSO
+ * (L1) a la sienne, ouverte par `tiltPerso` — hors du témoin, donc toute lecture
+ * de table dit ce qu'elle fait d'une clef absente. */
+export type CleTilt = BrushKind | 'eraser' | IdPerso
+/** Les clefs d'USINE — le témoin, la table d'usine et `localStorage`. */
+type CleUsine = BrushKind | 'eraser'
 
 /**
  * ⚠️ **LA LISTE EST DÉRIVÉE D'UN TÉMOIN, PAS ÉCRITE À LA MAIN.** `Record<CleTilt, true>`
@@ -92,7 +96,7 @@ export type CleTilt = BrushKind | 'eraser'
  * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleTilt, true> = {
+const TOUTES: Record<CleUsine, true> = {
   pen: true,
   paint: true,
   tech: true,
@@ -112,7 +116,7 @@ const TOUTES: Record<CleTilt, true> = {
   aerographe: true,
   eraser: true,
 }
-const CLES = Object.keys(TOUTES) as CleTilt[]
+const CLES = Object.keys(TOUTES) as CleUsine[]
 const LS_KEY = 'encre-tilt-v1'
 
 /**
@@ -152,7 +156,7 @@ interface Reglage {
  * Le SEUIL reste commun (`SEUIL_USINE`) : c'est une propriété du STYLET, pas de
  * la brosse — l'angle à partir duquel l'appareil commence à répondre.
  */
-const USINE: Record<CleTilt, Reglage> = {
+const USINE: Record<CleUsine, Reglage> = {
   pen: { amount: 0, seuil: SEUIL_USINE },
   paint: { amount: 0, seuil: SEUIL_USINE },
   tech: { amount: 0, seuil: SEUIL_USINE },
@@ -260,13 +264,13 @@ export function tiltPiloteLargeur(): boolean {
 // ═══════════════ modèle ═══════════════
 
 export function tiltAmount(cle?: CleTilt): number {
-  if (cle !== undefined) return parOutil[cle].amount
-  return cleActive === null ? 0 : parOutil[cleActive].amount
+  if (cle !== undefined) return parOutil[cle]?.amount ?? 0
+  return cleActive === null ? 0 : (parOutil[cleActive]?.amount ?? 0)
 }
 
 export function tiltSeuil(cle?: CleTilt): number {
-  if (cle !== undefined) return parOutil[cle].seuil
-  return cleActive === null ? SEUIL_USINE : parOutil[cleActive].seuil
+  if (cle !== undefined) return parOutil[cle]?.seuil ?? SEUIL_USINE
+  return cleActive === null ? SEUIL_USINE : (parOutil[cleActive]?.seuil ?? SEUIL_USINE)
 }
 
 const abonnes: Array<() => void> = []
@@ -286,25 +290,36 @@ export function onTiltChange(fn: () => void): void {
  * silencieux.
  */
 function rafraichirActif(): void {
-  const r = cleActive === null ? null : parOutil[cleActive]
+  const r = cleActive === null ? null : (parOutil[cleActive] ?? null)
   amountActif = r === null ? 0 : r.amount
   seuilActif = r === null ? SEUIL_USINE : r.seuil
 }
 
 export function setTiltAmount(v: number): void {
-  if (cleActive === null) return
-  parOutil[cleActive].amount = borner(v, TILT_DEF.min, TILT_DEF.max)
+  const r = cleActive === null ? undefined : parOutil[cleActive]
+  if (r === undefined) return
+  r.amount = borner(v, TILT_DEF.min, TILT_DEF.max)
   rafraichirActif()
   for (const f of abonnes) f()
   sale = true
 }
 
 export function setTiltSeuil(v: number): void {
-  if (cleActive === null) return
-  parOutil[cleActive].seuil = borner(v, TILT_SEUIL_DEF.min, TILT_SEUIL_DEF.max)
+  const r = cleActive === null ? undefined : parOutil[cleActive]
+  if (r === undefined) return
+  r.seuil = borner(v, TILT_SEUIL_DEF.min, TILT_SEUIL_DEF.max)
   rafraichirActif()
   for (const f of abonnes) f()
   sale = true
+}
+
+/** OUVRE (`[amplitude, seuil]`) ou FERME (`null`) l'inclinaison d'une brosse
+ * PERSO (L1) — même contrat que `courbePerso` : bornée, recopiée, jamais écrite
+ * dans `localStorage` (elle voyage avec la définition de la brosse). */
+export function tiltPerso(cle: IdPerso, v: readonly [number, number] | null): void {
+  if (v === null) delete parOutil[cle]
+  else parOutil[cle] = { amount: borner(v[0], TILT_DEF.min, TILT_DEF.max), seuil: borner(v[1], TILT_SEUIL_DEF.min, TILT_SEUIL_DEF.max) }
+  if (cle === cleActive) rafraichirActif()
 }
 
 /** L'outil courant a changé : on recharge le miroir du chemin chaud. Appelé par
@@ -318,12 +333,14 @@ export function tiltOutil(cle: CleTilt | null): void {
 /** Réglage d'USINE d'une brosse, pour le bouton de `tools.ts` — voir le
  * commentaire de `USINE`. Rendu en TABLEAU parce que c'est la forme qu'un
  * `Preset` porte (`[amount, seuil]`). */
-export function usineTilt(cle: CleTilt): [number, number] {
+export function usineTilt(cle: CleUsine): [number, number] {
   return [USINE[cle].amount, USINE[cle].seuil]
 }
 
 export function reinitTilt(): void {
-  if (cleActive === null) return
+  // Une brosse PERSO n'a pas d'usine ICI : son retour est son point de retour,
+  // que `tools.ts` rappelle en entier (`reinitialiserBrosse`).
+  if (cleActive === null || estPerso(cleActive)) return
   parOutil[cleActive].amount = USINE[cleActive].amount
   parOutil[cleActive].seuil = USINE[cleActive].seuil
   rafraichirActif()
@@ -342,7 +359,9 @@ export function reinitTilt(): void {
  * endroit ne suffit pas : tout ce qui la LIT doit lire la même.
  */
 export function tiltEstUsine(): boolean {
-  if (cleActive === null) return true
+  // Brosse PERSO : la question « d'usine ? » se pose à son point de retour, dans
+  // `tools.ts` (`estUsine`), qui ne passe pas par ici pour elle.
+  if (cleActive === null || estPerso(cleActive)) return true
   const u = USINE[cleActive]
   return amountActif === u.amount && seuilActif === u.seuil
 }

@@ -132,6 +132,9 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [ ] Rendering : flow, glaze, bords humides, mode de fusion par trait ; Dual Brush
 - [ ] Doigt / estompe (M4) ; peinture humide (Wet Mix : dilution, charge, attaque, tirage, grade, flou) ; grain
       « Moving » ; pointes-image complètes
+- [x] L1 — bibliothèque vivante, le MODÈLE (commit « L1 ») : brosses perso (dupliquer, renommer, supprimer en deux temps),
+      familles, Récentes (8), base à part `encre-brosses`, aucun trait ne relit sa brosse ; reste en P6 : deux colonnes,
+      épingler, recherche, réordonner, vignettes rendues ; L2 : import `.brush`, `.encrebrosse`
 - [ ] **Bibliothèque vivante** : familles (sets), créer / dupliquer / renommer / supprimer / réordonner, récents,
       épinglés, recherche, vignettes de trait RENDUES (fin de `BrushKind` liste fermée)
 - [ ] **Import / export de brosses** : format maison + lecture des `.brush` / `.brushset` Procreate (forme,

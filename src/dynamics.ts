@@ -33,11 +33,15 @@
  * allocation, un trait bit-identique à celui d'avant la tranche.
  */
 
-import { estOutilSelection, type BrushKind } from './types'
+import { estOutilSelection, type BrushKind, type IdPerso } from './types'
 import type { ToolKind } from './tools'
 
-/** Les outils qui ont une dynamique (le lasso ne trace pas). */
-export type CleDyn = BrushKind | 'eraser'
+/** Les outils qui ont une dynamique (le lasso ne trace pas). Une brosse PERSO
+ * (L1) a la sienne, ouverte par `dynPerso` — hors du témoin, donc toute lecture
+ * de table dit ce qu'elle fait d'une clef absente. */
+export type CleDyn = BrushKind | 'eraser' | IdPerso
+/** Les clefs d'USINE — le témoin, la table d'usine et `localStorage`. */
+type CleUsine = BrushKind | 'eraser'
 
 /**
  * ⚠️ **LA LISTE EST DÉRIVÉE D'UN TÉMOIN, PAS ÉCRITE À LA MAIN.** `Record<CleDyn, true>`
@@ -60,7 +64,7 @@ export type CleDyn = BrushKind | 'eraser'
  * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleDyn, true> = {
+const TOUTES: Record<CleUsine, true> = {
   pen: true,
   paint: true,
   tech: true,
@@ -80,7 +84,7 @@ const TOUTES: Record<CleDyn, true> = {
   aerographe: true,
   eraser: true,
 }
-const CLES = Object.keys(TOUTES) as CleDyn[]
+const CLES = Object.keys(TOUTES) as CleUsine[]
 const LS_KEY = 'encre-dynamics-v1'
 
 /**
@@ -149,7 +153,7 @@ const FACTEUR_MIN = 0.08
  * une seule vérité pour l'usine, sans quoi le bouton fabriquerait une brosse que
  * la table ne décrit pas.
  */
-const USINE: Record<CleDyn, number> = {
+const USINE: Record<CleUsine, number> = {
   pen: 0,
   paint: 0,
   tech: 0,
@@ -329,8 +333,8 @@ export function dynamiquePiloteLargeur(): boolean {
 // ═══════════════ modèle ═══════════════
 
 export function amplitude(cle?: CleDyn): number {
-  if (cle !== undefined) return parOutil[cle]
-  return cleActive === null ? 0 : parOutil[cleActive]
+  if (cle !== undefined) return parOutil[cle] ?? 0
+  return cleActive === null ? 0 : (parOutil[cleActive] ?? 0)
 }
 
 /** Réglable ? Le lasso n'a pas de brosse. */
@@ -341,7 +345,7 @@ export function dynamiqueEditable(): boolean {
 /** Amplitude d'USINE d'une brosse — la référence du bouton « Réinitialiser la
  * brosse » de `tools.ts`, qui écrivait `0` en dur avant que douze brosses ne
  * naissent avec une valeur. */
-export function usineDyn(cle: CleDyn): number {
+export function usineDyn(cle: CleUsine): number {
   return USINE[cle]
 }
 
@@ -359,7 +363,16 @@ export function setAmplitude(v: number): void {
 export function setDynamicsTool(kind: ToolKind): void {
   // Cf. `setPressureTool` : outil qui désigne ⇒ pas de brosse, pas de réglage.
   cleActive = estOutilSelection(kind) ? null : kind
-  ampliActive = cleActive === null ? 0 : parOutil[cleActive]
+  ampliActive = cleActive === null ? 0 : (parOutil[cleActive] ?? 0)
+}
+
+/** OUVRE (valeur) ou FERME (`null`) la dynamique d'une brosse PERSO (L1) — même
+ * contrat que `courbePerso` : bornée, recopiée, jamais écrite dans `localStorage`
+ * (elle voyage avec la définition de la brosse). */
+export function dynPerso(cle: IdPerso, v: number | null): void {
+  if (v === null) delete parOutil[cle]
+  else parOutil[cle] = v < -1 ? -1 : v > 1 ? 1 : Number.isFinite(v) ? v : 0
+  if (cle === cleActive) ampliActive = parOutil[cle] ?? 0
 }
 
 export function onDynamicsChange(fn: () => void): void {
@@ -373,7 +386,11 @@ export function enregistrer(): void {
   sale = false
   try {
     const o: Record<string, number> = {}
-    for (const k of CLES) if (parOutil[k] !== 0) o[k] = parOutil[k]
+    // Ce qui DIFFÈRE DE L'USINE, zéro compris (garde L1) : le filtre « ≠ 0 » datait
+    // d'avant B2, quand toutes les usines valaient zéro. Depuis, un Fusain (usine
+    // 0,25) ramené à zéro n'était pas écrit, et `charger` lui rendait son usine au
+    // rechargement — un réglage écrit… jamais (leçon n°80, la moitié écriture).
+    for (const k of CLES) if (parOutil[k] !== USINE[k]) o[k] = parOutil[k]
     localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, outils: o }))
   } catch {
     // navigation privée, quota : le réglage vit le temps de la session

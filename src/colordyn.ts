@@ -75,14 +75,18 @@
  */
 
 import { hexToRgb, hsvToRgb, rgbToHex, rgbToHsv } from './palette'
-import type { BrushKind } from './types'
+import type { BrushKind, IdPerso } from './types'
 
 /** Les outils qui ont une dynamique de couleur. La GOMME est du lot pour que la
  * mémoire de brosse (4.9) ait le même domaine partout — mais son trait ne passe
  * jamais par `couleurDeTrait` (son `#000000` est une convention de profondeur),
  * et le Studio grise donc la section pour elle plutôt que de laisser six
  * curseurs vivants sans effet (règle UX de Reda). */
-export type CleCouleur = BrushKind | 'eraser'
+export type CleCouleur = BrushKind | 'eraser' | IdPerso
+/** Les clefs d'USINE — le témoin et `localStorage`. Une brosse PERSO (L1) a ses
+ * canaux, ouverts par `cdPerso` : hors du témoin, donc toute lecture de table dit
+ * ce qu'elle fait d'une clef absente. */
+type CleUsine = BrushKind | 'eraser'
 
 /**
  * ⚠️ **LA LISTE EST DÉRIVÉE D'UN TÉMOIN, PAS ÉCRITE À LA MAIN.** `Record<CleCouleur, true>`
@@ -105,7 +109,7 @@ export type CleCouleur = BrushKind | 'eraser'
  * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleCouleur, true> = {
+const TOUTES: Record<CleUsine, true> = {
   pen: true,
   paint: true,
   tech: true,
@@ -125,7 +129,7 @@ const TOUTES: Record<CleCouleur, true> = {
   aerographe: true,
   eraser: true,
 }
-const CLES = Object.keys(TOUTES) as CleCouleur[]
+const CLES = Object.keys(TOUTES) as CleUsine[]
 const LS_KEY = 'encre-colordyn-v1'
 
 /**
@@ -348,7 +352,7 @@ export function couleurSuitPression(): boolean {
 // ═══════════════ modèle ═══════════════
 
 export function cdReglage(canal: CanalCouleur, cle?: CleCouleur): number {
-  if (cle !== undefined) return parOutil[cle][canal]
+  if (cle !== undefined) return (parOutil[cle] ?? NEUTRE)[canal]
   return actif[canal]
 }
 
@@ -356,7 +360,7 @@ export function cdReglage(canal: CanalCouleur, cle?: CleCouleur): number {
  * forme que la mémoire de brosse capture et rappelle. DÉRIVÉE de `CANAUX` :
  * un septième canal y entre tout seul. */
 export function cdTous(cle?: CleCouleur): number[] {
-  const r = cle === undefined ? actif : parOutil[cle]
+  const r = cle === undefined ? actif : (parOutil[cle] ?? NEUTRE)
   return CANAUX.map((c) => r[c])
 }
 
@@ -376,7 +380,7 @@ export function onCouleurChange(fn: () => void): void {
  * setters.
  */
 function rafraichirActif(): void {
-  actif = cleActive === null ? NEUTRE : parOutil[cleActive]
+  actif = cleActive === null ? NEUTRE : (parOutil[cleActive] ?? NEUTRE)
   let n = true
   for (const c of CANAUX) {
     if (actif[c] !== 0) {
@@ -390,7 +394,9 @@ function rafraichirActif(): void {
 
 export function setCdReglage(canal: CanalCouleur, v: number): void {
   if (cleActive === null) return
-  parOutil[cleActive][canal] = borner(v, CD_DEF.min, CD_DEF.max)
+  const r = parOutil[cleActive]
+  if (r === undefined) return
+  r[canal] = borner(v, CD_DEF.min, CD_DEF.max)
   rafraichirActif()
   for (const f of abonnes) f()
   sale = true
@@ -403,10 +409,25 @@ export function cdOutil(cle: CleCouleur | null): void {
   rafraichirActif()
 }
 
+/** OUVRE (les canaux, dans l'ordre de `CANAUX`) ou FERME (`null`) la dynamique de
+ * couleur d'une brosse PERSO (L1) — même contrat que `courbePerso` : bornée,
+ * recopiée, un canal absent vaut zéro, jamais écrite dans `localStorage`. */
+export function cdPerso(cle: IdPerso, v: readonly number[] | null): void {
+  if (v === null) delete parOutil[cle]
+  else {
+    const r = neuf()
+    for (let i = 0; i < CANAUX.length; i++) r[CANAUX[i]!] = borner(v[i] ?? 0, CD_DEF.min, CD_DEF.max)
+    parOutil[cle] = r
+  }
+  if (cle === cleActive) rafraichirActif()
+}
+
 /** Réglages d'usine de l'outil courant (bouton « Réinitialiser la brosse »). */
 export function reinitCd(): void {
   if (cleActive === null) return
-  for (const c of CANAUX) parOutil[cleActive][c] = 0
+  const r = parOutil[cleActive]
+  if (r === undefined) return
+  for (const c of CANAUX) r[c] = 0
   rafraichirActif()
   for (const f of abonnes) f()
   sale = true

@@ -7742,6 +7742,10 @@ const shellHooks: ShellHooks = {
     // La sortie de l'outil de sélection (T7) : le bouton la DEMANDE, elle vit
     // ici — un seul écrivain, avec son toast (cf. `sortirOutilSelection`).
     onSortirSelection: () => sortirOutilSelection(),
+    // Les annonces de la bibliothèque de brosses (L1). Une flèche, jamais appelée
+    // PENDANT `tools.install` : `toast` lit `toastEl`, déclaré plus bas (leçon
+    // n°11) — elle ne part que d'un geste ou du chargement asynchrone des brosses.
+    annoncer: (msg) => toast(msg),
 }
 tools.install(() => {
   updateEraserCursor(-100, -100)

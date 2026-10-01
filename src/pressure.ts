@@ -46,7 +46,7 @@
  * tessellateur — donc par re-tessellation, donc sur les traits déjà posés.
  */
 
-import { estOutilSelection, type BrushKind } from './types'
+import { estOutilSelection, type BrushKind, type IdPerso } from './types'
 import type { ToolKind } from './tools'
 
 export interface NoeudCourbe {
@@ -54,8 +54,13 @@ export interface NoeudCourbe {
   y: number
 }
 export type Courbe = NoeudCourbe[]
-/** Les outils qui ont une courbe. Le lasso n'en a pas (il ne trace rien). */
-export type CleCourbe = BrushKind | 'eraser'
+/** Les outils qui ont une courbe. Le lasso n'en a pas (il ne trace rien). Une
+ * brosse PERSO (bibliothèque vivante, L1) a la sienne, ouverte par `courbePerso` :
+ * sa clef n'est pas écrite dans `TOUTES`, donc chaque lecture de table dit ce
+ * qu'elle fait d'une clef absente (le compilateur l'exige). */
+export type CleCourbe = BrushKind | 'eraser' | IdPerso
+/** Les clefs d'USINE — celles que le témoin énumère et que `localStorage` porte. */
+type CleUsine = BrushKind | 'eraser'
 export type Portee = 'brosse' | 'globale'
 
 /**
@@ -91,10 +96,11 @@ const LS_KEY = 'encre-pression-v1'
  * CALCULÉE (un `reduce`, un `fromEntries`) rendrait le `Record` satisfait sans
  * qu'aucune clef soit vérifiée, et la garde tomberait sans bruit. Même idiome que
  * `ajust.ts` (`Object.keys(AJUST_EFFETS) as AjustEffet[]`). L'ordre reste celui de
- * l'écriture, et aucun lecteur n'en dépend : les 5 usages de `CLES` de ce module
- * sont des `for … of` (comptés, pas supposés).
+ * l'écriture, et aucun lecteur n'en dépend : les 4 usages de `CLES` de ce module
+ * sont des `for … of` (comptés, pas supposés ; le 5e, `reconstruireTout`, parcourt
+ * désormais `parOutil` entier, perso comprises — L1).
  */
-const TOUTES: Record<CleCourbe, true> = {
+const TOUTES: Record<CleUsine, true> = {
   pen: true,
   paint: true,
   tech: true,
@@ -114,7 +120,7 @@ const TOUTES: Record<CleCourbe, true> = {
   aerographe: true,
   eraser: true,
 }
-const CLES = Object.keys(TOUTES) as CleCourbe[]
+const CLES = Object.keys(TOUTES) as CleUsine[]
 
 function identite(): Courbe {
   return [
@@ -240,6 +246,7 @@ function evaluer(c: Courbe, m: number[], x: number): number {
  * courbe — appelé à l'édition, jamais par frame ni par point. */
 function construire(cle: CleCourbe): void {
   const brosse = parOutil[cle]
+  if (brosse === undefined) return
   const idG = estIdentite(globale)
   const idB = estIdentite(brosse)
   if (idG && idB) {
@@ -262,8 +269,10 @@ function construire(cle: CleCourbe): void {
 }
 
 function reconstruireTout(): void {
-  for (const k of CLES) construire(k)
-  lutActive = cleActive === null ? null : luts[cleActive]
+  // TOUTES les tables, perso comprises : la globale est CUITE dans chacune, et
+  // une brosse perso garderait sinon l'ancienne calibration jusqu'à sa réouverture.
+  for (const k of Object.keys(parOutil) as CleCourbe[]) construire(k)
+  lutActive = cleActive === null ? null : (luts[cleActive] ?? null)
   for (const f of abonnes) f()
 }
 
@@ -341,7 +350,7 @@ export function pressionDe(e: Pick<PointerEvent, 'pressure' | 'pointerType' | 'b
  * la table déjà pointée et n'a pas d'indexation par chaîne à payer.
  */
 export function shapePressureDe(cle: CleCourbe, p: number): number {
-  return appliquer(luts[cle], p)
+  return appliquer(luts[cle] ?? null, p)
 }
 
 /**
@@ -378,7 +387,7 @@ export function setPressureTool(kind: ToolKind): void {
   // courbe : le prédicat est partagé (`types.ts`) pour que l'arrivée d'un
   // troisième ne se répare pas cinq fois (T10).
   cleActive = estOutilSelection(kind) ? null : kind
-  lutActive = cleActive === null ? null : luts[cleActive]
+  lutActive = cleActive === null ? null : (luts[cleActive] ?? null)
 }
 
 // ═══════════════ édition (Brush Studio) ═══════════════
@@ -398,7 +407,7 @@ export function maxNoeuds(portee: Portee): number {
  */
 export function lireCourbe(portee: Portee): ReadonlyArray<Readonly<NoeudCourbe>> {
   if (portee === 'globale') return globale
-  return cleActive === null ? VIDE : parOutil[cleActive]
+  return cleActive === null ? VIDE : (parOutil[cleActive] ?? VIDE)
 }
 
 /** Vrai si la portée demandée est éditable : le lasso n'a pas de brosse. */
@@ -441,7 +450,7 @@ export function echantillonnerCourbe(portee: Portee, out: number[]): void {
 
 function courbeDe(portee: Portee): Courbe | null {
   if (portee === 'globale') return globale
-  return cleActive === null ? null : parOutil[cleActive]
+  return cleActive === null ? null : (parOutil[cleActive] ?? null)
 }
 
 function borner(v: number): number {
@@ -530,6 +539,26 @@ export function reinitialiser(portee: Portee): void {
   sale = true
   reconstruireTout()
   enregistrer()
+}
+
+/**
+ * OUVRE (nœuds) ou FERME (`null`) la courbe d'une brosse PERSO (bibliothèque
+ * vivante, L1). Les nœuds viennent d'une courbe vivante (duplication) ou de la
+ * bibliothèque relue — ils sont donc REVALIDÉS par la même règle que la relecture
+ * (`relireCourbe`) et recopiés, jamais aliasés. Rien ici n'écrit `localStorage` :
+ * la courbe d'une brosse perso voyage avec sa définition (`bibliotheque.ts`).
+ * Un tap (dupliquer, supprimer) ou le chargement — jamais une frame.
+ */
+export function courbePerso(cle: IdPerso, noeuds: ReadonlyArray<Readonly<NoeudCourbe>> | null): void {
+  if (noeuds === null) {
+    delete parOutil[cle]
+    delete luts[cle]
+  } else {
+    parOutil[cle] = relireCourbe(noeuds.map((n) => [n.x, n.y]), 'brosse') ?? identite()
+    luts[cle] = null
+    construire(cle)
+  }
+  if (cle === cleActive) lutActive = luts[cle] ?? null
 }
 
 /** Prévient les reflets (le bloc d'essai du Studio, l'éditeur lui-même). */
@@ -671,7 +700,7 @@ export function pressureSelfTest(cas = 4001): {
     lutActive = avant
     let ecartTable = 0
     if (avant !== null) {
-      const cb = cleActive === null ? identite() : parOutil[cleActive]
+      const cb = cleActive === null ? identite() : (parOutil[cleActive] ?? identite())
       const mg = tangentes(globale)
       const mb = tangentes(cb)
       for (let k = 0; k < cas; k++) {
@@ -701,7 +730,7 @@ export function pressureSelfTest(cas = 4001): {
       nsTable,
       noeuds: {
         globale: globale.length,
-        brosse: cleActive === null ? 0 : parOutil[cleActive].length,
+        brosse: cleActive === null ? 0 : (parOutil[cleActive]?.length ?? 0),
       },
     }
   } finally {

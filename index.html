@@ -960,6 +960,12 @@
         /* CONSOLIDATION : neuf largeurs de popover sans grille (200 · 216 · 222 ·
            260 · 268 · 272 · 280 · 288 · 300 · 380) → DEUX (280 · 380). 216 → 280. */
         width: 280px;
+        /* L1 : les familles et les brosses perso allongent la bibliothèque — sa
+           hauteur se borne comme celle de `#calques` et `#actions` (52 d'ancrage
+           + 12 de marge basse), sans quoi son bas deviendrait injoignable sur un
+           petit écran (un état sans sortie). */
+        max-height: calc(100vh - 64px);
+        overflow-y: auto;
       }
       /* Réglages de sélection (T8) : ancré AU-DESSUS de la barre de sélection
          d'où on l'ouvre, et pas en haut comme ses trois voisins — un panneau qui
@@ -1283,6 +1289,41 @@
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
+      /* BIBLIOTHÈQUE VIVANTE (L1) — une grille par FAMILLE sous son titre, et la
+         rangée des RÉCENTES en tête. Présentation minimale : la refonte en deux
+         colonnes de Procreate (sets à gauche, brosses à droite) est la tranche P6.
+         Le titre reprend l'étiquette des rangées de réglage (même taille, même
+         encre douce) : une seule voix pour « ceci nomme ce qui suit ». */
+      #brosses .famille-titre {
+        font-size: 0.6875rem;
+        color: var(--texte-doux);
+        margin: 0 0 4px;
+      }
+      #brosses .recentes {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      #brosses .recentes-titre {
+        font-size: 0.6875rem;
+        color: var(--texte-doux);
+        margin-right: 2px;
+      }
+      #brosses .recentes button {
+        font-size: 0.6875rem;
+        padding: 3px 7px;
+        background: var(--surface);
+        max-width: 112px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #brosses .recentes button.actif {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+      }
       #brosses .reglage {
         display: flex;
         align-items: center;
@@ -1310,6 +1351,14 @@
       #brosses .reglage button.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
+      }
+      /* SUPPRESSION ARMÉE d'une brosse perso (L1) : la signalétique des zones et
+         des repères (`--arme-*`) — un seul rouge pour un seul geste. Un liseré
+         intérieur plutôt qu'une bordure : les boutons n'en ont pas, en poser une
+         ferait sauter la rangée d'un pixel à l'armement. */
+      #brosses .reglage button.arme {
+        box-shadow: inset 0 0 0 1px var(--arme-bord);
+        color: var(--arme-texte);
       }
       #brosses .pied {
         display: flex;

@@ -37,6 +37,31 @@ export type BrushKind =
   | 'aerographe'
 
 /**
+ * ═══ LA BIBLIOTHÈQUE VIVANTE (moteur de brosses, L1) ═══
+ *
+ * `BrushKind` CESSE D'ÊTRE LA LISTE DES BROSSES : c'est désormais la liste des
+ * brosses d'USINE, c'est-à-dire des MOTEURS (bornes de taille, réponse à la
+ * pression, ruban ou couverture) — immuables, et chacune le `moteur` d'une
+ * brosse perso. L'ensemble des brosses qu'on choisit est OUVERT : une brosse
+ * PERSO (dupliquée, renommée, supprimée par l'utilisateur) porte un identifiant
+ * `perso-…` que le compilateur distingue d'une brosse d'usine — chaque table
+ * indexée par une brosse doit donc DIRE ce qu'elle fait d'une clef qu'elle n'a
+ * pas écrite (les tables d'usine restent des `Record<BrushKind, …>` littéraux).
+ *
+ * Aucun TRAIT ne porte cet identifiant : un trait porte son instantané
+ * (`BrushOptions`, recopié au posé), jamais une référence vivante — modifier,
+ * renommer ou supprimer une brosse ne peut donc changer aucun trait posé.
+ */
+export type IdPerso = `perso-${string}`
+export type IdBrosse = BrushKind | IdPerso
+
+/** Cet identifiant est-il celui d'une brosse PERSO ? Fonction hissée, comme les
+ * prédicats d'outil plus bas (leçon n°11). */
+export function estPerso(t: string): t is IdPerso {
+  return t.startsWith('perso-')
+}
+
+/**
  * Les outils qui DÉSIGNENT au lieu de peindre — le vocabulaire d'outils vit ici,
  * dans le module FEUILLE, et non dans `tools.ts`.
  *
@@ -59,7 +84,7 @@ export type BrushKind =
  */
 export type OutilCoupe = 'scissors' | 'cut'
 export type OutilSelection = 'lasso' | OutilCoupe
-export type ToolKind = BrushKind | 'eraser' | OutilSelection
+export type ToolKind = IdBrosse | 'eraser' | OutilSelection
 
 /**
  * Témoins de COMPLÉTUDE, pas de secondes listes : typés `Record<Union,…>`, ils

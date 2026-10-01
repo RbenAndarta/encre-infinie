@@ -1,9 +1,22 @@
+import {
+  chargerBrosses,
+  ecrireBrosse,
+  ecrireRecentes,
+  effacerBrosse,
+  lireRecentes,
+  nomBrosseNormalise,
+  nouvelIdPerso,
+  RECENTES_N,
+  relireEnveloppe,
+  type BrosseDef,
+} from './bibliotheque'
 import { peindreGeometrie, toggleStudio } from './brushstudio'
 import { dansUnChamp } from './champs'
 import { ATTENUATION_DIAMETRES, type OpaciteTrait } from './couverture/opacite'
 // `prefs.ts` n'importe RIEN de `src/` : aucun cycle possible en venant y lire.
 import { delaiAmorcageMs, experimentalActif, onExperimental, RAFALE_PERIODE_MS } from './prefs'
 import {
+  courbePerso,
   shapePressureDe,
   estIdentitePortee,
   lireCourbe,
@@ -21,6 +34,7 @@ import {
   setAmplitude,
   setDynamicsTool,
   usineDyn,
+  dynPerso,
   enregistrer as enregistrerDynamique,
 } from './dynamics'
 import {
@@ -35,12 +49,14 @@ import {
   TILT_DEF,
   TILT_SEUIL_DEF,
   usineTilt,
+  tiltPerso,
   SEUIL_USINE as TILT_SEUIL_USINE,
 } from './tilt'
 import {
   CANAUX,
   CD_DEF,
   cdEstUsine,
+  cdPerso,
   cdOutil,
   cdReglage,
   cdTous,
@@ -55,6 +71,7 @@ import {
   setStabTool,
   stabEstUsine,
   STAB_DEF,
+  stabPerso,
   enregistrer as enregistrerStab,
   type CleReglage,
 } from './stabilize'
@@ -62,7 +79,7 @@ import { tessellateStroke, type BrushOptions } from './tessellate'
 // `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
 // aucun cycle possible en venant y lire les jetons d'apparence.
 import { jeton, onApparence } from './theme'
-import { estOutilSelection, type BrushKind, type ToolKind } from './types'
+import { estOutilSelection, estPerso, type BrushKind, type IdBrosse, type IdPerso, type OutilSelection, type ToolKind } from './types'
 
 /**
  * Coquille d'interface façon Procreate (DOM, hors chemin chaud) :
@@ -167,6 +184,29 @@ interface BrushDef {
    * Optionnel, donc sans une ligne de plus aux seize brosses existantes.
    */
   couverture?: { durete: number }
+  /** La FAMILLE (le « set » de Procreate) où la bibliothèque la range — L1. Une
+   * brosse perso naît dans celle de la brosse qu'on a dupliquée. */
+  famille: FamilleUsine
+}
+
+/**
+ * LES FAMILLES D'USINE (bibliothèque vivante, L1) — les « sets » de Procreate, dans
+ * l'ordre où la bibliothèque les montre. Un TÉMOIN (`Record<…, string>`) : une
+ * famille nommée dans `BRUSHES` sans être posée ici ne compile pas, donc aucune
+ * brosse ne peut tomber dans une famille que la grille ne montre pas (leçon n°79).
+ * Le regroupement est un choix de GOÛT, à faire trancher par Reda.
+ */
+type FamilleUsine = 'encrage' | 'croquis' | 'peinture' | 'marqueurs' | 'aerographe'
+const FAMILLES: Record<FamilleUsine, string> = {
+  encrage: 'Encrage',
+  croquis: 'Croquis',
+  peinture: 'Peinture',
+  marqueurs: 'Marqueurs',
+  aerographe: 'Aérographe',
+}
+const ORDRE_FAMILLES = Object.keys(FAMILLES) as FamilleUsine[]
+function estFamille(f: string): f is FamilleUsine {
+  return Object.prototype.hasOwnProperty.call(FAMILLES, f)
 }
 
 /**
@@ -189,26 +229,26 @@ interface BrushDef {
  * brosse, et une valeur nulle lui donnerait un trait mort au premier essai.
  */
 const BRUSHES: Record<BrushKind, BrushDef> = {
-  pen: { title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  paint: { title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  tech: { title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  highlight: { title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
-  crayon: { title: 'Crayon sec', min: 1.5, max: 14, step: 0.5, def: 4, thinning: 0.55, defPressure: true, defOpacity: 1, defStreamline: 0.15, taperStart: 0.3, taperEnd: 0.6, defTip: 'round', defTaperTip: 0.25, defGrain: 0.55 },
-  crayonGras: { title: 'Crayon gras', min: 4, max: 28, step: 1, def: 10, thinning: 0.75, defPressure: true, defOpacity: 1, defStreamline: 0.2, taperStart: 0.4, taperEnd: 0.8, defTip: 'round', defTaperTip: 0.35, defGrain: 0.8 },
-  fusain: { title: 'Fusain', min: 8, max: 60, step: 1, def: 20, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.1, taperStart: 0.2, taperEnd: 0.5, defTip: 'flat', defTaperTip: 0.4, defGrain: 1 },
-  bille: { title: 'Stylo bille', min: 1, max: 8, step: 0.5, def: 2.5, thinning: 0.25, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.2, taperEnd: 0.4, defTip: 'round', defTaperTip: 0.15, defGrain: 0.2 },
-  plume: { title: 'Plume d\'encrage', min: 2, max: 20, step: 0.5, def: 6, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.45, taperStart: 0.5, taperEnd: 1.6, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  calligraphie: { title: 'Plume calligraphique', min: 4, max: 36, step: 1, def: 12, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.65, taperStart: 1.2, taperEnd: 2.4, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
-  monoligne: { title: 'Trait monoligne', min: 1, max: 16, step: 0.5, def: 3, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.55, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  traceur: { title: 'Traceur technique', min: 0.5, max: 12, step: 0.5, def: 2, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.75, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  marqueur: { title: 'Marqueur', min: 8, max: 50, step: 1, def: 18, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0.15 },
-  feutre: { title: 'Feutre à pointe souple', min: 3, max: 30, step: 1, def: 9, thinning: 0.65, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.3, taperEnd: 1, defTip: 'round', defTaperTip: 0.2, defGrain: 0.1 },
-  pinceauSouple: { title: 'Pinceau souple', min: 4, max: 48, step: 1, def: 14, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2.2, defTip: 'round', defTaperTip: 0, defGrain: 0.1 },
-  pinceauSec: { title: 'Pinceau sec', min: 6, max: 44, step: 1, def: 16, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.25, taperStart: 0.4, taperEnd: 1, defTip: 'flat', defTaperTip: 0.15, defGrain: 0.85 },
+  pen: { title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4, defTip: 'round', defTaperTip: 0, defGrain: 0, famille: 'encrage' },
+  paint: { title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2, defTip: 'round', defTaperTip: 0, defGrain: 0, famille: 'peinture' },
+  tech: { title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0, famille: 'encrage' },
+  highlight: { title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0, famille: 'marqueurs' },
+  crayon: { title: 'Crayon sec', min: 1.5, max: 14, step: 0.5, def: 4, thinning: 0.55, defPressure: true, defOpacity: 1, defStreamline: 0.15, taperStart: 0.3, taperEnd: 0.6, defTip: 'round', defTaperTip: 0.25, defGrain: 0.55, famille: 'croquis' },
+  crayonGras: { title: 'Crayon gras', min: 4, max: 28, step: 1, def: 10, thinning: 0.75, defPressure: true, defOpacity: 1, defStreamline: 0.2, taperStart: 0.4, taperEnd: 0.8, defTip: 'round', defTaperTip: 0.35, defGrain: 0.8, famille: 'croquis' },
+  fusain: { title: 'Fusain', min: 8, max: 60, step: 1, def: 20, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.1, taperStart: 0.2, taperEnd: 0.5, defTip: 'flat', defTaperTip: 0.4, defGrain: 1, famille: 'croquis' },
+  bille: { title: 'Stylo bille', min: 1, max: 8, step: 0.5, def: 2.5, thinning: 0.25, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.2, taperEnd: 0.4, defTip: 'round', defTaperTip: 0.15, defGrain: 0.2, famille: 'encrage' },
+  plume: { title: 'Plume d\'encrage', min: 2, max: 20, step: 0.5, def: 6, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.45, taperStart: 0.5, taperEnd: 1.6, defTip: 'round', defTaperTip: 0, defGrain: 0, famille: 'encrage' },
+  calligraphie: { title: 'Plume calligraphique', min: 4, max: 36, step: 1, def: 12, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.65, taperStart: 1.2, taperEnd: 2.4, defTip: 'flat', defTaperTip: 0, defGrain: 0, famille: 'encrage' },
+  monoligne: { title: 'Trait monoligne', min: 1, max: 16, step: 0.5, def: 3, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.55, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0, famille: 'encrage' },
+  traceur: { title: 'Traceur technique', min: 0.5, max: 12, step: 0.5, def: 2, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.75, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0, famille: 'encrage' },
+  marqueur: { title: 'Marqueur', min: 8, max: 50, step: 1, def: 18, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0.15, famille: 'marqueurs' },
+  feutre: { title: 'Feutre à pointe souple', min: 3, max: 30, step: 1, def: 9, thinning: 0.65, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.3, taperEnd: 1, defTip: 'round', defTaperTip: 0.2, defGrain: 0.1, famille: 'marqueurs' },
+  pinceauSouple: { title: 'Pinceau souple', min: 4, max: 48, step: 1, def: 14, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2.2, defTip: 'round', defTaperTip: 0, defGrain: 0.1, famille: 'peinture' },
+  pinceauSec: { title: 'Pinceau sec', min: 6, max: 44, step: 1, def: 16, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.25, taperStart: 0.4, taperEnd: 1, defTip: 'flat', defTaperTip: 0.15, defGrain: 0.85, famille: 'peinture' },
   // D1 : le premier trait DOUX. Grosse course (un ciel se peint large), pression
   // → taille comme les autres (pression → opacité : D2), bord entièrement doux
   // d'usine, sans fuseau ni grain (le grain en alpha des traits doux : D5).
-  aerographe: { title: 'Aérographe', min: 6, max: 160, step: 1, def: 48, thinning: 0.45, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0, couverture: { durete: 0 } },
+  aerographe: { title: 'Aérographe', min: 6, max: 160, step: 1, def: 48, thinning: 0.45, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0, couverture: { durete: 0 }, famille: 'aerographe' },
 }
 
 /**
@@ -236,7 +276,8 @@ const OPACITE_DEF = { min: 0.05, max: 1, step: 0.05 }
  * deux vérités. */
 const LISSAGE_DEF = { min: 0, max: 0.75, step: 0.05 }
 
-const NOMS: Record<ToolKind, string> = {
+/** Les noms des outils d'USINE ; une brosse perso porte le sien (`nomDe`). */
+const NOMS: Record<BrushKind | 'eraser' | OutilSelection, string> = {
   pen: 'Stylo',
   paint: 'Pinceau',
   tech: 'Technique',
@@ -340,6 +381,10 @@ interface BrushSettings {
   /** Atténuation, 0 à 1 : à 100 % le trait s'éteint après `ATTENUATION_DIAMETRES` diamètres. */
   attenuation: number
 }
+
+/** Longueur de la RACINE d'un nom de copie — laisse la place au numéro (« Stylo 12 »)
+ * sous `NOM_BROSSE_MAX` (40), sans quoi la troncature rendrait le même nom. */
+const NOM_RACINE_MAX = 34
 
 /** Bornes de la DURETÉ (D1), au MODÈLE comme ses voisines. */
 const DURETE_DEF = { min: 0, max: 1, step: 0.05 }
@@ -486,6 +531,10 @@ const CLES_PRESET = Object.keys(TOUS_PRESETS) as ClePreset[]
  * de persistance de l'effilage. Dérivée de `BRUSHES`, qui est elle-même un
  * `Record<BrushKind, …>` : une brosse ne peut donc pas exister sans bouton. */
 const CLES_BROSSE = Object.keys(BRUSHES) as BrushKind[]
+/** Ce moteur est-il une brosse d'usine ? (relecture d'une brosse perso, L1). */
+function estMoteur(m: string): m is BrushKind {
+  return Object.prototype.hasOwnProperty.call(BRUSHES, m)
+}
 
 // ═════════════ VIGNETTES DE LA BIBLIOTHÈQUE (B4) ═════════════
 /**
@@ -709,6 +758,23 @@ function couleurUsine(): number[] {
   return CANAUX.map(() => 0)
 }
 
+/**
+ * UN OUVREUR PAR FRÈRE DE `base` (bibliothèque vivante, L1) — l'état d'une brosse
+ * PERSO vit dans les cinq modules d'entrée, sous sa clef `perso-…`, comme celui
+ * d'une brosse d'usine sous la sienne. Typé sur `Preset` : un réglage AJOUTÉ au
+ * `Preset` sans ouvreur ne compile pas (leçon n°80, la garde au type de
+ * `PRESET_COMPLET`), donc une brosse perso ne peut pas naître — ni mourir — sans
+ * l'un de ses réglages. `null` FERME (suppression). Les flèches ne lisent leurs
+ * imports qu'à l'appel (cycle `colordyn` → `palette` → `tools`, cf. `PRESET_COMPLET`).
+ */
+const OUVREURS_PERSO: { [K in Exclude<keyof Preset, 'base'>]-?: (id: IdPerso, p: Preset | null) => void } = {
+  courbe: (id, p) => courbePerso(id, p === null ? null : p.courbe.map((n) => ({ x: n[0]!, y: n[1]! }))),
+  dyn: (id, p) => dynPerso(id, p === null ? null : p.dyn),
+  stab: (id, p) => stabPerso(id, p === null ? null : p.stab),
+  tilt: (id, p) => tiltPerso(id, p === null ? null : (p.tilt ?? [0, TILT_SEUIL_USINE])),
+  couleur: (id, p) => cdPerso(id, p === null ? null : (p.couleur ?? couleurUsine())),
+}
+
 /** Une facette réglable de l'outil courant, telle que le Brush Studio la voit :
  * ses bornes ET sa valeur, toutes deux tirées du MODÈLE. `actif` = faux quand
  * l'outil courant n'a pas ce réglage (opacité de gomme, lasso). */
@@ -899,6 +965,10 @@ export interface ShellHooks {
    * dans main.ts (`sortirOutilSelection`), qui rend la dernière brosse et
    * l'annonce. Même contrat que les deux bascules ci-dessus. */
   onSortirSelection(): void
+  /** ANNONCE un message de la bibliothèque (L1 : brosse créée, supprimée, refus,
+   * disque indisponible) — le toast de main.ts. Jamais appelé pendant `install`
+   * (leçon n°11 : `toast` lit un élément déclaré après l'installation). */
+  annoncer(msg: string): void
 }
 
 // `sel-reglages` (vague 6, T8) entre ici et nulle part ailleurs : ouverture,
@@ -1162,7 +1232,10 @@ function surGrille(v: number, min: number, max: number, step: number): number {
 
 export class Tools {
   tool: ToolKind = 'pen'
-  settings: Record<BrushKind, BrushSettings> = {
+  /** Les réglages COURANTS de chaque brosse — d'usine (littéraux ci-dessous) et
+   * perso (posés par `ouvrirPerso`, retirés par `supprimerBrosse`). Lus par
+   * `reglagesDe`, jamais par un index nu : une clef perso peut être absente. */
+  settings: Record<IdBrosse, BrushSettings> = {
     pen: defaultsFor('pen'),
     paint: defaultsFor('paint'),
     tech: defaultsFor('tech'),
@@ -1236,24 +1309,27 @@ export class Tools {
    */
   selBarre: SelBarre = 'selection'
 
-  private lastBrush: BrushKind = 'pen'
+  private lastBrush: IdBrosse = 'pen'
   /** La brosse qu'une brosse EXPÉRIMENTALE (D1) a remplacée — le retour quand le
    * drapeau tombe (`quitterBrosseExperimentale`). Le Pinceau à défaut. */
-  private avantExperimentale: BrushKind = 'paint'
-  private brushButtons = new Map<BrushKind, HTMLButtonElement>()
-  /** La grille de la bibliothèque, pour y remettre ou en retirer les brosses expérimentales. */
-  private grilleBrosses: HTMLDivElement | null = null
-  /** La toile d'aperçu de chaque tuile (B4). Une par brosse, posée à
-   * l'installation, jamais recréée. */
-  private vignettes = new Map<BrushKind, HTMLCanvasElement>()
+  private avantExperimentale: IdBrosse = 'paint'
+  private brushButtons = new Map<IdBrosse, HTMLButtonElement>()
+  /** La grille de CHAQUE famille (L1), pour y poser les tuiles perso et y remettre
+   * ou en retirer les brosses expérimentales ; et sa section (titre + grille),
+   * masquée quand la famille n'a aucune tuile à montrer. */
+  private grillesFamille = new Map<FamilleUsine, HTMLDivElement>()
+  private sectionsFamille = new Map<FamilleUsine, HTMLDivElement>()
+  /** La toile d'aperçu de chaque tuile (B4). Une par brosse, posée avec sa
+   * tuile, retirée avec elle (brosse perso supprimée). */
+  private vignettes = new Map<IdBrosse, HTMLCanvasElement>()
   /**
    * Ce que chaque vignette a DÉJÀ peint. Le cache est comparé à la SIGNATURE de
    * ce qu'elle devrait peindre, et non piloté par une liste d'événements à
    * tenir à jour : c'est ce qui rend la tranche insensible au réglage qu'on
    * ajoutera demain. `refreshVignettes` détaille pourquoi.
    */
-  private vignetteSig = new Map<BrushKind, string>()
-  private vignettesSales = new Set<BrushKind>()
+  private vignetteSig = new Map<IdBrosse, string>()
+  private vignettesSales = new Set<IdBrosse>()
   /** rAF à un coup : plusieurs réglages écrits dans la même tâche ne peignent
    * qu'une fois. 0 = rien d'armé. Même motif que `planifierPad` du Studio. */
   private vignetteRaf = 0
@@ -1326,7 +1402,7 @@ export class Tools {
   private eraserStrokeBtn!: HTMLButtonElement
   /** MÉMOIRE DE BROSSE (4.9) : quatre emplacements par brosse, `null` = vide.
    * Un emplacement est une COPIE — jamais une référence sur un modèle vivant. */
-  private presets: Record<ClePreset, Array<Preset | null>> = {
+  private presets: Record<ClePreset | IdPerso, Array<Preset | null>> = {
     pen: new Array<Preset | null>(PRESETS_N).fill(null),
     paint: new Array<Preset | null>(PRESETS_N).fill(null),
     tech: new Array<Preset | null>(PRESETS_N).fill(null),
@@ -1348,6 +1424,61 @@ export class Tools {
   }
   private presetBtns: HTMLButtonElement[] = []
   private resetBtn!: HTMLButtonElement
+
+  // ═══════════ BIBLIOTHÈQUE VIVANTE (moteur de brosses, L1) ═══════════
+
+  /**
+   * LE REGISTRE DES BROSSES PERSO — en mémoire, dans l'ordre d'affichage (ordre de
+   * création). Leur ÉTAT VIVANT est ailleurs, au même endroit que celui des
+   * brosses d'usine : `settings`, `presets` et les cinq modules d'entrée (courbe,
+   * dynamique, stabilisation, inclinaison, couleur), sous la clef `perso-…`. Ce
+   * registre n'en garde que l'identité (nom, famille, moteur), le POINT DE RETOUR,
+   * et la dernière version ÉCRITE de ses réglages.
+   *
+   * Aucun trait ne le lit : un trait porte l'instantané de sa brosse
+   * (`BrushOptions`, recopié par `makeBrush` au posé) — renommer, modifier ou
+   * supprimer une brosse ne touche aucun trait posé, par construction.
+   */
+  private perso = new Map<IdPerso, BrosseDef<Preset>>()
+  /** Ce qui a été ÉCRIT pour chaque perso (sérialisé) — `persisterPerso` n'écrit
+   * qu'une différence : un point de repos sans changement ne touche pas le disque. */
+  private persoEcrit = new Map<IdPerso, string>()
+  /** Les écritures en vol — `brossesEcrites` les attend (banc). Chacune part
+   * dès qu'elle est demandée (`persisterPerso`) ; cette promesse ne fait qu'attendre. */
+  private ecrituresPerso: Promise<void> = Promise.resolve()
+  /** Les brosses récentes (8), la plus récente d'abord. */
+  private recentes: string[] = lireRecentes()
+  private recentesEl: HTMLDivElement | null = null
+  /** Ce que la rangée des récentes affiche DÉJÀ — elle ne se reconstruit que sur
+   * un vrai changement (liste, noms ou brosse active). */
+  private recentesVu = ''
+  /** Faux tant qu'`install` n'a pas fini : la sélection d'ouverture (le Stylo)
+   * n'est pas un choix de l'utilisateur, elle n'entre pas dans les récentes. */
+  private installe = false
+  private dupliquerBtn: HTMLButtonElement | null = null
+  private renommerBtn: HTMLButtonElement | null = null
+  private supprimerBtn: HTMLButtonElement | null = null
+  /** Ce que la rangée « Gérer » montre DÉJÀ (outil, armement) — `refreshControls`
+   * part jusqu'à ~120/s quand un curseur est tenu, la rangée n'écrit qu'aux
+   * transitions. */
+  private gestionVu: string | null = null
+  private gestionArmeVu = false
+  /** Compteur des changements de la bibliothèque (création, renommage,
+   * suppression, chargement) — le mémo des récentes le lit. */
+  private versionBiblio = 0
+  /**
+   * SUPPRESSION ARMÉE (deux temps, le motif des zones et de la Galerie) : la
+   * brosse dont le bouton dit « Confirmer », `null` sinon. ÉTAT TRANSITOIRE
+   * (leçon n°49) — ses sorties : le second tap (supprime), la minuterie de 4 s,
+   * tout basculement de popover, tout changement d'outil, et les deux autres
+   * gestes de la rangée (dupliquer, renommer). Toutes passent par `desarmer`.
+   */
+  private supprArmee: IdPerso | null = null
+  private supprTimer: ReturnType<typeof setTimeout> | null = null
+  /** Les annonces (toast de main.ts), posées par `install`. Jamais appelées
+   * PENDANT `install` : `toast` lit un élément déclaré plus bas dans main.ts
+   * (leçon n°11) — les gestes et le chargement asynchrone viennent après. */
+  private annoncer: (msg: string) => void = (m) => console.warn(`[encre] ${m}`)
 
   /**
    * Paramètres du trait à dessiner avec l'outil courant — ou, sur demande
@@ -1430,8 +1561,11 @@ export class Tools {
       const geoL: BrushOptions = { size: 6, thinning: 0, streamline: 0, simulatePressure: false, taperStart: 0, taperEnd: 0, taperTip: 0, tip: 'round' }
       return { geo: geoL, size: 6, thinning: 0, thinningBrosse: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, taperTip: 0, tip: 'round' }
     }
-    const s = this.settings[kind]
-    const d = BRUSHES[kind]
+    // UNE brosse de la bibliothèque, d'usine ou perso : ses réglages, et les
+    // bornes et la nature (ruban, couverture) de son MOTEUR. Pour une brosse
+    // d'usine, `defDe` rend `BRUSHES[kind]` — le chemin d'avant, au champ près.
+    const s = this.reglagesDe(kind)
+    const d = this.defDe(kind)
     const geo: BrushOptions = {
       size: s.size,
       thinning: s.pressure ? d.thinning : 0,
@@ -1492,6 +1626,10 @@ export class Tools {
 
   install(onChange: () => void, shell: ShellHooks): void {
     this.changed = onChange
+    // Différé (une flèche) : `toast` ne doit pas être APPELÉ pendant `install`
+    // (leçon n°11) — et rien ici ne l'appelle, les annonces viennent des gestes
+    // et du chargement asynchrone de la bibliothèque.
+    this.annoncer = (m) => shell.annoncer(m)
     // AVANT tout câblage : les réglages persistés doivent être en place quand
     // le premier `refreshControls` recopie le modèle dans le DOM.
     // Le réglage complet d'abord ; l'ancienne clef d'effilage en repli, pour
@@ -1873,8 +2011,14 @@ export class Tools {
 
     // ——— popover brosses ———
     const host = document.getElementById('brosses') as HTMLDivElement
-    const grid = document.createElement('div')
-    grid.className = 'grille'
+    /**
+     * LES RÉCENTES (bibliothèque vivante, L1) — les huit dernières brosses
+     * choisies, en tête du popover (Procreate : le set « Recent »). Reconstruite
+     * par `refreshRecentes`, seulement quand ce qu'elle montre change.
+     */
+    this.recentesEl = document.createElement('div')
+    this.recentesEl.className = 'recentes'
+    host.appendChild(this.recentesEl)
     /**
      * ⚠️ LA LISTE DES BOUTONS EST DÉRIVÉE DE `BRUSHES`, et ce n'est pas une
      * commodité : elle était le SIXIÈME site du défaut que la garde de B1
@@ -1882,64 +2026,31 @@ export class Tools {
      * VOIT. Une brosse absente d'ici aurait existé, se serait persistée, se
      * serait réglée au Studio… sans jamais pouvoir être choisie.
      *
-     * L'ordre est celui de la table, donc les quatre historiques d'abord : la
-     * grille CSS est en `repeat(4, 1fr)` (index.html), les seize brosses
-     * tiennent donc en quatre rangées sans une ligne de style à changer.
+     * L1 : une grille PAR FAMILLE (`FAMILLES`, dans son ordre), chacune sous son
+     * titre — la classe `grille` reste celle de chaque grille, donc le sélecteur
+     * `#brosses .grille button` désigne toujours les tuiles et elles seules. Les
+     * tuiles d'usine sont créées ici, les perso par `ouvrirPerso` ; `ranger` les
+     * pose toutes, dans l'ordre (usine dans l'ordre de la table, puis perso).
      */
-    for (const kind of CLES_BROSSE) {
-      const b = document.createElement('button')
-      b.title = BRUSHES[kind].title
-      /**
-       * Le nom complet DOIT rester lisible sans souris depuis que le texte de
-       * la tuile a disparu : `title` est une infobulle, elle ne se survole pas
-       * au doigt et aucun lecteur d'écran n'en fait un nom fiable. La tuile
-       * porte donc son nom en `aria-label` — c'est ce qui remplace le libellé,
-       * pas le dessin.
-       */
-      b.setAttribute('aria-label', BRUSHES[kind].title)
-      /**
-       * La vignette COUVRE la tuile, plutôt que d'occuper un flux dans son
-       * padding : la surface d'aperçu est alors exactement le bouton, quelle que
-       * soit la feuille de style, et la tranche ne touche pas une ligne
-       * d'`index.html`. Quatre précautions, chacune pour un défaut VU :
-       *
-       * - ⚠️ `width`/`height` à 100 %, ET PAS SEULEMENT `inset: 0`. Un canvas est
-       *   un élément REMPLACÉ : en position absolue avec `left` et `right` posés
-       *   mais `width: auto`, il ne s'étire pas comme une div — il prend sa
-       *   taille INTRINSÈQUE, c'est-à-dire 300 × 150. Mesuré au banc : seize
-       *   toiles de 300 × 150 débordant de tuiles de 60 × 42, chacune par-dessus
-       *   ses voisines. Le trait était pourtant bien dessiné et les seize
-       *   empreintes bien distinctes — un cas qui ne regarde que l'encre serait
-       *   passé au vert sur cette bouillie ;
-       * - `border-radius: inherit` — un rectangle plein sur un bouton arrondi
-       *   déborde de ses coins ;
-       * - `pointer-events: none` — la cible du clic reste le BOUTON, sinon
-       *   l'`event.target` du geste devient la toile ;
-       * - `display: block` — un canvas est `inline` par défaut, il traîne une
-       *   ligne de base sous lui.
-       */
-      const vig = document.createElement('canvas')
-      vig.style.cssText =
-        'position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit;pointer-events:none'
-      b.style.position = 'relative'
-      b.appendChild(vig)
-      this.vignettes.set(kind, vig)
-      // Geste Procreate : la bibliothèque CHOISIT ; un second tap sur la brosse
-      // DÉJÀ active ouvre son éditeur (le Studio). Une entrée par intention.
-      press(b, () => {
-        if (this.tool === kind) toggleStudio()
-        else this.select(kind, onChange)
-      })
-      grid.appendChild(b)
-      this.brushButtons.set(kind, b)
+    for (const f of ORDRE_FAMILLES) {
+      const section = document.createElement('div')
+      section.className = 'famille'
+      const titre = document.createElement('div')
+      titre.className = 'famille-titre'
+      titre.textContent = FAMILLES[f]
+      const grille = document.createElement('div')
+      grille.className = 'grille'
+      section.append(titre, grille)
+      host.appendChild(section)
+      this.grillesFamille.set(f, grille)
+      this.sectionsFamille.set(f, section)
     }
-    host.appendChild(grid)
-    this.grilleBrosses = grid
+    for (const kind of CLES_BROSSE) this.creerTuile(kind)
     // Les brosses EXPÉRIMENTALES (D1, l'Aérographe) : dans la grille seulement
     // si Préférences → Expérimental (ou `?labo=1`). Refait à chaque changement
     // du réglage, jamais par frame.
-    this.majBrossesExperimentales()
-    onExperimental(() => this.majBrossesExperimentales())
+    this.ranger()
+    onExperimental(() => this.ranger())
 
     const reglage = (libelle: string, titre: string): HTMLInputElement => {
       const row = document.createElement('div')
@@ -2115,6 +2226,67 @@ export class Tools {
     host.appendChild(resetRow)
 
     /**
+     * ——— la bibliothèque vivante : dupliquer, renommer, supprimer (L1) ———
+     *
+     * Ils agissent sur la brosse COURANTE (on la choisit d'un tap, puis on la
+     * gère) : la refonte en deux colonnes de Procreate, où chaque tuile porte ses
+     * gestes (glisser pour Dupliquer/Supprimer, maintenir pour Renommer), est la
+     * tranche P6. Renommer et Supprimer sont GRISÉS sur une brosse d'usine, et
+     * leur infobulle dit pourquoi — une brosse d'usine est immuable : on la
+     * duplique, puis on règle et renomme la copie.
+     *
+     * Supprimer est en DEUX TEMPS (le motif des zones, des repères et de la
+     * Galerie) : le premier tap arme (« Confirmer »), le second supprime.
+     */
+    const gererRow = document.createElement('div')
+    gererRow.className = 'reglage'
+    const gererLab = document.createElement('label')
+    gererLab.textContent = 'Gérer'
+    gererLab.title = 'Dupliquer, renommer ou supprimer la brosse courante (Procreate : bibliothèque de brosses)'
+    const bouton = (texte: string, fn: () => void): HTMLButtonElement => {
+      const b = document.createElement('button')
+      b.textContent = texte
+      b.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      press(b, fn)
+      return b
+    }
+    this.dupliquerBtn = bouton('Dupliquer', () => {
+      this.dupliquerBrosse()
+    })
+    this.renommerBtn = bouton('Renommer', () => {
+      this.desarmer()
+      if (!estPerso(this.tool)) return
+      const id = this.tool
+      // Le motif des zones de sélection : une invite système, sur un tap — jamais
+      // pendant un geste (le tap est sur le popover, pas sur le canvas).
+      const nom = window.prompt('Nouveau nom de la brosse', this.nomDe(id))
+      if (nom === null) return
+      const refus = this.renommerBrosse(id, nom)
+      if (refus !== null) this.annoncer(`Renommage refusé : ${refus}`)
+    })
+    this.supprimerBtn = bouton('Supprimer', () => {
+      if (!estPerso(this.tool)) return
+      const id = this.tool
+      if (this.supprArmee === id) {
+        const msg = this.supprimerBrosse(id)
+        if (msg !== null) this.annoncer(msg)
+        return
+      }
+      this.desarmer()
+      this.supprArmee = id
+      this.supprTimer = setTimeout(() => this.desarmer(), 4000)
+      this.refreshGestion()
+    })
+    gererRow.append(gererLab, this.dupliquerBtn, this.renommerBtn, this.supprimerBtn)
+    host.appendChild(gererRow)
+    // Tout basculement de popover DÉSARME (fermer le panneau vaut annuler, comme
+    // pour les zones) et rattrape les récentes, qui ne se peignent que visibles.
+    onPopoverChange(() => {
+      this.desarmer()
+      this.refreshRecentes()
+    })
+
+    /**
      * Les trois modèles qui ne passent PAS par `refreshControls` (courbe de
      * pression, dynamique, stabilisation) doivent quand même pouvoir démentir
      * l'indicateur : tirer une poignée dans le Studio fait quitter — ou
@@ -2229,6 +2401,10 @@ export class Tools {
     })
 
     this.select('pen', onChange)
+    this.installe = true
+    // La bibliothèque PERSO arrive quand sa base répond (asynchrone, quelques ms) :
+    // la grille d'usine est déjà utilisable.
+    void this.chargerPerso()
   }
 
   /**
@@ -2367,11 +2543,11 @@ export class Tools {
     // palier serait calculé sur la mauvaise course (5 % de la gomme appliqués
     // au pinceau : +3 au lieu de +1,5). Interroger la structure, jamais son
     // reflet partiel (même règle que `setStrokeGeometry` dans main.ts).
-    const d = this.tool === 'eraser' ? ERASER_DEF : BRUSHES[this.tool]
+    const d = this.tool === 'eraser' ? ERASER_DEF : this.defDe(this.tool)
     const min = d.min
     const max = d.max
     const step = d.step
-    const cur = this.tool === 'eraser' ? this.eraserSettings.size : this.settings[this.tool].size
+    const cur = this.tool === 'eraser' ? this.eraserSettings.size : this.reglagesDe(this.tool).size
     const pas = Math.max(step, Math.round(((max - min) * pct) / step) * step)
     const v = surGrille(cur + dir * pas, min, max, step)
     // ⚠️ PAR LA PORTE, comme les cinq curseurs (B3) : les paliers CLAVIER
@@ -2405,9 +2581,9 @@ export class Tools {
     // Bornes lues sur le MODÈLE, comme `sizeStep` : c'est le même piège, à
     // vingt lignes d'écart (la première version lisait `sideOpacity.min/max/step`).
     const { min, max, step } = OPACITE_DEF
-    const kind = this.tool as BrushKind
+    const kind = this.tool as IdBrosse
     const pas = Math.max(step, Math.round(((max - min) * pct) / step) * step)
-    const v = surGrille(this.settings[kind].opacity + dir * pas, min, max, step)
+    const v = surGrille(this.reglagesDe(kind).opacity + dir * pas, min, max, step)
     this.setFacet('opacity', v) // par la porte, cf. `sizeStep`
     this.placeBubble(this.sideOpacity) // cf. `sizeStep`
     // Pas de `this.changed()` : cf. `sizeStep`.
@@ -2511,13 +2687,13 @@ export class Tools {
   facets(): ToolFacets {
     const f = this.facetes
     const kind = this.tool
-    f.nom = NOMS[kind]
+    f.nom = this.nomDe(kind)
     // Bornes lues sur le MODÈLE (`BRUSHES`/`ERASER_DEF`/`OPACITE_DEF`/
     // `LISSAGE_DEF`), jamais sur un curseur : un curseur n'en est qu'un reflet,
     // et l'interroger a réellement produit un palier calculé sur la course d'un
     // AUTRE outil (cf. `sizeStep`).
-    const d = kind === 'eraser' ? ERASER_DEF : estOutilSelection(kind) ? null : BRUSHES[kind]
-    const s = kind === 'eraser' ? this.eraserSettings : estOutilSelection(kind) ? null : this.settings[kind]
+    const d = kind === 'eraser' ? ERASER_DEF : estOutilSelection(kind) ? null : this.defDe(kind)
+    const s = kind === 'eraser' ? this.eraserSettings : estOutilSelection(kind) ? null : this.reglagesDe(kind)
     f.size.actif = d !== null && s !== null
     if (d !== null && s !== null) {
       f.size.min = d.min
@@ -2530,7 +2706,7 @@ export class Tools {
     f.opacity.step = OPACITE_DEF.step
     // opacité de gomme = tranche 4.8 (comme le curseur grisé de la sidebar)
     f.opacity.actif = this.isBrush()
-    f.opacity.value = this.isBrush() ? this.settings[kind as BrushKind].opacity : 1
+    f.opacity.value = this.isBrush() ? this.reglagesDe(kind as IdBrosse).opacity : 1
     f.streamline.min = LISSAGE_DEF.min
     f.streamline.max = LISSAGE_DEF.max
     f.streamline.step = LISSAGE_DEF.step
@@ -2602,9 +2778,9 @@ export class Tools {
   setFacet(k: 'size' | 'opacity' | 'streamline', v: number): void {
     if (k === 'opacity') {
       if (!this.isBrush()) return
-      this.settings[this.tool as BrushKind].opacity = v
+      this.reglagesDe(this.tool as IdBrosse).opacity = v
     } else {
-      const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+      const s = this.reglagesCourants()
       if (s === null) return
       s[k] = v
     }
@@ -2630,7 +2806,7 @@ export class Tools {
    * là, pas même à la recuisson de LOD : c'est mesuré au banc, pas déduit.
    */
   setTaper(k: 'debut' | 'fin' | 'pointe' | 'lie', v: number | boolean): void {
-    const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+    const s = this.reglagesCourants()
     if (s === null) return
     if (k === 'lie') {
       s.taperLie = v === true
@@ -2664,7 +2840,7 @@ export class Tools {
    */
   setGrain(v: number): void {
     if (this.tool === 'eraser' || !this.isBrush()) return
-    const s = this.settings[this.tool as BrushKind]
+    const s = this.reglagesDe(this.tool as IdBrosse)
     s.grain = Math.min(GRAIN_DEF.max, Math.max(GRAIN_DEF.min, Number(v)))
     this.taperSale = true
     this.refreshControls()
@@ -2679,9 +2855,9 @@ export class Tools {
    */
   setDurete(v: number): void {
     if (!this.isBrush()) return
-    const kind = this.tool as BrushKind
-    if (BRUSHES[kind].couverture === undefined) return
-    const s = this.settings[kind]
+    const kind = this.tool as IdBrosse
+    if (this.defDe(kind).couverture === undefined) return
+    const s = this.reglagesDe(kind)
     s.durete = surGrille(Number(v), DURETE_DEF.min, DURETE_DEF.max, DURETE_DEF.step)
     this.taperSale = true
     this.refreshControls()
@@ -2696,11 +2872,11 @@ export class Tools {
    */
   setOpacite(cle: CleOpacite, v: number): void {
     if (!this.isBrush()) return
-    const kind = this.tool as BrushKind
-    if (BRUSHES[kind].couverture === undefined) return
+    const kind = this.tool as IdBrosse
+    if (this.defDe(kind).couverture === undefined) return
     const x = Number(v)
     if (!Number.isFinite(x)) return
-    const s = this.settings[kind]
+    const s = this.reglagesDe(kind)
     if (cle === 'pression') s.opaPression = surGrille(x, OPA_PRESSION_DEF.min, OPA_PRESSION_DEF.max, OPA_PRESSION_DEF.step)
     else if (cle === 'vitesse') s.opaVitesse = surGrille(x, OPA_VITESSE_DEF.min, OPA_VITESSE_DEF.max, OPA_VITESSE_DEF.step)
     else if (cle === 'fonduDebut') s.fonduDebut = surGrille(x, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
@@ -2720,7 +2896,7 @@ export class Tools {
    * et la gomme, qui n'avait qu'un rond en dur, en profite comme les autres.
    */
   setTip(v: 'round' | 'flat'): void {
-    const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+    const s = this.reglagesCourants()
     if (s === null) return
     s.tip = v
     this.taperSale = true
@@ -2736,6 +2912,9 @@ export class Tools {
    * ferait autant d'accès synchrones au stockage pendant le geste.
    */
   flushTaper(): void {
+    // L1 : ce point de repos est aussi celui de la brosse perso courante — elle
+    // part sur le disque si elle a changé (Studio, `pagehide`, onglet masqué).
+    if (estPerso(this.tool)) this.persisterPerso(this.tool)
     if (!this.taperSale) return
     this.taperSale = false
     this.saveReglages()
@@ -2751,6 +2930,12 @@ export class Tools {
    */
   private installerRepos(): void {
     window.addEventListener('pagehide', () => this.flushTaper())
+    // L1 : un onglet MASQUÉ est un repos pour la brosse PERSO courante — elle
+    // s'écrit en asynchrone (IndexedDB), et `pagehide` seul arrive parfois trop
+    // tard. Les réglages d'usine (`localStorage`, synchrone) gardent leur repos.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && estPerso(this.tool)) this.persisterPerso(this.tool)
+    })
   }
 
   /**
@@ -2883,11 +3068,12 @@ export class Tools {
    * que la mémoire la demande six fois. */
   private reglagesCourants(): BrushSettings | null {
     if (this.tool === 'eraser') return this.eraserSettings
-    return this.isBrush() ? this.settings[this.tool as BrushKind] : null
+    return this.isBrush() ? this.reglagesDe(this.tool as IdBrosse) : null
   }
 
-  /** L'outil courant, vu comme une clef de mémoire, ou `null` (lasso). */
-  private clePreset(): ClePreset | null {
+  /** L'outil courant, vu comme une clef de mémoire, ou `null` (lasso). Une brosse
+   * PERSO a sa mémoire (L1), rangée avec sa définition et non dans `localStorage`. */
+  private clePreset(): ClePreset | IdPerso | null {
     return estOutilSelection(this.tool) ? null : this.tool
   }
 
@@ -3070,6 +3256,12 @@ export class Tools {
     const cle = this.clePreset()
     const s = this.reglagesCourants()
     if (cle === null || s === null) return true
+    // Une brosse PERSO n'a pas d'usine : « d'origine » veut dire à son POINT DE
+    // RETOUR, comparé par la même égalité structurelle qu'un emplacement.
+    if (estPerso(cle)) {
+      const retour = this.perso.get(cle)?.retour
+      return retour === undefined || this.memeQue(retour)
+    }
     const vif = s as unknown as Record<string, unknown>
     const usine = USINE[cle] as unknown as Record<string, unknown>
     for (const k in vif) if (vif[k] !== usine[k]) return false
@@ -3100,6 +3292,13 @@ export class Tools {
   reinitialiserBrosse(): void {
     const cle = this.clePreset()
     if (cle === null) return
+    // Une brosse PERSO revient à son POINT DE RETOUR (l'état de sa création), par
+    // le même chemin — jamais à l'usine de son moteur, qui la déferait.
+    if (estPerso(cle)) {
+      const retour = this.perso.get(cle)?.retour
+      if (retour !== undefined) this.appliquer(retour)
+      return
+    }
     this.appliquer({
       base: { ...USINE[cle] },
       courbe: [[0, 0], [1, 1]],
@@ -3123,17 +3322,19 @@ export class Tools {
   private tapPreset(i: number): void {
     const cle = this.clePreset()
     if (cle === null) return
-    const slot = this.presets[cle][i] ?? null
+    const slots = this.presets[cle]
+    if (slots === undefined) return
+    const slot = slots[i] ?? null
     if (slot === null) {
       const p = this.capturer()
       if (p === null) return
-      this.presets[cle][i] = p
+      slots[i] = p
       this.savePresets()
       this.refreshControls()
       return
     }
     if (this.memeQue(slot)) {
-      this.presets[cle][i] = null
+      slots[i] = null
       this.savePresets()
       this.refreshControls()
       return
@@ -3181,7 +3382,7 @@ export class Tools {
     const cle = this.clePreset()
     for (let i = 0; i < this.presetBtns.length; i++) {
       const b = this.presetBtns[i]!
-      const p = cle === null ? null : (this.presets[cle][i] ?? null)
+      const p = cle === null ? null : (this.presets[cle]?.[i] ?? null)
       // 3 = indisponible (lasso), 0 = vide, 1 = plein, 2 = c'est l'état courant.
       const etat = cle === null ? 3 : p === null ? 0 : this.memeQue(p) ? 2 : 1
       if (p === this.presetVu[i] && etat === this.presetEtat[i]) continue
@@ -3224,7 +3425,7 @@ export class Tools {
    * thème clair — la seule tuile qu'on cherche du regard serait devenue la
    * moins lisible.
    */
-  private encreVignette(kind: BrushKind): string {
+  private encreVignette(kind: IdBrosse): string {
     return kind === this.tool ? jeton('sur-accent') : jeton('texte')
   }
 
@@ -3264,7 +3465,7 @@ export class Tools {
    * elle est court-circuitée popover FERMÉ, c'est-à-dire pendant 100 % du temps
    * où l'on dessine. Le chemin pointeur→pixel ne la traverse jamais.
    */
-  private signatureVignette(kind: BrushKind): string {
+  private signatureVignette(kind: IdBrosse): string {
     const p = this.brushParams(kind)
     return this.encreVignette(kind) + '|' + p.alpha + '|' + JSON.stringify(p.geo)
   }
@@ -3276,10 +3477,11 @@ export class Tools {
    */
   private refreshVignettes(): void {
     if (popoverOuvert !== 'brosses') return
-    for (const kind of CLES_BROSSE) {
+    // TOUTES les tuiles, perso comprises (L1) — la table des boutons, pas `BRUSHES`.
+    for (const [kind, b] of this.brushButtons) {
       // Une tuile hors de la grille (brosse expérimentale masquée, D1) ne se
       // peint pas : sa signature reste à refaire, elle le sera à son retour.
-      if (this.brushButtons.get(kind)?.isConnected !== true) continue
+      if (!b.isConnected) continue
       const sig = this.signatureVignette(kind)
       if (this.vignetteSig.get(kind) === sig) continue
       this.vignetteSig.set(kind, sig)
@@ -3300,7 +3502,7 @@ export class Tools {
 
   /** Rend les seize sales — le thème a changé, ou la boîte. */
   private toutesVignettesSales(): void {
-    for (const kind of CLES_BROSSE) if (this.brushButtons.get(kind)?.isConnected === true) this.vignettesSales.add(kind)
+    for (const [kind, b] of this.brushButtons) if (b.isConnected) this.vignettesSales.add(kind)
   }
 
   /**
@@ -3321,27 +3523,113 @@ export class Tools {
    */
   quitterBrosseExperimentale(): string | null {
     if (experimentalActif()) return null
-    const k = this.tool as BrushKind
-    if (!(k in BRUSHES) || BRUSHES[k].couverture === undefined) return null
-    const vers = BRUSHES[this.avantExperimentale].couverture === undefined ? this.avantExperimentale : 'paint'
+    const a = this.avantExperimentale
+    const vers: IdBrosse = this.existe(a) && !this.tuileCachee(a) ? a : 'paint'
+    /**
+     * LA DERNIÈRE BROSSE AUSSI, et pas seulement l'outil courant (garde L1) : sous
+     * la gomme ou la sélection, le drapeau tombait sans que rien ne change, et le
+     * bouton Brosse rendait ensuite l'Aérographe SANS tuile — un outil actif que
+     * la bibliothèque ne montre plus, et que « Dupliquer » recopiait en brosse
+     * invisible. La retenue suit donc la même règle que l'outil : silencieuse, car
+     * rien de ce qu'on voit ne change.
+     */
+    if (this.tuileCachee(this.lastBrush)) this.lastBrush = vers
+    if (this.tuileCachee(this.avantExperimentale)) this.avantExperimentale = 'paint'
+    // Une brosse à couverture d'usine OU perso (une copie de l'Aérographe l'est aussi, L1).
+    if (!this.isBrush() || !this.tuileCachee(this.tool as IdBrosse)) return null
     this.select(vers, this.changed)
-    return BRUSHES[vers].title
+    return this.titreDe(vers)
   }
 
-  private majBrossesExperimentales(): void {
-    const grille = this.grilleBrosses
-    if (grille === null) return
-    const voir = experimentalActif()
-    for (const kind of CLES_BROSSE) {
-      if (BRUSHES[kind].couverture === undefined) continue
-      const b = this.brushButtons.get(kind)
-      if (b === undefined) continue
-      if (voir && !b.isConnected) {
-        grille.appendChild(b)
-        this.vignetteSig.delete(kind)
-      } else if (!voir && b.isConnected) b.remove()
+  /**
+   * (RE)POSE LES TUILES DE CHAQUE FAMILLE (L1) — dans l'ordre (usine dans l'ordre
+   * de `BRUSHES`, puis perso dans l'ordre de création), et seulement celles qui se
+   * montrent : une brosse à COUVERTURE, d'usine ou perso, n'y est que sous le
+   * drapeau Expérimental (D1). Une famille sans tuile cache sa section. Le SEUL
+   * site qui place une tuile : installation, drapeau, création, suppression et
+   * chargement y passent tous — un placement par cas aurait divergé au premier
+   * oubli. Un tap ou le chargement, jamais une frame.
+   */
+  private ranger(): void {
+    for (const f of ORDRE_FAMILLES) {
+      const grille = this.grillesFamille.get(f)
+      const section = this.sectionsFamille.get(f)
+      if (grille === undefined || section === undefined) continue
+      const ids: IdBrosse[] = []
+      for (const k of CLES_BROSSE) if (BRUSHES[k].famille === f) ids.push(k)
+      for (const id of this.perso.keys()) if (this.familleDe(id) === f) ids.push(id)
+      const tuiles: HTMLButtonElement[] = []
+      for (const id of ids) {
+        const b = this.brushButtons.get(id)
+        if (b === undefined) continue
+        if (this.tuileCachee(id)) {
+          b.remove()
+          continue
+        }
+        // Une tuile qui (re)vient dans la grille se repeint : sa signature est oubliée.
+        if (!b.isConnected) this.vignetteSig.delete(id)
+        tuiles.push(b)
+      }
+      grille.append(...tuiles)
+      section.style.display = tuiles.length === 0 ? 'none' : ''
     }
     this.refreshVignettes()
+    // Les récentes suivent la même règle de visibilité (mémoïsées : un appel de trop ne coûte rien).
+    this.refreshRecentes()
+  }
+
+  /**
+   * UNE TUILE DE LA BIBLIOTHÈQUE — d'usine ou perso, par le MÊME constructeur
+   * (leçon n°66 : deux constructeurs divergent au premier champ ajouté). Elle
+   * n'est pas placée ici : c'est `ranger` qui la pose dans sa famille.
+   */
+  private creerTuile(id: IdBrosse): void {
+    const b = document.createElement('button')
+    b.title = this.titreDe(id)
+    /**
+     * Le nom complet DOIT rester lisible sans souris depuis que le texte de
+     * la tuile a disparu : `title` est une infobulle, elle ne se survole pas
+     * au doigt et aucun lecteur d'écran n'en fait un nom fiable. La tuile
+     * porte donc son nom en `aria-label` — c'est ce qui remplace le libellé,
+     * pas le dessin.
+     */
+    b.setAttribute('aria-label', this.titreDe(id))
+    /**
+     * La vignette COUVRE la tuile, plutôt que d'occuper un flux dans son
+     * padding : la surface d'aperçu est alors exactement le bouton, quelle que
+     * soit la feuille de style, et la tranche ne touche pas une ligne
+     * d'`index.html`. Quatre précautions, chacune pour un défaut VU :
+     *
+     * - ⚠️ `width`/`height` à 100 %, ET PAS SEULEMENT `inset: 0`. Un canvas est
+     *   un élément REMPLACÉ : en position absolue avec `left` et `right` posés
+     *   mais `width: auto`, il ne s'étire pas comme une div — il prend sa
+     *   taille INTRINSÈQUE, c'est-à-dire 300 × 150. Mesuré au banc : seize
+     *   toiles de 300 × 150 débordant de tuiles de 60 × 42, chacune par-dessus
+     *   ses voisines. Le trait était pourtant bien dessiné et les seize
+     *   empreintes bien distinctes — un cas qui ne regarde que l'encre serait
+     *   passé au vert sur cette bouillie ;
+     * - `border-radius: inherit` — un rectangle plein sur un bouton arrondi
+     *   déborde de ses coins ;
+     * - `pointer-events: none` — la cible du clic reste le BOUTON, sinon
+     *   l'`event.target` du geste devient la toile ;
+     * - `display: block` — un canvas est `inline` par défaut, il traîne une
+     *   ligne de base sous lui.
+     */
+    const vig = document.createElement('canvas')
+    vig.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit;pointer-events:none'
+    b.style.position = 'relative'
+    b.appendChild(vig)
+    this.vignettes.set(id, vig)
+    // Geste Procreate : la bibliothèque CHOISIT ; un second tap sur la brosse
+    // DÉJÀ active ouvre son éditeur (le Studio). Une entrée par intention.
+    b.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      if (this.tool === id) toggleStudio()
+      else this.select(id, this.changed)
+    })
+    this.brushButtons.set(id, b)
   }
 
   /**
@@ -3394,7 +3682,7 @@ export class Tools {
   }
 
   private peindreVignette(
-    kind: BrushKind,
+    kind: IdBrosse,
     pts: number[][],
     w: number,
     h: number,
@@ -3467,6 +3755,11 @@ export class Tools {
    * donc jamais deux écritures d'affilée à éviter (c'est la seule raison
    * d'exister des marques `sale` des quatre autres modèles). */
   private savePresets(): void {
+    // La mémoire d'une brosse PERSO voyage avec sa définition (L1), pas ici.
+    if (estPerso(this.tool)) {
+      this.persisterPerso(this.tool)
+      return
+    }
     try {
       const o: Record<string, Array<Preset | null>> = {}
       for (const k of CLES_PRESET) {
@@ -3729,7 +4022,7 @@ export class Tools {
     const avant = this.capturer()
     if (avant === null)
       return { outil: this.tool, applicable: false, perdus: [], bouges: [], nonExerces: [], restaure: true }
-    const d = this.tool === 'eraser' ? ERASER_DEF : BRUSHES[this.tool as BrushKind]
+    const d = this.tool === 'eraser' ? ERASER_DEF : this.defDe(this.tool as IdBrosse)
     /**
      * DEUX états d'essai, et il en faut deux. Le premier pousse chaque champ
      * ailleurs, lien DÉFAIT — c'est la seule façon d'exercer deux longueurs de
@@ -3829,7 +4122,7 @@ export class Tools {
 
   /** Pression → épaisseur. Sortie unique du bouton du popover ET du Studio. */
   togglePressure(): void {
-    const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+    const s = this.reglagesCourants()
     if (s === null) return
     s.pressure = !s.pressure
     /**
@@ -4042,6 +4335,449 @@ export class Tools {
     cdOutil(estOutilSelection(kind) ? null : kind) // idem (vague 5, T9)
   }
 
+  // ═══════════ BIBLIOTHÈQUE VIVANTE (moteur de brosses, L1) ═══════════
+
+  /** Le MOTEUR d'une brosse : elle-même si elle est d'usine, celle dont elle
+   * descend si elle est perso (le Stylo pour une perso inconnue — qui n'a pas pu
+   * être choisie, `select` ne voit que des tuiles existantes). */
+  private moteurDe(id: IdBrosse): BrushKind {
+    if (!estPerso(id)) return id
+    return this.perso.get(id)?.moteur ?? 'pen'
+  }
+
+  /** La définition d'usine qui BORNE et DÉCRIT une brosse — celle de son moteur
+   * (course de taille, réponse à la pression, ruban ou couverture). Pour une
+   * brosse d'usine : `BRUSHES[id]`, le chemin d'avant au champ près. */
+  private defDe(id: IdBrosse): BrushDef {
+    return BRUSHES[this.moteurDe(id)]
+  }
+
+  /**
+   * Les réglages COURANTS d'une brosse. Une perso absente de la table (impossible
+   * par construction : `ouvrirPerso` les pose avant qu'elle soit choisissable) est
+   * RECRÉÉE depuis l'usine de son moteur et NOMMÉE — jamais un `undefined` qui
+   * casserait le posé du trait suivant (leçon n°80 : on n'expulse pas le
+   * dessinateur pour la ligne oubliée d'un développeur).
+   */
+  private reglagesDe(id: IdBrosse): BrushSettings {
+    const s = this.settings[id]
+    if (s !== undefined) return s
+    console.warn(`[encre] brosse « ${id} » sans réglages — usine de son moteur appliquée`)
+    const neuf = { ...USINE[this.moteurDe(id)] }
+    this.settings[id] = neuf
+    return neuf
+  }
+
+  /** Le nom COURT d'un outil (pied du popover, Studio, récentes) ; celui qu'on a
+   * donné à une brosse perso. */
+  nomDe(id: ToolKind): string {
+    if (estPerso(id)) return this.perso.get(id)?.nom ?? 'Brosse perso'
+    return NOMS[id]
+  }
+
+  /** Le titre d'une TUILE (infobulle, `aria-label`) : celui de la table pour une
+   * brosse d'usine — raccourci compris, et c'est lui que les bancs visent —, le
+   * nom pour une perso. */
+  private titreDe(id: IdBrosse): string {
+    return estPerso(id) ? this.nomDe(id) : BRUSHES[id].title
+  }
+
+  /** La famille où la grille la range. Une perso relue avec une famille inconnue
+   * (écrite par une version plus récente) va dans celle de son moteur. */
+  private familleDe(id: IdBrosse): FamilleUsine {
+    if (!estPerso(id)) return BRUSHES[id].famille
+    const f = this.perso.get(id)?.famille ?? ''
+    return estFamille(f) ? f : BRUSHES[this.moteurDe(id)].famille
+  }
+
+  /**
+   * SA TUILE EST-ELLE CACHÉE ? — une brosse à COUVERTURE, d'usine ou perso, hors du
+   * drapeau Expérimental (D1). LA règle de visibilité, dite UNE fois (leçon n°105) :
+   * la grille (`ranger`), les récentes, `choisirBrosse`, la duplication et la chute
+   * du drapeau la lisent tous ici — jamais un outil actif sans sa tuile.
+   */
+  private tuileCachee(id: IdBrosse): boolean {
+    return !experimentalActif() && this.defDe(id).couverture !== undefined
+  }
+
+  /** Cette brosse existe-t-elle (encore) ? Une perso supprimée, non. */
+  private existe(id: string): id is IdBrosse {
+    return estPerso(id) ? this.perso.has(id) : estMoteur(id)
+  }
+
+  /**
+   * LA BIBLIOTHÈQUE, en LECTURE (bancs, façade, la refonte P6) — chaque brosse
+   * dans l'ordre d'affichage : par famille, l'usine puis les perso. Alloue : un
+   * appel d'instrument, jamais par frame.
+   */
+  bibliotheque(): Array<{ id: IdBrosse; nom: string; titre: string; famille: string; moteur: BrushKind; usine: boolean }> {
+    const out: Array<{ id: IdBrosse; nom: string; titre: string; famille: string; moteur: BrushKind; usine: boolean }> = []
+    const ligne = (id: IdBrosse): void => {
+      out.push({ id, nom: this.nomDe(id), titre: this.titreDe(id), famille: this.familleDe(id), moteur: this.moteurDe(id), usine: !estPerso(id) })
+    }
+    for (const f of ORDRE_FAMILLES) {
+      for (const k of CLES_BROSSE) if (BRUSHES[k].famille === f) ligne(k)
+      for (const id of this.perso.keys()) if (this.familleDe(id) === f) ligne(id)
+    }
+    return out
+  }
+
+  /** Les brosses récentes, la plus récente d'abord (lecture). */
+  brossesRecentes(): readonly string[] {
+    return this.recentes
+  }
+
+  /** Les écritures de la bibliothèque en vol — un banc les attend avant de
+   * recharger, comme `flushEcritures` pour le document. */
+  brossesEcrites(): Promise<void> {
+    return this.ecrituresPerso
+  }
+
+  /** L'INSTANTANÉ complet de la brosse courante (copie), et son rappel — les deux
+   * portes d'instrument du banc de la bibliothèque (une duplication doit tout
+   * recopier : chaque frère de `base` se vérifie, il ne se suppose pas). */
+  instantane(): unknown {
+    const p = this.capturer()
+    return p === null ? null : structuredClone(p)
+  }
+  poserInstantane(brut: unknown): boolean {
+    const cle = this.clePreset()
+    if (cle === null) return false
+    const p = this.relirePreset(brut, estPerso(cle) ? this.moteurDe(cle) : cle)
+    if (p === null) return false
+    this.appliquer(p)
+    return true
+  }
+
+  /** CHOISIT une brosse par son identifiant (bancs, façade). Faux si elle n'existe
+   * pas, ou si sa tuile est cachée (brosse à couverture hors du drapeau
+   * Expérimental, cf. `ranger`) — jamais un outil sans tuile. */
+  choisirBrosse(id: string): boolean {
+    if (!this.existe(id) || this.tuileCachee(id)) return false
+    if (this.tool !== id) this.select(id, this.changed)
+    return true
+  }
+
+  /**
+   * POSE L'ÉTAT VIVANT d'une brosse perso partout où vit celui des brosses
+   * d'usine — réglages, mémoire, les cinq modules d'entrée (`OUVREURS_PERSO`) — et
+   * crée sa tuile (que `ranger` placera). LE constructeur : la duplication et le
+   * chargement y passent tous les deux.
+   */
+  private ouvrirPerso(def: BrosseDef<Preset>): void {
+    this.perso.set(def.id, def)
+    this.settings[def.id] = { ...def.reglages.base }
+    this.presets[def.id] = Array.from({ length: PRESETS_N }, (_, i) => def.memoires[i] ?? null)
+    for (const k of Object.keys(OUVREURS_PERSO) as Array<keyof typeof OUVREURS_PERSO>) OUVREURS_PERSO[k](def.id, def.reglages)
+    this.creerTuile(def.id)
+    this.versionBiblio++
+  }
+
+  /** Le DÉFAIT exact d'`ouvrirPerso` — l'outil courant n'est déjà plus elle. */
+  private fermerPerso(id: IdPerso): void {
+    for (const k of Object.keys(OUVREURS_PERSO) as Array<keyof typeof OUVREURS_PERSO>) OUVREURS_PERSO[k](id, null)
+    delete this.settings[id]
+    delete this.presets[id]
+    this.brushButtons.get(id)?.remove()
+    this.brushButtons.delete(id)
+    this.vignettes.delete(id)
+    this.vignetteSig.delete(id)
+    this.vignettesSales.delete(id)
+    this.perso.delete(id)
+    this.persoEcrit.delete(id)
+    this.versionBiblio++
+  }
+
+  /** Un nom libre pour une copie : « Stylo 2 », « Stylo 3 »… (Procreate numérote
+   * aussi). La racine est raccourcie pour que le numéro tienne dans la borne. */
+  private nomLibre(base: string): string {
+    const pris = new Set<string>()
+    for (const d of this.perso.values()) pris.add(d.nom)
+    const racine = nomBrosseNormalise(base).slice(0, NOM_RACINE_MAX)
+    for (let n = 2; n < 10000; n++) {
+      const nom = `${racine} ${n}`
+      if (!pris.has(nom)) return nom
+    }
+    return `${racine} ${Date.now().toString(36)}`
+  }
+
+  /**
+   * DUPLIQUER la brosse courante (Procreate : Duplicate) — la façon de créer une
+   * brosse. La copie reçoit l'INTÉGRALITÉ de l'état de la source (`capturer` : la
+   * structure entière, plus la mémoire), naît dans sa famille, en devient le
+   * POINT DE RETOUR, devient la brosse courante et part sur le disque. La source
+   * ne change pas. Rend l'identifiant, ou `null` (gomme, sélection).
+   */
+  dupliquerBrosse(): IdPerso | null {
+    this.desarmer()
+    if (!this.isBrush()) return null
+    const src = this.tool as IdBrosse
+    // DÉFENSE (garde L1) : une source dont la tuile est cachée donnerait une copie
+    // invisible, écrite sur le disque. Inatteignable par l'interface depuis que la
+    // chute du drapeau ramène l'outil ET la dernière brosse — refusée et DITE si
+    // l'invariant venait à céder.
+    if (this.tuileCachee(src)) {
+      this.annoncer(`« ${this.nomDe(src)} » ne se duplique pas : c’est une brosse expérimentale, et le réglage Expérimental est décoché`)
+      return null
+    }
+    const cap = this.capturer()
+    if (cap === null) return null
+    const def: BrosseDef<Preset> = {
+      format: 'encre-brosse',
+      version: 1,
+      id: nouvelIdPerso((x) => this.perso.has(x)),
+      nom: this.nomLibre(this.nomDe(src)),
+      famille: this.familleDe(src),
+      moteur: this.moteurDe(src),
+      creee: Date.now(),
+      reglages: cap,
+      retour: structuredClone(cap),
+      memoires: (this.presets[src] ?? []).map((p) => (p === null ? null : structuredClone(p))),
+    }
+    this.ouvrirPerso(def)
+    this.ranger()
+    this.select(def.id, this.changed)
+    this.persisterPerso(def.id)
+    this.annoncer(`Brosse « ${def.nom} » créée — c’est elle que règlent le Studio et les curseurs ; « ${this.nomDe(src)} » ne change pas`)
+    return def.id
+  }
+
+  /** RENOMMER une brosse perso (Procreate : Rename). Rend la raison d'un refus, ou
+   * `null`. Une brosse d'usine ne se renomme pas : on la duplique. */
+  renommerBrosse(id: IdPerso, nom: string): string | null {
+    this.desarmer()
+    const def = this.perso.get(id)
+    if (def === undefined) return 'cette brosse n’existe plus'
+    const n = nomBrosseNormalise(nom)
+    if (n === '') return 'le nom est vide — la brosse garde le sien'
+    def.nom = n
+    const b = this.brushButtons.get(id)
+    b?.setAttribute('title', n)
+    b?.setAttribute('aria-label', n)
+    this.versionBiblio++
+    this.persisterPerso(id)
+    // Le pied du popover et le Studio montrent le nom (`facets().nom`).
+    this.refreshControls()
+    this.refreshRecentes()
+    return null
+  }
+
+  /**
+   * SUPPRIMER une brosse perso (Procreate : Delete) — définitive, et sans effet
+   * sur aucun trait : chacun porte l'instantané de sa brosse. Si elle est l'outil
+   * courant, on revient à son MOTEUR (règle UX de Reda : jamais un outil actif
+   * sans sa tuile), et c'est dit. Rend le message à annoncer, ou `null`.
+   */
+  supprimerBrosse(id: IdPerso): string | null {
+    this.desarmer()
+    const def = this.perso.get(id)
+    if (def === undefined) return null
+    let msg = `Brosse « ${def.nom} » supprimée — les traits déjà posés avec elle ne changent pas`
+    if (this.tool === id) {
+      // `select` écrit la brosse qu'il quitte si elle avait changé : l'effacement,
+      // LANCÉ après (même base, même magasin — IndexedDB sert les transactions
+      // d'écriture dans l'ordre de leur création), passe en dernier et gagne.
+      this.select(def.moteur, this.changed)
+      msg += ` ; retour à « ${this.titreDe(def.moteur)} »`
+    }
+    // Les retours mémorisés ne pointent jamais une brosse disparue.
+    if (this.lastBrush === id) this.lastBrush = def.moteur
+    if (this.avantExperimentale === id) this.avantExperimentale = 'paint'
+    this.fermerPerso(id)
+    this.ranger()
+    const n = this.recentes.length
+    this.recentes = this.recentes.filter((x) => x !== id)
+    if (this.recentes.length !== n) ecrireRecentes(this.recentes)
+    this.refreshRecentes()
+    const effacee = effacerBrosse(id).catch((e: unknown) => {
+      this.annoncer(`La brosse « ${def.nom} » n’a pas pu être effacée du disque (${e instanceof Error ? e.message : String(e)}) — elle reviendra au prochain chargement`)
+    })
+    this.ecrituresPerso = this.ecrituresPerso.then(() => effacee)
+    return msg
+  }
+
+  /**
+   * ÉCRIT une brosse perso si elle a CHANGÉ depuis sa dernière écriture. Ses
+   * réglages ne se relisent que si elle est l'outil courant (`capturer` lit les
+   * modules ACTIFS) — une brosse qu'on ne tient pas n'a pas pu changer. Appelée
+   * aux points de repos (Studio, `flushTaper`, `pagehide`, onglet masqué), au
+   * changement d'outil et aux gestes de la bibliothèque ; jamais par frame.
+   * Asynchrone, jamais attendue ici ; un échec est DIT (leçon n°167) et retenté au
+   * repos suivant — la brosse vit en attendant le temps de la session.
+   */
+  private persisterPerso(id: IdPerso): void {
+    const def = this.perso.get(id)
+    if (def === undefined) return
+    if (this.tool === id) {
+      const cap = this.capturer()
+      if (cap !== null) def.reglages = cap
+    }
+    def.memoires = (this.presets[id] ?? []).slice()
+    const json = JSON.stringify(def)
+    if (this.persoEcrit.get(id) === json) return
+    this.persoEcrit.set(id, json)
+    // L'objet ÉCRIT est une copie figée à l'instant du repos : l'écriture attend
+    // l'ouverture de la base, et la brosse vivante peut changer entre-temps.
+    const copie = JSON.parse(json) as BrosseDef
+    /**
+     * LANCÉE TOUT DE SUITE, jamais à la suite de la précédente : au départ de la
+     * page (`visibilitychange`, `pagehide`), une écriture qui attendrait la fin
+     * d'une autre naîtrait dans une tâche que le document n'aura plus — c'est la
+     * moitié du défaut que `commit()` ferme dans `bibliotheque.ts`. L'ordre n'y
+     * perd rien : même base, même magasin, IndexedDB sert les transactions
+     * d'écriture dans l'ordre de leur création. `ecrituresPerso` ne fait plus
+     * qu'ATTENDRE toutes celles qui volent (`brossesEcrites`).
+     */
+    const ecrite = ecrireBrosse(copie).catch((e: unknown) => {
+      if (this.persoEcrit.get(id) === json) this.persoEcrit.delete(id)
+      this.annoncer(`La brosse « ${def.nom} » n’a pas pu être enregistrée (${e instanceof Error ? e.message : String(e)}) — elle vit le temps de la session`)
+    })
+    this.ecrituresPerso = this.ecrituresPerso.then(() => ecrite)
+  }
+
+  /**
+   * CHARGE la bibliothèque perso au démarrage — asynchrone, après l'installation
+   * (la grille d'usine est déjà là ; les tuiles perso arrivent quand la base
+   * répond). Chaque brosse est relue DÉFENSIVEMENT : l'enveloppe par
+   * `bibliotheque.ts`, les réglages par la règle de la mémoire de brosse
+   * (`relirePreset`, aux bornes de son MOTEUR). Une brosse illisible est NOMMÉE et
+   * laissée sur le disque — jamais effacée : une version plus récente saura
+   * peut-être la lire.
+   */
+  private async chargerPerso(): Promise<void> {
+    let brut: unknown[]
+    try {
+      brut = await chargerBrosses()
+    } catch (e) {
+      this.annoncer(`Brosses perso indisponibles (${e instanceof Error ? e.message : String(e)}) — les brosses d’usine restent là`)
+      return
+    }
+    const refus: string[] = []
+    const lues: Array<BrosseDef<Preset>> = []
+    for (const b of brut) {
+      const env = relireEnveloppe(b, estMoteur)
+      if (typeof env === 'string') {
+        refus.push(env)
+        continue
+      }
+      // Déjà là : créée dans cette session pendant que la base répondait.
+      if (this.perso.has(env.id)) continue
+      const reglages = this.relirePreset(env.reglages, env.moteur)
+      if (reglages === null) {
+        refus.push(`« ${env.nom} » : réglages illisibles`)
+        continue
+      }
+      lues.push({
+        ...env,
+        reglages,
+        retour: this.relirePreset(env.retour, env.moteur) ?? structuredClone(reglages),
+        memoires: env.memoires.slice(0, PRESETS_N).map((m) => (m === null ? null : this.relirePreset(m, env.moteur))),
+      })
+    }
+    lues.sort((a, b) => a.creee - b.creee)
+    for (const d of lues) {
+      this.ouvrirPerso(d)
+      // Ce qui est sur le disque, au relu près : un repos sans changement n'écrit rien.
+      this.persoEcrit.set(d.id, JSON.stringify(d))
+    }
+    // Une récente qui n'existe plus (supprimée ailleurs, version future) ne garde
+    // pas sa place.
+    const n = this.recentes.length
+    this.recentes = this.recentes.filter((x) => this.existe(x))
+    if (this.recentes.length !== n) ecrireRecentes(this.recentes)
+    if (lues.length > 0) this.ranger()
+    this.refreshRecentes()
+    if (refus.length > 0) {
+      this.annoncer(`${refus.length} brosse(s) perso illisible(s), laissée(s) sur le disque : ${refus.join(' · ')}`)
+    }
+  }
+
+  /** Une brosse CHOISIE passe en tête des récentes (huit au plus). Un tap. */
+  private noterRecente(id: IdBrosse): void {
+    if (this.recentes[0] === id) return
+    this.recentes = [id, ...this.recentes.filter((x) => x !== id)].slice(0, RECENTES_N)
+    ecrireRecentes(this.recentes)
+  }
+
+  /**
+   * La rangée des RÉCENTES — reconstruite seulement quand ce qu'elle montre
+   * change (liste, noms, brosse active), et seulement popover ouvert (le motif de
+   * `refreshPresets` : l'ouverture rattrape, `onPopoverChange`). Des étiquettes et
+   * non des vignettes : la tuile rendue reste celle de la grille (P6 refera la
+   * présentation).
+   */
+  private refreshRecentes(): void {
+    const hote = this.recentesEl
+    if (hote === null || popoverOuvert !== 'brosses') return
+    const voir = experimentalActif()
+    let cle = `${this.tool}|${this.versionBiblio}|${voir}`
+    for (const x of this.recentes) cle += `|${x}`
+    if (cle === this.recentesVu) return
+    this.recentesVu = cle
+    hote.replaceChildren()
+    const lab = document.createElement('span')
+    lab.className = 'recentes-titre'
+    lab.textContent = 'Récentes'
+    hote.appendChild(lab)
+    let n = 0
+    for (const x of this.recentes) {
+      if (!this.existe(x)) continue
+      const id = x
+      // Même règle que la grille (`ranger`) : une brosse expérimentale n'est
+      // offerte que sous le drapeau — jamais un outil actif sans sa tuile.
+      if (this.tuileCachee(id)) continue
+      const b = document.createElement('button')
+      b.textContent = this.nomDe(id)
+      b.title = `Reprendre « ${this.titreDe(id)} »`
+      b.classList.toggle('actif', id === this.tool)
+      b.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation()
+        ev.preventDefault()
+        if (this.tool !== id && this.existe(id)) this.select(id, this.changed)
+      })
+      hote.appendChild(b)
+      n++
+    }
+    hote.style.display = n === 0 ? 'none' : ''
+  }
+
+  /** Reflet de la rangée « Gérer » — mémoïsé sur (outil, armement). */
+  private refreshGestion(): void {
+    const dup = this.dupliquerBtn
+    const ren = this.renommerBtn
+    const sup = this.supprimerBtn
+    if (dup === null || ren === null || sup === null) return
+    const perso = estPerso(this.tool)
+    const arme = perso && this.supprArmee === this.tool
+    if (this.tool === this.gestionVu && arme === this.gestionArmeVu) return
+    this.gestionVu = this.tool
+    this.gestionArmeVu = arme
+    const brosse = this.isBrush()
+    dup.disabled = !brosse
+    dup.title = brosse
+      ? 'Dupliquer cette brosse : la copie garde tous ses réglages, et c’est elle qu’on règle, renomme ou supprime'
+      : 'La gomme et les outils de sélection ne se dupliquent pas'
+    ren.disabled = !perso
+    ren.title = perso ? 'Renommer cette brosse' : 'Une brosse d’usine ne se renomme pas — duplique-la, puis renomme la copie'
+    sup.disabled = !perso
+    sup.textContent = arme ? 'Confirmer' : 'Supprimer'
+    sup.classList.toggle('arme', arme)
+    sup.title = !perso
+      ? 'Une brosse d’usine ne se supprime pas'
+      : arme
+        ? 'Un second tap supprime cette brosse — les traits déjà posés avec elle ne changent pas'
+        : 'Supprimer cette brosse — un second tap confirmera (les traits déjà posés avec elle ne changent pas)'
+  }
+
+  /** DÉSARME la suppression — la sortie UNIQUE de l'état armé (cf. `supprArmee`). */
+  private desarmer(): void {
+    if (this.supprArmee === null) return
+    this.supprArmee = null
+    if (this.supprTimer !== null) clearTimeout(this.supprTimer)
+    this.supprTimer = null
+    this.refreshGestion()
+  }
+
   /**
    * SEUL ÉCRIVAIN de `selBarre` côté choix (constat n°31) : les deux boutons de
    * la barre haute et les touches `s`/`v` passent tous par ici. Il pose la
@@ -4054,6 +4790,11 @@ export class Tools {
   }
 
   private select(kind: ToolKind, onChange: () => void): void {
+    // L1 : la brosse perso qu'on QUITTE part sur le disque si elle a changé (un
+    // changement d'outil est un point de repos), et une suppression armée meurt
+    // avec l'outil qu'elle visait.
+    if (estPerso(this.tool) && this.tool !== kind) this.persisterPerso(this.tool)
+    this.desarmer()
     this.tool = kind
     /**
      * LE PANNEAU QUI ARME LE CANEVAS MEURT AVEC LE CHANGEMENT D'OUTIL (T10).
@@ -4098,10 +4839,12 @@ export class Tools {
     // qu'à l'édition de la courbe. La liste vit dans `repointerTables`.
     this.repointerTables(kind)
     // Une brosse EXPÉRIMENTALE (D1) retient celle qu'elle remplace.
-    if (this.isBrush() && BRUSHES[kind as BrushKind].couverture !== undefined && BRUSHES[this.lastBrush].couverture === undefined) {
+    if (this.isBrush() && this.defDe(kind as IdBrosse).couverture !== undefined && this.defDe(this.lastBrush).couverture === undefined) {
       this.avantExperimentale = this.lastBrush
     }
-    if (this.isBrush()) this.lastBrush = kind as BrushKind
+    if (this.isBrush()) this.lastBrush = kind as IdBrosse
+    // L1 : une brosse CHOISIE entre dans les récentes (pas la sélection d'ouverture).
+    if (this.isBrush() && this.installe) this.noterRecente(kind as IdBrosse)
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     // T9 — LES DEUX SIGNES. Un OUTIL qui pose de l'encre teinte son glyphe
     // (`.actif`) ; la Sélection et la Transformation sont des MODES — ils
@@ -4132,12 +4875,13 @@ export class Tools {
     this.topScissors.classList.toggle('actif', kind === 'scissors')
     this.topCutter.classList.toggle('actif', kind === 'cut')
     this.refreshControls()
+    this.refreshRecentes()
     onChange()
   }
 
   private refreshControls(): void {
     const kind = this.tool
-    this.nameEl.textContent = NOMS[kind]
+    this.nameEl.textContent = this.nomDe(kind)
     // Le mode de sélection SE VOIT (règle UX de Reda) — et il se voit AU RENDU,
     // par la classe et la feuille de style, jamais par un style en ligne.
     for (const [id, b] of this.selModeButtons) b.classList.toggle('actif', id === this.selMode)
@@ -4151,8 +4895,8 @@ export class Tools {
       this.sideOpacity.disabled = true
       this.hideBubble(this.sideOpacity)
     } else if (!estOutilSelection(kind)) {
-      const d = BRUSHES[kind]
-      const s = this.settings[kind]
+      const d = this.defDe(kind)
+      const s = this.reglagesDe(kind)
       this.sideSize.min = String(d.min)
       this.sideSize.max = String(d.max)
       this.sideSize.step = String(d.step)
@@ -4236,8 +4980,8 @@ export class Tools {
       this.pressureBtn.style.visibility = ''
       this.pressureBtn.classList.toggle('actif', this.eraserSettings.pressure)
     } else if (!estOutilSelection(kind)) {
-      const d = BRUSHES[kind]
-      const s = this.settings[kind]
+      const d = this.defDe(kind)
+      const s = this.reglagesDe(kind)
       this.sizeSlider.min = String(d.min)
       this.sizeSlider.max = String(d.max)
       this.sizeSlider.step = String(d.step)
@@ -4256,6 +5000,8 @@ export class Tools {
     // mémoïsé, court-circuité fermé. Il vient APRÈS la mémoire de brosse parce
     // que celle-ci ne peint rien, alors que celui-là peut armer un rAF.
     this.refreshVignettes()
+    // La rangée « Gérer » (L1) : mémoïsée sur l'outil et l'armement.
+    this.refreshGestion()
     // Reflets externes EN DERNIER : ils lisent `facets()`, donc le modèle, mais
     // l'ordre garde la règle « le DOM local d'abord » et rend le coût du Studio
     // strictement additif (il s'auto-court-circuite quand il est fermé).
