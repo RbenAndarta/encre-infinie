@@ -9,6 +9,7 @@ import {
   MeshSimple,
   Rectangle,
   Texture,
+  TexturePool,
   UPDATE_PRIORITY,
   type Shader,
 } from 'pixi.js'
@@ -605,11 +606,249 @@ document.getElementById('app')!.appendChild(app.canvas)
     uniformGroup: { _uniformGroupSyncHash: Record<string, Record<string, unknown>> }
     runners: { contextChange: { add(o: { contextChange(): void }): void } }
   }
-  r.runners.contextChange.add({
-    contextChange: () => {
-      r.uniformGroup._uniformGroupSyncHash = {}
-    },
-  })
+  // Un champ PRIVÉ de Pixi (lu en 8.19) : une montée de version qui le renomme
+  // rendrait la purge muette. On le DIT au démarrage plutôt que d'écrire à côté.
+  if ('_uniformGroupSyncHash' in r.uniformGroup) {
+    r.runners.contextChange.add({
+      contextChange: () => {
+        r.uniformGroup._uniformGroupSyncHash = {}
+      },
+    })
+  } else {
+    console.warn(
+      "[encre] Pixi n'expose plus `renderer.uniformGroup._uniformGroupSyncHash` (champ privé, lu en 8.19) : " +
+        'la purge des synchros d’uniformes à la restauration du contexte est INOPÉRANTE — rejouer `banc:contexte` § 7',
+    )
+  }
+}
+
+/**
+ * LE FILET DU TICKER (A57) — une exception dans une frame ne fige plus l'écran.
+ *
+ * `Ticker._tick` de Pixi ne redemande l'image suivante qu'APRÈS un `update`
+ * abouti (lu au source, 8.19, sans `finally`) : la moindre exception levée par
+ * un écouteur — le nôtre, la passe de rendu, un utilitaire — arrêtait la boucle
+ * POUR TOUJOURS, sans un mot (c'est ce qui rendait l'erreur de restauration du
+ * contexte fatale). Le filet est posé sur `update` lui-même, au niveau de la
+ * FRAME : il couvre tous les écouteurs, présents et à venir, pour un `try` par
+ * frame — rien par trait ni par événement de pointeur.
+ *
+ * Une exception attrapée :
+ *  - reste une exception pour tout le monde : `reportError` la publie comme
+ *    une erreur non rattrapée (pile en console, `pageerror` des bancs) — à la
+ *    PREMIÈRE de chaque signature (message + site), jamais à chaque frame ;
+ *  - remet à plat les caches d'état GL de Pixi (`resetState`) : levée en plein
+ *    rendu, elle a pu laisser un programme, une géométrie ou un stencil liés
+ *    que Pixi croit autres ;
+ *  - REFERME la pile de filtres (`refermerFiltres`) : `resetState` ne la touche
+ *    pas, et une exception entre `push` et `pop` d'un filtre laissait un élément
+ *    périmé que CHAQUE filtre suivant prenait pour parent — décalé de ses bornes
+ *    (mesuré par la garde : le ruban vif translucide du geste suivant, 0 px sous
+ *    la pointe au lieu de 11 872, pendant que le bandeau disait « le dessin
+ *    continue ») ;
+ *  - se dit à l'utilisateur (`#filet`) une fois, puis par un compteur.
+ *
+ * LIMITE CONNUE, non couverte : `RenderGroupSystem.render` détache le conteneur
+ * rendu (`parent` et `renderGroupParent` à `null`) et ne le rattache qu'en fin
+ * de rendu, sans `finally`. Une exception pendant un rendu IMBRIQUÉ de l'app —
+ * `renderer.render({ container })` d'un sous-arbre encore accroché à la scène
+ * (la référence de `stack.referenceSous`, la capture de vignette en mode
+ * direct) — le laisse DÉCROCHÉ : il ne s'affiche plus jusqu'au rechargement.
+ * Le filet garde la boucle en vie ; il ne répare pas l'état de l'app.
+ *
+ * LA BOUCLE CHAUDE À VIDE. Une exception qui revient à chaque frame AVANT
+ * l'image (écouteur de l'app ou passe de rendu) ferait tourner la machine à
+ * 60-120 Hz pour ne rien montrer. Au-delà de `FILET_SERIE_MAX` frames d'affilée
+ * sans image, le ticker s'ARRÊTE et une frame est retentée par seconde ; la
+ * première qui produit une image rend la cadence de l'écran. Une exception levée
+ * APRÈS l'image (utilitaires) ne ralentit rien : l'écran vit, le ralentir le
+ * dégraderait. « Image produite » = le témoin posé juste après la passe de rendu
+ * (`LOW - 1`) a tourné.
+ */
+/** Frames d'affilée en exception SANS image avant de ralentir (≈ 0,5 s à 60 Hz). */
+const FILET_SERIE_MAX = 30
+/** Au ralenti, une frame retentée toutes les… (ms). */
+const FILET_ESSAI_MS = 1000
+/** Signatures distinctes publiées au plus ; au-delà, comptées sans être redites. */
+const FILET_SIGNATURES_MAX = 20
+const filet = {
+  /** Exceptions attrapées depuis le démarrage. */
+  n: 0,
+  /** Frames d'affilée en exception sans image. */
+  serie: 0,
+  ralenti: false,
+  /** Le message de la dernière exception attrapée (sonde de banc). */
+  dernier: '',
+  signatures: new Set<string>(),
+  /** Le témoin d'image de la frame en cours. */
+  image: false,
+  /** Masqué par l'utilisateur : ne revient qu'au passage au ralenti. */
+  ferme: false,
+  /** Un rafraîchissement du compteur est déjà planifié. */
+  comptePlanifie: false,
+}
+const filetEl = document.getElementById('filet')
+const filetTexte = document.getElementById('filet-texte')
+const filetCompte = document.getElementById('filet-compte')
+document.getElementById('filet-recharger')?.addEventListener('click', () => location.reload())
+document.getElementById('filet-fermer')?.addEventListener('click', () => {
+  filet.ferme = true
+  if (filetEl !== null) filetEl.hidden = true
+})
+
+/** Le compteur, écrit au plus une fois par seconde (leçon n°183). */
+function ecrireCompteFilet(): void {
+  filet.comptePlanifie = false
+  if (filetCompte !== null) filetCompte.textContent = filet.n > 1 ? `×${filet.n}` : ''
+}
+
+/** Le bandeau : montré à la première exception, texte changé aux seules
+ * transitions (ralenti ↔ normal), compteur planifié — aucune écriture DOM par
+ * frame, même quand l'exception revient à chaque frame. */
+function signalerFilet(): void {
+  if (filetEl === null || filetTexte === null || filet.ferme) return
+  const texte = filet.ralenti
+    ? "Une erreur interne bloque l'affichage — nouvel essai chaque seconde."
+    : 'Une erreur interne est survenue — le dessin continue.'
+  if (filetTexte.textContent !== texte) filetTexte.textContent = texte
+  if (filetEl.hidden) {
+    filetEl.hidden = false
+    ecrireCompteFilet()
+  } else if (!filet.comptePlanifie) {
+    filet.comptePlanifie = true
+    setTimeout(ecrireCompteFilet, 1000)
+  }
+}
+
+/**
+ * LA PILE DE FILTRES DE PIXI, champs PRIVÉS (lus en 8.19, `FilterSystem.mjs`) :
+ * `_filterStackIndex` n'est remis à 0 qu'à la construction, seuls `push`/`pop`
+ * le bougent. Et la piscine de textures (`TexturePool`, champs privés aussi),
+ * pour rendre ce que la pile abandonnée tenait. Absents après une montée de
+ * version : on le DIT au démarrage (même règle que la purge des synchros).
+ */
+type FiltreEnPile = { skip: boolean; blendRequired: boolean; inputTexture: Texture | null; backTexture: Texture | null }
+const pileFiltres = app.renderer.filter as unknown as { _filterStackIndex: number; _filterStack: FiltreEnPile[] }
+const piscine = TexturePool as unknown as { _texturePool: Record<number, Texture[] | undefined>; _poolKeyHash: Record<number, number | undefined> }
+const pileFiltresLisible = '_filterStackIndex' in pileFiltres && '_filterStack' in pileFiltres
+const piscineLisible = '_texturePool' in piscine && '_poolKeyHash' in piscine
+if (!pileFiltresLisible) {
+  console.warn(
+    "[encre] Pixi n'expose plus `renderer.filter._filterStackIndex` (champ privé, lu en 8.19) : une exception " +
+      'levée dans un filtre laissera la pile de filtres ouverte — rejouer `banc:filet-ticker`',
+  )
+}
+if (!piscineLisible) {
+  console.warn(
+    "[encre] Pixi n'expose plus `TexturePool._texturePool` (champ privé, lu en 8.19) : les textures d'une pile " +
+      'de filtres abandonnée ne seront pas rendues à la piscine — rejouer `banc:filet-ticker`',
+  )
+}
+
+/**
+ * Referme la pile de filtres qu'une exception a laissée ouverte (des `push`
+ * sans leur `pop`) et rend à la piscine les textures que ses éléments tenaient.
+ *
+ * Rendre sans doublon est la seule difficulté. L'élément du SOMMET peut avoir
+ * levé dans son propre `push`, avant d'avoir pris sa texture : il porte alors
+ * celle de son usage PRÉCÉDENT, déjà rendue. D'où deux gardes : une texture
+ * n'est rendue qu'une fois (`Set`), et jamais si elle est déjà dans la piscine
+ * (une texture présente deux fois y serait servie à deux filtres à la fois).
+ * Ce qui reste hors d'atteinte : une texture périmée que la piscine aurait
+ * resservie à un détenteur DURABLE hors de la pile — dans l'app il n'y en a pas
+ * (ni texte Pixi, ni `cacheAsTexture`, ni masque : seuls les filtres puisent).
+ * Coût : rien hors exception ; une pile de quelques éléments sinon.
+ */
+function refermerFiltres(): void {
+  if (!pileFiltresLisible) return
+  const n = pileFiltres._filterStackIndex
+  if (n <= 0) return
+  pileFiltres._filterStackIndex = 0
+  if (!piscineLisible) return
+  const rendues = new Set<Texture>()
+  const rendre = (t: Texture | null): void => {
+    if (t === null || t === Texture.EMPTY || rendues.has(t)) return
+    const cle = piscine._poolKeyHash[t.uid]
+    if (cle === undefined) return // pas une texture de la piscine
+    if (piscine._texturePool[cle]?.includes(t) === true) return // déjà rendue
+    rendues.add(t)
+    TexturePool.returnTexture(t)
+  }
+  for (let i = 0; i < n; i++) {
+    const d = pileFiltres._filterStack[i]
+    if (d === undefined || d.skip) continue
+    rendre(d.inputTexture)
+    if (d.blendRequired) rendre(d.backTexture)
+  }
+}
+
+/** Une frame retentée au ralenti ; la première qui produit une image rend la
+ * cadence de l'écran. */
+function essayerFrame(): void {
+  app.ticker.update(performance.now())
+  if (filet.serie > 0) {
+    setTimeout(essayerFrame, FILET_ESSAI_MS)
+    return
+  }
+  filet.ralenti = false
+  console.warn("[encre] filet du ticker : une frame a produit son image — retour à la cadence de l'écran")
+  app.ticker.start()
+  signalerFilet()
+}
+
+function attraperFrame(e: unknown): void {
+  filet.n++
+  filet.serie = filet.image ? 0 : filet.serie + 1
+  try {
+    app.renderer.resetState()
+  } catch {
+    // Renderer détruit : il n'y a plus d'état à resynchroniser.
+  }
+  try {
+    refermerFiltres()
+  } catch {
+    // Le filet ne doit JAMAIS lever lui-même (garde A57 v2, R1) : une piscine
+    // vidée par `TexturePool.clear()` dont `_poolKeyHash` survit ferait lever
+    // `returnTexture` ici, et le ticker mourrait. L'indice de pile est remis
+    // à 0 AVANT tout retour : au pire, des textures restent hors piscine.
+  }
+  const err = e instanceof Error ? e : new Error(String(e))
+  filet.dernier = err.message
+  const signature = `${err.message}|${(err.stack ?? '').split('\n')[1] ?? ''}`
+  if (!filet.signatures.has(signature) && filet.signatures.size < FILET_SIGNATURES_MAX) {
+    filet.signatures.add(signature)
+    console.error(`[encre] exception dans une frame, attrapée par le filet du ticker — la boucle continue (n° ${filet.n})`)
+    reportError(e)
+  }
+  if (filet.serie >= FILET_SERIE_MAX && !filet.ralenti) {
+    filet.ralenti = true
+    filet.ferme = false // un affichage bloqué se redit, même masqué
+    app.ticker.stop()
+    console.warn(`[encre] filet du ticker : ${filet.serie} frames d'affilée sans image — une frame retentée par seconde`)
+    setTimeout(essayerFrame, FILET_ESSAI_MS)
+  }
+  signalerFilet()
+}
+
+{
+  const ticker = app.ticker
+  const majPixi = ticker.update.bind(ticker)
+  // Le témoin d'image : juste après la passe de rendu de Pixi (LOW), avant les
+  // utilitaires (UTILITY) — il ne tourne que si rien n'a levé avant lui.
+  ticker.add(() => {
+    filet.image = true
+  }, undefined, UPDATE_PRIORITY.LOW - 1)
+  ticker.update = (t: number = performance.now()): void => {
+    filet.image = false
+    try {
+      majPixi(t)
+      filet.serie = 0
+    } catch (e) {
+      // `update` n'a pas atteint sa dernière ligne : l'horloge avance quand même.
+      ticker.lastTime = t
+      attraperFrame(e)
+    }
+  }
 }
 
 /**
@@ -30399,6 +30638,16 @@ app.ticker.add(
     couvertureVol: tiles.couvertureVol,
   }),
   strokes,
+  /** LE FILET DU TICKER (A57), lu par les bancs : exceptions attrapées, série
+   * sans image, ralenti, bandeau tel qu'on le VOIT (attribut `hidden`). */
+  filet: () => ({
+    n: filet.n,
+    serie: filet.serie,
+    ralenti: filet.ralenti,
+    dernier: filet.dernier,
+    signatures: filet.signatures.size,
+    bandeau: filetEl !== null && !filetEl.hidden,
+  }),
   mounted: () => mounted.length,
   /**
    * LA SÉLECTION MULTIPLE DE CALQUES (le ⌘clic du panneau) — lecture, et

@@ -330,13 +330,47 @@ async function tickerVivant(page) {
   return t1 > t0
 }
 
-/** Relève les messages console GRAVES par phase (perte / après restauration). */
-function suivreConsole(page) {
-  const s = { phase: 'avant', vus: { avant: [], perte: [], entre: [], apres: [] } }
+/** Les marqueurs que la page écrit en console à l'instant de la perte et de la restauration. */
+const MARQUE_PERDU = '§banc : webglcontextlost'
+const MARQUE_RESTAURE = '§banc : webglcontextrestored'
+
+/**
+ * Relève les messages console GRAVES par phase (perte / après restauration).
+ *
+ * ⚠️ LA BASCULE VERS LA PHASE D'APRÈS SE FAIT SUR UN MARQUEUR, pas après
+ * `restaurer()` (réserve R1 de la garde, tranche « restauration ») : basculée
+ * au retour de `restaurer`, la phase « perte » — tolérée — avalait les 10
+ * frames et 400 ms qui SUIVENT la restauration, c'est-à-dire exactement les
+ * erreurs qu'on cherche. Le marqueur est écrit par un écouteur
+ * `webglcontextrestored` posé EN CAPTURE sur le canvas : il passe avant celui
+ * de Pixi (non-capture), donc avant la moindre recompilation, et la console
+ * livre les messages dans l'ordre. Poser `s.suite` AVANT `restaurer()` ; une
+ * restauration dont le marqueur n'est pas arrivé laisse `s.phase` inchangée,
+ * et le relevé `pertes` le voit (cf. `restaurerNote`).
+ *
+ * L'entrée en « perte » suit la même règle (le trou symétrique, garde A57) :
+ * basculée AVANT `perdre()`, elle tolérait ce qui précède la perte — en mode
+ * seconde perte, la fin de la phase « entre », jugée.
+ */
+async function suivreConsole(page) {
+  const s = { phase: 'avant', suite: 'apres', vus: { avant: [], perte: [], entre: [], apres: [] } }
   page.on('console', (m) => {
     const t = m.text()
+    if (t === MARQUE_PERDU) {
+      s.phase = 'perte'
+      return
+    }
+    if (t === MARQUE_RESTAURE) {
+      s.phase = s.suite
+      return
+    }
     if (m.type() === 'error' || /^WebGL: |PixiJS (Error|Warning)/.test(t)) s.vus[s.phase].push(t.slice(0, 120))
   })
+  await page.evaluate(([perdu, restaure]) => {
+    const c = window.__encre.app.canvas
+    c.addEventListener('webglcontextlost', () => console.log(perdu), { capture: true })
+    c.addEventListener('webglcontextrestored', () => console.log(restaure), { capture: true })
+  }, [MARQUE_PERDU, MARQUE_RESTAURE])
   return s
 }
 
@@ -462,19 +496,21 @@ async function finir(page, cdp, sc) {
 async function passage(sc, mode, { sabotage = false } = {}) {
   const h = await ouvrir({ query: sc.query, base: BASE, w: W, h: H })
   const { page, cdp, erreurs } = h
-  const suivi = suivreConsole(page)
+  let suivi = { vus: { avant: [], perte: [], entre: [], apres: [] } }
   const pertes = []
-  const perdreNote = async (phase) => {
-    suivi.phase = phase
+  // Effective = contexte perdu ET marqueur de perte reçu (la phase a basculé).
+  const perdreNote = async () => {
     await perdre(page)
-    pertes.push((await etat(page)).perdu)
+    pertes.push((await etat(page)).perdu && suivi.phase === 'perte')
   }
+  // Effective = contexte rendu ET marqueur de restauration reçu (la phase a basculé).
   const restaurerNote = async (phase) => {
+    suivi.suite = phase
     await restaurer(page)
-    suivi.phase = phase
-    pertes.push(!(await etat(page)).perdu)
+    pertes.push(!(await etat(page)).perdu && suivi.phase === phase)
   }
   try {
+    suivi = await suivreConsole(page)
     await poser7(page, POSE7)
     await frame(page, 3)
     if (mode === 'oracle') {
@@ -484,7 +520,7 @@ async function passage(sc, mode, { sabotage = false } = {}) {
       await stable(page)
       suivi.phase = 'apres'
     } else if (mode === 'premier') {
-      await perdreNote('perte')
+      await perdreNote()
       await sc.poser(page, cdp)
       await sc.tracer(page, cdp)
       await frame(page, 6)
@@ -495,9 +531,9 @@ async function passage(sc, mode, { sabotage = false } = {}) {
       await poser7(page, GARAGE)
       await frame(page, 4)
       if (sabotage) await saboterPurge(page)
-      await perdreNote('perte')
+      await perdreNote()
       await restaurerNote('entre')
-      await perdreNote('perte')
+      await perdreNote()
       await poser7(page, POSE7)
       await frame(page, 4)
       await sc.tracer(page, cdp)
@@ -554,7 +590,7 @@ function juger(j, sc, oracle, p, libelle, o = {}) {
 async function passageLointain(mode, oracle) {
   const h = await ouvrir({ query: '?seed=8000', base: BASE, w: W, h: H })
   const { page, erreurs } = h
-  const suivi = suivreConsole(page)
+  let suivi = { vus: { avant: [], perte: [], entre: [], apres: [] } }
   const pertes = []
   const loin = async () => {
     await poser7(page, oracle.pose)
@@ -573,6 +609,7 @@ async function passageLointain(mode, oracle) {
     return n
   }
   try {
+    suivi = await suivreConsole(page)
     await dodo(page, 1200)
     if (mode === 'oracle') {
       await page.evaluate(() => {
@@ -587,29 +624,27 @@ async function passageLointain(mode, oracle) {
       const c = await page.evaluate(() => ({ x: window.__encre.camera.x, y: window.__encre.camera.y, z: window.__encre.camera.zoom }))
       return { pose: [c.x, c.y, c.z], far: (await etat(page)).far, n: await encre(page, Z_FAR), erreurs: [...erreurs], console: suivi.vus, echec: null }
     }
+    // Perte effective = contexte perdu ET marqueur de perte reçu (cf. `suivreConsole`).
     if (mode === 'premier') {
-      suivi.phase = 'perte'
       await perdre(page)
-      pertes.push((await etat(page)).perdu)
+      pertes.push((await etat(page)).perdu && suivi.phase === 'perte')
       await loin()
     } else {
       await loin()
       await poser7(page, GARAGE)
       await frame(page, 6)
-      suivi.phase = 'perte'
       await perdre(page)
-      pertes.push((await etat(page)).perdu)
+      pertes.push((await etat(page)).perdu && suivi.phase === 'perte')
+      suivi.suite = 'entre'
       await restaurer(page)
-      suivi.phase = 'entre'
-      pertes.push(!(await etat(page)).perdu)
-      suivi.phase = 'perte'
+      pertes.push(!(await etat(page)).perdu && suivi.phase === 'entre')
       await perdre(page)
-      pertes.push((await etat(page)).perdu)
+      pertes.push((await etat(page)).perdu && suivi.phase === 'perte')
       await loin()
     }
+    suivi.suite = 'apres'
     await restaurer(page)
-    suivi.phase = 'apres'
-    pertes.push(!(await etat(page)).perdu)
+    pertes.push(!(await etat(page)).perdu && suivi.phase === 'apres')
     const vivant = await tickerVivant(page)
     const n = await recuite()
     // Puis zoomer, et revenir au loin.
@@ -666,9 +701,12 @@ async function blocRestauration(j) {
     juger(j, sc, oracle, await passage(sc, 'seconde'), 'SECONDE PERTE (programmes non reliés depuis la restauration) : tout est re-rendu')
     if (sc.nom === 'direct') {
       // CONTRE-PREUVE : la purge défaite à la PREMIÈRE restauration — la seconde
-      // perte doit retrouver le défaut (TypeError, ticker mort, écran figé).
+      // perte doit retrouver le défaut. Avant le filet du ticker (A57) : TypeError,
+      // ticker mort, écran figé. Depuis : le TypeError est attrapé pendant la perte
+      // et PUBLIÉ (`reportError` → `pageerror`), la purge de la 2e restauration
+      // répare l'écran — c'est l'exception publiée qui fait tomber le cas.
       juger(j, sc, oracle, await passage(sc, 'seconde', { sabotage: true }),
-        'sans la purge des synchros à la restauration, la seconde perte casse le rendu', { contrePreuve: true })
+        'sans la purge des synchros à la restauration, la seconde perte lève (TypeError dans une frame)', { contrePreuve: true })
     }
   }
 }

@@ -35,6 +35,7 @@
     "banc:filet-toast": "node bancs/banc-filet-toast.mjs",
     "banc:harmonie": "node bancs/banc-harmonie.mjs",
     "banc:contexte": "node bancs/banc-contexte-perdu.mjs",
+    "banc:filet-ticker": "node bancs/banc-filet-ticker.mjs",
     "banc:peinture-dense": "node bancs/banc-peinture-dense.mjs",
     "banc:tuiles-calques": "node bancs/banc-tuiles-calques.mjs",
     "banc:gestes": "node bancs/banc-gestes-interrompus.mjs",

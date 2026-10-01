@@ -2104,6 +2104,54 @@
       #pilotage button:hover {
         background: var(--surface-survol);
       }
+      /* LE FILET DU TICKER (A57) — une exception attrapée dans une frame. Même
+         matériau que `#pilotage`, filet `--alerte` comme `#sans-sauvegarde` :
+         quelque chose a raté, rien n'est perdu. En bas à GAUCHE, le coin libre
+         (bas-centre : barre de sélection ; bas-droite : pilotage et pastille de
+         rotation) ; en mode gaucher la pastille de rotation y passe, le filet
+         monte d'un cran au-dessus d'elle. */
+      #filet {
+        position: fixed;
+        bottom: 16px;
+        left: 16px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        max-width: min(92vw, 520px);
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--alerte-bord);
+        border-left: 3px solid var(--alerte);
+        border-radius: var(--rayon-petit);
+        padding: 7px 12px;
+        font: 0.75rem -apple-system, sans-serif;
+        backdrop-filter: var(--flou);
+        z-index: 71;
+      }
+      #filet[hidden] {
+        display: none;
+      }
+      html[data-main='gauche'] #filet {
+        bottom: 52px;
+      }
+      #filet-compte {
+        font-variant-numeric: tabular-nums;
+        opacity: 0.7;
+      }
+      #filet button {
+        flex: none;
+        padding: 4px 9px;
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-petit);
+        font: inherit;
+        font-size: 0.6875rem;
+        cursor: pointer;
+      }
+      #filet button:hover {
+        background: var(--surface-survol);
+      }
       /* Loupe de pipette (vague 5, T10) — cercle scindé : moitié HAUTE = la
          couleur visée, moitié BASSE = la couleur courante. Le scindé est ce qui
          rend la pipette lisible : sans lui, on ne saurait pas si la couleur
@@ -4377,7 +4425,7 @@
        * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
        * doublement : il doit battre les `display` des panneaux ouverts.
        */
-      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #sel-pastille, #pastille-rot, #xform-angle, #qs-indic, #vue-hud, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #sel-pastille, #pastille-rot, #xform-angle, #qs-indic, #vue-hud, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage, #filet) {
         display: none !important;
       }
       /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
@@ -5582,6 +5630,17 @@
     <div id="pilotage" role="status" aria-live="polite" hidden>
       <span id="pilotage-texte"></span>
       <button id="pilotage-couper" type="button">Couper</button>
+    </div>
+    <!-- LE FILET DU TICKER (A57) : l'indicateur ET les sorties d'une exception
+         attrapée dans une frame. Montré à la PREMIÈRE, puis un compteur (écrit au
+         plus une fois par seconde) — jamais un message par frame. `polite`, et le
+         compteur `aria-hidden` : un lecteur d'écran l'annonce une fois, pas à
+         chaque seconde. -->
+    <div id="filet" role="status" aria-live="polite" hidden>
+      <span id="filet-texte"></span>
+      <span id="filet-compte" aria-hidden="true"></span>
+      <button id="filet-recharger" type="button">Recharger</button>
+      <button id="filet-fermer" type="button" title="Masquer ce message" aria-label="Masquer ce message">×</button>
     </div>
     <!-- REJEU VIDÉO (vague 10, T8) : le mode MODAL. Le voile GÈLE l'entrée (il
          intercepte les gestes sans rien cacher) et le bandeau porte les deux
