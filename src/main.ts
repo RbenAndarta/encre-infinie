@@ -1894,6 +1894,8 @@ function meshFromGeo(
  *    le geste. En direct, il est conservé, au prix d'un léger
  *    auto-assombrissement aux auto-croisements du trait (leçon n°60) PENDANT
  *    le geste seulement : au lâcher, le champ reprend et déduplique.
+ *    Un mesh de LOUPE porte lui aussi son opacité en direct, mais il ÉCRIT sa
+ *    profondeur pour se dédupliquer comme au champ (cf. `dedoublonne`).
  *    ⚠️ ASYMÉTRIE VOULUE avec l'APERÇU DE DÉCOUPE (`buildPreviewHost`), qui
  *    GARDE son filtre : ses tronçons se chevauchent généreusement aux coupes,
  *    donc un alpha par tronçon y raviverait la n°60 en PERMANENCE, tout le
@@ -2000,6 +2002,35 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
    * chemin du trait verrouillé ; son rang dans le flux est une dette nommée).
    */
   const aplatAuChamp = s.forme !== undefined && s.loupe && !s.dragging && useChunks && !verrouille
+  /**
+   * ═══ UN TRAIT TRANSLUCIDE SOUS LOUPE ÉCRIT SA PROFONDEUR (opacité au zoom) ═══
+   *
+   * Sous loupe, l'opacité est portée en DIRECT (`mesh.alpha`, plus bas), et un
+   * ruban tessellé en quads + un disque à CHAQUE point empile une dizaine de
+   * primitives par pixel : sans dédoublonnage, `1 − (1 − α)ⁿ` RE-SATURE l'encre
+   * (déjà mesuré pour la teinte de sélection, cf. `SEL_TINT_MIX`). Mesuré depuis
+   * la loupe (0fa5d4e) : un surligneur à 45 % rend 0,447 au champ, et sous loupe
+   * 0,83 à 0,91 au corps du trait, 0,995 à ses croisements — le marqueur gris de
+   * Reda vire au NOIR plein d'un cran de molette à l'autre, et le reste à tous
+   * les zooms plus profonds (`banc:opacite-zoom`). Le champ ne le montre jamais
+   * parce que son flux translucide ÉCRIT la profondeur de l'`order` (test
+   * `LESS`, la fonction par défaut que Pixi ne change pas) : le second fragment
+   * d'un même trait, à profondeur ÉGALE, est rejeté. La loupe reprend ce
+   * contrat, et lui seul : le test, déjà posé, garde les trous de gomme.
+   *
+   * Écrire ne cache rien d'autre : dans le tampon d'un calque, rien de plus
+   * ANCIEN que ce trait ne se dessine après lui — les champs de tous les nœuds
+   * passent avant le conteneur des meshes, les ères suivantes ne portent que de
+   * l'encre plus récente, les meshes sont triés par `zIndex = order`, le ruban
+   * vif ne teste pas. Deux morceaux d'une découpe (même `order`) se
+   * dédupliquent entre eux, comme au champ.
+   *
+   * Pas en GLISSEMENT (l'arbitrage du 2026-08-02 ci-dessus, inchangé), pas sous
+   * ALPHA LOCK (le chunk verrouillé n'écrit pas non plus, `applyLockedState`),
+   * pas pour une bande (le masque écrit déjà), pas pour l'opaque (rien à
+   * dédupliquer : son rendu reste celui d'avant, au bit).
+   */
+  const dedoublonne = s.loupe && !s.dragging && !masque && !verrouille && s.alpha < 1
   s.mesh = meshFromGeo(
     geo,
     s.selTint ?? s.color,
@@ -2008,7 +2039,7 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
     horsChamp ? Chunk.depthFor(s.order) : null,
     masque,
   )
-  if (aplatAuChamp) s.mesh.state.depthMask = true
+  if (aplatAuChamp || dedoublonne) s.mesh.state.depthMask = true
   // `blendMode` n'est pas dans le type de `Mesh` (nom custom) : même cast
   // explicite qu'aux deux autres sites, `chunkfield.ts` et le ruban vif.
   // ⚠️ ARBITRAGE NOMMÉ (garde du 2026-09-02, point 4) : sans partage de

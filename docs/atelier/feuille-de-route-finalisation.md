@@ -88,6 +88,8 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
       page — A54 —, cadre, texte) ; texte dans les unités du nœud (3d3fd37) ; guides et masque encore en unités de racine
       (bornés, mais placés à la racine en profondeur : dette)
 - [x] A42 (dans A52) ; A43 — saut de zoom direct hors bande (avec A36) reste ouvert
+- [x] A68 — un translucide ne noircit plus au zoom (signalé par Reda, régression du 19/08 ; commit « A68 ») ; reste A69
+      (trait ancien sous loupe caché par un translucide récent ; translucide glissé qui fonce)
 - [x] A40 — la gomme ne migre plus à la fusion (commit « A40 » : planchers et ères, Arranger qui recale ou refuse) ;
       restent A62 (Alpha Lock qui migre), A63 (frange), le filet d'ère bavard à deux planchers
 - [ ] A35 — export `.encre` d'un gros document rejoué hors pilotage
