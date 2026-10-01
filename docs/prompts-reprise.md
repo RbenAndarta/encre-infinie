@@ -4,7 +4,7 @@
 >
 > **Prompt de reprise** : « Reprends le mandat autonome V1 (`docs/atelier/mandat-autonome.md`, goal « V1 TERMINÉE »).
 > Lis d'abord le bandeau ci-dessous, `docs/atelier/journal-seance-2.md` point 5, `docs/atelier/feuille-de-route-
-> finalisation.md`, `docs/atelier/constats.md` (A55 → A72), `docs/atelier/en-attente/` et `docs/atelier/dossier-reda.md`.
+> finalisation.md`, `docs/atelier/constats.md` (A55 → A73), `docs/atelier/en-attente/` et `docs/atelier/dossier-reda.md`.
 > Puis : (1) A72 — demande à Reda le bug au zoom qu'il a vu sur l'aperçu (geste, zoom, outil, capture) et traite-le en
 > priorité ; (2) intègre ce qui est en attente (voir ci-dessous) ; (3) reprends la feuille de route avec 3-4 agents. »
 >
@@ -12,14 +12,25 @@
 > intact ; rien de mis en ligne. ~45 tranches livrées depuis le 30/09 (journal points 1-5), chacune garde RAS + banc
 > rouge → vert + poussée.
 >
-> **En attente (patchs NON committés, dans `docs/atelier/en-attente/` ou le scratchpad de la session)** :
-> - D3′a tuiles de calque — garde BLOQUANTE (boucle de cuisson au repos, plafond) : `en-attente/d3a-tuiles-calque.md` ;
->   doit passer APRÈS le correctif « depthMask » de D1 (en chemin direct, un trait doux fait disparaître l'encre opaque
->   plus ancienne — bug CONFIRMÉ, préexistant) ;
-> - (état final des trois agents de la fin de session consigné juste en dessous au moment de la pause).
+> **En attente — quatre patchs NON committés, NON intégrés, tous dans `docs/atelier/en-attente/`** (chacun a son `.md` :
+> ce qu'il fait, mesures, points à faire juger). Aucun agent ne tourne ; leurs worktrees restent sous `.claude/worktrees/`.
+> 1. **depthMask D1** (`depthmask-d1.md`) — correctif d'un bug CONFIRMÉ et préexistant : en chemin direct, un trait
+>    d'Aérographe fait disparaître l'encre opaque plus ancienne ; `banc:masque-profondeur` base 4 KO → 13/0. **Garde
+>    bloquante à lancer**, puis commit. S'applique seul sur HEAD.
+> 2. **A69** (`a69-flux-ordonne.md`, version `-sur-0d27d43.patch`) — un trait sous loupe ou glissé reprend sa place
+>    dans le flux ordonné ; banc R/C/G 36 OK, non-régressions vertes. **Garde bloquante à lancer.** Point de couplage
+>    avec ColorDrop T4 à vérifier (`decalerOrdres` décale des `order` que les coupures d'A69 indexent).
+> 3. **ColorDrop T4** (`colordrop-t4-geste.md`) — le geste du pot de peinture ; 1re garde BLOQUANTE corrigée (remplissages
+>    imbriqués), banc 47/0. **Contre-vérification de la garde à lancer.**
+> 4. **D3′a** (`d3a-tuiles-calque.md`) — garde BLOQUANTE (boucle de cuisson au repos, plafond) ; à reprendre APRÈS
+>    depthMask ; ne s'applique plus sur HEAD (conflit main.ts), à rebaser.
 >
-> **Prochains chantiers** (feuille de route) : A72 ; depthMask D1 ; D3′a puis D3′b-d ; ColorDrop T4 (geste, en cours)
-> puis T5-T9 ; calque-image T3 (le rendu) + A70 ; outil Dégradé G0-G9 ; A67 (importeur .encre hostile) ; A69 ;
+> Empilement vérifié (fusion à trois voies, copie jetable, 01/10 16:45) : depthMask → A69 → ColorDrop T4 passent sans
+> conflit, dans les deux ordres pour les deux derniers. Ordre conseillé : depthMask, A69, ColorDrop T4, puis D3′a.
+> Constat neuf A73 : `banc:harmonie` cassé côté banc (cherche `Record<CleDyn`, la table s'écrit `Record<CleUsine`).
+>
+> **Prochains chantiers** (feuille de route) : A72 ; les quatre patchs en attente (ci-dessus) ; D3′b-d ; ColorDrop
+> T5-T9 ; calque-image T3 (le rendu) + A70 ; outil Dégradé G0-G9 ; A67 (importeur .encre hostile) ; A73 (banc) ;
 > P5 (masque de calque, presse-papiers, texte plein…) ; P6 UI page par page ; peintures de l'atelier (critère 6).
 >
 > **Règles (inchangées)** : garde bloquante + banc rouge → vert + un commit par tranche + push ; 3-4 agents au plus
