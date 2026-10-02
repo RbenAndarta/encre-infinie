@@ -1,5 +1,43 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⏸️ 2026-10-02 (~08:00) — PAUSE DEMANDÉE PAR REDA (tokens de la semaine) ; REPRISE LA SEMAINE PROCHAINE = BLOCS 1 + 7 PUIS LE MANDAT AUTONOME
+>
+> **Prompt de reprise** : « Reprends le mandat autonome V1 depuis le bandeau ⏸️ du 02/10 en tête de
+> `docs/prompts-reprise.md`. » Lis d'abord ce bandeau, la section ⚑ en tête de `docs/atelier/feuille-de-route-finalisation.md`
+> (décision V1 puis V1.1, périmètre), `docs/atelier/constats.md` (A74 → A81), `docs/atelier/en-attente/`,
+> `docs/atelier/dossier-reda.md`.
+>
+> **Décision de Reda (02/10)** : V1 (testeurs) puis V1.1. Périmètre de la reprise : **bloc 1 = bugs ressentis (P0)**
+> puis **bloc 7 = UI page par page comme Procreate (P6)** ; ensuite le mandat autonome sur le reste de la V1 (trait P1,
+> pot de peinture/dégradé P3, calque-image P4…), puis la V1.1. Estimation donnée à Reda : bloc 1 ≈ 1 jour de travail
+> continu, bloc 7 (P0+P1) ≈ 2-3 jours.
+>
+> **Committé et poussé pendant la session du 01-02/10** (chaque tranche : garde bloquante RAS + banc rouge → vert) :
+> depthMask D1 c717d75 · A75 avertissements Pixi aUV 67c8fb9 · A76 1re frame blanche a2620b4 · A69 place des traits sous
+> loupe/glissés de436de · A79 lasso vidé à chaque frame 5f4fdfd · **A74 symétrie en zoom profond db1a129** (constat de
+> Reda) · A81 surcouches dans un groupe de rendu 7a5c7d2 · A74c finitions de la symétrie b12bc02 · docs (A72 fermé —
+> Reda : « réglé » ; vol entre repères validé — « parfait » ; décision V1/V1.1). Leçons 196 → 203.
+>
+> **Au moment de la pause** : trois agents terminaient — ColorDrop T4 (corrections de la contre-garde : réécriture disque
+> O(document) d'un remplissage imbriqué, goutte bloquée, pioche par la pose, rejeu, `compresserOrdres`), D3′a (tuiles des
+> traits doux : rebase + boucle de cuisson au repos), UI-1 (Brush Studio sans prose). Consigne de Reda : les laisser
+> finir ; UNE garde chacun ; RAS → commit, sinon patch + verdict rangés dans `docs/atelier/en-attente/` (voir l'état
+> final ajouté ci-dessous à la fin de la session). Rien d'autre n'a été lancé.
+>
+> **Prochains pas (bloc 1)** : A39/A46 (lame et lasso qui tranchent le bulbe de départ), le grain qui montre le papier
+> (attention : touche l'aspect des documents → dossier de Reda), A74b (perspective en zoom profond), A77 (inventaire
+> « outil qui raisonne en racine » : proposer la règle qui ferme la classe), A35 (export `.encre` d'un gros document),
+> lot UX séance 1 (A21, A23-A25, A29, A33, U10-U14), A47-A50, A58, A62-A67, A70, A71, A73, A78. **Bloc 7** : ordre des
+> études `docs/ui-procreate/1…4` (Studio → bibliothèque → Calques → Couleurs/pipette → Gomme → Actions → Galerie →
+> Ajustements → barres Sélection/Transformation → Guides → Texte → QuickMenu), défaut = Procreate, écarts au dossier.
+>
+> **Règles (inchangées + nouvelles)** : garde bloquante + banc rouge → vert + un commit par tranche + push (hook) ; 3-4
+> agents au plus (Air 8 Go) ; TOUS les bancs en HEADLESS ; harnais et pilote refusent 5173 et 4180 ; cacheDir Vite PRIVÉ
+> par agent ; **scratchpad PARTAGÉ entre agents : préfixe `scratchpad/<tranche>/` et kill par PID seulement** (incident du
+> 02/10) ; rebaser chaque patch sur HEAD et rejouer son banc avant commit ; jamais de merge sur main ni de mise en ligne
+> sans Reda. Le serveur de dev 5173 est FERMÉ (Reda : « fais ce que tu veux dessus » — le relancer détaché par
+> `nohup npm run dev` quand il faut tester).
+
 > # ⏸️ 2026-10-01 (~15:00) — PAUSE DEMANDÉE PAR REDA, MANDAT AUTONOME EN COURS (V1) ; REPRISE = A72 D'ABORD
 >
 > **Prompt de reprise** : « Reprends le mandat autonome V1 (`docs/atelier/mandat-autonome.md`, goal « V1 TERMINÉE »).
