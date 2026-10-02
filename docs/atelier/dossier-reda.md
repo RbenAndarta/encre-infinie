@@ -220,3 +220,33 @@
   le lèverait, au prix de copies PARTIELLES en quadrant/radial (certaines posées, d'autres non). Préférence ?
 - À jouer par Reda : symétrie V, trait hors axe à ×1 puis sur son repère « bug » ; Pan lent (l'axe suit l'encre) ;
   dézoom ×100 (l'axe reste) ; plonger ailleurs (message « hors de portée »/« trop loin », Réinitialiser recentre).
+
+## UI-1 (Brush Studio sans prose, 02/10) — 6 questions de goût
+Défaut appliqué partout : la présentation de Procreate (libellé + capsule de valeur + piste fine, interrupteurs,
+segmentés, en-têtes en casse normale). Écarts et choix laissés à Reda :
+- Q1 DEUX CURSEURS DANS L'APP : ceux du Studio sont maintenant ceux du Brush Studio de Procreate (piste fine remplie
+  en bleu, bouton rond bleu, remplissage depuis le centre pour la vitesse) ; ceux de la barre latérale gardent la
+  pilule grise sur piste vide (T9). Procreate a aussi les deux. Garder, ou unifier ?
+- Q2 LA BULLE « i » SUR LES EN-TÊTES : Procreate n'a AUCUNE aide dans le Studio. La part utile des 28 paragraphes
+  retirés (≈ 8 200 caractères) vit dans l'infobulle de l'en-tête (survol, signalée par un petit « i »). Garder,
+  ou retirer les « i » et verser ces textes dans un futur manuel ?
+- Q3 CINQ SOUS-LIBELLÉS D'UNE LIGNE gardés (Procreate n'en a aucun) : « Réglage global : vaut pour toutes les brosses »
+  (Prédiction), « Pour tout le document, pas par brosse » (taille du grain), le refus du grain quand il mord, « Trait
+  doux : embout toujours rond… », « Au stylet seulement · figée dans le trait au posé » (pression → opacité). Ce sont
+  des avertissements qui évitent une surprise. Garder ?
+- Q4 VALEURS EN CHIFFRES : les capsules disent « 0 % », « ×0,6 », « éteinte » ; Procreate écrit les extrêmes en mots
+  (« Aucun », « Max »). Non changé dans cette tranche (sans effet sur le réglage). À faire ?
+- Q5 LES REFUS TECHNIQUES QUITTENT L'INTERFACE : « inclinaison → opacité/grain/bavure », « jitter par tampon »,
+  « opacité de gomme », « vitesse → opacité » et « effilage d'opacité » sur un ruban — ils ne sont plus écrits dans le
+  Studio (leur explication est dans `docs/comparatif-procreate-2026-09/2-brosses.md`). Il n'existe pas de manuel
+  utilisateur : faut-il en ouvrir un (Procreate a son Handbook) ?
+- Q6 NOMS DE GROUPES À LA PROCREATE dans la colonne : « Pression » (section Apple Pencil), « Vitesse » (section
+  Dynamique), « Variation par trait » + « Pression → couleur » (Dynamique de couleur), « Effilage » (au lieu de
+  « Effilage (taper) »). Les NOMS DE SECTION de la colonne de gauche (dont « Apple Pencil » → « Stylet ») attendent
+  la tranche 2 (nav à icônes).
+- Non touchés par cette tranche : arbitrages 3 (« Terminé » bleu ou jaune-orangé) et 4 (bloc d'essai sur le papier
+  ou sur fond sombre) de l'étude 1.
+- À verser aux constats (préexistants, HEAD comme patché, NON corrigés ici) : la CAPSULE de « Taille du motif »
+  (Grain) ne suit pas le curseur — `setGrainTaille` part à l'hôte sans repasser par `refresh` (curseur à 436, capsule
+  « 64 px ») ; les cas NEUTRE au hachage de `banc:brosses` et de `banc:vignettes` sont rouges HEAD contre HEAD
+  (empreinte d'un geste horodaté, résidu d'horloge A38) ; `banc:harmonie` toujours planté (A73).

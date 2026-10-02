@@ -3174,62 +3174,217 @@
         font-size: 0.625rem;
         opacity: 0.7;
       }
+      /* ————— UI-1 (02/10) : la colonne des réglages SANS PROSE. L'anatomie
+         d'un réglage Procreate : un libellé, une CAPSULE de valeur, une piste
+         fine — ou un interrupteur, ou un segmenté — sous des EN-TÊTES de
+         groupe. Plus un seul paragraphe : ce qui doit rester dit est une
+         infobulle (`title`) ou un sous-libellé d'une ligne. ————— */
       #studio .studio-reglages {
-        padding: 12px 14px;
+        padding: 14px 18px 18px;
         overflow: auto;
       }
+      /* L'EN-TÊTE DE GROUPE : casse normale, 15 px semi-gras, 20 px d'air
+         au-dessus — il NOMME un groupe, il ne crie plus en capitales. */
       #studio .studio-reglages h3 {
-        margin: 0 0 2px;
-        font-size: 0.6875rem;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 20px 0 4px;
+        font-size: 0.9375rem;
         font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--texte-doux);
+        color: var(--texte);
       }
-      #studio .studio-intro {
-        margin: 0 0 12px;
-        font-size: 0.6875rem;
-        color: var(--texte-doux);
-        line-height: 1.5;
+      #studio .studio-reglages > div > h3:first-child {
+        margin-top: 0;
       }
+      /* Le « i » qui signale la bulle de l'en-tête (son `title`) : dessiné en
+         CSS — aucune icône d'ailleurs, aucun emoji. */
+      #studio .studio-reglages h3 .aide {
+        flex: none;
+        width: 14px;
+        height: 14px;
+        box-sizing: border-box;
+        border: 1px solid var(--texte-doux);
+        border-radius: 50%;
+        color: var(--texte-doux);
+        font: italic 600 0.5625rem/12px Georgia, serif;
+        text-align: center;
+        cursor: help;
+      }
+      /* LA RANGÉE : libellé à gauche, contrôle à droite, 40 px au moins. */
       #studio .reglage {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 8px;
-        margin: 10px 0;
+        min-height: 40px;
       }
       #studio .reglage label {
-        width: 96px;
-        font-size: 0.6875rem;
+        font-size: 0.9375rem;
+        color: var(--texte);
+      }
+      /* La rangée-CURSEUR : libellé et capsule sur la ligne 1, piste pleine
+         largeur sur la ligne 2. */
+      #studio .rangee-curseur {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        row-gap: 6px;
+        padding: 6px 0;
+      }
+      #studio .rangee-curseur input[type='range'] {
+        grid-column: 1 / -1;
+      }
+      /* La CAPSULE de valeur : chiffres tabulaires de la police système — plus
+         de chasse fixe. */
+      #studio .reglage .valeur {
+        min-width: 64px;
+        height: 24px;
+        box-sizing: border-box;
+        padding: 0 10px;
+        border-radius: var(--rayon-pastille);
+        background: var(--surface);
+        color: var(--texte-doux);
+        font-size: 0.8125rem;
+        line-height: 24px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      /* LA PISTE : 4 px, remplie à l'accent jusqu'au bouton (depuis le CENTRE
+         pour un curseur bipolaire : `--a`/`--b`, posés par `remplir`). C'est
+         le curseur du Brush Studio de Procreate, pas celui de la barre
+         latérale (pilule T9 sur piste vide) : deux objets, deux usages. */
+      #studio .reglage input[type='range'] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 16px;
+        margin: 0;
+        background: transparent;
+        accent-color: initial;
+        cursor: pointer;
+      }
+      #studio .reglage input[type='range']::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(to right, var(--piste) var(--a, 0%), var(--accent) var(--a, 0%) var(--b, 0%), var(--piste) var(--b, 0%));
+      }
+      #studio .reglage input[type='range']::-moz-range-track {
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(to right, var(--piste) var(--a, 0%), var(--accent) var(--a, 0%) var(--b, 0%), var(--piste) var(--b, 0%));
+      }
+      #studio .reglage input[type='range']::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 16px;
+        height: 16px;
+        margin-top: -6px;
+        box-sizing: border-box;
+        border: 2px solid var(--charbon-plein);
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      #studio .reglage input[type='range']::-moz-range-thumb {
+        width: 16px;
+        height: 16px;
+        box-sizing: border-box;
+        border: 2px solid var(--charbon-plein);
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      #studio .reglage input[type='range']:disabled {
+        opacity: 0.32;
+        cursor: default;
+      }
+      #studio .reglage input[type='range']:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: var(--rayon-mini);
+      }
+      /* Le bouton d'ACTION d'une rangée (Réinitialiser la courbe). */
+      #studio .reglage > button {
+        height: 28px;
+        padding: 0 12px;
+        border-radius: var(--rayon-pastille);
+        background: var(--surface);
+        font-size: 0.8125rem;
+      }
+      /* L'INTERRUPTEUR : 44 × 26, l'accent quand il est mis. `aria-checked`
+         est son état ET son indicateur (posé par `cocher`). */
+      #studio .reglage .interrupteur {
+        position: relative;
+        flex: none;
+        width: 44px;
+        height: 26px;
+        padding: 0;
+        border-radius: 13px;
+        background: var(--surface-haute);
+        transition: background-color 0.15s;
+      }
+      #studio .reglage .interrupteur::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--curseur);
+        box-shadow: 0 1px 3px var(--ombre-40);
+        transition: transform 0.15s;
+      }
+      #studio .reglage .interrupteur[aria-checked='true'] {
+        background: var(--accent);
+      }
+      #studio .reglage .interrupteur[aria-checked='true']::after {
+        transform: translateX(18px);
+      }
+      /* LE SEGMENTÉ : le socle du T9 (`#actions .hub-onglets`) — creusé, il
+         CONTIENT ses segments ; le choisi est plein (`aria-pressed`). */
+      #studio .segmente {
+        display: flex;
+        padding: 2px;
+        background: var(--voile-08);
+        border-radius: var(--rayon-petit);
+      }
+      #studio .segmente button {
+        height: 28px;
+        padding: 0 12px;
+        border-radius: var(--rayon-petit);
+        color: var(--icone);
+        font-size: 0.8125rem;
+      }
+      #studio .segmente button[aria-pressed='true'] {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+        box-shadow: 0 1px 3px var(--ombre-35);
+      }
+      /* État de la courbe (« neutre — 2/4 poignées »). */
+      #studio .reglage .etat {
+        font-size: 0.75rem;
         color: var(--texte-doux);
       }
-      #studio .reglage input[type='range'] {
-        flex: 1;
-        accent-color: var(--accent);
-        margin: 0;
-      }
-      #studio .reglage .valeur {
-        width: 56px;
-        text-align: right;
-        font: 0.6875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-      }
-      #studio .reglage button {
-        padding: 4px 10px;
-        background: var(--surface);
-        border: 1px solid var(--bord);
-        font-size: 0.75rem;
-      }
-      #studio .reglage button.actif {
-        background: var(--accent-appui);
-        border-color: transparent;
-        color: var(--sur-accent);
-      }
+      /* LECTURE et SOUS-LIBELLÉ : une ligne grise de 12 px sous le réglage
+         qu'ils concernent. */
       #studio .lecture {
         display: flex;
         justify-content: space-between;
-        font-size: 0.6875rem;
+        gap: 10px;
+        margin: 0 0 6px;
+        font-size: 0.75rem;
         color: var(--texte-doux);
-        margin: 7px 0;
+      }
+      #studio .lecture b {
+        font-weight: 400;
+        color: var(--texte);
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      #studio .sous-libelle {
+        margin: 0 0 6px;
+        font-size: 0.75rem;
+        color: var(--texte-doux);
       }
       /* Bande d'aperçu de la dynamique de couleur (vague 5, T9) : dix pastilles,
          la primaire et la secondaire en bouts. Une classe À ELLE, et non le
@@ -3247,11 +3402,6 @@
         flex: none;
         width: 26px;
         border-color: var(--texte-doux);
-      }
-      #studio .lecture b {
-        color: var(--texte);
-        font: 0.6875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-weight: 400;
       }
       /* Pressure Graph (tranche 4.4) : carré entrée→sortie. Sa HAUTEUR est
          écrite par le script (le côté mesuré), pas ici — le carré doit rester

@@ -11,6 +11,13 @@
  * Headless suffit (des panneaux DOM, pas de rendu lourd) ; `?seed=300` = un document de 300 traits, sans
  * persistance. Chaque page : ouvrir par son bouton, capturer, puis chaque onglet visible (`[role="tab"]`), puis
  * refermer (Échap, puis le bouton si le panneau reste ouvert). Une page qui échoue est notée, jamais bloquante.
+ *
+ *   ENCRE_URL=… node bancs/atelier/visite-ui.mjs [dossier-de-sortie] --studio
+ *
+ * `--studio` (tranche UI-1, 02/10) : la visite du BRUSH STUDIO seul, SECTION PAR SECTION, sur quatre outils —
+ * une brosse lisse (Stylo), une grainée (Fusain), la Gomme (sa section à elle) et l'Aérographe (`?labo=1`, trait
+ * doux : ses curseurs d'opacité n'existent que pour lui). Une section plus haute que sa colonne est capturée en
+ * plusieurs vues (`-2`, `-3`…) : chaque réglage doit apparaître au moins une fois.
  */
 import { chromium } from 'playwright-core'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -18,8 +25,75 @@ import { join } from 'node:path'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const URL = process.env.ENCRE_URL ?? 'http://localhost:4181'
-const SORTIE = process.argv[2] ?? '.atelier/ui-encre'
+const ARGS = process.argv.slice(2).filter((a) => !a.startsWith('--'))
+const STUDIO = process.argv.includes('--studio')
+const SORTIE = ARGS[0] ?? '.atelier/ui-encre'
 mkdirSync(SORTIE, { recursive: true })
+
+/** Nom de fichier sans accents ni espaces. */
+const slug = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase()
+
+if (STUDIO) {
+  const OUTILS = [
+    { nom: 'stylo', query: '?seed=300', brosse: 'pen' },
+    { nom: 'fusain', query: '?seed=300', brosse: 'fusain' },
+    { nom: 'gomme', query: '?seed=300', gomme: true },
+    { nom: 'aerographe', query: '?seed=300&labo=1', brosse: 'aerographe' },
+  ]
+  const nav = await chromium.launch({ executablePath: CHROME, headless: true })
+  const rapport = []
+  try {
+    const page = await (await nav.newContext({ viewport: { width: 1320, height: 840 }, deviceScaleFactor: 2 })).newPage()
+    for (const O of OUTILS) {
+      const ligne = { outil: O.nom, captures: [], erreur: null }
+      try {
+        await page.goto(URL + '/' + O.query, { waitUntil: 'load' })
+        await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 30000 })
+        await page.waitForTimeout(1200)
+        if (O.gomme) await page.click('#btn-gomme', { timeout: 3000 })
+        else {
+          const ok = await page.evaluate((b) => window.__encre.tools.choisirBrosse(b), O.brosse)
+          if (!ok) throw new Error(`brosse ${O.brosse} introuvable`)
+        }
+        await page.waitForTimeout(300)
+        await page.click('#btn-modify', { timeout: 3000 })
+        await page.waitForTimeout(400)
+        const sections = await page.$$eval('#studio-sections button', (bs) =>
+          bs.map((b, i) => ({ i, nom: b.textContent.trim(), vu: b.getBoundingClientRect().width > 0 })).filter((s) => s.vu))
+        for (const s of sections) {
+          await page.evaluate((i) => {
+            const b = document.querySelectorAll('#studio-sections button')[i]
+            const r = b.getBoundingClientRect()
+            b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.x + 4, clientY: r.y + 4 }))
+          }, s.i)
+          await page.waitForTimeout(250)
+          // Vue par vue : la colonne défile, la capture suit.
+          const { haut, vue } = await page.evaluate(() => {
+            const c = document.getElementById('studio-reglages')
+            c.scrollTop = 0
+            return { haut: c.scrollHeight, vue: c.clientHeight }
+          })
+          const n = haut <= vue ? 1 : 1 + Math.ceil((haut - vue) / Math.max(1, vue - 24))
+          for (let k = 0; k < n; k++) {
+            await page.evaluate((y) => { document.getElementById('studio-reglages').scrollTop = y }, k * (vue - 24))
+            await page.waitForTimeout(120)
+            const f = join(SORTIE, `studio-${O.nom}-${slug(s.nom)}${k > 0 ? `-${k + 1}` : ''}.png`)
+            await page.locator('#studio').screenshot({ path: f })
+            ligne.captures.push(f)
+          }
+        }
+      } catch (e) {
+        ligne.erreur = String(e).split('\n')[0].slice(0, 200)
+      }
+      rapport.push(ligne)
+      console.log('studio', O.nom, ligne.captures.length, 'capture(s)', ligne.erreur ?? '')
+    }
+  } finally {
+    writeFileSync(join(SORTIE, 'visite-studio.json'), JSON.stringify(rapport, null, 1))
+    await nav.close()
+  }
+  process.exit(0)
+}
 
 const PAGES = [
   { nom: '00-ecran-principal' },

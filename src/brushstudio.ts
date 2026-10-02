@@ -190,6 +190,9 @@ interface Section {
   bouton: HTMLButtonElement
   /** Recopie le MODÈLE dans les contrôles de cette section. Jamais l'inverse. */
   refresh: () => void
+  /** Ses curseurs, relevés UNE fois à la construction : leur remplissage suit
+   * chaque recopie (`rafraichirSection`) sans relire le DOM. */
+  pistes: HTMLInputElement[]
 }
 
 /** Traits d'essai retenus. Le bloc se redessine ENTIÈREMENT à chaque changement
@@ -380,7 +383,7 @@ function refresh(): void {
     if (vu && s.id === sectionActive) actifVisible = true
   }
   if (!actifVisible) selectSection(sections[0]!.id)
-  for (const s of sections) if (s.id === sectionActive) s.refresh()
+  for (const s of sections) if (s.id === sectionActive) rafraichirSection(s)
   if (padBarre !== null) {
     padBarre.textContent = f.eraserMode !== null ? 'Forme de la gomme — trace ici' : "Bloc d'essai — trace ici"
   }
@@ -394,14 +397,28 @@ function selectSection(id: string): void {
     s.el.style.display = s.id === id ? '' : 'none'
   }
   const s = sections.find((x) => x.id === id)
-  if (s !== undefined) s.refresh()
+  if (s !== undefined) rafraichirSection(s)
+}
+
+/** Recopie le modèle dans une section, PUIS repeint le remplissage de ses
+ * pistes : la recopie écrit `input.value` sans émettre d'`input`, et la piste ne
+ * suivrait pas. */
+function rafraichirSection(s: Section): void {
+  s.refresh()
+  for (const i of s.pistes) remplir(i)
 }
 
 // ═══════════════ fabriques de contrôles ═══════════════
 
-/** Un curseur + son cartouche de valeur, à l'identique du popover de réglages
- * (mêmes classes, même densité) — mais qui écrit dans le MODÈLE, jamais dans
- * un état à lui. */
+/**
+ * Un curseur à la Procreate (UI-1) : libellé à gauche et CAPSULE de valeur à
+ * droite sur une ligne, piste fine pleine largeur dessous. Il écrit dans le
+ * MODÈLE, jamais dans un état à lui.
+ *
+ * `label`, `.valeur` et l'`input` restent ENFANTS DIRECTS de la rangée : les
+ * reflets masquent une rangée par `input.parentElement`, et les bancs la
+ * trouvent par le texte EXACT de son `label` (`banc:bibliotheque`).
+ */
 function curseur(
   host: HTMLElement,
   libelle: string,
@@ -409,23 +426,45 @@ function curseur(
   ecrire: (v: number) => void,
 ): { input: HTMLInputElement; valeur: HTMLSpanElement } {
   const row = document.createElement('div')
-  row.className = 'reglage'
+  row.className = 'reglage rangee-curseur'
   const lab = document.createElement('label')
   lab.textContent = libelle
   lab.title = astuce
   const input = document.createElement('input')
   input.type = 'range'
   input.title = astuce
+  input.setAttribute('aria-label', libelle)
   const valeur = document.createElement('span')
   valeur.className = 'valeur'
   // Le posé ne doit jamais traverser jusqu'au canvas (même garde que le popover).
   input.addEventListener('pointerdown', (ev) => ev.stopPropagation())
-  input.addEventListener('input', () => ecrire(Number(input.value)))
+  input.addEventListener('input', () => {
+    ecrire(Number(input.value))
+    // La piste suit la main même quand l'écriture ne repasse pas par
+    // `refresh` (la taille du grain va à l'hôte, pas au modèle de `Tools`).
+    remplir(input)
+  })
   // Fin de glissement : c'est ici que les réglages partent sur le disque.
   input.addEventListener('change', reposReglages)
-  row.append(lab, input, valeur)
+  row.append(lab, valeur, input)
   host.appendChild(row)
   return { input, valeur }
+}
+
+/**
+ * Remplissage de la piste : la part `--a` → `--b` se peint à l'accent (feuille
+ * de `#studio`). Un curseur BIPOLAIRE (min < 0 < max : la vitesse) se remplit
+ * depuis son CENTRE, comme chez Procreate ; les autres depuis la gauche.
+ * `accent-color` ne sait remplir que depuis le bord — d'où ces deux variables.
+ */
+function remplir(i: HTMLInputElement): void {
+  const min = i.min === '' ? 0 : Number(i.min)
+  const max = i.max === '' ? 100 : Number(i.max)
+  const v = Number(i.value)
+  const t = max > min ? ((v - min) / (max - min)) * 100 : 0
+  const zero = min < 0 && max > 0 ? (-min / (max - min)) * 100 : 0
+  i.style.setProperty('--a', `${Math.min(t, zero)}%`)
+  i.style.setProperty('--b', `${Math.max(t, zero)}%`)
 }
 
 function bouton(host: HTMLElement, libelle: string, astuce: string, fn: () => void): HTMLButtonElement {
@@ -442,8 +481,56 @@ function bouton(host: HTMLElement, libelle: string, astuce: string, fn: () => vo
   return b
 }
 
-/** Ligne de LECTURE : une valeur que la coquille montre sans encore la régler
- * (fuseaux, embout). Elle dit la vérité du modèle — pas un espoir. */
+/** Un INTERRUPTEUR (UI-1) — l'on/off de Procreate, à droite de son libellé.
+ * Même sortie qu'un bouton (`bouton` : posé = action + repos). Son état se pose
+ * par `cocher` et se peint par `aria-checked` : l'attribut EST l'indicateur. */
+function interrupteur(host: HTMLElement, libelle: string, astuce: string, fn: () => void): HTMLButtonElement {
+  const row = document.createElement('div')
+  row.className = 'reglage'
+  const lab = document.createElement('label')
+  lab.textContent = libelle
+  lab.title = astuce
+  row.appendChild(lab)
+  const b = bouton(row, '', astuce, fn)
+  b.className = 'interrupteur'
+  b.setAttribute('role', 'switch')
+  b.setAttribute('aria-label', libelle)
+  b.setAttribute('aria-checked', 'false')
+  host.appendChild(row)
+  return b
+}
+
+/** Un CONTRÔLE SEGMENTÉ (UI-1) — deux options exclusives dans un socle creusé,
+ * le même objet que le segmenté du T9 (`#actions .hub-onglets`). Chaque segment
+ * est un `bouton` (même sortie) ; le choisi se pose par `cocher` et se peint par
+ * `aria-pressed`. */
+function segmente(host: HTMLElement, libelle: string, options: Array<[string, string, () => void]>): HTMLButtonElement[] {
+  const row = document.createElement('div')
+  row.className = 'reglage'
+  const lab = document.createElement('label')
+  lab.textContent = libelle
+  row.appendChild(lab)
+  const socle = document.createElement('div')
+  socle.className = 'segmente'
+  socle.setAttribute('role', 'group')
+  socle.setAttribute('aria-label', libelle)
+  row.appendChild(socle)
+  const bs = options.map(([texte, astuce, fn]) => {
+    const b = bouton(socle, texte, astuce, fn)
+    b.setAttribute('aria-pressed', 'false')
+    return b
+  })
+  host.appendChild(row)
+  return bs
+}
+
+/** Pose l'état d'un interrupteur ou d'un segment. */
+function cocher(b: HTMLButtonElement, on: boolean): void {
+  b.setAttribute(b.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed', on ? 'true' : 'false')
+}
+
+/** Ligne de LECTURE : une valeur que la coquille montre sans la régler
+ * (fuseaux, retard, matériel). Elle dit la vérité du modèle — pas un espoir. */
 function lecture(host: HTMLElement, libelle: string): HTMLElement {
   const row = document.createElement('div')
   row.className = 'lecture'
@@ -455,14 +542,19 @@ function lecture(host: HTMLElement, libelle: string): HTMLElement {
   return val
 }
 
-/** Rend le paragraphe : une note qui ne vaut que pour une famille de brosses (D2)
- * se montre ou se cache au refresh de sa section. */
-function intro(host: HTMLElement, texte: string): HTMLParagraphElement {
-  const p = document.createElement('p')
-  p.className = 'studio-intro'
-  p.textContent = texte
-  host.appendChild(p)
-  return p
+/**
+ * SOUS-LIBELLÉ d'une ligne (UI-1) : ce qui doit rester DIT sous un réglage —
+ * une portée, un avertissement, un refus qui mord. Jamais un paragraphe : le
+ * Studio n'en porte plus aucun (`banc:ui-studio` borne chaque texte affiché).
+ * `astuce` : le détail, en infobulle.
+ */
+function sousLibelle(host: HTMLElement, texte: string, astuce = ''): HTMLDivElement {
+  const d = document.createElement('div')
+  d.className = 'sous-libelle'
+  d.textContent = texte
+  if (astuce !== '') d.title = astuce
+  host.appendChild(d)
+  return d
 }
 
 /**
@@ -480,9 +572,22 @@ function refleterOpacite(c: { input: HTMLInputElement; valeur: HTMLSpanElement }
   c.valeur.textContent = lib
 }
 
-function titre(host: HTMLElement, texte: string): HTMLHeadingElement {
+/**
+ * En-tête de GROUPE (UI-1 : casse normale, comme Procreate). `aide` : la bulle
+ * de l'en-tête (`title`), ce que l'ancienne prose disait et qui sert encore, en
+ * deux lignes au plus ; un « i » dessiné en CSS la signale.
+ */
+function titre(host: HTMLElement, texte: string, aide = ''): HTMLHeadingElement {
   const h = document.createElement('h3')
   h.textContent = texte
+  if (aide !== '') {
+    h.title = aide
+    const i = document.createElement('span')
+    i.className = 'aide'
+    i.textContent = 'i'
+    i.setAttribute('aria-hidden', 'true')
+    h.appendChild(i)
+  }
   host.appendChild(h)
   return h
 }
@@ -1047,7 +1152,7 @@ function finCourbe(ev?: PointerEvent): void {
 function installCourbe(host: HTMLDivElement): void {
   const cnv = document.createElement('canvas')
   cnv.className = 'courbe-pression'
-  cnv.title = 'Courbe de pression — glisser une poignée ; cliquer ailleurs en ajoute une'
+  cnv.title = 'Courbe de pression — glisser une poignée ; cliquer ailleurs en ajoute une ; la lâcher hors du carré la supprime'
   host.appendChild(cnv)
   edit = { cnv, ctx: null, cote: 0, pointer: -1, noeud: -1, rejet: false, rect: null, cle: null }
   /**
@@ -1164,15 +1269,15 @@ function ajouterSection(
   host.style.display = 'none'
   corpsEl!.appendChild(host)
   const refresh = garnir(host)
-  sections.push({ id, nom, aVenir, visible, el: host, refresh, bouton: b })
+  const pistes = Array.from(host.querySelectorAll<HTMLInputElement>("input[type='range']"))
+  sections.push({ id, nom, aVenir, visible, el: host, refresh, bouton: b, pistes })
 }
 
 function construireSections(): void {
   const t = (): Tools => tools!
 
   ajouterSection('proprietes', 'Propriétés', null, (host) => {
-    titre(host, 'Propriétés')
-    intro(host, "Taille et opacité de la brosse. Ce sont les mêmes réglages que les deux curseurs de la barre latérale — une seule valeur, deux endroits pour l'atteindre.")
+    titre(host, 'Propriétés', 'Les mêmes valeurs que les deux curseurs de la barre latérale.')
     const taille = curseur(host, 'Taille', 'Taille du trait, en px de dessin', (v) => t().setFacet('size', v))
     const opac = curseur(host, 'Opacité', 'Opacité de la brosse', (v) => t().setFacet('opacity', v))
     const bornes = lecture(host, 'Bornes de taille')
@@ -1195,44 +1300,49 @@ function construireSections(): void {
   })
 
   ajouterSection('pencil', 'Apple Pencil', null, (host) => {
-    titre(host, 'Apple Pencil')
-    intro(host, "La pression pilote l'épaisseur du trait. Au stylet, c'est la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse — et la courbe ci-dessous ne mord alors sur rien.")
-    const row = document.createElement('div')
-    row.className = 'reglage'
-    const lab = document.createElement('label')
-    lab.textContent = 'Pression'
-    row.appendChild(lab)
-    const b = bouton(row, 'Pression → épaisseur', 'Activer/désactiver la réponse à la pression', () => t().togglePressure())
-    host.appendChild(row)
+    // UI-1 : le groupe se nomme « Pression », comme chez Procreate — la
+    // section garde son nom dans la colonne de gauche.
+    titre(host, 'Pression', 'Au stylet, la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse, et la courbe n’y agit pas.')
+    const b = interrupteur(host, 'Pression → épaisseur', 'Activer/désactiver la réponse à la pression', () => t().togglePressure())
     // ——— PRESSION → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
     const cOpaP = curseur(host, 'Pression → opacité', "0 % : aucun effet. 100 % : l'opacité suit la pression — main légère, trait léger.", (v) =>
       t().setOpacite('pression', v),
     )
-    const noteOpaP = intro(host, "Trait DOUX : la pression règle aussi son OPACITÉ, point par point — un glacis qui se charge sous l'appui —, à travers la courbe ci-dessous. Au STYLET seulement : une souris ou un doigt ne donnent pas de pression. L'opacité est FIGÉE dans le trait quand tu le poses.")
+    const noteOpaP = sousLibelle(
+      host,
+      'Au stylet seulement · figée dans le trait au posé',
+      'Trait doux : la pression règle aussi son opacité, point par point, à travers la courbe de pression. Une souris ou un doigt ne donnent pas de pression.',
+    )
 
     // ——— Pressure Graph (tranche 4.4) ———
-    titre(host, 'Courbe de pression')
-    intro(host, "Horizontalement la pression appliquée, verticalement l'épaisseur obtenue ; la diagonale pointillée est la réponse neutre. Glisser une poignée la déplace, cliquer ailleurs en ajoute une, et lâcher une poignée HORS du carré la supprime.")
-    const onglets = document.createElement('div')
-    onglets.className = 'reglage'
-    const labP = document.createElement('label')
-    labP.textContent = 'Portée'
-    onglets.appendChild(labP)
-    const bBrosse = bouton(onglets, 'Cette brosse', 'Courbe propre à la brosse courante (Procreate : Brush Studio, 4 nœuds)', () => {
-      portee = 'brosse'
-      rafraichirCourbe()
-    })
-    const bGlobale = bouton(onglets, 'Toutes', "Courbe globale, appliquée avant celle de la brosse (Procreate : Préférences, 6 poignées)", () => {
-      portee = 'globale'
-      rafraichirCourbe()
-    })
-    host.appendChild(onglets)
+    titre(
+      host,
+      'Courbe de pression',
+      'Pression appliquée → épaisseur obtenue ; la diagonale est la réponse neutre. Glisser une poignée la déplace, cliquer ailleurs en ajoute une, la lâcher hors du carré la supprime.',
+    )
+    const [bBrosse, bGlobale] = segmente(host, 'Portée', [
+      [
+        'Cette brosse',
+        'Courbe propre à la brosse courante (Procreate : Brush Studio, 4 nœuds)',
+        () => {
+          portee = 'brosse'
+          rafraichirCourbe()
+        },
+      ],
+      [
+        'Toutes',
+        'Courbe globale, appliquée avant celle de la brosse (Procreate : Préférences, 6 poignées)',
+        () => {
+          portee = 'globale'
+          rafraichirCourbe()
+        },
+      ],
+    ]) as [HTMLButtonElement, HTMLButtonElement]
     installCourbe(host)
     const pied = document.createElement('div')
     pied.className = 'reglage'
-    const etat = document.createElement('label')
-    etat.style.width = 'auto'
-    etat.style.flex = '1'
+    const etat = document.createElement('span')
+    etat.className = 'etat'
     pied.appendChild(etat)
     const bReset = bouton(pied, 'Réinitialiser', 'Revenir à la diagonale (réponse neutre)', () => {
       reinitialiser(portee)
@@ -1241,8 +1351,11 @@ function construireSections(): void {
     host.appendChild(pied)
 
     // ——— INCLINAISON (tranche 4.13) ———
-    titre(host, 'Inclinaison')
-    intro(host, "Coucher le stylet ÉLARGIT le trait, comme un crayon qu'on pose sur sa tranche. L'angle est mesuré depuis la verticale : 0° = stylet droit, 90° = à plat. Un stylet tenu normalement est déjà incliné de 20 à 40° — d'où le SEUIL, en dessous duquel rien ne bouge : il ne se passe rien tant que tu n'as pas couché la pointe exprès.")
+    titre(
+      host,
+      'Inclinaison',
+      'Coucher le stylet élargit le trait. Angle depuis la verticale (0° droit, 90° à plat) ; un stylet tenu normalement penche déjà de 20 à 40° : rien ne bouge sous le seuil.',
+    )
     const cTilt = curseur(host, 'Inclinaison → taille', "0 % : aucun effet. 100 % : le trait triple de largeur à plat.", (v) =>
       setTiltAmount(v),
     )
@@ -1261,16 +1374,18 @@ function construireSections(): void {
     // atteint, pas par celui d'un instant tiré au hasard d'un rafraîchissement)
     // — c'était le texte qui mentait, pas la mesure.
     const lecTilt = lecture(host, 'Angle max vu cette session')
-    intro(host, "Ne marche qu'au STYLET, et seulement si le tien remonte son inclinaison : souris, doigt et stylets sans capteur renvoient toujours 0°, ce qui est indiscernable d'un stylet parfaitement vertical. La ligne ci-dessus retient l'angle le PLUS GRAND lu depuis l'ouverture de la page, tous essais confondus — c'est le seul moyen de savoir si ton matériel le donne. L'overlay de diagnostic (touche d) affiche, lui, l'angle du moment pendant que tu dessines sur le canvas.")
-    intro(host, "INCLINAISON → OPACITÉ / GRAIN / BAVURE : non. Procreate attache aussi ces trois-là à l'inclinaison ; l'opacité bute sur le même mur que la vitesse et l'effilage (un ruban à opacité unique), et le grain comme la bavure demandent un moteur que nous n'avons pas — ni texture, ni mélange humide. L'AZIMUT (la direction dans laquelle le stylet penche) n'aurait de sens qu'avec une pointe biseautée orientable : notre ruban n'en a pas.")
+    // Ce que la note disait du matériel passe dans l'infobulle de SA ligne : la
+    // lecture qui lève le doute (leçon n°81) reste à sa place.
+    lecTilt.parentElement!.title =
+      'Stylet à capteur seulement : souris, doigt et stylets sans capteur renvoient 0°. Le plus grand angle lu depuis l’ouverture de la page ; la touche d montre l’angle du moment.'
 
     /** Recopie l'état des courbes dans les contrôles, puis redessine le graphe.
      * Un seul chemin : les onglets, le bouton Réinitialiser, l'abonnement à
      * `onCourbeChange` et le refresh de section y passent tous. */
     const rafraichirCourbe = (): void => {
       const editable = porteeEditable(portee)
-      bBrosse.classList.toggle('actif', portee === 'brosse')
-      bGlobale.classList.toggle('actif', portee === 'globale')
+      cocher(bBrosse, portee === 'brosse')
+      cocher(bGlobale, portee === 'globale')
       bBrosse.disabled = !porteeEditable('brosse')
       const n = lireCourbe(portee).length
       const max = maxNoeuds(portee)
@@ -1297,7 +1412,7 @@ function construireSections(): void {
 
     return () => {
       const f = t().facets()
-      b.classList.toggle('actif', f.pressure.value)
+      cocher(b, f.pressure.value)
       b.disabled = !f.pressure.actif
       const fp = f.opacite.pression
       refleterOpacite(cOpaP, fp, `${Math.round(fp.value * 100)} %`)
@@ -1330,12 +1445,11 @@ function construireSections(): void {
   })
 
   ajouterSection('stabilisation', 'Stabilisation', null, (host) => {
-    titre(host, 'Stabilisation')
-    intro(host, "Trois façons de calmer la main, et elles ne font pas la même chose. Le LISSAGE tire la ligne vers la moyenne du geste. Le FILTRE efface les tremblements en écrêtant leurs pointes, sans moyenner — le geste voulu passe entier. La STABILISATION moyenne sur une fenêtre glissante qui s'élargit quand le geste accélère.")
-    const c = curseur(host, 'Lissage', 'StreamLine — lissage du tracé (appliqué au rendu)', (v) => t().setFacet('streamline', v))
-    const filtre = curseur(host, 'Filtre de mouvement', 'Écrête les tremblements sans moyenner. Indépendant de la vitesse.', (v) => setReglage('filtre', v))
+    titre(host, 'Stabilisation', 'Trois façons de calmer la main, et toutes retardent la pointe : de la stabilité contre de la latence, chiffrée sous les curseurs.')
+    const c = curseur(host, 'Lissage', 'StreamLine — tire la ligne vers la moyenne du geste (appliqué au rendu)', (v) => t().setFacet('streamline', v))
+    const filtre = curseur(host, 'Filtre de mouvement', 'Écrête les tremblements sans moyenner : le geste voulu passe entier. Indépendant de la vitesse. Agit à la saisie : définitif.', (v) => setReglage('filtre', v))
     const expr = curseur(host, 'Expression', "Rend de la main au trait filtré. Sans effet si le filtre est à zéro.", (v) => setReglage('expression', v))
-    const stab = curseur(host, 'Stabilisation', 'Moyenne glissante, proportionnelle à la vitesse du geste.', (v) => setReglage('stab', v))
+    const stab = curseur(host, 'Stabilisation', 'Moyenne glissante, plus large quand le geste accélère. Agit à la saisie : définitif.', (v) => setReglage('stab', v))
     // Bornes REÇUES du modèle (`STAB_DEF`) et non écrites ici : la mémoire de
     // brosse (4.9) ramène ses valeurs relues sur cette grille-là, et deux jeux
     // de littéraux auraient divergé au premier changement de pas.
@@ -1346,21 +1460,26 @@ function construireSections(): void {
     }
     const retardFiltre = lecture(host, 'Filtre : écart en travers')
     const retardStab = lecture(host, 'Stabilisation : retard')
-    intro(host, "Le FILTRE et la STABILISATION agissent à la saisie du point : ce qu'ils ont calmé est définitif, un trait déjà posé ne bouge plus. Le LISSAGE, lui, agit au rendu. Tous trois retardent la pointe — c'est l'échange de cette section : de la stabilité contre de la latence. Le chiffre ci-dessus le dit en pixels.")
 
     // ——— PRÉDICTION D'ENTRÉE (tranche 4.14) ———
     // Elle est ICI et pas ailleurs parce que c'est l'AUTRE bout du même
     // échange : les trois curseurs du dessus achètent de la stabilité avec de
     // la latence, celui-ci rend de la latence en pariant sur la main. Le
     // panneau devient le registre honnête du budget de latence.
-    titre(host, 'Prédiction')
-    intro(host, "Le ruban sous la pointe est prolongé de quelques millisecondes d'AVANCE, calculées sur la vitesse du geste, et cette avance est effacée dès que le vrai point arrive : rien de prédit n'est enregistré dans le trait. À la fin d'un geste rapide, l'encre se rétracte donc légèrement — c'est la correction du provisoire, pas un bug. Réglage GLOBAL, contrairement au reste de cette section : c'est ta latence, pas une propriété de brosse.")
+    titre(
+      host,
+      'Prédiction',
+      "Le ruban sous la pointe est prolongé d'une avance effacée dès que le vrai point arrive : rien de prédit n'est enregistré. En fin de geste rapide, l'encre se rétracte un peu — c'est normal.",
+    )
     const pred = curseur(host, 'Prédiction', "Avance du ruban provisoire, en millisecondes. 0 = éteinte (le trait est bit-identique à avant). À essayer : 8 à 12 ms.", (v) =>
       setHorizonPrediction(v),
     )
     pred.input.min = String(PRED_DEF.min)
     pred.input.max = String(PRED_DEF.max)
     pred.input.step = String(PRED_DEF.step)
+    // L'AVERTISSEMENT reste dit, en une ligne : c'est le seul réglage GLOBAL
+    // de la section (ta latence, pas une propriété de brosse).
+    sousLibelle(host, 'Réglage global : vaut pour toutes les brosses')
     const lecPred = lecture(host, 'Avance à 2,5 px/ms')
     return () => {
       const f = t().facets()
@@ -1418,26 +1537,27 @@ function construireSections(): void {
   })
 
   ajouterSection('effilage', 'Effilage', null, (host) => {
-    titre(host, 'Effilage (taper)')
-    intro(host, "Les fuseaux d'extrémité : la largeur monte au début du trait et redescend à la fin. Les longueurs se règlent en MULTIPLES de la taille de brosse — une grosse brosse garde ainsi un fuseau proportionné. La POINTE dit ce qui reste d'épaisseur tout au bout : à zéro le trait naît d'un cheveu, plus haut il démarre déjà franc.")
+    titre(
+      host,
+      'Effilage',
+      "Fuseaux d'extrémité, en multiples de la taille de brosse. Pointe : l'épaisseur qui reste tout au bout. Figés dans le trait au posé : seuls les traits suivants changent.",
+    )
     const deb = curseur(host, 'Fuseau de début', "Longueur du fuseau de début, en multiples de la taille de brosse", (v) => t().setTaper('debut', v))
     const fin = curseur(host, 'Fuseau de fin', "Longueur du fuseau de fin, en multiples de la taille de brosse", (v) => t().setTaper('fin', v))
-    const rowLie = document.createElement('div')
-    rowLie.className = 'reglage'
-    const labLie = document.createElement('label')
-    labLie.textContent = 'Lier'
-    rowLie.appendChild(labLie)
-    const bLie = bouton(rowLie, 'Les deux ensemble', 'Les deux fuseaux gardent la même longueur (« Link Tip Sizes »)', () => t().setTaper('lie', !t().facets().taperLie))
-    host.appendChild(rowLie)
+    const bLie = interrupteur(host, 'Lier les deux bouts', 'Les deux fuseaux gardent la même longueur (« Link Tip Sizes »)', () => t().setTaper('lie', !t().facets().taperLie))
     const pointe = curseur(host, 'Pointe', "Épaisseur restante au bout du fuseau (0 = pointe fine)", (v) => t().setTaper('pointe', v))
     const enPx = lecture(host, 'Longueurs obtenues')
-    intro(host, "Ces réglages sont FIGÉS DANS LE TRAIT au moment où tu le poses : les changer ne retouche jamais un trait déjà là, même quand le zoom le fait recalculer. Ils ne mordent que sur les traits SUIVANTS.")
-    const refusOpa = intro(host, "OPACITÉ d'effilage (le fondu de transparence aux bouts, chez Procreate) : pas possible sur cette brosse — un ruban est à opacité unique, pas une file de tampons. Les brosses à trait DOUX l'ont (l'Aérographe, sous la préférence « Expérimental »).")
     // ——— EFFILAGE D'OPACITÉ ET ATTÉNUATION (moteur de brosses, D2) — trait doux seulement ———
-    const titreOpa = titre(host, "Effilage d'opacité")
-    const noteOpa = intro(host, "Trait DOUX : ses bouts peuvent s'ÉVANOUIR — l'opacité monte de zéro à pleine sur le fondu de début et redescend sur le fondu de fin, sans toucher aux fuseaux de taille. En multiples de la taille de brosse. Un trait plus court que ses fondus garde sa touche : ils se proportionnent à ce qui existe. L'ATTÉNUATION (« Fall Off ») éteint le trait peu à peu le long du tracé.")
-    const cFD = curseur(host, 'Fondu de début', "Longueur du fondu d'opacité du début, en multiples de la taille de brosse", (v) => t().setOpacite('fonduDebut', v))
-    const cFF = curseur(host, 'Fondu de fin', "Longueur du fondu d'opacité de la fin, en multiples de la taille de brosse", (v) => t().setOpacite('fonduFin', v))
+    // Hors trait doux, le groupe n'existe pas (D2 : un curseur qui n'agit pas
+    // ne s'affiche pas) ; le refus écrit qu'il remplaçait est dans le
+    // comparatif (`docs/comparatif-procreate-2026-09/2-brosses.md`).
+    const titreOpa = titre(
+      host,
+      "Effilage d'opacité",
+      "Les bouts s'évanouissent : l'opacité monte de zéro sur le fondu de début et redescend sur le fondu de fin. Atténuation : le trait s'éteint peu à peu le long du tracé.",
+    )
+    const cFD = curseur(host, 'Fondu de début', "Longueur du fondu d'opacité du début, en multiples de la taille de brosse (un trait plus court que ses fondus garde sa touche)", (v) => t().setOpacite('fonduDebut', v))
+    const cFF = curseur(host, 'Fondu de fin', "Longueur du fondu d'opacité de la fin, en multiples de la taille de brosse (un trait plus court que ses fondus garde sa touche)", (v) => t().setOpacite('fonduFin', v))
     const cAtt = curseur(host, 'Atténuation', "0 % : aucune. Plus haut, le trait s'éteint plus tôt le long du tracé — à 100 %, après dix fois la taille de brosse.", (v) =>
       t().setOpacite('attenuation', v),
     )
@@ -1446,9 +1566,7 @@ function construireSections(): void {
       const f = t().facets()
       const fo = f.opacite
       const doux = fo.fonduDebut.actif
-      refusOpa.style.display = doux ? 'none' : ''
       titreOpa.style.display = doux ? '' : 'none'
-      noteOpa.style.display = doux ? '' : 'none'
       refleterOpacite(cFD, fo.fonduDebut, '×' + vir(fo.fonduDebut.value))
       refleterOpacite(cFF, fo.fonduFin, '×' + vir(fo.fonduFin.value))
       refleterOpacite(cAtt, fo.attenuation, `${Math.round(fo.attenuation.value * 100)} %`)
@@ -1472,7 +1590,7 @@ function construireSections(): void {
       pointe.input.value = String(f.pointe.value)
       pointe.input.disabled = !f.pointe.actif
       pointe.valeur.textContent = f.pointe.actif ? `${Math.round(f.pointe.value * 100)} %` : '—'
-      bLie.classList.toggle('actif', f.taperLie)
+      cocher(bLie, f.taperLie)
       bLie.disabled = !m.actif
       // Le RÉSULTAT en px de dessin — c'est ce que la main voit, et c'est la
       // même formule que celle servie au moteur (multiple × taille).
@@ -1488,24 +1606,26 @@ function construireSections(): void {
    * deux brosses grainées à deux échelles ne se ressembleraient pas.
    */
   ajouterSection('grain', 'Grain', null, (host) => {
-    titre(host, 'Grain')
-    intro(host, "Une matière FIXE DANS LE MONDE, sous l'encre : elle reste collée au dessin quand tu panes, et elle grandit avec lui quand tu zoomes (Procreate, lui, garde la sienne à l'échelle de l'écran — c'est une différence à juger).")
+    titre(
+      host,
+      'Grain',
+      "Une matière fixée au dessin : elle suit le pan et grandit au zoom (Procreate la garde à l'échelle de l'écran). Encre opaque seulement.",
+    )
     const c = curseur(host, 'Intensité', "0 = aucun grain. Le grain ramène la couleur de l'encre vers celle du papier.", (v) =>
       t().setGrain(v),
     )
+    // Le REFUS qui mord (curseur grisé) se dit en une ligne, sous le curseur
+    // qu'il grise ; la raison entière du modèle reste en infobulle.
+    const pourquoi = sousLibelle(host, '')
+    pourquoi.style.display = 'none'
     const taille = curseur(host, 'Taille du motif', 'En px MONDE, et pour tout le document — pas par brosse.', (v) =>
       hooks!.setGrainTaille(v),
     )
     taille.input.min = String(GRAIN_BORNES.echelle.min)
     taille.input.max = String(GRAIN_BORNES.echelle.max)
     taille.input.step = '1'
-    // Le paragraphe du refus est gardé par référence : il n'apparaît que
-    // lorsqu'il a quelque chose à dire.
-    const pourquoi = document.createElement('p')
-    pourquoi.className = 'studio-intro'
-    pourquoi.style.display = 'none'
-    host.appendChild(pourquoi)
-    intro(host, "Le grain ne s'applique qu'à l'encre OPAQUE. Sur un surligneur, ramener la couleur vers le papier ÉCLAIRCIRAIT au lieu d'amincir : le curseur est alors grisé plutôt que menteur.")
+    // La PORTÉE reste dite : ce curseur change toutes les brosses grainées.
+    sousLibelle(host, 'Pour tout le document, pas par brosse')
     return () => {
       const f = t().facets()
       c.input.min = String(f.grain.min)
@@ -1516,15 +1636,23 @@ function construireSections(): void {
       c.valeur.textContent = f.grain.actif ? `${Math.round(f.grain.value * 100)} %` : '—'
       taille.input.value = String(hooks!.grainTaille())
       taille.valeur.textContent = `${Math.round(hooks!.grainTaille())} px`
-      // Le refus se DIT, et seulement quand il mord.
-      pourquoi.textContent = f.grain.raison
-      pourquoi.style.display = f.grain.raison === '' ? 'none' : ''
+      // Le refus se DIT, et seulement quand il mord : sa première proposition
+      // (avant « : » ou « — ») en ligne, la raison entière en infobulle.
+      const r = f.grain.raison
+      pourquoi.textContent = r.split(/ [:—] /)[0]!
+      pourquoi.title = r
+      pourquoi.style.display = r === '' ? 'none' : ''
     }
   })
 
   ajouterSection('dynamique', 'Dynamique', null, (host) => {
-    titre(host, 'Dynamique')
-    intro(host, "La VITESSE du geste change l'épaisseur du trait. Le curseur va de −100 % à +100 % et son SIGNE choisit quel bout de la plage s'affine : à droite, les gestes RAPIDES s'affinent (le tracé enlevé se fait délié) ; à gauche, ce sont les gestes LENTS. Au milieu, rien ne change — le trait est exactement celui d'avant.")
+    // UI-1 : le groupe se nomme « Vitesse » (Procreate : Speed) ; la section
+    // garde son nom dans la colonne de gauche.
+    titre(
+      host,
+      'Vitesse',
+      "À droite les gestes rapides s'affinent, à gauche les lents ; au milieu rien ne change. Vitesse lue à l'écran (le zoom n'y change rien) ; au posé, le trait part du côté « lent ».",
+    )
     const c = curseur(host, 'Vitesse → taille', 'Négatif : lent = fin. Positif : rapide = fin. 0 : uniforme.', (v) =>
       setAmplitude(v),
     )
@@ -1533,16 +1661,15 @@ function construireSections(): void {
     c.input.max = String(DYN_DEF.max)
     c.input.step = String(DYN_DEF.step)
     const sens = lecture(host, 'Effet')
-    intro(host, "La vitesse est mesurée à l'ÉCRAN et lissée sur quelques dizaines de millisecondes : le zoom ne change donc rien à la brosse, et un tremblement de la main non plus. Au posé, la pointe est à l'arrêt — un trait démarre du côté « lent » de ton réglage.")
     // ——— VITESSE → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
+    // Hors trait doux, la rangée n'existe pas (D2) ; le refus écrit qu'elle
+    // remplaçait est dans le comparatif, comme celui de l'effilage d'opacité.
     const cOpaV = curseur(host, 'Vitesse → opacité', "Négatif : les gestes lents s'éclaircissent. Positif : les gestes rapides. 0 : uniforme.", (v) =>
       t().setOpacite('vitesse', v),
     )
-    const refusOpaV = intro(host, "VITESSE → OPACITÉ : pas sur cette brosse. Un ruban est rendu à opacité unique : faire varier l'opacité le long du ruban rouvrirait les coutures de recouvrement que les leçons 40-42 ont fermées. Les brosses à trait DOUX l'ont, par leur couverture analytique (l'Aérographe, sous la préférence « Expérimental »).")
     return () => {
       const fv = t().facets().opacite.vitesse
       refleterOpacite(cOpaV, fv, `${fv.value > 0 ? '+' : ''}${Math.round(fv.value * 100)} %`)
-      refusOpaV.style.display = fv.actif ? 'none' : ''
       const a = amplitude()
       const ed = dynamiqueEditable()
       c.input.value = String(a)
@@ -1559,8 +1686,14 @@ function construireSections(): void {
   })
 
   ajouterSection('couleur', 'Dynamique de couleur', null, (host) => {
-    titre(host, 'Dynamique de couleur')
-    intro(host, "Chaque TRAIT tire sa propre couleur autour de la primaire. Les cinq premiers curseurs sont un hasard par trait (Procreate : Stroke Color Jitter) ; le dernier, lui, n'a rien d'un hasard — c'est la pression MOYENNE du geste qui va chercher la secondaire. Tout à zéro : la couleur est exactement celle de la palette, au bit.")
+    // UI-1 : deux groupes, comme Procreate — le HASARD par trait (Stroke Color
+    // Jitter), puis la PRESSION (qui n'a rien d'un hasard), posée par la boucle
+    // au moment de son canal.
+    titre(
+      host,
+      'Variation par trait',
+      'Chaque trait tire sa couleur autour de la primaire, figée au posé. Tout à zéro : la couleur exacte de la palette. La secondaire se règle dans le panneau Couleur (touche X).',
+    )
     const cs: Array<{ input: HTMLInputElement; valeur: HTMLSpanElement }> = []
     const LIBELLES: Record<CanalCouleur, [string, string]> = {
       teinte: ['Teinte', 'Décale la teinte sur la roue. 100 % = toute la roue (±180°).'],
@@ -1572,6 +1705,13 @@ function construireSections(): void {
     }
     for (const canal of CANAUX) {
       const [nom, astuce] = LIBELLES[canal]
+      if (canal === 'pression') {
+        titre(
+          host,
+          'Pression → couleur',
+          'Sur la pression MOYENNE du geste : main légère, la primaire ; appuyée, la secondaire. Le ruban suit la moyenne pendant le trait, la dernière est enregistrée.',
+        )
+      }
       const c = curseur(host, nom, astuce, (v) => setCdReglage(canal, v))
       c.input.min = String(CD_DEF.min)
       c.input.max = String(CD_DEF.max)
@@ -1598,7 +1738,8 @@ function construireSections(): void {
     bande.className = 'reglage'
     const bandeLab = document.createElement('label')
     bandeLab.textContent = 'Aperçu'
-    bandeLab.title = "Huit tirages du réglage courant, plus la primaire et la secondaire en bouts"
+    bandeLab.title =
+      'Huit tirages du réglage courant, plus la primaire et la secondaire en bouts. Dès qu’un canal est armé, la couleur est arrondie à 32 niveaux par canal (±1,6 % au plus).'
     bande.appendChild(bandeLab)
     const pastilles: HTMLSpanElement[] = []
     for (let i = 0; i < 10; i++) {
@@ -1621,10 +1762,6 @@ function construireSections(): void {
      * bloc, où la pression est stockée BRUTE.
      */
     const lecPression = lecture(host, 'Pression du dernier essai')
-    intro(host, "La couleur choisie est FIGÉE DANS LE TRAIT au moment où tu le poses : changer ces curseurs ne retouche jamais un trait déjà là, et annuler puis rétablir rend la même couleur — rien n'est retiré au sort. La secondaire se règle dans le panneau couleur (touche X pour permuter).")
-    intro(host, "PRESSION → COULEUR, PENDANT le trait : non. Notre trait porte UNE couleur, donc la pression qui la choisit ne peut être qu'une grandeur du GESTE — sa moyenne. La couleur du ruban se réajuste pendant que tu tires (la moyenne bouge), et c'est la dernière affichée qui est enregistrée : jamais de saut au lâcher.")
-    intro(host, "JITTER PAR TAMPON (la couleur qui varie LE LONG du trait, Stamp Color Jitter chez Procreate) : pas possible chez nous. Il faudrait une couleur par sommet — la même famille que vitesse → opacité, opacité d'effilage et inclinaison → opacité. Un seul chantier lèverait les quatre ; ce n'est pas un curseur. Color Tilt et Barrel Roll attendent la même journée de travail.")
-    intro(host, "Quand un canal est armé, la couleur du trait est ramenée sur une grille de 32 niveaux par canal (±1,6 % au plus). Ce n'est pas de l'esthétique : sans elle, une couleur continue par trait ferait une texture par trait en mémoire — 53 à 100 Mo sur 100 000 traits, mesuré. Au neutre, rien n'est quantifié.")
     return () => {
       const ed = t().facets().size.actif && t().facets().eraserMode === null
       for (let i = 0; i < CANAUX.length; i++) {
@@ -1663,24 +1800,21 @@ function construireSections(): void {
         for (const p of dernier.pts) somme += p[2]!
         const moy = somme / dernier.pts.length
         const constante = dernier.pts.every((p) => p[2] === dernier.pts[0]![2])
+        // Une ligne : le verdict en clair, sa conséquence en infobulle.
         lecPression.textContent = constante
-          ? `${moy.toFixed(2)} sur tout le trait — ${dernier.type}, pression NON remontée (la couleur ne variera pas d’un trait à l’autre)`
+          ? `${moy.toFixed(2)} constante — ${dernier.type}, pression non remontée`
           : `moyenne ${moy.toFixed(2)} — ${dernier.type}`
+        lecPression.title = constante ? 'La couleur ne variera pas d’un trait à l’autre.' : ''
       }
     }
   })
 
   ajouterSection('forme', 'Forme', null, (host) => {
-    titre(host, 'Forme')
-    intro(host, "L'embout du ruban : ROND arrondit les extrémités et les virages, RECTANGULAIRE les coupe droit — c'est ce qui donne au surligneur son bord franc de marqueur. Le moteur sait faire les deux depuis toujours ; ils se choisissent maintenant par brosse, GOMME COMPRISE.")
-    const row = document.createElement('div')
-    row.className = 'reglage'
-    const lab = document.createElement('label')
-    lab.textContent = 'Embout'
-    row.appendChild(lab)
-    const bRond = bouton(row, 'Rond', 'Extrémités et virages arrondis', () => t().setTip('round'))
-    const bPlat = bouton(row, 'Rectangulaire', 'Extrémités coupées droit, façon marqueur', () => t().setTip('flat'))
-    host.appendChild(row)
+    titre(host, 'Forme', "L'embout du trait, choisi par brosse, gomme comprise : rond, ou coupé droit comme le bord franc d'un marqueur.")
+    const [bRond, bPlat] = segmente(host, 'Embout', [
+      ['Rond', 'Extrémités et virages arrondis', () => t().setTip('round')],
+      ['Rectangulaire', 'Extrémités coupées droit, façon marqueur', () => t().setTip('flat')],
+    ]) as [HTMLButtonElement, HTMLButtonElement]
     /**
      * DURETÉ (moteur de brosses, D1) — le bord DOUX d'une brosse à couverture
      * (l'Aérographe). Un ruban est net par nature : le curseur n'apparaît que
@@ -1691,14 +1825,12 @@ function construireSections(): void {
       t().setDurete(v),
     )
     const lignDurete = durete.input.parentElement!
-    const noteDoux = document.createElement('p')
-    noteDoux.className = 'studio-intro'
-    noteDoux.textContent = "Brosse à trait DOUX : son bord se règle par la dureté, et son embout est toujours rond."
-    host.appendChild(noteDoux)
+    // Dit POURQUOI l'embout est grisé : une couverture est ronde par construction.
+    const noteDoux = sousLibelle(host, 'Trait doux : embout toujours rond, bord réglé par la dureté')
     return () => {
       const f = t().facets()
-      bRond.classList.toggle('actif', f.tip === 'round')
-      bPlat.classList.toggle('actif', f.tip === 'flat')
+      cocher(bRond, f.tip === 'round')
+      cocher(bPlat, f.tip === 'flat')
       bRond.disabled = !f.tipActif
       bPlat.disabled = !f.tipActif
       lignDurete.style.display = f.durete.actif ? '' : 'none'
@@ -1716,22 +1848,21 @@ function construireSections(): void {
     'Gomme',
     null,
     (host) => {
-      titre(host, 'Gomme')
-      intro(host, 'Pixel efface au passage comme un pinceau ; Trait retire le trait entier touché.')
-      const row = document.createElement('div')
-      row.className = 'reglage'
-      const lab = document.createElement('label')
-      lab.textContent = 'Mode'
-      row.appendChild(lab)
-      const bp = bouton(row, 'Pixel', 'Efface au passage, comme un pinceau', () => t().setEraserMode('pixel'))
-      const bt = bouton(row, 'Trait', 'Retire le trait entier touché', () => t().setEraserMode('stroke'))
-      host.appendChild(row)
-      intro(host, "La gomme est une brosse à part entière : sa taille, sa réponse à la pression et sa courbe, sa dynamique de vitesse, sa stabilisation, ses fuseaux et sa FORME d'embout se règlent dans les mêmes sections que les autres brosses.")
-      intro(host, "OPACITÉ DE GOMME (gommage partiel) : impossible en l'état, et ce n'est pas un oubli. Notre effacement est un TEST DE PROFONDEUR — une comparaison qui passe ou qui rejette, sans demi-mesure. Un gommage partiel devrait MÉLANGER, donc s'appliquer après l'encre qu'il ronge et avant celle qu'il épargne : une passe de rendu par trait de gomme ET PAR CALQUE, au lieu d'une seule bande pour tous. C'est un chantier de compositing, pas un curseur.")
+      titre(
+        host,
+        'Gomme',
+        'Une brosse à part entière : sa taille, sa pression, sa vitesse, sa stabilisation, ses fuseaux et son embout se règlent dans les autres sections.',
+      )
+      // Le refus de l'opacité de gomme (un test de profondeur ne mélange pas)
+      // est dans le comparatif, comme les autres refus techniques.
+      const [bp, bt] = segmente(host, 'Mode', [
+        ['Pixel', 'Efface au passage, comme un pinceau', () => t().setEraserMode('pixel')],
+        ['Trait', 'Retire le trait entier touché', () => t().setEraserMode('stroke')],
+      ]) as [HTMLButtonElement, HTMLButtonElement]
       return () => {
         const m = t().facets().eraserMode
-        bp.classList.toggle('actif', m === 'pixel')
-        bt.classList.toggle('actif', m === 'stroke')
+        cocher(bp, m === 'pixel')
+        cocher(bt, m === 'stroke')
       }
     },
     () => tools !== null && tools.tool === 'eraser',
