@@ -53,10 +53,20 @@
  *    « joignable » en px mais à ~2⁵² unités du nœud — même refus ;
  *  · REBASAGE PENDANT UNE ROTATION (garde v2) : le rite racine pointe posée sur
  *    le nœud vert, l'axe suit la pointe ;
- *  · PERSPECTIVE (garde v2) : l'allumer n'écrit pas le nœud de la caméra ;
+ *  · PERSPECTIVE (garde v2) : l'allumer n'écrit pas le nœud de la caméra ; et
+ *    (A74c, N-f) l'éditeur ouvert n'y dessine pas les nœuds de l'ancre ;
  *  · GRILLE PROFONDE NON RECENTRÉE (garde v3, B1′) : grille allumée à la
  *    racine, plongée ×10¹⁰ à 300 px de son centre SANS repasser par « Aucun »
- *    — elle reste tracée ; la symétrie allumée de là, elle, reste suspendue ;
+ *    — elle reste tracée, À SA PHASE (A74c : `(ligne − ancre) mod pas ≈ 0`,
+ *    contre-preuve à pas/2) ; Symétrie rechoisie de là (A74c) : l'axe REVIENT
+ *    au centre de la vue, style gardé (la sortie douce, annoncée), et la note
+ *    le suit dans le même tour (N-a) ; puis une symétrie suspendue → Grille :
+ *    l'ancre, JOIGNABLE de la grille, n'est PAS recentrée ; un appel sans
+ *    centre (banc, pont) ne recentre rien ; une ancre joignable rechoisie reste
+ *    au bit ;
+ *  · RAFALE (A74c) : cinq traits vite sous une symétrie suspendue → UN seul
+ *    toast « suspendue » ; sortie puis retour hors de portée → un de plus ;
+ *    `copies` vaut 1 tant qu'elle est suspendue (N-e) ;
  *  · SUR L'AXE (garde v3, N3) : plongée SUR la droite miroir, loin du point
  *    d'ancre — REFUS CONNU (ni axe ni copie), question de goût pour Reda :
  *    `dette: 'A74-axe'` ;
@@ -84,7 +94,7 @@
  *
  *   ENCRE_URL=http://localhost:5261 npm run banc:symetrie-profonde
  *   ENCRE_URL=http://localhost:5261 BANC_QUERY='?legacy=1' npm run banc:symetrie-profonde
- *   BANC_PARTIES=paliers,cheval,profond,loin,loin1,rebase,perspective,grille,axe,gomme,dessus,portee,persistance (défaut : tout)
+ *   BANC_PARTIES=paliers,cheval,profond,loin,loin1,rebase,perspective,grille,rafale,axe,gomme,dessus,portee,persistance (défaut : tout)
  */
 
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
@@ -408,6 +418,89 @@ async function tracer(page, cdp, pts) {
 }
 
 const toastTexte = (page) => page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+
+/**
+ * LE COMPTE DES TOASTS (A74c) : un observateur de mutations note chaque texte
+ * posé dans `#toast`, quel que soit le moment où le banc lit (lire `#toast` à la
+ * fin ne dit que le DERNIER). ⚠️ Blink peut court-circuiter `textContent =` sur
+ * un enfant texte au MÊME contenu (aucune mutation — garde A74c) : deux toasts
+ * identiques À LA SUITE s'y confondraient. D'où `viderToast` AVANT chaque geste
+ * compté : chaque toast part d'un élément vide et ajoute toujours un nœud. Un
+ * effacement (`textContent = ''`) n'ajoute aucun nœud, donc rien au compte.
+ */
+const compterToasts = (page) =>
+  page.evaluate(() => {
+    if (window.__a74cToasts) return
+    const vus = (window.__a74cToasts = [])
+    const el = document.getElementById('toast')
+    new MutationObserver((recs) => {
+      for (const r of recs) for (const n of r.addedNodes) vus.push(n.textContent ?? '')
+    }).observe(el, { childList: true })
+  })
+const toastsVus = (page) => page.evaluate(() => [...(window.__a74cToasts ?? [])])
+const viderToast = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('toast')
+    if (el) el.textContent = ''
+  })
+
+/**
+ * Le tracé du Graphics `guides` PAR LOT (une instruction `stroke`/`fill`), avec
+ * son alpha (A74c) : une grille met chaque famille dans UN lot, la subdivision
+ * plus pâle (`opacite · alphaSub · 0,6`) que les lignes principales
+ * (`opacite`) — c'est ce qui permet de juger la phase sur le pas PRINCIPAL.
+ * Le Graphics se cherche comme dans `traceGuides` après A81 (la sonde des
+ * surcouches si elle existe, sinon l'enfant du stage), et son absence LÈVE :
+ * un tracé introuvable lu comme « aucune ligne » ferait passer les cas
+ * d'absence sans rien prouver.
+ */
+const traceLots = (page) =>
+  page.evaluate(() => {
+    const E = window.__encre
+    const g = (typeof E.surcouches === 'function' ? E.surcouches()?.guides : undefined) ?? E.app.stage.children.find((x) => x.label === 'guides')
+    if (g === undefined) throw new Error('traceLots : Graphics « guides » introuvable')
+    const lots = []
+    for (const i of g?.context?.instructions ?? []) {
+      const segs = []
+      let dep = null
+      for (const p of i.data?.path?.instructions ?? []) {
+        if (p.action === 'moveTo') dep = [p.data[0], p.data[1]]
+        else if (p.action === 'lineTo' && dep !== null) {
+          segs.push([dep[0], dep[1], p.data[0], p.data[1]])
+          dep = [p.data[0], p.data[1]]
+        }
+      }
+      lots.push({ action: i.action, alpha: i.data?.style?.alpha ?? null, segs })
+    }
+    return lots
+  })
+
+/**
+ * LA PHASE D'UNE GRILLE NON TOURNÉE (A74c) : chaque ligne est à un multiple du
+ * pas de l'ancre `a` le long de sa normale — x pour une verticale, y pour une
+ * horizontale. Rend le pire résidu `min(r, pas − r)`, en px. L'ancre attendue
+ * est dérivée de la GÉOMÉTRIE du zoom (point fixe, facteur), jamais relue dans
+ * l'état du guide (n°48).
+ */
+function pirePhase(segs, a, pas) {
+  let pire = 0
+  for (const [x0, y0, x1, y1] of segs) {
+    const vert = Math.abs(x1 - x0) < Math.abs(y1 - y0)
+    const d = vert ? x0 - a[0] : y0 - a[1]
+    const r = ((d % pas) + pas) % pas
+    pire = Math.max(pire, Math.min(r, pas - r))
+  }
+  return pire
+}
+
+/** Clique un bouton du panneau ET lit la note dans le MÊME tour (A74c, N-a) :
+ * un `majPanneau` qui lirait une observation périmée se voit ici, avant que la
+ * frame suivante ne la récrive. Le panneau doit être ouvert. */
+const cliquerEtLireNote = (page, id) =>
+  page.evaluate((sel) => {
+    document.getElementById(sel).click()
+    return document.getElementById('gd-note')?.textContent ?? ''
+  }, id)
 
 /** Le bilan du dernier relâché de gomme (`__encre.gomme()`), et les bandes
  * vivantes du DOCUMENT (n°48) — le motif de `banc-gomme-destructive`. */
@@ -970,11 +1063,21 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         `${tr.segs.length} seg. · toast « ${toast1.slice(0, 100)} » · note « ${note.slice(0, 100)} »`,
         tr.segs.length === 0 && /hors de port/i.test(toast1) && /trop loin/i.test(toast1) && /trop loin/i.test(note),
       )
-      // L'échelon de ×10²⁰ (vers ×10³⁰) : posé, mais SANS réplique.
+      // L'échelon de ×10²⁰ (vers ×10³⁰) : posé, mais SANS réplique — et c'est
+      // le PREMIER relâché de l'épisode « trop loin » : le refus s'y NOMME.
+      await page.evaluate(() => (document.getElementById('toast').textContent = ''))
       await tracer(page, cdp, TEMOIN)
+      const toastE = await toastTexte(page)
+      j.cas(
+        'trop loin · ×10²⁰ — le PREMIER relâché de l’épisode nomme le refus « Symétrie suspendue … trop loin », et annonce la sortie douce',
+        'toast « Symétrie suspendue … trop loin … rechoisis »',
+        `toast « ${toastE.slice(0, 120)} »`,
+        /sym/i.test(toastE) && /suspendue/i.test(toastE) && /trop loin/i.test(toastE) && /rechoisis/i.test(toastE),
+      )
       await poserZoom(page, 1e30, AILLEURS)
       await dodo(page, 200)
       const c30 = await cam(page)
+      const g30 = await guidesEtat(page)
       const avant = new Set(await vivants(page))
       await page.evaluate(() => (document.getElementById('toast').textContent = ''))
       const gene = await obstacle(page, TRAIT)
@@ -999,11 +1102,18 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         gene !== null ? `OBSTACLE ${gene}` : `étage ${c30.etage} · ${vif.reps} vive(s) · ${vif.mats} matrice(s) · |t| max ${vif.maxTx.toExponential(2)}`,
         gene === null && c30.etage === 3 && vif.reps === 0 && vif.mats === 0,
       )
+      /**
+       * A74c — UN TOAST PAR ÉPISODE : de ×10²⁰ à ×10³⁰ l'ancre n'a jamais cessé
+       * d'être « trop loin » (prémisse), le refus a été dit au premier relâché ;
+       * celui-ci pose l'original seul SANS relancer le bandeau, et la note du
+       * panneau dit toujours l'état et sa sortie.
+       */
+      const note30 = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
       j.cas(
-        'trop loin · ×10³⁰ — au relâché : l’original SEUL, et le refus NOMMÉ « trop loin »',
-        '1 trait ; toast « Symétrie suspendue … trop loin »',
-        `${neufs.length} trait(s) · toast « ${toast2.slice(0, 110)} »`,
-        neufs.length === 1 && /sym/i.test(toast2) && /trop loin/i.test(toast2),
+        'trop loin · ×10³⁰ — au relâché : l’original SEUL ; même épisode, le refus déjà dit ne relance PAS de toast ; la note le dit toujours',
+        'horsDePortee « loin » ; 1 trait ; aucun toast « suspendue » ; note « trop loin » et « Rechoisis »',
+        `horsDePortee « ${g30.hors} » · ${neufs.length} trait(s) · toast « ${toast2.slice(0, 80)} » · note « ${note30.slice(0, 60)}… »`,
+        g30.hors === 'loin' && neufs.length === 1 && !/suspendue/i.test(toast2) && /trop loin/i.test(note30) && /rechoisis/i.test(note30),
       )
       // L'index d'un nœud étend sa racine jusqu'à chaque trait qu'il a reçu, et
       // ne la rend jamais : supprimés compris, aucun trait du nœud ne doit vivre
@@ -1200,11 +1310,26 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       await allumer(page, 'perspective')
       const n1 = await nb()
       await panneauGuides(page, true)
+      await frame(page, 3)
+      // A74c, N-f : l'éditeur OUVERT en perspective ne trace que les nœuds des
+      // points de fuite (aucun ici) — jamais ceux de l'ancre, insaisissables.
+      const trP = await traceGuides(page)
       await page.click('#gd-symetrie')
       await page.waitForTimeout(80)
+      await frame(page, 3)
+      const trS = await traceGuides(page)
       await panneauGuides(page, false)
       await dodo(page, 150)
       const n2 = await nb()
+      const pfN = await page.evaluate(() => window.__encre.guides().pf.length)
+      // Un nœud est un cercle REMPLI puis CERCLÉ : deux instructions, un lieu.
+      const lieux = (t) => new Set(t.disques.map(([x, y, r]) => `${r2(x)},${r2(y)},${r2(r)}`)).size
+      j.cas(
+        'perspective · éditeur ouvert : AUCUN nœud de l’ancre (insaisissables en perspective, N-f) ; en symétrie, les deux (bleu et vert)',
+        'perspective : 0 point de fuite, 0 nœud ; symétrie : 2 nœuds',
+        `perspective : ${pfN} pt de fuite · ${lieux(trP)} nœud(s) · symétrie : ${lieux(trS)} nœud(s)`,
+        pfN === 0 && lieux(trP) === 0 && lieux(trS) === 2,
+      )
       j.cas(
         'perspective · l’allumer dans un étage vierge n’écrit pas son nœud ; passer en symétrie, si',
         `étage 1 ; entrées ${n0} → ${n0} (perspective) → ${n0 + 1} (symétrie)`,
@@ -1221,8 +1346,12 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
    * racine à ×1, puis plongée ×10¹⁰ à 300 px de son centre SANS repasser par
    * « Aucun » — `allumer` recentre chaque guide, le banc ne pouvait donc pas voir
    * une grille qu'une borne de territoire cachait. Une grille ne POSE rien et se
-   * répète : elle doit rester tracée. La symétrie allumée DE LÀ, elle, pose des
-   * copies : elle reste suspendue (B1 n'est pas rouvert). */
+   * répète : elle doit rester tracée, À SA PHASE (A74c — deux familles ne
+   * suffisaient pas, une grille décalée les a aussi). La symétrie rechoisie DE
+   * LÀ (A74c) ne reste plus suspendue sans sortie : son ancre, hors du
+   * territoire de la symétrie, revient au centre de la vue, style gardé — B1
+   * n'est pas rouvert, aucune copie ne tombe loin. Puis le contrat inverse :
+   * une ancre JOIGNABLE du nouveau guide n'est jamais recentrée. */
   if (joue('grille')) {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: QUERY, w: W, h: H })
     try {
@@ -1231,8 +1360,28 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       await tracer(page, cdp, TEMOIN) // l'encre du plafond de zoom
       await allumer(page, 'grille')
       await ancreAuCentre(page, j, 'grille profonde · bouton à ×1')
+      // Un STYLE qui n'est pas l'usine (A74c), par les commandes du panneau : la
+      // sortie douce doit le garder.
+      await page.evaluate(() => {
+        const o = window.__encre.guidesOps
+        o.couleur('#d92626')
+        o.opacite(0.8)
+        o.epaisseur(3)
+      })
       await page.evaluate(() => (document.getElementById('toast').textContent = ''))
-      await poserZoom(page, 1e10, [CX + 300, CY])
+      /** Le point fixe du zoom, et le zoom de départ : l'ancre attendue à l'écran
+       * se DÉRIVE de la géométrie (point fixe + facteur), jamais de `etat`. */
+      const PZ = [CX + 300, CY]
+      const z0 = Number((await cam(page)).zoomTotal)
+      const ancreGeo = (z) => [PZ[0] + (CX - PZ[0]) * (z / z0), PZ[1] + (CY - PZ[1]) * (z / z0)]
+      const lignesPrincipales = async () => {
+        const opa = await page.evaluate(() => window.__encre.guides().etat.opacite)
+        return (await traceLots(page))
+          .filter((l) => l.action === 'stroke' && l.alpha !== null && Math.abs(l.alpha - opa) < 1e-9)
+          .flatMap((l) => l.segs)
+      }
+      const sens = (segs) => new Set(segs.map(([x0, y0, x1, y1]) => (Math.abs(x1 - x0) < Math.abs(y1 - y0) ? 'V' : 'H')))
+      await poserZoom(page, 1e10, PZ)
       await dodo(page, 200)
       const c = await cam(page)
       const g = await guidesEtat(page)
@@ -1274,26 +1423,91 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         `${tr.segs.length} seg. · ${familles.size} famille(s) [${[...familles].join('°, ')}°] · horsDePortee « ${g.hors} » · toast « ${toast1.slice(0, 80)} » · note « ${note1.slice(0, 60)} »`,
         familles.size >= 2 && g.hors === '' && !/hors de port/i.test(toast1) && !/hors de port/i.test(note1),
       )
-      // La symétrie DEPUIS cette grille, sans « Aucun » : l'ancre n'est pas
-      // recentrée (la grille l'avait vue joignable), et ses copies tomberaient
-      // hors du territoire du nœud — suspendue, et dit.
+      /**
+       * A74c — LA PHASE : chaque ligne PRINCIPALE (lot à l'alpha du guide) est à
+       * un multiple du pas écran de l'ancre ATTENDUE (géométrie du zoom), au px.
+       * Contre-preuve : la même mesure contre une ancre décalée d'un demi-pas
+       * doit tomber — sinon l'oracle ne saurait pas voir une grille déphasée.
+       */
+      const princ = await lignesPrincipales()
+      const pas = g.decade?.pasEcran
+      const aG = ancreGeo(Number(c.zoomTotal))
+      const aE = await ancreEcran(page)
+      const phase = pirePhase(princ, aG, pas)
+      j.cas(
+        'grille profonde · la grille est tracée À SA PHASE : (ligne − ancre) mod pas ≈ 0 pour chaque ligne principale (A74c)',
+        `lignes verticales ET horizontales ; résidu ≤ 1 px`,
+        `${princ.length} ligne(s) [${[...sens(princ)].join('+')}] · pas ${r2(pas)} px · ancre attendue (${aG[0].toExponential(9)}, ${r2(aG[1])}) · état (${aE === null ? '—' : `${aE[0].toExponential(9)}, ${r2(aE[1])}`}) · pire résidu ${r2(phase)} px`,
+        princ.length >= 2 && sens(princ).size === 2 && Number.isFinite(pas) && phase <= 1,
+      )
+      const decale = Number.isFinite(pas) ? pirePhase(princ, [aG[0] + pas / 2, aG[1] + pas / 2], pas) : Infinity
+      j.cas(
+        'grille profonde · l’oracle de phase doit TOMBER contre une ancre décalée d’un demi-pas',
+        'résidu ≤ 1 px',
+        `pire résidu ${r2(decale)} px`,
+        princ.length >= 1 && decale <= 1,
+        { contrePreuve: true },
+      )
+      // PAS de contre-preuve « ancre recentrée » ici (garde A74c, contre-vérif) :
+      // sur CE décor, l'écart entre l'ancre gardée et le centre vaut
+      // (CX − PZ.x)·(z − 1) en x et 0 en y — un multiple EXACT du pas affiché
+      // (décade au zoom total 10¹⁰) ; une grille recentrée y est identique au
+      // pixel à une grille gardée, et la contre-preuve ne pourrait pas tomber.
+      // Le juge de « gardée contre recentrée » est l'ancre AU BIT (cas « symétrie
+      // suspendue → Grille » plus bas), pas la phase.
+      /**
+       * A74c — LA SORTIE DOUCE, DEPUIS LA GRILLE : Symétrie rechoisie SANS
+       * « Aucun ». L'ancre est hors du territoire de la symétrie (prémisse) :
+       * elle REVIENT au centre de la vue, dans le nœud de la caméra, et réplique ;
+       * le STYLE reste (couleur, opacité, épaisseur, et l'inclinaison posée juste
+       * avant sur la MÊME ancre, au bit) ; la note suit dans le même tour (N-a).
+       * Avant A74c : l'ancre restait là, la symétrie suspendue, et la seule
+       * sortie dite était « Réinitialiser », qui remet aussi l'usine.
+       */
+      await page.evaluate(([x, y, nd]) => window.__encre.guidesOps.poser(x, y, 0.3, nd), [g.x, g.y, g.nd])
+      await dodo(page, 100)
+      const styleDe = () =>
+        page.evaluate(() => {
+          const e = window.__encre.guides().etat
+          return { couleur: e.couleur, opacite: e.opacite, epaisseur: e.epaisseur, angle: e.angle }
+        })
+      const gAv = await guidesEtat(page)
+      const stAv = await styleDe()
       await page.evaluate(() => (document.getElementById('toast').textContent = ''))
       await panneauGuides(page, true)
-      await page.click('#gd-symetrie')
+      const noteS = await cliquerEtLireNote(page, 'gd-symetrie')
       await page.waitForTimeout(80)
       await panneauGuides(page, false)
       await dodo(page, 200)
       const gS = await guidesEtat(page)
+      const stS = await styleDe()
+      const cS = await cam(page)
       const trS = await traceGuides(page)
+      const parS = trS.segs.filter((s) => distDroite(s, CENTRE) <= EPS_PX).length
       const mats = await page.evaluate(() => window.__encre.guidesMatrices().length)
-      const toastS = await toastTexte(page)
+      const copiesS = await page.evaluate(() => window.__encre.guides().copies)
       j.cas(
-        'grille profonde → symétrie sans « Aucun » : la symétrie reste SUSPENDUE (B1 non rouvert), et le dit',
-        'ancre nd 0 inchangée ; 0 segment ; 0 matrice ; horsDePortee « loin » ; toast « trop loin »',
-        `nd ${gS.nd} · ${trS.segs.length} seg. · ${mats} matrice(s) · horsDePortee « ${gS.hors} » · toast « ${toastS.slice(0, 90)} »`,
-        gS.nd === 0 && trS.segs.length === 0 && mats === 0 && gS.hors === 'loin' && /trop loin/i.test(toastS),
+        'grille profonde → Symétrie sans « Aucun » : l’axe REVIENT au centre de la vue (nœud de la caméra) et réplique — la sortie douce (A74c)',
+        `ancre posée nd ${gAv.nd} avant ; nd ${cS.node} après ; horsDePortee « » ; 1 ligne, par (${CX}, ${CY}) ; 1 matrice ; copies 2`,
+        `nd ${gAv.nd} → ${gS.nd} · horsDePortee « ${gS.hors} » · ${trS.segs.length} seg. · ${parS} par le centre · ${mats} matrice(s) · copies ${copiesS}`,
+        gAv.nd === 0 && gS.nd === cS.node && gS.hors === '' && trS.segs.length === 1 && parS === 1 && mats === 1 && copiesS === 2,
       )
-      // La sortie : « Réinitialiser » recentre, et la symétrie réplique.
+      await ancreAuCentre(page, j, 'grille profonde → Symétrie (sortie douce)')
+      j.cas(
+        'grille profonde → Symétrie : le STYLE est gardé (couleur, opacité, épaisseur, inclinaison)',
+        '#d92626 · 0.8 · 3 · 0.3 rad, identiques avant et après',
+        `avant ${JSON.stringify(stAv)} · après ${JSON.stringify(stS)}`,
+        stAv.couleur === '#d92626' && stAv.opacite === 0.8 && stAv.epaisseur === 3 && stAv.angle === 0.3 &&
+          stS.couleur === stAv.couleur && stS.opacite === stAv.opacite && stS.epaisseur === stAv.epaisseur && stS.angle === stAv.angle,
+      )
+      j.cas(
+        'grille profonde → Symétrie : la note du panneau, lue dans le tour du clic, dit la symétrie — pas « hors de portée » (N-a)',
+        'note du mode (« copies »), sans « hors de portée »',
+        `note « ${noteS.slice(0, 90)} »`,
+        !/hors de port/i.test(noteS) && /copies/i.test(noteS),
+      )
+      // « Réinitialiser » reste une sortie (il remet aussi l'usine), et la
+      // symétrie réplique au pixel — guide non incliné pour l'oracle du groupe.
       await panneauGuides(page, true)
       await page.click('#gd-reset')
       await page.waitForTimeout(80)
@@ -1302,7 +1516,195 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       await ancreAuCentre(page, j, 'grille profonde → symétrie · « Réinitialiser »')
       await reglerSym(page, 'v', false)
       await jouerMode(page, cdp, j, 'grille profonde → réinitialisé', 'v', false)
+      /**
+       * A74c — « JAMAIS UNE ANCRE JOIGNABLE ». Retour à ×1 autour du même point
+       * (le centre d'origine y revient), Symétrie rallumée (ancre RACINE),
+       * replongée : suspendue. Puis Grille sans « Aucun » : une grille se répète
+       * et n'a pas de borne de territoire, elle JOINT cette ancre — qui n'est
+       * PAS recentrée (au bit) et la grille se trace à sa phase. Avant A74c, la
+       * décision lisait l'observation du guide PRÉCÉDENT (la symétrie, « loin »)
+       * et recentrait.
+       */
+      await poserZoom(page, z0, PZ)
+      await allumer(page, 'symetrie')
+      await reglerSym(page, 'v', false)
+      await ancreAuCentre(page, j, 'joignable · Symétrie rallumée à ×1')
+      await poserZoom(page, 1e10, PZ)
+      await dodo(page, 200)
+      const gJ = await guidesEtat(page)
+      const cJ = await cam(page)
+      j.cas(
+        'joignable · prémisse — la symétrie est SUSPENDUE (« trop loin »), ancre RACINE',
+        'étage 1 ; nd 0 ; horsDePortee « loin »',
+        `étage ${cJ.etage} · nd ${gJ.nd} · horsDePortee « ${gJ.hors} »`,
+        cJ.etage === 1 && gJ.nd === 0 && gJ.hors === 'loin',
+      )
+      await panneauGuides(page, true)
+      // La note lue dans le TOUR du clic (garde A74c) : le mode change, l'ancre est
+      // gardée — la note de la Grille ne doit pas redire le « hors de portée » de
+      // la symétrie.
+      const noteGr = await cliquerEtLireNote(page, 'gd-grille')
+      await page.waitForTimeout(80)
+      await panneauGuides(page, false)
+      j.cas(
+        'symétrie suspendue → Grille : la note, lue dans le tour du clic, est celle de la GRILLE (pas le « hors de portée » de la symétrie)',
+        'note de grille, aucun « hors de portée »',
+        noteGr.slice(0, 90),
+        /grille/i.test(noteGr) && !/hors de port/i.test(noteGr),
+      )
+      await dodo(page, 200)
+      const gG = await guidesEtat(page)
+      const princG = await lignesPrincipales()
+      const phaseG = pirePhase(princG, ancreGeo(Number(cJ.zoomTotal)), gG.decade?.pasEcran)
+      j.cas(
+        'symétrie suspendue → Grille sans « Aucun » : l’ancre, JOIGNABLE de la grille, n’est PAS recentrée (au bit) et la grille se trace à sa phase (A74c)',
+        'nd 0, x et y au bit ; horsDePortee « » ; lignes verticales ET horizontales ; résidu ≤ 1 px',
+        `nd ${gG.nd} · x ${gG.x === gJ.x} · y ${gG.y === gJ.y} · horsDePortee « ${gG.hors} » · ${princG.length} ligne(s) [${[...sens(princG)].join('+')}] · pire résidu ${r2(phaseG)} px`,
+        gG.nd === gJ.nd && gG.x === gJ.x && gG.y === gJ.y && gG.hors === '' && sens(princG).size === 2 && phaseG <= 1,
+      )
+      // Un appel SANS centre (banc, futur pont) ne recentre jamais : la
+      // symétrie demandée ainsi depuis cette grille reste suspendue, au bit.
+      await page.evaluate(() => window.__encre.guidesOps.mode('symetrie'))
+      await dodo(page, 200)
+      const gC = await guidesEtat(page)
+      const matsC = await page.evaluate(() => window.__encre.guidesMatrices().length)
+      j.cas(
+        'Grille → Symétrie par un appel SANS centre : rien n’est recentré (ancre au bit), la symétrie reste suspendue',
+        'nd 0, x et y au bit ; horsDePortee « loin » ; 0 matrice',
+        `nd ${gC.nd} · x ${gC.x === gJ.x} · y ${gC.y === gJ.y} · horsDePortee « ${gC.hors} » · ${matsC} matrice(s)`,
+        gC.nd === gJ.nd && gC.x === gJ.x && gC.y === gJ.y && gC.hors === 'loin' && matsC === 0,
+      )
+      // Le bouton, lui, la ramène ; puis une ancre JOIGNABLE mais décentrée d'un
+      // pan, Symétrie rechoisie : rien ne bouge — la sortie douce ne sert
+      // qu'hors de portée.
+      await panneauGuides(page, true)
+      await page.click('#gd-symetrie')
+      await page.waitForTimeout(80)
+      await panneauGuides(page, false)
+      await dodo(page, 150)
+      await ancreAuCentre(page, j, 'joignable · Symétrie rechoisie hors de portée (ramenée)')
+      await page.evaluate(() => window.__encre.camera.panDirect(200, -120))
+      await dodo(page, 200)
+      const gP0 = await guidesEtat(page)
+      const sP0 = await ancreEcran(page)
+      await panneauGuides(page, true)
+      await page.click('#gd-symetrie')
+      await page.waitForTimeout(80)
+      await panneauGuides(page, false)
+      await dodo(page, 150)
+      const gP1 = await guidesEtat(page)
+      const sP1 = await ancreEcran(page)
+      j.cas(
+        'Symétrie rechoisie avec une ancre JOIGNABLE décentrée d’un pan : rien ne bouge (nœud et coordonnées au bit)',
+        `ancre décentrée (> 100 px du centre) ; nd, x, y au bit ; même place à l'écran ± ${EPS_PX} px ; horsDePortee « »`,
+        `ancre ${sP0 === null ? 'hors de portée' : `(${r2(sP0[0])}, ${r2(sP0[1])})`} → ${sP1 === null ? 'hors de portée' : `(${r2(sP1[0])}, ${r2(sP1[1])})`} · nd ${gP0.nd === gP1.nd} · x ${gP0.x === gP1.x} · y ${gP0.y === gP1.y} · horsDePortee « ${gP1.hors} »`,
+        sP0 !== null && sP1 !== null && dist(sP0, CENTRE) > 100 && dist(sP0, sP1) <= EPS_PX &&
+          gP1.nd === gP0.nd && gP1.x === gP0.x && gP1.y === gP0.y && gP1.hors === '',
+      )
       j.cas('grille profonde · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ RAFALE (A74c) : un toast « suspendue » par ÉPISODE, pas par relâché ══
+   * Cinq traits vite sous une symétrie suspendue (la plongée de « grille
+   * profonde » : ancre racine, ×10¹⁰ à 300 px — hors du territoire du nœud) ;
+   * le compteur voit chaque `toast()`, même à texte égal (la preuve : les deux
+   * toasts de transition identiques, un par entrée). Puis on SORT de l'épisode
+   * (retour à ×1 : l'ancre redevient joignable) et on y RENTRE : le premier
+   * relâché du nouvel épisode redit le refus, le second non. */
+  if (joue('rafale')) {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: QUERY, w: W, h: H })
+    try {
+      await choisirOutil(page, 'technique')
+      await reglerTaille(page, 9)
+      await tracer(page, cdp, TEMOIN) // l'encre du plafond de zoom
+      await allumer(page, 'symetrie')
+      await reglerSym(page, 'v', false)
+      await ancreAuCentre(page, j, 'rafale · bouton à ×1')
+      await compterToasts(page)
+      const PZ = [CX + 300, CY]
+      const z0 = Number((await cam(page)).zoomTotal)
+      await poserZoom(page, 1e10, PZ)
+      await dodo(page, 200)
+      const c = await cam(page)
+      const g = await guidesEtat(page)
+      j.cas(
+        'rafale · prémisse — la symétrie est allumée mais SUSPENDUE (« trop loin »)',
+        'mode symetrie ; étage 1 ; horsDePortee « loin »',
+        `mode ${g.mode} · étage ${c.etage} · horsDePortee « ${g.hors} »`,
+        g.mode === 'symetrie' && c.etage === 1 && g.hors === 'loin',
+      )
+      const copies = await page.evaluate(() => window.__encre.guides().copies)
+      j.cas('rafale · `copies` dit ce que le relâché posera : 1 sous une symétrie suspendue (N-e)', 'copies 1', `copies ${copies}`, copies === 1)
+      const note = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+      const transition = (await toastsVus(page)).filter((t) => /hors de port/i.test(t))
+      j.cas(
+        'rafale · le toast de transition et la note ANNONCENT la sortie douce (rechoisir le guide, style gardé)',
+        'toast « hors de portée … rechoisis « Symétrie » … style gardé » ; note « Rechoisis « Symétrie » … style gardé »',
+        `toast « ${(transition[0] ?? '').slice(0, 110)} » · note « …${note.slice(note.search(/rechoisis|réinitialiser/i), note.search(/rechoisis|réinitialiser/i) + 90)} »`,
+        transition.length === 1 && /rechoisis « Symétrie »/i.test(transition[0]) && /style gardé/i.test(transition[0]) &&
+          /rechoisis « Symétrie »/i.test(note) && /style gardé/i.test(note),
+      )
+      // La RAFALE : cinq traits sans attendre (deux frames entre chacun).
+      const avant = new Set(await vivants(page))
+      const vus0 = (await toastsVus(page)).length
+      let gene = null
+      for (let k = 0; k < 5; k++) {
+        const pts = segment(360 + k * 100, 470, 420 + k * 100, 560, 14, 0.5)
+        gene = gene ?? (await obstacle(page, pts))
+        await viderToast(page)
+        await geste(cdp, pts, { type: 'pen' })
+        await frame(page, 2)
+      }
+      await dodo(page, 500)
+      const neufs = (await vivants(page)).filter((id) => !avant.has(id))
+      const vus = (await toastsVus(page)).slice(vus0)
+      const susp = vus.filter((t) => /suspendue/i.test(t))
+      j.cas(
+        'rafale · cinq traits vite sous une symétrie suspendue : cinq originaux sans copie, et UN SEUL toast « suspendue » (A74c)',
+        '5 traits ; 1 toast « Symétrie suspendue … »',
+        gene !== null ? `OBSTACLE ${gene}` : `${neufs.length} trait(s) · ${susp.length} toast(s) « suspendue » sur ${vus.length} vu(s)`,
+        gene === null && neufs.length === 5 && susp.length === 1,
+      )
+      // SORTIR de l'épisode (×1 : l'ancre redevient joignable), puis y RENTRER.
+      await poserZoom(page, z0, PZ)
+      await dodo(page, 200)
+      const gOut = await guidesEtat(page)
+      await poserZoom(page, 1e10, PZ)
+      await dodo(page, 200)
+      const gIn = await guidesEtat(page)
+      const avant2 = new Set(await vivants(page))
+      const vus1 = (await toastsVus(page)).length
+      const A = segment(460, 470, 560, 560, 14, 0.5)
+      const B = segment(640, 470, 740, 560, 14, 0.5)
+      const gene2 = (await obstacle(page, A)) ?? (await obstacle(page, B))
+      await viderToast(page)
+      await geste(cdp, A, { type: 'pen' })
+      await frame(page, 2)
+      await viderToast(page)
+      await geste(cdp, B, { type: 'pen' })
+      await dodo(page, 500)
+      const neufs2 = (await vivants(page)).filter((id) => !avant2.has(id))
+      const vus2 = (await toastsVus(page)).slice(vus1)
+      const susp2 = vus2.filter((t) => /suspendue/i.test(t))
+      j.cas(
+        'rafale · sortie puis retour hors de portée : un NOUVEL épisode — son premier relâché redit le refus, le second non',
+        'horsDePortee « » puis « loin » ; 2 traits ; 1 toast « suspendue »',
+        gene2 !== null ? `OBSTACLE ${gene2}` : `horsDePortee « ${gOut.hors} » → « ${gIn.hors} » · ${neufs2.length} trait(s) · ${susp2.length} toast(s) « suspendue »`,
+        gOut.hors === '' && gIn.hors === 'loin' && gene2 === null && neufs2.length === 2 && susp2.length === 1,
+      )
+      // L'instrument compte des toasts IDENTIQUES séparément : deux entrées hors
+      // de portée, deux toasts de transition au même texte.
+      const trans = (await toastsVus(page)).filter((t) => /hors de port/i.test(t) && !/suspendue/i.test(t))
+      j.cas(
+        'rafale · le compteur voit des toasts IDENTIQUES séparément : deux toasts de transition, un par entrée',
+        '2 toasts « Guide hors de portée … », même texte',
+        `${trans.length} toast(s) · identiques ${trans.length === 2 && trans[0] === trans[1]}`,
+        trans.length === 2 && trans[0] === trans[1],
+      )
+      j.cas('rafale · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
     } finally {
       await fermer()
     }
@@ -1605,7 +2007,9 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
          * la grille héritait d'une ancre invisible.
          */
         await panneauGuides(page, true)
-        await page.click('#gd-grille')
+        // La note lue dans le TOUR du clic (A74c, N-a) : le recentrage a eu lieu,
+        // `majPanneau` ne doit plus dire « hors de portée ».
+        const noteN4 = await cliquerEtLireNote(page, 'gd-grille')
         await page.waitForTimeout(80)
         await panneauGuides(page, false)
         await dodo(page, 150)
@@ -1616,6 +2020,12 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
           `nd ${cB.node} ; horsDePortee « » ; au moins 2 lignes`,
           `nd ${gG.nd} · horsDePortee « ${gG.hors} » · ${trG.segs.length} seg.`,
           gG.nd === cB.node && gG.hors === '' && trG.segs.length >= 2,
+        )
+        j.cas(
+          'hors de portée → grille : la note, lue dans le tour du clic, dit déjà la grille — plus « hors de portée » (A74c, N-a)',
+          'note « GRILLE 2D … », sans « hors de portée »',
+          `note « ${noteN4.slice(0, 80)} »`,
+          !/hors de port/i.test(noteN4) && /grille/i.test(noteN4),
         )
         await ancreAuCentre(page, j, 'hors de portée → grille (N4)')
         // N9 (garde v2) : une GRILLE hors de portée n'est pas tracée, et la note
@@ -1632,6 +2042,33 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
           `${trG2.segs.length} seg. · note « ${noteG.slice(0, 160)} »`,
           trG2.segs.length === 0 && /hors de port/i.test(noteG) && /assistance/i.test(noteG),
         )
+        /**
+         * A74c — L'ANGLE MORT DE LA PERSPECTIVE : l'ancre remise dans l'étage A
+         * (un nœud CONNU, d'une autre branche — pas orpheline), Perspective puis
+         * Symétrie sans « Aucun ». La perspective ne lit pas l'ancre (elle ne la
+         * voit jamais hors de portée) : la décision prise sur son observation
+         * gardait l'ancre, et la symétrie restait suspendue. Décidée pour le
+         * NOUVEAU guide, elle la ramène au centre de la vue.
+         */
+        await page.evaluate(([x, y, nd]) => window.__encre.guidesOps.poser(x, y, 0, nd), [gA.x, gA.y, gA.nd])
+        await dodo(page, 200)
+        const gA2 = await guidesEtat(page)
+        await panneauGuides(page, true)
+        await page.click('#gd-perspective')
+        await page.waitForTimeout(80)
+        await frame(page, 3)
+        await page.click('#gd-symetrie')
+        await page.waitForTimeout(80)
+        await panneauGuides(page, false)
+        await dodo(page, 200)
+        const gPS = await guidesEtat(page)
+        j.cas(
+          'ancre dans un étage SŒUR → Perspective → Symétrie sans « Aucun » : ramenée au centre de la vue, dans le nœud de la caméra (A74c)',
+          `prémisse : ancre nd ${gA.nd} « ailleurs » ; puis nd ${cB.node}, horsDePortee « »`,
+          `nd ${gA2.nd} « ${gA2.hors} » → nd ${gPS.nd} · horsDePortee « ${gPS.hors} »`,
+          gA2.nd === gA.nd && gA2.hors === 'ailleurs' && gPS.nd === cB.node && gPS.hors === '',
+        )
+        await ancreAuCentre(page, j, 'étage sœur → perspective → symétrie (A74c)')
       }
       j.cas('hors de portée · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
     } finally {

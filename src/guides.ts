@@ -257,12 +257,24 @@ let gfxPorteUnTrace = false
  * Ce n'est pas un drapeau de geste : une OBSERVATION, que `dessinerGuides`
  * récrit à chaque reconstruction (le mémo est clé sur tout ce dont elle
  * dépend). Elle sert l'indicateur — le toast au passage, la note du panneau
- * tant qu'elle dure — et retombe aux trois remises à zéro du module
- * (`chargerGuides`, `oublierGuides`, l'extinction de `dessinerGuides`).
+ * tant qu'elle dure — et retombe aux remises à zéro du module
+ * (`chargerGuides`, `oublierGuides`, l'extinction de `dessinerGuides`) et à
+ * chaque pose de l'ancre (`poserAncre`, A74c N-a : un recentrage ne laisse pas
+ * la note du panneau dire « hors de portée » une frame de plus).
  * Collée à `gfx` pour la même raison que `gfxPorteUnTrace` (n°11).
  */
 type Hors = '' | 'ailleurs' | 'loin'
 let horsDePortee: Hors = ''
+/**
+ * « Le refus des répliques a été dit dans CET épisode » (A74c) — un épisode est
+ * une observation `horsDePortee` : le drapeau retombe à CHAQUE écriture de
+ * celle-ci (changement vu par `dessinerGuides`, remises à zéro, pose de l'ancre).
+ * Sans lui, chaque relâché sous une symétrie suspendue relançait un toast de
+ * ~6 s : dessiner vite gardait le bandeau en permanence, redondant avec le
+ * toast de transition et la note du panneau. Lu par `refusADire`. Collé à
+ * `gfx` comme `horsDePortee` (n°11).
+ */
+let refusDit = false
 let hote: GuideHote | null = null
 /** Longueur ÉCRAN, en px, du bras qui porte le nœud vert. Fixe à l'écran comme
  * les poignées de la boîte de transform (3E) : une poignée dont la taille
@@ -313,6 +325,9 @@ export interface GuideHote {
    * axe posé dans un étage VIERGE pointerait sinon, au rechargement, un nœud
    * que la persistance n'a jamais écrit. Sans effet sur la racine. */
   ancrer(nd: number): void
+  /** La caméra (A74c) : au changement de guide, `setModeGuide` décide par
+   * `centreEcran` — pour le NOUVEAU guide — si l'ancre est joignable d'ici. */
+  camera(): Camera
 }
 
 // ─────────────────────────────── lecture d'état ──────────────────────────────
@@ -465,6 +480,7 @@ export function chargerGuides(brut: unknown, noeudConnu?: (nd: number) => boolea
   pfSelection = -1
   memo = null
   horsDePortee = '' // l'observation du document précédent part avec lui (A74)
+  refusDit = false
   if (brut === null || brut === undefined) return av
   if (typeof brut !== 'object') {
     return ['guides : enregistrement illisible — réglages d’usine']
@@ -562,6 +578,7 @@ export function oublierGuides(): void {
   gfx.clear()
   gfxPorteUnTrace = false
   horsDePortee = ''
+  refusDit = false
   majPanneau()
 }
 
@@ -624,10 +641,12 @@ function directionsAxes(): number[] {
 
 /**
  * Une ISOMÉTRIE MONDE, sous la forme dont l'émetteur a besoin : la partie
- * linéaire (convention Pixi — `x' = a·x + c·y`, `y' = b·x + d·y`) et le point
- * fixe du guide. ⚠️ `px/py` sont dans les unités du nœud de l'ANCRE (`etat.nd`,
- * A74) : l'émetteur ne les lit plus, il prend l'ancre dans le nœud du trait
- * (`ancreRepliques`) — ils restent pour la lecture de banc.
+ * LINÉAIRE seule (convention Pixi — `x' = a·x + c·y`, `y' = b·x + d·y`). Le
+ * point fixe `P` (l'ancre) ne vit PAS ici : il se lit dans le nœud du trait
+ * répliqué (`ancreRepliques`, A74). Il y a vécu, en `px/py`, dans les unités du
+ * nœud de l'ancre — un piège pour tout futur lecteur, qui l'aurait soustrait à
+ * une origine d'un autre nœud (n°50) ; retiré en A74c (N-d), personne ne le
+ * lisait plus.
  *
  *   p' = P + M·(p − P)
  *
@@ -646,8 +665,6 @@ export interface Isometrie {
   b: number
   c: number
   d: number
-  px: number
-  py: number
   /** `true` = réflexion (sens de parcours inversé). Lu par le banc et par
    * personne d'autre : l'émetteur applique la matrice sans se demander ce
    * qu'elle est. */
@@ -662,15 +679,13 @@ const isometries: Isometrie[] = []
 
 function poserIso(i: number, a: number, b: number, c: number, d: number, miroir: boolean): void {
   while (isometries.length <= i) {
-    isometries.push({ a: 1, b: 0, c: 0, d: 1, px: 0, py: 0, miroir: false })
+    isometries.push({ a: 1, b: 0, c: 0, d: 1, miroir: false })
   }
   const m = isometries[i]!
   m.a = a
   m.b = b
   m.c = c
   m.d = d
-  m.px = etat.x
-  m.py = etat.y
   m.miroir = miroir
 }
 
@@ -866,9 +881,23 @@ export function ancreRepliques(cam: Camera, nd: number): number[] | string {
     }
   }
   if (a !== null) return a
+  // Court (A74c) : Reda lit vite, et la sortie DOUCE — rechoisir le guide, qui
+  // garde le style — passe avant « Réinitialiser », qui remet aussi l'usine.
   return pourquoiHors === 'loin'
-    ? 'Symétrie suspendue : le centre du guide est hors de portée ici, trop loin de cette vue (ses copies tomberaient là où aucune vue de cet étage ne les montre) — « Réinitialiser » (panneau Guides) le recentre'
-    : 'Symétrie suspendue : le centre du guide est hors de portée ici, posé à un autre endroit du zoom profond — « Réinitialiser » (panneau Guides) le ramène au centre de la vue'
+    ? 'Symétrie suspendue : centre hors de portée (trop loin) — rechoisis « Symétrie » dans Guides pour le ramener ici, style gardé'
+    : 'Symétrie suspendue : centre hors de portée (posé ailleurs dans le zoom) — rechoisis « Symétrie » dans Guides pour le ramener ici, style gardé'
+}
+
+/**
+ * Le refus des répliques posées est-il À DIRE (A74c) ? Vrai au PREMIER relâché
+ * de l'épisode de suspension (`refusDit`, remis à faux à chaque écriture de
+ * `horsDePortee`), faux ensuite : un toast par épisode, la note du panneau
+ * disant l'état tant qu'il dure. Pour `emettreRepliques`, et lui seul.
+ */
+export function refusADire(): boolean {
+  if (refusDit) return false
+  refusDit = true
+  return true
 }
 
 export function matricesEcran(cam: Camera): MatriceEcran[] {
@@ -1428,8 +1457,12 @@ export function dessinerGuides(cam: Camera): void {
       memo = null
     }
     // Un guide éteint n'est hors de portée de rien (A74) : l'observation
-    // retombe avec lui, la prochaine reconstruction la refera.
-    if (horsDePortee !== '') horsDePortee = ''
+    // retombe avec lui, la prochaine reconstruction la refera — et l'épisode
+    // de refus avec elle (A74c).
+    if (horsDePortee !== '') {
+      horsDePortee = ''
+      refusDit = false
+    }
     return
   }
   // La pose LOCALE de la caméra (A74, n°179) : à son propre nœud, `poserVue`
@@ -1475,12 +1508,16 @@ export function dessinerGuides(cam: Camera): void {
    * la grille, les nœuds de l'éditeur — et ÇA SE DIT : un toast au passage, la
    * note du panneau tant que ça dure (règle UX de Reda : jamais d'état sans
    * indicateur). La perspective n'en part pas (ses faisceaux partent des points
-   * de fuite) : elle se trace, sans les nœuds de l'ancre.
+   * de fuite) : elle se trace toujours, et ne dessine jamais les nœuds de
+   * l'ancre (voir `panneauOuvert` plus bas, A74c N-f).
    */
   const joignable = centreEcran(cam)
   const hors: Hors = joignable || etat.mode === 'perspective' ? '' : pourquoiHors
   if (hors !== horsDePortee) {
     horsDePortee = hors
+    // Une autre observation, un autre épisode : le refus des répliques sera
+    // redit au prochain relâché (A74c, `refusADire`).
+    refusDit = false
     // Le toast et le panneau sont du DOM : REPORTÉS hors du ticker (garde v3,
     // C2 — le motif du plafond d'évaluations du trait doux).
     setTimeout(() => signalerHors(hors), 0)
@@ -1566,10 +1603,14 @@ export function dessinerGuides(cam: Camera): void {
       }
     }
   }
-  if (panneauOuvert) {
+  if (panneauOuvert && etat.mode !== 'perspective') {
     // LA GRAMMAIRE 3E, à la lettre : nœud BLEU = position, nœud VERT = rotation.
     // Ils n'existent que l'éditeur OUVERT — c'est ce qui garantit qu'un guide
     // allumé ne peut RIEN intercepter du geste de dessin (cf. `guidesSaisir`).
+    // JAMAIS EN PERSPECTIVE (A74c, N-f) : un tap y pose un point de fuite
+    // (`guidesSaisir` sort avant les nœuds), ils y étaient donc dessinés mais
+    // insaisissables — et le handbook n'y connaît que les nœuds BLEUS des points
+    // de fuite, déjà tracés plus haut.
     const ang0 = (dirs[0] ?? angleAxe()) + cam.angle
     const bx = sx + Math.cos(ang0) * BRAS
     const by = sy + Math.sin(ang0) * BRAS
@@ -1608,6 +1649,17 @@ export function dessinerGuides(cam: Camera): void {
   }
 }
 
+/** Le libellé du BOUTON de chaque mode, tel que le panneau l'écrit
+ * (`index.html`) : la sortie douce se nomme par ce que l'œil cherche (A74c). */
+const BOUTON_MODE: Record<GuideMode, string> = {
+  aucun: 'Aucun',
+  symetrie: 'Symétrie',
+  grille: 'Grille',
+  iso: 'Isométrique',
+  points: 'Points',
+  perspective: 'Perspective',
+}
+
 /**
  * L'indicateur d'une ancre hors de portée (A74) — le toast au passage, la note
  * du panneau —, reporté par `dessinerGuides` hors du ticker (garde v3, C2). La
@@ -1620,13 +1672,17 @@ export function dessinerGuides(cam: Camera): void {
  */
 function signalerHors(h: Hors): void {
   if (h !== horsDePortee) return
+  // La sortie DOUCE d'abord (A74c) : rechoisir le guide le ramène ici en
+  // gardant son style (`setModeGuide`) ; « Réinitialiser » remet aussi l'usine.
+  const nom = BOUTON_MODE[etat.mode]
   if (h === 'ailleurs') {
-    hote?.toast('Guide hors de portée ici : son centre a été posé à un autre endroit du zoom profond — « Réinitialiser » (panneau Guides) le ramène au centre de la vue')
+    hote?.toast(`Guide hors de portée ici (centre posé ailleurs dans le zoom) — rechoisis « ${nom} » dans Guides pour le ramener, style gardé`)
   } else if (h === 'loin') {
-    hote?.toast('Guide hors de portée ici : son centre est trop loin de cette vue — « Réinitialiser » (panneau Guides) le recentre')
+    hote?.toast(`Guide hors de portée ici (centre trop loin) — rechoisis « ${nom} » dans Guides pour le ramener, style gardé`)
   }
   majPanneau()
 }
+
 
 /**
  * L'ancre à l'ÉCRAN, depuis le nœud de la caméra (A74) — `ancreDans`, puis la
@@ -2207,14 +2263,20 @@ function poserAncre(centre: CentreGuide): void {
   etat.x = centre.x
   etat.y = centre.y
   etat.nd = centre.nd ?? 0
+  // L'observation de l'ANCIEN lieu ne vaut plus (A74c, N-a) : sans ce retour,
+  // le `majPanneau` de l'appelant lisait encore « hors de portée » (note périmée
+  // une frame) ; un `signalerHors` en vol devient muet ; un épisode s'achève.
+  // La prochaine reconstruction refait l'observation pour le nouveau lieu.
+  horsDePortee = ''
+  refusDit = false
   ancrerSiLieu()
 }
 
 /**
  * Le nœud de l'ancre entre au fichier — SI le guide en fait un lieu (garde v2,
- * N-f) : la perspective ne s'en sert que pour ses poignées, l'allumer n'a pas à
- * écrire un étage vierge. Rappelée à chaque changement de mode, pour qu'un
- * passage de la perspective à un guide qui s'en sert l'y fasse entrer.
+ * N-f) : la perspective ne s'en sert pas (ni tracé ni nœuds, A74c), l'allumer
+ * n'a pas à écrire un étage vierge. Rappelée à chaque changement de mode, pour
+ * qu'un passage de la perspective à un guide qui s'en sert l'y fasse entrer.
  * `materialiserNoeud` sort tôt sur un nœud déjà écrit.
  */
 function ancrerSiLieu(): void {
@@ -2233,23 +2295,42 @@ export function setModeGuide(m: GuideMode, centre?: CentreGuide): void {
   // MÉMOIRE DU DERNIER GUIDE : tenue ici, à l'unique porte d'écriture du mode.
   // Ailleurs, elle serait une seconde vérité à garder d'accord.
   if (etat.mode !== 'aucun') dernierMode = etat.mode
+  const modeAvant = etat.mode
   etat.mode = m
+  // L'OBSERVATION « hors de portée » et l'épisode de refus appartiennent au guide
+  // qui les a produits (garde A74c) : un CHANGEMENT de mode les remet à zéro, sinon
+  // la note du nouveau guide redirait « hors de portée » une frame durant, et un
+  // `signalerHors` déjà programmé toasterait pour lui. La frame suivante les
+  // recalcule pour le guide allumé.
+  if (modeAvant !== m) {
+    horsDePortee = ''
+    refusDit = false
+  }
+  const cam = hote?.camera()
   if (m !== 'aucun' && etaitEteint && centre) {
     poserAncre(centre)
     etat.angle = 0
-  } else if (m !== 'aucun' && m !== 'perspective' && centre && (etat.nd === ND_ORPHELIN || horsDePortee !== '')) {
+  } else if (m !== 'aucun' && m !== 'perspective' && centre && cam !== undefined && !centreEcran(cam)) {
     /**
-     * LA FAUSSE ORPHELINE (garde v3, N4) : une perspective allumée dans un étage
-     * vierge n'écrit pas son nœud (N-f) ; après un rechargement, passer de là à
-     * un guide qui fait de l'ancre un LIEU, sans « Aucun », héritait d'une ancre
-     * orpheline. Orpheline, ou vue hors de portée par le guide précédent : elle
-     * est recentrée sur la vue, comme à l'allumage — l'inclinaison reste.
-     * `horsDePortee` est l'observation du guide PRÉCÉDENT, et elle a deux
-     * angles morts : la perspective ne lit pas l'ancre (elle ne la voit jamais
-     * hors de portée), une grille ne connaît pas la borne de territoire de la
-     * symétrie (B1′). Une ancre qu'il n'a pas vue hors de portée est gardée ;
-     * si elle l'est du nouveau guide, celui-ci le DIT (toast, note,
-     * « Réinitialiser »).
+     * L'ANCRE HORS DE PORTÉE DU NOUVEAU GUIDE est recentrée sur la vue, comme à
+     * l'allumage — le STYLE reste (couleur, opacité, épaisseur, inclinaison) :
+     * c'est la sortie DOUCE que le toast et la note annoncent (« rechoisis le
+     * guide »), là où « Réinitialiser » remet aussi l'usine.
+     *
+     * Décidé APRÈS `etat.mode = m`, par `centreEcran` (A74c) : la question est
+     * posée pour le guide qui s'allume, borne de territoire comprise s'il est la
+     * symétrie. Elle lisait l'observation du guide PRÉCÉDENT (`horsDePortee`),
+     * qui avait deux angles morts : la perspective ne lit pas l'ancre (depuis
+     * elle, seule l'orpheline était reconnue — la fausse orpheline de la garde
+     * v3, N4), une grille ne connaît pas la borne de territoire (B1′ : grille
+     * allumée à la racine, plongée, puis Symétrie — suspendue, sortie muette).
+     * Une ancre orpheline ou d'un nœud inconnu rend `centreEcran` faux : elle
+     * est recentrée aussi.
+     *
+     * JAMAIS une ancre joignable — l'avoir posée loin est légitime (un axe hors
+     * de l'écran se rejoint d'un pan, une grille se répète) —, ni sur un appel
+     * SANS centre (banc, futur pont) : seul le geste du panneau ou de
+     * l'assistance dit « ici ».
      */
     poserAncre(centre)
   } else {
@@ -2425,7 +2506,10 @@ function note(): string {
     const effet = estGrille()
       ? 'la grille n’est pas tracée ici ; l’assistance, qui ne suit que ses directions, reste active si elle est allumée'
       : 'rien n’est tracé ni répliqué'
-    return `Centre du guide HORS DE PORTÉE ici : ${ou}, ${effet}. « Réinitialiser » le ramène au centre de la vue.`
+    // Les DEUX sorties, la douce d'abord (A74c) : rechoisir le guide garde son
+    // style ; « Réinitialiser » remet aussi couleur, opacité, épaisseur et
+    // inclinaison d'usine.
+    return `Centre du guide HORS DE PORTÉE ici : ${ou}, ${effet}. Rechoisis « ${BOUTON_MODE[etat.mode]} » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).`
   }
   if (estPerspective()) {
     if (etat.pf.length === 0) {
@@ -2523,7 +2607,7 @@ export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void 
 // ──────────────────────────────────── banc ───────────────────────────────────
 
 /** Lecture d'état — une VUE de ce que l'application lit, jamais un second état. */
-export function guidesLecture(): {
+export function guidesLecture(cam: Camera): {
   etat: EtatGuides
   actif: boolean
   symetrie: boolean
@@ -2532,8 +2616,11 @@ export function guidesLecture(): {
   /** L'ancre vue hors de portée à la dernière reconstruction, et pourquoi
    * (A74) : `''` = joignable. */
   horsDePortee: Hors
-  /** Copies attendues (original inclus) et isométries émises : le banc compare
-   * `copies - 1` au nombre de traits réellement créés. */
+  /** Copies que le relâché poserait ICI, original inclus : le banc compare
+   * `copies - 1` au nombre de traits réellement créés. Décidé par
+   * `symetrieEmet`, la source unique de « émet-on ? » (A74c, N-e) — 1 sous une
+   * symétrie SUSPENDUE, qui ne pose aucune réplique ; `isometries` reste le
+   * groupe du mode, émis ou non. */
   copies: number
   /** La règle de décades, telle que la frame courante l a appliquée. */
   decade: { pasMonde: number; pasEcran: number; k: number; alphaSub: number } | null
@@ -2556,7 +2643,7 @@ export function guidesLecture(): {
     panneauOuvert,
     gesteNoeud: prise === null ? null : prise.quoi,
     horsDePortee,
-    copies: etat.mode === 'symetrie' ? SEGMENTS[etat.sym] : 1,
+    copies: symetrieEmet(cam) ? SEGMENTS[etat.sym] : 1,
     decade: estGrille() ? { ...decadeCourante } : null,
     pf: etat.pf.map((q) => ({ ...q })),
     pfSelection,

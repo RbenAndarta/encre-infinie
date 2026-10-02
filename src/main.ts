@@ -453,6 +453,7 @@ import {
   isometriesMonde,
   oublierGuides,
   reactiverDernierGuide,
+  refusADire,
   shiftGuides,
   symetrieActive,
   symetrieEmet,
@@ -10847,7 +10848,7 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * | cause | ce qu'elle dit |
  * |---|---|
  * | `legacy` | pas de champ de profondeur : rien à matérialiser |
- * | `symétrie` | un guide est actif — la bande sait creuser le miroir, pas la découpe |
+ * | `symétrie` | une symétrie ÉMET (allumée ET son centre à portée, `symetrieEmet`) — la bande sait creuser le miroir, pas la découpe ; suspendue, elle ne refuse pas |
  * | `épaisseur verrouillée` | la largeur vue n'est pas celle de la géométrie |
  * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
  * | `bande plus fine que le pas du trait` | la bande passe ENTRE deux points, ou ne touche qu'UN point sans traverser l'axe : T1 ne la voit pas, T2 ne saurait pas la bissecter |
@@ -23368,10 +23369,14 @@ function emettreRepliques(rec: TraitRec, pts: Float32Array): StrokeRec[] {
    */
   const ancre = ancreRepliques(camera, rec.nd ?? 0)
   if (typeof ancre === 'string') {
-    // Le toast est du DOM : REPORTÉ hors du relâché (garde v3, C2), un par
-    // relâché — le refus se nomme à chaque trait posé sans ses copies.
-    const refus = ancre
-    setTimeout(() => toast(refus), 0)
+    // Le toast est du DOM : REPORTÉ hors du relâché (garde v3, C2) — et UN PAR
+    // ÉPISODE de suspension (A74c, `refusADire`) : un par relâché gardait le
+    // bandeau en permanence sous un dessin rapide ; la note du panneau dit
+    // l'état tant qu'il dure.
+    if (refusADire()) {
+      const refus = ancre
+      setTimeout(() => toast(refus), 0)
+    }
     return VIDE
   }
   const px = ancre[0]!
@@ -29593,6 +29598,9 @@ installGuides(
     // Le hook des repères (`poseAncrable`), même règle : un axe posé dans un
     // étage vierge le fait entrer au fichier (A74).
     ancrer: (nd) => materialiserNoeud(nd),
+    // Lue au clic d'un mode, jamais à l'évaluation (A74c) : `camera` est
+    // déclarée en tête de module.
+    camera: () => camera,
     assistLu: () => stack.active.assisted === true,
     // Le MÊME chemin que la pastille de la rangée, hooks compris : deux portes,
     // une seule mécanique (leçon n°66 — deux constructeurs divergent).
@@ -34109,7 +34117,7 @@ app.ticker.add(
    * modèle en face, l'indicateur ne pourrait être comparé qu'à lui-même.
    */
   modeLigne: () => modeLigne,
-  guides: () => guidesLecture(),
+  guides: () => guidesLecture(camera),
   guidesOps: guidesBanc,
   /**
    * GRAIN (8.9). `grain()` est une LECTURE ; `grainOps.taille` passe par le
