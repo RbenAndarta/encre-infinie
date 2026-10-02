@@ -21,8 +21,14 @@
 > **Au moment de la pause** : trois agents terminaient — ColorDrop T4 (corrections de la contre-garde : réécriture disque
 > O(document) d'un remplissage imbriqué, goutte bloquée, pioche par la pose, rejeu, `compresserOrdres`), D3′a (tuiles des
 > traits doux : rebase + boucle de cuisson au repos), UI-1 (Brush Studio sans prose). Consigne de Reda : les laisser
-> finir ; UNE garde chacun ; RAS → commit, sinon patch + verdict rangés dans `docs/atelier/en-attente/` (voir l'état
-> final ajouté ci-dessous à la fin de la session). Rien d'autre n'a été lancé.
+> finir ; UNE garde chacun ; RAS → commit, sinon patch + verdict rangés dans `docs/atelier/en-attente/`. Rien d'autre
+> n'a été lancé. **ÉTAT FINAL (02/10 ~09:30)** : **UI-1 Brush Studio sans prose COMMITTÉ 3336d34** (1re page du bloc 7 ;
+> suites → constat A82) ; **D3′a tuiles des traits doux COMMITTÉ 602a72d** (pan d'un ciel d'Aérographe ~19 → ~9 ms, plus
+> de cuisson au repos ; 4 À CORRIGER non bloquants → constat A83, à faire en premier : rebalayage à chaque frame d'un pan,
+> suspension qui tue la cuisson) ; **ColorDrop T4 RANGÉ 5edbe69** : `docs/atelier/en-attente/colordrop-t4-passe2-sur-3336d34.patch`
+> + verdict dans `colordrop-t4-geste.md` (0 bloquant mais 4 À CORRIGER de SÛRETÉ DU DISQUE : famine de l'écriture en
+> tranches, doublons, `flushNow` qui résout sur une interruption, export pendant l'attente) — à reprendre AVANT tout commit
+> de T4. Leçons 196 → 204. Aucun agent ne tourne, aucun serveur ouvert (5173 fermé).
 >
 > **Prochains pas (bloc 1)** : A39/A46 (lame et lasso qui tranchent le bulbe de départ), le grain qui montre le papier
 > (attention : touche l'aspect des documents → dossier de Reda), A74b (perspective en zoom profond), A77 (inventaire
