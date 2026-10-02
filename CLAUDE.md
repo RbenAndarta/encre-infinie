@@ -165,7 +165,12 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP AU 01/10 (~15:00) — MANDAT AUTONOME V1 EN PAUSE (demandée par Reda).** ~45 tranches livrées depuis le 30/09
+**CAP AU 02/10 (~08:00) — PAUSE (Reda, tokens de la semaine) ; REPRISE = bandeau ⏸️ 02/10 de `docs/prompts-reprise.md`.**
+Décision de Reda : V1 (testeurs) puis V1.1 ; à la reprise, bloc 1 (bugs ressentis) puis bloc 7 (UI page par page),
+puis le mandat autonome sur le reste (section ⚑ de `docs/atelier/feuille-de-route-finalisation.md`). Session du 01-02/10 :
+8 tranches committées (dont A74, la symétrie en zoom profond signalée par Reda), leçons 196-203.
+
+**CAP PRÉCÉDENT (01/10 ~15:00) — MANDAT AUTONOME V1 EN PAUSE (demandée par Reda).** ~45 tranches livrées depuis le 30/09
 (journal séance 2, points 1-5). Reprise = bandeau ⏸️ 01/10 de `docs/prompts-reprise.md` ; premier point A72 (bug au zoom
 vu par Reda, à lui faire décrire) ; patchs en attente dans `docs/atelier/en-attente/` ; questions de goût dans
 `docs/atelier/dossier-reda.md`. Tous les bancs en HEADLESS (Reda travaille à côté) ; 3-4 agents au plus.
