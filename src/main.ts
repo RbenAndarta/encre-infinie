@@ -436,6 +436,7 @@ import {
   zoneDansLeReferentiel,
 } from './selections'
 import {
+  ancreRepliques,
   assistContraint,
   assistDebut,
   assistFin,
@@ -454,6 +455,7 @@ import {
   reactiverDernierGuide,
   shiftGuides,
   symetrieActive,
+  symetrieEmet,
 } from './guides'
 import {
   chargerTexte,
@@ -11008,8 +11010,14 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
    * le refus rend la parité EXACTE avec le comportement d'avant la tranche.
    * Planifier N contours isométriques sous le même budget est faisable ; ce
    * serait une tranche, pas une ligne.
+   *
+   * SUSPENDUE, elle ne refuse pas (garde v3 d'A74, C1) : la décision est celle
+   * des répliques (`symetrieEmet` — allumée ET son ancre à portée), et une
+   * symétrie dont le centre est hors de portée n'a montré aucun miroir à
+   * l'aperçu et n'en pose aucun au relâché. Garder la bande ne protégerait
+   * rien, et laisserait la dette que T7 existe pour fermer.
    */
-  if (symetrieActive()) {
+  if (symetrieEmet(camera)) {
     plan.refus = 'symétrie'
     return plan
   }
@@ -23192,6 +23200,30 @@ const VIDE: StrokeRec[] = []
 function emettreRepliques(rec: TraitRec, pts: Float32Array): StrokeRec[] {
   const isos = isometriesMonde()
   if (isos.length === 0) return VIDE
+  /**
+   * L'ANCRE DANS LE NŒUD DU TRAIT (A74, constat de Reda) — et par le chemin
+   * même des répliques vives (`ancreRepliques`). Elle était lue dans les
+   * isométries, c'est-à-dire en unités de la RACINE, puis soustraite à une
+   * origine exprimée dans le nœud du trait (n°50) : dès l'étage 1 les répliques
+   * tombaient à 10⁵ px de l'aperçu. Au même nœud — la racine comprise — les
+   * deux nombres sont `etat.x/y` recopiés : rien ne bouge d'un bit.
+   *
+   * Hors de portée (le centre a été posé dans une autre branche du zoom, ou
+   * il est trop loin de la vue — des répliques à 2¹⁰⁵ unités agrandissaient
+   * l'index du nœud, garde d'A74) : l'aperçu n'a montré aucune réplique, le
+   * relâché n'en pose aucune, et le refus se NOMME avec sa raison — l'original,
+   * lui, est posé.
+   */
+  const ancre = ancreRepliques(camera, rec.nd ?? 0)
+  if (typeof ancre === 'string') {
+    // Le toast est du DOM : REPORTÉ hors du relâché (garde v3, C2), un par
+    // relâché — le refus se nomme à chaque trait posé sans ses copies.
+    const refus = ancre
+    setTimeout(() => toast(refus), 0)
+    return VIDE
+  }
+  const px = ancre[0]!
+  const py = ancre[1]!
   const out: StrokeRec[] = []
   const n = pts.length / 3
   for (const r of isos) {
@@ -23203,12 +23235,12 @@ function emettreRepliques(rec: TraitRec, pts: Float32Array): StrokeRec[] {
       q[i * 3 + 1] = r.b * dx + r.d * dy
       q[i * 3 + 2] = pts[i * 3 + 2]!
     }
-    const ox = rec.originX - r.px
-    const oy = rec.originY - r.py
+    const ox = rec.originX - px
+    const oy = rec.originY - py
     const rep = addStroke(
       q,
-      r.px + r.a * ox + r.c * oy,
-      r.py + r.b * ox + r.d * oy,
+      px + r.a * ox + r.c * oy,
+      py + r.b * ox + r.d * oy,
       rec.drawZoom,
       rec.brush,
       rec.color,
@@ -24817,7 +24849,9 @@ function appliquerBase(
    * faut à la bascule (un document neuf ne doit pas hériter de l'axe du
    * précédent). Au démarrage l'état est déjà l'usine, l'appel n'y change rien.
    */
-  for (const a of chargerGuides(savedGuides)) console.warn(`[encre] ${a}`)
+  // La table vient d'être chargée : un nœud d'ancre qu'elle ne connaît pas
+  // devient orphelin, jamais un id que le prochain `adopter` recréerait ailleurs.
+  for (const a of chargerGuides(savedGuides, (nd) => camera.table.get(nd) !== undefined)) console.warn(`[encre] ${a}`)
   /** RÉGLAGES DE TEXTE (8.7) — même règle, troisième application : chargés
    * inconditionnellement, `chargerTexte(null)` remettant l'usine. Un document
    * neuf ne doit pas hériter de la police ni du corps du précédent. */
@@ -25606,8 +25640,8 @@ const layerOps: LayerPanelHooks = {
     const rec = stack.layers().find((l) => l.id === id)
     if (!rec) return
     if (rec.assisted !== true) {
-      const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
-      if (!reactiverDernierGuide({ x: wx, y: wy })) {
+      // Le centre de la vue DANS LE NŒUD de la caméra (A74), comme le panneau.
+      if (!reactiverDernierGuide(centreVueGuides())) {
         toast('Aucun guide à suivre — allume une grille, une isométrie ou une perspective')
         return
       }
@@ -28061,7 +28095,9 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // Guides du fichier (8.1) — même contrat que les repères : champ optionnel,
   // absent = pas de guide, ce qui est correct pour un REMPLACEMENT (on n'hérite
   // pas de l'axe du document qu'on abandonne).
-  for (const a of chargerGuides(doc.manifeste.guides ?? null)) doc.avertissements.push(a)
+  for (const a of chargerGuides(doc.manifeste.guides ?? null, (nd) => camera.table.get(nd) !== undefined)) {
+    doc.avertissements.push(a)
+  }
   persist.markGuides(guidesEnregistrement())
   // Réglages de TEXTE du fichier (8.7) — même contrat, troisième application.
   for (const a of chargerTexte(doc.manifeste.texte ?? null)) doc.avertissements.push(a)
@@ -29402,16 +29438,30 @@ installGuides(
       camera.dirty = true
     },
     enregistrer: () => persist.markGuides(guidesEnregistrement()),
+    // Le hook des repères (`poseAncrable`), même règle : un axe posé dans un
+    // étage vierge le fait entrer au fichier (A74).
+    ancrer: (nd) => materialiserNoeud(nd),
     assistLu: () => stack.active.assisted === true,
     // Le MÊME chemin que la pastille de la rangée, hooks compris : deux portes,
     // une seule mécanique (leçon n°66 — deux constructeurs divergent).
     assistBasculer: () => layerOps.onAssist(stack.activeId),
   },
-  () => {
-    const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
-    return { x: wx, y: wy }
-  },
+  centreVueGuides,
 )
+
+/**
+ * LE CENTRE DE LA VUE, DANS LE NŒUD DE LA CAMÉRA (A74) — là où un guide
+ * s'allume, se réinitialise ou se réactive (Drawing Assist). Un point et son
+ * nœud, ensemble : `screenToWorld` rendait la pose COMPOSÉE de la racine, et
+ * l'ancre se retrouvait dans un autre référentiel que les traits qui naissent
+ * sous elle. À la racine, `ecranVersNoeud` est l'expression de `screenToWorld`
+ * opérande pour opérande : le même bit. Déclaration de fonction : ses deux
+ * appelants (le panneau, `onAssist`) la lisent au clic, jamais à l'évaluation.
+ */
+function centreVueGuides(): { x: number; y: number; nd: number } {
+  camera.ecranVersNoeud(camera.viewW / 2, camera.viewH / 2, camera.node)
+  return { x: camera.ptX, y: camera.ptY, nd: camera.node }
+}
 
 /** Voir le `push` du poseur de bloc : l'identifiant du dernier pas
  * d'annulation qu'un texte a créé, pour la façade seule (T9). Un seul
