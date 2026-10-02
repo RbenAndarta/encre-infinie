@@ -16,6 +16,14 @@
  * Quand la racine du calque n'est pas un groupe de rendu à elle (`?legacy=1`,
  * page neuve avant la 1re vignette), ce groupe porte le calque ENTIER.
  *
+ * A81 — LA CLASSE : la boîte de sélection (retracée à chaque frame tant
+ * qu'une sélection vivait) et l'anneau de la gomme (à chaque `pointermove`)
+ * faisaient de même. Le correctif range les six surcouches dans un groupe de
+ * rendu À ELLES (`__encre.surcouches().groupe`) — une surcouche mise à jour ne
+ * reconstruit plus que lui —, mémorise le tracé de la boîte et DÉPLACE l'anneau
+ * au lieu de le retracer. Deux compteurs : le groupe du stage et celui des
+ * surcouches.
+ *
  * ═══ CE QU'IL PROUVE ═══
  *
  *  (R) RECONSTRUCTIONS PAR FRAME, frames PILOTÉES, comptées sur
@@ -34,23 +42,39 @@
  *      la zone redevient IDENTIQUE au pixel à la capture d'avant le geste
  *      (prémisse papier : la capture d'avant ne porte aucun bleu). Après chaque
  *      geste, le repos revient à 0 reconstruction. En direct ET en `?legacy=1`.
+ *      Depuis A81 : la sélection laissée VIVANTE après la lame, au repos, 0/0.
+ *  (S) A81 — LES SURCOUCHES VIVANTES : sélection au repos 0/0 (stage /
+ *      surcouches) sur 30 frames ; un pan d'1 px fait retracer la boîte (le
+ *      mémo tombe sur la vue) ; gomme au survol 0/0 sur 20 mouvements, anneau
+ *      centré sur la pointe ; taille et portée « tous les calques » le font
+ *      retracer (1 du seul groupe des surcouches) ; changement d'outil = anneau
+ *      vide. Léger direct, dense chunké, dense LEGACY dézoomé.
+ *  (X) A81 — LES OVERLAYS AU PIXEL, témoin contre build, écran présenté entier :
+ *      boîte au repos, retour après 1 px de pan, nœud jaune, canevas tourné,
+ *      glissement aimanté PENDANT le geste, référence au-dessus de la boîte,
+ *      anneau de gomme (taille, tous les calques) ; export PNG sans surcouche
+ *      (sélection et gomme). En direct ET en `?legacy=1`.
  *  (T) `--temps` : le temps de frame (`ticker.update` + `gl.finish`, frames
- *      pilotées) en A/B DANS LA MÊME PAGE — A = un `clear()` forcé avant chaque
- *      frame (l'arbre d'avant), B = rien — par blocs alternés, plus le coût CPU
- *      d'UNE reconstruction. Des NOTES, jamais un verdict : un chronomètre
- *      headless (GL logiciel, horloge à 100 µs) ne dit rien du GPU de Reda.
+ *      pilotées) en A/B/C DANS LA MÊME PAGE (cf. `sectionT`) — sélection au
+ *      repos et gomme au survol, l'arbre d'avant rejoué (A) contre le
+ *      correctif (B). Des NOTES, jamais un verdict : un chronomètre headless (GL
+ *      logiciel, horloge à 100 µs) ne dit rien du GPU de Reda.
  *
- * CONTRE-PREUVES : un `clear()` forcé à chaque frame doit faire tomber (R) ; un
+ * CONTRE-PREUVES : un `clear()` forcé à chaque frame sur un Graphics du STAGE
+ * doit faire tomber (R) (et sur une surcouche, ne reconstruire que son groupe) ;
+ * la boîte vidée de force doit être vue par le compteur des surcouches (S) ; un
  * trait laissé dans le Graphics du lasso après la désélection doit faire tomber
- * l'oracle de (P) ; le TÉMOIN (`ENCRE_URL_TEMOIN`, l'arbre d'avant) doit tomber
- * sur (R) au repos — sans témoin, ce cas est NON JOUÉ (code 3).
+ * l'oracle de (P) ; 1 px de pan doit faire tomber le comparateur de (X) ; le
+ * TÉMOIN (`ENCRE_URL_TEMOIN`, l'arbre d'avant A81) doit tomber sur la
+ * sélection au repos et la gomme au survol — sans témoin, (X) et (W) sont NON
+ * JOUÉS (code 3).
  *
  *     ENCRE_URL=http://localhost:52xx [ENCRE_URL_TEMOIN=…] npm run banc:stage-repos [-- --temps]
  */
 
 import zlib from 'node:zlib'
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
-import { choisirModeSelection, choisirOutil } from './pilote.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
+import { choisirModeSelection, choisirOutil, reglerMagnetisme } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL
 if (!BASE) throw new Error('ENCRE_URL obligatoire (jamais 5173 ni 4180)')
@@ -92,11 +116,14 @@ const installer = (page) => page.evaluate(() => {
   if (window.__stageRepos) return
   const sys = E.app.renderer.renderGroup
   const rg = E.app.stage.renderGroup
-  const st = { builds: 0, causes: [] }
+  /** Le groupe des SURCOUCHES (A81) — absent d'un arbre d'avant A81 (témoin). */
+  const rgS = typeof E.surcouches === 'function' ? E.surcouches().groupe.renderGroup : null
+  const st = { builds: 0, buildsS: 0, causes: [] }
   window.__stageRepos = st
   const orig = sys._buildInstructions
   sys._buildInstructions = function (g, r) {
     if (g === E.app.stage.renderGroup) st.builds++
+    else if (rgS !== null && g === rgS) st.buildsS++
     return orig.call(this, g, r)
   }
   const oc = rg.onChildViewUpdate
@@ -105,15 +132,30 @@ const installer = (page) => page.evaluate(() => {
     return oc.call(this, c)
   }
   /**
-   * LE GRAPHICS DU LASSO : le troisième en partant de la fin du `stage`
-   * (`selGfx, lassoGfx, cutGfx, eraserGfx`, `main.ts` — la sonde de
-   * `banc-lasso-profond`). Sa justesse est une PRÉMISSE de (P) : il porte le
-   * tracé vif, plus rien après Échap.
+   * UNE SURCOUCHE PAR SON NOM (`guides, texte, selection, lasso, lame, gomme`) :
+   * `__encre.surcouches()` depuis A81, qui les range dans un groupe de rendu à
+   * elles ; sur un arbre d'avant A81 (témoin), les six Graphics enfants directs
+   * du `stage`, dans l'ordre — la sonde du stage exclue, et la référence (un
+   * conteneur, posé dessous ou dessus) ne s'y intercale pas. La justesse du
+   * LASSO est une PRÉMISSE de (P) : il porte le tracé vif, plus rien après Échap.
    */
-  window.__lassoDuStage = () => {
-    const ch = E.app.stage.children
-    return ch[ch.length - 3]
+  const NOMS = ['guides', 'texte', 'selection', 'lasso', 'lame', 'gomme']
+  window.__surcouche = (nom) => {
+    if (typeof E.surcouches === 'function') return E.surcouches()[nom]
+    const six = E.app.stage.children.filter((c) => c.context !== undefined && c !== window.__sondeStage)
+    return six[NOMS.indexOf(nom)]
   }
+  window.__lassoDuStage = () => window.__surcouche('lasso')
+  /**
+   * LA SONDE DU STAGE (A81) : un Graphics VIDE, enfant DIRECT du `stage`. Un
+   * `clear()` forcé sur lui est ce que faisait une surcouche avant A81 — la
+   * contre-preuve du compteur du groupe du stage (forcer le lasso ne la donne
+   * plus : il vit dans le groupe des surcouches). Posée ici, puis deux frames
+   * réelles, pour que son ajout (une reconstruction) ne tombe pas dans une mesure.
+   */
+  const G = window.__surcouche('lasso').constructor
+  window.__sondeStage = E.app.stage.addChild(new G())
+  return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
 })
 
 /**
@@ -123,23 +165,28 @@ const installer = (page) => page.evaluate(() => {
  * comportement de l'arbre d'avant, rejoué à la main (contre-preuve).
  */
 const piloter = (page, n, forcer = false) => page.evaluate(([n, forcer]) => {
-  const __lasso = window.__lassoDuStage()
+  // `forcer` : `false`, `true`/'stage' (la sonde du stage), ou le NOM d'une
+  // surcouche (`'lasso'`…) — un `clear()` avant chaque frame.
+  const cible = forcer === false ? null : forcer === true || forcer === 'stage' ? window.__sondeStage : window.__surcouche(forcer)
   const E = window.__encre
   const st = window.__stageRepos
   const par = []
+  const parS = []
   const causes = new Set()
   for (let k = 0; k < n; k++) {
     st.causes.length = 0
-    if (forcer) __lasso.clear()
+    if (cible !== null) cible.clear()
     const b0 = st.builds
+    const s0 = st.buildsS
     E.app.ticker.update((window.__t += 16.7))
     par.push(st.builds - b0)
+    parS.push(st.buildsS - s0)
     for (const c of st.causes) {
       const i = c.parent ? c.parent.children.indexOf(c) : -1
       causes.add(`${c.constructor?.name}${c.label ? ':' + c.label : ''}[${i}]`)
     }
   }
-  return { par, causes: [...causes] }
+  return { par, parS, causes: [...causes] }
 }, [n, forcer])
 
 const arreter = (page) => page.evaluate(() => {
@@ -252,8 +299,8 @@ async function sectionR(j) {
       } finally {
         await repartir(page)
       }
-      j.cas(`(R) ${d.nom} · REPOS, 30 frames pilotées`, '0 reconstruction du groupe du stage',
-        `${somme(repos.par)} (causes : ${repos.causes.join(' ') || '—'})`, somme(repos.par) === 0)
+      j.cas(`(R) ${d.nom} · REPOS, 30 frames pilotées`, '0 reconstruction du groupe du stage, 0 de celui des surcouches',
+        `${somme(repos.par)} · surcouches ${somme(repos.parS)} (causes : ${repos.causes.join(' ') || '—'})`, somme(repos.par) === 0 && somme(repos.parS) === 0)
       const t = await traitPilote(page, cdp)
       const avance = t.trace.slice(1)
       j.cas(`(R) ${d.nom} · TRACÉ au stylet, 20 frames`, 'posé ≤ 1 (le ruban devient visible), puis 0 tant que la pointe avance',
@@ -263,16 +310,26 @@ async function sectionR(j) {
         somme(t.relache) <= 2 && t.enConvergence < 120 && somme(t.repos) === 0)
       j.cas(`(R) ${d.nom} · aucune erreur de page`, '[]', erreurs.slice(0, 2), erreurs.length === 0)
       if (d === DECORS[0]) {
-        // CONTRE-PREUVE : l'arbre d'avant rejoué à la main — un `clear()` par frame.
+        // CONTRE-PREUVE : un Graphics du GROUPE DU STAGE vidé à chaque frame —
+        // ce que faisait une surcouche avant A81 (la sonde du stage).
         await arreter(page)
         let cp
+        let cl
         try {
-          cp = await piloter(page, 30, true)
+          cp = await piloter(page, 30, 'stage')
+          cl = await piloter(page, 30, 'lasso')
         } finally {
           await repartir(page)
         }
-        j.cas('CP · `clear()` forcé à chaque frame (l’arbre d’avant) : le compteur le voit-il ?', '0 reconstruction au repos (ce serait une sonde aveugle)',
+        j.cas('CP · `clear()` forcé à chaque frame sur un Graphics du stage : le compteur le voit-il ?', '0 reconstruction au repos (ce serait une sonde aveugle)',
           `${somme(cp.par)} sur 30 (causes : ${cp.causes.join(' ')})`, somme(cp.par) === 0, { contrePreuve: true })
+        /**
+         * A81 — LA CLASSE EST FERMÉE : le MÊME `clear()` forcé sur une SURCOUCHE
+         * (le lasso) ne reconstruit plus que le groupe des surcouches. Le compteur
+         * de ce groupe doit le voir (30/30) — c'est aussi sa contre-preuve à lui.
+         */
+        j.cas('(R) A81 · `clear()` forcé à chaque frame sur une SURCOUCHE (le lasso)', 'groupe du stage 0 · groupe des surcouches 30/30',
+          `stage ${somme(cl.par)} · surcouches ${somme(cl.parS)} sur 30`, somme(cl.par) === 0 && somme(cl.parS) === 30)
       }
     } finally {
       await fermer()
@@ -287,78 +344,137 @@ const mediane = (a) => {
   return s[Math.floor(s.length / 2)]
 }
 
+/** Les SIX ordres des trois bras de (T) : chacun passe deux fois en tête, au
+ * milieu et en queue — pas de biais d'échauffement. */
+const ORDRES = [['A', 'B', 'C'], ['C', 'B', 'A'], ['B', 'A', 'C'], ['C', 'A', 'B'], ['B', 'C', 'A'], ['A', 'C', 'B']]
+
+/**
+ * (T) `--temps` — LE TEMPS DE FRAME, A/B/C DANS LA MÊME PAGE (méthode d'A76/A79),
+ * dans les décors de (S), deux situations :
+ *
+ *  - SÉLECTION AU REPOS (une sélection rectangle vivante, caméra immobile).
+ *    A = l'arbre d'avant rejoué : `selGfx` remis dans le groupe du STAGE et la
+ *    boîte RETRACÉE à chaque frame (`__encre.coutCadre(1, true)` incrémente
+ *    l'époque de la boîte, donc le mémo d'A81 ne répond plus) ; B = le correctif
+ *    tel quel ; C = la boîte retracée à chaque frame DANS le groupe des
+ *    surcouches — ce que coûte désormais une surcouche qui bouge.
+ *  - GOMME AU SURVOL (un `pointermove` par frame). A = `eraserGfx` dans le
+ *    groupe du stage et l'anneau RETRACÉ à chaque mouvement (son rayon change
+ *    d'un centième de px un mouvement sur deux : `updateEraserCursor` retrace,
+ *    comme avant A81) ; B = le correctif (l'anneau se déplace) ; C = retracé
+ *    dans le groupe des surcouches.
+ *
+ * Chaque frame est chronométrée SEULE (`ticker.update` + `gl.finish`), le
+ * forçage hors du chrono ; 2 frames d'installation écartées par bloc ; MÉDIANE.
+ * Les reconstructions de chaque bras sont COMPTÉES et rendues avec le chiffre :
+ * un bras qui ne fait pas ce qu'il prétend se voit. Des NOTES, jamais un
+ * verdict : un chronomètre headless (GL logiciel, horloge à 100 µs) ne dit rien
+ * du GPU de Reda.
+ */
 async function sectionT(j) {
-  for (const d of DECORS) {
+  for (const d of DECORS_S) {
     const { page, cdp, fermer } = await ouvrirDecor(BASE, d)
     try {
+      const s = await traitEtSelection(page, cdp)
+      await page.waitForTimeout(800)
+      await frame(page, 10)
       await arreter(page)
       let r
       try {
-        r = await page.evaluate(() => {
-          const __lasso = window.__lassoDuStage()
+        r = await page.evaluate((ordres) => {
           const E = window.__encre
           const gl = E.gl
-          const A = []
-          const B = []
-          const n = 20
-          for (let b = 0; b < 8; b++) {
-            // L'ordre des bras alterne d'un bloc à l'autre : pas de biais d'échauffement.
-            for (const forcer of b % 2 === 0 ? [true, false] : [false, true]) {
-              gl.finish()
-              const t0 = performance.now()
-              for (let k = 0; k < n; k++) {
-                if (forcer) __lasso.clear()
+          const st = window.__stageRepos
+          const sel = window.__surcouche('selection')
+          const groupe = sel.parent
+          const rang = groupe.getChildIndex(sel)
+          const out = { A: [], B: [], C: [], nA: [0, 0], nB: [0, 0], nC: [0, 0], micro: 0 }
+          for (const ordre of ordres) {
+            for (const bras of ordre) {
+              if (bras === 'A') E.app.stage.addChild(sel)
+              else groupe.addChildAt(sel, rang)
+              for (let k = 0; k < 14; k++) {
+                if (bras !== 'B') E.coutCadre(1, true)
+                const b0 = st.builds
+                const s0 = st.buildsS
+                gl.finish()
+                const t0 = performance.now()
                 E.app.ticker.update((window.__t += 16.7))
                 gl.finish()
+                const dt = performance.now() - t0
+                if (k < 2) continue
+                out[bras].push(dt)
+                out['n' + bras][0] += st.builds - b0
+                out['n' + bras][1] += st.buildsS - s0
               }
-              ;(forcer ? A : B).push((performance.now() - t0) / n)
             }
           }
-          // Le coût CPU d'UNE reconstruction, seule (micro, géométrie figée).
-          const sys = E.app.renderer.renderGroup
-          const rg = E.app.stage.renderGroup
-          const t0 = performance.now()
-          for (let k = 0; k < 200; k++) sys._buildInstructions(rg, E.app.renderer)
-          const micro = (performance.now() - t0) / 200
-          rg.structureDidChange = true
+          groupe.addChildAt(sel, rang)
           E.app.ticker.update((window.__t += 16.7))
-          return { A, B, micro }
-        })
+          // Ce que coûte le forçage lui-même (la boîte recalculée), HORS du chrono.
+          out.micro = E.coutCadre(50, true).msParAppel
+          return out
+        }, ORDRES)
       } finally {
         await repartir(page)
       }
-      // Pendant un TRACÉ : les frames alternent un `clear()` forcé / rien.
-      const ev = { button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.6 }
+      const n = r.A.length
+      j.note(`(T) ${d.nom} · SÉLECTION AU REPOS (${s.n} traits) · médianes A (avant : retracée, groupe du stage) ${mediane(r.A).toFixed(3)} ms [stage ${r.nA[0]}/${n}, surcouches ${r.nA[1]}/${n}] · B (A81) ${mediane(r.B).toFixed(3)} ms [stage ${r.nB[0]}/${n}, surcouches ${r.nB[1]}/${n}] · C (retracée, groupe des surcouches) ${mediane(r.C).toFixed(3)} ms [stage ${r.nC[0]}/${n}, surcouches ${r.nC[1]}/${n}] · Δ A−B ${(mediane(r.A) - mediane(r.B)).toFixed(3)} ms · forçage hors chrono ${(r.micro * 1000).toFixed(1)} µs`)
+
+      // GOMME AU SURVOL : un mouvement CDP, puis UNE frame chronométrée.
+      await page.keyboard.press('Escape')
+      await choisirOutil(page, 'gomme')
+      await survol(cdp, 600, 420)
+      await frame(page, 4)
       await arreter(page)
-      const tA = []
-      const tB = []
+      const g = { A: [], B: [], C: [], nA: [0, 0], nB: [0, 0], nC: [0, 0] }
       try {
-        await cdp.send('Input.dispatchMouseEvent', { ...ev, type: 'mousePressed', x: 200, y: 600 })
-        for (let k = 0; k < 60; k++) {
-          await cdp.send('Input.dispatchMouseEvent', { ...ev, type: 'mouseMoved', x: 200 + k * 14, y: 600 + Math.sin(k / 4) * 60 })
-          const dt = await page.evaluate((forcer) => {
-            const __lasso = window.__lassoDuStage()
-            const E = window.__encre
-            E.gl.finish()
-            const t0 = performance.now()
-            if (forcer) __lasso.clear()
-            E.app.ticker.update((window.__t += 16.7))
-            E.gl.finish()
-            return performance.now() - t0
-          }, k % 2 === 0)
-          ;(k % 2 === 0 ? tA : tB).push(dt)
+        const r0 = await page.evaluate(() => {
+          const gm = window.__surcouche('gomme')
+          window.__gommeGroupe = gm.parent
+          window.__gommeRang = gm.parent.getChildIndex(gm)
+          return window.__encre.tools.eraserSettings.size
+        })
+        let k = 0
+        for (const ordre of ORDRES) {
+          for (const bras of ordre) {
+            await page.evaluate((b) => {
+              const gm = window.__surcouche('gomme')
+              if (b === 'A') window.__encre.app.stage.addChild(gm)
+              else window.__gommeGroupe.addChildAt(gm, window.__gommeRang)
+            }, bras)
+            for (let m = 0; m < 12; m++, k++) {
+              if (bras !== 'B') await page.evaluate(([r0, k]) => { window.__encre.tools.eraserSettings.size = r0 + (k % 2) * 0.01 }, [r0, k])
+              await survol(cdp, 560 + (k % 40) * 4, 380 + (k % 7) * 3)
+              const t = await page.evaluate(() => {
+                const E = window.__encre
+                const st = window.__stageRepos
+                const b0 = st.builds
+                const s0 = st.buildsS
+                E.gl.finish()
+                const t0 = performance.now()
+                E.app.ticker.update((window.__t += 16.7))
+                E.gl.finish()
+                return [performance.now() - t0, st.builds - b0, st.buildsS - s0]
+              })
+              if (m < 2) continue
+              g[bras].push(t[0])
+              g['n' + bras][0] += t[1]
+              g['n' + bras][1] += t[2]
+            }
+          }
         }
-        await cdp.send('Input.dispatchMouseEvent', { ...ev, type: 'mouseReleased', buttons: 0, x: 1040, y: 600, force: 0 })
+        await page.evaluate((r0) => {
+          const gm = window.__surcouche('gomme')
+          window.__gommeGroupe.addChildAt(gm, window.__gommeRang)
+          window.__encre.tools.eraserSettings.size = r0
+        }, r0)
       } finally {
         await repartir(page)
       }
-      // Les 2 premières frames de chaque bras sont écartées (posé : 1re
-      // construction du ruban, shader, tuiles salies) ; MÉDIANE, pas moyenne —
-      // une frame de 30 ms dans un bras de 28 en déplacerait la moyenne d'1 ms.
       const p = await portee(page)
-      const mA = mediane(tA.slice(2))
-      const mB = mediane(tB.slice(2))
-      j.note(`(T) ${d.nom} [${p.renderables} renderables dans le groupe du stage] · REPOS médiane A (clear forcé = avant) ${mediane(r.A).toFixed(3)} ms · B (correctif) ${mediane(r.B).toFixed(3)} ms · Δ ${(mediane(r.A) - mediane(r.B)).toFixed(3)} ms · 1 reconstruction seule ≈ ${(r.micro * 1000).toFixed(1)} µs · TRACÉ médiane A ${mA.toFixed(3)} ms · B ${mB.toFixed(3)} ms · Δ ${(mA - mB).toFixed(3)} ms`)
+      const m = g.A.length
+      j.note(`(T) ${d.nom} [${p.renderables} renderables dans le groupe du stage] · GOMME AU SURVOL · médianes A (avant : retracée, groupe du stage) ${mediane(g.A).toFixed(3)} ms [stage ${g.nA[0]}/${m}, surcouches ${g.nA[1]}/${m}] · B (A81) ${mediane(g.B).toFixed(3)} ms [stage ${g.nB[0]}/${m}, surcouches ${g.nB[1]}/${m}] · C (retracée, groupe des surcouches) ${mediane(g.C).toFixed(3)} ms [stage ${g.nC[0]}/${m}, surcouches ${g.nC[1]}/${m}] · Δ A−B ${(mediane(g.A) - mediane(g.B)).toFixed(3)} ms`)
     } finally {
       await fermer()
     }
@@ -483,6 +599,13 @@ async function casRepos(j, page, nom) {
   const r = await reposPilote(page)
   j.cas(nom, '0 reconstruction du groupe du stage sur 20 frames pilotées',
     `${somme(r.par)} (causes : ${r.causes.join(' ') || '—'})`, somme(r.par) === 0)
+}
+/** Le même, ET le groupe des surcouches (A81) : une surcouche immobile ne
+ * reconstruit rien. */
+async function casReposSurcouches(j, page, nom) {
+  const r = await reposPilote(page)
+  j.cas(nom, '0 reconstruction du groupe du stage ET de celui des surcouches sur 20 frames pilotées',
+    `stage ${somme(r.par)} · surcouches ${somme(r.parS)} (causes : ${r.causes.join(' ') || '—'})`, somme(r.par) === 0 && somme(r.parS) === 0)
 }
 
 /** Le lasso du décor : un rectangle à main levée de (400,300) à (800,500), qui
@@ -616,17 +739,16 @@ async function sectionP(j, query, tag) {
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 600, y: 500, button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen', force: 0 })
     await page.waitForTimeout(500)
     const apres6 = await capturer(page)
-    const ins6 = await page.evaluate(() => {
-      const ch = window.__encre.app.stage.children
-      return ch[ch.length - 2].context.instructions.length // cutGfx, juste après lassoGfx
-    })
+    const ins6 = await page.evaluate(() => window.__surcouche('lame').context.instructions.length)
     const sel6 = await selection(page)
     j.cas(`${tag} 6 · LAME : tracé rouge, puis relâché`, 'rouge > 0 pendant ; après, 0 rouge, la zone hors trait identique à avant, Graphics de la lame vide, 2 morceaux sélectionnés',
       `pendant ${vif6.rouge} rouge · après Δ ${difference(avant6, apres6, HORS_TRAIT)} px, ${compter(apres6, HORS_TRAIT).rouge} rouge (hors trait), ${compter(apres6).rouge} rouge (zone) · ${ins6} instr. · sélection ${sel6}`,
       vif6.rouge > 0 && difference(avant6, apres6, HORS_TRAIT) === 0 && compter(apres6).rouge === 0 && ins6 === 0 && sel6 === 2)
-    // La coupe SÉLECTIONNE les morceaux : la boîte se redessine à chaque frame
-    // tant qu'elle vit (`drawSelectionBox` — source restante, nommée, hors de ce
-    // correctif). On la referme pour revenir au repos.
+    // La coupe SÉLECTIONNE les morceaux : depuis A81, la boîte vivante ne se
+    // redessine plus au repos (mémo de `drawSelectionBox`) — 0 reconstruction du
+    // groupe du stage ET de celui des surcouches. Puis on la referme.
+    await page.waitForTimeout(400)
+    await casReposSurcouches(j, page, `${tag} 6 · sélection VIVANTE après la lame (boîte, poignées), au repos — A81`)
     await page.keyboard.press('Escape')
     await page.waitForTimeout(400)
     await casRepos(j, page, `${tag} 6 · Échap après la lame, retour au repos`)
@@ -662,19 +784,517 @@ async function sectionP(j, query, tag) {
   }
 }
 
+/* ───────────────────────── (S) les surcouches vivantes (A81) ───────────────────────── */
+
+/**
+ * LES DÉCORS de (S) et de (T) : le léger direct, le dense chunké, et le dense
+ * LEGACY dézoomé — le pire cas, le calque ENTIER dans le groupe du stage (sa
+ * prémisse ≥ 2 000 renderables est vérifiée par (R)). `BANC_DECORS_S=0,2`
+ * rejoue certains (indices de cette table).
+ */
+const TOUS_DECORS_S = [TOUS_DECORS[0], TOUS_DECORS[1], TOUS_DECORS[4]]
+const DECORS_S = process.env.BANC_DECORS_S === undefined
+  ? TOUS_DECORS_S
+  : process.env.BANC_DECORS_S.split(',').map((i) => TOUS_DECORS_S[Number(i)]).filter((d) => d !== undefined)
+
+const dansVue = (p) => p[0] > 0 && p[0] < W && p[1] > 0 && p[1] < H
+
+/** Une sélection RECTANGLE au centre de la vue, par les vrais contrôles. Rend
+ * le nombre de traits pris, les instructions du Graphics de la boîte et les
+ * poignées (px écran) — la prémisse de tout ce qui suit. */
+async function selectionnerRect(page, cdp, [x0, y0, x1, y1] = [440, 260, 840, 540]) {
+  await choisirOutil(page, 'selection')
+  await choisirModeSelection(page, 'rect')
+  await geste(cdp, segment(x0, y0, x1, y1, 16), { type: 'pen' })
+  await page.waitForTimeout(500)
+  await frame(page, 4)
+  return page.evaluate(() => ({
+    n: window.__encre.selectionIds().length,
+    instr: window.__surcouche('selection').context.instructions.length,
+    poignees: window.__encre.poignees(),
+  }))
+}
+
+/** Un trait à soi au centre, PUIS la sélection rectangle : le décor léger
+ * (`?seed=1`, un trait au hasard) n'en a pas dans le rectangle. */
+async function traitEtSelection(page, cdp) {
+  await choisirOutil(page, 'stylo')
+  await geste(cdp, segment(560, 400, 720, 400, 24, 0.6), { type: 'pen' })
+  await page.waitForTimeout(450) // fondu de naissance, en ms RÉELLES (n°46)
+  return selectionnerRect(page, cdp)
+}
+
+/** Un SURVOL (aucun bouton) : le `pointermove` de la gomme qui ne gomme pas. */
+const survol = (cdp, x, y) =>
+  cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0, pointerType: 'mouse' })
+
+/** L'anneau de la gomme tel qu'il est posé à l'ÉCRAN : bornes du Graphics
+ * (épaisseur comprise), centre, demi-largeur, instructions. Témoin et correctif
+ * se lisent pareil — le témoin trace en (x, y), le correctif en (0, 0) et
+ * déplace le Graphics. */
+const anneau = (page) => page.evaluate(() => {
+  const g = window.__surcouche('gomme')
+  const n = g.context.instructions.length
+  if (n === 0 || !g.visible) return { n, cx: NaN, cy: NaN, demi: NaN }
+  const b = g.getBounds()
+  return { n, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2, demi: (b.maxX - b.minX) / 2 }
+})
+
+/** Les bornes à l'écran du Graphics de la boîte (cadre, tiges, poignées). */
+const bornesBoite = (page) => page.evaluate(() => {
+  const g = window.__surcouche('selection')
+  if (g.context.instructions.length === 0) return null
+  const b = g.getBounds()
+  return [b.minX, b.minY, b.maxX, b.maxY]
+})
+
+/**
+ * (S) — A81 : une surcouche VIVANTE mais immobile ne reconstruit RIEN, et une
+ * surcouche qui change ne reconstruit que SON groupe.
+ *  1. SÉLECTION AU REPOS (boîte, tiges, poignées tracées) : 0/0 sur 30 frames.
+ *  2. UN PAN D'1 PX : la boîte DOIT suivre (le mémo tombe sur la vue — n°51) —
+ *     reconstruction du seul groupe des surcouches, bornes déplacées d'1 px
+ *     comme les poignées ; puis de nouveau 0/0.
+ *  3. GOMME AU SURVOL : 20 mouvements, 0/0, l'anneau centré sur la pointe.
+ *  4. Sa TAILLE change (contre-preuve du mémo de l'anneau) : retracé (1 du
+ *     groupe des surcouches), rayon suivi ; « TOUS LES CALQUES » : le second
+ *     anneau.
+ *  5. CHANGEMENT D'OUTIL : l'anneau disparaît, le repos revient à 0/0.
+ */
+async function sectionS(j) {
+  for (const d of DECORS_S) {
+    const { page, cdp, erreurs, fermer } = await ouvrirDecor(BASE, d)
+    try {
+      /* ── 1. sélection au repos ── */
+      const s = await traitEtSelection(page, cdp)
+      const okSel = s.n >= 1 && s.instr > 0 && s.poignees !== null && dansVue(s.poignees.nw) && dansVue(s.poignees.se)
+      j.cas(`(S) ${d.nom} · prémisse : une sélection vivante, sa boîte tracée, ses poignées dans la vue`, '≥ 1 trait pris, Graphics de la boîte non vide, poignées nw/se dans la vue',
+        `${s.n} trait(s) · ${s.instr} instr. · nw ${s.poignees ? s.poignees.nw.map((v) => v.toFixed(1)).join(',') : '—'} · se ${s.poignees ? s.poignees.se.map((v) => v.toFixed(1)).join(',') : '—'}`,
+        okSel)
+      if (!okSel) continue
+      // Teinte, barre, montages : la convergence en ms RÉELLES (n°46).
+      await page.waitForTimeout(800)
+      await frame(page, 10)
+      await arreter(page)
+      let repos
+      let pan
+      let apresPan
+      let force
+      let b0
+      let b1
+      let p0
+      let p1
+      try {
+        repos = await piloter(page, 30)
+        b0 = await bornesBoite(page)
+        p0 = await page.evaluate(() => window.__encre.poignees().nw)
+        await page.evaluate(() => window.__encre.camera.panDirect(1, 0))
+        pan = await piloter(page, 2)
+        b1 = await bornesBoite(page)
+        p1 = await page.evaluate(() => window.__encre.poignees().nw)
+        apresPan = await piloter(page, 20)
+        // CONTRE-PREUVE du compteur des surcouches : la boîte vidée de force à
+        // chaque frame (un écrivain ÉTRANGER au mémo — la boîte disparaît
+        // jusqu'au prochain changement de clef, c'est le contrat écrit sur
+        // `selBoxDrawn` : tout passe par `clearSelGfx`).
+        force = await piloter(page, 10, 'selection')
+      } finally {
+        await repartir(page)
+      }
+      j.cas(`(S) ${d.nom} · SÉLECTION AU REPOS, 30 frames pilotées`, 'groupe du stage 0 · groupe des surcouches 0',
+        `stage ${somme(repos.par)} · surcouches ${somme(repos.parS)} (causes : ${repos.causes.join(' ') || '—'})`,
+        somme(repos.par) === 0 && somme(repos.parS) === 0)
+      const dx = b0 && b1 ? b1[0] - b0[0] : NaN
+      const dxp = p1[0] - p0[0]
+      j.cas(`(S) ${d.nom} · PAN d'1 px : la boîte suit (le mémo tombe sur la vue)`, 'groupe des surcouches reconstruit ≥ 1 fois ; bornes de la boîte déplacées comme les poignées (Δx = −1 px) ; puis surcouches 0 sur 20',
+        `surcouches ${somme(pan.parS)} · stage ${somme(pan.par)} · Δx bornes ${dx.toFixed(4)} · Δx poignée nw ${dxp.toFixed(4)} · après : surcouches ${somme(apresPan.parS)}, stage ${somme(apresPan.par)}`,
+        somme(pan.parS) >= 1 && Math.abs(dx - dxp) < 1e-3 && Math.abs(dxp + 1) < 1e-3 && somme(apresPan.parS) === 0)
+      j.cas(`(S) ${d.nom} · CP · la boîte vidée de force à chaque frame : le compteur des surcouches le voit-il ?`, '0 reconstruction du groupe des surcouches (ce serait une sonde aveugle)',
+        `surcouches ${somme(force.parS)} · stage ${somme(force.par)} sur 10`, somme(force.parS) === 0, { contrePreuve: true })
+
+      /* ── 3. gomme au survol ── */
+      await page.keyboard.press('Escape')
+      await choisirOutil(page, 'gomme')
+      await survol(cdp, 590, 400)
+      await frame(page, 4)
+      await arreter(page)
+      const trace = []
+      const traceS = []
+      let a1
+      let a2
+      let a3
+      let taille
+      let tous
+      let r0
+      let x = 0
+      let y = 0
+      try {
+        for (let k = 0; k < 20; k++) {
+          x = 600 + 9 * k
+          y = 400 + 4 * k
+          await survol(cdp, x, y)
+          const r = await piloter(page, 1)
+          trace.push(r.par[0])
+          traceS.push(r.parS[0])
+        }
+        a1 = await anneau(page)
+        r0 = await page.evaluate(() => window.__encre.tools.eraserSettings.size)
+        await page.evaluate((r) => { window.__encre.tools.eraserSettings.size = r + 6 }, r0)
+        await survol(cdp, x + 5, y)
+        taille = await piloter(page, 1)
+        a2 = await anneau(page)
+        await page.evaluate(() => window.__encre.tools.setEraserAllLayers(true))
+        await survol(cdp, x + 10, y)
+        tous = await piloter(page, 1)
+        a3 = await anneau(page)
+        await page.evaluate((r) => {
+          window.__encre.tools.setEraserAllLayers(false)
+          window.__encre.tools.eraserSettings.size = r
+        }, r0)
+        await survol(cdp, x, y)
+        await piloter(page, 2)
+      } finally {
+        await repartir(page)
+      }
+      j.cas(`(S) ${d.nom} · GOMME AU SURVOL, 20 mouvements (1 frame chacun)`, 'groupe du stage 0 · groupe des surcouches 0 · l’anneau centré sur la pointe (± 0,5 px)',
+        `stage ${somme(trace)} · surcouches ${somme(traceS)} · anneau (${a1.cx.toFixed(2)}, ${a1.cy.toFixed(2)}) pour la pointe (${x}, ${y}), ${a1.n} instr.`,
+        somme(trace) === 0 && somme(traceS) === 0 && a1.n > 0 && Math.abs(a1.cx - x) <= 0.5 && Math.abs(a1.cy - y) <= 0.5)
+      j.cas(`(S) ${d.nom} · gomme : sa TAILLE change (+6 px), un survol`, 'retracé : surcouches 1, stage 0 ; demi-largeur = rayon + 0,75 (épaisseur 1,5) au ± 0,6 px près',
+        `surcouches ${taille.parS[0]} · stage ${taille.par[0]} · demi ${a1.demi.toFixed(2)} → ${a2.demi.toFixed(2)} (rayon ${r0} → ${r0 + 6})`,
+        taille.parS[0] === 1 && taille.par[0] === 0 && Math.abs(a2.demi - (r0 + 6 + 0.75)) <= 0.6 && Math.abs(a2.cx - (x + 5)) <= 0.5)
+      j.cas(`(S) ${d.nom} · gomme : portée « TOUS LES CALQUES », un survol`, 'le second anneau (rayon + 4) : surcouches 1, stage 0 ; demi-largeur = rayon + 4 + 0,5',
+        `surcouches ${tous.parS[0]} · stage ${tous.par[0]} · demi ${a3.demi.toFixed(2)} · ${a3.n} instr.`,
+        tous.parS[0] === 1 && tous.par[0] === 0 && Math.abs(a3.demi - (r0 + 6 + 4.5)) <= 0.6 && a3.n > a2.n)
+
+      /* ── 5. changement d'outil ── */
+      await choisirOutil(page, 'stylo')
+      await page.waitForTimeout(200)
+      const a4 = await anneau(page)
+      j.cas(`(S) ${d.nom} · changement d'outil : l'anneau disparaît`, 'Graphics de la gomme vide', `${a4.n} instr.`, a4.n === 0)
+      await casReposSurcouches(j, page, `(S) ${d.nom} · repos sous la brosse après la gomme`)
+      j.cas(`(S) ${d.nom} · aucune erreur de page`, '[]', erreurs.slice(0, 2), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+}
+
+/* ───────────────────── (X) les overlays au pixel, témoin contre ce build (A81) ───────────────────── */
+
+/** L'écran PRÉSENTÉ entier (compositeur) : la barre de sélection, qui se place
+ * d'après l'emprise de la boîte (`syncBarreGeste`), en fait partie. */
+const ECRAN = { x: 0, y: 0, width: W, height: H }
+const capturerEcran = async (page) => {
+  await frame(page, 4)
+  return decoderPng(await page.screenshot({ type: 'png', clip: ECRAN }))
+}
+/** Pixels qui diffèrent (un canal > 2) et le pire écart de canal. */
+function ecart(a, b) {
+  let n = 0
+  let pire = 0
+  for (let i = 0; i < a.px.length; i += a.bpp) {
+    const d = Math.max(Math.abs(a.px[i] - b.px[i]), Math.abs(a.px[i + 1] - b.px[i + 1]), Math.abs(a.px[i + 2] - b.px[i + 2]))
+    if (d > 2) n++
+    if (d > pire) pire = d
+  }
+  return { n, pire }
+}
+/** Les teintes des surcouches dans une capture : l'accent BLEU (cadre,
+ * poignées d'échelle), le JAUNE (nœud de boîte, guide jaune), le VERT (nœud de
+ * rotation), le ROUGEÂTRE de la référence (aplat rouge à 50 %). */
+function teintes(img) {
+  let bleu = 0
+  let jaune = 0
+  let vert = 0
+  let rouge = 0
+  for (let i = 0; i < img.px.length; i += img.bpp) {
+    const r = img.px[i]
+    const g = img.px[i + 1]
+    const b = img.px[i + 2]
+    if (b >= 200 && b - r > 40) bleu++
+    if (r >= 200 && g >= 170 && b <= 90) jaune++
+    if (g >= 150 && r <= 120 && b <= 140 && g - r > 50) vert++
+    if (r >= 200 && r - g > 80 && r - b > 80) rouge++
+  }
+  return { bleu, jaune, vert, rouge }
+}
+
+/* La référence (les helpers de `banc-reference-composite.mjs`, recopiés) : une
+ * image PNG rouge unie par le VRAI sélecteur, la case « Au-dessus de l'encre ». */
+async function pngRouge(page) {
+  const url = await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 64
+    c.height = 48
+    const x = c.getContext('2d')
+    x.fillStyle = '#ff0000'
+    x.fillRect(0, 0, 64, 48)
+    return c.toDataURL('image/png')
+  })
+  return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+}
+async function importerReference(page) {
+  await page.setInputFiles('#ref-fichier', { name: 'rouge.png', mimeType: 'image/png', buffer: await pngRouge(page) })
+  await page.waitForFunction(() => window.__encre.reference().chargee === true, null, { timeout: 10000 })
+  await frame(page, 3)
+}
+const panneauOuvert = (page, id) => page.evaluate((i) => document.getElementById(i).classList.contains('ouvert'), id)
+async function panneauActions(page, veut) {
+  for (let i = 0; i < 3 && (await panneauOuvert(page, 'actions')) !== veut; i++) {
+    await page.click('#btn-actions')
+    await page.waitForTimeout(160)
+  }
+  if ((await panneauOuvert(page, 'actions')) !== veut) throw new Error(`le panneau #actions refuse de ${veut ? 's’ouvrir' : 'se fermer'}`)
+  await frame(page, 2)
+}
+async function referenceDessus(page) {
+  await panneauActions(page, true)
+  await page.check('#ref-dessus')
+  await page.waitForTimeout(120)
+  await panneauActions(page, false)
+  await frame(page, 3)
+}
+async function referenceRetirer(page) {
+  await panneauActions(page, true)
+  await page.click('#ref-retirer')
+  await page.waitForTimeout(120)
+  await panneauActions(page, false)
+  await frame(page, 3)
+}
+
+/** Les points du BORD HAUT de la boîte (entre ses poignées nw et ne) où il n'y
+ * a RIEN sous la boîte (alpha nul au pick, AVANT la sélection) : là, l'export
+ * doit rendre le papier — une surcouche dans l'image s'y verrait en bleu. */
+const POINTS_BORD = 24
+
+/** Le scénario de (X), joué À L'IDENTIQUE sur le témoin et sur ce build. */
+async function scenarioX(base, query) {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query, w: W, h: H, base })
+  const r = { cap: {}, s: {} }
+  try {
+    await frame(page, 8)
+    await page.waitForTimeout(2500)
+    await frame(page, 20)
+    await installer(page)
+    // Ce qu'il y a SOUS les futures surcouches, avant elles (pick du stage).
+    const fondPick = (pts) => page.evaluate((pts) => pts.map(([x, y]) => window.__encre.pick(x, y)), pts)
+
+    /* 1. la boîte au repos ; puis 1 px de pan (contre-preuve du comparateur), et retour */
+    const sel = await selectionnerRect(page, cdp)
+    r.s.selection = { n: sel.n, instr: sel.instr }
+    await page.waitForTimeout(700)
+    r.cap.repos = await capturerEcran(page)
+    r.cap.repos2 = await capturerEcran(page)
+    await page.evaluate(() => window.__encre.camera.panDirect(1, 0))
+    r.cap.pan1 = await capturerEcran(page)
+    await page.evaluate(() => window.__encre.camera.panDirect(-1, 0))
+    r.cap.retour = await capturerEcran(page)
+
+    /* 2. export PNG pendant la sélection : aucune surcouche dans l'image */
+    const q = await page.evaluate(() => window.__encre.poignees())
+    const bord = []
+    for (let i = 1; i < POINTS_BORD; i++) {
+      const t = i / POINTS_BORD
+      bord.push([Math.round(q.nw[0] + (q.ne[0] - q.nw[0]) * t), Math.round(q.nw[1] + (q.ne[1] - q.nw[1]) * t)])
+    }
+    const ecranBord = await fondPick(bord)
+    await page.evaluate(() => { window.__encre.exporter({ cadre: 'vue' }) })
+    r.s.export = await page.evaluate((pts) => pts.map(([x, y]) => window.__encre.exportPixel(x, y)), bord)
+    r.s.exportEcran = ecranBord
+    r.s.apresExport = await fondPick(bord)
+
+    /* 3. le nœud JAUNE : la boîte tourne de ~25° (angle de boîte, époque) */
+    {
+      const c = [(q.nw[0] + q.se[0]) / 2, (q.nw[1] + q.se[1]) / 2]
+      const [bx, by] = q.boxrot
+      const ray = Math.hypot(bx - c[0], by - c[1])
+      const a0 = Math.atan2(by - c[1], bx - c[0])
+      const arc = []
+      for (let i = 0; i <= 12; i++) {
+        const a = a0 + ((25 * Math.PI) / 180) * (i / 12)
+        arc.push([c[0] + ray * Math.cos(a), c[1] + ray * Math.sin(a)])
+      }
+      await geste(cdp, arc, { type: 'pen' })
+      await page.waitForTimeout(500)
+      r.s.angleBoite = await page.evaluate(() => window.__encre.coutCadre(1).angleCadre)
+      r.cap.angleBoite = await capturerEcran(page)
+    }
+
+    /* 4. le canevas tourné de 30° */
+    await page.evaluate(() => window.__encre.camera.setAngle(Math.PI / 6))
+    await page.waitForTimeout(400)
+    r.cap.canevasTourne = await capturerEcran(page)
+    await page.evaluate(() => window.__encre.camera.setAngle(0))
+    await page.waitForTimeout(300)
+    await frame(page, 6)
+
+    /* 5. glissement AIMANTÉ, capturé PENDANT le geste (guides de snap allumés) */
+    await reglerMagnetisme(page, true)
+    try {
+      const p = await page.evaluate(() => window.__encre.poignees())
+      const c = [(p.nw[0] + p.se[0]) / 2, (p.nw[1] + p.se[1]) / 2]
+      await geste(cdp, segment(c[0], c[1], W / 2 + 3, H / 2 + 2, 20), { type: 'pen', sansRelache: true })
+      await page.waitForTimeout(300)
+      r.s.guides = await page.evaluate(() => {
+        const a = window.__encre.accrochage()
+        return { x: a.guideX, y: a.guideY }
+      })
+      r.cap.glisse = await capturerEcran(page)
+      await relacher(cdp, W / 2 + 3, H / 2 + 2)
+      await page.waitForTimeout(500)
+      r.cap.apresGlisse = await capturerEcran(page)
+    } finally {
+      await reglerMagnetisme(page, false)
+    }
+
+    /* 6. la référence AU-DESSUS, par-dessus la boîte */
+    await importerReference(page)
+    await referenceDessus(page)
+    await page.waitForTimeout(300)
+    r.cap.reference = await capturerEcran(page)
+    r.s.ordre = await page.evaluate(() => {
+      const E = window.__encre
+      const ch = E.app.stage.children
+      const ref = ch.findIndex((c) => c !== E.stack.host && c !== E.tiles.layer && c.label !== 'surcouches' && !(c.context) && c.children.length > 0)
+      const surc = typeof E.surcouches === 'function'
+        ? ch.indexOf(E.surcouches().groupe)
+        : ch.findIndex((c) => c.context !== undefined) // témoin : la 1re surcouche
+      return { ref, surc, n: ch.length }
+    })
+    await referenceRetirer(page)
+
+    /* 7. la gomme : l'anneau au survol, sa taille, « tous les calques », l'export */
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    await choisirOutil(page, 'gomme')
+    const PG = [610, 380]
+    await survol(cdp, PG[0], PG[1])
+    await page.waitForTimeout(200)
+    r.cap.gomme = await capturerEcran(page)
+    r.s.gomme = await anneau(page)
+    await page.evaluate(() => { window.__encre.tools.eraserSettings.size += 15 })
+    await survol(cdp, 700, 430)
+    await page.waitForTimeout(200)
+    r.cap.gommeTaille = await capturerEcran(page)
+    r.s.gommeTaille = await anneau(page)
+    await page.evaluate(() => window.__encre.tools.setEraserAllLayers(true))
+    await survol(cdp, 720, 440)
+    await page.waitForTimeout(200)
+    r.cap.gommeTous = await capturerEcran(page)
+    r.s.gommeTous = await anneau(page)
+    // L'export pendant le survol : les points de l'anneau intérieur.
+    const ra = await page.evaluate(() => window.__encre.tools.eraserSettings.size)
+    const ptsAnneau = []
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2
+      ptsAnneau.push([Math.round(720 + ra * Math.cos(a)), Math.round(440 + ra * Math.sin(a))])
+    }
+    r.s.anneauEcran = await fondPick(ptsAnneau)
+    await page.evaluate(() => { window.__encre.exporter({ cadre: 'vue' }) })
+    r.s.anneauExport = await page.evaluate((pts) => pts.map(([x, y]) => window.__encre.exportPixel(x, y)), ptsAnneau)
+    await page.evaluate(() => window.__encre.tools.setEraserAllLayers(false))
+    r.erreurs = erreurs.slice(0, 3)
+  } finally {
+    await fermer()
+  }
+  return r
+}
+
+/** L'ACCENT des surcouches (0a84ff), antialiasé sur papier compris — et PAS le
+ * bleu d'encre du semis (2662d9, b = 217) : b ≥ 240. */
+const estBleu = (p) => p !== null && p[2] >= 240 && p[2] - p[0] > 40
+const estPapier = (p) => p !== null && Math.abs(p[0] - 247) <= 3 && Math.abs(p[1] - 245) <= 3 && Math.abs(p[2] - 240) <= 3
+
+/**
+ * (X) — LES OVERLAYS AU PIXEL, témoin (l'arbre d'avant, `ENCRE_URL_TEMOIN`)
+ * contre ce build, sur l'ÉCRAN PRÉSENTÉ entier (barre de sélection comprise) :
+ * boîte au repos, retour après 1 px de pan, boîte tournée au nœud jaune,
+ * canevas tourné, glissement aimanté PENDANT le geste (guides), référence
+ * au-dessus de la boîte, anneau de gomme (taille, tous les calques). Attendu :
+ * IDENTIQUE au pixel pour tout ce qui passe par la boîte ; ≤ 3 niveaux de canal
+ * pour l'anneau (tracé en (0,0) puis déplacé : un arrondi f32 au 1/10 000 de px
+ * peut toucher l'antialiasing). Et l'EXPORT PNG ne porte aucune surcouche.
+ * Contre-preuves : la capture d'1 px de pan doit DIFFÉRER du repos ; deux
+ * captures du même état doivent être identiques (sinon l'oracle ne vaut rien).
+ */
+async function sectionX(j) {
+  if (TEMOIN === null) {
+    j.nonJoue('(X) overlays au pixel, témoin contre ce build', 'ENCRE_URL_TEMOIN absent — servir l’arbre d’avant (git archive HEAD) sur un autre port et le passer')
+    return
+  }
+  for (const [query, tag] of [['?seed=8000', '(X)'], ['?seed=8000&legacy=1', '(X legacy)']]) {
+    const t = await scenarioX(TEMOIN, query)
+    const b = await scenarioX(BASE, query)
+    j.cas(`${tag} prémisse · une sélection et sa boîte, les deux arbres`, '≥ 1 trait, boîte tracée, même sélection',
+      `témoin ${JSON.stringify(t.s.selection)} · build ${JSON.stringify(b.s.selection)}`,
+      b.s.selection.n >= 1 && b.s.selection.instr > 0 && t.s.selection.n === b.s.selection.n)
+    j.cas(`${tag} prémisse · deux captures du même état sont identiques (oracle stable)`, 'Δ 0 dans chaque arbre',
+      `témoin ${JSON.stringify(ecart(t.cap.repos, t.cap.repos2))} · build ${JSON.stringify(ecart(b.cap.repos, b.cap.repos2))}`,
+      ecart(t.cap.repos, t.cap.repos2).n === 0 && ecart(b.cap.repos, b.cap.repos2).n === 0)
+    j.cas(`${tag} CP · 1 px de pan change l'écran (le comparateur voit-il un écart ?)`, 'Δ 0 (ce serait un comparateur aveugle)',
+      JSON.stringify(ecart(b.cap.repos, b.cap.pan1)), ecart(b.cap.repos, b.cap.pan1).n === 0, { contrePreuve: true })
+    const tz = teintes(b.cap.repos)
+    j.cas(`${tag} prémisse · la boîte est À L'ÉCRAN (cadre et poignées bleus, nœud jaune, nœud vert)`, 'bleu > 100, jaune > 10, vert > 10',
+      JSON.stringify(tz), tz.bleu > 100 && tz.jaune > 10 && tz.vert > 10)
+    for (const k of ['repos', 'pan1', 'retour', 'angleBoite', 'canevasTourne', 'glisse', 'apresGlisse', 'reference']) {
+      const e = ecart(t.cap[k], b.cap[k])
+      j.cas(`${tag} ${k} — témoin et build IDENTIQUES à l'écran`, 'Δ 0', JSON.stringify(e), e.n === 0)
+    }
+    j.cas(`${tag} retour après 1 px de pan : la boîte revient au pixel (mémo ré-armé sur la bonne clef)`, 'Δ 0 avec le repos d’avant',
+      JSON.stringify(ecart(b.cap.repos, b.cap.retour)), ecart(b.cap.repos, b.cap.retour).n === 0)
+    j.cas(`${tag} prémisse · le nœud jaune a tourné la boîte`, 'angle de boîte ≠ 0, le même dans les deux arbres',
+      `témoin ${t.s.angleBoite}° · build ${b.s.angleBoite}°`, b.s.angleBoite !== 0 && t.s.angleBoite === b.s.angleBoite)
+    j.cas(`${tag} prémisse · l'aimant a allumé un guide PENDANT le glissement`, 'guide X ou Y non nul, les mêmes dans les deux arbres',
+      `témoin ${JSON.stringify(t.s.guides)} · build ${JSON.stringify(b.s.guides)}`,
+      (b.s.guides.x !== null || b.s.guides.y !== null) && JSON.stringify(t.s.guides) === JSON.stringify(b.s.guides))
+    const tr = teintes(b.cap.reference)
+    j.cas(`${tag} référence AU-DESSUS : posée après le groupe des surcouches, visible (rougeâtre) avec la boîte`, 'indice de la référence > indice des surcouches ; rougeâtre > 1 000, bleu > 20',
+      `build ${JSON.stringify(b.s.ordre)} · témoin ${JSON.stringify(t.s.ordre)} · ${JSON.stringify(tr)}`,
+      b.s.ordre.ref > b.s.ordre.surc && b.s.ordre.surc >= 0 && tr.rouge > 1000 && tr.bleu > 20)
+    // L'export : sur le bord haut de la boîte, l'écran montre l'accent avant
+    // ET après la capture (les surcouches sont RENDUES) ; l'image, jamais.
+    const n = b.s.export.length
+    const bleusAvant = b.s.exportEcran.filter(estBleu).length
+    const bleusApres = b.s.apresExport.filter(estBleu).length
+    const bleusExport = b.s.export.filter(estBleu).length
+    j.cas(`${tag} EXPORT PNG pendant la sélection : aucune surcouche dans l'image, et rendues après`, 'bord haut de la boîte : accent à l’écran avant et après (≥ moitié des points) ; 0 dans l’export',
+      `écran avant ${bleusAvant}/${n} · après ${bleusApres}/${n} · export ${bleusExport}/${n} (ex. ${b.s.export.slice(0, 3).map((p) => p?.join(',')).join(' | ')})`,
+      bleusAvant >= n / 2 && bleusApres >= n / 2 && bleusExport === 0)
+    for (const k of ['gomme', 'gommeTaille', 'gommeTous']) {
+      const e = ecart(t.cap[k], b.cap[k])
+      j.cas(`${tag} ${k} — témoin et build à l'écran`, 'pire écart de canal ≤ 3 (arrondi f32 du tracé déplacé)', JSON.stringify(e), e.pire <= 3)
+    }
+    j.cas(`${tag} prémisse · l'anneau suit la pointe, sa taille, sa portée — les mêmes dans les deux arbres`, 'centres et demi-largeurs égaux au 1/100 de px ; l’anneau « tous » plus large',
+      `témoin ${[t.s.gomme, t.s.gommeTaille, t.s.gommeTous].map((a) => `(${a.cx.toFixed(2)},${a.cy.toFixed(2)}) ±${a.demi.toFixed(2)}`).join(' ')} · build ${[b.s.gomme, b.s.gommeTaille, b.s.gommeTous].map((a) => `(${a.cx.toFixed(2)},${a.cy.toFixed(2)}) ±${a.demi.toFixed(2)}`).join(' ')}`,
+      [['gomme'], ['gommeTaille'], ['gommeTous']].every(([k]) => Math.abs(t.s[k].cx - b.s[k].cx) < 0.01 && Math.abs(t.s[k].cy - b.s[k].cy) < 0.01 && Math.abs(t.s[k].demi - b.s[k].demi) < 0.01) &&
+        b.s.gommeTous.demi > b.s.gommeTaille.demi && Math.abs(b.s.gomme.cx - 610) <= 0.5)
+    const anneauVu = b.s.anneauEcran.filter((p) => p[3] > 0 && !estPapier(p)).length
+    const anneauExport = b.s.anneauExport.filter((p) => p !== null && !estPapier(p)).length
+    j.cas(`${tag} EXPORT PNG pendant le survol de la gomme : pas d'anneau dans l'image`, 'anneau à l’écran (prémisse : ≥ 8/16 points tracés) ; l’export rend le papier sur ≥ 14/16 (de l’encre peut passer dessous)',
+      `écran ${anneauVu}/16 tracés · export ${16 - anneauExport}/16 papier`, anneauVu >= 8 && 16 - anneauExport >= 14)
+    j.cas(`${tag} aucune erreur de page`, '0 / 0', `${t.erreurs.length} / ${b.erreurs.length} ${b.erreurs.join(' ')}`, t.erreurs.length === 0 && b.erreurs.length === 0)
+  }
+}
+
 /* ───────────────────────── le témoin ───────────────────────── */
 
+/**
+ * LE TÉMOIN (`ENCRE_URL_TEMOIN` = l'arbre d'avant A81) DOIT TOMBER là où (S) est
+ * vert : une sélection au repos y reconstruit le groupe du STAGE à chaque frame,
+ * un survol de la gomme à chaque mouvement. Sans témoin, NON JOUÉ (code 3).
+ */
 async function sectionTemoin(j) {
   if (TEMOIN === null) {
-    j.nonJoue('TÉMOIN · le groupe du stage est-il reconstruit au repos sur l’arbre d’avant ?',
+    j.nonJoue('TÉMOIN · sélection au repos et gomme au survol sur l’arbre d’avant',
       'ENCRE_URL_TEMOIN absent — servir l’arbre d’avant (git archive HEAD) sur un autre port et le passer')
     return
   }
-  const { page, fermer } = await ouvrir({ query: '?seed=1', w: W, h: H, base: TEMOIN })
+  const d = TOUS_DECORS[1]
+  const { page, cdp, fermer } = await ouvrirDecor(TEMOIN, d)
   try {
-    await frame(page, 8)
-    await page.waitForTimeout(1000)
-    await installer(page)
+    const s = await traitEtSelection(page, cdp)
+    await page.waitForTimeout(800)
+    await frame(page, 10)
     await arreter(page)
     let r
     try {
@@ -682,25 +1302,46 @@ async function sectionTemoin(j) {
     } finally {
       await repartir(page)
     }
-    j.cas('TÉMOIN · REPOS, 30 frames pilotées (l’arbre d’avant DOIT tomber)', '0 reconstruction du groupe du stage',
-      `${somme(r.par)} sur 30 (causes : ${r.causes.join(' ')})`, somme(r.par) === 0, { contrePreuve: true })
+    j.cas(`TÉMOIN · ${d.nom} · SÉLECTION AU REPOS, 30 frames (l’arbre d’avant DOIT tomber)`, '0 reconstruction du groupe du stage',
+      `${somme(r.par)} sur 30 · ${s.n} trait(s), ${s.instr} instr. (causes : ${r.causes.join(' ')})`, somme(r.par) === 0, { contrePreuve: true })
+    await page.keyboard.press('Escape')
+    await choisirOutil(page, 'gomme')
+    await survol(cdp, 590, 400)
+    await frame(page, 4)
+    await arreter(page)
+    const trace = []
+    try {
+      for (let k = 0; k < 20; k++) {
+        await survol(cdp, 600 + 9 * k, 400 + 4 * k)
+        trace.push((await piloter(page, 1)).par[0])
+      }
+    } finally {
+      await repartir(page)
+    }
+    j.cas(`TÉMOIN · ${d.nom} · GOMME AU SURVOL, 20 mouvements (DOIT tomber)`, '0 reconstruction du groupe du stage',
+      `${somme(trace)} sur 20`, somme(trace) === 0, { contrePreuve: true })
   } finally {
     await fermer()
   }
 }
 
 /**
- * `BANC_SECTIONS=R,P,L,W` (défaut : toutes) — le banc complet dépasse dix
+ * `BANC_SECTIONS=R,P,L,S,X,W` (défaut : toutes) — le banc complet dépasse dix
  * minutes sur l'Air chargé ; chaque section se rejoue seule. R = reconstructions,
- * P = overlays en direct, L = overlays en `?legacy=1`, W = témoin. Chaque
- * section porte sa contre-preuve (R, P, L) ou EST une contre-preuve (W).
+ * P = overlays en direct, L = overlays en `?legacy=1`, S = surcouches vivantes
+ * (A81), X = overlays au pixel témoin contre build (A81), W = témoin. Chaque
+ * section porte sa contre-preuve (R, P, L, X) ou EST une contre-preuve (W) ;
+ * (S) s'appuie sur celles de (R) (les deux compteurs) et sur ses propres cas
+ * qui DOIVENT reconstruire (pan, taille de la gomme).
  */
-const SECTIONS = (process.env.BANC_SECTIONS ?? 'R,P,L,W').split(',')
+const SECTIONS = (process.env.BANC_SECTIONS ?? 'R,P,L,S,X,W').split(',')
 
-await jouer('BANC — le groupe de rendu du stage au repos (A79)', async (j) => {
+await jouer('BANC — le groupe de rendu du stage au repos (A79) et les surcouches (A81)', async (j) => {
   if (SECTIONS.includes('R')) await sectionR(j)
   if (SECTIONS.includes('P')) await sectionP(j, '?seed=1', '(P)')
   if (SECTIONS.includes('L')) await sectionP(j, '?seed=1&legacy=1', '(P legacy)')
+  if (SECTIONS.includes('S')) await sectionS(j)
+  if (SECTIONS.includes('X')) await sectionX(j)
   if (SECTIONS.includes('W')) await sectionTemoin(j)
   if (TEMPS) await sectionT(j)
 })

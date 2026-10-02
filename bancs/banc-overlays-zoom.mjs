@@ -103,10 +103,12 @@ const ZOOM_HAUT = 1e308
 const DELAI_MS = 20000
 /** L'ancre des échelons : loin de la scène, dans un coin libre. */
 const COIN = [1150, 690]
-/** Les noms des six Graphics d'outil, dans l'ordre où `main.ts` les pose en fin
- * de `stage` (`guidesOverlay, texteOverlay, selGfx, lassoGfx, cutGfx,
- * eraserGfx`). Une image de référence posée DESSUS s'y intercalerait : ces
- * scènes n'en ont pas, et la prémisse le vérifie (six Graphics trouvés). */
+/** Les noms des six Graphics d'outil, dans l'ordre où `main.ts` les pose
+ * (`guidesOverlay, texteOverlay, selGfx, lassoGfx, cutGfx, eraserGfx`) : depuis
+ * A81 ce sont les enfants du groupe de rendu `__encre.surcouches().groupe`, et
+ * rien d'autre ne s'y range ; sur un arbre d'avant A81 (témoin), les six
+ * derniers du `stage` — une image de référence posée DESSUS s'y intercalerait :
+ * ces scènes n'en ont pas, et la prémisse le vérifie (six Graphics trouvés). */
 const NOMS = ['guides', 'texte', 'sélection', 'lasso', 'lame', 'gomme']
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
@@ -166,7 +168,7 @@ const sonde = (page) =>
       }
       return { instructions, nonFinis, maxAbs }
     }
-    const ch = E.app.stage.children
+    const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
     const out = {}
     let trouves = 0
     for (let k = 0; k < noms.length; k++) {
@@ -433,7 +435,8 @@ const boiteTexte = (page) =>
  * au point donné. */
 const ecartAuTraceTexte = (page, pt) =>
   page.evaluate(([x, y]) => {
-    const ch = window.__encre.app.stage.children
+    const E = window.__encre
+    const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
     const g = ch[ch.length - 5]
     let best = Infinity
     for (const i of g.context.instructions) {
@@ -472,7 +475,7 @@ const tracesPoses = (page, n0) =>
 const releveBit = (page) =>
   page.evaluate((noms) => {
     const E = window.__encre
-    const ch = E.app.stage.children
+    const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
     const dump = (g) =>
       (g?.context?.instructions ?? []).map((i) => [
         i.action,
@@ -497,7 +500,7 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
     try {
       const s = await page.evaluate(() => {
         const E = window.__encre
-        const ch = E.app.stage.children
+        const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
         // Un disque à 2·10⁹ px dans le Graphics de la LAME (vide au repos).
         const g = ch[ch.length - 2]
         g.circle(2e9, 10, 5).fill(0xff0000)

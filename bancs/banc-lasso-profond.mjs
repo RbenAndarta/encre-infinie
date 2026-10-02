@@ -176,17 +176,18 @@ async function deselectionner(page) {
 
 /**
  * LA SONDE DU TRACÉ — ce que le Graphics du LASSO contient, lu dans ses
- * instructions : il est le troisième en partant de la fin du `stage` (`selGfx,
- * lassoGfx, cutGfx, eraserGfx`, dans cet ordre, `main.ts`) — une référence
- * posée en DESSUS s'y intercalerait, ces décors n'en ont pas. La même sonde
- * pour le témoin et pour le correctif : rien ne vient de l'app qu'on mesure.
- * Sa justesse est une PRÉMISSE du banc (elle voit la frontière après un lasso,
- * plus rien après Échap).
+ * instructions : trouvé par son NOM (`__encre.surcouches().lasso`) depuis A81,
+ * qui range les surcouches dans un groupe de rendu à elles ; sur un arbre
+ * d'avant A81 (témoin), il est le troisième en partant de la fin du `stage`
+ * (`selGfx, lassoGfx, cutGfx, eraserGfx`) — une référence posée en DESSUS s'y
+ * intercalerait, ces décors n'en ont pas. Sa justesse est une PRÉMISSE du banc
+ * (elle voit la frontière après un lasso, plus rien après Échap).
  */
 const sonde = (page, max = 20000) =>
   page.evaluate((m) => {
-    const ch = window.__encre.app.stage.children
-    const g = ch[ch.length - 3]
+    const E = window.__encre
+    const ch = E.app.stage.children
+    const g = typeof E.surcouches === 'function' ? E.surcouches().lasso : ch[ch.length - 3]
     const ins = g?.context?.instructions
     if (!Array.isArray(ins)) return null
     let instructions = 0

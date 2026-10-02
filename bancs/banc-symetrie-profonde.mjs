@@ -279,7 +279,14 @@ const projeter = (page, ids) =>
 const traceGuides = (page) =>
   page.evaluate(() => {
     const E = window.__encre
-    const g = E.app.stage.children.find((x) => x.label === 'guides')
+    // Depuis A81, les surcouches vivent dans un groupe de rendu dédié : on les
+    // trouve par la sonde `__encre.surcouches()`, sinon (build d'avant) sur le
+    // stage. INTROUVABLE = ÉCHEC NET (garde A81) : sans cela, chaque cas
+    // d'ABSENCE (« hors de portée », 0 segment) passerait au vert sans rien prouver.
+    const g = typeof E.surcouches === 'function' && E.surcouches().guides !== undefined
+      ? E.surcouches().guides
+      : E.app.stage.children.find((x) => x.label === 'guides')
+    if (g === undefined) throw new Error('banc : Graphics « guides » introuvable (ni dans les surcouches ni sur le stage)')
     const segs = []
     const disques = []
     for (const i of g?.context?.instructions ?? []) {

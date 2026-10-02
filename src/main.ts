@@ -7005,7 +7005,28 @@ const cutGfx = new Graphics()
 // l'export par construction. Placé juste après celui des guides : les deux
 // peuvent coexister à l'écran (une grille sous un bloc de texte), et le texte
 // passe DEVANT parce que c'est lui qu'on est en train de composer.
-app.stage.addChild(guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
+/**
+ * UN GROUPE DE RENDU À ELLES (A81) — c'est ce qui ferme la classe d'A79 au
+ * lieu d'en chasser les membres un par un. En Pixi 8.19, toute mise à jour d'un
+ * `Graphics` (`clear()`, nouveau tracé) fait répondre « reconstruis » à
+ * `GraphicsPipe.validateRenderable`, en lot ou non : c'est le groupe de rendu
+ * qui PORTE le Graphics qui refait toutes ses instructions. Enfants directs du
+ * `stage`, les six surcouches faisaient donc reconstruire le groupe du stage —
+ * le calque ENTIER en `?legacy=1` et sur page neuve avant la 1re vignette
+ * (~2,9 ms de frame sur 2 982 renderables, leçon n°200) — et y sautaient la
+ * validation des autres renderables, ruban vif compris (leçon n°198). Ici, une
+ * surcouche redessinée ne reconstruit que ce groupe (six Graphics).
+ *
+ * Même place dans le `stage` (après `host`), même ordre à l'intérieur : rien ne
+ * bouge à l'écran. Une référence posée DESSUS s'ajoute après ce groupe, donc
+ * au-dessus des surcouches, comme avant. `surcouchesVisibles` éteint les six
+ * Graphics un à un et ne touche pas au groupe : basculer leur `visible` ne
+ * salit que lui. `label` : les bancs le trouvent par son nom, jamais par sa
+ * position (`__encre.surcouches`).
+ */
+const groupeSurcouches = new Container({ isRenderGroup: true, label: 'surcouches' })
+groupeSurcouches.addChild(guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
+app.stage.addChild(groupeSurcouches)
 
 /**
  * MÉMO DE LA FRONTIÈRE (vague 6, tranche 2a) — ce que `lassoGfx` contient
@@ -7149,6 +7170,56 @@ function clearLassoGfx(): void {
 }
 
 /**
+ * MÉMO DE LA BOÎTE DE SÉLECTION (A81) — ce que `selGfx` contient DÉJÀ : le
+ * cadre, les tiges et les poignées tracés pour cette clef par `tracerBoite`, ou
+ * `null` s'il n'en sait rien. Le motif de `lassoDrawn` : `drawSelectionBox`
+ * tourne à CHAQUE frame tant qu'une sélection vit, et une sélection au repos
+ * est la situation normale — elle vidait et retraçait tout (cadre, deux tiges,
+ * dix disques) à chaque frame, donc reconstruisait le groupe de rendu qui porte
+ * `selGfx` (leçon n°200), plus une quinzaine d'allocations par frame.
+ *
+ * LA CLEF, ce sont TOUTES les grandeurs dont le tracé AU REPOS dépend (n°51,
+ * n°85) : l'époque de la boîte (géométrie, appartenance, angle de boîte — elle
+ * détermine aussi le nœud et l'état « à cheval »), l'angle de boîte (redondant,
+ * gratuit), la vue de la boîte — `boiteVueX/Y/Z`, c'est-à-dire la SORTIE de
+ * `poserVue` dans le nœud de la sélection, que le tracé lit et rien d'autre :
+ * un pan sous l'ulp de ce nœud ne change ni elle ni un pixel (A42) —, l'angle
+ * du canevas (`handlePositions` le lit en plus de `cosA/sinA`, qu'il écrit avec
+ * lui) et la fenêtre. Pendant un GESTE (glissement, transformation, Distort,
+ * aimant allumé), le tracé lit d'autres sources (matrice, quad, nœud des
+ * guides) : pas de mémo, retracé à chaque frame comme avant, et le mémo tombe.
+ *
+ * L'EMPRISE À L'ÉCRAN (`boiteEcranVue`, `boiteEcrX0/X1/Y1`) est mémorisée avec
+ * le tracé et RÉÉCRITE à chaque frame où le mémo répond : `syncBarreGeste` la
+ * lit juste après, et la laisser à `false` ferait mentir l'écran (n°51).
+ *
+ * ⚠️ DÉCLARÉ AVANT `tools.install` : `clearSelection` (qu'`install` appelle) le
+ * fait tomber par `clearSelGfx` (leçon n°11). Écrivains de `selGfx` : ce mémo
+ * ne tient que si tout passe par `clearSelGfx` + `tracerBoite` — désélection,
+ * `removeStroke` qui vide la sélection, et `drawSelectionBox`.
+ */
+let selBoxDrawn: {
+  epoch: number
+  boxAngle: number
+  vx: number
+  vy: number
+  vz: number
+  angle: number
+  vw: number
+  vh: number
+  x0: number
+  x1: number
+  y1: number
+} | null = null
+
+/** Vide la boîte — sous condition, comme `clearLassoGfx` (A79) ; le mémo, lui,
+ * tombe toujours. */
+function clearSelGfx(): void {
+  if (selGfx.context.instructions.length > 0) selGfx.clear()
+  selBoxDrawn = null
+}
+
+/**
  * LE BOUT GOMME DU STYLET EST POSÉ (P0 n°4, écarts V1 IG1) — ce geste-ci est un
  * geste de GOMME quel que soit l'outil, et l'outil n'a PAS changé.
  *
@@ -7191,22 +7262,54 @@ function finBoutGomme(): void {
   tools.repointerTables(tools.tool)
   // L'anneau disparaît avec le geste. Sous l'outil gomme, le survol suivant
   // le redessine ; sous tout autre outil, plus personne ne l'effacerait.
-  eraserGfx.clear()
+  viderAnneauGomme()
+}
+
+/**
+ * CE QUE PORTE `eraserGfx` (A81) : le rayon de l'anneau tracé autour de (0, 0),
+ * `-1` s'il est vide (jamais un rayon légitime), et sa portée « tous les
+ * calques ». `clear()` + cercle à CHAQUE `pointermove` sous la gomme — survol
+ * compris — reconstruisait le groupe de rendu qui porte le Graphics à chaque
+ * mouvement, dans le chemin pointeur→pixel de la gomme (leçon n°200). L'anneau
+ * ne se retrace plus que quand son rayon ou sa portée change ; suivre la pointe,
+ * c'est DÉPLACER le Graphics (`position`) — un changement de transform, que
+ * Pixi traite par `updateRenderable`, sans reconstruction. Le rayon est en px
+ * écran (`eraserGfx` vit sous le `stage`, sans transform de caméra) : le zoom
+ * n'y entre pas.
+ *
+ * ⚠️ DÉCLARÉS AVANT `tools.install`, qui appelle `updateEraserCursor` (n°11).
+ */
+let anneauGommeR = -1
+let anneauGommeTous = false
+
+/** Vide l'anneau — sous condition, comme `clearLassoGfx` (A79) ; le mémo, lui,
+ * tombe toujours. */
+function viderAnneauGomme(): void {
+  if (eraserGfx.context.instructions.length > 0) eraserGfx.clear()
+  anneauGommeR = -1
 }
 
 function updateEraserCursor(x: number, y: number): void {
-  eraserGfx.clear()
-  if (tools.tool !== 'eraser' && !boutGomme) return
-  eraserGfx.circle(x, y, tools.eraserSize).stroke({ color: 0x666666, width: 1.5 })
-  // PORTÉE MULTI-CALQUES (T16a) : un SECOND anneau, à l'endroit même où la main
-  // regarde. Le bouton du popover dit le réglage, cet anneau dit l'état PENDANT
-  // le geste — et une gomme qui mord tous les calques sans que rien ne le
-  // montre serait le pire état muet possible (elle détruit, et sur des calques
-  // qu'on ne visait pas). Rigoureusement rien de tracé quand la portée est le
-  // calque actif : le court-circuit est la ligne ci-dessus.
-  if (tools.eraserAllLayers) {
-    eraserGfx.circle(x, y, tools.eraserSize + 4).stroke({ color: 0x666666, width: 1 })
+  if (tools.tool !== 'eraser' && !boutGomme) {
+    viderAnneauGomme()
+    return
   }
+  const r = tools.eraserSize
+  const tous = tools.eraserAllLayers
+  if (r !== anneauGommeR || tous !== anneauGommeTous) {
+    viderAnneauGomme()
+    eraserGfx.circle(0, 0, r).stroke({ color: 0x666666, width: 1.5 })
+    // PORTÉE MULTI-CALQUES (T16a) : un SECOND anneau, à l'endroit même où la main
+    // regarde. Le bouton du popover dit le réglage, cet anneau dit l'état PENDANT
+    // le geste — et une gomme qui mord tous les calques sans que rien ne le
+    // montre serait le pire état muet possible (elle détruit, et sur des calques
+    // qu'on ne visait pas). Rigoureusement rien de tracé quand la portée est le
+    // calque actif.
+    if (tous) eraserGfx.circle(0, 0, r + 4).stroke({ color: 0x666666, width: 1 })
+    anneauGommeR = r
+    anneauGommeTous = tous
+  }
+  eraserGfx.position.set(x, y)
 }
 
 // Barre d'actions de sélection (3C, le « Copy & Paste » de la barre
@@ -10282,7 +10385,7 @@ function removeStroke(id: number): void {
   // supprimer un calque — 100 000 appels) ne doit pas payer un `clear()` par
   // trait pour un état qui ne bouge pas.
   if (wasSelected && !hasSelection()) {
-    selGfx.clear()
+    clearSelGfx()
     syncSelectionBar()
   }
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
@@ -17535,7 +17638,7 @@ function clearSelection(): void {
   // sur « personne ne lit la boîte entre ces deux lignes » (garde N28).
   selGeomEpoch++
   syncAngleBox()
-  selGfx.clear()
+  clearSelGfx()
   selLassoWorld = null
   clearLassoGfx() // la frontière disparaît AVEC la sélection, pas une frame après
   syncSelectionBar()
@@ -20656,7 +20759,6 @@ function dessinerChemin(w: number[], nd: number): void {
 }
 
 function drawSelectionBox(): void {
-  selGfx.clear()
   // Pas de boîte tant que ses coins ne sont pas projetés plus bas (U11).
   boiteEcranVue = false
   // La boîte du CADRE (constat n°28) : identique à la bbox droite tant que le
@@ -20672,7 +20774,57 @@ function drawSelectionBox(): void {
   // nœud hors de la chaîne de la caméra : ni cadre ni poignées. À cheval, la
   // barre le dit (grisé et `title`, `syncChevalBoite`) et la formation l'a
   // annoncé (⌘A, lasso) ; la teinte (Color Fill allumé) montre les traits pris.
-  if (!b || !poserVueBoite()) return
+  if (!b || !poserVueBoite()) {
+    clearSelGfx()
+    return
+  }
+  // Le MÉMO (A81, cf. `selBoxDrawn`) : au repos et clef inchangée, `selGfx`
+  // porte déjà ce tracé — on ne réécrit que l'emprise, lue juste après par
+  // `syncBarreGeste`. Les gestes retracent à chaque frame, sans mémo.
+  const enGeste =
+    xforming || movingSel || activeXform !== null || distDst !== null ||
+    !Number.isNaN(snapGuideXv) || !Number.isNaN(snapGuideYv)
+  const d = selBoxDrawn
+  if (
+    !enGeste &&
+    d !== null &&
+    d.epoch === selGeomEpoch &&
+    d.boxAngle === selBoxAngle &&
+    d.vx === boiteVueX &&
+    d.vy === boiteVueY &&
+    d.vz === boiteVueZ &&
+    d.angle === camera.angle &&
+    d.vw === camera.viewW &&
+    d.vh === camera.viewH
+  ) {
+    boiteEcranVue = true
+    boiteEcrX0 = d.x0
+    boiteEcrX1 = d.x1
+    boiteEcrY1 = d.y1
+    return
+  }
+  clearSelGfx()
+  tracerBoite(b)
+  if (enGeste) return
+  selBoxDrawn = {
+    epoch: selGeomEpoch,
+    boxAngle: selBoxAngle,
+    vx: boiteVueX,
+    vy: boiteVueY,
+    vz: boiteVueZ,
+    angle: camera.angle,
+    vw: camera.viewW,
+    vh: camera.viewH,
+    x0: boiteEcrX0,
+    x1: boiteEcrX1,
+    y1: boiteEcrY1,
+  }
+}
+
+/** Le TRACÉ de la boîte dans `selGfx`, vidé par l'appelant — seul appelant :
+ * `drawSelectionBox`, qui vient de poser la vue de la boîte. Écrit aussi
+ * l'emprise à l'écran (`boiteEcranVue`, `boiteEcrX0/X1/Y1`). */
+function tracerBoite(b: [number, number, number, number]): void {
   const toScreen = (wx: number, wy: number): [number, number] => {
     let x = wx
     let y = wy
@@ -20761,8 +20913,8 @@ function drawSelectionBox(): void {
   // plus du même côté). La décision de Reda en 3E (« Procreate fidèle ») n'est
   // pas touchée : le jaune s'AJOUTE, il ne remplace rien.
   if (xforming) return
-  // La vue de la boîte est posée en tête de fonction ; les guides n'écrivent
-  // que `camera.vue*`, jamais `boiteVue*`.
+  // La vue de la boîte est posée par `drawSelectionBox` ; les guides n'écrivent
+  // que `camera.vue*`, jamais `boiteVue*` (le mémo les relit après ce tracé).
   const p = handlePositions(b, true)
   if (p === null) return
   // Une tige par nœud, de SA couleur : le vert monte du bord haut, le jaune
@@ -32387,6 +32539,13 @@ app.ticker.add(
     }
   },
   app,
+  /** LES SURCOUCHES PAR LEUR NOM (A81) — sonde de banc, lecture seule. Elles
+   * vivent dans leur propre groupe de rendu : un banc qui les cherchait par
+   * position en fin de `stage` lirait autre chose. */
+  surcouches: () => ({
+    groupe: groupeSurcouches, guides: guidesOverlay(), texte: texteOverlay(),
+    selection: selGfx, lasso: lassoGfx, lame: cutGfx, gomme: eraserGfx,
+  }),
   tiles,
   index,
   tools,
