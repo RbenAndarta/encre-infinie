@@ -605,9 +605,12 @@ function uniformesMesh(sh: Shader): {
 /**
  * Pose la PROFONDEUR d'un mesh individuel, dans la convention des chunks.
  *
- * Le seul appelant est l'aperçu de découpe : c'est lui qui sort un trait du
- * champ, donc du depth buffer où vit le trou de la gomme pixel. Tout autre mesh
- * garde 0 (« devant tout »), qui est le comportement d'avant ce correctif.
+ * Deux appelants dans `main.ts` : `meshFromGeo`, pour tout mesh qui sort un
+ * trait du champ en gardant sa profondeur (aperçu de découpe, trait glissé ou
+ * sous loupe, bande de gomme glissée — le depth buffer où vit le trou de la gomme
+ * pixel, et depuis A69 la place du trait dans le flux) ; et `replacerApresOrdre`,
+ * quand l'`order` de ce trait change pendant qu'il vit sur son mesh. Un mesh
+ * créé sans profondeur garde 0 (« devant tout »).
  */
 export function grainMeshDepth(sh: Shader, d: number): void {
   uniformesMesh(sh).uDepth = d

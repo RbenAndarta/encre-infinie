@@ -28,3 +28,8 @@ Banc : patch reçu 14/15 KO ; corrigé 47 OK · 0 KO, 3 contre-preuves ; 10 nive
 
 ## Questions de goût (dossier) : déjà versées (§ ColorDrop T4) + « Zone trop imbriquée… gommes venues d'une fusion »
 (refus après une fusion gommée) acceptable ?
+
+
+## Après A69 (commit du 02/10) — À FAIRE avant la contre-garde
+- Dans `appliquerCreneau`, remplacer la branche `if (s.dragging || …) { s.mesh.zIndex = s.order; continue }` par `{ replacerApresOrdre(s); continue }` (la porte d'A69 : profondeur + place + zIndex + ère, bande de gomme glissée et trait doux compris). Garder l'appel à `refaireCoupesFlux` : la coupure du flux d'un DOUX reste à l'appelant.
+- Point à vérifier par la garde de T4 (garde A69 v3, N-a) : `decalerOrdres` s'exécute après les `attacherFlux` ; les `relachees` d'A69 restent dans les anciennes coordonnées et `recoller` peut manquer des fragments — coût seulement (des chunks en plus), rien de visible.

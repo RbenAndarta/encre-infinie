@@ -208,15 +208,59 @@ export function refaireCoupesFlux(ordres: readonly number[]): void {
  * vient de prendre. Une coupure périmée égale à `a` ne coûte qu'un chunk de plus.
  */
 function coupeEntre(a: number, b: number): boolean {
-  if (coupesFlux.length === 0 || !(a < b)) return false
+  return coupeDans(coupesFlux, a, b)
+}
+
+/** La règle de `coupeEntre` sur une liste TRIÉE quelconque (doublons admis) —
+ * les coupures du document ou celles des traits hors champ d'un champ (A69). */
+function coupeDans(coupes: readonly number[], a: number, b: number): boolean {
+  if (coupes.length === 0 || !(a < b)) return false
   let lo = 0
-  let hi = coupesFlux.length
+  let hi = coupes.length
   while (lo < hi) {
     const mi = (lo + hi) >> 1
-    if (coupesFlux[mi]! < a) lo = mi + 1
+    if (coupes[mi]! < a) lo = mi + 1
     else hi = mi
   }
-  return lo < coupesFlux.length && coupesFlux[lo]! < b
+  return lo < coupes.length && coupes[lo]! < b
+}
+
+/** Rang d'insertion de `v` dans une liste triée (premier élément ≥ v). */
+function rangDans(liste: readonly number[], v: number): number {
+  let lo = 0
+  let hi = liste.length
+  while (lo < hi) {
+    const mi = (lo + hi) >> 1
+    if (liste[mi]! < v) lo = mi + 1
+    else hi = mi
+  }
+  return lo
+}
+
+/**
+ * LES CHAMPS QUI ONT UNE FENTE À FAIRE (A69, cf. `ChunkField.attacherFlux`) — vidé
+ * par `fendreEnAttente`, que la boucle appelle UNE fois par frame, après tout ce
+ * qui pose des meshes et avant le rendu ; `layout` fait aussi celles de son champ
+ * (les rendus hors boucle — export — passent par lui).
+ */
+const champsAFendre = new Set<ChunkField>()
+
+/** Le plus petit et le plus grand `order` d'un groupe non vide (`fendre`). */
+function bornesOrdre(g: readonly { order: number }[]): [number, number] {
+  let a = Infinity
+  let b = -Infinity
+  for (const x of g) {
+    if (x.order < a) a = x.order
+    if (x.order > b) b = x.order
+  }
+  return [a, b]
+}
+
+/** Fait toutes les fentes en attente (A69). Un test de taille sinon. */
+export function fendreEnAttente(): void {
+  if (champsAFendre.size === 0) return
+  for (const f of champsAFendre) f.fendreTout()
+  champsAFendre.clear()
 }
 
 interface ChunkEntry {
@@ -318,6 +362,27 @@ export class ChunkField {
   /** Les conteneurs des ères > 0 (A40), nés à la demande — vide hors calque à
    * planchers. Leur visibilité SUIT celle de `layer` (`afficher`). */
   private eres = new Map<number, Container>()
+  /**
+   * ═══ LES COUPURES DES TRAITS HORS CHAMP (A69) ═══
+   *
+   * Un translucide sous LOUPE ou en GLISSEMENT quitte ce champ pour un mesh
+   * individuel, rangé À SA PLACE dans le flux (`attacherFlux`) : après les
+   * translucides plus anciens, avant les plus récents — exactement le contrat du
+   * trait doux (cf. `coupesFlux`). Aucun chunk ne doit donc enjamber son `order`
+   * tant que le mesh est là : ceux qui l'enjambent sont FENDUS avant le rendu de
+   * la frame (`fendreEnAttente`, `fendre`), et la coupure, lue aux deux mêmes
+   * sites que celles des traits doux (routage d'`add`, fermeture de la
+   * recuisson), empêche qu'on les recolle. À la différence des traits doux, elle
+   * est RETIRÉE quand le mesh
+   * s'en va (`oublierHors`) : un trait qui a glissé une fois ne fragmente pas le
+   * flux pour la session. Oubliée ou périmée, elle ne coûte qu'un chunk de plus.
+   *
+   * `horsChamp` : id → `order` enregistré (l'`order` est mutable — Arranger —, le
+   * retrait relit celui-ci). `coupesHors` : les mêmes, triés, doublons admis
+   * (deux morceaux d'une découpe partagent leur `order`).
+   */
+  private horsChamp = new Map<number, number>()
+  private coupesHors: number[] = []
 
   constructor(
     private strokes: StrokeRec[],
@@ -532,8 +597,10 @@ export class ChunkField {
           (top.level === level &&
             Math.abs(s.originX * scale - top.ox) < STREAM_DIST &&
             Math.abs(s.originY * scale - top.oy) < STREAM_DIST &&
-            // Un trait DOUX entre la tête et ce trait : chunk neuf (cf. `coupesFlux`).
-            !coupeEntre(top.lastOrder, s.order)))
+            // Un trait DOUX — ou un translucide hors champ (A69) — entre la tête
+            // et ce trait : chunk neuf (cf. `coupesFlux`, `coupesHors`).
+            !coupeEntre(top.lastOrder, s.order) &&
+            !coupeDans(this.coupesHors, top.lastOrder, s.order)))
       ) {
         entry = top
       }
@@ -582,6 +649,21 @@ export class ChunkField {
     const firstAppend = entry.lastOrder === -1
     entry.slots.set(s.id, slot)
     this.byStroke.set(s.id, { entry, slot })
+    // UNE INSERTION EN RETARD qui ENJAMBE une coupure hors champ (garde A69, C1) :
+    // un trait qui sort de sa loupe, ou qu'un ⌘Z restaure, pendant que d'autres
+    // loupes tiennent leurs coupures, est rangé dans la tête — dessinée APRÈS
+    // leurs meshes, plus récents que lui, qui le rejetteraient jusqu'à la
+    // recuisson. La fente, avant le rendu, le range du côté ancien. Le test voit
+    // aussi, en fin de glissement, la coupure du trait LUI-MÊME et celles des
+    // traits de la sélection pas encore rendus (`endSelectionDrag` insère chacun
+    // avant de démonter son mesh, dans une même boucle synchrone) : sans effet —
+    // `unmountStroke` les rend toutes avant la passe de fente (`fendre` sort sur
+    // une liste vide, ou ne fend que par les coupures encore tenues). Une comparaison de plus sur le
+    // chemin d'un trait neuf (jamais en retard).
+    if (translucent && s.order < entry.lastOrder && coupeDans(this.coupesHors, s.order, entry.lastOrder)) {
+      this.fluxAFendre.add(key)
+      champsAFendre.add(this)
+    }
     if (s.order < entry.firstOrder) entry.firstOrder = s.order
     if (s.order < entry.lastOrder) entry.disordered = true
     else entry.lastOrder = s.order
@@ -643,6 +725,264 @@ export class ChunkField {
     mesh.zIndex = STREAM_Z + order + 0.5 / ORDER_UNIT
     // Dans l'ère de son `order` (A40) : un trait doux est de l'encre.
     this.conteneur(this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)).addChild(mesh)
+  }
+
+  /**
+   * Range le mesh d'un TRANSLUCIDE HORS CHAMP (loupe, glissement — A69) À SA
+   * PLACE dans le flux de ce champ, comme un trait doux : zIndex dans la bande
+   * des translucides, au demi-créneau de son `order` (cf. `attacherDoux`), dans
+   * l'ère de son `order`. Il y TESTE et ÉCRIT sa profondeur comme un chunk du
+   * flux (l'appelant le pose) : les gommes, dessinées avant, le trouent ; un
+   * translucide plus récent, dessiné après, le glace au lieu de le rejeter ; ses
+   * propres recouvrements sont rejetés (même `order`, même profondeur).
+   *
+   * Sa COUPURE est enregistrée (ou déplacée, si son `order` a changé), et le
+   * flux de son ère est marqué À FENDRE : `fendreEnAttente`, avant le rendu de
+   * la frame, fend les chunks qui enjambent une coupure — aucune image ne montre
+   * un translucide plus ancien dessiné PAR-DESSUS lui. Le champ n'en devient pas
+   * propriétaire : le mesh reste celui du trait, comme pour `attacherDoux`.
+   */
+  attacherFlux(mesh: Container, id: number, order: number): void {
+    const ere = this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)
+    const key = ere === 0 ? STREAM : `${ere}|${STREAM}`
+    const avant = this.horsChamp.get(id)
+    if (avant !== order) {
+      if (avant !== undefined) {
+        this.coupesHors.splice(rangDans(this.coupesHors, avant), 1)
+        // L'ancienne place est RENDUE, comme par `oublierHors` (cf. `recoller`).
+        this.relachees.push(avant)
+      }
+      this.coupesHors.splice(rangDans(this.coupesHors, order), 0, order)
+      this.horsChamp.set(id, order)
+      // Une recuisson du flux EN COURS n'est PAS annulée (leçon n°33 : un recalage
+      // de loupe rend puis reprend sa coupure à chaque pas de grille — annuler
+      // ici affamerait le LOD du flux pendant toute une plongée). Elle lit la
+      // coupure à chaque pas ; ce qu'elle a déjà cuit à cheval dessus est refendu
+      // à sa bascule (`stepRebake`).
+      this.fluxAFendre.add(key)
+      champsAFendre.add(this)
+    }
+    mesh.zIndex = STREAM_Z + order + 0.5 / ORDER_UNIT
+    this.conteneur(ere).addChild(mesh)
+  }
+
+  /** Le mesh hors champ du trait `id` s'en va : sa coupure aussi (A69). Sans
+   * effet si le trait n'en a pas. */
+  oublierHors(id: number): void {
+    const o = this.horsChamp.get(id)
+    if (o === undefined) return
+    this.horsChamp.delete(id)
+    this.coupesHors.splice(rangDans(this.coupesHors, o), 1)
+    this.relachees.push(o)
+    champsAFendre.add(this)
+  }
+
+  /** Les flux de ce champ qui ont reçu une coupure hors champ neuve (A69). */
+  private fluxAFendre = new Set<string>()
+  /** Les `order` des coupures RENDUES depuis la dernière passe (`recoller`). */
+  private relachees: number[] = []
+
+  /** Fait les fentes en attente de CE champ (`fendreEnAttente`, `layout`) — et
+   * marque d'abord les fragments que les coupures rendues séparaient. */
+  fendreTout(): void {
+    if (this.relachees.length > 0) this.recoller()
+    if (this.fluxAFendre.size === 0) return
+    for (const key of this.fluxAFendre) this.fendre(key)
+    this.fluxAFendre.clear()
+  }
+
+  /**
+   * LES FRAGMENTS D'UNE COUPURE RENDUE SE RECOLLENT EN UNE RECUISSON (garde A69,
+   * B1). Une fente laisse un fragment par coupure ; au relâché d'une sélection
+   * ENTRELACÉE, ou à la sortie d'une loupe, la coupure s'en va mais les fragments
+   * restent, et le trait revient dans la TÊTE du flux (`add`), désordonné. Sans
+   * rien de plus, `pickRebake` ne marque que le prédécesseur IMMÉDIAT de la tête
+   * et le segment ne s'étend qu'en avant : chaque recuisson n'absorbait qu'UN
+   * fragment, et le flux restait fragmenté — mesuré (`banc:opacite-zoom`, F) :
+   * 160 translucides dont 80 glissés, 183 recuissons ; 1 000 dont 500, 1 884
+   * recuissons, 2,8 s pendant lesquelles des glissés passent après des
+   * translucides plus récents et sont rejetés sous eux, et 500 chunks au lieu de
+   * 86. Ici, les deux voisins (par l'ordre) d'une coupure rendue
+   * sont marqués désordonnés : les fragments consécutifs deviennent tous
+   * « à refaire », et la segmentation de `pickRebake` les prend ENSEMBLE, la tête
+   * comprise (bornée par `STREAM_SEGMENT`, comme toute recuisson du flux).
+   *
+   * BOUCLE (leçon n°33) : une coupure REPRISE depuis — un recalage de loupe rend
+   * puis reprend la sienne à chaque pas de grille, dans le même appel — ou tenue
+   * par un jumeau (deux morceaux d'une découpe partagent leur `order`) ne marque
+   * rien. Le marquage ne naît donc que d'un geste qui rend vraiment sa place
+   * (relâché, sortie de loupe, Arranger, suppression) ; la recuisson qu'il
+   * déclenche ne rend aucune coupure. Hors chemin chaud : une passe par frame où
+   * une coupure a été rendue, O(chunks du flux · log).
+   */
+  private recoller(): void {
+    const r = this.relachees
+    let k = 0
+    for (const o of r) {
+      const i = rangDans(this.coupesHors, o)
+      if (!(i < this.coupesHors.length && this.coupesHors[i] === o)) r[k++] = o
+    }
+    r.length = k
+    if (k === 0) return
+    r.sort((a, b) => a - b)
+    const cles = new Set<string>()
+    for (const o of r) {
+      const ere = this.planchers.length === 0 ? 0 : plancherSous(this.planchers, o)
+      cles.add(ere === 0 ? STREAM : `${ere}|${STREAM}`)
+    }
+    for (const key of cles) {
+      const list = this.entries.get(key)
+      if (list === undefined) continue
+      const vivants = list.filter((e) => !e.dead && e.slots.size > 0)
+      vivants.sort((a, b) => a.lastOrder - b.lastOrder)
+      for (let i = 0; i + 1 < vivants.length; i++) {
+        const p = vivants[i]!
+        const q = vivants[i + 1]!
+        // Une coupure rendue c avec p.lastOrder ≤ c < q.firstOrder : p et q
+        // n'étaient séparés que par elle.
+        if (coupeDans(r, p.lastOrder, q.firstOrder)) {
+          p.disordered = true
+          q.disordered = true
+        }
+      }
+    }
+    r.length = 0
+  }
+
+  /**
+   * FEND les chunks du flux `key` dont la plage ENJAMBE une coupure hors champ
+   * (A69), par TOUTES ses coupures à la fois : les traits sont répartis par
+   * intervalle entre coupures (un trait de l'`order` même d'une coupure reste
+   * du côté ancien), le premier intervalle peuplé reste dans le chunk, chacun
+   * des autres part dans un chunk neuf de même repère, RECOPIÉ sans tessellation
+   * (`Chunk.recopier`). Plages contiguës (leçons n°40-41), zIndex = leur plus
+   * grand `order`. Les bornes d'un chunk sont approximatives (jamais resserrées
+   * au retrait) : elles sont RECALCULÉES ici sur ses slots, et un chunk qui
+   * n'enjambait qu'en apparence est seulement resserré.
+   *
+   * POURQUOI EN DIFFÉRÉ ET PAR TOUTES LES COUPURES : un glissement pose ses
+   * meshes un à un. Fendre à chaque pose recopiait la QUEUE du chunk à chaque
+   * trait — sur une sélection entrelacée (un trait sur deux d'un chunk de 256),
+   * 128 fentes successives, ~16 000 recopies de traits au premier pas du geste.
+   * Ici chaque trait est recopié au plus UNE fois. Jamais une tessellation : un
+   * coût de copie mémoire, à la frame qui suit le début du geste. Après elle,
+   * les coupures empêchent tout recollage (routage d'`add`, recuisson) : un
+   * second passage ne trouve plus rien à fendre.
+   */
+  private fendre(key: string): void {
+    const list = this.entries.get(key)
+    if (list === undefined || this.coupesHors.length === 0) return
+    let touche = false
+    const n = list.length
+    for (let k = 0; k < n; k++) {
+      const e = list[k]!
+      // Un chunk VIDE (tous ses traits retirés) attend sa purge (`pickRebake`) :
+      // il ne dessine rien, il n'enjambe rien.
+      if (e.dead || e.slots.size === 0) continue
+      // Les coupures STRICTEMENT dans la plage (bornes approximatives).
+      let i0 = rangDans(this.coupesHors, e.firstOrder)
+      while (i0 < this.coupesHors.length && this.coupesHors[i0]! <= e.firstOrder) i0++
+      if (i0 >= this.coupesHors.length || !(this.coupesHors[i0]! < e.lastOrder)) continue
+      const coupes: number[] = []
+      for (let i = i0; i < this.coupesHors.length && this.coupesHors[i]! < e.lastOrder; i++) {
+        const c = this.coupesHors[i]!
+        if (coupes.length === 0 || coupes[coupes.length - 1] !== c) coupes.push(c)
+      }
+      // Répartition : intervalle g = nombre de coupures STRICTEMENT sous l'`order`.
+      const groupes: { id: number; slot: ChunkSlot; order: number }[][] = []
+      for (let g = 0; g <= coupes.length; g++) groupes.push([])
+      for (const [id, slot] of e.slots) {
+        const o = this.strokes[id]!.order
+        groupes[rangDans(coupes, o)]!.push({ id, slot, order: o })
+      }
+      const peuples = groupes.filter((g) => g.length > 0)
+      touche = true
+      // Le premier intervalle peuplé RESTE (resserré) ; s'il est seul, rien ne bouge.
+      const [f0, l0] = bornesOrdre(peuples[0]!)
+      e.firstOrder = f0
+      e.lastOrder = l0
+      e.chunk.mesh.zIndex = STREAM_Z + l0
+      if (peuples.length === 1) continue
+      // Un chunk du SNAPSHOT d'une recuisson en cours serait remplacé, à sa
+      // bascule, par des chunks frais qui portent TOUS ses traits — ceux qu'on
+      // déplace ici seraient alors dessinés deux fois. La recuisson repart d'un
+      // état frais ; elle n'enjambe plus la coupure (lue à chaque pas), donc ce
+      // n'arrive qu'une fois par coupure neuve.
+      if (this.job && this.job.snapshotSet.has(e)) this.cancelJob()
+      const vieux: ChunkSlot[] = []
+      for (let g = 1; g < peuples.length; g++) {
+        const groupe = peuples[g]!
+        let vc = 0
+        let ic = 0
+        for (const x of groupe) {
+          vc += x.slot.vertexCount
+          ic += x.slot.indexCount
+        }
+        const [fg, lg] = bornesOrdre(groupe)
+        const neuf: ChunkEntry = {
+          // AU PLUS JUSTE, sans le plancher d'`add` (garde A69, C5) : une sélection
+          // entrelacée crée des centaines de fragments à la première frame du
+          // geste — ~60 Ko chacun au plancher. Un fragment peut encore recevoir un
+          // trait (l'arrondi à la puissance de 2 laisse de la place, et une
+          // tête-fragment prend le suivant si `canFit`) ; sinon `add` ouvre un
+          // chunk neuf. Sa petite capacité n'est pas transmise à la recuisson
+          // (plancher du flux, `pickRebake`).
+          chunk: new Chunk(
+            1 << Math.ceil(Math.log2(vc + 1)),
+            1 << Math.ceil(Math.log2(ic + 1)),
+            e.wx,
+            e.wy,
+            e.scale,
+          ),
+          cellKey: e.cellKey,
+          ere: e.ere,
+          locked: e.locked,
+          level: e.level,
+          wx: e.wx,
+          wy: e.wy,
+          scale: e.scale,
+          ox: e.ox,
+          oy: e.oy,
+          slots: new Map(),
+          firstOrder: fg,
+          lastOrder: lg,
+          disordered: e.disordered,
+          dead: false,
+          tessDetail: e.tessDetail,
+          bx0: Infinity,
+          by0: Infinity,
+          bx1: -Infinity,
+          by1: -Infinity,
+        }
+        for (const { id, slot } of groupe) {
+          const copie = neuf.chunk.recopier(e.chunk, slot)
+          neuf.slots.set(id, copie)
+          this.byStroke.set(id, { entry: neuf, slot: copie })
+          e.slots.delete(id)
+          vieux.push(slot)
+          const s = this.strokes[id]!
+          if (s.wx0 < neuf.bx0) neuf.bx0 = s.wx0
+          if (s.wy0 < neuf.by0) neuf.by0 = s.wy0
+          if (s.wx1 > neuf.bx1) neuf.bx1 = s.wx1
+          if (s.wy1 > neuf.by1) neuf.by1 = s.wy1
+        }
+        neuf.chunk.televerser()
+        // Même repère que le chunk fendu : son transform de la frame courante
+        // (leçon n°9/34 — jamais un chunk né après le layout au transform par défaut).
+        const m = neuf.chunk.mesh
+        m.position.copyFrom(e.chunk.mesh.position)
+        m.scale.copyFrom(e.chunk.mesh.scale)
+        m.rotation = e.chunk.mesh.rotation
+        m.visible = e.chunk.mesh.visible
+        m.zIndex = STREAM_Z + lg
+        if (neuf.locked) ChunkField.applyLockedState(neuf.chunk)
+        this.conteneur(e.ere).addChild(m)
+        list.push(neuf)
+      }
+      e.chunk.clearSlots(vieux)
+    }
+    // La tête a pu changer : le routage d'`add` la recherchera.
+    if (touche) this.topCache.delete(key)
   }
 
   /**
@@ -719,6 +1059,8 @@ export class ChunkField {
   /** Layout par frame : un transform par chunk (f64 → écran), culling par
    * bbox d'ENCRE réelle de chaque entrée — flux ET cellules spatiales. */
   layout(camera: VueCamera): number {
+    // Les fentes en attente de CE champ (A69) — une comparaison sinon.
+    this.fendreTout()
     this.camZoom = camera.zoom
     this.camX = camera.x
     this.camY = camera.y
@@ -975,6 +1317,13 @@ export class ChunkField {
       vcap = Math.max(vcap, e.chunk.vertexCapacity)
       icap = Math.max(icap, e.chunk.indexCapacity)
     }
+    // Le plancher d'`add` pour le flux : un segment fait des seuls FRAGMENTS d'une
+    // fente (taillés au plus juste, A69) rouvrirait sinon un chunk frais par trait
+    // et ne recollerait rien. Sans fragment, tout chunk du flux l'atteint déjà.
+    if (base === STREAM) {
+      vcap = Math.max(vcap, 1 << 11)
+      icap = Math.max(icap, 1 << 12)
+    }
     if (desired > sample.tessDetail * 2) {
       vcap = Math.min(vcap * 2, 1 << 16)
       icap = Math.min(icap * 2, 1 << 17)
@@ -1068,8 +1417,10 @@ export class ChunkField {
             f.locked !== (s.alphaLocked && !s.erase) ||
             Math.abs(s.originX * f.scale - f.ox) >= STREAM_DIST ||
             Math.abs(s.originY * f.scale - f.oy) >= STREAM_DIST ||
-            // Un trait DOUX entre le chunk de coulisse et ce trait (cf. `coupesFlux`).
-            coupeEntre(f.lastOrder, s.order)
+            // Un trait DOUX — ou un translucide hors champ (A69) — entre le
+            // chunk de coulisse et ce trait (cf. `coupesFlux`, `coupesHors`).
+            coupeEntre(f.lastOrder, s.order) ||
+            coupeDans(this.coupesHors, f.lastOrder, s.order)
         }
         if (split) {
           if (f.slots.size > 0) job.freshDone.push(f)
@@ -1175,6 +1526,13 @@ export class ChunkField {
       }
     }
     list.push(...newEntries)
+    // A69 : une coupure hors champ posée PENDANT cette recuisson a pu laisser un
+    // chunk frais à cheval dessus (les traits cuits avant elle) — la prochaine
+    // passe de `fendreEnAttente` le refend. Une comparaison sans coupure.
+    if (job.flux && this.coupesHors.length > 0) {
+      this.fluxAFendre.add(job.cellKey)
+      champsAFendre.add(this)
+    }
     this.job = null
   }
 

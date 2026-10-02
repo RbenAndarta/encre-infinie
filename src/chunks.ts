@@ -394,6 +394,50 @@ export class Chunk {
     return d < 1e-4 ? 1e-4 : d
   }
 
+  /**
+   * RECOPIE le trait `slot` d'un AUTRE chunk de même repère (même ancre, même
+   * échelle : l'appelant le garantit) — sommets, couleur, profondeur, naissance,
+   * grain, et ses indices recalés. Aucune tessellation : les sommets sont déjà
+   * dans le repère local, qui est le même. SANS téléversement : `televerser()`
+   * une fois, après le lot (`ChunkField.fendre`, A69).
+   */
+  recopier(src: Chunk, slot: ChunkSlot): ChunkSlot {
+    const vStart = this.usedVerts
+    const iStart = this.usedIdx
+    const v0 = slot.vertexStart
+    const vc = slot.vertexCount
+    const ic = slot.indexCount
+    this.pos.set(src.pos.subarray(v0 * 2, (v0 + vc) * 2), vStart * 2)
+    this.col.set(src.col.subarray(v0, v0 + vc), vStart)
+    this.dep.set(src.dep.subarray(v0, v0 + vc), vStart)
+    this.birth.set(src.birth.subarray(v0, v0 + vc), vStart)
+    this.grain.set(src.grain.subarray(v0 * 2, (v0 + vc) * 2), vStart * 2)
+    const d = vStart - v0
+    for (let i = 0; i < ic; i++) this.idx[iStart + i] = src.idx[slot.indexStart + i]! + d
+    this.usedVerts += vc
+    this.usedIdx += ic
+    return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc, birth: slot.birth }
+  }
+
+  /** Téléverse TOUS les tampons utilisés — une fois, après un lot de `recopier`. */
+  televerser(): void {
+    this.posBuf.update(this.usedVerts * 8)
+    this.colBuf.update(this.usedVerts * 4)
+    this.depBuf.update(this.usedVerts * 4)
+    this.birthBuf.update(this.usedVerts * 4)
+    this.grainBuf.update(this.usedVerts * 2)
+    this.idxBuf.update(this.usedIdx * 4)
+  }
+
+  /** `clearSlot` sur un LOT, un seul téléversement des indices (A69). */
+  clearSlots(slots: readonly ChunkSlot[]): void {
+    for (const slot of slots) {
+      this.idx.fill(0, slot.indexStart, slot.indexStart + slot.indexCount)
+      this.deadIdx += slot.indexCount
+    }
+    this.idxBuf.update(this.usedIdx * 4)
+  }
+
   /** Supprime un trait : ses triangles deviennent dégénérés (invisibles). */
   clearSlot(slot: ChunkSlot): void {
     this.idx.fill(0, slot.indexStart, slot.indexStart + slot.indexCount)

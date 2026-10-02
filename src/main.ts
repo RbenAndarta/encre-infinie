@@ -78,7 +78,7 @@ import {
 import { ACCUMULATION_V1, ConstructeurCouverture, MaillageCouverture, PLAFOND_EVALUATIONS_VIF } from './couverture/maillage'
 import { couvertureLisible } from './couverture/modele'
 import { opaciteALaSaisie, opaciteLisible, opaciteSaisie, opacitesDeSaisie, opaciteTrait, type OpaciteTrait } from './couverture/opacite'
-import { couperFlux, refaireCoupesFlux } from './chunkfield'
+import { couperFlux, fendreEnAttente, refaireCoupesFlux, type ChunkField } from './chunkfield'
 import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
@@ -1908,11 +1908,12 @@ function meshFromGeo(
     poserMeshShader(mesh, sh)
   }
   if (depth !== null) {
-    // TEST sans ÉCRITURE pour l'ENCRE : l'aperçu (et le trait qu'on déplace)
-    // doit être CACHÉ par ce que le champ a déjà posé devant lui (la gomme, un
-    // trait plus récent), mais il ne doit rien graver — il est transitoire, et
-    // son parent réintégrera le champ au relâché. Écrire polluerait le buffer
-    // d'un état qui n'existe plus après.
+    // TEST sans ÉCRITURE pour l'ENCRE, par défaut : l'aperçu de découpe doit
+    // être CACHÉ par ce que le champ a déjà posé devant lui (la gomme, un trait
+    // plus récent), mais il ne doit rien graver — il est transitoire, et son
+    // parent réintégrera le champ au relâché. Le trait sous loupe ou GLISSÉ,
+    // lui, écrit : la porte (`poserMeshDeTrait`, `ecritProfondeur`) le range à
+    // sa place dans le champ et l'y fait écrire comme un chunk (A68, A69).
     //
     // Un mesh de MASQUE, lui, GRAVE : c'est son unique raison d'être, et c'est
     // ce que fait déjà l'aperçu de gomme vive (`liveEraseMesh`).
@@ -1924,6 +1925,15 @@ function meshFromGeo(
   mesh.zIndex = zIndex
   return mesh
 }
+
+/**
+ * Les traits dont le mesh hors champ (loupe, glissement) tient une COUPURE dans
+ * le flux d'un champ (A69, `rangerMesh`), et ce champ. Rendue par `relacherCoupe`
+ * au démontage du mesh (`unmountStroke`, le seul point de sortie commun) ou quand
+ * il change de place. Déclarée AVANT la porte et avant `tools.install` (leçon
+ * n°11) : `unmountStroke` la lit, et `clearSelection` peut y mener.
+ */
+const coupesHorsChamp = new Map<StrokeRec, ChunkField>()
 
 /**
  * LA PORTE UNIQUE du mesh individuel d'un trait — profondeur, masque, hôte,
@@ -1958,16 +1968,18 @@ function meshFromGeo(
  *    (décision de la boucle, 2026-08-02) : un filtre rend son sujet dans une
  *    RenderTexture SANS tampon de profondeur, où le depth test réussit
  *    toujours — le trou d'un surligneur gommé serait donc perdu pendant tout
- *    le geste. En direct, il est conservé, au prix d'un léger
- *    auto-assombrissement aux auto-croisements du trait (leçon n°60) PENDANT
- *    le geste seulement : au lâcher, le champ reprend et déduplique.
- *    Un mesh de LOUPE porte lui aussi son opacité en direct, mais il ÉCRIT sa
- *    profondeur pour se dédupliquer comme au champ (cf. `dedoublonne`).
+ *    le geste. En direct, il est conservé ; et depuis A69 le prix de
+ *    l'arbitrage (l'auto-assombrissement, mesuré 0,45 → 0,83 pendant le geste,
+ *    pas « léger ») n'est plus payé : un mesh hors champ ÉCRIT sa profondeur,
+ *    ses recouvrements sont rejetés comme au champ (cf. `ecritProfondeur`). Un
+ *    mesh de LOUPE porte lui aussi son opacité en direct, pour la même raison.
  *    ⚠️ ASYMÉTRIE VOULUE avec l'APERÇU DE DÉCOUPE (`buildPreviewHost`), qui
  *    GARDE son filtre : ses tronçons se chevauchent généreusement aux coupes,
  *    donc un alpha par tronçon y raviverait la n°60 en PERMANENCE, tout le
  *    temps d'une sélection. Le spectre translucide de l'aperçu reste le mur
  *    nommé du dossier de gate, inchangé.
+ * 4. PLACE — cf. `rangerMesh` : un mesh d'encre sous LOUPE ou en GLISSEMENT
+ *    se range À SA PLACE dans le champ de son calque (A69), pas après lui.
  *
  * Pas de paramètre de couleur : les cinq sites veulent la même expression
  * (`selTint ?? color`) — une bande de gomme n'est jamais teintée, donc son
@@ -2048,56 +2060,33 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
    */
   const verrouille = s.alphaLocked && !s.erase
   /**
-   * ═══ UN APLAT SOUS LOUPE RESTE DANS LA BANDE OPAQUE DE SON CHAMP (T3) ═══
+   * ═══ UN MESH D'ENCRE HORS CHAMP ÉCRIT SA PROFONDEUR (A68, A69) ═══
    *
-   * Le mesh d'un trait sous loupe vit dans le conteneur des meshes, rendu APRÈS
-   * tout le champ, et TESTE la profondeur sans l'écrire. Pour un aplat, c'est
-   * faux, et de façon visible : un surligneur PLUS RÉCENT resté au champ (son
-   * `A` est petit, celui de l'aplat grand — l'aplat est vaste) s'y dessine
-   * d'abord et grave sa profondeur ; l'aplat, dessiné ensuite, est REJETÉ sous
-   * lui — le surligneur se montrerait sur le PAPIER, comme découpé dans l'aplat,
-   * au lieu de le glacer. Un aplat est de l'encre OPAQUE : sous loupe il garde
-   * donc la place et le contrat d'un chunk opaque — la bande opaque du champ de
-   * son (calque, nœud), profondeur TESTÉE ET ÉCRITE à son `order`. Les gommes
-   * (bande d'avant) le trouent, les translucides (bande d'après) le glacent ou
-   * passent dessous selon leur `order` : l'empilement du champ, sans exception.
+   * Sous loupe comme en glissement, l'opacité est portée en DIRECT (`mesh.alpha`,
+   * plus bas), et un ruban tessellé en quads + un disque à CHAQUE point empile
+   * une dizaine de primitives par pixel : sans dédoublonnage, `1 − (1 − α)ⁿ`
+   * RE-SATURE l'encre (déjà mesuré pour la teinte de sélection, cf.
+   * `SEL_TINT_MIX`). Mesuré depuis la loupe (0fa5d4e) : un surligneur à 45 % rend
+   * 0,447 au champ, et sous loupe 0,83 à 0,91 au corps du trait, 0,995 à ses
+   * croisements — le marqueur gris de Reda virait au NOIR plein (A68) ; en
+   * glissement, 0,45 → 0,83 le temps du geste (A69, depuis 8ce0ab1). Le champ ne
+   * le montre jamais parce qu'il ÉCRIT la profondeur de l'`order` (test `LESS`,
+   * la fonction par défaut que Pixi ne change pas) : le second fragment d'un
+   * même trait, à profondeur ÉGALE, est rejeté. Le mesh hors champ reprend ce
+   * contrat : le test, déjà posé, garde les trous de gomme ; l'écriture
+   * déduplique. Pour l'opaque, rien ne change à l'écran.
    *
-   * Pas en `?legacy=1` (aucun champ, aucune profondeur : l'ordre des meshes y
-   * fait foi), pas en GLISSEMENT (transitoire, la discipline de n°47 : test sans
-   * écriture dans le conteneur des meshes, comme un trait), pas sous ALPHA LOCK
-   * (son blend lit la destination et n'écrit pas la profondeur — il suit le
-   * chemin du trait verrouillé ; son rang dans le flux est une dette nommée).
+   * Écrire ne cache rien qui ne doive l'être : au champ (`rangerMesh`), le mesh
+   * se dessine À SA PLACE — après l'encre plus ancienne, avant la plus récente,
+   * qui passe le test ; en `?legacy=1` (aucun champ), les meshes sont triés par
+   * `zIndex = order` et les meshes ordinaires ne testent pas. Deux morceaux
+   * d'une découpe (même `order`) se dédupliquent entre eux, comme au champ.
+   *
+   * Pas pour une BANDE (le masque écrit déjà), pas sous ALPHA LOCK (le chunk
+   * verrouillé n'écrit pas non plus, `applyLockedState` : un tracé masqué
+   * invisible ne doit jamais occulter un tracé futur).
    */
-  const aplatAuChamp = s.forme === 'aplat' && s.loupe && !s.dragging && useChunks && !verrouille
-  /**
-   * ═══ UN TRAIT TRANSLUCIDE SOUS LOUPE ÉCRIT SA PROFONDEUR (opacité au zoom) ═══
-   *
-   * Sous loupe, l'opacité est portée en DIRECT (`mesh.alpha`, plus bas), et un
-   * ruban tessellé en quads + un disque à CHAQUE point empile une dizaine de
-   * primitives par pixel : sans dédoublonnage, `1 − (1 − α)ⁿ` RE-SATURE l'encre
-   * (déjà mesuré pour la teinte de sélection, cf. `SEL_TINT_MIX`). Mesuré depuis
-   * la loupe (0fa5d4e) : un surligneur à 45 % rend 0,447 au champ, et sous loupe
-   * 0,83 à 0,91 au corps du trait, 0,995 à ses croisements — le marqueur gris de
-   * Reda vire au NOIR plein d'un cran de molette à l'autre, et le reste à tous
-   * les zooms plus profonds (`banc:opacite-zoom`). Le champ ne le montre jamais
-   * parce que son flux translucide ÉCRIT la profondeur de l'`order` (test
-   * `LESS`, la fonction par défaut que Pixi ne change pas) : le second fragment
-   * d'un même trait, à profondeur ÉGALE, est rejeté. La loupe reprend ce
-   * contrat, et lui seul : le test, déjà posé, garde les trous de gomme.
-   *
-   * Écrire ne cache rien d'autre : dans le tampon d'un calque, rien de plus
-   * ANCIEN que ce trait ne se dessine après lui — les champs de tous les nœuds
-   * passent avant le conteneur des meshes, les ères suivantes ne portent que de
-   * l'encre plus récente, les meshes sont triés par `zIndex = order`, le ruban
-   * vif ne teste pas. Deux morceaux d'une découpe (même `order`) se
-   * dédupliquent entre eux, comme au champ.
-   *
-   * Pas en GLISSEMENT (l'arbitrage du 2026-08-02 ci-dessus, inchangé), pas sous
-   * ALPHA LOCK (le chunk verrouillé n'écrit pas non plus, `applyLockedState`),
-   * pas pour une bande (le masque écrit déjà), pas pour l'opaque (rien à
-   * dédupliquer : son rendu reste celui d'avant, au bit).
-   */
-  const dedoublonne = s.loupe && !s.dragging && !masque && !verrouille && s.alpha < 1
+  const ecritProfondeur = horsChamp && !masque && !verrouille
   s.mesh = meshFromGeo(
     geo,
     s.selTint ?? s.color,
@@ -2106,7 +2095,7 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
     horsChamp ? Chunk.depthFor(s.order) : null,
     masque,
   )
-  if (aplatAuChamp || dedoublonne) s.mesh.state.depthMask = true
+  if (ecritProfondeur) s.mesh.state.depthMask = true
   // `blendMode` n'est pas dans le type de `Mesh` (nom custom) : même cast
   // explicite qu'aux deux autres sites, `chunkfield.ts` et le ruban vif.
   // ⚠️ ARBITRAGE NOMMÉ (garde du 2026-09-02, point 4) : sans partage de
@@ -2137,17 +2126,148 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
     const anc = ancresLoupe.get(s)
     if (anc !== undefined) anc.etendue = geo.etendue
   }
-  // L'ÈRE du trait (A40) : un mesh individuel d'un calque à planchers se range
-  // dans le groupe de son ère — l'encre d'avant un plancher sous la bande qui ne
-  // la mord pas, une bande à plancher en tête de son ère et non du calque.
-  // L'APLAT sous loupe (T3) va dans la bande opaque de son champ, et
-  // `attacherOpaque` le range lui-même dans l'ère de son `order`.
-  if (aplatAuChamp) stack.fieldFor(s.layerId, s.nd ?? 0).attacherOpaque(s.mesh, s.order)
-  else {
-    const ere = stack.ereDe(s)
-    ;(masque ? stack.dragEraseHostFor(s.layerId, ere) : stack.meshHostFor(s.layerId, ere)).addChild(s.mesh)
-  }
+  rangerMesh(s)
   layoutStroke(s)
+}
+
+/**
+ * ═══ OÙ VIT LE MESH D'UN TRAIT — sa PLACE dans la scène de son calque ═══
+ *
+ * Écrite UNE fois pour ses trois appelants : la porte (`poserMeshDeTrait`), le
+ * changement d'`order` pendant un geste (`replacerApresOrdre`) et la bascule du
+ * champ lointain pendant un glissement (`refreshVisible`). Trois écritures de la
+ * même règle finiraient par diverger (leçon n°66).
+ *
+ * ── AU CHAMP (A69) : un mesh d'ENCRE sous LOUPE ou en GLISSEMENT ──
+ * Avant A69, ce mesh vivait dans le conteneur des meshes, rendu APRÈS tout le
+ * champ, et il TESTAIT la profondeur. Un translucide PLUS RÉCENT resté au champ
+ * s'y dessinait d'abord et gravait la sienne : le trait plus ancien, dessiné
+ * ensuite, était REJETÉ sous lui — le récent se montrait sur le PAPIER, l'ancien
+ * « disparaissait » sous lui (constat A69 : Stylo noir sous loupe × Surligneur
+ * 45 % au champ, 153,179,230 au croisement au lieu de 32,59,114, de ×10³ à
+ * ×10⁴ ; même chose en glissement, à ×1). C'est la classe que T3 avait réglée
+ * pour l'APLAT sous loupe, et la règle est désormais la même pour toute encre :
+ *  - OPAQUE → la bande opaque du champ de son (calque, nœud), à son `order`
+ *    (`attacherOpaque`) : les gommes (bande d'avant) la trouent, les
+ *    translucides (bande d'après) la glacent ou passent dessous selon leur
+ *    `order` — le depth tranche ;
+ *  - TRANSLUCIDE → le FLUX ordonné, à son `order` (`attacherFlux`), qui coupe
+ *    le flux tant que le mesh est là (`coupesHorsChamp`, rendue par
+ *    `relacherCoupe`) et fait FENDRE, avant le rendu de la frame
+ *    (`fendreEnAttente`), les chunks qui l'enjambent : après les translucides
+ *    plus anciens, avant les plus récents.
+ * Le mesh y teste ET écrit sa profondeur (`ecritProfondeur`, dans la porte),
+ * dans l'ère de son `order` (A40). Le trou d'une gomme pixel est gardé pendant
+ * tout le geste : la bande, au champ ou glissée (`dragEraseHostFor`), est
+ * dessinée avant lui — c'était la condition de l'arbitrage du 2026-08-02.
+ *
+ * ── HORS DU CHAMP, comme avant ──
+ *  - `?legacy=1` : aucun champ, l'ordre des meshes (`zIndex = order`) fait foi ;
+ *  - ALPHA LOCK : son blend lit la destination et n'écrit pas la profondeur — il
+ *    suit le chemin du trait verrouillé (son rang dans le flux est une dette
+ *    nommée, T3) ;
+ *  - une BANDE de gomme hors champ (masque) : avant le champ, `dragEraseHostFor` ;
+ *  - un GLISSEMENT en CHAMP LOINTAIN (`farMode`) : `setFarHidden` y éteint les
+ *    conteneurs du champ quand les tuiles couvrent — le trait glissé disparaîtrait
+ *    de sous la pointe le temps que les tuiles le recuisent. Il reste dans le
+ *    conteneur des meshes, visible par-dessus les tuiles, comme avant ; la
+ *    bascule de `farMode` en plein geste le déplace (`refreshVisible`) ;
+ *  - le verrou d'épaisseur et le reste des meshes ordinaires.
+ * L'ÈRE du trait (A40) vaut partout : un mesh individuel d'un calque à planchers
+ * se range dans le groupe de son ère — l'encre d'avant un plancher sous la bande
+ * qui ne la mord pas, une bande à plancher en tête de son ère et non du calque.
+ */
+function rangerMesh(s: StrokeRec): void {
+  const m = s.mesh!
+  if (useChunks && !s.erase && !s.alphaLocked && (s.loupe || (s.dragging && !farMode))) {
+    const champ = stack.fieldFor(s.layerId, s.nd ?? 0)
+    if (s.alpha < 1) {
+      // Une coupure tenue ailleurs (autre champ) est rendue d'abord.
+      const avant = coupesHorsChamp.get(s)
+      if (avant !== undefined && avant !== champ) relacherCoupe(s)
+      champ.attacherFlux(m, s.id, s.order)
+      coupesHorsChamp.set(s, champ)
+    } else {
+      relacherCoupe(s)
+      champ.attacherOpaque(m, s.order)
+    }
+    return
+  }
+  relacherCoupe(s)
+  m.zIndex = s.order
+  const ere = stack.ereDe(s)
+  const masque = s.erase && (s.dragging || s.loupe)
+  ;(masque ? stack.dragEraseHostFor(s.layerId, ere) : stack.meshHostFor(s.layerId, ere)).addChild(m)
+}
+
+/** Le mesh hors champ de `s` s'en va (démonté, détruit) ou change de place :
+ * la coupure qu'il tenait dans le flux de son champ aussi (A69). Une lecture de
+ * Map vide sur le chemin de tous les jours. */
+function relacherCoupe(s: StrokeRec): void {
+  if (coupesHorsChamp.size === 0) return
+  const champ = coupesHorsChamp.get(s)
+  if (champ === undefined) return
+  champ.oublierHors(s.id)
+  coupesHorsChamp.delete(s)
+}
+
+/**
+ * ═══ L'`order` D'UN TRAIT A CHANGÉ PENDANT QU'IL VIT SUR SON MESH — LA PORTE ═══
+ *
+ * Un trait HORS CHAMP (glissement, salve de flèches) dont l'`order` change n'est
+ * ni retiré ni remonté : le toucher redémarrerait son fondu (leçon n°47). Son
+ * mesh SUIT, et c'est ici, une fois, pour tous les écrivains d'`order` qui ont
+ * une branche « glissé » — `appliquerOrdres` (Arranger), et l'ouverture de place
+ * d'un remplissage (ColorDrop T4), qui devra appeler CETTE fonction plutôt que
+ * poser un `zIndex` (garde A69, C3). Aucun geste n'y mène aujourd'hui, et c'est
+ * mesuré (`banc:opacite-zoom`, A) : la touche ⌘ SEULE referme une salve de
+ * flèches (« toute autre touche ») avant que `[` n'arrive, et un glissement à la
+ * pointe refuse ⌘[ (`gestureActive`). La porte tient la branche juste le jour où
+ * un écrivain l'atteindra :
+ *  - la PROFONDEUR : `uDepth` vaut `depthFor(ancien order)` depuis la porte, et
+ *    depuis A69 le mesh l'ÉCRIT (`ecritProfondeur`) — une place juste à une
+ *    profondeur fausse rejetterait ses nouveaux voisins plus anciens, ou passerait
+ *    sous les plus récents (garde A69, C2). Bande de gomme glissée comprise : son
+ *    masque grave la profondeur de son `order` ;
+ *  - la PLACE, le `zIndex` et l'ÈRE : `rangerMesh` (coupure déplacée, chunks
+ *    refendus ; ou groupe de son ère).
+ * Un mesh sans shader (aucun site hors champ n'en pose un sans profondeur) ne
+ * reçoit que sa place. La COUVERTURE d'un trait doux (`MaillageCouverture`) suit
+ * sa propre porte : `profondeur` et `attacherDoux`, comme dans `poserCouverture`
+ * (un doux en régime d'ARÊTE porte un ruban : il passe par le chemin commun,
+ * comme dans `poserMeshDeTrait`).
+ *
+ * ⚠️ La COUPURE DU FLUX d'un trait doux reste à l'APPELANT (garde A69 v3, N-a) :
+ * pour un translucide ordinaire, `rangerMesh` → `attacherFlux` déplace la coupure
+ * lui-même ; pour un doux, c'est `couperFlux` + `coupeRecue` (`appliquerOrdres`)
+ * ou `refaireCoupesFlux` (ColorDrop T4) — un écrivain qui n'appellerait que cette
+ * porte laisserait des chunks enjamber le nouvel `order` du doux (classe D1,
+ * « Aérographe reculé »).
+ */
+function replacerApresOrdre(s: StrokeRec): void {
+  const m = s.mesh
+  if (m === null) return
+  // La COUVERTURE d'un trait doux (D1) : sa profondeur est un champ du maillage
+  // et sa place le demi-créneau du flux (`attacherDoux`) — les deux écritures de
+  // `poserCouverture`, refaites ici. Lui poser `zIndex = order` le jetterait dans
+  // la bande OPAQUE, sous tout le flux.
+  if (m instanceof MaillageCouverture) {
+    m.profondeur = Chunk.depthFor(s.order)
+    if (m.parent === null) return
+    if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherDoux(m, s.order)
+    else {
+      m.zIndex = s.order
+      stack.meshHostFor(s.layerId).addChild(m)
+    }
+    return
+  }
+  m.zIndex = s.order
+  if (m.parent === null) return
+  if (s.dragging || s.loupe) {
+    const sh = meshShader(m)
+    if (sh !== null) grainMeshDepth(sh, Chunk.depthFor(s.order))
+  }
+  rangerMesh(s)
 }
 
 /**
@@ -4409,6 +4529,10 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
 }
 
 function unmountStroke(s: StrokeRec): void {
+  // AVANT la sortie sur « pas de mesh » : un site qui a détruit le mesh sans le
+  // reposer (géométrie vide) laisse sa coupure ici, et la sortie de loupe comme
+  // la fin de glissement passent toutes deux par cette fonction (A69).
+  relacherCoupe(s)
   if (!s.mesh) return
   s.mesh.removeFromParent()
   // Ne JAMAIS destroy(true) : la texture (blanche) est partagée entre tous les traits.
@@ -5348,7 +5472,15 @@ function refreshVisible(): void {
     )
     if (densite > MAX_MOUNTED) break
   }
+  const farAvant = farMode
   farMode = densite > MAX_MOUNTED
+  // LA BASCULE DU CHAMP LOINTAIN EN PLEIN GLISSEMENT (A69) : la place d'un mesh
+  // glissé en dépend (`rangerMesh` — au champ hors champ lointain, au-dessus des
+  // tuiles dedans). Un zoom pendant le geste la fait changer : on le re-range.
+  // Une comparaison par passe ; le parcours, à la seule bascule.
+  if (farMode !== farAvant && useChunks) {
+    for (const s of mounted) if (s.dragging && s.mesh !== null && !estDoux(s)) rangerMesh(s)
+  }
   if (!farMode) {
     for (const nd of noeuds) {
       if (!camera.bornesVue(nd, 32)) continue
@@ -16162,19 +16294,13 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
   const reprendre = (s: StrokeRec): void => {
     // Le trait en cours de DÉPLACEMENT ou d'APERÇU vit hors du champ : le
     // toucher ici le remettrait en file et redémarrerait son fondu (leçon n°47).
-    // Son mesh, lui, porte le `zIndex` et doit suivre tout de suite.
+    // Son mesh, lui, suit tout de suite — profondeur, PLACE (A69), `zIndex` et
+    // ÈRE (A40) : `replacerApresOrdre`, la porte de tout changement d'`order`
+    // hors champ. `addChild` le déplace, sans fondu. Une bande suit l'ère de son
+    // plancher (son masque vit en tête de son ère) ; un trait doux vit dans le
+    // champ (`attacherDoux`), pas dans un groupe.
     if (s.dragging || s.previewSplit) {
-      if (s.mesh) {
-        s.mesh.zIndex = s.order
-        // Son ÈRE (A40) : un mesh qui change d'ère change de groupe — `addChild`
-        // le déplace, sans fondu. Une bande suit l'ère de son plancher (son
-        // masque vit en tête de son ère) ; un trait doux vit dans le champ
-        // (`attacherDoux`), pas dans un groupe.
-        if (s.mesh.parent !== null && !estDoux(s)) {
-          const hote = s.erase ? stack.dragEraseHostFor(s.layerId, stack.ereDe(s)) : stack.meshHostFor(s.layerId, stack.ereDe(s))
-          if (s.mesh.parent !== hote) hote.addChild(s.mesh)
-        }
-      }
+      replacerApresOrdre(s)
     } else {
       if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
       unmountStroke(s)
@@ -26588,6 +26714,11 @@ app.ticker.add(() => {
   if (t4 - t3 > perf.mount) perf.mount = t4 - t3
   retessVisible()
   retessPreview() // LOD des aperçus de découpe (hors `mounted`), 1 par frame
+  // LES FENTES DU FLUX (A69) : APRÈS tout ce qui pose un mesh hors champ dans la
+  // frame (loupe, montage, LOD, début de glissement dans un gestionnaire),
+  // AVANT le rendu — un translucide plus ancien n'est jamais dessiné par-dessus
+  // un mesh rangé à sa place dans le flux. Un test de taille sinon.
+  fendreEnAttente()
   /**
    * APERÇU D'AJUSTEMENT (9.1) — la recoloration se répartit sur les frames,
    * comme les recuissons de coulisse, et commence par ce qui est à l'écran.
