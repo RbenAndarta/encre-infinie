@@ -8,6 +8,17 @@
 > (`docs/comparatif-procreate.md` + `docs/comparatif-procreate-2026-09/`), étude UI/UX page par page
 > (`docs/ui-procreate/`), registres de l'atelier (`constats.md`, `manques.md`, `ux.md`).
 
+## ⚑ DÉCISION DE REDA (02/10, ~06:30) — V1 PUIS V1.1, ET LE PÉRIMÈTRE DE CETTE SESSION
+
+« Ok pour V1 puis V1.1 — on fait 1 et 7, puis le reste sur une prochaine session, tu reprendras le mandat autonome. »
+- **V1 (testeurs)** = la proposition du 02/10 : bugs ressentis fermés (P0), trait irréprochable (P1), pot de peinture
+  (P3, ColorDrop T4-T9), outil Dégradé (P3, G0-G9), calque-image (P4), pages d'interface principales (P6). **V1.1** =
+  le reste de « tout Procreate sauf Animation/3D » (rendu des brosses P2 au-delà de D3′, P5, P6 bis, catalogue d'usine…).
+  La frontière fine se relit avec Reda à la fin de la V1.
+- **Cette session** = **bloc 1 (P0, bugs ressentis)** + **bloc 7 (P6, UI page par page)** ; les trois tranches déjà en
+  vol au moment de la décision (A74c, ColorDrop T4, D3′a) sont terminées. **Prochaine session** : mandat autonome sur
+  le reste de la V1, puis la V1.1.
+
 ## Définition de la V1 « produit final » — les critères qui disent « terminé »
 
 La V1 est terminée quand TOUS ces critères sont vrais (chacun prouvé par un banc, une capture ou une œuvre) :
@@ -103,6 +114,12 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [x] **« Fusionner vers le bas »** ne change plus le dessin en silence (règle symétrique opacité / mode / visibilité,
       refus nommés, brouillons de l'IA qui « dessinent dans la cible » ; banc:fusion-bas HEAD 21 KO → 0) — 49d184a ; « Aplatir en image » (exact comme Procreate) viendra avec le calque-image (P4)
 - [ ] Lot UX de la séance 1 : A21, A23-A27, A29, A33, U10-U14
+- [x] **Reprise du 01-02/10** (chacun garde RAS + banc rouge → vert + poussé) : depthMask D1 (c717d75 — l'Aérographe ne
+      fait plus disparaître l'encre opaque), A75 (67c8fb9 — plus d'avertissements Pixi « aUV »), A76 (a2620b4 — la 1re
+      frame d'un trait grainé n'est plus blanche), A69 (de436de — un trait sous loupe ou glissé garde sa place parmi les
+      translucides), A79 (5f4fdfd) + A81 (7a5c7d2 — plus de reconstruction du dessin à chaque frame au repos, sélection et
+      gomme), **A74 (db1a129 — la symétrie fonctionne en zoom profond, constat de Reda)** ; en cours : A74c (finitions),
+      ColorDrop T4, D3′a ; ouverts : A74b (perspective profonde), A77 (inventaire « outil en racine »), A78, A80
 
 ## P1 — La sensation du trait (Reda : « pas harmonieux », « des saccades »)
 
