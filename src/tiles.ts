@@ -598,8 +598,21 @@ export class TileField {
    */
   invalidations = 0
 
+  /**
+   * LES ÉCOUTEURS DE L'INVALIDATION (moteur de brosses, D3′a) : les TUILES DE
+   * CALQUE (`couverture/tuiles.ts`) cuisent elles aussi le document, et ce champ
+   * reçoit déjà l'appel de TOUTE modification qui change l'image — une seconde
+   * énumération des écrivains divergerait (leçon n°66). Appelés en tête de
+   * `invalidate` / `clear`, et c'est tout : ce champ n'en dépend pas.
+   * `ordre` (facultatif) : le plus petit `order` concerné, quand l'appelant le
+   * sait (un trait NEUF) — ce champ-ci l'ignore.
+   */
+  surInvalidation: ((wx0: number, wy0: number, wx1: number, wy1: number, ordre: number) => void) | null = null
+  surEffacement: (() => void) | null = null
+
   /** Invalide les tuiles touchées par une bbox monde (nouveau trait). */
-  invalidate(wx0: number, wy0: number, wx1: number, wy1: number): void {
+  invalidate(wx0: number, wy0: number, wx1: number, wy1: number, ordre = Number.NEGATIVE_INFINITY): void {
+    this.surInvalidation?.(wx0, wy0, wx1, wy1, ordre)
     this.invalidations++
     for (const [key, t] of this.tiles) {
       const s = 2 ** t.level
@@ -618,6 +631,7 @@ export class TileField {
 
   /** Origine flottante déplacée : la grille monde a changé, tout recuit. */
   clear(): void {
+    this.surEffacement?.()
     for (const [key, t] of this.tiles) this.dropTile(key, t)
     this.abandonJob()
     // Plus aucune tuile : rien ne couvre (A56, même classe que `!active`).

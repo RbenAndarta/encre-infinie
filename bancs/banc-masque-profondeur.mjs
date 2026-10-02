@@ -177,8 +177,16 @@ function instruments() {
   }
 }
 
-async function scene(base, { doux = true, composite = false } = {}) {
-  const o = await ouvrir({ base, query: '?seed=0&labo=1', w: 1440, h: 900, dpr: 2 })
+/**
+ * `sas` : le trait doux reste sur son MESH (le sas de D1) — `?tuilesCalque=0`.
+ * Depuis D3′a, une tuile de calque montrée EXIGE le composite : sans ce
+ * paramètre, la scène (P) passerait en composite dès la première cuisson, et ne
+ * testerait plus le chemin DIRECT avec un mesh doux en dernier draw — état qui
+ * reste celui de toute frame sans tuile (les 250 ms qui suivent un trait, une
+ * sélection, un geste, un nœud profond…). Un arbre d'avant D3′a l'ignore.
+ */
+async function scene(base, { doux = true, composite = false, sas = false } = {}) {
+  const o = await ouvrir({ base, query: sas ? '?seed=0&labo=1&tuilesCalque=0' : '?seed=0&labo=1', w: 1440, h: 900, dpr: 2 })
   const { page, cdp } = o
   await choisirOutil(page, 'stylo')
   await page.evaluate(() => window.__encre.tools.setFacet('size', 4))
@@ -212,9 +220,9 @@ await jouer('MASQUE DE PROFONDEUR AU CLEAR — toute passe commence sous depthMa
       j.cas('S · aucune exception', '[]', erreurs, erreurs.length === 0)
     } finally { await fermer() }
   }
-  // (P) (D) direct, ligne + trait doux
+  // (P) (D) direct, ligne + trait doux (sur son mesh : cf. `scene`, `sas`)
   {
-    const { page, fermer, erreurs, etat } = await scene(BASE)
+    const { page, fermer, erreurs, etat } = await scene(BASE, { sas: true })
     try {
       j.cas('P · prémisse : chemin DIRECT, 2 traits (Stylo puis Aérographe)', 'composite faux, 2', etat, !etat.composite && etat.traits === 2)
       const p = await page.evaluate((n) => window.__mp.pilotees(n), FRAMES)
@@ -256,7 +264,7 @@ await jouer('MASQUE DE PROFONDEUR AU CLEAR — toute passe commence sous depthMa
   }
   // (T) le témoin : (P) et (D) DOIVENT y tomber
   {
-    const { page, fermer, etat } = await scene(TEMOIN)
+    const { page, fermer, etat } = await scene(TEMOIN, { sas: true })
     try {
       const p = await page.evaluate((n) => window.__mp.pilotees(n), FRAMES)
       j.cas('T · témoin, direct, frames pilotées : la ligne', `≤ ${SEUIL}`, { pire: p.pire, lignes: p.lignes.join(' '), ...etat }, p.pire <= SEUIL, { contrePreuve: true })

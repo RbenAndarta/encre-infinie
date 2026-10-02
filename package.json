@@ -102,6 +102,7 @@
     "banc:couverture-temoin": "node bancs/banc-couverture-temoin.mjs",
     "banc:couverture-geste": "node bancs/banc-couverture-geste.mjs",
     "banc:couverture-charge": "node bancs/banc-couverture-charge.mjs",
+    "banc:tuiles-doux": "node bancs/banc-tuiles-doux.mjs",
     "banc:couverture-opacite": "node bancs/banc-couverture-opacite.mjs",
     "banc:bibliotheque": "node bancs/banc-bibliotheque.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",

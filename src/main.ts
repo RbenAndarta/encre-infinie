@@ -76,7 +76,8 @@ import {
   type StrokeGeometry,
 } from './tessellate'
 import { ACCUMULATION_V1, ConstructeurCouverture, MaillageCouverture, PLAFOND_EVALUATIONS_VIF } from './couverture/maillage'
-import { couvertureLisible } from './couverture/modele'
+import { couvertureLisible, type Rect } from './couverture/modele'
+import { TuilesCalque } from './couverture/tuiles'
 import { opaciteALaSaisie, opaciteLisible, opaciteSaisie, opacitesDeSaisie, opaciteTrait, type OpaciteTrait } from './couverture/opacite'
 import { couperFlux, fendreEnAttente, refaireCoupesFlux, type ChunkField } from './chunkfield'
 import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homographie, type Quad } from './homography'
@@ -1399,6 +1400,17 @@ let nextOrder = 0
  * closure que le constructeur des tuiles reçoit (leçon n°11).
  */
 let aplatsVivants = 0
+/**
+ * TRAITS DOUX VIVANTS du document (moteur de brosses, D3′a), non supprimés, tous
+ * nœuds confondus — la porte des TUILES DE CALQUE (`tuilesCalqueAffichables`) :
+ * à zéro, le gestionnaire ne lit rien et ne touche à rien, la frame est celle
+ * d'avant (leçon n°191). Mêmes écrivains, et seulement eux, que `aplatsVivants` :
+ * la naissance (`addStroke`, seule porte d'un trait), `removeStroke` /
+ * `restoreStroke` (seuls écrivains de `deleted`), `viderDocument`. La brosse d'un
+ * trait ne change jamais de nature après sa naissance (`couverture` n'est écrite
+ * que là).
+ */
+let douxVivants = 0
 
 /**
  * COMPRESS ZINDEXES (vague 6, T12) — la commande de maintenance qui rend au
@@ -1735,13 +1747,15 @@ function sansCouverture(brush: BrushOptions): BrushOptions {
 // (`geoEcran`).
 // Une IMAGE (calque-image T2) n'entre JAMAIS au champ (`mountStroke` la refuse) :
 // sa branche rend la géométrie vide pour le compilateur, jamais pour un pixel.
-const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
-  s.forme === undefined
+// (Nommé depuis D3′a : le champ TEMPORAIRE des tuiles de calque reçoit le même.)
+function tessellerChamp(s: StrokeRec, detail: number): StrokeGeometry {
+  return s.forme === undefined
     ? tessellateStroke(s.points, { ...s.brush, detail, netCut: s.alpha >= 1 })
     : s.forme === 'aplat'
       ? geometrieAplat(s.anneaux, s.debutsAnneaux)
-      : GEO_VIDE,
-)
+      : GEO_VIDE
+}
+const stack = new LayerStack(app.renderer, strokes, tessellerChamp)
 const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
   alpha: (layerId) => stack.alphaOf(layerId),
@@ -1752,6 +1766,57 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
 })
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
+
+/**
+ * ═══ LES TUILES DE CALQUE (moteur de brosses, D3′a — `couverture/tuiles.ts`) ═══
+ *
+ * Les traits doux posés se CUISENT dans des tuiles qui remplacent, sous leur
+ * masque, le composite de leur calque jusqu'à leur dernier trait doux ; le sas
+ * de D1 (un mesh par trait doux) tient l'image tant qu'une tuile n'est pas prête,
+ * et reprend la main dans tout état que la tuile ne sait pas montrer juste
+ * (`tuilesCalqueAffichables`). Déclaré ICI, au-dessus de `tools.install` et de
+ * toute sortie de geste (leçon n°11) : `surcouchesVisibles` et la pipette le
+ * touchent.
+ *
+ * L'invalidation ÉCOUTE celle du champ lointain (`surInvalidation`,
+ * `surEffacement`) — la liste des écrivains du document qui change l'image
+ * existe déjà, en une seule écriture (leçon n°66).
+ */
+const tuilesCalque = new TuilesCalque({
+  renderer: app.renderer,
+  camera,
+  strokes,
+  index,
+  affichable: () => tuilesCalqueAffichables(),
+  // Jamais pendant un tracé, ni pendant que la file de montage se remplit (zone
+  // froide : le sas émerge d'abord), ni pendant un vol ou un zoom en cours — la
+  // tuile serait périmée avant d'aboutir (leçon n°28).
+  cuisable: () => !drawing && mountQueue.length === 0 && !camera.volActif && camera.zoom === camera.tzoom,
+  champs: (cb) => {
+    for (const rec of stack.layers()) {
+      // Un calque invisible ne se compose pas ; un calque à PLANCHERS (A40) se
+      // dessine par ères, qu'une tuile n'a pas — le sas (D3′c).
+      if (stack.alphaOf(rec.id) > 0 && stack.planchersDe(rec.id).length === 0) cb(rec.id, stack.fieldFor(rec.id, 0))
+    }
+  },
+  montes: () => mounted,
+  contenu: contenuTuile,
+  geometrie: geometrieTuile,
+  maillageDoux: maillageDouxTuile,
+  tesseller: tessellerChamp,
+  // Taille du motif de grain et papier (le grain y ramène l'encre) : un nombre,
+  // sans allocation. Le papier tient sur 24 bits, sous le pas de 2³⁰ de la taille
+  // (deux réglages distincts ne se compensent pas dans une même frame).
+  cleRendu: () => grainTaille * 2 ** 30 + Number.parseInt(grainPapierHex().slice(1), 16),
+  exigerComposite: (oui) => {
+    stack.exigerCompositeDoux(oui)
+    return stack.isComposite
+  },
+})
+if (new URLSearchParams(location.search).get('tuilesCalque') === '0') tuilesCalque.actif = false
+tiles.surInvalidation = (x0, y0, x1, y1, ordre) => tuilesCalque.invalider(x0, y0, x1, y1, ordre)
+tiles.surEffacement = () => tuilesCalque.toutInvalider()
+stack.surExtraction = (avant) => tuilesCalque.suspendre(avant)
 
 /**
  * Le shader d'un mesh, TYPÉ. Pixi déclare `Mesh.shader` comme un
@@ -2338,30 +2403,17 @@ function poserCouverture(s: TraitRec, geo: StrokeGeometry | null): void {
     const nd = s.nd ?? 0
     const zoomVue = camera.poserVue(nd) ? camera.vueZoom : camera.zoom
     const pixel = s.drawZoom / (zoomVue * app.renderer.resolution)
-    // Le canal FIGÉ du trait (D2), tel quel : rien n'est recalculé au montage.
-    ligneCentraleDans(s.points, opts, false, vueLigneDoux, opaciteDe(s))
     // La fenêtre de loupe est dans le repère du TRAIT ; les éléments dans le
     // repère DÉCALÉ par l'ancre (cf. `tessellateStroke`, la même conversion).
     const fen = opts.fenetre
     const dx = opts.originShift?.[0] ?? 0
     const dy = opts.originShift?.[1] ?? 0
     const clip = fen === undefined ? null : { x0: fen[0] - dx, y0: fen[1] - dy, x1: fen[2] - dx, y1: fen[3] - dy }
-    const c = constructeurPose
-    // Le diamètre NOMINAL, dans le repère des éléments : la taille de la brosse,
-    // à l'échelle du verrou d'épaisseur (`radiusScale`, 1 sinon) — la même
-    // grandeur que celle du vif, où l'échelle vaut 1 (cf. `tolerancesPour`).
-    const diametre = opts.size * (opts.radiusScale ?? 1)
-    if (c.construire(vueLigneDoux, pixel, diametre, s.brush.couverture!.durete, s.alpha, clip) === 0) return
-    m = new MaillageCouverture()
-    m.charger(c.lot, c.bornes, c.evaluations)
-    c.ceder()
+    const construit = construireMaillageDoux(s, opts, pixel, clip)
+    if (construit === null) return
+    m = construit
   }
-  m.visible = true
-  m.profondeur = Chunk.depthFor(s.order)
-  m.tint = teinteDe(s.selTint ?? s.color)
-  // ALPHA LOCK : le même blend que le chunk, le ruban vif et le mesh individuel
-  // (cf. `poserMeshDeTrait`) — `inherit` sinon, qui est le défaut d'un conteneur.
-  ;(m as unknown as { blendMode: string }).blendMode = s.alphaLocked && !s.erase ? 'alpha-lock' : 'inherit'
+  habillerMaillageDoux(m, s)
   s.mesh = m
   // Les deux tenues de livres de `poserMeshDeTrait`, pour la même raison.
   s.tessAtZoom = camera.zoom
@@ -2392,6 +2444,118 @@ function transfertDouxPossible(o: BrushOptions): boolean {
     (o.taperStart ?? 0) === 0 &&
     (o.taperEnd ?? 0) === 0
   )
+}
+
+/**
+ * LA CONSTRUCTION D'UN MAILLAGE DOUX — la ligne centrale du trait par `opts`
+ * (son canal d'opacité FIGÉ, D2 : rien n'est recalculé au montage), la
+ * couverture au `pixel` donné (px de DESSIN par pixel de la cible), fenêtrée à
+ * `clip` (repère des éléments, ou `null`). Le mesh rendu emporte le lot ; le
+ * constructeur en recommence un neuf. `null` : rien à dessiner.
+ *
+ * Deux appelants, une seule écriture (leçon n°66) : la porte du trait
+ * (`poserCouverture`) et la cuisson des TUILES DE CALQUE (D3′a,
+ * `maillageDouxTuile`), au texel de la tuile — une tuile au palier montre donc
+ * au pixel ce que le mesh montrerait.
+ */
+function construireMaillageDoux(s: TraitRec, opts: BrushOptions, pixel: number, clip: Rect | null): MaillageCouverture | null {
+  ligneCentraleDans(s.points, opts, false, vueLigneDoux, opaciteDe(s))
+  const c = constructeurPose
+  // Le diamètre NOMINAL, dans le repère des éléments : la taille de la brosse,
+  // à l'échelle du verrou d'épaisseur (`radiusScale`, 1 sinon) — la même
+  // grandeur que celle du vif, où l'échelle vaut 1 (cf. `tolerancesPour`).
+  const diametre = opts.size * (opts.radiusScale ?? 1)
+  if (c.construire(vueLigneDoux, pixel, diametre, s.brush.couverture!.durete, s.alpha, clip) === 0) return null
+  const m = new MaillageCouverture()
+  m.charger(c.lot, c.bornes, c.evaluations)
+  c.ceder()
+  return m
+}
+
+/** L'HABIT d'un maillage doux : visible, à la profondeur de son `order`, à sa
+ * couleur de RENDU (teinte de sélection comprise), au blend de son Alpha Lock.
+ * Même partage que `construireMaillageDoux`. */
+function habillerMaillageDoux(m: MaillageCouverture, s: TraitRec): void {
+  m.visible = true
+  m.profondeur = Chunk.depthFor(s.order)
+  m.tint = teinteDe(s.selTint ?? s.color)
+  // ALPHA LOCK : le même blend que le chunk, le ruban vif et le mesh individuel
+  // (cf. `poserMeshDeTrait`) — `inherit` sinon, qui est le défaut d'un conteneur.
+  ;(m as unknown as { blendMode: string }).blendMode = s.alphaLocked && !s.erase ? 'alpha-lock' : 'inherit'
+}
+
+/**
+ * ═══ LES PORTES DES TUILES DE CALQUE (D3′a, `couverture/tuiles.ts`) ═══
+ *
+ * Une tuile n'est juste que si le champ RACINE qu'elle remplace est dans son
+ * état de repos : tout ce qui sort un trait du champ pour un mesh à part
+ * (glisser, aperçu de découpe, loupe et arête), teinte une encre déjà cuite
+ * (sélection, aperçu d'ajustement) ou change de cible (champ lointain, nœud
+ * profond) MASQUE les tuiles — le sas de D1, exact, reprend l'image. Ce sont les
+ * exclusions de la tranche, levées en D3′c (`d3-decoupe.md`). À zéro trait doux,
+ * la première lecture sort : la frame est celle d'avant (leçon n°191).
+ */
+function tuilesCalqueAffichables(): boolean {
+  return (
+    douxVivants > 0 &&
+    useChunks &&
+    !farMode &&
+    // Un VOL change le niveau à chaque frame : aucune tuile ne s'y cuit, et
+    // montrer celles d'un niveau traversé ferait basculer le mode de composition
+    // au fil du trajet. Le sas, jusqu'à l'arrivée.
+    !camera.volActif &&
+    camera.node === 0 &&
+    ancresLoupe.size === 0 &&
+    !hasSelection() &&
+    !movingSel &&
+    !xforming &&
+    !nudgeActive &&
+    previewSplits.size === 0 &&
+    !ajustActif()
+  )
+}
+
+/**
+ * La part d'un trait dans le contenu du champ RACINE de son calque, pour une
+ * tuile (cf. `HoteTuilesCalque.contenu`) : 0 aucune, 1 encre du champ, 2 trait
+ * doux du flux, 3 trait doux qu'une tuile ne sait pas cuire. Les routages de
+ * `mountStroke`, mot pour mot : un trait à épaisseur verrouillée vit sur un mesh
+ * dessiné après le champ (jamais dans une tuile) ; un trait doux à épaisseur
+ * verrouillée est dans le flux mais sa taille suit l'écran — une tuile raster
+ * le ferait mentir entre deux paliers, elle se refuse. Un trait dans un état de
+ * geste (glisser, aperçu, loupe) refuse aussi la tuile qu'il touche : les portes
+ * les excluent déjà, c'est le filet.
+ */
+function contenuTuile(s: StrokeRec): number {
+  // Une IMAGE (calque-image T2) : jamais montée (`mountStroke` la refuse), rien au champ.
+  if (s.deleted || (s.nd ?? 0) !== 0 || s.forme === 'image') return 0
+  const doux = estDoux(s)
+  if (s.dragging || s.previewSplit || s.loupe) return 3
+  if (doux) return s.thicknessLocked ? 3 : 2
+  if (s.thicknessLocked) return 0
+  if (s.forme !== undefined && aplatNonDessinable(s.anneaux, s.debutsAnneaux)) return 0
+  return 1
+}
+
+/** La géométrie de CHAMP d'un ruban, d'un aplat ou d'une bande vus à `echelle`
+ * (px CSS par unité monde) — le constructeur du montage (`tessOptionsFor`, et le
+ * cache des aplats), au détail que l'écran leur donnerait à ce zoom. */
+function geometrieTuile(s: StrokeRec, echelle: number): { geo: StrokeGeometry; detail: number } {
+  // (Une image n'y vient jamais : `contenuTuile` la tient pour absente.)
+  if (s.forme === 'image') return { geo: GEO_VIDE, detail: 1 }
+  if (s.forme !== undefined) return { geo: geometrieAplat(s.anneaux, s.debutsAnneaux), detail: detailAplat(s, echelle) }
+  const o = tessOptionsFor(s, echelle)
+  return { geo: tessellateStroke(s.points, o), detail: o.detail ?? 1 }
+}
+
+/** Le maillage d'un trait doux vu à `echelle`, fenêtré à `clip` et habillé — la
+ * porte de `poserCouverture`, au pixel que ce zoom donnerait (unités : `pixel`
+ * en px de DESSIN, la formule de `poserCouverture` avec `zoomVue = echelle`). */
+function maillageDouxTuile(s: StrokeRec, echelle: number, clip: Rect): MaillageCouverture | null {
+  if (s.forme !== undefined) return null
+  const m = construireMaillageDoux(s, tessOptionsFor(s, echelle), s.drawZoom / (echelle * app.renderer.resolution), clip)
+  if (m !== null) habillerMaillageDoux(m, s)
+  return m
 }
 
 /**
@@ -6413,9 +6577,14 @@ function finLoupe(): void {
 function lireLoupe(): void {
   const t0 = performance.now()
   let hex = ''
+  // La racine d'un calque, extraite SANS profondeur : une tuile de calque (D3′a)
+  // y passerait sur l'encre plus récente — le sas le temps d'une lecture.
+  // (Le composite, `app.stage`, lit l'accumulateur déjà composé : rien à faire.)
+  const calque = loupeCalque
+  if (calque) tuilesCalque.suspendre(true)
   try {
     const out = app.renderer.extract.pixels({
-      target: loupeCalque ? stack.activeRoot() : app.stage,
+      target: calque ? stack.activeRoot() : app.stage,
       frame: new Rectangle(loupeX, loupeY, 1, 1),
       resolution: 1,
     })
@@ -6432,6 +6601,7 @@ function lireLoupe(): void {
     // extraction indisponible : on garde la dernière bonne lecture
     return
   } finally {
+    if (calque) tuilesCalque.suspendre(false)
     lecturesPipette++
     const ms = performance.now() - t0
     // LE PIRE SE TIENT À CHAQUE LECTURE, calibrage compris. Il ne s'écrivait
@@ -10349,6 +10519,7 @@ function removeStroke(id: number): void {
   if (s.deleted) return
   s.deleted = true
   if (s.forme === 'aplat') aplatsVivants--
+  else if (estDoux(s)) douxVivants--
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
@@ -10389,7 +10560,8 @@ function removeStroke(id: number): void {
     clearSelGfx()
     syncSelectionBar()
   }
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  // Son `order` (D3′a) : une tuile de calque plus ancienne que lui ne le contient pas.
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order)
   camera.dirty = true
   persist.markDirty(id)
   stack.touch(s.layerId)
@@ -10400,9 +10572,10 @@ function restoreStroke(id: number): void {
   if (!s.deleted) return
   s.deleted = false
   if (s.forme === 'aplat') aplatsVivants++
+  else if (estDoux(s)) douxVivants++
   indexFor(s.nd ?? 0).insert(id)
   if (!s.erase) stack.noteInk(s.layerId, 1)
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order) // (cf. `removeStroke`)
   camera.dirty = true
   persist.markDirty(id)
   stack.touch(s.layerId)
@@ -22989,7 +23162,10 @@ function addStroke(
   // chunk de translucides puisse enjamber son ordre (cf. `coupesFlux`,
   // chunkfield.ts). `addStroke` est la seule naissance d'un trait : main,
   // façade, découpe, réplique, rechargement, import passent tous ici.
-  if (brush.couverture !== undefined) couperFlux(order)
+  if (brush.couverture !== undefined) {
+    couperFlux(order)
+    douxVivants++ // la porte des tuiles de calque (D3′a)
+  }
   if (erase && plancher !== undefined) poserPlancher(rec, plancher)
   return rec
 }
@@ -23420,7 +23596,7 @@ function emettreRepliques(rec: TraitRec, pts: Float32Array): StrokeRec[] {
     // tuile qui la porte soit recuite (leçon n°49).
     recentStrokes.push(rep)
     if (recentStrokes.length > 64) recentStrokes.shift()
-    tiles.invalidate(rep.wx0, rep.wy0, rep.wx1, rep.wy1)
+    tiles.invalidate(rep.wx0, rep.wy0, rep.wx1, rep.wy1, rep.order) // trait NEUF (D3′a, cf. `endStroke`)
     persist.markDirty(rep.id)
     stack.touch(rep.layerId)
     out.push(rep)
@@ -23501,7 +23677,7 @@ function poserBandeSoeur(
   // s'honore dans CHAQUE branche de montage, vue dense comprise).
   recentStrokes.push(soeur)
   if (recentStrokes.length > 64) recentStrokes.shift()
-  tiles.invalidate(soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1)
+  tiles.invalidate(soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1, soeur.order) // bande NEUVE (D3′a, cf. `endStroke`)
   persist.markDirty(soeur.id)
   stack.touch(layerId)
   return soeur
@@ -23842,7 +24018,9 @@ function endStroke(): void {
     enrolerTrait(rec)
     // Consommé par `poserCouverture`, ou refusé par elle : il ne survit pas au relâché.
     transfertDoux = null
-    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+    // Son `order` (D3′a) : un trait NEUF est plus récent que toute tuile de
+    // calque, il se dessine par-dessus sans en invalider aucune.
+    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1, rec.order)
     // GOMME MULTI-CALQUES (T16a) : les bandes SŒURS, une par autre calque de la
     // portée. `soeurs` est vide dès que la portée est le calque actif, et le pas
     // d'historique poussé est alors LITTÉRALEMENT celui d'avant le diff.
@@ -26977,6 +27155,10 @@ app.ticker.add(() => {
   // `banc:tuiles-calques` (e)). Le drapeau périmé « couvert » d'avant A56 les
   // démontait dès la 1re frame dense, au prix d'une frame de papier.
   if (farMode && tiles.coverageComplete && !couvertAvant) refreshVisible()
+  // TUILES DE CALQUE (D3′a) : après le montage, la recuisson et le champ lointain
+  // (les meshes doux et `farMode` de CETTE frame sont posés), avant `compose`.
+  // Sans trait doux au document, la première lecture sort (`douxVivants`).
+  tuilesCalque.update()
   const t5 = performance.now()
   if (t5 - t4 > perf.tiles) perf.tiles = t5 - t4
   // GUIDES (8.1) : l'axe se projette comme la frontière du lasso — une fois par
@@ -27447,6 +27629,10 @@ function surcouchesVisibles(v: boolean): void {
   // ne doit montrer ni le cadre, ni les nœuds, ni le curseur — et surtout pas
   // l'aperçu d'un bloc que personne n'a encore posé.
   const gfx = [guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur()]
+  // Les TUILES DE CALQUE (D3′a) ne sont justes que pour la caméra de l'écran :
+  // une capture (export, rejeu) rend par le sas. Apparié par les deux appelants
+  // (le `finally` de l'export, la fin du rejeu).
+  tuilesCalque.suspendre(!v)
   if (!v) {
     surcouchesMemo = gfx.map((g) => g.visible)
     for (const g of gfx) g.visible = false
@@ -28028,6 +28214,7 @@ function viderDocument(): number[] {
   const anciensIds = strokes.map((s) => s.id)
   strokes.length = 0
   aplatsVivants = 0
+  douxVivants = 0
   mounted = []
   mountQueue.length = 0
   // Remise à neuf du document : TOUS les index partent, et la table des nœuds
@@ -33513,6 +33700,17 @@ app.ticker.add(
     opaVif: vifDouxOpaN,
     opacitesEcartees,
   }),
+  /**
+   * LES TUILES DE CALQUE (D3′a) : leur état (cuissons, abandons, refus,
+   * anomalies, tuiles montrées, meshes doux absorbés), et l'interrupteur de banc
+   * — `false` rend le sas de D1 par le chemin d'avant (direct sur un document à
+   * un calque : le composite n'est exigé que tant qu'une tuile est montrée).
+   */
+  tuilesCalque: (actif?: boolean) => {
+    if (actif !== undefined) tuilesCalque.actif = actif
+    return { ...tuilesCalque.etat(), douxVivants, composite: stack.isComposite }
+  },
+  tuilesCalqueMontrees: () => tuilesCalque.tuilesMontrees(),
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */

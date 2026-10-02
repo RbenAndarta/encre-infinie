@@ -1022,6 +1022,38 @@ export class LayerStack {
   }
   private eraseEver = false
 
+  /**
+   * DES TUILES DE CALQUE SONT MONTRÉES (moteur de brosses, D3′a,
+   * `couverture/tuiles.ts`) — ou plus aucune. Une tuile REMPLACE le pixel du
+   * calque sous son masque (blend `none`) : dans le backbuffer du chemin direct,
+   * elle effacerait le papier et l'image de référence qu'il porte — elle exige un
+   * render target par calque, à fond transparent, donc le composite (leçon n°52,
+   * la forme de `lockEver` / `eraseEver`).
+   *
+   * Mais PAS « à vie » comme eux : leur exigence est celle du CONTENU (une bande
+   * de gomme agit à chaque frame), celle-ci n'est que celle d'un AFFICHAGE. Sans
+   * tuile montrée (sélection, geste, zoom non cuit…), le sas des traits doux se
+   * rend par le chemin d'avant, direct sur un document à un calque — le sas y
+   * coûte ×1,3 à ×1,6 de moins qu'en composite (mesuré, 50 grands doux, dpr 2).
+   * Appelé par le gestionnaire à chaque frame, ne bascule qu'au changement ;
+   * jamais pour un document sans trait doux.
+   */
+  exigerCompositeDoux(v: boolean): void {
+    if (v === this.douxExige) return
+    this.douxExige = v
+    this.syncMode()
+  }
+  private douxExige = false
+
+  /**
+   * AUTOUR DE L'EXTRACTION D'UNE VIGNETTE (D3′a) : `true` juste avant, `false`
+   * juste après. Une extraction rend la racine du calque dans une cible SANS
+   * profondeur : une tuile de calque y passerait sur l'encre plus récente qu'elle
+   * remplace d'ordinaire par le test de profondeur. L'hôte cache ses tuiles le
+   * temps de la capture (le sas reprend l'image) — `null` : rien à faire.
+   */
+  surExtraction: ((avant: boolean) => void) | null = null
+
   // ------------------------------------------------ planchers de gomme (A40)
 
   /**
@@ -2183,13 +2215,19 @@ export class LayerStack {
         this.thumbDirty.add(id)
         this.interimPose.set(id, { x: camera.x, y: camera.y, z: camera.zoom, a: camera.angle })
       } else this.interimPose.delete(id)
-      const canvas = this.renderer.extract.canvas({
-        target: sc.root,
-        frame: new Rectangle(fx, fy, fw, fh),
-        // petit contenu re-rendu net (vectoriel), plafonné en largeur ET
-        // en hauteur pour la mémoire (contenu filiforme vertical)
-        resolution: Math.min(88 / fw, 352 / fh, 4),
-      }) as HTMLCanvasElement
+      this.surExtraction?.(true)
+      let canvas: HTMLCanvasElement
+      try {
+        canvas = this.renderer.extract.canvas({
+          target: sc.root,
+          frame: new Rectangle(fx, fy, fw, fh),
+          // petit contenu re-rendu net (vectoriel), plafonné en largeur ET
+          // en hauteur pour la mémoire (contenu filiforme vertical)
+          resolution: Math.min(88 / fw, 352 / fh, 4),
+        }) as HTMLCanvasElement
+      } finally {
+        this.surExtraction?.(false)
+      }
       onThumb(id, canvas)
       // Ce `return` est PORTEUR DE CORRECTION, pas une optimisation : on
       // vient de muter `thumbDirty` (delete + re-add) PENDANT son itération.
@@ -2319,19 +2357,25 @@ export class LayerStack {
       const resolution = Math.min(88 / fw, 352 / fh, 4)
       let composite: HTMLCanvasElement | null = null
       let cctx: CanvasRenderingContext2D | null = null
-      for (const sc of members) {
-        const layerCanvas = this.renderer.extract.canvas({
-          target: sc.root,
-          frame,
-          resolution,
-        }) as HTMLCanvasElement
-        if (!composite) {
-          composite = document.createElement('canvas')
-          composite.width = layerCanvas.width
-          composite.height = layerCanvas.height
-          cctx = composite.getContext('2d')
+      // Même raison que `updateThumbs` (cf. `surExtraction`).
+      this.surExtraction?.(true)
+      try {
+        for (const sc of members) {
+          const layerCanvas = this.renderer.extract.canvas({
+            target: sc.root,
+            frame,
+            resolution,
+          }) as HTMLCanvasElement
+          if (!composite) {
+            composite = document.createElement('canvas')
+            composite.width = layerCanvas.width
+            composite.height = layerCanvas.height
+            cctx = composite.getContext('2d')
+          }
+          cctx?.drawImage(layerCanvas, 0, 0)
         }
-        cctx?.drawImage(layerCanvas, 0, 0)
+      } finally {
+        this.surExtraction?.(false)
       }
       if (composite) onGroupThumb(gid, composite)
       // Même raison que updateThumbs : on a muté groupThumbDirty pendant son
@@ -2644,6 +2688,7 @@ export class LayerStack {
       this.scenes[0]!.rec.blend !== 'normal' ||
       this.lockEver ||
       this.eraseEver ||
+      this.douxExige ||
       /**
        * T5 — UN EFFET RASTER EXIGE LE COMPOSITE, et il l'exige de deux façons.
        *

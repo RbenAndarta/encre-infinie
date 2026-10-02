@@ -986,6 +986,21 @@ export class ChunkField {
   }
 
   /**
+   * Range le mesh d'une TUILE DE CALQUE (D3′a, `couverture/tuiles.ts`) dans le
+   * flux de ce champ : APRÈS tout ce qu'elle contient — les traits d'`order` ≤
+   * `kMax`, chunks du flux (zIndex = leur plus grand `order`) et meshes doux (à
+   * `+ ½ / ORDER_UNIT`) —, AVANT le premier `order` valide suivant (`kMax +
+   * 1 / ORDER_UNIT`, cf. `ORDER_UNIT`) : d'où `+ ¾ / ORDER_UNIT`. Aucun chunk du
+   * flux n'enjambe `kMax`, qui est l'`order` d'un trait doux (`coupesFlux`).
+   * Toujours l'ère 0 : un calque à planchers ne prend pas de tuiles (D3′a). Le
+   * champ n'en devient pas propriétaire — le gestionnaire des tuiles le détruit.
+   */
+  attacherTuile(mesh: Container, kMax: number): void {
+    mesh.zIndex = STREAM_Z + kMax + 0.75 / ORDER_UNIT
+    this.layer.addChild(mesh)
+  }
+
+  /**
    * UNE COUPURE NOUVELLE à `order` (un trait doux ré-ordonné, Arranger) : les
    * chunks du flux de ce champ dont la plage l'ENJAMBE ont été cuits avant elle —
    * ils sont marqués désordonnés, la recuisson les refend (plages contiguës ET
