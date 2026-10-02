@@ -1,3 +1,35 @@
+# ColorDrop T4 — ÉTAT AU 02/10 (~09:30) : PASSE 2 FAITE, GARDE PASSE 2 = 0 BLOQUANT MAIS 4 À CORRIGER → RANGÉ (pause de Reda)
+
+**Patch à reprendre** : `colordrop-t4-passe2-sur-3336d34.patch` (diff complet contre 3336d34, tsc vert ; contient la retouche
+de rebasage de l'orchestrateur : `apercuHote`/`goutteGfx` insérés sous `groupeSurcouches` — `getChildIndex(guidesOverlay())`
+levait depuis A81). Banc de fumée sur 3336d34 + patch : colordrop sessions ZABCDMR 57 OK · 0 KO ; stage-repos 135/0 (les 2
+contre-preuves « témoin » passent parce que le témoin contient déjà A81 — attendu). L'implémenteur (passe 2) : banc:colordrop
+119 OK · 0 KO · 7 CP ; 100k sans `?seed` : écriture en 139 tranches (pire 4,7 ms), réponse 6,8 ms, atomicité prouvée.
+
+## Verdict de la garde passe 2 (à traiter à la reprise, AVANT tout commit)
+1. **PRIORITAIRE — famine de l'écriture** (persist.ts ~1653-1665, ~980-996) : tout toucher d'un objet en attente REND le vol
+   entier (gomme, glisser, recolorer, flèches, MCP, autre remplissage, ⌘Z/⇧⌘Z) → sous activité soutenue RIEN n'arrive au
+   disque, traits neufs compris ; rouvre la classe fermée par `ATTENTE_MAX_MS`. Correctif : ne plus rendre le vol — l'objet
+   touché est remis en QUEUE du même vol, les metas partent à la DERNIÈRE tranche (instantané cohérent à la dernière
+   tranche) ; interruption gardée pour pagehide/close/init/compact. Variante minimale : après un vol rendu (ou une marque
+   plus vieille qu'`ATTENTE_MAX_MS`), le vol suivant ne se rend plus.
+2. **Doublons jamais fusionnés** (persist.ts ~2133-2143, ~2165, ~2181-2186, ~987) : remplissage + ⌘Z + ⇧⌘Z < 800 ms →
+   `lots=[A,A,A]` = 3N put, boule de neige à chaque vol rendu ; `enAttente[id]` passe à 0 à la 1re occurrence → `toucheVol`
+   ne voit plus l'objet (découpe coupée sur deux transactions). Correctif : dédoublonner à la constitution du vol (marqueur
+   Uint8Array).
+3. **`flushNow` résout sur une interruption** (persist.ts ~1961-1980) : une marque qui rend le vol pendant `changerBaseDocument`
+   (main.ts ~29955) → `onabort` résout → base fermée, `init` vide la file → remplissage et 800 dernières ms PERDUS en
+   silence. Correctif : `flushNow` sans tranches, ou relance si la fin vient d'une interruption.
+4. **Export pendant `attente` capture la goutte** (main.ts ~28946 ; `surcouchesVisibles` ~28705 ignore `goutteGfx`/`apercuHote`) :
+   `gesteActif: () => gestureActive() || colorDrop !== null` pour l'export et/ou les ajouter à `surcouchesVisibles`.
+Notes : goutte/aperçu enfants directs du stage → reconstruction du groupe du stage à chaque changement d'état de la goutte
+(leçon 200 ; correctif : un Container `isRenderGroup` pour les deux) ; coût O(N) de l'ouverture (8,33 ms vers 120k, à écrire
+au dossier) et la frame SUIVANTE (`flushDepths` de tous les chunks touchés) à mesurer ; sortie muette main.ts ~22204
+(`m.anneaux === null`, leçon 64) ; lot recommencé pendant `attente` qui prend la caméra courante ; course réponse/trait
+commencé pendant `attente` ; tranche qui ne revérifie pas `enabled` ; `compact()` ne rend pas le vol ; exception en
+tranche 1 qui perd la file.
+
+## Historique (ce que fait le geste, 1re garde)
 # ColorDrop T4 — le GESTE du pot de peinture : EN ATTENTE DE CONTRE-VÉRIFICATION (01/10, pause)
 
 Patch complet : `colordrop-t4-geste.patch` (sha256 5c477928…f44b, `git diff --full-index 580c735` ; s'applique sur

@@ -1,9 +1,9 @@
 diff --git a/bancs/banc-colordrop.mjs b/bancs/banc-colordrop.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88cba6ade7d
+index 0000000..56a389e
 --- /dev/null
 +++ b/bancs/banc-colordrop.mjs
-@@ -0,0 +1,1431 @@
+@@ -0,0 +1,2532 @@
 +/**
 + * BANC DU GESTE DU POT DE PEINTURE (ColorDrop, tranche T4 — `docs/remplissage/spec.md`).
 + *
@@ -42,7 +42,8 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 + *     lot sans les aplats (`sansAplats`) → la zone le traverse.
 + *  E. Vue DENSE (`?seed=100000`) : à ×0,3 (~10 000 traits) le lot se construit
 + *     par TRANCHES ≤ 8,33 ms de fil principal, frame p95 ≤ 8,33 ms pendant le
-+ *     glisser ; à ×0,1 (> 20 000 traits) le refus est ANNONCÉ (spec R4).
++ *     glisser, la goutte posée sur du PAPIER pose UN aplat, réponse ≤ 8,33 ms ;
++ *     à ×0,1 (> 20 000 traits) le refus est ANNONCÉ (spec R4).
 + *  F. `?legacy=1` : dépôt et oracles à ×1 / ×100.
 + *  G. NŒUD PROFOND : le contour vit dans le nœud ANCÊTRE, le geste se fait dans
 + *     l'étage en dessous (lot composé en f64) ; oracles à ×1 / ×100 relatifs.
@@ -63,6 +64,32 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 + *     signature par ailleurs) pendant que la zone est au Worker — rien n'est posé.
 + *  L. DÉLAI : un Worker qui ne répond pas (graine retenue par le banc) — le geste
 + *     se referme seul, le dit, et le geste suivant remplit.
++ *  M. T4 × A69 : un remplissage qui OUVRE LA PLACE pendant qu'un translucide est
++ *     SOUS LOUPE (seuils abaissés par l'URL) et qu'un autre GLISSE (le glissement
++ *     commence entre le relâché de la goutte et la pose, graine retenue par le
++ *     banc). Le trait sous loupe dont l'`order` monte, celui qui reste sous le
++ *     seuil, le glissé et leurs croisements avec un translucide resté au champ
++ *     gardent opacité et place AU PIXEL avant/après l'ouverture (la place : le
++ *     croisement glissé × champ dit lequel est dessus) ; le glissé porte la
++ *     profondeur de son NOUVEL `order`, les coupures hors champ suivent, les
++ *     coupures RENDUES sont aux valeurs d'après (b) ; ⌘Z / ⇧⌘Z au pixel. Rejouée
++ *     sous deux sabotages qui DOIVENT faire tomber leur cas : la porte retirée
++ *     (`sansPorte`, de l'app) et le décalage des coupures rendues retiré
++ *     (`sansRemap`, du banc).
++ *  N. (b) en comportement : une coupure RENDUE en attente de `recoller` au moment
++ *     du décalage (deux ⌘Z dans le même intervalle de frames) — la fente qu'elle
++ *     séparait est recollée ; `sansRemap` DOIT tomber (4 chunks au lieu de 2).
++ *  P. UN GROS DOCUMENT PERSISTÉ (100 000 traits relus du disque, sans `?seed=`) :
++ *     une ouverture de place sur tout le document — réponse du Worker ≤ 8,33 ms,
++ *     écriture en TRANCHES (aucune tâche > 8 ms), rechargement juste, ATOMICITÉ
++ *     d'une ouverture coupée au milieu de son écriture ; l'oracle d'atomicité
++ *     mis en échec par un décalage à moitié écrit dans la base (contre-preuve).
++ *  Q. COMPACTION (`?compact=1`) d'un document à remplissages fractionnaires : le
++ *     trait suivant prend un `order` neuf, le disque suit.
++ *  R. L'ATTENTE (relâché → zone) : la vue devenue trop dense, des frames gelées
++ *     (le délai ne court qu'à l'envoi), la vue qui bouge sur une goutte posée sur
++ *     une ligne, un rejeu demandé, la pastille rappuyée, le calque verrouillé ou
++ *     masqué — chacun pendant le calcul.
 + *  Z. `earcut` est déclaré au `package.json`, à la plage de `pixi.js` (Node).
 + *
 + * ROUGE sur le témoin (base sans T4) : aucun aplat. Headless OBLIGATOIRE ;
@@ -73,8 +100,8 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 +import fs from 'node:fs'
 +import { createRequire } from 'node:module'
 +import zlib from 'node:zlib'
-+import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
-+import { choisirOutil, reglerTaille } from './pilote.mjs'
++import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
++import { choisirOutil, obstacle, reglerOpacite, reglerTaille } from './pilote.mjs'
 +
 +const URL_TESTE = process.env.ENCRE_URL
 +const W = 1280
@@ -102,6 +129,43 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 +const CY = 420
 +const LIGNES = [850, 810, 770, 730, 690, 650, 610, 570, 530]
 +const GRAINE = [450, CY]
++/**
++ * Session M (T4 × A69) — la vue de travail est la pose de départ (×1, centre
++ * (640, 400) écran). Seuils de loupe ABAISSÉS par l'URL (`nombreDUrl`, comme la
++ * session L de `banc:opacite-zoom`) : un trait dont l'ancre est à plus de 600 px
++ * écran du centre passe sous loupe à ×1. T′ et T sont tracés la caméra DÉCALÉE
++ * de 700 px (ancre à ~1 240 px du centre de la vue de travail) ; U, G, le carré,
++ * la ligne et les aplats ont leur ancre (ou leur boîte) à < 470 px : au champ.
++ * L'ordre de création : T′ < carré < T < U < G < [aplat 0] < ligne. Le niveau 1
++ * remplit sous le carré avec un créneau ]aplat 0 ; carré[ trop étroit : la place
++ * s'ouvre au seuil du carré, T, U, G et la ligne montent de 2, T′ reste.
++ */
++const M_QUERY = '?loupeHaut=600&loupeBas=200'
++const M_DECALAGE = 700
++const M_CARRE = { x0: 700, y0: 250, x1: 1100, y1: 650 }
++const M_LIGNE = 1060
++const M_GRAINE = [760, 450]
++const M_YTP = 330
++const M_YT = 470
++const M_XU = 300
++const M_YG = 400
++/** Le glissement de G (pointe posée sur G, loin de U) : 24 px vers le bas. */
++const M_POINTE = [170, M_YG]
++const M_DY = 24
++const M_COUL = { tp: '#d62828', t: '#2a9d3a', u: '#1f6fd6', g: '#e07020' }
++/** Les sondes (px écran de la vue de travail ; G une fois glissé) : à ≥ 50 px de
++ * la pointe tenue, hors du cadre de sélection (vérifié), hors des deux carrés. */
++const M_SONDES = {
++  corpsTp: [420, M_YTP],
++  croixTpU: [M_XU, M_YTP],
++  corpsT: [420, M_YT],
++  croixTU: [M_XU, M_YT],
++  corpsU: [M_XU, 370],
++  corpsG: [230, M_YG + M_DY],
++  croixGU: [M_XU, M_YG + M_DY],
++}
++/** Tolérance des égalités « au pixel » de la session M (la même que `ecartImages`). */
++const M_TOL = 6
 +/** Le carré de la main, d'un trait, refermé en dépassant son départ. */
 +function carre({ x0, y0, x1, y1 }, parCote = 30) {
 +  const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
@@ -433,6 +497,24 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 +  })
 +  return { frames, pendant }
 +}
++/** LE GESTE, avec un crochet JUSTE AVANT le relâché (session R) : la pointe est
++ * sur la cible, la goutte la suit — `avant(page)` peut bouger la caméra, arrêter
++ * le ticker… — puis le relâché. */
++async function deposerAvec(page, cdp, tx, ty, avant) {
++  const bt = await page.evaluate(() => {
++    const r = document.getElementById('btn-couleur').getBoundingClientRect()
++    return [r.left + r.width / 2, r.top + r.height / 2]
++  })
++  const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: 'mouse' }
++  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: bt[0], y: bt[1] })
++  for (let i = 1; i <= 30; i++) {
++    const u = i / 30
++    await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: bt[0] + (tx - bt[0]) * u, y: bt[1] + (ty - bt[1]) * u })
++    await attendre(16)
++  }
++  await avant(page)
++  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: tx, y: ty })
++}
 +const p95 = (v) => {
 +  if (v.length === 0) return NaN
 +  const s = [...v].sort((a, b) => a - b)
@@ -465,16 +547,72 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 +      cb(t)
 +      if (window.__cdMesure) window.__cdFrames.push(performance.now() - t0)
 +    })
-+  // LE WORKER RETENU (sessions K et L) — par le BANC, au `postMessage`, et non
++  // LE WORKER RETENU (sessions K, L et M) — par le BANC, au `postMessage`, et non
 +  // par un sabotage de l'app : le même instrument joue sur le témoin. `__cdGraine`
 +  // = 'muet' : la graine du relâché n'arrive jamais ; un nombre : elle arrive
-+  // après autant de ms ; `null` : rien ne change.
++  // après autant de ms ; 'retenue' : elle part quand le banc appelle
++  // `__cdLacherGraine()` (session M : un glissement commence ENTRE le relâché et
++  // la pose) ; `null` : rien ne change.
++  // LES ÉCRITURES SUR LE DISQUE (session P) — OBSERVATION : la durée de chaque
++  // tâche qui émet des `put` dans `strokes` (du premier au bout de la tâche), et
++  // leur nombre. Et la COUPURE simulée (`__cdCoupure = { apres }`) : la
++  // transaction qui porte le `apres`-ième `put` est rendue à la fin de sa tâche
++  // (comme une base qui lâche au milieu d'une écriture), puis toute transaction
++  // neuve est refusée — rien ne peut plus s'écrire jusqu'au rechargement.
++  const disque = { taches: [], actif: false, n: 0, t0: 0 }
++  window.__cdDisque = disque
++  window.__cdCoupure = null
++  const put = IDBObjectStore.prototype.put
++  IDBObjectStore.prototype.put = function (...a) {
++    if (this.name === 'strokes') {
++      if (!disque.actif) {
++        disque.actif = true
++        disque.t0 = performance.now()
++        disque.n = 0
++        queueMicrotask(() => {
++          disque.taches.push({ ms: performance.now() - disque.t0, n: disque.n })
++          disque.actif = false
++        })
++      }
++      disque.n++
++      const c = window.__cdCoupure
++      if (c !== null && !c.faite && ++c.vus >= c.apres) {
++        c.faite = true
++        const tx = this.transaction
++        queueMicrotask(() => {
++          try {
++            tx.abort()
++          } catch {
++            c.echec = true
++          }
++        })
++      }
++    }
++    return put.apply(this, a)
++  }
++  const transaction = IDBDatabase.prototype.transaction
++  IDBDatabase.prototype.transaction = function (...a) {
++    const c = window.__cdCoupure
++    if (c !== null && c.faite) throw new DOMException('coupure simulée par le banc', 'InvalidStateError')
++    return transaction.apply(this, a)
++  }
 +  window.__cdGraine = null
++  window.__cdRetenue = null
 +  const poster = Worker.prototype.postMessage
++  window.__cdLacherGraine = () => {
++    const r = window.__cdRetenue
++    window.__cdRetenue = null
++    if (r !== null) poster.call(r.w, r.m, r.t)
++    return r !== null
++  }
 +  Worker.prototype.postMessage = function (m, t) {
 +    const r = window.__cdGraine
 +    if (r !== null && m !== null && typeof m === 'object' && m.type === 'graine') {
 +      if (r === 'muet') return
++      if (r === 'retenue') {
++        window.__cdRetenue = { w: this, m, t }
++        return
++      }
 +      setTimeout(() => poster.call(this, m, t), r)
 +      return
 +    }
@@ -490,6 +628,22 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 +  await page.waitForTimeout(450)
 +  await frame(page, 4)
 +  return capture(page)
++}
++
++/** Session M : la moyenne RVB de 3×3 px autour de chaque sonde, SANS bouger la
++ * pointe (elle peut être tenue : la bouger déplacerait le glissé) — le fondu
++ * attendu en ms RÉELLES (n°41). Le relevé de `banc:opacite-zoom` (session G). */
++async function sondesSansPointeM(page, points) {
++  await page.waitForTimeout(450)
++  await frame(page, 3)
++  const out = {}
++  for (const [nom, [x, y]] of Object.entries(points)) {
++    const img = decoderPng(await page.screenshot({ type: 'png', clip: { x: x - 1, y: y - 1, width: 3, height: 3 } }))
++    const s = [0, 0, 0]
++    for (let i = 0; i < 9; i++) for (let c = 0; c < 3; c++) s[c] += img.px[i * img.bpp + c]
++    out[nom] = s.map((v) => Math.round(v / 9))
++  }
++  return out
 +}
 +
 +/** L'écart entre deux captures entières, sur le seul CANVAS (interface écartée) :
@@ -1025,16 +1179,43 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 +      // E1 — ×0,3 : ~10 000 traits dans la vue et sa marge, sous le plafond
 +      await viser(page, 0, 0, 0, 0.3)
 +      await page.waitForTimeout(800)
++      // LA GRAINE sur du PAPIER (contre-garde de T4) : un point dont le disque de
++      // 5 px n'a que le papier du document, le plus près du centre — sinon la
++      // goutte tombe sur un trait et le recolore, et E1 ne pose RIEN (premier jet :
++      // « aucune pose · +0 », la réponse jugée sur un geste qui n'ouvrait rien).
++      const papierE = rgb(await papierDe(page))
++      const imgE = await capture(page)
++      const vueE = await vueDe(page, 0)
++      const estPapier = (x, y) => {
++        if (x < 0 || y < 0 || x >= imgE.w || y >= imgE.h) return false
++        if (!vueE.ui[Math.floor(y / vueE.pasUi) * vueE.largeurUi + Math.floor(x / vueE.pasUi)]) return false
++        const i = (y * imgE.w + x) * imgE.bpp
++        return Math.abs(imgE.px[i] - papierE[0]) <= 6 && Math.abs(imgE.px[i + 1] - papierE[1]) <= 6 && Math.abs(imgE.px[i + 2] - papierE[2]) <= 6
++      }
++      const libre = (x, y) => {
++        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) if (dx * dx + dy * dy <= 25 && !estPapier(x + dx, y + dy)) return false
++        return true
++      }
++      let graineE = null
++      for (let rr = 0; rr <= 300 && graineE === null; rr += 2) {
++        for (let a = 0; a < 64 && graineE === null; a++) {
++          const x = Math.round(640 + rr * Math.cos((a / 64) * 2 * Math.PI))
++          const y = Math.round(430 + rr * Math.sin((a / 64) * 2 * Math.PI))
++          if (libre(x, y)) graineE = [x, y]
++        }
++      }
++      if (graineE === null) throw new Error('E1 : aucun point de papier libre près du centre')
 +      const n0 = await nbObjets(page)
-+      const r = await deposer(page, cdp, 640, 430, { tenir: 700 })
++      const r = await deposer(page, cdp, graineE[0], graineE[1], { tenir: 700 })
 +      await attendrePose(page)
 +      const sd = await sonde(page)
-+      j.cas('E1 · vue dense (?seed=100000, ×0,3) : le lot se construit PAR TRANCHES ≤ 8,33 ms de fil principal (brosses dédupliquées), frame p95 ≤ 8,33 ms pendant le glisser',
-+        'tranche max ≤ 8,33 · ≥ 2 tranches · > 5 000 objets · p95 ≤ 8,33 · réponse ≤ 8,33',
++      const posesE = (await nbObjets(page)) - n0
++      j.cas('E1 · vue dense (?seed=100000, ×0,3) : le lot se construit PAR TRANCHES ≤ 8,33 ms de fil principal (brosses dédupliquées), frame p95 ≤ 8,33 ms pendant le glisser, UN aplat posé, réponse ≤ 8,33 ms',
++        'tranche max ≤ 8,33 · ≥ 2 tranches · > 5 000 objets · p95 ≤ 8,33 · +1 aplat · réponse ≤ 8,33',
 +        `${sd?.objets} objets · ${sd?.points} points · ${sd?.brosses} brosse(s) · lot ${sd?.lotMs?.toFixed(1)} ms en ${sd?.lotTranches} tranche(s), max ${sd?.lotTrancheMaxMs?.toFixed(2)} ms · ` +
-+          `carte ${sd?.carteMs?.toFixed(0)} ms au Worker · ${r.frames.length} frames p95 ${p95(r.frames).toFixed(2)} ms max ${r.frames.length ? Math.max(...r.frames).toFixed(2) : '—'} · réponse max ${sd?.reponseMaxMs?.toFixed(2)} ms · ${sd?.bilan || 'aucune pose'} · +${(await nbObjets(page)) - n0}`,
++          `carte ${sd?.carteMs?.toFixed(0)} ms au Worker · ${r.frames.length} frames p95 ${p95(r.frames).toFixed(2)} ms max ${r.frames.length ? Math.max(...r.frames).toFixed(2) : '—'} · réponse max ${sd?.reponseMaxMs?.toFixed(2)} ms · graine ${graineE} · ${sd?.bilan || 'aucune pose'} · +${posesE}`,
 +        (sd?.lotTrancheMaxMs ?? Infinity) <= 8.33 && (sd?.lotTranches ?? 0) >= 2 && (sd?.objets ?? 0) > 5000 &&
-+          r.frames.length >= 20 && p95(r.frames) <= 8.33 && (sd?.reponseMaxMs ?? Infinity) <= 8.33)
++          r.frames.length >= 20 && p95(r.frames) <= 8.33 && posesE === 1 && (sd?.poses ?? 0) >= 1 && (sd?.reponseMaxMs ?? Infinity) <= 8.33)
 +      // E2 — ×0,1 : plus de 20 000 traits — refus ANNONCÉ, rien de posé, aucun gel
 +      await viser(page, 0, 0, 0, 0.1)
 +      await page.waitForTimeout(800)
@@ -1434,9 +1615,929 @@ index 0000000000000000000000000000000000000000..af3741bf90c2ba70f3e5abac3d3ea88c
 +      await fermer()
 +    }
 +  }
++
++  /* ═════ SESSION M — T4 × A69 : la place s'ouvre sous une LOUPE et pendant un GLISSEMENT ═════ */
++  // Jouée TROIS fois : saine, puis sous chacun de ses deux sabotages, qui DOIVENT
++  // faire tomber leur cas — la porte d'A69 retirée (`sansPorte`, de l'app : le
++  // glissé passe sous U), et le décalage des coupures rendues retiré (`sansRemap`,
++  // du banc : `decalerOrdres` enveloppé sur l'INSTANCE du champ rend aux
++  // `relachees` leurs valeurs d'avant).
++  for (const sabotage of joue('M') ? [null, 'sansPorte', 'sansRemap'] : []) {
++    const tag = sabotage === null ? 'M' : `M[${sabotage}]`
++    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, query: M_QUERY, w: W, h: H, init: instrumenterFrames })
++    try {
++      if (sabotage === 'sansPorte') await page.evaluate(() => window.__encre.colorDropSabotage({ sansPorte: true }))
++      await cacherToast(page)
++      await frame(page, 6)
++      // Ni teinte ni fourmis sur la sélection : le glissé se lit à SA couleur, et
++      // une frontière animée ne fausse pas les égalités au pixel.
++      await page.evaluate(() => window.__encre.signaletique({ fill: false, ants: false }))
++      const pose = await page.evaluate(() => {
++        const c = window.__encre.camera
++        return { nd: c.node, x: c.x, y: c.y, zoom: c.zoom }
++      })
++      const travail = () => viser(page, pose.nd, pose.x, pose.y, pose.zoom)
++      const decalee = () => viser(page, pose.nd, pose.x - M_DECALAGE / pose.zoom, pose.y, pose.zoom)
++      const tracerM = async (pts) => {
++        const g = await obstacle(page, pts)
++        if (g !== null) throw new Error(`tracé masqué : ${g}`)
++        await geste(cdp, pts, { type: 'mouse' })
++        await frame(page, 3)
++        return page.evaluate(() => window.__encre.strokes.length - 1)
++      }
++      await travail()
++      // T′ — le plus ANCIEN, long, ancre hors champ : sous loupe, SOUS le seuil
++      await decalee()
++      await reglerTaille(page, 24)
++      await reglerOpacite(page, 0.5)
++      await choisirCouleur(page, M_COUL.tp)
++      const idTp = await tracerM(segment(100, M_YTP, 1220, M_YTP, 56))
++      // le CARRÉ (opaque) : l'encre du bord, dont l'`order` borne le créneau
++      await travail()
++      await reglerTaille(page, 10)
++      await reglerOpacite(page, 1)
++      await choisirCouleur(page, ENCRE)
++      const idC = await tracerM(carre(M_CARRE))
++      // T — long, ancre hors champ : sous loupe, AU-DESSUS du seuil (il montera)
++      await decalee()
++      await reglerTaille(page, 24)
++      await reglerOpacite(page, 0.5)
++      await choisirCouleur(page, M_COUL.t)
++      const idT = await tracerM(segment(100, M_YT, 1220, M_YT, 56))
++      // U — au champ, plus RÉCENT que T′ et T : il les glace ; G — au champ, plus
++      // récent que U : une fois glissé, il passe DESSUS
++      await travail()
++      await reglerTaille(page, 16)
++      await choisirCouleur(page, M_COUL.u)
++      const idU = await tracerM(segment(M_XU, 280, M_XU, 520, 30))
++      await choisirCouleur(page, M_COUL.g)
++      const idG = await tracerM(segment(140, M_YG, 360, M_YG, 30))
++      await reglerOpacite(page, 1)
++      await frame(page, 6)
++      await page.waitForTimeout(350)
++      const etatM = () => page.evaluate(([tp, c, t, u, g]) => {
++        const S = window.__encre.strokes
++        const lu = (i) => {
++          const s = S[i]
++          return {
++            order: s.order,
++            loupe: s.loupe === true,
++            dragging: s.dragging === true,
++            uDepth: s.mesh?.shader?.resources?.grainMesh?.uniforms?.uDepth ?? null,
++          }
++        }
++        return { tp: lu(tp), c: lu(c), t: lu(t), u: lu(u), g: lu(g) }
++      }, [idTp, idC, idT, idU, idG])
++      const e0 = await etatM()
++      j.cas(`${tag} · prémisse : T′ et T SOUS LOUPE (ancre hors champ, seuils abaissés), U, G et le carré au champ ; ordre T′ < carré < T < U < G`,
++        'T′ ᴸ · T ᴸ · U, G, carré au champ · ordre croissant',
++        `T′ ${e0.tp.order}${e0.tp.loupe ? 'ᴸ' : ''} · carré ${e0.c.order}${e0.c.loupe ? 'ᴸ' : ''} · T ${e0.t.order}${e0.t.loupe ? 'ᴸ' : ''} · U ${e0.u.order}${e0.u.loupe ? 'ᴸ' : ''} · G ${e0.g.order}${e0.g.loupe ? 'ᴸ' : ''}`,
++        e0.tp.loupe && e0.t.loupe && !e0.u.loupe && !e0.g.loupe && !e0.c.loupe &&
++          e0.tp.order < e0.c.order && e0.c.order < e0.t.order && e0.t.order < e0.u.order && e0.u.order < e0.g.order)
++      // NIVEAU 0 : le créneau ]−∞ ; carré[ est assez large, rien ne s'ouvre
++      await choisirCouleur(page, FILL)
++      await deposer(page, cdp, M_GRAINE[0], M_GRAINE[1])
++      await attendrePose(page)
++      const a0 = await dernierAplat(page)
++      const sd0 = await sonde(page)
++      j.cas(`${tag} · niveau 0 : l’aplat est posé sous le carré SANS ouvrir la place`, '+1 aplat · order < carré · pas de place ouverte',
++        `${a0 === null ? 'aucun aplat' : `aplat ${a0.id} order ${a0.order}`} · ${sd0?.bilan ?? '—'}`,
++        a0 !== null && a0.order < e0.c.order && !/OUVERTE/.test(sd0?.bilan ?? ''))
++      // la LIGNE qui retranche une bande à droite : la zone restante touche le
++      // carré ET l'aplat 0 — créneau ]aplat 0 ; carré[ trop étroit au niveau 1
++      await reglerTaille(page, 10)
++      await choisirCouleur(page, ENCRE)
++      await tracerM(segment(M_LIGNE, M_CARRE.y0 - 14, M_LIGNE, M_CARRE.y1 + 14, 48))
++      await choisirCouleur(page, FILL2)
++      // L'ÉTAT D'INTERFACE des captures entières est le même partout : outil de
++      // sélection ouvert puis Échap ×2 (le premier lève la sélection, le second
++      // range la barre de l'outil — mesuré : sans lui, 15 684 px d'écart en bas
++      // de l'écran entre une capture faite après UN Échap et une après deux)
++      const etatImage = async () => {
++        await touche(page, 'Escape')
++        await touche(page, 'Escape')
++        return captureStable(page, cdp)
++      }
++      await choisirOutil(page, 'selection')
++      const vue = await vueDe(page, 0)
++      const refPre = await etatImage()
++      await choisirOutil(page, 'selection')
++      // G sélectionné d'un TAP (un lasso couperait U, qui le croise)
++      await geste(cdp, [[M_POINTE[0], M_POINTE[1], 0.6]], { type: 'pen' })
++      await frame(page, 3)
++      const sel = await page.evaluate(() => window.__encre.state().selection)
++      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: W - 8, y: H - 8, button: 'none', buttons: 0, pointerType: 'mouse' })
++      // LA GOUTTE relâchée, la graine RETENUE par le banc : la zone n'est pas encore
++      // calculée quand le glissement commence
++      await page.evaluate(() => {
++        window.__cdGraine = 'retenue'
++      })
++      await deposer(page, cdp, M_GRAINE[0], M_GRAINE[1])
++      let retenue = false
++      for (let k = 0; k < 60 && !retenue; k++) {
++        retenue = await page.evaluate(() => window.__cdRetenue !== null)
++        if (!retenue) await attendre(50)
++      }
++      const phase = (await sonde(page))?.geste?.phase ?? null
++      // LE GLISSEMENT de G, pointe TENUE
++      await geste(cdp, segment(M_POINTE[0], M_POINTE[1], M_POINTE[0], M_POINTE[1] + M_DY, 8, 0.6), { type: 'pen', sansRelache: true })
++      await frame(page, 3)
++      const e1 = await etatM()
++      j.cas(`${tag} · prémisse : la goutte attend sa zone (graine retenue) pendant que G, seul sélectionné, GLISSE pointe tenue`,
++        'attente · graine retenue · sélection 1 · G glisse, ni U ni T',
++        `${phase} · retenue ${retenue} · sélection ${sel} · G ${e1.g.dragging ? 'glisse' : 'immobile'} · U ${e1.u.dragging} · T ${e1.t.dragging}`,
++        phase === 'attente' && retenue && sel === 1 && e1.g.dragging && !e1.u.dragging && !e1.t.dragging)
++      // LE CADRE de la sélection est dessiné dans le canvas : aucune sonde à ≤ 12 px
++      // d'une poignée ni à ≤ 3 px d'un trait du cadre
++      const surCadre = (pg) => {
++        if (pg === null) return 0
++        const [x0, y0] = pg.nw
++        const [x1, y1] = pg.se
++        return Object.values(M_SONDES).filter(([x, y]) =>
++          Object.values(pg).some(([hx, hy]) => Math.max(Math.abs(hx - x), Math.abs(hy - y)) <= 12) ||
++          ((Math.abs(y - y0) <= 3 || Math.abs(y - y1) <= 3) && x >= x0 - 3 && x <= x1 + 3) ||
++          ((Math.abs(x - x0) <= 3 || Math.abs(x - x1) <= 3) && y >= y0 - 3 && y <= y1 + 3)).length
++      }
++      const cadre = surCadre(await page.evaluate(() => window.__encre.poignees()))
++      const gene = await obstacle(page, Object.values(M_SONDES))
++      j.cas(`${tag} · prémisse : les sondes sont sur le CANVAS, loin du cadre de sélection et de ses poignées`, 'libres · 0 sur le cadre',
++        `${gene ?? 'libres'} · ${cadre} sur le cadre`, gene === null && cadre === 0)
++      const avant = await sondesSansPointeM(page, M_SONDES)
++      // L'OBSERVATION du champ (rien n'y est commandé) : les coupures rendues au
++      // moment du décalage, ce que `recoller` en marque, les recuissons qui suivent
++      await page.evaluate((sansRemap) => {
++        const X = window.__encre
++        const f = X.stack.fieldFor(X.layers.activeId, 0)
++        const proto = Object.getPrototypeOf(f)
++        const o = { decalages: [], recollages: [], bascules: 0, f }
++        window.__bancM = o
++        f.decalerOrdres = function (seuil, delta) {
++          const rel = [...this.relachees]
++          proto.decalerOrdres.call(this, seuil, delta)
++          // SABOTAGE (contre-preuve) : les coupures rendues gardent leurs valeurs
++          // d'AVANT le décalage — le comportement d'avant le correctif (b).
++          if (sansRemap) this.relachees.splice(0, this.relachees.length, ...rel)
++          o.decalages.push({ seuil, delta, relachees: rel, relacheesApres: [...this.relachees], coupes: [...this.coupesHors], hors: [...this.horsChamp.entries()] })
++        }
++        f.recoller = function () {
++          const r = [...this.relachees]
++          const avantM = new Set()
++          for (const list of this.entries.values()) for (const e of list) if (e.disordered) avantM.add(e)
++          proto.recoller.call(this)
++          let marques = 0
++          for (const list of this.entries.values()) for (const e of list) if (e.disordered && !avantM.has(e)) marques++
++          o.recollages.push({ relachees: r, coupes: [...this.coupesHors], marques })
++        }
++        f.stepRebake = function (d) {
++          proto.stepRebake.call(this, d)
++          if (this.job === null) o.bascules++
++        }
++      }, sabotage === 'sansRemap')
++      const fluxM = () => page.evaluate(() => {
++        const f = window.__bancM.f
++        let n = 0
++        for (const [k, list] of f.entries) if (k.endsWith('T')) for (const e of list) if (!e.dead && e.slots.size > 0) n++
++        return n
++      })
++      const fluxAvant = await fluxM()
++      // LA POSE : la graine part (et la seconde, celle de la graine posée sur
++      // l'aplat 0, passe sans être retenue)
++      const lachee = await page.evaluate(() => {
++        window.__cdGraine = null
++        return window.__cdLacherGraine()
++      })
++      await attendrePose(page)
++      const sd1 = await sonde(page)
++      const e2 = await etatM()
++      const apres = await sondesSansPointeM(page, M_SONDES)
++      const decal = await page.evaluate(() => window.__bancM.decalages.map(({ seuil, delta, relachees, relacheesApres, coupes, hors }) => ({ seuil, delta, relachees, relacheesApres, coupes, hors })))
++      j.cas(`${tag} · prémisse : la pose a OUVERT la place PENDANT le glissement — T, U et G montés de 2, T′ resté, T′ et T toujours sous loupe, G toujours glissé`,
++        'place OUVERTE · T, U, G +2 · T′ = · loupes · glisse',
++        `graine lâchée ${lachee} · ${sd1?.bilan ?? '—'} · T′ ${e0.tp.order}→${e2.tp.order} · T ${e0.t.order}→${e2.t.order} · U ${e0.u.order}→${e2.u.order} · G ${e0.g.order}→${e2.g.order} · loupes T′ ${e2.tp.loupe} T ${e2.t.loupe} · G glisse ${e2.g.dragging}`,
++        lachee && /OUVERTE/.test(sd1?.bilan ?? '') && e2.t.order === e0.t.order + 2 && e2.u.order === e0.u.order + 2 &&
++          e2.g.order === e0.g.order + 2 && e2.tp.order === e0.tp.order && e2.tp.loupe && e2.t.loupe && e2.g.dragging)
++      // LES COUPURES RENDUES (A69) suivent le décalage (correctif b) : celles que la
++      // porte vient de rendre en déplaçant une coupure (T, G : leurs anciennes
++      // places) sont, APRÈS `decalerOrdres`, les coupures qu'ils tiennent — et
++      // `recoller` n'y voit rien à recoller. Sans le correctif, elles restent aux
++      // valeurs d'avant, prises pour des places rendues.
++      const dR = (await page.evaluate(() => window.__bancM.decalages))[0] ?? null
++      const remapOk = dR !== null && dR.relachees.length > 0 && dR.relacheesApres.every((v) => dR.coupes.includes(v))
++      if (sabotage !== 'sansPorte') j.cas(`${sabotage === 'sansRemap' ? 'contre-preuve · ' : ''}${tag} · (b) les coupures rendues sont, après le décalage, aux valeurs d'APRÈS — chacune est une coupure tenue`,
++        'rendues ⊂ tenues', dR === null ? 'aucun décalage observé' : `rendues ${JSON.stringify(dR.relachees)} → ${JSON.stringify(dR.relacheesApres)} · tenues ${JSON.stringify(dR.coupes)}`,
++        remapOk, sabotage === 'sansRemap' ? { contrePreuve: true } : undefined)
++      if (sabotage === 'sansRemap') continue
++      const ecartM = (a, b, cles) => Math.max(...cles.map((k) => Math.max(...a[k].map((v, c) => Math.abs(v - b[k][c])))))
++      const fmtM = (o, cles) => cles.map((k) => `${k} ${o[k].join(',')}`).join(' · ')
++      if (sabotage === null) {
++        const depthFor = (o) => Math.max(1e-4, 1 - (o + 1) * 8e-7)
++        const pres = (u, o) => u !== null && Math.abs(u - depthFor(o)) < 1e-9
++        j.cas(`${tag} · la porte d’A69 : le mesh du glissé et celui de la loupe montée portent la profondeur de leur NOUVEL order, celle de T′ n’a pas bougé`,
++          'uDepth = depthFor(order) ×3',
++          `G ${e2.g.uDepth} (attendu ${depthFor(e2.g.order)}) · T ${e2.t.uDepth} (attendu ${depthFor(e2.t.order)}) · T′ ${e2.tp.uDepth} (attendu ${depthFor(e2.tp.order)})`,
++          pres(e2.g.uDepth, e2.g.order) && pres(e2.t.uDepth, e2.t.order) && pres(e2.tp.uDepth, e2.tp.order))
++        const d = decal[0] ?? null
++        const coupesAttendues = [e2.tp.order, e2.t.order, e2.g.order].sort((a, b) => a - b)
++        const coupesOk = d !== null && d.coupes.length === 3 && d.coupes.every((v, k) => v === coupesAttendues[k]) &&
++          d.hors.every(([id, o]) => (id === idG ? o === e2.g.order : id === idT ? o === e2.t.order : id === idTp ? o === e2.tp.order : false))
++        j.cas(`${tag} · les coupures hors champ d’A69 suivent leur trait (par la porte, AVANT le décalage des chunks) : celles de T′, T et G à leurs order courants`,
++          `coupures ${coupesAttendues.join(', ')}`,
++          d === null ? 'aucun décalage observé' : `coupures ${d.coupes.join(', ')} · hors champ ${JSON.stringify(d.hors)}`, coupesOk)
++        const clesLoupe = ['corpsTp', 'croixTpU', 'corpsT', 'croixTU', 'corpsU']
++        const eLoupe = ecartM(avant, apres, clesLoupe)
++        j.cas(`${tag} · SOUS LOUPE : T′ (resté) et T (monté), leurs croisements avec U (au champ, plus récent) gardent opacité et place AU PIXEL avant/après l’ouverture`,
++          `≤ ${M_TOL}/255`, `écart ${eLoupe} · avant ${fmtM(avant, clesLoupe)} | après ${fmtM(apres, clesLoupe)}`, eLoupe <= M_TOL)
++        const clesG = ['corpsG', 'croixGU']
++        const eG = ecartM(avant, apres, clesG)
++        j.cas(`${tag} · GLISSÉ : le corps de G et son croisement avec U (G plus récent, DESSUS) gardent opacité et place AU PIXEL avant/après l’ouverture, pointe tenue`,
++          `≤ ${M_TOL}/255`, `écart ${eG} · avant ${fmtM(avant, clesG)} | après ${fmtM(apres, clesG)}`, eG <= M_TOL)
++      }
++      // LA PLACE, jugée sans référence : au croisement, G (orange) sur U (bleu)
++      // s'écrit ½·g + ¼·u + ¼·papier, U sur G ½·u + ¼·g + ¼·papier.
++      const P = rgb(await papierDe(page))
++      const g = rgb(M_COUL.g)
++      const u = rgb(M_COUL.u)
++      const gSurU = [0, 1, 2].map((c) => 0.5 * g[c] + 0.25 * u[c] + 0.25 * P[c])
++      const uSurG = [0, 1, 2].map((c) => 0.5 * u[c] + 0.25 * g[c] + 0.25 * P[c])
++      const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
++      const lu = apres.croixGU
++      j.cas(`${sabotage === 'sansPorte' ? 'contre-preuve · ' : ''}${tag} · GLISSÉ, la place sans référence : après l’ouverture, le croisement G × U est « G sur U », pas « U sur G »`,
++        `plus près de ${gSurU.map(Math.round)} que de ${uSurG.map(Math.round)}`,
++        `${lu.join(',')} · distances ${dist(lu, gSurU).toFixed(1)} / ${dist(lu, uSurG).toFixed(1)}`, dist(lu, gSurU) < dist(lu, uSurG),
++        sabotage === 'sansPorte' ? { contrePreuve: true } : undefined)
++      if (sabotage === 'sansPorte') continue
++      // LE RELÂCHÉ : G rentre au champ à son nouvel order — pointe tenue ≡ relâché
++      await relacher(cdp, M_POINTE[0], M_POINTE[1] + M_DY)
++      await frame(page, 4)
++      const relache = await sondesSansPointeM(page, M_SONDES)
++      const eRel = ecartM(apres, relache, Object.keys(M_SONDES))
++      j.cas(`${tag} · relâché : G rentré au champ à son nouvel order — pointe tenue ≡ relâché AU PIXEL, sur toutes les sondes`,
++        `≤ ${M_TOL}/255`, `écart ${eRel} · relâché ${fmtM(relache, Object.keys(M_SONDES))}`, eRel <= M_TOL)
++      // ⌘Z / ⇧⌘Z AU PIXEL, image entière (même état d'interface : `etatImage`)
++      const relImg = await etatImage()
++      await touche(page, 'Meta+z')
++      const u1 = await etatImage()
++      await touche(page, 'Meta+z')
++      const u2 = await etatImage()
++      const eU2 = ecartImages(refPre, u2, vue)
++      const eOrdresU = await etatM()
++      await touche(page, 'Meta+Shift+z')
++      const r1 = await etatImage()
++      await touche(page, 'Meta+Shift+z')
++      const r2 = await etatImage()
++      const eR1 = ecartImages(u1, r1, vue)
++      const eR2 = ecartImages(relImg, r2, vue)
++      const eOrdresR = await etatM()
++      j.cas(`${tag} · ⌘Z ×2 (le glissement, puis le remplissage et sa place) rend l’état d’avant AU PIXEL, et les order d’avant`,
++        '0 px · order rendus', `${fmtE(eU2)} · T ${eOrdresU.t.order} U ${eOrdresU.u.order} G ${eOrdresU.g.order} (avant ${e0.t.order} ${e0.u.order} ${e0.g.order})`,
++        eU2.px === 0 && eOrdresU.t.order === e0.t.order && eOrdresU.u.order === e0.u.order && eOrdresU.g.order === e0.g.order)
++      j.cas(`${tag} · ⇧⌘Z ×2 rend chaque état d’après AU PIXEL (remplissage, puis glissement)`, '0 px ×2',
++        `remplissage ${fmtE(eR1)} · glissement ${fmtE(eR2)} · T ${eOrdresR.t.order} U ${eOrdresR.u.order} G ${eOrdresR.g.order}`,
++        eR1.px === 0 && eR2.px === 0 && eOrdresR.t.order === e2.t.order && eOrdresR.g.order === e2.g.order)
++      // LE RELEVÉ (sans seuil) : les coupures RENDUES que le décalage a trouvées,
++      // celles que `recoller` a jugées, ce qu'il a marqué, les recuissons qui ont
++      // suivi, et le flux une fois convergé
++      await page.waitForTimeout(1500)
++      await frame(page, 6)
++      const obs = await page.evaluate(() => ({ recollages: window.__bancM.recollages, bascules: window.__bancM.bascules }))
++      const fluxApres = await fluxM()
++      j.note(`${tag} · relevé : décalage(s) ${JSON.stringify(decal.map(({ seuil, delta, relachees, relacheesApres, coupes }) => ({ seuil, delta, relachees, relacheesApres, coupes })))} · recoller ${JSON.stringify(obs.recollages)} · ${obs.bascules} recuisson(s) basculée(s) · flux ${fluxAvant} → ${fluxApres} chunks`)
++      j.cas(`${tag} · aucune erreur de page`, '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
++    } catch (e) {
++      j.cas('exception de session', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
++    } finally {
++      await fermer()
++    }
++  }
++
++  /* ═════ SESSION N — (b) : une coupure RENDUE en attente au moment du décalage ═════ */
++  // Le carré opaque (0), Fa (1), L (2), Fb (3), M (4, ancre lointaine : sous
++  // loupe), Fc (5) — translucides courts, un seul flux. Remplissage du carré : la
++  // place s'ouvre au seuil 0, tout monte de 2. L est glissé LOIN (il passe sous
++  // loupe et coupe le flux entre Fa et Fb). Puis ⌘Z (le glissement : L rend sa
++  // loupe ET sa coupure) et ⌘Z (le remplissage : le créneau se referme) DANS LE
++  // MÊME INTERVALLE DE FRAMES (ticker arrêté) : la coupure de L attend `recoller`
++  // au moment du décalage. Elle doit être jugée à sa place d'APRÈS — sinon la fente
++  // Fa | Fb n'est jamais recollée (mesuré au premier jet : 4 chunks au lieu de 2).
++  // Jouée deux fois : saine, puis `sansRemap` (le banc rend aux `relachees` leurs
++  // valeurs d'avant), qui DOIT tomber.
++  for (const sabotage of joue('N') ? [null, 'sansRemap'] : []) {
++    const tag = sabotage === null ? 'N' : `N[${sabotage}]`
++    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, query: '?loupeHaut=300&loupeBas=250', w: W, h: H, init: instrumenterFrames })
++    try {
++      await cacherToast(page)
++      await frame(page, 6)
++      await page.evaluate(() => window.__encre.signaletique({ fill: false, ants: false }))
++      const pose = await page.evaluate(() => {
++        const c = window.__encre.camera
++        return { nd: c.node, x: c.x, y: c.y, zoom: c.zoom }
++      })
++      const dernier = () => page.evaluate(() => window.__encre.strokes.length - 1)
++      const ids = {}
++      await reglerTaille(page, 10)
++      await reglerOpacite(page, 1)
++      await choisirCouleur(page, ENCRE)
++      await geste(cdp, carre({ x0: 560, y0: 320, x1: 720, y1: 480 }, 20), { type: 'mouse' })
++      await frame(page, 3)
++      ids.carre = await dernier()
++      await reglerOpacite(page, 0.5)
++      await reglerTaille(page, 8)
++      await choisirCouleur(page, M_COUL.u)
++      const vert = (x) => segment(x, 250, x, 300, 10)
++      await geste(cdp, vert(450), { type: 'mouse' })
++      ids.fa = await dernier()
++      // L : horizontal court, ancre (420, 560) — au champ (à < 250 px du centre)
++      await geste(cdp, segment(420, 560, 470, 560, 10), { type: 'mouse' })
++      ids.l = await dernier()
++      await geste(cdp, vert(470), { type: 'mouse' })
++      ids.fb = await dernier()
++      // M : tracé la caméra décalée de 700 px — ancre à ~1 000 px du centre (loupe)
++      await viser(page, pose.nd, pose.x - 700 / pose.zoom, pose.y, pose.zoom)
++      await geste(cdp, segment(100, 250, 1190, 250, 40), { type: 'mouse' })
++      ids.m = await dernier()
++      await viser(page, pose.nd, pose.x, pose.y, pose.zoom)
++      await geste(cdp, vert(490), { type: 'mouse' })
++      ids.fc = await dernier()
++      await frame(page, 10)
++      await page.waitForTimeout(400)
++      await reglerOpacite(page, 1)
++      await choisirCouleur(page, FILL)
++      await deposer(page, cdp, 640, 400)
++      await attendrePose(page)
++      const bilan = (await sonde(page))?.bilan ?? ''
++      // L glissé LOIN (+600 px : ancre à 1 020, à 380 px du centre > 300 : loupe)
++      await choisirOutil(page, 'selection')
++      await geste(cdp, [[430, 560, 0.6]], { type: 'pen' })
++      await frame(page, 3)
++      const sel = await page.evaluate(() => window.__encre.state().selection)
++      await geste(cdp, segment(430, 560, 1030, 560, 20, 0.6), { type: 'pen' })
++      await frame(page, 10)
++      await page.waitForTimeout(800)
++      await frame(page, 10)
++      await touche(page, 'Escape')
++      await frame(page, 4)
++      await page.evaluate((sansRemap) => {
++        const X = window.__encre
++        const f = X.stack.fieldFor(X.layers.activeId, 0)
++        const proto = Object.getPrototypeOf(f)
++        const o = { f, decalages: [] }
++        window.__bancN = o
++        f.decalerOrdres = function (seuil, delta) {
++          const rel = [...this.relachees]
++          proto.decalerOrdres.call(this, seuil, delta)
++          if (sansRemap) this.relachees.splice(0, this.relachees.length, ...rel)
++          o.decalages.push({ seuil, delta, relachees: rel, apres: [...this.relachees], coupes: [...this.coupesHors] })
++        }
++      }, sabotage === 'sansRemap')
++      const flux = () => page.evaluate(() => {
++        const f = window.__bancN.f
++        const out = []
++        for (const [k, list] of f.entries) if (k.endsWith('T')) for (const e of list) if (!e.dead && e.slots.size > 0) out.push([...e.slots.keys()].map((id) => window.__encre.strokes[id].order).sort((a, b) => a - b))
++        return out.sort((a, b) => a[0] - b[0])
++      })
++      const etatN = () => page.evaluate((I) => Object.fromEntries(Object.entries(I).map(([k, i]) => [k, { order: window.__encre.strokes[i].order, loupe: window.__encre.strokes[i].loupe === true }])), ids)
++      const avantZ = await etatN()
++      const fluxAvant = await flux()
++      j.cas(`${tag} · prémisse : place OUVERTE au remplissage, L glissé loin est SOUS LOUPE (il coupe le flux entre Fa et Fb), M sous loupe, Fa, Fb, Fc au champ`,
++        'OUVERTE · sélection 1 · L ᴸ · M ᴸ · Fa Fb séparés',
++        `${/OUVERTE/.test(bilan) ? 'OUVERTE' : bilan} · sélection ${sel} · ${JSON.stringify(avantZ)} · flux ${JSON.stringify(fluxAvant)}`,
++        /OUVERTE/.test(bilan) && sel === 1 && avantZ.l.loupe && avantZ.m.loupe && !avantZ.fa.loupe && !avantZ.fb.loupe &&
++          !fluxAvant.some((c) => c.includes(avantZ.fa.order) && c.includes(avantZ.fb.order)))
++      // LES DEUX ⌘Z DANS LE MÊME INTERVALLE DE FRAMES
++      await page.evaluate(() => window.__encre.app.ticker.stop())
++      await touche(page, 'Meta+z')
++      await touche(page, 'Meta+z')
++      const juste = await etatN()
++      const dN = (await page.evaluate(() => window.__bancN.decalages))[0] ?? null
++      await page.evaluate(() => window.__encre.app.ticker.start())
++      await frame(page, 20)
++      await page.waitForTimeout(2500)
++      await frame(page, 10)
++      const fluxFin = await flux()
++      const ensemble = fluxFin.some((c) => c.includes(juste.fa.order) && c.includes(juste.l.order) && c.includes(juste.fb.order))
++      j.cas(`${tag} · prémisse : les deux ⌘Z ont rendu L au champ et refermé le créneau, et la coupure de L ATTENDAIT recoller au décalage`,
++        'L au champ · order rendus · une coupure rendue en attente',
++        `${JSON.stringify(juste)} · décalage ${JSON.stringify(dN)}`,
++        dN !== null && !juste.l.loupe && juste.carre.order === avantZ.carre.order - 2 && dN.relachees.includes(avantZ.l.order))
++      j.cas(`${sabotage === 'sansRemap' ? 'contre-preuve · ' : ''}${tag} · (b) convergé : la fente Fa | Fb est RECOLLÉE — Fa, L et Fb dans UN chunk du flux`,
++        'Fa, L, Fb ensemble', `flux ${JSON.stringify(fluxFin)} (${fluxFin.length} chunks)`, ensemble,
++        sabotage === 'sansRemap' ? { contrePreuve: true } : undefined)
++      if (sabotage === null) j.cas(`${tag} · aucune erreur de page`, '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
++    } catch (e) {
++      j.cas(`exception de session ${tag}`, 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
++    } finally {
++      await fermer()
++    }
++  }
++
++  /* ═════ SESSION P — une OUVERTURE DE PLACE sur un GROS document PERSISTÉ ═════ */
++  // (contre-garde de T4, point 1) Un semis de N traits (100 000 par défaut,
++  // `COLORDROP_P_N`) exporté en `.encre`, importé dans un profil VIERGE sans
++  // `?seed=` — la persistance est ouverte — puis RECHARGÉ : un document relu du
++  // disque, comme celui de Reda. Un cercle tracé dans un coin vide, passé à
++  // l'ARRIÈRE-PLAN (⌘⇧[) : il devient l'objet le plus ancien, et le remplissage de
++  // son intérieur ouvre la place au seuil 0 — tout le document monte de 2, et tout
++  // est réécrit sur le disque. Mesuré : la réponse du Worker au fil principal,
++  // chaque tâche d'écriture (`__cdDisque`), le rechargement ; puis l'ATOMICITÉ —
++  // le ⌘Z (qui réécrit tout dans l'autre sens) coupé au milieu de son écriture,
++  // rechargé : l'empilement relu est celui d'avant le ⌘Z, jamais un mélange.
++  if (joue('P')) {
++    const N = Number(process.env.COLORDROP_P_N ?? 100000)
++    let b64 = null
++    {
++      const a = await ouvrir({ base: URL_TESTE, query: `?seed=${N}`, w: W, h: H })
++      try {
++        await frame(a.page, 4)
++        await a.page.evaluate(() => window.__encre.encreExporter(false))
++        b64 = await a.page.evaluate(() => window.__encre.encreOctets())
++      } finally {
++        await a.fermer()
++      }
++    }
++    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
++    try {
++      const recharge = async () => {
++        await page.reload({ waitUntil: 'load' })
++        await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 90000 })
++        await cacherToast(page)
++        await frame(page, 6)
++      }
++      /** L'empilement du document, réduit à une empreinte : (calque, order,
++       * origine) de chaque objet vivant, trié — les ids sont renumérotés au
++       * rechargement, les order et les positions non. */
++      const empreinte = () => page.evaluate(() => {
++        const S = window.__encre.strokes.filter((t) => !t.deleted)
++        const l = S.map((t) => `${t.layerId}|${t.order}|${t.originX}|${t.originY}`).sort()
++        let h = 2166136261
++        for (const x of l) for (let i = 0; i < x.length; i++) h = Math.imul(h ^ x.charCodeAt(i), 16777619)
++        return { n: l.length, h: h >>> 0, aplats: S.filter((t) => t.forme === 'aplat').map((t) => t.order) }
++      })
++      await cacherToast(page)
++      const imp = await page.evaluate((b) => window.__encre.encreImporter(b), b64)
++      await page.evaluate(() => window.__encre.flushEcritures())
++      await recharge()
++      const relu = await page.evaluate(() => ({ n: window.__encre.strokes.filter((t) => !t.deleted).length, persistance: window.__encre.ecriture().enabled }))
++      // le coin VIDE (aucune boîte de trait à moins de h px de monde)
++      const coin = await page.evaluate(() => {
++        const S = window.__encre.strokes
++        for (const h of [40, 25, 15]) {
++          for (let gy = -8500; gy <= 8500; gy += 97) {
++            for (let gx = -8500; gx <= 8500; gx += 101) {
++              let libre = true
++              for (const t of S) {
++                if (t.wx1 > gx - h && t.wx0 < gx + h && t.wy1 > gy - h && t.wy0 < gy + h) {
++                  libre = false
++                  break
++                }
++              }
++              if (libre) return { x: gx, y: gy, h }
++            }
++          }
++        }
++        return null
++      })
++      if (coin === null) throw new Error('aucun coin vide dans le semis')
++      await viser(page, 0, coin.x, coin.y, 130 / (0.65 * coin.h))
++      await reglerTaille(page, 8)
++      await choisirCouleur(page, ENCRE)
++      await geste(cdp, cercle(640, 400, 130), { type: 'mouse' })
++      await frame(page, 4)
++      const idC = await page.evaluate(() => window.__encre.strokes.length - 1)
++      await choisirOutil(page, 'selection')
++      await geste(cdp, [[770, 400, 0.6]], { type: 'pen' })
++      await frame(page, 3)
++      await page.evaluate(() => document.activeElement?.blur())
++      await page.keyboard.press('Meta+Shift+BracketLeft')
++      await frame(page, 3)
++      await touche(page, 'Escape')
++      await touche(page, 'Escape')
++      const ord = await page.evaluate((i) => {
++        let min = Infinity
++        for (const t of window.__encre.strokes) if (t.order < min) min = t.order
++        return { cercle: window.__encre.strokes[i].order, min }
++      }, idC)
++      await page.evaluate(() => window.__encre.flushEcritures())
++      await page.waitForTimeout(1200)
++      await page.evaluate(() => window.__encre.flushEcritures())
++      j.cas(`P · prémisse : ${N} traits importés, RELUS DU DISQUE (persistance ouverte), le cercle est l'objet le plus ancien`,
++        `${N} · persistance · cercle = min`, `import ${imp?.ok} · relus ${relu.n} · persistance ${relu.persistance} · cercle ${ord.cercle} (min ${ord.min}) · coin ${JSON.stringify(coin)}`,
++        imp?.ok === true && relu.n === N && relu.persistance === true && ord.cercle === ord.min)
++      // l'écriture débouncée : jusqu'à 1,5 s sans nouvelle tâche (30 s au plus)
++      const attendreEcritures = async () => {
++        let vu = -1
++        let calme = Date.now()
++        const t0 = Date.now()
++        while (Date.now() - t0 < 30000) {
++          const n = await page.evaluate(() => window.__cdDisque.taches.length)
++          if (n !== vu) {
++            vu = n
++            calme = Date.now()
++          }
++          if (vu > 0 && Date.now() - calme > 1500) break
++          await attendre(100)
++        }
++      }
++      // L'OUVERTURE
++      await choisirCouleur(page, FILL)
++      await page.evaluate(() => {
++        window.__cdDisque.taches.length = 0
++      })
++      // `COLORDROP_PROFIL=1` : le profil CPU du dépôt (diagnostic, sans verdict)
++      if (process.env.COLORDROP_PROFIL === '1') {
++        await cdp.send('Profiler.enable')
++        await cdp.send('Profiler.setSamplingInterval', { interval: 50 })
++        await cdp.send('Profiler.start')
++      }
++      await deposer(page, cdp, 640, 400)
++      await attendrePose(page)
++      if (process.env.COLORDROP_PROFIL === '1') {
++        const { profile } = await cdp.send('Profiler.stop')
++        const parId = new Map(profile.nodes.map((n) => [n.id, n]))
++        const compte = new Map()
++        for (let i = 0; i < profile.samples.length; i++) {
++          const n = parId.get(profile.samples[i])
++          const k = `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop().split('?')[0]}:${n.callFrame.lineNumber + 1}`
++          compte.set(k, (compte.get(k) ?? 0) + (profile.timeDeltas[i] ?? 0) / 1000)
++        }
++        j.note(`P · profil : ${[...compte.entries()].filter(([k]) => !/^\((idle|program)\)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${v.toFixed(1)} ${k}`).join(' · ')}`)
++      }
++      const sd = await sonde(page)
++      await attendreEcritures()
++      const ec = await page.evaluate(() => {
++        const t = window.__cdDisque.taches
++        return { taches: t.length, puts: t.reduce((a, x) => a + x.n, 0), pire: t.length ? Math.max(...t.map((x) => x.ms)) : 0 }
++      })
++      const ouverts = Number((sd?.bilan ?? '').match(/place OUVERTE : (\d+)/)?.[1] ?? 0)
++      j.cas('P · prémisse : la pose a OUVERT la place sur tout le document', `≥ ${N} objets montés`, sd?.bilan ?? '—', ouverts >= N)
++      j.cas('P · l’écriture de l’ouverture part en TRANCHES : aucune tâche d’écriture au-delà de 8 ms',
++        `pire tâche ≤ 8 ms · ≥ ${N} écritures`, `${ec.taches} tâche(s), ${ec.puts} écritures · pire ${ec.pire.toFixed(2)} ms`,
++        ec.pire <= 8 && ec.puts >= N)
++      // LA RÉPONSE, trois fois (⌘Z puis le même remplissage, la même ouverture) :
++      // une seule mesure sur l'Air partagé (charge 4 à 8 pendant les bancs)
++      // confondrait une préemption avec le coût — la MÉDIANE est jugée, les trois
++      // sont dites. Puis les ⌘Z / ⇧⌘Z eux-mêmes (le même décalage, aller et
++      // retour), chronométrés dans la page, dix fois chacun.
++      const reponses = [{ ms: sd?.reponseMaxMs ?? Infinity, ouverture: sd?.ouvertureMs ?? Infinity, type: sd?.reponseMaxType }]
++      for (let k = 0; k < 2; k++) {
++        await touche(page, 'Meta+z')
++        await page.evaluate(() => window.__encre.colorDrop(true))
++        await deposer(page, cdp, 640, 400)
++        await attendrePose(page)
++        const s2 = await sonde(page)
++        reponses.push({ ms: s2?.reponseMaxMs ?? Infinity, ouverture: s2?.ouvertureMs ?? Infinity, type: s2?.reponseMaxType })
++      }
++      const med = (v) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]
++      const rMed = med(reponses.map((x) => x.ms))
++      j.cas(`P · la réponse du Worker (ouverture de ${ouverts} objets + pose) tient dans une frame au fil principal — médiane de trois remplissages`,
++        '≤ 8,33 ms', `médiane ${rMed.toFixed(2)} ms · ${reponses.map((x) => `${x.ms.toFixed(2)} (dont l’ouverture ${x.ouverture.toFixed(2)}, « ${x.type} »)`).join(' · ')}`,
++        rMed <= 8.33)
++      const zs = await page.evaluate(() => {
++        const H = window.__encre.history
++        const out = []
++        for (let k = 0; k < 10; k++) {
++          let t0 = performance.now()
++          H.undo()
++          out.push(performance.now() - t0)
++          t0 = performance.now()
++          H.redo()
++          out.push(performance.now() - t0)
++        }
++        return out
++      })
++      j.cas(`P · ⌘Z / ⇧⌘Z du remplissage (le décalage de ${ouverts} objets dans les deux sens) : la tâche tient dans une frame — médiane de vingt`,
++        '≤ 8,33 ms', `médiane ${med(zs).toFixed(2)} ms · max ${Math.max(...zs).toFixed(2)} ms · ${zs.map((x) => x.toFixed(1)).join(' ')}`,
++        med(zs) <= 8.33)
++      await attendreEcritures()
++      // RECHARGEMENT
++      const avantR = await empreinte()
++      await page.evaluate(() => window.__encre.flushEcritures())
++      await recharge()
++      const apresR = await empreinte()
++      j.cas('P · rechargé : l’empilement relu est celui de la session (même empreinte), l’aplat présent',
++        'empreinte identique · 1 aplat', `${JSON.stringify(avantR)} → ${JSON.stringify(apresR)}`,
++        avantR.n === apresR.n && avantR.h === apresR.h && apresR.aplats.length === 1)
++      // L'ATOMICITÉ — une SECONDE ouverture, coupée au milieu de son écriture. Deux
++      // lignes dans le cercle : la première retranche une bande, le remplissage de
++      // la partie gauche (graine sur l'aplat) se loge SOUS le cercle sans ouvrir ;
++      // la seconde ligne, et le remplissage de la partie la plus à gauche, posé
++      // au-dessus du précédent et sous le cercle : le créneau est trop étroit, la
++      // place s'ouvre au seuil du cercle — tout le semis monte de 2. Sa transaction
++      // est rendue après N/3 écritures (`__cdCoupure`), plus rien ne s'écrit, et
++      // l'on recharge : l'empilement relu doit être celui d'AVANT ce remplissage.
++      await reglerTaille(page, 8)
++      await choisirCouleur(page, ENCRE)
++      await geste(cdp, segment(700, 250, 700, 550, 30), { type: 'mouse' })
++      await choisirCouleur(page, FILL2)
++      await deposer(page, cdp, 600, 400)
++      await attendrePose(page)
++      const bilan2 = (await sonde(page))?.bilan ?? ''
++      await choisirCouleur(page, ENCRE)
++      await geste(cdp, segment(580, 250, 580, 550, 30), { type: 'mouse' })
++      await attendreEcritures()
++      await page.evaluate(() => window.__encre.flushEcritures())
++      const avantCoupure = await empreinte()
++      const apres = Math.floor(N / 3)
++      await page.evaluate((k) => {
++        window.__cdCoupure = { apres: k, vus: 0, faite: false, echec: false }
++      }, apres)
++      await choisirCouleur(page, FILL)
++      await deposer(page, cdp, 545, 400)
++      await attendrePose(page)
++      const bilan3 = (await sonde(page))?.bilan ?? ''
++      const t0 = Date.now()
++      let coupe = null
++      while (Date.now() - t0 < 20000) {
++        coupe = await page.evaluate(() => window.__cdCoupure)
++        if (coupe.faite) break
++        await attendre(100)
++      }
++      await page.waitForTimeout(500)
++      const enMemoire = await empreinte()
++      await recharge()
++      const apresCoupure = await empreinte()
++      const ouverts3 = Number(bilan3.match(/place OUVERTE : (\d+)/)?.[1] ?? 0)
++      j.cas(`P · prémisse de l’atomicité : le 1er remplissage imbriqué se loge sans ouvrir, le 2nd OUVRE la place sur tout le semis, et son écriture est COUPÉE au milieu (après ${apres} écritures)`,
++        `sans ouvrir · ouvre ≥ ${N} · empilement changé en mémoire · coupure faite`,
++        `« ${bilan2.split(' · ').slice(0, 2).join(' · ')} » · « ${bilan3.split(' · ').slice(0, 3).join(' · ')} » · mémoire ${JSON.stringify(enMemoire)} · coupure ${JSON.stringify(coupe)}`,
++        !/OUVERTE/.test(bilan2) && ouverts3 >= N && enMemoire.h !== avantCoupure.h && coupe?.faite === true && coupe?.echec === false)
++      j.cas('P · ATOMICITÉ : rechargé après la coupure, l’empilement est celui d’AVANT le remplissage coupé — aucun objet à moitié décalé',
++        'empreinte = celle d’avant', `${JSON.stringify(apresCoupure)} (avant ${JSON.stringify(avantCoupure)})`,
++        apresCoupure.n === avantCoupure.n && apresCoupure.h === avantCoupure.h)
++      // CONTRE-PREUVE DE L'ORACLE : un décalage À MOITIÉ ÉCRIT, posé directement
++      // dans la base (une seconde connexion : un objet sur deux d'`order` ≥ 2 monte
++      // de 2, comme une écriture en plusieurs transactions coupée au milieu) — au
++      // rechargement, l'empreinte DOIT différer de celle d'avant.
++      const ecrits = await page.evaluate(async () => {
++        const db = await new Promise((r, e) => {
++          const q = indexedDB.open(window.__encre.ecriture().base)
++          q.onsuccess = () => r(q.result)
++          q.onerror = () => e(q.error)
++        })
++        const tx = db.transaction('strokes', 'readwrite')
++        const st = tx.objectStore('strokes')
++        const tous = await new Promise((r) => {
++          const q = st.getAll()
++          q.onsuccess = () => r(q.result)
++        })
++        let k = 0
++        let n = 0
++        for (const rec of tous) {
++          if (rec.order >= 2 && k++ % 2 === 0) {
++            rec.order += 2
++            st.put(rec)
++            n++
++          }
++        }
++        await new Promise((r) => (tx.oncomplete = r))
++        db.close()
++        return n
++      })
++      await recharge()
++      const melange = await empreinte()
++      j.cas('contre-preuve · P · l’oracle d’atomicité, devant un décalage À MOITIÉ écrit : « l’empilement est celui d’avant »',
++        'empreinte = celle d’avant', `${ecrits} objets décalés sur le disque · ${JSON.stringify(melange)} (avant ${JSON.stringify(avantCoupure)})`,
++        melange.n === avantCoupure.n && melange.h === avantCoupure.h, { contrePreuve: true })
++      j.cas('P · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
++    } catch (e) {
++      j.cas('exception de session P', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
++    } finally {
++      await fermer()
++    }
++  }
++
++  /* ═════ SESSION Q — COMPACTION d'un document à remplissages fractionnaires ═════ */
++  // (contre-garde de T4, point 5) Un trait témoin (0), le cercle A (1) rempli SANS
++  // ouvrir (aplat ≈ 0,4), le cercle B (2) rempli sans ouvrir (aplat ≈ 1,4) : cinq
++  // valeurs d'`order` distinctes pour un compteur de document à 3. Rechargé avec
++  // `?compact=1` (la MÊME décision que le chargement au-delà de 600 000 unités) :
++  // la compaction réécrit les cinq valeurs en 0…4. Avant le correctif, la branche
++  // « rien de gagné » (gain −2) remettait le compteur à 3 sans persister ni
++  // reconstruire — le trait suivant prenait l'`order` 3, celui de l'aplat B.
++  if (joue('Q')) {
++    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
++    try {
++      await cacherToast(page)
++      await frame(page, 6)
++      const recharge = async (query) => {
++        await page.goto(URL_TESTE + query, { waitUntil: 'load' })
++        await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 30000 })
++        await cacherToast(page)
++        await frame(page, 6)
++      }
++      const ordres = () => page.evaluate(() => window.__encre.strokes.filter((t) => !t.deleted).map((t) => ({ order: t.order, aplat: t.forme === 'aplat' })))
++      const empreinte = () => page.evaluate(() =>
++        window.__encre.strokes.filter((t) => !t.deleted).map((t) => `${t.layerId}|${t.order}|${t.originX}|${t.originY}`).sort().join(';'))
++      await reglerTaille(page, 10)
++      await choisirCouleur(page, ENCRE)
++      await geste(cdp, segment(160, 700, 240, 700, 12), { type: 'mouse' })
++      await geste(cdp, cercle(400, 430, 120), { type: 'mouse' })
++      await frame(page, 4)
++      await choisirCouleur(page, FILL)
++      await deposer(page, cdp, 400, 430)
++      await attendrePose(page)
++      const bA = (await sonde(page))?.bilan ?? ''
++      await choisirCouleur(page, ENCRE)
++      await geste(cdp, cercle(880, 430, 120), { type: 'mouse' })
++      await frame(page, 4)
++      await choisirCouleur(page, FILL2)
++      await deposer(page, cdp, 880, 430)
++      await attendrePose(page)
++      const bB = (await sonde(page))?.bilan ?? ''
++      const o0 = await ordres()
++      const frac = o0.filter((x) => !Number.isInteger(x.order)).length
++      j.cas('Q · prémisse : deux remplissages posés SANS ouvrir la place — des order fractionnaires qui n’ont consommé aucune unité',
++        '2 aplats · 2 order fractionnaires · pas de place ouverte',
++        `${JSON.stringify(o0)} · « ${bA.split(' · ').slice(0, 2).join(' · ')} » · « ${bB.split(' · ').slice(0, 2).join(' · ')} »`,
++        o0.filter((x) => x.aplat).length === 2 && frac === 2 && !/OUVERTE/.test(bA + bB))
++      await page.evaluate(() => window.__encre.flushEcritures())
++      await recharge('?compact=1')
++      const o1 = await ordres()
++      await reglerTaille(page, 10)
++      await choisirCouleur(page, ENCRE)
++      await geste(cdp, segment(600, 720, 700, 720, 12), { type: 'mouse' })
++      await frame(page, 4)
++      const o2 = await ordres()
++      const neuf = o2[o2.length - 1]?.order
++      const valeurs = o2.map((x) => x.order)
++      const partages = valeurs.length - new Set(valeurs).size
++      j.cas('Q · compacté au chargement (?compact=1), le trait SUIVANT prend un order neuf, au-dessus de tout — aucun order partagé',
++        'order neuf > tous · 0 partagé', `compacté ${JSON.stringify(o1.map((x) => x.order))} · trait neuf ${neuf} · partagés ${partages}`,
++        partages === 0 && valeurs.every((v) => v <= neuf) && valeurs.filter((v) => v === neuf).length === 1)
++      const e1 = await empreinte()
++      await page.evaluate(() => window.__encre.flushEcritures())
++      await recharge('')
++      const e2 = await empreinte()
++      j.cas('Q · rechargé (sans ?compact) : l’empilement relu est celui de la session — le disque a suivi la compaction',
++        'empreinte identique', e1 === e2 ? 'identique' : `session ${e1} | relu ${e2}`, e1 === e2)
++      j.cas('Q · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
++    } catch (e) {
++      j.cas('exception de session Q', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
++    } finally {
++      await fermer()
++    }
++  }
++
++  /* ═════ SESSION R — L'ATTENTE (relâché → zone) : ce qui peut arriver pendant le calcul ═════ */
++  // (contre-garde de T4, points 2, 3, 4 et notes) Entre le relâché et la réponse
++  // du Worker, le clavier, la caméra et les calques sont libres : chaque cas fait
++  // arriver l'un d'eux PENDANT l'attente, et la réponse doit en tenir compte.
++  if (joue('R')) {
++    /* R1 / R2 — le lot RECOMMENCÉ au relâché (caméra bougée pendant le glisser),
++     * sur `?seed=100000`, le ticker arrêté juste avant le relâché : le lot n'en
++     * fait qu'une tranche, le reste attend les frames. Le délai d'abandon est
++     * raccourci à 1,5 s (`delaiMs`). */
++    {
++      const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, query: '?seed=100000', w: W, h: H, init: instrumenterFrames })
++      try {
++        await cacherToast(page)
++        await frame(page, 10)
++        await viser(page, 0, 0, 0, 1)
++        await page.evaluate(() => window.__encre.colorDropSabotage({ delaiMs: 1500 }))
++        // R1 — vue TROP DENSE (×0,1) : le refus tombe PENDANT l'attente
++        await deposerAvec(page, cdp, 640, 430, (p) => p.evaluate(() => {
++          window.__encre.teleporter(0, 0, 0, 0.1)
++          window.__encre.app.ticker.stop()
++        }))
++        const r1Phase = (await sonde(page))?.geste?.phase ?? null
++        await page.evaluate(() => window.__encre.app.ticker.start())
++        await page.waitForTimeout(2200)
++        await frame(page, 4)
++        const r1 = { geste: (await sonde(page))?.geste ?? null, toast: await toastVu(page), goutte: (await sonde(page))?.goutteVisible }
++        j.cas('R1 · (point 2) la vue devient TROP DENSE pendant l’attente (lot recommencé au relâché) : le geste se referme AUSSITÔT et dit « Trop d’encre » — jamais « n’a pas répondu »',
++          'attente · puis geste null · toast « Trop d’encre » · goutte cachée', `${r1Phase} · ${JSON.stringify(r1)}`,
++          r1Phase === 'attente' && r1.geste === null && /Trop d’encre/.test(r1.toast) && r1.goutte === false)
++        // R2 — vue dense SOUS le plafond (×0,3), rAF gelé : le lot ne finit pas ;
++        // le délai ne court pas tant que la graine n'est pas partie
++        await viser(page, 0, 0, 0, 1)
++        await page.waitForTimeout(300)
++        await deposerAvec(page, cdp, 640, 430, (p) => p.evaluate(() => {
++          window.__encre.teleporter(0, 0, 0, 0.3)
++          window.__encre.app.ticker.stop()
++        }))
++        await page.waitForTimeout(2200)
++        const r2Gele = { geste: (await sonde(page))?.geste ?? null, toast: await toastVu(page) }
++        await page.evaluate(() => window.__encre.app.ticker.start())
++        await attendrePose(page)
++        const r2Fin = { geste: (await sonde(page))?.geste ?? null, toast: await toastVu(page) }
++        j.cas('R2 · (point 2) lot encore en construction, frames GELÉES 2,2 s (délai 1,5 s) : la goutte attend sans être déclarée morte, puis le geste se termine normalement',
++          'toujours en attente, pas de « n’a pas répondu » · puis geste null, toujours pas de « n’a pas répondu »',
++          `gelé ${JSON.stringify(r2Gele)} · fin ${JSON.stringify(r2Fin)}`,
++          r2Gele.geste?.phase === 'attente' && !/pas répondu/.test(r2Gele.toast) && r2Fin.geste === null && !/pas répondu/.test(r2Fin.toast))
++        await page.evaluate(() => window.__encre.colorDropSabotage({}))
++        j.cas('R1-R2 · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
++      } catch (e) {
++        j.cas('exception de session R1-R2', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
++      } finally {
++        await fermer()
++      }
++    }
++    /* R3 → R7 — la graine RETENUE par le banc, puis lâchée après l'événement. */
++    {
++      const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
++      try {
++        await cacherToast(page)
++        await frame(page, 6)
++        const pose = await page.evaluate(() => {
++          const c = window.__encre.camera
++          return { nd: c.node, x: c.x, y: c.y, zoom: c.zoom }
++        })
++        const retenir = () => page.evaluate(() => {
++          window.__cdGraine = 'retenue'
++        })
++        const lacher = async () => {
++          await page.evaluate(() => {
++            window.__cdGraine = null
++            return window.__cdLacherGraine()
++          })
++          await attendrePose(page)
++        }
++        const couleurs = (ids) => page.evaluate((I) => I.map((i) => window.__encre.strokes[i].color), ids)
++        await reglerTaille(page, 10)
++        await choisirCouleur(page, ENCRE)
++        // R3 — deux lignes ; la goutte sur L1 ; la vue glisse de 300 px pendant le
++        // calcul : L2 est désormais sous la goutte
++        await geste(cdp, segment(500, 300, 500, 560, 30), { type: 'mouse' })
++        await geste(cdp, segment(800, 300, 800, 560, 30), { type: 'mouse' })
++        await frame(page, 4)
++        const idL2 = await page.evaluate(() => window.__encre.strokes.length - 1)
++        const idL1 = idL2 - 1
++        await choisirCouleur(page, FILL)
++        await retenir()
++        await deposer(page, cdp, 500, 430)
++        await viser(page, pose.nd, pose.x + 300 / pose.zoom, pose.y, pose.zoom)
++        await lacher()
++        const r3 = { couleurs: await couleurs([idL1, idL2]), toast: await toastVu(page) }
++        j.cas('R3 · (point 3) la vue bouge pendant le calcul d’une goutte posée sur une ligne : RIEN n’est recoloré (ni L1 ni l’autre ligne passée sous la goutte), et c’est dit',
++          `L1 ${ENCRE} · L2 ${ENCRE} · toast « La vue a bougé »`, JSON.stringify(r3),
++          r3.couleurs[0] === ENCRE && r3.couleurs[1] === ENCRE && /La vue a bougé/.test(r3.toast))
++        await viser(page, pose.nd, pose.x, pose.y, pose.zoom)
++        // une zone fermée pour R4 → R7
++        await choisirCouleur(page, ENCRE)
++        await geste(cdp, cercle(650, 430, 110), { type: 'mouse' })
++        await frame(page, 4)
++        await choisirCouleur(page, FILL2)
++        // R4 — un REJEU lancé pendant l'attente est refusé ; la pose suit
++        await retenir()
++        await deposer(page, cdp, 650, 430)
++        const rejeu = await page.evaluate(() => window.__encre.rejouer(1, false))
++        if (rejeu?.ok === true) await page.evaluate(() => window.__encre.rejeuAnnuler())
++        const n4 = await nbObjets(page)
++        await lacher()
++        const n4b = await nbObjets(page)
++        j.cas('R4 · (point 4) un rejeu demandé PENDANT l’attente est refusé (« Terminez le geste »), et le remplissage se pose ensuite',
++          'refus du rejeu · +1', `rejeu ${JSON.stringify(rejeu && { ok: rejeu.ok, refus: rejeu.refus })} · +${n4b - n4}`,
++          rejeu?.ok === false && /Terminez le geste/.test(rejeu?.refus ?? '') && n4b - n4 === 1)
++        await touche(page, 'Meta+z')
++        await frame(page, 4)
++        // R5 — un nouvel appui sur la pastille pendant l'attente : l'abandon est DIT
++        await retenir()
++        await deposer(page, cdp, 650, 430)
++        const n5 = await nbObjets(page)
++        await page.click('#btn-couleur')
++        await frame(page, 2)
++        const r5 = { toast: await toastVu(page), geste: (await sonde(page))?.geste ?? null }
++        await page.evaluate(() => {
++          window.__cdGraine = null
++          window.__cdRetenue = null
++        })
++        if (await page.evaluate(() => document.getElementById('palette').classList.contains('ouvert'))) {
++          await page.click('#btn-couleur')
++          await frame(page, 2)
++        }
++        j.cas('R5 · (note) rappuyer sur la pastille pendant l’attente abandonne le remplissage — et le DIT ; rien n’est posé',
++          'toast « abandonné » · +0', `${JSON.stringify(r5)} · +${(await nbObjets(page)) - n5}`,
++          /abandonné/.test(r5.toast) && (await nbObjets(page)) === n5)
++        // R6 — le calque VERROUILLÉ pendant l'attente
++        await retenir()
++        await deposer(page, cdp, 650, 430)
++        const n6 = await nbObjets(page)
++        await page.evaluate(() => window.__encre.layers.setLocked(window.__encre.layers.activeId, true))
++        await lacher()
++        const r6 = { toast: await toastVu(page), plus: (await nbObjets(page)) - n6 }
++        await page.evaluate(() => window.__encre.layers.setLocked(window.__encre.layers.activeId, false))
++        j.cas('R6 · (note) le calque verrouillé PENDANT l’attente : rien n’est posé, et c’est dit', '+0 · toast « verrouillé »', JSON.stringify(r6),
++          r6.plus === 0 && /verrouillé/.test(r6.toast))
++        // R7 — le calque MASQUÉ pendant l'attente
++        await retenir()
++        await deposer(page, cdp, 650, 430)
++        const n7 = await nbObjets(page)
++        await page.evaluate(() => window.__encre.layers.setVisible(window.__encre.layers.activeId, false))
++        await lacher()
++        const r7 = { toast: await toastVu(page), plus: (await nbObjets(page)) - n7 }
++        await page.evaluate(() => window.__encre.layers.setVisible(window.__encre.layers.activeId, true))
++        j.cas('R7 · (note) le calque masqué PENDANT l’attente : rien n’est posé, et c’est dit', '+0 · toast « masqué »', JSON.stringify(r7),
++          r7.plus === 0 && /masqué/.test(r7.toast))
++        j.cas('R3-R7 · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
++      } catch (e) {
++        j.cas('exception de session R3-R7', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
++      } finally {
++        await fermer()
++      }
++    }
++  }
 +})
 diff --git a/index.html b/index.html
-index db003a61e3f921b7099e505892ff4526af29e922..9c86c5b19372abd10b822db8135f230616117e27 100644
+index 6f9a0ec..2a6bad7 100644
 --- a/index.html
 +++ b/index.html
 @@ -723,6 +723,13 @@
@@ -1453,7 +2554,7 @@ index db003a61e3f921b7099e505892ff4526af29e922..9c86c5b19372abd10b822db8135f2306
        #pastille-couleur {
          /* T9 posait le disque de 34 px SANS cerne (« une tache de couleur
             pure ») ; le gate de Reda a tranché l'arbitrage dans l'autre sens :
-@@ -4690,7 +4697,7 @@
+@@ -4840,7 +4847,7 @@
          <button id="btn-calques" title="Calques (L)">
            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="6.5" y="3.5" width="10" height="10" rx="2"/><path d="M13.5 16.5h-8a2 2 0 0 1-2-2v-8"/></svg>
          </button>
@@ -1463,7 +2564,7 @@ index db003a61e3f921b7099e505892ff4526af29e922..9c86c5b19372abd10b822db8135f2306
      </div>
      <div id="sidebar">
 diff --git a/package-lock.json b/package-lock.json
-index fc140b1630a7e3779f7e7213c92dcf0761146506..a1059081f2b2a9e6c19660fab0f9c9ecfd0285b3 100644
+index fc140b1..a105908 100644
 --- a/package-lock.json
 +++ b/package-lock.json
 @@ -8,6 +8,7 @@
@@ -1475,18 +2576,18 @@ index fc140b1630a7e3779f7e7213c92dcf0761146506..a1059081f2b2a9e6c19660fab0f9c9ec
          "pixi.js": "^8.19.0"
        },
 diff --git a/package.json b/package.json
-index 742750fb7225833544cb9ca93a5bbdcab6e85397..eaaf806d2816ed620dfa01baf0fa06e049a79589 100644
+index 7da9325..c9532d4 100644
 --- a/package.json
 +++ b/package.json
-@@ -113,6 +113,7 @@
-     "banc:aplat-document": "node bancs/banc-aplat-document.mjs",
+@@ -116,6 +116,7 @@
      "banc:opacite-zoom": "node bancs/banc-opacite-zoom.mjs",
+     "banc:masque-profondeur": "node bancs/banc-masque-profondeur.mjs",
      "banc:aplat-rendu": "node bancs/banc-aplat-rendu.mjs",
 +    "banc:colordrop": "node bancs/banc-colordrop.mjs",
      "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
      "banc:u11": "node bancs/banc-u11.mjs",
      "banc:vol-reperes": "node bancs/banc-vol-reperes.mjs",
-@@ -122,6 +123,7 @@
+@@ -129,6 +130,7 @@
      "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
    },
    "dependencies": {
@@ -1495,7 +2596,7 @@ index 742750fb7225833544cb9ca93a5bbdcab6e85397..eaaf806d2816ed620dfa01baf0fa06e0
      "pixi.js": "^8.19.0"
    },
 diff --git a/src/aplat-rendu.ts b/src/aplat-rendu.ts
-index a0c78cb4fe57e448dd6cdf6b4a0abba0ea33c85f..31a8fcaded65c42942af0cd7f54abd9ea2d3a0ea 100644
+index a0c78cb..31a8fca 100644
 --- a/src/aplat-rendu.ts
 +++ b/src/aplat-rendu.ts
 @@ -43,8 +43,10 @@ const VIDE_U32 = new Uint32Array(0)
@@ -1534,10 +2635,25 @@ index a0c78cb4fe57e448dd6cdf6b4a0abba0ea33c85f..31a8fcaded65c42942af0cd7f54abd9e
   * Cette zone est-elle CONNUE pour ne rien dessiner — triangulation déjà tentée,
   * et vide ? Lecture du cache SEULE, jamais une triangulation (l'appelant est la
 diff --git a/src/chunkfield.ts b/src/chunkfield.ts
-index db1b346c4baff675f3509ef4dbbaed5fd7cf4657..202a0fcfa68543b34ff79ac8d275714a42363aa0 100644
+index de32254..93d79c0 100644
 --- a/src/chunkfield.ts
 +++ b/src/chunkfield.ts
-@@ -706,6 +706,62 @@ export class ChunkField {
+@@ -188,6 +188,14 @@ export function couperFlux(order: number): void {
+   if (coupesFlux[lo] !== order) coupesFlux.splice(lo, 0, order)
+ }
+ 
++/** Le document a-t-il JAMAIS porté un trait doux ? (Une coupure naît avec chaque
++ * trait doux et ne part qu'au vidage du document.) Faux : aucun objet n'est
++ * doux — l'ouverture d'une place (pot de peinture T4) s'épargne alors le test
++ * par objet. */
++export function aDesCoupesFlux(): boolean {
++  return coupesFlux.length > 0
++}
++
+ /**
+  * Les coupures RECONSTRUITES sur les ordres donnés (ceux des traits doux, après
+  * une compaction), ou remises à zéro (liste vide : document vidé).
+@@ -1046,6 +1054,76 @@ export class ChunkField {
      return touches.size
    }
  
@@ -1595,16 +2711,30 @@ index db1b346c4baff675f3509ef4dbbaed5fd7cf4657..202a0fcfa68543b34ff79ac8d275714a
 +        if (reecrite) e.chunk.flushDepths()
 +      }
 +    }
++    // LES COUPURES RENDUES (A69) attendent `recoller` dans les valeurs d'AVANT —
++    // celles d'un trait qui a quitté sa loupe ou son glissement depuis la
++    // dernière passe, et les anciennes places que la porte vient de rendre en
++    // déplaçant une coupure (`attacherFlux`, qui a tourné AVANT ce décalage).
++    // Même application que les bornes : sinon `recoller` juge une place qui n'est
++    // plus la leur — une fente à recoller est manquée (mesuré : 4 chunks au lieu
++    // de 2 après ⌘Z en rafale), une coupure déplacée est prise pour rendue. Les
++    // coupures TENUES (`horsChamp`, `coupesHors`), elles, ont déjà suivi leur
++    // trait par la porte : les décaler ici les décalerait deux fois.
++    const r = this.relachees
++    for (let i = 0; i < r.length; i++) {
++      const v = r[i]!
++      if (v >= seuil) r[i] = v + delta
++    }
 +  }
 +
    /** La suppression/recoloration d'un trait de la cellule en recuisson
     * annule la recuisson (elle repartira d'un état frais). Les AJOUTS, eux,
     * vont dans une nouvelle entrée de la cellule (add). */
 diff --git a/src/chunks.ts b/src/chunks.ts
-index e1e170ff326f9f900ca0f9260e2199fa70282d60..a17572ee7125deab227671116d7b1258e77275a8 100644
+index 1f26a83..58cc26e 100644
 --- a/src/chunks.ts
 +++ b/src/chunks.ts
-@@ -426,6 +426,27 @@ export class Chunk {
+@@ -470,6 +470,27 @@ export class Chunk {
      this.colBuf.update(this.usedVerts * 4)
    }
  
@@ -1633,10 +2763,10 @@ index e1e170ff326f9f900ca0f9260e2199fa70282d60..a17572ee7125deab227671116d7b1258
      // Pixi dessine la taille du buffer d'indices : on borne via data pleine
      // capacité déjà zérotée (triangles dégénérés en (0,0,0) inoffensifs tant
 diff --git a/src/history.ts b/src/history.ts
-index 7de0b0bf0c11fdbdfd7d7060b7c4428c71ec9230..7eebf971082c210bb2354b3d4ee1682d1f396e98 100644
+index e7b8089..3ffd52d 100644
 --- a/src/history.ts
 +++ b/src/history.ts
-@@ -84,6 +84,16 @@ export type HistoryOp =
+@@ -96,6 +96,19 @@ export type HistoryOp =
        type: 'arrange'; ids: number[]; before: number[]; after: number[]
        planchers?: { ids: number[]; before: number[]; after: number[] }
      }
@@ -1644,27 +2774,30 @@ index 7de0b0bf0c11fdbdfd7d7060b7c4428c71ec9230..7eebf971082c210bb2354b3d4ee1682d
 +   * CRÉNEAU D'ORDRE OUVERT (pot de peinture, T4) : pour poser un aplat SOUS une
 +   * encre dont le créneau est trop étroit, tout `order` ≥ `seuil` du document a
 +   * pris `delta`. Toujours le PRÉALABLE d'un `add` dans le même `batch` (un pas :
-+   * « Remplissage »). `ids` : les objets décalés, et leurs valeurs avant/après —
-+   * undo/redo réappliquent des VALEURS, jamais une opération inverse recalculée
-+   * (doctrine de `arrange`, dont elle n'est pas une permutation : les valeurs
-+   * changent). Typés : le document entier peut y passer.
++   * « Remplissage »). `ids` : les objets décalés — et RIEN d'autre : leurs
++   * valeurs avant/après seraient 16 o de plus par objet et par pas (2 Mo par
++   * remplissage imbriqué sur 100 000 objets, historique illimité), alors que
++   * `after = before + delta` EXACTEMENT : les `order` sont des multiples de
++   * 1/`ORDER_UNIT` sous `ORDER_MAX` (32 bits significatifs), ± 2 est exact en
++   * f64, et l'historique est LIFO — à l'annulation, chaque objet porte la valeur
++   * que la pose lui a donnée. Rendu au bit, comme une valeur mémorisée.
 +   */
-+  | { type: 'creneau'; seuil: number; delta: number; ids: Uint32Array; before: Float64Array; after: Float64Array }
++  | { type: 'creneau'; seuil: number; delta: number; ids: Uint32Array }
    /** Groupe de TRAITS (vague 6, T14) — `undefined` = pas groupé. Une seule op
     * pour grouper ET dégrouper : ce sont deux valeurs d'une même écriture, pas
     * deux opérations, donc un seul chemin d'undo à tenir juste. */
-@@ -186,6 +196,10 @@ export interface HistoryHooks {
+@@ -198,6 +211,10 @@ export interface HistoryHooks {
    /** Réécrit l'`order` des traits (T13) et reconstruit ce qui l'avait cuit —
     * et, s'ils sont donnés, les PLANCHERS des bandes recalées avec eux (A40). */
    applyOrders(ids: number[], orders: number[], planchers?: { ids: number[]; valeurs: number[] }): void
-+  /** Réécrit EN BLOC les `order` d'un créneau ouvert (T4) : `ids[i]` prend
-+   * `orders[i]`, et tout ce qui les avait cuits suit le décalage monotone
-+   * (`seuil`, `delta`) — en place, sans retessellation. */
-+  applyCreneau(seuil: number, delta: number, ids: Uint32Array, orders: Float64Array): void
++  /** Décale EN BLOC les `order` d'un créneau (T4) : chaque `ids[i]` prend
++   * `delta`, et tout ce qui les avait cuits suit le décalage monotone (`seuil`,
++   * `delta`) — en place, sans retessellation. */
++  applyCreneau(seuil: number, delta: number, ids: Uint32Array): void
    /** Réécrit l'appartenance de GROUPE des traits (T14). */
    applyGroups(ids: number[], groupIds: (number | undefined)[]): void
    /** Réécrit la COULEUR des traits (vague 9, T1) — couleurs packées `0xrrggbb`.
-@@ -588,6 +602,13 @@ export class History {
+@@ -600,6 +617,13 @@ export class History {
            op.planchers && { ids: op.planchers.ids, valeurs: inverse ? op.planchers.before : op.planchers.after },
          )
          break
@@ -1672,13 +2805,13 @@ index 7de0b0bf0c11fdbdfd7d7060b7c4428c71ec9230..7eebf971082c210bb2354b3d4ee1682d
 +        // Annuler : les objets décalés redescendent de `delta` (seuil relevé
 +        // d'autant) ; l'aplat posé dans le créneau a déjà été retiré par l'`add`
 +        // qui le suit dans le même `batch` (LIFO).
-+        if (inverse) this.hooks.applyCreneau(op.seuil + op.delta, -op.delta, op.ids, op.before)
-+        else this.hooks.applyCreneau(op.seuil, op.delta, op.ids, op.after)
++        if (inverse) this.hooks.applyCreneau(op.seuil + op.delta, -op.delta, op.ids)
++        else this.hooks.applyCreneau(op.seuil, op.delta, op.ids)
 +        break
        case 'join':
          // Annuler : retirer le recollé, ressusciter les morceaux ; rétablir :
          // l'inverse. Les deux appels d'une branche sont dans la MÊME tâche JS —
-@@ -727,6 +748,8 @@ export class History {
+@@ -739,6 +763,8 @@ export class History {
   *    Une découpe qui porte son `nom` n'est pas un préalable : c'est celle de la
   *    GOMME qui mord (« Effacement », seule ou avec ses avalés). Les ciseaux et
   *    le cutter, qui poussent la découpe SEULE, disent « Découpe ».
@@ -1687,7 +2820,7 @@ index 7de0b0bf0c11fdbdfd7d7060b7c4428c71ec9230..7eebf971082c210bb2354b3d4ee1682d
   * Appelée au pas, jamais par frame.
   */
  export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): string {
-@@ -744,6 +767,7 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
+@@ -756,6 +782,7 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
      case 'join':
        return 'Recollage'
      case 'arrange':
@@ -1695,7 +2828,7 @@ index 7de0b0bf0c11fdbdfd7d7060b7c4428c71ec9230..7eebf971082c210bb2354b3d4ee1682d
        return 'Ordre des traits'
      case 'group':
        return 'Groupe de traits'
-@@ -785,7 +809,7 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
+@@ -797,7 +824,7 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
        const n = op.ops.length
        if (n === 0) return 'Action'
        const tete = op.ops[0]!
@@ -1705,7 +2838,7 @@ index 7de0b0bf0c11fdbdfd7d7060b7c4428c71ec9230..7eebf971082c210bb2354b3d4ee1682d
      }
    }
 diff --git a/src/layers.ts b/src/layers.ts
-index 5ce564e29365f1fdae6d31bd805607db03bc1ae0..ff3c25af59082c0752120295f5e04aed293df57c 100644
+index 5ce564e..ff3c25a 100644
 --- a/src/layers.ts
 +++ b/src/layers.ts
 @@ -1073,6 +1073,15 @@ export class LayerStack {
@@ -1741,10 +2874,19 @@ index 5ce564e29365f1fdae6d31bd805607db03bc1ae0..ff3c25af59082c0752120295f5e04aed
     * celui de son groupe d'ère, après tout ce qui dessine les ères plus basses. */
    meshHostFor(layerId: number, ere = 0): Container {
 diff --git a/src/main.ts b/src/main.ts
-index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada631ddf4b74 100644
+index 9daf175..d884e07 100644
 --- a/src/main.ts
 +++ b/src/main.ts
-@@ -279,7 +279,7 @@ function chargerGrainTaille(raw: unknown): string[] {
+@@ -78,7 +78,7 @@ import {
+ import { ACCUMULATION_V1, ConstructeurCouverture, MaillageCouverture, PLAFOND_EVALUATIONS_VIF } from './couverture/maillage'
+ import { couvertureLisible } from './couverture/modele'
+ import { opaciteALaSaisie, opaciteLisible, opaciteSaisie, opacitesDeSaisie, opaciteTrait, type OpaciteTrait } from './couverture/opacite'
+-import { couperFlux, fendreEnAttente, refaireCoupesFlux, type ChunkField } from './chunkfield'
++import { aDesCoupesFlux, couperFlux, fendreEnAttente, refaireCoupesFlux, type ChunkField } from './chunkfield'
+ import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homographie, type Quad } from './homography'
+ import { Camera } from './camera'
+ import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
+@@ -281,7 +281,7 @@ function chargerGrainTaille(raw: unknown): string[] {
    return avertissements
  }
  import { installNavigation } from './nav'
@@ -1753,8 +2895,8 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
  import { generateSeed } from './seed'
  import { TileField, type TuilesVisees } from './tiles'
  import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
-@@ -509,7 +509,18 @@ import {
-   type AplatRec, type Peinture, type StrokeRec, type ToolKind, type TraitRec,
+@@ -514,7 +514,18 @@ import {
+   type AplatRec, type FiltreImage, type ImageRec, type Peinture, type StrokeRec, type ToolKind, type TraitRec,
  } from './types'
  import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 -import { aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
@@ -1771,9 +2913,9 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +import type { DemandeCarte, EtatZone, ReponseCarte } from './remplissage/protocole'
 +import carteWorkerUrl from './remplissage/carte.worker?worker&url'
  import {
-   orderSortSelfTest,
-   orderFallbackCount,
-@@ -519,6 +530,9 @@ import {
+   DEBUTS_QUAD, anneauImage, bornesImage, composerHomographie, composerLineaire, normaliserHomographie,
+   raisonImageInvalide, sansZeroNegatif,
+@@ -528,6 +539,9 @@ import {
    sortIdsByLayerThenOrder,
    ORDER_PLANCHER,
    ORDER_COMPACT_SEUIL,
@@ -1783,16 +2925,43 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
  } from './order'
  
  // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
-@@ -10085,6 +10099,8 @@ const historyHooks: HistoryHooks = {
+@@ -1431,16 +1445,20 @@ let aplatsVivants = 0
+ function compresserOrdres(raison: string, reconstruire: boolean): number {
+   const t0 = performance.now()
+   const avant = nextOrder
+-  nextOrder = compacterOrdres(strokes)
+-  const gagne = avant - nextOrder
+-  if (gagne <= 0) {
++  const r = compacterOrdres(strokes)
++  if (!r.reecrit) {
+     // Cas courant et légitime : document neuf, ou déjà compact. `compacterOrdres`
+     // n'a alors RIEN écrit (il court-circuite sur l'identité), donc il n'y a ni
+-    // disque à réécrire ni champ à reconstruire — et `nextOrder` retrouve sa
+-    // valeur, qui ne peut être que la même à un document vide près.
+-    nextOrder = avant
++    // disque à réécrire ni champ à reconstruire, et `nextOrder` garde sa valeur.
++    // La décision se prend sur ce DRAPEAU, jamais sur le gain : un document à
++    // remplissages fractionnaires (T4) est réécrit avec un gain NUL ou NÉGATIF
++    // (ses valeurs distinctes dépassent le compteur), et la branche qui décidait
++    // sur `gagne <= 0` remettait l'ancien compteur sans persister ni reconstruire
++    // — le trait suivant prenait l'`order` d'un objet renuméroté.
+     return 0
+   }
++  nextOrder = r.compteur
++  const gagne = avant - nextOrder
+   // Le disque porte les `order` (schéma v:3) : sans cette réécriture, le
+   // prochain chargement restituerait les ANCIENS et la compaction serait à
+   // refaire à chaque fois — pire, elle mentirait, puisque `__encre.state()`
+@@ -10475,6 +10493,8 @@ const historyHooks: HistoryHooks = {
    // reconstruire autrement qu'elle. Deux implémentations de « poser des order »
    // auraient fini par ne plus démonter les mêmes structures de rendu.
    applyOrders: (ids, orders, planchers) => appliquerOrdres(ids, orders, planchers),
 +  // Le créneau du pot de peinture (T4) : le MÊME écrivain que la pose.
-+  applyCreneau: (seuil, delta, ids, orders) => appliquerCreneau(seuil, delta, ids, orders),
++  applyCreneau: (seuil, delta, ids) => appliquerCreneau(seuil, delta, ids),
    applyGroups: (ids, gids) => appliquerGroupes(ids, gids),
    applyLocks: (ids, to) => appliquerVerrous(ids, to),
    /**
-@@ -20557,6 +20573,1151 @@ function fillLayer(layerId: number): void {
+@@ -21188,6 +21208,1239 @@ function fillLayer(layerId: number): void {
    toast(alock ? 'Encre du calque recolorée (Alpha Lock)' : 'Calque rempli sur la vue courante')
  }
  
@@ -1861,8 +3030,12 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 + * chaque borne, au-dessus de l'écart minimal). */
 +const COLORDROP_OUVERTURE = 2
 +/** Au-delà, la zone demandée au Worker est abandonnée (« aucun état sans sortie
-+ * automatique », règle UX de Reda) : la carte la plus dense coûte ~0,3 s. */
++ * automatique », règle UX de Reda) : la carte la plus dense coûte ~0,3 s. Le
++ * délai court depuis l'ENVOI de la graine (`envoyerGraineColorDrop`), pas depuis
++ * le relâché : un lot encore en construction (onglet en arrière-plan, rAF gelé)
++ * n'est pas un Worker muet, et le message ne doit pas l'en accuser. */
 +const COLORDROP_DELAI_MS = 30_000
++const COLORDROP_DENSE = 'Trop d’encre dans la vue pour le pot de peinture — zoomez sur la zone à remplir'
 +
 +/** La pose de la caméra sur laquelle une carte a été calculée — celle que ses px
 + * de VUE supposent. Le nœud est celui du REGARD (`ndNaissance`) : l'aplat y naît,
@@ -1944,28 +3117,52 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +  requete: '',
 +  poses: 0,
 +  bilan: '',
-+  /** Durée du gestionnaire de réponse du Worker le plus lent (ms, fil principal). */
++  /** Durée du gestionnaire de réponse du Worker le plus lent (ms, fil principal),
++   * et le genre de cette réponse. */
 +  reponseMaxMs: 0,
++  reponseMaxType: '',
++  /** Durée de la dernière ouverture de place (ms, fil principal) — la part
++   * O(document) de la réponse. */
++  ouvertureMs: 0,
 +}
 +
 +/** LES SABOTAGES DU BANC (`__encre.colorDropSabotage`), jamais vrais en production :
-+ * sans eux, deux promesses du banc ne seraient que des phrases — la frontière
-+ * MÉDIANE (sans elle, du papier se voit entre l'aplat et son contour au zoom) et
-+ * l'aplat existant qui fait BARRIÈRE (sans lui, la zone le traverse). `delaiMs`
-+ * n'est pas un sabotage mais un RACCOURCI : le délai d'abandon (`null` :
-+ * `COLORDROP_DELAI_MS`), pour qu'un banc le joue sans attendre 30 s — le Worker
-+ * muet, lui, est simulé par le banc (il retient la graine au `postMessage`). */
-+const sabotageColorDrop: { sansMediane: boolean; sansAplats: boolean; delaiMs: number | null } = {
++ * sans eux, trois promesses du banc ne seraient que des phrases — la frontière
++ * MÉDIANE (sans elle, du papier se voit entre l'aplat et son contour au zoom),
++ * l'aplat existant qui fait BARRIÈRE (sans lui, la zone le traverse) et la PORTE
++ * d'A69 à l'ouverture d'une place (sans elle, `appliquerCreneau` ne pose que le
++ * `zIndex` d'un mesh hors champ, comme avant A69 : un glissé passe SOUS un
++ * translucide plus ancien). `delaiMs` n'est pas un sabotage mais un RACCOURCI :
++ * le délai d'abandon (`null` : `COLORDROP_DELAI_MS`), pour qu'un banc le joue sans
++ * attendre 30 s — le Worker muet, lui, est simulé par le banc (il retient la
++ * graine au `postMessage`). */
++const sabotageColorDrop: { sansMediane: boolean; sansAplats: boolean; sansPorte: boolean; delaiMs: number | null } = {
 +  sansMediane: false,
 +  sansAplats: false,
++  sansPorte: false,
 +  delaiMs: null,
 +}
 +
 +const goutteGfx = new Graphics()
 +goutteGfx.visible = false
-+/** L'hôte de l'aperçu : au-dessus de l'encre et de l'outillage, en px de VUE. */
++/** L'hôte de l'aperçu : au-dessus de l'encre, sous les guides, en px de VUE. */
 +const apercuHote = new Container()
-+app.stage.addChild(apercuHote, goutteGfx)
++/**
++ * JUSTE SOUS LES SIX SURCOUCHES D'OUTIL (guides, texte, `selGfx, lassoGfx,
++ * cutGfx, eraserGfx`), et non en fin de `stage` : trois bancs
++ * (`banc:lasso-profond`, `banc:overlays-zoom`, `banc:stage-repos`) trouvent ces
++ * Graphics par leur RANG depuis la fin du stage — ajoutés après elles, la
++ * goutte et l'aperçu les décalaient, et ces bancs lisaient un autre objet
++ * (mesuré : « 0 instruction » sur un lasso visible). L'aperçu passe ainsi sous
++ * les guides, comme l'aplat qu'il annonce une fois posé ; le cadre d'une
++ * sélection reste lisible par-dessus la goutte.
++ */
++// SOUS les surcouches d'outil, au-dessus du dessin. Depuis A81 (7a5c7d2), les six
++// surcouches vivent dans `groupeSurcouches` (un groupe de rendu dédié) : on se range
++// juste sous CE groupe — `getChildIndex(guidesOverlay())` lèverait (les guides ne
++// sont plus des enfants directs du stage). Rebasage de T4 sur A81.
++app.stage.addChildAt(apercuHote, app.stage.getChildIndex(groupeSurcouches))
++app.stage.addChildAt(goutteGfx, app.stage.getChildIndex(groupeSurcouches))
 +let apercuMesh: MeshSimple | null = null
 +
 +function workerDuPot(): Worker | null {
@@ -2199,6 +3396,15 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +      g.refus = 'dense'
 +      sondeColorDrop.objets = c.ids.length
 +      sondeColorDrop.points = c.totalPts
++      // DÉJÀ RELÂCHÉ (le lot a été recommencé au relâché, ou celui-ci est venu
++      // avant la dernière tranche) : aucune graine ne partira, le geste se
++      // referme ICI et le dit — sinon la goutte attendrait le délai, qui
++      // accuserait le Worker à tort.
++      if (g.phase === 'attente') {
++        finColorDrop()
++        toast(COLORDROP_DENSE)
++        return
++      }
 +      if (g.glisse) dessinerGoutte(g)
 +      return
 +    }
@@ -2369,6 +3575,21 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +  workerColorDrop?.postMessage({
 +    type: 'graine', gen: g.gen, x: g.gx, y: g.gy, versSortie: versSortieColorDrop(g.pose!), graine: null, cible: -1,
 +  } satisfies DemandeCarte)
++  // LE DÉLAI : sans réponse, l'attente se referme d'elle-même et le dit. Il part
++  // ICI, à l'envoi — la graine est au Worker, son silence est le sien. Le Worker
++  // est ARRÊTÉ (une carte bloquée tiendrait le processeur et la file des
++  // demandes suivantes) ; le geste suivant en recrée un (`workerDuPot`). Une
++  // seconde graine (celle d'un aplat visé) garde le délai de la première.
++  if (delaiColorDrop !== null) return
++  delaiColorDrop = setTimeout(() => {
++    delaiColorDrop = null
++    if (colorDrop !== g || g.phase !== 'attente') return
++    console.warn('[encre] pot de peinture : pas de réponse du calcul à temps — Worker arrêté, rien n’est posé')
++    workerColorDrop?.terminate()
++    workerColorDrop = null
++    finColorDrop()
++    toast('Le pot de peinture n’a pas répondu à temps — rien n’est posé, recommencez')
++  }, sabotageColorDrop.delaiMs ?? COLORDROP_DELAI_MS)
 +}
 +
 +/** Le point chaud de la goutte (son centre), px de vue — dans deux scalaires. */
@@ -2510,83 +3731,92 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +  if (plancher > 0 && plancher >= seuil) {
 +    return `${COLORDROP_TROP_IMBRIQUE} — le dessin porte des gommes venues d’une fusion, la place ne peut pas s’ouvrir sans les déranger : rien n’est posé`
 +  }
++  // `nextOrder` majore tout `order` du document (chacun de ses écrivains le tient
++  // au-dessus) : le plafond du contrat se juge sur lui, sans une passe de plus.
++  if (nextOrder + COLORDROP_OUVERTURE >= ORDER_MAX) return `${COLORDROP_TROP_IMBRIQUE} — l’ordre du dessin est saturé : rien n’est posé`
++  // UNE passe — retenir ET décaler —, sans objet par trait (l'id d'un objet est
++  // son index) : à 100 000 objets, toute la réponse du Worker doit tenir dans une
++  // frame (`banc:colordrop`, P).
++  const tous = new Uint32Array(strokes.length)
 +  let n = 0
++  const doux = aDesCoupesFlux()
++  let unDoux = false
 +  let max = -Infinity
-+  for (const s of strokes) {
++  for (let i = 0; i < strokes.length; i++) {
++    const s = strokes[i]!
 +    if (s.order < seuil) continue
-+    n++
++    tous[n++] = i
++    decalerObjet(s, COLORDROP_OUVERTURE)
 +    if (s.order > max) max = s.order
++    if (doux && !unDoux && estDoux(s)) unDoux = true
 +  }
-+  if (max + COLORDROP_OUVERTURE >= ORDER_MAX) return `${COLORDROP_TROP_IMBRIQUE} — l’ordre du dessin est saturé : rien n’est posé`
-+  const ids = new Uint32Array(n)
-+  const before = new Float64Array(n)
-+  const after = new Float64Array(n)
-+  let k = 0
-+  for (const s of strokes) {
-+    if (s.order < seuil) continue
-+    ids[k] = s.id
-+    before[k] = s.order
-+    after[k] = s.order + COLORDROP_OUVERTURE
-+    k++
-+  }
-+  appliquerCreneau(seuil, COLORDROP_OUVERTURE, ids, after)
-+  return { type: 'creneau', seuil, delta: COLORDROP_OUVERTURE, ids, before, after }
++  const ids = tous.slice(0, n)
++  finirCreneau(seuil, COLORDROP_OUVERTURE, ids, max, unDoux)
++  return { type: 'creneau', seuil, delta: COLORDROP_OUVERTURE, ids }
 +}
 +
 +/**
 + * LE SEUL ÉCRIVAIN d'un créneau d'ordre — la pose (`ouvrirCreneauOrdre`) et son
-+ * ⌘Z / ⇧⌘Z (`applyCreneau`) : `ids[i]` prend `ordres[i]`, et tout ce qui avait
++ * ⌘Z / ⇧⌘Z (`applyCreneau`) : chaque `ids[i]` prend `delta`, et tout ce qui avait
 + * CUIT ces `order` suit le décalage monotone (`seuil`, `delta`), EN PLACE — rien
 + * n'est retiré du champ ni remis en file, donc ni trou d'une frame, ni fondu de
 + * naissance (leçon n°47 : ce qui ne fait que changer de rang n'apparaît pas), ni
 + * retessellation du document. L'`order` est cuit dans :
 + *  - les CHUNKS (profondeur par sommet, bornes et zIndex des entrées) :
 + *    `ChunkField.decalerOrdres`, sur tous les champs de tous les calques ;
-+ *  - les MESHES INDIVIDUELS : zIndex (`= order` pour le verrou d'épaisseur, le
-+ *    `?legacy=1` et un trait en glissement — la règle d'`appliquerOrdres`) ; une
-+ *    LOUPE et un trait DOUX cuisent en plus une profondeur et une place dans le
-+ *    champ, ils repassent par leur porte (`mountStroke`, comme `poserLoupe`) ;
-+ *  - les COUPURES du flux (traits doux, D1), reconstruites ;
++ *  - les MESHES INDIVIDUELS — glissé (bande comprise), loupe, couverture d'un
++ *    trait doux, verrou d'épaisseur, `?legacy=1` : la porte d'A69,
++ *    `replacerApresOrdre` (profondeur, place dans le champ, `zIndex`, ère), sans
++ *    démontage ni retessellation. Les COUPURES hors champ d'A69 (`attacherFlux`)
++ *    suivent leur trait par elle, AVANT `decalerOrdres`, qui ne les touche pas ;
++ *  - les COUPURES du flux des traits doux (D1), reconstruites (la porte ne les
++ *    déplace pas, cf. sa docstring) ;
 + *  - les APERÇUS de découpe, refaits à la frame suivante (`zoom = 0`) ;
-+ *  - le DISQUE (l'`order` est persisté, schéma v:3), et le compteur de document.
++ *  - le DISQUE (l'`order` est persisté, schéma v:3) — par LOT (`markDirtyLot`,
++ *    une écriture en tranches dans UNE transaction), et le compteur de document.
 + * Les TUILES n'ont rien à refaire : un décalage monotone ne change l'empilement
 + * d'aucune paire, et la zone de l'aplat est invalidée par sa pose (ou par son
 + * retrait). Les PLANCHERS non plus : l'ouverture refuse s'il en existe au-dessus
 + * du seuil.
++ *
++ * ⚠️ `s.order + delta`, et jamais une valeur relue d'un `Float64Array` : sur des
++ * `order` entiers, V8 range le champ en petit entier, et y écrire un flottant lu
++ * d'un tableau typé GÉNÉRALISE la représentation du champ — chaque objet est
++ * migré à son premier accès (mesuré : 77 ms pour 100 000 traits, 2 ms ensuite).
 + */
-+function appliquerCreneau(seuil: number, delta: number, ids: Uint32Array, ordres: Float64Array): void {
++function appliquerCreneau(seuil: number, delta: number, ids: Uint32Array): void {
++  const doux = aDesCoupesFlux()
++  let unDoux = false
 +  let max = -Infinity
-+  let doux = false
 +  for (let i = 0; i < ids.length; i++) {
 +    const s = strokes[ids[i]!]!
-+    s.order = ordres[i]!
++    decalerObjet(s, delta)
 +    if (s.order > max) max = s.order
-+    persist.markDirtyQuiet(s.id)
-+    const estUnDoux = estDoux(s)
-+    if (estUnDoux) doux = true
-+    if (s.mesh === null) continue
-+    if (s.dragging || s.previewSplit || !(s.loupe || estUnDoux)) {
-+      s.mesh.zIndex = s.order
-+      continue
-+    }
-+    unmountStroke(s)
-+    mountStroke(s, false)
-+    if (s.loupe) {
-+      if (s.mesh !== null) ancresLoupe.get(s)!.videZoom = -1
-+      else daterLoupeVide(s)
-+    }
-+    const mi = mounted.indexOf(s)
-+    if (s.mesh === null) {
-+      if (mi >= 0) mounted.splice(mi, 1)
-+    } else if (mi < 0) mounted.push(s)
++    if (doux && !unDoux && estDoux(s)) unDoux = true
 +  }
++  finirCreneau(seuil, delta, ids, max, unDoux)
++}
++
++/** UN objet du créneau : son `order` prend `delta`, et son mesh hors champ suit
++ * (la porte d'A69). Le corps commun de la pose (`ouvrirCreneauOrdre`, qui décale
++ * dans sa passe de lecture) et de son ⌘Z / ⇧⌘Z (`appliquerCreneau`). */
++function decalerObjet(s: StrokeRec, delta: number): void {
++  s.order += delta
++  if (s.mesh === null) return
++  if (sabotageColorDrop.sansPorte) s.mesh.zIndex = s.order
++  else replacerApresOrdre(s)
++}
++
++/** La fin commune d'un décalage de créneau, une fois les objets décalés : le
++ * compteur, les coupures des traits doux, les chunks, les aperçus, le disque. */
++function finirCreneau(seuil: number, delta: number, ids: Uint32Array, max: number, unDoux: boolean): void {
 +  // le compteur de document reste au-dessus de tout (un entier : les traits neufs
 +  // gardent des `order` entiers)
 +  if (max >= nextOrder) nextOrder = Math.floor(max) + 1
-+  if (doux) refaireCoupesFlux(strokes.filter(estDoux).map((t) => t.order))
++  if (unDoux) refaireCoupesFlux(strokes.filter(estDoux).map((t) => t.order))
 +  if (useChunks) stack.pourChaqueChamp((f) => f.decalerOrdres(seuil, delta))
 +  for (const v of previewSplits.values()) v.zoom = 0
-+  persist.schedulePending()
++  persist.markDirtyLot(ids)
 +  camera.dirty = true
 +}
 +
@@ -2631,7 +3861,10 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +    reponseZoneColorDrop(g, m)
 +  }
 +  const ms = performance.now() - t0
-+  if (ms > sondeColorDrop.reponseMaxMs) sondeColorDrop.reponseMaxMs = ms
++  if (ms > sondeColorDrop.reponseMaxMs) {
++    sondeColorDrop.reponseMaxMs = ms
++    sondeColorDrop.reponseMaxType = m.type
++  }
 +}
 +
 +/** Le relâché a eu sa ZONE : poser, recolorer, ou dire pourquoi rien. */
@@ -2639,6 +3872,27 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +  if (documentChangeColorDrop(g)) {
 +    finColorDrop()
 +    toast('Le dessin a changé pendant le calcul — rien n’est posé, recommencez')
++    return
++  }
++  // LE REJEU troque les champs de la scène contre des champs de travail : un
++  // aplat posé ou une recoloration y entreraient, et disparaîtraient au retour.
++  // Il refuse de partir pendant le geste (`gesteActif` de son hôte) ; ceci couvre
++  // celui qui serait déjà ouvert.
++  if (rejeu !== null && rejeu.actif()) {
++    finColorDrop()
++    toast('Rejeu en cours — rien n’est posé : remplissez après le rejeu')
++    return
++  }
++  // LE CALQUE a pu être verrouillé ou masqué pendant le calcul (le clavier est
++  // rendu en `attente`) : les contrôles du relâché, refaits à la réponse.
++  if (stack.isLocked(g.calque)) {
++    finColorDrop()
++    toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
++    return
++  }
++  if (!stack.effVisible(stack.active)) {
++    finColorDrop()
++    toast('Calque masqué — cochez sa case dans le panneau Calques pour remplir')
 +    return
 +  }
 +  const verrou = stack.active.alphaLock === true
@@ -2659,6 +3913,14 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +    case 'encre': {
 +      // LA GRAINE EST SUR DE L'ENCRE (le masque le dit, pas une pioche à rayon de
 +      // brosse) : le dessus de la pile à cet endroit décide (spec § 1.8).
++      // La pioche lit la caméra COURANTE, et (gx, gy) sont des px de la pose de
++      // la carte : la vue a pu bouger pendant le calcul (inertie, molette, vol
++      // au clavier) — elle piocherait une AUTRE ligne. Refusé, et dit.
++      if (g.cible < 0 && !memePoseColorDrop(g.pose!)) {
++        finColorDrop()
++        toast('La vue a bougé pendant le calcul — rien n’est recoloré : reposez la goutte')
++        return
++      }
 +      const id = g.cible >= 0 ? -1 : objetSousColorDrop(g.calque, g.gx, g.gy)
 +      const s = id >= 0 ? strokes[id]! : null
 +      if (s === null) {
@@ -2710,7 +3972,9 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +  // d'historique), ou l'on refuse en le disant — jamais un aplat invisible
 +  let creneau: Extract<HistoryOp, { type: 'creneau' }> | null = null
 +  if (place.ouvrir) {
++    const t1 = performance.now()
 +    const r = ouvrirCreneauOrdre(m.hi)
++    sondeColorDrop.ouvertureMs = performance.now() - t1
 +    if (typeof r === 'string') {
 +      finColorDrop()
 +      console.warn(`[encre] pot de peinture : créneau ]${m.lo} ; ${m.hi}[ trop étroit, place refusée — ${r}`)
@@ -2789,7 +4053,7 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +  }
 +  if (g.refus === 'dense') {
 +    finColorDrop()
-+    toast('Trop d’encre dans la vue pour le pot de peinture — zoomez sur la zone à remplir')
++    toast(COLORDROP_DENSE)
 +    return
 +  }
 +  g.phase = 'attente'
@@ -2797,20 +4061,8 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +  retirerApercuColorDrop()
 +  goutteGfx.position.set(g.gx, g.gy)
 +  dessinerGoutte(g)
-+  // LE DÉLAI : sans réponse, l'attente se referme d'elle-même et le dit. Le
-+  // Worker est ARRÊTÉ (une carte bloquée tiendrait le processeur et la file des
-+  // demandes suivantes) ; le geste suivant en recrée un (`workerDuPot`).
-+  if (delaiColorDrop !== null) clearTimeout(delaiColorDrop)
-+  delaiColorDrop = setTimeout(() => {
-+    delaiColorDrop = null
-+    if (colorDrop !== g || g.phase !== 'attente') return
-+    console.warn('[encre] pot de peinture : pas de réponse du calcul à temps — Worker arrêté, rien n’est posé')
-+    workerColorDrop?.terminate()
-+    workerColorDrop = null
-+    finColorDrop()
-+    toast('Le pot de peinture n’a pas répondu à temps — rien n’est posé, recommencez')
-+  }, sabotageColorDrop.delaiMs ?? COLORDROP_DELAI_MS)
-+  // le lot encore en construction enverra la graine derrière sa carte
++  // le lot encore en construction enverra la graine derrière sa carte (et
++  // armera le délai à ce moment-là)
 +  if (g.construction === null) envoyerGraineColorDrop(g)
 +}
 +
@@ -2865,7 +4117,12 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
 +    e.stopPropagation()
 +    e.preventDefault()
 +    if (e.button !== 0) return
-+    if (colorDrop !== null) finColorDrop()
++    if (colorDrop !== null) {
++      // UN REMPLISSAGE ATTEND SA ZONE (relâché, calcul en cours) : le nouvel appui
++      // l'abandonne — et le dit (leçon n°64 : un abandon muet est un échec muet).
++      if (colorDrop.phase === 'attente') toast('Remplissage précédent abandonné — rien n’a été posé')
++      finColorDrop()
++    }
 +    try {
 +      btn.setPointerCapture(e.pointerId)
 +    } catch {
@@ -2944,7 +4201,7 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
  // --- entrées pointeur : dispatch par outil ---
  // QuickShape : maintien immobile en fin de geste → forme parfaite, puis
  // édition tant que la pointe reste posée (haut/bas = taille, gauche/droite =
-@@ -26455,6 +27616,9 @@ app.ticker.add(() => {
+@@ -27304,6 +28557,9 @@ app.ticker.add(() => {
     */
    if (loupeArmee()) tickLoupe()
    else if (loupeVisible) finLoupe()
@@ -2954,7 +4211,18 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
    stack.updateThumbs((id, cv) => panel.drawThumb(id, cv), thumbsAllow, camera)
    // composite des groupes REPLIÉS (même budget, même repos caméra)
    stack.updateGroupThumbs((gid, cv) => panel.drawGroupThumb(gid, cv), thumbsAllow, camera)
-@@ -29648,6 +30812,21 @@ window.addEventListener('keydown', (e) => {
+@@ -27784,7 +29040,9 @@ rejeu = installRejeu({
+   chronologie: () => strokes.filter((s) => !s.deleted),
+   etendue: bboxEncreVisible,
+   moteurChunke: () => useChunks,
+-  gesteActif: gestureActive,
++  // Le POT DE PEINTURE (T4) pose À LA RÉPONSE du Worker, après le relâché : un
++  // rejeu lancé pendant l'attente recevrait l'aplat dans ses champs de travail.
++  gesteActif: () => gestureActive() || colorDrop !== null,
+   surcouches: surcouchesVisibles,
+   teinteSelection: teinteSelectionCapture,
+   /** RESTITUÉ À `true` sans mémo, et ce n'est pas une supposition : cette ligne
+@@ -30605,6 +31863,21 @@ window.addEventListener('keydown', (e) => {
      }
      return
    }
@@ -2976,34 +4244,434 @@ index f7b92337897e67f2b3f3dd0b80a45509e2afaf71..b61a0710d500a34dbd97721ed0fada63
    // UN VOL ENTRE REPÈRES (A36) : Échap l'arrête LÀ OÙ IL EST, et ne fait que
    // ça — c'est le mode le plus intérieur, on le quitte d'abord (la sélection,
    // un panneau ouvert attendent l'Échap suivant). Hors d'une saisie : Échap y
-@@ -32852,6 +34031,24 @@ app.ticker.add(
+@@ -33825,6 +35098,33 @@ app.ticker.add(
     * compte d'aplats VIVANTS que lisent les tuiles (le banc le confronte au
     * document, `strokes[]`). */
    aplatRendu: () => ({ ...sondeAplatRendu, vivants: aplatsVivants }),
 +  /** Le POT DE PEINTURE (T4) : le coût du lot au fil principal, la carte au
 +   * Worker, la dernière pose (bilan d'ordre), et le geste en cours — l'oracle du
 +   * banc lit l'aplat au DOCUMENT (`aplat(id)`), jamais ici. */
-+  colorDrop: () => ({
-+    ...sondeColorDrop,
-+    geste: colorDrop === null ? null : { phase: colorDrop.phase, glisse: colorDrop.glisse, carte: colorDrop.carte, apercu: colorDrop.apercu },
-+    apercuVisible: apercuMesh !== null,
-+    goutteVisible: goutteGfx.visible,
-+    workerMort: workerColorDropMort,
-+  }),
-+  /** Les deux sabotages du banc (contre-preuves) et le délai raccourci, remis à
++  colorDrop: (raz = false) => {
++    // `raz` : la réponse la plus lente repart de zéro — le banc mesure une
++    // réponse PAR remplissage (session P), pas la pire de la session.
++    if (raz) {
++      sondeColorDrop.reponseMaxMs = 0
++      sondeColorDrop.reponseMaxType = ''
++    }
++    return {
++      ...sondeColorDrop,
++      geste: colorDrop === null ? null : { phase: colorDrop.phase, glisse: colorDrop.glisse, carte: colorDrop.carte, apercu: colorDrop.apercu },
++      apercuVisible: apercuMesh !== null,
++      goutteVisible: goutteGfx.visible,
++      workerMort: workerColorDropMort,
++    }
++  },
++  /** Les sabotages du banc (contre-preuves) et le délai raccourci, remis à
 +   * faux par le banc. */
-+  colorDropSabotage: (o: { sansMediane?: boolean; sansAplats?: boolean; delaiMs?: number }) => {
++  colorDropSabotage: (o: { sansMediane?: boolean; sansAplats?: boolean; sansPorte?: boolean; delaiMs?: number }) => {
 +    sabotageColorDrop.sansMediane = o.sansMediane === true
 +    sabotageColorDrop.sansAplats = o.sansAplats === true
++    sabotageColorDrop.sansPorte = o.sansPorte === true
 +    sabotageColorDrop.delaiMs = typeof o.delaiMs === 'number' && o.delaiMs > 0 ? o.delaiMs : null
 +    return { ...sabotageColorDrop }
 +  },
    /**
-    * LE CROCHET DE BANC DU MAGASIN D'IMAGES (calque-image T1) — faute de geste
-    * d'insertion (T5). `importer` passe par le SEUL chemin d'import
+    * LE CROCHET DE BANC DE L'IMAGE (calque-image T2) — pose un OBJET image, faute
+    * de geste d'insertion (T5). Il passe par le SEUL jumeau de naissance
+diff --git a/src/order.ts b/src/order.ts
+index 931e76b..5426cca 100644
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -193,15 +193,21 @@ export const ORDER_COMPACT_SEUIL = 0.5
+  * monté ni cuit, c'est le seul instant où changer une profondeur ne coûte pas une
+  * reconstruction) ou par la sonde de banc. Jamais par un geste, jamais par frame.
+  */
+-export function compacterOrdres(strokes: StrokeRec[]): number {
+-  if (strokes.length === 0) return 0
++export function compacterOrdres(strokes: StrokeRec[]): { compteur: number; reecrit: boolean } {
++  if (strokes.length === 0) return { compteur: 0, reecrit: false }
+   const distincts = [...new Set(strokes.map((s) => s.order))].sort((a, b) => a - b)
+   // DÉJÀ COMPACT : on ne réécrit rien. La fonction serait de toute façon
+   // l'identité sur les valeurs (`distincts[i] === i` pour tout `i` est
+   // exactement la définition), mais l'appelant a besoin de le savoir SANS avoir
+   // à raisonner : il décide de réécrire le disque et de reconstruire le champ
+-  // sur ce retour. Une routine de maintenance qui mute d'abord et s'annule
+-  // ensuite est une routine dont on ne peut pas prouver l'inertie.
++  // sur ce retour — `reecrit`, et JAMAIS une déduction tirée du compteur. Un
++  // document à remplissages (T4) porte des `order` fractionnaires qui n'ont
++  // consommé aucune unité : ses valeurs distinctes peuvent DÉPASSER le compteur
++  // d'avant, la compaction les réécrit quand même, et « rien de gagné » n'y veut
++  // pas dire « rien de réécrit » (l'appelant remettait l'ancien compteur, sans
++  // persister ni reconstruire : collision d'`order` au trait suivant). Une
++  // routine de maintenance qui mute d'abord et s'annule ensuite est une routine
++  // dont on ne peut pas prouver l'inertie.
+   let identite = true
+   for (let i = 0; i < distincts.length; i++) {
+     if (distincts[i] !== i) {
+@@ -209,7 +215,7 @@ export function compacterOrdres(strokes: StrokeRec[]): number {
+       break
+     }
+   }
+-  if (identite) return distincts.length
++  if (identite) return { compteur: distincts.length, reecrit: false }
+   const neuf = new Map<number, number>()
+   for (let i = 0; i < distincts.length; i++) neuf.set(distincts[i]!, i)
+   for (const s of strokes) {
+@@ -231,7 +237,7 @@ export function compacterOrdres(strokes: StrokeRec[]): number {
+       else delete s.plancher
+     }
+   }
+-  return distincts.length
++  return { compteur: distincts.length, reecrit: true }
+ }
+ 
+ /**
+diff --git a/src/persist.ts b/src/persist.ts
+index 0c48788..86f4ebb 100644
+--- a/src/persist.ts
++++ b/src/persist.ts
+@@ -73,6 +73,51 @@ interface Lot {
+    */
+   readonly noeuds: unknown
+ }
++
++/**
++ * ═══ L'ÉCRITURE EN TRANCHES (pot de peinture T4 — une ouverture de place) ═══
++ *
++ * `flush` émettait tous ses `put` dans UNE tâche, et un `put` sérialise
++ * l'enregistrement ENTIER (points compris) en synchrone : mesuré sur un document
++ * relu du disque, ~5,6 µs par objet — 59 ms à 10 000 objets, 560 ms à 100 000,
++ * la frame qui la subit avec. Une ouverture de place (et son ⌘Z / ⇧⌘Z) réécrit
++ * tout ce qui est au-dessus de l'encre du bord : le document entier quand le
++ * contour est le premier objet tracé.
++ *
++ * Les `put` partent donc par TRANCHES de `TRANCHE_MS`, chacune lancée depuis le
++ * `onsuccess` du dernier `put` de la précédente — c'est la règle d'IndexedDB qui
++ * garde la transaction ACTIVE : TOUT part dans la MÊME transaction, donc tout
++ * arrive ou rien (un décalage à moitié écrit donnerait des inversions
++ * d'empilement au rechargement). Entre deux tranches, la frame passe.
++ *
++ * LA COHÉRENCE DE L'INSTANTANÉ — le prix des tranches, et sa parade : les
++ * enregistrements sont lus au moment où leur tranche part, plus tous au même
++ * instant. Un changement qui touche plusieurs objets (une ouverture puis son ⌘Z,
++ * un Arranger, une découpe) pourrait alors partir à moitié avant, à moitié après.
++ * D'où la règle : marquer un objet ENCORE EN ATTENTE dans le vol INTERROMPT le vol
++ * (`interrompreVol` : la transaction est rendue — rien d'écrit —, tous ses objets
++ * repartent, ensemble, dans l'écriture suivante). Un changement qui ne touche que
++ * des objets déjà partis va, entier, dans l'écriture suivante. Chaque transaction
++ * reste donc, pour chaque changement, tout-avant ou tout-après.
++ *
++ * `commitDemande` (la page s'en va) écrit TOUT d'un bloc, comme avant : des
++ * tranches qui attendent un `onsuccess` ne partiraient jamais.
++ */
++const TRANCHE_MS = 4
++interface Vol {
++  readonly tx: IDBTransaction
++  readonly lot: Lot
++  /** Tous les objets de l'écriture, dans l'ordre où ils partent. */
++  readonly ids: Uint32Array
++  /** Le prochain à partir (`ids[curseur]`). */
++  curseur: number
++  /** Indexé par id : 1 = pas encore parti. Posé quand la première tranche ne
++   * suffit pas (une petite écriture n'en paie pas l'allocation). */
++  enAttente: Uint8Array | null
++  /** Une écriture demandée pendant le vol : elle part à sa fin. */
++  suite: boolean
++  readonly fin: Promise<void>
++}
+ /**
+  * ═══ LA VERSION DE LA BASE, MONTÉE PARESSEUSEMENT (pot de peinture, T2) ═══
+  *
+@@ -645,6 +690,14 @@ function raisonEcriture(err: DOMException | null): string {
+ export class Persistence {
+   private db: IDBDatabase | null = null
+   private dirty = new Set<number>()
++  /** Les objets marqués EN BLOC (`markDirtyLot`) — une ouverture de place en
++   * marque jusqu'au document entier : un `Set.add` par objet coûtait ~4 ms pour
++   * 100 000, dans la réponse du Worker. Le tableau est gardé tel quel (il
++   * appartient à l'historique, qui ne le modifie jamais) ; un objet présent dans
++   * deux files part deux fois dans la même transaction, sans dommage. */
++  private lots: Uint32Array[] = []
++  /** L'écriture en tranches en cours (cf. `Vol`), `null` hors d'elle. */
++  private vol: Vol | null = null
+   /**
+    * Enregistrements de TRAIT réellement écrits depuis le chargement (vague 9,
+    * T1). Un compteur, pas un journal : il répond à « le disque a-t-il pu
+@@ -868,7 +921,22 @@ export class Persistence {
+         repris++
+       }
+     }
+-    // Piège 3 : on ne restaure que ce qui n'a pas été ré-écrit depuis.
++    this.restaurerMetas(lot)
++    // Ré-armer le minuteur : sans lui, le lot repris dormirait jusqu'à la
++    // prochaine action de l'utilisateur — et si celle-ci n'arrive jamais (il
++    // pose son stylet et ferme l'onglet), la reprise n'aurait servi à rien.
++    this.schedule()
++    console.warn(`[encre] écriture refusée par la base (${quoi}) — ${repris} trait(s) remis en file`)
++    this.echecSignale = true
++    // Le message est TRANSITOIRE côté interface : le lot est en file, le travail
++    // est là. C'est `onReprise` qui l'effacera quand une écriture repassera.
++    this.onEchec?.(`une écriture a été refusée par la base (${quoi})`)
++  }
++
++  /** Les surfaces de meta d'un lot rendu, remises en file (`reprendre`,
++   * `interrompreVol`) — piège 3 : on ne restaure que ce qui n'a pas été ré-écrit
++   * depuis. */
++  private restaurerMetas(lot: Lot): void {
+     if (this.cameraDirty === null) this.cameraDirty = lot.camera
+     if (this.layersDirty === null) this.layersDirty = lot.layers
+     if (this.groupsDirty === null) this.groupsDirty = lot.groups
+@@ -897,15 +965,34 @@ export class Persistence {
+       this.grainDirty = lot.grain
+       this.grainSale = true
+     }
+-    // Ré-armer le minuteur : sans lui, le lot repris dormirait jusqu'à la
+-    // prochaine action de l'utilisateur — et si celle-ci n'arrive jamais (il
+-    // pose son stylet et ferme l'onglet), la reprise n'aurait servi à rien.
++  }
++
++  /**
++   * L'ÉCRITURE EN TRANCHES EST RENDUE (cf. `Vol`) : un objet encore en attente a
++   * changé (ses compagnons de changement partiraient dans deux transactions), ou
++   * la page s'en va (`ecrireMaintenant`), ou la base se ferme. La transaction est
++   * ANNULÉE — rien n'en est écrit — et TOUS ses objets repartent ensemble dans
++   * l'écriture suivante (un lot), ses metas aussi. Reprise SILENCIEUSE et faite
++   * ici, tout de suite : ce n'est pas un refus de la base, et l'événement `abort`
++   * qui suivra trouve le lot déjà repris. Sans effet si toutes ses tranches sont
++   * déjà parties : l'instantané est complet, plus rien ne peut s'y mélanger.
++   */
++  private interrompreVol(): void {
++    const v = this.vol
++    if (v === null || v.curseur >= v.ids.length) return
++    this.vol = null
++    v.lot.repris = true
++    this.traitsEcrits -= v.lot.ids.length
++    if (v.lot.base === this.base) {
++      this.lots.push(v.ids)
++      this.restaurerMetas(v.lot)
++    }
++    try {
++      v.tx.abort()
++    } catch {
++      // déjà finie : rien à rendre (le lot repart quand même, sans dommage)
++    }
+     this.schedule()
+-    console.warn(`[encre] écriture refusée par la base (${quoi}) — ${repris} trait(s) remis en file`)
+-    this.echecSignale = true
+-    // Le message est TRANSITOIRE côté interface : le lot est en file, le travail
+-    // est là. C'est `onReprise` qui l'effacera quand une écriture repassera.
+-    this.onEchec?.(`une écriture a été refusée par la base (${quoi})`)
+   }
+ 
+   /**
+@@ -1300,7 +1387,9 @@ export class Persistence {
+      * sûre : ouvrir une base, c'est déclarer que rien de ce qu'on a en mémoire
+      * ne la concerne encore.
+      */
++    this.interrompreVol()
+     this.dirty.clear()
++    this.lots.length = 0
+     this.cameraDirty = null
+     this.layersDirty = null
+     this.groupsDirty = null
+@@ -1539,6 +1628,7 @@ export class Persistence {
+ 
+   markDirty(id: number): void {
+     if (!this.enabled) return
++    if (this.vol !== null) this.toucheVol(id)
+     this.dirty.add(id)
+     this.schedule()
+   }
+@@ -1550,9 +1640,30 @@ export class Persistence {
+    * sélection glissée. */
+   markDirtyQuiet(id: number): void {
+     if (!this.enabled) return
++    if (this.vol !== null) this.toucheVol(id)
+     this.dirty.add(id)
+   }
+ 
++  /**
++   * Marque un LOT d'objets d'un bloc et programme l'écriture (pot de peinture
++   * T4 : une ouverture de place, son ⌘Z / ⇧⌘Z) — sans un `Set.add` par objet.
++   * Un lot est un changement COORDONNÉ : une écriture en tranches encore en vol
++   * est rendue (`interrompreVol`), pour qu'il ne parte jamais à moitié avec elle.
++   */
++  markDirtyLot(ids: Uint32Array): void {
++    if (!this.enabled || ids.length === 0) return
++    this.interrompreVol()
++    this.lots.push(ids)
++    this.schedule()
++  }
++
++  /** Un objet ENCORE EN ATTENTE dans l'écriture en tranches vient de changer :
++   * le vol est rendu (cf. `Vol`). Une lecture d'octet sinon. */
++  private toucheVol(id: number): void {
++    const e = this.vol!.enAttente
++    if (e !== null && e[id] === 1) this.interrompreVol()
++  }
++
+   schedulePending(): void {
+     if (!this.enabled) return
+     this.schedule()
+@@ -1826,6 +1937,9 @@ export class Persistence {
+     // règle toujours vite, BLOQUÉE comprise (`monterVersion`) : on n'attend
+     // jamais la fenêtre qui bloque, seulement la réponse du navigateur.
+     if (this.montee !== null) return this.montee.then(() => this.flushNow())
++    // UNE ÉCRITURE EN TRANCHES EN VOL : on attend sa fin (« écrit » ne vaut
++    // qu'une fois elle commitée), puis on écrit ce qui reste.
++    if (this.vol !== null) return this.vol.fin.then(() => this.flushNow())
+     if (this.timer !== null) {
+       clearTimeout(this.timer)
+       this.timer = null
+@@ -1888,6 +2002,10 @@ export class Persistence {
+       this.timer = null
+     }
+     this.premiereMarque = 0
++    // Une écriture en tranches en vol ne finirait pas si la page s'en va (ses
++    // tranches attendent un `onsuccess`) : elle est rendue, et TOUT repart ici,
++    // d'un bloc, avec le reste.
++    this.interrompreVol()
+     return this.flush(true) ?? (this.rienAEcrire() ? this.txEnVol : false)
+   }
+ 
+@@ -1898,6 +2016,9 @@ export class Persistence {
+    * transitoire-là (leçon n°49).
+    */
+   close(): void {
++    // Après `flushNow` le vol est fini ; sinon il est rendu — ses tranches liraient
++    // le document SUIVANT pour l'écrire dans cette base.
++    this.interrompreVol()
+     if (this.timer !== null) {
+       clearTimeout(this.timer)
+       this.timer = null
+@@ -1919,6 +2040,7 @@ export class Persistence {
+   private rienAEcrire(): boolean {
+     return (
+       !this.dirty.size &&
++      this.lots.length === 0 &&
+       !this.cameraDirty &&
+       !this.layersDirty &&
+       !this.groupsDirty &&
+@@ -1952,6 +2074,13 @@ export class Persistence {
+     // `enabled` ici aussi (revue du 28/09) : c'est le SEUL passage vers le disque,
+     // donc la garde qui couvre les chemins d'écriture qu'on aurait oubliés.
+     if (!this.db || !this.enabled || this.rienAEcrire()) return null
++    // UNE ÉCRITURE EN TRANCHES EN VOL : celle-ci partira à sa fin (`Vol.suite`).
++    // `commitDemande` ne passe pas ici avec un vol en attente (`ecrireMaintenant`
++    // l'a rendu) ; un vol dont toutes les tranches sont parties ne retient rien.
++    if (this.vol !== null && !commitDemande && this.vol.curseur < this.vol.ids.length) {
++      this.vol.suite = true
++      return null
++    }
+     /**
+      * ⚠️ `db.transaction()` JETTE EN SYNCHRONE (`InvalidStateError`) quand la
+      * connexion a été fermée sans nous — et on est ici dans un `setTimeout`,
+@@ -1999,23 +2128,89 @@ export class Persistence {
+     // personne — une base qui n'a jamais vu l'un ou l'autre ne voit rien changer.
+     const v1 = this.db.version < DB_VERSION_GENRES
+     let retenus: number[] | null = null
+-    for (const id of this.dirty) {
+-      const snap = this.snapshot(id)
+-      if (snap) {
+-        if (v1 && exigeV2(snap)) {
+-          ;(retenus ??= []).push(id)
+-          continue
++    // LA FILE de cette écriture : `dirty`, puis les lots, vidés SYNCHRONEMENT —
++    // ce qui est marqué ensuite appartient à l'écriture suivante.
++    let total = this.dirty.size
++    for (const l of this.lots) total += l.length
++    const ids = new Uint32Array(total)
++    let n = 0
++    for (const id of this.dirty) ids[n++] = id
++    for (const l of this.lots) {
++      ids.set(l, n)
++      n += l.length
++    }
++    this.dirty.clear()
++    this.lots.length = 0
++    let resoudre: () => void = () => {}
++    const vol: Vol = {
++      tx, lot, ids, curseur: 0, enAttente: null, suite: false,
++      fin: new Promise<void>((r) => (resoudre = r)),
++    }
++    /** UNE TRANCHE (cf. `Vol`) : ≤ `TRANCHE_MS` de `put`, la suivante lancée par
++     * le `onsuccess` du dernier — TOUT d'un bloc sous `commitDemande`. */
++    const tranche = (): void => {
++      // Un document a remplacé celui du lot : ses tranches liraient l'autre.
++      if (lot.base !== this.base) {
++        try {
++          tx.abort()
++        } catch {
++          // déjà finie
++        }
++        return
++      }
++      const fin = commitDemande ? Infinity : performance.now() + TRANCHE_MS
++      let dernier: IDBRequest | null = null
++      while (vol.curseur < ids.length) {
++        const id = ids[vol.curseur++]!
++        if (vol.enAttente !== null) vol.enAttente[id] = 0
++        const snap = this.snapshot(id)
++        if (snap) {
++          if (v1 && exigeV2(snap)) {
++            ;(retenus ??= []).push(id)
++            continue
++          }
++          dernier = store.put(snap)
++          this.traitsEcrits++
++          lot.ids.push(id)
++        }
++        if (dernier !== null && (vol.curseur & 15) === 0 && performance.now() >= fin) break
++      }
++      if (vol.curseur < ids.length) {
++        // La suite attend : les objets encore à écrire sont ceux qu'un marquage
++        // doit savoir reconnaître (`toucheVol`).
++        if (vol.enAttente === null) {
++          let max = 0
++          for (let i = vol.curseur; i < ids.length; i++) if (ids[i]! > max) max = ids[i]!
++          vol.enAttente = new Uint8Array(max + 1)
++          for (let i = vol.curseur; i < ids.length; i++) vol.enAttente[ids[i]!] = 1
++        }
++        dernier!.onsuccess = () => {
++          if (this.vol === vol) tranche()
+         }
+-        store.put(snap)
+-        this.traitsEcrits++
+-        lot.ids.push(id)
++        return
++      }
++      if (retenus !== null) {
++        for (const id of retenus) this.dirty.add(id)
++        this.monterVersion()
+       }
+     }
+-    this.dirty.clear()
+-    if (retenus !== null) {
+-      for (const id of retenus) this.dirty.add(id)
+-      this.monterVersion()
++    if (!commitDemande) this.vol = vol
++    const finVol = (ev: Event): void => {
++      if (this.vol === vol) {
++        this.vol = null
++        // Rendue par la base (pas par `interrompreVol`) : les objets jamais
++        // partis repartent avec ceux que `reprendre` remet en file — ensemble.
++        if (ev.type === 'abort' && lot.base === this.base && vol.curseur < ids.length) this.lots.push(ids)
++        // L'écriture demandée pendant le vol — après un SUCCÈS seulement : après
++        // un refus, la reprise débouncée de `reprendre` suffit (jamais de boucle
++        // de reprise immédiate sur une base qui refuse).
++        if (vol.suite && ev.type === 'complete') this.flush()
++      }
++      resoudre()
+     }
++    tx.addEventListener('complete', finVol)
++    tx.addEventListener('abort', finVol)
++    tranche()
+     /**
+      * ⚠️ `addEventListener` et JAMAIS `tx.onabort = …` : `flushNow()` écrit
+      * `tx.oncomplete`/`tx.onerror`/`tx.onabort` sur cette même transaction, et
 diff --git a/src/remplissage/carte.worker.ts b/src/remplissage/carte.worker.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..416d7e2dbaef1059c1ae4ee5fa087e9857074d11
+index 0000000..416d7e2
 --- /dev/null
 +++ b/src/remplissage/carte.worker.ts
 @@ -0,0 +1,160 @@
@@ -3168,7 +4836,7 @@ index 0000000000000000000000000000000000000000..416d7e2dbaef1059c1ae4ee5fa087e98
 +  }
 +}
 diff --git a/src/remplissage/distance.ts b/src/remplissage/distance.ts
-index a491839ab2eef19edbf70e850189f2dc8143443d..b9df9fcfa737dece30047d411be37e9715cb55ee 100644
+index a491839..b9df9fc 100644
 --- a/src/remplissage/distance.ts
 +++ b/src/remplissage/distance.ts
 @@ -39,21 +39,23 @@
@@ -3211,7 +4879,7 @@ index a491839ab2eef19edbf70e850189f2dc8143443d..b9df9fcfa737dece30047d411be37e97
    const Gi = Math.floor(G)
    // une rangée dilatée par seuil DISTINCT (t_k ne prend que quelques valeurs)
 diff --git a/src/remplissage/masque.ts b/src/remplissage/masque.ts
-index 2ee91a7fd303e2e2396c19c55cac3eb117399539..03f985ee713f1ec9985caec4ddb3b111a091ae38 100644
+index 2ee91a7..03f985e 100644
 --- a/src/remplissage/masque.ts
 +++ b/src/remplissage/masque.ts
 @@ -39,6 +39,17 @@ export const GENRE_GOMME = 1
@@ -3429,7 +5097,7 @@ index 2ee91a7fd303e2e2396c19c55cac3eb117399539..03f985ee713f1ec9985caec4ddb3b111
  
  /**
 diff --git a/src/remplissage/noyau.ts b/src/remplissage/noyau.ts
-index 32d4befd42065b607a9d19fc38f01d49a54a74c5..5e68c02914b00474c8d968cdbe8a4dea319c4eff 100644
+index 32d4bef..5e68c02 100644
 --- a/src/remplissage/noyau.ts
 +++ b/src/remplissage/noyau.ts
 @@ -2,7 +2,7 @@ import type { BrushOptions } from '../tessellate'
@@ -3954,7 +5622,7 @@ index 32d4befd42065b607a9d19fc38f01d49a54a74c5..5e68c02914b00474c8d968cdbe8a4dea
  }
 diff --git a/src/remplissage/protocole.ts b/src/remplissage/protocole.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..518817d294657bfc3ca3cc22ce5e735d0841fd35
+index 0000000..518817d
 --- /dev/null
 +++ b/src/remplissage/protocole.ts
 @@ -0,0 +1,87 @@
@@ -4047,7 +5715,7 @@ index 0000000000000000000000000000000000000000..518817d294657bfc3ca3cc22ce5e735d
 +  | { type: 'erreur'; gen: number; message: string }
 diff --git a/src/remplissage/worker-url.d.ts b/src/remplissage/worker-url.d.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..b449a61791cf23468bc784768565fa134fe379d1
+index 0000000..b449a61
 --- /dev/null
 +++ b/src/remplissage/worker-url.d.ts
 @@ -0,0 +1,11 @@
@@ -4063,7 +5731,7 @@ index 0000000000000000000000000000000000000000..b449a61791cf23468bc784768565fa13
 +  export default url
 +}
 diff --git a/src/tools.ts b/src/tools.ts
-index 529ed7197509a69d5968514d80327202bea8971e..4507816fe7ecb2ac0777ccfa569dbd76f1e9bf48 100644
+index 529ed71..4507816 100644
 --- a/src/tools.ts
 +++ b/src/tools.ts
 @@ -1807,7 +1807,10 @@ export class Tools {
