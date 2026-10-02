@@ -208,3 +208,15 @@
   (composite gardé dès la 1re tuile) coûte ×1,3-1,6 sur le sas.
 - Q3 Délai de 250 ms après chaque lâcher avant toute cuisson : la sensation convient ?
 - À jouer par Reda : un ciel de 40-50 traits d'aérographe (?labo=1), pan fluide (avant ~20 ms/frame, maintenant ~8).
+
+## A74 (symétrie en zoom profond) — 2 questions de goût
+- Q1 DÉTAIL SYMÉTRIQUE LOIN DU CENTRE (constat A80) : en zoom très profond (au-delà de ×4·10⁹), un trait dessiné à plus
+  d'une « unité de zoom » du centre de l'axe est posé SANS ses copies, avec le message « Symétrie suspendue… trop loin »
+  (ex. un pétale de mandala centré à ×1, retouché à ×10¹⁰). Ses copies tomberaient dans une zone que l'app n'affiche
+  jamais. Acceptable tel quel, ou chantier « poser chaque copie dans la zone de zoom voisine qui la contient » ?
+- Q2 TRAIT SUR L'AXE MAIS LOIN DU CENTRE (garde A74 v3, N3) : un trait près de la LIGNE miroir mais loin du point
+  d'ancre (le nez d'un visage retouché en profondeur, axe vertical ancré au centre du visage) est refusé de la même
+  façon, alors que sa copie verticale resterait visible. Une règle plus fine (accepter chaque copie qui reste visible)
+  le lèverait, au prix de copies PARTIELLES en quadrant/radial (certaines posées, d'autres non). Préférence ?
+- À jouer par Reda : symétrie V, trait hors axe à ×1 puis sur son repère « bug » ; Pan lent (l'axe suit l'encre) ;
+  dézoom ×100 (l'axe reste) ; plonger ailleurs (message « hors de portée »/« trop loin », Réinitialiser recentre).

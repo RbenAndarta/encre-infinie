@@ -7113,8 +7113,36 @@ const frontiereEcran: number[] = []
  */
 const frontiereStats = { rebuilds: 0, sommets: 0, dernierMs: 0, pireMs: 0 }
 
+/**
+ * ⚠️ ON NE VIDE QUE CE QUI PORTE UN TRACÉ (A79). `GraphicsContext.clear()` émet
+ * `update` SANS condition, même sur un contexte déjà vide ; et en Pixi 8.19,
+ * `GraphicsPipe.validateRenderable` répond « reconstruis » pour TOUT Graphics mis
+ * à jour, EN LOT OU NON (`wasBatched = !!graphics._gpuData`, toujours vrai : le
+ * `ViewContainer` crée `_gpuData` dans son constructeur — garde A79) — donc le
+ * groupe de rendu du `stage` refaisait TOUTES ses instructions, à chaque
+ * frame : `drawSelectionLasso` passe ici à chaque frame sans sélection, au repos
+ * comme pendant un trait. En mode direct, tant que la racine du calque n'est pas
+ * un groupe de rendu à elle, ce groupe porte le calque ENTIER (mesuré en
+ * `?legacy=1` dézoomé : 2 982 renderables, ~0,3 ms par `_buildInstructions` et
+ * ~2,9 ms de frame au repos, rebatch et upload compris), et la
+ * reconstruction faisait sauter la validation des autres renderables — c'est ce
+ * qui figeait le `batched` du ruban vif (leçon n°198). `banc:stage-repos`.
+ *
+ * `instructions` est la VÉRITÉ du contenu, pas un miroir tenu par les écrivains :
+ * tout ce qui se voit est un `fill`/`stroke`, donc une instruction. Ce qu'elle ne
+ * voit pas, c'est un chemin ouvert sans `fill`/`stroke` — aucun écrivain n'en
+ * laisse (les tirets ne posent un `moveTo` qu'avec leur `stroke`,
+ * `tracerPolyligneRognee` rend faux sans avoir rien posé). RÈGLE pour tout
+ * écrivain futur de `lassoGfx` : finir par un `fill`/`stroke` et ne pas toucher
+ * au transform du contexte (un résidu serait absorbé une fois par le tracé
+ * suivant). `instructions` est marqué `@internal` dans Pixi : à revérifier à
+ * chaque montée de version (`banc:stage-repos` tombe dans les deux sens).
+ *
+ * Le mémo, lui, tombe TOUJOURS : invalider un cache et vider un dessin sont deux
+ * gestes (le motif de `gfxPorteUnTrace`, `guides.ts`).
+ */
 function clearLassoGfx(): void {
-  lassoGfx.clear()
+  if (lassoGfx.context.instructions.length > 0) lassoGfx.clear()
   lassoDrawn = null
 }
 
