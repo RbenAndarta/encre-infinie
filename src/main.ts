@@ -4502,6 +4502,57 @@ let distDst: Quad | null = null
 /** Géométrie d'origine de la sélection courante (bouton « Réinitialiser ») :
  * les buffers sont partagés/immuables, donc mémoriser la référence suffit. */
 const selOriginal = new Map<number, StrokeGeom>()
+/**
+ * LA LIGNÉE D'UNE DÉCOUPE MATÉRIALISÉE (filet « remise en place ») — état de
+ * SESSION, jamais un champ du document. Une découpe matérialisée au premier
+ * déplacement re-cuit ses morceaux, qui ne reconstituent pas le parent au pixel
+ * (coins perdus en biais, constat de Reda du 04/10). Quand la sélection revient
+ * EXACTEMENT à sa place, on ne garde donc pas ces morceaux : on revient à l'état
+ * d'AVANT la matérialisation — parents intacts, découpe de nouveau EN ATTENTE sur
+ * les mêmes tronçons (`runs`), frontière rendue. Jamais le trait entier en
+ * sélection : Suppr ne doit prendre que ce que le lasso entourait.
+ *
+ * L'ancre est un vrai parent (supprimé) : le rite de rebasage décale aussi les
+ * traits supprimés, donc `boite` (relative à son origine) reste juste. La
+ * frontière `lasso` partage la dette connue de `selLassoWorld` (non décalée par
+ * le rite, `docs/dettes-zoom-phase2.md`) — ni mieux ni pire que la frontière vive.
+ */
+interface LigneeSelection {
+  groups: { origId: number; pieceIds: number[] }[]
+  /** Les tronçons de la découpe EN ATTENTE, par parent — références immuables,
+   * comme le mémo de `captureSelection`. */
+  runs: Map<number, ClipRun[]>
+  /** Traits qui étaient EN ATTENTE mais que `splitStroke` a rendus entiers :
+   * ils rejoignent la sélection entiers, et y reviendront en attente. */
+  entiers: number[]
+  ids: number[]
+  empreintes: Map<number, readonly unknown[]>
+  top: Readonly<HistoryOp> | null
+  ancre: StrokeRec
+  boite: [number, number, number, number]
+  matrice: [number, number, number, number, number, number]
+  lasso: number[] | null
+  lassoNd: number
+}
+let ligneeSelection: LigneeSelection | null = null
+/** La cible « place d'origine » est posée pour CE glissement (T19). */
+let snapOrigineActive = false
+/** …et ARMÉE : la boîte s'est éloignée de sa place (C5 de la garde). Sans ce
+ * second drapeau, l'origine collerait la sélection à son départ pendant les
+ * premiers pixels de CHAQUE glissement : plus d'ajustement fin possible. */
+let snapOrigineArmee = false
+/** Écrit par `corrigerAxe` quand c'est la cible d'origine qui gagne — un
+ * DRAPEAU, jamais une égalité de valeurs (B3 : l'axe du canvas ou le centre de
+ * la vue peuvent valoir exactement la même chose). */
+let snapGagnantOrigine = false
+let snapOrigineGagneX = false
+let snapOrigineGagneY = false
+/** Le centre de la place d'origine (unités du nœud `snapNd`) : l'armement se
+ * juge à la DISTANCE de la boîte à sa place, jamais à l'état d'ouverture —
+ * sinon une sélection relâchée à 4 px de sa place s'y recollerait au premier
+ * mouvement suivant. */
+let snapOrigineCX = 0
+let snapOrigineCY = 0
 /** Bulle DOM de lecture d'angle (rotation). Déclarée ICI et non près de
  * `drawSelectionBox` : `clearSelection`→`cancelXform`→`hideLecture` la lit
  * dès `tools.install()`, bien avant la section transform (TDZ, leçon n°11). */
@@ -17664,7 +17715,8 @@ function cancelPendingSplits(): void {
  * `forDrag` : les morceaux INTÉRIEURS naissent directement en état de
  * glissement (cf. `splitStroke`) — une tessellation au lieu de deux.
  */
-function materializeSelection(forDrag = false): boolean {
+function materializeSelection(forDrag = false, suivreLignee = forDrag): boolean {
+  if (!suivreLignee || (ligneeSelection && ligneeSelection.top !== history.top())) ligneeSelection = null
   // Reliquat d'un geste précédent : son op est déjà dans la pile, on oublie
   // seulement l'intention de fusion (un pas d'undo ne mélange pas 2 gestes).
   // AVANT la sortie « rien à matérialiser » : sans quoi un ⌘X en plein
@@ -17675,6 +17727,12 @@ function materializeSelection(forDrag = false): boolean {
   // de la précédente, qu'elle ait ou non quelque chose à découper.
   sealPendingSplitOp()
   if (pendingSplits.size === 0) return false
+  // L'état d'AVANT, pour la lignée : les tronçons en attente et la frontière,
+  // lus avant que la boucle ci-dessous ne les consomme.
+  const runsAvant = suivreLignee ? new Map(pendingSplits) : null
+  const entiersAvant: number[] = []
+  const lassoAvant = selLassoWorld
+  const lassoNdAvant = selLassoNd
   // La coupe devient RÉELLE : la frontière a fini son travail. Elle disait « où
   // la coupe passera » ; la garder pendant qu'on déplace les morceaux la
   // laisserait derrière eux, à décrire un état qui n'existe plus.
@@ -17695,6 +17753,7 @@ function materializeSelection(forDrag = false): boolean {
       // rien n'a été créé → le trait reste ENTIER et rejoint la sélection
       restorePreviewParent(s)
       tintSelected(s)
+      entiersAvant.push(s.id)
       continue
     }
     for (let i = 0; i < pieceIds.length; i++) {
@@ -17713,8 +17772,150 @@ function materializeSelection(forDrag = false): boolean {
   // géométrie d'origine des morceaux (bouton Réinitialiser) : ils naissent à
   // l'instant, leur état courant EST leur état d'origine
   for (const s of selected) if (!selOriginal.has(s.id)) selOriginal.set(s.id, snapshotGeom(s))
+  if (runsAvant) {
+    const b = selectionBBoxWorld()
+    const ancre = strokes[groups[0]!.origId]!
+    if (b && ndCommun(selected) === (ancre.nd ?? 0)) {
+      const runs = new Map<number, ClipRun[]>()
+      for (const g of groups) runs.set(g.origId, runsAvant.get(g.origId)!)
+      for (const id of entiersAvant) runs.set(id, runsAvant.get(id)!)
+      ligneeSelection = {
+        groups, runs, entiers: entiersAvant, ids: [...selected].map(s => s.id),
+        empreintes: new Map([...groups.flatMap(g => [g.origId, ...g.pieceIds]),
+          ...[...selected].map(s => s.id)].map(id => [id, empreinteLignee(strokes[id]!)])),
+        top: history.top(), ancre,
+        boite: [b[0] - ancre.originX, b[1] - ancre.originY, b[2] - ancre.originX, b[3] - ancre.originY],
+        matrice: [1, 0, 0, 1, 0, 0],
+        lasso: lassoAvant, lassoNd: lassoNdAvant,
+      }
+    }
+  }
   syncSelectionBar()
   return true
+}
+
+function empreinteLignee(s: StrokeRec): readonly unknown[] {
+  return [s.deleted, s.forme, s.forme === undefined ? s.points : undefined,
+    s.forme === undefined ? s.brush : undefined, s.color, s.alpha, s.layerId, s.order, s.nd, s.drawZoom,
+    s.erase, s.alphaLocked, s.thicknessLocked, s.locked, s.groupId,
+    s.forme === undefined ? s.opa : undefined, s.forme === undefined ? s.plancher : undefined]
+}
+
+/** Appelé seulement aux frontières des gestes, jamais dans leur boucle. */
+function ligneeIntacte(): LigneeSelection | null {
+  const l = ligneeSelection
+  if (!l) return null
+  if (l.top !== history.top() || l.ids.length !== selected.size ||
+      l.ids.some(id => !selected.has(strokes[id]!)) ||
+      l.groups.some(g => !strokes[g.origId]?.deleted) ||
+      [...l.empreintes].some(([id, e]) => empreinteLignee(strokes[id]!).some((v, i) => v !== e[i]))) {
+    ligneeSelection = null
+    return null
+  }
+  return l
+}
+
+/**
+ * RETOUR À L'ÉTAT D'AVANT LA MATÉRIALISATION — seulement si la transformation
+ * cumulée est EXACTEMENT l'identité, sans tolérance : la cible d'origine du snap
+ * (T19) donne la pose exacte, les flèches se compensent au bit. Les morceaux
+ * re-cuits partent, les vrais parents reviennent, leur découpe redevient EN
+ * ATTENTE sur les mêmes tronçons et la frontière se redessine : l'écran, le
+ * document et la sélection sont ceux d'avant le premier déplacement.
+ *
+ * Synchrone, au coût d'un lâcher de lasso (les aperçus se re-tessellent, ce que
+ * `banc:cout-lasso` borne déjà) : rien n'est cuit à l'avance, rien ne survit au
+ * geste (B2 de la garde). Les traits sont d'abord rendus au champ comme à tout
+ * relâché (`endSelectionDrag`) : on ne manipule ensuite que des traits au repos.
+ *
+ * L'op `join` est FONDUE dans le pas du geste qui a ramené la sélection — le
+ * sommet est le sien, `ligneeIntacte` l'a vérifié — : un ⌘Z rend les morceaux
+ * là où ce geste les avait pris ; jamais un pas « Recollage » isolé.
+ */
+function restituerLignee(l: LigneeSelection): void {
+  const m = l.matrice
+  if (m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1 || m[4] !== 0 || m[5] !== 0) return
+  // Une AUTRE découpe en attente (lasso additif posé depuis) : restituer
+  // déferait son aperçu (C2 de la garde). Les morceaux restent.
+  if (pendingSplits.size > 0 || history.top() !== l.top) return
+  // `mergeTop` refuserait une pile de rétablissement non vide (une op poussée
+  // puis annulée sans geste) et pousserait un pas à part qui la viderait.
+  if (history.canRedo()) return
+  ligneeSelection = null
+  endSelectionDrag()
+  const ops: HistoryOp[] = []
+  for (const g of l.groups) {
+    // `removeStroke` sort aussi le morceau de `selected`, du champ et de `mounted`.
+    for (const id of g.pieceIds) {
+      removeStroke(id)
+      selOriginal.delete(id)
+    }
+    restoreStroke(g.origId)
+    ops.push({ type: 'join', srcIds: g.pieceIds, newId: g.origId })
+  }
+  // Les parents ne sont dans aucun champ (retirés à la découpe) : l'aperçu les
+  // reprend directement, sans transiter par la file de montage (leçon n°47).
+  for (const g of l.groups) {
+    const s = strokes[g.origId]!
+    if (s.forme === undefined) remettreEnAttente(s, l.runs.get(g.origId)!, false)
+  }
+  for (const id of l.entiers) {
+    const s = strokes[id]!
+    if (s.deleted || s.forme !== undefined) continue
+    untintSelected(s)
+    remettreEnAttente(s, l.runs.get(id)!, true)
+  }
+  if (l.lasso !== null) {
+    selLassoWorld = l.lasso
+    selLassoNd = l.lassoNd
+  }
+  history.mergeTop(l.top as HistoryOp, { type: 'batch', ops })
+  syncSelectionBar()
+  persist.schedulePending()
+  camera.dirty = true
+}
+
+/** Un trait revient EN ATTENTE sur ses tronçons ; sans aperçu exploitable, il
+ * rejoint la sélection ENTIER, comme au lâcher du lasso (`selectByLasso`). */
+function remettreEnAttente(s: TraitRec, runs: ClipRun[], dansLeChamp: boolean): void {
+  // Une GOMME en attente n'a pas d'aperçu : elle reste au CHAMP, où son depth
+  // efface (`beginPreviewSplit` sort avant d'y toucher, leçon n°53). Restaurée
+  // hors de tout champ, elle doit d'abord y revenir — sinon l'encre qu'elle
+  // efface réapparaîtrait pendant toute l'attente.
+  if (s.erase && !dansLeChamp) {
+    s.epoch = epoch
+    mountStroke(s)
+    if (s.mesh) mounted.push(s)
+    dansLeChamp = true
+  }
+  if (beginPreviewSplit(s, runs)) return
+  tintSelected(s)
+  if (!dansLeChamp) {
+    s.epoch = epoch
+    mountStroke(s)
+    if (s.mesh) mounted.push(s)
+  }
+}
+
+/** Composition affine dans le repère de l'ancre, UNE fois au commit.
+ * L'égalité à l'identité reste stricte : aucune tolérance de rotation/échelle. */
+function composerLignee(l: LigneeSelection, tf: XformState): void {
+  const cs = Math.cos(tf.theta), sn = Math.sin(tf.theta)
+  const cp = Math.cos(tf.phi), sp = Math.sin(tf.phi)
+  const q0 = cp * cp * tf.sx + sp * sp * tf.sy
+  const q1 = cp * sp * (tf.sx - tf.sy)
+  const q2 = sp * sp * tf.sx + cp * cp * tf.sy
+  const a = cs * q0 - sn * q1, b = sn * q0 + cs * q1
+  const c = cs * q1 - sn * q2, d = sn * q1 + cs * q2
+  const px = tf.pivotX - l.ancre.originX, py = tf.pivotY - l.ancre.originY
+  const x = px - a * px - c * py + tf.tx
+  const y = py - b * px - d * py + tf.ty
+  const m = l.matrice
+  l.matrice = [a*m[0]+c*m[1], b*m[0]+d*m[1], a*m[2]+c*m[3], b*m[2]+d*m[3],
+    a*m[4]+c*m[5]+x, b*m[4]+d*m[5]+y]
+  for (const id of l.ids) if (l.empreintes.has(id)) l.empreintes.set(id, empreinteLignee(strokes[id]!))
+  l.top = history.top()
+  restituerLignee(l)
 }
 
 /**
@@ -17779,6 +17980,7 @@ function cancelSelectionMove(): void {
 }
 
 function clearSelection(): void {
+  ligneeSelection = null
   endNudge() // salve de flèches en cours = refermée (traits rendus au champ)
   cancelSelectionMove() // geste interrompu = sélection remise à sa place
   cancelXform() // transform en cours = abandonné (points inchangés, cf. cancelXform)
@@ -17824,6 +18026,10 @@ function clearSelection(): void {
  * aux DEUX seuls points où `movingSel` retombe (`cancelSelectionMove` — donc
  * Échap, `clearSelection`, `abortGestures` — et le relâché). */
 function finSnapBoite(): void {
+  snapOrigineActive = false
+  snapOrigineArmee = false
+  snapOrigineGagneX = false
+  snapOrigineGagneY = false
   snapBleuX.length = 0
   snapBleuY.length = 0
   snapJauneX.length = 0
@@ -17868,7 +18074,7 @@ function insererLigne(arr: number[], v: number, ref: number): void {
  * Appelée APRÈS `beginSelectionDrag` : la découpe différée y devient réelle, et
  * c'est la bbox des MORCEAUX qu'on veut aligner, pas celle des parents entiers.
  */
-function ouvrirSnapBoite(): void {
+function ouvrirSnapBoite(seulementOrigine = false): void {
   finSnapBoite()
   const b = selectionBBoxWorld()
   if (!b) return
@@ -17893,6 +18099,31 @@ function ouvrirSnapBoite(): void {
   const selX = camera.vueX
   const selY = camera.vueY
   const selZ = camera.vueZoom
+  /**
+   * LA PLACE D'ORIGINE — une cible de POSE dans T19, et la PREMIÈRE ligne jaune
+   * (index 0 : les deux jaunes absolus sont POUSSÉS après elle, jamais insérés
+   * avant). Seul centre→centre signifie « revenir à sa place » ; prioritaire
+   * sous le même seuil, même devant un voisin plus près (`corrigerAxe`).
+   * Posée même aimant éteint : c'est elle qui rend au trait sa forme d'avant,
+   * pas un confort d'alignement (C6 de la garde). ARMÉE d'emblée si la
+   * sélection a déjà quitté sa place ; sinon une fois la boîte éloignée de
+   * trois seuils (`corrigerSnapBoite`), pour ne jamais coller un départ (C5).
+   */
+  const l = ligneeIntacte()
+  if (l && (l.ancre.nd ?? 0) === ndSel && l.matrice[0] === 1 && l.matrice[1] === 0 &&
+      l.matrice[2] === 0 && l.matrice[3] === 1) {
+    snapOrigineActive = true
+    snapOrigineCX = l.ancre.originX + (l.boite[0] + l.boite[2]) / 2
+    snapOrigineCY = l.ancre.originY + (l.boite[1] + l.boite[3]) / 2
+    // Même seuil que `corrigerSnapBoite`, dans les unités du nœud (`selZ`).
+    const tol = SNAP_BOITE_PX / selZ
+    const ox = (b[0] + b[2]) / 2 - snapOrigineCX
+    const oy = (b[1] + b[3]) / 2 - snapOrigineCY
+    snapOrigineArmee = ox * ox + oy * oy > 9 * tol * tol
+    snapJauneX.push(snapOrigineCX)
+    snapJauneY.push(snapOrigineCY)
+  }
+  if (seulementOrigine) return
   const t0 = performance.now()
   snapRequetes++
   // JAUNE — les repères ABSOLUS : l'origine du monde (les axes du canvas) et le
@@ -18000,13 +18231,19 @@ function ouvrirSnapBoite(): void {
 function corrigerAxe(bleu: number[], jaune: number[], p0: number, pc: number, p1: number, tol: number): number {
   snapGagnantV = NaN
   snapGagnantJ = false
+  snapGagnantOrigine = false
   let best = tol
   let corr = 0
   for (let src = 0; src < 2; src++) {
     const arr = src === 0 ? jaune : bleu
     for (let i = 0; i < arr.length; i++) {
+      // La place d'origine (jaune n°0) : centre→centre seulement, et seulement
+      // ARMÉE — désarmée, elle n'est pas une ligne du tout, même jaune.
+      const origine = snapOrigineActive && src === 0 && i === 0
+      if (origine && !snapOrigineArmee) continue
       const v = arr[i]!
       for (let k = 0; k < 3; k++) {
+        if (origine && k !== 1) continue
         const d = v - (k === 0 ? p0 : k === 1 ? pc : p1)
         const a = d < 0 ? -d : d
         if (a < best) {
@@ -18015,6 +18252,11 @@ function corrigerAxe(bleu: number[], jaune: number[], p0: number, pc: number, p1
           snapGagnantV = v
           snapGagnantJ = src === 0
         }
+      }
+      // Elle est examinée la PREMIÈRE : un gagnant à ce stade, c'est elle.
+      if (origine && Number.isFinite(snapGagnantV)) {
+        snapGagnantOrigine = true
+        return corr
       }
     }
   }
@@ -18043,22 +18285,45 @@ function corrigerSnapBoite(dx: number, dy: number, alt: boolean): void {
   if (alt || !camera.poserVue(snapNd)) {
     snapGuideXv = NaN
     snapGuideYv = NaN
+    snapOrigineGagneX = false
+    snapOrigineGagneY = false
   } else {
     // Le seuil dans les unités du NŒUD des lignes (A9), lu aussitôt après
     // `poserVue` : `camera.zoom` est celui de la RACINE, 2³² fois trop grand par
     // étage — le seuil tombait sous le milliardième de pixel et plus rien
     // n'accrochait en profondeur. À la racine, c'est le même champ : au bit.
     const tol = SNAP_BOITE_PX / camera.vueZoom
+    // Armement de la place d'origine (C5) : la boîte est à plus de trois seuils
+    // de sa place. Deux soustractions et une comparaison de carrés par
+    // `pointermove`, et plus rien une fois armée.
+    if (snapOrigineActive && !snapOrigineArmee) {
+      const ox = (moveBaseX0 + moveBaseX1) / 2 + moveFreeX - snapOrigineCX
+      const oy = (moveBaseY0 + moveBaseY1) / 2 + moveFreeY - snapOrigineCY
+      if (ox * ox + oy * oy > 9 * tol * tol) snapOrigineArmee = true
+      else if (!magnetisme) {
+        // Aimant éteint et origine pas encore armée : le delta BRUT, au bit de
+        // HEAD (`fl(fl(M + dx) − M)` dériverait d'un ulp par mouvement).
+        snapGuideXv = NaN
+        snapGuideYv = NaN
+        snapOrigineGagneX = false
+        snapOrigineGagneY = false
+        snapDX = dx
+        snapDY = dy
+        return
+      }
+    }
     const x0 = moveBaseX0 + moveFreeX
     const x1 = moveBaseX1 + moveFreeX
     cx = corrigerAxe(snapBleuX, snapJauneX, x0, (x0 + x1) / 2, x1, tol)
     snapGuideXv = snapGagnantV
     snapGuideXj = snapGagnantJ
+    snapOrigineGagneX = snapGagnantOrigine
     const y0 = moveBaseY0 + moveFreeY
     const y1 = moveBaseY1 + moveFreeY
     cy = corrigerAxe(snapBleuY, snapJauneY, y0, (y0 + y1) / 2, y1, tol)
     snapGuideYv = snapGagnantV
     snapGuideYj = snapGagnantJ
+    snapOrigineGagneY = snapGagnantOrigine
   }
   snapDX = moveFreeX + cx - moveTotalX
   snapDY = moveFreeY + cy - moveTotalY
@@ -18352,6 +18617,7 @@ function nudgeSelection(dxs: number, dys: number): void {
   if (ndPousse === -1 || !camera.vecteurVersNoeud(dxs, dys, ndPousse)) return
   const dx = camera.ptX
   const dy = camera.ptY
+  const lignee = ligneeIntacte()
   nudgeTotalX += dx
   nudgeTotalY += dy
   moveStrokes(nudgeIds, dx, dy, false) // tuiles invalidées une fois, à la clôture
@@ -18364,6 +18630,11 @@ function nudgeSelection(dxs: number, dys: number): void {
   } else {
     nudgeOp = { type: 'move', ids: nudgeIds, dx, dy }
     pushGestureOp(nudgeOp) // découpe + salve = UN pas d'undo
+  }
+  if (lignee) {
+    lignee.matrice[4] += dx
+    lignee.matrice[5] += dy
+    lignee.top = history.top()
   }
   nudgeAt = performance.now()
   if (nudgeTimer !== null) clearTimeout(nudgeTimer)
@@ -18384,6 +18655,7 @@ function endNudge(): void {
   // depuis `clearSelection`, donc dès `tools.install()`, elle sort avant de lire
   // `tiles` et `selectionBBoxWorld`, déclarés plus bas (leçon n°11).
   if (!nudgeActive) return
+  const lignee = ligneeIntacte()
   nudgeActive = false
   if (nudgeTimer !== null) {
     clearTimeout(nudgeTimer)
@@ -18403,6 +18675,7 @@ function endNudge(): void {
   nudgeIds = []
   nudgeTotalX = 0
   nudgeTotalY = 0
+  if (lignee) restituerLignee(lignee)
 }
 
 /**
@@ -18843,7 +19116,7 @@ function rotationExacte(deg: number): void {
     toast('Angle de 0° — rien à tourner')
     return
   }
-  materializeSelection() // tourner MUTE : la découpe devient réelle d'abord
+  materializeSelection(false, true) // suivre la lignée sans changer la porte de rendu
   const b = selectionBBoxWorld()
   if (!b) {
     sealPendingSplitOp()
@@ -19512,6 +19785,7 @@ function xformObjet(centre: { x: number; y: number }, k: number, theta: number):
  * endSelectionDrag (retour au champ sans fondu) ; sinon → setStrokeGeometry.
  * Rend `false` quand une IMAGE l'a fait refuser : rien n'a bougé, c'est dit. */
 function applyTransformOp(tf: XformState): boolean {
+  const lignee = ligneeIntacte()
   const ids = [...selected].filter((s) => !s.deleted).map((s) => s.id)
   if (ids.length === 0) {
     sealPendingSplitOp() // rien à transformer : la découpe reste annulable seule
@@ -19566,6 +19840,7 @@ function applyTransformOp(tf: XformState): boolean {
   const after = ids.map((id) => snapshotGeom(strokes[id]!))
   // fusionnée avec la découpe que ce geste a matérialisée = UN pas d'undo
   pushGestureOp({ type: 'transform', ids, before, after })
+  if (lignee) composerLignee(lignee, tf)
   persist.schedulePending()
   camera.dirty = true
   return true
@@ -20262,6 +20537,8 @@ function commitXform(): void {
   if (identity) {
     endSelectionDrag() // rien à réécrire : les traits reviennent au champ tels quels
     sealPendingSplitOp() // la poignée saisie a pu matérialiser : op poussée seule
+    const l = ligneeIntacte()
+    if (l) restituerLignee(l)
     camera.dirty = true
     return
   }
@@ -20319,7 +20596,7 @@ function abandonnerXformHorsVue(): void {
 
 /** Retourne la sélection (bouton barre) autour de son centre — op immédiate. */
 function flipSelection(horizontal: boolean): void {
-  materializeSelection() // le retournement MUTE : la découpe devient réelle
+  materializeSelection(false, true) // suivre la lignée sans changer la porte de rendu
   const b = selectionBBoxWorld()
   if (!b) {
     sealPendingSplitOp()
@@ -22495,6 +22772,7 @@ surface.addEventListener('pointermove', (e) => {
       // d'index par GESTE, après la matérialisation (la boîte à aligner est
       // celle des morceaux). Éteint, pas une ligne ne s'exécute.
       if (magnetisme) ouvrirSnapBoite()
+      else if (ligneeSelection !== null) ouvrirSnapBoite(true) // la place d'origine seule
     }
     // Même règle que la poussée au clavier : le delta est dans les unités du
     // nœud des traits déplacés, et une sélection à cheval ne bouge pas.
@@ -22517,7 +22795,7 @@ surface.addEventListener('pointermove', (e) => {
     // ACCROCHAGE (T19) — court-circuit : éteint, `dx`/`dy` sont EXACTEMENT les
     // deux valeurs d'avant la tranche et tout ce qui suit est le chemin de la
     // 3E, au bit. Allumé, la pose visée saute à l'alignement.
-    if (magnetisme) {
+    if (magnetisme || snapOrigineActive) {
       corrigerSnapBoite(dx, dy, e.altKey)
       dx = snapDX
       dy = snapDY
@@ -24387,6 +24665,11 @@ function handlePointerUp(e: PointerEvent): void {
     return
   }
   if (movingSel) {
+    const lignee = ligneeIntacte()
+    // Lus AVANT `finSnapBoite`, qui les remet à faux : ce sont les drapeaux de la
+    // DERNIÈRE correction, celle de la pose relâchée.
+    const origineX = snapOrigineGagneX
+    const origineY = snapOrigineGagneY
     movingSel = false
     moveStarted = false
     finSnapBoite() // guides éteints et candidats libérés (T19)
@@ -24409,6 +24692,16 @@ function handlePointerUp(e: PointerEvent): void {
           Math.max(b[3], b[3] - moveTotalY),
         )
       }
+    }
+    if (lignee) {
+      lignee.matrice[4] += moveTotalX
+      lignee.matrice[5] += moveTotalY
+      // La cible T19 donne une pose EXACTE, malgré l'arrondi de Σ deltas.
+      // Aucun epsilon : uniquement le guide réellement accroché à l'origine.
+      if (origineX) lignee.matrice[4] = 0
+      if (origineY) lignee.matrice[5] = 0
+      lignee.top = history.top()
+      restituerLignee(lignee)
     }
     return
   }
@@ -31371,6 +31664,11 @@ window.addEventListener('keydown', (e) => {
         endSelectionDrag()
       }
       sealPendingSplitOp()
+      // Le glissement annulé a rendu les morceaux à la place qu'ils avaient au
+      // posé : si c'était le premier (transformation cumulée = identité), la
+      // découpe matérialisée par ce geste redevient EN ATTENTE (N1 de la garde).
+      const lignee = ligneeIntacte()
+      if (lignee) restituerLignee(lignee)
       gesturePointer = -1 // le porteur meurt avec le geste (leçon n°71)
       camera.dirty = true
       toast('Transformation annulée — la sélection reste')
