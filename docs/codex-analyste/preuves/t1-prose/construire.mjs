@@ -1,0 +1,10 @@
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync}from'node:child_process';
+const repo=process.env.ENCRE_REPO||'/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper',ref=process.env.ENCRE_REF||'ac27d17';
+const base=fs.mkdtempSync(path.join(os.tmpdir(),'encre-t1-prose-')),head=path.join(base,'head'),dist=path.join(base,'dist');fs.mkdirSync(head);
+const archive=spawnSync('git',['archive',ref,'src','index.html','public','package.json'],{cwd:repo,maxBuffer:64*1024*1024});if(archive.status)throw Error(archive.stderr.toString());
+const tar=spawnSync('tar',['-xf','-','-C',head],{input:archive.stdout,maxBuffer:2*1024*1024});if(tar.status)throw Error(tar.stderr.toString());
+fs.symlinkSync(path.join(repo,'node_modules'),path.join(head,'node_modules'),'dir');
+const {build}=await import(path.join(repo,'node_modules/vite/dist/node/index.js'));
+const sha=spawnSync('git',['rev-parse','--short',ref],{cwd:repo,encoding:'utf8'}).stdout.trim();
+await build({root:head,configFile:false,cacheDir:path.join(base,'cache'),define:{__ENCRE_BUILD__:JSON.stringify('T2 '+sha)},build:{target:'es2022',outDir:dist,emptyOutDir:true,rollupOptions:{output:{manualChunks:id=>(id.includes('/node_modules/pixi.js/')||id.includes('/node_modules/@pixi/'))?'pixi':undefined}}},esbuild:{target:'es2022'}});
+console.log(JSON.stringify({base,dist,ref,sha,repoWrites:false}));

@@ -1,0 +1,3242 @@
+[
+  {
+    "source": "src/ajust.ts:335",
+    "type": "titre",
+    "text": "Agit surtout sur les encres SOMBRES",
+    "length": 35,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:336",
+    "type": "titre",
+    "text": "Agit surtout sur les encres de clarté moyenne",
+    "length": 45,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:337",
+    "type": "titre",
+    "text": "Agit surtout sur les encres CLAIRES",
+    "length": 35,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:451",
+    "type": "titre",
+    "text": "La courbe composite — elle agit sur les trois canaux",
+    "length": 52,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:452",
+    "type": "titre",
+    "text": "La courbe du canal rouge seul",
+    "length": 29,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:453",
+    "type": "titre",
+    "text": "La courbe du canal vert seul",
+    "length": 28,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:454",
+    "type": "titre",
+    "text": "La courbe du canal bleu seul",
+    "length": 28,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:913",
+    "type": "titre",
+    "text": "Décalage de teinte, en degrés sur la roue (−180 à +180)",
+    "length": 55,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:914",
+    "type": "titre",
+    "text": "Vers le gris de même clarté (négatif) ou vers la couleur pure (positif)",
+    "length": 71,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:915",
+    "type": "titre",
+    "text": "Vers le noir (négatif) ou vers le blanc (positif)",
+    "length": 49,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:935",
+    "type": "titre",
+    "text": "${…} — ${…}",
+    "length": 11,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1005",
+    "type": "titre",
+    "text": "Rayon du flou, réglé en px à l’écran au zoom courant — il est gardé en unités de DESSIN, donc il suit le dessin : zoomer agrandit le flou avec le trait",
+    "length": 151,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1035",
+    "type": "titre",
+    "text": "Longueur de la trainée, réglée en px à l’écran au zoom courant et gardée en unités de DESSIN — glisse sur le canvas dans la direction voulue",
+    "length": 140,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1045",
+    "type": "titre",
+    "text": "Direction de la trainée, en degrés — ancrée au DESSIN, elle suit le canevas quand il tourne",
+    "length": 91,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1063",
+    "type": "titre",
+    "text": "Renforce les transitions clair/sombre — le seul effet de la vague dont le rayon est en pixels d’ÉCRAN, parce que « voisin » se dit à l’écran",
+    "length": 140,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1080",
+    "type": "titre",
+    "text": "Grain grossier, nuageux à grande échelle",
+    "length": 40,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1081",
+    "type": "titre",
+    "text": "Comme Clouds, mais plus fin et plus texturé",
+    "length": 43,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1082",
+    "type": "titre",
+    "text": "Très détaillé, façon reflets sur l’eau",
+    "length": 38,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1085",
+    "type": "titre",
+    "text": "Quantité de bruit posée sur l’encre du calque",
+    "length": 45,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1086",
+    "type": "titre",
+    "text": "Taille du grain, en unités de DESSIN — il grandit donc avec le zoom, comme le grain de brosse",
+    "length": 93,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1087",
+    "type": "titre",
+    "text": "Couches de détail empilées",
+    "length": 26,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1088",
+    "type": "titre",
+    "text": "Tord le motif en déformant son domaine",
+    "length": 38,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1089",
+    "type": "titre",
+    "text": "0 = Single (monochrome), 1 = Multi (multicolore)",
+    "length": 48,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1090",
+    "type": "titre",
+    "text": "0 = le bruit remplace, 1 = il s’ajoute (semi-transparent)",
+    "length": 57,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1103",
+    "type": "titre",
+    "text": "Intensité de la lueur (le mot du handbook : Burn = intensité, pas assombrissement)",
+    "length": 82,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1104",
+    "type": "titre",
+    "text": "Quels tons rayonnent : bas = les zones claires seules, haut = la lueur gagne les tons sombres",
+    "length": 93,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1105",
+    "type": "titre",
+    "text": "Étalement de la lueur, réglé en px à l’écran au zoom courant et gardé en unités de DESSIN — elle émane de l’encre, donc elle appartient au dessin",
+    "length": 145,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1106",
+    "type": "titre",
+    "text": "Dureté du bord de sélection des tons (0 = doux, 100 = franc)",
+    "length": 60,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1120",
+    "type": "titre",
+    "text": "Distance de séparation du rouge et du bleu",
+    "length": 42,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1121",
+    "type": "titre",
+    "text": "Douceur du bord de l’effet (0 = doux, 100 = franc) — régime Perspective",
+    "length": 71,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1122",
+    "type": "titre",
+    "text": "Distance radiale avant que l’effet ne commence (0 = immédiat) — régime Perspective",
+    "length": 82,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1123",
+    "type": "titre",
+    "text": "0 = Perspective (radial autour du point focal), 1 = Displace (uniforme et directionnel)",
+    "length": 87,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1124",
+    "type": "titre",
+    "text": "Direction de la séparation — régime Displace seul",
+    "length": 49,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1125",
+    "type": "titre",
+    "text": "Position du point focal — pose-le en le glissant sur le canvas",
+    "length": 62,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1126",
+    "type": "titre",
+    "text": "Position du point focal — pose-le en le glissant sur le canvas",
+    "length": 62,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1141",
+    "type": "titre",
+    "text": "Longueur de la trainée — elle croît avec la distance au disque",
+    "length": 62,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1142",
+    "type": "titre",
+    "text": "0 = Positional (rayonne dans toutes les directions), 1 = Directional (le long d’un axe)",
+    "length": 87,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1143",
+    "type": "titre",
+    "text": "Axe de la trainée — régime Directional seul",
+    "length": 43,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1144",
+    "type": "titre",
+    "text": "Origine du rayonnement — pose-la en glissant le disque",
+    "length": 54,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1145",
+    "type": "titre",
+    "text": "Origine du rayonnement — pose-la en glissant le disque",
+    "length": 54,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1156",
+    "type": "titre",
+    "text": "Trame couleur, le fond garde ses couleurs d’origine (façon magazine)",
+    "length": 68,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1157",
+    "type": "titre",
+    "text": "Trame couleur, le blanc traverse le fond (façon sérigraphie)",
+    "length": 60,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1158",
+    "type": "titre",
+    "text": "Trame en niveaux de gris (façon journal)",
+    "length": 40,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1161",
+    "type": "titre",
+    "text": "Pas de la trame en unités de DESSIN — elle est collée au dessin, donc identique à toutes les tailles d’export",
+    "length": 109,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1171",
+    "type": "titre",
+    "text": "Corruption numérique — lignes éparses et blocs décalés",
+    "length": 54,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1172",
+    "type": "titre",
+    "text": "Désalignement analogique — décalage horizontal ondulant",
+    "length": 55,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1173",
+    "type": "titre",
+    "text": "Interférence — lignes horizontales connectées et blocs épars",
+    "length": 60,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1174",
+    "type": "titre",
+    "text": "Artefact + séparation chromatique des plans R/V/B",
+    "length": 49,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1177",
+    "type": "titre",
+    "text": "Intensité de la corruption",
+    "length": 26,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1178",
+    "type": "titre",
+    "text": "Hauteur des bandes / taille des blocs (Amplitude en mode Wave)",
+    "length": 62,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/ajust.ts:1179",
+    "type": "titre",
+    "text": "Fréquence de l’ondulation — mode Wave",
+    "length": 37,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1180",
+    "type": "titre",
+    "text": "Échelle du motif, commune aux quatre types",
+    "length": 42,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/ajust.ts:4176",
+    "type": "title",
+    "text": "Préréglage « ${…} » — les noms viennent du handbook, les couleurs sont les nôtres",
+    "length": 81,
+    "variable": true,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1430",
+    "type": "title",
+    "text": "Courbe de pression — glisser une poignée ; cliquer ailleurs en ajoute une ; la lâcher hors du carré la supprime",
+    "length": 111,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1543",
+    "type": "title",
+    "text": "Revenir à la diagonale (réponse neutre)",
+    "length": 39,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/brushstudio.ts:1569",
+    "type": "title",
+    "text": "Avance du ruban provisoire sous la pointe, en millisecondes. 0 = éteinte (le trait est bit-identique à avant). À essayer : 8 à 12 ms.",
+    "length": 133,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1670",
+    "type": "helper titre",
+    "text": "Une brosse à part entière : sa taille, sa pression, sa vitesse, sa stabilisation, ses fuseaux et son embout se règlent dans les autres sections.",
+    "length": 144,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1691",
+    "type": "helper titre",
+    "text": "Trois façons de calmer la main, et toutes retardent la pointe : de la stabilité contre de la latence, chiffrée sous les curseurs.",
+    "length": 129,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1692",
+    "type": "helper curseur",
+    "text": "StreamLine — tire la ligne vers la moyenne du geste (appliqué au rendu)",
+    "length": 71,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1693",
+    "type": "helper curseur",
+    "text": "Écrête les tremblements sans moyenner : le geste voulu passe entier. Indépendant de la vitesse. Agit à la saisie : définitif.",
+    "length": 125,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1694",
+    "type": "helper curseur",
+    "text": "Rend de la main au trait filtré. Sans effet si le filtre est à zéro.",
+    "length": 68,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1695",
+    "type": "helper curseur",
+    "text": "Moyenne glissante, plus large quand le geste accélère. Agit à la saisie : définitif.",
+    "length": 84,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1754",
+    "type": "helper titre",
+    "text": "Fuseaux d'extrémité, en multiples de la taille de brosse. Pointe : l'épaisseur qui reste tout au bout. Figés dans le trait au posé : seuls les traits suivants changent.",
+    "length": 168,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1759",
+    "type": "helper curseur",
+    "text": "Longueur du fuseau de début, en multiples de la taille de brosse",
+    "length": 64,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1760",
+    "type": "helper curseur",
+    "text": "Longueur du fuseau de fin, en multiples de la taille de brosse",
+    "length": 62,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1761",
+    "type": "helper interrupteur",
+    "text": "Les deux fuseaux gardent la même longueur (« Link Tip Sizes »)",
+    "length": 62,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1762",
+    "type": "helper curseur",
+    "text": "Épaisseur restante au bout du fuseau (0 = pointe fine)",
+    "length": 54,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1768",
+    "type": "helper titre",
+    "text": "Les bouts s'évanouissent : l'opacité monte de zéro sur le fondu de début et redescend sur le fondu de fin. Atténuation : le trait s'éteint peu à peu le long du tracé.",
+    "length": 166,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1773",
+    "type": "helper curseur",
+    "text": "Longueur du fondu d'opacité du début, en multiples de la taille de brosse (un trait plus court que ses fondus garde sa touche)",
+    "length": 126,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1774",
+    "type": "helper curseur",
+    "text": "Longueur du fondu d'opacité de la fin, en multiples de la taille de brosse (un trait plus court que ses fondus garde sa touche)",
+    "length": 127,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1775",
+    "type": "helper curseur",
+    "text": "0 % : aucune. Plus haut, le trait s'éteint plus tôt le long du tracé — à 100 %, après dix fois la taille de brosse.",
+    "length": 115,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1816",
+    "type": "helper titre",
+    "text": "L'embout du trait, choisi par brosse, gomme comprise : rond, ou coupé droit comme le bord franc d'un marqueur.",
+    "length": 110,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1827",
+    "type": "helper curseur",
+    "text": "Part du rayon peinte à pleine opacité : 0 % = tout le bord en dégradé, 100 % = bord net",
+    "length": 87,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1857",
+    "type": "helper titre",
+    "text": "Une matière fixée au dessin : elle suit le pan et grandit au zoom (Procreate la garde à l'échelle de l'écran). Encre opaque seulement.",
+    "length": 134,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1862",
+    "type": "helper curseur",
+    "text": "0 = aucun grain. Le grain ramène la couleur de l'encre vers celle du papier.",
+    "length": 76,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1872",
+    "type": "helper curseur",
+    "text": "En px MONDE, et pour tout le document — pas par brosse.",
+    "length": 55,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1907",
+    "type": "helper titre",
+    "text": "Ce que les réglages ci-dessous produiront, avant de tracer : huit tirages, la primaire et la secondaire en bouts.",
+    "length": 113,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1928",
+    "type": "title",
+    "text": "Huit tirages du réglage courant, plus la primaire et la secondaire en bouts. Dès qu’un canal est armé, la couleur est arrondie à 32 niveaux par canal (±1,6 % au plus).",
+    "length": 167,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1942",
+    "type": "helper titre",
+    "text": "Chaque trait tire sa couleur autour de la primaire, figée au posé. Tout à zéro : la couleur exacte de la palette. La secondaire se règle dans le panneau Couleur (touche X).",
+    "length": 172,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1967",
+    "type": "helper titre",
+    "text": "Sur la pression MOYENNE du geste : main légère, la primaire ; appuyée, la secondaire. Le ruban suit la moyenne pendant le trait, la dernière est enregistrée.",
+    "length": 157,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:1995",
+    "type": "title",
+    "text": "Primaire ${…}",
+    "length": 13,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/brushstudio.ts:1997",
+    "type": "title",
+    "text": "Secondaire ${…}",
+    "length": 15,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/brushstudio.ts:2033",
+    "type": "helper titre",
+    "text": "À droite les gestes rapides s'affinent, à gauche les lents ; au milieu rien ne change. Vitesse lue à l'écran (le zoom n'y change rien) ; au posé, le trait part du côté « lent ».",
+    "length": 177,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2038",
+    "type": "helper curseur",
+    "text": "Négatif : lent = fin. Positif : rapide = fin. 0 : uniforme.",
+    "length": 59,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/brushstudio.ts:2049",
+    "type": "helper curseur",
+    "text": "Négatif : les gestes lents s'éclaircissent. Positif : les gestes rapides. 0 : uniforme.",
+    "length": 87,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2073",
+    "type": "helper titre",
+    "text": "Au stylet, la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse, et la courbe n’y agit pas.",
+    "length": 116,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2074",
+    "type": "helper interrupteur",
+    "text": "Activer/désactiver la réponse à la pression",
+    "length": 43,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/brushstudio.ts:2076",
+    "type": "helper curseur",
+    "text": "0 % : aucun effet. 100 % : l'opacité suit la pression — main légère, trait léger.",
+    "length": 81,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2079",
+    "type": "helper sousLibelle",
+    "text": "Trait doux : la pression règle aussi son opacité, point par point, à travers la courbe de pression. Une souris ou un doigt ne donnent pas de pression.",
+    "length": 150,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2086",
+    "type": "helper titre",
+    "text": "Pression appliquée → épaisseur obtenue ; la diagonale est la réponse neutre. Glisser une poignée la déplace, cliquer ailleurs en ajoute une, la lâcher hors du carré la supprime.",
+    "length": 177,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2103",
+    "type": "helper bouton",
+    "text": "Revenir à la diagonale (réponse neutre)",
+    "length": 39,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/brushstudio.ts:2110",
+    "type": "helper titre",
+    "text": "Coucher le stylet élargit le trait. Angle depuis la verticale (0° droit, 90° à plat) ; un stylet tenu normalement penche déjà de 20 à 40° : rien ne bouge sous le seuil.",
+    "length": 168,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2115",
+    "type": "helper curseur",
+    "text": "0 % : aucun effet. 100 % : le trait triple de largeur à plat.",
+    "length": 61,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2121",
+    "type": "helper curseur",
+    "text": "Angle à partir duquel l'effet commence, en degrés depuis la verticale.",
+    "length": 70,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2135",
+    "type": "title",
+    "text": "Stylet à capteur seulement : souris, doigt et stylets sans capteur renvoient 0°. Le plus grand angle lu depuis l’ouverture de la page ; la touche d montre l’angle du moment.",
+    "length": 173,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2201",
+    "type": "helper titre",
+    "text": "Les mêmes valeurs que les deux curseurs de la barre latérale.",
+    "length": 61,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/brushstudio.ts:2202",
+    "type": "helper curseur",
+    "text": "Taille du trait, en px de dessin",
+    "length": 32,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/brushstudio.ts:2203",
+    "type": "helper curseur",
+    "text": "Opacité de la brosse",
+    "length": 20,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/galerie.ts:658",
+    "type": "title",
+    "text": "Ouvrir « ${…} »",
+    "length": 15,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/galerie.ts:666",
+    "type": "title",
+    "text": "Double-clic pour renommer",
+    "length": 25,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/galerie.ts:726",
+    "type": "helper bouton",
+    "text": "${…}${…}${…}",
+    "length": 12,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/galerie.ts:734",
+    "type": "helper bouton",
+    "text": "${…}${…}",
+    "length": 8,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/galerie.ts:847",
+    "type": "title",
+    "text": "Copiée le ${…}",
+    "length": 14,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/galerie.ts:1448",
+    "type": "title",
+    "text": "Galerie — tes documents (ouvrir, créer, dupliquer)",
+    "length": 50,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/galerie.ts:1495",
+    "type": "title",
+    "text": "Galerie indisponible — ${…}",
+    "length": 27,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/layerpanel.ts:178",
+    "type": "title",
+    "text": "Calques sélectionnés (⌘clic sur une rangée : ajouter/retirer). Cliquer pour tout désélectionner.",
+    "length": 96,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:193",
+    "type": "title",
+    "text": "Réunir les calques sélectionnés dans un groupe (dossier)",
+    "length": 56,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/layerpanel.ts:205",
+    "type": "title",
+    "text": "Un calque est affiché seul (Solo). Cliquer pour tout réafficher.",
+    "length": 64,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:249",
+    "type": "title",
+    "text": "Opacité du calque",
+    "length": 17,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/layerpanel.ts:361",
+    "type": "title",
+    "text": "Réunir ce calque et celui du dessous dans un groupe — sans fusionner",
+    "length": 68,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:367",
+    "type": "title",
+    "text": "Ne peindre que sur l’encre déjà posée du calque",
+    "length": 47,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:369",
+    "type": "title",
+    "text": "Écrête ce calque à l’encre du calque en dessous (façon Procreate) — indisponible sur la rangée du bas",
+    "length": 101,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:372",
+    "type": "title",
+    "text": "Remplit de la couleur courante — Alpha Lock actif : recolore l’encre existante, sinon remplit la vue",
+    "length": 100,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:380",
+    "type": "title",
+    "text": "Sélectionne tous les traits de ce calque, bandes de gomme comprises — le calque devient actif",
+    "length": 93,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:452",
+    "type": "title",
+    "text": "Groupe — clic : sélectionner tous ses calques — flèche : plier/déplier — glisser : déplacer le bloc — clic droit : options",
+    "length": 122,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:566",
+    "type": "title",
+    "text": "Clic : activer — ⌘clic : sélection multiple — glisser : réordonner — double-clic nom : renommer — clic droit : options",
+    "length": 118,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:577",
+    "type": "title",
+    "text": "Écrêté à l’encre du calque du dessous (clic droit : désactiver)",
+    "length": 63,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:597",
+    "type": "title",
+    "text": "Mode de fusion et opacité du calque",
+    "length": 35,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/layerpanel.ts:614",
+    "type": "title",
+    "text": "Solo actif — ce calque est affiché seul (cliquer pour tout réafficher)",
+    "length": 70,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:626",
+    "type": "title",
+    "text": "Alpha Lock actif — ne peint que sur l’encre existante (cliquer pour désactiver)",
+    "length": 79,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:644",
+    "type": "title",
+    "text": "Assisted — les tracés de ce calque se calent sur le guide (cliquer pour désactiver)",
+    "length": 83,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:674",
+    "type": "title",
+    "text": "${…} — effet${…} RASTER : rendu à l’échelle de la vue, absent de la vue dense (cliquer pour ${…} retirer)",
+    "length": 105,
+    "variable": true,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:686",
+    "type": "title",
+    "text": "Calque verrouillé — rien ne s’y dessine, ni ne s’y sélectionne (cliquer pour déverrouiller)",
+    "length": 91,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/layerpanel.ts:697",
+    "type": "title",
+    "text": "${…} — alt+clic ou maintenir : Solo",
+    "length": 35,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/layerpanel.ts:852",
+    "type": "title",
+    "text": "Fond de canvas — clic : couleur, case : afficher/masquer",
+    "length": 56,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:26521",
+    "type": "title",
+    "text": "Rappeler « ${…} » — reprend ce qui s'y trouve MAINTENANT, pas les traits d'alors",
+    "length": 80,
+    "variable": true,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/main.ts:26533",
+    "type": "title",
+    "text": "Renommer « ${…} »",
+    "length": 17,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30866",
+    "type": "hint",
+    "text": "Aucune action",
+    "length": 13,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30867",
+    "type": "hint",
+    "text": "Nouveau calque",
+    "length": 14,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30871",
+    "type": "hint",
+    "text": "Dupliquer le calque actif",
+    "length": 25,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30877",
+    "type": "hint",
+    "text": "Fusionner vers le calque du dessous",
+    "length": 35,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30886",
+    "type": "hint",
+    "text": "Vider le calque actif",
+    "length": 21,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30892",
+    "type": "hint",
+    "text": "Supprimer le calque actif",
+    "length": 25,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30899",
+    "type": "hint",
+    "text": "Remplir le calque de la couleur courante",
+    "length": 40,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30905",
+    "type": "hint",
+    "text": "Alpha Lock : ne dessiner que sur l'encre existante",
+    "length": 50,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/main.ts:30911",
+    "type": "hint",
+    "text": "Afficher ce calque seul",
+    "length": 23,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30917",
+    "type": "hint",
+    "text": "Abandonner la sélection",
+    "length": 23,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30924",
+    "type": "hint",
+    "text": "Copier la sélection vers un nouveau calque",
+    "length": 42,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30931",
+    "type": "hint",
+    "text": "Couper la sélection vers un nouveau calque",
+    "length": 42,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30935",
+    "type": "hint",
+    "text": "Annuler",
+    "length": 7,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30936",
+    "type": "hint",
+    "text": "Rétablir",
+    "length": 8,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30937",
+    "type": "hint",
+    "text": "Armer la pipette",
+    "length": 16,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30941",
+    "type": "hint",
+    "text": "Verrou d'épaisseur (k)",
+    "length": 22,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30949",
+    "type": "hint",
+    "text": "Ajuster à l'écran (F) — re-taper : vue précédente",
+    "length": 49,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/main.ts:30957",
+    "type": "hint",
+    "text": "Ouvrir le panneau Calques",
+    "length": 25,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30958",
+    "type": "hint",
+    "text": "Ouvrir le sélecteur de couleur",
+    "length": 30,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:30959",
+    "type": "hint",
+    "text": "Ouvrir le Studio de brosse",
+    "length": 26,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/main.ts:34766",
+    "type": "titre",
+    "text": "banc.pdf",
+    "length": 8,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:982",
+    "type": "title",
+    "text": "Couleur primaire — ⌥clic : permuter avec la secondaire",
+    "length": 54,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:985",
+    "type": "title",
+    "text": "Couleur secondaire — clic ou touche X : permuter",
+    "length": 48,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:997",
+    "type": "title",
+    "text": "Couleur précédente — à comparer avec la primaire",
+    "length": 48,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1004",
+    "type": "title",
+    "text": "Code hexadécimal — Entrée pour appliquer",
+    "length": 40,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1031",
+    "type": "title",
+    "text": "Vider les dix dernières couleurs utilisées",
+    "length": 42,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1079",
+    "type": "title",
+    "text": "Rattacher le panneau à la barre",
+    "length": 31,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1081",
+    "type": "title",
+    "text": "Glisser pour déplacer la fenêtre",
+    "length": 32,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1280",
+    "type": "title",
+    "text": "${…} — clic : reprendre",
+    "length": 23,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1287",
+    "type": "title",
+    "text": "créneau libre",
+    "length": 13,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1459",
+    "type": "title",
+    "text": "Onglet ${…}",
+    "length": 11,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1543",
+    "type": "title",
+    "text": "Saturation (→) et luminosité (↑)",
+    "length": 32,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:1733",
+    "type": "title",
+    "text": "Anneau : teinte. Disque : saturation (→) et luminosité (↑). Double-clic dans le disque : valeurs pures",
+    "length": 102,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/palette.ts:1888",
+    "type": "title",
+    "text": "Teinte en angle, saturation du centre vers le bord — la luminosité est au curseur",
+    "length": 81,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/palette.ts:1992",
+    "type": "title",
+    "text": "${…} — ${…}",
+    "length": 11,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2029",
+    "type": "title",
+    "text": "${…} — de ${…} à ${…}",
+    "length": 21,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2089",
+    "type": "title",
+    "text": "Code hexadécimal — le même modèle que celui de l’en-tête (sRGB implicite)",
+    "length": 73,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/palette.ts:2359",
+    "type": "title",
+    "text": "Palette active : ${…} (${…} couleur${…}) — cliquer : ouvrir l’onglet Palettes",
+    "length": 77,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2371",
+    "type": "title",
+    "text": "${…} — ${…}${…}",
+    "length": 15,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2479",
+    "type": "title",
+    "text": "${…} — fond ${…}, encre ${…}, 6 couleurs par défaut",
+    "length": 51,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2510",
+    "type": "title",
+    "text": "Créer une palette vide et l’activer",
+    "length": 35,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2685",
+    "type": "title",
+    "text": "Dupliquer « ${…} » dans une palette éditable",
+    "length": 44,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2768",
+    "type": "title",
+    "text": "${…} — clic : couleur active${…}",
+    "length": 32,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/palette.ts:2843",
+    "type": "title",
+    "text": "${…} — ${…}${…}",
+    "length": 15,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/reperes.ts:677",
+    "type": "title",
+    "text": "${…} — clic : y aller · double-clic : renommer",
+    "length": 46,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/reperes.ts:711",
+    "type": "title",
+    "text": "Repère d’une version antérieure — position approximative à cette profondeur",
+    "length": 75,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/reperes.ts:768",
+    "type": "title",
+    "text": "Double-clic : renommer le dossier",
+    "length": 33,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:241",
+    "type": "title",
+    "text": "Stylo (p)",
+    "length": 9,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:242",
+    "type": "title",
+    "text": "Pinceau (b)",
+    "length": 11,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:243",
+    "type": "title",
+    "text": "Stylo technique (t)",
+    "length": 19,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:244",
+    "type": "title",
+    "text": "Surligneur (h)",
+    "length": 14,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:245",
+    "type": "title",
+    "text": "Crayon sec",
+    "length": 10,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:246",
+    "type": "title",
+    "text": "Crayon gras",
+    "length": 11,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:247",
+    "type": "title",
+    "text": "Fusain",
+    "length": 6,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:248",
+    "type": "title",
+    "text": "Stylo bille",
+    "length": 11,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:249",
+    "type": "title",
+    "text": "Plume d'encrage",
+    "length": 15,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:250",
+    "type": "title",
+    "text": "Plume calligraphique",
+    "length": 20,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:251",
+    "type": "title",
+    "text": "Trait monoligne",
+    "length": 15,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:252",
+    "type": "title",
+    "text": "Traceur technique",
+    "length": 17,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:253",
+    "type": "title",
+    "text": "Marqueur",
+    "length": 8,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:254",
+    "type": "title",
+    "text": "Feutre à pointe souple",
+    "length": 22,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:255",
+    "type": "title",
+    "text": "Pinceau souple",
+    "length": 14,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:256",
+    "type": "title",
+    "text": "Pinceau sec",
+    "length": 11,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:260",
+    "type": "title",
+    "text": "Aérographe",
+    "length": 10,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:2157",
+    "type": "title",
+    "text": "Mode de la gomme",
+    "length": 16,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:2160",
+    "type": "title",
+    "text": "Efface au passage, comme un pinceau (façon Procreate)",
+    "length": 53,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:2163",
+    "type": "title",
+    "text": "Retire le trait entier touché (gomme vectorielle)",
+    "length": 49,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:2188",
+    "type": "title",
+    "text": "Sur quels calques la gomme mord",
+    "length": 31,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:2191",
+    "type": "title",
+    "text": "La gomme ne touche que le calque actif (comportement par défaut)",
+    "length": 64,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2194",
+    "type": "title",
+    "text": "La gomme mord tous les calques VISIBLES et NON VERROUILLÉS — un calque masqué ou verrouillé est épargné en silence",
+    "length": 114,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2216",
+    "type": "title",
+    "text": "À quelles échelles de zoom la gomme mord",
+    "length": 40,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:2223",
+    "type": "title",
+    "text": "La gomme efface l’encre de toutes les échelles (comportement par défaut)",
+    "length": 72,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2227",
+    "type": "title",
+    "text": "La gomme n’efface que l’encre tracée à moins de trois octaves de zoom de l’échelle courante — le détail plus fin et le décor plus gros sont épargnés",
+    "length": 148,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2261",
+    "type": "title",
+    "text": "Quatre jeux de réglages par brosse (Procreate : Brush Size Memory)",
+    "length": 66,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2280",
+    "type": "title",
+    "text": "Revenir aux réglages d'origine de cette brosse",
+    "length": 46,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:2283",
+    "type": "title",
+    "text": "Rendre à cette brosse ses réglages d'usine — taille, opacité, lissage, pression, courbe, dynamique, stabilisation, effilage, forme (Procreate : Reset Brush). Grisé quand elle y est déjà.",
+    "length": 186,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2307",
+    "type": "title",
+    "text": "Dupliquer, renommer ou supprimer la brosse courante (Procreate : bibliothèque de brosses)",
+    "length": 89,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2361",
+    "type": "title",
+    "text": "Partager des brosses : un fichier ${…} (une brosse) ou ${…} (plusieurs)",
+    "length": 71,
+    "variable": true,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2377",
+    "type": "title",
+    "text": "Ajouter les brosses d'un fichier ${…} ou ${…} — ou dépose le fichier sur la toile",
+    "length": 81,
+    "variable": true,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2488",
+    "type": "title",
+    "text": "Pipette — le prochain clic sur le canvas prélève la couleur (ou alt+clic)",
+    "length": 73,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé ⓘ en deux lignes"
+  },
+  {
+    "source": "src/tools.ts:2492",
+    "type": "title",
+    "text": "Pression → épaisseur (on/off)",
+    "length": 29,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "src/tools.ts:4916",
+    "type": "title",
+    "text": "Reprendre « ${…} »",
+    "length": 18,
+    "variable": true,
+    "decision": "RACCOURCIR",
+    "target": "Libellé court en infobulle"
+  },
+  {
+    "source": "index.html:4858",
+    "type": "title HTML",
+    "text": "Quitter le plein écran (Échap ou ⇧F)",
+    "length": 36,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4902",
+    "type": "title HTML",
+    "text": "Galerie — indisponible",
+    "length": 22,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4905",
+    "type": "title HTML",
+    "text": "Actions — partager, préférences, information, aide",
+    "length": 50,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4911",
+    "type": "title HTML",
+    "text": "Ajustements — couleur, flous et effets du calque actif",
+    "length": 54,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4914",
+    "type": "title HTML",
+    "text": "Sélection — lasso, polygonal, rectangle, ellipse, automatic (S)",
+    "length": 63,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4917",
+    "type": "title HTML",
+    "text": "Transformation — déplacer, tourner, mettre à l'échelle la sélection (V)",
+    "length": 71,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4925",
+    "type": "title HTML",
+    "text": "Repères — enregistrer et retrouver des vues (dossiers, liens)",
+    "length": 61,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4933",
+    "type": "title HTML",
+    "text": "Guides de dessin — symétrie, grille, isométrique, points, perspective",
+    "length": 69,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4940",
+    "type": "title HTML",
+    "text": "Texte — ouvre le panneau, puis clique sur le canevas pour poser le bloc là (Terminé ou Échap pour le poser ; un second appui referme)",
+    "length": 133,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4951",
+    "type": "title HTML",
+    "text": "Ciseaux — un clic sur un trait le coupe en deux à cet endroit",
+    "length": 61,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4960",
+    "type": "title HTML",
+    "text": "Cutter — tracer une ligne tranche les traits opaques du calque actif (⌥ : ligne droite)",
+    "length": 87,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4974",
+    "type": "title HTML",
+    "text": "Masquer l'interface — le canvas seul (⇧F) ; Échap, ⇧F ou le bandeau du coin pour revenir",
+    "length": 88,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4982",
+    "type": "title HTML",
+    "text": "Brosses (B)",
+    "length": 11,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4989",
+    "type": "title HTML",
+    "text": "Doigt (mélange) — à venir",
+    "length": 25,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:4992",
+    "type": "title HTML",
+    "text": "Gomme (E)",
+    "length": 9,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5001",
+    "type": "title HTML",
+    "text": "Calques (L)",
+    "length": 11,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5004",
+    "type": "title HTML",
+    "text": "Couleur (C)",
+    "length": 11,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5008",
+    "type": "title HTML",
+    "text": "Taille de brosse",
+    "length": 16,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5009",
+    "type": "title HTML",
+    "text": "Taille de brosse — glisser",
+    "length": 26,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5010",
+    "type": "title HTML",
+    "text": "Réglages de la brosse — ouvrir / fermer",
+    "length": 39,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5013",
+    "type": "title HTML",
+    "text": "Opacité de la brosse — glisser",
+    "length": 30,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5014",
+    "type": "title HTML",
+    "text": "Opacité",
+    "length": 7,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5023",
+    "type": "title HTML",
+    "text": "Verrou d'épaisseur — garder le trait à la même épaisseur à l'écran quel que soit le zoom (k). En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse",
+    "length": 201,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5031",
+    "type": "title HTML",
+    "text": "Mode ligne (A) — sous une brosse, chaque trait est une droite. A ou Échap pour sortir. En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse",
+    "length": 194,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5042",
+    "type": "title HTML",
+    "text": "Accrocher les traits — le premier et le dernier point d'un tracé s'aimantent au trait voisin du calque actif (éteint par défaut). En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse",
+    "length": 237,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5046",
+    "type": "title HTML",
+    "text": "Annuler (⌘Z) — maintenir : rafale",
+    "length": 33,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5049",
+    "type": "title HTML",
+    "text": "Rétablir (⇧⌘Z) — maintenir : rafale",
+    "length": 35,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5093",
+    "type": "title HTML",
+    "text": "Réécrit les points des traits sélectionnés (⌘Z les rend au bit près)",
+    "length": 68,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5121",
+    "type": "title HTML",
+    "text": "Exporter une image ou le document, importer une référence",
+    "length": 57,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5130",
+    "type": "title HTML",
+    "text": "Réglages d’application — ils valent pour tous les documents",
+    "length": 59,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5142",
+    "type": "title HTML",
+    "text": "Ce que contient ce document — traits, calques, étendue, dates",
+    "length": 61,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5159",
+    "type": "title HTML",
+    "text": "Raccourcis clavier et gestes",
+    "length": 28,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5180",
+    "type": "title HTML",
+    "text": "Tirer un rectangle à l'écran — il servira de cadre d'export",
+    "length": 59,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5212",
+    "type": "title HTML",
+    "text": "Rend l'image hors caméra de travail, puis la télécharge",
+    "length": 55,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5232",
+    "type": "title HTML",
+    "text": "Reconstruit le dessin trait par trait et enregistre un .webm",
+    "length": 60,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5248",
+    "type": "title HTML",
+    "text": "Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre",
+    "length": 86,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5251",
+    "type": "title HTML",
+    "text": "Ouvre un .encre — remplace le document courant, après en avoir sauvegardé une copie",
+    "length": 83,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5260",
+    "type": "title HTML",
+    "text": "Afficher une image sous ton dessin pour la décalquer",
+    "length": 52,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5274",
+    "type": "title HTML",
+    "text": "Déplacer et redimensionner l’image (Échap pour sortir)",
+    "length": 54,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5277",
+    "type": "title HTML",
+    "text": "Retirer l’image",
+    "length": 15,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5307",
+    "type": "title HTML",
+    "text": "Suivre le réglage clair/sombre du système",
+    "length": 41,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5308",
+    "type": "title HTML",
+    "text": "Interface charbon (défaut)",
+    "length": 26,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5309",
+    "type": "title HTML",
+    "text": "Interface claire, pour un environnement lumineux",
+    "length": 48,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5310",
+    "type": "title HTML",
+    "text": "Suivre la clarté du papier : un canvas Whiteboard donne une interface claire, un Chalkboard une interface sombre",
+    "length": 112,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5325",
+    "type": "title HTML",
+    "text": "Les contrôles se tiennent à gauche, hors de la trajectoire de la main",
+    "length": 69,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5326",
+    "type": "title HTML",
+    "text": "Les contrôles passent à droite, hors de la trajectoire de la main",
+    "length": 65,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5344",
+    "type": "title HTML",
+    "text": "Une barre par outil, façon Procreate : « Sélection » sous S, « Transformation » sous V, et le reste dans le menu « Plus ⋯ »",
+    "length": 123,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5345",
+    "type": "title HTML",
+    "text": "L'ancien modal : tous les boutons à plat sur une seule barre",
+    "length": 60,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5402",
+    "type": "title HTML",
+    "text": "Remet les quatre taps, le frottement et la durée à leurs valeurs d’origine",
+    "length": 74,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5452",
+    "type": "title HTML",
+    "text": "Tenir la pointe immobile en fin de trait propose une forme parfaite",
+    "length": 67,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5453",
+    "type": "title HTML",
+    "text": "Aucune forme n’est proposée : le tracé de la main est toujours gardé tel quel",
+    "length": 77,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5494",
+    "type": "title HTML",
+    "text": "Remet tous les réglages de cet onglet à leur valeur d’origine",
+    "length": 61,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5516",
+    "type": "title HTML",
+    "text": "Copie ces chiffres dans le presse-papiers, pour les joindre à un rapport",
+    "length": 72,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5543",
+    "type": "title HTML",
+    "text": "Ouvre l'aide-mémoire complet (touche ?)",
+    "length": 39,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5564",
+    "type": "title HTML",
+    "text": "Décaler la teinte, la saturation et la luminosité de l’encre du calque actif",
+    "length": 76,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5567",
+    "type": "title HTML",
+    "text": "Trois axes appariés Rouge↔Cyan / Vert↔Magenta / Bleu↔Jaune, par plage tonale (ombres, tons moyens, hautes lumières)",
+    "length": 115,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5570",
+    "type": "title HTML",
+    "text": "Inverse la couleur de chaque trait du calque actif — l’aperçu est immédiat, Appliquer ou Annuler concluent",
+    "length": 106,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5573",
+    "type": "title HTML",
+    "text": "Graphe à 11 nœuds, courbes Gamma / R / V / B, histogramme pondéré par l’encre du calque",
+    "length": 87,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5576",
+    "type": "title HTML",
+    "text": "La couleur de chaque trait remplacée par celle d’un dégradé, à sa clarté — 8 préréglages ou un dégradé à toi",
+    "length": 108,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5587",
+    "type": "title HTML",
+    "text": "Flou gaussien du calque actif — rayon en unités de dessin, donc le flou suit le dessin quand on zoome",
+    "length": 101,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5590",
+    "type": "title HTML",
+    "text": "Flou de mouvement — glisse sur le canvas dans la direction voulue : le geste donne la direction ET la course",
+    "length": 108,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5593",
+    "type": "title HTML",
+    "text": "Renforce les transitions clair/sombre — masque flou, rayon en pixels d’écran",
+    "length": 76,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5596",
+    "type": "title HTML",
+    "text": "Bruit procédural ancré au dessin — Clouds / Billows / Ridges, Scale / Octaves / Turbulence",
+    "length": 90,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5599",
+    "type": "title HTML",
+    "text": "Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l’encre",
+    "length": 77,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5602",
+    "type": "title HTML",
+    "text": "Décale les plans rouge et bleu — radial autour d’un point focal déplaçable, ou uniforme",
+    "length": 87,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5605",
+    "type": "title HTML",
+    "text": "Flou radial autour d’un disque déplaçable — Positional ou Directional",
+    "length": 69,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5608",
+    "type": "title HTML",
+    "text": "Trame d’imprimerie — Full Color, Screen Print, Newspaper",
+    "length": 56,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5611",
+    "type": "title HTML",
+    "text": "Corruption de signal — Artifact, Wave, Signal, Diverge",
+    "length": 54,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5644",
+    "type": "title HTML",
+    "text": "Régler l’effet : glisser sur le canvas règle le canal, un posé sur le foyer le déplace",
+    "length": 86,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5645",
+    "type": "title HTML",
+    "text": "Peindre le masque : la zone peinte sur le canvas reçoit l’effet (Échap revient au réglage)",
+    "length": 90,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5651",
+    "type": "title HTML",
+    "text": "Gommer le masque : la zone frottée perd l’effet (Échap revient au réglage)",
+    "length": 74,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5652",
+    "type": "title HTML",
+    "text": "Inverser la couverture : l’effet porte HORS de la zone peinte",
+    "length": 61,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5668",
+    "type": "title HTML",
+    "text": "MAINTENIR pour revoir l’avant — relâcher rend le réglage",
+    "length": 56,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5669",
+    "type": "title HTML",
+    "text": "Revenir au neutre de l’effet — ses canaux à zéro ou à leur minimum (Courbes : droite ; Carte de dégradé : premier préréglage)",
+    "length": 125,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5670",
+    "type": "title HTML",
+    "text": "Écrire ce réglage dans le document — couleurs des traits ou effet du calque (⌘Z le retire)",
+    "length": 90,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5671",
+    "type": "title HTML",
+    "text": "Sortir sans rien écrire (Échap)",
+    "length": 31,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5712",
+    "type": "title HTML",
+    "text": "Valider ce cadre (il servira à l'export)",
+    "length": 40,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5713",
+    "type": "title HTML",
+    "text": "Abandonner (Échap)",
+    "length": 18,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5722",
+    "type": "title HTML",
+    "text": "Enregistrer la vue courante (centre, zoom, inclinaison)",
+    "length": 55,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5725",
+    "type": "title HTML",
+    "text": "Créer un dossier — glisse ensuite des repères dedans",
+    "length": 52,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5730",
+    "type": "title HTML",
+    "text": "Copier une adresse qui rouvre le canvas sur la vue courante",
+    "length": 59,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5742",
+    "type": "title HTML",
+    "text": "Éteindre le guide — le dessin redevient exactement ce qu'il est sans lui",
+    "length": 72,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5745",
+    "type": "title HTML",
+    "text": "Symétrie — chaque coup de pinceau est aussi tracé de l'autre côté de l'axe (un ⌘Z retire le coup entier)",
+    "length": 104,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5750",
+    "type": "title HTML",
+    "text": "Grille 2D — deux familles de lignes ; la maille suit le zoom par décades",
+    "length": 72,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5753",
+    "type": "title HTML",
+    "text": "Isométrique — trois familles : 30°, 150° et la verticale",
+    "length": 56,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5756",
+    "type": "title HTML",
+    "text": "Points — le quadrillage de carnet à points, aux intersections de la grille",
+    "length": 74,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5759",
+    "type": "title HTML",
+    "text": "Perspective — pose jusqu'à 3 points de fuite en touchant le canevas",
+    "length": 67,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5768",
+    "type": "title HTML",
+    "text": "Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner)",
+    "length": 75,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5793",
+    "type": "title HTML",
+    "text": "Axe VERTICAL : le miroir est gauche / droite — 2 copies",
+    "length": 55,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5794",
+    "type": "title HTML",
+    "text": "Axe HORIZONTAL : le miroir est haut / bas — 2 copies",
+    "length": 52,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5795",
+    "type": "title HTML",
+    "text": "Deux axes croisés : le geste se répète dans les 4 quadrants — 4 copies",
+    "length": 70,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5798",
+    "type": "title HTML",
+    "text": "Quatre axes (horizontal, vertical, deux diagonales) : 8 segments — 8 copies",
+    "length": 75,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5845",
+    "type": "title HTML",
+    "text": "Couleur, opacité, épaisseur et inclinaison d'usine, axe recentré sur la vue — le MODE ne change pas (« Aucun » l'éteint)",
+    "length": 120,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5864",
+    "type": "title HTML",
+    "text": "Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser",
+    "length": 83,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5875",
+    "type": "title HTML",
+    "text": "Importer un fichier .ttf ou .ttc — les polices SYSTÈME ne sont pas accessibles au navigateur (protection anti-fingerprinting)",
+    "length": 125,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5917",
+    "type": "title HTML",
+    "text": "Aligner à gauche",
+    "length": 16,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5918",
+    "type": "title HTML",
+    "text": "Centrer",
+    "length": 7,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5919",
+    "type": "title HTML",
+    "text": "Aligner à droite",
+    "length": 16,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5920",
+    "type": "title HTML",
+    "text": "Justifier (sauf la dernière ligne d’un paragraphe)",
+    "length": 50,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5936",
+    "type": "title HTML",
+    "text": "Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas",
+    "length": 81,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5940",
+    "type": "title HTML",
+    "text": "Poser le bloc en traits ordinaires (Échap fait la même chose) — un seul ⌘Z les retire",
+    "length": 85,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:5943",
+    "type": "title HTML",
+    "text": "Fermer sans rien poser",
+    "length": 22,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6017",
+    "type": "title HTML",
+    "text": "Masquer ce message",
+    "length": 18,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6027",
+    "type": "title HTML",
+    "text": "Arrêter le rejeu — aucun fichier ne sera écrit (Échap)",
+    "length": 54,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6041",
+    "type": "title HTML",
+    "text": "Canevas tourné — cliquer pour redresser (⇧R)",
+    "length": 44,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6061",
+    "type": "title HTML",
+    "text": "Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer)",
+    "length": 80,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6064",
+    "type": "title HTML",
+    "text": "Polygonal — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler",
+    "length": 90,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6067",
+    "type": "title HTML",
+    "text": "Rectangle — ⇧ carré, ⌥ depuis le centre",
+    "length": 39,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6070",
+    "type": "title HTML",
+    "text": "Ellipse — ⇧ cercle, ⌥ depuis le centre",
+    "length": 38,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6075",
+    "type": "title HTML",
+    "text": "Automatic — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions.",
+    "length": 175,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6086",
+    "type": "title HTML",
+    "text": "Ajouter (⇧ au relâché, sauf Rectangle/Ellipse où ⇧ fait le carré) — le prochain geste s'AJOUTE à la sélection au lieu de la remplacer",
+    "length": 133,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6092",
+    "type": "title HTML",
+    "text": "Retirer (⌥ au relâché, sauf Rectangle/Ellipse où ⌥ part du centre) — le prochain geste RETIRE de la sélection, en découpant les traits à cheval",
+    "length": 143,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6098",
+    "type": "title HTML",
+    "text": "Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste",
+    "length": 92,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6112",
+    "type": "title HTML",
+    "text": "Rendre sélectionnables tous les traits verrouillés du document",
+    "length": 62,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6115",
+    "type": "title HTML",
+    "text": "Réglages de signalétique : remplissage, visibilité, Feather",
+    "length": 59,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6123",
+    "type": "title HTML",
+    "text": "Copier la sélection vers un nouveau calque (⌘C)",
+    "length": 47,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6126",
+    "type": "title HTML",
+    "text": "Couper la sélection vers un nouveau calque (⌘X)",
+    "length": 47,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6129",
+    "type": "title HTML",
+    "text": "Supprimer les traits sélectionnés (⌫)",
+    "length": 37,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6132",
+    "type": "title HTML",
+    "text": "Inverser la sélection sur le calque actif (les traits à cheval rendent leur complémentaire)",
+    "length": 91,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6143",
+    "type": "title HTML",
+    "text": "Plus — ordre, groupes, recollage, verrou, Simplifier, sélectionner « Même… »",
+    "length": 76,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6156",
+    "type": "title HTML",
+    "text": "Uniforme — les coins gardent les proportions ; ⇧ pendant le glissement libère les deux axes",
+    "length": 91,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6159",
+    "type": "title HTML",
+    "text": "Libre — les coins étirent les deux axes indépendamment ; ⇧ pendant le glissement garde les proportions",
+    "length": 102,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6169",
+    "type": "title HTML",
+    "text": "Distort — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective.",
+    "length": 182,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6181",
+    "type": "title HTML",
+    "text": "Magnétisme — la boîte s'aligne aux traits voisins (guides bleus) et aux axes du canvas (guides jaunes) ; la rotation colle aux multiples de 15°. ⌥ maintenu pendant le glissement le suspend.",
+    "length": 189,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6185",
+    "type": "title HTML",
+    "text": "Retourner horizontalement",
+    "length": 25,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6186",
+    "type": "title HTML",
+    "text": "Retourner verticalement",
+    "length": 23,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6187",
+    "type": "title HTML",
+    "text": "Recentrer la vue sur la sélection",
+    "length": 33,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6217",
+    "type": "title HTML",
+    "text": "Angle : lecture pendant un geste, saisie au repos (⏎ pour tourner la sélection de cet angle)",
+    "length": 92,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6225",
+    "type": "title HTML",
+    "text": "Tourner la sélection de 45° (huit fois = un tour complet)",
+    "length": 57,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6228",
+    "type": "title HTML",
+    "text": "Réinitialiser la sélection (annuler les transformations)",
+    "length": 56,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6241",
+    "type": "title HTML",
+    "text": "Valider les modifications, désélectionner et revenir à la pointe (⏎). Une saisie d'angle en cours est appliquée d'abord.",
+    "length": 120,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6244",
+    "type": "title HTML",
+    "text": "Annuler la transformation en cours — la sélection reste (Échap). Une saisie d'angle en cours est abandonnée d'abord.",
+    "length": 116,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6258",
+    "type": "title HTML",
+    "text": "Premier plan — au-dessus de tout le calque actif (⇧⌘])",
+    "length": 54,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6261",
+    "type": "title HTML",
+    "text": "Avancer d'un rang (⌘]) — chaque trait pris monte d'un cran, sans doubler les autres traits pris",
+    "length": 95,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6264",
+    "type": "title HTML",
+    "text": "Reculer d'un rang (⌘[)",
+    "length": 22,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6265",
+    "type": "title HTML",
+    "text": "Arrière-plan — sous tout le calque actif (⇧⌘[)",
+    "length": 46,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6273",
+    "type": "title HTML",
+    "text": "Grouper les traits sélectionnés (⌘G) — viser l'un les prendra tous",
+    "length": 66,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6276",
+    "type": "title HTML",
+    "text": "Dégrouper (⇧⌘G) — les traits redeviennent indépendants",
+    "length": 54,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6284",
+    "type": "title HTML",
+    "text": "Recoller les deux morceaux sélectionnés (⌘J) — même coupure, bouts adjacents",
+    "length": 76,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6293",
+    "type": "title HTML",
+    "text": "Verrouiller la sélection — ces traits ne se sélectionnent plus (ils restent visibles ; « Tout déverrouiller » les libère)",
+    "length": 121,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6301",
+    "type": "title HTML",
+    "text": "Simplifier : réduire le nombre de points des tracés sélectionnés",
+    "length": 64,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6312",
+    "type": "title HTML",
+    "text": "Même couleur — tous les traits dont la couleur est à moins de 2 % de distance (RGB pondéré 2/4/3) d'une couleur de la sélection",
+    "length": 127,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6318",
+    "type": "title HTML",
+    "text": "Même brosse — même profil géométrique (taille, pression, streamline, embout, fuseaux) ET même opacité",
+    "length": 101,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6324",
+    "type": "title HTML",
+    "text": "Même calque — tout le contenu des calques de la sélection, gommes comprises",
+    "length": 75,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6331",
+    "type": "title HTML",
+    "text": "Enregistrer la sélection comme zone nommée — on garde le CONTOUR, pas les traits : la rappeler reprendra ce qui s'y trouve alors",
+    "length": 128,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6344",
+    "type": "title HTML",
+    "text": "Barre de sélection repliée : la sélection ou le geste est dessous — cliquer pour la rouvrir",
+    "length": 91,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6352",
+    "type": "title HTML",
+    "text": "Fermer (Échap)",
+    "length": 14,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6526",
+    "type": "title HTML",
+    "text": "Rendre la brosse telle qu'à l'ouverture du Studio",
+    "length": 49,
+    "variable": false,
+    "decision": "DÉPLACER",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6527",
+    "type": "title HTML",
+    "text": "Garder les réglages et fermer (Échap)",
+    "length": 37,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6539",
+    "type": "title HTML",
+    "text": "Créer un canvas vide et l'ouvrir",
+    "length": 32,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  },
+  {
+    "source": "index.html:6540",
+    "type": "title HTML",
+    "text": "Fermer (Échap)",
+    "length": 14,
+    "variable": false,
+    "decision": "RACCOURCIR",
+    "target": "Aide détaillée; résumé accessible en deux lignes"
+  }
+]

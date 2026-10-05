@@ -165,7 +165,12 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP AU 02/10 (~08:00) — PAUSE (Reda, tokens de la semaine) ; REPRISE = bandeau ⏸️ 02/10 de `docs/prompts-reprise.md`.**
+**CAP AU 05/10 (~20:45) — PASSAGE SUR CLAUDE CLOUD ; REPRISE = bandeau ☁️ 05/10 de `docs/prompts-reprise.md`.**
+Bloc 7 (UI comme Procreate) AVANT la coupe exacte du lasso (décision de Reda). T2 en cours sur la branche
+`t2-panneaux-wip` ; puis T1 (plan `docs/codex-analyste/16-PLAN-T1-PROSE.md`). Règles de Reda issues de la mémoire
+locale : `docs/memoire-locale/`. Dans le cloud, pas de hook : pousser après chaque commit.
+
+**CAP PRÉCÉDENT AU 02/10 (~08:00) — PAUSE (Reda, tokens de la semaine) ; REPRISE = bandeau ⏸️ 02/10 de `docs/prompts-reprise.md`.**
 Décision de Reda : V1 (testeurs) puis V1.1 ; à la reprise, bloc 1 (bugs ressentis) puis bloc 7 (UI page par page),
 puis le mandat autonome sur le reste (section ⚑ de `docs/atelier/feuille-de-route-finalisation.md`). Session du 01-02/10 :
 8 tranches committées (dont A74, la symétrie en zoom profond signalée par Reda), leçons 196-203.

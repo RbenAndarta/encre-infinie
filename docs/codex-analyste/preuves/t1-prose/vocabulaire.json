@@ -1,0 +1,446 @@
+[
+  {
+    "source": "src/palette.ts:1028,2209,2217",
+    "actuel": "History",
+    "proposition": "Historique",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/palette.ts:2535,2817",
+    "actuel": "Cards",
+    "proposition": "Cartes",
+    "note": "Remplacer la comparaison de textContent par l’identifiant de vue, conserver compact/cards"
+  },
+  {
+    "source": "src/palette.ts:2534",
+    "actuel": "Compact",
+    "proposition": "Grille compacte",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/tools.ts:140; index.html:6065,6425",
+    "actuel": "Polygonal",
+    "proposition": "Polygone",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/tools.ts:143; index.html:6077; src/main.ts:7579",
+    "actuel": "Automatic",
+    "proposition": "Automatique",
+    "note": "Conserver la valeur de seuil"
+  },
+  {
+    "source": "index.html:5070,6115",
+    "actuel": "Feather",
+    "proposition": "Halo d’affichage",
+    "note": "Affichage seul; ne pas promettre un contour doux de peinture"
+  },
+  {
+    "source": "src/main.ts:4462; index.html:6169",
+    "actuel": "Distort",
+    "proposition": "Déformation",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/layerpanel.ts:362,769,773; src/main.ts:21563,21638,30905",
+    "actuel": "Alpha Lock",
+    "proposition": "Verrou alpha",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/layerpanel.ts:862; index.html:5204,6539",
+    "actuel": "canvas",
+    "proposition": "canevas",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/layerpanel.ts:91",
+    "actuel": "Superposition (Screen)",
+    "proposition": "Superposition",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/layerpanel.ts:100",
+    "actuel": "Incrustation (Overlay)",
+    "proposition": "Incrustation",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "src/layerpanel.ts:674",
+    "actuel": "RASTER",
+    "proposition": "effet d’image",
+    "note": "Infobulle; conserver les codes de rendu"
+  },
+  {
+    "source": "src/palette.ts:423",
+    "actuel": "Whiteboard",
+    "proposition": "Tableau blanc",
+    "note": "Noms d’usine uniquement; identifiants et noms utilisateur inchangés"
+  },
+  {
+    "source": "src/palette.ts:430",
+    "actuel": "Carbon",
+    "proposition": "Carbone",
+    "note": "Noms d’usine uniquement; identifiants et noms utilisateur inchangés"
+  },
+  {
+    "source": "src/palette.ts:437",
+    "actuel": "Chill",
+    "proposition": "Frais",
+    "note": "Noms d’usine uniquement; identifiants et noms utilisateur inchangés"
+  },
+  {
+    "source": "src/palette.ts:444",
+    "actuel": "Warm",
+    "proposition": "Chaud",
+    "note": "Noms d’usine uniquement; identifiants et noms utilisateur inchangés"
+  },
+  {
+    "source": "src/palette.ts:451",
+    "actuel": "Chalkboard",
+    "proposition": "Tableau noir",
+    "note": "Noms d’usine uniquement; identifiants et noms utilisateur inchangés"
+  },
+  {
+    "source": "src/palette.ts:458",
+    "actuel": "Blueprint",
+    "proposition": "Plan bleu",
+    "note": "Noms d’usine uniquement; identifiants et noms utilisateur inchangés"
+  },
+  {
+    "source": "src/palette.ts:2095,2089",
+    "actuel": "sRGB",
+    "proposition": "Valeur couleur",
+    "note": "Retirer du titre courant; explication dans ⓘ/diagnostic; RVB/hex conservés"
+  },
+  {
+    "source": "src/brushstudio.ts:2023,2024",
+    "actuel": "mouse",
+    "proposition": "souris",
+    "note": "Matériel affiché; ne pas modifier pointerType"
+  },
+  {
+    "source": "src/brushstudio.ts:2023,2024",
+    "actuel": "pen",
+    "proposition": "stylet",
+    "note": "Matériel affiché; ne pas modifier pointerType"
+  },
+  {
+    "source": "src/brushstudio.ts:2023,2024",
+    "actuel": "touch",
+    "proposition": "doigt",
+    "note": "Matériel affiché; ne pas modifier pointerType"
+  },
+  {
+    "source": "src/tools.ts:2492",
+    "actuel": "on/off",
+    "proposition": "activer/désactiver",
+    "note": "Infobulle"
+  },
+  {
+    "source": "src/tools.ts:2136; src/brushstudio.ts:1692; index.html:6318",
+    "actuel": "StreamLine",
+    "proposition": "Lissage",
+    "note": "Infobulle"
+  },
+  {
+    "source": "index.html:5780; src/guides.ts:2530",
+    "actuel": "px monde",
+    "proposition": "Espacement / unités du dessin",
+    "note": "Référentiel conservé dans le modèle et expliqué en ⓘ"
+  },
+  {
+    "source": "index.html:5785; src/guides.ts:2530",
+    "actuel": "décades",
+    "proposition": "paliers de ×10",
+    "note": "Aide; retirer la formule de la lecture courante"
+  },
+  {
+    "source": "index.html:5561",
+    "actuel": "vectorielles",
+    "proposition": "reste net au zoom",
+    "note": "La section devient Couleur; différence avec les effets dans ⓘ"
+  },
+  {
+    "source": "index.html:5093,5241,5562",
+    "actuel": "au bit / bit près",
+    "proposition": "sans modification",
+    "note": "Infobulle / texte déplacé vers Aide"
+  },
+  {
+    "source": "src/prefs.ts:694",
+    "actuel": "unités monde / A4 / 96 ppp",
+    "proposition": "Dimensions du dessin",
+    "note": "Garder la valeur; ne pas promettre une taille d’impression sans résolution choisie"
+  },
+  {
+    "source": "src/exporter.ts:367,408",
+    "actuel": "RGBA / px/pt",
+    "proposition": "Mémoire estimée / résolution",
+    "note": "Hypothèses dans ⓘ; garder le plafond avant export"
+  },
+  {
+    "source": "src/brushstudio.ts:1745",
+    "actuel": "échantillons / px/ms / Hz",
+    "proposition": "Retard estimé",
+    "note": "Hypothèses du modèle en ⓘ; ne pas présenter l’estimation comme une mesure du matériel actuel"
+  },
+  {
+    "source": "index.html:6490",
+    "actuel": "Overlay de diagnostic",
+    "proposition": "Diagnostic",
+    "note": "libellé affiché"
+  },
+  {
+    "source": "index.html:5450,6404; src/main.ts:4159",
+    "actuel": "QuickShape / cristallisation",
+    "proposition": "Formes automatiques / forme reconnue",
+    "note": "Échap annule le trait ENTIER, pas un retour au tracé de la main"
+  },
+  {
+    "source": "index.html:6552; src/quickmenu.ts:299",
+    "actuel": "QuickMenu",
+    "proposition": "Menu rapide",
+    "note": "Nom dans les commentaires et du module : pas de texte visible QuickMenu démontré; Menu rapide pour les futures légendes accessibles"
+  },
+  {
+    "source": "src/guides.ts:2530",
+    "actuel": "Drawing Assist",
+    "proposition": "Dessin assisté",
+    "note": "Enlever aussi la promesse obsolète « ce sera »; assistance existe"
+  },
+  {
+    "source": "src/ajust.ts:451",
+    "actuel": "Gamma",
+    "proposition": "Composite",
+    "note": "Courbe RGB commune, conserver la clef gamma"
+  },
+  {
+    "source": "src/ajust.ts:1080",
+    "actuel": "Clouds",
+    "proposition": "Nuages",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1081",
+    "actuel": "Billows",
+    "proposition": "Volutes",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1082",
+    "actuel": "Ridges",
+    "proposition": "Crêtes",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1086",
+    "actuel": "Scale",
+    "proposition": "Taille du grain",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1087",
+    "actuel": "Octaves",
+    "proposition": "Niveaux de détail",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1089",
+    "actuel": "Multi",
+    "proposition": "Multicolore",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1090",
+    "actuel": "Additive",
+    "proposition": "Superposer",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1096",
+    "actuel": "Lueur (Bloom)",
+    "proposition": "Lueur",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1103",
+    "actuel": "Burn",
+    "proposition": "Intensité",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1105",
+    "actuel": "Size",
+    "proposition": "Étendue",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1120",
+    "actuel": "Amount",
+    "proposition": "Décalage couleurs",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1122",
+    "actuel": "Fall off",
+    "proposition": "Zone centrale",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1123",
+    "actuel": "Displace",
+    "proposition": "Décalage uniforme",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1141",
+    "actuel": "Amount",
+    "proposition": "Intensité",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1142",
+    "actuel": "Directional",
+    "proposition": "Directionnel",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1152",
+    "actuel": "Trame (Halftone)",
+    "proposition": "Trame",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1156",
+    "actuel": "Full Color",
+    "proposition": "Couleur",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1157",
+    "actuel": "Screen Print",
+    "proposition": "Sérigraphie",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1158",
+    "actuel": "Newspaper",
+    "proposition": "Journal",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1167",
+    "actuel": "Glitch",
+    "proposition": "Distorsion numérique",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1171",
+    "actuel": "Artifact",
+    "proposition": "Artefacts",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1172",
+    "actuel": "Wave",
+    "proposition": "Ondulation",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1174",
+    "actuel": "Diverge",
+    "proposition": "Divergence",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1177",
+    "actuel": "Amount",
+    "proposition": "Intensité",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1178",
+    "actuel": "Block Size",
+    "proposition": "Taille des blocs",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1179",
+    "actuel": "Frequency",
+    "proposition": "Fréquence",
+    "note": "Modifier nom/titre affiché, conserver clef, unité et recette"
+  },
+  {
+    "source": "src/ajust.ts:1089",
+    "actuel": "Single",
+    "proposition": "Monochrome",
+    "note": "Infobulle"
+  },
+  {
+    "source": "src/ajust.ts:1142",
+    "actuel": "Positional",
+    "proposition": "Radial",
+    "note": "Infobulle"
+  },
+  {
+    "source": "src/ajust.ts:733",
+    "actuel": "Mystic",
+    "proposition": "Mystique",
+    "note": "Alias d’affichage; l’API choisit encore le nom à 2898–2917"
+  },
+  {
+    "source": "src/ajust.ts:737",
+    "actuel": "Breeze",
+    "proposition": "Brise",
+    "note": "Alias d’affichage; l’API choisit encore le nom à 2898–2917"
+  },
+  {
+    "source": "src/ajust.ts:745",
+    "actuel": "Venice",
+    "proposition": "Venise",
+    "note": "Alias d’affichage; l’API choisit encore le nom à 2898–2917"
+  },
+  {
+    "source": "src/ajust.ts:749",
+    "actuel": "Blaze",
+    "proposition": "Brasier",
+    "note": "Alias d’affichage; l’API choisit encore le nom à 2898–2917"
+  },
+  {
+    "source": "src/ajust.ts:757",
+    "actuel": "Neon",
+    "proposition": "Néon",
+    "note": "Alias d’affichage; l’API choisit encore le nom à 2898–2917"
+  },
+  {
+    "source": "src/ajust.ts:766",
+    "actuel": "Mocha",
+    "proposition": "Moka",
+    "note": "Alias d’affichage; l’API choisit encore le nom à 2898–2917"
+  },
+  {
+    "source": "src/ajust.ts:1086,1178; src/texte.ts:2581",
+    "actuel": "u / px de dessin",
+    "proposition": "unités du dessin",
+    "note": "Garder les valeurs et référentiels; détail dans ⓘ"
+  },
+  {
+    "source": "src/texte.ts:24; src/exporter.ts:575",
+    "actuel": "LOD",
+    "proposition": "niveau de détail",
+    "note": "Commentaires seulement dans ces sources : aucune occurrence visible démontrée dans les panneaux; pas de remplacement global"
+  },
+  {
+    "source": "src/pressure.ts:2,7,44; index.html:5405",
+    "actuel": "Apple Pencil / Pressure Graph / Drawing Pad",
+    "proposition": "stylet / courbe de pression / bloc d’essai",
+    "note": "Apple Pencil visible dans le paragraphe retiré des gestes; Pressure Graph en commentaire; le bloc d’essai est déjà traduit (index.html:6517). Pas de traduction globale des commentaires"
+  },
+  {
+    "source": "src/galerie.ts:309; index.html:6539",
+    "actuel": "Mon canvas / Nouveau canvas",
+    "proposition": "Mon dessin / Nouveau dessin",
+    "note": "Nom d’usine seulement pour un document neuf; ne jamais renommer le document de Reda ou un nom utilisateur existant"
+  }
+]

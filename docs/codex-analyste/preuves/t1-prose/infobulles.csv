@@ -1,0 +1,361 @@
+source,type,text,length,variable,decision,target
+src/ajust.ts:335,titre,Agit surtout sur les encres SOMBRES,35,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:336,titre,Agit surtout sur les encres de clarté moyenne,45,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:337,titre,Agit surtout sur les encres CLAIRES,35,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:451,titre,La courbe composite — elle agit sur les trois canaux,52,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:452,titre,La courbe du canal rouge seul,29,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:453,titre,La courbe du canal vert seul,28,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:454,titre,La courbe du canal bleu seul,28,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:913,titre,"Décalage de teinte, en degrés sur la roue (−180 à +180)",55,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:914,titre,Vers le gris de même clarté (négatif) ou vers la couleur pure (positif),71,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:915,titre,Vers le noir (négatif) ou vers le blanc (positif),49,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:935,titre,${…} — ${…},11,True,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1005,titre,"Rayon du flou, réglé en px à l’écran au zoom courant — il est gardé en unités de DESSIN, donc il suit le dessin : zoomer agrandit le flou avec le trait",151,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1035,titre,"Longueur de la trainée, réglée en px à l’écran au zoom courant et gardée en unités de DESSIN — glisse sur le canvas dans la direction voulue",140,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1045,titre,"Direction de la trainée, en degrés — ancrée au DESSIN, elle suit le canevas quand il tourne",91,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1063,titre,"Renforce les transitions clair/sombre — le seul effet de la vague dont le rayon est en pixels d’ÉCRAN, parce que « voisin » se dit à l’écran",140,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1080,titre,"Grain grossier, nuageux à grande échelle",40,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1081,titre,"Comme Clouds, mais plus fin et plus texturé",43,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1082,titre,"Très détaillé, façon reflets sur l’eau",38,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1085,titre,Quantité de bruit posée sur l’encre du calque,45,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1086,titre,"Taille du grain, en unités de DESSIN — il grandit donc avec le zoom, comme le grain de brosse",93,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1087,titre,Couches de détail empilées,26,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1088,titre,Tord le motif en déformant son domaine,38,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1089,titre,"0 = Single (monochrome), 1 = Multi (multicolore)",48,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1090,titre,"0 = le bruit remplace, 1 = il s’ajoute (semi-transparent)",57,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1103,titre,"Intensité de la lueur (le mot du handbook : Burn = intensité, pas assombrissement)",82,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1104,titre,"Quels tons rayonnent : bas = les zones claires seules, haut = la lueur gagne les tons sombres",93,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1105,titre,"Étalement de la lueur, réglé en px à l’écran au zoom courant et gardé en unités de DESSIN — elle émane de l’encre, donc elle appartient au dessin",145,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1106,titre,"Dureté du bord de sélection des tons (0 = doux, 100 = franc)",60,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1120,titre,Distance de séparation du rouge et du bleu,42,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1121,titre,"Douceur du bord de l’effet (0 = doux, 100 = franc) — régime Perspective",71,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1122,titre,Distance radiale avant que l’effet ne commence (0 = immédiat) — régime Perspective,82,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1123,titre,"0 = Perspective (radial autour du point focal), 1 = Displace (uniforme et directionnel)",87,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1124,titre,Direction de la séparation — régime Displace seul,49,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1125,titre,Position du point focal — pose-le en le glissant sur le canvas,62,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1126,titre,Position du point focal — pose-le en le glissant sur le canvas,62,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1141,titre,Longueur de la trainée — elle croît avec la distance au disque,62,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1142,titre,"0 = Positional (rayonne dans toutes les directions), 1 = Directional (le long d’un axe)",87,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1143,titre,Axe de la trainée — régime Directional seul,43,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1144,titre,Origine du rayonnement — pose-la en glissant le disque,54,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1145,titre,Origine du rayonnement — pose-la en glissant le disque,54,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1156,titre,"Trame couleur, le fond garde ses couleurs d’origine (façon magazine)",68,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1157,titre,"Trame couleur, le blanc traverse le fond (façon sérigraphie)",60,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1158,titre,Trame en niveaux de gris (façon journal),40,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1161,titre,"Pas de la trame en unités de DESSIN — elle est collée au dessin, donc identique à toutes les tailles d’export",109,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1171,titre,Corruption numérique — lignes éparses et blocs décalés,54,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1172,titre,Désalignement analogique — décalage horizontal ondulant,55,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1173,titre,Interférence — lignes horizontales connectées et blocs épars,60,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1174,titre,Artefact + séparation chromatique des plans R/V/B,49,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1177,titre,Intensité de la corruption,26,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1178,titre,Hauteur des bandes / taille des blocs (Amplitude en mode Wave),62,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/ajust.ts:1179,titre,Fréquence de l’ondulation — mode Wave,37,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:1180,titre,"Échelle du motif, commune aux quatre types",42,False,RACCOURCIR,Libellé court en infobulle
+src/ajust.ts:4176,title,"Préréglage « ${…} » — les noms viennent du handbook, les couleurs sont les nôtres",81,True,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1430,title,Courbe de pression — glisser une poignée ; cliquer ailleurs en ajoute une ; la lâcher hors du carré la supprime,111,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1543,title,Revenir à la diagonale (réponse neutre),39,False,RACCOURCIR,Libellé court en infobulle
+src/brushstudio.ts:1569,title,"Avance du ruban provisoire sous la pointe, en millisecondes. 0 = éteinte (le trait est bit-identique à avant). À essayer : 8 à 12 ms.",133,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1670,helper titre,"Une brosse à part entière : sa taille, sa pression, sa vitesse, sa stabilisation, ses fuseaux et son embout se règlent dans les autres sections.",144,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1691,helper titre,"Trois façons de calmer la main, et toutes retardent la pointe : de la stabilité contre de la latence, chiffrée sous les curseurs.",129,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1692,helper curseur,StreamLine — tire la ligne vers la moyenne du geste (appliqué au rendu),71,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1693,helper curseur,Écrête les tremblements sans moyenner : le geste voulu passe entier. Indépendant de la vitesse. Agit à la saisie : définitif.,125,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1694,helper curseur,Rend de la main au trait filtré. Sans effet si le filtre est à zéro.,68,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1695,helper curseur,"Moyenne glissante, plus large quand le geste accélère. Agit à la saisie : définitif.",84,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1754,helper titre,"Fuseaux d'extrémité, en multiples de la taille de brosse. Pointe : l'épaisseur qui reste tout au bout. Figés dans le trait au posé : seuls les traits suivants changent.",168,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1759,helper curseur,"Longueur du fuseau de début, en multiples de la taille de brosse",64,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1760,helper curseur,"Longueur du fuseau de fin, en multiples de la taille de brosse",62,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1761,helper interrupteur,Les deux fuseaux gardent la même longueur (« Link Tip Sizes »),62,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1762,helper curseur,Épaisseur restante au bout du fuseau (0 = pointe fine),54,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1768,helper titre,Les bouts s'évanouissent : l'opacité monte de zéro sur le fondu de début et redescend sur le fondu de fin. Atténuation : le trait s'éteint peu à peu le long du tracé.,166,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1773,helper curseur,"Longueur du fondu d'opacité du début, en multiples de la taille de brosse (un trait plus court que ses fondus garde sa touche)",126,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1774,helper curseur,"Longueur du fondu d'opacité de la fin, en multiples de la taille de brosse (un trait plus court que ses fondus garde sa touche)",127,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1775,helper curseur,"0 % : aucune. Plus haut, le trait s'éteint plus tôt le long du tracé — à 100 %, après dix fois la taille de brosse.",115,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1816,helper titre,"L'embout du trait, choisi par brosse, gomme comprise : rond, ou coupé droit comme le bord franc d'un marqueur.",110,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1827,helper curseur,"Part du rayon peinte à pleine opacité : 0 % = tout le bord en dégradé, 100 % = bord net",87,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1857,helper titre,Une matière fixée au dessin : elle suit le pan et grandit au zoom (Procreate la garde à l'échelle de l'écran). Encre opaque seulement.,134,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1862,helper curseur,0 = aucun grain. Le grain ramène la couleur de l'encre vers celle du papier.,76,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1872,helper curseur,"En px MONDE, et pour tout le document — pas par brosse.",55,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1907,helper titre,"Ce que les réglages ci-dessous produiront, avant de tracer : huit tirages, la primaire et la secondaire en bouts.",113,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1928,title,"Huit tirages du réglage courant, plus la primaire et la secondaire en bouts. Dès qu’un canal est armé, la couleur est arrondie à 32 niveaux par canal (±1,6 % au plus).",167,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1942,helper titre,"Chaque trait tire sa couleur autour de la primaire, figée au posé. Tout à zéro : la couleur exacte de la palette. La secondaire se règle dans le panneau Couleur (touche X).",172,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1967,helper titre,"Sur la pression MOYENNE du geste : main légère, la primaire ; appuyée, la secondaire. Le ruban suit la moyenne pendant le trait, la dernière est enregistrée.",157,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:1995,title,Primaire ${…},13,True,RACCOURCIR,Libellé court en infobulle
+src/brushstudio.ts:1997,title,Secondaire ${…},15,True,RACCOURCIR,Libellé court en infobulle
+src/brushstudio.ts:2033,helper titre,"À droite les gestes rapides s'affinent, à gauche les lents ; au milieu rien ne change. Vitesse lue à l'écran (le zoom n'y change rien) ; au posé, le trait part du côté « lent ».",177,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2038,helper curseur,Négatif : lent = fin. Positif : rapide = fin. 0 : uniforme.,59,False,RACCOURCIR,Libellé court en infobulle
+src/brushstudio.ts:2049,helper curseur,Négatif : les gestes lents s'éclaircissent. Positif : les gestes rapides. 0 : uniforme.,87,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2073,helper titre,"Au stylet, la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse, et la courbe n’y agit pas.",116,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2074,helper interrupteur,Activer/désactiver la réponse à la pression,43,False,RACCOURCIR,Libellé court en infobulle
+src/brushstudio.ts:2076,helper curseur,"0 % : aucun effet. 100 % : l'opacité suit la pression — main légère, trait léger.",81,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2079,helper sousLibelle,"Trait doux : la pression règle aussi son opacité, point par point, à travers la courbe de pression. Une souris ou un doigt ne donnent pas de pression.",150,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2086,helper titre,"Pression appliquée → épaisseur obtenue ; la diagonale est la réponse neutre. Glisser une poignée la déplace, cliquer ailleurs en ajoute une, la lâcher hors du carré la supprime.",177,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2103,helper bouton,Revenir à la diagonale (réponse neutre),39,False,RACCOURCIR,Libellé court en infobulle
+src/brushstudio.ts:2110,helper titre,"Coucher le stylet élargit le trait. Angle depuis la verticale (0° droit, 90° à plat) ; un stylet tenu normalement penche déjà de 20 à 40° : rien ne bouge sous le seuil.",168,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2115,helper curseur,0 % : aucun effet. 100 % : le trait triple de largeur à plat.,61,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2121,helper curseur,"Angle à partir duquel l'effet commence, en degrés depuis la verticale.",70,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2135,title,"Stylet à capteur seulement : souris, doigt et stylets sans capteur renvoient 0°. Le plus grand angle lu depuis l’ouverture de la page ; la touche d montre l’angle du moment.",173,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2201,helper titre,Les mêmes valeurs que les deux curseurs de la barre latérale.,61,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/brushstudio.ts:2202,helper curseur,"Taille du trait, en px de dessin",32,False,RACCOURCIR,Libellé court en infobulle
+src/brushstudio.ts:2203,helper curseur,Opacité de la brosse,20,False,RACCOURCIR,Libellé court en infobulle
+src/galerie.ts:658,title,Ouvrir « ${…} »,15,True,RACCOURCIR,Libellé court en infobulle
+src/galerie.ts:666,title,Double-clic pour renommer,25,False,RACCOURCIR,Libellé court en infobulle
+src/galerie.ts:726,helper bouton,${…}${…}${…},12,True,RACCOURCIR,Libellé court en infobulle
+src/galerie.ts:734,helper bouton,${…}${…},8,True,RACCOURCIR,Libellé court en infobulle
+src/galerie.ts:847,title,Copiée le ${…},14,True,RACCOURCIR,Libellé court en infobulle
+src/galerie.ts:1448,title,"Galerie — tes documents (ouvrir, créer, dupliquer)",50,False,RACCOURCIR,Libellé court en infobulle
+src/galerie.ts:1495,title,Galerie indisponible — ${…},27,True,RACCOURCIR,Libellé court en infobulle
+src/layerpanel.ts:178,title,Calques sélectionnés (⌘clic sur une rangée : ajouter/retirer). Cliquer pour tout désélectionner.,96,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:193,title,Réunir les calques sélectionnés dans un groupe (dossier),56,False,RACCOURCIR,Libellé court en infobulle
+src/layerpanel.ts:205,title,Un calque est affiché seul (Solo). Cliquer pour tout réafficher.,64,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:249,title,Opacité du calque,17,False,RACCOURCIR,Libellé court en infobulle
+src/layerpanel.ts:361,title,Réunir ce calque et celui du dessous dans un groupe — sans fusionner,68,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:367,title,Ne peindre que sur l’encre déjà posée du calque,47,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:369,title,Écrête ce calque à l’encre du calque en dessous (façon Procreate) — indisponible sur la rangée du bas,101,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:372,title,"Remplit de la couleur courante — Alpha Lock actif : recolore l’encre existante, sinon remplit la vue",100,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:380,title,"Sélectionne tous les traits de ce calque, bandes de gomme comprises — le calque devient actif",93,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:452,title,Groupe — clic : sélectionner tous ses calques — flèche : plier/déplier — glisser : déplacer le bloc — clic droit : options,122,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:566,title,Clic : activer — ⌘clic : sélection multiple — glisser : réordonner — double-clic nom : renommer — clic droit : options,118,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:577,title,Écrêté à l’encre du calque du dessous (clic droit : désactiver),63,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:597,title,Mode de fusion et opacité du calque,35,False,RACCOURCIR,Libellé court en infobulle
+src/layerpanel.ts:614,title,Solo actif — ce calque est affiché seul (cliquer pour tout réafficher),70,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:626,title,Alpha Lock actif — ne peint que sur l’encre existante (cliquer pour désactiver),79,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:644,title,Assisted — les tracés de ce calque se calent sur le guide (cliquer pour désactiver),83,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:674,title,"${…} — effet${…} RASTER : rendu à l’échelle de la vue, absent de la vue dense (cliquer pour ${…} retirer)",105,True,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:686,title,"Calque verrouillé — rien ne s’y dessine, ni ne s’y sélectionne (cliquer pour déverrouiller)",91,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/layerpanel.ts:697,title,${…} — alt+clic ou maintenir : Solo,35,True,RACCOURCIR,Libellé court en infobulle
+src/layerpanel.ts:852,title,"Fond de canvas — clic : couleur, case : afficher/masquer",56,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:26521,title,"Rappeler « ${…} » — reprend ce qui s'y trouve MAINTENANT, pas les traits d'alors",80,True,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/main.ts:26533,title,Renommer « ${…} »,17,True,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30866,hint,Aucune action,13,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30867,hint,Nouveau calque,14,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30871,hint,Dupliquer le calque actif,25,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30877,hint,Fusionner vers le calque du dessous,35,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30886,hint,Vider le calque actif,21,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30892,hint,Supprimer le calque actif,25,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30899,hint,Remplir le calque de la couleur courante,40,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30905,hint,Alpha Lock : ne dessiner que sur l'encre existante,50,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/main.ts:30911,hint,Afficher ce calque seul,23,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30917,hint,Abandonner la sélection,23,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30924,hint,Copier la sélection vers un nouveau calque,42,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30931,hint,Couper la sélection vers un nouveau calque,42,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30935,hint,Annuler,7,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30936,hint,Rétablir,8,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30937,hint,Armer la pipette,16,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30941,hint,Verrou d'épaisseur (k),22,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30949,hint,Ajuster à l'écran (F) — re-taper : vue précédente,49,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/main.ts:30957,hint,Ouvrir le panneau Calques,25,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30958,hint,Ouvrir le sélecteur de couleur,30,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:30959,hint,Ouvrir le Studio de brosse,26,False,RACCOURCIR,Libellé court en infobulle
+src/main.ts:34766,titre,banc.pdf,8,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:982,title,Couleur primaire — ⌥clic : permuter avec la secondaire,54,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:985,title,Couleur secondaire — clic ou touche X : permuter,48,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:997,title,Couleur précédente — à comparer avec la primaire,48,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1004,title,Code hexadécimal — Entrée pour appliquer,40,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1031,title,Vider les dix dernières couleurs utilisées,42,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1079,title,Rattacher le panneau à la barre,31,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1081,title,Glisser pour déplacer la fenêtre,32,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1280,title,${…} — clic : reprendre,23,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1287,title,créneau libre,13,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1459,title,Onglet ${…},11,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1543,title,Saturation (→) et luminosité (↑),32,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:1733,title,Anneau : teinte. Disque : saturation (→) et luminosité (↑). Double-clic dans le disque : valeurs pures,102,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/palette.ts:1888,title,"Teinte en angle, saturation du centre vers le bord — la luminosité est au curseur",81,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/palette.ts:1992,title,${…} — ${…},11,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2029,title,${…} — de ${…} à ${…},21,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2089,title,Code hexadécimal — le même modèle que celui de l’en-tête (sRGB implicite),73,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/palette.ts:2359,title,Palette active : ${…} (${…} couleur${…}) — cliquer : ouvrir l’onglet Palettes,77,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2371,title,${…} — ${…}${…},15,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2479,title,"${…} — fond ${…}, encre ${…}, 6 couleurs par défaut",51,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2510,title,Créer une palette vide et l’activer,35,False,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2685,title,Dupliquer « ${…} » dans une palette éditable,44,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2768,title,${…} — clic : couleur active${…},32,True,RACCOURCIR,Libellé court en infobulle
+src/palette.ts:2843,title,${…} — ${…}${…},15,True,RACCOURCIR,Libellé court en infobulle
+src/reperes.ts:677,title,${…} — clic : y aller · double-clic : renommer,46,True,RACCOURCIR,Libellé court en infobulle
+src/reperes.ts:711,title,Repère d’une version antérieure — position approximative à cette profondeur,75,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/reperes.ts:768,title,Double-clic : renommer le dossier,33,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:241,title,Stylo (p),9,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:242,title,Pinceau (b),11,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:243,title,Stylo technique (t),19,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:244,title,Surligneur (h),14,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:245,title,Crayon sec,10,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:246,title,Crayon gras,11,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:247,title,Fusain,6,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:248,title,Stylo bille,11,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:249,title,Plume d'encrage,15,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:250,title,Plume calligraphique,20,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:251,title,Trait monoligne,15,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:252,title,Traceur technique,17,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:253,title,Marqueur,8,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:254,title,Feutre à pointe souple,22,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:255,title,Pinceau souple,14,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:256,title,Pinceau sec,11,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:260,title,Aérographe,10,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:2157,title,Mode de la gomme,16,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:2160,title,"Efface au passage, comme un pinceau (façon Procreate)",53,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:2163,title,Retire le trait entier touché (gomme vectorielle),49,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:2188,title,Sur quels calques la gomme mord,31,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:2191,title,La gomme ne touche que le calque actif (comportement par défaut),64,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2194,title,La gomme mord tous les calques VISIBLES et NON VERROUILLÉS — un calque masqué ou verrouillé est épargné en silence,114,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2216,title,À quelles échelles de zoom la gomme mord,40,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:2223,title,La gomme efface l’encre de toutes les échelles (comportement par défaut),72,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2227,title,La gomme n’efface que l’encre tracée à moins de trois octaves de zoom de l’échelle courante — le détail plus fin et le décor plus gros sont épargnés,148,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2261,title,Quatre jeux de réglages par brosse (Procreate : Brush Size Memory),66,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2280,title,Revenir aux réglages d'origine de cette brosse,46,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:2283,title,"Rendre à cette brosse ses réglages d'usine — taille, opacité, lissage, pression, courbe, dynamique, stabilisation, effilage, forme (Procreate : Reset Brush). Grisé quand elle y est déjà.",186,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2307,title,"Dupliquer, renommer ou supprimer la brosse courante (Procreate : bibliothèque de brosses)",89,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2361,title,Partager des brosses : un fichier ${…} (une brosse) ou ${…} (plusieurs),71,True,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2377,title,Ajouter les brosses d'un fichier ${…} ou ${…} — ou dépose le fichier sur la toile,81,True,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2488,title,Pipette — le prochain clic sur le canvas prélève la couleur (ou alt+clic),73,False,DÉPLACER,Aide détaillée; résumé ⓘ en deux lignes
+src/tools.ts:2492,title,Pression → épaisseur (on/off),29,False,RACCOURCIR,Libellé court en infobulle
+src/tools.ts:4916,title,Reprendre « ${…} »,18,True,RACCOURCIR,Libellé court en infobulle
+index.html:4858,title HTML,Quitter le plein écran (Échap ou ⇧F),36,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4902,title HTML,Galerie — indisponible,22,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4905,title HTML,"Actions — partager, préférences, information, aide",50,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4911,title HTML,"Ajustements — couleur, flous et effets du calque actif",54,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4914,title HTML,"Sélection — lasso, polygonal, rectangle, ellipse, automatic (S)",63,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4917,title HTML,"Transformation — déplacer, tourner, mettre à l'échelle la sélection (V)",71,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:4925,title HTML,"Repères — enregistrer et retrouver des vues (dossiers, liens)",61,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4933,title HTML,"Guides de dessin — symétrie, grille, isométrique, points, perspective",69,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4940,title HTML,"Texte — ouvre le panneau, puis clique sur le canevas pour poser le bloc là (Terminé ou Échap pour le poser ; un second appui referme)",133,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:4951,title HTML,Ciseaux — un clic sur un trait le coupe en deux à cet endroit,61,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:4960,title HTML,Cutter — tracer une ligne tranche les traits opaques du calque actif (⌥ : ligne droite),87,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:4974,title HTML,"Masquer l'interface — le canvas seul (⇧F) ; Échap, ⇧F ou le bandeau du coin pour revenir",88,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:4982,title HTML,Brosses (B),11,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4989,title HTML,Doigt (mélange) — à venir,25,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:4992,title HTML,Gomme (E),9,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5001,title HTML,Calques (L),11,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5004,title HTML,Couleur (C),11,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5008,title HTML,Taille de brosse,16,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5009,title HTML,Taille de brosse — glisser,26,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5010,title HTML,Réglages de la brosse — ouvrir / fermer,39,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5013,title HTML,Opacité de la brosse — glisser,30,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5014,title HTML,Opacité,7,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5023,title HTML,"Verrou d'épaisseur — garder le trait à la même épaisseur à l'écran quel que soit le zoom (k). En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse",201,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5031,title HTML,"Mode ligne (A) — sous une brosse, chaque trait est une droite. A ou Échap pour sortir. En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse",194,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5042,title HTML,"Accrocher les traits — le premier et le dernier point d'un tracé s'aimantent au trait voisin du calque actif (éteint par défaut). En retrait sous la gomme et la sélection, où il n’agit pas : le réglage reste armé pour la prochaine brosse",237,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5046,title HTML,Annuler (⌘Z) — maintenir : rafale,33,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5049,title HTML,Rétablir (⇧⌘Z) — maintenir : rafale,35,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5093,title HTML,Réécrit les points des traits sélectionnés (⌘Z les rend au bit près),68,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5121,title HTML,"Exporter une image ou le document, importer une référence",57,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5130,title HTML,Réglages d’application — ils valent pour tous les documents,59,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5142,title HTML,"Ce que contient ce document — traits, calques, étendue, dates",61,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5159,title HTML,Raccourcis clavier et gestes,28,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5180,title HTML,Tirer un rectangle à l'écran — il servira de cadre d'export,59,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5212,title HTML,"Rend l'image hors caméra de travail, puis la télécharge",55,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5232,title HTML,Reconstruit le dessin trait par trait et enregistre un .webm,60,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5248,title HTML,"Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre",86,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5251,title HTML,"Ouvre un .encre — remplace le document courant, après en avoir sauvegardé une copie",83,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5260,title HTML,Afficher une image sous ton dessin pour la décalquer,52,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5274,title HTML,Déplacer et redimensionner l’image (Échap pour sortir),54,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5277,title HTML,Retirer l’image,15,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5307,title HTML,Suivre le réglage clair/sombre du système,41,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5308,title HTML,Interface charbon (défaut),26,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5309,title HTML,"Interface claire, pour un environnement lumineux",48,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5310,title HTML,"Suivre la clarté du papier : un canvas Whiteboard donne une interface claire, un Chalkboard une interface sombre",112,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5325,title HTML,"Les contrôles se tiennent à gauche, hors de la trajectoire de la main",69,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5326,title HTML,"Les contrôles passent à droite, hors de la trajectoire de la main",65,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5344,title HTML,"Une barre par outil, façon Procreate : « Sélection » sous S, « Transformation » sous V, et le reste dans le menu « Plus ⋯ »",123,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5345,title HTML,L'ancien modal : tous les boutons à plat sur une seule barre,60,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5402,title HTML,"Remet les quatre taps, le frottement et la durée à leurs valeurs d’origine",74,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5452,title HTML,Tenir la pointe immobile en fin de trait propose une forme parfaite,67,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5453,title HTML,Aucune forme n’est proposée : le tracé de la main est toujours gardé tel quel,77,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5494,title HTML,Remet tous les réglages de cet onglet à leur valeur d’origine,61,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5516,title HTML,"Copie ces chiffres dans le presse-papiers, pour les joindre à un rapport",72,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5543,title HTML,Ouvre l'aide-mémoire complet (touche ?),39,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5564,title HTML,"Décaler la teinte, la saturation et la luminosité de l’encre du calque actif",76,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5567,title HTML,"Trois axes appariés Rouge↔Cyan / Vert↔Magenta / Bleu↔Jaune, par plage tonale (ombres, tons moyens, hautes lumières)",115,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5570,title HTML,"Inverse la couleur de chaque trait du calque actif — l’aperçu est immédiat, Appliquer ou Annuler concluent",106,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5573,title HTML,"Graphe à 11 nœuds, courbes Gamma / R / V / B, histogramme pondéré par l’encre du calque",87,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5576,title HTML,"La couleur de chaque trait remplacée par celle d’un dégradé, à sa clarté — 8 préréglages ou un dégradé à toi",108,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5587,title HTML,"Flou gaussien du calque actif — rayon en unités de dessin, donc le flou suit le dessin quand on zoome",101,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5590,title HTML,Flou de mouvement — glisse sur le canvas dans la direction voulue : le geste donne la direction ET la course,108,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5593,title HTML,"Renforce les transitions clair/sombre — masque flou, rayon en pixels d’écran",76,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5596,title HTML,"Bruit procédural ancré au dessin — Clouds / Billows / Ridges, Scale / Octaves / Turbulence",90,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5599,title HTML,"Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l’encre",77,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5602,title HTML,"Décale les plans rouge et bleu — radial autour d’un point focal déplaçable, ou uniforme",87,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5605,title HTML,Flou radial autour d’un disque déplaçable — Positional ou Directional,69,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5608,title HTML,"Trame d’imprimerie — Full Color, Screen Print, Newspaper",56,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5611,title HTML,"Corruption de signal — Artifact, Wave, Signal, Diverge",54,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5644,title HTML,"Régler l’effet : glisser sur le canvas règle le canal, un posé sur le foyer le déplace",86,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5645,title HTML,Peindre le masque : la zone peinte sur le canvas reçoit l’effet (Échap revient au réglage),90,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5651,title HTML,Gommer le masque : la zone frottée perd l’effet (Échap revient au réglage),74,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5652,title HTML,Inverser la couverture : l’effet porte HORS de la zone peinte,61,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5668,title HTML,MAINTENIR pour revoir l’avant — relâcher rend le réglage,56,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5669,title HTML,Revenir au neutre de l’effet — ses canaux à zéro ou à leur minimum (Courbes : droite ; Carte de dégradé : premier préréglage),125,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5670,title HTML,Écrire ce réglage dans le document — couleurs des traits ou effet du calque (⌘Z le retire),90,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5671,title HTML,Sortir sans rien écrire (Échap),31,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5712,title HTML,Valider ce cadre (il servira à l'export),40,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5713,title HTML,Abandonner (Échap),18,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5722,title HTML,"Enregistrer la vue courante (centre, zoom, inclinaison)",55,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5725,title HTML,Créer un dossier — glisse ensuite des repères dedans,52,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5730,title HTML,Copier une adresse qui rouvre le canvas sur la vue courante,59,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5742,title HTML,Éteindre le guide — le dessin redevient exactement ce qu'il est sans lui,72,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5745,title HTML,Symétrie — chaque coup de pinceau est aussi tracé de l'autre côté de l'axe (un ⌘Z retire le coup entier),104,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5750,title HTML,Grille 2D — deux familles de lignes ; la maille suit le zoom par décades,72,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5753,title HTML,"Isométrique — trois familles : 30°, 150° et la verticale",56,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5756,title HTML,"Points — le quadrillage de carnet à points, aux intersections de la grille",74,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5759,title HTML,Perspective — pose jusqu'à 3 points de fuite en touchant le canevas,67,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5768,title HTML,Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner),75,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5793,title HTML,Axe VERTICAL : le miroir est gauche / droite — 2 copies,55,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5794,title HTML,Axe HORIZONTAL : le miroir est haut / bas — 2 copies,52,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5795,title HTML,Deux axes croisés : le geste se répète dans les 4 quadrants — 4 copies,70,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5798,title HTML,"Quatre axes (horizontal, vertical, deux diagonales) : 8 segments — 8 copies",75,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5845,title HTML,"Couleur, opacité, épaisseur et inclinaison d'usine, axe recentré sur la vue — le MODE ne change pas (« Aucun » l'éteint)",120,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5864,title HTML,"Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser",83,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5875,title HTML,Importer un fichier .ttf ou .ttc — les polices SYSTÈME ne sont pas accessibles au navigateur (protection anti-fingerprinting),125,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5917,title HTML,Aligner à gauche,16,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5918,title HTML,Centrer,7,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5919,title HTML,Aligner à droite,16,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5920,title HTML,Justifier (sauf la dernière ligne d’un paragraphe),50,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:5936,title HTML,"Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas",81,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5940,title HTML,Poser le bloc en traits ordinaires (Échap fait la même chose) — un seul ⌘Z les retire,85,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:5943,title HTML,Fermer sans rien poser,22,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6017,title HTML,Masquer ce message,18,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6027,title HTML,Arrêter le rejeu — aucun fichier ne sera écrit (Échap),54,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6041,title HTML,Canevas tourné — cliquer pour redresser (⇧R),44,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6061,title HTML,Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer),80,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6064,title HTML,"Polygonal — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler",90,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6067,title HTML,"Rectangle — ⇧ carré, ⌥ depuis le centre",39,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6070,title HTML,"Ellipse — ⇧ cercle, ⌥ depuis le centre",38,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6075,title HTML,"Automatic — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions.",175,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6086,title HTML,"Ajouter (⇧ au relâché, sauf Rectangle/Ellipse où ⇧ fait le carré) — le prochain geste s'AJOUTE à la sélection au lieu de la remplacer",133,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6092,title HTML,"Retirer (⌥ au relâché, sauf Rectangle/Ellipse où ⌥ part du centre) — le prochain geste RETIRE de la sélection, en découpant les traits à cheval",143,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6098,title HTML,Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste,92,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6112,title HTML,Rendre sélectionnables tous les traits verrouillés du document,62,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6115,title HTML,"Réglages de signalétique : remplissage, visibilité, Feather",59,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6123,title HTML,Copier la sélection vers un nouveau calque (⌘C),47,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6126,title HTML,Couper la sélection vers un nouveau calque (⌘X),47,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6129,title HTML,Supprimer les traits sélectionnés (⌫),37,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6132,title HTML,Inverser la sélection sur le calque actif (les traits à cheval rendent leur complémentaire),91,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6143,title HTML,"Plus — ordre, groupes, recollage, verrou, Simplifier, sélectionner « Même… »",76,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6156,title HTML,Uniforme — les coins gardent les proportions ; ⇧ pendant le glissement libère les deux axes,91,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6159,title HTML,Libre — les coins étirent les deux axes indépendamment ; ⇧ pendant le glissement garde les proportions,102,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6169,title HTML,"Distort — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective.",182,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6181,title HTML,Magnétisme — la boîte s'aligne aux traits voisins (guides bleus) et aux axes du canvas (guides jaunes) ; la rotation colle aux multiples de 15°. ⌥ maintenu pendant le glissement le suspend.,189,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6185,title HTML,Retourner horizontalement,25,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6186,title HTML,Retourner verticalement,23,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6187,title HTML,Recentrer la vue sur la sélection,33,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6217,title HTML,"Angle : lecture pendant un geste, saisie au repos (⏎ pour tourner la sélection de cet angle)",92,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6225,title HTML,Tourner la sélection de 45° (huit fois = un tour complet),57,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6228,title HTML,Réinitialiser la sélection (annuler les transformations),56,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6241,title HTML,"Valider les modifications, désélectionner et revenir à la pointe (⏎). Une saisie d'angle en cours est appliquée d'abord.",120,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6244,title HTML,Annuler la transformation en cours — la sélection reste (Échap). Une saisie d'angle en cours est abandonnée d'abord.,116,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6258,title HTML,Premier plan — au-dessus de tout le calque actif (⇧⌘]),54,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6261,title HTML,"Avancer d'un rang (⌘]) — chaque trait pris monte d'un cran, sans doubler les autres traits pris",95,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6264,title HTML,Reculer d'un rang (⌘[),22,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6265,title HTML,Arrière-plan — sous tout le calque actif (⇧⌘[),46,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6273,title HTML,Grouper les traits sélectionnés (⌘G) — viser l'un les prendra tous,66,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6276,title HTML,Dégrouper (⇧⌘G) — les traits redeviennent indépendants,54,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6284,title HTML,"Recoller les deux morceaux sélectionnés (⌘J) — même coupure, bouts adjacents",76,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6293,title HTML,Verrouiller la sélection — ces traits ne se sélectionnent plus (ils restent visibles ; « Tout déverrouiller » les libère),121,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6301,title HTML,Simplifier : réduire le nombre de points des tracés sélectionnés,64,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6312,title HTML,Même couleur — tous les traits dont la couleur est à moins de 2 % de distance (RGB pondéré 2/4/3) d'une couleur de la sélection,127,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6318,title HTML,"Même brosse — même profil géométrique (taille, pression, streamline, embout, fuseaux) ET même opacité",101,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6324,title HTML,"Même calque — tout le contenu des calques de la sélection, gommes comprises",75,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6331,title HTML,"Enregistrer la sélection comme zone nommée — on garde le CONTOUR, pas les traits : la rappeler reprendra ce qui s'y trouve alors",128,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6344,title HTML,Barre de sélection repliée : la sélection ou le geste est dessous — cliquer pour la rouvrir,91,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6352,title HTML,Fermer (Échap),14,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6526,title HTML,Rendre la brosse telle qu'à l'ouverture du Studio,49,False,DÉPLACER,Aide détaillée; résumé accessible en deux lignes
+index.html:6527,title HTML,Garder les réglages et fermer (Échap),37,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6539,title HTML,Créer un canvas vide et l'ouvrir,32,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes
+index.html:6540,title HTML,Fermer (Échap),14,False,RACCOURCIR,Aide détaillée; résumé accessible en deux lignes

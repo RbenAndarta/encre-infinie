@@ -1,0 +1,75 @@
+source,actuel,proposition,note
+"src/palette.ts:1028,2209,2217",History,Historique,libellé affiché
+"src/palette.ts:2535,2817",Cards,Cartes,"Remplacer la comparaison de textContent par l’identifiant de vue, conserver compact/cards"
+src/palette.ts:2534,Compact,Grille compacte,libellé affiché
+"src/tools.ts:140; index.html:6065,6425",Polygonal,Polygone,libellé affiché
+src/tools.ts:143; index.html:6077; src/main.ts:7579,Automatic,Automatique,Conserver la valeur de seuil
+"index.html:5070,6115",Feather,Halo d’affichage,Affichage seul; ne pas promettre un contour doux de peinture
+src/main.ts:4462; index.html:6169,Distort,Déformation,libellé affiché
+"src/layerpanel.ts:362,769,773; src/main.ts:21563,21638,30905",Alpha Lock,Verrou alpha,libellé affiché
+"src/layerpanel.ts:862; index.html:5204,6539",canvas,canevas,libellé affiché
+src/layerpanel.ts:91,Superposition (Screen),Superposition,libellé affiché
+src/layerpanel.ts:100,Incrustation (Overlay),Incrustation,libellé affiché
+src/layerpanel.ts:674,RASTER,effet d’image,Infobulle; conserver les codes de rendu
+src/palette.ts:423,Whiteboard,Tableau blanc,Noms d’usine uniquement; identifiants et noms utilisateur inchangés
+src/palette.ts:430,Carbon,Carbone,Noms d’usine uniquement; identifiants et noms utilisateur inchangés
+src/palette.ts:437,Chill,Frais,Noms d’usine uniquement; identifiants et noms utilisateur inchangés
+src/palette.ts:444,Warm,Chaud,Noms d’usine uniquement; identifiants et noms utilisateur inchangés
+src/palette.ts:451,Chalkboard,Tableau noir,Noms d’usine uniquement; identifiants et noms utilisateur inchangés
+src/palette.ts:458,Blueprint,Plan bleu,Noms d’usine uniquement; identifiants et noms utilisateur inchangés
+"src/palette.ts:2095,2089",sRGB,Valeur couleur,Retirer du titre courant; explication dans ⓘ/diagnostic; RVB/hex conservés
+"src/brushstudio.ts:2023,2024",mouse,souris,Matériel affiché; ne pas modifier pointerType
+"src/brushstudio.ts:2023,2024",pen,stylet,Matériel affiché; ne pas modifier pointerType
+"src/brushstudio.ts:2023,2024",touch,doigt,Matériel affiché; ne pas modifier pointerType
+src/tools.ts:2492,on/off,activer/désactiver,Infobulle
+src/tools.ts:2136; src/brushstudio.ts:1692; index.html:6318,StreamLine,Lissage,Infobulle
+index.html:5780; src/guides.ts:2530,px monde,Espacement / unités du dessin,Référentiel conservé dans le modèle et expliqué en ⓘ
+index.html:5785; src/guides.ts:2530,décades,paliers de ×10,Aide; retirer la formule de la lecture courante
+index.html:5561,vectorielles,reste net au zoom,La section devient Couleur; différence avec les effets dans ⓘ
+"index.html:5093,5241,5562",au bit / bit près,sans modification,Infobulle / texte déplacé vers Aide
+src/prefs.ts:694,unités monde / A4 / 96 ppp,Dimensions du dessin,Garder la valeur; ne pas promettre une taille d’impression sans résolution choisie
+"src/exporter.ts:367,408",RGBA / px/pt,Mémoire estimée / résolution,Hypothèses dans ⓘ; garder le plafond avant export
+src/brushstudio.ts:1745,échantillons / px/ms / Hz,Retard estimé,Hypothèses du modèle en ⓘ; ne pas présenter l’estimation comme une mesure du matériel actuel
+index.html:6490,Overlay de diagnostic,Diagnostic,libellé affiché
+"index.html:5450,6404; src/main.ts:4159",QuickShape / cristallisation,Formes automatiques / forme reconnue,"Échap annule le trait ENTIER, pas un retour au tracé de la main"
+index.html:6552; src/quickmenu.ts:299,QuickMenu,Menu rapide,Nom dans les commentaires et du module : pas de texte visible QuickMenu démontré; Menu rapide pour les futures légendes accessibles
+src/guides.ts:2530,Drawing Assist,Dessin assisté,Enlever aussi la promesse obsolète « ce sera »; assistance existe
+src/ajust.ts:451,Gamma,Composite,"Courbe RGB commune, conserver la clef gamma"
+src/ajust.ts:1080,Clouds,Nuages,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1081,Billows,Volutes,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1082,Ridges,Crêtes,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1086,Scale,Taille du grain,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1087,Octaves,Niveaux de détail,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1089,Multi,Multicolore,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1090,Additive,Superposer,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1096,Lueur (Bloom),Lueur,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1103,Burn,Intensité,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1105,Size,Étendue,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1120,Amount,Décalage couleurs,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1122,Fall off,Zone centrale,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1123,Displace,Décalage uniforme,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1141,Amount,Intensité,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1142,Directional,Directionnel,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1152,Trame (Halftone),Trame,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1156,Full Color,Couleur,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1157,Screen Print,Sérigraphie,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1158,Newspaper,Journal,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1167,Glitch,Distorsion numérique,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1171,Artifact,Artefacts,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1172,Wave,Ondulation,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1174,Diverge,Divergence,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1177,Amount,Intensité,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1178,Block Size,Taille des blocs,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1179,Frequency,Fréquence,"Modifier nom/titre affiché, conserver clef, unité et recette"
+src/ajust.ts:1089,Single,Monochrome,Infobulle
+src/ajust.ts:1142,Positional,Radial,Infobulle
+src/ajust.ts:733,Mystic,Mystique,Alias d’affichage; l’API choisit encore le nom à 2898–2917
+src/ajust.ts:737,Breeze,Brise,Alias d’affichage; l’API choisit encore le nom à 2898–2917
+src/ajust.ts:745,Venice,Venise,Alias d’affichage; l’API choisit encore le nom à 2898–2917
+src/ajust.ts:749,Blaze,Brasier,Alias d’affichage; l’API choisit encore le nom à 2898–2917
+src/ajust.ts:757,Neon,Néon,Alias d’affichage; l’API choisit encore le nom à 2898–2917
+src/ajust.ts:766,Mocha,Moka,Alias d’affichage; l’API choisit encore le nom à 2898–2917
+"src/ajust.ts:1086,1178; src/texte.ts:2581",u / px de dessin,unités du dessin,Garder les valeurs et référentiels; détail dans ⓘ
+src/texte.ts:24; src/exporter.ts:575,LOD,niveau de détail,Commentaires seulement dans ces sources : aucune occurrence visible démontrée dans les panneaux; pas de remplacement global
+"src/pressure.ts:2,7,44; index.html:5405",Apple Pencil / Pressure Graph / Drawing Pad,stylet / courbe de pression / bloc d’essai,Apple Pencil visible dans le paragraphe retiré des gestes; Pressure Graph en commentaire; le bloc d’essai est déjà traduit (index.html:6517). Pas de traduction globale des commentaires
+src/galerie.ts:309; index.html:6539,Mon canvas / Nouveau canvas,Mon dessin / Nouveau dessin,Nom d’usine seulement pour un document neuf; ne jamais renommer le document de Reda ou un nom utilisateur existant

@@ -1,0 +1,318 @@
+bancs/banc-texte.mjs:608:       * `display: none` résout toujours `block`. Or `#tx-note` est un enfant
+bancs/banc-texte.mjs:618:        const n = document.getElementById('tx-note')
+bancs/banc-texte.mjs:777:        note: document.getElementById('tx-note')?.textContent ?? '',
+bancs/banc-texte.mjs:799:        'la note commence par « Se posera »',
+bancs/banc-texte.mjs:801:        frappe.note.startsWith('Se posera'),
+bancs/banc-texte.mjs:807:        note: document.getElementById('tx-note')?.textContent ?? '',
+bancs/banc-texte.mjs:853:        'popover `ouvert` et #tx-note visible, ancêtres compris',
+bancs/banc-texte.mjs:895:       * n'est pas encore dans le document (« Se posera »), le toast d'un fait
+bancs/banc-texte.mjs:896:       * accompli (« Texte posé ») — c'est le seul instant où il l'est. Les deux
+bancs/banc-texte.mjs:902:        'le toast commence par « Texte posé »', `« ${toast.slice(0, 40)}… »`,
+bancs/banc-texte.mjs:903:        toast.startsWith('Texte posé'))
+bancs/banc-texte.mjs:908:       * exige de l'oracle qu'il rende `noteVisible: false` sur `#tx-note` —
+bancs/banc-texte.mjs:929:      j.cas('contre-preuve · panneau FERMÉ, l’oracle DOIT voir `#tx-note` masquée',
+bancs/banc-texte.mjs:930:        'l’oracle voit encore #tx-note visible',
+bancs/banc-gestes-interrompus.mjs:520:     * souris, puis tracer sans jamais recliquer ailleurs. Le `pointerdown` du
+bancs/banc-boucle-ronde.mjs:464:    lecture: '`makeBrush` : stylet ⇒ pression réelle, souris/doigt ⇒ simulée. '
+bancs/banc-boucle-ronde.mjs:474:      + 'à la souris) et non celui de la frame — c\'est de là que sort le pas de référence.',
+bancs/banc-boucle-ronde.mjs:498:titre('CAS 1 — LA DEMANDE : la boucle à la souris est-elle ronde ?')
+bancs/banc-boucle-ronde.mjs:919:      lecture: '— les traits souris déjà posés s\'épaississent d\'autant au prochain recuisson. '
+bancs/banc-gomme-stylet.mjs:27: * pas de bout gomme, et son champ `buttons` ne porte que les cinq bits souris.
+bancs/banc-gomme-stylet.mjs:537:    const rayon = await page.evaluate(() => window.__encre.tools.eraserSize)
+bancs/banc-gomme-stylet.mjs:775:        'bouton latéral (clic droit, stylet et souris) · ne dessine ni ne gomme, outil inchangé',
+bancs/banc-gomme-stylet.mjs:1018:      const anP = await anneau(page, XG, YG1, await page.evaluate(() => window.__encre.tools.eraserSize))
+bancs/banc-couverture-opacite.mjs:740:          bandeau: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '',
+bancs/banc-habillage.mjs:10: *     souris ». La règle de survol portait `:not(:disabled)`, donc (1,2,1) :
+bancs/banc-habillage.mjs:152: * dès que le geste précédent a laissé la souris sur un bouton. */
+bancs/banc-habillage.mjs:161: * scriptable : seul un mouvement de souris DE CONFIANCE le lève, et c'est
+bancs/banc-habillage.mjs:255:await jouer('BANC HABILLAGE — l’état allumé sous la souris (T8) · le réglage hors outil (T9)', async (j) => {
+bancs/banc-habillage.mjs:262:     * en cliquant (le clic laisse la souris sur la cible). */
+bancs/banc-habillage.mjs:335:      j.cas(`T8 · ${choix} · la pastille « panneau ouvert » de la barre haute reste allumée sous la souris`,
+bancs/banc-paume-variantes.mjs:30:const souris = (cdp, type, x, y) =>
+bancs/banc-paume-variantes.mjs:188:      await souris(x.cdp, 'mousePressed', 300, 600)
+bancs/banc-paume-variantes.mjs:189:      for (let s = 1; s <= 5; s++) await souris(x.cdp, 'mouseMoved', 300 + s * 60, 600)
+bancs/banc-paume-variantes.mjs:191:      await souris(x.cdp, 'mouseReleased', 700, 600)
+bancs/banc-zoom-profond.mjs:2650:        // soit trop loin, soit pas encore dedans).
+bancs/banc-ecriture-refusee.mjs:154:    const el = document.getElementById('sans-sauvegarde')
+bancs/banc-ecriture-refusee.mjs:158:      couloir: document.body.classList.contains('sans-sauvegarde'),
+bancs/banc-bibliotheque.mjs:550:        // La MÉMOIRE de la perso (Brush Size Memory) : l'emplacement 1 enregistre
+bancs/banc-lasso-profond.mjs:327:  const m = metrics.find((x) => x.name === 'JSHeapUsedSize')
+bancs/banc-lasso-profond.mjs:462:  // Polygonal : trois taps.
+bancs/banc-lasso-profond.mjs:655:            // Chemin INJOIGNABLE puis un posé de l'outil en Polygonal (où tout
+bancs/banc-lasso-profond.mjs:664:              'A52 · chemin injoignable : le posé suivant (Polygonal) l’abandonne et en ouvre un neuf',
+bancs/banc-alpha-lock-glisse.mjs:394:  /* ── LA SCÈNE : un tag noir, Alpha Lock, un ruban large par-dessus ── */
+bancs/banc-alpha-lock-glisse.mjs:405:  const itemLock = await menuCalque(page, A, 'Alpha Lock')
+bancs/banc-alpha-lock-glisse.mjs:408:  j.cas('Alpha Lock armé sur le calque A', 'alphaLock true', { item: itemLock, alphaLock: cq?.alphaLock }, cq?.alphaLock === true)
+bancs/banc-alpha-lock-glisse.mjs:416:    'ruban tracé SOUS Alpha Lock → un trait `alphaLocked` de la couleur choisie',
+bancs/banc-alpha-lock-glisse.mjs:553:   * sous Alpha Lock à opacité 0,5 est INVISIBLE tant qu'on le trace, et
+bancs/banc-alpha-lock-glisse.mjs:570:  await menuCalque(page, B, 'Alpha Lock')
+bancs/banc-alpha-lock-glisse.mjs:622:    'prémisse · un ruban VIF tracé sous Alpha Lock à opacité < 1, visible une fois lâché',
+bancs/banc-alpha-lock-glisse.mjs:634:    '4 · un trait VIF sous Alpha Lock à opacité < 1 se voit PENDANT le tracé',
+bancs/banc-peinture-dense.mjs:23: * Alpha Lock à 50 % — teinte × alpha du mesh — et la teinte de SÉLECTION posée
+bancs/banc-peinture-dense.mjs:302:        const tas = performance.memory ? performance.memory.usedJSHeapSize : 0
+bancs/banc-peinture-dense.mjs:573:       * instantanée de la façade ne capture pas l'Alpha Lock du calque.
+bancs/banc-peinture-dense.mjs:582:      if (!passe) j.cas(`prémisse · ${base} · ruban Alpha Lock en cours`, 'ruban au-delà de la zone', 'jamais vu', false)
+bancs/banc-peinture-dense.mjs:583:      out['ruban Alpha Lock 50 %'] = await pixels(page, z)
+bancs/banc-peinture-dense.mjs:602:    if (regime === 'legacy') out['posé Alpha Lock 50 %'] = await pixels(page, await zone(page, 296, 304, 400, 4))
+bancs/banc-peinture-dense.mjs:828:    const tasRepos = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? -1)
+bancs/banc-peinture-dense.mjs:848:    const tasApres = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? -1)
+bancs/banc-peinture-dense.mjs:1243:    const tasRepos = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? -1)
+bancs/banc-peinture-dense.mjs:1253:    const tasApres = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? -1)
+bancs/banc-ui-studio.mjs:27: *      papier du DOCUMENT (thème Chalkboard compris), trait à la couleur
+bancs/banc-ui-studio.mjs:52: *      courbe à la souris se LIT (plus seulement au survol).
+bancs/banc-ui-studio.mjs:315:      return cs.textTransform === 'uppercase' || parseFloat(cs.fontSize) < 14
+bancs/banc-ui-studio.mjs:464:        libPx: lib ? parseFloat(cs(lib).fontSize) : null,
+bancs/banc-ui-studio.mjs:475:      titre: titre ? { texte: titre.textContent.trim(), px: parseFloat(cs(titre).fontSize), poids: cs(titre).fontWeight } : null,
+bancs/banc-ui-studio.mjs:477:      nom: nom ? { texte: nom.textContent.trim(), px: parseFloat(cs(nom).fontSize), poids: cs(nom).fontWeight, vu: nom.getBoundingClientRect().width > 0 } : null,
+bancs/banc-ui-studio.mjs:708:        // Thème de canvas SOMBRE (Chalkboard) : le fond du bloc doit suivre.
+bancs/banc-ui-studio.mjs:711:          const b = document.querySelector('.cc-theme[title^="Chalkboard"]')
+bancs/banc-ui-studio.mjs:722:        j.cas('(P) fond du bloc = le papier du document, thème Chalkboard (#24352c)', 'rgb(36, 53, 44)',
+bancs/banc-ui-studio.mjs:1073:      j.cas('(X) A82 n°3 : le refus du grain, en une ligne, garde son REMÈDE', '« … remonte l’opacité à 100 % »', refus.join(' | ') || 'aucun',
+bancs/banc-ui-studio.mjs:1074:        refus.some((t) => /remonte l’opacité à 100 %/.test(t) && t.length <= BORNE))
+bancs/banc-ui-studio.mjs:1093:      // n°5 — la limite de la courbe à la souris se LIT.
+bancs/banc-ui-studio.mjs:1097:      j.cas('(X) A82 n°5 : « la courbe n’agit pas à la souris » se LIT dans la section (pas seulement au survol)', 'une ligne visible qui nomme la souris',
+bancs/banc-ui-studio.mjs:1098:        `${stylet ? '' : 'SECTION ABSENTE · '}${lus.filter((t) => /souris/i.test(t)).join(' | ') || 'aucune'}`,
+bancs/banc-ui-studio.mjs:1099:        stylet && lus.some((t) => /souris/i.test(t) && /pression/i.test(t)))
+bancs/banc-ui-studio.mjs:1502:          .map((i) => ({ nom: i.getAttribute('aria-label'), vt: i.getAttribute('aria-valuetext'), cap: i.parentElement.querySelector('.valeur')?.textContent ?? null })))
+bancs/banc-ui-studio.mjs:1514:        const i = [...document.querySelectorAll('#studio-reglages input[type=range]')].find((x) => x.getAttribute('aria-label') === 'Inclinaison → taille')
+bancs/banc-ui-studio.mjs:1524:          .map((e) => (e.getAttribute('aria-label') ?? e.textContent.trim()) || e.title)
+bancs/banc-ui-studio.mjs:1539:          return { dedans, reglage, nom: a ? (a.getAttribute('aria-label') ?? a.textContent.trim()) || a.title || a.tagName : null, ouvert: document.getElementById('studio').classList.contains('ouvert') }
+bancs/banc-ui-studio.mjs:1577:      const nomCurseur = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.title)
+bancs/banc-overlays-zoom.mjs:134:  const m = metrics.find((x) => x.name === 'JSHeapUsedSize')
+bancs/banc-mode-ligne.mjs:372: * LE BOUTON — le chemin de la souris, celui qui n'a pas de lettre à connaître.
+bancs/parcours/jour.mjs:52:/** Un clic « humain » (pointerdown + up, souris) sur un contrôle. */
+bancs/parcours/jour.mjs:204:    const el = document.getElementById('sans-sauvegarde')
+bancs/parcours/jour.mjs:205:    return { visible: el !== null && el.hidden === false, texte: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '' }
+bancs/parcours/jour.mjs:846:      const boutons = await page.evaluate(() => [...document.querySelectorAll('#sans-sauvegarde button')].map((b) => b.textContent.trim()))
+bancs/parcours/jour.mjs:852:      await page.click('#sans-sauvegarde-recharger')
+bancs/banc-pannes-persistance.mjs:33: *   • le DOM du bandeau (`#sans-sauvegarde`) — ce que Reda VOIT (leçon n°93 :
+bancs/banc-pannes-persistance.mjs:183:    const el = document.getElementById('sans-sauvegarde')
+bancs/banc-pannes-persistance.mjs:186:      couloir: document.body.classList.contains('sans-sauvegarde'),
+bancs/banc-pannes-persistance.mjs:424:          'bandeau visible, couloir sans-sauvegarde, texte nommant la base',
+bancs/banc-api.mjs:473:     * pointeur et un clic de souris ne l'atteindrait pas.
+bancs/banc-api.mjs:4518:     * souris posée sur le canevas, un stylet en survol — traversait et
+bancs/banc-api.mjs:4542:    j.cas('T10 · revue · un SURVOL de souris pendant un trait vif n’écrit rien dans le ruban',
+bancs/banc-api.mjs:4565:    await page.setViewportSize({ width: 1100, height: 700 })
+bancs/banc-api.mjs:4569:    await page.setViewportSize({ width: 1280, height: 800 })
+bancs/spike-couverture/spike.ts:500:void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0; }`
+bancs/parcours/arbitrages.mjs:59:    consigne: "Source : docs/procreate-handbook/brushes.md § 2 Properties (« l'effet du trait varie selon la vitesse ») et § Dynamics (réponse à la vitesse appliquée au moment du trait, rendu figé dans le calque) ; dossier docs/dossier-de-gate-global.md § 2.5 L434-493 ; `bakedRadius` existe déjà pour les morceaux découpés (src/tessellate.ts:346). À regarder pour confirmer, sur SON document : charger normalement puis avec `?pression=v1` et comparer les anciens traits souris (une boucle au Stylo, un aplat au pinceau) — si les traits épaissis lui paraissent ABÎMÉS, (b) est la bonne réponse ; s'ils lui paraissent RÉPARÉS, il peut répondre (a). Chemin réversible proposé : après la tranche « baker au posé », une action explicite « Réparer les traits souris anciens » (même forme que Q5 : annonce, un pas d'undo, toast) donne (a) à la demande, document par document. (c) = rester en v1 n'est pas conseillé : la boucle resterait plate pour tous les traits neufs. La porte `?pression=v1` est à retirer une fois tranché.",
+bancs/banc-gomme-apercu-calques.mjs:258: * `prep(page, calques)` modifie la scène (verrou, œil, Alpha Lock, symétrie) et
+bancs/banc-gomme-apercu-calques.mjs:471:  // L'Alpha Lock N'EXCLUT PAS un calque de la portée (`porteeGomme` ne lit que le
+bancs/banc-gomme-apercu-calques.mjs:473:  ['calque du HAUT sous Alpha Lock', {
+bancs/banc-ruban-vif.mjs:94: * phases (la 1re frame voit 1 puis 3, 5… points, ou 2 puis 4, 6…) et souris
+bancs/banc-ruban-vif.mjs:567:                  pireCfg = `${taille} · ${stylet ? 'stylet' : 'souris'} · ${forme} ${L} px · ${v} px/s · f${f} (${nv} pts) en (${x.toFixed(0)}, ${y.toFixed(0)})`
+bancs/banc-ruban-vif.mjs:739:              cfg: `${d.title} ${taille} · ${stylet ? 'stylet' : 'souris'} · ${forme} ${L} px · ${v} px/s · phase ${phase}`,
+bancs/banc-ruban-vif.mjs:755:              cpSCfg = `${d.title} ${taille} · ${stylet ? 'stylet' : 'souris'} · ${forme} ${L} px · ${v} px/s · phase ${phase}`
+bancs/banc-ruban-vif.mjs:790:            else if (cDiff.length < 6) cDiff.push(`${d.title} ${taille} ${stylet ? 'stylet' : 'souris'} ${forme} ${v}`)
+bancs/banc-ruban-vif.mjs:966:   *    taille d'usine et 30 × stylet et souris × R15, R25, R60 × 0,9 et 1 tour ×
+bancs/banc-ruban-vif.mjs:1006:          cfg: `${d.title} ${taille} · ${stylet ? 'stylet' : 'souris'} · R${R} ${String(tours).replace('.', ',')} tour · ${v} px/s · phase ${phase}`,
+bancs/banc-visee.mjs:8: * l'Automatic et les deux branches de la gomme au trait — ajoutait à la
+bancs/parcours/corpus-O.mjs:259: * CDP : le profil « souris à crans » se joue par un `deltaY` entier ≥ 100 avec
+bancs/parcours/corpus-O.mjs:625:      // UN `pointermove` INNOCENT : souris seule, aucun bouton.
+bancs/parcours/corpus-O.mjs:1210:  /* ───────────── O26 · souris à crans vs trackpad ───────────── */
+bancs/parcours/corpus-O.mjs:1228:      const crans = await mesurer('souris à crans (deltaY = −120, entier)', () => molette(cdp, 640, 400, 0, -120), 5)
+bancs/parcours/corpus-O.mjs:1232:      j.cas('le cran de souris est CHIFFRÉ à 1,25 par événement (1 − 0,0025 × −100)', '1,25 ± 0,01', crans.parCran, Math.abs(crans.parCran - 1.25) < 0.01)
+bancs/parcours/corpus-O.mjs:1236:      return { verdict: 'OK', preuve: `souris à crans : ×${crans.parCran}/événement (formule EP 1 − 0,0025 × −100 = 1,25) ; trackpad ctrl : ×${pad.parCran}/événement — rapport ${(crans.parCran / pad.parCran).toFixed(2)}` }
+bancs/banc-contexte-perdu.mjs:103:    const el = document.getElementById('sans-sauvegarde')
+bancs/banc-contexte-perdu.mjs:104:    const r = document.getElementById('sans-sauvegarde-recharger')
+bancs/banc-contexte-perdu.mjs:109:      texte: el === null ? '' : (document.getElementById('sans-sauvegarde-texte')?.textContent ?? '').trim(),
+bancs/banc-contexte-perdu.mjs:409:    'calque en Alpha Lock (+ geste)': [690, 940, 75, 125],
+bancs/banc-contexte-perdu.mjs:437:    // L'Alpha Lock n'a pas d'entrée dans la façade : un VRAI geste, calque verrouillé.
+bancs/banc-contexte-perdu.mjs:792:        await Promise.all([page.waitForEvent('load', { timeout: 20000 }), page.click('#sans-sauvegarde-recharger')])
+bancs/banc-filet-ticker.mjs:119:      texte: el === null ? '' : `${document.getElementById('filet-texte')?.textContent ?? ''} ${document.getElementById('filet-compte')?.textContent ?? ''}`.trim(),
+bancs/banc-gomme-plateau.mjs:491:  // souris × droite et courbe × 150 et 1 000 px/s × 360 et 60 px, coupes à s ≤ 50 px
+bancs/banc-effets-zoom.mjs:34: * est celle d'une gaussienne 1D de même rayon), Lueur (Bloom, canal Size).
+bancs/banc-effets-zoom.mjs:328:      // Lueur : Burn à 50 % (sans intensité, la passe ne tourne pas), puis Size.
+bancs/banc-effets-zoom.mjs:335:        await page.click('#ajust-canaux button:text-is("Size")')
+bancs/banc-effets-zoom.mjs:344:        j.cas(`bloom ×${z} · la lecture dit le rayon ÉCRAN`, `« Size +${CIBLE_PX} px »`,
+bancs/banc-effets-zoom.mjs:345:          m.lecture.slice(0, 120), pxLu(m.lecture, 'Size') === CIBLE_PX)
+bancs/banc-gomme-echelle.mjs:109: * retire qu'après un déplacement de `max(6, eraserSize × 0,6)` px écran —
+bancs/banc-aplat-document.mjs:689:          bandeau: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '',
+bancs/banc-aplat-document.mjs:720:        bandeau: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '',
+bancs/banc-aplat-document.mjs:777:      const el = document.getElementById('sans-sauvegarde')
+bancs/banc-aplat-document.mjs:778:      return { visible: el !== null && !el.hidden, texte: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '' }
+bancs/banc-aplat-document.mjs:941:        bandeau: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '',
+bancs/parcours/vagues.mjs:625:      // LE CANVAS (pas d'input range dans #ajust-canaux). On glisse donc à la souris comme
+bancs/parcours/vagues.mjs:769:      const fs0 = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+bancs/parcours/vagues.mjs:772:      const fs1 = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+bancs/parcours/vagues.mjs:775:      const fs2 = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+bancs/banc-ui-p0b.mjs:19: *     le sens de la traînée : la longueur règle la course », et la ligne d'aide
+bancs/banc-ui-p0b.mjs:35: * Tout passe par des événements DE CONFIANCE (CDP : clavier, souris, pincement
+bancs/banc-ui-p0b.mjs:49:const CONSIGNE = 'Glisse dans le sens de la traînée : la longueur règle la course'
+bancs/banc-ui-p0b.mjs:55: * souris) ne rejoue pas de `focusin` quand on le refocalise, et c'est au
+bancs/banc-ui-p0b.mjs:57: * banc croirait tester un focus clavier sur un focus souris. */
+bancs/banc-ui-p0b.mjs:194:      // 1i — un bouton du panneau CLIQUÉ à la souris (Chrome lui donne le focus)
+bancs/banc-ui-p0b.mjs:206:      j.cas('1i · « Réinitialiser » cliqué à la souris puis Espace : l’espace va au BLOC, le bouton ne se rejoue pas',
+bancs/banc-ui-p0b.mjs:523:      j.cas('2b · la ligne d’aide de la carte dit le sens de la traînée, plus « horizontalement »',
+bancs/banc-ui-p0b.mjs:524:        'contient « sens de la traînée », sans « horizontalement »', aide2,
+bancs/banc-ui-p0b.mjs:525:        aide2.includes('sens de la traînée') && !aide2.includes('horizontalement'))
+bancs/banc-ui-p0b.mjs:536:        'aide « Glisse horizontalement… » · toast ≠ consigne 2D', { aide: aide2c, toast: t2c.texte },
+bancs/banc-ui-p0b.mjs:537:        aide2c.startsWith('Glisse horizontalement') && t2c.texte !== CONSIGNE)
+bancs/banc-ui-p0b.mjs:541:        '« sens de la traînée » sans « horizontalement »', aide2c,
+bancs/banc-ui-p0b.mjs:542:        aide2c.includes('sens de la traînée') && !aide2c.includes('horizontalement'), { contrePreuve: true })
+bancs/banc-ui-p0b.mjs:675:      // 3i — un bouton CLIQUÉ (à la souris) ne prend pas Espace : c'est le pan.
+bancs/parcours/corpus-calques.mjs:179:      // Alpha Lock), `compose()` peint la base DANS le stage et le même papier
+bancs/parcours/corpus-calques.mjs:1269:  /* ───────────────── G14-G15 — Alpha Lock, Solo ───────────────── */
+bancs/parcours/corpus-calques.mjs:1296:      // Alpha Lock par le menu contextuel, puis un trait VERTICAL de couleur
+bancs/parcours/corpus-calques.mjs:1298:      await menuCalque(page, id, 'Alpha Lock')
+bancs/parcours/corpus-calques.mjs:1301:        'Alpha Lock armé sur le calque (et sa pastille α existe)',
+bancs/parcours/corpus-calques.mjs:1329:        'contre-preuve — sans Alpha Lock, la zone à côté aurait changé elle aussi',
+bancs/parcours/corpus-calques.mjs:1520:      // L'Alpha Lock, lui, est lu dans le balayage des scènes de `syncMode`.
+bancs/parcours/corpus-calques.mjs:1521:      await menuCalque(page, (await doc(page)).actif, 'Alpha Lock')
+bancs/parcours/corpus-calques.mjs:1526:        'une fonction qui exige le render target (Alpha Lock) force le composite même à 1 calque (L52, L63)',
+bancs/parcours/corpus-calques.mjs:1540:      return { verdict: ok ? 'OK' : 'KO', preuve: `2 calques composite=${d2.composite} → 1 calque composite=${d1.composite} → +Alpha Lock composite=${dG.composite}` }
+bancs/parcours/corpus-calques.mjs:1645:      // premier glisser (souris), laissé EN COURS
+bancs/parcours/corpus-calques.mjs:1709:        preuve: `2 glissers (souris + tactile${tactileOk ? '' : ' REFUSÉ'}) : gaps ${apres1.gap}→${pendant.gap} · résidus ${net.ghost}/${net.gap}/${net.glisse} · ordre ${JSON.stringify(ordreApres)}`,
+bancs/parcours/corpus-calques.mjs:2519:        'prémisse — la source est Multiply à 40 % sous Alpha Lock',
+bancs/parcours/corpus-calques.mjs:2570:        'G30bis — opacité, mode de fusion et Alpha Lock SUIVENT la copie',
+bancs/banc-persistance-profonde.mjs:147:    const el = document.getElementById('sans-sauvegarde')
+bancs/banc-persistance-profonde.mjs:148:    const txt = document.getElementById('sans-sauvegarde-texte')
+bancs/banc-persistance-profonde.mjs:807:      await pageB.click('#sans-sauvegarde-recharger')
+bancs/banc-ui-barre.mjs:15: *     LUI que la souris touche en son centre (`elementFromPoint`) ; les outils
+bancs/banc-ui-barre.mjs:215:      // 2a — chaque id existe, se voit, et c'est lui que la souris touche.
+bancs/banc-ui-barre.mjs:390:      // 3e — rotation au clavier-souris (R tenu + glisser), 20°.
+bancs/atelier/visite-ui.mjs:135:        .map((e, i) => ({ i, texte: (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 30), vu: e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden' }))
+bancs/banc-images-magasin.mjs:733:        const el = document.getElementById('sans-sauvegarde')
+bancs/banc-images-magasin.mjs:734:        return el === null || el.hidden ? '' : (document.getElementById('sans-sauvegarde-texte')?.textContent ?? '')
+bancs/banc-images-magasin.mjs:751:      const revenu = await b.waitForFunction(() => /répond de nouveau/.test(document.getElementById('sans-sauvegarde-texte')?.textContent ?? ''),
+bancs/parcours/constats.mjs:600:   * N29 — calque dupliqué + Alpha Lock + recoloré, puis « tout sélectionner »
+bancs/parcours/constats.mjs:604:   * sous Alpha Lock est un RECTANGLE-trait : s'il perd son blend pendant le
+bancs/parcours/constats.mjs:634:      // ─ Alpha Lock sur A′ (menu), puis recolorer par « Remplir l’encre (Alpha Lock) ».
+bancs/parcours/constats.mjs:635:      await menuCalque(page, Ap, 'Alpha Lock')
+bancs/parcours/constats.mjs:637:      j.cas('Alpha Lock sur A′', 'alphaLock true, badge α', { alphaLock: cq?.alphaLock, badge: await page.evaluate(async (s) => !!document.querySelector(`${s} .mini-alock`), await rangee(page, Ap)) }, cq?.alphaLock === true)
+bancs/parcours/constats.mjs:642:      j.cas('Remplir sous Alpha Lock → un trait-rectangle verrouillé alpha', 'item « Remplir l’encre (Alpha Lock) », 6 traits sur A′ dont 1 alock de la couleur', { itemFill, n: tAp.length, fill: fill && { id: fill.id, bbox: fill.bbox.map(Math.round) }, toast: await toast(page) }, !!fill && tAp.length === 6)
+bancs/parcours/constats.mjs:738:          ? `Constat n°29 reproduit : ${!propre ? '(a) pendant le glisser, le trait-rectangle du remplissage Alpha Lock perd son blend « alpha-lock » (mesh individuel du glissement, main.ts poserMeshDeTrait/meshFromGeo sans blendMode) et couvre la fenêtre en pavé plein ; ' : ''}${!suit ? '(b) l’aperçu ne suit pas la pointe ; ' : ''}voir captures pendant/apres.`
+bancs/banc-premiere-frame.mjs:25: *      puis aux frames 4 et 5 après un mouvement ; au stylet, à la souris et au
+bancs/banc-premiere-frame.mjs:168:/** Le décor CDP d'un pointeur : souris, stylet ou doigt. */
+bancs/banc-premiere-frame.mjs:286:      const nom = `${c.avant} → ${c.apres} (${c.type === 'pen' ? 'stylet' : c.type === 'mouse' ? 'souris' : 'doigt'})`
+bancs/parcours/tablette.mjs:31: *    (nav.ts ~652) n'est utilisé que par la rotation souris `R` ; la branche
+bancs/parcours/tablette.mjs:178:      + '(3) Approche d\'un quart de tour : ATTENTION, le code n\'accroche PAS à 90° au doigt (le snap ±3°/±5° n\'existe que pour `R` + souris, nav.ts ~652 vs ~836) — le pupitre se trompe ici. Bon = centroïde tenu, sortie visible et efficace. '
+bancs/banc-naissance-profonde.mjs:883:      'origines identiques AU BIT (aucun trait ne part 2³² fois trop loin)',
+bancs/banc-tuiles-calques.mjs:20: * couleurs connues) et par de VRAIS gestes (la gomme et l'Alpha Lock n'ont pas
+bancs/banc-tuiles-calques.mjs:38: *     (dans la base, hors de la base), Alpha Lock (dans l'encre, hors de l'encre),
+bancs/banc-tuiles-calques.mjs:42: *     hors base et l'Alpha Lock hors encre en étaient (197/255 et 219/255 d'écart
+bancs/banc-tuiles-calques.mjs:50: *     Alpha Lock posé APRÈS une gomme de son calque (sous la bande il ne trouve
+bancs/banc-tuiles-calques.mjs:56: *     un trait sous Alpha Lock DANS un écrêté (sur l'encre de son calque ET dans
+bancs/banc-tuiles-calques.mjs:59: *     deux chaînes d'écrêtage, puis deux calques à Alpha Lock, dans la MÊME tuile,
+bancs/banc-tuiles-calques.mjs:83: * l'écrêtage / l'Alpha Lock de (c) — sinon le banc ne verrait pas le défaut qu'il
+bancs/banc-tuiles-calques.mjs:225:  // (c) — Alpha Lock, groupe, effet
+bancs/banc-tuiles-calques.mjs:230:  // (e) — A44 : écrêtage et Alpha Lock cuits dans la tuile (`clip` : écrêté sur le calque du dessous)
+bancs/banc-tuiles-calques.mjs:248:  { cle: 'verrou2', nom: 'Second calque à Alpha Lock', traits: [aplat(955, 965, 590, 30, C.vert)] }, // x 940..980, y 575..605
+bancs/banc-tuiles-calques.mjs:310:  // (e) : sous Alpha Lock APRÈS la gomme de son calque, à travers la bande et au-delà
+bancs/banc-tuiles-calques.mjs:311:  // de l'encre ; puis sous Alpha Lock DANS un écrêté, débordant de son encre et de sa base
+bancs/banc-tuiles-calques.mjs:318:  // (e) : un second calque à Alpha Lock, dont le trait traverse l'encre du PREMIER
+bancs/banc-tuiles-calques.mjs:457:  { cle: 'c-verrou-dans', groupe: 'c', nom: '(c) Alpha Lock, dans l’encre du calque', x: 170, y: 790, attendu: 'trait' },
+bancs/banc-tuiles-calques.mjs:458:  { cle: 'c-verrou-hors', groupe: 'c', nom: '(c) Alpha Lock, HORS de l’encre du calque', x: 290, y: 790, attendu: 'fond' },
+bancs/banc-tuiles-calques.mjs:475:  { cle: 'e-v-dans', groupe: 'e', nom: '(e) Alpha Lock après gomme : sur l’encre hors bande', x: 855, y: 500, attendu: { trait: 'verrousG' } },
+bancs/banc-tuiles-calques.mjs:476:  { cle: 'e-v-bande', sousBande: true, groupe: 'e', nom: '(e) Alpha Lock après gomme : SOUS la bande, plus d’encre : le fond', x: 895, y: 500, attendu: 'fond' },
+bancs/banc-tuiles-calques.mjs:477:  { cle: 'e-v-hors', groupe: 'e', nom: '(e) Alpha Lock après gomme : hors de l’encre : le fond', x: 995, y: 500, attendu: 'fond' },
+bancs/banc-tuiles-calques.mjs:479:  { cle: 'e-v-recouvre', groupe: 'e', nom: '(e) Alpha Lock : une encre PLUS RÉCENTE de son calque le recouvre (l’empilement tient)', x: 935, y: 500, attendu: C.turquoise },
+bancs/banc-tuiles-calques.mjs:482:  { cle: 'e-e-dans', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : sur son encre, dans la base', x: 855, y: 260, attendu: { trait: 'verrousV' } },
+bancs/banc-tuiles-calques.mjs:483:  { cle: 'e-e-base', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : dans la base, hors de son encre : la base', x: 945, y: 260, attendu: C.vert },
+bancs/banc-tuiles-calques.mjs:484:  { cle: 'e-e-hors', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : sur son encre, hors de la base : le fond', x: 818, y: 260, attendu: 'fond' },
+bancs/banc-tuiles-calques.mjs:485:  { cle: 'e-e-rien', groupe: 'e', nom: '(e) Alpha Lock dans un écrêté : ni encre ni base : le fond', x: 990, y: 260, attendu: 'fond' },
+bancs/banc-tuiles-calques.mjs:490:  { cle: 'e-raz-propre', groupe: 'e', nom: '(e) deux calques à Alpha Lock : le trait du 2e ne lit pas l’encre du 1er (bit propre remis à zéro)', x: 960, y: 525, attendu: C.rouge },
+bancs/banc-tuiles-calques.mjs:491:  { cle: 'e-raz-propre-2', groupe: 'e', nom: '(e) deux calques à Alpha Lock : le trait du 2e, sur son encre', x: 960, y: 590, attendu: { trait: 'verrous2' } },
+bancs/banc-tuiles-calques.mjs:750:  j.cas('prémisse · (c) UN trait sous Alpha Lock dans « Verrou alpha », de x < 167 à x > 293, couvrant y = 790', '1 trait alphaLocked',
+bancs/banc-tuiles-calques.mjs:763:  j.cas('prémisse · (e) UN trait sous Alpha Lock dans Verrou gommé, PLUS RÉCENT que sa bande, de x < 852 à x > 998 sur y = 500, sans toucher y = 524', '1 trait alphaLocked, order > bande',
+bancs/banc-tuiles-calques.mjs:770:  j.cas('prémisse · (e) UN trait sous Alpha Lock dans « Écrêté verrouillé », de x < 815 à x > 993 sur y = 260', '1 trait alphaLocked',
+bancs/banc-tuiles-calques.mjs:773:  j.cas('prémisse · (e) UN trait sous Alpha Lock dans le second calque verrouillé, de y < 522 à y > 593 sur x = 960', '1 trait alphaLocked',
+bancs/banc-tuiles-calques.mjs:902:    j.nonJoue('contre-preuve · le témoin (build sans le correctif) passe (a), (b), (e) et l’écrêtage / l’Alpha Lock de (c)', 'ENCRE_URL_TEMOIN absent — servir le build SANS le correctif et passer son URL')
+bancs/banc-tuiles-calques.mjs:913:    j.cas('contre-preuve · le témoin (build sans le correctif) passe (a), (b), (e) et l’écrêtage / l’Alpha Lock de (c)', '0 écart',
+bancs/banc-vignettes.mjs:11: *     l'existence de l'élément — sans texte résiduel et avec son `aria-label` ;
+bancs/banc-vignettes.mjs:175:      aria: b.getAttribute('aria-label'),
+bancs/banc-vignettes.mjs:457:     * remplacer. Et l'`aria-label` est ce qui remplace le libellé pour qui ne
+bancs/banc-vignettes.mjs:465:      'chaque tuile porte une toile ENCRÉE, aucun texte résiduel, son nom en aria-label',
+bancs/banc-vignettes.mjs:466:      '16 toiles · 16 encrées · 0 avec du texte · 16 avec un aria-label',
+bancs/banc-vignettes.mjs:467:      `${tuiles.length} tuiles · ${tuiles.length - sansToile.length} toiles · ${inkees} encrées · ${bavardes.length} avec texte · ${16 - sansAria.length} avec aria-label` +
+bancs/banc-vignettes.mjs:884:     * mouvement de souris avait laissé sous le curseur. Il est dessiné sur la
+bancs/banc-vignettes.mjs:916:    // Un VRAI mouvement de souris : c'est lui qui pose l'anneau sous le curseur.
+bancs/banc-vignettes.mjs:953:     * quatre portes s'actionnent donc sans souris : trois `input` dispatchés sur
+bancs/banc-vignettes.mjs:1003:      // Reposer l'anneau : un mouvement de souris, jamais un clic.
+bancs/banc-quickshape.mjs:465:     * échantillonne, la main tremble sous le seuil), une souris qu'on ne bouge
+bancs/banc-quickshape.mjs:467:     * lui le QuickShape à la souris.
+bancs/banc-quickshape.mjs:473:    let sourisForme = null
+bancs/banc-quickshape.mjs:485:        sourisForme = await forme(page)
+bancs/banc-quickshape.mjs:489:        const ok = sourisForme === 'ellipse' && v === true
+bancs/banc-quickshape.mjs:493:          { forme: sourisForme, verrou: v },
+bancs/banc-quickshape.mjs:496:        if (!ok) j.note(await tombe('qs-4bis-souris'))
+bancs/banc-quickshape.mjs:521:          `verrou = false (seul le pointerType diffère de 4bis, ${sourisForme === 'ellipse' ? 'qui a cristallisé' : 'qui n’a PAS cristallisé'})`,
+bancs/parcours/corpus-selections.mjs:218: * UNE SÉLECTION FERMÉE PAR ⏎ (mode Polygonal). C'est le SEUL geste de sélection
+bancs/parcours/corpus-selections.mjs:222:async function selectionPolygonale(page, cdp, sommets) {
+bancs/parcours/corpus-selections.mjs:278:/** Profondeur d'undo, telle que l'History la porte. */
+bancs/parcours/corpus-selections.mjs:923:  /* ───────── E15-E20 : Automatic, attributs, ⌘A ───────── */
+bancs/parcours/corpus-selections.mjs:950:      if (gene !== null) throw new Error(`glissement Automatic masqué : ${gene}`)
+bancs/parcours/corpus-selections.mjs:963:        const ids = await accordSelection(page, j, `Automatic seuil ${a.seuil}`)
+bancs/parcours/corpus-selections.mjs:1029:   * E17 — « Automatic est incompréhensible » (constat C6 de Reda).
+bancs/parcours/corpus-selections.mjs:1031:   * CE QUI EST ATTESTÉ : le mode Automatic porte un RÉGLAGE qui SURVIT au geste
+bancs/parcours/corpus-selections.mjs:1050:   *   3. LA PRÉMISSE S'AFFIRME (leçon n°86) : l'onglet Automatic est VISIBLE et
+bancs/parcours/corpus-selections.mjs:1108:        'prémisse : l’onglet Automatic est ARMÉ et visible',
+bancs/parcours/corpus-selections.mjs:1223:          `Automatic armé (onglet .actif) : le seuil ${a.seuil} % est porté par le libellé de l’onglet ` +
+bancs/parcours/corpus-selections.mjs:1442:      await selectionPolygonale(page, cdp, CB)
+bancs/parcours/corpus-selections.mjs:1462:      await selectionPolygonale(page, cdp, CA)
+bancs/parcours/corpus-selections.mjs:1508:      await selectionPolygonale(page, cdp, TOUT)
+bancs/parcours/corpus-selections.mjs:1558:      await selectionPolygonale(page, cdp, TOUT)
+bancs/parcours/corpus-selections.mjs:1574:      await selectionPolygonale(page, cdp, TOUT)
+bancs/parcours/corpus-selections.mjs:1678:      await selectionPolygonale(page, cdp, CA)
+bancs/parcours/corpus-selections.mjs:2553:      const lec = await page.evaluate(() => (document.getElementById('sel-simp-lecture')?.textContent ?? '').trim())
+bancs/banc-remplissage-noyau.mjs:807:  // même contour repassé en NOIR sous Alpha Lock. L'œil voit un cercle noir fermé ;
+bancs/banc-remplissage-noyau.mjs:822:  cas('esquisse claire + le même contour en NOIR sous Alpha Lock → FERMÉ', res.etat === 'zone' && carte.planPresence,
+bancs/banc-remplissage-noyau.mjs:1015:    mesureDeclaree('plan de présence (un trait sur dix sous Alpha Lock, vue de stress)', 'coût mesuré, sans budget propre',
+bancs/banc-surete-disque.mjs:141:    const el = document.getElementById('sans-sauvegarde')
+bancs/banc-surete-disque.mjs:271:        const note = await s.page.evaluate(() => document.getElementById('gal-note')?.textContent ?? '')
+bancs/parcours/outils.mjs:500:    const el = document.getElementById('sans-sauvegarde')
+bancs/parcours/outils.mjs:504:      couloir: document.body.classList.contains('sans-sauvegarde'),
+bancs/parcours/depart.mjs:7: *       geste souris de nav.ts), ⌘Z / ⇧⌘Z, un calque ajouté puis dessiné.
+bancs/parcours/depart.mjs:23:/** Un coup de molette « souris à crans » (deltaY entier ≥ 100, dx = 0) : c'est
+bancs/parcours/depart.mjs:44:/** PAN à la souris par le BOUTON DU MILIEU (nav.ts `isMousePan` : button 1),
+bancs/banc-qs-modificateurs.mjs:508: * de PRÉSENCE. La souris s'en dispense (`quickShapeArme()` l'en exempte), donc
+bancs/parcours/corpus-maladresse.mjs:307:          await page.setViewportSize({ width: 1280, height: 800 })
+bancs/parcours/corpus-maladresse.mjs:316:          await page.setViewportSize({ width: 1024, height: 680 })
+bancs/parcours/corpus-maladresse.mjs:1421:      await page.setViewportSize({ width: 1280, height: 800 - 56 })
+bancs/parcours/corpus-maladresse.mjs:1457:      // L'INSTRUMENT RÉEL des bancs n'est pas la souris sans bouton : c'est le
+bancs/parcours/corpus-maladresse.mjs:1459:      // Conclure de la souris sur le stylet serait mesurer une cible pour en
+bancs/parcours/corpus-maladresse.mjs:1478:      j.cas('PRÉMISSE L22 corrigée (souris) : Chrome n’ARRONDIT PAS les coordonnées des événements synthétiques', 'clientX/Y NON entiers en réception', `envoyés ${JSON.stringify(envoyes)} → reçus ${JSON.stringify(recus)}`, !arrondi)
+bancs/parcours/corpus-maladresse.mjs:1490:      j.note(`même invariant, deux instruments : au geste, 400,37 devient ${recus[0] ? recus[0][0] : '?'} (souris) et ${recusStylet[0] ? recusStylet[0][0] : '?'} (stylet) ; en calcul, 400,37 ≠ 400,38.`)
+bancs/parcours/corpus-maladresse.mjs:1504:          : `L22 corrigée VÉRIFIÉE aux DEUX instruments : 400,37 / 401,5 / 402,99 envoyés par CDP arrivent à ${JSON.stringify(recus)} (souris) et ${JSON.stringify(recusStylet)} (stylet pressé de geste(), l’instrument réel des bancs) — quantifiés en float32, PAS arrondis à l’entier. Ce qui reste vrai : le fractionnaire n’arrive jamais intact (Δ ≈ 5e-6 px) et la discipline tient (screenToWorld distingue 400,37 de 400,38, Δ monde ${direct.ecart}). L22 et la colonne « oracle » de Q24 ont été corrigées le 02/09 (« quantifie en float32 » et non « arrondit à l’entier »).`,
+bancs/parcours/corpus-maladresse.mjs:1677:          const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null
+bancs/banc-symetrie-profonde.mjs:62: *    au centre de la vue, style gardé (la sortie douce, annoncée), et la note
+bancs/banc-symetrie-profonde.mjs:502:    return document.getElementById('gd-note')?.textContent ?? ''
+bancs/banc-symetrie-profonde.mjs:1036:      await ancreAuCentre(page, j, 'trop loin · bouton à ×10⁶')
+bancs/banc-symetrie-profonde.mjs:1052:        'trop loin · prémisse — ancre JOIGNABLE (racine, ancêtre de la caméra) mais à plus de 2⁵³ px',
+bancs/banc-symetrie-profonde.mjs:1059:      const note = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+bancs/banc-symetrie-profonde.mjs:1061:        'trop loin · RIEN de tracé, et un indicateur qui dit « trop loin » (toast au passage, note du panneau)',
+bancs/banc-symetrie-profonde.mjs:1062:        '0 segment ; toast et note « hors de portée … trop loin »',
+bancs/banc-symetrie-profonde.mjs:1064:        tr.segs.length === 0 && /hors de port/i.test(toast1) && /trop loin/i.test(toast1) && /trop loin/i.test(note),
+bancs/banc-symetrie-profonde.mjs:1067:      // le PREMIER relâché de l'épisode « trop loin » : le refus s'y NOMME.
+bancs/banc-symetrie-profonde.mjs:1072:        'trop loin · ×10²⁰ — le PREMIER relâché de l’épisode nomme le refus « Symétrie suspendue … trop loin », et annonce la sortie douce',
+bancs/banc-symetrie-profonde.mjs:1073:        'toast « Symétrie suspendue … trop loin … rechoisis »',
+bancs/banc-symetrie-profonde.mjs:1075:        /sym/i.test(toastE) && /suspendue/i.test(toastE) && /trop loin/i.test(toastE) && /rechoisis/i.test(toastE),
+bancs/banc-symetrie-profonde.mjs:1100:        'trop loin · ×10³⁰ — pendant le geste : aucune réplique vive, aucune matrice',
+bancs/banc-symetrie-profonde.mjs:1107:       * d'être « trop loin » (prémisse), le refus a été dit au premier relâché ;
+bancs/banc-symetrie-profonde.mjs:1111:      const note30 = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+bancs/banc-symetrie-profonde.mjs:1113:        'trop loin · ×10³⁰ — au relâché : l’original SEUL ; même épisode, le refus déjà dit ne relance PAS de toast ; la note le dit toujours',
+bancs/banc-symetrie-profonde.mjs:1114:        'horsDePortee « loin » ; 1 trait ; aucun toast « suspendue » ; note « trop loin » et « Rechoisis »',
+bancs/banc-symetrie-profonde.mjs:1116:        g30.hors === 'loin' && neufs.length === 1 && !/suspendue/i.test(toast2) && /trop loin/i.test(note30) && /rechoisis/i.test(note30),
+bancs/banc-symetrie-profonde.mjs:1130:        'trop loin · l’index du nœud n’est pas agrandi : aucun trait du nœud (supprimés compris) au-delà de 2⁴⁰ unités',
+bancs/banc-symetrie-profonde.mjs:1143:      await ancreAuCentre(page, j, 'trop loin · « Réinitialiser »')
+bancs/banc-symetrie-profonde.mjs:1144:      await jouerMode(page, cdp, j, 'trop loin → réinitialisé', 'radial', false)
+bancs/banc-symetrie-profonde.mjs:1145:      j.cas('trop loin · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
+bancs/banc-symetrie-profonde.mjs:1212:        'loin à l’étage 1 · au relâché : l’original SEUL, et le refus NOMMÉ « trop loin »',
+bancs/banc-symetrie-profonde.mjs:1213:        '1 trait ; toast « Symétrie suspendue … trop loin »',
+bancs/banc-symetrie-profonde.mjs:1215:        neufs.length === 1 && /sym/i.test(toast2) && /trop loin/i.test(toast2),
+bancs/banc-symetrie-profonde.mjs:1352:   * territoire de la symétrie, revient au centre de la vue, style gardé — B1
+bancs/banc-symetrie-profonde.mjs:1419:      const note1 = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+bancs/banc-symetrie-profonde.mjs:1537:        'joignable · prémisse — la symétrie est SUSPENDUE (« trop loin »), ancre RACINE',
+bancs/banc-symetrie-profonde.mjs:1634:        'rafale · prémisse — la symétrie est allumée mais SUSPENDUE (« trop loin »)',
+bancs/banc-symetrie-profonde.mjs:1641:      const note = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+bancs/banc-symetrie-profonde.mjs:1644:        'rafale · le toast de transition et la note ANNONCENT la sortie douce (rechoisir le guide, style gardé)',
+bancs/banc-symetrie-profonde.mjs:1645:        'toast « hors de portée … rechoisis « Symétrie » … style gardé » ; note « Rechoisis « Symétrie » … style gardé »',
+bancs/banc-symetrie-profonde.mjs:1646:        `toast « ${(transition[0] ?? '').slice(0, 110)} » · note « …${note.slice(note.search(/rechoisis|réinitialiser/i), note.search(/rechoisis|réinitialiser/i) + 90)} »`,
+bancs/banc-symetrie-profonde.mjs:1647:        transition.length === 1 && /rechoisis « Symétrie »/i.test(transition[0]) && /style gardé/i.test(transition[0]) &&
+bancs/banc-symetrie-profonde.mjs:1648:          /rechoisis « Symétrie »/i.test(note) && /style gardé/i.test(note),
+bancs/banc-symetrie-profonde.mjs:1804:        'gomme · prémisse — la symétrie est allumée mais SUSPENDUE (étage 1, « trop loin »)',
+bancs/banc-symetrie-profonde.mjs:1962:        const note = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+bancs/banc-symetrie-profonde.mjs:1997:        const noteI = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+bancs/banc-symetrie-profonde.mjs:2038:        const noteG = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+bancs/banc-symetrie-profonde.mjs:2160:          note: await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? ''),
+bancs/banc-symetrie-profonde.mjs:2212:      const noteT = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')

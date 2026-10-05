@@ -1,5 +1,72 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ☁️ 2026-10-05 (~20:45) — PASSAGE SUR CLAUDE CLOUD (Reda : 5 % d'usage local) ; REPRISE = BLOC 7 (UI comme Procreate)
+>
+> **Prompt de reprise** : « Reprends le bloc 7 depuis le bandeau ☁️ du 05/10 en tête de `docs/prompts-reprise.md`. »
+> Lis d'abord ce bandeau, puis `docs/ui-procreate/5-audit-captures-reda-05-10.md` (§ 3, 4, 5, 6 = ordre et décisions de
+> Reda), `docs/protocole-modif.md`, `docs/memoire-locale/` (règles de Reda tirées de la mémoire locale de Claude, qui ne
+> suit pas dans le cloud).
+>
+> **Décisions de Reda (04-05/10)** :
+> - **L'UI d'abord** (« ça me donnera davantage envie de continuer »), le chantier de la coupe exacte du lasso ENSUITE ;
+> - « je veux vraiment que ça ressemble à Procreate » : l'apparence ET le comportement ;
+> - les Repères ne doivent jamais masquer le canvas → une **pellicule en bas** (audit § 5) ;
+> - « Terminé » du Studio en jaune-orangé, bloc d'essai sur le papier du document ;
+> - les testeurs utiliseront n'importe quel appareil.
+>
+> **Committé et poussé (04-05/10, vague10-theme)** :
+> - 84ad10d A84 : remettre une sélection au lasso à sa place = retour exact. C'est un filet, pas la cure ;
+> - db49eec + ac27d17 : conception de la coupe exacte. Variante R4-slots retenue sur la mesure de Codex (192 scènes GPU) ;
+> - c1b02d8 : audit des 27 captures de Reda contre Procreate ;
+> - **d1126a8 UI-2 : Studio de brosse plein écran** (leçon 206).
+>
+> **EN COURS — T2 « tout panneau tient dans l'écran »** : branche **`t2-panneaux-wip` (f839f50)**, base ac27d17, NON
+> gardée en 2e passe. Typecheck vert.
+> - **Fait** : `src/placement.ts` place chaque panneau sous son icône avec une pointe, borné à la fenêtre ; corps qui défile, en-têtes et onglets fixes. Le reste est branché dans `tools`, `layerpanel`, `palette` et `quickmenu`. `banc:panneaux` est passé de 54/132 sur HEAD à 132/132 (droitier) et 130/130 (gaucher), avec 8/8 contre-preuves. Les 17 bancs de non-régression étaient inchangés avant les corrections.
+> - **1re garde** : 0 bloquant, 4 À CORRIGER. Déjà corrigés sur la branche (non rejoués) :
+>   - (1) `rowdrag` croise la boîte qui défile (garde G20 : survoler l'en-tête fixe de Repères ne doit plus déposer à l'aveugle) ;
+>   - (2) `placement.ts` : écritures comparées, ou commentaire d'invariant corrigé. À VÉRIFIER.
+> - **RESTE** :
+>   - (3) prémisses des décors dans `banc-panneaux` (brosses-24-perso, calques-30, reperes-40, fusion-30, menu-calque-bas, galerie-16 : exiger les compteurs réels) ;
+>   - (4) sonde de boucle : MutationObserver `style`/`data-pointe` sur ~30 frames = 0, et un trait au vrai pointeur avec le compagnon couleur ouvert = 0 pose ;
+>   - NOTES 5-7, 9 : `liberer` ne doit pas effacer `left`/`top` des panneaux libres ; `unobserve` des barres dans `liberer` ; ignorer un `max-height` non px ; masquer la pointe de Fusion quand sa rangée est écrêtée ;
+>   - angles morts : coupe horizontale, passe avec ascenseurs visibles (`--hide-scrollbars`), cas connu des onglets du Hub (9 px à 100 %, 117 px à 160 %) nommé et non vert ;
+>   - puis rejouer `banc:panneaux` et les 17 bancs, faire la 2e passe de garde, et appliquer sur vague10-theme en UN commit propre, sans le lien `node_modules`.
+>
+> **ENSUITE — T1 « la prose part »** : le plan de Codex est `docs/codex-analyste/16-PLAN-T1-PROSE.md` (90 blocs, une décision chacun, banc rouge mesuré 66/138, harnais dans `preuves/t1-prose/`). La consigne d'implémentation est `15-BRIEF-IMPLEMENTATION-T1.md` : T1a = Préférences en rangées à la Procreate, puis T1b = le reste ; le vocabulaire part en T3+T5. Les chemins Mac du brief (worktree, port 4199, Codex) ne valent pas dans le cloud.
+> Puis, dans l'ordre de l'audit § 6 :
+> 1. T3+T5 : composants et vocabulaire ;
+> 2. barre du haut à la Procreate et pellicule des Repères ;
+> 3. bibliothèque de brosses ;
+> 4. popover allégé et carré pipette ;
+> 5. gomme ;
+> 6. barre latérale ;
+> 7. Calques ;
+> 8. Couleurs ;
+> 9. Actions ;
+> 10. Galerie ;
+> 11. Ajustements ;
+> 12. Sélection/Transformation ;
+> 13. Guides ;
+> 14. Texte ;
+> 15. QuickMenu.
+>
+> Petite tranche en attente : bibliothèque ouverte depuis la Gomme → la pastille `.ouvert` reste sur le bouton Brosse (`BOUTON_DE_POPOVER`).
+>
+> **APRÈS LE BLOC 7 — le vrai bug du lasso**. La sélection au lasso DÉFORME les traits sur sa ligne de coupe : copier une sélection partielle dans un calque + Alpha Lock le montre. Cause : la coupe transverse reconstruit les bords en rubans (aiguilles, coins perdus). Cure conçue : la coupe exacte « trait intact + pochoir », `docs/conception-coupe-exacte.md` § 13, protocole stencil R4-slots ; tranche 1 sous drapeau. Les analyses de Codex sont dans `docs/codex-analyste/` (10 → 13).
+>
+> **Spécificités du cloud** :
+> - Pas de hook post-commit dans un clone neuf : **pousser après CHAQUE commit** (`git push origin vague10-theme`) et le dire à Reda en cas d'échec.
+> - Pas de Codex : il tourne sur le Mac de Reda.
+> - Pas de build figé sur 4180 : pour son ressenti, Reda fera `git pull` puis `npm run dev` chez lui. Dire OÙ regarder chaque changement.
+> - Bancs Playwright en headless seulement (`npx playwright install chromium` si besoin).
+>
+> **Règles inchangées** :
+> - garde bloquante (`hot-path-guard`) + banc rouge → vert + un commit par tranche, message en français ;
+> - 3-4 agents au plus ;
+> - JAMAIS de merge sur main ni de mise en ligne sans Reda ;
+> - jamais « Endless Paper » dans le code ou l'UI.
+
 > # ⏸️ 2026-10-02 (~08:00) — PAUSE DEMANDÉE PAR REDA (tokens de la semaine) ; REPRISE LA SEMAINE PROCHAINE = BLOCS 1 + 7 PUIS LE MANDAT AUTONOME
 >
 > **Prompt de reprise** : « Reprends le mandat autonome V1 depuis le bandeau ⏸️ du 02/10 en tête de

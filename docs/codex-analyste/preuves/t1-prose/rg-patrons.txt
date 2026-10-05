@@ -1,0 +1,29 @@
+History
+Cards
+Polygonal
+Automatic
+Alpha Lock
+Chalkboard
+text-is\("Size"
+Size
+Se posera
+Texte posé
+Glisse horizontalement
+sens de la traînée
+remonte l’opacité
+remonte l.opacité
+souris
+trop loin
+rechoisis
+style gardé
+sans-sauvegarde
+filet-texte
+pref-gestes-conflit
+gal-note
+exp-lecture
+rej-lecture
+gd-note
+tx-note
+aria-label
+aria-labelledby
+sel-simp-lecture
