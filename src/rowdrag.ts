@@ -58,13 +58,22 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
    * G20). Hors de la liste = ANNULATION, comme Procreate et le Finder — le
    * pointillé de cible s'efface dès qu'on sort, revient dès qu'on rentre, et
    * le lâché ne décide plus rien. Le rect des RANGÉES est CROISÉ avec celui de
-   * `host` : la liste des repères n'est pas sa propre boîte défilante et son
-   * rect déborde sous la partie visible du panneau — le panneau borne donc là
-   * où la liste ne borne pas. Panneau refermé (`display: none`) : rects tous
-   * nuls, donc rien ne survole — même verdict que `hoteVivant`. */
+   * la boîte qui DÉFILE : la liste des repères n'est pas sa propre boîte
+   * défilante et son rect déborde de la partie visible — c'est le défilant qui
+   * borne là où la liste ne borne pas. Depuis le bloc 7 (T2), ce défilant est
+   * le CORPS du panneau (`.panneau-corps`), sous un en-tête FIXE : croisé avec
+   * la seule coquille, survoler le titre ou la barre « ＋ » comptait comme
+   * survoler la liste — l'espace s'ouvrait près d'une rangée cachée sous
+   * l'en-tête et le lâché y déposait (`banc:drag-rangees`, § 5 bis). Sans
+   * corps (Calques : la liste défile elle-même), la coquille borne comme
+   * avant. Le corps se cherche au moment du geste, pas à l'installation : la
+   * liste des palettes est bâtie hors du document, et le sous-arbre Couleurs
+   * déménage entre le dock et la fenêtre (T7). Panneau refermé
+   * (`display: none`) : rects tous nuls, donc rien ne survole — même verdict
+   * que `hoteVivant`. */
   function surLaListe(clientX: number, clientY: number): boolean {
     const l = rows.getBoundingClientRect()
-    const h = host.getBoundingClientRect()
+    const h = (rows.parentElement?.closest('.panneau-corps') ?? host).getBoundingClientRect()
     return (
       clientX >= Math.max(l.left, h.left) - MARGE_SURVOL &&
       clientX <= Math.min(l.right, h.right) + MARGE_SURVOL &&
@@ -145,10 +154,10 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
     const update = (clientX: number, clientY: number): void => {
       // Le fantôme est un enfant ABSOLU de `host` : son `top` se compte depuis
       // le haut du CONTENU, jamais depuis le haut de la partie visible. Quand
-      // `host` est lui-même la boîte qui défile — `#reperes` porte `max-height`
-      // + `overflow: auto`, là où les Calques délèguent leur ascenseur à la
-      // liste et gardent donc un `scrollTop` de panneau nul — il faut ajouter
-      // `scrollTop`, sinon le fantôme est dessiné d'autant TROP HAUT et vient
+      // `host` est lui-même la boîte qui défile — c'était `#reperes` jusqu'au
+      // bloc 7 (T2), qui délègue désormais son ascenseur à son corps, comme les
+      // Calques à leur liste : leur `scrollTop` de panneau est nul — il faut
+      // ajouter `scrollTop`, sinon le fantôme est dessiné d'autant TROP HAUT et vient
       // chevaucher les premières rangées pendant que l'espace de dépôt, mesuré
       // en coordonnées de viewport, reste juste : la rangée traînée semble être
       // à deux endroits et sa destination à un troisième. Reste l'épaisseur du

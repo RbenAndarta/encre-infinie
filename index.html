@@ -958,8 +958,117 @@
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
       }
+      /* ————— TOUT PANNEAU TIENT DANS L'ÉCRAN (bloc 7, T2) —————
+         La POSE (ancre, bornes, hauteur, pointe) est écrite par
+         `src/placement.ts` à chaque ouverture : les cotes `top`/`left`/`right`
+         des panneaux ci-dessous ne sont plus que la pose de repli d'un panneau
+         dont le bouton n'est pas rendu.
+         La coquille est une COLONNE qui ne défile jamais (sa pointe vit hors de
+         sa boîte et serait écrêtée) : en-tête et onglets y sont des frères fixes,
+         et SEUL le corps (`.panneau-corps`) défile quand la hauteur manque.
+         `min-height: 0` est ce qui lui permet de céder sous sa taille de contenu
+         (même raison que `#calques .rangées`). Ses marges latérales négatives
+         l'étendent au bord intérieur du liseré — l'ascenseur s'y range, et les
+         bandeaux qui débordent déjà du rembourrage (compteur du Texte) ne créent
+         pas d'ascenseur horizontal. */
       .popover.ouvert {
+        display: flex;
+        flex-direction: column;
+      }
+      .popover > * {
+        flex: none;
+      }
+      /* `overflow-x: hidden` : un corps ne défile JAMAIS de côté (un contenu
+         trop large, ou la gouttière d'un ascenseur toujours affiché, le ferait
+         glisser sous le trackpad) ; ce qui dépasse en largeur se voit au banc. */
+      .panneau-corps {
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
+      }
+      .popover > .panneau-corps {
+        margin: 0 -10px;
+        padding: 0 10px;
+      }
+      /* LA BORNE DE LA POSE. `placement.ts` écrit la place qui reste
+         (`--pose-max-h`, `--pose-max-w`, en unité de la boîte du panneau) et
+         marque `data-pose` ; un panneau qui a déjà son plafond le COMBINE par
+         `min()` dans sa propre règle (Texte, Repères, Actions…), plus spécifique
+         que celle-ci : la pose abaisse, elle ne relève jamais. */
+      [data-pose] {
+        max-height: var(--pose-max-h);
+        max-width: var(--pose-max-w);
+      }
+      /* RIEN NE BOUGE D'UN PIXEL QUAND RIEN NE DÉBORDE — mesuré au banc, panneau
+         par panneau, contre l'arbre d'avant. Un bloc défilant ne laisse plus
+         FUSIONNER ses marges avec celles de ses voisins : la première marge du
+         corps s'ajoutait à celle de l'en-tête (+8 px sous Ajustements, +10 sous
+         Texte, +8 sous Guides en « Aucun » et « Perspective »), la dernière à
+         celle du pied (+6 px sous la bibliothèque). L'en-tête confie donc sa
+         marge basse à un séparateur vide en tête du corps, qui fusionne avec la
+         première marge du contenu exactement comme l'en-tête le faisait ; et le
+         dernier réglage de la bibliothèque laisse la sienne au pied, qui en
+         porte une plus grande. */
+      #ajust > .pop-titre,
+      #texte > .pop-titre,
+      #guides > .gd-modes {
+        margin-bottom: 0;
+      }
+      #ajust > .panneau-corps::before,
+      #texte > .panneau-corps::before,
+      #guides > .panneau-corps::before {
+        content: '';
         display: block;
+        margin-bottom: 14px;
+      }
+      #guides > .panneau-corps::before {
+        margin-bottom: 8px;
+      }
+      #brosses > .panneau-corps > :last-child {
+        margin-bottom: 0;
+      }
+      /* LA POINTE (T9 pour les seuls Calques, T2 pour tous) — la flèche qui relie
+         un panneau au bouton qui l'a ouvert. `data-pointe` nomme le BORD qui la
+         porte, `--pointe-x/y` sa position dans la padding box : les deux sont
+         écrits par `src/placement.ts` sur la pose réelle, jamais figés ici. Haute
+         de 8 px et à 7 px hors de la boîte, elle recouvre le liseré de son bord. */
+      [data-pointe]::before {
+        content: '';
+        position: absolute;
+        background: var(--panneau);
+        -webkit-backdrop-filter: var(--flou);
+        backdrop-filter: var(--flou);
+      }
+      [data-pointe='haut']::before,
+      [data-pointe='bas']::before {
+        left: var(--pointe-x, 24px);
+        width: 16px;
+        height: 8px;
+      }
+      [data-pointe='haut']::before {
+        top: -7px;
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
+      }
+      [data-pointe='bas']::before {
+        bottom: -7px;
+        clip-path: polygon(0 0, 100% 0, 50% 100%);
+      }
+      [data-pointe='gauche']::before,
+      [data-pointe='droite']::before {
+        top: var(--pointe-y, 24px);
+        width: 8px;
+        height: 16px;
+      }
+      [data-pointe='gauche']::before {
+        left: -7px;
+        clip-path: polygon(100% 0, 100% 100%, 0 50%);
+      }
+      [data-pointe='droite']::before {
+        right: -7px;
+        clip-path: polygon(0 0, 100% 50%, 0 100%);
       }
       #brosses {
         right: 176px;
@@ -969,9 +1078,9 @@
         /* L1 : les familles et les brosses perso allongent la bibliothèque — sa
            hauteur se borne comme celle de `#calques` et `#actions` (52 d'ancrage
            + 12 de marge basse), sans quoi son bas deviendrait injoignable sur un
-           petit écran (un état sans sortie). */
-        max-height: calc(100vh - 64px);
-        overflow-y: auto;
+           petit écran (un état sans sortie). Le défilement est celui de son
+           corps (bloc 7, T2), le pied reste à l'écran. */
+        max-height: min(calc(100vh - 64px), var(--pose-max-h, 100vh));
       }
       /* Réglages de sélection (T8) : ancré AU-DESSUS de la barre de sélection
          d'où on l'ouvre, et pas en haut comme ses trois voisins — un panneau qui
@@ -1027,9 +1136,11 @@
            `width: 280px` en border-box, ce panneau serait le seul de la grille à
            mesurer 280 de boîte quand ses huit voisins en mesurent 302. On garde
            donc la borne PARTAGÉE (64 = 52 d'ancrage + 12 de marge basse) et on
-           lui retranche ce que la boîte ajoute (22). Vérifié : dépassement 0. */
-        max-height: calc(100vh - 64px - 22px);
-        overflow-y: auto;
+           lui retranche ce que la boîte ajoute (22). Vérifié : dépassement 0.
+           BLOC 7, T2 : ce n'est plus la coquille qui défile mais la vue
+           active (`.hub-vue.panneau-corps`) — les onglets restent à l'écran, et
+           la pointe que tous les panneaux portent désormais n'est pas écrêtée. */
+        max-height: min(calc(100vh - 64px - 22px), var(--pose-max-h, 100vh));
       }
       /* HUB ACTIONS À ONGLETS (vague 10, T1). Procreate n'a qu'une clé à
          molette, et son menu Actions EST un hub à onglets ; le nôtre en portait
@@ -1047,6 +1158,17 @@
         background: var(--voile-08);
         border-radius: var(--rayon-petit);
         margin-bottom: 12px;
+      }
+      /* Bloc 7, T2 : la coquille ne coupe plus (sa pointe vit hors d'elle). Or
+         les quatre onglets débordent DÉJÀ de leur bande — 9 px à 100 % de texte,
+         117 px à 160 %, soit 104 px PAR-DESSUS le dessin une fois la coquille
+         ouverte. La bande se coupe donc elle-même et défile sous le doigt (le
+         panneau entier défilait de côté avant) ; sans ascenseur visible, qui
+         ajouterait sa hauteur sous les onglets avec des barres « toujours
+         affichées ». La largeur des onglets est la tranche des composants (T3). */
+      #actions > .hub-onglets {
+        overflow-x: auto;
+        scrollbar-width: none;
       }
       #actions .hub-onglets button {
         flex: 1;
@@ -1229,7 +1351,7 @@
            basse ne bouge pas. */
         top: 52px;
         width: 380px;
-        max-height: calc(100vh - 64px);
+        max-height: min(calc(100vh - 64px), var(--pose-max-h, 100vh));
         /* Les 380 px du document sont la largeur MESURÉE À L'ÉCRAN, bord
            compris. Sans cette ligne, le rembourrage de `.popover` et son liseré
            s'ajoutent par-dessus et la colonne sort à 402 — mesuré au banc, qui a
@@ -1251,29 +1373,9 @@
       #calques .pied {
         flex: none;
       }
-      /* ————— LE CARET (T9, écart n°07) —————
-         Chaque panneau Procreate porte une flèche vers le bouton qui l'a
-         ouvert : sans elle un panneau qui apparaît FLOTTE, avec elle il est
-         manifestement issu du geste qu'on vient de faire. C'est le lien de
-         causalité de l'interface, et il manquait partout.
-
-         Posé ici sur le seul panneau Calques — la colonne est la surface que
-         Reda a nommée prioritaire, et un caret se juge sur une surface avant
-         d'être généralisé à onze. `--caret-x` est écrit par `tools.ts` à
-         l'ouverture (centre du bouton − bord du panneau − 8) : il suit donc le
-         bouton, y compris en mode gaucher, sans qu'aucune valeur soit figée. */
-      #calques::before {
-        content: '';
-        position: absolute;
-        top: -7px;
-        left: var(--caret-x, 24px);
-        width: 16px;
-        height: 8px;
-        background: var(--panneau);
-        -webkit-backdrop-filter: var(--flou);
-        backdrop-filter: var(--flou);
-        clip-path: polygon(50% 0, 100% 100%, 0 100%);
-      }
+      /* LE CARET (T9, écart n°07), posé ici sur les seuls Calques — « un caret se
+         juge sur une surface avant d'être généralisé à onze » —, est devenu la
+         pointe de TOUS les panneaux (`[data-pointe]::before`, bloc 7 T2). */
 
       /* — popover brosses — */
       #brosses .grille {
@@ -1437,6 +1539,23 @@
            DÉMÉNAGE entre le dock et la fenêtre flottante (T7), le fantôme doit
            donc se positionner contre LUI et pas contre un dock masqué. */
         position: relative;
+        /* Bloc 7, T2 : il CÈDE sous sa taille de contenu quand le dock ou la
+           fenêtre sont plafonnés à la fenêtre du navigateur — c'est alors sa vue
+           (`.cc-corps`) qui défile, l'en-tête, la palette et les onglets du pied
+           restent à l'écran. */
+        min-height: 0;
+      }
+      #palette > #selecteur-couleur {
+        flex: 0 1 auto;
+      }
+      /* Le corps de la vue s'étend jusqu'au liseré, comme celui des autres
+         panneaux (`.popover > .panneau-corps`) : il ne coupe qu'au bord de la
+         coquille. Mesuré au banc : la rangée de modes d'Harmonie déborde DÉJÀ de
+         4 px à gauche (« Compl. »), que le rembourrage laissait voir — coupé au
+         bord de la vue, le bouton perdait son liseré. */
+      #selecteur-couleur > .cc-corps {
+        margin: 0 -10px;
+        padding: 0 10px;
       }
       /* — Color Companion (T7) : le panneau couleur en fenêtre flottante — */
       /* Quand il flotte, le dock ne montre RIEN : le sous-arbre est parti dans
@@ -1456,6 +1575,12 @@
         padding: 0 10px 10px;
         color: var(--texte);
         box-shadow: 0 14px 40px var(--ombre-50);
+        /* Bornée à la fenêtre comme les panneaux (bloc 7, T2) : une colonne dont
+           le sélecteur cède, pour que sa vue défile au lieu de sortir de l'écran.
+           `display` reste piloté par `palette.ts` (`none` en ligne quand elle
+           est cachée). */
+        display: flex;
+        flex-direction: column;
       }
       /* Poignée grise : la seule zone qui déplace la fenêtre (le reste du
          panneau garde ses gestes). `touch-action: none` — le geste est piloté
@@ -2631,6 +2756,11 @@
         display: none;
       }
       /* popover blend + opacité (façon Procreate : la lettre ouvre mode + opacité) */
+      /* Bloc 7, T2 : une colonne posée par `src/placement.ts` contre le panneau
+         Calques (du côté libre : à droite chez un gaucher), plafonnée à la
+         fenêtre ; l'opacité reste en tête, la liste des modes prend ce qui reste
+         et défile seule — c'est elle qui « s'étire sur la hauteur disponible »,
+         comme le faisait le plafond calculé à la main. */
       #blend-pop {
         position: fixed;
         width: 200px;
@@ -2641,7 +2771,11 @@
         z-index: 30;
         box-shadow: 0 10px 34px var(--ombre-45);
         display: none;
+        flex-direction: column;
         color: var(--texte);
+      }
+      #blend-pop > * {
+        flex: none;
       }
       #blend-pop .libelle {
         font-size: 0.6875rem;
@@ -2649,7 +2783,8 @@
         margin: 2px 0 4px;
       }
       #blend-pop .modes {
-        max-height: 320px;
+        flex: 0 1 auto;
+        min-height: 0;
         overflow-y: auto;
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
@@ -2693,8 +2828,15 @@
         color: var(--sur-accent);
       }
       /* menu contextuel calque */
+      /* Bloc 7, T2 : posé au point du clic et borné à la fenêtre par
+         `src/placement.ts` ; s'il est plus haut que la place, il défile (pas de
+         pointe : il n'a pas de bouton à viser). `max-content` : sa largeur ne
+         dépend plus de la place restante à sa droite — la pose le mesure là où
+         il est, sans le déplacer d'abord (et l'ancien repli du libellé sous un
+         clic près du bord disparaît). */
       #calque-menu,
       #groupe-menu {
+        width: max-content;
         position: fixed;
         background: var(--panneau);
         border: 1px solid var(--bord);
@@ -2703,6 +2845,9 @@
         z-index: 31;
         display: none;
         box-shadow: 0 10px 30px var(--ombre-45);
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
       }
       #calque-menu button,
       #groupe-menu button {
@@ -2838,7 +2983,7 @@
         left: 50%;
         transform: translateX(-50%);
         width: 380px;
-        max-width: calc(100vw - 24px);
+        max-width: min(calc(100vw - 24px), var(--pose-max-w, 100vw));
         background: var(--panneau);
         backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
@@ -3016,7 +3161,6 @@
         transform: translate(-50%, -50%);
         max-width: min(880px, calc(100vw - 32px));
         max-height: calc(100vh - 96px);
-        overflow: auto;
         background: var(--panneau);
         backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
@@ -3026,9 +3170,15 @@
         box-shadow: 0 18px 54px var(--ombre-50);
         z-index: 60;
         display: none;
+        flex-direction: column;
       }
+      /* Bloc 7, T2 : la coquille ne défile plus — le titre et la croix restaient
+         en haut du contenu et partaient avec lui. Seules les colonnes défilent,
+         dans un corps qui les ENVELOPPE : des colonnes CSS bornées en hauteur
+         déborderaient en largeur (une troisième colonne hors cadre), pas vers
+         le bas. */
       #aide.ouvert {
-        display: block;
+        display: flex;
       }
       #aide h2 {
         margin: 0 0 12px;
@@ -3679,9 +3829,9 @@
         /* LA BORNE DE `#actions`, reprise telle quelle (même calcul, même
            raison) : en rangées, le menu mesure ≈ 800 px et la fenêtre du
            MacBook Air en offre 788 sous l'ancrage — sans borne, « Glitch »
-           tombait hors de l'écran, un bas injoignable. */
-        max-height: calc(100vh - 64px - 22px);
-        overflow-y: auto;
+           tombait hors de l'écran, un bas injoignable. Ce n'est plus la
+           coquille qui défile mais son corps (bloc 7, T2) : le titre reste. */
+        max-height: min(calc(100vh - 64px - 22px), var(--pose-max-h, 100vh));
       }
       #ajust .aj-moitie {
         margin: 8px 0 6px;
@@ -4074,8 +4224,9 @@
       #texte {
         left: 310px; /* sous le bloc propre à Encre (P6), cf. `#guides` */
         width: 280px;
-        max-height: 76vh;
-        overflow: auto;
+        /* Bloc 7, T2 : la coquille ne défile plus, son corps oui — le titre
+           reste à l'écran, le compteur reste collé en haut du corps. */
+        max-height: min(76vh, var(--pose-max-h, 100vh));
       }
       /* LE COMPTEUR COURT (T10) — collé en haut du panneau qui DÉFILE. Fond
          OPAQUE (`--charbon-plein`, le repli des deux thèmes) et non `--panneau`,
@@ -4186,8 +4337,9 @@
            bouton tant que celui-ci suivait la Galerie. */
         left: 310px;
         width: 280px;
-        max-height: 70vh;
-        overflow: auto;
+        /* Bloc 7, T2 : la coquille ne défile plus, son corps oui — titre et
+           barre d'ajout restent à l'écran. */
+        max-height: min(70vh, var(--pose-max-h, 100vh));
         position: fixed;
       }
       #reperes .rep-barre {
@@ -4637,7 +4789,7 @@
         top: 0;
         transform: translate(-110px, -140px);
         width: 220px;
-        max-height: 280px;
+        max-height: min(280px, var(--pose-max-h, 100vh));
         overflow-y: auto;
         background: var(--panneau);
         border: 1px solid var(--bord);
@@ -5058,26 +5210,28 @@
          l'aide-mémoire — aucun coût tant qu'il est fermé. -->
     <div id="sel-reglages" class="popover">
       <div class="pop-titre">Signalétique de la sélection</div>
-      <label class="sel-rgl">
-        <span>Remplissage</span>
-        <input id="sel-rgl-fill" type="checkbox" checked />
-      </label>
-      <label class="sel-rgl">
-        <span>Visibilité <b id="sel-rgl-mix-val">65 %</b></span>
-        <input id="sel-rgl-mix" type="range" min="20" max="80" step="1" value="65" />
-      </label>
-      <label class="sel-rgl">
-        <span>Feather <b id="sel-rgl-feather-val">0 px</b></span>
-        <input id="sel-rgl-feather" type="range" min="0" max="24" step="0.5" value="0" />
-      </label>
-      <label class="sel-rgl">
-        <span>Hachures animées</span>
-        <input id="sel-rgl-ants" type="checkbox" />
-      </label>
-      <p class="sel-rgl-note">
-        Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne
-        change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.
-      </p>
+      <div class="panneau-corps">
+        <label class="sel-rgl">
+          <span>Remplissage</span>
+          <input id="sel-rgl-fill" type="checkbox" checked />
+        </label>
+        <label class="sel-rgl">
+          <span>Visibilité <b id="sel-rgl-mix-val">65 %</b></span>
+          <input id="sel-rgl-mix" type="range" min="20" max="80" step="1" value="65" />
+        </label>
+        <label class="sel-rgl">
+          <span>Feather <b id="sel-rgl-feather-val">0 px</b></span>
+          <input id="sel-rgl-feather" type="range" min="0" max="24" step="0.5" value="0" />
+        </label>
+        <label class="sel-rgl">
+          <span>Hachures animées</span>
+          <input id="sel-rgl-ants" type="checkbox" />
+        </label>
+        <p class="sel-rgl-note">
+          Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne
+          change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.
+        </p>
+      </div>
     </div>
     <!-- SIMPLIFIER (vague 6, T16b) : réduire le nombre de points d'un tracé
          sélectionné. Le curseur est BORNÉ à la zone mesurée au banc (0 à 1,0 px
@@ -5085,21 +5239,23 @@
          de géométrie sans chiffre serait invérifiable (leçon n°78). -->
     <div id="sel-simplify" class="popover">
       <div class="pop-titre">Simplifier le tracé</div>
-      <label class="sel-rgl">
-        <span>Tolérance <b id="sel-simp-val">0,25 px</b></span>
-        <input id="sel-simp-tol" type="range" min="0" max="1" step="0.05" value="0.25" />
-      </label>
-      <p class="sel-rgl-note" id="sel-simp-lecture">Sélectionnez des traits.</p>
-      <button id="sel-simp-appliquer" class="pop-action" title="Réécrit les points des traits sélectionnés (⌘Z les rend au bit près)">
-        Appliquer
-      </button>
-      <p class="sel-rgl-note">
-        La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc
-        la même fraction de largeur quel que soit le zoom du tracé. Mesuré :
-        <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
-        au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
-        Il n'y a pas d'aperçu : la sortie est ⌘Z.
-      </p>
+      <div class="panneau-corps">
+        <label class="sel-rgl">
+          <span>Tolérance <b id="sel-simp-val">0,25 px</b></span>
+          <input id="sel-simp-tol" type="range" min="0" max="1" step="0.05" value="0.25" />
+        </label>
+        <p class="sel-rgl-note" id="sel-simp-lecture">Sélectionnez des traits.</p>
+        <button id="sel-simp-appliquer" class="pop-action" title="Réécrit les points des traits sélectionnés (⌘Z les rend au bit près)">
+          Appliquer
+        </button>
+        <p class="sel-rgl-note">
+          La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc
+          la même fraction de largeur quel que soit le zoom du tracé. Mesuré :
+          <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
+          au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
+          Il n'y a pas d'aperçu : la sortie est ⌘Z.
+        </p>
+      </div>
     </div>
     <!-- PARTAGER (vague 7, T1) : export PNG / JPEG. Écrit en dur comme ses deux
          voisins — aucun coût tant qu'il est fermé. La ligne de lecture porte les
@@ -5162,7 +5318,7 @@
         </button>
       </div>
       <div
-        class="hub-vue actif"
+        class="hub-vue panneau-corps actif"
         id="hub-vue-partager"
         role="tabpanel"
         aria-labelledby="hub-tab-partager"
@@ -5296,7 +5452,7 @@
            consommateur → persistance → défaut sans rien risquer d'autre. Les
            valeurs d'usine SONT le comportement d'avant la tranche : qui n'ouvre
            jamais cet onglet ne voit rien changer. -->
-      <div class="hub-vue" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
+      <div class="hub-vue panneau-corps" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
         <!-- APPARENCE (T3). Quatre états, dont deux DÉRIVÉS : « Auto » suit le
              système, « Papier » suit le thème de canvas. L'état courant se lit
              sur le bouton actif ET sur la ligne de lecture en dessous, qui dit
@@ -5506,7 +5662,7 @@
            s'ouvre toujours sur Partager, donc ne paie rien (garantie de la T1).
            Le coût et la date du calcul sont AFFICHÉS : un chiffre qui ne dit ni
            quand ni comment il a été obtenu est invérifiable (leçon n°78). -->
-      <div class="hub-vue" id="hub-vue-info" role="tabpanel" aria-labelledby="hub-tab-info">
+      <div class="hub-vue panneau-corps" id="hub-vue-info" role="tabpanel" aria-labelledby="hub-tab-info">
         <div class="pop-titre">Ce document</div>
         <p class="sel-rgl-note" id="info-doc"></p>
         <div class="pop-titre">Contenu</div>
@@ -5528,7 +5684,7 @@
            vit dans l'aide-mémoire complet, et deux listes de la même chose
            divergent à la première touche ajoutée (leçon n°60). Il donne les
            trois gestes qu'on ne devine pas, et la PORTE vers le reste. -->
-      <div class="hub-vue" id="hub-vue-aide" role="tabpanel" aria-labelledby="hub-tab-aide">
+      <div class="hub-vue panneau-corps" id="hub-vue-aide" role="tabpanel" aria-labelledby="hub-tab-aide">
         <div class="pop-titre">Se déplacer</div>
         <p class="sel-rgl-note">
           <b>Pincer</b> ou <b>ctrl + molette</b> : zoom · <b>espace + glisser</b>
@@ -5557,64 +5713,66 @@
          un bug. -->
     <div id="ajust" class="popover">
       <div class="pop-titre">Ajustements</div>
-      <p class="sel-rgl-note aj-moitie">
-        <b>Corrections</b> — vectorielles : la couleur de tes traits est
-        réécrite, donc <b>nette à tout zoom</b>, annulable au bit, exportée juste.
-      </p>
-      <button id="ajust-hsb" class="pop-action" title="Décaler la teinte, la saturation et la luminosité de l’encre du calque actif">
-        Teinte, saturation, luminosité
-      </button>
-      <button id="ajust-balance" class="pop-action" title="Trois axes appariés Rouge↔Cyan / Vert↔Magenta / Bleu↔Jaune, par plage tonale (ombres, tons moyens, hautes lumières)">
-        Balance des couleurs
-      </button>
-      <button id="ajust-invert" class="pop-action" title="Inverse la couleur de chaque trait du calque actif — l’aperçu est immédiat, Appliquer ou Annuler concluent">
-        Inverser
-      </button>
-      <button id="ajust-curves" class="pop-action" title="Graphe à 11 nœuds, courbes Gamma / R / V / B, histogramme pondéré par l’encre du calque">
-        Courbes
-      </button>
-      <button id="ajust-gradient" class="pop-action" title="La couleur de chaque trait remplacée par celle d’un dégradé, à sa clarté — 8 préréglages ou un dégradé à toi">
-        Carte de dégradé
-      </button>
-      <hr class="exp-sep" />
-      <p class="sel-rgl-note aj-moitie">
-        <b>Effets</b> — rendus à une échelle donnée : un flou ne se
-        re-tessellise pas, aucun logiciel ne sait faire ça. Un effet reste
-        <b>vivant sur son calque</b> (il n'est jamais cuit), il est absent de la
-        <b>vue dense</b>, et un zoom assez fort finit par montrer le grain de
-        son calcul.
-      </p>
-      <button id="ajust-blur" class="pop-action" title="Flou gaussien du calque actif — rayon en unités de dessin, donc le flou suit le dessin quand on zoome">
-        Flou gaussien
-      </button>
-      <button id="ajust-motion" class="pop-action" title="Flou de mouvement — glisse sur le canvas dans la direction voulue : le geste donne la direction ET la course">
-        Flou de mouvement
-      </button>
-      <button id="ajust-sharpen" class="pop-action" title="Renforce les transitions clair/sombre — masque flou, rayon en pixels d’écran">
-        Netteté
-      </button>
-      <button id="ajust-noise" class="pop-action" title="Bruit procédural ancré au dessin — Clouds / Billows / Ridges, Scale / Octaves / Turbulence">
-        Bruit
-      </button>
-      <button id="ajust-bloom" class="pop-action" title="Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l’encre">
-        Lueur (Bloom)
-      </button>
-      <button id="ajust-chroma" class="pop-action" title="Décale les plans rouge et bleu — radial autour d’un point focal déplaçable, ou uniforme">
-        Aberration chromatique
-      </button>
-      <button id="ajust-persp" class="pop-action" title="Flou radial autour d’un disque déplaçable — Positional ou Directional">
-        Flou de perspective
-      </button>
-      <button id="ajust-trame" class="pop-action" title="Trame d’imprimerie — Full Color, Screen Print, Newspaper">
-        Trame (Halftone)
-      </button>
-      <button id="ajust-glitch" class="pop-action" title="Corruption de signal — Artifact, Wave, Signal, Diverge">
-        Glitch
-      </button>
-      <p class="sel-rgl-note">
-        Un ajustement porte sur le <b>calque actif</b> seul, et <b>rien ne
-        s'engage en silence</b> : sortir sans « Appliquer » annule.
-      </p>
+      <div class="panneau-corps">
+        <p class="sel-rgl-note aj-moitie">
+          <b>Corrections</b> — vectorielles : la couleur de tes traits est
+          réécrite, donc <b>nette à tout zoom</b>, annulable au bit, exportée juste.
+        </p>
+        <button id="ajust-hsb" class="pop-action" title="Décaler la teinte, la saturation et la luminosité de l’encre du calque actif">
+          Teinte, saturation, luminosité
+        </button>
+        <button id="ajust-balance" class="pop-action" title="Trois axes appariés Rouge↔Cyan / Vert↔Magenta / Bleu↔Jaune, par plage tonale (ombres, tons moyens, hautes lumières)">
+          Balance des couleurs
+        </button>
+        <button id="ajust-invert" class="pop-action" title="Inverse la couleur de chaque trait du calque actif — l’aperçu est immédiat, Appliquer ou Annuler concluent">
+          Inverser
+        </button>
+        <button id="ajust-curves" class="pop-action" title="Graphe à 11 nœuds, courbes Gamma / R / V / B, histogramme pondéré par l’encre du calque">
+          Courbes
+        </button>
+        <button id="ajust-gradient" class="pop-action" title="La couleur de chaque trait remplacée par celle d’un dégradé, à sa clarté — 8 préréglages ou un dégradé à toi">
+          Carte de dégradé
+        </button>
+        <hr class="exp-sep" />
+        <p class="sel-rgl-note aj-moitie">
+          <b>Effets</b> — rendus à une échelle donnée : un flou ne se
+          re-tessellise pas, aucun logiciel ne sait faire ça. Un effet reste
+          <b>vivant sur son calque</b> (il n'est jamais cuit), il est absent de la
+          <b>vue dense</b>, et un zoom assez fort finit par montrer le grain de
+          son calcul.
+        </p>
+        <button id="ajust-blur" class="pop-action" title="Flou gaussien du calque actif — rayon en unités de dessin, donc le flou suit le dessin quand on zoome">
+          Flou gaussien
+        </button>
+        <button id="ajust-motion" class="pop-action" title="Flou de mouvement — glisse sur le canvas dans la direction voulue : le geste donne la direction ET la course">
+          Flou de mouvement
+        </button>
+        <button id="ajust-sharpen" class="pop-action" title="Renforce les transitions clair/sombre — masque flou, rayon en pixels d’écran">
+          Netteté
+        </button>
+        <button id="ajust-noise" class="pop-action" title="Bruit procédural ancré au dessin — Clouds / Billows / Ridges, Scale / Octaves / Turbulence">
+          Bruit
+        </button>
+        <button id="ajust-bloom" class="pop-action" title="Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l’encre">
+          Lueur (Bloom)
+        </button>
+        <button id="ajust-chroma" class="pop-action" title="Décale les plans rouge et bleu — radial autour d’un point focal déplaçable, ou uniforme">
+          Aberration chromatique
+        </button>
+        <button id="ajust-persp" class="pop-action" title="Flou radial autour d’un disque déplaçable — Positional ou Directional">
+          Flou de perspective
+        </button>
+        <button id="ajust-trame" class="pop-action" title="Trame d’imprimerie — Full Color, Screen Print, Newspaper">
+          Trame (Halftone)
+        </button>
+        <button id="ajust-glitch" class="pop-action" title="Corruption de signal — Artifact, Wave, Signal, Diverge">
+          Glitch
+        </button>
+        <p class="sel-rgl-note">
+          Un ajustement porte sur le <b>calque actif</b> seul, et <b>rien ne
+          s'engage en silence</b> : sortir sans « Appliquer » annule.
+        </p>
+      </div>
     </div>
     <!-- LA BARRE DU MODE (vague 9, T1). On ENTRE dans un mode, donc il est
          nommé, sa portée est écrite, sa valeur se lit en direct et ses sorties
@@ -5726,11 +5884,13 @@
           🗂 Dossier
         </button>
       </div>
-      <div id="rep-liste"></div>
-      <button id="rep-lien" class="pop-action sobre" title="Copier une adresse qui rouvre le canvas sur la vue courante">
-        ⧉ Copier le lien de la vue
-      </button>
-      <p class="sel-rgl-note" id="rep-note"></p>
+      <div class="panneau-corps">
+        <div id="rep-liste"></div>
+        <button id="rep-lien" class="pop-action sobre" title="Copier une adresse qui rouvre le canvas sur la vue courante">
+          ⧉ Copier le lien de la vue
+        </button>
+        <p class="sel-rgl-note" id="rep-note"></p>
+      </div>
     </div>
     <!-- GUIDES DE DESSIN (vague 8, T1) : l'écran d'édition, COMMUN à tous les
          modes de guide (les tranches 8.2-8.4 ajouteront des boutons de mode et
@@ -5760,93 +5920,95 @@
           Perspective
         </button>
       </div>
-      <!-- PERSPECTIVE (8.4). Taper pour poser un point est une NOUVEAUTÉ de
-           grammaire dans ce projet : le panneau le dit en toutes lettres, et
-           l'état vide est nommé plutôt que laissé muet. -->
-      <div id="gd-persp-bloc" style="display: none">
-        <p class="sel-rgl-note" id="gd-pf-compte"></p>
-        <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner)">
-          ✕ Retirer le point sélectionné
-        </button>
-        <p class="sel-rgl-note">
-          <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
-          un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
-          horizontale par le premier point, puis la droite qui joint les deux
-          premiers.
-        </p>
+      <div class="panneau-corps">
+        <!-- PERSPECTIVE (8.4). Taper pour poser un point est une NOUVEAUTÉ de
+             grammaire dans ce projet : le panneau le dit en toutes lettres, et
+             l'état vide est nommé plutôt que laissé muet. -->
+        <div id="gd-persp-bloc" style="display: none">
+          <p class="sel-rgl-note" id="gd-pf-compte"></p>
+          <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner)">
+            ✕ Retirer le point sélectionné
+          </button>
+          <p class="sel-rgl-note">
+            <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
+            un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
+            horizontale par le premier point, puis la droite qui joint les deux
+            premiers.
+          </p>
+        </div>
+        <div id="gd-grille-bloc" style="display: none">
+          <label class="sel-rgl">
+            <span>Pas (px monde)</span>
+            <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
+          </label>
+          <p class="sel-rgl-note">
+            Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
+            <b>décades</b> (×10), pour que la maille reste lisible du dézoom
+            extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
+            densité à l’écran.
+          </p>
+        </div>
+        <!-- Les QUATRE modes du handbook, avec leur nombre de copies écrit dans
+             l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->
+        <div id="gd-kinds" class="gd-modes" style="display: none">
+          <button id="gd-sym-v" title="Axe VERTICAL : le miroir est gauche / droite — 2 copies">Verticale</button>
+          <button id="gd-sym-h" title="Axe HORIZONTAL : le miroir est haut / bas — 2 copies">Horizontale</button>
+          <button id="gd-sym-quadrant" title="Deux axes croisés : le geste se répète dans les 4 quadrants — 4 copies">
+            Quadrant
+          </button>
+          <button id="gd-sym-radial" title="Quatre axes (horizontal, vertical, deux diagonales) : 8 segments — 8 copies">
+            Radial
+          </button>
+        </div>
+        <div id="gd-rot-bloc" style="display: none">
+          <label class="sel-rgl">
+            <span>Rotationnel</span>
+            <input id="gd-rotational" type="checkbox" />
+          </label>
+          <p class="sel-rgl-note">
+            Décoché = <b>miroir</b> : les copies sont retournées (un « L » devient
+            un « ⅃ »). Coché = <b>rotationnel</b> : elles sont <b>tournées</b>, le
+            « L » reste un « L ». Même nombre de copies dans les deux cas.
+            <br />
+            En rotationnel, l’<b>orientation de l’axe ne compte plus</b> :
+            <b>Verticale et Horizontale donnent le même résultat</b> (le demi-tour),
+            seule la ligne affichée change.
+          </p>
+        </div>
+        <!-- DRAWING ASSIST (8.5) : la seule chose de la vague qui touche le
+             trait lui-même. L'interrupteur vit ici ET sur la rangée du calque
+             (pastille « A ») — deux fenêtres sur le même état, jamais deux états. -->
+        <div id="gd-assist-bloc" style="display: none">
+          <label class="sel-rgl">
+            <span>Assistance (calque actif)</span>
+            <input id="gd-assist" type="checkbox" />
+          </label>
+          <p class="sel-rgl-note">
+            Les tracés de ce calque se <b>calent sur le guide</b> : les huit
+            premiers pixels choisissent la direction, la suite y reste. Les autres
+            calques restent libres — la pastille <b>A</b> de leur rangée dit
+            lesquels sont assistés, et un clic dessus la retire.
+          </p>
+        </div>
+        <div id="gd-reglages" style="display: none">
+          <label class="sel-rgl">
+            <span>Couleur</span>
+            <input id="gd-couleur" type="color" value="#2662d9" />
+          </label>
+          <label class="sel-rgl">
+            <span>Opacité</span>
+            <input id="gd-opacite" type="range" min="5" max="100" step="1" value="55" />
+          </label>
+          <label class="sel-rgl">
+            <span>Épaisseur</span>
+            <input id="gd-epaisseur" type="range" min="0.5" max="6" step="0.5" value="1.5" />
+          </label>
+          <button id="gd-reset" class="pop-action" title="Couleur, opacité, épaisseur et inclinaison d'usine, axe recentré sur la vue — le MODE ne change pas (« Aucun » l'éteint)">
+            ↺ Réinitialiser le guide
+          </button>
+        </div>
+        <p class="sel-rgl-note" id="gd-note"></p>
       </div>
-      <div id="gd-grille-bloc" style="display: none">
-        <label class="sel-rgl">
-          <span>Pas (px monde)</span>
-          <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
-        </label>
-        <p class="sel-rgl-note">
-          Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
-          <b>décades</b> (×10), pour que la maille reste lisible du dézoom
-          extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
-          densité à l’écran.
-        </p>
-      </div>
-      <!-- Les QUATRE modes du handbook, avec leur nombre de copies écrit dans
-           l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->
-      <div id="gd-kinds" class="gd-modes" style="display: none">
-        <button id="gd-sym-v" title="Axe VERTICAL : le miroir est gauche / droite — 2 copies">Verticale</button>
-        <button id="gd-sym-h" title="Axe HORIZONTAL : le miroir est haut / bas — 2 copies">Horizontale</button>
-        <button id="gd-sym-quadrant" title="Deux axes croisés : le geste se répète dans les 4 quadrants — 4 copies">
-          Quadrant
-        </button>
-        <button id="gd-sym-radial" title="Quatre axes (horizontal, vertical, deux diagonales) : 8 segments — 8 copies">
-          Radial
-        </button>
-      </div>
-      <div id="gd-rot-bloc" style="display: none">
-        <label class="sel-rgl">
-          <span>Rotationnel</span>
-          <input id="gd-rotational" type="checkbox" />
-        </label>
-        <p class="sel-rgl-note">
-          Décoché = <b>miroir</b> : les copies sont retournées (un « L » devient
-          un « ⅃ »). Coché = <b>rotationnel</b> : elles sont <b>tournées</b>, le
-          « L » reste un « L ». Même nombre de copies dans les deux cas.
-          <br />
-          En rotationnel, l’<b>orientation de l’axe ne compte plus</b> :
-          <b>Verticale et Horizontale donnent le même résultat</b> (le demi-tour),
-          seule la ligne affichée change.
-        </p>
-      </div>
-      <!-- DRAWING ASSIST (8.5) : la seule chose de la vague qui touche le
-           trait lui-même. L'interrupteur vit ici ET sur la rangée du calque
-           (pastille « A ») — deux fenêtres sur le même état, jamais deux états. -->
-      <div id="gd-assist-bloc" style="display: none">
-        <label class="sel-rgl">
-          <span>Assistance (calque actif)</span>
-          <input id="gd-assist" type="checkbox" />
-        </label>
-        <p class="sel-rgl-note">
-          Les tracés de ce calque se <b>calent sur le guide</b> : les huit
-          premiers pixels choisissent la direction, la suite y reste. Les autres
-          calques restent libres — la pastille <b>A</b> de leur rangée dit
-          lesquels sont assistés, et un clic dessus la retire.
-        </p>
-      </div>
-      <div id="gd-reglages" style="display: none">
-        <label class="sel-rgl">
-          <span>Couleur</span>
-          <input id="gd-couleur" type="color" value="#2662d9" />
-        </label>
-        <label class="sel-rgl">
-          <span>Opacité</span>
-          <input id="gd-opacite" type="range" min="5" max="100" step="1" value="55" />
-        </label>
-        <label class="sel-rgl">
-          <span>Épaisseur</span>
-          <input id="gd-epaisseur" type="range" min="0.5" max="6" step="0.5" value="1.5" />
-        </label>
-        <button id="gd-reset" class="pop-action" title="Couleur, opacité, épaisseur et inclinaison d'usine, axe recentré sur la vue — le MODE ne change pas (« Aucun » l'éteint)">
-          ↺ Réinitialiser le guide
-        </button>
-      </div>
-      <p class="sel-rgl-note" id="gd-note"></p>
     </div>
     <!-- TEXTE (vague 8, T7) — l'écran « Edit Style » du handbook, ses quatre
          sections dans l'ordre. Coquille en dur, état posé par src/texte.ts (la
@@ -5854,96 +6016,98 @@
          a été chargé et de ce que l'utilisateur importe). -->
     <div id="texte" class="popover">
       <div class="pop-titre">Texte</div>
-      <div id="tx-vide">
-        <p class="sel-rgl-note">
-          <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
-          se pose en <b>contours</b> : chaque lettre devient des traits
-          ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
-          comme le reste du dessin.
-        </p>
-        <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
-          + Ajouter du texte (au centre de la vue)
-        </button>
-      </div>
-      <div id="tx-corps" style="display: none">
-        <!-- LE COMPTEUR COURT (T10) — il vit EN HAUT et il COLLE, parce que la
-             note complète est tout en bas, sous les attributs, dans un panneau
-             qui défile : en tapant, on ne défile pas. -->
-        <div id="tx-compte"></div>
-        <div class="tx-section">Police</div>
-        <div id="tx-polices"></div>
-        <button id="tx-importer" class="pop-action" title="Importer un fichier .ttf ou .ttc — les polices SYSTÈME ne sont pas accessibles au navigateur (protection anti-fingerprinting)">
-          ⤓ Importer une police (.ttf, .ttc)
-        </button>
-        <input id="tx-fichier" type="file" accept=".ttf,.ttc,.otf,font/ttf,font/collection" style="display: none" />
-        <div class="tx-section">Style</div>
-        <div id="tx-styles"></div>
-        <div class="tx-section">Design</div>
-        <label class="sel-rgl">
-          <span>Taille</span>
-          <input id="tx-taille" type="range" min="6" max="400" step="1" value="64" />
-        </label>
-        <label class="sel-rgl">
-          <span>Crénage (paire)</span>
-          <input id="tx-crenage" type="range" min="-500" max="500" step="5" value="0" />
-        </label>
-        <label class="sel-rgl">
-          <span>Approche</span>
-          <input id="tx-approche" type="range" min="-200" max="400" step="5" value="0" />
-        </label>
-        <label class="sel-rgl">
-          <span>Interligne</span>
-          <input id="tx-interligne" type="range" min="50" max="300" step="5" value="100" />
-        </label>
-        <label class="sel-rgl">
-          <span>Ligne de base</span>
-          <input id="tx-lignebase" type="range" min="-200" max="200" step="1" value="0" />
-        </label>
-        <label class="sel-rgl">
-          <span>Opacité</span>
-          <input id="tx-opacite" type="range" min="5" max="100" step="1" value="100" />
-        </label>
-        <label class="sel-rgl">
-          <span>Épaisseur du trait</span>
-          <input id="tx-epaisseur" type="range" min="0.5" max="24" step="0.5" value="2" />
-        </label>
-        <p class="sel-rgl-note">
-          Le <b>crénage</b> agit entre les <b>deux lettres où est le curseur</b>
-          (le curseur de gauche est éteint tant qu’il est à un bout du bloc) ;
-          l’<b>approche</b> agit sur toutes.
-        </p>
-        <div class="tx-section">Attributs</div>
-        <div class="gd-modes">
-          <button id="tx-al-gauche" title="Aligner à gauche">⯇</button>
-          <button id="tx-al-centre" title="Centrer">≡</button>
-          <button id="tx-al-droite" title="Aligner à droite">⯈</button>
-          <button id="tx-al-justifie" title="Justifier (sauf la dernière ligne d’un paragraphe)">☰</button>
-        </div>
-        <label class="sel-rgl">
-          <span>Souligné</span>
-          <input id="tx-souligne" type="checkbox" />
-        </label>
-        <label class="sel-rgl">
-          <span>Majuscules</span>
-          <input id="tx-majuscules" type="checkbox" />
-        </label>
-        <p class="sel-rgl-note">
-          <b>Contour</b> est l’attribut de cette tranche : tout le texte est en
-          contour (les glyphes PLEINS sont la tranche suivante). L’orientation
-          <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
-          CJK.
-        </p>
-        <button id="tx-reset" class="pop-action" title="Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas">
-          ↺ Réinitialiser le style
-        </button>
-        <div class="tx-sorties">
-          <button id="tx-termine" class="pop-action" title="Poser le bloc en traits ordinaires (Échap fait la même chose) — un seul ⌘Z les retire">
-            Terminé
+      <div class="panneau-corps">
+        <div id="tx-vide">
+          <p class="sel-rgl-note">
+            <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
+            se pose en <b>contours</b> : chaque lettre devient des traits
+            ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
+            comme le reste du dessin.
+          </p>
+          <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
+            + Ajouter du texte (au centre de la vue)
           </button>
-          <button id="tx-annuler" class="pop-action" title="Fermer sans rien poser">Annuler</button>
         </div>
+        <div id="tx-corps" style="display: none">
+          <!-- LE COMPTEUR COURT (T10) — il vit EN HAUT et il COLLE, parce que la
+               note complète est tout en bas, sous les attributs, dans un panneau
+               qui défile : en tapant, on ne défile pas. -->
+          <div id="tx-compte"></div>
+          <div class="tx-section">Police</div>
+          <div id="tx-polices"></div>
+          <button id="tx-importer" class="pop-action" title="Importer un fichier .ttf ou .ttc — les polices SYSTÈME ne sont pas accessibles au navigateur (protection anti-fingerprinting)">
+            ⤓ Importer une police (.ttf, .ttc)
+          </button>
+          <input id="tx-fichier" type="file" accept=".ttf,.ttc,.otf,font/ttf,font/collection" style="display: none" />
+          <div class="tx-section">Style</div>
+          <div id="tx-styles"></div>
+          <div class="tx-section">Design</div>
+          <label class="sel-rgl">
+            <span>Taille</span>
+            <input id="tx-taille" type="range" min="6" max="400" step="1" value="64" />
+          </label>
+          <label class="sel-rgl">
+            <span>Crénage (paire)</span>
+            <input id="tx-crenage" type="range" min="-500" max="500" step="5" value="0" />
+          </label>
+          <label class="sel-rgl">
+            <span>Approche</span>
+            <input id="tx-approche" type="range" min="-200" max="400" step="5" value="0" />
+          </label>
+          <label class="sel-rgl">
+            <span>Interligne</span>
+            <input id="tx-interligne" type="range" min="50" max="300" step="5" value="100" />
+          </label>
+          <label class="sel-rgl">
+            <span>Ligne de base</span>
+            <input id="tx-lignebase" type="range" min="-200" max="200" step="1" value="0" />
+          </label>
+          <label class="sel-rgl">
+            <span>Opacité</span>
+            <input id="tx-opacite" type="range" min="5" max="100" step="1" value="100" />
+          </label>
+          <label class="sel-rgl">
+            <span>Épaisseur du trait</span>
+            <input id="tx-epaisseur" type="range" min="0.5" max="24" step="0.5" value="2" />
+          </label>
+          <p class="sel-rgl-note">
+            Le <b>crénage</b> agit entre les <b>deux lettres où est le curseur</b>
+            (le curseur de gauche est éteint tant qu’il est à un bout du bloc) ;
+            l’<b>approche</b> agit sur toutes.
+          </p>
+          <div class="tx-section">Attributs</div>
+          <div class="gd-modes">
+            <button id="tx-al-gauche" title="Aligner à gauche">⯇</button>
+            <button id="tx-al-centre" title="Centrer">≡</button>
+            <button id="tx-al-droite" title="Aligner à droite">⯈</button>
+            <button id="tx-al-justifie" title="Justifier (sauf la dernière ligne d’un paragraphe)">☰</button>
+          </div>
+          <label class="sel-rgl">
+            <span>Souligné</span>
+            <input id="tx-souligne" type="checkbox" />
+          </label>
+          <label class="sel-rgl">
+            <span>Majuscules</span>
+            <input id="tx-majuscules" type="checkbox" />
+          </label>
+          <p class="sel-rgl-note">
+            <b>Contour</b> est l’attribut de cette tranche : tout le texte est en
+            contour (les glyphes PLEINS sont la tranche suivante). L’orientation
+            <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
+            CJK.
+          </p>
+          <button id="tx-reset" class="pop-action" title="Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas">
+            ↺ Réinitialiser le style
+          </button>
+          <div class="tx-sorties">
+            <button id="tx-termine" class="pop-action" title="Poser le bloc en traits ordinaires (Échap fait la même chose) — un seul ⌘Z les retire">
+              Terminé
+            </button>
+            <button id="tx-annuler" class="pop-action" title="Fermer sans rien poser">Annuler</button>
+          </div>
+        </div>
+        <p class="sel-rgl-note" id="tx-note"></p>
       </div>
-      <p class="sel-rgl-note" id="tx-note"></p>
     </div>
     <div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>
@@ -6351,143 +6515,145 @@
     <div id="aide" role="dialog" aria-modal="true" aria-label="Aide-mémoire des raccourcis">
       <button id="aide-fermer" title="Fermer (Échap)">×</button>
       <h2>Raccourcis clavier</h2>
-      <div class="cols">
-        <section>
-          <h3>Outils</h3>
-          <dl>
-            <dt>B</dt>
-            <dd>Pinceau</dd>
-            <dt>P</dt>
-            <dd>Stylo</dd>
-            <dt>T</dt>
-            <dd>Stylo technique</dd>
-            <dt>H</dt>
-            <dd>Surligneur</dd>
-            <dt>E</dt>
-            <dd>Gomme</dd>
-            <dt>S · V</dt>
-            <dd>Sélection au lasso</dd>
-            <dt>alt + clic</dt>
-            <dd>Pipette</dd>
-            <dt>bouton ✂ de la barre haute</dt>
-            <dd>Ciseaux — un clic sur un trait le coupe en deux (pas de lettre :
-              C ouvre les couleurs, X permute primaire/secondaire)</dd>
-            <dt>bouton lame de la barre haute</dt>
-            <dd>Cutter — tracer une ligne tranche tous les traits OPAQUES du
-              calque actif qu'elle croise ; ⌥ pendant le tracé = ligne droite
-              (pas de lettre non plus : K est le verrou d'épaisseur)</dd>
-          </dl>
-        </section>
-        <section>
-          <h3>Brosse</h3>
-          <dl>
-            <dt>[ · ]</dt>
-            <dd>Taille −5 % / +5 %</dd>
-            <dt>⌘[ · ⌘]</dt>
-            <dd>Taille −1 % / +1 %</dd>
-            <dt>⇧[ · ⇧]</dt>
-            <dd>Taille −10 % / +10 %</dd>
-            <dt>⇧⌘[ · ⇧⌘]</dt>
-            <dd>Opacité −5 % / +5 %</dd>
-            <dt>k</dt>
-            <dd>Verrou d'épaisseur</dd>
-            <dt>A</dt>
-            <dd>Mode ligne — chaque trait est une droite (A ou Échap pour
-              sortir)</dd>
-            <dt>⇧ tenu au posé</dt>
-            <dd>Ce trait-là est une droite, sans armer le mode</dd>
-            <dt>⇧ pendant l'édition d'une forme cristallisée</dt>
-            <dd>Une ligne : crans de 15° · les autres formes : tourner</dd>
-            <dt>⌥ pendant l'édition d'une forme cristallisée</dt>
-            <dd>Cercle parfait (ellipse) · carré (rectangle)</dd>
-            <dt>Échap</dt>
-            <dd>Pendant un trait : annuler le trait — forme QuickShape
-              comprise, c'est ainsi qu'on refuse une forme qui vient de
-              mordre</dd>
-          </dl>
-          <p class="note">
-            Clavier français : les crochets sont les touches <b>^</b> et <b>$</b>.
-          </p>
-        </section>
-        <section>
-          <h3>Sélection</h3>
-          <dl>
-            <dt>clic</dt>
-            <dd>Prendre le trait visé (le dessus de la pile)</dd>
-            <dt>⌘ + clic</dt>
-            <dd>Le trait de DESSOUS (re-cliquer : encore dessous)</dd>
-            <dt>⇧ pendant un rectangle / une ellipse</dt>
-            <dd>Carré · cercle parfait</dd>
-            <dt>⌥ pendant un rectangle / une ellipse</dt>
-            <dd>Tracer depuis le CENTRE (à presser après le posé)</dd>
-            <dt>repose la pointe sur le dernier nœud</dt>
-            <dd>Continuer un lasso qu'on vient de lever</dd>
-            <dt>mode Polygonal</dt>
-            <dd>Un tap = un sommet</dd>
-            <dt>⏎</dt>
-            <dd>Fermer le chemin de sélection (ou taper son premier nœud)</dd>
-            <dt>← ↑ → ↓</dt>
-            <dd>Déplacer d'1 pixel écran</dd>
-            <dt>⇧ + flèche</dt>
-            <dd>Déplacer de 10 pixels</dd>
-            <dt>⌘C · ⌘X</dt>
-            <dd>Copier / couper vers un calque</dd>
-            <dt>⌘J</dt>
-            <dd>Recoller deux morceaux d'une même coupure (le bouton
-              « Recoller » n'apparaît que quand ça marche)</dd>
-            <dt>⌫</dt>
-            <dd>Supprimer</dd>
-            <dt>Échap</dt>
-            <dd>Désélectionner</dd>
-          </dl>
-          <p class="note">
-            Une salve de flèches = un seul ⌘Z (les pressions espacées de plus
-            d'une demi-seconde font des pas séparés).
-          </p>
-        </section>
-        <section>
-          <h3>Panneaux</h3>
-          <dl>
-            <dt>L</dt>
-            <dd>Calques</dd>
-            <dt>C</dt>
-            <dd>Couleurs</dd>
-            <dt>1 … 6</dt>
-            <dd>Couleurs de la palette</dd>
-            <dt>⌘ + clic rangée</dt>
-            <dd>Sélection multiple de calques</dd>
-            <dt>?</dt>
-            <dd>Cette aide (ouvrir / fermer)</dd>
-          </dl>
-        </section>
-        <section>
-          <h3>Édition</h3>
-          <dl>
-            <dt>⌘Z · ⇧⌘Z</dt>
-            <dd>Annuler / rétablir</dd>
-            <dt>2 · 3 doigts</dt>
-            <dd>Taper : annuler / rétablir</dd>
-            <dt>maintien</dt>
-            <dd>Annuler / Rétablir en rafale</dd>
-          </dl>
-        </section>
-        <section>
-          <h3>Caméra & divers</h3>
-          <dl>
-            <dt>espace + glisser</dt>
-            <dd>Déplacer la vue</dd>
-            <dt>ctrl + molette</dt>
-            <dd>Zoom (ou pincer à deux doigts)</dd>
-            <dt>R + glisser</dt>
-            <dd>Tourner le canevas autour du curseur (⇧ : crans de 15°)</dd>
-            <dt>⇧R</dt>
-            <dd>Redresser le canevas (ou cliquer la pastille d'angle)</dd>
-            <dt>F</dt>
-            <dd>Ajuster à l'écran (re-taper : vue précédente)</dd>
-            <dt>d</dt>
-            <dd>Overlay de diagnostic</dd>
-          </dl>
-        </section>
+      <div class="panneau-corps">
+        <div class="cols">
+          <section>
+            <h3>Outils</h3>
+            <dl>
+              <dt>B</dt>
+              <dd>Pinceau</dd>
+              <dt>P</dt>
+              <dd>Stylo</dd>
+              <dt>T</dt>
+              <dd>Stylo technique</dd>
+              <dt>H</dt>
+              <dd>Surligneur</dd>
+              <dt>E</dt>
+              <dd>Gomme</dd>
+              <dt>S · V</dt>
+              <dd>Sélection au lasso</dd>
+              <dt>alt + clic</dt>
+              <dd>Pipette</dd>
+              <dt>bouton ✂ de la barre haute</dt>
+              <dd>Ciseaux — un clic sur un trait le coupe en deux (pas de lettre :
+                C ouvre les couleurs, X permute primaire/secondaire)</dd>
+              <dt>bouton lame de la barre haute</dt>
+              <dd>Cutter — tracer une ligne tranche tous les traits OPAQUES du
+                calque actif qu'elle croise ; ⌥ pendant le tracé = ligne droite
+                (pas de lettre non plus : K est le verrou d'épaisseur)</dd>
+            </dl>
+          </section>
+          <section>
+            <h3>Brosse</h3>
+            <dl>
+              <dt>[ · ]</dt>
+              <dd>Taille −5 % / +5 %</dd>
+              <dt>⌘[ · ⌘]</dt>
+              <dd>Taille −1 % / +1 %</dd>
+              <dt>⇧[ · ⇧]</dt>
+              <dd>Taille −10 % / +10 %</dd>
+              <dt>⇧⌘[ · ⇧⌘]</dt>
+              <dd>Opacité −5 % / +5 %</dd>
+              <dt>k</dt>
+              <dd>Verrou d'épaisseur</dd>
+              <dt>A</dt>
+              <dd>Mode ligne — chaque trait est une droite (A ou Échap pour
+                sortir)</dd>
+              <dt>⇧ tenu au posé</dt>
+              <dd>Ce trait-là est une droite, sans armer le mode</dd>
+              <dt>⇧ pendant l'édition d'une forme cristallisée</dt>
+              <dd>Une ligne : crans de 15° · les autres formes : tourner</dd>
+              <dt>⌥ pendant l'édition d'une forme cristallisée</dt>
+              <dd>Cercle parfait (ellipse) · carré (rectangle)</dd>
+              <dt>Échap</dt>
+              <dd>Pendant un trait : annuler le trait — forme QuickShape
+                comprise, c'est ainsi qu'on refuse une forme qui vient de
+                mordre</dd>
+            </dl>
+            <p class="note">
+              Clavier français : les crochets sont les touches <b>^</b> et <b>$</b>.
+            </p>
+          </section>
+          <section>
+            <h3>Sélection</h3>
+            <dl>
+              <dt>clic</dt>
+              <dd>Prendre le trait visé (le dessus de la pile)</dd>
+              <dt>⌘ + clic</dt>
+              <dd>Le trait de DESSOUS (re-cliquer : encore dessous)</dd>
+              <dt>⇧ pendant un rectangle / une ellipse</dt>
+              <dd>Carré · cercle parfait</dd>
+              <dt>⌥ pendant un rectangle / une ellipse</dt>
+              <dd>Tracer depuis le CENTRE (à presser après le posé)</dd>
+              <dt>repose la pointe sur le dernier nœud</dt>
+              <dd>Continuer un lasso qu'on vient de lever</dd>
+              <dt>mode Polygonal</dt>
+              <dd>Un tap = un sommet</dd>
+              <dt>⏎</dt>
+              <dd>Fermer le chemin de sélection (ou taper son premier nœud)</dd>
+              <dt>← ↑ → ↓</dt>
+              <dd>Déplacer d'1 pixel écran</dd>
+              <dt>⇧ + flèche</dt>
+              <dd>Déplacer de 10 pixels</dd>
+              <dt>⌘C · ⌘X</dt>
+              <dd>Copier / couper vers un calque</dd>
+              <dt>⌘J</dt>
+              <dd>Recoller deux morceaux d'une même coupure (le bouton
+                « Recoller » n'apparaît que quand ça marche)</dd>
+              <dt>⌫</dt>
+              <dd>Supprimer</dd>
+              <dt>Échap</dt>
+              <dd>Désélectionner</dd>
+            </dl>
+            <p class="note">
+              Une salve de flèches = un seul ⌘Z (les pressions espacées de plus
+              d'une demi-seconde font des pas séparés).
+            </p>
+          </section>
+          <section>
+            <h3>Panneaux</h3>
+            <dl>
+              <dt>L</dt>
+              <dd>Calques</dd>
+              <dt>C</dt>
+              <dd>Couleurs</dd>
+              <dt>1 … 6</dt>
+              <dd>Couleurs de la palette</dd>
+              <dt>⌘ + clic rangée</dt>
+              <dd>Sélection multiple de calques</dd>
+              <dt>?</dt>
+              <dd>Cette aide (ouvrir / fermer)</dd>
+            </dl>
+          </section>
+          <section>
+            <h3>Édition</h3>
+            <dl>
+              <dt>⌘Z · ⇧⌘Z</dt>
+              <dd>Annuler / rétablir</dd>
+              <dt>2 · 3 doigts</dt>
+              <dd>Taper : annuler / rétablir</dd>
+              <dt>maintien</dt>
+              <dd>Annuler / Rétablir en rafale</dd>
+            </dl>
+          </section>
+          <section>
+            <h3>Caméra & divers</h3>
+            <dl>
+              <dt>espace + glisser</dt>
+              <dd>Déplacer la vue</dd>
+              <dt>ctrl + molette</dt>
+              <dd>Zoom (ou pincer à deux doigts)</dd>
+              <dt>R + glisser</dt>
+              <dd>Tourner le canevas autour du curseur (⇧ : crans de 15°)</dd>
+              <dt>⇧R</dt>
+              <dd>Redresser le canevas (ou cliquer la pastille d'angle)</dd>
+              <dt>F</dt>
+              <dd>Ajuster à l'écran (re-taper : vue précédente)</dd>
+              <dt>d</dt>
+              <dd>Overlay de diagnostic</dd>
+            </dl>
+          </section>
+        </div>
       </div>
     </div>
     <!-- Brush Studio (vague 4, tranche 3) : la MAISON des réglages de brosse.

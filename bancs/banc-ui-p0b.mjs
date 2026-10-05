@@ -764,13 +764,15 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       await page.waitForTimeout(150)
       await page.click('#hub-tab-prefs')
       await page.waitForTimeout(150)
-      const d0 = await page.evaluate(() => { const a = document.getElementById('actions'); const b = a.getBoundingClientRect(); return { haut: a.scrollTop, defile: a.scrollHeight > a.clientHeight + 1, x: b.left + b.width / 2, y: b.top + b.height / 2 } })
+      // La boîte qui défile est la VUE active du Hub depuis la T2 du bloc 7 (les
+      // onglets restent à l'écran) ; le Hub entier défilait avant — repli.
+      const d0 = await page.evaluate(() => { const a = document.querySelector('#actions .hub-vue.actif.panneau-corps') ?? document.getElementById('actions'); const b = a.getBoundingClientRect(); return { haut: a.scrollTop, defile: a.scrollHeight > a.clientHeight + 1, x: b.left + b.width / 2, y: b.top + b.height / 2 } })
       if (!d0.defile) {
         j.nonJoue('4d · défilement d’un panneau', 'le Hub (Préférences) ne déborde pas à cette taille de fenêtre')
       } else {
         for (let i = 0; i < 4; i++) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: d0.x, y: d0.y, deltaX: 0, deltaY: 120 })
         await page.waitForTimeout(300)
-        const d1 = await page.evaluate(() => document.getElementById('actions').scrollTop)
+        const d1 = await page.evaluate(() => (document.querySelector('#actions .hub-vue.actif.panneau-corps') ?? document.getElementById('actions')).scrollTop)
         const z1 = await vue()
         j.cas('4d · molette sans ctrl au-dessus du Hub : le panneau DÉFILE, la caméra ne bouge pas (non-régression)',
           'scrollTop ↑ · zoom inchangé', { scrollTop: [d0.haut, d1], zoom: z1.zoom }, d1 > d0.haut && z1.zoom === c1.zoom)

@@ -1,6 +1,7 @@
 import type { BlendKind, LayerGroup, LayerRec, LayerStack } from './layers'
 import { MAX_LAYERS } from './layers'
 import { installRowDrag } from './rowdrag'
+import { placerPanneau } from './placement'
 
 /**
  * Panneau calques façon Procreate (DOM, hors chemin pointeur→pixel) :
@@ -156,6 +157,10 @@ export function installLayerPanel(
    * clefées par id de GROUPE — distinctes des vignettes de calque. */
   const groupThumbCache = new Map<number, HTMLCanvasElement>()
   const groupCanvases = new Map<number, HTMLCanvasElement>()
+  /** La LETTRE de mode de chaque rangée, que la pointe de Fusion vise (bloc 7,
+   * T2). `onActivate` peut reconstruire les rangées avant l'ouverture : la
+   * lettre se relit par id, jamais sur le bouton détaché du tap précédent. */
+  const blendAnchors = new Map<number, HTMLButtonElement>()
 
   /** Sélection SECONDAIRE (modèle Procreate Primary/Secondary) : ⌘clic
    * ajoute/retire un calque. L'état vit dans la PILE (`stack.secondary`),
@@ -264,7 +269,7 @@ export function installLayerPanel(
   const modeBtns: Array<[BlendKind, HTMLButtonElement]> = []
   blendPop.append(opLabel, opSlider)
   const modeList = document.createElement('div')
-  modeList.className = 'modes'
+  modeList.className = 'modes panneau-corps'
   for (const [groupe, modes] of BLEND_GROUPS) {
     if (groupe) {
       const h = document.createElement('div')
@@ -289,6 +294,30 @@ export function installLayerPanel(
   }
   blendPop.appendChild(modeList)
   blendPop.addEventListener('pointerdown', (e) => e.stopPropagation())
+  /**
+   * FUSION SE POSE CONTRE LE PANNEAU, ET POINTE SA LETTRE (bloc 7, T2). Même
+   * haut que le panneau Calques (retour Reda : les deux modaux s'alignent),
+   * collée à lui du côté LIBRE — à gauche en droitier, à droite en gaucher, où
+   * elle s'ouvrait à x = −200 —, bornée à la fenêtre. Sa pointe vise la lettre
+   * qui l'a ouverte. Ouverte en `flex` : la liste des modes est le corps qui
+   * cède et défile, l'opacité reste en tête.
+   */
+  const placementBlend = placerPanneau(blendPop, {
+    ancre: () => blendAnchors.get(blendFor) ?? null,
+    appui: () => host,
+    cote: () => (document.documentElement.dataset.main === 'gauche' ? 'droite' : 'gauche'),
+    align: 'debut',
+    pointe: true,
+    ouvert: () => blendPop.style.display === 'flex',
+  })
+  // La liste défile sous la lettre visée : la pointe la suit (un rAF par lot).
+  rows.addEventListener('scroll', () => placementBlend.demander(), { passive: true })
+  let menuPoint = { x: 0, y: 0 }
+  const placementMenu = placerPanneau(menu, {
+    ancre: () => menuPoint,
+    cote: 'libre',
+    ouvert: () => menu.style.display === 'block',
+  })
 
   function refreshBlendPop(): void {
     const rec = stack.layers().find((l) => l.id === blendFor)
@@ -298,23 +327,16 @@ export function installLayerPanel(
     for (const [value, b] of modeBtns) b.classList.toggle('actif', rec.blend === value)
   }
 
-  function openBlendPop(id: number, anchor: HTMLElement): void {
+  function openBlendPop(id: number): void {
     // re-cliquer la même lettre = FERMER (aller-retour simple)
-    if (blendPop.style.display === 'block' && blendFor === id) {
+    if (blendPop.style.display === 'flex' && blendFor === id) {
       blendPop.style.display = 'none'
       return
     }
     blendFor = id
-    void anchor
-    // ancré au PANNEAU (même haut, collé à sa gauche) — pas à la lettre :
-    // le modal s'aligne avec le modal calques (retour Reda), et la liste
-    // s'étire sur la hauteur disponible pour minimiser le défilement
-    const panelRect = host.getBoundingClientRect()
-    blendPop.style.display = 'block'
-    blendPop.style.top = `${panelRect.top}px`
-    blendPop.style.left = `${panelRect.left - 212}px`
-    modeList.style.maxHeight = `${Math.max(220, innerHeight - panelRect.top - 110)}px`
+    blendPop.style.display = 'flex'
     refreshBlendPop()
+    placementBlend.actualiser()
   }
 
   const closeFloats = (): void => {
@@ -394,6 +416,12 @@ export function installLayerPanel(
   const gmenu = document.createElement('div')
   gmenu.id = 'groupe-menu'
   document.body.appendChild(gmenu)
+  let groupMenuPoint = { x: 0, y: 0 }
+  const placementGroupMenu = placerPanneau(gmenu, {
+    ancre: () => groupMenuPoint,
+    cote: 'libre',
+    ouvert: () => gmenu.style.display === 'block',
+  })
   let gmenuFor = -1
   const gRenamers = new Map<number, () => void>()
   const gmenuItem = (label: string, fn: (gid: number) => void): HTMLButtonElement => {
@@ -421,7 +449,7 @@ export function installLayerPanel(
   // d'un trait sur le canvas reste strictement zéro écriture DOM)
   document.addEventListener('pointerdown', () => {
     if (
-      blendPop.style.display !== 'block' &&
+      blendPop.style.display !== 'flex' &&
       menu.style.display !== 'block' &&
       gmenu.style.display !== 'block'
     )
@@ -523,9 +551,9 @@ export function installLayerPanel(
       gmenuFor = g.id
       gDelBtn.textContent = `Supprimer le groupe (${members.length} calques)`
       gDelBtn.disabled = members.length >= stack.count()
+      groupMenuPoint = { x: e.clientX, y: e.clientY }
       gmenu.style.display = 'block'
-      gmenu.style.left = `${Math.min(e.clientX, innerWidth - 210)}px`
-      gmenu.style.top = `${Math.min(e.clientY, innerHeight - 130)}px`
+      placementGroupMenu.actualiser()
     })
 
     // clic = sélectionner le GROUPE (Primary sur le membre du haut +
@@ -593,13 +621,14 @@ export function installLayerPanel(
 
     const blend = document.createElement('button')
     blend.className = 'blend'
+    blendAnchors.set(rec.id, blend)
     blend.textContent = BLENDS.find(([v]) => v === rec.blend)?.[1] ?? 'N'
     blend.title = 'Mode de fusion et opacité du calque'
     blend.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
       hooks.onActivate(rec.id)
-      openBlendPop(rec.id, blend)
+      openBlendPop(rec.id)
     })
 
     // Indicateurs S (Solo) et α (Alpha Lock) sur la rangée (demande Reda) :
@@ -771,25 +800,13 @@ export function installLayerPanel(
       clipBtn.disabled = displayIndex >= total - 1 // rangée du bas : pas de base
       clipBtn.textContent = rec.clip ? 'Masque d’écrêtage ✓ (désactiver)' : 'Masque d’écrêtage'
       fillBtn.textContent = rec.alphaLock ? 'Remplir l’encre (Alpha Lock)' : 'Remplir le calque'
-      /**
-       * LE DÉBORD SE MESURE, IL NE SE DEVINE PLUS. Les deux constantes nues
-       * (190 × 210) mentaient depuis la 11ᵉ entrée du menu : un clic droit près
-       * du bas de la fenêtre en sortait les dernières lignes. On lit donc la
-       * taille RÉELLE après `display = 'block'` — une lecture de layout sur un
-       * clic droit, jamais sur le chemin du pointeur.
-       *
-       * ⚠️ REMIS EN (0, 0) AVANT LA MESURE : le menu est en `position: fixed`
-       * sans largeur, donc sa largeur d'ajustement dépend de la place restante
-       * à sa droite — mesuré à son ANCIENNE pose, il se replierait, grandirait
-       * en hauteur, et la mesure décrirait un autre menu que celui qu'on pose.
-       */
-      menu.style.left = '0px'
-      menu.style.top = '0px'
+      // LE DÉBORD SE MESURE, IL NE SE DEVINE PAS (les constantes 190 × 210
+      // mentaient dès la 11ᵉ entrée) : la pose commune lit la taille RÉELLE, à
+      // une pose neutre d'abord — sans largeur fixe, le menu se replierait à
+      // son ancienne place —, puis le borne à la fenêtre (bloc 7, T2).
+      menuPoint = { x: e.clientX, y: e.clientY }
       menu.style.display = 'block'
-      const mw = menu.offsetWidth
-      const mh = menu.offsetHeight
-      menu.style.left = `${Math.max(0, Math.min(e.clientX, innerWidth - mw - 8))}px`
-      menu.style.top = `${Math.max(0, Math.min(e.clientY, innerHeight - mh - 8))}px`
+      placementMenu.actualiser()
     })
 
     // clic = activer ; glisser verticalement = réordonner (façon Procreate).
@@ -878,6 +895,7 @@ export function installLayerPanel(
 
   function refresh(): void {
     rows.textContent = ''
+    blendAnchors.clear()
     rowCanvases.clear()
     groupCanvases.clear()
     renamers.clear()
@@ -924,7 +942,12 @@ export function installLayerPanel(
       list.length >= MAX_LAYERS
         ? `Plafond de ${MAX_LAYERS} calques atteint`
         : 'Nouveau calque (au-dessus du calque actif)'
-    if (blendPop.style.display === 'block') refreshBlendPop()
+    if (blendPop.style.display === 'flex') {
+      refreshBlendPop()
+      // Les rangées viennent d'être refaites : la lettre visée est un nouvel
+      // élément, et elle a pu bouger sans que rien ne change de taille.
+      placementBlend.actualiser()
+    }
   }
 
   function drawThumb(layerId: number, source: CanvasImageSource): void {

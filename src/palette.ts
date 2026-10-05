@@ -21,6 +21,7 @@ import { annonceCouleurActive } from './prefs'
 
 import { installRowDrag } from './rowdrag'
 import { setPopoverFlottant } from './tools'
+import { bornesPanneau, placerPanneau } from './placement'
 
 export const COULEURS = [
   '#1c1c1e', // encre
@@ -1017,6 +1018,11 @@ export function installPalette(
 
   const vueHost = document.createElement('div')
   vueHost.className = 'cc-vue'
+  // Seule la vue défile : l'en-tête, la palette et les onglets restent des
+  // frères fixes. Les listes de palettes gardent leur propre ascenseur.
+  const corps = document.createElement('div')
+  corps.className = 'cc-corps panneau-corps'
+  corps.appendChild(vueHost)
   const ongletsHost = document.createElement('div')
   ongletsHost.className = 'cc-onglets'
 
@@ -1052,7 +1058,7 @@ export function installPalette(
 
   // Ordre Procreate : en-tête, vue, palette en pied (visible quel que soit
   // l'onglet), barre d'onglets tout en bas.
-  pop.append(entete, vueHost, histBarre, histHost, pied, ongletsHost)
+  pop.append(entete, corps, histBarre, histHost, pied, ongletsHost)
 
   // ——— Color Companion (T7) : la fenêtre flottante ———
   //
@@ -1085,6 +1091,32 @@ export function installPalette(
   let detache = false
   let fenX = 0
   let fenY = 0
+  let fenW = 244
+  let fenH = 200
+  const placementFenetre = placerPanneau(fenetre, {
+    ancre: () => ({ x: fenX, y: fenY }),
+    cote: 'libre',
+    ouvert: () => detache && host.classList.contains('ouvert'),
+  })
+  // La border box est livrée par le layout, pas relue à chaque mouvement de
+  // fenêtre. Masquée, elle ne remplace pas la dernière dimension visible.
+  new ResizeObserver(([entree]) => {
+    if (entree === undefined) return
+    const boite = entree.borderBoxSize[0]
+    const w = boite?.inlineSize ?? fenetre.offsetWidth
+    const h = boite?.blockSize ?? fenetre.offsetHeight
+    if (w > 0 && h > 0) {
+      fenW = w
+      fenH = h
+    }
+  }).observe(fenetre)
+
+  const reprendrePositionFenetre = (): void => {
+    const x = Number.parseFloat(fenetre.style.left)
+    const y = Number.parseFloat(fenetre.style.top)
+    if (Number.isFinite(x)) fenX = x
+    if (Number.isFinite(y)) fenY = y
+  }
 
   /**
    * Ramène la fenêtre DANS la fenêtre du navigateur. Appelée au chargement, à
@@ -1093,22 +1125,26 @@ export function installPalette(
    * sans sortie, et c'est une ligne à condition d'y penser avant.
    */
   const recadrer = (): boolean => {
-    const r = fenetre.getBoundingClientRect()
-    // La fenêtre peut être encore masquée (rect nul) : on prend alors une taille
-    // plancher plutôt que de la coller au bord.
-    const w = r.width || 222
-    const h = r.height || 200
-    const x = Math.min(Math.max(8, fenX), Math.max(8, window.innerWidth - w - 8))
-    const y = Math.min(Math.max(8, fenY), Math.max(8, window.innerHeight - h - 8))
-    const bouge = x !== fenX || y !== fenY
-    fenX = x
-    fenY = y
-    fenetre.style.left = `${fenX}px`
-    fenetre.style.top = `${fenY}px`
-    return bouge
+    const avantX = fenX
+    const avantY = fenY
+    if (detache && host.classList.contains('ouvert')) {
+      placementFenetre.actualiser()
+      reprendrePositionFenetre()
+    } else {
+      // Le chargement répare aussi une position cachée sans mesurer le DOM.
+      const p = bornesPanneau(fenX, fenY, fenW, fenH)
+      fenX = p.x
+      fenY = p.y
+      fenetre.style.left = `${fenX}px`
+      fenetre.style.top = `${fenY}px`
+    }
+    return avantX !== fenX || avantY !== fenY
   }
 
   const ecrireFenetre = (): void => {
+    // Le helper peut avoir recadré après un resize de contenu : persister la
+    // position réellement montrée, jamais l'ancienne cible hors écran.
+    reprendrePositionFenetre()
     try {
       localStorage.setItem(LS_FENETRE, JSON.stringify({ detache, x: fenX, y: fenY }))
     } catch {
@@ -1181,9 +1217,11 @@ export function installPalette(
    */
   const bougerFenetre = (e: PointerEvent): void => {
     if (e.pointerId !== fenPointer) return
-    fenX = e.clientX - prisX
-    fenY = e.clientY - prisY
-    recadrer()
+    const p = bornesPanneau(e.clientX - prisX, e.clientY - prisY, fenW, fenH)
+    fenX = p.x
+    fenY = p.y
+    fenetre.style.left = `${fenX}px`
+    fenetre.style.top = `${fenY}px`
   }
   const finDragFenetre = (e?: PointerEvent): void => {
     if (fenPointer === -1) return
@@ -1201,6 +1239,8 @@ export function installPalette(
     e.preventDefault()
     if (fenPointer !== -1) return // un second doigt ne vole pas le geste
     const r = fenetre.getBoundingClientRect()
+    fenW = r.width
+    fenH = r.height
     prisX = e.clientX - r.left
     prisY = e.clientY - r.top
     fenPointer = e.pointerId
@@ -1485,6 +1525,7 @@ export function installPalette(
     // `rafraichirVue` et non `v.draw()` : la garde « panneau ouvert » vaut aussi
     // pour ce site, qui est appelé une fois au démarrage, panneau fermé.
     rafraichirVue()
+    if (detache && host.classList.contains('ouvert')) recadrer()
     if (persister) ecrirePrefs()
   }
 

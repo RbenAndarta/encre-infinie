@@ -30,13 +30,17 @@
  *
  * ═══ FERMÉ, IL NE COÛTE RIEN ═══
  *
- * Aucun ticker, aucun rAF, aucun observateur. Les six boutons sont écrits EN
+ * Aucun ticker ni placement par frame. Les six boutons sont écrits EN
  * DUR dans `index.html` et placés par la feuille de style (six règles
  * `nth-child`) : ce module n'écrit que des libellés et des classes, et
- * seulement quand le menu est ouvert. Le seul coût permanent est une
+ * seulement quand le menu est ouvert. Seule la liste d'assignation utilise le
+ * placement commun, à l'ouverture et aux changements discrets de layout.
+ * Le seul coût permanent sur le chemin d'un trait est une
  * comparaison de booléen par `pointerdown` (le filtre du clic dehors), comme
  * l'aide-mémoire et le Studio.
  */
+
+import { placerPanneau } from './placement'
 
 /** Une action assignable à un secteur. `run` appelle le chemin DÉJÀ existant de
  * l'application — jamais une réimplémentation (c'est tout l'objet du catalogue
@@ -82,6 +86,7 @@ export const ACTION_VIDE = 'aucune'
 
 let el: HTMLDivElement | null = null
 let choixEl: HTMLDivElement | null = null
+let placementChoix: ReturnType<typeof placerPanneau> | null = null
 /** Miroir de la classe `ouvert`, tenu ICI : le filtre du clic dehors s'exécute
  * au posé de CHAQUE trait, il ne doit pas coûter une lecture du DOM (même motif
  * que l'aide-mémoire et le Studio). */
@@ -242,6 +247,7 @@ function ouvrirChoix(i: number): void {
   for (const b of choixEl.querySelectorAll('button')) {
     b.classList.toggle('actif', b.dataset.action === assignation[i])
   }
+  placementChoix?.actualiser()
 }
 
 function fermerChoix(): void {
@@ -305,6 +311,12 @@ export function installQuickMenu(actions: QuickAction[], defauts: string[], h: Q
 
   // ——— les six secteurs (écrits en dur, placés par la feuille) ———
   for (const b of el.querySelectorAll<HTMLButtonElement>('.qm-secteur')) boutons.push(b)
+  placementChoix = placerPanneau(choixEl, {
+    ancre: () => boutons[choixPour] ?? el!,
+    cote: 'droite',
+    align: 'debut',
+    ouvert: () => ouvert && choixPour >= 0,
+  })
   for (let i = 0; i < boutons.length; i++) {
     const b = boutons[i]!
     b.addEventListener('pointerdown', (ev) => {

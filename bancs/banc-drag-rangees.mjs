@@ -102,10 +102,20 @@ const bouger = (cdp, x, y) =>
 const relacher = (cdp, x, y) =>
   cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, pointerType: 'mouse' })
 
+/**
+ * LA BOÎTE QUI DÉFILE (bloc 7, T2). Depuis que tout panneau tient dans l'écran,
+ * la coquille `#reperes` ne défile plus — sa pointe vit hors d'elle — et c'est
+ * son CORPS (`#reperes > .panneau-corps`) qui porte l'ascenseur ; le fantôme,
+ * lui, reste un enfant de la coquille. Chaque lecture de défilement ci-dessous
+ * prend le corps, avec repli sur la coquille pour l'arbre d'avant, où elle
+ * défilait elle-même : le banc se joue sur les deux.
+ */
+
 /** L'état du panneau, tel que l'écran le montre — jamais un second état. */
 const panneau = (page) => page.evaluate(() => {
   const p = document.getElementById('reperes')
   if (p === null) return null
+  const d = p.querySelector(':scope > .panneau-corps') ?? p
   const r = p.getBoundingClientRect()
   const g = p.querySelector('.drag-ghost')
   const gap = p.querySelector('.drop-gap')
@@ -126,7 +136,13 @@ const panneau = (page) => page.evaluate(() => {
   return {
     ouvert: p.classList.contains('ouvert'),
     rect: { x: r.left, y: r.top, w: r.width, h: r.height },
-    scrollTop: p.scrollTop, scrollHeight: p.scrollHeight, clientHeight: p.clientHeight,
+    // La partie VISIBLE de la liste : la boîte qui défile (sous l'en-tête fixe
+    // depuis la T2 ; la coquille entière avant).
+    vue: (() => { const v = d.getBoundingClientRect(); return { y: v.top, h: v.height } })(),
+    scrollTop: d.scrollTop, scrollHeight: d.scrollHeight, clientHeight: d.clientHeight,
+    // La coquille défile-t-elle ELLE-MÊME (l'arbre d'avant la T2) ? C'est le seul
+    // régime où le fantôme, enfant de la coquille, dérive au défilement (§ 8).
+    hoteDefile: d === p,
     ghost: g === null ? null : { top: g.getBoundingClientRect().top, nom: g.querySelector('.rep-nom')?.textContent ?? '' },
     gap: gap === null ? null : { top: gap.getBoundingClientRect().top, avant: avantGap },
     glisse: [...p.querySelectorAll('.glisse')].length,
@@ -190,9 +206,11 @@ async function scene(page, cdp, j) {
 }
 
 /** La rangée à prendre : la première ENTIÈREMENT dans la partie visible, à
- * distance des bords (le geste doit rester dans la boîte). */
+ * distance des bords (le geste doit rester dans la boîte). La partie visible
+ * est celle de la boîte qui défile — sous l'en-tête fixe depuis la T2 : une
+ * rangée remontée sous le titre est coupée, et le posé tomberait sur lui. */
 function rangeeSaisissable(e) {
-  return e.rangees.find((r) => r.top > e.rect.y + 40 && r.bottom < e.rect.y + e.rect.h - 120) ?? null
+  return e.rangees.find((r) => r.top > e.vue.y + 40 && r.bottom < e.vue.y + e.vue.h - 120) ?? null
 }
 
 /* ────────────────────────────────── banc ────────────────────────────────── */
@@ -309,8 +327,69 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
       )
     }
 
+    /* ── § 5 bis — AU-DESSUS DE L'EN-TÊTE FIXE, liste défilée (bloc 7, T2) ──
+     * Depuis la T2, le titre et la barre « ＋ Poser un repère » restent à
+     * l'écran pendant que la liste défile DESSOUS : des rangées sont alors
+     * cachées sous l'en-tête, hors de la partie visible. Survoler l'en-tête
+     * n'est pas survoler la liste (G20) : aucun espace de dépôt ne doit s'ouvrir
+     * — il s'ouvrirait près d'une rangée invisible — et le lâché n'y dépose
+     * rien. Sur l'arbre d'avant, l'en-tête défilait avec la liste : rien à
+     * survoler, le cas n'est pas joué.
+     */
+    {
+      let e = await panneau(page)
+      if (!(e.scrollTop > 0)) {
+        for (let i = 0; i < 3; i++) {
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: e.rect.x + e.rect.w / 2, y: e.vue.y + e.vue.h / 2, deltaX: 0, deltaY: 120, pointerType: 'mouse' })
+        }
+        await frame(page, 2)
+        e = await panneau(page)
+      }
+      const barre = await page.evaluate(() => {
+        const b = document.querySelector('#reperes .rep-barre')
+        if (b === null) return null
+        const r = b.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, bas: r.bottom }
+      })
+      const cachees = e.rangees.filter((r) => r.top < e.vue.y).length
+      const c = rangeeSaisissable(e)
+      if (barre === null || !(barre.bas <= e.vue.y) || !(e.scrollTop > 0) || cachees === 0 || c === null) {
+        j.nonJoue(
+          'en-tête fixe — glisser au-dessus de la barre d’ajout, liste défilée',
+          `il faut un en-tête FIXE au-dessus de la liste défilée et des rangées cachées dessous (bas de la barre ${barre === null ? 'absente' : arrondi(barre.bas)} · haut de la liste ${arrondi(e.vue.y)} · scrollTop ${arrondi(e.scrollTop)} · ${cachees} rangée(s) cachée(s))`,
+        )
+      } else {
+        const docAvant = e.doc.join(',')
+        const y = c.top + c.h / 2
+        await presser(cdp, e.rect.x + 40, y)
+        await bouger(cdp, e.rect.x + 40, y - 10)
+        await frame(page, 1)
+        await bouger(cdp, e.rect.x + 40, barre.y)
+        await frame(page, 1)
+        const dessus = await panneau(page)
+        await relacher(cdp, e.rect.x + 40, barre.y)
+        await frame(page, 2)
+        const fin = await panneau(page)
+        j.cas(
+          'en-tête fixe — au-dessus de la barre d’ajout, liste défilée : AUCUN espace de dépôt',
+          `0 espace (${cachees} rangée(s) cachée(s) sous l’en-tête)`,
+          `${dessus.nbGap} espace(s) · fantôme ${dessus.nbGhost}`,
+          dessus.nbGhost === 1 && dessus.nbGap === 0,
+        )
+        j.cas(
+          'en-tête fixe — le lâché sur l’en-tête ne dépose RIEN (document inchangé)',
+          'ordre identique',
+          fin.doc.join(',') === docAvant ? 'identique' : `${docAvant.split(',').slice(0, 5).join(',')}… → ${fin.doc.slice(0, 5).join(',')}…`,
+          fin.doc.join(',') === docAvant,
+        )
+      }
+    }
+
     /* ── § 6 — NON-RÉGRESSION : le même geste SANS défilement ── */
-    await page.evaluate(() => { document.getElementById('reperes').scrollTop = 0 })
+    await page.evaluate(() => {
+      const p = document.getElementById('reperes')
+      ;(p.querySelector(':scope > .panneau-corps') ?? p).scrollTop = 0
+    })
     await frame(page, 2)
     const e3 = await panneau(page)
     const c3 = rangeeSaisissable(e3)
@@ -347,7 +426,8 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
      * boîte reste défilable des deux côtés dès qu'un axe défile (mesuré).
      */
     const labo = await page.evaluate((dx) => {
-      const p = document.getElementById('reperes')
+      const coquille = document.getElementById('reperes')
+      const p = coquille.querySelector(':scope > .panneau-corps') ?? coquille
       const d = document.createElement('div')
       d.id = 'sonde-large'
       d.style.cssText = 'width:1000px;height:4px;flex:none'
@@ -396,7 +476,8 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
       await frame(page, 2)
       await page.evaluate(() => {
         document.getElementById('sonde-large')?.remove()
-        document.getElementById('reperes').scrollLeft = 0
+        const p = document.getElementById('reperes')
+        ;(p.querySelector(':scope > .panneau-corps') ?? p).scrollLeft = 0
       })
       j.cas(
         'axe X — le fantôme est dans la colonne de sa rangée, panneau défilé horizontalement',
@@ -443,11 +524,15 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
           ecartApres === null ? 'aucun fantôme' : `écart ${arrondi(ecartApres)} px`,
           ecartApres !== null && Math.abs(ecartApres) <= TOL,
         )
+        // La dérive n'existe que si la boîte qui défile EST l'hôte du fantôme
+        // (l'arbre d'avant la T2) ; quand c'est le corps, le fantôme, enfant de
+        // la coquille immobile, ne bouge pas d'un pixel sous la pointe.
+        const derive = sansBouger.hoteDefile ? -dS : 0
         j.cas(
           'défilement SANS mouvement — la dérive annoncée vaut bien le défilement, ni plus ni moins',
-          `écart ≈ −${arrondi(dS)} px (limite écrite dans rowdrag.ts)`,
+          `écart ≈ ${arrondi(derive)} px (${sansBouger.hoteDefile ? 'limite écrite dans rowdrag.ts' : 'le corps défile, pas l’hôte du fantôme'})`,
           ecartSans === null ? 'aucun fantôme' : `écart ${arrondi(ecartSans)} px`,
-          ecartSans !== null && Math.abs(ecartSans + dS) <= TOL,
+          ecartSans !== null && Math.abs(ecartSans - derive) <= TOL,
         )
       }
     }

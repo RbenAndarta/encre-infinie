@@ -360,6 +360,7 @@ import { ACCENT_GPU, apparenceCourante, apparenceGeneration, apparenceSelfTest }
 import { gestesSelfTest, tapVers } from './gestes'
 import { fermerMenuStudio, installStudio, isCourbeDragging, saboterGardeClavier, studioGardeClavier, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
+import { sondePlacement } from './placement'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
 import { pointTracable, rog, rognerSegment, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
 import type { MasqueTrait } from './fx'
@@ -32767,6 +32768,10 @@ app.ticker.add(
 // Hook de dev (tests automatisés, inspection console).
 ;(window as unknown as Record<string, unknown>).__encre = {
   camera,
+  /** LA SONDE DU PLACEMENT DES PANNEAUX (bloc 7, T2) : poses jouées et écritures
+   * faites depuis le chargement — `banc:panneaux` y lit qu'un trait ne pose rien
+   * et qu'un panneau au repos n'écrit plus rien. Lecture seule. */
+  placement: sondePlacement,
   /**
    * L'APPLICATION ET SON CONTEXTE GL — pour les sondes de banc qui doivent
    * s'insérer DANS la frame plutôt qu'après elle.
