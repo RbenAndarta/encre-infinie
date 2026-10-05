@@ -87,7 +87,7 @@
  * porter son cas (leçons n°116/118) — décision de couverture à prendre, pas un
  * trou qu'on comble à la hâte avec une géométrie inventée.
  */
-import { frame, jouer, ouvrir } from './harnais.mjs'
+import { decalerBase64, ecartPixels, frame, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile } from './harnais.mjs'
 
 const TEMOIN = process.env.ENCRE_TEMOIN ?? ''
 /** Cas annoncés par l'en-tête mais que cette exécution n'a pas pu jouer — ni
@@ -96,6 +96,20 @@ const TEMOIN = process.env.ENCRE_TEMOIN ?? ''
 let nonJoues = 0
 const ARBRE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 const SEMIS = '?seed=1'
+/**
+ * Tolérance des deux NEUTRES (A82 n°6, UI-2) : pixels qui changent de plus de 32
+ * niveaux. Le hachage rougissait HEAD contre HEAD depuis l'horloge des gestes
+ * (A38 — cf. `ecartPixels` dans le harnais). Fixée sur la MESURE du bruit HEAD
+ * contre HEAD (05/10, rapport de la tranche UI-2), jamais déduite à chaque
+ * exécution ; un décalage d'UN pixel doit la crever (contre-preuve).
+ */
+const TOLERANCE_NEUTRE = Number(process.env.TOLERANCE_NEUTRE ?? 60)
+/** La fenêtre du NEUTRE n°1 dans le bloc d'essai, en px CSS depuis son coin
+ * haut-gauche (UI-2 : le bloc a changé de taille et de place — le geste et la
+ * comparaison se posent donc en coordonnées LOCALES fixes, qui tiennent dans
+ * le bloc d'avant comme dans celui d'après). */
+const PAD_W = 300
+const PAD_H = 400
 
 /** Les seize, dans l'ordre de la grille. Le TITRE est la clef de clic et, depuis
  * B4, le seul texte que porte une tuile — exact et non par préfixe (« Stylo »
@@ -534,9 +548,11 @@ await jouer('vignettes de brosses', async (j) => {
     for (const [kind, titre] of BROSSES) {
       const ok = await ouvrirBibliotheque(page)
       if (!ok) { surToile.push({ kind, encre: -1 }); continue }
+      const avant = await outilCourant(page)
       await page.click(`#brosses .grille button[title="${titre}"]`)
       await page.waitForTimeout(100)
-      await page.click('#btn-brosse')
+      // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
+      await refermerApresTuile(page, avant)
       await page.waitForTimeout(100)
       // MÊME géométrie que la tuile (66 × 42), posée au milieu du canvas : le
       // trait est physiquement celui de la vignette, pas une version agrandie.
@@ -777,14 +793,15 @@ await jouer('vignettes de brosses', async (j) => {
     const usineAvant = await brosseHorsUsine(page)
     const studioPlume = await ouvrirStudioSur(page, "Plume d'encrage")
     if (studioPlume) {
-      // La courbe de pression vit dans la section « Apple Pencil ».
-      // Les boutons de section écoutent `pointerdown` (comme le reste du
-      // projet) et vivent dans `#studio-sections`. On le désigne par son
-      // LIBELLÉ, pas par un rang : l'ordre des sections a déjà bougé deux fois.
+      // La courbe de pression vit dans la section « Stylet » (« Apple Pencil »
+      // avant UI-2). Les boutons de section écoutent `pointerdown` (comme le
+      // reste du projet) et vivent dans `#studio-sections`. On le désigne par sa
+      // CLEF STABLE `data-section` (UI-2) — le libellé a changé, l'ordre a bougé
+      // trois fois ; le libellé d'avant reste en repli pour rejouer sur HEAD.
       await page.evaluate(() => {
-        const b = [...document.querySelectorAll('#studio-sections button')].find(
-          (x) => x.textContent.trim().startsWith('Apple Pencil'),
-        )
+        const b =
+          document.querySelector('#studio-sections [data-section="stylet"]') ??
+          [...document.querySelectorAll('#studio-sections button')].find((x) => x.textContent.trim().startsWith('Apple Pencil'))
         if (b === undefined) return false
         const r = b.getBoundingClientRect()
         b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.x + 4, clientY: r.y + 4 }))
@@ -792,7 +809,9 @@ await jouer('vignettes de brosses', async (j) => {
       })
       await page.waitForTimeout(400)
       const boite = await page.evaluate(() => {
-        const c = document.querySelector('canvas.courbe-pression')
+        // `#studio` : depuis UI-2 un SECOND éditeur (la courbe de toutes les
+        // brosses, aux Préférences) le précède dans le document.
+        const c = document.querySelector('#studio canvas.courbe-pression')
         if (c === null) return null
         const r = c.getBoundingClientRect()
         return r.width < 20 ? null : { x: r.x, y: r.y, w: r.width, h: r.height }
@@ -1184,30 +1203,34 @@ await jouer('vignettes de brosses', async (j) => {
             return r.width < 1 || r.height < 1 ? null : { x: r.x, y: r.y, w: r.width, h: r.height }
           })
           if (boite === null) return { vierge: true, pad: null, dessin: null, cause: 'le bloc d’essai du Studio ne s’ouvre pas' }
+          if (boite.w < PAD_W || boite.h < PAD_H) {
+            return { vierge: true, pad: null, dessin: null, cause: `bloc d’essai trop petit (${boite.w}×${boite.h} < ${PAD_W}×${PAD_H})` }
+          }
+          // Geste en coordonnées LOCALES FIXES (cf. `PAD_W`) : la même encre
+          // aux mêmes pixels du bloc, quelle que soit sa taille.
           const ptsPad = []
           for (let i = 0; i <= 30; i++) {
             const t = i / 30
             ptsPad.push([
-              boite.x + boite.w * (0.15 + 0.7 * t),
-              boite.y + boite.h * (0.5 - 0.25 * Math.sin(2 * Math.PI * t)),
+              boite.x + PAD_W * (0.15 + 0.7 * t),
+              boite.y + PAD_H * (0.5 - 0.25 * Math.sin(2 * Math.PI * t)),
               0.3 + 0.6 * Math.sin(Math.PI * t),
             ])
           }
           await h.geste(s.cdp, ptsPad, { type: 'pen' })
           await h.frame(s.page, 4)
-          const pad = await s.page.evaluate(() => {
+          const pad = await s.page.evaluate(([W, H]) => {
             const c = document.getElementById('studio-pad')
-            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
-            let somme = 0
+            const dpr = c.width / c.getBoundingClientRect().width
+            const w = Math.round(W * dpr)
+            const hh = Math.round(H * dpr)
+            const d = c.getContext('2d').getImageData(0, 0, w, hh).data
             let encre = 0
-            for (let i = 0; i < d.length; i += 4) {
-              if (d[i + 3] === 0) continue
-              encre++
-              const p = i >> 2
-              somme = (somme * 31 + d[i] + 7 * d[i + 1] + 13 * d[i + 2] + 17 * d[i + 3] + (p % c.width) + ((p / c.width) | 0)) % 2147483647
-            }
-            return { somme, encre, w: c.width, h: c.height }
-          })
+            for (let i = 3; i < d.length; i += 4) if (d[i] !== 0) encre++
+            let bin = ''
+            for (let i = 0; i < d.length; i += 8192) bin += String.fromCharCode(...d.subarray(i, i + 8192))
+            return { px: btoa(bin), encre, w, h: hh }
+          }, [PAD_W, PAD_H])
           // On referme le Studio (Échap) pour retrouver le canvas nu.
           await s.page.keyboard.press('Escape')
           await s.page.waitForTimeout(300)
@@ -1218,52 +1241,52 @@ await jouer('vignettes de brosses', async (j) => {
           for (let i = 0; i <= 40; i++) ptsToile.push([300 + (680 * i) / 40, 380 + Math.sin(i / 4) * 40, 0.3 + 0.6 * (i / 40)])
           await h.geste(s.cdp, ptsToile, { type: 'pen' })
           await h.frame(s.page, 5)
-          const dessin = await s.page.evaluate(async () => {
-            const E = window.__encre
-            const b = await E.exporter({ cadre: 'vue', telecharger: false })
-            if (!b.ok) return null
-            let somme = 0
-            let n = 0
-            for (let y = 300; y < 500; y++) for (let x = 250; x < 1050; x++) {
-              const p = E.exportPixel(x, y)
-              if (p === null) continue
-              somme = (somme * 31 + p[0] + 7 * p[1] + 13 * p[2] + 17 * p[3] + x + y) % 2147483647
-              n++
-            }
-            return { somme, n }
-          })
+          const dessin = await s.page.evaluate(lireExportBase64, { x0: 250, y0: 300, w: 800, h: 200 })
           return { vierge: true, pad, dessin }
         } finally { await s.fermer() }
       }
 
       const base = await empreintes(TEMOIN)
       const arbre = await empreintes(ARBRE)
+      const pret = (e, quoi) => e?.vierge === true && e.cause === undefined && e[quoi] != null
       const dit = (e, quoi) =>
         e === null ? 'refus'
           : e.vierge !== true ? 'vierge rompue'
           : e.cause !== undefined ? e.cause
           : e[quoi] === null ? 'absent'
-          : String(e[quoi].somme)
-
+          : 'lu'
+      /**
+       * ⚠️ TOLÉRANTS, PLUS AU HACHAGE (A82 n°6, UI-2) : pixels qui changent de
+       * plus de 32 niveaux ≤ `TOLERANCE_NEUTRE`. Et chacun porte sa
+       * contre-preuve : l'image de l'arbre décalée d'UN pixel doit passer la
+       * tolérance, sinon elle avalerait un vrai défaut.
+       */
+      const padOk = pret(base, 'pad') && pret(arbre, 'pad') && base.pad.w === arbre.pad.w && base.pad.h === arbre.pad.h
+      const ePad = padOk ? ecartPixels(base.pad.px, arbre.pad.px) : { n: -1, max: -1 }
+      const dPad = padOk ? ecartPixels(base.pad.px, decalerBase64(arbre.pad.px, arbre.pad.w, arbre.pad.h, 1)) : { n: -1, max: -1 }
       j.cas(
-        'NEUTRE · le bloc d’essai du Studio rend le MÊME pad qu’avant l’extraction du remplisseur',
-        'même geste au Stylo dans le pad : empreinte de pixels identique entre le témoin et l’arbre, et non vide',
-        `témoin ${dit(base, 'pad')} · arbre ${dit(arbre, 'pad')}` +
-          (base?.pad != null && arbre?.pad != null ? ` (encre ${base.pad.encre}/${arbre.pad.encre}, toile ${base.pad.w}×${base.pad.h})` : ''),
-        base?.vierge === true && arbre?.vierge === true &&
-          base.pad != null && arbre.pad != null &&
-          base.pad.encre > 0 &&
-          base.pad.somme === arbre.pad.somme && base.pad.encre === arbre.pad.encre,
+        'NEUTRE · le bloc d’essai du Studio rend le MÊME trait qu’avant (geste en coordonnées LOCALES fixes du bloc)',
+        `même geste au Stylo dans le bloc : ≤ ${TOLERANCE_NEUTRE} px de ${PAD_W} × ${PAD_H} qui changent de plus de 32 niveaux, et non vide`,
+        padOk
+          ? `${ePad.n} px (max ${ePad.max}) · encre ${base.pad.encre}/${arbre.pad.encre}`
+          : `témoin ${dit(base, 'pad')} · arbre ${dit(arbre, 'pad')}`,
+        padOk && base.pad.encre > 0 && ePad.n >= 0 && ePad.n <= TOLERANCE_NEUTRE,
       )
-
+      const dessinOk = pret(base, 'dessin') && pret(arbre, 'dessin') && base.dessin.n === arbre.dessin.n
+      const eDes = dessinOk ? ecartPixels(base.dessin.px, arbre.dessin.px) : { n: -1, max: -1 }
+      const dDes = dessinOk ? ecartPixels(base.dessin.px, decalerBase64(arbre.dessin.px, 800, 200, 1)) : { n: -1, max: -1 }
       j.cas(
         'NEUTRE · le canvas de DESSIN est intact au pixel — la tranche est du DOM et ne touche pas le trait',
-        'même geste au Stylo sur la toile : empreinte de 800 × 200 px identique entre le témoin et l’arbre',
-        `témoin ${dit(base, 'dessin')} · arbre ${dit(arbre, 'dessin')}` +
-          (base?.dessin != null && arbre?.dessin != null ? ` (${base.dessin.n}/${arbre.dessin.n} px lus)` : ''),
-        base?.vierge === true && arbre?.vierge === true &&
-          base.dessin != null && arbre.dessin != null &&
-          base.dessin.somme === arbre.dessin.somme && base.dessin.n === arbre.dessin.n,
+        `même geste au Stylo sur la toile : ≤ ${TOLERANCE_NEUTRE} px de 800 × 200 qui changent de plus de 32 niveaux`,
+        dessinOk ? `${eDes.n} px (max ${eDes.max}) · ${base.dessin.n}/${arbre.dessin.n} px lus` : `témoin ${dit(base, 'dessin')} · arbre ${dit(arbre, 'dessin')}`,
+        dessinOk && eDes.n >= 0 && eDes.n <= TOLERANCE_NEUTRE,
+      )
+      j.cas(
+        'NEUTRE · contre-preuve : l’image de l’arbre décalée d’UN pixel passe la tolérance (bloc et toile)',
+        `> ${TOLERANCE_NEUTRE} px des deux côtés`,
+        `bloc ${dPad.n} · toile ${dDes.n}`,
+        !(dPad.n > TOLERANCE_NEUTRE && dDes.n > TOLERANCE_NEUTRE),
+        { contrePreuve: true },
       )
     }
   } finally {

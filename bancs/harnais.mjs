@@ -244,6 +244,115 @@ export async function frame(page, n = 2) {
   }), n)
 }
 
+/**
+ * L'OUTIL COURANT du modèle — à lire AVANT le tap d'une tuile, pour
+ * `refermerApresTuile`.
+ */
+export const outilCourant = (page) => page.evaluate(() => window.__encre.tools.tool)
+
+/**
+ * APRÈS LE TAP D'UNE TUILE de la bibliothèque, la refermer (UI-2, 05/10).
+ * Taper la tuile de la brosse DÉJÀ active ouvre le Studio (geste Procreate), qui
+ * referme la bibliothèque et, depuis UI-2, couvre TOUT l'écran : le clic sur
+ * `#btn-brosse` qui servait à refermer ne passe plus (Playwright attend 30 s un
+ * bouton recouvert). Avant UI-2 il passait — et refermait le Studio modal par
+ * son filet de « clic dehors », par accident. Échap referme le Studio (= Terminé,
+ * rien ne change) ; sinon le bouton referme la bibliothèque, comme avant.
+ *
+ * ⚠️ UN STUDIO OUVERT N'EST ACCEPTÉ QUE S'IL DEVAIT S'OUVRIR (garde UI-2) :
+ * `outilAvant` est l'outil lu AVANT le tap (`outilCourant`). Si le Studio est
+ * ouvert alors que le tap a CHANGÉ d'outil, ou s'il est encore ouvert après
+ * Échap, l'helper JETTE — un banc qui avalerait ce Studio masquerait un défaut
+ * (la tuile d'une AUTRE brosse ne doit jamais l'ouvrir).
+ */
+export async function refermerApresTuile(page, outilAvant) {
+  const etat = () => page.evaluate(() => ({
+    studio: document.getElementById('studio')?.classList.contains('ouvert') ?? false,
+    outil: window.__encre.tools.tool,
+  }))
+  const e0 = await etat()
+  if (!e0.studio) {
+    await page.click('#btn-brosse')
+    return
+  }
+  if (outilAvant === undefined || e0.outil !== outilAvant) {
+    throw new Error(`refermerApresTuile : le Studio s'est ouvert sur le tap d'une tuile qui n'était PAS l'outil actif (${outilAvant} → ${e0.outil})`)
+  }
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(60)
+  const e1 = await etat()
+  if (e1.studio) throw new Error('refermerApresTuile : le Studio est ENCORE ouvert après Échap')
+}
+
+/* ─────────────────────── comparer deux images, TOLÉRANT ─────────────────────── */
+
+/**
+ * LES NEUTRES AU HACHAGE SONT MORTS AVEC L'HORLOGE DES GESTES (A82 n°6, UI-2).
+ * Un hachage exige l'égalité au BIT ; or depuis A38a la saisie lisse sur
+ * `event.timeStamp`, que Chrome arrondit à 100 µs avec un seuil pseudo-aléatoire
+ * (cf. `horodatage`) : le MÊME geste rejoué sur le MÊME build bouge de quelques
+ * pixels d'antialiasing. Mesuré le 05/10 : les cas NEUTRE de `banc:brosses` et
+ * `banc:vignettes` rougissaient HEAD contre HEAD. Ces deux outils les remplacent
+ * par un compte de pixels qui changent FRANCHEMENT, sous une tolérance FIXE
+ * mesurée — et la contre-preuve d'un décalage d'UN pixel doit, elle, la crever.
+ */
+
+/**
+ * Lit une région de l'image EXPORTÉE (`__encre.exportPixel`, après
+ * `__encre.exporter`) et la rend en base64 (RGBA, ligne par ligne). À passer
+ * tel quel à `page.evaluate` — la fonction est autonome.
+ */
+export async function lireExportBase64({ x0, y0, w, h }) {
+  const E = window.__encre
+  const b = await E.exporter({ cadre: 'vue', telecharger: false })
+  if (!b.ok) return null
+  const px = new Uint8Array(w * h * 4)
+  let n = 0
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = E.exportPixel(x0 + x, y0 + y)
+    if (p === null) continue
+    const k = (y * w + x) * 4
+    px[k] = p[0]
+    px[k + 1] = p[1]
+    px[k + 2] = p[2]
+    px[k + 3] = p[3]
+    n++
+  }
+  let bin = ''
+  for (let i = 0; i < px.length; i += 8192) bin += String.fromCharCode(...px.subarray(i, i + 8192))
+  return { px: btoa(bin), n }
+}
+
+/**
+ * Nombre de pixels dont un canal (RGBA) diffère de plus de `canal` niveaux, et
+ * le plus grand écart vu. `a`, `b` : base64 RGBA de même taille (sinon `n = -1`).
+ */
+export function ecartPixels(a, b, canal = 32) {
+  const A = Buffer.from(a, 'base64')
+  const B = Buffer.from(b, 'base64')
+  if (A.length !== B.length) return { n: -1, max: -1 }
+  let n = 0
+  let max = 0
+  for (let k = 0; k < A.length; k += 4) {
+    const d = Math.max(Math.abs(A[k] - B[k]), Math.abs(A[k + 1] - B[k + 1]), Math.abs(A[k + 2] - B[k + 2]), Math.abs(A[k + 3] - B[k + 3]))
+    if (d > max) max = d
+    if (d > canal) n++
+  }
+  return { n, max }
+}
+
+/** La même image décalée de `dx` pixels vers la droite (bord gauche répété) —
+ * la contre-preuve des neutres tolérants : un pixel de décalage doit se voir. */
+export function decalerBase64(b64, w, h, dx) {
+  const A = Buffer.from(b64, 'base64')
+  const B = Buffer.alloc(A.length)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const sx = Math.max(0, Math.min(w - 1, x - dx))
+    A.copy(B, (y * w + x) * 4, (y * w + sx) * 4, (y * w + sx) * 4 + 4)
+  }
+  return B.toString('base64')
+}
+
 /** Segment droit échantillonné — un vrai geste, pas deux points téléportés. */
 export function segment(x0, y0, x1, y1, n = 24, pression = 0.5) {
   const out = []

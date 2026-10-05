@@ -1,4 +1,5 @@
 import { dansUnChamp } from './champs'
+import { studioGardeClavier } from './brushstudio'
 import { setCanvasClair } from './theme'
 import { annonceCouleurActive } from './prefs'
 /**
@@ -2955,6 +2956,9 @@ export function installPalette(
     // changeait la couleur courante. Prédicat PARTAGÉ (src/champs.ts, V9) :
     // c'est la cible qui décide, un curseur `range` n'est pas une saisie.
     if (dansUnChamp(e)) return
+    // Studio de brosse ouvert = modal (UI-2) : ni permutation ni pastille de
+    // palette derrière lui, où la couleur courante n'est pas visible.
+    if (studioGardeClavier()) return
     // `X` permute primaire et secondaire. Il vit dans CE gestionnaire, et c'est
     // ce qui le rend sûr : le filtre de modificateurs ci-dessus a déjà écarté
     // ⌘/Ctrl/⌥, donc le ⌘X qui coupe une sélection (main.ts) n'arrive jamais

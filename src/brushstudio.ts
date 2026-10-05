@@ -33,10 +33,12 @@ import { jeton, onApparence } from './theme'
  *    sur le nombre de traits — dix gribouillis ne coûtent pas comme dix
  *    virgules. Voir `bornerEssais` pour ce que la borne ne couvre pas.
  *
- * Quatre sorties (règle UX de Reda : jamais d'état sans indicateur ni sortie) :
- * la croix, Échap, un clic dehors, et le bouton « modifier » de la sidebar dont
- * le second tap referme. L'INDICATEUR est ce même bouton, allumé tant que le
- * Studio est ouvert.
+ * UI-2 (05/10) : PLEIN ÉCRAN, comme le Brush Studio de Procreate — il couvre
+ * la barre et le canvas, donc ses sorties sont À LUI (règle UX de Reda : jamais
+ * d'état sans indicateur ni sortie) : « Terminé » garde les réglages,
+ * « Annuler » rend la brosse telle qu'à l'ouverture (`instantane`), Échap vaut
+ * Terminé (rien ne se perd, comme avant). L'INDICATEUR est le Studio lui-même,
+ * et son titre nomme la brosse éditée.
  */
 
 import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
@@ -176,14 +178,19 @@ export interface StudioHooks {
    * sans indicateur ni sortie tant que le Studio est là. Passé en crochet
    * plutôt qu'importé de `tools` — ce serait un cycle d'imports à l'exécution. */
   closePopovers(): void
+  /** Couleur du PAPIER DU DOCUMENT (UI-2) : le fond du bloc d'essai — on juge
+   * une encre sur son vrai fond (choix de Reda). Lue à l'ouverture. */
+  papier(): string
 }
 
-/** Une section de la colonne de gauche. `aVenir` nomme la tranche qui la
- * garnira — la coquille définit la maison, les tranches suivantes emménagent. */
+/** Une section de la colonne de gauche. Aucune section vide ni « à venir »
+ * (UI-2) : une rangée de la nav est un réglage qui existe. */
 interface Section {
+  /** Clef STABLE, posée en `data-section` sur le bouton (les bancs la visent). */
   id: string
   nom: string
-  aVenir: string | null
+  /** Le glyphe au trait de la rangée (contenu d'un `<svg viewBox="0 0 20 20">`). */
+  icone: string
   /** Visible seulement pour certains outils (la gomme a sa section). */
   visible?: () => boolean
   el: HTMLDivElement
@@ -193,6 +200,8 @@ interface Section {
   /** Ses curseurs, relevés UNE fois à la construction : leur remplissage suit
    * chaque recopie (`rafraichirSection`) sans relire le DOM. */
   pistes: HTMLInputElement[]
+  /** La capsule de chaque curseur, au même rang (`aria-valuetext`). */
+  capsules: Array<HTMLElement | null>
 }
 
 /** Traits d'essai retenus. Le bloc se redessine ENTIÈREMENT à chaque changement
@@ -267,7 +276,41 @@ let sectionActive = ''
 let listeEl: HTMLElement | null = null
 let corpsEl: HTMLElement | null = null
 let titreOutil: HTMLElement | null = null
+/** Le même nom, dans la barre du bloc : seul lisible quand la nav est réduite
+ * à ses icônes (< 1100 px, la feuille l'affiche alors). */
+let titreCompact: HTMLElement | null = null
 let modifyBtn: HTMLElement | null = null
+
+// ——— l'aperçu du trait (nav, UI-2) ———
+let apercuCnv: HTMLCanvasElement | null = null
+/** Un repeint AU PLUS par frame, armé par un réglage — pas par le bloc d'essai :
+ * tracer un essai ne change pas la brosse, l'aperçu n'a rien à refaire. */
+let apercuRaf = 0
+
+// ——— le menu de la pastille « Bloc d'essai » (UI-2) ———
+let menuHote: HTMLElement | null = null
+let menuBtn: HTMLElement | null = null
+let menuEl: HTMLElement | null = null
+let reinitBtn: HTMLButtonElement | null = null
+let menuOuvert = false
+
+/**
+ * L'INSTANTANÉ D'OUVERTURE (UI-2) — ce qu'« Annuler » rend : la brosse ENTIÈRE
+ * telle que la mémoire de brosse la capture (`tools.instantane()`, le contenu
+ * d'un emplacement — réglages, courbe, dynamique, stabilisation, inclinaison,
+ * dynamique de couleur), plus les deux réglages que le Studio règle HORS de la
+ * brosse : le mode de la gomme et la taille du motif de grain (un réglage de
+ * DOCUMENT). Ce que le Studio ne règle plus (la courbe globale et la
+ * prédiction, passées aux Préférences) n'y est pas.
+ *
+ * UNE brosse, celle de l'ouverture : le Studio est MODAL (décision du lead,
+ * comme Procreate) — le clavier ne change pas d'outil tant qu'il est ouvert
+ * (`studioGardeClavier`). Si l'outil change quand même, par une porte qui ne
+ * passe pas par le clavier (l'API, le MCP), le Studio se ferme par « Terminé »
+ * (`refresh`) : l'instantané n'est jamais appliqué à une autre brosse.
+ */
+let instantane: { outil: string; brosse: unknown; gomme: 'pixel' | 'stroke' | null } | null = null
+let grainOuverture = 0
 
 // ——— bloc d'essai ———
 let cnv: HTMLCanvasElement | null = null
@@ -308,6 +351,11 @@ export function closeStudio(): boolean {
     padRaf = 0
   }
   padSale = false
+  if (apercuRaf !== 0) {
+    cancelAnimationFrame(apercuRaf)
+    apercuRaf = 0
+  }
+  fermerMenu()
   // Un geste d'essai peut être en cours au moment où le panneau disparaît (clic
   // dehors d'un second doigt) : son porteur n'aurait plus aucune sortie.
   padPointer = -1
@@ -315,14 +363,52 @@ export function closeStudio(): boolean {
   // Idem pour la poignée de courbe tenue au même instant. Sa fin de geste
   // NORMALE (rejet du nœud + enregistrement) est celle qu'on veut : on la
   // rejoue, on n'invente pas une seconde sortie (leçon n°49).
-  finCourbe()
+  if (editBrosse !== null) finCourbe(editBrosse)
+  // L'instantané ne vaut que pour CETTE ouverture : « Terminé », Échap et
+  // « Annuler » passent tous par ici.
+  instantane = null
   // FERMER LE PANNEAU EST UN REPOS, et c'était le quatrième — les trois
   // câblages (`change` d'un curseur, appui d'un bouton, `window.blur`) le
-  // manquaient tous : Échap, la croix, le clic dehors et le second tap du
-  // bouton « modifier » passent tous par ici, et un curseur encore tenu au
-  // moment où le panneau disparaît n'émettra jamais son `change`.
+  // manquaient tous : Terminé, Annuler, Échap et le clic dehors passent tous
+  // par ici, et un curseur encore tenu au moment où le panneau disparaît
+  // n'émettra jamais son `change`.
   reposReglages()
   return true
+}
+
+/**
+ * « ANNULER » (UI-2) : rend l'instantané d'ouverture PAR LES PORTES DU MODÈLE
+ * (`poserInstantane` → `appliquer`, le chemin d'un rappel d'emplacement — qui
+ * marque et enregistre lui-même), puis ferme. La garde d'outil est une
+ * ceinture : un changement d'outil FERME le Studio (`refresh` → `closeStudio`,
+ * Studio modal), donc l'instantané désigne toujours l'outil courant.
+ */
+function annuler(): void {
+  if (!ouvert || tools === null || hooks === null) return
+  // Une poignée de courbe tenue par une AUTRE main finit AVANT le rappel : sa
+  // fin de geste (rejet d'un nœud lâché dehors) écrirait sinon dans la courbe
+  // qu'on vient de rendre.
+  if (editBrosse !== null) finCourbe(editBrosse)
+  const snap = instantane
+  if (snap !== null && snap.outil === tools.tool) {
+    if (snap.brosse !== null && !tools.poserInstantane(snap.brosse)) {
+      // Inatteignable (l'instantané sort de `capturer`, valide par
+      // construction) — mais un Annuler qui échouerait sans un mot serait
+      // indiscernable d'un succès (leçon n°64).
+      console.warn('[encre] Studio : instantané refusé — la brosse n’a pas été rendue')
+    }
+    if (snap.gomme !== null && tools.facets().eraserMode !== snap.gomme) tools.setEraserMode(snap.gomme)
+  }
+  // La taille du motif : réglage de DOCUMENT, par sa porte d'écriture. Sa
+  // recuisson suit au repos de la fermeture (`grainTailleAuRepos`).
+  if (hooks.grainTaille() !== grainOuverture) hooks.setGrainTaille(grainOuverture)
+  closeStudio()
+}
+
+/** Prend l'instantané de la brosse COURANTE (cf. `instantane`). */
+function prendreInstantane(): void {
+  if (tools === null) return
+  instantane = { outil: tools.tool, brosse: tools.instantane(), gomme: tools.facets().eraserMode }
 }
 
 export function toggleStudio(): void {
@@ -349,6 +435,14 @@ export function toggleStudio(): void {
   // laisser tomber le jour où le Studio prendra une touche.
   closeQuick()
   hooks?.closePopovers()
+  // L'instantané AVANT tout réglage : c'est l'état que « Annuler » rendra.
+  prendreInstantane()
+  if (hooks !== null) {
+    grainOuverture = hooks.grainTaille()
+    // Le fond du bloc = le papier du DOCUMENT (UI-2), relu à chaque ouverture :
+    // le thème de canvas se change ailleurs, Studio fermé.
+    if (cnv !== null) cnv.style.backgroundColor = hooks.papier()
+  }
   // APRÈS la fermeture des popovers : le bloc d'essai se mesure sur un layout
   // définitif (les popovers sont en `position: fixed`, mais on ne fait pas
   // dépendre une mesure d'un détail de mise en page — leçon n°50, on mesure ce
@@ -357,10 +451,48 @@ export function toggleStudio(): void {
   // le notifie de son passage de 0 au côté réel, sans lecture de layout.
   mesurerPad()
   refresh()
+  // Le focus va à la section active (a11y) : ↑↓ y parcourent la nav, Tab
+  // descend dans ses réglages.
+  sections.find((s) => s.id === sectionActive)?.bouton.focus({ preventScroll: true })
 }
 
 export function isStudioOpen(): boolean {
   return ouvert
+}
+
+/**
+ * LE CLAVIER EST-IL CONFISQUÉ PAR LE STUDIO ? (UI-2 : MODAL, comme Procreate.)
+ * Lu en tête des gestionnaires de touches de `main.ts` et de `tools.ts` : tant
+ * qu'il est vrai, ils ignorent tout raccourci qui ouvrirait un panneau DERRIÈRE
+ * le Studio (`l`, `c`, `q`, `?` : des popovers à z-index 25 sous un Studio à
+ * 60, donc invisibles) ou changerait d'outil (`b`, `e`, `s`…, ⏎ d'une
+ * sélection) — et, plus largement, toute touche qui agirait sur le dessin
+ * qu'il recouvre. Échap, ↑↓ de la nav, Tab, les flèches d'un curseur et
+ * Entrée/Espace d'un bouton restent au Studio.
+ *
+ * `isStudioOpen()` et un levier de BANC : `__encre.studioGardeClavier(1)`
+ * neutralise la garde pour la contre-preuve de `banc:ui-studio` (leçon n°75) ;
+ * rien d'autre ne l'écrit. Une comparaison de booléens par touche.
+ */
+let gardeSabotee = false
+export function studioGardeClavier(): boolean {
+  return ouvert && !gardeSabotee
+}
+export function saboterGardeClavier(saboter: boolean): void {
+  gardeSabotee = saboter
+}
+
+/**
+ * Échap, menu du bloc OUVERT : la touche ne referme QUE le menu (le plus
+ * intérieur d'abord — la règle de la chaîne d'Échap de `main.ts`), et le focus
+ * revient à la pastille s'il était dans le menu. Vrai si elle a servi.
+ */
+export function fermerMenuStudio(): boolean {
+  if (!ouvert || !menuOuvert) return false
+  const focusDedans = menuEl !== null && menuEl.contains(document.activeElement)
+  fermerMenu()
+  if (focusDedans) menuBtn?.focus()
+  return true
 }
 
 /** Recopie le modèle dans la section visible et redemande un rendu du bloc.
@@ -370,31 +502,48 @@ function refresh(): void {
   if (!ouvert || tools === null) return
   const f = tools.facets()
   if (titreOutil !== null) titreOutil.textContent = f.nom
+  if (titreCompact !== null) titreCompact.textContent = f.nom
   if (f.nom !== padOutil) {
     padOutil = f.nom
     essais.length = 0
   }
+  // L'outil a changé sous le Studio ouvert — l'API ou le MCP, le clavier étant
+  // confisqué : « Terminé » (cf. la note d'`instantane`). Une comparaison de
+  // chaînes par reflet, rien de plus.
+  if (instantane !== null && instantane.outil !== tools.tool) {
+    closeStudio()
+    return
+  }
   // Sections dont la visibilité dépend de l'outil (la gomme) : la liste suit,
-  // et si la section active vient de disparaître on retombe sur la première.
+  // et si la section active vient de disparaître on retombe sur la première
+  // VISIBLE — depuis UI-2 la première de la liste est la Gomme, cachée sous
+  // une brosse.
   let actifVisible = false
+  let premiere: Section | null = null
   for (const s of sections) {
     const vu = s.visible === undefined || s.visible()
     s.bouton.style.display = vu ? '' : 'none'
+    if (vu && premiere === null) premiere = s
     if (vu && s.id === sectionActive) actifVisible = true
   }
-  if (!actifVisible) selectSection(sections[0]!.id)
+  if (!actifVisible && premiere !== null) selectSection(premiere.id)
   for (const s of sections) if (s.id === sectionActive) rafraichirSection(s)
   if (padBarre !== null) {
-    padBarre.textContent = f.eraserMode !== null ? 'Forme de la gomme — trace ici' : "Bloc d'essai — trace ici"
+    padBarre.textContent = f.eraserMode !== null ? 'Forme de la gomme' : "Bloc d'essai"
   }
   planifierPad()
+  planifierApercu()
 }
 
 function selectSection(id: string): void {
   sectionActive = id
   for (const s of sections) {
-    s.bouton.classList.toggle('actif', s.id === id)
-    s.el.style.display = s.id === id ? '' : 'none'
+    const oui = s.id === id
+    s.bouton.setAttribute('aria-selected', oui ? 'true' : 'false')
+    // Tabulation ITINÉRANTE : seule la section active est un arrêt de Tab ;
+    // ↑↓ parcourent les autres (`installNav`).
+    s.bouton.tabIndex = oui ? 0 : -1
+    s.el.style.display = oui ? '' : 'none'
   }
   const s = sections.find((x) => x.id === id)
   if (s !== undefined) rafraichirSection(s)
@@ -402,10 +551,118 @@ function selectSection(id: string): void {
 
 /** Recopie le modèle dans une section, PUIS repeint le remplissage de ses
  * pistes : la recopie écrit `input.value` sans émettre d'`input`, et la piste ne
- * suivrait pas. */
+ * suivrait pas. La valeur PARLÉE suit la capsule (`aria-valuetext`). */
 function rafraichirSection(s: Section): void {
   s.refresh()
-  for (const i of s.pistes) remplir(i)
+  for (let k = 0; k < s.pistes.length; k++) {
+    remplir(s.pistes[k]!)
+    direValeur(s.pistes[k]!, s.capsules[k] ?? null)
+  }
+}
+
+/**
+ * `aria-valuetext` d'un curseur = le texte de SA capsule, dit pour l'oreille
+ * (« 14 % » → « 14 pour cent », « — » → « indisponible »). La capsule est la
+ * seule vérité affichée : un lecteur d'écran ne doit pas entendre un autre
+ * nombre que celui qu'on lit. Écrit seulement s'il change.
+ */
+function direValeur(i: HTMLInputElement, capsule: HTMLElement | null): void {
+  if (capsule === null) return
+  const t = capsule.textContent ?? ''
+  const dit = t === '—' ? 'indisponible' : t.replace(/\s?%/g, ' pour cent')
+  if (i.getAttribute('aria-valuetext') !== dit) i.setAttribute('aria-valuetext', dit)
+}
+
+/** L'aperçu du trait se repeint au plus une fois par frame, Studio OUVERT. */
+function planifierApercu(): void {
+  if (!ouvert || apercuRaf !== 0) return
+  apercuRaf = requestAnimationFrame(() => {
+    apercuRaf = 0
+    if (!ouvert || tools === null || apercuCnv === null) return
+    tools.peindreApercu(apercuCnv, jeton('texte'))
+  })
+}
+
+// ═══════════════ menu du bloc, Annuler / Terminé, nav au clavier (UI-2) ═══════════════
+
+function ouvrirMenu(): void {
+  if (menuEl === null || menuBtn === null || tools === null) return
+  // « Réinitialiser » s'éteint sur une brosse déjà d'usine (jamais d'action
+  // morte), comme le bouton du popover — lu à l'OUVERTURE du menu, le seul
+  // moment où on le regarde.
+  if (reinitBtn !== null) reinitBtn.disabled = tools.estDUsine()
+  menuOuvert = true
+  menuEl.hidden = false
+  menuBtn.setAttribute('aria-expanded', 'true')
+}
+
+function fermerMenu(): void {
+  if (!menuOuvert || menuEl === null || menuBtn === null) return
+  menuOuvert = false
+  menuEl.hidden = true
+  menuBtn.setAttribute('aria-expanded', 'false')
+}
+
+/** Un bouton du Studio qui agit AU POSÉ, comme tous ceux du projet (le clavier
+ * y arrive par `boutonAuClavier`, qui rejoue un posé). */
+function auPose(b: HTMLElement | null, fn: () => void): void {
+  b?.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    fn()
+  })
+}
+
+function installBarre(): void {
+  menuHote = el!.querySelector('.studio-pad-menu-hote')
+  menuBtn = document.getElementById('studio-pad-menu-btn')
+  menuEl = document.getElementById('studio-pad-menu')
+  reinitBtn = document.getElementById('studio-reinit') as HTMLButtonElement | null
+  titreCompact = document.getElementById('studio-outil-compact')
+  auPose(menuBtn, () => (menuOuvert ? fermerMenu() : ouvrirMenu()))
+  auPose(document.getElementById('studio-pad-vider'), () => {
+    essais.length = 0
+    essaiEnCours = null
+    padPointer = -1
+    planifierPad()
+    fermerMenu()
+  })
+  auPose(reinitBtn, () => {
+    if (reinitBtn?.disabled === true) return
+    // Par la porte du popover : l'usine de CETTE brosse, enregistrée. « Annuler »
+    // la défait encore — l'instantané d'ouverture n'a pas bougé.
+    tools?.reinitialiserBrosse()
+    fermerMenu()
+  })
+  auPose(document.getElementById('studio-annuler'), annuler)
+  // « Terminé » = fermer en gardant (l'id `studio-fermer` est celui des bancs).
+  auPose(document.getElementById('studio-fermer'), () => {
+    closeStudio()
+  })
+}
+
+/** ↑↓ (et Début/Fin) parcourent les sections VISIBLES de la nav : la section
+ * suit le focus (activation automatique, comme une liste d'onglets). La touche
+ * est consommée ici — sinon elle descendrait jusqu'au nudge de sélection du
+ * canvas (`main.ts`, flèches). */
+function installNav(): void {
+  listeEl!.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp' && ev.key !== 'Home' && ev.key !== 'End') return
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    const vus = sections.filter((s) => s.bouton.style.display !== 'none')
+    if (vus.length === 0) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    const i = vus.findIndex((s) => s.id === sectionActive)
+    const j =
+      ev.key === 'Home' ? 0
+        : ev.key === 'End' ? vus.length - 1
+          : ev.key === 'ArrowDown' ? Math.min(vus.length - 1, i + 1)
+            : Math.max(0, i - 1)
+    const cible = vus[j]!
+    if (cible.id !== sectionActive) selectSection(cible.id)
+    cible.bouton.focus()
+  })
 }
 
 // ═══════════════ fabriques de contrôles ═══════════════
@@ -864,7 +1121,8 @@ function bornerEssais(): void {
 
 function installPad(): void {
   cnv = document.getElementById('studio-pad') as HTMLCanvasElement
-  padBarre = cnv.parentElement!.querySelector('.studio-pad-barre span')
+  // Le libellé de la pastille (« Bloc d'essai » / « Forme de la gomme »).
+  padBarre = document.querySelector('#studio-pad-menu-btn span')
   let rect: DOMRect | null = null
   cnv.addEventListener('pointerdown', (e) => {
     // Le posé ne traverse JAMAIS jusqu'au canvas de dessin.
@@ -916,7 +1174,7 @@ function installPad(): void {
     essaiEnCours = null
     rect = null
     /**
-     * La LECTURE DU MATÉRIEL de la section Apple Pencil (4.13) se nourrit des
+     * La LECTURE DU MATÉRIEL de la section Stylet (4.13) se nourrit des
      * essais tracés ici. Sans ce rafraîchissement au lâcher, elle resterait sur
      * « trace un trait dans le bloc d'essai » APRÈS qu'on en a tracé un —
      * c'est-à-dire que l'indicateur censé lever le doute sur le matériel serait
@@ -933,20 +1191,15 @@ function installPad(): void {
   window.addEventListener('pointerup', finEssai)
   window.addEventListener('pointercancel', finEssai)
   window.addEventListener('blur', () => finEssai())
-  document.getElementById('studio-pad-vider')!.addEventListener('pointerdown', (ev) => {
-    ev.stopPropagation()
-    ev.preventDefault()
-    essais.length = 0
-    essaiEnCours = null
-    padPointer = -1
-    planifierPad()
-  })
-  // Le panneau est dimensionné en % de la fenêtre : sa toile doit se re-mesurer
+  // (« Effacer le bloc » vit dans le menu de la pastille depuis UI-2 :
+  // `installBarre`.)
+  // Le panneau est dimensionné par la fenêtre : sa toile doit se re-mesurer
   // quand elle change, mais UNIQUEMENT s'il est ouvert (fermé, il ne coûte rien).
   window.addEventListener('resize', () => {
     if (!ouvert) return
     mesurerPad()
     planifierPad()
+    planifierApercu()
   })
 }
 
@@ -962,6 +1215,13 @@ const REJET_PX = 14
 interface Editeur {
   cnv: HTMLCanvasElement
   ctx: CanvasRenderingContext2D | null
+  /**
+   * LA PORTÉE de cet éditeur, FIXE (UI-2) : celui du Studio édite la courbe de
+   * la brosse, celui des Préférences celle de toutes les brosses. Avant UI-2,
+   * un seul éditeur basculait entre les deux par un segmenté — la globale a
+   * quitté le Studio, et chaque éditeur garde la sienne.
+   */
+  portee: Portee
   /** Côté du carré en px CSS entiers — UN SEUL référentiel pour le dessin et
    * pour la saisie des poignées (cf. `appliquerCote`). Sert aussi de mémo :
    * `0` = pas encore dimensionné, et le graphe ne se dessine pas. */
@@ -983,11 +1243,16 @@ interface Editeur {
   cle: CleCourbe | null
 }
 
-let edit: Editeur | null = null
-let portee: Portee = 'brosse'
+/** Les éditeurs vivants — deux au plus (Studio, Préférences), parcourus sans
+ * allocation. */
+const editeurs: Editeur[] = []
+/** Celui du Studio (portée « brosse ») : la fermeture du Studio rejoue sa fin
+ * de geste. */
+let editBrosse: Editeur | null = null
 /** Échantillons du tracé, RÉUTILISÉS d'un redessin à l'autre : 64 segments
  * suffisent sur 200 px de côté (~3 px par segment) et le graphe se redessine à
- * chaque `pointermove` d'une poignée. */
+ * chaque `pointermove` d'une poignée. Partagés par les deux éditeurs : chaque
+ * dessin les remplit puis les consomme aussitôt. */
 const N_TRACE = 64
 const trace: number[] = new Array<number>(N_TRACE + 1).fill(0)
 
@@ -1012,35 +1277,36 @@ const trace: number[] = new Array<number>(N_TRACE + 1).fill(0)
  * ce qui interdit la boucle — poser `style.height` re-notifie l'observateur,
  * qui revient ici avec la MÊME largeur et ressort aussitôt.
  */
-function appliquerCote(large: number): void {
-  if (edit === null || large < 1 || large === edit.cote) return
+function appliquerCote(ed: Editeur, large: number): void {
+  if (large < 1 || large === ed.cote) return
   const dpr = window.devicePixelRatio || 1
-  edit.cnv.width = Math.round(large * dpr)
-  edit.cnv.height = edit.cnv.width // carré : le graphe est en unités [0,1]²
+  ed.cnv.width = Math.round(large * dpr)
+  ed.cnv.height = ed.cnv.width // carré : le graphe est en unités [0,1]²
   // UN SEUL référentiel pour tout le graphe : le côté en px CSS ENTIER. Il sert
   // au dessin ET au test de saisie des poignées, donc les deux ne peuvent pas
   // diverger (leçon n°50). Le tampon d'appareil peut
   // dépasser d'un demi-pixel après l'arrondi — sans conséquence ici : rien
   // n'est rééchantillonné (pas de `drawImage`, à la différence du bloc d'essai).
-  edit.cote = large
-  edit.cnv.style.height = `${large}px`
-  if (edit.ctx === null) edit.ctx = edit.cnv.getContext('2d')
-  edit.ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ed.cote = large
+  ed.cnv.style.height = `${large}px`
+  if (ed.ctx === null) ed.ctx = ed.cnv.getContext('2d')
+  ed.ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
 }
 
 /** Graphe → px CSS. y est INVERSÉ : la sortie 1 est en haut, comme chez
  * Procreate (« haut = 100 % d'épaisseur »). */
-function gx(x: number): number {
-  return x * edit!.cote
+function gx(ed: Editeur, x: number): number {
+  return x * ed.cote
 }
-function gy(y: number): number {
-  return (1 - y) * edit!.cote
+function gy(ed: Editeur, y: number): number {
+  return (1 - y) * ed.cote
 }
 
-function dessinerCourbe(): void {
-  if (edit === null || edit.ctx === null || edit.cote < 1) return
-  const g = edit.ctx
-  const c = edit.cote
+function dessinerCourbe(ed: Editeur): void {
+  if (ed.ctx === null || ed.cote < 1) return
+  const g = ed.ctx
+  const c = ed.cote
+  const portee = ed.portee
   const noeuds = lireCourbe(portee)
   const vif = porteeEditable(portee)
   g.clearRect(0, 0, c, c)
@@ -1066,14 +1332,17 @@ function dessinerCourbe(): void {
   g.stroke()
   g.setLineDash([])
   /**
-   * COURBE RÉSULTANTE en pointillé clair, quand l'AUTRE portée n'est pas la
+   * COURBE RÉSULTANTE en pointillé clair, quand la GLOBALE n'est pas la
    * diagonale : c'est `shapePressure` — la table même que le trait utilisera.
    * Sans elle, un utilisateur qui a calibré sa globale verrait sa courbe de
    * brosse tracée « toute seule » et ne comprendrait pas le trait qu'il obtient
    * (règle UX de Reda : jamais d'état qui agit sans être montré).
+   *
+   * Sur l'éditeur de la BROSSE seulement (UI-2) : dans les Préférences, la
+   * résultante dépendrait de l'outil courant, que ce panneau ne nomme nulle
+   * part — un tracé qui change selon un état invisible.
    */
-  const autre: Portee = portee === 'brosse' ? 'globale' : 'brosse'
-  if (vif && !estIdentitePortee(autre)) {
+  if (portee === 'brosse' && vif && !estIdentitePortee('globale')) {
     g.strokeStyle = jeton('texte-graphe')
     g.lineWidth = 1.5
     g.setLineDash([4, 3])
@@ -1081,8 +1350,8 @@ function dessinerCourbe(): void {
     for (let i = 0; i <= N_TRACE; i++) {
       const x = i / N_TRACE
       const y = shapePressure(x)
-      if (i === 0) g.moveTo(gx(x), gy(y))
-      else g.lineTo(gx(x), gy(y))
+      if (i === 0) g.moveTo(gx(ed, x), gy(ed, y))
+      else g.lineTo(gx(ed, x), gy(ed, y))
     }
     g.stroke()
     g.setLineDash([])
@@ -1101,21 +1370,21 @@ function dessinerCourbe(): void {
   g.beginPath()
   for (let i = 0; i <= N_TRACE; i++) {
     const x = i / N_TRACE
-    if (i === 0) g.moveTo(gx(x), gy(trace[i]!))
-    else g.lineTo(gx(x), gy(trace[i]!))
+    if (i === 0) g.moveTo(gx(ed, x), gy(ed, trace[i]!))
+    else g.lineTo(gx(ed, x), gy(ed, trace[i]!))
   }
   g.stroke()
   // poignées
   for (let i = 0; i < noeuds.length; i++) {
     const n = noeuds[i]!
-    const tire = edit.pointer !== -1 && edit.noeud === i
+    const tire = ed.pointer !== -1 && ed.noeud === i
     g.beginPath()
-    g.arc(gx(n.x), gy(n.y), tire ? 6 : 5, 0, Math.PI * 2)
+    g.arc(gx(ed, n.x), gy(ed, n.y), tire ? 6 : 5, 0, Math.PI * 2)
     // Le rouge de REJET rejoint la famille `danger` : il dit exactement ce
     // qu'elle dit — un geste qui ne prendra pas —, et un rouge à lui seul aurait
     // continué de vieillir dans son coin.
     g.fillStyle =
-      tire && edit.rejet ? jeton('danger') : vif ? jeton('accent') : jeton('accent-voile-fort')
+      tire && ed.rejet ? jeton('danger') : vif ? jeton('accent') : jeton('accent-voile-fort')
     g.fill()
     g.lineWidth = 1.5
     g.strokeStyle = jeton('cerne-vif')
@@ -1126,66 +1395,73 @@ function dessinerCourbe(): void {
 /**
  * Une poignée de courbe est-elle tenue ? Lu par `canSwitchTool` (main.ts) :
  * ce geste-là VERROUILLE le changement d'outil, comme un trait en cours, parce
- * qu'une courbe de pression appartient à une brosse. Une comparaison d'entiers.
+ * qu'une courbe de pression appartient à une brosse. Deux comparaisons
+ * d'entiers au plus (une par éditeur) ; la poignée de la GLOBALE verrouille
+ * aussi — sans nécessité, mais un geste tenu reste un geste tenu.
  */
 export function isCourbeDragging(): boolean {
-  return edit !== null && edit.pointer !== -1
+  for (const ed of editeurs) if (ed.pointer !== -1) return true
+  return false
 }
 
 /** Fin du geste sur une poignée, quelle que soit la sortie. Le rejet (nœud
  * lâché hors du carré) se décide ICI, sur la dernière position connue. */
-function finCourbe(ev?: PointerEvent): void {
-  if (edit === null || edit.pointer === -1) return
-  if (ev !== undefined && ev.pointerId !== edit.pointer) return
-  if (edit.rejet) supprimerNoeud(portee, edit.noeud)
-  edit.pointer = -1
-  edit.noeud = -1
-  edit.rejet = false
-  edit.rect = null
-  edit.cle = null
+function finCourbe(ed: Editeur, ev?: PointerEvent): void {
+  if (ed.pointer === -1) return
+  if (ev !== undefined && ev.pointerId !== ed.pointer) return
+  // Le rejet ne vaut que sur la courbe TENUE : une fermeture par l'API (changement
+  // d'outil → `refresh` → `closeStudio`) arrive avant tout `pointermove`, les tables
+  // déjà re-pointées sur la brosse d'ARRIVÉE — on n'y supprime rien (garde UI-2).
+  if (ed.rejet && (ed.portee !== 'brosse' || ed.cle === cleCourbeActive())) supprimerNoeud(ed.portee, ed.noeud)
+  ed.pointer = -1
+  ed.noeud = -1
+  ed.rejet = false
+  ed.rect = null
+  ed.cle = null
   // Point de REPOS du geste : c'est ici qu'on écrit sur le disque, pas à
   // chaque pixel de glissement.
   enregistrerCourbes()
-  dessinerCourbe()
+  dessinerCourbe(ed)
 }
 
-function installCourbe(host: HTMLDivElement): void {
+function installCourbe(host: HTMLElement, portee: Portee): Editeur {
   const cnv = document.createElement('canvas')
   cnv.className = 'courbe-pression'
   cnv.title = 'Courbe de pression — glisser une poignée ; cliquer ailleurs en ajoute une ; la lâcher hors du carré la supprime'
   host.appendChild(cnv)
-  edit = { cnv, ctx: null, cote: 0, pointer: -1, noeud: -1, rejet: false, rect: null, cle: null }
+  const ed: Editeur = { cnv, ctx: null, portee, cote: 0, pointer: -1, noeud: -1, rejet: false, rect: null, cle: null }
+  editeurs.push(ed)
   /**
    * LA source unique de la taille du carré — et la seule de tout le fichier qui
    * n'ait besoin ni d'une lecture de layout, ni d'une horloge (cf.
    * `appliquerCote`). Elle couvre les trois moments où le côté change : la
-   * section qui s'affiche (0 → côté), la fenêtre qui bouge, et la première
-   * observation. Rien à désarmer à la fermeture : sans changement de boîte,
-   * l'observateur ne coûte rien.
+   * section (ou l'onglet) qui s'affiche (0 → côté), la fenêtre qui bouge, et la
+   * première observation. Rien à désarmer à la fermeture : sans changement de
+   * boîte, l'observateur ne coûte rien.
    */
   new ResizeObserver((entrees) => {
     const e = entrees[entrees.length - 1]
     if (e === undefined) return
-    appliquerCote(Math.round(e.contentRect.width))
-    dessinerCourbe()
+    appliquerCote(ed, Math.round(e.contentRect.width))
+    dessinerCourbe(ed)
   }).observe(cnv)
 
   cnv.addEventListener('pointerdown', (e) => {
     // Le posé ne traverse JAMAIS jusqu'au canvas de dessin.
     e.stopPropagation()
     e.preventDefault()
-    if (edit === null || edit.pointer !== -1 || edit.cote < 1) return
+    if (ed.pointer !== -1 || ed.cote < 1) return
     if (!porteeEditable(portee)) return
     const r = cnv.getBoundingClientRect()
-    const x = (e.clientX - r.left) / edit.cote
-    const y = 1 - (e.clientY - r.top) / edit.cote
+    const x = (e.clientX - r.left) / ed.cote
+    const y = 1 - (e.clientY - r.top) / ed.cote
     const noeuds = lireCourbe(portee)
     let cible = -1
     let meilleur = PRISE_PX * PRISE_PX
     for (let i = 0; i < noeuds.length; i++) {
       const n = noeuds[i]!
-      const dx = gx(n.x) - (e.clientX - r.left)
-      const dy = gy(n.y) - (e.clientY - r.top)
+      const dx = gx(ed, n.x) - (e.clientX - r.left)
+      const dy = gy(ed, n.y) - (e.clientY - r.top)
       const d = dx * dx + dy * dy
       if (d <= meilleur) {
         meilleur = d
@@ -1194,14 +1470,14 @@ function installCourbe(host: HTMLDivElement): void {
     }
     if (cible === -1) cible = ajouterNoeud(portee, x, y)
     if (cible === -1) return // courbe pleine, ou trop près d'une voisine
-    edit.pointer = e.pointerId
-    edit.noeud = cible
-    edit.rejet = false
+    ed.pointer = e.pointerId
+    ed.noeud = cible
+    ed.rejet = false
     // Rectangle ET COURBE lus UNE fois au posé : le panneau ne bouge pas
     // pendant le geste (même règle que la pastille de la sidebar et que le
     // bloc d'essai), et la courbe éditée ne doit pas changer sous la poignée.
-    edit.rect = r
-    edit.cle = cleCourbeActive()
+    ed.rect = r
+    ed.cle = cleCourbeActive()
     try {
       cnv.setPointerCapture(e.pointerId)
     } catch {
@@ -1211,54 +1487,158 @@ function installCourbe(host: HTMLDivElement): void {
   })
 
   cnv.addEventListener('pointermove', (e) => {
-    if (edit === null || e.pointerId !== edit.pointer || edit.rect === null) return
+    if (e.pointerId !== ed.pointer || ed.rect === null) return
     // CEINTURE : l'outil a changé sous la poignée malgré le refus au clavier
     // (`canSwitchTool`) — on n'écrit RIEN dans la courbe d'arrivée, on rend la
     // main. `rejet` est éteint d'abord : la sortie ne doit pas emporter un
     // nœud de la courbe qu'on vient de rejoindre.
-    if (portee === 'brosse' && edit.cle !== cleCourbeActive()) {
-      edit.rejet = false
-      finCourbe()
+    if (portee === 'brosse' && ed.cle !== cleCourbeActive()) {
+      ed.rejet = false
+      finCourbe(ed)
       return
     }
-    const r = edit.rect
+    const r = ed.rect
     const px = e.clientX - r.left
     const py = e.clientY - r.top
-    const interieur = edit.noeud > 0 && edit.noeud < lireCourbe(portee).length - 1
-    edit.rejet =
+    const interieur = ed.noeud > 0 && ed.noeud < lireCourbe(portee).length - 1
+    ed.rejet =
       interieur &&
-      (px < -REJET_PX || px > edit.cote + REJET_PX || py < -REJET_PX || py > edit.cote + REJET_PX)
-    deplacerNoeud(portee, edit.noeud, px / edit.cote, 1 - py / edit.cote)
+      (px < -REJET_PX || px > ed.cote + REJET_PX || py < -REJET_PX || py > ed.cote + REJET_PX)
+    deplacerNoeud(portee, ed.noeud, px / ed.cote, 1 - py / ed.cote)
   })
 
-  cnv.addEventListener('pointerup', finCourbe)
-  cnv.addEventListener('pointercancel', finCourbe)
+  const fin = (e: PointerEvent): void => finCourbe(ed, e)
+  cnv.addEventListener('pointerup', fin)
+  cnv.addEventListener('pointercancel', fin)
   // Filets de sortie, même famille que le pan, le sélecteur de couleur et le
   // bloc d'essai : la capture peut échouer et le relâché tomber ailleurs, et un
   // changement d'onglet ne rend jamais la main (leçon n°71).
-  window.addEventListener('pointerup', finCourbe)
-  window.addEventListener('pointercancel', finCourbe)
-  window.addEventListener('blur', () => finCourbe())
+  window.addEventListener('pointerup', fin)
+  window.addEventListener('pointercancel', fin)
+  window.addEventListener('blur', () => finCourbe(ed))
+  return ed
+}
+
+/**
+ * LES DEUX RÉGLAGES GLOBAUX, posés dans les Préférences (UI-2) : la courbe de
+ * pression de TOUTES les brosses et la prédiction d'entrée. Ils vivaient dans
+ * le Studio « en attendant les Préférences » (l'aveu est dans `prefs.ts`) ;
+ * Procreate les range sous Préférences › Pressure and Smoothing. Câblés ICI et
+ * pas dans `prefs.ts` : l'éditeur de courbe vit dans ce module, et le hub des
+ * Préférences tient à n'importer qu'une feuille (`theme.ts`).
+ *
+ * Mêmes modèles, mêmes portes, mêmes repos qu'au Studio : `input` applique,
+ * `change` (relâché) et la fin de geste d'une poignée enregistrent, et le filet
+ * `blur` de `reposReglages` couvre l'onglet quitté en plein glissement.
+ */
+function installGlobaux(): void {
+  const hote = document.getElementById('pref-courbe-globale')
+  if (hote !== null) {
+    const ed = installCourbe(hote, 'globale')
+    const pied = document.createElement('div')
+    pied.className = 'pref-courbe-pied'
+    const etat = document.createElement('span')
+    const bReset = document.createElement('button')
+    bReset.textContent = 'Réinitialiser'
+    bReset.title = 'Revenir à la diagonale (réponse neutre)'
+    pied.append(etat, bReset)
+    hote.appendChild(pied)
+    const rafraichir = (): void => {
+      const n = lireCourbe('globale').length
+      etat.textContent = estIdentitePortee('globale')
+        ? `Toutes les brosses — neutre`
+        : `Toutes les brosses — ${n}/${maxNoeuds('globale')} poignées`
+      bReset.disabled = estIdentitePortee('globale')
+      dessinerCourbe(ed)
+    }
+    auPose(bReset, () => {
+      // `reinitialiser` enregistre lui-même (repos) et notifie les abonnés.
+      reinitialiser('globale')
+    })
+    onCourbeChange(rafraichir)
+    rafraichir()
+  }
+  const pred = document.getElementById('pref-prediction') as HTMLInputElement | null
+  const predVal = document.getElementById('pref-prediction-val')
+  const predLec = document.getElementById('pref-prediction-lecture')
+  if (pred !== null) {
+    // Bornes REÇUES du modèle (`PRED_DEF`), comme au Studio.
+    pred.min = String(PRED_DEF.min)
+    pred.max = String(PRED_DEF.max)
+    pred.step = String(PRED_DEF.step)
+    pred.title = 'Avance du ruban provisoire sous la pointe, en millisecondes. 0 = éteinte (le trait est bit-identique à avant). À essayer : 8 à 12 ms.'
+    const refleter = (): void => {
+      const h = horizonPrediction()
+      pred.value = String(h)
+      const lib = h === 0 ? 'éteinte' : `${h} ms`
+      if (predVal !== null) predVal.textContent = lib
+      pred.setAttribute('aria-valuetext', lib)
+      // Coût ANNONCÉ par le MOTEUR (`avanceEstimee` rejoue la vraie fonction),
+      // jamais recalculé ici (leçon n°60).
+      if (predLec !== null) {
+        predLec.textContent =
+          h === 0 ? 'Aucune avance devant la pointe.' : `~${vir(avanceEstimee(VITESSE_REF))} px devant la pointe à ${vir(VITESSE_REF)} px/ms — l’avance s’efface dès que le vrai point arrive.`
+      }
+    }
+    pred.addEventListener('input', () => setHorizonPrediction(Number(pred.value)))
+    pred.addEventListener('change', () => enregistrerPrediction())
+    onPredictionChange(refleter)
+    refleter()
+  }
+  /**
+   * « Valeurs d'usine » de l'onglet promet de remettre TOUS ses réglages : les
+   * deux arrivants en font partie, sinon le bouton mentirait par omission.
+   * Usine = la diagonale et 0 ms (le neutre de `predict.ts`, `horizonMs = 0`).
+   * Écouteur À CÔTÉ de celui de `prefs.ts`, qui ignore tout de ces modèles.
+   */
+  document.getElementById('pref-usine')?.addEventListener('pointerdown', () => {
+    reinitialiser('globale')
+    setHorizonPrediction(0)
+    enregistrerPrediction()
+  })
 }
 
 // ═══════════════ les sections ═══════════════
 
+/**
+ * LES GLYPHES DE LA NAV (UI-2) — au trait, 18 px, dans la grammaire des icônes
+ * de la barre (`viewBox` 20, trait 1,5, `currentColor`) : aucun emoji, aucune
+ * police d'icônes. Des CONSTANTES de ce fichier, jamais une donnée — c'est ce
+ * qui permet de les poser par `innerHTML` sans rien lire d'extérieur.
+ */
+const ICONES = {
+  gomme: '<path d="m5.5 12.6 5.6-5.6a1.4 1.4 0 0 1 2 0l2.3 2.3a1.4 1.4 0 0 1 0 2l-4.2 4.2H8z"/><path d="M4.5 15.5h11"/>',
+  stabilisation: '<path d="M3 8c1.3-2.2 2.5-2.2 3.8 0s2.5 2.2 3.8 0 2.5-2.2 3.8 0"/><path d="M3 13.5h14"/>',
+  effilage: '<path d="M2.5 10C6 6.6 14 6.6 17.5 10 14 13.4 6 13.4 2.5 10z"/>',
+  forme: '<circle cx="8" cy="8" r="4.5"/><rect x="9.5" y="9.5" width="7" height="7" rx="1.2"/>',
+  grain: '<path d="M5 5h.01M10 5h.01M15 5h.01M7.5 10h.01M12.5 10h.01M5 15h.01M10 15h.01M15 15h.01" stroke-width="2.4"/>',
+  couleur: '<circle cx="10" cy="10" r="6.5"/><path d="M10 10V3.5M10 10l5.6 3.2M10 10l-5.6 3.2"/>',
+  dynamique: '<path d="M3 7h5M2 10h7M3 13h5"/><path d="m12 6 4 4-4 4"/>',
+  stylet: '<path d="M14.4 3.6a1.5 1.5 0 0 1 2.1 2.1L8 14.2l-3.1.9.9-3.1z"/><path d="M12.6 5.4l2 2"/>',
+  proprietes: '<circle cx="10" cy="10" r="7"/><path d="M10 9v5"/><path d="M10 6.2h.01" stroke-width="2"/>',
+} as const
+
 function ajouterSection(
-  id: string,
+  id: keyof typeof ICONES,
   nom: string,
-  aVenir: string | null,
   garnir: (host: HTMLDivElement) => () => void,
   visible?: () => boolean,
 ): void {
   const b = document.createElement('button')
-  b.title = aVenir === null ? nom : `${nom} — à venir (${aVenir})`
-  b.append(document.createTextNode(nom))
-  if (aVenir !== null) {
-    const tag = document.createElement('span')
-    tag.className = 'a-venir'
-    tag.textContent = 'à venir'
-    b.appendChild(tag)
-  }
+  // L'infobulle EST le libellé quand la nav se réduit à ses icônes (< 1100 px).
+  b.title = nom
+  // `data-section` : la clef STABLE que visent les bancs (le libellé, lui, a
+  // déjà changé — « Apple Pencil » est devenu « Stylet »).
+  b.dataset.section = id
+  b.id = `studio-onglet-${id}`
+  b.setAttribute('role', 'tab')
+  b.setAttribute('aria-controls', `studio-section-${id}`)
+  b.setAttribute('aria-selected', 'false')
+  b.tabIndex = -1
+  b.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[id]}</svg>`
+  const lib = document.createElement('span')
+  lib.textContent = nom
+  b.appendChild(lib)
   b.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
     ev.preventDefault()
@@ -1266,185 +1646,48 @@ function ajouterSection(
   })
   listeEl!.appendChild(b)
   const host = document.createElement('div')
+  host.id = `studio-section-${id}`
+  host.setAttribute('role', 'tabpanel')
+  host.setAttribute('aria-labelledby', b.id)
   host.style.display = 'none'
   corpsEl!.appendChild(host)
   const refresh = garnir(host)
   const pistes = Array.from(host.querySelectorAll<HTMLInputElement>("input[type='range']"))
-  sections.push({ id, nom, aVenir, visible, el: host, refresh, bouton: b, pistes })
+  const capsules = pistes.map((i) => i.parentElement?.querySelector<HTMLElement>('.valeur') ?? null)
+  sections.push({ id, nom, icone: ICONES[id], visible, el: host, refresh, bouton: b, pistes, capsules })
 }
 
 function construireSections(): void {
   const t = (): Tools => tools!
 
-  ajouterSection('proprietes', 'Propriétés', null, (host) => {
-    titre(host, 'Propriétés', 'Les mêmes valeurs que les deux curseurs de la barre latérale.')
-    const taille = curseur(host, 'Taille', 'Taille du trait, en px de dessin', (v) => t().setFacet('size', v))
-    const opac = curseur(host, 'Opacité', 'Opacité de la brosse', (v) => t().setFacet('opacity', v))
-    const bornes = lecture(host, 'Bornes de taille')
-    return () => {
-      const f = t().facets()
-      taille.input.min = String(f.size.min)
-      taille.input.max = String(f.size.max)
-      taille.input.step = String(f.size.step)
-      taille.input.value = String(f.size.value)
-      taille.input.disabled = !f.size.actif
-      taille.valeur.textContent = f.size.actif ? libTaille(f.size.value) : '—'
-      opac.input.min = String(f.opacity.min)
-      opac.input.max = String(f.opacity.max)
-      opac.input.step = String(f.opacity.step)
-      opac.input.value = String(f.opacity.value)
-      opac.input.disabled = !f.opacity.actif
-      opac.valeur.textContent = f.opacity.actif ? libOpacite(f.opacity.value) : '—'
-      bornes.textContent = f.size.actif ? `${libTaille(f.size.min)} → ${libTaille(f.size.max)}` : '—'
-    }
-  })
+  // L'ORDRE DE PROCREATE (UI-2), restreint à ce qui existe : (Gomme) ·
+  // Stabilisation · Effilage · Forme · Grain · Dynamique de couleur ·
+  // Dynamique · Stylet · Propriétés. La nav suit l'ordre des appels.
+  ajouterSection(
+    'gomme',
+    'Gomme',
+    (host) => {
+      titre(
+        host,
+        'Gomme',
+        'Une brosse à part entière : sa taille, sa pression, sa vitesse, sa stabilisation, ses fuseaux et son embout se règlent dans les autres sections.',
+      )
+      // Le refus de l'opacité de gomme (un test de profondeur ne mélange pas)
+      // est dans le comparatif, comme les autres refus techniques.
+      const [bp, bt] = segmente(host, 'Mode', [
+        ['Pixel', 'Efface au passage, comme un pinceau', () => t().setEraserMode('pixel')],
+        ['Trait', 'Retire le trait entier touché', () => t().setEraserMode('stroke')],
+      ]) as [HTMLButtonElement, HTMLButtonElement]
+      return () => {
+        const m = t().facets().eraserMode
+        cocher(bp, m === 'pixel')
+        cocher(bt, m === 'stroke')
+      }
+    },
+    () => tools !== null && tools.tool === 'eraser',
+  )
 
-  ajouterSection('pencil', 'Apple Pencil', null, (host) => {
-    // UI-1 : le groupe se nomme « Pression », comme chez Procreate — la
-    // section garde son nom dans la colonne de gauche.
-    titre(host, 'Pression', 'Au stylet, la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse, et la courbe n’y agit pas.')
-    const b = interrupteur(host, 'Pression → épaisseur', 'Activer/désactiver la réponse à la pression', () => t().togglePressure())
-    // ——— PRESSION → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
-    const cOpaP = curseur(host, 'Pression → opacité', "0 % : aucun effet. 100 % : l'opacité suit la pression — main légère, trait léger.", (v) =>
-      t().setOpacite('pression', v),
-    )
-    const noteOpaP = sousLibelle(
-      host,
-      'Au stylet seulement · figée dans le trait au posé',
-      'Trait doux : la pression règle aussi son opacité, point par point, à travers la courbe de pression. Une souris ou un doigt ne donnent pas de pression.',
-    )
-
-    // ——— Pressure Graph (tranche 4.4) ———
-    titre(
-      host,
-      'Courbe de pression',
-      'Pression appliquée → épaisseur obtenue ; la diagonale est la réponse neutre. Glisser une poignée la déplace, cliquer ailleurs en ajoute une, la lâcher hors du carré la supprime.',
-    )
-    const [bBrosse, bGlobale] = segmente(host, 'Portée', [
-      [
-        'Cette brosse',
-        'Courbe propre à la brosse courante (Procreate : Brush Studio, 4 nœuds)',
-        () => {
-          portee = 'brosse'
-          rafraichirCourbe()
-        },
-      ],
-      [
-        'Toutes',
-        'Courbe globale, appliquée avant celle de la brosse (Procreate : Préférences, 6 poignées)',
-        () => {
-          portee = 'globale'
-          rafraichirCourbe()
-        },
-      ],
-    ]) as [HTMLButtonElement, HTMLButtonElement]
-    installCourbe(host)
-    const pied = document.createElement('div')
-    pied.className = 'reglage'
-    const etat = document.createElement('span')
-    etat.className = 'etat'
-    pied.appendChild(etat)
-    const bReset = bouton(pied, 'Réinitialiser', 'Revenir à la diagonale (réponse neutre)', () => {
-      reinitialiser(portee)
-      rafraichirCourbe()
-    })
-    host.appendChild(pied)
-
-    // ——— INCLINAISON (tranche 4.13) ———
-    titre(
-      host,
-      'Inclinaison',
-      'Coucher le stylet élargit le trait. Angle depuis la verticale (0° droit, 90° à plat) ; un stylet tenu normalement penche déjà de 20 à 40° : rien ne bouge sous le seuil.',
-    )
-    const cTilt = curseur(host, 'Inclinaison → taille', "0 % : aucun effet. 100 % : le trait triple de largeur à plat.", (v) =>
-      setTiltAmount(v),
-    )
-    cTilt.input.min = String(TILT_DEF.min)
-    cTilt.input.max = String(TILT_DEF.max)
-    cTilt.input.step = String(TILT_DEF.step)
-    const cSeuil = curseur(host, 'Seuil', "Angle à partir duquel l'effet commence, en degrés depuis la verticale.", (v) =>
-      setTiltSeuil(v),
-    )
-    cSeuil.input.min = String(TILT_SEUIL_DEF.min)
-    cSeuil.input.max = String(TILT_SEUIL_DEF.max)
-    cSeuil.input.step = String(TILT_SEUIL_DEF.step)
-    // ÉTIQUETTE alignée sur la sémantique : c'est un MAXIMUM sur la session, pas
-    // l'angle courant. Le maximum est le bon choix pour la question posée (« ton
-    // stylet remonte-t-il quelque chose ? » se répond par le plus grand angle
-    // atteint, pas par celui d'un instant tiré au hasard d'un rafraîchissement)
-    // — c'était le texte qui mentait, pas la mesure.
-    const lecTilt = lecture(host, 'Angle max vu cette session')
-    // Ce que la note disait du matériel passe dans l'infobulle de SA ligne : la
-    // lecture qui lève le doute (leçon n°81) reste à sa place.
-    lecTilt.parentElement!.title =
-      'Stylet à capteur seulement : souris, doigt et stylets sans capteur renvoient 0°. Le plus grand angle lu depuis l’ouverture de la page ; la touche d montre l’angle du moment.'
-
-    /** Recopie l'état des courbes dans les contrôles, puis redessine le graphe.
-     * Un seul chemin : les onglets, le bouton Réinitialiser, l'abonnement à
-     * `onCourbeChange` et le refresh de section y passent tous. */
-    const rafraichirCourbe = (): void => {
-      const editable = porteeEditable(portee)
-      cocher(bBrosse, portee === 'brosse')
-      cocher(bGlobale, portee === 'globale')
-      bBrosse.disabled = !porteeEditable('brosse')
-      const n = lireCourbe(portee).length
-      const max = maxNoeuds(portee)
-      etat.textContent = editable
-        ? estIdentitePortee(portee)
-          ? `neutre — ${n}/${max} poignées`
-          : `${n}/${max} poignées`
-        : "aucune brosse active"
-      bReset.disabled = !editable || estIdentitePortee(portee)
-      // AUCUNE lecture de layout ici. Cette fonction part à chaque
-      // `pointermove` d'une poignée ET à chaque `refreshControls` (~120/s
-      // quand une autre entrée tient un curseur) : y lire `clientWidth` juste
-      // après avoir écrit du DOM forcerait un recalcul à cette cadence. La
-      // taille arrive par le `ResizeObserver` (cf. `appliquerCote`).
-      dessinerCourbe()
-    }
-
-    // Le bloc d'essai passe par la même courbe : il doit se refaire à chaque
-    // poignée tirée, c'est tout l'intérêt de l'éditer là.
-    onCourbeChange(() => {
-      rafraichirCourbe()
-      planifierPad()
-    })
-
-    return () => {
-      const f = t().facets()
-      cocher(b, f.pressure.value)
-      b.disabled = !f.pressure.actif
-      const fp = f.opacite.pression
-      refleterOpacite(cOpaP, fp, `${Math.round(fp.value * 100)} %`)
-      noteOpaP.style.display = fp.actif ? '' : 'none'
-      rafraichirCourbe()
-      const a = tiltAmount()
-      const s = tiltSeuil()
-      cTilt.input.value = String(a)
-      cTilt.valeur.textContent = `${Math.round(a * 100)} %`
-      cSeuil.input.value = String(s)
-      cSeuil.valeur.textContent = `${s}°`
-      // Le seuil ne pilote rien tant que l'amplitude est nulle : le griser
-      // évite un réglage qui a l'air vivant et ne fait rien (règle UX de Reda).
-      cSeuil.input.disabled = a === 0
-      /**
-       * LECTURE DU MATÉRIEL, et c'est la ligne qui compte. Elle ne dit pas ce
-       * que le réglage FERA mais ce que le stylet REMONTE : sans elle, un
-       * curseur sans effet ne distinguerait pas « mal réglé » de « pas de
-       * capteur » (leçon n°64). Elle vient du dernier essai tracé dans le pad,
-       * dont on garde l'inclinaison maximale — un angle instantané pris au
-       * hasard d'un rafraîchissement ne voudrait rien dire.
-       */
-      lecTilt.textContent =
-        tiltVuMax < 0
-          ? '— (trace un trait dans le bloc d’essai)'
-          : tiltVuMax === 0
-            ? 'aucune inclinaison remontée (souris, doigt, ou stylet sans capteur)'
-            : `jusqu’à ${tiltVuMax.toFixed(0)}° — largeur ×${facteurTilt(tiltVuMax).toFixed(2)} à cet angle`
-    }
-  })
-
-  ajouterSection('stabilisation', 'Stabilisation', null, (host) => {
+  ajouterSection('stabilisation', 'Stabilisation', (host) => {
     titre(host, 'Stabilisation', 'Trois façons de calmer la main, et toutes retardent la pointe : de la stabilité contre de la latence, chiffrée sous les curseurs.')
     const c = curseur(host, 'Lissage', 'StreamLine — tire la ligne vers la moyenne du geste (appliqué au rendu)', (v) => t().setFacet('streamline', v))
     const filtre = curseur(host, 'Filtre de mouvement', 'Écrête les tremblements sans moyenner : le geste voulu passe entier. Indépendant de la vitesse. Agit à la saisie : définitif.', (v) => setReglage('filtre', v))
@@ -1460,27 +1703,9 @@ function construireSections(): void {
     }
     const retardFiltre = lecture(host, 'Filtre : écart en travers')
     const retardStab = lecture(host, 'Stabilisation : retard')
-
-    // ——— PRÉDICTION D'ENTRÉE (tranche 4.14) ———
-    // Elle est ICI et pas ailleurs parce que c'est l'AUTRE bout du même
-    // échange : les trois curseurs du dessus achètent de la stabilité avec de
-    // la latence, celui-ci rend de la latence en pariant sur la main. Le
-    // panneau devient le registre honnête du budget de latence.
-    titre(
-      host,
-      'Prédiction',
-      "Le ruban sous la pointe est prolongé d'une avance effacée dès que le vrai point arrive : rien de prédit n'est enregistré. En fin de geste rapide, l'encre se rétracte un peu — c'est normal.",
-    )
-    const pred = curseur(host, 'Prédiction', "Avance du ruban provisoire, en millisecondes. 0 = éteinte (le trait est bit-identique à avant). À essayer : 8 à 12 ms.", (v) =>
-      setHorizonPrediction(v),
-    )
-    pred.input.min = String(PRED_DEF.min)
-    pred.input.max = String(PRED_DEF.max)
-    pred.input.step = String(PRED_DEF.step)
-    // L'AVERTISSEMENT reste dit, en une ligne : c'est le seul réglage GLOBAL
-    // de la section (ta latence, pas une propriété de brosse).
-    sousLibelle(host, 'Réglage global : vaut pour toutes les brosses')
-    const lecPred = lecture(host, 'Avance à 2,5 px/ms')
+    // La PRÉDICTION D'ENTRÉE (4.14), l'autre bout du même échange
+    // stabilité/latence, est un réglage GLOBAL : elle a rejoint les Préférences
+    // (UI-2, `installGlobaux`) — le Studio ne règle plus qu'UNE brosse.
     return () => {
       const f = t().facets()
       c.input.min = String(f.streamline.min)
@@ -1522,21 +1747,10 @@ function construireSections(): void {
         : r.echantillons < 0.5
           ? 'aucun'
           : `~${vir(r.echantillons)} échantillons (~${r.px} px à ${vir(VITESSE_REF)} px/ms, stylet ${r.hz} Hz)`
-      // Le curseur de prédiction reste VIVANT même sans brosse active (lasso) :
-      // il est global, il ne dépend d'aucune brosse. Même règle que l'onglet
-      // « Toutes » de la courbe de pression.
-      const h = horizonPrediction()
-      pred.input.value = String(h)
-      pred.valeur.textContent = h === 0 ? 'éteinte' : `${h} ms`
-      // Coût ANNONCÉ par le MOTEUR (`avanceEstimee` rejoue la vraie fonction, y
-      // compris son plafond), jamais recalculé ici : deux exemplaires de la
-      // même algèbre divergeraient (leçon n°60).
-      const a = avanceEstimee(VITESSE_REF)
-      lecPred.textContent = h === 0 ? 'aucune' : `~${vir(a)} px devant la pointe (geste rapide)`
     }
   })
 
-  ajouterSection('effilage', 'Effilage', null, (host) => {
+  ajouterSection('effilage', 'Effilage', (host) => {
     titre(
       host,
       'Effilage',
@@ -1598,6 +1812,40 @@ function construireSections(): void {
     }
   })
 
+  ajouterSection('forme', 'Forme', (host) => {
+    titre(host, 'Forme', "L'embout du trait, choisi par brosse, gomme comprise : rond, ou coupé droit comme le bord franc d'un marqueur.")
+    const [bRond, bPlat] = segmente(host, 'Embout', [
+      ['Rond', 'Extrémités et virages arrondis', () => t().setTip('round')],
+      ['Rectangulaire', 'Extrémités coupées droit, façon marqueur', () => t().setTip('flat')],
+    ]) as [HTMLButtonElement, HTMLButtonElement]
+    /**
+     * DURETÉ (moteur de brosses, D1) — le bord DOUX d'une brosse à couverture
+     * (l'Aérographe). Un ruban est net par nature : le curseur n'apparaît que
+     * pour une brosse qui sait l'honorer, et la note dit pourquoi l'embout est
+     * alors grisé (une couverture est ronde par construction).
+     */
+    const durete = curseur(host, 'Dureté', "Part du rayon peinte à pleine opacité : 0 % = tout le bord en dégradé, 100 % = bord net", (v) =>
+      t().setDurete(v),
+    )
+    const lignDurete = durete.input.parentElement!
+    // Dit POURQUOI l'embout est grisé : une couverture est ronde par construction.
+    const noteDoux = sousLibelle(host, 'Trait doux : embout toujours rond, bord réglé par la dureté')
+    return () => {
+      const f = t().facets()
+      cocher(bRond, f.tip === 'round')
+      cocher(bPlat, f.tip === 'flat')
+      bRond.disabled = !f.tipActif
+      bPlat.disabled = !f.tipActif
+      lignDurete.style.display = f.durete.actif ? '' : 'none'
+      noteDoux.style.display = f.durete.actif ? '' : 'none'
+      durete.input.min = String(f.durete.min)
+      durete.input.max = String(f.durete.max)
+      durete.input.step = String(f.durete.step)
+      durete.input.value = String(f.durete.value)
+      durete.valeur.textContent = `${Math.round(f.durete.value * 100)} %`
+    }
+  })
+
   /**
    * GRAIN « Texturized » (8.9) — le seul grain qui tombe dans notre
    * architecture (le mur n°1 de la vague nomme les autres). Deux réglages de
@@ -1605,7 +1853,7 @@ function construireSections(): void {
    * brosse, la TAILLE du motif au document — un grain est celui du papier, et
    * deux brosses grainées à deux échelles ne se ressembleraient pas.
    */
-  ajouterSection('grain', 'Grain', null, (host) => {
+  ajouterSection('grain', 'Grain', (host) => {
     titre(
       host,
       'Grain',
@@ -1618,9 +1866,13 @@ function construireSections(): void {
     // qu'il grise ; la raison entière du modèle reste en infobulle.
     const pourquoi = sousLibelle(host, '')
     pourquoi.style.display = 'none'
-    const taille = curseur(host, 'Taille du motif', 'En px MONDE, et pour tout le document — pas par brosse.', (v) =>
-      hooks!.setGrainTaille(v),
-    )
+    // A82 n°1 : la taille va à l'HÔTE (réglage de document), qui ne repasse
+    // pas par `refreshControls` — sans ce `refresh`, la capsule restait sur
+    // l'ancienne valeur pendant que la piste suivait la main.
+    const taille = curseur(host, 'Taille du motif', 'En px MONDE, et pour tout le document — pas par brosse.', (v) => {
+      hooks!.setGrainTaille(v)
+      refresh()
+    })
     taille.input.min = String(GRAIN_BORNES.echelle.min)
     taille.input.max = String(GRAIN_BORNES.echelle.max)
     taille.input.step = '1'
@@ -1636,94 +1888,29 @@ function construireSections(): void {
       c.valeur.textContent = f.grain.actif ? `${Math.round(f.grain.value * 100)} %` : '—'
       taille.input.value = String(hooks!.grainTaille())
       taille.valeur.textContent = `${Math.round(hooks!.grainTaille())} px`
-      // Le refus se DIT, et seulement quand il mord : sa première proposition
-      // (avant « : » ou « — ») en ligne, la raison entière en infobulle.
-      const r = f.grain.raison
-      pourquoi.textContent = r.split(/ [:—] /)[0]!
-      pourquoi.title = r
-      pourquoi.style.display = r === '' ? 'none' : ''
+      // Le refus se DIT, et seulement quand il mord : sa ligne COURTE en clair,
+      // remède compris (A82 n°3 — la couper à sa première proposition perdait
+      // « remonte l'opacité à 100 % »), la raison entière en infobulle.
+      pourquoi.textContent = f.grain.raisonCourte
+      pourquoi.title = f.grain.raison
+      pourquoi.style.display = f.grain.raisonCourte === '' ? 'none' : ''
     }
   })
 
-  ajouterSection('dynamique', 'Dynamique', null, (host) => {
-    // UI-1 : le groupe se nomme « Vitesse » (Procreate : Speed) ; la section
-    // garde son nom dans la colonne de gauche.
-    titre(
-      host,
-      'Vitesse',
-      "À droite les gestes rapides s'affinent, à gauche les lents ; au milieu rien ne change. Vitesse lue à l'écran (le zoom n'y change rien) ; au posé, le trait part du côté « lent ».",
-    )
-    const c = curseur(host, 'Vitesse → taille', 'Négatif : lent = fin. Positif : rapide = fin. 0 : uniforme.', (v) =>
-      setAmplitude(v),
-    )
-    // Bornes REÇUES du modèle, cf. la section Stabilisation.
-    c.input.min = String(DYN_DEF.min)
-    c.input.max = String(DYN_DEF.max)
-    c.input.step = String(DYN_DEF.step)
-    const sens = lecture(host, 'Effet')
-    // ——— VITESSE → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
-    // Hors trait doux, la rangée n'existe pas (D2) ; le refus écrit qu'elle
-    // remplaçait est dans le comparatif, comme celui de l'effilage d'opacité.
-    const cOpaV = curseur(host, 'Vitesse → opacité', "Négatif : les gestes lents s'éclaircissent. Positif : les gestes rapides. 0 : uniforme.", (v) =>
-      t().setOpacite('vitesse', v),
-    )
-    return () => {
-      const fv = t().facets().opacite.vitesse
-      refleterOpacite(cOpaV, fv, `${fv.value > 0 ? '+' : ''}${Math.round(fv.value * 100)} %`)
-      const a = amplitude()
-      const ed = dynamiqueEditable()
-      c.input.value = String(a)
-      c.input.disabled = !ed
-      c.valeur.textContent = ed ? `${a > 0 ? '+' : ''}${Math.round(a * 100)} %` : '—'
-      sens.textContent = !ed
-        ? '—'
-        : a === 0
-          ? 'aucun (trait uniforme)'
-          : a > 0
-            ? 'les gestes rapides sont plus fins'
-            : 'les gestes lents sont plus fins'
-    }
-  })
-
-  ajouterSection('couleur', 'Dynamique de couleur', null, (host) => {
+  ajouterSection('couleur', 'Dynamique de couleur', (host) => {
     // UI-1 : deux groupes, comme Procreate — le HASARD par trait (Stroke Color
-    // Jitter), puis la PRESSION (qui n'a rien d'un hasard), posée par la boucle
-    // au moment de son canal.
-    titre(
-      host,
-      'Variation par trait',
-      'Chaque trait tire sa couleur autour de la primaire, figée au posé. Tout à zéro : la couleur exacte de la palette. La secondaire se règle dans le panneau Couleur (touche X).',
-    )
-    const cs: Array<{ input: HTMLInputElement; valeur: HTMLSpanElement }> = []
-    const LIBELLES: Record<CanalCouleur, [string, string]> = {
-      teinte: ['Teinte', 'Décale la teinte sur la roue. 100 % = toute la roue (±180°).'],
-      satur: ['Saturation', 'Rend le trait plus vif ou plus terne, dans les deux sens.'],
-      clarte: ['Clarté', 'Éclaircit vers le blanc. Poussée à SENS UNIQUE, comme chez Procreate.'],
-      obscurite: ['Obscurité', 'Assombrit vers le noir. Sens unique aussi : les deux armés se combattent.'],
-      secondaire: ['Secondaire', 'Chaque trait se place au hasard entre la primaire et la secondaire.'],
-      pression: ['Pression → secondaire', 'Main légère : la primaire. Main appuyée : la secondaire. Sur la MOYENNE du geste.'],
-    }
-    for (const canal of CANAUX) {
-      const [nom, astuce] = LIBELLES[canal]
-      if (canal === 'pression') {
-        titre(
-          host,
-          'Pression → couleur',
-          'Sur la pression MOYENNE du geste : main légère, la primaire ; appuyée, la secondaire. Le ruban suit la moyenne pendant le trait, la dernière est enregistrée.',
-        )
-      }
-      const c = curseur(host, nom, astuce, (v) => setCdReglage(canal, v))
-      c.input.min = String(CD_DEF.min)
-      c.input.max = String(CD_DEF.max)
-      c.input.step = String(CD_DEF.step)
-      cs.push(c)
-    }
+    // Jitter), puis la PRESSION (qui n'a rien d'un hasard).
+    // A82 n°4 (UI-2) : l'APERÇU passe EN TÊTE, sous son propre en-tête — il
+    // montre les SIX canaux (la pression y est balayée de 0 à 1), il ne pouvait
+    // donc pas rester rangé sous « Pression → couleur » comme s'il n'en disait
+    // que la pression.
+    titre(host, 'Aperçu', 'Ce que les réglages ci-dessous produiront, avant de tracer : huit tirages, la primaire et la secondaire en bouts.')
     /**
      * BANDE D'APERÇU — huit tirages du réglage courant, la primaire à gauche et
      * la secondaire à droite pour la référence.
      *
      * Elle est là pour la même raison que la lecture d'inclinaison de la section
-     * Apple Pencil (leçon n°81, application préventive de la n°64) : sans elle,
+     * Stylet (leçon n°81, application préventive de la n°64) : sans elle,
      * « la dynamique de couleur ne marche pas » serait indécidable entre un
      * curseur mal réglé, une secondaire égale à la primaire et un vrai bug — les
      * trois donnent des traits de la même couleur. Ici on VOIT ce que le réglage
@@ -1737,7 +1924,7 @@ function construireSections(): void {
     const bande = document.createElement('div')
     bande.className = 'reglage'
     const bandeLab = document.createElement('label')
-    bandeLab.textContent = 'Aperçu'
+    bandeLab.textContent = 'Tirages'
     bandeLab.title =
       'Huit tirages du réglage courant, plus la primaire et la secondaire en bouts. Dès qu’un canal est armé, la couleur est arrondie à 32 niveaux par canal (±1,6 % au plus).'
     bande.appendChild(bandeLab)
@@ -1752,8 +1939,39 @@ function construireSections(): void {
     }
     host.appendChild(bande)
     const lecCouleur = lecture(host, 'Effet')
+    titre(
+      host,
+      'Variation par trait',
+      'Chaque trait tire sa couleur autour de la primaire, figée au posé. Tout à zéro : la couleur exacte de la palette. La secondaire se règle dans le panneau Couleur (touche X).',
+    )
+    // Rangés par CANAL et non par rang : la pression est construite après son
+    // en-tête, hors de l'ordre de `CANAUX`.
+    const cs = {} as Record<CanalCouleur, { input: HTMLInputElement; valeur: HTMLSpanElement }>
+    const LIBELLES: Record<CanalCouleur, [string, string]> = {
+      teinte: ['Teinte', 'Décale la teinte sur la roue. 100 % = toute la roue (±180°).'],
+      satur: ['Saturation', 'Rend le trait plus vif ou plus terne, dans les deux sens.'],
+      clarte: ['Clarté', 'Éclaircit vers le blanc. Poussée à SENS UNIQUE, comme chez Procreate.'],
+      obscurite: ['Obscurité', 'Assombrit vers le noir. Sens unique aussi : les deux armés se combattent.'],
+      secondaire: ['Secondaire', 'Chaque trait se place au hasard entre la primaire et la secondaire.'],
+      pression: ['Pression → secondaire', 'Main légère : la primaire. Main appuyée : la secondaire. Sur la MOYENNE du geste.'],
+    }
+    const creer = (canal: CanalCouleur): void => {
+      const [nom, astuce] = LIBELLES[canal]
+      const c = curseur(host, nom, astuce, (v) => setCdReglage(canal, v))
+      c.input.min = String(CD_DEF.min)
+      c.input.max = String(CD_DEF.max)
+      c.input.step = String(CD_DEF.step)
+      cs[canal] = c
+    }
+    for (const canal of CANAUX) if (canal !== 'pression') creer(canal)
+    titre(
+      host,
+      'Pression → couleur',
+      'Sur la pression MOYENNE du geste : main légère, la primaire ; appuyée, la secondaire. Le ruban suit la moyenne pendant le trait, la dernière est enregistrée.',
+    )
+    creer('pression')
     /**
-     * LECTURE DU MATÉRIEL, jumelle de celle de la section Apple Pencil et posée
+     * LECTURE DU MATÉRIEL, jumelle de celle de la section Stylet et posée
      * pour la même raison (leçon n°81, application préventive de la n°64) : à la
      * SOURIS, `e.pressure` vaut 0,5 à tous les points, donc « Pression →
      * secondaire » rend une couleur CONSTANTE — indiscernable d'un réglage à
@@ -1764,9 +1982,9 @@ function construireSections(): void {
     const lecPression = lecture(host, 'Pression du dernier essai')
     return () => {
       const ed = t().facets().size.actif && t().facets().eraserMode === null
-      for (let i = 0; i < CANAUX.length; i++) {
-        const v = cdReglage(CANAUX[i]!)
-        const c = cs[i]!
+      for (const canal of CANAUX) {
+        const v = cdReglage(canal)
+        const c = cs[canal]
         c.input.value = String(v)
         c.input.disabled = !ed
         c.valeur.textContent = ed ? `${Math.round(v * 100)} %` : '—'
@@ -1809,64 +2027,198 @@ function construireSections(): void {
     }
   })
 
-  ajouterSection('forme', 'Forme', null, (host) => {
-    titre(host, 'Forme', "L'embout du trait, choisi par brosse, gomme comprise : rond, ou coupé droit comme le bord franc d'un marqueur.")
-    const [bRond, bPlat] = segmente(host, 'Embout', [
-      ['Rond', 'Extrémités et virages arrondis', () => t().setTip('round')],
-      ['Rectangulaire', 'Extrémités coupées droit, façon marqueur', () => t().setTip('flat')],
-    ]) as [HTMLButtonElement, HTMLButtonElement]
-    /**
-     * DURETÉ (moteur de brosses, D1) — le bord DOUX d'une brosse à couverture
-     * (l'Aérographe). Un ruban est net par nature : le curseur n'apparaît que
-     * pour une brosse qui sait l'honorer, et la note dit pourquoi l'embout est
-     * alors grisé (une couverture est ronde par construction).
-     */
-    const durete = curseur(host, 'Dureté', "Part du rayon peinte à pleine opacité : 0 % = tout le bord en dégradé, 100 % = bord net", (v) =>
-      t().setDurete(v),
+  ajouterSection('dynamique', 'Dynamique', (host) => {
+    // UI-1 : le groupe se nomme « Vitesse » (Procreate : Speed) ; la section
+    // garde son nom dans la colonne de gauche.
+    titre(
+      host,
+      'Vitesse',
+      "À droite les gestes rapides s'affinent, à gauche les lents ; au milieu rien ne change. Vitesse lue à l'écran (le zoom n'y change rien) ; au posé, le trait part du côté « lent ».",
     )
-    const lignDurete = durete.input.parentElement!
-    // Dit POURQUOI l'embout est grisé : une couverture est ronde par construction.
-    const noteDoux = sousLibelle(host, 'Trait doux : embout toujours rond, bord réglé par la dureté')
+    const c = curseur(host, 'Vitesse → taille', 'Négatif : lent = fin. Positif : rapide = fin. 0 : uniforme.', (v) =>
+      setAmplitude(v),
+    )
+    // Bornes REÇUES du modèle, cf. la section Stabilisation.
+    c.input.min = String(DYN_DEF.min)
+    c.input.max = String(DYN_DEF.max)
+    c.input.step = String(DYN_DEF.step)
+    const sens = lecture(host, 'Effet')
+    // ——— VITESSE → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
+    // Hors trait doux, la rangée n'existe pas (D2) ; le refus écrit qu'elle
+    // remplaçait est dans le comparatif, comme celui de l'effilage d'opacité.
+    const cOpaV = curseur(host, 'Vitesse → opacité', "Négatif : les gestes lents s'éclaircissent. Positif : les gestes rapides. 0 : uniforme.", (v) =>
+      t().setOpacite('vitesse', v),
+    )
     return () => {
-      const f = t().facets()
-      cocher(bRond, f.tip === 'round')
-      cocher(bPlat, f.tip === 'flat')
-      bRond.disabled = !f.tipActif
-      bPlat.disabled = !f.tipActif
-      lignDurete.style.display = f.durete.actif ? '' : 'none'
-      noteDoux.style.display = f.durete.actif ? '' : 'none'
-      durete.input.min = String(f.durete.min)
-      durete.input.max = String(f.durete.max)
-      durete.input.step = String(f.durete.step)
-      durete.input.value = String(f.durete.value)
-      durete.valeur.textContent = `${Math.round(f.durete.value * 100)} %`
+      const fv = t().facets().opacite.vitesse
+      refleterOpacite(cOpaV, fv, `${fv.value > 0 ? '+' : ''}${Math.round(fv.value * 100)} %`)
+      const a = amplitude()
+      const ed = dynamiqueEditable()
+      c.input.value = String(a)
+      c.input.disabled = !ed
+      c.valeur.textContent = ed ? `${a > 0 ? '+' : ''}${Math.round(a * 100)} %` : '—'
+      sens.textContent = !ed
+        ? '—'
+        : a === 0
+          ? 'aucun (trait uniforme)'
+          : a > 0
+            ? 'les gestes rapides sont plus fins'
+            : 'les gestes lents sont plus fins'
     }
   })
 
-  ajouterSection(
-    'gomme',
-    'Gomme',
-    null,
-    (host) => {
-      titre(
-        host,
-        'Gomme',
-        'Une brosse à part entière : sa taille, sa pression, sa vitesse, sa stabilisation, ses fuseaux et son embout se règlent dans les autres sections.',
-      )
-      // Le refus de l'opacité de gomme (un test de profondeur ne mélange pas)
-      // est dans le comparatif, comme les autres refus techniques.
-      const [bp, bt] = segmente(host, 'Mode', [
-        ['Pixel', 'Efface au passage, comme un pinceau', () => t().setEraserMode('pixel')],
-        ['Trait', 'Retire le trait entier touché', () => t().setEraserMode('stroke')],
-      ]) as [HTMLButtonElement, HTMLButtonElement]
-      return () => {
-        const m = t().facets().eraserMode
-        cocher(bp, m === 'pixel')
-        cocher(bt, m === 'stroke')
-      }
-    },
-    () => tools !== null && tools.tool === 'eraser',
-  )
+  // UI-2 : « Stylet » et plus « Apple Pencil » — Reda dessine à la Wacom, et
+  // l'application est web. Le groupe se nomme « Pression », comme chez Procreate.
+  ajouterSection('stylet', 'Stylet', (host) => {
+    titre(host, 'Pression', 'Au stylet, la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse, et la courbe n’y agit pas.')
+    const b = interrupteur(host, 'Pression → épaisseur', 'Activer/désactiver la réponse à la pression', () => t().togglePressure())
+    // ——— PRESSION → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
+    const cOpaP = curseur(host, 'Pression → opacité', "0 % : aucun effet. 100 % : l'opacité suit la pression — main légère, trait léger.", (v) =>
+      t().setOpacite('pression', v),
+    )
+    const noteOpaP = sousLibelle(
+      host,
+      'Au stylet seulement · figée dans le trait au posé',
+      'Trait doux : la pression règle aussi son opacité, point par point, à travers la courbe de pression. Une souris ou un doigt ne donnent pas de pression.',
+    )
+
+    // ——— Pressure Graph (tranche 4.4) ———
+    titre(
+      host,
+      'Courbe de pression',
+      'Pression appliquée → épaisseur obtenue ; la diagonale est la réponse neutre. Glisser une poignée la déplace, cliquer ailleurs en ajoute une, la lâcher hors du carré la supprime.',
+    )
+    // A82 n°5 : la limite se LIT, elle n'est plus seulement au survol — une
+    // infobulle n'existe pas au doigt ni au stylet.
+    sousLibelle(host, 'Stylet seulement : souris et doigt simulent la pression')
+    // La courbe de CETTE brosse ; celle de toutes les brosses est passée aux
+    // Préférences (UI-2), et le segmenté « Cette brosse | Toutes » avec elle.
+    const ed = installCourbe(host, 'brosse')
+    editBrosse = ed
+    const pied = document.createElement('div')
+    pied.className = 'reglage'
+    const etat = document.createElement('span')
+    etat.className = 'etat'
+    pied.appendChild(etat)
+    const bReset = bouton(pied, 'Réinitialiser', 'Revenir à la diagonale (réponse neutre)', () => {
+      reinitialiser('brosse')
+      rafraichirCourbe()
+    })
+    host.appendChild(pied)
+
+    // ——— INCLINAISON (tranche 4.13) ———
+    titre(
+      host,
+      'Inclinaison',
+      'Coucher le stylet élargit le trait. Angle depuis la verticale (0° droit, 90° à plat) ; un stylet tenu normalement penche déjà de 20 à 40° : rien ne bouge sous le seuil.',
+    )
+    const cTilt = curseur(host, 'Inclinaison → taille', "0 % : aucun effet. 100 % : le trait triple de largeur à plat.", (v) =>
+      setTiltAmount(v),
+    )
+    cTilt.input.min = String(TILT_DEF.min)
+    cTilt.input.max = String(TILT_DEF.max)
+    cTilt.input.step = String(TILT_DEF.step)
+    const cSeuil = curseur(host, 'Seuil', "Angle à partir duquel l'effet commence, en degrés depuis la verticale.", (v) =>
+      setTiltSeuil(v),
+    )
+    cSeuil.input.min = String(TILT_SEUIL_DEF.min)
+    cSeuil.input.max = String(TILT_SEUIL_DEF.max)
+    cSeuil.input.step = String(TILT_SEUIL_DEF.step)
+    // ÉTIQUETTE alignée sur la sémantique : c'est un MAXIMUM sur la session, pas
+    // l'angle courant. Le maximum est le bon choix pour la question posée (« ton
+    // stylet remonte-t-il quelque chose ? » se répond par le plus grand angle
+    // atteint, pas par celui d'un instant tiré au hasard d'un rafraîchissement)
+    // — c'était le texte qui mentait, pas la mesure.
+    const lecTilt = lecture(host, 'Angle max vu cette session')
+    // Ce que la note disait du matériel passe dans l'infobulle de SA ligne : la
+    // lecture qui lève le doute (leçon n°81) reste à sa place.
+    lecTilt.parentElement!.title =
+      'Stylet à capteur seulement : souris, doigt et stylets sans capteur renvoient 0°. Le plus grand angle lu depuis l’ouverture de la page ; la touche d montre l’angle du moment.'
+
+    /** Recopie l'état de la courbe dans les contrôles, puis redessine le graphe.
+     * Un seul chemin : le bouton Réinitialiser, l'abonnement à
+     * `onCourbeChange` et le refresh de section y passent tous. */
+    const rafraichirCourbe = (): void => {
+      const editable = porteeEditable('brosse')
+      const n = lireCourbe('brosse').length
+      const max = maxNoeuds('brosse')
+      etat.textContent = editable
+        ? estIdentitePortee('brosse')
+          ? `neutre — ${n}/${max} poignées`
+          : `${n}/${max} poignées`
+        : "aucune brosse active"
+      bReset.disabled = !editable || estIdentitePortee('brosse')
+      // AUCUNE lecture de layout ici. Cette fonction part à chaque
+      // `pointermove` d'une poignée ET à chaque `refreshControls` (~120/s
+      // quand une autre entrée tient un curseur) : y lire `clientWidth` juste
+      // après avoir écrit du DOM forcerait un recalcul à cette cadence. La
+      // taille arrive par le `ResizeObserver` (cf. `appliquerCote`).
+      dessinerCourbe(ed)
+    }
+
+    // Le bloc d'essai passe par la même courbe : il doit se refaire à chaque
+    // poignée tirée, c'est tout l'intérêt de l'éditer là.
+    onCourbeChange(() => {
+      rafraichirCourbe()
+      planifierPad()
+    })
+
+    return () => {
+      const f = t().facets()
+      cocher(b, f.pressure.value)
+      b.disabled = !f.pressure.actif
+      const fp = f.opacite.pression
+      refleterOpacite(cOpaP, fp, `${Math.round(fp.value * 100)} %`)
+      noteOpaP.style.display = fp.actif ? '' : 'none'
+      rafraichirCourbe()
+      const a = tiltAmount()
+      const s = tiltSeuil()
+      cTilt.input.value = String(a)
+      cTilt.valeur.textContent = `${Math.round(a * 100)} %`
+      cSeuil.input.value = String(s)
+      cSeuil.valeur.textContent = `${s}°`
+      // Le seuil ne pilote rien tant que l'amplitude est nulle : le griser
+      // évite un réglage qui a l'air vivant et ne fait rien (règle UX de Reda).
+      cSeuil.input.disabled = a === 0
+      /**
+       * LECTURE DU MATÉRIEL, et c'est la ligne qui compte. Elle ne dit pas ce
+       * que le réglage FERA mais ce que le stylet REMONTE : sans elle, un
+       * curseur sans effet ne distinguerait pas « mal réglé » de « pas de
+       * capteur » (leçon n°64). Elle vient du dernier essai tracé dans le pad,
+       * dont on garde l'inclinaison maximale — un angle instantané pris au
+       * hasard d'un rafraîchissement ne voudrait rien dire.
+       */
+      lecTilt.textContent =
+        tiltVuMax < 0
+          ? '— (trace un trait dans le bloc d’essai)'
+          : tiltVuMax === 0
+            ? 'aucune inclinaison remontée (souris, doigt, ou stylet sans capteur)'
+            : `jusqu’à ${tiltVuMax.toFixed(0)}° — largeur ×${facteurTilt(tiltVuMax).toFixed(2)} à cet angle`
+    }
+  })
+
+  ajouterSection('proprietes', 'Propriétés', (host) => {
+    titre(host, 'Propriétés', 'Les mêmes valeurs que les deux curseurs de la barre latérale.')
+    const taille = curseur(host, 'Taille', 'Taille du trait, en px de dessin', (v) => t().setFacet('size', v))
+    const opac = curseur(host, 'Opacité', 'Opacité de la brosse', (v) => t().setFacet('opacity', v))
+    const bornes = lecture(host, 'Bornes de taille')
+    return () => {
+      const f = t().facets()
+      taille.input.min = String(f.size.min)
+      taille.input.max = String(f.size.max)
+      taille.input.step = String(f.size.step)
+      taille.input.value = String(f.size.value)
+      taille.input.disabled = !f.size.actif
+      taille.valeur.textContent = f.size.actif ? libTaille(f.size.value) : '—'
+      opac.input.min = String(f.opacity.min)
+      opac.input.max = String(f.opacity.max)
+      opac.input.step = String(f.opacity.step)
+      opac.input.value = String(f.opacity.value)
+      opac.input.disabled = !f.opacity.actif
+      opac.valeur.textContent = f.opacity.actif ? libOpacite(f.opacity.value) : '—'
+      bornes.textContent = f.size.actif ? `${libTaille(f.size.min)} → ${libTaille(f.size.max)}` : '—'
+    }
+  })
 }
 
 /** Mêmes libellés que la sidebar (px de dessin, virgule décimale française). */
@@ -1887,8 +2239,10 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   // des couleurs cuites. Appelé UNIQUEMENT à la bascule — jamais au tick, jamais
   // par frame : le résolveur ne notifie que quand l'apparence CHANGE vraiment.
   onApparence(() => {
-    dessinerCourbe()
+    for (const ed of editeurs) dessinerCourbe(ed)
     dessinerPad()
+    // L'encre de l'aperçu est `--texte`, qui bascule avec l'apparence.
+    planifierApercu()
   })
   tools = t
   hooks = h
@@ -1896,28 +2250,32 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   listeEl = document.getElementById('studio-sections')
   corpsEl = document.getElementById('studio-reglages')
   titreOutil = document.getElementById('studio-outil')
+  apercuCnv = document.getElementById('studio-apercu') as HTMLCanvasElement | null
   modifyBtn = document.getElementById('btn-modify')
   enregistrerPanneauPlein(closeStudio)
   construireSections()
+  // La première section VISIBLE est choisie à l'ouverture (`refresh`) : la
+  // première de la liste, la Gomme, ne l'est que sous la gomme.
   selectSection(sections[0]!.id)
   installPad()
-  document.getElementById('studio-fermer')!.addEventListener('pointerdown', (ev) => {
-    ev.stopPropagation()
-    ev.preventDefault()
-    closeStudio()
-  })
+  installBarre()
+  installNav()
+  installGlobaux()
   /**
    * Clic DEHORS = fermer, et RIEN d'autre : en phase de CAPTURE, avec arrêt de
    * propagation, pour que ce clic-là ne dépose pas aussi un trait sous le
-   * panneau qu'il vient de refermer (même filet que l'aide-mémoire). Le
-   * early-return sur le booléen de module garde le posé d'un trait à exactement
-   * une comparaison quand le Studio est fermé — c'est-à-dire toujours, pendant
-   * qu'on dessine.
+   * panneau qu'il vient de refermer (même filet que l'aide-mémoire). Plein
+   * écran depuis UI-2, le Studio n'a plus de « dehors » que les bandeaux posés
+   * au-dessus de lui. Le même filet referme le menu du bloc sur tout posé hors
+   * de lui. Le early-return sur le booléen de module garde le posé d'un trait à
+   * exactement une comparaison quand le Studio est fermé — c'est-à-dire
+   * toujours, pendant qu'on dessine.
    */
   document.addEventListener(
     'pointerdown',
     (ev) => {
       if (!ouvert || el === null) return
+      if (menuOuvert && menuHote !== null && !menuHote.contains(ev.target as Node)) fermerMenu()
       if (el.contains(ev.target as Node)) return
       ev.stopPropagation()
       ev.preventDefault()

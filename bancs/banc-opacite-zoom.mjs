@@ -89,7 +89,7 @@
  */
 
 import zlib from 'node:zlib'
-import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
+import { frame, geste, jouer, outilCourant, ouvrir, refermerApresTuile, relacher, segment } from './harnais.mjs'
 import { choisirOutil, contour, etat, obstacle, recharger, reglerOpacite, reglerTaille } from './pilote.mjs'
 
 const URL_TESTE = process.env.ENCRE_URL
@@ -311,9 +311,11 @@ async function choisirBrosse(page, titre) {
     await page.waitForTimeout(120)
   }
   if (!(await ouvert())) throw new Error('la bibliothèque ne s’ouvre pas')
+  const avant = await outilCourant(page)
   await page.click(`#brosses .grille button[title="${titre.replace(/"/g, '\\"')}"]`)
   await page.waitForTimeout(80)
-  await page.click('#btn-brosse')
+  // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
+  await refermerApresTuile(page, avant)
   await page.waitForTimeout(120)
   await frame(page, 2)
 }

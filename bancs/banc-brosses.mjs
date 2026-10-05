@@ -45,7 +45,7 @@
  * PAS 5173 : le serveur de dev de Reda vit là, et un banc qui s'y branche
  * mesure un arbre que quelqu'un est en train d'éditer (leçon n°101).
  */
-import { frame, geste, jouer, ouvrir } from './harnais.mjs'
+import { decalerBase64, ecartPixels, frame, geste, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile } from './harnais.mjs'
 
 /** Le TÉMOIN du cas neutre : un second serveur servant l'arbre d'AVANT la
  * tranche (`be986ff^` — cf. le mode d'emploi en tête). Sans lui, le neutre ne
@@ -71,6 +71,13 @@ let nonJoues = 0
 const ARBRE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 
 const SEMIS = '?seed=1'
+/**
+ * Tolérance du NEUTRE, en pixels de la bande de 800 × 200 qui changent de plus
+ * de 32 niveaux (A82 n°6). Fixée sur la MESURE du bruit HEAD contre HEAD
+ * (05/10, cf. le rapport de la tranche UI-2) — jamais déduite d'elle à chaque
+ * exécution, ce qui la rendrait complaisante.
+ */
+const TOLERANCE_NEUTRE = Number(process.env.TOLERANCE_NEUTRE ?? 60)
 /** Les seize, dans l'ordre de la bibliothèque. Le TITRE est la clef de clic —
  * exact et non par préfixe : « Stylo » désignerait aussi « Stylo bille ».
  * La dix-septième, l'Aérographe (moteur de brosses, D1), n'est PAS dans la
@@ -167,9 +174,11 @@ async function choisirBrosse(page, titre) {
   }
   if (!(await ouvert())) throw new Error('la bibliothèque ne s’ouvre pas')
   const sel = `#brosses .grille button[title="${titre.replace(/"/g, '\\"')}"]`
+  const avant = await outilCourant(page)
   await page.click(sel)
   await page.waitForTimeout(80)
-  await page.click('#btn-brosse')
+  // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
+  await refermerApresTuile(page, avant)
   await page.waitForTimeout(120)
   await frame(page, 2)
   return page.evaluate(() => window.__encre.tools.tool)
@@ -467,52 +476,60 @@ await jouer('brosses', async (j) => {
           await h.frame(s.page, 3)
           if (!vierge) return { vierge: false, cause: 'le stockage ne s’est pas vidé (navigation privée ? quota ?)' }
           await s.page.click('#btn-brosse'); await s.page.waitForTimeout(150)
+          const avant = await h.outilCourant(s.page)
           await s.page.click(`#brosses .grille button[title="${titre}"]`); await s.page.waitForTimeout(150)
-          await s.page.click('#btn-brosse'); await s.page.waitForTimeout(150)
+          // Tuile ACTIVE (le Stylo d'une page neuve) = le Studio s'ouvre, plein
+          // écran depuis UI-2 : `refermerApresTuile` le referme par Échap.
+          await h.refermerApresTuile(s.page, avant)
+          await s.page.waitForTimeout(150)
           await h.frame(s.page, 3)
           const pts = []
           for (let i = 0; i <= 40; i++) pts.push([300 + (680 * i) / 40, 380 + Math.sin(i / 4) * 40, 0.3 + 0.6 * (i / 40)])
           await h.geste(s.cdp, pts, { type: 'pen' })
           await h.frame(s.page, 5)
-          return await s.page.evaluate(async () => {
-            const E = window.__encre
-            const b = await E.exporter({ cadre: 'vue', telecharger: false })
-            if (!b.ok) return null
-            let somme = 0
-            let n = 0
-            for (let y = 300; y < 500; y++) for (let x = 250; x < 1050; x++) {
-              const p = E.exportPixel(x, y)
-              if (p === null) continue
-              // Empreinte ENTIÈRE et non un échantillon : c'est une somme
-              // pondérée par la position, donc sensible au moindre pixel déplacé.
-              somme = (somme * 31 + p[0] + 7 * p[1] + 13 * p[2] + 17 * p[3] + x + y) % 2147483647
-              n++
-            }
-            return { somme, n, outil: E.tools.tool, vierge: true }
-          })
+          // L'image ENTIÈRE de la bande (800 × 200), pas un échantillon : la
+          // comparaison tolérante compte les pixels qui changent franchement.
+          const img = await s.page.evaluate(lireExportBase64, { x0: 250, y0: 300, w: 800, h: 200 })
+          return img === null ? null : { ...img, outil: await s.page.evaluate(() => window.__encre.tools.tool), vierge: true }
         } finally { await s.fermer() }
       }
+      /**
+       * ⚠️ TOLÉRANT, PLUS AU HACHAGE (A82 n°6, UI-2) : le hachage rougissait
+       * HEAD contre HEAD depuis l'horloge des gestes (A38 — cf. `ecartPixels`
+       * dans le harnais). On compte les pixels dont un canal bouge de plus de
+       * 32 niveaux, sous une tolérance FIXE ; la contre-preuve d'un décalage
+       * d'UN pixel de l'image de l'arbre doit la crever, sinon la tolérance
+       * aurait avalé un vrai défaut.
+       */
       const neutres = []
       for (const [kind, titre] of BROSSES.slice(0, 4)) {
         const base = await empreinte(TEMOIN, titre)
         const apres = await empreinte(ARBRE, titre)
+        const ok = base !== null && apres !== null && base.vierge === true && apres.vierge === true && base.px !== undefined && apres.px !== undefined
+        const e = ok ? ecartPixels(base.px, apres.px) : { n: -1, max: -1 }
+        const decale = ok ? ecartPixels(base.px, decalerBase64(apres.px, 800, 200, 1)) : { n: -1, max: -1 }
         neutres.push({
           kind,
-          bon:
-            base !== null && apres !== null && base.vierge === true && apres.vierge === true &&
-            base.somme === apres.somme && base.n === apres.n,
-          base: base === null ? 'refus' : base.somme ?? 'vierge rompue',
-          apres: apres === null ? 'refus' : apres.somme ?? 'vierge rompue',
+          bon: ok && base.n === apres.n && e.n >= 0 && e.n <= TOLERANCE_NEUTRE,
+          decaleVu: decale.n > TOLERANCE_NEUTRE,
+          dit: ok ? `${e.n} px (max ${e.max}) · décalé d’1 px : ${decale.n}` : base === null || apres === null ? 'refus' : 'vierge rompue',
           cause: base?.cause ?? apres?.cause,
         })
       }
       const changees = neutres.filter((x) => !x.bon)
       j.cas(
         'NEUTRE · les quatre brosses historiques rendent la MÊME image qu’avant la tranche',
-        'stockage VIERGE des deux côtés (prémisse B3), puis empreinte de 800 × 200 px identique entre le témoin et l’arbre, pour les quatre',
-        neutres.map((x) => `${x.kind} ${x.base}/${x.apres}`).join(' · ') +
+        `stockage VIERGE des deux côtés (prémisse B3), puis ≤ ${TOLERANCE_NEUTRE} px de 800 × 200 qui changent de plus de 32 niveaux, pour les quatre`,
+        neutres.map((x) => `${x.kind} ${x.dit}`).join(' · ') +
           (neutres.some((x) => x.cause !== undefined) ? ` — PRÉMISSE ROMPUE : ${neutres.find((x) => x.cause !== undefined).cause}` : ''),
         changees.length === 0,
+      )
+      j.cas(
+        'NEUTRE · contre-preuve : l’image de l’arbre décalée d’UN pixel passe la tolérance',
+        `> ${TOLERANCE_NEUTRE} px pour chacune des quatre`,
+        neutres.map((x) => `${x.kind} ${x.decaleVu ? 'vu' : 'AVALÉ'}`).join(' · '),
+        !neutres.every((x) => x.decaleVu),
+        { contrePreuve: true },
       )
     }
 

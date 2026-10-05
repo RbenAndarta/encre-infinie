@@ -80,6 +80,12 @@
            aucune correction n'est nécessaire ; en clair `#0a84ff` ne rend que
            3,65:1 sur blanc. */
         --accent-texte: #0a84ff;
+        /* LE BOUTON QUI VALIDE (UI-2, choix de Reda du 05/10) : le jaune-orangé
+           du « Done » de Procreate, réservé à lui seul (« Terminé » du Studio).
+           Son texte est FONCÉ : le blanc n'y rendrait que ~2,1:1. Absents du
+           bloc clair, exprès — une identité ne bascule pas. */
+        --valider: #eba243;
+        --sur-valider: #1c1c1e;
         /* CONSOLIDATION : `--bord` est la plus faible marque visible du
            système, et `--surface-survol` porte exactement le même poids — les
            deux valaient 0,06 par coïncidence. La coïncidence devient une
@@ -3086,102 +3092,148 @@
         font-size: 0.6875rem;
         color: var(--texte-doux);
       }
-      /* ————— Brush Studio (vague 4, tranche 3) : l'éditeur de brosse à
-         3 zones de Procreate — sections à gauche, propriétés au centre,
-         bloc-notes d'essai à droite. Coquille écrite en dur, remplie par
+      /* ————— Brush Studio (vague 4, tranche 3) — UI-2 (05/10) : PLEIN ÉCRAN,
+         comme celui de Procreate. Trois zones côte à côte, trois gris
+         voisins et AUCUN filet (Procreate sépare ses colonnes par un ton,
+         jamais par un trait) : la nav (232 px), les réglages (440 px), le
+         bloc d'essai (le reste). Opaque : on n'édite pas une brosse
+         par-dessus le dessin. Coquille écrite en dur, garnie par
          src/brushstudio.ts. ————— */
       #studio {
         position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        width: min(880px, calc(100vw - 32px));
-        height: min(520px, calc(100vh - 96px));
-        background: var(--charbon);
-        backdrop-filter: var(--flou);
-        border: 1px solid var(--bord);
-        border-radius: var(--rayon);
-        color: var(--texte);
-        box-shadow: 0 18px 54px var(--ombre-50);
+        inset: 0;
         z-index: 60;
         display: none;
-        flex-direction: column;
+        /* UNE seule ligne de grille, BORNÉE à la fenêtre : `minmax(0, 1fr)`
+           et pas la ligne implicite `auto`, qui se dimensionne sur son plus
+           haut contenu. C'est la cause d'un débordement vu par Reda le 03/10
+           (« Inclinaison », « Pression → couleur » affichés sous le cadre) :
+           la colonne des réglages doit DÉFILER, jamais grandir. Chaque zone
+           porte aussi `min-height: 0` (une case de grille refuse sinon de
+           descendre sous la hauteur de son contenu). */
+        grid-template-columns: 232px 440px minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
         overflow: hidden;
+        background: var(--charbon-plein);
+        color: var(--texte);
       }
       #studio.ouvert {
-        display: flex;
-      }
-      #studio .studio-barre {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 10px 12px;
-        border-bottom: 1px solid var(--separateur);
-        flex: none;
-      }
-      /* CONSOLIDATION : 13 → 17 px. Il y avait TROIS traitements de titre
-         (22 px pour un popover, 14 px pour l'aide, 13 px pour le Studio et la
-         Galerie) — donc trois niveaux hiérarchiques pour deux familles de
-         surface. Il en reste DEUX : 22 px pour un popover, 17 px pour une
-         modale. Une modale est plus grande qu'un popover et portait le plus
-         petit titre de l'application. */
-      #studio .studio-titre {
-        font-size: 1.0625rem;
-        font-weight: 600;
-      }
-      #studio .studio-titre span {
-        color: var(--texte-doux);
-        font-weight: 400;
-      }
-      #studio-fermer {
-        background: var(--surface);
-        border: 1px solid var(--bord);
-        border-radius: var(--rayon-petit);
-        width: 28px;
-        height: 28px;
-        font-size: 0.875rem;
-        line-height: 1;
-      }
-      #studio .studio-corps {
         display: grid;
-        grid-template-columns: 176px 1fr 344px;
-        flex: 1;
+      }
+      #studio > * {
+        min-width: 0;
         min-height: 0;
       }
-      #studio .studio-sections {
-        border-right: 1px solid var(--separateur);
-        padding: 8px;
-        overflow: auto;
+      /* ——— LA NAV : titre, aperçu du trait, sections à icône ——— */
+      #studio .studio-nav {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--charbon-plein);
       }
-      #studio .studio-sections button {
+      #studio .studio-titre {
+        flex: none;
+        margin: 18px 16px 14px;
+        font-size: 1.5rem;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      #studio .studio-apercu {
+        flex: none;
+        margin: 0 16px 14px;
+      }
+      /* L'APERÇU : le trait de la brosse, rendu comme une vignette de la
+         bibliothèque (`peindreApercu`) — sa taille CSS fait foi, la toile
+         s'y ajuste au rendu. */
+      #studio-apercu {
         display: block;
-        width: 100%;
-        text-align: left;
-        padding: 7px 9px;
-        margin-bottom: 2px;
+        width: 200px;
+        height: 44px;
+      }
+      #studio .studio-nom {
+        margin-top: 4px;
         font-size: 0.75rem;
-        color: var(--texte-doux);
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #studio .studio-sections {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 0 8px 12px;
+      }
+      /* LA RANGÉE DE SECTION : 44 px, icône 18 + libellé 14 px/500. L'active
+         en `--accent-appui` (le bleu qui porte un texte blanc à 4,91:1 — le
+         `--accent` pur n'en rend que 3,65), texte ET glyphe en blanc. */
+      #studio .studio-sections button {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        height: 44px;
+        padding: 0 12px;
+        margin-bottom: 2px;
+        text-align: left;
+        font-size: 0.875rem;
+        font-weight: 500;
+        white-space: nowrap;
+        color: var(--texte);
+      }
+      #studio .studio-sections button svg {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        color: var(--icone);
       }
       #studio .studio-sections button:hover {
-        background: var(--surface);
+        background: var(--surface-survol);
       }
-      #studio .studio-sections button.actif {
+      #studio .studio-sections button[aria-selected='true'] {
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
-      #studio .studio-sections button .a-venir {
-        float: right;
-        font-size: 0.625rem;
-        opacity: 0.7;
+      #studio .studio-sections button[aria-selected='true'] svg {
+        color: currentColor;
+      }
+      #studio .studio-sections button:focus-visible {
+        outline-offset: -2px;
+      }
+      /* SOUS 1100 PX DE LARGE, la nav se réduit à ses icônes (64 px) : le
+         libellé passe dans l'infobulle (`title`), le titre et l'aperçu
+         s'effacent, et le NOM de la brosse descend dans la barre du bloc —
+         il reste écrit quelque part. */
+      @media (max-width: 1099px) {
+        #studio {
+          grid-template-columns: 64px 440px minmax(0, 1fr);
+        }
+        #studio .studio-titre,
+        #studio .studio-apercu,
+        #studio .studio-sections button span {
+          display: none;
+        }
+        #studio .studio-sections {
+          padding-top: 12px;
+        }
+        #studio .studio-sections button {
+          justify-content: center;
+          padding: 0;
+        }
       }
       /* ————— UI-1 (02/10) : la colonne des réglages SANS PROSE. L'anatomie
          d'un réglage Procreate : un libellé, une CAPSULE de valeur, une piste
          fine — ou un interrupteur, ou un segmenté — sous des EN-TÊTES de
          groupe. Plus un seul paragraphe : ce qui doit rester dit est une
          infobulle (`title`) ou un sous-libellé d'une ligne. ————— */
+      /* La colonne des réglages : un ton plus clair que la nav (`--surface`
+         posé sur le charbon), et c'est ELLE qui défile — `overflow: auto` sur
+         une case de hauteur bornée (cf. `#studio`). */
       #studio .studio-reglages {
-        padding: 14px 18px 18px;
+        padding: 22px 24px 32px;
         overflow: auto;
+        overscroll-behavior: contain;
+        background: linear-gradient(var(--surface), var(--surface)), var(--charbon-plein);
       }
       /* L'EN-TÊTE DE GROUPE : casse normale, 15 px semi-gras, 20 px d'air
          au-dessus — il NOMME un groupe, il ne crie plus en capitales. */
@@ -3405,46 +3457,155 @@
       }
       /* Pressure Graph (tranche 4.4) : carré entrée→sortie. Sa HAUTEUR est
          écrite par le script (le côté mesuré), pas ici — le carré doit rester
-         carré quelle que soit la largeur de la colonne. */
-      #studio .courbe-pression {
+         carré quelle que soit la largeur de la colonne. Deux éditeurs depuis
+         UI-2 : celui de la brosse au Studio (280 px, la courbe carrée de
+         Procreate), celui de TOUTES les brosses dans les Préférences. */
+      #studio .courbe-pression,
+      #pref-courbe-globale .courbe-pression {
         display: block;
         width: 100%;
-        max-width: 220px;
+        max-width: 280px;
         border: 1px solid var(--bord);
         border-radius: var(--rayon-petit);
         touch-action: none;
         cursor: crosshair;
         margin: 2px 0 4px;
       }
+      #pref-courbe-globale .courbe-pression {
+        max-width: 220px;
+      }
+      #pref-courbe-globale .pref-courbe-pied {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 4px 0 12px;
+        font-size: 0.75rem;
+        color: var(--texte-doux);
+      }
+      #pref-courbe-globale .pref-courbe-pied button {
+        height: 22px;
+        padding: 0 10px;
+        border-radius: var(--rayon-pastille);
+        background: var(--surface);
+        font-size: 0.75rem;
+      }
       /* `studio-pad-cadre` (le conteneur) et `studio-pad` (la TOILE) : deux noms
          distincts. Un `.studio-pad` de classe à côté d'un `#studio-pad` d'id
          désignait deux choses différentes à une lettre près. */
       #studio .studio-pad-cadre {
-        border-left: 1px solid var(--separateur);
         display: flex;
         flex-direction: column;
-        min-height: 0;
+        overflow: hidden;
       }
+      /* LA BARRE DU BLOC (56 px) : la pastille « Bloc d'essai » et son menu à
+         gauche ; « Annuler » en texte et « Terminé » en capsule à droite. */
       #studio .studio-pad-barre {
+        flex: none;
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        padding: 8px 10px;
-        font-size: 0.6875rem;
-        color: var(--texte-doux);
-        flex: none;
+        gap: 16px;
+        height: 56px;
+        padding: 0 16px;
+        box-sizing: border-box;
+        background: var(--charbon-plein);
       }
-      #studio .studio-pad-barre button {
-        padding: 3px 9px;
+      #studio .studio-pad-menu-hote {
+        position: relative;
+        margin-right: auto;
+      }
+      #studio .studio-pastille {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 14px 0 10px;
+        border-radius: var(--rayon-pastille);
         background: var(--surface);
-        border: 1px solid var(--bord);
-        font-size: 0.6875rem;
+        font-size: 0.875rem;
+        font-weight: 500;
       }
+      #studio .studio-pastille svg {
+        width: 18px;
+        height: 18px;
+        color: var(--icone);
+      }
+      #studio .studio-pastille[aria-expanded='true'] {
+        background: var(--surface-haute);
+      }
+      /* Le menu de la pastille : même matériau que les popovers, rangées de
+         40 px, libellé à gauche. */
+      #studio .studio-menu {
+        position: absolute;
+        top: 40px;
+        left: 0;
+        z-index: 1;
+        min-width: 240px;
+        padding: 6px;
+        border-radius: var(--rayon-petit);
+        background: var(--panneau);
+        backdrop-filter: var(--flou);
+        box-shadow: 0 12px 36px var(--ombre-50);
+      }
+      #studio .studio-menu[hidden] {
+        display: none;
+      }
+      #studio .studio-menu button {
+        display: block;
+        width: 100%;
+        height: 40px;
+        padding: 0 12px;
+        text-align: left;
+        font-size: 0.9375rem;
+        white-space: nowrap;
+      }
+      #studio .studio-menu button:hover {
+        background: var(--surface-survol);
+      }
+      #studio .studio-pad-nom {
+        display: none;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--texte-doux);
+      }
+      /* Nav réduite (< 1100 px, cf. plus haut) : le nom de la brosse passe ici.
+         APRÈS la règle de base, qui le cache — même spécificité, l'ordre fait foi. */
+      @media (max-width: 1099px) {
+        #studio .studio-pad-nom {
+          display: block;
+        }
+      }
+      #studio .studio-annuler {
+        height: 32px;
+        padding: 0 4px;
+        font-size: 0.9375rem;
+        color: var(--texte-doux);
+      }
+      /* « TERMINÉ » : la seule capsule JAUNE-ORANGÉ de l'application (choix
+         de Reda du 05/10, comme le « Done » de Procreate) — la couleur est
+         réservée au bouton qui VALIDE. Texte foncé : le blanc n'y rendrait
+         que 2,1:1, le foncé ~8:1 (mesuré par `banc:ui-studio`). Mêmes valeurs
+         dans les deux apparences : c'est une identité, comme l'accent. */
+      #studio .studio-termine {
+        height: 32px;
+        padding: 0 18px;
+        border-radius: var(--rayon-pastille);
+        background: var(--valider);
+        color: var(--sur-valider);
+        font-size: 0.9375rem;
+        font-weight: 600;
+      }
+      /* LE BLOC D'ESSAI, pleine hauteur, sans marge ni cadre. Son fond est
+         posé par le script à l'ouverture : la couleur du PAPIER DU DOCUMENT
+         (on juge l'encre sur son vrai fond — choix de Reda) ; `--papier` n'est
+         que le repli d'avant la première ouverture. */
       #studio-pad {
         flex: 1;
         min-height: 0;
-        margin: 0 10px 10px;
-        border-radius: var(--rayon-petit);
         background: var(--papier);
         touch-action: none;
         cursor: crosshair;
@@ -5264,6 +5425,21 @@
           le chiffre affiché le dit.
         </p>
         <hr class="exp-sep" />
+        <!-- PRESSION ET LISSAGE (UI-2) — les deux réglages GLOBAUX qui vivaient
+             dans le Studio de brosse « en attendant les Préférences », rangés où
+             Procreate les range (Préférences › Pressure and Smoothing) : la
+             courbe de pression de TOUTES les brosses, appliquée avant celle de
+             chaque brosse, et la prédiction d'entrée. Garnis et câblés par
+             src/brushstudio.ts, qui porte l'éditeur de courbe — le hub, lui,
+             n'en sait rien (son module n'importe que `theme.ts`). -->
+        <div class="pop-titre">Pression et lissage</div>
+        <div id="pref-courbe-globale"></div>
+        <label class="sel-rgl">
+          <span>Prédiction <b id="pref-prediction-val">éteinte</b></span>
+          <input id="pref-prediction" type="range" />
+        </label>
+        <p class="sel-rgl-note" id="pref-prediction-lecture"></p>
+        <hr class="exp-sep" />
         <!-- QUICKSHAPE (A12). Deux seuils et un interrupteur, parce que ces
              chiffres arbitrent un geste DESTRUCTIF : la forme cristallisée
              REMPLACE le tracé de la main. Les valeurs d’usine sont les
@@ -5321,9 +5497,8 @@
         </button>
         <p class="sel-rgl-note">
           Ces réglages valent pour <b>tous</b> tes documents et survivent au
-          rechargement. Ce qui appartient à une brosse (pression, lissage,
-          effilage) reste dans le Brush&nbsp;Studio ; ce qui appartient au dessin
-          (fond, calques) reste dans le document.
+          rechargement. Ce qui appartient au dessin (fond, calques) reste dans
+          le document.
         </p>
       </div>
       <!-- INFORMATION (T7). Tout le contenu est CALCULÉ À L'OUVERTURE de
@@ -6316,24 +6491,42 @@
       </div>
     </div>
     <!-- Brush Studio (vague 4, tranche 3) : la MAISON des réglages de brosse.
-         Coquille en dur (3 zones), garnie par src/brushstudio.ts ; les tranches
-         4 à 7 y emménagent. Quatre sorties : la croix, Échap, un clic dehors,
-         et le bouton « modifier » de la sidebar (2e tap = ferme). -->
-    <div id="studio" role="dialog" aria-modal="true" aria-label="Studio de brosse">
-      <div class="studio-barre">
-        <div class="studio-titre">Studio de brosse — <span id="studio-outil"></span></div>
-        <button id="studio-fermer" title="Fermer (Échap)">×</button>
-      </div>
-      <div class="studio-corps">
-        <nav class="studio-sections" id="studio-sections"></nav>
-        <div class="studio-reglages" id="studio-reglages"></div>
-        <div class="studio-pad-cadre">
-          <div class="studio-pad-barre">
-            <span>Bloc d'essai — trace ici</span>
-            <button id="studio-pad-vider" title="Effacer le bloc d'essai">Effacer</button>
-          </div>
-          <canvas id="studio-pad"></canvas>
+         UI-2 (05/10) : PLEIN ÉCRAN, comme celui de Procreate — la nav (titre,
+         aperçu du trait, sections), les réglages, le bloc d'essai. Coquille en
+         dur, garnie par src/brushstudio.ts. Trois sorties : « Terminé » (garde
+         les réglages), « Annuler » (rend la brosse d'avant l'ouverture), et
+         Échap (= Terminé : rien ne se perd).
+         Ids STABLES, lus par les bancs : `#studio-sections` (les boutons de
+         section, chacun avec `data-section`), `#studio-reglages`,
+         `#studio-outil` (le nom de la brosse), `#studio-pad`, et
+         `#studio-fermer`, qui EST « Terminé » — fermer en gardant. -->
+    <div id="studio" role="dialog" aria-modal="true" aria-labelledby="studio-titre">
+      <nav class="studio-nav" aria-label="Sections du Studio">
+        <h2 class="studio-titre" id="studio-titre">Studio de brosse</h2>
+        <div class="studio-apercu">
+          <canvas id="studio-apercu" aria-hidden="true"></canvas>
+          <div class="studio-nom" id="studio-outil"></div>
         </div>
+        <div class="studio-sections" id="studio-sections" role="tablist" aria-orientation="vertical" aria-label="Sections"></div>
+      </nav>
+      <div class="studio-reglages" id="studio-reglages"></div>
+      <div class="studio-pad-cadre">
+        <div class="studio-pad-barre">
+          <div class="studio-pad-menu-hote">
+            <button id="studio-pad-menu-btn" class="studio-pastille" aria-haspopup="menu" aria-expanded="false" aria-controls="studio-pad-menu">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M11.6 3.4 16 7.8l-8.6 8.6H3.6l-.1-3.8z"/><path d="m9.4 5.6 4.4 4.4" stroke-linecap="round"/></svg>
+              <span>Bloc d'essai</span>
+            </button>
+            <div id="studio-pad-menu" class="studio-menu" role="menu" aria-label="Bloc d'essai" hidden>
+              <button id="studio-pad-vider" role="menuitem">Effacer le bloc</button>
+              <button id="studio-reinit" role="menuitem">Réinitialiser tous les réglages</button>
+            </div>
+          </div>
+          <span class="studio-pad-nom" id="studio-outil-compact"></span>
+          <button id="studio-annuler" class="studio-annuler" title="Rendre la brosse telle qu'à l'ouverture du Studio">Annuler</button>
+          <button id="studio-fermer" class="studio-termine" title="Garder les réglages et fermer (Échap)">Terminé</button>
+        </div>
+        <canvas id="studio-pad"></canvas>
       </div>
     </div>
     <!-- GALERIE (vague 7, T4) : le troisième panneau plein. Coquille en dur,

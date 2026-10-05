@@ -12,7 +12,7 @@ import {
   relireEnveloppe,
   type BrosseDef,
 } from './bibliotheque'
-import { peindreGeometrie, toggleStudio } from './brushstudio'
+import { peindreGeometrie, studioGardeClavier, toggleStudio } from './brushstudio'
 import {
   ecrireFichierBrosses,
   EXT_BROSSE,
@@ -870,7 +870,18 @@ export interface ToolFacets {
    * curseur est alors GRISÉ et la note dit pourquoi — un curseur qui bouge sans
    * rien changer est indiscernable d'un bug (leçon n°64).
    */
-  grain: { min: number; max: number; step: number; value: number; actif: boolean; raison: string }
+  grain: {
+    min: number
+    max: number
+    step: number
+    value: number
+    actif: boolean
+    raison: string
+    /** Le refus en UNE ligne pour le Studio, REMÈDE compris (A82 n°3) : couper
+     * `raison` à sa première proposition perdait « remonte l'opacité à 100 % ».
+     * Écrite par le modèle à côté de la raison longue, jamais déduite d'elle. */
+    raisonCourte: string
+  }
   /** DURETÉ du bord (D1) — `actif` = la brosse courante est à COUVERTURE (un
    * ruban est net par nature : le curseur n'apparaît pas pour lui). */
   durete: ToolFacet
@@ -2491,6 +2502,10 @@ export class Tools {
       if (dansUnChamp(e)) return
       const kind = KEYS[e.key]
       if (!kind) return
+      // Le Studio de brosse est MODAL (UI-2) : il édite la brosse de son
+      // ouverture, une touche ne lui en substitue pas une autre sous la main.
+      // Même garde que le gestionnaire de `main.ts` (`studioGardeClavier`).
+      if (studioGardeClavier()) return
       // Verrou de geste (4.2) : ces touches étaient le dernier point d'entrée à
       // muter l'outil — donc la sélection, via `clearSelection` — sans le
       // porter. Même refus que ⌘Z et la barre de sélection.
@@ -2768,7 +2783,7 @@ export class Tools {
     taperEnd: 0,
     taperMul: { min: 0, max: 1, step: 1, debut: 0, fin: 0, actif: false },
     pointe: { min: 0, max: 1, step: 1, value: 0, actif: false },
-    grain: { min: 0, max: 1, step: 0.05, value: 0, actif: false, raison: '' },
+    grain: { min: 0, max: 1, step: 0.05, value: 0, actif: false, raison: '', raisonCourte: '' },
     durete: { min: 0, max: 1, step: 0.05, value: 1, actif: false },
     opacite: {
       pression: { min: 0, max: 1, step: 0.05, value: 0, actif: false },
@@ -2850,6 +2865,14 @@ export class Tools {
           : s.opacity >= 1
             ? ''
             : 'Le grain ne s’applique qu’à l’encre OPAQUE — remonte l’opacité de la brosse à 100 %.'
+    f.grain.raisonCourte =
+      s === null || kind === 'eraser'
+        ? ''
+        : doux
+          ? 'Pas encore de grain sur un trait doux'
+          : s.opacity >= 1
+            ? ''
+            : 'Encre opaque seulement — remonte l’opacité à 100 %'
     f.durete.min = DURETE_DEF.min
     f.durete.max = DURETE_DEF.max
     f.durete.step = DURETE_DEF.step
@@ -3387,6 +3410,13 @@ export class Tools {
     )
   }
 
+  /** Lecture publique de `estUsine` — le menu du bloc d'essai du Studio (UI-2)
+   * grise « Réinitialiser tous les réglages » par elle, comme le popover grise
+   * son bouton (jamais d'action morte — règle UX de Reda). */
+  estDUsine(): boolean {
+    return this.estUsine()
+  }
+
   /** « Reset Brush » (handbook § Brush Library) — les défauts d'usine par le
    * MÊME chemin qu'un rappel : la brosse redevient bit-identique à celle du
    * premier lancement, courbe de pression comprise (l'identité rend son
@@ -3797,6 +3827,54 @@ export class Tools {
   ): void {
     const cnv = this.vignettes.get(kind)
     if (cnv === undefined) return
+    this.peindreTrace(cnv, kind, this.encreVignette(kind), pts, w, h, pw, ph, dpr, toile)
+  }
+
+  /**
+   * L'APERÇU DE LA BROSSE COURANTE dans la nav du Studio plein écran (UI-2) —
+   * le MÊME rendu qu'une tuile de la bibliothèque (`peindreTrace` : même geste
+   * en S, même courbe de pression PAR BROSSE, même toile de travail, même flou
+   * du trait doux), dans la boîte que la feuille donne à `cnv`. Gomme comprise
+   * (`brushParams('eraser')` est un vrai profil). Faux, et toile vidée, pour un
+   * outil qui n'a pas de trait (sélection) : l'aperçu ne montre alors rien
+   * plutôt qu'un trait qui n'existe pas.
+   *
+   * Appelée par le Studio OUVERT, sur un rAF à un coup armé par un réglage —
+   * jamais par frame, jamais pendant un trait (le Studio couvre le canvas).
+   */
+  peindreApercu(cnv: HTMLCanvasElement, encre: string): boolean {
+    const r = cnv.getBoundingClientRect()
+    if (r.width < 1 || r.height < 1) return false
+    const dpr = window.devicePixelRatio || 1
+    const pw = Math.round(r.width * dpr)
+    const ph = Math.round(r.height * dpr)
+    // Même re-dérivation que `dessinerVignettes` (leçon n°50).
+    const w = pw / dpr
+    const h = ph / dpr
+    if (estOutilSelection(this.tool)) {
+      cnv.getContext('2d')?.clearRect(0, 0, cnv.width, cnv.height)
+      return false
+    }
+    const toile = toileVignette(pw, ph, dpr)
+    if (toile === null) return false
+    this.peindreTrace(cnv, this.tool as IdBrosse | 'eraser', encre, gesteVignette(w, h), w, h, pw, ph, dpr, toile)
+    return true
+  }
+
+  /** Le corps d'une vignette, peint dans `cnv` — UN code pour les tuiles et
+   * pour l'aperçu du Studio (leçon n°66 : deux copies divergent). */
+  private peindreTrace(
+    cnv: HTMLCanvasElement,
+    kind: IdBrosse | 'eraser',
+    encre: string,
+    pts: number[][],
+    w: number,
+    h: number,
+    pw: number,
+    ph: number,
+    dpr: number,
+    toile: CanvasRenderingContext2D,
+  ): void {
     if (cnv.width !== pw || cnv.height !== ph) {
       cnv.width = pw
       cnv.height = ph
@@ -3832,7 +3910,7 @@ export class Tools {
     const geo = tessellateStroke(courbes, { ...p.geo, simulatePressure: false })
     if (geo.indexCount === 0) return
     toile.clearRect(0, 0, w, h)
-    toile.fillStyle = this.encreVignette(kind)
+    toile.fillStyle = encre
     peindreGeometrie(toile, geo)
     g.globalAlpha = p.alpha
     /**

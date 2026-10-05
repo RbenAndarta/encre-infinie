@@ -358,7 +358,7 @@ import {
 } from './prefs'
 import { ACCENT_GPU, apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
 import { gestesSelfTest, tapVers } from './gestes'
-import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
+import { fermerMenuStudio, installStudio, isCourbeDragging, saboterGardeClavier, studioGardeClavier, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
 import { pointTracable, rog, rognerSegment, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
@@ -30824,6 +30824,8 @@ installStudio(tools, {
   // Le Studio est un panneau PLEIN ÉCRAN : il fait place nette, compagnon
   // détaché compris (`false` = ne pas garder les flottants).
   closePopovers: () => togglePopover(null, false),
+  // Le fond du bloc d'essai (UI-2) : le PAPIER DU DOCUMENT, lu à l'ouverture.
+  papier: () => stack.background.color,
 })
 
 /**
@@ -31093,6 +31095,33 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     camera.interrompreVol()
     return
+  }
+  /**
+   * LE STUDIO DE BROSSE EST MODAL (UI-2, décision du lead, comme Procreate) :
+   * plein écran, il recouvre le dessin et les panneaux. Tant qu'il est ouvert,
+   * ce gestionnaire ne fait plus RIEN — `l` / `c` / `q` / `?` ouvraient un
+   * panneau DERRIÈRE lui (popovers à z-index 25, Studio à 60 : invisibles,
+   * garde UI-2), ⏎ d'une sélection changeait d'outil, ⌘Z, Suppr, `[`/`]`, `f`,
+   * les flèches du nudge agissaient sur un dessin qu'on ne voit pas. Seuls
+   * passent :
+   *  - Échap, traitée ICI et tout de suite : le menu du bloc s'il est ouvert,
+   *    sinon `fermerPanneauxPleins` (= « Terminé ») — jamais la chaîne du bas ;
+   *  - une SAISIE (`dansUnChamp`), qui garde ses touches comme partout.
+   * ↑↓ de la nav, Tab, les flèches d'un curseur et Entrée/Espace d'un bouton
+   * n'ont jamais eu besoin de ce gestionnaire (nav du Studio, comportement
+   * natif, `boutonAuClavier` en capture). Les outils au clavier ont la même
+   * garde dans `tools.ts`.
+   */
+  if (studioGardeClavier()) {
+    // Échap est DÉTERMINISTE sous la modale : le menu du bloc s'il est ouvert,
+    // sinon le Studio (« Terminé ») — jamais un état caché derrière lui
+    // (ajustement, région, plein écran : garde UI-2).
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      if (!fermerMenuStudio()) fermerPanneauxPleins()
+      return
+    }
+    if (!dansUnChamp(e)) return
   }
   // ——— `[` / `]` : paliers de taille (⌘ 1 %, seul 5 %, ⇧ 10 %) et d'opacité
   // (⇧⌘ 5 %). EN TÊTE du gestionnaire : ces paliers se distinguent justement
@@ -33858,6 +33887,13 @@ app.ticker.add(
    * échantillonne. Sert aussi de déclaration d'état d'entrée à tout banc de
    * tracé (leçon n°67) : `identiteActive` dit si la courbe déforme. */
   pression: (cases?: number) => pressureSelfTest(cases),
+  /** La garde MODALE du clavier du Studio (UI-2) : `saboter = 1` la neutralise
+   * — la contre-preuve de `banc:ui-studio`, qui doit alors voir `l` ouvrir les
+   * Calques derrière le Studio —, `0` la rétablit. Rend l'état résultant. */
+  studioGardeClavier: (saboter = 0) => {
+    saboterGardeClavier(saboter === 1)
+    return { sabotee: saboter === 1, active: studioGardeClavier() }
+  },
   /** Auto-test de la dynamique de vitesse (tranche 4.5) : le neutre doit rendre
    * 1 EXACTEMENT quelle que soit la vitesse, les deux signes doivent amincir
    * des bouts OPPOSÉS de la plage (parité handbook § 5.9), et le plancher doit

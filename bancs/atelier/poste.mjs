@@ -33,7 +33,7 @@ import { chromium } from 'playwright-core'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { bitsModif } from '../harnais.mjs'
+import { bitsModif, outilCourant, refermerApresTuile } from '../harnais.mjs'
 import { choisirOutil, reglerTaille, reglerOpacite, verrouEpaisseur } from '../pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -259,9 +259,13 @@ async function brosse(titre) {
     await dormir(140)
   }
   if (!(await visible('#brosses'))) throw new Error('la bibliothèque de brosses ne s’ouvre pas')
+  const avant = await outilCourant(page)
   await page.click(`#brosses .grille button[title="${titre}"]`, { timeout: 3000 })
   await dormir(100)
-  if (await visible('#brosses')) { await page.click('#btn-brosse'); await dormir(120) }
+  // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN, qui couvrirait le
+  // canvas des gestes suivants — `refermerApresTuile` le referme par Échap.
+  const studio = await page.evaluate(() => document.getElementById('studio')?.classList.contains('ouvert') ?? false)
+  if (studio || (await visible('#brosses'))) { await refermerApresTuile(page, avant); await dormir(120) }
   return page.evaluate(() => ({ tool: window.__encre.tools.tool, brosse: document.getElementById('btn-brosse').title }))
 }
 
