@@ -298,3 +298,41 @@ sur l'Air M2 8 Go, Chrome headless, minuteries GPU réelles. Preuves dans
 - **Taille du chantier** : comparable au moteur chunké, une dizaine de tranches,
   chacune gardée, mesurée et testée par Reda. Rien ne change pour l'utilisateur
   avant que persistance, historique et rendus soient complets.
+
+## 13. Tranche 0 — la mesure réaliste (Codex, 05/10) : R4-slots retenu
+
+Source : `codex analyste/13-MESURE-REALISTE-COUPE-EXACTE.md` ; banc rejouable
+`codex analyste/preuves/coupe-exacte-realiste/REJOUER.md`. Vrais modules (esbuild), 50 parents des 5 brosses
+d'usine (Stylo, Pinceau, Surligneur 0,45, Pinceau sec grainé, Aérographe D1), lassos de 300 et 1 200 sommets
+(auto-croisés pair-impair), flux R/Q/R ; 192 scènes GPU sur l'Air M2 (minuteries GPU réelles).
+
+- **Exactitude** : dedans ∪ dehors = parent, **0 pixel** sur les 5 brosses, jusqu'à 6 recoupes, avec les bits A44
+  posés et l'Alpha Lock réel ; ordre R/Q/R conservé (un contre-témoin trié par région fait 146 px). Le bord contre un
+  oracle CPU indépendant donne 0 à 2 pixels selon l'angle (un échantillon MSAA).
+- **Protocole de bits R4** : BASE=1 et PROPRE=2 (A44 seul) ; 4, 8, 16, 32 = quatre slots LRU ; 64 = scratch de
+  parité ; 128 = accumulateur d'intersection ; aucun INCR/DECR natif.
+- **Coût R4** (médiane / p95, ms, 1 200 sommets) :
+
+  | | DIRECT ×1 | DIRECT ×2 |
+  |---|---|---|
+  | 1 petite | 1,07 / 1,19 | 2,84 / 3,63 |
+  | 50 petites | 2,60 / 3,09 | 6,46 / 9,11 |
+  | 10 grandes | 7,88 / 9,06 | 12,53 / 18,34 |
+  | 200 grandes (119 actives) | 20,25 / 28,90 | 39,07 / 41,19 |
+  | Témoin sans région | 1,46 / 3,53 | 2,73 / 6,22 |
+
+  Le budget de 4 ms p95 n'est pas garanti, même sans région en RT ×2.
+- **R1-S est écarté sur l'Air** : 8 ms minimum de p95, jusqu'à plusieurs secondes.
+- **Portabilité** : R4 n'exige qu'un stencil, présent sur Chrome et WebKit (UA Safari 26.5).
+- **Mémoire R4** : 0 octet GPU de géométrie par morceau (source et LOD partagés), 2,4 à 9,6 Ko par contour de région.
+
+**Décision (Claude, lead)** : **R4-slots est la base WebGL2.** La charge se tient par :
+- des régions DORMANTES : seules celles rencontrées par le viewport se réveillent ;
+- une cuisson budgétée dans les tuiles ;
+- la fusion des feuilles complémentaires de même pose et même matière.
+
+Le bord n'est JAMAIS simplifié approximativement, et R/Q/R n'est jamais regroupé globalement. Le plafond de départ
+(50 petites ×1) sert de garde de banc, pas de quota utilisateur.
+
+**Calendrier** : décision de Reda du 05/10, l'UI (bloc 7) passe AVANT ce chantier. La tranche 1 (rendu des régions
+sous drapeau) attend la fin du bloc 7.
