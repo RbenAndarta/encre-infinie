@@ -1,0 +1,6 @@
+Garde indépendante garde_t1a_corrections, 06/10/2026.
+Première passe : production RAS ; blocage de qualification : CP couleur et remède manquantes.
+Correctif : sabotages indépendants, mêmes prédicats, restauration en finally.
+Deuxième passe : RAS BLOQUANT. 0 critical, 0 high, 0 medium, 0 low.
+Unités cohérentes ; états temporaires restaurés ; aucun TDZ ; fond, fondu, pointeur→pixel inchangés ; vérité document/rendu préservée.
+NR finale à confirmer par les journaux du même banc.

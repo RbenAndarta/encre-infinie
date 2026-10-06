@@ -1,0 +1,42 @@
+{
+  "base": "e688d89",
+  "t1a_avant": "d1d194c",
+  "branche": "t1-prose-wip",
+  "head_avant_commit": "d1d194c6f958ef65d00dd4386a02c4ea4f28c5e4",
+  "sha256": {
+    "src/prefs.ts": "ee7ad848c0ce3d32fc54e474f758908955b48485db8982a98a1910a6cbb8fca2",
+    "index.html": "e10c753eaf5cd6f0ad0a3ab89dfc330a2c3a84337d79a44e4c3a0dc46c941814",
+    "bancs/banc-prose.mjs": "84923574f011b66e56e80c5feb4a342422930fea964bf76c26b429176c0de615",
+    "bancs/prefs-pilote.mjs": "ed0357ed6dbe431aa04497f543019a1f9ba85e583416481ab681a48fa5a976b0",
+    "bancs/banc-ui-p0b.mjs": "cef2e1c3b9da1acd81039cd3cca8945bca50227cee1c4cfb60d1054040cf637e",
+    "bancs/banc-deux-barres.mjs": "b9cdcaabe6049508efa538017ad0ed93c20125e6b854a4f6f71b5628201eb426",
+    "bancs/banc-qs-modificateurs.mjs": "a0bc28d6b65e8c05c3782d7aba7ccb02023779b7632857ea6a7eed7abd2d0733"
+  },
+  "execution": "Chrome headless, contextes temporaires, port4199, bancs séquentiels",
+  "alignement_avant": {
+    "interrupteurs": [
+      291,
+      263,
+      263
+    ],
+    "chevrons": [
+      299,
+      291,
+      291,
+      291
+    ]
+  },
+  "alignement_apres": {
+    "interrupteurs": [
+      299,
+      299,
+      299
+    ],
+    "chevrons": [
+      299,
+      299,
+      299,
+      299
+    ]
+  }
+}

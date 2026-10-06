@@ -1,0 +1,65 @@
+[
+  {
+    "side": "avant-qualifie",
+    "bank": "prose",
+    "state": "a-verification-avant",
+    "code": 1,
+    "seconds": 46,
+    "bilans": [
+      {
+        "ok": 172,
+        "ko": 6,
+        "cp": 24,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 1470 · erreurs console | 0 | [] | OK",
+      "  ── 172 OK · 6 KO · 24 contre-preuve(s), 0 ratée(s)",
+      "  ✗ 6 cas en échec"
+    ]
+  },
+  {
+    "side": "base-qualifie",
+    "bank": "prose",
+    "state": "base",
+    "code": 1,
+    "seconds": 34,
+    "bilans": [
+      {
+        "ok": 10,
+        "ko": 24,
+        "cp": 8,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 1470 · erreurs console | 0 | [] | OK",
+      "  ── 10 OK · 24 KO · 8 contre-preuve(s), 0 ratée(s)",
+      "  ✗ 24 cas en échec"
+    ]
+  },
+  {
+    "side": "final-qualifie",
+    "bank": "prose",
+    "state": "a-verification",
+    "code": 0,
+    "seconds": 42,
+    "bilans": [
+      {
+        "ok": 178,
+        "ko": 0,
+        "cp": 24,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 1470 · erreurs console | 0 | [] | OK",
+      "  ── 178 OK · 0 KO · 24 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  }
+]

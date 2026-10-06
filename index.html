@@ -1230,6 +1230,18 @@
       .ui-valeur { font-size: 0.75rem; font-weight: 400; color: var(--texte-doux); white-space: nowrap; }
       .ui-rangee > input[type="range"], .ui-rangee > .ui-bulle { grid-column: 1 / -1; width: 100%; min-width: 0; }
       .ui-rangee > select { min-width: 0; max-width: 140px; }
+      /* Accueil : colonne d'aide réservée avant les valeurs et contrôles.
+         Interrupteurs et chevrons finissent tous sur le même bord. */
+      [data-pref-page="accueil"] > .ui-rangee {
+        grid-template-columns: minmax(0, 1fr) 28px auto 34px;
+      }
+      [data-pref-page="accueil"] > .ui-rangee > .ui-libelle { grid-column: 1; grid-row: 1; }
+      [data-pref-page="accueil"] > .ui-rangee > .ui-info { grid-column: 2; grid-row: 1; }
+      [data-pref-page="accueil"] > .ui-rangee > .ui-valeur { grid-column: 3; grid-row: 1; }
+      [data-pref-page="accueil"] > .ui-rangee > .ui-interrupteur,
+      [data-pref-page="accueil"] > .ui-lien > [aria-hidden="true"] {
+        grid-column: 4; grid-row: 1; justify-self: end;
+      }
       .ui-interrupteur {
         appearance: none;
         width: 34px;
@@ -1287,6 +1299,7 @@
       .ui-lecture { margin: 8px 0; font-size: 0.75rem; line-height: 1.4; color: var(--texte-doux); }
       .ui-lecture:empty { display: none; }
       .ui-lecture.refus { color: var(--refus); }
+      #pref-gestes-conflit.refus { color: var(--alerte); }
       #actions select {
         background: var(--surface);
         color: var(--texte);
@@ -5634,7 +5647,7 @@
             <h3 class="ui-titre" id="pref-titre-gestes" tabindex="-1">Contrôles gestuels</h3>
             <button class="ui-info" data-ui-info aria-label="Aide : Contrôles gestuels" aria-expanded="false" aria-controls="pref-bulle-gestes">ⓘ</button>
           <div class="ui-bulle" id="pref-bulle-gestes" role="note" hidden>
-            <span class="ui-bulle-texte">Écran tactile ou trackpad requis.</span>
+            <span class="ui-bulle-texte">Conflit : désactive le frottement.</span>
             <button class="ui-aide-lien" data-ui-aide="aide-pref-gestes">Lire dans l’Aide ›</button>
           </div>
           </div>

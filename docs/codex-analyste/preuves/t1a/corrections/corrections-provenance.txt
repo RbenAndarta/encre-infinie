@@ -1,0 +1,7 @@
+Base produit e688d89 ; T1a avant corrections d1d194c ; produit après corrections a-verification-dist.
+Serveur propre PID87396, port4199, profils Chrome temporaires headless.
+Campagne séquentielle uniquement ; un sous-agent en lecture seule pour la garde.
+Premier contrat CP20 : avant172OK6KO, base10OK24KO, final178OK0KO.
+Garde exige deux nouvelles CP par taille : couleur et remède ; contrat final CP24 à rejouer sur avant/final après NR.
+P0b4d : viewport600, taille texte160%, vrais contrôles, viewport/prefs restaurés en finally ; oracle inchangé.
+TSC du produit corrigé : sortie0 (tsc-a-verification.log).

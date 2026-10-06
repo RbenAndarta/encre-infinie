@@ -18,7 +18,7 @@
  * « L'aimant claque » ou « le cran est trop dur » sont des jugements de ressenti
  * et appartiennent au gate de Reda.
  */
-import { montrerPreference } from './prefs-pilote.mjs'
+import { interrupteurPreference, montrerPreference } from './prefs-pilote.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { frame, geste, jouer, ouvrir, relacher } from './harnais.mjs'
 import {
@@ -1388,22 +1388,23 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
      * module n'est appelée depuis le banc.
      */
     await recharger(page)
-    const lireQs = () => page.evaluate(() => ({
+    const lireQs = async () => {
+      await interrupteurPreference(page, 'pref-quickshape')
+      return page.evaluate(() => ({
       maintien: document.getElementById('pref-qs-maintien').value,
       maintienTexte: document.getElementById('pref-qs-maintien-val').textContent,
       immobile: document.getElementById('pref-qs-immobile').value,
       immobileTexte: document.getElementById('pref-qs-immobile-val').textContent,
-      actif: document.getElementById('pref-quickshape') instanceof HTMLInputElement
-        ? String(document.getElementById('pref-quickshape').checked)
-        : document.querySelector('[data-qs-choix="actif"]').getAttribute('aria-checked'),
-    }))
+      actif: String(document.getElementById('pref-quickshape').checked),
+      }))
+    }
     await page.click('#btn-actions')
     await page.waitForTimeout(160)
     await page.click('#hub-tab-prefs')
     await page.waitForTimeout(120)
+    const qsInterrupteur = await interrupteurPreference(page, 'pref-quickshape')
     await montrerPreference(page, 'pref-quickshape')
-    if (await page.locator('#pref-quickshape').evaluate((e) => e instanceof HTMLInputElement)) await page.locator('#pref-quickshape').setChecked(false)
-    else await page.click('[data-qs-choix="inactif"]')
+    await qsInterrupteur.setChecked(false)
     await page.waitForTimeout(120)
     await page.evaluate(() => {
       for (const [id, v] of [['pref-qs-maintien', '2500'], ['pref-qs-immobile', '9']]) {

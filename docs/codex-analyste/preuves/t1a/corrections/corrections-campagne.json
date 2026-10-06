@@ -1,0 +1,233 @@
+[
+  {
+    "side": "avant",
+    "bank": "prose",
+    "state": "a-verification-avant",
+    "code": 1,
+    "seconds": 42,
+    "bilans": [
+      {
+        "ok": 172,
+        "ko": 6,
+        "cp": 20,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 1470 · erreurs console | 0 | [] | OK",
+      "  ── 172 OK · 6 KO · 20 contre-preuve(s), 0 ratée(s)",
+      "  ✗ 6 cas en échec"
+    ]
+  },
+  {
+    "side": "base",
+    "bank": "prose",
+    "state": "base",
+    "code": 1,
+    "seconds": 31,
+    "bilans": [
+      {
+        "ok": 10,
+        "ko": 24,
+        "cp": 8,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 1470 · erreurs console | 0 | [] | OK",
+      "  ── 10 OK · 24 KO · 8 contre-preuve(s), 0 ratée(s)",
+      "  ✗ 24 cas en échec"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "prose",
+    "state": "a-verification",
+    "code": 0,
+    "seconds": 42,
+    "bilans": [
+      {
+        "ok": 178,
+        "ko": 0,
+        "cp": 20,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 1470 · erreurs console | 0 | [] | OK",
+      "  ── 178 OK · 0 KO · 20 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "side": "base",
+    "bank": "ui-p0b",
+    "state": "base",
+    "code": 0,
+    "seconds": 116,
+    "bilans": [
+      {
+        "ok": 48,
+        "ko": 0,
+        "cp": 5,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 4 · aucune erreur de page | 0 | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 48 OK · 0 KO · 5 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "ui-p0b",
+    "state": "a-verification",
+    "code": 0,
+    "seconds": 116,
+    "bilans": [
+      {
+        "ok": 48,
+        "ko": 0,
+        "cp": 5,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 4 · aucune erreur de page | 0 | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 48 OK · 0 KO · 5 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "panneaux",
+    "state": "a-verification",
+    "code": 0,
+    "seconds": 413,
+    "bilans": [
+      {
+        "ok": 316,
+        "ko": 0,
+        "cp": 14,
+        "cpRatee": 0,
+        "notes": " · 20 rouge(s) CONNU(S)"
+      }
+    ],
+    "tail": [
+      "  · 1470×800 compagnon : dernière position avant Échap conservée | mouvements suivants ignorés | {\"x\":38,\"y\":38,\"width\":244,\"height\":484} | OK",
+      "  ── 316 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) · 20 rouge(s) CONNU(S)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "gestes",
+    "state": "a-verification",
+    "code": 0,
+    "seconds": 125,
+    "bilans": [
+      {
+        "ok": 27,
+        "ko": 0,
+        "cp": 6,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 24 · aucune exception de page sur les vingt-cinq gestes interrompus | 0 exception | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 27 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "gomme-echelle",
+    "state": "a-verification",
+    "code": 1,
+    "seconds": 50,
+    "bilans": [
+      {
+        "ok": 16,
+        "ko": 1,
+        "cp": 3,
+        "cpRatee": 0,
+        "notes": " · 1 NON JOUÉ(S)"
+      }
+    ],
+    "tail": [
+      "  ⊘ le filtre ne coûte rien de mesurable par `pointermove` | NON JOUÉ | la gomme n’a pas de compteur `candidats/payants` comme la lame (`__encre.lame()`) — pour monter ce cas, publier le même couple de compteurs dans `eraseAt` et comparer allumé/éteint sur 200 mouvements",
+      "  ── 16 OK · 1 KO · 3 contre-preuve(s), 0 ratée(s) · 1 NON JOUÉ(S)",
+      "  ✗ 1 cas en échec"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "harmonie",
+    "state": "a-verification",
+    "code": 1,
+    "seconds": 61,
+    "bilans": [
+      {
+        "ok": 2,
+        "ko": 1,
+        "cp": 0,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "    at file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/banc-harmonie.mjs:1191:14",
+      "    at async jouer (file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/harnais.mjs:535:5)",
+      "    at async file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/banc-harmonie.mjs:1170:1"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "barres",
+    "state": "a-verification",
+    "code": 0,
+    "seconds": 27,
+    "bilans": [
+      {
+        "ok": 20,
+        "ko": 0,
+        "cp": 8,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 12 · aucune exception de page | 0 exception | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 20 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "side": "final",
+    "bank": "qs-modif",
+    "state": "a-verification",
+    "code": 1,
+    "seconds": 134,
+    "bilans": [
+      {
+        "ok": 69,
+        "ko": 0,
+        "cp": 17,
+        "cpRatee": 1,
+        "notes": " · 2 NON JOUÉ(S)"
+      }
+    ],
+    "tail": [
+      "  ⊘ contre-preuve · le MÊME triangle posé SANS ⌥, relu par le test d’équilatéralité, DOIT échouer | doit tomber : l’oracle voit trois côtés égaux sur un triangle scalène | {\"cotes\":[380.04,415.81,365.68],\"ecart\":50.13} | TOMBE (bon)",
+      "  ── 69 OK · 0 KO · 17 contre-preuve(s), 1 ratée(s) · 2 NON JOUÉ(S)",
+      "  ⚠ BANC COMPLAISANT : 1 sabotage(s) non détecté(s)"
+    ]
+  }
+]

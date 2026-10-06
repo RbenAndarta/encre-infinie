@@ -1,0 +1,98 @@
+
+> encre-infinie@0.1.0 banc:qs-modif
+> node bancs/banc-qs-modificateurs.mjs
+
+
+══ BANC — les modificateurs de QuickShape (tas 2) ══
+  · prémisse · le maintien cristallise bien une LIGNE | line | line | OK
+  · ⇧ · l’angle de la ligne tombe EXACTEMENT sur un multiple de 15° | écart au cran ≤ 0.05° | -45.0000° · écart 0.0000° | OK
+  · ⇧ · et c’est le cran le PLUS PROCHE (−45°, pas −30°) | −45° | -45.00° | OK
+  · ⇧ · la longueur de la ligne est celle du geste (300 px de dessin), pas une projection | 300 px de dessin ± 1 | 300.00 px de dessin | OK
+  · sans modificateur · l’angle reste LIBRE, à ce que la main a montré | −40° ± 0,5 | -40.000° | OK
+  ⊘ contre-preuve · l’angle LIBRE de −40°, relu par l’oracle, DOIT échouer au test de cran | doit tomber : l’oracle voit un cran là où il n’y en a pas | -40.000° · écart au cran 5.000° | TOMBE (bon)
+  · prémisse · le triangle et tout le cercle de rotation sont sur le CANVAS | aucun élément ne couvre le canvas | null | OK
+  · prémisse · le triangle cristallise bien en POLY | poly:… | poly:triangle | OK
+  · prémisse · la pose de référence est RÉPÉTABLE (le différentiel a un sens) | étendue ≤ 0.05° sur 3 poses | 0.0254° | OK
+  · prémisse · le magnétisme est bien ÉTEINT pour la série de référence | magnetisme = false | {"ok":true,"etat":false} | OK
+  · prémisse · le magnétisme est bien ALLUMÉ pour la série mesurée | magnetisme = true | {"ok":true,"etat":true} | OK
+  · prémisse · le balayage libre TRAVERSE bien une fenêtre d’entrée (sinon rien n’est exercé) | ≥ 1 pas à ≤ 1.5° d’un cran, sur 9 | 2 dedans · 4 au-delà de la sortie · libres = [-45.92, -47.93, -49.95, -51.95, -53.97, -55.95, -57.98, -59.97, -62.01] | OK
+  · AIMANT · sous magnétisme, tout pas à ≤ 1,5° d’un cran y tombe EXACTEMENT | 2/2 collés | 2/2 collés · aimantés = [-45.006, -59.999] | OK
+  · AIMANT · au-delà de 3° d’un cran, l’angle reste celui de la main | 4/4 libres | 4/4 libres · écarts = [0.033, 0.014, 0.034, -0.011] | OK
+  ⊘ contre-preuve · magnétisme ÉTEINT, la même série tombe elle aussi sur des crans | doit tomber : l’instrument voit des crans là où aucun aimant n’agit | 1/9 pas libres à ≤ 0.05° d’un cran | PASSE — BANC COMPLAISANT
+  ⊘ l’HYSTÉRÉSIS de l’aimant sur une forme : on ne lâche le cran qu’à 3°, pas à 1,5° | NON JOUÉ | la géométrie RANGÉE ne dit pas quel cran était tenu en cours de geste — pour monter ce cas, publier `qsRotCran` en lecture seule à côté de `cranRotationDeg`, puis balayer l’angle par pas de 0,1° sans relâcher la pointe
+  · prémisse · le maintien cristallise bien une ELLIPSE | ellipse | ellipse | OK
+  · ⌥ · l’ellipse devient un CERCLE — les deux rayons sont égaux | rx = ry à 0,5 px de dessin près | rx 154.99 · ry 154.99 px de dessin | OK
+  · ⌥ · et le rayon est la MOYENNE des deux, pas le plus grand ni le plus petit | 155 px de dessin ± 3 | 154.99 px de dessin | OK
+  · sans ⌥ · l’ellipse garde son allongement (rapport 1,82) | rx / ry ≥ 1,6 | 1.825 | OK
+  · prémisse · le maintien cristallise bien un RECTANGLE | poly:rectangle | poly:rectangle | OK
+  · ⌥ · le rectangle devient un CARRÉ — largeur et hauteur égales | largeur = hauteur à 0,5 px de dessin près | 230.00 × 230.00 px de dessin | OK
+  ⊘ contre-preuve · l’ellipse allongée, relue par l’oracle, DOIT échouer au test d’isotropie | doit tomber : l’oracle voit rx = ry sur une ellipse 200 × 110 | rx 200.24 · ry 109.74 px de dessin | TOMBE (bon)
+  · prémisse · le magnétisme est ÉTEINT pour les cas de ⇧ du fix round 1 | magnetisme = false | {"ok":true,"etat":false} | OK
+  · ⌥ + montée de 100 px · le rayon du CERCLE suit u = exp(Δy/250) | 1.4918 × le cercle de référence, à 1.5 % près | 1.4918 × (231.22 px de dessin contre 154.99) · rx − ry = -0.000 | OK
+  ⊘ contre-preuve · un rayon FIGÉ (rapport 1,000) DOIT échouer au test d’échelle du cercle | doit tomber : le test accepte un cercle qui n’a pas suivi la main | 1.0000 × attendu 1.4918 | TOMBE (bon)
+  · ⌥ + montée de 100 px · le côté du CARRÉ suit k = exp(Δy/250) | 1.4918 × le carré de référence, à 1.5 % près | 1.4918 × (343.12 px de dessin contre 230.00) · largeur − hauteur = 0.000 | OK
+  ⊘ contre-preuve · un côté FIGÉ (rapport 1,000) DOIT échouer au test d’échelle du carré | doit tomber : le test accepte un carré qui n’a pas suivi la main | 1.0000 × attendu 1.4918 | TOMBE (bon)
+  · relâché de ⌥ · après 100 px de dérive latérale, l’ovale D’ORIGINE revient | rapport d’axes 1.825 ± 0.05 | 1.825 (200.24 × 109.73 px de dessin) | OK
+  ⊘ contre-preuve · le CERCLE (rapport 1,000) relu par ce test DOIT échouer | doit tomber : le test accepte une forme dont le rapport d’axes a changé | 1.000 contre 1.825 | TOMBE (bon)
+  · ⇧ seul · la forme tournée reste ALLONGÉE (non-régression de la 8.6) | rx / ry ≥ 1,6 | 1.835 | OK
+  · ⇧ PUIS ⌥ · le cercle arrive à l’appui de ⌥, sans qu’on lâche ⇧ | rx = ry à 0,5 px de dessin près, ⇧ toujours tenu au relâché | 154.99 × 154.99 px de dessin | OK
+  ⊘ contre-preuve · la pose ⇧ SEUL, relue par le test d’isotropie, DOIT échouer | doit tomber : l’oracle voit rx = ry sur la forme tournée non contrainte | 200.82 × 109.42 px de dessin | TOMBE (bon)
+  · ⌥ puis ⇧ · ⌥ TENU, le cercle reste un cercle sous ⇧ | rx = ry à 0,5 px de dessin près | 154.99 × 154.99 px de dessin | OK
+  · ⌥ puis ⇧ · relâcher ⌥ en gardant ⇧ rend l’OVALE, à l’instant du relâché | rapport d’axes 1.825 ± 0.05 | 1.825 (200.24 × 109.74 px de dessin) | OK
+  ⊘ contre-preuve · le cercle de la pose ⌥ TENU, relu par le test de l’ovale, DOIT échouer | doit tomber : le test accepte un cercle là où il exige un ovale | 1.000 contre 1.825 | TOMBE (bon)
+  ⊘ les quatre angles du carré valent exactement 90° | NON JOUÉ | `__encre` n’expose pas `shapeState.rect` — pour monter ce cas, publier une lecture seule à côté de `quickShapeVu()` et comparer les quatre angles internes des sommets lus par `sommetsDe(points, 4)`
+  · au repos · l’indicateur est ABSENT de l’écran | masqué | présent true · visible false | OK
+  · quand la forme MORD · l’indicateur se montre et NOMME la forme | visible, contient « Ligne » | visible true · « Ligne — Échap pour annuler le trait » | OK
+  · … et il rappelle la SORTIE, avec ce qu’elle FAIT (règle UX : jamais d’état sans sortie) | contient « Échap » ET « annuler » | « Ligne — Échap pour annuler le trait » | OK
+  ⊘ contre-preuve · l’ANCIEN libellé (« garder le tracé »), relu par l’oracle, DOIT échouer | doit tomber : le test de la sortie accepte une phrase qui cite Échap sans dire ce qu’il fait | « Ligne — Échap pour garder le tracé de la main » | TOMBE (bon)
+  ⊘ contre-preuve · nœud masqué à la main, l’oracle DOIT le voir masqué | doit tomber : l’oracle rend « visible » sur un nœud caché | présent true · visible false | TOMBE (bon)
+  · Échap · l’indicateur disparaît | masqué | visible false | OK
+  · Échap · et AUCUN trait n’est rangé (le tracé est refusé, pas figé) | 1 trait(s) vivants | 1 trait(s) vivants | OK
+  · relâché nominal · l’indicateur disparaît aussi (leçon n°49 : toutes les sorties) | masqué | visible false | OK
+  · prémisse · ⇧F allume le mode PLEIN ÉCRAN | data-plein-ecran = 1 | plein écran true | OK
+  · prémisse · en plein écran, l’indicateur est BIEN LÀ (c’est lui qui promet) | visible | visible true · « Ligne — Échap pour annuler le trait » | OK
+  · plein écran · Échap pendant une forme cristallisée ANNULE le trait | 1 trait(s) vivants | 1 trait(s) vivants | OK
+  · plein écran · … et le MODE reste (un seul Échap ne fait qu’une chose) | data-plein-ecran = 1 | plein écran true | OK
+  ⊘ contre-preuve · la lecture d’AVANT ⇧F, relue par le test du mode, DOIT échouer | doit tomber : l’oracle voit le plein écran actif alors qu’il ne l’est pas | plein écran false | TOMBE (bon)
+  · prémisse · trait ORDINAIRE : rien n’a cristallisé, l’indicateur est muet | masqué | visible false | OK
+  · plein écran · Échap sur un trait ordinaire ANNULE le trait | 1 trait(s) vivants | 1 trait(s) vivants | OK
+  · plein écran · … et le MODE reste | data-plein-ecran = 1 | plein écran true | OK
+  · plein écran · … et un TOAST l’annonce, avec la sortie du mode | toast visible, « annulé » et « plein écran » | visible true · « Trait annulé — ⇧F ou le bouton pour quitter le plein écran » | OK
+  ⊘ contre-preuve · hors plein écran, le même Échap NE dit rien | doit tomber : l’oracle voit un toast là où le code se tait | visible false · «  » | TOMBE (bon)
+  · QuickShape désactivé · rien ne cristallise | aucune forme | null | OK
+  · QuickShape désactivé · et le geste n’est même pas VERROUILLÉ (le court-circuit est en amont) | verrou faux | false | OK
+  · QuickShape désactivé · le tracé de la main est rangé TEL QUEL (plus de 17 points) | > 17 points (la ligne cristallisée en range 17) | 67 points | OK
+  · maintien réglé à 3 000 ms · 1360 ms ne suffisent plus | aucune forme | null | OK
+  · usine 1 000 ms · le comportement d’avant la tranche est retrouvé | line | line | OK
+  · relecture défensive · l’auto-test des préférences passe en entier | 0 échec | 0 échec(s) sur 22 | OK
+  ⊘ contre-preuve · SABOTÉ, l’auto-test doit tomber (sinon il ne teste rien) | doit tomber : l’auto-test saboté passe | 14 échec(s) | TOMBE (bon)
+  · panneau · les trois contrôles PRENNENT le réglage, et le disent avec leur unité | 2500 / « 2500 ms » · 9 / « 9 px écran » · Actif non coché | 2500 / « 2500 ms » · 9 / « 9 px écran » · actif aria-checked=false | OK
+  · panneau · « Valeurs d’usine » ramène les TROIS contrôles, curseurs ET libellés | 1000 / « 1000 ms » · 3 / « 3 px écran » · Actif coché | 1000 / « 1000 ms » · 3 / « 3 px écran » · actif aria-checked=true | OK
+  ⊘ contre-preuve · la lecture d’AVANT le bouton, relue par le test d’usine, DOIT échouer | doit tomber : l’oracle voit l’usine sur un panneau réglé à 2500 ms / 9 px / Inactif | 2500 / « 2500 ms » · 9 · actif=false | TOMBE (bon)
+  · T5 · prémisse · le compte de départ est connu et non nul (le semis de ?seed=1) | au moins 1 trait, relevé et non supposé | 1 | OK
+  · T5 · un tap SANS ⇧ pose toujours son point (polarité, leçon n°117) | départ + 1 trait | {"depart":1,"apres":2} | OK
+  · T5 · un tap SOUS ⇧ ne pose RIEN | le compte ne bouge pas (le tap sous ⇧ n’ajoute aucun trait) | {"avant":2,"apres":2} | OK
+  · T5 · un seul ⌘Z défait le tap ORDINAIRE (le tap sous ⇧ n’a pas poussé de pas) | retour au compte de départ après UN ⌘Z | {"depart":1,"apresUndo":1} | OK
+  ⊘ contre-preuve · le tap SANS ⇧, relu par le test « rien n’est posé », DOIT échouer | doit tomber : l’oracle voit « rien posé » là où un point a bien été posé | {"depart":1,"apresTapOrdinaire":2} | TOMBE (bon)
+  · T5 · ⇧ + un geste en BOUCLE pose bien sa ligne (la corde est nulle, la main a bougé) | départ + 1 trait — une boucle n’est pas un tap | {"avant":1,"apres":2} | OK
+  · T3 · prémisse · le petit cercle cristallise bien en ELLIPSE | ellipse | ellipse | OK
+  · T3 · prémisse · le grand cercle cristallise bien en ELLIPSE | ellipse | ellipse | OK
+  · T3 · la pression d’une forme cristallisée est BAKÉE, pas simulée (câblage) | simulatePressure = false sur le trait RANGÉ, aux deux rayons | {"r60":false,"r240":false} | OK
+  · T3 · l’épaisseur du cercle cristallisé NE DÉPEND PAS de son rayon | encre(r=240) / encre(r=60) dans [0,88 ; 1,12] sur un disque de 18 px | {"encreR60":241,"encreR240":241,"rapport":1} | OK
+  · T2 · prémisse · le carré cristallise bien en POLY carré/rectangle | poly:carre ou poly:rectangle | poly:carre | OK
+  · T2 · une forme FERMÉE cristallisée n’a plus de fuseau (câblage) | taperStart = 0 et taperEnd = 0 sur le trait RANGÉ | {"taperStart":0,"taperEnd":0} | OK
+  · T2 · prémisse d’instrument · les quatre disques voient de l’encre ET du papier | chaque coin entre 50 et 700 px sur les 804 du disque | {"coins":[159,169,160,153],"papier":[247,245,240]} | OK
+  · T2 · le coin de DÉPART du carré n’est pas plus pauvre que les trois autres | encre(coin 0) / médiane(coins 1-3) ≥ 0,90 — le déficit du fuseau a disparu | {"coins":[159,169,160,153],"jonctionSurAutres":0.994} | OK
+  … T2 · REPORTÉ, non borné (polarité opposée) — excès de couverture à la jonction : -0.6 % ; c'est le recouvrement des deux embouts, pas un fuseau, et l'œil de Reda en juge
+  ⊘ contre-preuve · l’oracle de jonction, posé sur le BOUT EFFILÉ d’un trait ouvert, DOIT échouer | doit tomber : l’oracle déclare le bout aussi riche que le milieu là où le fuseau l’a amaigri | {"zones":[91,188,188,61],"boutSurMilieu":0.484} | TOMBE (bon)
+  · T2b · prémisse · l’étoile de l’API est bien posée | la commande accepte ET le document gagne un trait | {"ok":true,"traits":{"avant":1,"apres":2}} | OK
+  · T2b · une primitive FERMÉE de l’API n’a plus de fuseau (câblage) | taperStart = 0 et taperEnd = 0 sur le trait RANGÉ | {"taperStart":0,"taperEnd":0} | OK
+  · T2b · prémisse d’instrument · les cinq disques voient de l’encre ET du papier | chaque pointe entre 30 et 700 px sur les 804 du disque | {"pointes":[253,258,273,287,272],"papier":[247,245,240]} | OK
+  · T2b · la PREMIÈRE pointe de l’étoile n’est pas plus pauvre que les quatre autres | encre(pointe 0) / médiane(pointes 1-4) ≥ 0,90 — la pointe amincie a disparu | {"pointes":[253,258,273,287,272],"jonctionSurAutres":0.928} | OK
+  … T2b · REPORTÉ, non borné (polarité opposée) — excès à la jonction : -7.2 %
+  · T4 · dix appuis de ⌥ ne déplacent pas le carré d’un pixel | centre de la boîte identique à 1 px près, ⌥ tenu vs jamais tenu (px de dessin) | {"sansAlt":{"cx":0.0043684311335709936,"cy":-3.546257021761562,"w":303.5506224632263,"h":303.5506286621094},"avecAlt":{"cx":0.0020484867059735734,"cy":-3.5542031219300725,"w":303.5562596321106,"h":303.5562438964844},"ecart":0.008} | OK
+  · T6 · prémisse · le triangle scalène cristallise bien en POLY triangle | poly:triangle | poly:triangle | OK
+  · T6 · ⌥ sur un triangle cristallisé rend ses TROIS côtés égaux | max − min des trois côtés ≤ 1 px de dessin | {"cotes":[387.03,387.03,387.03],"ecart":0} | OK
+  ⊘ contre-preuve · le MÊME triangle posé SANS ⌥, relu par le test d’équilatéralité, DOIT échouer | doit tomber : l’oracle voit trois côtés égaux sur un triangle scalène | {"cotes":[380.04,415.81,365.68],"ecart":50.13} | TOMBE (bon)
+  ── 69 OK · 0 KO · 17 contre-preuve(s), 1 ratée(s) · 2 NON JOUÉ(S)
+  ⚠ BANC COMPLAISANT : 1 sabotage(s) non détecté(s)

@@ -1,0 +1,290 @@
+{
+  "BASE": "http://127.0.0.1:4199/t1-a-verification-avant",
+  "etape": "a",
+  "records": [
+    {
+      "case": "actions-prefs",
+      "width": 1320,
+      "height": 840,
+      "root": "#actions",
+      "blocks": [],
+      "blockCount": 0,
+      "chars": 0,
+      "maxChars": 0,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-variantes",
+      "width": 1320,
+      "height": 840,
+      "root": "#actions",
+      "blocks": [
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "DIV",
+          "text": "Vider : toucher/frotter (3 doigts)",
+          "length": 34,
+          "words": 5,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 34,
+      "maxChars": 34,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-apparence",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "pref-apparence-lecture",
+          "tag": "DIV",
+          "text": "Apparence actuelle : sombre",
+          "length": 27,
+          "words": 3,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 27,
+      "maxChars": 27,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-pression",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Réponse neutre",
+          "length": 14,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "DIV",
+          "text": "Avance estimée : ~30 px",
+          "length": 23,
+          "words": 4,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 2,
+      "chars": 37,
+      "maxChars": 23,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-gestes",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "DIV",
+          "text": "Vider : toucher/frotter (3 doigts)",
+          "length": 34,
+          "words": 5,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 34,
+      "maxChars": 34,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-accessibilite",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [],
+      "blockCount": 0,
+      "chars": 0,
+      "maxChars": 0,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "actions-prefs",
+      "width": 1470,
+      "height": 800,
+      "root": "#actions",
+      "blocks": [],
+      "blockCount": 0,
+      "chars": 0,
+      "maxChars": 0,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-variantes",
+      "width": 1470,
+      "height": 800,
+      "root": "#actions",
+      "blocks": [
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "DIV",
+          "text": "Vider : toucher/frotter (3 doigts)",
+          "length": 34,
+          "words": 5,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 34,
+      "maxChars": 34,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-apparence",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "pref-apparence-lecture",
+          "tag": "DIV",
+          "text": "Apparence actuelle : sombre",
+          "length": 27,
+          "words": 3,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 27,
+      "maxChars": 27,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-pression",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Réponse neutre",
+          "length": 14,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "DIV",
+          "text": "Avance estimée : ~30 px",
+          "length": 23,
+          "words": 4,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 2,
+      "chars": 37,
+      "maxChars": 23,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-gestes",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "DIV",
+          "text": "Vider : toucher/frotter (3 doigts)",
+          "length": 34,
+          "words": 5,
+          "lines": 1,
+          "reading": true,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 34,
+      "maxChars": 34,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "prefs-accessibilite",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [],
+      "blockCount": 0,
+      "chars": 0,
+      "maxChars": 0,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    }
+  ]
+}

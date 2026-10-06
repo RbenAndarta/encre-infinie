@@ -1,0 +1,29 @@
+
+> encre-infinie@0.1.0 banc:gomme-echelle
+> node bancs/banc-gomme-echelle.mjs
+
+
+══ BANC — la gomme par niveau de zoom (A20) ══
+  · prémisse · ligne de base présente, relevée sur le bon commit et sur un `src` PROPRE | fichier présent · build df2618e · src propre au relevé | build df2618e · arbre propre · 2026-09-04T15:48:00.021Z | OK
+  ✗ prémisse · le témoin a été relevé avec le pilote COURANT, ou CONFRONTÉ à lui (un témoin jamais opposé à son instrument ne prouve rien) | pilote d1126a8 | relevé avec eb0416b · confronté à f694d26 | KO
+  · prémisse · micro (×64 — 6 octaves plus fin) — les 5 traits portent bien UN drawZoom, et c'est le zoom posé | un seul drawZoom ≈ 64 | [64] | OK
+  · prémisse · courant (×1) — les 5 traits portent bien UN drawZoom, et c'est le zoom posé | un seul drawZoom ≈ 1 | [1] | OK
+  · prémisse · macro (×1/64 — 6 octaves plus gros) — les 5 traits portent bien UN drawZoom, et c'est le zoom posé | un seul drawZoom ≈ 0.015625 | [0.015625] | OK
+  · prémisse · aucun trait n’est à ÉPAISSEUR VERROUILLÉE (le filtre les laisse passer par contrat) | aucun verrou | {"micro (×64 — 6 octaves plus fin)":false,"courant (×1)":false,"macro (×1/64 — 6 octaves plus gros)":false} | OK
+  · polarité · au NEUTRE, les trois familles sont TOUTES mordues (sinon « épargné » ne dirait rien) | 3 × 5 effacés | micro=5 · courant=5 · macro=5 | OK
+  · neutre · micro (×64 — 6 octaves plus fin) — la gomme efface EXACTEMENT les mêmes ids qu’avant la tranche | [1,2,3,4,5] | [1,2,3,4,5] | OK
+  · neutre · courant (×1) — la gomme efface EXACTEMENT les mêmes ids qu’avant la tranche | [6,7,8,9,10] | [6,7,8,9,10] | OK
+  · neutre · macro (×1/64 — 6 octaves plus gros) — la gomme efface EXACTEMENT les mêmes ids qu’avant la tranche | [11,12,13,14,15] | [11,12,13,14,15] | OK
+  · filtre · le réglage est bien ARMÉ dans le modèle après le clic (l’indicateur ne ment pas) | gomme au trait + échelle = true | {"rangee":"presente","mode":"stroke","echelle":true} | OK
+  · filtre · l’encre de l’ÉCHELLE COURANTE est toujours mordue | 5 traits effacés sur 5 | 5 sur 5 | OK
+  · filtre · le MICRO-DÉTAIL (6 octaves plus fin) est ÉPARGNÉ | 0 trait effacé | 0 sur 5 | OK
+  · filtre · le MACRO (6 octaves plus gros) est ÉPARGNÉ | 0 trait effacé | 0 sur 5 | OK
+  · arbitrage (RENVERSÉ en T9) · sous la gomme PIXEL, la rangée d’ÉCHELLE est VISIBLE mais EN RETRAIT | échelle visible · `hors-outil` · opacité 0.45 · ses deux boutons hors service · portée visible | {"echelle":true,"portee":true,"retrait":true,"opacite":"0.45","hs":true} | OK
+  · arbitrage · sous la gomme TRAIT, la rangée d’ÉCHELLE est VISIBLE et à PLEINE encre | échelle visible · aucun retrait · opacité 1 · portée visible | {"echelle":true,"portee":true,"retrait":false,"opacite":"1","hs":false} | OK
+  · arbitrage · …et le retrait est bien PROPRE au mode Pixel (sinon il ne dirait rien) | retrait sous Pixel ≠ retrait sous Trait | pixel true/0.45 · trait false/1 | OK
+  ⊘ contre-preuve · popover FERMÉ, la sonde doit rendre la rangée de PORTÉE invisible | doit tomber : la sonde voit encore la portée popover fermé | {"echelle":false,"portee":false,"retrait":false,"opacite":"1","hs":false} | TOMBE (bon)
+  ⊘ contre-preuve · une liste d’ids amputée DOIT faire tomber la comparaison du neutre | doit tomber : l’oracle accepte une liste amputée | [7,8,9,10] vs [6,7,8,9,10] | TOMBE (bon)
+  ⊘ contre-preuve · une famille déclarée VIDE DOIT faire tomber la garde de polarité | doit tomber : la garde accepte une famille à 0 effacé | 0 vs 5 | TOMBE (bon)
+  ⊘ le filtre ne coûte rien de mesurable par `pointermove` | NON JOUÉ | la gomme n’a pas de compteur `candidats/payants` comme la lame (`__encre.lame()`) — pour monter ce cas, publier le même couple de compteurs dans `eraseAt` et comparer allumé/éteint sur 200 mouvements
+  ── 16 OK · 1 KO · 3 contre-preuve(s), 0 ratée(s) · 1 NON JOUÉ(S)
+  ✗ 1 cas en échec

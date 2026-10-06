@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ouvrir, jouer, frame, geste, segment } from './harnais.mjs'
-import { ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
+import { interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
 import { choisirOutil, reglerTaille } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
@@ -200,6 +200,44 @@ async function prefsStructure(page, j, width, height) {
   await capture(page, 'prefs-accueil', width, height)
 }
 
+/** Bords RENDUS, pas une lecture des colonnes CSS. Le même oracle voit
+ * aussi un interrupteur ou un chevron volontairement décalé de 3 px. */
+async function prefsAlignement(page, j, width) {
+  await ouvrirPreferences(page)
+  const mesurer = () => page.evaluate(() => {
+    const h = document.querySelector('[data-pref-page="accueil"]')
+    const cases = ['pref-main-gaucher', 'pref-barre-classique', 'pref-experimental']
+    const switches = cases.map((id) => document.getElementById(id)).filter(Boolean)
+    const chevrons = [...(h?.querySelectorAll('[data-pref-ouvrir] > [aria-hidden="true"]') ?? [])]
+    const bord = (e) => ({ id: e.id || e.parentElement.dataset.prefOuvrir, droit: e.getBoundingClientRect().right, visible: e.getClientRects().length > 0 })
+    return { switches: switches.map(bord), chevrons: chevrons.map(bord) }
+  })
+  const aligne = (m) => {
+    const bords = [...m.switches, ...m.chevrons]
+    return m.switches.length === 3 && m.chevrons.length === 4 && bords.every((b) => b.visible && Number.isFinite(b.droit)) && Math.max(...bords.map((b) => b.droit)) - Math.min(...bords.map((b) => b.droit)) <= 1
+  }
+  const m = await mesurer()
+  j.cas(`${width} · interrupteurs et chevrons alignés`, '3 interrupteurs et 4 chevrons, bords droits à ±1 px', m, aligne(m))
+  if (m.switches.length !== 3 || m.chevrons.length !== 4) return // Prémisse déjà KO sur e688d89.
+  for (const sel of ['#pref-experimental', '[data-pref-ouvrir="pression"] > [aria-hidden="true"]']) {
+    const ancien = await page.locator(sel).evaluate((e) => { const v = e.getAttribute('style'); e.style.transform = 'translateX(-3px)'; return v })
+    try {
+      const faux = await mesurer()
+      j.cas(`${width} · CP bord déplacé ${sel}`, 'tous les bords alignés', faux, aligne(faux), { contrePreuve: true })
+    } finally { await page.locator(sel).evaluate((e, v) => { if (v === null) e.removeAttribute('style'); else e.setAttribute('style', v) }, ancien) }
+  }
+  for (const id of ['pref-main-gaucher', 'pref-barre-classique', 'pref-quickshape']) {
+    const el = page.locator(`#${id}`)
+    await el.evaluate((e) => { e.dataset.t1Id = e.id; e.removeAttribute('id') })
+    let message = null
+    try {
+      try { await interrupteurPreference(page, id) } catch (e) { message = String(e) }
+      j.cas(`${width} · CP interrupteur absent ${id}`, 'pilote accepte le contrôle', message, message === null, { contrePreuve: true })
+      j.cas(`${width} · diagnostic interrupteur absent ${id}`, 'interrupteur absent', message, message?.includes('interrupteur absent') === true)
+    } finally { await page.locator(`[data-t1-id="${id}"]`).evaluate((e) => { e.id = e.dataset.t1Id; delete e.dataset.t1Id }) }
+  }
+}
+
 async function prefsModeles(page, j, width) {
   await ouvrirPreferences(page)
   if (!(await page.locator('#pref-main-gaucher').count())) return // Structure KO sur la base.
@@ -226,7 +264,32 @@ async function prefsModeles(page, j, width) {
   await ouvrirPreferences(page, 'gestes')
   await page.locator('#pref-tap3').selectOption('vider')
   const conflit = await page.locator('#pref-gestes-conflit').innerText()
-  j.cas(`${width} · conflit Vider conservé`, 'conflit annoncé avant geste', conflit, /vider/i.test(conflit) && /3|trois/.test(conflit))
+  const avertit = () => page.locator('#pref-gestes-conflit').evaluate((e) => {
+    const temoin = document.createElement('span'); temoin.style.color = 'var(--alerte)'; document.body.appendChild(temoin)
+    const couleur = getComputedStyle(temoin).color; temoin.remove()
+    return { texte: e.textContent, couleur: getComputedStyle(e).color, attendue: couleur, refus: e.classList.contains('refus') }
+  })
+  const alerteConflit = (v) => /vider/i.test(v.texte) && /3|trois/.test(v.texte) && v.texte.includes('⚠') && v.refus && v.couleur === v.attendue
+  const av = await avertit()
+  j.cas(`${width} · conflit Vider conservé`, '⚠ et couleur d’alerte avant geste', { conflit, av }, /vider/i.test(conflit) && /3|trois/.test(conflit) && alerteConflit(av))
+  const info = page.locator('[data-ui-info][aria-controls="pref-bulle-gestes"]')
+  await info.click()
+  const lireRemede = async () => ({ visible: await page.locator('#pref-bulle-gestes').isVisible(), texte: await page.locator('#pref-bulle-gestes').innerText() })
+  const remedePresent = (v) => v.visible && /désactive.*frottement/i.test(v.texte)
+  const remede = await lireRemede()
+  j.cas(`${width} · conflit remède dans ⓘ`, 'désactiver le frottement, bulle visible', remede, remedePresent(remede))
+  const resume = page.locator('#pref-bulle-gestes .ui-bulle-texte')
+  const texteRemede = await resume.textContent()
+  await resume.evaluate((e) => { e.textContent = '' })
+  try { j.cas(`${width} · CP conflit sans remède`, 'remède présent', await lireRemede(), remedePresent(await lireRemede()), { contrePreuve: true }) }
+  finally { await resume.evaluate((e, s) => { e.textContent = s }, texteRemede) }
+  await info.click()
+  await page.locator('#pref-gestes-conflit').evaluate((e) => { e.textContent = e.textContent.replace('⚠', '') })
+  try { j.cas(`${width} · CP conflit sans indicateur`, 'alerte complète', await avertit(), alerteConflit(await avertit()), { contrePreuve: true }) }
+  finally { await page.locator('#pref-gestes-conflit').evaluate((e, s) => { e.textContent = s }, conflit) }
+  const styleConflit = await page.locator('#pref-gestes-conflit').evaluate((e) => { const s = e.getAttribute('style'); e.style.color = 'var(--texte)'; return s })
+  try { j.cas(`${width} · CP conflit couleur incorrecte`, 'alerte complète', await avertit(), alerteConflit(await avertit()), { contrePreuve: true }) }
+  finally { await page.locator('#pref-gestes-conflit').evaluate((e, s) => { if (s === null) e.removeAttribute('style'); else e.setAttribute('style', s) }, styleConflit) }
   await montrerPreference(page, 'pref-prediction')
   await reglerCurseurPreference(page, 'pref-prediction', 12)
   const pred = await page.evaluate(() => window.__encre.prediction())
@@ -714,6 +777,7 @@ const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté
           ['contre-preuves', () => contrePreuves(page, j, width)],
           ...(!COLLISIONS_SEULES ? [
           ['structure', () => prefsStructure(page, j, width, height)],
+          ['alignement', () => prefsAlignement(page, j, width)],
           ['modèles', () => prefsModeles(page, j, width)],
           ['bulles', () => bulles(page, j, width)],
           ['repos et trait', () => reposEtTrait(page, cdp, j, width)],

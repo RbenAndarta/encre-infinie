@@ -765,9 +765,13 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       // texte à 160 %, puis la sous-page des gestes, créent un décor débordant
       // sur T1a ; le pilote garde les contrôles à plat sur la base.
       const texteAvant = await page.locator('#pref-echelle').inputValue()
+      const viewportAvant = page.viewportSize()
       try {
         await reglerCurseurPreference(page, 'pref-echelle', 1.6)
         await ouvrirPreferences(page, 'gestes')
+        // À 840 px de haut, Gestes tient même à 160 %. Cette seule scène
+        // utilise une fenêtre plus basse : les vrais contrôles débordent.
+        await page.setViewportSize({ ...viewportAvant, height: 600 })
         await frame(page, 3)
         // La VUE active défile depuis T2 ; repli sur le Hub ancien. Revenir en
         // haut fait partie du décor, la molette de confiance reste l'oracle.
@@ -775,7 +779,7 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
           const a = document.querySelector('#actions .hub-vue.actif.panneau-corps') ?? document.getElementById('actions')
           a.scrollTop = 0
           const b = a.getBoundingClientRect()
-          return { haut: a.scrollTop, defile: a.scrollHeight > a.clientHeight + 1, client: a.clientHeight, contenu: a.scrollHeight, texte: document.getElementById('pref-echelle').value, x: b.left + b.width / 2, y: b.top + b.height / 2 }
+          return { haut: a.scrollTop, defile: a.scrollHeight > a.clientHeight + 1, client: a.clientHeight, contenu: a.scrollHeight, fenetre: innerHeight, texte: document.getElementById('pref-echelle').value, x: b.left + b.width / 2, y: b.top + b.height / 2 }
         })
         for (let i = 0; i < 4; i++) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: d0.x, y: d0.y, deltaX: 0, deltaY: 120 })
         await page.waitForTimeout(300)
@@ -784,8 +788,10 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
         j.cas('4d · molette sans ctrl au-dessus du Hub : le panneau DÉFILE, la caméra ne bouge pas (non-régression)',
           'décor débordant à 160 % · scrollTop ↑ · zoom inchangé', { decor: d0, scrollTop: [d0.haut, d1], zoom: z1.zoom }, d0.defile && d0.texte === '1.6' && d1 > d0.haut && z1.zoom === c1.zoom)
       } finally {
-        await reglerCurseurPreference(page, 'pref-echelle', Number(texteAvant))
-        if (await ouvert(page, 'actions')) await page.click('#btn-actions')
+        try {
+          await reglerCurseurPreference(page, 'pref-echelle', Number(texteAvant))
+          if (await ouvert(page, 'actions')) await page.click('#btn-actions')
+        } finally { await page.setViewportSize(viewportAvant) }
       }
       await page.waitForTimeout(150)
       // 4a — au-dessus du panneau Calques.

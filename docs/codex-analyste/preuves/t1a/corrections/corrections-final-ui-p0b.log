@@ -1,0 +1,61 @@
+
+> encre-infinie@0.1.0 banc:ui-p0b
+> node bancs/banc-ui-p0b.mjs
+
+
+══ BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier des menus, pincement ══
+  · prémisse 1 · composition « AB » vivante, focus sur #tx-taille | vivante · tx-taille | {"vivante":true,"focus":"tx-taille","taille":64} | OK
+  · 1a · x e c k [ tapés, focus sur le curseur Taille : tout va au BLOC | texte « ABxeck[ » · pastille, outil, verrou, taille inchangés · sélecteur fermé | {"texte":"ABxeck[","pastille":["rgb(28, 28, 30)","rgb(28, 28, 30)"],"outil":"pen","verrou":[false,false],"taille":[6,6],"palette":false} | OK
+  · 1b · Espace puis deux Retour arrière (focus sur le curseur) : « AB » → « AB  » → « A » | « AB » + espace, puis « A » | {"espace":"AB ","retour":"A"} | OK
+  · 1c · ⌘Z pendant la composition (focus sur le curseur) : AUCUN trait défait, le bloc vit | traits = 301 · composition « AB » | {"traits":301,"composition":"AB"} | OK
+  · 1d · clic dans la boîte : le curseur Taille rend le focus, ← bouge le curseur de TEXTE | focus ≠ tx-taille · caret −1 · taille inchangée | {"focus":"BODY","caret":[2,1],"taille":[64,64]} | OK
+  ⊘ 1d′ · sans clic dans la boîte, le focus est ENCORE sur le curseur (le relevé sait le voir) | doit tomber : focus ≠ tx-taille | {"focus":"tx-taille"} | TOMBE (bon)
+  · 1i · « Réinitialiser » cliqué à la souris puis Espace : l’espace va au BLOC, le bouton ne se rejoue pas | texte « AB  » · taille 80 | {"focus":{"id":"tx-reset","fv":false},"texte":"AB ","taille":80} | OK
+  · 1e · Échap (focus sur le curseur) POSE le bloc (non-régression V9) | composition finie · traits + contours de A et B | {"vivante":false,"traits":[301,306]} | OK
+  · 1f · « be cd » tapé dans le champ hexadécimal : l’espace s’écrit, aucune lettre ne pilote, le focus reste | valeur « be cd » · focus au champ · outil inchangé · sélecteur ouvert · debug inchangé | {"valeur":"be cd","focus":true,"outil":["pen","pen"],"palette":true,"debug":["",""]} | OK
+  · 1g · Échap dans le champ hexadécimal : le 1er quitte le champ (sélecteur ouvert), le 2e ferme le sélecteur | 1er : focus quitté, ouvert · 2e : fermé | {"premier":{"focus":false,"palette":true},"second":{"palette":false}} | OK
+  · 1h · renommage de calque : « a e b » s’écrit, l’outil ne change pas (non-régression) | valeur « a e b » · outil stylo | {"valeur":"a e b","outil":"pen"} | OK
+  · 1 · aucune erreur de page | 0 | {"exceptions":0,"detail":[]} | OK
+  · 1j · hexadécimal « 00ff00 » + Entrée puis TOUT DE SUITE Espace + glisser (détaché) : pris, quitté, PAN, 0 trait | focus rendu · 1 change · pastille verte · pan > 100 px · 0 trait · champ intact | {"focus":"BODY","valeur":"#00ff00","pastille":"rgb(0, 255, 0)","pan":200,"traits":0,"valeurApres":"#00ff00","changes":1} | OK
+  · 1j · aucune erreur de page (détaché) | 0 | {"exceptions":0,"detail":[]} | OK
+  · 1j · hexadécimal « 00ff00 » + Entrée puis TOUT DE SUITE Espace + glisser (ancré) : pris, quitté, PAN, 0 trait | focus rendu · 1 change · pastille verte · pan > 100 px · 0 trait · champ intact | {"focus":"BODY","valeur":"#00ff00","pastille":"rgb(0, 255, 0)","pan":200,"traits":0,"valeurApres":"#00ff00","changes":1} | OK
+  · 1j · aucune erreur de page (ancré) | 0 | {"exceptions":0,"detail":[]} | OK
+  · 1j″ · saisie en cours dans l’hexadécimal (détaché), un trait, puis Espace + glisser : le trait QUITTE le champ, puis PAN, 0 trait | focus sur le champ avant · quitté au trait · pan > 100 px · 0 trait | {"focusAvant":"banc-hex","sous":"CANVAS","focusApresTrait":"BODY","pan":201,"traits":0} | OK
+  · 1j‴ · …et les lettres d’outil sont revenues : `e` prend la gomme | eraser | eraser | OK
+  · 1 bis (a′) · aucune erreur de page | 0 | {"exceptions":0,"detail":[]} | OK
+  · 1k · « 12 » tapé dans Teinte puis Échap : rien d’écrit, champ remis, champ quitté, sélecteur ouvert | pastille inchangée · valeur d’entrée remise · focus quitté · sélecteur ouvert | {"pastille":["rgb(28, 28, 30)","rgb(28, 28, 30)"],"focus":"BODY","valeur":["240,0","240,0"],"palette":true} | OK
+  ⊘ 1k′ · « 12 » puis Entrée : « pastille inchangée » TOMBE (la teinte est écrite) | doit tomber : pastille inchangée | {"avant":"rgb(28, 28, 30)","apres":"rgb(30, 28, 28)"} | TOMBE (bon)
+  · 1k″ · Échap après Entrée : le champ garde la valeur VALIDÉE, la pastille ne bouge plus | valeur et pastille inchangées | {"valeur":["12,0","12,0"],"pastille":["rgb(30, 28, 28)","rgb(30, 28, 28)"]} | OK
+  · 1l · menu déroulant focalisé, Échap : valeur inchangée, champ quitté | valeur identique · focus quitté | {"avant":{"valeur":"png","focus":true},"apres":{"valeur":"png","focus":false}} | OK
+  · 1m · case focalisée (visibilité du calque), Échap : la case ne bascule pas | cochée = true | {"avant":{"coche":true,"focus":true},"apres":true} | OK
+  · 1 bis · aucune erreur de page | 0 | {"exceptions":0,"detail":[]} | OK
+  · 2a · entrée dans le Flou de mouvement : le toast dit le geste 2D | montré · « Glisse dans le sens de la traînée : la longueur règle la course » | {"actif":true,"vu":true,"texte":"Glisse dans le sens de la traînée : la longueur règle la course"} | OK
+  · 2b · la ligne d’aide de la carte dit le sens de la traînée, plus « horizontalement » | contient « sens de la traînée », sans « horizontalement » | Glisse dans le sens de la traînée : la longueur règle la course. Échap = annuler. | OK
+  · 2c · Flou gaussien : ligne d’aide « horizontalement » gardée, pas de consigne 2D (non-régression) | aide « Glisse horizontalement… » · toast ≠ consigne 2D | {"aide":"Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.","toast":"Ajustement annulé — les couleurs sont revenues"} | OK
+  ⊘ 2c′ · la mesure du 2b sur la carte du Flou gaussien TOMBE | doit tomber : « sens de la traînée » sans « horizontalement » | Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler. | TOMBE (bon)
+  · 2d · infobulles de la barre : Ajustements nomme les flous, Guides la grille et la perspective, Actions ses onglets | ajust ∋ flous · guides ∋ grille, perspective · actions ∋ partager, préférences | {"ajust":"Ajustements — couleur, flous et effets du calque actif","guides":"Guides de dessin — symétrie, grille, isométrique, points, perspective","actions":"Actions — partager, préférences, information, aide"} | OK
+  · 2 · aucune erreur de page | 0 | {"exceptions":0,"detail":[]} | OK
+  · prémisse 3 · focus CLAVIER sur #btn-ajust (:focus-visible) | vrai | {"ok":true,"actif":"btn-ajust"} | OK
+  · 3a · Entrée sur la clé Ajustements (focus clavier) : le menu s’ouvre | menu ouvert | true | OK
+  · 3c · le focus clavier se VOIT : anneau plein de 2 px à l’accent du thème | solid · 2px · couleur = --accent | {"style":"solid","largeur":"2px","couleur":"rgb(10, 132, 255)","accent":"rgb(10, 132, 255)","fv":true} | OK
+  · 3b · Entrée sur l’entrée « Teinte, saturation, luminosité » : l’ajustement s’ouvre | focus clavier · ajustement actif | {"focus":true,"actif":true} | OK
+  · 3d · Espace sur la clé puis sur « Flou gaussien » : l’ajustement s’ouvre | actif | true | OK
+  · 3e · Hub Actions au clavier : Entrée ouvre le hub, puis l’onglet Préférences | hub ouvert · aria-selected = true | {"hub":true,"onglet":"true"} | OK
+  · 3f · menu du calque : Entrée sur « Dupliquer » duplique (une fois) | 1 → 2 | 1 → 2 | OK
+  · 3g · Espace sur le verrou d’épaisseur (focus clavier) : il bascule UNE fois | false → true | false → true | OK
+  · 3g′ · second Espace : retour à l’état de départ | → false | → false | OK
+  · 3h · Entrée sur Annuler (focus clavier) : UN pas, pas de rafale (900 ms plus tard) | 603 → 602 | 603 → 602 | OK
+  · 3i · « Enregistrer la vue » CLIQUÉ puis Espace : rien de plus (Espace reste le pan) | clic 0→1 · Espace sans effet | {"clic":[0,1],"espace":1,"focus":{"id":"rep-ajouter","fv":false}} | OK
+  · 3j · bouton focalisé mais COUVERT (voile) : Entrée ne l’active pas | reste 1 | 1 | OK
+  · 3j′ · le même bouton découvert : Entrée l’active UNE fois (clic natif avalé, tap rejoué) | 1 → 2 | 1 → 2 | OK
+  · 3k · focus clavier sur le verrou, trait sur la toile, puis Espace : le verrou ne bouge pas | focus rendu (≠ btn-epaisseur) · verrou inchangé | {"focus":"BODY","verrou":[false,false]} | OK
+  ⊘ 3k′ · après un tap SOURIS sur le verrou, « verrou inchangé » TOMBE | doit tomber : verrou inchangé | {"verrou":[false,true]} | TOMBE (bon)
+  · 3 · aucune erreur de page | 0 | {"exceptions":0,"detail":[]} | OK
+  · 4c · pincement au-dessus de la toile : la CAMÉRA zoome (×1,05 au moins), pas la page | sous la pointe : CANVAS · zoom caméra ↑ · visualViewport inchangé | {"sous":"CANVAS","avant":{"vv":1,"zoom":1},"apres":{"vv":1,"zoom":1.095816}} | OK
+  ⊘ 4c′ · « la caméra n’a pas bougé » après le pincement sur la toile TOMBE (le pincement arrive) | doit tomber : zoom inchangé | {"avant":1,"apres":1.095816} | TOMBE (bon)
+  · 4d · molette sans ctrl au-dessus du Hub : le panneau DÉFILE, la caméra ne bouge pas (non-régression) | décor débordant à 160 % · scrollTop ↑ · zoom inchangé | {"decor":{"haut":0,"defile":true,"client":470,"contenu":698,"fenetre":600,"texte":"1.6","x":159,"y":342},"scrollTop":[0,228],"zoom":1.095816} | OK
+  · 4a · pincement au-dessus du panneau Calques : ni la page ni la caméra ne zooment | visualViewport et zoom caméra inchangés | {"avant":{"vv":1,"zoom":1.095816},"apres":{"vv":1,"zoom":1.095816}} | OK
+  · 4b · pincement au-dessus de la barre haute : ni la page ni la caméra ne zooment | visualViewport et zoom caméra inchangés | {"avant":{"vv":1,"zoom":1.095816},"apres":{"vv":1,"zoom":1.095816}} | OK
+  · 4 · aucune erreur de page | 0 | {"exceptions":0,"detail":[]} | OK
+  ── 48 OK · 0 KO · 5 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

@@ -938,7 +938,7 @@ export function installPrefs(infosDoc?: InfosDoc): void {
         : c
             .map((x) => {
               const nom = ACTIONS_LIBELLE[ACTIONS.indexOf(x.action)] ?? x.action
-              return `${x.action === 'vider' ? 'Vider' : nom} : toucher/frotter (${x.doigts.join('+')} doigts)`
+              return `⚠ ${x.action === 'vider' ? 'Vider' : nom} : toucher et frotter à ${x.doigts.join('+')} doigts`
             })
             .join(' ')
   }

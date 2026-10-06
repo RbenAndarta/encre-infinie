@@ -33,18 +33,25 @@ export async function reglerCurseurPreference(page, id, valeur) {
 
 export async function reglerMainPreference(page, choix) {
   await ouvrirPreferences(page)
-  const interrupteur = page.locator('#pref-main-gaucher')
-  if (await interrupteur.count()) await interrupteur.setChecked(choix === 'gauche')
-  else await page.click(`[data-main-choix="${choix}"]`)
+  const interrupteur = await interrupteurPreference(page, 'pref-main-gaucher')
+  await interrupteur.setChecked(choix === 'gauche')
   return page.evaluate(() => document.documentElement.dataset.main)
 }
 
 export async function reglerBarrePreference(page, choix) {
   await ouvrirPreferences(page)
-  const interrupteur = page.locator('#pref-barre-classique')
-  if (await interrupteur.count()) await interrupteur.setChecked(choix === 'classique')
-  else await page.click(`[data-barre-choix="${choix}"]`)
+  const interrupteur = await interrupteurPreference(page, 'pref-barre-classique')
+  await interrupteur.setChecked(choix === 'classique')
   return page.evaluate(() => document.getElementById('selection-bar').dataset.barres)
+}
+
+/** Un contrôle absent est une prémisse en échec, jamais un ancien bouton. */
+export async function interrupteurPreference(page, id) {
+  const interrupteur = page.locator(`#${id}`)
+  if (!(await interrupteur.count()) || !(await interrupteur.evaluate((e) => e instanceof HTMLInputElement && e.type === 'checkbox' && e.getAttribute('role') === 'switch'))) {
+    throw new Error(`interrupteur absent : #${id}`)
+  }
+  return interrupteur
 }
 
 export async function reglerApparencePreference(page, choix) {

@@ -197,7 +197,7 @@ async function decorTemoin(page, cdp) {
 }
 
 /** Règle la préférence par le VRAI chemin : hub Actions → onglet Préférences →
- * le bouton radio. Aucune écriture de `localStorage`, aucun appel de module. */
+ * l'interrupteur. Aucune écriture de `localStorage`, aucun appel de module. */
 async function reglerPreference(page, choix) {
   await reglerBarrePreference(page, choix)
   await page.waitForTimeout(160)
@@ -205,11 +205,11 @@ async function reglerPreference(page, choix) {
   await page.waitForTimeout(160)
   await frame(page, 2)
   return page.evaluate(
-    (c) =>
-      (document.getElementById('pref-barre-classique') instanceof HTMLInputElement
-        ? document.getElementById('pref-barre-classique').checked === (c === 'classique')
-        : document.querySelector(`[data-barre-choix="${c}"]`).classList.contains('actif'))
-      && document.getElementById('selection-bar').dataset.barres === c,
+    (c) => {
+      const interrupteur = document.getElementById('pref-barre-classique')
+      if (!(interrupteur instanceof HTMLInputElement) || interrupteur.type !== 'checkbox') throw new Error('interrupteur absent : #pref-barre-classique')
+      return interrupteur.checked === (c === 'classique') && document.getElementById('selection-bar').dataset.barres === c
+    },
     choix,
   )
 }

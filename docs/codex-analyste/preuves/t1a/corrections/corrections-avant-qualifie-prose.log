@@ -1,0 +1,210 @@
+
+> encre-infinie@0.1.0 banc:prose
+> node bancs/banc-prose.mjs
+
+
+══ PROSE T1a — phrases, Préférences, sûreté ══
+  · 1320×840 · actions-prefs | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  · 1320×840 · prefs-variantes | 0 phrase >8 mots hors Aide | {"chars":34,"violations":0,"fautes":[]} | OK
+  · 1320×840 · prefs-apparence | 0 phrase >8 mots hors Aide | {"chars":27,"violations":0,"fautes":[]} | OK
+  · 1320×840 · prefs-pression | 0 phrase >8 mots hors Aide | {"chars":37,"violations":0,"fautes":[]} | OK
+  · 1320×840 · prefs-gestes | 0 phrase >8 mots hors Aide | {"chars":34,"violations":0,"fautes":[]} | OK
+  · 1320×840 · prefs-accessibilite | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1320 · Préférences 9 rangées ordonnées | ["apparence","main","pression","gestes","rafale","barre","accessibilite","experimental","usine"] | ["apparence","main","pression","gestes","rafale","barre","accessibilite","experimental","usine"] | OK
+  · 1320 · Préférences 4 sous-pages permanentes | ["accueil","apparence","pression","gestes","accessibilite"] | ["accueil","apparence","pression","gestes","accessibilite"] | OK
+  · 1320 · Préférences sans paragraphe | 0 | 0 | OK
+  · 1320 · apparence focus | focus dans la sous-page | {"id":"pref-titre-apparence","page":"apparence"} | OK
+  · 1320 · apparence Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"apparence"} | OK
+  · 1320 · apparence retour ‹ | accueil visible | true | OK
+  · 1320 · pression focus | focus dans la sous-page | {"id":"pref-titre-pression","page":"pression"} | OK
+  · 1320 · pression Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"pression"} | OK
+  · 1320 · pression retour ‹ | accueil visible | true | OK
+  · 1320 · gestes focus | focus dans la sous-page | {"id":"pref-titre-gestes","page":"gestes"} | OK
+  · 1320 · gestes Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"gestes"} | OK
+  · 1320 · gestes retour ‹ | accueil visible | true | OK
+  · 1320 · accessibilite focus | focus dans la sous-page | {"id":"pref-titre-accessibilite","page":"accessibilite"} | OK
+  · 1320 · accessibilite Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"accessibilite"} | OK
+  · 1320 · accessibilite retour ‹ | accueil visible | true | OK
+  ✗ 1320 · interrupteurs et chevrons alignés | 3 interrupteurs et 4 chevrons, bords droits à ±1 px | {"switches":[{"id":"pref-main-gaucher","droit":291,"visible":true},{"id":"pref-barre-classique","droit":263,"visible":true},{"id":"pref-experimental","droit":263,"visible":true}],"chevrons":[{"id":"apparence","droit":299,"visible":true},{"id":"pression","droit":291,"visible":true},{"id":"gestes","droit":291,"visible":true},{"id":"accessibilite","droit":291,"visible":true}]} | KO
+  ⊘ 1320 · CP bord déplacé #pref-experimental | doit tomber : tous les bords alignés | {"switches":[{"id":"pref-main-gaucher","droit":291,"visible":true},{"id":"pref-barre-classique","droit":263,"visible":true},{"id":"pref-experimental","droit":260,"visible":true}],"chevrons":[{"id":"apparence","droit":299,"visible":true},{"id":"pression","droit":291,"visible":true},{"id":"gestes","droit":291,"visible":true},{"id":"accessibilite","droit":291,"visible":true}]} | TOMBE (bon)
+  ⊘ 1320 · CP bord déplacé [data-pref-ouvrir="pression"] > [aria-hidden="true"] | doit tomber : tous les bords alignés | {"switches":[{"id":"pref-main-gaucher","droit":291,"visible":true},{"id":"pref-barre-classique","droit":263,"visible":true},{"id":"pref-experimental","droit":263,"visible":true}],"chevrons":[{"id":"apparence","droit":299,"visible":true},{"id":"pression","droit":288,"visible":true},{"id":"gestes","droit":291,"visible":true},{"id":"accessibilite","droit":291,"visible":true}]} | TOMBE (bon)
+  ⊘ 1320 · CP interrupteur absent pref-main-gaucher | doit tomber : pilote accepte le contrôle | Error: interrupteur absent : #pref-main-gaucher | TOMBE (bon)
+  · 1320 · diagnostic interrupteur absent pref-main-gaucher | interrupteur absent | Error: interrupteur absent : #pref-main-gaucher | OK
+  ⊘ 1320 · CP interrupteur absent pref-barre-classique | doit tomber : pilote accepte le contrôle | Error: interrupteur absent : #pref-barre-classique | TOMBE (bon)
+  · 1320 · diagnostic interrupteur absent pref-barre-classique | interrupteur absent | Error: interrupteur absent : #pref-barre-classique | OK
+  ⊘ 1320 · CP interrupteur absent pref-quickshape | doit tomber : pilote accepte le contrôle | Error: interrupteur absent : #pref-quickshape | TOMBE (bon)
+  · 1320 · diagnostic interrupteur absent pref-quickshape | interrupteur absent | Error: interrupteur absent : #pref-quickshape | OK
+  · 1320 · interrupteur pref-main-gaucher actif | gauche | {"stock":"gauche","reflet":{"checked":true,"role":"switch","main":"gauche","barre":"deux"}} | OK
+  · 1320 · interrupteur pref-main-gaucher inactif | droite | droite | OK
+  · 1320 · interrupteur pref-barre-classique actif | classique | {"stock":"classique","reflet":{"checked":true,"role":"switch","main":"droite","barre":"classique"}} | OK
+  · 1320 · interrupteur pref-barre-classique inactif | deux | deux | OK
+  · 1320 · interrupteur pref-experimental actif | actif | {"stock":"actif","reflet":{"checked":true,"role":"switch","main":"droite","barre":"deux"}} | OK
+  · 1320 · interrupteur pref-experimental inactif | inactif | inactif | OK
+  · 1320 · curseur pref-rafale | 0 | {"stock":0,"reflet":"0"} | OK
+  · 1320 · délai annulation minimum appliqué | 0,2 s réellement appliquée | 0,2 s | OK
+  · 1320 · curseur pref-echelle | 1.6 | {"stock":1.6,"reflet":"1.6"} | OK
+  · 1320 · curseur pref-tapseuil | 510 | {"stock":510,"reflet":"510"} | OK
+  · 1320 · curseur pref-qs-maintien | 1500 | {"stock":1500,"reflet":"1500"} | OK
+  ✗ 1320 · conflit Vider conservé | ⚠ et couleur d’alerte avant geste | {"conflit":"Vider : toucher/frotter (3 doigts)","av":{"texte":"Vider : toucher/frotter (3 doigts)","couleur":"rgb(255, 159, 10)","attendue":"rgb(255, 214, 10)","refus":true}} | KO
+  ✗ 1320 · conflit remède dans ⓘ | désactiver le frottement, bulle visible | {"visible":true,"texte":"Écran tactile ou trackpad requis.\nLire dans l’Aide ›"} | KO
+  ⊘ 1320 · CP conflit sans remède | doit tomber : remède présent | {"visible":true,"texte":"Lire dans l’Aide ›"} | TOMBE (bon)
+  ⊘ 1320 · CP conflit sans indicateur | doit tomber : alerte complète | {"texte":"Vider : toucher/frotter (3 doigts)","couleur":"rgb(255, 159, 10)","attendue":"rgb(255, 214, 10)","refus":true} | TOMBE (bon)
+  ⊘ 1320 · CP conflit couleur incorrecte | doit tomber : alerte complète | {"texte":"Vider : toucher/frotter (3 doigts)","couleur":"rgb(255, 255, 255)","attendue":"rgb(255, 214, 10)","refus":true} | TOMBE (bon)
+  · 1320 · avance pointe modèle | 12 ms | {"reglage":{"horizonMs":12,"neutre":false,"max":20,"capPx":48,"nbPts":4},"neutre":{"lent":0,"rapide":0,"pointsPousses":{"retour":0,"longueur":1}},"avancePx":{"lente":6,"moyenne":18,"rapide":30},"parHorizon":{"h4":6,"h12":18,"h20":30},"arretFranc":{"avant":30,"apres":0},"parAge":{"a0":18,"a18":18,"a34":9,"a50":0,"a200":0},"virage":{"droit":18,"k8":16.01,"k4":13.33,"k1":14.42},"plafond":48,"demarrage":{"auPose":0,"unEchantillon":18},"suffixe":{"n":4,"points":[[104.5,50,0.7],[109,50,0.7],[113.5,50,0.7],[118,50,0.7]]}} | OK
+  · 1320 · préférences persistent | texte 160 %, tap 510 ms, maintien 1500 ms | {"v":1,"rafaleDelaiMs":0,"apparence":"sombre","apparenceResolue":"sombre","main":"droite","gesteTap2":"annuler","gesteTap3":"vider","gesteTap4":"retablir","gesteTap5":"retablir","gesteScrub":"actif","gesteSeuilMs":510,"echelleTexte":1.6,"annonceCouleur":"inactif","barreSelection":"deux","qsMaintienMs":1500,"qsImmobilePx":3,"quickShape":"actif","experimental":"inactif"} | OK
+  · 1320 · reset préférences portée entière | usine + prédiction 0 | {"usine":{"v":1,"rafaleDelaiMs":350,"apparence":"sombre","apparenceResolue":"sombre","main":"droite","gesteTap2":"annuler","gesteTap3":"retablir","gesteTap4":"retablir","gesteTap5":"retablir","gesteScrub":"actif","gesteSeuilMs":350,"echelleTexte":1,"annonceCouleur":"inactif","barreSelection":"deux","qsMaintienMs":1000,"qsImmobilePx":3,"quickShape":"actif","experimental":"inactif"},"predUsine":{"reglage":{"horizonMs":0,"neutre":true,"max":20,"capPx":48,"nbPts":4},"neutre":{"lent":0,"rapide":0,"pointsPousses":{"retour":0,"longueur":1}},"avancePx":{"lente":6,"moyenne":18,"rapide":30},"parHorizon":{"h4":6,"h12":18,"h20":30},"arretFranc":{"avant":30,"apres":0},"parAge":{"a0":18,"a18":18,"a34":9,"a50":0,"a200":0},"virage":{"droit":18,"k8":16.01,"k4":13.33,"k1":14.42},"plafond":48,"demarrage":{"auPose":0,"unEchantillon":18},"suffixe":{"n":4,"points":[[104.5,50,0.7],[109,50,0.7],[113.5,50,0.7],[118,50,0.7]]}}} | OK
+  · 1320 · aides atteignables | au moins 7 bulles | 8 | OK
+  · 1320 · bulle pref-bulle-general Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-general Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-general Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-general clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-general"} | OK
+  · 1320 · détail aide-pref-general | Aide ouverte sur le détail non vide | {"visible":true,"text":"Préférences\n            Les préférences valent pour tous les documents et survivent au rechargement. Le fond, les calques et les traits restent dans chaque document. Réinitialiser remet aussi la courbe de pression globale et l’avance de la pointe à leur valeur d’origine.","aide":true} | OK
+  · 1320 · bulle pref-bulle-rafale Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-rafale Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-rafale Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-rafale clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-rafale"} | OK
+  · 1320 · détail aide-pref-rafale | Aide ouverte sur le détail non vide | {"visible":true,"text":"Annulation rapide\n            Le délai affiché est l’attente réelle avant la première répétition pendant le maintien de ↶ ou ↷. Ensuite un pas part toutes les 75 ms, environ treize par seconde. Un appui bref reste un seul pas : la première répétition attend toujours au moins 0,2 s, même au réglage minimal.","aide":true} | OK
+  · 1320 · bulle pref-bulle-barre Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-barre Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-barre Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-barre clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-barre"} | OK
+  · 1320 · détail aide-pref-barre | Aide ouverte sur le détail non vide | {"visible":true,"text":"Barre de sélection\n            Deux barres : Sélection (S) montre les modes et les opérations sur la sélection ; Transformation (V) montre la boîte, ses onglets, Valider et Annuler. Les autres commandes vivent dans Plus ⋯. La barre classique remet toutes les commandes sur une seule barre. Le changement est immédiat : aucun outil ni bouton n’est perdu.","aide":true} | OK
+  · 1320 · bulle pref-bulle-experimental Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-experimental Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-experimental Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-experimental clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-experimental"} | OK
+  · 1320 · détail aide-pref-experimental | Aide ouverte sur le détail non vide | {"visible":true,"text":"Brosses expérimentales\n            L’Aérographe dessine un bord doux réglable. Il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran. Lame, ciseaux et gomme qui découpe épargnent encore ces traits, et le refus est annoncé au geste. Désactiver retire la brosse de la bibliothèque ; les traits doux existants restent affichés.","aide":true} | OK
+  · 1320 · bulle pref-bulle-apparence Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-apparence Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-apparence Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-apparence clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-apparence"} | OK
+  · 1320 · détail aide-pref-apparence | Aide ouverte sur le détail non vide | {"visible":true,"text":"Apparence\n            Système suit le réglage clair ou sombre de l’appareil. Papier suit la clarté du papier courant. Le résultat est affiché dans les Préférences. L’apparence change l’interface seule : la couleur du papier se choisit dans Couleurs et ne change pas ici. Interface pour gaucher déplace les panneaux à droite, hors de la trajectoire de la main ; ni le dessin ni les gestes ne sont inversés.","aide":true} | OK
+  · 1320 · bulle pref-bulle-pression Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-pression Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-pression Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-pression clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-pression"} | OK
+  · 1320 · détail aide-pref-pression | Aide ouverte sur le détail non vide | {"visible":true,"text":"Pression et lissage\n            La courbe globale agit sur toutes les brosses avant leur propre courbe. Glisser une poignée la déplace ; cliquer ailleurs en ajoute une ; lâcher une poignée hors du carré la supprime. Réinitialiser rend la réponse neutre. La souris et le doigt simulent une pression constante.\n            Avance de la pointe : 0 à 20 ms, 0 désactive la prédiction. Elle avance le ruban provisoire, puis disparaît dès que le vrai point arrive. L’estimation en pixels utilise une vitesse de référence de 2,5 px/ms ; le trait enregistré garde ses vrais points. À essayer : 8 à 12 ms.","aide":true} | OK
+  · 1320 · bulle pref-bulle-gestes Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-gestes Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-gestes Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-gestes clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-gestes"} | OK
+  · 1320 · détail aide-pref-gestes | Aide ouverte sur le détail non vide | {"visible":true,"text":"Contrôles gestuels\n            Chaque toucher à deux, trois, quatre ou cinq doigts déclenche une seule action. Effacer par frottement utilise trois doigts. Si Vider le calque est aussi attribué au toucher à trois doigts, les mêmes doigts effacent qu’ils bougent ou non : désactive le frottement ou choisis une autre action.\n            Ces gestes demandent un écran tactile ou un trackpad. Le navigateur ne fournit pas ici le double-tap, la pression latérale ni le survol du stylet, ou le compagnon à un doigt. Le menu Copier/Coller au balayage à trois doigts n’est pas livré dans cette tranche.\n            Formes automatiques : tenir la pointe immobile en fin de trait remplace le tracé par une ligne, une ellipse ou un rectangle. Maintien fixe l’attente ; Tremblement fixe le mouvement toléré en pixels d’écran. Échap annule le trait. Les réglages valent pour les traits suivants : celui en cours garde ses seuils de départ.","aide":true} | OK
+  · 1320 · bulle pref-bulle-acces Enter après souris | fermée | false | OK
+  · 1320 · bulle pref-bulle-acces Espace après souris | ouverte | true | OK
+  · 1320 · bulle pref-bulle-acces Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1320 · bulle pref-bulle-acces clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-acces"} | OK
+  · 1320 · détail aide-pref-acces | Aide ouverte sur le détail non vide | {"visible":true,"text":"Accessibilité\n            Taille du texte agrandit l’interface. Annoncer la couleur donne un nom approximatif : deux couleurs voisines peuvent porter le même nom. Ces réglages ne décrivent pas le dessin au lecteur d’écran : la toile graphique reste hors de sa portée.","aide":true} | OK
+  · 1320 · sous-page repos 30 frames | 0 mutation, 0 écriture | {"mutations":0,"poses":0,"ecritures":0} | OK
+  · 1320 · vrai trait compagnon ouvert | 1 trait, 0 pose/mutation | {"mutations":0,"poses":0,"ecritures":0,"traits":1} | OK
+  · 1320 · prémisse sélection avant clavier Préférences | au moins un trait sélectionné | [0] | OK
+  · 1320 · Enter bulle ne valide pas la sélection | bulle fermée, ids et document inchangés | {"ferme":"false","idsAvant":[0],"idsApres":[0]} | OK
+  · 1320 · Espace switch natif ne devient pas un pan | gaucher → droitier, caméra et sélection inchangées | {"checked":false,"avant":"gauche","apres":"droite","poseAvant":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1320,"viewH":840,"gvx":0,"gvy":0,"ecran":[1320,840,1]},"poseApres":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1320,"viewH":840,"gvx":0,"gvy":0,"ecran":[1320,840,1]}} | OK
+  · 1320 · erreurs console | 0 | [] | OK
+  · 1470×800 · actions-prefs | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  · 1470×800 · prefs-variantes | 0 phrase >8 mots hors Aide | {"chars":34,"violations":0,"fautes":[]} | OK
+  · 1470×800 · prefs-apparence | 0 phrase >8 mots hors Aide | {"chars":27,"violations":0,"fautes":[]} | OK
+  · 1470×800 · prefs-pression | 0 phrase >8 mots hors Aide | {"chars":37,"violations":0,"fautes":[]} | OK
+  · 1470×800 · prefs-gestes | 0 phrase >8 mots hors Aide | {"chars":34,"violations":0,"fautes":[]} | OK
+  · 1470×800 · prefs-accessibilite | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1470 · Préférences 9 rangées ordonnées | ["apparence","main","pression","gestes","rafale","barre","accessibilite","experimental","usine"] | ["apparence","main","pression","gestes","rafale","barre","accessibilite","experimental","usine"] | OK
+  · 1470 · Préférences 4 sous-pages permanentes | ["accueil","apparence","pression","gestes","accessibilite"] | ["accueil","apparence","pression","gestes","accessibilite"] | OK
+  · 1470 · Préférences sans paragraphe | 0 | 0 | OK
+  · 1470 · apparence focus | focus dans la sous-page | {"id":"pref-titre-apparence","page":"apparence"} | OK
+  · 1470 · apparence Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"apparence"} | OK
+  · 1470 · apparence retour ‹ | accueil visible | true | OK
+  · 1470 · pression focus | focus dans la sous-page | {"id":"pref-titre-pression","page":"pression"} | OK
+  · 1470 · pression Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"pression"} | OK
+  · 1470 · pression retour ‹ | accueil visible | true | OK
+  · 1470 · gestes focus | focus dans la sous-page | {"id":"pref-titre-gestes","page":"gestes"} | OK
+  · 1470 · gestes Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"gestes"} | OK
+  · 1470 · gestes retour ‹ | accueil visible | true | OK
+  · 1470 · accessibilite focus | focus dans la sous-page | {"id":"pref-titre-accessibilite","page":"accessibilite"} | OK
+  · 1470 · accessibilite Échap | accueil ouvert + focus sur le lien | {"ouvert":true,"accueil":true,"cible":"accessibilite"} | OK
+  · 1470 · accessibilite retour ‹ | accueil visible | true | OK
+  ✗ 1470 · interrupteurs et chevrons alignés | 3 interrupteurs et 4 chevrons, bords droits à ±1 px | {"switches":[{"id":"pref-main-gaucher","droit":291,"visible":true},{"id":"pref-barre-classique","droit":263,"visible":true},{"id":"pref-experimental","droit":263,"visible":true}],"chevrons":[{"id":"apparence","droit":299,"visible":true},{"id":"pression","droit":291,"visible":true},{"id":"gestes","droit":291,"visible":true},{"id":"accessibilite","droit":291,"visible":true}]} | KO
+  ⊘ 1470 · CP bord déplacé #pref-experimental | doit tomber : tous les bords alignés | {"switches":[{"id":"pref-main-gaucher","droit":291,"visible":true},{"id":"pref-barre-classique","droit":263,"visible":true},{"id":"pref-experimental","droit":260,"visible":true}],"chevrons":[{"id":"apparence","droit":299,"visible":true},{"id":"pression","droit":291,"visible":true},{"id":"gestes","droit":291,"visible":true},{"id":"accessibilite","droit":291,"visible":true}]} | TOMBE (bon)
+  ⊘ 1470 · CP bord déplacé [data-pref-ouvrir="pression"] > [aria-hidden="true"] | doit tomber : tous les bords alignés | {"switches":[{"id":"pref-main-gaucher","droit":291,"visible":true},{"id":"pref-barre-classique","droit":263,"visible":true},{"id":"pref-experimental","droit":263,"visible":true}],"chevrons":[{"id":"apparence","droit":299,"visible":true},{"id":"pression","droit":288,"visible":true},{"id":"gestes","droit":291,"visible":true},{"id":"accessibilite","droit":291,"visible":true}]} | TOMBE (bon)
+  ⊘ 1470 · CP interrupteur absent pref-main-gaucher | doit tomber : pilote accepte le contrôle | Error: interrupteur absent : #pref-main-gaucher | TOMBE (bon)
+  · 1470 · diagnostic interrupteur absent pref-main-gaucher | interrupteur absent | Error: interrupteur absent : #pref-main-gaucher | OK
+  ⊘ 1470 · CP interrupteur absent pref-barre-classique | doit tomber : pilote accepte le contrôle | Error: interrupteur absent : #pref-barre-classique | TOMBE (bon)
+  · 1470 · diagnostic interrupteur absent pref-barre-classique | interrupteur absent | Error: interrupteur absent : #pref-barre-classique | OK
+  ⊘ 1470 · CP interrupteur absent pref-quickshape | doit tomber : pilote accepte le contrôle | Error: interrupteur absent : #pref-quickshape | TOMBE (bon)
+  · 1470 · diagnostic interrupteur absent pref-quickshape | interrupteur absent | Error: interrupteur absent : #pref-quickshape | OK
+  · 1470 · interrupteur pref-main-gaucher actif | gauche | {"stock":"gauche","reflet":{"checked":true,"role":"switch","main":"gauche","barre":"deux"}} | OK
+  · 1470 · interrupteur pref-main-gaucher inactif | droite | droite | OK
+  · 1470 · interrupteur pref-barre-classique actif | classique | {"stock":"classique","reflet":{"checked":true,"role":"switch","main":"droite","barre":"classique"}} | OK
+  · 1470 · interrupteur pref-barre-classique inactif | deux | deux | OK
+  · 1470 · interrupteur pref-experimental actif | actif | {"stock":"actif","reflet":{"checked":true,"role":"switch","main":"droite","barre":"deux"}} | OK
+  · 1470 · interrupteur pref-experimental inactif | inactif | inactif | OK
+  · 1470 · curseur pref-rafale | 0 | {"stock":0,"reflet":"0"} | OK
+  · 1470 · délai annulation minimum appliqué | 0,2 s réellement appliquée | 0,2 s | OK
+  · 1470 · curseur pref-echelle | 1.6 | {"stock":1.6,"reflet":"1.6"} | OK
+  · 1470 · curseur pref-tapseuil | 510 | {"stock":510,"reflet":"510"} | OK
+  · 1470 · curseur pref-qs-maintien | 1500 | {"stock":1500,"reflet":"1500"} | OK
+  ✗ 1470 · conflit Vider conservé | ⚠ et couleur d’alerte avant geste | {"conflit":"Vider : toucher/frotter (3 doigts)","av":{"texte":"Vider : toucher/frotter (3 doigts)","couleur":"rgb(255, 159, 10)","attendue":"rgb(255, 214, 10)","refus":true}} | KO
+  ✗ 1470 · conflit remède dans ⓘ | désactiver le frottement, bulle visible | {"visible":true,"texte":"Écran tactile ou trackpad requis.\nLire dans l’Aide ›"} | KO
+  ⊘ 1470 · CP conflit sans remède | doit tomber : remède présent | {"visible":true,"texte":"Lire dans l’Aide ›"} | TOMBE (bon)
+  ⊘ 1470 · CP conflit sans indicateur | doit tomber : alerte complète | {"texte":"Vider : toucher/frotter (3 doigts)","couleur":"rgb(255, 159, 10)","attendue":"rgb(255, 214, 10)","refus":true} | TOMBE (bon)
+  ⊘ 1470 · CP conflit couleur incorrecte | doit tomber : alerte complète | {"texte":"Vider : toucher/frotter (3 doigts)","couleur":"rgb(255, 255, 255)","attendue":"rgb(255, 214, 10)","refus":true} | TOMBE (bon)
+  · 1470 · avance pointe modèle | 12 ms | {"reglage":{"horizonMs":12,"neutre":false,"max":20,"capPx":48,"nbPts":4},"neutre":{"lent":0,"rapide":0,"pointsPousses":{"retour":0,"longueur":1}},"avancePx":{"lente":6,"moyenne":18,"rapide":30},"parHorizon":{"h4":6,"h12":18,"h20":30},"arretFranc":{"avant":30,"apres":0},"parAge":{"a0":18,"a18":18,"a34":9,"a50":0,"a200":0},"virage":{"droit":18,"k8":16.01,"k4":13.33,"k1":14.42},"plafond":48,"demarrage":{"auPose":0,"unEchantillon":18},"suffixe":{"n":4,"points":[[104.5,50,0.7],[109,50,0.7],[113.5,50,0.7],[118,50,0.7]]}} | OK
+  · 1470 · préférences persistent | texte 160 %, tap 510 ms, maintien 1500 ms | {"v":1,"rafaleDelaiMs":0,"apparence":"sombre","apparenceResolue":"sombre","main":"droite","gesteTap2":"annuler","gesteTap3":"vider","gesteTap4":"retablir","gesteTap5":"retablir","gesteScrub":"actif","gesteSeuilMs":510,"echelleTexte":1.6,"annonceCouleur":"inactif","barreSelection":"deux","qsMaintienMs":1500,"qsImmobilePx":3,"quickShape":"actif","experimental":"inactif"} | OK
+  · 1470 · reset préférences portée entière | usine + prédiction 0 | {"usine":{"v":1,"rafaleDelaiMs":350,"apparence":"sombre","apparenceResolue":"sombre","main":"droite","gesteTap2":"annuler","gesteTap3":"retablir","gesteTap4":"retablir","gesteTap5":"retablir","gesteScrub":"actif","gesteSeuilMs":350,"echelleTexte":1,"annonceCouleur":"inactif","barreSelection":"deux","qsMaintienMs":1000,"qsImmobilePx":3,"quickShape":"actif","experimental":"inactif"},"predUsine":{"reglage":{"horizonMs":0,"neutre":true,"max":20,"capPx":48,"nbPts":4},"neutre":{"lent":0,"rapide":0,"pointsPousses":{"retour":0,"longueur":1}},"avancePx":{"lente":6,"moyenne":18,"rapide":30},"parHorizon":{"h4":6,"h12":18,"h20":30},"arretFranc":{"avant":30,"apres":0},"parAge":{"a0":18,"a18":18,"a34":9,"a50":0,"a200":0},"virage":{"droit":18,"k8":16.01,"k4":13.33,"k1":14.42},"plafond":48,"demarrage":{"auPose":0,"unEchantillon":18},"suffixe":{"n":4,"points":[[104.5,50,0.7],[109,50,0.7],[113.5,50,0.7],[118,50,0.7]]}}} | OK
+  · 1470 · aides atteignables | au moins 7 bulles | 8 | OK
+  · 1470 · bulle pref-bulle-general Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-general Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-general Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-general clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-general"} | OK
+  · 1470 · détail aide-pref-general | Aide ouverte sur le détail non vide | {"visible":true,"text":"Préférences\n            Les préférences valent pour tous les documents et survivent au rechargement. Le fond, les calques et les traits restent dans chaque document. Réinitialiser remet aussi la courbe de pression globale et l’avance de la pointe à leur valeur d’origine.","aide":true} | OK
+  · 1470 · bulle pref-bulle-rafale Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-rafale Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-rafale Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-rafale clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-rafale"} | OK
+  · 1470 · détail aide-pref-rafale | Aide ouverte sur le détail non vide | {"visible":true,"text":"Annulation rapide\n            Le délai affiché est l’attente réelle avant la première répétition pendant le maintien de ↶ ou ↷. Ensuite un pas part toutes les 75 ms, environ treize par seconde. Un appui bref reste un seul pas : la première répétition attend toujours au moins 0,2 s, même au réglage minimal.","aide":true} | OK
+  · 1470 · bulle pref-bulle-barre Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-barre Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-barre Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-barre clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-barre"} | OK
+  · 1470 · détail aide-pref-barre | Aide ouverte sur le détail non vide | {"visible":true,"text":"Barre de sélection\n            Deux barres : Sélection (S) montre les modes et les opérations sur la sélection ; Transformation (V) montre la boîte, ses onglets, Valider et Annuler. Les autres commandes vivent dans Plus ⋯. La barre classique remet toutes les commandes sur une seule barre. Le changement est immédiat : aucun outil ni bouton n’est perdu.","aide":true} | OK
+  · 1470 · bulle pref-bulle-experimental Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-experimental Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-experimental Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-experimental clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-experimental"} | OK
+  · 1470 · détail aide-pref-experimental | Aide ouverte sur le détail non vide | {"visible":true,"text":"Brosses expérimentales\n            L’Aérographe dessine un bord doux réglable. Il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran. Lame, ciseaux et gomme qui découpe épargnent encore ces traits, et le refus est annoncé au geste. Désactiver retire la brosse de la bibliothèque ; les traits doux existants restent affichés.","aide":true} | OK
+  · 1470 · bulle pref-bulle-apparence Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-apparence Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-apparence Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-apparence clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-apparence"} | OK
+  · 1470 · détail aide-pref-apparence | Aide ouverte sur le détail non vide | {"visible":true,"text":"Apparence\n            Système suit le réglage clair ou sombre de l’appareil. Papier suit la clarté du papier courant. Le résultat est affiché dans les Préférences. L’apparence change l’interface seule : la couleur du papier se choisit dans Couleurs et ne change pas ici. Interface pour gaucher déplace les panneaux à droite, hors de la trajectoire de la main ; ni le dessin ni les gestes ne sont inversés.","aide":true} | OK
+  · 1470 · bulle pref-bulle-pression Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-pression Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-pression Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-pression clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-pression"} | OK
+  · 1470 · détail aide-pref-pression | Aide ouverte sur le détail non vide | {"visible":true,"text":"Pression et lissage\n            La courbe globale agit sur toutes les brosses avant leur propre courbe. Glisser une poignée la déplace ; cliquer ailleurs en ajoute une ; lâcher une poignée hors du carré la supprime. Réinitialiser rend la réponse neutre. La souris et le doigt simulent une pression constante.\n            Avance de la pointe : 0 à 20 ms, 0 désactive la prédiction. Elle avance le ruban provisoire, puis disparaît dès que le vrai point arrive. L’estimation en pixels utilise une vitesse de référence de 2,5 px/ms ; le trait enregistré garde ses vrais points. À essayer : 8 à 12 ms.","aide":true} | OK
+  · 1470 · bulle pref-bulle-gestes Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-gestes Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-gestes Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-gestes clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":0.999813988095238,"aide":"aide-pref-gestes"} | OK
+  · 1470 · détail aide-pref-gestes | Aide ouverte sur le détail non vide | {"visible":true,"text":"Contrôles gestuels\n            Chaque toucher à deux, trois, quatre ou cinq doigts déclenche une seule action. Effacer par frottement utilise trois doigts. Si Vider le calque est aussi attribué au toucher à trois doigts, les mêmes doigts effacent qu’ils bougent ou non : désactive le frottement ou choisis une autre action.\n            Ces gestes demandent un écran tactile ou un trackpad. Le navigateur ne fournit pas ici le double-tap, la pression latérale ni le survol du stylet, ou le compagnon à un doigt. Le menu Copier/Coller au balayage à trois doigts n’est pas livré dans cette tranche.\n            Formes automatiques : tenir la pointe immobile en fin de trait remplace le tracé par une ligne, une ellipse ou un rectangle. Maintien fixe l’attente ; Tremblement fixe le mouvement toléré en pixels d’écran. Échap annule le trait. Les réglages valent pour les traits suivants : celui en cours garde ses seuils de départ.","aide":true} | OK
+  · 1470 · bulle pref-bulle-acces Enter après souris | fermée | false | OK
+  · 1470 · bulle pref-bulle-acces Espace après souris | ouverte | true | OK
+  · 1470 · bulle pref-bulle-acces Tab + Enter | focus bouton, fermée | {"focusTab":true,"fermeTab":"false"} | OK
+  · 1470 · bulle pref-bulle-acces clavier | ouverte, ≤2 lignes, destination Aide | {"expanded":"true","visible":true,"lines":1.999627976190476,"aide":"aide-pref-acces"} | OK
+  · 1470 · détail aide-pref-acces | Aide ouverte sur le détail non vide | {"visible":true,"text":"Accessibilité\n            Taille du texte agrandit l’interface. Annoncer la couleur donne un nom approximatif : deux couleurs voisines peuvent porter le même nom. Ces réglages ne décrivent pas le dessin au lecteur d’écran : la toile graphique reste hors de sa portée.","aide":true} | OK
+  · 1470 · sous-page repos 30 frames | 0 mutation, 0 écriture | {"mutations":0,"poses":0,"ecritures":0} | OK
+  · 1470 · vrai trait compagnon ouvert | 1 trait, 0 pose/mutation | {"mutations":0,"poses":0,"ecritures":0,"traits":1} | OK
+  · 1470 · prémisse sélection avant clavier Préférences | au moins un trait sélectionné | [0] | OK
+  · 1470 · Enter bulle ne valide pas la sélection | bulle fermée, ids et document inchangés | {"ferme":"false","idsAvant":[0],"idsApres":[0]} | OK
+  · 1470 · Espace switch natif ne devient pas un pan | gaucher → droitier, caméra et sélection inchangées | {"checked":false,"avant":"gauche","apres":"droite","poseAvant":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1470,"viewH":800,"gvx":0,"gvy":0,"ecran":[1470,800,1]},"poseApres":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1470,"viewH":800,"gvx":0,"gvy":0,"ecran":[1470,800,1]}} | OK
+  · 1470 · erreurs console | 0 | [] | OK
+  ── 172 OK · 6 KO · 24 contre-preuve(s), 0 ratée(s)
+  ✗ 6 cas en échec

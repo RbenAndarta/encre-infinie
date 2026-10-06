@@ -1,0 +1,401 @@
+[
+  {
+    "bank": "panneaux",
+    "code": 0,
+    "seconds": 420,
+    "bilans": [
+      {
+        "ok": 316,
+        "ko": 0,
+        "cp": 14,
+        "cpRatee": 0,
+        "notes": " · 20 rouge(s) CONNU(S)"
+      }
+    ],
+    "tail": [
+      "  · 1470×800 compagnon : dernière position avant Échap conservée | mouvements suivants ignorés | {\"x\":38,\"y\":38,\"width\":244,\"height\":484} | OK",
+      "  ── 316 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) · 20 rouge(s) CONNU(S)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "ui-studio",
+    "code": 0,
+    "seconds": 336,
+    "bilans": [
+      {
+        "ok": 255,
+        "ko": 0,
+        "cp": 12,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · (C) aucune erreur de page | 0 | 0 | OK",
+      "  ── 255 OK · 0 KO · 12 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "ui-p0b",
+    "code": 3,
+    "seconds": 115,
+    "bilans": [
+      {
+        "ok": 47,
+        "ko": 0,
+        "cp": 5,
+        "cpRatee": 0,
+        "notes": " · 1 NON JOUÉ(S)"
+      }
+    ],
+    "tail": [
+      "  · 4 · aucune erreur de page | 0 | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 47 OK · 0 KO · 5 contre-preuve(s), 0 ratée(s) · 1 NON JOUÉ(S)",
+      "  ⊘ 1 cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code 3)"
+    ]
+  },
+  {
+    "bank": "drag-rangees",
+    "code": 0,
+    "seconds": 14,
+    "bilans": [
+      {
+        "ok": 32,
+        "ko": 0,
+        "cp": 1,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · aucune erreur de page pendant le banc | 0 | 0 | OK",
+      "  ── 32 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "texte",
+    "code": 1,
+    "seconds": 17,
+    "bilans": [
+      {
+        "ok": 31,
+        "ko": 1,
+        "cp": 9,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 9 · zéro erreur page | aucune | aucune | OK",
+      "  ── 31 OK · 1 KO · 9 contre-preuve(s), 0 ratée(s)",
+      "  ✗ 1 cas en échec"
+    ]
+  },
+  {
+    "bank": "filet-toast",
+    "code": 0,
+    "seconds": 39,
+    "bilans": [
+      {
+        "ok": 14,
+        "ko": 0,
+        "cp": 2,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · aucune erreur de page | 0 | 0 | OK",
+      "  ── 14 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "contexte",
+    "code": 0,
+    "seconds": 392,
+    "bilans": [
+      {
+        "ok": 42,
+        "ko": 0,
+        "cp": 6,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  … lointain · seconde : 76 message(s) console PENDANT la perte (compilations mortes, attendu) — ex. « PixiJS Error: Could not retrieve shader source (WebGL context may be lost). »",
+      "  ── 42 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "ui-barre",
+    "code": 0,
+    "seconds": 101,
+    "bilans": [
+      {
+        "ok": 35,
+        "ko": 0,
+        "cp": 4,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 4 · aucune erreur de page | 0 | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 35 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "barres",
+    "code": 0,
+    "seconds": 28,
+    "bilans": [
+      {
+        "ok": 20,
+        "ko": 0,
+        "cp": 8,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 12 · aucune exception de page | 0 exception | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 20 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "selections-nommees",
+    "code": 1,
+    "seconds": 76,
+    "bilans": [
+      {
+        "ok": 19,
+        "ko": 1,
+        "cp": 0,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  ],",
+      "  name: 'TimeoutError'",
+      "}"
+    ]
+  },
+  {
+    "bank": "habillage",
+    "code": 3,
+    "seconds": 25,
+    "bilans": [
+      {
+        "ok": 39,
+        "ko": 0,
+        "cp": 4,
+        "cpRatee": 0,
+        "notes": " · 1 NON JOUÉ(S)"
+      }
+    ],
+    "tail": [
+      "  ⊘ le rendu du retrait sous un STYLET (pas de `:hover` tactile) | NON JOUÉ | `:hover` n’existe pas au doigt ni au stylet posé : la nuance de survol de T8 est de notre côté seul, et le retrait de T9 n’en dépend pas — pour monter ce cas il faudrait un appareil tactile réel, hors de portée du harnais",
+      "  ── 39 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s) · 1 NON JOUÉ(S)",
+      "  ⊘ 1 cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code 3)"
+    ]
+  },
+  {
+    "bank": "vignettes",
+    "code": 0,
+    "seconds": 32,
+    "bilans": [
+      {
+        "ok": 11,
+        "ko": 0,
+        "cp": 3,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  ── 11 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées",
+      "  ⚠️ 2 cas ou contre-preuve(s) NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code de sortie undefined)."
+    ]
+  },
+  {
+    "bank": "qs-modif",
+    "code": 1,
+    "seconds": 135,
+    "bilans": [
+      {
+        "ok": 69,
+        "ko": 0,
+        "cp": 17,
+        "cpRatee": 1,
+        "notes": " · 2 NON JOUÉ(S)"
+      }
+    ],
+    "tail": [
+      "  ⊘ contre-preuve · le MÊME triangle posé SANS ⌥, relu par le test d’équilatéralité, DOIT échouer | doit tomber : l’oracle voit trois côtés égaux sur un triangle scalène | {\"cotes\":[380.03,415.82,365.68],\"ecart\":50.14} | TOMBE (bon)",
+      "  ── 69 OK · 0 KO · 17 contre-preuve(s), 1 ratée(s) · 2 NON JOUÉ(S)",
+      "  ⚠ BANC COMPLAISANT : 1 sabotage(s) non détecté(s)"
+    ]
+  },
+  {
+    "bank": "echap",
+    "code": 0,
+    "seconds": 14,
+    "bilans": [
+      {
+        "ok": 9,
+        "ko": 0,
+        "cp": 1,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · aucune erreur de page | 0 | 0 | OK",
+      "  ── 9 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "popover",
+    "code": 0,
+    "seconds": 18,
+    "bilans": [
+      {
+        "ok": 12,
+        "ko": 0,
+        "cp": 2,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 7 · aucune exception de page | 0 exception | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 12 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "gestes",
+    "code": 0,
+    "seconds": 122,
+    "bilans": [
+      {
+        "ok": 27,
+        "ko": 0,
+        "cp": 6,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 24 · aucune exception de page sur les vingt-cinq gestes interrompus | 0 exception | {\"exceptions\":0,\"detail\":[]} | OK",
+      "  ── 27 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s)",
+      "  ✓ vert, contre-preuves jouées"
+    ]
+  },
+  {
+    "bank": "harmonie",
+    "code": 1,
+    "seconds": 57,
+    "bilans": [
+      {
+        "ok": 2,
+        "ko": 1,
+        "cp": 0,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "    at file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/banc-harmonie.mjs:1191:14",
+      "    at async jouer (file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/harnais.mjs:535:5)",
+      "    at async file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/banc-harmonie.mjs:1170:1"
+    ]
+  },
+  {
+    "bank": "gomme-echelle",
+    "code": 1,
+    "seconds": 47,
+    "bilans": [
+      {
+        "ok": 16,
+        "ko": 1,
+        "cp": 3,
+        "cpRatee": 0,
+        "notes": " · 1 NON JOUÉ(S)"
+      }
+    ],
+    "tail": [
+      "  ⊘ le filtre ne coûte rien de mesurable par `pointermove` | NON JOUÉ | la gomme n’a pas de compteur `candidats/payants` comme la lame (`__encre.lame()`) — pour monter ce cas, publier le même couple de compteurs dans `eraseAt` et comparer allumé/éteint sur 200 mouvements",
+      "  ── 16 OK · 1 KO · 3 contre-preuve(s), 0 ratée(s) · 1 NON JOUÉ(S)",
+      "  ✗ 1 cas en échec"
+    ]
+  },
+  {
+    "bank": "gomme-regle",
+    "code": 1,
+    "seconds": 582,
+    "bilans": [
+      {
+        "ok": 51,
+        "ko": 1,
+        "cp": 1,
+        "cpRatee": 0,
+        "notes": " · 2 NON JOUÉ(S)"
+      }
+    ],
+    "tail": [
+      "  · aucune erreur de page | 0 pageerror | 0 | OK",
+      "  ── 51 OK · 1 KO · 1 contre-preuve(s), 0 ratée(s) · 2 NON JOUÉ(S)",
+      "  ✗ 1 cas en échec"
+    ]
+  },
+  {
+    "bank": "effets-zoom",
+    "code": 1,
+    "seconds": 59,
+    "bilans": [
+      {
+        "ok": 78,
+        "ko": 22,
+        "cp": 2,
+        "cpRatee": 0,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · 6 · au-delà de l’étage 32, la lecture est honnête | ni « NaN » ni « Infinity », dit « hors d’échelle » | ▸ Flou hors d’échelle à cette profondeur (18 u gardés) — dézoome pour le régler   · rendu à l’échelle de la vu | OK",
+      "  ── 78 OK · 22 KO · 2 contre-preuve(s), 0 ratée(s)",
+      "  ✗ 22 cas en échec"
+    ]
+  },
+  {
+    "bank": "gomme-stylet",
+    "code": 1,
+    "seconds": 112,
+    "bilans": [
+      {
+        "ok": 33,
+        "ko": 16,
+        "cp": 1,
+        "cpRatee": 1,
+        "notes": ""
+      }
+    ],
+    "tail": [
+      "  · aucune erreur de page | 0 | 0 | OK",
+      "  ── 33 OK · 16 KO · 1 contre-preuve(s), 1 ratée(s)",
+      "  ⚠ BANC COMPLAISANT : 1 sabotage(s) non détecté(s)"
+    ]
+  }
+]
