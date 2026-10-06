@@ -27,6 +27,7 @@
  *   ENCRE_URL=http://localhost:5176 npm run banc:barres
  */
 
+import { reglerBarrePreference } from './prefs-pilote.mjs'
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, contour, etat, obstacle, reglerTaille } from './pilote.mjs'
 
@@ -196,21 +197,19 @@ async function decorTemoin(page, cdp) {
 }
 
 /** Règle la préférence par le VRAI chemin : hub Actions → onglet Préférences →
- * le bouton radio. Aucune écriture de `localStorage`, aucun appel de module. */
+ * l'interrupteur. Aucune écriture de `localStorage`, aucun appel de module. */
 async function reglerPreference(page, choix) {
-  await page.click('#btn-actions')
-  await page.waitForTimeout(160)
-  await page.click('#hub-tab-prefs')
-  await page.waitForTimeout(120)
-  await page.click(`[data-barre-choix="${choix}"]`)
+  await reglerBarrePreference(page, choix)
   await page.waitForTimeout(160)
   await page.click('#btn-actions') // referme le hub par le même bouton
   await page.waitForTimeout(160)
   await frame(page, 2)
   return page.evaluate(
-    (c) =>
-      document.querySelector(`[data-barre-choix="${c}"]`).classList.contains('actif')
-      && document.getElementById('selection-bar').dataset.barres === c,
+    (c) => {
+      const interrupteur = document.getElementById('pref-barre-classique')
+      if (!(interrupteur instanceof HTMLInputElement) || interrupteur.type !== 'checkbox') throw new Error('interrupteur absent : #pref-barre-classique')
+      return interrupteur.checked === (c === 'classique') && document.getElementById('selection-bar').dataset.barres === c
+    },
     choix,
   )
 }

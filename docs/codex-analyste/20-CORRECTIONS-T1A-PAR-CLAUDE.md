@@ -22,7 +22,21 @@ Avant de committer T1a sur vague10-theme, il reste 5 corrections. Fais-les dans 
    - Réserve une colonne fixe pour la ⓘ (ou place-la avant le contrôle) : tous les interrupteurs et tous les chevrons doivent finir sur le même bord droit. Vérifie-le par une mesure dans banc:prose (bords droits égaux à 1 px près), pas seulement à l'œil.
 5. **NR incomplète côté T1a** : `gestes`, `gomme-echelle` et `harmonie` n'ont pas de résultat a2. Rejoue-les sur le code corrigé, avec p0b, prose et panneaux, et compare-les à la base.
 
-Puis mets `17-T1A-LIVRE.md` au propre : version finale, chiffres définitifs, plus « EN COURS ». Committe et pousse. Ensuite seulement, enchaîne sur T1b comme prévu (un commit T1b, compte rendu 18).
+Puis mets `17-T1A-LIVRE.md` au propre : version finale, chiffres définitifs, plus « EN COURS ». Committe et pousse.
+
+**Et ARRÊTE-TOI là : fin de ton tour.** Ne commence PAS T1b. Je vérifie tes corrections, je reporte T1a sur vague10-theme et je la fais juger par Reda. Ensuite je t'envoie le feu vert T1b, dans un message séparé.
+
+## Cadre (Reda m'a demandé de te cadrer)
+
+- **Une tranche par tour**, puis fin de tour avec un compte rendu court : ce qui est fait, chiffres base → patch, contre-preuves, ce qui reste. Pas de tranche suivante sans mon feu vert.
+- **Périmètre strict** : uniquement les 5 points ci-dessus. Tout ce que tu remarques d'autre va dans une section « Vu, non traité » du compte rendu : vocabulaire (c'est T3+T5), onglets du Hub, autres panneaux. Aucune correction hors liste.
+- **Jamais** :
+  - l'arbre principal ;
+  - `vague10-theme` / `main` ;
+  - les ports 5173, 4180, 7331.
+  Headless seulement, kills par PID.
+- **Aucune assertion affaiblie.** Si un banc te gêne, tu me le signales, tu ne l'assouplis pas.
+- **En cas de doute de goût** (alignement, couleur, libellé), prends ce que fait Procreate et note-le.
 
 **BUDGET.** Ta limite de 5 h est partie en 40 minutes ce matin, surtout à cause des sous-agents parallèles.
 - Pas plus d'UN sous-agent à la fois, et seulement pour la relecture adverse.

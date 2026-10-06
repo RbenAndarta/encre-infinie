@@ -342,6 +342,7 @@ import {
   suffixePrediction,
 } from './predict'
 import { installAide, toggleAide } from './aide'
+import { installerBulles } from './panneau-ui'
 import {
   barreSelection,
   installPrefs,
@@ -350,9 +351,11 @@ import {
   pleinEcranActif,
   prefsCourantes,
   prefsSelfTest,
+  prefsEchap,
   qsImmobilePx,
   qsMaintienMs,
   quickShapeActif,
+  reinitialiserNavigationPrefs,
   setPleinEcran,
   sortirPleinEcran,
 } from './prefs'
@@ -30732,6 +30735,13 @@ noterSession(poseVueCourante())
 
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
+installerBulles(document, (cible) => {
+  togglePopover(null, false)
+  toggleAide()
+  const section = document.getElementById(cible)
+  section?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  section?.focus({ preventScroll: true })
+})
 /**
  * LA PORTE DE L'AIDE-MÉMOIRE (vague 10, T9). Le bandeau de raccourcis qui
  * courait en bas de l'œuvre est retiré (écart n°04 du livrable design) ; il
@@ -30799,6 +30809,9 @@ installPrefs({
     const d = g.docs.find((x) => x.id === g.courant)
     return d === undefined ? null : { nom: d.nom, modifie: d.modifie }
   },
+})
+onPopoverChange(() => {
+  if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
 })
 
 /**
@@ -31639,6 +31652,9 @@ window.addEventListener('keydown', (e) => {
     // avant de toucher au document. Le registre (7.4) les tient tous — l'aide,
     // le Studio, la Galerie — et rend vrai s'il avait quelque chose à fermer.
     if (fermerPanneauxPleins()) return
+    // Le panneau reste ouvert : Échap ferme sa bulle, puis sa sous-page.
+    // Les saisies ont déjà consommé leur premier Échap plus haut.
+    if (prefsEchap()) return
     /**
      * LA GOMME AU TRAIT SORT PAR LA MÊME TOUCHE, et c'était le seul geste du
      * projet à n'en avoir aucune : ni Échap ni ⌘Z (verrouillé par

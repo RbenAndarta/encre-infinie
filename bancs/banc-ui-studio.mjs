@@ -77,6 +77,7 @@
  *     BANC_SEUL=S,P,D,A,M,G,X,K,F,C …   (parties)
  */
 
+import { ouvrirPreferences, montrerPreference } from './prefs-pilote.mjs'
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -1017,7 +1018,7 @@ await jouer('Brush Studio — sans prose (UI-1), plein écran (UI-2)', async (j)
       // Les Préférences : le hub Actions, onglet Préférences.
       await page.click('#btn-actions')
       await page.waitForTimeout(200)
-      await page.evaluate(() => document.getElementById('hub-tab-prefs')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+      await ouvrirPreferences(page, 'pression')
       await page.waitForTimeout(300)
       const n0 = (await lireModele(page)).noeudsGlobale
       const glisse = await glisserCourbe(page, cdp, '#pref-courbe-globale')
@@ -1048,7 +1049,8 @@ await jouer('Brush Studio — sans prose (UI-1), plein écran (UI-2)', async (j)
       // « Valeurs d'usine » de l'onglet : les deux arrivants avec.
       await glisserCourbe(page, cdp, '#pref-courbe-globale')
       const u0 = await lireModele(page)
-      await page.evaluate(() => document.getElementById('pref-usine')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+      await montrerPreference(page, 'pref-usine')
+      await page.click('#pref-usine')
       await frame(page, 1)
       const u1 = await lireModele(page)
       j.cas('(G) « Valeurs d’usine » de l’onglet remet AUSSI la courbe globale et la prédiction', 'poignées → 2 · prédiction → 0',

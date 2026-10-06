@@ -22,16 +22,76 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ouvrirPreferences, PAGES_PREFS } from '../prefs-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const URL = process.env.ENCRE_URL ?? 'http://localhost:4181'
+const URL = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
 const ARGS = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const STUDIO = process.argv.includes('--studio')
+const PREFS = process.argv.includes('--prefs') || process.argv.includes('--t1a')
+const T1B = process.argv.includes('--t1b')
 const SORTIE = ARGS[0] ?? '.atelier/ui-encre'
 mkdirSync(SORTIE, { recursive: true })
 
 /** Nom de fichier sans accents ni espaces. */
 const slug = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase()
+
+/** T1 : deux cadrages, mêmes gestes sur la base et sur la livraison.
+ * --t1a / --prefs : accueil et quatre sous-pages ; --t1b : les surfaces de
+ * prose. Les erreurs de capture sont un échec, jamais un vert silencieux.
+ */
+if (PREFS || T1B) {
+  if (new globalThis.URL(URL).port !== '4199') throw new Error('visite T1 : seul le port 4199 est autorisé')
+  const nav = await chromium.launch({ executablePath: CHROME, headless: true })
+  const rapport = []
+  const pages = PREFS
+    ? ['accueil', ...PAGES_PREFS].map((section) => ({ nom: 'preferences-' + section, ouvrir: (p) => ouvrirPreferences(p, section) }))
+    : [
+        ...['partager', 'info', 'aide'].map((tab) => ({ nom: 'actions-' + tab, ouvrir: async (p) => { await p.click('#btn-actions'); await p.click('#hub-tab-' + tab) } })),
+        { nom: 'aide', ouvrir: (p) => p.keyboard.press('?') },
+        ...[['ajustements', '#btn-ajust'], ['reperes', '#btn-reperes'], ['guides', '#btn-guides'], ['texte', '#btn-texte'], ['galerie', '#btn-galerie']].map(([nom, bouton]) => ({ nom, seed: nom !== 'galerie', ouvrir: (p) => p.click(bouton) })),
+      ]
+  try {
+    for (const [width, height] of [[1320, 840], [1470, 800]]) {
+      const context = await nav.newContext({ viewport: { width, height }, deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      page.setDefaultTimeout(4000)
+      for (const P of pages) {
+        const row = { page: P.nom, width, height, captures: [], erreur: null }
+        try {
+          await page.goto(URL + '/' + (P.seed === false ? '' : '?seed=1'), { waitUntil: 'load' })
+          await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+          await P.ouvrir(page)
+          await page.waitForTimeout(300)
+          const cible = await page.evaluate(() => {
+            const ouvertes = [...document.querySelectorAll('.ouvert')].filter((e) => e.getClientRects().length)
+            return ouvertes.map((e) => e.id)
+          })
+          if (!cible.length) throw new Error('aucune surface ouverte')
+          const path = join(SORTIE, `${width}x${height}-${P.nom}.png`)
+          await page.screenshot({ path }); row.captures.push(path)
+          // État bas : les textes déplacés et les dernières commandes doivent
+          // apparaître aussi, sans faire défiler la page entière.
+          const corps = await page.evaluate(() => [...document.querySelectorAll('.ouvert .panneau-corps,.ouvert .hub-vue.actif,.ouvert .aide-corps')]
+            .filter((e) => e.getClientRects().length && e.scrollHeight > e.clientHeight + 1).map((e) => e.id).filter(Boolean))
+          for (const id of corps) {
+            await page.locator('#' + id).evaluate((e) => { e.scrollTop = e.scrollHeight })
+            await page.waitForTimeout(100)
+            const pathBas = join(SORTIE, `${width}x${height}-${P.nom}-bas-${id}.png`)
+            await page.screenshot({ path: pathBas }); row.captures.push(pathBas)
+          }
+        } catch (e) { row.erreur = String(e).split('\n')[0]; process.exitCode = 1 }
+        rapport.push(row)
+        console.log(`${width}×${height}`, P.nom, row.captures.length, row.erreur ?? 'OK')
+      }
+      await context.close()
+    }
+  } finally {
+    writeFileSync(join(SORTIE, 'visite-t1.json'), JSON.stringify(rapport, null, 2))
+    await nav.close()
+  }
+  process.exit(process.exitCode ?? 0)
+}
 
 if (STUDIO) {
   const OUTILS = [

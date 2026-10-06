@@ -40,6 +40,7 @@
  *   ENCRE_URL=http://127.0.0.1:5412 npm run banc:ui-barre
  */
 
+import { reglerMainPreference } from './prefs-pilote.mjs'
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, recharger } from './pilote.mjs'
 
@@ -301,7 +302,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         await attendre(page, 150)
         await page.click('#hub-tab-prefs')
         await attendre(page, 150)
-        await page.click(`[data-main-choix="${m}"]`)
+        await reglerMainPreference(page, m)
         await attendre(page, 150)
         await page.keyboard.press('Escape')
         await attendre(page, 150)

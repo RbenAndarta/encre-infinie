@@ -42,6 +42,7 @@
  * COMMENT ON LE JOUE :
  *   ENCRE_URL=http://localhost:5174 npm run banc:habillage
  */
+import { reglerApparencePreference } from './prefs-pilote.mjs'
 import { frame, jouer, ouvrir } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
 
@@ -60,13 +61,11 @@ const ECART_VISIBLE = 20
 /* ───────────────────────────── les sondes ───────────────────────────── */
 
 /** Le thème, posé par le vrai gestionnaire. Rend l'apparence RÉSOLUE. */
-const theme = (page, choix) =>
-  page.evaluate((c) => {
-    const b = document.querySelector(`[data-apparence-choix="${c}"]`)
-    if (b === null) return 'bouton absent'
-    b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
-    return document.documentElement.dataset.apparence
-  }, choix)
+const theme = async (page, choix) => {
+  await reglerApparencePreference(page, choix)
+  await page.click('#btn-actions') // Le panneau est fermé avant les pixels d'habillage.
+  return page.evaluate(() => document.documentElement.dataset.apparence)
+}
 
 /**
  * LE PIXEL CENTRAL D'UN ÉLÉMENT, tel que l'écran le compose.
