@@ -27,6 +27,10 @@
 > reprend VÉRIFIE ces commits (diff, bancs rouges sur la base, captures, garde) puis les ramène sur vague10-theme — elle
 > ne recode pas T1. KO préexistants de référence (identiques base/patch) : texte 1, harmonie 1, gomme-echelle 1,
 > gomme-regle 1, effets-zoom 22, gomme-stylet 16.
+> **06/10 ~08:15** — T1a (Préférences en rangées) faite par Codex, sauvée en **d1d194c sur `t1-prose-wip`** à sa limite ;
+> VÉRIFIÉE par Claude (garde PASSE, captures très bonnes, NR identique) ; 5 corrections demandées à Codex pour sa reprise
+> de 12:06 : `docs/codex-analyste/20-CORRECTIONS-T1A-PAR-CLAUDE.md` (dont le cas 4d de banc-ui-p0b : prémisse fausse, PAS
+> une régression — sondé). Après ses corrections : T1a en UN commit sur vague10-theme, rebâtir 4180, geste de Reda.
 >
 > **ENSUITE — T1 « la prose part »** : le plan de Codex est `docs/codex-analyste/16-PLAN-T1-PROSE.md` (90 blocs, une décision chacun, banc rouge mesuré 66/138, harnais dans `preuves/t1-prose/`). La consigne d'implémentation est `15-BRIEF-IMPLEMENTATION-T1.md` : T1a = Préférences en rangées à la Procreate, puis T1b = le reste ; le vocabulaire part en T3+T5. Les chemins Mac du brief (worktree, port 4199, Codex) ne valent pas dans le cloud.
 > Puis, dans l'ordre de l'audit § 6 :
