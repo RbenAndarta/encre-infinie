@@ -3,6 +3,7 @@ import type { Camera } from './camera'
 import type { LayerStack } from './layers'
 import { onPopoverChange, togglePopover } from './tools'
 import { hubVue } from './prefs'
+import { poserLectures } from './panneau-ui'
 
 /**
  * VAGUE 7, TRANCHE 1 — EXPORT PNG / JPEG (docs/vague7-tranches.md rangée 7.1).
@@ -76,7 +77,7 @@ export interface SvgHooks {
     cadre: ExportCadre,
     fond: boolean,
     format: FormatVectoriel,
-  ): { refus: string | null; lecture: string; avertissements: string[] }
+  ): { refus: string | null; lecture: string; avertissements: string[]; lecturesUi: string[] }
   exporter(cadre: ExportCadre, fond: boolean, format: FormatVectoriel): void
 }
 
@@ -151,6 +152,9 @@ export interface ExportPlan {
   octets: number
   /** Non nul = rien ne sera exporté, et voici pourquoi, avec les chiffres. */
   refus: string | null
+  /** Le refus en une ligne courte pour le panneau (cause · sortie) ; le
+   * détail chiffré reste `refus`, recopié dans l'Aide. */
+  refusCourt?: string | null
   lecture: string
   /**
    * Ce que l'image AURA de différent de l'aperçu, dit AVANT le clic. Jumeau de
@@ -377,6 +381,7 @@ export class Exporteur {
         return {
           w: 0, h: 0, cadreW: 0, cadreH: 0, resolution: 1, monde: null, octets: 0,
           refus: m, lecture: m, avertissements: [],
+          refusCourt: d.cadre === 'region' ? 'Aucune région choisie' : d.cadre === 'selection' ? 'Aucune sélection' : 'Aucune encre visible',
         }
       }
       monde = b
@@ -402,7 +407,9 @@ export class Exporteur {
     }
 
     const octets = w * h * 4
-    const refus = this.refuser(d, w, h, coteMax, monde)
+    const refusBref = this.refuser(d, w, h, coteMax, monde)
+    const refus = refusBref?.long ?? null
+    const refusCourt = refusBref?.court ?? null
     const lecture = refus
       ? refus
       : `${nb(w)} × ${nb(h)} px — ${mo(octets)} de pixels bruts (RGBA). ${hypothese}.`
@@ -426,7 +433,7 @@ export class Exporteur {
         )
       }
     }
-    return { w, h, cadreW, cadreH, resolution, monde, octets, refus, lecture, avertissements }
+    return { w, h, cadreW, cadreH, resolution, monde, octets, refus, refusCourt, lecture, avertissements }
   }
 
   /** Le refus, chiffré, ou `null`. Il dit toujours ce qui EST possible : un
@@ -437,19 +444,21 @@ export class Exporteur {
     h: number,
     coteMax: number,
     monde: ExportPlan['monde'],
-  ): string | null {
+  ): { long: string; court: string } | null {
     if (w <= coteMax && h <= coteMax && w * h <= PLAFOND_PIXELS) return null
     const cause =
       w > coteMax || h > coteMax
         ? `le maximum est ${nb(coteMax)} px de côté (lu sur ce GPU)`
         : `le maximum est ${dec(PLAFOND_PIXELS / 1e6, 0)} Mpx au total (${mo(PLAFOND_PIXELS * 4)} de pixels bruts)`
     let sortie: string
+    let court: string
     if (d.cadre === 'vue') {
       const max = Math.min(coteMax / w, coteMax / h, Math.sqrt(PLAFOND_PIXELS / (w * h))) * d.taille
       sortie =
         max >= 1
           ? `Redescendez à ×${Math.floor(max)}.`
           : "Même ×1 ne tient pas : réduisez la fenêtre du navigateur, ou exportez « Tout le dessin » à une taille choisie."
+      court = max >= 1 ? `Trop grand · redescends à ×${Math.floor(max)}` : 'Trop grand · réduis la fenêtre'
     } else {
       // `taille` EST le plus grand côté de l'image : la borne de côté vaut donc
       // `coteMax` tel quel, et celle de surface se résout en une ligne —
@@ -459,8 +468,9 @@ export class Exporteur {
       const grand = Math.max(bw, bh)
       const parSurface = grand * Math.sqrt(PLAFOND_PIXELS / (bw * bh))
       sortie = `Au maximum ${nb(Math.floor(Math.min(coteMax, parSurface)))} px de plus grand côté.`
+      court = `Trop grand · maximum ${nb(Math.floor(Math.min(coteMax, parSurface)))} px de côté`
     }
-    return `${nb(w)} × ${nb(h)} px demandés — ${cause}. ${sortie}`
+    return { long: `${nb(w)} × ${nb(h)} px demandés — ${cause}. ${sortie}`, court }
   }
 
   /**
@@ -1039,7 +1049,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
     const v = tailleEl.value
     if (!v.startsWith('cm:')) return null
     const cm = Number(v.slice(3))
-    return `Impression : ${dpi()} dpi sur ${String(cm).replace('.', ',')} cm = ${nb(pxPour(cm))} px de plus grand côté.`
+    return `Impression : ${String(cm).replace('.', ',')} cm · ${dpi()} dpi\nGrand côté : ${nb(pxPour(cm))} px`
   }
 
   /** La ligne de lecture : les pixels exacts, la mémoire, et les HYPOTHÈSES du
@@ -1065,16 +1075,26 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
       // même ligne que le devis : jamais un aplatissement muet, et jamais une
       // découverte après coup dans un fichier déjà écrit.
       const av = note === null ? p.avertissements : [...p.avertissements, note]
-      const tete = [p.lecture, impressionLigne()].filter((x) => x !== null).join('\n')
-      lectureEl.textContent = av.length > 0 ? `${tete}\n⚠ ${av.join('\n⚠ ')}` : tete
+      const lignes = [...p.lecturesUi, ...(impressionLigne()?.split('\n') ?? [])]
+      if (note !== null) lignes.push('⚠ PNG/JPEG : encre non sélectionnée incluse')
+      poserLectures(lectureEl, lignes)
+      const details = document.getElementById('exp-details')
+      if (details !== null) details.textContent = [p.lecture, ...av].join('\n')
       lectureEl.classList.toggle('refus', p.refus !== null)
       return
     }
     const plan = exporteur.planifier(d)
-    const lignes = [plan.lecture, impressionLigne()].filter((x) => x !== null)
-    for (const a of plan.avertissements) lignes.push(`⚠ ${a}`)
-    if (note !== null) lignes.push(`⚠ ${note}`)
-    lectureEl.textContent = lignes.join('\n')
+    // Un refus dit sa CAUSE et sa sortie DANS le panneau (règle de Reda : jamais
+    // d'état sans indicateur ni sortie) ; les dimensions d'un refus valent 0 et
+    // ne s'affichent pas. Le détail chiffré reste dans l'Aide.
+    const lignes = plan.refus !== null
+      ? [`⚠ ${plan.refusCourt ?? 'Export indisponible'}`]
+      : [`${nb(plan.w)} × ${nb(plan.h)} px`, `Mémoire brute : ${mo(plan.octets)}`, ...(impressionLigne()?.split('\n') ?? [])]
+    if (plan.avertissements.length > 0) lignes.push('⚠ Netteté plus fine dans le fichier')
+    if (note !== null) lignes.push('⚠ Encre non sélectionnée incluse dans le cadre')
+    poserLectures(lectureEl, lignes)
+    const details = document.getElementById('exp-details')
+    if (details !== null) details.textContent = [plan.lecture, ...plan.avertissements, note].filter((x) => x !== null).join('\n')
     lectureEl.classList.toggle('refus', plan.refus !== null)
   }
 

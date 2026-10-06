@@ -1,3 +1,4 @@
+import { fermerBulles, poserLectures } from './panneau-ui'
 import {
   BASE_DEFAUT, SecoursSansSource, ecrireSecours, infoSecours, oublierSecours,
   promouvoirSecours, restaurerSecours, sousVerrouEcriture, type InfoSecours,
@@ -81,6 +82,8 @@ export interface DocEntree {
    * confondre ferait qu'un index abîmé ouvrirait un AUTRE document que le
    * dernier au démarrage, ce qui est bien pire que la ligne en trop. */
   alerte?: string
+  /** La même alerte en une ligne courte, visible sur la carte (toucher et clavier compris). */
+  alerteCourt?: string
 }
 
 export interface GalerieHote {
@@ -253,6 +256,7 @@ function valider(brut: unknown[]): { liste: DocEntree[]; alertes: string[] } {
         // le même document), mais en supprimer une effacerait l'autre — la
         // suppression ne touchera donc que le catalogue (cf. `supprimerDoc`).
         e.alerte = `partage sa base avec « ${jumeau} » — supprimer ne retirera que cette ligne`
+        e.alerteCourt = `Base partagée avec « ${jumeau} »`
         alertes.push(`« ${e.nom} » et « ${jumeau} » désignent la même base « ${e.base} »`)
       } else {
         bases.set(e.base, e.nom)
@@ -578,6 +582,7 @@ export function closeGalerie(): boolean {
    * dure et le panneau se referme tout seul quand elle réussit.
    */
   if (occupe) return true
+  fermerBulles(el)
   ouvert = false
   el.classList.remove('ouvert')
   btnGalerie?.classList.remove('actif')
@@ -693,16 +698,21 @@ function carte(e: DocEntree): HTMLElement {
 
   const meta = document.createElement('div')
   meta.className = 'gal-meta'
-  meta.textContent = estCourant
-    ? `ouvert · ${hote?.traits() ?? 0} traits · modifié ${jour(e.modifie)}`
-    : `modifié ${jour(e.modifie)}`
+  poserLectures(meta, [
+    ...(estCourant ? [`Ouvert · ${hote?.traits() ?? 0} traits`] : []),
+    `Modifié : ${jour(e.modifie)}`,
+  ])
   c.appendChild(meta)
 
   for (const msg of [e.illisible, e.alerte]) {
     if (msg === undefined) continue
     const mal = document.createElement('div')
     mal.className = 'gal-alerte'
-    mal.textContent = msg
+    // La CAUSE reste lisible sur la carte (un `title` seul est invisible au
+    // toucher et au clavier) ; la phrase complète reste en infobulle et dans l'Aide.
+    mal.textContent = msg === e.illisible ? '⚠ Illisible · aucune base associée' : `⚠ ${e.alerteCourt ?? 'Base partagée'}`
+    mal.title = msg
+    mal.setAttribute('role', 'alert')
     c.appendChild(mal)
   }
 
@@ -849,7 +859,8 @@ function rendreSecours(): void {
   const regle = document.createElement('div')
   regle.className = 'gal-secours-regle'
   regle.textContent =
-    'La dernière suppression est gardée — une nouvelle suppression la remplace.'
+    '⚠ Prochaine suppression : remplace le dernier secours'
+  regle.setAttribute('role', 'alert')
   txt.append(titre, ligneNom, regle)
   zone.appendChild(txt)
   const bouton = (libelle: string, titre: string, action: () => void): HTMLButtonElement => {
@@ -891,29 +902,28 @@ function rendreSecours(): void {
 
 function rendre(): void {
   if (grilleEl === null || compteEl === null || noteEl === null) return
+  // Cette nouvelle porte respecte le même verrou que les commandes de carte.
+  for (const b of el?.querySelectorAll<HTMLButtonElement>('[data-ui-info],[data-ui-aide]') ?? []) {
+    if (b.disabled !== occupe) b.disabled = occupe
+  }
   rendreSecours()
   grilleEl.textContent = ''
   for (const e of entrees) grilleEl.appendChild(carte(e))
   compteEl.textContent = occupe
     ? 'changement de document…'
     : `${entrees.length} document${entrees.length > 1 ? 's' : ''}`
-  // La date affichée DIT son hypothèse (leçon n°78) : elle vient de la dernière
-  // écriture disque connue de la Galerie, pas d'une observation continue.
-  const lignes = [
-    "« Modifié » = dernière écriture sur le disque vue par la Galerie (elle se rafraîchit à l'ouverture de ce panneau et quand tu changes de document).",
-  ]
+  const lignes = ['Exporte régulièrement une copie en .encre.']
   if (!indexVivant) {
-    lignes.push(
-      "⚠ L'index de galerie est indisponible : ton document est ouvert normalement, mais les changements faits ici ne seront pas retenus.",
-    )
+    lignes.push('⚠ Index de Galerie indisponible', '⚠ Changements du catalogue non enregistrés')
   }
   if (hote?.stockagePersistant() === false) {
-    lignes.push(
-      "⚠ Ton navigateur n'a pas promis de garder tes documents : s'il manque de place, il peut les effacer. Exporte régulièrement en .encre.",
-    )
+    lignes.push('⚠ Stockage non garanti', '⚠ Le navigateur peut les effacer')
   }
-  for (const a of alertesIndex) lignes.push(`⚠ ${a}`)
-  noteEl.textContent = lignes.join(' ')
+  if (alertesIndex.length > 0 && indexVivant) lignes.push(`⚠ Index : ${alertesIndex.length} anomalie(s) · voir l’Aide`)
+  poserLectures(noteEl, lignes)
+  const details = document.getElementById('gal-details-index')
+  if (details !== null) details.textContent = alertesIndex.join('\n')
+
 }
 
 // ------------------------------------------------------------------ opérations

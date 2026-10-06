@@ -1,6 +1,6 @@
 import { installApparence, setChoixApparence, type Apparence, type ChoixApparence } from './theme'
 import { ACTIONS, ACTIONS_LIBELLE, compiler, conflits, GESTES_USINE, type ActionGeste } from './gestes'
-import { auBoutonUi, fermerBulles } from './panneau-ui'
+import { auBoutonUi, fermerBulles, poserLectures } from './panneau-ui'
 
 /**
  * PRÉFÉRENCES D'APPLICATION (vague 10, T1) — le socle, et le hub qui l'héberge.
@@ -630,6 +630,8 @@ function afficherPagePrefs(page: PagePrefs, focaliser: boolean): void {
 export function reinitialiserNavigationPrefs(): void {
   const root = document.getElementById('hub-vue-prefs')
   if (root === null) return
+  const hub = document.getElementById('actions')
+  if (hub !== null) fermerBulles(hub)
   const actif = document.activeElement
   if (actif instanceof HTMLElement && root.contains(actif)) actif.blur()
   afficherPagePrefs('accueil', false)
@@ -648,6 +650,8 @@ export function prefsEchap(): boolean {
 }
 
 export function hubVue(vue: HubVue): void {
+  const hub = document.getElementById('actions')
+  if (hub !== null) fermerBulles(hub)
   if (vue !== 'prefs') reinitialiserNavigationPrefs()
   for (const v of VUES) {
     const onglet = document.getElementById(`hub-tab-${v}`)
@@ -690,50 +694,21 @@ function majInfos(): void {
   const ms = performance.now() - t0
 
   const elDoc = document.getElementById('info-doc')
-  if (elDoc !== null) {
-    elDoc.textContent =
-      doc === null
-        ? "Document local, sans nom — la galerie n'est pas disponible dans ce navigateur."
-        : `« ${doc.nom} »` +
-          (doc.modifie > 0
-            ? ` — enregistré le ${new Date(doc.modifie).toLocaleDateString('fr-FR')} à ${new Date(doc.modifie).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
-            : ' — jamais enregistré depuis l’ouverture')
-  }
-
+  if (elDoc !== null) elDoc.textContent = doc?.nom ?? 'Sans nom'
+  const elStockage = document.getElementById('info-stockage')
+  if (elStockage !== null) poserLectures(elStockage, doc === null
+    ? ['⚠ Galerie indisponible dans ce navigateur']
+    : [doc.modifie > 0 ? `Enregistré : ${new Date(doc.modifie).toLocaleDateString('fr-FR')} · ${new Date(doc.modifie).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'Jamais enregistré depuis l’ouverture'])
   const elC = document.getElementById('info-contenu')
-  if (elC !== null) {
-    // Les deux comptes sont NOMMÉS. « Effacés » veut dire annulables : rien
-    // n'est détruit tant que la session vit, et un export n'emporte pas la
-    // corbeille — c'est la promesse du format, elle mérite d'être lisible ici.
-    elC.textContent =
-      `${nb(tr.vivants)} trait${tr.vivants > 1 ? 's' : ''} vivant${tr.vivants > 1 ? 's' : ''}, ` +
-      `${nb(tr.effaces)} effacé${tr.effaces > 1 ? 's' : ''} (annulables, jamais exportés) · ` +
-      `${nb(ca.calques)} calque${ca.calques > 1 ? 's' : ''}` +
-      (ca.groupes > 0 ? `, ${nb(ca.groupes)} groupe${ca.groupes > 1 ? 's' : ''}` : '')
-  }
-
+  if (elC !== null) poserLectures(elC, [`${nb(tr.vivants)} traits · ${nb(ca.calques)} calques`, `${nb(tr.effaces)} traits effacés, annulables`, `${nb(ca.groupes)} groupes`])
   const elE = document.getElementById('info-etendue')
   if (elE !== null) {
-    if (et === null) {
-      elE.textContent = 'Aucune encre visible — le canvas est vide, ou tous les calques sont masqués.'
-    } else {
+    if (et === null) poserLectures(elE, ['Aucune encre visible'])
+    else {
       const w = et.x1 - et.x0
       const h = et.y1 - et.y0
-      /**
-       * L'ÉQUIVALENCE DE SURFACE, et ses hypothèses écrites.
-       *
-       * Notre canvas n'a ni bord ni DPI : « largeur × hauteur en pixels » n'a
-       * pas de sens ici, et le handbook s'appuie précisément dessus. La
-       * transposition honnête est celle d'Endless Paper — dire l'étendue de
-       * l'ENCRE, et la traduire en surface familière. Le facteur est déclaré :
-       * une unité monde = un pixel de dessin au zoom 1, et une page A4 fait
-       * 210 × 297 mm à 96 ppp, soit 794 × 1123 px.
-       */
       const a4 = (w * h) / (794 * 1123)
-      elE.textContent =
-        `${nb(w)} × ${nb(h)} unités monde — environ ${a4 < 0.1 ? a4.toFixed(2).replace('.', ',') : nb(a4)} page${a4 >= 2 ? 's' : ''} A4 ` +
-        `(une unité = un pixel de dessin au zoom 1 ; A4 à 96 ppp = 794 × 1123). ` +
-        `Calculé en ${ms.toFixed(1).replace('.', ',')} ms à l'ouverture de cet onglet.`
+      poserLectures(elE, [`${nb(w)} × ${nb(h)} unités de dessin`, `≈ ${a4 < 0.1 ? a4.toFixed(2).replace('.', ',') : nb(a4)} pages A4 · 96 ppp`, `Calcul : ${ms.toFixed(1).replace('.', ',')} ms`])
     }
   }
 

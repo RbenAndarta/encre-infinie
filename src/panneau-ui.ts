@@ -55,3 +55,21 @@ export function installerBulles(root: ParentNode, ouvrirAide: (cible: string) =>
     })
   }
 }
+
+/** Lectures courtes, une donnée par ligne ; les pertes restent des alertes.
+ * Appelé seulement à l’ouverture ou au réglage d’un panneau, jamais par frame. */
+export function poserLectures(root: HTMLElement, lignes: readonly string[]): void {
+  if (root.textContent === lignes.join('')) return
+  const fragment = document.createDocumentFragment()
+  for (const texte of lignes) {
+    if (!texte) continue
+    const ligne = document.createElement('div')
+    ligne.textContent = texte
+    if (texte.startsWith('⚠')) {
+      ligne.className = 'ui-alerte'
+      ligne.setAttribute('role', 'alert')
+    }
+    fragment.appendChild(ligne)
+  }
+  root.replaceChildren(fragment)
+}

@@ -2,6 +2,7 @@ import type { Camera } from './camera'
 import type { LayerStack, RejeuMemo } from './layers'
 import type { StrokeRec } from './types'
 import { onPopoverChange, togglePopover } from './tools'
+import { poserLectures } from './panneau-ui'
 
 /**
  * VAGUE 10, TRANCHE 8 — LE REJEU VIDÉO WebM (docs/vague10-tranches.md §T8).
@@ -256,9 +257,9 @@ export class Rejeu {
    * CE QUE LE REJEU PRODUIRAIT, sans rien toucher — la ligne de lecture du
    * panneau, refus compris, LU AVANT le clic et pas après (règle UX de Reda).
    */
-  devis(dureeS: number): { refus: string | null; lecture: string; avertissements: string[] } {
+  devis(dureeS: number): { refus: string | null; lecture: string; avertissements: string[]; lecturesUi: string[] } {
     const refus = this.refuser()
-    if (refus !== null) return { refus, lecture: refus, avertissements: [] }
+    if (refus !== null) return { refus, lecture: refus, avertissements: [], lecturesUi: [`⚠ ${this.refuserBref()?.court ?? 'Rejeu indisponible'}`] }
     const vivants = this.hote.chronologie()
     const w = Math.round(this.hote.canvas.width)
     const h = Math.round(this.hote.canvas.height)
@@ -313,32 +314,45 @@ export class Rejeu {
         `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} ${aplats > 1 ? 'ne sont' : 'n’est'} pas encore ${aplats > 1 ? 'rejoués' : 'rejoué'} : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
-    return { refus: null, lecture, avertissements }
+    const lecturesUi = [`${nb(vivants.length)} traits · ${nb(dureeS)} s visées`, `${nb(w)} × ${nb(h)} px · ${FPS} im/s maximum`, `Poids maximum : ${mo(octets)}`, `Débit maximum : ${nb(DEBIT_BPS / 1e6)} Mb/s`, '⚠ Dessin gelé pendant le rejeu']
+    if (verrouilles > 0) lecturesUi.push(`⚠ Épaisseur verrouillée : ${nb(verrouilles)} trait(s) absents`)
+    if (doux > 0) lecturesUi.push(`⚠ Traits doux absents : ${nb(doux)}`)
+    if (images > 0) lecturesUi.push(`⚠ Images absentes : ${nb(images)}`)
+    if (aplats > 0) lecturesUi.push(`⚠ Aplats absents : ${nb(aplats)}`)
+    return { refus: null, lecture, avertissements, lecturesUi }
   }
 
   /** Les refus, dans l'ordre où ils coûtent le moins cher à découvrir. Chacun
    * nomme sa sortie : un refus qui ne dit pas ce qui EST possible est une porte
    * fermée sans poignée. */
   private refuser(): string | null {
-    if (this.actif()) return 'Un rejeu est déjà en cours.'
+    return this.refuserBref()?.long ?? null
+  }
+
+  /** Le même refus, avec sa ligne COURTE pour le panneau (cause · sortie) :
+   * un seul jeu de conditions, deux longueurs de texte. */
+  private refuserBref(): { long: string; court: string } | null {
+    const r = (long: string, court: string): { long: string; court: string } => ({ long, court })
+    if (this.actif()) return r('Un rejeu est déjà en cours.', 'Rejeu déjà en cours')
     if (!this.hote.moteurChunke()) {
-      return "Rejeu impossible en moteur de repli (?legacy=1) : il n'a pas de champ de chunks à reconstruire. Rechargez sans ?legacy=1."
+      return r("Rejeu impossible en moteur de repli (?legacy=1) : il n'a pas de champ de chunks à reconstruire. Rechargez sans ?legacy=1.", 'Moteur de repli · recharge sans ?legacy=1')
     }
-    if (this.hote.gesteActif()) return 'Terminez le geste avant de lancer le rejeu.'
+    if (this.hote.gesteActif()) return r('Terminez le geste avant de lancer le rejeu.', 'Termine le geste en cours')
     // LA VACUITÉ SE PROUVE SUR LE DOCUMENT (leçon n°48). Un champ de chunks vide
     // ne dit rien du contenu — il dit que la vue est ailleurs.
     const vivants = this.hote.chronologie()
     if (vivants.length === 0) {
-      return "Rien à rejouer : ce document n'a aucun trait. Dessinez d'abord."
+      return r("Rien à rejouer : ce document n'a aucun trait. Dessinez d'abord.", 'Aucun trait à rejouer')
     }
     if (vivants.length > PLAFOND_TRAITS) {
-      return (
+      return r(
         `Rejeu refusé : ${nb(vivants.length)} traits vivants, le plafond est ${nb(PLAFOND_TRAITS)} — ` +
-        `le rejeu tient un SECOND champ de chunks le temps de l'enregistrement, donc la mémoire des traits double.`
+        `le rejeu tient un SECOND champ de chunks le temps de l'enregistrement, donc la mémoire des traits double.`,
+        `Trop de traits · maximum ${nb(PLAFOND_TRAITS)}`,
       )
     }
     if (this.hote.etendue() === null) {
-      return "Rien à cadrer : aucune encre visible (tous les calques sont masqués ?)."
+      return r('Rien à cadrer : aucune encre visible (tous les calques sont masqués ?).', 'Aucune encre visible')
     }
     if (sabotageEncodeur || mimeDisponible() === null) {
       const n = navigator.userAgent.includes('Firefox')
@@ -346,7 +360,7 @@ export class Rejeu {
         : navigator.userAgent.includes('Safari') && !navigator.userAgent.includes('Chrome')
           ? 'Safari'
           : 'ce navigateur'
-      return `Rejeu impossible : ${n} n'encode pas le WebM (MediaRecorder). Chrome et Edge le font ; l'export PNG, lui, marche partout.`
+      return r(`Rejeu impossible : ${n} n'encode pas le WebM (MediaRecorder). Chrome et Edge le font ; l'export PNG, lui, marche partout.`, `${n} n'encode pas la vidéo`)
     }
     return null
   }
@@ -726,9 +740,9 @@ export function installRejeu(hote: RejeuHote): Rejeu {
   function majLecture(): void {
     if (lectureEl === null) return
     const d = rejeu.devis(duree())
-    const lignes = [d.lecture]
-    for (const a of d.avertissements) lignes.push(`⚠ ${a}`)
-    lectureEl.textContent = lignes.join('\n')
+    poserLectures(lectureEl, d.lecturesUi)
+    const details = document.getElementById('rej-details')
+    if (details !== null) details.textContent = [d.lecture, ...d.avertissements].join('\n')
     lectureEl.classList.toggle('refus', d.refus !== null)
   }
 

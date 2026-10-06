@@ -97,6 +97,7 @@ export interface PlanVectoriel {
   refus: string | null
   avertissements: string[]
   lecture: string
+  lecturesUi: string[]
 }
 
 // ------------------------------------------------------------------ lisibilité
@@ -226,46 +227,54 @@ export function planifierVectoriel(
   const points = inv.pointsBruts
   const octets = points * fmt.octetsParPoint
   const av: string[] = []
+  const pertes: string[] = []
+  const avertir = (detail: string, court: string): void => { av.push(detail); pertes.push(`⚠ ${court}`) }
   if (inv.gommes > 0) {
-    av.push(
+    avertir(
       inv.gommes > 1
         ? `${nb(inv.gommes)} coups de gomme ne peuvent pas être représentés : le ${fmt.nom} n'a pas de test de profondeur, l'encre sortira NON GOMMÉE.`
         : `Un coup de gomme ne peut pas être représenté : le ${fmt.nom} n'a pas de test de profondeur, l'encre sortira NON GOMMÉE.`,
+      `Encre NON GOMMÉE · ${nb(inv.gommes)} gomme(s)`,
     )
   }
   if (inv.blendsPerdus.length > 0) {
     const noms = inv.blendsPerdus.map((b) => `« ${b.nom} » (${b.blend})`).join(', ')
-    av.push(`Modes de fusion sans équivalent ${fmt.nom}, ramenés à Normal : ${noms}.`)
+    avertir(`Modes de fusion sans équivalent ${fmt.nom}, ramenés à Normal : ${noms}.`, `Fusion ramenée à Normal · ${inv.blendsPerdus.length} calque(s)`)
   }
   if (inv.alphaLock > 0) {
-    av.push(
+    avertir(
       `${nb(inv.alphaLock)} trait${inv.alphaLock > 1 ? 's ont' : ' a'} été tracé${inv.alphaLock > 1 ? 's' : ''} sous Alpha Lock : en ${fmt.nom} l'encre s'étalera partout où sa géométrie va.`,
+      `Verrou alpha ignoré · ${nb(inv.alphaLock)} trait(s)`,
     )
   }
   if (inv.ecretes.length > 0) {
-    av.push(`Écrêtage non représenté (calques ${inv.ecretes.join(', ')}) : ils sortiront entiers.`)
+    avertir(`Écrêtage non représenté (calques ${inv.ecretes.join(', ')}) : ils sortiront entiers.`, `Écrêtage ignoré · ${inv.ecretes.length} calque(s)`)
   }
   if (inv.boutsCoupes > 0) {
-    av.push(`${nb(inv.boutsCoupes)} bout(s) de trait découpé(s) ressortiront ARRONDIS (le tranchage net est une opération de rendu).`)
+    avertir(`${nb(inv.boutsCoupes)} bout(s) de trait découpé(s) ressortiront ARRONDIS (le tranchage net est une opération de rendu).`, `Bouts arrondis · ${nb(inv.boutsCoupes)} trait(s)`)
   }
   if (inv.doux > 0) {
-    av.push(
+    avertir(
       `${nb(inv.doux)} trait${inv.doux > 1 ? 's' : ''} DOUX (aérographe) ${inv.doux > 1 ? 'sortiront' : 'sortira'} en contour NET, sans leur bord doux ni leur opacité variable : leur dégradé de couverture n'a pas encore d'équivalent ${fmt.nom} (image ou masque doux : à venir). L'export PNG, lui, le rend tel qu'à l'écran.`,
+      `Doux : contour NET · ${nb(inv.doux)} trait(s)`,
     )
   }
   if (inv.aplats > 0) {
-    av.push(
+    avertir(
       `${nb(inv.aplats)} aplat${inv.aplats > 1 ? 's' : ''} (pot de peinture) ${inv.aplats > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : leur export vectoriel n'existe pas encore. L'export PNG, lui, les rend tels qu'à l'écran.`,
+      `Aplats absents · ${nb(inv.aplats)}`,
     )
   }
   if (inv.images > 0) {
-    av.push(
+    avertir(
       `${nb(inv.images)} image${inv.images > 1 ? 's' : ''} ${inv.images > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : leur export n'existe pas encore.`,
+      `Images absentes · ${nb(inv.images)}`,
     )
   }
   if (inv.opacitesGroupe.length > 0) {
-    av.push(
+    avertir(
       `Opacité de calque appliquée TRAIT PAR TRAIT (${inv.opacitesGroupe.join(', ')}) : là où deux traits d'un même calque se recouvrent, le fichier sera plus dense que l'écran.`,
+      `Recouvrements plus denses · ${inv.opacitesGroupe.length} calque(s)`,
     )
   }
   const refus =
@@ -277,5 +286,11 @@ export function planifierVectoriel(
         ? `Ce ${fmt.nom} ferait environ ${mo(octets)} (${nb(traits)} traits, ${nb(points)} points de tracé) — au-delà du budget de ${mo(fmt.budget)}. ${fmt.sortie}`
         : null
   const lecture = refus ?? `≈ ${mo(octets)} — ${nb(traits)} traits, ${nb(points)} points de tracé. ${fmt.hypothese}`
-  return { traits, points, octets, refus, avertissements: av, lecture }
+  const lecturesUi = [`≈ ${mo(octets)} estimés`, `${nb(traits)} traits · ${nb(points)} points`]
+  if (refus !== null) {
+    lecturesUi.push(traits === 0 ? `⚠ Aucune encre exportable en ${fmt.nom}` : `⚠ Budget dépassé · maximum ${mo(fmt.budget)}`)
+    lecturesUi.push('⚠ Choisir PNG ou Vue actuelle')
+  }
+  lecturesUi.push(...pertes)
+  return { traits, points, octets, refus, avertissements: av, lecture, lecturesUi }
 }
