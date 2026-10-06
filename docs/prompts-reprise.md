@@ -52,6 +52,11 @@
 >
 > Petite tranche en attente : bibliothèque ouverte depuis la Gomme → la pastille `.ouvert` reste sur le bouton Brosse (`BOUTON_DE_POPOVER`).
 >
+> **iPad (06/10)** : Reda a testé le build sur iPad (Safari, Wi-Fi) — « ça fonctionne », taps 2/3 doigts OK. Une
+> **batterie de tests iPad/Safari tactile est à prévoir PLUS TARD** (pas maintenant, décision de Reda) : Pencil pression/
+> inclinaison/survol, appui long Safari, pincement page vs toile, Scribble, 4-5 doigts, WebGL/mémoire iPad, import d'image
+> et copie de lien (exigent https).
+>
 > **APRÈS LE BLOC 7 — le vrai bug du lasso**. La sélection au lasso DÉFORME les traits sur sa ligne de coupe : copier une sélection partielle dans un calque + Alpha Lock le montre. Cause : la coupe transverse reconstruit les bords en rubans (aiguilles, coins perdus). Cure conçue : la coupe exacte « trait intact + pochoir », `docs/conception-coupe-exacte.md` § 13, protocole stencil R4-slots ; tranche 1 sous drapeau. Les analyses de Codex sont dans `docs/codex-analyste/` (10 → 13).
 >
 > **Spécificités du cloud** :
