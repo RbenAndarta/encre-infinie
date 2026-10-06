@@ -1,0 +1,23 @@
+
+> encre-infinie@0.1.0 banc:import-panneaux
+> node bancs/banc-import-panneaux.mjs
+
+
+══ IMPORT — aucun panneau ne montre le document abandonné ══
+  · PRÉMISSE — panneau ouvert, liste juste avant l’import | 5 rangées = document | Repère 5, Repère 4, Repère 3… | OK
+  · PRÉMISSE — le panneau est TOUJOURS ouvert après l’import | ouvert | true | OK
+  · le panneau affiche les repères du DOCUMENT, pas ceux du dessin abandonné | [IA, IB, IC, ID, IE] | [IA, IB, IC, ID, IE] | OK
+  · les dossiers du fichier ont leur entête à l’écran | 1 entête(s) : Dossier importé | 1 : Dossier importé · 2 | OK
+  · aucune rangée du document abandonné ne subsiste (elles seraient inertes) | 0 rangée périmée | 0 | OK
+  ⊘ CONTRE-PREUVE — une liste délibérément fausse est vue comme fausse | doit tomber : DOM = document | « RANGÉE FANTÔME » injecté → différent | TOMBE (bon)
+  · les rangées rafraîchies sont VIVANTES — un glisser agit sur le document | l’ordre change (« IE » remonte) | → IE,IA,IB,IC,ID | OK
+  · PRÉMISSE — la caméra du fichier est restaurée (elle diffère de celle d’avant) | x = 12345 · ×2 | x = 12345 · ×2 | OK
+  · 🏠 Session — après l’import, elle vaut la pose DU DOCUMENT IMPORTÉ | x = 12345 · ×2 (la caméra du fichier) | {"x":12345,"y":6789,"zoom":2,"angle":0} | OK
+  · PRÉMISSE — le second fichier est accepté | ok | true  | OK
+  · inventaire · le panneau des CALQUES ouvert suit le document importé | [Calque importé] | [Calque importé] | OK
+  · PRÉMISSE — fond du fichier ÉGAL au fond courant, et aucun groupe avant | égal · 0 groupe | fond égal · 0 groupe(s) | OK
+  · PRÉMISSE — le fichier à groupes est accepté | ok | true  | OK
+  · sentinelle · les entêtes de GROUPE du fichier sont à l’écran, fond identique | 1 entête(s) : Groupe importé | 1 dans le DOM (4 rangées) | OK
+  · aucune erreur de page pendant le banc | 0 | 0 | OK
+  ── 14 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

@@ -1,6 +1,8 @@
 /** T1 : prose permanente, contrôles réels, contre-preuves et sûreté.
  * ENCRE_URL=http://127.0.0.1:4199 ENCRE_PROSE_ETAPE=a npm run banc:prose
- * ENCRE_PROSE_ETAPE=b : toutes les surfaces du plan 16.
+ * ENCRE_PROSE_ETAPE=b1 : Partager, Information, Aide, Galerie.
+ * ENCRE_PROSE_ETAPE=b : plan 16 complet ; le reste est nommé T1b-2 à venir.
+ * Tous les ports sont acceptés sauf 5173, 4180 et 7331.
  * ONLY=actions-prefs,prefs-pression ; ENCRE_PROSE_SORTIE=/private/tmp/encre-prose
  * ENCRE_PROSE_CAPTURES=0 coupe seulement les captures, jamais les assertions.
  * Profil temporaire et headless obligatoires ; aucun import de /src.
@@ -12,10 +14,10 @@ import { interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCur
 import { choisirOutil, reglerTaille } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
-if (new URL(BASE).port !== '4199') throw new Error('banc:prose : seul le port 4199 est autorisé')
+if (['5173', '4180', '7331'].includes(new URL(BASE).port)) throw new Error('banc:prose : port protégé interdit')
 if (process.env.ENCRE_HEADED === '1') throw new Error('banc:prose : Chrome headless obligatoire')
 const ETAPE = process.env.ENCRE_PROSE_ETAPE ?? 'b'
-if (!['a', 'b'].includes(ETAPE)) throw new Error('ENCRE_PROSE_ETAPE attend a ou b')
+if (!['a', 'b1', 'b'].includes(ETAPE)) throw new Error('ENCRE_PROSE_ETAPE attend a, b1 ou b')
 const OUT = resolve(process.env.ENCRE_PROSE_SORTIE ?? '/private/tmp/encre-prose')
 mkdirSync(OUT, { recursive: true })
 const CAPTURES = process.env.ENCRE_PROSE_CAPTURES !== '0'
@@ -52,9 +54,11 @@ cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers
 for(const label of ['Stabilisation','Effilage','Forme','Grain','Dynamique de couleur','Dynamique','Stylet','Propriétés'])cases.push({name:'studio-'+label,root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:new RegExp('^'+label+'$')}).first().click()}});
 cases.push({name:'studio-gomme',root:'#studio',setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-modify')}});
 cases.push({name:'studio-menu-bloc',root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.click('#studio-pad-menu-btn')}});
-cases.push({name:'partager-reference',root:'#actions',setup:async p=>{await p.evaluate(async()=>{let c=document.createElement('canvas');c.width=80;c.height=60;let blob=await new Promise(r=>c.toBlob(r));await window.__encre.referenceCharger(new File([blob],'fixture.png',{type:'image/png'}))});await p.click('#btn-actions')}});
+cases.push({name:'partager-reference',root:'#actions',setup:async p=>{await p.evaluate(async()=>{let c=document.createElement('canvas');c.width=80;c.height=60;let blob=await new Promise(r=>c.toBlob(r));await window.__encre.referenceCharger(new File([blob],'fixture.png',{type:'image/png'}))});await p.click('#btn-actions');await p.locator('#ref-controles').scrollIntoViewIfNeeded()}});
 cases.push({name:'prefs-variantes',root:'#actions',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');for(const [id,v]of [['pref-tap3','vider'],['pref-prediction','12'],['pref-qs-maintien','1500']]){await montrerPreference(p,id);await p.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))},[id,v])}}});
 cases.push({name:'studio-lissage-80',root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:'Stabilisation'}).first().click();await p.evaluate(()=>{const r=[...document.querySelectorAll('#studio-reglages .reglage')];for(const a of r){if(['Filtre de mouvement','Stabilisation'].some(t=>a.querySelector('label')?.textContent===t)){let e=a.querySelector('input');if(e){e.value='0.8';e.dispatchEvent(new Event('input',{bubbles:true}))}}}})}});
+
+for (const [nom, cible] of [['export', '#exp-go'], ['rejeu', '#rej-go'], ['document', '#exp-import']]) cases.push({name:'partager-'+nom,root:'#actions',setup:async p=>{await p.click('#btn-actions');await p.locator(cible).scrollIntoViewIfNeeded()}})
 
 for (const page of PAGES_PREFS) cases.push({ name: 'prefs-' + page, root: '#hub-vue-prefs', setup: (p) => ouvrirPreferences(p, page) })
 
@@ -76,7 +80,7 @@ function snapshot(arg) {
   const normal = (s) => s.replace(/\s+/gu, ' ').trim()
   const mots = (s) => (s.match(/[\p{L}\p{N}]+(?:[’'\-][\p{L}\p{N}]+)*/gu) ?? []).length
   const known = 'p,.sel-rgl-note,.sous-libelle,.lecture,.ui-lecture,[data-ui-lecture],[data-ui-lignes],.ui-lignes,.cc-aide,.cc-alerte,.aj-aide,#ajust-portee,#tx-compte,.gal-meta,.gal-alerte,.gal-secours-meta,.gal-secours-regle,#refajust-info,#ajust-lecture,#pref-gestes-conflit,#pref-courbe-globale .pref-courbe-pied>span,#region-info,#rejeu-texte,#sans-sauvegarde-texte,#filet-texte,#pilotage-texte'
-  const skip = 'button,label,select,textarea,input,canvas,svg,[role="tooltip"],.ui-bulle,#rep-liste,#gal-liste,#palette-list,.calque-nom,.tx-nom'
+  const skip = 'button,label,select,textarea,input,canvas,svg,[role="tooltip"],.ui-bulle,#rep-liste,#gal-liste,#palette-list,.calque-nom,.tx-nom,#info-doc.ui-document-nom'
   const out = []
   const add = (e, text, origine, forceReading = false) => {
     text = normal(text)
@@ -486,7 +490,12 @@ function lireAlerte(sel) {
 
 async function alerteVisible(page, sel) {
   const e = page.locator(sel).first()
-  if (await e.count() && await e.isVisible()) await e.scrollIntoViewIfNeeded()
+  if (await e.count() && await e.isVisible()) {
+    for (let essai = 0; ; essai++) {
+      try { await e.scrollIntoViewIfNeeded(); break }
+      catch (err) { if (essai === 2 || !String(err).includes('not attached')) throw err; await frame(page, 4) }
+    }
+  }
   return page.evaluate(lireAlerte, sel)
 }
 
@@ -503,10 +512,100 @@ async function contrePreuveAlerte(page, j, nom, sel, width) {
 async function mesureSurete(page, j, nom, root, width, height) {
   const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
   row.red = row.violations > 0
+  row.tranche = ETAPE === 'b' && !['#actions', '#galerie'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
   records.push(row)
-  j.cas(`${width} · sûreté ${nom} prose`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+  j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
   await capture(page, 'surete-' + nom, width, height)
   writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
+}
+
+/** Signal de sûreté distinct du seul texte : symbole, alerte live et couleur.
+ * Les contre-preuves utilisent la même assertion, sur la vraie cause active. */
+async function bullesB1(page, j, width, height) {
+  for (const [clef, tab, cible] of [['exp', 'partager', 'aide-partager-export'], ['rej', 'partager', 'aide-partager-rejeu'], ['encre', 'partager', 'aide-partager-encre'], ['ref', 'partager', 'aide-partager-reference'], ['info', 'info', 'aide-information'], ['gal', null, 'aide-galerie']]) {
+    await page.goto(BASE + '/' + (tab ? '?seed=1' : ''), { waitUntil: 'load' })
+    await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+    if (tab) { await page.click('#btn-actions'); await page.click('#hub-tab-' + tab) }
+    else await page.click('#btn-galerie')
+    const bouton = page.locator(`[data-ui-info][aria-controls="${clef}-bulle"]`)
+    const n = await bouton.count()
+    j.cas(`${width} · ${clef} porte ⓘ`, 1, n, n === 1)
+    if (n !== 1) continue // rouge de structure sur la base, pas un contrôle fictif.
+    await bouton.click()
+    const bulle = page.locator('#' + clef + '-bulle')
+    const resume = await bulle.locator('.ui-bulle-texte').evaluate(e => {
+      const r = document.createRange(); r.selectNodeContents(e)
+      const lh = parseFloat(getComputedStyle(e).lineHeight), ys = []
+      for (const b of r.getClientRects()) if (b.width && b.height && !ys.some(y => Math.abs(y - b.top) < lh / 2)) ys.push(b.top)
+      return { lignes: ys.length, texte: e.textContent }
+    })
+    j.cas(`${width} · ${clef} bulle au toucher`, 'ouverte, résumé sur deux lignes maximum', resume, await bulle.isVisible() && resume.lignes > 0 && resume.lignes <= 2 && await bouton.getAttribute('aria-expanded') === 'true')
+    await page.keyboard.press('Escape')
+    const ferme = () => page.evaluate(id => ({ hidden: document.getElementById(id).hidden, expanded: document.querySelector(`[aria-controls="${id}"]`).getAttribute('aria-expanded') }), clef + '-bulle')
+    const sortie = await ferme()
+    j.cas(`${width} · ${clef} Échap ferme la bulle`, 'hidden=true + expanded=false', sortie, sortie.hidden && sortie.expanded === 'false')
+    if (tab) { await page.click('#btn-actions'); await page.click('#hub-tab-' + tab) }
+    else await page.click('#btn-galerie')
+    const retour = await ferme()
+    j.cas(`${width} · ${clef} réouverture sans bulle cachée`, 'hidden=true + expanded=false', retour, retour.hidden && retour.expanded === 'false')
+    if (tab) {
+      await bouton.click(); await page.click('#hub-tab-aide')
+      const change = await ferme()
+      j.cas(`${width} · ${clef} changement d’onglet ferme la bulle`, 'hidden=true + expanded=false', change, change.hidden && change.expanded === 'false')
+      await page.click('#hub-tab-' + tab)
+    }
+    await bouton.focus(); await page.keyboard.press('Enter')
+    j.cas(`${width} · ${clef} bulle au clavier`, 'ouverte', await bulle.isVisible(), await bulle.isVisible())
+    await bulle.locator('[data-ui-aide]').click()
+    const fin = await page.evaluate(id => ({ aide: document.getElementById('aide').classList.contains('ouvert'), actions: document.getElementById('actions').classList.contains('ouvert'), galerie: document.getElementById('galerie').classList.contains('ouvert'), focus: document.activeElement?.id, contenu: document.getElementById(id)?.textContent }), cible)
+    j.cas(`${width} · ${clef} Aide au bon endroit`, 'Aide seule, focus sur le détail non vide', fin, fin.aide && !fin.actions && !fin.galerie && fin.focus === cible && fin.contenu?.trim().length > 30)
+    await capture(page, 'aide-' + clef, width, height)
+  }
+}
+
+async function encreB1(page, cdp, j, width, height) {
+  await sceneSurete(page, 'encre-annule')
+  await choisirOutil(page, 'pinceau')
+  await geste(cdp, segment(430, 460, 670, 460, 16), { type: 'pen', pression: 0.8 })
+  await page.keyboard.press('Meta+z'); await frame(page, 4)
+  const doc = await page.evaluate(() => ({ vivants: window.__encre.strokes.filter(s => !s.deleted).length, effaces: window.__encre.strokes.filter(s => s.deleted).length }))
+  j.cas(`${width} · .encre corbeille réelle`, 'au moins un trait annulé', doc, doc.effaces > 0)
+  await page.click('#btn-actions')
+  const sel = await page.locator('#encre-exclusions').count() ? '#encre-exclusions' : '#hub-vue-partager > p:last-of-type'
+  const av = await alerteVisible(page, sel)
+  j.cas(`${width} · .encre exclusion AVANT validation`, 'traits effacés exclus annoncés', av, av.visible && /traits effacés/i.test(av.texte) && /exclus|non|pas/i.test(av.texte))
+  if (sel === '#encre-exclusions') { await signauxB1(page, j, '.encre', sel, width); await contrePreuveAlerte(page, j, '.encre corbeille', sel, width) }
+  const exp = await page.evaluate(() => window.__encre.encreExporter(false))
+  j.cas(`${width} · .encre exclut réellement les traits effacés`, doc.vivants, exp, exp.ok && exp.traits === doc.vivants && exp.octets > 0)
+  await mesureSurete(page, j, 'encre-corbeille', '#actions', width, height)
+}
+
+async function signauxB1(page, j, nom, sel, width) {
+  if (!['b1', 'b'].includes(ETAPE)) return
+  const lire = () => page.locator(sel).evaluate((root) => {
+    const alertes = [...root.querySelectorAll('.ui-alerte,.gal-secours-regle,.gal-alerte')]
+    if (root.getAttribute('role') === 'alert') alertes.unshift(root)
+    const probe = document.createElement('span'); probe.style.color = 'var(--alerte)'; root.appendChild(probe)
+    const couleur = getComputedStyle(probe).color; probe.remove()
+    return { total: alertes.length, valides: alertes.every((e) => e.textContent.trim().startsWith('⚠') && e.getAttribute('role') === 'alert' && getComputedStyle(e).color === couleur), live: root.getAttribute('aria-live') ?? root.getAttribute('role') }
+  })
+  const bon = m => m.total > 0 && m.valides && ['polite', 'assertive', 'alert'].includes(m.live)
+  const m = await lire()
+  j.cas(`${width} · ${nom} signal d’alerte`, '⚠ + couleur alerte + rôle live/alert', m, bon(m))
+  if (!bon(m)) return // Prémisse déjà KO sur la base ; aucun CP fictif.
+  const cible = page.locator(sel).locator('.ui-alerte,.gal-secours-regle,.gal-alerte').first()
+  const el = await cible.count() ? cible : page.locator(sel)
+  for (const faute of ['symbole', 'couleur', 'rôle']) {
+    const ancien = await el.evaluate((e, f) => {
+      const a = { text: e.textContent, style: e.getAttribute('style'), role: e.getAttribute('role') }
+      if (f === 'symbole') e.textContent = e.textContent.replace('⚠', '')
+      if (f === 'couleur') e.style.color = 'rgb(1, 2, 3)'
+      if (f === 'rôle') e.removeAttribute('role')
+      return a
+    }, faute)
+    try { const faux = await lire(); j.cas(`${width} · CP ${nom} sans ${faute}`, 'signal complet', faux, bon(faux), { contrePreuve: true }) }
+    finally { await el.evaluate((e, a) => { e.textContent = a.text; for (const k of ['style', 'role']) { if (a[k] === null) e.removeAttribute(k); else e.setAttribute(k, a[k]) } }, ancien) }
+  }
 }
 
 const empreinteDocument = (page) => page.evaluate(() => window.__encre.galerieDoc().empreinte)
@@ -542,11 +641,14 @@ async function pertesExportEtRejeu(page, cdp, j, width, height) {
     const annonceGomme = /non gomm|gommage (?:absent|ignor)|gomme[^.]*non représent/i.test(av.texte)
     const annonceDoux = /doux/i.test(av.texte) && /contour net|sans[^.]*bord doux|bord net/i.test(av.texte)
     j.cas(`${width} · ${format.toUpperCase()} avertit AVANT validation`, 'encre non gommée + doux devenus nets, bouton non cliqué', { av, plan: plan.avertissements, go, jamaisExporte }, av.visible && annonceGomme && annonceDoux && go && jamaisExporte === null && plan.avertissements.some((s) => /gomme|gomm/i.test(s)) && plan.avertissements.some((s) => /doux/i.test(s)))
+    await signauxB1(page, j, format.toUpperCase(), '#exp-lecture', width)
     await mesureSurete(page, j, format + '-gomme-doux', '#actions', width, height)
     if (format === 'svg') await contrePreuveAlerte(page, j, 'export gomme/doux', '#exp-lecture', width)
   }
   const av = await alerteVisible(page, '#rej-lecture')
   j.cas(`${width} · omissions rejeu annoncées AVANT lancement`, 'doux, image et aplat absents ; dessin gelé', av, av.visible && /doux/i.test(av.texte) && /image/i.test(av.texte) && /aplat/i.test(av.texte) && /n.appara|absent|manqu|non rejou/i.test(av.texte) && /gelé|suspendu|dessin[^.]*bloqu|dessin[^.]*indispon/i.test(av.texte))
+  await signauxB1(page, j, 'Rejeu', '#rej-lecture', width)
+  await contrePreuveAlerte(page, j, 'rejeu omissions', '#rej-lecture', width)
   await mesureSurete(page, j, 'rejeu-omissions', '#actions', width, height)
   const avant = await empreinteDocument(page)
   const lancement = await page.evaluate(() => window.__encre.rejouer(3, false))
@@ -556,7 +658,7 @@ async function pertesExportEtRejeu(page, cdp, j, width, height) {
   await geste(cdp, segment(500, 600, 650, 600, 8), { type: 'pen', pression: 0.8 })
   await page.keyboard.press('Delete'); await page.keyboard.press('Meta+z')
   j.cas(`${width} · rejeu bloque effectivement le dessin`, avant, await empreinteDocument(page), await empreinteDocument(page) === avant)
-  await mesureSurete(page, j, 'rejeu-actif', '#rejeu-bandeau', width, height)
+  if (ETAPE === 'b') await mesureSurete(page, j, 'rejeu-actif', '#rejeu-bandeau', width, height) // HUD : T1b-2 ; gel et Échap restent éprouvés en b1.
   await page.keyboard.press('Escape'); await frame(page, 4)
   const fin = await page.evaluate(() => ({ p: window.__encre.rejeuProgres(), doc: window.__encre.galerieDoc().empreinte }))
   j.cas(`${width} · rejeu Échap sans modification`, 'actif faux, même document', fin, !fin.p.actif && fin.doc === avant)
@@ -689,6 +791,7 @@ async function galerieSurete(page, j, width, height) {
     const modele = await page.evaluate(() => ({ ...window.__t1Surete, e: window.__encre.ecriture() }))
     const risque = /peut[^.]*effacer|stockage[^.]*non garanti|documents[^.]*effaçables|navigateur[^.]*effacer/i.test(av.texte)
     j.cas(`${width} · Galerie stockage ${accorde ? 'accepté' : 'refusé'}`, 'demande réelle + état modèle + avertissement selon le refus', { modele, av }, modele.demandes >= 1 && modele.e.stockagePersistant === accorde && av.visible && risque === !accorde && /\.encre/i.test(av.texte))
+    if (!accorde) { await signauxB1(page, j, 'Stockage refusé', '#gal-note', width); await contrePreuveAlerte(page, j, 'stockage refusé', '#gal-note', width) }
     await mesureSurete(page, j, accorde ? 'galerie-stockage-accepte' : 'galerie-stockage-refuse', '#galerie', width, height)
   }
   await sceneSurete(page, 'index-indisponible', false)
@@ -696,6 +799,7 @@ async function galerieSurete(page, j, width, height) {
   const avIndex = await alerteVisible(page, '#gal-note')
   const index = await page.evaluate(() => ({ ...window.__t1Surete, g: window.__encre.galerie(), e: window.__encre.ecriture() }))
   j.cas(`${width} · Galerie index réellement indisponible`, 'catalogue refusé, document vivant, avertissement avant toute commande', { index, avIndex }, index.refusIndex >= 1 && !index.g.indexVivant && index.e.enabled && !index.e.lectureSeule && avIndex.visible && /index|catalogue/i.test(avIndex.texte) && /indisponible|non enregistr|non retenu/i.test(avIndex.texte))
+  await signauxB1(page, j, 'Index indisponible', '#gal-note', width)
   await mesureSurete(page, j, 'galerie-index-indisponible', '#galerie', width, height)
   await contrePreuveAlerte(page, j, 'index indisponible', '#gal-note', width)
 
@@ -732,24 +836,98 @@ async function galerieSurete(page, j, width, height) {
   await page.click('#btn-galerie')
   const avSecours = await alerteVisible(page, '#gal-secours')
   j.cas(`${width} · Galerie vrai secours de suppression`, 'copie détruite, réserve relue sur disque, remplacement prochain annoncé', { copie, avSecours }, !copie.encorePresente && copie.secours?.base === copie.entree.base && avSecours.visible && /secours/i.test(avSecours.texte) && /suppression/i.test(avSecours.texte) && /remplac/i.test(avSecours.texte))
+  await signauxB1(page, j, 'Secours', '#gal-secours', width)
+  await contrePreuveAlerte(page, j, 'secours suppression', '#gal-secours', width)
   await mesureSurete(page, j, 'galerie-secours', '#galerie', width, height)
+}
+
+/** Duplication réelle bloquée par une transaction IndexedDB concurrente,
+ * sans remplacer une commande, un état métier ni un reçu de sauvegarde. */
+async function galerieOccupee(page, j, width) {
+  await sceneSurete(page, 'galerie-occupee', false)
+  await page.click('#btn-galerie')
+  const info = page.locator('#galerie [data-ui-info]')
+  const lien = page.locator('#galerie [data-ui-aide]')
+  const n = await info.count() + await lien.count()
+  j.cas(`${width} · Galerie occupée prémisse portes`, 2, n, n === 2)
+  if (n !== 2) return
+  await info.click()
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const E = window.__encre, g = E.galerie(), base = g.docs.find(d => d.id === g.courant)?.base
+    if (!base) return reject(new Error('Galerie occupée : base courante absente'))
+    let expire = false
+    const delai = setTimeout(() => { expire = true; window.__t1HoldGalerie?.release(); reject(new Error('transaction concurrente >4 s')) }, 4000)
+    const req = indexedDB.open(base)
+    req.onerror = () => { clearTimeout(delai); reject(req.error) }
+    req.onsuccess = () => {
+      const db = req.result, stores = [...db.objectStoreNames]
+      if (expire) { db.close(); return }
+      if (!stores.length) { clearTimeout(delai); db.close(); reject(new Error('base sans magasins')); return }
+      const tx = db.transaction(stores, 'readwrite')
+      const hold = window.__t1HoldGalerie = { requetes: 0, libere: false, release: () => { hold.libere = true; tx.abort(); db.close() } }
+      tx.onabort = () => { clearTimeout(delai); db.close(); reject(new Error('transaction concurrente interrompue')) }
+      const lire = () => {
+        const r = tx.objectStore(stores[0]).count()
+        r.onerror = ev => ev.preventDefault()
+        r.onsuccess = () => { if (hold.libere) return; if (++hold.requetes === 1) { clearTimeout(delai); resolve() }; lire() }
+      }
+      lire()
+    }
+  }))
+  const lire = () => page.evaluate(() => ({
+    occupe: window.__encre.galerie().occupe,
+    pending: !window.__t1Duplique.done,
+    requetes: window.__t1HoldGalerie.requetes,
+    disabled: [...document.querySelectorAll('#galerie [data-ui-info],#galerie [data-ui-aide]')].map(b => b.disabled),
+  }))
+  const protege = v => v.occupe && v.pending && v.requetes > 0 && v.disabled.length === 2 && v.disabled.every(Boolean)
+  try {
+    await page.evaluate(() => {
+      const E = window.__encre, g = E.galerie()
+      const empreinte = () => JSON.stringify(E.strokes.map(s => [s.id, s.deleted, s.color, s.originX, s.originY, Array.from(s.points)]))
+      const d = window.__t1Duplique = { done: false, ids: g.docs.map(d => d.id), avant: empreinte(), empreinte }
+      E.galerieOps.dupliquer(g.courant).then(() => { d.done = true }, err => { d.erreur = String(err); d.done = true })
+    })
+    await page.waitForFunction(() => window.__encre.galerie().occupe, null, { timeout: 4000 })
+    const v = await lire()
+    j.cas(`${width} · Galerie vraie duplication en attente`, 'occupe + commande pending + transaction native active', v, v.occupe && v.pending && v.requetes > 0)
+    j.cas(`${width} · Galerie occupée interdit les deux portes`, 'deux boutons désactivés', v, protege(v))
+    if (protege(v)) for (const bouton of [info, lien]) {
+      const ancien = await bouton.evaluate(b => { const a = b.disabled; b.disabled = false; return a })
+      try { const faux = await lire(); j.cas(`${width} · CP porte Galerie réactivée`, 'deux portes interdites pendant la duplication', faux, protege(faux), { contrePreuve: true }) }
+      finally { await bouton.evaluate((b, a) => { b.disabled = a }, ancien) }
+    }
+    const box = await lien.boundingBox()
+    if (!box) throw new Error('Galerie occupée : lien Aide hors layout')
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    const panneaux = await page.evaluate(() => ({ galerie: window.__encre.galerie().ouvert, aide: document.getElementById('aide').classList.contains('ouvert'), occupe: window.__encre.galerie().occupe }))
+    j.cas(`${width} · clic Aide pendant duplication ne superpose rien`, 'Galerie seule, toujours occupée', panneaux, panneaux.galerie && panneaux.occupe && !panneaux.aide)
+  } finally { await page.evaluate(() => { window.__t1HoldGalerie.release(); delete window.__t1HoldGalerie }) }
+  await page.waitForFunction(() => window.__t1Duplique.done, null, { timeout: 20000 })
+  const fin = await page.evaluate(() => {
+    const d = window.__t1Duplique, g = window.__encre.galerie()
+    const v = { occupe: g.occupe, erreur: d.erreur ?? null, neufs: g.docs.filter(x => !d.ids.includes(x.id)).length, intact: d.avant === d.empreinte(), disabled: [...document.querySelectorAll('#galerie [data-ui-info],#galerie [data-ui-aide]')].map(b => b.disabled) }
+    delete window.__t1Duplique; return v
+  })
+  j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
-if (SURETE_SEULE && ETAPE !== 'b') throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
-const selected = COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
+if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
+const selected = COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
 
 const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté`, async (j) => {
+  const jB2 = { ...j, cas: (nom, ...args) => j.cas(`${nom} · T1b-2 à venir`, ...args) }
   for (const [width, height] of tailles) {
-    const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=1', w: width, h: height, ...(ETAPE === 'b' ? { init: instrumentSurete } : {}) })
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=1', w: width, h: height, ...(['b1', 'b'].includes(ETAPE) ? { init: instrumentSurete } : {}) })
     page.setDefaultTimeout(4000)
     try {
       // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
       // celle du contexte temporaire, jamais celle du navigateur de Reda.
       for (const c of selected) {
-        const row = { case: c.name, width, height }
+        const row = { case: c.name, width, height, tranche: ETAPE === 'b' && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré' }
         try {
           await page.goto(BASE + '/' + (c.seed === false ? '' : '?seed=1'), { waitUntil: 'load' })
           await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
@@ -760,13 +938,14 @@ const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté
             if (row.ascenseurs < 1) throw new Error('décor incomplet : aucun ascenseur interne attendu')
           }
           Object.assign(row, await page.evaluate(snapshot, { name: c.name, root: c.root }))
-          row.allowedHelp = c.root === '#aide' || c.name === 'actions-aide'
+          row.allowedHelp = c.root === '#aide'
+          row.tranche = ETAPE === 'b' && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré'
           row.red = row.violations > 0 && !row.allowedHelp
-          j.cas(`${width}×${height} · ${c.name}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+          j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
           await capture(page, c.name, width, height)
         } catch (e) {
           row.error = String(e).split('\n')[0]
-          j.cas(`${width}×${height} · ${c.name} prémisse`, 'surface réellement ouverte', row.error, false)
+          j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''} prémisse`, 'surface réellement ouverte', row.error, false)
         }
         records.push(row)
         writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
@@ -784,11 +963,16 @@ const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté
           ] : []),
           ['collisions clavier', () => collisionsClavier(page, j, width)],
         ] : []),
-        ...(ETAPE === 'b' && !COLLISIONS_SEULES ? [
+        ...(['b1', 'b'].includes(ETAPE) && !COLLISIONS_SEULES ? [
+          ['portes Aide T1b-1', () => bullesB1(page, j, width, height)],
+          ['.encre et corbeille', () => encreB1(page, cdp, j, width, height)],
+          ['Galerie occupée', () => galerieOccupee(page, j, width)],
           ['pertes export et rejeu', () => pertesExportEtRejeu(page, cdp, j, width, height)],
-          ['palettes et glyphes', () => palettesEtGlyphes(page, j, width, height)],
-          ['lecture seule et connexion morte', () => sauvegardeLectureSeule(page, cdp, j, width, height)],
-          ['contexte et transaction', () => perteGraphique(page, cdp, j, width, height)],
+          ...(ETAPE === 'b' ? [
+          ['T1b-2 à venir · palettes et glyphes', () => palettesEtGlyphes(page, jB2, width, height)],
+          ['T1b-2 à venir · lecture seule et connexion morte', () => sauvegardeLectureSeule(page, cdp, jB2, width, height)],
+          ['T1b-2 à venir · contexte et transaction', () => perteGraphique(page, cdp, jB2, width, height)],
+          ] : []),
           ['Galerie et stockage', () => galerieSurete(page, j, width, height)],
         ] : []),
       ]

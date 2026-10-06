@@ -1,0 +1,52 @@
+DÉBUT base panneaux
+FIN base panneaux code 0   ── 316 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) · 20 rouge(s) CONNU(S)
+DÉBUT patch panneaux
+FIN patch panneaux code 0   ── 316 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) · 20 rouge(s) CONNU(S)
+DÉBUT base ui-p0b
+FIN base ui-p0b code 1   ── 6 OK · 2 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT patch ui-p0b
+FIN patch ui-p0b code 1   ── 6 OK · 2 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT base ui-studio
+FIN base ui-studio code 0   ── 255 OK · 0 KO · 12 contre-preuve(s), 0 ratée(s)
+DÉBUT patch ui-studio
+FIN patch ui-studio code 0   ── 255 OK · 0 KO · 12 contre-preuve(s), 0 ratée(s)
+DÉBUT base filet-toast
+FIN base filet-toast code 0   ── 14 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+DÉBUT patch filet-toast
+FIN patch filet-toast code 0   ── 14 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+DÉBUT base contexte
+FIN base contexte code 0   ── 42 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s)
+DÉBUT patch contexte
+FIN patch contexte code 0   ── 42 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s)
+DÉBUT base surete
+FIN base surete code 0   ── 6 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT patch surete
+FIN patch surete code 0   ── 6 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT base secours
+FIN base secours code 3   ── 52 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s) · 3 NON JOUÉ(S)
+DÉBUT patch secours
+FIN patch secours code 3   ── 52 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s) · 3 NON JOUÉ(S)
+DÉBUT base pannes
+FIN base pannes code 0   ── 43 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s)
+DÉBUT patch pannes
+FIN patch pannes code 0   ── 43 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s)
+DÉBUT base ecriture-refusee
+FIN base ecriture-refusee code 0   ── 19 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+DÉBUT patch ecriture-refusee
+FIN patch ecriture-refusee code 0   ── 19 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+DÉBUT base export-teinte
+FIN base export-teinte code 0   ── 7 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT patch export-teinte
+FIN patch export-teinte code 0   ── 7 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT base import-panneaux
+FIN base import-panneaux code 0   ── 14 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT patch import-panneaux
+FIN patch import-panneaux code 0   ── 14 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+DÉBUT base reference
+FIN base reference code 0   ── 52 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s)
+DÉBUT patch reference
+FIN patch reference code 0   ── 52 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s)
+DÉBUT base stage-repos
+FIN base stage-repos code 3   ── 91 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s) · 2 NON JOUÉ(S)
+DÉBUT patch stage-repos
+FIN patch stage-repos code 3   ── 91 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s) · 2 NON JOUÉ(S)

@@ -1,0 +1,10 @@
+Garde adverse indépendante, /root/garde_t1b1, lecture seule.
+Première passe : 3 P2 vérifiés (exclusion .encre, assertion secours déplacée hors de la ligne visible, bulles survivant aux sorties).
+Correction : avertissement .encre visible ⚠ + alerte; règle secours courte qui contient « remplace » et « dernier »; banc-secours restauré intégralement à HEAD; fermetures du Hub/onglets/Galerie referment leurs bulles après les gardes existantes.
+Seconde passe : RAS sur le delta final. Aucune comparaison numérique supplémentaire; aucun état moteur, cuisson ou travail de fond touché. Appels DOM hors pointermove, sorties immédiates quand Galerie fermée.
+Les tests de fermeture et le témoin .encre réel complètent les preuves.
+Dernière passe : RAS sur le delta banc/HTML final ; témoin réel .encre, comparaisons traits/traits et octets/0 cohérentes, CP restaurées ; B2 rouge nommé, aucun chemin chaud/moteur modifié.
+
+Quatrième passe : P2 nouveau accès tactile Galerie→Aide pendant occupe ; chemin général ? préexistant. Rouge réel sur ancien build : 336 OK/4 KO/78CP, duplication pending et transaction native active, clic crée deux panneaux ouverts.
+Correctif local : disabled=occupe sur les deux nouvelles portes, comparé avant écriture dans rendre(). Banc avec vraie transaction IDB concurrente, release/abort finally, arrêt des événements tardifs et deadline 4000 ms.
+Cinquième passe : RAS sur ce delta ; toutes entrées/sorties occupe honorées dans les finally, aucun nouveau TDZ/boucle/chemin pointeur. CP même protège() et restauration disabled enfin ; unités requêtes/boutons/documents/px CSS cohérentes.

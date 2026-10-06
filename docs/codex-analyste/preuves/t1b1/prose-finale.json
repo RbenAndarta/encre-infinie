@@ -1,0 +1,23 @@
+[
+  {
+    "etat": "base",
+    "etape": "b1",
+    "code": 1,
+    "secondes": 64.067,
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/prose-base-final.log"
+  },
+  {
+    "etat": "patch",
+    "etape": "b1",
+    "code": 0,
+    "secondes": 67.203,
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/prose-patch-final.log"
+  },
+  {
+    "etat": "patch",
+    "etape": "a",
+    "code": 0,
+    "secondes": 44.398,
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/prose-a-final.log"
+  }
+]

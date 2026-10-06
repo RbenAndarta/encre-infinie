@@ -1,0 +1,25 @@
+
+> encre-infinie@0.1.0 banc:filet-toast
+> node bancs/banc-filet-toast.mjs
+
+
+══ UN REFUS S’ANNONCE — lame et lasso face au corps d’une touche courte (A28) ══
+  · prémisse : Pinceau (b) 30, deux traits posés, la touche a un CORPS visible | taille 30 · 2 traits ajoutés · rayon ≥ 12 px | taille 30 · 2 traits ajoutés · rayon 22.2 px | OK
+  · L1 · lame à travers la touche seule : rien de tranché, document intact | 0,1,2 | 0,1,2 | OK
+  · L1 · le bilan compte la touche laissée entière | plateaux 1 · traits 0 | plateaux 1 · traits 0 | OK
+  · L1 · le toast NOMME la cause | Rien de tranché — 1 trait trop court pour être tranché ici : gommez-le ou coupez plus loin du bout | Rien de tranché — 1 trait trop court pour être tranché ici : gommez-le ou coupez plus loin du bout | OK
+  ⊘ contre-preuve L1 : le toast dirait encore « la lame doit traverser un trait » | doit tomber : contient « doit traverser » | Rien de tranché — 1 trait trop court pour être tranché ici : gommez-le ou coupez plus loin du bout | TOMBE (bon)
+  · L2 · lame à travers la touche et le trait : le trait est tranché, la touche reste | touche vivante · traits 1 · plateaux 1 | touche vivante · traits 1 · plateaux 1 | OK
+  · L2 · le toast dit la coupe ET la touche laissée entière | 1 trait tranché — 2 morceaux · 1 trait laissé entier (trop court pour être tranché ici) | 1 trait tranché — 2 morceaux · 1 trait laissé entier (trop court pour être tranché ici) | OK
+  · L3 · neutre : lame sur le trait ordinaire seul — toast et bilan inchangés | 1 trait tranché — 2 morceaux · traits 1 | 1 trait tranché — 2 morceaux · traits 1 · plateaux 0 | OK
+  ⊘ contre-preuve L3 : le toast neutre nommerait un trait trop court | doit tomber : contient « trop court » | 1 trait tranché — 2 morceaux | TOMBE (bon)
+  · S1 · lasso qui entame la touche (médiane dedans) : prise ENTIÈRE, rien en attente | sélection 1 · en attente 0 | sélection 1 · en attente 0 · traits 3 | OK
+  · S1 · le toast le DIT | 1 trait pris entier — trop court pour être découpé au bord du lasso | 1 trait pris entier — trop court pour être découpé au bord du lasso | OK
+  · prémisse S2 : le bord passe DANS le corps et laisse les trois points bruts dehors | 412 < bord < 406 + r − 2 | bord 417.1 · r 22.2 | OK
+  · S2 · lasso qui entame la touche (points dehors) : RIEN de pris, rien en attente | sélection 0 · en attente 0 | sélection 0 · en attente 0 | OK
+  · S2 · le toast le DIT | 1 trait laissé hors de la sélection — trop court pour être découpé au bord du lasso | 1 trait laissé hors de la sélection — trop court pour être découpé au bord du lasso | OK
+  · S3 · neutre : lasso à cheval sur le trait ordinaire — découpe en attente, aucun mot de trait court | en attente 1 · toast sans « trop court » | en attente 1 · toast «  » | OK
+  … hors filet : lame à travers un tap d’UN point brut (écarté avant le filet, `n < 2`) → « Rien de tranché — la lame doit traverser un trait du calque ACTIF de part en part »
+  · aucune erreur de page | 0 | 0 | OK
+  ── 14 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

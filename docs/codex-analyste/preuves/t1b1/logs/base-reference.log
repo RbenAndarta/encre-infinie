@@ -1,0 +1,64 @@
+
+> encre-infinie@0.1.0 banc:reference
+> node bancs/banc-reference-composite.mjs
+
+
+══ RÉFÉRENCE SOUS L’ENCRE EN COMPOSITE (A22) ══
+  · prémisse : référence chargée, SOUS l’encre, opacité 0,5 | chargee, !dessus, 0.5 | true, dessus=false, 0.5 | OK
+  · prémisse : 1 calque neutre = chemin DIRECT | isComposite false | 1 calque(s), composite=false | OK
+  · (1) direct : centre de la référence rougeâtre | rougeâtre | (127,0,0,127) | OK
+  ⊘ contre-preuve : un point HORS de la référence serait rougeâtre | doit tomber : rougeâtre | (0,0,0,0) | TOMBE (bon)
+  · prémisse : en direct, l’instrument lit les quatre bords à leur place géométrique | écart ≤ 0.5 px | 0.09 px — gauche 4.49/4.40 · droit 3.49/3.40 · haut 3.73/3.80 · bas 2.74/2.80 | OK
+  · prémisse : 2 calques par le ＋ = COMPOSITE | 2, composite true | 2, composite=true | OK
+  · prémisse : la vue n’a pas bougé (mêmes colonnes de bord) | identiques | identiques | OK
+  · (2) composite : centre de la référence rougeâtre (A22) | rougeâtre | (251,123,120,255) | OK
+  · (2) … et au pixel de la formule rouge⊕papier à 50 % (ni masquée, ni doublée) | ≈ (251,123,120) ±6 | (251,123,120,255) | OK
+  · (2) … et ses quatre bords au pixel de la rastérisation (ni décalage, ni échelle) | écart ≤ 0.15 px | 0.02 px — gauche 3.98/4.00 · droit 2.99/3.00 · haut 3.98/4.00 · bas 2.99/3.00 | OK
+  ⊘ contre-preuve : ces bords seraient aussi « au pixel » d’une image décalée d’1 px | doit tomber : écart ≤ 0.15 px | 1.01 px | TOMBE (bon)
+  · prémisse : le trait est posé (document) | 2 | 2 | OK
+  · prémisse : il est sur le calque du BAS (rang 0 de 2) | rang 0 | rang 0 | OK
+  · prémisse : témoin d’encre HORS de l’image, non papier | encre | (28,28,30,255) | OK
+  · (3) l’encre du calque du BAS recouvre l’image (même pixel que hors image) | (28,28,30,255) | (28,28,30,255) | OK
+  · (3) … et l’image reste visible à côté du trait | rougeâtre | (251,123,120,255) | OK
+  · prémisse : export produit | ok + image | true {"w":1280,"h":800} | OK
+  · prémisse : l’export contient l’encre posée sur l’image | (28,28,30,255) | (28,28,30,255) | OK
+  · (4) l’export ne contient PAS la référence (papier au centre) | ≈ (247,245,240) | (247,245,240,255) | OK
+  · (4) … et après l’export, l’écran la montre de nouveau | ≈ (251,123,120) | (251,123,120,255) | OK
+  · prémisse : la case a basculé la référence au-dessus | dessus true | true | OK
+  · (5) au-dessus : centre rougeâtre | rougeâtre | (251,123,120,255) | OK
+  · (5) … et l’image teinte le trait (elle est SUR l’encre) | ≠ (28,28,30,255) | (141,14,15,255) | OK
+  · (5) décochée : de nouveau SOUS l’encre, au pixel de la formule | ≈ (251,123,120) | (251,123,120,255) | OK
+  · (5) … et l’encre la recouvre de nouveau | (28,28,30,255) | (28,28,30,255) | OK
+  · prémisse : « ✕ Retirer » a oublié la référence | chargee false | false | OK
+  ⊘ contre-preuve : image RETIRÉE, le centre serait encore rougeâtre | doit tomber : rougeâtre | (247,245,240,255) | TOMBE (bon)
+  · image retirée : papier pur au centre (l’accumulateur est bien vidé) | ≈ (247,245,240) | (247,245,240,255) | OK
+  · prémisse C : 2 calques, composite, actif = calque du HAUT | composite, rang 1 | composite=true, rang 1 | OK
+  · prémisse C : fond B = image ⊕ papier, encre S posée hors image | B ≈ (251,123,120), S ≠ papier | B (251,123,120,255) · S (28,28,30,255) | OK
+  · C normal : l’encre du HAUT recouvre l’image | (28,28,30,255) | (28,28,30,255) | OK
+  · C multiply (branche native) : B × S, l’image est le fond | ≈ (28,14,14) ±6 | (28,14,14,255) | OK
+  · C overlay (branche avancée) : formule sur le fond B | ≈ (248,27,28) ±10 | (248,27,28,255) | OK
+  · C overlay : hors du trait, l’image survit à la passe ping-pong | ≈ (251,123,120) | (251,123,120,255) | OK
+  · prémisse C : le calque du HAUT est écrêté | clip true | true | OK
+  · C écrêtage : au croisement, l’encre (haut sur sa base) | (28,28,30,255) | (28,28,30,255) | OK
+  · C écrêtage : le haut ROGNÉ hors de sa base laisse voir l’image | ≈ (251,123,120) | (251,123,120,255) | OK
+  · C écrêtage : l’image intacte ailleurs | ≈ (251,123,120) | (251,123,120,255) | OK
+  · prémisse D : fond masqué par sa case, composite | visible false, composite | {"v":false,"c":true} | OK
+  · D fond masqué : l’image se voit sur le damier | rougeâtre, vert ∈ [98, 124] | (244,117,117,255) | OK
+  · D fond réaffiché : de nouveau la formule rouge⊕papier | ≈ (251,123,120) | (251,123,120,255) | OK
+  · prémisse D : rejeu EN COURS, composite, hors vue lointaine, image éteinte | actif, composite, !far, !visible | {"ok":true,"actif":true,"composite":true,"far":false,"refVisible":false} | OK
+  · D rejeu : pas de fantôme de l’image à son ancienne place écran | ≈ (247,245,240) | (247,245,240,255) | OK
+  … D rejeu : l’image est HORS ÉCRAN dans la vue du rejeu (-9467, -43870) — sonde non informative, non assertée
+  · D après le rejeu : l’image revient sous l’encre | fini, ≈ (251,123,120) | true (251,123,120,255) | OK
+  · prémisse ×2 : le renderer tourne à resolution 2 | res 2 | [1280,800,2] | OK
+  · prémisse ×2 : en direct, l’instrument lit les quatre bords à leur place géométrique | écart ≤ 0.5 px | 0.09 px — gauche 4.49/4.40 · droit 3.49/3.40 · haut 3.73/3.80 · bas 2.74/2.80 | OK
+  · prémisse ×2 : composite | true | true | OK
+  · prémisse ×2 : la vue n’a pas bougé (mêmes colonnes de bord) | identiques | identiques | OK
+  · ×2 : centre au pixel de la formule | ≈ (251,123,120) | (251,123,120,255) | OK
+  · ×2 : les quatre bords au pixel de la rastérisation (ni décalage, ni double échelle) | écart ≤ 0.15 px | 0.02 px — gauche 4.48/4.50 · droit 3.49/3.50 · haut 3.98/4.00 · bas 2.99/3.00 | OK
+  · ×2 : bord gauche au pixel (3 px dedans rouge, 3 px dehors papier) | rouge | papier | (251,123,120,255) | (247,245,240,255) | OK
+  · ×2 : bord droit au pixel (3 px dedans rouge, 3 px dehors papier) | rouge | papier | (251,123,120,255) | (247,245,240,255) | OK
+  · ×2 : bord haut au pixel (3 px dedans rouge, 3 px dehors papier) | rouge | papier | (251,123,120,255) | (247,245,240,255) | OK
+  · ×2 : bord bas au pixel (3 px dedans rouge, 3 px dehors papier) | rouge | papier | (251,123,120,255) | (247,245,240,255) | OK
+  · aucune erreur de page | 0 | 0 | OK
+  ── 52 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

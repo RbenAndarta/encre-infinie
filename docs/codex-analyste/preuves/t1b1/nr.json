@@ -1,0 +1,262 @@
+[
+  {
+    "nom": "panneaux",
+    "etat": "base",
+    "code": 0,
+    "secondes": 413.782,
+    "bilan": [
+      "  ── 316 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) · 20 rouge(s) CONNU(S)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-panneaux.log"
+  },
+  {
+    "nom": "panneaux",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 440.4,
+    "bilan": [
+      "  ── 316 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) · 20 rouge(s) CONNU(S)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-panneaux.log"
+  },
+  {
+    "nom": "ui-p0b",
+    "etat": "base",
+    "code": 1,
+    "secondes": 16.75,
+    "bilan": [
+      "  ── 6 OK · 2 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-ui-p0b.log"
+  },
+  {
+    "nom": "ui-p0b",
+    "etat": "patch",
+    "code": 1,
+    "secondes": 16.935,
+    "bilan": [
+      "  ── 6 OK · 2 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-ui-p0b.log"
+  },
+  {
+    "nom": "ui-studio",
+    "etat": "base",
+    "code": 0,
+    "secondes": 358.182,
+    "bilan": [
+      "  ── 255 OK · 0 KO · 12 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-ui-studio.log"
+  },
+  {
+    "nom": "ui-studio",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 347.097,
+    "bilan": [
+      "  ── 255 OK · 0 KO · 12 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-ui-studio.log"
+  },
+  {
+    "nom": "filet-toast",
+    "etat": "base",
+    "code": 0,
+    "secondes": 39.887,
+    "bilan": [
+      "  ── 14 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-filet-toast.log"
+  },
+  {
+    "nom": "filet-toast",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 40.58,
+    "bilan": [
+      "  ── 14 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-filet-toast.log"
+  },
+  {
+    "nom": "contexte",
+    "etat": "base",
+    "code": 0,
+    "secondes": 402.954,
+    "bilan": [
+      "  ── 42 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-contexte.log"
+  },
+  {
+    "nom": "contexte",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 406.687,
+    "bilan": [
+      "  ── 42 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-contexte.log"
+  },
+  {
+    "nom": "surete",
+    "etat": "base",
+    "code": 0,
+    "secondes": 14.427,
+    "bilan": [
+      "  ── 6 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-surete.log"
+  },
+  {
+    "nom": "surete",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 14.563,
+    "bilan": [
+      "  ── 6 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-surete.log"
+  },
+  {
+    "nom": "secours",
+    "etat": "base",
+    "code": 3,
+    "secondes": 35.75,
+    "bilan": [
+      "  ── 52 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s) · 3 NON JOUÉ(S)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-secours.log"
+  },
+  {
+    "nom": "secours",
+    "etat": "patch",
+    "code": 3,
+    "secondes": 36.206,
+    "bilan": [
+      "  ── 52 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s) · 3 NON JOUÉ(S)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-secours.log"
+  },
+  {
+    "nom": "pannes",
+    "etat": "base",
+    "code": 0,
+    "secondes": 51.344,
+    "bilan": [
+      "  ── 43 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-pannes.log"
+  },
+  {
+    "nom": "pannes",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 53.978,
+    "bilan": [
+      "  ── 43 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-pannes.log"
+  },
+  {
+    "nom": "ecriture-refusee",
+    "etat": "base",
+    "code": 0,
+    "secondes": 38.013,
+    "bilan": [
+      "  ── 19 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-ecriture-refusee.log"
+  },
+  {
+    "nom": "ecriture-refusee",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 37.098,
+    "bilan": [
+      "  ── 19 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-ecriture-refusee.log"
+  },
+  {
+    "nom": "export-teinte",
+    "etat": "base",
+    "code": 0,
+    "secondes": 29.504,
+    "bilan": [
+      "  ── 7 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-export-teinte.log"
+  },
+  {
+    "nom": "export-teinte",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 31.618,
+    "bilan": [
+      "  ── 7 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-export-teinte.log"
+  },
+  {
+    "nom": "import-panneaux",
+    "etat": "base",
+    "code": 0,
+    "secondes": 12.924,
+    "bilan": [
+      "  ── 14 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-import-panneaux.log"
+  },
+  {
+    "nom": "import-panneaux",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 12.086,
+    "bilan": [
+      "  ── 14 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-import-panneaux.log"
+  },
+  {
+    "nom": "reference",
+    "etat": "base",
+    "code": 0,
+    "secondes": 30.272,
+    "bilan": [
+      "  ── 52 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-reference.log"
+  },
+  {
+    "nom": "reference",
+    "etat": "patch",
+    "code": 0,
+    "secondes": 29.876,
+    "bilan": [
+      "  ── 52 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-reference.log"
+  },
+  {
+    "nom": "stage-repos",
+    "etat": "base",
+    "code": 3,
+    "secondes": 230.248,
+    "bilan": [
+      "  ── 91 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s) · 2 NON JOUÉ(S)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/base-stage-repos.log"
+  },
+  {
+    "nom": "stage-repos",
+    "etat": "patch",
+    "code": 3,
+    "secondes": 225.869,
+    "bilan": [
+      "  ── 91 OK · 0 KO · 6 contre-preuve(s), 0 ratée(s) · 2 NON JOUÉ(S)"
+    ],
+    "log": "/private/tmp/encre-t1b1-1agxua7g/logs/patch-stage-repos.log"
+  }
+]

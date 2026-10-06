@@ -2,6 +2,7 @@ import type { Camera } from './camera'
 import type { LayerStack, RejeuMemo } from './layers'
 import type { StrokeRec } from './types'
 import { onPopoverChange, togglePopover } from './tools'
+import { poserLectures } from './panneau-ui'
 
 /**
  * VAGUE 10, TRANCHE 8 — LE REJEU VIDÉO WebM (docs/vague10-tranches.md §T8).
@@ -256,9 +257,9 @@ export class Rejeu {
    * CE QUE LE REJEU PRODUIRAIT, sans rien toucher — la ligne de lecture du
    * panneau, refus compris, LU AVANT le clic et pas après (règle UX de Reda).
    */
-  devis(dureeS: number): { refus: string | null; lecture: string; avertissements: string[] } {
+  devis(dureeS: number): { refus: string | null; lecture: string; avertissements: string[]; lecturesUi: string[] } {
     const refus = this.refuser()
-    if (refus !== null) return { refus, lecture: refus, avertissements: [] }
+    if (refus !== null) return { refus, lecture: refus, avertissements: [], lecturesUi: ['⚠ Rejeu indisponible · voir l’Aide'] }
     const vivants = this.hote.chronologie()
     const w = Math.round(this.hote.canvas.width)
     const h = Math.round(this.hote.canvas.height)
@@ -313,7 +314,12 @@ export class Rejeu {
         `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} ${aplats > 1 ? 'ne sont' : 'n’est'} pas encore ${aplats > 1 ? 'rejoués' : 'rejoué'} : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
-    return { refus: null, lecture, avertissements }
+    const lecturesUi = [`${nb(vivants.length)} traits · ${nb(dureeS)} s visées`, `${nb(w)} × ${nb(h)} px · ${FPS} im/s maximum`, `Poids maximum : ${mo(octets)}`, `Débit maximum : ${nb(DEBIT_BPS / 1e6)} Mb/s`, '⚠ Dessin gelé pendant le rejeu']
+    if (verrouilles > 0) lecturesUi.push(`⚠ Épaisseur verrouillée : ${nb(verrouilles)} trait(s) absents`)
+    if (doux > 0) lecturesUi.push(`⚠ Traits doux absents : ${nb(doux)}`)
+    if (images > 0) lecturesUi.push(`⚠ Images absentes : ${nb(images)}`)
+    if (aplats > 0) lecturesUi.push(`⚠ Aplats absents : ${nb(aplats)}`)
+    return { refus: null, lecture, avertissements, lecturesUi }
   }
 
   /** Les refus, dans l'ordre où ils coûtent le moins cher à découvrir. Chacun
@@ -726,9 +732,9 @@ export function installRejeu(hote: RejeuHote): Rejeu {
   function majLecture(): void {
     if (lectureEl === null) return
     const d = rejeu.devis(duree())
-    const lignes = [d.lecture]
-    for (const a of d.avertissements) lignes.push(`⚠ ${a}`)
-    lectureEl.textContent = lignes.join('\n')
+    poserLectures(lectureEl, d.lecturesUi)
+    const details = document.getElementById('rej-details')
+    if (details !== null) details.textContent = [d.lecture, ...d.avertissements].join('\n')
     lectureEl.classList.toggle('refus', d.refus !== null)
   }
 

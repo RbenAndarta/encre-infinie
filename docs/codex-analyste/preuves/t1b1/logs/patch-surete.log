@@ -1,0 +1,15 @@
+
+> encre-infinie@0.1.0 banc:surete
+> node bancs/banc-surete-disque.mjs
+
+
+══ BANC SÛRETÉ DU DISQUE — rien ne se perd à la fermeture, rien ne s’efface en silence ══
+  · §1a · 3 traits puis onglet masqué : les 3 sont sur le disque AVANT le débounce | 3 | 3 | OK
+  · §1b · 3 traits puis ⌘R à 100 ms : les 3 sont relus après rechargement | 3 vivants | 3 | OK
+  · §1c · prémisse : la plongée atteint un nœud NEUF | node 1 | node 1 | OK
+  · §1c · le trait plongé survit au rechargement AVEC sa table (pas de bandeau, pas de préservation, nd conservé) | 1 trait vivant · bandeau caché · preservation=false · nd ≠ 0 | vivants 1 · bandeau false · preservation false · nd 1 | OK
+  ⊘ contre-preuve · onglet VISIBLE : les 3 traits seraient DÉJÀ sur le disque à 250 ms (le débounce seul suffirait, et §1a ne prouverait rien) | doit tomber : 3 | 0 | TOMBE (bon)
+  · §2 · navigateur qui REFUSE : demande faite, état exposé, Galerie qui prévient | appels ≥ 1, persistant false, alerte true | appels 1, persistant false, alerte true | OK
+  · §2 · navigateur qui ACCORDE : demande faite, état exposé, Galerie muette | appels ≥ 1, persistant true, alerte false | appels 1, persistant true, alerte false | OK
+  ── 6 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

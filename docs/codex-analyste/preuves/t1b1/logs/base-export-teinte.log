@@ -1,0 +1,16 @@
+
+> encre-infinie@0.1.0 banc:export-teinte
+> node bancs/banc-export-teinte.mjs
+
+
+══ BANC EXPORT/TEINTE — la teinte d’aperçu ne doit pas entrer dans l’image ══
+  · 0 · étalonnage des deux couleurs et pouvoir de l’oracle | un trait sélectionné porte color et selTint, biais bleu ≥ 30 | {"color":"#1c1c1e","selTint":"#4a8eb0","selection":1,"pouvoir":100,"seuilBiais":42} | OK
+  · 1 · export après lasso traversant (selection 0, aperçu armé) | teintes = 0, encres > 0, aperçu toujours armé après | {"teintes":0,"encres":1898,"lus":114009,"exemple":null,"image":"1280×800","k":1,"enAttenteApres":1} | OK
+  ⊘ CP1 · « l’écran n’est pas teinté sous un aperçu armé » | doit tomber : aucun pixel teinté sur la médiane du tronçon pris | {"teintes":36,"sur":36,"encre":36} | TOMBE (bon)
+  · 2 · export après lasso enfermant + traversant (selection ≥ 1, aperçu armé) | teintes = 0, encres > 0 | {"selection":1,"enAttente":1,"teintes":0,"encres":2509,"exemple":null} | OK
+  · 3 · « Remplissage » décoché → l’aperçu perd sa teinte À L’ÉCRAN (et la retrouve recoché) | décoché : teintes = 0, encre toujours là ; recoché : teintes > 0 | {"coche":false,"avant":"36/36 teintés","apres":"0/36 teintés","encreApres":36,"recoche":true,"revenu":"36/36 teintés"} | OK
+  · 4 · export ordinaire (ni sélection ni aperçu) | teintes = 0, encres > 0 | {"selection":0,"enAttente":0,"teintes":0,"encres":1898} | OK
+  · 5 · export « tout » (zoom refait) après lasso traversant | teintes = 0, encres > 0 | {"teintes":0,"encres":243,"image":"302×1024","exemple":null} | OK
+  · erreurs de page | aucune | aucune | OK
+  ── 7 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

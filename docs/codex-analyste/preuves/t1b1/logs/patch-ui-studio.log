@@ -1,0 +1,277 @@
+
+> encre-infinie@0.1.0 banc:ui-studio
+> node bancs/banc-ui-studio.mjs
+
+
+══ Brush Studio — sans prose (UI-1), plein écran (UI-2) ══
+  · (S) Stylo : le Studio s'ouvre | ouvert | true | OK
+  · (S) Stylo › Stabilisation : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 133 · 0 | OK
+  · (S) Stylo › Stabilisation : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 4 | OK
+  · (S) Stylo › Stabilisation : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/4 capsules | OK
+  · (S) Stylo › Effilage : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 106 · 0 | OK
+  · (S) Stylo › Effilage : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 3 | OK
+  · (S) Stylo › Effilage : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/3 capsules | OK
+  · (S) Stylo › Effilage : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Stylo › Forme : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 29 · 0 | OK
+  · (S) Stylo › Forme : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 0 | OK
+  · (S) Stylo › Forme : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/0 capsules | OK
+  · (S) Stylo › Forme : on/off en interrupteurs, choix à deux en segmentés | 0 interrupteur(s) · ≥ 2 segments | 0 · 2 | OK
+  · (S) Stylo › Grain : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 75 · 0 | OK
+  · (S) Stylo › Grain : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Stylo › Grain : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Stylo › Dynamique de couleur : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 254 · 0 | OK
+  · (S) Stylo › Dynamique de couleur : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 6 | OK
+  · (S) Stylo › Dynamique de couleur : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/6 capsules | OK
+  · (S) Stylo › Dynamique : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 54 · 0 | OK
+  · (S) Stylo › Dynamique : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 1 | OK
+  · (S) Stylo › Dynamique : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/1 capsules | OK
+  · (S) Stylo › Stylet : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 245 · 0 | OK
+  · (S) Stylo › Stylet : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Stylo › Stylet : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/2 capsules | OK
+  · (S) Stylo › Stylet : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Stylo › Propriétés : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 61 · 0 | OK
+  · (S) Stylo › Propriétés : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Stylo › Propriétés : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  ⊘ (S) contre-preuve : un paragraphe injecté est vu | doit tomber : aucun texte long | 1 long(s), 1 <p> | TOMBE (bon)
+  ⊘ (S) contre-preuve (A82 n°2) : une prose découpée en nœuds < 80 car. passe la borne par section | doit tomber : ≤ 400 au total | 509 car. au total, 0 nœud(s) long(s) | TOMBE (bon)
+  · (S) Fusain : le Studio s'ouvre | ouvert | true | OK
+  · (S) Fusain › Stabilisation : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 133 · 0 | OK
+  · (S) Fusain › Stabilisation : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 4 | OK
+  · (S) Fusain › Stabilisation : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/4 capsules | OK
+  · (S) Fusain › Effilage : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 104 · 0 | OK
+  · (S) Fusain › Effilage : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 3 | OK
+  · (S) Fusain › Effilage : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/3 capsules | OK
+  · (S) Fusain › Effilage : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Fusain › Forme : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 29 · 0 | OK
+  · (S) Fusain › Forme : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 0 | OK
+  · (S) Fusain › Forme : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/0 capsules | OK
+  · (S) Fusain › Forme : on/off en interrupteurs, choix à deux en segmentés | 0 interrupteur(s) · ≥ 2 segments | 0 · 2 | OK
+  · (S) Fusain › Grain : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 77 · 0 | OK
+  · (S) Fusain › Grain : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Fusain › Grain : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Fusain › Dynamique de couleur : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 254 · 0 | OK
+  · (S) Fusain › Dynamique de couleur : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 6 | OK
+  · (S) Fusain › Dynamique de couleur : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/6 capsules | OK
+  · (S) Fusain › Dynamique : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 67 · 0 | OK
+  · (S) Fusain › Dynamique : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 1 | OK
+  · (S) Fusain › Dynamique : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/1 capsules | OK
+  · (S) Fusain › Stylet : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 246 · 0 | OK
+  · (S) Fusain › Stylet : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Fusain › Stylet : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/2 capsules | OK
+  · (S) Fusain › Stylet : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Fusain › Propriétés : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 62 · 0 | OK
+  · (S) Fusain › Propriétés : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Fusain › Propriétés : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Surligneur : le Studio s'ouvre | ouvert | true | OK
+  · (S) Surligneur › Stabilisation : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 133 · 0 | OK
+  · (S) Surligneur › Stabilisation : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 4 | OK
+  · (S) Surligneur › Stabilisation : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/4 capsules | OK
+  · (S) Surligneur › Effilage : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 98 · 0 | OK
+  · (S) Surligneur › Effilage : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 3 | OK
+  · (S) Surligneur › Effilage : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/3 capsules | OK
+  · (S) Surligneur › Effilage : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Surligneur › Forme : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 29 · 0 | OK
+  · (S) Surligneur › Forme : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 0 | OK
+  · (S) Surligneur › Forme : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/0 capsules | OK
+  · (S) Surligneur › Forme : on/off en interrupteurs, choix à deux en segmentés | 0 interrupteur(s) · ≥ 2 segments | 0 · 2 | OK
+  · (S) Surligneur › Grain : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 123 · 0 | OK
+  · (S) Surligneur › Grain : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Surligneur › Grain : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Surligneur › Dynamique de couleur : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 254 · 0 | OK
+  · (S) Surligneur › Dynamique de couleur : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 6 | OK
+  · (S) Surligneur › Dynamique de couleur : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/6 capsules | OK
+  · (S) Surligneur › Dynamique : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 54 · 0 | OK
+  · (S) Surligneur › Dynamique : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 1 | OK
+  · (S) Surligneur › Dynamique : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/1 capsules | OK
+  · (S) Surligneur › Stylet : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 245 · 0 | OK
+  · (S) Surligneur › Stylet : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Surligneur › Stylet : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/2 capsules | OK
+  · (S) Surligneur › Stylet : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Surligneur › Propriétés : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 62 · 0 | OK
+  · (S) Surligneur › Propriétés : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Surligneur › Propriétés : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Gomme : le Studio s'ouvre | ouvert | true | OK
+  · (S) Gomme › Gomme : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 20 · 0 | OK
+  · (S) Gomme › Gomme : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 0 | OK
+  · (S) Gomme › Gomme : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/0 capsules | OK
+  · (S) Gomme › Gomme : on/off en interrupteurs, choix à deux en segmentés | 0 interrupteur(s) · ≥ 2 segments | 0 · 2 | OK
+  · (S) Gomme › Stabilisation : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 133 · 0 | OK
+  · (S) Gomme › Stabilisation : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 4 | OK
+  · (S) Gomme › Stabilisation : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/4 capsules | OK
+  · (S) Gomme › Effilage : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 98 · 0 | OK
+  · (S) Gomme › Effilage : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 3 | OK
+  · (S) Gomme › Effilage : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/3 capsules | OK
+  · (S) Gomme › Effilage : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Gomme › Forme : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 29 · 0 | OK
+  · (S) Gomme › Forme : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 0 | OK
+  · (S) Gomme › Forme : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/0 capsules | OK
+  · (S) Gomme › Forme : on/off en interrupteurs, choix à deux en segmentés | 0 interrupteur(s) · ≥ 2 segments | 0 · 2 | OK
+  · (S) Gomme › Grain : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 73 · 0 | OK
+  · (S) Gomme › Grain : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Gomme › Grain : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Gomme › Dynamique de couleur : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 191 · 0 | OK
+  · (S) Gomme › Dynamique de couleur : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 6 | OK
+  · (S) Gomme › Dynamique de couleur : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/6 capsules | OK
+  · (S) Gomme › Dynamique : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 54 · 0 | OK
+  · (S) Gomme › Dynamique : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 1 | OK
+  · (S) Gomme › Dynamique : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/1 capsules | OK
+  · (S) Gomme › Stylet : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 245 · 0 | OK
+  · (S) Gomme › Stylet : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Gomme › Stylet : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/2 capsules | OK
+  · (S) Gomme › Stylet : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Gomme › Propriétés : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 58 · 0 | OK
+  · (S) Gomme › Propriétés : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Gomme › Propriétés : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Aérographe : le Studio s'ouvre | ouvert | true | OK
+  · (S) Aérographe › Stabilisation : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 133 · 0 | OK
+  · (S) Aérographe › Stabilisation : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 4 | OK
+  · (S) Aérographe › Stabilisation : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/4 capsules | OK
+  · (S) Aérographe › Effilage : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 186 · 0 | OK
+  · (S) Aérographe › Effilage : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 6 | OK
+  · (S) Aérographe › Effilage : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/2 en-têtes · 0/6 capsules | OK
+  · (S) Aérographe › Effilage : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Aérographe › Forme : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 97 · 0 | OK
+  · (S) Aérographe › Forme : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 1 | OK
+  · (S) Aérographe › Forme : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/1 capsules | OK
+  · (S) Aérographe › Forme : on/off en interrupteurs, choix à deux en segmentés | 0 interrupteur(s) · ≥ 2 segments | 0 · 2 | OK
+  · (S) Aérographe › Grain : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 110 · 0 | OK
+  · (S) Aérographe › Grain : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Aérographe › Grain : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Aérographe › Dynamique de couleur : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 254 · 0 | OK
+  · (S) Aérographe › Dynamique de couleur : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 6 | OK
+  · (S) Aérographe › Dynamique de couleur : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/6 capsules | OK
+  · (S) Aérographe › Dynamique : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 74 · 0 | OK
+  · (S) Aérographe › Dynamique : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Aérographe › Dynamique : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  · (S) Aérographe › Stylet : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 315 · 0 | OK
+  · (S) Aérographe › Stylet : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 3 | OK
+  · (S) Aérographe › Stylet : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/3 en-têtes · 0/3 capsules | OK
+  · (S) Aérographe › Stylet : on/off en interrupteurs, choix à deux en segmentés | 1 interrupteur(s) · ≥ 0 segments | 1 · 0 | OK
+  · (S) Aérographe › Propriétés : aucun texte affiché > 80 car., ≤ 400 au total, aucun <p> | 0 · ≤ 400 · 0 | 0 · 63 · 0 | OK
+  · (S) Aérographe › Propriétés : chaque curseur a son libellé ET sa valeur | 0 sans | 0 sans / 2 | OK
+  · (S) Aérographe › Propriétés : en-têtes en casse normale ≥ 14 px, capsules sans chasse fixe | 0 · 0 | 0/1 en-têtes · 0/2 capsules | OK
+  … (S) texte affiché dans la colonne des réglages, toutes sections et outils confondus : 5060 caractères ; la plus longue section : 315
+  · (P) le Studio couvre TOUTE la fenêtre, opaque | 0,0 1320×840 · fond opaque | 0,0 1320×840 · fond rgb(28, 28, 31) | OK
+  · (P) trois zones côte à côte, pleine hauteur : nav 232, réglages 440, bloc = le reste | nav 0+232 · réglages 232+440 · bloc 672+648, hauteur 840 | nav 0+232 · réglages 232+440 · bloc 672+648 · h 840/840/840 | OK
+  · (P) nav : titre « Studio de brosse » 24 px / 700, nom de la brosse 12 px / 600 | titre 24/700 · nom = outil, 12/600 | « Studio de brosse » 24/700 · nom « Stylo » 12/600 | OK
+  · (P) nav : l’aperçu du trait (≈ 200 × 44) est ENCRÉ | 200×44, > 100 px d’encre | 200×44 · 1339 px | OK
+  · (P) l’aperçu se repeint quand un réglage change (taille max puis min) | encre max > encre min | 1339 → 2447 (max) → 627 (min) | OK
+  · (P) nav : l’ordre de Procreate, restreint à ce qui existe, et rien d’autre | Stabilisation · Effilage · Forme · Grain · Dynamique de couleur · Dynamique · Stylet · Propriétés | Stabilisation · Effilage · Forme · Grain · Dynamique de couleur · Dynamique · Stylet · Propriétés | OK
+  · (P) nav : chaque rangée = glyphe 18 px + libellé 14 px / 500, hauteur 44 px | 0 écart | 0 sans glyphe 18 · 0 libellés ≠ 14/500 · 0 rangées ≠ 44 | OK
+  · (P) nav : UNE section active, en accent (`--accent-appui`) | 1 · rgb(10, 111, 216) | 1 · Stabilisation rgb(10, 111, 216) | OK
+  · (P) nav : aucun emoji, aucune section vide (« à venir »), ni « Apple Pencil », ni « Aperçu » / « À propos » | aucun | aucun | OK
+  · (P) nav : chaque bouton porte `data-section` (la clef stable des bancs) | toutes | stabilisation,effilage,forme,grain,couleur,dynamique,stylet,proprietes | OK
+  · (P) barre du bloc : 56 px, pastille « Bloc d’essai » (menu), « Annuler » en texte doux, « Terminé » en capsule | 56 · pastille + menu · Annuler rgba(255, 255, 255, 0.6) · Terminé | 56 · « Bloc d'essai » menu · « Annuler » rgba(255, 255, 255, 0.6) · « Terminé » | OK
+  · (P) « Terminé » JAUNE-ORANGÉ #EBA243, texte foncé lisible (≥ 4,5:1), couleur réservée à lui seul | rgb(235, 162, 67) · ≥ 4,5 · aucun autre porteur | rgb(235, 162, 67) · texte rgb(28, 28, 30) · 7.93:1 · autres [] | OK
+  · (P) bloc d’essai pleine hauteur, sans marge ni cadre (collé aux réglages et à la barre) | x 672 · haut = bas de la barre · bas 840 · marge 0 · rayon 0 | x 672 · y 56 (barre 56) · bas 840 · marge 0px · rayon 0px | OK
+  … (P) papier du document (galerieDoc) : #f7f5f0 · fond du bloc : rgb(247, 245, 240)
+  · (P) fond du bloc = le papier du document (thème par défaut) | rgb(247, 245, 240) | rgb(247, 245, 240) | OK
+  · (P) fond du bloc = le papier du document, thème Chalkboard (#24352c) | rgb(36, 53, 44) | rgb(36, 53, 44) | OK
+  · (P) le trait d’essai est à la couleur COURANTE (encre du thème : #f3f1e7) | 243,241,231 | 243,241,231 (2886 px) | OK
+  · (P) 1320 : aucune erreur de page | 0 | 0 | OK
+  · (P) sous 1100 px : nav de 64 px, réglages 440, bloc = le reste | nav 64 · réglages 440 · bloc 496 | nav 64 · réglages 440 · bloc 496 | OK
+  · (P) nav réduite : icônes seules, le libellé passe dans l’infobulle | 0 libellé visible · 0 sans infobulle | 0 libellé(s) visible(s) · 0 sans infobulle · glyphes 8/8 | OK
+  · (P) nav réduite : le nom de la brosse reste écrit (barre du bloc) | « Stylo » visible | « Stylo » visible | OK
+  · (P) 1000 : aucune erreur de page | 0 | 0 | OK
+  · (D) 1320×840 · Stylo : chaque section tient ou défile, rien n’est visible hors de la coquille | 8 sections sans faute | 8 sections, 0 faute | OK
+  · (D) 1320×840 · Gomme : chaque section tient ou défile, rien n’est visible hors de la coquille | 9 sections sans faute | 9 sections, 0 faute | OK
+  · (D) 1320×840 · Aérographe : chaque section tient ou défile, rien n’est visible hors de la coquille | 8 sections sans faute | 8 sections, 0 faute | OK
+  · (D) 1470×800 · Stylo : chaque section tient ou défile, rien n’est visible hors de la coquille | 8 sections sans faute | 8 sections, 0 faute | OK
+  · (D) 1470×800 · Gomme : chaque section tient ou défile, rien n’est visible hors de la coquille | 9 sections sans faute | 9 sections, 0 faute | OK
+  · (D) 1470×800 · Aérographe : chaque section tient ou défile, rien n’est visible hors de la coquille | 8 sections sans faute | 8 sections, 0 faute | OK
+  ⊘ (D) contre-preuve : une colonne qui GRANDIT au lieu de défiler est vue | doit tomber : tient ou défile, rien dehors | tient true · défile false · dehors [studio-reglages, studio-section-stylet, banc-haut] | TOMBE (bon)
+  · (A) prémisse : les réglages tournés au pointeur ont BOUGÉ le modèle | ≥ 9 clés | 10 gestes portés · 11 clés : size, streamline, pressure, tip, grain, grainTaille, courbe, dyn, stab, cd0, noeudsBrosse | OK
+  · (A) « Annuler » ferme le Studio et rend le MODÈLE d’avant l’ouverture, à l’identique | fermé · 0 clé différente | fermé · 0 :  | OK
+  · (A) après « Annuler », le trait est celui d’AVANT, au pixel | ≤ 150 échantillons (bruit 26) | 26 | OK
+  · (A) après « Annuler » puis rechargement, la brosse relue est celle d’avant | 0 clé différente | 0 | OK
+  ⊘ (A) contre-preuve : « Terminé » rend la brosse d’avant | doit tomber : la brosse revient | 11 clés gardées | TOMBE (bon)
+  · (A) « Terminé » ferme et GARDE les réglages | fermé · ≥ 9 clés gardées | fermé · 11 | OK
+  · (A) après « Terminé », le trait n’est PLUS celui d’avant | > 150 | 1999 | OK
+  · (A) Échap = Terminé : le Studio se ferme, le réglage reste | fermé · taille 3 | fermé · taille 11 → 3 → 3 | OK
+  · (A) aucune erreur de page | 0 | 0 | OK
+  · (A) gomme : « Annuler » rend son MODE et sa taille | pixel · 14 | pixel/14 → stroke/55 → pixel/14 | OK
+  · (A) gomme : aucune erreur de page | 0 | 0 | OK
+  · (M) la pastille ouvre le menu : « Effacer le bloc » · « Réinitialiser tous les réglages » | visible · aria-expanded · 2 entrées | visible · true · Effacer le bloc · Réinitialiser tous les réglages | OK
+  · (M) « Effacer le bloc » vide le bloc et referme le menu | encre > 0 → 0 · menu fermé | 17165 → 0 · menu fermé | OK
+  · (M) « Réinitialiser tous les réglages » rend la brosse d’USINE | taille 57 → usine · estDUsine | grisé false · taille 20 → 57 → 20 · usine true | OK
+  · (M) puis « Annuler » rend la brosse d’avant l’ouverture (pas l’usine) | 0 clé différente | 0 | OK
+  · (M) un posé hors du menu le referme, le Studio reste ouvert | menu 0 · Studio ouvert | menu 0 · ouvert | OK
+  · (M) aucune erreur de page | 0 | 0 | OK
+  · (G) le Studio ne règle plus de GLOBAL : ni « Toutes » (courbe globale) ni « Prédiction » | aucun | aucun | OK
+  · (G) Préférences : la courbe de TOUTES les brosses — glisser ajoute une poignée, Réinitialiser revient à la diagonale | 2 → 3 → 2 | 2 → 3 → 2 | OK
+  · (G) Préférences : la prédiction se règle là, et sa valeur s’affiche | 0 → > 0 · « N ms » | 0 → 12 · « 12 ms » | OK
+  · (G) « Valeurs d’usine » de l’onglet remet AUSSI la courbe globale et la prédiction | poignées → 2 · prédiction → 0 | poignées 3 → 2 · prédiction 12 → 0 | OK
+  · (G) aucune erreur de page | 0 | 0 | OK
+  · (X) A82 n°3 : le refus du grain, en une ligne, garde son REMÈDE | « … remonte l’opacité à 100 % » | Encre opaque seulement — remonte l’opacité à 100 % | Pour tout le document, pas par brosse | OK
+  · (X) A82 n°4 : l’aperçu (bande + Effet) n’est plus rangé sous l’en-tête « Pression → couleur » | en-tête de la bande ≠ « Pression → couleur » | bande 1 · Effet 2 · « Pression → couleur » 9 · en-tête de la bande « Aperçui » | OK
+  · (X) A82 n°5 : « la courbe n’agit pas à la souris » se LIT dans la section (pas seulement au survol) | une ligne visible qui nomme la souris | Stylet seulement : souris et doigt simulent la pression | OK
+  · (X) aucune erreur de page | 0 | 0 | OK
+  · (K) Studio ouvert (focus dans la nav) : l c b e q ? s ne changent ni l’outil ni les panneaux | Studio ouvert · outil pen · panneaux [] après chaque touche | aucun effet | OK
+  · (K) Studio ouvert (focus nulle part) : l c b e q ? s ne changent ni l’outil ni les panneaux | Studio ouvert · outil pen · panneaux [] après chaque touche | aucun effet | OK
+  · (K) Échap, menu du bloc ouvert, ne ferme QUE le menu ; le second ferme le Studio | menu ouvert → menu fermé + Studio ouvert → Studio fermé | menu true → (menu false, Studio true) → (Studio false) | OK
+  · (K) l’API change d’outil Studio ouvert : le Studio se ferme par « Terminé » (le réglage reste) | Studio fermé · outil fusain · taille du Stylo 11 | Studio FERMÉ · outil fusain · panneaux [] · taille 6 → 11 → relue 11 | OK
+  ⊘ (K) contre-preuve : garde neutralisée, « l » n’ouvre rien derrière le Studio | doit tomber : Studio ouvert · aucun panneau | Studio ouvert · outil pen · panneaux [calques] | TOMBE (bon)
+  · (K) aucune erreur de page | 0 | 0 | OK
+  · (F) le Studio s’ouvre sur le Stylo | ouvert | true | OK
+  ⊘ (F) contre-preuve : un clic à côté de la piste change la taille | doit tomber : inchangée | 6 → 6 | TOMBE (bon)
+  · (F) Stylo › Propriétés › Taille : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | size 6 → 10.5 · capsule « 6 px » → « 10,5 px » · curseur 10.5 | OK
+  · (F) Stylo › Stylet › Inclinaison → taille : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | tiltAmount 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Stylet › Seuil : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | tiltSeuil 45 → 15 · capsule « 45° » → « 15° » · curseur 15 | OK
+  · (F) Stylo › Stabilisation › Lissage : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | streamline 0.3 → 0.65 · capsule « 30 % » → « 65 % » · curseur 0.65 | OK
+  · (F) Stylo › Stabilisation › Filtre de mouvement : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | filtre 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Stabilisation › Expression : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | expression 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Stabilisation › Stabilisation : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | stab 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Effilage › Fuseau de début : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | taperDebut 0.6 → 2.5 · capsule « ×0,6 » → « ×2,5 » · curseur 2.5 | OK
+  · (F) Stylo › Effilage › Fuseau de fin : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | taperFin 1.4 → 2.5 · capsule « ×1,4 » → « ×2,5 » · curseur 2.5 | OK
+  · (F) Stylo › Effilage › Pointe : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | pointe 0 → 0.75 · capsule « 0 % » → « 75 % » · curseur 0.75 | OK
+  · (F) Stylo › Grain › Intensité : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | grain 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Grain › Taille du motif : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | grainTaille 64 → 436 · capsule « 64 px » → « 436 px » · curseur 436 | OK
+  · (F) Stylo › Dynamique › Vitesse → taille : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | dyn 0 → 0.7 · capsule « 0 % » → « +70 % » · curseur 0.7 | OK
+  · (F) Stylo › Dynamique de couleur › Teinte : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | cd0 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Dynamique de couleur › Saturation : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | cd1 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Dynamique de couleur › Clarté : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | cd2 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Dynamique de couleur › Obscurité : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | cd3 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Dynamique de couleur › Secondaire : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | cd4 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Dynamique de couleur › Pression → secondaire : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | cd5 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Stylo › Propriétés › Opacité : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | opacity 1 → 0.2 · capsule « 100 % » → « 20 % » · curseur 0.2 | OK
+  · (F) Stylet › Pression → épaisseur : chaque clic bascule le modèle et l'indicateur | aller, retour, indicateur = modèle | pressure true → false → true · indicateur true → false → true | OK
+  · (F) Effilage › Lier les deux bouts : chaque clic bascule le modèle et l'indicateur | aller, retour, indicateur = modèle | lie false → true → false · indicateur false → true → false | OK
+  · (F) Forme › Rectangulaire | Rond : chaque segment règle le modèle et s'allume seul | Rectangulaire=flat, Rond=round | Rectangulaire → flat (allumé) · Rond → round (allumé) | OK
+  · (F) courbe de la brosse : glisser ajoute une poignée, Réinitialiser revient à la diagonale | 2 → 3 → 2 | 2 → 3 → 2 | OK
+  · (F) ⌘Z annule le trait, PAS les réglages ; la réouverture montre la valeur réglée | trait −1 · modèle identique · capsule = valeur | traits 2 → 1 · modèle identique · taille 8 · capsule « 8 px » puis « 8 px » · curseur 8 | OK
+  · (F) rechargement : tous les réglages de la brosse et les globaux reviennent | aucun écart (hors taille du grain, réglage de document) | aucun | OK
+  · (F) aucune erreur de page | 0 | 0 | OK
+  · (F) au pixel, pen › Taille : le trait d'après réglage diffère du trait d'avant | > 150 échantillons (bruit 30) | 1121 | OK
+  ⊘ (F) contre-preuve : pen rejoué sans réglage est déclaré différent | doit tomber : ≤ 150 | 30 | TOMBE (bon)
+  · (F) au pixel, pen › Lissage : le trait d'après réglage diffère du trait d'avant | > 150 échantillons (bruit 31) | 476 | OK
+  ⊘ (F) contre-preuve : pen rejoué sans réglage est déclaré différent | doit tomber : ≤ 150 | 31 | TOMBE (bon)
+  · (F) au pixel, pen › Pression → épaisseur : le trait d'après réglage diffère du trait d'avant | > 150 échantillons (bruit 11) | 653 | OK
+  ⊘ (F) contre-preuve : pen rejoué sans réglage est déclaré différent | doit tomber : ≤ 150 | 11 | TOMBE (bon)
+  · (F) au pixel, pen › Opacité : le trait d'après réglage diffère du trait d'avant | > 150 échantillons (bruit 8) | 1812 | OK
+  ⊘ (F) contre-preuve : pen rejoué sans réglage est déclaré différent | doit tomber : ≤ 150 | 8 | TOMBE (bon)
+  · (F) au pixel, fusain › Intensité : le trait d'après réglage diffère du trait d'avant | > 150 échantillons (bruit 13) | 2943 | OK
+  ⊘ (F) contre-preuve : fusain rejoué sans réglage est déclaré différent | doit tomber : ≤ 150 | 13 | TOMBE (bon)
+  · (F) pixel : aucune erreur de page | 0 | 0 | OK
+  · (F) Gomme › Trait | Pixel : chaque segment règle le modèle et s'allume seul | Trait=stroke, Pixel=pixel | Trait → stroke (allumé) · Pixel → pixel (allumé) | OK
+  · (F) gomme : aucune erreur de page | 0 | 0 | OK
+  · (F) l’Aérographe se choisit sous ?labo=1 | vrai | true | OK
+  · (F) Aérographe › Stylet › Pression → opacité : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | opaPression 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Aérographe › Effilage › Fondu de début : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | fonduDebut 0 → 2.5 · capsule « ×0 » → « ×2,5 » · curseur 2.5 | OK
+  · (F) Aérographe › Effilage › Fondu de fin : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | fonduFin 0 → 2.5 · capsule « ×0 » → « ×2,5 » · curseur 2.5 | OK
+  · (F) Aérographe › Effilage › Atténuation : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | attenuation 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) Aérographe › Dynamique › Vitesse → opacité : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | opaVitesse 0 → 0.7 · capsule « 0 % » → « +70 % » · curseur 0.7 | OK
+  · (F) Aérographe › Forme › Dureté : le clic règle le modèle et la capsule | modèle ≠, capsule ≠, curseur = modèle | durete 0 → 0.85 · capsule « 0 % » → « 85 % » · curseur 0.85 | OK
+  · (F) aérographe : aucune erreur de page | 0 | 0 | OK
+  · (C) `role="dialog"` modal, et le focus va à la section ACTIVE à l’ouverture | dialog · true · onglet actif focalisé | dialog · true · focus {"tab":"tab","selectionne":"true","nom":"Stabilisation"} | OK
+  · (C) ↓ puis ↑ dans la nav : la section suit, le focus aussi | Stabilisation → Effilage → Stabilisation | Stabilisation/Stabilisation → Effilage/Effilage → Stabilisation/Stabilisation | OK
+  · (C) chaque curseur dit sa valeur à l’oreille (`aria-valuetext` = la capsule, « % » → « pour cent ») | 0 écart | 0 | OK
+  · (C) Tab parcourt TOUS les contrôles de la section, une fois chacun, sans fermer le Studio, puis en ressort | 3 contrôles · 0 doublon · sortie | 3 atteints · manquants [] · doublons [] · sorti | OK
+  · (C) Espace bascule l’interrupteur « Pression → épaisseur » atteint au Tab | aller, retour | true → false → true | OK
+  · (C) une flèche règle le curseur focalisé | une valeur du modèle bouge | Inclinaison → taille : [tiltAmount] | OK
+  ⊘ (C) contre-preuve : Maj ferme le Studio | doit tomber : reste ouvert | ouvert | TOMBE (bon)
+  · (C) Échap ferme le Studio depuis un curseur | fermé | fermé | OK
+  · (C) Échap ferme le Studio depuis un interrupteur | fermé | fermé | OK
+  · (C) Échap ferme le Studio depuis un segment | fermé | fermé | OK
+  · (C) aucune erreur de page | 0 | 0 | OK
+  ── 255 OK · 0 KO · 12 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

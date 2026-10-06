@@ -1,0 +1,55 @@
+
+> encre-infinie@0.1.0 banc:pannes
+> node bancs/banc-pannes-persistance.mjs
+
+
+══ BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bloquée ne sont plus MUETTES ══
+  · prémisse · le chemin d’écriture marche AVANT tout sabotage | 15 traits en mémoire et une base ouverte | 15 traits · base « encre-infinie » | OK
+  · au REPOS, sans la moindre panne, le bandeau reste CACHÉ | bandeau masqué, couloir du body vide | visible false · couloir false | OK
+  · prémisse · la transaction a bien été REFUSÉE en synchrone (InvalidStateError) | le jet armé a été consommé | jets restants 0 | OK
+  · un jet synchrone de `transaction()` ne produit AUCUNE exception non rattrapée | 0 pageerror pendant la panne | 0 | OK
+  · la connexion perdue est ANNONCÉE — le bandeau parle et nomme la cause | bandeau visible, couloir armé, texte parlant de la connexion à la base | {"visible":true,"couloir":true,"texte":"Une écriture a échoué (la connexion à la base s’est fermée (la base a refusé d’ouvrir une transaction) — elle se rouvre, ton travail est en file) — elle a été reprise, ton travail est là. Si ça se rép"} | OK
+  · le message dit la VÉRITÉ : le travail est en file, il n’ordonne pas de recharger | texte mentionnant « ton travail », sans « n’est plus sauvegardé » | Une écriture a échoué (la connexion à la base s’est fermée (la base a refusé d’ouvrir une transaction) — elle se rouvre, ton travail est en file) — elle a été reprise, ton travail est là. Si ça se rép | OK
+  · la base est ROUVERTE toute seule (une fois), pas laissée morte | au moins 2 ouvertures de la base du document | 2 ouverture(s) | OK
+  · la trace console nomme la perte ET la réouverture | une ligne « connexion à la base perdue » suivie de « réouverture » | [encre] connexion à la base perdue (la base a refusé d’ouvrir une transaction) — réouverture | OK
+  · quand l’écriture repasse, le message S’EFFACE (il a été VU, puis retiré) | vu = true, puis bandeau masqué | vu true · final visible false · couloir false | OK
+  · AU RECHARGEMENT, le disque porte TOUT ce que la mémoire portait | 30 traits, même empreinte | mémoire 30 (d248fe2c) → disque 30 (d248fe2c) | OK
+  ⊘ contre-preuve n°1 · une connexion perdue passe inaperçue | doit tomber : le bandeau reste caché pendant toute la panne | visible true · couloir true | TOMBE (bon)
+  · prémisse · une écriture RÉELLE a bien eu lieu avant la mort de la base | lastWriteAt non nul | lastWriteAt 1791310661938 | OK
+  · une base morte ne produit AUCUNE exception non rattrapée, même après plusieurs cycles | 0 pageerror sur 2 cycles de débounce | 0 | OK
+  · la panne DÉFINITIVE est annoncée (trace « ENREGISTREMENT SUSPENDU ») | une ligne console nommant la suspension et sa cause | [encre] ENREGISTREMENT SUSPENDU — la base n’est plus accessible (la base a refusé d’ouvrir une transaction) — plus rien ne sera enregistré | OK
+  · la réouverture est BORNÉE : une seule tentative, pas une boucle de fond | au plus 2 ouvertures de la base sur 2 cycles de débounce | 2 ouverture(s) | OK
+  · la date de dernière écriture ne MENT pas : rien n’a été écrit, elle ne bouge pas | lastWriteAt identique à celui d’avant la panne | 1791310661938 → 1791310661938 | OK
+  · le bandeau porte la panne DÉFINITIVE (niveau fatal) | bandeau visible, couloir sans-sauvegarde, texte nommant la base | {"visible":true,"couloir":true,"texte":"Enregistrement suspendu — ton travail n'est plus sauvegardé (la base n’est plus accessible (la base a refusé d’ouvrir une transaction) — plus rien ne sera enregistré). Exporte-le, puis recharge. Expor"} | OK
+  · prémisse · la connexion du document a bien été capturée et fermée | « ok » | ok | OK
+  · une fermeture SUBIE est annoncée TOUT DE SUITE, sans attendre l’écriture suivante | bandeau visible dans les 2,5 s, sans qu’on ait retracé quoi que ce soit | {"visible":true,"couloir":true,"texte":"Une écriture a échoué (la connexion à la base s’est fermée (la base s’est fermée toute seule) — elle se rouvre, ton travail est en file) — elle a été reprise, ton travail est là. Si ça se répète, expo"} | OK
+  · et la base est rouverte pour la suite du travail | une ouverture de plus qu’avant la fermeture | 1 → 2 | OK
+  · les traits posés APRÈS la fermeture atteignent le disque | 20 traits, même empreinte | mémoire 20 (3ff928b3) → disque 20 (3ff928b3) | OK
+  · une ouverture BLOQUÉE règle sa promesse (elle ne pend plus à jamais) | « réglée » avant 8 s | réglée | OK
+  · la Galerie retombe de son état OCCUPÉ (elle redevient utilisable) | occupe = false | occupe false | OK
+  · et la panne est ANNONCÉE au niveau FATAL (la base ne s’ouvre plus) | bandeau visible disant « n’est plus sauvegardé » et parlant de la base | {"visible":true,"couloir":true,"texte":"Enregistrement suspendu — ton travail n'est plus sauvegardé (la base du document ne s’ouvre plus). Exporte-le, puis recharge. Exporter maintenant Recharger"} | OK
+  ⊘ contre-preuve n°2 · l’ouverture bloquée ne change rien à l’état de la Galerie | doit tomber : occupe reste vrai après le refus | occupe false | TOMBE (bon)
+  · une base BLOQUÉE au démarrage n’empêche plus l’application de démarrer | `__encre` présent dans les 15 s | démarrée true | OK
+  · et le refus est ANNONCÉ, avec sa sortie | bandeau visible disant « n’est plus sauvegardé » | {"visible":true,"couloir":true,"texte":"Enregistrement suspendu — ton travail n'est plus sauvegardé (une autre fenêtre de ce canvas tient encore la base — ferme les autres onglets, puis « Recharger »). Exporte-le, puis recharge. Exporter ma"} | OK
+  · on peut encore DESSINER sans persistance (le canevas n’est pas mort avec la base) | 3 traits ajoutés | 3 trait(s) | OK
+  · prémisse · un TROU d’ids a été creusé dans la base (clef 2 supprimée) | « ok » | ok | OK
+  · prémisse · la compaction a bien été TENTÉE et refusée | une ligne « compaction impossible » | [encre] compaction impossible InvalidStateError: la connexion est fermée (banc, compaction) | OK
+  · une compaction perdue est FATALE : le bandeau dit que rien n’est plus enregistré | bandeau visible, texte « n’est plus sauvegardé » | {"visible":true,"couloir":true,"texte":"Enregistrement suspendu — ton travail n'est plus sauvegardé (la base n’est plus accessible (la base a refusé la compaction du chargement) — plus rien ne sera enregistré). Exporte-le, puis recharge. Ex"} | OK
+  · et elle ne promet AUCUNE reprise (il n’y a pas de file : la compaction ne se rejoue pas) | un bandeau VISIBLE, sans « ton travail est en file » ni « a été reprise » | Enregistrement suspendu — ton travail n'est plus sauvegardé (la base n’est plus accessible (la base a refusé la compacti | OK
+  · aucune réouverture n’est tentée pour une panne sans file | 1 seule ouverture de la base depuis le rechargement | 1 ouverture(s) | OK
+  ⊘ contre-preuve n°3 · une compaction refusée se présente comme un incident repris | doit tomber : le bandeau parle de reprise | Enregistrement suspendu — ton travail n'est plus sauvegardé (la base n’est plus accessible (la base a refusé la compacti | TOMBE (bon)
+  · §5bis · prémisse : un TROU d’ids a été creusé dans la base (clef 2 supprimée) | « ok » | ok | OK
+  · §5bis · une compaction ABANDONNÉE en asynchrone est FATALE et se voit | bandeau visible, « n’est plus sauvegardé » | {"visible":true,"couloir":true,"texte":"Enregistrement suspendu — ton travail n'est plus sauvegardé (la base n’est plus accessible (la base a abandonné la compaction du chargement) — plus rien ne sera enregistré). Exporte-le, puis recharge."} | OK
+  · prémisse · la base est perdue ET non rouverte : le bandeau FATAL est affiché | bandeau visible, « n’est plus sauvegardé » | {"visible":true,"couloir":true,"texte":"Enregistrement suspendu — ton travail n'est plus sauvegardé (la base ne se rouvre plus (une autre fenêtre de ce canvas tient encore la base — ferme les autres onglets, puis « Recharger ») — plus rien "} | OK
+  · prémisse · la bascule s’est jouée jusqu’au bout | « réglée » | réglée | OK
+  · les écritures en attente que la bascule va JETER sont annoncées | une ligne « des écritures en attente n’ont pas pu être enregistrées avant la bascule » | [encre] ENREGISTREMENT SUSPENDU — des écritures en attente n’ont pas pu être enregistrées avant la bascule | OK
+  · et le bandeau fatal SE LÈVE : la nouvelle base écrit, l’état a cessé d’être vrai | bandeau masqué, couloir vide | {"visible":false,"couloir":false,"texte":"Exporter maintenant Recharger"} | OK
+  · la levée laisse une trace, elle ne se fait pas en douce | une ligne « enregistrement REPRIS » nommant l’incident précédent | [encre] enregistrement REPRIS (incident précédent : la base ne se rouvre plus (une autre fenêtre de ce canvas tient encore la base — ferme les autres onglets, puis « Recharger ») — plus rien ne sera enregistré) | OK
+  · le nouveau document est RÉELLEMENT enregistré (le bandeau ne mentait pas en partant) | 4 traits sur le disque, même empreinte | mémoire 4 (70beb4bb) → disque 4 (70beb4bb) | OK
+  ⊘ contre-preuve n°4 · le bandeau fatal reste affiché alors que l’écriture a repris | doit tomber : bandeau encore visible après la bascule réussie | visible false | TOMBE (bon)
+  · prémisse · l’onglet est bien LECTEUR (aucune écriture ne partira d’ici) | enabled = false, lectureSeule = true | enabled false · lectureSeule true | OK
+  · un lecteur qui perd sa connexion NE LA ROUVRE PAS | aucune ouverture de plus | 1 → 1 | OK
+  · et il ne raconte rien : son état (lecture seule) était déjà annoncé et n’a pas changé | aucune ligne « connexion à la base perdue » | (aucune) | OK
+  · le bandeau reste celui de la LECTURE SEULE, avec sa sortie | bandeau visible, texte parlant de lecture seule | Enregistrement suspendu — ton travail n'est plus sauvegardé (lecture seule volontaire (?ro=1) — rien ne sera écrit ; ret | OK
+  ── 43 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

@@ -1,0 +1,29 @@
+
+> encre-infinie@0.1.0 banc:ecriture-refusee
+> node bancs/banc-ecriture-refusee.mjs
+
+
+══ BANC DE L’ÉCRITURE REFUSÉE — un refus de la base ne perd rien, et il le DIT ══
+  · au REPOS, sans le moindre refus, le bandeau reste CACHÉ | bandeau masqué avant ET après une écriture parfaitement normale | avant : visible false · après 40 traits écrits : visible false · couloir false | OK
+  · prémisse · le chemin d’écriture marche AVANT tout sabotage | au moins une transaction « complete » portant ≥ 40 put | [{"puts":41,"etat":"complete"}] | OK
+  · prémisse · la transaction a bien ÉTÉ REFUSÉE, et elle portait le lot entier | un « ABORT » portant ≥ 20 put | {"puts":20,"etat":"ABORT"} | OK
+  · le refus est ANNONCÉ — le bandeau est visible et nomme la cause | bandeau dévoilé, couloir du body armé, texte mentionnant l’échec de l’écriture | {"present":true,"visible":true,"couloir":true,"texte":"Une écriture a échoué (une écriture a été refusée par la base (error)) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le. Exporter maintenan"} | OK
+  · le message est TRANSITOIRE : il dit que le travail est là, et n’ordonne pas de recharger | le texte dit « reprise » et « ton travail est là », et ne dit PAS « n’est plus sauvegardé » | Une écriture a échoué (une écriture a été refusée par la base (error)) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le. Exporter maintenan | OK
+  · le refus laisse une trace en CONSOLE, avec le compte repris | une ligne « écriture refusée » citant le nombre de traits remis en file | [encre] écriture refusée par la base (error) — 20 trait(s) remis en file | OK
+  · le lot refusé est REPRIS sans nouvelle action de l’utilisateur | une transaction « complete » postérieure à l’ABORT, portant ≥ 20 put | [{"puts":20,"etat":"complete"}] | OK
+  · quand une écriture repasse, le message transitoire S’EFFACE | le bandeau a été VU, puis il est de nouveau masqué après la reprise | vu true · final visible false · couloir false | OK
+  · AU RECHARGEMENT, le disque porte TOUT ce que la mémoire portait | 65 traits attendus, même empreinte | mémoire 65 (ecbdeb63) → disque 65 (ecbdeb63) | OK
+  · le disque n’a NI perdu NI inventé de trait (par ensembles d’ids) | 0 manquant, 0 surnuméraire | manquants [] · surnuméraires [] | OK
+  ⊘ contre-preuve n°1 · un refus de la base passe inaperçu | doit tomber : le bandeau reste caché après l’avortement | visible true · couloir true | TOMBE (bon)
+  ⊘ contre-preuve n°2 · après un refus, le disque en est réduit au compte d’AVANT le correctif | doit tomber : 45 traits sur le disque (le lot refusé perdu) | 65 traits | TOMBE (bon)
+  · prémisse · DEUX refus se sont bien enchaînés | au moins 2 « ABORT » | états : ["complete","ABORT","ABORT","complete","complete"] | OK
+  · deux refus qui s’enchaînent ne perdent rien de plus | 40 traits attendus, même empreinte qu’en mémoire | mémoire 40 (304e448f) → disque 40 (304e448f) | OK
+  · prémisse · un trait a bien été SUPPRIMÉ dans le lot refusé | au moins 1 trait effacé en mémoire | effacés [19] | OK
+  · un trait supprimé au moment du refus n’est pas RESSUSCITÉ par la reprise | le disque porte exactement les vivants de la mémoire | mémoire 19 (bf7da5c2) → disque 19 (bf7da5c2) | OK
+  · le débounce reste un RESET : un tracé continu n’écrit RIEN | 0 transaction pendant le tracé | 0 transaction(s) pendant 801 ms de tracé continu (240 traits) | OK
+  · et le flush qui suit reste UNIQUE et hors du ticker | 1 transaction « complete », 0 frame > 33 ms | 1 transaction(s) [{"puts":241,"etat":"complete"}] · frames 186 · médiane 16.7 ms · max 16.8 ms · > 33 ms : 0 | OK
+  · prémisse · un message TRANSITOIRE était bien affiché avant la panne | bandeau visible, texte « a été reprise » | visible true · « Une écriture a échoué (une écriture a été refusée par la base (error)) » | OK
+  · une panne FATALE ÉCRASE le message transitoire (elle n’est pas avalée par lui) | le bandeau dit « n’est plus sauvegardé » et parle de la base | bascule ok · « Enregistrement suspendu — ton travail n'est plus sauvegardé (la base du document ne s’ouvr » | OK
+  · aucune erreur de page pendant le scénario principal | 0 pageerror | 0 | OK
+  ── 19 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

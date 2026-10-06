@@ -1,0 +1,23 @@
+
+> encre-infinie@0.1.0 banc:ui-p0b
+> node bancs/banc-ui-p0b.mjs
+
+
+══ BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier des menus, pincement ══
+  · prémisse 1 · composition « AB » vivante, focus sur #tx-taille | vivante · tx-taille | {"vivante":true,"focus":"tx-taille","taille":64} | OK
+  · 1a · x e c k [ tapés, focus sur le curseur Taille : tout va au BLOC | texte « ABxeck[ » · pastille, outil, verrou, taille inchangés · sélecteur fermé | {"texte":"ABxeck[","pastille":["rgb(28, 28, 30)","rgb(28, 28, 30)"],"outil":"pen","verrou":[false,false],"taille":[6,6],"palette":false} | OK
+  · 1b · Espace puis deux Retour arrière (focus sur le curseur) : « AB » → « AB  » → « A » | « AB » + espace, puis « A » | {"espace":"AB ","retour":"A"} | OK
+  · 1c · ⌘Z pendant la composition (focus sur le curseur) : AUCUN trait défait, le bloc vit | traits = 301 · composition « AB » | {"traits":301,"composition":"AB"} | OK
+  · 1d · clic dans la boîte : le curseur Taille rend le focus, ← bouge le curseur de TEXTE | focus ≠ tx-taille · caret −1 · taille inchangée | {"focus":"BODY","caret":[2,1],"taille":[64,64]} | OK
+  ⊘ 1d′ · sans clic dans la boîte, le focus est ENCORE sur le curseur (le relevé sait le voir) | doit tomber : focus ≠ tx-taille | {"focus":"tx-taille"} | TOMBE (bon)
+  · 1i · « Réinitialiser » cliqué à la souris puis Espace : l’espace va au BLOC, le bouton ne se rejoue pas | texte « AB  » · taille 80 | {"focus":{"id":"tx-reset","fv":false},"texte":"AB ","taille":80} | OK
+  ✗ 1e · Échap (focus sur le curseur) POSE le bloc (non-régression V9) | composition finie · traits + contours de A et B | {"vivante":true,"traits":[301,301]} | KO
+  ✗ exception | aucune | refermerApresTuile : le Studio est ENCORE ouvert après Échap | KO
+  ── 6 OK · 2 KO · 1 contre-preuve(s), 0 ratée(s)
+  ✗ 2 cas en échec
+Error: refermerApresTuile : le Studio est ENCORE ouvert après Échap
+    at refermerApresTuile (file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/harnais.mjs:284:24)
+    at async choisirOutil (file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/pilote.mjs:170:5)
+    at async file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/banc-ui-p0b.mjs:229:7
+    at async jouer (file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/harnais.mjs:535:5)
+    at async file:///Users/redabenlaid/Bureau%20-%20MacBook%20Air%20de%20Reda/endless%20paper/.claude/worktrees/codex-t1/bancs/banc-ui-p0b.mjs:126:1
