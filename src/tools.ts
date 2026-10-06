@@ -84,6 +84,7 @@ import {
   enregistrer as enregistrerStab,
   type CleReglage,
 } from './stabilize'
+import { placerPanneau } from './placement'
 import { tessellateStroke, type BrushOptions } from './tessellate'
 // `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
 // aucun cycle possible en venant y lire les jetons d'apparence.
@@ -1215,25 +1216,65 @@ function refletBoutons(): void {
     const el = document.getElementById(p)
     const ouvert = el?.classList.contains('ouvert') === true
     b.classList.toggle('ouvert', ouvert)
-    /**
-     * LE CARET (T9, écart n°07) — la flèche qui relie un panneau au bouton qui
-     * l'a ouvert. Sa position est la seule chose que le CSS ne peut pas
-     * dériver : elle dépend de deux rectangles.
-     *
-     * Écrit à l'OUVERTURE et pas par frame : un panneau ne bouge pas tant qu'il
-     * est ouvert. Lire les deux rectangles force un calcul de style synchrone —
-     * acceptable ici (c'est un tap, pas une frame), impensable dans un ticker.
-     *
-     * Borné aux 8 px de rayon de chaque côté : sur un panneau ancré loin de son
-     * bouton, un caret non borné sortirait de la boîte et pointerait le vide.
-     * La variable vaut pour TOUS les panneaux qui ont un bouton ; seul celui
-     * qui dessine un `::before` la consomme aujourd'hui.
-     */
-    if (!ouvert || el === null) continue
-    const rb = b.getBoundingClientRect()
-    const rp = el.getBoundingClientRect()
-    const x = rb.left + rb.width / 2 - rp.left - 8
-    el.style.setProperty('--caret-x', `${Math.max(8, Math.min(rp.width - 24, x))}px`)
+    // LE CARET de la T9 (écart n°07) vivait ici, pour les seuls Calques : la
+    // pointe de TOUS les popovers est désormais posée avec le panneau lui-même
+    // (`ancrerPopovers` ci-dessous, bloc 7 T2), sur la pose réelle et non sur
+    // une cote de la feuille.
+  }
+}
+
+/**
+ * OÙ S'OUVRE CHAQUE POPOVER (bloc 7, T2 — « tout panneau tient dans l'écran »).
+ * Sous son icône de la barre haute, au-dessus de son bouton de la barre de
+ * sélection, avec la pointe vers ce bouton ; borné à la fenêtre et défilant
+ * DEDANS. La règle de pose est écrite une fois dans `placement.ts` : cette
+ * table ne dit que QUI ancre QUI, et elle couvre `POPOVERS` en entier — un
+ * popover ajouté sans sa ligne est une erreur de typage, pas un oubli.
+ *
+ * La bibliothèque de brosses a DEUX boutons : ouverte par la Gomme, elle pointe
+ * la Gomme (`ancreBrosses`, lu à chaque pose — c'est l'outil courant qui
+ * décide, comme pour l'ouverture elle-même).
+ *
+ * Simplifier s'ouvre depuis le menu « Plus ⋯ », qui se FERME en l'ouvrant (les
+ * popovers s'excluent) : son bouton n'est plus rendu, la pointe vise alors
+ * « Plus ⋯ », d'où le geste est parti. En barre « classique », le bouton est à
+ * plat dans la barre et reste visible : c'est lui qu'elle vise.
+ */
+function ancrerPopovers(ancreBrosses: () => string): void {
+  const parId = (id: string) => (): Element | null => document.getElementById(id)
+  const rendu = (id: string): Element | null => {
+    const e = document.getElementById(id)
+    return e !== null && e.getClientRects().length > 0 ? e : null
+  }
+  const selBar = document.getElementById('selection-bar')
+  const ANCRES: Record<(typeof POPOVERS)[number], { ancre: () => Element | null; cote: 'bas' | 'haut' }> = {
+    brosses: { ancre: () => document.getElementById(ancreBrosses()), cote: 'bas' },
+    palette: { ancre: parId('btn-couleur'), cote: 'bas' },
+    calques: { ancre: parId('btn-calques'), cote: 'bas' },
+    'sel-reglages': { ancre: parId('btn-sel-reglages'), cote: 'haut' },
+    'sel-simplify': { ancre: () => rendu('btn-sel-simplifier') ?? document.getElementById('btn-sel-plus'), cote: 'haut' },
+    'sel-plus': { ancre: parId('btn-sel-plus'), cote: 'haut' },
+    actions: { ancre: parId('btn-actions'), cote: 'bas' },
+    reperes: { ancre: parId('btn-reperes'), cote: 'bas' },
+    guides: { ancre: parId('btn-guides'), cote: 'bas' },
+    texte: { ancre: parId('btn-texte'), cote: 'bas' },
+    ajust: { ancre: parId('btn-ajust'), cote: 'bas' },
+  }
+  for (const p of POPOVERS) {
+    const el = document.getElementById(p)
+    if (el === null) continue
+    const { ancre, cote } = ANCRES[p]
+    placerPanneau(el, {
+      ancre,
+      cote,
+      pointe: true,
+      // `#sel-plus` n'est un popover qu'en barre « deux » : en « classique » il
+      // est un groupe à plat de la barre, que la pose ne doit jamais toucher.
+      ouvert:
+        p === 'sel-plus'
+          ? () => el.classList.contains('ouvert') && selBar?.dataset.barres === 'deux'
+          : () => el.classList.contains('ouvert'),
+    })
   }
 }
 
@@ -2072,7 +2113,15 @@ export class Tools {
     this.accrocheBtn = document.getElementById('btn-accroche') as HTMLButtonElement
 
     // ——— popover brosses ———
-    const host = document.getElementById('brosses') as HTMLDivElement
+    const panneau = document.getElementById('brosses') as HTMLDivElement
+    // Tout ce qui précède le PIED défile dans un corps (bloc 7, T2) : avec des
+    // brosses perso, la bibliothèque dépasse la fenêtre, et le pied — le nom de
+    // l'outil courant, la pipette, la pression — reste à l'écran.
+    const host = document.createElement('div')
+    host.className = 'panneau-corps'
+    panneau.appendChild(host)
+    // Ouverte par la Gomme, la bibliothèque pointe la Gomme.
+    ancrerPopovers(() => (this.tool === 'eraser' ? 'btn-gomme' : 'btn-brosse'))
     /**
      * LES RÉCENTES (bibliothèque vivante, L1) — les huit dernières brosses
      * choisies, en tête du popover (Procreate : le set « Recent »). Reconstruite
@@ -2492,7 +2541,7 @@ export class Tools {
     this.pressureBtn.title = 'Pression → épaisseur (on/off)'
     press(this.pressureBtn, () => this.togglePressure())
     pied.append(this.nameEl, pipetteBtn, this.pressureBtn)
-    host.appendChild(pied)
+    panneau.appendChild(pied)
 
     // ——— raccourcis clavier outils ———
     window.addEventListener('keydown', (e) => {

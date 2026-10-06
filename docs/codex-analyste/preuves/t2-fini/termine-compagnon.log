@@ -1,0 +1,18 @@
+
+> encre-infinie@0.1.0 banc:panneaux
+> node bancs/banc-panneaux.mjs
+
+
+══ PANNEAUX — tout panneau tient dans l’écran (bloc 7, T2) ══
+  · 1320×840 trait sous la fenêtre Couleurs détachée : zéro pose pendant les pointermove | 0 pose · 0 écriture · 0 mutation | 0 pose(s) · 0 écriture(s) · 0 mutation(s) | OK
+  ⊘ 1320×840 sabotage resize en plein trait | doit tomber : pose comptée | 2 pose(s) | TOMBE (bon)
+  · 1320×840 compagnon : Échap libère la capture | capture libérée avant pointerup | false | OK
+  · 1320×840 compagnon : Échap désarme le glissement | aucune position cachée réécrite | ["",""] | OK
+  · 1320×840 compagnon : dernière position avant Échap conservée | mouvements suivants ignorés | {"x":38,"y":38,"width":244,"height":484} | OK
+  · 1470×800 trait sous la fenêtre Couleurs détachée : zéro pose pendant les pointermove | 0 pose · 0 écriture · 0 mutation | 0 pose(s) · 0 écriture(s) · 0 mutation(s) | OK
+  ⊘ 1470×800 sabotage resize en plein trait | doit tomber : pose comptée | 2 pose(s) | TOMBE (bon)
+  · 1470×800 compagnon : Échap libère la capture | capture libérée avant pointerup | false | OK
+  · 1470×800 compagnon : Échap désarme le glissement | aucune position cachée réécrite | ["",""] | OK
+  · 1470×800 compagnon : dernière position avant Échap conservée | mouvements suivants ignorés | {"x":38,"y":38,"width":244,"height":484} | OK
+  ── 8 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

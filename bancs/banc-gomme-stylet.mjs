@@ -244,20 +244,29 @@ async function anneau(page, x, y, r) {
 const stabActive = (page) => page.evaluate(() => window.__encre.stabilisation().reglages.stab)
 
 /**
- * POSE LA STABILISATION DE L'OUTIL COURANT, par le module lui-même.
+ * POSE LA STABILISATION DE L'OUTIL COURANT, par son contrôle du Studio.
  *
  * ⚠️ PRÉMISSE, PAS SUJET : le Studio est le vrai contrôle, mais ce banc n'en
  * teste pas le panneau — il a seulement besoin que la gomme et le pinceau aient
- * des tables DIFFÉRENTES pour pouvoir dire laquelle est lue. L'import en page
- * rend l'instance que l'app a chargée (même URL servie par Vite) ; le retour est
- * relu sur `__encre`, donc une instance différente se verrait tout de suite.
+ * des tables DIFFÉRENTES pour pouvoir dire laquelle est lue. Un build ne sert
+ * pas l'instance /src/stabilize.ts chargée par Vite : le vrai contrôle règle
+ * celle du moteur dans les deux modes. Le retour reste relu sur `__encre`.
  */
-const poserStab = (page, v) =>
-  page.evaluate(async (val) => {
-    const m = await import('/src/stabilize.ts')
-    m.setReglage('stab', val)
-    return window.__encre.stabilisation().reglages.stab
+const poserStab = async (page, v) => {
+  await page.click('#btn-modify')
+  await page.click('#studio-sections [data-section="stabilisation"]')
+  await page.evaluate((val) => {
+    const row = [...document.querySelectorAll('#studio-reglages .reglage')]
+      .find((e) => e.querySelector('label')?.textContent.trim() === 'Stabilisation')
+    const input = row?.querySelector('input[type="range"]')
+    if (!input || input.getBoundingClientRect().width === 0) throw new Error('prémisse : curseur Stabilisation absent du Studio')
+    input.value = String(val)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
   }, v)
+  await page.click('#studio-fermer')
+  return stabActive(page)
+}
 
 /** Le mode de la gomme, par son popover (second tap sur la gomme active). */
 const TITRE_MODE = {
@@ -519,7 +528,7 @@ await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l�
         avantEnc.n > 100 && avantTem.n > 100,
     )
     if (!tablesDistinctes) {
-      j.nonJoue('tables d’entrée', `la stabilisation de la gomme n’a pas pu être posée (lu ${s.stabGomme}, pinceau ${stab0}) — l’import en page ne rend pas l’instance de l’app`)
+      j.nonJoue('tables d’entrée', `la stabilisation de la gomme n’a pas pu être posée (lu ${s.stabGomme}, pinceau ${stab0}) — le contrôle du Studio ne règle pas la table attendue`)
     }
 
     /* ══ 2. PENDANT LE GESTE : la gomme agit, l'outil ne bascule pas ══ */

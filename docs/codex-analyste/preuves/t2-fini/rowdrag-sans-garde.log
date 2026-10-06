@@ -1,0 +1,80 @@
+
+> encre-infinie@0.1.0 banc:drag-rangees
+> node bancs/banc-drag-rangees.mjs
+
+  … semis : 15 repères posés par « ＋ » · contenu 662 px pour une boîte de 491 px
+  · PRÉMISSE — panneau ouvert, débordant et DÉFILÉ | scrollTop > 0 | scrollTop = 171 px · 15 rangées | OK
+  … rangée prise : « Repère 11 » (pile 4) · grabDY = 15 px · scrollTop = 171
+  · préhension dy=-8 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 183 · attendu 182 · scrollTop 171) | OK
+  · préhension dy=-20 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 171 · attendu 170 · scrollTop 171) | OK
+  · préhension dy=-35 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 156 · attendu 155 · scrollTop 171) | OK
+  · préhension dy=-50 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 141 · attendu 140 · scrollTop 171) | OK
+  · préhension dy=-65 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 126 · attendu 125 · scrollTop 207) | OK
+  · préhension dy=-80 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 111 · attendu 110 · scrollTop 207) | OK
+  · préhension dy=15 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 206 · attendu 205 · scrollTop 171) | OK
+  · préhension dy=40 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 231 · attendu 230 · scrollTop 171) | OK
+  … écart maximal du geste : 1 px
+  ⊘ CONTRE-PREUVE — fantôme poussé de 30 px : l’oracle doit voir | doit tomber : |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 31 px | TOMBE (bon)
+  · destination — la rangée atterrit DANS LE DOCUMENT là où l’espace l’annonçait | index 5 | index 5 (document : Repère 15, Repère 14, Repère 13, Repère 12, Repère 10, Repère 11…) | OK
+  · destination — la liste rendue dit la même chose que le document | ordres identiques | identiques | OK
+  · sortie — plus de fantôme, d’espace ni de rangée dimmée après le lâché | 0 · 0 · 0 | 0 · 0 · 0 | OK
+  · geste armé hors panneau — le fantôme existe d’abord | 1 fantôme | 1 | OK
+  · sortie — lâché LOIN du panneau : la liste revient propre | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  ✗ en-tête fixe — au-dessus de la barre d’ajout, liste défilée : AUCUN espace de dépôt | 0 espace (3 rangée(s) cachée(s) sous l’en-tête) | 1 espace(s) · fantôme 1 | KO
+  ✗ en-tête fixe — le lâché sur l’en-tête ne dépose RIEN (document inchangé) | ordre identique | Repère 15,Repère 14,Repère 13,Repère 12,Repère 10… → Repère 15,Repère 10,Repère 14,Repère 13,Repère 12… | KO
+  · non-régression — panneau NON défilé : le fantôme suit déjà (et suit toujours) | écart ≤ 1.5 px | écart max 1 px | OK
+  · axe X — le fantôme est dans la colonne de sa rangée, panneau défilé horizontalement | |gauche − 140| ≤ 1.5 px (scrollLeft 60) | écart 1 px | OK
+  · défilement en cours de geste — un mouvement plus tard, le fantôme est revenu sous la pointe | écart ≤ 1.5 px (Δ scrollTop 120) | écart 1 px | OK
+  · défilement SANS mouvement — la dérive annoncée vaut bien le défilement, ni plus ni moins | écart ≈ 0 px (le corps défile, pas l’hôte du fantôme) | écart 1 px | OK
+  · Échap — le geste est désarmé TOUT DE SUITE (rien à l’écran) | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · Échap — le DOCUMENT n’a pas bougé (ni ordre, ni dossier) | « Repère 13 » reste à l’index 3 | document identique | OK
+  · panneau refermé sous le geste — rien n’est déposé sur une surface disparue | document identique | document identique | OK
+  · panneau refermé sous le geste — la liste revient propre | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · mouvement bouton RELEVÉ — le geste ne suit plus le curseur | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · mouvement bouton RELEVÉ — le document n’a pas bougé | document identique | document identique | OK
+  · garde de non-vacuité — un glisser MENÉ À TERME, lui, déplace bien la rangée | document CHANGÉ | → Repère 13, Repère 10, Repère 14, Repère 15… | OK
+  · PRÉMISSE — le glisser de calque était bien armé | 1 fantôme | 1 | OK
+  · calques · Échap — le geste est désarmé, rien ne reste à l’écran | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · calques · Échap — le calque du BAS ne part pas tout en HAUT de la pile | ordre [0,1,2,3,4] | ordre [0,1,2,3,4] | OK
+  · non-régression — un CLIC simple sur une rangée agit encore (calque activé) | actif 4 → 3 | actif 3 | OK
+  · aucune erreur de page pendant le banc | 0 | 0 | OK
+
+══ GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défilant) ══
+  … semis : 15 repères posés par « ＋ » · contenu 662 px pour une boîte de 491 px
+  · PRÉMISSE — panneau ouvert, débordant et DÉFILÉ | scrollTop > 0 | scrollTop = 171 px · 15 rangées | OK
+  … rangée prise : « Repère 11 » (pile 4) · grabDY = 15 px · scrollTop = 171
+  · préhension dy=-8 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 183 · attendu 182 · scrollTop 171) | OK
+  · préhension dy=-20 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 171 · attendu 170 · scrollTop 171) | OK
+  · préhension dy=-35 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 156 · attendu 155 · scrollTop 171) | OK
+  · préhension dy=-50 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 141 · attendu 140 · scrollTop 171) | OK
+  · préhension dy=-65 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 126 · attendu 125 · scrollTop 207) | OK
+  · préhension dy=-80 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 111 · attendu 110 · scrollTop 207) | OK
+  · préhension dy=15 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 206 · attendu 205 · scrollTop 171) | OK
+  · préhension dy=40 — le fantôme est sous la pointe | |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 1 px (haut 231 · attendu 230 · scrollTop 171) | OK
+  … écart maximal du geste : 1 px
+  ⊘ CONTRE-PREUVE — fantôme poussé de 30 px : l’oracle doit voir | doit tomber : |haut − (pointeur − grabDY)| ≤ 1.5 px | écart 31 px | TOMBE (bon)
+  · destination — la rangée atterrit DANS LE DOCUMENT là où l’espace l’annonçait | index 5 | index 5 (document : Repère 15, Repère 14, Repère 13, Repère 12, Repère 10, Repère 11…) | OK
+  · destination — la liste rendue dit la même chose que le document | ordres identiques | identiques | OK
+  · sortie — plus de fantôme, d’espace ni de rangée dimmée après le lâché | 0 · 0 · 0 | 0 · 0 · 0 | OK
+  · geste armé hors panneau — le fantôme existe d’abord | 1 fantôme | 1 | OK
+  · sortie — lâché LOIN du panneau : la liste revient propre | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  ✗ en-tête fixe — au-dessus de la barre d’ajout, liste défilée : AUCUN espace de dépôt | 0 espace (3 rangée(s) cachée(s) sous l’en-tête) | 1 espace(s) · fantôme 1 | KO
+  ✗ en-tête fixe — le lâché sur l’en-tête ne dépose RIEN (document inchangé) | ordre identique | Repère 15,Repère 14,Repère 13,Repère 12,Repère 10… → Repère 15,Repère 10,Repère 14,Repère 13,Repère 12… | KO
+  · non-régression — panneau NON défilé : le fantôme suit déjà (et suit toujours) | écart ≤ 1.5 px | écart max 1 px | OK
+  · axe X — le fantôme est dans la colonne de sa rangée, panneau défilé horizontalement | |gauche − 140| ≤ 1.5 px (scrollLeft 60) | écart 1 px | OK
+  · défilement en cours de geste — un mouvement plus tard, le fantôme est revenu sous la pointe | écart ≤ 1.5 px (Δ scrollTop 120) | écart 1 px | OK
+  · défilement SANS mouvement — la dérive annoncée vaut bien le défilement, ni plus ni moins | écart ≈ 0 px (le corps défile, pas l’hôte du fantôme) | écart 1 px | OK
+  · Échap — le geste est désarmé TOUT DE SUITE (rien à l’écran) | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · Échap — le DOCUMENT n’a pas bougé (ni ordre, ni dossier) | « Repère 13 » reste à l’index 3 | document identique | OK
+  · panneau refermé sous le geste — rien n’est déposé sur une surface disparue | document identique | document identique | OK
+  · panneau refermé sous le geste — la liste revient propre | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · mouvement bouton RELEVÉ — le geste ne suit plus le curseur | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · mouvement bouton RELEVÉ — le document n’a pas bougé | document identique | document identique | OK
+  · garde de non-vacuité — un glisser MENÉ À TERME, lui, déplace bien la rangée | document CHANGÉ | → Repère 13, Repère 10, Repère 14, Repère 15… | OK
+  · PRÉMISSE — le glisser de calque était bien armé | 1 fantôme | 1 | OK
+  · calques · Échap — le geste est désarmé, rien ne reste à l’écran | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK
+  · calques · Échap — le calque du BAS ne part pas tout en HAUT de la pile | ordre [0,1,2,3,4] | ordre [0,1,2,3,4] | OK
+  · non-régression — un CLIC simple sur une rangée agit encore (calque activé) | actif 4 → 3 | actif 3 | OK
+  · aucune erreur de page pendant le banc | 0 | 0 | OK
+  ── 30 OK · 2 KO · 1 contre-preuve(s), 0 ratée(s)
+  ✗ 2 cas en échec
