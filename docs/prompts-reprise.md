@@ -20,18 +20,13 @@
 > - c1b02d8 : audit des 27 captures de Reda contre Procreate ;
 > - **d1126a8 UI-2 : Studio de brosse plein écran** (leçon 206).
 >
-> **EN COURS — T2 « tout panneau tient dans l'écran »** : branche **`t2-panneaux-wip` (f839f50)**, base ac27d17, NON
-> gardée en 2e passe. Typecheck vert.
-> - **Fait** : `src/placement.ts` place chaque panneau sous son icône avec une pointe, borné à la fenêtre ; corps qui défile, en-têtes et onglets fixes. Le reste est branché dans `tools`, `layerpanel`, `palette` et `quickmenu`. `banc:panneaux` est passé de 54/132 sur HEAD à 132/132 (droitier) et 130/130 (gaucher), avec 8/8 contre-preuves. Les 17 bancs de non-régression étaient inchangés avant les corrections.
-> - **1re garde** : 0 bloquant, 4 À CORRIGER. Déjà corrigés sur la branche (non rejoués) :
->   - (1) `rowdrag` croise la boîte qui défile (garde G20 : survoler l'en-tête fixe de Repères ne doit plus déposer à l'aveugle) ;
->   - (2) `placement.ts` : écritures comparées, ou commentaire d'invariant corrigé. À VÉRIFIER.
-> - **RESTE** :
->   - (3) prémisses des décors dans `banc-panneaux` (brosses-24-perso, calques-30, reperes-40, fusion-30, menu-calque-bas, galerie-16 : exiger les compteurs réels) ;
->   - (4) sonde de boucle : MutationObserver `style`/`data-pointe` sur ~30 frames = 0, et un trait au vrai pointeur avec le compagnon couleur ouvert = 0 pose ;
->   - NOTES 5-7, 9 : `liberer` ne doit pas effacer `left`/`top` des panneaux libres ; `unobserve` des barres dans `liberer` ; ignorer un `max-height` non px ; masquer la pointe de Fusion quand sa rangée est écrêtée ;
->   - angles morts : coupe horizontale, passe avec ascenseurs visibles (`--hide-scrollbars`), cas connu des onglets du Hub (9 px à 100 %, 117 px à 160 %) nommé et non vert ;
->   - puis rejouer `banc:panneaux` et les 17 bancs, faire la 2e passe de garde, et appliquer sur vague10-theme en UN commit propre, sans le lien `node_modules`.
+> **MISE À JOUR 06/10 ~04:00 — T2 FAIT : e688d89 sur vague10-theme** (fini par Codex, delta relu par Claude, garde RAS,
+> banc:panneaux 316/0/14 CP, NR 32 bancs base = patch ; compte rendu `docs/codex-analyste/19-T2-FINI.md`). La branche
+> `t2-panneaux-wip` est caduque. **T1 est confiée à CODEX** (relance programmée à 07:01 le 06/10, branche `t1-prose-wip`
+> partant de e688d89, un commit T1a + un commit T1b, comptes rendus 17/18 dans `docs/codex-analyste/`) : la session qui
+> reprend VÉRIFIE ces commits (diff, bancs rouges sur la base, captures, garde) puis les ramène sur vague10-theme — elle
+> ne recode pas T1. KO préexistants de référence (identiques base/patch) : texte 1, harmonie 1, gomme-echelle 1,
+> gomme-regle 1, effets-zoom 22, gomme-stylet 16.
 >
 > **ENSUITE — T1 « la prose part »** : le plan de Codex est `docs/codex-analyste/16-PLAN-T1-PROSE.md` (90 blocs, une décision chacun, banc rouge mesuré 66/138, harnais dans `preuves/t1-prose/`). La consigne d'implémentation est `15-BRIEF-IMPLEMENTATION-T1.md` : T1a = Préférences en rangées à la Procreate, puis T1b = le reste ; le vocabulaire part en T3+T5. Les chemins Mac du brief (worktree, port 4199, Codex) ne valent pas dans le cloud.
 > Puis, dans l'ordre de l'audit § 6 :
