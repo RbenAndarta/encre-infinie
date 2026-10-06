@@ -52,6 +52,12 @@
 >
 > Petite tranche en attente : bibliothèque ouverte depuis la Gomme → la pastille `.ouvert` reste sur le bouton Brosse (`BOUTON_DE_POPOVER`).
 >
+> **06/10 ~22:00 — T1a 717ba87 et T1b-1 c425304 COMMITTÉS sur vague10-theme** (Préférences en rangées ; Partager,
+> Information, Aide, Galerie sans prose ; les refus disent leur cause dans le panneau). Codex est à **90 % de sa limite
+> HEBDO** (reset 11/10) : **Claude reprend le flambeau**. Prochaine tranche : **T1b-2** = lignes restantes du plan 16
+> (Ajustements, Guides, Texte, Repères, Couleurs, Studio, QuickMenu, HUD, Sélection) ; banc `ENCRE_PROSE_ETAPE=b` à
+> passer entièrement au vert. Dette : ré-annonces `role=alert` de la Galerie (à revoir en T3).
+>
 > **iPad (06/10)** : Reda a testé le build sur iPad (Safari, Wi-Fi) — « ça fonctionne », taps 2/3 doigts OK. Une
 > **batterie de tests iPad/Safari tactile est à prévoir PLUS TARD** (pas maintenant, décision de Reda) : Pencil pression/
 > inclinaison/survol, appui long Safari, pincement page vs toile, Scribble, 4-5 doigts, WebGL/mémoire iPad, import d'image
