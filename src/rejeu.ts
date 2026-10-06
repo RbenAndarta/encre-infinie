@@ -259,7 +259,7 @@ export class Rejeu {
    */
   devis(dureeS: number): { refus: string | null; lecture: string; avertissements: string[]; lecturesUi: string[] } {
     const refus = this.refuser()
-    if (refus !== null) return { refus, lecture: refus, avertissements: [], lecturesUi: ['⚠ Rejeu indisponible · voir l’Aide'] }
+    if (refus !== null) return { refus, lecture: refus, avertissements: [], lecturesUi: [`⚠ ${this.refuserBref()?.court ?? 'Rejeu indisponible'}`] }
     const vivants = this.hote.chronologie()
     const w = Math.round(this.hote.canvas.width)
     const h = Math.round(this.hote.canvas.height)
@@ -326,25 +326,33 @@ export class Rejeu {
    * nomme sa sortie : un refus qui ne dit pas ce qui EST possible est une porte
    * fermée sans poignée. */
   private refuser(): string | null {
-    if (this.actif()) return 'Un rejeu est déjà en cours.'
+    return this.refuserBref()?.long ?? null
+  }
+
+  /** Le même refus, avec sa ligne COURTE pour le panneau (cause · sortie) :
+   * un seul jeu de conditions, deux longueurs de texte. */
+  private refuserBref(): { long: string; court: string } | null {
+    const r = (long: string, court: string): { long: string; court: string } => ({ long, court })
+    if (this.actif()) return r('Un rejeu est déjà en cours.', 'Rejeu déjà en cours')
     if (!this.hote.moteurChunke()) {
-      return "Rejeu impossible en moteur de repli (?legacy=1) : il n'a pas de champ de chunks à reconstruire. Rechargez sans ?legacy=1."
+      return r("Rejeu impossible en moteur de repli (?legacy=1) : il n'a pas de champ de chunks à reconstruire. Rechargez sans ?legacy=1.", 'Moteur de repli · recharge sans ?legacy=1')
     }
-    if (this.hote.gesteActif()) return 'Terminez le geste avant de lancer le rejeu.'
+    if (this.hote.gesteActif()) return r('Terminez le geste avant de lancer le rejeu.', 'Termine le geste en cours')
     // LA VACUITÉ SE PROUVE SUR LE DOCUMENT (leçon n°48). Un champ de chunks vide
     // ne dit rien du contenu — il dit que la vue est ailleurs.
     const vivants = this.hote.chronologie()
     if (vivants.length === 0) {
-      return "Rien à rejouer : ce document n'a aucun trait. Dessinez d'abord."
+      return r("Rien à rejouer : ce document n'a aucun trait. Dessinez d'abord.", 'Aucun trait à rejouer')
     }
     if (vivants.length > PLAFOND_TRAITS) {
-      return (
+      return r(
         `Rejeu refusé : ${nb(vivants.length)} traits vivants, le plafond est ${nb(PLAFOND_TRAITS)} — ` +
-        `le rejeu tient un SECOND champ de chunks le temps de l'enregistrement, donc la mémoire des traits double.`
+        `le rejeu tient un SECOND champ de chunks le temps de l'enregistrement, donc la mémoire des traits double.`,
+        `Trop de traits · maximum ${nb(PLAFOND_TRAITS)}`,
       )
     }
     if (this.hote.etendue() === null) {
-      return "Rien à cadrer : aucune encre visible (tous les calques sont masqués ?)."
+      return r('Rien à cadrer : aucune encre visible (tous les calques sont masqués ?).', 'Aucune encre visible')
     }
     if (sabotageEncodeur || mimeDisponible() === null) {
       const n = navigator.userAgent.includes('Firefox')
@@ -352,7 +360,7 @@ export class Rejeu {
         : navigator.userAgent.includes('Safari') && !navigator.userAgent.includes('Chrome')
           ? 'Safari'
           : 'ce navigateur'
-      return `Rejeu impossible : ${n} n'encode pas le WebM (MediaRecorder). Chrome et Edge le font ; l'export PNG, lui, marche partout.`
+      return r(`Rejeu impossible : ${n} n'encode pas le WebM (MediaRecorder). Chrome et Edge le font ; l'export PNG, lui, marche partout.`, `${n} n'encode pas la vidéo`)
     }
     return null
   }

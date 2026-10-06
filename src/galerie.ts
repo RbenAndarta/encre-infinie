@@ -82,6 +82,8 @@ export interface DocEntree {
    * confondre ferait qu'un index abîmé ouvrirait un AUTRE document que le
    * dernier au démarrage, ce qui est bien pire que la ligne en trop. */
   alerte?: string
+  /** La même alerte en une ligne courte, visible sur la carte (toucher et clavier compris). */
+  alerteCourt?: string
 }
 
 export interface GalerieHote {
@@ -254,6 +256,7 @@ function valider(brut: unknown[]): { liste: DocEntree[]; alertes: string[] } {
         // le même document), mais en supprimer une effacerait l'autre — la
         // suppression ne touchera donc que le catalogue (cf. `supprimerDoc`).
         e.alerte = `partage sa base avec « ${jumeau} » — supprimer ne retirera que cette ligne`
+        e.alerteCourt = `Base partagée avec « ${jumeau} »`
         alertes.push(`« ${e.nom} » et « ${jumeau} » désignent la même base « ${e.base} »`)
       } else {
         bases.set(e.base, e.nom)
@@ -705,7 +708,9 @@ function carte(e: DocEntree): HTMLElement {
     if (msg === undefined) continue
     const mal = document.createElement('div')
     mal.className = 'gal-alerte'
-    mal.textContent = msg === e.illisible ? '⚠ Document indisponible' : '⚠ Données partagées'
+    // La CAUSE reste lisible sur la carte (un `title` seul est invisible au
+    // toucher et au clavier) ; la phrase complète reste en infobulle et dans l'Aide.
+    mal.textContent = msg === e.illisible ? '⚠ Illisible · aucune base associée' : `⚠ ${e.alerteCourt ?? 'Base partagée'}`
     mal.title = msg
     mal.setAttribute('role', 'alert')
     c.appendChild(mal)
