@@ -1,5 +1,6 @@
 import { installApparence, setChoixApparence, type Apparence, type ChoixApparence } from './theme'
 import { ACTIONS, ACTIONS_LIBELLE, compiler, conflits, GESTES_USINE, type ActionGeste } from './gestes'
+import { auBoutonUi, fermerBulles } from './panneau-ui'
 
 /**
  * PRÉFÉRENCES D'APPLICATION (vague 10, T1) — le socle, et le hub qui l'héberge.
@@ -609,7 +610,45 @@ export interface InfosDoc {
 
 let infos: InfosDoc | null = null
 
+type PagePrefs = 'accueil' | 'apparence' | 'pression' | 'gestes' | 'accessibilite'
+let pagePrefs: PagePrefs = 'accueil'
+
+function afficherPagePrefs(page: PagePrefs, focaliser: boolean): void {
+  const root = document.getElementById('hub-vue-prefs')
+  if (root === null) return
+  fermerBulles(root)
+  for (const vue of root.querySelectorAll<HTMLElement>('[data-pref-page]')) {
+    const cacher = vue.dataset.prefPage !== page
+    if (vue.hidden !== cacher) vue.hidden = cacher
+  }
+  pagePrefs = page
+  root.scrollTop = 0
+  if (focaliser) document.getElementById(`pref-titre-${page}`)?.focus({ preventScroll: true })
+}
+
+/** Sortie de panneau/onglet : aucune bulle ni saisie ne survit cachée. */
+export function reinitialiserNavigationPrefs(): void {
+  const root = document.getElementById('hub-vue-prefs')
+  if (root === null) return
+  const actif = document.activeElement
+  if (actif instanceof HTMLElement && root.contains(actif)) actif.blur()
+  afficherPagePrefs('accueil', false)
+}
+
+/** Appelée après la priorité des saisies et des modes, jamais au pointeur. */
+export function prefsEchap(): boolean {
+  const root = document.getElementById('hub-vue-prefs')
+  if (root === null || !root.classList.contains('actif') || !document.getElementById('actions')?.classList.contains('ouvert')) return false
+  if (fermerBulles(root, true)) return true
+  if (pagePrefs === 'accueil') return false
+  const precedente = pagePrefs
+  afficherPagePrefs('accueil', false)
+  root.querySelector<HTMLElement>(`[data-pref-ouvrir="${precedente}"]`)?.focus({ preventScroll: true })
+  return true
+}
+
 export function hubVue(vue: HubVue): void {
+  if (vue !== 'prefs') reinitialiserNavigationPrefs()
   for (const v of VUES) {
     const onglet = document.getElementById(`hub-tab-${v}`)
     const panneau = document.getElementById(`hub-vue-${v}`)
@@ -703,21 +742,14 @@ function majInfos(): void {
 }
 
 /**
- * Libellé du délai. Sous le plancher, il dit la grandeur VRAIE en plus du
- * réglage : « immédiate » seul laisserait croire à un enchaînement instantané
- * alors que la première répétition attend 200 ms, et un chiffre qu'on ne peut
- * pas confronter à ce qu'on ressent est invérifiable (leçon n°78).
+ * Délai réellement ressenti avant la première répétition, en secondes.
+ * Le modèle et le curseur restent en ms ; le plancher est dérivé du moteur.
  */
 function libelleRafale(): string {
   // Aucun paramètre, et c'est voulu : le libellé et le mécanisme lisent LE MÊME
   // modèle. Un `ms` passé en argument aurait pu, un jour, ne plus être celui que
   // `premiereRepetitionMs()` dérive — deux vérités pour un seul chiffre.
-  const ms = valeurs.rafaleDelaiMs
-  const reel = premiereRepetitionMs()
-  if (ms + RAFALE_PERIODE_MS < reel) {
-    return ms === 0 ? `immédiate (1er enchaînement à ${reel} ms)` : `${ms} ms (1er à ${reel} ms)`
-  }
-  return `${ms} ms`
+  return `${(premiereRepetitionMs() / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 3 })} s`
 }
 
 /**
@@ -737,6 +769,27 @@ export function installPrefs(infosDoc?: InfosDoc): void {
   // reste vide plutôt que de mentir. C'est le cas du mode banc, où `main.ts`
   // peut installer le hub avant que le document existe.
   if (infosDoc !== undefined) infos = infosDoc
+
+  const root = document.getElementById('hub-vue-prefs')
+  // Une case conserve son Espace natif : nav.ts réserve sinon cette touche au
+  // pan. Listener local, posé une fois ; aucun changement au clavier canvas.
+  for (const s of root?.querySelectorAll<HTMLInputElement>('input.ui-interrupteur') ?? []) {
+    s.addEventListener('keydown', (ev) => {
+      if (ev.key === ' ') ev.stopPropagation()
+    })
+  }
+  for (const b of root?.querySelectorAll<HTMLButtonElement>('[data-pref-ouvrir]') ?? []) {
+    auBoutonUi(b, () => {
+      afficherPagePrefs(b.dataset.prefOuvrir as PagePrefs, true)
+    })
+  }
+  for (const b of root?.querySelectorAll<HTMLButtonElement>('[data-pref-retour]') ?? []) {
+    auBoutonUi(b, () => {
+      const precedente = pagePrefs
+      afficherPagePrefs('accueil', false)
+      root?.querySelector<HTMLElement>(`[data-pref-ouvrir="${precedente}"]`)?.focus({ preventScroll: true })
+    })
+  }
 
   for (const v of VUES) {
     const onglet = document.getElementById(`hub-tab-${v}`)
@@ -782,17 +835,14 @@ export function installPrefs(infosDoc?: InfosDoc): void {
     }
     const lect = document.getElementById('pref-apparence-lecture')
     if (lect !== null) {
-      // La ligne DIT ce que le choix a résolu, et elle ne le dit que pour les
-      // deux états dérivés : sur « Sombre » ou « Clair », répéter le nom du
-      // bouton actif serait du bruit. Sur « Auto » et « Papier », c'est la seule
-      // façon de savoir dans quel mode on est (leçon n°78 : un état affiché sans
-      // sa conséquence est invérifiable).
-      lect.textContent =
-        valeurs.apparence === 'auto'
-          ? `Le système demande « ${resolue} » — l'interface suit.`
-          : valeurs.apparence === 'canvas'
-            ? `Le papier courant est ${resolue === 'clair' ? 'clair' : 'sombre'} — l'interface suit.`
-            : ''
+      // La lecture montre le résultat ; la rangée d'accueil porte le choix.
+      lect.textContent = `Apparence actuelle : ${resolue}`
+    }
+    const resume = document.getElementById('pref-apparence-resume')
+    if (resume !== null) {
+      const libelles: Record<ChoixApparence, string> = { auto: 'Système', sombre: 'Sombre', clair: 'Clair', canvas: 'Papier' }
+      resume.textContent = valeurs.apparence === 'auto' || valeurs.apparence === 'canvas'
+        ? `${libelles[valeurs.apparence]} · ${resolue}` : libelles[valeurs.apparence]
     }
   }
   majApparence()
@@ -812,51 +862,36 @@ export function installPrefs(infosDoc?: InfosDoc): void {
    * bascule est donc VIVANTE — pas de rechargement, pas de reconstruction de
    * DOM, et strictement rien par frame : ce code ne s'exécute qu'au tap.
    */
+  const mainEl = document.getElementById('pref-main-gaucher') as HTMLInputElement | null
   const majMain = (): void => {
     document.documentElement.dataset.main = valeurs.main
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-main-choix]')) {
-      const actif = b.dataset.mainChoix === valeurs.main
-      b.classList.toggle('actif', actif)
-      b.setAttribute('aria-checked', actif ? 'true' : 'false')
-    }
+    if (mainEl !== null) mainEl.checked = valeurs.main === 'gauche'
   }
   majMain()
-  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-main-choix]')) {
-    b.addEventListener('pointerdown', (ev) => {
-      ev.stopPropagation()
-      ev.preventDefault()
-      reglerPref('main', b.dataset.mainChoix as 'droite' | 'gauche')
-      majMain()
-      enregistrerPrefs()
-    })
-  }
+  mainEl?.addEventListener('change', () => {
+    reglerPref('main', mainEl.checked ? 'gauche' : 'droite')
+    majMain()
+    enregistrerPrefs()
+  })
 
   /**
-   * BARRE DE SÉLECTION (constat n°31). Même forme que l'apparence et la main
-   * juste au-dessus — un `radiogroup`, un reflet, une écriture — à une
-   * différence près : la CONSÉQUENCE ne vit pas ici. Le panneau ne sait pas
+   * BARRE DE SÉLECTION (constat n°31). Un interrupteur, un reflet, une écriture ;
+   * la CONSÉQUENCE ne vit pas ici. Le panneau ne sait pas
    * regrouper des boutons ; il prévient `main.ts`, qui possède
    * `syncSelectionBar` et en est le seul écrivain. Deux chemins d'application
    * auraient fini par diverger, et celui-là se voit à l'œil.
    */
+  const barreEl = document.getElementById('pref-barre-classique') as HTMLInputElement | null
   const majBarre = (): void => {
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-barre-choix]')) {
-      const actif = b.dataset.barreChoix === valeurs.barreSelection
-      b.classList.toggle('actif', actif)
-      b.setAttribute('aria-checked', actif ? 'true' : 'false')
-    }
+    if (barreEl !== null) barreEl.checked = valeurs.barreSelection === 'classique'
     for (const f of abonnesBarre) f()
   }
   majBarre()
-  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-barre-choix]')) {
-    b.addEventListener('pointerdown', (ev) => {
-      ev.stopPropagation()
-      ev.preventDefault()
-      reglerPref('barreSelection', b.dataset.barreChoix as 'deux' | 'classique')
-      majBarre()
-      enregistrerPrefs()
-    })
-  }
+  barreEl?.addEventListener('change', () => {
+    reglerPref('barreSelection', barreEl.checked ? 'classique' : 'deux')
+    majBarre()
+    enregistrerPrefs()
+  })
 
   /**
    * GESTES (T5). Tout se passe DANS le panneau : le chemin chaud, lui, ne voit
@@ -903,7 +938,7 @@ export function installPrefs(infosDoc?: InfosDoc): void {
         : c
             .map((x) => {
               const nom = ACTIONS_LIBELLE[ACTIONS.indexOf(x.action)] ?? x.action
-              return `⚠ « ${nom} » est à la fois sur le TAP à ${x.doigts.join('+')} doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.`
+              return `${x.action === 'vider' ? 'Vider' : nom} : toucher/frotter (${x.doigts.join('+')} doigts)`
             })
             .join(' ')
   }
@@ -1001,16 +1036,13 @@ export function installPrefs(infosDoc?: InfosDoc): void {
   const qsMaintienVal = document.getElementById('pref-qs-maintien-val')
   const qsImmobileEl = document.getElementById('pref-qs-immobile') as HTMLInputElement | null
   const qsImmobileVal = document.getElementById('pref-qs-immobile-val')
+  const qsEl = document.getElementById('pref-quickshape') as HTMLInputElement | null
   const majQs = (): void => {
     if (qsMaintienEl !== null) qsMaintienEl.value = String(valeurs.qsMaintienMs)
     if (qsMaintienVal !== null) qsMaintienVal.textContent = `${valeurs.qsMaintienMs} ms`
     if (qsImmobileEl !== null) qsImmobileEl.value = String(valeurs.qsImmobilePx)
     if (qsImmobileVal !== null) qsImmobileVal.textContent = `${valeurs.qsImmobilePx} px écran`
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-qs-choix]')) {
-      const actif = b.dataset.qsChoix === valeurs.quickShape
-      b.classList.toggle('actif', actif)
-      b.setAttribute('aria-checked', actif ? 'true' : 'false')
-    }
+    if (qsEl !== null) qsEl.checked = valeurs.quickShape === 'actif'
   }
   majQs()
   qsMaintienEl?.addEventListener('input', () => {
@@ -1023,15 +1055,11 @@ export function installPrefs(infosDoc?: InfosDoc): void {
     majQs()
   })
   qsImmobileEl?.addEventListener('change', enregistrerPrefs)
-  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-qs-choix]')) {
-    b.addEventListener('pointerdown', (ev) => {
-      ev.stopPropagation()
-      ev.preventDefault()
-      reglerPref('quickShape', b.dataset.qsChoix as 'actif' | 'inactif')
-      majQs()
-      enregistrerPrefs()
-    })
-  }
+  qsEl?.addEventListener('change', () => {
+    reglerPref('quickShape', qsEl.checked ? 'actif' : 'inactif')
+    majQs()
+    enregistrerPrefs()
+  })
 
   const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
   const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
@@ -1048,8 +1076,12 @@ export function installPrefs(infosDoc?: InfosDoc): void {
     // « Valeurs d'usine » appelle, et un contrôle qu'il oublierait garderait à
     // l'écran une valeur que le modèle n'a plus.
     majQs()
-    // La case des brosses expérimentales (D1), pour la même raison.
-    if (experimentalEl !== null) experimentalEl.checked = valeurs.experimental === 'actif'
+    majApparence()
+    majMain()
+    majBarre()
+    majAcces()
+    majGestes()
+    rafale.setAttribute('aria-valuetext', libelleRafale())
   }
   refleter()
 
@@ -1058,6 +1090,7 @@ export function installPrefs(infosDoc?: InfosDoc): void {
   rafale.addEventListener('input', () => {
     reglerPref('rafaleDelaiMs', Number(rafale.value))
     rafaleVal.textContent = libelleRafale()
+    rafale.setAttribute('aria-valuetext', libelleRafale())
   })
   rafale.addEventListener('change', enregistrerPrefs)
 

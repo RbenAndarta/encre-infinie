@@ -1,0 +1,739 @@
+/** T1 : prose permanente, contrôles réels, contre-preuves et sûreté.
+ * ENCRE_URL=http://127.0.0.1:4199 ENCRE_PROSE_ETAPE=a npm run banc:prose
+ * ENCRE_PROSE_ETAPE=b : toutes les surfaces du plan 16.
+ * ONLY=actions-prefs,prefs-pression ; ENCRE_PROSE_SORTIE=/private/tmp/encre-prose
+ * ENCRE_PROSE_CAPTURES=0 coupe seulement les captures, jamais les assertions.
+ * Profil temporaire et headless obligatoires ; aucun import de /src.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { ouvrir, jouer, frame, geste, segment } from './harnais.mjs'
+import { ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
+import { choisirOutil, reglerTaille } from './pilote.mjs'
+
+const BASE = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
+if (new URL(BASE).port !== '4199') throw new Error('banc:prose : seul le port 4199 est autorisé')
+if (process.env.ENCRE_HEADED === '1') throw new Error('banc:prose : Chrome headless obligatoire')
+const ETAPE = process.env.ENCRE_PROSE_ETAPE ?? 'b'
+if (!['a', 'b'].includes(ETAPE)) throw new Error('ENCRE_PROSE_ETAPE attend a ou b')
+const OUT = resolve(process.env.ENCRE_PROSE_SORTIE ?? '/private/tmp/encre-prose')
+mkdirSync(OUT, { recursive: true })
+const CAPTURES = process.env.ENCRE_PROSE_CAPTURES !== '0'
+const tailles = [[1320, 840], [1470, 800]]
+const records = []
+const norm = (s) => s.replace(/\s+/gu, ' ').trim()
+
+const simple=(name,root,button,headers='.pop-titre',anchor=button)=>({name,root,anchor,headers,setup:async p=>{await p.click(button);}});
+const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),simple('reperes-vide','#reperes','#btn-reperes'),simple('texte','#texte','#btn-texte','.pop-titre,#tx-compte'),simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
+for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+tab,root:'#actions',anchor:'#btn-actions',headers:':scope > .hub-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-'+tab)}});
+for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher')}});
+for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-guides',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await p.click('#btn-guides');await p.click('#gd-'+mode)}});
+cases.push({name:'reperes-40',root:'#reperes',anchor:'#btn-reperes',headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<40;i++)window.__encre.reperesOps.ajouter('Repère '+i)});const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await p.click('#btn-reperes')}});
+cases.push({name:'calques-30',root:'#calques',anchor:'#btn-calques',headers:'.entete,.fond',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<29;i++)window.__encre.layerHooks.onAdd()});const n=await p.evaluate(()=>window.__encre.stack.layers().length);if(n!==30)throw new Error(`décor Calques : 30 attendus, ${n} mesurés`);await p.click('#btn-calques')}});
+for(const gauche of [false,true])cases.push({name:'fusion-'+(gauche?'gaucher':'droitier'),root:'#blend-pop',headers:'.libelle',setup:async p=>{if(gauche){await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerMainPreference(p, 'gauche');await p.keyboard.press('Escape')}await p.click('#btn-calques');await p.locator('#calques .blend').first().click()}});
+cases.push({name:'menu-calque',root:'#calque-menu',headers:'',setup:async p=>{await p.click('#btn-calques');await p.locator('#calques .rangée').first().click({button:'right'})}});
+cases.push({name:'menu-groupe',root:'#groupe-menu',headers:'',setup:async p=>{await p.evaluate(()=>{window.__encre.layerHooks.onAdd();window.__encre.layerHooks.onGroupCreate(window.__encre.stack.layers().map(x=>x.id))});await p.click('#btn-calques');await p.locator('#calques .rangée.groupe').first().click({button:'right'})}});
+for(const effect of ['hsb','curves','gradient','noise','bloom'])cases.push({name:'ajust-actif-'+effect,root:'#ajust-barre',headers:'#ajust-nom,#ajust-canaux,#ajust-onglets',setup:p=>p.evaluate(e=>window.__encre.ajustOuvrir(e),effect)});
+async function selection(p){await p.click('#btn-selection');await p.keyboard.press('Meta+a');await p.waitForTimeout(100)}
+cases.push({name:'selection-avec-trait',root:'#selection-bar',headers:'',setup:selection});
+cases.push({name:'transformation',root:'#selection-bar',headers:'',setup:async p=>{await selection(p);await p.click('#btn-transform')}});
+cases.push({name:'selection-reglages',root:'#sel-reglages',anchor:'#btn-sel-reglages',headers:'.pop-titre',above:true,setup:async p=>{await selection(p);await p.click('#btn-sel-reglages')}});
+cases.push({name:'selection-plus',root:'#sel-plus',anchor:'#btn-sel-plus',headers:'',above:true,setup:async p=>{await selection(p);await p.click('#btn-sel-plus')}});
+cases.push({name:'selection-simplifier',root:'#sel-simplify',anchor:'#btn-sel-simplifier',headers:'.pop-titre',above:true,setup:async p=>{await selection(p);await p.click('#btn-sel-plus');await p.click('#btn-sel-simplifier')}});
+cases.push({name:'quickmenu',root:'#quickmenu',headers:'',zero:true,setup:async p=>{await p.keyboard.press('q');await p.waitForTimeout(100);}});
+cases.push({name:'quickmenu-choix',root:'#qm-choix',headers:'',setup:async p=>{await p.keyboard.press('q');await p.waitForTimeout(100);const r=await p.locator('.qm-secteur').first().boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(650);await p.mouse.up()}});
+cases.push({name:'region-export',root:'#region',headers:'#region-barre',full:true,setup:p=>p.evaluate(()=>window.__encre.regionOuvrir())});
+cases.push({name:'reference-cadre',root:'#refajust',headers:'#refajust-barre',full:true,setup:async p=>{await p.evaluate(async()=>{let c=document.createElement('canvas');c.width=120;c.height=80;c.getContext('2d').fillRect(0,0,120,80);let blob=await new Promise(r=>c.toBlob(r));await window.__encre.referenceCharger(new File([blob],'fixture.png',{type:'image/png'}))});await p.click('#btn-actions');await p.click('#ref-ajuster')}});
+for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');await p.click(target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides');if(target==='guides')await p.click('#gd-grille')}});
+cases.push({name:'galerie-16',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,asc:true,setup:async p=>{const avant=await p.evaluate(()=>window.__encre.galerie().docs.length);await p.evaluate(async()=>{let id=window.__encre.galerie().docs[0].id;for(let i=0;i<16;i++)await window.__encre.galerieOps.dupliquer(id)});const n=await p.evaluate(()=>window.__encre.galerie().docs.length);if(n-avant!==16)throw new Error(`décor Galerie : 16 copies attendues, ${n-avant} mesurées`);await p.click('#btn-galerie');await p.waitForTimeout(200)}});
+cases.push({name:'texte-composition',root:'#texte',headers:'.pop-titre,#tx-compte',anchor:'#btn-texte',setup:async p=>{await p.evaluate(()=>window.__encre.texteOps.pretes());await p.click('#btn-texte');await p.evaluate(()=>{window.__encre.texteOps.ouvrir(650,420);window.__encre.texteOps.taper('Exemple de texte')})}});
+cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();const nuls=await p.evaluate(()=>{let n=0;for(let i=0;i<24;i++)if(window.__encre.tools.dupliquerBrosse()==null)n++;return n});await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);}});
+
+for(const label of ['Stabilisation','Effilage','Forme','Grain','Dynamique de couleur','Dynamique','Stylet','Propriétés'])cases.push({name:'studio-'+label,root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:new RegExp('^'+label+'$')}).first().click()}});
+cases.push({name:'studio-gomme',root:'#studio',setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-modify')}});
+cases.push({name:'studio-menu-bloc',root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.click('#studio-pad-menu-btn')}});
+cases.push({name:'partager-reference',root:'#actions',setup:async p=>{await p.evaluate(async()=>{let c=document.createElement('canvas');c.width=80;c.height=60;let blob=await new Promise(r=>c.toBlob(r));await window.__encre.referenceCharger(new File([blob],'fixture.png',{type:'image/png'}))});await p.click('#btn-actions')}});
+cases.push({name:'prefs-variantes',root:'#actions',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');for(const [id,v]of [['pref-tap3','vider'],['pref-prediction','12'],['pref-qs-maintien','1500']]){await montrerPreference(p,id);await p.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))},[id,v])}}});
+cases.push({name:'studio-lissage-80',root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:'Stabilisation'}).first().click();await p.evaluate(()=>{const r=[...document.querySelectorAll('#studio-reglages .reglage')];for(const a of r){if(['Filtre de mouvement','Stabilisation'].some(t=>a.querySelector('label')?.textContent===t)){let e=a.querySelector('input');if(e){e.value='0.8';e.dispatchEvent(new Event('input',{bubbles:true}))}}}})}});
+
+for (const page of PAGES_PREFS) cases.push({ name: 'prefs-' + page, root: '#hub-vue-prefs', setup: (p) => ouvrirPreferences(p, page) })
+
+/** Même oracle pour les phrases connues ET les DIV sans classe.
+ * .lecture n'est jamais une exemption : huit mots et une ligne au maximum.
+ * Les libellés de contrôles et les noms utilisateur sont hors de la prose.
+ */
+function snapshot(arg) {
+  const root = document.querySelector(arg.root)
+  if (!root) throw new Error('Racine absente : ' + arg.root)
+  const shown = (e) => {
+    for (let a = e; a; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || a.hidden) return false
+    }
+    return e.getClientRects().length > 0
+  }
+  if (!shown(root) && arg.root !== '#quickmenu') throw new Error('Surface non ouverte : ' + arg.root)
+  const normal = (s) => s.replace(/\s+/gu, ' ').trim()
+  const mots = (s) => (s.match(/[\p{L}\p{N}]+(?:[’'\-][\p{L}\p{N}]+)*/gu) ?? []).length
+  const known = 'p,.sel-rgl-note,.sous-libelle,.lecture,.ui-lecture,[data-ui-lecture],[data-ui-lignes],.ui-lignes,.cc-aide,.cc-alerte,.aj-aide,#ajust-portee,#tx-compte,.gal-meta,.gal-alerte,.gal-secours-meta,.gal-secours-regle,#refajust-info,#ajust-lecture,#pref-gestes-conflit,#pref-courbe-globale .pref-courbe-pied>span,#region-info,#rejeu-texte,#sans-sauvegarde-texte,#filet-texte,#pilotage-texte'
+  const skip = 'button,label,select,textarea,input,canvas,svg,[role="tooltip"],.ui-bulle,#rep-liste,#gal-liste,#palette-list,.calque-nom,.tx-nom'
+  const out = []
+  const add = (e, text, origine, forceReading = false) => {
+    text = normal(text)
+    if (!text) return
+    const words = mots(text)
+    const css = getComputedStyle(e)
+    const lh = Number.parseFloat(css.lineHeight) || Number.parseFloat(css.fontSize) * 1.2
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    const rects = [...range.getClientRects()].filter((r) => r.width && r.height)
+    const ys = []
+    for (const r of rects) if (!ys.some((y) => Math.abs(y - r.top) < lh / 2)) ys.push(r.top)
+    const reading = forceReading || e.matches('.lecture,.ui-lecture,[data-ui-lecture]')
+    const reasons = []
+    if (words > 8) reasons.push('phrase >8 mots')
+    if (e.matches('.sous-libelle') && words > 6) reasons.push('sous-libellé >6 mots')
+    if (reading && ys.length > 1) reasons.push('lecture sur plusieurs lignes')
+    out.push({ id: e.id || e.className || e.tagName, tag: e.tagName, text, length: [...text].length, words, lines: ys.length, reading, origine, reasons, fail: reasons.length > 0 })
+  }
+  const knownEls = [...root.querySelectorAll(known)].filter(shown)
+  const covered = new Set()
+  for (const e of knownEls) {
+    // Les noms utilisateur de la grille sont exclus, ses ALERTES et ses
+    // données mesurées ne le sont jamais : sinon une carte abîmée deviendrait
+    // verte uniquement parce que son avertissement est dans #gal-liste.
+    const donneesCarte = e.matches('.gal-alerte,.gal-meta,.gal-secours-meta,.gal-secours-regle,.cc-alerte')
+    if ((e.closest(skip) && !donneesCarte) || e.parentElement.closest(known)) continue
+    // Un conteneur ne vaut une collection de lectures que s'il porte de
+    // VRAIES lignes DIV/P, sans phrase directe ni enfant déguisé. La classe
+    // data-ui-lignes seule ne donne jamais un passe-droit.
+    const elements = [...e.children].filter(shown)
+    const direct = normal([...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(' '))
+    const lignes = !direct && elements.length > 0 && elements.every((l) => l.matches('div,p') && !l.querySelector('div,p,section,button,input,select,textarea'))
+    if (lignes) for (const l of elements) add(l, l.innerText || l.textContent || '', 'ligne de données', true)
+    else add(e, e.innerText || e.textContent || '', 'bloc')
+    covered.add(e)
+  }
+  // Un DIV inconnu avec des mots répartis entre texte et <b>/<span> compte
+  // aussi. On s'arrête aux descendants de type bloc pour ne pas agréger les
+  // neuf rangées d'un panneau en un faux paragraphe.
+  const inline = (n) => {
+    if (n.nodeType === Node.TEXT_NODE) return n.textContent ?? ''
+    if (!(n instanceof Element) || !shown(n) || n.matches(skip)) return ''
+    if (n.matches('div,p,li,section,article,nav,header,footer,table,ul,ol') || n.matches(known)) return ''
+    return [...n.childNodes].map(inline).join(' ')
+  }
+  for (const e of [root, ...root.querySelectorAll('div,p,li,section,article,span')]) {
+    if (!shown(e) || e.closest(skip) || e.closest(known) || [...covered].some((c) => c.contains(e))) continue
+    const text = normal([...e.childNodes].map(inline).join(' '))
+    if (mots(text) > 8) add(e, text, 'texte non classé')
+  }
+  return { case: arg.name, root: arg.root, blocks: out, blockCount: out.length, chars: out.reduce((n, e) => n + e.length, 0), maxChars: Math.max(0, ...out.map((e) => e.length)), violations: out.filter((e) => e.fail).length }
+}
+
+const stock = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('encre-prefs-v1') ?? '{}'))
+const ouvert = (page, sel) => page.locator(sel).isVisible()
+const attendre = (page) => frame(page, 8)
+
+async function capture(page, name, width, height) {
+  if (CAPTURES) await page.screenshot({ path: join(OUT, `${width}x${height}-${name}.png`) })
+}
+
+async function contrePreuves(page, j, width) {
+  await ouvrirPreferences(page)
+  const clean = await page.evaluate(snapshot, { root: '#hub-vue-prefs', name: 'neutre' })
+  for (const [name, tag, classe] of [['phrase', 'p', ''], ['div-sans-classe', 'div', ''], ['faux-etat', 'div', 'lecture ui-lecture'], ['faux-conteneur', 'div', 'ui-lignes']]) {
+    await page.evaluate(([t, c, nom]) => {
+      const e = document.createElement(t)
+      e.id = 't1-injection'; e.className = c
+      if (nom === 'faux-conteneur') e.setAttribute('data-ui-lignes', '')
+      e.textContent = 'Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.'
+      const host = document.querySelector('#hub-vue-prefs [data-pref-page="accueil"]') ?? document.getElementById('hub-vue-prefs')
+      host.appendChild(e)
+    }, [tag, classe, name])
+    const poison = await page.evaluate(snapshot, { root: '#hub-vue-prefs', name })
+    const cas = poison.blocks.find((b) => b.id === 't1-injection')
+    // L'assertion de propreté DOIT tomber ; le témoin propre ne sert pas à
+    // faire passer une surface déjà rouge sur la base.
+    j.cas(`${width} · CP ${name}`, 'phrase injectée refusée', cas ?? poison, !cas?.fail, { contrePreuve: true })
+    await page.evaluate(() => document.getElementById('t1-injection').remove())
+  }
+  await page.evaluate(() => {
+    const e = document.createElement('p'); e.id = 't1-injection'; e.className = 'lecture'; e.textContent = 'Retard : 3 px'
+    ;(document.querySelector('#hub-vue-prefs [data-pref-page="accueil"]') ?? document.getElementById('hub-vue-prefs')).appendChild(e)
+  })
+  const court = await page.evaluate(snapshot, { root: '#hub-vue-prefs', name: 'lecture-courte' })
+  j.cas(`${width} · témoin lecture courte`, 'aucun refus ajouté', court.violations - clean.violations, court.violations === clean.violations)
+  await page.evaluate(() => document.getElementById('t1-injection').remove())
+}
+
+async function prefsStructure(page, j, width, height) {
+  await ouvrirPreferences(page)
+  const structure = await page.evaluate(() => {
+    const h = document.getElementById('hub-vue-prefs')
+    return {
+      rows: [...h.querySelectorAll('[data-pref-page="accueil"] > [data-pref-rangee]')].map((e) => e.dataset.prefRangee),
+      pages: [...h.querySelectorAll('[data-pref-page]')].map((e) => e.dataset.prefPage),
+      paragraphs: [...h.querySelectorAll('p')].filter((e) => e.getClientRects().length && !e.closest('.ui-bulle')).length,
+      switches: [...h.querySelectorAll('input[role="switch"]')].map((e) => ({ id: e.id, aria: e.getAttribute('aria-label') || e.labels?.[0]?.textContent.trim() || '' })),
+    }
+  })
+  const expected = ['apparence', 'main', 'pression', 'gestes', 'rafale', 'barre', 'accessibilite', 'experimental', 'usine']
+  j.cas(`${width} · Préférences 9 rangées ordonnées`, expected, structure.rows, JSON.stringify(structure.rows) === JSON.stringify(expected))
+  j.cas(`${width} · Préférences 4 sous-pages permanentes`, ['accueil', ...PAGES_PREFS], structure.pages, structure.pages.length === 5 && PAGES_PREFS.every((p) => structure.pages.includes(p)))
+  j.cas(`${width} · Préférences sans paragraphe`, 0, structure.paragraphs, structure.paragraphs === 0)
+  if (structure.pages.length !== 5) return // La prémisse est déjà un KO, jamais un vert/non-joué.
+  for (const section of PAGES_PREFS) {
+    await ouvrirPreferences(page, section)
+    const focus = await page.evaluate(() => ({ id: document.activeElement?.id, page: document.activeElement?.closest('[data-pref-page]')?.dataset.prefPage }))
+    j.cas(`${width} · ${section} focus`, 'focus dans la sous-page', focus, focus.page === section)
+    await capture(page, `prefs-${section}`, width, height)
+    await page.keyboard.press('Escape')
+    const retour = await page.evaluate((s) => ({ ouvert: document.getElementById('actions').classList.contains('ouvert'), accueil: !document.querySelector('[data-pref-page="accueil"]').hidden, cible: document.activeElement?.getAttribute('data-pref-ouvrir') }), section)
+    j.cas(`${width} · ${section} Échap`, 'accueil ouvert + focus sur le lien', retour, retour.ouvert && retour.accueil && retour.cible === section)
+    // Éprouve aussi le bouton de retour, distinct de la touche Échap.
+    await ouvrirPreferences(page, section)
+    await page.locator('#hub-vue-prefs [data-pref-retour]:visible').click()
+    j.cas(`${width} · ${section} retour ‹`, 'accueil visible', await ouvert(page, '[data-pref-page="accueil"]'), await ouvert(page, '[data-pref-page="accueil"]'))
+  }
+  await ouvrirPreferences(page)
+  await capture(page, 'prefs-accueil', width, height)
+}
+
+async function prefsModeles(page, j, width) {
+  await ouvrirPreferences(page)
+  if (!(await page.locator('#pref-main-gaucher').count())) return // Structure KO sur la base.
+  for (const [id, field, on, off] of [['pref-main-gaucher', 'main', 'gauche', 'droite'], ['pref-barre-classique', 'barreSelection', 'classique', 'deux'], ['pref-experimental', 'experimental', 'actif', 'inactif']]) {
+    await montrerPreference(page, id)
+    await page.locator('#' + id).setChecked(true)
+    const a = await stock(page)
+    const reflet = await page.evaluate((i) => ({ checked: document.getElementById(i).checked, role: document.getElementById(i).getAttribute('role'), main: document.documentElement.dataset.main, barre: document.getElementById('selection-bar').dataset.barres }), id)
+    j.cas(`${width} · interrupteur ${id} actif`, on, { stock: a[field], reflet }, a[field] === on && reflet.checked && reflet.role === 'switch' && (field !== 'main' || reflet.main === on) && (field !== 'barreSelection' || reflet.barre === on))
+    await page.locator('#' + id).setChecked(false)
+    const b = await stock(page)
+    j.cas(`${width} · interrupteur ${id} inactif`, off, b[field], b[field] === off)
+  }
+  for (const [id, field, val, section] of [['pref-rafale', 'rafaleDelaiMs', 0, 'accueil'], ['pref-echelle', 'echelleTexte', 1.6, 'accessibilite'], ['pref-tapseuil', 'gesteSeuilMs', 510, 'gestes'], ['pref-qs-maintien', 'qsMaintienMs', 1500, 'gestes']]) {
+    await reglerCurseurPreference(page, id, val)
+    const p = await stock(page)
+    const reflet = await page.locator('#' + id).inputValue()
+    j.cas(`${width} · curseur ${id}`, val, { stock: p[field], reflet }, p[field] === val && Number(reflet) === val)
+    if (id === 'pref-rafale') {
+      const texte = await page.locator('#pref-rafale-val').innerText()
+      j.cas(`${width} · délai annulation minimum appliqué`, '0,2 s réellement appliquée', texte, /0[,.]2\s*s/.test(texte))
+    }
+  }
+  await ouvrirPreferences(page, 'gestes')
+  await page.locator('#pref-tap3').selectOption('vider')
+  const conflit = await page.locator('#pref-gestes-conflit').innerText()
+  j.cas(`${width} · conflit Vider conservé`, 'conflit annoncé avant geste', conflit, /vider/i.test(conflit) && /3|trois/.test(conflit))
+  await montrerPreference(page, 'pref-prediction')
+  await reglerCurseurPreference(page, 'pref-prediction', 12)
+  const pred = await page.evaluate(() => window.__encre.prediction())
+  j.cas(`${width} · avance pointe modèle`, '12 ms', pred, pred.reglage.horizonMs === 12)
+  // Page reload dans le MÊME contexte temporaire : le stockage doit survivre.
+  await page.reload({ waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+  const persiste = await stock(page)
+  j.cas(`${width} · préférences persistent`, 'texte 160 %, tap 510 ms, maintien 1500 ms', persiste, persiste.echelleTexte === 1.6 && persiste.gesteSeuilMs === 510 && persiste.qsMaintienMs === 1500)
+  await montrerPreference(page, 'pref-usine')
+  await page.click('#pref-usine')
+  const usine = await stock(page)
+  const predUsine = await page.evaluate(() => window.__encre.prediction())
+  const courbe = await page.evaluate(() => window.__encre.courbeGlobale?.())
+  j.cas(`${width} · reset préférences portée entière`, 'usine + prédiction 0', { usine, predUsine, courbe }, usine.main === 'droite' && usine.barreSelection === 'deux' && usine.echelleTexte === 1 && usine.gesteSeuilMs === 350 && usine.qsMaintienMs === 1000 && (predUsine.reglage.horizonMs === 0))
+}
+
+async function bulles(page, j, width) {
+  await ouvrirPreferences(page)
+  const ids = await page.locator('#hub-vue-prefs [data-ui-info]').evaluateAll((es) => es.map((e) => ({ id: e.id, control: e.getAttribute('aria-controls'), page: e.closest('[data-pref-page]')?.dataset.prefPage ?? 'accueil' })))
+  j.cas(`${width} · aides atteignables`, 'au moins 7 bulles', ids.length, ids.length >= 7)
+  for (const info of ids) {
+    await ouvrirPreferences(page, info.page)
+    const selector = info.id ? '#' + info.id : `[data-ui-info][aria-controls="${info.control}"]`
+    await page.locator(selector).scrollIntoViewIfNeeded()
+    // Clic souris → focus souris : Enter/Espace doivent fonctionner aussi
+    // dans cette modalité, sans dépendre d'un préalable Tab.
+    await page.locator(selector).click()
+    await page.keyboard.press('Enter')
+    const fermeSouris = await page.locator(selector).getAttribute('aria-expanded')
+    j.cas(`${width} · bulle ${info.control} Enter après souris`, 'fermée', fermeSouris, fermeSouris === 'false')
+    await page.keyboard.press('Space')
+    const ouverteSouris = await page.locator(selector).getAttribute('aria-expanded')
+    j.cas(`${width} · bulle ${info.control} Espace après souris`, 'ouverte', ouverteSouris, ouverteSouris === 'true')
+    // Un vrai parcours de Tab, puis activation native, même contrôle.
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    const focusTab = await page.locator(selector).evaluate((e) => document.activeElement === e)
+    await page.keyboard.press('Enter')
+    const fermeTab = await page.locator(selector).getAttribute('aria-expanded')
+    j.cas(`${width} · bulle ${info.control} Tab + Enter`, 'focus bouton, fermée', { focusTab, fermeTab }, focusTab && fermeTab === 'false')
+    await page.keyboard.press('Space')
+    const v = await page.evaluate((s) => {
+      const b = document.querySelector(s)
+      const cible = document.getElementById(b.getAttribute('aria-controls'))
+      const t = cible?.querySelector('.ui-bulle-texte')
+      const aide = cible?.querySelector('[data-ui-aide]')
+      const lh = t ? Number.parseFloat(getComputedStyle(t).lineHeight) : 0
+      return { expanded: b.getAttribute('aria-expanded'), visible: !!cible && !cible.hidden && cible.getClientRects().length > 0, lines: t && lh ? t.getBoundingClientRect().height / lh : Infinity, aide: aide?.getAttribute('data-ui-aide') }
+    }, selector)
+    j.cas(`${width} · bulle ${info.control} clavier`, 'ouverte, ≤2 lignes, destination Aide', v, v.expanded === 'true' && v.visible && v.lines <= 2.1 && !!v.aide)
+    if (v.aide) {
+      const lien = page.locator(`#${info.control} [data-ui-aide]`)
+      if (!(await lien.isVisible())) {
+        j.cas(`${width} · détail ${v.aide} prémisse`, 'lien Aide visible après clavier', 'bulle fermée', false)
+        // L'échec reste un KO ; un vrai clic rétablit seulement la prémisse
+        // pour éprouver les autres détails et le second cadrage.
+        await page.locator(selector).click()
+        j.note(`${width} · ${info.control} : reprise par clic après échec clavier`)
+      }
+      if (!(await lien.isVisible())) {
+        j.cas(`${width} · détail ${v.aide} reprise`, 'lien visible après clic', 'toujours caché', false)
+        continue
+      }
+      await lien.click()
+      const detail = await page.evaluate((id) => {
+        const e = document.getElementById(id)
+        return { visible: !!e && e.getClientRects().length > 0, text: e?.textContent.trim(), aide: document.getElementById('aide').classList.contains('ouvert') }
+      }, v.aide)
+      j.cas(`${width} · détail ${v.aide}`, 'Aide ouverte sur le détail non vide', detail, detail.aide && detail.visible && !!detail.text)
+      await page.keyboard.press('Escape')
+    }
+  }
+}
+
+async function reposEtTrait(page, cdp, j, width) {
+  await ouvrirPreferences(page, 'pression')
+  await attendre(page)
+  const repos = await page.evaluate(async () => {
+    let n = 0
+    const host = document.getElementById('actions')
+    const o = new MutationObserver((ms) => { n += ms.length })
+    o.observe(host, { subtree: true, attributes: true, attributeFilter: ['style', 'data-pointe'] })
+    const before = { ...window.__banc.placement }
+    await new Promise((r) => { let i = 0; const t = () => ++i >= 30 ? r() : requestAnimationFrame(t); requestAnimationFrame(t) })
+    o.disconnect()
+    return { mutations: n, poses: window.__banc.placement.poses - before.poses, ecritures: window.__banc.placement.ecritures - before.ecritures }
+  })
+  j.cas(`${width} · sous-page repos 30 frames`, '0 mutation, 0 écriture', repos, repos.mutations === 0 && repos.ecritures === 0)
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+  await page.click('#btn-couleur'); await page.click('.cc-detacher')
+  await attendre(page)
+  await page.evaluate(() => {
+    let n = 0
+    const o = new MutationObserver((ms) => { n += ms.length })
+    o.observe(document.getElementById('couleur-fenetre'), { subtree: true, attributes: true, attributeFilter: ['style', 'data-pointe'] })
+    window.__t1trait = { observer: o, lire: () => n, before: { ...window.__banc.placement }, traits: window.__encre.strokes.filter((s) => !s.deleted && !s.erase).length }
+  })
+  await geste(cdp, segment(520, 620, 800, 660, 30), { type: 'pen' })
+  const trait = await page.evaluate(() => {
+    const t = window.__t1trait; t.observer.disconnect()
+    const r = { mutations: t.lire(), poses: window.__banc.placement.poses - t.before.poses, ecritures: window.__banc.placement.ecritures - t.before.ecritures, traits: window.__encre.strokes.filter((s) => !s.deleted && !s.erase).length - t.traits }
+    delete window.__t1trait; return r
+  })
+  j.cas(`${width} · vrai trait compagnon ouvert`, '1 trait, 0 pose/mutation', trait, trait.traits === 1 && trait.mutations === 0 && trait.poses === 0 && trait.ecritures === 0)
+}
+
+async function collisionsClavier(page, j, width) {
+  await page.goto(BASE + '/?seed=1', { waitUntil: 'load' })
+  await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+  await page.click('#btn-selection'); await page.keyboard.press('Meta+a'); await frame(page, 3)
+  const lire = () => page.evaluate(() => ({
+    ids: window.__encre.selectionIds(),
+    doc: window.__encre.strokes.filter((s) => !s.deleted).map((s) => ({ id: s.id, color: s.color, ox: s.originX, oy: s.originY, points: Array.from(s.points) })),
+    pose: window.__encre.pose(),
+  }))
+  const avant = await lire()
+  j.cas(`${width} · prémisse sélection avant clavier Préférences`, 'au moins un trait sélectionné', avant.ids, avant.ids.length > 0)
+  await ouvrirPreferences(page)
+  const bouton = page.locator('[data-ui-info][aria-controls="pref-bulle-general"]')
+  if (!(await bouton.count())) {
+    j.cas(`${width} · prémisse clavier Préférences`, 'bulle et switch natif présents', 'bulle absente', false)
+    return
+  }
+  await bouton.click() // Focus laissé par une souris, sélection toujours active.
+  await page.keyboard.press('Enter')
+  const apres = await lire()
+  const ferme = await bouton.getAttribute('aria-expanded')
+  j.cas(`${width} · Enter bulle ne valide pas la sélection`, 'bulle fermée, ids et document inchangés', { ferme, idsAvant: avant.ids, idsApres: apres.ids }, ferme === 'false' && JSON.stringify(apres.ids) === JSON.stringify(avant.ids) && JSON.stringify(apres.doc) === JSON.stringify(avant.doc))
+  const interrupteur = page.locator('#pref-main-gaucher')
+  await interrupteur.setChecked(false)
+  await interrupteur.click() // Le focus souris est une prémisse, pas un focus forcé.
+  const mainAvant = await stock(page)
+  await page.keyboard.press('Space')
+  const mainApres = await stock(page)
+  const checked = await interrupteur.isChecked()
+  const fin = await lire()
+  j.cas(`${width} · Espace switch natif ne devient pas un pan`, 'gaucher → droitier, caméra et sélection inchangées', { checked, avant: mainAvant.main, apres: mainApres.main, poseAvant: avant.pose, poseApres: fin.pose }, mainAvant.main === 'gauche' && mainApres.main === 'droite' && !checked && JSON.stringify(fin.pose) === JSON.stringify(avant.pose) && JSON.stringify(fin.ids) === JSON.stringify(avant.ids))
+}
+
+/** Causes réelles, pas des alertes DOM injectées. Les écritures de fixtures
+ * visent le stockage éphémère du contexte ; les pannes portent sur les API du
+ * navigateur, comme les bancs disque/contexte existants. Jamais sur un plan
+ * d'export ni sur une deuxième instance d'un module de production. */
+function instrumentSurete() {
+  const mode = new URLSearchParams(location.search).get('prose-surete')
+  window.__t1Surete = { mode, demandes: 0, refusIndex: 0 }
+  if (mode === 'stockage-refuse' || mode === 'stockage-accepte') {
+    navigator.storage.persisted = async () => false
+    navigator.storage.persist = async () => {
+      window.__t1Surete.demandes++
+      return mode === 'stockage-accepte'
+    }
+  }
+  if (mode === 'index-indisponible') {
+    const ouvrir = indexedDB.open.bind(indexedDB)
+    indexedDB.open = function (nom, version) {
+      if (nom === 'encre-galerie') {
+        window.__t1Surete.refusIndex++
+        throw new DOMException('Accès au catalogue refusé (banc T1)', 'SecurityError')
+      }
+      return version === undefined ? ouvrir(nom) : ouvrir(nom, version)
+    }
+  }
+}
+
+async function sceneSurete(page, mode, seed = true) {
+  const q = new URLSearchParams({ 'prose-surete': mode })
+  if (seed) { q.set('seed', '1'); q.set('labo', '1') }
+  await page.goto(BASE + '/?' + q, { waitUntil: 'load' })
+  await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+  await frame(page, 4)
+}
+
+/** CSS visible ET intersection avec la fenêtre et tous les corps écrêtants.
+ * Un texte caché derrière une sous-page/ascenseur n'est pas une preuve. */
+function lireAlerte(sel) {
+  const e = document.querySelector(sel)
+  if (!e) return { present: false, visible: false, texte: '', role: null }
+  const r = e.getBoundingClientRect()
+  let x0 = Math.max(0, r.left), y0 = Math.max(0, r.top)
+  let x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom)
+  let visible = r.width > 0 && r.height > 0
+  for (let a = e; a; a = a.parentElement) {
+    const s = getComputedStyle(a)
+    if (a.hidden || s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') visible = false
+    if (a !== e && /auto|scroll|hidden|clip/.test(s.overflowX + ' ' + s.overflowY)) {
+      const b = a.getBoundingClientRect()
+      if (/auto|scroll|hidden|clip/.test(s.overflowX)) { x0 = Math.max(x0, b.left); x1 = Math.min(x1, b.right) }
+      if (/auto|scroll|hidden|clip/.test(s.overflowY)) { y0 = Math.max(y0, b.top); y1 = Math.min(y1, b.bottom) }
+    }
+  }
+  return { present: true, visible: visible && x1 > x0 && y1 > y0, texte: (e.innerText || e.textContent || '').replace(/\s+/gu, ' ').trim(), role: e.getAttribute('role'), live: e.getAttribute('aria-live') }
+}
+
+async function alerteVisible(page, sel) {
+  const e = page.locator(sel).first()
+  if (await e.count() && await e.isVisible()) await e.scrollIntoViewIfNeeded()
+  return page.evaluate(lireAlerte, sel)
+}
+
+/** La cause existe toujours, mais sa perte devient INVISIBLE : la même
+ * assertion de sûreté doit tomber. Le DOM est rétabli au même état ensuite. */
+async function contrePreuveAlerte(page, j, nom, sel, width) {
+  const ancien = await page.locator(sel).first().evaluate((e) => { const v = e.hidden; e.hidden = true; return v })
+  try {
+    const av = await page.evaluate(lireAlerte, sel)
+    j.cas(`${width} · CP sûreté ${nom} masquée`, 'perte active encore visible', av, av.visible, { contrePreuve: true })
+  } finally { await page.locator(sel).first().evaluate((e, v) => { e.hidden = v }, ancien) }
+}
+
+async function mesureSurete(page, j, nom, root, width, height) {
+  const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
+  row.red = row.violations > 0
+  records.push(row)
+  j.cas(`${width} · sûreté ${nom} prose`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+  await capture(page, 'surete-' + nom, width, height)
+  writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
+}
+
+const empreinteDocument = (page) => page.evaluate(() => window.__encre.galerieDoc().empreinte)
+
+async function pertesExportEtRejeu(page, cdp, j, width, height) {
+  await sceneSurete(page, 'export-rejeu')
+  await choisirOutil(page, 'pinceau'); await reglerTaille(page, 36)
+  await geste(cdp, segment(450, 420, 780, 420, 40), { type: 'pen', pression: 0.8 })
+  await choisirOutil(page, 'gomme'); await reglerTaille(page, 12)
+  await page.evaluate(() => window.__encre.tools.setEraserMode('pixel'))
+  await geste(cdp, segment(575, 411, 640, 411, 20), { type: 'pen', pression: 0.8 })
+  await choisirOutil(page, 'aerographe')
+  await geste(cdp, segment(460, 530, 760, 530, 30), { type: 'pen', pression: 0.8 })
+  const poses = await page.evaluate(async () => {
+    const E = window.__encre
+    const aplat = E.poserAplat({ anneaux: [0, 0, 40, 0, 40, 40, 0, 40], couleur: '#d12c2c', ox: 180, oy: 180 })
+    const c = document.createElement('canvas'); c.width = 24; c.height = 24
+    c.getContext('2d').fillRect(0, 0, 24, 24)
+    const original = await E.images.importer(c.toDataURL('image/png').split(',')[1], 'surete-t1.png', 'image/png')
+    const image = original.ok ? E.poserImage({ img: original.img, ox: -180, oy: 180 }) : original
+    const vivants = E.strokes.filter((s) => !s.deleted)
+    return { aplat, original, image, gommes: vivants.filter((s) => s.erase).length, doux: vivants.filter((s) => s.forme === undefined && s.brush.couverture !== undefined).length, aplats: vivants.filter((s) => s.forme === 'aplat').length, images: vivants.filter((s) => s.forme === 'image').length }
+  })
+  j.cas(`${width} · sûreté export/rejeu prémisse DOCUMENT`, 'bande partielle + doux + aplat + image réels', poses, poses.gommes >= 1 && poses.doux >= 1 && poses.aplats === 1 && poses.images === 1 && poses.aplat.ok && poses.image.ok)
+  if (!(poses.gommes >= 1 && poses.doux >= 1 && poses.images === 1 && poses.aplats === 1)) throw new Error('décor pertes export/rejeu incomplet')
+  await page.click('#btn-actions')
+  for (const format of ['svg', 'pdf']) {
+    await page.locator('#exp-format').selectOption(format)
+    const plan = await page.evaluate((f) => window.__encre[f === 'svg' ? 'svgPlan' : 'pdfPlan']('tout'), format)
+    const av = await alerteVisible(page, '#exp-lecture')
+    const go = await page.locator('#exp-go').isEnabled()
+    const jamaisExporte = await page.evaluate(() => window.__encre.exportTaille())
+    const annonceGomme = /non gomm|gommage (?:absent|ignor)|gomme[^.]*non représent/i.test(av.texte)
+    const annonceDoux = /doux/i.test(av.texte) && /contour net|sans[^.]*bord doux|bord net/i.test(av.texte)
+    j.cas(`${width} · ${format.toUpperCase()} avertit AVANT validation`, 'encre non gommée + doux devenus nets, bouton non cliqué', { av, plan: plan.avertissements, go, jamaisExporte }, av.visible && annonceGomme && annonceDoux && go && jamaisExporte === null && plan.avertissements.some((s) => /gomme|gomm/i.test(s)) && plan.avertissements.some((s) => /doux/i.test(s)))
+    await mesureSurete(page, j, format + '-gomme-doux', '#actions', width, height)
+    if (format === 'svg') await contrePreuveAlerte(page, j, 'export gomme/doux', '#exp-lecture', width)
+  }
+  const av = await alerteVisible(page, '#rej-lecture')
+  j.cas(`${width} · omissions rejeu annoncées AVANT lancement`, 'doux, image et aplat absents ; dessin gelé', av, av.visible && /doux/i.test(av.texte) && /image/i.test(av.texte) && /aplat/i.test(av.texte) && /n.appara|absent|manqu|non rejou/i.test(av.texte) && /gelé|suspendu|dessin[^.]*bloqu|dessin[^.]*indispon/i.test(av.texte))
+  await mesureSurete(page, j, 'rejeu-omissions', '#actions', width, height)
+  const avant = await empreinteDocument(page)
+  const lancement = await page.evaluate(() => window.__encre.rejouer(3, false))
+  const actif = await page.evaluate(() => window.__encre.rejeuProgres())
+  const hud = await alerteVisible(page, '#rejeu-texte')
+  j.cas(`${width} · rejeu réellement actif et annoncé`, 'lancement ok + progression active + HUD visible', { lancement, actif, hud }, lancement.ok && actif.actif && hud.visible && /rejeu/i.test(hud.texte))
+  await geste(cdp, segment(500, 600, 650, 600, 8), { type: 'pen', pression: 0.8 })
+  await page.keyboard.press('Delete'); await page.keyboard.press('Meta+z')
+  j.cas(`${width} · rejeu bloque effectivement le dessin`, avant, await empreinteDocument(page), await empreinteDocument(page) === avant)
+  await mesureSurete(page, j, 'rejeu-actif', '#rejeu-bandeau', width, height)
+  await page.keyboard.press('Escape'); await frame(page, 4)
+  const fin = await page.evaluate(() => ({ p: window.__encre.rejeuProgres(), doc: window.__encre.galerieDoc().empreinte }))
+  j.cas(`${width} · rejeu Échap sans modification`, 'actif faux, même document', fin, !fin.p.actif && fin.doc === avant)
+}
+
+async function palettesEtGlyphes(page, j, width, height) {
+  const ancien = await page.evaluate(() => ['encre-palettes-v2', 'encre-palette-v1'].map((k) => [k, localStorage.getItem(k)]))
+  try {
+    await page.evaluate(() => {
+      localStorage.setItem('encre-palettes-v2', '{palettes illisibles')
+      localStorage.setItem('encre-palette-v1', JSON.stringify(['#123456', '#abcdef']))
+    })
+    await sceneSurete(page, 'palettes-corrompues')
+    await page.click('#btn-couleur'); await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
+    const av = await alerteVisible(page, '#selecteur-couleur .cc-alerte')
+    const brut = await page.evaluate(() => localStorage.getItem('encre-palettes-v2'))
+    j.cas(`${width} · palettes illisibles vraiment présentes`, 'original corrompu gardé ; avertissement visible avant édition', { av, brut }, brut === '{palettes illisibles' && av.visible && /palette|ancienne liste/i.test(av.texte) && /illisible|restaur|ancienne/i.test(av.texte) && /modific|édit|remplac/i.test(av.texte))
+    await mesureSurete(page, j, 'palettes-corrompues', '#palette', width, height)
+  } finally {
+    await page.evaluate((v) => { for (const [k, valeur] of v) if (valeur === null) localStorage.removeItem(k); else localStorage.setItem(k, valeur) }, ancien)
+  }
+  await sceneSurete(page, 'glyphes-absents')
+  await page.evaluate(() => window.__encre.texteOps.pretes())
+  await page.click('#btn-texte')
+  const avant = await empreinteDocument(page)
+  await page.evaluate(() => { window.__encre.texteOps.ouvrir(600, 420); window.__encre.texteOps.taper('A' + String.fromCodePoint(0x10ffff)) })
+  const modele = await page.evaluate(() => window.__encre.texte())
+  const av = await alerteVisible(page, '#tx-note')
+  j.cas(`${width} · glyphe réellement absent AVANT pose`, 'composition contenant U+10FFFF, absence nommée, document inchangé', { ennuis: modele.ennuis, texte: modele.composition?.texte, av }, modele.composition?.texte === 'A' + String.fromCodePoint(0x10ffff) && /absent|manquant/i.test(modele.ennuis ?? '') && av.visible && /absent|manquant/i.test(av.texte) && await empreinteDocument(page) === avant)
+  await mesureSurete(page, j, 'glyphes-absents', '#texte', width, height)
+  await contrePreuveAlerte(page, j, 'glyphe absent', '#tx-note', width)
+  await page.keyboard.press('Escape')
+}
+
+async function sauvegardeLectureSeule(page, cdp, j, width, height) {
+  await sceneSurete(page, 'lecture-seule', false)
+  await page.goto(BASE + '/?ro=1&prose-surete=lecture-seule', { waitUntil: 'load' })
+  await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+  const e = await page.evaluate(() => window.__encre.ecriture())
+  const av = await alerteVisible(page, '#sans-sauvegarde')
+  j.cas(`${width} · lecture seule réellement active et annoncée`, 'écriture coupée, motif visible, Exporter et Recharger accessibles', { e, av }, e.lectureSeule && !e.enabled && av.visible && av.role === 'alert' && av.live === 'assertive' && /lecture seule/i.test(av.texte) && await page.locator('#sans-sauvegarde-export').isVisible() && await page.locator('#sans-sauvegarde-recharger').isVisible())
+  const avant = await empreinteDocument(page)
+  await geste(cdp, segment(500, 420, 750, 420, 12), { type: 'pen', pression: 0.8 })
+  j.cas(`${width} · lecteur ne dessine pas`, avant, await empreinteDocument(page), await empreinteDocument(page) === avant)
+  await mesureSurete(page, j, 'lecture-seule', '#sans-sauvegarde', width, height)
+  await contrePreuveAlerte(page, j, 'lecture seule', '#sans-sauvegarde', width)
+
+  await sceneSurete(page, 'connexion-morte', false)
+  await choisirOutil(page, 'pinceau')
+  await geste(cdp, segment(450, 400, 630, 400, 12), { type: 'pen', pression: 0.8 })
+  await page.evaluate(() => window.__encre.flushEcritures())
+  const date = await page.evaluate(() => window.__encre.ecriture().lastWriteAt)
+  await page.evaluate(() => {
+    const base = window.__encre.ecriture().base
+    const transaction = IDBDatabase.prototype.transaction
+    window.__t1Panne = { jets: 0 }
+    IDBDatabase.prototype.transaction = function (...a) {
+      if (this.name === base && a[1] === 'readwrite') { window.__t1Panne.jets++; throw new DOMException('Connexion fermée (banc T1)', 'InvalidStateError') }
+      return transaction.apply(this, a)
+    }
+  })
+  await geste(cdp, segment(450, 460, 630, 460, 12), { type: 'pen', pression: 0.8 })
+  await page.evaluate(() => window.__encre.flushEcritures())
+  await page.waitForTimeout(1200) // une réouverture, puis un deuxième flush refusé
+  const fatal = await alerteVisible(page, '#sans-sauvegarde')
+  const panne = await page.evaluate(() => ({ ...window.__t1Panne, e: window.__encre.ecriture() }))
+  j.cas(`${width} · connexion morte réellement refusée`, '≥2 transactions refusées, date disque inchangée, état fatal visible', { date, panne, fatal }, date > 0 && panne.jets >= 2 && panne.e.lastWriteAt === date && fatal.visible && /suspendu|plus rien[^.]*enregistr|non sauvegard/i.test(fatal.texte) && /export/i.test(fatal.texte))
+  await mesureSurete(page, j, 'connexion-morte', '#sans-sauvegarde', width, height)
+}
+
+/** Transaction native observée (complete/abort), jamais un reçu fabriqué. Le
+ * sabotage d'IDBObjectStore.put + commit est repris du banc contexte A30. */
+async function perteGraphique(page, cdp, j, width, height) {
+  for (const saboter of [false, true]) {
+    await sceneSurete(page, saboter ? 'contexte-abort' : 'contexte-complete', false)
+    await choisirOutil(page, 'pinceau')
+    await page.evaluate(() => {
+      window.__t1Tx = { tx: [], sabotage: 0, auMomentPerte: null }
+      const tx = IDBDatabase.prototype.transaction
+      IDBDatabase.prototype.transaction = function (...a) {
+        const t = tx.apply(this, a)
+        const rec = { mode: a[1] ?? 'readonly', etat: 'en cours', base: this.name }
+        if (rec.mode === 'readwrite' && this.name === window.__encre.ecriture().base) window.__t1Tx.tx.push(rec)
+        t.addEventListener('complete', () => { rec.etat = 'complete' })
+        t.addEventListener('abort', () => { rec.etat = 'ABORT' })
+        Object.defineProperty(t, '__t1Rec', { value: rec })
+        return t
+      }
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (...a) {
+        const r = put.apply(this, a)
+        const rec = this.transaction.__t1Rec
+        if (window.__t1Tx.sabotage > 0 && rec?.mode === 'readwrite' && rec.base === window.__encre.ecriture().base) {
+          window.__t1Tx.sabotage--; rec.saboter = true
+          queueMicrotask(() => { try { this.transaction.abort() } catch {} })
+        }
+        return r
+      }
+      const commit = IDBTransaction.prototype.commit
+      IDBTransaction.prototype.commit = function (...a) { if (!this.__t1Rec?.saboter) return commit.apply(this, a) }
+      window.__encre.app.canvas.addEventListener('webglcontextlost', () => {
+        window.__t1Tx.auMomentPerte = { texte: document.getElementById('sans-sauvegarde-texte').textContent, etats: window.__t1Tx.tx.map((t) => t.etat) }
+      }, { once: true })
+    })
+    await page.evaluate((s) => { window.__t1Tx.sabotage = s ? 1 : 0; window.__t1Tx.avant = window.__t1Tx.tx.length }, saboter)
+    await geste(cdp, segment(450, 510, 680, 510, 8), { type: 'pen', pression: 0.8 })
+    const perte = await page.evaluate(() => new Promise((resolve, reject) => {
+      const E = window.__encre, ext = E.gl.getExtension('WEBGL_lose_context')
+      if (!ext) return reject(new Error('WEBGL_lose_context absente'))
+      const timeout = setTimeout(() => reject(new Error('aucun webglcontextlost après 4 s')), 4000)
+      E.app.canvas.addEventListener('webglcontextlost', () => { clearTimeout(timeout); setTimeout(() => resolve({ perdu: E.gl.isContextLost(), memoire: E.strokes.filter((s) => !s.deleted).length, debut: window.__t1Tx.auMomentPerte }), 0) }, { once: true })
+      ext.loseContext()
+    }))
+    await page.waitForTimeout(160)
+    const av = await alerteVisible(page, '#sans-sauvegarde')
+    const etats = await page.evaluate(() => window.__t1Tx.tx.slice(window.__t1Tx.avant).map((t) => t.etat))
+    const enCours = /enregistrement[^.]*cours|écriture[^.]*cours/i.test(perte.debut?.texte ?? '')
+    const vraiEtat = saboter ? /échec|échoué|n.a pas pu|non enregistr|non sauvegard/i.test(av.texte) && !/ton dessin est enregistré|dessin enregistré/i.test(av.texte) : /dessin (?:est )?enregistré/i.test(av.texte)
+    j.cas(`${width} · perte graphique ${saboter ? 'ABORT' : 'complete'} vraie`, 'affichage perdu, en vol annoncé avant reçu, sort réel de la transaction', { perte, etats, av }, perte.perdu && enCours && av.visible && /affichage|graphique/i.test(av.texte) && etats.includes(saboter ? 'ABORT' : 'complete') && vraiEtat)
+    await mesureSurete(page, j, saboter ? 'contexte-abort' : 'contexte-complete', '#sans-sauvegarde', width, height)
+  }
+}
+
+async function galerieSurete(page, j, width, height) {
+  for (const accorde of [false, true]) {
+    await sceneSurete(page, accorde ? 'stockage-accepte' : 'stockage-refuse', false)
+    await page.waitForFunction(() => window.__encre.ecriture().stockagePersistant !== null, null, { timeout: 4000 })
+    await page.click('#btn-galerie')
+    const av = await alerteVisible(page, '#gal-note')
+    const modele = await page.evaluate(() => ({ ...window.__t1Surete, e: window.__encre.ecriture() }))
+    const risque = /peut[^.]*effacer|stockage[^.]*non garanti|documents[^.]*effaçables|navigateur[^.]*effacer/i.test(av.texte)
+    j.cas(`${width} · Galerie stockage ${accorde ? 'accepté' : 'refusé'}`, 'demande réelle + état modèle + avertissement selon le refus', { modele, av }, modele.demandes >= 1 && modele.e.stockagePersistant === accorde && av.visible && risque === !accorde && /\.encre/i.test(av.texte))
+    await mesureSurete(page, j, accorde ? 'galerie-stockage-accepte' : 'galerie-stockage-refuse', '#galerie', width, height)
+  }
+  await sceneSurete(page, 'index-indisponible', false)
+  await page.click('#btn-galerie')
+  const avIndex = await alerteVisible(page, '#gal-note')
+  const index = await page.evaluate(() => ({ ...window.__t1Surete, g: window.__encre.galerie(), e: window.__encre.ecriture() }))
+  j.cas(`${width} · Galerie index réellement indisponible`, 'catalogue refusé, document vivant, avertissement avant toute commande', { index, avIndex }, index.refusIndex >= 1 && !index.g.indexVivant && index.e.enabled && !index.e.lectureSeule && avIndex.visible && /index|catalogue/i.test(avIndex.texte) && /indisponible|non enregistr|non retenu/i.test(avIndex.texte))
+  await mesureSurete(page, j, 'galerie-index-indisponible', '#galerie', width, height)
+  await contrePreuveAlerte(page, j, 'index indisponible', '#gal-note', width)
+
+  await sceneSurete(page, 'index-corrompu', false)
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const req = indexedDB.open('encre-galerie')
+    const delai = setTimeout(() => reject(new Error('écriture décor index >4 s')), 4000)
+    req.onerror = () => { clearTimeout(delai); reject(req.error) }
+    req.onsuccess = () => {
+      const db = req.result, tx = db.transaction('docs', 'readwrite')
+      tx.objectStore('docs').put({ id: 't1-entree-illisible', nom: 'Entrée illisible', base: '', cree: 1, modifie: 1, vignette: null })
+      tx.oncomplete = () => { clearTimeout(delai); db.close(); resolve() }
+      tx.onerror = tx.onabort = () => { clearTimeout(delai); db.close(); reject(tx.error || new Error('transaction index avortée')) }
+    }
+  }))
+  await page.reload({ waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+  await page.click('#btn-galerie')
+  const cause = await page.evaluate(() => window.__encre.galerie().docs.find((d) => d.id === 't1-entree-illisible'))
+  const av = await alerteVisible(page, '#galerie .gal-alerte')
+  j.cas(`${width} · Galerie entrée abîmée réellement relue`, 'base vide refusée, carte non ouvrable et cause visible', { cause, av }, cause?.base === '' && cause.illisible !== null && av.visible && /indisponible|ne peut pas|aucune base|sans base/i.test(av.texte))
+  await mesureSurete(page, j, 'galerie-index-corrompu', '#galerie', width, height)
+  // Nettoyage du seul décor fabriqué, par la même commande que Supprimer.
+  await page.evaluate(() => window.__encre.galerieOps.supprimer('t1-entree-illisible'))
+
+  await sceneSurete(page, 'galerie-secours', false)
+  const copie = await page.evaluate(async () => {
+    const E = window.__encre, g = E.galerie(), connus = new Set(g.docs.map((d) => d.id))
+    await E.galerieOps.dupliquer(g.courant)
+    const neufs = E.galerie().docs.filter((d) => !connus.has(d.id))
+    if (neufs.length !== 1) throw new Error(`secours : une vraie copie attendue, ${neufs.length} trouvées`)
+    await E.galerieOps.supprimer(neufs[0].id)
+    return { entree: neufs[0], encorePresente: E.galerie().docs.some((d) => d.id === neufs[0].id), secours: await E.secoursOps.info() }
+  })
+  await page.click('#btn-galerie')
+  const avSecours = await alerteVisible(page, '#gal-secours')
+  j.cas(`${width} · Galerie vrai secours de suppression`, 'copie détruite, réserve relue sur disque, remplacement prochain annoncé', { copie, avSecours }, !copie.encorePresente && copie.secours?.base === copie.entree.base && avSecours.visible && /secours/i.test(avSecours.texte) && /suppression/i.test(avSecours.texte) && /remplac/i.test(avSecours.texte))
+  await mesureSurete(page, j, 'galerie-secours', '#galerie', width, height)
+}
+
+const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
+const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
+const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
+if (SURETE_SEULE && ETAPE !== 'b') throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
+const selected = COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
+
+const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté`, async (j) => {
+  for (const [width, height] of tailles) {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=1', w: width, h: height, ...(ETAPE === 'b' ? { init: instrumentSurete } : {}) })
+    page.setDefaultTimeout(4000)
+    try {
+      // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
+      // celle du contexte temporaire, jamais celle du navigateur de Reda.
+      for (const c of selected) {
+        const row = { case: c.name, width, height }
+        try {
+          await page.goto(BASE + '/' + (c.seed === false ? '' : '?seed=1'), { waitUntil: 'load' })
+          await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+          await page.keyboard.up('q')
+          await c.setup(page); await attendre(page)
+          if (c.asc) {
+            row.ascenseurs = await page.evaluate((sel) => [...document.querySelector(sel).querySelectorAll('*'), document.querySelector(sel)].filter((e) => e.getClientRects().length && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).length, c.root)
+            if (row.ascenseurs < 1) throw new Error('décor incomplet : aucun ascenseur interne attendu')
+          }
+          Object.assign(row, await page.evaluate(snapshot, { name: c.name, root: c.root }))
+          row.allowedHelp = c.root === '#aide' || c.name === 'actions-aide'
+          row.red = row.violations > 0 && !row.allowedHelp
+          j.cas(`${width}×${height} · ${c.name}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+          await capture(page, c.name, width, height)
+        } catch (e) {
+          row.error = String(e).split('\n')[0]
+          j.cas(`${width}×${height} · ${c.name} prémisse`, 'surface réellement ouverte', row.error, false)
+        }
+        records.push(row)
+        writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
+      }
+      await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
+      const contrats = [
+        ...(!SURETE_SEULE ? [
+          ['contre-preuves', () => contrePreuves(page, j, width)],
+          ...(!COLLISIONS_SEULES ? [
+          ['structure', () => prefsStructure(page, j, width, height)],
+          ['modèles', () => prefsModeles(page, j, width)],
+          ['bulles', () => bulles(page, j, width)],
+          ['repos et trait', () => reposEtTrait(page, cdp, j, width)],
+          ] : []),
+          ['collisions clavier', () => collisionsClavier(page, j, width)],
+        ] : []),
+        ...(ETAPE === 'b' && !COLLISIONS_SEULES ? [
+          ['pertes export et rejeu', () => pertesExportEtRejeu(page, cdp, j, width, height)],
+          ['palettes et glyphes', () => palettesEtGlyphes(page, j, width, height)],
+          ['lecture seule et connexion morte', () => sauvegardeLectureSeule(page, cdp, j, width, height)],
+          ['contexte et transaction', () => perteGraphique(page, cdp, j, width, height)],
+          ['Galerie et stockage', () => galerieSurete(page, j, width, height)],
+        ] : []),
+      ]
+      for (const [nom, jouerContrat] of contrats) {
+        try { await jouerContrat() }
+        catch (e) { j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }
+      }
+      j.cas(`${width} · erreurs console`, 0, erreurs, erreurs.length === 0)
+    } finally { await fermer() }
+  }
+})
+writeFileSync(join(OUT, 'bilan.json'), JSON.stringify({ BASE, etape: ETAPE, ...bilan, records }, null, 2))

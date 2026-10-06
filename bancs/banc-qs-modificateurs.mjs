@@ -18,6 +18,7 @@
  * « L'aimant claque » ou « le cran est trop dur » sont des jugements de ressenti
  * et appartiennent au gate de Reda.
  */
+import { montrerPreference } from './prefs-pilote.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { frame, geste, jouer, ouvrir, relacher } from './harnais.mjs'
 import {
@@ -1392,13 +1393,17 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       maintienTexte: document.getElementById('pref-qs-maintien-val').textContent,
       immobile: document.getElementById('pref-qs-immobile').value,
       immobileTexte: document.getElementById('pref-qs-immobile-val').textContent,
-      actif: document.querySelector('[data-qs-choix="actif"]').getAttribute('aria-checked'),
+      actif: document.getElementById('pref-quickshape') instanceof HTMLInputElement
+        ? String(document.getElementById('pref-quickshape').checked)
+        : document.querySelector('[data-qs-choix="actif"]').getAttribute('aria-checked'),
     }))
     await page.click('#btn-actions')
     await page.waitForTimeout(160)
     await page.click('#hub-tab-prefs')
     await page.waitForTimeout(120)
-    await page.click('[data-qs-choix="inactif"]')
+    await montrerPreference(page, 'pref-quickshape')
+    if (await page.locator('#pref-quickshape').evaluate((e) => e instanceof HTMLInputElement)) await page.locator('#pref-quickshape').setChecked(false)
+    else await page.click('[data-qs-choix="inactif"]')
     await page.waitForTimeout(120)
     await page.evaluate(() => {
       for (const [id, v] of [['pref-qs-maintien', '2500'], ['pref-qs-immobile', '9']]) {
@@ -1416,6 +1421,7 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       && regle.immobile === '9' && regle.immobileTexte === '9 px écran'
       && regle.actif === 'false')
 
+    await montrerPreference(page, 'pref-usine')
     await page.click('#pref-usine')
     await page.waitForTimeout(160)
     const apresUsine = await lireQs()

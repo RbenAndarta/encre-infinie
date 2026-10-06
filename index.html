@@ -1204,6 +1204,89 @@
       #actions .hub-vue.actif {
         display: block;
       }
+      /* Bloc 7, T1 : rangée, interrupteur, bulle et sous-page partagés. */
+      .ui-souspage[hidden], .ui-bulle[hidden] { display: none !important; }
+      .ui-rangee {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: center;
+        column-gap: 8px;
+        row-gap: 6px;
+        min-height: 44px;
+        padding: 10px 0;
+        box-sizing: border-box;
+        border-bottom: 1px solid var(--separateur);
+        font-size: 0.8125rem;
+        color: var(--texte);
+      }
+      .ui-lien {
+        width: 100%;
+        text-align: left;
+        background: none;
+        border-radius: 0;
+        font: inherit;
+      }
+      .ui-libelle { min-width: 0; overflow-wrap: anywhere; }
+      .ui-valeur { font-size: 0.75rem; font-weight: 400; color: var(--texte-doux); white-space: nowrap; }
+      .ui-rangee > input[type="range"], .ui-rangee > .ui-bulle { grid-column: 1 / -1; width: 100%; min-width: 0; }
+      .ui-rangee > select { min-width: 0; max-width: 140px; }
+      .ui-interrupteur {
+        appearance: none;
+        width: 34px;
+        height: 20px;
+        margin: 0;
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-pastille);
+        background: var(--surface);
+        position: relative;
+        cursor: pointer;
+      }
+      .ui-interrupteur::after {
+        content: "";
+        position: absolute;
+        width: 16px;
+        height: 16px;
+        top: 1px;
+        left: 1px;
+        background: var(--texte);
+        border-radius: 50%;
+      }
+      .ui-interrupteur:checked { background: var(--accent-appui); border-color: var(--accent-appui); }
+      .ui-interrupteur:checked::after { transform: translateX(14px); background: var(--sur-accent); }
+      .ui-interrupteur:focus-visible, .ui-info:focus-visible, .ui-retour:focus-visible, .ui-aide-lien:focus-visible, .ui-lien:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
+      .ui-entete {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 8px;
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 4px 0 10px;
+        background: var(--panneau);
+      }
+      .ui-entete > .ui-titre:first-child { grid-column: 1 / 3; }
+      .ui-titre { margin: 0; font-size: 1rem; font-weight: 600; }
+      .ui-retour { width: 28px; height: 28px; font-size: 1.375rem; background: none; color: var(--texte); }
+      .ui-info { width: 28px; height: 28px; background: none; color: var(--texte-doux); font-size: 1rem; border-radius: var(--rayon-petit); }
+      .ui-bulle {
+        grid-column: 1 / -1;
+        display: grid;
+        gap: 6px;
+        padding: 8px;
+        box-sizing: border-box;
+        border-radius: var(--rayon-petit);
+        background: var(--surface);
+        font-size: 0.75rem;
+        color: var(--texte-doux);
+      }
+      .ui-bulle-texte { line-height: 1.4; }
+      .ui-aide-lien { justify-self: start; background: none; color: var(--accent); padding: 0; font-size: 0.75rem; text-align: left; }
+      .ui-lecture { margin: 8px 0; font-size: 0.75rem; line-height: 1.4; color: var(--texte-doux); }
+      .ui-lecture:empty { display: none; }
+      .ui-lecture.refus { color: var(--refus); }
       #actions select {
         background: var(--surface);
         color: var(--texte);
@@ -5457,215 +5540,129 @@
           un fichier sur ce panneau.
         </p>
       </div>
-      <!-- PRÉFÉRENCES (vague 10, T1). Un seul réglage, choisi pour être le plus
-           petit possible : il prouve la plomberie modèle → panneau →
-           consommateur → persistance → défaut sans rien risquer d'autre. Les
-           valeurs d'usine SONT le comportement d'avant la tranche : qui n'ouvre
-           jamais cet onglet ne voit rien changer. -->
+      <!-- Bloc 7, T1a : neuf rangées, mêmes modèles ; sous-pages permanentes. -->
       <div class="hub-vue panneau-corps" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
-        <!-- APPARENCE (T3). Quatre états, dont deux DÉRIVÉS : « Auto » suit le
-             système, « Papier » suit le thème de canvas. L'état courant se lit
-             sur le bouton actif ET sur la ligne de lecture en dessous, qui dit
-             ce que le choix a RÉSOLU — sans elle, « Auto » n'indique pas dans
-             quel mode on se trouve, ce qui est un état sans indicateur. -->
-        <div class="pop-titre">Apparence</div>
-        <div class="hub-onglets" id="pref-apparence" role="radiogroup" aria-label="Apparence de l'interface">
-          <button data-apparence-choix="auto" role="radio" aria-checked="false" title="Suivre le réglage clair/sombre du système">Auto</button>
-          <button data-apparence-choix="sombre" role="radio" aria-checked="true" title="Interface charbon (défaut)">Sombre</button>
-          <button data-apparence-choix="clair" role="radio" aria-checked="false" title="Interface claire, pour un environnement lumineux">Clair</button>
-          <button data-apparence-choix="canvas" role="radio" aria-checked="false" title="Suivre la clarté du papier : un canvas Whiteboard donne une interface claire, un Chalkboard une interface sombre">Papier</button>
-        </div>
-        <p class="sel-rgl-note" id="pref-apparence-lecture"></p>
-        <p class="sel-rgl-note">
-          L'apparence ne touche que <b>l'interface</b>. La couleur du papier
-          appartient au dessin : elle se change par le thème de canvas, dans le
-          sélecteur de couleur, et elle ne bouge pas d'un ton ici.
-        </p>
-        <hr class="exp-sep" />
-        <!-- MAIN (T4) — « Right-hand interface » du handbook, dit dans le sens
-             qui se comprend : on choisit la main qui DESSINE, pas le côté où va
-             la barre. La conséquence est écrite en dessous, parce que le lien
-             entre les deux n'est évident qu'une fois qu'on l'a vu. -->
-        <div class="pop-titre">Main</div>
-        <div class="hub-onglets" id="pref-main" role="radiogroup" aria-label="Main qui dessine">
-          <button data-main-choix="droite" role="radio" aria-checked="true" title="Les contrôles se tiennent à gauche, hors de la trajectoire de la main">Droitier</button>
-          <button data-main-choix="gauche" role="radio" aria-checked="false" title="Les contrôles passent à droite, hors de la trajectoire de la main">Gaucher</button>
-        </div>
-        <p class="sel-rgl-note">
-          La barre latérale et les panneaux se tiennent du côté opposé à ta main,
-          pour qu'elle ne les couvre pas en dessinant. Le <b>dessin ne bouge
-          pas</b> : ni le canvas, ni tes traits, ni les gestes — seuls les
-          panneaux changent de côté.
-        </p>
-        <hr class="exp-sep" />
-        <!-- BARRE DE SÉLECTION (constat n°31). Deux états, et le second existe
-             uniquement pour être RÉVERSIBLE : « classique » rend l'ancien modal
-             unique, à plat, tel qu'il était avant la tranche. Le défaut est
-             « deux », parce que c'est la présentation de Procreate — un outil,
-             une barre — et parce que le modal unique est ce que Reda a jugé
-             « tout en vrac ». Aucun bouton n'existe dans l'un et pas dans
-             l'autre : c'est le même jeu, réparti autrement. -->
-        <div class="pop-titre">Barre de sélection</div>
-        <div class="hub-onglets" id="pref-barre-selection" role="radiogroup" aria-label="Présentation de la barre de sélection">
-          <button data-barre-choix="deux" role="radio" aria-checked="true" title="Une barre par outil, façon Procreate : « Sélection » sous S, « Transformation » sous V, et le reste dans le menu « Plus ⋯ »">Deux barres</button>
-          <button data-barre-choix="classique" role="radio" aria-checked="false" title="L'ancien modal : tous les boutons à plat sur une seule barre">Modal unique</button>
-        </div>
-        <p class="sel-rgl-note">
-          <b>Deux barres façon Procreate</b> : l'outil <b>Sélection</b> (S) montre
-          les modes, les booléens et ce qu'on fait d'une sélection ;
-          l'outil <b>Transformation</b> (V) montre la boîte, ses onglets et ses
-          deux sorties (<b>Valider ⏎</b>, <b>Annuler Échap</b>). Le reste vit
-          dans <b>Plus ⋯</b>. <b>Modal unique (classique)</b> remet tout à plat
-          sur une seule barre. Le changement est <b>immédiat</b> — rien à
-          recharger, et aucun bouton n'est perdu d'un mode à l'autre.
-        </p>
-        <hr class="exp-sep" />
-        <!-- GESTES (T5). Présentés PAR DÉCLENCHEUR (« un tap à N doigts fait
-             quoi ? ») et non par action comme le handbook, qui liste ses
-             fonctions et leurs déclencheurs possibles. La divergence est
-             assumée et vaut d'être dite : notre modèle EST indexé par le nombre
-             de doigts — un déclencheur y porte une action et une seule, par
-             construction — donc présenter par action ferait dessiner à l'écran
-             une structure que le code n'a pas. -->
-        <!-- ACCESSIBILITÉ (T6). Ce qui est livré porte sur le CHROME, et le
-             panneau le dit en toutes lettres : un canvas WebGL est opaque à un
-             lecteur d'écran, il n'y a pas d'arbre d'accessibilité du dessin, et
-             cette tranche n'en fabrique pas. -->
-        <div class="pop-titre">Accessibilité</div>
-        <label class="sel-rgl">
-          <span>Taille du texte <b id="pref-echelle-val">100 %</b></span>
-          <input id="pref-echelle" type="range" min="0.8" max="1.6" step="0.1" value="1" />
-        </label>
-        <label class="sel-rgl">
-          <span>Annoncer le nom de la couleur</span>
-          <input id="pref-annonce" type="checkbox" />
-        </label>
-        <p class="sel-rgl-note">
-          Le nom est <b>approximatif</b> — « Bleu violet » couvre beaucoup de
-          bleus violets. C'est un repère de lecture, pas une identité : deux
-          teintes voisines portent le même nom, et c'est voulu.
-        </p>
-        <p class="sel-rgl-note">
-          Ces réglages agissent sur <b>l'interface</b>. Le dessin reste hors de
-          portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici
-          ne prétend le contraire.
-        </p>
-        <hr class="exp-sep" />
-        <div class="pop-titre">Gestes</div>
-        <label class="sel-rgl"><span>Tap 2 doigts</span><select id="pref-tap2" data-geste="gesteTap2"></select></label>
-        <label class="sel-rgl"><span>Tap 3 doigts</span><select id="pref-tap3" data-geste="gesteTap3"></select></label>
-        <label class="sel-rgl"><span>Tap 4 doigts</span><select id="pref-tap4" data-geste="gesteTap4"></select></label>
-        <label class="sel-rgl"><span>Tap 5 doigts</span><select id="pref-tap5" data-geste="gesteTap5"></select></label>
-        <label class="sel-rgl">
-          <span>Frotter à 3 doigts vide le calque</span>
-          <input id="pref-scrub" type="checkbox" checked />
-        </label>
-        <label class="sel-rgl">
-          <span>Durée max d’un tap <b id="pref-tapseuil-val">350 ms</b></span>
-          <input id="pref-tapseuil" type="range" min="120" max="800" step="10" value="350" />
-        </label>
-        <p class="sel-rgl-note" id="pref-gestes-conflit"></p>
-        <button id="pref-gestes-usine" class="pop-action sobre" title="Remet les quatre taps, le frottement et la durée à leurs valeurs d’origine">
-          Réinitialiser les gestes
-        </button>
-        <p class="sel-rgl-note">
-          Ces gestes demandent un <b>écran tactile ou un trackpad</b>. Sans
-          équivalent web et donc absents de cette liste plutôt qu’inventés :
-          double-tap et pression du Apple&nbsp;Pencil, survol du stylet, et le
-          compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne
-          nous expose pas. Le menu Copier/Coller au balayage à trois doigts
-          appartient, lui, à une autre vague.
-        </p>
-        <hr class="exp-sep" />
-        <div class="pop-titre">Entrée</div>
-        <label class="sel-rgl">
-          <span>Rafale d’annulation <b id="pref-rafale-val">350 ms</b></span>
-          <input id="pref-rafale" type="range" min="0" max="1500" step="50" value="350" />
-        </label>
-        <p class="sel-rgl-note">
-          Temps de <b>maintien</b> sur ↶ / ↷ avant que les coups s’enchaînent.
-          Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non
-          réglable — Procreate ne l’expose pas non plus). Un <b>appui bref
-          vaut toujours un seul pas</b> : sous 150 ms, le réglage est tenu à
-          200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et
-          le chiffre affiché le dit.
-        </p>
-        <hr class="exp-sep" />
-        <!-- PRESSION ET LISSAGE (UI-2) — les deux réglages GLOBAUX qui vivaient
-             dans le Studio de brosse « en attendant les Préférences », rangés où
-             Procreate les range (Préférences › Pressure and Smoothing) : la
-             courbe de pression de TOUTES les brosses, appliquée avant celle de
-             chaque brosse, et la prédiction d'entrée. Garnis et câblés par
-             src/brushstudio.ts, qui porte l'éditeur de courbe — le hub, lui,
-             n'en sait rien (son module n'importe que `theme.ts`). -->
-        <div class="pop-titre">Pression et lissage</div>
-        <div id="pref-courbe-globale"></div>
-        <label class="sel-rgl">
-          <span>Prédiction <b id="pref-prediction-val">éteinte</b></span>
-          <input id="pref-prediction" type="range" />
-        </label>
-        <p class="sel-rgl-note" id="pref-prediction-lecture"></p>
-        <hr class="exp-sep" />
-        <!-- QUICKSHAPE (A12). Deux seuils et un interrupteur, parce que ces
-             chiffres arbitrent un geste DESTRUCTIF : la forme cristallisée
-             REMPLACE le tracé de la main. Les valeurs d’usine sont les
-             constantes d’avant la tranche (1 000 ms, 3 px), donc qui n’ouvre
-             pas cet onglet ne voit rien changer. Chaque libellé porte son
-             UNITÉ : des millisecondes, et des px ÉCRAN — le référentiel dans
-             lequel le seuil est réellement comparé (leçons n°50, n°78). -->
-        <div class="pop-titre">QuickShape</div>
-        <div class="hub-onglets" id="pref-quickshape" role="radiogroup" aria-label="QuickShape">
-          <button data-qs-choix="actif" role="radio" aria-checked="true" title="Tenir la pointe immobile en fin de trait propose une forme parfaite">Actif</button>
-          <button data-qs-choix="inactif" role="radio" aria-checked="false" title="Aucune forme n’est proposée : le tracé de la main est toujours gardé tel quel">Inactif</button>
-        </div>
-        <label class="sel-rgl">
-          <span>Maintien avant cristallisation <b id="pref-qs-maintien-val">1000 ms</b></span>
-          <input id="pref-qs-maintien" type="range" min="300" max="3000" step="50" value="1000" />
-        </label>
-        <label class="sel-rgl">
-          <span>Tremblement toléré <b id="pref-qs-immobile-val">3 px écran</b></span>
-          <input id="pref-qs-immobile" type="range" min="1" max="12" step="1" value="3" />
-        </label>
-        <p class="sel-rgl-note">
-          Tenir la pointe <b>immobile</b> en fin de trait remplace le tracé par
-          une <b>forme parfaite</b> (ligne, ellipse, rectangle…). Le
-          <b>maintien</b> dit combien de temps il faut tenir ; le
-          <b>tremblement toléré</b> dit de combien la pointe a le droit de bouger
-          sans que le chrono reparte — au stylet, la main tremble toujours un
-          peu. <b>Échap</b> annule un trait cristallisé. Le réglage vaut pour les
-          traits <b>suivants</b> : un trait garde les seuils qu’il avait à sa
-          naissance.
-        </p>
-        <hr class="exp-sep" />
-        <!-- EXPÉRIMENTAL (moteur de brosses, D1). L'Aérographe est livré derrière
-             cette case tant que ses tuiles de calque (D3′) ne sont pas là. La
-             note dit le prix, sans l'embellir : elle est la seule chose que
-             l'utilisateur lira avant de cocher. -->
-        <div class="pop-titre">Expérimental</div>
-        <label class="sel-rgl">
-          <span>Brosses expérimentales (Aérographe)</span>
-          <input id="pref-experimental" type="checkbox" />
-        </label>
-        <p class="sel-rgl-note">
-          L’<b>Aérographe</b> peint un trait <b>doux</b> : bord en dégradé,
-          dureté réglable. Il est <b>en cours</b> — il peut <b>ralentir au-delà
-          d’une quarantaine de grands traits doux</b> à l’écran, et un trait doux
-          ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est
-          épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ;
-          les traits doux déjà posés restent affichés.
-        </p>
-        <button
-          id="pref-usine"
-          class="pop-action sobre"
-          title="Remet tous les réglages de cet onglet à leur valeur d’origine"
-        >
-          Valeurs d’usine
-        </button>
-        <p class="sel-rgl-note">
-          Ces réglages valent pour <b>tous</b> tes documents et survivent au
-          rechargement. Ce qui appartient au dessin (fond, calques) reste dans
-          le document.
-        </p>
+        <section class="ui-souspage" data-pref-page="accueil" aria-labelledby="pref-titre-accueil">
+          <div class="ui-entete">
+            <h3 class="ui-titre" id="pref-titre-accueil">Préférences</h3>
+            <button class="ui-info" data-ui-info aria-label="Aide : Préférences" aria-expanded="false" aria-controls="pref-bulle-general">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-general" role="note" hidden>
+            <span class="ui-bulle-texte">Tous les documents · dessin inchangé.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-general">Lire dans l’Aide ›</button>
+          </div>
+          </div>
+          <button class="ui-rangee ui-lien" data-pref-rangee="apparence" data-pref-ouvrir="apparence" aria-controls="pref-page-apparence">
+            <span class="ui-libelle">Apparence</span><span class="ui-valeur" id="pref-apparence-resume">Sombre</span><span aria-hidden="true">›</span>
+          </button>
+          <label class="ui-rangee" id="pref-main" data-pref-rangee="main">
+            <span class="ui-libelle">Interface pour gaucher</span><input class="ui-interrupteur" id="pref-main-gaucher" type="checkbox" role="switch" />
+          </label>
+          <button class="ui-rangee ui-lien" data-pref-rangee="pression" data-pref-ouvrir="pression" aria-controls="pref-page-pression">
+            <span class="ui-libelle">Pression et lissage</span><span aria-hidden="true">›</span>
+          </button>
+          <button class="ui-rangee ui-lien" data-pref-rangee="gestes" data-pref-ouvrir="gestes" aria-controls="pref-page-gestes">
+            <span class="ui-libelle">Contrôles gestuels</span><span aria-hidden="true">›</span>
+          </button>
+          <div class="ui-rangee" data-pref-rangee="rafale">
+            <label class="ui-libelle" for="pref-rafale">Délai d’annulation rapide</label><b class="ui-valeur" id="pref-rafale-val">0,425 s</b>
+            <button class="ui-info" data-ui-info aria-label="Aide : Annulation rapide" aria-expanded="false" aria-controls="pref-bulle-rafale">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-rafale" role="note" hidden>
+            <span class="ui-bulle-texte">Maintien minimal : 0,2 s. Un appui bref = un pas.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-rafale">Lire dans l’Aide ›</button>
+          </div>
+            <input id="pref-rafale" type="range" min="0" max="1500" step="50" value="350" />
+          </div>
+          <div class="ui-rangee" id="pref-barre-selection" data-pref-rangee="barre">
+            <label class="ui-libelle" for="pref-barre-classique">Barre de sélection classique</label><input class="ui-interrupteur" id="pref-barre-classique" type="checkbox" role="switch" />
+            <button class="ui-info" data-ui-info aria-label="Aide : Barre de sélection" aria-expanded="false" aria-controls="pref-bulle-barre">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-barre" role="note" hidden>
+            <span class="ui-bulle-texte">Présentation seule · mêmes outils et commandes.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-barre">Lire dans l’Aide ›</button>
+          </div>
+          </div>
+          <button class="ui-rangee ui-lien" data-pref-rangee="accessibilite" data-pref-ouvrir="accessibilite" aria-controls="pref-page-accessibilite">
+            <span class="ui-libelle">Accessibilité</span><span aria-hidden="true">›</span>
+          </button>
+          <div class="ui-rangee" data-pref-rangee="experimental">
+            <label class="ui-libelle" for="pref-experimental">Brosses expérimentales</label><input class="ui-interrupteur" id="pref-experimental" type="checkbox" role="switch" />
+            <button class="ui-info" data-ui-info aria-label="Aide : Brosses expérimentales" aria-expanded="false" aria-controls="pref-bulle-experimental">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-experimental" role="note" hidden>
+            <span class="ui-bulle-texte">Traits doux : coupes indisponibles, ralentissement possible.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-experimental">Lire dans l’Aide ›</button>
+          </div>
+          </div>
+          <button id="pref-usine" class="ui-rangee ui-lien" data-pref-rangee="usine">Réinitialiser les préférences</button>
+        </section>
+        <section class="ui-souspage" id="pref-page-apparence" data-pref-page="apparence" aria-labelledby="pref-titre-apparence" hidden>
+          <div class="ui-entete">
+            <button class="ui-retour" data-pref-retour aria-label="Retour aux préférences">‹</button>
+            <h3 class="ui-titre" id="pref-titre-apparence" tabindex="-1">Apparence</h3>
+            <button class="ui-info" data-ui-info aria-label="Aide : Apparence" aria-expanded="false" aria-controls="pref-bulle-apparence">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-apparence" role="note" hidden>
+            <span class="ui-bulle-texte">Interface et couleur du papier indépendantes.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-apparence">Lire dans l’Aide ›</button>
+          </div>
+          </div>
+          <div class="hub-onglets" id="pref-apparence" role="radiogroup" aria-label="Apparence de l’interface">
+            <button data-apparence-choix="auto" role="radio" aria-checked="false">Système</button>
+            <button data-apparence-choix="sombre" role="radio" aria-checked="true">Sombre</button>
+            <button data-apparence-choix="clair" role="radio" aria-checked="false">Clair</button>
+            <button data-apparence-choix="canvas" role="radio" aria-checked="false">Papier</button>
+          </div>
+          <div class="ui-lecture" id="pref-apparence-lecture"></div>
+        </section>
+        <section class="ui-souspage" id="pref-page-pression" data-pref-page="pression" aria-labelledby="pref-titre-pression" hidden>
+          <div class="ui-entete">
+            <button class="ui-retour" data-pref-retour aria-label="Retour aux préférences">‹</button>
+            <h3 class="ui-titre" id="pref-titre-pression" tabindex="-1">Pression et lissage</h3>
+            <button class="ui-info" data-ui-info aria-label="Aide : Pression et lissage" aria-expanded="false" aria-controls="pref-bulle-pression">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-pression" role="note" hidden>
+            <span class="ui-bulle-texte">Toutes les brosses · souris : pression simulée.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-pression">Lire dans l’Aide ›</button>
+          </div>
+          </div>
+          <div id="pref-courbe-globale"></div>
+          <label class="ui-rangee">
+            <span class="ui-libelle">Avance de la pointe</span><b class="ui-valeur" id="pref-prediction-val">0 ms</b>
+            <input id="pref-prediction" type="range" />
+          </label>
+          <div class="ui-lecture" id="pref-prediction-lecture"></div>
+        </section>
+        <section class="ui-souspage" id="pref-page-gestes" data-pref-page="gestes" aria-labelledby="pref-titre-gestes" hidden>
+          <div class="ui-entete">
+            <button class="ui-retour" data-pref-retour aria-label="Retour aux préférences">‹</button>
+            <h3 class="ui-titre" id="pref-titre-gestes" tabindex="-1">Contrôles gestuels</h3>
+            <button class="ui-info" data-ui-info aria-label="Aide : Contrôles gestuels" aria-expanded="false" aria-controls="pref-bulle-gestes">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-gestes" role="note" hidden>
+            <span class="ui-bulle-texte">Écran tactile ou trackpad requis.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-gestes">Lire dans l’Aide ›</button>
+          </div>
+          </div>
+          <label class="ui-rangee"><span class="ui-libelle">Toucher à 2 doigts</span><select id="pref-tap2" data-geste="gesteTap2"></select></label>
+          <label class="ui-rangee"><span class="ui-libelle">Toucher à 3 doigts</span><select id="pref-tap3" data-geste="gesteTap3"></select></label>
+          <label class="ui-rangee"><span class="ui-libelle">Toucher à 4 doigts</span><select id="pref-tap4" data-geste="gesteTap4"></select></label>
+          <label class="ui-rangee"><span class="ui-libelle">Toucher à 5 doigts</span><select id="pref-tap5" data-geste="gesteTap5"></select></label>
+          <label class="ui-rangee"><span class="ui-libelle">Effacer par frottement</span><input class="ui-interrupteur" id="pref-scrub" type="checkbox" role="switch" checked /></label>
+          <label class="ui-rangee"><span class="ui-libelle">Durée du toucher</span><b class="ui-valeur" id="pref-tapseuil-val">350 ms</b><input id="pref-tapseuil" type="range" min="120" max="800" step="10" value="350" /></label>
+          <div class="ui-lecture" id="pref-gestes-conflit" role="status"></div>
+          <label class="ui-rangee"><span class="ui-libelle">Formes automatiques</span><input class="ui-interrupteur" id="pref-quickshape" type="checkbox" role="switch" checked /></label>
+          <label class="ui-rangee"><span class="ui-libelle">Maintien</span><b class="ui-valeur" id="pref-qs-maintien-val">1000 ms</b><input id="pref-qs-maintien" type="range" min="300" max="3000" step="50" value="1000" /></label>
+          <label class="ui-rangee"><span class="ui-libelle">Tremblement</span><b class="ui-valeur" id="pref-qs-immobile-val">3 px écran</b><input id="pref-qs-immobile" type="range" min="1" max="12" step="1" value="3" /></label>
+          <button id="pref-gestes-usine" class="ui-rangee ui-lien">Réinitialiser les gestes</button>
+        </section>
+        <section class="ui-souspage" id="pref-page-accessibilite" data-pref-page="accessibilite" aria-labelledby="pref-titre-accessibilite" hidden>
+          <div class="ui-entete">
+            <button class="ui-retour" data-pref-retour aria-label="Retour aux préférences">‹</button>
+            <h3 class="ui-titre" id="pref-titre-accessibilite" tabindex="-1">Accessibilité</h3>
+            <button class="ui-info" data-ui-info aria-label="Aide : Accessibilité" aria-expanded="false" aria-controls="pref-bulle-acces">ⓘ</button>
+          <div class="ui-bulle" id="pref-bulle-acces" role="note" hidden>
+            <span class="ui-bulle-texte">Interface seulement · noms de couleur approximatifs.</span>
+            <button class="ui-aide-lien" data-ui-aide="aide-pref-acces">Lire dans l’Aide ›</button>
+          </div>
+          </div>
+          <label class="ui-rangee"><span class="ui-libelle">Taille du texte</span><b class="ui-valeur" id="pref-echelle-val">100 %</b><input id="pref-echelle" type="range" min="0.8" max="1.6" step="0.1" value="1" /></label>
+          <label class="ui-rangee"><span class="ui-libelle">Annoncer la couleur</span><input class="ui-interrupteur" id="pref-annonce" type="checkbox" role="switch" /></label>
+        </section>
       </div>
       <!-- INFORMATION (T7). Tout le contenu est CALCULÉ À L'OUVERTURE de
            l'onglet, jamais par frame et jamais à l'ouverture du hub — qui
@@ -6527,6 +6524,41 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-pref-general" tabindex="-1">
+            <h3>Préférences</h3>
+            <p class="note">Les préférences valent pour tous les documents et survivent au rechargement. Le fond, les calques et les traits restent dans chaque document. Réinitialiser remet aussi la courbe de pression globale et l’avance de la pointe à leur valeur d’origine.</p>
+          </section>
+          <section id="aide-pref-apparence" tabindex="-1">
+            <h3>Apparence</h3>
+            <p class="note">Système suit le réglage clair ou sombre de l’appareil. Papier suit la clarté du papier courant. Le résultat est affiché dans les Préférences. L’apparence change l’interface seule : la couleur du papier se choisit dans Couleurs et ne change pas ici. Interface pour gaucher déplace les panneaux à droite, hors de la trajectoire de la main ; ni le dessin ni les gestes ne sont inversés.</p>
+          </section>
+          <section id="aide-pref-barre" tabindex="-1">
+            <h3>Barre de sélection</h3>
+            <p class="note">Deux barres : Sélection (S) montre les modes et les opérations sur la sélection ; Transformation (V) montre la boîte, ses onglets, Valider et Annuler. Les autres commandes vivent dans Plus ⋯. La barre classique remet toutes les commandes sur une seule barre. Le changement est immédiat : aucun outil ni bouton n’est perdu.</p>
+          </section>
+          <section id="aide-pref-pression" tabindex="-1">
+            <h3>Pression et lissage</h3>
+            <p class="note">La courbe globale agit sur toutes les brosses avant leur propre courbe. Glisser une poignée la déplace ; cliquer ailleurs en ajoute une ; lâcher une poignée hors du carré la supprime. Réinitialiser rend la réponse neutre. La souris et le doigt simulent une pression constante.</p>
+            <p class="note">Avance de la pointe : 0 à 20 ms, 0 désactive la prédiction. Elle avance le ruban provisoire, puis disparaît dès que le vrai point arrive. L’estimation en pixels utilise une vitesse de référence de 2,5 px/ms ; le trait enregistré garde ses vrais points. À essayer : 8 à 12 ms.</p>
+          </section>
+          <section id="aide-pref-gestes" tabindex="-1">
+            <h3>Contrôles gestuels</h3>
+            <p class="note">Chaque toucher à deux, trois, quatre ou cinq doigts déclenche une seule action. Effacer par frottement utilise trois doigts. Si Vider le calque est aussi attribué au toucher à trois doigts, les mêmes doigts effacent qu’ils bougent ou non : désactive le frottement ou choisis une autre action.</p>
+            <p class="note">Ces gestes demandent un écran tactile ou un trackpad. Le navigateur ne fournit pas ici le double-tap, la pression latérale ni le survol du stylet, ou le compagnon à un doigt. Le menu Copier/Coller au balayage à trois doigts n’est pas livré dans cette tranche.</p>
+            <p class="note">Formes automatiques : tenir la pointe immobile en fin de trait remplace le tracé par une ligne, une ellipse ou un rectangle. Maintien fixe l’attente ; Tremblement fixe le mouvement toléré en pixels d’écran. Échap annule le trait. Les réglages valent pour les traits suivants : celui en cours garde ses seuils de départ.</p>
+          </section>
+          <section id="aide-pref-rafale" tabindex="-1">
+            <h3>Annulation rapide</h3>
+            <p class="note">Le délai affiché est l’attente réelle avant la première répétition pendant le maintien de ↶ ou ↷. Ensuite un pas part toutes les 75 ms, environ treize par seconde. Un appui bref reste un seul pas : la première répétition attend toujours au moins 0,2 s, même au réglage minimal.</p>
+          </section>
+          <section id="aide-pref-acces" tabindex="-1">
+            <h3>Accessibilité</h3>
+            <p class="note">Taille du texte agrandit l’interface. Annoncer la couleur donne un nom approximatif : deux couleurs voisines peuvent porter le même nom. Ces réglages ne décrivent pas le dessin au lecteur d’écran : la toile graphique reste hors de sa portée.</p>
+          </section>
+          <section id="aide-pref-experimental" tabindex="-1">
+            <h3>Brosses expérimentales</h3>
+            <p class="note">L’Aérographe dessine un bord doux réglable. Il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran. Lame, ciseaux et gomme qui découpe épargnent encore ces traits, et le refus est annoncé au geste. Désactiver retire la brosse de la bibliothèque ; les traits doux existants restent affichés.</p>
+          </section>
           <section>
             <h3>Outils</h3>
             <dl>

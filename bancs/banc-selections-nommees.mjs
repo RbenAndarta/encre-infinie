@@ -25,6 +25,7 @@
  *     fonction qu'il appelle (leçon n°93, motif de `banc-secours`).
  */
 
+import { reglerBarrePreference } from './prefs-pilote.mjs'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
@@ -274,11 +275,7 @@ async function relireMeta(page, base, valeur) {
  * banc hors du périmètre de cette tranche ; la dette est petite et nommée.
  */
 async function reglerPreferenceBarre(page, choix) {
-  await page.click('#btn-actions')
-  await page.waitForTimeout(160)
-  await page.click('#hub-tab-prefs')
-  await page.waitForTimeout(120)
-  await page.click(`[data-barre-choix="${choix}"]`)
+  await reglerBarrePreference(page, choix)
   await page.waitForTimeout(160)
   await page.click('#btn-actions')
   await page.waitForTimeout(160)
@@ -288,15 +285,22 @@ async function reglerPreferenceBarre(page, choix) {
 
 /** Ouvre le menu « Plus ⋯ » s'il ne l'est pas déjà. */
 async function ouvrirPlus(page) {
-  const vu = await page.evaluate(() => {
+  const estOuvert = () => page.evaluate(() => {
     const el = document.getElementById('sel-plus')
-    if (el === null) return false
+    // La pose peut laisser un rectangle sur une coquille fermée. Le jeton
+    // d'ouverture ET la visibilité rendue doivent qualifier cette prémisse.
+    if (el === null || !el.classList.contains('ouvert')) return false
+    for (let a = el; a !== null; a = a.parentElement) {
+      const css = getComputedStyle(a)
+      if (a.hidden || css.display === 'none' || css.visibility === 'hidden' || Number(css.opacity) === 0) return false
+    }
     const r = el.getBoundingClientRect()
-    return r.width > 0 && r.height > 0
+    return el.getClientRects().length > 0 && r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight
   })
-  if (vu) return
+  if (await estOuvert()) return
   await page.click('#btn-sel-plus')
   await page.waitForTimeout(160)
+  if (!(await estOuvert())) throw new Error('prémisse : le vrai clic sur Plus n’a pas ouvert un menu visible')
 }
 
 await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui suit le document', async (j) => {

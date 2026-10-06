@@ -87,6 +87,7 @@
  * porter son cas (leçons n°116/118) — décision de couverture à prendre, pas un
  * trou qu'on comble à la hâte avec une géométrie inventée.
  */
+import { ouvrirPreferences } from './prefs-pilote.mjs'
 import { decalerBase64, ecartPixels, frame, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile } from './harnais.mjs'
 
 const TEMOIN = process.env.ENCRE_TEMOIN ?? ''
@@ -710,6 +711,7 @@ await jouer('vignettes de brosses', async (j) => {
     await page.waitForTimeout(200)
     await page.click('#hub-tab-prefs')
     await page.waitForTimeout(200)
+    await ouvrirPreferences(page, 'apparence')
     await page.click('[data-apparence-choix="clair"]')
     await page.waitForTimeout(200)
     await page.click('#btn-actions') // referme les préférences

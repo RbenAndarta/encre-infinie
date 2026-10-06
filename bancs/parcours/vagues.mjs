@@ -12,6 +12,7 @@
  * marge (neuf agents en parallèle sur le MacBook Air).
  */
 
+import { reglerApparencePreference, reglerMainPreference, reglerCurseurPreference } from '../prefs-pilote.mjs'
 export const ONGLET = 'vagues'
 
 /* ───────────────────────────── outillage ───────────────────────────── */
@@ -744,11 +745,11 @@ export const PARCOURS = {
 
       // 2. Mode clair par ses boutons, capture.
       await page.click('#hub-tab-prefs'); await page.waitForTimeout(100)
-      await page.click('[data-apparence-choix="clair"]'); await page.waitForTimeout(150)
+      await reglerApparencePreference(page, 'clair'); await page.waitForTimeout(150)
       const ap = await page.evaluate(() => ({ ...window.__encre.apparenceEtat(), fond: getComputedStyle(document.getElementById('topbar')).backgroundColor, papier: window.__encre.state().calques.length }))
       j.cas('apparence Clair', 'attribut clair', { portee: ap.portee, attribut: ap.attribut, fondBarre: ap.fond }, ap.attribut === 'clair' || ap.portee === 'clair')
       await ctx.capture('clair')
-      await page.click('[data-apparence-choix="sombre"]'); await page.waitForTimeout(150)
+      await reglerApparencePreference(page, 'sombre'); await page.waitForTimeout(150)
       const ap2 = await page.evaluate(() => window.__encre.apparenceEtat())
       j.cas('retour Sombre', 'attribut sombre', ap2, ap2.attribut === 'sombre' || ap2.portee === 'sombre')
 
@@ -758,19 +759,19 @@ export const PARCOURS = {
         return { main: document.documentElement.dataset.main ?? null, x: +r.x.toFixed(0), droite: r.x + r.width / 2 > innerWidth / 2 }
       })
       const c0 = await cote()
-      await page.click('[data-main-choix="gauche"]'); await page.waitForTimeout(150)
+      await reglerMainPreference(page, 'gauche'); await page.waitForTimeout(150)
       const c1 = await cote()
       await ctx.capture('gaucher')
-      await page.click('[data-main-choix="droite"]'); await page.waitForTimeout(150)
+      await reglerMainPreference(page, 'droite'); await page.waitForTimeout(150)
       const c2 = await cote()
       j.cas('gaucher : sidebar à droite, puis retour', 'droite → gauche (x > moitié) → droite', { c0, c1, c2 }, !c0.droite && c1.main === 'gauche' && c1.droite && !c2.droite)
 
       // 4. Taille du texte 160 % : la racine grandit.
       const fs0 = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
-      await page.evaluate(() => { const i = document.getElementById('pref-echelle'); i.value = '1.6'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })) })
+      await reglerCurseurPreference(page, 'pref-echelle', 1.6)
       await page.waitForTimeout(100)
       const fs1 = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
-      await page.evaluate(() => { const i = document.getElementById('pref-echelle'); i.value = '1'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })) })
+      await reglerCurseurPreference(page, 'pref-echelle', 1)
       await page.waitForTimeout(100)
       const fs2 = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
       j.cas('taille du texte 160 % → racine ×1,6, puis retour', '×1,6 ± 5 %', { fs0, fs1, fs2 }, Math.abs(fs1 / fs0 - 1.6) < 0.08 && Math.abs(fs2 - fs0) < 0.5)

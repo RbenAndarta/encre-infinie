@@ -1,0 +1,44 @@
+
+> encre-infinie@0.1.0 banc:prose
+> node bancs/banc-prose.mjs
+
+  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1320 · prémisse sélection avant clavier Préférences | au moins un trait sélectionné | [0] | OK
+  · 1320 · Enter bulle ne valide pas la sélection | bulle fermée, ids et document inchangés | {"ferme":"false","idsAvant":[0],"idsApres":[0]} | OK
+  · 1320 · Espace switch natif ne devient pas un pan | gaucher → droitier, caméra et sélection inchangées | {"checked":false,"avant":"gauche","apres":"droite","poseAvant":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1320,"viewH":840,"gvx":0,"gvy":0,"ecran":[1320,840,1]},"poseApres":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1320,"viewH":840,"gvx":0,"gvy":0,"ecran":[1320,840,1]}} | OK
+  · 1320 · erreurs console | 0 | [] | OK
+  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1470 · prémisse sélection avant clavier Préférences | au moins un trait sélectionné | [0] | OK
+  · 1470 · Enter bulle ne valide pas la sélection | bulle fermée, ids et document inchangés | {"ferme":"false","idsAvant":[0],"idsApres":[0]} | OK
+  · 1470 · Espace switch natif ne devient pas un pan | gaucher → droitier, caméra et sélection inchangées | {"checked":false,"avant":"gauche","apres":"droite","poseAvant":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1470,"viewH":800,"gvx":0,"gvy":0,"ecran":[1470,800,1]},"poseApres":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1470,"viewH":800,"gvx":0,"gvy":0,"ecran":[1470,800,1]}} | OK
+  · 1470 · erreurs console | 0 | [] | OK
+
+══ PROSE T1a — phrases, Préférences, sûreté ══
+  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1320 · prémisse sélection avant clavier Préférences | au moins un trait sélectionné | [0] | OK
+  · 1320 · Enter bulle ne valide pas la sélection | bulle fermée, ids et document inchangés | {"ferme":"false","idsAvant":[0],"idsApres":[0]} | OK
+  · 1320 · Espace switch natif ne devient pas un pan | gaucher → droitier, caméra et sélection inchangées | {"checked":false,"avant":"gauche","apres":"droite","poseAvant":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1320,"viewH":840,"gvx":0,"gvy":0,"ecran":[1320,840,1]},"poseApres":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1320,"viewH":840,"gvx":0,"gvy":0,"ecran":[1320,840,1]}} | OK
+  · 1320 · erreurs console | 0 | [] | OK
+  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1470 · prémisse sélection avant clavier Préférences | au moins un trait sélectionné | [0] | OK
+  · 1470 · Enter bulle ne valide pas la sélection | bulle fermée, ids et document inchangés | {"ferme":"false","idsAvant":[0],"idsApres":[0]} | OK
+  · 1470 · Espace switch natif ne devient pas un pan | gaucher → droitier, caméra et sélection inchangées | {"checked":false,"avant":"gauche","apres":"droite","poseAvant":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1470,"viewH":800,"gvx":0,"gvy":0,"ecran":[1470,800,1]},"poseApres":{"x":0,"y":0,"zoom":1,"tx":0,"ty":0,"tzoom":1,"angle":0,"viewW":1470,"viewH":800,"gvx":0,"gvy":0,"ecran":[1470,800,1]}} | OK
+  · 1470 · erreurs console | 0 | [] | OK
+  ── 10 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

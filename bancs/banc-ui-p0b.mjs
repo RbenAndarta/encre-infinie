@@ -43,6 +43,7 @@
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, etat } from './pilote.mjs'
+import { ouvrirPreferences, reglerCurseurPreference } from './prefs-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
@@ -760,24 +761,32 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       j.cas('4c′ · « la caméra n’a pas bougé » après le pincement sur la toile TOMBE (le pincement arrive)',
         'zoom inchangé', { avant: c0.zoom, apres: c1.zoom }, c1.zoom === c0.zoom, { contrePreuve: true })
       // 4d — le glissé à deux doigts (molette sans ctrl) défile toujours un panneau.
-      await page.click('#btn-actions')
-      await page.waitForTimeout(150)
-      await page.click('#hub-tab-prefs')
-      await page.waitForTimeout(150)
-      // La boîte qui défile est la VUE active du Hub depuis la T2 du bloc 7 (les
-      // onglets restent à l'écran) ; le Hub entier défilait avant — repli.
-      const d0 = await page.evaluate(() => { const a = document.querySelector('#actions .hub-vue.actif.panneau-corps') ?? document.getElementById('actions'); const b = a.getBoundingClientRect(); return { haut: a.scrollTop, defile: a.scrollHeight > a.clientHeight + 1, x: b.left + b.width / 2, y: b.top + b.height / 2 } })
-      if (!d0.defile) {
-        j.nonJoue('4d · défilement d’un panneau', 'le Hub (Préférences) ne déborde pas à cette taille de fenêtre')
-      } else {
+      // L'accueil de T1a tient à présent sans ascenseur. Le vrai réglage du
+      // texte à 160 %, puis la sous-page des gestes, créent un décor débordant
+      // sur T1a ; le pilote garde les contrôles à plat sur la base.
+      const texteAvant = await page.locator('#pref-echelle').inputValue()
+      try {
+        await reglerCurseurPreference(page, 'pref-echelle', 1.6)
+        await ouvrirPreferences(page, 'gestes')
+        await frame(page, 3)
+        // La VUE active défile depuis T2 ; repli sur le Hub ancien. Revenir en
+        // haut fait partie du décor, la molette de confiance reste l'oracle.
+        const d0 = await page.evaluate(() => {
+          const a = document.querySelector('#actions .hub-vue.actif.panneau-corps') ?? document.getElementById('actions')
+          a.scrollTop = 0
+          const b = a.getBoundingClientRect()
+          return { haut: a.scrollTop, defile: a.scrollHeight > a.clientHeight + 1, client: a.clientHeight, contenu: a.scrollHeight, texte: document.getElementById('pref-echelle').value, x: b.left + b.width / 2, y: b.top + b.height / 2 }
+        })
         for (let i = 0; i < 4; i++) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: d0.x, y: d0.y, deltaX: 0, deltaY: 120 })
         await page.waitForTimeout(300)
         const d1 = await page.evaluate(() => (document.querySelector('#actions .hub-vue.actif.panneau-corps') ?? document.getElementById('actions')).scrollTop)
         const z1 = await vue()
         j.cas('4d · molette sans ctrl au-dessus du Hub : le panneau DÉFILE, la caméra ne bouge pas (non-régression)',
-          'scrollTop ↑ · zoom inchangé', { scrollTop: [d0.haut, d1], zoom: z1.zoom }, d1 > d0.haut && z1.zoom === c1.zoom)
+          'décor débordant à 160 % · scrollTop ↑ · zoom inchangé', { decor: d0, scrollTop: [d0.haut, d1], zoom: z1.zoom }, d0.defile && d0.texte === '1.6' && d1 > d0.haut && z1.zoom === c1.zoom)
+      } finally {
+        await reglerCurseurPreference(page, 'pref-echelle', Number(texteAvant))
+        if (await ouvert(page, 'actions')) await page.click('#btn-actions')
       }
-      await page.keyboard.press('Escape')
       await page.waitForTimeout(150)
       // 4a — au-dessus du panneau Calques.
       await page.click('#btn-calques')

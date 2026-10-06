@@ -1,0 +1,92 @@
+[
+  {
+    "page": "preferences-accueil",
+    "width": 1320,
+    "height": 840,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1320x840-preferences-accueil.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-apparence",
+    "width": 1320,
+    "height": 840,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1320x840-preferences-apparence.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-pression",
+    "width": 1320,
+    "height": 840,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1320x840-preferences-pression.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-gestes",
+    "width": 1320,
+    "height": 840,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1320x840-preferences-gestes.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-accessibilite",
+    "width": 1320,
+    "height": 840,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1320x840-preferences-accessibilite.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-accueil",
+    "width": 1470,
+    "height": 800,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1470x800-preferences-accueil.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-apparence",
+    "width": 1470,
+    "height": 800,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1470x800-preferences-apparence.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-pression",
+    "width": 1470,
+    "height": 800,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1470x800-preferences-pression.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-gestes",
+    "width": 1470,
+    "height": 800,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1470x800-preferences-gestes.png"
+    ],
+    "erreur": null
+  },
+  {
+    "page": "preferences-accessibilite",
+    "width": 1470,
+    "height": 800,
+    "captures": [
+      "/private/tmp/encre-t1-2e8p1c7c/captures/a-apres/1470x800-preferences-accessibilite.png"
+    ],
+    "erreur": null
+  }
+]

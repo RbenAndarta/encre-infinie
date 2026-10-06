@@ -1,0 +1,2302 @@
+{
+  "BASE": "http://127.0.0.1:4199/t1-base",
+  "etape": "a",
+  "records": [
+    {
+      "case": "actions-prefs",
+      "width": 1320,
+      "height": 840,
+      "root": "#actions",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "Aucune avance devant la pointe.",
+          "length": 31,
+          "words": 5,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 12,
+      "chars": 2864,
+      "maxChars": 433,
+      "violations": 10,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-variantes",
+      "width": 1320,
+      "height": 840,
+      "root": "#actions",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-apparence",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-pression",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-gestes",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-accessibilite",
+      "width": 1320,
+      "height": 840,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "actions-prefs",
+      "width": 1470,
+      "height": 800,
+      "root": "#actions",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "Aucune avance devant la pointe.",
+          "length": 31,
+          "words": 5,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 12,
+      "chars": 2864,
+      "maxChars": 433,
+      "violations": 10,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-variantes",
+      "width": 1470,
+      "height": 800,
+      "root": "#actions",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-apparence",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-pression",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-gestes",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "prefs-accessibilite",
+      "width": 1470,
+      "height": 800,
+      "root": "#hub-vue-prefs",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L'apparence ne touche que l'interface. La couleur du papier appartient au dessin : elle se change par le thème de canvas, dans le sélecteur de couleur, et elle ne bouge pas d'un ton ici.",
+          "length": 186,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La barre latérale et les panneaux se tiennent du côté opposé à ta main, pour qu'elle ne les couvre pas en dessinant. Le dessin ne bouge pas : ni le canvas, ni tes traits, ni les gestes — seuls les panneaux changent de côté.",
+          "length": 223,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Deux barres façon Procreate : l'outil Sélection (S) montre les modes, les booléens et ce qu'on fait d'une sélection ; l'outil Transformation (V) montre la boîte, ses onglets et ses deux sorties (Valider ⏎, Annuler Échap). Le reste vit dans Plus ⋯. Modal unique (classique) remet tout à plat sur une seule barre. Le changement est immédiat — rien à recharger, et aucun bouton n'est perdu d'un mode à l'autre.",
+          "length": 407,
+          "words": 65,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le nom est approximatif — « Bleu violet » couvre beaucoup de bleus violets. C'est un repère de lecture, pas une identité : deux teintes voisines portent le même nom, et c'est voulu.",
+          "length": 181,
+          "words": 29,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages agissent sur l'interface. Le dessin reste hors de portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici ne prétend le contraire.",
+          "length": 159,
+          "words": 27,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "pref-gestes-conflit",
+          "tag": "P",
+          "text": "⚠ « Vider le calque » est à la fois sur le TAP à 3 doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.",
+          "length": 204,
+          "words": 39,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces gestes demandent un écran tactile ou un trackpad. Sans équivalent web et donc absents de cette liste plutôt qu’inventés : double-tap et pression du Apple Pencil, survol du stylet, et le compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne nous expose pas. Le menu Copier/Coller au balayage à trois doigts appartient, lui, à une autre vague.",
+          "length": 363,
+          "words": 61,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Temps de maintien sur ↶ / ↷ avant que les coups s’enchaînent. Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non réglable — Procreate ne l’expose pas non plus). Un appui bref vaut toujours un seul pas : sous 150 ms, le réglage est tenu à 200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et le chiffre affiché le dit.",
+          "length": 350,
+          "words": 66,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "SPAN",
+          "tag": "SPAN",
+          "text": "Toutes les brosses — neutre",
+          "length": 27,
+          "words": 4,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "pref-prediction-lecture",
+          "tag": "P",
+          "text": "~30 px devant la pointe à 2,5 px/ms — l’avance s’efface dès que le vrai point arrive.",
+          "length": 85,
+          "words": 18,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Tenir la pointe immobile en fin de trait remplace le tracé par une forme parfaite (ligne, ellipse, rectangle…). Le maintien dit combien de temps il faut tenir ; le tremblement toléré dit de combien la pointe a le droit de bouger sans que le chrono reparte — au stylet, la main tremble toujours un peu. Échap annule un trait cristallisé. Le réglage vaut pour les traits suivants : un trait garde les seuils qu’il avait à sa naissance.",
+          "length": 433,
+          "words": 75,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "L’Aérographe peint un trait doux : bord en dégradé, dureté réglable. Il est en cours — il peut ralentir au-delà d’une quarantaine de grands traits doux à l’écran, et un trait doux ne se tranche pas encore (lame, ciseaux, gomme qui découpe : il est épargné, et c’est dit). Décocher retire la brosse de la bibliothèque ; les traits doux déjà posés restent affichés.",
+          "length": 363,
+          "words": 60,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Ces réglages valent pour tous tes documents et survivent au rechargement. Ce qui appartient au dessin (fond, calques) reste dans le document.",
+          "length": 141,
+          "words": 22,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 13,
+      "chars": 3122,
+      "maxChars": 433,
+      "violations": 12,
+      "allowedHelp": false,
+      "red": true
+    }
+  ]
+}

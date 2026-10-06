@@ -1546,8 +1546,8 @@ function installGlobaux(): void {
     const rafraichir = (): void => {
       const n = lireCourbe('globale').length
       etat.textContent = estIdentitePortee('globale')
-        ? `Toutes les brosses — neutre`
-        : `Toutes les brosses — ${n}/${maxNoeuds('globale')} poignées`
+        ? 'Réponse neutre'
+        : `Réponse personnalisée · ${n}/${maxNoeuds('globale')}`
       bReset.disabled = estIdentitePortee('globale')
       dessinerCourbe(ed)
     }
@@ -1566,18 +1566,17 @@ function installGlobaux(): void {
     pred.min = String(PRED_DEF.min)
     pred.max = String(PRED_DEF.max)
     pred.step = String(PRED_DEF.step)
-    pred.title = 'Avance du ruban provisoire sous la pointe, en millisecondes. 0 = éteinte (le trait est bit-identique à avant). À essayer : 8 à 12 ms.'
+    pred.title = 'Avance de la pointe (ms)'
     const refleter = (): void => {
       const h = horizonPrediction()
       pred.value = String(h)
-      const lib = h === 0 ? 'éteinte' : `${h} ms`
+      const lib = `${h} ms`
       if (predVal !== null) predVal.textContent = lib
       pred.setAttribute('aria-valuetext', lib)
       // Coût ANNONCÉ par le MOTEUR (`avanceEstimee` rejoue la vraie fonction),
       // jamais recalculé ici (leçon n°60).
       if (predLec !== null) {
-        predLec.textContent =
-          h === 0 ? 'Aucune avance devant la pointe.' : `~${vir(avanceEstimee(VITESSE_REF))} px devant la pointe à ${vir(VITESSE_REF)} px/ms — l’avance s’efface dès que le vrai point arrive.`
+        predLec.textContent = `Avance estimée : ${h === 0 ? '0' : `~${vir(avanceEstimee(VITESSE_REF))}`} px`
       }
     }
     pred.addEventListener('input', () => setHorizonPrediction(Number(pred.value)))
