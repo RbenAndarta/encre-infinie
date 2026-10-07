@@ -57,6 +57,11 @@
 > HEBDO** (reset 11/10) : **Claude reprend le flambeau**. Prochaine tranche : **T1b-2** = lignes restantes du plan 16
 > (Ajustements, Guides, Texte, Repères, Couleurs, Studio, QuickMenu, HUD, Sélection) ; banc `ENCRE_PROSE_ETAPE=b` à
 > passer entièrement au vert. Dette : ré-annonces `role=alert` de la Galerie (à revoir en T3).
+> **DÉCISION DE REDA (07/10)** : T1b-2 est gardée pour **CODEX à sa remise à zéro hebdo (11/10 vers 22:10)** ; d'ici là,
+> rien ne bouge sur l'UI. Consigne prête : `docs/codex-analyste/22-GO-T1B2.md` (remplacer le SHA de base), à envoyer par
+> `codex queue --thread 01a1017b-c195-78e2-bf9a-c6c092f16ddb --message "$(cat …)"` ; réponses lues dans son rollout
+> (~/.codex/sessions/2026/10/03/rollout-…01a1017b…jsonl). Puis Claude vérifie comme T1a/T1b-1 (diff, garde courte, prose
+> a/b1/b rejoués, NR, captures) et reporte sur vague10-theme + 4180.
 >
 > **iPad (06/10)** : Reda a testé le build sur iPad (Safari, Wi-Fi) — « ça fonctionne », taps 2/3 doigts OK. Une
 > **batterie de tests iPad/Safari tactile est à prévoir PLUS TARD** (pas maintenant, décision de Reda) : Pencil pression/
