@@ -19,3 +19,5 @@ Repères : ONLY=reperes-vide,reperes-40, mêmes commandes partielles et deux tai
 Guides : ONLY=guides-aucun,guides-symetrie,guides-grille,guides-iso,guides-points,guides-perspective,guides-texte160. Plongée décentrée ×10²⁰ pour produire horsDePortee=loin ; rechoisir doit retirer l’alerte.
 
 Texte : ONLY=texte,texte-composition. Inclut U+10FFFF, signal d’alerte et CP, porte Aide avant saisie, Échap sans posé, lien inactif pendant composition.
+
+Couleurs : ONLY=couleurs-disc,couleurs-disc-compagnon,couleurs-classic,couleurs-classic-compagnon,couleurs-harmony,couleurs-harmony-compagnon,couleurs-value,couleurs-value-compagnon,couleurs-palettes,couleurs-palettes-compagnon,couleurs-texte160. Original corrompu avec/sans v1, signal de sûreté et CP inclus ; porte protégée en composition puis rendue disponible au clic ⓘ.

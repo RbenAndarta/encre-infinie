@@ -29,7 +29,7 @@ const norm = (s) => s.replace(/\s+/gu, ' ').trim()
 const simple=(name,root,button,headers='.pop-titre',anchor=button)=>({name,root,anchor,headers,setup:async p=>{await p.click(button);}});
 const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),simple('reperes-vide','#reperes','#btn-reperes'),simple('texte','#texte','#btn-texte','.pop-titre,#tx-compte'),simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
 for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+tab,root:'#actions',anchor:'#btn-actions',headers:':scope > .hub-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-'+tab)}});
-for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher')}});
+for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');if(await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher');const host=detached?'#couleur-fenetre':'#palette';if(await p.locator(host+' #selecteur-couleur').count()!==1)throw Error('Prémisse : sélecteur couleur absent du bon hôte')}});
 for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-guides',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await p.click('#btn-guides');await p.click('#gd-'+mode)}});
 cases.push({name:'reperes-40',root:'#reperes',anchor:'#btn-reperes',headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<40;i++)window.__encre.reperesOps.ajouter('Repère '+i)});const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await p.click('#btn-reperes')}});
 cases.push({name:'calques-30',root:'#calques',anchor:'#btn-calques',headers:'.entete,.fond',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<29;i++)window.__encre.layerHooks.onAdd()});const n=await p.evaluate(()=>window.__encre.stack.layers().length);if(n!==30)throw new Error(`décor Calques : 30 attendus, ${n} mesurés`);await p.click('#btn-calques')}});
@@ -47,7 +47,7 @@ cases.push({name:'quickmenu',root:'#quickmenu',headers:'',zero:true,setup:async 
 cases.push({name:'quickmenu-choix',root:'#qm-choix',headers:'',setup:async p=>{await p.keyboard.press('q');await p.waitForTimeout(100);const r=await p.locator('.qm-secteur').first().boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(650);await p.mouse.up()}});
 cases.push({name:'region-export',root:'#region',headers:'#region-barre',full:true,setup:p=>p.evaluate(()=>window.__encre.regionOuvrir())});
 cases.push({name:'reference-cadre',root:'#refajust',headers:'#refajust-barre',full:true,setup:async p=>{await p.evaluate(async()=>{let c=document.createElement('canvas');c.width=120;c.height=80;c.getContext('2d').fillRect(0,0,120,80);let blob=await new Promise(r=>c.toBlob(r));await window.__encre.referenceCharger(new File([blob],'fixture.png',{type:'image/png'}))});await p.click('#btn-actions');await p.click('#ref-ajuster')}});
-for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');await p.click(target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides');if(target==='guides')await p.click('#gd-grille')}});
+for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');await p.click(target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides');if(target==='couleurs'&&await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');if(target==='guides')await p.click('#gd-grille')}});
 cases.push({name:'galerie-16',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,asc:true,setup:async p=>{const avant=await p.evaluate(()=>window.__encre.galerie().docs.length);await p.evaluate(async()=>{let id=window.__encre.galerie().docs[0].id;for(let i=0;i<16;i++)await window.__encre.galerieOps.dupliquer(id)});const n=await p.evaluate(()=>window.__encre.galerie().docs.length);if(n-avant!==16)throw new Error(`décor Galerie : 16 copies attendues, ${n-avant} mesurées`);await p.click('#btn-galerie');await p.waitForTimeout(200)}});
 cases.push({name:'texte-composition',root:'#texte',headers:'.pop-titre,#tx-compte',anchor:'#btn-texte',setup:async p=>{await p.evaluate(()=>window.__encre.texteOps.pretes());await p.click('#btn-texte');await p.evaluate(()=>{window.__encre.texteOps.ouvrir(650,420);window.__encre.texteOps.taper('Exemple de texte')})}});
 cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();const nuls=await p.evaluate(()=>{let n=0;for(let i=0;i<24;i++)if(window.__encre.tools.dupliquerBrosse()==null)n++;return n});await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);}});
@@ -145,6 +145,7 @@ async function capture(page, name, width, height) {
 }
 
 async function contrePreuves(page, j, width) {
+  await page.keyboard.press('Escape') // ferme le compagnon avant de viser la barre
   await ouvrirPreferences(page)
   const clean = await page.evaluate(snapshot, { root: '#hub-vue-prefs', name: 'neutre' })
   for (const [name, tag, classe] of [['phrase', 'p', ''], ['div-sans-classe', 'div', ''], ['faux-etat', 'div', 'lecture ui-lecture'], ['faux-conteneur', 'div', 'ui-lignes']]) {
@@ -513,7 +514,7 @@ async function contrePreuveAlerte(page, j, nom, sel, width) {
 async function mesureSurete(page, j, nom, root, width, height) {
   const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
   row.red = row.violations > 0
-  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
+  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte', '#palette', '#couleur-fenetre'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
   records.push(row)
   j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
   await capture(page, 'surete-' + nom, width, height)
@@ -921,6 +922,36 @@ async function galerieOccupee(page, j, width) {
   j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
+/** L’original corrompu reste intact avant édition de la palette récupérée. */
+async function couleursB2(page, j, width, height) {
+  const ancien = await page.evaluate(() => ['encre-palettes-v2', 'encre-palette-v1'].map(k => [k, localStorage.getItem(k)]))
+  try {
+    for (const ancienne of [true, false]) {
+      await page.evaluate(a => { localStorage.setItem('encre-palettes-v2', '{palettes illisibles'); if(a) localStorage.setItem('encre-palette-v1', JSON.stringify(['#123456','#abcdef'])); else localStorage.removeItem('encre-palette-v1') }, ancienne)
+      await sceneSurete(page, 'palettes-corrompues'); await page.click('#btn-couleur')
+      if (await page.locator('#couleur-fenetre .cf-barre button').isVisible()) await page.click('#couleur-fenetre .cf-barre button')
+      await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
+      const av = await alerteVisible(page, '#selecteur-couleur .cc-alerte'), brut = await page.evaluate(() => localStorage.getItem('encre-palettes-v2'))
+      j.cas(`${width} · Palettes illisibles ${ancienne?'ancienne':'défaut'} cause et sortie`, 'original intact, repli exact et remplacement avant édition annoncés', { av, brut }, brut === '{palettes illisibles' && av.visible && /illisibles/i.test(av.texte) && (ancienne ? /anciennes restaurées/i.test(av.texte) : /couleurs par défaut/i.test(av.texte) && !/anciennes restaurées/i.test(av.texte)) && /activer.*remplace.*original.*exporte/i.test(av.texte))
+      await signauxB1(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
+      await contrePreuveAlerte(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
+      await mesureSurete(page, j, 'palettes-corrompues-'+(ancienne?'ancienne':'defaut'), '#palette', width, height)
+    }
+    await page.keyboard.press('Escape'); await page.evaluate(() => window.__encre.texteOps.pretes()); await page.click('#btn-texte')
+    await page.evaluate(() => { window.__encre.texteOps.ouvrir(600,420); window.__encre.texteOps.taper('ABC') }); await page.click('#btn-couleur')
+    const avant = await empreinteDocument(page), lien = page.locator('#cc-aide-lien')
+    const cache = await lien.count() ? await lien.evaluate(e => e.hidden) : false
+    if (await lien.count()) await lien.evaluate(e => e.click())
+    const fin = await page.evaluate(() => ({ aide: document.getElementById('aide').classList.contains('ouvert'), texte: window.__encre.texte().composition?.texte }))
+    j.cas(`${width} · Couleurs Aide préserve le texte actif`, 'porte cachée et refusée, ABC vivant, document intact', {cache,fin}, cache && !fin.aide && fin.texte === 'ABC' && await empreinteDocument(page) === avant)
+    await page.keyboard.press('Escape')
+    const info = page.locator('[aria-controls="cc-bulle"]')
+    if (await info.count()) await info.click()
+    const dispo = await lien.count() ? await lien.evaluate(e => !e.hidden) : false
+    j.cas(`${width} · Couleurs Aide après fin de texte`, 'porte disponible sans refermer Couleurs', dispo, dispo)
+  } finally { await page.evaluate(v => { for (const [k,s] of v) if (s === null) localStorage.removeItem(k); else localStorage.setItem(k,s) }, ancien) }
+}
+
 /** Glyphe réellement absent : avertir avant le posé sans changer le document. */
 async function texteB2(page, j, width, height) {
   await sceneSurete(page, 'glyphes-absents')
@@ -1060,7 +1091,7 @@ async function selectionB2(page, j, width) {
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
-const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition'])
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition', ...cases.filter(c => c.name.startsWith('couleurs-')).map(c => c.name)])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
@@ -1102,6 +1133,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
       const contrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('couleurs-'))) ? [['couleurs T1b-2', () => couleursB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('texte'))) ? [['texte T1b-2', () => texteB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('guides-'))) ? [['guides T1b-2', () => guidesB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('ajust-'))) ? [['ajustements T1b-2', () => ajustB2(page, cdp, j, width, height)]] : []),

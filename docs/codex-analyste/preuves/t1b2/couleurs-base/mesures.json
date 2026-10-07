@@ -1,0 +1,1336 @@
+{
+  "BASE": "http://127.0.0.1:4199/base",
+  "etape": "b",
+  "records": [
+    {
+      "case": "couleurs-disc",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-disc-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-harmony",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Ici la teinte tourne et la saturation s’éloigne du centre — ce n’est pas la géométrie du Disque.",
+          "length": 96,
+          "words": 17,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 2,
+      "chars": 109,
+      "maxChars": 96,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-harmony-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Ici la teinte tourne et la saturation s’éloigne du centre — ce n’est pas la géométrie du Disque.",
+          "length": 96,
+          "words": 17,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 2,
+      "chars": 109,
+      "maxChars": 96,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-value",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-value-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-palettes",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 4,
+      "chars": 194,
+      "maxChars": 99,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-palettes-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 4,
+      "chars": 194,
+      "maxChars": 99,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-texte160",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 4,
+      "chars": 194,
+      "maxChars": 99,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "palettes-corrompues-ancienne",
+      "width": 1320,
+      "height": 840,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-alerte",
+          "tag": "DIV",
+          "text": "Le fichier de palettes était illisible : voici celles de l’ancienne liste. L’original n’a pas été touché — la prochaine modification le remplacera.",
+          "length": 147,
+          "words": 21,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 2",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 6,
+      "chars": 344,
+      "maxChars": 147,
+      "violations": 3,
+      "red": true,
+      "tranche": "T1b-1"
+    },
+    {
+      "case": "palettes-corrompues-defaut",
+      "width": 1320,
+      "height": 840,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-alerte",
+          "tag": "DIV",
+          "text": "Le fichier de palettes était illisible : voici celles de l’ancienne liste. L’original n’a pas été touché — la prochaine modification le remplacera.",
+          "length": 147,
+          "words": 21,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 5,
+      "chars": 341,
+      "maxChars": 147,
+      "violations": 3,
+      "red": true,
+      "tranche": "T1b-1"
+    },
+    {
+      "case": "couleurs-disc",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-disc-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-harmony",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Ici la teinte tourne et la saturation s’éloigne du centre — ce n’est pas la géométrie du Disque.",
+          "length": 96,
+          "words": 17,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 2,
+      "chars": 109,
+      "maxChars": 96,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-harmony-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Ici la teinte tourne et la saturation s’éloigne du centre — ce n’est pas la géométrie du Disque.",
+          "length": 96,
+          "words": 17,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 2,
+      "chars": 109,
+      "maxChars": 96,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-value",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-value-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-palettes",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 4,
+      "chars": 194,
+      "maxChars": 99,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-palettes-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 4,
+      "chars": 194,
+      "maxChars": 99,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "couleurs-texte160",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 4,
+      "chars": 194,
+      "maxChars": 99,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "palettes-corrompues-ancienne",
+      "width": 1470,
+      "height": 800,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-alerte",
+          "tag": "DIV",
+          "text": "Le fichier de palettes était illisible : voici celles de l’ancienne liste. L’original n’a pas été touché — la prochaine modification le remplacera.",
+          "length": 147,
+          "words": 21,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 2",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 6,
+      "chars": 344,
+      "maxChars": 147,
+      "violations": 3,
+      "red": true,
+      "tranche": "T1b-1"
+    },
+    {
+      "case": "palettes-corrompues-defaut",
+      "width": 1470,
+      "height": 800,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-alerte",
+          "tag": "DIV",
+          "text": "Le fichier de palettes était illisible : voici celles de l’ancienne liste. L’original n’a pas été touché — la prochaine modification le remplacera.",
+          "length": 147,
+          "words": 21,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.",
+          "length": 79,
+          "words": 13,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.",
+          "length": 99,
+          "words": 16,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 5,
+      "chars": 341,
+      "maxChars": 147,
+      "violations": 3,
+      "red": true,
+      "tranche": "T1b-1"
+    }
+  ]
+}

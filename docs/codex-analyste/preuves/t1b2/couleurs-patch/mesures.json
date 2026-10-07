@@ -1,0 +1,1304 @@
+{
+  "BASE": "http://127.0.0.1:4199/patch",
+  "etape": "b",
+  "records": [
+    {
+      "case": "couleurs-disc",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-disc-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-harmony",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-harmony-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-value",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-value-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-palettes",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 29,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-palettes-compagnon",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 29,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-texte160",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 29,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "palettes-corrompues-ancienne",
+      "width": 1320,
+      "height": 840,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Palettes illisibles",
+          "length": 21,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Anciennes restaurées",
+          "length": 20,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Modifier/activer",
+          "length": 18,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Remplace l’original",
+          "length": 19,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Exporte d’abord",
+          "length": 17,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 2",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 9,
+      "chars": 127,
+      "maxChars": 21,
+      "violations": 0,
+      "red": false,
+      "tranche": "T1b-1"
+    },
+    {
+      "case": "palettes-corrompues-defaut",
+      "width": 1320,
+      "height": 840,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Palettes illisibles",
+          "length": 21,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Couleurs par défaut",
+          "length": 19,
+          "words": 3,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Modifier/activer",
+          "length": 18,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Remplace l’original",
+          "length": 19,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Exporte d’abord",
+          "length": 17,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 8,
+      "chars": 123,
+      "maxChars": 21,
+      "violations": 0,
+      "red": false,
+      "tranche": "T1b-1"
+    },
+    {
+      "case": "couleurs-disc",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-disc-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-classic-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-harmony",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-harmony-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 1,
+      "chars": 13,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-value",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-value-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "TSL — sRGB",
+          "length": 10,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "RVB 0-255",
+          "length": 9,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 32,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-palettes",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 29,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-palettes-compagnon",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#couleur-fenetre",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 29,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "couleurs-texte160",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 3,
+      "chars": 29,
+      "maxChars": 13,
+      "violations": 0,
+      "allowedHelp": false,
+      "red": false
+    },
+    {
+      "case": "palettes-corrompues-ancienne",
+      "width": 1470,
+      "height": 800,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Palettes illisibles",
+          "length": 21,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Anciennes restaurées",
+          "length": 20,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Modifier/activer",
+          "length": 18,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Remplace l’original",
+          "length": 19,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Exporte d’abord",
+          "length": 17,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 2",
+          "length": 3,
+          "words": 1,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 9,
+      "chars": 127,
+      "maxChars": 21,
+      "violations": 0,
+      "red": false,
+      "tranche": "T1b-1"
+    },
+    {
+      "case": "palettes-corrompues-defaut",
+      "width": 1470,
+      "height": 800,
+      "root": "#palette",
+      "blocks": [
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Palettes illisibles",
+          "length": 21,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Couleurs par défaut",
+          "length": 19,
+          "words": 3,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Modifier/activer",
+          "length": 18,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "DIV",
+          "tag": "DIV",
+          "text": "Remplace l’original",
+          "length": 19,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "ui-alerte",
+          "tag": "DIV",
+          "text": "⚠ Exporte d’abord",
+          "length": 17,
+          "words": 2,
+          "lines": 1,
+          "reading": true,
+          "origine": "ligne de données",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "DIV",
+          "text": "Thème : libre",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide",
+          "tag": "SPAN",
+          "text": "· 6",
+          "length": 3,
+          "words": 1,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "cc-aide cc-history-titre",
+          "tag": "DIV",
+          "text": "History Vider",
+          "length": 13,
+          "words": 2,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        }
+      ],
+      "blockCount": 8,
+      "chars": 123,
+      "maxChars": 21,
+      "violations": 0,
+      "red": false,
+      "tranche": "T1b-1"
+    }
+  ]
+}

@@ -30737,11 +30737,20 @@ noterSession(poseVueCourante())
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
 installerBulles(document, (cible) => {
+  if (cible === 'aide-couleurs' && (texteActif() || ajustActif())) {
+    toast(texteActif() ? 'Pose ou annule le texte avant l’Aide' : 'Applique ou annule le réglage avant l’Aide')
+    return
+  }
   togglePopover(null, false)
   toggleAide()
   const section = document.getElementById(cible)
   section?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   section?.focus({ preventScroll: true })
+})
+// La composition peut finir sans fermer Couleurs : actualiser la porte à son ouverture.
+document.querySelector('[aria-controls="cc-bulle"]')?.addEventListener('click', () => {
+  const lien = document.getElementById('cc-aide-lien')
+  if (lien !== null) lien.hidden = texteActif() || ajustActif()
 })
 /**
  * LA PORTE DE L'AIDE-MÉMOIRE (vague 10, T9). Le bandeau de raccourcis qui
@@ -30813,9 +30822,15 @@ installPrefs({
 })
 onPopoverChange(() => {
   if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
-  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes', 'guides', 'texte']) {
+  const aideCouleurs = document.getElementById('cc-aide-lien')
+  if (aideCouleurs !== null) aideCouleurs.hidden = texteActif() || ajustActif()
+  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes', 'guides', 'texte', 'palette']) {
     const panneau = document.getElementById(id)
     if (panneau !== null && !panneau.classList.contains('ouvert')) fermerBulles(panneau)
+    if (id === 'palette' && panneau !== null && !panneau.classList.contains('ouvert')) {
+      const compagnon = document.getElementById('couleur-fenetre')
+      if (compagnon !== null) fermerBulles(compagnon)
+    }
   }
 })
 
