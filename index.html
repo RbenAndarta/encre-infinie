@@ -4931,6 +4931,12 @@
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
+      #qm-choix .ui-entete {
+        margin: 0 0 4px;
+      }
+      #qm-choix .ui-titre {
+        font-size: 0.75rem;
+      }
       #debug {
         position: fixed;
         top: 52px;
@@ -6875,7 +6881,14 @@
       <button class="qm-secteur"></button>
       <button class="qm-secteur"></button>
       <button class="qm-secteur"></button>
-      <div id="qm-choix"></div>
+      <div id="qm-choix">
+        <div class="ui-entete">
+          <h3 class="ui-titre">Choisir une action</h3>
+          <button class="ui-info" data-ui-info aria-label="Aide : choix du QuickMenu" aria-expanded="false" aria-controls="qm-bulle">ⓘ</button>
+          <div class="ui-bulle" id="qm-bulle" role="note" hidden><span class="ui-bulle-texte">Maintiens un secteur pour changer son action.<br>Chaque choix affiche son effet.</span></div>
+        </div>
+        <div id="qm-actions"></div>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

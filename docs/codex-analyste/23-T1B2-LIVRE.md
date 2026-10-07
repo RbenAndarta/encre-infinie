@@ -11,6 +11,7 @@
 - **Texte : terminé et vérifié.** Contours au futur en tête ; valeurs séparées, glyphes/police en alerte avant le posé.
 - **Couleurs : terminé et vérifié.** Détails déplacés vers ⓘ/Aide, état thème/palette court, fichier illisible et remplacement annoncés avant édition.
 - **Studio : terminé.** Lectures courtes, hypothèses conservées en ⓘ et Aide ; grain et limite du matériel restent signalés. Banc ciblé : **48 OK / 0 KO / 26 contre-preuves** aux deux tailles.
+- **QuickMenu : terminé.** La liste affiche seulement les libellés ; la description reste accessible par le titre et la bulle ⓘ. Banc ciblé patch : **12 OK / 0 KO / 10 contre-preuves** (base : 8/4/10, contrat absent en base).
 - Restent **QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
 - Banc complet `b` reste partiellement rouge, avec surfaces restantes nommées **T1b-2 à venir**. Mode `panneau` + `ONLY` : oracle identique, contre-preuves de prose et contrats propres au panneau ; il ne qualifie pas la NR globale.
 
@@ -88,6 +89,7 @@
 | Texte armé, composition et glyphe réellement absent, deux tailles | 6/12/10 | **20/0/16** |
 | Couleurs 5 onglets, compagnon, texte 160 %, deux replis et porte protégée | 16/26/12 | **42/0/24** |
 | Studio, 12 surfaces, refus grain réel, deux tailles | 30/18/14 | **48/0/26** |
+| QuickMenu radial et choix, deux tailles | 8/4/10 | **12/0/10** |
 
 CP toutes détectées, aucune ratée. Typecheck et git diff --check verts. Garde adverse : **RAS** après correction des prémisses du banc (réouverture sans bascule d’outil), de son titre/JSON partiel et de l’activation vraiment au clavier. Ajustements : garde RAS, y compris après sortie des alertes de l’en-tête flex pour éviter leur retour à la ligne. Les prémisses vérifient 1 trait verrouillé, 1 image et une encre libre ; masque réel inversé. Masquer les alertes ou retirer rôle/couleur fait tomber le banc. Aucun oracle assoupli. Les contrats de sûreté globaux a/b1/b, la NR et les autres panneaux ne sont **pas encore qualifiés** sur cette tranche.
 
@@ -112,3 +114,5 @@ T1b-2a : interface des cinq panneaux terminée ; garde Texte RAS, tsc vert. Comp
 Couleurs : garde RAS et tsc vert. Replis v1 lisible/absente réellement injectés ; original v2 gardé, prochaine modification OU activation annoncée. Alertes en lectures courtes à 160 %, aucun masquage. Porte interdite pendant composition/Ajustements, réactualisée au clic ⓘ après la fin de texte. Les décors sont rattachés/détachés explicitement ; unicité dans le bon hôte requise ; CP ferme le compagnon avant de viser Actions. T1b-2a **fd04fc3** poussée (collision hook, seconde tentative manuelle déjà à jour).
 
 Studio : garde RAS, tsc vert et banc ciblé vert après rebuild. Chaque titre H3 est contrôlé séparément par l’oracle ; la contre-preuve d’un titre long tombe. Le refus de grain conserve cause, ⚠, couleur alerte et rôle live/alert pour Highlight et Aérographe ; la limite souris/doigt reste visible en six mots. Le panneau ajoute ses mesures fixes à l’Aide et ferme la bulle avec le Studio. **Checkpoint à committer : Studio fait ; reste QuickMenu, HUD, NR globale et captures finales.**
+
+QuickMenu : garde de prose et tsc verts. Le contrat compte les 20 actions, refuse tout ancien libellé « action — description », vérifie les descriptions accessibles et ouvre la bulle courte. La base tombe comme attendu faute de `#qm-actions` et de bulle ; aucune action ni persistance n’a changé. **Checkpoint à committer : QuickMenu fait ; reste HUD, NR globale et captures finales.**

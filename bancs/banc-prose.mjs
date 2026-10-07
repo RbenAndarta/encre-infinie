@@ -945,6 +945,28 @@ async function studioB2(page, j, width, height) {
   }
 }
 
+/** Le catalogue du QuickMenu reste lisible par le contrôle, sans répéter la description. */
+async function quickmenuB2(page, j, width) {
+  await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+  await page.keyboard.press('q'); await page.waitForTimeout(80)
+  const info = await page.evaluate(() => {
+    const choix = document.querySelector('#qm-choix')
+    const actions = [...document.querySelectorAll('#qm-actions button')]
+    const rows = actions.map((b) => ({ text: (b.textContent ?? '').trim(), title: b.getAttribute('aria-label') ?? '', id: b.dataset.action ?? '' }))
+    const infoButton = choix?.querySelector('[data-ui-info]')
+    return { count: actions.length, rows, info: Boolean(infoButton), root: Boolean(choix) }
+  })
+  j.cas(`${width} · QuickMenu catalogue`, 'actions nommées, description accessible séparément', info, info.root && info.count > 10 && info.rows.every((r) => r.id && r.text && !r.text.includes(' — ') && r.title))
+  const secteur = await page.locator('.qm-secteur').first().boundingBox()
+  if (secteur === null) throw new Error('Prémisse : secteur QuickMenu absent')
+  await page.mouse.move(secteur.x + secteur.width / 2, secteur.y + secteur.height / 2)
+  await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up()
+  await page.click('#qm-choix [data-ui-info]')
+  const bulle = await page.evaluate(() => { const e = document.querySelector('#qm-bulle'); return { visible: e !== null && !e.hidden, texte: e?.textContent?.trim() ?? '' } })
+  j.cas(`${width} · QuickMenu aide`, 'bulle courte visible', bulle, bulle.visible && bulle.texte.length > 0)
+  await page.keyboard.press('Escape')
+}
+
 /** L’original corrompu reste intact avant édition de la palette récupérée. */
 async function couleursB2(page, j, width, height) {
   const ancien = await page.evaluate(() => ['encre-palettes-v2', 'encre-palette-v1'].map(k => [k, localStorage.getItem(k)]))
@@ -1114,7 +1136,7 @@ async function selectionB2(page, j, width) {
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
-const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition', ...cases.filter(c => c.name.startsWith('studio-')).map(c => c.name), ...cases.filter(c => c.name.startsWith('couleurs-')).map(c => c.name)])
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition', 'quickmenu', 'quickmenu-choix', ...cases.filter(c => c.name.startsWith('studio-')).map(c => c.name), ...cases.filter(c => c.name.startsWith('couleurs-')).map(c => c.name)])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
@@ -1156,6 +1178,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
       const contrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('quickmenu'))) ? [['quickmenu T1b-2', () => quickmenuB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('studio-'))) ? [['studio T1b-2', () => studioB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('couleurs-'))) ? [['couleurs T1b-2', () => couleursB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('texte'))) ? [['texte T1b-2', () => texteB2(page, j, width, height)]] : []),
