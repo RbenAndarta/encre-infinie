@@ -913,7 +913,7 @@ export function installPrefs(infosDoc?: InfosDoc): void {
         : c
             .flatMap((x) => {
               const nom = ACTIONS_LIBELLE[ACTIONS.indexOf(x.action)] ?? x.action
-              return [`⚠ ${x.action === 'vider' ? 'Vider' : nom} : ${x.doigts.join('+')} doigts`, 'Toucher et frotter']
+              return [`⚠ ${x.action === 'vider' ? 'Vider' : nom} · ${x.doigts.join('+')} doigts`, 'Toucher + frotter']
             })
     )
   }

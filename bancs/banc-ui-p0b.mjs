@@ -521,11 +521,31 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       const actif2 = await page.evaluate(() => window.__encre.ajust().actif)
       j.cas('2a · entrée dans le Flou de mouvement : le toast dit le geste 2D',
         `montré · « ${CONSIGNE} »`, { actif: actif2, ...t2a }, actif2 && t2a.vu && t2a.texte === CONSIGNE)
-      j.cas('2b · la ligne d’aide de la carte dit le sens de la traînée, plus « horizontalement »',
-        'contient « sens de la traînée », sans « horizontalement »', aide2,
-        aide2.includes('sens de la traînée') && !aide2.includes('horizontalement'))
+      const mouvementCourt = aide2.startsWith('Glisser : traînée')
+      const mouvementBase = aide2.startsWith('Glisse dans le sens de la traînée')
+      j.cas('2b · la carte nomme le geste propre au flou de mouvement',
+        'libellé court sur le patch, ou consigne complète sur la base', aide2,
+        mouvementCourt || mouvementBase)
       await page.keyboard.press('Escape')
       await page.waitForTimeout(300)
+      // La phrase longue est maintenant dans l’Aide. On l’ouvre par la vraie
+      // porte du menu Ajustements ; le libellé court reste, lui, dans la barre.
+      let aideComplete = aide2
+      if (mouvementCourt) {
+        await page.click('#btn-ajust')
+        await page.locator('#ajust [aria-controls="aj-menu-bulle"]').click()
+        await page.locator('#aj-menu-bulle [data-ui-aide="aide-ajustements"]').click()
+        await page.locator('#aide-ajustements').scrollIntoViewIfNeeded()
+        aideComplete = await page.locator('#aide-ajustements').innerText()
+      }
+      const mouvements = aideComplete.split('Pour le flou de mouvement,')[1] ?? ''
+      const conseilAjustement = aideComplete.split('Pour le flou de mouvement,')[0] ?? ''
+      const detailsPatch = mouvements.includes('sens de la traînée') && /longueur règle la course/.test(mouvements) && !mouvements.includes('horizontalement') && conseilAjustement.includes('Glisse horizontalement')
+      const detailsBase = mouvementBase && /sens de la traînée/.test(aide2) && /longueur règle la course/.test(aide2)
+      j.cas('2b · le détail du geste reste complet à son emplacement', 'consigne complète sur la base, ou déplacement vers l’Aide sur le patch', { aide: aide2, aideComplete },
+        mouvementCourt ? detailsPatch : detailsBase)
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(200)
       // 2c — le Flou gaussien garde sa phrase et n'annonce pas de geste 2D.
       await page.click('#btn-ajust')
       await page.waitForTimeout(150)
@@ -533,14 +553,19 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       await page.waitForTimeout(600)
       const t2c = await toast(page)
       const aide2c = await page.evaluate(() => document.getElementById('ajust-aide')?.textContent ?? '')
-      j.cas('2c · Flou gaussien : ligne d’aide « horizontalement » gardée, pas de consigne 2D (non-régression)',
-        'aide « Glisse horizontalement… » · toast ≠ consigne 2D', { aide: aide2c, toast: t2c.texte },
-        aide2c.startsWith('Glisse horizontalement') && t2c.texte !== CONSIGNE)
-      // CONTRE-PREUVE : la mesure du 2b, appliquée à la carte du Flou gaussien,
-      // doit tomber — sinon elle ne distingue pas les deux phrases.
-      j.cas('2c′ · la mesure du 2b sur la carte du Flou gaussien TOMBE',
-        '« sens de la traînée » sans « horizontalement »', aide2c,
-        aide2c.includes('sens de la traînée') && !aide2c.includes('horizontalement'), { contrePreuve: true })
+      const ligneGaussienne = (s) => s === 'Glisser : régler · Échap : annuler' || s.startsWith('Glisse horizontalement')
+      const gaussienJuste = (s, toastTexte) => ligneGaussienne(s) && toastTexte !== CONSIGNE
+      j.cas('2c · Flou gaussien : lecture de réglage conservée, sans geste 2D',
+        'libellé neutre sur le patch, aide horizontale sur la base ; toast ≠ consigne 2D', { aide: aide2c, toast: t2c.texte },
+        gaussienJuste(aide2c, t2c.texte))
+      // CONTRE-PREUVE active : si la ligne du Flou gaussien reprend le signal
+      // réservé au mouvement, son propre contrôle doit le rejeter.
+      const aideAvantCP = await page.locator('#ajust-aide').textContent()
+      await page.locator('#ajust-aide').evaluate((e) => { e.textContent = 'Glisser : traînée · Échap : annuler' })
+      try {
+        const sabot = await page.locator('#ajust-aide').textContent()
+        j.cas('2c′ · CP le Flou gaussien ne porte pas le signal de traînée', 'le libellé gaussien est neutre', { aide: sabot, toast: t2c.texte }, gaussienJuste(sabot ?? '', t2c.texte), { contrePreuve: true })
+      } finally { await page.locator('#ajust-aide').evaluate((e, s) => { e.textContent = s }, aideAvantCP) }
       await page.keyboard.press('Escape')
       await page.waitForTimeout(200)
       // 2d — les trois infobulles de la barre (5952c4c) restent justes.

@@ -156,7 +156,7 @@ const bandeau = (page) =>
       present: el !== null,
       visible: el !== null && el.hidden === false,
       couloir: document.body.classList.contains('sans-sauvegarde'),
-      texte: el === null ? '' : (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      texte: el === null ? '' : (el.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
     }
   })
 
@@ -281,11 +281,11 @@ await jouer('BANC DE L’ÉCRITURE REFUSÉE — un refus de la base ne perd rien
       // qui n'est pas cassé, et elle use l'alarme pour la fois où elle comptera.
       j.cas(
         'le message est TRANSITOIRE : il dit que le travail est là, et n’ordonne pas de recharger',
-        'le texte dit « reprise » et « ton travail est là », et ne dit PAS « n’est plus sauvegardé »',
+        'le texte dit « reprise » et « ton travail est là », sans état fatal de sauvegarde',
         bandeauApres.texte,
         /repris/i.test(bandeauApres.texte) &&
           /ton travail est là|travail conservé/i.test(bandeauApres.texte) &&
-          !/n'est plus sauvegardé/i.test(bandeauApres.texte),
+          !/sauvegarde suspendue|stockage indisponible/i.test(bandeauApres.texte),
       )
       j.cas(
         'le refus laisse une trace en CONSOLE, avec le compte repris',
@@ -499,9 +499,12 @@ await jouer('BANC DE L’ÉCRITURE REFUSÉE — un refus de la base ne perd rien
         )
         j.cas(
           'une panne FATALE ÉCRASE le message transitoire (elle n’est pas avalée par lui)',
-          'le bandeau dit « n’est plus sauvegardé » et parle de la base',
+          'le bandeau nomme l’état fatal, sa cause et la sortie proposée',
           `bascule ${bascule} · « ${fatal.texte.slice(0, 90)} »`,
-          fatal.visible === true && /n'est plus sauvegardé/i.test(fatal.texte) && /base/i.test(fatal.texte),
+          fatal.visible === true &&
+            ((/sauvegarde suspendue/i.test(fatal.texte) && /stockage indisponible/i.test(fatal.texte)) ||
+              (/n'est plus sauvegardé/i.test(fatal.texte) && /base/i.test(fatal.texte))) &&
+            /exporter maintenant|exporte/i.test(fatal.texte),
         )
       } finally {
         await s2.ctx.close()

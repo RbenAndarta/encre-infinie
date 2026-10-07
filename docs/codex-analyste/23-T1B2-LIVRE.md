@@ -12,8 +12,9 @@ Sélection/Simplifier, Ajustements, Repères, Guides, Texte, Couleurs, Studio, Q
 - Partager : dimensions/cadence du rejeu, remplacement/secours, statut de référence séparés par donnée ; aucune perte retirée.
 - Préférences : conflit « Vider : 3 doigts » puis « Toucher et frotter » ; indicateur/couleur conservés, information tactile permanente ET remède dans ⓘ.
 - Texte : contours et lettres non pleines séparés ; absence et import de police visibles avant le posé.
-- Brosses : aucun défaut de concaténation. Les suffixes successifs venaient de copies de copies, vrais noms de brosse. Le décor crée maintenant 24 copies du même Stylo et exige 24 succès ainsi que « Stylo 25 ».
+- Brosses : le précédent décor répétait `choisirOutil('stylo')`, qui ne resélectionne pas une autre brosse du même type ; il copiait donc la copie courante et ne prouvait pas « 24 Stylo ». Le décor clique maintenant la tuile usine exacte avant chaque duplication ; 24 copies réussies, nom final « Stylo 25 ». Aucun défaut produit de nom n’a été établi.
 - Palettes : décor explicitement rattaché au dock et unicité exigée avant la mesure de #palette.
+- Ajustements/masque : une barre de 340 px recouvrait le canevas sur le premier geste du banc. La marge générique des nouvelles lectures en blocs en était la cause ; lectures compactes ramenant la barre à 274 px, alertes conservées. La sonde confirme que les deux gestes touchent le canevas et donnent deux traits.
 - HUD : motifs réels lus dans main.ts/persist.ts. ?ro → retirer ?ro puis recharger ; autre écrivain → fermer l’autre onglet puis recharger ; version récente → mettre à jour ; objets/étages illisibles → réimporter un .encre sain ; ouverture bloquée/muette → fermer les onglets puis recharger. Montée reprenant seule → fermer l’autre fenêtre.
 - Fatal explicitement « Sauvegarde suspendue », distinct du refus repris en file ; connexion fermée distincte d’écriture refusée ; base revenue annoncée comme revenue. Contexte perdu : écriture coupée/en cours/échouée/enregistrée distinguées, jamais « enregistré » avant reçu. Motifs complets dans le titre.
 - QuickMenu : nom accessible conservé, effet en titre et description séparée ; bulle fermée sur toutes les sorties du choix. Oracle renforcé, CP active retire la description du DOM.
@@ -41,6 +42,8 @@ Le serveur temporaire servait /base sans redirection /base/. L’URL relative de
 | Texte, police réparée | 31/1/9 | à rejouer | base qualifiée |
 | ui-p0b, police réparée | 48/0/5 | à rejouer | base qualifiée |
 | Prose b, première correction | à rejouer | 606/4/162 | avant séparation du conflit, pas le patch final |
+| Prose b ciblée, après correction | — | 376/0/98 | 6 cas × 2 tailles, plus les contrats de sûreté ; 98 contre-preuves détectées |
+| Overlays C/masque ciblé | 35/0/2 | 35/0/2 après correctif | avant : patch 30/5/2 ; barre couvrant le segment à y=380 ; après 2 traits, 0 faux pixel à ×1/×40/×1000/×1e6 |
 
 Pré-NR b après corrections : **612/0/166**. La campagne finale rejoue le sabotage réel QuickMenu. Base b initiale **442/148/100**, avec deux CP fatales ratées artificiellement parce que le sabotage laissait le motif ancien « plus rien ne sera enregistré ». Le sabotage retire désormais toutes les annonces de cet état ; base b à requalifier. Le serveur corrigé est archivé dans preuves/t1b2/outils/server.mjs.
 
@@ -57,3 +60,10 @@ Vocabulaire global, dimensions de parité et pellicule Repères hors tranche. KO
 ## Le geste de 2 minutes pour Reda
 
 Document d’essai : sélection → Halo/Simplifier (réduction/déviation/⌘Z), Ajustements → masque (exclusions/limites), Repères/Guides (portée/rechoisir), Texte (contours/police avant pose), Couleurs/compagnon (palette/ⓘ), Studio (grain refusé/limite souris), q → maintien d’un secteur → ⓘ → fermer/réouvrir, puis Actions Partager/Galerie (une donnée par ligne). HUD : ouvrir un document d’essai avec ?ro=1, lire son motif et sa vraie sortie. Ne simuler aucune panne sur le document de travail de Reda.
+
+## NR en cours
+
+| Banc | Base OK/KO/CP | Patch OK/KO/CP |
+|---|---|---|
+| panneaux | 316/0/14 | 316/0/14 |
+| ui-studio | 255/0/12 | en attente |

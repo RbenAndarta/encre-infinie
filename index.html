@@ -4014,6 +4014,15 @@
         font: 0.6875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-doux);
       }
+      /* Les lectures multi-lignes de T1b restent dans la barre sans recouvrir
+         le canevas sous elle. Les marges génériques des panneaux n'ont pas
+         leur place dans cet overlay de geste : une ligne par donnée, compacte,
+         alertes incluses. */
+      #ajust-barre .ui-lecture {
+        margin: 0;
+        font-size: 0.6875rem;
+        line-height: 1.2;
+      }
       #ajust-barre .aj-canaux,
       #ajust-barre .aj-plages,
       #ajust-barre .aj-actions {
@@ -5527,7 +5536,7 @@
             <button class="ui-aide-lien" data-ui-aide="aide-partager-encre">Lire dans l’Aide ›</button>
           </div>
         </div>
-        <div class="ui-lecture" id="encre-import-lecture" data-ui-lignes><div>Import : document remplacé</div><div>Secours téléchargé</div></div>
+        <div class="ui-lecture" id="encre-import-lecture" data-ui-lignes><div>Document remplacé</div><div>Secours téléchargé</div></div>
         <div class="ui-lecture" id="encre-exclusions" data-ui-lignes aria-live="polite"><div class="ui-alerte" role="alert">⚠ .encre : traits effacés exclus.</div></div>
         <button id="exp-encre" class="pop-action" title="Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre">
           Exporter le document (.encre)
@@ -5565,7 +5574,7 @@
           </button>
           <button id="ref-retirer" class="pop-action sobre" title="Retirer l’image">✕ Retirer</button>
         </div>
-        <div class="ui-lecture" data-ui-lignes><div>Référence temporaire</div><div>Absente des exports</div></div>
+        <div class="ui-lecture" data-ui-lignes><div>Temporaire</div><div>Hors export</div></div>
       </div>
       <!-- Bloc 7, T1a : neuf rangées, mêmes modèles ; sous-pages permanentes. -->
       <div class="hub-vue panneau-corps" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">

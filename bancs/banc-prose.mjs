@@ -50,7 +50,7 @@ cases.push({name:'reference-cadre',root:'#refajust',headers:'#refajust-barre',fu
 for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');await p.click(target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides');if(target==='couleurs'&&await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');if(target==='guides')await p.click('#gd-grille')}});
 cases.push({name:'galerie-16',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,asc:true,setup:async p=>{const avant=await p.evaluate(()=>window.__encre.galerie().docs.length);await p.evaluate(async()=>{let id=window.__encre.galerie().docs[0].id;for(let i=0;i<16;i++)await window.__encre.galerieOps.dupliquer(id)});const n=await p.evaluate(()=>window.__encre.galerie().docs.length);if(n-avant!==16)throw new Error(`décor Galerie : 16 copies attendues, ${n-avant} mesurées`);await p.click('#btn-galerie');await p.waitForTimeout(200)}});
 cases.push({name:'texte-composition',root:'#texte',headers:'.pop-titre,#tx-compte',anchor:'#btn-texte',setup:async p=>{await p.evaluate(()=>window.__encre.texteOps.pretes());await p.click('#btn-texte');await p.evaluate(()=>{window.__encre.texteOps.ouvrir(650,420);window.__encre.texteOps.taper('Exemple de texte')})}});
-cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();let nuls=0;for(let i=0;i<24;i++){await choisirOutil(p,'stylo');if(await p.evaluate(()=>window.__encre.tools.dupliquerBrosse())==null)nuls++}await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);const nom=await p.locator('.nom-outil').innerText();if(nom!=='Stylo 25')throw Error('Prémisse : 24 copies de la même source, nom final Stylo 25 attendu, reçu '+nom);}});
+cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();let nuls=0;for(let i=0;i<24;i++){if(!await p.locator('#brosses').isVisible()){await p.click('#btn-brosse');await p.waitForTimeout(100)}await p.locator('#brosses .grille button[title="Stylo (p)"]').click();await p.waitForTimeout(100);if(await p.locator('#brosses').isVisible())await p.click('#btn-brosse');if(await p.evaluate(()=>window.__encre.tools.dupliquerBrosse())==null)nuls++}await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);const nom=await p.locator('.nom-outil').innerText();if(nom!=='Stylo 25')throw Error('Prémisse : 24 copies de la même source, nom final Stylo 25 attendu, reçu '+nom);}});
 
 for(const label of ['Stabilisation','Effilage','Forme','Grain','Dynamique de couleur','Dynamique','Stylet','Propriétés'])cases.push({name:'studio-'+label,root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:new RegExp('^'+label+'$')}).first().click()}});
 cases.push({name:'studio-gomme',root:'#studio',setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-modify')}});
@@ -673,6 +673,7 @@ async function palettesEtGlyphes(page, j, width, height) {
       localStorage.setItem('encre-palettes-v2', '{palettes illisibles')
       localStorage.setItem('encre-palette-v1', JSON.stringify(['#123456', '#abcdef']))
     })
+    await page.evaluate(() => localStorage.setItem('encre-couleur-fenetre-v1', JSON.stringify({ detache: false, x: 24, y: 24 })))
     await sceneSurete(page, 'palettes-corrompues')
     await page.click('#btn-couleur')
     if (await page.locator('#couleur-fenetre .cf-barre button').isVisible()) await page.click('#couleur-fenetre .cf-barre button')
@@ -992,6 +993,7 @@ async function couleursB2(page, j, width, height) {
   try {
     for (const ancienne of [true, false]) {
       await page.evaluate(a => { localStorage.setItem('encre-palettes-v2', '{palettes illisibles'); if(a) localStorage.setItem('encre-palette-v1', JSON.stringify(['#123456','#abcdef'])); else localStorage.removeItem('encre-palette-v1') }, ancienne)
+      await page.evaluate(() => localStorage.setItem('encre-couleur-fenetre-v1', JSON.stringify({ detache: false, x: 24, y: 24 })))
       await sceneSurete(page, 'palettes-corrompues'); await page.click('#btn-couleur')
       if (await page.locator('#couleur-fenetre .cf-barre button').isVisible()) await page.click('#couleur-fenetre .cf-barre button')
       await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
@@ -1031,7 +1033,7 @@ async function texteB2(page, j, width, height) {
   }
   await page.evaluate(() => { window.__encre.texteOps.ouvrir(600, 420); window.__encre.texteOps.taper('A' + String.fromCodePoint(0x10ffff)) })
   const modele = await page.evaluate(() => window.__encre.texte()), av = await alerteVisible(page, '#tx-note')
-  j.cas(`${width} · Texte glyphe absent avant posé`, 'U+10FFFF absent, importer annoncé, document inchangé', { ennuis: modele.ennuis, av }, modele.composition?.texte === 'A' + String.fromCodePoint(0x10ffff) && /absent/i.test(modele.ennuis ?? '') && av.visible && /absents.*importe.*police/i.test(av.texte) && await empreinteDocument(page) === avant)
+  j.cas(`${width} · Texte glyphe absent avant posé`, 'U+10FFFF absent, importer annoncé, document inchangé', { ennuis: modele.ennuis, av }, modele.composition?.texte === 'A' + String.fromCodePoint(0x10ffff) && /absent/i.test(modele.ennuis ?? '') && av.visible && /absents.*importe.*(police|fonte)/i.test(av.texte) && await empreinteDocument(page) === avant)
   await signauxB1(page, j, 'Glyphe absent', '#tx-note', width)
   const lien = await page.locator('#tx-aide-lien').count() ? await page.locator('#tx-aide-lien').evaluate(e => e.hidden) : false
   j.cas(`${width} · Texte porte interdite en composition`, 'lien Aide caché, résumé disponible', lien, lien === true)

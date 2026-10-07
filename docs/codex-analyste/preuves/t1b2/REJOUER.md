@@ -1,23 +1,30 @@
-# T1b-2 — rejouer les panneaux sauvegardés
+# Rejouer T1b-2
 
-Base **74c3bd4**, patch : commit de la branche t1b2-wip correspondant au panneau. Chrome headless, contexte temporaire, builds isolés, port **4199**. Les commandes partielles ne qualifient pas la suite globale.
+Base : `74c3bd4`. Patch : branche `t1b2-wip`, code UI sauvegardé en `d6b116c` ; durcissement du banc en `b356998`.
 
-Depuis ce worktree, servir un build de la base et un build du patch séparément (scripts outils/build.mjs et serveur en dossier temporaire). Ne jamais servir l’arbre principal ni utiliser 5173/4180/7331. Chaque banc en séquence.
+Chrome headless et contexte temporaire du harnais. Port 4199, aucune requête aux ports 5173/4180/7331. Les builds sont des copies hors dépôt ; aucune écriture de document dans le profil de Reda.
+
+Depuis le worktree, copier `outils/build.mjs` et `outils/server.mjs` dans un nouveau dossier `/private/tmp/encre-t1b2-XXXX`. Passer le chemin ABSOLU du worktree à build.mjs :
 
 ```sh
-ENCRE_URL=http://127.0.0.1:4199/base ENCRE_PROSE_ETAPE=b ENCRE_PROSE_CONTROLES=panneau ONLY=selection-reglages,selection-simplifier ENCRE_PROSE_SORTIE=/private/tmp/prose-selection-base npm run banc:prose
-ENCRE_URL=http://127.0.0.1:4199/patch ENCRE_PROSE_ETAPE=b ENCRE_PROSE_CONTROLES=panneau ONLY=selection-reglages,selection-simplifier ENCRE_PROSE_SORTIE=/private/tmp/prose-selection-patch npm run banc:prose
-node node_modules/typescript/bin/tsc --noEmit
+node "$DOSSIER/build.mjs" "$WORKTREE" base
+node "$DOSSIER/build.mjs" "$WORKTREE" patch
+node "$DOSSIER/server.mjs"
 ```
 
-L’oracle complet est conservé. Le filtre limite les surfaces, sans modifier les assertions ; le mode panneau garde les CP de prose et les contrats propres au panneau, et marque le titre et bilan **PARTIEL**. Contre-preuves Simplifier : vraie sélection, alerte avant validation ; cacher l’alerte, ôter son rôle ou sa couleur fait tomber le même prédicat, restauration finally. Les portes d’Aide sont éprouvées par Tab puis Enter. Échap vide déjà la sélection sur la base, donc ⌘A la recrée pour le second contrat.
+Le serveur redirige les répertoires `/base` et `/patch` vers leurs chemins terminés par `/`. C’est indispensable aux polices relatives à `document.baseURI`. Vérifier HTTP 200 et `font/ttf` pour `/base/polices/DejaVuSans.ttf` ; `banc:texte` doit tenir sa prémisse **DejaVuSans#0**. L’ancien serveur sans redirection produisait une fausse prémisse « aucune police ».
 
-Ajustements : remplacer ONLY par `ajust-menu,ajust-actif-hsb,ajust-actif-curves,ajust-actif-gradient,ajust-actif-noise,ajust-actif-bloom` et les dossiers de sortie par prose-ajust-base/patch. Le décor réel mixte et le masque inversé sont inclus ; alertes, couleur, rôle et visibilité sont contrôlés avant validation.
+Dans le worktree, UNE commande après l’autre :
 
-Repères : ONLY=reperes-vide,reperes-40, mêmes commandes partielles et deux tailles. Les 40 repères sont vérifiés dans le document avant la mesure.
+```sh
+ENCRE_URL=http://127.0.0.1:4199/base ENCRE_HEADED=0 ENCRE_PROSE_ETAPE=a ENCRE_PROSE_SORTIE="$DOSSIER/base-a" npm run banc:prose
+ENCRE_URL=http://127.0.0.1:4199/patch ENCRE_HEADED=0 ENCRE_PROSE_ETAPE=a ENCRE_PROSE_SORTIE="$DOSSIER/patch-a" npm run banc:prose
+```
 
-Guides : ONLY=guides-aucun,guides-symetrie,guides-grille,guides-iso,guides-points,guides-perspective,guides-texte160. Plongée décentrée ×10²⁰ pour produire horsDePortee=loin ; rechoisir doit retirer l’alerte.
+Rejouer avec `b1`, puis `b`, sur les deux bases. Ne pas utiliser `ONLY` ou un mode partiel pour qualifier les étapes finales. Le banc écrit `bilan.json`, `mesures.json` et les PNG aux deux tailles. Un nom de cas « livré » n’est pas un passe-droit : les mêmes oracles et les alertes actives s’appliquent.
 
-Texte : ONLY=texte,texte-composition. Inclut U+10FFFF, signal d’alerte et CP, porte Aide avant saisie, Échap sans posé, lien inactif pendant composition.
+Puis les bancs, chacun sur base et patch : `panneaux`, `ui-studio`, `ui-p0b`, `texte`, `texte-colonne`, `effets-zoom`, `overlays-zoom`, `symetrie-profonde`, `harmonie`, `filet-toast`, `contexte`, `pannes`, `ecriture-refusee`, `import-panneaux`. Rejouer seul tout écart de timing. Arrêter seulement le serveur créé pour ce rejeu, par son PID annoncé.
 
-Couleurs : ONLY=couleurs-disc,couleurs-disc-compagnon,couleurs-classic,couleurs-classic-compagnon,couleurs-harmony,couleurs-harmony-compagnon,couleurs-value,couleurs-value-compagnon,couleurs-palettes,couleurs-palettes-compagnon,couleurs-texte160. Original corrompu avec/sans v1, signal de sûreté et CP inclus ; porte protégée en composition puis rendue disponible au clic ⓘ.
+Les 54 paires de captures sont dans `final-base/` et `final-patch/` : mêmes noms, mêmes fenêtres 1320×840 et 1470×800. Elles couvrent Sélection/Simplifier, Ajustements, Repères, Guides, Texte normal/absences, Couleurs/détachement, Studio/refus grain, QuickMenu, Partager, Galerie normale/index refusé, Préférences et HUD lecture seule/connexion/perte graphique.
+
+Les dossiers ciblés historiques restent archivés ; leurs compteurs ne remplacent pas les résultats finaux du compte rendu 23. La Galerie et les glyphes sont de vrais décors ; le banc exige leurs prémisses. Les 24 brosses sont 24 copies de la même source, pas des copies de copies. Une CP supprime réellement la description QuickMenu ; une autre supprime seulement les annonces de suspension de sauvegarde et doit tomber même si cause/export restent visibles.

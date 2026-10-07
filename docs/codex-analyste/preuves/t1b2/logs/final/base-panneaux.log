@@ -1,0 +1,358 @@
+
+> encre-infinie@0.1.0 banc:panneaux
+> node bancs/banc-panneaux.mjs
+
+
+══ PANNEAUX — tout panneau tient dans l’écran (bloc 7, T2) ══
+  · 1320×840 droite brosses | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 960,52,302,582 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite gomme | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1010,52,302,669 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite brosses-24-perso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 960,52,302,780 asc=1 pointe=0 repos=0/0 · 24 tuile(s) de plus, 0 duplication(s) refusée(s) | OK
+  · 1320×840 droite brosses-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 960,52,302,638 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 932,52,380,157 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite calques-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 932,52,380,776 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-disque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-disque-compagnon — dock masqué libéré | caché, pose et pointe retirées | {"cache":true,"pose":false,"pointe":false} | OK
+  · 1320×840 droite couleurs-disque-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,484 asc=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-disque-compagnon — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 droite couleurs-disque-compagnon — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 droite couleurs-disque-compagnon — position conservée | même position à la réouverture | {"x":8,"y":8,"width":244,"height":484} | OK
+  · 1320×840 droite couleurs-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,494 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-classique-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,518 asc=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-harmonie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,587 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-harmonie-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,611 asc=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-valeur | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,488 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-valeur-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,512 asc=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-palettes | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,482.31 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-palettes-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,504.5 asc=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,667.19 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-valeur-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,583.59 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite couleurs-valeur-compagnon-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,607.59 asc=0 repos=0/0 | OK
+  ⌛ 1320×840 droite actions-partager | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,776 asc=1 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 droite actions-prefs | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,545 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 droite actions-info | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,554.17 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 droite actions-aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,198 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-partager ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 droite actions-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,685 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-info ; coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+117px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  · 1320×840 droite ajust-menu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 12,52,302,776 asc=1 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite reperes-vide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 189,52,302,312.81 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite reperes-40 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 189,52,302,610 asc=1 pointe=0.25 repos=0/0 · 40 repère(s) | OK
+  · 1320×840 droite guides-aucun | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,163.88 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite guides-symetrie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,550.25 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite guides-grille | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,560.06 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite guides-iso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,560.06 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite guides-points | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,560.06 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite guides-perspective | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,466.38 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite guides-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 265,52,302,780 asc=1 pointe=-0.23 repos=0/0 | OK
+  · 1320×840 droite texte | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 297,52,302,232.5 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite texte-composition | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 297,52,302,660.39 asc=1 pointe=0.25 repos=0/0 | OK
+  · 1320×840 droite fusion | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 706,52,218,780 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 droite fusion — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 droite fusion — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 droite fusion-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 706,52,218,780 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 droite fusion-30 — rangée écrêtée | pointe absente | null | OK
+  · 1320×840 droite fusion-30 — rangée revenue | pointe présente | droite | OK
+  · 1320×840 droite fusion-30 — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 droite fusion-30 — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 droite menu-calque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1057,124,254.3,334 asc=0 repos=0/0 | OK
+  · 1320×840 droite menu-calque — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 droite menu-calque — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 droite menu-calque-bas | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1057,498,254.3,334 asc=0 repos=0/0 · rangée cliquée à 86 % de la hauteur | OK
+  · 1320×840 droite menu-groupe | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1095,124,216.3,91 asc=0 repos=0/0 | OK
+  · 1320×840 droite menu-groupe — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 droite menu-groupe — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 droite selection-reglages | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 509,453,302,224.81 asc=0 pointe=0.01 repos=0/0 | OK
+  · 1320×840 droite selection-plus | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 605,567,398,111 asc=0 pointe=-0.22 repos=0/0 | OK
+  · 1320×840 droite selection-simplifier | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 653,413,302,264.5 asc=0 pointe=-0.22 repos=0/0 | OK
+  · 1320×840 droite selection-simplifier-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 631,314,302,264.5 asc=0 pointe=-0.2 repos=0/0 | OK
+  · 1320×840 droite selection-barre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,752,660,74 asc=0 repos=0/0 | OK
+  · 1320×840 droite selection-avec-trait | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,686,660,140 asc=0 repos=0/0 | OK
+  · 1320×840 droite transformation | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,752,660,74 asc=0 repos=0/0 | OK
+  · 1320×840 droite ajust-actif-hsb | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 452.09,52,415.81,155.39 asc=0 repos=0/0 | OK
+  · 1320×840 droite ajust-actif-curves | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 355.5,52,609,335.39 asc=0 repos=0/0 | OK
+  · 1320×840 droite ajust-actif-gradient | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,52,660,206.78 asc=0 repos=0/0 | OK
+  · 1320×840 droite ajust-actif-noise | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,52,660,245.78 asc=0 repos=0/0 | OK
+  · 1320×840 droite ajust-actif-bloom | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,52,660,217.78 asc=0 repos=0/0 | OK
+  · 1320×840 droite quickmenu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 534,302,252,236 asc=0 repos=0/0 | OK
+  · 1320×840 droite quickmenu-choix | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 714,302,234,294 asc=1 repos=0/0 | OK
+  · 1320×840 droite aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 244.63,31,830.75,778 asc=1 repos=0/0 | OK
+  · 1320×840 droite galerie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 219,229.3,882,381.39 asc=0 repos=0/0 | OK
+  · 1320×840 droite galerie-16 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 219,47,882,746 asc=1 repos=0/0 · 17 document(s) | OK
+  · 1320×840 droite studio | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1320,840 asc=0 repos=0/0 | OK
+  · 1320×840 droite studio-menu-bloc | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 688,52,252,92 asc=0 repos=0/0 | OK
+  · 1320×840 droite region-export | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1320,840 asc=0 repos=0/0 | OK
+  · 1320×840 droite reference-cadre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1320,840 asc=0 repos=0/0 | OK
+  · 1320×840 droite redimension-calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 932,52,380,776 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 droite compagnon-glisse | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1068,221,244,611 asc=0 repos=0/0 | OK
+  · 1320×840 droite compagnon-rattache | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1090,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 droite selection-plus-zones | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 605,255,398,423 asc=0 pointe=-0.22 repos=0/0 | OK
+  · 1320×840 droite selection-zones-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,399,660,427 asc=0 repos=0/0 | OK
+  · 1320×840 gauche brosses | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,582 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche gomme | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,669 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche brosses-24-perso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,780 asc=1 pointe=0 repos=0/0 · 24 tuile(s) de plus, 0 duplication(s) refusée(s) | OK
+  · 1320×840 gauche brosses-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,638 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,380,157 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche calques-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,380,776 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-disque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-disque-compagnon — dock masqué libéré | caché, pose et pointe retirées | {"cache":true,"pose":false,"pointe":false} | OK
+  · 1320×840 gauche couleurs-disque-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,484 asc=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-disque-compagnon — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 gauche couleurs-disque-compagnon — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 gauche couleurs-disque-compagnon — position conservée | même position à la réouverture | {"x":8,"y":8,"width":244,"height":484} | OK
+  · 1320×840 gauche couleurs-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,494 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-classique-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,518 asc=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-harmonie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,587 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-harmonie-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,611 asc=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-valeur | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,488 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-valeur-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,512 asc=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-palettes | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,482.31 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-palettes-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,504.5 asc=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,667.19 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-valeur-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,583.59 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche couleurs-valeur-compagnon-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,607.59 asc=0 repos=0/0 | OK
+  ⌛ 1320×840 gauche actions-partager | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 690,52,302,776 asc=1 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 gauche actions-prefs | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 690,52,302,545 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 gauche actions-info | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 690,52,302,554.17 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 gauche actions-aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 690,52,302,198 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-partager ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1320×840 gauche actions-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 690,52,302,685 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-info ; coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+117px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  · 1320×840 gauche ajust-menu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 744,52,302,776 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche reperes-vide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 921,52,302,312.81 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche reperes-40 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 921,52,302,610 asc=1 pointe=0 repos=0/0 · 40 repère(s) | OK
+  · 1320×840 gauche guides-aucun | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 975,52,302,163.88 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche guides-symetrie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 975,52,302,550.25 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche guides-grille | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 975,52,302,560.06 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche guides-iso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 975,52,302,560.06 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche guides-points | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 975,52,302,560.06 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche guides-perspective | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 975,52,302,466.38 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche guides-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 975,52,302,780 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche texte | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1010,52,302,232.5 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche texte-composition | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1010,52,302,660.39 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche fusion | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 396,52,218,780 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche fusion — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 gauche fusion — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 gauche fusion-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 396,52,218,780 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche fusion-30 — rangée écrêtée | pointe absente | null | OK
+  · 1320×840 gauche fusion-30 — rangée revenue | pointe présente | gauche | OK
+  · 1320×840 gauche fusion-30 — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 gauche fusion-30 — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 gauche menu-calque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 198,124,254.3,334 asc=0 repos=0/0 | OK
+  · 1320×840 gauche menu-calque — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 gauche menu-calque — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 gauche menu-calque-bas | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 198,498,254.3,334 asc=0 repos=0/0 · rangée cliquée à 86 % de la hauteur | OK
+  · 1320×840 gauche menu-groupe | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 198,124,216.3,91 asc=0 repos=0/0 | OK
+  · 1320×840 gauche menu-groupe — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1320×840 gauche menu-groupe — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1320×840 gauche selection-reglages | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 509,453,302,224.81 asc=0 pointe=0.01 repos=0/0 | OK
+  · 1320×840 gauche selection-plus | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 605,567,398,111 asc=0 pointe=-0.22 repos=0/0 | OK
+  · 1320×840 gauche selection-simplifier | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 653,413,302,264.5 asc=0 pointe=-0.22 repos=0/0 | OK
+  · 1320×840 gauche selection-simplifier-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 631,314,302,264.5 asc=0 pointe=-0.2 repos=0/0 | OK
+  · 1320×840 gauche selection-barre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,752,660,74 asc=0 repos=0/0 | OK
+  · 1320×840 gauche selection-avec-trait | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,686,660,140 asc=0 repos=0/0 | OK
+  · 1320×840 gauche transformation | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,752,660,74 asc=0 repos=0/0 | OK
+  · 1320×840 gauche ajust-actif-hsb | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 452.09,52,415.81,155.39 asc=0 repos=0/0 | OK
+  · 1320×840 gauche ajust-actif-curves | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 355.5,52,609,335.39 asc=0 repos=0/0 | OK
+  · 1320×840 gauche ajust-actif-gradient | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,52,660,206.78 asc=0 repos=0/0 | OK
+  · 1320×840 gauche ajust-actif-noise | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,52,660,245.78 asc=0 repos=0/0 | OK
+  · 1320×840 gauche ajust-actif-bloom | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,52,660,217.78 asc=0 repos=0/0 | OK
+  · 1320×840 gauche quickmenu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 534,302,252,236 asc=0 repos=0/0 | OK
+  · 1320×840 gauche quickmenu-choix | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 714,302,234,294 asc=1 repos=0/0 | OK
+  · 1320×840 gauche aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 244.63,31,830.75,778 asc=1 repos=0/0 | OK
+  · 1320×840 gauche galerie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 219,229.3,882,381.39 asc=0 repos=0/0 | OK
+  · 1320×840 gauche galerie-16 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 219,47,882,746 asc=1 repos=0/0 · 17 document(s) | OK
+  · 1320×840 gauche studio | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1320,840 asc=0 repos=0/0 | OK
+  · 1320×840 gauche studio-menu-bloc | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 688,52,252,92 asc=0 repos=0/0 | OK
+  · 1320×840 gauche region-export | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1320,840 asc=0 repos=0/0 | OK
+  · 1320×840 gauche reference-cadre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1320,840 asc=0 repos=0/0 | OK
+  · 1320×840 gauche redimension-calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,380,776 asc=1 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche compagnon-glisse | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1068,221,244,611 asc=0 repos=0/0 | OK
+  · 1320×840 gauche compagnon-rattache | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1320×840 gauche selection-plus-zones | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 605,255,398,423 asc=0 pointe=-0.22 repos=0/0 | OK
+  · 1320×840 gauche selection-zones-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 330,399,660,427 asc=0 repos=0/0 | OK
+  · 1470×800 droite brosses | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1110,52,302,582 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite gomme | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1160,52,302,669 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite brosses-24-perso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1110,52,302,740 asc=1 pointe=0 repos=0/0 · 24 tuile(s) de plus, 0 duplication(s) refusée(s) | OK
+  · 1470×800 droite brosses-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1110,52,302,638 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1082,52,380,157 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite calques-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1082,52,380,736 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-disque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-disque-compagnon — dock masqué libéré | caché, pose et pointe retirées | {"cache":true,"pose":false,"pointe":false} | OK
+  · 1470×800 droite couleurs-disque-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,484 asc=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-disque-compagnon — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 droite couleurs-disque-compagnon — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 droite couleurs-disque-compagnon — position conservée | même position à la réouverture | {"x":8,"y":8,"width":244,"height":484} | OK
+  · 1470×800 droite couleurs-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,494 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-classique-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,518 asc=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-harmonie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,587 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-harmonie-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,611 asc=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-valeur | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,488 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-valeur-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,512 asc=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-palettes | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,482.31 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-palettes-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,504.5 asc=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,667.19 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-valeur-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,583.59 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite couleurs-valeur-compagnon-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,607.59 asc=0 repos=0/0 | OK
+  ⌛ 1470×800 droite actions-partager | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,736 asc=1 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 droite actions-prefs | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,545 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 droite actions-info | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,554.17 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 droite actions-aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,198 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-partager ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 droite actions-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,685 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-info ; coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+117px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  · 1470×800 droite ajust-menu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 12,52,302,736 asc=1 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite reperes-vide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 189,52,302,312.81 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite reperes-40 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 189,52,302,582 asc=1 pointe=0.25 repos=0/0 · 40 repère(s) | OK
+  · 1470×800 droite guides-aucun | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,163.88 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite guides-symetrie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,550.25 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite guides-grille | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,560.06 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite guides-iso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,560.06 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite guides-points | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,560.06 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite guides-perspective | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 243,52,302,466.38 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite guides-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 265,52,302,740 asc=1 pointe=-0.23 repos=0/0 | OK
+  · 1470×800 droite texte | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 297,52,302,232.5 asc=0 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite texte-composition | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 297,52,302,630 asc=1 pointe=0.25 repos=0/0 | OK
+  · 1470×800 droite fusion | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 856,52,218,740 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 droite fusion — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 droite fusion — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 droite fusion-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 856,52,218,740 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 droite fusion-30 — rangée écrêtée | pointe absente | null | OK
+  · 1470×800 droite fusion-30 — rangée revenue | pointe présente | droite | OK
+  · 1470×800 droite fusion-30 — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 droite fusion-30 — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 droite menu-calque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1207,124,254.3,334 asc=0 repos=0/0 | OK
+  · 1470×800 droite menu-calque — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 droite menu-calque — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 droite menu-calque-bas | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1207,458,254.3,334 asc=0 repos=0/0 · rangée cliquée à 85 % de la hauteur | OK
+  · 1470×800 droite menu-groupe | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1245,124,216.3,91 asc=0 repos=0/0 | OK
+  · 1470×800 droite menu-groupe — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 droite menu-groupe — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 droite selection-reglages | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 899,446,302,224.81 asc=0 pointe=-0.16 repos=0/0 | OK
+  · 1470×800 droite selection-plus | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 634.5,560,398,111 asc=0 pointe=-0.17 repos=0/0 | OK
+  · 1470×800 droite selection-simplifier | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 683,406,302,264.5 asc=0 pointe=0.33 repos=0/0 | OK
+  · 1470×800 droite selection-simplifier-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 653,307,302,264.5 asc=0 pointe=-0.12 repos=0/0 | OK
+  · 1470×800 droite selection-barre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 399.22,745,671.56,41 asc=0 repos=0/0 | OK
+  · 1470×800 droite selection-avec-trait | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,679,735,107 asc=0 repos=0/0 | OK
+  · 1470×800 droite transformation | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,712,735,74 asc=0 repos=0/0 | OK
+  · 1470×800 droite ajust-actif-hsb | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 527.09,52,415.81,155.39 asc=0 repos=0/0 | OK
+  · 1470×800 droite ajust-actif-curves | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 430.5,52,609,335.39 asc=0 repos=0/0 | OK
+  · 1470×800 droite ajust-actif-gradient | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,52,735,206.78 asc=0 repos=0/0 | OK
+  · 1470×800 droite ajust-actif-noise | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,52,735,245.78 asc=0 repos=0/0 | OK
+  · 1470×800 droite ajust-actif-bloom | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,52,735,217.78 asc=0 repos=0/0 | OK
+  · 1470×800 droite quickmenu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 609,282,252,236 asc=0 repos=0/0 | OK
+  · 1470×800 droite quickmenu-choix | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 789,282,234,294 asc=1 repos=0/0 | OK
+  · 1470×800 droite aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 319.63,31,830.75,738 asc=1 repos=0/0 | OK
+  · 1470×800 droite galerie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 294,209.3,882,381.39 asc=0 repos=0/0 | OK
+  · 1470×800 droite galerie-16 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 294,47,882,706 asc=1 repos=0/0 · 17 document(s) | OK
+  · 1470×800 droite studio | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1470,800 asc=0 repos=0/0 | OK
+  · 1470×800 droite studio-menu-bloc | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 688,52,252,92 asc=0 repos=0/0 | OK
+  · 1470×800 droite region-export | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1470,800 asc=0 repos=0/0 | OK
+  · 1470×800 droite reference-cadre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1470,800 asc=0 repos=0/0 | OK
+  · 1470×800 droite redimension-calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1082,52,380,736 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 droite compagnon-glisse | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1218,181,244,611 asc=0 repos=0/0 | OK
+  · 1470×800 droite compagnon-rattache | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1240,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 droite selection-plus-zones | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 634.5,248,398,423 asc=0 pointe=-0.17 repos=0/0 | OK
+  · 1470×800 droite selection-zones-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,423,735,363 asc=0 repos=0/0 | OK
+  · 1470×800 gauche brosses | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,582 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche gomme | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,669 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche brosses-24-perso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,740 asc=1 pointe=0 repos=0/0 · 24 tuile(s) de plus, 0 duplication(s) refusée(s) | OK
+  · 1470×800 gauche brosses-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,302,638 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,380,157 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche calques-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,380,736 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-disque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-disque-compagnon — dock masqué libéré | caché, pose et pointe retirées | {"cache":true,"pose":false,"pointe":false} | OK
+  · 1470×800 gauche couleurs-disque-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,484 asc=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-disque-compagnon — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 gauche couleurs-disque-compagnon — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 gauche couleurs-disque-compagnon — position conservée | même position à la réouverture | {"x":8,"y":8,"width":244,"height":484} | OK
+  · 1470×800 gauche couleurs-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,494 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-classique-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,518 asc=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-harmonie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,587 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-harmonie-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,611 asc=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-valeur | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,488 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-valeur-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,512 asc=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-palettes | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,482.31 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-palettes-compagnon | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,504.5 asc=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,667.19 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-valeur-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,583.59 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche couleurs-valeur-compagnon-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 8,8,244,607.59 asc=0 repos=0/0 | OK
+  ⌛ 1470×800 gauche actions-partager | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 840,52,302,736 asc=1 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 gauche actions-prefs | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 840,52,302,545 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 gauche actions-info | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 840,52,302,554.17 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 gauche actions-aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 840,52,302,198 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-partager ; défile de côté:hub-onglets+9px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  ⌛ 1470×800 gauche actions-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 840,52,302,685 asc=0 pointe=0 repos=0/0 ⟶ coupée en largeur:[hub-onglets]hub-tab-info ; coupée en largeur:[hub-onglets]hub-tab-aide ; défile de côté:hub-onglets+117px | ROUGE CONNU (T3 — onglets du Hub plus larges que leur bande)
+  · 1470×800 gauche ajust-menu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 894,52,302,736 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche reperes-vide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1071,52,302,312.81 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche reperes-40 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1071,52,302,582 asc=1 pointe=0 repos=0/0 · 40 repère(s) | OK
+  · 1470×800 gauche guides-aucun | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1125,52,302,163.88 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche guides-symetrie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1125,52,302,550.25 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche guides-grille | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1125,52,302,560.06 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche guides-iso | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1125,52,302,560.06 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche guides-points | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1125,52,302,560.06 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche guides-perspective | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1125,52,302,466.38 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche guides-texte160 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1125,52,302,740 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche texte | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1160,52,302,232.5 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche texte-composition | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 1160,52,302,630 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche fusion | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 396,52,218,740 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche fusion — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 gauche fusion — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 gauche fusion-30 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 396,52,218,740 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche fusion-30 — rangée écrêtée | pointe absente | null | OK
+  · 1470×800 gauche fusion-30 — rangée revenue | pointe présente | gauche | OK
+  · 1470×800 gauche fusion-30 — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 gauche fusion-30 — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 gauche menu-calque | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 198,124,254.3,334 asc=0 repos=0/0 | OK
+  · 1470×800 gauche menu-calque — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 gauche menu-calque — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 gauche menu-calque-bas | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 198,458,254.3,334 asc=0 repos=0/0 · rangée cliquée à 85 % de la hauteur | OK
+  · 1470×800 gauche menu-groupe | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 198,124,216.3,91 asc=0 repos=0/0 | OK
+  · 1470×800 gauche menu-groupe — pose identique | 0 mutation | {"mutations":0,"changements":[]} | OK
+  · 1470×800 gauche menu-groupe — fermeture libérée | caché, aucun placement résiduel | {"cache":true,"restes":[],"pose":false,"pointe":false} | OK
+  · 1470×800 gauche selection-reglages | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 899,446,302,224.81 asc=0 pointe=-0.16 repos=0/0 | OK
+  · 1470×800 gauche selection-plus | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 634.5,560,398,111 asc=0 pointe=-0.17 repos=0/0 | OK
+  · 1470×800 gauche selection-simplifier | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 683,406,302,264.5 asc=0 pointe=0.33 repos=0/0 | OK
+  · 1470×800 gauche selection-simplifier-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 653,307,302,264.5 asc=0 pointe=-0.12 repos=0/0 | OK
+  · 1470×800 gauche selection-barre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 399.22,745,671.56,41 asc=0 repos=0/0 | OK
+  · 1470×800 gauche selection-avec-trait | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,679,735,107 asc=0 repos=0/0 | OK
+  · 1470×800 gauche transformation | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,712,735,74 asc=0 repos=0/0 | OK
+  · 1470×800 gauche ajust-actif-hsb | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 527.09,52,415.81,155.39 asc=0 repos=0/0 | OK
+  · 1470×800 gauche ajust-actif-curves | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 430.5,52,609,335.39 asc=0 repos=0/0 | OK
+  · 1470×800 gauche ajust-actif-gradient | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,52,735,206.78 asc=0 repos=0/0 | OK
+  · 1470×800 gauche ajust-actif-noise | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,52,735,245.78 asc=0 repos=0/0 | OK
+  · 1470×800 gauche ajust-actif-bloom | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,52,735,217.78 asc=0 repos=0/0 | OK
+  · 1470×800 gauche quickmenu | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 609,282,252,236 asc=0 repos=0/0 | OK
+  · 1470×800 gauche quickmenu-choix | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 789,282,234,294 asc=1 repos=0/0 | OK
+  · 1470×800 gauche aide | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 319.63,31,830.75,738 asc=1 repos=0/0 | OK
+  · 1470×800 gauche galerie | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 294,209.3,882,381.39 asc=0 repos=0/0 | OK
+  · 1470×800 gauche galerie-16 | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 294,47,882,706 asc=1 repos=0/0 · 17 document(s) | OK
+  · 1470×800 gauche studio | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1470,800 asc=0 repos=0/0 | OK
+  · 1470×800 gauche studio-menu-bloc | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 688,52,252,92 asc=0 repos=0/0 | OK
+  · 1470×800 gauche region-export | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1470,800 asc=0 repos=0/0 | OK
+  · 1470×800 gauche reference-cadre | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 0,0,1470,800 asc=0 repos=0/0 | OK
+  · 1470×800 gauche redimension-calques | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 8,52,380,736 asc=1 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche compagnon-glisse | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 1218,181,244,611 asc=0 repos=0/0 | OK
+  · 1470×800 gauche compagnon-rattache | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 98,52,222,460 asc=0 pointe=0 repos=0/0 | OK
+  · 1470×800 gauche selection-plus-zones | cadre · rien dehors · fin atteinte · en-têtes · repos muet · pointe ±4 | 634.5,248,398,423 asc=0 pointe=-0.17 repos=0/0 | OK
+  · 1470×800 gauche selection-zones-classique | cadre · rien dehors · fin atteinte · en-têtes · repos muet · sans pointe | 367.5,423,735,363 asc=0 repos=0/0 | OK
+  · 1320×840 témoin Calques 30 | conforme | conforme | OK
+  ⊘ 1320×840 sabotage panneau à −12 px | doit tomber : cadre KO | cadre ; dehors:calques@-12,52→368,828 entete@-1,63→357,91 ; en-tête:entete/pied ; pointe -944px | TOMBE (bon)
+  ⊘ 1320×840 sabotage pointe +12 px | doit tomber : pointe KO | pointe 12px | TOMBE (bon)
+  ⊘ 1320×840 sabotage en-tête −200 px | doit tomber : en-tête KO | dehors:entete@943,-137→1301,-109 SPAN@943,-136→1021.75,-110 ; en-tête:entete | TOMBE (bon)
+  ⊘ 1320×840 sabotage dernier contrôle caché | doit tomber : atteint KO | atteint (caché):N/Masquer le calque /N ; prémisse : aucun ascenseur (le décor ne déborde pas) | TOMBE (bon)
+  ⊘ 1320×840 sabotage pose qui se reprogramme | doit tomber : repos KO | atteint (caché):N/Masquer le calque /N ; prémisse : aucun ascenseur (le décor ne déborde pas) ; repos : 30 mutation(s) calques.style calques.style calques.style | TOMBE (bon)
+  · 1320×840 témoin Hub hors dette horizontale | aucune autre faute | conforme | OK
+  ⊘ 1320×840 sabotage Hub vertical : jamais une dette de largeur | doit tomber : faute non connue détectée | dehors:hub-onglets@19,-137→299,-105 hub-tab-partager@21,-135→88.84,-107 ; en-tête:hub-onglets | TOMBE (bon)
+  · 1470×800 témoin Calques 30 | conforme | conforme | OK
+  ⊘ 1470×800 sabotage panneau à −12 px | doit tomber : cadre KO | cadre ; dehors:calques@-12,52→368,788 entete@-1,63→357,91 ; en-tête:entete/pied ; pointe -1094px | TOMBE (bon)
+  ⊘ 1470×800 sabotage pointe +12 px | doit tomber : pointe KO | pointe 12px | TOMBE (bon)
+  ⊘ 1470×800 sabotage en-tête −200 px | doit tomber : en-tête KO | dehors:entete@1093,-137→1451,-109 SPAN@1093,-136→1171.75,-110 ; en-tête:entete | TOMBE (bon)
+  ⊘ 1470×800 sabotage dernier contrôle caché | doit tomber : atteint KO | atteint (caché):N/Masquer le calque /N ; prémisse : aucun ascenseur (le décor ne déborde pas) | TOMBE (bon)
+  ⊘ 1470×800 sabotage pose qui se reprogramme | doit tomber : repos KO | atteint (caché):N/Masquer le calque /N ; prémisse : aucun ascenseur (le décor ne déborde pas) ; repos : 30 mutation(s) calques.style calques.style calques.style | TOMBE (bon)
+  · 1470×800 témoin Hub hors dette horizontale | aucune autre faute | conforme | OK
+  ⊘ 1470×800 sabotage Hub vertical : jamais une dette de largeur | doit tomber : faute non connue détectée | dehors:hub-onglets@19,-137→299,-105 hub-tab-partager@21,-135→88.84,-107 ; en-tête:hub-onglets | TOMBE (bon)
+  · 1320×840 trait sous la fenêtre Couleurs détachée : zéro pose pendant les pointermove | 0 pose · 0 écriture · 0 mutation | 0 pose(s) · 0 écriture(s) · 0 mutation(s) | OK
+  ⊘ 1320×840 sabotage resize en plein trait | doit tomber : pose comptée | 2 pose(s) | TOMBE (bon)
+  · 1320×840 compagnon : Échap libère la capture | capture libérée avant pointerup | false | OK
+  · 1320×840 compagnon : Échap désarme le glissement | aucune position cachée réécrite | ["",""] | OK
+  · 1320×840 compagnon : dernière position avant Échap conservée | mouvements suivants ignorés | {"x":38,"y":38,"width":244,"height":484} | OK
+  · 1470×800 trait sous la fenêtre Couleurs détachée : zéro pose pendant les pointermove | 0 pose · 0 écriture · 0 mutation | 0 pose(s) · 0 écriture(s) · 0 mutation(s) | OK
+  ⊘ 1470×800 sabotage resize en plein trait | doit tomber : pose comptée | 2 pose(s) | TOMBE (bon)
+  · 1470×800 compagnon : Échap libère la capture | capture libérée avant pointerup | false | OK
+  · 1470×800 compagnon : Échap désarme le glissement | aucune position cachée réécrite | ["",""] | OK
+  · 1470×800 compagnon : dernière position avant Échap conservée | mouvements suivants ignorés | {"x":38,"y":38,"width":244,"height":484} | OK
+  ── 316 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) · 20 rouge(s) CONNU(S)
+  ✓ vert, contre-preuves jouées
