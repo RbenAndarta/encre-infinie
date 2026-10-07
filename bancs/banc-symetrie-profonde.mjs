@@ -518,8 +518,12 @@ const lireNote = (page) => page.evaluate(lireNoteDansPage)
 const cliquerEtLireNote = (page, id) =>
   page.evaluate((sel) => {
     document.getElementById(sel).click()
-    const etat = document.getElementById('gd-etat')?.textContent ?? ''
-    const portee = document.getElementById('gd-portee')?.textContent ?? ''
+    const note = document.getElementById('gd-note')
+    const etatEl = document.getElementById('gd-etat')
+    const porteeEl = document.getElementById('gd-portee')
+    if (etatEl === null && porteeEl === null) return note?.textContent ?? ''
+    const etat = etatEl?.textContent ?? ''
+    const portee = porteeEl?.textContent ?? ''
     return [etat, portee].filter(Boolean).join(' · ')
   }, id)
 

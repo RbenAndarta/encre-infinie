@@ -67,3 +67,5 @@ Document d’essai : sélection → Halo/Simplifier (réduction/déviation/⌘Z)
 |---|---|---|
 | panneaux | 316/0/14 | 316/0/14 |
 | ui-studio | 255/0/12 | en attente |
+
+Dernière reprise (07/10) : `prose-a` 178/0/26 et `prose-b1` 340/0/84 identiques ; `prose-b` base 442/148/100/0 (T1b-2 absent) et patch 612/0/166/0. `ui-p0b` 49/0/5 des deux côtés. Texte : DejaVuSans#0 confirmé ; base 30/2/9, dont un KO de banc qui n’acceptait que « À poser » ; patch 31/1/9, KO historique du zigzag. Le lecteur du banc accepte désormais les deux formulations sans changer la preuve de futur. `symetrie-profonde` base 517/4/4 : quatre assertions lisaient les nouveaux nœuds absents de la base. Le repli sur `#gd-note` est ajouté, aucune assertion n’est relâchée ; base et patch seront rejoués. `effets-zoom` : 78/22/2 des deux côtés, KO historiques. `overlays-zoom` : 96/0/2 des deux côtés mais code 3, car le témoin exact n’était pas fourni ; ces résultats sont exclus jusqu’au rejeu avec `ENCRE_TEMOIN`.

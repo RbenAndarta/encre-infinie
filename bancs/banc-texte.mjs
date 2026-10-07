@@ -798,7 +798,7 @@ await jouer(
         'C.3 · (d) pendant la frappe, la phrase est au FUTUR',
         'la note annonce la pose future en contours',
         `« ${frappe.note.slice(0, 40)}… »`,
-        frappe.note.startsWith('À poser') && /contours/.test(frappe.note),
+        /^(?:À poser|Se posera)\b/i.test(frappe.note) && /contours/i.test(frappe.note),
       )
 
       await page.evaluate(() => window.__encre.texteOps.taper('def'))
