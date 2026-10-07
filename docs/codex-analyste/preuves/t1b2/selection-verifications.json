@@ -1,0 +1,11 @@
+{
+  "base": "74c3bd4",
+  "tsc": 0,
+  "diffCheck": 0,
+  "garde": "RAS",
+  "sources": {
+    "index.html": "059024312641eb7ef9ba9b74e001bed55f2e1e5e60c85a004792216ea06acb1e",
+    "src/main.ts": "f76e5771d8c74cee0e61a9b0cfeeccf09cec4a08bf18b980e6698878865565a9",
+    "bancs/banc-prose.mjs": "63cbcae011a85e5350532d71b88abe574bc861012b9a05dab5d5803f4e269775"
+  }
+}

@@ -1,0 +1,36 @@
+# 23 — T1b-2, compte rendu en cours
+
+07/10/2026 · base **74c3bd4**, worktree **codex-t1**, branche **t1b2-wip**. Arbre principal et branches de Reda intacts. Un panneau par sauvegarde poussée.
+
+## État et suite
+
+- **Sélection/halo et Simplifier : terminé et vérifié.** Explications dans ⓘ et Aide ; Halo d’affichage ; réduction, déviation et aperçu partiel en lignes séparées. Limite « Sans aperçu · ⌘Z pour revenir » visible avant Appliquer.
+- Restent **Ajustements, Repères, Guides, Texte**, puis T1b-2b **Couleurs, Studio, QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
+- Banc complet `b` reste partiellement rouge, avec surfaces restantes nommées **T1b-2 à venir**. Mode `panneau` + `ONLY` : oracle identique, contre-preuves de prose et contrats propres au panneau ; il ne qualifie pas la NR globale.
+
+## Checklist §2 — Sélection
+
+- **Unités** : nombres et budgets existants inchangés ; % de points, px de dessin, comptes de traits séparés. Aucune conversion nouvelle.
+- **État transitoire** : aucun état de trait/calque ajouté. Fermeture des bulles quand le popover se ferme ; IDs inchangés au passage clavier vers l’Aide. Échap vide déjà la sélection sur HEAD : le banc la recrée par ⌘A, sans changer ce comportement.
+- **TDZ** : imports sans dépendance moteur ; callback enregistré après initialisation. Vérification navigateur obligatoire.
+- **Boucle de fond** : aucun observer, rAF, cuisson ni abonnement par frame. Lectures seulement quand Simplifier est ouvert, sous le garde existant.
+- **Fondu/geste** : aucune modification d’encre, de fades ou d’undo. Réutilisation des composants T1a ; aucun travail nouveau par pointermove.
+- **Vérité document/rendu** : bilan existant sur traitsASimplifier conservé, budget et échantillon explicités. Aucun chiffre tiré d’un cache de rendu.
+
+## Mesures
+
+| Panneau (mode explicitement partiel) | Base 74c3bd4 OK/KO/CP | Patch OK/KO/CP |
+|---|---|---|
+| Sélection + Simplifier, 1320×840 et 1470×800 | 8/10/8 | **34/0/14** |
+
+CP toutes détectées, aucune ratée. Typecheck et git diff --check verts. Garde adverse : **RAS** après correction des prémisses du banc (réouverture sans bascule d’outil), de son titre/JSON partiel et de l’activation vraiment au clavier. Aucun oracle assoupli. Les contrats de sûreté globaux a/b1/b, la NR et les autres panneaux ne sont **pas encore qualifiés** sur cette tranche.
+
+Preuves/captures et commande dans [preuves/t1b2/REJOUER.md](preuves/t1b2/REJOUER.md).
+
+## Vu, non traité
+
+Dette a11y des alertes Galerie déjà notée en T1b-1 ; vocabulaire global et structure/pellicule Repères hors mandat. KO moteur historiques hors panneau inchangés, non revendiqués comme rejoués à ce stade.
+
+## Le geste de 2 minutes pour Reda
+
+Sur un document d’essai : sélectionner un trait, ouvrir les réglages, vérifier Halo et ⓘ. Ouvrir Simplifier : réduction et déviation restent visibles ; ⓘ mène au détail, ⌘Z reste la sortie après Appliquer. Les autres panneaux attendent leur sauvegarde.

@@ -1,0 +1,56 @@
+
+> encre-infinie@0.1.0 banc:prose
+> node bancs/banc-prose.mjs
+
+
+══ PROSE T1b PARTIEL · selection-reglages,selection-simplifier — phrases, Préférences, sûreté ══
+  · 1320×840 · selection-reglages | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  · 1320×840 · selection-simplifier | 0 phrase >8 mots hors Aide | {"chars":84,"violations":0,"fautes":[]} | OK
+  · 1320 · selection-reglages vraie sélection | au moins un trait | 1 | OK
+  · 1320 · selection-reglages porte ⓘ | 1 | 1 | OK
+  · 1320 · selection-reglages résumé | bulle visible | true | OK
+  · 1320 · selection-reglages sortie referme la bulle | hidden et aria-expanded=false | false | OK
+  · 1320 · selection-reglages Tab atteint le détail | focus clavier sur le lien | true | OK
+  · 1320 · selection-reglages détail au clavier | Aide focalisée, sélection intacte | {"aide":true,"focus":"aide-selection-halo","ids":[0]} | OK
+  · 1320 · selection-simplifier vraie sélection | au moins un trait | 1 | OK
+  · 1320 · selection-simplifier porte ⓘ | 1 | 1 | OK
+  · 1320 · selection-simplifier résumé | bulle visible | true | OK
+  · 1320 · selection-simplifier sortie referme la bulle | hidden et aria-expanded=false | false | OK
+  · 1320 · selection-simplifier Tab atteint le détail | focus clavier sur le lien | true | OK
+  · 1320 · selection-simplifier détail au clavier | Aide focalisée, sélection intacte | {"aide":true,"focus":"aide-selection-simplifier","ids":[0]} | OK
+  · 1320 · Simplifier limite avant validation | sans aperçu, retour ⌘Z, signal visible | {"present":true,"visible":true,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":"alert","live":"polite","couleur":"rgb(255, 214, 10)","attendue":"rgb(255, 214, 10)"} | OK
+  ⊘ 1320 · CP Simplifier hidden | doit tomber : même limite encore visible | {"present":true,"visible":false,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":"alert","live":"polite","couleur":"rgb(255, 214, 10)","attendue":"rgb(255, 214, 10)"} | TOMBE (bon)
+  ⊘ 1320 · CP Simplifier role | doit tomber : même limite encore visible | {"present":true,"visible":true,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":null,"live":"polite","couleur":"rgb(255, 214, 10)","attendue":"rgb(255, 214, 10)"} | TOMBE (bon)
+  ⊘ 1320 · CP Simplifier couleur | doit tomber : même limite encore visible | {"present":true,"visible":true,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":"alert","live":"polite","couleur":"rgb(1, 2, 3)","attendue":"rgb(255, 214, 10)"} | TOMBE (bon)
+  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1320 · erreurs console | 0 | [] | OK
+  · 1470×800 · selection-reglages | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  · 1470×800 · selection-simplifier | 0 phrase >8 mots hors Aide | {"chars":84,"violations":0,"fautes":[]} | OK
+  · 1470 · selection-reglages vraie sélection | au moins un trait | 1 | OK
+  · 1470 · selection-reglages porte ⓘ | 1 | 1 | OK
+  · 1470 · selection-reglages résumé | bulle visible | true | OK
+  · 1470 · selection-reglages sortie referme la bulle | hidden et aria-expanded=false | false | OK
+  · 1470 · selection-reglages Tab atteint le détail | focus clavier sur le lien | true | OK
+  · 1470 · selection-reglages détail au clavier | Aide focalisée, sélection intacte | {"aide":true,"focus":"aide-selection-halo","ids":[0]} | OK
+  · 1470 · selection-simplifier vraie sélection | au moins un trait | 1 | OK
+  · 1470 · selection-simplifier porte ⓘ | 1 | 1 | OK
+  · 1470 · selection-simplifier résumé | bulle visible | true | OK
+  · 1470 · selection-simplifier sortie referme la bulle | hidden et aria-expanded=false | false | OK
+  · 1470 · selection-simplifier Tab atteint le détail | focus clavier sur le lien | true | OK
+  · 1470 · selection-simplifier détail au clavier | Aide focalisée, sélection intacte | {"aide":true,"focus":"aide-selection-simplifier","ids":[0]} | OK
+  · 1470 · Simplifier limite avant validation | sans aperçu, retour ⌘Z, signal visible | {"present":true,"visible":true,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":"alert","live":"polite","couleur":"rgb(255, 214, 10)","attendue":"rgb(255, 214, 10)"} | OK
+  ⊘ 1470 · CP Simplifier hidden | doit tomber : même limite encore visible | {"present":true,"visible":false,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":"alert","live":"polite","couleur":"rgb(255, 214, 10)","attendue":"rgb(255, 214, 10)"} | TOMBE (bon)
+  ⊘ 1470 · CP Simplifier role | doit tomber : même limite encore visible | {"present":true,"visible":true,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":null,"live":"polite","couleur":"rgb(255, 214, 10)","attendue":"rgb(255, 214, 10)"} | TOMBE (bon)
+  ⊘ 1470 · CP Simplifier couleur | doit tomber : même limite encore visible | {"present":true,"visible":true,"texte":"⚠ Sans aperçu · ⌘Z pour revenir","role":"alert","live":"polite","couleur":"rgb(1, 2, 3)","attendue":"rgb(255, 214, 10)"} | TOMBE (bon)
+  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1470 · erreurs console | 0 | [] | OK
+  ── 34 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

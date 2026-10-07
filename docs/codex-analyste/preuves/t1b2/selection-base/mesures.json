@@ -1,0 +1,146 @@
+{
+  "BASE": "http://127.0.0.1:4199/base",
+  "etape": "b",
+  "records": [
+    {
+      "case": "selection-reglages",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-reglages",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.",
+          "length": 144,
+          "words": 28,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 1,
+      "chars": 144,
+      "maxChars": 144,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "selection-simplifier",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-simplify",
+      "blocks": [
+        {
+          "id": "sel-simp-lecture",
+          "tag": "P",
+          "text": "−0 % de points · déviation max 0,00 px",
+          "length": 38,
+          "words": 8,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc la même fraction de largeur quel que soit le zoom du tracé. Mesuré : 0,25 px retire 35 à 50 % des points sans changer un pixel franc ; au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px). Il n'y a pas d'aperçu : la sortie est ⌘Z.",
+          "length": 322,
+          "words": 63,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 360,
+      "maxChars": 322,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "selection-reglages",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-reglages",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.",
+          "length": 144,
+          "words": 28,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 1,
+      "chars": 144,
+      "maxChars": 144,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "selection-simplifier",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-simplify",
+      "blocks": [
+        {
+          "id": "sel-simp-lecture",
+          "tag": "P",
+          "text": "−0 % de points · déviation max 0,00 px",
+          "length": 38,
+          "words": 8,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc la même fraction de largeur quel que soit le zoom du tracé. Mesuré : 0,25 px retire 35 à 50 % des points sans changer un pixel franc ; au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px). Il n'y a pas d'aperçu : la sortie est ⌘Z.",
+          "length": 322,
+          "words": 63,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 360,
+      "maxChars": 322,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    }
+  ]
+}

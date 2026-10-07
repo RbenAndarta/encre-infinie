@@ -1,0 +1,13 @@
+# T1b-2 — rejouer les panneaux sauvegardés
+
+Base **74c3bd4**, patch : commit de la branche t1b2-wip correspondant au panneau. Chrome headless, contexte temporaire, builds isolés, port **4199**. Les commandes partielles ne qualifient pas la suite globale.
+
+Depuis ce worktree, servir un build de la base et un build du patch séparément (scripts outils/build.mjs et serveur en dossier temporaire). Ne jamais servir l’arbre principal ni utiliser 5173/4180/7331. Chaque banc en séquence.
+
+```sh
+ENCRE_URL=http://127.0.0.1:4199/base ENCRE_PROSE_ETAPE=b ENCRE_PROSE_CONTROLES=panneau ONLY=selection-reglages,selection-simplifier ENCRE_PROSE_SORTIE=/private/tmp/prose-selection-base npm run banc:prose
+ENCRE_URL=http://127.0.0.1:4199/patch ENCRE_PROSE_ETAPE=b ENCRE_PROSE_CONTROLES=panneau ONLY=selection-reglages,selection-simplifier ENCRE_PROSE_SORTIE=/private/tmp/prose-selection-patch npm run banc:prose
+node node_modules/typescript/bin/tsc --noEmit
+```
+
+L’oracle complet est conservé. Le filtre limite les surfaces, sans modifier les assertions ; le mode panneau garde les CP de prose et les contrats propres au panneau, et marque le titre et bilan **PARTIEL**. Contre-preuves Simplifier : vraie sélection, alerte avant validation ; cacher l’alerte, ôter son rôle ou sa couleur fait tomber le même prédicat, restauration finally. Les portes d’Aide sont éprouvées par Tab puis Enter. Échap vide déjà la sélection sur la base, donc ⌘A la recrée pour le second contrat.

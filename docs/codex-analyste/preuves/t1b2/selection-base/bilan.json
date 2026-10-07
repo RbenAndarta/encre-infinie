@@ -1,0 +1,162 @@
+{
+  "BASE": "http://127.0.0.1:4199/base",
+  "etape": "b",
+  "mode": "panneau-partiel",
+  "filtre": [
+    "selection-reglages",
+    "selection-simplifier"
+  ],
+  "couvertureEtapeComplete": false,
+  "texte": "\n══ PROSE T1b PARTIEL · selection-reglages,selection-simplifier — phrases, Préférences, sûreté ══\n  ✗ 1320×840 · selection-reglages | 0 phrase >8 mots hors Aide | {\"chars\":144,\"violations\":1,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.\",\"length\":144,\"words\":28,\"lines\":3,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1320×840 · selection-simplifier | 0 phrase >8 mots hors Aide | {\"chars\":360,\"violations\":1,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc la même fraction de largeur quel que soit le zoom du tracé. Mesuré : 0,25 px retire 35 à 50 % des points sans changer un pixel franc ; au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px). Il n'y a pas d'aperçu : la sortie est ⌘Z.\",\"length\":322,\"words\":63,\"lines\":7,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  · 1320 · selection-reglages vraie sélection | au moins un trait | 1 | OK\n  ✗ 1320 · selection-reglages porte ⓘ | 1 | 0 | KO\n  · 1320 · selection-simplifier vraie sélection | au moins un trait | 1 | OK\n  ✗ 1320 · selection-simplifier porte ⓘ | 1 | 0 | KO\n  ✗ 1320 · Simplifier limite avant validation | sans aperçu, retour ⌘Z, signal visible | {\"present\":false,\"visible\":false,\"texte\":\"\",\"role\":null} | KO\n  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"P\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":false,\"origine\":\"texte non classé\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":2,\"reading\":true,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\",\"lecture sur plusieurs lignes\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK\n  · 1320 · erreurs console | 0 | [] | OK\n  ✗ 1470×800 · selection-reglages | 0 phrase >8 mots hors Aide | {\"chars\":144,\"violations\":1,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.\",\"length\":144,\"words\":28,\"lines\":3,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1470×800 · selection-simplifier | 0 phrase >8 mots hors Aide | {\"chars\":360,\"violations\":1,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc la même fraction de largeur quel que soit le zoom du tracé. Mesuré : 0,25 px retire 35 à 50 % des points sans changer un pixel franc ; au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px). Il n'y a pas d'aperçu : la sortie est ⌘Z.\",\"length\":322,\"words\":63,\"lines\":7,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  · 1470 · selection-reglages vraie sélection | au moins un trait | 1 | OK\n  ✗ 1470 · selection-reglages porte ⓘ | 1 | 0 | KO\n  · 1470 · selection-simplifier vraie sélection | au moins un trait | 1 | OK\n  ✗ 1470 · selection-simplifier porte ⓘ | 1 | 0 | KO\n  ✗ 1470 · Simplifier limite avant validation | sans aperçu, retour ⌘Z, signal visible | {\"present\":false,\"visible\":false,\"texte\":\"\",\"role\":null} | KO\n  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"P\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":false,\"origine\":\"texte non classé\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":2,\"reading\":true,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\",\"lecture sur plusieurs lignes\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK\n  · 1470 · erreurs console | 0 | [] | OK\n  ── 8 OK · 10 KO · 8 contre-preuve(s), 0 ratée(s)\n  ✗ 10 cas en échec",
+  "vert": false,
+  "code": 1,
+  "ok": 8,
+  "ko": 10,
+  "cp": 8,
+  "cpRatee": 0,
+  "rougeConnu": 0,
+  "detteSoldee": 0,
+  "nonJoues": 0,
+  "records": [
+    {
+      "case": "selection-reglages",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-reglages",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.",
+          "length": 144,
+          "words": 28,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 1,
+      "chars": 144,
+      "maxChars": 144,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "selection-simplifier",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-simplify",
+      "blocks": [
+        {
+          "id": "sel-simp-lecture",
+          "tag": "P",
+          "text": "−0 % de points · déviation max 0,00 px",
+          "length": 38,
+          "words": 8,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc la même fraction de largeur quel que soit le zoom du tracé. Mesuré : 0,25 px retire 35 à 50 % des points sans changer un pixel franc ; au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px). Il n'y a pas d'aperçu : la sortie est ⌘Z.",
+          "length": 322,
+          "words": 63,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 360,
+      "maxChars": 322,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "selection-reglages",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-reglages",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.",
+          "length": 144,
+          "words": 28,
+          "lines": 3,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 1,
+      "chars": 144,
+      "maxChars": 144,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "selection-simplifier",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#sel-simplify",
+      "blocks": [
+        {
+          "id": "sel-simp-lecture",
+          "tag": "P",
+          "text": "−0 % de points · déviation max 0,00 px",
+          "length": 38,
+          "words": 8,
+          "lines": 1,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [],
+          "fail": false
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc la même fraction de largeur quel que soit le zoom du tracé. Mesuré : 0,25 px retire 35 à 50 % des points sans changer un pixel franc ; au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px). Il n'y a pas d'aperçu : la sortie est ⌘Z.",
+          "length": 322,
+          "words": 63,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 360,
+      "maxChars": 322,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    }
+  ]
+}

@@ -3,6 +3,7 @@
  * ENCRE_PROSE_ETAPE=b1 : Partager, Information, Aide, Galerie.
  * ENCRE_PROSE_ETAPE=b : plan 16 complet ; le reste est nommé T1b-2 à venir.
  * Tous les ports sont acceptés sauf 5173, 4180 et 7331.
+ * ENCRE_PROSE_CONTROLES=panneau + ONLY : surfaces nommées et CP, sans NR globale.
  * ONLY=actions-prefs,prefs-pression ; ENCRE_PROSE_SORTIE=/private/tmp/encre-prose
  * ENCRE_PROSE_CAPTURES=0 coupe seulement les captures, jamais les assertions.
  * Profil temporaire et headless obligatoires ; aucun import de /src.
@@ -912,13 +913,75 @@ async function galerieOccupee(page, j, width) {
   j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
+/** Contrats de la sélection : source réelle, alerte avant Appliquer, portes réutilisées. */
+async function selectionB2(page, j, width) {
+  for (const nom of ['selection-reglages', 'selection-simplifier']) {
+    if (filtre && !filtre.includes(nom)) continue
+    const c = cases.find(c => c.name === nom)
+    await page.goto(BASE + '/?seed=1', { waitUntil: 'load' })
+    await page.waitForFunction(() => window.__encre)
+    await c.setup(page); await attendre(page)
+    const ids = await page.evaluate(() => window.__encre.selectionIds())
+    j.cas(`${width} · ${nom} vraie sélection`, 'au moins un trait', ids.length, ids.length > 0)
+    const bouton = page.locator(c.root + ' [data-ui-info]')
+    const present = await bouton.count() === 1
+    j.cas(`${width} · ${nom} porte ⓘ`, 1, await bouton.count(), present)
+    if (!present) continue // Le KO de prémisse reste rouge ; aucun faux contrat dépendant.
+    const id = await bouton.getAttribute('aria-controls')
+    await bouton.click()
+    j.cas(`${width} · ${nom} résumé`, 'bulle visible', await page.locator('#' + id).isVisible(), await page.locator('#' + id).isVisible())
+    await page.keyboard.press('Escape')
+    // Échap vide déjà la sélection sur HEAD ; ⌘A la recrée sans basculer l’outil.
+    await page.keyboard.press('Meta+a')
+    await page.click(nom === 'selection-reglages' ? '#btn-sel-reglages' : '#btn-sel-plus')
+    if (nom === 'selection-simplifier') await page.click('#btn-sel-simplifier')
+    await attendre(page)
+    j.cas(`${width} · ${nom} sortie referme la bulle`, 'hidden et aria-expanded=false', await bouton.getAttribute('aria-expanded'), await bouton.getAttribute('aria-expanded') === 'false' && !await page.locator('#' + id).isVisible())
+    await bouton.click()
+    const lien = page.locator('#' + id + ' [data-ui-aide]')
+    const cible = await lien.getAttribute('data-ui-aide')
+    await page.keyboard.press('Tab')
+    const focalise = await lien.evaluate(e => e === document.activeElement)
+    j.cas(`${width} · ${nom} Tab atteint le détail`, 'focus clavier sur le lien', focalise, focalise)
+    await page.keyboard.press('Enter')
+    const v = await page.evaluate(cible => ({ aide: document.getElementById('aide').classList.contains('ouvert'), focus: document.activeElement?.id, ids: window.__encre.selectionIds() }), cible)
+    j.cas(`${width} · ${nom} détail au clavier`, 'Aide focalisée, sélection intacte', v, v.aide && v.focus === cible && JSON.stringify(v.ids) === JSON.stringify(ids))
+  }
+  if (filtre && !filtre.includes('selection-simplifier')) return
+  await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+  await cases.find(c => c.name === 'selection-simplifier').setup(page); await attendre(page)
+  const sel = '#sel-simp-lecture .ui-alerte'
+  async function signal() {
+    const v = await page.evaluate(lireAlerte, sel)
+    const couleurs = await page.evaluate(sel => {
+      const e = document.querySelector(sel); if (!e) return {}
+      const p = document.createElement('span'); p.style.color = 'var(--alerte)'; e.appendChild(p)
+      const c = { couleur: getComputedStyle(e).color, attendue: getComputedStyle(p).color, live: e.parentElement.getAttribute('aria-live') }; p.remove(); return c
+    }, sel)
+    return { ...v, ...couleurs }
+  }
+  const protege = v => v.visible && v.texte.includes('⚠') && /Sans aperçu/.test(v.texte) && /⌘Z/.test(v.texte) && v.role === 'alert' && v.live === 'polite' && v.couleur === v.attendue
+  let v = await signal()
+  j.cas(`${width} · Simplifier limite avant validation`, 'sans aperçu, retour ⌘Z, signal visible', v, protege(v))
+  if (protege(v)) for (const mode of ['hidden', 'role', 'couleur']) {
+    const avant = await page.locator(sel).evaluate((e, mode) => { const r = { hidden: e.hidden, role: e.getAttribute('role'), style: e.getAttribute('style') }; if (mode === 'hidden') e.hidden = true; if (mode === 'role') e.removeAttribute('role'); if (mode === 'couleur') e.style.color = 'rgb(1, 2, 3)'; return r }, mode)
+    try { v = await signal(); j.cas(`${width} · CP Simplifier ${mode}`, 'même limite encore visible', v, protege(v), { contrePreuve: true }) }
+    finally { await page.locator(sel).evaluate((e, v) => { e.hidden = v.hidden; for (const [n, x] of [['role', v.role], ['style', v.style]]) if (x === null) e.removeAttribute(n); else e.setAttribute(n, x) }, avant) }
+  }
+}
+
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
+const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
+if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation'])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
 const selected = COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
 
-const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté`, async (j) => {
+if (PANNEAU_SEUL && !selected.length) throw new Error('Mode panneau : aucune surface retenue')
+
+const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + filtre.join(',') : ''} — phrases, Préférences, sûreté`, async (j) => {
   const jB2 = { ...j, cas: (nom, ...args) => j.cas(`${nom} · T1b-2 à venir`, ...args) }
   for (const [width, height] of tailles) {
     const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=1', w: width, h: height, ...(['b1', 'b'].includes(ETAPE) ? { init: instrumentSurete } : {}) })
@@ -927,7 +990,7 @@ const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté
       // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
       // celle du contexte temporaire, jamais celle du navigateur de Reda.
       for (const c of selected) {
-        const row = { case: c.name, width, height, tranche: ETAPE === 'b' && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré' }
+        const row = { case: c.name, width, height, tranche: ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré' }
         try {
           await page.goto(BASE + '/' + (c.seed === false ? '' : '?seed=1'), { waitUntil: 'load' })
           await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
@@ -939,7 +1002,7 @@ const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté
           }
           Object.assign(row, await page.evaluate(snapshot, { name: c.name, root: c.root }))
           row.allowedHelp = c.root === '#aide'
-          row.tranche = ETAPE === 'b' && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré'
+          row.tranche = ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré'
           row.red = row.violations > 0 && !row.allowedHelp
           j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
           await capture(page, c.name, width, height)
@@ -952,18 +1015,19 @@ const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
       const contrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('selection-'))) ? [['sélection T1b-2', () => selectionB2(page, j, width)]] : []),
         ...(!SURETE_SEULE ? [
           ['contre-preuves', () => contrePreuves(page, j, width)],
-          ...(!COLLISIONS_SEULES ? [
+          ...(!COLLISIONS_SEULES && !PANNEAU_SEUL ? [
           ['structure', () => prefsStructure(page, j, width, height)],
           ['alignement', () => prefsAlignement(page, j, width)],
           ['modèles', () => prefsModeles(page, j, width)],
           ['bulles', () => bulles(page, j, width)],
           ['repos et trait', () => reposEtTrait(page, cdp, j, width)],
           ] : []),
-          ['collisions clavier', () => collisionsClavier(page, j, width)],
+          ...(!PANNEAU_SEUL ? [['collisions clavier', () => collisionsClavier(page, j, width)]] : []),
         ] : []),
-        ...(['b1', 'b'].includes(ETAPE) && !COLLISIONS_SEULES ? [
+        ...(['b1', 'b'].includes(ETAPE) && !COLLISIONS_SEULES && !PANNEAU_SEUL ? [
           ['portes Aide T1b-1', () => bullesB1(page, j, width, height)],
           ['.encre et corbeille', () => encreB1(page, cdp, j, width, height)],
           ['Galerie occupée', () => galerieOccupee(page, j, width)],
@@ -978,10 +1042,10 @@ const bilan = await jouer(`PROSE T1${ETAPE} — phrases, Préférences, sûreté
       ]
       for (const [nom, jouerContrat] of contrats) {
         try { await jouerContrat() }
-        catch (e) { j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }
+        catch (e) { if (PANNEAU_SEUL) console.error(e); j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }
       }
       j.cas(`${width} · erreurs console`, 0, erreurs, erreurs.length === 0)
     } finally { await fermer() }
   }
 })
-writeFileSync(join(OUT, 'bilan.json'), JSON.stringify({ BASE, etape: ETAPE, ...bilan, records }, null, 2))
+writeFileSync(join(OUT, 'bilan.json'), JSON.stringify({ BASE, etape: ETAPE, mode: PANNEAU_SEUL ? 'panneau-partiel' : 'contrats', filtre, couvertureEtapeComplete: !PANNEAU_SEUL && !filtre && !COLLISIONS_SEULES && !SURETE_SEULE, ...bilan, records }, null, 2))

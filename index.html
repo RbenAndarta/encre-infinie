@@ -5320,7 +5320,12 @@
          trois-là se règlent une fois puis s'oublient. Écrit en dur comme
          l'aide-mémoire — aucun coût tant qu'il est fermé. -->
     <div id="sel-reglages" class="popover">
-      <div class="pop-titre">Signalétique de la sélection</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Signalétique de la sélection</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Halo" aria-expanded="false" aria-controls="sel-halo-bulle">ⓘ</button>
+        <div class="ui-bulle" id="sel-halo-bulle" role="note" hidden><span class="ui-bulle-texte">Halo : affichage seul, sélection inchangée.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-selection-halo">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="panneau-corps">
         <label class="sel-rgl">
           <span>Remplissage</span>
@@ -5331,17 +5336,14 @@
           <input id="sel-rgl-mix" type="range" min="20" max="80" step="1" value="65" />
         </label>
         <label class="sel-rgl">
-          <span>Feather <b id="sel-rgl-feather-val">0 px</b></span>
+          <span>Halo d’affichage <b id="sel-rgl-feather-val">0 px</b></span>
           <input id="sel-rgl-feather" type="range" min="0" max="24" step="0.5" value="0" />
         </label>
         <label class="sel-rgl">
           <span>Hachures animées</span>
           <input id="sel-rgl-ants" type="checkbox" />
         </label>
-        <p class="sel-rgl-note">
-          Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne
-          change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.
-        </p>
+
       </div>
     </div>
     <!-- SIMPLIFIER (vague 6, T16b) : réduire le nombre de points d'un tracé
@@ -5349,23 +5351,22 @@
          de dessin) et la lecture NOMME ce que la tolérance coûte — un réglage
          de géométrie sans chiffre serait invérifiable (leçon n°78). -->
     <div id="sel-simplify" class="popover">
-      <div class="pop-titre">Simplifier le tracé</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Simplifier le tracé</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Simplifier" aria-expanded="false" aria-controls="sel-simp-bulle">ⓘ</button>
+        <div class="ui-bulle" id="sel-simp-bulle" role="note" hidden><span class="ui-bulle-texte">Tolérance en pixels de dessin · sans aperçu.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-selection-simplifier">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="panneau-corps">
         <label class="sel-rgl">
           <span>Tolérance <b id="sel-simp-val">0,25 px</b></span>
           <input id="sel-simp-tol" type="range" min="0" max="1" step="0.05" value="0.25" />
         </label>
-        <p class="sel-rgl-note" id="sel-simp-lecture">Sélectionnez des traits.</p>
+        <div class="ui-lecture" id="sel-simp-lecture" data-ui-lignes aria-live="polite">Sélectionnez des traits.</div>
         <button id="sel-simp-appliquer" class="pop-action" title="Réécrit les points des traits sélectionnés (⌘Z les rend au bit près)">
           Appliquer
         </button>
-        <p class="sel-rgl-note">
-          La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc
-          la même fraction de largeur quel que soit le zoom du tracé. Mesuré :
-          <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
-          au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
-          Il n'y a pas d'aperçu : la sortie est ⌘Z.
-        </p>
+
       </div>
     </div>
     <!-- PARTAGER (vague 7, T1) : export PNG / JPEG. Écrit en dur comme ses deux
@@ -6526,6 +6527,18 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-selection-halo" tabindex="-1"><h3>Halo d’affichage</h3>
+            <p>Le halo adoucit le bord affiché de la frontière. Il ne change ni l’encre ni ce qui est sélectionné : un trait est pris ou il ne l’est pas.</p>
+          </section>
+          <section id="aide-selection-simplifier" tabindex="-1"><h3>Simplifier le tracé</h3>
+        <p >
+          La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc
+          la même fraction de largeur quel que soit le zoom du tracé. Mesuré :
+          <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
+          au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
+          Il n'y a pas d'aperçu : la sortie est ⌘Z.
+        </p>
+          </section>
           <section id="aide-partager-export" tabindex="-1"><h3>Exporter</h3>
             <p>« Tout le dessin » cadre la boîte de l’encre sans marge. Fond décoché : PNG transparent ; le damier n’est jamais exporté. JPEG impose le fond.</p>
             <p>La mémoire indiquée est celle des pixels bruts RGBA (4 octets par pixel), pas le poids du fichier. La taille d’un SVG/PDF est une estimation par point de tracé ; un dessin très zoomé peut produire davantage de points. L’impression traduit les centimètres en pixels au DPI choisi.</p>
