@@ -1,0 +1,70 @@
+
+> encre-infinie@0.1.0 banc:prose
+> node bancs/banc-prose.mjs
+
+
+══ PROSE T1b PARTIEL · ajust-menu,ajust-actif-hsb,ajust-actif-curves,ajust-actif-gradient,ajust-actif-noise,ajust-actif-bloom — phrases, Préférences, sûreté ══
+  · 1320×840 · ajust-menu | 0 phrase >8 mots hors Aide | {"chars":30,"violations":0,"fautes":[]} | OK
+  · 1320×840 · ajust-actif-hsb | 0 phrase >8 mots hors Aide | {"chars":83,"violations":0,"fautes":[]} | OK
+  · 1320×840 · ajust-actif-curves | 0 phrase >8 mots hors Aide | {"chars":93,"violations":0,"fautes":[]} | OK
+  · 1320×840 · ajust-actif-gradient | 0 phrase >8 mots hors Aide | {"chars":64,"violations":0,"fautes":[]} | OK
+  · 1320×840 · ajust-actif-noise | 0 phrase >8 mots hors Aide | {"chars":215,"violations":0,"fautes":[]} | OK
+  · 1320×840 · ajust-actif-bloom | 0 phrase >8 mots hors Aide | {"chars":203,"violations":0,"fautes":[]} | OK
+  · 1320 · Ajustements décor réel | 1 verrouillé + 1 image + encre libre | {"ok":true,"verrouilles":1,"images":1,"libres":1} | OK
+  · 1320 · Ajustements exclusions avant Appliquer | images et verrouillés ignorés, causes et sorties | {"cible":{"layerId":0,"nom":"Calque 1","traits":1,"verrouilles":1},"av":{"present":true,"visible":true,"texte":"1 trait(s) ⚠ 1 verrouillés ignorés · déverrouille pour inclure ⚠ 1 image(s) ignorée(s) · utilise un effet","role":null,"live":"polite"}} | OK
+  · 1320 · Ajustements exclusions signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":2,"valides":true,"live":"polite"} | OK
+  ⊘ 1320 · CP Ajustements exclusions sans symbole | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Ajustements exclusions sans couleur | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Ajustements exclusions sans rôle | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP sûreté Ajustements exclusions masquée | doit tomber : perte active encore visible | {"present":true,"visible":false,"texte":"1 trait(s)⚠ 1 verrouillés ignorés · déverrouille pour inclure⚠ 1 image(s) ignorée(s) · utilise un effet","role":null,"live":"polite"} | TOMBE (bon)
+  · 1320 · sûreté ajust-exclusions prose | 0 phrase >8 mots, une ligne par donnée | {"chars":176,"fautes":[]} | OK
+  · 1320 · Ajustements masque réel inversé | 1 trait, inversion annoncée et sortie | {"m":{"traits":1,"points":3,"inverse":true},"masque":{"present":true,"visible":true,"texte":"Masque : 1 trait(s) ⚠ Masque inversé · inverse pour revenir","role":null,"live":"polite"}} | OK
+  · 1320 · Masque inversé signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":1,"valides":true,"live":"polite"} | OK
+  ⊘ 1320 · CP Masque inversé sans symbole | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Masque inversé sans couleur | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Masque inversé sans rôle | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  · 1320 · Effets limites avec sorties | vue dense absente et grain au zoom, rapprocher/dézoomer | {"present":true,"visible":true,"texte":"▸ Flou 0 px écran (0 u) ⚠ Vue dense : effet absent · rapproche-toi ⚠ Zoom fort : grain visible · dézoome","role":null,"live":"polite"} | OK
+  · 1320 · Effets limites signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":2,"valides":true,"live":"polite"} | OK
+  ⊘ 1320 · CP Effets limites sans symbole | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Effets limites sans couleur | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Effets limites sans rôle | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  · 1320 · sûreté ajust-masque prose | 0 phrase >8 mots, une ligne par donnée | {"chars":217,"fautes":[]} | OK
+  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1320 · erreurs console | 0 | [] | OK
+  · 1470×800 · ajust-menu | 0 phrase >8 mots hors Aide | {"chars":30,"violations":0,"fautes":[]} | OK
+  · 1470×800 · ajust-actif-hsb | 0 phrase >8 mots hors Aide | {"chars":83,"violations":0,"fautes":[]} | OK
+  · 1470×800 · ajust-actif-curves | 0 phrase >8 mots hors Aide | {"chars":93,"violations":0,"fautes":[]} | OK
+  · 1470×800 · ajust-actif-gradient | 0 phrase >8 mots hors Aide | {"chars":64,"violations":0,"fautes":[]} | OK
+  · 1470×800 · ajust-actif-noise | 0 phrase >8 mots hors Aide | {"chars":215,"violations":0,"fautes":[]} | OK
+  · 1470×800 · ajust-actif-bloom | 0 phrase >8 mots hors Aide | {"chars":203,"violations":0,"fautes":[]} | OK
+  · 1470 · Ajustements décor réel | 1 verrouillé + 1 image + encre libre | {"ok":true,"verrouilles":1,"images":1,"libres":1} | OK
+  · 1470 · Ajustements exclusions avant Appliquer | images et verrouillés ignorés, causes et sorties | {"cible":{"layerId":0,"nom":"Calque 1","traits":1,"verrouilles":1},"av":{"present":true,"visible":true,"texte":"1 trait(s) ⚠ 1 verrouillés ignorés · déverrouille pour inclure ⚠ 1 image(s) ignorée(s) · utilise un effet","role":null,"live":"polite"}} | OK
+  · 1470 · Ajustements exclusions signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":2,"valides":true,"live":"polite"} | OK
+  ⊘ 1470 · CP Ajustements exclusions sans symbole | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Ajustements exclusions sans couleur | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Ajustements exclusions sans rôle | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP sûreté Ajustements exclusions masquée | doit tomber : perte active encore visible | {"present":true,"visible":false,"texte":"1 trait(s)⚠ 1 verrouillés ignorés · déverrouille pour inclure⚠ 1 image(s) ignorée(s) · utilise un effet","role":null,"live":"polite"} | TOMBE (bon)
+  · 1470 · sûreté ajust-exclusions prose | 0 phrase >8 mots, une ligne par donnée | {"chars":176,"fautes":[]} | OK
+  · 1470 · Ajustements masque réel inversé | 1 trait, inversion annoncée et sortie | {"m":{"traits":1,"points":3,"inverse":true},"masque":{"present":true,"visible":true,"texte":"Masque : 1 trait(s) ⚠ Masque inversé · inverse pour revenir","role":null,"live":"polite"}} | OK
+  · 1470 · Masque inversé signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":1,"valides":true,"live":"polite"} | OK
+  ⊘ 1470 · CP Masque inversé sans symbole | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Masque inversé sans couleur | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Masque inversé sans rôle | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  · 1470 · Effets limites avec sorties | vue dense absente et grain au zoom, rapprocher/dézoomer | {"present":true,"visible":true,"texte":"▸ Flou 0 px écran (0 u) ⚠ Vue dense : effet absent · rapproche-toi ⚠ Zoom fort : grain visible · dézoome","role":null,"live":"polite"} | OK
+  · 1470 · Effets limites signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":2,"valides":true,"live":"polite"} | OK
+  ⊘ 1470 · CP Effets limites sans symbole | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Effets limites sans couleur | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Effets limites sans rôle | doit tomber : signal complet | {"total":2,"valides":false,"live":"polite"} | TOMBE (bon)
+  · 1470 · sûreté ajust-masque prose | 0 phrase >8 mots, une ligne par donnée | {"chars":217,"fautes":[]} | OK
+  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1470 · erreurs console | 0 | [] | OK
+  ── 34 OK · 0 KO · 28 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

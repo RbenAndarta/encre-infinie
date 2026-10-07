@@ -29702,7 +29702,7 @@ installAjust({
     ajustEcrits = persist.traitsEcrits
     ajustCuissons = tiles.cuissons
     ajustMasqueBase = instantaneMasque(layerId)
-    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles }
+    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles, imagesIgnorees: images }
   },
   /** Une lecture de la vue par TRANCHE, pas une par trait. Les deux membres de
    * chaque comparaison sont en unités MONDE (bbox d'encre du trait contre bornes
@@ -30813,7 +30813,7 @@ installPrefs({
 })
 onPopoverChange(() => {
   if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
-  for (const id of ['sel-reglages', 'sel-simplify']) {
+  for (const id of ['sel-reglages', 'sel-simplify', 'ajust']) {
     const panneau = document.getElementById(id)
     if (panneau !== null && !panneau.classList.contains('ouvert')) fermerBulles(panneau)
   }

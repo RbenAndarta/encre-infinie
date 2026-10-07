@@ -1,0 +1,17 @@
+{
+  "base": "74c3bd4",
+  "typecheck": 0,
+  "garde": "RAS ; déplacement HTML final relu",
+  "baseResult": [
+    6,
+    28,
+    8
+  ],
+  "patchResult": [
+    34,
+    0,
+    28
+  ],
+  "cpRatee": 0,
+  "NRglobale": "non jouée"
+}

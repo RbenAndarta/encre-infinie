@@ -513,7 +513,7 @@ async function contrePreuveAlerte(page, j, nom, sel, width) {
 async function mesureSurete(page, j, nom, root, width, height) {
   const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
   row.red = row.violations > 0
-  row.tranche = ETAPE === 'b' && !['#actions', '#galerie'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
+  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
   records.push(row)
   j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
   await capture(page, 'surete-' + nom, width, height)
@@ -913,6 +913,42 @@ async function galerieOccupee(page, j, width) {
   j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
+/** Pertes réelles de correction, puis masque inversé ; mêmes signaux/CP que B1. */
+async function ajustB2(page, cdp, j, width, height) {
+  await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+  await selection(page); await page.click('#btn-sel-plus'); await page.click('#btn-sel-verrouiller')
+  await choisirOutil(page, 'pinceau')
+  await geste(cdp, segment(600, 300, 700, 320, 12), { type: 'pen' })
+  const pose = await page.evaluate(async () => {
+    const E = window.__encre, c = document.createElement('canvas'); c.width = c.height = 16
+    c.getContext('2d').fillRect(0, 0, 16, 16)
+    const r = await E.images.importer(c.toDataURL('image/png').split(',')[1], 'ajust-prose.png', 'image/png')
+    if (!r.ok) return r
+    const p = E.poserImage({ img: r.img, ox: 0, oy: 0 })
+    const s = E.strokes.filter(s => !s.deleted)
+    return { ok: p.ok, verrouilles: s.filter(s => s.locked).length, images: s.filter(s => s.forme === 'image').length, libres: s.filter(s => !s.locked && s.forme !== 'image').length }
+  })
+  const decor = pose.ok && pose.verrouilles === 1 && pose.images === 1 && pose.libres >= 1
+  j.cas(`${width} · Ajustements décor réel`, '1 verrouillé + 1 image + encre libre', pose, decor)
+  if (!decor) throw new Error('Prémisse calque mixte incomplète')
+  const a = await page.evaluate(() => window.__encre.ajustOuvrir('hsb')); await attendre(page)
+  const av = await alerteVisible(page, '#ajust-portee')
+  j.cas(`${width} · Ajustements exclusions avant Appliquer`, 'images et verrouillés ignorés, causes et sorties', { cible: a.cible, av }, av.visible && /1.*verrouill.*ignor.*déverrouille/i.test(av.texte) && /1.*image.*ignor.*effet/i.test(av.texte))
+  await signauxB1(page, j, 'Ajustements exclusions', '#ajust-portee', width)
+  if (await page.locator('#ajust-portee .ui-alerte').count()) await contrePreuveAlerte(page, j, 'Ajustements exclusions', '#ajust-portee', width)
+  await mesureSurete(page, j, 'ajust-exclusions', '#ajust-barre', width, height)
+  await page.evaluate(() => { const E = window.__encre; E.ajustAnnuler(); E.fxMasquePoser([{ pts: [0,0,0.5,40,0,0.5], r: 10 }]); E.ajustOuvrir('blur') })
+  await page.click('#ajust-m-inverser'); await attendre(page)
+  const m = await page.evaluate(() => window.__encre.ajust().masque)
+  const masque = await alerteVisible(page, '#ajust-masque-info')
+  j.cas(`${width} · Ajustements masque réel inversé`, '1 trait, inversion annoncée et sortie', { m, masque }, m.traits === 1 && m.inverse && masque.visible && /inversé.*inverse pour revenir/i.test(masque.texte))
+  await signauxB1(page, j, 'Masque inversé', '#ajust-masque-info', width)
+  const limites = await alerteVisible(page, '#ajust-lecture')
+  j.cas(`${width} · Effets limites avec sorties`, 'vue dense absente et grain au zoom, rapprocher/dézoomer', limites, limites.visible && /vue dense.*absent.*rapproche/i.test(limites.texte) && /zoom fort.*grain visible.*dézoome/i.test(limites.texte))
+  await signauxB1(page, j, 'Effets limites', '#ajust-lecture', width)
+  await mesureSurete(page, j, 'ajust-masque', '#ajust-barre', width, height)
+}
+
 /** Contrats de la sélection : source réelle, alerte avant Appliquer, portes réutilisées. */
 async function selectionB2(page, j, width) {
   for (const nom of ['selection-reglages', 'selection-simplifier']) {
@@ -973,7 +1009,7 @@ async function selectionB2(page, j, width) {
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
-const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation'])
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom'])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
@@ -1015,6 +1051,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
       const contrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('ajust-'))) ? [['ajustements T1b-2', () => ajustB2(page, cdp, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('selection-'))) ? [['sélection T1b-2', () => selectionB2(page, j, width)]] : []),
         ...(!SURETE_SEULE ? [
           ['contre-preuves', () => contrePreuves(page, j, width)],

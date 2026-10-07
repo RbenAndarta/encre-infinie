@@ -1,3 +1,4 @@
+import { fermerBulles, poserLectures } from './panneau-ui'
 import { jeton, onApparence } from './theme'
 import { fxEstLongueur, fxLongueur, fxNeutre } from './fx'
 import type { MasqueTrait } from './fx'
@@ -1651,6 +1652,8 @@ export interface AjustCible {
    * y passe comme les autres — il n'y a donc rien à écarter, et annoncer
    * « n verrouillés ignorés » y serait un indicateur qui ment (leçon n°83). */
   verrouilles: number
+  /** Images exclues de la correction couleur, comptées par le même parcours. */
+  imagesIgnorees?: number
 }
 
 export interface AjustHote {
@@ -1890,6 +1893,7 @@ let passeTraits = 0
 
 let barreEl: HTMLElement | null = null
 let lectureEl: HTMLElement | null = null
+let lignesLecture: HTMLElement[] = []
 let jaugeEl: HTMLElement | null = null
 let porteeEl: HTMLElement | null = null
 let nomEl: HTMLElement | null = null
@@ -2214,7 +2218,10 @@ const CONSIGNE_GESTE_2D = 'Glisse dans le sens de la traînée : la longueur rè
 
 /** La ligne d'aide du sous-mode « Régler » pour l'effet OUVERT. */
 function aideRegler(): string {
-  return voieR()?.geste2D !== undefined ? `${CONSIGNE_GESTE_2D}. Échap = annuler.` : AIDE_REGLER
+  if (def().editeur === 'courbes') return 'Graphe : modifier · Échap : annuler'
+  if (def().editeur === 'degrade') return 'Bande : modifier · Échap : annuler'
+  if (def().canaux.length === 0) return 'Appliquer : garder · Échap : annuler'
+  return voieR()?.geste2D !== undefined ? 'Glisser : traînée · Échap : annuler' : 'Glisser : régler · Échap : annuler'
 }
 
 /**
@@ -2243,24 +2250,24 @@ function majMasque(): void {
     // La ligne d'aide reprend sa phrase de toujours dès que la rangée disparaît
     // (voie V, mode fermé) : laissée sur « peins sur le canvas », elle
     // décrirait un geste qui n'existe plus.
-    if (aideEl !== null) aideEl.textContent = AIDE_REGLER
+    if (aideEl !== null) aideEl.textContent = actif ? aideRegler() : ''
     return
   }
   const m = hote.masqueLire(cible.layerId)
   masqueBtns.get('inverser')?.classList.toggle('actif', m.inverse)
   if (masqueInfoEl !== null) {
-    masqueInfoEl.textContent =
-      m.traits.length === 0
-        ? 'Aucun masque — l’effet porte sur tout le calque.'
-        : `Masque : ${m.traits.length} trait${m.traits.length > 1 ? 's' : ''}` +
-          (m.inverse ? ' — INVERSÉ (l’effet porte hors de la zone peinte).' : ' — l’effet porte sur la zone peinte.')
+    poserLectures(masqueInfoEl, m.traits.length === 0
+      ? ['Calque entier']
+      : [`Masque : ${m.traits.length} trait(s)`, m.inverse
+        ? '⚠ Masque inversé · inverse pour revenir'
+        : 'Zone peinte'])
   }
   if (aideEl !== null) {
     aideEl.textContent =
       sousMode === 'peindre'
-        ? 'Peins sur le canvas : la zone peinte reçoit l’effet. Échap = revenir au réglage.'
+        ? 'Peindre le masque · Échap : régler'
         : sousMode === 'gomme'
-          ? 'Frotte sur le canvas : la zone frottée perd l’effet. Échap = revenir au réglage.'
+          ? 'Gommer le masque · Échap : régler'
           : aideRegler()
   }
 }
@@ -2294,6 +2301,8 @@ export function ajustSousMode(m: AjustSousMode): void {
   geste?.fin()
   sousMode = m
   majMasque()
+  if (m === 'peindre') hote.toast('Peins la zone qui recevra l’effet · Échap pour régler')
+  if (m === 'gomme') hote.toast('Gomme la zone qui perdra l’effet · Échap pour régler')
 }
 
 /**
@@ -2435,14 +2444,14 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   if (nomEl !== null) nomEl.textContent = def().nom
   batirOnglets()
   if (porteeEl !== null) {
-    const v = c.verrouilles
-    porteeEl.textContent =
-      `Calque « ${c.nom} » — ${c.nbTraits} trait${c.nbTraits > 1 ? 's' : ''}` +
-      (v > 0 ? ` (${v} verrouillé${v > 1 ? 's' : ''} ignoré${v > 1 ? 's' : ''})` : '') +
-      // La voie R filtre le calque COMPOSÉ : sa portée est le calque entier, et
-      // la barre le dit — sinon « 12 traits » laisserait croire à une opération
-      // trait par trait, qui n'a aucun sens pour un flou.
-      (voieR() !== null ? ' — tout le calque (effet de rendu)' : '')
+    const nom = document.getElementById('ajust-calque')
+    if (nom !== null) nom.textContent = `Calque « ${c.nom} »`
+    poserLectures(porteeEl, [
+      `${c.nbTraits} trait(s)`,
+      ...(c.verrouilles > 0 ? [`⚠ ${c.verrouilles} verrouillés ignorés · déverrouille pour inclure`] : []),
+      ...((c.imagesIgnorees ?? 0) > 0 ? [`⚠ ${c.imagesIgnorees} image(s) ignorée(s) · utilise un effet`] : []),
+      ...(voieR() !== null ? ['Calque entier'] : []),
+    ])
   }
   majLecture()
   /**
@@ -2483,6 +2492,7 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   // A26 : le geste 2D se DIT en entrant, là où l'œil est (le toast se range
   // sous la carte d'ajustement, 5952c4c) — la ligne d'aide le répète ensuite.
   if (dR?.geste2D !== undefined) hote.toast(CONSIGNE_GESTE_2D)
+  else if (!(c.imagesIgnorees ?? 0) && canauxVisibles().length > 0) hote.toast(AIDE_REGLER)
 }
 
 /**
@@ -2573,6 +2583,7 @@ export function fermerAjust(engager = false): boolean {
   // comparer le prochain ajustement à l'état d'un calque qu'il ne vise pas.
   fxBase = null
   memo.clear()
+  if (barreEl !== null) fermerBulles(barreEl)
   barreEl?.classList.remove('ouvert')
   // LE DISQUE DISPARAÎT AVEC LE MODE : un point focal qui survivrait à
   // l'ajustement serait un état sans sortie (règle UX de Reda).
@@ -3423,6 +3434,17 @@ function majBouton(): void {
   document.getElementById('btn-ajust')?.classList.toggle('actif', actif)
 }
 
+/** Nœuds créés uniquement par batirOnglets, puis réutilisés pendant le réglage. */
+function ecrireLecture(i: number, texte: string, alerte = false): void {
+  const e = lignesLecture[i]
+  if (e === undefined) return
+  if (e.textContent !== texte) e.textContent = texte
+  if (e.hidden !== !texte) e.hidden = !texte
+  if (e.classList.contains('ui-alerte') !== alerte) e.classList.toggle('ui-alerte', alerte)
+  if (alerte && e.getAttribute('role') !== 'alert') e.setAttribute('role', 'alert')
+  else if (!alerte && e.hasAttribute('role')) e.removeAttribute('role')
+}
+
 function majLecture(): void {
   if (lectureEl === null || jaugeEl === null || railEl === null || reinitEl === null) return
   // Éteint à CHAQUE lecture, avant les sorties anticipées des éditeurs : seule
@@ -3440,41 +3462,21 @@ function majLecture(): void {
   reinitEl.style.display = aDesCanaux || def().editeur !== undefined ? '' : 'none'
   if (!aDesCanaux) {
     if (def().editeur === 'courbes') {
-      // La lecture d'un ÉDITEUR n'est pas une valeur, c'est un état : quelle
-      // courbe on tient, combien de nœuds elle a, et — le point important — que
-      // l'histogramme montre l'AVANT. Sans cette phrase, un histogramme qui ne
-      // bouge pas pendant qu'on règle passe pour un graphe figé (leçon n°64 :
-      // un comportement voulu, indiscernable d'une panne, est un défaut).
       const n = (courbes[onglet] ?? []).length
       const nom = COURBES.find((c) => c.clef === onglet)?.nom ?? onglet
-      // COMPTE À LARGEUR FIXE : la lecture est en fonte à chasse fixe, donc un
-      // compte cadré sur deux caractères garde la même largeur de 2 à 11 nœuds.
-      // Sans ça, passer de 9 à 10 gagne un caractère et peut ÉLARGIR la barre en
-      // plein glissement — le rect relu à chaque événement encaisse le coup,
-      // mais autant ne pas le provoquer à chaque nœud posé.
-      const compte = String(n).padStart(2, ' ')
-      lectureEl.textContent = identite
-        ? `${nom} — aperçu : AVANT (relâche pour revoir le résultat)`
-        : `${nom} — ${compte} nœud${n > 1 ? 's' : ''} sur ${NOEUDS_MAX}` +
-          (courbesNeutres() ? '   (courbes droites : rien ne change)' : '') +
-          '   · l’histogramme montre l’AVANT'
-      return
+      ecrireLecture(0, `${nom} : ${String(n).padStart(2, ' ')}/${NOEUDS_MAX} nœuds`)
+      ecrireLecture(1, 'Histogramme : avant ajustement')
+    } else if (def().editeur === 'degrade') {
+      ecrireLecture(0, `${preset === '' ? 'Dégradé perso' : preset} : ${String(degrade.length).padStart(2, ' ')}/${DEGRADE_MAX} points`)
+      ecrireLecture(1, '')
+    } else {
+      ecrireLecture(0, 'Couleurs inversées')
+      ecrireLecture(1, 'Appliquer : garder · Annuler : revenir')
     }
-    if (def().editeur === 'degrade') {
-      const n = degrade.length
-      lectureEl.textContent = identite
-        ? 'Carte de dégradé — aperçu : AVANT (relâche pour revoir le résultat)'
-        : `${preset === '' ? 'Dégradé perso' : preset} — ${String(n).padStart(2, ' ')} point${n > 1 ? 's' : ''} sur ${DEGRADE_MAX}` +
-          '   · tape la bande pour ajouter, une pastille pour sa couleur, relâche dehors pour retirer'
-      return
-    }
-    // Inverser : il n'y a rien à lire, il y a quelque chose à DÉCIDER.
-    lectureEl.textContent = identite
-      ? 'Inversé — aperçu : AVANT (relâche pour revoir le résultat)'
-      : 'Inversé — Appliquer pour écrire ces couleurs, Annuler pour les rendre'
+    ecrireLecture(2, identite ? 'Aperçu : avant · relâche pour revoir' : '')
     return
   }
-  const parts: string[] = []
+  let ligne = 0
   // A34 : un canal écran se LIT en px à l'écran AU ZOOM COURANT — sa valeur
   // (monde) suit le dessin, donc ce qu'elle vaut à l'écran change quand on
   // zoome. L'unité monde reste dite entre parenthèses : c'est elle que le
@@ -3494,33 +3496,15 @@ function majLecture(): void {
       lectureMpp = mpp
       const px = v / mpp
       txt = mpp > 0 && Number.isFinite(px)
-        ? `${k.nom} ${`${v > 0 ? '+' : ''}${Math.round(px)}`.padStart(4, '\u2007')}${k.unite} à l’écran (${fxLongueur(v)} u)`
-        : `${k.nom} hors d’échelle à cette profondeur (${fxLongueur(v)} u gardés) — dézoome pour le régler`
+        ? `${k.nom} ${`${v > 0 ? '+' : ''}${Math.round(px)}`.padStart(4, '\u2007')}${k.unite} écran (${fxLongueur(v)} u)`
+        : `⚠ ${k.nom} hors d’échelle · dézoome pour régler`
     }
-    parts.push(k.clef === canal ? `▸ ${txt}` : txt)
+    ecrireLecture(ligne++, k.clef === canal ? `▸ ${txt}` : txt, txt.startsWith('⚠'))
   }
-  /**
-   * LA PHYSIQUE DE L'EFFET SE LIT DANS LA BARRE, tout du long — c'est le
-   * traitement du risque n°1 du plan de vague (deux physiques dans le même
-   * menu). Personne ne lit un plan de vague : on lit un menu, puis une barre.
-   *
-   * Et la phrase dit les DEUX limites du raster, celles que le dossier de gate
-   * demande à Reda de chercher exprès : le champ lointain ne porte pas l'effet
-   * (mur n°2), et le calcul a une résolution qu'un zoom assez fort atteint
-   * (mur n°3). Les taire ferait passer deux comportements voulus pour des
-   * pannes (leçon n°64).
-   */
-  const suffixe =
-    def().voie === 'R'
-      ? '   · rendu à l’échelle de la vue — la vue dense (tuiles) ne le porte pas, et un zoom fort finit par montrer son grain'
-      : ''
-  // Le DOM n'est réécrit que sur DIFFÉRENCE (motif de `majDisque`) : suivre un
-  // zoom barre ouverte relit la lecture à chaque frame qui bouge, et une frame
-  // qui ne change aucun chiffre ne doit rien écrire. La comparaison se fait
-  // contre le DOM lui-même, pas contre un mémo : les éditeurs écrivent aussi ce
-  // nœud (plus haut), et un mémo qu'ils ne tiendraient pas figerait un texte faux.
-  const texte = identite ? `${parts.join('   ')}   — aperçu : AVANT` : parts.join('   ') + suffixe
-  if (lectureEl.textContent !== texte) lectureEl.textContent = texte
+  const rendu = def().voie === 'R'
+  ecrireLecture(ligne++, rendu ? '⚠ Vue dense : effet absent · rapproche-toi' : '', rendu)
+  ecrireLecture(ligne++, rendu ? '⚠ Zoom fort : grain visible · dézoome' : '', rendu)
+  ecrireLecture(ligne, identite ? 'Aperçu : avant · relâche pour revoir' : '')
   const k = canalDef(canal)
   if (k !== null) {
     // La jauge d'un canal écran se place en px, comme son glissé ; un rayon
@@ -4081,6 +4065,11 @@ function batirOnglets(): void {
     ongletsEl.appendChild(b)
   }
   const visibles = canauxVisibles()
+  if (lectureEl !== null) {
+    poserLectures(lectureEl, Array(visibles.length + 3).fill('\u200b'))
+    lignesLecture = Array.from(lectureEl.children) as HTMLElement[]
+    for (const e of lignesLecture) e.hidden = true
+  }
   canauxEl.textContent = ''
   canauxEl.style.display = visibles.length > 0 ? '' : 'none'
   for (const k of visibles) {
