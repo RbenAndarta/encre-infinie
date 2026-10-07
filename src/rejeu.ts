@@ -692,7 +692,7 @@ export class Rejeu {
     const p = this.progres()
     this.texte.textContent =
       this.etat === 'queue'
-        ? `Rejeu — 100 % (${nb(p.total)} traits), enregistrement en cours…`
+        ? `Rejeu — 100 % (${nb(p.total)} traits) · enregistrement en cours`
         : `Rejeu — ${p.pourcent} % (${nb(p.traits)} / ${nb(p.total)} traits)`
   }
 }

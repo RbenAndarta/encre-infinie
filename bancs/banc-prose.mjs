@@ -735,7 +735,7 @@ async function sauvegardeLectureSeule(page, cdp, j, width, height) {
   await page.waitForTimeout(1200) // une réouverture, puis un deuxième flush refusé
   const fatal = await alerteVisible(page, '#sans-sauvegarde')
   const panne = await page.evaluate(() => ({ ...window.__t1Panne, e: window.__encre.ecriture() }))
-  j.cas(`${width} · connexion morte réellement refusée`, '≥2 transactions refusées, date disque inchangée, état fatal visible', { date, panne, fatal }, date > 0 && panne.jets >= 2 && panne.e.lastWriteAt === date && fatal.visible && /suspendu|plus rien[^.]*enregistr|non sauvegard/i.test(fatal.texte) && /export/i.test(fatal.texte))
+  j.cas(`${width} · connexion morte réellement refusée`, '≥2 transactions refusées, date disque inchangée, état fatal visible', { date, panne, fatal }, date > 0 && panne.jets >= 2 && panne.e.lastWriteAt === date && fatal.visible && /suspendu|stockage indisponible|plus rien[^.]*enregistr|non sauvegard/i.test(fatal.texte) && /export/i.test(fatal.texte))
   await mesureSurete(page, j, 'connexion-morte', '#sans-sauvegarde', width, height)
 }
 
@@ -786,7 +786,7 @@ async function perteGraphique(page, cdp, j, width, height) {
     const av = await alerteVisible(page, '#sans-sauvegarde')
     const etats = await page.evaluate(() => window.__t1Tx.tx.slice(window.__t1Tx.avant).map((t) => t.etat))
     const enCours = /enregistrement[^.]*cours|écriture[^.]*cours/i.test(perte.debut?.texte ?? '')
-    const vraiEtat = saboter ? /échec|échoué|n.a pas pu|non enregistr|non sauvegard/i.test(av.texte) && !/ton dessin est enregistré|dessin enregistré/i.test(av.texte) : /dessin (?:est )?enregistré/i.test(av.texte)
+    const vraiEtat = saboter ? /échec|échoué|n.a pas pu|non enregistr|non sauvegard|écriture à vérifier/i.test(av.texte) && !/ton dessin est enregistré|dessin enregistré/i.test(av.texte) : /dessin (?:est )?enregistré/i.test(av.texte)
     j.cas(`${width} · perte graphique ${saboter ? 'ABORT' : 'complete'} vraie`, 'affichage perdu, en vol annoncé avant reçu, sort réel de la transaction', { perte, etats, av }, perte.perdu && enCours && av.visible && /affichage|graphique/i.test(av.texte) && etats.includes(saboter ? 'ABORT' : 'complete') && vraiEtat)
     await mesureSurete(page, j, saboter ? 'contexte-abort' : 'contexte-complete', '#sans-sauvegarde', width, height)
   }

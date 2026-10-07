@@ -767,8 +767,8 @@ function ecrireCompteFilet(): void {
 function signalerFilet(): void {
   if (filetEl === null || filetTexte === null || filet.ferme) return
   const texte = filet.ralenti
-    ? "Une erreur interne bloque l'affichage — nouvel essai chaque seconde."
-    : 'Une erreur interne est survenue — le dessin continue.'
+    ? '⚠ Affichage bloqué · réessai chaque seconde'
+    : '⚠ Erreur interne · dessin maintenu'
   if (filetTexte.textContent !== texte) filetTexte.textContent = texte
   if (filetEl.hidden) {
     filetEl.hidden = false
@@ -4160,7 +4160,7 @@ function montrerCristallisation(r: ShapeResult): void {
   if (qsIndicEl === null) return
   const cle = r.kind === 'poly' ? `poly:${r.forme}` : r.kind
   qsIndicEl.hidden = false
-  qsIndicEl.textContent = `${NOM_FORME[cle] ?? 'Forme'} — Échap pour annuler le trait`
+  qsIndicEl.textContent = `${NOM_FORME[cle] ?? 'Forme'} · Échap : annuler`
   // UN OCCUPANT PAR VOIE : le HUD de vue (P6) vit dans ce couloir. Un trait
   // posé moins d'une seconde après un zoom, tenu jusqu'à la forme, l'y
   // trouverait encore — la forme qui mord prime (la vue est gelée pendant le
@@ -9499,6 +9499,9 @@ let sauvegardeSuspendue: string | null = null
 /** Le motif TRANSITOIRE affiché, ou `null`. Distinct du précédent : c'est ce
  * qui permet au fatal d'écraser, et au calme d'effacer. */
 let ecritureRefuseeMotif: string | null = null
+/** Version longue conservée pour le titre accessible et le diagnostic, tandis
+ * que la ligne visible reste une lecture Procreate courte. */
+let detailBandeau = ''
 /** Les boutons de secours ne se câblent qu'UNE fois. L'ancien code s'appuyait
  * sur l'idempotence du bandeau pour ça ; maintenant qu'il peut s'afficher deux
  * fois (transitoire puis fatal), un garde explicite est nécessaire — sinon un
@@ -9529,8 +9532,9 @@ function bandeauSauvegarde(): { el: HTMLElement; txt: HTMLElement } | null {
 }
 
 /** La ligne d'enregistrement (fatal ou transitoire). */
-function montrerBandeau(texte: string): void {
+function montrerBandeau(texte: string, detail = ''): void {
   ligneEnregistrement = texte
+  detailBandeau = detail
   rendreBandeau()
 }
 
@@ -9545,7 +9549,13 @@ function rendreBandeau(): void {
   const b = bandeauSauvegarde()
   if (b === null) return
   const affichage = affichagePerdu === null ? '' : texteAffichagePerdu(ligneEnregistrement !== '')
-  const texte = affichage === '' ? ligneEnregistrement : ligneEnregistrement === '' ? affichage : `${affichage} ${ligneEnregistrement}`
+  const texte = affichage === ''
+    ? ligneEnregistrement
+    : ligneEnregistrement === ''
+      ? affichage
+      : sauvegardeSuspendue !== null
+        ? '⚠ Affichage perdu · sauvegarde suspendue · exporte puis recharge'
+        : '⚠ Affichage perdu · écriture à vérifier · exporte puis recharge'
   if (texte === '') {
     b.el.hidden = true
     b.txt.textContent = ''
@@ -9554,6 +9564,7 @@ function rendreBandeau(): void {
   }
   b.el.hidden = false
   b.txt.textContent = texte
+  b.txt.title = detailBandeau
   // Le toast partage ce couloir : il descend tant que le bandeau est là.
   document.body.classList.add('sans-sauvegarde')
   if (secoursCables) return
@@ -9576,12 +9587,20 @@ function rendreBandeau(): void {
  * contredire.
  */
 function texteAffichagePerdu(alerte: boolean): string {
-  const tete = "L'affichage graphique a été perdu"
-  if (alerte) return `${tete}.`
-  if (!persist.enabled) return `${tete} — l'enregistrement est coupé sur cette page : exporte ton dessin avant de recharger.`
-  if (affichagePerdu === 'en vol') return `${tete} — enregistrement de ton dessin en cours…`
-  if (affichagePerdu === 'echec') return `${tete} — l'enregistrement n'a pas pu se faire : exporte ton dessin avant de recharger.`
-  return `${tete} — ton dessin est enregistré.`
+  const tete = '⚠ Affichage perdu'
+  if (alerte) return `${tete} · écriture à vérifier · exporte puis recharge`
+  if (!persist.enabled) return `${tete} · exporte avant recharge`
+  if (affichagePerdu === 'en vol') return `${tete} · enregistrement en cours`
+  if (affichagePerdu === 'echec') return `${tete} · exporte avant recharge`
+  return `${tete} · dessin enregistré`
+}
+
+function causeSauvegarde(raison: string): string {
+  const r = raison.toLocaleLowerCase('fr')
+  if (/lecture seule|autre onglet|retire \?ro|verrou/.test(r)) return 'Lecture seule'
+  if (/version plus récente|objet|étage|illisible|réimporte/.test(r)) return 'Document incompatible'
+  if (/base|indexeddb|connexion|transaction|stockage/.test(r)) return 'Stockage indisponible'
+  return 'Sauvegarde suspendue'
 }
 
 /**
@@ -9608,7 +9627,7 @@ function suspendreSauvegarde(raison: string): void {
   // et le laisser armé ferait qu'un `calme` ultérieur essaierait de masquer le
   // bandeau FATAL.
   ecritureRefuseeMotif = null
-  montrerBandeau(`Enregistrement suspendu — ton travail n'est plus sauvegardé (${raison}). Exporte-le, puis recharge.`)
+  montrerBandeau(`⚠ ${causeSauvegarde(raison)} · exporte puis recharge`, raison)
 }
 
 /**
@@ -9623,7 +9642,7 @@ function annoncerBaseRevenue(raison: string): void {
   if (sauvegardeSuspendue === null || lectureSeule) return
   sauvegardeSuspendue = raison
   ecritureRefuseeMotif = null
-  montrerBandeau(`Enregistrement suspendu — ${raison}.`)
+  montrerBandeau('⚠ Base indisponible · recharge pour reprendre', raison)
 }
 
 /**
@@ -9639,9 +9658,7 @@ function avertirEcritureRefusee(raison: string): void {
     console.error(`[encre] ÉCRITURE REFUSÉE — ${raison}`)
     return
   }
-  montrerBandeau(
-    `Une écriture a échoué (${raison}) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le.`,
-  )
+  montrerBandeau('⚠ Écriture refusée · reprise en file', raison)
 }
 
 /**
@@ -9715,9 +9732,7 @@ function leverSuspensionPanne(): void {
   // l'annonce et la lève — un fatal effacé en quelques dizaines de ms n'est pas
   // lu. On le REMPLACE par le transitoire, qui reste jusqu'au retour du calme.
   if (/avant la bascule/.test(motif)) {
-    montrerBandeau(
-      'Des écritures en attente ont été perdues à la bascule — les dernières secondes du document précédent ne sont pas sur le disque. Ouvre-le et vérifie.',
-    )
+    montrerBandeau('⚠ Écritures perdues · ouvre et vérifie', motif)
   }
 }
 

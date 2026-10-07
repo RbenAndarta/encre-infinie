@@ -55,7 +55,7 @@ const W = 1200
 const H = 800
 
 /** Le début du message de perte, tel que l'app l'écrit. */
-const TETE = "L'affichage graphique a été perdu"
+const TETE = '⚠ Affichage perdu'
 /** Luminance sous laquelle un px de capture compte comme ENCRE (papier ≈ 244). */
 const LUM_ENCRE = 150
 /** Trois bandes horizontales, chacune autour d'UN trait tracé à son centre. */
@@ -744,8 +744,8 @@ await jouer('BANC DU CONTEXTE PERDU — une perte WebGL se DIT, écrit le docume
       j.cas('(1) la perte est ANNONCÉE : bandeau visible, bouton Recharger visible', 'visible + Recharger',
         JSON.stringify(b1), b1.visible && b1.recharger)
       j.cas('(2) le texte dit la perte ET le vrai sort du dessin (?seed= : enregistrement coupé)',
-        `« ${TETE} … l'enregistrement est coupé … exporte », jamais « ton dessin est enregistré »`, b1.texte,
-        b1.texte.startsWith(TETE) && /enregistrement est coupé/.test(b1.texte) && /exporte/.test(b1.texte) &&
+        `« ${TETE} … exporte », jamais « ton dessin est enregistré »`, b1.texte,
+        b1.texte.startsWith(TETE) && /exporte/.test(b1.texte) &&
           !/ton dessin est enregistré/.test(b1.texte))
       j.cas('(2) la sonde de vérité sait dire non : sous ?seed= le texte ne peut pas dire « enregistré »',
         '« ton dessin est enregistré »', b1.texte, /ton dessin est enregistré/.test(b1.texte), { contrePreuve: true })
@@ -1098,9 +1098,9 @@ await jouer('BANC DU CONTEXTE PERDU — une perte WebGL se DIT, écrit le docume
         s1.apres === s1.memoire && s1.txPerte.length >= 1)
       const vus1 = await guetter(600)
       const fin1 = (await bandeau(page)).texte
-      j.cas('(8) le bandeau dit « ton dessin est enregistré » — une fois la transaction TERMINÉE',
-        `« ${TETE} (…) — ton dessin est enregistré. »`, `vus ${JSON.stringify(vus1)} · final « ${fin1} »`,
-        fin1.startsWith(TETE) && /— ton dessin est enregistré\.$/.test(fin1))
+      j.cas('(8) le bandeau dit « dessin enregistré » — une fois la transaction TERMINÉE',
+        `« ${TETE} (…) · dessin enregistré »`, `vus ${JSON.stringify(vus1)} · final « ${fin1} »`,
+        fin1.startsWith(TETE) && /· dessin enregistré(?: Exporter|$)/.test(fin1))
 
       // 6b — L'ÉCRITURE REFUSÉE À LA PERTE : le bandeau ne doit PAS dire
       // « enregistré » avant que le lot repris soit vraiment passé.
@@ -1110,14 +1110,14 @@ await jouer('BANC DU CONTEXTE PERDU — une perte WebGL se DIT, écrit le docume
       const s2 = await salve(5, 380)
       const vus2 = await guetter(DEBOUNCE_MS + 1600)
       const fin2 = (await bandeau(page)).texte
-      const echec = vus2.findIndex((t) => /écriture a échoué/.test(t))
+      const echec = vus2.findIndex((t) => /écriture refusée/.test(t))
       const enregistreAvantEchec = vus2.slice(0, echec < 0 ? vus2.length : echec).some((t) => /ton dessin est enregistré/.test(t))
       const txs = await page.evaluate(() => window.__m.tx.map((t) => t.etat))
       j.cas('persistance · prémisse : restauré avant la 2e perte, et la transaction de la perte a bien été REFUSÉE',
         'bandeau masqué après restauration, un ABORT', `bandeau ${bR.visible} · transactions ${JSON.stringify(s2.txPerte)}`,
         !bR.visible && s2.txPerte.includes('ABORT'))
       j.cas('(9) écriture refusée à la perte : le bandeau dit l’ÉCHEC, jamais « enregistré » avant la reprise',
-        '« … a été perdu (…). Une écriture a échoué … », aucun « enregistré » avant',
+        '« … affichage perdu (…). Écriture refusée … », aucun « enregistré » avant',
         `vus ${JSON.stringify(vus2)}`, echec >= 0 && vus2[echec].startsWith(TETE) && !enregistreAvantEchec)
       const disque2 = await page.evaluate(
         () =>
@@ -1130,9 +1130,9 @@ await jouer('BANC DU CONTEXTE PERDU — une perte WebGL se DIT, écrit le docume
             }
           }),
       )
-      j.cas('(10) la reprise passée, le bandeau dit « enregistré » et le disque a TOUT', `« … ton dessin est enregistré. », disque = mémoire (${s2.memoire})`,
+      j.cas('(10) la reprise passée, le bandeau dit « enregistré » et le disque a TOUT', `« … dessin enregistré », disque = mémoire (${s2.memoire})`,
         `final « ${fin2} » · disque ${disque2} · transactions ${JSON.stringify(txs.slice(-3))} · erreurs ${erreurs.length}`,
-        /— ton dessin est enregistré\.$/.test(fin2) && disque2 === s2.memoire && erreurs.length === 0)
+        /· dessin enregistré(?: Exporter|$)/.test(fin2) && disque2 === s2.memoire && erreurs.length === 0)
     } finally {
       await nav.close()
     }

@@ -748,12 +748,12 @@ await jouer('BANC DU MAGASIN D’IMAGES (calque-image, T1)', async (j) => {
       // L'onglet ancien se ferme : la montée d'une page morte est abandonnée, la
       // requête de B — refusée par la borne — aboutit EN RETARD.
       await ancien.close()
-      const revenu = await b.waitForFunction(() => /répond de nouveau/.test(document.getElementById('sans-sauvegarde-texte')?.textContent ?? ''),
+      const revenu = await b.waitForFunction(() => /Base indisponible/.test(document.getElementById('sans-sauvegarde-texte')?.textContent ?? ''),
         null, { timeout: 15000 }).then(() => true, () => false)
       const texteB = await bandeau(b)
-      j.cas('G · la base RÉPOND APRÈS la borne : le bandeau le DIT (« la base répond de nouveau — Recharger… ») au lieu de refermer en silence',
-        '« répond de nouveau » · sortie « Recharger »', `${revenu ? 'dit' : 'SILENCE'} · « ${texteB.slice(0, 170)} »`,
-        revenu && /la base répond de nouveau — « Recharger »/.test(texteB))
+      j.cas('G · la base RÉPOND APRÈS la borne : le bandeau le DIT (« Base indisponible · recharge… ») au lieu de refermer en silence',
+        '« Base indisponible » · sortie « recharge »', `${revenu ? 'dit' : 'SILENCE'} · « ${texteB.slice(0, 170)} »`,
+        revenu && /Base indisponible · recharge pour reprendre/.test(texteB))
       await recharger(b)
       const etatR = await b.evaluate(() => window.__encre.ecriture())
       const texteR = await bandeau(b)
