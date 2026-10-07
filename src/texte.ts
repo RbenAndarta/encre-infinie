@@ -2569,7 +2569,7 @@ function ennuis(mise: Mise, bref = false): string | null {
   const n = mise.absents
   if (n > 0) {
     bouts.push(
-      bref ? `⚠ ${n} absents · importe une police complète` : `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
+      bref ? `⚠ ${n} absents · importe une police` : `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
     )
   }
   const a = p?.alerte() ?? null
@@ -2582,14 +2582,14 @@ function ennuis(mise: Mise, bref = false): string | null {
  * arrive en argument : son appelant l'a déjà composée pour le compteur court,
  * et elle ne doit pas l'être deux fois par touche. */
 function phrase(mise: Mise): readonly string[] {
-  const annonce = 'Se posera en contours · lettres non pleines'
-  if (!policesPretes) return [annonce, 'Chargement des polices…']
+  const annonce = ['Se posera en contours', 'Lettres non pleines']
+  if (!policesPretes) return [...annonce, 'Chargement des polices…']
   const p = policeCourante()
-  if (p === null) return [annonce, '⚠ Police illisible · importe une police']
-  if (composition === null) return [annonce, `${polices.length} police(s) disponible(s)`]
+  if (p === null) return [...annonce, '⚠ Police illisible · importe une police']
+  if (composition === null) return [...annonce, `${polices.length} police(s) disponible(s)`]
   // Même mise et même préchauffage que l’annonce précédente ; aucun deuxième composer.
   const mal = ennuis(mise, true)
-  return [annonce,
+  return [...annonce,
     `${p.famille} ${p.style}`,
     `Taille : ${etat.taille} px de dessin`,
     `Contour : ${etat.epaisseur} px`,

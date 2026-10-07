@@ -698,9 +698,10 @@ function carte(e: DocEntree): HTMLElement {
 
   const meta = document.createElement('div')
   meta.className = 'gal-meta'
+  meta.title = `Modifié : ${jour(e.modifie)}`
   poserLectures(meta, [
     ...(estCourant ? [`Ouvert · ${hote?.traits() ?? 0} traits`] : []),
-    `Modifié : ${jour(e.modifie)}`,
+    `Modifié : ${e.modifie === 0 ? '—' : new Date(e.modifie).toLocaleDateString('fr-FR', { year: '2-digit', month: '2-digit', day: '2-digit' })}`,
   ])
   c.appendChild(meta)
 

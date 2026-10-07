@@ -41,6 +41,7 @@
  */
 
 import { placerPanneau } from './placement'
+import { fermerBulles } from './panneau-ui'
 
 /** Une action assignable à un secteur. `run` appelle le chemin DÉJÀ existant de
  * l'application — jamais une réimplémentation (c'est tout l'objet du catalogue
@@ -253,6 +254,7 @@ function ouvrirChoix(i: number): void {
 
 function fermerChoix(): void {
   choixPour = -1
+  if (choixEl !== null) fermerBulles(choixEl)
   choixEl?.classList.remove('ouvert')
 }
 
@@ -369,7 +371,8 @@ export function installQuickMenu(actions: QuickAction[], defauts: string[], h: Q
   for (const a of actions) {
     const b = document.createElement('button')
     b.textContent = a.id === ACTION_VIDE ? 'Aucune action' : a.label
-    b.setAttribute('aria-label', a.id === ACTION_VIDE ? 'Aucune action' : a.hint)
+    b.title = a.hint
+    b.setAttribute('aria-description', a.hint)
     b.dataset.action = a.id
     b.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation()

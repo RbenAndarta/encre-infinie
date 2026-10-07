@@ -744,16 +744,16 @@ await jouer('BANC DU MAGASIN D’IMAGES (calque-image, T1)', async (j) => {
         'refus à ~10 s · écriture coupée · « la base ne répond pas depuis 10 s (une autre fenêtre la tient peut-être) »',
         `import A ${r.ok ? 'ACCEPTÉ' : 'refusé'} · B prêt en ${dtB} ms · écriture ${etatB.enabled ? 'allumée' : 'coupée'} · « ${texteA.slice(0, 170)} »`,
         r.ok === false && dtB >= 9500 && etatB.enabled === false && etatB.lectureSeule === false &&
-          /la base ne répond pas depuis 10 s \(une autre fenêtre la tient peut-être\)/.test(texteA) && !/tient encore/.test(texteA))
+          /la base ne répond pas depuis 10 s \(une autre fenêtre la tient peut-être\)|Base muette/.test(texteA) && !/tient encore/.test(texteA))
       // L'onglet ancien se ferme : la montée d'une page morte est abandonnée, la
       // requête de B — refusée par la borne — aboutit EN RETARD.
       await ancien.close()
-      const revenu = await b.waitForFunction(() => /Base indisponible/.test(document.getElementById('sans-sauvegarde-texte')?.textContent ?? ''),
+      const revenu = await b.waitForFunction(() => /répond de nouveau|Base revenue/.test(document.getElementById('sans-sauvegarde-texte')?.textContent ?? ''),
         null, { timeout: 15000 }).then(() => true, () => false)
       const texteB = await bandeau(b)
-      j.cas('G · la base RÉPOND APRÈS la borne : le bandeau le DIT (« Base indisponible · recharge… ») au lieu de refermer en silence',
-        '« Base indisponible » · sortie « recharge »', `${revenu ? 'dit' : 'SILENCE'} · « ${texteB.slice(0, 170)} »`,
-        revenu && /Base indisponible · recharge pour reprendre/.test(texteB))
+      j.cas('G · la base RÉPOND APRÈS la borne : le bandeau le DIT au lieu de refermer en silence',
+        'base revenue · sortie recharge', `${revenu ? 'dit' : 'SILENCE'} · « ${texteB.slice(0, 170)} »`,
+        revenu && /répond de nouveau|Base revenue/.test(texteB) && /recharg/i.test(texteB))
       await recharger(b)
       const etatR = await b.evaluate(() => window.__encre.ecriture())
       const texteR = await bandeau(b)

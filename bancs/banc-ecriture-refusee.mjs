@@ -271,7 +271,7 @@ await jouer('BANC DE L’ÉCRITURE REFUSÉE — un refus de la base ne perd rien
         'le refus est ANNONCÉ — le bandeau est visible et nomme la cause',
         'bandeau dévoilé, couloir du body armé, texte mentionnant l’échec de l’écriture',
         JSON.stringify(bandeauApres),
-        bandeauApres.visible === true && bandeauApres.couloir === true && /écriture refusée/i.test(bandeauApres.texte),
+        bandeauApres.visible === true && bandeauApres.couloir === true && /écriture (?:refusée|a échoué)/i.test(bandeauApres.texte),
       )
       // ⚠️ LE MESSAGE DIT LA VÉRITÉ, et c'est un cas à part (garde adverse,
       // bloquant n°1) : la première version affichait « ton travail n'est plus
@@ -284,7 +284,7 @@ await jouer('BANC DE L’ÉCRITURE REFUSÉE — un refus de la base ne perd rien
         'le texte dit « reprise » et « ton travail est là », et ne dit PAS « n’est plus sauvegardé »',
         bandeauApres.texte,
         /repris/i.test(bandeauApres.texte) &&
-          /ton travail est là/i.test(bandeauApres.texte) &&
+          /ton travail est là|travail conservé/i.test(bandeauApres.texte) &&
           !/n'est plus sauvegardé/i.test(bandeauApres.texte),
       )
       j.cas(

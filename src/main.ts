@@ -9549,21 +9549,16 @@ function rendreBandeau(): void {
   const b = bandeauSauvegarde()
   if (b === null) return
   const affichage = affichagePerdu === null ? '' : texteAffichagePerdu(ligneEnregistrement !== '')
-  const texte = affichage === ''
-    ? ligneEnregistrement
-    : ligneEnregistrement === ''
-      ? affichage
-      : sauvegardeSuspendue !== null
-        ? '⚠ Affichage perdu · sauvegarde suspendue · exporte puis recharge'
-        : '⚠ Affichage perdu · écriture à vérifier · exporte puis recharge'
-  if (texte === '') {
+  const lignes = [affichage, ...(sauvegardeSuspendue !== null ? ['⚠ Sauvegarde suspendue'] : []), ...ligneEnregistrement.split('\n')].filter(Boolean)
+  if (lignes.length === 0) {
     b.el.hidden = true
     b.txt.textContent = ''
+    b.txt.title = ''
     document.body.classList.remove('sans-sauvegarde')
     return
   }
   b.el.hidden = false
-  b.txt.textContent = texte
+  poserLectures(b.txt, lignes)
   b.txt.title = detailBandeau
   // Le toast partage ce couloir : il descend tant que le bandeau est là.
   document.body.classList.add('sans-sauvegarde')
@@ -9588,19 +9583,24 @@ function rendreBandeau(): void {
  */
 function texteAffichagePerdu(alerte: boolean): string {
   const tete = '⚠ Affichage perdu'
-  if (alerte) return `${tete} · écriture à vérifier · exporte puis recharge`
-  if (!persist.enabled) return `${tete} · exporte avant recharge`
+  if (alerte) return `${tete} · exporte puis recharge`
+  if (!persist.enabled) return `${tete} · enregistrement coupé · exporte puis recharge`
   if (affichagePerdu === 'en vol') return `${tete} · enregistrement en cours`
-  if (affichagePerdu === 'echec') return `${tete} · exporte avant recharge`
-  return `${tete} · dessin enregistré`
+  if (affichagePerdu === 'echec') return `${tete} · écriture échouée · exporte puis recharge`
+  return `${tete} · dessin enregistré · recharge`
 }
 
 function causeSauvegarde(raison: string): string {
   const r = raison.toLocaleLowerCase('fr')
-  if (/lecture seule|autre onglet|retire \?ro|verrou/.test(r)) return 'Lecture seule'
-  if (/version plus récente|objet|étage|illisible|réimporte/.test(r)) return 'Document incompatible'
-  if (/base|indexeddb|connexion|transaction|stockage/.test(r)) return 'Stockage indisponible'
-  return 'Sauvegarde suspendue'
+  if (/retire \?ro/.test(r)) return 'Lecture seule · retire ?ro puis recharge'
+  if (/lecture seule|autre onglet|verrou/.test(r)) return 'Lecture seule · ferme l’autre onglet puis recharge'
+  if (/version plus récente/.test(r)) return 'Version incompatible · mets l’application à jour'
+  if (/objet|étage|illisible|réimporte/.test(r)) return 'Document illisible · réimporte un .encre sain'
+  if (/ne répond pas/.test(r)) return 'Base muette · ferme les onglets puis recharge'
+  if (/reprendra de lui-même/.test(r)) return 'Base bloquée · ferme l’autre fenêtre'
+  if (/ferme les autres onglets/.test(r)) return 'Base bloquée · ferme les onglets puis recharge'
+  if (/base|indexeddb|connexion|transaction|stockage/.test(r)) return 'Stockage indisponible · exporte puis recharge'
+  return 'Sauvegarde suspendue · exporte puis recharge'
 }
 
 /**
@@ -9627,7 +9627,7 @@ function suspendreSauvegarde(raison: string): void {
   // et le laisser armé ferait qu'un `calme` ultérieur essaierait de masquer le
   // bandeau FATAL.
   ecritureRefuseeMotif = null
-  montrerBandeau(`⚠ ${causeSauvegarde(raison)} · exporte puis recharge`, raison)
+  montrerBandeau(`⚠ ${causeSauvegarde(raison)}`, raison)
 }
 
 /**
@@ -9642,7 +9642,7 @@ function annoncerBaseRevenue(raison: string): void {
   if (sauvegardeSuspendue === null || lectureSeule) return
   sauvegardeSuspendue = raison
   ecritureRefuseeMotif = null
-  montrerBandeau('⚠ Base indisponible · recharge pour reprendre', raison)
+  montrerBandeau('⚠ Base revenue · sauvegarde suspendue · recharge', raison)
 }
 
 /**
@@ -9658,7 +9658,15 @@ function avertirEcritureRefusee(raison: string): void {
     console.error(`[encre] ÉCRITURE REFUSÉE — ${raison}`)
     return
   }
-  montrerBandeau('⚠ Écriture refusée · reprise en file', raison)
+  const texte = /connexion à la base/.test(raison)
+    ? ['⚠ Connexion fermée · réouverture automatique', 'Travail conservé en file']
+    : /ne peuvent pas être enregistrés/.test(raison)
+      ? ['⚠ Aplats, images et traits doux non enregistrables', 'Exporte en .encre pour les conserver']
+      : /document précédent/.test(raison)
+        ? ['⚠ Écriture du document précédent perdue', 'Ouvre ce document et vérifie']
+        : ['⚠ Écriture refusée · travail conservé · reprise en file']
+  // Une cause avec deux données garde deux lectures, jamais un paragraphe.
+  montrerBandeau(texte.join('\n'), raison)
 }
 
 /**

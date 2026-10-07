@@ -5527,7 +5527,7 @@
             <button class="ui-aide-lien" data-ui-aide="aide-partager-encre">Lire dans l’Aide ›</button>
           </div>
         </div>
-        <div class="ui-lecture" id="encre-import-lecture">Import : document remplacé, secours téléchargé.</div>
+        <div class="ui-lecture" id="encre-import-lecture" data-ui-lignes><div>Import : document remplacé</div><div>Secours téléchargé</div></div>
         <div class="ui-lecture" id="encre-exclusions" data-ui-lignes aria-live="polite"><div class="ui-alerte" role="alert">⚠ .encre : traits effacés exclus.</div></div>
         <button id="exp-encre" class="pop-action" title="Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre">
           Exporter le document (.encre)
@@ -5565,7 +5565,7 @@
           </button>
           <button id="ref-retirer" class="pop-action sobre" title="Retirer l’image">✕ Retirer</button>
         </div>
-        <div class="ui-lecture">Référence temporaire, absente des exports.</div>
+        <div class="ui-lecture" data-ui-lignes><div>Référence temporaire</div><div>Absente des exports</div></div>
       </div>
       <!-- Bloc 7, T1a : neuf rangées, mêmes modèles ; sous-pages permanentes. -->
       <div class="hub-vue panneau-corps" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
@@ -6151,7 +6151,7 @@
          la règle UX exige un indicateur ET une sortie, la sortie est ici de
          recharger, pas de masquer le symptôme. -->
     <div id="sans-sauvegarde" role="alert" aria-live="assertive" hidden>
-      <span id="sans-sauvegarde-texte"></span>
+      <span id="sans-sauvegarde-texte" data-ui-lignes></span>
       <button id="sans-sauvegarde-export" type="button">Exporter maintenant</button>
       <button id="sans-sauvegarde-recharger" type="button">Recharger</button>
     </div>
@@ -6889,7 +6889,7 @@
         <div class="ui-entete">
           <h3 class="ui-titre">Choisir une action</h3>
           <button class="ui-info" data-ui-info aria-label="Aide : choix du QuickMenu" aria-expanded="false" aria-controls="qm-bulle">ⓘ</button>
-          <div class="ui-bulle" id="qm-bulle" role="note" hidden><span class="ui-bulle-texte">Maintiens un secteur pour changer son action.<br>Chaque choix affiche son effet.</span></div>
+          <div class="ui-bulle" id="qm-bulle" role="note" hidden><span class="ui-bulle-texte">Maintiens un secteur pour changer son action.<br>Survole un choix pour lire son effet.</span></div>
         </div>
         <div id="qm-actions"></div>
       </div>
