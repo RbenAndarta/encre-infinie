@@ -4,7 +4,7 @@
 
 ## État et suite
 
-Sélection/Simplifier, Ajustements, Repères, Guides, Texte, Couleurs, Studio, QuickMenu et HUD sont implémentés. Ce checkpoint corrige les lectures Galerie/Partager/Préférences/Texte et les causes/sorties du HUD. **Restent qualification globale, NR complète, captures finales et conclusion de garde.** Les résultats interrompus ne sont pas des preuves.
+Sélection/Simplifier, Ajustements, Repères, Guides, Texte, Couleurs, Studio, QuickMenu et HUD sont implémentés. Prose finale a/b1/b verte ; **54 paires AVANT/APRÈS** archivées aux deux tailles dans preuves/t1b2/final-base et final-patch. **Restent NR complète, requalification de la CP fatale sur la base et compte rendu final.** Les résultats interrompus ne sont pas des preuves.
 
 ## Corrections de sortie
 
@@ -37,6 +37,7 @@ Le serveur temporaire servait /base sans redirection /base/. L’URL relative de
 |---|---|---|---|
 | Prose a, final | 178/0/26 | 178/0/26 | complet, CP toutes détectées |
 | Prose b1, final | 340/0/84 | 340/0/84 | complet, CP toutes détectées |
+| Prose b, final | requalification CP en attente | 612/0/166 | complet, aucune CP ratée sur le patch |
 | Texte, police réparée | 31/1/9 | à rejouer | base qualifiée |
 | ui-p0b, police réparée | 48/0/5 | à rejouer | base qualifiée |
 | Prose b, première correction | à rejouer | 606/4/162 | avant séparation du conflit, pas le patch final |
