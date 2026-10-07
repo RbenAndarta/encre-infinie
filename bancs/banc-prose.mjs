@@ -80,7 +80,7 @@ function snapshot(arg) {
   if (!shown(root) && arg.root !== '#quickmenu') throw new Error('Surface non ouverte : ' + arg.root)
   const normal = (s) => s.replace(/\s+/gu, ' ').trim()
   const mots = (s) => (s.match(/[\p{L}\p{N}]+(?:[’'\-][\p{L}\p{N}]+)*/gu) ?? []).length
-  const known = 'p,.sel-rgl-note,.sous-libelle,.lecture,.ui-lecture,[data-ui-lecture],[data-ui-lignes],.ui-lignes,.cc-aide,.cc-alerte,.aj-aide,#ajust-portee,#tx-compte,.gal-meta,.gal-alerte,.gal-secours-meta,.gal-secours-regle,#refajust-info,#ajust-lecture,#pref-gestes-conflit,#pref-courbe-globale .pref-courbe-pied>span,#region-info,#rejeu-texte,#sans-sauvegarde-texte,#filet-texte,#pilotage-texte'
+  const known = 'h1,h2,h3,h4,h5,h6,p,.sel-rgl-note,.sous-libelle,.lecture,.ui-lecture,[data-ui-lecture],[data-ui-lignes],.ui-lignes,.cc-aide,.cc-alerte,.aj-aide,#ajust-portee,#tx-compte,.gal-meta,.gal-alerte,.gal-secours-meta,.gal-secours-regle,#refajust-info,#ajust-lecture,#pref-gestes-conflit,#pref-courbe-globale .pref-courbe-pied>span,#region-info,#rejeu-texte,#sans-sauvegarde-texte,#filet-texte,#pilotage-texte'
   const skip = 'button,label,select,textarea,input,canvas,svg,[role="tooltip"],.ui-bulle,#rep-liste,#gal-liste,#palette-list,.calque-nom,.tx-nom,#info-doc.ui-document-nom'
   const out = []
   const add = (e, text, origine, forceReading = false) => {
@@ -148,7 +148,7 @@ async function contrePreuves(page, j, width) {
   await page.keyboard.press('Escape') // ferme le compagnon avant de viser la barre
   await ouvrirPreferences(page)
   const clean = await page.evaluate(snapshot, { root: '#hub-vue-prefs', name: 'neutre' })
-  for (const [name, tag, classe] of [['phrase', 'p', ''], ['div-sans-classe', 'div', ''], ['faux-etat', 'div', 'lecture ui-lecture'], ['faux-conteneur', 'div', 'ui-lignes']]) {
+  for (const [name, tag, classe] of [['phrase', 'p', ''], ['titre-long', 'h3', ''], ['div-sans-classe', 'div', ''], ['faux-etat', 'div', 'lecture ui-lecture'], ['faux-conteneur', 'div', 'ui-lignes']]) {
     await page.evaluate(([t, c, nom]) => {
       const e = document.createElement(t)
       e.id = 't1-injection'; e.className = c
@@ -514,7 +514,7 @@ async function contrePreuveAlerte(page, j, nom, sel, width) {
 async function mesureSurete(page, j, nom, root, width, height) {
   const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
   row.red = row.violations > 0
-  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte', '#palette', '#couleur-fenetre'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
+  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte', '#palette', '#couleur-fenetre', '#studio'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
   records.push(row)
   j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
   await capture(page, 'surete-' + nom, width, height)
@@ -922,6 +922,29 @@ async function galerieOccupee(page, j, width) {
   j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
+/** Refus du grain réellement issu des facettes, avant tout réglage. */
+async function studioB2(page, j, width, height) {
+  for (const outil of ['highlight', 'aerographe']) {
+    await page.goto(BASE + '/?seed=1', {waitUntil:'load'}); await page.waitForFunction(() => window.__encre)
+    if (outil === 'aerographe') { await ouvrirPreferences(page); await page.locator('#pref-experimental').check(); await page.keyboard.press('Escape') }
+    const choisi = await page.evaluate(o => window.__encre.tools.choisirBrosse(o), outil)
+    j.cas(`${width} · Studio brosse choisie`, true, choisi, choisi === true)
+    if (!choisi) throw Error('Prémisse : brosse refusée')
+    await page.click('#btn-modify')
+    await page.locator('#studio-sections button').filter({hasText:/^Grain$/}).click()
+    const f = await page.evaluate(() => window.__encre.tools.facets().grain)
+    const trouves = await page.evaluate(raison => { const es = [...document.querySelectorAll('#studio-reglages .sous-libelle')].filter(e => e.title === raison && e.checkVisibility()); if(es.length === 1) es[0].setAttribute('data-prose-grain',''); return es.length }, f.raison)
+    j.cas(`${width} · Studio refus présent`, 1, trouves, trouves === 1)
+    if(trouves !== 1) throw Error('Prémisse : refus grain absent')
+    const av = await alerteVisible(page, '[data-prose-grain]')
+    j.cas(`${width} · Studio ${outil} refus réel`, 'grain inactif, cause et sortie visibles', {f,av}, !f.actif && f.raisonCourte.length > 0 && av.visible && (outil === 'highlight' ? /opaque.*remonte.*100/i.test(av.texte) : /doux.*choisis.*opaque/i.test(av.texte)))
+    await signauxB1(page, j, 'Grain refusé', '[data-prose-grain]', width)
+    await contrePreuveAlerte(page, j, 'Grain refusé', '[data-prose-grain]', width)
+    await mesureSurete(page, j, 'studio-grain-'+outil, '#studio', width, height)
+    await page.keyboard.press('Escape')
+  }
+}
+
 /** L’original corrompu reste intact avant édition de la palette récupérée. */
 async function couleursB2(page, j, width, height) {
   const ancien = await page.evaluate(() => ['encre-palettes-v2', 'encre-palette-v1'].map(k => [k, localStorage.getItem(k)]))
@@ -1091,7 +1114,7 @@ async function selectionB2(page, j, width) {
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
-const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition', ...cases.filter(c => c.name.startsWith('couleurs-')).map(c => c.name)])
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition', ...cases.filter(c => c.name.startsWith('studio-')).map(c => c.name), ...cases.filter(c => c.name.startsWith('couleurs-')).map(c => c.name)])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
@@ -1133,6 +1156,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
       const contrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('studio-'))) ? [['studio T1b-2', () => studioB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('couleurs-'))) ? [['couleurs T1b-2', () => couleursB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('texte'))) ? [['texte T1b-2', () => texteB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('guides-'))) ? [['guides T1b-2', () => guidesB2(page, j, width, height)]] : []),

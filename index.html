@@ -3694,6 +3694,7 @@
         text-align: right;
         font-variant-numeric: tabular-nums;
       }
+      #studio .sous-libelle.ui-alerte { color: var(--alerte); }
       #studio .sous-libelle {
         margin: 0 0 6px;
         font-size: 0.75rem;
@@ -6501,6 +6502,13 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-studio-mesures" tabindex="-1"><h3>Studio : lectures et matériel</h3>
+            <p>Filtre : écart maximal dans les virages, sans retard en ligne droite. Stabilisation : retard estimé pour un geste à 2,5 px/ms ; la conversion en pixels prend une cadence de référence fixe de 240 Hz. Le nombre d’échantillons dépend du réglage.</p>
+            <p>Une pression constante dans le dernier essai ne donne aucune variation par la pression. Souris et doigt simulent la pression ; un stylet la mesure. La moyenne de l’essai pilote la lecture de couleur.</p>
+            <p>Inclinaison : maximum vu pendant la session, depuis la verticale ; Aucune inclinaison reçue signifie un maximum de 0° : souris, doigt, stylet sans capteur ou stylet tenu verticalement. La largeur affichée est le facteur à cet angle maximal.</p>
+            <p>Grain : taille pour tout le document ; encre opaque seulement. Remonter l’opacité à 100 % permet le grain sur un ruban. Pour un trait doux, choisir une brosse opaque ; le grain de couverture n’est pas encore disponible.</p>
+            <p>L’opacité selon la pression est figée dans le trait au posé. Les lectures et réglages concernent les traits suivants ; les essais restent dans le bloc d’essai.</p>
+          </section>
           <section id="aide-couleurs" tabindex="-1"><h3>Couleurs et palettes</h3>
             <p>La palette cochée fournit les couleurs du pied sur tous les onglets. Glisser une rangée permet de réordonner les palettes. Une palette vide reçoit la couleur courante avec + palette.</p>
             <p>Un thème change le fond, les six couleurs par défaut et l’encre courante. Les traits posés ne changent jamais. Si le fond a été modifié à la main, retaper sa vignette rétablit le thème.</p>
@@ -6803,6 +6811,8 @@
     <div id="studio" role="dialog" aria-modal="true" aria-labelledby="studio-titre">
       <nav class="studio-nav" aria-label="Sections du Studio">
         <h2 class="studio-titre" id="studio-titre">Studio de brosse</h2>
+        <button class="ui-info" data-ui-info aria-label="Hypothèses : mesures du Studio" aria-expanded="false" aria-controls="studio-prose-bulle">ⓘ</button>
+        <div class="ui-bulle" id="studio-prose-bulle" role="note" hidden><span class="ui-bulle-texte">2,5 px/ms · 240 Hz.<br>Écart des virages.</span></div>
         <div class="studio-apercu">
           <canvas id="studio-apercu" aria-hidden="true"></canvas>
           <div class="studio-nom" id="studio-outil"></div>

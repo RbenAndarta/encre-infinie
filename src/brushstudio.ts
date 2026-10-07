@@ -1,3 +1,4 @@
+import { fermerBulles } from './panneau-ui'
 import { jeton, onApparence } from './theme'
 /**
  * BRUSH STUDIO — la coquille (vague 4, tranche 3). DOM pur, hors chemin chaud.
@@ -341,6 +342,7 @@ let padOutil = ''
  * sa touche a été consommée (Échap ne doit pas, en plus, désélectionner). */
 export function closeStudio(): boolean {
   if (!ouvert || el === null) return false
+  fermerBulles(el)
   ouvert = false
   el.classList.remove('ouvert')
   modifyBtn?.classList.remove('actif')
@@ -809,6 +811,7 @@ function sousLibelle(host: HTMLElement, texte: string, astuce = ''): HTMLDivElem
   const d = document.createElement('div')
   d.className = 'sous-libelle'
   d.textContent = texte
+  if (texte.startsWith('⚠')) { d.classList.add('ui-alerte'); d.setAttribute('role', 'alert'); d.setAttribute('aria-live', 'polite') }
   if (astuce !== '') d.title = astuce
   host.appendChild(d)
   return d
@@ -1740,12 +1743,12 @@ function construireSections(): void {
         ? '—'
         : r.travers < 0.05
           ? 'aucun'
-          : `jusqu'à ${r.travers} px dans les virages — aucun retard en ligne`
+          : `${r.travers} px`
       retardStab.textContent = !ed
         ? '—'
         : r.echantillons < 0.5
           ? 'aucun'
-          : `~${vir(r.echantillons)} échantillons (~${r.px} px à ${vir(VITESSE_REF)} px/ms, stylet ${r.hz} Hz)`
+          : `~${r.px} px · ${vir(r.echantillons)} échantillons`
     }
   })
 
@@ -1828,7 +1831,7 @@ function construireSections(): void {
     )
     const lignDurete = durete.input.parentElement!
     // Dit POURQUOI l'embout est grisé : une couverture est ronde par construction.
-    const noteDoux = sousLibelle(host, 'Trait doux : embout toujours rond, bord réglé par la dureté')
+    const noteDoux = sousLibelle(host, 'Embout rond · dureté réglable')
     return () => {
       const f = t().facets()
       cocher(bRond, f.tip === 'round')
@@ -1864,6 +1867,7 @@ function construireSections(): void {
     // Le REFUS qui mord (curseur grisé) se dit en une ligne, sous le curseur
     // qu'il grise ; la raison entière du modèle reste en infobulle.
     const pourquoi = sousLibelle(host, '')
+    pourquoi.id = 'studio-grain-alerte'
     pourquoi.style.display = 'none'
     // A82 n°1 : la taille va à l'HÔTE (réglage de document), qui ne repasse
     // pas par `refreshControls` — sans ce `refresh`, la capsule restait sur
@@ -1876,7 +1880,7 @@ function construireSections(): void {
     taille.input.max = String(GRAIN_BORNES.echelle.max)
     taille.input.step = '1'
     // La PORTÉE reste dite : ce curseur change toutes les brosses grainées.
-    sousLibelle(host, 'Pour tout le document, pas par brosse')
+    sousLibelle(host, 'Tout le document')
     return () => {
       const f = t().facets()
       c.input.min = String(f.grain.min)
@@ -1890,7 +1894,13 @@ function construireSections(): void {
       // Le refus se DIT, et seulement quand il mord : sa ligne COURTE en clair,
       // remède compris (A82 n°3 — la couper à sa première proposition perdait
       // « remonte l'opacité à 100 % »), la raison entière en infobulle.
-      pourquoi.textContent = f.grain.raisonCourte
+      pourquoi.textContent = f.grain.raisonCourte === '' ? '' : f.durete.actif
+        ? '⚠ Trait doux · choisis une brosse opaque'
+        : '⚠ Encre opaque · remonte l’opacité à 100 %'
+      pourquoi.classList.toggle('ui-alerte', f.grain.raisonCourte !== '')
+      if (f.grain.raisonCourte !== '') pourquoi.setAttribute('role', 'alert')
+      else pourquoi.removeAttribute('role')
+      pourquoi.setAttribute('aria-live', 'polite')
       pourquoi.title = f.grain.raison
       pourquoi.style.display = f.grain.raisonCourte === '' ? 'none' : ''
     }
@@ -1978,7 +1988,7 @@ function construireSections(): void {
      * un matériel que je ne peux pas tester. Elle est tirée du dernier essai du
      * bloc, où la pression est stockée BRUTE.
      */
-    const lecPression = lecture(host, 'Pression du dernier essai')
+    const lecPression = lecture(host, 'Pression d’essai')
     return () => {
       const ed = t().facets().size.actif && t().facets().eraserMode === null
       for (const canal of CANAUX) {
@@ -2002,16 +2012,16 @@ function construireSections(): void {
       lecCouleur.textContent = !ed
         ? '—'
         : couleurNeutre()
-          ? 'aucun (tous les traits prennent la couleur primaire)'
+          ? 'Primaire'
           : prim === sec && cdReglage('teinte') === 0 && cdReglage('satur') === 0 &&
               cdReglage('clarte') === 0 && cdReglage('obscurite') === 0
-            ? 'aucun VISIBLE : la secondaire est identique à la primaire'
+            ? 'Secondaire identique'
             : couleurSuitPression()
-              ? 'la couleur varie par trait, et suit la pression moyenne du geste'
-              : 'la couleur varie par trait'
+              ? 'Selon pression · variation par trait'
+              : 'Variation par trait'
       const dernier = essais[essais.length - 1]
       if (dernier === undefined) {
-        lecPression.textContent = '— (trace un trait dans le bloc d’essai)'
+        lecPression.textContent = 'Pas d’essai'
       } else {
         let somme = 0
         for (const p of dernier.pts) somme += p[2]!
@@ -2019,7 +2029,7 @@ function construireSections(): void {
         const constante = dernier.pts.every((p) => p[2] === dernier.pts[0]![2])
         // Une ligne : le verdict en clair, sa conséquence en infobulle.
         lecPression.textContent = constante
-          ? `${moy.toFixed(2)} constante — ${dernier.type}, pression non remontée`
+          ? `${moy.toFixed(2)} constante · ${dernier.type}`
           : `moyenne ${moy.toFixed(2)} — ${dernier.type}`
         lecPression.title = constante ? 'La couleur ne variera pas d’un trait à l’autre.' : ''
       }
@@ -2061,8 +2071,8 @@ function construireSections(): void {
         : a === 0
           ? 'aucun (trait uniforme)'
           : a > 0
-            ? 'les gestes rapides sont plus fins'
-            : 'les gestes lents sont plus fins'
+            ? 'Rapide = fin'
+            : 'Lent = fin'
     }
   })
 
@@ -2077,7 +2087,7 @@ function construireSections(): void {
     )
     const noteOpaP = sousLibelle(
       host,
-      'Au stylet seulement · figée dans le trait au posé',
+      'Stylet seulement',
       'Trait doux : la pression règle aussi son opacité, point par point, à travers la courbe de pression. Une souris ou un doigt ne donnent pas de pression.',
     )
 
@@ -2089,7 +2099,7 @@ function construireSections(): void {
     )
     // A82 n°5 : la limite se LIT, elle n'est plus seulement au survol — une
     // infobulle n'existe pas au doigt ni au stylet.
-    sousLibelle(host, 'Stylet seulement : souris et doigt simulent la pression')
+    sousLibelle(host, '⚠ Pression souris/doigt simulée · stylet recommandé')
     // La courbe de CETTE brosse ; celle de toutes les brosses est passée aux
     // Préférences (UI-2), et le segmenté « Cette brosse | Toutes » avec elle.
     const ed = installCourbe(host, 'brosse')
@@ -2128,7 +2138,7 @@ function construireSections(): void {
     // stylet remonte-t-il quelque chose ? » se répond par le plus grand angle
     // atteint, pas par celui d'un instant tiré au hasard d'un rafraîchissement)
     // — c'était le texte qui mentait, pas la mesure.
-    const lecTilt = lecture(host, 'Angle max vu cette session')
+    const lecTilt = lecture(host, 'Angle max')
     // Ce que la note disait du matériel passe dans l'infobulle de SA ligne : la
     // lecture qui lève le doute (leçon n°81) reste à sa place.
     lecTilt.parentElement!.title =
@@ -2189,10 +2199,10 @@ function construireSections(): void {
        */
       lecTilt.textContent =
         tiltVuMax < 0
-          ? '— (trace un trait dans le bloc d’essai)'
+          ? 'Pas d’essai'
           : tiltVuMax === 0
-            ? 'aucune inclinaison remontée (souris, doigt, ou stylet sans capteur)'
-            : `jusqu’à ${tiltVuMax.toFixed(0)}° — largeur ×${facteurTilt(tiltVuMax).toFixed(2)} à cet angle`
+            ? 'Aucune inclinaison reçue'
+            : `${tiltVuMax.toFixed(0)}° · largeur ×${facteurTilt(tiltVuMax).toFixed(2)}`
     }
   })
 

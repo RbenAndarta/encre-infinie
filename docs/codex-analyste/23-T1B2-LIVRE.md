@@ -10,7 +10,8 @@
 - **Guides : terminé et vérifié.** Lectures courtes, alertes de portée visibles avec cause et sortie ; détails dans Aide, interrupteurs existants conservés.
 - **Texte : terminé et vérifié.** Contours au futur en tête ; valeurs séparées, glyphes/police en alerte avant le posé.
 - **Couleurs : terminé et vérifié.** Détails déplacés vers ⓘ/Aide, état thème/palette court, fichier illisible et remplacement annoncés avant édition.
-- Restent **Studio, QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
+- **Studio : terminé.** Lectures courtes, hypothèses conservées en ⓘ et Aide ; grain et limite du matériel restent signalés. Banc ciblé : **48 OK / 0 KO / 26 contre-preuves** aux deux tailles.
+- Restent **QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
 - Banc complet `b` reste partiellement rouge, avec surfaces restantes nommées **T1b-2 à venir**. Mode `panneau` + `ONLY` : oracle identique, contre-preuves de prose et contrats propres au panneau ; il ne qualifie pas la NR globale.
 
 ## Checklist §2 — Sélection
@@ -67,6 +68,15 @@
 - **Fondu/geste** : réordonnancement, porteurs, sauvegarde et détachement conservés.
 - **Vérité document/rendu** : fichier original préservé avant édition, état court dit restauration et prochain remplacement ; détails dans Aide.
 
+## Checklist §2 — Studio
+
+- **Unités** : mesures retard/écart/inclinaison issues des mêmes producteurs ; vitesse de référence 2,5 px/ms et cadence fixe 240 Hz explicitées, maximum de session conservé.
+- **État transitoire** : aucune brosse ajoutée, refus grain réversible avec sa facette ; fermeture de la bulle sur closeStudio.
+- **TDZ** : bulle statique présente avant installation globale, import sans dépendance moteur.
+- **Boucle de fond** : aucun observer, rAF ou composition d’essai nouveau ; lectures sur refresh existant, textes seuls raccourcis.
+- **Fondu/geste** : bloc d’essai, snapshot, Annuler/Terminé, handles et courbes inchangés.
+- **Vérité document/rendu** : les mêmes facettes et derniers essais gouvernent les lectures ; souris/doigt explicitement simulés, refus doux/opaque distincts.
+
 ## Mesures
 
 | Panneau (mode explicitement partiel) | Base 74c3bd4 OK/KO/CP | Patch OK/KO/CP |
@@ -77,6 +87,7 @@
 | Guides 6 modes, texte 160 %, hors de portée réel, deux tailles | 10/18/8 | **28/0/16** |
 | Texte armé, composition et glyphe réellement absent, deux tailles | 6/12/10 | **20/0/16** |
 | Couleurs 5 onglets, compagnon, texte 160 %, deux replis et porte protégée | 16/26/12 | **42/0/24** |
+| Studio, 12 surfaces, refus grain réel, deux tailles | 30/18/14 | **48/0/26** |
 
 CP toutes détectées, aucune ratée. Typecheck et git diff --check verts. Garde adverse : **RAS** après correction des prémisses du banc (réouverture sans bascule d’outil), de son titre/JSON partiel et de l’activation vraiment au clavier. Ajustements : garde RAS, y compris après sortie des alertes de l’en-tête flex pour éviter leur retour à la ligne. Les prémisses vérifient 1 trait verrouillé, 1 image et une encre libre ; masque réel inversé. Masquer les alertes ou retirer rôle/couleur fait tomber le banc. Aucun oracle assoupli. Les contrats de sûreté globaux a/b1/b, la NR et les autres panneaux ne sont **pas encore qualifiés** sur cette tranche.
 
@@ -99,3 +110,5 @@ Guides : garde RAS après correction de la cause « ailleurs » et du point d’
 T1b-2a : interface des cinq panneaux terminée ; garde Texte RAS, tsc vert. Compteur caractères lu à son emplacement visible #tx-compte, CP zéro déplacée sur le même compteur. Les assertions futur/contours avant fiche et lettres non pleines sont conservées. Aide/Échap sans composition laisse le document intact ; lien caché en saisie. Guides sauvegardés **e54bf49** ; push manuel réussi, malgré collision du hook concurrent (remote déjà au bon SHA). NR complète à jouer en fin de tranche ; aucune qualification globale revendiquée.
 
 Couleurs : garde RAS et tsc vert. Replis v1 lisible/absente réellement injectés ; original v2 gardé, prochaine modification OU activation annoncée. Alertes en lectures courtes à 160 %, aucun masquage. Porte interdite pendant composition/Ajustements, réactualisée au clic ⓘ après la fin de texte. Les décors sont rattachés/détachés explicitement ; unicité dans le bon hôte requise ; CP ferme le compagnon avant de viser Actions. T1b-2a **fd04fc3** poussée (collision hook, seconde tentative manuelle déjà à jour).
+
+Studio : garde RAS, tsc vert et banc ciblé vert après rebuild. Chaque titre H3 est contrôlé séparément par l’oracle ; la contre-preuve d’un titre long tombe. Le refus de grain conserve cause, ⚠, couleur alerte et rôle live/alert pour Highlight et Aérographe ; la limite souris/doigt reste visible en six mots. Le panneau ajoute ses mesures fixes à l’Aide et ferme la bulle avec le Studio. **Checkpoint à committer : Studio fait ; reste QuickMenu, HUD, NR globale et captures finales.**
