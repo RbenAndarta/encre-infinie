@@ -8,7 +8,8 @@
 - **Ajustements : terminé et vérifié.** Valeurs en lignes précréées à froid ; compte des exclusions, masque inversé et limites de rendu visibles. La barre active donne une bulle statique ; le lien d’Aide est dans le menu, pour éviter d’annuler un réglage avec Échap depuis l’Aide.
 - **Repères : terminé et vérifié.** Prose vers ⓘ et Aide ; état vide court. Structure de liste et pellicule intactes.
 - **Guides : terminé et vérifié.** Lectures courtes, alertes de portée visibles avec cause et sortie ; détails dans Aide, interrupteurs existants conservés.
-- Reste **Texte**, puis T1b-2b **Couleurs, Studio, QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
+- **Texte : terminé et vérifié.** Contours au futur en tête ; valeurs séparées, glyphes/police en alerte avant le posé.
+- Reste, puis T1b-2b **Couleurs, Studio, QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
 - Banc complet `b` reste partiellement rouge, avec surfaces restantes nommées **T1b-2 à venir**. Mode `panneau` + `ONLY` : oracle identique, contre-preuves de prose et contrats propres au panneau ; il ne qualifie pas la NR globale.
 
 ## Checklist §2 — Sélection
@@ -47,6 +48,15 @@
 - **Fondu/geste** : moteur, handles et assistance inchangés ; consigne Perspective seulement à l’entrée sans point de fuite.
 - **Vérité document/rendu** : mêmes mode, angle, nombre de points et état horsDePortee ; assistance d’une grille conservée explicitement quand le guide est invisible.
 
+## Checklist §2 — Texte
+
+- **Unités** : taille et contour en px de dessin existants, compte des glyphes issu de la même mise ; aucune conversion.
+- **État transitoire** : aucune composition ou police ajoutée ; bulles fermées avec le panneau. Gardes de chargement et absence de police conservées.
+- **TDZ** : import du helper sans dépendance moteur ; accès uniquement après installation et ouverture du panneau.
+- **Boucle de fond** : lectures sur événement d’interface, sous le garde panneauOuvert ; une seule mise et le même préchauffage, aucune composition supplémentaire par frame.
+- **Fondu/geste** : édition, annulation, posé et toast final inchangés ; toast d’armement et porte Aide seulement avant la saisie ; en composition, résumé statique sans lien (Échap dans Aide pourrait poser le bloc).
+- **Vérité document/rendu** : ennuis garde une seule source, version courte pour le panneau et détaillée pour le toast/modèle ; avertissement de contours avant les valeurs et avant pose.
+
 ## Mesures
 
 | Panneau (mode explicitement partiel) | Base 74c3bd4 OK/KO/CP | Patch OK/KO/CP |
@@ -55,6 +65,7 @@
 | Ajustements, 6 surfaces + calque mixte et masque inversé, deux tailles | 6/28/8 | **34/0/28** |
 | Repères vide et 40 repères, deux tailles | 4/4/8 | **8/0/8** |
 | Guides 6 modes, texte 160 %, hors de portée réel, deux tailles | 10/18/8 | **28/0/16** |
+| Texte armé, composition et glyphe réellement absent, deux tailles | 6/12/10 | **20/0/16** |
 
 CP toutes détectées, aucune ratée. Typecheck et git diff --check verts. Garde adverse : **RAS** après correction des prémisses du banc (réouverture sans bascule d’outil), de son titre/JSON partiel et de l’activation vraiment au clavier. Ajustements : garde RAS, y compris après sortie des alertes de l’en-tête flex pour éviter leur retour à la ligne. Les prémisses vérifient 1 trait verrouillé, 1 image et une encre libre ; masque réel inversé. Masquer les alertes ou retirer rôle/couleur fait tomber le banc. Aucun oracle assoupli. Les contrats de sûreté globaux a/b1/b, la NR et les autres panneaux ne sont **pas encore qualifiés** sur cette tranche.
 
@@ -73,3 +84,5 @@ Sauvegarde Sélection **e8f60f9**, push manuel confirmé. Ajustements : sauvegar
 Repères : garde adverse RAS, tsc vert ; compte réel de 40 repères exigé par le banc. Ajustements sauvegardés **f1a6c30**, push manuel confirmé (le journal commun du hook reste sur 74c3bd4).
 
 Guides : garde RAS après correction de la cause « ailleurs » et du point d’insertion du toast Perspective (tsc les a contrôlés). Le banc lit horsDePortee réel ; ancre trop loin puis rechoisie, rôle/couleur/symbole/visibilité sabotés avec le même oracle. Repères sauvegardés **8025962**, hook puis push manuel confirmés.
+
+T1b-2a : interface des cinq panneaux terminée ; garde Texte RAS, tsc vert. Compteur caractères lu à son emplacement visible #tx-compte, CP zéro déplacée sur le même compteur. Les assertions futur/contours avant fiche et lettres non pleines sont conservées. Aide/Échap sans composition laisse le document intact ; lien caché en saisie. Guides sauvegardés **e54bf49** ; push manuel réussi, malgré collision du hook concurrent (remote déjà au bon SHA). NR complète à jouer en fin de tranche ; aucune qualification globale revendiquée.

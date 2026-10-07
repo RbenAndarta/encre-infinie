@@ -513,7 +513,7 @@ async function contrePreuveAlerte(page, j, nom, sel, width) {
 async function mesureSurete(page, j, nom, root, width, height) {
   const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
   row.red = row.violations > 0
-  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
+  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
   records.push(row)
   j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
   await capture(page, 'surete-' + nom, width, height)
@@ -685,6 +685,14 @@ async function palettesEtGlyphes(page, j, width, height) {
   await page.evaluate(() => window.__encre.texteOps.pretes())
   await page.click('#btn-texte')
   const avant = await empreinteDocument(page)
+  const porte = page.locator('[aria-controls="tx-bulle"]')
+  j.cas(`${width} · Texte porte avant saisie`, 1, await porte.count(), await porte.count() === 1)
+  if (await porte.count() === 1) {
+    await porte.click(); await page.click('#tx-aide-lien'); await page.keyboard.press('Escape')
+    const fin = await page.evaluate(() => ({ aide: document.getElementById('aide').classList.contains('ouvert'), composition: window.__encre.texte().composition }))
+    j.cas(`${width} · Texte Aide Échap sans posé`, 'Aide fermée, aucune composition, document intact', fin, !fin.aide && fin.composition === null && await empreinteDocument(page) === avant)
+    await page.click('#btn-texte')
+  }
   await page.evaluate(() => { window.__encre.texteOps.ouvrir(600, 420); window.__encre.texteOps.taper('A' + String.fromCodePoint(0x10ffff)) })
   const modele = await page.evaluate(() => window.__encre.texte())
   const av = await alerteVisible(page, '#tx-note')
@@ -913,6 +921,30 @@ async function galerieOccupee(page, j, width) {
   j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
+/** Glyphe réellement absent : avertir avant le posé sans changer le document. */
+async function texteB2(page, j, width, height) {
+  await sceneSurete(page, 'glyphes-absents')
+  await page.evaluate(() => window.__encre.texteOps.pretes()); await page.click('#btn-texte')
+  const avant = await empreinteDocument(page)
+  const porte = page.locator('[aria-controls="tx-bulle"]')
+  j.cas(`${width} · Texte porte avant saisie`, 1, await porte.count(), await porte.count() === 1)
+  if (await porte.count() === 1) {
+    await porte.click(); await page.click('#tx-aide-lien'); await page.keyboard.press('Escape')
+    const fin = await page.evaluate(() => ({ aide: document.getElementById('aide').classList.contains('ouvert'), composition: window.__encre.texte().composition }))
+    j.cas(`${width} · Texte Aide Échap sans posé`, 'Aide fermée, aucune composition, document intact', fin, !fin.aide && fin.composition === null && await empreinteDocument(page) === avant)
+    await page.click('#btn-texte')
+  }
+  await page.evaluate(() => { window.__encre.texteOps.ouvrir(600, 420); window.__encre.texteOps.taper('A' + String.fromCodePoint(0x10ffff)) })
+  const modele = await page.evaluate(() => window.__encre.texte()), av = await alerteVisible(page, '#tx-note')
+  j.cas(`${width} · Texte glyphe absent avant posé`, 'U+10FFFF absent, importer annoncé, document inchangé', { ennuis: modele.ennuis, av }, modele.composition?.texte === 'A' + String.fromCodePoint(0x10ffff) && /absent/i.test(modele.ennuis ?? '') && av.visible && /absents.*importe.*police/i.test(av.texte) && await empreinteDocument(page) === avant)
+  await signauxB1(page, j, 'Glyphe absent', '#tx-note', width)
+  const lien = await page.locator('#tx-aide-lien').count() ? await page.locator('#tx-aide-lien').evaluate(e => e.hidden) : false
+  j.cas(`${width} · Texte porte interdite en composition`, 'lien Aide caché, résumé disponible', lien, lien === true)
+  await contrePreuveAlerte(page, j, 'Glyphe absent', '#tx-note', width)
+  await mesureSurete(page, j, 'texte-glyphe', '#texte', width, height)
+  await page.keyboard.press('Escape')
+}
+
 /** Guide réellement hors de portée après plongée décentrée. */
 async function guidesB2(page, j, width, height) {
   await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
@@ -1028,7 +1060,7 @@ async function selectionB2(page, j, width) {
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
-const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160'])
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition'])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
@@ -1070,6 +1102,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
       const contrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('texte'))) ? [['texte T1b-2', () => texteB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('guides-'))) ? [['guides T1b-2', () => guidesB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('ajust-'))) ? [['ajustements T1b-2', () => ajustB2(page, cdp, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('selection-'))) ? [['sélection T1b-2', () => selectionB2(page, j, width)]] : []),

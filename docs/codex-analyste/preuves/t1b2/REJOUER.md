@@ -17,3 +17,5 @@ Ajustements : remplacer ONLY par `ajust-menu,ajust-actif-hsb,ajust-actif-curves,
 Repères : ONLY=reperes-vide,reperes-40, mêmes commandes partielles et deux tailles. Les 40 repères sont vérifiés dans le document avant la mesure.
 
 Guides : ONLY=guides-aucun,guides-symetrie,guides-grille,guides-iso,guides-points,guides-perspective,guides-texte160. Plongée décentrée ×10²⁰ pour produire horsDePortee=loin ; rechoisir doit retirer l’alerte.
+
+Texte : ONLY=texte,texte-composition. Inclut U+10FFFF, signal d’alerte et CP, porte Aide avant saisie, Échap sans posé, lien inactif pendant composition.

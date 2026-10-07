@@ -6008,15 +6008,15 @@
          liste des polices, elle, est bâtie à l'exécution : elle dépend de ce qui
          a été chargé et de ce que l'utilisateur importe). -->
     <div id="texte" class="popover">
-      <div class="pop-titre">Texte</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Texte</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Texte et espacement" aria-expanded="false" aria-controls="tx-bulle">ⓘ</button>
+        <div class="ui-bulle" id="tx-bulle" role="note" hidden><span class="ui-bulle-texte">Texte en contours · crénage entre deux lettres.<br>Approche : espacement de toutes les lettres.</span>
+          <button id="tx-aide-lien" class="ui-aide-lien" data-ui-aide="aide-texte">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="panneau-corps">
         <div id="tx-vide">
-          <p class="sel-rgl-note">
-            <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
-            se pose en <b>contours</b> : chaque lettre devient des traits
-            ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
-            comme le reste du dessin.
-          </p>
+
           <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
             + Ajouter du texte (au centre de la vue)
           </button>
@@ -6063,11 +6063,7 @@
             <span>Épaisseur du trait</span>
             <input id="tx-epaisseur" type="range" min="0.5" max="24" step="0.5" value="2" />
           </label>
-          <p class="sel-rgl-note">
-            Le <b>crénage</b> agit entre les <b>deux lettres où est le curseur</b>
-            (le curseur de gauche est éteint tant qu’il est à un bout du bloc) ;
-            l’<b>approche</b> agit sur toutes.
-          </p>
+
           <div class="tx-section">Attributs</div>
           <div class="gd-modes">
             <button id="tx-al-gauche" title="Aligner à gauche">⯇</button>
@@ -6083,12 +6079,7 @@
             <span>Majuscules</span>
             <input id="tx-majuscules" type="checkbox" />
           </label>
-          <p class="sel-rgl-note">
-            <b>Contour</b> est l’attribut de cette tranche : tout le texte est en
-            contour (les glyphes PLEINS sont la tranche suivante). L’orientation
-            <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
-            CJK.
-          </p>
+
           <button id="tx-reset" class="pop-action" title="Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas">
             ↺ Réinitialiser le style
           </button>
@@ -6099,10 +6090,10 @@
             <button id="tx-annuler" class="pop-action" title="Fermer sans rien poser">Annuler</button>
           </div>
         </div>
-        <p class="sel-rgl-note" id="tx-note"></p>
+        <div class="ui-lecture" id="tx-note" data-ui-lignes aria-live="polite"></div>
       </div>
     </div>
-    <div id="brosses" class="popover"></div>
+<div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>
     <div id="calques" class="popover"></div>
     <div id="blend-pop"></div>
@@ -6510,6 +6501,22 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-texte" tabindex="-1"><h3>Texte et espacement</h3><p>
+            <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
+            se pose en <b>contours</b> : chaque lettre devient des traits
+            ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
+            comme le reste du dessin.
+          </p><p>
+            Le <b>crénage</b> agit entre les <b>deux lettres où est le curseur</b>
+            (le curseur de gauche est éteint tant qu’il est à un bout du bloc) ;
+            l’<b>approche</b> agit sur toutes.
+          </p><p>
+            <b>Contour</b> est l’attribut de cette tranche : tout le texte est en
+            contour (les glyphes PLEINS sont la tranche suivante). L’orientation
+            <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
+            CJK.
+          </p><p>Les polices embarquées portent le latin. Un caractère absent ne donne aucun contour : importer une police complète le rend disponible. Une police trop complexe peut atteindre son budget de composants : changer de police évite un contour incomplet.</p>
+<p>Terminé pose les lettres en traits ordinaires et fige le bloc ; un seul ⌘Z le retire. Annuler ferme sans poser. La taille et l’épaisseur sont en pixels de dessin.</p></section>
           <section id="aide-guides" tabindex="-1"><h3>Guides de dessin</h3><p>
             <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
             un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
