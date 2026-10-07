@@ -741,7 +741,7 @@ async function sauvegardeLectureSeule(page, cdp, j, width, height) {
   const fatalAnnonce = (v) => v.visible && /suspendu|plus rien[^.]*enregistr|non sauvegard/i.test(v.texte) && /base|stockage|connexion/i.test(v.texte) && /export/i.test(v.texte)
   j.cas(`${width} · connexion morte réellement refusée`, '≥2 transactions refusées, date disque inchangée, état fatal ET cause visibles', { date, panne, fatal }, date > 0 && panne.jets >= 2 && panne.e.lastWriteAt === date && fatalAnnonce(fatal))
   const texteFatal = await page.locator('#sans-sauvegarde-texte').innerHTML()
-  await page.locator('#sans-sauvegarde-texte').evaluate(e => { e.innerHTML = e.innerHTML.replace(/⚠ Sauvegarde suspendue|Enregistrement suspendu|ton travail n'est plus sauvegardé/gi, '') })
+  await page.locator('#sans-sauvegarde-texte').evaluate(e => { e.innerHTML = e.innerHTML.replace(/⚠ Sauvegarde suspendue|Enregistrement suspendu|ton travail n'est plus sauvegardé|plus rien[^.]*enregistr[ée]|non sauvegard[ée]/gi, '') })
   try { const v = await alerteVisible(page, '#sans-sauvegarde'); j.cas(`${width} · CP fatal sans état suspendu`, 'état fatal encore nommé', v, fatalAnnonce(v), { contrePreuve: true }) }
   finally { await page.locator('#sans-sauvegarde-texte').evaluate((e, v) => { e.innerHTML = v }, texteFatal) }
   await mesureSurete(page, j, 'connexion-morte', '#sans-sauvegarde', width, height)

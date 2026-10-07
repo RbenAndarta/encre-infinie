@@ -35,9 +35,13 @@ Le serveur temporaire servait /base sans redirection /base/. L’URL relative de
 
 | Banc | Base | Patch | Portée |
 |---|---|---|---|
+| Prose a, final | 178/0/26 | 178/0/26 | complet, CP toutes détectées |
+| Prose b1, final | 340/0/84 | 340/0/84 | complet, CP toutes détectées |
 | Texte, police réparée | 31/1/9 | à rejouer | base qualifiée |
 | ui-p0b, police réparée | 48/0/5 | à rejouer | base qualifiée |
 | Prose b, première correction | à rejouer | 606/4/162 | avant séparation du conflit, pas le patch final |
+
+Pré-NR b après corrections : **612/0/166**. La campagne finale rejoue le sabotage réel QuickMenu. Base b initiale **442/148/100**, avec deux CP fatales ratées artificiellement parce que le sabotage laissait le motif ancien « plus rien ne sera enregistré ». Le sabotage retire désormais toutes les annonces de cet état ; base b à requalifier. Le serveur corrigé est archivé dans preuves/t1b2/outils/server.mjs.
 
 Les bancs ciblés historiques étaient verts pour les neuf panneaux ; ils ne remplacent pas la campagne finale. Les anciens chiffres NR interrompus sont conservés dans les logs mais exclus du tableau final.
 
