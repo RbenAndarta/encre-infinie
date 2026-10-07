@@ -7,7 +7,8 @@
 - **Sélection/halo et Simplifier : terminé et vérifié.** Explications dans ⓘ et Aide ; Halo d’affichage ; réduction, déviation et aperçu partiel en lignes séparées. Limite « Sans aperçu · ⌘Z pour revenir » visible avant Appliquer.
 - **Ajustements : terminé et vérifié.** Valeurs en lignes précréées à froid ; compte des exclusions, masque inversé et limites de rendu visibles. La barre active donne une bulle statique ; le lien d’Aide est dans le menu, pour éviter d’annuler un réglage avec Échap depuis l’Aide.
 - **Repères : terminé et vérifié.** Prose vers ⓘ et Aide ; état vide court. Structure de liste et pellicule intactes.
-- Restent **Guides, Texte**, puis T1b-2b **Couleurs, Studio, QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
+- **Guides : terminé et vérifié.** Lectures courtes, alertes de portée visibles avec cause et sortie ; détails dans Aide, interrupteurs existants conservés.
+- Reste **Texte**, puis T1b-2b **Couleurs, Studio, QuickMenu et HUD**. Les préférences rafale/pression déjà livrées en T1a ne sont pas reprises.
 - Banc complet `b` reste partiellement rouge, avec surfaces restantes nommées **T1b-2 à venir**. Mode `panneau` + `ONLY` : oracle identique, contre-preuves de prose et contrats propres au panneau ; il ne qualifie pas la NR globale.
 
 ## Checklist §2 — Sélection
@@ -37,6 +38,15 @@
 - **Fondu/geste** : rowdrag, dossiers, dépôt et navigation intacts ; uniquement prose et porte d’Aide.
 - **Vérité document/rendu** : état vide toujours établi sur reperes.length, aucune lecture de mesh.
 
+## Checklist §2 — Guides
+
+- **Unités** : pas conservé en unités du dessin et angle en degrés, calcul existant ; aucun seuil moteur changé.
+- **État transitoire** : aucun drapeau du guide ; alerte DOM dit loin ou ailleurs dans le zoom (y compris branche/nœud orphelin), suit horsDePortee à chaque actualisation, rôle/couleur retirés quand il redevient joignable.
+- **TDZ** : références DOM déclarées près du panneau et affectées dans installGuides, avant son premier rendu.
+- **Boucle de fond** : deux lignes statiques, écritures comparées ; aucune création de nœud, boucle, observer ou rAF nouveau par déplacement du guide.
+- **Fondu/geste** : moteur, handles et assistance inchangés ; consigne Perspective seulement à l’entrée sans point de fuite.
+- **Vérité document/rendu** : mêmes mode, angle, nombre de points et état horsDePortee ; assistance d’une grille conservée explicitement quand le guide est invisible.
+
 ## Mesures
 
 | Panneau (mode explicitement partiel) | Base 74c3bd4 OK/KO/CP | Patch OK/KO/CP |
@@ -44,6 +54,7 @@
 | Sélection + Simplifier, 1320×840 et 1470×800 | 8/10/8 | **34/0/14** |
 | Ajustements, 6 surfaces + calque mixte et masque inversé, deux tailles | 6/28/8 | **34/0/28** |
 | Repères vide et 40 repères, deux tailles | 4/4/8 | **8/0/8** |
+| Guides 6 modes, texte 160 %, hors de portée réel, deux tailles | 10/18/8 | **28/0/16** |
 
 CP toutes détectées, aucune ratée. Typecheck et git diff --check verts. Garde adverse : **RAS** après correction des prémisses du banc (réouverture sans bascule d’outil), de son titre/JSON partiel et de l’activation vraiment au clavier. Ajustements : garde RAS, y compris après sortie des alertes de l’en-tête flex pour éviter leur retour à la ligne. Les prémisses vérifient 1 trait verrouillé, 1 image et une encre libre ; masque réel inversé. Masquer les alertes ou retirer rôle/couleur fait tomber le banc. Aucun oracle assoupli. Les contrats de sûreté globaux a/b1/b, la NR et les autres panneaux ne sont **pas encore qualifiés** sur cette tranche.
 
@@ -60,3 +71,5 @@ Sur un document d’essai : sélectionner un trait, ouvrir les réglages, vérif
 Sauvegarde Sélection **e8f60f9**, push manuel confirmé. Ajustements : sauvegarde de ce compte rendu avec son code et ses preuves ; NR globale différée à la fin de la tranche.
 
 Repères : garde adverse RAS, tsc vert ; compte réel de 40 repères exigé par le banc. Ajustements sauvegardés **f1a6c30**, push manuel confirmé (le journal commun du hook reste sur 74c3bd4).
+
+Guides : garde RAS après correction de la cause « ailleurs » et du point d’insertion du toast Perspective (tsc les a contrôlés). Le banc lit horsDePortee réel ; ancre trop loin puis rechoisie, rôle/couleur/symbole/visibilité sabotés avec le même oracle. Repères sauvegardés **8025962**, hook puis push manuel confirmés.

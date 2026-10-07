@@ -513,7 +513,7 @@ async function contrePreuveAlerte(page, j, nom, sel, width) {
 async function mesureSurete(page, j, nom, root, width, height) {
   const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
   row.red = row.violations > 0
-  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
+  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
   records.push(row)
   j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
   await capture(page, 'surete-' + nom, width, height)
@@ -913,6 +913,25 @@ async function galerieOccupee(page, j, width) {
   j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
+/** Guide réellement hors de portée après plongée décentrée. */
+async function guidesB2(page, j, width, height) {
+  await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+  await page.click('#btn-guides'); await page.click('#gd-symetrie')
+  await page.evaluate(() => { const c = window.__encre.camera; c.zoomAtDirect(900, 300, 1e20 / c.tzoom) })
+  await attendre(page)
+  const g = await page.evaluate(() => window.__encre.guides())
+  j.cas(`${width} · Guides hors de portée réel`, 'hors=loin', g.horsDePortee, g.horsDePortee === 'loin')
+  if (g.horsDePortee !== 'loin') throw new Error('Prémisse guide loin absente')
+  const av = await alerteVisible(page, '#gd-note')
+  j.cas(`${width} · Guides cause et sortie`, 'trop loin et rechoisis visibles', av, av.visible && /trop loin.*rechoisis/i.test(av.texte))
+  await signauxB1(page, j, 'Guide hors de portée', '#gd-note', width)
+  if (await page.locator('#gd-note .ui-alerte').count()) await contrePreuveAlerte(page, j, 'Guide hors de portée', '#gd-note', width)
+  await mesureSurete(page, j, 'guide-loin', '#guides', width, height)
+  await page.click('#gd-symetrie'); await attendre(page)
+  const retour = await page.evaluate(() => ({ hors: window.__encre.guides().horsDePortee, alerte: document.querySelector('#gd-note .ui-alerte') !== null }))
+  j.cas(`${width} · Guides rechoisis`, 'hors vide et alerte retirée', retour, retour.hors === '' && !retour.alerte)
+}
+
 /** Pertes réelles de correction, puis masque inversé ; mêmes signaux/CP que B1. */
 async function ajustB2(page, cdp, j, width, height) {
   await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
@@ -1009,7 +1028,7 @@ async function selectionB2(page, j, width) {
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
-const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40'])
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160'])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
@@ -1051,6 +1070,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
       const contrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('guides-'))) ? [['guides T1b-2', () => guidesB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('ajust-'))) ? [['ajustements T1b-2', () => ajustB2(page, cdp, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('selection-'))) ? [['sélection T1b-2', () => selectionB2(page, j, width)]] : []),
         ...(!SURETE_SEULE ? [

@@ -5908,7 +5908,12 @@
          des kinds, pas un second éditeur). Coquille en dur, état posé par
          src/guides.ts. -->
     <div id="guides" class="popover">
-      <div class="pop-titre">Guides de dessin</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Guides de dessin</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Guides de dessin" aria-expanded="false" aria-controls="gd-bulle">ⓘ</button>
+        <div class="ui-bulle" id="gd-bulle" role="note" hidden><span class="ui-bulle-texte">Symétrie : copies du geste, annulées ensemble.<br>Grilles : espacement adapté au zoom.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-guides">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="gd-modes">
         <button id="gd-aucun" title="Éteindre le guide — le dessin redevient exactement ce qu'il est sans lui">
           Aucun
@@ -5940,24 +5945,14 @@
           <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner)">
             ✕ Retirer le point sélectionné
           </button>
-          <p class="sel-rgl-note">
-            <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
-            un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
-            horizontale par le premier point, puis la droite qui joint les deux
-            premiers.
-          </p>
+
         </div>
         <div id="gd-grille-bloc" style="display: none">
           <label class="sel-rgl">
             <span>Pas (px monde)</span>
             <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
           </label>
-          <p class="sel-rgl-note">
-            Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
-            <b>décades</b> (×10), pour que la maille reste lisible du dézoom
-            extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
-            densité à l’écran.
-          </p>
+
         </div>
         <!-- Les QUATRE modes du handbook, avec leur nombre de copies écrit dans
              l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->
@@ -5972,34 +5967,21 @@
           </button>
         </div>
         <div id="gd-rot-bloc" style="display: none">
-          <label class="sel-rgl">
-            <span>Rotationnel</span>
-            <input id="gd-rotational" type="checkbox" />
+          <label class="ui-rangee">
+            <span>Copies par rotation</span>
+            <input class="ui-interrupteur" id="gd-rotational" type="checkbox" role="switch" />
           </label>
-          <p class="sel-rgl-note">
-            Décoché = <b>miroir</b> : les copies sont retournées (un « L » devient
-            un « ⅃ »). Coché = <b>rotationnel</b> : elles sont <b>tournées</b>, le
-            « L » reste un « L ». Même nombre de copies dans les deux cas.
-            <br />
-            En rotationnel, l’<b>orientation de l’axe ne compte plus</b> :
-            <b>Verticale et Horizontale donnent le même résultat</b> (le demi-tour),
-            seule la ligne affichée change.
-          </p>
+
         </div>
         <!-- DRAWING ASSIST (8.5) : la seule chose de la vague qui touche le
              trait lui-même. L'interrupteur vit ici ET sur la rangée du calque
              (pastille « A ») — deux fenêtres sur le même état, jamais deux états. -->
         <div id="gd-assist-bloc" style="display: none">
-          <label class="sel-rgl">
-            <span>Assistance (calque actif)</span>
-            <input id="gd-assist" type="checkbox" />
+          <label class="ui-rangee">
+            <span>Dessin assisté</span>
+            <input class="ui-interrupteur" id="gd-assist" type="checkbox" role="switch" />
           </label>
-          <p class="sel-rgl-note">
-            Les tracés de ce calque se <b>calent sur le guide</b> : les huit
-            premiers pixels choisissent la direction, la suite y reste. Les autres
-            calques restent libres — la pastille <b>A</b> de leur rangée dit
-            lesquels sont assistés, et un clic dessus la retire.
-          </p>
+
         </div>
         <div id="gd-reglages" style="display: none">
           <label class="sel-rgl">
@@ -6018,7 +6000,7 @@
             ↺ Réinitialiser le guide
           </button>
         </div>
-        <p class="sel-rgl-note" id="gd-note"></p>
+        <div class="ui-lecture" id="gd-note" data-ui-lignes aria-live="polite"><div id="gd-etat"></div><div id="gd-portee"></div></div>
       </div>
     </div>
     <!-- TEXTE (vague 8, T7) — l'écran « Edit Style » du handbook, ses quatre
@@ -6528,6 +6510,32 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-guides" tabindex="-1"><h3>Guides de dessin</h3><p>
+            <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
+            un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
+            horizontale par le premier point, puis la droite qui joint les deux
+            premiers.
+          </p><p>
+            Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
+            <b>décades</b> (×10), pour que la maille reste lisible du dézoom
+            extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
+            densité à l’écran.
+          </p><p>
+            Décoché = <b>miroir</b> : les copies sont retournées (un « L » devient
+            un « ⅃ »). Coché = <b>rotationnel</b> : elles sont <b>tournées</b>, le
+            « L » reste un « L ». Même nombre de copies dans les deux cas.
+            <br />
+            En rotationnel, l’<b>orientation de l’axe ne compte plus</b> :
+            <b>Verticale et Horizontale donnent le même résultat</b> (le demi-tour),
+            seule la ligne affichée change.
+          </p><p>
+            Les tracés de ce calque se <b>calent sur le guide</b> : les huit
+            premiers pixels choisissent la direction, la suite y reste. Les autres
+            calques restent libres — la pastille <b>A</b> de leur rangée dit
+            lesquels sont assistés, et un clic dessus la retire.
+          </p><p>Symétrie : le nœud bleu déplace le centre, le vert tourne le faisceau ; Maj maintenue donne des crans de 15°. Un ⌘Z retire le coup entier et toutes ses copies.</p>
+<p>Un guide trop loin ou posé dans un autre nœud du zoom profond peut être invisible. Pour une grille, l’assistance suit encore les directions si elle est allumée ; pour la symétrie, rien n’est tracé ni répliqué. Rechoisir le mode ramène le guide au centre en gardant son style. Réinitialiser remet aussi couleur, opacité, épaisseur et inclinaison d’usine.</p>
+<p>Perspective : un point définit l’horizon horizontal ; deux points définissent l’horizon qui les joint ; le troisième est le point vertical. Les points sont déplaçables en touchant leur nœud.</p></section>
           <section id="aide-reperes" tabindex="-1"><h3>Repères</h3>
             <p>Poser un repère enregistre la vue courante : son centre, son zoom et son inclinaison. Les trois vues du haut sont calculées à la volée, jamais enregistrées.</p>
             <p>Créer un dossier, puis y glisser des repères, permet de les ranger. Copier le lien de la vue donne une adresse qui rouvre le dessin à cette vue.</p>

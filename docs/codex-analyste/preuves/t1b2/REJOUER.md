@@ -15,3 +15,5 @@ L’oracle complet est conservé. Le filtre limite les surfaces, sans modifier l
 Ajustements : remplacer ONLY par `ajust-menu,ajust-actif-hsb,ajust-actif-curves,ajust-actif-gradient,ajust-actif-noise,ajust-actif-bloom` et les dossiers de sortie par prose-ajust-base/patch. Le décor réel mixte et le masque inversé sont inclus ; alertes, couleur, rôle et visibilité sont contrôlés avant validation.
 
 Repères : ONLY=reperes-vide,reperes-40, mêmes commandes partielles et deux tailles. Les 40 repères sont vérifiés dans le document avant la mesure.
+
+Guides : ONLY=guides-aucun,guides-symetrie,guides-grille,guides-iso,guides-points,guides-perspective,guides-texte160. Plongée décentrée ×10²⁰ pour produire horsDePortee=loin ; rechoisir doit retirer l’alerte.

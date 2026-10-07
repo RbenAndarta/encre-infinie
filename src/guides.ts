@@ -2341,6 +2341,7 @@ export function setModeGuide(m: GuideMode, centre?: CentreGuide): void {
   hote?.repeindre()
   hote?.enregistrer()
   majPanneau()
+  if (m === 'perspective' && modeAvant !== m && etat.pf.length === 0) hote?.toast('Touche le canevas pour poser un point de fuite · trois maximum')
 }
 
 /**
@@ -2427,6 +2428,8 @@ export function resetGuide(centre?: CentreGuide): void {
 
 let elPanneau: HTMLElement | null = null
 let elNote: HTMLElement | null = null
+let elEtat: HTMLElement | null = null
+let elPortee: HTMLElement | null = null
 
 function bouton(id: string): HTMLButtonElement | null {
   return document.getElementById(id) as HTMLButtonElement | null
@@ -2463,7 +2466,7 @@ function majPanneau(): void {
   if (cpt !== null) {
     cpt.textContent =
       etat.pf.length === 0
-        ? 'Aucun point de fuite — touche le canevas pour en poser un.'
+        ? '0 point de fuite'
         : `${etat.pf.length} point${etat.pf.length > 1 ? 's' : ''} de fuite${pfSelection >= 0 ? ` · n°${pfSelection + 1} sélectionné` : ''}`
   }
   const ps = document.getElementById('gd-pas') as HTMLInputElement | null
@@ -2485,61 +2488,32 @@ function majPanneau(): void {
   if (o !== null) o.value = String(Math.round(etat.opacite * 100))
   const ep = document.getElementById('gd-epaisseur') as HTMLInputElement | null
   if (ep !== null) ep.value = String(etat.epaisseur)
-  if (elNote !== null) elNote.textContent = note()
+  if (elEtat !== null) {
+    const texte = note(), alerte = texte.startsWith('⚠')
+    if (elEtat.textContent !== texte) elEtat.textContent = texte
+    if (elEtat.classList.contains('ui-alerte') !== alerte) elEtat.classList.toggle('ui-alerte', alerte)
+    if (alerte && elEtat.getAttribute('role') !== 'alert') elEtat.setAttribute('role', 'alert')
+    else if (!alerte && elEtat.hasAttribute('role')) elEtat.removeAttribute('role')
+  }
+  if (elPortee !== null) {
+    const texte = horsDePortee === '' ? '' : estGrille()
+      ? 'Assistance conservée si active' : 'Aucune réplique ici'
+    if (elPortee.textContent !== texte) elPortee.textContent = texte
+  }
 }
 
 /** Ce que le panneau DIT du guide courant. Une seule source pour la phrase :
  * elle nomme le mode, le nombre de copies et l'inclinaison — un chiffre affiché
  * sans ses hypothèses est invérifiable (leçon n°78). */
 function note(): string {
-  if (etat.mode === 'aucun') {
-    return 'Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.'
-  }
-  // L'état « allumé mais invisible » se DIT ici tant qu'il dure (A74), avec sa
-  // raison et ce qu'il éteint VRAIMENT : l'assistance d'une grille ne lit que
-  // les directions des familles, pas l'ancre — elle contraint toujours.
-  if (horsDePortee !== '') {
-    const ou =
-      horsDePortee === 'loin'
-        ? 'il est trop loin de cette vue'
-        : 'il a été posé à un autre endroit du zoom profond'
-    const effet = estGrille()
-      ? 'la grille n’est pas tracée ici ; l’assistance, qui ne suit que ses directions, reste active si elle est allumée'
-      : 'rien n’est tracé ni répliqué'
-    // Les DEUX sorties, la douce d'abord (A74c) : rechoisir le guide garde son
-    // style ; « Réinitialiser » remet aussi couleur, opacité, épaisseur et
-    // inclinaison d'usine.
-    return `Centre du guide HORS DE PORTÉE ici : ${ou}, ${effet}. Rechoisis « ${BOUTON_MODE[etat.mode]} » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).`
-  }
-  if (estPerspective()) {
-    if (etat.pf.length === 0) {
-      return 'PERSPECTIVE — touche le canevas pour poser un point de fuite (3 au maximum). Les rayons convergent vers lui ; la ligne d’horizon se déduit des points posés.'
-    }
-    const quoi =
-      etat.pf.length === 1
-        ? '1 point : les fuyantes convergent, l’horizon passe par lui'
-        : etat.pf.length === 2
-          ? '2 points : l’horizon est la droite qui les joint, les verticales restent parallèles'
-          : '3 points : le troisième est le point vertical, hors de l’horizon'
-    return `PERSPECTIVE, ${quoi}. Touche un nœud pour le déplacer, le canevas pour en poser un de plus. Guide VISUEL seulement — rien ne cale les traits.`
-  }
-  if (estGrille()) {
-    const nom =
-      etat.mode === 'grille' ? 'GRILLE 2D' : etat.mode === 'iso' ? 'ISOMÉTRIQUE (30° / 150° / verticale)' : 'POINTS'
-    const deg = Math.round(((etat.angle * 180) / Math.PI) % 360)
-    return `${nom}, pas de ${etat.pas} px monde, incliné de ${deg}°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).`
-  }
-  const quoi: Record<SymetrieKind, string> = {
-    v: 'Axe VERTICAL (miroir gauche / droite)',
-    h: 'Axe HORIZONTAL (miroir haut / bas)',
-    quadrant: 'QUADRANT : deux axes croisés, 4 copies',
-    radial: 'RADIAL : quatre axes, 8 copies',
-  }
+  if (etat.mode === 'aucun') return 'Aucun guide'
+  if (horsDePortee !== '') return horsDePortee === 'loin'
+    ? '⚠ Trop loin · rechoisis le guide'
+    : '⚠ Ailleurs dans le zoom · rechoisis le guide'
+  if (estPerspective()) return 'Perspective : ' + etat.pf.length + ' point(s)'
   const deg = Math.round(((etat.angle * 180) / Math.PI) % 360)
-  const type = etat.rotational
-    ? 'ROTATIONNEL (les copies sont TOURNÉES, jamais retournées)'
-    : 'MIROIR (les copies alternent de sens)'
-  return `${quoi[etat.sym]} — ${SEGMENTS[etat.sym]} copies, ${type}. Incliné de ${deg}°. Panneau ouvert : le nœud BLEU déplace le centre, le VERT tourne tout le faisceau (⇧ = crans de 15°).`
+  if (estGrille()) return `${BOUTON_MODE[etat.mode]} · ${etat.pas} unités · ${deg}°`
+  return `${SEGMENTS[etat.sym]} copies · ${etat.rotational ? 'Rotation' : 'Miroir'} · ${deg}°`
 }
 
 export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void {
@@ -2547,6 +2521,8 @@ export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void 
   gfx.label = 'guides'
   elPanneau = document.getElementById('guides')
   elNote = document.getElementById('gd-note')
+  elEtat = document.getElementById('gd-etat')
+  elPortee = document.getElementById('gd-portee')
   if (elPanneau === null || elNote === null) {
     console.warn('[encre] Guides : coquille absente du DOM')
     return

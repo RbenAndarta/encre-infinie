@@ -1,0 +1,52 @@
+
+> encre-infinie@0.1.0 banc:prose
+> node bancs/banc-prose.mjs
+
+
+══ PROSE T1b PARTIEL · guides-aucun,guides-symetrie,guides-grille,guides-iso,guides-points,guides-perspective,guides-texte160 — phrases, Préférences, sûreté ══
+  · 1320×840 · guides-aucun | 0 phrase >8 mots hors Aide | {"chars":11,"violations":0,"fautes":[]} | OK
+  · 1320×840 · guides-symetrie | 0 phrase >8 mots hors Aide | {"chars":22,"violations":0,"fautes":[]} | OK
+  · 1320×840 · guides-grille | 0 phrase >8 mots hors Aide | {"chars":24,"violations":0,"fautes":[]} | OK
+  · 1320×840 · guides-iso | 0 phrase >8 mots hors Aide | {"chars":29,"violations":0,"fautes":[]} | OK
+  · 1320×840 · guides-points | 0 phrase >8 mots hors Aide | {"chars":24,"violations":0,"fautes":[]} | OK
+  · 1320×840 · guides-perspective | 0 phrase >8 mots hors Aide | {"chars":40,"violations":0,"fautes":[]} | OK
+  · 1320×840 · guides-texte160 | 0 phrase >8 mots hors Aide | {"chars":24,"violations":0,"fautes":[]} | OK
+  · 1320 · Guides hors de portée réel | hors=loin | loin | OK
+  · 1320 · Guides cause et sortie | trop loin et rechoisis visibles | {"present":true,"visible":true,"texte":"⚠ Trop loin · rechoisis le guide Aucune réplique ici","role":null,"live":"polite"} | OK
+  · 1320 · Guide hors de portée signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":1,"valides":true,"live":"polite"} | OK
+  ⊘ 1320 · CP Guide hors de portée sans symbole | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Guide hors de portée sans couleur | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP Guide hors de portée sans rôle | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1320 · CP sûreté Guide hors de portée masquée | doit tomber : perte active encore visible | {"present":true,"visible":false,"texte":"⚠ Trop loin · rechoisis le guideAucune réplique ici","role":null,"live":"polite"} | TOMBE (bon)
+  · 1320 · sûreté guide-loin prose | 0 phrase >8 mots, une ligne par donnée | {"chars":51,"fautes":[]} | OK
+  · 1320 · Guides rechoisis | hors vide et alerte retirée | {"hors":"","alerte":false} | OK
+  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":4,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":4,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":4,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1320 · erreurs console | 0 | [] | OK
+  · 1470×800 · guides-aucun | 0 phrase >8 mots hors Aide | {"chars":11,"violations":0,"fautes":[]} | OK
+  · 1470×800 · guides-symetrie | 0 phrase >8 mots hors Aide | {"chars":22,"violations":0,"fautes":[]} | OK
+  · 1470×800 · guides-grille | 0 phrase >8 mots hors Aide | {"chars":24,"violations":0,"fautes":[]} | OK
+  · 1470×800 · guides-iso | 0 phrase >8 mots hors Aide | {"chars":29,"violations":0,"fautes":[]} | OK
+  · 1470×800 · guides-points | 0 phrase >8 mots hors Aide | {"chars":24,"violations":0,"fautes":[]} | OK
+  · 1470×800 · guides-perspective | 0 phrase >8 mots hors Aide | {"chars":40,"violations":0,"fautes":[]} | OK
+  · 1470×800 · guides-texte160 | 0 phrase >8 mots hors Aide | {"chars":24,"violations":0,"fautes":[]} | OK
+  · 1470 · Guides hors de portée réel | hors=loin | loin | OK
+  · 1470 · Guides cause et sortie | trop loin et rechoisis visibles | {"present":true,"visible":true,"texte":"⚠ Trop loin · rechoisis le guide Aucune réplique ici","role":null,"live":"polite"} | OK
+  · 1470 · Guide hors de portée signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {"total":1,"valides":true,"live":"polite"} | OK
+  ⊘ 1470 · CP Guide hors de portée sans symbole | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Guide hors de portée sans couleur | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP Guide hors de portée sans rôle | doit tomber : signal complet | {"total":1,"valides":false,"live":"polite"} | TOMBE (bon)
+  ⊘ 1470 · CP sûreté Guide hors de portée masquée | doit tomber : perte active encore visible | {"present":true,"visible":false,"texte":"⚠ Trop loin · rechoisis le guideAucune réplique ici","role":null,"live":"polite"} | TOMBE (bon)
+  · 1470 · sûreté guide-loin prose | 0 phrase >8 mots, une ligne par donnée | {"chars":51,"fautes":[]} | OK
+  · 1470 · Guides rechoisis | hors vide et alerte retirée | {"hors":"","alerte":false} | OK
+  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":4,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":4,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":4,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1470 · erreurs console | 0 | [] | OK
+  ── 28 OK · 0 KO · 16 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

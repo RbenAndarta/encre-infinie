@@ -1,0 +1,825 @@
+{
+  "BASE": "http://127.0.0.1:4199/base",
+  "etape": "b",
+  "mode": "panneau-partiel",
+  "filtre": [
+    "guides-aucun",
+    "guides-symetrie",
+    "guides-grille",
+    "guides-iso",
+    "guides-points",
+    "guides-perspective",
+    "guides-texte160"
+  ],
+  "couvertureEtapeComplete": false,
+  "texte": "\n══ PROSE T1b PARTIEL · guides-aucun,guides-symetrie,guides-grille,guides-iso,guides-points,guides-perspective,guides-texte160 — phrases, Préférences, sûreté ══\n  ✗ 1320×840 · guides-aucun | 0 phrase >8 mots hors Aide | {\"chars\":87,\"violations\":1,\"fautes\":[{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.\",\"length\":87,\"words\":15,\"lines\":2,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1320×840 · guides-symetrie | 0 phrase >8 mots hors Aide | {\"chars\":541,\"violations\":2,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.\",\"length\":337,\"words\":50,\"lines\":8,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"Axe VERTICAL (miroir gauche / droite) — 2 copies, MIROIR (les copies alternent de sens). Incliné de 0°. Panneau ouvert : le nœud BLEU déplace le centre, le VERT tourne tout le faisceau (⇧ = crans de 15°).\",\"length\":204,\"words\":33,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1320×840 · guides-grille | 0 phrase >8 mots hors Aide | {\"chars\":705,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":5,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":268,\"words\":48,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1320×840 · guides-iso | 0 phrase >8 mots hors Aide | {\"chars\":732,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":5,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"ISOMÉTRIQUE (30° / 150° / verticale), pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":295,\"words\":50,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1320×840 · guides-points | 0 phrase >8 mots hors Aide | {\"chars\":702,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":5,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"POINTS, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":265,\"words\":47,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1320×840 · guides-perspective | 0 phrase >8 mots hors Aide | {\"chars\":411,\"violations\":3,\"fautes\":[{\"id\":\"gd-pf-compte\",\"tag\":\"P\",\"text\":\"Aucun point de fuite — touche le canevas pour en poser un.\",\"length\":58,\"words\":11,\"lines\":2,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Touche le canevas pour poser un point de fuite (3 au maximum), un nœud pour le déplacer. La ligne d'horizon se déduit : horizontale par le premier point, puis la droite qui joint les deux premiers.\",\"length\":197,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"PERSPECTIVE — touche le canevas pour poser un point de fuite (3 au maximum). Les rayons convergent vers lui ; la ligne d’horizon se déduit des points posés.\",\"length\":156,\"words\":26,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1320×840 · guides-texte160 | 0 phrase >8 mots hors Aide | {\"chars\":705,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":7,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":268,\"words\":48,\"lines\":9,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  · 1320 · Guides hors de portée réel | hors=loin | loin | OK\n  · 1320 · Guides cause et sortie | trop loin et rechoisis visibles | {\"present\":true,\"visible\":true,\"texte\":\"Centre du guide HORS DE PORTÉE ici : il est trop loin de cette vue, rien n’est tracé ni répliqué. Rechoisis « Symétrie » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).\",\"role\":null,\"live\":null} | OK\n  ✗ 1320 · Guide hors de portée signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {\"total\":0,\"valides\":true,\"live\":null} | KO\n  ✗ 1320 · sûreté guide-loin prose | 0 phrase >8 mots, une ligne par donnée | {\"chars\":582,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.\",\"length\":337,\"words\":50,\"lines\":11,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"Centre du guide HORS DE PORTÉE ici : il est trop loin de cette vue, rien n’est tracé ni répliqué. Rechoisis « Symétrie » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).\",\"length\":245,\"words\":41,\"lines\":7,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  · 1320 · Guides rechoisis | hors vide et alerte retirée | {\"hors\":\"\",\"alerte\":false} | OK\n  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"P\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":4,\"reading\":false,\"origine\":\"texte non classé\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":true,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\",\"lecture sur plusieurs lignes\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK\n  · 1320 · erreurs console | 0 | [] | OK\n  ✗ 1470×800 · guides-aucun | 0 phrase >8 mots hors Aide | {\"chars\":87,\"violations\":1,\"fautes\":[{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.\",\"length\":87,\"words\":15,\"lines\":2,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1470×800 · guides-symetrie | 0 phrase >8 mots hors Aide | {\"chars\":541,\"violations\":2,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.\",\"length\":337,\"words\":50,\"lines\":8,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"Axe VERTICAL (miroir gauche / droite) — 2 copies, MIROIR (les copies alternent de sens). Incliné de 0°. Panneau ouvert : le nœud BLEU déplace le centre, le VERT tourne tout le faisceau (⇧ = crans de 15°).\",\"length\":204,\"words\":33,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1470×800 · guides-grille | 0 phrase >8 mots hors Aide | {\"chars\":705,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":5,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":268,\"words\":48,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1470×800 · guides-iso | 0 phrase >8 mots hors Aide | {\"chars\":732,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":5,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"ISOMÉTRIQUE (30° / 150° / verticale), pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":295,\"words\":50,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1470×800 · guides-points | 0 phrase >8 mots hors Aide | {\"chars\":702,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":5,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"POINTS, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":265,\"words\":47,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1470×800 · guides-perspective | 0 phrase >8 mots hors Aide | {\"chars\":411,\"violations\":3,\"fautes\":[{\"id\":\"gd-pf-compte\",\"tag\":\"P\",\"text\":\"Aucun point de fuite — touche le canevas pour en poser un.\",\"length\":58,\"words\":11,\"lines\":2,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Touche le canevas pour poser un point de fuite (3 au maximum), un nœud pour le déplacer. La ligne d'horizon se déduit : horizontale par le premier point, puis la droite qui joint les deux premiers.\",\"length\":197,\"words\":35,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"PERSPECTIVE — touche le canevas pour poser un point de fuite (3 au maximum). Les rayons convergent vers lui ; la ligne d’horizon se déduit des points posés.\",\"length\":156,\"words\":26,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  ✗ 1470×800 · guides-texte160 | 0 phrase >8 mots hors Aide | {\"chars\":705,\"violations\":3,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.\",\"length\":198,\"words\":35,\"lines\":6,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.\",\"length\":239,\"words\":42,\"lines\":7,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).\",\"length\":268,\"words\":48,\"lines\":9,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  · 1470 · Guides hors de portée réel | hors=loin | loin | OK\n  · 1470 · Guides cause et sortie | trop loin et rechoisis visibles | {\"present\":true,\"visible\":true,\"texte\":\"Centre du guide HORS DE PORTÉE ici : il est trop loin de cette vue, rien n’est tracé ni répliqué. Rechoisis « Symétrie » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).\",\"role\":null,\"live\":null} | OK\n  ✗ 1470 · Guide hors de portée signal d’alerte | ⚠ + couleur alerte + rôle live/alert | {\"total\":0,\"valides\":true,\"live\":null} | KO\n  ✗ 1470 · sûreté guide-loin prose | 0 phrase >8 mots, une ligne par donnée | {\"chars\":582,\"fautes\":[{\"id\":\"sel-rgl-note\",\"tag\":\"P\",\"text\":\"Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.\",\"length\":337,\"words\":50,\"lines\":11,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true},{\"id\":\"gd-note\",\"tag\":\"P\",\"text\":\"Centre du guide HORS DE PORTÉE ici : il est trop loin de cette vue, rien n’est tracé ni répliqué. Rechoisis « Symétrie » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).\",\"length\":245,\"words\":41,\"lines\":7,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true}]} | KO\n  · 1470 · Guides rechoisis | hors vide et alerte retirée | {\"hors\":\"\",\"alerte\":false} | OK\n  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"P\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":4,\"reading\":false,\"origine\":\"texte non classé\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":3,\"reading\":true,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\",\"lecture sur plusieurs lignes\"],\"fail\":true} | TOMBE (bon)\n  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {\"id\":\"t1-injection\",\"tag\":\"DIV\",\"text\":\"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.\",\"length\":87,\"words\":14,\"lines\":4,\"reading\":false,\"origine\":\"bloc\",\"reasons\":[\"phrase >8 mots\"],\"fail\":true} | TOMBE (bon)\n  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK\n  · 1470 · erreurs console | 0 | [] | OK\n  ── 10 OK · 18 KO · 8 contre-preuve(s), 0 ratée(s)\n  ✗ 18 cas en échec",
+  "vert": false,
+  "code": 1,
+  "ok": 10,
+  "ko": 18,
+  "cp": 8,
+  "cpRatee": 0,
+  "rougeConnu": 0,
+  "detteSoldee": 0,
+  "nonJoues": 0,
+  "records": [
+    {
+      "case": "guides-aucun",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.",
+          "length": 87,
+          "words": 15,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 1,
+      "chars": 87,
+      "maxChars": 87,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-symetrie",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.",
+          "length": 337,
+          "words": 50,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "Axe VERTICAL (miroir gauche / droite) — 2 copies, MIROIR (les copies alternent de sens). Incliné de 0°. Panneau ouvert : le nœud BLEU déplace le centre, le VERT tourne tout le faisceau (⇧ = crans de 15°).",
+          "length": 204,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 541,
+      "maxChars": 337,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-grille",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 268,
+          "words": 48,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 705,
+      "maxChars": 268,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-iso",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "ISOMÉTRIQUE (30° / 150° / verticale), pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 295,
+          "words": 50,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 732,
+      "maxChars": 295,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-points",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "POINTS, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 265,
+          "words": 47,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 702,
+      "maxChars": 265,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-perspective",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "gd-pf-compte",
+          "tag": "P",
+          "text": "Aucun point de fuite — touche le canevas pour en poser un.",
+          "length": 58,
+          "words": 11,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Touche le canevas pour poser un point de fuite (3 au maximum), un nœud pour le déplacer. La ligne d'horizon se déduit : horizontale par le premier point, puis la droite qui joint les deux premiers.",
+          "length": 197,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "PERSPECTIVE — touche le canevas pour poser un point de fuite (3 au maximum). Les rayons convergent vers lui ; la ligne d’horizon se déduit des points posés.",
+          "length": 156,
+          "words": 26,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 411,
+      "maxChars": 197,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-texte160",
+      "width": 1320,
+      "height": 840,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 268,
+          "words": 48,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 705,
+      "maxChars": 268,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guide-loin",
+      "width": 1320,
+      "height": 840,
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.",
+          "length": 337,
+          "words": 50,
+          "lines": 11,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "Centre du guide HORS DE PORTÉE ici : il est trop loin de cette vue, rien n’est tracé ni répliqué. Rechoisis « Symétrie » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).",
+          "length": 245,
+          "words": 41,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 582,
+      "maxChars": 337,
+      "violations": 2,
+      "red": true,
+      "tranche": "T1b-1"
+    },
+    {
+      "case": "guides-aucun",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.",
+          "length": 87,
+          "words": 15,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 1,
+      "chars": 87,
+      "maxChars": 87,
+      "violations": 1,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-symetrie",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.",
+          "length": 337,
+          "words": 50,
+          "lines": 8,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "Axe VERTICAL (miroir gauche / droite) — 2 copies, MIROIR (les copies alternent de sens). Incliné de 0°. Panneau ouvert : le nœud BLEU déplace le centre, le VERT tourne tout le faisceau (⇧ = crans de 15°).",
+          "length": 204,
+          "words": 33,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 541,
+      "maxChars": 337,
+      "violations": 2,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-grille",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 268,
+          "words": 48,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 705,
+      "maxChars": 268,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-iso",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "ISOMÉTRIQUE (30° / 150° / verticale), pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 295,
+          "words": 50,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 732,
+      "maxChars": 295,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-points",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 5,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "POINTS, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 265,
+          "words": 47,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 702,
+      "maxChars": 265,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-perspective",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "gd-pf-compte",
+          "tag": "P",
+          "text": "Aucun point de fuite — touche le canevas pour en poser un.",
+          "length": 58,
+          "words": 11,
+          "lines": 2,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Touche le canevas pour poser un point de fuite (3 au maximum), un nœud pour le déplacer. La ligne d'horizon se déduit : horizontale par le premier point, puis la droite qui joint les deux premiers.",
+          "length": 197,
+          "words": 35,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "PERSPECTIVE — touche le canevas pour poser un point de fuite (3 au maximum). Les rayons convergent vers lui ; la ligne d’horizon se déduit des points posés.",
+          "length": 156,
+          "words": 26,
+          "lines": 4,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 411,
+      "maxChars": 197,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guides-texte160",
+      "width": 1470,
+      "height": 800,
+      "tranche": "T1b-1 ou T1a livré",
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Le pas affiché n’est pas celui-ci : il suit le zoom par décades (×10), pour que la maille reste lisible du dézoom extrême au zoom profond. Ce réglage choisit la graduation, pas la densité à l’écran.",
+          "length": 198,
+          "words": 35,
+          "lines": 6,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Les tracés de ce calque se calent sur le guide : les huit premiers pixels choisissent la direction, la suite y reste. Les autres calques restent libres — la pastille A de leur rangée dit lesquels sont assistés, et un clic dessus la retire.",
+          "length": 239,
+          "words": 42,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "GRILLE 2D, pas de 100 px monde, incliné de 0°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).",
+          "length": 268,
+          "words": 48,
+          "lines": 9,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 3,
+      "chars": 705,
+      "maxChars": 268,
+      "violations": 3,
+      "allowedHelp": false,
+      "red": true
+    },
+    {
+      "case": "guide-loin",
+      "width": 1470,
+      "height": 800,
+      "root": "#guides",
+      "blocks": [
+        {
+          "id": "sel-rgl-note",
+          "tag": "P",
+          "text": "Décoché = miroir : les copies sont retournées (un « L » devient un « ⅃ »). Coché = rotationnel : elles sont tournées, le « L » reste un « L ». Même nombre de copies dans les deux cas. En rotationnel, l’orientation de l’axe ne compte plus : Verticale et Horizontale donnent le même résultat (le demi-tour), seule la ligne affichée change.",
+          "length": 337,
+          "words": 50,
+          "lines": 11,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        },
+        {
+          "id": "gd-note",
+          "tag": "P",
+          "text": "Centre du guide HORS DE PORTÉE ici : il est trop loin de cette vue, rien n’est tracé ni répliqué. Rechoisis « Symétrie » ci-dessus pour le ramener au centre de la vue, style gardé (« Réinitialiser » le ramène aussi, mais remet le style d’usine).",
+          "length": 245,
+          "words": 41,
+          "lines": 7,
+          "reading": false,
+          "origine": "bloc",
+          "reasons": [
+            "phrase >8 mots"
+          ],
+          "fail": true
+        }
+      ],
+      "blockCount": 2,
+      "chars": 582,
+      "maxChars": 337,
+      "violations": 2,
+      "red": true,
+      "tranche": "T1b-1"
+    }
+  ]
+}

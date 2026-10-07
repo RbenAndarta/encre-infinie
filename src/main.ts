@@ -30813,7 +30813,7 @@ installPrefs({
 })
 onPopoverChange(() => {
   if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
-  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes']) {
+  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes', 'guides']) {
     const panneau = document.getElementById(id)
     if (panneau !== null && !panneau.classList.contains('ouvert')) fermerBulles(panneau)
   }
