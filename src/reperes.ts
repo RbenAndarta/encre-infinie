@@ -913,11 +913,10 @@ function rendre(): void {
   if (reperes.length === 0) {
     const vide = document.createElement('p')
     vide.className = 'rep-vide'
-    vide.textContent = 'Aucun repère. « ＋ Poser un repère » enregistre la vue courante.'
+    vide.textContent = 'Aucun repère'
     listeEl.appendChild(vide)
   }
-  noteEl.textContent =
-    'Un repère garde le CENTRE, le zoom et l’inclinaison de ta vue. Les trois du haut sont calculés à la volée, jamais enregistrés.'
+  noteEl.textContent = ''
 }
 
 export function rafraichirReperes(): void {

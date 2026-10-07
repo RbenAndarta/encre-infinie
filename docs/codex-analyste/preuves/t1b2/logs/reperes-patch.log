@@ -1,0 +1,24 @@
+
+> encre-infinie@0.1.0 banc:prose
+> node bancs/banc-prose.mjs
+
+
+══ PROSE T1b PARTIEL · reperes-vide,reperes-40 — phrases, Préférences, sûreté ══
+  · 1320×840 · reperes-vide | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  · 1320×840 · reperes-40 | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  ⊘ 1320 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1320 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1320 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1320 · erreurs console | 0 | [] | OK
+  · 1470×800 · reperes-vide | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  · 1470×800 · reperes-40 | 0 phrase >8 mots hors Aide | {"chars":0,"violations":0,"fautes":[]} | OK
+  ⊘ 1470 · CP phrase | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"P","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP div-sans-classe | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"texte non classé","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-etat | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":2,"reading":true,"origine":"bloc","reasons":["phrase >8 mots","lecture sur plusieurs lignes"],"fail":true} | TOMBE (bon)
+  ⊘ 1470 · CP faux-conteneur | doit tomber : phrase injectée refusée | {"id":"t1-injection","tag":"DIV","text":"Cette phrase permanente possède beaucoup trop de mots pour passer le contrôle de prose.","length":87,"words":14,"lines":3,"reading":false,"origine":"bloc","reasons":["phrase >8 mots"],"fail":true} | TOMBE (bon)
+  · 1470 · témoin lecture courte | aucun refus ajouté | 0 | OK
+  · 1470 · erreurs console | 0 | [] | OK
+  ── 8 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

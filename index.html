@@ -5881,7 +5881,12 @@
          en regardant le canvas bouger derrière. Coquille en dur, liste garnie
          par src/reperes.ts. -->
     <div id="reperes" class="popover">
-      <div class="pop-titre">Repères</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Repères</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Repères" aria-expanded="false" aria-controls="rep-bulle">ⓘ</button>
+        <div class="ui-bulle" id="rep-bulle" role="note" hidden><span class="ui-bulle-texte">Vue enregistrée : centre, zoom et inclinaison.<br>Trois vues calculées, sans enregistrement.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-reperes">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="rep-barre">
         <button id="rep-ajouter" class="pop-action" title="Enregistrer la vue courante (centre, zoom, inclinaison)">
           ＋ Poser un repère
@@ -5895,7 +5900,7 @@
         <button id="rep-lien" class="pop-action sobre" title="Copier une adresse qui rouvre le canvas sur la vue courante">
           ⧉ Copier le lien de la vue
         </button>
-        <p class="sel-rgl-note" id="rep-note"></p>
+        <p class="sel-rgl-note" id="rep-note" hidden></p>
       </div>
     </div>
     <!-- GUIDES DE DESSIN (vague 8, T1) : l'écran d'édition, COMMUN à tous les
@@ -6523,6 +6528,10 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-reperes" tabindex="-1"><h3>Repères</h3>
+            <p>Poser un repère enregistre la vue courante : son centre, son zoom et son inclinaison. Les trois vues du haut sont calculées à la volée, jamais enregistrées.</p>
+            <p>Créer un dossier, puis y glisser des repères, permet de les ranger. Copier le lien de la vue donne une adresse qui rouvre le dessin à cette vue.</p>
+          </section>
           <section id="aide-ajustements" tabindex="-1"><h3>Ajustements et masque</h3>
         <p class="sel-rgl-note aj-moitie">
           <b>Corrections</b> — vectorielles : la couleur de tes traits est

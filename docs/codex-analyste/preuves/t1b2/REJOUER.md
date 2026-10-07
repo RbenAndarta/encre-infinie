@@ -13,3 +13,5 @@ node node_modules/typescript/bin/tsc --noEmit
 L’oracle complet est conservé. Le filtre limite les surfaces, sans modifier les assertions ; le mode panneau garde les CP de prose et les contrats propres au panneau, et marque le titre et bilan **PARTIEL**. Contre-preuves Simplifier : vraie sélection, alerte avant validation ; cacher l’alerte, ôter son rôle ou sa couleur fait tomber le même prédicat, restauration finally. Les portes d’Aide sont éprouvées par Tab puis Enter. Échap vide déjà la sélection sur la base, donc ⌘A la recrée pour le second contrat.
 
 Ajustements : remplacer ONLY par `ajust-menu,ajust-actif-hsb,ajust-actif-curves,ajust-actif-gradient,ajust-actif-noise,ajust-actif-bloom` et les dossiers de sortie par prose-ajust-base/patch. Le décor réel mixte et le masque inversé sont inclus ; alertes, couleur, rôle et visibilité sont contrôlés avant validation.
+
+Repères : ONLY=reperes-vide,reperes-40, mêmes commandes partielles et deux tailles. Les 40 repères sont vérifiés dans le document avant la mesure.
