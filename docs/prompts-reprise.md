@@ -1,5 +1,65 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🌙 2026-10-08 (~02:30) — T1b-2 FINIE PAR CODEX (491d8f5 sur `t1b2-wip`) ; REPRISE = VÉRIFIER PUIS REPORTER SUR vague10-theme
+>
+> **Prompt de reprise** : « Reprends T1b-2 depuis le bandeau 🌙 du 08/10 en tête de `docs/prompts-reprise.md`. »
+> Reda a demandé (07/10 midi) de lancer T1b-2 chez Codex tout de suite, sans attendre le 11/10 : c'est fait. Codex a FINI ; rien ne tourne.
+>
+> **Où est le travail**
+> - Branche `t1b2-wip` = worktree `.claude/worktrees/codex-t1`, base **74c3bd4**, HEAD **491d8f5**, poussée, distant = local.
+>   18 commits : des « EN COURS » par panneau, puis `fd04fc3` (T1b-2a), `57acd83` (T1b-2b, clôture) et `491d8f5` (garde de Claude + ⓘ + bancs resserrés).
+> - Compte rendu de Codex : `docs/codex-analyste/23-T1B2-LIVRE.md`, dans le worktree. On y trouve la table base → patch, les réserves et le geste de Reda. Preuves dans `docs/codex-analyste/preuves/t1b2/`.
+> - Codex : thread `01a1017b-c195-78e2-bf9a-c6c092f16ddb`, rollout `~/.codex/sessions/2026/10/03/rollout-…01a1017b…jsonl`. Son hebdo s'est remis à zéro le 07/10 à 12:47 (prochain : 14/10) ; à 02:18, 38 % hebdo.
+> - Consignes envoyées : `iter16` → `iter20` dans le scratchpad de la session 76133103 (`…/76133103-4040-47bc-b346-1bbcfbb5a3ac/scratchpad/codex/`), avec `suivre2.py` (le suivi, horloge sans la veille).
+>
+> **Ce qui est PROUVÉ (par Codex, sur 491d8f5)**
+> - `banc:prose` a / b1 / b : **190/0/28 · 356/0/86 · 748/0/162**. Sur la base 74c3bd4, l'étape b est rouge (442/148). tsc et `git diff --check` verts.
+> - NR base → patch identique sur 18 bancs. Table dans 23-T1B2-LIVRE.md ; KO préexistants inchangés. L'environnement de banc a été réparé : son serveur 4199 ne servait pas la police, et texte / texte-colonne tombaient sur une prémisse.
+> - Réserves dites, pas masquées :
+>   - empreinte du zigzag de `banc:texte` variable (1 KO de chaque côté) ;
+>   - `overlays-zoom` 98/2 base ET patch (sceneA, sceneA40 au bit) — **constat nouveau, hors T1b-2** ;
+>   - `images-magasin`, timings < 3 s : 3 KO avant, 2 après ;
+>   - `gomme-stylet`, 1 CP ratée des deux côtés.
+>
+> **Ce que Claude a vérifié lui-même (07-08/10)**
+> - Garde `hot-path-guard` (sonnet) sur 74c3bd4..91fb18f : **REFUSE**. 1 bloquant et 3 à corriger, chacun vérifié dans le code :
+>   - Échap depuis l'Aide posait le texte ou annulait le réglage : la garde de porte ne couvrait que Couleurs (`main.ts:30763`) ;
+>   - `detailBandeau` jamais remis à zéro ;
+>   - « ⚠ Vue dense / ⚠ Zoom fort » affirmés en permanence (`ajust.ts:3505`) ;
+>   - la cause réelle de l'alerte de police perdue (`texte.ts:2576`).
+>
+>   Tout est corrigé dans 491d8f5 (vu par grep). **La garde n'est PAS encore repassée.**
+> - Relu les 8 bancs modifiés : aucune assertion vraiment affaiblie ; symetrie-profonde et l'oracle de prose sont même durcis. 3 petits relâchements → resserrés dans 491d8f5.
+> - Régression visuelle trouvée grâce à une question de Reda : le ⓘ de la barre d'Ajustements devenait un grand bandeau bleu. Cause : `#ajust-barre button { flex:1; background:accent }` écrase `.ui-info`. Corrigée dans 491d8f5, avec un contrat « tout ⓘ visible ≤ 32 px, sans fond » + sa contre-preuve dans `banc:prose`.
+> - **Incident** : le modèle de RÉSERVE de Codex (16:53-17:51 le 07/10, sa limite 5 h atteinte) a écrit 7 brouillons dans l'ARBRE PRINCIPAL (bancs, index.html, main.ts, rejeu.ts, 17:06-17:10). Ce n'étaient que des versions partielles ; leur forme finale est dans t1b2-wip. Sauvegardés : `…/76133103-…/scratchpad/arbre-principal-egare-0710-1706.patch`. Arbre principal remis propre le 08/10 vers 02:25. Leçon : le cwd du thread Codex est l'arbre principal ; sa réserve n'a pas tenu « jamais l'arbre principal ». Contrôler `git -C <arbre principal> status` à CHAQUE fin de tour de Codex.
+>
+> **À FAIRE à la reprise, dans l'ordre**
+> 1. Relire la fin de 23-T1B2-LIVRE.md et le diff `57acd83..491d8f5`.
+> 2. Garde bloquante (`hot-path-guard`, sonnet) sur `57acd83..491d8f5 -- src/ index.html`, puis un coup d'œil sur `74c3bd4..57acd83` pour les fichiers que la première garde n'avait pas vus (prefs.ts, rejeu.ts).
+> 3. Rejouer SOI-MÊME `banc:prose` a / b1 / b, en couverture complète (sans `PANNEAU_SEUL` ni filtre), plus tsc. Serveur à part, jamais 5173 ni 4180 : le harnais les refuse. Recette : `npx vite build --outDir <scratchpad>/build-x` depuis le worktree, `python3 -m http.server <port libre>`, `ENCRE_URL=http://127.0.0.1:<port>/`.
+> 4. Regarder les captures `preuves/t1b2/final-patch/` et `ajust-info-apres/` avec un œil Procreate.
+> 5. Recomposer sur vague10-theme : **2 commits**, « T1b-2a : … » et « T1b-2b : … » (code + bancs + 23-T1B2-LIVRE.md + REJOUER.md + quelques captures clés). **Proposé à Reda, pas encore validé** : NE PAS reporter les ~20 Mo de preuves (311 fichiers), qui restent sur `t1b2-wip`. Le dépôt avait été ramené de 428 à 3 Mo en août : le lui redemander en une ligne.
+> 6. Leçons dans `docs/lecons-erreurs.md` :
+>    - une garde de porte écrite pour UN cas laisse les autres ouverts ;
+>    - un style écrasé par spécificité passe sous des bancs qui ne lisent que le texte ;
+>    - le cwd du thread Codex est l'arbre principal.
+> 7. Push, rebâtir 4180 (recette dans la mémoire `reda-5173-stable-agents-worktree`), puis donner à Reda le geste et la liste de ses CHOIX DE GOÛT tranchés par Codex « comme Procreate » (date courte de la Galerie, formulations du HUD…).
+>
+> **État de 4180 (aperçu donné à Reda le 08/10)** : il sert **57acd83**, worktree `…/aa7b96ca-…/scratchpad/wt-reda` → `build-reda`. Défauts connus de cet aperçu : les 4 points de la garde et le ⓘ bleu, tous corrigés depuis dans 491d8f5.
+>
+> **Constats pour la SUITE du bloc 7** (étape T3+T5 vocabulaire/composants, puis bibliothèque de brosses)
+> - « History » en anglais dans Couleurs.
+> - « Alpha Lock » en anglais dans le menu de calque ; le Verrou alpha ne s'arme qu'au clic droit (Procreate : glisser à deux doigts aussi).
+> - Lectures en police à chasse fixe (`#ajust-calque`, `#ajust-lecture` : « Breeze : 4/12 points »).
+> - L'Aérographe caché derrière Préférences → Brosses expérimentales (chez Procreate, famille visible d'office).
+> - Petit défaut hors T1b-2 : dupliquer une copie donne « Stylo 2 2 » (`tools.ts` `nomLibre` ajoute le numéro à la racine déjà numérotée). Codex l'a contourné dans la fixture au lieu de le signaler.
+>
+> **Questions de Reda traitées le 07/10 (rien à coder)**
+> - « La courbe de dégradé ne marche pas » : la Carte de dégradé recolore chaque trait selon sa CLARTÉ. 28 traits d'une seule couleur → une seule couleur (Procreate fait pareil). Sonde verte : `…/76133103-…/scratchpad/sonde-degrade.mjs`.
+> - Aérographe + Verrou alpha : ça marche. Sonde `sonde-aero-alpha.mjs` : 0 px de papier touché sous verrou, 45 771 sans ; captures envoyées à Reda.
+>
+> **Lasso** : rappelé à Reda le 07/10 ; il garde l'ordre (bloc 7 d'abord, coupe exacte ensuite).
+
 > # ☁️ 2026-10-05 (~20:45) — PASSAGE SUR CLAUDE CLOUD (Reda : 5 % d'usage local) ; REPRISE = BLOC 7 (UI comme Procreate)
 >
 > **Prompt de reprise** : « Reprends le bloc 7 depuis le bandeau ☁️ du 05/10 en tête de `docs/prompts-reprise.md`. »

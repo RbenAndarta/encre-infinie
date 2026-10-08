@@ -165,7 +165,9 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP AU 05/10 (~20:45) — PASSAGE SUR CLAUDE CLOUD ; REPRISE = bandeau ☁️ 05/10 de `docs/prompts-reprise.md`.**
+**CAP AU 08/10 (~02:30) — T1b-2 FINIE PAR CODEX (491d8f5 sur `t1b2-wip`), À VÉRIFIER PUIS REPORTER ; REPRISE = bandeau 🌙 08/10 de `docs/prompts-reprise.md`.**
+
+**CAP PRÉCÉDENT AU 05/10 (~20:45) — PASSAGE SUR CLAUDE CLOUD ; REPRISE = bandeau ☁️ 05/10 de `docs/prompts-reprise.md`.**
 Bloc 7 (UI comme Procreate) AVANT la coupe exacte du lasso (décision de Reda). T2 en cours sur la branche
 `t2-panneaux-wip` ; puis T1 (plan `docs/codex-analyste/16-PLAN-T1-PROSE.md`). Règles de Reda issues de la mémoire
 locale : `docs/memoire-locale/`. Dans le cloud, pas de hook : pousser après chaque commit.
