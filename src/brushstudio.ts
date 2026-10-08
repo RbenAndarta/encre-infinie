@@ -1894,15 +1894,18 @@ function construireSections(): void {
       // Le refus se DIT, et seulement quand il mord : sa ligne COURTE en clair,
       // remède compris (A82 n°3 — la couper à sa première proposition perdait
       // « remonte l'opacité à 100 % »), la raison entière en infobulle.
-      pourquoi.textContent = f.grain.raisonCourte === '' ? '' : f.durete.actif
+      const message = f.grain.raisonCourte === '' ? '' : f.durete.actif
         ? '⚠ Trait doux · choisis une brosse opaque'
         : '⚠ Encre opaque · remonte l’opacité à 100 %'
-      pourquoi.classList.toggle('ui-alerte', f.grain.raisonCourte !== '')
-      if (f.grain.raisonCourte !== '') pourquoi.setAttribute('role', 'alert')
-      else pourquoi.removeAttribute('role')
-      pourquoi.setAttribute('aria-live', 'polite')
-      pourquoi.title = f.grain.raison
-      pourquoi.style.display = f.grain.raisonCourte === '' ? 'none' : ''
+      if (pourquoi.textContent !== message) pourquoi.textContent = message
+      const alerte = f.grain.raisonCourte !== ''
+      if (pourquoi.classList.contains('ui-alerte') !== alerte) pourquoi.classList.toggle('ui-alerte', alerte)
+      if (alerte && pourquoi.getAttribute('role') !== 'alert') pourquoi.setAttribute('role', 'alert')
+      else if (!alerte && pourquoi.hasAttribute('role')) pourquoi.removeAttribute('role')
+      if (pourquoi.getAttribute('aria-live') !== 'polite') pourquoi.setAttribute('aria-live', 'polite')
+      if (pourquoi.title !== f.grain.raison) pourquoi.title = f.grain.raison
+      const display = alerte ? '' : 'none'
+      if (pourquoi.style.display !== display) pourquoi.style.display = display
     }
   })
 

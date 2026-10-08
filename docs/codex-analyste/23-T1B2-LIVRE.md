@@ -1,12 +1,23 @@
-# 23 — T1b-2 : compte rendu final
+# 23 — T1b-2 : compte rendu final et suite de garde
 
-07/10/2026. Base de comparaison : **74c3bd4** ; worktree isolé `codex-t1`, branche `t1b2-wip`. Le worktree principal, `vague10-theme` et `main` n’ont pas été modifiés. Bancs Chrome headless, profils temporaires, serveur distinct **4199**.
+08/10/2026. Base de tranche : **74c3bd4** ; worktree isolé `codex-t1`, branche `t1b2-wip`. Le worktree principal, `vague10-theme` et `main` n’ont pas été modifiés. Bancs Chrome headless, profils temporaires, serveur distinct **4199**.
 
 ## État
 
-Sélection/Simplifier, Ajustements, Repères, Guides, Texte, Couleurs, Studio, QuickMenu et HUD sont terminés. `banc:prose` est vert sur tout le patch final : étape a **178/0/26**, b1 **340/0/84**, b **612/0/166** (OK/KO/contre-preuves). Les étapes a et b1 ont les mêmes chiffres sur la base. La base b, antérieure à T1b-2, fait **442/148/100** ; ces 148 échecs correspondent aux cas de T1b-2 absents sur cette base.
+Sélection/Simplifier, Ajustements, Repères, Guides, Texte, Couleurs, Studio, QuickMenu et HUD sont terminés. La suite de garde a réparé les deux collisions de style d’ⓘ, resserré les trois bancs et remis l’état enregistré en fin du bandeau. Étapes globales finales : `banc:prose` a **190/0/28**, b1 **356/0/86**, b **748/0/162** (OK/KO/contre-preuves). Avant cette suite, le snapshot T1b-2 faisait **190/0/28**, **352/4/86**, **734/14/162** : les 14 KO de `b` provenaient des 5 effets d’Ajustements et de Galerie aux deux tailles ; les 4 KO de b1 concernaient Galerie.
 
-Les 54 paires de captures avant/après couvrent les deux tailles (1320×840, 1470×800) dans `preuves/t1b2/final-base` et `final-patch`. Les 24 captures patch touchées par les derniers changements ont été régénérées depuis l’état final.
+Les 54 paires de captures avant/après de T1b-2 couvrent les deux tailles (1320×840, 1470×800) dans `preuves/t1b2/final-base` et `final-patch`. Les quatre captures comparables du ⓘ Ajustements sont dans `preuves/t1b2/ajust-info-avant` et `ajust-info-apres`.
+
+## Suite de garde du 08/10 : portes, bandeau, alertes et ⓘ
+
+- **Portes Aide.** La garde d’`installerBulles` s’applique à toutes les cibles : sous texte ou ajustement actif, la porte affiche le toast et laisse l’Aide fermée avant tout `togglePopover`. `banc:prose b` couvre Guides, Repères, Sélection et Ajustements sous les deux états actifs, aux deux tailles ; composition, réglage, traits et toast restent vérifiés.
+- **Bandeau et vérité d’état.** `detailBandeau` est effacé avec `ligneEnregistrement` à la reprise. Le bandeau n’ajoute pas un second « Sauvegarde suspendue » quand la ligne détaillée le dit déjà. La ligne après perte finit maintenant par « dessin enregistré », après l’action de recharge ; cas (8)/(10) ancrés à la fin : Contexte avant **40/2/6**, patch **42/0/6**. Perte ABORT : le banc vérifie le dernier état de transaction (`ABORT` ou reprise `complete`) et la vérité affichée ; ciblé **10/0/0**.
+- **Ajustements et Texte.** Les limites constantes de la voie R sont des lectures neutres, sans ⚠ ni rôle d’alerte. Les deux causes de police complexe ou de table trop grande gardent leur phrase courte et le détail d’origine dans `title`.
+- **Studio et Couleurs.** La ligne « pourquoi » de Studio compare texte, titre, classes et attributs avant écriture. Une seule alerte live de palette annonce la cause et la sortie ; l’activation est vérifiée après écriture réelle du format v2.
+- **ⓘ.** `#ajust-barre button` étirait l’ⓘ HSB et lui donnait l’accent ; `#ajust-barre .ui-info` restaure 28×28 px, transparent et compact. Le contrat global des `.ui-info` visibles, après chaque surface ouverte aux étapes a/b1/b, impose une taille commune ≤32×32 px et un fond transparent. La contre-preuve `flex:1` + fond accent tombe. La passe a aussi trouvé `#galerie button` qui ajoutait un fond gris : `#galerie .ui-info` l’annule. Ciblé avant **42/2/26**, après **44/0/26** ; les menus Ajustements restent conformes.
+- **Bancs resserrés.** Le motif de refus après 10 s est exigé dans le texte, le `title` de `#sans-sauvegarde-texte` ou l’Aide ; le cas passe sur l’avant et le patch. Le message transitoire garde aussi l’interdiction de « n’est plus sauvegardé » ; Écriture refusée **19/0/2** sur les deux côtés.
+- **Magasin d’images, couverture complète.** Témoins servis : `/temoin` = 632bc71 (sans T1), `/main` = 799d752, produit avant = `/avant`, patch = `/patch`. Le cas « base muette » lit le motif complet dans le `title` sur les deux côtés. Avant **42/3/1**, patch **43/2/1** ; les KO restants sont deux seuils `<3 s` d’ouverture/montée, mesurés à **3955/8332/5050 ms** avant ; après, deux cas sont à **3622/3129 ms** et le refus muet à **1390 ms**. Les seuils `<3 s` n’ont pas été abaissés. Deux rouges connus de la spec (borne de 10 s ; refus muet de 799d752) restent signalés.
+- **Visuel.** Les quatre captures Ajustements avant/après, même décor de banc, sont fournies à 1320×840 et 1470×800. La barre HSB montre avant le rectangle bleu étiré ; après, le petit ⓘ transparent. Le menu Ajustements reste compact. Dans les autres hôtes contrôlés, Galerie était l’autre fond non transparent ; le contrat après correction ne relève aucun autre écart de taille/fond.
 
 ## Corrections et preuves ciblées
 
@@ -20,7 +31,7 @@ Les 54 paires de captures avant/après couvrent les deux tailles (1320×840, 147
 
 | Banc | Base | Patch | Lecture |
 |---|---:|---:|---|
-| prose a / b1 / b | 178/0/26 · 340/0/84 · 442/148/100 | 178/0/26 · 340/0/84 · 612/0/166 | patch vert ; b rouge sur base antérieure |
+| prose a / b1 / b, snapshot avant suite → patch final | 190/0/28 · 352/4/86 · 734/14/162 | 190/0/28 · 356/0/86 · 748/0/162 | contre-preuves identiques ; 14 styles corrigés en b |
 | panneaux | 316/0/14 | 316/0/14 | identique |
 | ui-studio | 255/0/12 | 255/0/12 | identique |
 | ui-p0b | 49/0/5 | 49/0/5 | identique, 4d déborde réellement |
@@ -34,10 +45,11 @@ Les 54 paires de captures avant/après couvrent les deux tailles (1320×840, 147
 | gomme-règle | 51/1/1 | 51/1/1 | KO préexistant identique |
 | gomme-stylet | 33/16/1, 1 CP ratée | 33/16/1, 1 CP ratée | KO et CP ratée identiques |
 | filet-toast | 14/0/2 | 14/0/2 | identique |
-| contexte-perdu | 42/0/6 | 42/0/6 | identique |
+| contexte-perdu | 40/2/6 | 42/0/6 | cas (8)/(10) ancrés ; 2 KO corrigés |
 | pannes | 43/0/4 | 43/0/4 | identique |
 | ecriture-refusee | 19/0/2 | 19/0/2 | identique |
 | import-panneaux | 14/0/1 | 14/0/1 | identique |
+| images-magasin, couverture avec témoins | 42/3/1 | 43/2/1 | cause 10 s OK sur les deux ; 3 puis 2 KO temporels <3 s, mêmes deux cas |
 
 ## Réserves sans masquage
 
@@ -56,13 +68,13 @@ KO de référence demandés et conservés : texte **1**, Harmonie **1**, gomme-�
 5. **Fondu et geste** : chemin pointeur→pixel et historique inchangés ; aucune nouvelle allocation/branche au mouvement ; focus et gestes clavier vérifiés par les bancs UI.
 6. **Vérité document/rendu** : les comptes et exclusions viennent des producteurs existants ; les alertes donnent leur cause et une sortie réelle ; aucun oracle de sûreté n’a été affaibli.
 
-## Relecture adverse, contre-preuves
+## Relecture et contre-preuves
 
-Relecture adverse du diff complet **74c3bd4..HEAD** effectuée avant clôture : **RAS**, aucun défaut produit/sûreté avéré ni assertion affaiblie. Les CP QuickMenu, arrêt réel des annonces fatales et sabotage des contrats de sûreté sont jouées ; prose b compte **166 CP détectées, 0 ratée**. Les bancs dédiés gardent leurs contre-preuves respectives. Les différences au bit mentionnées ci-dessus restent des échecs constatés, pas des CP.
+La lecture finale a vérifié les sélecteurs d’hôte, les deux règles d’exception, le sélecteur du `title` dans le banc Magasin et la cohérence des états du bandeau. `tsc --noEmit` et `git diff --check` sont rejoués avant commit. Les contre-preuves du QuickMenu, des alertes de sûreté et du contrat ⓘ tombent toutes ; l’étape b compte **162 CP détectées, 0 ratée**. Les différences au bit mentionnées plus haut restent des échecs constatés, pas des CP.
 
 ## Vu, non traité
 
-Les KO/empreintes de l’oracle du zigzag texte et les deux comparaisons bit à bit d’overlays demandent un diagnostic séparé. Le banc gomme-stylet conserve sa contre-preuve ratée préexistante des deux côtés. Vocabulaire global, largeur de parité et pellicule Repères restent hors périmètre T1b-2.
+Les KO/empreintes de l’oracle du zigzag texte et les deux comparaisons bit à bit d’overlays demandent un diagnostic séparé. Le banc gomme-stylet conserve sa contre-preuve ratée préexistante des deux côtés. Magasin d’images conserve ses deux seuils temporels `<3 s` en échec avant comme après, et ses deux rouges connus de spec ; les assertions n’ont pas été abaissées. Vocabulaire global, largeur de parité et pellicule Repères restent hors périmètre T1b-2.
 
 ## Geste de 2 minutes pour Reda
 

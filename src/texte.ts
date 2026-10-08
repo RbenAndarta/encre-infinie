@@ -2508,7 +2508,13 @@ function majNote(): void {
   const aide = document.getElementById('tx-aide-lien')
   if (aide !== null) aide.hidden = composition !== null
   const note = document.getElementById('tx-note')
-  if (note !== null) poserLectures(note, phrase(mise))
+  if (note !== null) {
+    poserLectures(note, phrase(mise))
+    const detail = policeCourante()?.alerte() ?? ''
+    for (const ligne of note.querySelectorAll<HTMLElement>('.ui-alerte')) {
+      if (/Glyphes complexes|Table de police trop grande/.test(ligne.textContent ?? '') && ligne.title !== detail) ligne.title = detail
+    }
+  }
   const compte = document.getElementById('tx-compte')
   if (compte !== null) compte.textContent = compteCourt(mise)
 }
@@ -2573,7 +2579,13 @@ function ennuis(mise: Mise, bref = false): string | null {
     )
   }
   const a = p?.alerte() ?? null
-  if (a !== null) bouts.push(bref ? '⚠ Police trop complexe · change de police' : a)
+  if (a !== null) {
+    if (!bref) bouts.push(a)
+    else {
+      if (/glyphe.*trop complexe/i.test(a)) bouts.push('⚠ Glyphes complexes · change de police')
+      if (/table de caractères démesurée/i.test(a)) bouts.push('⚠ Table de police trop grande · change de police')
+    }
+  }
   return bouts.length === 0 ? null : bouts.join(bref ? '\n' : ' · ')
 }
 

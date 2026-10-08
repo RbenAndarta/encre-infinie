@@ -57,7 +57,7 @@ const H = 800
 /** Le début du message de perte, tel que l'app l'écrit. */
 const TETE = '⚠ Affichage perdu'
 const annoncePerte = (t) => t.startsWith(TETE) || t.startsWith("L'affichage graphique a été perdu")
-const annonceEnregistre = (t) => /(?:ton )?dessin (?:est )?enregistré/i.test(t)
+const annonceEnregistre = (t) => /(?:^|\n|\s[·—]\s)(?:ton )?dessin (?:est )?enregistré\.?\s*$/i.test(t)
 /** Luminance sous laquelle un px de capture compte comme ENCRE (papier ≈ 244). */
 const LUM_ENCRE = 150
 /** Trois bandes horizontales, chacune autour d'UN trait tracé à son centre. */
@@ -109,6 +109,7 @@ const bandeau = (page) =>
       visible: el !== null && el.hidden === false && vu(el),
       recharger: r !== null && vu(r),
       texte: el === null ? '' : (document.getElementById('sans-sauvegarde-texte')?.textContent ?? '').trim(),
+      title: document.getElementById('sans-sauvegarde-texte')?.title ?? '',
     }
   })
 
@@ -192,14 +193,14 @@ async function regime(j, nom, query, prep, premisse) {
     const b1 = await bandeau(page)
     j.cas(`${nom} · la perte est ANNONCÉE sur un canvas mort`, `perdu, encre A 0, bandeau visible commençant par « ${TETE} », Recharger visible`,
       `perdu ${(await etat(page)).perdu} · encre A ${pendant} · ${JSON.stringify(b1)}`,
-      pendant === 0 && b1.visible && b1.recharger && annoncePerte(b1.texte))
+      pendant === 0 && b1.visible && b1.recharger && annoncePerte(b1.texte) && b1.title === '')
 
     await restaurer(page)
     const apres = await encre(page, Z_A)
     const b2 = await bandeau(page)
     j.cas(`${nom} · restauré : le trait A est RE-RENDU, l'annonce est retirée`, `encre A ≈ ${avant} (±${TOL_REL * 100} %), bandeau masqué, aucune erreur`,
       `encre A ${apres} · bandeau ${b2.visible} · erreurs ${erreurs.length}`,
-      proche(apres, avant) && !b2.visible && erreurs.length === 0)
+      proche(apres, avant) && !b2.visible && b2.title === '' && erreurs.length === 0)
   } finally {
     await h.fermer()
   }

@@ -284,8 +284,9 @@ await jouer('BANC DE L’ÉCRITURE REFUSÉE — un refus de la base ne perd rien
         'le texte dit « reprise » et « ton travail est là », sans état fatal de sauvegarde',
         bandeauApres.texte,
         /repris/i.test(bandeauApres.texte) &&
-          /ton travail est là|travail conservé/i.test(bandeauApres.texte) &&
-          !/sauvegarde suspendue|stockage indisponible/i.test(bandeauApres.texte),
+        /ton travail est là|travail conservé/i.test(bandeauApres.texte) &&
+          !/sauvegarde suspendue|stockage indisponible/i.test(bandeauApres.texte) &&
+          !/n'est plus sauvegardé/i.test(bandeauApres.texte),
       )
       j.cas(
         'le refus laisse une trace en CONSOLE, avec le compte repris',

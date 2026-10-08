@@ -953,7 +953,8 @@ export function installPalette(
     v2Illisible = lu.v2Illisible
     poserLectures(alertePalettes, ['⚠ Palettes illisibles', sourcePalettes === 'v1'
       ? 'Anciennes restaurées' : 'Couleurs par défaut',
-      '⚠ Modifier/activer', 'Remplace l’original', '⚠ Exporte d’abord'])
+      'Modifier remplace', 'Export avant'])
+    alertePalettes.title = 'Modifier remplace l’original. Exporte avant modification.'
   }
   const paletteActive = (): PaletteRec =>
     palettes.find((p) => p.id === activePaletteId) ?? palettes[0]!

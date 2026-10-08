@@ -740,11 +740,14 @@ await jouer('BANC DU MAGASIN D’IMAGES (calque-image, T1)', async (j) => {
       const dtB = Date.now() - t0
       const etatB = await b.evaluate(() => window.__encre.ecriture())
       const texteA = await bandeau(b)
+      const titreA = await b.locator('#sans-sauvegarde-texte').getAttribute('title') ?? ''
+      const aideA = await b.locator('#aide').innerText().catch(() => '')
+      const motifLisible = `${texteA}\n${titreA}\n${aideA}`
       j.cas('G · borne EXPIRÉE SANS `blocked` (onglet B, écrivain, derrière une montée en file) : le bandeau dit « ne répond pas depuis 10 s (… peut-être) », sans affirmer la cause',
         'refus à ~10 s · écriture coupée · « la base ne répond pas depuis 10 s (une autre fenêtre la tient peut-être) »',
-        `import A ${r.ok ? 'ACCEPTÉ' : 'refusé'} · B prêt en ${dtB} ms · écriture ${etatB.enabled ? 'allumée' : 'coupée'} · « ${texteA.slice(0, 170)} »`,
+        `import A ${r.ok ? 'ACCEPTÉ' : 'refusé'} · B prêt en ${dtB} ms · écriture ${etatB.enabled ? 'allumée' : 'coupée'} · bandeau « ${texteA.slice(0, 170)} » · titre « ${titreA} »`,
         r.ok === false && dtB >= 9500 && etatB.enabled === false && etatB.lectureSeule === false &&
-          /la base ne répond pas depuis 10 s \(une autre fenêtre la tient peut-être\)|Base muette/.test(texteA) && !/tient encore/.test(texteA))
+          /la base ne répond pas depuis 10 s \(une autre fenêtre la tient peut-être\)/i.test(motifLisible) && !/tient encore/.test(texteA))
       // L'onglet ancien se ferme : la montée d'une page morte est abandonnée, la
       // requête de B — refusée par la borne — aboutit EN RETARD.
       await ancien.close()

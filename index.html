@@ -4045,6 +4045,15 @@
         font-size: 0.75rem;
         cursor: pointer;
       }
+      /* Le bouton ⓘ est un repère compact, pas une commande de réglage. */
+      #ajust-barre .ui-info {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        background: transparent;
+        color: var(--texte-doux);
+      }
       #ajust-barre button.sobre {
         background: var(--surface);
         color: var(--texte);
@@ -4655,6 +4664,15 @@
         padding: 4px 9px;
         font-size: 0.6875rem;
         cursor: pointer;
+      }
+      #galerie .ui-info {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        background: transparent;
+        color: var(--texte-doux);
+        border: 0;
       }
       #galerie button:hover:not(:disabled) {
         border-color: var(--accent);

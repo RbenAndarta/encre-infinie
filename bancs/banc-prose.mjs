@@ -26,6 +26,28 @@ const tailles = [[1320, 840], [1470, 800]]
 const records = []
 const norm = (s) => s.replace(/\s+/gu, ' ').trim()
 
+async function mesurerInfos(page) {
+  return page.evaluate(() => {
+    const visible = (e) => {
+      for (let a = e; a; a = a.parentElement) {
+        const s = getComputedStyle(a)
+        if (a.hidden || s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false
+      }
+      return e.getClientRects().length > 0
+    }
+    return [...document.querySelectorAll('.ui-info')].filter(visible).map(e => {
+      const r = e.getBoundingClientRect(), s = getComputedStyle(e)
+      return { id: e.id || e.getAttribute('aria-controls') || e.parentElement?.id || '', w: r.width, h: r.height, bg: s.backgroundColor, flex: s.flexGrow }
+    })
+  })
+}
+
+function infosConformes(infos) {
+  if (!infos.length) return false
+  const memeTaille = infos.every(i => Math.abs(i.w - infos[0].w) <= 0.5 && Math.abs(i.h - infos[0].h) <= 0.5)
+  return memeTaille && infos.every(i => i.w > 0 && i.h > 0 && i.w <= 32 && i.h <= 32 && /,\s*0\)$/.test(i.bg) && Number(i.flex) < 1)
+}
+
 const simple=(name,root,button,headers='.pop-titre',anchor=button)=>({name,root,anchor,headers,setup:async p=>{await p.click(button);}});
 const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),simple('reperes-vide','#reperes','#btn-reperes'),simple('texte','#texte','#btn-texte','.pop-titre,#tx-compte'),simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
 for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+tab,root:'#actions',anchor:'#btn-actions',headers:':scope > .hub-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-'+tab)}});
@@ -681,8 +703,15 @@ async function palettesEtGlyphes(page, j, width, height) {
     await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
     const av = await alerteVisible(page, '#selecteur-couleur .cc-alerte')
     const brut = await page.evaluate(() => localStorage.getItem('encre-palettes-v2'))
-    j.cas(`${width} · palettes illisibles vraiment présentes`, 'original corrompu gardé ; avertissement visible avant édition', { av, brut }, brut === '{palettes illisibles' && av.visible && /palette|ancienne liste/i.test(av.texte) && /illisible|restaur|ancienne/i.test(av.texte) && /modific|édit|remplac/i.test(av.texte))
+    const alertes = await page.locator('#selecteur-couleur .cc-alerte .ui-alerte[role="alert"]').count()
+    j.cas(`${width} · palettes illisibles vraiment présentes`, 'original gardé, cause/sortie visibles, une alerte live', { av, brut, alertes }, brut === '{palettes illisibles' && av.visible && /palette/i.test(av.texte) && /illisible/i.test(av.texte) && /modifier.*remplace/i.test(av.texte) && /export/i.test(av.texte) && alertes === 1)
     await mesureSurete(page, j, 'palettes-corrompues', '#palette', width, height)
+    await page.locator('#selecteur-couleur .cc-pal-neuve').click()
+    await page.locator('#selecteur-couleur .pal-rangée.fixe').click()
+    const activation = await page.evaluate(() => ({ brut: localStorage.getItem('encre-palettes-v2'), visible: getComputedStyle(document.querySelector('#selecteur-couleur .cc-alerte')).display !== 'none' }))
+    let paletteValide = false
+    try { const v = JSON.parse(activation.brut); paletteValide = v.v === 2 && Array.isArray(v.palettes) && typeof v.active === 'string' } catch {}
+    j.cas(`${width} · activer une palette remplace le fichier illisible`, 'écriture v2 réussie avant extinction de l’alerte', { activation, paletteValide }, paletteValide && !activation.visible)
   } finally {
     await page.evaluate((v) => { for (const [k, valeur] of v) if (valeur === null) localStorage.removeItem(k); else localStorage.setItem(k, valeur) }, ancien)
   }
@@ -794,9 +823,16 @@ async function perteGraphique(page, cdp, j, width, height) {
     await page.waitForTimeout(160)
     const av = await alerteVisible(page, '#sans-sauvegarde')
     const etats = await page.evaluate(() => window.__t1Tx.tx.slice(window.__t1Tx.avant).map((t) => t.etat))
-    const enCours = /enregistrement[^.]*cours|écriture[^.]*cours/i.test(perte.debut?.texte ?? '')
-    const vraiEtat = saboter ? /échec|échoué|n.a pas pu|non enregistr|non sauvegard|écriture refusée/i.test(av.texte) && !/dessin (?:est )?enregistré/i.test(av.texte) : /dessin (?:est )?enregistré/i.test(av.texte)
-    j.cas(`${width} · perte graphique ${saboter ? 'ABORT' : 'complete'} vraie`, 'affichage perdu, en vol annoncé avant reçu, sort réel de la transaction', { perte, etats, av }, perte.perdu && enCours && av.visible && /affichage|graphique/i.test(av.texte) && etats.includes(saboter ? 'ABORT' : 'complete') && vraiEtat)
+    const annonce = perte.debut?.texte ?? ''
+    const enCours = /enregistrement[^.]*cours|écriture[^.]*cours/i.test(annonce)
+    const refusVisible = saboter && /écriture refusée/i.test(annonce) && !/dessin (?:est )?enregistré/i.test(annonce)
+    const annonceCohérente = enCours || refusVisible
+    const dernierEtat = etats.at(-1)
+    const refusEncoreActif = saboter && dernierEtat === 'ABORT'
+    const vraiEtat = refusEncoreActif
+      ? /échec|échoué|n.a pas pu|non enregistr|non sauvegard|écriture refusée/i.test(av.texte) && !/dessin (?:est )?enregistré/i.test(av.texte)
+      : /dessin (?:est )?enregistré/i.test(av.texte)
+    j.cas(`${width} · perte graphique ${saboter ? 'ABORT' : 'complete'} vraie`, 'avant le retour : écriture en cours ou refus explicite, puis issue vérifiée', { perte, etats, av }, perte.perdu && annonceCohérente && av.visible && /affichage|graphique/i.test(av.texte) && etats.includes(saboter ? 'ABORT' : 'complete') && vraiEtat)
     await mesureSurete(page, j, saboter ? 'contexte-abort' : 'contexte-complete', '#sans-sauvegarde', width, height)
   }
 }
@@ -998,10 +1034,17 @@ async function couleursB2(page, j, width, height) {
       if (await page.locator('#couleur-fenetre .cf-barre button').isVisible()) await page.click('#couleur-fenetre .cf-barre button')
       await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
       const av = await alerteVisible(page, '#selecteur-couleur .cc-alerte'), brut = await page.evaluate(() => localStorage.getItem('encre-palettes-v2'))
-      j.cas(`${width} · Palettes illisibles ${ancienne?'ancienne':'défaut'} cause et sortie`, 'original intact, repli exact et remplacement avant édition annoncés', { av, brut }, brut === '{palettes illisibles' && av.visible && /illisibles/i.test(av.texte) && (ancienne ? /anciennes restaurées/i.test(av.texte) : /couleurs par défaut/i.test(av.texte) && !/anciennes restaurées/i.test(av.texte)) && /activer.*remplace.*original.*exporte/i.test(av.texte))
+      const alertes = await page.locator('#selecteur-couleur .cc-alerte .ui-alerte[role="alert"]').count()
+      j.cas(`${width} · Palettes illisibles ${ancienne?'ancienne':'défaut'} cause et sortie`, 'original intact, repli, remplacement et export annoncés', { av, brut, alertes }, brut === '{palettes illisibles' && av.visible && /illisibles/i.test(av.texte) && (ancienne ? /anciennes restaurées/i.test(av.texte) : /couleurs par défaut/i.test(av.texte) && !/anciennes restaurées/i.test(av.texte)) && /modifier.*remplace/i.test(av.texte) && /export/i.test(av.texte) && /original.*expor/i.test(await page.locator('#selecteur-couleur .cc-alerte').getAttribute('title') ?? '') && alertes === 1)
       await signauxB1(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
       await contrePreuveAlerte(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
       await mesureSurete(page, j, 'palettes-corrompues-'+(ancienne?'ancienne':'defaut'), '#palette', width, height)
+      await page.locator('#selecteur-couleur .cc-pal-neuve').click()
+      await page.locator('#selecteur-couleur .pal-rangée.fixe').click()
+      const activation = await page.evaluate(() => ({ brut: localStorage.getItem('encre-palettes-v2'), visible: getComputedStyle(document.querySelector('#selecteur-couleur .cc-alerte')).display !== 'none' }))
+      let ecrit = false
+      try { const v = JSON.parse(activation.brut); ecrit = v.v === 2 && Array.isArray(v.palettes) && typeof v.active === 'string' } catch {}
+      j.cas(`${width} · activer une palette écrit le fichier v2`, 'sauvegardé avant extinction de l’alerte', { activation, ecrit }, ecrit && !activation.visible)
     }
     await page.keyboard.press('Escape'); await page.evaluate(() => window.__encre.texteOps.pretes()); await page.click('#btn-texte')
     await page.evaluate(() => { window.__encre.texteOps.ouvrir(600,420); window.__encre.texteOps.taper('ABC') }); await page.click('#btn-couleur')
@@ -1091,13 +1134,65 @@ async function ajustB2(page, cdp, j, width, height) {
   const masque = await alerteVisible(page, '#ajust-masque-info')
   j.cas(`${width} · Ajustements masque réel inversé`, '1 trait, inversion annoncée et sortie', { m, masque }, m.traits === 1 && m.inverse && masque.visible && /inversé.*inverse pour revenir/i.test(masque.texte))
   await signauxB1(page, j, 'Masque inversé', '#ajust-masque-info', width)
-  const limites = await alerteVisible(page, '#ajust-lecture')
-  j.cas(`${width} · Effets limites avec sorties`, 'vue dense absente et grain au zoom, rapprocher/dézoomer', limites, limites.visible && /vue dense.*absent.*rapproche/i.test(limites.texte) && /zoom fort.*grain visible.*dézoome/i.test(limites.texte))
-  await signauxB1(page, j, 'Effets limites', '#ajust-lecture', width)
+  const limites = await page.locator('#ajust-lecture').evaluate(root => ({
+    lignes: [...root.querySelectorAll(':scope > *')].map(e => ({ texte: e.textContent.trim(), role: e.getAttribute('role'), alerte: e.classList.contains('ui-alerte') })),
+  }))
+  const neutres = limites.lignes.filter(l => /Voie R/.test(l.texte))
+  j.cas(`${width} · Limites voie R sans fausse alerte`, 'deux notes de limite, sans ⚠ ni role alert', limites, neutres.length === 2 && neutres.every(l => !l.texte.startsWith('⚠') && !l.alerte && l.role !== 'alert') && /vue dense/.test(neutres[0].texte) && /fort zoom/.test(neutres[1].texte))
   await mesureSurete(page, j, 'ajust-masque', '#ajust-barre', width, height)
 }
 
 /** Contrats de la sélection : source réelle, alerte avant Appliquer, portes réutilisées. */
+
+async function portesAideActives(page, j, width) {
+  const portes = [
+    { nom: 'Guides', ouvrir: async () => page.click('#btn-guides'), info: '#guides [aria-controls="gd-bulle"]' },
+    { nom: 'Repères', ouvrir: async () => page.click('#btn-reperes'), info: '#reperes [aria-controls="rep-bulle"]' },
+    { nom: 'Sélection', ouvrir: async () => { await page.click('#btn-selection'); await page.click('#btn-sel-reglages') }, info: '#sel-reglages [aria-controls="sel-halo-bulle"]' },
+    { nom: 'Ajustements', ouvrir: async () => page.click('#btn-ajust'), info: '#ajust [aria-controls="aj-menu-bulle"]' },
+  ]
+  for (const mode of ['texte', 'ajustement']) {
+    await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+    if (mode === 'texte') await page.evaluate(() => { window.__encre.texteOps.ouvrir(450, 420); window.__encre.texteOps.taper('preuve') })
+    else await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
+    for (const porte of portes) {
+      try {
+        const avant = await page.evaluate(() => ({ strokes: window.__encre.strokes.length, texte: window.__encre.texte().composition?.texte ?? '', ajust: JSON.stringify({ actif: window.__encre.ajust().actif, effet: window.__encre.ajust().effet, reglage: window.__encre.ajust().reglage }) }))
+        if (mode === 'ajustement') {
+          // Ajustements est modal : ses portes d'Aide sont masquées tant que
+          // l'effet vit. On déclenche le vrai listener de la porte masquée,
+          // comme une entrée périmée de la bulle, pour couvrir le callback.
+          await page.evaluate(sel => {
+            const info = document.querySelector(sel)
+            const id = info?.getAttribute('aria-controls')
+            info?.click()
+            document.querySelector(`#${id} [data-ui-aide]`)?.click()
+          }, porte.info)
+        } else {
+          await porte.ouvrir(); await page.locator(porte.info).click()
+          const bulle = porte.info.replace('[aria-controls="', '#').replace('"]', '')
+          await page.locator(bulle + ' [data-ui-aide]').evaluate(e => e.click())
+        }
+        const etat = await page.evaluate(() => ({
+          aide: document.getElementById('aide').classList.contains('ouvert'),
+          actif: window.__encre.texte().actif || window.__encre.ajust().actif,
+          composition: window.__encre.texte().actif,
+          effet: window.__encre.ajust().actif,
+          texte: window.__encre.texte().composition?.texte ?? '',
+          strokes: window.__encre.strokes.length,
+          ajust: JSON.stringify({ actif: window.__encre.ajust().actif, effet: window.__encre.ajust().effet, reglage: window.__encre.ajust().reglage }),
+          toast: document.getElementById('toast').textContent,
+        }))
+        const actifAttendu = mode === 'texte' ? etat.composition : etat.effet
+        const toastAttendu = mode === 'texte' ? /Pose ou annule le texte/.test(etat.toast) : /Applique ou annule le réglage/.test(etat.toast)
+        j.cas(`${width} · Porte Aide ${porte.nom} sous ${mode}`, 'Aide fermée, état actif et document inchangés', { avant, etat }, !etat.aide && actifAttendu && toastAttendu && etat.strokes === avant.strokes && etat.texte === avant.texte && etat.ajust === avant.ajust && (mode !== 'texte' || etat.texte === 'preuve'))
+      } catch (e) {
+        j.cas(`${width} · Porte Aide ${porte.nom} sous ${mode} prémisse`, 'bulle et lien d’Aide atteints', String(e).split('\n')[0], false)
+      }
+    }
+  }
+}
+
 async function selectionB2(page, j, width) {
   for (const nom of ['selection-reglages', 'selection-simplifier']) {
     if (filtre && !filtre.includes(nom)) continue
@@ -1156,12 +1251,13 @@ async function selectionB2(page, j, width) {
 
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
+const PERTE_GRAPH_ONLY = process.env.ENCRE_PROSE_CONTROLES === 'perte-graphique'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
 const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition', 'quickmenu', 'quickmenu-choix', ...cases.filter(c => c.name.startsWith('studio-')).map(c => c.name), ...cases.filter(c => c.name.startsWith('couleurs-')).map(c => c.name)])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
-const selected = COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
+const selected = PERTE_GRAPH_ONLY || COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
 
 if (PANNEAU_SEUL && !selected.length) throw new Error('Mode panneau : aucune surface retenue')
 
@@ -1170,6 +1266,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
   for (const [width, height] of tailles) {
     const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=1', w: width, h: height, ...(['b1', 'b'].includes(ETAPE) ? { init: instrumentSurete } : {}) })
     page.setDefaultTimeout(4000)
+    let contrePreuveInfoFaite = false
     try {
       // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
       // celle du contexte temporaire, jamais celle du navigateur de Reda.
@@ -1180,6 +1277,26 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
           await page.keyboard.up('q')
           await c.setup(page); await attendre(page)
+          const infosVisibles = await mesurerInfos(page)
+          if (infosVisibles.length) {
+            j.cas(`${width}×${height} · ⓘ compacts et transparents · ${c.name}`, 'même taille ≤32×32, fond transparent', infosVisibles, infosConformes(infosVisibles))
+            if (!contrePreuveInfoFaite) {
+              const injection = await page.evaluate(() => {
+                const e = [...document.querySelectorAll('.ui-info')].find(x => x.getClientRects().length)
+                if (!e) return null
+                const avant = e.getAttribute('style')
+                e.style.setProperty('flex', '1', 'important')
+                e.style.setProperty('background', 'rgb(31, 91, 214)', 'important')
+                const s = getComputedStyle(e), r = e.getBoundingClientRect()
+                const bg = s.backgroundColor, flex = s.flexGrow, w = r.width, h = r.height
+                const tombe = bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent'
+                if (avant === null) e.removeAttribute('style'); else e.setAttribute('style', avant)
+                return { tombe, bg, flex, w, h }
+              })
+              j.cas(`${width}×${height} · contre-preuve ⓘ étiré en bleu`, 'le contrat rejette flex:1 + accent', injection, !injection || infosConformes([injection]), { contrePreuve: true })
+              contrePreuveInfoFaite = true
+            }
+          }
           if (c.asc) {
             row.ascenseurs = await page.evaluate((sel) => [...document.querySelector(sel).querySelectorAll('*'), document.querySelector(sel)].filter((e) => e.getClientRects().length && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).length, c.root)
             if (row.ascenseurs < 1) throw new Error('décor incomplet : aucun ascenseur interne attendu')
@@ -1198,7 +1315,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
         writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
-      const contrats = [
+      const tousContrats = [
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('quickmenu'))) ? [['quickmenu T1b-2', () => quickmenuB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('studio-'))) ? [['studio T1b-2', () => studioB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('couleurs-'))) ? [['couleurs T1b-2', () => couleursB2(page, j, width, height)]] : []),
@@ -1206,6 +1323,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('guides-'))) ? [['guides T1b-2', () => guidesB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('ajust-'))) ? [['ajustements T1b-2', () => ajustB2(page, cdp, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('selection-'))) ? [['sélection T1b-2', () => selectionB2(page, j, width)]] : []),
+        ...(ETAPE === 'b' ? [['portes Aide sous états actifs', () => portesAideActives(page, j, width)]] : []),
         ...(!SURETE_SEULE ? [
           ['contre-preuves', () => contrePreuves(page, j, width)],
           ...(!COLLISIONS_SEULES && !PANNEAU_SEUL ? [
@@ -1230,6 +1348,9 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           ['Galerie et stockage', () => galerieSurete(page, j, width, height)],
         ] : []),
       ]
+      const contrats = PERTE_GRAPH_ONLY
+        ? [['contexte et transaction ciblés', () => perteGraphique(page, cdp, jB2, width, height)]]
+        : tousContrats
       for (const [nom, jouerContrat] of contrats) {
         try { await jouerContrat() }
         catch (e) { if (PANNEAU_SEUL) console.error(e); j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }

@@ -9549,7 +9549,8 @@ function rendreBandeau(): void {
   const b = bandeauSauvegarde()
   if (b === null) return
   const affichage = affichagePerdu === null ? '' : texteAffichagePerdu(ligneEnregistrement !== '')
-  const lignes = [affichage, ...(sauvegardeSuspendue !== null ? ['⚠ Sauvegarde suspendue'] : []), ...ligneEnregistrement.split('\n')].filter(Boolean)
+  const annonceSuspension = sauvegardeSuspendue !== null && !/sauvegarde suspendue/i.test(ligneEnregistrement)
+  const lignes = [affichage, ...(annonceSuspension ? ['⚠ Sauvegarde suspendue'] : []), ...ligneEnregistrement.split('\n')].filter(Boolean)
   if (lignes.length === 0) {
     b.el.hidden = true
     b.txt.textContent = ''
@@ -9559,7 +9560,7 @@ function rendreBandeau(): void {
   }
   b.el.hidden = false
   poserLectures(b.txt, lignes)
-  b.txt.title = detailBandeau
+  b.txt.title = ligneEnregistrement === '' ? '' : detailBandeau
   // Le toast partage ce couloir : il descend tant que le bandeau est là.
   document.body.classList.add('sans-sauvegarde')
   if (secoursCables) return
@@ -9587,7 +9588,7 @@ function texteAffichagePerdu(alerte: boolean): string {
   if (!persist.enabled) return `${tete} · enregistrement coupé · exporte puis recharge`
   if (affichagePerdu === 'en vol') return `${tete} · enregistrement en cours`
   if (affichagePerdu === 'echec') return `${tete} · écriture échouée · exporte puis recharge`
-  return `${tete} · dessin enregistré · recharge`
+  return `${tete} · recharge · dessin enregistré`
 }
 
 function causeSauvegarde(raison: string): string {
@@ -9697,6 +9698,7 @@ function leverSuspensionPreservation(): void {
   sauvegardeSuspendue = null
   // La ligne d'enregistrement seule : une perte d'affichage (A30) garde la sienne.
   ligneEnregistrement = ''
+  detailBandeau = ''
   rendreBandeau()
 }
 
@@ -9734,6 +9736,7 @@ function leverSuspensionPanne(): void {
   sauvegardeSuspendue = null
   ecritureRefuseeMotif = null
   ligneEnregistrement = ''
+  detailBandeau = ''
   rendreBandeau()
   console.log(`[encre] enregistrement REPRIS (incident précédent : ${motif})`)
   // La perte de la BASCULE (seconde garde 11A-1) : c'est la même opération qui
@@ -9758,6 +9761,7 @@ function ecritureReprise(): void {
   // Le lot refusé est repassé : la ligne de la perte (A30) peut dire « enregistré ».
   if (affichagePerdu === 'echec') affichagePerdu = 'ecrit'
   ligneEnregistrement = ''
+  detailBandeau = ''
   rendreBandeau()
 }
 
@@ -30760,7 +30764,7 @@ noterSession(poseVueCourante())
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
 installerBulles(document, (cible) => {
-  if (cible === 'aide-couleurs' && (texteActif() || ajustActif())) {
+  if (texteActif() || ajustActif()) {
     toast(texteActif() ? 'Pose ou annule le texte avant l’Aide' : 'Applique ou annule le réglage avant l’Aide')
     return
   }

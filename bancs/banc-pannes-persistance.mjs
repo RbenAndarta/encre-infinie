@@ -185,6 +185,7 @@ const bandeau = (page) =>
       visible: el !== null && el.hidden === false,
       couloir: document.body.classList.contains('sans-sauvegarde'),
       texte: el === null ? '' : (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      title: document.getElementById('sans-sauvegarde-texte')?.title ?? '',
     }
   })
 
@@ -771,7 +772,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'et le bandeau fatal SE LÈVE : la nouvelle base écrit, l’état a cessé d’être vrai',
           'bandeau masqué, couloir vide',
           JSON.stringify(apres),
-          apres.visible === false && apres.couloir === false,
+          apres.visible === false && apres.couloir === false && apres.title === '',
         )
         j.cas(
           'la levée laisse une trace, elle ne se fait pas en douce',
