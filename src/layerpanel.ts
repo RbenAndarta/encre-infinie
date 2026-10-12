@@ -261,19 +261,28 @@ export function installLayerPanel(
   opSlider.max = '1'
   opSlider.step = '0.05'
   opSlider.title = 'Opacité du calque'
-  let opFrom = 1
+  // A86 : le départ d'un réglage se lit au MODÈLE au premier `input` du geste,
+  // AVANT que `onOpacityLive` ne l'écrive — pas au `pointerdown`, que le
+  // clavier ne produit pas (chaque flèche = `input` + `change` : la 2ᵉ partait
+  // d'une valeur périmée et ⌘Z sautait un cran). Désarmé à chaque `change`,
+  // à chaque appui (un glissé revenu à son départ n'émet pas de `change`) et
+  // à l'ouverture du popover.
+  let opFrom: number | null = null
   opSlider.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
-    opFrom = stack.layers().find((l) => l.id === blendFor)?.opacity ?? 1
+    opFrom = null
   })
   opSlider.addEventListener('input', () => {
     const v = Number(opSlider.value)
+    if (opFrom === null) opFrom = stack.layers().find((l) => l.id === blendFor)?.opacity ?? v
     poserValeur(opVal, `${Math.round(v * 100)} %`)
     hooks.onOpacityLive(blendFor, v)
   })
   opSlider.addEventListener('change', () => {
     const v = Number(opSlider.value)
-    if (v !== opFrom) hooks.onOpacityCommit(blendFor, opFrom, v)
+    const from = opFrom ?? v
+    opFrom = null
+    if (v !== from) hooks.onOpacityCommit(blendFor, from, v)
   })
   const modeBtns: Array<[BlendKind, HTMLButtonElement]> = []
   blendPop.append(opLabel, opSlider)
@@ -347,6 +356,7 @@ export function installLayerPanel(
       return
     }
     blendFor = id
+    opFrom = null // un geste interrompu ne prête pas son départ au calque suivant
     blendPop.style.display = 'flex'
     refreshBlendPop()
     placementBlend.actualiser()
