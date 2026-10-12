@@ -1,4 +1,4 @@
-import { poserLectures } from './panneau-ui'
+import { poserLectures, poserValeur } from './panneau-ui'
 import { Graphics } from 'pixi.js'
 import { boutonAuClavier, capteLesFleches, dansUnChamp as dansUnChampPartage, estUnChamp } from './champs'
 import type { Camera } from './camera'
@@ -2371,6 +2371,11 @@ function champ(id: string): HTMLInputElement | null {
   return document.getElementById(id) as HTMLInputElement | null
 }
 
+/** Un nombre lu par l'artiste : virgule décimale, vrai signe moins. */
+function nombre(v: number): string {
+  return String(Math.round(v * 10) / 10).replace('.', ',').replace('-', '−')
+}
+
 /** Familles distinctes, dans l'ordre de chargement. */
 function familles(): string[] {
   const out: string[] = []
@@ -2448,12 +2453,24 @@ function majPanneau(): void {
   const ep = champ('tx-epaisseur')
   if (ep !== null) ep.value = String(etat.epaisseur)
   const kr = champ('tx-crenage')
+  const c = composition
+  const crenage = c === null ? 0 : (c.crenages.get(c.caret) ?? 0)
+  const crenageInactif = c === null || c.caret <= 0 || c.caret >= c.texte.length
   if (kr !== null) {
-    const c = composition
-    const v = c === null ? 0 : (c.crenages.get(c.caret) ?? 0)
-    kr.value = String(v)
-    kr.disabled = c === null || c.caret <= 0 || c.caret >= c.texte.length
+    kr.value = String(crenage)
+    kr.disabled = crenageInactif
   }
+  // LES VALEURS (T3a), lues au MODÈLE et dans l'unité de l'artiste : px de
+  // dessin pour les longueurs (comme la taille des brosses), % pour le reste —
+  // approche et crénage en % du corps (le millième d'em ÷ 10).
+  poserValeur(document.getElementById('tx-taille-val'), `${nombre(etat.taille)} px`)
+  // Crénage hors d'une paire : « — » (curseur inactif), comme l'opacité de la gomme.
+  poserValeur(document.getElementById('tx-crenage-val'), crenageInactif ? '—' : `${nombre(crenage / 10)} %`)
+  poserValeur(document.getElementById('tx-approche-val'), `${nombre(etat.approche / 10)} %`)
+  poserValeur(document.getElementById('tx-interligne-val'), `${Math.round(etat.interligne * 100)} %`)
+  poserValeur(document.getElementById('tx-lignebase-val'), `${nombre(etat.ligneBase)} px`)
+  poserValeur(document.getElementById('tx-opacite-val'), `${Math.round(etat.opacite * 100)} %`)
+  poserValeur(document.getElementById('tx-epaisseur-val'), `${nombre(etat.epaisseur)} px`)
   for (const [id, a] of [
     ['tx-al-gauche', 'gauche'],
     ['tx-al-centre', 'centre'],

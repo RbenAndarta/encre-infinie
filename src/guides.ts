@@ -5,6 +5,7 @@ import { onPopoverChange, togglePopover } from './tools'
 import { ACCENT_GPU } from './theme'
 import { estBoutGomme } from './types'
 import { pointTracable, TRACE_MARGE_PX } from './trace'
+import { poserValeur } from './panneau-ui'
 
 /**
  * VAGUE 8, TRANCHE 1 — SOCLE DE GUIDES + SYMÉTRIE V/H
@@ -2471,6 +2472,10 @@ function majPanneau(): void {
   }
   const ps = document.getElementById('gd-pas') as HTMLInputElement | null
   if (ps !== null) ps.value = String(etat.pas)
+  // Les valeurs des curseurs (T3a) se lisent au MODÈLE : un pas relu du disque
+  // au-delà de la course du curseur s'y dit tel quel. « unités » : le mot de
+  // la note du même panneau.
+  poserValeur(document.getElementById('gd-pas-val'), `${String(etat.pas).replace('.', ',')} unités`)
   // DRAWING ASSIST (8.5) : l état se lit ICI comme sur la rangée du calque —
   // deux fenêtres sur la même vérité, jamais deux vérités.
   const ab = document.getElementById('gd-assist-bloc')
@@ -2486,8 +2491,11 @@ function majPanneau(): void {
   if (c !== null && c.value !== etat.couleur) c.value = etat.couleur
   const o = document.getElementById('gd-opacite') as HTMLInputElement | null
   if (o !== null) o.value = String(Math.round(etat.opacite * 100))
+  poserValeur(document.getElementById('gd-opacite-val'), `${Math.round(etat.opacite * 100)} %`)
   const ep = document.getElementById('gd-epaisseur') as HTMLInputElement | null
   if (ep !== null) ep.value = String(etat.epaisseur)
+  // Le trait du guide est tracé en px ÉCRAN (`gfx.stroke`, overlay écran).
+  poserValeur(document.getElementById('gd-epaisseur-val'), `${String(etat.epaisseur).replace('.', ',')} px`)
   if (elEtat !== null) {
     const texte = note(), alerte = texte.startsWith('⚠')
     if (elEtat.textContent !== texte) elEtat.textContent = texte

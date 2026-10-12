@@ -1227,7 +1227,7 @@
         font: inherit;
       }
       .ui-libelle { min-width: 0; overflow-wrap: anywhere; }
-      .ui-valeur { font-size: 0.75rem; font-weight: 400; color: var(--texte-doux); white-space: nowrap; }
+      .ui-valeur { font-size: 0.75rem; font-weight: 400; color: var(--texte-doux); white-space: nowrap; font-variant-numeric: tabular-nums; }
       .ui-rangee > input[type="range"], .ui-rangee > .ui-bulle { grid-column: 1 / -1; width: 100%; min-width: 0; }
       .ui-rangee > select { min-width: 0; max-width: 140px; }
       /* Accueil : colonne d'aide réservée avant les valeurs et contrôles.
@@ -1265,6 +1265,9 @@
       }
       .ui-interrupteur:checked { background: var(--accent-appui); border-color: var(--accent-appui); }
       .ui-interrupteur:checked::after { transform: translateX(14px); background: var(--sur-accent); }
+      /* Imposé par un autre réglage (Fond du canvas sous JPEG) : l'état reste
+         lisible, en retrait, comme la case native qu'il remplace. */
+      .ui-interrupteur:disabled { opacity: 0.45; cursor: default; }
       .ui-interrupteur:focus-visible, .ui-info:focus-visible, .ui-retour:focus-visible, .ui-aide-lien:focus-visible, .ui-lien:focus-visible {
         outline: 2px solid var(--accent); outline-offset: 2px;
       }
@@ -1420,6 +1423,24 @@
         color: var(--texte-doux);
         font-weight: 500;
       }
+      /* Bloc 7, T3a : la rangée d'un panneau à réglages devient la rangée
+         commune (C5) — libellé à gauche, valeur ou interrupteur à droite sur
+         la même ligne, piste pleine largeur dessous — mais garde le corps et
+         la densité de son panneau : la typographie est T3c, et ses voisines
+         (listes, couleur, dpi) restent des `.sel-rgl` compactes. Deux colonnes
+         et non trois : sans ⓘ, la troisième ajouterait un écart de 8 px qui
+         décalerait l'interrupteur du bord des listes voisines. */
+      .ui-rangee.sel-rgl {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 4px;
+        min-height: 0;
+        padding: 0;
+        border-bottom: 0;
+      }
+      .ui-rangee.sel-rgl > input[type='range'] {
+        max-width: none;
+      }
       .sel-rgl-note {
         margin: 10px 0 0;
         font-size: 0.6875rem;
@@ -1553,6 +1574,16 @@
         flex: 1;
         accent-color: var(--accent);
         margin: 0;
+      }
+      /* T3a : les trois curseurs prennent la rangée-curseur du Studio —
+         libellé et valeur sur la ligne 1, piste pleine largeur dessous. */
+      #brosses .rangee-curseur {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 4px;
+      }
+      #brosses .rangee-curseur input[type='range'] {
+        grid-column: 1 / -1;
       }
       /* Boutons DANS une rangée de réglage (mode de gomme, mémoire de brosse,
          réinitialisation). Leur fond vit ICI et non en ligne : écrit en ligne,
@@ -2896,6 +2927,11 @@
         font-size: 0.6875rem;
         color: var(--texte-doux);
         margin: 2px 0 4px;
+        /* T3a : « Opacité ····· 65 % », la valeur sur la ligne du libellé. */
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
       }
       #blend-pop .modes {
         flex: 0 1 auto;
@@ -5368,21 +5404,21 @@
         </div>
       </div>
       <div class="panneau-corps">
-        <label class="sel-rgl">
-          <span>Remplissage</span>
-          <input id="sel-rgl-fill" type="checkbox" checked />
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Remplissage</span>
+          <input class="ui-interrupteur" id="sel-rgl-fill" type="checkbox" role="switch" checked />
         </label>
-        <label class="sel-rgl">
-          <span>Visibilité <b id="sel-rgl-mix-val">65 %</b></span>
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Visibilité</span><b class="ui-valeur" id="sel-rgl-mix-val">65 %</b>
           <input id="sel-rgl-mix" type="range" min="20" max="80" step="1" value="65" />
         </label>
-        <label class="sel-rgl">
-          <span>Halo d’affichage <b id="sel-rgl-feather-val">0 px</b></span>
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Halo d’affichage</span><b class="ui-valeur" id="sel-rgl-feather-val">0 px</b>
           <input id="sel-rgl-feather" type="range" min="0" max="24" step="0.5" value="0" />
         </label>
-        <label class="sel-rgl">
-          <span>Hachures animées</span>
-          <input id="sel-rgl-ants" type="checkbox" />
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Hachures animées</span>
+          <input class="ui-interrupteur" id="sel-rgl-ants" type="checkbox" role="switch" />
         </label>
 
       </div>
@@ -5399,8 +5435,8 @@
         </div>
       </div>
       <div class="panneau-corps">
-        <label class="sel-rgl">
-          <span>Tolérance <b id="sel-simp-val">0,25 px</b></span>
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Tolérance</span><b class="ui-valeur" id="sel-simp-val">0,25 px</b>
           <input id="sel-simp-tol" type="range" min="0" max="1" step="0.05" value="0.25" />
         </label>
         <div class="ui-lecture" id="sel-simp-lecture" data-ui-lignes aria-live="polite">Sélectionnez des traits.</div>
@@ -5515,12 +5551,12 @@
           <span>Impression (dpi)</span>
           <input id="exp-dpi" type="number" min="36" max="1200" step="1" value="300" />
         </label>
-        <label class="sel-rgl">
-          <span>Fond du canvas</span>
-          <input id="exp-fond" type="checkbox" checked />
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Fond du canvas</span>
+          <input class="ui-interrupteur" id="exp-fond" type="checkbox" role="switch" checked />
         </label>
-        <label class="sel-rgl" id="exp-qualite-ligne">
-          <span>Qualité <b id="exp-qualite-val">92 %</b></span>
+        <label class="ui-rangee sel-rgl" id="exp-qualite-ligne">
+          <span class="ui-libelle">Qualité</span><b class="ui-valeur" id="exp-qualite-val">92 %</b>
           <input id="exp-qualite" type="range" min="50" max="100" step="1" value="92" />
         </label>
         <div class="ui-lecture" id="exp-lecture" data-ui-lignes aria-live="polite"></div>
@@ -5582,13 +5618,13 @@
         <input id="ref-fichier" type="file" accept="image/*" hidden />
         <div id="ref-controles" style="display: none">
           <p class="sel-rgl-note" id="ref-nom"></p>
-          <label class="sel-rgl">
-            <span>Opacité</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Opacité</span><b class="ui-valeur" id="ref-opacite-val">50 %</b>
             <input id="ref-opacite" type="range" min="0" max="100" step="1" value="50" />
           </label>
-          <label class="sel-rgl">
-            <span>Au-dessus de l’encre</span>
-            <input id="ref-dessus" type="checkbox" />
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Au-dessus de l’encre</span>
+            <input class="ui-interrupteur" id="ref-dessus" type="checkbox" role="switch" />
           </label>
           <button id="ref-ajuster" class="pop-action sobre" title="Déplacer et redimensionner l’image (Échap pour sortir)">
             ⤢ Ajuster la référence
@@ -5989,8 +6025,8 @@
 
         </div>
         <div id="gd-grille-bloc" style="display: none">
-          <label class="sel-rgl">
-            <span>Pas</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Pas</span><b class="ui-valeur" id="gd-pas-val">100 unités</b>
             <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
           </label>
 
@@ -6029,12 +6065,12 @@
             <span>Couleur</span>
             <input id="gd-couleur" type="color" value="#2662d9" />
           </label>
-          <label class="sel-rgl">
-            <span>Opacité</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Opacité</span><b class="ui-valeur" id="gd-opacite-val">55 %</b>
             <input id="gd-opacite" type="range" min="5" max="100" step="1" value="55" />
           </label>
-          <label class="sel-rgl">
-            <span>Épaisseur</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Épaisseur</span><b class="ui-valeur" id="gd-epaisseur-val">1,5 px</b>
             <input id="gd-epaisseur" type="range" min="0.5" max="6" step="0.5" value="1.5" />
           </label>
           <button id="gd-reset" class="pop-action" title="Couleur, opacité, épaisseur et inclinaison d'usine, axe recentré sur la vue — le MODE ne change pas (« Aucun » l'éteint)">
@@ -6076,32 +6112,32 @@
           <div class="tx-section">Style</div>
           <div id="tx-styles"></div>
           <div class="tx-section">Design</div>
-          <label class="sel-rgl">
-            <span>Taille</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Taille</span><b class="ui-valeur" id="tx-taille-val">64 px</b>
             <input id="tx-taille" type="range" min="6" max="400" step="1" value="64" />
           </label>
-          <label class="sel-rgl">
-            <span>Crénage (paire)</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Crénage (paire)</span><b class="ui-valeur" id="tx-crenage-val">0 %</b>
             <input id="tx-crenage" type="range" min="-500" max="500" step="5" value="0" />
           </label>
-          <label class="sel-rgl">
-            <span>Approche</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Approche</span><b class="ui-valeur" id="tx-approche-val">0 %</b>
             <input id="tx-approche" type="range" min="-200" max="400" step="5" value="0" />
           </label>
-          <label class="sel-rgl">
-            <span>Interligne</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Interligne</span><b class="ui-valeur" id="tx-interligne-val">100 %</b>
             <input id="tx-interligne" type="range" min="50" max="300" step="5" value="100" />
           </label>
-          <label class="sel-rgl">
-            <span>Ligne de base</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Ligne de base</span><b class="ui-valeur" id="tx-lignebase-val">0 px</b>
             <input id="tx-lignebase" type="range" min="-200" max="200" step="1" value="0" />
           </label>
-          <label class="sel-rgl">
-            <span>Opacité</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Opacité</span><b class="ui-valeur" id="tx-opacite-val">100 %</b>
             <input id="tx-opacite" type="range" min="5" max="100" step="1" value="100" />
           </label>
-          <label class="sel-rgl">
-            <span>Épaisseur du trait</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Épaisseur du trait</span><b class="ui-valeur" id="tx-epaisseur-val">2 px</b>
             <input id="tx-epaisseur" type="range" min="0.5" max="24" step="0.5" value="2" />
           </label>
 
@@ -6112,13 +6148,13 @@
             <button id="tx-al-droite" title="Aligner à droite">⯈</button>
             <button id="tx-al-justifie" title="Justifier (sauf la dernière ligne d’un paragraphe)">☰</button>
           </div>
-          <label class="sel-rgl">
-            <span>Souligné</span>
-            <input id="tx-souligne" type="checkbox" />
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Souligné</span>
+            <input class="ui-interrupteur" id="tx-souligne" type="checkbox" role="switch" />
           </label>
-          <label class="sel-rgl">
-            <span>Majuscules</span>
-            <input id="tx-majuscules" type="checkbox" />
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Majuscules</span>
+            <input class="ui-interrupteur" id="tx-majuscules" type="checkbox" role="switch" />
           </label>
 
           <button id="tx-reset" class="pop-action" title="Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas">

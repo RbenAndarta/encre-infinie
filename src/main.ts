@@ -342,7 +342,7 @@ import {
   suffixePrediction,
 } from './predict'
 import { aideOuverte, installAide, toggleAide } from './aide'
-import { installerBulles, fermerBulles, poserLectures } from './panneau-ui'
+import { installerBulles, fermerBulles, poserLectures, poserValeur } from './panneau-ui'
 import {
   barreSelection,
   installPrefs,
@@ -17013,11 +17013,11 @@ function syncReglagesSel(): void {
   if (ants) ants.checked = selAnts
   if (fill) fill.checked = selFill
   if (mix) mix.value = String(Math.round(selTintMix * 100))
-  if (mixVal) mixVal.textContent = `${Math.round(selTintMix * 100)} %`
+  poserValeur(mixVal, `${Math.round(selTintMix * 100)} %`)
   if (fea) fea.value = String(selFeather)
   // « 0 px » et pas « éteint » : le chiffre dit la même chose et reste dans
   // l'unité du réglage, donc la course du curseur se lit d'un coup d'œil.
-  if (feaVal) feaVal.textContent = `${String(selFeather).replace('.', ',')} px`
+  poserValeur(feaVal, `${String(selFeather).replace('.', ',')} px`)
 }
 
 /** Clef de persistance des réglages de signalétique. */
@@ -20764,7 +20764,7 @@ function syncSimplify(): void {
   const val = document.getElementById('sel-simp-val')
   const lec = document.getElementById('sel-simp-lecture')
   if (sl) sl.value = String(simplifyTol)
-  if (val) val.textContent = `${simplifyTol.toFixed(2).replace('.', ',')} px`
+  poserValeur(val, `${simplifyTol.toFixed(2).replace('.', ',')} px`)
   if (!lec) return
   /**
    * LA LECTURE ne se recalcule que PANNEAU OUVERT. Deux raisons, et la seconde

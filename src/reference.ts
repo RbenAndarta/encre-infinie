@@ -1,4 +1,5 @@
 import { Container, Sprite, Texture } from 'pixi.js'
+import { poserValeur } from './panneau-ui'
 
 /**
  * VAGUE 7, TRANCHE 9 — IMAGE DE RÉFÉRENCE (docs/vague7-tranches.md, mur n°5).
@@ -348,6 +349,8 @@ function majPanneau(): void {
   }
   const nom = document.getElementById('ref-nom')
   if (nom !== null) nom.textContent = etat.nom
+  // La valeur du curseur (T3a) se lit au MODÈLE, comme le reste du panneau.
+  poserValeur(document.getElementById('ref-opacite-val'), `${Math.round(opacite * 100)} %`)
 }
 
 export function installReference(h: ReferenceHote): void {

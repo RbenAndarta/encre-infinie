@@ -2,6 +2,7 @@ import type { BlendKind, LayerGroup, LayerRec, LayerStack } from './layers'
 import { MAX_LAYERS } from './layers'
 import { installRowDrag } from './rowdrag'
 import { placerPanneau } from './placement'
+import { poserValeur } from './panneau-ui'
 
 /**
  * Panneau calques façon Procreate (DOM, hors chemin pointeur→pixel) :
@@ -244,8 +245,16 @@ export function installLayerPanel(
 
   // ——— popover blend + opacité (ouvert par la lettre, façon Procreate) ———
   let blendFor = -1
+  // « Opacité ····· 65 % » (T3a) : le libellé et sa valeur sur une ligne, la
+  // valeur posée seule par `poserValeur` — le libellé ne s'écrit qu'une fois.
   const opLabel = document.createElement('div')
   opLabel.className = 'libelle'
+  const opNom = document.createElement('span')
+  opNom.className = 'ui-libelle'
+  opNom.textContent = 'Opacité'
+  const opVal = document.createElement('span')
+  opVal.className = 'ui-valeur'
+  opLabel.append(opNom, opVal)
   const opSlider = document.createElement('input')
   opSlider.type = 'range'
   opSlider.min = '0.05'
@@ -259,7 +268,7 @@ export function installLayerPanel(
   })
   opSlider.addEventListener('input', () => {
     const v = Number(opSlider.value)
-    opLabel.textContent = `Opacité ${Math.round(v * 100)} %`
+    poserValeur(opVal, `${Math.round(v * 100)} %`)
     hooks.onOpacityLive(blendFor, v)
   })
   opSlider.addEventListener('change', () => {
@@ -325,7 +334,7 @@ export function installLayerPanel(
   function refreshBlendPop(): void {
     const rec = stack.layers().find((l) => l.id === blendFor)
     if (!rec) return
-    opLabel.textContent = `Opacité ${Math.round(rec.opacity * 100)} %`
+    poserValeur(opVal, `${Math.round(rec.opacity * 100)} %`)
     opSlider.value = String(rec.opacity)
     for (const [value, b] of modeBtns) b.classList.toggle('actif', rec.blend === value)
   }

@@ -84,6 +84,8 @@ cases.push({name:'prefs-variantes',root:'#actions',setup:async p=>{await p.click
 cases.push({name:'studio-lissage-80',root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:'Stabilisation'}).first().click();await p.evaluate(()=>{const r=[...document.querySelectorAll('#studio-reglages .reglage')];for(const a of r){if(['Filtre de mouvement','Stabilisation'].some(t=>a.querySelector('label')?.textContent===t)){let e=a.querySelector('input');if(e){e.value='0.8';e.dispatchEvent(new Event('input',{bubbles:true}))}}}})}});
 
 for (const [nom, cible] of [['export', '#exp-go'], ['rejeu', '#rej-go'], ['document', '#exp-import']]) cases.push({name:'partager-'+nom,root:'#actions',setup:async p=>{await p.click('#btn-actions');await p.locator(cible).scrollIntoViewIfNeeded()}})
+// T3a : la Qualité n'existe qu'en JPEG — sans ce décor, son curseur ne serait jamais jugé.
+cases.push({name:'partager-jpeg',root:'#actions',setup:async p=>{await p.click('#btn-actions');await p.selectOption('#exp-format','jpeg');await p.locator('#exp-qualite').scrollIntoViewIfNeeded();if(!await p.locator('#exp-qualite').isVisible())throw new Error('décor JPEG : curseur Qualité invisible')}})
 
 for (const page of PAGES_PREFS) cases.push({ name: 'prefs-' + page, root: '#hub-vue-prefs', setup: (p) => ouvrirPreferences(p, page) })
 
@@ -244,6 +246,152 @@ async function vocabulaireSurface(page, j, nom, root, taille) {
   vocabulaires.push({ surface: nom, root, taille, fautes: v.fautes, textes: v.textes })
   writeFileSync(join(OUT, 'vocabulaire.json'), JSON.stringify({ BASE, etape: ETAPE, noir: VOCAB_NOIR, marques: VOCAB_MARQUES, surfaces: vocabulaires }, null, 2))
   j.cas(`${taille} · vocabulaire · ${nom}`, 'aucun mot anglais, jargon, code de mode ni échelle brute', v.fautes.map((f) => `${f.classe} « ${f.mot} » (${f.source} ${f.id})`), v.fautes.length === 0)
+}
+
+/** T3a : interrupteurs et valeurs, mesurés au RENDU (leçon 210). Toute case
+ * visible de la surface est un `.ui-interrupteur` de ≤ 40 px, à droite de son
+ * libellé et sur sa ligne — sauf la liste blanche (la visibilité d'un calque
+ * reste une case cochée, comme chez Procreate). Tout curseur visible a une
+ * valeur visible (`.ui-valeur`, ou `.valeur` au Studio) sur la ligne de son
+ * libellé, à sa droite. Les curseurs sont marqués pour être pilotés ensuite. */
+const CONTROLES_BLANCHE = '#calques .rangée > input[type="checkbox"]'
+function controles(arg) {
+  const root = document.querySelector(arg.root)
+  if (!root) throw new Error('Racine absente : ' + arg.root)
+  const shown = (e) => {
+    for (let a = e; a; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || a.hidden) return false
+    }
+    return e.getClientRects().length > 0
+  }
+  const boite = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, r: r.right, b: r.bottom } }
+  const libelleDe = (ctl, rangee) => rangee.querySelector('.ui-libelle')
+    ?? [...rangee.children].find((e) => e !== ctl && e.matches('label,span') && shown(e) && e.textContent.trim() !== '') ?? null
+  // Sur la ligne du libellé : le centre vertical du contrôle dans la hauteur du libellé.
+  const surLaLigne = (c, l) => { const m = (c.y + c.b) / 2; return m >= l.y - 2 && m <= l.b + 2 }
+  const cases = []
+  for (const c of root.querySelectorAll('input[type="checkbox"]')) {
+    if (!shown(c) || c.matches(arg.blanche)) continue
+    const rangee = c.closest('.ui-rangee, .reglage, .sel-rgl, label') ?? c.parentElement
+    const lib = libelleDe(c, rangee)
+    const r = boite(c), l = lib ? boite(lib) : null
+    const fautes = []
+    if (!c.classList.contains('ui-interrupteur')) fautes.push('case nue')
+    if (r.w > 40) fautes.push(`largeur ${r.w} px > 40`)
+    if (l === null) fautes.push('libellé absent')
+    else {
+      if (r.x < l.r - 0.5) fautes.push('pas à droite du libellé')
+      if (!surLaLigne(r, l)) fautes.push('pas sur la ligne du libellé')
+    }
+    c.dataset.t3aCase = String(cases.length)
+    cases.push({ k: cases.length, id: c.id || c.title || c.getAttribute('aria-label') || '?', libelle: lib?.textContent.trim() ?? '', boite: r, fautes })
+  }
+  const curseurs = []
+  for (const i of root.querySelectorAll('input[type="range"]')) {
+    if (!shown(i)) continue
+    const rangee = i.closest('.ui-rangee, .reglage, .sel-rgl') ?? i.parentElement
+    const lib = libelleDe(i, rangee)
+    const v = [...rangee.querySelectorAll('.ui-valeur, .valeur')].find(shown) ?? null
+    const k = curseurs.length
+    i.dataset.t3aCurseur = String(k)
+    if (v) v.dataset.t3aValeur = String(k)
+    const fautes = []
+    const texte = v ? v.textContent.replace(/\s+/gu, ' ').trim() : ''
+    if (!v) fautes.push('valeur absente')
+    else if (texte === '') fautes.push('valeur vide')
+    else if (lib) {
+      const rv = boite(v), rl = boite(lib)
+      if (!surLaLigne(rv, rl)) fautes.push('valeur hors de la ligne du libellé')
+      if (rv.x < rl.r - 0.5) fautes.push('valeur pas à droite du libellé')
+    }
+    if (!lib) fautes.push('libellé absent')
+    curseurs.push({ k, id: i.id || i.getAttribute('aria-label') || i.title || '?', libelle: lib?.textContent.trim() ?? '', texte, inactif: i.disabled, fautes })
+  }
+  return { cases, curseurs }
+}
+const lireControles = (page, root) => page.evaluate(controles, { root, blanche: CONTROLES_BLANCHE })
+const texteValeur = (page, k) => page.evaluate((k) => {
+  const v = document.querySelector(`[data-t3a-valeur="${k}"]`)
+  return v ? v.textContent.replace(/\s+/gu, ' ').trim() : null
+}, k)
+
+/** Le curseur BOUGE pour de vrai (une flèche au clavier, sur l'élément focalisé)
+ * et sa valeur doit changer. Si la flèche n'a pas bougé le curseur (champ capté),
+ * on retombe sur la valeur posée + `input`, et la méthode est dite. */
+async function piloterCurseur(page, k) {
+  const loc = page.locator(`[data-t3a-curseur="${k}"]`)
+  const avant = await loc.evaluate((i) => ({ v: i.value, max: i.max === '' ? 100 : Number(i.max), min: i.min === '' ? 0 : Number(i.min), inactif: i.disabled }))
+  if (avant.inactif || !(avant.max > avant.min)) return { inactif: true }
+  const vers = Number(avant.v) >= avant.max ? 'ArrowLeft' : 'ArrowRight'
+  const texteAvant = await texteValeur(page, k)
+  await loc.press(vers)
+  await frame(page, 2)
+  let methode = 'clavier ' + vers
+  if (await loc.evaluate((i) => i.value) === avant.v) {
+    methode = 'valeur + input'
+    await loc.evaluate((i, vers) => { if (vers === 'ArrowRight') i.stepUp(); else i.stepDown(); i.dispatchEvent(new Event('input', { bubbles: true })) }, vers)
+    await frame(page, 2)
+  }
+  const texteApres = await texteValeur(page, k)
+  // ALLER-RETOUR : le cran inverse rend la valeur d'avant — et l'état persisté
+  // (préférences, réglages de brosse) que les surfaces suivantes relisent.
+  const retour = vers === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight'
+  if (methode.startsWith('clavier')) await loc.press(retour)
+  else await loc.evaluate((i, retour) => { if (retour === 'ArrowRight') i.stepUp(); else i.stepDown(); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })) }, retour)
+  await frame(page, 2)
+  const texteRetour = await texteValeur(page, k)
+  return { methode, texteAvant, texteApres, texteRetour, change: texteApres !== null && texteApres !== texteAvant }
+}
+
+async function controlesSurface(page, j, nom, root, taille, etat) {
+  const lu = await lireControles(page, root)
+  if (lu.cases.length) {
+    const fautes = lu.cases.filter((c) => c.fautes.length)
+    j.cas(`${taille} · interrupteurs · ${nom}`, 'toute case = .ui-interrupteur ≤ 40 px, à droite du libellé', fautes.length ? fautes : lu.cases.map((c) => `${c.id} ${c.boite.w}px`), fautes.length === 0)
+  }
+  if (!lu.curseurs.length) return
+  const mesures = []
+  for (const c of lu.curseurs) {
+    // Un curseur déjà fautif n'est pas piloté : sa faute de structure suffit.
+    const m = c.fautes.length || c.inactif ? { inactif: true } : await piloterCurseur(page, c.k)
+    if (!m.inactif && !m.change) c.fautes.push(`valeur figée au glissé (${m.texteAvant} → ${m.texteApres}, ${m.methode})`)
+    if (!m.inactif && m.change && m.texteRetour !== m.texteAvant) c.fautes.push(`pas de retour au cran inverse (${m.texteAvant} → ${m.texteApres} → ${m.texteRetour})`)
+    mesures.push(`${c.libelle || c.id} : ${c.texte}${m.texteApres ? ' → ' + m.texteApres : ''}${c.inactif ? ' (inactif)' : ''}`)
+  }
+  const fautes = lu.curseurs.filter((c) => c.fautes.length).map((c) => `${c.libelle || c.id} : ${c.fautes.join(', ')}`)
+  j.cas(`${taille} · valeurs des curseurs · ${nom}`, 'valeur visible sur la ligne du libellé, qui suit le curseur', fautes.length ? fautes : mesures, fautes.length === 0)
+  if (!etat.contrePreuveFaite) await contrePreuvesControles(page, j, root, taille, etat)
+}
+
+/** Deux contre-preuves, une fois par taille, sur la première surface qui porte
+ * À LA FOIS un curseur à valeur conforme et un interrupteur conforme : retirer
+ * la `.ui-valeur` doit faire tomber le cas, rendre la case nue aussi. */
+async function contrePreuvesControles(page, j, root, taille, etat) {
+  const lu = await lireControles(page, root)
+  const curseur = lu.curseurs.find((c) => !c.fautes.length)
+  const inter = lu.cases.find((c) => !c.fautes.length)
+  if (!curseur || !inter) return
+  etat.contrePreuveFaite = true
+  // La valeur est mise de côté puis reposée à sa place, même si la lecture lève.
+  await page.evaluate((k) => {
+    const v = document.querySelector(`[data-t3a-valeur="${k}"]`)
+    window.__t3aRetire = { v, parent: v.parentNode, suivant: v.nextSibling }
+    v.remove()
+  }, curseur.k)
+  try {
+    const faux = (await lireControles(page, root)).curseurs.filter((c) => c.fautes.length)
+    j.cas(`${taille} · CP valeur retirée (${curseur.libelle})`, 'le curseur sans valeur est vu', faux.map((c) => c.fautes), faux.length === 0, { contrePreuve: true })
+  } finally {
+    await page.evaluate(() => { const r = window.__t3aRetire; r.parent.insertBefore(r.v, r.suivant); delete window.__t3aRetire })
+  }
+  await page.evaluate((k) => document.querySelector(`[data-t3a-case="${k}"]`).classList.remove('ui-interrupteur'), inter.k)
+  try {
+    const faux = (await lireControles(page, root)).cases.filter((c) => c.fautes.length)
+    j.cas(`${taille} · CP case nue (${inter.id})`, 'la case nue est vue', faux.map((c) => `${c.id} : ${c.fautes}`), faux.length === 0, { contrePreuve: true })
+  } finally {
+    await page.evaluate((k) => document.querySelector(`[data-t3a-case="${k}"]`).classList.add('ui-interrupteur'), inter.k)
+  }
 }
 
 const stock = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('encre-prefs-v1') ?? '{}'))
@@ -1348,7 +1496,7 @@ const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
-const selected = PERTE_GRAPH_ONLY || COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
+const selected = PERTE_GRAPH_ONLY || COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-jpeg', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
 
 if (PANNEAU_SEUL && !selected.length) throw new Error('Mode panneau : aucune surface retenue')
 
@@ -1358,11 +1506,12 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
     const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=1', w: width, h: height, ...(['b1', 'b'].includes(ETAPE) ? { init: instrumentSurete } : {}) })
     page.setDefaultTimeout(4000)
     let contrePreuveInfoFaite = false
+    const etatControles = { contrePreuveFaite: false }
     try {
       // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
       // celle du contexte temporaire, jamais celle du navigateur de Reda.
       for (const c of selected) {
-        const row = { case: c.name, width, height, tranche: ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 livré' : 'T1b-1 ou T1a livré' }
+        const row = { case: c.name, width, height, tranche: ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-jpeg', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 livré' : 'T1b-1 ou T1a livré' }
         try {
           await page.goto(BASE + '/' + (c.seed === false ? '' : '?seed=1'), { waitUntil: 'load' })
           await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
@@ -1394,12 +1543,14 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           }
           Object.assign(row, await page.evaluate(snapshot, { name: c.name, root: c.root }))
           row.allowedHelp = c.root === '#aide'
-          row.tranche = ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 livré' : 'T1b-1 ou T1a livré'
+          row.tranche = ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-jpeg', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 livré' : 'T1b-1 ou T1a livré'
           row.red = row.violations > 0 && !row.allowedHelp
           j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
           await vocabulaireSurface(page, j, c.name, c.root, `${width}×${height}`)
           if (c.name === 'couleurs-disc') await contrePreuveVocabulaire(page, j, c.root, `${width}×${height}`)
           await capture(page, c.name, width, height)
+          // Après la capture : l'oracle des contrôles BOUGE les curseurs.
+          await controlesSurface(page, j, c.name, c.root, `${width}×${height}`, etatControles)
         } catch (e) {
           row.error = String(e).split('\n')[0]
           j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''} prémisse`, 'surface réellement ouverte', row.error, false)
@@ -1448,6 +1599,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
         try { await jouerContrat() }
         catch (e) { if (PANNEAU_SEUL) console.error(e); j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }
       }
+      if (selected.length && !etatControles.contrePreuveFaite) j.cas(`${width} · prémisse CP contrôles`, 'une surface à curseur valué ET interrupteur conformes', 'aucune', false)
       j.cas(`${width} · erreurs console`, 0, erreurs, erreurs.length === 0)
     } finally { await fermer() }
   }

@@ -56,6 +56,13 @@ export function installerBulles(root: ParentNode, ouvrirAide: (cible: string) =>
   }
 }
 
+/** La valeur d'un curseur (`.ui-valeur`, T3a), dans l'unité de l'artiste.
+ * Aucune écriture quand le texte est déjà le bon : un glissé n'écrit qu'aux
+ * crans qui changent ce qu'on lit. */
+export function poserValeur(el: HTMLElement | null, texte: string): void {
+  if (el !== null && el.textContent !== texte) el.textContent = texte
+}
+
 /** Lectures courtes, une donnée par ligne ; les pertes restent des alertes.
  * Appelé seulement à l’ouverture ou au réglage d’un panneau, jamais par frame. */
 export function poserLectures(root: HTMLElement, lignes: readonly string[]): void {

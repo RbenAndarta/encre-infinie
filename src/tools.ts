@@ -85,6 +85,7 @@ import {
   type CleReglage,
 } from './stabilize'
 import { placerPanneau } from './placement'
+import { poserValeur } from './panneau-ui'
 import { tessellateStroke, type BrushOptions } from './tessellate'
 // `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
 // aucun cycle possible en venant y lire les jetons d'apparence.
@@ -1301,6 +1302,10 @@ function libelleTaille(v: number): string {
 function libelleOpacite(v: number): string {
   return Math.round(v * 100) + ' %'
 }
+/** Lissage (StreamLine) en % de sa plage brute, comme au Studio. */
+function libelleLissage(v: number): string {
+  return Math.round(v * 100) + ' %'
+}
 
 /**
  * Ramène `v` sur la grille `min + k·step` du curseur, bornée à [min, max].
@@ -1435,6 +1440,10 @@ export class Tools {
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
   private streamlineSlider!: HTMLInputElement
+  /** Les valeurs des trois curseurs de la bibliothèque (T3a), même ordre. */
+  private sizeVal!: HTMLSpanElement
+  private opacityVal!: HTMLSpanElement
+  private streamlineVal!: HTMLSpanElement
   private pressureBtn!: HTMLButtonElement
   private sideSize!: HTMLInputElement
   private sideOpacity!: HTMLInputElement
@@ -2163,17 +2172,24 @@ export class Tools {
     this.ranger()
     onExperimental(() => this.ranger())
 
+    // T3a : la rangée-curseur du Studio — libellé et valeur sur la ligne 1,
+    // piste pleine largeur dessous. La valeur est posée par `refreshControls`,
+    // le seul reflet du modèle dans ce popover.
+    const valeurs: HTMLSpanElement[] = []
     const reglage = (libelle: string, titre: string): HTMLInputElement => {
       const row = document.createElement('div')
-      row.className = 'reglage'
+      row.className = 'reglage rangee-curseur'
       const lab = document.createElement('label')
       lab.textContent = libelle
       lab.title = titre
+      const valeur = document.createElement('span')
+      valeur.className = 'ui-valeur'
+      valeurs.push(valeur)
       const input = document.createElement('input')
       input.type = 'range'
       input.title = titre
       input.addEventListener('pointerdown', (ev) => ev.stopPropagation())
-      row.append(lab, input)
+      row.append(lab, valeur, input)
       host.appendChild(row)
       return input
     }
@@ -2186,6 +2202,7 @@ export class Tools {
     this.streamlineSlider.min = String(LISSAGE_DEF.min)
     this.streamlineSlider.max = String(LISSAGE_DEF.max)
     this.streamlineSlider.step = String(LISSAGE_DEF.step)
+    ;[this.sizeVal, this.opacityVal, this.streamlineVal] = valeurs as [HTMLSpanElement, HTMLSpanElement, HTMLSpanElement]
     this.sizeSlider.addEventListener('input', () => {
       this.setFacet('size', Number(this.sizeSlider.value))
     })
@@ -5492,6 +5509,7 @@ export class Tools {
       this.sizeSlider.max = String(ERASER_DEF.max)
       this.sizeSlider.step = String(ERASER_DEF.step)
       this.sizeSlider.value = String(this.eraserSettings.size)
+      poserValeur(this.sizeVal, libelleTaille(this.eraserSettings.size))
       // OPACITÉ DE GOMME : pas « à venir », IMPOSSIBLE en l'état du moteur —
       // notre effacement est un TEST DE PROFONDEUR, une comparaison booléenne
       // qui passe ou rejette, sans demi-mesure. Un effacement partiel devrait
@@ -5500,8 +5518,10 @@ export class Tools {
       // au lieu d'une bande unique. Chiffre DÉRIVÉ du modèle dans le rendu de
       // la 4.8 — on ne mesure pas une fonctionnalité qui n'existe pas.
       this.opacitySlider.disabled = true
+      poserValeur(this.opacityVal, '—')
       this.streamlineSlider.disabled = false
       this.streamlineSlider.value = String(this.eraserSettings.streamline)
+      poserValeur(this.streamlineVal, libelleLissage(this.eraserSettings.streamline))
       this.pressureBtn.style.visibility = ''
       this.pressureBtn.classList.toggle('actif', this.eraserSettings.pressure)
     } else if (!estOutilSelection(kind)) {
@@ -5511,10 +5531,13 @@ export class Tools {
       this.sizeSlider.max = String(d.max)
       this.sizeSlider.step = String(d.step)
       this.sizeSlider.value = String(s.size)
+      poserValeur(this.sizeVal, libelleTaille(s.size))
       this.opacitySlider.disabled = false
       this.opacitySlider.value = String(s.opacity)
+      poserValeur(this.opacityVal, libelleOpacite(s.opacity))
       this.streamlineSlider.disabled = false
       this.streamlineSlider.value = String(s.streamline)
+      poserValeur(this.streamlineVal, libelleLissage(s.streamline))
       this.pressureBtn.style.visibility = ''
       this.pressureBtn.classList.toggle('actif', s.pressure)
     }

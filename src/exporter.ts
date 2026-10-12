@@ -3,7 +3,7 @@ import type { Camera } from './camera'
 import type { LayerStack } from './layers'
 import { onPopoverChange, togglePopover } from './tools'
 import { hubVue } from './prefs'
-import { poserLectures } from './panneau-ui'
+import { poserLectures, poserValeur } from './panneau-ui'
 
 /**
  * VAGUE 7, TRANCHE 1 — EXPORT PNG / JPEG (docs/vague7-tranches.md rangée 7.1).
@@ -1065,7 +1065,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
     tailleLigne.style.display = vectoriel ? 'none' : ''
     fondEl.disabled = jpeg
     if (jpeg) fondEl.checked = true
-    qualiteVal.textContent = `${qualiteEl.value} %`
+    poserValeur(qualiteVal, `${qualiteEl.value} %`)
     // La note du CADRE (7.8) vaut pour les quatre formats : elle dit ce que le
     // cadre choisi coûte, indépendamment de la syntaxe de sortie.
     const note = hote.noteCadre(d.cadre)
