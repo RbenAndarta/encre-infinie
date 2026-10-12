@@ -76,3 +76,22 @@ Non modifiés par T5 (hors liste noire), à trancher :
    chiffres d'ingénieur dans l'Aide (« 2,5 px/ms », « 240 Hz », « RGBA »).
 
 Vu en passant, hors T5 : un bandeau sombre derrière le titre des panneaux Repères et Texte (base ET patch).
+
+## T3a livré (13/10, e2bd170) — choix de goût laissés à Reda
+
+6 cases → interrupteurs à droite (Remplissage, Hachures animées, Fond du canvas, Au-dessus de l'encre, Souligné,
+Majuscules) ; 17 curseurs avec leur valeur sur la ligne du libellé (Sélection, Partager → Qualité, Référence, Guides,
+Texte ×7, bibliothèque de brosses ×3, opacité du calque). Visibilité de calque = case (liste blanche). Oracle des
+contrôles dans `banc:prose`. Suites techniques : constat A86.
+
+À trancher :
+
+1. **Unités** : « unités » pour le Pas (cf. T5 n° 5 et 8) ; Crénage/Approche en « % du corps » (Procreate et
+   InDesign : nombre nu) ; taille et épaisseur du texte en « px » (px de dessin, comme les brosses).
+2. **Style de la valeur** : texte simple dans les panneaux (poids 500 ; 400 aux Préférences) contre la pilule du
+   Studio (64 px avec fond).
+3. **Taille d'interrupteur** : 34×20 dans les panneaux, 44×26 au Studio — un seul gabarit en T3c ?
+4. **Guides** : « Dessin assisté » / « Copies par rotation » (rangées 13 px × 44 px) laissent l'interrupteur 8 px
+   avant le bord des rangées compactes voisines → T3c.
+5. **« — »** pour une valeur sans objet (opacité sous la gomme, crénage hors d'une paire de lettres).
+
