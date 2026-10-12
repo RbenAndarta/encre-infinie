@@ -341,7 +341,7 @@ import {
   predictionSelfTest,
   suffixePrediction,
 } from './predict'
-import { installAide, toggleAide } from './aide'
+import { aideOuverte, installAide, toggleAide } from './aide'
 import { installerBulles, fermerBulles, poserLectures } from './panneau-ui'
 import {
   barreSelection,
@@ -30763,11 +30763,22 @@ noterSession(poseVueCourante())
 
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
+/**
+ * La porte de l'Aide, COMMUNE à tous ses chemins (bulles ⓘ, touche `?`, bouton
+ * du hub) : sous un texte en cours ou un réglage d'Ajustement actif, l'Aide ne
+ * s'ouvre pas, et le refus se dit. Ouverte par `?` sous un réglage, le premier
+ * Échap annulait le RÉGLAGE (il passe avant les panneaux pleins) et laissait
+ * l'Aide ouverte : le travail de l'artiste perdu pour fermer une aide (A85 ;
+ * leçon 209 — une porte se pose sur l'état, jamais sur le chemin qui l'a
+ * révélée). Fermer l'Aide, elle, reste toujours permis.
+ */
+function aideRefusee(): boolean {
+  if (!texteActif() && !ajustActif()) return false
+  toast(texteActif() ? 'Pose ou annule le texte avant l’Aide' : 'Applique ou annule le réglage avant l’Aide')
+  return true
+}
 installerBulles(document, (cible) => {
-  if (texteActif() || ajustActif()) {
-    toast(texteActif() ? 'Pose ou annule le texte avant l’Aide' : 'Applique ou annule le réglage avant l’Aide')
-    return
-  }
+  if (aideRefusee()) return
   togglePopover(null, false)
   toggleAide()
   const section = document.getElementById(cible)
@@ -30794,6 +30805,7 @@ document.querySelector('[aria-controls="cc-bulle"]')?.addEventListener('click', 
 document.getElementById('aide-ouvrir')?.addEventListener('pointerdown', (ev) => {
   ev.stopPropagation()
   ev.preventDefault()
+  if (aideRefusee()) return
   togglePopover(null, false)
   toggleAide()
 })
@@ -31490,8 +31502,9 @@ window.addEventListener('keydown', (e) => {
     if (!isQuickOpen() && gestureActive()) toast('Terminez le geste pour ouvrir le menu')
     else toggleQuick(true)
   }
-  // `?` : aide-mémoire des raccourcis — la même touche ouvre ET ferme.
-  if (e.key === '?') toggleAide()
+  // `?` : aide-mémoire des raccourcis — la même touche ouvre ET ferme ; elle
+  // n'ouvre qu'à travers la porte commune (A85).
+  if (e.key === '?' && !e.repeat && (aideOuverte() || !aideRefusee())) toggleAide()
   // Suppr N'EST PAS verrouillé pendant un geste, contrairement à ⌘Z et ⌘X/⌘C :
   // « Suppr la pointe posée » est un comportement VOULU et validé (3E — cf. le
   // commentaire de `deleteSelection`, qui remet d'abord la sélection à sa

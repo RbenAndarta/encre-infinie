@@ -33,6 +33,7 @@
     "banc:ruban-vif": "node bancs/banc-ruban-vif.mjs",
     "banc:gomme-plateau": "node bancs/banc-gomme-plateau.mjs",
     "banc:filet-toast": "node bancs/banc-filet-toast.mjs",
+    "banc:porte-aide": "node bancs/banc-porte-aide.mjs",
     "banc:harmonie": "node bancs/banc-harmonie.mjs",
     "banc:contexte": "node bancs/banc-contexte-perdu.mjs",
     "banc:filet-ticker": "node bancs/banc-filet-ticker.mjs",

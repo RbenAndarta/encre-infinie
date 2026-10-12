@@ -18,6 +18,11 @@ let el: HTMLDivElement | null = null
  * au posé de CHAQUE trait, il ne doit pas coûter une lecture du DOM. */
 let ouvert = false
 
+/** L'Aide est-elle ouverte ? Le miroir, sans lecture du DOM. */
+export function aideOuverte(): boolean {
+  return ouvert
+}
+
 /** Ferme le panneau. Renvoie VRAI s'il était ouvert — l'appelant sait alors
  * que sa touche a été consommée (Échap ne doit pas, en plus, désélectionner). */
 export function closeAide(): boolean {
