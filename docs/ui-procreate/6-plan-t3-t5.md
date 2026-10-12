@@ -1,0 +1,56 @@
+# 6 — Plan T3+T5 : composants communs et vocabulaire (12/10)
+
+Suite du bloc 7, après T2 (panneaux dans l'écran), T1a/T1b-1/T1b-2 (prose). Sources : audit
+`5-audit-captures-reda-05-10.md` § 1 (écarts T3, T4, T5) et § 3 point 4 ; grammaire commune C1-C7 de l'étude 4.
+Le socle existe déjà depuis T1a : `.ui-rangee`, `.ui-libelle`, `.ui-valeur`, `.ui-interrupteur`, `.ui-info`,
+`.ui-bulle`, `poserLectures` (`src/panneau-ui.ts`). T3 le GÉNÉRALISE ; on ne crée pas un second système.
+
+Une tranche = un sujet, garde bloquante, banc rouge sur la base puis vert, captures avant/après aux deux tailles
+(1320×840, 1470×800), un commit, puis 2 minutes de ressenti de Reda.
+
+## Ordre
+
+1. **T5 — Vocabulaire** (finition, risque faible, se voit partout).
+2. **T3a — Interrupteurs et capsules de valeur** : les 6 cases à cocher brutes restantes (`sel-rgl-fill`,
+   `sel-rgl-ants`, `exp-fond`, `ref-dessus`, `tx-souligne`, `tx-majuscules`) + les cases construites en TS
+   (Studio « Défaut · fixe », etc.) deviennent des `.ui-interrupteur` à droite de leur libellé ; chaque curseur
+   (24 dans index.html, 6 en TS) affiche sa valeur en capsule sur la ligne du libellé (C5 « Libellé ····· valeur »),
+   valeur en chiffres tabulaires et dans l'unité de l'artiste (%, px à l'écran, °).
+3. **T3b — Menus à la place des `<select>`** : `exp-cadre`, `exp-format`, `exp-taille`, `rej-duree`,
+   `pref-tap2..5` → rangée « Libellé ····· valeur ⌄ » qui ouvre une liste cochée (C7) ; clavier ↑/↓/⏎/Échap,
+   `role=listbox`/`option`, focus rendu au déclencheur. Le `<select>` peut rester caché comme source de vérité si
+   ça évite de toucher les lecteurs (`change` émis à l'identique).
+4. **T3c — Typographie 15/13/11** : libellés 15, valeurs et lectures 13, notes 11, en jetons sur `:root`
+   (`--t-libelle`, `--t-valeur`, `--t-note`) ; plus de 10 px dans les panneaux. T2 doit rester vert (aucun panneau
+   ne redéborde) : c'est le risque de la tranche.
+
+## T5 — lexique cible
+
+Règle : une seule langue, le vocabulaire d'un artiste. Quand Procreate en français GARDE un nom de marque
+(StreamLine, QuickShape, QuickMenu), on le garde aussi : c'est la parité, pas du jargon. Le texte ACCESSIBLE
+(`title`, `aria-label`) suit la même règle que le texte visible. Les identifiants de code, les commentaires, les
+clés de stockage et les noms d'événements ne bougent PAS.
+
+| Aujourd'hui | Devient | Où (indicatif) |
+|---|---|---|
+| History | Historique | `palette.ts` (titre de l'historique des couleurs) |
+| Polygonal | Polygone | `tools.ts` libellé, `index.html` bouton + `title` + Aide |
+| Automatic N % | Automatique N % | `tools.ts`, `index.html` (bouton + largeur calibrée sur « Automatique 100 % ») |
+| Alpha Lock | Verrou alpha | menu de calque `layerpanel.ts`, toasts |
+| Feather (si affiché) | Contour progressif | barre de sélection |
+| px monde | (unité de l'artiste : « px à l'écran » ou rien) | lectures visibles seulement |
+| décades | « ×10 », « fois plus » ou rien | idem |
+| vectorielles, bit, LOD, Voie R | phrase d'artiste, ou rien si la lecture ne sert à rien | `ajust.ts:3505` etc. |
+| N — Normal (codes de mode de fusion) | Normal (le code part, ou en `title`) | liste des modes de fusion |
+| ×298896681 | ×3·10⁸ (notation courte de l'échelle) | Repères, partout où une échelle brute s'affiche |
+| Apple Pencil | Stylet | Studio, préférences de pression |
+
+L'implémenteur dresse d'abord l'INVENTAIRE réel (texte visible + `title`/`aria-label`, index.html et chaînes TS),
+et le joint au compte rendu. Ce qui n'est pas dans ce tableau mais trahit (anglais, jargon d'ingénieur, unité
+interne) y entre avec sa proposition. Les cas de goût douteux sont listés pour Reda, pas tranchés en silence.
+
+**Banc** : un oracle de vocabulaire dans `banc:prose` (chaque surface déjà ouverte par le banc, aux deux tailles) :
+liste noire de mots (anglais et jargon ci-dessus) dans le texte visible ET les `title`/`aria-label` des éléments
+visibles, liste blanche des marques gardées. Contre-preuve : réinjecter « History » dans le titre → le cas tombe.
+Rouge sur la base, vert sur le patch. Les autres bancs qui CHERCHENT un libellé anglais (pilotes, sélecteurs par
+texte) sont adaptés sans affaiblir leur assertion.
