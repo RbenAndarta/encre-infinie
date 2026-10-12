@@ -2256,6 +2256,10 @@
       #sans-sauvegarde[hidden] {
         display: none;
       }
+      #sans-sauvegarde-texte,
+      #filet-texte {
+        color: var(--alerte);
+      }
       /* UN OCCUPANT PAR VOIE. Le bandeau prend la voie haute ; ce qui la
          partageait descend d'un cran tant qu'il est là. Sans ces deux règles,
          les trois occupants de la voie — `#sans-sauvegarde`, `#toast` et
@@ -3694,6 +3698,7 @@
         text-align: right;
         font-variant-numeric: tabular-nums;
       }
+      #studio .sous-libelle.ui-alerte { color: var(--alerte); }
       #studio .sous-libelle {
         margin: 0 0 6px;
         font-size: 0.75rem;
@@ -4009,6 +4014,15 @@
         font: 0.6875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-doux);
       }
+      /* Les lectures multi-lignes de T1b restent dans la barre sans recouvrir
+         le canevas sous elle. Les marges génériques des panneaux n'ont pas
+         leur place dans cet overlay de geste : une ligne par donnée, compacte,
+         alertes incluses. */
+      #ajust-barre .ui-lecture {
+        margin: 0;
+        font-size: 0.6875rem;
+        line-height: 1.2;
+      }
       #ajust-barre .aj-canaux,
       #ajust-barre .aj-plages,
       #ajust-barre .aj-actions {
@@ -4030,6 +4044,15 @@
         padding: 5px 10px;
         font-size: 0.75rem;
         cursor: pointer;
+      }
+      /* Le bouton ⓘ est un repère compact, pas une commande de réglage. */
+      #ajust-barre .ui-info {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        background: transparent;
+        color: var(--texte-doux);
       }
       #ajust-barre button.sobre {
         background: var(--surface);
@@ -4642,6 +4665,15 @@
         font-size: 0.6875rem;
         cursor: pointer;
       }
+      #galerie .ui-info {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        background: transparent;
+        color: var(--texte-doux);
+        border: 0;
+      }
       #galerie button:hover:not(:disabled) {
         border-color: var(--accent);
       }
@@ -4929,6 +4961,12 @@
       #qm-choix button.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
+      }
+      #qm-choix .ui-entete {
+        margin: 0 0 4px;
+      }
+      #qm-choix .ui-titre {
+        font-size: 0.75rem;
       }
       #debug {
         position: fixed;
@@ -5516,7 +5554,7 @@
             <button class="ui-aide-lien" data-ui-aide="aide-partager-encre">Lire dans l’Aide ›</button>
           </div>
         </div>
-        <div class="ui-lecture" id="encre-import-lecture">Import : document remplacé, secours téléchargé.</div>
+        <div class="ui-lecture" id="encre-import-lecture" data-ui-lignes><div>Document remplacé</div><div>Secours téléchargé</div></div>
         <div class="ui-lecture" id="encre-exclusions" data-ui-lignes aria-live="polite"><div class="ui-alerte" role="alert">⚠ .encre : traits effacés exclus.</div></div>
         <button id="exp-encre" class="pop-action" title="Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre">
           Exporter le document (.encre)
@@ -5554,7 +5592,7 @@
           </button>
           <button id="ref-retirer" class="pop-action sobre" title="Retirer l’image">✕ Retirer</button>
         </div>
-        <div class="ui-lecture">Référence temporaire, absente des exports.</div>
+        <div class="ui-lecture" data-ui-lignes><div>Temporaire</div><div>Hors export</div></div>
       </div>
       <!-- Bloc 7, T1a : neuf rangées, mêmes modèles ; sous-pages permanentes. -->
       <div class="hub-vue panneau-corps" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
@@ -6140,7 +6178,7 @@
          la règle UX exige un indicateur ET une sortie, la sortie est ici de
          recharger, pas de masquer le symptôme. -->
     <div id="sans-sauvegarde" role="alert" aria-live="assertive" hidden>
-      <span id="sans-sauvegarde-texte"></span>
+      <span id="sans-sauvegarde-texte" data-ui-lignes></span>
       <button id="sans-sauvegarde-export" type="button">Exporter maintenant</button>
       <button id="sans-sauvegarde-recharger" type="button">Recharger</button>
     </div>
@@ -6501,6 +6539,19 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-studio-mesures" tabindex="-1"><h3>Studio : lectures et matériel</h3>
+            <p>Filtre : écart maximal dans les virages, sans retard en ligne droite. Stabilisation : retard estimé pour un geste à 2,5 px/ms ; la conversion en pixels prend une cadence de référence fixe de 240 Hz. Le nombre d’échantillons dépend du réglage.</p>
+            <p>Une pression constante dans le dernier essai ne donne aucune variation par la pression. Souris et doigt simulent la pression ; un stylet la mesure. La moyenne de l’essai pilote la lecture de couleur.</p>
+            <p>Inclinaison : maximum vu pendant la session, depuis la verticale ; Aucune inclinaison reçue signifie un maximum de 0° : souris, doigt, stylet sans capteur ou stylet tenu verticalement. La largeur affichée est le facteur à cet angle maximal.</p>
+            <p>Grain : taille pour tout le document ; encre opaque seulement. Remonter l’opacité à 100 % permet le grain sur un ruban. Pour un trait doux, choisir une brosse opaque ; le grain de couverture n’est pas encore disponible.</p>
+            <p>L’opacité selon la pression est figée dans le trait au posé. Les lectures et réglages concernent les traits suivants ; les essais restent dans le bloc d’essai.</p>
+          </section>
+          <section id="aide-couleurs" tabindex="-1"><h3>Couleurs et palettes</h3>
+            <p>La palette cochée fournit les couleurs du pied sur tous les onglets. Glisser une rangée permet de réordonner les palettes. Une palette vide reçoit la couleur courante avec + palette.</p>
+            <p>Un thème change le fond, les six couleurs par défaut et l’encre courante. Les traits posés ne changent jamais. Si le fond a été modifié à la main, retaper sa vignette rétablit le thème.</p>
+            <p>Harmonie : la teinte tourne et la saturation s’éloigne du centre ; cette géométrie diffère du Disque.</p>
+            <p>Si le fichier de palettes est illisible, une ancienne liste lisible est restaurée ; à défaut, les couleurs par défaut sont utilisées. L’original reste intact jusqu’à la prochaine modification ou activation de palette réussie, qui le remplace. Exporter les palettes récupérées avant de les modifier permet de les garder.</p>
+          </section>
           <section id="aide-texte" tabindex="-1"><h3>Texte et espacement</h3><p>
             <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
             se pose en <b>contours</b> : chaque lettre devient des traits
@@ -6797,6 +6848,8 @@
     <div id="studio" role="dialog" aria-modal="true" aria-labelledby="studio-titre">
       <nav class="studio-nav" aria-label="Sections du Studio">
         <h2 class="studio-titre" id="studio-titre">Studio de brosse</h2>
+        <button class="ui-info" data-ui-info aria-label="Hypothèses : mesures du Studio" aria-expanded="false" aria-controls="studio-prose-bulle">ⓘ</button>
+        <div class="ui-bulle" id="studio-prose-bulle" role="note" hidden><span class="ui-bulle-texte">2,5 px/ms · 240 Hz.<br>Écart des virages.</span></div>
         <div class="studio-apercu">
           <canvas id="studio-apercu" aria-hidden="true"></canvas>
           <div class="studio-nom" id="studio-outil"></div>
@@ -6859,7 +6912,14 @@
       <button class="qm-secteur"></button>
       <button class="qm-secteur"></button>
       <button class="qm-secteur"></button>
-      <div id="qm-choix"></div>
+      <div id="qm-choix">
+        <div class="ui-entete">
+          <h3 class="ui-titre">Choisir une action</h3>
+          <button class="ui-info" data-ui-info aria-label="Aide : choix du QuickMenu" aria-expanded="false" aria-controls="qm-bulle">ⓘ</button>
+          <div class="ui-bulle" id="qm-bulle" role="note" hidden><span class="ui-bulle-texte">Maintiens un secteur pour changer son action.<br>Survole un choix pour lire son effet.</span></div>
+        </div>
+        <div id="qm-actions"></div>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

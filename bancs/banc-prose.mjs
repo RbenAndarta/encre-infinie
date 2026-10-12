@@ -1,7 +1,7 @@
 /** T1 : prose permanente, contrôles réels, contre-preuves et sûreté.
  * ENCRE_URL=http://127.0.0.1:4199 ENCRE_PROSE_ETAPE=a npm run banc:prose
  * ENCRE_PROSE_ETAPE=b1 : Partager, Information, Aide, Galerie.
- * ENCRE_PROSE_ETAPE=b : plan 16 complet ; le reste est nommé T1b-2 à venir.
+ * ENCRE_PROSE_ETAPE=b : plan 16 complet, toutes les surfaces sont jugées.
  * Tous les ports sont acceptés sauf 5173, 4180 et 7331.
  * ENCRE_PROSE_CONTROLES=panneau + ONLY : surfaces nommées et CP, sans NR globale.
  * ONLY=actions-prefs,prefs-pression ; ENCRE_PROSE_SORTIE=/private/tmp/encre-prose
@@ -26,10 +26,32 @@ const tailles = [[1320, 840], [1470, 800]]
 const records = []
 const norm = (s) => s.replace(/\s+/gu, ' ').trim()
 
+async function mesurerInfos(page) {
+  return page.evaluate(() => {
+    const visible = (e) => {
+      for (let a = e; a; a = a.parentElement) {
+        const s = getComputedStyle(a)
+        if (a.hidden || s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false
+      }
+      return e.getClientRects().length > 0
+    }
+    return [...document.querySelectorAll('.ui-info')].filter(visible).map(e => {
+      const r = e.getBoundingClientRect(), s = getComputedStyle(e)
+      return { id: e.id || e.getAttribute('aria-controls') || e.parentElement?.id || '', w: r.width, h: r.height, bg: s.backgroundColor, flex: s.flexGrow }
+    })
+  })
+}
+
+function infosConformes(infos) {
+  if (!infos.length) return false
+  const memeTaille = infos.every(i => Math.abs(i.w - infos[0].w) <= 0.5 && Math.abs(i.h - infos[0].h) <= 0.5)
+  return memeTaille && infos.every(i => i.w > 0 && i.h > 0 && i.w <= 32 && i.h <= 32 && /,\s*0\)$/.test(i.bg) && Number(i.flex) < 1)
+}
+
 const simple=(name,root,button,headers='.pop-titre',anchor=button)=>({name,root,anchor,headers,setup:async p=>{await p.click(button);}});
 const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),simple('reperes-vide','#reperes','#btn-reperes'),simple('texte','#texte','#btn-texte','.pop-titre,#tx-compte'),simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
 for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+tab,root:'#actions',anchor:'#btn-actions',headers:':scope > .hub-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-'+tab)}});
-for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher')}});
+for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');if(await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher');const host=detached?'#couleur-fenetre':'#palette';if(await p.locator(host+' #selecteur-couleur').count()!==1)throw Error('Prémisse : sélecteur couleur absent du bon hôte')}});
 for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-guides',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await p.click('#btn-guides');await p.click('#gd-'+mode)}});
 cases.push({name:'reperes-40',root:'#reperes',anchor:'#btn-reperes',headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<40;i++)window.__encre.reperesOps.ajouter('Repère '+i)});const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await p.click('#btn-reperes')}});
 cases.push({name:'calques-30',root:'#calques',anchor:'#btn-calques',headers:'.entete,.fond',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<29;i++)window.__encre.layerHooks.onAdd()});const n=await p.evaluate(()=>window.__encre.stack.layers().length);if(n!==30)throw new Error(`décor Calques : 30 attendus, ${n} mesurés`);await p.click('#btn-calques')}});
@@ -47,10 +69,10 @@ cases.push({name:'quickmenu',root:'#quickmenu',headers:'',zero:true,setup:async 
 cases.push({name:'quickmenu-choix',root:'#qm-choix',headers:'',setup:async p=>{await p.keyboard.press('q');await p.waitForTimeout(100);const r=await p.locator('.qm-secteur').first().boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(650);await p.mouse.up()}});
 cases.push({name:'region-export',root:'#region',headers:'#region-barre',full:true,setup:p=>p.evaluate(()=>window.__encre.regionOuvrir())});
 cases.push({name:'reference-cadre',root:'#refajust',headers:'#refajust-barre',full:true,setup:async p=>{await p.evaluate(async()=>{let c=document.createElement('canvas');c.width=120;c.height=80;c.getContext('2d').fillRect(0,0,120,80);let blob=await new Promise(r=>c.toBlob(r));await window.__encre.referenceCharger(new File([blob],'fixture.png',{type:'image/png'}))});await p.click('#btn-actions');await p.click('#ref-ajuster')}});
-for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');await p.click(target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides');if(target==='guides')await p.click('#gd-grille')}});
+for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');await p.click(target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides');if(target==='couleurs'&&await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');if(target==='guides')await p.click('#gd-grille')}});
 cases.push({name:'galerie-16',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,asc:true,setup:async p=>{const avant=await p.evaluate(()=>window.__encre.galerie().docs.length);await p.evaluate(async()=>{let id=window.__encre.galerie().docs[0].id;for(let i=0;i<16;i++)await window.__encre.galerieOps.dupliquer(id)});const n=await p.evaluate(()=>window.__encre.galerie().docs.length);if(n-avant!==16)throw new Error(`décor Galerie : 16 copies attendues, ${n-avant} mesurées`);await p.click('#btn-galerie');await p.waitForTimeout(200)}});
 cases.push({name:'texte-composition',root:'#texte',headers:'.pop-titre,#tx-compte',anchor:'#btn-texte',setup:async p=>{await p.evaluate(()=>window.__encre.texteOps.pretes());await p.click('#btn-texte');await p.evaluate(()=>{window.__encre.texteOps.ouvrir(650,420);window.__encre.texteOps.taper('Exemple de texte')})}});
-cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();const nuls=await p.evaluate(()=>{let n=0;for(let i=0;i<24;i++)if(window.__encre.tools.dupliquerBrosse()==null)n++;return n});await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);}});
+cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();let nuls=0;for(let i=0;i<24;i++){if(!await p.locator('#brosses').isVisible()){await p.click('#btn-brosse');await p.waitForTimeout(100)}await p.locator('#brosses .grille button[title="Stylo (p)"]').click();await p.waitForTimeout(100);if(await p.locator('#brosses').isVisible())await p.click('#btn-brosse');if(await p.evaluate(()=>window.__encre.tools.dupliquerBrosse())==null)nuls++}await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);const nom=await p.locator('.nom-outil').innerText();if(nom!=='Stylo 25')throw Error('Prémisse : 24 copies de la même source, nom final Stylo 25 attendu, reçu '+nom);}});
 
 for(const label of ['Stabilisation','Effilage','Forme','Grain','Dynamique de couleur','Dynamique','Stylet','Propriétés'])cases.push({name:'studio-'+label,root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:new RegExp('^'+label+'$')}).first().click()}});
 cases.push({name:'studio-gomme',root:'#studio',setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-modify')}});
@@ -80,7 +102,7 @@ function snapshot(arg) {
   if (!shown(root) && arg.root !== '#quickmenu') throw new Error('Surface non ouverte : ' + arg.root)
   const normal = (s) => s.replace(/\s+/gu, ' ').trim()
   const mots = (s) => (s.match(/[\p{L}\p{N}]+(?:[’'\-][\p{L}\p{N}]+)*/gu) ?? []).length
-  const known = 'p,.sel-rgl-note,.sous-libelle,.lecture,.ui-lecture,[data-ui-lecture],[data-ui-lignes],.ui-lignes,.cc-aide,.cc-alerte,.aj-aide,#ajust-portee,#tx-compte,.gal-meta,.gal-alerte,.gal-secours-meta,.gal-secours-regle,#refajust-info,#ajust-lecture,#pref-gestes-conflit,#pref-courbe-globale .pref-courbe-pied>span,#region-info,#rejeu-texte,#sans-sauvegarde-texte,#filet-texte,#pilotage-texte'
+  const known = 'h1,h2,h3,h4,h5,h6,p,.sel-rgl-note,.sous-libelle,.lecture,.ui-lecture,[data-ui-lecture],[data-ui-lignes],.ui-lignes,.cc-aide,.cc-alerte,.aj-aide,#ajust-portee,#tx-compte,.gal-meta,.gal-alerte,.gal-secours-meta,.gal-secours-regle,#refajust-info,#ajust-lecture,#pref-gestes-conflit,#pref-courbe-globale .pref-courbe-pied>span,#region-info,#rejeu-texte,#sans-sauvegarde-texte,#filet-texte,#pilotage-texte'
   const skip = 'button,label,select,textarea,input,canvas,svg,[role="tooltip"],.ui-bulle,#rep-liste,#gal-liste,#palette-list,.calque-nom,.tx-nom,#info-doc.ui-document-nom'
   const out = []
   const add = (e, text, origine, forceReading = false) => {
@@ -145,9 +167,10 @@ async function capture(page, name, width, height) {
 }
 
 async function contrePreuves(page, j, width) {
+  await page.keyboard.press('Escape') // ferme le compagnon avant de viser la barre
   await ouvrirPreferences(page)
   const clean = await page.evaluate(snapshot, { root: '#hub-vue-prefs', name: 'neutre' })
-  for (const [name, tag, classe] of [['phrase', 'p', ''], ['div-sans-classe', 'div', ''], ['faux-etat', 'div', 'lecture ui-lecture'], ['faux-conteneur', 'div', 'ui-lignes']]) {
+  for (const [name, tag, classe] of [['phrase', 'p', ''], ['titre-long', 'h3', ''], ['div-sans-classe', 'div', ''], ['faux-etat', 'div', 'lecture ui-lecture'], ['faux-conteneur', 'div', 'ui-lignes']]) {
     await page.evaluate(([t, c, nom]) => {
       const e = document.createElement(t)
       e.id = 't1-injection'; e.className = c
@@ -513,9 +536,9 @@ async function contrePreuveAlerte(page, j, nom, sel, width) {
 async function mesureSurete(page, j, nom, root, width, height) {
   const row = { case: 'surete-' + nom, width, height, ...await page.evaluate(snapshot, { root, name: nom }) }
   row.red = row.violations > 0
-  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte'].includes(root) ? 'T1b-2 à venir' : 'T1b-1'
+  row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte', '#palette', '#couleur-fenetre', '#studio'].includes(root) ? 'T1b-2 livré' : 'T1b-1'
   records.push(row)
-  j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+  j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
   await capture(page, 'surete-' + nom, width, height)
   writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
 }
@@ -672,12 +695,23 @@ async function palettesEtGlyphes(page, j, width, height) {
       localStorage.setItem('encre-palettes-v2', '{palettes illisibles')
       localStorage.setItem('encre-palette-v1', JSON.stringify(['#123456', '#abcdef']))
     })
+    await page.evaluate(() => localStorage.setItem('encre-couleur-fenetre-v1', JSON.stringify({ detache: false, x: 24, y: 24 })))
     await sceneSurete(page, 'palettes-corrompues')
-    await page.click('#btn-couleur'); await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
+    await page.click('#btn-couleur')
+    if (await page.locator('#couleur-fenetre .cf-barre button').isVisible()) await page.click('#couleur-fenetre .cf-barre button')
+    if (await page.locator('#palette #selecteur-couleur').count() !== 1) throw Error('Prémisse : palette rattachée absente')
+    await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
     const av = await alerteVisible(page, '#selecteur-couleur .cc-alerte')
     const brut = await page.evaluate(() => localStorage.getItem('encre-palettes-v2'))
-    j.cas(`${width} · palettes illisibles vraiment présentes`, 'original corrompu gardé ; avertissement visible avant édition', { av, brut }, brut === '{palettes illisibles' && av.visible && /palette|ancienne liste/i.test(av.texte) && /illisible|restaur|ancienne/i.test(av.texte) && /modific|édit|remplac/i.test(av.texte))
+    const alertes = await page.locator('#selecteur-couleur .cc-alerte .ui-alerte[role="alert"]').count()
+    j.cas(`${width} · palettes illisibles vraiment présentes`, 'original gardé, cause/sortie visibles, une alerte live', { av, brut, alertes }, brut === '{palettes illisibles' && av.visible && /palette/i.test(av.texte) && /illisible/i.test(av.texte) && /modifier.*remplace/i.test(av.texte) && /export/i.test(av.texte) && alertes === 1)
     await mesureSurete(page, j, 'palettes-corrompues', '#palette', width, height)
+    await page.locator('#selecteur-couleur .cc-pal-neuve').click()
+    await page.locator('#selecteur-couleur .pal-rangée.fixe').click()
+    const activation = await page.evaluate(() => ({ brut: localStorage.getItem('encre-palettes-v2'), visible: getComputedStyle(document.querySelector('#selecteur-couleur .cc-alerte')).display !== 'none' }))
+    let paletteValide = false
+    try { const v = JSON.parse(activation.brut); paletteValide = v.v === 2 && Array.isArray(v.palettes) && typeof v.active === 'string' } catch {}
+    j.cas(`${width} · activer une palette remplace le fichier illisible`, 'écriture v2 réussie avant extinction de l’alerte', { activation, paletteValide }, paletteValide && !activation.visible)
   } finally {
     await page.evaluate((v) => { for (const [k, valeur] of v) if (valeur === null) localStorage.removeItem(k); else localStorage.setItem(k, valeur) }, ancien)
   }
@@ -734,7 +768,12 @@ async function sauvegardeLectureSeule(page, cdp, j, width, height) {
   await page.waitForTimeout(1200) // une réouverture, puis un deuxième flush refusé
   const fatal = await alerteVisible(page, '#sans-sauvegarde')
   const panne = await page.evaluate(() => ({ ...window.__t1Panne, e: window.__encre.ecriture() }))
-  j.cas(`${width} · connexion morte réellement refusée`, '≥2 transactions refusées, date disque inchangée, état fatal visible', { date, panne, fatal }, date > 0 && panne.jets >= 2 && panne.e.lastWriteAt === date && fatal.visible && /suspendu|plus rien[^.]*enregistr|non sauvegard/i.test(fatal.texte) && /export/i.test(fatal.texte))
+  const fatalAnnonce = (v) => v.visible && /suspendu|plus rien[^.]*enregistr|non sauvegard/i.test(v.texte) && /base|stockage|connexion/i.test(v.texte) && /export/i.test(v.texte)
+  j.cas(`${width} · connexion morte réellement refusée`, '≥2 transactions refusées, date disque inchangée, état fatal ET cause visibles', { date, panne, fatal }, date > 0 && panne.jets >= 2 && panne.e.lastWriteAt === date && fatalAnnonce(fatal))
+  const texteFatal = await page.locator('#sans-sauvegarde-texte').innerHTML()
+  await page.locator('#sans-sauvegarde-texte').evaluate(e => { e.innerHTML = e.innerHTML.replace(/⚠ Sauvegarde suspendue|Enregistrement suspendu|ton travail n'est plus sauvegardé|plus rien[^.]*enregistr[ée]|non sauvegard[ée]/gi, '') })
+  try { const v = await alerteVisible(page, '#sans-sauvegarde'); j.cas(`${width} · CP fatal sans état suspendu`, 'état fatal encore nommé', v, fatalAnnonce(v), { contrePreuve: true }) }
+  finally { await page.locator('#sans-sauvegarde-texte').evaluate((e, v) => { e.innerHTML = v }, texteFatal) }
   await mesureSurete(page, j, 'connexion-morte', '#sans-sauvegarde', width, height)
 }
 
@@ -784,9 +823,16 @@ async function perteGraphique(page, cdp, j, width, height) {
     await page.waitForTimeout(160)
     const av = await alerteVisible(page, '#sans-sauvegarde')
     const etats = await page.evaluate(() => window.__t1Tx.tx.slice(window.__t1Tx.avant).map((t) => t.etat))
-    const enCours = /enregistrement[^.]*cours|écriture[^.]*cours/i.test(perte.debut?.texte ?? '')
-    const vraiEtat = saboter ? /échec|échoué|n.a pas pu|non enregistr|non sauvegard/i.test(av.texte) && !/ton dessin est enregistré|dessin enregistré/i.test(av.texte) : /dessin (?:est )?enregistré/i.test(av.texte)
-    j.cas(`${width} · perte graphique ${saboter ? 'ABORT' : 'complete'} vraie`, 'affichage perdu, en vol annoncé avant reçu, sort réel de la transaction', { perte, etats, av }, perte.perdu && enCours && av.visible && /affichage|graphique/i.test(av.texte) && etats.includes(saboter ? 'ABORT' : 'complete') && vraiEtat)
+    const annonce = perte.debut?.texte ?? ''
+    const enCours = /enregistrement[^.]*cours|écriture[^.]*cours/i.test(annonce)
+    const refusVisible = saboter && /écriture refusée/i.test(annonce) && !/dessin (?:est )?enregistré/i.test(annonce)
+    const annonceCohérente = enCours || refusVisible
+    const dernierEtat = etats.at(-1)
+    const refusEncoreActif = saboter && dernierEtat === 'ABORT'
+    const vraiEtat = refusEncoreActif
+      ? /échec|échoué|n.a pas pu|non enregistr|non sauvegard|écriture refusée/i.test(av.texte) && !/dessin (?:est )?enregistré/i.test(av.texte)
+      : /dessin (?:est )?enregistré/i.test(av.texte)
+    j.cas(`${width} · perte graphique ${saboter ? 'ABORT' : 'complete'} vraie`, 'avant le retour : écriture en cours ou refus explicite, puis issue vérifiée', { perte, etats, av }, perte.perdu && annonceCohérente && av.visible && /affichage|graphique/i.test(av.texte) && etats.includes(saboter ? 'ABORT' : 'complete') && vraiEtat)
     await mesureSurete(page, j, saboter ? 'contexte-abort' : 'contexte-complete', '#sans-sauvegarde', width, height)
   }
 }
@@ -921,6 +967,100 @@ async function galerieOccupee(page, j, width) {
   j.cas(`${width} · Galerie après duplication rend les deux portes`, 'une copie réelle, source intacte, portes réactivées', fin, !fin.occupe && fin.erreur === null && fin.neufs === 1 && fin.intact && fin.disabled.length === 2 && fin.disabled.every(b => !b))
 }
 
+/** Refus du grain réellement issu des facettes, avant tout réglage. */
+async function studioB2(page, j, width, height) {
+  for (const outil of ['highlight', 'aerographe']) {
+    await page.goto(BASE + '/?seed=1', {waitUntil:'load'}); await page.waitForFunction(() => window.__encre)
+    if (outil === 'aerographe') { await ouvrirPreferences(page); await page.locator('#pref-experimental').check(); await page.keyboard.press('Escape') }
+    const choisi = await page.evaluate(o => window.__encre.tools.choisirBrosse(o), outil)
+    j.cas(`${width} · Studio brosse choisie`, true, choisi, choisi === true)
+    if (!choisi) throw Error('Prémisse : brosse refusée')
+    await page.click('#btn-modify')
+    await page.locator('#studio-sections button').filter({hasText:/^Grain$/}).click()
+    const f = await page.evaluate(() => window.__encre.tools.facets().grain)
+    const trouves = await page.evaluate(raison => { const es = [...document.querySelectorAll('#studio-reglages .sous-libelle')].filter(e => e.title === raison && e.checkVisibility()); if(es.length === 1) es[0].setAttribute('data-prose-grain',''); return es.length }, f.raison)
+    j.cas(`${width} · Studio refus présent`, 1, trouves, trouves === 1)
+    if(trouves !== 1) throw Error('Prémisse : refus grain absent')
+    const av = await alerteVisible(page, '[data-prose-grain]')
+    j.cas(`${width} · Studio ${outil} refus réel`, 'grain inactif, cause et sortie visibles', {f,av}, !f.actif && f.raisonCourte.length > 0 && av.visible && (outil === 'highlight' ? /opaque.*remonte.*100/i.test(av.texte) : /doux.*choisis.*opaque/i.test(av.texte)))
+    await signauxB1(page, j, 'Grain refusé', '[data-prose-grain]', width)
+    await contrePreuveAlerte(page, j, 'Grain refusé', '[data-prose-grain]', width)
+    await mesureSurete(page, j, 'studio-grain-'+outil, '#studio', width, height)
+    await page.keyboard.press('Escape')
+  }
+}
+
+/** Le catalogue du QuickMenu reste lisible par le contrôle, sans répéter la description. */
+async function quickmenuB2(page, j, width) {
+  await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+  await page.keyboard.press('q'); await page.waitForTimeout(80)
+  const lireCatalogue = () => page.evaluate(() => {
+    const choix = document.querySelector('#qm-choix')
+    const actions = [...document.querySelectorAll('#qm-actions button')]
+    const rows = actions.map((b) => ({ text: (b.textContent ?? '').trim(), title: b.title, description: b.getAttribute('aria-description') ?? '', label: b.getAttribute('aria-label'), id: b.dataset.action ?? '' }))
+    const infoButton = choix?.querySelector('[data-ui-info]')
+    return { count: actions.length, rows, info: Boolean(infoButton), root: Boolean(choix) }
+  })
+  const info = await lireCatalogue()
+  const catalogueComplet = v => v.root && v.count > 10 && v.rows.every(r => r.id && r.text && !r.text.includes(' — ') && r.title && r.description === r.title && (r.label === null || r.label === r.text))
+  j.cas(`${width} · QuickMenu catalogue`, 'nom visible conservé, description séparée du nom', info, catalogueComplet(info))
+  const premier = page.locator('#qm-actions button').first()
+  if (info.count > 0) {
+    const description = await premier.getAttribute('aria-description')
+    await premier.evaluate(e => e.removeAttribute('aria-description'))
+    try { const faux = await lireCatalogue(); j.cas(`${width} · CP QuickMenu description retirée`, 'catalogue complet', faux, catalogueComplet(faux), {contrePreuve:true}) }
+    finally { await premier.evaluate((e, v) => { if (v !== null) e.setAttribute('aria-description', v) }, description) }
+  }
+  const secteur = await page.locator('.qm-secteur').first().boundingBox()
+  if (secteur === null) throw new Error('Prémisse : secteur QuickMenu absent')
+  await page.mouse.move(secteur.x + secteur.width / 2, secteur.y + secteur.height / 2)
+  await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up()
+  await page.click('#qm-choix [data-ui-info]')
+  const bulle = await page.evaluate(() => { const e = document.querySelector('#qm-bulle'); return { visible: e !== null && !e.hidden, texte: e?.textContent?.trim() ?? '' } })
+  j.cas(`${width} · QuickMenu aide`, 'bulle courte visible', bulle, bulle.visible && bulle.texte.length > 0)
+  await page.keyboard.press('Escape')
+  const fin = await page.evaluate(() => ({ ouvert: document.querySelector('#qm-choix').classList.contains('ouvert'), bulle: !document.querySelector('#qm-bulle').hidden, expanded: document.querySelector('#qm-choix [data-ui-info]').getAttribute('aria-expanded') }))
+  j.cas(`${width} · QuickMenu fermeture nettoie la bulle`, 'choix fermé, bulle masquée, expanded faux', fin, !fin.ouvert && !fin.bulle && fin.expanded === 'false')
+}
+
+/** L’original corrompu reste intact avant édition de la palette récupérée. */
+async function couleursB2(page, j, width, height) {
+  const ancien = await page.evaluate(() => ['encre-palettes-v2', 'encre-palette-v1'].map(k => [k, localStorage.getItem(k)]))
+  try {
+    for (const ancienne of [true, false]) {
+      await page.evaluate(a => { localStorage.setItem('encre-palettes-v2', '{palettes illisibles'); if(a) localStorage.setItem('encre-palette-v1', JSON.stringify(['#123456','#abcdef'])); else localStorage.removeItem('encre-palette-v1') }, ancienne)
+      await page.evaluate(() => localStorage.setItem('encre-couleur-fenetre-v1', JSON.stringify({ detache: false, x: 24, y: 24 })))
+      await sceneSurete(page, 'palettes-corrompues'); await page.click('#btn-couleur')
+      if (await page.locator('#couleur-fenetre .cf-barre button').isVisible()) await page.click('#couleur-fenetre .cf-barre button')
+      await page.locator('#selecteur-couleur .cc-onglets button').nth(4).click()
+      const av = await alerteVisible(page, '#selecteur-couleur .cc-alerte'), brut = await page.evaluate(() => localStorage.getItem('encre-palettes-v2'))
+      const alertes = await page.locator('#selecteur-couleur .cc-alerte .ui-alerte[role="alert"]').count()
+      j.cas(`${width} · Palettes illisibles ${ancienne?'ancienne':'défaut'} cause et sortie`, 'original intact, repli, remplacement et export annoncés', { av, brut, alertes }, brut === '{palettes illisibles' && av.visible && /illisibles/i.test(av.texte) && (ancienne ? /anciennes restaurées/i.test(av.texte) : /couleurs par défaut/i.test(av.texte) && !/anciennes restaurées/i.test(av.texte)) && /modifier.*remplace/i.test(av.texte) && /export/i.test(av.texte) && /original.*expor/i.test(await page.locator('#selecteur-couleur .cc-alerte').getAttribute('title') ?? '') && alertes === 1)
+      await signauxB1(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
+      await contrePreuveAlerte(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
+      await mesureSurete(page, j, 'palettes-corrompues-'+(ancienne?'ancienne':'defaut'), '#palette', width, height)
+      await page.locator('#selecteur-couleur .cc-pal-neuve').click()
+      await page.locator('#selecteur-couleur .pal-rangée.fixe').click()
+      const activation = await page.evaluate(() => ({ brut: localStorage.getItem('encre-palettes-v2'), visible: getComputedStyle(document.querySelector('#selecteur-couleur .cc-alerte')).display !== 'none' }))
+      let ecrit = false
+      try { const v = JSON.parse(activation.brut); ecrit = v.v === 2 && Array.isArray(v.palettes) && typeof v.active === 'string' } catch {}
+      j.cas(`${width} · activer une palette écrit le fichier v2`, 'sauvegardé avant extinction de l’alerte', { activation, ecrit }, ecrit && !activation.visible)
+    }
+    await page.keyboard.press('Escape'); await page.evaluate(() => window.__encre.texteOps.pretes()); await page.click('#btn-texte')
+    await page.evaluate(() => { window.__encre.texteOps.ouvrir(600,420); window.__encre.texteOps.taper('ABC') }); await page.click('#btn-couleur')
+    const avant = await empreinteDocument(page), lien = page.locator('#cc-aide-lien')
+    const cache = await lien.count() ? await lien.evaluate(e => e.hidden) : false
+    if (await lien.count()) await lien.evaluate(e => e.click())
+    const fin = await page.evaluate(() => ({ aide: document.getElementById('aide').classList.contains('ouvert'), texte: window.__encre.texte().composition?.texte }))
+    j.cas(`${width} · Couleurs Aide préserve le texte actif`, 'porte cachée et refusée, ABC vivant, document intact', {cache,fin}, cache && !fin.aide && fin.texte === 'ABC' && await empreinteDocument(page) === avant)
+    await page.keyboard.press('Escape')
+    const info = page.locator('[aria-controls="cc-bulle"]')
+    if (await info.count()) await info.click()
+    const dispo = await lien.count() ? await lien.evaluate(e => !e.hidden) : false
+    j.cas(`${width} · Couleurs Aide après fin de texte`, 'porte disponible sans refermer Couleurs', dispo, dispo)
+  } finally { await page.evaluate(v => { for (const [k,s] of v) if (s === null) localStorage.removeItem(k); else localStorage.setItem(k,s) }, ancien) }
+}
+
 /** Glyphe réellement absent : avertir avant le posé sans changer le document. */
 async function texteB2(page, j, width, height) {
   await sceneSurete(page, 'glyphes-absents')
@@ -936,7 +1076,7 @@ async function texteB2(page, j, width, height) {
   }
   await page.evaluate(() => { window.__encre.texteOps.ouvrir(600, 420); window.__encre.texteOps.taper('A' + String.fromCodePoint(0x10ffff)) })
   const modele = await page.evaluate(() => window.__encre.texte()), av = await alerteVisible(page, '#tx-note')
-  j.cas(`${width} · Texte glyphe absent avant posé`, 'U+10FFFF absent, importer annoncé, document inchangé', { ennuis: modele.ennuis, av }, modele.composition?.texte === 'A' + String.fromCodePoint(0x10ffff) && /absent/i.test(modele.ennuis ?? '') && av.visible && /absents.*importe.*police/i.test(av.texte) && await empreinteDocument(page) === avant)
+  j.cas(`${width} · Texte glyphe absent avant posé`, 'U+10FFFF absent, importer annoncé, document inchangé', { ennuis: modele.ennuis, av }, modele.composition?.texte === 'A' + String.fromCodePoint(0x10ffff) && /absent/i.test(modele.ennuis ?? '') && av.visible && /absents.*importe.*(police|fonte)/i.test(av.texte) && await empreinteDocument(page) === avant)
   await signauxB1(page, j, 'Glyphe absent', '#tx-note', width)
   const lien = await page.locator('#tx-aide-lien').count() ? await page.locator('#tx-aide-lien').evaluate(e => e.hidden) : false
   j.cas(`${width} · Texte porte interdite en composition`, 'lien Aide caché, résumé disponible', lien, lien === true)
@@ -994,13 +1134,65 @@ async function ajustB2(page, cdp, j, width, height) {
   const masque = await alerteVisible(page, '#ajust-masque-info')
   j.cas(`${width} · Ajustements masque réel inversé`, '1 trait, inversion annoncée et sortie', { m, masque }, m.traits === 1 && m.inverse && masque.visible && /inversé.*inverse pour revenir/i.test(masque.texte))
   await signauxB1(page, j, 'Masque inversé', '#ajust-masque-info', width)
-  const limites = await alerteVisible(page, '#ajust-lecture')
-  j.cas(`${width} · Effets limites avec sorties`, 'vue dense absente et grain au zoom, rapprocher/dézoomer', limites, limites.visible && /vue dense.*absent.*rapproche/i.test(limites.texte) && /zoom fort.*grain visible.*dézoome/i.test(limites.texte))
-  await signauxB1(page, j, 'Effets limites', '#ajust-lecture', width)
+  const limites = await page.locator('#ajust-lecture').evaluate(root => ({
+    lignes: [...root.querySelectorAll(':scope > *')].map(e => ({ texte: e.textContent.trim(), role: e.getAttribute('role'), alerte: e.classList.contains('ui-alerte') })),
+  }))
+  const neutres = limites.lignes.filter(l => /Voie R/.test(l.texte))
+  j.cas(`${width} · Limites voie R sans fausse alerte`, 'deux notes de limite, sans ⚠ ni role alert', limites, neutres.length === 2 && neutres.every(l => !l.texte.startsWith('⚠') && !l.alerte && l.role !== 'alert') && /vue dense/.test(neutres[0].texte) && /fort zoom/.test(neutres[1].texte))
   await mesureSurete(page, j, 'ajust-masque', '#ajust-barre', width, height)
 }
 
 /** Contrats de la sélection : source réelle, alerte avant Appliquer, portes réutilisées. */
+
+async function portesAideActives(page, j, width) {
+  const portes = [
+    { nom: 'Guides', ouvrir: async () => page.click('#btn-guides'), info: '#guides [aria-controls="gd-bulle"]' },
+    { nom: 'Repères', ouvrir: async () => page.click('#btn-reperes'), info: '#reperes [aria-controls="rep-bulle"]' },
+    { nom: 'Sélection', ouvrir: async () => { await page.click('#btn-selection'); await page.click('#btn-sel-reglages') }, info: '#sel-reglages [aria-controls="sel-halo-bulle"]' },
+    { nom: 'Ajustements', ouvrir: async () => page.click('#btn-ajust'), info: '#ajust [aria-controls="aj-menu-bulle"]' },
+  ]
+  for (const mode of ['texte', 'ajustement']) {
+    await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+    if (mode === 'texte') await page.evaluate(() => { window.__encre.texteOps.ouvrir(450, 420); window.__encre.texteOps.taper('preuve') })
+    else await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
+    for (const porte of portes) {
+      try {
+        const avant = await page.evaluate(() => ({ strokes: window.__encre.strokes.length, texte: window.__encre.texte().composition?.texte ?? '', ajust: JSON.stringify({ actif: window.__encre.ajust().actif, effet: window.__encre.ajust().effet, reglage: window.__encre.ajust().reglage }) }))
+        if (mode === 'ajustement') {
+          // Ajustements est modal : ses portes d'Aide sont masquées tant que
+          // l'effet vit. On déclenche le vrai listener de la porte masquée,
+          // comme une entrée périmée de la bulle, pour couvrir le callback.
+          await page.evaluate(sel => {
+            const info = document.querySelector(sel)
+            const id = info?.getAttribute('aria-controls')
+            info?.click()
+            document.querySelector(`#${id} [data-ui-aide]`)?.click()
+          }, porte.info)
+        } else {
+          await porte.ouvrir(); await page.locator(porte.info).click()
+          const bulle = porte.info.replace('[aria-controls="', '#').replace('"]', '')
+          await page.locator(bulle + ' [data-ui-aide]').evaluate(e => e.click())
+        }
+        const etat = await page.evaluate(() => ({
+          aide: document.getElementById('aide').classList.contains('ouvert'),
+          actif: window.__encre.texte().actif || window.__encre.ajust().actif,
+          composition: window.__encre.texte().actif,
+          effet: window.__encre.ajust().actif,
+          texte: window.__encre.texte().composition?.texte ?? '',
+          strokes: window.__encre.strokes.length,
+          ajust: JSON.stringify({ actif: window.__encre.ajust().actif, effet: window.__encre.ajust().effet, reglage: window.__encre.ajust().reglage }),
+          toast: document.getElementById('toast').textContent,
+        }))
+        const actifAttendu = mode === 'texte' ? etat.composition : etat.effet
+        const toastAttendu = mode === 'texte' ? /Pose ou annule le texte/.test(etat.toast) : /Applique ou annule le réglage/.test(etat.toast)
+        j.cas(`${width} · Porte Aide ${porte.nom} sous ${mode}`, 'Aide fermée, état actif et document inchangés', { avant, etat }, !etat.aide && actifAttendu && toastAttendu && etat.strokes === avant.strokes && etat.texte === avant.texte && etat.ajust === avant.ajust && (mode !== 'texte' || etat.texte === 'preuve'))
+      } catch (e) {
+        j.cas(`${width} · Porte Aide ${porte.nom} sous ${mode} prémisse`, 'bulle et lien d’Aide atteints', String(e).split('\n')[0], false)
+      }
+    }
+  }
+}
+
 async function selectionB2(page, j, width) {
   for (const nom of ['selection-reglages', 'selection-simplifier']) {
     if (filtre && !filtre.includes(nom)) continue
@@ -1059,53 +1251,79 @@ async function selectionB2(page, j, width) {
 
 const filtre = process.env.ONLY ? process.env.ONLY.split(',') : null
 const PANNEAU_SEUL = process.env.ENCRE_PROSE_CONTROLES === 'panneau'
+const PERTE_GRAPH_ONLY = process.env.ENCRE_PROSE_CONTROLES === 'perte-graphique'
 if (PANNEAU_SEUL && !filtre?.length) throw new Error('Mode panneau : ONLY doit nommer une surface')
-const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition'])
+const B2_LIVRES = new Set(['selection-barre', 'selection-avec-trait', 'selection-reglages', 'selection-plus', 'selection-simplifier', 'transformation', 'ajust-menu', 'ajust-actif-hsb', 'ajust-actif-curves', 'ajust-actif-gradient', 'ajust-actif-noise', 'ajust-actif-bloom', 'reperes-vide', 'reperes-40', 'guides-aucun', 'guides-symetrie', 'guides-grille', 'guides-iso', 'guides-points', 'guides-perspective', 'guides-texte160', 'texte', 'texte-composition', 'quickmenu', 'quickmenu-choix', ...cases.filter(c => c.name.startsWith('studio-')).map(c => c.name), ...cases.filter(c => c.name.startsWith('couleurs-')).map(c => c.name)])
 const COLLISIONS_SEULES = process.env.ENCRE_PROSE_CONTROLES === 'collisions'
 const SURETE_SEULE = process.env.ENCRE_PROSE_CONTROLES === 'surete'
 if (SURETE_SEULE && !['b1', 'b'].includes(ETAPE)) throw new Error('Les témoins actifs de sûreté se jouent avec ENCRE_PROSE_ETAPE=b')
-const selected = COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
+const selected = PERTE_GRAPH_ONLY || COLLISIONS_SEULES || SURETE_SEULE ? [] : cases.filter((c) => (ETAPE !== 'b1' || ['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document'].includes(c.name)) && (ETAPE !== 'a' || c.name === 'actions-prefs' || c.name === 'prefs-variantes' || c.name.startsWith('prefs-')) && (!filtre || filtre.includes(c.name)))
 
 if (PANNEAU_SEUL && !selected.length) throw new Error('Mode panneau : aucune surface retenue')
 
 const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + filtre.join(',') : ''} — phrases, Préférences, sûreté`, async (j) => {
-  const jB2 = { ...j, cas: (nom, ...args) => j.cas(`${nom} · T1b-2 à venir`, ...args) }
+  const jB2 = { ...j, cas: (nom, ...args) => j.cas(`${nom} · T1b-2 livré`, ...args) }
   for (const [width, height] of tailles) {
     const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, query: '?seed=1', w: width, h: height, ...(['b1', 'b'].includes(ETAPE) ? { init: instrumentSurete } : {}) })
     page.setDefaultTimeout(4000)
+    let contrePreuveInfoFaite = false
     try {
       // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
       // celle du contexte temporaire, jamais celle du navigateur de Reda.
       for (const c of selected) {
-        const row = { case: c.name, width, height, tranche: ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré' }
+        const row = { case: c.name, width, height, tranche: ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 livré' : 'T1b-1 ou T1a livré' }
         try {
           await page.goto(BASE + '/' + (c.seed === false ? '' : '?seed=1'), { waitUntil: 'load' })
           await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
           await page.keyboard.up('q')
           await c.setup(page); await attendre(page)
+          const infosVisibles = await mesurerInfos(page)
+          if (infosVisibles.length) {
+            j.cas(`${width}×${height} · ⓘ compacts et transparents · ${c.name}`, 'même taille ≤32×32, fond transparent', infosVisibles, infosConformes(infosVisibles))
+            if (!contrePreuveInfoFaite) {
+              const injection = await page.evaluate(() => {
+                const e = [...document.querySelectorAll('.ui-info')].find(x => x.getClientRects().length)
+                if (!e) return null
+                const avant = e.getAttribute('style')
+                e.style.setProperty('flex', '1', 'important')
+                e.style.setProperty('background', 'rgb(31, 91, 214)', 'important')
+                const s = getComputedStyle(e), r = e.getBoundingClientRect()
+                const bg = s.backgroundColor, flex = s.flexGrow, w = r.width, h = r.height
+                const tombe = bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent'
+                if (avant === null) e.removeAttribute('style'); else e.setAttribute('style', avant)
+                return { tombe, bg, flex, w, h }
+              })
+              j.cas(`${width}×${height} · contre-preuve ⓘ étiré en bleu`, 'le contrat rejette flex:1 + accent', injection, !injection || infosConformes([injection]), { contrePreuve: true })
+              contrePreuveInfoFaite = true
+            }
+          }
           if (c.asc) {
             row.ascenseurs = await page.evaluate((sel) => [...document.querySelector(sel).querySelectorAll('*'), document.querySelector(sel)].filter((e) => e.getClientRects().length && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).length, c.root)
             if (row.ascenseurs < 1) throw new Error('décor incomplet : aucun ascenseur interne attendu')
           }
           Object.assign(row, await page.evaluate(snapshot, { name: c.name, root: c.root }))
           row.allowedHelp = c.root === '#aide'
-          row.tranche = ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 à venir' : 'T1b-1 ou T1a livré'
+          row.tranche = ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 livré' : 'T1b-1 ou T1a livré'
           row.red = row.violations > 0 && !row.allowedHelp
-          j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+          j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
           await capture(page, c.name, width, height)
         } catch (e) {
           row.error = String(e).split('\n')[0]
-          j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 à venir' ? ' · T1b-2 à venir' : ''} prémisse`, 'surface réellement ouverte', row.error, false)
+          j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''} prémisse`, 'surface réellement ouverte', row.error, false)
         }
         records.push(row)
         writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
       }
       await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
-      const contrats = [
+      const tousContrats = [
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('quickmenu'))) ? [['quickmenu T1b-2', () => quickmenuB2(page, j, width, height)]] : []),
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('studio-'))) ? [['studio T1b-2', () => studioB2(page, j, width, height)]] : []),
+        ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('couleurs-'))) ? [['couleurs T1b-2', () => couleursB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('texte'))) ? [['texte T1b-2', () => texteB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('guides-'))) ? [['guides T1b-2', () => guidesB2(page, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('ajust-'))) ? [['ajustements T1b-2', () => ajustB2(page, cdp, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('selection-'))) ? [['sélection T1b-2', () => selectionB2(page, j, width)]] : []),
+        ...(ETAPE === 'b' ? [['portes Aide sous états actifs', () => portesAideActives(page, j, width)]] : []),
         ...(!SURETE_SEULE ? [
           ['contre-preuves', () => contrePreuves(page, j, width)],
           ...(!COLLISIONS_SEULES && !PANNEAU_SEUL ? [
@@ -1123,13 +1341,16 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           ['Galerie occupée', () => galerieOccupee(page, j, width)],
           ['pertes export et rejeu', () => pertesExportEtRejeu(page, cdp, j, width, height)],
           ...(ETAPE === 'b' ? [
-          ['T1b-2 à venir · palettes et glyphes', () => palettesEtGlyphes(page, jB2, width, height)],
-          ['T1b-2 à venir · lecture seule et connexion morte', () => sauvegardeLectureSeule(page, cdp, jB2, width, height)],
-          ['T1b-2 à venir · contexte et transaction', () => perteGraphique(page, cdp, jB2, width, height)],
+          ['T1b-2 livré · palettes et glyphes', () => palettesEtGlyphes(page, jB2, width, height)],
+          ['T1b-2 livré · lecture seule et connexion morte', () => sauvegardeLectureSeule(page, cdp, jB2, width, height)],
+          ['T1b-2 livré · contexte et transaction', () => perteGraphique(page, cdp, jB2, width, height)],
           ] : []),
           ['Galerie et stockage', () => galerieSurete(page, j, width, height)],
         ] : []),
       ]
+      const contrats = PERTE_GRAPH_ONLY
+        ? [['contexte et transaction ciblés', () => perteGraphique(page, cdp, jB2, width, height)]]
+        : tousContrats
       for (const [nom, jouerContrat] of contrats) {
         try { await jouerContrat() }
         catch (e) { if (PANNEAU_SEUL) console.error(e); j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }

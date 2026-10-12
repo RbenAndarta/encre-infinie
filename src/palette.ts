@@ -1,3 +1,4 @@
+import { poserLectures } from './panneau-ui'
 import { dansUnChamp } from './champs'
 import { studioGardeClavier } from './brushstudio'
 import { setCanvasClair } from './theme'
@@ -932,10 +933,10 @@ export function installPalette(
    * l'installation (son élément est déclaré plus bas, même piège).
    */
   const alertePalettes = document.createElement('div')
-  alertePalettes.className = 'cc-aide cc-alerte'
+  alertePalettes.className = 'ui-lecture cc-alerte'
+  alertePalettes.setAttribute('data-ui-lignes', '')
+  alertePalettes.setAttribute('aria-live', 'polite')
   alertePalettes.style.display = 'none'
-  alertePalettes.textContent =
-    'Le fichier de palettes était illisible : voici celles de l’ancienne liste. L’original n’a pas été touché — la prochaine modification le remplacera.'
   {
     let brutV2: string | null = null
     let brutV1: string | null = null
@@ -950,6 +951,10 @@ export function installPalette(
     activePaletteId = lu.modele.activeId
     sourcePalettes = lu.source
     v2Illisible = lu.v2Illisible
+    poserLectures(alertePalettes, ['⚠ Palettes illisibles', sourcePalettes === 'v1'
+      ? 'Anciennes restaurées' : 'Couleurs par défaut',
+      'Modifier remplace', 'Export avant'])
+    alertePalettes.title = 'Modifier remplace l’original. Exporte avant modification.'
   }
   const paletteActive = (): PaletteRec =>
     palettes.find((p) => p.id === activePaletteId) ?? palettes[0]!
@@ -1058,7 +1063,11 @@ export function installPalette(
 
   // Ordre Procreate : en-tête, vue, palette en pied (visible quel que soit
   // l'onglet), barre d'onglets tout en bas.
-  pop.append(entete, corps, histBarre, histHost, pied, ongletsHost)
+  const aideCouleurs = document.createElement('div')
+  aideCouleurs.className = 'ui-entete'
+  aideCouleurs.innerHTML = `<h3 class="ui-titre">Couleurs</h3><button class="ui-info" data-ui-info aria-label="Aide : Couleurs et palettes" aria-expanded="false" aria-controls="cc-bulle">ⓘ</button>
+    <div class="ui-bulle" id="cc-bulle" role="note" hidden><span class="ui-bulle-texte">Palette cochée : couleurs du pied.<br>Thème : fond et couleurs, sans repeindre.</span><button id="cc-aide-lien" class="ui-aide-lien" data-ui-aide="aide-couleurs">Lire dans l’Aide ›</button></div>`
+  pop.append(aideCouleurs, entete, corps, histBarre, histHost, pied, ongletsHost)
 
   // ——— Color Companion (T7) : la fenêtre flottante ———
   //
@@ -2033,8 +2042,7 @@ export function installPalette(
 
   const aideHarmonie = document.createElement('div')
   aideHarmonie.className = 'cc-aide'
-  aideHarmonie.textContent =
-    'Ici la teinte tourne et la saturation s’éloigne du centre — ce n’est pas la géométrie du Disque.'
+  aideHarmonie.textContent = ''
 
   const modesHost = document.createElement('div')
   modesHost.className = 'cc-modes'
@@ -2440,7 +2448,7 @@ export function installPalette(
     if (pal.swatches.length === 0) {
       const vide = document.createElement('span')
       vide.className = 'cc-aide'
-      vide.textContent = 'Palette vide — « + palette » y range la couleur courante.'
+      vide.textContent = 'Palette vide'
       dotsHost.appendChild(vide)
     }
     const active = dotButtons.get(current)
@@ -2551,8 +2559,7 @@ export function installPalette(
   vuePalettesEl.className = 'cc-palettes'
   const aidePalettes = document.createElement('div')
   aidePalettes.className = 'cc-aide'
-  aidePalettes.textContent =
-    'La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.'
+  aidePalettes.textContent = ''
   const modesVue = document.createElement('div')
   modesVue.className = 'cc-modes'
   const palRows = document.createElement('div')
@@ -2862,10 +2869,10 @@ export function installPalette(
     for (const [id, b] of themeBoutons) b.classList.toggle('actif', id === t?.id && !modifie)
     themeLigne.textContent =
       t === null
-        ? 'Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.'
+        ? 'Thème : libre'
         : modifie
-          ? `Thème : ${t.nom} — modifié à la main (le fond a changé). Re-taper la vignette le rétablit.`
-          : `Thème : ${t.nom} — fond, six couleurs par défaut et encre. Les traits posés ne changent jamais.`
+          ? `Thème : ${t.nom} · modifié`
+          : `Thème : ${t.nom}`
     for (const b of modesVue.children) {
       b.classList.toggle('actif', (b as HTMLElement).textContent === (vuePalettes === 'compact' ? 'Compact' : 'Cards'))
     }
@@ -2881,7 +2888,7 @@ export function installPalette(
     if (pal.swatches.length === 0) {
       const vide = document.createElement('div')
       vide.className = 'cc-aide'
-      vide.textContent = `« ${pal.nom} » est vide — « + palette » y range la couleur courante.`
+      vide.textContent = 'Palette vide'
       grille.appendChild(vide)
       return
     }

@@ -907,15 +907,15 @@ export function installPrefs(infosDoc?: InfosDoc): void {
       seuilMs: valeurs.gesteSeuilMs,
     })
     conflitEl.classList.toggle('refus', c.length > 0)
-    conflitEl.textContent =
+    poserLectures(conflitEl,
       c.length === 0
-        ? ''
+        ? []
         : c
-            .map((x) => {
+            .flatMap((x) => {
               const nom = ACTIONS_LIBELLE[ACTIONS.indexOf(x.action)] ?? x.action
-              return `⚠ ${x.action === 'vider' ? 'Vider' : nom} : toucher et frotter à ${x.doigts.join('+')} doigts`
+              return [`⚠ ${x.action === 'vider' ? 'Vider' : nom} · ${x.doigts.join('+')} doigts`, 'Toucher + frotter']
             })
-            .join(' ')
+    )
   }
   majGestes()
   for (const s of selects) {

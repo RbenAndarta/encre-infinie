@@ -314,7 +314,7 @@ export class Rejeu {
         `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} ${aplats > 1 ? 'ne sont' : 'n’est'} pas encore ${aplats > 1 ? 'rejoués' : 'rejoué'} : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
-    const lecturesUi = [`${nb(vivants.length)} traits · ${nb(dureeS)} s visées`, `${nb(w)} × ${nb(h)} px · ${FPS} im/s maximum`, `Poids maximum : ${mo(octets)}`, `Débit maximum : ${nb(DEBIT_BPS / 1e6)} Mb/s`, '⚠ Dessin gelé pendant le rejeu']
+    const lecturesUi = [`${nb(vivants.length)} traits · ${nb(dureeS)} s visées`, `${nb(w)} × ${nb(h)} px · ${FPS} i/s max`, `Poids maximum : ${mo(octets)}`, `Débit maximum : ${nb(DEBIT_BPS / 1e6)} Mb/s`, '⚠ Dessin gelé pendant le rejeu']
     if (verrouilles > 0) lecturesUi.push(`⚠ Épaisseur verrouillée : ${nb(verrouilles)} trait(s) absents`)
     if (doux > 0) lecturesUi.push(`⚠ Traits doux absents : ${nb(doux)}`)
     if (images > 0) lecturesUi.push(`⚠ Images absentes : ${nb(images)}`)
@@ -692,7 +692,7 @@ export class Rejeu {
     const p = this.progres()
     this.texte.textContent =
       this.etat === 'queue'
-        ? `Rejeu — 100 % (${nb(p.total)} traits), enregistrement en cours…`
+        ? `Rejeu — 100 % (${nb(p.total)} traits) · enregistrement en cours`
         : `Rejeu — ${p.pourcent} % (${nb(p.traits)} / ${nb(p.total)} traits)`
   }
 }

@@ -2508,7 +2508,13 @@ function majNote(): void {
   const aide = document.getElementById('tx-aide-lien')
   if (aide !== null) aide.hidden = composition !== null
   const note = document.getElementById('tx-note')
-  if (note !== null) poserLectures(note, phrase(mise))
+  if (note !== null) {
+    poserLectures(note, phrase(mise))
+    const detail = policeCourante()?.alerte() ?? ''
+    for (const ligne of note.querySelectorAll<HTMLElement>('.ui-alerte')) {
+      if (/Glyphes complexes|Table de police trop grande/.test(ligne.textContent ?? '') && ligne.title !== detail) ligne.title = detail
+    }
+  }
   const compte = document.getElementById('tx-compte')
   if (compte !== null) compte.textContent = compteCourt(mise)
 }
@@ -2569,11 +2575,17 @@ function ennuis(mise: Mise, bref = false): string | null {
   const n = mise.absents
   if (n > 0) {
     bouts.push(
-      bref ? `⚠ ${n} absents · importe une police complète` : `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
+      bref ? `⚠ ${n} absents · importe une fonte` : `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
     )
   }
   const a = p?.alerte() ?? null
-  if (a !== null) bouts.push(bref ? '⚠ Police trop complexe · change de police' : a)
+  if (a !== null) {
+    if (!bref) bouts.push(a)
+    else {
+      if (/glyphe.*trop complexe/i.test(a)) bouts.push('⚠ Glyphes complexes · change de police')
+      if (/table de caractères démesurée/i.test(a)) bouts.push('⚠ Table de police trop grande · change de police')
+    }
+  }
   return bouts.length === 0 ? null : bouts.join(bref ? '\n' : ' · ')
 }
 
@@ -2582,14 +2594,14 @@ function ennuis(mise: Mise, bref = false): string | null {
  * arrive en argument : son appelant l'a déjà composée pour le compteur court,
  * et elle ne doit pas l'être deux fois par touche. */
 function phrase(mise: Mise): readonly string[] {
-  const annonce = 'Se posera en contours · lettres non pleines'
-  if (!policesPretes) return [annonce, 'Chargement des polices…']
+  const annonce = ['À poser · contours non pleins']
+  if (!policesPretes) return [...annonce, 'Chargement des polices…']
   const p = policeCourante()
-  if (p === null) return [annonce, '⚠ Police illisible · importe une police']
-  if (composition === null) return [annonce, `${polices.length} police(s) disponible(s)`]
+  if (p === null) return [...annonce, '⚠ Police illisible · importe une police']
+  if (composition === null) return [...annonce, `${polices.length} police(s) disponible(s)`]
   // Même mise et même préchauffage que l’annonce précédente ; aucun deuxième composer.
   const mal = ennuis(mise, true)
-  return [annonce,
+  return [...annonce,
     `${p.famille} ${p.style}`,
     `Taille : ${etat.taille} px de dessin`,
     `Contour : ${etat.epaisseur} px`,

@@ -185,6 +185,7 @@ const bandeau = (page) =>
       visible: el !== null && el.hidden === false,
       couloir: document.body.classList.contains('sans-sauvegarde'),
       texte: el === null ? '' : (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      title: document.getElementById('sans-sauvegarde-texte')?.title ?? '',
     }
   })
 
@@ -310,13 +311,13 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'la connexion perdue est ANNONCÉE — le bandeau parle et nomme la cause',
           'bandeau visible, couloir armé, texte parlant de la connexion à la base',
           JSON.stringify(vu),
-          vu.visible === true && vu.couloir === true && /connexion à la base/i.test(vu.texte),
+          vu.visible === true && vu.couloir === true && /connexion à la base|connexion fermée/i.test(vu.texte),
         )
         j.cas(
           'le message dit la VÉRITÉ : le travail est en file, il n’ordonne pas de recharger',
           'texte mentionnant « ton travail », sans « n’est plus sauvegardé »',
           vu.texte,
-          /ton travail/i.test(vu.texte) && !/n'est plus sauvegardé/i.test(vu.texte),
+          /ton travail|travail conservé en file/i.test(vu.texte) && !/n'est plus sauvegardé/i.test(vu.texte),
         )
         j.cas(
           'la base est ROUVERTE toute seule (une fois), pas laissée morte',
@@ -456,7 +457,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'une fermeture SUBIE est annoncée TOUT DE SUITE, sans attendre l’écriture suivante',
           'bandeau visible dans les 2,5 s, sans qu’on ait retracé quoi que ce soit',
           JSON.stringify(vu),
-          vu.visible === true && /connexion à la base/i.test(vu.texte),
+          vu.visible === true && /connexion à la base|connexion fermée/i.test(vu.texte),
         )
         const ouvApres = await ouvertures(s.page, base)
         j.cas(
@@ -522,7 +523,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'et la panne est ANNONCÉE au niveau FATAL (la base ne s’ouvre plus)',
           'bandeau visible disant « n’est plus sauvegardé » et parlant de la base',
           JSON.stringify(b),
-          b.visible === true && /n'est plus sauvegardé/i.test(b.texte) && /base/i.test(b.texte),
+          b.visible === true && /n'est plus sauvegardé|sauvegarde suspendue/i.test(b.texte) && /base|stockage indisponible/i.test(b.texte),
         )
         /* ── CONTRE-PREUVE ── */
         j.cas(
@@ -559,7 +560,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'et le refus est ANNONCÉ, avec sa sortie',
           'bandeau visible disant « n’est plus sauvegardé »',
           JSON.stringify(b),
-          b.visible === true && /n'est plus sauvegardé/i.test(b.texte),
+          b.visible === true && /n'est plus sauvegardé|sauvegarde suspendue/i.test(b.texte),
         )
         const dessine = s.vivant
           ? await s.page
@@ -635,7 +636,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'une compaction perdue est FATALE : le bandeau dit que rien n’est plus enregistré',
           'bandeau visible, texte « n’est plus sauvegardé »',
           JSON.stringify(b),
-          b.visible === true && /n'est plus sauvegardé/i.test(b.texte),
+          b.visible === true && /n'est plus sauvegardé|sauvegarde suspendue/i.test(b.texte),
         )
         j.cas(
           'et elle ne promet AUCUNE reprise (il n’y a pas de file : la compaction ne se rejoue pas)',
@@ -712,7 +713,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           '§5bis · une compaction ABANDONNÉE en asynchrone est FATALE et se voit',
           'bandeau visible, « n’est plus sauvegardé »',
           JSON.stringify(b),
-          b.visible === true && /n'est plus sauvegardé/i.test(b.texte),
+          b.visible === true && /n'est plus sauvegardé|sauvegarde suspendue/i.test(b.texte),
         )
       } finally {
         await s.ctx.close()
@@ -738,7 +739,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'prémisse · la base est perdue ET non rouverte : le bandeau FATAL est affiché',
           'bandeau visible, « n’est plus sauvegardé »',
           JSON.stringify(avant),
-          avant.visible === true && /n'est plus sauvegardé/i.test(avant.texte),
+          avant.visible === true && /n'est plus sauvegardé|sauvegarde suspendue/i.test(avant.texte),
         )
         // Du travail NEUF, qui ne pourra jamais partir : c'est lui que la
         // bascule s'apprête à jeter en vidant les files.
@@ -771,7 +772,7 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
           'et le bandeau fatal SE LÈVE : la nouvelle base écrit, l’état a cessé d’être vrai',
           'bandeau masqué, couloir vide',
           JSON.stringify(apres),
-          apres.visible === false && apres.couloir === false,
+          apres.visible === false && apres.couloir === false && apres.title === '',
         )
         j.cas(
           'la levée laisse une trace, elle ne se fait pas en douce',

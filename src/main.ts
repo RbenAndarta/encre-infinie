@@ -767,8 +767,8 @@ function ecrireCompteFilet(): void {
 function signalerFilet(): void {
   if (filetEl === null || filetTexte === null || filet.ferme) return
   const texte = filet.ralenti
-    ? "Une erreur interne bloque l'affichage — nouvel essai chaque seconde."
-    : 'Une erreur interne est survenue — le dessin continue.'
+    ? '⚠ Affichage bloqué · réessai chaque seconde'
+    : '⚠ Erreur interne · dessin maintenu'
   if (filetTexte.textContent !== texte) filetTexte.textContent = texte
   if (filetEl.hidden) {
     filetEl.hidden = false
@@ -4160,7 +4160,7 @@ function montrerCristallisation(r: ShapeResult): void {
   if (qsIndicEl === null) return
   const cle = r.kind === 'poly' ? `poly:${r.forme}` : r.kind
   qsIndicEl.hidden = false
-  qsIndicEl.textContent = `${NOM_FORME[cle] ?? 'Forme'} — Échap pour annuler le trait`
+  qsIndicEl.textContent = `${NOM_FORME[cle] ?? 'Forme'} · Échap : annuler`
   // UN OCCUPANT PAR VOIE : le HUD de vue (P6) vit dans ce couloir. Un trait
   // posé moins d'une seconde après un zoom, tenu jusqu'à la forme, l'y
   // trouverait encore — la forme qui mord prime (la vue est gelée pendant le
@@ -9499,6 +9499,9 @@ let sauvegardeSuspendue: string | null = null
 /** Le motif TRANSITOIRE affiché, ou `null`. Distinct du précédent : c'est ce
  * qui permet au fatal d'écraser, et au calme d'effacer. */
 let ecritureRefuseeMotif: string | null = null
+/** Version longue conservée pour le titre accessible et le diagnostic, tandis
+ * que la ligne visible reste une lecture Procreate courte. */
+let detailBandeau = ''
 /** Les boutons de secours ne se câblent qu'UNE fois. L'ancien code s'appuyait
  * sur l'idempotence du bandeau pour ça ; maintenant qu'il peut s'afficher deux
  * fois (transitoire puis fatal), un garde explicite est nécessaire — sinon un
@@ -9529,8 +9532,9 @@ function bandeauSauvegarde(): { el: HTMLElement; txt: HTMLElement } | null {
 }
 
 /** La ligne d'enregistrement (fatal ou transitoire). */
-function montrerBandeau(texte: string): void {
+function montrerBandeau(texte: string, detail = ''): void {
   ligneEnregistrement = texte
+  detailBandeau = detail
   rendreBandeau()
 }
 
@@ -9545,15 +9549,18 @@ function rendreBandeau(): void {
   const b = bandeauSauvegarde()
   if (b === null) return
   const affichage = affichagePerdu === null ? '' : texteAffichagePerdu(ligneEnregistrement !== '')
-  const texte = affichage === '' ? ligneEnregistrement : ligneEnregistrement === '' ? affichage : `${affichage} ${ligneEnregistrement}`
-  if (texte === '') {
+  const annonceSuspension = sauvegardeSuspendue !== null && !/sauvegarde suspendue/i.test(ligneEnregistrement)
+  const lignes = [affichage, ...(annonceSuspension ? ['⚠ Sauvegarde suspendue'] : []), ...ligneEnregistrement.split('\n')].filter(Boolean)
+  if (lignes.length === 0) {
     b.el.hidden = true
     b.txt.textContent = ''
+    b.txt.title = ''
     document.body.classList.remove('sans-sauvegarde')
     return
   }
   b.el.hidden = false
-  b.txt.textContent = texte
+  poserLectures(b.txt, lignes)
+  b.txt.title = ligneEnregistrement === '' ? '' : detailBandeau
   // Le toast partage ce couloir : il descend tant que le bandeau est là.
   document.body.classList.add('sans-sauvegarde')
   if (secoursCables) return
@@ -9576,12 +9583,25 @@ function rendreBandeau(): void {
  * contredire.
  */
 function texteAffichagePerdu(alerte: boolean): string {
-  const tete = "L'affichage graphique a été perdu"
-  if (alerte) return `${tete}.`
-  if (!persist.enabled) return `${tete} — l'enregistrement est coupé sur cette page : exporte ton dessin avant de recharger.`
-  if (affichagePerdu === 'en vol') return `${tete} — enregistrement de ton dessin en cours…`
-  if (affichagePerdu === 'echec') return `${tete} — l'enregistrement n'a pas pu se faire : exporte ton dessin avant de recharger.`
-  return `${tete} — ton dessin est enregistré.`
+  const tete = '⚠ Affichage perdu'
+  if (alerte) return `${tete} · exporte puis recharge`
+  if (!persist.enabled) return `${tete} · enregistrement coupé · exporte puis recharge`
+  if (affichagePerdu === 'en vol') return `${tete} · enregistrement en cours`
+  if (affichagePerdu === 'echec') return `${tete} · écriture échouée · exporte puis recharge`
+  return `${tete} · recharge · dessin enregistré`
+}
+
+function causeSauvegarde(raison: string): string {
+  const r = raison.toLocaleLowerCase('fr')
+  if (/retire \?ro/.test(r)) return 'Lecture seule · retire ?ro puis recharge'
+  if (/lecture seule|autre onglet|verrou/.test(r)) return 'Lecture seule · ferme l’autre onglet puis recharge'
+  if (/version plus récente/.test(r)) return 'Version incompatible · mets l’application à jour'
+  if (/objet|étage|illisible|réimporte/.test(r)) return 'Document illisible · réimporte un .encre sain'
+  if (/ne répond pas/.test(r)) return 'Base muette · ferme les onglets puis recharge'
+  if (/reprendra de lui-même/.test(r)) return 'Base bloquée · ferme l’autre fenêtre'
+  if (/ferme les autres onglets/.test(r)) return 'Base bloquée · ferme les onglets puis recharge'
+  if (/base|indexeddb|connexion|transaction|stockage/.test(r)) return 'Stockage indisponible · exporte puis recharge'
+  return 'Sauvegarde suspendue · exporte puis recharge'
 }
 
 /**
@@ -9608,7 +9628,7 @@ function suspendreSauvegarde(raison: string): void {
   // et le laisser armé ferait qu'un `calme` ultérieur essaierait de masquer le
   // bandeau FATAL.
   ecritureRefuseeMotif = null
-  montrerBandeau(`Enregistrement suspendu — ton travail n'est plus sauvegardé (${raison}). Exporte-le, puis recharge.`)
+  montrerBandeau(`⚠ ${causeSauvegarde(raison)}`, raison)
 }
 
 /**
@@ -9623,7 +9643,7 @@ function annoncerBaseRevenue(raison: string): void {
   if (sauvegardeSuspendue === null || lectureSeule) return
   sauvegardeSuspendue = raison
   ecritureRefuseeMotif = null
-  montrerBandeau(`Enregistrement suspendu — ${raison}.`)
+  montrerBandeau('⚠ Base revenue · sauvegarde suspendue · recharge', raison)
 }
 
 /**
@@ -9639,9 +9659,15 @@ function avertirEcritureRefusee(raison: string): void {
     console.error(`[encre] ÉCRITURE REFUSÉE — ${raison}`)
     return
   }
-  montrerBandeau(
-    `Une écriture a échoué (${raison}) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le.`,
-  )
+  const texte = /connexion à la base/.test(raison)
+    ? ['⚠ Connexion fermée · réouverture automatique', 'Travail conservé en file']
+    : /ne peuvent pas être enregistrés/.test(raison)
+      ? ['⚠ Aplats, images et traits doux non enregistrables', 'Exporte en .encre pour les conserver']
+      : /document précédent/.test(raison)
+        ? ['⚠ Écriture du document précédent perdue', 'Ouvre ce document et vérifie']
+        : ['⚠ Écriture refusée · travail conservé · reprise en file']
+  // Une cause avec deux données garde deux lectures, jamais un paragraphe.
+  montrerBandeau(texte.join('\n'), raison)
 }
 
 /**
@@ -9672,6 +9698,7 @@ function leverSuspensionPreservation(): void {
   sauvegardeSuspendue = null
   // La ligne d'enregistrement seule : une perte d'affichage (A30) garde la sienne.
   ligneEnregistrement = ''
+  detailBandeau = ''
   rendreBandeau()
 }
 
@@ -9709,15 +9736,14 @@ function leverSuspensionPanne(): void {
   sauvegardeSuspendue = null
   ecritureRefuseeMotif = null
   ligneEnregistrement = ''
+  detailBandeau = ''
   rendreBandeau()
   console.log(`[encre] enregistrement REPRIS (incident précédent : ${motif})`)
   // La perte de la BASCULE (seconde garde 11A-1) : c'est la même opération qui
   // l'annonce et la lève — un fatal effacé en quelques dizaines de ms n'est pas
   // lu. On le REMPLACE par le transitoire, qui reste jusqu'au retour du calme.
   if (/avant la bascule/.test(motif)) {
-    montrerBandeau(
-      'Des écritures en attente ont été perdues à la bascule — les dernières secondes du document précédent ne sont pas sur le disque. Ouvre-le et vérifie.',
-    )
+    montrerBandeau('⚠ Écritures perdues · ouvre et vérifie', motif)
   }
 }
 
@@ -9735,6 +9761,7 @@ function ecritureReprise(): void {
   // Le lot refusé est repassé : la ligne de la perte (A30) peut dire « enregistré ».
   if (affichagePerdu === 'echec') affichagePerdu = 'ecrit'
   ligneEnregistrement = ''
+  detailBandeau = ''
   rendreBandeau()
 }
 
@@ -30737,11 +30764,20 @@ noterSession(poseVueCourante())
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
 installerBulles(document, (cible) => {
+  if (texteActif() || ajustActif()) {
+    toast(texteActif() ? 'Pose ou annule le texte avant l’Aide' : 'Applique ou annule le réglage avant l’Aide')
+    return
+  }
   togglePopover(null, false)
   toggleAide()
   const section = document.getElementById(cible)
   section?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   section?.focus({ preventScroll: true })
+})
+// La composition peut finir sans fermer Couleurs : actualiser la porte à son ouverture.
+document.querySelector('[aria-controls="cc-bulle"]')?.addEventListener('click', () => {
+  const lien = document.getElementById('cc-aide-lien')
+  if (lien !== null) lien.hidden = texteActif() || ajustActif()
 })
 /**
  * LA PORTE DE L'AIDE-MÉMOIRE (vague 10, T9). Le bandeau de raccourcis qui
@@ -30813,9 +30849,15 @@ installPrefs({
 })
 onPopoverChange(() => {
   if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
-  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes', 'guides', 'texte']) {
+  const aideCouleurs = document.getElementById('cc-aide-lien')
+  if (aideCouleurs !== null) aideCouleurs.hidden = texteActif() || ajustActif()
+  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes', 'guides', 'texte', 'palette']) {
     const panneau = document.getElementById(id)
     if (panneau !== null && !panneau.classList.contains('ouvert')) fermerBulles(panneau)
+    if (id === 'palette' && panneau !== null && !panneau.classList.contains('ouvert')) {
+      const compagnon = document.getElementById('couleur-fenetre')
+      if (compagnon !== null) fermerBulles(compagnon)
+    }
   }
 })
 

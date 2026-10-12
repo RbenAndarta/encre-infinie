@@ -41,6 +41,7 @@
  */
 
 import { placerPanneau } from './placement'
+import { fermerBulles } from './panneau-ui'
 
 /** Une action assignable à un secteur. `run` appelle le chemin DÉJÀ existant de
  * l'application — jamais une réimplémentation (c'est tout l'objet du catalogue
@@ -86,6 +87,7 @@ export const ACTION_VIDE = 'aucune'
 
 let el: HTMLDivElement | null = null
 let choixEl: HTMLDivElement | null = null
+let choixListe: HTMLDivElement | null = null
 let placementChoix: ReturnType<typeof placerPanneau> | null = null
 /** Miroir de la classe `ouvert`, tenu ICI : le filtre du clic dehors s'exécute
  * au posé de CHAQUE trait, il ne doit pas coûter une lecture du DOM (même motif
@@ -244,7 +246,7 @@ function ouvrirChoix(i: number): void {
   choixPour = i
   longTire = true
   choixEl.classList.add('ouvert')
-  for (const b of choixEl.querySelectorAll('button')) {
+  for (const b of choixListe?.querySelectorAll('button') ?? []) {
     b.classList.toggle('actif', b.dataset.action === assignation[i])
   }
   placementChoix?.actualiser()
@@ -252,6 +254,7 @@ function ouvrirChoix(i: number): void {
 
 function fermerChoix(): void {
   choixPour = -1
+  if (choixEl !== null) fermerBulles(choixEl)
   choixEl?.classList.remove('ouvert')
 }
 
@@ -306,6 +309,7 @@ export function installQuickMenu(actions: QuickAction[], defauts: string[], h: Q
   hooks = h
   el = document.getElementById('quickmenu') as HTMLDivElement
   choixEl = document.getElementById('qm-choix') as HTMLDivElement
+  choixListe = document.getElementById('qm-actions') as HTMLDivElement
   for (const a of actions) catalogue.set(a.id, a)
   charger(defauts)
 
@@ -366,14 +370,16 @@ export function installQuickMenu(actions: QuickAction[], defauts: string[], h: Q
   // ——— la liste des actions (bâtie UNE fois : le catalogue est fixe) ———
   for (const a of actions) {
     const b = document.createElement('button')
-    b.textContent = a.id === ACTION_VIDE ? 'Aucune action' : a.label + ' — ' + a.hint
+    b.textContent = a.id === ACTION_VIDE ? 'Aucune action' : a.label
+    b.title = a.hint
+    b.setAttribute('aria-description', a.hint)
     b.dataset.action = a.id
     b.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation()
       ev.preventDefault()
       assigner(a.id)
     })
-    choixEl.appendChild(b)
+    choixListe?.appendChild(b)
   }
 
   /**

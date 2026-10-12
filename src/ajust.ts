@@ -3502,8 +3502,8 @@ function majLecture(): void {
     ecrireLecture(ligne++, k.clef === canal ? `▸ ${txt}` : txt, txt.startsWith('⚠'))
   }
   const rendu = def().voie === 'R'
-  ecrireLecture(ligne++, rendu ? '⚠ Vue dense : effet absent · rapproche-toi' : '', rendu)
-  ecrireLecture(ligne++, rendu ? '⚠ Zoom fort : grain visible · dézoome' : '', rendu)
+  ecrireLecture(ligne++, rendu ? 'Voie R · effet non rendu en vue dense' : '')
+  ecrireLecture(ligne++, rendu ? 'Voie R · grain visible à fort zoom' : '')
   ecrireLecture(ligne, identite ? 'Aperçu : avant · relâche pour revoir' : '')
   const k = canalDef(canal)
   if (k !== null) {

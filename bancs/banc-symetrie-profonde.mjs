@@ -418,6 +418,13 @@ async function tracer(page, cdp, pts) {
 }
 
 const toastTexte = (page) => page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+/** T1b garde cause + sortie dans la rangée live ; le détail du style se lit
+ * dans l’Aide, au lieu de répéter un paragraphe dans le panneau. */
+const noteHorsPortee = (s) => /⚠\s*(?:trop loin|ailleurs dans le zoom)/i.test(s) || /HORS DE PORTÉE/i.test(s)
+const sortieGuideVisible = (s) => /rechoisis (?:le guide|«)/i.test(s)
+const noteAucuneReplique = (s) => /aucune réplique ici|rien n’est tracé ni répliqué|rien n'est tracé ni répliqué/i.test(s)
+const noteAssistance = (s) => /assistance conservée si active|assistance.{0,80}reste active/i.test(s)
+const aideGuidesTexte = (page) => page.evaluate(() => document.getElementById('aide-guides')?.textContent ?? '')
 
 /**
  * LE COMPTE DES TOASTS (A74c) : un observateur de mutations note chaque texte
@@ -496,10 +503,28 @@ function pirePhase(segs, a, pas) {
 /** Clique un bouton du panneau ET lit la note dans le MÊME tour (A74c, N-a) :
  * un `majPanneau` qui lirait une observation périmée se voit ici, avant que la
  * frame suivante ne la récrive. Le panneau doit être ouvert. */
+const lireNoteDansPage = () => {
+  const note = document.getElementById('gd-note')
+  const etatEl = document.getElementById('gd-etat')
+  const porteeEl = document.getElementById('gd-portee')
+  // Base antérieure : le texte vivait dans le parent (et avait remplacé ses
+  // enfants). Patch : deux rangées explicites, même si le panneau est masqué.
+  if (etatEl === null && porteeEl === null) return note?.textContent ?? ''
+  const etat = etatEl?.textContent ?? ''
+  const portee = porteeEl?.textContent ?? ''
+  return [etat, portee].filter(Boolean).join(' · ')
+}
+const lireNote = (page) => page.evaluate(lireNoteDansPage)
 const cliquerEtLireNote = (page, id) =>
   page.evaluate((sel) => {
     document.getElementById(sel).click()
-    return document.getElementById('gd-note')?.textContent ?? ''
+    const note = document.getElementById('gd-note')
+    const etatEl = document.getElementById('gd-etat')
+    const porteeEl = document.getElementById('gd-portee')
+    if (etatEl === null && porteeEl === null) return note?.textContent ?? ''
+    const etat = etatEl?.textContent ?? ''
+    const portee = porteeEl?.textContent ?? ''
+    return [etat, portee].filter(Boolean).join(' · ')
   }, id)
 
 /** Le bilan du dernier relâché de gomme (`__encre.gomme()`), et les bandes
@@ -1056,12 +1081,13 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       )
       const tr = await traceGuides(page)
       const toast1 = await toastTexte(page)
-      const note = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+      const note = await lireNote(page)
       j.cas(
         'trop loin · RIEN de tracé, et un indicateur qui dit « trop loin » (toast au passage, note du panneau)',
         '0 segment ; toast et note « hors de portée … trop loin »',
         `${tr.segs.length} seg. · toast « ${toast1.slice(0, 100)} » · note « ${note.slice(0, 100)} »`,
-        tr.segs.length === 0 && /hors de port/i.test(toast1) && /trop loin/i.test(toast1) && /trop loin/i.test(note),
+        tr.segs.length === 0 && /hors de port/i.test(toast1) && /trop loin/i.test(toast1) &&
+          /trop loin/i.test(note) && sortieGuideVisible(note) && noteAucuneReplique(note),
       )
       // L'échelon de ×10²⁰ (vers ×10³⁰) : posé, mais SANS réplique — et c'est
       // le PREMIER relâché de l'épisode « trop loin » : le refus s'y NOMME.
@@ -1108,12 +1134,13 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
        * celui-ci pose l'original seul SANS relancer le bandeau, et la note du
        * panneau dit toujours l'état et sa sortie.
        */
-      const note30 = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+      const note30 = await lireNote(page)
       j.cas(
         'trop loin · ×10³⁰ — au relâché : l’original SEUL ; même épisode, le refus déjà dit ne relance PAS de toast ; la note le dit toujours',
         'horsDePortee « loin » ; 1 trait ; aucun toast « suspendue » ; note « trop loin » et « Rechoisis »',
         `horsDePortee « ${g30.hors} » · ${neufs.length} trait(s) · toast « ${toast2.slice(0, 80)} » · note « ${note30.slice(0, 60)}… »`,
-        g30.hors === 'loin' && neufs.length === 1 && !/suspendue/i.test(toast2) && /trop loin/i.test(note30) && /rechoisis/i.test(note30),
+        g30.hors === 'loin' && neufs.length === 1 && !/suspendue/i.test(toast2) &&
+          noteHorsPortee(note30) && /trop loin/i.test(note30) && sortieGuideVisible(note30) && noteAucuneReplique(note30),
       )
       // L'index d'un nœud étend sa racine jusqu'à chaque trait qu'il a reçu, et
       // ne la rend jamais : supprimés compris, aucun trait du nœud ne doit vivre
@@ -1416,12 +1443,12 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       const tr = await traceGuides(page)
       const familles = new Set(tr.segs.map(([x0, y0, x1, y1]) => ((Math.round((Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI) % 180) + 180) % 180))
       const toast1 = await toastTexte(page)
-      const note1 = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+      const note1 = await lireNote(page)
       j.cas(
         'grille profonde · la grille reste TRACÉE (deux familles), sans toast ni note « hors de portée »',
         '≥ 2 familles de lignes ; horsDePortee « » ; ni toast ni note « hors de portée »',
         `${tr.segs.length} seg. · ${familles.size} famille(s) [${[...familles].join('°, ')}°] · horsDePortee « ${g.hors} » · toast « ${toast1.slice(0, 80)} » · note « ${note1.slice(0, 60)} »`,
-        familles.size >= 2 && g.hors === '' && !/hors de port/i.test(toast1) && !/hors de port/i.test(note1),
+        familles.size >= 2 && g.hors === '' && !/hors de port/i.test(toast1) && !noteHorsPortee(note1),
       )
       /**
        * A74c — LA PHASE : chaque ligne PRINCIPALE (lot à l'alpha du guide) est à
@@ -1638,14 +1665,16 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       )
       const copies = await page.evaluate(() => window.__encre.guides().copies)
       j.cas('rafale · `copies` dit ce que le relâché posera : 1 sous une symétrie suspendue (N-e)', 'copies 1', `copies ${copies}`, copies === 1)
-      const note = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+      const note = await lireNote(page)
       const transition = (await toastsVus(page)).filter((t) => /hors de port/i.test(t))
+      const detailAide = await aideGuidesTexte(page)
       j.cas(
-        'rafale · le toast de transition et la note ANNONCENT la sortie douce (rechoisir le guide, style gardé)',
-        'toast « hors de portée … rechoisis « Symétrie » … style gardé » ; note « Rechoisis « Symétrie » … style gardé »',
-        `toast « ${(transition[0] ?? '').slice(0, 110)} » · note « …${note.slice(note.search(/rechoisis|réinitialiser/i), note.search(/rechoisis|réinitialiser/i) + 90)} »`,
+        'rafale · toast, cause/sortie dans la rangée et détail du style dans l’Aide',
+        'toast « hors de portée … rechoisis Symétrie … style gardé » ; rangée cause/sortie ; Aide confirme le style gardé',
+        `toast « ${(transition[0] ?? '').slice(0, 110)} » · note « ${note} » · Aide « ${detailAide.slice(-180)} »`,
         transition.length === 1 && /rechoisis « Symétrie »/i.test(transition[0]) && /style gardé/i.test(transition[0]) &&
-          /rechoisis « Symétrie »/i.test(note) && /style gardé/i.test(note),
+          noteHorsPortee(note) && sortieGuideVisible(note) && noteAucuneReplique(note) &&
+          /rechoisir le mode ramène.*gardant son style/i.test(detailAide),
       )
       // La RAFALE : cinq traits sans attendre (deux frames entre chacun).
       const avant = new Set(await vivants(page))
@@ -1959,12 +1988,13 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         await dodo(page, 200)
         const tr = await traceGuides(page)
         const toast1 = await toastTexte(page)
-        const note = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+        const note = await lireNote(page)
         j.cas(
           'hors de portée · RIEN de tracé, et un indicateur (toast une fois, note du panneau)',
           '0 segment ; un toast et la note qui disent « hors de portée »',
           `${tr.segs.length} seg. · toast « ${toast1.slice(0, 90)} » · note « ${note.slice(0, 90)} »`,
-          tr.segs.length === 0 && /hors de port/i.test(toast1) && /hors de port/i.test(note),
+          tr.segs.length === 0 && /hors de port/i.test(toast1) && noteHorsPortee(note) &&
+            sortieGuideVisible(note) && noteAucuneReplique(note),
         )
         const avant = new Set(await vivants(page))
         await page.evaluate(() => (document.getElementById('toast').textContent = ''))
@@ -1994,12 +2024,13 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         await dodo(page, 200)
         const gI = await guidesEtat(page)
         const trI = await traceGuides(page)
-        const noteI = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+        const noteI = await lireNote(page)
         j.cas(
           'nœud INCONNU · l’ancre GARDE son nœud, rien de tracé, la note le dit',
           'nd 987654 conservé, 0 segment, note « hors de portée »',
           `nd ${gI.nd} · ${trI.segs.length} seg. · note « ${noteI.slice(0, 90)} »`,
-          gI.nd === 987654 && trI.segs.length === 0 && /hors de port/i.test(noteI),
+          gI.nd === 987654 && trI.segs.length === 0 && noteHorsPortee(noteI) &&
+            sortieGuideVisible(noteI) && noteAucuneReplique(noteI),
         )
         /**
          * N4 (garde v3) : passer à la GRILLE depuis une ancre hors de portée,
@@ -2025,7 +2056,7 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
           'hors de portée → grille : la note, lue dans le tour du clic, dit déjà la grille — plus « hors de portée » (A74c, N-a)',
           'note « GRILLE 2D … », sans « hors de portée »',
           `note « ${noteN4.slice(0, 80)} »`,
-          !/hors de port/i.test(noteN4) && /grille/i.test(noteN4),
+          !noteHorsPortee(noteN4) && /grille/i.test(noteN4),
         )
         await ancreAuCentre(page, j, 'hors de portée → grille (N4)')
         // N9 (garde v2) : une GRILLE hors de portée n'est pas tracée, et la note
@@ -2035,12 +2066,12 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         await page.evaluate(() => window.__encre.guidesOps.poser(0, 0, 0, 987654))
         await dodo(page, 200)
         const trG2 = await traceGuides(page)
-        const noteG = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+        const noteG = await lireNote(page)
         j.cas(
           'hors de portée · une GRILLE n’est pas tracée, et la note dit que l’assistance (directions seules) reste active',
           '0 segment ; note « hors de portée » et « assistance »',
           `${trG2.segs.length} seg. · note « ${noteG.slice(0, 160)} »`,
-          trG2.segs.length === 0 && /hors de port/i.test(noteG) && /assistance/i.test(noteG),
+          trG2.segs.length === 0 && noteHorsPortee(noteG) && sortieGuideVisible(noteG) && noteAssistance(noteG),
         )
         /**
          * A74c — L'ANGLE MORT DE LA PERSPECTIVE : l'ancre remise dans l'étage A
@@ -2157,7 +2188,7 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         return {
           g: await guidesEtat(page),
           tr: await traceGuides(page),
-          note: await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? ''),
+          note: await lireNote(page),
         }
       }
       const reglages = { mode: 'symetrie', sym: 'v', rotational: false, angle: 0, couleur: '#2662d9', opacite: 0.55, epaisseur: 1.5, pas: 100, pf: [] }
@@ -2166,7 +2197,8 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         'relecture · un lieu ILLISIBLE (y = « abc ») donne une ancre ORPHELINE, jamais la racine',
         'mode symetrie, nd −2 (orpheline), 0 segment, note « hors de portée »',
         `mode ${rO.g.mode} · nd ${rO.g.nd} · ${rO.tr.segs.length} seg. · note « ${rO.note.slice(0, 80)} »`,
-        rO.g.mode === 'symetrie' && rO.g.nd === -2 && rO.tr.segs.length === 0 && /hors de port/i.test(rO.note),
+        rO.g.mode === 'symetrie' && rO.g.nd === -2 && rO.tr.segs.length === 0 && noteHorsPortee(rO.note) &&
+          sortieGuideVisible(rO.note) && noteAucuneReplique(rO.note),
       )
       // N-e : un nœud INCONNU de la table au chargement devient orphelin — un
       // id gardé tel quel serait recréé AILLEURS par le prochain `adopter`.
@@ -2175,7 +2207,8 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
         'relecture · un nœud INCONNU de la table (77) devient ORPHELIN au chargement, jamais gardé tel quel',
         'nd −2, 0 segment, note « hors de portée »',
         `mode ${rI.g.mode} · nd ${rI.g.nd} · ${rI.tr.segs.length} seg. · note « ${rI.note.slice(0, 80)} »`,
-        rI.g.mode === 'symetrie' && rI.g.nd === -2 && rI.tr.segs.length === 0 && /hors de port/i.test(rI.note),
+        rI.g.mode === 'symetrie' && rI.g.nd === -2 && rI.tr.segs.length === 0 && noteHorsPortee(rI.note) &&
+          sortieGuideVisible(rI.note) && noteAucuneReplique(rI.note),
       )
       const cc = await page.evaluate(() => ({ x: window.__encre.camera.x, y: window.__encre.camera.y }))
       const r4 = await relire({ v: 4, ...reglages, x: cc.x, y: cc.y })
@@ -2209,12 +2242,12 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       j.cas(`relecture · prémisse — une plongée neuve RECRÉE le nœud ${T}`, `caméra node ${T}`, `caméra node ${cT.node} · étage ${cT.etage}`, cT.node === T)
       const gT = await guidesEtat(page)
       const trT = await traceGuides(page)
-      const noteT = await page.evaluate(() => document.getElementById('gd-note')?.textContent ?? '')
+      const noteT = await lireNote(page)
       j.cas(
         `relecture · le nœud ${T} recréé ailleurs n’adopte PAS l’ancre orpheline : rien de tracé, la note le dit`,
-        'nd −2, 0 segment, note « hors de portée »',
+        'nd −2, 0 segment, rangée qui nomme la cause et « rechoisis le guide »',
         `nd ${gT.nd} · ${trT.segs.length} seg. · note « ${noteT.slice(0, 80)} »`,
-        gT.nd === -2 && trT.segs.length === 0 && /hors de port/i.test(noteT),
+        gT.nd === -2 && trT.segs.length === 0 && noteHorsPortee(noteT) && sortieGuideVisible(noteT) && noteAucuneReplique(noteT),
       )
       /**
        * N4 (garde v3) — LA FAUSSE ORPHELINE VIA LA PERSPECTIVE : passer de la

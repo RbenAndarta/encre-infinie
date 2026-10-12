@@ -796,9 +796,9 @@ await jouer(
       )
       j.cas(
         'C.3 · (d) pendant la frappe, la phrase est au FUTUR',
-        'la note commence par « Se posera »',
+        'la note annonce la pose future en contours',
         `« ${frappe.note.slice(0, 40)}… »`,
-        frappe.note.startsWith('Se posera'),
+        /^(?:À poser|Se posera)\b/i.test(frappe.note) && /contours/i.test(frappe.note),
       )
 
       await page.evaluate(() => window.__encre.texteOps.taper('def'))
@@ -893,7 +893,7 @@ await jouer(
         'le toast contient « contour »', `« ${toast} »`, /contour/i.test(toast))
       /**
        * C.3 · (d) LES DEUX TEMPS SE RÉPONDENT. Le panneau parle d'un bloc qui
-       * n'est pas encore dans le document (« Se posera »), le toast d'un fait
+       * n'est pas encore dans le document (« À poser »), le toast d'un fait
        * accompli (« Texte posé ») — c'est le seul instant où il l'est. Les deux
        * assertions vivent CÔTE À CÔTE parce qu'un seul des deux temps prouvé
        * laisserait passer la phrase qui dirait « posé » des deux côtés, c'est-
