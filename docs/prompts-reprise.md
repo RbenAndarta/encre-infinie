@@ -12,13 +12,15 @@
 > - 4180 rebâti : worktree `…/78be08d6-…/scratchpad/wt-reda` → `build-reda`, http.server sur 0.0.0.0 + caffeinate 4 h.
 >
 > **Constats pour la suite (notes de la garde + relecture)** :
-> - `?` (main.ts ~31494) et `#aide-ouvrir` (~30794) ouvrent l'Aide SANS la porte « texte/réglage actif » : sous un Ajustement actif, Échap annule alors le réglage au lieu de fermer l'Aide (préexistant) → garde commune dans `toggleAide` ;
+> - ~~`?` ouvrait l'Aide sans la porte (Échap annulait le réglage)~~ → **CORRIGÉ : A85 555598c** (porte commune `aideRefusee`, banc:porte-aide 14/8/2 → 22/0/2, garde RAS, prose b 748/0/162) ;
 > - « Voie R » affiché à l'utilisateur (ajust.ts:3505) = jargon → T5 ;
 > - palette : « Modifier remplace / Export avant » trop elliptiques, sens complet seulement en `title` (inopérant au toucher, iPad) → T3 (bulle ⓘ touchable) ;
 > - texte.ts:2585 : prévoir un repli générique si `alerte()` gagne une 3e cause ;
 > - Galerie : boutons Ouvrir/Dupliquer/Supprimer qui débordent sur la carte voisine à 1470×800 (base ET patch) → page Galerie plein écran ;
 > - toast « Touche le canevas… » qui chevauche l'en-tête du panneau Texte ;
 > - les constats du bandeau 🌙 08/10 (History, Alpha Lock, chasse fixe, Aérographe caché, « Stylo 2 2 ») restent valables.
+>
+> **EN COURS (12/10 ~22:30)** : T5 vocabulaire confié à un `implementeur-canvas` (opus) dans le worktree `.claude/worktrees/t5`, branche `t5-vocabulaire` (base 199dc21 ; à REBASER sur 555598c au report). Plan : `docs/ui-procreate/6-plan-t3-t5.md`.
 >
 > **SUITE** : T3+T5 (composants C1-C7 + vocabulaire, `docs/ui-procreate/5-…` § 3 point 4), puis barre du haut Procreate + pellicule des Repères (§ 4-5).
 
