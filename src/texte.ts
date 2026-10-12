@@ -1,3 +1,4 @@
+import { poserLectures } from './panneau-ui'
 import { Graphics } from 'pixi.js'
 import { boutonAuClavier, capteLesFleches, dansUnChamp as dansUnChampPartage, estUnChamp } from './champs'
 import type { Camera } from './camera'
@@ -2259,6 +2260,7 @@ export function basculerTexte(): void {
     return
   }
   togglePopover('texte')
+  if (panneauOuvert) hote?.toast('Touche le canevas pour placer le texte · contours uniquement')
 }
 
 // ──────────────────────────────── les commandes ──────────────────────────────
@@ -2503,8 +2505,10 @@ function majNote(): void {
    * pour les trois : on la compose ici, on la passe.
    */
   const mise = composition === null ? MISE_VIDE : miseCourante()
+  const aide = document.getElementById('tx-aide-lien')
+  if (aide !== null) aide.hidden = composition !== null
   const note = document.getElementById('tx-note')
-  if (note !== null) note.textContent = phrase(mise)
+  if (note !== null) poserLectures(note, phrase(mise))
   const compte = document.getElementById('tx-compte')
   if (compte !== null) compte.textContent = compteCourt(mise)
 }
@@ -2546,7 +2550,7 @@ function compteCourt(mise: Mise): string {
  * recomposition — `MISE_VIDE` n'a ni pose ni absent, donc l'absence de
  * composition se traite d'elle-même, sans cas particulier.
  */
-function ennuis(mise: Mise): string | null {
+function ennuis(mise: Mise, bref = false): string | null {
   const bouts: string[] = []
   const p = policeCourante()
   /**
@@ -2565,62 +2569,33 @@ function ennuis(mise: Mise): string | null {
   const n = mise.absents
   if (n > 0) {
     bouts.push(
-      `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
+      bref ? `⚠ ${n} absents · importe une police complète` : `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
     )
   }
   const a = p?.alerte() ?? null
-  if (a !== null) bouts.push(a)
-  return bouts.length === 0 ? null : bouts.join(' · ')
+  if (a !== null) bouts.push(bref ? '⚠ Police trop complexe · change de police' : a)
+  return bouts.length === 0 ? null : bouts.join(bref ? '\n' : ' · ')
 }
 
 /** Ce que le panneau DIT de l'état courant. Une seule source pour la phrase,
  * et elle nomme les hypothèses de ses chiffres (leçon n°78). La mise en page
  * arrive en argument : son appelant l'a déjà composée pour le compteur court,
  * et elle ne doit pas l'être deux fois par touche. */
-function phrase(mise: Mise): string {
-  if (composition === null) {
-    /**
-     * PANNEAU OUVERT, AUCUN BLOC = LE MODE EST ARMÉ, et la phrase dit le GESTE
-     * avant l'inventaire : c'est la réponse à « on ne peut pas choisir où poser
-     * du texte » (C.3), et elle doit arriver là où l'on regarde après avoir tapé
-     * sur T. La voie de secours est nommée AVEC ce qu'elle fait de différent —
-     * « au centre de la vue » —, sans quoi deux portes au même nom laisseraient
-     * croire qu'elles font la même chose.
-     */
-    const faces =
-      polices.length === 0
-        ? ''
-        : ` ${polices.length} face${polices.length > 1 ? 's' : ''} disponible${polices.length > 1 ? 's' : ''}.`
-    return `Clique sur le canevas pour poser le texte. « + Ajouter du texte » ouvre une boîte au centre de la vue.${faces}`
-  }
-  if (!policesPretes) return 'Chargement des polices…'
+function phrase(mise: Mise): readonly string[] {
+  const annonce = 'Se posera en contours · lettres non pleines'
+  if (!policesPretes) return [annonce, 'Chargement des polices…']
   const p = policeCourante()
-  if (p === null) {
-    return `Aucune police lisible.${refusPolices.length > 0 ? ' ' + refusPolices.join(' ; ') : ''}`
-  }
-  const nGlyphes = mise.poses.length
-  const mal = ennuis(mise)
-  return (
-    // A15 (constat n°13) — L'ANNONCE VIENT EN TÊTE, avant la fiche technique.
-    // Elle était écrite dans `#tx-vide`, que `majPanneau` masque dès qu'une
-    // composition s'ouvre : elle ne prévenait donc que ceux qui n'avaient pas
-    // encore de texte. Ce que Reda a vu (« il se vectorise de manière très
-    // sale ») n'est pas un défaut de rendu, c'est le CONTOUR de la 8.7 —
-    // annoncé après coup par le bandeau, jamais avant. Un refus muet est
-    // indiscernable d'un bug (leçon n°64) ; un refus annoncé APRÈS l'est
-    // presque autant.
-    // AU FUTUR PROCHE (arbitrage 2.4.1) — « Posé en CONTOURS » se lisait comme
-    // un constat sur un bloc DÉJÀ posé, alors que rien n'est encore dans le
-    // document : ce panneau ne parle que de la composition EN COURS. Le toast
-    // du posé, lui, garde le passé (« Texte posé en contours ») — c'est le seul
-    // moment où le fait est accompli, et les deux temps se répondent.
-    `Se posera en CONTOURS — chaque lettre devient des traits, pas des lettres pleines. ` +
-    `${p.famille} ${p.style}, ${etat.taille} px de dessin, contour de ${etat.epaisseur} px. ` +
-    `${composition.texte.length} caractère${composition.texte.length > 1 ? 's' : ''}, ` +
-    `${mise.lignes.length} ligne${mise.lignes.length > 1 ? 's' : ''}, ${nGlyphes} glyphe${nGlyphes > 1 ? 's' : ''} ` +
-    `— « Terminé » les pose en traits ordinaires (zoomables, gommables, exportables) et FIGE le bloc.` +
-    (mal === null ? '' : ` ⚠️ ${mal}`)
-  )
+  if (p === null) return [annonce, '⚠ Police illisible · importe une police']
+  if (composition === null) return [annonce, `${polices.length} police(s) disponible(s)`]
+  // Même mise et même préchauffage que l’annonce précédente ; aucun deuxième composer.
+  const mal = ennuis(mise, true)
+  return [annonce,
+    `${p.famille} ${p.style}`,
+    `Taille : ${etat.taille} px de dessin`,
+    `Contour : ${etat.epaisseur} px`,
+    `${mise.poses.length} glyphe(s)`,
+    ...(mal === null ? [] : mal.split('\n')),
+  ]
 }
 
 export function installTexte(

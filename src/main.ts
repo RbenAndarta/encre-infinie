@@ -342,7 +342,7 @@ import {
   suffixePrediction,
 } from './predict'
 import { installAide, toggleAide } from './aide'
-import { installerBulles } from './panneau-ui'
+import { installerBulles, fermerBulles, poserLectures } from './panneau-ui'
 import {
   barreSelection,
   installPrefs,
@@ -20780,22 +20780,23 @@ function syncSimplify(): void {
   if (!document.getElementById('sel-simplify')?.classList.contains('ouvert')) return
   const cibles = traitsASimplifier()
   if (cibles.length === 0) {
-    lec.textContent = 'Sélectionnez des traits.'
+    poserLectures(lec, ['⚠ Aucun trait modifiable · sélectionne un trait'])
     return
   }
   if (simplifyTol === 0) {
     // NEUTRE = COURT-CIRCUIT (leçon n°76) : à 0 on ne fait pas tourner la
     // machinerie pour annoncer qu'elle ne fera rien.
-    lec.textContent = `${cibles.length} trait(s) — tolérance 0 : rien ne serait retiré.`
+    poserLectures(lec, [`${cibles.length} trait(s)`, 'Tolérance nulle · augmente-la pour simplifier'])
     return
   }
   const b = bilanSimplification(cibles, simplifyTol, SIMPLIFY_BUDGET_PTS)
   const pct = b.ptsAvant > 0 ? Math.round((1 - b.ptsApres / b.ptsAvant) * 1000) / 10 : 0
-  const portee =
-    b.traitsMesures < b.traits ? ` (aperçu sur ${b.traitsMesures} trait(s) sur ${b.traits})` : ''
-  lec.textContent =
-    `−${String(pct).replace('.', ',')} % de points · déviation max ` +
-    `${b.deviation.toFixed(2).replace('.', ',')} px${portee}`
+  poserLectures(lec, [
+    `Réduction : −${String(pct).replace('.', ',')} % de points`,
+    `Déviation maximum : ${b.deviation.toFixed(2).replace('.', ',')} px`,
+    ...(b.traitsMesures < b.traits ? [`Aperçu : ${b.traitsMesures}/${b.traits} traits`] : []),
+    '⚠ Sans aperçu · ⌘Z pour revenir',
+  ])
 }
 
 const LS_SIMPLIFY = 'encre-simplify-v1'
@@ -29701,7 +29702,7 @@ installAjust({
     ajustEcrits = persist.traitsEcrits
     ajustCuissons = tiles.cuissons
     ajustMasqueBase = instantaneMasque(layerId)
-    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles }
+    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles, imagesIgnorees: images }
   },
   /** Une lecture de la vue par TRANCHE, pas une par trait. Les deux membres de
    * chaque comparaison sont en unités MONDE (bbox d'encre du trait contre bornes
@@ -30812,6 +30813,10 @@ installPrefs({
 })
 onPopoverChange(() => {
   if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
+  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes', 'guides', 'texte']) {
+    const panneau = document.getElementById(id)
+    if (panneau !== null && !panneau.classList.contains('ouvert')) fermerBulles(panneau)
+  }
 })
 
 /**

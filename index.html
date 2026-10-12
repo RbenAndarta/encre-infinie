@@ -5320,7 +5320,12 @@
          trois-là se règlent une fois puis s'oublient. Écrit en dur comme
          l'aide-mémoire — aucun coût tant qu'il est fermé. -->
     <div id="sel-reglages" class="popover">
-      <div class="pop-titre">Signalétique de la sélection</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Signalétique de la sélection</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Halo" aria-expanded="false" aria-controls="sel-halo-bulle">ⓘ</button>
+        <div class="ui-bulle" id="sel-halo-bulle" role="note" hidden><span class="ui-bulle-texte">Halo : affichage seul, sélection inchangée.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-selection-halo">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="panneau-corps">
         <label class="sel-rgl">
           <span>Remplissage</span>
@@ -5331,17 +5336,14 @@
           <input id="sel-rgl-mix" type="range" min="20" max="80" step="1" value="65" />
         </label>
         <label class="sel-rgl">
-          <span>Feather <b id="sel-rgl-feather-val">0 px</b></span>
+          <span>Halo d’affichage <b id="sel-rgl-feather-val">0 px</b></span>
           <input id="sel-rgl-feather" type="range" min="0" max="24" step="0.5" value="0" />
         </label>
         <label class="sel-rgl">
           <span>Hachures animées</span>
           <input id="sel-rgl-ants" type="checkbox" />
         </label>
-        <p class="sel-rgl-note">
-          Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne
-          change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.
-        </p>
+
       </div>
     </div>
     <!-- SIMPLIFIER (vague 6, T16b) : réduire le nombre de points d'un tracé
@@ -5349,23 +5351,22 @@
          de dessin) et la lecture NOMME ce que la tolérance coûte — un réglage
          de géométrie sans chiffre serait invérifiable (leçon n°78). -->
     <div id="sel-simplify" class="popover">
-      <div class="pop-titre">Simplifier le tracé</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Simplifier le tracé</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Simplifier" aria-expanded="false" aria-controls="sel-simp-bulle">ⓘ</button>
+        <div class="ui-bulle" id="sel-simp-bulle" role="note" hidden><span class="ui-bulle-texte">Tolérance en pixels de dessin · sans aperçu.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-selection-simplifier">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="panneau-corps">
         <label class="sel-rgl">
           <span>Tolérance <b id="sel-simp-val">0,25 px</b></span>
           <input id="sel-simp-tol" type="range" min="0" max="1" step="0.05" value="0.25" />
         </label>
-        <p class="sel-rgl-note" id="sel-simp-lecture">Sélectionnez des traits.</p>
+        <div class="ui-lecture" id="sel-simp-lecture" data-ui-lignes aria-live="polite">Sélectionnez des traits.</div>
         <button id="sel-simp-appliquer" class="pop-action" title="Réécrit les points des traits sélectionnés (⌘Z les rend au bit près)">
           Appliquer
         </button>
-        <p class="sel-rgl-note">
-          La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc
-          la même fraction de largeur quel que soit le zoom du tracé. Mesuré :
-          <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
-          au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
-          Il n'y a pas d'aperçu : la sortie est ⌘Z.
-        </p>
+
       </div>
     </div>
     <!-- PARTAGER (vague 7, T1) : export PNG / JPEG. Écrit en dur comme ses deux
@@ -5721,12 +5722,14 @@
          AVEC sa tranche : un bouton mort qui ne dit pas pourquoi se lit comme
          un bug. -->
     <div id="ajust" class="popover">
-      <div class="pop-titre">Ajustements</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Ajustements</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Ajustements" aria-expanded="false" aria-controls="aj-menu-bulle">ⓘ</button>
+        <div class="ui-bulle" id="aj-menu-bulle" role="note" hidden><span class="ui-bulle-texte">Calque actif · Appliquer pour garder les réglages.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-ajustements">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="panneau-corps">
-        <p class="sel-rgl-note aj-moitie">
-          <b>Corrections</b> — vectorielles : la couleur de tes traits est
-          réécrite, donc <b>nette à tout zoom</b>, annulable au bit, exportée juste.
-        </p>
+        <h3 class="ui-titre">Couleur</h3>
         <button id="ajust-hsb" class="pop-action" title="Décaler la teinte, la saturation et la luminosité de l’encre du calque actif">
           Teinte, saturation, luminosité
         </button>
@@ -5743,13 +5746,7 @@
           Carte de dégradé
         </button>
         <hr class="exp-sep" />
-        <p class="sel-rgl-note aj-moitie">
-          <b>Effets</b> — rendus à une échelle donnée : un flou ne se
-          re-tessellise pas, aucun logiciel ne sait faire ça. Un effet reste
-          <b>vivant sur son calque</b> (il n'est jamais cuit), il est absent de la
-          <b>vue dense</b>, et un zoom assez fort finit par montrer le grain de
-          son calcul.
-        </p>
+        <h3 class="ui-titre">Effets</h3>
         <button id="ajust-blur" class="pop-action" title="Flou gaussien du calque actif — rayon en unités de dessin, donc le flou suit le dessin quand on zoome">
           Flou gaussien
         </button>
@@ -5777,10 +5774,7 @@
         <button id="ajust-glitch" class="pop-action" title="Corruption de signal — Artifact, Wave, Signal, Diverge">
           Glitch
         </button>
-        <p class="sel-rgl-note">
-          Un ajustement porte sur le <b>calque actif</b> seul, et <b>rien ne
-          s'engage en silence</b> : sortir sans « Appliquer » annule.
-        </p>
+        <div class="ui-lecture">Calque actif · Échap : annuler</div>
       </div>
     </div>
     <!-- LA BARRE DU MODE (vague 9, T1). On ENTRE dans un mode, donc il est
@@ -5790,8 +5784,11 @@
     <div id="ajust-barre">
       <div class="aj-tete">
         <b id="ajust-nom"></b>
-        <span id="ajust-portee"></span>
+        <span id="ajust-calque" class="calque-nom"></span>
+        <button class="ui-info" data-ui-info aria-label="Aide : Effet et masque" aria-expanded="false" aria-controls="aj-barre-bulle">ⓘ</button>
       </div>
+      <div class="ui-lecture" id="ajust-portee" data-ui-lignes aria-live="polite"></div>
+      <div class="ui-bulle" id="aj-barre-bulle" role="note" hidden><span class="ui-bulle-texte">Réglage sur le calque actif · masque facultatif.<br>Peindre ou gommer limite la zone de l’effet.</span></div>
       <!-- Les onglets sont BÂTIS par src/ajust.ts depuis la déclaration de
            l'effet (`AJUST_DEFS`) : 3 canaux pour HSB, 3 sur 9 + un sélecteur de
            plage pour Color Balance, aucun pour Inverser. Trois jeux figés ici
@@ -5818,7 +5815,7 @@
         <button id="ajust-m-gomme" class="sobre" title="Gommer le masque : la zone frottée perd l’effet (Échap revient au réglage)">Gomme</button>
         <button id="ajust-m-inverser" class="sobre" title="Inverser la couverture : l’effet porte HORS de la zone peinte">Inverser</button>
       </div>
-      <span class="aj-aide" id="ajust-masque-info"></span>
+      <div class="ui-lecture" id="ajust-masque-info" data-ui-lignes aria-live="polite"></div>
       <!-- LE GRAPHE DES COURBES (T3) : Canvas 2D, dans la barre. Masqué tant
            qu'aucun effet ne déclare l'éditeur `courbes`. `touch-action: none`
            parce qu'il se pilote au doigt : sans ça, le navigateur happe le
@@ -5830,7 +5827,7 @@
       <div class="aj-presets" id="ajust-presets"></div>
       <canvas id="ajust-bande" width="260" height="44"></canvas>
       <div class="aj-rail" id="ajust-rail"><i id="ajust-jauge"></i></div>
-      <span id="ajust-lecture"></span>
+      <div class="ui-lecture" id="ajust-lecture" data-ui-lignes aria-live="polite"></div>
       <div class="aj-actions">
         <button id="ajust-apercu" class="sobre" title="MAINTENIR pour revoir l’avant — relâcher rend le réglage">Aperçu</button>
         <button id="ajust-reinit" class="sobre" title="Revenir au neutre de l’effet — ses canaux à zéro ou à leur minimum (Courbes : droite ; Carte de dégradé : premier préréglage)">Réinitialiser</button>
@@ -5842,7 +5839,7 @@
            pendant qu'on peint, elle décrirait un geste qui n'existe plus. Son
            texte de repos vit dans `AIDE_REGLER` (src/ajust.ts), qui est aussi
            ce qui le remet. -->
-      <span class="aj-aide" id="ajust-aide">Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.</span>
+      <span class="aj-aide" id="ajust-aide">Glisser : régler · Échap : annuler</span>
     </div>
     <!-- LE DISQUE MANIPULABLE (vague 9, T7) : le « point focal » du handbook.
          Hors de la barre, parce qu'il vit SUR le canvas — mais en DOM, donc
@@ -5884,7 +5881,12 @@
          en regardant le canvas bouger derrière. Coquille en dur, liste garnie
          par src/reperes.ts. -->
     <div id="reperes" class="popover">
-      <div class="pop-titre">Repères</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Repères</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Repères" aria-expanded="false" aria-controls="rep-bulle">ⓘ</button>
+        <div class="ui-bulle" id="rep-bulle" role="note" hidden><span class="ui-bulle-texte">Vue enregistrée : centre, zoom et inclinaison.<br>Trois vues calculées, sans enregistrement.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-reperes">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="rep-barre">
         <button id="rep-ajouter" class="pop-action" title="Enregistrer la vue courante (centre, zoom, inclinaison)">
           ＋ Poser un repère
@@ -5898,7 +5900,7 @@
         <button id="rep-lien" class="pop-action sobre" title="Copier une adresse qui rouvre le canvas sur la vue courante">
           ⧉ Copier le lien de la vue
         </button>
-        <p class="sel-rgl-note" id="rep-note"></p>
+        <p class="sel-rgl-note" id="rep-note" hidden></p>
       </div>
     </div>
     <!-- GUIDES DE DESSIN (vague 8, T1) : l'écran d'édition, COMMUN à tous les
@@ -5906,7 +5908,12 @@
          des kinds, pas un second éditeur). Coquille en dur, état posé par
          src/guides.ts. -->
     <div id="guides" class="popover">
-      <div class="pop-titre">Guides de dessin</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Guides de dessin</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Guides de dessin" aria-expanded="false" aria-controls="gd-bulle">ⓘ</button>
+        <div class="ui-bulle" id="gd-bulle" role="note" hidden><span class="ui-bulle-texte">Symétrie : copies du geste, annulées ensemble.<br>Grilles : espacement adapté au zoom.</span>
+          <button class="ui-aide-lien" data-ui-aide="aide-guides">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="gd-modes">
         <button id="gd-aucun" title="Éteindre le guide — le dessin redevient exactement ce qu'il est sans lui">
           Aucun
@@ -5938,24 +5945,14 @@
           <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner)">
             ✕ Retirer le point sélectionné
           </button>
-          <p class="sel-rgl-note">
-            <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
-            un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
-            horizontale par le premier point, puis la droite qui joint les deux
-            premiers.
-          </p>
+
         </div>
         <div id="gd-grille-bloc" style="display: none">
           <label class="sel-rgl">
             <span>Pas (px monde)</span>
             <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
           </label>
-          <p class="sel-rgl-note">
-            Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
-            <b>décades</b> (×10), pour que la maille reste lisible du dézoom
-            extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
-            densité à l’écran.
-          </p>
+
         </div>
         <!-- Les QUATRE modes du handbook, avec leur nombre de copies écrit dans
              l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->
@@ -5970,34 +5967,21 @@
           </button>
         </div>
         <div id="gd-rot-bloc" style="display: none">
-          <label class="sel-rgl">
-            <span>Rotationnel</span>
-            <input id="gd-rotational" type="checkbox" />
+          <label class="ui-rangee">
+            <span>Copies par rotation</span>
+            <input class="ui-interrupteur" id="gd-rotational" type="checkbox" role="switch" />
           </label>
-          <p class="sel-rgl-note">
-            Décoché = <b>miroir</b> : les copies sont retournées (un « L » devient
-            un « ⅃ »). Coché = <b>rotationnel</b> : elles sont <b>tournées</b>, le
-            « L » reste un « L ». Même nombre de copies dans les deux cas.
-            <br />
-            En rotationnel, l’<b>orientation de l’axe ne compte plus</b> :
-            <b>Verticale et Horizontale donnent le même résultat</b> (le demi-tour),
-            seule la ligne affichée change.
-          </p>
+
         </div>
         <!-- DRAWING ASSIST (8.5) : la seule chose de la vague qui touche le
              trait lui-même. L'interrupteur vit ici ET sur la rangée du calque
              (pastille « A ») — deux fenêtres sur le même état, jamais deux états. -->
         <div id="gd-assist-bloc" style="display: none">
-          <label class="sel-rgl">
-            <span>Assistance (calque actif)</span>
-            <input id="gd-assist" type="checkbox" />
+          <label class="ui-rangee">
+            <span>Dessin assisté</span>
+            <input class="ui-interrupteur" id="gd-assist" type="checkbox" role="switch" />
           </label>
-          <p class="sel-rgl-note">
-            Les tracés de ce calque se <b>calent sur le guide</b> : les huit
-            premiers pixels choisissent la direction, la suite y reste. Les autres
-            calques restent libres — la pastille <b>A</b> de leur rangée dit
-            lesquels sont assistés, et un clic dessus la retire.
-          </p>
+
         </div>
         <div id="gd-reglages" style="display: none">
           <label class="sel-rgl">
@@ -6016,7 +6000,7 @@
             ↺ Réinitialiser le guide
           </button>
         </div>
-        <p class="sel-rgl-note" id="gd-note"></p>
+        <div class="ui-lecture" id="gd-note" data-ui-lignes aria-live="polite"><div id="gd-etat"></div><div id="gd-portee"></div></div>
       </div>
     </div>
     <!-- TEXTE (vague 8, T7) — l'écran « Edit Style » du handbook, ses quatre
@@ -6024,15 +6008,15 @@
          liste des polices, elle, est bâtie à l'exécution : elle dépend de ce qui
          a été chargé et de ce que l'utilisateur importe). -->
     <div id="texte" class="popover">
-      <div class="pop-titre">Texte</div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Texte</h3>
+        <button class="ui-info" data-ui-info aria-label="Aide : Texte et espacement" aria-expanded="false" aria-controls="tx-bulle">ⓘ</button>
+        <div class="ui-bulle" id="tx-bulle" role="note" hidden><span class="ui-bulle-texte">Texte en contours · crénage entre deux lettres.<br>Approche : espacement de toutes les lettres.</span>
+          <button id="tx-aide-lien" class="ui-aide-lien" data-ui-aide="aide-texte">Lire dans l’Aide ›</button>
+        </div>
+      </div>
       <div class="panneau-corps">
         <div id="tx-vide">
-          <p class="sel-rgl-note">
-            <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
-            se pose en <b>contours</b> : chaque lettre devient des traits
-            ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
-            comme le reste du dessin.
-          </p>
+
           <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
             + Ajouter du texte (au centre de la vue)
           </button>
@@ -6079,11 +6063,7 @@
             <span>Épaisseur du trait</span>
             <input id="tx-epaisseur" type="range" min="0.5" max="24" step="0.5" value="2" />
           </label>
-          <p class="sel-rgl-note">
-            Le <b>crénage</b> agit entre les <b>deux lettres où est le curseur</b>
-            (le curseur de gauche est éteint tant qu’il est à un bout du bloc) ;
-            l’<b>approche</b> agit sur toutes.
-          </p>
+
           <div class="tx-section">Attributs</div>
           <div class="gd-modes">
             <button id="tx-al-gauche" title="Aligner à gauche">⯇</button>
@@ -6099,12 +6079,7 @@
             <span>Majuscules</span>
             <input id="tx-majuscules" type="checkbox" />
           </label>
-          <p class="sel-rgl-note">
-            <b>Contour</b> est l’attribut de cette tranche : tout le texte est en
-            contour (les glyphes PLEINS sont la tranche suivante). L’orientation
-            <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
-            CJK.
-          </p>
+
           <button id="tx-reset" class="pop-action" title="Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas">
             ↺ Réinitialiser le style
           </button>
@@ -6115,10 +6090,10 @@
             <button id="tx-annuler" class="pop-action" title="Fermer sans rien poser">Annuler</button>
           </div>
         </div>
-        <p class="sel-rgl-note" id="tx-note"></p>
+        <div class="ui-lecture" id="tx-note" data-ui-lignes aria-live="polite"></div>
       </div>
     </div>
-    <div id="brosses" class="popover"></div>
+<div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>
     <div id="calques" class="popover"></div>
     <div id="blend-pop"></div>
@@ -6526,6 +6501,81 @@
       <h2>Raccourcis clavier</h2>
       <div class="panneau-corps">
         <div class="cols">
+          <section id="aide-texte" tabindex="-1"><h3>Texte et espacement</h3><p>
+            <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
+            se pose en <b>contours</b> : chaque lettre devient des traits
+            ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
+            comme le reste du dessin.
+          </p><p>
+            Le <b>crénage</b> agit entre les <b>deux lettres où est le curseur</b>
+            (le curseur de gauche est éteint tant qu’il est à un bout du bloc) ;
+            l’<b>approche</b> agit sur toutes.
+          </p><p>
+            <b>Contour</b> est l’attribut de cette tranche : tout le texte est en
+            contour (les glyphes PLEINS sont la tranche suivante). L’orientation
+            <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
+            CJK.
+          </p><p>Les polices embarquées portent le latin. Un caractère absent ne donne aucun contour : importer une police complète le rend disponible. Une police trop complexe peut atteindre son budget de composants : changer de police évite un contour incomplet.</p>
+<p>Terminé pose les lettres en traits ordinaires et fige le bloc ; un seul ⌘Z le retire. Annuler ferme sans poser. La taille et l’épaisseur sont en pixels de dessin.</p></section>
+          <section id="aide-guides" tabindex="-1"><h3>Guides de dessin</h3><p>
+            <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
+            un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
+            horizontale par le premier point, puis la droite qui joint les deux
+            premiers.
+          </p><p>
+            Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
+            <b>décades</b> (×10), pour que la maille reste lisible du dézoom
+            extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
+            densité à l’écran.
+          </p><p>
+            Décoché = <b>miroir</b> : les copies sont retournées (un « L » devient
+            un « ⅃ »). Coché = <b>rotationnel</b> : elles sont <b>tournées</b>, le
+            « L » reste un « L ». Même nombre de copies dans les deux cas.
+            <br />
+            En rotationnel, l’<b>orientation de l’axe ne compte plus</b> :
+            <b>Verticale et Horizontale donnent le même résultat</b> (le demi-tour),
+            seule la ligne affichée change.
+          </p><p>
+            Les tracés de ce calque se <b>calent sur le guide</b> : les huit
+            premiers pixels choisissent la direction, la suite y reste. Les autres
+            calques restent libres — la pastille <b>A</b> de leur rangée dit
+            lesquels sont assistés, et un clic dessus la retire.
+          </p><p>Symétrie : le nœud bleu déplace le centre, le vert tourne le faisceau ; Maj maintenue donne des crans de 15°. Un ⌘Z retire le coup entier et toutes ses copies.</p>
+<p>Un guide trop loin ou posé dans un autre nœud du zoom profond peut être invisible. Pour une grille, l’assistance suit encore les directions si elle est allumée ; pour la symétrie, rien n’est tracé ni répliqué. Rechoisir le mode ramène le guide au centre en gardant son style. Réinitialiser remet aussi couleur, opacité, épaisseur et inclinaison d’usine.</p>
+<p>Perspective : un point définit l’horizon horizontal ; deux points définissent l’horizon qui les joint ; le troisième est le point vertical. Les points sont déplaçables en touchant leur nœud.</p></section>
+          <section id="aide-reperes" tabindex="-1"><h3>Repères</h3>
+            <p>Poser un repère enregistre la vue courante : son centre, son zoom et son inclinaison. Les trois vues du haut sont calculées à la volée, jamais enregistrées.</p>
+            <p>Créer un dossier, puis y glisser des repères, permet de les ranger. Copier le lien de la vue donne une adresse qui rouvre le dessin à cette vue.</p>
+          </section>
+          <section id="aide-ajustements" tabindex="-1"><h3>Ajustements et masque</h3>
+        <p class="sel-rgl-note aj-moitie">
+          <b>Corrections</b> — vectorielles : la couleur de tes traits est
+          réécrite, donc <b>nette à tout zoom</b>, annulable au bit, exportée juste.
+        </p>        <p class="sel-rgl-note aj-moitie">
+          <b>Effets</b> — rendus à une échelle donnée : un flou ne se
+          re-tessellise pas, aucun logiciel ne sait faire ça. Un effet reste
+          <b>vivant sur son calque</b> (il n'est jamais cuit), il est absent de la
+          <b>vue dense</b>, et un zoom assez fort finit par montrer le grain de
+          son calcul.
+        </p>
+            <p>Un ajustement porte sur le calque actif. Appliquer garde les réglages ; sortir sans Appliquer les annule. Les traits verrouillés ignorés sont comptés dans la barre.</p>
+            <p>Glisse horizontalement sur le canevas pour régler le canal choisi. Pour le flou de mouvement, glisse dans le sens de la traînée : sa longueur règle la course.</p>
+            <p>Sans masque, l’effet porte sur tout le calque. Peindre limite l’effet à la zone peinte ; Gomme retire l’effet de cette zone. Inverser porte l’effet hors de cette zone. Échap revient au réglage.</p>
+            <p>Courbes : l’histogramme montre l’avant de l’ajustement. Carte de dégradé : tape la bande pour ajouter un point, une pastille pour changer sa couleur, relâche dehors pour retirer.</p>
+            <p>Les longueurs affichées en pixels suivent le zoom courant. L’unité entre parenthèses est celle du dessin conservée dans le document ; hors d’échelle, dézoome pour régler.</p>
+          </section>
+          <section id="aide-selection-halo" tabindex="-1"><h3>Halo d’affichage</h3>
+            <p>Le halo adoucit le bord affiché de la frontière. Il ne change ni l’encre ni ce qui est sélectionné : un trait est pris ou il ne l’est pas.</p>
+          </section>
+          <section id="aide-selection-simplifier" tabindex="-1"><h3>Simplifier le tracé</h3>
+        <p >
+          La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc
+          la même fraction de largeur quel que soit le zoom du tracé. Mesuré :
+          <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
+          au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
+          Il n'y a pas d'aperçu : la sortie est ⌘Z.
+        </p>
+          </section>
           <section id="aide-partager-export" tabindex="-1"><h3>Exporter</h3>
             <p>« Tout le dessin » cadre la boîte de l’encre sans marge. Fond décoché : PNG transparent ; le damier n’est jamais exporté. JPEG impose le fond.</p>
             <p>La mémoire indiquée est celle des pixels bruts RGBA (4 octets par pixel), pas le poids du fichier. La taille d’un SVG/PDF est une estimation par point de tracé ; un dessin très zoomé peut produire davantage de points. L’impression traduit les centimètres en pixels au DPI choisi.</p>

@@ -783,10 +783,10 @@ await jouer(
         texte: window.__encre.texte().composition?.texte ?? null,
       }))
       j.cas(
-        'C.3 · (c) après « abc » tapé, la note dit « 3 caractères »',
-        'la note VISIBLE contient « 3 caractères » (elle restait à « 0 caractère »)',
-        { texte: frappe.texte, extrait: frappe.note.slice(90, 150) },
-        frappe.texte === 'abc' && /3 caractères/.test(frappe.note),
+        'C.3 · (c) après « abc » tapé, la lecture dit « 3 caractères »',
+        'le compteur VISIBLE contient « 3 caractères »',
+        { texte: frappe.texte, compte: frappe.compte, visible: frappe.compteVisible },
+        frappe.texte === 'abc' && frappe.compteVisible === true && /3 caractères/.test(frappe.compte),
       )
       j.cas(
         'C.3 · (c) le compteur COURT du haut du panneau dit la même chose',
@@ -804,14 +804,15 @@ await jouer(
       await page.evaluate(() => window.__encre.texteOps.taper('def'))
       await frame(page, 2)
       const frappe2 = await page.evaluate(() => ({
+        compteVisible: document.getElementById('tx-compte')?.checkVisibility() === true,
         note: document.getElementById('tx-note')?.textContent ?? '',
         compte: document.getElementById('tx-compte')?.textContent ?? '',
       }))
       j.cas(
         'C.3 · (c) les compteurs SUIVENT — 3 puis 6, sans toucher au panneau',
-        'la note dit « 6 caractères » et le compteur « 6 caractères · 1 ligne »',
-        { compte: frappe2.compte, note6: /6 caractères/.test(frappe2.note) },
-        /6 caractères/.test(frappe2.note) && frappe2.compte === '6 caractères · 1 ligne',
+        'le compteur visible dit « 6 caractères · 1 ligne »',
+        { compte: frappe2.compte, visible: frappe2.compteVisible },
+        frappe2.compteVisible === true && frappe2.compte === '6 caractères · 1 ligne',
       )
 
       /* ── CONTRE-PREUVES de C.3, chacune sur LA mesure de SON cas (n°120) ──
@@ -834,9 +835,9 @@ await jouer(
       )
       j.cas(
         'CP C.3 · « les compteurs restent à zéro pendant la frappe »',
-        'doit tomber : la note dit encore « 0 caractère » après « abc »',
-        { extrait: frappe.note.slice(90, 150) },
-        /0 caractère/.test(frappe.note),
+        'doit tomber : le compteur dit encore « 0 caractère » après « abc »',
+        { compte: frappe.compte, visible: frappe.compteVisible },
+        frappe.compteVisible === true && /0 caractère/.test(frappe.compte),
         { contrePreuve: true },
       )
 
