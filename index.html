@@ -3021,11 +3021,14 @@
         flex-wrap: wrap;
         justify-content: center;
       }
-      /* le libellé « Automatic N % » change à chaque fin de geste : chiffres à
+      /* le libellé « Automatique N % » change à chaque fin de geste : chiffres à
          chasse fixe (aucune gigue entre deux valeurs de même nombre de chiffres)
-         et largeur calibrée sur « Automatic 100 % » pour que la rangée ne se
-         recentre pas quand on passe de 9 à 10 ou de 99 à 100 (E17) */
-      #btn-sel-mode-auto { font-variant-numeric: tabular-nums; min-width: 8.6em; }
+         et largeur calibrée sur « Automatique 100 % » pour que la rangée ne se
+         recentre pas quand on passe de 9 à 10 ou de 99 à 100 (E17). Mesuré en
+         border-box, padding compris (T5) : 132,25 px pour 12 px de police, soit
+         11,02 em — les 8,6 em d'avant étaient déjà plus courts qu'« Automatic
+         15 % » (110 px contre 103). */
+      #btn-sel-mode-auto { font-variant-numeric: tabular-nums; min-width: 11.1em; }
       #sel-modes button {
         padding: 6px 10px;
       }
@@ -5212,7 +5215,7 @@
         <button id="btn-ajust" title="Ajustements — couleur, flous et effets du calque actif">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 16 12 8"/><path d="M14 3v3M12.5 4.5h3"/><path d="M16.5 8.5v2M15.5 9.5h2"/></svg>
         </button>
-        <button id="btn-selection" title="Sélection — lasso, polygonal, rectangle, ellipse, automatic (S)">
+        <button id="btn-selection" title="Sélection — lasso, polygone, rectangle, ellipse, automatique (S)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.8 4.5c-1-1.2-3.4-1.4-4.9-.4C7.2 5.2 7 7 8.5 8c1.7 1.2 4 1 5 2.6 1 1.7-.3 3.6-2.3 4.1-1.7.4-3.7-.2-4.6-1.4" stroke-dasharray="2.6 2.1"/></svg>
         </button>
         <button id="btn-transform" title="Transformation — déplacer, tourner, mettre à l'échelle la sélection (V)">
@@ -5401,7 +5404,7 @@
           <input id="sel-simp-tol" type="range" min="0" max="1" step="0.05" value="0.25" />
         </label>
         <div class="ui-lecture" id="sel-simp-lecture" data-ui-lignes aria-live="polite">Sélectionnez des traits.</div>
-        <button id="sel-simp-appliquer" class="pop-action" title="Réécrit les points des traits sélectionnés (⌘Z les rend au bit près)">
+        <button id="sel-simp-appliquer" class="pop-action" title="Réécrit les points des traits sélectionnés (⌘Z les rend à l’identique)">
           Appliquer
         </button>
 
@@ -5798,7 +5801,7 @@
           Bruit
         </button>
         <button id="ajust-bloom" class="pop-action" title="Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l’encre">
-          Lueur (Bloom)
+          Lueur
         </button>
         <button id="ajust-chroma" class="pop-action" title="Décale les plans rouge et bleu — radial autour d’un point focal déplaçable, ou uniforme">
           Aberration chromatique
@@ -5807,7 +5810,7 @@
           Flou de perspective
         </button>
         <button id="ajust-trame" class="pop-action" title="Trame d’imprimerie — Full Color, Screen Print, Newspaper">
-          Trame (Halftone)
+          Trame
         </button>
         <button id="ajust-glitch" class="pop-action" title="Corruption de signal — Artifact, Wave, Signal, Diverge">
           Glitch
@@ -5961,7 +5964,7 @@
         </button>
         <!-- Les trois consommateurs du socle (8.3). Ce sont des guides VISUELS :
              ils ne calent aucun trait — ce sera le Drawing Assist. -->
-        <button id="gd-grille" title="Grille 2D — deux familles de lignes ; la maille suit le zoom par décades">
+        <button id="gd-grille" title="Grille 2D — deux familles de lignes ; la maille suit le zoom par paliers de ×10">
           Grille
         </button>
         <button id="gd-iso" title="Isométrique — trois familles : 30°, 150° et la verticale">
@@ -5987,7 +5990,7 @@
         </div>
         <div id="gd-grille-bloc" style="display: none">
           <label class="sel-rgl">
-            <span>Pas (px monde)</span>
+            <span>Pas</span>
             <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
           </label>
 
@@ -6247,8 +6250,8 @@
           <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer)">
             Lasso
           </button>
-          <button id="btn-sel-mode-polygonal" title="Polygonal — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler">
-            Polygonal
+          <button id="btn-sel-mode-polygonal" title="Polygone — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler">
+            Polygone
           </button>
           <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
             Rectangle
@@ -6258,9 +6261,9 @@
           </button>
           <button
             id="btn-sel-mode-auto"
-            title="Automatic — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions."
+            title="Automatique — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions."
           >
-            Automatic
+            Automatique
           </button>
           <!-- BOOLÉENS (vague 6, T7) : ils vivent avec les MODES et non avec les
                actions, parce qu'ils s'arment AVANT le geste — comme le mode. Un
@@ -6298,7 +6301,7 @@
           <button id="btn-sel-deverrouiller" title="Rendre sélectionnables tous les traits verrouillés du document">
             Tout déverrouiller
           </button>
-          <button id="btn-sel-reglages" title="Réglages de signalétique : remplissage, visibilité, Feather">
+          <button id="btn-sel-reglages" title="Réglages de signalétique : remplissage, visibilité, halo">
             ⚙
           </button>
         </div>
@@ -6352,9 +6355,9 @@
              sur un trait qui remplit la boîte (mesuré). -->
         <button
           id="btn-xform-distort"
-          title="Distort — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective."
+          title="Déformer — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective."
         >
-          Distort
+          Déformer
         </button>
         <!-- MAGNÉTISME (vague 6, T19) : l'accrochage de la BOÎTE — alignement
              aux bbox des autres traits du calque actif (guides BLEUS) et aux
@@ -6501,7 +6504,7 @@
         </button>
         <button
           id="btn-sel-meme-brosse"
-          title="Même brosse — même profil géométrique (taille, pression, streamline, embout, fuseaux) ET même opacité"
+          title="Même brosse — même profil géométrique (taille, pression, StreamLine, embout, fuseaux) ET même opacité"
         >
           Même brosse
         </button>
@@ -6575,7 +6578,7 @@
             premiers.
           </p><p>
             Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
-            <b>décades</b> (×10), pour que la maille reste lisible du dézoom
+            <b>paliers de ×10</b>, pour que la maille reste lisible du dézoom
             extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
             densité à l’écran.
           </p><p>
@@ -6592,7 +6595,7 @@
             calques restent libres — la pastille <b>A</b> de leur rangée dit
             lesquels sont assistés, et un clic dessus la retire.
           </p><p>Symétrie : le nœud bleu déplace le centre, le vert tourne le faisceau ; Maj maintenue donne des crans de 15°. Un ⌘Z retire le coup entier et toutes ses copies.</p>
-<p>Un guide trop loin ou posé dans un autre nœud du zoom profond peut être invisible. Pour une grille, l’assistance suit encore les directions si elle est allumée ; pour la symétrie, rien n’est tracé ni répliqué. Rechoisir le mode ramène le guide au centre en gardant son style. Réinitialiser remet aussi couleur, opacité, épaisseur et inclinaison d’usine.</p>
+<p>Un guide trop loin ou posé à une autre profondeur du zoom peut être invisible. Pour une grille, l’assistance suit encore les directions si elle est allumée ; pour la symétrie, rien n’est tracé ni répliqué. Rechoisir le mode ramène le guide au centre en gardant son style. Réinitialiser remet aussi couleur, opacité, épaisseur et inclinaison d’usine.</p>
 <p>Perspective : un point définit l’horizon horizontal ; deux points définissent l’horizon qui les joint ; le troisième est le point vertical. Les points sont déplaçables en touchant leur nœud.</p></section>
           <section id="aide-reperes" tabindex="-1"><h3>Repères</h3>
             <p>Poser un repère enregistre la vue courante : son centre, son zoom et son inclinaison. Les trois vues du haut sont calculées à la volée, jamais enregistrées.</p>
@@ -6600,11 +6603,11 @@
           </section>
           <section id="aide-ajustements" tabindex="-1"><h3>Ajustements et masque</h3>
         <p class="sel-rgl-note aj-moitie">
-          <b>Corrections</b> — vectorielles : la couleur de tes traits est
-          réécrite, donc <b>nette à tout zoom</b>, annulable au bit, exportée juste.
+          <b>Corrections</b> — sur les traits : la couleur de tes traits est
+          réécrite, donc <b>nette à tout zoom</b>, annulable à l’identique, exportée juste.
         </p>        <p class="sel-rgl-note aj-moitie">
           <b>Effets</b> — rendus à une échelle donnée : un flou ne se
-          re-tessellise pas, aucun logiciel ne sait faire ça. Un effet reste
+          redessine pas au zoom, aucun logiciel ne sait faire ça. Un effet reste
           <b>vivant sur son calque</b> (il n'est jamais cuit), il est absent de la
           <b>vue dense</b>, et un zoom assez fort finit par montrer le grain de
           son calcul.
@@ -6636,7 +6639,7 @@
           </section>
           <section id="aide-partager-rejeu" tabindex="-1"><h3>Rejeu vidéo</h3>
             <p>Le rejeu reconstruit le document dans l’ordre de création des traits, à leur position et couleur finales, avec les réglages de calque actuels. Les traits supprimés n’apparaissent jamais : ce n’est pas l’enregistrement du passé.</p>
-            <p>L’écran est gelé pendant l’enregistrement ; Échap annule. Le document revient au bit près. Le poids annoncé est un plafond de débit, souvent bien supérieur au fichier réel. Les traits doux, traits à épaisseur verrouillée, images et aplats ne sont pas encore rejoués ; les pertes actives sont annoncées avant le lancement.</p>
+            <p>L’écran est gelé pendant l’enregistrement ; Échap annule. Le document revient à l’identique. Le poids annoncé est un plafond de débit, souvent bien supérieur au fichier réel. Les traits doux, traits à épaisseur verrouillée, images et aplats ne sont pas encore rejoués ; les pertes actives sont annoncées avant le lancement.</p>
             <div id="rej-details"></div>
           </section>
           <section id="aide-partager-encre" tabindex="-1"><h3>Documents .encre</h3>
@@ -6766,7 +6769,7 @@
               <dd>Tracer depuis le CENTRE (à presser après le posé)</dd>
               <dt>repose la pointe sur le dernier nœud</dt>
               <dd>Continuer un lasso qu'on vient de lever</dd>
-              <dt>mode Polygonal</dt>
+              <dt>mode Polygone</dt>
               <dd>Un tap = un sommet</dd>
               <dt>⏎</dt>
               <dd>Fermer le chemin de sélection (ou taper son premier nœud)</dd>
@@ -6829,7 +6832,7 @@
               <dt>F</dt>
               <dd>Ajuster à l'écran (re-taper : vue précédente)</dd>
               <dt>d</dt>
-              <dd>Overlay de diagnostic</dd>
+              <dd>Affichage de diagnostic</dd>
             </dl>
           </section>
         </div>

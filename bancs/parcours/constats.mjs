@@ -632,14 +632,14 @@ export const PARCOURS = {
       j.cas('A′ actif', Ap, await actif(page), (await actif(page)) === Ap)
 
       // ─ Alpha Lock sur A′ (menu), puis recolorer par « Remplir l’encre (Alpha Lock) ».
-      await menuCalque(page, Ap, 'Alpha Lock')
+      await menuCalque(page, Ap, 'Verrou alpha')
       const cq = (await calques(page)).find((l) => l.id === Ap)
       j.cas('Alpha Lock sur A′', 'alphaLock true, badge α', { alphaLock: cq?.alphaLock, badge: await page.evaluate(async (s) => !!document.querySelector(`${s} .mini-alock`), await rangee(page, Ap)) }, cq?.alphaLock === true)
       const coul = await choisirPastille(page, 4)
       const itemFill = await menuCalque(page, Ap, 'Remplir')
       const tAp = await traitsDeCalque(page, Ap)
       const fill = tAp.find((s) => s.alock && s.color === coul.hex)
-      j.cas('Remplir sous Alpha Lock → un trait-rectangle verrouillé alpha', 'item « Remplir l’encre (Alpha Lock) », 6 traits sur A′ dont 1 alock de la couleur', { itemFill, n: tAp.length, fill: fill && { id: fill.id, bbox: fill.bbox.map(Math.round) }, toast: await toast(page) }, !!fill && tAp.length === 6)
+      j.cas('Remplir sous Alpha Lock → un trait-rectangle verrouillé alpha', 'item « Remplir l’encre (verrou alpha) », 6 traits sur A′ dont 1 alock de la couleur', { itemFill, n: tAp.length, fill: fill && { id: fill.id, bbox: fill.bbox.map(Math.round) }, toast: await toast(page) }, !!fill && tAp.length === 6)
       const FILL = coul.hex
       await sleep(page, 900); await frame(page, 3)
       // Fenêtre de mesure = le bloc du tag + marge, et sa translation de +150 px.

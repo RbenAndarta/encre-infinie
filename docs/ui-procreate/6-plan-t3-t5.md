@@ -54,3 +54,25 @@ liste noire de mots (anglais et jargon ci-dessus) dans le texte visible ET les `
 visibles, liste blanche des marques gardées. Contre-preuve : réinjecter « History » dans le titre → le cas tombe.
 Rouge sur la base, vert sur le patch. Les autres bancs qui CHERCHENT un libellé anglais (pilotes, sélecteurs par
 texte) sont adaptés sans affaiblir leur assertion.
+
+## T5 livré (12/10) — choix de goût laissés à Reda
+
+Non modifiés par T5 (hors liste noire), à trancher :
+
+1. **canvas / canevas / toile** : « Nouveau canvas », « Mon canvas », « Fond de canvas », une dizaine de `title`, et
+   l'Aide qui écrit « canevas ». Proposition : **toile** (le mot de Procreate en français).
+2. **Noms d'effets des Ajustements**, encore ceux du manuel anglais : Bruit (Clouds/Billows/Ridges → Nuages/Houle/
+   Crêtes, Scale → Échelle, Additive → Additif), Lueur (Burn, Size), Flou de perspective (Positional/Directional),
+   Trame (Full Color/Screen Print/Newspaper → Couleur pleine/Sérigraphie/Journal), Glitch (Artifact/Wave/Signal/
+   Diverge, Block Size) ; préréglages de dégradé (Mystic, Breeze, Instant, Venice, Blaze, Neon, Mocha).
+3. **Noms de thèmes** : Whiteboard, Carbon, Chill, Warm, Chalkboard, Blueprint.
+4. **Échelle** : « ×3,0·10⁸ » (une décimale, comme la pilule de vue) plutôt que « ×3·10⁸ ».
+5. **Unité « u »** dans les lectures d'Ajustements (« Flou 12 px écran (40 u) ») : la retirer, ou « 40 de dessin » ?
+6. **« Halo d'affichage »** (le curseur visible) contre « Contour progressif » (le lexique pour Feather).
+7. **« Effet pixel · … »** (remplace « Voie R ») : garder, ou supprimer ces deux lignes de limite.
+8. **« Pas » de la grille** : Procreate dit « Taille de la grille ».
+9. Gardés pour l'instant : « gomme vectorielle », « SVG (vectoriel) », « Solo », « Cutter », « Glitch »,
+   « 🏠 Session », Regular/Bold (noms de styles de la police), « ×7.26 » à point décimal anglais dans la référence,
+   chiffres d'ingénieur dans l'Aide (« 2,5 px/ms », « 240 Hz », « RGBA »).
+
+Vu en passant, hors T5 : un bandeau sombre derrière le titre des panneaux Repères et Texte (base ET patch).

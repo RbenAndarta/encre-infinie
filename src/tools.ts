@@ -138,10 +138,10 @@ export type SelBarre = 'selection' | 'transform'
 export type SelMode = 'lasso' | 'polygonal' | 'rect' | 'ellipse' | 'auto'
 export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
   { id: 'lasso', libelle: 'Lasso' },
-  { id: 'polygonal', libelle: 'Polygonal' },
+  { id: 'polygonal', libelle: 'Polygone' },
   { id: 'rect', libelle: 'Rectangle' },
   { id: 'ellipse', libelle: 'Ellipse' },
-  { id: 'auto', libelle: 'Automatic' },
+  { id: 'auto', libelle: 'Automatique' },
 ]
 /** Clef de persistance du mode de sélection (relecture DÉFENSIVE : tout ce qui
  * n'appartient pas à `SEL_MODES` retombe sur le lasso — un stockage écrit par
@@ -2307,7 +2307,7 @@ export class Tools {
     memRow.className = 'reglage'
     const memLab = document.createElement('label')
     memLab.textContent = 'Mémoire'
-    memLab.title = 'Quatre jeux de réglages par brosse (Procreate : Brush Size Memory)'
+    memLab.title = 'Quatre jeux de réglages par brosse'
     memRow.appendChild(memLab)
     for (let i = 0; i < PRESETS_N; i++) {
       const b = document.createElement('button')
@@ -2330,7 +2330,7 @@ export class Tools {
     this.resetBtn = document.createElement('button')
     this.resetBtn.textContent = 'Réinitialiser'
     this.resetBtn.title =
-      "Rendre à cette brosse ses réglages d'usine — taille, opacité, lissage, pression, courbe, dynamique, stabilisation, effilage, forme (Procreate : Reset Brush). Grisé quand elle y est déjà."
+      "Rendre à cette brosse ses réglages d'usine — taille, opacité, lissage, pression, courbe, dynamique, stabilisation, effilage, forme. Grisé quand elle y est déjà."
     this.resetBtn.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
     press(this.resetBtn, () => this.reinitialiserBrosse())
     resetRow.append(resetLab, this.resetBtn)
@@ -2538,7 +2538,7 @@ export class Tools {
     press(pipetteBtn, () => shell.onPipette())
     this.pressureBtn = document.createElement('button')
     this.pressureBtn.textContent = '✑ pression'
-    this.pressureBtn.title = 'Pression → épaisseur (on/off)'
+    this.pressureBtn.title = 'Pression → épaisseur (activer/désactiver)'
     press(this.pressureBtn, () => this.togglePressure())
     pied.append(this.nameEl, pipetteBtn, this.pressureBtn)
     panneau.appendChild(pied)

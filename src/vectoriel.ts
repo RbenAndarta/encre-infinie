@@ -243,7 +243,7 @@ export function planifierVectoriel(
   }
   if (inv.alphaLock > 0) {
     avertir(
-      `${nb(inv.alphaLock)} trait${inv.alphaLock > 1 ? 's ont' : ' a'} été tracé${inv.alphaLock > 1 ? 's' : ''} sous Alpha Lock : en ${fmt.nom} l'encre s'étalera partout où sa géométrie va.`,
+      `${nb(inv.alphaLock)} trait${inv.alphaLock > 1 ? 's ont' : ' a'} été tracé${inv.alphaLock > 1 ? 's' : ''} sous verrou alpha : en ${fmt.nom} l'encre s'étalera partout où sa géométrie va.`,
       `Verrou alpha ignoré · ${nb(inv.alphaLock)} trait(s)`,
     )
   }

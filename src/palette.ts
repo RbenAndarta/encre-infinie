@@ -1036,7 +1036,7 @@ export function installPalette(
   histHost.className = 'cc-history'
   const histTitre = document.createElement('div')
   histTitre.className = 'cc-aide'
-  histTitre.textContent = 'History'
+  histTitre.textContent = 'Historique'
   const histVider = document.createElement('button')
   histVider.textContent = 'Vider'
   histVider.title = 'Vider les dix dernières couleurs utilisées'
@@ -2267,7 +2267,7 @@ export function installPalette(
     e.stopPropagation()
     e.preventDefault()
     if (historique.length === 0) {
-      toast('History déjà vide')
+      toast('Historique déjà vide')
       return
     }
     const n = historique.length
@@ -2275,7 +2275,7 @@ export function installPalette(
     ecrireHistorique()
     rendreHistorique()
     rafraichirVue()
-    toast(`History vidée (${n} couleur${n > 1 ? 's' : ''})`)
+    toast(`Historique vidé (${n} couleur${n > 1 ? 's' : ''})`)
   })
 
   // ——— palettes (T6) : écriture, opérations, pied, onglet ———

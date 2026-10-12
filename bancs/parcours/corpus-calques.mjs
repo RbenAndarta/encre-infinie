@@ -1295,7 +1295,7 @@ export const PARCOURS = {
       )
       // Alpha Lock par le menu contextuel, puis un trait VERTICAL de couleur
       // différente qui croise l'existant ET déborde très au-dessus
-      await menuCalque(page, id, 'Alpha Lock')
+      await menuCalque(page, id, 'Verrou alpha')
       const dLock = await doc(page)
       const okArme = j.cas(
         'Alpha Lock armé sur le calque (et sa pastille α existe)',
@@ -1518,7 +1518,7 @@ export const PARCOURS = {
       // (L52, L63). ⚠️ Ce n'est PAS la gomme dans ce build : mesuré, la gomme
       // pixel y est DESTRUCTIVE (elle coupe le trait, `eraseEver` reste faux).
       // L'Alpha Lock, lui, est lu dans le balayage des scènes de `syncMode`.
-      await menuCalque(page, (await doc(page)).actif, 'Alpha Lock')
+      await menuCalque(page, (await doc(page)).actif, 'Verrou alpha')
       await sleep(page, 250)
       await frame(page, 3)
       const dG = await doc(page)

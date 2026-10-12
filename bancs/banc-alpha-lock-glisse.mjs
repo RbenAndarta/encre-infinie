@@ -402,7 +402,7 @@ try {
   const tag = await traitsDeCalque(page, A)
   j.cas('tag posé sur le calque A', `${TAG.length} traits noirs`, { n: tag.length, color: tag[0]?.color }, tag.length === TAG.length)
 
-  const itemLock = await menuCalque(page, A, 'Alpha Lock')
+  const itemLock = await menuCalque(page, A, 'Verrou alpha')
   await ouvrirCalques(page, false)
   const cq = (await calques(page)).find((l) => l.id === A)
   j.cas('Alpha Lock armé sur le calque A', 'alphaLock true', { item: itemLock, alphaLock: cq?.alphaLock }, cq?.alphaLock === true)
@@ -567,7 +567,7 @@ try {
   await choisirOutil(page, 'pinceau')
   await reglerTaille(page, EPAISSEUR_TAG)
   for (const [x0, y0, x1, y1] of TAG) await tracer(page, cdp, segment(x0, y0, x1, y1, 24, 0.85))
-  await menuCalque(page, B, 'Alpha Lock')
+  await menuCalque(page, B, 'Verrou alpha')
   await ouvrirCalques(page, false)
   const cq2 = (await calques(page)).find((l) => l.id === B)
 

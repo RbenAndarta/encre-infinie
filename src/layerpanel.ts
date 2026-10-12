@@ -89,7 +89,7 @@ const BLEND_GROUPS: Array<[string, Array<[BlendKind, string, string]>]> = [
     'Éclaircir',
     [
       ['lighten', 'É', 'Éclaircir'],
-      ['screen', 'S', 'Superposition (Screen)'],
+      ['screen', 'S', 'Superposition'],
       ['color-dodge', 'D-', 'Densité couleur −'],
       ['add', 'A', 'Addition (lumière)'],
       ['lighter-color', 'Cc', 'Couleur plus claire'],
@@ -98,7 +98,7 @@ const BLEND_GROUPS: Array<[string, Array<[BlendKind, string, string]>]> = [
   [
     'Contraste',
     [
-      ['overlay', 'I', 'Incrustation (Overlay)'],
+      ['overlay', 'I', 'Incrustation'],
       ['soft-light', 'Ld', 'Lumière douce'],
       ['hard-light', 'Lc', 'Lumière crue'],
       ['vivid-light', 'Lv', 'Lumière vive'],
@@ -280,7 +280,10 @@ export function installLayerPanel(
     for (const [value, lettre, label] of modes) {
       const b = document.createElement('button')
       b.className = 'mode'
-      b.textContent = `${lettre} — ${label}`
+      // Le nom seul, comme Procreate ; la lettre de la rangée du calque reste
+      // lisible au survol, pour relier la pastille à son mode.
+      b.textContent = label
+      b.title = `${label} — « ${lettre} » sur la rangée du calque`
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation()
         e.preventDefault()
@@ -388,7 +391,7 @@ export function installLayerPanel(
     if (below) hooks.onGroupCreate([below.id, id])
   })
   combineBtn.title = 'Réunir ce calque et celui du dessous dans un groupe — sans fusionner'
-  const lockBtn = menuItem('Alpha Lock', (id) => hooks.onAlphaLock(id))
+  const lockBtn = menuItem('Verrou alpha', (id) => hooks.onAlphaLock(id))
   // Verrou de calque (T15) : la SECONDE entrée du menu, à côté de l'Alpha Lock
   // dont il ne faut surtout pas qu'il se confonde — l'un dit OÙ l'encre se
   // dépose, l'autre dit SI le calque accepte quoi que ce soit.
@@ -399,7 +402,7 @@ export function installLayerPanel(
     'Écrête ce calque à l’encre du calque en dessous (façon Procreate) — indisponible sur la rangée du bas'
   const fillBtn = menuItem('Remplir le calque', (id) => hooks.onFill(id))
   fillBtn.title =
-    'Remplit de la couleur courante — Alpha Lock actif : recolore l’encre existante, sinon remplit la vue'
+    'Remplit de la couleur courante — verrou alpha actif : recolore l’encre existante, sinon remplit la vue'
   menuItem('Solo — afficher seul (re-cliquer : sortir)', (id) => hooks.onSolo(id))
   // AVANT les deux destructives : l'ordre du menu va du moins au plus
   // destructif, et prendre le contenu d'un calque ne détruit rien. Jamais
@@ -659,7 +662,7 @@ export function installLayerPanel(
       alockBtn.className = 'mini-alock'
       alockBtn.textContent = 'α'
       alockBtn.title =
-        'Alpha Lock actif — ne peint que sur l’encre existante (cliquer pour désactiver)'
+        'Verrou alpha actif — ne peint que sur l’encre existante (cliquer pour désactiver)'
       alockBtn.addEventListener('pointerdown', (e) => {
         e.stopPropagation()
         e.preventDefault()
@@ -677,7 +680,7 @@ export function installLayerPanel(
       assistBtn.className = 'mini-alock'
       assistBtn.textContent = 'A'
       assistBtn.title =
-        'Assisted — les tracés de ce calque se calent sur le guide (cliquer pour désactiver)'
+        'Dessin assisté — les tracés de ce calque se calent sur le guide (cliquer pour désactiver)'
       assistBtn.addEventListener('pointerdown', (e) => {
         e.stopPropagation()
         e.preventDefault()
@@ -801,11 +804,11 @@ export function installLayerPanel(
       dupBtn.disabled = total >= MAX_LAYERS
       mergeBtn.disabled = displayIndex >= total - 1 // rangée du bas : rien dessous
       combineBtn.disabled = displayIndex >= total - 1 || stack.groupOf(rec.id) !== null
-      lockBtn.textContent = rec.alphaLock ? 'Alpha Lock ✓ (désactiver)' : 'Alpha Lock'
+      lockBtn.textContent = rec.alphaLock ? 'Verrou alpha ✓ (désactiver)' : 'Verrou alpha'
       verrouBtn.textContent = rec.locked ? 'Verrouiller ✓ (déverrouiller)' : 'Verrouiller'
       clipBtn.disabled = displayIndex >= total - 1 // rangée du bas : pas de base
       clipBtn.textContent = rec.clip ? 'Masque d’écrêtage ✓ (désactiver)' : 'Masque d’écrêtage'
-      fillBtn.textContent = rec.alphaLock ? 'Remplir l’encre (Alpha Lock)' : 'Remplir le calque'
+      fillBtn.textContent = rec.alphaLock ? 'Remplir l’encre (verrou alpha)' : 'Remplir le calque'
       // LE DÉBORD SE MESURE, IL NE SE DEVINE PAS (les constantes 190 × 210
       // mentaient dès la 11ᵉ entrée) : la pose commune lit la taille RÉELLE, à
       // une pose neutre d'abord — sans largeur fixe, le menu se replierait à

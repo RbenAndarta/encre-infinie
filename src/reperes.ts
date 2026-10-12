@@ -1,4 +1,5 @@
 import { ndValide, poseComposeeApproximative } from './etage'
+import { texteEchelle } from './echelle'
 import { installRowDrag } from './rowdrag'
 import { onPopoverChange, togglePopover } from './tools'
 
@@ -685,7 +686,8 @@ function rangeeRepere(r: Repere, index: number): HTMLElement {
   meta.className = 'rep-zoom'
   // Le zoom est la moitié de l'information d'un repère : sans lui, deux
   // rangées au même nom sur des échelles différentes sont indiscernables.
-  meta.textContent = `×${r.zoom >= 100 ? Math.round(r.zoom) : r.zoom >= 1 ? r.zoom.toFixed(1) : r.zoom.toPrecision(2)}`
+  // Écrit comme la pilule de vue (« ×3,0·10⁸ », jamais « ×298896681 »).
+  meta.textContent = texteEchelle(r.zoom)
   /**
    * LA PROFONDEUR (T5c) — le zoom d'un repère PROFOND est LOCAL à son étage :
    * « ×2.0 » à 10^40 serait un indicateur qui ment sans le badge d'étage

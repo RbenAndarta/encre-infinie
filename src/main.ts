@@ -364,6 +364,7 @@ import { gestesSelfTest, tapVers } from './gestes'
 import { fermerMenuStudio, installStudio, isCourbeDragging, saboterGardeClavier, studioGardeClavier, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { sondePlacement } from './placement'
+import { notationExposant, texteEchelle } from './echelle'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
 import { pointTracable, rog, rognerSegment, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
 import type { MasqueTrait } from './fx'
@@ -4017,16 +4018,7 @@ let vueHudTexte = ''
 let vueHudLog2 = 0
 let vueHudSale = false
 let vueHudEcrit = -Infinity
-/** Chiffres en exposant — l'exposant est un ENTIER calculé, jamais un `10^N` en dur. */
-const EXPOSANTS = '⁰¹²³⁴⁵⁶⁷⁸⁹'
 const ENTIER_FR = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
-
-function exposant(n: number): string {
-  const s = String(Math.abs(n))
-  let out = n < 0 ? '⁻' : ''
-  for (let i = 0; i < s.length; i++) out += EXPOSANTS[s.charCodeAt(i) - 48]
-  return out
-}
 
 /** Le zoom comme on le lit : en % de 1 % à 10 000 %, en « ×250 » jusqu'à ×10⁴,
  * en notation à exposant au-delà (et en deçà de 1 %). Tout part du log₂ : aucun
@@ -4040,13 +4032,7 @@ function texteVueHud(log2: number): string {
   } else if (l10 >= 2 && l10 < 4) {
     z = `×${ENTIER_FR.format(2 ** log2)}`
   } else {
-    let n = Math.floor(l10)
-    let m = Math.round(10 ** (l10 - n) * 10) / 10
-    if (m >= 10) {
-      m = 1
-      n++
-    }
-    z = `×${m.toFixed(1).replace('.', ',')}·10${exposant(n)}`
+    z = `×${notationExposant(l10)}` // la notation partagée (`src/echelle.ts`)
   }
   // L'angle, s'il n'est pas nul AU BIT — la règle de `#pastille-rot` : un
   // canevas penché de 0,3° affiche « 0° » plutôt que de se taire.
@@ -4463,7 +4449,7 @@ interface XformState {
 const XFORM_MODES = [
   { id: 'uniform', libelle: 'Uniforme' },
   { id: 'freeform', libelle: 'Libre' },
-  { id: 'distort', libelle: 'Distort' },
+  { id: 'distort', libelle: 'Déformer' },
 ] as const
 type XformMode = (typeof XFORM_MODES)[number]['id']
 let xforming = false
@@ -7580,7 +7566,7 @@ const selModes = document.getElementById('sel-modes') as HTMLDivElement
 const btnModeAuto = document.getElementById('btn-sel-mode-auto') as HTMLButtonElement | null
 function syncAutoSeuil(): void {
   if (btnModeAuto === null) return
-  btnModeAuto.textContent = `Automatic ${autoSeuil} %`
+  btnModeAuto.textContent = `Automatique ${autoSeuil} %`
 }
 syncAutoSeuil()
 /**
@@ -9390,15 +9376,6 @@ function drawZoomRacine(drawZoom: number, nd: number): number {
  * frame serait un indicateur qui hurle, c'est-à-dire un indicateur qu'on
  * n'écoute plus. Il se ré-arme quand la vue redescend franchement (facteur 2). */
 let buteeAnnoncee = false
-
-/** L'échelle, écrite comme un humain la lit : « 1 000 » sous 10^4, « 10^12 »
- * au-delà. Le HUD a son propre `formatZoom` (`debug.ts`) et il n'est pas
- * importable ici sans faire dépendre le moteur de l'overlay de debug ; celui-ci
- * ne sert qu'au toast, une fois par arrivée au mur. */
-function formatterEchelle(z: number): string {
-  if (!Number.isFinite(z)) return '∞'
-  return z < 1e4 ? Math.round(z).toLocaleString('fr-FR') : `10^${Math.round(Math.log10(z))}`
-}
 
 /** Recale le plafond de la caméra sur le document. Appelé à chaque trait créé
  * (O(1)) et à chaque chargement/remplacement (O(n), hors chemin chaud).
@@ -15622,7 +15599,7 @@ function autoRelacher(): void {
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
   syncSelectionBar()
   toast(
-    `Automatic — seuil ${autoSeuil} % de distance de couleur, ${nTraits(n)} (calques visibles)`,
+    `Automatique — seuil ${autoSeuil} % de distance de couleur, ${nTraits(n)} (calques visibles)`,
   )
 }
 
@@ -21592,7 +21569,7 @@ function fillLayer(layerId: number): void {
       if (s.wy1 > y1) y1 = s.wy1
     }
     if (x0 > x1) {
-      toast('Calque vide — sous Alpha Lock, le remplissage ne couvre que l’encre existante')
+      toast('Calque vide — sous verrou alpha, le remplissage ne couvre que l’encre existante')
       return
     }
   } else {
@@ -21667,7 +21644,7 @@ function fillLayer(layerId: number): void {
   // terminé et le fond posé : le remplissage est un TRAIT ordinaire, il pose
   // vraiment de l'encre — il nourrit donc l'History comme les deux autres.
   paletteApi.noterUsage(currentColor)
-  toast(alock ? 'Encre du calque recolorée (Alpha Lock)' : 'Calque rempli sur la vue courante')
+  toast(alock ? 'Encre du calque recolorée (verrou alpha)' : 'Calque rempli sur la vue courante')
 }
 
 // --- entrées pointeur : dispatch par outil ---
@@ -27139,8 +27116,8 @@ app.ticker.add(() => {
       // réellement rencontrée : le zoom où la caméra s'est arrêtée.
       toast(
         camera.buteeDomaine
-          ? `Limite de précision du moteur atteinte (×${formatterEchelle(camera.tzoom)})`
-          : `Zoom maximal atteint pour ce dessin (×${formatterEchelle(camera.buteeEffective)})`,
+          ? `Limite de précision du moteur atteinte (${texteEchelle(camera.tzoom)})`
+          : `Zoom maximal atteint pour ce dessin (${texteEchelle(camera.buteeEffective)})`,
       )
     }
   } else if (buteeAnnoncee && camera.tzoom < camera.buteeEffective / 2) {
@@ -27208,7 +27185,7 @@ app.ticker.add(() => {
       refusAnnonce = true
       refusAnnonceT = performance.now()
       toast(
-        `Précision : ton encre fine (×${formatterEchelle(maxDrawZoomDoc)}) est loin d'ici — le zoom est limité pour la protéger. Reviens vers elle : touche f`,
+        `Précision : ton encre fine (${texteEchelle(maxDrawZoomDoc)}) est loin d'ici — le zoom est limité pour la protéger. Reviens vers elle : touche f`,
       )
     }
     // La butée de précision (`zoomAt`) n'existe qu'en état de refus ; son latch
@@ -27220,7 +27197,7 @@ app.ticker.add(() => {
     const butee = camera.buteePrecision || camera.produitRebase > camera.plafondProduitSansRebase
     if (butee && !precisionAnnoncee) {
       precisionAnnoncee = true
-      toast(`Zoom limité ici : la précision de ton encre fine (×${formatterEchelle(maxDrawZoomDoc)}) ne va pas plus loin — reviens vers elle : touche f`)
+      toast(`Zoom limité ici : la précision de ton encre fine (${texteEchelle(maxDrawZoomDoc)}) ne va pas plus loin — reviens vers elle : touche f`)
     }
   } else {
     refusAnnonce = false
@@ -30975,7 +30952,7 @@ const QUICK_ACTIONS: QuickAction[] = [
   {
     id: 'layer-alpha',
     label: 'α Verrou alpha',
-    hint: "Alpha Lock : ne dessiner que sur l'encre existante",
+    hint: "Verrou alpha : ne dessiner que sur l'encre existante",
     run: () => layerOps.onAlphaLock(stack.activeId),
   },
   {

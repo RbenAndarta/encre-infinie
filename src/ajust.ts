@@ -1094,14 +1094,14 @@ const AJUST_DEFS = {
   },
   bloom: {
     voie: 'R',
-    nom: 'Lueur (Bloom)',
+    nom: 'Lueur',
     passe: 'bloom',
     // Les QUATRE réglages du handbook, avec sa sémantique vérifiée à la ligne.
     // ⚠️ « Burn » y est décrit comme l'INTENSITÉ du bloom, pas comme un
     // assombrissement — le nom suggère le contraire, la source est explicite,
     // et on suit la source (leçon n°82).
     canaux: [
-      { clef: 'burn', nom: 'Burn', min: 0, max: 100, unite: ' %', titre: 'Intensité de la lueur (le mot du handbook : Burn = intensité, pas assombrissement)' },
+      { clef: 'burn', nom: 'Burn', min: 0, max: 100, unite: ' %', titre: 'Intensité de la lueur (le mot du manuel : Burn = intensité, pas assombrissement)' },
       { clef: 'amount', nom: 'Seuil', min: 0, max: 100, unite: ' %', titre: 'Quels tons rayonnent : bas = les zones claires seules, haut = la lueur gagne les tons sombres' },
       { clef: 'size', nom: 'Size', min: 0, max: 60, unite: ' px', titre: 'Étalement de la lueur, réglé en px à l’écran au zoom courant et gardé en unités de DESSIN — elle émane de l’encre, donc elle appartient au dessin' },
       { clef: 'transition', nom: 'Transition', min: 0, max: 100, unite: ' %', titre: 'Dureté du bord de sélection des tons (0 = doux, 100 = franc)' },
@@ -1150,7 +1150,7 @@ const AJUST_DEFS = {
   },
   trame: {
     voie: 'R',
-    nom: 'Trame (Halftone)',
+    nom: 'Trame',
     passe: 'trame',
     ongletCanal: 'mode',
     onglets: [
@@ -3502,8 +3502,8 @@ function majLecture(): void {
     ecrireLecture(ligne++, k.clef === canal ? `▸ ${txt}` : txt, txt.startsWith('⚠'))
   }
   const rendu = def().voie === 'R'
-  ecrireLecture(ligne++, rendu ? 'Voie R · effet non rendu en vue dense' : '')
-  ecrireLecture(ligne++, rendu ? 'Voie R · grain visible à fort zoom' : '')
+  ecrireLecture(ligne++, rendu ? 'Effet pixel · non rendu en vue dense' : '')
+  ecrireLecture(ligne++, rendu ? 'Effet pixel · grain visible à fort zoom' : '')
   ecrireLecture(ligne, identite ? 'Aperçu : avant · relâche pour revoir' : '')
   const k = canalDef(canal)
   if (k !== null) {
@@ -4162,7 +4162,7 @@ export function installAjust(h: AjustHote): void {
       const b = document.createElement('button')
       b.className = 'sobre'
       b.textContent = p.nom
-      b.title = `Préréglage « ${p.nom} » — les noms viennent du handbook, les couleurs sont les nôtres`
+      b.title = `Préréglage « ${p.nom} » — les noms viennent du manuel, les couleurs sont les nôtres`
       b.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
         ev.preventDefault()

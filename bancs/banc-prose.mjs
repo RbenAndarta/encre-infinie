@@ -54,6 +54,8 @@ for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+
 for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');if(await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher');const host=detached?'#couleur-fenetre':'#palette';if(await p.locator(host+' #selecteur-couleur').count()!==1)throw Error('Prémisse : sélecteur couleur absent du bon hôte')}});
 for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-guides',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await p.click('#btn-guides');await p.click('#gd-'+mode)}});
 cases.push({name:'reperes-40',root:'#reperes',anchor:'#btn-reperes',headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<40;i++)window.__encre.reperesOps.ajouter('Repère '+i)});const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await p.click('#btn-reperes')}});
+// T5 : un repère posé à ×3·10⁸ — la rangée doit écrire l'échelle courte, jamais « ×298896681 ».
+cases.push({name:'reperes-echelle',root:'#reperes',anchor:'#btn-reperes',headers:'.pop-titre',setup:async p=>{const z=await p.evaluate(()=>{const c=window.__encre.camera;c.zoomAtDirect(660,420,298896681/c.tzoom);window.__encre.reperesOps.ajouter('Repère profond');const r=window.__encre.reperes().reperes;return{n:r.length,zoom:r[r.length-1]?.zoom,nd:r[r.length-1]?.nd??0}});if(z.n!==1||!(z.zoom>1e8)||z.nd!==0)throw new Error(`décor Repères profond : 1 repère à ×3·10⁸ à la racine attendu, mesuré ${JSON.stringify(z)}`);await p.click('#btn-reperes')}});
 cases.push({name:'calques-30',root:'#calques',anchor:'#btn-calques',headers:'.entete,.fond',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<29;i++)window.__encre.layerHooks.onAdd()});const n=await p.evaluate(()=>window.__encre.stack.layers().length);if(n!==30)throw new Error(`décor Calques : 30 attendus, ${n} mesurés`);await p.click('#btn-calques')}});
 for(const gauche of [false,true])cases.push({name:'fusion-'+(gauche?'gaucher':'droitier'),root:'#blend-pop',headers:'.libelle',setup:async p=>{if(gauche){await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerMainPreference(p, 'gauche');await p.keyboard.press('Escape')}await p.click('#btn-calques');await p.locator('#calques .blend').first().click()}});
 cases.push({name:'menu-calque',root:'#calque-menu',headers:'',setup:async p=>{await p.click('#btn-calques');await p.locator('#calques .rangée').first().click({button:'right'})}});
@@ -156,6 +158,92 @@ function snapshot(arg) {
     if (mots(text) > 8) add(e, text, 'texte non classé')
   }
   return { case: arg.name, root: arg.root, blocks: out, blockCount: out.length, chars: out.reduce((n, e) => n + e.length, 0), maxChars: Math.max(0, ...out.map((e) => e.length)), violations: out.filter((e) => e.fail).length }
+}
+
+/** T5 : une seule langue, le vocabulaire d'un artiste. Texte VISIBLE (nœuds
+ * texte, options d'un menu visible, placeholder) ET texte accessible
+ * (`title`, `aria-label`) des éléments visibles de la surface. Les marques que
+ * Procreate garde en français sont retirées AVANT la recherche, jamais
+ * ajoutées à la liste noire : « QuickShape » ne doit pas faire tomber « Shape ».
+ * Les sources sont des chaînes pour traverser `page.evaluate`. */
+const VOCAB_MARQUES = ['StreamLine', 'QuickShape', 'QuickMenu']
+// Bornes de mot UNICODE : `\b` est ASCII, il voit un mot « bit » dans « débit ».
+const mot = (alternatives) => String.raw`(?<![\p{L}\p{N}])(?:${alternatives})(?![\p{L}\p{N}])`
+const VOCAB_NOIR = [
+  // Le lexique de T5 (docs/ui-procreate/6-plan-t3-t5.md), plus l'anglais d'interface
+  // qu'il a fait sortir. « canvas », « Glitch » et les noms d'effets du manuel
+  // (Clouds, Artifact, Mystic…) attendent l'arbitrage de Reda : hors liste.
+  ['anglais', mot('History|Polygonal|Automatic|Feather|Assisted|Distort|Overlay|Apple Pencil|Pencil|Alpha Lock|Clipping|Undo|Redo|Brush|Eraser|Layers?|Smudge|Gallery|Settings|Done|Cancel|Reset|handbook|on/off|Link Tip Sizes')],
+  ['anglais entre parenthèses', String.raw`\((?:Screen|Overlay|Bloom|Halftone)\)`],
+  ['jargon', mot('px monde|px MONDE|décades?|vectorielles|bit|LOD|Voie R|re-tessellise')],
+  ['code de mode', String.raw`(?:^|\s)[A-ZÉ][a-zé]?[+\-−]? — [A-ZÉ]`],
+  ['échelle brute', String.raw`×\s?\d{5,}|10\^`],
+]
+function vocabulaire(arg) {
+  const root = document.querySelector(arg.root)
+  if (!root) throw new Error('Racine absente : ' + arg.root)
+  const shown = (e) => {
+    for (let a = e; a; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || a.hidden) return false
+    }
+    return e.getClientRects().length > 0
+  }
+  const normal = (s) => s.replace(/\s+/gu, ' ').trim()
+  // Noms posés par l'utilisateur ou le décor du banc : hors du vocabulaire.
+  const nomUtilisateur = '.calque-nom,.tx-nom,#info-doc.ui-document-nom,textarea,[contenteditable="true"]'
+  const textes = []
+  const prendre = (e, texte, source) => { texte = normal(texte ?? ''); if (texte) textes.push({ id: e.id || (typeof e.className === 'string' ? e.className : '') || e.tagName, source, texte }) }
+  const marcheur = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) {
+    const e = n.parentElement
+    if (!e || e.closest('script,style,option') || e.closest(nomUtilisateur) || !shown(e)) continue
+    prendre(e, n.textContent, 'texte')
+  }
+  for (const e of [root, ...root.querySelectorAll('*')]) {
+    if (!shown(e) || e.closest(nomUtilisateur)) continue
+    for (const a of ['title', 'aria-label', 'placeholder']) if (e.hasAttribute(a)) prendre(e, e.getAttribute(a), a)
+    // Les options d'un menu déroulant visible se lisent à l'ouverture.
+    if (e.tagName === 'SELECT') for (const o of e.options) prendre(e, o.textContent, 'option')
+  }
+  const fautes = []
+  for (const t of textes) {
+    let s = t.texte
+    for (const m of arg.marques) s = s.split(m).join(' ')
+    for (const [classe, motif] of arg.noir) {
+      const m = s.match(new RegExp(motif, 'u'))
+      if (m) fautes.push({ ...t, classe, mot: m[0].trim() })
+    }
+  }
+  return { textes, fautes }
+}
+const lireVocabulaire = (page, root) => page.evaluate(vocabulaire, { root, marques: VOCAB_MARQUES, noir: VOCAB_NOIR })
+const vocabulaires = []
+/** Contre-preuve : « History » réinjecté dans le titre de l'historique des
+ * couleurs DOIT faire tomber l'oracle ; témoin : une marque gardée n'ajoute
+ * aucune faute. Le titre est d'abord prouvé visible (sinon la CP tomberait
+ * pour une mauvaise raison : un titre caché n'est pas lu). */
+async function contrePreuveVocabulaire(page, j, root, taille) {
+  const titre = page.locator(root + ' .cc-history-titre > .cc-aide').first()
+  const visible = await titre.count() === 1 && await titre.isVisible()
+  j.cas(`${taille} · prémisse titre de l’historique des couleurs visible`, true, visible, visible)
+  if (!visible) return
+  const ancien = await titre.evaluate((e) => { const t = e.textContent; e.textContent = 'History'; return t })
+  try {
+    const faux = await lireVocabulaire(page, root)
+    const cas = faux.fautes.filter((f) => f.mot === 'History')
+    j.cas(`${taille} · CP « History » réinjecté`, 'History absent du vocabulaire lu', cas, cas.length === 0, { contrePreuve: true })
+    await titre.evaluate((e) => { e.textContent = 'Réglages QuickShape, QuickMenu et StreamLine' })
+    const marques = (await lireVocabulaire(page, root)).fautes.filter((f) => f.texte.includes('QuickShape'))
+    j.cas(`${taille} · témoin marques gardées`, 'aucune faute sur le titre de marques', marques, marques.length === 0)
+  } finally { await titre.evaluate((e, t) => { e.textContent = t }, ancien) }
+}
+
+async function vocabulaireSurface(page, j, nom, root, taille) {
+  const v = await lireVocabulaire(page, root)
+  vocabulaires.push({ surface: nom, root, taille, fautes: v.fautes, textes: v.textes })
+  writeFileSync(join(OUT, 'vocabulaire.json'), JSON.stringify({ BASE, etape: ETAPE, noir: VOCAB_NOIR, marques: VOCAB_MARQUES, surfaces: vocabulaires }, null, 2))
+  j.cas(`${taille} · vocabulaire · ${nom}`, 'aucun mot anglais, jargon, code de mode ni échelle brute', v.fautes.map((f) => `${f.classe} « ${f.mot} » (${f.source} ${f.id})`), v.fautes.length === 0)
 }
 
 const stock = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('encre-prefs-v1') ?? '{}'))
@@ -539,6 +627,7 @@ async function mesureSurete(page, j, nom, root, width, height) {
   row.tranche = ETAPE === 'b' && !['#actions', '#galerie', '#sel-reglages', '#sel-simplify', '#ajust', '#ajust-barre', '#guides', '#texte', '#palette', '#couleur-fenetre', '#studio'].includes(root) ? 'T1b-2 livré' : 'T1b-1'
   records.push(row)
   j.cas(`${width} · sûreté ${nom} prose${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''}`, '0 phrase >8 mots, une ligne par donnée', { chars: row.chars, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+  await vocabulaireSurface(page, j, 'sûreté ' + nom, root, width)
   await capture(page, 'surete-' + nom, width, height)
   writeFileSync(join(OUT, 'mesures.json'), JSON.stringify({ BASE, etape: ETAPE, records }, null, 2))
 }
@@ -1137,7 +1226,9 @@ async function ajustB2(page, cdp, j, width, height) {
   const limites = await page.locator('#ajust-lecture').evaluate(root => ({
     lignes: [...root.querySelectorAll(':scope > *')].map(e => ({ texte: e.textContent.trim(), role: e.getAttribute('role'), alerte: e.classList.contains('ui-alerte') })),
   }))
-  const neutres = limites.lignes.filter(l => /Voie R/.test(l.texte))
+  // Les deux lignes se reconnaissent à leur LIMITE, pas à leur préfixe : T5 a
+  // retiré le jargon « Voie R », l'oracle de vocabulaire juge le mot.
+  const neutres = limites.lignes.filter(l => /non rendu en vue dense|grain visible à fort zoom/.test(l.texte))
   j.cas(`${width} · Limites voie R sans fausse alerte`, 'deux notes de limite, sans ⚠ ni role alert', limites, neutres.length === 2 && neutres.every(l => !l.texte.startsWith('⚠') && !l.alerte && l.role !== 'alert') && /vue dense/.test(neutres[0].texte) && /fort zoom/.test(neutres[1].texte))
   await mesureSurete(page, j, 'ajust-masque', '#ajust-barre', width, height)
 }
@@ -1306,6 +1397,8 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           row.tranche = ETAPE === 'b' && !B2_LIVRES.has(c.name) && !['actions-partager', 'actions-info', 'actions-aide', 'aide', 'galerie', 'galerie-16', 'partager-reference', 'partager-export', 'partager-rejeu', 'partager-document', 'actions-prefs', 'prefs-variantes'].includes(c.name) && !c.name.startsWith('prefs-') ? 'T1b-2 livré' : 'T1b-1 ou T1a livré'
           row.red = row.violations > 0 && !row.allowedHelp
           j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
+          await vocabulaireSurface(page, j, c.name, c.root, `${width}×${height}`)
+          if (c.name === 'couleurs-disc') await contrePreuveVocabulaire(page, j, c.root, `${width}×${height}`)
           await capture(page, c.name, width, height)
         } catch (e) {
           row.error = String(e).split('\n')[0]

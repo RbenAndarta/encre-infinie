@@ -1760,7 +1760,7 @@ function construireSections(): void {
     )
     const deb = curseur(host, 'Fuseau de début', "Longueur du fuseau de début, en multiples de la taille de brosse", (v) => t().setTaper('debut', v))
     const fin = curseur(host, 'Fuseau de fin', "Longueur du fuseau de fin, en multiples de la taille de brosse", (v) => t().setTaper('fin', v))
-    const bLie = interrupteur(host, 'Lier les deux bouts', 'Les deux fuseaux gardent la même longueur (« Link Tip Sizes »)', () => t().setTaper('lie', !t().facets().taperLie))
+    const bLie = interrupteur(host, 'Lier les deux bouts', 'Les deux fuseaux gardent la même longueur', () => t().setTaper('lie', !t().facets().taperLie))
     const pointe = curseur(host, 'Pointe', "Épaisseur restante au bout du fuseau (0 = pointe fine)", (v) => t().setTaper('pointe', v))
     const enPx = lecture(host, 'Longueurs obtenues')
     // ——— EFFILAGE D'OPACITÉ ET ATTÉNUATION (moteur de brosses, D2) — trait doux seulement ———
@@ -1872,7 +1872,7 @@ function construireSections(): void {
     // A82 n°1 : la taille va à l'HÔTE (réglage de document), qui ne repasse
     // pas par `refreshControls` — sans ce `refresh`, la capsule restait sur
     // l'ancienne valeur pendant que la piste suivait la main.
-    const taille = curseur(host, 'Taille du motif', 'En px MONDE, et pour tout le document — pas par brosse.', (v) => {
+    const taille = curseur(host, 'Taille du motif', 'En px de dessin, et pour tout le document — pas par brosse.', (v) => {
       hooks!.setGrainTaille(v)
       refresh()
     })
