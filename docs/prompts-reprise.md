@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-13 — T1b-2, A85, T5 et T3a SUR vague10-theme (dernier : T3a e2bd170, poussé) ; 4180 = e2bd170 ; SUITE = T3b → T3c
+> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a et A86 SUR vague10-theme (dernier : A86 8032568, poussé) ; 4180 = 8032568 ; T3b EN COURS (worktree `.claude/worktrees/t3b`, branche `t3b-menus`, agent implementeur-canvas, ports 4231/4232, sorties `<scratchpad>/t3b/`) ; puis T3c
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -23,6 +23,8 @@
 > **FAIT (12/10 ~23:30)** : **T5 vocabulaire = 7608964** (agent implementeur-canvas, vérifié + rebasé par Claude ; garde RAS ; oracle de vocabulaire dans banc:prose : b 868/90 → 958/0/164, b1 392/2 → 394/0 ; NR identique : panneaux, ui-studio, clamp-zoom, ui-barre, porte-aide). **4180 = 7608964.** Choix de goût laissés à Reda : `docs/ui-procreate/6-plan-t3-t5.md` § « T5 livré » (canvas/toile, noms d'effets d'Ajustements, thèmes, unité « u »…).
 >
 > **FAIT (13/10)** : **T3a interrupteurs + valeurs de curseur = e2bd170** (agent implementeur-canvas dans `.claude/worktrees/t3a`, retiré ; garde RAS, 4 mineurs dont le crénage « — » repris par Claude ; oracle des contrôles dans banc:prose, rejoué par Claude : b1 400/18/86 → 416/0/90, b 1012/50/168 → 1062/0/168 ; NR identique base/patch sur 12 bancs). **4180 = e2bd170.** Choix de goût : `6-plan-t3-t5.md` § « T3a livré ». Suites techniques : constat **A86** (opFrom du calque au clavier → ⌘Z faux, préexistant).
+>
+> **FAIT (13/10)** : **A86 = 8032568** — l'opacité d'un calque réglée au clavier s'annule au bon cran (`banc:opacite-calque-clavier` base 12/4 → 16/0, garde RAS).
 >
 > **SUITE** : ~~T3a~~ → T3b (menus au lieu des `<select>`) → T3c (typographie 15/13/11), plan `docs/ui-procreate/6-plan-t3-t5.md`, puis barre du haut Procreate + pellicule des Repères (§ 4-5).
 
