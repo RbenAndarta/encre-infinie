@@ -1,5 +1,27 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎨 2026-10-12 (~21:40) — T1b-2 REPORTÉE SUR vague10-theme (f416f07 T1b-2a + 9a2336c T1b-2b, poussés) ; 4180 = 9a2336c ; SUITE = T3+T5
+>
+> **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
+>
+> **Vérifié par Claude le 12/10 (session 78be08d6)** :
+> - garde `hot-path-guard` (sonnet) sur 57acd83..491d8f5 + prefs.ts/rejeu.ts depuis 74c3bd4 : **RAS** ; les 4 points de la 1re garde sont corrigés (code cité) ;
+> - `banc:prose` rejoué SOI-MÊME sur 491d8f5, couverture complète, build à part sur 4199 : a **190/0/28**, b1 **356/0/86**, b **748/0/162** = chiffres de Codex ; tsc vert ;
+> - captures relues : ⓘ HSB après correctif = petit et transparent. ⚠ Les captures `final-patch/` PRÉCÈDENT 491d8f5 (ⓘ encore bleu) ; les bonnes sont `ajust-info-apres/` (leçon 210) ;
+> - recomposé en 2 commits (code de 491d8f5 au bit), leçons 209-211. Les ~20 Mo de preuves restent sur `t1b2-wip` (poussée) : **question à Reda** (les reporter ou non ; par défaut non) ;
+> - 4180 rebâti : worktree `…/78be08d6-…/scratchpad/wt-reda` → `build-reda`, http.server sur 0.0.0.0 + caffeinate 4 h.
+>
+> **Constats pour la suite (notes de la garde + relecture)** :
+> - `?` (main.ts ~31494) et `#aide-ouvrir` (~30794) ouvrent l'Aide SANS la porte « texte/réglage actif » : sous un Ajustement actif, Échap annule alors le réglage au lieu de fermer l'Aide (préexistant) → garde commune dans `toggleAide` ;
+> - « Voie R » affiché à l'utilisateur (ajust.ts:3505) = jargon → T5 ;
+> - palette : « Modifier remplace / Export avant » trop elliptiques, sens complet seulement en `title` (inopérant au toucher, iPad) → T3 (bulle ⓘ touchable) ;
+> - texte.ts:2585 : prévoir un repli générique si `alerte()` gagne une 3e cause ;
+> - Galerie : boutons Ouvrir/Dupliquer/Supprimer qui débordent sur la carte voisine à 1470×800 (base ET patch) → page Galerie plein écran ;
+> - toast « Touche le canevas… » qui chevauche l'en-tête du panneau Texte ;
+> - les constats du bandeau 🌙 08/10 (History, Alpha Lock, chasse fixe, Aérographe caché, « Stylo 2 2 ») restent valables.
+>
+> **SUITE** : T3+T5 (composants C1-C7 + vocabulaire, `docs/ui-procreate/5-…` § 3 point 4), puis barre du haut Procreate + pellicule des Repères (§ 4-5).
+
 > # 🌙 2026-10-08 (~02:30) — T1b-2 FINIE PAR CODEX (491d8f5 sur `t1b2-wip`) ; REPRISE = VÉRIFIER PUIS REPORTER SUR vague10-theme
 >
 > **Prompt de reprise** : « Reprends T1b-2 depuis le bandeau 🌙 du 08/10 en tête de `docs/prompts-reprise.md`. »
