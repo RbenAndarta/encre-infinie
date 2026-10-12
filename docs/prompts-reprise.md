@@ -8,7 +8,7 @@
 > - garde `hot-path-guard` (sonnet) sur 57acd83..491d8f5 + prefs.ts/rejeu.ts depuis 74c3bd4 : **RAS** ; les 4 points de la 1re garde sont corrigés (code cité) ;
 > - `banc:prose` rejoué SOI-MÊME sur 491d8f5, couverture complète, build à part sur 4199 : a **190/0/28**, b1 **356/0/86**, b **748/0/162** = chiffres de Codex ; tsc vert ;
 > - captures relues : ⓘ HSB après correctif = petit et transparent. ⚠ Les captures `final-patch/` PRÉCÈDENT 491d8f5 (ⓘ encore bleu) ; les bonnes sont `ajust-info-apres/` (leçon 210) ;
-> - recomposé en 2 commits (code de 491d8f5 au bit), leçons 209-211. Les ~20 Mo de preuves restent sur `t1b2-wip` (poussée) : **question à Reda** (les reporter ou non ; par défaut non) ;
+> - recomposé en 2 commits (code de 491d8f5 au bit), leçons 209-211. Les ~20 Mo de preuves restent sur `t1b2-wip` (poussée) : **Reda, 12/10 : pas besoin de les reporter** — règle reconduite pour les tranches suivantes (preuves lourdes sur la branche de travail, 1-2 captures clés seulement sur vague10-theme) ;
 > - 4180 rebâti : worktree `…/78be08d6-…/scratchpad/wt-reda` → `build-reda`, http.server sur 0.0.0.0 + caffeinate 4 h.
 >
 > **Constats pour la suite (notes de la garde + relecture)** :
