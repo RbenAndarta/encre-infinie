@@ -20,9 +20,9 @@
 > - toast « Touche le canevas… » qui chevauche l'en-tête du panneau Texte ;
 > - les constats du bandeau 🌙 08/10 (History, Alpha Lock, chasse fixe, Aérographe caché, « Stylo 2 2 ») restent valables.
 >
-> **EN COURS (12/10 ~22:30)** : T5 vocabulaire confié à un `implementeur-canvas` (opus) dans le worktree `.claude/worktrees/t5`, branche `t5-vocabulaire` (base 199dc21 ; à REBASER sur 555598c au report). Plan : `docs/ui-procreate/6-plan-t3-t5.md`.
+> **FAIT (12/10 ~23:30)** : **T5 vocabulaire = 7608964** (agent implementeur-canvas, vérifié + rebasé par Claude ; garde RAS ; oracle de vocabulaire dans banc:prose : b 868/90 → 958/0/164, b1 392/2 → 394/0 ; NR identique : panneaux, ui-studio, clamp-zoom, ui-barre, porte-aide). **4180 = 7608964.** Choix de goût laissés à Reda : `docs/ui-procreate/6-plan-t3-t5.md` § « T5 livré » (canvas/toile, noms d'effets d'Ajustements, thèmes, unité « u »…).
 >
-> **SUITE** : T3+T5 (composants C1-C7 + vocabulaire, `docs/ui-procreate/5-…` § 3 point 4), puis barre du haut Procreate + pellicule des Repères (§ 4-5).
+> **SUITE** : T3a (interrupteurs + capsules de valeur) → T3b (menus au lieu des `<select>`) → T3c (typographie 15/13/11), plan `docs/ui-procreate/6-plan-t3-t5.md`, puis barre du haut Procreate + pellicule des Repères (§ 4-5).
 
 > # 🌙 2026-10-08 (~02:30) — T1b-2 FINIE PAR CODEX (491d8f5 sur `t1b2-wip`) ; REPRISE = VÉRIFIER PUIS REPORTER SUR vague10-theme
 >
