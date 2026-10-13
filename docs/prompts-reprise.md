@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b, T3c, TB et TP1 SUR vague10-theme (dernier : TP1 dd2013b, poussé) ; 4180 = dd2013b ; SUITE = TP2 (gestion des Repères à l'appui long), puis bibliothèque de brosses
+> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b, T3c, TB, TP1 et TP2 SUR vague10-theme (dernier : TP2 39b5757, poussé) ; 4180 = 39b5757 ; SUITE = bibliothèque de brosses (pages du bloc 7, dans l'ordre)
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -29,6 +29,8 @@
 > **FAIT (13/10)** : **T3b menus = 60eab19** (agent implementeur-canvas ; garde RAS ; banc:prose b1 416/14 → 428/0/94 rejoué par Claude, b 1062/22 → 1090/0/174 ; NR identique ; sonde : le tap qui ferme menu + panneau ne dessine pas). Choix de goût : `6-plan-t3-t5.md` § « T3b livré ».
 >
 > **FAIT (13/10)** : **T3c typographie 15/13/11 = 16142ea** (agent implementeur-canvas ; jetons rem sur `:root`, plus rien sous 11 dans les panneaux, champ dpi restylé ; alertes passées en taille de note par Claude pour tenir sur une ligne à 160 % ; garde : pas de bloquant, trous B/C de l'oracle corrigés ; rejoué par Claude : b1 430/22 → 450/0/100, b 1142/104 → 1246/0/180, panneaux 316/0 mêmes 20 rouges connus). Choix de goût : `6-plan-t3-t5.md` § « T3c livré ».
+>
+> **FAIT (13/10)** : **TP2 gestion des Repères à l'appui long = 39b5757** (agent implementeur-canvas, deux coupures réseau sans perte ; garde Sonnet sans bloquant chemin chaud, 6 points corrigés dont clic tardif Safari, tap sur une autre carte menu ouvert, Espace sur « + », couverture rowdrag rejouée sur 30 calques ; rejoué par Claude : pellicule-gestion base 101 KO → 114/0/10 (+ legacy ×2), b 1240/0, b1 450/0, panneaux 344/0, ui-p0b 49/0). Constat neuf **C1** (préexistant) : calque glissé vers le bas lâché en moitié haute d'une rangée atterrit un cran trop bas — rouge connu de drag-rangees § 15, tranche à part. Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TP2.
 >
 > **FAIT (13/10)** : **TP1 pellicule des Repères = dd2013b** (agent implementeur-canvas ; garde Sonnet sans bloquant chemin chaud, 2 défauts corrigés : → → rapide en vol, vignette d'un « + » en plein vol ; banc renforcé ; rejoué par Claude : pellicule base 4/78 KO → 82/0/14, b1 450/0/100, panneaux 344/0/14). Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TP1.
 >
