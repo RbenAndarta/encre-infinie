@@ -473,6 +473,8 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       // T3b : le `<select>` est caché derrière son menu ; c'est la liste OUVERTE
       // (une ligne plus loin au clavier) qui doit rendre Échap sans rien
       // écrire — et sans fermer le panneau. La base garde son `<select>` natif.
+      // TL : la liste visée est CELLE DES MENUS (`.ui-menu-liste`) — la
+      // bibliothèque de brosses porte aussi une `listbox` (ses cartes).
       if (await page.locator('#exp-format-menu').count()) {
         await page.click('#exp-format-menu')
         await page.keyboard.press('ArrowDown')
@@ -481,7 +483,7 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
         await frame(page, 1)
         const sel1 = await page.evaluate(() => ({
           valeur: document.getElementById('exp-format').value,
-          liste: document.querySelector('[role="listbox"]:not([hidden])') !== null,
+          liste: document.querySelector('.ui-menu-liste[role="listbox"]:not([hidden])') !== null,
           panneau: document.getElementById('actions').classList.contains('ouvert'),
           focus: document.activeElement?.id,
         }))

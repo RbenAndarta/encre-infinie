@@ -10,7 +10,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { ouvrir, jouer, frame, geste, segment } from './harnais.mjs'
+import { ouvrir, jouer, frame, geste, segment, taperCarte } from './harnais.mjs'
 import { choisirOption, interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
 import { choisirOutil, reglerTaille } from './pilote.mjs'
 import { ANCRE_REPERES, appuyerTexte, gestionParMenu, ouvrirGuides, ouvrirPellicule, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
@@ -78,7 +78,7 @@ cases.push({name:'reference-cadre',root:'#refajust',headers:'#refajust-barre',fu
 for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-actions',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');if(target==='guides')await ouvrirGuides(p);else await p.click(target==='couleurs'?'#btn-couleur':'#btn-brosse');if(target==='couleurs'&&await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');if(target==='guides')await p.click('#gd-grille')}});
 cases.push({name:'galerie-16',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,asc:true,setup:async p=>{const avant=await p.evaluate(()=>window.__encre.galerie().docs.length);await p.evaluate(async()=>{let id=window.__encre.galerie().docs[0].id;for(let i=0;i<16;i++)await window.__encre.galerieOps.dupliquer(id)});const n=await p.evaluate(()=>window.__encre.galerie().docs.length);if(n-avant!==16)throw new Error(`décor Galerie : 16 copies attendues, ${n-avant} mesurées`);await p.click('#btn-galerie');await p.waitForTimeout(200)}});
 cases.push({name:'texte-composition',root:'#texte',headers:'.pop-titre,#tx-compte',anchor:'#btn-actions',setup:async p=>{await p.evaluate(()=>window.__encre.texteOps.pretes());await ouvrirTexte(p);await p.evaluate(()=>{window.__encre.texteOps.ouvrir(650,420);window.__encre.texteOps.taper('Exemple de texte')})}});
-cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();let nuls=0;for(let i=0;i<24;i++){if(!await p.locator('#brosses').isVisible()){await p.click('#btn-brosse');await p.waitForTimeout(100)}await p.locator('#brosses .grille button[title="Stylo (p)"]').click();await p.waitForTimeout(100);if(await p.locator('#brosses').isVisible())await p.click('#btn-brosse');if(await p.evaluate(()=>window.__encre.tools.dupliquerBrosse())==null)nuls++}await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);const nom=await p.locator('.nom-outil').innerText();if(nom!=='Stylo 25')throw Error('Prémisse : 24 copies de la même source, nom final Stylo 25 attendu, reçu '+nom);}});
+cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();let nuls=0;for(let i=0;i<24;i++){if(!await p.locator('#brosses').isVisible()){await p.click('#btn-brosse');await p.waitForTimeout(100)}await taperCarte(p,'Stylo (p)');await p.waitForTimeout(100);if(await p.locator('#brosses').isVisible())await p.click('#btn-brosse');if(await p.evaluate(()=>window.__encre.tools.dupliquerBrosse())==null)nuls++}await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);const nom=await p.locator('.nom-outil').innerText();if(nom!=='Stylo 25')throw Error('Prémisse : 24 copies de la même source, nom final Stylo 25 attendu, reçu '+nom);}});
 
 for(const label of ['Stabilisation','Effilage','Forme','Grain','Dynamique de couleur','Dynamique','Stylet','Propriétés'])cases.push({name:'studio-'+label,root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:new RegExp('^'+label+'$')}).first().click()}});
 cases.push({name:'studio-gomme',root:'#studio',setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-modify')}});
@@ -1744,7 +1744,7 @@ async function menusSousEtats(page, j, width) {
       else { await page.click('#btn-selection'); await page.keyboard.press('Meta+a'); await frame(page, 2) }
       const lire = () => page.evaluate(() => ({
         format: document.getElementById('exp-format').value,
-        liste: document.querySelector('[role="listbox"]:not([hidden])') !== null,
+        liste: document.querySelector('.ui-menu-liste[role="listbox"]:not([hidden])') !== null,
         panneau: document.getElementById('actions').classList.contains('ouvert'),
         texte: window.__encre.texte().actif ? window.__encre.texte().composition?.texte ?? '' : null,
         selection: window.__encre.selectionIds().length,
@@ -1771,7 +1771,7 @@ async function menusSousEtats(page, j, width) {
         // CONTRE-PREUVE : une liste qui ne se dit plus `listbox` n'est plus un
         // champ (champs.ts) — la capture du texte lui prend Échap et pose le
         // bloc. Le cas doit tomber ; la page est rechargée ensuite.
-        await menu.click(); await page.evaluate(() => document.querySelector('[role="listbox"]:not([hidden])')?.setAttribute('role', 'presentation'))
+        await menu.click(); await page.evaluate(() => document.querySelector('.ui-menu-liste[role="listbox"]:not([hidden])')?.setAttribute('role', 'presentation'))
         await page.keyboard.press('Escape'); await frame(page, 2)
         const vole = await lire()
         j.cas(`${width} · CP menu sous texte : liste hors champ`, 'Échap volé par le texte', vole, vole.texte === avant.texte, { contrePreuve: true })
@@ -1871,6 +1871,12 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           await page.waitForFunction(() => window.__encre, null, { timeout: 20000 })
           await page.keyboard.up('q')
           await c.setup(page); await attendre(page)
+          // TL : les réglages de la bibliothèque de brosses sont RANGÉS sous
+          // « Réglages » (repliés) — dépliés ici, ils restent jugés comme avant
+          // (curseurs, valeurs, typographie) ; sans effet avant la TL.
+          if (c.root === '#brosses' && await page.evaluate(() => document.getElementById('bib-reglages-btn')?.getAttribute('aria-expanded') === 'false')) {
+            await page.click('#bib-reglages-btn'); await attendre(page)
+          }
           const infosVisibles = await mesurerInfos(page)
           if (infosVisibles.length) {
             j.cas(`${width}×${height} · ⓘ compacts et transparents · ${c.name}`, 'même taille ≤32×32, fond transparent', infosVisibles, infosConformes(infosVisibles))

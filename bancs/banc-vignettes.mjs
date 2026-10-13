@@ -88,7 +88,7 @@
  * trou qu'on comble à la hâte avec une géométrie inventée.
  */
 import { ouvrirPreferences } from './prefs-pilote.mjs'
-import { decalerBase64, ecartPixels, frame, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile } from './harnais.mjs'
+import { decalerBase64, ecartPixels, frame, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile, taperCarte } from './harnais.mjs'
 
 const TEMOIN = process.env.ENCRE_TEMOIN ?? ''
 /** Cas annoncés par l'en-tête mais que cette exécution n'a pas pu jouer — ni
@@ -173,6 +173,8 @@ function releveTuiles(titres) {
     const base = {
       titre: b.title,
       texte: b.textContent.trim(),
+      // Le bas du NOM de la carte (TL) — `null` sur une tuile sans nom.
+      nomBas: b.querySelector('.bib-nom')?.getBoundingClientRect().bottom ?? null,
       aria: b.getAttribute('aria-label'),
       actif: b.classList.contains('actif'),
       // Les DEUX rectangles, pour que le cas 2 puisse comparer la surface
@@ -251,8 +253,38 @@ async function empreintesEcran(page, tuiles) {
         return sig
       })
     },
-    { b64: png.toString('base64'), boites: tuiles.map((t) => t.boite) },
+    { b64: png.toString('base64'), boites: tuiles.map((t) => t.rect ?? t.boite) },
   )
+}
+
+/**
+ * LES RELEVÉS AU RENDU, RAYON PAR RAYON (bloc 7, TL). La bibliothèque à deux
+ * colonnes ne MONTRE que les cartes de la famille ouverte : une boîte et une
+ * capture ne se lisent que sur une carte montrée. On ouvre donc chaque famille
+ * (onglets `[role=tab]`, Récentes exclues — elles ne montrent que des brosses
+ * déjà vues ailleurs) et on garde, pour chaque titre, le relevé fait quand sa
+ * carte était à l'écran, avec l'empreinte d'écran de SA toile. Sur un arbre
+ * d'avant la TL (une seule grille, tout visible) : une seule passe.
+ */
+async function relevesAuRendu(page, titres) {
+  const rayons = await page.evaluate(() =>
+    [...document.querySelectorAll('#brosses [role="tab"]')]
+      .filter((o) => o.getClientRects().length > 0 && o.dataset.rayon !== 'recentes')
+      .map((o) => o.dataset.rayon),
+  )
+  const passes = rayons.length === 0 ? [null] : rayons
+  const vus = new Map()
+  for (const r of passes) {
+    if (r !== null) {
+      await page.click(`#bib-rayon-${r}`)
+      await page.waitForTimeout(60)
+      await frame(page, 2)
+    }
+    const l = (await page.evaluate(releveTuiles, titres)).filter((t) => t.boite[2] > 0 && t.boite[3] > 0)
+    const e = await empreintesEcran(page, l)
+    l.forEach((t, i) => { if (!vus.has(t.titre)) vus.set(t.titre, { ...t, ecran: e[i], passe: r }) })
+  }
+  return titres.map((t) => vus.get(t)).filter((x) => x !== undefined)
 }
 
 /** Rangs (1 = le plus petit) d'une liste de nombres, ex æquo au rang moyen. */
@@ -363,7 +395,7 @@ const studioOuvert = (page) =>
 async function ouvrirStudioSur(page, titre) {
   for (let i = 0; i < 2 && !(await studioOuvert(page)); i++) {
     if (!(await ouvrirBibliotheque(page))) return false
-    await page.click(`#brosses .grille button[title="${titre}"]`)
+    await taperCarte(page, titre)
     await page.waitForTimeout(300)
   }
   return studioOuvert(page)
@@ -460,12 +492,14 @@ await jouer('vignettes de brosses', async (j) => {
      */
     const sansToile = tuiles.filter((t) => !t.toile)
     const vides = tuiles.filter((t) => t.toile && t.encre === 0)
-    const bavardes = tuiles.filter((t) => t.texte !== '')
+    // TL : la carte NOMME sa brosse — son texte est son nom, sans la lettre de
+    // raccourci, et rien d'autre (ni deux lettres, ni le raccourci).
+    const bavardes = tuiles.filter((t) => t.texte !== t.titre.replace(/ \([a-z]\)$/, ''))
     const sansAria = tuiles.filter((t) => (t.aria ?? '') === '')
     j.cas(
-      'chaque tuile porte une toile ENCRÉE, aucun texte résiduel, son nom en aria-label',
-      '16 toiles · 16 encrées · 0 avec du texte · 16 avec un aria-label',
-      `${tuiles.length} tuiles · ${tuiles.length - sansToile.length} toiles · ${inkees} encrées · ${bavardes.length} avec texte · ${16 - sansAria.length} avec aria-label` +
+      'chaque carte porte une toile ENCRÉE, son NOM pour seul texte (sans lettre de raccourci), son nom en aria-label',
+      '16 toiles · 16 encrées · 16 textes = nom · 16 avec un aria-label',
+      `${tuiles.length} tuiles · ${tuiles.length - sansToile.length} toiles · ${inkees} encrées · ${bavardes.length} texte(s) ≠ nom${bavardes.length ? ' (' + bavardes.map((t) => `${t.titre}→« ${t.texte} »`).join(', ') + ')' : ''} · ${16 - sansAria.length} avec aria-label` +
         (vides.length > 0 ? ` — VIDES : ${vides.map((t) => t.titre).join(', ')}` : '') +
         ` · toile ${tuiles[0].w}×${tuiles[0].h} px d’appareil · encre par tuile : ${tuiles.map((t, i) => `${BROSSES[i][0]} ${t.encre}`).join(' · ')}`,
       tuiles.length === 16 && sansToile.length === 0 && inkees === 16 && bavardes.length === 0 && sansAria.length === 0,
@@ -481,15 +515,23 @@ await jouer('vignettes de brosses', async (j) => {
      * VERT, parce qu'ils ne regardaient que l'encre. On compare donc les deux
      * rectangles, au demi-pixel près (l'arrondi de la grille CSS).
      */
-    const deborde = tuiles.filter(
-      (t) => t.rect === null || t.boite.some((v, i) => Math.abs(v - t.rect[i]) > 0.5),
+    // TL : la toile n'est plus la carte entière (le nom est au-dessus) — elle
+    // doit être DANS sa carte, sous son nom, et ne recouvrir aucune voisine.
+    // Lu au RENDU, famille par famille (`relevesAuRendu`).
+    const rendus = await relevesAuRendu(page, TITRES)
+    const dans = (a, b) => a[0] >= b[0] - 0.5 && a[1] >= b[1] - 0.5 && a[0] + a[2] <= b[0] + b[2] + 0.5 && a[1] + a[3] <= b[1] + b[3] + 0.5
+    const coupe = (a, b) => a[0] < b[0] + b[2] - 0.5 && b[0] < a[0] + a[2] - 0.5 && a[1] < b[1] + b[3] - 0.5 && b[1] < a[1] + a[3] - 0.5
+    const deborde = rendus.filter(
+      (t) => t.rect === null || t.rect[2] < 1 || !dans(t.rect, t.boite) ||
+        rendus.some((u) => u !== t && u.passe === t.passe && coupe(t.rect, u.boite)) ||
+        (t.nomBas !== null && t.nomBas > t.rect[1] + 0.5),
     )
     j.cas(
-      'la toile d’aperçu couvre EXACTEMENT sa tuile — ni débordement, ni recouvrement des voisines',
-      'les 16 rectangles de toile coïncident avec ceux de leur bouton (± 0,5 px)',
-      `${16 - deborde.length}/16 coïncident · tuile ${tuiles[0].boite.map((v) => v.toFixed(1)).join(', ')} · toile ${tuiles[0].rect === null ? 'absente' : tuiles[0].rect.map((v) => v.toFixed(1)).join(', ')}` +
+      'la toile d’aperçu tient DANS sa carte, sous son nom — ni débordement, ni recouvrement des voisines',
+      '16 toiles dans leur bouton (± 0,5 px), sous le nom, sans toucher une autre carte',
+      `${rendus.length - deborde.length}/${rendus.length} tiennent · carte ${rendus[0]?.boite.map((v) => v.toFixed(1)).join(', ')} · toile ${rendus[0]?.rect === null ? 'absente' : rendus[0]?.rect.map((v) => v.toFixed(1)).join(', ')}` +
         (deborde.length > 0 ? ` — DÉBORDENT : ${deborde.map((t) => t.titre).join(', ')}` : ''),
-      deborde.length === 0,
+      rendus.length === 16 && deborde.length === 0,
     )
 
     /* ══ 3. SEIZE DESSINS DISTINCTS ══ */
@@ -516,16 +558,18 @@ await jouer('vignettes de brosses', async (j) => {
      * 300 × 150 : en mémoire elles étaient seize dessins parfaits et distincts ;
      * à l'écran, chacune recouvrait ses voisines.
      */
-    const ecran = await empreintesEcran(page, tuiles)
+    // TL : chaque toile découpée au rectangle de SA TOILE (pas de la carte, dont le
+    // nom rendrait les empreintes distinctes à lui seul), quand sa famille est montrée.
+    const ecran = rendus.map((t) => t.ecran)
     const doublonsEcran = [...new Set(ecran.filter((v, i) => ecran.indexOf(v) !== i))]
     j.cas(
       'les seize vignettes sont distinctes À L\u2019ÉCRAN, après composition — pas seulement en mémoire',
       '16 empreintes distinctes, découpées dans une capture de la bibliothèque au rectangle de chaque tuile',
       `${new Set(ecran).size} empreintes d\u2019écran distinctes sur ${ecran.length}` +
         (doublonsEcran.length > 0
-          ? ` — DOUBLONS : ${doublonsEcran.map((v) => ecran.map((x, i) => (x === v ? tuiles[i].titre : null)).filter(Boolean).join(' = ')).join(' | ')}`
+          ? ` — DOUBLONS : ${doublonsEcran.map((v) => ecran.map((x, i) => (x === v ? rendus[i].titre : null)).filter(Boolean).join(' = ')).join(' | ')}`
           : ''),
-      new Set(ecran).size === 16,
+      ecran.length === 16 && new Set(ecran).size === 16,
     )
 
     /* ══ 3 ter. LA VIGNETTE D'UNE BROSSE CORRESPOND À SON TRAIT ══
@@ -550,7 +594,7 @@ await jouer('vignettes de brosses', async (j) => {
       const ok = await ouvrirBibliotheque(page)
       if (!ok) { surToile.push({ kind, encre: -1 }); continue }
       const avant = await outilCourant(page)
-      await page.click(`#brosses .grille button[title="${titre}"]`)
+      await taperCarte(page, titre)
       await page.waitForTimeout(100)
       // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
       await refermerApresTuile(page, avant)
@@ -640,7 +684,7 @@ await jouer('vignettes de brosses', async (j) => {
      *    c'est la conjonction (une passe a bien eu lieu) ∧ (elle a peint une
      *    seule tuile) qui fait la preuve.
      */
-    await page.click('#brosses .grille button[title="Fusain"]')
+    await taperCarte(page, 'Fusain')
     await frame(page, 2)
     const avant = await page.evaluate(releveTuiles, TITRES)
     const coutAvant = await page.evaluate(() => window.__encre.tools.coutVignettes())
@@ -787,7 +831,7 @@ await jouer('vignettes de brosses', async (j) => {
      * précédent. (Trouvé en relisant l'ordre des cas, pas au rouge : un cas qui
      * dépend de l'état laissé par un autre doit le dire.)
      */
-    await page.click(`#brosses .grille button[title="Plume d'encrage"]`)
+    await taperCarte(page, "Plume d'encrage")
     await frame(page, 2)
     // Relevé pris APRÈS le tap : le tap rend la Plume ACTIVE, donc change SON
     // encre et celle de la tuile qu'elle détrône (cf. le ⚠️ du cas 4).

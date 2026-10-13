@@ -46,7 +46,7 @@
  *     ENCRE_URL=http://localhost:52xx [ENCRE_URL_TEMOIN=…] npm run banc:premiere-frame
  */
 
-import { frame, geste, jouer, outilCourant, ouvrir, refermerApresTuile } from './harnais.mjs'
+import { frame, geste, jouer, outilCourant, ouvrir, refermerApresTuile, taperCarte } from './harnais.mjs'
 import { recharger } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL
@@ -77,7 +77,7 @@ async function brosse(page, titre) {
     await page.waitForTimeout(120)
   }
   const avant = await outilCourant(page)
-  await page.click(`#brosses .grille button[title="${titre}"]`)
+  await taperCarte(page, titre)
   await page.waitForTimeout(80)
   // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
   await refermerApresTuile(page, avant)

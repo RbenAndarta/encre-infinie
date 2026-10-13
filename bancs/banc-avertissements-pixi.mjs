@@ -77,7 +77,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { frame, geste, jouer, outilCourant, ouvrir, refermerApresTuile, relacher, segment } from './harnais.mjs'
+import { frame, geste, jouer, outilCourant, ouvrir, refermerApresTuile, relacher, segment, taperCarte } from './harnais.mjs'
 import { choisirOutil, contour, recharger, verrouEpaisseur } from './pilote.mjs'
 
 const W = 1100
@@ -217,7 +217,7 @@ async function brosse(page, titre) {
     await attendre(page, 120)
   }
   const avant = await outilCourant(page)
-  await page.click(`#brosses .grille button[title="${titre}"]`)
+  await taperCarte(page, titre)
   await attendre(page, 80)
   // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
   await refermerApresTuile(page, avant)

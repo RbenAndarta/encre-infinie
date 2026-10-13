@@ -1085,9 +1085,11 @@
       }
       #brosses {
         right: 176px;
-        /* CONSOLIDATION : neuf largeurs de popover sans grille (200 · 216 · 222 ·
-           260 · 268 · 272 · 280 · 288 · 300 · 380) → DEUX (280 · 380). 216 → 280. */
-        width: 280px;
+        /* TL : 440 px hors tout comme la bibliothèque de Procreate (418 de
+           contenu + 2 × 10 de rembourrage + le liseré) — familles 148, écart 8,
+           cartes 262. La largeur ne bouge plus avec le contenu : c'est celle
+           des deux colonnes. */
+        width: 418px;
         /* L1 : les familles et les brosses perso allongent la bibliothèque — sa
            hauteur se borne comme celle de `#calques` et `#actions` (52 d'ancrage
            + 12 de marge basse), sans quoi son bas deviendrait injoignable sur un
@@ -1604,60 +1606,160 @@
          juge sur une surface avant d'être généralisé à onze » —, est devenu la
          pointe de TOUS les panneaux (`[data-pointe]::before`, bloc 7 T2). */
 
-      /* — popover brosses — */
-      #brosses .grille {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 6px;
+      /* — popover brosses : LA BIBLIOTHÈQUE À DEUX COLONNES (bloc 7, TL) —
+         Procreate (`docs/ui-procreate/1-brosses-studio-gomme.md` § A) : un
+         en-tête, les FAMILLES à gauche (148 px, rangées de 40), les CARTES à
+         droite (le reste, ≈ 262 px : le nom au-dessus du trait rendu), chacune
+         défilant SEULE. La hauteur des colonnes est FIXE (520 px, cédée quand la
+         fenêtre manque) : passer d'une famille de six brosses à une famille d'une
+         ne fait pas sauter le panneau sous la main. */
+      #brosses .entete {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        /* Même titre de panneau que les autres : 22 px / 600 (cf. `.pop-titre`). */
+        font-weight: 600;
+        font-size: 1.375rem;
+        letter-spacing: -0.02em;
         margin-bottom: 10px;
       }
-      /* CONSOLIDATION — HORS de l'échelle des quatre hauteurs (38/34/28/22),
-         et c'est délibéré : une TUILE de brosse n'est pas un bouton, c'est une
-         surface d'aperçu qui doit montrer son glyphe. Sa hauteur dit ce qu'elle
-         donne à voir, pas une cible de doigt. Même famille que `.cc-card`. */
-      #brosses .grille button {
-        height: 42px;
+      #brosses .entete button {
+        width: 28px;
+        height: 28px;
         font-size: 1.125rem;
+        background: var(--surface);
+      }
+      #brosses .bib-colonnes {
+        display: flex;
+        gap: 8px;
+        /* L'appui long ouvre le menu d'une carte (TL) : ni sélection de texte
+           ni bulle système du navigateur tactile sous le doigt. */
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        height: 520px;
+        flex: 0 1 auto;
+        min-height: 0;
+        margin-bottom: 8px;
+      }
+      #brosses .bib-familles,
+      #brosses .grille {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+      #brosses .bib-familles {
+        flex: none;
+        width: 148px;
+        gap: 4px;
+      }
+      #brosses .bib-familles button {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 4px 10px;
+        text-align: left;
+        font-size: var(--t-valeur);
+        font-weight: 600;
+        background: var(--surface);
+      }
+      #brosses .bib-familles svg {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        color: var(--icone);
+      }
+      /* La famille ouverte : bleu plein, nom et pictogramme en blanc. */
+      #brosses .bib-familles button.actif {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+      }
+      #brosses .bib-familles button.actif svg {
+        color: inherit;
+      }
+      /* Un `display` d'affichage est posé plus haut sur ces boutons : sans cette
+         règle, l'attribut `hidden` ne cacherait plus rien (leçon n°89). */
+      #brosses .bib-familles [hidden],
+      #brosses .grille [hidden] {
+        display: none;
+      }
+      #brosses .bib-filet {
+        flex: none;
+        height: 1px;
+        margin: 4px 6px;
+        background: var(--surface-haute);
+      }
+      #brosses .grille {
+        flex: 1 1 auto;
+        min-width: 0;
+        gap: 2px;
+      }
+      /* LA CARTE : le nom (13 px semi-gras) au-dessus du trait rendu (40 px de
+         haut, toute la largeur) — le contenu montre, le texte nomme. Sans fond
+         au repos, la surface au survol, le bleu plein quand elle est active. */
+      #brosses .grille button {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        min-height: 72px;
+        padding: 8px 10px 6px;
+        text-align: left;
+        border-radius: 10px;
+      }
+      #brosses .grille button:hover {
         background: var(--surface);
       }
       #brosses .grille button.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
-      /* BIBLIOTHÈQUE VIVANTE (L1) — une grille par FAMILLE sous son titre, et la
-         rangée des RÉCENTES en tête. Présentation minimale : la refonte en deux
-         colonnes de Procreate (sets à gauche, brosses à droite) est la tranche P6.
-         Le titre reprend l'étiquette des rangées de réglage (même taille, même
-         encre douce) : une seule voix pour « ceci nomme ce qui suit ». */
-      #brosses .famille-titre {
-        font-size: var(--t-note);
-        color: var(--texte-doux);
-        margin: 0 0 4px;
-      }
-      #brosses .recentes {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px;
-        margin-bottom: 8px;
-      }
-      #brosses .recentes-titre {
-        font-size: var(--t-note);
-        color: var(--texte-doux);
-        margin-right: 2px;
-      }
-      #brosses .recentes button {
-        font-size: 0.6875rem;
-        padding: 3px 7px;
-        background: var(--surface);
-        max-width: 112px;
+      #brosses .bib-nom {
+        font-size: var(--t-valeur);
+        font-weight: 600;
+        /* Relative : à 160 % de texte (Préférences), le nom grandit sans être
+           rogné par sa propre boîte (18 px à 100 %). */
+        line-height: 1.385;
+        white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        white-space: nowrap;
       }
-      #brosses .recentes button.actif {
-        background: var(--accent-appui);
-        color: var(--sur-accent);
+      #brosses .grille canvas {
+        display: block;
+        width: 100%;
+        height: 40px;
+        margin-top: auto;
+        pointer-events: none;
+      }
+      /* Le focus clavier en DEDANS : une colonne qui défile écrêterait l'anneau
+         décollé de la règle commune. */
+      #brosses .bib-familles button:focus-visible,
+      #brosses .grille button:focus-visible {
+        outline: 2px solid var(--accent-texte);
+        outline-offset: -2px;
+      }
+      /* LES RÉGLAGES RANGÉS (TL) : ils quittent le panneau à la tranche suivante
+         (popover allégé) ; d'ici là, repliés sous les colonnes derrière une rangée
+         qui dit leur état (chevron) et les rouvre. */
+      #brosses .bib-replier {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        margin: 6px 0;
+        padding: 6px 10px;
+        font-size: var(--t-libelle);
+        background: var(--surface);
+      }
+      #brosses .bib-replier .ui-chevron {
+        color: var(--texte-doux);
+        transition: transform 0.15s;
+      }
+      #brosses .bib-replier[aria-expanded='true'] .ui-chevron {
+        transform: rotate(180deg);
       }
       /* T3c : écart 8 → 6 px, pour la rangée « Gérer » (voir le libellé) ;
          et le passage à la ligne des BOUTONS quand leur texte ne tient plus
@@ -4843,8 +4945,10 @@
       }
       /* Le menu : les rangées du menu d'un calque (13 px, `--t-valeur`), une
          colonne dont seul le corps défile — la coquille garde sa pointe, qui
-         vit hors de sa boîte (bloc 7, T2). */
-      #pel-menu {
+         vit hors de sa boîte (bloc 7, T2). Le menu d'une carte de brosse
+         (`#bib-menu`, TL) est le même matériau : un seul menu de carte. */
+      #pel-menu,
+      #bib-menu {
         position: fixed;
         top: 0;
         left: 0;
@@ -4866,16 +4970,19 @@
         box-shadow: 0 10px 30px var(--ombre-45);
         color: var(--texte);
       }
-      #pel-menu[hidden] {
+      #pel-menu[hidden],
+      #bib-menu[hidden] {
         display: none;
       }
-      #pel-menu .pel-menu-corps {
+      #pel-menu .pel-menu-corps,
+      #bib-menu .pel-menu-corps {
         min-height: 0;
         overflow-y: auto;
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
       }
-      #pel-menu button {
+      #pel-menu button,
+      #bib-menu button {
         display: block;
         width: 100%;
         padding: 6px 12px;
@@ -4891,7 +4998,9 @@
         cursor: pointer;
       }
       #pel-menu button:hover,
-      #pel-menu button:focus-visible {
+      #bib-menu button:hover,
+      #pel-menu button:focus-visible,
+      #bib-menu button:focus-visible {
         background: var(--surface);
       }
       #pel-menu .pel-menu-coche {
@@ -4904,16 +5013,19 @@
         color: var(--texte-doux);
         font-weight: 600;
       }
-      #pel-menu button.danger {
+      #pel-menu button.danger,
+      #bib-menu button.danger {
         color: var(--danger);
       }
       /* Supprimer ARMÉ : la signalétique des zones et des brosses (`--arme-*`),
          un liseré intérieur — la rangée ne saute pas d'un pixel. */
-      #pel-menu button.arme {
+      #pel-menu button.arme,
+      #bib-menu button.arme {
         box-shadow: inset 0 0 0 1px var(--arme-bord);
         color: var(--arme-texte);
       }
-      #pel-menu input[type='text'] {
+      #pel-menu input[type='text'],
+      #bib-menu input[type='text'] {
         box-sizing: border-box;
         width: 100%;
         min-width: 0;
@@ -6447,6 +6559,9 @@
       </div>
     </div>
 <div id="brosses" class="popover"></div>
+    <!-- Le menu d'une carte de brosse (TL : appui long, clic droit, touche
+         Menu) et celui du « + » de la bibliothèque — garnis par src/tools.ts. -->
+    <div id="bib-menu" role="menu" hidden></div>
     <div id="palette" class="popover"></div>
     <div id="calques" class="popover"></div>
     <div id="blend-pop"></div>

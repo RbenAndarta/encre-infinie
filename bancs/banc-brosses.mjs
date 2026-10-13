@@ -45,7 +45,7 @@
  * PAS 5173 : le serveur de dev de Reda vit là, et un banc qui s'y branche
  * mesure un arbre que quelqu'un est en train d'éditer (leçon n°101).
  */
-import { decalerBase64, ecartPixels, frame, geste, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile } from './harnais.mjs'
+import { decalerBase64, ecartPixels, frame, geste, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile, taperCarte } from './harnais.mjs'
 
 /** Le TÉMOIN du cas neutre : un second serveur servant l'arbre d'AVANT la
  * tranche (`be986ff^` — cf. le mode d'emploi en tête). Sans lui, le neutre ne
@@ -173,9 +173,9 @@ async function choisirBrosse(page, titre) {
     await page.waitForTimeout(120)
   }
   if (!(await ouvert())) throw new Error('la bibliothèque ne s’ouvre pas')
-  const sel = `#brosses .grille button[title="${titre.replace(/"/g, '\\"')}"]`
   const avant = await outilCourant(page)
-  await page.click(sel)
+  // TL : la carte de SA famille (l'onglet d'abord si une autre est montrée).
+  await taperCarte(page, titre)
   await page.waitForTimeout(80)
   // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
   await refermerApresTuile(page, avant)
@@ -477,7 +477,7 @@ await jouer('brosses', async (j) => {
           if (!vierge) return { vierge: false, cause: 'le stockage ne s’est pas vidé (navigation privée ? quota ?)' }
           await s.page.click('#btn-brosse'); await s.page.waitForTimeout(150)
           const avant = await h.outilCourant(s.page)
-          await s.page.click(`#brosses .grille button[title="${titre}"]`); await s.page.waitForTimeout(150)
+          await h.taperCarte(s.page, titre); await s.page.waitForTimeout(150)
           // Tuile ACTIVE (le Stylo d'une page neuve) = le Studio s'ouvre, plein
           // écran depuis UI-2 : `refermerApresTuile` le referme par Échap.
           await h.refermerApresTuile(s.page, avant)

@@ -36,7 +36,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { frame, geste, jouer, outilCourant, ouvrir, refermerApresTuile, segment } from './harnais.mjs'
+import { frame, geste, jouer, outilCourant, ouvrir, refermerApresTuile, segment, taperCarte } from './harnais.mjs'
 import { obstacle, recharger, reglerTaille } from './pilote.mjs'
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -138,7 +138,7 @@ async function choisirBrosse(page, titre) {
   }
   if (!(await visible(page, '#brosses'))) throw new Error('la bibliothèque de brosses ne s’ouvre pas')
   const avant = await outilCourant(page)
-  await page.click(`#brosses .grille button[title="${titre}"]`)
+  await taperCarte(page, titre)
   await page.waitForTimeout(80)
   // UI-2 : la tuile ACTIVE ouvre le Studio PLEIN ÉCRAN — Échap le referme.
   await refermerApresTuile(page, avant)

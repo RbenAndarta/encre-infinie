@@ -109,7 +109,7 @@
 
 import { readFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, segment, taperCarte } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
@@ -201,7 +201,28 @@ async function boutonGerer(page, texte) {
     return b === undefined ? null : { disabled: b.disabled, title: b.title }
   }, texte)
 }
+/** TL : les rangées de réglage (Gérer, Exporter, Importer, Mémoire…) sont
+ * RANGÉES sous « Réglages », repliées : la main les déplie avant d'y taper. Sans
+ * effet sur un arbre d'avant la TL (pas de repli). */
+async function deplierReglages(page) {
+  const replie = await page.evaluate(() => document.getElementById('bib-reglages-btn')?.getAttribute('aria-expanded') === 'false')
+  if (replie) {
+    await page.click('#bib-reglages-btn')
+    await page.waitForTimeout(60)
+  }
+}
+/** Les NOMS que montrent les Récentes, dans leur ordre — l'onglet « Récentes »
+ * ouvert (TL), ou la rangée de puces d'avant. */
+async function pucesRecentes(page) {
+  if (await visible(page, '#bib-rayon-recentes')) {
+    await page.click('#bib-rayon-recentes')
+    await page.waitForTimeout(60)
+    return page.evaluate(() => [...document.querySelectorAll('#brosses .grille [role="option"]')].filter((b) => !b.hidden).map((b) => b.querySelector('.bib-nom')?.textContent ?? ''))
+  }
+  return page.evaluate(() => [...document.querySelectorAll('#brosses .recentes button')].map((x) => x.textContent))
+}
 async function cliquerGerer(page, texte) {
+  await deplierReglages(page)
   const ok = await page.evaluate((t) => {
     const tous = [...document.querySelectorAll('#brosses .reglage button')].filter((x) => x.textContent.trim() === t)
     const b = tous.find((x) => x.getClientRects().length > 0) ?? tous[0]
@@ -238,7 +259,7 @@ async function taperTuile(page, titre) {
   const active = await page.evaluate((t) => document.querySelector(`#brosses .grille button[title="${t}"]`)?.classList.contains('actif') ?? null, titre)
   if (active === null) return false
   if (!active) {
-    await page.click(`#brosses .grille button[title="${titre}"]`)
+    await taperCarte(page, titre)
     await page.waitForTimeout(100)
   }
   return true
@@ -403,19 +424,19 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
         j.cas('(D) le pied du popover nomme la copie', 'Stylo 2', await page.evaluate(() => document.querySelector('#brosses .nom-outil')?.textContent),
           (await page.evaluate(() => document.querySelector('#brosses .nom-outil')?.textContent)) === 'Stylo 2')
         // Le Stylo n'a pas bougé.
-        await page.click('#brosses .grille button[title="Stylo (p)"]')
+        await taperCarte(page, 'Stylo (p)')
         await page.waitForTimeout(100)
         const stylo = await instantane(page)
         j.cas('(D) régler la copie ne touche pas le Stylo (instantané d’avant, au champ près)', 'égaux', { outil: await outil(page), egal: JSON.stringify(stylo) === JSON.stringify(avant) },
           JSON.stringify(stylo) === JSON.stringify(avant))
-        const rec = await page.evaluate(() => ({
-          liste: window.__encre.tools.brossesRecentes(),
-          puces: [...document.querySelectorAll('#brosses .recentes button')].map((x) => x.textContent),
-        }))
+        const rec = {
+          liste: await page.evaluate(() => window.__encre.tools.brossesRecentes()),
+          puces: await pucesRecentes(page),
+        }
         j.cas('(D) récentes : le Stylo puis la copie, en tête, et leurs puces', '[pen, perso-…], puces Stylo · Stylo 2', rec,
           rec.liste[0] === 'pen' && rec.liste[1] === id && rec.puces.includes('Stylo') && rec.puces.includes('Stylo 2'))
         // Tracer avec la copie puis avec le Stylo : chaque trait porte SA brosse.
-        await page.click('#brosses .grille button[title="Stylo 2"]')
+        await taperCarte(page, 'Stylo 2')
         await page.waitForTimeout(100)
         await fermerBiblio(page)
         await geste(cdp, vague(250, 900, 360), { type: 'pen' })
@@ -433,7 +454,7 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
         // « Réinitialiser » une perso la ramène à son POINT DE RETOUR (l'état de sa
         // création), jamais à l'usine de son moteur.
         await ouvrirBiblio(page)
-        await page.click('#brosses .grille button[title="Stylo 2"]')
+        await taperCarte(page, 'Stylo 2')
         await page.waitForTimeout(100)
         const resetAvant = await boutonGerer(page, 'Réinitialiser')
         const okReset = await cliquerGerer(page, 'Réinitialiser')
@@ -463,7 +484,7 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
         // RÉGLÉE DANS LE STUDIO (le chemin de la main) : un second tap sur la tuile
         // ACTIVE ouvre le Studio, section « Propriétés », curseur « Taille » ; la
         // croix le referme — un point de repos, où la brosse part sur le disque.
-        await page.click('#brosses .grille button[title="Stylo 2"]')
+        await taperCarte(page, 'Stylo 2')
         await page.waitForTimeout(200)
         const studio = await studioRegler(page, 'Propriétés', 'Taille', 10)
         await fermerStudio(page)
@@ -596,9 +617,9 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
         await ouvrirBiblio(page)
         const apresPopover = await boutonGerer(page, 'Supprimer')
         await cliquerGerer(page, 'Supprimer')
-        await page.click('#brosses .grille button[title="Stylo (p)"]')
+        await taperCarte(page, 'Stylo (p)')
         await page.waitForTimeout(100)
-        await page.click('#brosses .grille button[title="Encre fine"]')
+        await taperCarte(page, 'Encre fine')
         await page.waitForTimeout(100)
         const apresOutil = await boutonGerer(page, 'Supprimer')
         j.cas('(P) suppression armée : « Confirmer », puis désarmée par la minuterie (4 s), la fermeture du popover, le changement d’outil',
@@ -663,11 +684,15 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
       } else {
         const id = await outil(page)
         const e = (await biblio(page))?.find((x) => x.id === id)
+        // TL : une brosse perso est rangée dans « Mes brosses » (sa famille de
+        // DONNÉES reste celle de sa source) ; avant la TL, sous « Aérographe ».
         const section = await page.evaluate(() => {
           const s = [...document.querySelectorAll('#brosses .famille')].find((x) => x.querySelector('.famille-titre')?.textContent === 'Aérographe')
-          return s ? [...s.querySelectorAll('.grille button')].map((b) => b.title) : null
+          if (s) return [...s.querySelectorAll('.grille button')].map((b) => b.title)
+          if (document.getElementById('bib-rayon-perso') === null) return null
+          return [...document.querySelectorAll('#brosses .grille [data-rayon="perso"]')].map((b) => b.title)
         })
-        j.cas('(X) la copie de l’Aérographe est rangée sous « Aérographe », moteur à couverture', 'Aérographe 2, aerographe',
+        j.cas('(X) la copie de l’Aérographe est rangée dans Mes brosses (sous « Aérographe » avant la TL), moteur à couverture', 'Aérographe 2, aerographe',
           { e, section }, e?.nom === 'Aérographe 2' && e?.moteur === 'aerographe' && section?.includes('Aérographe 2') === true)
         await fermerBiblio(page)
         await vider(page)
@@ -678,10 +703,14 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
         const b = await biblio(page)
         await ouvrirBiblio(page)
         const t = await tuiles(page)
-        const puces = await page.evaluate(() => [...document.querySelectorAll('#brosses .recentes button')].map((x) => x.textContent))
+        const puces = await pucesRecentes(page)
         const sectionVisible = await page.evaluate(() => {
           const s = [...document.querySelectorAll('#brosses .famille')].find((x) => x.querySelector('.famille-titre')?.textContent === 'Aérographe')
-          return s ? s.style.display !== 'none' : null
+          if (s) return s.style.display !== 'none'
+          // TL : ni l'onglet « Aérographe », ni « Mes brosses » (sa seule perso est cachée).
+          const a = document.getElementById('bib-rayon-aerographe')
+          const m = document.getElementById('bib-rayon-perso')
+          return a === null || m === null ? null : !a.hidden || !m.hidden
         })
         j.cas('(X) sans le drapeau : la copie est connue, mais ni sa tuile, ni sa puce récente, ni la section ne se montrent', '16 tuiles, aucune « Aérographe »',
           { connue: b?.some((x) => x.id === id), tuiles: t.length, aero: t.filter((x) => x.startsWith('Aérographe')), puces, sectionVisible },
@@ -910,7 +939,7 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
       const studioFusain = async (v) => {
         await ouvrirBiblio(page)
         await taperTuile(page, 'Fusain')
-        await page.click('#brosses .grille button[title="Fusain"]')
+        await taperCarte(page, 'Fusain')
         await page.waitForTimeout(200)
         const r = await studioRegler(page, 'Dynamique', 'Vitesse → taille', v)
         await fermerStudio(page)

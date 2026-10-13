@@ -284,6 +284,27 @@ export async function refermerApresTuile(page, outilAvant) {
   if (e1.studio) throw new Error('refermerApresTuile : le Studio est ENCORE ouvert après Échap')
 }
 
+/**
+ * TAPE LA CARTE D'UNE BROSSE dans la bibliothèque OUVERTE (bloc 7, TL) — par son
+ * `title` (« Stylo (p) », le nom d'une perso). La bibliothèque à deux colonnes ne
+ * MONTRE que les cartes du rayon ouvert : une carte cachée l'est parce qu'une
+ * autre famille est affichée, et la main ouvre alors SA famille (`data-rayon`)
+ * avant de taper — le geste de Reda, jamais un clic forcé sur un élément caché.
+ * Sur un arbre d'avant la TL (une grille par famille, tout visible), le clic seul.
+ */
+export async function taperCarte(page, titre, o = {}) {
+  const sel = `#brosses .grille button[title="${titre.replace(/"/g, '\\"')}"]`
+  const rayon = await page.evaluate((s) => {
+    const b = document.querySelector(s)
+    return b instanceof HTMLElement && b.hidden ? (b.dataset.rayon ?? null) : null
+  }, sel)
+  if (rayon !== null) {
+    await page.click(`#bib-rayon-${rayon}`)
+    await page.waitForTimeout(60)
+  }
+  await page.click(sel, o)
+}
+
 /* ─────────────────────── comparer deux images, TOLÉRANT ─────────────────────── */
 
 /**

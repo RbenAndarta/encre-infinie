@@ -674,8 +674,8 @@ await jouer('BANC DES GESTES AUTOUR DU TRAIT DOUX (D1)', async (j) => {
         t0.length === 16 && !t0.includes('Aérographe') && t1.length === 17 && t1.includes('Aérographe') && t2.length === 17 &&
           t3.length === 16 && !t3.includes('Aérographe') && t4.length === 16)
       j.cas('(X) décocher pendant que l’Aérographe est l’outil actif : retour à la brosse d’avant, et c’est DIT',
-        'aerographe → pen, toast « retour à « Stylo (p) » »', { outilAvant, outilApres, toast: toastRetour },
-        outilAvant === 'aerographe' && outilApres === 'pen' && toastRetour.includes('retour à « Stylo (p) »'))
+        'aerographe → pen, toast « retour à « Stylo » » (TL : le nom, jamais la lettre de raccourci)', { outilAvant, outilApres, toast: toastRetour },
+        outilAvant === 'aerographe' && outilApres === 'pen' && toastRetour.includes('retour à « Stylo »') && !/\([a-z]\)/.test(toastRetour))
       j.cas('(X) aucune erreur de page', '[]', erreurs, erreurs.length === 0)
     } finally {
       await fermer()

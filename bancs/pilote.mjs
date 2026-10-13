@@ -33,7 +33,7 @@
  * deux sont rendus côte à côte pour qu'une divergence se voie).
  */
 
-import { bitsModif, frame, outilCourant, refermerApresTuile, refuserPortProtege } from './harnais.mjs'
+import { bitsModif, frame, outilCourant, refermerApresTuile, refuserPortProtege, taperCarte } from './harnais.mjs'
 import { choisirCoupe } from './barre-pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -165,7 +165,7 @@ export async function choisirOutil(page, nom) {
     }
     if (!(await visible(page, '#brosses'))) throw new Error('la bibliothèque de brosses ne s’ouvre pas')
     const avant = await outilCourant(page)
-    await page.click(`#brosses .grille button[title="${o.titre}"]`)
+    await taperCarte(page, o.titre)
     await page.waitForTimeout(80)
     // Refermer : sous une brosse ACTIVE, `#btn-brosse` bascule le popover — sauf
     // si la tuile tapée ÉTAIT l'active : le Studio s'est ouvert, plein écran

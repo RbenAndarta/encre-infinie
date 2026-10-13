@@ -284,3 +284,40 @@ Share (`.brushset`), ou soulever une carte et la déposer dans Files (`03` : car
 4. Bloc d'essai sur le papier du document (proposé) ou sur fond sombre (Procreate) ?
 5. Menus contextuels sombres (cohérence de l'app) ou clairs (iOS/Procreate) ?
 6. Masquer le Doigt jusqu'à l'estompe, plutôt que le laisser grisé ?
+
+## TL livré (13/10) — la bibliothèque à deux colonnes, choix de goût laissés à Reda
+
+Le panneau de la Brosse s'appelle « Bibliothèque » : à gauche les familles (Récentes, Encrage, Croquis, Peinture,
+Marqueurs, [Aérographe], puis sous un filet Mes brosses ; une famille vide est masquée), à droite une carte par
+brosse, son NOM et son TRAIT rendu ; carte active en bleu plein. Tap = choisir (au relâché), le panneau reste ouvert ;
+tap sur l'active = Studio. Appui long, clic droit ou touche Menu : Renommer · Dupliquer · Partager · Réinitialiser ·
+Supprimer (perso, deux temps) — les fonctions de L1/L2a, rien de neuf côté données. La brosse active et la famille
+ouverte reviennent au rechargement (avant : toujours le Stylo). Clavier : ↑↓ dans une colonne, ←→ entre colonnes,
+Entrée choisit, Échap ferme. Banc neuf `banc:biblio-colonnes` (base 42 KO → patch 64/0/4).
+
+Repris après la garde (Sonnet, aucun bloquant chemin chaud) : restauration d'une perso pendant un geste (attend le
+repos, sans toast) ; Dupliquer verrouillé pendant un geste ; tap sur une autre carte menu ouvert = ferme seulement
+(convention TP2) ; messages courts sans lettre de raccourci ; écriture `localStorage` seulement au changement ;
+appui orphelin abandonné au `blur` ; focus rendu à la carte après une action du menu ; contre-preuve tautologique
+remplacée ; 12 cas neufs, dont 7 prouvés rouges sans leur correctif.
+
+Rangé pour la tranche suivante (popover allégé + carré pipette) : sous les colonnes, une rangée « Réglages ⌄ »
+repliée (Taille, Opacité, Lissage, Mémoire, Réinitialiser, Gérer, Exporter, Importer) et le pied (nom, pipette,
+pression), inchangés.
+
+À trancher :
+
+1. **Familles de L1 gardées** (la Plume calligraphique reste dans Encrage ; pas de famille « Calligraphie ») ; pas
+   d'onglet « Importées » (une brosse importée n'est pas distinguée).
+2. **Une perso n'apparaît que dans « Mes brosses »** ; Dupliquer et Importer y mènent.
+3. **Récentes et Mes brosses masquées tant qu'elles sont vides** ; les Récentes se réordonnent à l'ouverture, jamais
+   sous le doigt.
+4. **Choix au relâché** (et non plus au posé) — nécessaire pour que l'appui long sur l'active ouvre le menu et pas le
+   Studio.
+5. **Menu sombre** à gauche de la carte (Procreate les a clairs) ; Réinitialiser toujours actif, il dit le résultat.
+6. **Colonnes de 520 px** de haut, pictogrammes de famille dessinés pour l'occasion.
+
+Restes : balayage, glisser-déposer, épingles, recherche, F2/Suppr, familles éditables (P1) ; grain invisible sur
+les vignettes ; la pastille de la Brosse reste allumée quand le panneau pointe la Gomme (tranche gomme) ; toutes les
+cartes sont peintes à l'ouverture (6 ms pour 16) ; `banc-harmonie` cassé à HEAD, indépendant (il cherche
+`Record<CleDyn, …>` alors que `dynamics.ts` déclare `Record<CleUsine, …>`).

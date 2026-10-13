@@ -84,8 +84,8 @@ import {
   enregistrer as enregistrerStab,
   type CleReglage,
 } from './stabilize'
-import { placerPanneau } from './placement'
-import { poserValeur } from './panneau-ui'
+import { placerPanneau, type Placement } from './placement'
+import { auBoutonUi, poserValeur } from './panneau-ui'
 import { tessellateStroke, type BrushOptions } from './tessellate'
 // `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
 // aucun cycle possible en venant y lire les jetons d'apparence.
@@ -218,6 +218,66 @@ const FAMILLES: Record<FamilleUsine, string> = {
 const ORDRE_FAMILLES = Object.keys(FAMILLES) as FamilleUsine[]
 function estFamille(f: string): f is FamilleUsine {
   return Object.prototype.hasOwnProperty.call(FAMILLES, f)
+}
+
+/**
+ * LES RAYONS DE LA BIBLIOTHÈQUE À DEUX COLONNES (bloc 7, TL) — ce que la colonne
+ * de gauche propose : les Récentes en tête, chaque famille d'usine, puis, sous un
+ * filet, « Mes brosses ». Une brosse d'usine est dans SA famille ; une brosse
+ * perso dans « Mes brosses » et nulle part ailleurs — chaque brosse est dans
+ * exactement un rayon, les Récentes à part. La `famille` qu'une perso porte dans
+ * ses DONNÉES (celle de sa source, L1) ne bouge pas : l'export « Famille » la lit.
+ * Un rayon sans brosse à montrer cache son onglet (l'Aérographe hors du drapeau
+ * Expérimental, des Récentes encore vides, aucune brosse perso).
+ */
+type Rayon = 'recentes' | FamilleUsine | 'perso'
+const RAYONS: Rayon[] = ['recentes', ...ORDRE_FAMILLES, 'perso']
+function estRayon(r: string): r is Rayon {
+  return r === 'recentes' || r === 'perso' || estFamille(r)
+}
+function nomRayon(r: Rayon): string {
+  return r === 'recentes' ? 'Récentes' : r === 'perso' ? 'Mes brosses' : FAMILLES[r]
+}
+/** Le pictogramme de chaque rayon (16 px, trait du thème — l'idiome des icônes
+ * de la barre haute). Des constantes : rien ici ne vient d'un utilisateur. */
+const ICONES_RAYON: Record<Rayon, string> = {
+  recentes: '<circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.6"/>',
+  encrage: '<path d="m13.6 3.6 2.8 2.8-8.6 8.6-3.8 1 1-3.8z"/><path d="m11.6 5.6 2.8 2.8"/>',
+  croquis: '<path d="M4 16l1.4-4.6 7.8-7.8 3.2 3.2-7.8 7.8z"/><path d="m11.6 5.2 3.2 3.2"/>',
+  peinture: '<path d="M16.5 3.5 10 10"/><path d="M9.3 10.7c-1.9.2-3 1.4-3.4 3.9 2.5-.4 3.7-1.5 3.9-3.4z" fill="currentColor" stroke="none"/>',
+  marqueurs: '<rect x="7" y="3.5" width="6" height="8.5" rx="1.2"/><path d="m8 12 .6 4.5h2.8L12 12"/>',
+  aerographe: '<path d="M8 10.5h7v5H8z"/><path d="M11.5 10.5V8"/><circle cx="5" cy="6" r=".8" fill="currentColor"/><circle cx="7.5" cy="4.5" r=".8" fill="currentColor"/><circle cx="4" cy="9" r=".8" fill="currentColor"/>',
+  perso: '<circle cx="10" cy="7" r="3"/><path d="M4.5 16.5a5.5 5.5 0 0 1 11 0"/>',
+}
+/** Le rayon ouvert et la brosse active — des réglages d'INTERFACE, donc
+ * `localStorage`, comme les récentes (TL). */
+const LS_RAYON = 'encre-brosses-famille-v1'
+const LS_BROSSE_ACTIVE = 'encre-brosse-active-v1'
+/** L'APPUI LONG sur une carte de brosse (TL) — celui des cartes de Repères
+ * (TP2) : 500 ms réelles, 8 px écran de tolérance ; le clic natif qui suit est
+ * avalé pendant `AVALE_MS` ; une suppression armée se désarme seule. */
+const APPUI_LONG_MS = 500
+const APPUI_TOLERANCE_PX = 8
+const AVALE_MS = 400
+/** Un appui resté sans relâché plus longtemps que ceci (ms d'horodatage) est
+ * abandonné au posé suivant — un relâché perdu ne tue pas l'appui long. */
+const APPUI_PERIME_MS = 2000
+const SUPPR_ARME_MS = 4000
+/** Une clef d'interface relue — `null` si elle est absente ou si le stockage est
+ * fermé (navigation privée, quota). */
+function lireLs(cle: string): string | null {
+  try {
+    return localStorage.getItem(cle)
+  } catch {
+    return null
+  }
+}
+function ecrireLs(cle: string, v: string): void {
+  try {
+    localStorage.setItem(cle, v)
+  } catch {
+    // navigation privée, quota : la valeur vit le temps de la session
+  }
 }
 
 /**
@@ -492,9 +552,10 @@ const LS_TAPER = 'encre-effilage-v1'
  * un document rouvert dessine avec les réglages qu'on lui a laissés.
  *
  * ⚠️ **CE QUI N'Y EST PAS** : la brosse ACTIVE. On persiste les réglages de
- * chaque brosse, jamais l'outil courant — la brosse active retombe sur le Stylo
- * au rechargement. Non persisté, choix ouvert : c'est dit ici plutôt que
- * découvert à l'usage.
+ * chaque brosse, jamais l'outil courant ici. Depuis la bibliothèque à deux
+ * colonnes (bloc 7, TL), la dernière BROSSE choisie a sa propre clef
+ * (`LS_BROSSE_ACTIVE`) et revient au rechargement ; la gomme et la sélection,
+ * des outils et non des brosses, n'y entrent pas.
  *
  * L'ANCIENNE CLEF EST LUE, JAMAIS ÉCRITE : un utilisateur qui a réglé son
  * effilage hier le retrouve (`loadReglages` retombe sur `loadTaper` quand la
@@ -1415,11 +1476,6 @@ export class Tools {
    * drapeau tombe (`quitterBrosseExperimentale`). Le Pinceau à défaut. */
   private avantExperimentale: IdBrosse = 'paint'
   private brushButtons = new Map<IdBrosse, HTMLButtonElement>()
-  /** La grille de CHAQUE famille (L1), pour y poser les tuiles perso et y remettre
-   * ou en retirer les brosses expérimentales ; et sa section (titre + grille),
-   * masquée quand la famille n'a aucune tuile à montrer. */
-  private grillesFamille = new Map<FamilleUsine, HTMLDivElement>()
-  private sectionsFamille = new Map<FamilleUsine, HTMLDivElement>()
   /** La toile d'aperçu de chaque tuile (B4). Une par brosse, posée avec sa
    * tuile, retirée avec elle (brosse perso supprimée). */
   private vignettes = new Map<IdBrosse, HTMLCanvasElement>()
@@ -1561,10 +1617,74 @@ export class Tools {
   private nomsEnVol = new Set<string>()
   /** Les brosses récentes (8), la plus récente d'abord. */
   private recentes: string[] = lireRecentes()
-  private recentesEl: HTMLDivElement | null = null
-  /** Ce que la rangée des récentes affiche DÉJÀ — elle ne se reconstruit que sur
-   * un vrai changement (liste, noms ou brosse active). */
-  private recentesVu = ''
+
+  // ═══════════ LA BIBLIOTHÈQUE À DEUX COLONNES (bloc 7, TL) ═══════════
+
+  /** Les onglets de la colonne des familles, par rayon, et la liste des cartes —
+   * UNE carte par brosse (celle de `brushButtons`) : un rayon ne crée rien, il
+   * ordonne et montre les cartes qui sont les siennes, et cache les autres. */
+  private ongletsRayon = new Map<Rayon, HTMLButtonElement>()
+  private listeEl: HTMLDivElement | null = null
+  private filetPerso: HTMLDivElement | null = null
+  /** Le rayon CHOISI (persisté) et celui qui est MONTRÉ : un rayon devenu vide
+   * (la dernière perso supprimée) montre celui de la dernière brosse, sans
+   * oublier le choix. */
+  private rayon: Rayon = 'encrage'
+  private rayonAffiche: Rayon = 'encrage'
+  /** Ce que la colonne montre DÉJÀ (rayon, bibliothèque, drapeau, récentes) —
+   * `montrerRayon` n'écrit le DOM que sur un vrai changement. */
+  private rayonVu = ''
+  /** La brosse persistée qui est une PERSO : elle n'existe qu'après le
+   * chargement asynchrone de la base. ÉTAT TRANSITOIRE (leçon n°49) : posé par
+   * `install`, consommé par `chargerPerso` (succès comme échec), oublié dès que
+   * l'utilisateur choisit un outil — un choix fait pendant que la base répond
+   * n'est jamais repris sous lui. */
+  private activeAttendue: IdPerso | null = null
+  /** La brosse active telle que le stockage la porte — `select` n'écrit que si
+   * elle change (un aller-retour Gomme → Stylo ne réécrit rien). */
+  private activeEcrite: string | null = null
+  /** Le verrou de geste SANS toast (`ShellHooks.gesteEnCours`), posé par
+   * `install` : la restauration automatique de la brosse active le lit. */
+  private gesteEnCours: () => boolean = () => false
+  /** Le posé qui vient de FERMER le menu tombait sur une carte : ce geste-là ne
+   * fait que fermer — ni choix, ni Studio (la convention des Repères, TP2).
+   * Posé par `menuDehors`, lu et remis à faux par le posé de la carte. */
+  private fermeAuPose = false
+  /** Le sélecteur de fichier de l'import (L2a), partagé par la rangée
+   * « Importer » et le menu « + ». */
+  private fichierEl: HTMLInputElement | null = null
+  /** LE MENU D'UNE CARTE (ou du « + ») — `#bib-menu`, le matériau du menu de
+   * carte des Repères (TP2). `menuSujet` : la brosse qu'il gère, `'plus'` pour
+   * le menu de l'en-tête, `null` fermé. */
+  private menuEl: HTMLElement | null = null
+  private menuPose: Placement | null = null
+  private menuSujet: IdBrosse | 'plus' | null = null
+  private menuPage: 'actions' | 'nom' = 'actions'
+  /** Le champ du nom ouvert : un posé dehors le VALIDE, Échap l'annule. */
+  private menuValider: (() => void) | null = null
+  /** SUPPRIMER ARMÉ dans le menu (deux temps). ÉTAT TRANSITOIRE (leçon n°49) :
+   * ses sorties — le second tap, la minuterie, toute fermeture du menu
+   * (`fermerMenuBib`, seule à le remettre à faux avec la minuterie). */
+  private menuSuppr = false
+  private menuSupprTimer: ReturnType<typeof setTimeout> | null = null
+  /** UN APPUI SUR UNE CARTE, du posé au relâché — un seul porteur (leçon n°55).
+   * ÉTAT TRANSITOIRE : ses sorties sont le relâché et l'annulation du pointeur
+   * (`appuiFin`), seuls à le remettre à `null`. */
+  private appui: {
+    pointeur: number
+    id: IdBrosse
+    x0: number
+    y0: number
+    t0: number
+    timer: ReturnType<typeof setTimeout>
+    tire: boolean
+    bouge: boolean
+    /** Le posé qui a fermé le menu : il ne choisit rien, n'ouvre rien. */
+    annule: boolean
+  } | null = null
+  /** Le clic natif qui suit un appui long (ou un glissé) ne choisit pas : jusqu'à
+   * cet instant (`performance.now`), le clic d'une carte est avalé. */
+  private avaleJusqua = 0
   /** Faux tant qu'`install` n'a pas fini : la sélection d'ouverture (le Stylo)
    * n'est pas un choix de l'utilisateur, elle n'entre pas dans les récentes. */
   private installe = false
@@ -1754,6 +1874,7 @@ export class Tools {
     this.annoncer = (m) => shell.annoncer(m)
     this.telecharger = (o, n) => shell.telecharger(o, n)
     this.peutChangerOutil = () => shell.canSwitchTool()
+    this.gesteEnCours = () => shell.gesteEnCours()
     // AVANT tout câblage : les réglages persistés doivent être en place quand
     // le premier `refreshControls` recopie le modèle dans le DOM.
     // Le réglage complet d'abord ; l'ancienne clef d'effilage en repli, pour
@@ -2143,56 +2264,49 @@ export class Tools {
      */
     this.accrocheBtn = document.getElementById('btn-accroche') as HTMLButtonElement
 
-    // ——— popover brosses ———
+    // ——— popover brosses : LA BIBLIOTHÈQUE À DEUX COLONNES (bloc 7, TL) ———
     const panneau = document.getElementById('brosses') as HTMLDivElement
-    // Tout ce qui précède le PIED défile dans un corps (bloc 7, T2) : avec des
-    // brosses perso, la bibliothèque dépasse la fenêtre, et le pied — le nom de
-    // l'outil courant, la pipette, la pression — reste à l'écran.
+    // Ouverte par la Gomme, la bibliothèque pointe la Gomme.
+    ancrerPopovers(() => (this.tool === 'eraser' ? 'btn-gomme' : 'btn-brosse'))
+    // L'en-tête, les familles, les cartes (créées ici, rangées par `ranger`).
+    this.installerBibliotheque(panneau)
+    // Les brosses EXPÉRIMENTALES (D1, l'Aérographe) : dans la bibliothèque
+    // seulement si Préférences → Expérimental (ou `?labo=1`). Refait à chaque
+    // changement du réglage, jamais par frame.
+    onExperimental(() => this.ranger())
+    /**
+     * Sous les colonnes, ce qui n'est pas CHOISIR — et qui défile seul (bloc 7,
+     * T2) : les rangées de la gomme sous la gomme, puis LES RÉGLAGES RANGÉS
+     * (TL). Taille, opacité, lissage, mémoire, gérer et partager quittent ce
+     * panneau à la tranche suivante (popover allégé) ; d'ici là ils restent
+     * joignables, repliés derrière une rangée qui dit leur état et les rouvre —
+     * un repli qui ne dure que la session.
+     */
     const host = document.createElement('div')
     host.className = 'panneau-corps'
     panneau.appendChild(host)
-    // Ouverte par la Gomme, la bibliothèque pointe la Gomme.
-    ancrerPopovers(() => (this.tool === 'eraser' ? 'btn-gomme' : 'btn-brosse'))
-    /**
-     * LES RÉCENTES (bibliothèque vivante, L1) — les huit dernières brosses
-     * choisies, en tête du popover (Procreate : le set « Recent »). Reconstruite
-     * par `refreshRecentes`, seulement quand ce qu'elle montre change.
-     */
-    this.recentesEl = document.createElement('div')
-    this.recentesEl.className = 'recentes'
-    host.appendChild(this.recentesEl)
-    /**
-     * ⚠️ LA LISTE DES BOUTONS EST DÉRIVÉE DE `BRUSHES`, et ce n'est pas une
-     * commodité : elle était le SIXIÈME site du défaut que la garde de B1
-     * ferme — une liste plate de `BrushKind`, non vérifiée, et la seule qui se
-     * VOIT. Une brosse absente d'ici aurait existé, se serait persistée, se
-     * serait réglée au Studio… sans jamais pouvoir être choisie.
-     *
-     * L1 : une grille PAR FAMILLE (`FAMILLES`, dans son ordre), chacune sous son
-     * titre — la classe `grille` reste celle de chaque grille, donc le sélecteur
-     * `#brosses .grille button` désigne toujours les tuiles et elles seules. Les
-     * tuiles d'usine sont créées ici, les perso par `ouvrirPerso` ; `ranger` les
-     * pose toutes, dans l'ordre (usine dans l'ordre de la table, puis perso).
-     */
-    for (const f of ORDRE_FAMILLES) {
-      const section = document.createElement('div')
-      section.className = 'famille'
-      const titre = document.createElement('div')
-      titre.className = 'famille-titre'
-      titre.textContent = FAMILLES[f]
-      const grille = document.createElement('div')
-      grille.className = 'grille'
-      section.append(titre, grille)
-      host.appendChild(section)
-      this.grillesFamille.set(f, grille)
-      this.sectionsFamille.set(f, section)
-    }
-    for (const kind of CLES_BROSSE) this.creerTuile(kind)
-    // Les brosses EXPÉRIMENTALES (D1, l'Aérographe) : dans la grille seulement
-    // si Préférences → Expérimental (ou `?labo=1`). Refait à chaque changement
-    // du réglage, jamais par frame.
-    this.ranger()
-    onExperimental(() => this.ranger())
+    const replier = document.createElement('button')
+    replier.type = 'button'
+    replier.id = 'bib-reglages-btn'
+    replier.className = 'bib-replier'
+    replier.title = 'Taille, opacité, lissage, mémoire, gestion et partage de la brosse'
+    replier.setAttribute('aria-expanded', 'false')
+    replier.setAttribute('aria-controls', 'bib-reglages')
+    const replierLab = document.createElement('span')
+    replierLab.textContent = 'Réglages'
+    const replierChevron = document.createElement('span')
+    replierChevron.className = 'ui-chevron'
+    replierChevron.setAttribute('aria-hidden', 'true')
+    replierChevron.textContent = '⌄'
+    replier.append(replierLab, replierChevron)
+    const plis = document.createElement('div')
+    plis.id = 'bib-reglages'
+    plis.hidden = true
+    auBoutonUi(replier, () => {
+      const ouvrir = plis.hidden
+      plis.hidden = !ouvrir
+      replier.setAttribute('aria-expanded', String(ouvrir))
+    })
 
     // T3a : la rangée-curseur du Studio — libellé et valeur sur la ligne 1,
     // piste pleine largeur dessous. La valeur est posée par `refreshControls`,
@@ -2212,7 +2326,7 @@ export class Tools {
       input.title = titre
       input.addEventListener('pointerdown', (ev) => ev.stopPropagation())
       row.append(lab, valeur, input)
-      host.appendChild(row)
+      plis.appendChild(row)
       return input
     }
     this.sizeSlider = reglage('Taille', 'Taille du trait')
@@ -2364,7 +2478,7 @@ export class Tools {
       memRow.appendChild(b)
       this.presetBtns.push(b)
     }
-    host.appendChild(memRow)
+    plis.appendChild(memRow)
 
     const resetRow = document.createElement('div')
     resetRow.className = 'reglage'
@@ -2378,7 +2492,7 @@ export class Tools {
     this.resetBtn.style.cssText = 'padding:4px 0;background:var(--surface)'
     press(this.resetBtn, () => this.reinitialiserBrosse())
     resetRow.append(resetLab, this.resetBtn)
-    host.appendChild(resetRow)
+    plis.appendChild(resetRow)
 
     /**
      * ——— la bibliothèque vivante : dupliquer, renommer, supprimer (L1) ———
@@ -2433,7 +2547,7 @@ export class Tools {
       this.refreshGestion()
     })
     gererRow.append(gererLab, this.dupliquerBtn, this.renommerBtn, this.supprimerBtn)
-    host.appendChild(gererRow)
+    plis.appendChild(gererRow)
 
     /**
      * ——— partager ses brosses : exporter, importer (L2a) ———
@@ -2462,7 +2576,7 @@ export class Tools {
     this.exporterFamilleBtn = bouton('Famille', exporter('famille'))
     this.exporterToutesBtn = bouton('Toutes', exporter('toutes'))
     exporterRow.append(exporterLab, this.exporterBtn, this.exporterFamilleBtn, this.exporterToutesBtn)
-    host.appendChild(exporterRow)
+    plis.appendChild(exporterRow)
     const importerRow = document.createElement('div')
     importerRow.className = 'reglage'
     const importerLab = document.createElement('label')
@@ -2484,12 +2598,19 @@ export class Tools {
     })
     importerBtn.title = importerLab.title
     importerRow.append(importerLab, importerBtn, fichier)
-    host.appendChild(importerRow)
+    plis.appendChild(importerRow)
+    // Le « + » de l'en-tête importe par le MÊME sélecteur (TL).
+    this.fichierEl = fichier
+    // Les réglages rangés ferment le corps, sous les rangées de la gomme.
+    host.append(replier, plis)
     // Tout basculement de popover DÉSARME (fermer le panneau vaut annuler, comme
-    // pour les zones) et rattrape les récentes, qui ne se peignent que visibles.
+    // pour les zones) et ferme le menu d'une carte ; l'OUVERTURE rattrape les
+    // rayons (récentes réordonnées, brosses créées ailleurs) — jamais sous la
+    // main pendant que le panneau est ouvert.
     onPopoverChange(() => {
       this.desarmer()
-      this.refreshRecentes()
+      if (popoverOuvert === 'brosses') this.montrerRayon()
+      else this.fermerMenuBib(false)
     })
 
     /**
@@ -2610,7 +2731,17 @@ export class Tools {
       else this.select(kind, onChange)
     })
 
-    this.select('pen', onChange)
+    /**
+     * LA BROSSE ACTIVE REVIENT (TL) — elle retombait sur le Stylo à chaque
+     * rechargement. Une brosse d'usine est là tout de suite ; une PERSO n'existe
+     * qu'une fois la base lue : le Stylo tient la place quelques millisecondes et
+     * `chargerPerso` la rend (`activeAttendue`). Une clef illisible, une brosse
+     * disparue ou cachée (Expérimental décoché) : le Stylo, comme avant.
+     */
+    const voulue = lireLs(LS_BROSSE_ACTIVE)
+    this.activeEcrite = voulue
+    if (voulue !== null && estPerso(voulue)) this.activeAttendue = voulue
+    this.select(voulue !== null && estMoteur(voulue) && !this.tuileCachee(voulue) ? voulue : 'pen', onChange)
     this.installe = true
     // La bibliothèque PERSO arrive quand sa base répond (asynchrone, quelques ms) :
     // la grille d'usine est déjà utilisable.
@@ -3763,100 +3894,737 @@ export class Tools {
     // Une brosse à couverture d'usine OU perso (une copie de l'Aérographe l'est aussi, L1).
     if (!this.isBrush() || !this.tuileCachee(this.tool as IdBrosse)) return null
     this.select(vers, this.changed)
-    return this.titreDe(vers)
+    // Le NOM, jamais la lettre de raccourci, dans un message (TL).
+    return this.nomCarte(vers)
   }
 
   /**
-   * (RE)POSE LES TUILES DE CHAQUE FAMILLE (L1) — dans l'ordre (usine dans l'ordre
-   * de `BRUSHES`, puis perso dans l'ordre de création), et seulement celles qui se
-   * montrent : une brosse à COUVERTURE, d'usine ou perso, n'y est que sous le
-   * drapeau Expérimental (D1). Une famille sans tuile cache sa section. Le SEUL
-   * site qui place une tuile : installation, drapeau, création, suppression et
+   * (RE)POSE LES CARTES DE LA BIBLIOTHÈQUE (L1, puis TL) — chacune une fois dans
+   * la liste, et seulement celles qui se montrent : une brosse à COUVERTURE,
+   * d'usine ou perso, n'y est que sous le drapeau Expérimental (D1). Le SEUL site
+   * qui place une carte : installation, drapeau, création, suppression et
    * chargement y passent tous — un placement par cas aurait divergé au premier
-   * oubli. Un tap ou le chargement, jamais une frame.
+   * oubli. L'ordre et ce qui se voit sont ceux du RAYON (`montrerRayon`). Un tap
+   * ou le chargement, jamais une frame.
    */
   private ranger(): void {
-    for (const f of ORDRE_FAMILLES) {
-      const grille = this.grillesFamille.get(f)
-      const section = this.sectionsFamille.get(f)
-      if (grille === undefined || section === undefined) continue
-      const ids: IdBrosse[] = []
-      for (const k of CLES_BROSSE) if (BRUSHES[k].famille === f) ids.push(k)
-      for (const id of this.perso.keys()) if (this.familleDe(id) === f) ids.push(id)
-      const tuiles: HTMLButtonElement[] = []
-      for (const id of ids) {
-        const b = this.brushButtons.get(id)
-        if (b === undefined) continue
-        if (this.tuileCachee(id)) {
-          b.remove()
-          continue
-        }
-        // Une tuile qui (re)vient dans la grille se repeint : sa signature est oubliée.
-        if (!b.isConnected) this.vignetteSig.delete(id)
-        tuiles.push(b)
+    for (const [id, b] of this.brushButtons) {
+      if (this.tuileCachee(id)) {
+        b.remove()
+        continue
       }
-      grille.append(...tuiles)
-      section.style.display = tuiles.length === 0 ? 'none' : ''
+      if (b.isConnected) continue
+      // Une carte qui (re)vient dans la liste se repeint : sa signature est oubliée.
+      this.vignetteSig.delete(id)
+      this.listeEl?.appendChild(b)
     }
+    this.montrerRayon()
     this.refreshVignettes()
-    // Les récentes suivent la même règle de visibilité (mémoïsées : un appel de trop ne coûte rien).
-    this.refreshRecentes()
     // Et la rangée de partage, dont les comptes suivent la bibliothèque (mémoïsée, L2a).
     this.refreshGestion()
   }
 
   /**
-   * UNE TUILE DE LA BIBLIOTHÈQUE — d'usine ou perso, par le MÊME constructeur
+   * UNE CARTE DE LA BIBLIOTHÈQUE — d'usine ou perso, par le MÊME constructeur
    * (leçon n°66 : deux constructeurs divergent au premier champ ajouté). Elle
-   * n'est pas placée ici : c'est `ranger` qui la pose dans sa famille.
+   * n'est pas placée ici : c'est `ranger` qui la pose.
+   *
+   * TL : la carte NOMME (le nom court, sans la lettre de raccourci — elle reste
+   * dans l'infobulle) et MONTRE (le trait rendu par la brosse, B4, sous le nom).
+   * `aria-label` dit le nom et son rayon (« Plume d'encrage, Encrage »).
    */
   private creerTuile(id: IdBrosse): void {
     const b = document.createElement('button')
+    b.type = 'button'
     b.title = this.titreDe(id)
-    /**
-     * Le nom complet DOIT rester lisible sans souris depuis que le texte de
-     * la tuile a disparu : `title` est une infobulle, elle ne se survole pas
-     * au doigt et aucun lecteur d'écran n'en fait un nom fiable. La tuile
-     * porte donc son nom en `aria-label` — c'est ce qui remplace le libellé,
-     * pas le dessin.
-     */
-    b.setAttribute('aria-label', this.titreDe(id))
-    /**
-     * La vignette COUVRE la tuile, plutôt que d'occuper un flux dans son
-     * padding : la surface d'aperçu est alors exactement le bouton, quelle que
-     * soit la feuille de style, et la tranche ne touche pas une ligne
-     * d'`index.html`. Quatre précautions, chacune pour un défaut VU :
-     *
-     * - ⚠️ `width`/`height` à 100 %, ET PAS SEULEMENT `inset: 0`. Un canvas est
-     *   un élément REMPLACÉ : en position absolue avec `left` et `right` posés
-     *   mais `width: auto`, il ne s'étire pas comme une div — il prend sa
-     *   taille INTRINSÈQUE, c'est-à-dire 300 × 150. Mesuré au banc : seize
-     *   toiles de 300 × 150 débordant de tuiles de 60 × 42, chacune par-dessus
-     *   ses voisines. Le trait était pourtant bien dessiné et les seize
-     *   empreintes bien distinctes — un cas qui ne regarde que l'encre serait
-     *   passé au vert sur cette bouillie ;
-     * - `border-radius: inherit` — un rectangle plein sur un bouton arrondi
-     *   déborde de ses coins ;
-     * - `pointer-events: none` — la cible du clic reste le BOUTON, sinon
-     *   l'`event.target` du geste devient la toile ;
-     * - `display: block` — un canvas est `inline` par défaut, il traîne une
-     *   ligne de base sous lui.
-     */
+    b.setAttribute('role', 'option')
+    b.setAttribute('aria-selected', 'false')
+    b.tabIndex = -1
+    b.dataset.rayon = this.rayonDe(id)
+    b.setAttribute('aria-label', `${this.nomCarte(id)}, ${nomRayon(this.rayonDe(id))}`)
+    const nom = document.createElement('span')
+    nom.className = 'bib-nom'
+    nom.textContent = this.nomCarte(id)
+    // La toile prend la largeur de la carte et 40 px de haut (feuille) ; elle ne
+    // reçoit jamais le geste (`pointer-events: none`) : la cible reste la carte.
     const vig = document.createElement('canvas')
-    vig.style.cssText =
-      'position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit;pointer-events:none'
-    b.style.position = 'relative'
-    b.appendChild(vig)
+    vig.setAttribute('aria-hidden', 'true')
+    b.append(nom, vig)
     this.vignettes.set(id, vig)
-    // Geste Procreate : la bibliothèque CHOISIT ; un second tap sur la brosse
-    // DÉJÀ active ouvre son éditeur (le Studio). Une entrée par intention.
+    /**
+     * Geste Procreate : un TAP CHOISIT et le panneau reste ouvert ; un tap sur la
+     * brosse DÉJÀ active ouvre son éditeur (le Studio) ; l'APPUI LONG (ou le clic
+     * droit, ou la touche Menu) ouvre le menu de la carte. Le choix part donc au
+     * CLIC — au relâché — et plus au posé : un appui long sur la carte active
+     * ouvrirait le Studio avant que le menu ait pu naître.
+     */
     b.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation()
       ev.preventDefault()
+      this.appuiDebut(ev, id)
+    })
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      if (performance.now() < this.avaleJusqua) {
+        this.avaleJusqua = 0
+        return
+      }
+      // Le tap sur la carte dont le menu est ouvert le REFERME, rien d'autre.
+      if (this.menuSujet === id) {
+        this.fermerMenuBib(true)
+        return
+      }
       if (this.tool === id) toggleStudio()
       else this.select(id, this.changed)
     })
+    b.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault()
+      ev.stopPropagation()
+      // Le clic droit (et l'appui long des navigateurs qui le traduisent ainsi)
+      // EST l'appui long : l'appui en cours a tiré.
+      if (this.appui !== null) {
+        clearTimeout(this.appui.timer)
+        this.appui.tire = true
+      }
+      this.ouvrirMenuBib(id)
+    })
+    b.addEventListener('keydown', (ev) => this.clavierCarte(ev, id))
     this.brushButtons.set(id, b)
+  }
+
+  /** Le nom d'une CARTE : celui de la table sans sa lettre de raccourci
+   * (« Stylo (p) » → « Stylo »), ou le nom donné à une brosse perso. */
+  private nomCarte(id: IdBrosse): string {
+    return estPerso(id) ? this.nomDe(id) : BRUSHES[id].title.replace(/ \([a-z]\)$/, '')
+  }
+
+  /** Le rayon d'une brosse (hors Récentes) : sa famille d'usine, ou « Mes brosses ». */
+  private rayonDe(id: IdBrosse): Rayon {
+    return estPerso(id) ? 'perso' : BRUSHES[id].famille
+  }
+
+  /**
+   * L'EN-TÊTE ET LES DEUX COLONNES (TL) — titre et « + », la liste des rayons
+   * (`tablist`, dans l'ordre de `RAYONS`, un filet avant « Mes brosses »), la
+   * liste des cartes (`listbox`), puis les cartes d'usine et le menu de carte.
+   * Une fois, à l'installation.
+   */
+  private installerBibliotheque(panneau: HTMLDivElement): void {
+    const r = lireLs(LS_RAYON)
+    const active = lireLs(LS_BROSSE_ACTIVE)
+    // Aucun choix gardé : le rayon de la brosse qui va être active.
+    this.rayon = r !== null && estRayon(r) ? r : active !== null && estPerso(active) ? 'perso' : active !== null && estMoteur(active) ? BRUSHES[active].famille : 'encrage'
+    this.rayonAffiche = this.rayon
+
+    const entete = document.createElement('div')
+    entete.className = 'entete'
+    const titre = document.createElement('span')
+    titre.id = 'bib-titre'
+    titre.textContent = 'Bibliothèque'
+    const plus = document.createElement('button')
+    plus.type = 'button'
+    plus.id = 'bib-plus'
+    plus.textContent = '+'
+    plus.title = 'Dupliquer la brosse, importer des brosses'
+    plus.setAttribute('aria-haspopup', 'menu')
+    plus.setAttribute('aria-expanded', 'false')
+    auBoutonUi(plus, () => {
+      if (this.menuSujet === 'plus') this.fermerMenuBib(true)
+      else this.ouvrirMenuBib('plus')
+    })
+    entete.append(titre, plus)
+
+    const colonnes = document.createElement('div')
+    colonnes.className = 'bib-colonnes'
+    const familles = document.createElement('div')
+    familles.className = 'bib-familles'
+    familles.setAttribute('role', 'tablist')
+    familles.setAttribute('aria-orientation', 'vertical')
+    familles.setAttribute('aria-label', 'Familles de brosses')
+    for (const rayon of RAYONS) {
+      if (rayon === 'perso') {
+        this.filetPerso = document.createElement('div')
+        this.filetPerso.className = 'bib-filet'
+        this.filetPerso.setAttribute('role', 'presentation')
+        familles.appendChild(this.filetPerso)
+      }
+      const o = document.createElement('button')
+      o.type = 'button'
+      o.id = `bib-rayon-${rayon}`
+      o.dataset.rayon = rayon
+      o.setAttribute('role', 'tab')
+      o.setAttribute('aria-selected', 'false')
+      o.setAttribute('aria-controls', 'bib-cartes')
+      o.tabIndex = -1
+      o.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES_RAYON[rayon]}</svg>`
+      const nom = document.createElement('span')
+      nom.textContent = nomRayon(rayon)
+      o.appendChild(nom)
+      auBoutonUi(o, () => this.ouvrirRayon(rayon))
+      o.addEventListener('keydown', (ev) => this.clavierOnglet(ev, rayon))
+      familles.appendChild(o)
+      this.ongletsRayon.set(rayon, o)
+    }
+    const liste = document.createElement('div')
+    liste.id = 'bib-cartes'
+    // `grille` : le nom que les bancs et les pilotes visent depuis B4 (`#brosses
+    // .grille button[title=…]`), gardé — une carte par brosse, toutes dedans.
+    liste.className = 'grille'
+    liste.setAttribute('role', 'listbox')
+    this.listeEl = liste
+    colonnes.append(familles, liste)
+    panneau.append(entete, colonnes)
+    // ⚠️ LES CARTES SONT DÉRIVÉES DE `BRUSHES` (garde de B1) : une brosse absente
+    // d'ici existerait, se persisterait, se réglerait au Studio… sans jamais
+    // pouvoir être choisie. Les perso naissent par `ouvrirPerso`.
+    for (const kind of CLES_BROSSE) this.creerTuile(kind)
+    this.ranger()
+    // Un appui dont le relâché n'arrivera jamais (changement d'onglet, de
+    // fenêtre) est abandonné : il bloquerait l'appui long suivant.
+    window.addEventListener('blur', () => this.abandonnerAppui())
+
+    // Le menu d'une carte et celui du « + » : une seule surface, posée contre ce
+    // qui l'a ouvert, pointe comprise (`placement.ts`).
+    const m = document.getElementById('bib-menu')
+    if (m === null) {
+      console.warn('[encre] bibliothèque : menu de carte absent du DOM')
+      return
+    }
+    this.menuEl = m
+    this.menuPose = placerPanneau(m, {
+      ancre: () => this.ancreMenu(),
+      cote: () => (this.menuSujet === 'plus' ? 'bas' : 'gauche'),
+      align: 'debut',
+      pointe: true,
+      ouvert: () => this.menuSujet !== null,
+    })
+    // Le posé reste au menu : ni filets du canvas (leçon n°70), ni fermeture.
+    m.addEventListener('pointerdown', (e) => e.stopPropagation())
+    // ↑/↓/Début/Fin entre les rangées, Tab ferme (Échap : `menuEchap`) ; toute
+    // touche s'arrête ici — les raccourcis de la toile n'agissent pas derrière.
+    m.addEventListener('keydown', (e) => {
+      if (this.menuSujet === null) return
+      e.stopPropagation()
+      if (this.menuPage === 'nom') return
+      const rangees = [...m.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+      const i = rangees.indexOf(document.activeElement as HTMLButtonElement)
+      const viser = (k: number): void => rangees[(k + rangees.length) % rangees.length]?.focus({ preventScroll: false })
+      if (e.key === 'ArrowDown') viser(i + 1)
+      else if (e.key === 'ArrowUp') viser(i < 0 ? -1 : i - 1)
+      else if (e.key === 'Home') viser(0)
+      else if (e.key === 'End') viser(-1)
+      else if (e.key === 'Tab') {
+        this.fermerMenuBib(true)
+        return
+      } else return
+      e.preventDefault()
+    })
+    // Le focus parti AILLEURS (ni le menu, ni ce qui l'a ouvert) : le menu ne
+    // reste pas ouvert sans clavier — le champ du nom valide en partant.
+    m.addEventListener('focusout', (e) => {
+      const vers = e.relatedTarget
+      if (this.menuSujet === null || !(vers instanceof Node) || m.contains(vers) || this.ancreMenu()?.contains(vers) === true) return
+      if (this.menuValider !== null) this.menuValider()
+      else this.fermerMenuBib(false)
+    })
+  }
+
+  /** Les brosses de chaque rayon, dans l'ordre d'affichage — Récentes par
+   * récence, une famille dans l'ordre de la table, Mes brosses par création.
+   * Seulement celles qui se montrent (`tuileCachee`). Alloue : un tap. */
+  private membresRayons(): Map<Rayon, IdBrosse[]> {
+    const m = new Map<Rayon, IdBrosse[]>()
+    for (const r of RAYONS) m.set(r, [])
+    for (const x of this.recentes) if (this.existe(x) && !this.tuileCachee(x)) m.get('recentes')!.push(x)
+    for (const k of CLES_BROSSE) if (!this.tuileCachee(k)) m.get(BRUSHES[k].famille)!.push(k)
+    for (const id of this.perso.keys()) if (!this.tuileCachee(id)) m.get('perso')!.push(id)
+    return m
+  }
+
+  /**
+   * LA COLONNE DES CARTES MONTRE SON RAYON (TL) : les cartes du rayon, dans son
+   * ordre, puis toutes les autres CACHÉES (`hidden`) — une carte par brosse
+   * dans la liste, jamais une copie. Un rayon sans carte cache son onglet ; un
+   * rayon choisi devenu vide montre celui de la dernière brosse. Mémoïsée :
+   * n'écrit qu'à un vrai changement. Appelée au tap d'un onglet, à l'ouverture
+   * du panneau et par `ranger` — JAMAIS au choix d'une carte : les Récentes ne
+   * se réordonnent pas sous le doigt, elles le font à la prochaine ouverture.
+   */
+  private montrerRayon(): void {
+    const liste = this.listeEl
+    if (liste === null) return
+    let cle = `${this.rayon}|${this.lastBrush}|${this.versionBiblio}|${experimentalActif()}`
+    for (const x of this.recentes) cle += `|${x}`
+    if (cle === this.rayonVu) return
+    this.rayonVu = cle
+    const membres = this.membresRayons()
+    const vide = (r: Rayon): boolean => (membres.get(r)?.length ?? 0) === 0
+    for (const [r, o] of this.ongletsRayon) o.hidden = vide(r)
+    if (this.filetPerso !== null) this.filetPerso.hidden = vide('perso')
+    let affiche = this.rayon
+    if (vide(affiche)) affiche = this.rayonDe(this.lastBrush)
+    if (vide(affiche)) affiche = 'encrage'
+    const change = affiche !== this.rayonAffiche
+    this.rayonAffiche = affiche
+    const montres = membres.get(affiche) ?? []
+    const dedans = new Set<IdBrosse>(montres)
+    const ordre: HTMLButtonElement[] = []
+    for (const id of montres) {
+      const b = this.brushButtons.get(id)
+      if (b === undefined) continue
+      b.hidden = false
+      ordre.push(b)
+    }
+    for (const [id, b] of this.brushButtons) {
+      if (!b.isConnected || dedans.has(id)) continue
+      b.hidden = true
+      ordre.push(b)
+    }
+    // Déplacer une carte la retire du DOM un instant (elle perdrait le focus) :
+    // on ne réordonne que si l'ordre a changé.
+    let pareil = liste.children.length === ordre.length
+    for (let i = 0; pareil && i < ordre.length; i++) pareil = liste.children[i] === ordre[i]
+    if (!pareil) liste.append(...ordre)
+    for (const [r, o] of this.ongletsRayon) {
+      const a = r === affiche
+      o.classList.toggle('actif', a)
+      o.setAttribute('aria-selected', String(a))
+      o.tabIndex = a ? 0 : -1
+    }
+    liste.setAttribute('aria-labelledby', `bib-rayon-${affiche}`)
+    if (change) liste.scrollTop = 0
+    this.rovingCartes()
+  }
+
+  /** L'onglet choisi : le rayon ouvert, gardé pour la prochaine fois. */
+  private ouvrirRayon(r: Rayon): void {
+    this.fermerMenuBib(false)
+    this.rayon = r
+    ecrireLs(LS_RAYON, r)
+    this.montrerRayon()
+  }
+
+  /** Une seule carte atteignable au Tab : l'active si elle se montre, sinon la
+   * première du rayon (le « tabindex itinérant » d'une `listbox`). Un tap. */
+  private rovingCartes(): void {
+    const montrees = this.cartesMontrees()
+    const active = this.brushButtons.get(this.tool as IdBrosse)
+    const cible = active !== undefined && montrees.includes(active) ? active : (montrees[0] ?? null)
+    for (const c of this.brushButtons.values()) c.tabIndex = c === cible ? 0 : -1
+  }
+
+  /** Les cartes du rayon montré, dans l'ordre de la liste. Alloue : un tap ou
+   * une touche. */
+  private cartesMontrees(): HTMLButtonElement[] {
+    const out: HTMLButtonElement[] = []
+    for (const e of this.listeEl?.children ?? []) if (e instanceof HTMLButtonElement && !e.hidden) out.push(e)
+    return out
+  }
+
+  /** Fait défiler la liste pour que la carte se voie — sa liste seule (jamais
+   * `scrollIntoView`, qui ferait défiler ses ancêtres). Panneau ouvert. */
+  private montrerCarte(b: HTMLElement): void {
+    const liste = this.listeEl
+    if (liste === null || b.hidden || !b.isConnected) return
+    const l = liste.getBoundingClientRect()
+    const c = b.getBoundingClientRect()
+    if (c.top < l.top) liste.scrollTop -= l.top - c.top
+    else if (c.bottom > l.bottom) liste.scrollTop += c.bottom - l.bottom
+  }
+
+  /** LE CLAVIER DES ONGLETS : ↑/↓/Début/Fin passent d'un rayon à l'autre et
+   * l'ouvrent ; → va aux cartes. Entrée et Espace : le tap (`auBoutonUi`). */
+  private clavierOnglet(ev: KeyboardEvent, r: Rayon): void {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    const onglets = RAYONS.map((x) => this.ongletsRayon.get(x)).filter((o): o is HTMLButtonElement => o !== undefined && !o.hidden)
+    const i = onglets.findIndex((o) => o.dataset.rayon === r)
+    let vers = -1
+    if (ev.key === 'ArrowDown') vers = Math.min(onglets.length - 1, i + 1)
+    else if (ev.key === 'ArrowUp') vers = Math.max(0, i - 1)
+    else if (ev.key === 'Home') vers = 0
+    else if (ev.key === 'End') vers = onglets.length - 1
+    else if (ev.key === 'ArrowRight') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      const c = this.cartesMontrees().find((b) => b.tabIndex === 0) ?? this.cartesMontrees()[0]
+      if (c !== undefined) {
+        c.focus({ preventScroll: true })
+        this.montrerCarte(c)
+      }
+      return
+    } else if (ev.key === 'ArrowLeft') {
+      // Rien à gauche : la flèche ne part pas au nudge d'une sélection derrière.
+      ev.preventDefault()
+      ev.stopPropagation()
+      return
+    } else return
+    ev.preventDefault()
+    ev.stopPropagation()
+    const o = onglets[vers]
+    if (o === undefined) return
+    this.ouvrirRayon(o.dataset.rayon as Rayon)
+    o.focus({ preventScroll: true })
+  }
+
+  /** LE CLAVIER DES CARTES : ↑/↓/Début/Fin d'une carte à l'autre, ← revient aux
+   * familles, Menu (ou ⇧F10) ouvre le menu de la carte. Entrée choisit : le
+   * rejeu du tap (focus clavier) ou le clic natif (focus souris). */
+  private clavierCarte(ev: KeyboardEvent, id: IdBrosse): void {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    if (ev.key === 'Enter') {
+      // Entrée native (focus souris) reste à la carte : elle ne valide pas une
+      // sélection derrière le panneau (le motif des cartes de Repères).
+      ev.stopPropagation()
+      return
+    }
+    if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
+      ev.preventDefault()
+      ev.stopPropagation()
+      this.ouvrirMenuBib(id)
+      return
+    }
+    const cartes = this.cartesMontrees()
+    const i = cartes.findIndex((b) => b === this.brushButtons.get(id))
+    let vers = -1
+    if (ev.key === 'ArrowDown') vers = Math.min(cartes.length - 1, i + 1)
+    else if (ev.key === 'ArrowUp') vers = Math.max(0, i - 1)
+    else if (ev.key === 'Home') vers = 0
+    else if (ev.key === 'End') vers = cartes.length - 1
+    else if (ev.key === 'ArrowLeft') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      this.ongletsRayon.get(this.rayonAffiche)?.focus({ preventScroll: true })
+      return
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      return
+    } else return
+    ev.preventDefault()
+    ev.stopPropagation()
+    const c = cartes[vers]
+    if (c === undefined) return
+    for (const b of cartes) b.tabIndex = b === c ? 0 : -1
+    c.focus({ preventScroll: true })
+    this.montrerCarte(c)
+  }
+
+  // ——— l'appui sur une carte : tap, appui long ———
+
+  private appuiDebut(ev: PointerEvent, id: IdBrosse): void {
+    const ferme = this.fermeAuPose
+    this.fermeAuPose = false
+    if (ev.button !== 0) return
+    if (this.appui !== null) {
+      // Un second doigt pendant un appui n'est pas un geste neuf — sauf si cet
+      // appui a perdu son relâché depuis longtemps (il serait mort pour toujours).
+      if (ev.timeStamp - this.appui.t0 < APPUI_PERIME_MS) return
+      this.abandonnerAppui()
+    }
+    // Le posé qui a fermé le menu ne fait que ça : son clic est avalé.
+    this.avaleJusqua = ferme ? Infinity : 0
+    this.appui = {
+      pointeur: ev.pointerId,
+      id,
+      x0: ev.clientX,
+      y0: ev.clientY,
+      t0: ev.timeStamp,
+      timer: setTimeout(() => this.appuiLong(), APPUI_LONG_MS),
+      tire: false,
+      bouge: false,
+      annule: ferme,
+    }
+    window.addEventListener('pointermove', this.appuiBouge)
+    window.addEventListener('pointerup', this.appuiFin)
+    window.addEventListener('pointercancel', this.appuiFin)
+  }
+
+  /** L'appui tombe sans rien décider (perte de focus de la fenêtre, appui périmé). */
+  private abandonnerAppui(): void {
+    const a = this.appui
+    if (a === null) return
+    clearTimeout(a.timer)
+    this.appui = null
+    this.avaleJusqua = 0
+    window.removeEventListener('pointermove', this.appuiBouge)
+    window.removeEventListener('pointerup', this.appuiFin)
+    window.removeEventListener('pointercancel', this.appuiFin)
+  }
+
+  private appuiLong(): void {
+    const a = this.appui
+    if (a === null || a.bouge || a.annule) return
+    a.tire = true
+    this.avaleJusqua = Infinity
+    this.ouvrirMenuBib(a.id)
+  }
+
+  /** Bougé avant le terme : un défilement, ou une main qui glisse — plus un tap. */
+  private readonly appuiBouge = (e: PointerEvent): void => {
+    const a = this.appui
+    if (a === null || e.pointerId !== a.pointeur) return
+    // Bouton relevé ailleurs (relâché hors de la fenêtre) : l'appui est fini.
+    if (e.buttons === 0) {
+      this.appuiFin(e)
+      return
+    }
+    if (a.tire || a.bouge || Math.hypot(e.clientX - a.x0, e.clientY - a.y0) <= APPUI_TOLERANCE_PX) return
+    clearTimeout(a.timer)
+    a.bouge = true
+  }
+
+  private readonly appuiFin = (e: PointerEvent): void => {
+    const a = this.appui
+    if (a === null || e.pointerId !== a.pointeur) return
+    // LA DURÉE SE LIT SUR LES HORODATAGES (le motif des Repères) : sous une frame
+    // longue, le relâché peut passer avant un minuteur pourtant échu.
+    if (e.type === 'pointerup' && !a.tire && !a.bouge && !a.annule && e.timeStamp - a.t0 >= APPUI_LONG_MS) {
+      clearTimeout(a.timer)
+      this.appuiLong()
+    }
+    // Le clic natif de ce relâché (s'il vient) est avalé jusqu'à `AVALE_MS`.
+    this.avaleJusqua = a.tire || a.bouge || a.annule ? performance.now() + AVALE_MS : 0
+    clearTimeout(a.timer)
+    this.appui = null
+    window.removeEventListener('pointermove', this.appuiBouge)
+    window.removeEventListener('pointerup', this.appuiFin)
+    window.removeEventListener('pointercancel', this.appuiFin)
+  }
+
+  // ——— le menu d'une carte, et celui du « + » ———
+
+  /** Ce que vise le menu ouvert : sa carte, ou le « + ». */
+  private ancreMenu(): HTMLElement | null {
+    const s = this.menuSujet
+    if (s === null) return null
+    if (s === 'plus') return document.getElementById('bib-plus')
+    return this.brushButtons.get(s) ?? null
+  }
+
+  private ouvrirMenuBib(sujet: IdBrosse | 'plus'): void {
+    const m = this.menuEl
+    if (m === null || popoverOuvert !== 'brosses' || this.menuSujet === sujet) return
+    if (sujet !== 'plus' && !this.existe(sujet)) return
+    this.fermerMenuBib(false)
+    this.menuSujet = sujet
+    this.menuPage = 'actions'
+    m.hidden = false
+    this.construireMenuBib()
+    if (sujet === 'plus') this.ancreMenu()?.setAttribute('aria-expanded', 'true')
+    this.menuPose?.actualiser()
+    document.addEventListener('pointerdown', this.menuDehors, true)
+    window.addEventListener('keydown', this.menuEchap, true)
+    this.listeEl?.addEventListener('scroll', this.menuDefile)
+  }
+
+  /** Ferme le menu, sans rien faire de plus ; `rendreFocus` le rend à ce qui
+   * l'a ouvert. La SEULE sortie de ses états (page, champ, suppression armée). */
+  private fermerMenuBib(rendreFocus: boolean): void {
+    if (this.menuSujet === null) return
+    const ancre = this.ancreMenu()
+    this.menuSujet = null
+    this.menuValider = null
+    this.menuSuppr = false
+    if (this.menuSupprTimer !== null) clearTimeout(this.menuSupprTimer)
+    this.menuSupprTimer = null
+    if (this.menuEl !== null) {
+      this.menuEl.hidden = true
+      this.menuEl.textContent = ''
+    }
+    this.menuPose?.liberer()
+    document.removeEventListener('pointerdown', this.menuDehors, true)
+    window.removeEventListener('keydown', this.menuEchap, true)
+    this.listeEl?.removeEventListener('scroll', this.menuDefile)
+    if (ancre?.id === 'bib-plus') ancre.setAttribute('aria-expanded', 'false')
+    if (rendreFocus && ancre !== null && ancre.isConnected && !ancre.hidden) ancre.focus({ preventScroll: true })
+  }
+
+  /** Un posé hors du menu et de ce qui l'a ouvert le ferme — le champ du nom
+   * ouvert, il VALIDE d'abord. Sur sa carte, c'est le clic de la carte qui ferme. */
+  private readonly menuDehors = (e: PointerEvent): void => {
+    const t = e.target
+    if (this.menuSujet === null || this.menuEl === null || !(t instanceof Node)) return
+    if (this.menuEl.contains(t) || this.ancreMenu()?.contains(t) === true) return
+    // Sur une AUTRE carte : ce posé ferme, et rien d'autre (TP2, Repères).
+    if (t instanceof Element && this.listeEl?.contains(t) === true && t.closest('[role="option"]') !== null) this.fermeAuPose = true
+    if (this.menuValider !== null) this.menuValider()
+    else this.fermerMenuBib(false)
+  }
+
+  /** ÉCHAP FERME LE MENU SEUL (en capture, avant la chaîne d'Échap de `main.ts`,
+   * qui fermerait la bibliothèque) ; dans le champ du nom, c'est l'annulation. */
+  private readonly menuEchap = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || this.menuSujet === null) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    this.fermerMenuBib(true)
+  }
+
+  /** La liste défile sous le menu d'une carte : il ne la viserait plus. */
+  private readonly menuDefile = (): void => {
+    if (this.menuSujet !== null && this.menuSujet !== 'plus') this.fermerMenuBib(false)
+  }
+
+  /** Une rangée du menu ; l'action part au clic (le tap, ou le rejeu du clavier). */
+  private rangeeMenu(parent: HTMLElement, libelle: string, action: () => void, titre?: string): HTMLButtonElement {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.setAttribute('role', 'menuitem')
+    b.textContent = libelle
+    if (titre !== undefined) b.title = titre
+    b.addEventListener('click', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      action()
+    })
+    parent.appendChild(b)
+    return b
+  }
+
+  /** Le focus clavier rendu à une carte après une action de son menu (ou à la
+   * copie qu'il vient de créer) — si elle se montre. */
+  private focaliserCarte(id: IdBrosse | null): void {
+    const b = id === null ? undefined : this.brushButtons.get(id)
+    if (b === undefined || !b.isConnected || b.hidden) return
+    for (const c of this.brushButtons.values()) c.tabIndex = c === b ? 0 : -1
+    b.focus({ preventScroll: true })
+    this.montrerCarte(b)
+  }
+
+  /** Agir sur la brosse d'une carte qui n'est pas l'active (Dupliquer,
+   * Partager, Réinitialiser agissent sur la brosse COURANTE, L1/L2a) : on la
+   * choisit d'abord — sous le verrou de geste, comme un bouton d'outil. */
+  private prendre(id: IdBrosse): boolean {
+    // Le verrou de geste D'ABORD, même sur la brosse déjà active : on ne duplique
+    // ni ne réinitialise pendant un geste (le refus est annoncé).
+    if (!this.peutChangerOutil()) return false
+    if (this.tool === id) return true
+    if (!this.existe(id) || this.tuileCachee(id)) return false
+    this.select(id, this.changed)
+    return this.tool === id
+  }
+
+  /** Construit la page courante du menu, depuis le MODÈLE, et donne le focus à
+   * sa première rangée (ou au champ du nom). */
+  private construireMenuBib(): void {
+    const m = this.menuEl
+    const s = this.menuSujet
+    if (m === null || s === null) return
+    this.menuValider = null
+    this.menuSuppr = false
+    if (this.menuSupprTimer !== null) clearTimeout(this.menuSupprTimer)
+    this.menuSupprTimer = null
+    m.textContent = ''
+    if (s === 'plus') {
+      m.setAttribute('aria-label', 'Bibliothèque')
+      const corps = document.createElement('div')
+      corps.className = 'pel-menu-corps'
+      corps.setAttribute('role', 'none')
+      const dup = this.rangeeMenu(corps, 'Dupliquer la brosse', () => {
+        this.fermerMenuBib(false)
+        if (!this.peutChangerOutil()) return
+        this.focaliserCarte(this.dupliquerBrosse())
+      })
+      if (!this.isBrush()) {
+        dup.disabled = true
+        dup.title = 'La gomme et les outils de sélection ne se dupliquent pas'
+      } else dup.title = `Une copie de « ${this.nomDe(this.tool)} », dans Mes brosses`
+      this.rangeeMenu(corps, 'Importer des brosses…', () => {
+        this.fermerMenuBib(false)
+        this.desarmer()
+        this.fichierEl?.click()
+      }, `Un fichier ${EXT_BROSSE} ou ${EXT_BROSSES}`)
+      m.appendChild(corps)
+      m.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+      return
+    }
+    const id = s
+    const nom = this.nomCarte(id)
+    m.setAttribute('aria-label', `Brosse « ${nom} »`)
+    if (this.menuPage === 'nom' && estPerso(id)) {
+      const champ = document.createElement('input')
+      champ.type = 'text'
+      champ.value = this.nomDe(id)
+      champ.maxLength = NOM_BROSSE_MAX
+      champ.setAttribute('aria-label', 'Nom de la brosse')
+      const valider = (): void => {
+        const v = champ.value
+        this.fermerMenuBib(true)
+        if (v.trim() === '' || v === this.nomDe(id)) return
+        const refus = this.renommerBrosse(id, v)
+        if (refus !== null) this.annoncer(`Renommage refusé : ${refus}`)
+      }
+      this.menuValider = valider
+      // Entrée valide ; Échap annule (`menuEchap`, en capture).
+      champ.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return
+        e.preventDefault()
+        valider()
+      })
+      m.appendChild(champ)
+      champ.focus({ preventScroll: true })
+      champ.select()
+      return
+    }
+    const corps = document.createElement('div')
+    corps.className = 'pel-menu-corps'
+    corps.setAttribute('role', 'none')
+    const perso = estPerso(id)
+    if (perso) {
+      this.rangeeMenu(corps, 'Renommer', () => {
+        this.menuPage = 'nom'
+        this.construireMenuBib()
+        this.menuPose?.actualiser()
+      })
+    }
+    this.rangeeMenu(corps, 'Dupliquer', () => {
+      this.fermerMenuBib(false)
+      if (this.prendre(id)) this.focaliserCarte(this.dupliquerBrosse())
+    }, 'Une copie réglable, dans Mes brosses')
+    this.rangeeMenu(corps, 'Partager', () => {
+      this.fermerMenuBib(false)
+      if (!this.prendre(id)) return
+      this.focaliserCarte(id)
+      void this.exporterBrosses('brosse').then((r) => {
+        if (!r.ok && r.refus !== null) this.annoncer(r.refus)
+      })
+    }, `Un fichier ${EXT_BROSSE}`)
+    this.rangeeMenu(corps, 'Réinitialiser', () => {
+      this.fermerMenuBib(false)
+      if (!this.prendre(id)) return
+      this.focaliserCarte(id)
+      // Le succès se DIT (leçon n°64) : un retour à l'origine ne se voit guère.
+      if (this.estUsine()) this.annoncer(`« ${nom} » est déjà d’origine`)
+      else {
+        this.reinitialiserBrosse()
+        this.annoncer(`« ${nom} » réinitialisée`)
+      }
+    }, perso ? 'Revenir aux réglages de sa création' : 'Revenir aux réglages d’usine')
+    if (perso) {
+      // Supprimer, en DEUX TEMPS : le premier tap arme (rouge cerné, 4 s), le
+      // second supprime — l'historique ne couvre pas la bibliothèque.
+      const sup = this.rangeeMenu(corps, 'Supprimer', () => {
+        if (this.menuSuppr) {
+          this.fermerMenuBib(true)
+          const msg = this.supprimerBrosse(id)
+          if (msg !== null) this.annoncer(msg)
+          return
+        }
+        this.menuSuppr = true
+        sup.textContent = 'Confirmer la suppression'
+        sup.classList.add('arme')
+        this.menuSupprTimer = setTimeout(() => {
+          this.menuSupprTimer = null
+          this.menuSuppr = false
+          sup.textContent = 'Supprimer'
+          sup.classList.remove('arme')
+        }, SUPPR_ARME_MS)
+      }, 'Les traits déjà posés avec elle ne changent pas')
+      sup.classList.add('danger')
+    }
+    m.appendChild(corps)
+    m.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
   }
 
   /**
@@ -3878,10 +4646,18 @@ export class Tools {
 
   private dessinerVignettes(): void {
     if (popoverOuvert !== 'brosses') return
-    const premiere = this.vignettes.get(CLES_BROSSE[0]!)
-    if (premiere === undefined) return
-    const r = premiere.getBoundingClientRect()
-    if (r.width < 1 || r.height < 1) return
+    // Toutes les toiles ont la même boîte (la feuille) ; on la lit sur une carte
+    // MONTRÉE (TL) — celles des autres rayons sont cachées, et se peignent quand
+    // même : une toile garde ses pixels hors de l'affichage.
+    let r: DOMRect | null = null
+    for (const v of this.vignettes.values()) {
+      const q = v.getBoundingClientRect()
+      if (q.width >= 1 && q.height >= 1) {
+        r = q
+        break
+      }
+    }
+    if (r === null) return
     const dpr = window.devicePixelRatio || 1
     const pw = Math.round(r.width * dpr)
     const ph = Math.round(r.height * dpr)
@@ -4795,7 +5571,7 @@ export class Tools {
     // chute du drapeau ramène l'outil ET la dernière brosse — refusée et DITE si
     // l'invariant venait à céder.
     if (this.tuileCachee(src)) {
-      this.annoncer(`« ${this.nomDe(src)} » ne se duplique pas : c’est une brosse expérimentale, et le réglage Expérimental est décoché`)
+      this.annoncer(`« ${this.nomDe(src)} » ne se duplique pas : réglage Expérimental décoché`)
       return null
     }
     const cap = this.capturer()
@@ -4813,10 +5589,15 @@ export class Tools {
       memoires: (this.presets[src] ?? []).map((p) => (p === null ? null : structuredClone(p))),
     }
     this.ouvrirPerso(def)
+    // TL : la copie est dans « Mes brosses » — le rayon s'y ouvre, sa carte
+    // (active, en bleu) dit que la duplication a eu lieu.
+    this.rayon = 'perso'
+    ecrireLs(LS_RAYON, 'perso')
     this.ranger()
     this.select(def.id, this.changed)
     this.persisterPerso(def.id)
-    this.annoncer(`Brosse « ${def.nom} » créée — c’est elle que règlent le Studio et les curseurs ; « ${this.nomDe(src)} » ne change pas`)
+    // Court, sans lettre de raccourci (TL) : la carte bleue dans Mes brosses dit le reste.
+    this.annoncer(`Brosse « ${def.nom} » créée`)
     return def.id
   }
 
@@ -4831,12 +5612,14 @@ export class Tools {
     def.nom = n
     const b = this.brushButtons.get(id)
     b?.setAttribute('title', n)
-    b?.setAttribute('aria-label', n)
+    b?.setAttribute('aria-label', `${n}, ${nomRayon('perso')}`)
+    // Le nom que la carte MONTRE (TL), à côté de celui de l'infobulle.
+    const nomEl = b?.querySelector('.bib-nom')
+    if (nomEl) nomEl.textContent = n
     this.versionBiblio++
     this.persisterPerso(id)
     // Le pied du popover et le Studio montrent le nom (`facets().nom`).
     this.refreshControls()
-    this.refreshRecentes()
     return null
   }
 
@@ -4850,13 +5633,13 @@ export class Tools {
     this.desarmer()
     const def = this.perso.get(id)
     if (def === undefined) return null
-    let msg = `Brosse « ${def.nom} » supprimée — les traits déjà posés avec elle ne changent pas`
+    let msg = `Brosse « ${def.nom} » supprimée`
     if (this.tool === id) {
       // `select` écrit la brosse qu'il quitte si elle avait changé : l'effacement,
       // LANCÉ après (même base, même magasin — IndexedDB sert les transactions
       // d'écriture dans l'ordre de leur création), passe en dernier et gagne.
       this.select(def.moteur, this.changed)
-      msg += ` ; retour à « ${this.titreDe(def.moteur)} »`
+      msg += ` — retour à « ${this.nomCarte(def.moteur)} »`
     }
     // Les retours mémorisés ne pointent jamais une brosse disparue.
     if (this.lastBrush === id) this.lastBrush = def.moteur
@@ -4866,7 +5649,7 @@ export class Tools {
     const n = this.recentes.length
     this.recentes = this.recentes.filter((x) => x !== id)
     if (this.recentes.length !== n) ecrireRecentes(this.recentes)
-    this.refreshRecentes()
+    this.montrerRayon()
     const effacee = effacerBrosse(id).catch((e: unknown) => {
       this.annoncer(`La brosse « ${def.nom} » n’a pas pu être effacée du disque (${e instanceof Error ? e.message : String(e)}) — elle reviendra au prochain chargement`)
     })
@@ -4928,6 +5711,8 @@ export class Tools {
       brut = await chargerBrosses()
     } catch (e) {
       this.annoncer(`Brosses perso indisponibles (${e instanceof Error ? e.message : String(e)}) — les brosses d’usine restent là`)
+      // La perso attendue ne viendra pas : le Stylo reste (TL, sortie de l'état).
+      this.activeAttendue = null
       return
     }
     const refus: string[] = []
@@ -4964,10 +5749,34 @@ export class Tools {
     this.recentes = this.recentes.filter((x) => this.existe(x))
     if (this.recentes.length !== n) ecrireRecentes(this.recentes)
     if (lues.length > 0) this.ranger()
-    this.refreshRecentes()
+    this.montrerRayon()
+    // TL : la brosse active persistée était une perso — elle est là, on la rend.
+    this.restaurerActive()
     if (refus.length > 0) {
       this.annoncer(`${refus.length} brosse(s) perso illisible(s), laissée(s) sur le disque : ${refus.join(' · ')}`)
     }
+  }
+
+  /**
+   * REND LA BROSSE PERSO ACTIVE persistée (TL), une fois la base lue — si
+   * personne n'a choisi d'outil entre-temps (`select` efface `activeAttendue`).
+   * JAMAIS SOUS UN GESTE, et sans toast : le verrou muet est lu, et la
+   * restauration attend le repos (un essai tous les 250 ms, tant que le geste
+   * dure). Disparue ou cachée : le Stylo reste, la clef est oubliée.
+   */
+  private restaurerActive(): void {
+    const voulue = this.activeAttendue
+    if (voulue === null) return
+    if (!this.existe(voulue) || this.tuileCachee(voulue) || this.tool === voulue) {
+      this.activeAttendue = null
+      return
+    }
+    if (this.gesteEnCours()) {
+      setTimeout(() => this.restaurerActive(), 250)
+      return
+    }
+    this.activeAttendue = null
+    this.select(voulue, this.changed, true)
   }
 
   /** Une brosse CHOISIE passe en tête des récentes (huit au plus). Un tap. */
@@ -4975,48 +5784,6 @@ export class Tools {
     if (this.recentes[0] === id) return
     this.recentes = [id, ...this.recentes.filter((x) => x !== id)].slice(0, RECENTES_N)
     ecrireRecentes(this.recentes)
-  }
-
-  /**
-   * La rangée des RÉCENTES — reconstruite seulement quand ce qu'elle montre
-   * change (liste, noms, brosse active), et seulement popover ouvert (le motif de
-   * `refreshPresets` : l'ouverture rattrape, `onPopoverChange`). Des étiquettes et
-   * non des vignettes : la tuile rendue reste celle de la grille (P6 refera la
-   * présentation).
-   */
-  private refreshRecentes(): void {
-    const hote = this.recentesEl
-    if (hote === null || popoverOuvert !== 'brosses') return
-    const voir = experimentalActif()
-    let cle = `${this.tool}|${this.versionBiblio}|${voir}`
-    for (const x of this.recentes) cle += `|${x}`
-    if (cle === this.recentesVu) return
-    this.recentesVu = cle
-    hote.replaceChildren()
-    const lab = document.createElement('span')
-    lab.className = 'recentes-titre'
-    lab.textContent = 'Récentes'
-    hote.appendChild(lab)
-    let n = 0
-    for (const x of this.recentes) {
-      if (!this.existe(x)) continue
-      const id = x
-      // Même règle que la grille (`ranger`) : une brosse expérimentale n'est
-      // offerte que sous le drapeau — jamais un outil actif sans sa tuile.
-      if (this.tuileCachee(id)) continue
-      const b = document.createElement('button')
-      b.textContent = this.nomDe(id)
-      b.title = `Reprendre « ${this.titreDe(id)} »`
-      b.classList.toggle('actif', id === this.tool)
-      b.addEventListener('pointerdown', (ev) => {
-        ev.stopPropagation()
-        ev.preventDefault()
-        if (this.tool !== id && this.existe(id)) this.select(id, this.changed)
-      })
-      hote.appendChild(b)
-      n++
-    }
-    hote.style.display = n === 0 ? 'none' : ''
   }
 
   // ═══════════ PARTAGER SES BROSSES (moteur de brosses, L2a) ═══════════
@@ -5217,6 +5984,11 @@ export class Tools {
       this.persoEcrit.set(def.id, jsons[i]!)
       importees.push({ id: def.id, nom: def.nom, nomFichier: pretes[i]!.nom, cachee: this.tuileCachee(def.id) })
     }
+    // TL : une brosse importée visible ouvre « Mes brosses », où elle est rangée.
+    if (importees.some((x) => !x.cachee)) {
+      this.rayon = 'perso'
+      ecrireLs(LS_RAYON, 'perso')
+    }
     this.ranger()
     /**
      * Une seule brosse, visible : elle devient la brosse courante (le geste de
@@ -5358,7 +6130,9 @@ export class Tools {
     this.select('lasso', onChange)
   }
 
-  private select(kind: ToolKind, onChange: () => void): void {
+  /** `restauration` : la brosse active RENDUE au démarrage (TL) — ce n'est pas un
+   * choix de l'utilisateur, elle n'entre pas dans les récentes. */
+  private select(kind: ToolKind, onChange: () => void, restauration = false): void {
     // L1 : la brosse perso qu'on QUITTE part sur le disque si elle a changé (un
     // changement d'outil est un point de repos), et une suppression armée meurt
     // avec l'outil qu'elle visait.
@@ -5413,8 +6187,27 @@ export class Tools {
     }
     if (this.isBrush()) this.lastBrush = kind as IdBrosse
     // L1 : une brosse CHOISIE entre dans les récentes (pas la sélection d'ouverture).
-    if (this.isBrush() && this.installe) this.noterRecente(kind as IdBrosse)
-    for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
+    if (this.isBrush() && this.installe && !restauration) this.noterRecente(kind as IdBrosse)
+    // TL : la brosse choisie revient au rechargement (`LS_BROSSE_ACTIVE`), et un
+    // choix fait pendant que la base des perso répond n'est plus repris.
+    if (this.installe) {
+      this.activeAttendue = null
+      if (this.isBrush() && kind !== this.activeEcrite) {
+        ecrireLs(LS_BROSSE_ACTIVE, kind)
+        this.activeEcrite = kind
+      }
+    }
+    for (const [k, b] of this.brushButtons) {
+      b.classList.toggle('actif', k === kind)
+      b.setAttribute('aria-selected', String(k === kind))
+    }
+    this.rovingCartes()
+    // Choisie au clavier (`p`, `b`…) panneau ouvert : sa carte se voit, si elle
+    // est dans le rayon montré.
+    if (popoverOuvert === 'brosses') {
+      const carte = this.brushButtons.get(kind as IdBrosse)
+      if (carte !== undefined) this.montrerCarte(carte)
+    }
     // T9 — LES DEUX SIGNES. Un OUTIL qui pose de l'encre teinte son glyphe
     // (`.actif`) ; la Sélection et la Transformation sont des MODES — ils
     // ouvrent une signalétique sur le canvas et une barre de réglages, et ils
@@ -5444,7 +6237,6 @@ export class Tools {
     this.topScissors.classList.toggle('actif', kind === 'scissors')
     this.topCutter.classList.toggle('actif', kind === 'cut')
     this.refreshControls()
-    this.refreshRecentes()
     onChange()
   }
 
