@@ -321,3 +321,37 @@ Restes : balayage, glisser-déposer, épingles, recherche, F2/Suppr, familles é
 les vignettes ; la pastille de la Brosse reste allumée quand le panneau pointe la Gomme (tranche gomme) ; toutes les
 cartes sont peintes à l'ouverture (6 ms pour 16) ; `banc-harmonie` cassé à HEAD, indépendant (il cherche
 `Record<CleDyn, …>` alors que `dynamics.ts` déclare `Record<CleUsine, …>`).
+
+## TL2 livré (14/10, 62a987c) — popover allégé, bouton carré = pipette
+
+Le popover ne garde que les familles et les cartes (et, sous la gomme, ses rangées Pixel/Trait, Portée, Échelle).
+Le repli « Réglages » et le pied partent ; chaque fonction a une maison qui agit :
+
+| Ancien contrôle | Nouvelle maison |
+|---|---|
+| Taille, Opacité | barre latérale + Studio › Propriétés |
+| Lissage | Studio › Stabilisation |
+| Pression | Studio › Stylet |
+| Mémoire (4 emplacements, gomme comprise) | Studio › Propriétés › Mémoire (Enregistrer / Rappeler / Oublier) |
+| Réinitialiser | menu de carte + menu du Bloc d'essai |
+| Gérer, Partager la brosse | menu de carte (+ « + » › Dupliquer) |
+| Partager la famille / toutes, Importer | « + » |
+| Nom de l'outil (pied) | supprimé (la carte bleue le dit) |
+| Studio de la gomme | rangée « Studio de la gomme › » sous les rangées de la gomme |
+
+Le bouton carré de la barre latérale arme la pipette (allumé + `aria-pressed`) ; sorties : prise, Échap, re-tap,
+menu rapide. Le Studio s'ouvre en retouchant la carte active. Garde : RAS chemin chaud, 6 correctifs pris (mémo de
+la mémoire, menu « + » fermé si l'outil change, trois bancs durcis). Banc neuf `banc:popover-allege` 3/19 → 27/0/6.
+
+À trancher :
+
+1. **Glyphe carré** (comme Procreate), pas de pipette dessinée ; titre « Pipette ».
+2. **Pas de préférence « bouton carré : Studio »** — facile à ajouter si besoin.
+3. **Mémoire = groupe de Propriétés**, boutons à verbes ; l'emplacement courant est allumé en bleu (son bouton dit
+   alors « Oublier »). Les repères de mémoire sur la piste (Procreate) restent la tranche 10.
+4. **Partage famille / toutes dans le « + »** (pas de menu de famille pour l'instant).
+5. **Un nom vide validé par Entrée** est refusé et annoncé (Échap reste l'annulation muette).
+
+Restes : section À propos ; la pastille de la Brosse reste allumée sous la gomme (tranche gomme) ; lettres T/O de la
+barre latérale (tranche 6) ; le carré ne s'active pas au clavier (dette commune de la barre) ; `visite-ui` et
+`corpus-maladresse` adaptés mais non rejoués.
