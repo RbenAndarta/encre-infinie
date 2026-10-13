@@ -95,3 +95,22 @@ contrôles dans `banc:prose`. Suites techniques : constat A86.
    avant le bord des rangées compactes voisines → T3c.
 5. **« — »** pour une valeur sans objet (opacité sous la gomme, crénage hors d'une paire de lettres).
 
+## T3b livré (13/10, 60eab19) — choix de goût laissés à Reda
+
+8 `<select>` → rangée « Libellé ····· valeur ⌄ » + liste cochée (`src/menu-ui.ts`, le `<select>` caché reste la
+vérité). Oracle des menus dans `banc:prose`. Le tap sur la toile qui ferme menu + panneau ne dessine pas.
+
+À trancher :
+
+1. **Chevron** « ⌄ » (caractère texte, petit et bas) ou icône dessinée.
+2. **Largeur de la liste** : toute la rangée (actuel) ou compacte sous la valeur, à droite.
+3. **Poids de la valeur** : 500 dans Partager, 400 aux Préférences (même question que T3a n° 2).
+4. **Hauteurs** : bouton 28 px (rangées des gestes ~3 px plus hautes), lignes de liste 32 px.
+5. **En-tête de groupe** « Impression (300 dpi) » à 11 px dans la liste des tailles.
+6. **Tab dans la liste ouverte** : ferme sans choisir (une liste native garde l'option visée).
+
+Restes techniques (non bloquants) : CSS mort `.ui-rangee > select` et `#actions select` ; pas de recherche par
+lettre dans la liste ; ↑/↓ sur la rangée fermée pris par un texte en cours (Entrée/Espace ouvrent) ; `refleterMenu`
+est un contrat pour tout futur code qui pose `select.value` sans `change` ; non vérifié : thème clair, iPad réel,
+VoiceOver. Vu : le champ « Impression (dpi) » est encore une boîte blanche native → T3c.
+

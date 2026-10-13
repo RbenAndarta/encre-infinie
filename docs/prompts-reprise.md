@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a et A86 SUR vague10-theme (dernier : A86 8032568, poussé) ; 4180 = 8032568 ; T3b EN COURS (worktree `.claude/worktrees/t3b`, branche `t3b-menus`, agent implementeur-canvas, ports 4231/4232, sorties `<scratchpad>/t3b/`) ; puis T3c
+> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86 et T3b SUR vague10-theme (dernier : T3b 60eab19, poussé) ; 4180 = 60eab19 ; SUITE = T3c (typographie 15/13/11)
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -26,7 +26,9 @@
 >
 > **FAIT (13/10)** : **A86 = 8032568** — l'opacité d'un calque réglée au clavier s'annule au bon cran (`banc:opacite-calque-clavier` base 12/4 → 16/0, garde RAS).
 >
-> **SUITE** : ~~T3a~~ → T3b (menus au lieu des `<select>`) → T3c (typographie 15/13/11), plan `docs/ui-procreate/6-plan-t3-t5.md`, puis barre du haut Procreate + pellicule des Repères (§ 4-5).
+> **FAIT (13/10)** : **T3b menus = 60eab19** (agent implementeur-canvas ; garde RAS ; banc:prose b1 416/14 → 428/0/94 rejoué par Claude, b 1062/22 → 1090/0/174 ; NR identique ; sonde : le tap qui ferme menu + panneau ne dessine pas). Choix de goût : `6-plan-t3-t5.md` § « T3b livré ».
+>
+> **SUITE** : ~~T3a~~ → ~~T3b~~ (menus au lieu des `<select>`) → T3c (typographie 15/13/11), plan `docs/ui-procreate/6-plan-t3-t5.md`, puis barre du haut Procreate + pellicule des Repères (§ 4-5).
 
 > # 🌙 2026-10-08 (~02:30) — T1b-2 FINIE PAR CODEX (491d8f5 sur `t1b2-wip`) ; REPRISE = VÉRIFIER PUIS REPORTER SUR vague10-theme
 >
