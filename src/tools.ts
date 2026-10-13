@@ -2237,7 +2237,10 @@ export class Tools {
       // boutons rendaient `rgb(42,42,46)`, actif compris). Il vit désormais dans
       // la feuille, comme celui des deux autres familles de boutons du popover
       // (`.grille` et `.pied`), qui montrent leur état actif depuis toujours.
-      btn.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      // Sa TAILLE et sa base flexible aussi (T3c, `#brosses .reglage button`) :
+      // un 12 px en ligne ne suivait pas la préférence « Taille du texte » — à
+      // 160 %, les boutons de ces rangées restaient seuls à 12 px.
+      btn.style.cssText = 'padding:4px 0'
       press(btn, () => this.setEraserMode(mode))
     }
     this.eraserRow.append(eraserLab, this.eraserPixelBtn, this.eraserStrokeBtn)
@@ -2264,7 +2267,7 @@ export class Tools {
       [scopeTous, true],
     ]
     for (const [btn, tous] of this.eraserScopeButtons) {
-      btn.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      btn.style.cssText = 'padding:4px 0'
       press(btn, () => this.setEraserAllLayers(tous))
     }
     this.eraserScopeRow.append(scopeLab, scopeActif, scopeTous)
@@ -2297,7 +2300,7 @@ export class Tools {
       [echCette, true],
     ]
     for (const [btn, cette] of this.eraserEchelleButtons) {
-      btn.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      btn.style.cssText = 'padding:4px 0'
       press(btn, () => this.setEraserEchelle(cette))
     }
     this.eraserEchelleRow.append(echLab, echToutes, echCette)
@@ -2332,7 +2335,9 @@ export class Tools {
       // `#brosses .reglage` portent un fond EN LIGNE (comme la rangée de gomme
       // juste au-dessus), et un fond en ligne bat toute règle de feuille de
       // style — une classe `actif` y serait invisible.
-      b.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
+      // `flex:1` (base nulle) ici seulement : quatre quarts égaux, que le
+      // glyphe (+, 1, −) ne fait pas bouger quand l'emplacement change d'état.
+      b.style.cssText = 'flex:1;padding:4px 0;background:var(--surface)'
       press(b, () => this.tapPreset(i))
       memRow.appendChild(b)
       this.presetBtns.push(b)
@@ -2348,7 +2353,7 @@ export class Tools {
     this.resetBtn.textContent = 'Réinitialiser'
     this.resetBtn.title =
       "Rendre à cette brosse ses réglages d'usine — taille, opacité, lissage, pression, courbe, dynamique, stabilisation, effilage, forme. Grisé quand elle y est déjà."
-    this.resetBtn.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
+    this.resetBtn.style.cssText = 'padding:4px 0;background:var(--surface)'
     press(this.resetBtn, () => this.reinitialiserBrosse())
     resetRow.append(resetLab, this.resetBtn)
     host.appendChild(resetRow)
@@ -2374,7 +2379,7 @@ export class Tools {
     const bouton = (texte: string, fn: () => void): HTMLButtonElement => {
       const b = document.createElement('button')
       b.textContent = texte
-      b.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      b.style.cssText = 'padding:4px 0'
       press(b, fn)
       return b
     }

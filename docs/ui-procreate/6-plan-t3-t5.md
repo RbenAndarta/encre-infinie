@@ -114,3 +114,33 @@ lettre dans la liste ; ↑/↓ sur la rangée fermée pris par un texte en cours
 est un contrat pour tout futur code qui pose `select.value` sans `change` ; non vérifié : thème clair, iPad réel,
 VoiceOver. Vu : le champ « Impression (dpi) » est encore une boîte blanche native → T3c.
 
+
+## T3c livré (13/10) — choix de goût laissés à Reda
+
+Jetons sur `:root` en rem (`--t-titre` 16, `--t-libelle` 15, `--t-valeur` 13, `--t-note` 11) : la préférence
+« Taille du texte » (80-160 %) les fait toujours grandir. Libellés de rangée 15, valeurs, menus et lectures 13,
+notes, en-têtes de groupe et alertes 11 ; plus rien sous 11 dans les panneaux (16 tailles à 10 et 9 px relevées,
+les 6 boutons de la bibliothèque figés à 12 px en ligne suivent maintenant l'échelle). Champ « Impression (dpi) »
+au style des champs de l'app ; interrupteurs de Guides au bord. Oracle typographique dans `banc:prose` (libellé =
+15 × échelle, valeur = 13 × échelle, tout texte ≥ 11 × échelle ; contre-preuves 10 px et libellé à 13).
+
+À trancher :
+
+1. **Alertes en taille de note (11)** : « Anciennes restaurées », « ⚠ 2 absents · importe une fonte », « ⚠ Dessin
+   gelé pendant le rejeu »… À 13, deux d'entre elles passaient sur deux lignes à 160 % (Couleurs 200 px, Texte
+   280 px). Autres voies : raccourcir les textes, ou élargir ces panneaux en rem.
+2. **Bandeau sombre derrière les titres de section** : vient de `.ui-entete { position: sticky; background:
+   var(--panneau) }` (fond à 0,88 posé sur le panneau déjà flouté) ; en Texte, `#tx-compte` a en plus un fond
+   opaque. Pas touché.
+3. **Segments de la bibliothèque de brosses** à largeurs inégales (Portée 87 | 115, Échelle 81 | 121) ; à largeur
+   égale « Tous les calques » n'a plus que 2 px de marge. À 160 %, les segments passent sous leur libellé.
+4. **Sous-libellé du Studio** passé de 12 à 11 (note), ce qui rapetisse aussi « ⚠ Pression souris/doigt simulée ».
+5. **Modes de Fusion et menus contextuels** Calque/Groupe à 13, comme des options de menu.
+6. **Textes restés à 12** (l'oracle les accepte, ni libellés ni valeurs) : barres Sélection et Transformation,
+   segments de Guides et alignement du Texte, boutons d'Ajustements, styles et actions du Texte, noms de brosse
+   (pied de la bibliothèque, tête du Studio), `.lecture`/`.etat` du Studio, noms de calque/repère/document de la
+   Galerie, `.ui-bulle`, `.ui-aide-lien`, pied de la courbe de pression, titre du QuickMenu, `dd` de l'Aide.
+
+Restes (non bloquants) : à 160 %, « Impression (dpi) » sur deux lignes (déjà vrai avant), « Rejouer et enregistrer
+(.webm) » déborde de son bouton, l'onglet « Palettes » dépasse le panneau (tous trois déjà vrais avant T3c) ; le ⓘ
+de la Galerie à 11 (`#galerie button`) ; non vérifié : thème clair, iPad réel, VoiceOver.

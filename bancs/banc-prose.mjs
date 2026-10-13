@@ -569,6 +569,117 @@ async function contrePreuvesMenus(page, j, root, taille, etat) {
   }
 }
 
+/** T3c : l'échelle typographique 15/13/11, mesurée au RENDU (taille calculée,
+ * pas la feuille). L'échelle vient de la taille de la RACINE (préférence
+ * « Taille du texte ») : tout se compare à N px × échelle, donc la surface
+ * `*-texte160` reste juste. Trois rôles :
+ *  - libellé de rangée : le libellé d'une `.ui-rangee`, `.sel-rgl` ou
+ *    `.reglage` (`.ui-libelle`, sinon son premier `label`/`span` à texte) → 15 ;
+ *  - valeur : `.ui-valeur`, `.valeur` du Studio, `<b>` d'une rangée compacte,
+ *    option d'une liste de menu, ligne de `.ui-lecture`, champ numérique ou
+ *    texte posé dans une rangée → 13 ;
+ *  - tout autre texte visible de la surface → jamais sous 11.
+ * Liste blanche (TYPO_HORS) : le seul glyphe-icône du Studio (« i » dans sa
+ * pastille de 12 px), qui est un dessin et non du texte. */
+const TYPO_HORS = '#studio .studio-reglages h3 .aide'
+function typographie(arg) {
+  const root = document.querySelector(arg.root)
+  if (!root) throw new Error('Racine absente : ' + arg.root)
+  const shown = (e) => {
+    for (let a = e; a; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || a.hidden) return false
+    }
+    return e.getClientRects().length > 0
+  }
+  const echelle = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 16
+  const net = (t) => t.replace(/\s+/gu, ' ').trim()
+  const libelles = new Set()
+  for (const r of root.querySelectorAll('.ui-rangee, .sel-rgl, .reglage')) {
+    if (!shown(r)) continue
+    // `.ui-libelle`, sinon le `label` direct, sinon (rangée commune ou
+    // compacte seulement) le `span` direct : au Studio, un `span.etat` sans
+    // libellé est une lecture, pas un libellé.
+    const direct = (sel) => [...r.children].find((e) => e.matches(sel) && shown(e) && net(e.textContent) !== '' && !e.querySelector('input,select,button')) ?? null
+    const lib = r.querySelector('.ui-libelle') ?? direct('label') ?? (r.matches('.ui-rangee, .sel-rgl') ? direct('span') : null)
+    if (lib) libelles.add(lib)
+  }
+  // Un `.ui-libelle` hors rangée (Fusion : « Opacité ····· 65 % ») est un libellé aussi.
+  for (const l of root.querySelectorAll('.ui-libelle')) if (shown(l)) libelles.add(l)
+  const VALEUR = '.ui-valeur, .valeur, .sel-rgl > b, .ui-menu-liste [role="option"], .ui-lecture, #brosses .reglage button'
+  const nom = (e) => (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\s+/u).join('.') : '') || e.tagName.toLowerCase()
+  const chemin = (e) => { const p = e.parentElement; return (p && p !== root ? nom(p) + ' > ' : '') + nom(e) }
+  const out = []
+  const juger = (e, texte, champ) => {
+    if (e.closest(arg.hors)) return
+    const px = Number.parseFloat(getComputedStyle(e).fontSize)
+    const lib = [...libelles].some((l) => l.contains(e))
+    // Une alerte (`.ui-alerte`, `.cc-alerte`) est une note, pas une valeur.
+    const role = lib ? 'libellé' : ((e.closest(VALEUR) && !e.closest('.ui-alerte, .cc-alerte')) || champ) ? 'valeur' : 'autre'
+    const fautes = []
+    const attendu = role === 'libellé' ? 15 : role === 'valeur' ? 13 : null
+    if (attendu !== null && Math.abs(px - attendu * echelle) > 0.25) fautes.push(`${role} ${px} px ≠ ${attendu} × ${echelle}`)
+    if (px < 11 * echelle - 0.25) fautes.push(`${px} px < 11 × ${echelle}`)
+    out.push({ el: chemin(e), texte: texte.slice(0, 40), px, role, fautes })
+  }
+  const marcheur = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) {
+    const e = n.parentElement
+    const t = net(n.textContent ?? '')
+    if (!e || t === '' || e.closest('script,style,svg,option,select') || !shown(e)) continue
+    juger(e, t, false)
+  }
+  // Les champs portent leur texte dans `value`, que le marcheur ne voit pas.
+  for (const i of root.querySelectorAll('input[type="number"], input[type="text"], input:not([type])')) {
+    if (!shown(i)) continue
+    juger(i, i.value || i.placeholder || '(vide)', i.closest('.ui-rangee, .sel-rgl') !== null)
+  }
+  return { echelle, textes: out, fautes: out.filter((t) => t.fautes.length) }
+}
+const lireTypographie = (page, root) => page.evaluate(typographie, { root, hors: TYPO_HORS })
+const typographies = []
+async function typographieSurface(page, j, nom, root, taille, etat) {
+  const lu = await lireTypographie(page, root)
+  typographies.push({ surface: nom, root, taille, echelle: lu.echelle, textes: lu.textes })
+  writeFileSync(join(OUT, 'typographie.json'), JSON.stringify({ BASE, etape: ETAPE, surfaces: typographies }, null, 2))
+  const parRole = (r) => [...new Set(lu.textes.filter((t) => t.role === r).map((t) => t.px))].sort((a, b) => a - b).join('/') || '—'
+  j.cas(`${taille} · typographie · ${nom}`, 'libellés 15, valeurs 13, rien sous 11 (× échelle)',
+    lu.fautes.length ? lu.fautes.map((f) => `${f.el} « ${f.texte} » : ${f.fautes.join(', ')}`) : `×${lu.echelle} · libellés ${parRole('libellé')} · valeurs ${parRole('valeur')} · autres ${parRole('autre')}`,
+    lu.fautes.length === 0 && lu.textes.length > 0) // zéro texte lu n'est pas un vert
+  if (!etat.contrePreuveFaite) await contrePreuvesTypographie(page, j, root, taille, etat)
+}
+
+/** Trois contre-preuves, une fois par taille, sur la première surface conforme
+ * qui porte un libellé de rangée et une valeur : un texte réinjecté à 10 px doit
+ * tomber, un libellé ramené à 13 px aussi, une valeur ramenée à 12 px aussi. Le style d'origine est rendu même si la
+ * lecture lève. */
+async function contrePreuvesTypographie(page, j, root, taille, etat) {
+  const lu = await lireTypographie(page, root)
+  if (lu.fautes.length || !lu.textes.some((t) => t.role === 'libellé') || !lu.textes.some((t) => t.role === 'valeur') || !lu.textes.some((t) => t.role === 'autre' || t.role === 'valeur')) return
+  etat.contrePreuveFaite = true
+  for (const [nom, role, taillePx] of [['texte à 10 px', 'autre', '10px'], ['libellé à 13 px', 'libellé', '13px'], ['valeur à 12 px', 'valeur', '12px']]) {
+    const pose = await page.evaluate(([root, role, taillePx, hors]) => {
+      const r = document.querySelector(root)
+      const cible = role === 'libellé'
+        ? [...r.querySelectorAll('.ui-libelle, .sel-rgl > span, .reglage > label')].find((e) => e.getClientRects().length && !e.closest(hors))
+        : role === 'valeur'
+          ? [...r.querySelectorAll('.ui-valeur, .sel-rgl > b, #brosses .reglage button, .ui-lecture:not(.cc-alerte)')].find((e) => e.getClientRects().length && !e.closest(hors) && e.textContent.trim() !== '')
+          : [...r.querySelectorAll('*')].find((e) => e.getClientRects().length && !e.closest(hors) && [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== '') && !e.closest('.ui-libelle, .sel-rgl > span, .reglage > label'))
+      if (!cible) return null
+      window.__t3cCible = { e: cible, style: cible.getAttribute('style') }
+      cible.style.setProperty('font-size', taillePx, 'important')
+      return cible.textContent.trim().slice(0, 30)
+    }, [root, role, taillePx, TYPO_HORS])
+    if (pose === null) { j.cas(`${taille} · prémisse CP typographie ${nom}`, 'une cible visible', 'aucune', false); continue }
+    try {
+      const faux = await lireTypographie(page, root)
+      j.cas(`${taille} · CP typographie ${nom} (« ${pose} »)`, 'la taille fautive est vue', faux.fautes.map((f) => `${f.el} : ${f.fautes}`), faux.fautes.length === 0, { contrePreuve: true })
+    } finally {
+      await page.evaluate(() => { const c = window.__t3cCible; if (c.style === null) c.e.removeAttribute('style'); else c.e.setAttribute('style', c.style); delete window.__t3cCible })
+    }
+  }
+}
+
 const stock = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('encre-prefs-v1') ?? '{}'))
 const ouvert = (page, sel) => page.locator(sel).isVisible()
 const attendre = (page) => frame(page, 8)
@@ -1736,6 +1847,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
     let contrePreuveInfoFaite = false
     const etatControles = { contrePreuveFaite: false }
     const etatMenus = { contrePreuveFaite: false, vus: false }
+    const etatTypo = { contrePreuveFaite: false }
     try {
       // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
       // celle du contexte temporaire, jamais celle du navigateur de Reda.
@@ -1777,6 +1889,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''}`, '0 phrase >8 mots hors Aide', { chars: row.chars, violations: row.violations, fautes: row.blocks.filter((b) => b.fail) }, !row.red)
           await vocabulaireSurface(page, j, c.name, c.root, `${width}×${height}`)
           if (c.name === 'couleurs-disc') await contrePreuveVocabulaire(page, j, c.root, `${width}×${height}`)
+          await typographieSurface(page, j, c.name, c.root, `${width}×${height}`, etatTypo)
           await capture(page, c.name, width, height)
           // Après la capture : l'oracle des contrôles BOUGE les curseurs.
           await controlesSurface(page, j, c.name, c.root, `${width}×${height}`, etatControles)
@@ -1831,6 +1944,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
         catch (e) { if (PANNEAU_SEUL) console.error(e); j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }
       }
       if (selected.length && !etatControles.contrePreuveFaite) j.cas(`${width} · prémisse CP contrôles`, 'une surface à curseur valué ET interrupteur conformes', 'aucune', false)
+      if (selected.length && !etatTypo.contrePreuveFaite) j.cas(`${width} · prémisse CP typographie`, 'une surface conforme à libellé de rangée', 'aucune', false)
       if (etatMenus.vus && !etatMenus.contrePreuveFaite) j.cas(`${width} · prémisse CP menus`, 'un menu conforme sur une surface jugée', 'aucun', false)
       j.cas(`${width} · erreurs console`, 0, erreurs, erreurs.length === 0)
     } finally { await fermer() }

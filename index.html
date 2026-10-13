@@ -254,6 +254,20 @@
            toutes les valeurs employées sont des fractions binaires), donc à
            l'échelle 1 le rendu est identique au pixel. */
         --echelle-texte: 1;
+
+        /* ÉCHELLE TYPOGRAPHIQUE DES PANNEAUX (bloc 7, T3c) — celle de
+           Procreate : le LIBELLÉ d'une rangée à 15, sa VALEUR (et les lectures,
+           les options de menu, les boutons de rangée) à 13, les NOTES
+           (sous-libellés, en-têtes de groupe en capitales) à 11, et rien en
+           dessous dans un panneau. Le Studio y était déjà (15/13) ; les
+           panneaux disaient 12/12 ou 13/12. En `rem`, comme toute la feuille :
+           la préférence « Taille du texte » les multiplie par la racine. Le
+           titre de section (`.ui-titre`) garde ses 16 px ; le titre de panneau
+           (`.pop-titre`, 22) reste à part. */
+        --t-titre: 1rem;
+        --t-libelle: 0.9375rem;
+        --t-valeur: 0.8125rem;
+        --t-note: 0.6875rem;
       }
 
       /**
@@ -827,7 +841,7 @@
         box-shadow: 0 1px 3px var(--ombre-40);
       }
       #sidebar .etiquette {
-        font-size: 0.5625rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
         letter-spacing: 0.04em;
       }
@@ -1216,7 +1230,7 @@
         padding: 10px 0;
         box-sizing: border-box;
         border-bottom: 1px solid var(--separateur);
-        font-size: 0.8125rem;
+        font-size: var(--t-libelle);
         color: var(--texte);
       }
       .ui-lien {
@@ -1226,8 +1240,10 @@
         border-radius: 0;
         font: inherit;
       }
-      .ui-libelle { min-width: 0; overflow-wrap: anywhere; }
-      .ui-valeur { font-size: 0.75rem; font-weight: 400; color: var(--texte-doux); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      /* T3c : le libellé porte sa taille lui-même, pas par héritage — il vit
+         aussi hors d'une `.ui-rangee` (Fusion, bibliothèque de brosses). */
+      .ui-libelle { min-width: 0; overflow-wrap: anywhere; font-size: var(--t-libelle); }
+      .ui-valeur { font-size: var(--t-valeur); font-weight: 400; color: var(--texte-doux); white-space: nowrap; font-variant-numeric: tabular-nums; }
       .ui-rangee > input[type="range"], .ui-rangee > .ui-bulle { grid-column: 1 / -1; width: 100%; min-width: 0; }
       .ui-rangee > select { min-width: 0; max-width: 140px; }
       /* Bloc 7, T3b : le menu d'une rangée (C7) — la valeur et son chevron à
@@ -1268,7 +1284,7 @@
         border-radius: var(--rayon-petit);
         box-shadow: 0 18px 50px var(--ombre-50), 0 2px 8px var(--ombre-35);
         color: var(--texte);
-        font-size: 0.8125rem;
+        font-size: var(--t-valeur);
         outline: none;
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
@@ -1287,7 +1303,7 @@
       .ui-menu-liste [role="option"].actif { background: var(--surface); }
       .ui-menu-liste [role="option"][aria-disabled="true"] { opacity: 0.4; cursor: default; }
       .ui-menu-coche { color: var(--accent); font-weight: 600; }
-      .ui-menu-groupe { padding: 8px 8px 4px 30px; font-size: 0.6875rem; color: var(--texte-doux); }
+      .ui-menu-groupe { padding: 8px 8px 4px 30px; font-size: var(--t-note); color: var(--texte-doux); }
       /* Accueil : colonne d'aide réservée avant les valeurs et contrôles.
          Interrupteurs et chevrons finissent tous sur le même bord. */
       [data-pref-page="accueil"] > .ui-rangee {
@@ -1341,7 +1357,7 @@
         background: var(--panneau);
       }
       .ui-entete > .ui-titre:first-child { grid-column: 1 / 3; }
-      .ui-titre { margin: 0; font-size: 1rem; font-weight: 600; }
+      .ui-titre { margin: 0; font-size: var(--t-titre); font-weight: 600; }
       .ui-retour { width: 28px; height: 28px; font-size: 1.375rem; background: none; color: var(--texte); }
       .ui-info { width: 28px; height: 28px; background: none; color: var(--texte-doux); font-size: 1rem; border-radius: var(--rayon-petit); }
       .ui-bulle {
@@ -1357,9 +1373,12 @@
       }
       .ui-bulle-texte { line-height: 1.4; }
       .ui-aide-lien { justify-self: start; background: none; color: var(--accent); padding: 0; font-size: 0.75rem; text-align: left; }
-      .ui-lecture { margin: 8px 0; font-size: 0.75rem; line-height: 1.4; color: var(--texte-doux); }
+      .ui-lecture { margin: 8px 0; font-size: var(--t-valeur); line-height: 1.4; color: var(--texte-doux); }
       .ui-lecture:empty { display: none; }
-      .ui-lecture > .ui-alerte { color: var(--alerte); }
+      /* Une alerte est un message, pas une valeur : taille des notes (11), sa
+         couleur la signale. À 13, deux alertes passaient sur deux lignes à
+         l'échelle 160 % dans Couleurs et Texte (T3c). */
+      .ui-lecture > .ui-alerte, .ui-lecture.cc-alerte { color: var(--alerte); font-size: var(--t-note); }
       #info-doc { overflow-wrap: anywhere; }
       #galerie .ui-entete { position: static; padding: 0; background: none; }
       #galerie .gal-note .ui-lecture { margin: 0; }
@@ -1379,6 +1398,23 @@
          elle ne se contente pas de changer de texte. */
       #exp-lecture.refus {
         color: var(--refus);
+      }
+      /* T3c : le champ « Impression (dpi) » prend l'habit des champs numériques
+         de l'app (`.cc-num` des Couleurs) — voile sur le panneau, valeur à 13,
+         chiffres à droite — au lieu de la boîte blanche native, dont la taille
+         (13,33 px) ne suivait pas non plus la préférence « Taille du texte ». */
+      #exp-dpi {
+        width: 5.5em;
+        box-sizing: border-box;
+        padding: 3px 6px;
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-petit);
+        background: var(--surface);
+        color: var(--texte);
+        font: inherit;
+        font-size: var(--t-valeur);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
       }
       #actions .pop-action {
         width: 100%;
@@ -1451,7 +1487,7 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        font-size: 0.75rem;
+        font-size: var(--t-libelle);
         margin-bottom: 9px;
       }
       /* Les curseurs HORIZONTAUX de panneau (T9). Ils gardent leur
@@ -1477,15 +1513,16 @@
         accent-color: var(--accent);
       }
       .sel-rgl b {
+        font-size: var(--t-valeur);
         font-variant-numeric: tabular-nums;
         color: var(--texte-doux);
         font-weight: 500;
       }
       /* Bloc 7, T3a : la rangée d'un panneau à réglages devient la rangée
          commune (C5) — libellé à gauche, valeur ou interrupteur à droite sur
-         la même ligne, piste pleine largeur dessous — mais garde le corps et
-         la densité de son panneau : la typographie est T3c, et ses voisines
-         (listes, couleur, dpi) restent des `.sel-rgl` compactes. Deux colonnes
+         la même ligne, piste pleine largeur dessous — mais garde la densité
+         de son panneau (sa typographie est celle de T3c, libellé 15 et valeur
+         13), et ses voisines (couleur, dpi) restent des `.sel-rgl`. Deux colonnes
          et non trois : sans ⓘ, la troisième ajouterait un écart de 8 px qui
          décalerait l'interrupteur du bord des listes voisines. */
       .ui-rangee.sel-rgl {
@@ -1501,7 +1538,7 @@
       }
       .sel-rgl-note {
         margin: 10px 0 0;
-        font-size: 0.6875rem;
+        font-size: var(--t-note);
         line-height: 1.45;
         color: var(--texte-doux);
       }
@@ -1588,7 +1625,7 @@
          Le titre reprend l'étiquette des rangées de réglage (même taille, même
          encre douce) : une seule voix pour « ceci nomme ce qui suit ». */
       #brosses .famille-titre {
-        font-size: 0.6875rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
         margin: 0 0 4px;
       }
@@ -1600,7 +1637,7 @@
         margin-bottom: 8px;
       }
       #brosses .recentes-titre {
-        font-size: 0.6875rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
         margin-right: 2px;
       }
@@ -1617,15 +1654,28 @@
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
+      /* T3c : écart 8 → 6 px, pour la rangée « Gérer » (voir le libellé) ;
+         et le passage à la ligne des BOUTONS quand leur texte ne tient plus
+         (préférence « Taille du texte » à 160 % : « Renommer », « Supprimer »
+         sortaient du panneau de 280 px) — jamais à 100 %, où tout tient. */
       #brosses .reglage {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         margin: 6px 0;
       }
+      /* T3c : le libellé de rangée à 15 (il était à 11, la taille d'une
+         note), et sa colonne en `em` pour qu'elle suive la préférence « Taille
+         du texte ». Calibrée au navigateur (13/10, police système, 100 %) :
+         4,4 em = 66 px pour « Mémoire », le plus long, à 59,7 px ; reste
+         280 − 66 − 3 × 6 = 196 px aux trois boutons de « Gérer », dont les
+         textes à 13 font 58,7 + 65,4 + 62,9 = 187 px. À REMESURER si un de ces
+         libellés ou boutons change de texte (leçon n° 212). */
       #brosses .reglage label {
-        width: 64px;
-        font-size: 0.6875rem;
+        flex: none;
+        width: 4.4em;
+        font-size: var(--t-libelle);
         color: var(--texte-doux);
       }
       #brosses .reglage input[type='range'] {
@@ -1648,8 +1698,15 @@
          il battait la règle `.actif` ci-dessous et l'état actif de la rangée
          Gomme ne se voyait pas — les deux boutons rendaient la même couleur.
          Mêmes teintes que les deux autres familles du popover (.grille, .pied). */
+      /* T3c : la valeur d'un bouton de rangée à 13, et une base à la taille
+         de son texte (`1 1 auto`, et non plus `flex:1` en ligne) : à parts égales,
+         « Tous les calques » (100 px à 13) n'avait que 98 px et passait sur
+         deux lignes ; ainsi chacun prend son texte, le reste se partage, et
+         seul un manque réel de place (160 %) fait encore passer à la ligne. */
       #brosses .reglage button {
+        flex: 1 1 auto;
         background: var(--surface);
+        font-size: var(--t-valeur);
       }
       #brosses .reglage button.actif {
         background: var(--accent-appui);
@@ -1802,7 +1859,7 @@
         width: 22px;
         height: 22px;
         border-radius: var(--rayon-petit);
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         background: var(--voile-10);
         color: inherit;
       }
@@ -1863,7 +1920,7 @@
       #selecteur-couleur .cc-history-titre button {
         height: 22px;
         border-radius: var(--rayon-petit);
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         padding: 0 6px;
         background: var(--surface);
       }
@@ -1893,7 +1950,7 @@
       /* Ligne d'aide : elle porte ce qu'une géométrie ne peut pas dire d'elle-
          même (la roue d'Harmonie n'est PAS celle du Disque) et les unités. */
       #selecteur-couleur .cc-aide {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         line-height: 1.3;
         color: var(--texte-doux);
       }
@@ -1906,7 +1963,7 @@
         flex: 1 0 auto;
         height: 22px;
         border-radius: var(--rayon-petit);
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         padding: 0 6px;
         background: var(--surface);
       }
@@ -1985,7 +2042,7 @@
         border-radius: 50%;
         background: var(--accent);
         color: var(--sur-accent);
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         line-height: 15px;
         text-align: center;
         flex: none;
@@ -2100,7 +2157,7 @@
         height: 22px;
         min-width: 22px;
         border-radius: var(--rayon-petit);
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         padding: 0 4px;
         background: var(--voile-10);
         color: inherit;
@@ -2156,7 +2213,7 @@
         width: 100%;
       }
       #selecteur-couleur .cc-card-nom {
-        font-size: 0.5625rem;
+        font-size: var(--t-note);
         line-height: 1.2;
         color: var(--texte-doux);
       }
@@ -2578,7 +2635,7 @@
         border: 1px solid var(--bord);
         border-radius: var(--rayon-mini);
         padding: 2px 6px;
-        font: 0.625rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: var(--t-note)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
       }
       /* lecture d'angle temps réel pendant une rotation de sélection (3E) */
       #xform-angle {
@@ -3009,7 +3066,7 @@
         background: transparent;
       }
       #blend-pop .groupe {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         font-weight: 700;
         letter-spacing: 0.06em;
         text-transform: uppercase;
@@ -3026,7 +3083,7 @@
         width: 100%;
         text-align: left;
         padding: 6px 8px;
-        font-size: 0.75rem;
+        font-size: var(--t-valeur);
         border-radius: var(--rayon-petit);
       }
       #blend-pop .mode:hover {
@@ -3064,7 +3121,7 @@
         width: 100%;
         text-align: left;
         padding: 6px 12px;
-        font-size: 0.75rem;
+        font-size: var(--t-valeur);
         border-radius: var(--rayon-petit);
       }
       #calque-menu button:hover:not(:disabled),
@@ -3798,7 +3855,7 @@
       #studio .sous-libelle.ui-alerte { color: var(--alerte); }
       #studio .sous-libelle {
         margin: 0 0 6px;
-        font-size: 0.75rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
       }
       /* Bande d'aperçu de la dynamique de couleur (vague 5, T9) : dix pastilles,
@@ -4117,7 +4174,7 @@
          alertes incluses. */
       #ajust-barre .ui-lecture {
         margin: 0;
-        font-size: 0.6875rem;
+        font-size: var(--t-valeur);
         line-height: 1.2;
       }
       #ajust-barre .aj-canaux,
@@ -4190,7 +4247,7 @@
         border: 1px solid var(--poignee-bord);
       }
       #ajust-lecture {
-        font: 0.6875rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: var(--t-valeur)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte);
       }
       /* LE GRAPHE (T3). Carré-ish et large : les nœuds se visent au doigt, et
@@ -4279,7 +4336,7 @@
         background: var(--poignee-bord);
       }
       #ajust-barre .aj-aide {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
       }
       /* LA RANGÉE DU MASQUE (T9). Même grammaire que les canaux — `sobre` au
@@ -4481,7 +4538,7 @@
         color: var(--texte-doux);
       }
       .tx-section {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--texte-doux);
@@ -4633,7 +4690,7 @@
         min-width: 0;
       }
       #reperes .rep-zoom {
-        font: 0.625rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: var(--t-note)/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-doux);
         flex: none;
       }
@@ -4841,7 +4898,7 @@
          relégué dans une infobulle — mais en retrait, parce qu'on ne le lit
          qu'une fois. */
       #galerie .gal-secours-regle {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
       }
       /* Les deux actions ne se laissent pas comprimer par un nom long. */
@@ -4894,7 +4951,7 @@
         display: block;
       }
       #galerie .gal-sans-vig {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
       }
       #galerie .gal-nom {
@@ -4915,11 +4972,11 @@
         box-sizing: border-box;
       }
       #galerie .gal-meta {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         color: var(--texte-doux);
       }
       #galerie .gal-alerte {
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         color: var(--abime-texte);
         line-height: 1.35;
       }
@@ -4944,7 +5001,7 @@
       #galerie .gal-note {
         margin: 0;
         padding: 8px 14px 12px;
-        font-size: 0.625rem;
+        font-size: var(--t-note);
         line-height: 1.5;
         color: var(--texte-doux);
         border-top: 1px solid var(--separateur);
@@ -5606,7 +5663,7 @@
           <select id="exp-taille"></select>
         </label>
         <label class="sel-rgl" id="exp-dpi-ligne">
-          <span>Impression (dpi)</span>
+          <span class="ui-libelle">Impression (dpi)</span>
           <input id="exp-dpi" type="number" min="36" max="1200" step="1" value="300" />
         </label>
         <label class="ui-rangee sel-rgl">
@@ -6102,8 +6159,8 @@
           </button>
         </div>
         <div id="gd-rot-bloc" style="display: none">
-          <label class="ui-rangee">
-            <span>Copies par rotation</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Copies par rotation</span>
             <input class="ui-interrupteur" id="gd-rotational" type="checkbox" role="switch" />
           </label>
 
@@ -6112,8 +6169,8 @@
              trait lui-même. L'interrupteur vit ici ET sur la rangée du calque
              (pastille « A ») — deux fenêtres sur le même état, jamais deux états. -->
         <div id="gd-assist-bloc" style="display: none">
-          <label class="ui-rangee">
-            <span>Dessin assisté</span>
+          <label class="ui-rangee sel-rgl">
+            <span class="ui-libelle">Dessin assisté</span>
             <input class="ui-interrupteur" id="gd-assist" type="checkbox" role="switch" />
           </label>
 
