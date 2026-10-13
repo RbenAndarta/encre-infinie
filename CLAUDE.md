@@ -165,7 +165,7 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP AU 13/10 — T1b-2 (f416f07 + 9a2336c), A85 (555598c), T5 vocabulaire (7608964) T3a interrupteurs + valeurs (e2bd170) A86 opacité clavier (8032568) et T3b menus (60eab19) committés ; 4180 = 60eab19 ; SUITE = T3c (typographie) (docs/ui-procreate/6-plan-t3-t5.md) ; REPRISE = bandeau 🎨 de tête de `docs/prompts-reprise.md`.**
+**CAP AU 13/10 — T1b-2 (f416f07 + 9a2336c), A85 (555598c), T5 vocabulaire (7608964) T3a interrupteurs + valeurs (e2bd170) A86 opacité clavier (8032568), T3b menus (60eab19) et T3c typographie (16142ea) committés ; 4180 = 16142ea ; SUITE = barre du haut Procreate puis pellicule des Repères (docs/ui-procreate/5-audit-captures-reda-05-10.md § 4-5) ; REPRISE = bandeau 🎨 de tête de `docs/prompts-reprise.md`.**
 
 **CAP PRÉCÉDENT AU 08/10 (~02:30) — T1b-2 FINIE PAR CODEX (491d8f5 sur `t1b2-wip`), À VÉRIFIER PUIS REPORTER ; REPRISE = bandeau 🌙 08/10 de `docs/prompts-reprise.md`.**
 
