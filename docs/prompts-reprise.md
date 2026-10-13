@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b et T3c SUR vague10-theme (dernier : T3c 16142ea, poussé) ; 4180 = 16142ea ; SUITE = barre du haut Procreate (TB) puis pellicule des Repères (TP)
+> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b, T3c et TB SUR vague10-theme (dernier : TB 32dbd73, poussé) ; 4180 = 32dbd73 ; SUITE = pellicule des Repères (TP1 puis TP2)
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -30,7 +30,9 @@
 >
 > **FAIT (13/10)** : **T3c typographie 15/13/11 = 16142ea** (agent implementeur-canvas ; jetons rem sur `:root`, plus rien sous 11 dans les panneaux, champ dpi restylé ; alertes passées en taille de note par Claude pour tenir sur une ligne à 160 % ; garde : pas de bloquant, trous B/C de l'oracle corrigés ; rejoué par Claude : b1 430/22 → 450/0/100, b 1142/104 → 1246/0/180, panneaux 316/0 mêmes 20 rouges connus). Choix de goût : `6-plan-t3-t5.md` § « T3c livré ».
 >
-> **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → **TB barre du haut Procreate** (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
+> **FAIT (13/10)** : **TB barre du haut = 32dbd73** (agent implementeur-canvas ; garde RAS chemin chaud, booléens grisés sous la coupe + porte stricte de corpus-maladresse repris par Claude ; rejoué par Claude : barre-haut base 10/38 KO → 50/0/3, b1 450/0/100, panneaux 316/0 + 20 connus → 344/0 sans rouge connu, deux-barres/ui-barre/selection-sortie/gestes-interrompus verts). Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TB.
+>
+> **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → ~~TB barre du haut Procreate~~ (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
 
 > # 🌙 2026-10-08 (~02:30) — T1b-2 FINIE PAR CODEX (491d8f5 sur `t1b2-wip`) ; REPRISE = VÉRIFIER PUIS REPORTER SUR vague10-theme
 >
