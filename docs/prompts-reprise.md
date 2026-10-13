@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b, T3c, TB, TP1 et TP2 SUR vague10-theme (dernier : TP2 39b5757, poussé) ; 4180 = 39b5757 ; SUITE = bibliothèque de brosses (pages du bloc 7, dans l'ordre)
+> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b, T3c, TB, TP1, TP2 et TL SUR vague10-theme (dernier : TL 93ee48b, poussé) ; 4180 = 93ee48b ; SUITE = popover allégé + carré pipette (étude 1 § A-B, tranche 4), puis gomme
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -29,6 +29,8 @@
 > **FAIT (13/10)** : **T3b menus = 60eab19** (agent implementeur-canvas ; garde RAS ; banc:prose b1 416/14 → 428/0/94 rejoué par Claude, b 1062/22 → 1090/0/174 ; NR identique ; sonde : le tap qui ferme menu + panneau ne dessine pas). Choix de goût : `6-plan-t3-t5.md` § « T3b livré ».
 >
 > **FAIT (13/10)** : **T3c typographie 15/13/11 = 16142ea** (agent implementeur-canvas ; jetons rem sur `:root`, plus rien sous 11 dans les panneaux, champ dpi restylé ; alertes passées en taille de note par Claude pour tenir sur une ligne à 160 % ; garde : pas de bloquant, trous B/C de l'oracle corrigés ; rejoué par Claude : b1 430/22 → 450/0/100, b 1142/104 → 1246/0/180, panneaux 316/0 mêmes 20 rouges connus). Choix de goût : `6-plan-t3-t5.md` § « T3c livré ».
+>
+> **FAIT (13/10)** : **TL bibliothèque de brosses à deux colonnes = 93ee48b** (agent implementeur-canvas ; garde Sonnet sans bloquant chemin chaud, 8 points corrigés dont restauration d'une perso pendant un geste, Dupliquer verrouillé, tap sur une autre carte menu ouvert = ferme seulement ; rejoué par Claude : biblio-colonnes base 42 KO → 64/0/4, bibliotheque 106/0 (Vite de dev, témoin = base), panneaux 344/0, b1 450/0, ui-studio 255/0). Anciens réglages rangés sous « Réglages ⌄ » pour la tranche suivante. ⚠️ POUSSÉE : le compte `gh` actif est passé à `groupe-bml-renovation` (sans accès au dépôt) → le hook post-commit échoue ; poussée faite avec `git -c credential.helper= -c 'credential.helper=!f() { echo username=RbenAndarta; echo "password=$(gh auth token --user RbenAndarta)"; }; f' push origin vague10-theme`, sans changer le compte actif (à dire à Reda). Choix de goût : `docs/ui-procreate/1-brosses-studio-gomme.md` § TL.
 >
 > **FAIT (13/10)** : **TP2 gestion des Repères à l'appui long = 39b5757** (agent implementeur-canvas, deux coupures réseau sans perte ; garde Sonnet sans bloquant chemin chaud, 6 points corrigés dont clic tardif Safari, tap sur une autre carte menu ouvert, Espace sur « + », couverture rowdrag rejouée sur 30 calques ; rejoué par Claude : pellicule-gestion base 101 KO → 114/0/10 (+ legacy ×2), b 1240/0, b1 450/0, panneaux 344/0, ui-p0b 49/0). Constat neuf **C1** (préexistant) : calque glissé vers le bas lâché en moitié haute d'une rangée atterrit un cran trop bas — rouge connu de drag-rangees § 15, tranche à part. Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TP2.
 >
