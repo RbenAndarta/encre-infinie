@@ -1,6 +1,7 @@
 import { installApparence, setChoixApparence, type Apparence, type ChoixApparence } from './theme'
 import { ACTIONS, ACTIONS_LIBELLE, compiler, conflits, GESTES_USINE, type ActionGeste } from './gestes'
 import { auBoutonUi, fermerBulles, poserLectures } from './panneau-ui'
+import { refleterMenu } from './menu-ui'
 
 /**
  * PRÉFÉRENCES D'APPLICATION (vague 10, T1) — le socle, et le hub qui l'héberge.
@@ -886,7 +887,11 @@ export function installPrefs(infosDoc?: InfosDoc): void {
     }
   }
   const majGestes = (): void => {
-    for (const s of selects) s.value = String(valeurs[s.dataset.geste as keyof Prefs])
+    for (const s of selects) {
+      s.value = String(valeurs[s.dataset.geste as keyof Prefs])
+      // Posée sans `change` (Réinitialiser les gestes) : la rangée relit.
+      refleterMenu(s)
+    }
     if (scrubEl !== null) scrubEl.checked = valeurs.gesteScrub === 'actif'
     if (seuilEl !== null) seuilEl.value = String(valeurs.gesteSeuilMs)
     if (seuilVal !== null) seuilVal.textContent = `${valeurs.gesteSeuilMs} ms`

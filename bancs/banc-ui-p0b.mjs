@@ -469,16 +469,35 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       await page.waitForTimeout(150)
       await page.click('#hub-tab-partager')
       await page.waitForTimeout(150)
-      const sel0 = await page.evaluate(() => {
-        const s = document.getElementById('exp-format')
-        s.focus()
-        return { valeur: s.value, focus: document.activeElement === s }
-      })
-      await page.keyboard.press('Escape')
-      await frame(page, 1)
-      const sel1 = await page.evaluate(() => ({ valeur: document.getElementById('exp-format').value, focus: document.activeElement?.id === 'exp-format' }))
-      j.cas('1l · menu déroulant focalisé, Échap : valeur inchangée, champ quitté', 'valeur identique · focus quitté', { avant: sel0, apres: sel1 },
-        sel0.focus && sel1.valeur === sel0.valeur && !sel1.focus)
+      // T3b : le `<select>` est caché derrière son menu ; c'est la liste OUVERTE
+      // (une ligne plus loin au clavier) qui doit rendre Échap sans rien
+      // écrire — et sans fermer le panneau. La base garde son `<select>` natif.
+      if (await page.locator('#exp-format-menu').count()) {
+        await page.click('#exp-format-menu')
+        await page.keyboard.press('ArrowDown')
+        const sel0 = await page.evaluate(() => ({ valeur: document.getElementById('exp-format').value, focus: document.activeElement?.getAttribute('role') === 'listbox' }))
+        await page.keyboard.press('Escape')
+        await frame(page, 1)
+        const sel1 = await page.evaluate(() => ({
+          valeur: document.getElementById('exp-format').value,
+          liste: document.querySelector('[role="listbox"]:not([hidden])') !== null,
+          panneau: document.getElementById('actions').classList.contains('ouvert'),
+          focus: document.activeElement?.id,
+        }))
+        j.cas('1l · menu ouvert, Échap : valeur inchangée, menu seul fermé, focus rendu', 'valeur identique · liste fermée · panneau ouvert · focus sur la rangée', { avant: sel0, apres: sel1 },
+          sel0.focus && sel1.valeur === sel0.valeur && !sel1.liste && sel1.panneau && sel1.focus === 'exp-format-menu')
+      } else {
+        const sel0 = await page.evaluate(() => {
+          const s = document.getElementById('exp-format')
+          s.focus()
+          return { valeur: s.value, focus: document.activeElement === s }
+        })
+        await page.keyboard.press('Escape')
+        await frame(page, 1)
+        const sel1 = await page.evaluate(() => ({ valeur: document.getElementById('exp-format').value, focus: document.activeElement?.id === 'exp-format' }))
+        j.cas('1l · menu déroulant focalisé, Échap : valeur inchangée, champ quitté', 'valeur identique · focus quitté', { avant: sel0, apres: sel1 },
+          sel0.focus && sel1.valeur === sel0.valeur && !sel1.focus)
+      }
       await page.keyboard.press('Escape')
       await page.waitForTimeout(150)
       await page.click('#btn-calques')

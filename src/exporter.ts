@@ -4,6 +4,7 @@ import type { LayerStack } from './layers'
 import { onPopoverChange, togglePopover } from './tools'
 import { hubVue } from './prefs'
 import { poserLectures, poserValeur } from './panneau-ui'
+import { refleterMenu } from './menu-ui'
 
 /**
  * VAGUE 7, TRANCHE 1 — EXPORT PNG / JPEG (docs/vague7-tranches.md rangée 7.1).
@@ -1024,6 +1025,9 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
     }
     const dispo = [...tailleEl.querySelectorAll('option')].map((o) => o.value)
     tailleEl.value = dispo.includes(avant) ? avant : String(valeurs[0])
+    // Repeuplée et posée sans `change` : la rangée du menu relit sa valeur
+    // (le libellé d'une taille d'impression suit aussi le DPI).
+    refleterMenu(tailleEl)
   }
 
   /** Le DPI courant, lu et borné. Une saisie vide ou absurde retombe sur 300 —

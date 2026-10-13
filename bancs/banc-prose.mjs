@@ -11,7 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ouvrir, jouer, frame, geste, segment } from './harnais.mjs'
-import { interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
+import { choisirOption, interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
 import { choisirOutil, reglerTaille } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
@@ -85,7 +85,7 @@ cases.push({name:'studio-lissage-80',root:'#studio',setup:async p=>{await p.clic
 
 for (const [nom, cible] of [['export', '#exp-go'], ['rejeu', '#rej-go'], ['document', '#exp-import']]) cases.push({name:'partager-'+nom,root:'#actions',setup:async p=>{await p.click('#btn-actions');await p.locator(cible).scrollIntoViewIfNeeded()}})
 // T3a : la Qualité n'existe qu'en JPEG — sans ce décor, son curseur ne serait jamais jugé.
-cases.push({name:'partager-jpeg',root:'#actions',setup:async p=>{await p.click('#btn-actions');await p.selectOption('#exp-format','jpeg');await p.locator('#exp-qualite').scrollIntoViewIfNeeded();if(!await p.locator('#exp-qualite').isVisible())throw new Error('décor JPEG : curseur Qualité invisible')}})
+cases.push({name:'partager-jpeg',root:'#actions',setup:async p=>{await p.click('#btn-actions');await choisirOption(p,'exp-format','jpeg');await p.locator('#exp-qualite').scrollIntoViewIfNeeded();if(!await p.locator('#exp-qualite').isVisible())throw new Error('décor JPEG : curseur Qualité invisible')}})
 
 for (const page of PAGES_PREFS) cases.push({ name: 'prefs-' + page, root: '#hub-vue-prefs', setup: (p) => ouvrirPreferences(p, page) })
 
@@ -394,6 +394,181 @@ async function contrePreuvesControles(page, j, root, taille, etat) {
   }
 }
 
+/** T3b : les menus à la place des `<select>`, mesurés au RENDU puis pilotés.
+ * Aucun `<select>` visible ; chaque `<select>` d'une rangée visible a son menu
+ * (bouton focusable, `aria-haspopup="listbox"`) dont la valeur est l'option en
+ * vigueur, sur la ligne du libellé, à sa droite. Les menus sont marqués pour
+ * être pilotés ensuite (`data-t3b-menu`, `data-t3b-declencheur`). */
+function menus(arg) {
+  const root = document.querySelector(arg.root)
+  if (!root) throw new Error('Racine absente : ' + arg.root)
+  const shown = (e) => {
+    for (let a = e; a; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || a.hidden) return false
+    }
+    return e.getClientRects().length > 0
+  }
+  const boite = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom } }
+  const surLaLigne = (c, l) => { const m = (c.y + c.b) / 2; return m >= l.y - 2 && m <= l.b + 2 }
+  const net = (t) => t.replace(/\s+/gu, ' ').trim()
+  const out = []
+  for (const s of root.querySelectorAll('select')) {
+    const rangee = s.closest('.ui-rangee, .sel-rgl, label') ?? s.parentElement
+    if (!shown(rangee)) continue
+    const fautes = []
+    if (shown(s)) fautes.push('<select> visible')
+    const lib = rangee.querySelector('.ui-libelle') ?? [...rangee.children].find((e) => e.matches('span') && shown(e) && e.textContent.trim() !== '') ?? null
+    const b = rangee.querySelector('[aria-haspopup="listbox"]')
+    const v = b?.querySelector('.ui-valeur') ?? null
+    const attendu = s.options[s.selectedIndex]?.label ?? ''
+    const k = out.length
+    s.dataset.t3bMenu = String(k)
+    let texte = ''
+    if (b === null || !shown(b)) fautes.push('menu absent')
+    else {
+      b.dataset.t3bDeclencheur = String(k)
+      if (b.tagName !== 'BUTTON' || b.tabIndex < 0) fautes.push('rangée non focusable')
+      if (b.getAttribute('aria-expanded') !== 'false') fautes.push('aria-expanded ≠ false au repos')
+      if (v === null || !shown(v)) fautes.push('valeur absente')
+      else {
+        texte = net(v.textContent)
+        if (texte !== attendu) fautes.push(`valeur « ${texte} » ≠ option « ${attendu} »`)
+        if (lib !== null) {
+          if (!surLaLigne(boite(v), boite(lib))) fautes.push('valeur hors de la ligne du libellé')
+          if (boite(v).x < boite(lib).r - 0.5) fautes.push('valeur pas à droite du libellé')
+        }
+      }
+    }
+    if (lib === null) fautes.push('libellé absent')
+    out.push({ k, id: s.id, libelle: lib === null ? '' : net(lib.textContent), valeur: s.value, texte, fautes })
+  }
+  return out
+}
+const lireMenus = (page, root) => page.evaluate(menus, { root })
+
+/** L'état d'un menu piloté : sa liste (dans l'écran ? une seule coche, devant
+ * l'option en vigueur ?), la valeur du `<select>`, ce que la rangée affiche,
+ * où est le focus et si la surface est toujours ouverte. */
+const lireMenu = (page, k, root) => page.evaluate(([k, root]) => {
+  const shown = (e) => {
+    for (let a = e; a; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || a.hidden) return false
+    }
+    return e.getClientRects().length > 0
+  }
+  const s = document.querySelector(`[data-t3b-menu="${k}"]`)
+  const b = document.querySelector(`[data-t3b-declencheur="${k}"]`)
+  const idListe = b.getAttribute('aria-controls')
+  const l = idListe === null ? null : document.getElementById(idListe)
+  const etat = {
+    valeur: s.value,
+    texte: (b.querySelector('.ui-valeur')?.textContent ?? '').replace(/\s+/gu, ' ').trim(),
+    expanded: b.getAttribute('aria-expanded'),
+    focusRangee: document.activeElement === b,
+    surface: shown(document.querySelector(root)),
+    ouverte: l !== null && shown(l),
+  }
+  if (!etat.ouverte) return etat
+  const r = l.getBoundingClientRect()
+  const options = [...l.querySelectorAll('[role="option"]')].map((o) => {
+    const c = o.querySelector('.ui-menu-coche')
+    return { v: o.dataset.valeur, libelle: o.textContent.replace('✓', '').trim(), choisie: o.getAttribute('aria-selected') === 'true', coche: c !== null && shown(c) && c.textContent.trim() === '✓', inactive: o.getAttribute('aria-disabled') === 'true' }
+  })
+  const coches = options.filter((o) => o.coche)
+  return {
+    ...etat,
+    role: l.getAttribute('role'),
+    boite: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+    dansEcran: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+    focusListe: l.contains(document.activeElement),
+    options,
+    cocheJuste: coches.length === 1 && coches[0].v === s.value && options.find((o) => o.choisie)?.v === s.value,
+  }
+}, [k, root])
+
+/** Un menu piloté comme la main : tap → liste ; une ligne plus loin au CLAVIER
+ * (↓ ou ↑) + Entrée → le `<select>` et la rangée changent ; rouvert, ↓ puis
+ * Échap → rien ne change, seul le menu se ferme ; puis RETOUR à l'option
+ * initiale (aller-retour : rien ne fuit vers les surfaces suivantes). */
+async function piloterMenu(page, k, root) {
+  const fautes = []
+  const rangee = page.locator(`[data-t3b-declencheur="${k}"]`)
+  const avant = await lireMenu(page, k, root)
+  await rangee.click(); await frame(page, 2)
+  const ouvert = await lireMenu(page, k, root)
+  if (!ouvert.ouverte) return { fautes: ['la liste ne s’ouvre pas'], ouvert }
+  if (ouvert.role !== 'listbox') fautes.push(`role ${ouvert.role}`)
+  if (ouvert.expanded !== 'true') fautes.push('aria-expanded ≠ true ouvert')
+  if (!ouvert.dansEcran) fautes.push(`liste hors de l’écran ${ouvert.boite}`)
+  if (!ouvert.cocheJuste) fautes.push('coche absente ou fausse')
+  if (!ouvert.focusListe) fautes.push('focus hors de la liste')
+  const choisissables = ouvert.options.filter((o) => !o.inactive)
+  const i = choisissables.findIndex((o) => o.v === avant.valeur)
+  const aller = i === choisissables.length - 1 ? 'ArrowUp' : 'ArrowDown'
+  const retour = aller === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
+  const cible = choisissables[i + (aller === 'ArrowDown' ? 1 : -1)]
+  await page.keyboard.press(aller); await page.keyboard.press('Enter'); await frame(page, 2)
+  const choisi = await lireMenu(page, k, root)
+  if (cible === undefined || choisi.valeur !== cible.v) fautes.push(`clavier : « ${cible?.v} » attendu, « ${choisi.valeur} » lu`)
+  if (cible !== undefined && choisi.texte !== cible.libelle) fautes.push(`rangée « ${choisi.texte} » ≠ « ${cible.libelle} »`)
+  if (choisi.ouverte || !choisi.focusRangee) fautes.push('Entrée : liste restée ouverte ou focus non rendu')
+  await rangee.click(); await frame(page, 2)
+  await page.keyboard.press(retour); await page.keyboard.press('Escape'); await frame(page, 2)
+  const echap = await lireMenu(page, k, root)
+  if (echap.ouverte || echap.expanded !== 'false') fautes.push('Échap : menu resté ouvert')
+  if (echap.valeur !== choisi.valeur) fautes.push(`Échap a changé la valeur (${choisi.valeur} → ${echap.valeur})`)
+  if (!echap.surface) fautes.push('Échap a fermé la surface')
+  if (!echap.focusRangee) fautes.push('Échap : focus non rendu à la rangée')
+  await rangee.click(); await frame(page, 2)
+  await page.keyboard.press(retour); await page.keyboard.press('Enter'); await frame(page, 2)
+  const rendu = await lireMenu(page, k, root)
+  if (rendu.valeur !== avant.valeur || rendu.texte !== avant.texte) fautes.push(`retour : « ${avant.valeur} / ${avant.texte} » attendu, « ${rendu.valeur} / ${rendu.texte} » lu`)
+  return { fautes, mesure: `${avant.texte} → ${choisi.texte} → ${rendu.texte} · liste ${ouvert.boite}` }
+}
+
+async function menusSurface(page, j, nom, root, taille, etat) {
+  const lu = await lireMenus(page, root)
+  if (!lu.length) return
+  etat.vus = true
+  const mesures = []
+  for (const m of lu) {
+    // Un menu déjà fautif n'est pas piloté : sa faute de structure suffit.
+    if (m.fautes.length) continue
+    const p = await piloterMenu(page, m.k, root)
+    m.fautes.push(...p.fautes)
+    mesures.push(`${m.libelle} : ${p.mesure}`)
+  }
+  const fautes = lu.filter((m) => m.fautes.length).map((m) => `${m.libelle || m.id} : ${m.fautes.join(', ')}`)
+  j.cas(`${taille} · menus · ${nom}`, 'aucun <select> visible ; valeur à droite du libellé ; liste cochée dans l’écran ; clavier, Échap, aller-retour', fautes.length ? fautes : mesures, fautes.length === 0)
+  if (!etat.contrePreuveFaite) await contrePreuvesMenus(page, j, root, taille, etat)
+}
+
+/** Deux contre-preuves, une fois par taille, sur le premier menu conforme :
+ * un `<select>` nu réaffiché doit faire tomber le cas, une coche cassée aussi. */
+async function contrePreuvesMenus(page, j, root, taille, etat) {
+  const m = (await lireMenus(page, root)).find((x) => !x.fautes.length)
+  if (!m) return
+  etat.contrePreuveFaite = true
+  await page.evaluate((k) => { document.querySelector(`[data-t3b-menu="${k}"]`).hidden = false }, m.k)
+  try {
+    const faux = (await lireMenus(page, root)).filter((x) => x.fautes.length)
+    j.cas(`${taille} · CP <select> nu réaffiché (${m.libelle})`, 'le <select> visible est vu', faux.map((x) => `${x.libelle} : ${x.fautes}`), faux.length === 0, { contrePreuve: true })
+  } finally {
+    await page.evaluate((k) => { document.querySelector(`[data-t3b-menu="${k}"]`).hidden = true }, m.k)
+  }
+  await page.locator(`[data-t3b-declencheur="${m.k}"]`).click(); await frame(page, 2)
+  try {
+    await page.evaluate(() => { for (const c of document.querySelectorAll('[role="listbox"] [aria-selected="true"] .ui-menu-coche')) c.style.visibility = 'hidden' })
+    const casse = await lireMenu(page, m.k, root)
+    j.cas(`${taille} · CP coche cassée (${m.libelle})`, 'la coche absente est vue', { ouverte: casse.ouverte, options: casse.options }, casse.ouverte !== true || casse.cocheJuste !== false, { contrePreuve: true })
+  } finally {
+    await page.evaluate(() => { for (const c of document.querySelectorAll('[role="listbox"] .ui-menu-coche')) c.style.removeProperty('visibility') })
+    await page.keyboard.press('Escape'); await frame(page, 2)
+  }
+}
+
 const stock = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('encre-prefs-v1') ?? '{}'))
 const ouvert = (page, sel) => page.locator(sel).isVisible()
 const attendre = (page) => frame(page, 8)
@@ -526,7 +701,7 @@ async function prefsModeles(page, j, width) {
     }
   }
   await ouvrirPreferences(page, 'gestes')
-  await page.locator('#pref-tap3').selectOption('vider')
+  await choisirOption(page, 'pref-tap3', 'vider')
   const conflit = await page.locator('#pref-gestes-conflit').innerText()
   const avertit = () => page.locator('#pref-gestes-conflit').evaluate((e) => {
     const temoin = document.createElement('span'); temoin.style.color = 'var(--alerte)'; document.body.appendChild(temoin)
@@ -894,7 +1069,7 @@ async function pertesExportEtRejeu(page, cdp, j, width, height) {
   if (!(poses.gommes >= 1 && poses.doux >= 1 && poses.images === 1 && poses.aplats === 1)) throw new Error('décor pertes export/rejeu incomplet')
   await page.click('#btn-actions')
   for (const format of ['svg', 'pdf']) {
-    await page.locator('#exp-format').selectOption(format)
+    await choisirOption(page, 'exp-format', format)
     const plan = await page.evaluate((f) => window.__encre[f === 'svg' ? 'svgPlan' : 'pdfPlan']('tout'), format)
     const av = await alerteVisible(page, '#exp-lecture')
     const go = await page.locator('#exp-go').isEnabled()
@@ -1432,6 +1607,59 @@ async function portesAideActives(page, j, width) {
   }
 }
 
+/** T3b, leçon 209 : Échap dans un menu ne ferme QUE le menu, sous CHAQUE état
+ * qui prend Échap ailleurs — un texte en cours (sa capture le pose) et une
+ * sélection vivante (la chaîne d'Échap de main.ts la quitterait). Le menu
+ * garde aussi ses flèches et son Entrée : le choix arrive au `<select>`, et
+ * l'état actif n'a pas bougé. */
+async function menusSousEtats(page, j, width) {
+  for (const mode of ['texte', 'selection']) {
+    try {
+      await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+      if (mode === 'texte') await page.evaluate(() => { window.__encre.texteOps.ouvrir(450, 420); window.__encre.texteOps.taper('preuve') })
+      else { await page.click('#btn-selection'); await page.keyboard.press('Meta+a'); await frame(page, 2) }
+      const lire = () => page.evaluate(() => ({
+        format: document.getElementById('exp-format').value,
+        liste: document.querySelector('[role="listbox"]:not([hidden])') !== null,
+        panneau: document.getElementById('actions').classList.contains('ouvert'),
+        texte: window.__encre.texte().actif ? window.__encre.texte().composition?.texte ?? '' : null,
+        selection: window.__encre.selectionIds().length,
+        strokes: window.__encre.strokes.length,
+      }))
+      const avant = await lire()
+      const premisse = mode === 'texte' ? avant.texte === 'preuve' : avant.selection > 0
+      if (!premisse) throw new Error(`état ${mode} non établi : ${JSON.stringify(avant)}`)
+      await page.click('#btn-actions')
+      const menu = page.locator('#exp-format-menu')
+      if (!(await menu.count())) throw new Error('menu Format absent')
+      await menu.click(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Escape'); await frame(page, 2)
+      const echap = await lire()
+      j.cas(`${width} · menu sous ${mode} : Échap`, 'menu fermé ; valeur, panneau et état actif intacts', { avant, echap },
+        !echap.liste && echap.panneau && echap.format === avant.format && echap.texte === avant.texte && echap.selection === avant.selection && echap.strokes === avant.strokes)
+      await menu.click(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await frame(page, 2)
+      const choix = await lire()
+      j.cas(`${width} · menu sous ${mode} : ↓ + Entrée`, 'le format change, l’état actif reste', { avant, choix },
+        !choix.liste && choix.panneau && choix.format !== avant.format && choix.texte === avant.texte && choix.selection === avant.selection && choix.strokes === avant.strokes)
+      await menu.click(); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter'); await frame(page, 2)
+      const retour = await lire()
+      j.cas(`${width} · menu sous ${mode} : retour`, avant.format, retour.format, retour.format === avant.format && retour.texte === avant.texte)
+      if (mode === 'texte') {
+        // CONTRE-PREUVE : une liste qui ne se dit plus `listbox` n'est plus un
+        // champ (champs.ts) — la capture du texte lui prend Échap et pose le
+        // bloc. Le cas doit tomber ; la page est rechargée ensuite.
+        await menu.click(); await page.evaluate(() => document.querySelector('[role="listbox"]:not([hidden])')?.setAttribute('role', 'presentation'))
+        await page.keyboard.press('Escape'); await frame(page, 2)
+        const vole = await lire()
+        j.cas(`${width} · CP menu sous texte : liste hors champ`, 'Échap volé par le texte', vole, vole.texte === avant.texte, { contrePreuve: true })
+      }
+    } catch (e) {
+      j.cas(`${width} · menu sous ${mode} prémisse`, 'état actif établi, menu Format atteint', String(e).split('\n')[0], false)
+    }
+  }
+  // Page neuve : la sélection et le panneau ne fuient pas vers les contrats suivants.
+  await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
+}
+
 async function selectionB2(page, j, width) {
   for (const nom of ['selection-reglages', 'selection-simplifier']) {
     if (filtre && !filtre.includes(nom)) continue
@@ -1507,6 +1735,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
     page.setDefaultTimeout(4000)
     let contrePreuveInfoFaite = false
     const etatControles = { contrePreuveFaite: false }
+    const etatMenus = { contrePreuveFaite: false, vus: false }
     try {
       // Chaque surface commence avec ses valeurs d'usine ; l'IndexedDB est
       // celle du contexte temporaire, jamais celle du navigateur de Reda.
@@ -1551,6 +1780,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
           await capture(page, c.name, width, height)
           // Après la capture : l'oracle des contrôles BOUGE les curseurs.
           await controlesSurface(page, j, c.name, c.root, `${width}×${height}`, etatControles)
+          await menusSurface(page, j, c.name, c.root, `${width}×${height}`, etatMenus)
         } catch (e) {
           row.error = String(e).split('\n')[0]
           j.cas(`${width}×${height} · ${c.name}${row.tranche === 'T1b-2 livré' ? ' · T1b-2 livré' : ''} prémisse`, 'surface réellement ouverte', row.error, false)
@@ -1568,6 +1798,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('ajust-'))) ? [['ajustements T1b-2', () => ajustB2(page, cdp, j, width, height)]] : []),
         ...(ETAPE === 'b' && (!filtre || filtre.some(n => n.startsWith('selection-'))) ? [['sélection T1b-2', () => selectionB2(page, j, width)]] : []),
         ...(ETAPE === 'b' ? [['portes Aide sous états actifs', () => portesAideActives(page, j, width)]] : []),
+        ...(ETAPE === 'b' && !PANNEAU_SEUL ? [['menus sous états actifs', () => menusSousEtats(page, j, width)]] : []),
         ...(!SURETE_SEULE ? [
           ['contre-preuves', () => contrePreuves(page, j, width)],
           ...(!COLLISIONS_SEULES && !PANNEAU_SEUL ? [
@@ -1600,6 +1831,7 @@ const bilan = await jouer(`PROSE T1${ETAPE}${PANNEAU_SEUL ? ' PARTIEL · ' + fil
         catch (e) { if (PANNEAU_SEUL) console.error(e); j.cas(`${width} · ${nom} prémisse`, 'tous les contrôles réellement atteints', String(e).split('\n')[0], false) }
       }
       if (selected.length && !etatControles.contrePreuveFaite) j.cas(`${width} · prémisse CP contrôles`, 'une surface à curseur valué ET interrupteur conformes', 'aucune', false)
+      if (etatMenus.vus && !etatMenus.contrePreuveFaite) j.cas(`${width} · prémisse CP menus`, 'un menu conforme sur une surface jugée', 'aucun', false)
       j.cas(`${width} · erreurs console`, 0, erreurs, erreurs.length === 0)
     } finally { await fermer() }
   }

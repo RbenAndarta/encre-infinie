@@ -46,6 +46,9 @@ export function estUnChamp(cible: EventTarget | null): boolean {
   if (!(cible instanceof HTMLElement)) return false
   if (cible.isContentEditable) return true
   if (cible.tagName === 'TEXTAREA' || cible.tagName === 'SELECT') return true
+  // La liste ouverte d'un menu (menu-ui.ts, T3b) garde ses touches comme le
+  // `<select>` qu'elle remplace : un texte en cours ne lui prend pas Échap.
+  if (cible.getAttribute('role') === 'listbox') return true
   if (cible.tagName !== 'INPUT') return false
   // `type` rend toujours une chaîne (« text » par défaut) sur un HTMLInputElement.
   return !INPUTS_SANS_SAISIE.has((cible as HTMLInputElement).type.toLowerCase())

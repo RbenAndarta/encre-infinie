@@ -24,6 +24,7 @@
 
 import { frame, geste, segment } from '../harnais.mjs'
 import { obstacle } from '../pilote.mjs'
+import { choisirOption } from '../prefs-pilote.mjs'
 
 export const ONGLET = 'corpus-O'
 
@@ -216,6 +217,13 @@ async function ouvrirPrefs(page) {
   await page.waitForTimeout(120)
   await page.click('#hub-tab-prefs')
   await page.waitForTimeout(120)
+  // Depuis T1a, les gestes vivent dans leur sous-page « Contrôles gestuels » ;
+  // une base plus ancienne les expose à plat.
+  const sousPage = page.locator('#hub-vue-prefs [data-pref-ouvrir="gestes"]')
+  if (await sousPage.count()) {
+    await sousPage.click()
+    await page.waitForTimeout(120)
+  }
   return page.evaluate(() => {
     const el = document.getElementById('pref-tapseuil')
     if (el === null) return false
@@ -246,10 +254,11 @@ async function reglerSeuil(page, ms) {
   return { atteint: cur, min: info.min, max: info.max }
 }
 
-/** Un `<select>` du bloc Gestes, réglé comme un humain (`selectOption` émet le
- * `change` que `prefs.ts` écoute). */
+/** Un réglage du bloc Gestes, choisi comme un humain : par le menu de sa
+ * rangée (T3b), ou le `<select>` natif sur une base d'avant — les deux
+ * émettent le `change` que `prefs.ts` écoute. */
 const reglerTap = async (page, id, valeur) => {
-  await page.selectOption(`#${id}`, valeur)
+  await choisirOption(page, id, valeur)
   await page.waitForTimeout(80)
 }
 
@@ -459,6 +468,10 @@ export const PARCOURS = {
       const selects = await page.evaluate(() => ['pref-tap2', 'pref-tap3', 'pref-tap4', 'pref-tap5'].map((i) => document.getElementById(i).value))
       j.cas('les contrôles AFFICHENT le retour (les deux sens)', '[annuler,retablir,retablir,retablir]', JSON.stringify(selects),
         JSON.stringify(selects) === '["annuler","retablir","retablir","retablir"]')
+      // T3b : le `<select>` est caché ; ce qui s'AFFICHE est la valeur de sa rangée.
+      const rangees = await page.evaluate(() => ['pref-tap2', 'pref-tap3', 'pref-tap4', 'pref-tap5'].map((i) => document.querySelector(`#${i}-menu .ui-valeur`)?.textContent ?? null))
+      if (rangees.some((t) => t !== null)) j.cas('les rangées des menus AFFICHENT le retour', '[Annuler,Rétablir,Rétablir,Rétablir]', JSON.stringify(rangees),
+        JSON.stringify(rangees) === '["Annuler","Rétablir","Rétablir","Rétablir"]')
       j.cas('contre-preuve : la table modifiée valait déjà l’usine', 'usine', JSON.stringify(modifiee), JSON.stringify(modifiee) === JSON.stringify(usine), { contrePreuve: true })
       await fermerPrefs(page)
       return { verdict: 'OK', preuve: `3 taps réassignés → table [${modifiee.join(',')}] ; Réinitialiser rend [${rendue.join(',')}] et les 4 <select> le montrent` }

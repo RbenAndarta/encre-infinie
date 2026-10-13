@@ -343,6 +343,7 @@ import {
 } from './predict'
 import { aideOuverte, installAide, toggleAide } from './aide'
 import { installerBulles, fermerBulles, poserLectures, poserValeur } from './panneau-ui'
+import { fermerMenu, installerMenu } from './menu-ui'
 import {
   barreSelection,
   installPrefs,
@@ -30836,6 +30837,15 @@ installPrefs({
     return d === undefined ? null : { nom: d.nom, modifie: d.modifie }
   },
 })
+/**
+ * MENUS (bloc 7, T3b) — chaque `<select>` des panneaux devient une rangée qui
+ * ouvre une liste cochée (src/menu-ui.ts). APRÈS les trois installeurs qui les
+ * peuplent (Partager, Rejeu, Préférences) : la rangée naît avec la valeur du
+ * moment. DOM pur, hors du couloir `tools.install → clearSelection`. Un panneau
+ * qui s'ouvre ou se ferme referme le menu : une liste ne survit pas à sa rangée.
+ */
+for (const s of document.querySelectorAll('select')) installerMenu(s)
+onPopoverChange(() => fermerMenu())
 onPopoverChange(() => {
   if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
   const aideCouleurs = document.getElementById('cc-aide-lien')

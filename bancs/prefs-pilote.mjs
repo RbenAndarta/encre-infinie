@@ -17,7 +17,23 @@ export async function ouvrirPreferences(page, section = 'accueil') {
 export async function montrerPreference(page, id) {
   const section = await page.evaluate((i) => document.getElementById(i)?.closest('[data-pref-page]')?.dataset.prefPage ?? 'accueil', id)
   await ouvrirPreferences(page, section)
-  await page.locator(`#${id}`).scrollIntoViewIfNeeded()
+  // Un `<select>` caché derrière son menu (T3b) se montre par sa rangée.
+  const menu = page.locator(`#${id}-menu`)
+  await ((await menu.count()) ? menu : page.locator(`#${id}`)).scrollIntoViewIfNeeded()
+}
+
+/** Choisit une option comme la main : par le menu de la rangée (T3b) quand il
+ * existe — tap sur la rangée, tap sur la ligne —, sinon par le `<select>` natif
+ * (base). Le `<select>` est la vérité dans les deux cas, et il est relu. */
+export async function choisirOption(page, id, valeur) {
+  const menu = page.locator(`#${id}-menu`)
+  if (!(await menu.count())) return page.locator(`#${id}`).selectOption(valeur)
+  await menu.click()
+  const liste = await menu.getAttribute('aria-controls')
+  if (liste === null) throw new Error(`menu #${id} : la liste ne s'ouvre pas`)
+  await page.locator(`#${liste} [role="option"][data-valeur="${valeur}"]`).click()
+  const lu = await page.locator(`#${id}`).evaluate((s) => s.value)
+  if (lu !== valeur) throw new Error(`menu #${id} : « ${valeur} » choisi, « ${lu} » lu`)
 }
 
 /** Pose un curseur réel et son repos ; l'appelant garde ses propres assertions. */
