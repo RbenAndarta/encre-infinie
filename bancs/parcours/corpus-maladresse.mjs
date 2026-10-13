@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url'
 
 import { frame, geste, ouvrir, relacher, segment } from '../harnais.mjs'
 import { choisirOutil, contour, etat, obstacle, reglerOpacite, reglerTaille } from '../pilote.mjs'
+import { appuyerGuides, appuyerTexte } from '../barre-pilote.mjs'
 
 export const ONGLET = 'corpus-maladresse'
 
@@ -154,7 +155,7 @@ async function armerGeste(page, cdp, nom) {
     return { vivant: await page.evaluate(() => window.__encre.state().nudge), quoi: 'salve de flèches en cours' }
   }
   if (nom === 'texte') {
-    await page.click('#btn-texte')
+    await appuyerTexte(page)
     await sleep(page, 150)
     await page.evaluate(() => window.__encre.texteOps.ouvrir(560, 460))
     await page.evaluate(() => window.__encre.texteOps.taper('abc'))
@@ -866,7 +867,14 @@ export const PARCOURS = {
       // Faire APPARAÎTRE tous les champs numériques : ils vivent dans les
       // panneaux. On ouvre, on recense, on referme.
       const ouvrirTout = async () => {
-        for (const id of ['btn-actions', 'btn-texte', 'btn-guides', 'btn-reperes', 'btn-ajust', 'btn-modify']) {
+        // Texte et Guides par leurs portes d'Actions depuis la TB (barre-pilote.mjs).
+        const portes = ['btn-actions', appuyerTexte, appuyerGuides, 'btn-reperes', 'btn-ajust', 'btn-modify']
+        for (const id of portes) {
+          if (typeof id === 'function') {
+            await id(page) // une porte d'Actions cassée fait tomber le parcours, pas avalée
+            await sleep(page, 150)
+            continue
+          }
           const el = await page.$(`#${id}`)
           if (el === null) continue
           try { await page.click(`#${id}`, { timeout: 1500 }) } catch { /* bouton non cliquable : recensé quand même plus bas */ }

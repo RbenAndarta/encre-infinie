@@ -90,7 +90,7 @@ import { tessellateStroke, type BrushOptions } from './tessellate'
 // `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
 // aucun cycle possible en venant y lire les jetons d'apparence.
 import { jeton, onApparence } from './theme'
-import { estOutilSelection, estPerso, type BrushKind, type IdBrosse, type IdPerso, type OutilSelection, type ToolKind } from './types'
+import { estOutilCoupe, estOutilSelection, estPerso, type BrushKind, type IdBrosse, type IdPerso, type OutilSelection, type ToolKind } from './types'
 
 /**
  * Coquille d'interface façon Procreate (DOM, hors chemin chaud) :
@@ -1200,8 +1200,8 @@ const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
   'sel-plus': 'btn-sel-plus',
   actions: 'btn-actions',
   reperes: 'btn-reperes',
-  guides: 'btn-guides',
-  texte: 'btn-texte',
+  // Guides et Texte n'ont plus de bouton de barre (TB) : ils s'ouvrent depuis
+  // Actions, qui se ferme en les ouvrant — aucune pastille à porter.
   ajust: 'btn-ajust',
 }
 
@@ -1257,8 +1257,9 @@ function ancrerPopovers(ancreBrosses: () => string): void {
     'sel-plus': { ancre: parId('btn-sel-plus'), cote: 'haut' },
     actions: { ancre: parId('btn-actions'), cote: 'bas' },
     reperes: { ancre: parId('btn-reperes'), cote: 'bas' },
-    guides: { ancre: parId('btn-guides'), cote: 'bas' },
-    texte: { ancre: parId('btn-texte'), cote: 'bas' },
+    // TB : ouverts depuis Actions (Toile, Ajouter), ils pointent sa clé.
+    guides: { ancre: parId('btn-actions'), cote: 'bas' },
+    texte: { ancre: parId('btn-actions'), cote: 'bas' },
     ajust: { ancre: parId('btn-ajust'), cote: 'bas' },
   }
   for (const p of POPOVERS) {
@@ -1765,6 +1766,8 @@ export class Tools {
     this.topEraser = document.getElementById('btn-gomme') as HTMLButtonElement
     this.topSelect = document.getElementById('btn-selection') as HTMLButtonElement
     this.topTransform = document.getElementById('btn-transform') as HTMLButtonElement
+    // Ciseaux et Cutter vivent dans la barre de Sélection depuis la TB (onglets
+    // de `#sel-modes`) ; mêmes ids, même câblage, mêmes noms de champ.
     this.topScissors = document.getElementById('btn-ciseaux') as HTMLButtonElement
     this.topCutter = document.getElementById('btn-cutter') as HTMLButtonElement
     /**
@@ -1864,6 +1867,14 @@ export class Tools {
       this.selModeButtons.set(m.id, b)
       press(b, () => {
         if (shell.gesteEnCours()) return
+        // TB : sous les Ciseaux ou le Cutter, voisins de ces onglets dans la
+        // même barre, un mode RAMÈNE au lasso — sinon le mode changerait sous un
+        // outil qui ne le lit pas. Par la porte de S (`choisirBarre`), avec le
+        // verrou de geste des boutons d'outil.
+        if (estOutilCoupe(this.tool)) {
+          if (!shell.canSwitchTool()) return
+          this.choisirBarre('selection', onChange)
+        }
         this.setSelMode(m.id)
       })
     }
@@ -5431,7 +5442,9 @@ export class Tools {
     this.nameEl.textContent = this.nomDe(kind)
     // Le mode de sélection SE VOIT (règle UX de Reda) — et il se voit AU RENDU,
     // par la classe et la feuille de style, jamais par un style en ligne.
-    for (const [id, b] of this.selModeButtons) b.classList.toggle('actif', id === this.selMode)
+    // Sous les Ciseaux ou le Cutter (TB, même barre), aucun mode n'est allumé :
+    // un seul onglet de la barre dit l'outil.
+    for (const [id, b] of this.selModeButtons) b.classList.toggle('actif', kind === 'lasso' && id === this.selMode)
     // sidebar : reflète l'outil courant
     if (kind === 'eraser') {
       this.sideSize.min = '6'

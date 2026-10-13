@@ -13,6 +13,7 @@
  */
 
 import { reglerApparencePreference, reglerMainPreference, reglerCurseurPreference } from '../prefs-pilote.mjs'
+import { appuyerGuides, appuyerTexte } from '../barre-pilote.mjs'
 export const ONGLET = 'vagues'
 
 /* ───────────────────────────── outillage ───────────────────────────── */
@@ -114,7 +115,7 @@ const nbTraits = async (ctx) => (await ctx.pilote.etat(ctx.page)).traits
  * chaque bouton `#gd-*` — dette d'instrument, pas un défaut de l'app. */
 async function guidesPanneau(page, ouvert) {
   const est = await page.evaluate(() => document.getElementById('guides')?.classList.contains('ouvert') === true)
-  if (est !== ouvert) { await page.click('#btn-guides'); await page.waitForTimeout(150) }
+  if (est !== ouvert) { await appuyerGuides(page); await page.waitForTimeout(150) }
 }
 
 export const PARCOURS = {
@@ -473,7 +474,7 @@ export const PARCOURS = {
       j.cas('neutre · guides éteints, un trait = un trait', 'actif faux, +1', { actif: g0.actif, mode: g0.etat.mode, traits: await nbTraits(ctx) }, g0.actif === false && (await nbTraits(ctx)) === t0 + 1)
 
       // 1. Symétrie V par les boutons du panneau.
-      await page.click('#btn-guides'); await page.waitForTimeout(150)
+      await appuyerGuides(page); await page.waitForTimeout(150)
       j.cas('panneau guides ouvert', true, await visible(page, '#guides'), await visible(page, '#guides'))
       await guidesPanneau(page, true)
       await page.click('#gd-symetrie'); await page.waitForTimeout(80)
@@ -538,10 +539,10 @@ export const PARCOURS = {
       await guidesPanneau(page, false)
       await tracer(ctx, onde(860, 1080, 640, 20, 20))
       j.cas('CP · guide éteint, un trait en fait deux', '+2 (doit tomber)', { poses: (await nbTraits(ctx)) - t3b }, (await nbTraits(ctx)) - t3b === 2, { contrePreuve: true })
-      await page.click('#btn-guides'); await page.waitForTimeout(120)
+      await appuyerGuides(page); await page.waitForTimeout(120)
 
       // 4. Texte : le panneau par son bouton, le bloc par la fenêtre de banc, posé en CONTOURS.
-      await page.click('#btn-texte'); await page.waitForTimeout(150)
+      await appuyerTexte(page); await page.waitForTimeout(150)
       const panneauTexte = await visible(page, '#texte')
       const t3 = await nbTraits(ctx)
       const tx = await page.evaluate(async () => {
@@ -561,7 +562,7 @@ export const PARCOURS = {
       j.cas('texte posé en contours', 'panneau visible, 5 glyphes, traits posés = contours annoncés, composition close',
         { panneauTexte, ...tx, poses: t4 - t3 }, panneauTexte && tx.glyphes === 5 && t4 - t3 === tx.contours && tx.contours >= 5 && tx.apres)
       await ctx.capture('texte')
-      if (await visible(page, '#texte')) { await page.click('#btn-texte'); await page.waitForTimeout(100) }
+      if (await visible(page, '#texte')) { await appuyerTexte(page); await page.waitForTimeout(100) }
 
       return {
         verdict: 'OK',

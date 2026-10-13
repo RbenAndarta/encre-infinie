@@ -1,4 +1,4 @@
-import { poserLectures, poserValeur } from './panneau-ui'
+import { auBoutonUi, poserLectures, poserValeur } from './panneau-ui'
 import { Graphics } from 'pixi.js'
 import { boutonAuClavier, capteLesFleches, dansUnChamp as dansUnChampPartage, estUnChamp } from './champs'
 import type { Camera } from './camera'
@@ -2241,7 +2241,8 @@ export function poserTexteApi(o: {
 }
 
 /**
- * LE BOUTON DE LA BARRE — poser si une composition vit, ARMER sinon.
+ * LA PORTE DU TEXTE — poser si une composition vit, ARMER sinon. Le bouton T de
+ * la barre jusqu'à la TB, « Ajouter du texte » d'Actions › Ajouter depuis.
  *
  * ⚠️ IL N'OUVRE PLUS DE BLOC À LUI SEUL (C.3) : deux taps sur T posaient un
  * bloc au milieu de l'espace de travail, et c'est très exactement la plainte
@@ -2433,7 +2434,9 @@ function majListeStyles(): void {
 }
 
 function majPanneau(): void {
-  bouton('btn-texte')?.classList.toggle('actif', composition !== null)
+  // TB : plus de bouton T dans la barre à allumer. Le bloc en saisie se voit
+  // sur le canevas (sa boîte, son curseur) et sort par Échap, Terminé ou un
+  // posé hors de la boîte ; le mode armé, par le panneau ouvert.
   const corps = document.getElementById('tx-corps')
   if (corps !== null) corps.style.display = composition === null ? 'none' : ''
   const vide = document.getElementById('tx-vide')
@@ -2638,17 +2641,13 @@ export function installTexte(
     console.warn('[encre] Texte : coquille absente du DOM')
     return
   }
-  const btn = bouton('btn-texte')
-  btn?.addEventListener('pointerdown', (ev) => {
-    // Même câblage que les autres boutons de la barre haute : un tap
-    // d'interface ne doit jamais atteindre les filets `window.pointer*` de
-    // main.ts (leçon n°70).
-    ev.stopPropagation()
-    ev.preventDefault()
-    // La MÊME porte que `basculerTexte` — et une seule : le bouton n'ouvre plus
-    // de bloc, il arme (C.3). Voir le commentaire de `basculerTexte`.
-    basculerTexte()
-  })
+  // ACTIONS › AJOUTER › « Ajouter du texte » (TB) — la porte qu'était le
+  // bouton T de la barre, et la MÊME fonction : elle n'ouvre pas de bloc, elle
+  // arme (C.3, cf. `basculerTexte`). `auBoutonUi` : le posé ne monte pas aux
+  // filets `window.pointer*` de main.ts (leçon n°70), le clavier passe.
+  const act = bouton('act-texte')
+  if (act === null) console.warn('[encre] Texte : « Ajouter du texte » absent du DOM')
+  else auBoutonUi(act, basculerTexte)
   // LA VOIE DE SECOURS, et elle reste : un canevas où l'on vient de dézoomer à
   // 10⁻⁶ n'offre pas toujours un endroit qu'on veut viser. Elle ouvre au CENTRE
   // DE LA VUE, et son infobulle le dit — c'est ce qui la distingue du posé.

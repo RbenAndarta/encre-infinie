@@ -13,7 +13,8 @@
  * Les sélecteurs ci-dessous sont RELEVÉS dans `src/tools.ts` et `index.html`,
  * jamais devinés :
  *  - barre haute : `#btn-brosse`, `#btn-gomme`, `#btn-selection`,
- *    `#btn-transform`, `#btn-ciseaux`, `#btn-cutter` (tools.ts ~876-897) ;
+ *    `#btn-transform` (tools.ts ~876-897) ; `#btn-ciseaux` et `#btn-cutter`
+ *    dans la barre de Sélection depuis la TB (`choisirCoupe`) ;
  *  - bibliothèque de brosses : `#brosses .grille button`, une par `BrushKind`,
  *    reconnaissable à son `title` (`BRUSHES[kind].title`, tools.ts ~1139-1152) ;
  *  - barre de sélection : DEUX conteneurs `[data-barre]` depuis le constat n°31
@@ -33,6 +34,7 @@
  */
 
 import { bitsModif, frame, outilCourant, refermerApresTuile, refuserPortProtege } from './harnais.mjs'
+import { choisirCoupe } from './barre-pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 
@@ -102,8 +104,9 @@ const OUTILS = {
   selection: { bouton: '#btn-selection', kind: 'lasso' },
   lasso: { bouton: '#btn-selection', kind: 'lasso' },
   transform: { bouton: '#btn-transform', kind: 'lasso' },
-  ciseaux: { bouton: '#btn-ciseaux', kind: 'scissors' },
-  cutter: { bouton: '#btn-cutter', kind: 'cut' },
+  // TB : onglets de la barre de Sélection (`choisirCoupe`, barre-pilote.mjs).
+  ciseaux: { via: 'coupe', bouton: '#btn-ciseaux', kind: 'scissors' },
+  cutter: { via: 'coupe', bouton: '#btn-cutter', kind: 'cut' },
 }
 
 /**
@@ -169,6 +172,8 @@ export async function choisirOutil(page, nom) {
     // depuis UI-2, et Échap le referme (`refermerApresTuile`).
     await refermerApresTuile(page, avant)
     await page.waitForTimeout(120)
+  } else if (o.via === 'coupe') {
+    if (!(await outilDejaAtteint(page, nom, o))) await choisirCoupe(page, o.bouton)
   } else if (!(await outilDejaAtteint(page, nom, o))) {
     await page.click(o.bouton)
     await page.waitForTimeout(120)
@@ -401,9 +406,11 @@ export async function etat(page) {
     // la pastille dit désormais LAQUELLE est ouverte, jamais « le lasso est
     // actif » sur les deux. `outil` reste donc « selection » dans les deux cas —
     // c'est l'outil, pas la barre, que ce champ nomme.
-    else if (cls('btn-selection', 'ouvert') || cls('btn-transform', 'ouvert')) outil = 'selection'
+    // Ciseaux et Cutter AVANT la pastille S (TB) : leurs onglets vivent dans
+    // la barre de Sélection, qui reste ouverte — et S allumé — sous eux.
     else if (cls('btn-ciseaux', 'actif')) outil = 'ciseaux'
     else if (cls('btn-cutter', 'actif')) outil = 'cutter'
+    else if (cls('btn-selection', 'ouvert') || cls('btn-transform', 'ouvert')) outil = 'selection'
     else if (cls('btn-brosse', 'actif')) outil = 'brosse'
     let modeDom = null
     for (const b of document.querySelectorAll('#sel-modes button[id^="btn-sel-mode-"]')) {

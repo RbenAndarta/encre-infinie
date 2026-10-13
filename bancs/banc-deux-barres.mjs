@@ -63,7 +63,10 @@ const AVANT = [
  * ne dit pas QUI est en trop : c'est pourquoi l'oracle ci-dessous nomme
  * désormais les deux sens — les attendus absents ET les présents inconnus.
  */
-const NOUVEAUX = ['btn-sel-valider', 'btn-sel-annuler', 'btn-sel-plus', 'btn-sel-zone']
+const NOUVEAUX = ['btn-sel-valider', 'btn-sel-annuler', 'btn-sel-plus', 'btn-sel-zone',
+  // TB (bloc 7) : Ciseaux et Cutter descendus de la barre du haut, mêmes ids
+  // (`banc:barre-haut` prouve qu'ils n'y sont plus et qu'ils s'activent ici).
+  'btn-ciseaux', 'btn-cutter']
 
 /** Le recensement complet de `#selection-bar`, par NOM. Un bouton ajouté à la
  * barre sans passer par ici se nomme au cas 1 au lieu de faire tomber un
@@ -255,7 +258,7 @@ await jouer('BANC DEUX BARRES — une barre par outil, l’ancien modal en préf
       const manquants = ATTENDUS.filter((k) => !inventaire.includes(k))
       const inconnus = inventaire.filter((k) => !ATTENDUS.includes(k))
       const arrivees = NOUVEAUX.filter((k) => inventaire.includes(k))
-      j.cas('1 · les 35 boutons d’avant sont TOUS là, plus les 4 arrivées (Valider, Annuler, Plus, Zone) — et AUCUN inconnu',
+      j.cas('1 · les 35 boutons d’avant sont TOUS là, plus les 6 arrivées (Valider, Annuler, Plus, Zone ; Ciseaux, Cutter de la TB) — et AUCUN inconnu',
         `${AVANT.length} + ${NOUVEAUX.length} = ${ATTENDUS.length}, aucun id perdu, aucun id de trop`,
         { dom: inventaire.length, manquants, inconnus, arrivees },
         inventaire.length === ATTENDUS.length && manquants.length === 0

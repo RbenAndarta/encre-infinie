@@ -8,9 +8,11 @@
  *
  *  1. L'ORDRE. Les positions LUES (`getBoundingClientRect`) de la barre : à
  *     gauche d'abord Galerie · Actions · Ajustements · Sélection ·
- *     Transformation, puis le filet, puis le bloc propre à Encre (Repères ·
- *     Guides · Texte · Ciseaux · Cutter) ; à droite Brosse · (Doigt, masqué) ·
- *     Gomme · Calques · Couleur. La barre ne déborde pas sur le « ••• ».
+ *     Transformation, puis le filet, puis les Repères, seule icône propre à
+ *     Encre depuis la TB (Guides et Texte dans Actions, Ciseaux et Cutter dans
+ *     la barre de Sélection — `banc:barre-haut`) ; à droite Brosse · (Doigt,
+ *     masqué) · Gomme · Calques · Couleur. La barre ne déborde pas sur le
+ *     « ••• ».
  *  2. RIEN DE PERDU. Chaque `id` de la barre existe encore, se voit, et c'est
  *     LUI que la souris touche en son centre (`elementFromPoint`) ; les outils
  *     s'atteignent par leur bouton (ciseaux, cutter, brosse, gomme, sélection,
@@ -43,12 +45,14 @@
 import { reglerMainPreference } from './prefs-pilote.mjs'
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, recharger } from './pilote.mjs'
+import { choisirCoupe, ouvrirGuides, ouvrirTexte } from './barre-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
 
 const PROCREATE = ['btn-galerie', 'btn-actions', 'btn-ajust', 'btn-selection', 'btn-transform']
-const ENCRE = ['btn-reperes', 'btn-guides', 'btn-texte', 'btn-ciseaux', 'btn-cutter']
+// TB : les Repères seuls (Guides/Texte → Actions, Ciseaux/Cutter → barre de Sélection).
+const ENCRE = ['btn-reperes']
 const DROITE = ['btn-brosse', 'btn-gomme', 'btn-calques', 'btn-couleur']
 /** Tous les boutons de la barre haute, tels que la base les porte (aucun ne doit disparaître). */
 const TOUS = [...PROCREATE, ...ENCRE, 'btn-masquer', 'btn-brosse', 'btn-doigt', 'btn-gomme', 'btn-calques', 'btn-couleur']
@@ -201,7 +205,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         'x(Transformation) < x(filet) < x(Repères)', { transform: xT, filet: sep0, reperes: xR, filets: rel.seps.length },
         xT !== null && sep0 !== null && xR !== null && xT < sep0 && sep0 < xR && rel.seps.length === 1)
       const encre = ordreLu(rel, ENCRE)
-      j.cas('1c · le bloc propre à Encre suit, dans l’ordre Repères · Guides · Texte · Ciseaux · Cutter, avant le « ••• »',
+      j.cas('1c · le bloc propre à Encre suit — les Repères seuls depuis la TB —, avant le « ••• »',
         'croissant, dernier < x(•••)', { x: encre, masquer: rel.masquerG },
         croissant(encre) && encre[0] > sep0 && encre[encre.length - 1] < rel.masquerG)
       const droite = ordreLu(rel, DROITE)
@@ -224,16 +228,17 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         return { id, etat: e !== null && (e === b || b.contains(e)) ? 'touchable' : `COUVERT par ${e?.id || e?.tagName}` }
       }), TOUS)
       const mauvais = touche.filter((t) => !(t.etat === 'touchable' || (t.id === 'btn-doigt' && t.etat === 'masqué')))
-      j.cas('2a · les 16 boutons de la base existent encore, et chacun est TOUCHÉ en son centre (Doigt : masqué, P0)',
+      j.cas(`2a · les ${TOUS.length} boutons de la barre existent, et chacun est TOUCHÉ en son centre (Doigt : masqué, P0)`,
         '0 absent, 0 couvert', mauvais.length === 0 ? `${touche.length} vérifiés` : mauvais, mauvais.length === 0)
 
       // 2b — les outils, par leur bouton (le vrai chemin, `pointerdown`).
       const outil = () => page.evaluate(() => ({ tool: window.__encre.tools.tool, barre: window.__encre.tools.selBarre }))
       const classe = (id) => page.evaluate((i) => document.getElementById(i).classList.contains('actif'), id)
       const vus = {}
-      await page.click('#btn-ciseaux'); await frame(page, 2)
+      // TB : Ciseaux et Cutter par leurs onglets de la barre de Sélection.
+      await choisirCoupe(page, '#btn-ciseaux'); await frame(page, 2)
       vus.ciseaux = { ...(await outil()), actif: await classe('btn-ciseaux') }
-      await page.click('#btn-cutter'); await frame(page, 2)
+      await choisirCoupe(page, '#btn-cutter'); await frame(page, 2)
       vus.cutter = { ...(await outil()), actif: await classe('btn-cutter') }
       await page.click('#btn-gomme'); await frame(page, 2)
       vus.gomme = (await outil()).tool
@@ -251,11 +256,13 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         vus.transform.tool === 'lasso' && vus.transform.barre === 'transform')
 
       // 2c — les panneaux s'ouvrent par leur bouton, et se referment.
-      const PANNEAUX = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], ['btn-reperes', 'reperes'], ['btn-guides', 'guides'],
-        ['btn-texte', 'texte'], ['btn-calques', 'calques'], ['btn-couleur', 'palette']]
+      // TB : Guides et Texte par leurs portes d'Actions (une fonction, pas un id).
+      const PANNEAUX = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], ['btn-reperes', 'reperes'], [ouvrirGuides, 'guides'],
+        [ouvrirTexte, 'texte'], ['btn-calques', 'calques'], ['btn-couleur', 'palette']]
       const ouverts = {}
       for (const [b, p] of PANNEAUX) {
-        await page.click(`#${b}`)
+        if (typeof b === 'function') await b(page)
+        else await page.click(`#${b}`)
         await attendre(page, 150)
         ouverts[p] = await page.evaluate((i) => {
           const e = document.getElementById(i)
@@ -263,7 +270,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         }, p)
         await page.keyboard.press('Escape')
         await attendre(page, 120)
-        if (await page.evaluate((i) => document.getElementById(i)?.classList.contains('ouvert') === true, p)) {
+        if (typeof b !== 'function' && await page.evaluate((i) => document.getElementById(i)?.classList.contains('ouvert') === true, p)) {
           await page.click(`#${b}`)
           await attendre(page, 120)
         }
@@ -273,11 +280,13 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
 
       // 2e — chaque panneau de la zone gauche s'ouvre SOUS son bouton, dans les
       // deux mains (le miroir gaucher range les deux blocs contre le bord droit).
-      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], ['btn-reperes', 'reperes'], ['btn-guides', 'guides'], ['btn-texte', 'texte']]
+      // TB : Guides et Texte s'ouvrent depuis Actions — ils se posent SOUS sa clé.
+      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], ['btn-reperes', 'reperes'], ['btn-actions', 'guides', ouvrirGuides], ['btn-actions', 'texte', ouvrirTexte]]
       const ancrage = async () => {
         const out = {}
-        for (const [b, p] of ANCRES) {
-          await page.click(`#${b}`)
+        for (const [b, p, porte] of ANCRES) {
+          if (porte !== undefined) await porte(page)
+          else await page.click(`#${b}`)
           await attendre(page, 150)
           out[p] = await page.evaluate(([bi, pi]) => {
             const rb = document.getElementById(bi).getBoundingClientRect()
@@ -287,7 +296,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
           }, [b, p])
           await page.keyboard.press('Escape')
           await attendre(page, 120)
-          if (await page.evaluate((i) => document.getElementById(i)?.classList.contains('ouvert') === true, p)) {
+          if (porte === undefined && await page.evaluate((i) => document.getElementById(i)?.classList.contains('ouvert') === true, p)) {
             await page.click(`#${b}`)
             await attendre(page, 120)
           }
@@ -295,7 +304,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         return out
       }
       const droitier = await ancrage()
-      j.cas('2e · main droite : Actions, Ajustements, Repères, Guides et Texte s’ouvrent SOUS leur bouton',
+      j.cas('2e · main droite : Actions, Ajustements, Repères s’ouvrent SOUS leur bouton ; Guides et Texte sous Actions',
         'x du bouton dans le panneau (±8 px)', droitier, Object.values(droitier).every((o) => o.dessous))
       const main = async (m) => {
         await page.click('#btn-actions')

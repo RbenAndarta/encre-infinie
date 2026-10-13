@@ -23,6 +23,7 @@ import { chromium } from 'playwright-core'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ouvrirPreferences, PAGES_PREFS } from '../prefs-pilote.mjs'
+import { ouvrirGuides, ouvrirTexte } from '../barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const URL = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
@@ -49,7 +50,7 @@ if (PREFS || T1B) {
     : [
         ...['partager', 'info', 'aide'].map((tab) => ({ nom: 'actions-' + tab, ouvrir: async (p) => { await p.click('#btn-actions'); await p.click('#hub-tab-' + tab) } })),
         { nom: 'aide', ouvrir: (p) => p.keyboard.press('?') },
-        ...[['ajustements', '#btn-ajust'], ['reperes', '#btn-reperes'], ['guides', '#btn-guides'], ['texte', '#btn-texte'], ['galerie', '#btn-galerie']].map(([nom, bouton]) => ({ nom, seed: nom !== 'galerie', ouvrir: (p) => p.click(bouton) })),
+        ...[['ajustements', '#btn-ajust'], ['reperes', '#btn-reperes'], ['guides', ouvrirGuides], ['texte', ouvrirTexte], ['galerie', '#btn-galerie']].map(([nom, bouton]) => ({ nom, seed: nom !== 'galerie', ouvrir: (p) => typeof bouton === 'function' ? bouton(p) : p.click(bouton) })),
       ]
   try {
     for (const [width, height] of [[1320, 840], [1470, 800]]) {
@@ -168,8 +169,9 @@ const PAGES = [
   { nom: '09-transformation', bouton: '#btn-transform' },
   { nom: '10-galerie', bouton: '#btn-galerie' },
   { nom: '11-reperes', bouton: '#btn-reperes' },
-  { nom: '12-guides', bouton: '#btn-guides' },
-  { nom: '13-texte', bouton: '#btn-texte' },
+  // TB : Guides et Texte s'ouvrent depuis Actions (barre-pilote.mjs).
+  { nom: '12-guides', ouvrir: ouvrirGuides },
+  { nom: '13-texte', ouvrir: ouvrirTexte },
 ]
 
 const nav = await chromium.launch({ executablePath: CHROME, headless: true })
@@ -182,7 +184,10 @@ try {
   for (const P of PAGES) {
     const ligne = { page: P.nom, captures: [], erreur: null }
     try {
-      if (P.bouton) {
+      if (P.ouvrir) {
+        await P.ouvrir(page)
+        await page.waitForTimeout(400)
+      } else if (P.bouton) {
         await page.click(P.bouton, { timeout: 3000 })
         await page.waitForTimeout(400)
         if (P.double) { await page.click(P.bouton, { timeout: 3000 }); await page.waitForTimeout(400) }

@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path'
 import { ouvrir, jouer, frame, geste, segment } from './harnais.mjs'
 import { choisirOption, interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
 import { choisirOutil, reglerTaille } from './pilote.mjs'
+import { appuyerTexte, ouvrirGuides, ouvrirTexte } from './barre-pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
 if (['5173', '4180', '7331'].includes(new URL(BASE).port)) throw new Error('banc:prose : port protégé interdit')
@@ -49,10 +50,10 @@ function infosConformes(infos) {
 }
 
 const simple=(name,root,button,headers='.pop-titre',anchor=button)=>({name,root,anchor,headers,setup:async p=>{await p.click(button);}});
-const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),simple('reperes-vide','#reperes','#btn-reperes'),simple('texte','#texte','#btn-texte','.pop-titre,#tx-compte'),simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
+const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),simple('reperes-vide','#reperes','#btn-reperes'),{name:'texte',root:'#texte',anchor:'#btn-actions',headers:'.pop-titre,#tx-compte',setup:p=>ouvrirTexte(p)},simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
 for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+tab,root:'#actions',anchor:'#btn-actions',headers:':scope > .hub-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-'+tab)}});
 for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');if(await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher');const host=detached?'#couleur-fenetre':'#palette';if(await p.locator(host+' #selecteur-couleur').count()!==1)throw Error('Prémisse : sélecteur couleur absent du bon hôte')}});
-for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-guides',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await p.click('#btn-guides');await p.click('#gd-'+mode)}});
+for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-actions',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await ouvrirGuides(p);await p.click('#gd-'+mode)}});
 cases.push({name:'reperes-40',root:'#reperes',anchor:'#btn-reperes',headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<40;i++)window.__encre.reperesOps.ajouter('Repère '+i)});const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await p.click('#btn-reperes')}});
 // T5 : un repère posé à ×3·10⁸ — la rangée doit écrire l'échelle courte, jamais « ×298896681 ».
 cases.push({name:'reperes-echelle',root:'#reperes',anchor:'#btn-reperes',headers:'.pop-titre',setup:async p=>{const z=await p.evaluate(()=>{const c=window.__encre.camera;c.zoomAtDirect(660,420,298896681/c.tzoom);window.__encre.reperesOps.ajouter('Repère profond');const r=window.__encre.reperes().reperes;return{n:r.length,zoom:r[r.length-1]?.zoom,nd:r[r.length-1]?.nd??0}});if(z.n!==1||!(z.zoom>1e8)||z.nd!==0)throw new Error(`décor Repères profond : 1 repère à ×3·10⁸ à la racine attendu, mesuré ${JSON.stringify(z)}`);await p.click('#btn-reperes')}});
@@ -71,9 +72,9 @@ cases.push({name:'quickmenu',root:'#quickmenu',headers:'',zero:true,setup:async 
 cases.push({name:'quickmenu-choix',root:'#qm-choix',headers:'',setup:async p=>{await p.keyboard.press('q');await p.waitForTimeout(100);const r=await p.locator('.qm-secteur').first().boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(650);await p.mouse.up()}});
 cases.push({name:'region-export',root:'#region',headers:'#region-barre',full:true,setup:p=>p.evaluate(()=>window.__encre.regionOuvrir())});
 cases.push({name:'reference-cadre',root:'#refajust',headers:'#refajust-barre',full:true,setup:async p=>{await p.evaluate(async()=>{let c=document.createElement('canvas');c.width=120;c.height=80;c.getContext('2d').fillRect(0,0,120,80);let blob=await new Promise(r=>c.toBlob(r));await window.__encre.referenceCharger(new File([blob],'fixture.png',{type:'image/png'}))});await p.click('#btn-actions');await p.click('#ref-ajuster')}});
-for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');await p.click(target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-guides');if(target==='couleurs'&&await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');if(target==='guides')await p.click('#gd-grille')}});
+for(const target of ['brosses','guides','couleurs'])cases.push({name:target+'-texte160',root:target==='couleurs'?'#palette':'#'+target,anchor:target==='couleurs'?'#btn-couleur':target==='brosses'?'#btn-brosse':'#btn-actions',headers:'.pop-titre,.cc-entete,.cc-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerCurseurPreference(p, 'pref-echelle', 1.6);await p.keyboard.press('Escape');if(target==='guides')await ouvrirGuides(p);else await p.click(target==='couleurs'?'#btn-couleur':'#btn-brosse');if(target==='couleurs'&&await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');if(target==='guides')await p.click('#gd-grille')}});
 cases.push({name:'galerie-16',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,asc:true,setup:async p=>{const avant=await p.evaluate(()=>window.__encre.galerie().docs.length);await p.evaluate(async()=>{let id=window.__encre.galerie().docs[0].id;for(let i=0;i<16;i++)await window.__encre.galerieOps.dupliquer(id)});const n=await p.evaluate(()=>window.__encre.galerie().docs.length);if(n-avant!==16)throw new Error(`décor Galerie : 16 copies attendues, ${n-avant} mesurées`);await p.click('#btn-galerie');await p.waitForTimeout(200)}});
-cases.push({name:'texte-composition',root:'#texte',headers:'.pop-titre,#tx-compte',anchor:'#btn-texte',setup:async p=>{await p.evaluate(()=>window.__encre.texteOps.pretes());await p.click('#btn-texte');await p.evaluate(()=>{window.__encre.texteOps.ouvrir(650,420);window.__encre.texteOps.taper('Exemple de texte')})}});
+cases.push({name:'texte-composition',root:'#texte',headers:'.pop-titre,#tx-compte',anchor:'#btn-actions',setup:async p=>{await p.evaluate(()=>window.__encre.texteOps.pretes());await ouvrirTexte(p);await p.evaluate(()=>{window.__encre.texteOps.ouvrir(650,420);window.__encre.texteOps.taper('Exemple de texte')})}});
 cases.push({name:'brosses-24-perso',root:'#brosses',anchor:'#btn-brosse',headers:'.famille-titre:first-of-type',asc:true,setup:async p=>{const avant=await p.locator('#brosses .grille button').count();let nuls=0;for(let i=0;i<24;i++){if(!await p.locator('#brosses').isVisible()){await p.click('#btn-brosse');await p.waitForTimeout(100)}await p.locator('#brosses .grille button[title="Stylo (p)"]').click();await p.waitForTimeout(100);if(await p.locator('#brosses').isVisible())await p.click('#btn-brosse');if(await p.evaluate(()=>window.__encre.tools.dupliquerBrosse())==null)nuls++}await p.click('#btn-brosse');await p.waitForTimeout(150);const n=await p.locator('#brosses .grille button').count();if(nuls||n-avant!==24)throw new Error(`décor Brosses : ${n-avant}/24 tuiles, ${nuls} duplication(s) refusée(s)`);const nom=await p.locator('.nom-outil').innerText();if(nom!=='Stylo 25')throw Error('Prémisse : 24 copies de la même source, nom final Stylo 25 attendu, reçu '+nom);}});
 
 for(const label of ['Stabilisation','Effilage','Forme','Grain','Dynamique de couleur','Dynamique','Stylet','Propriétés'])cases.push({name:'studio-'+label,root:'#studio',setup:async p=>{await p.click('#btn-modify');await p.locator('#studio-sections button').filter({hasText:new RegExp('^'+label+'$')}).first().click()}});
@@ -1240,7 +1241,7 @@ async function palettesEtGlyphes(page, j, width, height) {
   }
   await sceneSurete(page, 'glyphes-absents')
   await page.evaluate(() => window.__encre.texteOps.pretes())
-  await page.click('#btn-texte')
+  await appuyerTexte(page)
   const avant = await empreinteDocument(page)
   const porte = page.locator('[aria-controls="tx-bulle"]')
   j.cas(`${width} · Texte porte avant saisie`, 1, await porte.count(), await porte.count() === 1)
@@ -1248,7 +1249,7 @@ async function palettesEtGlyphes(page, j, width, height) {
     await porte.click(); await page.click('#tx-aide-lien'); await page.keyboard.press('Escape')
     const fin = await page.evaluate(() => ({ aide: document.getElementById('aide').classList.contains('ouvert'), composition: window.__encre.texte().composition }))
     j.cas(`${width} · Texte Aide Échap sans posé`, 'Aide fermée, aucune composition, document intact', fin, !fin.aide && fin.composition === null && await empreinteDocument(page) === avant)
-    await page.click('#btn-texte')
+    await appuyerTexte(page)
   }
   await page.evaluate(() => { window.__encre.texteOps.ouvrir(600, 420); window.__encre.texteOps.taper('A' + String.fromCodePoint(0x10ffff)) })
   const modele = await page.evaluate(() => window.__encre.texte())
@@ -1569,7 +1570,7 @@ async function couleursB2(page, j, width, height) {
       try { const v = JSON.parse(activation.brut); ecrit = v.v === 2 && Array.isArray(v.palettes) && typeof v.active === 'string' } catch {}
       j.cas(`${width} · activer une palette écrit le fichier v2`, 'sauvegardé avant extinction de l’alerte', { activation, ecrit }, ecrit && !activation.visible)
     }
-    await page.keyboard.press('Escape'); await page.evaluate(() => window.__encre.texteOps.pretes()); await page.click('#btn-texte')
+    await page.keyboard.press('Escape'); await page.evaluate(() => window.__encre.texteOps.pretes()); await appuyerTexte(page)
     await page.evaluate(() => { window.__encre.texteOps.ouvrir(600,420); window.__encre.texteOps.taper('ABC') }); await page.click('#btn-couleur')
     const avant = await empreinteDocument(page), lien = page.locator('#cc-aide-lien')
     const cache = await lien.count() ? await lien.evaluate(e => e.hidden) : false
@@ -1587,7 +1588,7 @@ async function couleursB2(page, j, width, height) {
 /** Glyphe réellement absent : avertir avant le posé sans changer le document. */
 async function texteB2(page, j, width, height) {
   await sceneSurete(page, 'glyphes-absents')
-  await page.evaluate(() => window.__encre.texteOps.pretes()); await page.click('#btn-texte')
+  await page.evaluate(() => window.__encre.texteOps.pretes()); await appuyerTexte(page)
   const avant = await empreinteDocument(page)
   const porte = page.locator('[aria-controls="tx-bulle"]')
   j.cas(`${width} · Texte porte avant saisie`, 1, await porte.count(), await porte.count() === 1)
@@ -1595,7 +1596,7 @@ async function texteB2(page, j, width, height) {
     await porte.click(); await page.click('#tx-aide-lien'); await page.keyboard.press('Escape')
     const fin = await page.evaluate(() => ({ aide: document.getElementById('aide').classList.contains('ouvert'), composition: window.__encre.texte().composition }))
     j.cas(`${width} · Texte Aide Échap sans posé`, 'Aide fermée, aucune composition, document intact', fin, !fin.aide && fin.composition === null && await empreinteDocument(page) === avant)
-    await page.click('#btn-texte')
+    await appuyerTexte(page)
   }
   await page.evaluate(() => { window.__encre.texteOps.ouvrir(600, 420); window.__encre.texteOps.taper('A' + String.fromCodePoint(0x10ffff)) })
   const modele = await page.evaluate(() => window.__encre.texte()), av = await alerteVisible(page, '#tx-note')
@@ -1611,7 +1612,7 @@ async function texteB2(page, j, width, height) {
 /** Guide réellement hors de portée après plongée décentrée. */
 async function guidesB2(page, j, width, height) {
   await page.goto(BASE + '/?seed=1', { waitUntil: 'load' }); await page.waitForFunction(() => window.__encre)
-  await page.click('#btn-guides'); await page.click('#gd-symetrie')
+  await ouvrirGuides(page); await page.click('#gd-symetrie')
   await page.evaluate(() => { const c = window.__encre.camera; c.zoomAtDirect(900, 300, 1e20 / c.tzoom) })
   await attendre(page)
   const g = await page.evaluate(() => window.__encre.guides())
@@ -1671,7 +1672,7 @@ async function ajustB2(page, cdp, j, width, height) {
 
 async function portesAideActives(page, j, width) {
   const portes = [
-    { nom: 'Guides', ouvrir: async () => page.click('#btn-guides'), info: '#guides [aria-controls="gd-bulle"]' },
+    { nom: 'Guides', ouvrir: async () => ouvrirGuides(page), info: '#guides [aria-controls="gd-bulle"]' },
     { nom: 'Repères', ouvrir: async () => page.click('#btn-reperes'), info: '#reperes [aria-controls="rep-bulle"]' },
     { nom: 'Sélection', ouvrir: async () => { await page.click('#btn-selection'); await page.click('#btn-sel-reglages') }, info: '#sel-reglages [aria-controls="sel-halo-bulle"]' },
     { nom: 'Ajustements', ouvrir: async () => page.click('#btn-ajust'), info: '#ajust [aria-controls="aj-menu-bulle"]' },

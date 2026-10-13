@@ -41,6 +41,7 @@ import { mkdirSync } from 'node:fs'
 
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 import { recharger, choisirOutil, obstacle } from './pilote.mjs'
+import { appuyerTexte } from './barre-pilote.mjs'
 import {
   apparier,
   cheminsSvg,
@@ -658,7 +659,7 @@ await jouer(
       )
 
       // ── (b) PREMIER appui sur T : le panneau s'ouvre, RIEN ne naît dans le monde.
-      await page.click('#btn-texte')
+      await appuyerTexte(page)
       await page.waitForTimeout(150)
       const tap1 = await page.evaluate(() => {
         const l = window.__encre.texte()
@@ -677,7 +678,7 @@ await jouer(
       )
 
       // ── (b) SECOND appui : il referme et DÉSARME. Toujours aucun bloc, aucun trait.
-      await page.click('#btn-texte')
+      await appuyerTexte(page)
       await page.waitForTimeout(150)
       const tap2 = await page.evaluate(() => {
         const l = window.__encre.texte()
@@ -703,7 +704,7 @@ await jouer(
         if ((await obstacle(page, [[x, y, 0.5]])) === null) { cible = [x, y]; break }
       }
       if (cible === null) throw new Error('aucune zone de canvas libre pour poser le bloc')
-      await page.click('#btn-texte') // ré-armer (le second appui vient de désarmer)
+      await appuyerTexte(page) // ré-armer (le second appui vient de désarmer)
       await page.waitForTimeout(150)
       const monde = await page.evaluate(
         ([x, y]) => {
@@ -921,7 +922,7 @@ await jouer(
        * composition en cours vient d'être posée juste au-dessus, si bien qu'il
        * ne peut plus rien poser non plus. La sortie reste à UN geste.
        */
-      await page.click('#btn-texte')
+      await appuyerTexte(page)
       await page.waitForTimeout(150)
       const ferme = await noteLue()
       j.cas('prémisse · un second appui sur T a bien REFERMÉ le panneau Texte',
@@ -946,7 +947,7 @@ await jouer(
        * deux relevés et la frappe tiennent dans UNE évaluation de page — aucune
        * frame ne peut s'intercaler et ajouter la composition du dessinateur.
        */
-      await page.click('#btn-texte') // ré-armer (le bloc A15 a laissé tout fermé)
+      await appuyerTexte(page) // ré-armer (le bloc A15 a laissé tout fermé)
       await page.waitForTimeout(150)
       await geste(cdp, [[cible[0], cible[1], 0.5]])
       await frame(page, 2)
@@ -1012,7 +1013,7 @@ await jouer(
       const ZONE = [[760, 400, 0.5], [800, 430, 0.5], [840, 400, 0.5]]
       if ((await obstacle(page, ZONE)) !== null) throw new Error('zone masquée pour les cas d’outil')
       const armerPuis = async (faire) => {
-        await page.click('#btn-texte')
+        await appuyerTexte(page)
         await page.waitForTimeout(150)
         // LA PRÉMISSE EST DANS LA MESURE : un cas qui changerait d'outil sans
         // avoir été armé serait vert sans rien prouver (leçon n°95).

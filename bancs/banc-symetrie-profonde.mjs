@@ -99,6 +99,7 @@
 
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { choisirOutil, obstacle, reglerTaille, verrouEpaisseur } from './pilote.mjs'
+import { appuyerGuides } from './barre-pilote.mjs'
 
 const W = 1280
 const H = 800
@@ -371,7 +372,7 @@ const surCanvas = (page, pts) =>
 async function panneauGuides(page, ouvert) {
   const est = await page.evaluate(() => document.getElementById('guides')?.classList.contains('ouvert') === true)
   if (est !== ouvert) {
-    await page.click('#btn-guides')
+    await appuyerGuides(page)
     await page.waitForTimeout(150)
   }
   // Le focus ne reste jamais dans un réglage du panneau : ⌘Z doit aller au canvas.

@@ -3680,6 +3680,8 @@ let selMemo: SelMemo | null = null
  * geste, et une `const` déclarée en bas du module serait une zone morte pour
  * elle. Vide avant le câblage = elle ne fait rien, ce qui est le bon repli. */
 const boolButtons = new Map<'add' | 'remove' | 'inter', HTMLButtonElement>()
+/** Booléens grisés sous les Ciseaux et le Cutter (TB) — écrit par `syncSelectionBar` seul. */
+let boolGrises = false
 /**
  * RÉGLAGES DE SIGNALÉTIQUE DE SÉLECTION (vague 6, T8) — ils décrivent comment
  * une sélection SE MONTRE, jamais ce qu'elle CONTIENT.
@@ -7948,9 +7950,20 @@ function syncSelectionBar(): void {
   // La barre vit sous l'OUTIL de sélection (pour ses onglets de mode) ou avec
   // une sélection (pour ses actions). Appelée aussi au changement d'outil —
   // sinon la barre n'apparaîtrait qu'à la première sélection, c'est-à-dire trop
-  // tard pour choisir le mode qui la produit.
-  const modes = tools.tool === 'lasso'
+  // tard pour choisir le mode qui la produit. Sous les Ciseaux et le Cutter
+  // aussi (TB) : leurs onglets vivent dans cette barre, qui doit rester sous
+  // eux pour dire l'outil et offrir le retour au lasso.
+  const modes = estOutilSelection(tools.tool)
   const want = sel || modes
+  // Sous les Ciseaux et le Cutter, les booléens n'ont aucun geste de sélection
+  // à composer : ils s'éteignent (grisés) et un armement en cours tombe — sinon
+  // « Retirer » resterait allumé sans rien faire (leçon n°71, garde TB).
+  const coupe = estOutilCoupe(tools.tool)
+  if (coupe !== boolGrises) {
+    boolGrises = coupe
+    for (const b of boolButtons.values()) b.disabled = coupe
+    if (coupe && selBool !== null) armerBooleen(null)
+  }
   /**
    * LES DEUX BARRES (constat n°31). C'est la visibilité des CONTENEURS qui suit
    * l'outil actif, jamais les boutons un par un — aucun id n'a bougé, et les

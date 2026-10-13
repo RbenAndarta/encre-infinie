@@ -17,6 +17,7 @@
  */
 
 import { ecartMax, ligneCentraleSonde } from '../oracle-fonte.mjs'
+import { appuyerTexte } from '../barre-pilote.mjs'
 
 export const ONGLET = 'durcissement'
 
@@ -46,7 +47,7 @@ const INTRUS = [250, 620]
  * par son vrai bouton. Rend la lecture après frame. */
 async function ouvrirBloc(ctx, { taille = 64 } = {}) {
   const { page } = ctx
-  await page.click('#btn-texte')
+  await appuyerTexte(page)
   await page.waitForTimeout(120)
   await page.evaluate(async ([t, pose]) => {
     const E = window.__encre

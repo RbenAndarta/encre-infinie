@@ -577,10 +577,12 @@ export function premiereRepetitionMs(): number {
  * qu'avec ce qu'elle montre : un onglet qui n'affiche rien est un état sans
  * contenu (« Information » est arrivé en T7, « Aide » en T9 avec le bandeau de
  * raccourcis qu'elle a retiré de l'écran). Le rejeu vidéo, lui, n'a PAS pris
- * d'onglet : c'est un export, il vit sous « Partager ». */
-export type HubVue = 'partager' | 'prefs' | 'info' | 'aide'
+ * d'onglet : c'est un export, il vit sous « Partager ». « Ajouter » et « Toile »
+ * (TB) arrivent en tête, l'ordre de Procreate, avec le Texte et les Guides que
+ * la barre du haut leur a rendus. */
+export type HubVue = 'ajouter' | 'toile' | 'partager' | 'prefs' | 'info' | 'aide'
 
-const VUES: readonly HubVue[] = ['partager', 'prefs', 'info', 'aide']
+const VUES: readonly HubVue[] = ['ajouter', 'toile', 'partager', 'prefs', 'info', 'aide']
 
 /**
  * Montre une vue du hub. L'état actif est porté par une CLASSE et stylé par la

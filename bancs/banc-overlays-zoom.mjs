@@ -68,6 +68,7 @@
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, contour, etat, obstacle, reglerTaille } from './pilote.mjs'
+import { appuyerGuides, appuyerTexte } from './barre-pilote.mjs'
 
 const W = 1280
 const H = 800
@@ -535,7 +536,7 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
           const E = window.__encre
           E.guidesOps.mode('grille', { x: E.camera.x, y: E.camera.y })
         })
-        await page.click('#btn-guides')
+        await appuyerGuides(page)
         await dodo(page, 300)
         const gd = await page.evaluate(() => window.__encre.guides())
         j.cas('A · prémisse — grille de guides, panneau ouvert', 'mode grille, panneau ouvert', JSON.stringify({ mode: gd.etat.mode, panneau: gd.panneauOuvert, lignes: gd.lignes }), gd.etat.mode === 'grille' && gd.panneauOuvert === true && gd.lignes > 0)
@@ -554,7 +555,7 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
           E.guidesOps.mode('symetrie', { x: E.camera.x, y: E.camera.y })
         })
         await page.evaluate(() => window.__encre.texteOps.pretes())
-        await page.click('#btn-texte')
+        await appuyerTexte(page)
         await dodo(page, 200)
         await geste(cdp, [[560, 600, 0.5]], { type: 'pen' })
         await dodo(page, 200)
@@ -669,7 +670,7 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
       const cam = await camEtat(page)
       j.cas('texte ×10²⁰ · prémisse — la caméra est à l’étage 2', 'étage 2', `étage ${cam.etage} · zoom ${cam.zoom.toExponential(2)}`, cam.etage === 2)
       await page.evaluate(() => window.__encre.texteOps.pretes())
-      await page.click('#btn-texte')
+      await appuyerTexte(page)
       await dodo(page, 200)
       const TAP = [820, 520]
       await geste(cdp, [[TAP[0], TAP[1], 0.5]], { type: 'pen' })
@@ -709,7 +710,7 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
         return r.width > 0 && r.height > 0 ? 'visible' : 'caché'
       })
       if (panneau !== 'visible') {
-        await page.click('#btn-texte')
+        await appuyerTexte(page)
         await dodo(page, 200)
       }
       await page.click('#tx-ajouter')
@@ -763,7 +764,7 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
           const E = window.__encre
           E.guidesOps.mode('grille', { x: E.camera.x, y: E.camera.y })
         })
-        await page.click('#btn-guides')
+        await appuyerGuides(page)
         await dodo(page, 1200)
         r.sceneA = await releveBit(page)
         await zoomPar(page, 40, [W / 2, H / 2], 1200)
@@ -771,10 +772,10 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
         await zoomPar(page, 1 / 40, [W / 2, H / 2], 600)
         await page.keyboard.press('Escape')
         await dodo(page, 300)
-        await page.click('#btn-guides')
+        await appuyerGuides(page)
         await dodo(page, 200)
         await page.evaluate(() => window.__encre.texteOps.pretes())
-        await page.click('#btn-texte')
+        await appuyerTexte(page)
         await dodo(page, 200)
         await geste(cdp, [[560, 600, 0.5]], { type: 'pen' })
         await page.evaluate(() => window.__encre.texteOps.taper('Encre'))

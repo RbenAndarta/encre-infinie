@@ -19,6 +19,7 @@
  */
 import { frame, jouer, ouvrir } from './harnais.mjs'
 import { choisirOutil, etat } from './pilote.mjs'
+import { appuyerTexte } from './barre-pilote.mjs'
 
 const W = 1280, H = 800
 
@@ -76,7 +77,7 @@ await jouer('BANC ÉCHAP & CHAMPS — les touches d’état sous un curseur, jam
     const traits0 = (await etat(page)).traits
     // Le panneau Texte s'ouvre par son bouton de barre (l'outil Texte) ; la
     // composition, elle, naît de `texteOps.ouvrir` (le tap sur le canvas).
-    await page.click('#btn-texte')
+    await appuyerTexte(page)
     await page.waitForTimeout(150)
     await page.evaluate(async () => {
       const E = window.__encre

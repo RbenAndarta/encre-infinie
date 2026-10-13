@@ -58,6 +58,7 @@
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, etat, obstacle, recharger, reglerTaille, verrouEpaisseur } from './pilote.mjs'
+import { appuyerGuides, appuyerTexte } from './barre-pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
@@ -867,7 +868,7 @@ await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l�
     /* ══ 12. LES MODES QUI TIENNENT LE POSÉ : Texte et Guides — il n'y fait RIEN ══ */
     {
       await planter(page, cdp)
-      await page.click('#btn-texte')
+      await appuyerTexte(page)
       await page.waitForTimeout(150)
       const t0 = await page.evaluate(() => window.__encre.texte())
       const og = await obstacle(page, passage())
@@ -913,7 +914,7 @@ await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l�
     }
     {
       await planter(page, cdp)
-      await page.click('#btn-guides')
+      await appuyerGuides(page)
       await page.waitForTimeout(150)
       await page.evaluate(() => window.__encre.guidesOps.mode('perspective'))
       await frame(page, 2)

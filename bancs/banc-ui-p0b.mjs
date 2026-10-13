@@ -44,6 +44,7 @@
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, etat } from './pilote.mjs'
 import { ouvrirPreferences, reglerCurseurPreference } from './prefs-pilote.mjs'
+import { appuyerTexte } from './barre-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
@@ -90,7 +91,7 @@ async function compositionSurCurseur(page) {
     E.texteOps.reset()
   })
   if (!(await ouvert(page, 'texte'))) {
-    await page.click('#btn-texte')
+    await appuyerTexte(page)
     await page.waitForTimeout(150)
   }
   // Le bloc se pose À DROITE du panneau Texte, jamais dessous. Il était à 560 px
@@ -221,7 +222,7 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       await page.evaluate(() => document.activeElement?.blur?.())
       await page.keyboard.press('Meta+z')
       await frame(page, 2)
-      if (await ouvert(page, 'texte')) await page.click('#btn-texte')
+      if (await ouvert(page, 'texte')) await appuyerTexte(page)
       await page.waitForTimeout(150)
 
       // 1f — le champ hexadécimal du sélecteur : Espace s'écrit, les lettres ne
@@ -590,7 +591,8 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       // 2d — les trois infobulles de la barre (5952c4c) restent justes.
       const titres = await page.evaluate(() => ({
         ajust: document.getElementById('btn-ajust').title,
-        guides: document.getElementById('btn-guides').title,
+        // TB : la porte des Guides est « Modifier le guide » (Actions › Toile).
+        guides: (document.getElementById('btn-guides') ?? document.getElementById('act-guide-modifier')).title,
         actions: document.getElementById('btn-actions').title,
       }))
       j.cas('2d · infobulles de la barre : Ajustements nomme les flous, Guides la grille et la perspective, Actions ses onglets',

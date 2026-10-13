@@ -66,6 +66,7 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
 import { jouer, refuserPortProtege } from './harnais.mjs'
+import { ouvrirGuides, ouvrirTexte } from './barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -163,13 +164,14 @@ const couleurs = (onglet, detache) => ({
     if (detache) await p.click('.cc-detacher')
   },
 })
+// TB : Guides et Texte s'ouvrent depuis Actions (Toile, Ajouter) et pointent sa clé.
 const guides = (mode) => ({
   nom: 'guides-' + mode,
   racine: '#guides',
-  ancre: '#btn-guides',
+  ancre: '#btn-actions',
   entetes: '.pop-titre, :scope > .gd-modes',
   setup: async (p) => {
-    await p.click('#btn-guides')
+    await ouvrirGuides(p)
     await p.click('#gd-' + mode)
   },
 })
@@ -226,7 +228,8 @@ const CAS = [
   { ...couleurs('harmonie', false), nom: 'couleurs-texte160', echelle: 1.6 },
   { ...couleurs('valeur', false), nom: 'couleurs-valeur-texte160', echelle: 1.6 },
   { ...couleurs('valeur', true), nom: 'couleurs-valeur-compagnon-texte160', echelle: 1.6 },
-  ...['partager', 'prefs', 'info', 'aide'].map(actions),
+  // TB : Ajouter et Toile, les deux onglets de tête.
+  ...['ajouter', 'toile', 'partager', 'prefs', 'info', 'aide'].map(actions),
   { ...actions('prefs'), nom: 'actions-texte160', echelle: 1.6 },
   parBouton('ajust-menu', '#ajust', '#btn-ajust', '.pop-titre'),
   parBouton('reperes-vide', '#reperes', '#btn-reperes', '.pop-titre, .rep-barre'),
@@ -245,15 +248,15 @@ const CAS = [
   },
   ...['aucun', 'symetrie', 'grille', 'iso', 'points', 'perspective'].map(guides),
   { ...guides('grille'), nom: 'guides-texte160', echelle: 1.6 },
-  parBouton('texte', '#texte', '#btn-texte', '.pop-titre'),
+  { nom: 'texte', racine: '#texte', ancre: '#btn-actions', entetes: '.pop-titre', setup: (p) => ouvrirTexte(p) },
   {
     nom: 'texte-composition',
     racine: '#texte',
-    ancre: '#btn-texte',
+    ancre: '#btn-actions',
     entetes: '.pop-titre, #tx-compte',
     setup: async (p) => {
       await p.evaluate(() => window.__encre.texteOps.pretes())
-      await p.click('#btn-texte')
+      await ouvrirTexte(p)
       await p.evaluate(() => {
         window.__encre.texteOps.ouvrir(650, 420)
         window.__encre.texteOps.taper('Exemple de texte')
@@ -753,15 +756,14 @@ function initPrefs(prefs) {
 }
 
 /**
- * LE CAS CONNU, NOMMÉ plutôt que donné vert — les onglets du Hub débordaient
- * déjà de leur bande avant la T2. La bande les fait défiler horizontalement :
- *  · les quatre onglets du Hub dépassent leur bande (9 px à 100 % de texte,
- *    117 px à 160 %) ; la bande défile sur elle-même ;
- * Leur largeur est la tranche des composants (T3).
+ * LES CAS CONNUS, NOMMÉS plutôt que donnés verts. Il n'en reste aucun : le seul
+ * (« T3 — onglets du Hub plus larges que leur bande », 20 rouges connus : la
+ * bande défilait de côté, 9 px à 100 % de texte, 117 px à 160 %) est SOLDÉ par
+ * la TB, où les six onglets passent sur deux rangées. Le retirer est ce qui
+ * empêche une rechute de se cacher derrière la dette. La table reste, vide,
+ * pour la prochaine dette nommée.
  */
-const CONNUS = [
-  { motif: /^(?:coupée en largeur:\[hub-onglets\]hub-tab-|défile de côté:hub-onglets\+)/, nom: 'T3 — onglets du Hub plus larges que leur bande' },
-]
+const CONNUS = []
 const estConnue = (f) => CONNUS.some((k) => k.motif.test(f))
 const nomConnu = (fautes) => CONNUS.filter((k) => fautes.some((f) => k.motif.test(f))).map((k) => k.nom).join(' · ')
 

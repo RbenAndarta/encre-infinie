@@ -5,7 +5,7 @@ import { onPopoverChange, togglePopover } from './tools'
 import { ACCENT_GPU } from './theme'
 import { estBoutGomme } from './types'
 import { pointTracable, TRACE_MARGE_PX } from './trace'
-import { poserValeur } from './panneau-ui'
+import { auBoutonUi, poserValeur } from './panneau-ui'
 
 /**
  * VAGUE 8, TRANCHE 1 — SOCLE DE GUIDES + SYMÉTRIE V/H
@@ -2442,7 +2442,12 @@ function bouton(id: string): HTMLButtonElement | null {
  * style en ligne, qui neutraliserait silencieusement la feuille.
  */
 function majPanneau(): void {
-  bouton('btn-guides')?.classList.toggle('actif', etat.mode !== 'aucun')
+  // L'INTERRUPTEUR « Guide de dessin » d'Actions › Toile (TB) dit ce que disait
+  // le bouton de la barre : un guide est allumé. Même écrivain unique — ici —,
+  // et une écriture seulement quand l'état diffère.
+  const allume = etat.mode !== 'aucun'
+  const inter = document.getElementById('act-guide') as HTMLInputElement | null
+  if (inter !== null && inter.checked !== allume) inter.checked = allume
   bouton('gd-aucun')?.classList.toggle('actif', etat.mode === 'aucun')
   bouton('gd-symetrie')?.classList.toggle('actif', etat.mode === 'symetrie')
   bouton('gd-grille')?.classList.toggle('actif', etat.mode === 'grille')
@@ -2562,15 +2567,36 @@ export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void 
   o?.addEventListener('input', () => setOpaciteGuide(Number(o.value) / 100))
   const ep = document.getElementById('gd-epaisseur') as HTMLInputElement | null
   ep?.addEventListener('input', () => setEpaisseurGuide(Number(ep.value)))
-  // Même câblage que les autres boutons de la barre haute : `stopPropagation`
-  // parce qu'un tap d'interface ne doit jamais atteindre les filets
-  // `window.pointer*` de main.ts (leçon n°70).
-  const btn = bouton('btn-guides')
-  btn?.addEventListener('pointerdown', (ev) => {
-    ev.stopPropagation()
-    ev.preventDefault()
-    togglePopover('guides')
-  })
+  /**
+   * ACTIONS › TOILE (TB) — le guide de dessin comme chez Procreate.
+   *
+   * L'interrupteur ALLUME le dernier guide utilisé (sa mémoire, `dernierMode`),
+   * la grille 2D s'il n'y en a jamais eu — le défaut de Procreate —, centré sur
+   * la vue comme le choix d'un mode au panneau ; il l'ÉTEINT par « Aucun ». La
+   * porte est `setModeGuide`, et elle peut REFUSER (geste en cours) : la case
+   * est donc réécrite d'après l'état réel, jamais laissée sur le clic.
+   *
+   * « Modifier le guide » ouvre le panneau Guides — la porte qu'était le bouton
+   * de la barre. `auBoutonUi` : un tap d'interface n'atteint jamais les filets
+   * `window.pointer*` de main.ts (leçon n°70).
+   */
+  const inter = document.getElementById('act-guide') as HTMLInputElement | null
+  if (inter === null) console.warn('[encre] Guides : interrupteur « Guide de dessin » absent du DOM')
+  else {
+    // Une case garde son Espace natif : nav.ts réserve sinon la touche au pan
+    // (même écouteur que les interrupteurs des Préférences).
+    inter.addEventListener('keydown', (ev) => {
+      if (ev.key === ' ') ev.stopPropagation()
+    })
+    inter.addEventListener('change', () => {
+      if (inter.checked) setModeGuide(dernierMode !== 'aucun' ? dernierMode : 'grille', centreVue())
+      else setModeGuide('aucun')
+      majPanneau()
+    })
+  }
+  const modifier = bouton('act-guide-modifier')
+  if (modifier === null) console.warn('[encre] Guides : « Modifier le guide » absent du DOM')
+  else auBoutonUi(modifier, () => togglePopover('guides'))
   const panneau = elPanneau
   onPopoverChange(() => {
     const ouvert = panneau.classList.contains('ouvert')
