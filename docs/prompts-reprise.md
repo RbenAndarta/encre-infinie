@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b, T3c et TB SUR vague10-theme (dernier : TB 32dbd73, poussé) ; 4180 = 32dbd73 ; SUITE = pellicule des Repères (TP1 puis TP2)
+> # 🎨 2026-10-13 — T1b-2, A85, T5, T3a, A86, T3b, T3c, TB et TP1 SUR vague10-theme (dernier : TP1 dd2013b, poussé) ; 4180 = dd2013b ; SUITE = TP2 (gestion des Repères à l'appui long), puis bibliothèque de brosses
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -29,6 +29,8 @@
 > **FAIT (13/10)** : **T3b menus = 60eab19** (agent implementeur-canvas ; garde RAS ; banc:prose b1 416/14 → 428/0/94 rejoué par Claude, b 1062/22 → 1090/0/174 ; NR identique ; sonde : le tap qui ferme menu + panneau ne dessine pas). Choix de goût : `6-plan-t3-t5.md` § « T3b livré ».
 >
 > **FAIT (13/10)** : **T3c typographie 15/13/11 = 16142ea** (agent implementeur-canvas ; jetons rem sur `:root`, plus rien sous 11 dans les panneaux, champ dpi restylé ; alertes passées en taille de note par Claude pour tenir sur une ligne à 160 % ; garde : pas de bloquant, trous B/C de l'oracle corrigés ; rejoué par Claude : b1 430/22 → 450/0/100, b 1142/104 → 1246/0/180, panneaux 316/0 mêmes 20 rouges connus). Choix de goût : `6-plan-t3-t5.md` § « T3c livré ».
+>
+> **FAIT (13/10)** : **TP1 pellicule des Repères = dd2013b** (agent implementeur-canvas ; garde Sonnet sans bloquant chemin chaud, 2 défauts corrigés : → → rapide en vol, vignette d'un « + » en plein vol ; banc renforcé ; rejoué par Claude : pellicule base 4/78 KO → 82/0/14, b1 450/0/100, panneaux 344/0/14). Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TP1.
 >
 > **FAIT (13/10)** : **TB barre du haut = 32dbd73** (agent implementeur-canvas ; garde RAS chemin chaud, booléens grisés sous la coupe + porte stricte de corpus-maladresse repris par Claude ; rejoué par Claude : barre-haut base 10/38 KO → 50/0/3, b1 450/0/100, panneaux 316/0 + 20 connus → 344/0 sans rouge connu, deux-barres/ui-barre/selection-sortie/gestes-interrompus verts). Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TB.
 >
