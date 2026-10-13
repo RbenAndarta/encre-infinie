@@ -46,6 +46,7 @@
  * mesure un arbre que quelqu'un est en train d'éditer (leçon n°101).
  */
 import { decalerBase64, ecartPixels, frame, geste, jouer, lireExportBase64, outilCourant, ouvrir, refermerApresTuile, taperCarte } from './harnais.mjs'
+import { ouvrirStudio } from './barre-pilote.mjs'
 
 /** Le TÉMOIN du cas neutre : un second serveur servant l'arbre d'AVANT la
  * tranche (`be986ff^` — cf. le mode d'emploi en tête). Sans lui, le neutre ne
@@ -404,11 +405,21 @@ await jouer('brosses', async (j) => {
     const usines = []
     for (const [kind, titre] of BROSSES) {
       await choisirBrosse(page, titre)
-      const etat = await page.evaluate(() => {
+      let etat = await page.evaluate(() => {
         const el = document.getElementById('brosses')
         const b = [...el.querySelectorAll('button')].find((x) => x.textContent === 'Réinitialiser')
         return b === undefined ? null : b.disabled
       })
+      // TL2 : le bouton grisé a quitté le popover — c'est « Réinitialiser » du
+      // menu du bloc d'essai du Studio qui se grise sur une brosse d'usine (le
+      // menu de la carte, lui, reste actif et DIT le résultat).
+      if (etat === null && (await ouvrirStudio(page))) {
+        await page.click('#studio-pad-menu-btn')
+        await page.waitForTimeout(60)
+        etat = await page.evaluate(() => document.getElementById('studio-reinit')?.disabled ?? null)
+        await page.click('#studio-fermer')
+        await page.waitForTimeout(120)
+      }
       usines.push({ kind, grise: etat })
     }
     const allumees = usines.filter((u) => u.grise !== true)

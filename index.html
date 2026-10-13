@@ -861,8 +861,8 @@
       #sidebar button:hover:not(:disabled) {
         background: var(--surface-survol);
       }
-      /* Un bouton de sidebar qui s'allume OUVRE un panneau (réglages de brosse,
-         gomme) : c'est le second signe, la pastille pleine. */
+      /* Un bouton de sidebar qui s'allume porte un ÉTAT (pipette armée, verrou,
+         mode ligne, accroche) : c'est le second signe, la pastille pleine. */
       #sidebar button.actif {
         background: var(--accent);
         color: var(--sur-accent);
@@ -883,17 +883,6 @@
          texte blanc. Il reste donc allumé — et il reste survolé. */
       #sidebar button.actif:hover:not(:disabled) {
         background: var(--accent-appui);
-      }
-      /* Pipette ARMÉE : marque du bouton Modify qui survit à la fermeture du
-         popover portant son bouton. Cerclage — les deux états sont
-         indépendants et coexistent. Sur le fond plein d'`.actif` (réglages
-         ouverts) l'accent serait de l'accent sur de l'accent, donc INVISIBLE :
-         le cerclage passe alors au blanc, comme le glyphe. */
-      #sidebar button.pipette {
-        box-shadow: inset 0 0 0 2px var(--accent);
-      }
-      #sidebar button.pipette.actif {
-        box-shadow: inset 0 0 0 2px var(--sur-accent);
       }
       #sidebar input[type='range']:disabled {
         opacity: 0.32;
@@ -1093,8 +1082,9 @@
         /* L1 : les familles et les brosses perso allongent la bibliothèque — sa
            hauteur se borne comme celle de `#calques` et `#actions` (52 d'ancrage
            + 12 de marge basse), sans quoi son bas deviendrait injoignable sur un
-           petit écran (un état sans sortie). Le défilement est celui de son
-           corps (bloc 7, T2), le pied reste à l'écran. */
+           petit écran (un état sans sortie). En-tête fixe, colonnes qui cèdent
+           et défilent seules ; sous la gomme, ses rangées défilent dans le
+           corps (bloc 7, T2). */
         max-height: min(calc(100vh - 64px), var(--pose-max-h, 100vh));
       }
       /* Réglages de sélection (T8) : ancré AU-DESSUS de la barre de sélection
@@ -1640,7 +1630,6 @@
         height: 520px;
         flex: 0 1 auto;
         min-height: 0;
-        margin-bottom: 8px;
       }
       #brosses .bib-familles,
       #brosses .grille {
@@ -1741,26 +1730,6 @@
         outline: 2px solid var(--accent-texte);
         outline-offset: -2px;
       }
-      /* LES RÉGLAGES RANGÉS (TL) : ils quittent le panneau à la tranche suivante
-         (popover allégé) ; d'ici là, repliés sous les colonnes derrière une rangée
-         qui dit leur état (chevron) et les rouvre. */
-      #brosses .bib-replier {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        margin: 6px 0;
-        padding: 6px 10px;
-        font-size: var(--t-libelle);
-        background: var(--surface);
-      }
-      #brosses .bib-replier .ui-chevron {
-        color: var(--texte-doux);
-        transition: transform 0.15s;
-      }
-      #brosses .bib-replier[aria-expanded='true'] .ui-chevron {
-        transform: rotate(180deg);
-      }
       /* T3c : écart 8 → 6 px, pour la rangée « Gérer » (voir le libellé) ;
          et le passage à la ligne des BOUTONS quand leur texte ne tient plus
          (préférence « Taille du texte » à 160 % : « Renommer », « Supprimer »
@@ -1774,37 +1743,19 @@
       }
       /* T3c : le libellé de rangée à 15 (il était à 11, la taille d'une
          note), et sa colonne en `em` pour qu'elle suive la préférence « Taille
-         du texte ». Calibrée au navigateur (13/10, police système, 100 %) :
-         4,4 em = 66 px pour « Mémoire », le plus long, à 59,7 px ; reste
-         280 − 66 − 3 × 6 = 196 px aux trois boutons de « Gérer », dont les
-         textes à 13 font 58,7 + 65,4 + 62,9 = 187 px. À REMESURER si un de ces
-         libellés ou boutons change de texte (leçon n° 212). */
+         du texte » — 4,4 em, calibrée au navigateur sur « Mémoire » (13/10),
+         partie au Studio depuis (TL2) ; les rangées de la gomme y tiennent.
+         À REMESURER si un libellé change de texte (leçon n° 212). */
       #brosses .reglage label {
         flex: none;
         width: 4.4em;
         font-size: var(--t-libelle);
         color: var(--texte-doux);
       }
-      #brosses .reglage input[type='range'] {
-        flex: 1;
-        accent-color: var(--accent);
-        margin: 0;
-      }
-      /* T3a : les trois curseurs prennent la rangée-curseur du Studio —
-         libellé et valeur sur la ligne 1, piste pleine largeur dessous. */
-      #brosses .rangee-curseur {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        row-gap: 4px;
-      }
-      #brosses .rangee-curseur input[type='range'] {
-        grid-column: 1 / -1;
-      }
-      /* Boutons DANS une rangée de réglage (mode de gomme, mémoire de brosse,
-         réinitialisation). Leur fond vit ICI et non en ligne : écrit en ligne,
-         il battait la règle `.actif` ci-dessous et l'état actif de la rangée
-         Gomme ne se voyait pas — les deux boutons rendaient la même couleur.
-         Mêmes teintes que les deux autres familles du popover (.grille, .pied). */
+      /* Boutons DANS une rangée de réglage (mode, portée, échelle de la gomme).
+         Leur fond vit ICI et non en ligne : écrit en ligne, il battait la règle
+         `.actif` ci-dessous et l'état actif de la rangée Gomme ne se voyait
+         pas — les deux boutons rendaient la même couleur. */
       /* T3c : la valeur d'un bouton de rangée à 13, et une base à la taille
          de son texte (`1 1 auto`, et non plus `flex:1` en ligne) : à parts égales,
          « Tous les calques » (100 px à 13) n'avait que 98 px et passait sur
@@ -1819,32 +1770,10 @@
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
-      /* SUPPRESSION ARMÉE d'une brosse perso (L1) : la signalétique des zones et
-         des repères (`--arme-*`) — un seul rouge pour un seul geste. Un liseré
-         intérieur plutôt qu'une bordure : les boutons n'en ont pas, en poser une
-         ferait sauter la rangée d'un pixel à l'armement. */
-      #brosses .reglage button.arme {
-        box-shadow: inset 0 0 0 1px var(--arme-bord);
-        color: var(--arme-texte);
-      }
-      #brosses .pied {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-top: 8px;
-      }
-      #brosses .pied .nom-outil {
-        font-size: 0.75rem;
-        color: var(--texte-doux);
-      }
-      #brosses .pied button {
-        padding: 3px 9px;
-        background: var(--surface);
-        font-size: 0.8125rem;
-      }
-      #brosses .pied button.actif {
-        background: var(--accent-appui);
-        color: var(--sur-accent);
+      /* La porte du Studio sous la gomme (TL2) : la rangée-lien des Préférences,
+         sans le filet du bas — elle ferme le panneau. */
+      #brosses #bib-studio-gomme {
+        border-bottom: 0;
       }
 
       /* — popover couleur (la « maison » à onglets, en sombre) — */
@@ -3888,6 +3817,11 @@
         background: var(--surface);
         font-size: 0.8125rem;
       }
+      /* L'emplacement de MÉMOIRE courant (TL2) : allumé, comme un repère posé. */
+      #studio .reglage > button.actif {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+      }
       /* L'INTERRUPTEUR : 44 × 26, l'accent quand il est mis. `aria-checked`
          est son état ET son indicateur (posé par `cocher`). */
       #studio .reglage .interrupteur {
@@ -5703,8 +5637,11 @@
     <div id="sidebar">
       <span class="etiquette" title="Taille de brosse">T</span>
       <input type="range" id="curseur-taille" title="Taille de brosse — glisser" />
-      <button id="btn-modify" title="Réglages de la brosse — ouvrir / fermer">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 6h13M3.5 14h13"/><circle cx="7.5" cy="6" r="2"/><circle cx="12.5" cy="14" r="2"/></svg>
+      <!-- LE BOUTON CARRÉ (TL2) : la pipette, comme chez Procreate — allumé tant
+           qu'elle est armée (Échap ou une prise la désarment). Le Studio s'ouvre
+           d'un tap sur la carte active de la bibliothèque. -->
+      <button id="btn-modify" title="Pipette — touche la toile pour prendre une couleur (⌥ + clic). Échap pour sortir" aria-label="Pipette" aria-pressed="false">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5" y="5" width="10" height="10" rx="2"/></svg>
       </button>
       <input type="range" id="curseur-opacite" title="Opacité de la brosse — glisser" min="0.05" max="1" step="0.05" />
       <span class="etiquette" title="Opacité">O</span>
@@ -7159,8 +7096,8 @@
               <dd>Gomme</dd>
               <dt>S · V</dt>
               <dd>Sélection au lasso</dd>
-              <dt>alt + clic</dt>
-              <dd>Pipette</dd>
+              <dt>alt + clic · bouton carré</dt>
+              <dd>Pipette (Échap pour sortir)</dd>
               <dt>Sélection › Ciseaux</dt>
               <dd>Ciseaux — un clic sur un trait le coupe en deux (pas de lettre :
                 C ouvre les couleurs, X permute primaire/secondaire)</dd>
@@ -7173,6 +7110,10 @@
           <section>
             <h3>Brosse</h3>
             <dl>
+              <dt>tap sur la brosse active</dt>
+              <dd>Studio de la brosse — réglages, mémoire, réinitialiser</dd>
+              <dt>appui long sur une brosse</dt>
+              <dd>Renommer · dupliquer · partager · réinitialiser</dd>
               <dt>[ · ]</dt>
               <dd>Taille −5 % / +5 %</dd>
               <dt>⌘[ · ⌘]</dt>

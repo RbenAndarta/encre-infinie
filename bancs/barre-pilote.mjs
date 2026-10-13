@@ -166,3 +166,41 @@ export async function choisirCoupe(page, bouton) {
   await page.waitForTimeout(80)
   return page.evaluate(() => window.__encre.tools.tool)
 }
+
+/**
+ * LA PORTE DU STUDIO DE BROSSE (TL2) : le bouton carré de la barre latérale est
+ * devenu la PIPETTE. Le Studio s'ouvre d'un tap sur la carte ACTIVE de la
+ * bibliothèque — sous la gomme, par sa rangée « Studio de la gomme ». Sur un
+ * arbre d'avant (pas de `#bib-studio-gomme`), le carré l'ouvrait : on le tape.
+ * Rend vrai si le Studio est ouvert.
+ */
+export async function ouvrirStudio(page) {
+  if (await ouvert(page, 'studio')) return true
+  if (await page.evaluate(() => document.getElementById('bib-studio-gomme') === null)) {
+    await page.click('#btn-modify')
+    await page.waitForTimeout(200)
+    return ouvert(page, 'studio')
+  }
+  const gomme = await page.evaluate(() => window.__encre.tools.tool === 'eraser')
+  const bouton = gomme ? '#btn-gomme' : '#btn-brosse'
+  for (let i = 0; i < 3 && !(await ouvert(page, 'brosses')); i++) {
+    await page.click(bouton)
+    await page.waitForTimeout(120)
+  }
+  if (!(await ouvert(page, 'brosses'))) return false
+  if (gomme) await page.click('#bib-studio-gomme')
+  else {
+    // La carte active peut être rangée dans un autre rayon que celui montré.
+    const rayon = await page.evaluate(() => {
+      const b = document.querySelector('#brosses .grille button.actif')
+      return b instanceof HTMLElement && b.hidden ? (b.dataset.rayon ?? null) : null
+    })
+    if (rayon !== null) {
+      await page.click(`#bib-rayon-${rayon}`)
+      await page.waitForTimeout(60)
+    }
+    await page.click('#brosses .grille button.actif')
+  }
+  await page.waitForTimeout(200)
+  return ouvert(page, 'studio')
+}

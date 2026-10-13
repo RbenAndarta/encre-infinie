@@ -426,7 +426,11 @@ async function brosseHorsUsine(page) {
     const b = [...document.querySelectorAll('#brosses .reglage button, #brosses .pied button')].find(
       (x) => x.textContent.trim() === 'Réinitialiser',
     )
-    return b === undefined ? null : !b.disabled
+    // TL2 : le bouton a quitté le popover (menu de la carte, toujours actif, et
+    // Studio › menu du bloc) — on lit alors le MÊME verdict du modèle qui le
+    // grisait, `estDUsine()`, sans l'étape du bouton.
+    if (b === undefined) return typeof window.__encre.tools.estDUsine === 'function' ? !window.__encre.tools.estDUsine() : null
+    return !b.disabled
   })
 }
 
@@ -440,9 +444,10 @@ async function poserTaille(page, v) {
     const r = [...document.querySelectorAll('#brosses .reglage')].find(
       (x) => x.querySelector('label')?.textContent === 'Taille',
     )
-    if (r === undefined) return { ok: false, cause: 'rangée « Taille » introuvable' }
-    const c = r.querySelector("input[type='range']")
-    if (c === null) return { ok: false, cause: 'curseur introuvable' }
+    // TL2 : le curseur a quitté la bibliothèque — celui que Reda a sous le doigt,
+    // grille ouverte, est désormais celui de la barre latérale.
+    const c = r === undefined ? document.getElementById('curseur-taille') : r.querySelector("input[type='range']")
+    if (c === null) return { ok: false, cause: 'curseur « Taille » introuvable' }
     c.value = String(valeur)
     c.dispatchEvent(new Event('input', { bubbles: true }))
     c.dispatchEvent(new Event('change', { bubbles: true }))
@@ -937,7 +942,7 @@ await jouer('vignettes de brosses', async (j) => {
      * actionne maintenant toutes celles qui sont ATTEIGNABLES avec ce témoin —
      * les quatre qui écrivent sous la gomme :
      *
-     *     sidebar Taille (`#curseur-taille`) · popover Taille · popover Lissage
+     *     sidebar Taille (`#curseur-taille`) · popover Taille · popover Lissage (absentes depuis TL2)
      *     · palier clavier ⌘] (`sizeStep`)
      *
      * ⚠️ ET TROIS QUI NE LE SONT PAS, AVEC LEUR RAISON — `sideOpacity`,
@@ -1010,9 +1015,7 @@ await jouer('vignettes de brosses', async (j) => {
      */
     const reglageParLibelle = (libelle, valeur) =>
       page.evaluate(({ lib, v }) => {
-        const r = [...document.querySelectorAll('#brosses .reglage')].find(
-          (x) => x.querySelector('label')?.textContent === lib,
-        )
+        const r = [...document.querySelectorAll('#brosses .reglage')].find((x) => x.querySelector('label')?.textContent === lib)
         if (r === undefined) return { ok: false, cause: `rangée « ${lib} » introuvable` }
         const c = r.querySelector("input[type='range']")
         if (c === null) return { ok: false, cause: `curseur « ${lib} » introuvable` }
@@ -1020,6 +1023,14 @@ await jouer('vignettes de brosses', async (j) => {
         c.dispatchEvent(new Event('input', { bubbles: true }))
         return { ok: true }
       }, { lib: libelle, v: valeur })
+    /**
+     * TL2 : Taille et Lissage ont QUITTÉ le popover pour le Studio (plein écran,
+     * qui couvre la toile et l'anneau : ses curseurs ne sont pas atteignables
+     * sous l'anneau, grille ouverte). Les deux portes du popover ne sont jouées
+     * que là où elles existent (arbre d'avant) ; sinon le cas le DIT et garde les
+     * deux portes qui restent.
+     */
+    const popoverRegle = await page.evaluate(() => [...document.querySelectorAll('#brosses .reglage label')].some((l) => l.textContent === 'Taille'))
 
     const PORTES = [
       {
@@ -1033,8 +1044,12 @@ await jouer('vignettes de brosses', async (j) => {
             return { ok: true }
           }),
       },
-      { nom: 'popover Taille (`sizeSlider`)', jouer: () => reglageParLibelle('Taille', 18) },
-      { nom: 'popover Lissage (`streamlineSlider`)', jouer: () => reglageParLibelle('Lissage', 0.5) },
+      ...(popoverRegle
+        ? [
+            { nom: 'popover Taille (`sizeSlider`)', jouer: () => reglageParLibelle('Taille', 18) },
+            { nom: 'popover Lissage (`streamlineSlider`)', jouer: () => reglageParLibelle('Lissage', 0.5) },
+          ]
+        : []),
       {
         nom: 'palier clavier ⌘] (`sizeStep`)',
         jouer: async () => {
@@ -1062,7 +1077,7 @@ await jouer('vignettes de brosses', async (j) => {
     const muettes = portesMesurees.filter((m) => m.injouable === null && m.n !== 1)
     const effacees = portesMesurees.filter((m) => m.injouable === null && m.apres < m.avant * 0.9)
     j.cas(
-      'les QUATRE portes de réglage atteignables sous la gomme ne notifient le moteur qu\u2019UNE fois — la porte, et personne d\u2019autre',
+      `les ${PORTES.length} portes de réglage atteignables sous la gomme, grille ouverte, ne notifient le moteur qu\u2019UNE fois — la porte, et personne d\u2019autre${popoverRegle ? '' : ' (TL2 : Taille et Lissage du popover partis au Studio plein écran, hors de portée sous l\u2019anneau — non jouées ici)'}`,
       'pour chacune, porte neutralisée : elle est appelée 1 fois et l\u2019anneau de gomme SURVIT. Les trois portes d\u2019OPACITÉ exigent une brosse, où ce témoin n\u2019existe pas : elles restent NON GARDÉES',
       injouables.length > 0
         ? `PORTE INJOUABLE : ${injouables.map((m) => `${m.nom} — ${m.injouable}`).join(' · ')}`

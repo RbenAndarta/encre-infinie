@@ -111,6 +111,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { frame, geste, jouer, ouvrir, segment, taperCarte } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
+import { ouvrirStudio } from './barre-pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
 const TEMOIN = process.env.ENCRE_TEMOIN_URL ?? null
@@ -191,10 +192,155 @@ async function fermerBiblio(page) {
   }
   if (await visible(page, '#brosses')) throw new Error('la bibliothèque de brosses ne se ferme pas')
 }
+/**
+ * TL2 — LE POPOVER ALLÉGÉ : les rangées « Gérer », « Exporter », « Importer » ont
+ * quitté la bibliothèque. Chaque ancien bouton a une NOUVELLE MAISON, et c'est
+ * ICI seulement qu'on le sait : le menu de la carte ACTIVE (Renommer, Supprimer
+ * en deux temps, Réinitialiser, Partager) ou le « + » de l'en-tête (Dupliquer la
+ * brosse, Partager la famille / mes brosses, Importer). Sur un arbre d'avant
+ * (rangées présentes), le bouton de la rangée est joué tel quel.
+ */
+const DEMENAGE = {
+  Dupliquer: ['plus', 'Dupliquer la brosse'],
+  Renommer: ['carte', 'Renommer'],
+  Supprimer: ['carte', 'Supprimer'],
+  Confirmer: ['carte', 'Confirmer'],
+  Réinitialiser: ['carte', 'Réinitialiser'],
+  Brosse: ['carte', 'Partager'],
+  Famille: ['plus', 'Partager la famille'],
+  Toutes: ['plus', 'Partager mes brosses'],
+  'Un fichier de brosses…': ['plus', 'Importer des brosses'],
+}
+/** Les rangées d'avant sont-elles là (base) ? */
+const rangeesGerer = (page) => page.evaluate(() => [...document.querySelectorAll('#brosses .reglage label')].some((l) => l.textContent === 'Gérer'))
+/** Le sujet du menu ouvert (`plus`, `carte`) ou `null`. */
+const sujetMenu = (page) =>
+  page.evaluate(() => {
+    const m = document.getElementById('bib-menu')
+    if (m === null || m.hidden) return null
+    return m.getAttribute('aria-label') === 'Bibliothèque' ? 'plus' : 'carte'
+  })
+/** Ouvre le menu voulu (sur la carte ACTIVE pour `carte`) ; vrai s'il vient d'être ouvert. */
+async function menuDe(page, sujet) {
+  const vu = await sujetMenu(page)
+  if (vu === sujet) return false
+  if (vu !== null) {
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(80)
+  }
+  if (sujet === 'plus') await page.click('#bib-plus')
+  else {
+    const rayon = await page.evaluate(() => {
+      const c = document.querySelector('#brosses .grille button.actif')
+      return c instanceof HTMLElement && c.hidden ? (c.dataset.rayon ?? null) : null
+    })
+    if (rayon !== null) await page.click(`#bib-rayon-${rayon}`)
+    await page.click('#brosses .grille button.actif', { button: 'right' })
+  }
+  await page.waitForTimeout(120)
+  return true
+}
+/** La rangée du menu qui commence par `debut`, marquée pour un clic ; ou `null`. */
+const rangeeDuMenu = (page, debut) =>
+  page.evaluate((d) => {
+    const r = [...document.querySelectorAll('#bib-menu button')].find((x) => x.textContent.trim().startsWith(d))
+    if (r === undefined) return null
+    r.setAttribute('data-banc-cible', '1')
+    return { disabled: r.disabled, title: r.title }
+  }, debut)
+/** « Réinitialiser » GRISÉ sur une brosse d'origine : depuis TL2, c'est celui du
+ * menu du bloc d'essai du Studio (celui du menu de la carte reste actif et DIT
+ * le résultat). Studio ouvert par sa porte, lu, refermé par « Terminé ». */
+async function reinitStudio(page) {
+  if (!(await ouvrirStudio(page))) return null
+  await page.click('#studio-pad-menu-btn')
+  await page.waitForTimeout(60)
+  const r = await page.evaluate(() => {
+    const b = document.getElementById('studio-reinit')
+    return b === null ? null : { disabled: b.disabled, title: b.title }
+  })
+  await page.click('#studio-fermer')
+  await page.waitForTimeout(120)
+  await ouvrirBiblio(page)
+  return r
+}
+
+/** Le nom que montre le popover : son pied d'avant, ou la carte ACTIVE (TL2 —
+ * « la carte bleue le dit », le pied est parti). */
+const piedNom = (page) =>
+  page.evaluate(() => (document.querySelector('#brosses .nom-outil') ?? document.querySelector('#brosses .grille button.actif .bib-nom'))?.textContent ?? null)
+/** RENOMMER la brosse courante par le vrai geste : l'invite système d'avant, ou
+ * (TL2) le champ EN PLACE du menu de sa carte, validé par Entrée. */
+async function renommer(page, nom) {
+  if (await rangeesGerer(page)) {
+    page.once('dialog', (d) => void d.accept(nom))
+    return cliquerGerer(page, 'Renommer')
+  }
+  if (!(await cliquerGerer(page, 'Renommer'))) return false
+  const champ = page.locator('#bib-menu input[type="text"]')
+  await champ.fill(nom)
+  await champ.press('Enter')
+  await page.waitForTimeout(100)
+  return true
+}
+/** Les quatre emplacements de MÉMOIRE, en glyphes d'avant (« + » vide, « − »
+ * courant, le numéro plein) : la rangée du popover, ou (TL2) Studio ›
+ * Propriétés, dont les boutons DISENT le geste (Enregistrer · Oublier · Rappeler). */
+async function memoireLue(page) {
+  if (await rangeesGerer(page)) {
+    return page.evaluate(() => {
+      const r = [...document.querySelectorAll('#brosses .reglage')].find((x) => x.querySelector('label')?.textContent === 'Mémoire')
+      return r ? [...r.querySelectorAll('button')].map((b) => b.textContent) : null
+    })
+  }
+  if (!(await ouvrirStudio(page))) return null
+  await page.click('#studio-sections [data-section="proprietes"]')
+  await page.waitForTimeout(80)
+  const g = await page.evaluate(() =>
+    [...document.querySelectorAll('#studio [data-memoire]')].map((b, i) => (b.textContent === 'Enregistrer' ? '+' : b.textContent === 'Oublier' ? '−' : String(i + 1))))
+  await page.click('#studio-fermer')
+  await page.waitForTimeout(120)
+  return g.length === 0 ? null : g
+}
+/** Tape l'emplacement 1 de la mémoire (popover, ou Studio › Propriétés). */
+async function taperMemoire1(page) {
+  if (await rangeesGerer(page)) {
+    await page.evaluate(() => {
+      const r = [...document.querySelectorAll('#brosses .reglage')].find((x) => x.querySelector('label')?.textContent === 'Mémoire')
+      r?.querySelector('button')?.setAttribute('data-banc-mem', '1')
+    })
+    await page.click('[data-banc-mem="1"]')
+    await page.waitForTimeout(100)
+    return
+  }
+  await ouvrirStudio(page)
+  await page.click('#studio-sections [data-section="proprietes"]')
+  await page.waitForTimeout(80)
+  await page.click('#studio [data-memoire="0"]')
+  await page.waitForTimeout(100)
+  await page.click('#studio-fermer')
+  await page.waitForTimeout(120)
+}
+
 /** Un bouton de la rangée « Gérer » (L1), par son libellé ; `null` s'il n'existe pas (témoin).
  * Le VISIBLE d'abord : « Toutes » est aussi un bouton de la rangée d'échelle de la
  * gomme, cachée hors de la gomme (L2a). */
 async function boutonGerer(page, texte) {
+  if (!(await rangeesGerer(page)) && DEMENAGE[texte] !== undefined) {
+    const [sujet, debut] = DEMENAGE[texte]
+    if (texte === 'Réinitialiser') return reinitStudio(page)
+    await ouvrirBiblio(page)
+    const ouvert = await menuDe(page, sujet)
+    const r = await rangeeDuMenu(page, debut)
+    await page.evaluate(() => document.querySelector('[data-banc-cible="1"]')?.removeAttribute('data-banc-cible'))
+    // Lu, et refermé s'il vient d'être ouvert — un menu laissé ouvert par un
+    // geste (suppression armée) reste tel quel.
+    if (ouvert) {
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(80)
+    }
+    return r
+  }
   return page.evaluate((t) => {
     const tous = [...document.querySelectorAll('#brosses .reglage button')].filter((x) => x.textContent.trim() === t)
     const b = tous.find((x) => x.getClientRects().length > 0) ?? tous[0]
@@ -222,6 +368,17 @@ async function pucesRecentes(page) {
   return page.evaluate(() => [...document.querySelectorAll('#brosses .recentes button')].map((x) => x.textContent))
 }
 async function cliquerGerer(page, texte) {
+  if (!(await rangeesGerer(page)) && DEMENAGE[texte] !== undefined) {
+    const [sujet, debut] = DEMENAGE[texte]
+    await ouvrirBiblio(page)
+    await menuDe(page, sujet)
+    const r = await rangeeDuMenu(page, debut)
+    if (r === null) return false
+    await page.click('[data-banc-cible="1"]')
+    await page.evaluate(() => document.querySelector('[data-banc-cible="1"]')?.removeAttribute('data-banc-cible'))
+    await page.waitForTimeout(100)
+    return true
+  }
   await deplierReglages(page)
   const ok = await page.evaluate((t) => {
     const tous = [...document.querySelectorAll('#brosses .reglage button')].filter((x) => x.textContent.trim() === t)
@@ -236,11 +393,13 @@ async function cliquerGerer(page, texte) {
   await page.waitForTimeout(100)
   return true
 }
-/** Un curseur de la bibliothèque, désigné par son LIBELLÉ (« Taille », « Opacité »), par `input` puis `change`. */
+/** Un curseur de la bibliothèque, désigné par son LIBELLÉ (« Taille », « Opacité »), par `input` puis `change`.
+ * TL2 : ils ont quitté le popover — ceux de la barre latérale, à côté de lui, les remplacent. */
 async function poserCurseur(page, libelle, v) {
   return page.evaluate(({ libelle, v }) => {
     const r = [...document.querySelectorAll('#brosses .reglage')].find((x) => x.querySelector('label')?.textContent === libelle)
-    const c = r?.querySelector("input[type='range']")
+    const lateral = { Taille: 'curseur-taille', Opacité: 'curseur-opacite' }[libelle]
+    const c = r?.querySelector("input[type='range']") ?? (lateral === undefined ? null : document.getElementById(lateral))
     if (!c) return false
     c.value = String(v)
     c.dispatchEvent(new Event('input', { bubbles: true }))
@@ -382,8 +541,15 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
       } else {
         const ren = await boutonGerer(page, 'Renommer')
         const sup = await boutonGerer(page, 'Supprimer')
-        j.cas('(D) sur une brosse d’USINE, Renommer et Supprimer sont grisés et disent pourquoi', 'grisés, infobulle « usine »',
-          { ren, sup }, ren?.disabled === true && sup?.disabled === true && /usine/.test(ren.title) && /usine/.test(sup.title))
+        // TL2 : la gestion vit dans le menu de la carte, qui ne PROPOSE ni l'un ni
+        // l'autre sur une brosse d'usine (Partager, lu dans le même menu, prouve
+        // qu'il s'est bien ouvert).
+        const tl2 = !(await rangeesGerer(page))
+        const partage = tl2 ? await boutonGerer(page, 'Brosse') : null
+        j.cas('(D) sur une brosse d’USINE, Renommer et Supprimer sont grisés et disent pourquoi (TL2 : absents du menu de sa carte)', 'grisés, infobulle « usine » · TL2 : absents, Partager présent',
+          { ren, sup, partage }, tl2
+            ? ren === null && sup === null && partage !== null && partage.disabled === false
+            : ren?.disabled === true && sup?.disabled === true && /usine/.test(ren.title) && /usine/.test(sup.title))
         // Le Stylo réglé hors de son usine sur CHAQUE famille de réglages.
         const ref = await instantane(page)
         const essai = {
@@ -421,8 +587,7 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
         const regle = await instantane(page)
         j.cas('(D) la copie se règle aux curseurs (taille 11, opacité 0,6)', '11 · 0.6', { c1, c2, taille: regle?.base?.size, opacite: regle?.base?.opacity },
           c1 && c2 && regle?.base?.size === 11 && regle?.base?.opacity === 0.6)
-        j.cas('(D) le pied du popover nomme la copie', 'Stylo 2', await page.evaluate(() => document.querySelector('#brosses .nom-outil')?.textContent),
-          (await page.evaluate(() => document.querySelector('#brosses .nom-outil')?.textContent)) === 'Stylo 2')
+        j.cas('(D) le popover nomme la copie (son pied ; TL2 : sa carte active)', 'Stylo 2', await piedNom(page), (await piedNom(page)) === 'Stylo 2')
         // Le Stylo n'a pas bougé.
         await taperCarte(page, 'Stylo (p)')
         await page.waitForTimeout(100)
@@ -554,35 +719,25 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
           '≤ 64 px · ≤ 64 px', { x4: d.x4, x8: d.x8, bruitX1: d.jumelle, encreX8: d.encreX8 }, d.x4 <= 64 && d.x8 <= 64 && d.encreX8 > 2000)
         // RENOMMER par le vrai bouton (invite système).
         await ouvrirBiblio(page)
-        page.once('dialog', (d) => void d.accept('Encre fine'))
-        await cliquerGerer(page, 'Renommer')
+        await renommer(page, 'Encre fine')
         const apresNom = await page.evaluate((id) => ({
           nom: window.__encre.tools.nomDe(id),
           tuile: !!document.querySelector('#brosses .grille button[title="Encre fine"]'),
-          pied: document.querySelector('#brosses .nom-outil')?.textContent,
         }), id)
+        apresNom.pied = await piedNom(page)
         j.cas('(P) « Renommer » : nom, tuile et pied du popover suivent', 'Encre fine ×3', apresNom,
           apresNom.nom === 'Encre fine' && apresNom.tuile && apresNom.pied === 'Encre fine')
-        page.once('dialog', (d) => void d.accept('   '))
-        await cliquerGerer(page, 'Renommer')
+        await renommer(page, '   ')
         await page.waitForTimeout(80)
         const refus = { nom: await page.evaluate((id) => window.__encre.tools.nomDe(id), id), toast: await toast(page) }
         j.cas('(P) un nom VIDE est refusé, et c’est dit', 'nom gardé, « vide »', refus, refus.nom === 'Encre fine' && /vide/.test(refus.toast))
         // La MÉMOIRE de la perso (Brush Size Memory) : l'emplacement 1 enregistre
         // l'état courant (« − » = c'est l'état courant) ; il doit revenir du disque.
-        const memoire = () =>
-          page.evaluate(() => {
-            const r = [...document.querySelectorAll('#brosses .reglage')].find((x) => x.querySelector('label')?.textContent === 'Mémoire')
-            return r ? [...r.querySelectorAll('button')].map((b) => b.textContent) : null
-          })
-        await page.evaluate(() => {
-          const r = [...document.querySelectorAll('#brosses .reglage')].find((x) => x.querySelector('label')?.textContent === 'Mémoire')
-          r?.querySelector('button')?.setAttribute('data-banc-mem', '1')
-        })
-        await page.click('[data-banc-mem="1"]')
-        await page.waitForTimeout(100)
+        // TL2 : la mémoire est dans Studio › Propriétés (`memoireLue`, `taperMemoire1`).
+        const memoire = () => memoireLue(page)
+        await taperMemoire1(page)
         const memAvant = await memoire()
-        await fermerBiblio(page)
+        if (await visible(page, '#brosses')) await fermerBiblio(page)
         // RECHARGER.
         await vider(page)
         await recharger(page)
@@ -608,23 +763,51 @@ await jouer('BANC DE LA BIBLIOTHÈQUE VIVANTE (L1) — dupliquer, renommer, supp
           bb !== null && bb.brosses.length === 1 && bb.brosses[0].nom === 'Encre fine' && bb.brosses[0].taille === 4)
         // Les TROIS sorties de la suppression armée.
         await ouvrirBiblio(page)
+        const tl2 = !(await rangeesGerer(page))
+        /** Le menu est-il ouvert ET armé ? (TL2 : l'armement vit dans le menu.) */
+        const menuArme = () => page.evaluate(() => {
+          const m = document.getElementById('bib-menu')
+          return m !== null && !m.hidden && [...m.querySelectorAll('button')].some((x) => x.classList.contains('arme'))
+        })
         await cliquerGerer(page, 'Supprimer')
         const arme1 = await boutonGerer(page, 'Confirmer')
         await page.waitForTimeout(4300)
+        // La minuterie se lit sur le MÊME menu, resté ouvert (TL2) : la rangée y
+        // redevient « Supprimer », sans liseré.
         const apresMinuterie = await boutonGerer(page, 'Supprimer')
+        const armeApresMinuterie = tl2 ? await menuArme() : false
         await cliquerGerer(page, 'Supprimer')
+        const armeAvantPopover = tl2 ? await menuArme() : true
         await fermerBiblio(page)
+        // TL2 : fermer le panneau FERME le menu armé — c'est la sortie ; la
+        // relecture d'un menu rouvert ne prouverait rien de plus (neuf, il est
+        // désarmé par construction), elle ne fait que vérifier la brosse.
+        const armeApresPopover = tl2 ? await menuArme() : false
         await ouvrirBiblio(page)
         const apresPopover = await boutonGerer(page, 'Supprimer')
         await cliquerGerer(page, 'Supprimer')
-        await taperCarte(page, 'Stylo (p)')
-        await page.waitForTimeout(100)
-        await taperCarte(page, 'Encre fine')
-        await page.waitForTimeout(100)
+        const armeAvantPose = tl2 ? await menuArme() : true
+        if (tl2) {
+          // TL2 : un posé AILLEURS (ici le titre du panneau — le menu couvre la
+          // colonne des familles) ferme le menu armé, sans changer d'outil. Avant,
+          // on changeait d'outil et l'on revenait sur la perso.
+          await page.click('#bib-titre')
+          await page.waitForTimeout(100)
+        } else {
+          await taperCarte(page, 'Stylo (p)')
+          await page.waitForTimeout(100)
+          await taperCarte(page, 'Encre fine')
+          await page.waitForTimeout(100)
+        }
+        const armeApresPose = tl2 ? await menuArme() : false
         const apresOutil = await boutonGerer(page, 'Supprimer')
-        j.cas('(P) suppression armée : « Confirmer », puis désarmée par la minuterie (4 s), la fermeture du popover, le changement d’outil',
-          'armé ; Supprimer ×3', { arme1: arme1 !== null, apresMinuterie: apresMinuterie !== null, apresPopover: apresPopover !== null, apresOutil: apresOutil !== null },
-          arme1 !== null && apresMinuterie !== null && apresPopover !== null && apresOutil !== null)
+        j.cas(tl2
+          ? '(P) suppression armée (menu de la carte) : « Confirmer » ; la minuterie (4 s) la désarme DANS le même menu ; la fermeture du popover et un posé hors du menu FERMENT le menu armé'
+          : '(P) suppression armée : « Confirmer », puis désarmée par la minuterie (4 s), la fermeture du popover, le changement d’outil',
+          tl2 ? 'armé → désarmé (même menu) · armé → menu fermé ×2' : 'armé ; Supprimer ×3',
+          { arme1: arme1 !== null, apresMinuterie: apresMinuterie !== null, armeApresMinuterie, armeAvantPopover, armeApresPopover, armeAvantPose, armeApresPose, apresPopover: apresPopover !== null, apresOutil: apresOutil !== null },
+          arme1 !== null && apresMinuterie !== null && !armeApresMinuterie && armeAvantPopover && !armeApresPopover && armeAvantPose && !armeApresPose &&
+            apresPopover !== null && apresOutil !== null)
         j.cas('(P) rien n’a été supprimé par les gestes désarmés', 'toujours là', await page.evaluate((id) => window.__encre.tools.nomDe(id), id),
           (await biblio(page))?.some((x) => x.id === id) === true)
         // SUPPRIMER (deux temps).

@@ -79,6 +79,7 @@
 
 import { ouvrirPreferences, montrerPreference } from './prefs-pilote.mjs'
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
+import { ouvrirStudio as porteStudio } from './barre-pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 const SEUL = process.env.BANC_SEUL?.split(',') ?? null
@@ -105,11 +106,10 @@ const VALIDER = 'rgb(235, 162, 67)'
 
 const studioOuvert = (page) => page.evaluate(() => document.getElementById('studio')?.classList.contains('ouvert') ?? false)
 
+/** Par sa porte (TL2 : la carte active, ou « Studio de la gomme » ; le carré
+ * sur un arbre d'avant) — `barre-pilote.mjs`. */
 async function ouvrirStudio(page) {
-  for (let i = 0; i < 2 && !(await studioOuvert(page)); i++) {
-    await page.click('#btn-modify')
-    await page.waitForTimeout(200)
-  }
+  for (let i = 0; i < 2 && !(await studioOuvert(page)); i++) await porteStudio(page)
   return studioOuvert(page)
 }
 

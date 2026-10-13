@@ -23,7 +23,7 @@ import { chromium } from 'playwright-core'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ouvrirPreferences, PAGES_PREFS } from '../prefs-pilote.mjs'
-import { ouvrirGuides, ouvrirPellicule, ouvrirReperes, ouvrirTexte } from '../barre-pilote.mjs'
+import { ouvrirGuides, ouvrirPellicule, ouvrirReperes, ouvrirStudio, ouvrirTexte } from '../barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const URL = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
@@ -117,7 +117,8 @@ if (STUDIO) {
           if (!ok) throw new Error(`brosse ${O.brosse} introuvable`)
         }
         await page.waitForTimeout(300)
-        await page.click('#btn-modify', { timeout: 3000 })
+        // TL2 : le carré est la pipette — le Studio s'ouvre par sa porte.
+        if (!(await ouvrirStudio(page))) throw new Error('le Studio ne s’ouvre pas par sa porte')
         await page.waitForTimeout(400)
         const sections = await page.$$eval('#studio-sections button', (bs) =>
           bs.map((b, i) => ({ i, nom: b.textContent.trim(), vu: b.getBoundingClientRect().width > 0 })).filter((s) => s.vu))
@@ -159,7 +160,7 @@ if (STUDIO) {
 const PAGES = [
   { nom: '00-ecran-principal' },
   { nom: '01-bibliotheque-brosses', bouton: '#btn-brosse' },
-  { nom: '02-brush-studio', bouton: '#btn-modify' },
+  { nom: '02-brush-studio', ouvrir: ouvrirStudio },
   { nom: '03-gomme', bouton: '#btn-gomme', double: true },
   { nom: '04-calques', bouton: '#btn-calques' },
   { nom: '05-couleur', bouton: '#btn-couleur' },

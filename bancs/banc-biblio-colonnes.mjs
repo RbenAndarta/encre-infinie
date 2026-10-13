@@ -28,8 +28,9 @@
  *  (G) gomme et doigt non cassés : sous la gomme la bibliothèque pointe la
  *      Gomme, ses rangées Pixel/Trait marchent, un coup de gomme « Trait »
  *      retire un trait ; le Doigt reste masqué ;
- *  (U) les réglages rangés : repliés (`aria-expanded`), dépliés au tap, le
- *      curseur Taille y règle encore la brosse.
+ *  (U) les réglages ont QUITTÉ le panneau (TL2, popover allégé) : plus de
+ *      repli « Réglages » ni de curseur dedans, et le curseur Taille de la
+ *      barre latérale règle la brosse (le détail : `banc:popover-allege`).
  *
  * CONTRE-PREUVES (leçon n°95) : une carte clonée dans un autre rayon (P), une
  * toile vidée (T), le panneau poussé hors de l'écran (C), le panneau fermé sous
@@ -485,22 +486,20 @@ await jouer('BIBLIOTHÈQUE À DEUX COLONNES (bloc 7, TL)', async (j) => {
 
     await section(j, '(U)', async () => {
       await ouvrirBiblio(page)
-      const u0 = await page.evaluate(() => ({ exp: document.getElementById('bib-reglages-btn')?.getAttribute('aria-expanded'), cache: document.getElementById('bib-reglages')?.hidden }))
-      await page.click('#bib-reglages-btn')
+      const u0 = await page.evaluate(() => ({
+        repli: document.getElementById('bib-reglages-btn') !== null || document.getElementById('bib-reglages') !== null,
+        curseurs: [...document.querySelectorAll('#brosses input[type="range"]')].filter((c) => c.getClientRects().length > 0).length,
+      }))
       const u1 = await page.evaluate(() => {
-        const r = [...document.querySelectorAll('#brosses .reglage')].find((x) => x.querySelector('label')?.textContent === 'Taille')
-        const c = r?.querySelector('input[type="range"]')
-        if (!c) return null
-        const vis = c.getBoundingClientRect().height > 0
+        const c = document.getElementById('curseur-taille')
+        if (!(c instanceof HTMLInputElement)) return null
         const avant = window.__encre.tools.brushParams().size
         c.value = String(Number(c.max))
         c.dispatchEvent(new Event('input', { bubbles: true }))
-        return { exp: document.getElementById('bib-reglages-btn').getAttribute('aria-expanded'), vis, avant, apres: window.__encre.tools.brushParams().size, max: Number(c.max) }
+        return { avant, apres: window.__encre.tools.brushParams().size, max: Number(c.max) }
       })
-      await page.click('#bib-reglages-btn')
-      const u2 = await page.evaluate(() => document.getElementById('bib-reglages')?.hidden)
-      j.cas('(U) les réglages rangés : repliés, dépliés au tap (le curseur Taille règle la brosse), repliés de nouveau', 'false/caché → true/visible/réglé → caché',
-        { u0, u1, u2 }, u0.exp === 'false' && u0.cache === true && u1 !== null && u1.exp === 'true' && u1.vis && u1.apres === u1.max && u1.avant !== u1.max && u2 === true)
+      j.cas('(U) les réglages ont quitté le panneau (ni repli, ni curseur) ; la Taille de la barre latérale règle la brosse', 'pas de repli · 0 curseur · taille = max',
+        { u0, u1 }, !u0.repli && u0.curseurs === 0 && u1 !== null && u1.apres === u1.max && u1.avant !== u1.max)
       await fermerBiblio(page)
     })
 

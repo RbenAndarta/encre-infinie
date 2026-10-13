@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url'
 
 import { frame, geste, ouvrir, relacher, segment } from '../harnais.mjs'
 import { choisirOutil, contour, etat, obstacle, reglerOpacite, reglerTaille } from '../pilote.mjs'
-import { appuyerGuides, appuyerPorteReperes, appuyerTexte } from '../barre-pilote.mjs'
+import { appuyerGuides, appuyerPorteReperes, appuyerTexte, ouvrirStudio } from '../barre-pilote.mjs'
 
 export const ONGLET = 'corpus-maladresse'
 
@@ -870,7 +870,8 @@ export const PARCOURS = {
         // Texte et Guides par leurs portes d'Actions depuis la TB (barre-pilote.mjs) ;
         // Repères par la pellicule et son ⚙ depuis TP1 (même pilote) ; TP2 :
         // la pellicule seule (sans repère, aucune gestion à ouvrir).
-        const portes = ['btn-actions', appuyerTexte, appuyerGuides, appuyerPorteReperes, 'btn-ajust', 'btn-modify']
+        // TL2 : le Studio par sa porte (le carré est la pipette).
+        const portes = ['btn-actions', appuyerTexte, appuyerGuides, appuyerPorteReperes, 'btn-ajust', ouvrirStudio]
         for (const id of portes) {
           if (typeof id === 'function') {
             await id(page) // une porte d'Actions cassée fait tomber le parcours, pas avalée

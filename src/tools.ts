@@ -85,7 +85,7 @@ import {
   type CleReglage,
 } from './stabilize'
 import { placerPanneau, type Placement } from './placement'
-import { auBoutonUi, poserValeur } from './panneau-ui'
+import { auBoutonUi } from './panneau-ui'
 import { tessellateStroke, type BrushOptions } from './tessellate'
 // `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
 // aucun cycle possible en venant y lire les jetons d'apparence.
@@ -1375,10 +1375,6 @@ function libelleTaille(v: number): string {
 function libelleOpacite(v: number): string {
   return Math.round(v * 100) + ' %'
 }
-/** Lissage (StreamLine) en % de sa plage brute, comme au Studio. */
-function libelleLissage(v: number): string {
-  return Math.round(v * 100) + ' %'
-}
 
 /**
  * Ramène `v` sur la grille `min + k·step` du curseur, bornée à [min, max].
@@ -1505,14 +1501,8 @@ export class Tools {
   private eraserScopeButtons: Array<[HTMLButtonElement, boolean]> = []
   private eraserEchelleRow!: HTMLDivElement
   private eraserEchelleButtons: Array<[HTMLButtonElement, boolean]> = []
-  private sizeSlider!: HTMLInputElement
-  private opacitySlider!: HTMLInputElement
-  private streamlineSlider!: HTMLInputElement
-  /** Les valeurs des trois curseurs de la bibliothèque (T3a), même ordre. */
-  private sizeVal!: HTMLSpanElement
-  private opacityVal!: HTMLSpanElement
-  private streamlineVal!: HTMLSpanElement
-  private pressureBtn!: HTMLButtonElement
+  /** La porte du Studio sous la gomme (TL2), visible sous la gomme seule. */
+  private eraserStudioRow!: HTMLButtonElement
   private sideSize!: HTMLInputElement
   private sideOpacity!: HTMLInputElement
   private undoBtn!: HTMLButtonElement
@@ -1553,7 +1543,6 @@ export class Tools {
    * que sur un vrai changement (en régime établi : plus aucune écriture). */
   private canUndoMemo = false
   private canRedoMemo = false
-  private nameEl!: HTMLDivElement
   /** Le `onChange` d'`install`, mémorisé pour les raccourcis `[`/`]` : ils
    * écrivent par les MÊMES chemins que les curseurs de la sidebar (un seul
    * état), donc ils doivent aussi prévenir le moteur comme eux. */
@@ -1583,8 +1572,6 @@ export class Tools {
     aerographe: new Array<Preset | null>(PRESETS_N).fill(null),
     eraser: new Array<Preset | null>(PRESETS_N).fill(null),
   }
-  private presetBtns: HTMLButtonElement[] = []
-  private resetBtn!: HTMLButtonElement
 
   // ═══════════ BIBLIOTHÈQUE VIVANTE (moteur de brosses, L1) ═══════════
 
@@ -1688,35 +1675,14 @@ export class Tools {
   /** Faux tant qu'`install` n'a pas fini : la sélection d'ouverture (le Stylo)
    * n'est pas un choix de l'utilisateur, elle n'entre pas dans les récentes. */
   private installe = false
-  private dupliquerBtn: HTMLButtonElement | null = null
-  private renommerBtn: HTMLButtonElement | null = null
-  private supprimerBtn: HTMLButtonElement | null = null
-  /** Ce que les rangées « Gérer » et « Exporter » montrent DÉJÀ (outil, armement,
-   * état de la bibliothèque) — `refreshControls` part jusqu'à ~120/s quand un
-   * curseur est tenu, les rangées n'écrivent qu'aux transitions. */
-  private gestionVu: string | null = null
-  /** Les boutons d'EXPORT (L2a) : la brosse courante, sa famille, toutes les perso. */
-  private exporterBtn: HTMLButtonElement | null = null
-  private exporterFamilleBtn: HTMLButtonElement | null = null
-  private exporterToutesBtn: HTMLButtonElement | null = null
   /** Le téléchargeur, posé par `install` (un tap seulement — cf. `ShellHooks`). */
   private telecharger: (octets: Uint8Array, nom: string) => void = () => {}
   /** Le VERROU DE GESTE de main.ts (`ShellHooks.canSwitchTool`), posé par
    * `install` — lu par l'import, qui ne choisit pas une brosse sous un geste. */
   private peutChangerOutil: () => boolean = () => true
   /** Compteur des changements de la bibliothèque (création, renommage,
-   * suppression, chargement, import) — les mémos des récentes et de la rangée
-   * d'export le lisent. */
+   * suppression, chargement, import) — le mémo des rayons le lit. */
   private versionBiblio = 0
-  /**
-   * SUPPRESSION ARMÉE (deux temps, le motif des zones et de la Galerie) : la
-   * brosse dont le bouton dit « Confirmer », `null` sinon. ÉTAT TRANSITOIRE
-   * (leçon n°49) — ses sorties : le second tap (supprime), la minuterie de 4 s,
-   * tout basculement de popover, tout changement d'outil, et les deux autres
-   * gestes de la rangée (dupliquer, renommer). Toutes passent par `desarmer`.
-   */
-  private supprArmee: IdPerso | null = null
-  private supprTimer: ReturnType<typeof setTimeout> | null = null
   /** Les annonces (toast de main.ts), posées par `install`. Jamais appelées
    * PENDANT `install` : `toast` lit un élément déclaré plus bas dans main.ts
    * (leçon n°11) — les gestes et le chargement asynchrone viennent après. */
@@ -2099,7 +2065,7 @@ export class Tools {
       this.hideBubble(this.sideOpacity)
     })
     /**
-     * ⚠️ LES CINQ CURSEURS PASSENT PAR `setFacet`, ET C'EST UN CORRECTIF (B3).
+     * ⚠️ LES CURSEURS PASSENT PAR `setFacet`, ET C'EST UN CORRECTIF (B3).
      * Ils écrivaient `this.settings[…]` en DIRECT : le réglage changeait, le
      * moteur suivait, et le drapeau d'écriture ne se levait jamais — donc rien
      * n'était persisté par le chemin que Reda emprunte réellement. La tranche
@@ -2133,11 +2099,11 @@ export class Tools {
         this.placeBubble(this.sideOpacity)
       }
     })
-    // Modify = ouvre/ferme le BRUSH STUDIO (tranche 4.3), qui est désormais la
-    // maison des réglages de brosse. La bibliothèque (popover `brosses`, la
-    // grille des 4 brosses) reste sur le bouton Brosses de la barre haute :
-    // choisir et éditer sont deux gestes distincts, comme chez Procreate.
-    press(document.getElementById('btn-modify')!, () => toggleStudio())
+    // Le BOUTON CARRÉ (Modify) = LA PIPETTE, comme chez Procreate (TL2) : un tap
+    // l'arme, le même hook que l'alt+clic et le menu rapide ; main.ts allume le
+    // bouton tant qu'elle l'est. Le Studio s'ouvre d'un tap sur la carte ACTIVE
+    // de la bibliothèque (sous la gomme : sa rangée « Studio de la gomme »).
+    press(document.getElementById('btn-modify')!, () => shell.onPipette())
 
     /**
      * Maintien = RAFALE façon Procreate : un coup au posé, puis ~13,3/s après
@@ -2276,81 +2242,15 @@ export class Tools {
     onExperimental(() => this.ranger())
     /**
      * Sous les colonnes, ce qui n'est pas CHOISIR — et qui défile seul (bloc 7,
-     * T2) : les rangées de la gomme sous la gomme, puis LES RÉGLAGES RANGÉS
-     * (TL). Taille, opacité, lissage, mémoire, gérer et partager quittent ce
-     * panneau à la tranche suivante (popover allégé) ; d'ici là ils restent
-     * joignables, repliés derrière une rangée qui dit leur état et les rouvre —
-     * un repli qui ne dure que la session.
+     * T2) : les rangées de la gomme, sous la gomme. Rien d'autre depuis le
+     * popover allégé (TL2) : taille, opacité et lissage vivent dans la barre
+     * latérale et le Studio, la mémoire dans Studio › Propriétés, gérer et
+     * partager dans le menu d'une carte et le « + », la pipette dans le bouton
+     * carré, la pression dans Studio › Stylet.
      */
     const host = document.createElement('div')
     host.className = 'panneau-corps'
     panneau.appendChild(host)
-    const replier = document.createElement('button')
-    replier.type = 'button'
-    replier.id = 'bib-reglages-btn'
-    replier.className = 'bib-replier'
-    replier.title = 'Taille, opacité, lissage, mémoire, gestion et partage de la brosse'
-    replier.setAttribute('aria-expanded', 'false')
-    replier.setAttribute('aria-controls', 'bib-reglages')
-    const replierLab = document.createElement('span')
-    replierLab.textContent = 'Réglages'
-    const replierChevron = document.createElement('span')
-    replierChevron.className = 'ui-chevron'
-    replierChevron.setAttribute('aria-hidden', 'true')
-    replierChevron.textContent = '⌄'
-    replier.append(replierLab, replierChevron)
-    const plis = document.createElement('div')
-    plis.id = 'bib-reglages'
-    plis.hidden = true
-    auBoutonUi(replier, () => {
-      const ouvrir = plis.hidden
-      plis.hidden = !ouvrir
-      replier.setAttribute('aria-expanded', String(ouvrir))
-    })
-
-    // T3a : la rangée-curseur du Studio — libellé et valeur sur la ligne 1,
-    // piste pleine largeur dessous. La valeur est posée par `refreshControls`,
-    // le seul reflet du modèle dans ce popover.
-    const valeurs: HTMLSpanElement[] = []
-    const reglage = (libelle: string, titre: string): HTMLInputElement => {
-      const row = document.createElement('div')
-      row.className = 'reglage rangee-curseur'
-      const lab = document.createElement('label')
-      lab.textContent = libelle
-      lab.title = titre
-      const valeur = document.createElement('span')
-      valeur.className = 'ui-valeur'
-      valeurs.push(valeur)
-      const input = document.createElement('input')
-      input.type = 'range'
-      input.title = titre
-      input.addEventListener('pointerdown', (ev) => ev.stopPropagation())
-      row.append(lab, valeur, input)
-      plis.appendChild(row)
-      return input
-    }
-    this.sizeSlider = reglage('Taille', 'Taille du trait')
-    this.opacitySlider = reglage('Opacité', 'Opacité de la brosse')
-    this.opacitySlider.min = String(OPACITE_DEF.min)
-    this.opacitySlider.max = String(OPACITE_DEF.max)
-    this.opacitySlider.step = String(OPACITE_DEF.step)
-    this.streamlineSlider = reglage('Lissage', 'StreamLine — lissage du tracé')
-    this.streamlineSlider.min = String(LISSAGE_DEF.min)
-    this.streamlineSlider.max = String(LISSAGE_DEF.max)
-    this.streamlineSlider.step = String(LISSAGE_DEF.step)
-    ;[this.sizeVal, this.opacityVal, this.streamlineVal] = valeurs as [HTMLSpanElement, HTMLSpanElement, HTMLSpanElement]
-    this.sizeSlider.addEventListener('input', () => {
-      this.setFacet('size', Number(this.sizeSlider.value))
-    })
-    this.opacitySlider.addEventListener('input', () => {
-      if (this.isBrush()) this.setFacet('opacity', Number(this.opacitySlider.value))
-    })
-    this.streamlineSlider.addEventListener('input', () => {
-      const v = Number(this.streamlineSlider.value)
-      if (this.tool !== 'eraser' && !this.isBrush()) return
-      this.setFacet('streamline', v)
-    })
-
     // mode de gomme (visible quand la gomme est active)
     this.eraserRow = document.createElement('div')
     this.eraserRow.className = 'reglage'
@@ -2443,145 +2343,33 @@ export class Tools {
     host.appendChild(this.eraserEchelleRow)
 
     /**
-     * ——— mémoire de brosse : 4 emplacements + retour à l'usine (4.9) ———
-     *
-     * Ici et pas dans le Studio : le popover EST la bibliothèque, et c'est déjà
-     * lui qui porte les curseurs de taille/opacité/lissage — donc la surface
-     * dont Procreate accroche ses repères de mémoire. Le Studio reste l'éditeur
-     * profond ; on ne traverse pas un panneau plein écran pour changer de
-     * réglage favori.
-     *
-     * Le geste est celui du handbook (§ Brush Size Memory) : un emplacement
-     * VIDE affiche « + » et enregistre, un emplacement plein affiche son numéro
-     * et rappelle, et celui qui correspond DÉJÀ à l'état courant affiche « − »
-     * et l'oublie. Le troisième cas est le seul chemin de suppression, et il
-     * est sans danger par construction : oublier un emplacement ne change rien
-     * aux réglages vivants, donc un second tap sur le même bouton (redevenu
-     * « + ») le réenregistre à l'identique.
+     * LA PORTE DU STUDIO SOUS LA GOMME (TL2). Une brosse ouvre le sien d'un tap
+     * sur sa carte active ; la gomme n'a pas encore de carte (sa bibliothèque est
+     * la tranche suivante), et le bouton carré est devenu la pipette — sans cette
+     * rangée, ses réglages profonds (lissage, pression, mémoire, réinitialiser)
+     * n'auraient plus d'entrée. Visible sous la gomme seule (`refreshControls`).
      */
-    const memRow = document.createElement('div')
-    memRow.className = 'reglage'
-    const memLab = document.createElement('label')
-    memLab.textContent = 'Mémoire'
-    memLab.title = 'Quatre jeux de réglages par brosse'
-    memRow.appendChild(memLab)
-    for (let i = 0; i < PRESETS_N; i++) {
-      const b = document.createElement('button')
-      // La teinte d'activité est écrite ICI, pas par une classe : les boutons de
-      // `#brosses .reglage` portent un fond EN LIGNE (comme la rangée de gomme
-      // juste au-dessus), et un fond en ligne bat toute règle de feuille de
-      // style — une classe `actif` y serait invisible.
-      // `flex:1` (base nulle) ici seulement : quatre quarts égaux, que le
-      // glyphe (+, 1, −) ne fait pas bouger quand l'emplacement change d'état.
-      b.style.cssText = 'flex:1;padding:4px 0;background:var(--surface)'
-      press(b, () => this.tapPreset(i))
-      memRow.appendChild(b)
-      this.presetBtns.push(b)
-    }
-    plis.appendChild(memRow)
-
-    const resetRow = document.createElement('div')
-    resetRow.className = 'reglage'
-    const resetLab = document.createElement('label')
-    resetLab.textContent = 'Brosse'
-    resetLab.title = "Revenir aux réglages d'origine de cette brosse"
-    this.resetBtn = document.createElement('button')
-    this.resetBtn.textContent = 'Réinitialiser'
-    this.resetBtn.title =
-      "Rendre à cette brosse ses réglages d'usine — taille, opacité, lissage, pression, courbe, dynamique, stabilisation, effilage, forme. Grisé quand elle y est déjà."
-    this.resetBtn.style.cssText = 'padding:4px 0;background:var(--surface)'
-    press(this.resetBtn, () => this.reinitialiserBrosse())
-    resetRow.append(resetLab, this.resetBtn)
-    plis.appendChild(resetRow)
+    this.eraserStudioRow = document.createElement('button')
+    this.eraserStudioRow.type = 'button'
+    this.eraserStudioRow.id = 'bib-studio-gomme'
+    this.eraserStudioRow.className = 'ui-rangee ui-lien'
+    this.eraserStudioRow.title = 'Lissage, pression, effilage, mémoire et réinitialisation de la gomme'
+    const studioLib = document.createElement('span')
+    studioLib.className = 'ui-libelle'
+    studioLib.textContent = 'Studio de la gomme'
+    const studioChevron = document.createElement('span')
+    studioChevron.setAttribute('aria-hidden', 'true')
+    studioChevron.textContent = '›'
+    this.eraserStudioRow.append(studioLib, studioChevron)
+    auBoutonUi(this.eraserStudioRow, () => toggleStudio())
+    host.appendChild(this.eraserStudioRow)
 
     /**
-     * ——— la bibliothèque vivante : dupliquer, renommer, supprimer (L1) ———
-     *
-     * Ils agissent sur la brosse COURANTE (on la choisit d'un tap, puis on la
-     * gère) : la refonte en deux colonnes de Procreate, où chaque tuile porte ses
-     * gestes (glisser pour Dupliquer/Supprimer, maintenir pour Renommer), est la
-     * tranche P6. Renommer et Supprimer sont GRISÉS sur une brosse d'usine, et
-     * leur infobulle dit pourquoi — une brosse d'usine est immuable : on la
-     * duplique, puis on règle et renomme la copie.
-     *
-     * Supprimer est en DEUX TEMPS (le motif des zones, des repères et de la
-     * Galerie) : le premier tap arme (« Confirmer »), le second supprime.
+     * IMPORTER (L2a) : le « + » de l'en-tête ouvre ce sélecteur (TL) ; le dépôt
+     * d'un fichier sur la toile ou le panneau fait de même (`nav.ts`, le filet
+     * de dépôt). Aucune confirmation : importer AJOUTE des brosses, ne remplace
+     * rien, et un nom déjà pris reçoit un suffixe.
      */
-    const gererRow = document.createElement('div')
-    gererRow.className = 'reglage'
-    const gererLab = document.createElement('label')
-    gererLab.textContent = 'Gérer'
-    gererLab.title = 'Dupliquer, renommer ou supprimer la brosse courante (Procreate : bibliothèque de brosses)'
-    const bouton = (texte: string, fn: () => void): HTMLButtonElement => {
-      const b = document.createElement('button')
-      b.textContent = texte
-      b.style.cssText = 'padding:4px 0'
-      press(b, fn)
-      return b
-    }
-    this.dupliquerBtn = bouton('Dupliquer', () => {
-      this.dupliquerBrosse()
-    })
-    this.renommerBtn = bouton('Renommer', () => {
-      this.desarmer()
-      if (!estPerso(this.tool)) return
-      const id = this.tool
-      // Le motif des zones de sélection : une invite système, sur un tap — jamais
-      // pendant un geste (le tap est sur le popover, pas sur le canvas).
-      const nom = window.prompt('Nouveau nom de la brosse', this.nomDe(id))
-      if (nom === null) return
-      const refus = this.renommerBrosse(id, nom)
-      if (refus !== null) this.annoncer(`Renommage refusé : ${refus}`)
-    })
-    this.supprimerBtn = bouton('Supprimer', () => {
-      if (!estPerso(this.tool)) return
-      const id = this.tool
-      if (this.supprArmee === id) {
-        const msg = this.supprimerBrosse(id)
-        if (msg !== null) this.annoncer(msg)
-        return
-      }
-      this.desarmer()
-      this.supprArmee = id
-      this.supprTimer = setTimeout(() => this.desarmer(), 4000)
-      this.refreshGestion()
-    })
-    gererRow.append(gererLab, this.dupliquerBtn, this.renommerBtn, this.supprimerBtn)
-    plis.appendChild(gererRow)
-
-    /**
-     * ——— partager ses brosses : exporter, importer (L2a) ———
-     *
-     * Deux rangées sous « Gérer » et pas trois boutons de plus dans la sienne : une
-     * rangée de 280 px ne tient pas six libellés lisibles. « Brosse » exporte la
-     * brosse COURANTE (d'usine comprise : ses réglages d'aujourd'hui, comme une
-     * brosse perso à naître), « Famille » et « Toutes » les brosses PERSO — une
-     * brosse d'usine est déjà chez tout le monde. « Importer » ouvre le sélecteur
-     * de fichiers ; le dépôt d'un fichier sur la toile ou le panneau fait de même
-     * (`nav.ts`, le filet de dépôt). Aucune confirmation : importer AJOUTE des
-     * brosses, ne remplace rien, et un nom déjà pris reçoit un suffixe.
-     */
-    const exporterRow = document.createElement('div')
-    exporterRow.className = 'reglage'
-    const exporterLab = document.createElement('label')
-    exporterLab.textContent = 'Exporter'
-    exporterLab.title = `Partager des brosses : un fichier ${EXT_BROSSE} (une brosse) ou ${EXT_BROSSES} (plusieurs)`
-    const exporter = (portee: PorteeExport) => (): void => {
-      this.desarmer()
-      void this.exporterBrosses(portee).then((r) => {
-        if (!r.ok && r.refus !== null) this.annoncer(r.refus)
-      })
-    }
-    this.exporterBtn = bouton('Brosse', exporter('brosse'))
-    this.exporterFamilleBtn = bouton('Famille', exporter('famille'))
-    this.exporterToutesBtn = bouton('Toutes', exporter('toutes'))
-    exporterRow.append(exporterLab, this.exporterBtn, this.exporterFamilleBtn, this.exporterToutesBtn)
-    plis.appendChild(exporterRow)
-    const importerRow = document.createElement('div')
-    importerRow.className = 'reglage'
-    const importerLab = document.createElement('label')
-    importerLab.textContent = 'Importer'
-    importerLab.title = `Ajouter les brosses d'un fichier ${EXT_BROSSE} ou ${EXT_BROSSES} — ou dépose le fichier sur la toile`
     const fichier = document.createElement('input')
     fichier.type = 'file'
     fichier.accept = `${EXT_BROSSE},${EXT_BROSSES}`
@@ -2592,43 +2380,28 @@ export class Tools {
       // Remis à zéro : sans ça, réimporter LE MÊME fichier n'émet plus de `change`.
       fichier.value = ''
     })
-    const importerBtn = bouton('Un fichier de brosses…', () => {
-      this.desarmer()
-      fichier.click()
-    })
-    importerBtn.title = importerLab.title
-    importerRow.append(importerLab, importerBtn, fichier)
-    plis.appendChild(importerRow)
-    // Le « + » de l'en-tête importe par le MÊME sélecteur (TL).
+    host.appendChild(fichier)
     this.fichierEl = fichier
-    // Les réglages rangés ferment le corps, sous les rangées de la gomme.
-    host.append(replier, plis)
-    // Tout basculement de popover DÉSARME (fermer le panneau vaut annuler, comme
-    // pour les zones) et ferme le menu d'une carte ; l'OUVERTURE rattrape les
-    // rayons (récentes réordonnées, brosses créées ailleurs) — jamais sous la
-    // main pendant que le panneau est ouvert.
+    // Tout basculement de popover ferme le menu d'une carte ; l'OUVERTURE
+    // rattrape les rayons (récentes réordonnées, brosses créées ailleurs) —
+    // jamais sous la main pendant que le panneau est ouvert.
     onPopoverChange(() => {
-      this.desarmer()
       if (popoverOuvert === 'brosses') this.montrerRayon()
       else this.fermerMenuBib(false)
     })
 
     /**
-     * Les trois modèles qui ne passent PAS par `refreshControls` (courbe de
-     * pression, dynamique, stabilisation) doivent quand même pouvoir démentir
-     * l'indicateur : tirer une poignée dans le Studio fait quitter — ou
-     * rejoindre — un emplacement enregistré, et la rangée doit le dire tout de
-     * suite. Seul le reflet de la mémoire est redemandé (le reste du popover ne
-     * dépend pas d'eux), il est mémoïsé, et il ne mute aucun modèle : aucune
-     * boucle possible.
+     * Les vignettes à l'OUVERTURE de la bibliothèque (`onPopoverChange`) ; les
+     * abonnements aux modèles qui ne passent pas par `refreshControls` portaient
+     * aussi le reflet de la mémoire de brosse, parti au Studio (TL2) — gardés tels
+     * quels : popover fermé, la passe sort à sa première ligne, et ils ne coûtent
+     * rien pendant le dessin.
      */
     const suivreModeles = (): void => {
-      this.refreshPresets()
       // Les vignettes ne dépendent PAS de ces quatre modèles (elles ne rejouent
       // pas la chaîne d'entrée, cf. `VIGNETTE_POINTS`) ; elles sont appelées
       // ici parce que `suivreModeles` porte aussi `onPopoverChange`, et c'est
-      // l'OUVERTURE qui doit les rattraper. Popover fermé, les deux sortent à
-      // leur première ligne : ces abonnements ne coûtent rien pendant le dessin.
+      // l'OUVERTURE qui doit les rattraper.
       this.refreshVignettes()
     }
     onCourbeChange(suivreModeles)
@@ -2636,10 +2409,6 @@ export class Tools {
     onTiltChange(suivreModeles) // même raison (4.13) : il ne passe pas par `refreshControls`
     onCouleurChange(suivreModeles) // idem (vague 5, T9)
     onStabChange(suivreModeles)
-    // ET l'ouverture de la bibliothèque elle-même : `refreshPresets` ne
-    // travaille que popover ouvert, donc tout ce qui a bougé pendant qu'il
-    // était fermé (changement d'outil, curseur de la sidebar, réglage du
-    // Studio) doit être rattrapé à l'ouverture, avant le premier regard.
     onPopoverChange(suivreModeles)
     /**
      * COURBE DE PRESSION (B4) — LE TROU QUE LA SIGNATURE NE POUVAIT PAS VOIR, et
@@ -2687,26 +2456,6 @@ export class Tools {
       this.toutesVignettesSales()
       this.refreshVignettes()
     })
-
-    const pied = document.createElement('div')
-    pied.className = 'pied'
-    this.nameEl = document.createElement('div')
-    this.nameEl.className = 'nom-outil'
-    // Pipette : elle occupait le bouton Modify de la sidebar, que la parité
-    // Procreate demande d'affecter aux réglages. Elle vit donc ici, avec les
-    // autres réglages de la brosse — même hook `onPipette`, même id repris par
-    // main.ts pour l'indicateur « armée » (alt+clic reste le chemin direct).
-    const pipetteBtn = document.createElement('button')
-    pipetteBtn.id = 'btn-pipette'
-    pipetteBtn.textContent = '⊙ pipette'
-    pipetteBtn.title = 'Pipette — le prochain clic sur le canvas prélève la couleur (ou alt+clic)'
-    press(pipetteBtn, () => shell.onPipette())
-    this.pressureBtn = document.createElement('button')
-    this.pressureBtn.textContent = '✑ pression'
-    this.pressureBtn.title = 'Pression → épaisseur (activer/désactiver)'
-    press(this.pressureBtn, () => this.togglePressure())
-    pied.append(this.nameEl, pipetteBtn, this.pressureBtn)
-    panneau.appendChild(pied)
 
     // ——— raccourcis clavier outils ———
     window.addEventListener('keydown', (e) => {
@@ -3673,9 +3422,26 @@ export class Tools {
     })
   }
 
-  /** Tap sur un emplacement : vide → enregistre, plein → rappelle, déjà courant
-   * → oublie (le « − » de Procreate). Cf. le commentaire du câblage. */
-  private tapPreset(i: number): void {
+  /** Le nombre d'emplacements de mémoire (le Studio en pose autant de boutons). */
+  readonly memoiresN = PRESETS_N
+
+  /**
+   * ——— MÉMOIRE DE BROSSE : 4 emplacements (4.9), dans Studio › Propriétés (TL2) ———
+   *
+   * Le geste est celui du handbook (§ Brush Size Memory) : un emplacement VIDE
+   * enregistre, un emplacement plein rappelle, et celui qui correspond DÉJÀ à
+   * l'état courant s'oublie. Le troisième cas est le seul chemin de suppression,
+   * et il est sans danger par construction : oublier un emplacement ne change
+   * rien aux réglages vivants, donc un second tap sur le même bouton (redevenu
+   * « Enregistrer ») le réenregistre à l'identique.
+   *
+   * Les repères sur la piste de la barre latérale (Procreate) sont une tranche
+   * à venir ; d'ici là la mémoire vit dans le Studio, l'éditeur de la brosse,
+   * qui la relit à chaque rafraîchissement de sa section — donc jusqu'à chaque
+   * événement `input` d'un curseur affiché, jamais par frame ; le Studio en
+   * mémoïse le reflet sur (`slotMemoire`, `etatMemoire`).
+   */
+  tapMemoire(i: number): void {
     const cle = this.clePreset()
     if (cle === null) return
     const slots = this.presets[cle]
@@ -3698,8 +3464,37 @@ export class Tools {
     this.appliquer(slot)
   }
 
-  /** Ce qu'un emplacement retient, en une ligne d'infobulle. Alloue : n'est
-   * appelée que quand le contenu affiché change (cf. `refreshPresets`). */
+  /** L'état d'un emplacement : 3 = indisponible (outil de sélection), 0 = vide,
+   * 1 = plein, 2 = c'est l'état courant. */
+  etatMemoire(i: number): 0 | 1 | 2 | 3 {
+    const cle = this.clePreset()
+    if (cle === null) return 3
+    const p = this.presets[cle]?.[i] ?? null
+    return p === null ? 0 : this.memeQue(p) ? 2 : 1
+  }
+
+  /** La RÉFÉRENCE d'un emplacement (`null` vide ou indisponible) — la clef du
+   * mémo du Studio, jamais modifiée par lui. */
+  slotMemoire(i: number): unknown {
+    const cle = this.clePreset()
+    return cle === null ? null : (this.presets[cle]?.[i] ?? null)
+  }
+
+  /** L'infobulle d'un emplacement. Alloue : le Studio ne la relit que quand
+   * l'emplacement ou son état change (mémo). */
+  titreMemoire(i: number): string {
+    const e = this.etatMemoire(i)
+    const p = e === 1 ? (this.presets[this.clePreset()!]?.[i] ?? null) : null
+    return e === 3
+      ? "Les outils de sélection n'ont pas de réglages de brosse"
+      : e === 0
+        ? 'Enregistrer ici les réglages courants de cette brosse'
+        : e === 2
+          ? 'C’est l’état courant — taper pour oublier cet emplacement (les réglages ne bougent pas)'
+          : p !== null ? this.decrire(p) : ''
+  }
+
+  /** Ce qu'un emplacement retient, en une ligne d'infobulle. Alloue. */
   private decrire(p: Preset): string {
     const bouts: string[] = [libelleTaille(p.base.size)]
     if (this.isBrush()) bouts.push('opacité ' + libelleOpacite(p.base.opacity))
@@ -3713,58 +3508,6 @@ export class Tools {
     if (p.base.taperStart !== 0 || p.base.taperEnd !== 0) bouts.push('effilage')
     if (p.base.tip === 'flat') bouts.push('embout droit')
     return 'Rappeler : ' + bouts.join(' · ')
-  }
-
-  /**
-   * Reflet des quatre emplacements et du bouton de réinitialisation.
-   *
-   * MÉMOÏSÉ sur le couple (contenu affiché, état) : appelé depuis
-   * `refreshControls`, donc jusqu'à ~120/s quand un curseur est tenu, alors
-   * qu'il n'a de quoi écrire qu'aux transitions (un emplacement enregistré,
-   * oublié, rejoint ou quitté, un changement d'outil). Le contenu se compare
-   * par RÉFÉRENCE : elle change exactement quand l'emplacement change ou quand
-   * on passe à une autre brosse — un état seul ne suffirait pas (deux brosses
-   * peuvent avoir leur emplacement 1 plein avec des réglages différents).
-   */
-  private refreshPresets(): void {
-    // FERMÉ, il ne travaille pas — le motif du Studio, pour la même raison :
-    // cette fonction part à chaque `input` de curseur, et la bibliothèque est
-    // fermée pendant qu'on dessine. Le mémo reste VRAI au travers de ce
-    // court-circuit puisqu'il enregistre ce qui a été ÉCRIT : sauter des
-    // écritures ne le désaligne pas du DOM. C'est l'ouverture du popover qui
-    // rattrape (`onPopoverChange` dans `install`) — sans elle, on rouvrirait
-    // sur des indicateurs périmés.
-    if (popoverOuvert !== 'brosses') return
-    const cle = this.clePreset()
-    for (let i = 0; i < this.presetBtns.length; i++) {
-      const b = this.presetBtns[i]!
-      const p = cle === null ? null : (this.presets[cle]?.[i] ?? null)
-      // 3 = indisponible (lasso), 0 = vide, 1 = plein, 2 = c'est l'état courant.
-      const etat = cle === null ? 3 : p === null ? 0 : this.memeQue(p) ? 2 : 1
-      if (p === this.presetVu[i] && etat === this.presetEtat[i]) continue
-      this.presetVu[i] = p
-      this.presetEtat[i] = etat
-      b.disabled = etat === 3
-      b.textContent = etat === 3 || etat === 0 ? '+' : etat === 2 ? '−' : String(i + 1)
-      b.title =
-        etat === 3
-          ? "Le lasso n'a pas de réglages de brosse"
-          : etat === 0
-            ? `Emplacement ${i + 1} — vide. Enregistrer ici les réglages courants de cette brosse.`
-            : etat === 2
-              ? `Emplacement ${i + 1} — c'est l'état courant. Retaper pour l'oublier (les réglages, eux, ne bougent pas).`
-              : this.decrire(p!)
-      b.style.background = etat === 2 ? 'var(--accent)' : 'var(--surface)'
-      b.style.color = etat === 2 ? '#fff' : ''
-    }
-    // Mémoïsé comme les quatre autres : la revendication « aucune écriture DOM
-    // en régime établi » doit valoir pour les CINQ boutons de la rangée, pas
-    // pour quatre sur cinq.
-    const usine = this.estUsine()
-    if (usine !== this.resetMemo) {
-      this.resetMemo = usine
-      this.resetBtn.disabled = usine
-    }
   }
 
   // ——— vignettes de la grille (B4) ———
@@ -3827,9 +3570,10 @@ export class Tools {
   }
 
   /**
-   * Reflet des seize tuiles — appelé depuis `refreshControls`, comme
-   * `refreshPresets`, et court-circuité pour la même raison et avec le même
-   * rattrapage à l'ouverture (`onPopoverChange` dans `install`).
+   * Reflet des seize tuiles — appelé depuis `refreshControls`, court-circuité
+   * popover fermé (il part à chaque `input` de curseur, et la bibliothèque est
+   * fermée pendant qu'on dessine), rattrapé à l'ouverture (`onPopoverChange`
+   * dans `install`).
    */
   private refreshVignettes(): void {
     if (popoverOuvert !== 'brosses') return
@@ -3920,8 +3664,6 @@ export class Tools {
     }
     this.montrerRayon()
     this.refreshVignettes()
-    // Et la rangée de partage, dont les comptes suivent la bibliothèque (mémoïsée, L2a).
-    this.refreshGestion()
   }
 
   /**
@@ -4026,7 +3768,7 @@ export class Tools {
     plus.type = 'button'
     plus.id = 'bib-plus'
     plus.textContent = '+'
-    plus.title = 'Dupliquer la brosse, importer des brosses'
+    plus.title = 'Dupliquer la brosse, importer ou partager des brosses'
     plus.setAttribute('aria-haspopup', 'menu')
     plus.setAttribute('aria-expanded', 'false')
     auBoutonUi(plus, () => {
@@ -4532,9 +4274,36 @@ export class Tools {
       } else dup.title = `Une copie de « ${this.nomDe(this.tool)} », dans Mes brosses`
       this.rangeeMenu(corps, 'Importer des brosses…', () => {
         this.fermerMenuBib(false)
-        this.desarmer()
         this.fichierEl?.click()
       }, `Un fichier ${EXT_BROSSE} ou ${EXT_BROSSES}`)
+      /**
+       * PARTAGER PLUSIEURS BROSSES (L2a) — les deux exports de la rangée
+       * « Exporter » du popover d'avant (TL2) ; la brosse SEULE se partage par le
+       * menu de sa carte. Grisés, ils disent pourquoi (règle UX de Reda). Les
+       * comptes sont lus à l'ouverture du menu : un tap, jamais une frame.
+       */
+      const partager = (portee: PorteeExport) => (): void => {
+        this.fermerMenuBib(false)
+        void this.exporterBrosses(portee).then((r) => {
+          if (!r.ok && r.refus !== null) this.annoncer(r.refus)
+        })
+      }
+      const brosse = this.isBrush()
+      const nomF = brosse ? FAMILLES[this.familleDe(this.tool as IdBrosse)] : ''
+      const nF = brosse ? this.persoAExporter('famille').length : 0
+      const expF = this.rangeeMenu(corps, brosse ? `Partager la famille « ${nomF} »` : 'Partager la famille', partager('famille'))
+      expF.disabled = nF === 0
+      expF.title = !brosse
+        ? 'Choisis une brosse : sa famille sera partagée'
+        : nF === 0
+          ? `Aucune brosse perso dans « ${nomF} » — duplique une brosse pour en créer une`
+          : `Les ${nF} brosse(s) perso de « ${nomF} », dans un fichier ${EXT_BROSSES}`
+      const nT = this.persoAExporter('toutes').length
+      const expT = this.rangeeMenu(corps, 'Partager mes brosses', partager('toutes'))
+      expT.disabled = nT === 0
+      expT.title = nT === 0
+        ? 'Aucune brosse perso à partager — duplique une brosse pour en créer une'
+        : `Tes ${nT} brosse(s) perso, dans un fichier ${EXT_BROSSES}`
       m.appendChild(corps)
       m.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
       return
@@ -4551,7 +4320,9 @@ export class Tools {
       const valider = (): void => {
         const v = champ.value
         this.fermerMenuBib(true)
-        if (v.trim() === '' || v === this.nomDe(id)) return
+        // Un nom VIDE va jusqu'au refus, qui le DIT (TL2 : c'était le rôle du
+        // bouton « Renommer » de la rangée retirée ; Échap reste l'annulation muette).
+        if (v === this.nomDe(id)) return
         const refus = this.renommerBrosse(id, v)
         if (refus !== null) this.annoncer(`Renommage refusé : ${refus}`)
       }
@@ -4795,11 +4566,6 @@ export class Tools {
     g.filter = 'none'
     g.globalAlpha = 1
   }
-
-  private presetVu: Array<Preset | null> = []
-  private presetEtat: number[] = []
-  /** `null` = jamais écrit (le premier reflet écrit donc toujours). */
-  private resetMemo: boolean | null = null
 
   /** Persistance de la mémoire. Écrite AU TAP et non à un repos différé : un
    * emplacement ne s'enregistre ni ne s'oublie pendant un glissement, il n'y a
@@ -5419,7 +5185,7 @@ export class Tools {
     return neuf
   }
 
-  /** Le nom COURT d'un outil (pied du popover, Studio, récentes) ; celui qu'on a
+  /** Le nom COURT d'un outil (Studio, récentes, messages) ; celui qu'on a
    * donné à une brosse perso. */
   nomDe(id: ToolKind): string {
     if (estPerso(id)) return this.perso.get(id)?.nom ?? 'Brosse perso'
@@ -5563,7 +5329,6 @@ export class Tools {
    * ne change pas. Rend l'identifiant, ou `null` (gomme, sélection).
    */
   dupliquerBrosse(): IdPerso | null {
-    this.desarmer()
     if (!this.isBrush()) return null
     const src = this.tool as IdBrosse
     // DÉFENSE (garde L1) : une source dont la tuile est cachée donnerait une copie
@@ -5604,7 +5369,6 @@ export class Tools {
   /** RENOMMER une brosse perso (Procreate : Rename). Rend la raison d'un refus, ou
    * `null`. Une brosse d'usine ne se renomme pas : on la duplique. */
   renommerBrosse(id: IdPerso, nom: string): string | null {
-    this.desarmer()
     const def = this.perso.get(id)
     if (def === undefined) return 'cette brosse n’existe plus'
     const n = nomBrosseNormalise(nom)
@@ -5618,7 +5382,7 @@ export class Tools {
     if (nomEl) nomEl.textContent = n
     this.versionBiblio++
     this.persisterPerso(id)
-    // Le pied du popover et le Studio montrent le nom (`facets().nom`).
+    // Le Studio montre le nom (`facets().nom`).
     this.refreshControls()
     return null
   }
@@ -5630,7 +5394,6 @@ export class Tools {
    * sans sa tuile), et c'est dit. Rend le message à annoncer, ou `null`.
    */
   supprimerBrosse(id: IdPerso): string | null {
-    this.desarmer()
     const def = this.perso.get(id)
     if (def === undefined) return null
     let msg = `Brosse « ${def.nom} » supprimée`
@@ -6058,67 +5821,6 @@ export class Tools {
     }
   }
 
-  /** Reflet de la rangée « Gérer » — mémoïsé sur (outil, armement). */
-  private refreshGestion(): void {
-    const dup = this.dupliquerBtn
-    const ren = this.renommerBtn
-    const sup = this.supprimerBtn
-    if (dup === null || ren === null || sup === null) return
-    const perso = estPerso(this.tool)
-    const arme = perso && this.supprArmee === this.tool
-    // La clef du mémo : l'outil, l'armement, et l'état de la bibliothèque (les
-    // comptes de l'export en dépendent — une brosse perso créée, importée, supprimée).
-    const cle = `${this.tool}|${arme}|${this.versionBiblio}`
-    if (cle === this.gestionVu) return
-    this.gestionVu = cle
-    const brosse = this.isBrush()
-    dup.disabled = !brosse
-    dup.title = brosse
-      ? 'Dupliquer cette brosse : la copie garde tous ses réglages, et c’est elle qu’on règle, renomme ou supprime'
-      : 'La gomme et les outils de sélection ne se dupliquent pas'
-    ren.disabled = !perso
-    ren.title = perso ? 'Renommer cette brosse' : 'Une brosse d’usine ne se renomme pas — duplique-la, puis renomme la copie'
-    sup.disabled = !perso
-    sup.textContent = arme ? 'Confirmer' : 'Supprimer'
-    sup.classList.toggle('arme', arme)
-    sup.title = !perso
-      ? 'Une brosse d’usine ne se supprime pas'
-      : arme
-        ? 'Un second tap supprime cette brosse — les traits déjà posés avec elle ne changent pas'
-        : 'Supprimer cette brosse — un second tap confirmera (les traits déjà posés avec elle ne changent pas)'
-    // PARTAGER (L2a) : chaque bouton grisé dit pourquoi (règle UX de Reda).
-    const exp = this.exporterBtn
-    const expF = this.exporterFamilleBtn
-    const expT = this.exporterToutesBtn
-    if (exp === null || expF === null || expT === null) return
-    exp.disabled = !brosse
-    exp.title = brosse
-      ? `Exporter « ${this.nomDe(this.tool)} » dans un fichier ${EXT_BROSSE} — ses réglages, sa courbe, sa mémoire`
-      : 'Choisis une brosse : la gomme et les outils de sélection ne s’exportent pas'
-    const nF = brosse ? this.persoAExporter('famille').length : 0
-    const nomF = brosse ? FAMILLES[this.familleDe(this.tool as IdBrosse)] : ''
-    expF.disabled = nF === 0
-    expF.title = !brosse
-      ? 'Choisis une brosse : sa famille sera exportée'
-      : nF === 0
-        ? `Aucune brosse perso dans « ${nomF} » — duplique une brosse pour en créer une`
-        : `Exporter les ${nF} brosse(s) perso de « ${nomF} » dans un fichier ${EXT_BROSSES}`
-    const nT = this.persoAExporter('toutes').length
-    expT.disabled = nT === 0
-    expT.title = nT === 0
-      ? 'Aucune brosse perso à exporter — duplique une brosse pour en créer une'
-      : `Exporter tes ${nT} brosse(s) perso dans un fichier ${EXT_BROSSES}`
-  }
-
-  /** DÉSARME la suppression — la sortie UNIQUE de l'état armé (cf. `supprArmee`). */
-  private desarmer(): void {
-    if (this.supprArmee === null) return
-    this.supprArmee = null
-    if (this.supprTimer !== null) clearTimeout(this.supprTimer)
-    this.supprTimer = null
-    this.refreshGestion()
-  }
-
   /**
    * SEUL ÉCRIVAIN de `selBarre` côté choix (constat n°31) : les deux boutons de
    * la barre haute et les touches `s`/`v` passent tous par ici. Il pose la
@@ -6134,10 +5836,12 @@ export class Tools {
    * choix de l'utilisateur, elle n'entre pas dans les récentes. */
   private select(kind: ToolKind, onChange: () => void, restauration = false): void {
     // L1 : la brosse perso qu'on QUITTE part sur le disque si elle a changé (un
-    // changement d'outil est un point de repos), et une suppression armée meurt
-    // avec l'outil qu'elle visait.
+    // changement d'outil est un point de repos).
     if (estPerso(this.tool) && this.tool !== kind) this.persisterPerso(this.tool)
-    this.desarmer()
+    // Le menu « + » nomme la brosse et la famille COURANTES, lues à son ouverture,
+    // et ses actions relisent l'outil au clic : un changement d'outil sous lui
+    // (façade, MCP) le referme plutôt que de le laisser dire l'ancienne (TL2).
+    if (this.menuSujet === 'plus' && this.tool !== kind) this.fermerMenuBib(false)
     this.tool = kind
     /**
      * LE PANNEAU QUI ARME LE CANEVAS MEURT AVEC LE CHANGEMENT D'OUTIL (T10).
@@ -6242,7 +5946,6 @@ export class Tools {
 
   private refreshControls(): void {
     const kind = this.tool
-    this.nameEl.textContent = this.nomDe(kind)
     // Le mode de sélection SE VOIT (règle UX de Reda) — et il se voit AU RENDU,
     // par la classe et la feuille de style, jamais par un style en ligne.
     // Sous les Ciseaux ou le Cutter (TB, même barre), aucun mode n'est allumé :
@@ -6255,6 +5958,10 @@ export class Tools {
       this.sideSize.step = '1'
       this.sideSize.value = String(this.eraserSize)
       this.sideSize.disabled = false
+      // OPACITÉ DE GOMME : IMPOSSIBLE en l'état du moteur, pas « à venir » —
+      // notre effacement est un TEST DE PROFONDEUR, qui passe ou rejette sans
+      // demi-mesure ; un effacement partiel devrait MÉLANGER (une passe par trait
+      // de gomme et par calque au lieu d'une bande unique).
       this.sideOpacity.disabled = true
       this.hideBubble(this.sideOpacity)
     } else if (!estOutilSelection(kind)) {
@@ -6326,51 +6033,12 @@ export class Tools {
         // pas là où il n'agirait pas : un clic sans effet serait un mensonge.
         btn.disabled = !echUtile
       }
-      this.sizeSlider.min = String(ERASER_DEF.min)
-      this.sizeSlider.max = String(ERASER_DEF.max)
-      this.sizeSlider.step = String(ERASER_DEF.step)
-      this.sizeSlider.value = String(this.eraserSettings.size)
-      poserValeur(this.sizeVal, libelleTaille(this.eraserSettings.size))
-      // OPACITÉ DE GOMME : pas « à venir », IMPOSSIBLE en l'état du moteur —
-      // notre effacement est un TEST DE PROFONDEUR, une comparaison booléenne
-      // qui passe ou rejette, sans demi-mesure. Un effacement partiel devrait
-      // MÉLANGER, donc être appliqué après l'encre qu'il ronge et avant celle
-      // qu'il épargne : une passe de rendu par trait de gomme ET PAR CALQUE,
-      // au lieu d'une bande unique. Chiffre DÉRIVÉ du modèle dans le rendu de
-      // la 4.8 — on ne mesure pas une fonctionnalité qui n'existe pas.
-      this.opacitySlider.disabled = true
-      poserValeur(this.opacityVal, '—')
-      this.streamlineSlider.disabled = false
-      this.streamlineSlider.value = String(this.eraserSettings.streamline)
-      poserValeur(this.streamlineVal, libelleLissage(this.eraserSettings.streamline))
-      this.pressureBtn.style.visibility = ''
-      this.pressureBtn.classList.toggle('actif', this.eraserSettings.pressure)
-    } else if (!estOutilSelection(kind)) {
-      const d = this.defDe(kind)
-      const s = this.reglagesDe(kind)
-      this.sizeSlider.min = String(d.min)
-      this.sizeSlider.max = String(d.max)
-      this.sizeSlider.step = String(d.step)
-      this.sizeSlider.value = String(s.size)
-      poserValeur(this.sizeVal, libelleTaille(s.size))
-      this.opacitySlider.disabled = false
-      this.opacitySlider.value = String(s.opacity)
-      poserValeur(this.opacityVal, libelleOpacite(s.opacity))
-      this.streamlineSlider.disabled = false
-      this.streamlineSlider.value = String(s.streamline)
-      poserValeur(this.streamlineVal, libelleLissage(s.streamline))
-      this.pressureBtn.style.visibility = ''
-      this.pressureBtn.classList.toggle('actif', s.pressure)
     }
-    // Mémoire de brosse (4.9) : reflet LOCAL du popover, donc avant les reflets
-    // externes. Mémoïsé — en régime établi, il ne coûte que ses comparaisons.
-    this.refreshPresets()
-    // Vignettes (B4) : même famille et même place — un reflet LOCAL du popover,
-    // mémoïsé, court-circuité fermé. Il vient APRÈS la mémoire de brosse parce
-    // que celle-ci ne peint rien, alors que celui-là peut armer un rAF.
+    // La porte du Studio sous la gomme (TL2) : sous la gomme seule, comme ses rangées.
+    this.eraserStudioRow.style.display = kind === 'eraser' ? '' : 'none'
+    // Vignettes (B4) : un reflet LOCAL du popover, mémoïsé, court-circuité
+    // fermé — avant les reflets externes.
     this.refreshVignettes()
-    // La rangée « Gérer » (L1) : mémoïsée sur l'outil et l'armement.
-    this.refreshGestion()
     // Reflets externes EN DERNIER : ils lisent `facets()`, donc le modèle, mais
     // l'ordre garde la règle « le DOM local d'abord » et rend le coût du Studio
     // strictement additif (il s'auto-court-circuite quand il est fermé).

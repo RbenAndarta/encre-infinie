@@ -58,7 +58,7 @@
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, etat, obstacle, recharger, reglerTaille, verrouEpaisseur } from './pilote.mjs'
-import { appuyerGuides, appuyerTexte } from './barre-pilote.mjs'
+import { appuyerGuides, appuyerTexte, ouvrirStudio } from './barre-pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
@@ -254,7 +254,8 @@ const stabActive = (page) => page.evaluate(() => window.__encre.stabilisation().
  * celle du moteur dans les deux modes. Le retour reste relu sur `__encre`.
  */
 const poserStab = async (page, v) => {
-  await page.click('#btn-modify')
+  // TL2 : le carré est la pipette — le Studio s'ouvre par sa porte.
+  await ouvrirStudio(page)
   await page.click('#studio-sections [data-section="stabilisation"]')
   await page.evaluate((val) => {
     const row = [...document.querySelectorAll('#studio-reglages .reglage')]

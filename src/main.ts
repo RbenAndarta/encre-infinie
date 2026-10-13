@@ -6414,7 +6414,7 @@ onExperimental(() => {
   const titre = tools.quitterBrosseExperimentale()
   if (titre !== null) toast(`Brosses expérimentales désactivées — retour à « ${titre} »`)
 })
-/** Pipette armée par le bouton du popover de brosse (un coup). */
+/** Pipette armée par le bouton carré de la barre latérale (un coup). */
 let pipetteArmed = false
 /** Curseur de pipette (dessin ORIGINAL, jamais un asset copié) : la marque qui
  * suit la pointe pendant que l'outil est armé. Point chaud à l'entrée du bec. */
@@ -6426,13 +6426,11 @@ const PIPETTE_SVG =
 const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG)}") 4 16, crosshair`
 
 /**
- * Arme / désarme la pipette EN UN SEUL POINT — l'état et ses trois indicateurs
- * ne peuvent donc pas diverger. Deux d'entre eux survivent à la fermeture du
- * popover où vit le bouton : la marque sur le bouton Modify de la sidebar
- * (classe `pipette`, DISTINCTE d'`actif` que le Brush Studio pilote — sinon
- * ouvrir les réglages effacerait la marque) et le curseur du canvas. Sorties :
- * le clic qui prélève, un re-clic sur le bouton, Échap. Règle UX de Reda :
- * jamais d'état sans indicateur NI sortie.
+ * Arme / désarme la pipette EN UN SEUL POINT — l'état et ses indicateurs ne
+ * peuvent donc pas diverger : le bouton carré de la sidebar ALLUMÉ (`actif` +
+ * `aria-pressed` ; il est la pipette depuis TL2, et le Studio ne l'allume plus)
+ * et le curseur du canvas. Sorties : le clic qui prélève, un re-tap sur le
+ * bouton, Échap. Règle UX de Reda : jamais d'état sans indicateur NI sortie.
  *
  * LE CURSEUR PASSE PAR LE CANAL DE PIXI, et pas seulement par le style du
  * canvas. L'`EventSystem` de Pixi possède ce curseur : à chaque changement de
@@ -6458,8 +6456,9 @@ const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG
  */
 function setPipette(on: boolean): void {
   pipetteArmed = on
-  document.getElementById('btn-pipette')?.classList.toggle('actif', on)
-  document.getElementById('btn-modify')?.classList.toggle('pipette', on)
+  const carre = document.getElementById('btn-modify')
+  carre?.classList.toggle('actif', on)
+  carre?.setAttribute('aria-pressed', String(on))
   // `'inherit'` au repos, et non `''` : c'est la valeur d'origine de Pixi, et
   // c'est elle qui laisse le canvas hériter du `crosshair` de `#app`.
   app.renderer.events.cursorStyles.default = on ? PIPETTE_CURSOR : 'inherit'
@@ -21923,7 +21922,7 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
 
-  // Pipette : alt+clic, ou armée par le bouton du popover de brosse.
+  // Pipette : alt+clic, ou armée par le bouton carré de la barre latérale.
   if (e.altKey || pipetteArmed) {
     /**
      * LE PRÉLÈVEMENT PASSE PAR LE MÊME CHEMIN QUE LA LOUPE (T10), et pas par une

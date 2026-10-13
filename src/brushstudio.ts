@@ -280,7 +280,6 @@ let titreOutil: HTMLElement | null = null
 /** Le même nom, dans la barre du bloc : seul lisible quand la nav est réduite
  * à ses icônes (< 1100 px, la feuille l'affiche alors). */
 let titreCompact: HTMLElement | null = null
-let modifyBtn: HTMLElement | null = null
 
 // ——— l'aperçu du trait (nav, UI-2) ———
 let apercuCnv: HTMLCanvasElement | null = null
@@ -345,7 +344,6 @@ export function closeStudio(): boolean {
   fermerBulles(el)
   ouvert = false
   el.classList.remove('ouvert')
-  modifyBtn?.classList.remove('actif')
   // Le redessin en attente n'a plus de cible visible : on le désarme au lieu de
   // le laisser courir (un rAF à un coup, mais autant qu'il n'existe pas).
   if (padRaf !== 0) {
@@ -429,7 +427,6 @@ export function toggleStudio(): void {
   fermerPanneauxPleins()
   ouvert = true
   el.classList.add('ouvert')
-  modifyBtn?.classList.add('actif')
   // Même doctrine pour le QuickMenu (4.10) : celui qui s'ouvre ferme les
   // autres. Le Studio n'a pas de raccourci clavier aujourd'hui — donc tout
   // chemin qui l'ouvre passe par un clic, que le filet du menu intercepte
@@ -2214,7 +2211,60 @@ function construireSections(): void {
     const taille = curseur(host, 'Taille', 'Taille du trait, en px de dessin', (v) => t().setFacet('size', v))
     const opac = curseur(host, 'Opacité', 'Opacité de la brosse', (v) => t().setFacet('opacity', v))
     const bornes = lecture(host, 'Bornes de taille')
+    /**
+     * LA MÉMOIRE DE BROSSE (4.9), venue du popover allégé (TL2) : quatre
+     * emplacements qui retiennent la brosse ENTIÈRE (`Tools.tapMemoire`). Ici,
+     * avec la taille et l'opacité qu'ils retiennent d'abord, en attendant les
+     * repères sur la piste de la barre latérale. Le bouton dit le geste qu'il
+     * fera ; l'emplacement courant est allumé, et le retaper l'oublie.
+     */
+    titre(host, 'Mémoire', 'Quatre jeux complets de réglages pour cette brosse.')
+    const memoires: HTMLButtonElement[] = []
+    for (let i = 0; i < t().memoiresN; i++) {
+      const row = document.createElement('div')
+      row.className = 'reglage'
+      const lab = document.createElement('label')
+      lab.textContent = `Emplacement ${i + 1}`
+      row.appendChild(lab)
+      const b = bouton(row, '', '', () => t().tapMemoire(i))
+      b.dataset.memoire = String(i)
+      host.appendChild(row)
+      memoires.push(b)
+    }
+    /**
+     * Recopie l'état des emplacements. Il part à chaque `input` d'un curseur de
+     * la section : MÉMOÏSÉ sur le couple (référence de l'emplacement, état),
+     * comme l'était la rangée du popover — en régime établi, quatre comparaisons
+     * d'état par emplacement et aucune écriture ni allocation. La référence
+     * change exactement quand l'emplacement est enregistré, oublié, ou que la
+     * brosse change ; l'état, quand on le rejoint ou le quitte.
+     */
+    const vuSlot: unknown[] = []
+    const vuEtat: number[] = []
+    const majMemoire = (): void => {
+      for (let i = 0; i < memoires.length; i++) {
+        const e = t().etatMemoire(i)
+        const slot = t().slotMemoire(i)
+        if (slot === vuSlot[i] && e === vuEtat[i]) continue
+        vuSlot[i] = slot
+        vuEtat[i] = e
+        const b = memoires[i]!
+        b.textContent = e === 0 ? 'Enregistrer' : e === 1 ? 'Rappeler' : e === 2 ? 'Oublier' : '—'
+        b.disabled = e === 3
+        b.classList.toggle('actif', e === 2)
+        b.title = t().titreMemoire(i)
+      }
+    }
+    // La courbe de la brosse (section Stylet, ou l'API) ne passe pas par
+    // `refreshControls` : un emplacement rejoint ou quitté par elle doit se dire.
+    // Deux comparaisons quand la section n'est pas à l'écran. (Dynamique,
+    // inclinaison, stabilisation et couleur passent déjà par `refresh`, abonné
+    // dans `installStudio`, qui rafraîchit la section affichée.)
+    onCourbeChange(() => {
+      if (ouvert && sectionActive === 'proprietes') majMemoire()
+    })
     return () => {
+      majMemoire()
       const f = t().facets()
       taille.input.min = String(f.size.min)
       taille.input.max = String(f.size.max)
@@ -2263,7 +2313,6 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   corpsEl = document.getElementById('studio-reglages')
   titreOutil = document.getElementById('studio-outil')
   apercuCnv = document.getElementById('studio-apercu') as HTMLCanvasElement | null
-  modifyBtn = document.getElementById('btn-modify')
   enregistrerPanneauPlein(closeStudio)
   construireSections()
   // La première section VISIBLE est choisie à l'ouverture (`refresh`) : la

@@ -66,7 +66,7 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
 import { jouer, refuserPortProtege } from './harnais.mjs'
-import { ANCRE_REPERES, gestionParMenu, ouvrirGuides, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
+import { ANCRE_REPERES, gestionParMenu, ouvrirGuides, ouvrirReperes, ouvrirStudio, ouvrirTexte } from './barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -193,13 +193,15 @@ const ajustActif = (effet) => ({
 })
 
 const CAS = [
-  parBouton('brosses', '#brosses', '#btn-brosse', ':scope > .pied'),
-  { nom: 'gomme', racine: '#brosses', ancre: '#btn-gomme', entetes: ':scope > .pied', setup: async (p) => { await p.click('#btn-gomme'); await p.click('#btn-gomme') } },
+  // TL2 : le pied de la bibliothèque est parti (popover allégé) — son EN-TÊTE est
+  // l'élément fixe ; le pied reste jugé sur un arbre d'avant.
+  parBouton('brosses', '#brosses', '#btn-brosse', ':scope > .entete, :scope > .pied'),
+  { nom: 'gomme', racine: '#brosses', ancre: '#btn-gomme', entetes: ':scope > .entete, :scope > .pied', setup: async (p) => { await p.click('#btn-gomme'); await p.click('#btn-gomme') } },
   {
     nom: 'brosses-24-perso',
     racine: '#brosses',
     ancre: '#btn-brosse',
-    entetes: ':scope > .pied',
+    entetes: ':scope > .entete, :scope > .pied',
     asc: true,
     setup: async (p) => {
       const avant = await p.evaluate(() => document.querySelectorAll('#brosses .grille button').length)
@@ -213,7 +215,7 @@ const CAS = [
       return { premisse: apres - avant === 24 && nuls === 0, mesure: `${apres - avant} tuile(s) de plus, ${nuls} duplication(s) refusée(s)` }
     },
   },
-  { ...parBouton('brosses-texte160', '#brosses', '#btn-brosse', ':scope > .pied'), echelle: 1.6 },
+  { ...parBouton('brosses-texte160', '#brosses', '#btn-brosse', ':scope > .entete, :scope > .pied'), echelle: 1.6 },
   parBouton('calques', '#calques', '#btn-calques', '.entete, :scope > .pied'),
   {
     nom: 'calques-30',
@@ -426,12 +428,21 @@ const CAS = [
       return { premisse: n === 17, mesure: `${n} document(s)` }
     },
   },
-  { nom: 'studio', racine: '#studio', plein: true, setup: (p) => p.click('#btn-modify') },
+  // TL2 : le carré est la pipette — le Studio s'ouvre par sa porte (`barre-pilote.mjs`).
+  {
+    nom: 'studio',
+    racine: '#studio',
+    plein: true,
+    setup: async (p) => {
+      const o = await ouvrirStudio(p)
+      return { premisse: o, mesure: o ? 'Studio ouvert' : 'Studio FERMÉ par sa porte' }
+    },
+  },
   {
     nom: 'studio-menu-bloc',
     racine: '#studio-pad-menu',
     setup: async (p) => {
-      await p.click('#btn-modify')
+      await ouvrirStudio(p)
       await p.click('#studio-pad-menu-btn')
     },
   },
