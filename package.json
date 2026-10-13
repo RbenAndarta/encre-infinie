@@ -97,6 +97,7 @@
     "banc:ui-p0b": "node bancs/banc-ui-p0b.mjs",
     "banc:ui-barre": "node bancs/banc-ui-barre.mjs",
     "banc:barre-haut": "node bancs/banc-barre-haut.mjs",
+    "banc:pellicule": "node bancs/banc-pellicule.mjs",
     "banc:ui-studio": "node bancs/banc-ui-studio.mjs",
     "banc:panneaux": "node bancs/banc-panneaux.mjs",
     "banc:prose": "node bancs/banc-prose.mjs",

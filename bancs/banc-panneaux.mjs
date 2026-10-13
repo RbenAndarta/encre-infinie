@@ -66,7 +66,7 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
 import { jouer, refuserPortProtege } from './harnais.mjs'
-import { ouvrirGuides, ouvrirTexte } from './barre-pilote.mjs'
+import { ANCRE_REPERES, ouvrirGuides, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -232,16 +232,17 @@ const CAS = [
   ...['ajouter', 'toile', 'partager', 'prefs', 'info', 'aide'].map(actions),
   { ...actions('prefs'), nom: 'actions-texte160', echelle: 1.6 },
   parBouton('ajust-menu', '#ajust', '#btn-ajust', '.pop-titre'),
-  parBouton('reperes-vide', '#reperes', '#btn-reperes', '.pop-titre, .rep-barre'),
+  // TP1 : le panneau Repères s'ouvre par ⚙ de la pellicule, et pointe vers lui.
+  { nom: 'reperes-vide', racine: '#reperes', ancre: ANCRE_REPERES, entetes: '.pop-titre, .rep-barre', setup: (p) => ouvrirReperes(p) },
   {
     nom: 'reperes-40',
     racine: '#reperes',
-    ancre: '#btn-reperes',
+    ancre: ANCRE_REPERES,
     entetes: '.pop-titre, .rep-barre',
     asc: true,
     setup: async (p) => {
       await p.evaluate(() => { for (let i = 0; i < 40; i++) window.__encre.reperesOps.ajouter('Repère ' + i) })
-      await p.click('#btn-reperes')
+      await ouvrirReperes(p)
       const n = await p.evaluate(() => window.__encre.reperes().reperes.length)
       return { premisse: n >= 40, mesure: `${n} repère(s)` }
     },

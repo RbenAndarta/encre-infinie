@@ -1045,7 +1045,11 @@ const POPOVERS = [
   // est ici et pas ailleurs pour hériter des trois sorties de la famille sans
   // une ligne : l'exclusion mutuelle, Échap, et le premier geste sur le canvas
   // (constat n°32). Son bouton porte l'état ouvert par `BOUTON_DE_POPOVER`.
+  // `pellicule` (bloc 7, TP1) = la bande basse des Repères : FLOTTANTE pour
+  // toujours (`reperes.ts`), elle n'hérite que d'Échap, de la fermeture par
+  // les panneaux pleins et de l'indicateur du bouton — et d'aucune pose.
   'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'sel-plus', 'actions', 'reperes', 'guides', 'texte', 'ajust',
+  'pellicule',
 ] as const
 
 /**
@@ -1199,7 +1203,10 @@ const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
   calques: 'btn-calques',
   'sel-plus': 'btn-sel-plus',
   actions: 'btn-actions',
-  reperes: 'btn-reperes',
+  // TP1 : l'icône Repères porte la PELLICULE ; le panneau de gestion s'ouvre
+  // par ⚙, au bout de la pellicule, qui porte donc sa pastille.
+  pellicule: 'btn-reperes',
+  reperes: 'pel-gerer',
   // Guides et Texte n'ont plus de bouton de barre (TB) : ils s'ouvrent depuis
   // Actions, qui se ferme en les ouvrant — aucune pastille à porter.
   ajust: 'btn-ajust',
@@ -1248,7 +1255,9 @@ function ancrerPopovers(ancreBrosses: () => string): void {
     return e !== null && e.getClientRects().length > 0 ? e : null
   }
   const selBar = document.getElementById('selection-bar')
-  const ANCRES: Record<(typeof POPOVERS)[number], { ancre: () => Element | null; cote: 'bas' | 'haut' }> = {
+  // `null` : un popover qui ne se POSE pas — la pellicule est une bande fixe
+  // du bas de l'écran (TP1), la feuille la place seule.
+  const ANCRES: Record<(typeof POPOVERS)[number], { ancre: () => Element | null; cote: 'bas' | 'haut' } | null> = {
     brosses: { ancre: () => document.getElementById(ancreBrosses()), cote: 'bas' },
     palette: { ancre: parId('btn-couleur'), cote: 'bas' },
     calques: { ancre: parId('btn-calques'), cote: 'bas' },
@@ -1256,7 +1265,10 @@ function ancrerPopovers(ancreBrosses: () => string): void {
     'sel-simplify': { ancre: () => rendu('btn-sel-simplifier') ?? document.getElementById('btn-sel-plus'), cote: 'haut' },
     'sel-plus': { ancre: parId('btn-sel-plus'), cote: 'haut' },
     actions: { ancre: parId('btn-actions'), cote: 'bas' },
-    reperes: { ancre: parId('btn-reperes'), cote: 'bas' },
+    // TP1 : la gestion des Repères s'ouvre par ⚙, au bout de la pellicule —
+    // au-dessus de lui, dans l'écran.
+    reperes: { ancre: parId('pel-gerer'), cote: 'haut' },
+    pellicule: null,
     // TB : ouverts depuis Actions (Toile, Ajouter), ils pointent sa clé.
     guides: { ancre: parId('btn-actions'), cote: 'bas' },
     texte: { ancre: parId('btn-actions'), cote: 'bas' },
@@ -1264,8 +1276,9 @@ function ancrerPopovers(ancreBrosses: () => string): void {
   }
   for (const p of POPOVERS) {
     const el = document.getElementById(p)
-    if (el === null) continue
-    const { ancre, cote } = ANCRES[p]
+    const pose = ANCRES[p]
+    if (el === null || pose === null) continue
+    const { ancre, cote } = pose
     placerPanneau(el, {
       ancre,
       cote,

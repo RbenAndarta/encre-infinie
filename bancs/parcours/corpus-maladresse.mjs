@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url'
 
 import { frame, geste, ouvrir, relacher, segment } from '../harnais.mjs'
 import { choisirOutil, contour, etat, obstacle, reglerOpacite, reglerTaille } from '../pilote.mjs'
-import { appuyerGuides, appuyerTexte } from '../barre-pilote.mjs'
+import { appuyerGuides, appuyerReperes, appuyerTexte } from '../barre-pilote.mjs'
 
 export const ONGLET = 'corpus-maladresse'
 
@@ -867,8 +867,9 @@ export const PARCOURS = {
       // Faire APPARAÎTRE tous les champs numériques : ils vivent dans les
       // panneaux. On ouvre, on recense, on referme.
       const ouvrirTout = async () => {
-        // Texte et Guides par leurs portes d'Actions depuis la TB (barre-pilote.mjs).
-        const portes = ['btn-actions', appuyerTexte, appuyerGuides, 'btn-reperes', 'btn-ajust', 'btn-modify']
+        // Texte et Guides par leurs portes d'Actions depuis la TB (barre-pilote.mjs) ;
+        // Repères par la pellicule et son ⚙ depuis TP1 (même pilote).
+        const portes = ['btn-actions', appuyerTexte, appuyerGuides, appuyerReperes, 'btn-ajust', 'btn-modify']
         for (const id of portes) {
           if (typeof id === 'function') {
             await id(page) // une porte d'Actions cassée fait tomber le parcours, pas avalée

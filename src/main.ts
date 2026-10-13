@@ -420,10 +420,12 @@ import {
   repereParId,
   installReperes,
   noterSession,
+  pelliculeFleche,
   rafraichirReperes,
   reperesBanc,
   reperesEtat,
   shiftReperes,
+  vueBougee,
   type Pose,
   type Repere,
 } from './reperes'
@@ -27378,6 +27380,10 @@ app.ticker.add(() => {
      */
     if (poseDeLienEnAttente) poseDeLienEnAttente = false
     else persist.markCamera(poseCameraEnregistrable())
+    // LA PELLICULE DES REPÈRES (TP1) suit la vue : fermée, une lecture de
+    // booléen ; ouverte, au plus un minuteur armé (≤ 10 Hz) — ni DOM ni calcul
+    // dans la frame (`vueBougee`).
+    vueBougee()
   }
   const t2 = performance.now()
   if (t2 - t1 > perf.refresh) perf.refresh = t2 - t1
@@ -30740,6 +30746,25 @@ installReperes({
   poseDeLien: () => {
     poseDeLienEnAttente = true
   },
+  volEnCours: () => camera.volActif,
+  /**
+   * LA VIGNETTE D'UNE VUE (TP1) — l'export « Vue actuelle » réduit, par le SEUL
+   * chemin de capture (`Exporteur.capturer`) : mêmes refus (geste, cuisson pas
+   * finie), surcouches et teinte de sélection exclues, caméra intacte. La
+   * densité se règle pour `largeur` px d'image ; cuisson bornée à 150 ms (une
+   * vignette se refuse plutôt que de faire attendre un tap), muette (pas une
+   * commande d'export). Appelée sur un tap d'interface seulement.
+   */
+  vignetteVue: (largeur: number) => {
+    const r = app.renderer
+    const taille = largeur / Math.max(1, r.screen.width * r.resolution)
+    const b = exporteur.capturer({
+      cadre: 'vue', format: 'jpeg', taille, fond: true, qualite: 0.72,
+      telecharger: false, drainMs: 150, silencieux: true,
+    })
+    const c = b.ok ? exporteur.reprendreDernier() : null
+    return c === null ? null : c.toDataURL('image/jpeg', 0.72)
+  },
 })
 // T5c : la pose de session suit LA règle (locale + nd) — une caméra restaurée
 // dans son étage doit pouvoir y REVENIR par 🏠, pas être ramenée à la racine.
@@ -31265,6 +31290,12 @@ window.addEventListener('keydown', (e) => {
     // Jamais de défilement ni de déplacement de focus, sélection ou pas : le
     // canvas occupe tout l'écran et une flèche n'y a pas d'autre sens.
     e.preventDefault()
+    // LA PELLICULE DES REPÈRES (TP1) : ← / → y passent au repère voisin quand
+    // elle est ouverte — SANS sélection seulement : le nudge est le mode le plus
+    // intérieur, il garde ses flèches. (Un champ, un curseur : écartés plus
+    // haut par `capteLesFleches`.)
+    if (!hasSelection() && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+      pelliculeFleche(e.key === 'ArrowLeft' ? -1 : 1)) return
     const pas = e.shiftKey ? NUDGE_PX_MAJ : NUDGE_PX
     if (e.key === 'ArrowLeft') nudgeSelection(-pas, 0)
     else if (e.key === 'ArrowRight') nudgeSelection(pas, 0)

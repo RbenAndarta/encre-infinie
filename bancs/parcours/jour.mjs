@@ -104,7 +104,15 @@ const panneau = (page) =>
 async function ouvrirReperes(ctx) {
   const e = await panneau(ctx.page)
   if (e !== null && e.ouvert) return e
-  await clic(ctx, '#btn-reperes')
+  // TP1 : l'icône ouvre la PELLICULE (la retaper la FERMERAIT : elle survit à
+  // l'ouverture d'un autre panneau) ; le panneau s'ouvre par son ⚙. Sans
+  // pellicule (base), l'icône ouvre le panneau, comme avant.
+  const pellicule = await ctx.page.evaluate(() => {
+    const p = document.getElementById('pellicule')
+    return p === null ? null : p.classList.contains('ouvert')
+  })
+  if (pellicule !== true) await clic(ctx, '#btn-reperes')
+  if (pellicule !== null) await clic(ctx, '#pel-gerer')
   return panneau(ctx.page)
 }
 
@@ -774,7 +782,7 @@ export const PARCOURS = {
       j.cas('ro — le pan reste libre', 'tx change', `Δx ${arr(c1.x - c0.x)}`, Math.abs(c1.x - c0.x) > 1)
       j.cas('ro — le zoom reste libre', 'tzoom monte', `×${arr(c1.z)} → ×${arr(c2.z)}`, c2.z > c1.z * 1.2)
       // Panneaux.
-      await clic(ctx, '#btn-reperes')
+      await ouvrirReperes(ctx)
       const ouvert = await page.evaluate(() => document.getElementById('reperes').classList.contains('ouvert'))
       j.cas('ro — un panneau s’ouvre', 'Repères ouvert', `${ouvert}`, ouvert)
       await clic(ctx, '#btn-reperes')

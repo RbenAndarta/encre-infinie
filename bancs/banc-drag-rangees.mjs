@@ -160,6 +160,15 @@ const panneau = (page) => page.evaluate(() => {
 
 const arrondi = (v) => Math.round(v * 10) / 10
 
+/** Le centre de ⚙ de la pellicule des Repères (TP1), ou `null` s'il n'est pas
+ * rendu (base, ou pellicule fermée). */
+const centreGerer = (page) => page.evaluate(() => {
+  const b = document.getElementById('pel-gerer')
+  if (b === null || b.getClientRects().length === 0) return null
+  const r = b.getBoundingClientRect()
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+})
+
 /** Monte la scène : document neuf, panneau ouvert, assez de rangées pour qu'il
  * déborde, et le panneau DÉFILÉ à la molette. Rend l'état ou une raison. */
 async function scene(page, cdp, j) {
@@ -170,6 +179,13 @@ async function scene(page, cdp, j) {
   })
   await clic(cdp, btn.x, btn.y)
   await frame(page, 2)
+  // TP1 : l'icône ouvre la PELLICULE ; le panneau s'ouvre par son ⚙ (absent
+  // sur la base, où l'icône l'a déjà ouvert).
+  const gerer = await centreGerer(page)
+  if (gerer !== null) {
+    await clic(cdp, gerer.x, gerer.y)
+    await frame(page, 2)
+  }
   let e = await panneau(page)
   if (e === null || !e.ouvert) {
     j.cas('PRÉMISSE — le panneau des repères s’ouvre', 'ouvert', e === null ? 'coquille absente' : 'fermé', false)
@@ -580,13 +596,23 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
     const ouvrirReperes = async () => {
       const e = await panneau(page)
       if (e.ouvert) return
-      const b = await page.evaluate(() => {
-        const x = document.getElementById('btn-reperes').getBoundingClientRect()
-        return { x: x.left + x.width / 2, y: x.top + x.height / 2 }
-      })
-      await presser(cdp, b.x, b.y)
-      await relacher(cdp, b.x, b.y)
-      await frame(page, 2)
+      // TP1 : la pellicule déjà ouverte (elle survit aux autres panneaux) ne
+      // se retape pas — l'icône la FERMERAIT ; on passe directement à ⚙.
+      if ((await centreGerer(page)) === null) {
+        const b = await page.evaluate(() => {
+          const x = document.getElementById('btn-reperes').getBoundingClientRect()
+          return { x: x.left + x.width / 2, y: x.top + x.height / 2 }
+        })
+        await presser(cdp, b.x, b.y)
+        await relacher(cdp, b.x, b.y)
+        await frame(page, 2)
+      }
+      const g = await centreGerer(page) // TP1 : ⚙ de la pellicule
+      if (g !== null) {
+        await presser(cdp, g.x, g.y)
+        await relacher(cdp, g.x, g.y)
+        await frame(page, 2)
+      }
     }
 
     /* ── § 9 — ÉCHAP pendant le glisser (repères) ── */

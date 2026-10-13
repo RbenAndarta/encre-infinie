@@ -234,7 +234,9 @@ export function placerPanneau(el: HTMLElement, o: OptionsPlacement): Placement {
 
     // La BARRE qui porte le bouton : sous la barre haute, au-dessus de la barre
     // de sélection — jamais sur elle, même quand elle passe sur deux rangées.
-    const barreEl = ancre?.closest('#topbar, #selection-bar') ?? null
+    // La pellicule des Repères (TP1) en est une : la gestion ouverte par son ⚙
+    // se pose au-dessus de la BANDE, pas seulement au-dessus du bouton.
+    const barreEl = ancre?.closest('#topbar, #selection-bar, #pellicule') ?? null
     if (barreEl !== null && !suivies.has(barreEl)) {
       // Une barre qui change de taille déplace ses boutons (rangée repliée,
       // boutons montrés ou masqués) : la pose doit suivre son ancre.

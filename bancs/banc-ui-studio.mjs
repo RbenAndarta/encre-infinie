@@ -1116,7 +1116,8 @@ await jouer('Brush Studio — sans prose (UI-1), plein écran (UI-2)', async (j)
        * QuickMenu — et le Studio lui-même. */
       const etat = () => page.evaluate(() => {
         const ouv = (id) => document.getElementById(id)?.classList.contains('ouvert') ?? false
-        const pops = ['brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'sel-plus', 'actions', 'reperes', 'guides', 'texte', 'ajust']
+        // `pellicule` (TP1) : le douzième de `POPOVERS` — absent de la base, il y lit faux.
+        const pops = ['brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'sel-plus', 'actions', 'reperes', 'guides', 'texte', 'ajust', 'pellicule']
         return {
           studio: ouv('studio'),
           outil: window.__encre.tools.tool,

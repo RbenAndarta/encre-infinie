@@ -69,6 +69,35 @@ export async function ouvrirGuides(page) {
 }
 
 /**
+ * L'ancien appui sur l'icône Repères (`togglePopover('reperes')`), joué sur la
+ * base comme sur TP1. Depuis TP1 (bloc 7), l'icône ouvre la PELLICULE (bande
+ * basse) et le panneau de gestion `#reperes` s'ouvre par son ⚙ (`#pel-gerer`) :
+ *  · sans pellicule (base) → l'icône, comme avant ;
+ *  · panneau ouvert → il se ferme (Échap, qui referme aussi la pellicule) ;
+ *  · sinon → la pellicule (si elle n'est pas ouverte), puis ⚙.
+ */
+export async function appuyerReperes(page) {
+  const pellicule = await page.evaluate(() => document.getElementById('pellicule') !== null)
+  if (!pellicule) return page.click('#btn-reperes')
+  if (await ouvert(page, 'reperes')) return page.keyboard.press('Escape')
+  if (!(await ouvert(page, 'pellicule'))) await page.click('#btn-reperes')
+  await page.click('#pel-gerer')
+}
+
+/** Ouvre le panneau Repères s'il ne l'est pas (jamais ne le referme). */
+export async function ouvrirReperes(page) {
+  if (!(await ouvert(page, 'reperes'))) await appuyerReperes(page)
+}
+
+/**
+ * LE BOUTON QUE VISE LA POINTE du panneau Repères, en UN sélecteur valable des
+ * deux côtés : ⚙ de la pellicule quand elle existe (TP1), l'icône sinon (base).
+ * `querySelector` rend le premier élément du document qui satisfait l'un des
+ * deux — et un seul des deux peut être satisfait.
+ */
+export const ANCRE_REPERES = 'body:has(#pel-gerer) #pel-gerer, body:not(:has(#pel-gerer)) #btn-reperes'
+
+/**
  * Choisit les Ciseaux (`btn-ciseaux`) ou le Cutter (`btn-cutter`) comme la main :
  * l'onglet est dans la barre de Sélection, qu'on ouvre par S (`#btn-selection`)
  * si elle n'est pas à l'écran. Rend l'outil lu après le tap.

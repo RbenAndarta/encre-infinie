@@ -4765,6 +4765,202 @@
         box-sizing: border-box;
         margin: 2px 0;
       }
+      /* ————— LA PELLICULE DES REPÈRES (bloc 7, TP1) — la bande basse de
+         l'Assistant d'animation de Procreate : des cartes qu'on touche, le
+         canvas au-dessus couvert par RIEN (`docs/ui-procreate/5-…` § 5).
+         Matériau de BARRE (`--charbon`, comme la barre haute), pas de panneau.
+         Sous la barre de sélection (22) : celle-ci répond à un état et ne passe
+         jamais dessous. Pendant un vol (`.en-vol`), elle s'efface en fondu — et
+         le panneau de gestion ouvert au-dessus d'elle avec. ————— */
+      #pellicule {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 76px;
+        box-sizing: border-box;
+        display: none;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        background: var(--charbon);
+        backdrop-filter: var(--flou);
+        z-index: 21;
+        user-select: none;
+        transition: opacity 0.2s;
+      }
+      #pellicule.ouvert {
+        display: flex;
+      }
+      #pellicule.en-vol,
+      #reperes.en-vol {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #reperes {
+        transition: opacity 0.2s;
+      }
+      /* La bande basse est prise : les pastilles des coins du bas montent
+         au-dessus d'elle (76 px), sinon la pastille de rotation couvrirait ⚙
+         (ou « + » d'un gaucher). Ni la barre de sélection ni sa pastille, dont
+         la place est calculée (U11) : elles passent DEVANT la pellicule. */
+      body:has(#pellicule.ouvert) #pastille-rot {
+        bottom: calc(14px + 76px);
+      }
+      body:has(#pellicule.ouvert) #pilotage,
+      body:has(#pellicule.ouvert) #filet {
+        bottom: calc(16px + 76px);
+      }
+      html[data-main='gauche'] body:has(#pellicule.ouvert) #filet {
+        bottom: calc(52px + 76px);
+      }
+      #pellicule > button {
+        flex: none;
+        width: 56px;
+        height: 56px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--surface);
+        color: var(--icone);
+        border: none;
+        border-radius: var(--rayon-petit);
+        cursor: pointer;
+      }
+      #pellicule > button svg {
+        width: 24px;
+        height: 24px;
+        display: block;
+      }
+      #pellicule > #pel-gerer {
+        width: 44px;
+        background: none;
+      }
+      #pellicule > button:hover {
+        background: var(--surface-survol);
+      }
+      /* ⚙ porte la pastille quand la gestion est ouverte — le signe `.ouvert`
+         de la barre haute (T9), au même sens. */
+      #pellicule > #pel-gerer.ouvert {
+        border-radius: var(--rayon-pastille);
+        background: var(--accent);
+        color: var(--sur-accent);
+      }
+      #pel-defile {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 56px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x;
+        scrollbar-width: none;
+      }
+      #pel-defile .pel-carte {
+        position: relative;
+        flex: none;
+        width: 112px;
+        height: 56px;
+        padding: 0;
+        overflow: hidden;
+        background: var(--surface);
+        border: none;
+        border-radius: var(--rayon-petit);
+        color: var(--texte);
+        cursor: pointer;
+      }
+      #pel-defile .pel-carte.inconnu {
+        opacity: 0.45;
+      }
+      #pel-defile .pel-vignette {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      #pel-defile .pel-glyphe {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 7px;
+        text-align: center;
+        font-size: 1.125rem;
+        line-height: 1;
+      }
+      /* Le signet de l'icône Repères, en aplat : la carte d'un repère sans
+         vignette (session d'avant, pose par l'API). */
+      #pel-defile .pel-glyphe.signet {
+        left: 50%;
+        width: 12px;
+        height: 16px;
+        margin-left: -6px;
+        background: var(--icone);
+        clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+      }
+      #pel-defile .pel-nom {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 2px 6px 3px;
+        font-size: var(--t-valeur);
+        line-height: 1.25;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        background: var(--charbon);
+        color: var(--texte);
+      }
+      /* LA CARTE DU REPÈRE OÙ L'ON EST, en bleu : le liseré et le bandeau du
+         nom (`--accent-appui` sous du texte blanc ≤ 16 px, contraste AA). */
+      #pel-defile .pel-carte.ici {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+      #pel-defile .pel-carte.ici .pel-nom {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+      }
+      #pel-defile .pel-sep {
+        flex: none;
+        align-self: center;
+        width: 1px;
+        height: 32px;
+        background: var(--surface-haute);
+      }
+      /* UN DOSSIER = un groupe titré : son nom en tête, ses cartes à la suite ;
+         replié, le titre seul (le pli de la rangée du panneau, même état). */
+      #pel-defile .pel-dossier {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 56px;
+        padding: 0 6px 0 0;
+        border-radius: var(--rayon-petit);
+        background: var(--surface-basse);
+      }
+      #pel-defile .pel-dossier-titre {
+        flex: none;
+        max-width: 96px;
+        height: 56px;
+        padding: 0 8px;
+        background: none;
+        border: none;
+        color: var(--texte-doux);
+        font-size: var(--t-valeur);
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
       /* ————— Galerie (vague 7, tranche 4) : le TROISIÈME panneau plein —
          même gabarit que le Studio (fixe, centré, opaque, z-index 60), parce
          que l'exclusion mutuelle des trois repose sur ce gabarit commun.
@@ -6103,6 +6299,18 @@
         <p class="sel-rgl-note" id="rep-note" hidden></p>
       </div>
     </div>
+    <!-- LA PELLICULE DES REPÈRES (bloc 7, TP1) : la bande basse que l'icône
+         Repères ouvre. Le « + » pose un repère sur la vue, les cartes (garnies
+         par src/reperes.ts) y emmènent en vol, ⚙ ouvre la gestion (#reperes). -->
+    <div id="pellicule" role="toolbar" aria-label="Repères">
+      <button id="pel-ajouter" title="Poser un repère sur la vue">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11"/></svg>
+      </button>
+      <div id="pel-defile"></div>
+      <button id="pel-gerer" title="Gérer les repères — renommer, recentrer, ranger, supprimer, liens">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor"><circle cx="10" cy="10" r="6.2" stroke-width="2.6" stroke-dasharray="2.43 2.44"/><circle cx="10" cy="10" r="4.6" stroke-width="1.5"/><circle cx="10" cy="10" r="1.6" stroke-width="1.5"/></svg>
+      </button>
+    </div>
     <!-- GUIDES DE DESSIN (vague 8, T1) : l'écran d'édition, COMMUN à tous les
          modes de guide (les tranches 8.2-8.4 ajouteront des boutons de mode et
          des kinds, pas un second éditeur). Coquille en dur, état posé par
@@ -6773,6 +6981,7 @@
 <p>Un guide trop loin ou posé à une autre profondeur du zoom peut être invisible. Pour une grille, l’assistance suit encore les directions si elle est allumée ; pour la symétrie, rien n’est tracé ni répliqué. Rechoisir le mode ramène le guide au centre en gardant son style. Réinitialiser remet aussi couleur, opacité, épaisseur et inclinaison d’usine.</p>
 <p>Perspective : un point définit l’horizon horizontal ; deux points définissent l’horizon qui les joint ; le troisième est le point vertical. Les points sont déplaçables en touchant leur nœud.</p></section>
           <section id="aide-reperes" tabindex="-1"><h3>Repères</h3>
+            <p>L’icône Repères ouvre une bande en bas de l’écran : toucher une carte y emmène, ← et → passent au repère voisin, ⚙ ouvre la gestion.</p>
             <p>Poser un repère enregistre la vue courante : son centre, son zoom et son inclinaison. Les trois vues du haut sont calculées à la volée, jamais enregistrées.</p>
             <p>Créer un dossier, puis y glisser des repères, permet de les ranger. Copier le lien de la vue donne une adresse qui rouvre le dessin à cette vue.</p>
           </section>

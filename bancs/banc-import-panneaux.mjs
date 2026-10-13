@@ -57,7 +57,10 @@ await jouer('IMPORT — aucun panneau ne montre le document abandonné', async (
     }
 
     /* ── la scène : des repères, le panneau OUVERT, puis un fichier fabriqué ── */
+    // TP1 : l'icône ouvre la pellicule, le panneau s'ouvre par son ⚙ — absent
+    // sur la base, où `clic` rend faux sans rien toucher.
     await clic('#btn-reperes')
+    await clic('#pel-gerer')
     for (let i = 0; i < NB; i++) await page.click('#rep-ajouter')
     await frame(page, 2)
     const avant = await page.evaluate(() => ({
@@ -151,6 +154,37 @@ await jouer('IMPORT — aucun panneau ne montre le document abandonné', async (
       perimees.length === 0 ? '0' : `${perimees.length} : ${perimees.join(', ')}`,
       perimees.length === 0,
     )
+    // TP1 : la PELLICULE, ouverte sous le panneau, montre le même document
+    // (cartes des repères dans l'ordre, et aucune carte allumée héritée de
+    // l'ancien : ses ids ne désignent plus les mêmes repères). Absente sur la
+    // base : rien à juger, et c'est dit.
+    const pel = await page.evaluate(() => {
+      const d = document.getElementById('pel-defile')
+      if (d === null) return null
+      return {
+        cartes: [...d.querySelectorAll('.pel-carte[data-id] .pel-nom')].map((e) => e.textContent),
+        vignettes: d.querySelectorAll('.pel-carte[data-id] img').length,
+        // Le groupe titré d'un dossier : son titre, et les cartes qu'il porte.
+        groupes: [...d.querySelectorAll('.pel-dossier')].map((g) => ({
+          titre: g.querySelector('.pel-dossier-titre')?.textContent ?? '',
+          cartes: [...g.querySelectorAll('.pel-carte .pel-nom')].map((e) => e.textContent),
+        })),
+      }
+    })
+    if (pel === null) j.note('pellicule absente (base) — cas TP1 non applicable')
+    else {
+      j.cas('la PELLICULE affiche les repères du DOCUMENT importé, sans vignette de l’ancien',
+        `[${apres.doc.join(', ')}] · 0 vignette`, `[${pel.cartes.join(', ')}] · ${pel.vignettes} vignette(s)`,
+        pel.cartes.join(',') === apres.doc.join(',') && pel.vignettes === 0)
+      const membres = (await page.evaluate(() => {
+        const r = window.__encre.reperes()
+        return r.reperes.filter((x) => x.dossierId !== undefined).map((x) => x.nom)
+      }))
+      j.cas('la PELLICULE range les membres du dossier dans UN groupe titré',
+        `1 groupe « ▾ ${apres.docDossiers[0] ?? '?'} » : [${membres.join(', ')}]`, pel.groupes,
+        pel.groupes.length === 1 && pel.groupes[0].titre.endsWith(apres.docDossiers[0] ?? '\u0000') &&
+          pel.groupes[0].cartes.join(',') === membres.join(','))
+    }
 
     /* ── § 2 — CONTRE-PREUVE D'INSTRUMENT ──
      * L'oracle sait-il dire NON ? On lui soumet une liste dont on SAIT qu'elle

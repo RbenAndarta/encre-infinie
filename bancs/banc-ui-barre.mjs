@@ -45,7 +45,7 @@
 import { reglerMainPreference } from './prefs-pilote.mjs'
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, recharger } from './pilote.mjs'
-import { choisirCoupe, ouvrirGuides, ouvrirTexte } from './barre-pilote.mjs'
+import { choisirCoupe, ouvrirGuides, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
@@ -257,7 +257,8 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
 
       // 2c — les panneaux s'ouvrent par leur bouton, et se referment.
       // TB : Guides et Texte par leurs portes d'Actions (une fonction, pas un id).
-      const PANNEAUX = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], ['btn-reperes', 'reperes'], [ouvrirGuides, 'guides'],
+      // TP1 : le panneau Repères par la pellicule et son ⚙ (barre-pilote.mjs).
+      const PANNEAUX = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [ouvrirReperes, 'reperes'], [ouvrirGuides, 'guides'],
         [ouvrirTexte, 'texte'], ['btn-calques', 'calques'], ['btn-couleur', 'palette']]
       const ouverts = {}
       for (const [b, p] of PANNEAUX) {
@@ -281,7 +282,10 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
       // 2e — chaque panneau de la zone gauche s'ouvre SOUS son bouton, dans les
       // deux mains (le miroir gaucher range les deux blocs contre le bord droit).
       // TB : Guides et Texte s'ouvrent depuis Actions — ils se posent SOUS sa clé.
-      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], ['btn-reperes', 'reperes'], ['btn-actions', 'guides', ouvrirGuides], ['btn-actions', 'texte', ouvrirTexte]]
+      // TP1 : le panneau Repères s'ouvre par ⚙ de la pellicule — c'est au droit
+      // de ⚙ qu'il doit se poser (au droit de l'icône sur la base).
+      const ancreRep = await page.evaluate(() => (document.getElementById('pel-gerer') !== null ? 'pel-gerer' : 'btn-reperes'))
+      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [ancreRep, 'reperes', ouvrirReperes], ['btn-actions', 'guides', ouvrirGuides], ['btn-actions', 'texte', ouvrirTexte]]
       const ancrage = async () => {
         const out = {}
         for (const [b, p, porte] of ANCRES) {
@@ -304,7 +308,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         return out
       }
       const droitier = await ancrage()
-      j.cas('2e · main droite : Actions, Ajustements, Repères s’ouvrent SOUS leur bouton ; Guides et Texte sous Actions',
+      j.cas('2e · main droite : Actions, Ajustements s’ouvrent SOUS leur bouton, Repères au droit de son bouton (⚙ de la pellicule depuis TP1) ; Guides et Texte sous Actions',
         'x du bouton dans le panneau (±8 px)', droitier, Object.values(droitier).every((o) => o.dessous))
       const main = async (m) => {
         await page.click('#btn-actions')

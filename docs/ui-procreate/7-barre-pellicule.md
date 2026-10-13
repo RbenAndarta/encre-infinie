@@ -34,3 +34,37 @@ Ajouter (blocs de réglages liés, trois bancs) ; Échap sous Ciseaux/Cutter ne 
 `sortieOutilSel` exige le lasso) ; « Ajouter du texte » avec un bloc en saisie pose l'ancien bloc et laisse Actions
 ouvert (comme l'ancien bouton T) ; `nVerrouilles()` (O(N)) tourne à chaque `syncSelectionBar` sous la coupe (pas
 par frame).
+
+## TP1 livré (13/10) — la pellicule des Repères, choix de goût laissés à Reda
+
+L'icône Repères ouvre une bande de 76 px collée en bas, pleine largeur, qui ne couvre jamais le dessin : « + » à
+gauche, les trois prédéfinis (🐣 🏠 🌍) puis un filet, une carte par repère (vignette + nom à 13), les dossiers en
+groupes titrés repliables, ⚙ à droite. Taper une carte lance le vol existant ; la bande (et la gestion ouverte)
+s'efface pendant le vol et revient à l'arrivée ; la carte du repère où l'on est passe en bleu, un pan l'éteint.
+← / → passent au repère voisin (sans sélection ; en vol, la base est la destination). ⚙ ouvre l'ancienne gestion,
+posée au-dessus de la bande, inchangée jusqu'à TP2. L'échelle ne se lit plus qu'au survol de la carte. Échap
+ferme tout. Suivi de la vue par minuteur ≤ 10 Hz hors frame ; ticker = une lecture de booléen pellicule fermée.
+Banc neuf `banc:pellicule` (base 4/78 KO → patch 82/0/14, aussi `?legacy=1`).
+
+Repris après la garde (Sonnet, aucun bloquant chemin chaud) : → → rapide pendant un vol visait deux fois le même
+voisin (E5) ; un « + » en plein vol posait la vignette de la vue EN VOL pour la pose visée (E6, la carte reste
+en aplat) ; banc renforcé (vignette décodée non uniforme, caméra et renderer identiques au bit après « + »,
+mutations bornées pendant un pan continu, contre-preuve d'état ⊘7).
+
+À trancher :
+
+1. **Bande pleine largeur, matériau de barre, sans ombre**, qui passe sous la barre de Sélection ; quand celle-ci
+   est ouverte, elle masque les cartes centrales.
+2. **Prédéfinis en tête de bande** (🐣 Origine · 🏠 Session · 🌍 Vue globale) en aplat avec emoji.
+3. **Carte bleue** = liseré accent 2 px + bandeau du nom en bleu ; fondu de 0,2 s.
+4. **← / → ne parcourent que les repères** (pas les prédéfinis), sans boucler.
+5. **La pellicule reste ouverte** pendant le dessin, les autres panneaux et le changement d'outil ; seuls les
+   panneaux pleins (Galerie, Studio, Aide, rejeu) la ferment.
+6. **Vignettes en mémoire seulement** : les repères des sessions précédentes restent en aplat (signet) jusqu'à
+   un ⌖ ; les persister = changement de format (TP2 ou plus tard).
+
+Risques à guetter au geste : le **premier « + »** de la session (capture synchrone ; 18 ms en headless GPU,
+300-400 ms en rendu logiciel, non mesuré sur l'Air) ; le flou `backdrop-filter` de la bande pendant un pan.
+Restes pour TP2 : appui long sur une carte (Renommer · Mettre à jour avec la vue · Dupliquer · Supprimer · Copier
+le lien), glisser pour réordonner, création de dossier, puis retrait de ⚙ ; pas de défilement au glisser de
+souris ; pas de miroir gaucher ; un repère ancien composé à la racine au-delà de 2³² ne s'allume pas à l'arrivée.

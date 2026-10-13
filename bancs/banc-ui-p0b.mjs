@@ -44,7 +44,7 @@
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, etat } from './pilote.mjs'
 import { ouvrirPreferences, reglerCurseurPreference } from './prefs-pilote.mjs'
-import { appuyerTexte } from './barre-pilote.mjs'
+import { appuyerTexte, ouvrirReperes } from './barre-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
@@ -720,7 +720,8 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       j.cas('3h · Entrée sur Annuler (focus clavier) : UN pas, pas de rafale (900 ms plus tard)', `${u0} → ${u0 - 1}`, `${u0} → ${u1}`, u1 === u0 - 1)
 
       // 3i — un bouton CLIQUÉ (à la souris) ne prend pas Espace : c'est le pan.
-      await page.click('#btn-reperes')
+      // TP1 : le panneau Repères s'ouvre par la pellicule et son ⚙ (barre-pilote).
+      await ouvrirReperes(page)
       await page.waitForTimeout(200)
       const r0 = await page.evaluate(() => window.__encre.reperes().reperes.length)
       await page.click('#rep-ajouter')

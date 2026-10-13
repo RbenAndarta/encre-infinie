@@ -1,7 +1,8 @@
 import { ndValide, poseComposeeApproximative } from './etage'
 import { texteEchelle } from './echelle'
+import { auBoutonUi } from './panneau-ui'
 import { installRowDrag } from './rowdrag'
-import { onPopoverChange, togglePopover } from './tools'
+import { onPopoverChange, setPopoverFlottant, togglePopover } from './tools'
 
 /**
  * VAGUE 7, TRANCHE 5 — REPÈRES SPATIAUX ET DOSSIERS (docs/vague7-tranches.md,
@@ -136,9 +137,26 @@ export interface RepereHote {
   /** Un lien vient d'être suivi : la pose ne doit PAS écraser en base celle du
    * document tant que l'utilisateur n'a pas bougé la caméra lui-même. */
   poseDeLien(): void
+  /** Un vol entre repères est-il en cours (`camera.volActif`) ? Lu par la
+   * pellicule pour s'effacer pendant le vol (TP1), jamais pour décider d'un
+   * voyage. */
+  volEnCours(): boolean
+  /**
+   * LA VIGNETTE DE LA VUE COURANTE (TP1), en dataURL de `largeur` px, ou
+   * `null` — capture refusée (geste en cours, cuisson pas finie dans le budget
+   * court), et l'appelant garde alors la dernière bonne (leçons n°43/48). Une
+   * capture SYNCHRONE : appelée sur un tap d'interface seulement (« + »,
+   * recentrer), jamais par frame ni depuis l'API.
+   */
+  vignetteVue(largeur: number): string | null
 }
 
 const NOM_MAX = 40
+/** Largeur d'une vignette de vue, en px d'IMAGE : deux fois les 112 px CSS de
+ * la carte (écran Retina) ; la hauteur suit l'aspect de la fenêtre. */
+const VIGNETTE_L = 224
+/** Pas du suivi de la vue par la pellicule, en ms réelles (≤ 10 Hz). */
+const PEL_SUIVI_MS = 100
 
 // ------------------------------------------------------------- état du module
 
@@ -157,6 +175,33 @@ let drag: ReturnType<typeof installRowDrag> | null = null
 /** Suppression armée (deux temps, doctrine des palettes/galerie). */
 let supprArme: string | null = null
 let supprTimer: ReturnType<typeof setTimeout> | null = null
+
+/* La PELLICULE (bloc 7, TP1) — son état est déclaré ICI, en tête, avec celui
+   du panneau : `chargerReperes` le remet à zéro et peut être appelée avant
+   que le bas du module n'ait jamais servi. */
+let pelEl: HTMLElement | null = null
+let pelDefile: HTMLElement | null = null
+/** Miroir de `#pellicule.ouvert`, tenu par `onPopoverChange` : le ticker le
+ * lit à chaque frame où la caméra bouge (`vueBougee`), sans toucher au DOM. */
+let pelOuverte = false
+/** La pellicule est-elle effacée pour un vol (`.en-vol`) ? */
+let pelEnVol = false
+/** La clé de la carte allumée en bleu (`r<id>`, `origine`, `session`,
+ * `globale`), ou `null`. */
+let pelIci: string | null = null
+/** Le dernier voyage lancé DEPUIS la pellicule (ou ←/→) : sa carte et la pose
+ * VISÉE. Les prédéfinis sont calculés (Origine, Vue globale) : c'est la seule
+ * façon de savoir qu'on est arrivé « à » l'un d'eux. */
+let pelVoyage: { cle: string; cible: Pose } | null = null
+/** Le dernier repère visé par la pellicule : la base des flèches quand la vue
+ * a quitté toute carte. */
+let pelDernierId: number | null = null
+/** Le suivi de la vue en attente (au plus un). */
+let pelSuivi: ReturnType<typeof setTimeout> | null = null
+/** Les vignettes de VUE, par id de repère : en mémoire seulement (TP1), cuites
+ * au « + » et au recentrage — jamais par frame. Une absente se montre comme un
+ * aplat, elle n'affirme rien du lieu (leçon n°48). */
+const vignettes = new Map<number, string>()
 
 // ------------------------------------------------------------------- le modèle
 
@@ -200,6 +245,12 @@ export function chargerReperes(brut: unknown): string[] {
   reperes = []
   dossiers = []
   nextId = 1
+  // Un AUTRE document : ses ids recommencent, une vignette ou une carte allumée
+  // de l'ancien désignerait un repère qui n'est pas le même.
+  vignettes.clear()
+  pelIci = null
+  pelVoyage = null
+  pelDernierId = null
   const av: string[] = []
   if (brut === null || brut === undefined) return av
   if (typeof brut !== 'object') {
@@ -336,7 +387,9 @@ interface Predefini {
   icone: string
   nom: string
   aide: string
-  aller: () => void
+  /** Rend `false` quand rien n'a été commandé à la caméra (le refus est déjà
+   * dit) — la pellicule n'allume alors pas une carte qui n'a mené nulle part. */
+  aller: () => boolean
 }
 
 function predefinis(): Predefini[] {
@@ -350,9 +403,10 @@ function predefinis(): Predefini[] {
         const o = hote?.origineDocument() ?? null
         if (o === null) {
           hote?.toast("Aucun trait dans ce document — l'origine n'a pas encore de lieu")
-          return
+          return false
         }
         hote?.allerA({ x: o.x, y: o.y, zoom: 1, angle: 0 }, false)
+        return true
       },
     },
     {
@@ -363,9 +417,10 @@ function predefinis(): Predefini[] {
       aller: () => {
         if (poseSession === null) {
           hote?.toast('Pas encore de pose de session')
-          return
+          return false
         }
         hote?.allerA(poseSession, false)
+        return true
       },
     },
     {
@@ -373,9 +428,7 @@ function predefinis(): Predefini[] {
       icone: '🌍',
       nom: 'Vue globale',
       aide: 'Tout le dessin à l’écran — recalculé à chaque appel, comme la touche F',
-      aller: () => {
-        hote?.cadrerTout()
-      },
+      aller: () => hote?.cadrerTout() ?? false,
     },
   ]
 }
@@ -463,9 +516,49 @@ function recentrer(r: Repere): void {
   r.angle = p.angle
   if (p.nd !== undefined && p.nd !== 0) r.nd = p.nd
   else delete r.nd
+  // La vue a changé : sa vignette aussi (TP1), et c'est désormais LÀ qu'on est.
+  // Avant `rendre`, qui les montre.
+  capturerVignette(r)
+  designerIci(r)
   hote.enregistrer()
   hote.toast(`« ${r.nom} » recentré sur la vue courante`)
   rendre()
+}
+
+/** LA VIGNETTE D'UN REPÈRE = la vue courante, qui EST la sienne au moment où
+ * on l'appelle (posé, recentrage). Ses deux appelants viennent de CHANGER la
+ * pose du repère : une capture refusée ne garde donc pas l'ancienne image
+ * (elle montrerait l'ancien lieu), la carte repasse à l'aplat. */
+function capturerVignette(r: Repere): void {
+  if (hote === null) return
+  // PAS EN VOL (garde TP1) : la pose posée est alors la DESTINATION
+  // (`poseCameraEnregistrable`), mais la capture photographierait la vue du
+  // vol — une vignette qui ment sur son lieu.
+  const v = hote.volEnCours() ? null : hote.vignetteVue(VIGNETTE_L)
+  if (v !== null) vignettes.set(r.id, v)
+  else vignettes.delete(r.id)
+}
+
+/** POSER DEPUIS L'INTERFACE (« + » de la pellicule, bouton du panneau) : le
+ * repère ET sa vignette. L'API pose par `ajouterRepere` seul — une rafale de
+ * soixante-quatre poses ne doit pas payer soixante-quatre captures. */
+function poserDepuisUi(): void {
+  const r = ajouterRepere()
+  if (r === null) return
+  capturerVignette(r)
+  designerIci(r)
+}
+
+/**
+ * CE REPÈRE EST CELUI DE LA VUE (posé ou recentré à l'instant) : la carte
+ * bleue, c'est lui — et pas un autre posé au même endroit plus tôt, que la
+ * reconnaissance par la pose aurait trouvé d'abord. Posé sur l'ÉTAT : la
+ * reconstruction qui suit (`rendre`, ou celle de la frame suivante) l'applique.
+ */
+function designerIci(r: Repere): void {
+  pelVoyage = { cle: `r${r.id}`, cible: poseDuRepere(r) }
+  pelDernierId = r.id
+  pelIci = `r${r.id}`
 }
 
 function renommer(r: Repere | DossierRepere, nom: string): void {
@@ -476,6 +569,7 @@ function renommer(r: Repere | DossierRepere, nom: string): void {
 
 function supprimer(r: Repere): void {
   reperes = reperes.filter((x) => x.id !== r.id)
+  vignettes.delete(r.id)
   normaliser()
   hote?.enregistrer()
   hote?.toast(`« ${r.nom} » supprimé`)
@@ -919,10 +1013,14 @@ function rendre(): void {
     listeEl.appendChild(vide)
   }
   noteEl.textContent = ''
+  // La pellicule montre le MÊME modèle : tout ce qui reconstruit le panneau la
+  // reconstruit (un seul écrivain par mutation, jamais deux vérités).
+  rendrePellicule()
 }
 
 export function rafraichirReperes(): void {
   if (el !== null && el.classList.contains('ouvert')) rendre()
+  else rendrePellicule()
 }
 
 export function installReperes(h: RepereHote): void {
@@ -938,7 +1036,7 @@ export function installReperes(h: RepereHote): void {
     return
   }
   drag = installRowDrag(el, listeEl)
-  btnAdd?.addEventListener('click', () => ajouterRepere())
+  btnAdd?.addEventListener('click', () => poserDepuisUi())
   btnDossier?.addEventListener('click', () => ajouterDossier())
   btnLien?.addEventListener('click', () => {
     if (hote === null) return
@@ -955,19 +1053,36 @@ export function installReperes(h: RepereHote): void {
   // Même câblage que les autres boutons de la barre haute : `stopPropagation`
   // parce qu'un tap d'interface ne doit jamais atteindre les filets
   // `window.pointer*` de main.ts (leçon n°70).
+  // TP1 : l'icône ouvre la PELLICULE ; le panneau est sa gestion (⚙).
   const btn = document.getElementById('btn-reperes')
   btn?.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
     ev.preventDefault()
-    togglePopover('reperes')
+    togglePopover('pellicule')
   })
+  installPellicule()
   const panneau = el
   onPopoverChange(() => {
     const ouvert = panneau.classList.contains('ouvert')
-    // L'INDICATEUR : le bouton s'allume tant que le panneau est là (règle UX de
-    // Reda — jamais d'état sans indicateur). Il se DÉRIVE de la classe, il n'est
-    // pas tenu à part : deux vérités divergeraient (leçon n°83).
-    btn?.classList.toggle('actif', ouvert)
+    const pellicule = pelEl !== null && pelEl.classList.contains('ouvert')
+    // L'INDICATEUR : le bouton s'allume tant que la pellicule est là (règle UX
+    // de Reda — jamais d'état sans indicateur). Il se DÉRIVE de la classe, il
+    // n'est pas tenu à part : deux vérités divergeraient (leçon n°83).
+    btn?.classList.toggle('actif', pellicule)
+    if (pellicule !== pelOuverte) {
+      pelOuverte = pellicule
+      if (pellicule) {
+        // Ouvrir REDESSINE, pour la même raison que le panneau ci-dessous.
+        pelIci = null
+        rendrePellicule()
+        allumerIci(true)
+      } else {
+        // Fermée : plus de suivi, plus d'effacement — rien ne lui survit.
+        if (pelSuivi !== null) clearTimeout(pelSuivi)
+        pelSuivi = null
+        poserEnVol(false)
+      }
+    }
     // Rouvrir REDESSINE : les trois prédéfinis dépendent du document (Origine
     // suit le premier trait, Session la pose d'ouverture) et les zooms affichés
     // du repère lui-même. Un panneau qui rouvre sur des chiffres périmés ment.
@@ -977,6 +1092,337 @@ export function installReperes(h: RepereHote): void {
     }
   })
   rendre()
+}
+
+/* ════════════════ LA PELLICULE DES REPÈRES (bloc 7, TP1) ════════════════
+ *
+ * Reda (05/10) : le panneau des repères, au milieu, MASQUE le canvas, et voler
+ * d'un repère à l'autre derrière lui « enlève toute la beauté du changement de
+ * caméra ». Réponse retenue (`docs/ui-procreate/5-audit-captures-reda-05-10.md`
+ * § 5) : une BANDE BASSE et fine, comme la barre de l'Assistant d'animation de
+ * Procreate — des cartes qu'on touche, le canvas au-dessus couvert par rien.
+ *
+ *  · UN POPOVER DE LA FAMILLE (`POPOVERS`, `tools.ts`), FLOTTANT pour toujours :
+ *    elle hérite d'Échap, de l'exclusion des panneaux pleins (Studio, Galerie,
+ *    Aide la ferment) et de l'indicateur du bouton, mais elle ne se ferme ni
+ *    quand un autre panneau s'ouvre ni au premier geste sur le canvas — on
+ *    dessine et on navigue avec elle ouverte, et elle n'écoute pas la toile.
+ *  · TAPER UNE CARTE = le voyage existant (`allerA`, le vol A36/P1). Pendant le
+ *    vol, elle s'efface en fondu (`.en-vol`, CSS) et revient à l'arrivée.
+ *  · LA CARTE BLEUE dit où l'on est : la vue courante est-elle celle d'un
+ *    repère (même nœud, à 1 px écran près, même zoom, même angle) ? Elle se
+ *    réévalue à l'ouverture, au retour d'un vol, et quand la caméra bouge —
+ *    par `vueBougee`, appelée par le ticker dans son bloc `camera.dirty`, qui
+ *    ne fait qu'armer UN minuteur (≤ 10 Hz) : zéro DOM dans la frame.
+ *  · ⚙ ouvre le panneau d'avant, ancré au-dessus d'elle : toute la gestion
+ *    (renommer, recentrer, supprimer, réordonner, dossiers, liens) y reste
+ *    atteignable en TP1.
+ *
+ * HORS DU CHEMIN POINTEUR→PIXEL : rien ici n'écoute le canvas, aucune vignette
+ * n'est calculée par frame (capture au « + » et au recentrage seulement), et la
+ * reconstruction des cartes suit les mutations du modèle, comme le panneau.
+ */
+
+/** Ce que la pellicule montre d'un prédéfini : son glyphe et son nom. */
+function cartePredefini(p: Predefini): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.className = 'pel-carte predefini'
+  b.dataset.cle = p.cle
+  b.title = p.nom
+  const g = document.createElement('span')
+  g.className = 'pel-glyphe'
+  g.textContent = p.icone
+  b.appendChild(g)
+  const n = document.createElement('span')
+  n.className = 'pel-nom'
+  n.textContent = p.nom
+  b.appendChild(n)
+  auBoutonUi(b, () => voyager(p.cle, null, () => p.aller(), null))
+  return b
+}
+
+function carteRepere(r: Repere): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.className = 'pel-carte'
+  b.dataset.cle = `r${r.id}`
+  b.dataset.id = String(r.id)
+  /**
+   * L'ÉCHELLE EN SURVOL, EN CLAIR (« ×3,0·10⁸ »), jamais en chiffre sur la
+   * carte. L'étage d'un repère profond suit : son zoom est LOCAL à l'étage, et
+   * le dire seul serait un indicateur qui ment (même règle que la rangée).
+   */
+  let titre = `${r.nom} · ${texteEchelle(r.zoom)}`
+  if (r.nd !== undefined && r.nd !== 0) {
+    const et = hote?.etageDuNoeud(r.nd) ?? null
+    titre += et === null ? ' · étage inconnu' : ` · étage ${et}`
+    // Un étage inconnu de CE document ne se suit pas (le clic le dit) : la
+    // carte le montre d'avance, atténuée.
+    if (et === null) b.classList.add('inconnu')
+  } else if (poseComposeeApproximative(r.x, r.y, r.zoom)) {
+    titre += ' · position approximative'
+  }
+  b.title = titre
+  const v = vignettes.get(r.id)
+  if (v !== undefined) {
+    const img = document.createElement('img')
+    img.className = 'pel-vignette'
+    img.alt = ''
+    img.src = v
+    b.appendChild(img)
+  } else {
+    // Pas de vignette (repère d'une session d'avant, ou posé par l'API) : un
+    // aplat et le signet, jamais une image vide qui ferait croire au papier.
+    const g = document.createElement('span')
+    g.className = 'pel-glyphe signet'
+    b.appendChild(g)
+  }
+  const n = document.createElement('span')
+  n.className = 'pel-nom'
+  n.textContent = r.nom
+  b.appendChild(n)
+  auBoutonUi(b, () => allerDepuisPellicule(r))
+  return b
+}
+
+/**
+ * RECONSTRUIT LES CARTES — à l'ouverture et à chaque mutation du modèle (par
+ * `rendre`), jamais par frame. Le défilement est gardé : renommer une carte au
+ * bout de la bande ne doit pas ramener la bande au début.
+ */
+function rendrePellicule(): void {
+  if (!pelOuverte || pelDefile === null) return
+  const defile = pelDefile
+  const x = defile.scrollLeft
+  defile.textContent = ''
+  for (const p of predefinis()) defile.appendChild(cartePredefini(p))
+  if (reperes.length > 0) {
+    const sep = document.createElement('span')
+    sep.className = 'pel-sep'
+    defile.appendChild(sep)
+  }
+  // Un GROUPE TITRÉ par run de dossier (l'invariant « membres consécutifs »,
+  // comme le panneau) ; replié, il ne montre que son titre.
+  let groupe: HTMLElement | null = null
+  let dossierCourant = -1
+  for (let i = 0; i < reperes.length; i++) {
+    const r = reperes[i]!
+    if (r.dossierId === undefined) {
+      groupe = null
+      dossierCourant = -1
+      defile.appendChild(carteRepere(r))
+      continue
+    }
+    if (r.dossierId !== dossierCourant) {
+      dossierCourant = r.dossierId
+      const d = dossiers.find((x) => x.id === dossierCourant)
+      groupe = document.createElement('div')
+      groupe.className = 'pel-dossier'
+      if (d !== undefined) {
+        const t = document.createElement('button')
+        t.className = 'pel-dossier-titre'
+        t.textContent = `${d.replie ? '▸' : '▾'} ${d.nom}`
+        t.title = d.replie ? 'Déplier' : 'Replier'
+        auBoutonUi(t, () => {
+          d.replie = !d.replie
+          hote?.enregistrer()
+          rendre()
+        })
+        groupe.appendChild(t)
+      }
+      defile.appendChild(groupe)
+      if (d?.replie === true) {
+        while (i + 1 < reperes.length && reperes[i + 1]!.dossierId === dossierCourant) i++
+        continue
+      }
+    }
+    groupe!.appendChild(carteRepere(r))
+  }
+  defile.scrollLeft = x
+  // Les cartes sont neuves : la bleue se repose sur l'état, sans recalcul.
+  const ici = pelIci
+  pelIci = null
+  poserIci(ici)
+}
+
+/** Allume UNE carte (ou aucune), par sa clé. N'écrit qu'au changement
+ * (`rendrePellicule`, qui pose des cartes neuves, remet `pelIci` à `null`). */
+function poserIci(cle: string | null): void {
+  if (cle === pelIci) return
+  pelIci = cle
+  if (pelDefile === null) return
+  for (const c of pelDefile.querySelectorAll('.pel-carte.ici')) {
+    c.classList.remove('ici')
+    c.removeAttribute('aria-current')
+  }
+  if (cle === null) return
+  const c = pelDefile.querySelector<HTMLElement>(`.pel-carte[data-cle="${cle}"]`)
+  if (c === null) return
+  c.classList.add('ici')
+  c.setAttribute('aria-current', 'location')
+}
+
+/**
+ * MÊME VUE ? — même nœud, centre à 1 px ÉCRAN près (écart monde × zoom local :
+ * deux grandeurs du même nœud, n°50), zoom à 0,1 % près, même angle. La
+ * tolérance absorbe l'arrondi d'une arrivée de vol, pas un pan de la main.
+ */
+function memeVue(a: Pose, b: Pose): boolean {
+  if (ndValide(a.nd) !== ndValide(b.nd)) return false
+  if (!(Math.abs(a.zoom / b.zoom - 1) < 1e-3)) return false
+  if (Math.abs(a.x - b.x) * b.zoom > 1 || Math.abs(a.y - b.y) * b.zoom > 1) return false
+  return Math.abs(a.angle - b.angle) < 1e-4
+}
+
+/**
+ * QUELLE CARTE EST « ICI » ? Le dernier voyage de la pellicule d'abord (c'est
+ * lui qui sait où mènent Origine et Vue globale, recalculés), puis Session,
+ * puis les repères de l'utilisateur dans l'ordre de la bande. O(repères), au
+ * plus dix fois par seconde et seulement pellicule ouverte.
+ */
+function allumerIci(defiler = false): void {
+  if (hote === null || !pelOuverte) return
+  const vue = hote.poseCourante()
+  let cle: string | null = null
+  if (pelVoyage !== null && memeVue(vue, pelVoyage.cible)) cle = pelVoyage.cle
+  else if (poseSession !== null && memeVue(vue, poseSession)) cle = 'session'
+  else {
+    for (const r of reperes) {
+      if (memeVue(vue, poseDuRepere(r))) {
+        cle = `r${r.id}`
+        break
+      }
+    }
+  }
+  poserIci(cle)
+  if (cle !== null && cle.startsWith('r')) pelDernierId = Number(cle.slice(1))
+  if (defiler && cle !== null) {
+    pelDefile?.querySelector(`.pel-carte[data-cle="${cle}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+}
+
+/** Efface (vol en cours) ou rend la pellicule — et le panneau de gestion
+ * ouvert au-dessus d'elle, qui masquerait le vol tout autant. */
+function poserEnVol(v: boolean): void {
+  if (v === pelEnVol) return
+  pelEnVol = v
+  pelEl?.classList.toggle('en-vol', v)
+  el?.classList.toggle('en-vol', v)
+}
+
+/** Le SUIVI : effacée tant que le vol dure, puis la carte bleue réévaluée.
+ * Pendant un vol il se réarme seul — une interruption sans frame de caméra
+ * (rare) ne doit pas laisser la pellicule effacée. */
+function suivreVue(): void {
+  pelSuivi = null
+  if (!pelOuverte || hote === null) return
+  const vol = hote.volEnCours()
+  poserEnVol(vol)
+  if (vol) {
+    pelSuivi = setTimeout(suivreVue, PEL_SUIVI_MS)
+    return
+  }
+  allumerIci()
+}
+
+/**
+ * LA CAMÉRA A BOUGÉ — appelée par le TICKER (bloc `camera.dirty` de main.ts),
+ * donc dans la frame : pellicule fermée, une lecture de booléen ; ouverte, au
+ * plus un `setTimeout` armé par période. Ni DOM, ni allocation, ni calcul ici.
+ */
+export function vueBougee(): void {
+  if (!pelOuverte || pelSuivi !== null) return
+  pelSuivi = setTimeout(suivreVue, PEL_SUIVI_MS)
+}
+
+/**
+ * UN VOYAGE DEPUIS LA PELLICULE : le chemin existant, puis l'effacement TOUT
+ * DE SUITE si le voyage vole (pas au prochain pas du suivi).
+ *
+ * LA CIBLE qu'on reconnaîtra à l'arrivée : celle du repère quand on la connaît
+ * (un voyage refusé — étage inconnu — laisse la caméra ailleurs, la carte ne
+ * s'allume donc pas) ; pour un prédéfini, calculé, la pose courante JUSTE APRÈS
+ * le départ, qui pendant un vol est sa DESTINATION (`poseCameraEnregistrable`).
+ * Un prédéfini qui n'a rien commandé (`false` : document vide, pas de
+ * session, rien à cadrer) ne devient pas la cible.
+ */
+function voyager(cle: string, id: number | null, aller: () => boolean, cible: Pose | null): void {
+  if (hote === null) return
+  if (aller()) pelVoyage = { cle, cible: cible ?? hote.poseCourante() }
+  if (id !== null) pelDernierId = id
+  if (pelSuivi !== null) clearTimeout(pelSuivi)
+  suivreVue()
+}
+
+function allerDepuisPellicule(r: Repere): void {
+  voyager(`r${r.id}`, r.id, () => {
+    allerAuRepere(r)
+    return true
+  }, poseDuRepere(r))
+}
+
+/**
+ * ← / → : LE REPÈRE VOISIN, pellicule ouverte (main.ts, dans le bloc des
+ * flèches, sans sélection — le nudge est plus intérieur). Rend `true` quand la
+ * touche est consommée. L'ordre est celui de la BANDE (les membres d'un dossier
+ * replié n'y sont pas) ; sans carte bleue, la base est le dernier repère visé.
+ * Au bout de la bande, rien : la touche ne boucle pas.
+ */
+export function pelliculeFleche(sens: -1 | 1): boolean {
+  if (!pelOuverte || pelDefile === null) return false
+  if (refuse('changer de repère')) return true
+  const ids = [...pelDefile.querySelectorAll<HTMLElement>('.pel-carte[data-id]')].map((c) => Number(c.dataset.id))
+  if (ids.length === 0) return true
+  // EN VOL, la base est la DESTINATION (`pelDernierId`) : la carte bleue est
+  // encore celle du départ — elle ne se réévalue qu'à l'arrivée — et → → à
+  // 200 ms ramenait sur le 1er voisin au lieu du 2e (garde TP1).
+  const ici = !pelEnVol && !hote!.volEnCours() && pelIci !== null && pelIci.startsWith('r')
+    ? Number(pelIci.slice(1))
+    : pelDernierId
+  const k = ici === null ? -1 : ids.indexOf(ici)
+  const cible = k < 0 ? (sens > 0 ? 0 : ids.length - 1) : k + sens
+  if (cible < 0 || cible >= ids.length) return true
+  const r = reperes.find((x) => x.id === ids[cible])
+  if (r === undefined) return true
+  pelDefile.querySelector(`.pel-carte[data-id="${r.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  allerDepuisPellicule(r)
+  return true
+}
+
+function installPellicule(): void {
+  pelEl = document.getElementById('pellicule')
+  pelDefile = document.getElementById('pel-defile')
+  if (pelEl === null || pelDefile === null) {
+    console.warn('[encre] Repères : pellicule absente du DOM')
+    return
+  }
+  // FLOTTANTE pour toujours : ni un autre panneau ni le premier geste sur le
+  // canvas ne la ferment ; Échap et les panneaux pleins, si (`tools.ts`).
+  setPopoverFlottant('pellicule', true)
+  const ajout = document.getElementById('pel-ajouter') as HTMLButtonElement | null
+  if (ajout !== null) auBoutonUi(ajout, () => poserDepuisUi())
+  const gerer = document.getElementById('pel-gerer') as HTMLButtonElement | null
+  if (gerer !== null) auBoutonUi(gerer, () => togglePopover('reperes'))
+  // Le posé ne descend jamais aux filets `window.pointer*` (leçon n°70), même
+  // entre deux cartes.
+  pelEl.addEventListener('pointerdown', (e) => e.stopPropagation())
+  /**
+   * LA MOLETTE FAIT DÉFILER LA BANDE DE CÔTÉ. `nav.ts` la laisse passer hors
+   * du canvas (défilement natif), mais une molette verticale ne fait pas
+   * défiler une bande horizontale : on la convertit, ici seulement. Le
+   * pincement (`ctrlKey`) est déjà neutralisé par `nav.ts`.
+   */
+  const defile = pelDefile
+  pelEl.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey) return
+      e.preventDefault()
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+      const unite = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? defile.clientWidth : 1
+      defile.scrollLeft += d * unite
+    },
+    { passive: false },
+  )
 }
 
 // ---------------------------------------------------------------------- banc
