@@ -2698,6 +2698,13 @@ await jouer('BANC — API interne window.encre', async (j) => {
      * soixante-quatre dans un pas de file, et le panneau était reconstruit
      * soixante-quatre fois — quadratique, dans le ticker de drainage.
      */
+    // TP2 : le panneau est retiré, la pellicule est la seule liste — ouverte,
+    // pour qu'elle ait à se reconstruire (fermée, elle ne rend rien).
+    const pelliculeOuverteIci = await page.evaluate(() => document.getElementById('rep-liste') === null && document.getElementById('pellicule')?.classList.contains('ouvert') === false)
+    if (pelliculeOuverteIci) {
+      await page.click('#btn-reperes')
+      await page.waitForTimeout(150)
+    }
     const rafale = await page.evaluate(async () => {
       const avant = window.__encre.reperesOps.rendus()
       const noeudsAvant = window.__encre.noeuds().taille
@@ -2713,7 +2720,9 @@ await jouer('BANC — API interne window.encre', async (j) => {
         rendusApres: window.__encre.reperesOps.rendus() - avant,
         noeudsAvant,
         noeudsApres: window.__encre.noeuds().taille,
-        rangees: document.querySelectorAll('#rep-liste .rep-rangee:not(.predefini)').length,
+        rangees: document.getElementById('rep-liste') !== null
+          ? document.querySelectorAll('#rep-liste .rep-rangee:not(.predefini)').length
+          : document.querySelectorAll('#pel-defile .pel-carte[data-id]').length,
       }
     })
     j.cas('T7 · 64 `reperes.creer` ne reconstruisent le panneau qu’UNE fois, et la liste est complète après',
@@ -2724,6 +2733,10 @@ await jouer('BANC — API interne window.encre', async (j) => {
     j.cas('contre-preuve · « le panneau se reconstruit une fois PAR repère » doit TOMBER',
       'au moins 64 reconstructions pour 64 poses', `${rafale.rendusApres} reconstruction(s)`,
       rafale.rendusApres >= 64, { contrePreuve: true })
+    if (pelliculeOuverteIci) {
+      await page.click('#btn-reperes')
+      await page.waitForTimeout(150)
+    }
     j.cas('T7 · une rafale de repères sur un nœud DÉJÀ matérialisé n’ajoute aucun nœud',
       'table des nœuds inchangée', `${rafale.noeudsAvant} → ${rafale.noeudsApres}`,
       rafale.noeudsApres === rafale.noeudsAvant)

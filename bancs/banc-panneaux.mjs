@@ -66,11 +66,13 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
 import { jouer, refuserPortProtege } from './harnais.mjs'
-import { ANCRE_REPERES, ouvrirGuides, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
+import { ANCRE_REPERES, gestionParMenu, ouvrirGuides, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 refuserPortProtege(BASE, 'banc-panneaux')
+/** TP2 : la gestion des Repères est le MENU d'une carte (⚙ et `#reperes` retirés). */
+const TP2 = await gestionParMenu(BASE)
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null
 const MAINS = (process.env.MAINS ?? 'droite,gauche').split(',')
 const TAILLES = [
@@ -233,20 +235,60 @@ const CAS = [
   { ...actions('prefs'), nom: 'actions-texte160', echelle: 1.6 },
   parBouton('ajust-menu', '#ajust', '#btn-ajust', '.pop-titre'),
   // TP1 : le panneau Repères s'ouvre par ⚙ de la pellicule, et pointe vers lui.
-  { nom: 'reperes-vide', racine: '#reperes', ancre: ANCRE_REPERES, entetes: '.pop-titre, .rep-barre', setup: (p) => ouvrirReperes(p) },
-  {
-    nom: 'reperes-40',
-    racine: '#reperes',
-    ancre: ANCRE_REPERES,
-    entetes: '.pop-titre, .rep-barre',
-    asc: true,
-    setup: async (p) => {
-      await p.evaluate(() => { for (let i = 0; i < 40; i++) window.__encre.reperesOps.ajouter('Repère ' + i) })
-      await ouvrirReperes(p)
-      const n = await p.evaluate(() => window.__encre.reperes().reperes.length)
-      return { premisse: n >= 40, mesure: `${n} repère(s)` }
-    },
-  },
+  // TP2 : il est retiré, la gestion est le MENU d'une carte (appui long, ici le
+  // clic droit), qui pointe vers sa carte — même contrat de surface : le menu
+  // d'un repère, et sa page « Ranger dans… » à QUARANTE dossiers, qui défile
+  // DEDANS en gardant son en-tête (le pendant des 40 rangées d'avant).
+  ...(TP2
+    ? [
+      {
+        nom: 'reperes-menu',
+        racine: '#pel-menu',
+        ancre: ANCRE_REPERES,
+        setup: async (p) => {
+          await p.evaluate(() => { for (let i = 0; i < 3; i++) window.__encre.reperesOps.ajouter('Repère ' + i) })
+          await ouvrirReperes(p)
+          const m = await p.evaluate(() => document.getElementById('pel-menu')?.hidden === false && document.querySelector('#pel-defile [aria-expanded="true"]') !== null)
+          return { premisse: m, mesure: m ? 'menu de carte ouvert' : 'menu de carte ABSENT' }
+        },
+      },
+      {
+        nom: 'reperes-ranger-40',
+        racine: '#pel-menu',
+        ancre: ANCRE_REPERES,
+        entetes: '.pel-menu-tete',
+        asc: true,
+        setup: async (p) => {
+          await p.evaluate(() => {
+            const E = window.__encre
+            for (let i = 0; i < 40; i++) {
+              const r = E.reperesOps.ajouter('Repère ' + i)
+              if (r !== null) E.reperesOps.nouveauDossier(r.id)
+            }
+          })
+          await ouvrirReperes(p)
+          await p.locator('#pel-menu button', { hasText: 'Ranger dans' }).first().click()
+          const n = await p.evaluate(() => ({ dossiers: window.__encre.reperes().dossiers.length, rangees: document.querySelectorAll('#pel-menu .pel-menu-corps button').length }))
+          return { premisse: n.dossiers >= 40 && n.rangees >= 42, mesure: `${n.dossiers} dossier(s), ${n.rangees} rangée(s)` }
+        },
+      },
+    ]
+    : [
+      { nom: 'reperes-vide', racine: '#reperes', ancre: ANCRE_REPERES, entetes: '.pop-titre, .rep-barre', setup: (p) => ouvrirReperes(p) },
+      {
+        nom: 'reperes-40',
+        racine: '#reperes',
+        ancre: ANCRE_REPERES,
+        entetes: '.pop-titre, .rep-barre',
+        asc: true,
+        setup: async (p) => {
+          await p.evaluate(() => { for (let i = 0; i < 40; i++) window.__encre.reperesOps.ajouter('Repère ' + i) })
+          await ouvrirReperes(p)
+          const n = await p.evaluate(() => window.__encre.reperes().reperes.length)
+          return { premisse: n >= 40, mesure: `${n} repère(s)` }
+        },
+      },
+    ]),
   ...['aucun', 'symetrie', 'grille', 'iso', 'points', 'perspective'].map(guides),
   { ...guides('grille'), nom: 'guides-texte160', echelle: 1.6 },
   { nom: 'texte', racine: '#texte', ancre: '#btn-actions', entetes: '.pop-titre', setup: (p) => ouvrirTexte(p) },

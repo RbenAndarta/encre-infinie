@@ -58,11 +58,48 @@ async function clic(ctx, sel) {
   await ctx.harnais.frame(ctx.page, 2)
 }
 
-/** L'état du panneau des repères, tel que l'écran le montre. */
+/** L'état du panneau des repères, tel que l'écran le montre.
+ *
+ * TP2 (bloc 7) : le panneau est retiré, la liste des repères EST la pellicule
+ * — mêmes champs, lus sur ses cartes (`tp2: true`) : une « rangée » est une
+ * carte (son centre pour la viser), le fantôme et le trait de dépôt sont ceux
+ * du glisser de la bande, l'étage et l'échelle se lisent dans le survol de la
+ * carte (TP1 : plus de badge ni de chiffre sur elle). */
 const panneau = (page) =>
   page.evaluate(() => {
     const p = document.getElementById('reperes')
-    if (p === null) return null
+    if (p === null) {
+      const d = document.getElementById('pel-defile')
+      if (d === null) return null
+      const r = d.getBoundingClientRect()
+      const g = document.querySelector('#pel-fantome .pel-carte')
+      const t = document.getElementById('pel-depot')
+      const rangees = [...d.querySelectorAll('.pel-carte[data-id]')].map((c, i) => {
+        const b = c.getBoundingClientRect()
+        const et = /étage (\d+|inconnu)/.exec(c.title)
+        return {
+          stack: i, id: Number(c.dataset.id), nom: c.querySelector('.pel-nom')?.textContent ?? '',
+          top: b.top, bottom: b.bottom, h: b.height, left: b.left, w: b.width, nomX: b.left + b.width / 2,
+          etage: et === null ? null : (et[1] === 'inconnu' ? 'é?' : `é${et[1]}`),
+          zoom: c.title.split(' · ')[1] ?? null,
+        }
+      })
+      return {
+        tp2: true,
+        ouvert: document.getElementById('pellicule').classList.contains('ouvert'),
+        rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+        scrollLeft: d.scrollLeft, scrollWidth: d.scrollWidth, clientWidth: d.clientWidth,
+        ghost: g === null ? null : { left: g.getBoundingClientRect().left, top: g.getBoundingClientRect().top },
+        trait: t === null || t.hidden ? null : { left: t.getBoundingClientRect().left },
+        glisse: d.querySelectorAll('.glisse').length,
+        nbGhost: document.querySelectorAll('#pel-fantome').length,
+        nbGap: document.querySelectorAll('#pel-depot').length,
+        rangees,
+        ordre: rangees.map((x) => x.nom),
+        entetes: [...d.querySelectorAll('.pel-dossier-titre')].map((e) => e.textContent.replace(/^[▾▸] /, '')),
+        doc: window.__encre.reperes().reperes.map((x) => x.nom),
+      }
+    }
     const r = p.getBoundingClientRect()
     const g = p.querySelector('.drag-ghost')
     const gap = p.querySelector('.drop-gap')
@@ -112,16 +149,19 @@ async function ouvrirReperes(ctx) {
     return p === null ? null : p.classList.contains('ouvert')
   })
   if (pellicule !== true) await clic(ctx, '#btn-reperes')
-  if (pellicule !== null) await clic(ctx, '#pel-gerer')
+  // TP2 : pas de ⚙ — la pellicule EST la liste.
+  if (pellicule !== null && (await centre(ctx.page, '#pel-gerer')) !== null) await clic(ctx, '#pel-gerer')
   return panneau(ctx.page)
 }
 
-/** Sème des repères par le vrai bouton « ＋ » jusqu'à ce que le panneau déborde. */
+/** Sème des repères par le vrai bouton « ＋ » jusqu'à ce que le panneau déborde
+ * (TP2 : le « + » de la pellicule, jusqu'à ce que la BANDE déborde). */
 async function semer(ctx, min = 15, max = 40, deborder = true) {
   let e = await ouvrirReperes(ctx)
   let n = 0
-  while (n < max && (n < min || (deborder && e.scrollHeight <= e.clientHeight + 120))) {
-    await ctx.page.click('#rep-ajouter')
+  const deborde = (x) => (x.tp2 ? x.scrollWidth > x.clientWidth + 120 : x.scrollHeight > x.clientHeight + 120)
+  while (n < max && (n < min || (deborder && !deborde(e)))) {
+    await ctx.page.click(e.tp2 ? '#pel-ajouter' : '#rep-ajouter')
     n++
     e = await panneau(ctx.page)
   }
@@ -134,6 +174,30 @@ const rangeeSaisissable = (e, minStack = 0) =>
   // `+ 140` (G20, 2026-09-02) : depuis que lâcher HORS du panneau ANNULE, le geste de −100 px
   // doit rester dans la liste — on prend une rangée plus basse, les 7 étapes sont conservées.
   e.rangees.find((r) => r.stack >= minStack && r.top > e.rect.y + 140 && r.bottom < e.rect.y + e.rect.h - 120) ?? null
+
+/** TP2 : une carte de la bande ENTIÈREMENT visible, loin des bords qui la font
+ * défiler, d'index ≥ `min`. */
+const carteSaisissable = (e, min = 0) =>
+  e.rangees.find((c) => c.stack >= min && c.left >= e.rect.x + 60 && c.left + c.w <= e.rect.x + e.rect.w - 60) ?? null
+
+/** TP2 : l'appui long qui SOULÈVE une carte (tenu 650 ms réelles, puis un
+ * premier mouvement) — le pendant de « presser puis bouger » d'une rangée. */
+async function soulever(ctx, c, dx = 40) {
+  await presser(ctx.cdp, c.nomX, c.top + c.h / 2)
+  await dodo(ctx.page, 650)
+  await bouger(ctx.cdp, c.nomX + dx, c.top + c.h / 2)
+  await ctx.harnais.frame(ctx.page, 1)
+}
+
+/** TP2 : le repère que le trait de dépôt annonce (la 1re carte non soulevée à
+ * sa droite), ou `null` (fin de bande). */
+const annonceBande = (page) => page.evaluate(() => {
+  const t = document.getElementById('pel-depot')
+  if (t === null || t.hidden) return undefined
+  const x = t.getBoundingClientRect().left
+  const c = [...document.querySelectorAll('#pel-defile .pel-carte[data-id]:not(.glisse)')].find((e) => e.getBoundingClientRect().left >= x - 1)
+  return c === undefined ? null : c.querySelector('.pel-nom')?.textContent ?? null
+})
 
 const docReperes = (page) =>
   page.evaluate(() =>
@@ -329,6 +393,70 @@ async function pxEcran(page, hex) {
   }, [buf.toString('base64'), hex])
 }
 
+/**
+ * J1 SUR TP2 — le même contrat, sur la BANDE : semée par son « + » jusqu'à
+ * déborder, défilée à la molette, une carte soulevée à l'appui long et glissée
+ * de côté en 7 étapes ; le fantôme sous la pointe (|gauche − (pointeur −
+ * grabDX)| ≤ 1,5 px), le dépôt là où le trait l'annonçait, liste = document,
+ * sortie propre ; et la contre-preuve du fantôme poussé de 30 px.
+ */
+async function jouerJ1Bande(ctx, n, e0) {
+  const { page, cdp, j } = ctx
+  j.note(`TP2 · semis : ${n} repères · bande ${e0.scrollWidth} px pour ${e0.clientWidth} px`)
+  if (!j.cas('PRÉMISSE — bande ouverte et débordante', 'scrollWidth > clientWidth', `${e0.scrollWidth} / ${e0.clientWidth}`, e0.ouvert && e0.scrollWidth > e0.clientWidth)) return { verdict: 'KO', preuve: 'la scène ne se monte pas' }
+  for (let i = 0; i < 3; i++) await molette(cdp, e0.rect.x + e0.rect.w / 2, e0.rect.y + e0.rect.h / 2, 0, 120)
+  await ctx.harnais.frame(page, 2)
+  await dodo(page, 150)
+  const e1 = await panneau(page)
+  if (!j.cas('PRÉMISSE — la molette a défilé la bande', 'scrollLeft > 0', `scrollLeft ${arr(e1.scrollLeft)}`, e1.scrollLeft > 0)) return { verdict: 'KO', preuve: 'la bande ne défile pas à la molette' }
+  const cible = carteSaisissable(e1)
+  if (cible === null) { j.cas('PRÉMISSE — une carte saisissable', 'une', 'aucune', false); return { verdict: 'KO', preuve: 'aucune carte visible à saisir' } }
+  const x0 = cible.nomX
+  const y = cible.top + cible.h / 2
+  const grabDX = x0 - cible.left
+  await presser(cdp, x0, y)
+  await dodo(page, 650)
+  let ecartMax = 0, dernierX = x0, dernier = null
+  // La première étape DÉPASSE le seuil d'armement (8 px de tolérance de l'appui
+  // long, contre 6 px au glisser des rangées) — comme le -8 d'avant dépassait le sien.
+  for (const dx of [10, 20, 35, 50, 65, 80, 100]) {
+    const px = x0 + dx
+    await bouger(cdp, px, y)
+    await ctx.harnais.frame(page, 1)
+    const e = await panneau(page)
+    dernier = e; dernierX = px
+    if (e.ghost === null) { j.cas(`dx=${dx} — un fantôme existe`, 'un', 'aucun', false); continue }
+    const ecart = e.ghost.left - (px - grabDX)
+    ecartMax = Math.max(ecartMax, Math.abs(ecart))
+    j.cas(`dx=${dx} — le fantôme est sous la pointe`, `écart ≤ ${TOL} px`, `écart ${arr(ecart)} px (scrollLeft ${arr(e.scrollLeft)})`, Math.abs(ecart) <= TOL)
+    if (dx === 65) await ctx.capture('glisser')
+  }
+  const sabote = await page.evaluate(() => {
+    const g = document.getElementById('pel-fantome')
+    if (g === null) return null
+    g.style.translate = '30px 0'
+    const l = g.querySelector('.pel-carte').getBoundingClientRect().left
+    g.style.translate = ''
+    return l
+  })
+  j.cas('CONTRE-PREUVE — fantôme poussé de 30 px', `écart ≤ ${TOL}`, sabote === null ? 'aucun fantôme' : `écart ${arr(sabote - (dernierX - grabDX))}`, sabote !== null && Math.abs(sabote - (dernierX - grabDX)) <= TOL, { contrePreuve: true })
+  const annonce = await annonceBande(page)
+  await relacher(cdp, dernierX, y)
+  await ctx.harnais.frame(page, 2)
+  const apres = await panneau(page)
+  const i = apres.doc.indexOf(cible.nom)
+  const suivant = apres.doc[i + 1] ?? null
+  j.cas('dépôt — la carte atterrit dans le DOCUMENT là où le trait l’annonçait', `avant « ${annonce} »`, `avant « ${suivant} »`, annonce !== undefined && suivant === annonce && dernier !== null)
+  j.cas('dépôt — liste rendue = document', 'identiques', apres.ordre.join(',') === apres.doc.join(',') ? 'identiques' : 'DIFFÈRENT', apres.ordre.join(',') === apres.doc.join(','))
+  j.cas('sortie propre après le lâché', '0 fantôme · 0 trait · 0 estompée', `${apres.nbGhost} · ${apres.nbGap} · ${apres.glisse}`, apres.nbGhost === 0 && apres.nbGap === 0 && apres.glisse === 0)
+  await ctx.capture('apres-depot')
+  return {
+    verdict: 'OK',
+    preuve: `TP2 · bande défilée de ${arr(e1.scrollLeft)} px, 7 étapes : écart max ${arr(ecartMax)} px ; « ${cible.nom} » déposée avant « ${suivant} », annoncé par le trait ; capture glisser : fantôme sous le curseur, trait de dépôt`,
+    note: 'TP2 : le panneau est retiré, la liste est la pellicule. Non couvert : stylet Wacom, deux doigts.',
+  }
+}
+
 /* ───────────────────────────────── J1 ───────────────────────────────── */
 
 export const PARCOURS = {
@@ -341,6 +469,7 @@ export const PARCOURS = {
     async jouer(ctx) {
       const { page, cdp, j } = ctx
       const { n, e: e0 } = await semer(ctx)
+      if (e0.tp2) return jouerJ1Bande(ctx, n, e0)
       j.note(`semis : ${n} repères · contenu ${e0.scrollHeight} px pour ${e0.clientHeight} px`)
       if (!j.cas('PRÉMISSE — panneau ouvert et débordant', 'scrollHeight > clientHeight', `${e0.scrollHeight} / ${e0.clientHeight}`, e0.ouvert && e0.scrollHeight > e0.clientHeight)) return { verdict: 'KO', preuve: 'la scène ne se monte pas' }
       // Deux crans de molette DANS le panneau (défilement natif).
@@ -406,6 +535,13 @@ export const PARCOURS = {
       j.note(`semis : ${n} repères`)
       const armer = async () => {
         const e = await ouvrirReperes(ctx)
+        if (e.tp2) {
+          // TP2 : la carte se soulève à l'appui long, puis glisse de côté.
+          const c = carteSaisissable(e, 3)
+          if (c === null) return null
+          await soulever(ctx, c)
+          return { x: c.nomX + 40, y: c.top + c.h / 2, nom: c.nom, stack: c.stack, pend: await panneau(page), tp2: true }
+        }
         const r = rangeeSaisissable(e, 3)
         if (r === null) return null
         await presser(cdp, r.nomX, r.top + r.h / 2)
@@ -469,9 +605,11 @@ export const PARCOURS = {
       doc0 = await docReperes(page)
       a = await armer()
       if (a !== null) {
-        await bouger(cdp, a.x, a.y - 200)
+        // TP2 : la bande se range de côté — trois cartes plus loin.
+        const fin = a.tp2 ? { x: a.x + 360, y: a.y } : { x: a.x, y: a.y - 200 }
+        await bouger(cdp, fin.x, fin.y)
         await ctx.harnais.frame(page, 1)
-        await relacher(cdp, a.x, a.y - 200)
+        await relacher(cdp, fin.x, fin.y)
         await ctx.harnais.frame(page, 2)
         const d = await docReperes(page)
         j.cas('garde — un glisser mené à terme déplace bien', 'document changé', d.join(',') !== doc0.join(',') ? 'changé' : 'IDENTIQUE (oracle aveugle)', d.join(',') !== doc0.join(','))
@@ -587,11 +725,21 @@ export const PARCOURS = {
       const derniere = e.rangees[e.rangees.length - 1]
       const premiere = e.rangees[0]
       const ordreAvant = (await docReperes(page)).join(',')
-      await presser(cdp, derniere.nomX, derniere.top + derniere.h / 2)
-      await bouger(cdp, derniere.nomX, derniere.top + derniere.h / 2 - 20)
-      await bouger(cdp, derniere.nomX, premiere.top + 4)
-      await ctx.harnais.frame(page, 1)
-      await relacher(cdp, derniere.nomX, premiere.top + 4)
+      if (e.tp2) {
+        // TP2 : la dernière carte soulevée à l'appui long, glissée avant la première.
+        await soulever(ctx, derniere, -20)
+        for (let k = 1; k <= 6; k++) {
+          await bouger(cdp, derniere.nomX + ((premiere.left + 6 - derniere.nomX) * k) / 6, derniere.top + derniere.h / 2)
+          await ctx.harnais.frame(page, 1)
+        }
+        await relacher(cdp, premiere.left + 6, derniere.top + derniere.h / 2)
+      } else {
+        await presser(cdp, derniere.nomX, derniere.top + derniere.h / 2)
+        await bouger(cdp, derniere.nomX, derniere.top + derniere.h / 2 - 20)
+        await bouger(cdp, derniere.nomX, premiere.top + 4)
+        await ctx.harnais.frame(page, 1)
+        await relacher(cdp, derniere.nomX, premiere.top + 4)
+      }
       await ctx.harnais.frame(page, 2)
       const ordreApres = (await docReperes(page)).join(',')
       j.cas('les rangées rafraîchies sont VIVANTES (un glisser change l’ordre)', 'ordre changé', ordreApres === ordreAvant ? 'inchangé' : `→ ${ordreApres}`, ordreApres !== ordreAvant)
@@ -640,7 +788,8 @@ export const PARCOURS = {
       if (!j.cas('PRÉMISSE — la caméra a été déplacée', 'différente de 12345/6789/×2', `x ${arr(cam1.x)} · y ${arr(cam1.y)} · ×${arr(cam1.z)}`, Math.abs(cam1.x - 12345) > 5 || Math.abs(cam1.z - 2) > 0.01)) return { verdict: 'KO', preuve: 'la molette n’a pas déplacé la caméra' }
       const cliquerPredefini = async (mot) => {
         const c = await page.evaluate((m) => {
-          for (const el of document.querySelectorAll('#rep-liste .rep-rangee.predefini')) {
+          // TP2 : les prédéfinis sont les trois premières cartes de la pellicule.
+          for (const el of document.querySelectorAll('#rep-liste .rep-rangee.predefini, #pel-defile .pel-carte.predefini')) {
             if (!el.textContent.includes(m)) continue
             const r = el.getBoundingClientRect()
             return { x: r.left + Math.min(40, r.width / 2), y: r.top + r.height / 2 }
@@ -783,7 +932,8 @@ export const PARCOURS = {
       j.cas('ro — le zoom reste libre', 'tzoom monte', `×${arr(c1.z)} → ×${arr(c2.z)}`, c2.z > c1.z * 1.2)
       // Panneaux.
       await ouvrirReperes(ctx)
-      const ouvert = await page.evaluate(() => document.getElementById('reperes').classList.contains('ouvert'))
+      // TP2 : la gestion des Repères est la pellicule.
+      const ouvert = await page.evaluate(() => (document.getElementById('reperes') ?? document.getElementById('pellicule')).classList.contains('ouvert'))
       j.cas('ro — un panneau s’ouvre', 'Repères ouvert', `${ouvert}`, ouvert)
       await clic(ctx, '#btn-reperes')
       // Pipette : alt + clic sur l'encre de A (après retour à la vue initiale).
@@ -916,8 +1066,10 @@ export const PARCOURS = {
       j.cas('molette longue — la caméra est descendue à l’étage 1', 'node 1, overlay « 1 · … »', `node ${cam.node} après ${crans} crans · overlay « ${o1.ligne} »`, cam.node === 1 && /^1 ·/.test(o1.ligne ?? ''))
       if (cam.node !== 1) return { verdict: 'KO', preuve: `pas d’étage 1 après ${crans} crans (node ${cam.node})` }
       // Poser un repère, lire sa ligne.
-      await ouvrirReperes(ctx)
-      await page.click('#rep-ajouter')
+      const ePose = await ouvrirReperes(ctx)
+      // TP2 : le « + » de la pellicule.
+      const POSER = ePose.tp2 ? '#pel-ajouter' : '#rep-ajouter'
+      await page.click(POSER)
       await ctx.harnais.frame(page, 2)
       const e1 = await panneau(page)
       // Le repère POSÉ s'insère en tête (index 0 du document = haut de la liste).
@@ -966,7 +1118,7 @@ export const PARCOURS = {
       await converger(page)
       const camF2 = await page.evaluate(() => window.__encre.etageCam().node)
       j.cas('f (bis) — retour à la racine avant de poser le repère de contraste', 'node 0', `node ${camF2}`, camF2 === 0)
-      await page.click('#rep-ajouter')
+      await page.click(POSER)
       await ctx.harnais.frame(page, 2)
       const e3 = await panneau(page)
       const racine = e3.rangees[0]

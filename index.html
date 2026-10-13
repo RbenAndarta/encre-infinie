@@ -452,7 +452,6 @@
         left: auto;
         right: 298px;
       }
-      html[data-main='gauche'] #reperes,
       html[data-main='gauche'] #guides,
       html[data-main='gauche'] #texte {
         left: auto;
@@ -3298,8 +3297,8 @@
         display: none;
       }
       /* SUPPRESSION ARMÉE (constat C1) : le `×` d'une zone passe à `✓` et prend
-         la couleur de danger, exactement comme celui d'un repère
-         (`#reperes .rep-actions button.arme`). Une seule signalétique pour un
+         la couleur de danger, exactement comme le « Supprimer » armé du menu
+         d'un repère (`#pel-menu button.arme`). Une seule signalétique pour un
          seul geste — un second rouge dirait qu'il s'agit d'autre chose. */
       #sel-zones button.arme {
         border-color: var(--arme-bord);
@@ -4620,158 +4619,13 @@
         color: var(--sur-accent);
         font-weight: 600;
       }
-      /* ————— Repères (vague 7, tranche 5) : popover de navigation. Les trois
-         classes du glisser (`glisse`, `drag-ghost`, `drop-gap`) sont exigées par
-         `rowdrag.ts` — elles sont ici, jamais en ligne (leçon n°83 : un style en
-         ligne neutralise silencieusement la feuille). ————— */
-      #reperes {
-        /* Sous le bloc propre à Encre (P6), cf. `#guides`. Il n'avait aucune
-           cote horizontale : sa place statique (le bord gauche) tombait sous son
-           bouton tant que celui-ci suivait la Galerie. */
-        left: 310px;
-        width: 280px;
-        /* Bloc 7, T2 : la coquille ne défile plus, son corps oui — titre et
-           barre d'ajout restent à l'écran. */
-        max-height: min(70vh, var(--pose-max-h, 100vh));
-        position: fixed;
-      }
-      #reperes .rep-barre {
-        display: flex;
-        gap: 6px;
-        margin-bottom: 8px;
-      }
-      #reperes .rep-barre button {
-        flex: 1 1 auto;
-      }
-      #rep-liste {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        margin-bottom: 8px;
-      }
-      #reperes .rep-predefinis {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        padding-bottom: 6px;
-        margin-bottom: 4px;
-        border-bottom: 1px solid var(--separateur);
-      }
-      #reperes .rep-rangee {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 4px 6px;
-        border-radius: var(--rayon-petit);
-        background: var(--surface);
-        cursor: pointer;
-        user-select: none;
-      }
-      #reperes .rep-rangee:hover {
-        background: var(--surface-survol);
-      }
-      #reperes .rep-rangee.predefini {
-        background: transparent;
-      }
-      #reperes .rep-rangee.membre {
-        margin-left: 16px;
-      }
-      #reperes .rep-nom {
-        flex: 1 1 auto;
-        font-size: 0.75rem;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      #reperes input[type='text'] {
-        flex: 1 1 auto;
-        background: var(--charbon);
-        color: var(--texte);
-        border: 1px solid var(--accent);
-        border-radius: var(--rayon-petit);
-        padding: 1px 5px;
-        font-size: 0.75rem;
-        min-width: 0;
-      }
-      #reperes .rep-zoom {
-        font: var(--t-note)/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: var(--texte-doux);
-        flex: none;
-      }
-      #reperes .rep-actions {
-        display: flex;
-        gap: 2px;
-        flex: none;
-      }
-      #reperes .rep-actions button {
-        background: transparent;
-        color: var(--texte-doux);
-        border: 1px solid transparent;
-        border-radius: var(--rayon-petit);
-        width: 22px;
-        height: 22px;
-        padding: 0;
-        font-size: 0.6875rem;
-        line-height: 1;
-        cursor: pointer;
-      }
-      #reperes .rep-actions button:hover {
-        border-color: var(--bord);
-        color: var(--texte);
-      }
-      #reperes .rep-actions button.arme {
-        border-color: var(--arme-bord);
-        color: var(--arme-texte);
-      }
-      #reperes .rep-dossier {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        padding: 3px 6px;
-        margin-top: 4px;
-        border-radius: var(--rayon-petit);
-        background: var(--surface-basse);
-        font-weight: 600;
-      }
-      #reperes .rep-pli {
-        background: transparent;
-        border: none;
-        color: var(--texte-doux);
-        cursor: pointer;
-        padding: 0 2px;
-        font-size: 0.6875rem;
-      }
-      #reperes .rep-vide {
-        margin: 6px 2px;
-        font-size: 0.6875rem;
-        color: var(--texte-doux);
-      }
-      #reperes .glisse {
-        opacity: 0.35;
-      }
-      #reperes .drag-ghost {
-        position: absolute;
-        z-index: 5;
-        pointer-events: none;
-        opacity: 0.9;
-        box-shadow: 0 6px 18px var(--ombre-50);
-      }
-      /* CONSOLIDATION : le troisième espace de dépôt de l'app disait 1 px là
-         où les deux autres disent 2 px. Même geste, même signe. */
-      #reperes .drop-gap {
-        border: 2px dashed var(--accent);
-        border-radius: var(--rayon-petit);
-        box-sizing: border-box;
-        margin: 2px 0;
-      }
       /* ————— LA PELLICULE DES REPÈRES (bloc 7, TP1) — la bande basse de
          l'Assistant d'animation de Procreate : des cartes qu'on touche, le
          canvas au-dessus couvert par RIEN (`docs/ui-procreate/5-…` § 5).
          Matériau de BARRE (`--charbon`, comme la barre haute), pas de panneau.
          Sous la barre de sélection (22) : celle-ci répond à un état et ne passe
          jamais dessous. Pendant un vol (`.en-vol`), elle s'efface en fondu — et
-         le panneau de gestion ouvert au-dessus d'elle avec. ————— */
+         le menu d'une carte se ferme (TP2). ————— */
       #pellicule {
         position: fixed;
         left: 0;
@@ -4792,17 +4646,13 @@
       #pellicule.ouvert {
         display: flex;
       }
-      #pellicule.en-vol,
-      #reperes.en-vol {
+      #pellicule.en-vol {
         opacity: 0;
         pointer-events: none;
       }
-      #reperes {
-        transition: opacity 0.2s;
-      }
       /* La bande basse est prise : les pastilles des coins du bas montent
-         au-dessus d'elle (76 px), sinon la pastille de rotation couvrirait ⚙
-         (ou « + » d'un gaucher). Ni la barre de sélection ni sa pastille, dont
+         au-dessus d'elle (76 px), sinon la pastille de rotation couvrirait les
+         dernières cartes (ou « + » d'un gaucher). Ni la barre de sélection ni sa pastille, dont
          la place est calculée (U11) : elles passent DEVANT la pellicule. */
       body:has(#pellicule.ouvert) #pastille-rot {
         bottom: calc(14px + 76px);
@@ -4833,19 +4683,8 @@
         height: 24px;
         display: block;
       }
-      #pellicule > #pel-gerer {
-        width: 44px;
-        background: none;
-      }
       #pellicule > button:hover {
         background: var(--surface-survol);
-      }
-      /* ⚙ porte la pastille quand la gestion est ouverte — le signe `.ouvert`
-         de la barre haute (T9), au même sens. */
-      #pellicule > #pel-gerer.ouvert {
-        border-radius: var(--rayon-pastille);
-        background: var(--accent);
-        color: var(--sur-accent);
       }
       #pel-defile {
         flex: 1 1 auto;
@@ -4860,7 +4699,7 @@
         touch-action: pan-x;
         scrollbar-width: none;
       }
-      #pel-defile .pel-carte {
+      :is(#pel-defile, #pel-fantome) .pel-carte {
         position: relative;
         flex: none;
         width: 112px;
@@ -4876,14 +4715,14 @@
       #pel-defile .pel-carte.inconnu {
         opacity: 0.45;
       }
-      #pel-defile .pel-vignette {
+      :is(#pel-defile, #pel-fantome) .pel-vignette {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
         object-fit: cover;
       }
-      #pel-defile .pel-glyphe {
+      :is(#pel-defile, #pel-fantome) .pel-glyphe {
         position: absolute;
         left: 0;
         right: 0;
@@ -4894,7 +4733,7 @@
       }
       /* Le signet de l'icône Repères, en aplat : la carte d'un repère sans
          vignette (session d'avant, pose par l'API). */
-      #pel-defile .pel-glyphe.signet {
+      :is(#pel-defile, #pel-fantome) .pel-glyphe.signet {
         left: 50%;
         width: 12px;
         height: 16px;
@@ -4902,7 +4741,7 @@
         background: var(--icone);
         clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
       }
-      #pel-defile .pel-nom {
+      :is(#pel-defile, #pel-fantome) .pel-nom {
         position: absolute;
         left: 0;
         right: 0;
@@ -4960,6 +4799,130 @@
         overflow: hidden;
         text-overflow: ellipsis;
         cursor: pointer;
+      }
+      /* ————— LA GESTION DANS LA PELLICULE (bloc 7, TP2) — l'appui long sur
+         une carte ou un titre de dossier ouvre son MENU, posé au-dessus de la
+         bande par `placement.ts`, pointe vers la carte ; glisser après l'appui
+         long SOULÈVE la carte (un fantôme sous la pointe, la carte d'origine
+         estompée, un trait de dépôt entre deux cartes). L'appui tenu ne doit
+         ni sélectionner ni appeler la bulle système du toucher. ————— */
+      #pel-defile .pel-carte,
+      #pel-defile .pel-dossier-titre {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #pel-defile .pel-carte.glisse {
+        opacity: 0.35;
+      }
+      #pel-defile .pel-dossier-titre.depot {
+        color: var(--accent);
+        box-shadow: inset 0 0 0 2px var(--accent);
+        border-radius: var(--rayon-petit);
+      }
+      #pel-fantome {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: 32;
+        pointer-events: none;
+        opacity: 0.9;
+        box-shadow: 0 10px 30px var(--ombre-45);
+      }
+      /* Le trait de dépôt : posé en `fixed` sur une mesure prise au départ du
+         glisser, jamais inséré dans la bande — une marque EN FLUX décalerait les
+         cartes qu'on mesure (leçon n°55). */
+      #pel-depot {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 32;
+        width: 0;
+        border-left: 2px dashed var(--accent);
+        pointer-events: none;
+      }
+      /* Le menu : les rangées du menu d'un calque (13 px, `--t-valeur`), une
+         colonne dont seul le corps défile — la coquille garde sa pointe, qui
+         vit hors de sa boîte (bloc 7, T2). */
+      #pel-menu {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 31;
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        width: max-content;
+        min-width: 200px;
+        max-width: min(320px, var(--pose-max-w, 100vw));
+        /* Un menu long (« Ranger dans… » à quarante dossiers) défile DEDANS
+           plutôt que de monter couvrir la barre du haut. */
+        max-height: min(60vh, var(--pose-max-h, 100vh));
+        padding: 4px;
+        background: var(--panneau);
+        backdrop-filter: var(--flou);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        box-shadow: 0 10px 30px var(--ombre-45);
+        color: var(--texte);
+      }
+      #pel-menu[hidden] {
+        display: none;
+      }
+      #pel-menu .pel-menu-corps {
+        min-height: 0;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
+      }
+      #pel-menu button {
+        display: block;
+        width: 100%;
+        padding: 6px 12px;
+        text-align: left;
+        font-size: var(--t-valeur);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        background: none;
+        border: none;
+        border-radius: var(--rayon-petit);
+        color: var(--texte);
+        cursor: pointer;
+      }
+      #pel-menu button:hover,
+      #pel-menu button:focus-visible {
+        background: var(--surface);
+      }
+      #pel-menu .pel-menu-coche {
+        display: inline-block;
+        width: 1.25em;
+        color: var(--accent);
+        font-weight: 600;
+      }
+      #pel-menu .pel-menu-tete {
+        color: var(--texte-doux);
+        font-weight: 600;
+      }
+      #pel-menu button.danger {
+        color: var(--danger);
+      }
+      /* Supprimer ARMÉ : la signalétique des zones et des brosses (`--arme-*`),
+         un liseré intérieur — la rangée ne saute pas d'un pixel. */
+      #pel-menu button.arme {
+        box-shadow: inset 0 0 0 1px var(--arme-bord);
+        color: var(--arme-texte);
+      }
+      #pel-menu input[type='text'] {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        padding: 6px 8px;
+        font-size: var(--t-valeur);
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--accent);
+        border-radius: var(--rayon-petit);
       }
       /* ————— Galerie (vague 7, tranche 4) : le TROISIÈME panneau plein —
          même gabarit que le Studio (fixe, centré, opaque, z-index 60), parce
@@ -5951,6 +5914,14 @@
           <button id="ref-retirer" class="pop-action sobre" title="Retirer l’image">✕ Retirer</button>
         </div>
         <div class="ui-lecture" data-ui-lignes><div>Temporaire</div><div>Hors export</div></div>
+        <!-- LE LIEN DE LA VUE (TP2) : il vivait dans la gestion des Repères,
+             retirée ; partager une adresse est un partage. Câblé par
+             src/reperes.ts, qui sait composer l'adresse. -->
+        <hr class="exp-sep" />
+        <div class="ui-entete"><h3 class="ui-titre">Lien</h3></div>
+        <button id="rep-lien" class="pop-action sobre" title="Copier une adresse qui rouvre le canvas sur la vue courante">
+          ⧉ Copier le lien de la vue
+        </button>
       </div>
       <!-- Bloc 7, T1a : neuf rangées, mêmes modèles ; sous-pages permanentes. -->
       <div class="hub-vue panneau-corps" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
@@ -6108,6 +6079,7 @@
       <div class="hub-vue panneau-corps" id="hub-vue-aide" role="tabpanel" aria-labelledby="hub-tab-aide">
         <button class="ui-rangee ui-lien" data-ui-aide="aide-navigation"><span class="ui-libelle">Navigation</span><span aria-hidden="true">›</span></button>
         <button class="ui-rangee ui-lien" data-ui-aide="aide-gestes"><span class="ui-libelle">Gestes</span><span aria-hidden="true">›</span></button>
+        <button class="ui-rangee ui-lien" data-ui-aide="aide-reperes"><span class="ui-libelle">Repères</span><span aria-hidden="true">›</span></button>
         <button id="aide-ouvrir" class="ui-rangee ui-lien" title="Ouvre l’aide-mémoire complet (touche ?)"><span class="ui-libelle">Raccourcis clavier (?)</span><span aria-hidden="true">›</span></button>
       </div>
     </div>
@@ -6273,44 +6245,17 @@
         <button id="region-annuler" class="sobre" title="Abandonner (Échap)">Annuler</button>
       </div>
     </div>
-    <!-- REPÈRES (vague 7, T5) : un POPOVER, pas un panneau plein — on navigue
-         en regardant le canvas bouger derrière. Coquille en dur, liste garnie
-         par src/reperes.ts. -->
-    <div id="reperes" class="popover">
-      <div class="pop-titre ui-entete"><h3 class="ui-titre">Repères</h3>
-        <button class="ui-info" data-ui-info aria-label="Aide : Repères" aria-expanded="false" aria-controls="rep-bulle">ⓘ</button>
-        <div class="ui-bulle" id="rep-bulle" role="note" hidden><span class="ui-bulle-texte">Vue enregistrée : centre, zoom et inclinaison.<br>Trois vues calculées, sans enregistrement.</span>
-          <button class="ui-aide-lien" data-ui-aide="aide-reperes">Lire dans l’Aide ›</button>
-        </div>
-      </div>
-      <div class="rep-barre">
-        <button id="rep-ajouter" class="pop-action" title="Enregistrer la vue courante (centre, zoom, inclinaison)">
-          ＋ Poser un repère
-        </button>
-        <button id="rep-dossier" class="pop-action sobre" title="Créer un dossier — glisse ensuite des repères dedans">
-          🗂 Dossier
-        </button>
-      </div>
-      <div class="panneau-corps">
-        <div id="rep-liste"></div>
-        <button id="rep-lien" class="pop-action sobre" title="Copier une adresse qui rouvre le canvas sur la vue courante">
-          ⧉ Copier le lien de la vue
-        </button>
-        <p class="sel-rgl-note" id="rep-note" hidden></p>
-      </div>
-    </div>
     <!-- LA PELLICULE DES REPÈRES (bloc 7, TP1) : la bande basse que l'icône
          Repères ouvre. Le « + » pose un repère sur la vue, les cartes (garnies
-         par src/reperes.ts) y emmènent en vol, ⚙ ouvre la gestion (#reperes). -->
+         par src/reperes.ts) y emmènent en vol. TP2 : la gestion est dans le
+         menu d'une carte (appui long, clic droit, touche Menu) — #pel-menu. -->
     <div id="pellicule" role="toolbar" aria-label="Repères">
       <button id="pel-ajouter" title="Poser un repère sur la vue">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11"/></svg>
       </button>
       <div id="pel-defile"></div>
-      <button id="pel-gerer" title="Gérer les repères — renommer, recentrer, ranger, supprimer, liens">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor"><circle cx="10" cy="10" r="6.2" stroke-width="2.6" stroke-dasharray="2.43 2.44"/><circle cx="10" cy="10" r="4.6" stroke-width="1.5"/><circle cx="10" cy="10" r="1.6" stroke-width="1.5"/></svg>
-      </button>
     </div>
+    <div id="pel-menu" role="menu" hidden></div>
     <!-- GUIDES DE DESSIN (vague 8, T1) : l'écran d'édition, COMMUN à tous les
          modes de guide (les tranches 8.2-8.4 ajouteront des boutons de mode et
          des kinds, pas un second éditeur). Coquille en dur, état posé par
@@ -6981,9 +6926,10 @@
 <p>Un guide trop loin ou posé à une autre profondeur du zoom peut être invisible. Pour une grille, l’assistance suit encore les directions si elle est allumée ; pour la symétrie, rien n’est tracé ni répliqué. Rechoisir le mode ramène le guide au centre en gardant son style. Réinitialiser remet aussi couleur, opacité, épaisseur et inclinaison d’usine.</p>
 <p>Perspective : un point définit l’horizon horizontal ; deux points définissent l’horizon qui les joint ; le troisième est le point vertical. Les points sont déplaçables en touchant leur nœud.</p></section>
           <section id="aide-reperes" tabindex="-1"><h3>Repères</h3>
-            <p>L’icône Repères ouvre une bande en bas de l’écran : toucher une carte y emmène, ← et → passent au repère voisin, ⚙ ouvre la gestion.</p>
-            <p>Poser un repère enregistre la vue courante : son centre, son zoom et son inclinaison. Les trois vues du haut sont calculées à la volée, jamais enregistrées.</p>
-            <p>Créer un dossier, puis y glisser des repères, permet de les ranger. Copier le lien de la vue donne une adresse qui rouvre le dessin à cette vue.</p>
+            <p>L’icône Repères ouvre une bande en bas de l’écran : toucher une carte y emmène, ← et → passent au repère voisin. Le « + » pose un repère sur la vue courante : son centre, son zoom et son inclinaison. Les trois premières cartes sont calculées à la volée, jamais enregistrées.</p>
+            <p>Un appui long sur une carte (clic droit à la souris, touche Menu ou Maj+F10 au clavier) ouvre son menu : renommer, mettre à jour avec la vue courante, dupliquer, copier le lien du repère, ranger dans un dossier, supprimer. Supprimer demande un second appui.</p>
+            <p>Après l’appui long, glisser la carte la déplace dans la bande ; la lâcher sur le titre d’un dossier l’y range. La lâcher hors de la bande, ou Échap, annule le glisser. Un appui long sur le titre d’un dossier permet de le renommer ou de le supprimer : ses repères restent, hors dossier.</p>
+            <p>Copier le lien de la vue, dans Actions › Partager, donne une adresse qui rouvre le dessin à la vue courante.</p>
           </section>
           <section id="aide-ajustements" tabindex="-1"><h3>Ajustements et masque</h3>
         <p class="sel-rgl-note aj-moitie">

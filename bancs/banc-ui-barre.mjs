@@ -45,7 +45,7 @@
 import { reglerMainPreference } from './prefs-pilote.mjs'
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, recharger } from './pilote.mjs'
-import { choisirCoupe, ouvrirGuides, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
+import { choisirCoupe, ouvrirGuides, ouvrirPellicule, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
@@ -258,7 +258,10 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
       // 2c — les panneaux s'ouvrent par leur bouton, et se referment.
       // TB : Guides et Texte par leurs portes d'Actions (une fonction, pas un id).
       // TP1 : le panneau Repères par la pellicule et son ⚙ (barre-pilote.mjs).
-      const PANNEAUX = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [ouvrirReperes, 'reperes'], [ouvrirGuides, 'guides'],
+      // TP2 : sans repère, la gestion des Repères EST la pellicule (le menu
+      // d'une carte n'a rien à gérer) — c'est elle que l'icône doit ouvrir.
+      const idRep = await page.evaluate(() => (document.getElementById('reperes') !== null ? 'reperes' : 'pellicule'))
+      const PANNEAUX = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [idRep === 'pellicule' ? ouvrirPellicule : ouvrirReperes, idRep], [ouvrirGuides, 'guides'],
         [ouvrirTexte, 'texte'], ['btn-calques', 'calques'], ['btn-couleur', 'palette']]
       const ouverts = {}
       for (const [b, p] of PANNEAUX) {
@@ -284,8 +287,12 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
       // TB : Guides et Texte s'ouvrent depuis Actions — ils se posent SOUS sa clé.
       // TP1 : le panneau Repères s'ouvre par ⚙ de la pellicule — c'est au droit
       // de ⚙ qu'il doit se poser (au droit de l'icône sur la base).
-      const ancreRep = await page.evaluate(() => (document.getElementById('pel-gerer') !== null ? 'pel-gerer' : 'btn-reperes'))
-      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [ancreRep, 'reperes', ouvrirReperes], ['btn-actions', 'guides', ouvrirGuides], ['btn-actions', 'texte', ouvrirTexte]]
+      // TP2 : la gestion est le menu d'une carte, posé au droit de SA carte
+      // (celle qui porte `aria-expanded`) — il lui faut un repère à gérer.
+      const tp2 = await page.evaluate(() => document.getElementById('pel-menu') !== null)
+      if (tp2) await page.evaluate(() => { if (window.__encre.reperes().reperes.length === 0) window.__encre.reperesOps.ajouter('Repère') })
+      const ancreRep = tp2 ? '#pel-defile [aria-expanded="true"]' : await page.evaluate(() => (document.getElementById('pel-gerer') !== null ? 'pel-gerer' : 'btn-reperes'))
+      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [ancreRep, tp2 ? 'pel-menu' : 'reperes', ouvrirReperes], ['btn-actions', 'guides', ouvrirGuides], ['btn-actions', 'texte', ouvrirTexte]]
       const ancrage = async () => {
         const out = {}
         for (const [b, p, porte] of ANCRES) {
@@ -293,13 +300,18 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
           else await page.click(`#${b}`)
           await attendre(page, 150)
           out[p] = await page.evaluate(([bi, pi]) => {
-            const rb = document.getElementById(bi).getBoundingClientRect()
+            const rb = (document.getElementById(bi) ?? document.querySelector(bi)).getBoundingClientRect()
             const rp = document.getElementById(pi).getBoundingClientRect()
             const x = rb.left + rb.width / 2
             return { x: Math.round(x), panneau: [Math.round(rp.left), Math.round(rp.right)], dessous: rp.width > 0 && x >= rp.left + 8 && x <= rp.right - 8 }
           }, [b, p])
           await page.keyboard.press('Escape')
           await attendre(page, 120)
+          // TP2 : Échap n'a fermé que le menu — un second, la pellicule.
+          if (p === 'pel-menu' && await page.evaluate(() => document.getElementById('pellicule')?.classList.contains('ouvert') === true)) {
+            await page.keyboard.press('Escape')
+            await attendre(page, 120)
+          }
           if (porte === undefined && await page.evaluate((i) => document.getElementById(i)?.classList.contains('ouvert') === true, p)) {
             await page.click(`#${b}`)
             await attendre(page, 120)

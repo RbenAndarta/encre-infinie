@@ -1048,7 +1048,9 @@ const POPOVERS = [
   // `pellicule` (bloc 7, TP1) = la bande basse des Repères : FLOTTANTE pour
   // toujours (`reperes.ts`), elle n'hérite que d'Échap, de la fermeture par
   // les panneaux pleins et de l'indicateur du bouton — et d'aucune pose.
-  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'sel-plus', 'actions', 'reperes', 'guides', 'texte', 'ajust',
+  // L'ancien panneau `reperes` est retiré (TP2) : sa gestion vit dans le menu
+  // d'une carte de la pellicule, qui n'est pas un popover de la famille.
+  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'sel-plus', 'actions', 'guides', 'texte', 'ajust',
   'pellicule',
 ] as const
 
@@ -1203,10 +1205,9 @@ const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
   calques: 'btn-calques',
   'sel-plus': 'btn-sel-plus',
   actions: 'btn-actions',
-  // TP1 : l'icône Repères porte la PELLICULE ; le panneau de gestion s'ouvre
-  // par ⚙, au bout de la pellicule, qui porte donc sa pastille.
+  // TP1 : l'icône Repères porte la PELLICULE (TP2 : la gestion est dans le
+  // menu d'une carte, qui n'a pas de pastille à porter).
   pellicule: 'btn-reperes',
-  reperes: 'pel-gerer',
   // Guides et Texte n'ont plus de bouton de barre (TB) : ils s'ouvrent depuis
   // Actions, qui se ferme en les ouvrant — aucune pastille à porter.
   ajust: 'btn-ajust',
@@ -1265,9 +1266,6 @@ function ancrerPopovers(ancreBrosses: () => string): void {
     'sel-simplify': { ancre: () => rendu('btn-sel-simplifier') ?? document.getElementById('btn-sel-plus'), cote: 'haut' },
     'sel-plus': { ancre: parId('btn-sel-plus'), cote: 'haut' },
     actions: { ancre: parId('btn-actions'), cote: 'bas' },
-    // TP1 : la gestion des Repères s'ouvre par ⚙, au bout de la pellicule —
-    // au-dessus de lui, dans l'écran.
-    reperes: { ancre: parId('pel-gerer'), cote: 'haut' },
     pellicule: null,
     // TB : ouverts depuis Actions (Toile, Ajouter), ils pointent sa clé.
     guides: { ancre: parId('btn-actions'), cote: 'bas' },

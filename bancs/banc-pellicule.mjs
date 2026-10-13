@@ -28,7 +28,12 @@
  *     de saisie, et pellicule fermée.
  *  F. ⚙ ouvre le panneau de gestion, DANS l'écran, au-dessus de la pellicule ;
  *     ⚙ porte la pastille ; le panneau garde toute la gestion (poser, dossier,
- *     lien de la vue, et par rangée recentrer · lien · supprimer).
+ *     lien de la vue, et par rangée recentrer · lien · supprimer). DEPUIS TP2,
+ *     ⚙ et le panneau sont retirés : la gestion est le MENU de la carte (clic
+ *     droit / appui long), dans l'écran, au-dessus de la pellicule ; la carte
+ *     porte l'indicateur (`aria-expanded`) ; rien ne se perd (le menu, « + »,
+ *     les prédéfinis, le lien de la vue dans Actions › Partager) ; Échap ferme
+ *     le menu, un second la pellicule. Le détail est à `banc:pellicule-gestion`.
  *  G. Molette verticale sur la pellicule = défilement horizontal (la toile ne
  *     zoome pas) ; défilement au doigt permis (`touch-action: pan-x`).
  *  H. Repos : 0 mutation de la pellicule sur 1 s pellicule ouverte, 0 pendant
@@ -491,39 +496,82 @@ await jouer('BANC PELLICULE DES REPÈRES (TP1) — une bande basse, le canvas ja
 
       /* ══ F. ⚙ — LA GESTION ══ */
       await ouvrirPellicule(page)
-      const okGerer = await existe(page, '#pel-gerer')
-      if (okGerer) await page.click('#pel-gerer')
-      await attendre(page, 250)
-      const g = await page.evaluate(() => {
-        const p = document.getElementById('reperes')
-        const pel = document.getElementById('pellicule')
-        const r = p.getBoundingClientRect()
-        const rp = pel?.getBoundingClientRect()
-        const rangees = [...p.querySelectorAll('#rep-liste .rep-rangee:not(.predefini)')]
-        return {
-          ouvert: p.classList.contains('ouvert'),
-          dedans: r.width > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
-          auDessus: rp !== undefined && r.bottom <= rp.top + 1,
-          pellicule: pel?.classList.contains('ouvert') === true,
-          pastille: document.getElementById('pel-gerer')?.classList.contains('ouvert') === true,
-          gestion: ['rep-ajouter', 'rep-dossier', 'rep-lien'].every((id) => document.getElementById(id)?.checkVisibility() === true),
-          rangees: rangees.length,
-          boutons: rangees.every((x) => x.querySelectorAll('.rep-actions button').length === 3),
-          predefinis: p.querySelectorAll('#rep-liste .rep-rangee.predefini').length,
-        }
-      })
-      j.cas(`${T} · F1 · ⚙ ouvre le panneau de gestion, DANS l'écran, au-dessus de la pellicule restée ouverte`, 'ouvert, dedans, au-dessus, pellicule ouverte',
-        g, okGerer && g.ouvert && g.dedans && g.auDessus && g.pellicule)
-      j.cas(`${T} · F2 · ⚙ porte la pastille tant que la gestion est ouverte`, '.ouvert', g.pastille, okGerer && g.pastille)
-      j.cas(`${T} · F3 · rien ne se perd : poser, dossier, lien de la vue ; 3 prédéfinis ; par rangée recentrer · lien · supprimer`, 'tout présent',
-        g, g.gestion && g.predefinis === 3 && g.rangees >= 4 && g.boutons)
-      await capture(page, T, '5-gestion')
-      await page.keyboard.press('Escape')
-      await attendre(page, 150)
-      const ef = await page.evaluate(() => ({ panneau: document.getElementById('reperes').classList.contains('ouvert'), pellicule: document.getElementById('pellicule')?.classList.contains('ouvert') ?? null }))
-      const ebtn = await etat(page)
-      j.cas(`${T} · F4 · Échap ferme la gestion ET la pellicule, l'icône s'éteint`, 'tout fermé', { ...ef, btn: ebtn.btnOuvert || ebtn.btnActif },
-        !ef.panneau && ef.pellicule === false && !ebtn.btnOuvert && !ebtn.btnActif)
+      if (!(await existe(page, '#pel-gerer')) && (await existe(page, '#pel-menu'))) {
+        // TP2 : la gestion est le MENU de la carte, ouvert par le clic droit.
+        const okCarte = await existe(page, `#pel-defile .pel-carte[data-id="${depart.id}"]`)
+        if (okCarte) await page.click(`#pel-defile .pel-carte[data-id="${depart.id}"]`, { button: 'right' })
+        await attendre(page, 250)
+        const g = await page.evaluate((id) => {
+          const m = document.getElementById('pel-menu')
+          const pel = document.getElementById('pellicule')
+          const r = m.getBoundingClientRect()
+          const rp = pel.getBoundingClientRect()
+          const c = document.querySelector(`#pel-defile .pel-carte[data-id="${id}"]`)
+          return {
+            ouvert: !m.hidden && r.width > 0,
+            dedans: r.width > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+            auDessus: r.bottom <= rp.top + 1,
+            pellicule: pel.classList.contains('ouvert'),
+            indicateur: c?.getAttribute('aria-expanded') === 'true',
+            gerer: document.getElementById('pel-gerer') !== null || document.getElementById('reperes') !== null,
+            rangees: [...m.querySelectorAll('button')].map((b) => b.textContent.trim()),
+            poser: document.getElementById('pel-ajouter')?.checkVisibility() === true,
+            predefinis: document.querySelectorAll('#pel-defile .pel-carte.predefini').length,
+            lienVue: document.querySelector('#hub-vue-partager #rep-lien') !== null,
+          }
+        }, depart.id)
+        j.cas(`${T} · F1 · (TP2) le clic droit sur une carte ouvre son MENU de gestion, DANS l'écran, au-dessus de la pellicule restée ouverte`, 'ouvert, dedans, au-dessus, pellicule ouverte',
+          g, okCarte && g.ouvert && g.dedans && g.auDessus && g.pellicule)
+        j.cas(`${T} · F2 · (TP2) ⚙ et l'ancien panneau sont retirés ; la carte porte l'indicateur tant que son menu est ouvert`, 'aria-expanded · pas de ⚙', { indicateur: g.indicateur, gerer: g.gerer }, g.indicateur && !g.gerer)
+        j.cas(`${T} · F3 · (TP2) rien ne se perd : menu (renommer, mettre à jour, dupliquer, lien, ranger, supprimer), « + », 3 prédéfinis, lien de la vue dans Partager`, 'tout présent',
+          g, ['Renommer', 'Mettre à jour avec la vue', 'Dupliquer', 'Copier le lien', 'Ranger dans… ›', 'Supprimer'].every((x) => g.rangees.includes(x)) && g.poser && g.predefinis === 3 && g.lienVue)
+        await capture(page, T, '5-gestion')
+        await page.keyboard.press('Escape')
+        await attendre(page, 150)
+        const ef1 = await page.evaluate(() => ({ menu: document.getElementById('pel-menu').hidden === false, pellicule: document.getElementById('pellicule').classList.contains('ouvert') }))
+        await page.keyboard.press('Escape')
+        await attendre(page, 150)
+        const ef2 = await page.evaluate(() => ({ menu: document.getElementById('pel-menu').hidden === false, pellicule: document.getElementById('pellicule').classList.contains('ouvert') }))
+        const ebtn = await etat(page)
+        j.cas(`${T} · F4 · (TP2) Échap ferme le menu SEUL, un second Échap la pellicule ; l'icône s'éteint`, 'menu fermé + pellicule ouverte, puis tout fermé',
+          { premier: ef1, second: ef2, btn: ebtn.btnOuvert || ebtn.btnActif }, !ef1.menu && ef1.pellicule && !ef2.menu && !ef2.pellicule && !ebtn.btnOuvert && !ebtn.btnActif)
+      } else {
+        await ouvrirPellicule(page)
+        const okGerer = await existe(page, '#pel-gerer')
+        if (okGerer) await page.click('#pel-gerer')
+        await attendre(page, 250)
+        const g = await page.evaluate(() => {
+          const p = document.getElementById('reperes')
+          const pel = document.getElementById('pellicule')
+          const r = p.getBoundingClientRect()
+          const rp = pel?.getBoundingClientRect()
+          const rangees = [...p.querySelectorAll('#rep-liste .rep-rangee:not(.predefini)')]
+          return {
+            ouvert: p.classList.contains('ouvert'),
+            dedans: r.width > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+            auDessus: rp !== undefined && r.bottom <= rp.top + 1,
+            pellicule: pel?.classList.contains('ouvert') === true,
+            pastille: document.getElementById('pel-gerer')?.classList.contains('ouvert') === true,
+            gestion: ['rep-ajouter', 'rep-dossier', 'rep-lien'].every((id) => document.getElementById(id)?.checkVisibility() === true),
+            rangees: rangees.length,
+            boutons: rangees.every((x) => x.querySelectorAll('.rep-actions button').length === 3),
+            predefinis: p.querySelectorAll('#rep-liste .rep-rangee.predefini').length,
+          }
+        })
+        j.cas(`${T} · F1 · ⚙ ouvre le panneau de gestion, DANS l'écran, au-dessus de la pellicule restée ouverte`, 'ouvert, dedans, au-dessus, pellicule ouverte',
+          g, okGerer && g.ouvert && g.dedans && g.auDessus && g.pellicule)
+        j.cas(`${T} · F2 · ⚙ porte la pastille tant que la gestion est ouverte`, '.ouvert', g.pastille, okGerer && g.pastille)
+        j.cas(`${T} · F3 · rien ne se perd : poser, dossier, lien de la vue ; 3 prédéfinis ; par rangée recentrer · lien · supprimer`, 'tout présent',
+          g, g.gestion && g.predefinis === 3 && g.rangees >= 4 && g.boutons)
+        await capture(page, T, '5-gestion')
+        await page.keyboard.press('Escape')
+        await attendre(page, 150)
+        const ef = await page.evaluate(() => ({ panneau: document.getElementById('reperes').classList.contains('ouvert'), pellicule: document.getElementById('pellicule')?.classList.contains('ouvert') ?? null }))
+        const ebtn = await etat(page)
+        j.cas(`${T} · F4 · Échap ferme la gestion ET la pellicule, l'icône s'éteint`, 'tout fermé', { ...ef, btn: ebtn.btnOuvert || ebtn.btnActif },
+          !ef.panneau && ef.pellicule === false && !ebtn.btnOuvert && !ebtn.btnActif)
+
+      }
 
       /* ══ G. LE DÉFILEMENT ══ */
       await page.evaluate(() => { for (let i = 0; i < 24; i++) window.__encre.reperesOps.ajouter('Rangée ' + i) })
@@ -625,16 +673,20 @@ await jouer('BANC PELLICULE DES REPÈRES (TP1) — une bande basse, le canvas ja
       const releveRot = () => page.evaluate(() => {
         const pr = document.getElementById('pastille-rot').getBoundingClientRect()
         const pel = document.getElementById('pellicule')
+        // TP2 : ⚙ retiré — c'est le BOUT de la bande (ses dernières cartes) qui
+        // doit rester touchable sous la pastille.
         const g = document.getElementById('pel-gerer')
+        const d = document.getElementById('pel-defile')
         const a = document.getElementById('pel-ajouter')
-        if (pel === null || g === null || a === null) return { penche: !window.__encre.rotation().droit, pellicule: false }
+        if (pel === null || (g === null && d === null) || a === null) return { penche: !window.__encre.rotation().droit, pellicule: false }
         const r = pel.getBoundingClientRect()
         const touche = (b) => { const x = b.getBoundingClientRect(); const s = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return s !== null && b.contains(s) }
+        const toucheBout = (b) => { const x = b.getBoundingClientRect(); const s = document.elementFromPoint(x.right - 12, x.top + x.height / 2); return s !== null && b.contains(s) }
         return {
           penche: !window.__encre.rotation().droit,
           visible: window.__encre.rotation().pastilleVisible,
           chevauche: pr.width > 0 && pr.left < r.right && r.left < pr.right && pr.top < r.bottom && r.top < pr.bottom,
-          gerer: touche(g), ajouter: touche(a), pellicule: pel.classList.contains('ouvert'),
+          gerer: g !== null ? touche(g) : toucheBout(d), ajouter: touche(a), pellicule: pel.classList.contains('ouvert'),
         }
       })
       const rotOk = (r) => r.penche && r.visible && r.pellicule && !r.chevauche && r.gerer && r.ajouter

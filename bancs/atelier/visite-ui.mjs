@@ -23,7 +23,7 @@ import { chromium } from 'playwright-core'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ouvrirPreferences, PAGES_PREFS } from '../prefs-pilote.mjs'
-import { ouvrirGuides, ouvrirReperes, ouvrirTexte } from '../barre-pilote.mjs'
+import { ouvrirGuides, ouvrirPellicule, ouvrirReperes, ouvrirTexte } from '../barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const URL = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
@@ -50,7 +50,7 @@ if (PREFS || T1B) {
     : [
         ...['partager', 'info', 'aide'].map((tab) => ({ nom: 'actions-' + tab, ouvrir: async (p) => { await p.click('#btn-actions'); await p.click('#hub-tab-' + tab) } })),
         { nom: 'aide', ouvrir: (p) => p.keyboard.press('?') },
-        ...[['ajustements', '#btn-ajust'], ['reperes', ouvrirReperes], ['guides', ouvrirGuides], ['texte', ouvrirTexte], ['galerie', '#btn-galerie']].map(([nom, bouton]) => ({ nom, seed: nom !== 'galerie', ouvrir: (p) => typeof bouton === 'function' ? bouton(p) : p.click(bouton) })),
+        ...[['ajustements', '#btn-ajust'], ['reperes', ouvrirPellicule], ['guides', ouvrirGuides], ['texte', ouvrirTexte], ['galerie', '#btn-galerie']].map(([nom, bouton]) => ({ nom, seed: nom !== 'galerie', ouvrir: (p) => typeof bouton === 'function' ? bouton(p) : p.click(bouton) })),
       ]
   try {
     for (const [width, height] of [[1320, 840], [1470, 800]]) {

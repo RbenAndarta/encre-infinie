@@ -59,15 +59,34 @@ await jouer('IMPORT — aucun panneau ne montre le document abandonné', async (
     /* ── la scène : des repères, le panneau OUVERT, puis un fichier fabriqué ── */
     // TP1 : l'icône ouvre la pellicule, le panneau s'ouvre par son ⚙ — absent
     // sur la base, où `clic` rend faux sans rien toucher.
+    // TP2 : ⚙ et le panneau sont retirés — la liste des repères EST la
+    // pellicule (ses cartes, ses groupes titrés), posée par son « + ».
     await clic('#btn-reperes')
-    await clic('#pel-gerer')
-    for (let i = 0; i < NB; i++) await page.click('#rep-ajouter')
+    const tp2 = await page.evaluate(() => document.getElementById('reperes') === null)
+    if (!tp2) await clic('#pel-gerer')
+    for (let i = 0; i < NB; i++) await page.click(tp2 ? '#pel-ajouter' : '#rep-ajouter')
     await frame(page, 2)
-    const avant = await page.evaluate(() => ({
-      ouvert: document.getElementById('reperes').classList.contains('ouvert'),
-      dom: [...document.querySelectorAll('#rep-liste .rep-rangee[data-stack] .rep-nom')].map((e) => e.textContent),
-      doc: window.__encre.reperes().reperes.map((r) => r.nom),
-    }))
+    /** La liste OUVERTE telle qu'on la voit : le panneau (avant TP2), la
+     * pellicule (TP2) — ses noms de repères et ses entêtes de dossier. */
+    const lireListe = () => page.evaluate(() => {
+      const p = document.getElementById('reperes')
+      if (p !== null) {
+        return {
+          ouvert: p.classList.contains('ouvert'),
+          dom: [...document.querySelectorAll('#rep-liste .rep-rangee[data-stack] .rep-nom')].map((e) => e.textContent),
+          entetes: [...document.querySelectorAll('#rep-liste .rep-dossier .rep-nom')].map((e) => e.textContent),
+        }
+      }
+      return {
+        ouvert: document.getElementById('pellicule').classList.contains('ouvert'),
+        dom: [...document.querySelectorAll('#pel-defile .pel-carte[data-id] .pel-nom')].map((e) => e.textContent),
+        entetes: [...document.querySelectorAll('#pel-defile .pel-dossier-titre')].map((e) => e.textContent.replace(/^[▾▸] /, '')),
+      }
+    })
+    const avant = {
+      ...(await lireListe()),
+      doc: await page.evaluate(() => window.__encre.reperes().reperes.map((r) => r.nom)),
+    }
     if (!avant.ouvert || avant.dom.length !== NB || avant.dom.join(',') !== avant.doc.join(',')) {
       j.cas('PRÉMISSE — panneau OUVERT et à jour AVANT l’import', `${NB} rangées = document`,
         `ouvert ${avant.ouvert} · DOM ${avant.dom.length} · doc ${avant.doc.length}`, false)
@@ -124,13 +143,13 @@ await jouer('IMPORT — aucun panneau ne montre le document abandonné', async (
     }
 
     /* ── § 1 — LE PANNEAU DES REPÈRES, resté ouvert ── */
-    const apres = await page.evaluate(() => ({
-      ouvert: document.getElementById('reperes').classList.contains('ouvert'),
-      dom: [...document.querySelectorAll('#rep-liste .rep-rangee[data-stack] .rep-nom')].map((e) => e.textContent),
-      entetes: [...document.querySelectorAll('#rep-liste .rep-dossier .rep-nom')].map((e) => e.textContent),
-      doc: window.__encre.reperes().reperes.map((r) => r.nom),
-      docDossiers: window.__encre.reperes().dossiers.map((d) => d.nom),
-    }))
+    const apres = {
+      ...(await lireListe()),
+      ...(await page.evaluate(() => ({
+        doc: window.__encre.reperes().reperes.map((r) => r.nom),
+        docDossiers: window.__encre.reperes().dossiers.map((d) => d.nom),
+      }))),
+    }
     j.cas('PRÉMISSE — le panneau est TOUJOURS ouvert après l’import', 'ouvert', `${apres.ouvert}`, apres.ouvert)
     j.cas(
       'le panneau affiche les repères du DOCUMENT, pas ceux du dessin abandonné',
@@ -190,19 +209,53 @@ await jouer('IMPORT — aucun panneau ne montre le document abandonné', async (
      * L'oracle sait-il dire NON ? On lui soumet une liste dont on SAIT qu'elle
      * diffère du document : sans ce cas, « DOM = document » pourrait être vrai
      * parce que la lecture rend deux fois la même chose. */
-    const faux = await page.evaluate(() => {
-      const doc = window.__encre.reperes().reperes.map((r) => r.nom)
-      const dom = [...document.querySelectorAll('#rep-liste .rep-rangee[data-stack] .rep-nom')].map((e) => e.textContent)
+    const faux = await (async () => {
+      const doc = await page.evaluate(() => window.__encre.reperes().reperes.map((r) => r.nom))
+      const dom = (await lireListe()).dom
       dom[0] = 'RANGÉE FANTÔME'
       return { egal: dom.join(',') === doc.join(','), dom0: dom[0] }
-    })
+    })()
     j.cas('CONTRE-PREUVE — une liste délibérément fausse est vue comme fausse',
       'DOM = document', `« ${faux.dom0} » injecté → ${faux.egal ? 'toujours égal' : 'différent'}`, faux.egal, { contrePreuve: true })
 
     /* ── § 3 — LE GESTE RÉEL : la liste rafraîchie est-elle VIVANTE ? ──
      * Un rafraîchissement qui rendrait des rangées mortes ne vaudrait rien : on
      * en déplace une et on le lit sur le DOCUMENT. */
-    const cible = await page.evaluate(() => {
+    // TP2 : le glisser de la pellicule — appui long sur la DERNIÈRE carte,
+    // glissée jusqu'avant la première (la bande défile sous la pointe).
+    const cibleTP2 = !tp2 ? null : await page.evaluate(() => {
+      const d = document.getElementById('pel-defile')
+      d.scrollLeft = 0
+      const els = [...d.querySelectorAll('.pel-carte[data-id]')]
+      if (els.length < 2) return null
+      const el = els[els.length - 1]
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const b = el.getBoundingClientRect()
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, nom: el.querySelector('.pel-nom').textContent }
+    })
+    if (tp2) {
+      if (cibleTP2 === null) j.cas('PRÉMISSE — au moins deux cartes pour exercer un glisser', '≥ 2', 'moins', false)
+      else {
+        const ordreAvant = await page.evaluate(() => window.__encre.reperes().reperes.map((r) => r.nom).join(','))
+        const premiere = await page.evaluate(() => { const b = document.querySelector('#pel-defile .pel-carte[data-id]').getBoundingClientRect(); return b.left + 6 })
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cibleTP2.x, y: cibleTP2.y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'mouse' })
+        await page.waitForTimeout(650)
+        for (let k = 1; k <= 8; k++) {
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cibleTP2.x + ((premiere - cibleTP2.x) * k) / 8, y: cibleTP2.y, button: 'left', buttons: 1, pointerType: 'mouse' })
+          await frame(page, 1)
+        }
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: premiere, y: cibleTP2.y, button: 'left', buttons: 0, clickCount: 1, pointerType: 'mouse' })
+        await frame(page, 2)
+        const ordreApres = await page.evaluate(() => window.__encre.reperes().reperes.map((r) => r.nom).join(','))
+        j.cas(
+          'les rangées rafraîchies sont VIVANTES — un glisser agit sur le document',
+          `l’ordre change (« ${cibleTP2.nom} » remonte)`,
+          ordreApres === ordreAvant ? `inchangé : ${ordreApres}` : `→ ${ordreApres}`,
+          ordreApres !== ordreAvant,
+        )
+      }
+    }
+    const cible = tp2 ? undefined : await page.evaluate(() => {
       const els = [...document.querySelectorAll('#rep-liste .rep-rangee[data-stack]')]
       if (els.length < 2) return null
       const el = els[els.length - 1]
@@ -211,7 +264,9 @@ await jouer('IMPORT — aucun panneau ne montre le document abandonné', async (
       const p = els[0].getBoundingClientRect()
       return { x: n.left + 15, y: b.top + b.height / 2, hautY: p.top + 4, nom: el.querySelector('.rep-nom').textContent }
     })
-    if (cible === null) {
+    if (cible === undefined) {
+      // TP2 : joué plus haut, sur la pellicule.
+    } else if (cible === null) {
       j.cas('PRÉMISSE — au moins deux rangées pour exercer un glisser', '≥ 2', 'moins', false)
     } else {
       const ordreAvant = await page.evaluate(() => window.__encre.reperes().reperes.map((r) => r.nom).join(','))

@@ -44,7 +44,7 @@
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, etat } from './pilote.mjs'
 import { ouvrirPreferences, reglerCurseurPreference } from './prefs-pilote.mjs'
-import { appuyerTexte, ouvrirReperes } from './barre-pilote.mjs'
+import { appuyerTexte, ouvrirPellicule, ouvrirReperes } from './barre-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
@@ -721,21 +721,25 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
 
       // 3i — un bouton CLIQUÉ (à la souris) ne prend pas Espace : c'est le pan.
       // TP1 : le panneau Repères s'ouvre par la pellicule et son ⚙ (barre-pilote).
-      await ouvrirReperes(page)
+      // TP2 : panneau retiré — « poser un repère » est le « + » de la pellicule,
+      // câblé comme l'ancien bouton (Espace reste au pan).
+      await ouvrirPellicule(page)
       await page.waitForTimeout(200)
+      const POSER = (await page.evaluate(() => document.getElementById('rep-ajouter') !== null)) ? '#rep-ajouter' : '#pel-ajouter'
+      if (POSER === '#rep-ajouter') await ouvrirReperes(page)
       const r0 = await page.evaluate(() => window.__encre.reperes().reperes.length)
-      await page.click('#rep-ajouter')
+      await page.click(POSER)
       await page.waitForTimeout(150)
       const r1 = await page.evaluate(() => window.__encre.reperes().reperes.length)
       const f3i = await page.evaluate(() => ({ id: document.activeElement?.id, fv: document.activeElement?.matches(':focus-visible') }))
       await page.keyboard.press(' ')
       await page.waitForTimeout(150)
       const r2 = await page.evaluate(() => window.__encre.reperes().reperes.length)
-      j.cas('3i · « Enregistrer la vue » CLIQUÉ puis Espace : rien de plus (Espace reste le pan)',
+      j.cas(`3i · « ${POSER === '#rep-ajouter' ? 'Enregistrer la vue' : '+ de la pellicule'} » CLIQUÉ puis Espace : rien de plus (Espace reste le pan)`,
         `clic ${r0}→${r0 + 1} · Espace sans effet`, { clic: [r0, r1], espace: r2, focus: f3i }, r1 === r0 + 1 && r2 === r1)
 
       // 3j — COUVERT : un bouton qu'un tap ne peut pas toucher ne s'active pas.
-      await focusClavier(page, '#rep-ajouter')
+      await focusClavier(page, POSER)
       await page.evaluate(() => {
         const v = document.createElement('div')
         v.id = 'banc-voile'
@@ -748,7 +752,7 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       await page.evaluate(() => document.getElementById('banc-voile')?.remove())
       j.cas('3j · bouton focalisé mais COUVERT (voile) : Entrée ne l’active pas', `reste ${r2}`, r3, r3 === r2)
       // Le même, découvert : il s'active (le relevé sait voir une activation).
-      await focusClavier(page, '#rep-ajouter')
+      await focusClavier(page, POSER)
       await page.keyboard.press('Enter')
       await page.waitForTimeout(150)
       const r4 = await page.evaluate(() => window.__encre.reperes().reperes.length)

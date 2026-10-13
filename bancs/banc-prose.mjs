@@ -13,12 +13,15 @@ import { join, resolve } from 'node:path'
 import { ouvrir, jouer, frame, geste, segment } from './harnais.mjs'
 import { choisirOption, interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
 import { choisirOutil, reglerTaille } from './pilote.mjs'
-import { ANCRE_REPERES, appuyerTexte, ouvrirGuides, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
+import { ANCRE_REPERES, appuyerTexte, gestionParMenu, ouvrirGuides, ouvrirPellicule, ouvrirReperes, ouvrirTexte } from './barre-pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://127.0.0.1:4199'
 if (['5173', '4180', '7331'].includes(new URL(BASE).port)) throw new Error('banc:prose : port protégé interdit')
 if (process.env.ENCRE_HEADED === '1') throw new Error('banc:prose : Chrome headless obligatoire')
 const ETAPE = process.env.ENCRE_PROSE_ETAPE ?? 'b'
+// TP2 : la gestion des Repères est le menu d'une carte de la pellicule (⚙ et `#reperes` retirés) —
+// les trois surfaces « reperes-* » y jugent la pellicule (vide, échelle) et le menu (40 dossiers).
+const TP2 = await gestionParMenu(BASE)
 if (!['a', 'b1', 'b'].includes(ETAPE)) throw new Error('ENCRE_PROSE_ETAPE attend a, b1 ou b')
 const OUT = resolve(process.env.ENCRE_PROSE_SORTIE ?? '/private/tmp/encre-prose')
 mkdirSync(OUT, { recursive: true })
@@ -50,13 +53,13 @@ function infosConformes(infos) {
 }
 
 const simple=(name,root,button,headers='.pop-titre',anchor=button)=>({name,root,anchor,headers,setup:async p=>{await p.click(button);}});
-const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),{...simple('reperes-vide','#reperes','#btn-reperes'),anchor:ANCRE_REPERES,setup:p=>ouvrirReperes(p)},{name:'texte',root:'#texte',anchor:'#btn-actions',headers:'.pop-titre,#tx-compte',setup:p=>ouvrirTexte(p)},simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
+const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),{...simple('reperes-vide',TP2?'#pellicule':'#reperes','#btn-reperes'),anchor:ANCRE_REPERES,setup:p=>TP2?ouvrirPellicule(p):ouvrirReperes(p)},{name:'texte',root:'#texte',anchor:'#btn-actions',headers:'.pop-titre,#tx-compte',setup:p=>ouvrirTexte(p)},simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
 for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+tab,root:'#actions',anchor:'#btn-actions',headers:':scope > .hub-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-'+tab)}});
 for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');if(await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher');const host=detached?'#couleur-fenetre':'#palette';if(await p.locator(host+' #selecteur-couleur').count()!==1)throw Error('Prémisse : sélecteur couleur absent du bon hôte')}});
 for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-actions',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await ouvrirGuides(p);await p.click('#gd-'+mode)}});
-cases.push({name:'reperes-40',root:'#reperes',anchor:ANCRE_REPERES,headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<40;i++)window.__encre.reperesOps.ajouter('Repère '+i)});const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await ouvrirReperes(p)}});
+cases.push({name:'reperes-40',root:TP2?'#pel-menu':'#reperes',anchor:ANCRE_REPERES,headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate((tp2)=>{for(let i=0;i<40;i++){const r=window.__encre.reperesOps.ajouter('Repère '+i);if(tp2&&r!==null)window.__encre.reperesOps.nouveauDossier(r.id)}},TP2);const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await ouvrirReperes(p);if(TP2){await p.locator('#pel-menu button',{hasText:'Ranger dans'}).first().click();const d=await p.evaluate(()=>document.querySelectorAll('#pel-menu .pel-menu-corps button').length);if(d<42)throw new Error(`décor Repères : « Ranger dans… » à 40 dossiers attendu, ${d} rangées`)}}});
 // T5 : un repère posé à ×3·10⁸ — la rangée doit écrire l'échelle courte, jamais « ×298896681 ».
-cases.push({name:'reperes-echelle',root:'#reperes',anchor:ANCRE_REPERES,headers:'.pop-titre',setup:async p=>{const z=await p.evaluate(()=>{const c=window.__encre.camera;c.zoomAtDirect(660,420,298896681/c.tzoom);window.__encre.reperesOps.ajouter('Repère profond');const r=window.__encre.reperes().reperes;return{n:r.length,zoom:r[r.length-1]?.zoom,nd:r[r.length-1]?.nd??0}});if(z.n!==1||!(z.zoom>1e8)||z.nd!==0)throw new Error(`décor Repères profond : 1 repère à ×3·10⁸ à la racine attendu, mesuré ${JSON.stringify(z)}`);await ouvrirReperes(p)}});
+cases.push({name:'reperes-echelle',root:TP2?'#pellicule':'#reperes',anchor:ANCRE_REPERES,headers:'.pop-titre',setup:async p=>{const z=await p.evaluate(()=>{const c=window.__encre.camera;c.zoomAtDirect(660,420,298896681/c.tzoom);window.__encre.reperesOps.ajouter('Repère profond');const r=window.__encre.reperes().reperes;return{n:r.length,zoom:r[r.length-1]?.zoom,nd:r[r.length-1]?.nd??0}});if(z.n!==1||!(z.zoom>1e8)||z.nd!==0)throw new Error(`décor Repères profond : 1 repère à ×3·10⁸ à la racine attendu, mesuré ${JSON.stringify(z)}`);await ouvrirReperes(p)}});
 cases.push({name:'calques-30',root:'#calques',anchor:'#btn-calques',headers:'.entete,.fond',asc:true,setup:async p=>{await p.evaluate(()=>{for(let i=0;i<29;i++)window.__encre.layerHooks.onAdd()});const n=await p.evaluate(()=>window.__encre.stack.layers().length);if(n!==30)throw new Error(`décor Calques : 30 attendus, ${n} mesurés`);await p.click('#btn-calques')}});
 for(const gauche of [false,true])cases.push({name:'fusion-'+(gauche?'gaucher':'droitier'),root:'#blend-pop',headers:'.libelle',setup:async p=>{if(gauche){await p.click('#btn-actions');await p.click('#hub-tab-prefs');await reglerMainPreference(p, 'gauche');await p.keyboard.press('Escape')}await p.click('#btn-calques');await p.locator('#calques .blend').first().click()}});
 cases.push({name:'menu-calque',root:'#calque-menu',headers:'',setup:async p=>{await p.click('#btn-calques');await p.locator('#calques .rangée').first().click({button:'right'})}});
@@ -1673,7 +1676,10 @@ async function ajustB2(page, cdp, j, width, height) {
 async function portesAideActives(page, j, width) {
   const portes = [
     { nom: 'Guides', ouvrir: async () => ouvrirGuides(page), info: '#guides [aria-controls="gd-bulle"]' },
-    { nom: 'Repères', ouvrir: async () => ouvrirReperes(page), info: '#reperes [aria-controls="rep-bulle"]' },
+    // TP2 : la gestion des Repères n'a plus de ⓘ ; leur porte d'Aide est la rangée « Repères » d'Actions › Aide.
+    TP2
+      ? { nom: 'Repères', ouvrir: async () => { await page.click('#btn-actions'); await page.click('#hub-tab-aide') }, lien: '#hub-vue-aide [data-ui-aide="aide-reperes"]' }
+      : { nom: 'Repères', ouvrir: async () => ouvrirReperes(page), info: '#reperes [aria-controls="rep-bulle"]' },
     { nom: 'Sélection', ouvrir: async () => { await page.click('#btn-selection'); await page.click('#btn-sel-reglages') }, info: '#sel-reglages [aria-controls="sel-halo-bulle"]' },
     { nom: 'Ajustements', ouvrir: async () => page.click('#btn-ajust'), info: '#ajust [aria-controls="aj-menu-bulle"]' },
   ]
@@ -1684,7 +1690,13 @@ async function portesAideActives(page, j, width) {
     for (const porte of portes) {
       try {
         const avant = await page.evaluate(() => ({ strokes: window.__encre.strokes.length, texte: window.__encre.texte().composition?.texte ?? '', ajust: JSON.stringify({ actif: window.__encre.ajust().actif, effet: window.__encre.ajust().effet, reglage: window.__encre.ajust().reglage }) }))
-        if (mode === 'ajustement') {
+        if (porte.lien !== undefined) {
+          // Une porte SANS bulle (une rangée d'Aide) : sous l'ajustement modal,
+          // son vrai listener déclenché comme une entrée périmée ; sous le
+          // texte, le panneau ouvert puis la rangée.
+          if (mode !== 'ajustement') await porte.ouvrir()
+          await page.locator(porte.lien).evaluate(e => e.click())
+        } else if (mode === 'ajustement') {
           // Ajustements est modal : ses portes d'Aide sont masquées tant que
           // l'effet vit. On déclenche le vrai listener de la porte masquée,
           // comme une entrée périmée de la bulle, pour couvrir le callback.

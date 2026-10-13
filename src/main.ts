@@ -30888,7 +30888,7 @@ onPopoverChange(() => {
   if (!document.getElementById('actions')!.classList.contains('ouvert')) reinitialiserNavigationPrefs()
   const aideCouleurs = document.getElementById('cc-aide-lien')
   if (aideCouleurs !== null) aideCouleurs.hidden = texteActif() || ajustActif()
-  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'reperes', 'guides', 'texte', 'palette']) {
+  for (const id of ['sel-reglages', 'sel-simplify', 'ajust', 'guides', 'texte', 'palette']) {
     const panneau = document.getElementById(id)
     if (panneau !== null && !panneau.classList.contains('ouvert')) fermerBulles(panneau)
     if (id === 'palette' && panneau !== null && !panneau.classList.contains('ouvert')) {

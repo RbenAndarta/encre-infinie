@@ -1,7 +1,6 @@
 import { ndValide, poseComposeeApproximative } from './etage'
 import { texteEchelle } from './echelle'
-import { auBoutonUi } from './panneau-ui'
-import { installRowDrag } from './rowdrag'
+import { placerPanneau, type Placement } from './placement'
 import { onPopoverChange, setPopoverFlottant, togglePopover } from './tools'
 
 /**
@@ -157,6 +156,23 @@ const NOM_MAX = 40
 const VIGNETTE_L = 224
 /** Pas du suivi de la vue par la pellicule, en ms réelles (≤ 10 Hz). */
 const PEL_SUIVI_MS = 100
+/** L'APPUI LONG sur une carte (TP2), en ms réelles — la durée de l'appui long
+ * d'iPadOS — et la tolérance de mouvement qui le laisse vivre, en px ÉCRAN
+ * (au-delà, avant le terme, c'est un défilement ou une main qui glisse). */
+const APPUI_LONG_MS = 500
+const APPUI_TOLERANCE_PX = 8
+/** Une suppression armée se désarme seule après ce délai (ms réelles). */
+const SUPPR_ARME_MS = 4000
+/** Pendant un glisser, la pointe à moins de BORD px écran d'un bout de la bande
+ * la fait défiler de PAS px par mouvement. */
+const GLISSE_BORD_PX = 40
+const GLISSE_PAS_PX = 12
+/** Tolérance de survol de la bande pendant un glisser, px écran — celle de
+ * `rowdrag.ts` : un lâcher pile sur le bord reste un dépôt. */
+const GLISSE_MARGE_PX = 6
+/** Après le relâché d'un appui qui ne doit pas voler, la fenêtre où son clic
+ * natif est encore attendu (ms réelles) — large devant le délai de Safari. */
+const AVALE_MS = 400
 
 // ------------------------------------------------------------- état du module
 
@@ -168,17 +184,9 @@ let nextId = 1
 let poseSession: Pose | null = null
 let hote: RepereHote | null = null
 
-let el: HTMLDivElement | null = null
-let listeEl: HTMLElement | null = null
-let noteEl: HTMLElement | null = null
-let drag: ReturnType<typeof installRowDrag> | null = null
-/** Suppression armée (deux temps, doctrine des palettes/galerie). */
-let supprArme: string | null = null
-let supprTimer: ReturnType<typeof setTimeout> | null = null
-
-/* La PELLICULE (bloc 7, TP1) — son état est déclaré ICI, en tête, avec celui
-   du panneau : `chargerReperes` le remet à zéro et peut être appelée avant
-   que le bas du module n'ait jamais servi. */
+/* La PELLICULE (bloc 7, TP1) — son état est déclaré ICI, en tête :
+   `chargerReperes` le remet à zéro et peut être appelée avant que le bas du
+   module n'ait jamais servi. */
 let pelEl: HTMLElement | null = null
 let pelDefile: HTMLElement | null = null
 /** Miroir de `#pellicule.ouvert`, tenu par `onPopoverChange` : le ticker le
@@ -202,6 +210,89 @@ let pelSuivi: ReturnType<typeof setTimeout> | null = null
  * au « + » et au recentrage — jamais par frame. Une absente se montre comme un
  * aplat, elle n'affirme rien du lieu (leçon n°48). */
 const vignettes = new Map<number, string>()
+
+/* LA GESTION DANS LA PELLICULE (bloc 7, TP2) — même raison d'être déclarée en
+   tête : `chargerReperes` referme le menu et abandonne un glisser. */
+let pelMenu: HTMLElement | null = null
+let menuPose: Placement | null = null
+/** Ce que le menu ouvert gère, par la clé de sa carte : `r<id>` (un repère) ou
+ * `d<id>` (le titre d'un dossier) — `null` quand il est fermé. */
+let menuCle: string | null = null
+/** La page du menu : ses actions, « Ranger dans… », ou le champ du nom. */
+let menuPage: 'actions' | 'ranger' | 'nom' = 'actions'
+/** Le champ du nom ouvert : un posé dehors le VALIDE (comme le renommage du
+ * panneau d'avant, au flou), Échap l'annule. */
+let menuValider: (() => void) | null = null
+/** Le bord gauche de la carte quand le menu s'est posé (px écran) : un
+ * défilement de la bande qui la DÉPLACE referme le menu, qui ne la viserait plus. */
+let menuCarteX = 0
+/** Suppression armée (deux temps, doctrine des palettes/galerie) : la clé de
+ * ce qu'elle vise. */
+let supprArme: string | null = null
+let supprTimer: ReturnType<typeof setTimeout> | null = null
+
+/** UN APPUI SUR UNE CARTE, du posé au relâché. Un seul porteur à la fois : un
+ * second doigt n'en arme pas un second (leçon n°55). */
+interface Appui {
+  pointeur: number
+  /** La clé du menu de la carte (`r<id>`, `d<id>`), `null` pour un prédéfini
+   * (pas de menu : l'appui long n'y fait rien, et surtout pas voler). */
+  cle: string | null
+  x0: number
+  y0: number
+  /** L'instant du posé (`timeStamp` de l'événement, ms). */
+  t0: number
+  timer: ReturnType<typeof setTimeout>
+  /** L'appui long a tiré (menu ouvert) : le clic qui suit ne vole pas. */
+  tire: boolean
+  /** La pointe a bougé AVANT le terme : ce n'est plus un tap. */
+  bouge: boolean
+  /** Échap pendant le glisser (ou le tap qui ferme le menu) : la pointe
+   * encore posée ne relance rien. */
+  annule: boolean
+}
+/** Le posé qui vient de FERMER le menu (`dehorsMenu`) tombait sur une carte :
+ * ce geste-là ne fait que fermer — ni vol, ni appui long (Procreate). */
+let pelFermeAuPose = false
+let pelAppui: Appui | null = null
+
+/** Un endroit où déposer la carte soulevée : AVANT le repère `avant` (`null` :
+ * en fin de bande), dans le dossier `dossierId` (absent : hors dossier). `x`
+ * en px de CONTENU de la bande (mesuré au départ, + `scrollLeft` de l'instant). */
+interface Emplacement {
+  x: number
+  avant: number | null
+  dossierId: number | undefined
+}
+/** LE GLISSER, après l'appui long : la carte soulevée et ce qui a été mesuré
+ * au départ — rien n'est relu dans la bande pendant le geste (leçon n°55). */
+interface Glisse {
+  r: Repere
+  carte: HTMLElement
+  fantome: HTMLElement
+  depot: HTMLElement
+  /** La boîte des cartes au départ, px écran (elle est fixe à l'écran). */
+  bande: DOMRect
+  /** La boîte de la pellicule (plus haute que celle des cartes) : hors d'elle,
+   * le lâcher ANNULE (G20, comme le glisser des rangées). */
+  zone: DOMRect
+  /** Pointe ↔ coin haut-gauche de la carte, px écran. */
+  dx: number
+  dy: number
+  emplacements: Emplacement[]
+  /** Les titres de dossier, où lâcher RANGE dedans — px de contenu. */
+  titres: { x0: number; x1: number; dossierId: number; el: HTMLElement }[]
+  cible: { emplacement: Emplacement | null; titre: { dossierId: number; el: HTMLElement } | null } | null
+}
+let pelGlisse: Glisse | null = null
+/**
+ * LE CLIC NATIF QUI SUIT UN APPUI LONG (ou un glissé, ou le tap qui ferme le
+ * menu) NE VOLE PAS : jusqu'à cet instant (`performance.now`), le clic d'une
+ * carte est avalé. Infini pendant l'appui, puis le relâché + `AVALE_MS` — le
+ * clic de Safari (iPad) arrive dans une tâche ULTÉRIEURE au relâché, un
+ * `setTimeout(0)` ne le couvrait pas. Remis à zéro au posé d'un geste NEUF.
+ */
+let pelAvaleJusqua = 0
 
 // ------------------------------------------------------------------- le modèle
 
@@ -251,6 +342,10 @@ export function chargerReperes(brut: unknown): string[] {
   pelIci = null
   pelVoyage = null
   pelDernierId = null
+  // Le menu et le glisser tiennent des repères de l'ANCIEN document (n°27 de
+  // l'import) : ils tombent, sans rien décider.
+  fermerMenu(false)
+  abandonnerAppui()
   const av: string[] = []
   if (brut === null || brut === undefined) return av
   if (typeof brut !== 'object') {
@@ -469,8 +564,8 @@ export function ajouterRepere(nom?: string): Repere | null {
   normaliser()
   hote.enregistrer()
   hote.toast(`Repère « ${r.nom} » posé`)
-  // COALESCÉ : la rangée apparaît à la frame suivante au plus tard, et une
-  // rafale de poses ne reconstruit le panneau qu'UNE fois. Le geste du bouton
+  // COALESCÉ : la carte apparaît à la frame suivante au plus tard, et une
+  // rafale de poses ne reconstruit la pellicule qu'UNE fois. Le geste du bouton
   // est inchangé à l'œil — voir `rendreBientot`.
   rendreBientot()
   return r
@@ -521,7 +616,8 @@ function recentrer(r: Repere): void {
   capturerVignette(r)
   designerIci(r)
   hote.enregistrer()
-  hote.toast(`« ${r.nom} » recentré sur la vue courante`)
+  // Le mot de l'action qui l'a demandé (TP2 : « Mettre à jour avec la vue »).
+  hote.toast(`« ${r.nom} » mis à jour avec la vue courante`)
   rendre()
 }
 
@@ -539,7 +635,7 @@ function capturerVignette(r: Repere): void {
   else vignettes.delete(r.id)
 }
 
-/** POSER DEPUIS L'INTERFACE (« + » de la pellicule, bouton du panneau) : le
+/** POSER DEPUIS L'INTERFACE (« + » de la pellicule) : le
  * repère ET sa vignette. L'API pose par `ajouterRepere` seul — une rafale de
  * soixante-quatre poses ne doit pas payer soixante-quatre captures. */
 function poserDepuisUi(): void {
@@ -578,13 +674,24 @@ function supprimer(r: Repere): void {
 
 function supprimerDossier(d: DossierRepere): void {
   // Le CONTENU survit : supprimer un rangement n'est pas supprimer ce qui est
-  // rangé dedans. Les membres remontent à la racine, à leur place actuelle.
-  for (const r of reperes) if (r.dossierId === d.id) delete r.dossierId
+  // rangé dedans. Les membres sortent du dossier, à leur place actuelle — et le
+  // message le DIT, avec leur nombre (TP2 : le dossier n'a plus de panneau où
+  // l'on verrait ses rangées remonter).
+  let n = 0
+  for (const r of reperes) {
+    if (r.dossierId !== d.id) continue
+    delete r.dossierId
+    n++
+  }
   dossiers = dossiers.filter((x) => x.id !== d.id)
   if (dossierNeuf === d.id) dossierNeuf = -1
   normaliser()
   hote?.enregistrer()
-  hote?.toast(`Dossier « ${d.nom} » supprimé — ses repères sont revenus à la racine`)
+  hote?.toast(
+    n === 0
+      ? `Dossier « ${d.nom} » supprimé`
+      : `Dossier « ${d.nom} » supprimé — ${n === 1 ? 'son repère reste' : `ses ${n} repères restent`}, hors dossier`,
+  )
   rendre()
 }
 
@@ -623,6 +730,104 @@ function deplacer(r: Repere, cible: number): void {
   if (d === undefined) delete r.dossierId
   else r.dossierId = d
   if (r.dossierId !== undefined && r.dossierId === dossierNeuf) dossierNeuf = -1
+  normaliser()
+  hote?.enregistrer()
+  rendre()
+}
+
+/**
+ * DUPLIQUER (TP2) — un repère NEUF à la même pose (nœud compris), dans le même
+ * dossier, juste APRÈS l'original ; la vignette est celle de la même vue. Le
+ * suffixe « copie » tient dans la borne du nom : il n'est jamais coupé, c'est
+ * le nom d'origine qui cède.
+ */
+function dupliquer(r: Repere): Repere | null {
+  const i = reperes.indexOf(r)
+  if (hote === null || i < 0) return null
+  const c: Repere = { ...r, id: nextId++, nom: texte(`${r.nom.slice(0, NOM_MAX - 6)} copie`, r.nom), cree: Date.now() }
+  reperes.splice(i + 1, 0, c)
+  const v = vignettes.get(r.id)
+  if (v !== undefined) vignettes.set(c.id, v)
+  normaliser()
+  hote.enregistrer()
+  hote.toast(`« ${c.nom} » créé`)
+  rendre()
+  return c
+}
+
+/** Le dernier index de `reperes[]` habité par le dossier, ou −1. */
+function finDuDossier(dossierId: number | undefined): number {
+  let k = -1
+  for (let i = 0; i < reperes.length; i++) if (reperes[i]!.dossierId === dossierId) k = i
+  return k
+}
+
+/**
+ * RANGER (TP2, « Ranger dans… » et le dépôt sur un titre de dossier) — dans un
+ * dossier habité, le repère prend la FIN de son groupe ; dans un dossier vide
+ * (neuf) ou hors dossier, il reste à sa place — hors dossier, juste après le
+ * groupe qu'il quitte : il ne saute pas au bout de la bande.
+ */
+function ranger(r: Repere, dossierId: number | undefined): void {
+  const de = reperes.indexOf(r)
+  if (de < 0 || r.dossierId === dossierId) return
+  // Le dossier visé a pu disparaître pendant que le menu était ouvert (API,
+  // import) : y ranger ferait un membre orphelin, un groupe sans titre.
+  if (dossierId !== undefined && !dossiers.some((d) => d.id === dossierId)) {
+    hote?.toast('Ce dossier n’existe plus')
+    return
+  }
+  const quitte = r.dossierId
+  reperes.splice(de, 1)
+  const k = finDuDossier(dossierId === undefined ? quitte : dossierId)
+  reperes.splice(k < 0 ? de : k + 1, 0, r)
+  if (dossierId === undefined) delete r.dossierId
+  else r.dossierId = dossierId
+  if (dossierId === dossierNeuf) dossierNeuf = -1
+  normaliser()
+  hote?.enregistrer()
+  const d = dossierId === undefined ? undefined : dossiers.find((x) => x.id === dossierId)
+  hote?.toast(d === undefined ? `« ${r.nom} » sorti du dossier` : `« ${r.nom} » rangé dans « ${d.nom} »`)
+  rendre()
+}
+
+/** NOUVEAU DOSSIER (TP2) — créé AVEC le repère qui le demande : un dossier vide
+ * serait un état sans contenu (`normaliser`), et la pellicule n'en montre pas. */
+function nouveauDossierPour(r: Repere): void {
+  if (!reperes.includes(r)) return
+  // Le PREMIER nom libre : après une suppression, « Dossier 2 » peut exister
+  // alors que deux dossiers seulement vivent.
+  let k = 1
+  while (dossiers.some((x) => x.nom === `Dossier ${k}`)) k++
+  const d: DossierRepere = { id: nextId++, nom: `Dossier ${k}`, replie: false }
+  dossiers.push(d)
+  ranger(r, d.id)
+}
+
+/**
+ * LE DÉPÔT D'UN GLISSER (TP2) — AVANT le repère `avant` (`null` : en fin de
+ * bande), dans `dossierId` (absent : hors dossier). Les emplacements sont
+ * construits pour que le groupe reste d'un seul tenant (avant un membre = dans
+ * son dossier) ; `normaliser` le rétablit de toute façon. Un dépôt à sa propre
+ * place ne réécrit rien.
+ */
+function placer(r: Repere, avant: number | null, dossierId: number | undefined): void {
+  const de = reperes.indexOf(r)
+  if (de < 0) return
+  if (dossierId !== undefined && !dossiers.some((d) => d.id === dossierId)) {
+    hote?.toast('Ce dossier n’existe plus')
+    return
+  }
+  // « Avant moi-même » : avant celui qui me suit.
+  if (avant === r.id) avant = reperes[de + 1]?.id ?? null
+  reperes.splice(de, 1)
+  let at = avant === null ? reperes.length : reperes.findIndex((x) => x.id === avant)
+  if (at < 0) at = reperes.length
+  reperes.splice(at, 0, r)
+  if (at === de && r.dossierId === dossierId) return
+  if (dossierId === undefined) delete r.dossierId
+  else r.dossierId = dossierId
+  if (dossierId === dossierNeuf) dossierNeuf = -1
   normaliser()
   hote?.enregistrer()
   rendre()
@@ -708,195 +913,12 @@ function copier(texteACopier: string, quoi: string): void {
   )
 }
 
-// -------------------------------------------------------------------- le panneau
-
-function desarmer(redessiner = true): void {
-  if (supprTimer !== null) clearTimeout(supprTimer)
-  supprTimer = null
-  if (supprArme === null) return
-  supprArme = null
-  if (redessiner) rendre()
-}
-
-function champRenommage(cible: HTMLElement, valeur: string, poser: (v: string) => void): void {
-  const input = document.createElement('input')
-  input.type = 'text'
-  input.value = valeur
-  input.maxLength = NOM_MAX
-  input.addEventListener('keydown', (e) => {
-    e.stopPropagation()
-    if (e.key === 'Enter') input.blur()
-    if (e.key === 'Escape') {
-      input.value = valeur
-      input.blur()
-    }
-  })
-  input.addEventListener('pointerdown', (e) => e.stopPropagation())
-  input.addEventListener('blur', () => {
-    const v = input.value.trim().slice(0, NOM_MAX)
-    if (v.length > 0 && v !== valeur) poser(v)
-    else rendre()
-  })
-  cible.replaceWith(input)
-  input.focus()
-  input.select()
-}
-
-function boutonRangee(
-  parent: HTMLElement,
-  libelle: string,
-  titre: string,
-  action: () => void,
-): HTMLButtonElement {
-  const b = document.createElement('button')
-  b.textContent = libelle
-  b.title = titre
-  b.addEventListener('pointerdown', (e) => e.stopPropagation())
-  b.addEventListener('click', (e) => {
-    e.stopPropagation()
-    action()
-  })
-  parent.appendChild(b)
-  return b
-}
-
-function rangeeRepere(r: Repere, index: number): HTMLElement {
-  const row = document.createElement('div')
-  row.className = 'rep-rangee'
-  if (r.dossierId !== undefined) row.classList.add('membre')
-  row.dataset.stack = String(index)
-
-  const nom = document.createElement('span')
-  nom.className = 'rep-nom'
-  nom.textContent = r.nom
-  nom.title = `${r.nom} — clic : y aller · double-clic : renommer`
-  nom.addEventListener('dblclick', (e) => {
-    e.stopPropagation()
-    champRenommage(nom, r.nom, (v) => renommer(r, v))
-  })
-  row.appendChild(nom)
-
-  const meta = document.createElement('span')
-  meta.className = 'rep-zoom'
-  // Le zoom est la moitié de l'information d'un repère : sans lui, deux
-  // rangées au même nom sur des échelles différentes sont indiscernables.
-  // Écrit comme la pilule de vue (« ×3,0·10⁸ », jamais « ×298896681 »).
-  meta.textContent = texteEchelle(r.zoom)
-  /**
-   * LA PROFONDEUR (T5c) — le zoom d'un repère PROFOND est LOCAL à son étage :
-   * « ×2.0 » à 10^40 serait un indicateur qui ment sans le badge d'étage
-   * (règle UX). Trois états : « é⟨n⟩ » (repère profond, étage connu),
-   * « é? » (nd inconnu de CE document — le clic refusera, la liste le dit
-   * d'avance), « ≈ » (legacy composé au-delà de ce qu'un f64 adresse au
-   * pixel : ulp(x)·zoom ≥ 1 px ⟺ |x|·zoom ≥ 2^52 — la borne de la mantisse,
-   * pas un seuil arbitraire).
-   */
-  if (r.nd !== undefined && r.nd !== 0) {
-    const et = hote?.etageDuNoeud(r.nd) ?? null
-    const badge = document.createElement('span')
-    badge.className = 'rep-etage'
-    badge.textContent = et === null ? ' é?' : ` é${et}`
-    badge.title = et === null
-      ? 'Étage inconnu de ce document — ce repère ne peut pas être suivi ici'
-      : `Repère profond — étage ${et} (le zoom affiché est local à cet étage)`
-    meta.appendChild(badge)
-  } else if (poseComposeeApproximative(r.x, r.y, r.zoom)) {
-    const badge = document.createElement('span')
-    badge.className = 'rep-etage'
-    badge.textContent = ' ≈'
-    badge.title = 'Repère d’une version antérieure — position approximative à cette profondeur'
-    meta.appendChild(badge)
-  }
-  row.appendChild(meta)
-
-  const actions = document.createElement('span')
-  actions.className = 'rep-actions'
-  boutonRangee(actions, '⌖', 'Recentrer sur la vue courante (garde le nom et la place)', () => recentrer(r))
-  boutonRangee(actions, '⧉', 'Copier le lien de ce repère', () => copier(lienDuRepere(r), 'Lien du repère'))
-  const cle = `r${r.id}`
-  const arme = supprArme === cle
-  const sup = boutonRangee(
-    actions,
-    arme ? '✓' : '✕',
-    arme ? 'Un second clic supprime ce repère' : 'Supprimer — un second clic confirmera',
-    () => {
-      if (supprArme === cle) {
-        desarmer(false)
-        supprimer(r)
-        return
-      }
-      desarmer(false)
-      supprArme = cle
-      supprTimer = setTimeout(() => desarmer(), 4000)
-      rendre()
-    },
-  )
-  if (arme) sup.classList.add('arme')
-  row.appendChild(actions)
-
-  row.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return
-    e.stopPropagation()
-    e.preventDefault()
-    drag?.begin(e, row, () => allerAuRepere(r), (cible) => deplacer(r, cible))
-  })
-  return row
-}
-
-function enteteDossier(d: DossierRepere, membres: number): HTMLElement {
-  const row = document.createElement('div')
-  row.className = 'rep-dossier'
-  const pli = document.createElement('button')
-  pli.className = 'rep-pli'
-  pli.textContent = d.replie ? '▸' : '▾'
-  pli.title = d.replie ? 'Déplier' : 'Replier'
-  pli.addEventListener('pointerdown', (e) => e.stopPropagation())
-  pli.addEventListener('click', () => {
-    d.replie = !d.replie
-    hote?.enregistrer()
-    rendre()
-  })
-  row.appendChild(pli)
-
-  const nom = document.createElement('span')
-  nom.className = 'rep-nom'
-  nom.textContent = `${d.nom} · ${membres}`
-  nom.title = 'Double-clic : renommer le dossier'
-  nom.addEventListener('dblclick', (e) => {
-    e.stopPropagation()
-    champRenommage(nom, d.nom, (v) => renommer(d, v))
-  })
-  row.appendChild(nom)
-
-  const actions = document.createElement('span')
-  actions.className = 'rep-actions'
-  const cle = `d${d.id}`
-  const arme = supprArme === cle
-  const sup = boutonRangee(
-    actions,
-    arme ? '✓' : '✕',
-    arme
-      ? 'Un second clic supprime le dossier (ses repères reviennent à la racine)'
-      : 'Supprimer le dossier — ses repères seront gardés',
-    () => {
-      if (supprArme === cle) {
-        desarmer(false)
-        supprimerDossier(d)
-        return
-      }
-      desarmer(false)
-      supprArme = cle
-      supprTimer = setTimeout(() => desarmer(), 4000)
-      rendre()
-    },
-  )
-  if (arme) sup.classList.add('arme')
-  row.appendChild(actions)
-  return row
-}
+// ------------------------------------------------------------ la reconstruction
 
 /**
- * COMBIEN DE FOIS LE PANNEAU A ÉTÉ RECONSTRUIT — sonde de banc, un entier.
+ * COMBIEN DE FOIS LA PELLICULE A ÉTÉ RECONSTRUITE — sonde de banc, un entier.
+ * (Jusqu'à TP1, le panneau de gestion ; il est retiré en TP2 et la pellicule
+ * est désormais la seule liste des repères.)
  *
  * ⚠️ ELLE EXISTE PARCE QUE LE COÛT EST INVISIBLE. Reconstruire la liste est
  * juste : l'écran est correct après, quel que soit le nombre de fois. Un banc
@@ -910,19 +932,19 @@ let rendus = 0
 let rendreHandle = 0
 
 /**
- * RECONSTRUIRE LE PANNEAU **AU PLUS TARD À LA FRAME SUIVANTE**, et une seule
- * fois quoi qu'il arrive.
+ * RECONSTRUIRE **AU PLUS TARD À LA FRAME SUIVANTE**, et une seule fois quoi
+ * qu'il arrive.
  *
- * ⚠️ POUR LE POSÉ, ET POUR LUI SEUL. `rendre()` vide `listeEl` et recrée
- * chaque rangée : c'est du DOM en O(repères), et `ajouterRepere` l'appelait
- * une fois par repère. Au doigt, c'est une fois par seconde et personne ne le
- * voit ; par `reperes.creer`, un modèle peut en poser soixante-quatre dans un
- * pas de file, et le panneau était alors reconstruit soixante-quatre fois —
- * quadratique, dans le ticker de drainage.
+ * ⚠️ POUR LE POSÉ, ET POUR LUI SEUL. `rendre()` vide la bande et recrée chaque
+ * carte : c'est du DOM en O(repères), et `ajouterRepere` l'appelait une fois
+ * par repère. Au doigt, c'est une fois par seconde et personne ne le voit ; par
+ * `reperes.creer`, un modèle peut en poser soixante-quatre dans un pas de file,
+ * et la liste était alors reconstruite soixante-quatre fois — quadratique,
+ * dans le ticker de drainage.
  *
- * Les autres appelants gardent `rendre()` SYNCHRONE, délibérément :
- * l'ouverture du panneau en dépend (elle rend juste avant de se montrer), et
- * la différer y ferait apparaître une liste vide le temps d'une frame.
+ * Les autres appelants gardent `rendre()` SYNCHRONE, délibérément : l'ouverture
+ * de la pellicule en dépend (elle rend juste avant de se montrer), et la
+ * différer y ferait apparaître une bande vide le temps d'une frame.
  */
 function rendreBientot(): void {
   if (rendreHandle !== 0) return
@@ -933,13 +955,6 @@ function rendreBientot(): void {
 }
 
 function rendre(): void {
-  if (listeEl === null || noteEl === null) return
-  /**
-   * ⚠️ APRÈS LA GARDE : le compteur dit ce qui a été RECONSTRUIT, pas ce qui a
-   * été demandé. Avant l'installation du panneau, `rendre()` sort sans rien
-   * faire — l'incrémenter là aurait fait mentir la sonde sur son propre nom.
-   */
-  rendus++
   /**
    * UNE RECONSTRUCTION SYNCHRONE REND CADUQUE CELLE QUI ÉTAIT PROGRAMMÉE.
    *
@@ -955,89 +970,18 @@ function rendre(): void {
     cancelAnimationFrame(rendreHandle)
     rendreHandle = 0
   }
-  listeEl.textContent = ''
-
-  const bloc = document.createElement('div')
-  bloc.className = 'rep-predefinis'
-  for (const p of predefinis()) {
-    const row = document.createElement('div')
-    row.className = 'rep-rangee predefini'
-    row.title = p.aide
-    const n = document.createElement('span')
-    n.className = 'rep-nom'
-    n.textContent = `${p.icone}  ${p.nom}`
-    row.appendChild(n)
-    row.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return
-      e.stopPropagation()
-      e.preventDefault()
-      p.aller()
-    })
-    bloc.appendChild(row)
-  }
-  listeEl.appendChild(bloc)
-
-  // Les rangées de l'utilisateur, dans l'ordre de `reperes[]`, avec un entête
-  // par RUN de dossier (l'invariant « membres consécutifs » rend le parcours
-  // trivial — pas d'arborescence, pas de récursion).
-  let dossierCourant = -1
-  for (let i = 0; i < reperes.length; i++) {
-    const r = reperes[i]!
-    if (r.dossierId !== undefined && r.dossierId !== dossierCourant) {
-      dossierCourant = r.dossierId
-      const d = dossiers.find((x) => x.id === dossierCourant)
-      if (d) {
-        listeEl.appendChild(enteteDossier(d, reperes.filter((x) => x.dossierId === d.id).length))
-        if (d.replie) {
-          // Replié : on saute ses membres, mais ils gardent leur index de pile —
-          // un dépôt sur l'entête vise donc toujours le bon endroit.
-          while (i + 1 < reperes.length && reperes[i + 1]!.dossierId === d.id) i++
-          continue
-        }
-      }
-    }
-    if (r.dossierId === undefined) dossierCourant = -1
-    listeEl.appendChild(rangeeRepere(r, i))
-  }
-  // Un dossier NEUF n'a pas encore de membre : sans cette ligne il serait
-  // invisible et l'utilisateur croirait le bouton mort (leçon n°64).
-  if (dossierNeuf >= 0 && !reperes.some((r) => r.dossierId === dossierNeuf)) {
-    const d = dossiers.find((x) => x.id === dossierNeuf)
-    if (d) listeEl.appendChild(enteteDossier(d, 0))
-  }
-
-  if (reperes.length === 0) {
-    const vide = document.createElement('p')
-    vide.className = 'rep-vide'
-    vide.textContent = 'Aucun repère'
-    listeEl.appendChild(vide)
-  }
-  noteEl.textContent = ''
-  // La pellicule montre le MÊME modèle : tout ce qui reconstruit le panneau la
-  // reconstruit (un seul écrivain par mutation, jamais deux vérités).
   rendrePellicule()
 }
 
 export function rafraichirReperes(): void {
-  if (el !== null && el.classList.contains('ouvert')) rendre()
-  else rendrePellicule()
+  rendre()
 }
 
 export function installReperes(h: RepereHote): void {
   hote = h
-  el = document.getElementById('reperes') as HTMLDivElement | null
-  listeEl = document.getElementById('rep-liste')
-  noteEl = document.getElementById('rep-note')
-  const btnAdd = document.getElementById('rep-ajouter')
-  const btnDossier = document.getElementById('rep-dossier')
+  /* LE LIEN DE LA VUE (TP2 : dans Actions › Partager — la gestion des repères
+     qui le portait est retirée). */
   const btnLien = document.getElementById('rep-lien')
-  if (el === null || listeEl === null || noteEl === null) {
-    console.warn('[encre] Repères : coquille absente du DOM')
-    return
-  }
-  drag = installRowDrag(el, listeEl)
-  btnAdd?.addEventListener('click', () => poserDepuisUi())
-  btnDossier?.addEventListener('click', () => ajouterDossier())
   btnLien?.addEventListener('click', () => {
     if (hote === null) return
     // T5c : le lien `#v=` reste en pose COMPOSÉE (le domaine lisible d'une
@@ -1053,7 +997,7 @@ export function installReperes(h: RepereHote): void {
   // Même câblage que les autres boutons de la barre haute : `stopPropagation`
   // parce qu'un tap d'interface ne doit jamais atteindre les filets
   // `window.pointer*` de main.ts (leçon n°70).
-  // TP1 : l'icône ouvre la PELLICULE ; le panneau est sa gestion (⚙).
+  // TP1 : l'icône ouvre la PELLICULE ; TP2 : la gestion est dans ses cartes.
   const btn = document.getElementById('btn-reperes')
   btn?.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
@@ -1061,34 +1005,29 @@ export function installReperes(h: RepereHote): void {
     togglePopover('pellicule')
   })
   installPellicule()
-  const panneau = el
   onPopoverChange(() => {
-    const ouvert = panneau.classList.contains('ouvert')
     const pellicule = pelEl !== null && pelEl.classList.contains('ouvert')
     // L'INDICATEUR : le bouton s'allume tant que la pellicule est là (règle UX
     // de Reda — jamais d'état sans indicateur). Il se DÉRIVE de la classe, il
     // n'est pas tenu à part : deux vérités divergeraient (leçon n°83).
     btn?.classList.toggle('actif', pellicule)
-    if (pellicule !== pelOuverte) {
-      pelOuverte = pellicule
-      if (pellicule) {
-        // Ouvrir REDESSINE, pour la même raison que le panneau ci-dessous.
-        pelIci = null
-        rendrePellicule()
-        allumerIci(true)
-      } else {
-        // Fermée : plus de suivi, plus d'effacement — rien ne lui survit.
-        if (pelSuivi !== null) clearTimeout(pelSuivi)
-        pelSuivi = null
-        poserEnVol(false)
-      }
-    }
-    // Rouvrir REDESSINE : les trois prédéfinis dépendent du document (Origine
-    // suit le premier trait, Session la pose d'ouverture) et les zooms affichés
-    // du repère lui-même. Un panneau qui rouvre sur des chiffres périmés ment.
-    if (ouvert) {
-      desarmer(false)
-      rendre()
+    if (pellicule === pelOuverte) return
+    pelOuverte = pellicule
+    if (pellicule) {
+      // Ouvrir REDESSINE : les trois prédéfinis dépendent du document (Origine
+      // suit le premier trait, Session la pose d'ouverture) et les échelles en
+      // survol du repère lui-même. Une bande qui rouvre périmée ment.
+      pelIci = null
+      rendrePellicule()
+      allumerIci(true)
+    } else {
+      // Fermée : plus de suivi, plus d'effacement, plus de menu ni de glisser
+      // — rien ne lui survit.
+      if (pelSuivi !== null) clearTimeout(pelSuivi)
+      pelSuivi = null
+      poserEnVol(false)
+      fermerMenu(false)
+      abandonnerAppui()
     }
   })
   rendre()
@@ -1114,13 +1053,17 @@ export function installReperes(h: RepereHote): void {
  *    réévalue à l'ouverture, au retour d'un vol, et quand la caméra bouge —
  *    par `vueBougee`, appelée par le ticker dans son bloc `camera.dirty`, qui
  *    ne fait qu'armer UN minuteur (≤ 10 Hz) : zéro DOM dans la frame.
- *  · ⚙ ouvre le panneau d'avant, ancré au-dessus d'elle : toute la gestion
- *    (renommer, recentrer, supprimer, réordonner, dossiers, liens) y reste
- *    atteignable en TP1.
+ *  · LA GESTION EST DANS LES CARTES (TP2, ⚙ et le panneau d'avant retirés) :
+ *    l'appui long — clic droit, touche Menu, Maj+F10 — ouvre le menu de la
+ *    carte (renommer, mettre à jour avec la vue, dupliquer, lien, ranger,
+ *    supprimer en deux temps) ou du titre d'un dossier (renommer, supprimer) ;
+ *    tenu puis glissé, il soulève la carte pour la déplacer ou la ranger.
+ *    L'appui long ne vole JAMAIS ; le tap court, si.
  *
  * HORS DU CHEMIN POINTEUR→PIXEL : rien ici n'écoute le canvas, aucune vignette
  * n'est calculée par frame (capture au « + » et au recentrage seulement), et la
- * reconstruction des cartes suit les mutations du modèle, comme le panneau.
+ * reconstruction des cartes suit les mutations du modèle. Les écouteurs de
+ * fenêtre d'un appui ne vivent que du posé sur une carte à son relâché.
  */
 
 /** Ce que la pellicule montre d'un prédéfini : son glyphe et son nom. */
@@ -1137,7 +1080,9 @@ function cartePredefini(p: Predefini): HTMLButtonElement {
   n.className = 'pel-nom'
   n.textContent = p.nom
   b.appendChild(n)
-  auBoutonUi(b, () => voyager(p.cle, null, () => p.aller(), null))
+  // Pas de menu (rien à gérer : ils sont calculés) — mais le même appui : un
+  // appui long n'y vole pas plus que sur une carte de repère.
+  armerAppui(b, null, () => voyager(p.cle, null, () => p.aller(), null))
   return b
 }
 
@@ -1149,7 +1094,8 @@ function carteRepere(r: Repere): HTMLButtonElement {
   /**
    * L'ÉCHELLE EN SURVOL, EN CLAIR (« ×3,0·10⁸ »), jamais en chiffre sur la
    * carte. L'étage d'un repère profond suit : son zoom est LOCAL à l'étage, et
-   * le dire seul serait un indicateur qui ment (même règle que la rangée).
+   * le dire seul serait un indicateur qui ment. Les trois états des badges
+   * du panneau d'avant (é⟨n⟩, é?, ≈) sont dits ici en clair.
    */
   let titre = `${r.nom} · ${texteEchelle(r.zoom)}`
   if (r.nd !== undefined && r.nd !== 0) {
@@ -1161,12 +1107,15 @@ function carteRepere(r: Repere): HTMLButtonElement {
   } else if (poseComposeeApproximative(r.x, r.y, r.zoom)) {
     titre += ' · position approximative'
   }
-  b.title = titre
+  b.title = `${titre} · appui long : gérer`
   const v = vignettes.get(r.id)
   if (v !== undefined) {
     const img = document.createElement('img')
     img.className = 'pel-vignette'
     img.alt = ''
+    // Jamais le glisser NATIF d'une image (TP2) : il annule le pointeur
+    // (`pointercancel`) au premier mouvement et la carte ne se soulève pas.
+    img.draggable = false
     img.src = v
     b.appendChild(img)
   } else {
@@ -1180,7 +1129,7 @@ function carteRepere(r: Repere): HTMLButtonElement {
   n.className = 'pel-nom'
   n.textContent = r.nom
   b.appendChild(n)
-  auBoutonUi(b, () => allerDepuisPellicule(r))
+  armerAppui(b, `r${r.id}`, () => allerDepuisPellicule(r))
   return b
 }
 
@@ -1191,6 +1140,10 @@ function carteRepere(r: Repere): HTMLButtonElement {
  */
 function rendrePellicule(): void {
   if (!pelOuverte || pelDefile === null) return
+  rendus++
+  // Un glisser mesuré sur les cartes d'avant ne déciderait plus rien de juste
+  // (leçon n°55) : il tombe, la carte reste où elle est.
+  abandonnerAppui()
   const defile = pelDefile
   const x = defile.scrollLeft
   defile.textContent = ''
@@ -1200,8 +1153,8 @@ function rendrePellicule(): void {
     sep.className = 'pel-sep'
     defile.appendChild(sep)
   }
-  // Un GROUPE TITRÉ par run de dossier (l'invariant « membres consécutifs »,
-  // comme le panneau) ; replié, il ne montre que son titre.
+  // Un GROUPE TITRÉ par run de dossier (l'invariant « membres consécutifs ») ;
+  // replié, il ne montre que son titre.
   let groupe: HTMLElement | null = null
   let dossierCourant = -1
   for (let i = 0; i < reperes.length; i++) {
@@ -1217,12 +1170,14 @@ function rendrePellicule(): void {
       const d = dossiers.find((x) => x.id === dossierCourant)
       groupe = document.createElement('div')
       groupe.className = 'pel-dossier'
+      groupe.dataset.dossier = String(dossierCourant)
       if (d !== undefined) {
         const t = document.createElement('button')
         t.className = 'pel-dossier-titre'
+        t.dataset.cle = `d${d.id}`
         t.textContent = `${d.replie ? '▸' : '▾'} ${d.nom}`
-        t.title = d.replie ? 'Déplier' : 'Replier'
-        auBoutonUi(t, () => {
+        t.title = `${d.replie ? 'Déplier' : 'Replier'} · appui long : renommer, supprimer`
+        armerAppui(t, `d${d.id}`, () => {
           d.replie = !d.replie
           hote?.enregistrer()
           rendre()
@@ -1242,6 +1197,17 @@ function rendrePellicule(): void {
   const ici = pelIci
   pelIci = null
   poserIci(ici)
+  // Le menu ouvert vise désormais la carte NEUVE du même repère — ou se ferme
+  // si son repère (son dossier) n'existe plus.
+  if (menuCle !== null) {
+    const c = sujetDuMenu() === null ? null : carteDe(menuCle)
+    if (c === null) fermerMenu(false)
+    else {
+      c.setAttribute('aria-expanded', 'true')
+      menuCarteX = c.getBoundingClientRect().left
+      menuPose?.actualiser()
+    }
+  }
 }
 
 /** Allume UNE carte (ou aucune), par sa clé. N'écrit qu'au changement
@@ -1300,13 +1266,17 @@ function allumerIci(defiler = false): void {
   }
 }
 
-/** Efface (vol en cours) ou rend la pellicule — et le panneau de gestion
- * ouvert au-dessus d'elle, qui masquerait le vol tout autant. */
+/** Efface (vol en cours) ou rend la pellicule. */
 function poserEnVol(v: boolean): void {
   if (v === pelEnVol) return
   pelEnVol = v
   pelEl?.classList.toggle('en-vol', v)
-  el?.classList.toggle('en-vol', v)
+  // Le menu d'une carte et un glisser ne survivent pas à la bande effacée :
+  // ils viseraient des cartes qu'on ne voit plus.
+  if (v) {
+    fermerMenu(false)
+    abandonnerAppui()
+  }
 }
 
 /** Le SUIVI : effacée tant que le vol dure, puis la carte bleue réévaluée.
@@ -1388,6 +1358,617 @@ export function pelliculeFleche(sens: -1 | 1): boolean {
   return true
 }
 
+/* ════════════ LA GESTION DANS LA PELLICULE (bloc 7, TP2) ════════════
+ *
+ * Reda (05/10, `docs/ui-procreate/5-…` § 5) : « un appui long sur une carte
+ * ouvre le menu… on glisse une carte pour réordonner ». Le panneau de gestion
+ * et son ⚙ sont retirés : chacune de leurs actions a sa maison ici, sauf le
+ * lien de la VUE (Actions › Partager) et l'aide (Actions › Aide).
+ *
+ *  · UN APPUI = du posé sur une carte à son relâché, UN porteur (n°55). Le tap
+ *    court garde son clic (le vol, le pli d'un dossier). Tenu 500 ms sans
+ *    bouger de plus de 8 px : le menu. Bougé avant : ce n'est pas un tap
+ *    (défilement au doigt, natif ; main qui glisse) — le clic est avalé.
+ *    L'appui long n'appelle JAMAIS le vol : son clic est avalé aussi.
+ *  · TENU PUIS GLISSÉ (une carte de repère) : le menu se ferme, la carte se
+ *    soulève — un fantôme sous la pointe, un trait de dépôt entre deux cartes,
+ *    un titre de dossier allumé quand on est dessus. Relâcher dépose ; relâcher
+ *    HORS de la bande, Échap (ou la bande fermée, un vol, une reconstruction)
+ *    annule SANS RIEN DÉCIDER.
+ *  · LE MENU se pose au-dessus de la bande, pointe vers sa carte
+ *    (`placement.ts`). Un posé dehors, Échap, Tab, un défilement qui déplace
+ *    la carte, la bande effacée ou fermée le referment ; Échap ne ferme QUE
+ *    lui (la pellicule reste). Supprimer arme d'abord (deux temps, comme le
+ *    panneau d'avant : l'historique ne couvre pas les repères).
+ *
+ * Rien ici dans le chemin pointeur→pixel : les écouteurs de fenêtre ne vivent
+ * que pendant un appui sur une carte, ceux du document que menu ouvert.
+ */
+
+/** La carte (ou le titre de dossier) d'une clé, dans la bande telle qu'elle est. */
+function carteDe(cle: string): HTMLElement | null {
+  return pelDefile?.querySelector<HTMLElement>(`[data-cle="${cle}"]`) ?? null
+}
+
+/** Ce que le menu ouvert gère, relu dans le MODÈLE (jamais un objet gardé
+ * depuis l'ouverture, qu'une reconstruction aurait pu remplacer). */
+function sujetDuMenu(): { r: Repere; d?: undefined } | { r?: undefined; d: DossierRepere } | null {
+  if (menuCle === null) return null
+  const id = Number(menuCle.slice(1))
+  if (menuCle.startsWith('r')) {
+    const r = reperes.find((x) => x.id === id)
+    return r === undefined ? null : { r }
+  }
+  const d = dossiers.find((x) => x.id === id)
+  return d === undefined ? null : { d }
+}
+
+function armerAppui(b: HTMLButtonElement, cle: string | null, tap: () => void): void {
+  if (cle !== null) {
+    b.setAttribute('aria-haspopup', 'menu')
+    b.setAttribute('aria-expanded', 'false')
+  }
+  b.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    const ferme = pelFermeAuPose
+    pelFermeAuPose = false
+    // Un second doigt pendant un appui n'est pas un geste neuf : il ne touche
+    // ni à l'appui ni à l'avalement du premier.
+    if (e.button !== 0 || pelAppui !== null) return
+    pelAvaleJusqua = ferme ? Infinity : 0
+    pelAppui = {
+      pointeur: e.pointerId,
+      cle,
+      x0: e.clientX,
+      y0: e.clientY,
+      t0: e.timeStamp,
+      timer: setTimeout(appuiLong, APPUI_LONG_MS),
+      tire: false,
+      bouge: false,
+      annule: ferme,
+    }
+    window.addEventListener('pointermove', appuiBouge)
+    window.addEventListener('pointerup', appuiFin)
+    window.addEventListener('pointercancel', appuiFin)
+  })
+  // Entrée native (focus souris) reste au bouton, comme `auBoutonUi` ; ESPACE
+  // non : il descend au pan de `nav.ts`, comme l'ancien bouton du panneau —
+  // une carte cliquée puis Espace ne vole pas (contrat 3i de `banc:ui-p0b`).
+  b.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') e.stopPropagation()
+    if (cle === null || !(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
+    e.preventDefault()
+    e.stopPropagation()
+    ouvrirMenu(cle)
+  })
+  b.addEventListener('contextmenu', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    // Le clic droit (et l'appui long des navigateurs qui le traduisent ainsi)
+    // EST l'appui long : l'appui en cours a tiré.
+    if (pelAppui !== null) {
+      clearTimeout(pelAppui.timer)
+      pelAppui.tire = true
+    }
+    if (cle !== null) ouvrirMenu(cle)
+  })
+  b.addEventListener('click', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (performance.now() < pelAvaleJusqua) {
+      pelAvaleJusqua = 0
+      return
+    }
+    // Le tap sur la carte dont le menu est ouvert le REFERME, rien d'autre.
+    if (cle !== null && menuCle === cle) {
+      fermerMenu(true)
+      return
+    }
+    tap()
+  })
+}
+
+function appuiLong(): void {
+  const a = pelAppui
+  if (a === null || a.bouge || a.annule) return
+  a.tire = true
+  pelAvaleJusqua = Infinity
+  if (a.cle !== null) ouvrirMenu(a.cle)
+}
+
+function appuiBouge(e: PointerEvent): void {
+  const a = pelAppui
+  if (a === null || e.pointerId !== a.pointeur) return
+  // Bouton relevé ailleurs (relâché hors de la fenêtre, onglet quitté) : ni
+  // `pointerup` ni `pointercancel` ne viennent — le mouvement le dit (comme
+  // `rowdrag.ts`). L'appui est fini, sans rien décider.
+  if (e.buttons === 0) {
+    appuiFin(e)
+    return
+  }
+  if (pelGlisse !== null) {
+    glisser(e.clientX, e.clientY)
+    return
+  }
+  if (a.annule || a.bouge || Math.hypot(e.clientX - a.x0, e.clientY - a.y0) <= APPUI_TOLERANCE_PX) return
+  if (!a.tire) {
+    // Avant le terme : un défilement, ou une main qui glisse — plus un tap.
+    clearTimeout(a.timer)
+    a.bouge = true
+    return
+  }
+  // Après l'appui long, la carte d'un repère se soulève (un titre de dossier
+  // ne se déplace pas : son menu reste).
+  if (a.cle !== null && a.cle.startsWith('r')) commencerGlisse(a, e.clientX, e.clientY)
+}
+
+function appuiFin(e: PointerEvent): void {
+  const a = pelAppui
+  if (a === null || e.pointerId !== a.pointeur) return
+  // LA DURÉE SE LIT SUR LES HORODATAGES, pas sur le minuteur : sous une frame
+  // longue, le relâché (prioritaire) peut passer AVANT un minuteur pourtant
+  // échu — un appui tenu se lirait comme un tap, et volerait. (Cause PROBABLE
+  // d'un K3 sans menu sur trois passes `?legacy=1` du banc ; non isolée.)
+  if (e.type === 'pointerup' && !a.tire && !a.bouge && !a.annule && e.timeStamp - a.t0 >= APPUI_LONG_MS) {
+    clearTimeout(a.timer)
+    appuiLong()
+  }
+  if (pelGlisse !== null) {
+    if (e.type === 'pointerup' && !a.annule) deposer()
+    else terminerGlisse()
+  }
+  // Le clic natif de ce relâché (s'il vient) est avalé jusqu'à `AVALE_MS`
+  // après lui ; un Entrée au clavier plus tard volera.
+  pelAvaleJusqua = a.tire || a.bouge || a.annule ? performance.now() + AVALE_MS : 0
+  clearTimeout(a.timer)
+  pelAppui = null
+  window.removeEventListener('pointermove', appuiBouge)
+  window.removeEventListener('pointerup', appuiFin)
+  window.removeEventListener('pointercancel', appuiFin)
+}
+
+/**
+ * L'APPUI TOMBE SANS RIEN DÉCIDER (bande fermée, vol, reconstruction, autre
+ * document, Échap pendant le glisser) : le glisser est défait, et l'appui
+ * reste ÉCOUTÉ jusqu'au relâché — sans quoi son clic, que plus personne
+ * n'avalerait, lancerait un vol.
+ */
+function abandonnerAppui(): void {
+  if (pelGlisse !== null) terminerGlisse()
+  if (pelAppui === null) return
+  clearTimeout(pelAppui.timer)
+  pelAppui.annule = true
+}
+
+/** Échap PENDANT LE GLISSER : il l'annule, et ne fait que ça (capture, avant
+ * la chaîne d'Échap de `main.ts`, qui fermerait la pellicule). */
+function glisseClavier(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  abandonnerAppui()
+}
+
+function commencerGlisse(a: Appui, x: number, y: number): void {
+  const cle = a.cle
+  const r = reperes.find((z) => `r${z.id}` === cle)
+  const carte = cle === null ? null : carteDe(cle)
+  if (r === undefined || carte === null || pelDefile === null) return
+  fermerMenu(false)
+  const defile = pelDefile
+  const bande = defile.getBoundingClientRect()
+  const sx = defile.scrollLeft
+  const cx = (v: number): number => v - bande.left + sx
+  const emplacements: Emplacement[] = []
+  const titres: Glisse['titres'] = []
+  let fin = -Infinity
+  for (const enfant of defile.children) {
+    if (!(enfant instanceof HTMLElement)) continue
+    const b = enfant.getBoundingClientRect()
+    if (enfant.classList.contains('pel-carte') && enfant.dataset.id !== undefined) {
+      // Avant une carte hors dossier : hors dossier.
+      if (enfant !== carte) emplacements.push({ x: cx(b.left) - 4, avant: Number(enfant.dataset.id), dossierId: undefined })
+      fin = cx(b.right)
+      continue
+    }
+    if (!enfant.classList.contains('pel-dossier')) continue
+    const dId = Number(enfant.dataset.dossier)
+    const membres = reperes.filter((z) => z.dossierId === dId)
+    if (membres.length === 0) continue
+    // Avant le groupe : hors dossier, avant son premier membre.
+    emplacements.push({ x: cx(b.left) - 4, avant: membres[0]!.id, dossierId: undefined })
+    const t = enfant.querySelector<HTMLElement>('.pel-dossier-titre')
+    if (t !== null) {
+      const bt = t.getBoundingClientRect()
+      titres.push({ x0: cx(bt.left), x1: cx(bt.right), dossierId: dId, el: t })
+    }
+    let ouvert = false
+    for (const m of enfant.querySelectorAll<HTMLElement>('.pel-carte[data-id]')) {
+      ouvert = true
+      if (m === carte) continue
+      emplacements.push({ x: cx(m.getBoundingClientRect().left) - 3, avant: Number(m.dataset.id), dossierId: dId })
+    }
+    // Fin d'un groupe déplié : dedans, avant ce qui suit le groupe.
+    if (ouvert) {
+      const k = finDuDossier(dId)
+      emplacements.push({ x: cx(b.right) - 3, avant: reperes[k + 1]?.id ?? null, dossierId: dId })
+    }
+    fin = cx(b.right)
+  }
+  if (fin > -Infinity) emplacements.push({ x: fin + 4, avant: null, dossierId: undefined })
+  const bc = carte.getBoundingClientRect()
+  // Le FANTÔME : la carte elle-même, clonée dans une coquille fixe (la feuille
+  // l'habille comme dans la bande) ; l'originale reste en place, estompée.
+  const fantome = document.createElement('div')
+  fantome.id = 'pel-fantome'
+  const clone = carte.cloneNode(true) as HTMLElement
+  clone.classList.remove('ici')
+  clone.removeAttribute('aria-current')
+  clone.removeAttribute('data-cle')
+  clone.removeAttribute('data-id')
+  fantome.appendChild(clone)
+  const depot = document.createElement('div')
+  depot.id = 'pel-depot'
+  depot.style.height = `${bande.height}px`
+  document.body.append(fantome, depot)
+  carte.classList.add('glisse')
+  pelGlisse = {
+    r,
+    carte,
+    fantome,
+    depot,
+    bande,
+    zone: (pelEl ?? defile).getBoundingClientRect(),
+    // La prise est celle du POSÉ : le point de la carte sous la pointe au
+    // départ reste sous la pointe pendant tout le glisser.
+    dx: a.x0 - bc.left,
+    dy: a.y0 - bc.top,
+    emplacements,
+    titres,
+    cible: null,
+  }
+  window.addEventListener('keydown', glisseClavier, true)
+  glisser(x, y)
+}
+
+/**
+ * La pointe bouge, carte soulevée : le fantôme la suit, la cible se relit sur
+ * les mesures du départ (+ le défilement de l'instant).
+ *
+ * HORS DE LA BANDE, PAS DE CIBLE (corpus G20, la règle du glisser des
+ * rangées, comme Procreate et le Finder) : le trait de dépôt s'efface dès
+ * qu'on sort, revient dès qu'on rentre, et un lâcher dehors n'écrit rien.
+ */
+function glisser(x: number, y: number): void {
+  const g = pelGlisse
+  if (g === null || pelDefile === null) return
+  g.fantome.style.transform = `translate(${x - g.dx}px, ${y - g.dy}px)`
+  const m = GLISSE_MARGE_PX
+  const dedans = x >= g.bande.left - m && x <= g.bande.right + m && y >= g.zone.top - m && y <= g.zone.bottom + m
+  if (dedans && x < g.bande.left + GLISSE_BORD_PX) pelDefile.scrollLeft -= GLISSE_PAS_PX
+  else if (dedans && x > g.bande.right - GLISSE_BORD_PX) pelDefile.scrollLeft += GLISSE_PAS_PX
+  const s = pelDefile.scrollLeft
+  const xc = x - g.bande.left + s
+  const titre = dedans ? (g.titres.find((t) => xc >= t.x0 && xc <= t.x1) ?? null) : null
+  let emplacement: Emplacement | null = null
+  if (dedans && titre === null) {
+    let ecart = Infinity
+    for (const p of g.emplacements) {
+      const d = Math.abs(p.x - xc)
+      if (d < ecart) {
+        ecart = d
+        emplacement = p
+      }
+    }
+  }
+  const avant = g.cible?.titre?.el ?? null
+  if (avant !== (titre?.el ?? null)) {
+    avant?.classList.remove('depot')
+    titre?.el.classList.add('depot')
+  }
+  g.cible = { emplacement, titre }
+  g.depot.hidden = emplacement === null
+  if (emplacement !== null) g.depot.style.transform = `translate(${emplacement.x - s + g.bande.left - 1}px, ${g.bande.top}px)`
+}
+
+/** Défait le glisser : fantôme, trait de dépôt, titre allumé, carte estompée,
+ * écoute d'Échap. Ne décide rien. */
+function terminerGlisse(): void {
+  const g = pelGlisse
+  if (g === null) return
+  pelGlisse = null
+  window.removeEventListener('keydown', glisseClavier, true)
+  g.fantome.remove()
+  g.depot.remove()
+  g.carte.classList.remove('glisse')
+  g.cible?.titre?.el.classList.remove('depot')
+}
+
+/** Le relâché : la carte prend sa place, ou le dossier du titre visé. */
+function deposer(): void {
+  const g = pelGlisse
+  if (g === null) return
+  terminerGlisse()
+  const c = g.cible
+  if (c === null) return
+  if (c.titre !== null) ranger(g.r, c.titre.dossierId)
+  else if (c.emplacement !== null) placer(g.r, c.emplacement.avant, c.emplacement.dossierId)
+}
+
+/* ─────────────────────────────── le menu ─────────────────────────────── */
+
+function ouvrirMenu(cle: string): void {
+  if (pelMenu === null || !pelOuverte || pelEnVol || menuCle === cle) return
+  fermerMenu(false)
+  const c = carteDe(cle)
+  if (c === null) return
+  menuCle = cle
+  if (sujetDuMenu() === null) {
+    menuCle = null
+    return
+  }
+  menuPage = 'actions'
+  pelMenu.hidden = false
+  construireMenu()
+  c.setAttribute('aria-expanded', 'true')
+  menuCarteX = c.getBoundingClientRect().left
+  menuPose?.actualiser()
+  document.addEventListener('pointerdown', dehorsMenu, true)
+  window.addEventListener('keydown', menuEchap, true)
+  pelDefile?.addEventListener('scroll', defileMenu)
+}
+
+/** Ferme le menu, sans rien faire de plus ; `rendreFocus` le rend à sa carte. */
+function fermerMenu(rendreFocus: boolean): void {
+  if (menuCle === null) return
+  const cle = menuCle
+  menuCle = null
+  menuValider = null
+  desarmer()
+  if (pelMenu !== null) {
+    pelMenu.hidden = true
+    pelMenu.textContent = ''
+  }
+  menuPose?.liberer()
+  document.removeEventListener('pointerdown', dehorsMenu, true)
+  window.removeEventListener('keydown', menuEchap, true)
+  pelDefile?.removeEventListener('scroll', defileMenu)
+  const c = carteDe(cle)
+  c?.setAttribute('aria-expanded', 'false')
+  if (rendreFocus) c?.focus({ preventScroll: true })
+}
+
+function desarmer(): void {
+  if (supprTimer !== null) clearTimeout(supprTimer)
+  supprTimer = null
+  supprArme = null
+}
+
+/** Un posé hors du menu et de sa carte le ferme — le champ du nom ouvert, il
+ * VALIDE d'abord. Sur sa carte, c'est le clic de la carte qui referme. */
+function dehorsMenu(e: PointerEvent): void {
+  const t = e.target
+  if (menuCle === null || pelMenu === null || !(t instanceof Node)) return
+  if (pelMenu.contains(t) || carteDe(menuCle)?.contains(t) === true) return
+  // Sur une AUTRE carte (ou un titre) : ce posé ferme, et rien d'autre.
+  if (t instanceof Element && pelDefile?.contains(t) === true && t.closest('.pel-carte, .pel-dossier-titre') !== null) pelFermeAuPose = true
+  if (menuValider !== null) menuValider()
+  else fermerMenu(false)
+}
+
+/**
+ * ÉCHAP FERME LE MENU SEUL, où que soit le focus — en CAPTURE, avant la chaîne
+ * d'Échap de `main.ts`, qui fermerait la pellicule. Le focus n'est pas
+ * toujours dans le menu : au doigt, le navigateur le rend à la carte touchée
+ * APRÈS l'ouverture (mesuré au banc : focus sur la carte 140 ms plus tard).
+ * Dans le champ du nom, c'est l'annulation.
+ */
+function menuEchap(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || menuCle === null) return
+  // Un menu qu'on ne VOIT pas (plein écran : l'interface est masquée) se ferme
+  // sans prendre la touche — elle va à ce qu'on voit (sortir du plein écran).
+  if (pelMenu === null || !pelMenu.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+    fermerMenu(false)
+    return
+  }
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  fermerMenu(true)
+}
+
+/** La bande défile sous le menu : il ne viserait plus sa carte. Un défilement
+ * qui ne la déplace pas (celui d'avant l'ouverture, annoncé après) le laisse. */
+function defileMenu(): void {
+  if (menuCle === null) return
+  const c = carteDe(menuCle)
+  if (c !== null && Math.abs(c.getBoundingClientRect().left - menuCarteX) < 0.5) return
+  fermerMenu(false)
+}
+
+/** Une rangée du menu. L'action s'exécute AVANT la fermeture : la carte que le
+ * focus retrouve est celle de la bande reconstruite. */
+function rangee(parent: HTMLElement, libelle: string, action: () => void, coche?: boolean): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.setAttribute('role', 'menuitem')
+  if (coche !== undefined) {
+    const c = document.createElement('span')
+    c.className = 'pel-menu-coche'
+    c.setAttribute('aria-hidden', 'true')
+    c.textContent = coche ? '✓' : ''
+    b.append(c, libelle)
+  } else b.textContent = libelle
+  b.addEventListener('click', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    action()
+  })
+  parent.appendChild(b)
+  return b
+}
+
+/** Supprimer, en DEUX TEMPS : le premier tap arme (rouge cerné, libellé de
+ * confirmation, 4 s), le second exécute. */
+function rangeeSupprimer(parent: HTMLElement, cle: string, libelle: string, confirmer: string, action: () => void): void {
+  const b = rangee(parent, libelle, () => {
+    if (supprArme === cle) {
+      desarmer()
+      action()
+      fermerMenu(true)
+      return
+    }
+    desarmer()
+    supprArme = cle
+    b.textContent = confirmer
+    b.classList.add('arme')
+    supprTimer = setTimeout(() => {
+      desarmer()
+      b.textContent = libelle
+      b.classList.remove('arme')
+    }, SUPPR_ARME_MS)
+  })
+  b.classList.add('danger')
+}
+
+function pageMenu(p: typeof menuPage): void {
+  menuPage = p
+  construireMenu()
+  menuPose?.actualiser()
+}
+
+/** Construit la page courante du menu, depuis le MODÈLE, et donne le focus à
+ * sa première rangée (ou au champ du nom). */
+function construireMenu(): void {
+  const m = pelMenu
+  const sujet = sujetDuMenu()
+  if (m === null || sujet === null || menuCle === null) {
+    fermerMenu(false)
+    return
+  }
+  const cle = menuCle
+  desarmer()
+  menuValider = null
+  m.textContent = ''
+  m.setAttribute('aria-label', sujet.r !== undefined ? `Repère « ${sujet.r.nom} »` : `Dossier « ${sujet.d.nom} »`)
+  if (menuPage === 'nom') {
+    const s = sujet.r ?? sujet.d
+    const champ = document.createElement('input')
+    champ.type = 'text'
+    champ.value = s.nom
+    champ.maxLength = NOM_MAX
+    champ.setAttribute('aria-label', 'Nom')
+    const valider = (): void => {
+      const v = champ.value.trim().slice(0, NOM_MAX)
+      if (v.length > 0 && v !== s.nom) renommer(s, v)
+      fermerMenu(true)
+    }
+    menuValider = valider
+    // Entrée valide ; Échap annule (`menuEchap`, en capture).
+    champ.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return
+      e.preventDefault()
+      valider()
+    })
+    m.appendChild(champ)
+    champ.focus({ preventScroll: true })
+    champ.select()
+    return
+  }
+  const corps = document.createElement('div')
+  corps.className = 'pel-menu-corps'
+  corps.setAttribute('role', 'none')
+  if (sujet.d !== undefined) {
+    const d = sujet.d
+    rangee(corps, 'Renommer', () => pageMenu('nom'))
+    rangeeSupprimer(corps, cle, 'Supprimer le dossier', 'Confirmer — ses repères restent', () => supprimerDossier(d))
+  } else if (menuPage === 'ranger') {
+    const r = sujet.r
+    const tete = rangee(m, '‹ Ranger dans…', () => pageMenu('actions'))
+    tete.classList.add('pel-menu-tete')
+    for (const d of dossiers) {
+      rangee(corps, d.nom, () => {
+        ranger(r, d.id)
+        fermerMenu(true)
+      }, r.dossierId === d.id)
+    }
+    rangee(corps, 'Hors dossier', () => {
+      ranger(r, undefined)
+      fermerMenu(true)
+    }, r.dossierId === undefined)
+    rangee(corps, 'Nouveau dossier', () => {
+      nouveauDossierPour(r)
+      fermerMenu(true)
+    }, false)
+  } else {
+    const r = sujet.r
+    rangee(corps, 'Renommer', () => pageMenu('nom'))
+    rangee(corps, 'Mettre à jour avec la vue', () => {
+      recentrer(r)
+      fermerMenu(true)
+    })
+    rangee(corps, 'Dupliquer', () => {
+      dupliquer(r)
+      fermerMenu(true)
+    })
+    rangee(corps, 'Copier le lien', () => {
+      copier(lienDuRepere(r), 'Lien du repère')
+      fermerMenu(true)
+    })
+    rangee(corps, 'Ranger dans… ›', () => pageMenu('ranger'))
+    rangeeSupprimer(corps, cle, 'Supprimer', 'Confirmer la suppression', () => supprimer(r))
+  }
+  m.appendChild(corps)
+  m.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+}
+
+function installMenu(): void {
+  pelMenu = document.getElementById('pel-menu')
+  if (pelMenu === null) {
+    console.warn('[encre] Repères : menu de carte absent du DOM')
+    return
+  }
+  const m = pelMenu
+  menuPose = placerPanneau(m, {
+    ancre: () => (menuCle === null ? null : carteDe(menuCle)),
+    cote: 'haut',
+    pointe: true,
+    ouvert: () => menuCle !== null,
+  })
+  // Le posé reste au menu : ni filets du canvas (n°70), ni fermeture.
+  m.addEventListener('pointerdown', (e) => e.stopPropagation())
+  /**
+   * LE CLAVIER DU MENU, ouvert : ↑/↓/Début/Fin entre les rangées, ← revient
+   * de « Ranger dans… », Tab le ferme (Échap : `menuEchap`). Toute touche s'arrête ici : les raccourcis de la
+   * toile n'agissent pas derrière un menu ouvert (comme `menu-ui.ts`).
+   */
+  m.addEventListener('keydown', (e) => {
+    if (menuCle === null) return
+    e.stopPropagation()
+    if (menuPage === 'nom') return
+    const rangees = [...m.querySelectorAll<HTMLButtonElement>('button')]
+    const i = rangees.indexOf(document.activeElement as HTMLButtonElement)
+    const viser = (k: number): void => rangees[(k + rangees.length) % rangees.length]?.focus({ preventScroll: false })
+    if (e.key === 'ArrowDown') viser(i + 1)
+    else if (e.key === 'ArrowUp') viser(i < 0 ? -1 : i - 1)
+    else if (e.key === 'Home') viser(0)
+    else if (e.key === 'End') viser(-1)
+    else if (e.key === 'ArrowLeft' && menuPage === 'ranger') pageMenu('actions')
+    else if (e.key === 'Tab') {
+      fermerMenu(true)
+      return
+    } else return
+    e.preventDefault()
+  })
+  // Le focus parti AILLEURS (pas dans le menu, pas vers sa carte) : le menu ne
+  // reste pas ouvert sans clavier — le champ du nom valide en partant.
+  m.addEventListener('focusout', (e) => {
+    const vers = e.relatedTarget
+    if (menuCle === null || !(vers instanceof Node) || m.contains(vers) || carteDe(menuCle)?.contains(vers) === true) return
+    if (menuValider !== null) menuValider()
+    else fermerMenu(false)
+  })
+}
+
 function installPellicule(): void {
   pelEl = document.getElementById('pellicule')
   pelDefile = document.getElementById('pel-defile')
@@ -1399,12 +1980,33 @@ function installPellicule(): void {
   // canvas ne la ferment ; Échap et les panneaux pleins, si (`tools.ts`).
   setPopoverFlottant('pellicule', true)
   const ajout = document.getElementById('pel-ajouter') as HTMLButtonElement | null
-  if (ajout !== null) auBoutonUi(ajout, () => poserDepuisUi())
-  const gerer = document.getElementById('pel-gerer') as HTMLButtonElement | null
-  if (gerer !== null) auBoutonUi(gerer, () => togglePopover('reperes'))
+  /* Câblé comme l'ancien « Poser un repère » du panneau, et non par
+     `auBoutonUi` : après un clic souris, ESPACE doit rester le pan (`nav.ts`)
+     — avec `auBoutonUi`, la touche gardait l'activation native et posait un
+     repère (défaut de TP1, contrat 3i de `banc:ui-p0b`). Le posé ne descend
+     pas aux filets du canvas (`pointerdown` arrêté par la pellicule). */
+  ajout?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    poserDepuisUi()
+  })
   // Le posé ne descend jamais aux filets `window.pointer*` (leçon n°70), même
   // entre deux cartes.
   pelEl.addEventListener('pointerdown', (e) => e.stopPropagation())
+  /**
+   * APRÈS L'APPUI LONG, LE DOIGT NE FAIT PLUS DÉFILER LA BANDE : il porte la
+   * carte. `touch-action: pan-x` laisse le navigateur prendre le premier
+   * mouvement horizontal ; tant que l'appui n'a pas tiré, on le lui laisse (le
+   * défilement au doigt reste natif), après, on l'en empêche — seul un
+   * écouteur NON passif le peut.
+   */
+  pelEl.addEventListener(
+    'touchmove',
+    (e) => {
+      if (pelAppui !== null && pelAppui.tire) e.preventDefault()
+    },
+    { passive: false },
+  )
+  installMenu()
   /**
    * LA MOLETTE FAIT DÉFILER LA BANDE DE CÔTÉ. `nav.ts` la laisse passer hors
    * du canvas (défilement natif), mais une molette verticale ne fait pas
@@ -1444,7 +2046,7 @@ export function reperesEtat(): {
   }
 }
 
-/** Les commandes, par le MÊME chemin que les boutons du panneau. */
+/** Les commandes, par le MÊME chemin que les cartes et leur menu. */
 export const reperesBanc = {
   ajouter: (nom?: string): Repere | null => ajouterRepere(nom),
   aller: (id: number): boolean => {
@@ -1484,12 +2086,29 @@ export const reperesBanc = {
     deplacer(r, cible)
     return true
   },
+  /** TP2 — les commandes du menu d'une carte, par le même chemin que lui. */
+  dupliquer: (id: number): Repere | null => {
+    const r = reperes.find((x) => x.id === id)
+    return r ? dupliquer(r) : null
+  },
+  rangerDans: (id: number, dossierId: number | null): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r || (dossierId !== null && !dossiers.some((d) => d.id === dossierId))) return false
+    ranger(r, dossierId ?? undefined)
+    return true
+  },
+  nouveauDossier: (id: number): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return false
+    nouveauDossierPour(r)
+    return true
+  },
   lien: (id: number): string | null => {
     const r = reperes.find((x) => x.id === id)
     return r ? lienDuRepere(r) : null
   },
   lienVue: (): string | null => (hote === null ? null : lienDeLaVue(hote.poseLien().pose)),
-  /** Combien de fois le panneau a été RECONSTRUIT depuis le chargement. */
+  /** Combien de fois la pellicule a été RECONSTRUITE depuis le chargement. */
   rendus: (): number => rendus,
   /**
    * FORCE LE NŒUD D'UN REPÈRE — sonde de banc, et elle a UN cas d'usage :

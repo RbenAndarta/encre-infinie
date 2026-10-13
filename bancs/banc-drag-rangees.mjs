@@ -234,6 +234,22 @@ function rangeeSaisissable(e) {
 await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défilant)', async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: SEMIS, w: W, h: H })
   try {
+    /**
+     * TP2 (bloc 7) : le panneau des repères — le SUJET des § 1 à 12 — est
+     * retiré ; la gestion des repères est la pellicule, dont le glisser (bande
+     * défilée, 8 étapes, destination annoncée, molette pendant le geste,
+     * désarmements à Échap, à la fermeture, bouton relevé) est éprouvé par
+     * `banc:pellicule-gestion` (§ I, J, O). `rowdrag.ts`, lui, sert toujours
+     * aux calques et aux palettes : ses § 1 à 12 sont rejoués sur la liste
+     * des calques DÉFILÉE (§ 15), sur les deux arbres.
+     */
+    const tp2 = await page.evaluate(() => document.getElementById('reperes') === null && document.getElementById('pel-menu') !== null)
+    let ouvrirReperes = async () => {}
+    reperes: {
+    if (tp2) {
+      j.note('TP2 : panneau des repères retiré — § 1 à 12 portés sur la pellicule (banc:pellicule-gestion, § I, J, O) et rejoués sur les calques défilés (§ 15)')
+      break reperes
+    }
     const e0 = await scene(page, cdp, j)
     if (e0 === null) return
 
@@ -593,7 +609,7 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
       return r
     }
 
-    const ouvrirReperes = async () => {
+    ouvrirReperes = async () => {
       const e = await panneau(page)
       if (e.ouvert) return
       // TP1 : la pellicule déjà ouverte (elle survit aux autres panneaux) ne
@@ -726,6 +742,8 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
       )
     }
 
+    } // fin du bloc `reperes` (§ 1 à 12)
+
     /* ── § 13 — LE SECOND PORTEUR : les CALQUES, où le dépôt dégradé est pire ── */
     const ouvrirCalques = async () => {
       const b = await page.evaluate(() => {
@@ -792,8 +810,7 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
           `ordre ${JSON.stringify(av13)}`,
           `ordre ${JSON.stringify(ap13)}`,
           ap13.join(',') === av13.join(','),
-        )
-      }
+        )      }
     }
 
     /* ── § 14 — NON-RÉGRESSION DU CLIC SIMPLE ──
@@ -829,6 +846,269 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
           `actif ${apresActif}`,
           apresActif === cible14.attendu,
         )
+      }
+    }
+
+    /* ═══════════ § 15 — LES § 1 À 12 SUR LES CALQUES DÉFILÉS ═══════════
+     * TP2 a retiré le panneau des repères, sujet des § 1 à 12 — mais
+     * `rowdrag.ts` sert toujours aux Calques (et aux Palettes). Sa couverture se
+     * rejoue ici sur la liste des calques à TRENTE calques, défilée à la
+     * molette : fantôme sous la pointe aux 8 étapes, contre-preuve sur le
+     * fantôme du PRODUIT, destination annoncée par l'espace (document et liste
+     * d'accord), sortie propre, lâcher HORS du panneau, molette PENDANT le
+     * geste, Échap, fermeture sous le geste, bouton relevé, garde de
+     * non-vacuité. Joué sur les deux arbres. Les calques défilent leur LISTE
+     * (`.rangées`), pas leur coquille : le fantôme vit dans la coquille. */
+    const listeC = (page) => page.evaluate(() => {
+      const p = document.getElementById('calques')
+      const d = p?.querySelector('.rangées')
+      if (!p || !d) return null
+      const g = p.querySelector('.drag-ghost')
+      const gap = p.querySelector('.drop-gap')
+      const rangees = [...d.querySelectorAll('.rangée[data-stack]')].map((e) => {
+        const b = e.getBoundingClientRect()
+        const n = e.querySelector('.nom')?.getBoundingClientRect()
+        return { nom: e.querySelector('.nom')?.textContent ?? '', top: b.top, bottom: b.bottom, h: b.height, nx: n ? n.left + Math.min(20, n.width / 2) : b.left + 90 }
+      })
+      let avantGap = null
+      if (gap !== null) {
+        avantGap = 0
+        for (const e of d.querySelectorAll('.rangée[data-stack], .drop-gap')) {
+          if (e === gap) break
+          if (!e.classList.contains('glisse')) avantGap++
+        }
+      }
+      const r = p.getBoundingClientRect()
+      const v = d.getBoundingClientRect()
+      return {
+        ouvert: p.classList.contains('ouvert'),
+        rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+        vue: { y: v.top, h: v.height },
+        scrollTop: d.scrollTop, scrollHeight: d.scrollHeight, clientHeight: d.clientHeight,
+        ghost: g === null ? null : { top: g.getBoundingClientRect().top },
+        gap: gap === null ? null : { avant: avantGap },
+        glisse: p.querySelectorAll('.glisse').length,
+        nbGhost: p.querySelectorAll('.drag-ghost').length,
+        nbGap: p.querySelectorAll('.drop-gap').length,
+        rangees,
+        ordre: rangees.map((x) => x.nom),
+        // Le DOCUMENT : la pile, du HAUT (première rangée) vers le bas.
+        doc: window.__encre.layers.layers().map((l) => l.name).reverse(),
+      }
+    })
+    const saisissableC = (e, min = 0) => e.rangees.find((r, i) => i >= min && r.top > e.vue.y + 40 && r.bottom < e.vue.y + e.vue.h - 120) ?? null
+    const docC = () => page.evaluate(() => window.__encre.layers.layers().map((l) => l.id).join(','))
+    const proprete = (e) => `${e.nbGhost} · ${e.nbGap} · ${e.glisse}`
+    const propre = (e) => e.nbGhost === 0 && e.nbGap === 0 && e.glisse === 0
+    if (!(await page.evaluate(() => document.getElementById('calques').classList.contains('ouvert')))) await ouvrirCalques()
+    await page.evaluate(() => { for (let i = window.__encre.layers.layers().length; i < 30; i++) window.__encre.layerHooks.onAdd() })
+    await frame(page, 2)
+    let c0 = await listeC(page)
+    const noms = c0 === null ? [] : c0.doc
+    const decorC = c0 !== null && c0.ouvert && noms.length >= 30 && new Set(noms).size === noms.length && c0.scrollHeight > c0.clientHeight
+    j.cas('§ 15 · PRÉMISSE — calques ouverts, ≥ 30 calques aux noms DISTINCTS, liste débordante', '≥ 30 · noms distincts · scrollHeight > clientHeight',
+      c0 === null ? 'liste absente' : `${noms.length} calques · ${new Set(noms).size} noms · ${c0.scrollHeight}/${c0.clientHeight}`, decorC)
+    if (decorC) {
+      const molC = async (dy) => {
+        for (let i = 0; i < 2; i++) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: c0.rect.x + c0.rect.w / 2, y: c0.vue.y + c0.vue.h / 2, deltaX: 0, deltaY: dy, pointerType: 'mouse' })
+        await frame(page, 2)
+      }
+      await molC(120)
+      c0 = await listeC(page)
+      j.cas('§ 15 · PRÉMISSE — la molette FAIT défiler la liste des calques', 'scrollTop > 0', `scrollTop = ${arrondi(c0.scrollTop)}`, c0.scrollTop > 0)
+      /** Saisit une rangée visible (index ≥ `min`) et l'amène en glissement. */
+      const armerC = async (min = 3) => {
+        const e = await listeC(page)
+        if (!e.ouvert) return null
+        const r = saisissableC(e, min)
+        if (r === null) return null
+        await presser(cdp, r.nx, r.top + r.h / 2)
+        await bouger(cdp, r.nx, r.top + r.h / 2 - 40)
+        await frame(page, 1)
+        // La prise se lit AU POSÉ : après le premier mouvement, l'espace de dépôt
+        // inséré au-dessus de la source la décale déjà.
+        return { x: r.nx, y: r.top + r.h / 2, grab: r.h / 2, nom: r.nom, h: r.h, pend: await listeC(page) }
+      }
+
+      // § 15.1 — préhension en liste défilée, 8 étapes.
+      const cC = saisissableC(c0, 2)
+      if (cC === null) j.cas('§ 15 · PRÉMISSE — une rangée de calque visible à saisir', 'une', 'aucune', false)
+      else {
+        const y0 = cC.top + cC.h / 2
+        const grab = y0 - cC.top
+        await presser(cdp, cC.nx, y0)
+        let dern = null
+        for (const dy of ETAPES) {
+          const py = y0 + dy
+          await bouger(cdp, cC.nx, py)
+          await frame(page, 1)
+          const e = await listeC(page)
+          dern = { e, py }
+          const ecart = e.ghost === null ? null : e.ghost.top - (py - grab)
+          j.cas(`§ 15 · calques défilés, dy=${dy} — le fantôme est sous la pointe`, `|haut − (pointeur − grab)| ≤ ${TOL} px`,
+            ecart === null ? 'aucun fantôme' : `écart ${arrondi(ecart)} px (scrollTop ${arrondi(e.scrollTop)})`, ecart !== null && Math.abs(ecart) <= TOL)
+        }
+        // § 15.2 — contre-preuve sur le PRODUIT : le fantôme réel poussé de 30 px.
+        const sab = await page.evaluate(() => {
+          const g = document.querySelector('#calques .drag-ghost')
+          if (g === null) return null
+          g.style.top = `${parseFloat(g.style.top) + 30}px`
+          return g.getBoundingClientRect().top
+        })
+        j.cas('§ 15 · CONTRE-PREUVE — le fantôme des calques poussé de 30 px : l’oracle doit voir', `≤ ${TOL} px`,
+          sab === null ? 'aucun fantôme' : `écart ${arrondi(sab - (dern.py - grab))} px`, sab !== null && Math.abs(sab - (dern.py - grab)) <= TOL, { contrePreuve: true })
+        // § 15.3 — destination. Le dernier pas se pose dans la MOITIÉ BASSE de
+        // la rangée trois crans plus bas : là, l'espace et le dépôt sont d'accord
+        // (la moitié haute en descendant ne l'est pas — rouge connu C1, plus bas).
+        const cibleY = cC.top + cC.h / 2 + 3 * cC.h + cC.h * 0.25
+        await bouger(cdp, cC.nx, cibleY)
+        await frame(page, 1)
+        dern = { e: await listeC(page), py: cibleY }
+        const annonceC = dern.e.gap === null ? null : dern.e.gap.avant
+        await relacher(cdp, cC.nx, dern.py)
+        await frame(page, 2)
+        const ap = await listeC(page)
+        const arrivee = ap.doc.indexOf(cC.nom)
+        j.cas('§ 15 · destination — le calque atterrit DANS LE DOCUMENT là où l’espace l’annonçait', `index ${annonceC}`, `index ${arrivee}`, annonceC !== null && arrivee === annonceC)
+        j.cas('§ 15 · destination — la liste rendue dit la même chose que la pile', 'ordres identiques', ap.ordre.join('|') === ap.doc.join('|') ? 'identiques' : 'DIFFÈRENT', ap.ordre.join('|') === ap.doc.join('|'))
+        j.cas('§ 15 · sortie — plus de fantôme, d’espace ni de rangée estompée après le lâché', '0 · 0 · 0', proprete(ap), propre(ap))
+      }
+
+      // § 15.3 bis — ROUGE CONNU C1 (préexistant, base comprise) : en
+      // DESCENDANT, lâchée dans la moitié HAUTE d'une rangée, l'espace s'ouvre
+      // AVANT elle, mais le calque prend son index (`onMoveTo(id, target)`) et
+      // atterrit APRÈS — un cran sous ce qu'on lui a montré. Non corrigé ici.
+      {
+        const e = await listeC(page)
+        const src = saisissableC(e, 2)
+        if (src !== null) {
+          const y0 = src.top + src.h / 2
+          await presser(cdp, src.nx, y0)
+          await bouger(cdp, src.nx, y0 + 10)
+          const y1 = src.top + 3 * src.h + src.h * 0.3
+          await bouger(cdp, src.nx, y1)
+          await frame(page, 1)
+          const an = (await listeC(page)).gap?.avant ?? null
+          await relacher(cdp, src.nx, y1)
+          await frame(page, 2)
+          const arr = (await listeC(page)).doc.indexOf(src.nom)
+          j.cas('§ 15 · destination EN DESCENDANT, moitié haute d’une rangée — le calque atterrit où l’espace l’annonçait', `index ${an}`, `index ${arr}`, an !== null && arr === an, { dette: 'C1' })
+        }
+      }
+
+      // § 15.4 — lâcher HORS du panneau : annulation.
+      let d0 = await docC()
+      let a = await armerC()
+      if (a === null || a.pend.nbGhost !== 1) j.cas('§ 15 · PRÉMISSE hors panneau — glisser armé', '1 fantôme', a === null ? 'aucune rangée' : `${a.pend.nbGhost}`, false)
+      else {
+        await bouger(cdp, 200, a.y - 40)
+        await relacher(cdp, 200, a.y - 40)
+        await frame(page, 2)
+        const e = await listeC(page)
+        j.cas('§ 15 · lâché LOIN du panneau — rien n’est déposé, liste propre', 'pile identique · 0 · 0 · 0', `${(await docC()) === d0 ? 'identique' : 'CHANGÉE'} · ${proprete(e)}`, (await docC()) === d0 && propre(e))
+      }
+
+      // § 15.5 — la molette PENDANT le geste.
+      a = await armerC()
+      if (a === null || a.pend.nbGhost !== 1) j.cas('§ 15 · PRÉMISSE molette — glisser armé', '1 fantôme', a === null ? 'aucune rangée' : `${a.pend.nbGhost}`, false)
+      else {
+        const s0 = a.pend.scrollTop
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: a.x, y: a.y - 40, deltaX: 0, deltaY: 120, pointerType: 'mouse' })
+        await frame(page, 2)
+        // Un mouvement plus tard : en DESCENDANT, moitié basse de la rangée
+        // trois crans sous la source telle que la liste défilée la montre (C1
+        // écarté : là, espace et dépôt sont d'accord).
+        const e1 = await listeC(page)
+        const k = e1.rangees.findIndex((r) => r.nom === a.nom)
+        const t = e1.rangees[Math.min(e1.rangees.length - 1, k + 3)]
+        const yM = t.top + t.h * 0.75
+        await bouger(cdp, a.x, yM)
+        await frame(page, 1)
+        const e = await listeC(page)
+        const grab = a.grab
+        const ecart = e.ghost === null ? null : e.ghost.top - (yM - grab)
+        const annonceM = e.gap === null ? null : e.gap.avant
+        await relacher(cdp, a.x, yM)
+        await frame(page, 2)
+        const ap = await listeC(page)
+        j.cas('§ 15 · molette PENDANT le geste — un mouvement plus tard, le fantôme est sous la pointe, et le calque atterrit où l’espace l’annonçait',
+          `Δ scrollTop > 0 · écart ≤ ${TOL} · index annoncé`, `Δ ${arrondi(e.scrollTop - s0)} · écart ${ecart === null ? '—' : arrondi(ecart)} · annoncé ${annonceM} → ${ap.doc.indexOf(a.nom)}`,
+          e.scrollTop - s0 > 0 && ecart !== null && Math.abs(ecart) <= TOL && annonceM !== null && ap.doc.indexOf(a.nom) === annonceM)
+      }
+
+      // § 15.6 — Échap pendant le geste.
+      d0 = await docC()
+      a = await armerC()
+      if (a === null || a.pend.nbGhost !== 1) j.cas('§ 15 · PRÉMISSE Échap — glisser armé', '1 fantôme', a === null ? 'aucune rangée' : `${a.pend.nbGhost}`, false)
+      else {
+        await page.keyboard.press('Escape')
+        await frame(page, 2)
+        const e = await listeC(page)
+        await relacher(cdp, a.x, a.y - 40)
+        await frame(page, 2)
+        j.cas('§ 15 · Échap — rien à l’écran, pile identique après le relâché', '0 · 0 · 0 · identique', `${proprete(e)} · ${(await docC()) === d0 ? 'identique' : 'CHANGÉE'}`, propre(e) && (await docC()) === d0)
+      }
+      if (!(await page.evaluate(() => document.getElementById('calques').classList.contains('ouvert')))) await ouvrirCalques()
+
+      // § 15.7 — le panneau FERMÉ sous le geste (l'icône).
+      d0 = await docC()
+      a = await armerC()
+      if (a === null || a.pend.nbGhost !== 1) j.cas('§ 15 · PRÉMISSE fermeture — glisser armé', '1 fantôme', a === null ? 'aucune rangée' : `${a.pend.nbGhost}`, false)
+      else {
+        const b = await page.evaluate(() => { const x = document.getElementById('btn-calques').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 } })
+        await presser(cdp, b.x, b.y)
+        await relacher(cdp, b.x, b.y)
+        await frame(page, 2)
+        const e = await listeC(page)
+        j.cas('§ 15 · fermeture sous le geste — rien n’est déposé, liste propre', 'fermé · identique · 0 · 0 · 0', `${e.ouvert ? 'OUVERT' : 'fermé'} · ${(await docC()) === d0 ? 'identique' : 'CHANGÉE'} · ${proprete(e)}`, !e.ouvert && (await docC()) === d0 && propre(e))
+      }
+      if (!(await page.evaluate(() => document.getElementById('calques').classList.contains('ouvert')))) await ouvrirCalques()
+
+      // § 15.8 — mouvement bouton RELEVÉ.
+      d0 = await docC()
+      a = await armerC()
+      if (a === null || a.pend.nbGhost !== 1) j.cas('§ 15 · PRÉMISSE bouton relevé — glisser armé', '1 fantôme', a === null ? 'aucune rangée' : `${a.pend.nbGhost}`, false)
+      else {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x, y: a.y - 80, buttons: 0, pointerType: 'mouse' })
+        await frame(page, 1)
+        const e = await listeC(page)
+        await relacher(cdp, a.x, a.y - 80)
+        await frame(page, 2)
+        j.cas('§ 15 · mouvement bouton RELEVÉ — le geste ne suit plus, pile identique', '0 · 0 · 0 · identique', `${proprete(e)} · ${(await docC()) === d0 ? 'identique' : 'CHANGÉE'}`, propre(e) && (await docC()) === d0)
+      }
+
+      // § 15.9 — garde de non-vacuité : mené à terme, il DÉPLACE.
+      d0 = await docC()
+      a = await armerC()
+      if (a !== null) {
+        // Trois crans plus bas, moitié basse : dans la liste, jamais hors d'elle.
+        const y = a.y + 3 * a.h + a.h * 0.25
+        await bouger(cdp, a.x, y)
+        await frame(page, 1)
+        await relacher(cdp, a.x, y)
+        await frame(page, 2)
+      }
+      j.cas('§ 15 · garde — un glisser de calque mené à terme change la pile', 'pile changée', a === null ? 'aucune rangée' : ((await docC()) !== d0 ? 'changée' : 'IDENTIQUE (oracle aveugle)'), a !== null && (await docC()) !== d0)
+
+      // § 15.10 — NON-RÉGRESSION : le même geste, liste NON défilée (scrollTop 0).
+      await page.evaluate(() => { const d = document.querySelector('#calques .rangées'); if (d) d.scrollTop = 0 })
+      await frame(page, 2)
+      const n0 = await listeC(page)
+      const c6 = n0.scrollTop === 0 ? saisissableC(n0, 2) : null
+      if (c6 === null) j.cas('§ 15 · PRÉMISSE — liste à scrollTop 0 et une rangée à saisir', 'scrollTop 0 · une rangée', `${n0.scrollTop}`, false)
+      else {
+        const y0 = c6.top + c6.h / 2
+        await presser(cdp, c6.nx, y0)
+        for (const dy of ETAPES) {
+          await bouger(cdp, c6.nx, y0 + dy)
+          await frame(page, 1)
+          const e = await listeC(page)
+          const ecart = e.ghost === null ? null : e.ghost.top - (y0 + dy - c6.h / 2)
+          j.cas(`§ 15 · liste NON défilée, dy=${dy} — le fantôme est sous la pointe`, `≤ ${TOL} px`, ecart === null ? 'aucun fantôme' : `écart ${arrondi(ecart)} px`, ecart !== null && Math.abs(ecart) <= TOL)
+        }
+        await page.keyboard.press('Escape')
+        await relacher(cdp, c6.nx, y0 + 40)
+        await frame(page, 2)
       }
     }
 

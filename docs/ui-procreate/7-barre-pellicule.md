@@ -68,3 +68,37 @@ Risques à guetter au geste : le **premier « + »** de la session (capture sync
 Restes pour TP2 : appui long sur une carte (Renommer · Mettre à jour avec la vue · Dupliquer · Supprimer · Copier
 le lien), glisser pour réordonner, création de dossier, puis retrait de ⚙ ; pas de défilement au glisser de
 souris ; pas de miroir gaucher ; un repère ancien composé à la racine au-delà de 2³² ne s'allume pas à l'arrivée.
+
+## TP2 livré (13/10) — la gestion des Repères à l'appui long, choix de goût laissés à Reda
+
+⚙ et l'ancien panneau des Repères sont retirés. Appui long sur une carte (500 ms, 8 px ; clic droit, touche Menu
+ou Maj+F10 au clavier) : menu au-dessus de la carte — Renommer · Mettre à jour avec la vue · Dupliquer · Copier le
+lien · Ranger dans… (dossiers, Hors dossier, Nouveau dossier) · Supprimer (rouge, en deux temps). Après l'appui
+long, la carte se glisse dans la bande pour la réordonner ; lâchée sur un titre de dossier, elle y est rangée ;
+Échap ou un lâcher hors de la bande annulent. Appui long sur un titre de dossier : Renommer, Supprimer le dossier
+(ses repères restent). Lien de la vue → Actions › Partager › Lien ; aide → Actions › Aide › Repères. Le tap court
+reste le vol ; un appui long ne vole jamais. Banc neuf `banc:pellicule-gestion` (base 101 KO → patch 114/0/10,
+aussi `?legacy=1`).
+
+Repris après la garde (Sonnet, aucun bloquant chemin chaud) : clic tardif de Safari après l'appui long (fenêtre
+horodatée de 400 ms au lieu d'un `setTimeout(0)`) ; repère rangé dans un dossier disparu refusé ; un menu
+invisible en plein écran n'avale plus Échap ; un tap sur une autre carte menu ouvert ne fait que fermer le menu
+(convention Procreate) ; Espace après un clic sur « + » redevient le pan (défaut de TP1, cas 3i rétabli) ;
+couverture du glisser des listes (`rowdrag.ts`) rejouée sur 30 calques dans `banc:drag-rangees` § 15.
+
+À trancher :
+
+1. **Supprimer en deux temps** dans le menu (« Confirmer la suppression », désarmé seul après 4 s) : l'historique
+   (⌘Z) ne couvre pas les repères. Procreate demande une confirmation, lui aussi.
+2. **Renommer dans le menu**, pas sur la carte ; un tap dehors valide.
+3. **Prédéfinis (🐣 🏠 🌍) sans menu** : l'appui long y est avalé, sans vol.
+4. **Nouveau dossier** naît avec le repère qui le demande (« Dossier N », premier numéro libre) ; un dossier vide
+   n'existe plus dans l'interface ; ranger ailleurs le dernier membre dissout le dossier sans le dire.
+5. **Fantôme du glisser** sans effet de soulèvement (opacité 0,9 + ombre), carte d'origine à 35 % ; la bande défile
+   seule près des bords, mais seulement quand la pointe bouge.
+6. **Tolérance de 8 px** avant l'appui long : un tap au doigt qui glisse de 9-10 px est perdu (à sentir sur iPad).
+
+Constat neuf (préexistant, non corrigé) : **C1 — calques**, un calque glissé vers le bas et lâché dans la moitié
+haute d'une rangée atterrit un cran sous l'espace de dépôt affiché (`onMoveTo` ignore la moitié) ; rouge connu de
+`banc:drag-rangees` § 15, tranche à part. Non testés : iPad/Safari (pas de `contextmenu` à l'appui long, le
+minuteur prend le relais), stylet Wacom ; le `touchmove` non passif de la bande au défilement au doigt.

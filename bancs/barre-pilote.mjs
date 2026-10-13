@@ -69,33 +69,86 @@ export async function ouvrirGuides(page) {
 }
 
 /**
+ * LA GESTION DES REPÈRES EST-ELLE LE MENU D'UNE CARTE (TP2) ? Depuis TP2, ⚙ et
+ * le panneau `#reperes` sont retirés : on gère un repère par l'appui long sur
+ * sa carte de la pellicule (`#pel-menu`). Lu dans la page ouverte, ou — pour
+ * un banc qui bâtit sa liste de cas avant d'ouvrir une page — dans le HTML
+ * servi à `base`.
+ */
+const parMenu = (page) => page.evaluate(() => document.getElementById('pel-menu') !== null)
+export async function gestionParMenu(base) {
+  const html = await (await fetch(base)).text()
+  return html.includes('id="pel-menu"')
+}
+const menuOuvert = (page) => page.evaluate(() => document.getElementById('pel-menu')?.hidden === false)
+
+/**
  * L'ancien appui sur l'icône Repères (`togglePopover('reperes')`), joué sur la
- * base comme sur TP1. Depuis TP1 (bloc 7), l'icône ouvre la PELLICULE (bande
- * basse) et le panneau de gestion `#reperes` s'ouvre par son ⚙ (`#pel-gerer`) :
- *  · sans pellicule (base) → l'icône, comme avant ;
- *  · panneau ouvert → il se ferme (Échap, qui referme aussi la pellicule) ;
- *  · sinon → la pellicule (si elle n'est pas ouverte), puis ⚙.
+ * base comme sur TP1 et TP2 :
+ *  · sans pellicule (avant TP1) → l'icône, comme avant ;
+ *  · TP1 : panneau ouvert → il se ferme (Échap, qui referme aussi la
+ *    pellicule) ; sinon → la pellicule (si elle n'est pas ouverte), puis ⚙ ;
+ *  · TP2 : menu ouvert → Échap le ferme (lui seul) ; sinon → la pellicule,
+ *    puis le CLIC DROIT sur la première carte de repère, qui ouvre son menu.
+ *    SANS REPÈRE, il n'y a rien à gérer : ERREUR, jamais un retour muet (un
+ *    banc qui croit avoir ouvert la gestion mesurerait la pellicule nue) —
+ *    l'appelant qui veut la bande seule prend `ouvrirPellicule`.
  */
 export async function appuyerReperes(page) {
   const pellicule = await page.evaluate(() => document.getElementById('pellicule') !== null)
   if (!pellicule) return page.click('#btn-reperes')
+  if (await parMenu(page)) {
+    if (await menuOuvert(page)) return page.keyboard.press('Escape')
+    if (!(await ouvert(page, 'pellicule'))) await page.click('#btn-reperes')
+    const carte = page.locator('#pel-defile .pel-carte[data-id]').first()
+    if ((await carte.count()) === 0) throw new Error('appuyerReperes : aucun repère à gérer (TP2 : la gestion est le menu d’une carte) — poser un repère d’abord, ou prendre ouvrirPellicule')
+    await carte.scrollIntoViewIfNeeded()
+    return carte.click({ button: 'right' })
+  }
   if (await ouvert(page, 'reperes')) return page.keyboard.press('Escape')
   if (!(await ouvert(page, 'pellicule'))) await page.click('#btn-reperes')
   await page.click('#pel-gerer')
 }
 
-/** Ouvre le panneau Repères s'il ne l'est pas (jamais ne le referme). */
+/** Ouvre la PELLICULE des Repères (TP1) si elle ne l'est pas — la bande seule,
+ * sans gestion ; sur l'arbre d'avant TP1, l'icône (qui ouvre le panneau). */
+export async function ouvrirPellicule(page) {
+  if (!(await page.evaluate(() => document.getElementById('pellicule') !== null))) {
+    if (!(await ouvert(page, 'reperes'))) await page.click('#btn-reperes')
+    return
+  }
+  if (!(await ouvert(page, 'pellicule'))) await page.click('#btn-reperes')
+}
+
+/** La PORTE des Repères qui n'exige aucun repère (recenser ce qu'elle ouvre) :
+ * TP2, la pellicule ; avant, l'appui d'avant (panneau par ⚙). */
+export async function appuyerPorteReperes(page) {
+  if (await parMenu(page)) return ouvrirPellicule(page)
+  return appuyerReperes(page)
+}
+
+/** Ouvre la gestion des Repères si elle ne l'est pas (jamais ne la referme) :
+ * le panneau (base), le menu de la première carte (TP2). */
 export async function ouvrirReperes(page) {
+  if (await parMenu(page)) {
+    if (!(await menuOuvert(page))) await appuyerReperes(page)
+    return
+  }
   if (!(await ouvert(page, 'reperes'))) await appuyerReperes(page)
 }
 
 /**
- * LE BOUTON QUE VISE LA POINTE du panneau Repères, en UN sélecteur valable des
- * deux côtés : ⚙ de la pellicule quand elle existe (TP1), l'icône sinon (base).
- * `querySelector` rend le premier élément du document qui satisfait l'un des
- * deux — et un seul des deux peut être satisfait.
+ * LE BOUTON QUE VISE LA POINTE de la gestion des Repères, en UN sélecteur
+ * valable partout : ⚙ de la pellicule (TP1), l'icône (avant TP1), la carte
+ * dont le menu est ouvert (TP2, `aria-expanded`). `querySelector` rend le
+ * premier élément du document qui satisfait l'un des trois — et un seul des
+ * trois peut l'être.
  */
-export const ANCRE_REPERES = 'body:has(#pel-gerer) #pel-gerer, body:not(:has(#pel-gerer)) #btn-reperes'
+export const ANCRE_REPERES = 'body:has(#pel-gerer) #pel-gerer, body:not(:has(#pellicule)) #btn-reperes, body:has(#pel-menu) #pel-defile [aria-expanded="true"]'
+
+/** LA SURFACE de la gestion des Repères, au même titre : le panneau (avant
+ * TP2), le menu de la carte (TP2). */
+export const RACINE_REPERES = 'body:not(:has(#pel-menu)) #reperes, body:has(#pel-menu) #pel-menu'
 
 /**
  * Choisit les Ciseaux (`btn-ciseaux`) ou le Cutter (`btn-cutter`) comme la main :
