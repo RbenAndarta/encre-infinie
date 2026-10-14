@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-14 — T1b-2, A85, T5, T3a, A86, T3b, T3c, TB, TP1, TP2, TL, TL2, TG et TS SUR vague10-theme (dernier : TS db73c99, poussé avec le helper) ; 4180 = db73c99 ; SUITE = Calques (docs/ui-procreate/2-calques-couleurs.md § D, découpage), C1 à part
+> # 🎨 2026-10-14 — … TG, TS et CALQUES T1 (2f213bb) SUR vague10-theme ; 4180 = 2f213bb ; EN VOL = Gomme comme Procreate (worktree ge) ; SUITE Calques = T2 menu d'options ancré (docs/ui-procreate/2-calques-couleurs.md § D), C1 à part
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -41,6 +41,10 @@
 > **FAIT (13/10)** : **TP1 pellicule des Repères = dd2013b** (agent implementeur-canvas ; garde Sonnet sans bloquant chemin chaud, 2 défauts corrigés : → → rapide en vol, vignette d'un « + » en plein vol ; banc renforcé ; rejoué par Claude : pellicule base 4/78 KO → 82/0/14, b1 450/0/100, panneaux 344/0/14). Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TP1.
 >
 > **FAIT (13/10)** : **TB barre du haut = 32dbd73** (agent implementeur-canvas ; garde RAS chemin chaud, booléens grisés sous la coupe + porte stricte de corpus-maladresse repris par Claude ; rejoué par Claude : barre-haut base 10/38 KO → 50/0/3, b1 450/0/100, panneaux 316/0 + 20 connus → 344/0 sans rouge connu, deux-barres/ui-barre/selection-sortie/gestes-interrompus verts). Choix de goût : `docs/ui-procreate/7-barre-pellicule.md` § TB.
+>
+> **EN COURS (14/10 ~16:30, session a41bcdbb)** — la session 78be08d6 est morte à 13:51 (coupures réseau ENOTFOUND, son scratchpad EFFACÉ, 4180 tombé → rebâti sur db73c99 dans `…/a41bcdbb-…/scratchpad/wt-reda`). Deux tranches en vol, NON committées, chacune dans son worktree :
+> - **FAIT : Calques T1 = 2f213bb** sur vague10-theme, poussé avec le helper. Garde passée 2× (PASSE) ; banc:calques-echelle rejoué par Claude : base 5/40 → patch 48/0/8 CP ; NR base = patch sur 12 bancs + parcours G10/G15/G28/G31/N29. A6 visuel (entête de groupe 40 px, chevron à droite), « · » jamais en tête de ligne, survol du ⌘clic qui garde son bleu : inclus. **4180 = 2f213bb.** Choix de goût : `docs/ui-procreate/2-calques-couleurs.md` § « Calques T1 livré ». Suite Calques : T2 menu d'options ancré.
+> - **Gomme comme Procreate** (`.claude/worktrees/ge`, branche `gomme-procreate`) : relancée de zéro (agent `gomme-procreate`) — étape 0 = diagnostic des 16 KO de `banc-gomme-stylet`, puis bibliothèque partagée sous la gomme, mode persisté, opacité si sûre. Brief = transcription de 78be08d6 (subagents/agent-agomme-procreate-*.jsonl).
 >
 > **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → ~~TB barre du haut Procreate~~ (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
 
