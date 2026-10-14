@@ -159,6 +159,15 @@ export async function choisirOutil(page, nom) {
   const o = OUTILS[nom]
   if (o === undefined) throw new Error(`outil inconnu : ${nom} (connus : ${Object.keys(OUTILS).join(', ')})`)
   if (o.via === 'brosse') {
+    /**
+     * TG : panneau ouvert SOUS LA GOMME, il ne montre que la carte Gomme — taper
+     * la carte d'une brosse y attendrait un bouton caché. Un tap sur la Brosse
+     * rend la dernière brosse, et le même panneau montre alors ses cartes.
+     */
+    if ((await visible(page, '#brosses')) && (await outilCourant(page)) === 'eraser') {
+      await page.click('#btn-brosse')
+      await page.waitForTimeout(120)
+    }
     for (let i = 0; i < 3 && !(await visible(page, '#brosses')); i++) {
       await page.click('#btn-brosse')
       await page.waitForTimeout(120)

@@ -226,6 +226,12 @@ const rangee = (page, libelles) =>
   }, libelles)
 
 /** Un segment, par son texte exact, dans la section visible. */
+/** Le libellé du segment « trait entier » de la section Gomme : « Trait
+ * entier » depuis TG (le mot du bandeau du panneau), « Trait » avant. Lu au
+ * DOM, la section n'a pas besoin d'être affichée. */
+const libTrait = (page) =>
+  page.evaluate(() => ([...document.querySelectorAll('#studio-section-gomme button')].some((b) => b.textContent.trim() === 'Trait entier') ? 'Trait entier' : 'Trait'))
+
 const segment = (page, texte) =>
   page.evaluate((texte) => {
     const b = [...document.querySelectorAll('#studio-reglages button')].find((x) => x.textContent.trim() === texte && x.getBoundingClientRect().width > 0)
@@ -920,7 +926,7 @@ await jouer('Brush Studio — sans prose (UI-1), plein écran (UI-2)', async (j)
         await ouvrirStudio(page)
         const g0 = await lireModele(page)
         await section(page, 'Gomme')
-        const b = await segment(page, g0.eraserMode === 'pixel' ? 'Trait' : 'Pixel')
+        const b = await segment(page, g0.eraserMode === 'pixel' ? await libTrait(page) : 'Pixel')
         if (b !== null) { await page.mouse.click(b.x, b.y); await frame(page, 1) }
         await section(page, 'Propriétés')
         await cliquerCurseur(page, 'Taille', 0.9)
@@ -1439,7 +1445,7 @@ await jouer('Brush Studio — sans prose (UI-1), plein écran (UI-2)', async (j)
         await page.click('#btn-gomme')
         await page.waitForTimeout(150)
         await ouvrirStudio(page)
-        await testerSegments(page, 'Gomme', [['Trait', 'stroke'], ['Pixel', 'pixel']], 'eraserMode')
+        await testerSegments(page, 'Gomme', [[await libTrait(page), 'stroke'], ['Pixel', 'pixel']], 'eraserMode')
         j.cas('(F) gomme : aucune erreur de page', '0', erreurs.length ? erreurs.slice(0, 2).join(' | ') : 0, erreurs.length === 0)
       } finally {
         await fermer()

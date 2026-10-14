@@ -266,12 +266,36 @@ await jouer('POPOVER ALLÉGÉ ET BOUTON CARRÉ = PIPETTE (bloc 7, TL2)', async (
         await ouvrirBiblio(page, '#btn-gomme')
         const i = await inventaire(page)
         const rangees = await page.evaluate(() => [...document.querySelectorAll('#brosses .reglage label')].filter((e) => e.getClientRects().length > 0).map((e) => e.textContent))
-        j.cas(`(V) ${tag} — sous la GOMME : ses rangées (Gomme, Portée, Échelle) et la porte du Studio, rien d'autre`,
-          'Gomme · Portée · Échelle · 0 interdit', { ...i, rangees }, vide(i) && rangees.join('|') === 'Gomme|Portée|Échelle')
+        /**
+         * TG (le panneau de la gomme) : les trois rangées sont parties — le mode
+         * au BANDEAU (segmenté « Pixel | Trait entier »), portée et échelle au
+         * Studio — et la porte du Studio est le résumé du bandeau (même id).
+         * Le chemin d'avant reste joué sur un arbre sans bandeau.
+         */
+        const bandeau = await page.evaluate(() => {
+          const bd = document.getElementById('bib-gomme-bandeau')
+          if (bd === null) return null
+          const vu = (e) => e.getClientRects().length > 0
+          return {
+            segments: [...bd.querySelectorAll('.segmente button')].filter(vu).map((e) => e.textContent.trim()),
+            porteDedans: bd.contains(document.getElementById('bib-studio-gomme')),
+          }
+        })
+        if (bandeau === null) {
+          j.cas(`(V) ${tag} — sous la GOMME : ses rangées (Gomme, Portée, Échelle) et la porte du Studio, rien d'autre`,
+            'Gomme · Portée · Échelle · 0 interdit', { ...i, rangees }, vide(i) && rangees.join('|') === 'Gomme|Portée|Échelle')
+        } else {
+          j.cas(`(V) ${tag} — sous la GOMME (TG) : aucune rangée, le bandeau « Pixel | Trait entier » et sa porte du Studio, rien d'autre`,
+            '0 rangée · Pixel · Trait entier · porte au bandeau · 0 interdit', { ...i, rangees, bandeau },
+            vide(i) && rangees.length === 0 && bandeau.segments.join('|') === 'Pixel|Trait entier' && bandeau.porteDedans)
+        }
         const b = await boites(page)
+        // TG : la porte vit dans le bandeau, plus dans le corps (vide) — elle se voit en entier DANS LE PANNEAU.
+        const cadre = bandeau === null ? b.corps : b.panneau
         j.cas(`(H) ${tag} — sous la gomme aussi, le panneau tient dans la fenêtre et la porte du Studio se voit en entier`,
           `dans ${w}×${h}, porte entière`, b,
-          dedans(b.panneau, w, h) && b.porte !== null && b.porte.h > 0 && b.corps !== null && b.porte.b <= b.corps.b + 0.5 && b.porte.y >= b.corps.y - 0.5 && b.page === 0)
+          dedans(b.panneau, w, h) && b.porte !== null && b.porte.h > 0 && cadre !== null && b.porte.b <= cadre.b + 0.5 && b.porte.y >= cadre.y - 0.5 &&
+            b.porte.x >= cadre.x - 0.5 && b.porte.r <= cadre.r + 0.5 && b.page === 0)
         if (CAPTURES !== null) await page.screenshot({ path: `${CAPTURES}/popover-gomme-${w}x${h}.png` })
         await fermerBiblio(page)
       })

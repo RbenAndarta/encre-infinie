@@ -209,12 +209,16 @@ async function ouvrirPopover(page, bouton) {
 
 /** La rangée « Échelle » du popover de la gomme, désignée par le bouton qui
  * porte un id (jamais par position dans le DOM : un bouton inséré à côté
- * casserait le banc, cf. le commentaire de `tools.ts`). */
+ * casserait le banc, cf. le commentaire de `tools.ts`).
+ *
+ * TG : la rangée est descendue au Studio, section Gomme, où ses boutons vivent
+ * dans un segmenté — la RANGÉE est leur `.reglage` (sur l'arbre d'avant, c'est
+ * leur parent direct : le même nœud). */
 const ECHELLE = '#btn-gomme-echelle-cette'
 const rangeeEchelle = (page) =>
   page.evaluate((id) => {
     const b = document.getElementById(id)
-    const r = b === null ? null : b.parentElement
+    const r = b === null ? null : (b.closest('.reglage') ?? b.parentElement)
     if (r === null) return null
     const c = getComputedStyle(r)
     const box = r.getBoundingClientRect()
@@ -237,8 +241,11 @@ const rangeeEchelle = (page) =>
 /** Le mode de gomme, choisi par son VRAI bouton du popover. */
 async function modeGomme(page, libelle) {
   const ok = await page.evaluate((lib) => {
-    const b = Array.from(document.querySelectorAll('#brosses .reglage button')).find(
-      (x) => (x.textContent ?? '').trim() === lib,
+    // TG : « Trait » s'écrit « Trait entier », au Studio où la rangée d'échelle
+    // est descendue ; l'arbre d'avant garde ses rangées du popover.
+    const libs = lib === 'Trait' ? ['Trait', 'Trait entier'] : [lib]
+    const b = Array.from(document.querySelectorAll('#brosses .reglage button, #studio-section-gomme .reglage button')).find(
+      (x) => libs.includes((x.textContent ?? '').trim()) && x.getClientRects().length > 0,
     )
     if (b === undefined) return false
     b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
@@ -247,6 +254,20 @@ async function modeGomme(page, libelle) {
   await page.waitForTimeout(140)
   await frame(page, 2)
   return ok
+}
+
+/**
+ * TG — LA RANGÉE D'ÉCHELLE EST AU STUDIO, section Gomme : panneau ouvert, son
+ * résumé (`#bib-studio-gomme`) y mène. Rend vrai si on y est allé ; sur l'arbre
+ * d'avant (rangée dans le popover), ne fait rien et rend faux.
+ */
+async function studioGomme(page) {
+  const auStudio = await page.evaluate((id) => document.getElementById(id)?.closest('#studio') != null, ECHELLE.slice(1))
+  if (!auStudio) return false
+  await page.click('#bib-studio-gomme')
+  await page.waitForTimeout(200)
+  await frame(page, 2)
+  return true
 }
 
 /* ───────────────────────────── le banc ───────────────────────────── */
@@ -435,6 +456,9 @@ await jouer('BANC HABILLAGE — l’état allumé sous la souris (T8) · le rég
 
       /* ── la rangée « Cette échelle » du popover de la gomme ── */
       const popover = await ouvrirPopover(page, '#btn-gomme')
+      // TG : la rangée vit au Studio, section Gomme — on y va par la porte du
+      // panneau (le résumé portée · échelle), le geste de la main.
+      const auStudio = await studioGomme(page)
       await modeGomme(page, 'Pixel')
       const ePixel = await rangeeEchelle(page)
       await modeGomme(page, 'Trait')
@@ -468,7 +492,8 @@ await jouer('BANC HABILLAGE — l’état allumé sous la souris (T8) · le rég
         eTrait !== null && eTrait.opacite === '1' && eTrait.ariaOff === null &&
           eTrait.boutons.every((b) => !b.dis) && eTrait.titre === '')
 
-      await page.click('#btn-gomme') // referme le popover
+      if (auStudio) await page.click('#studio-fermer') // referme le Studio (TG)
+      else await page.click('#btn-gomme') // referme le popover
       await page.waitForTimeout(160)
 
       /* ── LE RETOUR : rien de ce retrait ne survit à l'outil ── */
@@ -538,8 +563,10 @@ await jouer('BANC HABILLAGE — l’état allumé sous la souris (T8) · le rég
 
     await choisirOutil(page, 'gomme')
     await ouvrirPopover(page, '#btn-gomme')
+    await studioGomme(page)
     const sabotee = await page.evaluate((id) => {
-      const r = document.getElementById(id)?.parentElement
+      const b = document.getElementById(id)
+      const r = b?.closest('.reglage') ?? b?.parentElement
       if (r === undefined || r === null) return null
       const avant = r.style.display
       r.style.display = 'none'

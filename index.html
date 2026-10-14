@@ -1083,8 +1083,7 @@
            hauteur se borne comme celle de `#calques` et `#actions` (52 d'ancrage
            + 12 de marge basse), sans quoi son bas deviendrait injoignable sur un
            petit écran (un état sans sortie). En-tête fixe, colonnes qui cèdent
-           et défilent seules ; sous la gomme, ses rangées défilent dans le
-           corps (bloc 7, T2). */
+           et défilent seules ; sous la gomme, son bandeau et sa carte (TG). */
         max-height: min(calc(100vh - 64px), var(--pose-max-h, 100vh));
       }
       /* Réglages de sélection (T8) : ancré AU-DESSUS de la barre de sélection
@@ -1632,7 +1631,8 @@
         min-height: 0;
       }
       #brosses .bib-familles,
-      #brosses .grille {
+      #brosses .grille,
+      #brosses .bib-cartes-gomme {
         display: flex;
         flex-direction: column;
         min-height: 0;
@@ -1644,7 +1644,8 @@
         width: 148px;
         gap: 4px;
       }
-      #brosses .bib-familles button {
+      #brosses .bib-familles button,
+      #brosses .bib-famille-seule {
         flex: none;
         display: flex;
         align-items: center;
@@ -1663,11 +1664,12 @@
         color: var(--icone);
       }
       /* La famille ouverte : bleu plein, nom et pictogramme en blanc. */
-      #brosses .bib-familles button.actif {
+      #brosses .bib-familles button.actif,
+      #brosses .bib-famille-seule.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
-      #brosses .bib-familles button.actif svg {
+      #brosses .bib-familles .actif svg {
         color: inherit;
       }
       /* Un `display` d'affichage est posé plus haut sur ces boutons : sans cette
@@ -1682,7 +1684,8 @@
         margin: 4px 6px;
         background: var(--surface-haute);
       }
-      #brosses .grille {
+      #brosses .grille,
+      #brosses .bib-cartes-gomme {
         flex: 1 1 auto;
         min-width: 0;
         gap: 2px;
@@ -1690,7 +1693,8 @@
       /* LA CARTE : le nom (13 px semi-gras) au-dessus du trait rendu (40 px de
          haut, toute la largeur) — le contenu montre, le texte nomme. Sans fond
          au repos, la surface au survol, le bleu plein quand elle est active. */
-      #brosses .grille button {
+      #brosses .grille button,
+      #brosses .bib-cartes-gomme button {
         flex: none;
         display: flex;
         flex-direction: column;
@@ -1699,10 +1703,12 @@
         text-align: left;
         border-radius: 10px;
       }
-      #brosses .grille button:hover {
+      #brosses .grille button:hover,
+      #brosses .bib-cartes-gomme button:hover {
         background: var(--surface);
       }
-      #brosses .grille button.actif {
+      #brosses .grille button.actif,
+      #brosses .bib-cartes-gomme button.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
@@ -1716,7 +1722,8 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      #brosses .grille canvas {
+      #brosses .grille canvas,
+      #brosses .bib-cartes-gomme canvas {
         display: block;
         width: 100%;
         height: 40px;
@@ -1726,54 +1733,50 @@
       /* Le focus clavier en DEDANS : une colonne qui défile écrêterait l'anneau
          décollé de la règle commune. */
       #brosses .bib-familles button:focus-visible,
-      #brosses .grille button:focus-visible {
+      #brosses .grille button:focus-visible,
+      #brosses .bib-cartes-gomme button:focus-visible {
         outline: 2px solid var(--accent-texte);
         outline-offset: -2px;
       }
-      /* T3c : écart 8 → 6 px, pour la rangée « Gérer » (voir le libellé) ;
-         et le passage à la ligne des BOUTONS quand leur texte ne tient plus
-         (préférence « Taille du texte » à 160 % : « Renommer », « Supprimer »
-         sortaient du panneau de 280 px) — jamais à 100 %, où tout tient. */
-      #brosses .reglage {
+      /* (TG) Les rangées `.reglage` du popover — mode, portée, échelle de la
+         gomme — sont parties : le mode au bandeau ci-dessous, la portée et
+         l’échelle au Studio, section Gomme. Leurs règles avec elles. */
+      /* LE PANNEAU DE LA GOMME (TG) — sous l'en-tête, le BANDEAU D'OUTIL de
+         44 px : le segmenté « Pixel | Trait entier » à gauche, le résumé
+         « portée · échelle › » à droite (12 px, `--texte-doux`), qui ouvre le
+         Studio sur sa section Gomme. Passe à la ligne si le texte agrandi
+         (Préférences) ne tient plus, sans rien cacher. Puis les colonnes de la
+         gomme, à leur hauteur : une famille, une carte — pas les 520 px des
+         brosses, qui seraient vides. Un `display` d'affichage est posé sur ces
+         blocs : sans les règles `[hidden]`, l'attribut ne cacherait rien
+         (leçon n°89). */
+      #brosses .bib-bandeau {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 6px;
-        margin: 6px 0;
+        justify-content: space-between;
+        gap: 6px 10px;
+        min-height: 44px;
+        margin: -6px 0 4px;
       }
-      /* T3c : le libellé de rangée à 15 (il était à 11, la taille d'une
-         note), et sa colonne en `em` pour qu'elle suive la préférence « Taille
-         du texte » — 4,4 em, calibrée au navigateur sur « Mémoire » (13/10),
-         partie au Studio depuis (TL2) ; les rangées de la gomme y tiennent.
-         À REMESURER si un libellé change de texte (leçon n° 212). */
-      #brosses .reglage label {
-        flex: none;
-        width: 4.4em;
-        font-size: var(--t-libelle);
+      #brosses .bib-bandeau[hidden],
+      #brosses .bib-colonnes[hidden] {
+        display: none;
+      }
+      #brosses .bib-resume {
+        min-height: 28px;
+        padding: 0 2px;
+        font-size: 0.75rem;
         color: var(--texte-doux);
+        text-align: right;
       }
-      /* Boutons DANS une rangée de réglage (mode, portée, échelle de la gomme).
-         Leur fond vit ICI et non en ligne : écrit en ligne, il battait la règle
-         `.actif` ci-dessous et l'état actif de la rangée Gomme ne se voyait
-         pas — les deux boutons rendaient la même couleur. */
-      /* T3c : la valeur d'un bouton de rangée à 13, et une base à la taille
-         de son texte (`1 1 auto`, et non plus `flex:1` en ligne) : à parts égales,
-         « Tous les calques » (100 px à 13) n'avait que 98 px et passait sur
-         deux lignes ; ainsi chacun prend son texte, le reste se partage, et
-         seul un manque réel de place (160 %) fait encore passer à la ligne. */
-      #brosses .reglage button {
-        flex: 1 1 auto;
-        background: var(--surface);
-        font-size: var(--t-valeur);
+      #brosses .bib-colonnes-gomme {
+        height: auto;
       }
-      #brosses .reglage button.actif {
-        background: var(--accent-appui);
-        color: var(--sur-accent);
-      }
-      /* La porte du Studio sous la gomme (TL2) : la rangée-lien des Préférences,
-         sans le filet du bas — elle ferme le panneau. */
-      #brosses #bib-studio-gomme {
-        border-bottom: 0;
+      /* La famille seule n'est pas un bouton (rien d'autre à ouvrir) : le
+         rayon des boutons, qu'elle n'hérite pas, lui est rendu. */
+      #brosses .bib-famille-seule {
+        border-radius: var(--rayon-petit);
       }
 
       /* — popover couleur (la « maison » à onglets, en sombre) — */
@@ -3854,20 +3857,23 @@
       }
       /* LE SEGMENTÉ : le socle du T9 (`#actions .hub-onglets`) — creusé, il
          CONTIENT ses segments ; le choisi est plein (`aria-pressed`). */
-      #studio .segmente {
+      #studio .segmente,
+      #brosses .segmente {
         display: flex;
         padding: 2px;
         background: var(--voile-08);
         border-radius: var(--rayon-petit);
       }
-      #studio .segmente button {
+      #studio .segmente button,
+      #brosses .segmente button {
         height: 28px;
         padding: 0 12px;
         border-radius: var(--rayon-petit);
         color: var(--icone);
         font-size: 0.8125rem;
       }
-      #studio .segmente button[aria-pressed='true'] {
+      #studio .segmente button[aria-pressed='true'],
+      #brosses .segmente button[aria-pressed='true'] {
         background: var(--accent-appui);
         color: var(--sur-accent);
         box-shadow: 0 1px 3px var(--ombre-35);

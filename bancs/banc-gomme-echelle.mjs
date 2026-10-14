@@ -227,14 +227,29 @@ async function armerGomme(page, echelle) {
    * exercé par le neutre, et un bouton qui armerait le filtre à l'envers ferait
    * diverger le neutre du témoin.
    */
-  if (present) {
+  /**
+   * TG : la rangée « Échelle » est descendue au Studio, section Gomme ; le
+   * résumé du panneau (`#bib-studio-gomme`) y mène, et « Terminé » le referme
+   * (le Studio a déjà fermé le panneau). L'arbre d'avant garde son chemin.
+   */
+  const auStudio = present && (await page.evaluate((s) => document.querySelector(s)?.closest('#studio') != null, bouton))
+  if (auStudio) {
+    await page.click('#bib-studio-gomme')
+    await page.waitForTimeout(200)
+    await page.click(bouton)
+    await page.waitForTimeout(120)
+    await page.click('#studio-fermer')
+    await page.waitForTimeout(150)
+  } else if (present) {
     await page.click(bouton)
     await page.waitForTimeout(120)
   } else if (echelle) {
     throw new Error(`le bouton ${bouton} n’existe pas — la rangée « Échelle » n’est pas livrée`)
   }
-  await page.click('#btn-gomme')
-  await page.waitForTimeout(150)
+  if (!auStudio) {
+    await page.click('#btn-gomme')
+    await page.waitForTimeout(150)
+  }
   await frame(page, 2)
   return page.evaluate((r) => ({
     rangee: r ? 'presente' : 'absente',
@@ -259,7 +274,9 @@ async function armerGomme(page, echelle) {
 const mesurerVisibilites = (page) =>
   page.evaluate((tPortee) => {
     const voir = (el) => el !== null && el.checkVisibility()
-    const rangee = document.getElementById('btn-gomme-echelle-cette')?.parentElement ?? null
+    // TG : au Studio, les boutons sont dans un segmenté ; la rangée est leur `.reglage`.
+    const b = document.getElementById('btn-gomme-echelle-cette')
+    const rangee = b?.closest('.reglage') ?? b?.parentElement ?? null
     return {
       echelle: voir(document.getElementById('btn-gomme-echelle-cette')),
       portee: voir(document.querySelector(`button[title="${tPortee}"]`)),
@@ -299,7 +316,17 @@ async function visibilites(page, titreMode) {
   await popoverGomme(page, true)
   await page.click(`button[title="${titreMode}"]`)
   await page.waitForTimeout(150)
+  // TG : portée et échelle se lisent au Studio, section Gomme (le résumé y mène).
+  const auStudio = await page.evaluate(() => document.getElementById('btn-gomme-echelle-cette')?.closest('#studio') != null)
+  if (auStudio) {
+    await page.click('#bib-studio-gomme')
+    await page.waitForTimeout(200)
+  }
   const ouvert = await mesurerVisibilites(page)
+  if (auStudio) {
+    await page.click('#studio-fermer')
+    await page.waitForTimeout(150)
+  }
   // Le popover refermé : un banc qui le laisserait ouvert masquerait le canvas
   // du cas suivant. On REMESURE fermé — c'est la contre-preuve de la sonde
   // elle-même (leçon n°104) : un oracle qui rendrait encore « visible » ici ne

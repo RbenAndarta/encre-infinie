@@ -32,6 +32,7 @@
 
 import { frame, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, obstacle, recharger, reglerTaille, verrouEpaisseur } from './pilote.mjs'
+import { cliquerReglageGomme } from './barre-pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
@@ -236,10 +237,8 @@ async function troisCalques(page, { query = SEMIS, zoom = 1 } = {}) {
   await page.waitForTimeout(150)
   await page.click(`button[title="${TITRE_PIXEL}"]`)
   await page.waitForTimeout(120)
-  await page.click(`button[title="${TITRE_TOUS}"]`)
-  await page.waitForTimeout(120)
-  await page.click('#btn-gomme')
-  await page.waitForTimeout(150)
+  // TG : la portée est au Studio, section Gomme (`cliquerReglageGomme` y va, et referme).
+  await cliquerReglageGomme(page, TITRE_TOUS)
   await reglerTaille(page, GOMME)
   await frame(page, 2)
   const hex = await page.evaluate(() => {

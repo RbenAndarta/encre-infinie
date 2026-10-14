@@ -199,7 +199,8 @@ async function gommeAuTrait(page) {
     ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true })))
   for (let i = 0; i < 3 && !(await ouvert()); i++) { await basculer(); await page.waitForTimeout(140) }
   await page.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find((x) => x.textContent?.trim() === 'Trait' && x.offsetParent !== null)
+    // TG : le bandeau du panneau de la gomme écrit « Trait entier ».
+    const b = [...document.querySelectorAll('button')].find((x) => ['Trait', 'Trait entier'].includes(x.textContent?.trim()) && x.offsetParent !== null)
     b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true }))
   })
   await page.waitForTimeout(120)

@@ -40,6 +40,7 @@
 
 import { frame, geste, journal, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, obstacle, recharger, reglerTaille } from './pilote.mjs'
+import { cliquerReglageGomme } from './barre-pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
@@ -187,10 +188,8 @@ async function gommeTousCalques(page) {
   await page.waitForTimeout(150)
   await page.click(`button[title="${TITRE_TRAIT}"]`)
   await page.waitForTimeout(120)
-  await page.click(`button[title="${TITRE_TOUS}"]`)
-  await page.waitForTimeout(120)
-  await page.click('#btn-gomme')
-  await page.waitForTimeout(150)
+  // TG : la portée est au Studio, section Gomme (`cliquerReglageGomme` y va, et referme).
+  await cliquerReglageGomme(page, TITRE_TOUS)
   await frame(page, 2)
   return page.evaluate(() => ({
     mode: window.__encre.tools.eraserMode,
@@ -327,10 +326,7 @@ async function gommePixel(page) {
   await page.waitForTimeout(150)
   await page.click(`button[title="${TITRE_PIXEL}"]`)
   await page.waitForTimeout(120)
-  await page.click(`button[title="${TITRE_ACTIF}"]`)
-  await page.waitForTimeout(120)
-  await page.click('#btn-gomme')
-  await page.waitForTimeout(150)
+  await cliquerReglageGomme(page, TITRE_ACTIF)
   await frame(page, 2)
   return page.evaluate(() => ({
     mode: window.__encre.tools.eraserMode,

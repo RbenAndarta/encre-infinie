@@ -298,8 +298,9 @@ let menuOuvert = false
  * L'INSTANTANÉ D'OUVERTURE (UI-2) — ce qu'« Annuler » rend : la brosse ENTIÈRE
  * telle que la mémoire de brosse la capture (`tools.instantane()`, le contenu
  * d'un emplacement — réglages, courbe, dynamique, stabilisation, inclinaison,
- * dynamique de couleur), plus les deux réglages que le Studio règle HORS de la
- * brosse : le mode de la gomme et la taille du motif de grain (un réglage de
+ * dynamique de couleur), plus les réglages que le Studio règle HORS de la
+ * brosse : le mode, la portée et l'échelle de la gomme (les deux dernières
+ * descendues du popover, TG) et la taille du motif de grain (un réglage de
  * DOCUMENT). Ce que le Studio ne règle plus (la courbe globale et la
  * prédiction, passées aux Préférences) n'y est pas.
  *
@@ -309,7 +310,13 @@ let menuOuvert = false
  * passe pas par le clavier (l'API, le MCP), le Studio se ferme par « Terminé »
  * (`refresh`) : l'instantané n'est jamais appliqué à une autre brosse.
  */
-let instantane: { outil: string; brosse: unknown; gomme: 'pixel' | 'stroke' | null } | null = null
+let instantane: {
+  outil: string
+  brosse: unknown
+  gomme: 'pixel' | 'stroke' | null
+  portee: boolean
+  echelle: boolean
+} | null = null
 let grainOuverture = 0
 
 // ——— bloc d'essai ———
@@ -398,6 +405,9 @@ function annuler(): void {
       console.warn('[encre] Studio : instantané refusé — la brosse n’a pas été rendue')
     }
     if (snap.gomme !== null && tools.facets().eraserMode !== snap.gomme) tools.setEraserMode(snap.gomme)
+    // Portée et échelle ne se règlent au Studio que sous la gomme (TG).
+    if (snap.gomme !== null && tools.eraserAllLayers !== snap.portee) tools.setEraserAllLayers(snap.portee)
+    if (snap.gomme !== null && tools.eraserEchelle !== snap.echelle) tools.setEraserEchelle(snap.echelle)
   }
   // La taille du motif : réglage de DOCUMENT, par sa porte d'écriture. Sa
   // recuisson suit au repos de la fermeture (`grainTailleAuRepos`).
@@ -408,7 +418,13 @@ function annuler(): void {
 /** Prend l'instantané de la brosse COURANTE (cf. `instantane`). */
 function prendreInstantane(): void {
   if (tools === null) return
-  instantane = { outil: tools.tool, brosse: tools.instantane(), gomme: tools.facets().eraserMode }
+  instantane = {
+    outil: tools.tool,
+    brosse: tools.instantane(),
+    gomme: tools.facets().eraserMode,
+    portee: tools.eraserAllLayers,
+    echelle: tools.eraserEchelle,
+  }
 }
 
 export function toggleStudio(): void {
@@ -453,6 +469,21 @@ export function toggleStudio(): void {
   // Le focus va à la section active (a11y) : ↑↓ y parcourent la nav, Tab
   // descend dans ses réglages.
   sections.find((s) => s.id === sectionActive)?.bouton.focus({ preventScroll: true })
+}
+
+/**
+ * OUVRE LE STUDIO SUR UNE SECTION (TG) — le résumé « portée · échelle » du
+ * panneau de la gomme mène à la section Gomme, où ces deux réglages vivent.
+ * Déjà ouvert, il ne fait que montrer la section. Une section que l'outil
+ * courant ne montre pas n'est pas forcée : le Studio reste sur la sienne.
+ */
+export function ouvrirStudioSur(id: string): void {
+  if (!ouvert) toggleStudio()
+  if (!ouvert) return
+  const s = sections.find((x) => x.id === id)
+  if (s === undefined || (s.visible !== undefined && !s.visible())) return
+  selectSection(id)
+  s.bouton.focus({ preventScroll: true })
 }
 
 export function isStudioOpen(): boolean {
@@ -1673,14 +1704,77 @@ function construireSections(): void {
       )
       // Le refus de l'opacité de gomme (un test de profondeur ne mélange pas)
       // est dans le comparatif, comme les autres refus techniques.
+      // « Trait entier » : le mot du bandeau du panneau de la gomme (TG).
       const [bp, bt] = segmente(host, 'Mode', [
         ['Pixel', 'Efface au passage, comme un pinceau', () => t().setEraserMode('pixel')],
-        ['Trait', 'Retire le trait entier touché', () => t().setEraserMode('stroke')],
+        ['Trait entier', 'Retire le trait entier touché', () => t().setEraserMode('stroke')],
       ]) as [HTMLButtonElement, HTMLButtonElement]
+      /**
+       * PORTÉE ET ÉCHELLE (TG) — descendues des rangées du popover : des réglages
+       * rares, que le bandeau du panneau RÉSUME et dont il ouvre cette section.
+       * Mêmes écrivains (`setEraserAllLayers`, `setEraserEchelle` : modèle,
+       * disque, reflets), mêmes infobulles qu'avant, et les ids des deux
+       * boutons d'échelle gardés (les bancs les visent).
+       */
+      const [pa, pt] = segmente(host, 'Portée', [
+        ['Calque actif', 'La gomme ne touche que le calque actif (comportement par défaut)', () => t().setEraserAllLayers(false)],
+        [
+          'Tous les calques',
+          'La gomme mord tous les calques VISIBLES et NON VERROUILLÉS — un calque masqué ou verrouillé est épargné en silence',
+          () => t().setEraserAllLayers(true),
+        ],
+      ]) as [HTMLButtonElement, HTMLButtonElement]
+      /**
+       * ⚠️ LE GARDE `disabled` EST DANS L'ACTION, pas laissé au navigateur :
+       * Chrome livre `pointerdown` à un bouton désactivé (seul le `click` est
+       * retenu), et `bouton` agit au posé. Sans lui, un clic sur l'Échelle
+       * atténuée sous « Pixel » la changeait quand même (mesuré, y compris sur
+       * l'ancienne rangée du popover) — le mensonge que l'atténuation promet
+       * d'éviter.
+       */
+      const [et, ec] = segmente(host, 'Échelle', [
+        [
+          'Toutes',
+          'La gomme efface l’encre de toutes les échelles (comportement par défaut)',
+          () => {
+            if (!et.disabled) t().setEraserEchelle(false)
+          },
+        ],
+        [
+          'Cette échelle',
+          'La gomme n’efface que l’encre tracée à moins de trois octaves de zoom de l’échelle courante — le détail plus fin et le décor plus gros sont épargnés',
+          () => {
+            if (!ec.disabled) t().setEraserEchelle(true)
+          },
+        ],
+      ]) as [HTMLButtonElement, HTMLButtonElement]
+      et.id = 'btn-gomme-echelle-toutes'
+      ec.id = 'btn-gomme-echelle-cette'
+      const rangeeEchelle = et.closest('.reglage') as HTMLDivElement
       return () => {
         const m = t().facets().eraserMode
         cocher(bp, m === 'pixel')
         cocher(bt, m === 'stroke')
+        cocher(pa, !t().eraserAllLayers)
+        cocher(pt, t().eraserAllLayers)
+        cocher(et, !t().eraserEchelle)
+        cocher(ec, t().eraserEchelle)
+        /**
+         * ÉCHELLE ATTÉNUÉE SOUS « PIXEL » (A20, T9 — arbitrage 2.2.1 de Reda,
+         * « atténuer ») : le filtre compare le `drawZoom` d'un TRAIT, et la
+         * gomme pixel n'en désigne aucun. La rangée reste à sa place, en
+         * retrait (`hors-outil`), ses boutons `disabled`, et son titre dit
+         * pourquoi. La règle qui vivait sur la rangée du popover, déménagée.
+         */
+        const utile = m === 'stroke'
+        rangeeEchelle.classList.toggle('hors-outil', !utile)
+        rangeeEchelle.title = utile
+          ? ''
+          : 'Sans effet avec la gomme au passage (Pixel) : elle efface l’encre sans jamais désigner de trait. Passe la gomme en « Trait entier » pour filtrer par échelle.'
+        if (utile) rangeeEchelle.removeAttribute('aria-disabled')
+        else rangeeEchelle.setAttribute('aria-disabled', 'true')
+        et.disabled = !utile
+        ec.disabled = !utile
       }
     },
     () => tools !== null && tools.tool === 'eraser',

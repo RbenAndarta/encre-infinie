@@ -173,7 +173,10 @@ async function popoverGomme(page, ouvert) {
  */
 async function modeGomme(page, mode) {
   await popoverGomme(page, true)
-  await appuyer(page, mode === 'stroke' ? 'Trait' : 'Pixel')
+  // TG : le bandeau du panneau écrit « Trait entier » ; l'arbre d'avant, « Trait ».
+  if (mode === 'stroke') {
+    if (!(await appuyer(page, 'Trait entier'))) await appuyer(page, 'Trait')
+  } else await appuyer(page, 'Pixel')
   await page.waitForTimeout(120)
   const lu = await page.evaluate(() => window.__encre.tools.eraserMode)
   await popoverGomme(page, false)
@@ -193,6 +196,22 @@ async function modeGomme(page, mode) {
  */
 async function reglerPorteeGomme(page, tous) {
   await popoverGomme(page, true)
+  /**
+   * TG : la portée est descendue au Studio, section Gomme — le résumé du
+   * panneau (`#bib-studio-gomme`, « Calque actif · … › ») y mène, on y clique
+   * le bouton VISIBLE, et « Terminé » referme (le Studio a fermé le panneau).
+   */
+  const auStudio = await page.evaluate(() => document.getElementById('bib-gomme-bandeau') !== null)
+  if (auStudio) {
+    await page.click('#bib-studio-gomme')
+    await page.waitForTimeout(200)
+    await page.click(`#studio-section-gomme button:text-is("${tous ? 'Tous les calques' : 'Calque actif'}")`)
+    await page.waitForTimeout(120)
+    const lu = await page.evaluate(() => (window.__encre.tools.eraserAllLayers === true ? 'tous' : 'actif'))
+    await page.click('#studio-fermer')
+    await page.waitForTimeout(150)
+    return lu
+  }
   await appuyer(page, tous ? 'Tous les calques' : 'Calque actif')
   await page.waitForTimeout(120)
   const lu = await page.evaluate(() => (window.__encre.tools.eraserAllLayers === true ? 'tous' : 'actif'))

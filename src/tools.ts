@@ -12,7 +12,7 @@ import {
   relireEnveloppe,
   type BrosseDef,
 } from './bibliotheque'
-import { peindreGeometrie, studioGardeClavier, toggleStudio } from './brushstudio'
+import { ouvrirStudioSur, peindreGeometrie, studioGardeClavier, toggleStudio } from './brushstudio'
 import {
   ecrireFichierBrosses,
   EXT_BROSSE,
@@ -1259,9 +1259,12 @@ export function fermerPopoversAuGeste(): boolean {
  * Les popovers ANCRÉS À LA SIDEBAR (réglages de brosse) n'y figurent pas : leur
  * bouton porte déjà `.actif`, posé par `refreshControls`, et deux écrivains pour
  * un même indicateur, c'est la garantie qu'ils divergeront.
+ *
+ * `brosses` n'y figure pas non plus (TG) : il a DEUX boutons et c'est l'OUTIL
+ * qui choisit lequel le porte (`boutonDesBrosses`) — sous la gomme, la Brosse
+ * restait allumée à côté de la Gomme, deux pastilles pour un panneau.
  */
 const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
-  brosses: 'btn-brosse',
   palette: 'btn-couleur',
   calques: 'btn-calques',
   'sel-plus': 'btn-sel-plus',
@@ -1274,9 +1277,42 @@ const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
   ajust: 'btn-ajust',
 }
 
+/**
+ * LE BOUTON QUI PORTE LA BIBLIOTHÈQUE (TG) : la Gomme sous la gomme, la Brosse
+ * sinon. Posé par `install` ; la pose de la pointe lit la MÊME fonction
+ * (`ancrerPopovers`), pastille et pointe ne peuvent donc pas viser deux boutons.
+ * Lu au basculement d'un popover et au changement d'outil, jamais par frame.
+ */
+let boutonDesBrosses = (): string => 'btn-brosse'
+
+/** Cache ou montre, seulement si ça change — pour les reflets qui partent à
+ * chaque `input` d'un curseur tenu (`refreshControls`). */
+function cacher(el: HTMLElement | null, oui: boolean): void {
+  if (el !== null && el.hidden !== oui) el.hidden = oui
+}
+/** Écrit un texte, seulement s'il change (même raison). */
+function ecrire(el: HTMLElement, texte: string): void {
+  if (el.textContent !== texte) el.textContent = texte
+}
+/** Pose `aria-pressed` d'un segment, seulement s'il change (même raison). */
+function presser(b: HTMLButtonElement, oui: boolean): void {
+  if (b.getAttribute('aria-pressed') !== String(oui)) b.setAttribute('aria-pressed', String(oui))
+}
+/** La boîte d'une toile en px d'appareil, `LxH` — celle que `peindreApercu`
+ * lui donne. Une lecture de layout : à l'ouverture d'un panneau seulement. */
+function boiteToile(c: HTMLCanvasElement): string {
+  const r = c.getBoundingClientRect()
+  const dpr = window.devicePixelRatio || 1
+  return Math.round(r.width * dpr) + 'x' + Math.round(r.height * dpr)
+}
+
 function refletBoutons(): void {
+  // L'autre bouton de la bibliothèque s'éteint : l'outil a pu changer panneau
+  // ouvert (`e`, `b`), la pastille ne reste pas sur celui qu'on a quitté.
+  const porteur = boutonDesBrosses()
+  document.getElementById(porteur === 'btn-gomme' ? 'btn-brosse' : 'btn-gomme')?.classList.remove('ouvert')
   for (const p of POPOVERS) {
-    const bid = BOUTON_DE_POPOVER[p]
+    const bid = p === 'brosses' ? porteur : BOUTON_DE_POPOVER[p]
     if (bid === undefined) continue
     const b = document.getElementById(bid)
     // Un bouton absent ne se signale pas ici : cette fonction tourne à chaque
@@ -1497,12 +1533,29 @@ export class Tools {
   private topScissors!: HTMLButtonElement
   private topCutter!: HTMLButtonElement
   private selModeButtons = new Map<SelMode, HTMLButtonElement>()
-  private eraserScopeRow!: HTMLDivElement
-  private eraserScopeButtons: Array<[HTMLButtonElement, boolean]> = []
-  private eraserEchelleRow!: HTMLDivElement
-  private eraserEchelleButtons: Array<[HTMLButtonElement, boolean]> = []
-  /** La porte du Studio sous la gomme (TL2), visible sous la gomme seule. */
-  private eraserStudioRow!: HTMLButtonElement
+  /**
+   * LE PANNEAU DE LA GOMME (TG) — sous la gomme, la bibliothèque montre SON
+   * titre, son bandeau (Pixel | Trait entier, et le résumé portée · échelle qui
+   * ouvre le Studio) et sa seule carte ; les colonnes des brosses sont cachées.
+   * Portée et Échelle se règlent au Studio, section Gomme. Construits par
+   * `installerGomme`, montrés par `refreshControls`.
+   */
+  private titreBib: HTMLElement | null = null
+  private plusBib: HTMLButtonElement | null = null
+  private colonnesBib: HTMLDivElement | null = null
+  private bandeauGomme: HTMLDivElement | null = null
+  private colonnesGomme: HTMLDivElement | null = null
+  private resumePortee: HTMLSpanElement | null = null
+  private resumeEchelle: HTMLSpanElement | null = null
+  /** La toile de la carte Gomme et ce qu'elle a déjà peint (le motif de
+   * `vignetteSig`, pour UNE carte) ; `gommeSale` : à repeindre. */
+  private vignetteGomme: HTMLCanvasElement | null = null
+  private carteGomme: HTMLButtonElement | null = null
+  private sigGomme = ''
+  private gommeSale = false
+  /** La boîte (px d'appareil) de la dernière peinture de la carte Gomme : une
+   * autre boîte à l'ouverture (DPR, largeur) la rend sale. */
+  private boiteGomme = ''
   private sideSize!: HTMLInputElement
   private sideOpacity!: HTMLInputElement
   private undoBtn!: HTMLButtonElement
@@ -1547,7 +1600,6 @@ export class Tools {
    * écrivent par les MÊMES chemins que les curseurs de la sidebar (un seul
    * état), donc ils doivent aussi prévenir le moteur comme eux. */
   private changed: () => void = () => {}
-  private eraserRow!: HTMLDivElement
   private eraserPixelBtn!: HTMLButtonElement
   private eraserStrokeBtn!: HTMLButtonElement
   /** MÉMOIRE DE BROSSE (4.9) : quatre emplacements par brosse, `null` = vide.
@@ -2102,7 +2154,7 @@ export class Tools {
     // Le BOUTON CARRÉ (Modify) = LA PIPETTE, comme chez Procreate (TL2) : un tap
     // l'arme, le même hook que l'alt+clic et le menu rapide ; main.ts allume le
     // bouton tant qu'elle l'est. Le Studio s'ouvre d'un tap sur la carte ACTIVE
-    // de la bibliothèque (sous la gomme : sa rangée « Studio de la gomme »).
+    // de la bibliothèque (sous la gomme : sa carte, ou son résumé portée · échelle).
     press(document.getElementById('btn-modify')!, () => shell.onPipette())
 
     /**
@@ -2232,137 +2284,30 @@ export class Tools {
 
     // ——— popover brosses : LA BIBLIOTHÈQUE À DEUX COLONNES (bloc 7, TL) ———
     const panneau = document.getElementById('brosses') as HTMLDivElement
-    // Ouverte par la Gomme, la bibliothèque pointe la Gomme.
-    ancrerPopovers(() => (this.tool === 'eraser' ? 'btn-gomme' : 'btn-brosse'))
+    // Ouverte par la Gomme, la bibliothèque pointe la Gomme — et c'est la Gomme
+    // qui porte sa pastille (TG) : une seule fonction pour les deux.
+    boutonDesBrosses = () => (this.tool === 'eraser' ? 'btn-gomme' : 'btn-brosse')
+    ancrerPopovers(boutonDesBrosses)
     // L'en-tête, les familles, les cartes (créées ici, rangées par `ranger`).
     this.installerBibliotheque(panneau)
+    // Le panneau de la gomme : son bandeau et sa carte (TG).
+    this.installerGomme()
     // Les brosses EXPÉRIMENTALES (D1, l'Aérographe) : dans la bibliothèque
     // seulement si Préférences → Expérimental (ou `?labo=1`). Refait à chaque
     // changement du réglage, jamais par frame.
     onExperimental(() => this.ranger())
     /**
-     * Sous les colonnes, ce qui n'est pas CHOISIR — et qui défile seul (bloc 7,
-     * T2) : les rangées de la gomme, sous la gomme. Rien d'autre depuis le
-     * popover allégé (TL2) : taille, opacité et lissage vivent dans la barre
-     * latérale et le Studio, la mémoire dans Studio › Propriétés, gérer et
-     * partager dans le menu d'une carte et le « + », la pipette dans le bouton
-     * carré, la pression dans Studio › Stylet.
+     * Sous les colonnes, ce qui n'est pas CHOISIR : plus rien de visible depuis
+     * le panneau de la gomme (TG) — ses rangées sont devenues son bandeau, et
+     * Portée et Échelle vivent au Studio, section Gomme. Le corps ne porte plus
+     * que le sélecteur de fichier de l'import, caché. Taille, opacité et
+     * lissage vivent dans la barre latérale et le Studio (TL2), la mémoire dans
+     * Studio › Propriétés, gérer et partager dans le menu d'une carte et le
+     * « + », la pipette dans le bouton carré, la pression dans Studio › Stylet.
      */
     const host = document.createElement('div')
     host.className = 'panneau-corps'
     panneau.appendChild(host)
-    // mode de gomme (visible quand la gomme est active)
-    this.eraserRow = document.createElement('div')
-    this.eraserRow.className = 'reglage'
-    const eraserLab = document.createElement('label')
-    eraserLab.textContent = 'Gomme'
-    eraserLab.title = 'Mode de la gomme'
-    this.eraserPixelBtn = document.createElement('button')
-    this.eraserPixelBtn.textContent = 'Pixel'
-    this.eraserPixelBtn.title = 'Efface au passage, comme un pinceau (façon Procreate)'
-    this.eraserStrokeBtn = document.createElement('button')
-    this.eraserStrokeBtn.textContent = 'Trait'
-    this.eraserStrokeBtn.title = 'Retire le trait entier touché (gomme vectorielle)'
-    for (const [btn, mode] of [
-      [this.eraserPixelBtn, 'pixel'],
-      [this.eraserStrokeBtn, 'stroke'],
-    ] as Array<[HTMLButtonElement, 'pixel' | 'stroke']>) {
-      // Le FOND n'est plus écrit ici : en ligne, il battait toute règle de
-      // feuille et la classe `actif` posée juste en dessous par
-      // `refreshControls` ne changeait donc RIEN à l'écran (mesuré : les deux
-      // boutons rendaient `rgb(42,42,46)`, actif compris). Il vit désormais dans
-      // la feuille, comme celui des deux autres familles de boutons du popover
-      // (`.grille` et `.pied`), qui montrent leur état actif depuis toujours.
-      // Sa TAILLE et sa base flexible aussi (T3c, `#brosses .reglage button`) :
-      // un 12 px en ligne ne suivait pas la préférence « Taille du texte » — à
-      // 160 %, les boutons de ces rangées restaient seuls à 12 px.
-      btn.style.cssText = 'padding:4px 0'
-      press(btn, () => this.setEraserMode(mode))
-    }
-    this.eraserRow.append(eraserLab, this.eraserPixelBtn, this.eraserStrokeBtn)
-    host.appendChild(this.eraserRow)
-
-    // PORTÉE de la gomme (T16) : sa propre rangée, jumelle de celle du mode —
-    // deux questions différentes (comment elle efface / où elle efface) sur deux
-    // rangées, et le même idiome de bascule à deux boutons dont l'ACTIF se voit
-    // par la feuille de style (leçon n°83, jamais un fond en ligne).
-    this.eraserScopeRow = document.createElement('div')
-    this.eraserScopeRow.className = 'reglage'
-    const scopeLab = document.createElement('label')
-    scopeLab.textContent = 'Portée'
-    scopeLab.title = 'Sur quels calques la gomme mord'
-    const scopeActif = document.createElement('button')
-    scopeActif.textContent = 'Calque actif'
-    scopeActif.title = 'La gomme ne touche que le calque actif (comportement par défaut)'
-    const scopeTous = document.createElement('button')
-    scopeTous.textContent = 'Tous les calques'
-    scopeTous.title =
-      'La gomme mord tous les calques VISIBLES et NON VERROUILLÉS — un calque masqué ou verrouillé est épargné en silence'
-    this.eraserScopeButtons = [
-      [scopeActif, false],
-      [scopeTous, true],
-    ]
-    for (const [btn, tous] of this.eraserScopeButtons) {
-      btn.style.cssText = 'padding:4px 0'
-      press(btn, () => this.setEraserAllLayers(tous))
-    }
-    this.eraserScopeRow.append(scopeLab, scopeActif, scopeTous)
-    host.appendChild(this.eraserScopeRow)
-
-    // ÉCHELLE DE LA GOMME (A20) — la rangée SŒUR de celle de la portée juste
-    // au-dessus : même conteneur, même `className`, même idiome de bascule à
-    // deux boutons dont l'ACTIF se voit par la feuille de style (leçon n°83,
-    // jamais un fond en ligne). Deux questions différentes sur deux rangées :
-    // sur quels CALQUES la gomme mord, à quelles ÉCHELLES elle mord.
-    this.eraserEchelleRow = document.createElement('div')
-    this.eraserEchelleRow.className = 'reglage'
-    const echLab = document.createElement('label')
-    echLab.textContent = 'Échelle'
-    echLab.title = 'À quelles échelles de zoom la gomme mord'
-    const echToutes = document.createElement('button')
-    // ⚠️ DES IDS EXPLICITES, contrairement aux boutons de la rangée de portée
-    // qui n'en ont pas : le banc les CLIQUE, et un banc qui viserait par
-    // position dans le DOM casserait au premier bouton inséré à côté.
-    echToutes.id = 'btn-gomme-echelle-toutes'
-    echToutes.textContent = 'Toutes'
-    echToutes.title = 'La gomme efface l’encre de toutes les échelles (comportement par défaut)'
-    const echCette = document.createElement('button')
-    echCette.id = 'btn-gomme-echelle-cette'
-    echCette.textContent = 'Cette échelle'
-    echCette.title =
-      'La gomme n’efface que l’encre tracée à moins de trois octaves de zoom de l’échelle courante — le détail plus fin et le décor plus gros sont épargnés'
-    this.eraserEchelleButtons = [
-      [echToutes, false],
-      [echCette, true],
-    ]
-    for (const [btn, cette] of this.eraserEchelleButtons) {
-      btn.style.cssText = 'padding:4px 0'
-      press(btn, () => this.setEraserEchelle(cette))
-    }
-    this.eraserEchelleRow.append(echLab, echToutes, echCette)
-    host.appendChild(this.eraserEchelleRow)
-
-    /**
-     * LA PORTE DU STUDIO SOUS LA GOMME (TL2). Une brosse ouvre le sien d'un tap
-     * sur sa carte active ; la gomme n'a pas encore de carte (sa bibliothèque est
-     * la tranche suivante), et le bouton carré est devenu la pipette — sans cette
-     * rangée, ses réglages profonds (lissage, pression, mémoire, réinitialiser)
-     * n'auraient plus d'entrée. Visible sous la gomme seule (`refreshControls`).
-     */
-    this.eraserStudioRow = document.createElement('button')
-    this.eraserStudioRow.type = 'button'
-    this.eraserStudioRow.id = 'bib-studio-gomme'
-    this.eraserStudioRow.className = 'ui-rangee ui-lien'
-    this.eraserStudioRow.title = 'Lissage, pression, effilage, mémoire et réinitialisation de la gomme'
-    const studioLib = document.createElement('span')
-    studioLib.className = 'ui-libelle'
-    studioLib.textContent = 'Studio de la gomme'
-    const studioChevron = document.createElement('span')
-    studioChevron.setAttribute('aria-hidden', 'true')
-    studioChevron.textContent = '›'
-    this.eraserStudioRow.append(studioLib, studioChevron)
-    auBoutonUi(this.eraserStudioRow, () => toggleStudio())
-    host.appendChild(this.eraserStudioRow)
 
     /**
      * IMPORTER (L2a) : le « + » de l'en-tête ouvre ce sélecteur (TL) ; le dépôt
@@ -2386,8 +2331,12 @@ export class Tools {
     // rattrape les rayons (récentes réordonnées, brosses créées ailleurs) —
     // jamais sous la main pendant que le panneau est ouvert.
     onPopoverChange(() => {
-      if (popoverOuvert === 'brosses') this.montrerRayon()
-      else this.fermerMenuBib(false)
+      if (popoverOuvert === 'brosses') {
+        this.montrerRayon()
+        // La carte Gomme : sa boîte a-t-elle changé depuis sa dernière peinture
+        // (écran, zoom du navigateur) ? Une lecture de layout, à l'ouverture (TG).
+        if (this.tool === 'eraser' && this.vignetteGomme !== null && boiteToile(this.vignetteGomme) !== this.boiteGomme) this.gommeSale = true
+      } else this.fermerMenuBib(false)
     })
 
     /**
@@ -3577,6 +3526,20 @@ export class Tools {
    */
   private refreshVignettes(): void {
     if (popoverOuvert !== 'brosses') return
+    /**
+     * LA CARTE GOMME (TG), par la même règle : sa signature est celle de ce
+     * qu'elle doit peindre — le profil de la gomme (`brushParams('eraser')`,
+     * sa taille comprise) et l'encre de la carte active. Sous la gomme seule :
+     * ailleurs elle est cachée, et se rattrape à l'ouverture suivante.
+     */
+    if (this.tool === 'eraser') {
+      const p = this.brushParams('eraser')
+      const sig = jeton('sur-accent') + '|' + p.alpha + '|' + JSON.stringify(p.geo)
+      if (sig !== this.sigGomme) {
+        this.sigGomme = sig
+        this.gommeSale = true
+      }
+    }
     // TOUTES les tuiles, perso comprises (L1) — la table des boutons, pas `BRUSHES`.
     for (const [kind, b] of this.brushButtons) {
       // Une tuile hors de la grille (brosse expérimentale masquée, D1) ne se
@@ -3587,7 +3550,7 @@ export class Tools {
       this.vignetteSig.set(kind, sig)
       this.vignettesSales.add(kind)
     }
-    if (this.vignettesSales.size !== 0) this.planifierVignettes()
+    if (this.vignettesSales.size !== 0 || (this.gommeSale && this.tool === 'eraser')) this.planifierVignettes()
   }
 
   /** Un repeint AU PLUS par frame. Ce n'est pas un ticker : rien n'est planifié
@@ -3603,6 +3566,8 @@ export class Tools {
   /** Rend les seize sales — le thème a changé, ou la boîte. */
   private toutesVignettesSales(): void {
     for (const [kind, b] of this.brushButtons) if (b.isConnected) this.vignettesSales.add(kind)
+    // La carte Gomme aussi (TG) : sa signature oubliée, elle se repeint.
+    this.sigGomme = ''
   }
 
   /**
@@ -3776,9 +3741,12 @@ export class Tools {
       else this.ouvrirMenuBib('plus')
     })
     entete.append(titre, plus)
+    this.titreBib = titre
+    this.plusBib = plus
 
     const colonnes = document.createElement('div')
     colonnes.className = 'bib-colonnes'
+    this.colonnesBib = colonnes
     const familles = document.createElement('div')
     familles.className = 'bib-familles'
     familles.setAttribute('role', 'tablist')
@@ -3870,6 +3838,136 @@ export class Tools {
       if (this.menuValider !== null) this.menuValider()
       else this.fermerMenuBib(false)
     })
+  }
+
+  /**
+   * LE PANNEAU DE LA GOMME (bloc 7, TG — étude 1 § C). Le même popover, titré
+   * « Gomme », et sans AUCUNE carte de brosse : un tap y choisissait une brosse,
+   * c'est-à-dire qu'on sortait de la gomme sans le vouloir. Sous l'en-tête, le
+   * BANDEAU D'OUTIL : « Pixel | Trait entier » (le segmenté du T9), et à droite
+   * le résumé de ce qui se règle un niveau plus bas — portée · échelle — qui
+   * ouvre le Studio sur sa section Gomme : l'état reste visible, les réglages
+   * rares descendent. Puis une famille, « Gomme », et sa seule carte, active ;
+   * la retoucher ouvre le Studio (la convention de TL). La bibliothèque
+   * partagée, où une carte donnerait sa FORME à la gomme, est la P1.
+   *
+   * Montré et caché par `refreshControls` (le seul qui sache l'outil). Une
+   * fois, à l'installation.
+   */
+  private installerGomme(): void {
+    const colonnes = this.colonnesBib
+    if (colonnes === null) return
+    const bandeau = document.createElement('div')
+    bandeau.id = 'bib-gomme-bandeau'
+    bandeau.className = 'bib-bandeau'
+    bandeau.hidden = true
+    const socle = document.createElement('div')
+    socle.className = 'segmente'
+    socle.setAttribute('role', 'group')
+    socle.setAttribute('aria-label', 'Mode de la gomme')
+    // Les TITRES sont ceux des boutons d'avant, au caractère près : une dizaine
+    // de bancs et le pilote les visent par eux.
+    this.eraserPixelBtn = document.createElement('button')
+    this.eraserPixelBtn.type = 'button'
+    this.eraserPixelBtn.textContent = 'Pixel'
+    this.eraserPixelBtn.title = 'Efface au passage, comme un pinceau (façon Procreate)'
+    this.eraserStrokeBtn = document.createElement('button')
+    this.eraserStrokeBtn.type = 'button'
+    this.eraserStrokeBtn.textContent = 'Trait entier'
+    this.eraserStrokeBtn.title = 'Retire le trait entier touché (gomme vectorielle)'
+    for (const [btn, mode] of [
+      [this.eraserPixelBtn, 'pixel'],
+      [this.eraserStrokeBtn, 'stroke'],
+    ] as Array<[HTMLButtonElement, 'pixel' | 'stroke']>) {
+      // L'état se peint par `aria-pressed` (la feuille, jamais un style en
+      // ligne — leçon n°83) ; le geste part au posé, comme avant.
+      btn.setAttribute('aria-pressed', 'false')
+      btn.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation()
+        ev.preventDefault()
+        this.setEraserMode(mode)
+      })
+      socle.appendChild(btn)
+    }
+    const resume = document.createElement('button')
+    resume.type = 'button'
+    // L'id de la rangée « Studio de la gomme › » qu'il remplace (TL2), GARDÉ :
+    // c'est la même porte, et les pilotes de banc la visent.
+    resume.id = 'bib-studio-gomme'
+    resume.className = 'bib-resume'
+    resume.title = 'Portée et échelle de la gomme — se règlent au Studio, section Gomme'
+    this.resumePortee = document.createElement('span')
+    const point = document.createElement('span')
+    point.textContent = ' · '
+    this.resumeEchelle = document.createElement('span')
+    const chevron = document.createElement('span')
+    chevron.setAttribute('aria-hidden', 'true')
+    chevron.textContent = ' ›'
+    resume.append(this.resumePortee, point, this.resumeEchelle, chevron)
+    auBoutonUi(resume, () => ouvrirStudioSur('gomme'))
+    bandeau.append(socle, resume)
+    colonnes.before(bandeau)
+    this.bandeauGomme = bandeau
+
+    const cg = document.createElement('div')
+    cg.className = 'bib-colonnes bib-colonnes-gomme'
+    cg.hidden = true
+    const familles = document.createElement('div')
+    familles.className = 'bib-familles'
+    // La famille n'est pas un onglet : il n'y a rien d'autre à ouvrir. Elle
+    // NOMME, comme le titre — le glyphe est celui du bouton Gomme de la barre.
+    const famille = document.createElement('div')
+    famille.className = 'bib-famille-seule actif'
+    const glyphe = document.querySelector('#btn-gomme svg')?.cloneNode(true)
+    if (glyphe instanceof SVGElement) {
+      glyphe.setAttribute('aria-hidden', 'true')
+      famille.appendChild(glyphe)
+    }
+    const nomF = document.createElement('span')
+    nomF.textContent = 'Gomme'
+    famille.appendChild(nomF)
+    familles.appendChild(famille)
+    const cartes = document.createElement('div')
+    cartes.className = 'bib-cartes-gomme'
+    const carte = document.createElement('button')
+    carte.type = 'button'
+    carte.id = 'bib-carte-gomme'
+    carte.className = 'actif'
+    carte.title = 'Gomme — la retoucher ouvre le Studio de la gomme'
+    const nom = document.createElement('span')
+    nom.className = 'bib-nom'
+    nom.textContent = 'Gomme'
+    // Son trait, peint par `dessinerVignettes` comme celui d'une carte de brosse.
+    const vig = document.createElement('canvas')
+    vig.setAttribute('aria-hidden', 'true')
+    carte.append(nom, vig)
+    this.vignetteGomme = vig
+    this.carteGomme = carte
+    auBoutonUi(carte, () => toggleStudio())
+    cartes.appendChild(carte)
+    cg.append(familles, cartes)
+    colonnes.after(cg)
+    this.colonnesGomme = cg
+  }
+
+  /**
+   * LE FOCUS QUI ÉTAIT DANS UN BLOC CACHÉ par le passage brosse ↔ gomme (TG) —
+   * clavier, panneau ouvert : sans lui, il tomberait sur `body` et Tab
+   * repartirait du haut de la page. Il va à la carte Gomme (vers la gomme), à
+   * la carte de la brosse active ou, à défaut, à la première montrée (retour),
+   * sinon au bouton qui porte le panneau. Un changement d'outil, jamais une frame.
+   */
+  private rendreFocusBib(avant: HTMLElement, gomme: boolean): void {
+    const caches = gomme ? [this.colonnesBib, this.plusBib] : [this.bandeauGomme, this.colonnesGomme]
+    if (!caches.some((c) => c !== null && c.contains(avant))) return
+    let cible: HTMLElement | null = null
+    if (gomme) cible = this.carteGomme
+    else {
+      const active = this.brushButtons.get(this.tool as IdBrosse)
+      const montrees = this.cartesMontrees()
+      cible = active !== undefined && montrees.includes(active) ? active : (montrees[0] ?? null)
+    }
+    ;(cible ?? document.getElementById(boutonDesBrosses()))?.focus({ preventScroll: true })
   }
 
   /** Les brosses de chaque rayon, dans l'ordre d'affichage — Récentes par
@@ -4147,6 +4245,9 @@ export class Tools {
   private ouvrirMenuBib(sujet: IdBrosse | 'plus'): void {
     const m = this.menuEl
     if (m === null || popoverOuvert !== 'brosses' || this.menuSujet === sujet) return
+    // Sous la gomme, aucune carte de brosse ni « + » ne se montre (TG) : un
+    // appui long parti juste avant le changement d'outil n'ouvre rien.
+    if (this.tool === 'eraser') return
     if (sujet !== 'plus' && !this.existe(sujet)) return
     this.fermerMenuBib(false)
     this.menuSujet = sujet
@@ -4417,6 +4518,16 @@ export class Tools {
 
   private dessinerVignettes(): void {
     if (popoverOuvert !== 'brosses') return
+    // La carte Gomme d'abord (TG) : sous la gomme, les cartes des brosses sont
+    // cachées et la boîte commune ci-dessous ne se lit pas. Le MÊME rendu que
+    // l'aperçu du Studio, dans sa propre toile ; une toile pas encore posée
+    // (boîte nulle) reste sale et se rattrape au reflet suivant.
+    if (this.gommeSale && this.tool === 'eraser' && this.vignetteGomme !== null) {
+      if (this.peindreApercu(this.vignetteGomme, jeton('sur-accent'))) {
+        this.gommeSale = false
+        this.boiteGomme = boiteToile(this.vignetteGomme)
+      }
+    }
     // Toutes les toiles ont la même boîte (la feuille) ; on la lit sur une carte
     // MONTRÉE (TL) — celles des autres rayons sont cachées, et se peignent quand
     // même : une toile garde ses pixels hors de l'affichage.
@@ -4959,8 +5070,9 @@ export class Tools {
 
   setEraserMode(mode: 'pixel' | 'stroke'): void {
     this.eraserMode = mode
-    // `refreshControls` recopie TOUT le modèle de la gomme, rangée d'échelle
-    // comprise (A20 : elle ne vit que sous « Trait ») — rien à écrire ici.
+    // `refreshControls` recopie TOUT le modèle de la gomme, bandeau et résumé
+    // compris, et le Studio suit par ses reflets (l'échelle atténuée sous
+    // « Pixel », A20) — rien à écrire ici.
     this.refreshControls()
     this.changed()
   }
@@ -5841,7 +5953,9 @@ export class Tools {
     // Le menu « + » nomme la brosse et la famille COURANTES, lues à son ouverture,
     // et ses actions relisent l'outil au clic : un changement d'outil sous lui
     // (façade, MCP) le referme plutôt que de le laisser dire l'ancienne (TL2).
-    if (this.menuSujet === 'plus' && this.tool !== kind) this.fermerMenuBib(false)
+    // Vers la gomme, celui d'une CARTE aussi (TG) : les cartes des brosses se
+    // cachent, il viserait une carte qu'on ne voit plus.
+    if (this.menuSujet !== null && this.tool !== kind && (this.menuSujet === 'plus' || kind === 'eraser')) this.fermerMenuBib(false)
     this.tool = kind
     /**
      * LE PANNEAU QUI ARME LE CANEVAS MEURT AVEC LE CHANGEMENT D'OUTIL (T10).
@@ -5919,6 +6033,9 @@ export class Tools {
     // panneaux. C'est la répartition que le document mesure sur les captures.
     this.topBrush.classList.toggle('actif', this.isBrush())
     this.topEraser.classList.toggle('actif', kind === 'eraser')
+    // La pastille de la bibliothèque SUIT L'OUTIL (TG) : changé panneau ouvert,
+    // elle passe de la Brosse à la Gomme (`boutonDesBrosses`). Un tap.
+    refletBoutons()
     // Les TROIS bascules de réglage de trait ne servent qu'aux outils qui
     // posent de l'encre : leur retrait suit donc l'outil, ici, où `this.tool`
     // s'écrit (T7 puis T9 — cf. `refletsHorsOutil`). Les modèles, eux, ne sont
@@ -5987,55 +6104,44 @@ export class Tools {
       this.hideBubble(this.sideSize)
       this.hideBubble(this.sideOpacity)
     }
-    // popover : mêmes valeurs
-    this.eraserRow.style.display = kind === 'eraser' ? '' : 'none'
-    this.eraserScopeRow.style.display = kind === 'eraser' ? '' : 'none'
     /**
-     * ÉCHELLE (A20) — le filtre compare le `drawZoom` d'un TRAIT au zoom de la
-     * vue, et la gomme pixel n'a pas de trait à comparer (elle sculpte l'encre
-     * par la profondeur, sans jamais désigner d'objet) : sous « Pixel », le
-     * réglage n'agit pas.
-     *
-     * ⚠️ ATTÉNUÉE ET NON PLUS CACHÉE (T9, arbitrage 2.2.1 de Reda tranché en
-     * « atténuer »). La T6 la mettait à `display:none` au nom de la règle UX —
-     * mais une rangée qui disparaît fait sauter les deux rangées du dessous
-     * sous la main, et surtout elle ne dit RIEN : on ne peut pas apprendre
-     * l'existence d'un réglage qu'on ne voit que dans le mode où on le cherche
-     * déjà. Elle reste donc à sa place, en retrait (`hors-outil`, la classe
-     * unique de la doctrine), ses deux boutons `disabled`, son `aria-disabled`
-     * pour les lecteurs d'écran, et un TITRE qui dit pourquoi — sans quoi
-     * l'atténuation serait un symptôme sans cause. L'état actif reste lisible
-     * au travers : le retrait de la rangée ne se multiplie pas avec celui des
-     * boutons (cf. la règle `.hors-outil button:disabled`).
-     *
-     * ⚠️ UN SEUL ÉCRIVAIN, et c'est celui-ci : `setEraserMode` rappelle
-     * `refreshControls`, donc la bascule pixel ↔ trait rend ou retire la rangée
-     * aussitôt. Y réécrire cet état ailleurs ferait une seconde vérité.
+     * LE PANNEAU SUIT L'OUTIL (TG) : sous la gomme, son titre, son bandeau et sa
+     * carte ; ailleurs, la bibliothèque des brosses. Écrit seulement sur un vrai
+     * changement (`cacher`, `ecrire`) : ce reflet part à chaque `input` d'un
+     * curseur tenu.
      */
-    this.eraserEchelleRow.style.display = kind === 'eraser' ? '' : 'none'
-    const echUtile = this.eraserMode === 'stroke'
-    this.eraserEchelleRow.classList.toggle('hors-outil', !echUtile)
-    this.eraserEchelleRow.title = echUtile
-      ? ''
-      : 'Sans effet avec la gomme au passage (Pixel) : elle efface l’encre sans jamais désigner de trait. Passe la gomme en « Trait » pour filtrer par échelle.'
-    if (echUtile) this.eraserEchelleRow.removeAttribute('aria-disabled')
-    else this.eraserEchelleRow.setAttribute('aria-disabled', 'true')
-    if (kind === 'eraser') {
-      this.eraserPixelBtn.classList.toggle('actif', this.eraserMode === 'pixel')
-      this.eraserStrokeBtn.classList.toggle('actif', this.eraserMode === 'stroke')
-      for (const [btn, tous] of this.eraserScopeButtons) {
-        btn.classList.toggle('actif', tous === this.eraserAllLayers)
-      }
-      for (const [btn, cette] of this.eraserEchelleButtons) {
-        btn.classList.toggle('actif', cette === this.eraserEchelle)
-        // Le choix RESTE visible sous la gomme pixel — « ce réglage existe, il
-        // est sur telle valeur, et il ne sert pas ici » —, mais il ne se change
-        // pas là où il n'agirait pas : un clic sans effet serait un mensonge.
-        btn.disabled = !echUtile
+    const g = kind === 'eraser'
+    // Le passage brosse ↔ gomme se lit sur les colonnes (cachées sous la gomme) :
+    // le focus est relevé AVANT de cacher, le bloc qui l'a perdu le rend après.
+    const passe = this.colonnesBib !== null && this.colonnesBib.hidden !== g
+    const focus = passe ? document.activeElement : null
+    if (this.titreBib !== null) ecrire(this.titreBib, g ? 'Gomme' : 'Bibliothèque')
+    // Le « + » gère des BROSSES (dupliquer, importer, partager) : sous la gomme
+    // il n'a rien à gérer, l'import reste au panneau de la Brosse et au dépôt.
+    cacher(this.plusBib, g)
+    cacher(this.colonnesBib, g)
+    cacher(this.bandeauGomme, !g)
+    cacher(this.colonnesGomme, !g)
+    if (focus instanceof HTMLElement) this.rendreFocusBib(focus, g)
+    if (g) {
+      const pixel = this.eraserMode === 'pixel'
+      // CHAQUE segment écrit le sien : comparer le seul « Pixel » laissait les
+      // deux éteints quand le mode était passé à « trait » hors gomme (API).
+      presser(this.eraserPixelBtn, pixel)
+      presser(this.eraserStrokeBtn, !pixel)
+      /**
+       * LE RÉSUMÉ dit ce que le Studio règle : la portée, puis l'échelle —
+       * ATTÉNUÉE sous « Pixel », la règle d'A20 et de la T9 (la gomme pixel ne
+       * désigne aucun trait, elle n'a pas d'échelle à comparer) : le réglage
+       * existe, il est sur telle valeur, il n'agit pas ici. Le Studio porte la
+       * même règle sur sa rangée (`brushstudio.ts`, section Gomme).
+       */
+      if (this.resumePortee !== null) ecrire(this.resumePortee, this.eraserAllLayers ? 'Tous les calques' : 'Calque actif')
+      if (this.resumeEchelle !== null) {
+        ecrire(this.resumeEchelle, this.eraserEchelle ? 'cette échelle' : 'toutes échelles')
+        this.resumeEchelle.classList.toggle('hors-outil', pixel)
       }
     }
-    // La porte du Studio sous la gomme (TL2) : sous la gomme seule, comme ses rangées.
-    this.eraserStudioRow.style.display = kind === 'eraser' ? '' : 'none'
     // Vignettes (B4) : un reflet LOCAL du popover, mémoïsé, court-circuité
     // fermé — avant les reflets externes.
     this.refreshVignettes()

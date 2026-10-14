@@ -170,7 +170,8 @@ export async function choisirCoupe(page, bouton) {
 /**
  * LA PORTE DU STUDIO DE BROSSE (TL2) : le bouton carré de la barre latérale est
  * devenu la PIPETTE. Le Studio s'ouvre d'un tap sur la carte ACTIVE de la
- * bibliothèque — sous la gomme, par sa rangée « Studio de la gomme ». Sur un
+ * bibliothèque — sous la gomme, par sa rangée « Studio de la gomme » (TG : le
+ * résumé « portée · échelle › » du bandeau, même id, qui ouvre la section Gomme). Sur un
  * arbre d'avant (pas de `#bib-studio-gomme`), le carré l'ouvrait : on le tape.
  * Rend vrai si le Studio est ouvert.
  */
@@ -203,4 +204,28 @@ export async function ouvrirStudio(page) {
   }
   await page.waitForTimeout(200)
   return ouvert(page, 'studio')
+}
+
+/**
+ * LA PORTÉE (OU L'ÉCHELLE) DE LA GOMME PAR SON VRAI BOUTON, désigné par son
+ * `title` — panneau de la gomme OUVERT, et REFERMÉ au retour. Depuis TG, ces
+ * réglages vivent au Studio, section Gomme : le résumé du bandeau
+ * (`#bib-studio-gomme`) y mène, « Terminé » referme (le Studio a fermé le
+ * panneau). Sur un arbre d'avant, le bouton est dans le popover et un tap sur
+ * la Gomme le referme.
+ */
+export async function cliquerReglageGomme(page, titre) {
+  if (await page.evaluate(() => document.getElementById('bib-gomme-bandeau') !== null)) {
+    await page.click('#bib-studio-gomme')
+    await page.waitForTimeout(200)
+    await page.click(`#studio-section-gomme button[title="${titre}"]`)
+    await page.waitForTimeout(120)
+    await page.click('#studio-fermer')
+    await page.waitForTimeout(150)
+    return
+  }
+  await page.click(`button[title="${titre}"]`)
+  await page.waitForTimeout(120)
+  await page.click('#btn-gomme')
+  await page.waitForTimeout(150)
 }
