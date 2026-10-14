@@ -376,3 +376,28 @@ désactivé — à surveiller sur les autres boutons qui agissent au posé). Ban
 
 Restes : bibliothèque partagée où une carte donne sa FORME à la gomme (P1) ; mode de la gomme non persisté (comme
 avant) ; Doigt toujours masqué jusqu'à l'estompe ; la repeinte de la carte au changement d'écran n'a pas de banc.
+
+## TS livré (14/10, db73c99) — la barre latérale
+
+Les lettres « T » et « O » sont retirées (les infobulles restent). Pendant le glisser de la Taille ou de l'Opacité, une
+carte 112×112 s'ouvre à côté de la barre, centrée sur le pouce : l'empreinte de l'outil à sa taille ÉCRAN, dans la
+couleur et l'opacité courantes, plafonnée à 88 px (la valeur au pied fait foi). Fondu de 140 ms au relâché. Au clavier
+(`[` `]` `⌘[` `⇧[` …), la carte s'allume ~600 ms. Mesurée contre de vrais traits : rond 17 → Ø 17,03 ; plume plate
+24 → carré de 24 ; gomme Pixel 20 → efface 18,5. Défaut ancien corrigé au passage : en Pixel, l'anneau de la gomme sur
+la toile était deux fois trop grand (rayon = taille) ; il a maintenant le diamètre de ce qu'elle efface. Banc neuf
+`banc:barre-laterale` 10/38/3 → 47/0/4 ; coût A/B en dessinant pendant le glisser : mêmes frames, CPU +5,8 %.
+
+À trancher :
+
+1. **L'empreinte sur le papier du document** (damier quand le fond est masqué), plutôt que sur le fond sombre du panneau.
+2. **Embout plat dessiné en carré**, trait doux en dégradé radial, gomme en disque gris (2 × taille en Trait entier,
+   la zone qu'elle touche).
+3. **Le toast « Taille 14 px » ne parle plus qu'en plein écran** (barre masquée) : ailleurs, la carte suffit.
+4. **Carte décalée pour rester dans la fenêtre** près des bords haut et bas (elle ne suit plus exactement le pouce).
+5. **Pas de rubrique dans l'Aide** pour l'aperçu.
+6. **L'anneau de la gomme Pixel réduit de moitié** : il dit enfin la largeur effacée — réversible si l'ancien te
+   manque.
+
+Restes : repères de mémoire gravés sur la piste et « + » de la carte (P1, dépend du sens de la mémoire) ; flou de fond
+de la carte retiré (coût par image en dessinant à deux mains) ; dessin à deux mains réel (un doigt sur le curseur, le
+stylet sur la toile) jamais joué sur l'Air — le headless ne mesure pas le GPU.
