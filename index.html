@@ -1639,6 +1639,11 @@
          est longue — c'est tout l'intérêt de l'avoir sorti du défilement. */
       #calques .pied {
         flex: none;
+        /* Sa PROPRE plaque, 8 px sous celle de la liste (Calques T1). */
+        margin-top: 8px;
+        background: var(--voile-05);
+        border-radius: 10px;
+        overflow: hidden;
       }
       /* LE CARET (T9, écart n°07), posé ici sur les seuls Calques — « un caret se
          juge sur une surface avant d'être généralisé à onze » —, est devenu la
@@ -2380,47 +2385,81 @@
       }
 
       /* — panneau calques façon Procreate — */
+      /* L'EN-TÊTE À L'ÉCHELLE DE PROCREATE (bloc 7, Calques T1) : 48 px,
+         `Calques` 22/600, le chevron rond collé au titre, le « ＋ » seul à
+         droite et SANS fond — un aplat plein alourdissait l'action de création.
+         Le chevron pousse tout le reste à droite (`margin-right: auto`) : les
+         pilules d'état (Grouper, Solo) se rangent contre le « ＋ ». */
       #calques .entete {
         display: flex;
-        justify-content: space-between;
         align-items: center;
+        height: 48px;
         /* Même titre de panneau que les autres : 22 px / 600 (cf. `.pop-titre`). */
         font-weight: 600;
         font-size: 1.375rem;
         letter-spacing: -0.02em;
-        margin-bottom: 10px;
       }
-      #calques .entete button {
-        width: 28px;
-        height: 28px;
-        font-size: 0.9375rem;
+      #calques .entete .ajout {
+        width: 32px;
+        height: 32px;
+        font-size: 1.25rem;
+        font-weight: 400;
+        letter-spacing: 0;
+      }
+      #calques .entete .ajout:hover:not(:disabled) {
+        background: var(--surface-survol);
+      }
+      /* Ø 18, gris : le glyphe ⌄ ; dès deux calques choisis, l'accent et le
+         compte. Le bleu sous le chiffre blanc est `--accent-appui`, le jeton qui
+         porte la lisibilité du blanc (4,91:1, cf. T9). Désactivé, il garde sa
+         pleine opacité : c'est un indicateur gris, pas un réglage éteint. */
+      #calques .entete .lot {
+        flex: none;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 4px;
+        margin-left: 6px;
+        margin-right: auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--rayon-pastille);
         background: var(--surface);
+        color: var(--icone);
+        font-size: 0.6875rem;
+        font-weight: 700;
+        letter-spacing: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      #calques .entete .lot:disabled {
+        opacity: 1;
+      }
+      #calques .entete .lot.multi {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
       }
       #calques .entete .solo-chip {
         width: auto;
         height: 22px;
         font-size: 0.6875rem;
         font-weight: 600;
+        letter-spacing: 0;
         padding: 0 8px;
         background: var(--accent-appui);
         color: var(--sur-accent);
-        margin-left: auto;
         margin-right: 6px;
       }
-      /* chip « Sélection : N » (Primary/Secondary, 3C) */
+      /* pilule « Grouper » de la sélection multiple (3C) — jusqu'au menu de lot */
       #calques .entete .sel-chip {
         width: auto;
         height: 22px;
         font-size: 0.6875rem;
         font-weight: 600;
+        letter-spacing: 0;
         padding: 0 8px;
         background: var(--surface-haute);
         color: var(--texte);
-        margin-left: auto;
         margin-right: 6px;
-      }
-      #calques .entete .sel-chip + .solo-chip {
-        margin-left: 0;
       }
       /* LE TOAST EN PILULE (P6, étude UI 3 § 6 et tableau n°10) — la forme des
          notifications de Procreate : 32 px au moins, rayon de pastille, 13 px,
@@ -2842,6 +2881,11 @@
         overflow-y: auto;
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
+        /* LA PLAQUE (Calques T1) : la liste est UNE plaque un peu plus claire
+           que le panneau, comme chez Procreate ; son rayon écrête l'aplat de la
+           rangée active aux coins (le défilement rogne déjà ses enfants). */
+        background: var(--voile-05);
+        border-radius: 10px;
       }
       #calques .rangées::-webkit-scrollbar {
         width: 6px;
@@ -2857,12 +2901,18 @@
          précédente. Une rangée de calque n'est pas une carte posée sur le
          panneau — c'est une ligne d'une liste, et le seul objet qui porte un
          aplat est celle qui est SÉLECTIONNÉE. */
+      /* Calques T1 : 56 px et 10 de marge latérale, l'échelle de Procreate (46
+         avant). Une HAUTEUR MINIMALE et non fixe : un sous-libellé de plusieurs
+         états passe à la ligne plutôt que de cacher un mot — chaque mot est une
+         sortie. Pas de rayon : c'est la plaque qui arrondit les coins. */
       #calques .rangée {
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 7px 6px;
-        border-radius: var(--rayon-petit);
+        min-height: 56px;
+        box-sizing: border-box;
+        padding: 0 10px;
+        border-radius: 0;
         cursor: pointer;
         background: none;
         border: 1px solid transparent;
@@ -2871,7 +2921,10 @@
       #calques .rangée + .rangée {
         box-shadow: inset 0 1px 0 var(--separateur);
       }
-      #calques .rangée:hover:not(.actif) {
+      /* `:not(.secondaire)` (Calques T1) : sans lui, ce survol (1,3,0) battait
+         l'aplat du secondaire (1,2,0) — un calque choisi au ⌘clic perdait son
+         bleu sous le curseur. */
+      #calques .rangée:hover:not(.actif):not(.secondaire) {
         background: var(--surface-survol);
       }
       #calques .rangée.actif {
@@ -2890,25 +2943,50 @@
         margin-left: 16px;
       }
       /* ————— groupes (3D, dossiers Procreate) ————— */
+      /* Membres en retrait de 16 (A6, Calques T1 ; 14 avant). */
       #calques .rangée.membre {
-        margin-left: 14px;
+        margin-left: 16px;
       }
       #calques .rangée.membre.clippe {
-        margin-left: 30px;
+        margin-left: 32px;
       }
+      /* L'ENTÊTE DE GROUPE à l'échelle de Procreate (A6, Calques T1) : 40 px,
+         sans fond à elle — elle vit sur la plaque de la liste, où un second
+         `--voile-05` la doublait — et sans pointillé. */
       #calques .rangée.groupe {
-        background: var(--voile-05);
-        border-style: dashed;
+        min-height: 40px;
+        height: 40px;
       }
+      #calques .rangée.groupe .vignette {
+        height: 28px;
+      }
+      #calques .rangée.groupe .nom {
+        font-weight: 600;
+      }
+      #calques .rangée.groupe .nom .compte {
+        font-size: 0.6875rem;
+        font-weight: 400;
+        color: var(--texte-doux);
+      }
+      /* Le chevron dans la COLONNE DE LA LETTRE (28) : il s'aligne sur les « N »
+         des calques, et sa zone de clic (28 × 28) dépasse l'ancienne flèche. */
       #calques .rangée.groupe .pli {
         flex: none;
-        width: 18px;
+        width: 28px;
+        height: 28px;
         padding: 0;
-        font-size: 0.75rem;
-        color: var(--texte-doux);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--icone);
         background: none;
         border: none;
         cursor: pointer;
+      }
+      /* Replié : le même chevron tourné en ›. Pas de transition — la rangée est
+         refaite à chaque `refresh()`, elle ne jouerait jamais. */
+      #calques .rangée.groupe .pli.replie svg {
+        transform: rotate(-90deg);
       }
       #calques .rangée.groupe .dossier {
         display: flex;
@@ -2916,7 +2994,12 @@
         justify-content: center;
         width: 100%;
         height: 100%;
-        font-size: 1rem;
+        /* Le dossier au trait se peint sur la matière du PANNEAU, pas sur le
+           papier de la vignette : sur le crème (ou un papier de thème de toile),
+           un glyphe à l'encre de l'interface disparaissait — l'emoji, lui,
+           portait ses propres couleurs. */
+        background: var(--charbon-plein);
+        color: var(--icone);
         user-select: none;
       }
       #calques .rangée .clip-fleche {
@@ -2954,10 +3037,17 @@
         box-sizing: border-box;
         flex: none;
       }
+      /* Vignette 68 × 44 (Calques T1 ; 44 × 30 avant), bitmap 136 × 88 : le
+         contenu d'abord. 12 px jusqu'au texte (8 de `gap` + 4). Le liseré est
+         un `outline` rentré : il se peint PAR-DESSUS la toile, là où un `border`
+         lui aurait volé deux pixels de chaque côté. */
       #calques .rangée .vignette {
-        width: 44px;
-        height: 30px;
+        width: 68px;
+        height: 44px;
+        margin-right: 4px;
         border-radius: var(--rayon-mini);
+        outline: 1px solid var(--voile-12);
+        outline-offset: -1px;
         background:
           repeating-conic-gradient(var(--voile-14) 0 25%, transparent 0 50%) 0 0 / 12px
           12px,
@@ -2972,11 +3062,69 @@
       }
       #calques .rangée .nom {
         flex: 1;
-        font-size: 0.75rem;
+        min-width: 0;
+        font-size: 0.875rem;
+        font-weight: 500;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         user-select: none;
+      }
+      /* Nom au-dessus, sous-libellé des états en dessous (Calques T1). */
+      #calques .rangée .texte {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 1px;
+        padding: 4px 0;
+      }
+      #calques .rangée .texte .nom {
+        flex: none;
+      }
+      /* Le SOUS-LIBELLÉ des états : 11 px gris, des mots et non des pastilles.
+         Chaque mot est un bouton texte (souligné au survol) qui désactive son
+         état ; il passe à la ligne plutôt que de s'ellipser — un mot coupé
+         serait une sortie cachée. */
+      #calques .rangée .sous-libelle {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 4px;
+        font-size: 0.6875rem;
+        font-weight: 400;
+        line-height: 14px;
+        color: var(--texte-doux);
+        user-select: none;
+      }
+      /* Un mot et le « · » qui le suit, insécables : une ligne ne commence
+         jamais par un séparateur. */
+      #calques .rangée .sous-libelle .etat-bloc {
+        display: inline-flex;
+        align-items: baseline;
+        column-gap: 4px;
+        white-space: nowrap;
+      }
+      #calques .rangée .sous-libelle .etat {
+        font: inherit;
+        color: inherit;
+        border-radius: 0;
+        white-space: nowrap;
+      }
+      #calques .rangée .sous-libelle .etat:hover {
+        text-decoration: underline;
+      }
+      #calques .rangée.actif .sous-libelle {
+        color: var(--voile-75);
+      }
+      #calques .rangée .cadenas {
+        flex: none;
+        display: flex;
+        color: var(--icone);
+      }
+      #calques .rangée.actif .cadenas {
+        color: var(--sur-accent);
       }
       #calques .rangée.masque .nom,
       #calques .rangée.masque .vignette {
@@ -2987,42 +3135,24 @@
          fait passer une information PASSIVE (ce que le calque fait) pour un
          contrôle actif. Le bouton reste cliquable — c'est son dessin qui cesse
          de crier, pas sa fonction. */
+      /* Colonne FIXE de 28 (Calques T1) : les lettres s'alignent de rangée en
+         rangée, qu'elle porte « N » ou « Lu ». */
       #calques .rangée .blend {
-        width: 22px;
-        height: 22px;
+        width: 28px;
+        height: 28px;
         font-size: 0.8125rem;
         font-weight: 400;
         color: var(--icone);
         background: none;
         flex: none;
       }
-      #calques .rangée .mini-solo,
-      #calques .rangée .mini-alock {
-        width: 22px;
-        height: 22px;
-        padding: 0;
-        font-size: 0.6875rem;
-        font-weight: 700;
-        background: var(--accent-appui);
-        color: var(--sur-accent);
-        flex: none;
-      }
-      #calques .rangée.actif .mini-solo,
-      #calques .rangée.actif .mini-alock {
-        background: var(--sur-accent);
-        color: var(--accent);
-      }
       #calques .rangée.actif .blend {
         background: none;
         color: var(--voile-75);
       }
       /* rangée « Fond de canvas » (3B.2) — sous la pile, non déplaçable */
-      #calques .rangée.fond {
-        border-top: 1px solid var(--separateur);
-        margin-top: 4px;
-        padding-top: 8px;
-        border-radius: 0 0 var(--rayon) var(--rayon);
-      }
+      /* La rangée du fond n'a plus de filet ni de rayon à elle : elle vit dans
+         sa plaque (Calques T1). */
       #calques .rangée.fond .fond-pastille {
         width: 100%;
         height: 100%;
@@ -3051,28 +3181,41 @@
          écrite en dur, elle serait blanche sur un panneau blanc en mode clair.
          La coche est un `::after` en trait, pas un caractère : une police ne
          garantit pas le même glyphe partout. */
+      /* Calques T1 : la case de 22 vit dans une ZONE de 32 — l'input fait 32 et
+         prend le clic sur toute sa zone, la case est son `::before` rentré de 5.
+         Il reste l'enfant direct de la rangée (la liste blanche de banc-prose
+         le vise ainsi). La coche garde sa place au pixel : 5 + 1,5 + 6 et
+         5 + 1,5 + 3, l'ancien décalage depuis le bord intérieur du liseré. */
       #calques .rangée input[type='checkbox'] {
         -webkit-appearance: none;
         appearance: none;
-        width: 22px;
-        height: 22px;
+        width: 32px;
+        height: 32px;
         margin: 0;
         flex: none;
         cursor: pointer;
         border-radius: var(--rayon-petit);
-        border: 1.5px solid var(--voile-25);
+        border: none;
         background: none;
         position: relative;
       }
-      #calques .rangée input[type='checkbox']:checked {
+      #calques .rangée input[type='checkbox']::before {
+        content: '';
+        position: absolute;
+        inset: 5px;
+        box-sizing: border-box;
+        border-radius: var(--rayon-petit);
+        border: 1.5px solid var(--voile-25);
+      }
+      #calques .rangée input[type='checkbox']:checked::before {
         border-color: transparent;
         background: var(--case-pleine);
       }
       #calques .rangée input[type='checkbox']:checked::after {
         content: '';
         position: absolute;
-        left: 6px;
-        top: 3px;
+        left: 12.5px;
+        top: 9.5px;
         width: 5px;
         height: 10px;
         border: solid var(--charbon-plein);
@@ -3081,7 +3224,7 @@
       }
       /* Sur la rangée sélectionnée, la case s'inverse : l'aplat prend le blanc
          de l'accent et la coche reprend le fond de la rangée. */
-      #calques .rangée.actif input[type='checkbox']:checked {
+      #calques .rangée.actif input[type='checkbox']:checked::before {
         background: var(--sur-accent);
       }
       #calques .rangée.actif input[type='checkbox']:checked::after {
@@ -3090,7 +3233,7 @@
       #calques .rangée input[type='text'] {
         flex: 1;
         min-width: 0;
-        font: 0.75rem -apple-system, sans-serif;
+        font: 0.875rem -apple-system, sans-serif;
         border: 1px solid var(--accent);
         border-radius: var(--rayon-mini);
         padding: 2px 4px;

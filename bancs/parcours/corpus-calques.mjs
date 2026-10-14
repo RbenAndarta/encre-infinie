@@ -1027,7 +1027,7 @@ export const PARCOURS = {
         `soloId ${dSolo.soloId} · hash ${vSolo.hash} · ${vSolo.encre} px`,
         dSolo.soloId === autre && vSolo.hash === vRevu.hash && vSolo.encre > 0,
       )
-      await page.click('#calques .rangée .mini-solo')
+      await page.click('#calques .rangée .etat[data-etat="solo"]')
       await sleep(page, 1200)
       await frame(page, 4)
       const vSortie = await vignette(page, id)
@@ -1367,14 +1367,14 @@ export const PARCOURS = {
           const c = document.querySelector('#calques .entete .solo-chip')
           return c === null ? 'absente' : getComputedStyle(c).display
         })(),
-        mini: document.querySelectorAll('#calques .rangée .mini-solo').length,
+        mini: document.querySelectorAll('#calques .rangée .etat[data-etat="solo"]').length,
       }))
       const zBasSolo = await zone(page, 400, 288, 120, 26)
       const zHautSolo = await zone(page, 400, 508, 120, 26)
       const okIndic = j.cas(
         'Solo actif — il y a un INDICATEUR et une SORTIE (règle UX de Reda)',
-        'pastille « S » sur la rangée + « Solo — sortir » dans l’entête',
-        `soloId ${dSolo.soloId} · chip ${indic.chip} · ${indic.mini} pastille(s) S`,
+        'mot « Solo » sous le nom de la rangée + « Solo — sortir » dans l’entête',
+        `soloId ${dSolo.soloId} · chip ${indic.chip} · ${indic.mini} mot(s) « Solo »`,
         dSolo.soloId === haut && indic.mini >= 1 && indic.chip !== 'none' && indic.chip !== 'absente',
       )
       const okRendu = j.cas(
@@ -1383,8 +1383,8 @@ export const PARCOURS = {
         `bas ${zBasAvant.encre}→${zBasSolo.encre} · haut ${zHautAvant.encre}→${zHautSolo.encre}`,
         zBasSolo.encre < zBasAvant.encre * 0.2 && zHautSolo.encre > zHautAvant.encre * 0.8,
       )
-      // la sortie : la pastille « S » de la rangée
-      await page.click('#calques .rangée .mini-solo')
+      // la sortie : le mot « Solo » de la rangée (Calques T1 ; la pastille « S » avant)
+      await page.click('#calques .rangée .etat[data-etat="solo"]')
       await sleep(page, 250)
       await frame(page, 4)
       const dSortie = await doc(page)
@@ -1406,7 +1406,7 @@ export const PARCOURS = {
       const ok = okPre && okIndic && okRendu && okSortie && cp
       return {
         verdict: ok ? 'OK' : 'KO',
-        preuve: `solo ${haut} : bas ${zBasAvant.encre}→${zBasSolo.encre}→${zBasSortie.encre} px, chip « ${indic.chip} », ${indic.mini} pastille S`,
+        preuve: `solo ${haut} : bas ${zBasAvant.encre}→${zBasSolo.encre}→${zBasSortie.encre} px, chip « ${indic.chip} », ${indic.mini} mot(s) « Solo »`,
       }
     },
   },
@@ -2376,8 +2376,8 @@ export const PARCOURS = {
         const r = el.getBoundingClientRect()
         return { x: r.x + 90, y: r.y + r.height / 2, nom: el.querySelector('.nom')?.textContent }
       })
-      const okRangee = j.cas('la rangée « Fond de canvas » existe et se désigne', 'rangée .fond présente', fond === null ? 'absente' : `« ${fond.nom} »`, fond !== null && fond.nom === 'Fond de canvas')
-      if (fond === null) return { verdict: 'KO', preuve: 'la rangée « Fond de canvas » est absente du panneau' }
+      const okRangee = j.cas('la rangée « Couleur de fond » existe et se désigne', 'rangée .fond présente', fond === null ? 'absente' : `« ${fond.nom} »`, fond !== null && fond.nom === 'Couleur de fond')
+      if (fond === null) return { verdict: 'KO', preuve: 'la rangée « Couleur de fond » est absente du panneau' }
       await page.mouse.click(fond.x, fond.y)
       await sleep(page, 250)
       const cible = await page.evaluate(() => {
@@ -2618,14 +2618,14 @@ export const PARCOURS = {
           const idx = window.__encre.stack.orderIndex(k)
           const row = document.querySelector(`#calques .rangée[data-stack="${idx}"]`)
           if (row === null) return { erreur: 'rangée absente' }
-          const b = [...row.querySelectorAll('.mini-alock')].find((e) => (e.textContent ?? '').startsWith('≈'))
+          const b = row.querySelector('.etat[data-etat="effet"]') ?? undefined
           return b === undefined
             ? { presente: false, display: 'absente' }
             : { presente: true, display: getComputedStyle(b).display, texte: b.textContent, titre: b.title.slice(0, 60) }
         }, id)
       // LE FERMÉ D'ABORD (L83)
       const avant = await lirePastille()
-      const okAvant = j.cas('avant tout effet — la pastille « ≈ » est ABSENTE', 'absente', avant.display, avant.presente === false)
+      const okAvant = j.cas('avant tout effet — le mot « Effet » (pastille « ≈ » avant Calques T1) est ABSENT', 'absente', avant.display, avant.presente === false)
       await page.evaluate(() => {
         window.__encre.ajustOuvrir('blur')
         window.__encre.ajustRegler({ rayon: 18 })
@@ -2636,17 +2636,17 @@ export const PARCOURS = {
       await panneau(page, true)
       const pendant = await lirePastille()
       const okPendant = j.cas(
-        'flou posé — la pastille « ≈ » est PRÉSENTE et rendue',
+        'flou posé — le mot « Effet » est PRÉSENT et rendu',
         'présente, display ≠ none',
         `${pendant.display} · « ${pendant.texte} »`,
         pendant.presente === true && pendant.display !== 'none',
       )
       const fx1 = await page.evaluate(() => window.__encre.fxDoc())
-      // la pastille EST sa propre sortie : la cliquer retire l'effet
+      // le mot EST sa propre sortie : le cliquer retire l'effet
       await page.evaluate((k) => {
         const idx = window.__encre.stack.orderIndex(k)
         const row = document.querySelector(`#calques .rangée[data-stack="${idx}"]`)
-        const b = [...row.querySelectorAll('.mini-alock')].find((e) => (e.textContent ?? '').startsWith('≈'))
+        const b = row.querySelector('.etat[data-etat="effet"]') ?? undefined
         b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
       }, id)
       await sleep(page, 400)

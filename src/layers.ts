@@ -285,6 +285,13 @@ export interface LayerGroup {
  * (demande Reda : « autant que je veux »). */
 export const MAX_LAYERS = 64
 
+/** Bitmap d'une vignette du panneau Calques (bloc 7, Calques T1) : le 2× d'une
+ * vignette affichée 68 × 44. L'extraction se plafonne à la MÊME largeur que la
+ * toile qui la reçoit — deux cotes écrites à deux endroits finiraient par
+ * diverger, et une extraction plus étroite que sa toile y serait agrandie floue. */
+export const VIGNETTE_W = 136
+export const VIGNETTE_H = 88
+
 /** Papier — identique au fond de scène et aux tuiles. */
 const PAPER_RGBA: [number, number, number, number] = [0xf7 / 255, 0xf5 / 255, 0xf0 / 255, 1]
 
@@ -2086,7 +2093,7 @@ export class LayerStack {
 
   /**
    * Vignettes du panneau : UNE par appel maximum, throttlées (≥ 400 ms),
-   * jamais pendant un tracé. Readback GPU minuscule (≈ 88 px) — hors
+   * jamais pendant un tracé. Readback GPU minuscule (≤ VIGNETTE_W px) — hors
    * chemin chaud par construction.
    *
    * Cadrage CONTENU (retour Reda) : la vignette montre la boîte englobante
@@ -2223,7 +2230,7 @@ export class LayerStack {
           frame: new Rectangle(fx, fy, fw, fh),
           // petit contenu re-rendu net (vectoriel), plafonné en largeur ET
           // en hauteur pour la mémoire (contenu filiforme vertical)
-          resolution: Math.min(88 / fw, 352 / fh, 4),
+          resolution: Math.min(VIGNETTE_W / fw, 352 / fh, 4),
         }) as HTMLCanvasElement
       } finally {
         this.surExtraction?.(false)
@@ -2354,7 +2361,7 @@ export class LayerStack {
       // Extraire chaque membre au MÊME frame + MÊME résolution → dimensions
       // identiques, empilables au pixel. Composer bas→haut.
       const frame = new Rectangle(fx, fy, fw, fh)
-      const resolution = Math.min(88 / fw, 352 / fh, 4)
+      const resolution = Math.min(VIGNETTE_W / fw, 352 / fh, 4)
       let composite: HTMLCanvasElement | null = null
       let cctx: CanvasRenderingContext2D | null = null
       // Même raison que `updateThumbs` (cf. `surExtraction`).

@@ -219,3 +219,16 @@ structure ; **P2** = gestes avancés. **Effort** : S ≤ ½ j, M 1-2 j, L ≥ 3 
 3. Les thèmes du papier : Actions › Toile, ou section repliable de l'onglet Palettes.
 4. Le carré Modify de la barre latérale : pipette (Procreate) ou Brush Studio (aujourd'hui).
 5. L'aperçu en direct des modes de fusion au survol, si le banc montre une recomposition sensible sur l'Air 8 Go.
+
+## Calques T1 livré (14/10) — choix de goût tranchés « comme Procreate », à confirmer par Reda
+
+- **Chevron du titre = sortie de la sélection multiple** : gris et désactivé sans sélection multiple (infobulle « ⌘clic sur une autre rangée ») ; bleu et chiffré dès 2 calques, un clic désélectionne tout. Il remplace la pilule « Sélection : N — annuler » ; « Tout désélectionner » du menu de lot prendra le relais en T6.
+- **« Grouper » gardé** jusqu'à T6 (seule voie pour grouper une sélection quelconque).
+- **États en mots sous le nom**, chacun cliquable pour sortir : Solo · Verrouillé · Verrou alpha · Assisté · Écrêté · Effet / « N effets ». « Verrou alpha » (le mot du menu) plutôt qu'« Alpha Lock » ; « Écrêté » est NOUVEAU (avant : la flèche ↓ seule, sans sortie) et dit l'état du document, Solo compris.
+- **Cadenas au trait** à côté de la lettre du mode, en plus du mot « Verrouillé ».
+- **Sous-libellé qui ne tient pas** : il passe à la ligne (la rangée grandit), jamais de « · » en tête de ligne.
+- **Entête de groupe** 40 px sans fond, nom en gras + « · N » en gris, chevron au trait À DROITE (28 × 28 au lieu de 18 × 15), › une fois replié.
+- **Un calque ⌘cliqué survolé garde son bleu** (défaut préexistant de spécificité) ; contrepartie : pas de retour de survol sur lui.
+- **« Couleur de fond »** au lieu de « Fond de canvas ».
+
+Constats laissés hors tranche : vignettes (calques et groupe replié) étirées en largeur par `drawImage` (préexistant) ; sous 480 px de large, `#btn-calques` sort de la fenêtre ; infobulle d'un bouton désactivé invisible sous Safari (batterie iPad) ; mots d'état sans Entrée/Espace (patron `pointerdown` de tout le panneau). Coût des vignettes 136 × 88 (×2,4 px) : aucun écart CPU mesurable en headless (médiane 66 → 63 ms, 0 extraction pendant un tracé) ; le GPU réel de l'Air n'est PAS mesuré.

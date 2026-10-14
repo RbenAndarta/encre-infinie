@@ -1,5 +1,5 @@
 import type { BlendKind, LayerGroup, LayerRec, LayerStack } from './layers'
-import { MAX_LAYERS } from './layers'
+import { MAX_LAYERS, VIGNETTE_H, VIGNETTE_W } from './layers'
 import { installRowDrag } from './rowdrag'
 import { placerPanneau } from './placement'
 import { poserValeur } from './panneau-ui'
@@ -136,8 +136,27 @@ export function libelleBlend(b: BlendKind): string {
   return BLENDS.find(([v]) => v === b)?.[2] ?? b
 }
 
-const THUMB_W = 88
-const THUMB_H = 60
+const THUMB_W = VIGNETTE_W
+const THUMB_H = VIGNETTE_H
+/** Vignette d'ENTÊTE DE GROUPE : 68 × 28 affichée (A6), bitmap au 2×. Seule la
+ * toile qui la reçoit change — l'extraction de `updateGroupThumbs` reste
+ * plafonnée en largeur à `VIGNETTE_W`, la même que la toile. */
+const THUMB_GROUPE_H = 56
+
+/** Glyphes au trait 1,5 (bloc 7, Calques T1) : cadenas, dossier et chevron
+ * remplacent les emoji, étrangers au langage au trait des panneaux. Tracés à
+ * l'échelle 1 (une unité = un px) pour que le trait fasse 1,5 px à l'écran, et
+ * en `currentColor` : ils prennent la couleur de leur rangée, active comprise. */
+const SVG_CADENAS =
+  '<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.75" y="6.25" width="8.5" height="6" rx="1.25"/><path d="M4.75 6.25V4.5a2.25 2.25 0 0 1 4.5 0v1.75"/></svg>'
+const SVG_DOSSIER =
+  '<svg viewBox="0 0 22 22" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h7A1.5 1.5 0 0 1 19 8.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 16.5Z"/></svg>'
+const SVG_CHEVRON =
+  '<svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4 5 6.5 7.5 4"/></svg>'
+/** Le même chevron à 16 (entête de groupe, A6) : ⌄ déplié, tourné en › replié
+ * par le CSS (`.pli.replie`). */
+const SVG_CHEVRON_16 =
+  '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>'
 
 export function installLayerPanel(
   stack: LayerStack,
@@ -176,22 +195,30 @@ export function installLayerPanel(
   header.className = 'entete'
   const title = document.createElement('span')
   title.textContent = 'Calques'
-  // indicateur de sélection multiple : visible dès qu'un Secondary existe,
-  // cliquer = tout désélectionner (jamais d'état sans indicateur ni sortie)
-  const selChip = document.createElement('button')
-  selChip.className = 'sel-chip'
-  selChip.style.display = 'none'
-  selChip.title =
-    'Calques sélectionnés (⌘clic sur une rangée : ajouter/retirer). Cliquer pour tout désélectionner.'
-  selChip.addEventListener('pointerdown', (e) => {
+  /**
+   * LE CHEVRON DU TITRE (bloc 7, Calques T1) — la pastille ronde de Procreate,
+   * VISUELLE en T1 : le menu de lot qu'elle ouvrira est la T6. Grise et
+   * désactivée tant qu'aucun calque secondaire n'est choisi (son infobulle dit
+   * comment l'allumer : pas de bouton muet, leçon n°64) ; bleue et CHIFFRÉE dès
+   * la sélection multiple, et alors elle EST la sortie de cette sélection — un
+   * clic désélectionne tout. Elle remplace la pilule « Sélection : N —
+   * annuler » sans perdre ni l'indicateur ni la sortie (règle UX de Reda) ;
+   * « Tout désélectionner » du menu de lot prendra le relais en T6.
+   */
+  const lotBtn = document.createElement('button')
+  lotBtn.className = 'lot'
+  lotBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
+    if (secondary.size === 0) return
     secondary.clear()
     refresh()
   })
   // « Grouper » : visible dès qu'une sélection multiple existe — le geste
   // Procreate (Group sur la sélection). Le groupe se forme à la place du
-  // membre le plus haut, les autres remontent se coller dessous.
+  // membre le plus haut, les autres remontent se coller dessous. Elle RESTE
+  // jusqu'à la T6 (Calques T1) : c'est la seule voie pour grouper une
+  // sélection quelconque, et son entrée de menu de lot n'existe pas encore.
   const groupChip = document.createElement('button')
   groupChip.className = 'sel-chip'
   groupChip.textContent = 'Grouper'
@@ -216,13 +243,14 @@ export function installLayerPanel(
     if (stack.soloId !== null) hooks.onSolo(stack.soloId)
   })
   const addBtn = document.createElement('button')
+  addBtn.className = 'ajout'
   addBtn.textContent = '＋'
   addBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
     hooks.onAdd()
   })
-  header.append(title, selChip, groupChip, soloChip, addBtn)
+  header.append(title, lotBtn, groupChip, soloChip, addBtn)
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
@@ -496,8 +524,11 @@ export function installLayerPanel(
    * conteneur de rangées lui sont passés. */
   const beginRowDrag = installRowDrag(host, rows).begin
 
-  /** Entête de groupe (dossier Procreate) : flèche plier/déplier, vignette
-   * (repliée : composite des membres, cf. updateGroupThumbs), nom · compte, œil. */
+  /** Entête de groupe (dossier Procreate) : vignette (repliée : composite des
+   * membres, cf. updateGroupThumbs), nom · compte, chevron plier/déplier, œil.
+   * À l'échelle de Procreate (A6, Calques T1) : 40 px, sans fond à elle, le
+   * chevron dans la colonne de la lettre — un groupe n'a pas de mode de fusion,
+   * la colonne est libre et le chevron s'y aligne de rangée en rangée. */
   function makeGroupRow(g: LayerGroup, members: number[]): HTMLDivElement {
     const row = document.createElement('div')
     row.className = 'rangée groupe'
@@ -506,12 +537,14 @@ export function installLayerPanel(
     // drop sur l'entête = juste AU-DESSUS du bloc (jamais dedans)
     row.dataset.stack = String(stack.orderIndex(top))
     row.title =
-      'Groupe — clic : sélectionner tous ses calques — flèche : plier/déplier — glisser : déplacer le bloc — clic droit : options'
+      'Groupe — clic : sélectionner tous ses calques — chevron : plier/déplier — glisser : déplacer le bloc — clic droit : options'
 
     const arrow = document.createElement('button')
-    arrow.className = 'pli'
-    arrow.textContent = g.collapsed ? '▸' : '▾'
+    arrow.className = g.collapsed ? 'pli replie' : 'pli'
+    arrow.innerHTML = SVG_CHEVRON_16
     arrow.title = g.collapsed ? 'Déplier le groupe' : 'Replier le groupe'
+    arrow.setAttribute('aria-label', arrow.title)
+    arrow.setAttribute('aria-expanded', String(!g.collapsed))
     arrow.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
@@ -525,7 +558,7 @@ export function installLayerPanel(
       // GROUPE (alimenté par updateGroupThumbs → drawGroupThumb)
       const cv = document.createElement('canvas')
       cv.width = THUMB_W
-      cv.height = THUMB_H
+      cv.height = THUMB_GROUPE_H
       vig.appendChild(cv)
       groupCanvases.set(g.id, cv)
       const cached = groupThumbCache.get(g.id)
@@ -533,13 +566,18 @@ export function installLayerPanel(
     } else {
       const folder = document.createElement('div')
       folder.className = 'dossier'
-      folder.textContent = '🗂'
+      folder.innerHTML = SVG_DOSSIER
       vig.appendChild(folder)
     }
 
     const name = document.createElement('span')
     name.className = 'nom'
-    name.textContent = `${g.name} · ${members.length}`
+    name.textContent = g.name
+    // Le compte en méta grise (A6) ; le texte de la rangée reste « Nom · N ».
+    const compte = document.createElement('span')
+    compte.className = 'compte'
+    compte.textContent = ` · ${members.length}`
+    name.append(compte)
     const startRename = (): void => {
       const input = document.createElement('input')
       input.type = 'text'
@@ -607,7 +645,7 @@ export function installLayerPanel(
       )
     })
 
-    row.append(arrow, vig, name, vis)
+    row.append(vig, name, arrow, vis)
     return row
   }
 
@@ -630,7 +668,7 @@ export function installLayerPanel(
       clipArrow = document.createElement('span')
       clipArrow.className = 'clip-fleche'
       clipArrow.textContent = '↓'
-      clipArrow.title = 'Écrêté à l’encre du calque du dessous (clic droit : désactiver)'
+      clipArrow.title = 'Écrêté à l’encre du calque du dessous (cliquer sur « Écrêté », sous le nom, pour désactiver)'
     }
 
     const vig = document.createElement('div')
@@ -659,93 +697,100 @@ export function installLayerPanel(
       openBlendPop(rec.id)
     })
 
-    // Indicateurs S (Solo) et α (Alpha Lock) sur la rangée (demande Reda) :
-    // visibles UNIQUEMENT quand la fonction est active — l'indicateur dit
-    // l'état, et le cliquer désactive (jamais d'état sans indicateur ni
-    // sortie, règle UX)
-    let soloBtn: HTMLButtonElement | null = null
-    if (stack.soloId === rec.id) {
-      soloBtn = document.createElement('button')
-      soloBtn.className = 'mini-solo'
-      soloBtn.textContent = 'S'
-      soloBtn.title = 'Solo actif — ce calque est affiché seul (cliquer pour tout réafficher)'
-      soloBtn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        hooks.onSolo(rec.id)
-      })
-    }
-    let alockBtn: HTMLButtonElement | null = null
+    /**
+     * LE SOUS-LIBELLÉ DES ÉTATS (bloc 7, Calques T1) — il remplace les pastilles
+     * pleines d'accent (S, α, A, ≈, 🔒) qui criaient plus fort que la sélection.
+     * Procreate écrit l'état SOUS le nom, en petit gris (« Reference »,
+     * « Assisted ») ; on fait de même, mots joints par « · », dans l'ordre de la
+     * spec. Mais chaque mot reste un BOUTON : la sortie directe des pastilles
+     * survit (jamais d'état sans indicateur ni sortie, règle UX de Reda), et un
+     * calque qui refuse en silence est indiscernable d'un bug (leçon n°64).
+     * « Verrou alpha » et non « Alpha Lock » : c'est le mot du menu (T5).
+     * Absent quand aucun état n'est actif. `data-etat` : la clef stable des bancs.
+     */
+    const etats: Array<[string, string, string, () => void]> = []
+    if (stack.soloId === rec.id)
+      etats.push(['solo', 'Solo', 'Solo actif — ce calque est affiché seul (cliquer pour tout réafficher)', () => hooks.onSolo(rec.id)])
+    if (rec.locked)
+      etats.push(['verrou', 'Verrouillé', 'Calque verrouillé — rien ne s’y dessine, ni ne s’y sélectionne (cliquer pour déverrouiller)', () => hooks.onLayerLock(rec.id)])
     if (rec.alphaLock) {
-      alockBtn = document.createElement('button')
-      alockBtn.className = 'mini-alock'
-      alockBtn.textContent = 'α'
-      alockBtn.title =
-        'Verrou alpha actif — ne peint que sur l’encre existante (cliquer pour désactiver)'
-      alockBtn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        hooks.onAlphaLock(rec.id)
-      })
+      etats.push(['alpha', 'Verrou alpha', 'Verrou alpha actif — ne peint que sur l’encre existante (cliquer pour désactiver)', () => hooks.onAlphaLock(rec.id)])
       row.classList.add('verrou-alpha')
     }
-    // DRAWING ASSIST (8.5) : troisième pastille de la même famille — elle
-    // n'existe QUE quand l'assistance est active sur ce calque, et elle EST sa
-    // propre sortie. « Assisted » est le mot du handbook ; la pastille tient sur
-    // une lettre comme ses deux voisines.
-    let assistBtn: HTMLButtonElement | null = null
-    if (rec.assisted) {
-      assistBtn = document.createElement('button')
-      assistBtn.className = 'mini-alock'
-      assistBtn.textContent = 'A'
-      assistBtn.title =
-        'Dessin assisté — les tracés de ce calque se calent sur le guide (cliquer pour désactiver)'
-      assistBtn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        hooks.onAssist(rec.id)
-      })
-    }
-    // VERROU DE CALQUE (T15) : même facture que la pastille Alpha Lock — elle
-    // n'existe que quand l'état est actif, et elle EST sa propre sortie (un
-    // clic dessus déverrouille). Un état qui ne se voit ni ne se quitte est ce
-    // que la règle UX de Reda interdit, et un calque qui refuse en silence est
-    // indiscernable d'un bug de rendu (leçon n°64).
+    // DRAWING ASSIST (8.5) : « Assisted » est le mot du handbook.
+    if (rec.assisted)
+      etats.push(['assiste', 'Assisté', 'Dessin assisté — les tracés de ce calque se calent sur le guide (cliquer pour désactiver)', () => hooks.onAssist(rec.id)])
+    // Écrêtage EFFECTIF, comme la flèche « ↓ » qui le montre déjà : un drapeau
+    // posé sur la rangée du bas n'écrête rien et ne s'annonce pas (`isClipped`,
+    // le seul refus est celui de la rangée du bas). Un SOLO ne l'éteint pas :
+    // `isClipped` ignore `soloId`. Le calque isolé se montre brut le temps du
+    // Solo (`compose`, `clipBaseOf`), mais le drapeau du document reste posé et
+    // reprend effet à la sortie — le mot dit l'état du DOCUMENT et en reste la
+    // sortie, comme « Verrou alpha » à côté de lui (leçon n°48).
+    if (clipArrow)
+      etats.push(['ecrete', 'Écrêté', 'Écrêté à l’encre du calque du dessous (cliquer pour désactiver)', () => hooks.onClip(rec.id)])
     /**
-     * EFFET RASTER (vague 9, T5) : quatrième pastille de la même famille, et
-     * elle est EXIGÉE par le plan de vague (§6, risque n°1) — un effet raster
-     * ne se voit pas dans le panneau autrement, alors qu'il change la physique
-     * du calque (rendu à l'échelle de la vue, absent du champ lointain). Comme
-     * ses trois voisines : elle n'existe que quand l'effet est actif, elle
-     * annonce sa valeur, et elle EST sa propre sortie.
+     * EFFET RASTER (vague 9, T5) — EXIGÉ par le plan de vague (§6, risque n°1) :
+     * un effet raster ne se voit pas dans le panneau autrement, alors qu'il
+     * change la physique du calque (rendu à l'échelle de la vue, absent du champ
+     * lointain). Le COMPTE quand il y en a plusieurs : un mot muet sur le nombre
+     * laisserait croire qu'un seul effet est posé, et le clic (qui les retire
+     * TOUS) surprendrait. L'indicateur dit ce que sa sortie fait. Le poser, lui,
+     * se fait dans le menu Ajustements, avec son aperçu.
      */
-    let fxChip: HTMLButtonElement | null = null
     const fxActifs = stack.fxActifs(rec.id)
-    if (fxActifs.length > 0) {
-      fxChip = document.createElement('button')
-      fxChip.className = 'mini-alock'
-      // Le COMPTE quand il y en a plusieurs : une pastille muette sur le nombre
-      // laisserait croire qu'un seul effet est posé, et le clic (qui les retire
-      // TOUS) surprendrait. L'indicateur dit ce que sa sortie fait.
-      fxChip.textContent = fxActifs.length > 1 ? `≈${fxActifs.length}` : '≈'
-      fxChip.title = `${stack.fxDescription(rec.id)} — effet${fxActifs.length > 1 ? 's' : ''} RASTER : rendu à l’échelle de la vue, absent de la vue dense (cliquer pour ${fxActifs.length > 1 ? 'les' : 'le'} retirer)`
-      fxChip.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        hooks.onFxClear(rec.id)
+    if (fxActifs.length > 0)
+      etats.push([
+        'effet',
+        fxActifs.length > 1 ? `${fxActifs.length} effets` : 'Effet',
+        `${stack.fxDescription(rec.id)} — effet${fxActifs.length > 1 ? 's' : ''} RASTER : rendu à l’échelle de la vue, absent de la vue dense (cliquer pour ${fxActifs.length > 1 ? 'les' : 'le'} retirer)`,
+        () => hooks.onFxClear(rec.id),
+      ])
+    let sousLibelle: HTMLDivElement | null = null
+    if (etats.length > 0) {
+      const sl = document.createElement('div')
+      sl.className = 'sous-libelle'
+      sousLibelle = sl
+      // Chaque mot vit dans un BLOC insécable avec le « · » qui le SUIT : un
+      // sous-libellé qui passe à la ligne finit une ligne par « · », il n'en
+      // commence jamais une (le séparateur, élément flex à lui seul, tombait au
+      // hasard en tête de ligne).
+      etats.forEach(([cle, mot, titre, sortie], k) => {
+        const bloc = document.createElement('span')
+        bloc.className = 'etat-bloc'
+        const b = document.createElement('button')
+        b.className = 'etat'
+        b.dataset.etat = cle
+        b.textContent = mot
+        b.title = titre
+        b.addEventListener('pointerdown', (e) => {
+          e.stopPropagation()
+          e.preventDefault()
+          sortie()
+        })
+        bloc.append(b)
+        if (k < etats.length - 1) {
+          const sep = document.createElement('span')
+          sep.className = 'sep'
+          sep.textContent = '·'
+          sep.setAttribute('aria-hidden', 'true')
+          bloc.append(sep)
+        }
+        sl.append(bloc)
       })
     }
-    let lockChip: HTMLButtonElement | null = null
+    const texte = document.createElement('div')
+    texte.className = 'texte'
+    texte.append(name)
+    if (sousLibelle) texte.append(sousLibelle)
+    // Le cadenas DIT l'état à côté de la lettre, comme chez Procreate ; sa
+    // sortie est le mot « Verrouillé » du sous-libellé.
+    let cadenas: HTMLSpanElement | null = null
     if (rec.locked) {
-      lockChip = document.createElement('button')
-      lockChip.className = 'mini-alock'
-      lockChip.textContent = '🔒'
-      lockChip.title = 'Calque verrouillé — rien ne s’y dessine, ni ne s’y sélectionne (cliquer pour déverrouiller)'
-      lockChip.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        hooks.onLayerLock(rec.id)
-      })
+      cadenas = document.createElement('span')
+      cadenas.className = 'cadenas'
+      cadenas.title = 'Calque verrouillé'
+      cadenas.innerHTML = SVG_CADENAS
     }
 
     const vis = document.createElement('input')
@@ -877,12 +922,8 @@ export function installLayerPanel(
     })
 
     if (clipArrow) row.append(clipArrow)
-    row.append(vig, name)
-    if (soloBtn) row.append(soloBtn)
-    if (alockBtn) row.append(alockBtn)
-    if (assistBtn) row.append(assistBtn)
-    if (fxChip) row.append(fxChip)
-    if (lockChip) row.append(lockChip)
+    row.append(vig, texte)
+    if (cadenas) row.append(cadenas)
     row.append(blend, vis)
     return row
   }
@@ -894,7 +935,7 @@ export function installLayerPanel(
     const bg = stack.background
     const row = document.createElement('div')
     row.className = 'rangée fond'
-    row.title = 'Fond de canvas — clic : couleur, case : afficher/masquer'
+    row.title = 'Couleur de fond — clic : choisir la couleur, case : afficher/masquer'
     const vig = document.createElement('div')
     vig.className = 'vignette'
     const sw = document.createElement('div')
@@ -904,7 +945,7 @@ export function installLayerPanel(
     vig.appendChild(sw)
     const name = document.createElement('span')
     name.className = 'nom'
-    name.textContent = 'Fond de canvas'
+    name.textContent = 'Couleur de fond'
     const vis = document.createElement('input')
     vis.type = 'checkbox'
     vis.checked = bg.visible
@@ -935,8 +976,18 @@ export function installLayerPanel(
     for (const id of [...secondary]) {
       if (id === stack.activeId || !list.some((l) => l.id === id)) secondary.delete(id)
     }
-    selChip.style.display = secondary.size === 0 ? 'none' : ''
-    selChip.textContent = `Sélection : ${secondary.size + 1} — annuler`
+    const nSel = secondary.size + 1
+    lotBtn.disabled = secondary.size === 0
+    lotBtn.classList.toggle('multi', secondary.size > 0)
+    if (secondary.size === 0) {
+      lotBtn.innerHTML = SVG_CHEVRON
+      lotBtn.title = 'Sélection multiple : ⌘clic sur une autre rangée'
+      lotBtn.setAttribute('aria-label', 'Aucune sélection multiple')
+    } else {
+      lotBtn.textContent = String(nSel)
+      lotBtn.title = `${nSel} calques sélectionnés — cliquer pour tout désélectionner`
+      lotBtn.setAttribute('aria-label', lotBtn.title)
+    }
     groupChip.style.display = secondary.size === 0 ? 'none' : ''
     // éviction des vignettes de calques disparus (pas de fuite lente)
     for (const id of [...thumbCache.keys()]) {
@@ -1004,16 +1055,16 @@ export function installLayerPanel(
     if (!cache) {
       cache = document.createElement('canvas')
       cache.width = THUMB_W
-      cache.height = THUMB_H
+      cache.height = THUMB_GROUPE_H
       groupThumbCache.set(gid, cache)
     }
     const cctx = cache.getContext('2d')!
-    cctx.clearRect(0, 0, THUMB_W, THUMB_H)
-    cctx.drawImage(source, 0, 0, THUMB_W, THUMB_H)
+    cctx.clearRect(0, 0, THUMB_W, THUMB_GROUPE_H)
+    cctx.drawImage(source, 0, 0, THUMB_W, THUMB_GROUPE_H)
     const cv = groupCanvases.get(gid)
     if (cv) {
       const ctx = cv.getContext('2d')!
-      ctx.clearRect(0, 0, THUMB_W, THUMB_H)
+      ctx.clearRect(0, 0, THUMB_W, THUMB_GROUPE_H)
       ctx.drawImage(cache, 0, 0)
     }
   }

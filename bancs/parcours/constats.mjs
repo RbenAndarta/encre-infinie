@@ -634,7 +634,7 @@ export const PARCOURS = {
       // ─ Alpha Lock sur A′ (menu), puis recolorer par « Remplir l’encre (Alpha Lock) ».
       await menuCalque(page, Ap, 'Verrou alpha')
       const cq = (await calques(page)).find((l) => l.id === Ap)
-      j.cas('Alpha Lock sur A′', 'alphaLock true, badge α', { alphaLock: cq?.alphaLock, badge: await page.evaluate(async (s) => !!document.querySelector(`${s} .mini-alock`), await rangee(page, Ap)) }, cq?.alphaLock === true)
+      j.cas('Alpha Lock sur A′', 'alphaLock true, mot « Verrou alpha »', { alphaLock: cq?.alphaLock, badge: await page.evaluate(async (s) => !!document.querySelector(`${s} .etat[data-etat="alpha"]`), await rangee(page, Ap)) }, cq?.alphaLock === true)
       const coul = await choisirPastille(page, 4)
       const itemFill = await menuCalque(page, Ap, 'Remplir')
       const tAp = await traitsDeCalque(page, Ap)
