@@ -156,6 +156,11 @@ export interface SortieContour {
  * Le sens de référence est celui des disques, que chaque format émet dans le
  * sens des angles CROISSANTS de son propre repère ; les quads s'y alignent par
  * leur aire signée, calculée ici. Rend le nombre de primitives émises.
+ *
+ * ⚠️ Le sens du DISQUE, lui, n'est pas mesuré ici : il est écrit par chaque
+ * format. Le PDF l'a eu faux de sa naissance (7.7) au 14/10 — des lentilles
+ * dans tous les lecteurs, invisibles aux bancs d'octets. C'est
+ * `banc:pdf-union` qui le prouve, aux pixels de lecteurs réels.
  */
 export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number {
   const n = t.x.length

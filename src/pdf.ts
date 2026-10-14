@@ -281,16 +281,21 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
       const corps: string[] = []
       emettreContour(t, {
         disque(cx, cy, r) {
-          // Quatre Béziers. Le sens est celui des angles CROISSANTS du repère
-          // courant (Y vers le bas après le retournement) : le même que celui
-          // des arcs SVG, donc la réorientation des quads reste valable.
+          // Quatre Béziers, dans le sens des angles CROISSANTS du repère courant
+          // (Y vers le bas après le retournement) : gauche → HAUT (cy − r) →
+          // droite → BAS (cy + r), aire de lacet positive comme les arcs SVG et
+          // les quads réorientés. La première version passait par le BAS d'abord
+          // — le sens contraire — et chaque disque creusait les quads qu'il
+          // croisait (+1 −1 = 0) : le trait sortait en LENTILLES dans tous les
+          // lecteurs. Mesuré aux pixels de Quartz et de poppler par
+          // `banc:pdf-union`, pas raisonné.
           const o = r * KAPPA
           corps.push(
             `${num(cx - r, dec)} ${num(cy, dec)} m`,
-            `${num(cx - r, dec)} ${num(cy + o, dec)} ${num(cx - o, dec)} ${num(cy + r, dec)} ${num(cx, dec)} ${num(cy + r, dec)} c`,
-            `${num(cx + o, dec)} ${num(cy + r, dec)} ${num(cx + r, dec)} ${num(cy + o, dec)} ${num(cx + r, dec)} ${num(cy, dec)} c`,
-            `${num(cx + r, dec)} ${num(cy - o, dec)} ${num(cx + o, dec)} ${num(cy - r, dec)} ${num(cx, dec)} ${num(cy - r, dec)} c`,
-            `${num(cx - o, dec)} ${num(cy - r, dec)} ${num(cx - r, dec)} ${num(cy - o, dec)} ${num(cx - r, dec)} ${num(cy, dec)} c`,
+            `${num(cx - r, dec)} ${num(cy - o, dec)} ${num(cx - o, dec)} ${num(cy - r, dec)} ${num(cx, dec)} ${num(cy - r, dec)} c`,
+            `${num(cx + o, dec)} ${num(cy - r, dec)} ${num(cx + r, dec)} ${num(cy - o, dec)} ${num(cx + r, dec)} ${num(cy, dec)} c`,
+            `${num(cx + r, dec)} ${num(cy + o, dec)} ${num(cx + o, dec)} ${num(cy + r, dec)} ${num(cx, dec)} ${num(cy + r, dec)} c`,
+            `${num(cx - o, dec)} ${num(cy + r, dec)} ${num(cx - r, dec)} ${num(cy + o, dec)} ${num(cx - r, dec)} ${num(cy, dec)} c`,
             'h',
           )
         },
@@ -433,11 +438,13 @@ export async function ecrirePdf(src: PdfSource): Promise<Uint8Array> {
  */
 export function pdfCercleSelfTest(r = 100): { ecartMax: number; relatif: number } {
   const o = r * KAPPA
+  // Les quatre arcs dans l'ORDRE et le SENS de `fluxContenu` (gauche → haut →
+  // droite → bas, Y vers le bas).
   const arcs: number[][] = [
-    [-r, 0, -r, o, -o, r, 0, r],
-    [0, r, o, r, r, o, r, 0],
-    [r, 0, r, -o, o, -r, 0, -r],
-    [0, -r, -o, -r, -r, -o, -r, 0],
+    [-r, 0, -r, -o, -o, -r, 0, -r],
+    [0, -r, o, -r, r, -o, r, 0],
+    [r, 0, r, o, o, r, 0, r],
+    [0, r, -o, r, -r, o, -r, 0],
   ]
   let ecart = 0
   for (const a of arcs) {

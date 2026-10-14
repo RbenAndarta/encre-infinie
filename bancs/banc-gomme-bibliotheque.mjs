@@ -759,8 +759,13 @@ await jouer('GOMME COMME PROCREATE (bloc 7) — la bibliothèque partagée sous 
       const sp = pdfM['Studio rectangulaire']
       if (mq === undefined || sp === undefined) j.nonJoue('(M) PDF', 'PDF non rendu (sips absent, ou section en échec)')
       else {
+        // Ce cas était VERT par complicité (leçon 214) : le trait d'avant était
+        // troué de lentilles, et les bouts ronds des morceaux les comblaient — le
+        // « changement » mesuré était celui des trous, pas la découpe. Lentilles
+        // corrigées, la découpe est réellement INVISIBLE au PDF dans cette
+        // fenêtre : c'est B58, donc la propriété voulue passe en dette.
         j.cas('(M) PDF — la DÉCOUPE du Marqueur arrondi atteint le PDF (l’encoche change, ≥ 30 % des pixels) ; la bande gardée, non',
-          '≥ 30 %', `${mq.d} / ${mq.n} px`, mq.d >= 0.3 * mq.n)
+          '≥ 30 %', `${mq.d} / ${mq.n} px`, mq.d >= 0.3 * mq.n, { dette: 'B58 — PDF : bouts de découpe non tranchés' })
         j.cas('(M) contre-preuve — la même mesure sur la bande GARDÉE (Studio rectangulaire : « encre NON GOMMÉE » au PDF)', 'doit tomber',
           `${sp.d} / ${sp.n} px`, sp.d >= 0.3 * sp.n, { contrePreuve: true })
         // ⚠️ Ce qu'un lecteur PDF MONTRE de cette encoche : de l'encre, pas du

@@ -100,6 +100,9 @@ const OUTILS = {
   aerographe: { via: 'brosse', kind: 'aerographe', titre: 'Aérographe' },
   // Grain d'usine 1 : son ruban vif porte le shader de grain des meshes.
   fusain: { via: 'brosse', kind: 'fusain', titre: 'Fusain' },
+  // banc:pdf-union : le Crayon (fin, grain) et le Marqueur (embout plat).
+  crayon: { via: 'brosse', kind: 'crayon', titre: 'Crayon sec' },
+  marqueur: { via: 'brosse', kind: 'marqueur', titre: 'Marqueur' },
   gomme: { bouton: '#btn-gomme', kind: 'eraser' },
   selection: { bouton: '#btn-selection', kind: 'lasso' },
   lasso: { bouton: '#btn-selection', kind: 'lasso' },
