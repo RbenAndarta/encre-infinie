@@ -115,6 +115,7 @@
     "banc:biblio-colonnes": "node bancs/banc-biblio-colonnes.mjs",
     "banc:popover-allege": "node bancs/banc-popover-allege.mjs",
     "banc:panneau-gomme": "node bancs/banc-panneau-gomme.mjs",
+    "banc:gomme-bibliotheque": "node bancs/banc-gomme-bibliotheque.mjs",
     "banc:barre-laterale": "node bancs/banc-barre-laterale.mjs",
     "banc:calques-echelle": "node bancs/banc-calques-echelle.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",

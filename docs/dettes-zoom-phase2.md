@@ -1378,6 +1378,15 @@
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
+- [ ] **B58 — LA GOMME PIXEL N'EFFACE PAS PROPREMENT AU PDF/SVG (2026-10-14, tranche « Gomme comme Procreate »).**
+  Une gomme RONDE qui découpe (la bande disparaît, le trait est coupé en deux morceaux) donne au PDF une encoche
+  qui CHANGE (≥ 30 % des pixels, la découpe arrive bien) mais qui reste ENCRÉE (rendu Quartz/sips) là où l'export
+  PNG la montre blanche : les bouts des morceaux remplissent l'entaille. Préexistant sur la base, pour toute gomme
+  ronde. Une bande GARDÉE (refus nommé : budget, épaisseur verrouillée, embout plat du Studio) sort non gommée par
+  construction (`src/vectoriel.ts` 232-237, l'export l'annonce « Encre NON GOMMÉE »). Cas ⌛ de
+  `banc-gomme-bibliotheque` (M) PDF ; enquête liée : constat « PDF en lentilles » (chantier `pdf-lentilles`,
+  orientation des sous-chemins sous la règle non nulle) — même famille à confirmer.
+
 - [x] **B54 — SOLDÉE (2026-09-02, campagne de finalisation bloc 2).** Remède (A) par
   reprise du chemin d'extraction : `Exporteur.capturerCanvas` (src/exporter.ts) alloue la
   RenderTexture de sortie et pose `depth = true` sur son RenderTarget avant le premier bind —

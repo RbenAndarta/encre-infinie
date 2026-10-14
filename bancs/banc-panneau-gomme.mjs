@@ -11,10 +11,12 @@
  *  (P) PASTILLE — panneau ouvert sous la gomme : la Gomme seule porte `.ouvert`,
  *      la Brosse n'est ni ouverte ni active, la pointe vise la Gomme ; un
  *      changement d'outil panneau ouvert (`p`, `e`) la déplace ;
- *  (C) PIÈGE — aucune carte ni famille de brosse visible sous la gomme, et
- *      CHAQUE bouton visible du panneau, tapé à la souris, laisse l'outil sur
- *      la gomme ; la carte Gomme est seule, active, son trait peint, et la
- *      retoucher ouvre le Studio ;
+ *  (C) PIÈGE — CHAQUE bouton visible du panneau, tapé à la souris, laisse
+ *      l'outil sur la gomme ; la carte Gomme est seule de son rayon (« Gomme »,
+ *      ouvert), active, son trait peint, et la retoucher ouvre le Studio.
+ *      Depuis la bibliothèque PARTAGÉE (bloc 7, gomme comme Procreate), les
+ *      familles de brosses se montrent aussi sous la gomme : une carte y donne
+ *      sa forme à la gomme sans changer d'outil (`banc:gomme-bibliotheque`) ;
  *  (S) SEGMENTÉ — « Trait entier » puis « Pixel », choisis au bandeau, agissent
  *      sur le DOCUMENT : le même coup de gomme retire le trait entier, puis
  *      n'efface qu'au passage (le trait reste vivant, son bout reste encré) ;
@@ -27,16 +29,17 @@
  *  (A) ANNULER du Studio rend portée et échelle ;
  *  (X) SORTIES — Échap, un tap sur la toile (qui ne gomme rien), un second tap
  *      sur la Gomme : panneau fermé, aucune pastille laissée ;
- *  (K) PERSISTANCE — portée et échelle reviennent au rechargement (résumé et
- *      Studio) ; le mode, non persisté avant, ne l'est toujours pas ;
+ *  (K) PERSISTANCE — portée, échelle ET mode (persisté depuis le bloc 7, gomme
+ *      comme Procreate) reviennent au rechargement (résumé, Studio, segmenté) ;
  *  (F) FONCTIONS GARDÉES — taille de la gomme (barre latérale), Mémoire au
  *      Studio › Propriétés, pipette (carré) ;
  *  (D) DOIGT — `#btn-doigt` n'est pas rendu (déjà masqué avant TG) ;
  *  (G) PASSAGES brosse ↔ gomme — le segmenté juste quand le mode a changé hors
  *      gomme ; l'Échelle atténuée ne se change pas au clic (garde `disabled`) ;
  *      un menu de carte ou un appui long en cours ne survit pas au passage ;
- *      Tab/↓ n'atteignent aucune carte de brosse ; le focus est rendu à la
- *      carte Gomme puis à la carte active ; au retour, vignettes peintes ;
+ *      une carte de brosse atteinte au clavier (Tab/↓) et validée (Entrée) ne
+ *      fait pas quitter la gomme ; le focus est rendu à la carte Gomme puis à
+ *      la carte active ; au retour, vignettes peintes ;
  *  (H) HAUTEUR — 1320×840 et 1470×800 : le panneau tient, bandeau ≈ 44 px.
  *
  * CONTRE-PREUVES (leçon n°95), chacune DOIT tomber : le titre lu sous une
@@ -315,10 +318,12 @@ await jouer('PANNEAU DE LA GOMME (bloc 7, TG)', async (j) => {
       const e = await lirePanneau(page)
       await page.waitForTimeout(200)
       const encre = await encreCarteGomme(page)
-      j.cas('(C) sous la gomme : aucune carte ni famille de BROSSE visible ; la carte Gomme seule, active, son trait peint',
-        '0 carte · 0 famille · carte Gomme active · encre > 0',
+      // Bloc 7 (gomme comme Procreate) : les familles de brosses se montrent sous
+      // la gomme ; le rayon « Gomme » ouvert ne montre QUE la carte Gomme.
+      j.cas('(C) sous la gomme : le rayon « Gomme » ouvert, la carte Gomme seule de la liste, active, son trait peint ; les familles de brosses à côté',
+        '1 carte (Gomme) · ≥ 5 familles · carte Gomme active · encre > 0',
         { cartesBrosse: e.cartesBrosse, famillesBrosse: e.famillesBrosse, carteGomme: e.carteGomme, active: e.carteGommeActive, encre },
-        e.cartesBrosse === 0 && e.famillesBrosse === 0 && e.carteGomme && e.carteGommeActive && encre > 0)
+        e.cartesBrosse === 1 && e.famillesBrosse >= 5 && e.carteGomme && e.carteGommeActive && encre > 0)
       // CHAQUE bouton visible du panneau, tapé à la souris : l'outil reste la gomme.
       // Énumérés à NEUF avant chaque tap (le i-ème bouton visible du moment) : un
       // tap peut changer ce qui se montre (une famille cache les cartes d'une
@@ -351,8 +356,15 @@ await jouer('PANNEAU DE LA GOMME (bloc 7, TG)', async (j) => {
       j.cas('(C) PIÈGE RETIRÉ — chaque bouton visible du panneau (12 au plus), tapé : l’outil reste la gomme',
         '0 sortie', quittes.length ? quittes.slice(0, 3).join(' | ') : `0 / ${lus.length} (${lus.join(', ')})`,
         quittes.length === 0 && lus.length >= 3)
-      // Retoucher la carte active = le Studio (convention de TL).
+      // Retoucher la carte active = le Studio (convention de TL). Les taps ont pu
+      // ouvrir une famille et donner une forme à la gomme : la carte Gomme est
+      // rendue active, son rayon rouvert.
+      await page.evaluate(() => window.__encre.tools.setEraserBrush?.(null))
       await ouvrirPanneauGomme(page)
+      if (await rendu(page, '#bib-rayon-gomme')) {
+        await page.click('#bib-rayon-gomme')
+        await page.waitForTimeout(120)
+      }
       if (!(await rendu(page, '#bib-carte-gomme'))) throw new Error('carte Gomme absente')
       await page.click('#bib-carte-gomme')
       await page.waitForTimeout(250)
@@ -572,29 +584,41 @@ await jouer('PANNEAU DE LA GOMME (bloc 7, TG)', async (j) => {
         'aucun menu · eraser', fin, !fin.pendant && !fin.apres && fin.outil === 'eraser')
     })
 
-    // (b) Sous la gomme, Tab et ↓ ne focalisent jamais une carte de brosse.
+    // (b) Sous la gomme, une carte de brosse atteinte au clavier et validée ne
+    // fait pas quitter la gomme. Avant le bloc 7, aucune carte de brosse n'était
+    // atteignable sous la gomme (TG) ; depuis la bibliothèque partagée, elles le
+    // sont — c'est le piège qui ne doit pas revenir, au clavier cette fois.
     await section(j, '(G-b)', async () => {
       await ouvrirPanneauGomme(page)
-      await page.evaluate(() => {
-        const b = [...document.querySelectorAll('#brosses button')].find((x) => x.getClientRects().length > 0)
-        b?.focus()
-      })
+      await page.click('#bib-rayon-encrage')
+      await page.waitForTimeout(120)
+      await page.evaluate(() => document.getElementById('bib-rayon-encrage')?.focus())
       const vus = []
-      for (const k of ['ArrowDown', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'ArrowDown', 'Tab', 'Tab']) {
+      for (const k of ['ArrowRight', 'ArrowDown', 'Enter', 'ArrowDown', 'Enter']) {
         await page.keyboard.press(k)
+        await page.waitForTimeout(80)
         vus.push(await page.evaluate(() => {
           const a = document.activeElement
-          return a?.closest('#brosses .grille') ? 'CARTE:' + a.title : a?.id || a?.tagName
+          const c = a?.closest('#brosses .grille') ? 'CARTE:' + a.title : a?.id || a?.tagName
+          return `${c}/${window.__encre.tools.tool}`
         }))
       }
-      j.cas('(G-b) sous la gomme, Tab et ↓ ne focalisent jamais une carte de brosse', 'aucune « CARTE: »', vus.join(' › '),
-        !vus.some((v) => String(v).startsWith('CARTE:')))
+      const fin = await page.evaluate(() => ({ outil: window.__encre.tools.tool, brosse: window.__encre.tools.eraserBrush ?? null }))
+      j.cas('(G-b) sous la gomme, une carte de brosse atteinte au clavier (→ ↓) et validée (Entrée) : l’outil reste la gomme',
+        '≥ 1 « CARTE: » · toujours eraser · une forme choisie', `${vus.join(' › ')} · brosse ${fin.brosse}`,
+        vus.some((v) => String(v).startsWith('CARTE:')) && vus.every((v) => String(v).endsWith('/eraser')) && fin.outil === 'eraser' && fin.brosse !== null)
       await page.keyboard.press('Escape')
       await page.waitForTimeout(120)
     })
 
     // (d) Le focus rendu au passage, panneau ouvert, au clavier.
     await section(j, '(G-d)(G-c)', async () => {
+      // La gomme sur sa carte Gomme, son rayon montré (bloc 7) : c'est là que le
+      // focus doit tomber au passage.
+      await fermerPanneau(page)
+      await page.evaluate(() => window.__encre.tools.setEraserBrush?.(null))
+      await ouvrirPanneauGomme(page)
+      if (await rendu(page, '#bib-rayon-gomme')) await page.click('#bib-rayon-gomme')
       await panneauBrosse()
       await page.evaluate(() => document.querySelector('#brosses .grille button.actif')?.focus())
       const f0 = await page.evaluate(() => document.activeElement?.classList.contains('actif') && document.activeElement.closest('.grille') !== null)
@@ -650,12 +674,13 @@ await jouer('PANNEAU DE LA GOMME (bloc 7, TG)', async (j) => {
         const t = [...document.querySelectorAll('#studio-reglages button')].find((x) => x.textContent.trim() === 'Tous les calques')
         return { tous: t?.getAttribute('aria-pressed') ?? null, cette: document.getElementById('btn-gomme-echelle-cette')?.getAttribute('aria-pressed') ?? null }
       })
-      j.cas('(K) au rechargement, portée et échelle reviennent — au modèle, au résumé, au Studio ; le mode repart sur « Pixel » (non persisté, comme avant)',
-        'tous · cette · résumé · segments allumés · pixel', { m, resume: p.resume, presse },
-        m.tous && m.cette && p.resume === 'Tous les calques · cette échelle ›' && presse.tous === 'true' && presse.cette === 'true' && m.mode === 'pixel')
+      // Le mode est PERSISTÉ depuis le bloc 7 (gomme comme Procreate) : « Trait entier » revient.
+      j.cas('(K) au rechargement, portée, échelle et mode reviennent — au modèle, au résumé, au Studio',
+        'tous · cette · résumé · segments allumés · stroke', { m, resume: p.resume, presse },
+        m.tous && m.cette && p.resume === 'Tous les calques · cette échelle ›' && presse.tous === 'true' && presse.cette === 'true' && m.mode === 'stroke')
       await terminerStudio(page)
       // Rangé : les défauts rendus (le profil est neuf, mais le banc range ce qu'il a posé).
-      await page.evaluate(() => { window.__encre.tools.setEraserAllLayers(false); window.__encre.tools.setEraserEchelle(false) })
+      await page.evaluate(() => { window.__encre.tools.setEraserAllLayers(false); window.__encre.tools.setEraserEchelle(false); window.__encre.tools.setEraserMode('pixel') })
     })
 
     await section(j, '(X)', async () => {

@@ -151,6 +151,7 @@ import {
 } from './pressure'
 import { lisserPas, nouvelEtatLissage, tauLissage, tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
 import type { ToolFacet, Tools } from './tools'
+import { NOTE_BOUT_ARRONDI, NOTE_BOUT_ARRONDI_DETAIL } from './types'
 
 export interface StudioHooks {
   /** Profil de trait de l'outil COURANT, construit par le MÊME `makeBrush` que
@@ -559,7 +560,8 @@ function refresh(): void {
   if (!actifVisible && premiere !== null) selectSection(premiere.id)
   for (const s of sections) if (s.id === sectionActive) rafraichirSection(s)
   if (padBarre !== null) {
-    padBarre.textContent = f.eraserMode !== null ? 'Forme de la gomme' : "Bloc d'essai"
+    padBarre.textContent =
+      f.eraserMode === null ? "Bloc d'essai" : f.formeEmpruntee === '' ? 'Forme de la gomme' : `Forme de la gomme : ${f.formeEmpruntee}`
   }
   planifierPad()
   planifierApercu()
@@ -843,6 +845,23 @@ function sousLibelle(host: HTMLElement, texte: string, astuce = ''): HTMLDivElem
   if (astuce !== '') d.title = astuce
   host.appendChild(d)
   return d
+}
+
+/**
+ * LES RÉGLAGES DE FORME SOUS UNE FORME EMPRUNTÉE (bloc 7, gomme comme
+ * Procreate) — la gomme suit la carte choisie dans la bibliothèque, et ces
+ * rangées, celles de la carte Gomme, n'agissent pas : ATTÉNUÉES (`hors-outil`),
+ * jamais cachées ni grisées — elles restent armées pour le retour à la carte
+ * Gomme (leçon n°156) —, et la note, elle pleine, dit pourquoi. `emprunt` : le
+ * nom de la brosse empruntée (`facets().formeEmpruntee`), ou '' (rien à dire).
+ */
+function formeEmpruntee(rangees: Array<Element | null>, note: HTMLElement, emprunt: string): void {
+  const hors = emprunt !== ''
+  for (const r of rangees) r?.classList.toggle('hors-outil', hors)
+  note.style.display = hors ? '' : 'none'
+  note.title = hors ? 'Réglage de la carte Gomme : il revient quand la gomme reprend sa forme à elle (panneau de la Gomme)' : ''
+  const texte = hors ? `Sans effet : la gomme suit « ${emprunt} »` : ''
+  if (note.textContent !== texte) note.textContent = texte
 }
 
 /**
@@ -1751,7 +1770,21 @@ function construireSections(): void {
       et.id = 'btn-gomme-echelle-toutes'
       ec.id = 'btn-gomme-echelle-cette'
       const rangeeEchelle = et.closest('.reglage') as HTMLDivElement
+      /**
+       * LA FORME (bloc 7, gomme comme Procreate) — celle de la carte choisie sous
+       * la gomme dans la bibliothèque : « Gomme » (la sienne, réglée dans les
+       * autres sections) ou le nom de la brosse empruntée. Une lecture : la
+       * forme se CHOISIT au panneau de la gomme, pas ici.
+       */
+      const lecForme = lecture(host, 'Forme')
+      lecForme.parentElement!.title = 'La forme se choisit au panneau de la Gomme : une carte de la bibliothèque, ou la carte Gomme'
+      // Une carte PLATE empruntée : son bout est arrondi sous la gomme (`tipGomme`).
+      const noteArrondi = sousLibelle(host, NOTE_BOUT_ARRONDI, NOTE_BOUT_ARRONDI_DETAIL)
       return () => {
+        const emprunt = t().facets().formeEmpruntee
+        const forme = emprunt === '' ? 'Gomme' : emprunt
+        if (lecForme.textContent !== forme) lecForme.textContent = forme
+        noteArrondi.style.display = t().facets().boutArrondi ? '' : 'none'
         const m = t().facets().eraserMode
         cocher(bp, m === 'pixel')
         cocher(bt, m === 'stroke')
@@ -1783,6 +1816,8 @@ function construireSections(): void {
   ajouterSection('stabilisation', 'Stabilisation', (host) => {
     titre(host, 'Stabilisation', 'Trois façons de calmer la main, et toutes retardent la pointe : de la stabilité contre de la latence, chiffrée sous les curseurs.')
     const c = curseur(host, 'Lissage', 'StreamLine — tire la ligne vers la moyenne du geste (appliqué au rendu)', (v) => t().setFacet('streamline', v))
+    // Le Lissage est de la FORME (le reste de la section, des tables d'entrée de l'outil).
+    const noteLissage = sousLibelle(host, '')
     const filtre = curseur(host, 'Filtre de mouvement', 'Écrête les tremblements sans moyenner : le geste voulu passe entier. Indépendant de la vitesse. Agit à la saisie : définitif.', (v) => setReglage('filtre', v))
     const expr = curseur(host, 'Expression', "Rend de la main au trait filtré. Sans effet si le filtre est à zéro.", (v) => setReglage('expression', v))
     const stab = curseur(host, 'Stabilisation', 'Moyenne glissante, plus large quand le geste accélère. Agit à la saisie : définitif.', (v) => setReglage('stab', v))
@@ -1807,6 +1842,7 @@ function construireSections(): void {
       c.input.value = String(f.streamline.value)
       c.input.disabled = !f.streamline.actif
       c.valeur.textContent = f.streamline.actif ? `${Math.round(f.streamline.value * 100)} %` : '—'
+      formeEmpruntee([c.input.parentElement], noteLissage, f.formeEmpruntee)
       const ed = stabilisationEditable()
       const rf = reglage('filtre')
       const rs = reglage('stab')
@@ -1849,6 +1885,7 @@ function construireSections(): void {
       'Effilage',
       "Fuseaux d'extrémité, en multiples de la taille de brosse. Pointe : l'épaisseur qui reste tout au bout. Figés dans le trait au posé : seuls les traits suivants changent.",
     )
+    const noteEffilage = sousLibelle(host, '')
     const deb = curseur(host, 'Fuseau de début', "Longueur du fuseau de début, en multiples de la taille de brosse", (v) => t().setTaper('debut', v))
     const fin = curseur(host, 'Fuseau de fin', "Longueur du fuseau de fin, en multiples de la taille de brosse", (v) => t().setTaper('fin', v))
     const bLie = interrupteur(host, 'Lier les deux bouts', 'Les deux fuseaux gardent la même longueur', () => t().setTaper('lie', !t().facets().taperLie))
@@ -1902,6 +1939,11 @@ function construireSections(): void {
       // Le RÉSULTAT en px de dessin — c'est ce que la main voit, et c'est la
       // même formule que celle servie au moteur (multiple × taille).
       enPx.textContent = m.actif ? `${libTaille(f.taperStart)} → ${libTaille(f.taperEnd)}` : '—'
+      formeEmpruntee(
+        [deb.input.parentElement, fin.input.parentElement, bLie.parentElement, pointe.input.parentElement, enPx.parentElement],
+        noteEffilage,
+        f.formeEmpruntee,
+      )
     }
   })
 
@@ -1923,12 +1965,14 @@ function construireSections(): void {
     const lignDurete = durete.input.parentElement!
     // Dit POURQUOI l'embout est grisé : une couverture est ronde par construction.
     const noteDoux = sousLibelle(host, 'Embout rond · dureté réglable')
+    const noteEmbout = sousLibelle(host, '')
     return () => {
       const f = t().facets()
       cocher(bRond, f.tip === 'round')
       cocher(bPlat, f.tip === 'flat')
       bRond.disabled = !f.tipActif
       bPlat.disabled = !f.tipActif
+      formeEmpruntee([bRond.closest('.reglage')], noteEmbout, f.formeEmpruntee)
       lignDurete.style.display = f.durete.actif ? '' : 'none'
       noteDoux.style.display = f.durete.actif ? '' : 'none'
       durete.input.min = String(f.durete.min)
@@ -2175,6 +2219,8 @@ function construireSections(): void {
   ajouterSection('stylet', 'Stylet', (host) => {
     titre(host, 'Pression', 'Au stylet, la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse, et la courbe n’y agit pas.')
     const b = interrupteur(host, 'Pression → épaisseur', 'Activer/désactiver la réponse à la pression', () => t().togglePressure())
+    // L'interrupteur est de la FORME ; la courbe, plus bas, est la table de l'outil.
+    const notePression = sousLibelle(host, '')
     // ——— PRESSION → OPACITÉ (moteur de brosses, D2) — trait doux seulement ———
     const cOpaP = curseur(host, 'Pression → opacité', "0 % : aucun effet. 100 % : l'opacité suit la pression — main légère, trait léger.", (v) =>
       t().setOpacite('pression', v),
@@ -2270,6 +2316,7 @@ function construireSections(): void {
       const f = t().facets()
       cocher(b, f.pressure.value)
       b.disabled = !f.pressure.actif
+      formeEmpruntee([b.parentElement], notePression, f.formeEmpruntee)
       const fp = f.opacite.pression
       refleterOpacite(cOpaP, fp, `${Math.round(fp.value * 100)} %`)
       noteOpaP.style.display = fp.actif ? '' : 'none'

@@ -401,3 +401,16 @@ la toile était deux fois trop grand (rayon = taille) ; il a maintenant le diam�
 Restes : repères de mémoire gravés sur la piste et « + » de la carte (P1, dépend du sens de la mémoire) ; flou de fond
 de la carte retiré (coût par image en dessinant à deux mains) ; dessin à deux mains réel (un doigt sur le curseur, le
 stylet sur la toile) jamais joué sur l'Air — le headless ne mesure pas le GPU.
+
+## Gomme comme Procreate livrée (14/10) — choix de goût tranchés, à confirmer par Reda
+
+- **Une seule bibliothèque** : sous la Gomme, les mêmes familles et cartes que sous Peindre ; un tap donne sa FORME à la gomme (fuseaux, pointe, pression, lissage) sans changer d'outil ni toucher la brosse de peinture. La carte « Gomme » reste le défaut, et le rayon « Gomme » est en tête.
+- **Bout carré → arrondi sous la gomme** (Marqueur, Surligneur, Calligraphie…), annoncé par une ligne : la découpe et l'export vectoriel ne savent pas encore un bout carré (sinon : encre qui revient au relâché, ou jamais gommée au PDF/SVG). Le bout carré reste possible par Studio › Embout « Rectangulaire », qui garde sa bande (refus nommé). Suite propre : découpeur du contour carré (tranche à part).
+- **Taille propre à la gomme**, quelle que soit la carte ; une carte prise sous la gomme n'entre pas dans les Récentes ; pas de menu d'appui long sous la gomme.
+- **Retoucher la carte active** ouvre le Studio de la gomme : il règle la carte Gomme ; sous une forme empruntée, ses réglages de forme sont atténués, avec « Sans effet : la gomme suit « X » ».
+- **Trait entier** : cartes atténuées (cliquables, le choix vaut pour le retour en Pixel) + une ligne qui dit pourquoi.
+- **Mémoires** : la brosse de la gomme et le mode Pixel | Trait entier sont retenus d'une séance à l'autre ; sous la gomme, le panneau rouvre le dernier rayon vu sous la gomme.
+- **Aérographe emprunté** : gomme ronde à bord dur (ni grain, ni opacité, ni bord doux sous la gomme).
+- **Opacité de la gomme : NON faite** — l'effacement est binaire (profondeur pendant le geste, découpe au relâché) ; une gomme à 50 % = gomme soustractive translucide dans le flux ordonné, parité tuiles/exports/vignettes, bandes à vie, nouvelle règle « aperçu = résultat » : plusieurs tranches en zone minée.
+
+Constats laissés hors tranche : **B58** (la gomme pixel n'efface pas proprement au PDF/SVG, préexistant) ; bout ROND d'un trait de Marqueur qui finit sur une pause (préexistant, peinture comme gomme) ; l'anneau de la gomme sur la toile reste un cercle. Étape 0 : les 16 KO de `banc-gomme-stylet` étaient un banc périmé (événements sans horodatage depuis A38), pas le produit — leçon 213.

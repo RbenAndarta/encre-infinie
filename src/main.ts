@@ -11105,7 +11105,7 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * puisse l'interroger.
  *
  * `refus` porte la CAUSE quand la bande est conservée, jamais un simple booléen :
- * les causes ne demandent pas la même action de qui les lit. Elles sont **DIX-NEUF**,
+ * les causes ne demandent pas la même action de qui les lit. Elles sont **VINGT**,
  * et cette liste est tenue à jour parce qu'un compte faux y a déjà survécu à sa
  * correction (elle était écrite « trois » quand le code en portait six) :
  *
@@ -11127,6 +11127,7 @@ const GOMME_TRAVAIL_MAX = 1.5e6
  * | `encre ancienne sous la gomme (régime exact …)` | (4c) un ancêtre grossi au-delà de 2⁴⁸ a son encre sous la bande : on ne sait pas le découper, la bande du nœud de naissance tient son mesh d'arête |
  * | `aplat sous la gomme (…)` | (pot de peinture, T2) un APLAT est candidat : un polygone ne se découpe pas sans booléens (V2), la bande le troue par la profondeur (spec § 3.4). Décidé sur la BBOX, pas sur la morsure — un refus de trop ne coûte qu'une bande ; la morsure exacte (contour ∩ zone) est une dette de T4. Aucun geste de banc ne le déclenche avant qu'un aplat se voie (T3) |
  * | `budget (N > 64)` | trop de traits pour un seul relâché |
+ * | `embout plat (…)` | (bloc 7, gomme comme Procreate) la bande a un cap CARRÉ — le seul chemin est l'embout « Rectangulaire » du Studio de la gomme (une carte plate empruntée est arrondie) —, le contour de coupe un embout rond : l'encre d'un coin du cap reviendrait au relâché. Décidé sur les CANDIDATS, comme le budget — exercée par `banc:gomme-bibliotheque` |
  * | `budget de sous-échantillonnage` | la bande sous l'enveloppe d'un U, ou le plancher de sous-pas actif après un fort zoom : trop de sections virtuelles pour un relâché — géométrie INCOMPLÈTE, bande gardée |
  * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
  * | `bande dégénérée` | garde d'entrée : contour à moins de 3 sommets |
@@ -11532,6 +11533,27 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     // La géométrie n'a pas été examinée : on ne sait pas QUI est mordu. Les
     // bandes sœurs vont donc à tout ancêtre qui a un candidat — une bande de
     // trop plutôt que de l'encre qui revient.
+    plan.ancetres = [...triades.values()]
+    return plan
+  }
+  /**
+   * L'EMBOUT PLAT — un FILET : depuis le bloc 7 (gomme comme Procreate), une
+   * carte plate empruntée sous la gomme y arrive arrondie (`tipGomme`, tools.ts),
+   * donc seul l'embout « Rectangulaire » réglé au Studio de la gomme, qui
+   * existait déjà, passe encore ici. La bande de profondeur porte un cap CARRÉ — le dernier quad déborde d'un
+   * rayon (`tessellate.ts`) — et le contour de coupe ne sait que l'embout ROND
+   * (`contourDeBande`). Une encre logée dans un COIN du cap, sous l'aperçu et
+   * hors du disque, n'était vue de personne : la découpe matérialisait, la bande
+   * partait, l'encre REVENAIT au relâché (mesuré à 2bf32b9, embout réglé au
+   * Studio : 18 → 0 px à l'aperçu, 18 px à l'export). Le cap carré dépend du
+   * geste (une pause au bout l'arrondit), aucun contour ne l'imite : la bande
+   * reste dès qu'un trait est candidat, comme au budget — une bande de trop
+   * plutôt que de l'encre qui revient. Sans candidat, rien n'est sous la bande.
+   * Coût connu (leçon n°213) : une telle gomme ne se matérialise jamais, et une
+   * bande gardée n'efface pas à l'export vectoriel (`vectoriel.ts`).
+   */
+  if (bandeBrush.tip === 'flat' && cibles.length + exacts.length + aplatsSous.length > 0) {
+    plan.refus = 'embout plat (la découpe ne sait que l’embout rond)'
     plan.ancetres = [...triades.values()]
     return plan
   }

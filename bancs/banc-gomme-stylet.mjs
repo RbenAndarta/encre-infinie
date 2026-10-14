@@ -121,6 +121,15 @@ const reposer = async (page, ms = 500) => {
  * `bout` = 'pointe' fabrique la POINTE du même stylet (button 0 / buttons 1) :
  * c'est le moyen de reposer le MÊME `pointerId` après un relâché perdu, ce que
  * CDP ne sait pas faire (il attribue ses propres identifiants).
+ *
+ * ⚠️ L'HORLOGE (correctif d'instrument, 14/10) : chaque événement fabriqué porte
+ * un `timeStamp` RÉGULIER à 240 Hz (`horlogeFabriquee`), comme ceux de CDP
+ * depuis A38 (`HZ_GESTE`, harnais). Sans elle, `new PointerEvent` est daté de sa
+ * création : toute une boucle tombe dans la même fraction de milliseconde, et le
+ * lissage à constante de TEMPS de l'échantillonnage v2 (`lisserPas`, A38a, que
+ * la gomme suit) ne déplace PAS la ligne lissée — la bande restait collée au
+ * posé, au-dessus du trait (`mordus 0`). C'était la cause des 16 KO de ce banc
+ * depuis acc00a5 ; une vraie main (Wacom, CDP) espace ses échantillons.
  */
 const gomme = (page, pts, types, bout = 'gomme') =>
   page.evaluate(
@@ -131,7 +140,7 @@ const gomme = (page, pts, types, bout = 'gomme') =>
         const t = tt[i]
         const leve = t === 'pointerup' || t === 'pointercancel'
         cv.dispatchEvent(
-          new PointerEvent(t, {
+          horlogeFabriquee(new PointerEvent(t, {
             bubbles: true,
             cancelable: true,
             composed: true,
@@ -143,7 +152,7 @@ const gomme = (page, pts, types, bout = 'gomme') =>
             pressure: leve ? 0 : 0.6,
             button: t === 'pointermove' || t === 'pointercancel' ? -1 : pointe ? 0 : 5,
             buttons: leve ? 0 : pointe ? 1 : 32,
-          }),
+          })),
         )
       }
     },
@@ -495,6 +504,16 @@ const fenetreDe = (y) => [692, y - 8, 708, y + 8]
 
 await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l’outil', async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: SEMIS, w: 1280, h: 800 })
+  // L'horloge des événements fabriqués (voir `gomme`), posée dans la page à
+  // chaque chargement : monotone, jamais avant l'heure réelle, 240 Hz.
+  await page.addInitScript(() => {
+    let dernier = 0
+    window.horlogeFabriquee = (ev) => {
+      dernier = Math.max(performance.now(), dernier + 1000 / 240)
+      Object.defineProperty(ev, 'timeStamp', { value: dernier })
+      return ev
+    }
+  })
   try {
     /* ══ 0. LA SONDE : CDP sait-il émettre le bout gomme ? ══ */
     {
@@ -708,11 +727,11 @@ await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l�
         page.evaluate(
           ([tt, xx, yy, pid]) => {
             window.__encre.app.canvas.dispatchEvent(
-              new PointerEvent(tt, {
+              horlogeFabriquee(new PointerEvent(tt, {
                 bubbles: true, cancelable: true, composed: true, pointerId: pid, pointerType: 'pen',
                 isPrimary: true, clientX: xx, clientY: yy, pressure: tt === 'pointerup' ? 0 : 0.6,
                 button: tt === 'pointermove' ? -1 : 0, buttons: tt === 'pointerup' ? 0 : 1,
-              }),
+              })),
             )
           },
           [t, x, y, PID],
@@ -967,12 +986,15 @@ await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l�
         const s = E.ajust()
         return { actif: s.actif, voie: s.voie, sousMode: s.sousMode, masque: E.fxMasque().length }
       })
-      const og = await obstacle(page, passage())
+      // Le passage part SOUS la barre d'ajustement (elle descend à y ≈ 342 depuis
+      // T2 : le passage standard, posé à y = 340, tombait dessus — NON JOUÉ).
+      const passageAjust = segment(XG, 360, XG, YG1, 30, 0.6).map((p) => [p[0], p[1]])
+      const og = await obstacle(page, passageAjust)
       if (!a0.actif || a0.voie !== 'R' || a0.sousMode !== 'peindre' || og !== null) {
         j.nonJoue('masque d’ajustement + bout gomme', `prémisse fausse : ${JSON.stringify(a0)}, obstacle ${og}`)
       } else {
         const avant = await empreinte(page)
-        await gesteFabrique(page, passage())
+        await gesteFabrique(page, passageAjust)
         await reposer(page, 300)
         const m1 = await page.evaluate(() => window.__encre.fxMasque())
         const neufs = m1.slice(a0.masque)

@@ -1685,8 +1685,7 @@
         min-height: 0;
       }
       #brosses .bib-familles,
-      #brosses .grille,
-      #brosses .bib-cartes-gomme {
+      #brosses .grille {
         display: flex;
         flex-direction: column;
         min-height: 0;
@@ -1698,8 +1697,7 @@
         width: 148px;
         gap: 4px;
       }
-      #brosses .bib-familles button,
-      #brosses .bib-famille-seule {
+      #brosses .bib-familles button {
         flex: none;
         display: flex;
         align-items: center;
@@ -1718,8 +1716,7 @@
         color: var(--icone);
       }
       /* La famille ouverte : bleu plein, nom et pictogramme en blanc. */
-      #brosses .bib-familles button.actif,
-      #brosses .bib-famille-seule.actif {
+      #brosses .bib-familles button.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
@@ -1738,8 +1735,7 @@
         margin: 4px 6px;
         background: var(--surface-haute);
       }
-      #brosses .grille,
-      #brosses .bib-cartes-gomme {
+      #brosses .grille {
         flex: 1 1 auto;
         min-width: 0;
         gap: 2px;
@@ -1747,8 +1743,7 @@
       /* LA CARTE : le nom (13 px semi-gras) au-dessus du trait rendu (40 px de
          haut, toute la largeur) — le contenu montre, le texte nomme. Sans fond
          au repos, la surface au survol, le bleu plein quand elle est active. */
-      #brosses .grille button,
-      #brosses .bib-cartes-gomme button {
+      #brosses .grille button {
         flex: none;
         display: flex;
         flex-direction: column;
@@ -1757,12 +1752,10 @@
         text-align: left;
         border-radius: 10px;
       }
-      #brosses .grille button:hover,
-      #brosses .bib-cartes-gomme button:hover {
+      #brosses .grille button:hover {
         background: var(--surface);
       }
-      #brosses .grille button.actif,
-      #brosses .bib-cartes-gomme button.actif {
+      #brosses .grille button.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
@@ -1776,8 +1769,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      #brosses .grille canvas,
-      #brosses .bib-cartes-gomme canvas {
+      #brosses .grille canvas {
         display: block;
         width: 100%;
         height: 40px;
@@ -1787,8 +1779,7 @@
       /* Le focus clavier en DEDANS : une colonne qui défile écrêterait l'anneau
          décollé de la règle commune. */
       #brosses .bib-familles button:focus-visible,
-      #brosses .grille button:focus-visible,
-      #brosses .bib-cartes-gomme button:focus-visible {
+      #brosses .grille button:focus-visible {
         outline: 2px solid var(--accent-texte);
         outline-offset: -2px;
       }
@@ -1799,9 +1790,10 @@
          44 px : le segmenté « Pixel | Trait entier » à gauche, le résumé
          « portée · échelle › » à droite (12 px, `--texte-doux`), qui ouvre le
          Studio sur sa section Gomme. Passe à la ligne si le texte agrandi
-         (Préférences) ne tient plus, sans rien cacher. Puis les colonnes de la
-         gomme, à leur hauteur : une famille, une carte — pas les 520 px des
-         brosses, qui seraient vides. Un `display` d'affichage est posé sur ces
+         (Préférences) ne tient plus, sans rien cacher. Puis (bloc 7, gomme
+         comme Procreate) la MÊME bibliothèque que la peinture, rayon « Gomme »
+         en tête, et, en Trait entier seulement, la note qui dit pourquoi les
+         cartes sont atténuées. Un `display` d'affichage est posé sur ces
          blocs : sans les règles `[hidden]`, l'attribut ne cacherait rien
          (leçon n°89). */
       #brosses .bib-bandeau {
@@ -1814,8 +1806,14 @@
         margin: -6px 0 4px;
       }
       #brosses .bib-bandeau[hidden],
+      #brosses .bib-note[hidden],
       #brosses .bib-colonnes[hidden] {
         display: none;
+      }
+      #brosses .bib-note {
+        margin: -2px 2px 6px;
+        font-size: var(--t-note);
+        color: var(--texte-doux);
       }
       #brosses .bib-resume {
         min-height: 28px;
@@ -1823,14 +1821,6 @@
         font-size: 0.75rem;
         color: var(--texte-doux);
         text-align: right;
-      }
-      #brosses .bib-colonnes-gomme {
-        height: auto;
-      }
-      /* La famille seule n'est pas un bouton (rien d'autre à ouvrir) : le
-         rayon des boutons, qu'elle n'hérite pas, lui est rendu. */
-      #brosses .bib-famille-seule {
-        border-radius: var(--rayon-petit);
       }
 
       /* — popover couleur (la « maison » à onglets, en sombre) — */

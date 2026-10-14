@@ -466,3 +466,13 @@ export function genrePeintureConnu(g: unknown): g is Peinture['genre'] {
 export function genreInattendu(x: never): never {
   throw new Error(`genre d'objet inattendu : ${String((x as { forme?: unknown } | null)?.forme)}`)
 }
+
+/**
+ * LA NOTE D'UNE CARTE PLATE SOUS LA GOMME (bloc 7, gomme comme Procreate) — son
+ * bout y est arrondi (`tipGomme`, tools.ts). Ici, dans le module FEUILLE : le
+ * panneau (tools.ts) et le Studio (brushstudio.ts) la montrent tous deux, et
+ * brushstudio.ts n'importe de tools.ts que des types (tools.ts l'importe déjà).
+ */
+export const NOTE_BOUT_ARRONDI = 'Bout arrondi sous la gomme : PDF et SVG ne gomment pas un bout carré'
+export const NOTE_BOUT_ARRONDI_DETAIL =
+  'Une gomme à bout carré ne se découpe pas encore : elle garderait sa bande, que l’export vectoriel n’efface pas. Fuseaux, pointe, pression et lissage de la carte passent.'

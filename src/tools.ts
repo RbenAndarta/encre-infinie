@@ -90,7 +90,7 @@ import { tessellateStroke, type BrushOptions } from './tessellate'
 // `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
 // aucun cycle possible en venant y lire les jetons d'apparence.
 import { jeton, onApparence } from './theme'
-import { estOutilCoupe, estOutilSelection, estPerso, type BrushKind, type IdBrosse, type IdPerso, type OutilSelection, type ToolKind } from './types'
+import { estOutilCoupe, estOutilSelection, estPerso, NOTE_BOUT_ARRONDI, NOTE_BOUT_ARRONDI_DETAIL, type BrushKind, type IdBrosse, type IdPerso, type OutilSelection, type ToolKind } from './types'
 
 /**
  * Coquille d'interface façon Procreate (DOM, hors chemin chaud) :
@@ -153,6 +153,11 @@ const LS_SELMODE = 'encre-selmode-v1'
 const LS_ERASER_SCOPE = 'encre-gomme-portee-v1'
 /** Portée d'ÉCHELLE de la gomme (A20) : « toutes » (défaut) ou « cette ». */
 const LS_ERASER_ECHELLE = 'encre-gomme-echelle-v1'
+/** Mode de la gomme (bloc 7, gomme comme Procreate) : « pixel » (défaut) ou « trait ». */
+const LS_ERASER_MODE = 'encre-gomme-mode-v1'
+/** La BROSSE de la gomme (même tranche) : l'id d'une carte de la bibliothèque, ou
+ * « gomme » pour la carte Gomme — sa forme à elle, le défaut. */
+const LS_ERASER_BROSSE = 'encre-gomme-brosse-v1'
 
 interface BrushDef {
   /**
@@ -230,17 +235,25 @@ function estFamille(f: string): f is FamilleUsine {
  * Un rayon sans brosse à montrer cache son onglet (l'Aérographe hors du drapeau
  * Expérimental, des Récentes encore vides, aucune brosse perso).
  */
-type Rayon = 'recentes' | FamilleUsine | 'perso'
-const RAYONS: Rayon[] = ['recentes', ...ORDRE_FAMILLES, 'perso']
+/**
+ * « Gomme » (bloc 7, gomme comme Procreate) : le rayon de la carte Gomme, en tête,
+ * montré sous la gomme SEULE. Jamais écrit dans `LS_RAYON` — `estRayon` ne le
+ * reconnaît pas : le rayon montré sous la gomme est `rayonGomme`, à part, et
+ * celui de la peinture ne bouge pas quand on parcourt la bibliothèque en gommant.
+ */
+type Rayon = 'gomme' | 'recentes' | FamilleUsine | 'perso'
+const RAYONS: Rayon[] = ['gomme', 'recentes', ...ORDRE_FAMILLES, 'perso']
 function estRayon(r: string): r is Rayon {
   return r === 'recentes' || r === 'perso' || estFamille(r)
 }
 function nomRayon(r: Rayon): string {
-  return r === 'recentes' ? 'Récentes' : r === 'perso' ? 'Mes brosses' : FAMILLES[r]
+  return r === 'gomme' ? 'Gomme' : r === 'recentes' ? 'Récentes' : r === 'perso' ? 'Mes brosses' : FAMILLES[r]
 }
 /** Le pictogramme de chaque rayon (16 px, trait du thème — l'idiome des icônes
  * de la barre haute). Des constantes : rien ici ne vient d'un utilisateur. */
 const ICONES_RAYON: Record<Rayon, string> = {
+  // Le glyphe du bouton Gomme de la barre (`index.html`, `#btn-gomme`).
+  gomme: '<path d="m5.5 12.6 5.6-5.6a1.4 1.4 0 0 1 2 0l2.3 2.3a1.4 1.4 0 0 1 0 2l-4.2 4.2H8z"/><path d="M4.5 15.5h11"/>',
   recentes: '<circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.6"/>',
   encrage: '<path d="m13.6 3.6 2.8 2.8-8.6 8.6-3.8 1 1-3.8z"/><path d="m11.6 5.6 2.8 2.8"/>',
   croquis: '<path d="M4 16l1.4-4.6 7.8-7.8 3.2 3.2-7.8 7.8z"/><path d="m11.6 5.2 3.2 3.2"/>',
@@ -971,6 +984,16 @@ export interface ToolFacets {
   tipActif: boolean
   /** Mode de gomme, ou `null` si l'outil courant n'est pas la gomme. */
   eraserMode: 'pixel' | 'stroke' | null
+  /**
+   * Sous la gomme, le NOM de la brosse dont elle emprunte la forme (bloc 7), ou
+   * '' (la carte Gomme, ou un autre outil). Les facettes de forme restent celles
+   * de la carte Gomme (le Studio de la gomme les règle) ; le Studio les atténue
+   * quand ce nom n'est pas vide.
+   */
+  formeEmpruntee: string
+  /** Sous la gomme, la carte empruntée est plate : son bout est ARRONDI (la note
+   * du Studio et du panneau le dit, `tipGomme`). */
+  boutArrondi: boolean
 }
 
 function defaultsFor(kind: BrushKind): BrushSettings {
@@ -1509,6 +1532,18 @@ export class Tools {
    * (retire le trait entier — le mode vectoriel historique). */
   eraserMode: 'pixel' | 'stroke' = 'pixel'
   /**
+   * LA BROSSE DE LA GOMME (bloc 7, gomme comme Procreate) — la carte de la
+   * bibliothèque dont la gomme emprunte la FORME (effilage, pointe, réponse à
+   * la pression, lissage — l'embout, lui, est arrondi : `tipGomme`), ou `null` :
+   * la carte Gomme, sa forme à elle
+   * (`eraserSettings`), le défaut. Choisie sous la gomme, elle ne touche ni
+   * l'outil ni la brosse de peinture ; elle est persistée (`LS_ERASER_BROSSE`).
+   * Un id, jamais une copie : régler la brosse au Studio change la forme de la
+   * gomme qui l'emprunte. Lue par `formeGomme`, qui la VALIDE (une perso pas
+   * encore chargée, supprimée ou masquée rend la carte Gomme).
+   */
+  eraserBrush: IdBrosse | null = null
+  /**
    * PORTÉE DE LA GOMME (vague 6, T16) — `false` = le calque ACTIF seul, qui est
    * le comportement de toujours et reste le défaut.
    *
@@ -1583,17 +1618,18 @@ export class Tools {
   private topCutter!: HTMLButtonElement
   private selModeButtons = new Map<SelMode, HTMLButtonElement>()
   /**
-   * LE PANNEAU DE LA GOMME (TG) — sous la gomme, la bibliothèque montre SON
-   * titre, son bandeau (Pixel | Trait entier, et le résumé portée · échelle qui
-   * ouvre le Studio) et sa seule carte ; les colonnes des brosses sont cachées.
-   * Portée et Échelle se règlent au Studio, section Gomme. Construits par
-   * `installerGomme`, montrés par `refreshControls`.
+   * LE PANNEAU DE LA GOMME (TG, puis bloc 7 « gomme comme Procreate ») — sous la
+   * gomme, la bibliothèque montre SON titre, son bandeau (Pixel | Trait entier,
+   * et le résumé portée · échelle qui ouvre le Studio), la note du Trait entier,
+   * et la MÊME bibliothèque que la peinture : le rayon « Gomme » en tête (la
+   * carte Gomme), puis les familles. Portée et Échelle se règlent au Studio,
+   * section Gomme. Construits par `installerGomme`, montrés par `refreshControls`.
    */
   private titreBib: HTMLElement | null = null
   private plusBib: HTMLButtonElement | null = null
   private colonnesBib: HTMLDivElement | null = null
   private bandeauGomme: HTMLDivElement | null = null
-  private colonnesGomme: HTMLDivElement | null = null
+  private noteGomme: HTMLDivElement | null = null
   private resumePortee: HTMLSpanElement | null = null
   private resumeEchelle: HTMLSpanElement | null = null
   /** La toile de la carte Gomme et ce qu'elle a déjà peint (le motif de
@@ -1718,6 +1754,9 @@ export class Tools {
    * oublier le choix. */
   private rayon: Rayon = 'encrage'
   private rayonAffiche: Rayon = 'encrage'
+  /** Le rayon montré sous la GOMME — à part de `rayon`, non persisté : il repart
+   * de celui de la brosse de la gomme (`installerBibliotheque`). */
+  private rayonGomme: Rayon = 'gomme'
   /** Ce que la colonne montre DÉJÀ (rayon, bibliothèque, drapeau, récentes) —
    * `montrerRayon` n'écrit le DOM que sur un vrai changement. */
   private rayonVu = ''
@@ -1803,8 +1842,11 @@ export class Tools {
    *
    * Le défaut `this.tool` rend l'appel du moteur (`makeBrush`) inchangé, au
    * caractère près.
+   *
+   * `formePropre` (gomme seulement) : la forme de la carte Gomme même quand la
+   * gomme en emprunte une (`formeGomme`) — c'est ce que peint la carte Gomme.
    */
-  brushParams(pour: ToolKind = this.tool): {
+  brushParams(pour: ToolKind = this.tool, formePropre = false): {
     /**
      * Profil GÉOMÉTRIQUE du trait, prêt à ÉTALER dans un `BrushOptions`.
      *
@@ -1839,23 +1881,35 @@ export class Tools {
     if (kind === 'eraser') {
       // La gomme = vraie brosse : profil tiré de ses propres réglages (4.1).
       // Opacité = pleine (soft eraser → vague 4.4). Taper = 0 (→ vague 4.3).
-      const s = this.eraserSettings
+      //
+      // SA FORME PEUT ÊTRE EMPRUNTÉE (bloc 7, gomme comme Procreate) : celle de
+      // la carte choisie sous la gomme (`formeGomme`) — ses réglages, et la
+      // réponse à la pression de son MOTEUR ; son embout, lui, est toujours ROND
+      // (`tipGomme` dit pourquoi). La TAILLE reste celle de la gomme
+      // (barre latérale) : les fuseaux, en multiples, suivent donc la gomme. Ni
+      // grain, ni couverture, ni opacité, et ce n'est pas un oubli : la bande
+      // écrit sa profondeur, elle passe ou rejette. Sans emprunt, le profil est
+      // celui d'avant, au champ près.
+      const x = formePropre ? null : this.formeGomme()
+      const s = x === null ? this.eraserSettings : this.reglagesDe(x)
+      const taille = this.eraserSettings.size
+      const reponse = x === null ? ERASER_DEF.thinning : this.defDe(x).thinning
       const geoG: BrushOptions = {
-        size: s.size,
-        thinning: s.pressure ? ERASER_DEF.thinning : 0,
+        size: taille,
+        thinning: s.pressure ? reponse : 0,
         streamline: s.streamline,
         // Écrasé par `makeBrush`, qui seul connaît le type de pointeur.
         simulatePressure: false,
-        taperStart: s.taperStart * s.size,
-        taperEnd: s.taperEnd * s.size,
+        taperStart: s.taperStart * taille,
+        taperEnd: s.taperEnd * taille,
         taperTip: s.taperTip,
-        tip: s.tip,
+        tip: this.tipGomme(formePropre),
       }
       return {
         geo: geoG,
         size: geoG.size,
         thinning: geoG.thinning,
-        thinningBrosse: ERASER_DEF.thinning,
+        thinningBrosse: reponse,
         alpha: 1,
         pressureOn: s.pressure,
         streamline: geoG.streamline,
@@ -1953,6 +2007,8 @@ export class Tools {
     this.loadSelMode()
     this.loadEraserScope()
     this.loadEraserEchelle()
+    this.loadEraserMode()
+    this.loadEraserBrush()
     const press = (el: HTMLElement, fn: () => void): void => {
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
@@ -2777,10 +2833,11 @@ export class Tools {
     p.papier.style.background = fond ?? ''
     if (gomme) {
       // Neutre (la feuille de style pose le gris) : la gomme ne peint pas. Son
-      // embout ne vaut qu'en Pixel ; en Trait entier la touche est un disque.
+      // embout — celui de la forme qu'elle emprunte, s'il y en a une (bloc 7) —
+      // ne vaut qu'en Pixel ; en Trait entier la touche est un disque.
       e.background = ''
       e.opacity = ''
-      e.borderRadius = this.eraserMode === 'pixel' && this.eraserSettings.tip === 'flat' ? '0' : ''
+      e.borderRadius = this.eraserMode === 'pixel' && this.tipGomme() === 'flat' ? '0' : ''
       e.transform = echelleEmpreinte(this.diametreEmpreinte(this.eraserSettings.size))
     } else {
       const kind = this.tool as IdBrosse
@@ -2947,6 +3004,8 @@ export class Tools {
     tip: 'round',
     tipActif: false,
     eraserMode: null,
+    formeEmpruntee: '',
+    boutArrondi: false,
   }
 
   facets(): ToolFacets {
@@ -2982,7 +3041,9 @@ export class Tools {
     // Fuseaux et embout : constantes de la brosse (réglables → tranches 4.7 et
     // au-delà). Mêmes formules qu'au `brushParams` qui les sert au moteur —
     // le Studio en AFFICHE la valeur réelle, il ne la recalcule pas autrement.
-    const p = this.brushParams()
+    // Sous la gomme, celles de la carte Gomme (`formePropre`) : c'est ce que le
+    // Studio de la gomme règle, même quand elle emprunte une forme (bloc 7).
+    const p = this.brushParams(this.tool, true)
     f.taperStart = p.taperStart
     f.taperEnd = p.taperEnd
     f.taperMul.min = TAPER_DEF.min
@@ -3043,6 +3104,9 @@ export class Tools {
     f.tipActif = s !== null && !doux
     f.tip = p.tip
     f.eraserMode = kind === 'eraser' ? this.eraserMode : null
+    const emprunt = kind === 'eraser' ? this.formeGomme() : null
+    f.formeEmpruntee = emprunt === null ? '' : this.nomDe(emprunt)
+    f.boutArrondi = kind === 'eraser' && this.boutArrondi()
     return f
   }
 
@@ -3700,7 +3764,9 @@ export class Tools {
    * moins lisible.
    */
   private encreVignette(kind: IdBrosse): string {
-    return kind === this.tool ? jeton('sur-accent') : jeton('texte')
+    // L'encre de la carte ALLUMÉE (`carteActive`) : sous la gomme, celle de sa brosse.
+    const active = this.tool === 'eraser' ? this.formeGomme() : this.tool
+    return kind === active ? jeton('sur-accent') : jeton('texte')
   }
 
   /**
@@ -3754,13 +3820,14 @@ export class Tools {
     if (popoverOuvert !== 'brosses') return
     /**
      * LA CARTE GOMME (TG), par la même règle : sa signature est celle de ce
-     * qu'elle doit peindre — le profil de la gomme (`brushParams('eraser')`,
-     * sa taille comprise) et l'encre de la carte active. Sous la gomme seule :
-     * ailleurs elle est cachée, et se rattrape à l'ouverture suivante.
+     * qu'elle doit peindre — le profil PROPRE de la gomme (`brushParams('eraser',
+     * true)`, sa taille comprise : jamais la forme qu'elle emprunte, bloc 7) et
+     * son encre (allumée ou non). Sous la gomme seule : ailleurs elle est
+     * cachée, et se rattrape à l'ouverture suivante.
      */
     if (this.tool === 'eraser') {
-      const p = this.brushParams('eraser')
-      const sig = jeton('sur-accent') + '|' + p.alpha + '|' + JSON.stringify(p.geo)
+      const p = this.brushParams('eraser', true)
+      const sig = this.encreGomme() + '|' + p.alpha + '|' + JSON.stringify(p.geo)
       if (sig !== this.sigGomme) {
         this.sigGomme = sig
         this.gommeSale = true
@@ -3776,7 +3843,11 @@ export class Tools {
       this.vignetteSig.set(kind, sig)
       this.vignettesSales.add(kind)
     }
-    if (this.vignettesSales.size !== 0 || (this.gommeSale && this.tool === 'eraser')) this.planifierVignettes()
+    // La carte Gomme ne se peint que montrée (son rayon ouvert) : cachée, elle
+    // reste sale et `montrerRayon` la rattrape — pas une frame planifiée par
+    // `input` d'un curseur pour une toile qui ne se peindra pas.
+    const gommeAPeindre = this.gommeSale && this.tool === 'eraser' && this.carteGomme?.hidden === false
+    if (this.vignettesSales.size !== 0 || gommeAPeindre) this.planifierVignettes()
   }
 
   /** Un repeint AU PLUS par frame. Ce n'est pas un ticker : rien n'est planifié
@@ -3854,6 +3925,9 @@ export class Tools {
       this.listeEl?.appendChild(b)
     }
     this.montrerRayon()
+    // Une perso chargée, créée ou supprimée peut être la brosse de la GOMME : la
+    // carte allumée se relit (`formeGomme` la valide).
+    this.peindreCartesActives()
     this.refreshVignettes()
   }
 
@@ -3908,7 +3982,13 @@ export class Tools {
         this.fermerMenuBib(true)
         return
       }
-      if (this.tool === id) toggleStudio()
+      // Sous la GOMME (bloc 7), la carte donne sa FORME à la gomme sans quitter
+      // l'outil — le piège retiré par TG ne revient pas ; retouchée, l'active
+      // ouvre le Studio de la gomme, comme la carte Gomme.
+      if (this.tool === 'eraser') {
+        if (this.formeGomme() === id) toggleStudio()
+        else this.setEraserBrush(id)
+      } else if (this.tool === id) toggleStudio()
       else this.select(id, this.changed)
     })
     b.addEventListener('contextmenu', (ev) => {
@@ -3949,6 +4029,8 @@ export class Tools {
     // Aucun choix gardé : le rayon de la brosse qui va être active.
     this.rayon = r !== null && estRayon(r) ? r : active !== null && estPerso(active) ? 'perso' : active !== null && estMoteur(active) ? BRUSHES[active].famille : 'encrage'
     this.rayonAffiche = this.rayon
+    // Sous la gomme : le rayon de SA brosse (relue juste avant, `loadEraserBrush`).
+    this.rayonGomme = this.eraserBrush === null ? 'gomme' : this.rayonDe(this.eraserBrush)
 
     const entete = document.createElement('div')
     entete.className = 'entete'
@@ -4073,12 +4155,16 @@ export class Tools {
    * BANDEAU D'OUTIL : « Pixel | Trait entier » (le segmenté du T9), et à droite
    * le résumé de ce qui se règle un niveau plus bas — portée · échelle — qui
    * ouvre le Studio sur sa section Gomme : l'état reste visible, les réglages
-   * rares descendent. Puis une famille, « Gomme », et sa seule carte, active ;
-   * la retoucher ouvre le Studio (la convention de TL). La bibliothèque
-   * partagée, où une carte donnerait sa FORME à la gomme, est la P1.
+   * rares descendent.
+   *
+   * LA BIBLIOTHÈQUE PARTAGÉE (P1, bloc 7 « gomme comme Procreate ») : sous le
+   * bandeau, les MÊMES familles et cartes que la peinture, et le rayon « Gomme »
+   * en tête avec sa carte. Choisir une carte donne sa FORME à la gomme sans
+   * quitter l'outil (`setEraserBrush`) — le piège de TG ne revient pas : aucune
+   * carte ne change l'outil sous la gomme.
    *
    * Montré et caché par `refreshControls` (le seul qui sache l'outil). Une
-   * fois, à l'installation.
+   * fois, à l'installation, APRÈS `installerBibliotheque` (la liste des cartes).
    */
   private installerGomme(): void {
     const colonnes = this.colonnesBib
@@ -4135,31 +4221,39 @@ export class Tools {
     colonnes.before(bandeau)
     this.bandeauGomme = bandeau
 
-    const cg = document.createElement('div')
-    cg.className = 'bib-colonnes bib-colonnes-gomme'
-    cg.hidden = true
-    const familles = document.createElement('div')
-    familles.className = 'bib-familles'
-    // La famille n'est pas un onglet : il n'y a rien d'autre à ouvrir. Elle
-    // NOMME, comme le titre — le glyphe est celui du bouton Gomme de la barre.
-    const famille = document.createElement('div')
-    famille.className = 'bib-famille-seule actif'
-    const glyphe = document.querySelector('#btn-gomme svg')?.cloneNode(true)
-    if (glyphe instanceof SVGElement) {
-      glyphe.setAttribute('aria-hidden', 'true')
-      famille.appendChild(glyphe)
-    }
-    const nomF = document.createElement('span')
-    nomF.textContent = 'Gomme'
-    famille.appendChild(nomF)
-    familles.appendChild(famille)
-    const cartes = document.createElement('div')
-    cartes.className = 'bib-cartes-gomme'
+    /**
+     * LA NOTE DE LA GOMME, une ligne, écrite par `refreshControls` :
+     *  - en « Trait entier », la gomme touche par un disque de sa taille
+     *    (`eraseAt`) et AUCUNE forme de carte ne s'applique, la sienne comprise :
+     *    les cartes sont atténuées (`hors-outil`, une seule fois, sur la liste) et
+     *    la note dit pourquoi. Elles restent cliquables : le choix vaut pour le
+     *    retour en « Pixel » (doctrine de la leçon n°156) ;
+     *  - en « Pixel » sous une carte PLATE, son bout est arrondi (`tipGomme`) :
+     *    la note le dit, sans rien atténuer — tout le reste de la forme passe.
+     */
+    const note = document.createElement('div')
+    note.id = 'bib-gomme-note'
+    note.className = 'bib-note'
+    note.hidden = true
+    colonnes.before(note)
+    this.noteGomme = note
+
+    /**
+     * LA CARTE GOMME, dans la liste des cartes et seule de son rayon (« Gomme »,
+     * en tête des familles, montré sous la gomme seule — `montrerRayon`). Sa
+     * forme à elle, le défaut. Tapée : la gomme reprend sa forme ; retouchée
+     * (déjà active), elle ouvre le Studio de la gomme (la convention de TL).
+     */
     const carte = document.createElement('button')
     carte.type = 'button'
     carte.id = 'bib-carte-gomme'
-    carte.className = 'actif'
-    carte.title = 'Gomme — la retoucher ouvre le Studio de la gomme'
+    carte.title = 'Gomme — sa forme à elle ; retouchée, elle ouvre le Studio de la gomme'
+    carte.setAttribute('role', 'option')
+    carte.setAttribute('aria-selected', 'false')
+    carte.setAttribute('aria-label', 'Gomme, Gomme')
+    carte.tabIndex = -1
+    carte.dataset.rayon = 'gomme'
+    carte.hidden = true
     const nom = document.createElement('span')
     nom.className = 'bib-nom'
     nom.textContent = 'Gomme'
@@ -4169,30 +4263,28 @@ export class Tools {
     carte.append(nom, vig)
     this.vignetteGomme = vig
     this.carteGomme = carte
-    auBoutonUi(carte, () => toggleStudio())
-    cartes.appendChild(carte)
-    cg.append(familles, cartes)
-    colonnes.after(cg)
-    this.colonnesGomme = cg
+    auBoutonUi(carte, () => {
+      if (this.formeGomme() === null) toggleStudio()
+      else this.setEraserBrush(null)
+    })
+    carte.addEventListener('keydown', (ev) => this.clavierCarte(ev, null))
+    // Posée dans la liste par `montrerRayon`, sous la gomme seule.
   }
 
   /**
    * LE FOCUS QUI ÉTAIT DANS UN BLOC CACHÉ par le passage brosse ↔ gomme (TG) —
    * clavier, panneau ouvert : sans lui, il tomberait sur `body` et Tab
-   * repartirait du haut de la page. Il va à la carte Gomme (vers la gomme), à
-   * la carte de la brosse active ou, à défaut, à la première montrée (retour),
+   * repartirait du haut de la page. Caché : le « + », le bandeau, la note, ou
+   * une carte d'un rayon qui ne se montre plus ; ou RETIRÉ (la carte Gomme hors
+   * gomme). Il va à la carte ACTIVE (`carteActive` : sous la gomme, celle de sa
+   * brosse ou la carte Gomme) si elle se montre, sinon à la première montrée,
    * sinon au bouton qui porte le panneau. Un changement d'outil, jamais une frame.
    */
-  private rendreFocusBib(avant: HTMLElement, gomme: boolean): void {
-    const caches = gomme ? [this.colonnesBib, this.plusBib] : [this.bandeauGomme, this.colonnesGomme]
-    if (!caches.some((c) => c !== null && c.contains(avant))) return
-    let cible: HTMLElement | null = null
-    if (gomme) cible = this.carteGomme
-    else {
-      const active = this.brushButtons.get(this.tool as IdBrosse)
-      const montrees = this.cartesMontrees()
-      cible = active !== undefined && montrees.includes(active) ? active : (montrees[0] ?? null)
-    }
+  private rendreFocusBib(avant: HTMLElement): void {
+    if (avant.isConnected && avant.closest('[hidden]') === null) return
+    const active = this.carteActive()
+    const montrees = this.cartesMontrees()
+    const cible = active !== null && montrees.includes(active) ? active : (montrees[0] ?? null)
     ;(cible ?? document.getElementById(boutonDesBrosses()))?.focus({ preventScroll: true })
   }
 
@@ -4220,22 +4312,51 @@ export class Tools {
   private montrerRayon(): void {
     const liste = this.listeEl
     if (liste === null) return
-    let cle = `${this.rayon}|${this.lastBrush}|${this.versionBiblio}|${experimentalActif()}`
+    // Sous la GOMME (bloc 7) : son rayon à elle, et sa brosse — un rayon vide se
+    // replie sur celui de la brosse de la gomme, puis sur « Gomme ».
+    const g = this.tool === 'eraser'
+    let cle = `${g ? `gomme:${this.rayonGomme}:${this.formeGomme()}` : this.rayon}|${this.lastBrush}|${this.versionBiblio}|${experimentalActif()}`
     for (const x of this.recentes) cle += `|${x}`
     if (cle === this.rayonVu) return
     this.rayonVu = cle
     const membres = this.membresRayons()
     const vide = (r: Rayon): boolean => (membres.get(r)?.length ?? 0) === 0
-    for (const [r, o] of this.ongletsRayon) o.hidden = vide(r)
+    // Le rayon « Gomme » ne porte aucune brosse : il se montre sous la gomme seule.
+    for (const [r, o] of this.ongletsRayon) o.hidden = r === 'gomme' ? !g : vide(r)
     if (this.filetPerso !== null) this.filetPerso.hidden = vide('perso')
-    let affiche = this.rayon
-    if (vide(affiche)) affiche = this.rayonDe(this.lastBrush)
-    if (vide(affiche)) affiche = 'encrage'
+    let affiche: Rayon
+    if (g) {
+      const x = this.formeGomme()
+      affiche = this.rayonGomme
+      if (affiche !== 'gomme' && vide(affiche)) affiche = x === null ? 'gomme' : this.rayonDe(x)
+      if (affiche !== 'gomme' && vide(affiche)) affiche = 'gomme'
+    } else {
+      affiche = this.rayon
+      if (vide(affiche)) affiche = this.rayonDe(this.lastBrush)
+      if (vide(affiche)) affiche = 'encrage'
+    }
     const change = affiche !== this.rayonAffiche
     this.rayonAffiche = affiche
     const montres = membres.get(affiche) ?? []
     const dedans = new Set<IdBrosse>(montres)
-    const ordre: HTMLButtonElement[] = []
+    // La carte Gomme, en tête de la liste et SOUS LA GOMME SEULE : hors gomme elle
+    // n'est pas dans la liste (la bibliothèque de la peinture n'a que des brosses),
+    // et sous la gomme elle n'est montrée que dans son rayon.
+    const cg = this.carteGomme
+    if (cg !== null && cg.isConnected !== g) {
+      if (g) liste.prepend(cg)
+      else cg.remove()
+    }
+    const ordre: HTMLButtonElement[] = cg !== null && g ? [cg] : []
+    if (cg !== null && g) {
+      cg.hidden = affiche !== 'gomme'
+      // Sa toile ne se peint que MONTRÉE (elle lit sa propre boîte) : elle se
+      // rattrape quand son rayon s'ouvre.
+      if (!cg.hidden) {
+        this.gommeSale = true
+        this.planifierVignettes()
+      }
+    }
     for (const id of montres) {
       const b = this.brushButtons.get(id)
       if (b === undefined) continue
@@ -4266,18 +4387,51 @@ export class Tools {
   /** L'onglet choisi : le rayon ouvert, gardé pour la prochaine fois. */
   private ouvrirRayon(r: Rayon): void {
     this.fermerMenuBib(false)
-    this.rayon = r
-    ecrireLs(LS_RAYON, r)
+    // Sous la gomme, le rayon montré est le sien : celui de la peinture (et son
+    // stockage) ne bouge pas.
+    if (this.tool === 'eraser') this.rayonGomme = r
+    else {
+      this.rayon = r
+      ecrireLs(LS_RAYON, r)
+    }
     this.montrerRayon()
+  }
+
+  /**
+   * LA CARTE ALLUMÉE : celle de l'outil — sous la gomme, celle de SA brosse
+   * (`formeGomme`), ou la carte Gomme quand elle n'en emprunte aucune (`null`).
+   * Hors gomme, la carte Gomme n'est jamais allumée (elle est cachée).
+   */
+  private carteActive(): HTMLButtonElement | null {
+    if (this.tool !== 'eraser') return this.brushButtons.get(this.tool as IdBrosse) ?? null
+    const x = this.formeGomme()
+    return x === null ? this.carteGomme : (this.brushButtons.get(x) ?? null)
+  }
+
+  /** Allume la carte active, éteint les autres (bleu plein + `aria-selected`).
+   * Au choix d'un outil, d'une brosse de gomme, et quand les cartes sont
+   * (re)posées (`ranger` : une perso chargée ou supprimée). Un tap. */
+  private peindreCartesActives(): void {
+    const a = this.carteActive()
+    for (const b of this.brushButtons.values()) {
+      b.classList.toggle('actif', b === a)
+      b.setAttribute('aria-selected', String(b === a))
+    }
+    if (this.carteGomme !== null) {
+      this.carteGomme.classList.toggle('actif', this.carteGomme === a)
+      this.carteGomme.setAttribute('aria-selected', String(this.carteGomme === a))
+    }
+    this.rovingCartes()
   }
 
   /** Une seule carte atteignable au Tab : l'active si elle se montre, sinon la
    * première du rayon (le « tabindex itinérant » d'une `listbox`). Un tap. */
   private rovingCartes(): void {
     const montrees = this.cartesMontrees()
-    const active = this.brushButtons.get(this.tool as IdBrosse)
-    const cible = active !== undefined && montrees.includes(active) ? active : (montrees[0] ?? null)
+    const active = this.carteActive()
+    const cible = active !== null && montrees.includes(active) ? active : (montrees[0] ?? null)
     for (const c of this.brushButtons.values()) c.tabIndex = c === cible ? 0 : -1
+    if (this.carteGomme !== null) this.carteGomme.tabIndex = this.carteGomme === cible ? 0 : -1
   }
 
   /** Les cartes du rayon montré, dans l'ordre de la liste. Alloue : un tap ou
@@ -4335,8 +4489,9 @@ export class Tools {
 
   /** LE CLAVIER DES CARTES : ↑/↓/Début/Fin d'une carte à l'autre, ← revient aux
    * familles, Menu (ou ⇧F10) ouvre le menu de la carte. Entrée choisit : le
-   * rejeu du tap (focus clavier) ou le clic natif (focus souris). */
-  private clavierCarte(ev: KeyboardEvent, id: IdBrosse): void {
+   * rejeu du tap (focus clavier) ou le clic natif (focus souris). `null` : la
+   * carte Gomme (aucun menu). */
+  private clavierCarte(ev: KeyboardEvent, id: IdBrosse | null): void {
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return
     if (ev.key === 'Enter') {
       // Entrée native (focus souris) reste à la carte : elle ne valide pas une
@@ -4347,11 +4502,12 @@ export class Tools {
     if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
       ev.preventDefault()
       ev.stopPropagation()
-      this.ouvrirMenuBib(id)
+      if (id !== null) this.ouvrirMenuBib(id)
       return
     }
     const cartes = this.cartesMontrees()
-    const i = cartes.findIndex((b) => b === this.brushButtons.get(id))
+    const moi = id === null ? this.carteGomme : this.brushButtons.get(id)
+    const i = cartes.findIndex((b) => b === moi)
     let vers = -1
     if (ev.key === 'ArrowDown') vers = Math.min(cartes.length - 1, i + 1)
     else if (ev.key === 'ArrowUp') vers = Math.max(0, i - 1)
@@ -4749,7 +4905,7 @@ export class Tools {
     // l'aperçu du Studio, dans sa propre toile ; une toile pas encore posée
     // (boîte nulle) reste sale et se rattrape au reflet suivant.
     if (this.gommeSale && this.tool === 'eraser' && this.vignetteGomme !== null) {
-      if (this.peindreApercu(this.vignetteGomme, jeton('sur-accent'))) {
+      if (this.peindreApercu(this.vignetteGomme, this.encreGomme(), true)) {
         this.gommeSale = false
         this.boiteGomme = boiteToile(this.vignetteGomme)
       }
@@ -4819,7 +4975,7 @@ export class Tools {
    * Appelée par le Studio OUVERT, sur un rAF à un coup armé par un réglage —
    * jamais par frame, jamais pendant un trait (le Studio couvre le canvas).
    */
-  peindreApercu(cnv: HTMLCanvasElement, encre: string): boolean {
+  peindreApercu(cnv: HTMLCanvasElement, encre: string, formePropre = false): boolean {
     const r = cnv.getBoundingClientRect()
     if (r.width < 1 || r.height < 1) return false
     const dpr = window.devicePixelRatio || 1
@@ -4834,8 +4990,14 @@ export class Tools {
     }
     const toile = toileVignette(pw, ph, dpr)
     if (toile === null) return false
-    this.peindreTrace(cnv, this.tool as IdBrosse | 'eraser', encre, gesteVignette(w, h), w, h, pw, ph, dpr, toile)
+    this.peindreTrace(cnv, this.tool as IdBrosse | 'eraser', encre, gesteVignette(w, h), w, h, pw, ph, dpr, toile, formePropre)
     return true
+  }
+
+  /** L'encre de la carte Gomme : celle d'une carte allumée quand la gomme garde
+   * sa forme à elle, celle d'une carte éteinte quand elle en emprunte une. */
+  private encreGomme(): string {
+    return this.formeGomme() === null ? jeton('sur-accent') : jeton('texte')
   }
 
   /** Le corps d'une vignette, peint dans `cnv` — UN code pour les tuiles et
@@ -4851,6 +5013,7 @@ export class Tools {
     ph: number,
     dpr: number,
     toile: CanvasRenderingContext2D,
+    formePropre = false,
   ): void {
     if (cnv.width !== pw || cnv.height !== ph) {
       cnv.width = pw
@@ -4860,7 +5023,7 @@ export class Tools {
     if (g === null) return
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, w, h)
-    const p = this.brushParams(kind)
+    const p = this.brushParams(kind, formePropre)
     /**
      * `simulatePressure: false` — les points du geste PORTENT leur pression, il
      * n'y a rien à simuler. Le laisser à la valeur du moteur ferait pire que
@@ -5296,11 +5459,84 @@ export class Tools {
 
   setEraserMode(mode: 'pixel' | 'stroke'): void {
     this.eraserMode = mode
+    // Persisté (bloc 7, gomme comme Procreate), comme la portée et l'échelle :
+    // une bascule se tape, l'écriture est immédiate.
+    ecrireLs(LS_ERASER_MODE, mode === 'stroke' ? 'trait' : 'pixel')
     // `refreshControls` recopie TOUT le modèle de la gomme, bandeau et résumé
     // compris, et le Studio suit par ses reflets (l'échelle atténuée sous
     // « Pixel », A20) — rien à écrire ici.
     this.refreshControls()
     this.changed()
+  }
+
+  /** Relecture DÉFENSIVE du mode : rien ou une valeur inconnue ⇒ « Pixel », le
+   * défaut de toujours, et l'inconnu se NOMME (même règle que la portée). */
+  private loadEraserMode(): void {
+    const brut = lireLs(LS_ERASER_MODE)
+    if (brut === null) return
+    if (brut === 'trait') this.eraserMode = 'stroke'
+    else if (brut !== 'pixel') console.warn(`[encre] mode de gomme inconnu au stockage : « ${brut} » — Pixel`)
+  }
+
+  /**
+   * LA BROSSE DONT LA GOMME EMPRUNTE LA FORME (bloc 7), VALIDÉE à chaque
+   * lecture : `null` — la carte Gomme — s'il n'y en a pas, ou si elle n'existe
+   * pas (encore) — perso supprimée, base des perso pas encore chargée — ou n'a
+   * plus de carte (`tuileCachee`). Un état qu'on ne voit pas ne décide rien :
+   * aucune remise à zéro à tenir dans les sorties, la lecture suffit. Lue au
+   * posé (`brushParams`), aux reflets et à l'anneau ; jamais par point.
+   */
+  formeGomme(): IdBrosse | null {
+    const x = this.eraserBrush
+    return x !== null && this.existe(x) && !this.tuileCachee(x) ? x : null
+  }
+
+  /**
+   * L'embout de la gomme : le sien (carte Gomme), ou ROND sous une forme
+   * empruntée — TOUJOURS, même d'une carte plate (Marqueur, Surligneur…). Une
+   * bande à cap carré ne se découpe pas (`contourDeBande` ne sait que l'embout
+   * rond : le refus « embout plat » de `planifierGomme` la garde), et une bande
+   * gardée n'efface rien à l'export vectoriel (`vectoriel.ts` : « encre NON
+   * GOMMÉE », mesuré au PDF) : à un tap de distance, une gomme plate n'aurait
+   * jamais gommé un PDF. Le reste de la forme (fuseaux, pointe, pression,
+   * lissage) passe ; la note de `boutArrondi` le dit. Sans allocation : l'anneau
+   * le lit.
+   */
+  private tipGomme(formePropre = false): 'round' | 'flat' {
+    const x = formePropre ? null : this.formeGomme()
+    return x === null ? this.eraserSettings.tip : 'round'
+  }
+
+  /** La carte empruntée est-elle PLATE (son embout arrondi sous la gomme) ? Un
+   * trait doux est rond par construction : il n'a rien à arrondir. */
+  private boutArrondi(): boolean {
+    const x = this.formeGomme()
+    return x !== null && this.defDe(x).couverture === undefined && this.reglagesDe(x).tip === 'flat'
+  }
+
+  /**
+   * SEUL ÉCRIVAIN de la brosse de la gomme — le tap d'une carte sous la gomme
+   * (`null` : la carte Gomme). Ni l'outil, ni la dernière brosse, ni les
+   * récentes, ni `LS_BROSSE_ACTIVE` : la brosse de peinture ne bouge pas. Une
+   * brosse sans carte est refusée (rien ne pourrait la montrer allumée).
+   */
+  setEraserBrush(id: IdBrosse | null): void {
+    if (id !== null && (!this.existe(id) || this.tuileCachee(id))) return
+    this.eraserBrush = id
+    ecrireLs(LS_ERASER_BROSSE, id ?? 'gomme')
+    this.peindreCartesActives()
+    this.refreshControls()
+    this.changed()
+  }
+
+  /** Relecture de la brosse de la gomme : « gomme », rien ou une valeur qui n'est
+   * pas un id de brosse ⇒ la carte Gomme. Une perso est gardée telle quelle — la
+   * base des perso répond plus tard, `formeGomme` la valide à chaque lecture. */
+  private loadEraserBrush(): void {
+    const brut = lireLs(LS_ERASER_BROSSE)
+    if (brut === null || brut === 'gomme') return
+    if (estPerso(brut) || estMoteur(brut)) this.eraserBrush = brut
+    else console.warn(`[encre] brosse de gomme inconnue au stockage : « ${brut.slice(0, 40)} » — carte Gomme`)
   }
 
   /** SEUL écrivain de la portée de la gomme (T16) — les deux boutons et la
@@ -6241,11 +6477,7 @@ export class Tools {
         this.activeEcrite = kind
       }
     }
-    for (const [k, b] of this.brushButtons) {
-      b.classList.toggle('actif', k === kind)
-      b.setAttribute('aria-selected', String(k === kind))
-    }
-    this.rovingCartes()
+    this.peindreCartesActives()
     // Choisie au clavier (`p`, `b`…) panneau ouvert : sa carte se voit, si elle
     // est dans le rayon montré.
     if (popoverOuvert === 'brosses') {
@@ -6335,26 +6567,38 @@ export class Tools {
     this.suivreOutil(this.sideSize)
     this.suivreOutil(this.sideOpacity)
     /**
-     * LE PANNEAU SUIT L'OUTIL (TG) : sous la gomme, son titre, son bandeau et sa
-     * carte ; ailleurs, la bibliothèque des brosses. Écrit seulement sur un vrai
-     * changement (`cacher`, `ecrire`) : ce reflet part à chaque `input` d'un
-     * curseur tenu.
+     * LE PANNEAU SUIT L'OUTIL (TG) : sous la gomme, son titre, son bandeau et la
+     * bibliothèque partagée, rayon « Gomme » compris (bloc 7) ; ailleurs, la
+     * bibliothèque des brosses. Écrit seulement sur un vrai changement
+     * (`cacher`, `ecrire`, la clef de `montrerRayon`) : ce reflet part à chaque
+     * `input` d'un curseur tenu.
      */
     const g = kind === 'eraser'
-    // Le passage brosse ↔ gomme se lit sur les colonnes (cachées sous la gomme) :
+    const pixelG = this.eraserMode === 'pixel'
+    // Le passage brosse ↔ gomme se lit sur le bandeau (montré sous la gomme) :
     // le focus est relevé AVANT de cacher, le bloc qui l'a perdu le rend après.
-    const passe = this.colonnesBib !== null && this.colonnesBib.hidden !== g
+    const passe = this.bandeauGomme !== null && this.bandeauGomme.hidden === g
     const focus = passe ? document.activeElement : null
     if (this.titreBib !== null) ecrire(this.titreBib, g ? 'Gomme' : 'Bibliothèque')
     // Le « + » gère des BROSSES (dupliquer, importer, partager) : sous la gomme
     // il n'a rien à gérer, l'import reste au panneau de la Brosse et au dépôt.
     cacher(this.plusBib, g)
-    cacher(this.colonnesBib, g)
     cacher(this.bandeauGomme, !g)
-    cacher(this.colonnesGomme, !g)
-    if (focus instanceof HTMLElement) this.rendreFocusBib(focus, g)
+    // En « Trait entier », aucune forme de carte ne s'applique : la note le dit,
+    // la liste est atténuée — un seul retrait, posé ici (leçon n°156).
+    const arrondi = g && pixelG && this.boutArrondi()
+    cacher(this.noteGomme, !(g && (!pixelG || arrondi)))
+    if (this.noteGomme !== null && g) {
+      ecrire(this.noteGomme, pixelG ? NOTE_BOUT_ARRONDI : 'Trait entier : la forme des cartes ne s’applique pas')
+      const t = pixelG ? NOTE_BOUT_ARRONDI_DETAIL : 'En « Trait entier », la gomme touche par un disque de sa taille, quelle que soit la carte : le choix vaut pour « Pixel »'
+      if (this.noteGomme.title !== t) this.noteGomme.title = t
+    }
+    this.listeEl?.classList.toggle('hors-outil', g && !pixelG)
+    // Les rayons suivent l'outil (le rayon « Gomme », celui de la gomme).
+    if (passe) this.montrerRayon()
+    if (focus instanceof HTMLElement) this.rendreFocusBib(focus)
     if (g) {
-      const pixel = this.eraserMode === 'pixel'
+      const pixel = pixelG
       // CHAQUE segment écrit le sien : comparer le seul « Pixel » laissait les
       // deux éteints quand le mode était passé à « trait » hors gomme (API).
       presser(this.eraserPixelBtn, pixel)
