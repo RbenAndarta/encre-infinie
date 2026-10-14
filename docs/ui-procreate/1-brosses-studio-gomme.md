@@ -355,3 +355,24 @@ la mémoire, menu « + » fermé si l'outil change, trois bancs durcis). Banc ne
 Restes : section À propos ; la pastille de la Brosse reste allumée sous la gomme (tranche gomme) ; lettres T/O de la
 barre latérale (tranche 6) ; le carré ne s'active pas au clavier (dette commune de la barre) ; `visite-ui` et
 `corpus-maladresse` adaptés mais non rejoués.
+
+## TG livré (14/10, 74dfed6) — le panneau de la Gomme
+
+Sous la gomme, le popover s'intitule « Gomme » ; seule l'icône Gomme est allumée (caret sous elle, même au clavier
+panneau ouvert). Les familles et cartes de brosses et le « + » sont cachés : le piège (un tap qui faisait quitter la
+gomme) est retiré. Bandeau : segmenté « Pixel | Trait entier » + résumé « Calque actif · toutes échelles › » qui
+ouvre le Studio sur la section Gomme, où vivent maintenant Portée et Échelle (atténuée sous Pixel). Une seule carte
+« Gomme », active ; la retoucher ouvre le Studio. Le panneau fait 172 px de haut au lieu de 720. Défaut ancien
+corrigé au passage : un clic sur l'Échelle grisée la changeait quand même (Chrome transmet `pointerdown` à un bouton
+désactivé — à surveiller sur les autres boutons qui agissent au posé). Banc neuf `banc:panneau-gomme` 19 KO → 32/0/8.
+
+À trancher :
+
+1. **Une famille « Gomme » non cliquable** à gauche (plutôt qu'aucune colonne) ; le « + » masqué sous la gomme
+   (l'import reste au panneau de la Brosse et au dépôt de fichier).
+2. **« Trait entier »** partout (panneau et Studio), un seul mot pour le même mode.
+3. **Résumé à droite du bandeau**, en texte doux, plutôt qu'une rangée « Studio de la gomme › » (retirée).
+4. **La carte Gomme ouvre le Studio sur sa dernière section** (comme une brosse) ; le résumé, toujours sur Gomme.
+
+Restes : bibliothèque partagée où une carte donne sa FORME à la gomme (P1) ; mode de la gomme non persisté (comme
+avant) ; Doigt toujours masqué jusqu'à l'estompe ; la repeinte de la carte au changement d'écran n'a pas de banc.
