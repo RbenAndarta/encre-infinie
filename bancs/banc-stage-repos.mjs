@@ -832,6 +832,11 @@ const survol = (cdp, x, y) =>
  * (épaisseur comprise), centre, demi-largeur, instructions. Témoin et correctif
  * se lisent pareil — le témoin trace en (x, y), le correctif en (0, 0) et
  * déplace le Graphics. */
+/** Le RAYON attendu de l'anneau pour une taille de gomme (TS) : la zone que la
+ * gomme touche — `taille/2` en Pixel (un trait de diamètre `taille`), `taille`
+ * en Trait entier (disque de touche). Avant TS, `taille` dans les deux modes. */
+const rayonDe = (page, taille) =>
+  page.evaluate((t) => (window.__encre.tools.eraserMode === 'pixel' ? t / 2 : t), taille)
 const anneau = (page) => page.evaluate(() => {
   const g = window.__surcouche('gomme')
   const n = g.context.instructions.length
@@ -926,6 +931,7 @@ async function sectionS(j) {
       let taille
       let tous
       let r0
+      let rA = NaN
       let x = 0
       let y = 0
       try {
@@ -947,6 +953,7 @@ async function sectionS(j) {
         await survol(cdp, x + 10, y)
         tous = await piloter(page, 1)
         a3 = await anneau(page)
+        rA = await rayonDe(page, r0 + 6)
         await page.evaluate((r) => {
           window.__encre.tools.setEraserAllLayers(false)
           window.__encre.tools.eraserSettings.size = r
@@ -959,12 +966,12 @@ async function sectionS(j) {
       j.cas(`(S) ${d.nom} · GOMME AU SURVOL, 20 mouvements (1 frame chacun)`, 'groupe du stage 0 · groupe des surcouches 0 · l’anneau centré sur la pointe (± 0,5 px)',
         `stage ${somme(trace)} · surcouches ${somme(traceS)} · anneau (${a1.cx.toFixed(2)}, ${a1.cy.toFixed(2)}) pour la pointe (${x}, ${y}), ${a1.n} instr.`,
         somme(trace) === 0 && somme(traceS) === 0 && a1.n > 0 && Math.abs(a1.cx - x) <= 0.5 && Math.abs(a1.cy - y) <= 0.5)
-      j.cas(`(S) ${d.nom} · gomme : sa TAILLE change (+6 px), un survol`, 'retracé : surcouches 1, stage 0 ; demi-largeur = rayon + 0,75 (épaisseur 1,5) au ± 0,6 px près',
-        `surcouches ${taille.parS[0]} · stage ${taille.par[0]} · demi ${a1.demi.toFixed(2)} → ${a2.demi.toFixed(2)} (rayon ${r0} → ${r0 + 6})`,
-        taille.parS[0] === 1 && taille.par[0] === 0 && Math.abs(a2.demi - (r0 + 6 + 0.75)) <= 0.6 && Math.abs(a2.cx - (x + 5)) <= 0.5)
+      j.cas(`(S) ${d.nom} · gomme : sa TAILLE change (+6 px), un survol`, 'retracé : surcouches 1, stage 0 ; demi-largeur = rayon de la zone touchée (TS : taille/2 en Pixel) + 0,75 (épaisseur 1,5) au ± 0,6 px près',
+        `surcouches ${taille.parS[0]} · stage ${taille.par[0]} · demi ${a1.demi.toFixed(2)} → ${a2.demi.toFixed(2)} (taille ${r0} → ${r0 + 6}, rayon attendu ${rA})`,
+        taille.parS[0] === 1 && taille.par[0] === 0 && Math.abs(a2.demi - (rA + 0.75)) <= 0.6 && Math.abs(a2.cx - (x + 5)) <= 0.5)
       j.cas(`(S) ${d.nom} · gomme : portée « TOUS LES CALQUES », un survol`, 'le second anneau (rayon + 4) : surcouches 1, stage 0 ; demi-largeur = rayon + 4 + 0,5',
         `surcouches ${tous.parS[0]} · stage ${tous.par[0]} · demi ${a3.demi.toFixed(2)} · ${a3.n} instr.`,
-        tous.parS[0] === 1 && tous.par[0] === 0 && Math.abs(a3.demi - (r0 + 6 + 4.5)) <= 0.6 && a3.n > a2.n)
+        tous.parS[0] === 1 && tous.par[0] === 0 && Math.abs(a3.demi - (rA + 4.5)) <= 0.6 && a3.n > a2.n)
 
       /* ── 5. changement d'outil ── */
       await choisirOutil(page, 'stylo')
@@ -1183,7 +1190,7 @@ async function scenarioX(base, query) {
     r.cap.gommeTous = await capturerEcran(page)
     r.s.gommeTous = await anneau(page)
     // L'export pendant le survol : les points de l'anneau intérieur.
-    const ra = await page.evaluate(() => window.__encre.tools.eraserSettings.size)
+    const ra = await rayonDe(page, await page.evaluate(() => window.__encre.tools.eraserSettings.size))
     const ptsAnneau = []
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2

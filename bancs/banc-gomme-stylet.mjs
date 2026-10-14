@@ -204,6 +204,20 @@ function encoche(ligne, x0, x) {
 }
 
 /** Les pixels d'ANNEAU (gris du curseur) autour d'un point, par la CAPTURE. */
+/**
+ * LE RAYON DE L'ANNEAU (TS) : celui de la zone que la gomme TOUCHE — la moitié
+ * de la taille en « Pixel » (un trait de diamètre `taille`), la taille en
+ * « Trait entier » (disque de touche de rayon `taille`). Avant TS l'anneau
+ * avait le rayon `taille` dans les deux modes, et montrait en Pixel le double de
+ * la largeur effacée (`banc:barre-laterale` (X)). Les absences (« anneau
+ * éteint ») se cherchent sur la MÊME couronne : une couronne fausse les rendrait
+ * vraies d'office.
+ */
+const rayonAnneau = (page) =>
+  page.evaluate(() => {
+    const t = window.__encre.tools
+    return t.eraserMode === 'pixel' ? t.eraserSize / 2 : t.eraserSize
+  })
 async function anneau(page, x, y, r) {
   const m = Math.ceil(r + 6)
   const fen = { x: x - m, y: y - m, width: 2 * m, height: 2 * m }
@@ -543,10 +557,10 @@ await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l�
       e1.outil === 'brosse' && e1.outilModele === 'paint' &&
         !(await page.evaluate(() => document.getElementById('btn-gomme').classList.contains('actif'))),
     )
-    const rayon = await page.evaluate(() => window.__encre.tools.eraserSize)
+    const rayon = await rayonAnneau(page)
     const anPendant = await anneau(page, XG, YG1, rayon)
     j.cas(
-      'pendant · l’anneau de la gomme SUIT la pointe (rayon = taille de la gomme)',
+      'pendant · l’anneau de la gomme SUIT la pointe (rayon = zone touchée : taille/2 en Pixel)',
       `≥ ${ANNEAU_MIN} px gris sur la couronne r = ${rayon}`,
       `${anPendant} px`,
       anPendant >= ANNEAU_MIN,
@@ -1024,7 +1038,7 @@ await jouer('BANC DU BOUT GOMME DU STYLET (P0 n°4) — il efface, puis rend l�
       await frame(page, 3)
       const dit = await page.evaluate(() => document.getElementById('toast').textContent)
       const ecPendant = await ecranEncre(page, sc.hex, FEN_ENCOCHE)
-      const anP = await anneau(page, XG, YG1, await page.evaluate(() => window.__encre.tools.eraserSize))
+      const anP = await anneau(page, XG, YG1, await rayonAnneau(page))
       await leverGomme(page, XG, YG1)
       await reposer(page)
       const apres = await empreinte(page)

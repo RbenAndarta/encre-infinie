@@ -839,11 +839,6 @@
         background: var(--curseur);
         box-shadow: 0 1px 3px var(--ombre-40);
       }
-      #sidebar .etiquette {
-        font-size: var(--t-note);
-        color: var(--texte-doux);
-        letter-spacing: 0.04em;
-      }
       #sidebar button {
         width: 34px;
         height: 34px;
@@ -899,32 +894,86 @@
         align-items: center;
         padding-top: 8px;
       }
-      /* Pastille de valeur pendant le glissement d'un curseur de la sidebar
-         (« 34 px », « 80 % ») : hors flux, inerte, créée une fois pour la
-         session — elle n'existe à l'écran que le temps du geste. Stylée par
-         CLASSE et non par id : il y en a UNE PAR CURSEUR (la seconde est un
-         clone, cf. tools.ts) pour que deux doigts ne se volent pas la pastille. */
-      .pastille-valeur {
+      /* ————— L'APERÇU AU GLISSER (TS) — la carte de Procreate —————
+         Pendant le glissement d'un curseur de la sidebar : une carte de 112 px,
+         8 px à côté de la barre, centrée sur le pouce. Dedans, l'EMPREINTE de
+         l'outil à sa taille écran (plafonnée à 88 px, la valeur fait foi au-
+         delà), posée sur le PAPIER du document — sur le matériau sombre de la
+         carte, l'encre par défaut serait invisible. En pied, la valeur
+         (« 34 px », « 80 % ») : l'ancienne pastille.
+
+         Hors flux, inerte, créée une fois pour la session, `display: none` hors
+         du geste (rien à peindre ni à composer au repos). Stylée par CLASSE et
+         non par id : il y en a UNE PAR CURSEUR (la seconde est un clone, cf.
+         tools.ts) pour que deux doigts ne se volent pas la carte. Position,
+         papier, couleur et taille de l'empreinte : écrits par tools.ts. */
+      .apercu-curseur {
         position: fixed;
         display: none;
-        transform: translateY(-50%);
-        background: var(--charbon);
-        backdrop-filter: var(--flou);
-        color: var(--texte);
-        border: none;
-        border-radius: var(--rayon-petit);
-        padding: 5px 11px;
-        font: 500 0.8125rem -apple-system, sans-serif;
-        font-variant-numeric: tabular-nums;
+        width: 112px;
+        height: 112px;
+        box-sizing: border-box;
+        /* OPAQUE, sans flou d'arrière-plan (garde TS) : la carte vit PENDANT
+           qu'une autre main peut dessiner dessous, et un `backdrop-filter`
+           s'y recalculerait à chaque frame de la toile — un coût de
+           compositeur sur la machine plancher, pour un flou que le matériau
+           quasi opaque (`--panneau`, 0,88) ne laissait pas voir. */
+        background: var(--charbon-plein);
+        border-radius: 12px;
         box-shadow: 0 4px 14px var(--ombre-40);
-        white-space: nowrap;
         pointer-events: none;
         user-select: none;
         /* CONSOLIDATION : 26 → 27. `#couleur-fenetre` occupait aussi 26 ; à
-           égalité l'ordre dépendait du DOM. La pilule de valeur passe DEVANT :
-           elle n'existe que pendant un glissement de curseur, et une lecture
-           qu'on ne peut pas lire ne sert à rien. */
+           égalité l'ordre dépendait du DOM. La carte passe DEVANT : elle
+           n'existe que pendant un glissement de curseur, et une lecture qu'on
+           ne peut pas lire ne sert à rien. */
         z-index: 27;
+      }
+      /* Le fondu ne vaut qu'à la SORTIE : à l'apparition la carte est là tout
+         de suite (la main attend sa lecture), et la ré-allumer pendant un fondu
+         la rend pleine d'un coup. Durée = `APERCU_FONDU_MS` de tools.ts. */
+      .apercu-curseur.sortie {
+        opacity: 0;
+        transition: opacity 140ms ease-out;
+      }
+      .apercu-papier {
+        position: absolute;
+        left: 6px;
+        top: 6px;
+        width: 100px;
+        height: 88px;
+        border-radius: var(--rayon-petit);
+        overflow: hidden;
+      }
+      /* Fond MASQUÉ : le damier de la toile (mêmes jetons, cases de 16 px). */
+      .apercu-papier.damier {
+        background: repeating-conic-gradient(var(--damier-sombre) 0% 25%, var(--damier-clair) 0% 50%) 0 0 / 32px 32px;
+      }
+      /* Un disque de 88 px mis à l'échelle (`transform`) : changer de taille ne
+         relance aucune mise en page. `border-radius` suit l'embout (tools.ts). */
+      .apercu-empreinte {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 88px;
+        height: 88px;
+        margin: -44px 0 0 -44px;
+        border-radius: 50%;
+      }
+      /* La gomme ne peint pas : une empreinte NEUTRE, du gris posé sur le papier. */
+      .apercu-curseur.gomme .apercu-empreinte {
+        background: var(--texte-canvas);
+      }
+      .apercu-curseur .pastille-valeur {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 3px;
+        text-align: center;
+        color: var(--texte);
+        font: 500 0.75rem -apple-system, sans-serif;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
       }
 
       /* ————— Popovers (brosses, couleur, calques) ————— */
@@ -5640,8 +5689,10 @@
         <button id="btn-couleur" title="Couleur (C)"><span id="pastille-couleur"></span></button>
       </div>
     </div>
+    <!-- Aucune lettre sur la barre (TS) : comme chez Procreate, le curseur du
+         haut est la Taille, celui du bas l'Opacité — leurs infobulles le disent,
+         et l'aperçu au glisser montre ce qu'ils règlent. -->
     <div id="sidebar">
-      <span class="etiquette" title="Taille de brosse">T</span>
       <input type="range" id="curseur-taille" title="Taille de brosse — glisser" />
       <!-- LE BOUTON CARRÉ (TL2) : la pipette, comme chez Procreate — allumé tant
            qu'elle est armée (Échap ou une prise la désarment). Le Studio s'ouvre
@@ -5650,7 +5701,6 @@
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5" y="5" width="10" height="10" rx="2"/></svg>
       </button>
       <input type="range" id="curseur-opacite" title="Opacité de la brosse — glisser" min="0.05" max="1" step="0.05" />
-      <span class="etiquette" title="Opacité">O</span>
       <!-- Verrou d'épaisseur (vague 4, tranche 12) : l'état existait depuis
            l'étape 2 mais N'AVAIT AUCUNE AFFORDANCE — ni bouton, ni indicateur,
            une touche `k` non découvrable (comparatif §1.2). Ici parce que c'est
@@ -5690,7 +5740,13 @@
         </button>
       </div>
     </div>
-    <div id="sidebar-valeur" class="pastille-valeur"></div>
+    <!-- L'APERÇU AU GLISSER (TS) : l'empreinte de l'outil posée sur le papier du
+         document, la valeur en pied. Un par curseur (le second est un clone,
+         cf. tools.ts) ; inerte et hors rendu tant qu'on ne glisse pas. -->
+    <div id="sidebar-apercu" class="apercu-curseur" aria-hidden="true">
+      <div class="apercu-papier"><div class="apercu-empreinte"></div></div>
+      <div class="pastille-valeur"></div>
+    </div>
     <!-- RÉGLAGES DE SIGNALÉTIQUE DE SÉLECTION (vague 6, T8). Un popover et non
          des contrôles en ligne : la barre porte déjà treize boutons, et ces
          trois-là se règlent une fois puis s'oublient. Écrit en dur comme

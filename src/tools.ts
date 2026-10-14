@@ -1075,6 +1075,12 @@ export interface ShellHooks {
   /** TÉLÉCHARGE des octets sous ce nom (L2a : l'export d'un fichier de brosses) —
    * le téléchargeur de main.ts, celui du `.encre`. Appelé sur un tap seulement. */
   telecharger(octets: Uint8Array, nom: string): void
+  /** La COULEUR COURANTE et le FOND du document (TS) : l'aperçu au glisser de la
+   * barre latérale y pose l'empreinte de la brosse. Lus à l'allumage de la carte
+   * (posé sur un curseur, palier clavier, changement d'outil carte allumée),
+   * jamais par frame. `papier()` rend `null` quand le fond est MASQUÉ. */
+  couleur(): string
+  papier(): string | null
 }
 
 // `sel-reglages` (vague 6, T8) entre ici et nulle part ailleurs : ouverture,
@@ -1403,6 +1409,44 @@ function ancrerPopovers(ancreBrosses: () => string): void {
  * Sert à rentrer la course de la pastille d'un demi-pouce à chaque bout. */
 const POUCE_PX = 15
 
+/**
+ * L'APERÇU AU GLISSER (TS) — la carte de Procreate. Côté de la carte, jeu avec
+ * la barre et le bord de la fenêtre, plafond de l'empreinte (au-delà, elle est
+ * dessinée à 88 et la valeur en pied fait foi), tenue d'un palier clavier, et
+ * durée du fondu de sortie (= la transition de `.apercu-curseur.sortie`). Tous
+ * en px écran / ms réelles.
+ */
+const APERCU_PX = 112
+const APERCU_JEU_PX = 8
+const EMPREINTE_MAX_PX = 88
+const APERCU_CLAVIER_MS = 600
+const APERCU_FONDU_MS = 140
+
+/** Une carte d'aperçu, UNE PAR CURSEUR. `owner` = le pointeur qui l'a allumée
+ * (aucun autre ne peut l'éteindre) ; `rect` = le rectangle du curseur, lu UNE
+ * fois à l'allumage (la sidebar est fixe pendant le geste), avec `x` et `yMax`
+ * — aucune lecture de layout par `input`. `rect !== null` ⇔ allumée. `clavier` :
+ * allumée par un palier clavier, s'éteint seule ; `fondu` : la sortie en cours
+ * (le `display: none` qui suit le fondu). `vu` : la dernière valeur écrite — une
+ * écriture DOM par VRAI changement de valeur. */
+interface Apercu {
+  el: HTMLDivElement
+  papier: HTMLDivElement
+  empreinte: HTMLDivElement
+  valeur: HTMLDivElement
+  owner: number
+  rect: DOMRect | null
+  x: number
+  yMax: number
+  clavier: ReturnType<typeof setTimeout> | null
+  fondu: ReturnType<typeof setTimeout> | null
+  vu: number
+  /** L'outil et le mode de gomme pour lesquels l'empreinte a été peinte : une
+   * carte allumée qui change d'outil sous la main se repeint (`suivreOutil`). */
+  outil: ToolKind | null
+  mode: 'pixel' | 'stroke'
+}
+
 /** Taille en px de DESSIN (le référentiel des `brush.size`, = px écran au zoom
  * de dessin) ; opacité en %. Virgule décimale : l'UI est en français. */
 function libelleTaille(v: number): string {
@@ -1410,6 +1454,11 @@ function libelleTaille(v: number): string {
 }
 function libelleOpacite(v: number): string {
   return Math.round(v * 100) + ' %'
+}
+/** L'échelle de l'empreinte de l'aperçu (un disque de `EMPREINTE_MAX_PX`) pour
+ * un diamètre en px écran, plafonné à ce disque. */
+function echelleEmpreinte(diametre: number): string {
+  return `scale(${Math.min(diametre, EMPREINTE_MAX_PX) / EMPREINTE_MAX_PX})`
 }
 
 /**
@@ -1584,14 +1633,13 @@ export class Tools {
   /** L'accroche des traits (T19) — RÉFÉRENCE seule : son modèle et sa classe
    * `actif` vivent dans main.ts, seul le retrait « hors outil » se décide ici. */
   private accrocheBtn!: HTMLButtonElement
-  /** Pastille flottante de valeur, UNE PAR CURSEUR. `owner` = le pointeur qui
-   * l'a allumée (aucun autre ne peut l'éteindre) ; `rect` = le rectangle du
-   * curseur, lu UNE fois au posé (la sidebar est fixe pendant le geste), donc
-   * aucune lecture de layout par événement `input`. */
-  private pastilles = new Map<
-    HTMLInputElement,
-    { el: HTMLDivElement; owner: number; rect: DOMRect | null }
-  >()
+  /** L'aperçu au glisser, UNE CARTE PAR CURSEUR (cf. `Apercu`). */
+  private pastilles = new Map<HTMLInputElement, Apercu>()
+  private sidebarEl!: HTMLDivElement
+  /** La couleur courante et le fond du document (`ShellHooks`), lus par l'aperçu
+   * à l'allumage seulement. */
+  private couleurCourante: () => string = () => '#000000'
+  private papierCourant: () => string | null = () => '#ffffff'
   /** Dernier état poussé par l'historique — mémoïsé pour n'écrire dans le DOM
    * que sur un vrai changement (en régime établi : plus aucune écriture). */
   private canUndoMemo = false
@@ -1893,6 +1941,8 @@ export class Tools {
     this.telecharger = (o, n) => shell.telecharger(o, n)
     this.peutChangerOutil = () => shell.canSwitchTool()
     this.gesteEnCours = () => shell.gesteEnCours()
+    this.couleurCourante = () => shell.couleur()
+    this.papierCourant = () => shell.papier()
     // AVANT tout câblage : les réglages persistés doivent être en place quand
     // le premier `refreshControls` recopie le modèle dans le DOM.
     // Le réglage complet d'abord ; l'ancienne clef d'effilage en repli, pour
@@ -2033,6 +2083,7 @@ export class Tools {
 
     // ——— sidebar : taille / réglages / opacité + undo-redo rafale ———
     const sidebarEl = document.getElementById('sidebar') as HTMLDivElement
+    this.sidebarEl = sidebarEl
     this.sideSize = document.getElementById('curseur-taille') as HTMLInputElement
     this.sideOpacity = document.getElementById('curseur-opacite') as HTMLInputElement
     // Le curseur d'opacité REÇOIT ses bornes du modèle (index.html ne porte que
@@ -2078,21 +2129,37 @@ export class Tools {
     window.addEventListener('pointercancel', oublier)
 
     /**
-     * Pastille de valeur : UNE PAR CURSEUR, chacune avec son propre pointeur
+     * Carte d'aperçu : UNE PAR CURSEUR, chacune avec son propre pointeur
      * propriétaire et son propre rectangle (leçon n°55, cas multi-instance).
      * Deux doigts peuvent tenir les deux curseurs : aucune ne vole le rectangle
      * de l'autre, aucune ne s'éteint au relâché du pointeur de l'autre. Le
-     * gabarit d'`index.html` est cloné pour le second — d'où la mise en forme
-     * par CLASSE (`.pastille-valeur`) et non par id : le clone garde ses
-     * attributs, donc sa classe, mais jamais l'id de son gabarit (mesuré : le
-     * clone stylé par id retombait EN FLUX, en haut de page à y = 8).
+     * gabarit d'`index.html` est cloné (en profondeur : papier, empreinte, pied)
+     * pour le second — d'où la mise en forme par CLASSE (`.apercu-curseur`) et
+     * non par id : le clone garde ses attributs, donc sa classe, mais jamais
+     * l'id de son gabarit (mesuré : le clone stylé par id retombait EN FLUX, en
+     * haut de page à y = 8).
      */
-    const gabarit = document.getElementById('sidebar-valeur') as HTMLDivElement
-    const secondeBulle = gabarit.cloneNode(false) as HTMLDivElement
-    secondeBulle.id = 'sidebar-valeur-2'
-    gabarit.parentNode!.insertBefore(secondeBulle, gabarit.nextSibling)
-    this.pastilles.set(this.sideSize, { el: gabarit, owner: -1, rect: null })
-    this.pastilles.set(this.sideOpacity, { el: secondeBulle, owner: -1, rect: null })
+    const gabarit = document.getElementById('sidebar-apercu') as HTMLDivElement
+    const secondeCarte = gabarit.cloneNode(true) as HTMLDivElement
+    secondeCarte.id = 'sidebar-apercu-2'
+    gabarit.parentNode!.insertBefore(secondeCarte, gabarit.nextSibling)
+    const carte = (el: HTMLDivElement): Apercu => ({
+      el,
+      papier: el.querySelector('.apercu-papier') as HTMLDivElement,
+      empreinte: el.querySelector('.apercu-empreinte') as HTMLDivElement,
+      valeur: el.querySelector('.pastille-valeur') as HTMLDivElement,
+      owner: -1,
+      rect: null,
+      x: 0,
+      yMax: 0,
+      clavier: null,
+      fondu: null,
+      vu: NaN,
+      outil: null,
+      mode: 'pixel',
+    })
+    this.pastilles.set(this.sideSize, carte(gabarit))
+    this.pastilles.set(this.sideOpacity, carte(secondeCarte))
 
     for (const s of [this.sideSize, this.sideOpacity]) {
       s.addEventListener('pointerdown', (ev) => {
@@ -2103,10 +2170,22 @@ export class Tools {
       // geste, pas au focus. (Un `blur` a été essayé puis retiré — le navigateur
       // défocalise le curseur PRÉCÉDENT juste après le posé sur le suivant, ce
       // qui éteignait la pastille au premier geste enchaîné : mesuré « 100 % »
-      // figé pendant un glissement à 45 %.) Le clavier n'affiche rien :
-      // `placeBubble` est un no-op tant qu'aucun posé n'a lu le rectangle.
+      // figé pendant un glissement à 45 %.) Les flèches sur un curseur focalisé
+      // n'affichent rien : `placeBubble` est un no-op tant que la carte n'est
+      // pas allumée (par un posé, ou par un palier `[`/`]` — `flashBubble`).
       s.addEventListener('pointerup', (ev) => this.hideBubble(s, ev))
       s.addEventListener('pointercancel', (ev) => this.hideBubble(s, ev))
+      // Et la PERTE DE CAPTURE (TS) : Chrome capture le pointeur d'un curseur
+      // pendant son glissement (mesuré : `gotpointercapture` au premier
+      // `input`, `lostpointercapture` juste après le relâché). Capture perdue en
+      // plein geste = le curseur ne suit plus, et le relâché n'arrivera plus
+      // ici : sans cette sortie, la carte resterait allumée et son pointeur
+      // propriétaire bloquerait le posé suivant. Après un relâché normal, no-op.
+      // SEUL le pointeur propriétaire l'éteint : la capture perdue d'un autre
+      // doigt (ou d'un posé refusé) ne concerne pas cette carte.
+      s.addEventListener('lostpointercapture', (ev) => {
+        if (ev.pointerId === this.pastilles.get(s)?.owner) this.hideBubble(s, ev)
+      })
     }
     // Filet de la même famille que celui des gestes (main.ts, `window.blur`) :
     // un changement d'onglet en plein glissement ne nous rend jamais la main,
@@ -2596,10 +2675,9 @@ export class Tools {
     // ne survivait pas. `v` est déjà sur la grille ; `setFacet` n'ajoute que le
     // drapeau d'écriture et `refreshControls`.
     this.setFacet('size', v)
-    // Un doigt peut tenir le curseur pendant que l'autre main tape la touche :
-    // la pastille suit alors la valeur, comme sur un `input`. No-op sinon (elle
-    // n'a pas de rectangle tant qu'aucun posé ne l'a allumée).
-    this.placeBubble(this.sideSize)
+    // L'aperçu se montre ~600 ms (TS, le palier de Procreate) ; si un doigt tient
+    // déjà le curseur, sa carte suit la valeur, comme sur un `input`.
+    this.flashBubble(this.sideSize)
     // Pas de `this.changed()` ici : `setFacet` vient de le faire (cf. l'invariant
     // « une porte, UNE notification » au câblage des curseurs).
     return libelleTaille(v)
@@ -2624,22 +2702,27 @@ export class Tools {
     const pas = Math.max(step, Math.round(((max - min) * pct) / step) * step)
     const v = surGrille(this.reglagesDe(kind).opacity + dir * pas, min, max, step)
     this.setFacet('opacity', v) // par la porte, cf. `sizeStep`
-    this.placeBubble(this.sideOpacity) // cf. `sizeStep`
+    this.flashBubble(this.sideOpacity) // cf. `sizeStep`
     // Pas de `this.changed()` : cf. `sizeStep`.
     return libelleOpacite(v)
   }
 
   /**
-   * Place la pastille en face du pouce du curseur glissé : X juste à droite de
-   * la sidebar, Y déduit de la fraction min→max. Les curseurs sont VERTICAUX
-   * (`writing-mode: vertical-lr` + `direction: rtl`) : le maximum est en HAUT,
-   * donc la fraction se compte depuis le BAS du rail. Tous les nombres sont en
-   * px écran, comme le `position: fixed` de la pastille (leçon n°50 : même
-   * unité, même référentiel des deux côtés du signe =).
+   * Place la carte en face du pouce du curseur glissé : X à côté de la sidebar
+   * (lu à l'allumage), Y centré sur le pouce, déduit de la fraction min→max. Les
+   * curseurs sont VERTICAUX (`writing-mode: vertical-lr` + `direction: rtl`) : le
+   * maximum est en HAUT, donc la fraction se compte depuis le BAS du rail. Tous
+   * les nombres sont en px écran, comme le `position: fixed` de la carte (leçon
+   * n°50 : même unité, même référentiel des deux côtés du signe =).
    *
    * Le pouce ne parcourt pas toute la hauteur : son CENTRE va de
    * `bas − pouce/2` à `haut + pouce/2`. Sans cette rentrée, la pastille tirait
-   * de 7-8 px aux deux extrêmes.
+   * de 7-8 px aux deux extrêmes. La carte reste dans la fenêtre (`yMax`) : sur
+   * un écran bas, mieux vaut un aperçu décentré qu'un aperçu coupé.
+   *
+   * Appelée à chaque `input` d'un curseur tenu : une écriture de `top`, et le
+   * pied et l'empreinte seulement sur un VRAI changement de valeur (`vu`).
+   * L'empreinte change d'échelle par `transform`, jamais par sa taille de boîte.
    */
   private placeBubble(input: HTMLInputElement): void {
     const p = this.pastilles.get(input)
@@ -2650,36 +2733,179 @@ export class Tools {
     const v = Number(input.value)
     const frac = max > min ? (v - min) / (max - min) : 0
     const course = Math.max(0, r.height - POUCE_PX)
-    p.el.textContent = input === this.sideOpacity ? libelleOpacite(v) : libelleTaille(v)
-    p.el.style.left = `${r.right + 10}px`
-    p.el.style.top = `${r.bottom - POUCE_PX / 2 - frac * course}px`
+    const centre = r.bottom - POUCE_PX / 2 - frac * course
+    p.el.style.top = `${Math.min(Math.max(centre - APERCU_PX / 2, APERCU_JEU_PX), p.yMax)}px`
+    if (v === p.vu) return
+    p.vu = v
+    if (input === this.sideOpacity) {
+      p.valeur.textContent = libelleOpacite(v)
+      p.empreinte.style.opacity = String(v)
+    } else {
+      p.valeur.textContent = libelleTaille(v)
+      p.empreinte.style.transform = echelleEmpreinte(this.diametreEmpreinte(v))
+    }
   }
 
-  /** Allume la pastille d'un curseur pour LE pointeur qui la demande. Un second
-   * doigt sur le même curseur ne prend pas la main (le premier reste maître). */
-  private showBubble(input: HTMLInputElement, ev: PointerEvent): void {
+  /**
+   * Le diamètre ÉCRAN de l'empreinte pour la taille `v` de l'outil courant, en
+   * px écran. La taille d'une brosse est en px de DESSIN, et un px de dessin
+   * vaut un px écran au zoom où l'on dessine — le zoom courant, verrou
+   * d'épaisseur ou non (le verrou décide de ce que devient le trait APRÈS, quand
+   * on zoome). Brosse et gomme Pixel : diamètre `v` (le rayon du tessellateur
+   * est `size/2` à mi-pression, `tessellate.ts`). Gomme en Trait entier : `2·v`,
+   * sa zone de touche est un disque de RAYON `v` (`eraseAt` dans main.ts).
+   */
+  private diametreEmpreinte(v: number): number {
+    return this.tool === 'eraser' && this.eraserMode === 'stroke' ? 2 * v : v
+  }
+
+  /**
+   * Peint l'empreinte de l'outil COURANT dans une carte — papier (damier si le
+   * fond est masqué), couleur, embout, opacité et taille —, sans lire aucun
+   * rectangle. Appelée à l'allumage, et quand l'outil change sous une carte
+   * allumée (`suivreOutil`, `flashBubble`) : sinon la carte montrerait la brosse
+   * d'avant jusqu'au posé suivant.
+   */
+  private peindreEmpreinte(p: Apercu): void {
+    const gomme = this.tool === 'eraser'
+    const e = p.empreinte.style
+    p.outil = this.tool
+    p.mode = this.eraserMode
+    p.el.classList.toggle('gomme', gomme)
+    const fond = this.papierCourant()
+    p.papier.classList.toggle('damier', fond === null)
+    p.papier.style.background = fond ?? ''
+    if (gomme) {
+      // Neutre (la feuille de style pose le gris) : la gomme ne peint pas. Son
+      // embout ne vaut qu'en Pixel ; en Trait entier la touche est un disque.
+      e.background = ''
+      e.opacity = ''
+      e.borderRadius = this.eraserMode === 'pixel' && this.eraserSettings.tip === 'flat' ? '0' : ''
+      e.transform = echelleEmpreinte(this.diametreEmpreinte(this.eraserSettings.size))
+    } else {
+      const kind = this.tool as IdBrosse
+      const s = this.reglagesDe(kind)
+      const c = this.couleurCourante()
+      // Un trait DOUX (D1) : le bord s'estompe à partir de sa dureté.
+      e.background = this.defDe(kind).couverture !== undefined
+        ? `radial-gradient(closest-side, ${c} ${Math.round(s.durete * 100)}%, transparent)`
+        : c
+      e.opacity = String(s.opacity)
+      // L'embout PLAT (marqueur, surligneur) : un carré, l'embout rond un disque.
+      e.borderRadius = s.tip === 'flat' ? '0' : ''
+      e.transform = echelleEmpreinte(s.size)
+    }
+    p.vu = NaN
+  }
+
+  /**
+   * Une carte ALLUMÉE dont l'outil (ou le mode de gomme) a changé se repeint —
+   * `]` puis `e` dans la tenue clavier, un second doigt qui change d'outil.
+   * Appelée par `refreshControls`, donc à chaque `input` d'un curseur tenu : un
+   * accès à la table et deux comparaisons quand rien n'a changé, aucune écriture.
+   */
+  private suivreOutil(input: HTMLInputElement): void {
     const p = this.pastilles.get(input)
-    if (p === undefined || input.disabled || p.owner !== -1) return
-    p.owner = ev.pointerId
-    p.rect = input.getBoundingClientRect()
-    p.el.style.display = 'block'
+    if (p === undefined || p.rect === null || (p.outil === this.tool && p.mode === this.eraserMode)) return
+    this.peindreEmpreinte(p)
     this.placeBubble(input)
   }
 
-  /** Éteint la pastille d'un curseur. Avec un événement : seul SON pointeur
+  /**
+   * Allume une carte : lit les rectangles (curseur, barre), pose le côté de la
+   * barre où elle s'ouvre (à droite ; à gauche quand l'interface gaucher a rangé
+   * la barre à droite), puis peint l'empreinte (`peindreEmpreinte`). Rend
+   * `false` quand le curseur n'est pas à l'écran (plein écran : la barre est
+   * masquée) — l'appelant garde alors son autre indicateur.
+   */
+  private allumerApercu(input: HTMLInputElement, p: Apercu): boolean {
+    const r = input.getBoundingClientRect()
+    if (r.height === 0) return false
+    const b = this.sidebarEl.getBoundingClientRect()
+    p.rect = r
+    p.x = b.left + b.width / 2 <= innerWidth / 2 ? b.right + APERCU_JEU_PX : b.left - APERCU_JEU_PX - APERCU_PX
+    p.yMax = innerHeight - APERCU_JEU_PX - APERCU_PX
+    this.peindreEmpreinte(p)
+    if (p.fondu !== null) {
+      clearTimeout(p.fondu)
+      p.fondu = null
+    }
+    p.el.classList.remove('sortie')
+    p.el.style.left = `${p.x}px`
+    p.el.style.display = 'block'
+    p.vu = NaN
+    this.placeBubble(input)
+    return true
+  }
+
+  /** Allume la carte d'un curseur pour LE pointeur qui la demande. Un second
+   * doigt sur le même curseur ne prend pas la main (le premier reste maître) ;
+   * un posé pendant l'aperçu d'un palier clavier le prend à son compte. */
+  private showBubble(input: HTMLInputElement, ev: PointerEvent): void {
+    const p = this.pastilles.get(input)
+    if (p === undefined || input.disabled || p.owner !== -1) return
+    if (p.clavier !== null) {
+      clearTimeout(p.clavier)
+      p.clavier = null
+    }
+    if (this.allumerApercu(input, p)) p.owner = ev.pointerId
+  }
+
+  /**
+   * L'aperçu d'un PALIER CLAVIER (`[`/`]`, TS) : la carte s'allume ~600 ms puis
+   * s'efface seule ; chaque frappe relance la tenue. Si un doigt tient déjà le
+   * curseur, sa carte suit simplement la valeur.
+   */
+  private flashBubble(input: HTMLInputElement): void {
+    const p = this.pastilles.get(input)
+    if (p === undefined) return
+    if (p.owner !== -1) {
+      this.placeBubble(input)
+      return
+    }
+    if (input.disabled) return
+    if (p.clavier !== null) {
+      clearTimeout(p.clavier)
+      // L'outil a pu changer pendant la tenue (`]`, `e`, `]`) : on repeint.
+      this.peindreEmpreinte(p)
+      this.placeBubble(input)
+    } else if (!this.allumerApercu(input, p)) return
+    p.clavier = setTimeout(() => {
+      p.clavier = null
+      this.hideBubble(input)
+    }, APERCU_CLAVIER_MS)
+  }
+
+  /** La carte de ce curseur est-elle allumée ? Lu par le palier clavier de
+   * main.ts : allumée, elle DIT la valeur ; éteinte (plein écran), le toast la dit. */
+  apercuAllume(opacite: boolean): boolean {
+    return this.pastilles.get(opacite ? this.sideOpacity : this.sideSize)?.rect != null
+  }
+
+  /** Éteint la carte d'un curseur. Avec un événement : seul SON pointeur
    * propriétaire peut l'éteindre. Sans événement : extinction forcée (le
-   * curseur vient d'être grisé — un état sans sortie est interdit). */
+   * curseur vient d'être grisé, la fenêtre a perdu le focus, la tenue d'un
+   * palier clavier est échue — un état sans sortie est interdit). Un court
+   * fondu, puis la carte quitte le rendu. */
   private hideBubble(input: HTMLInputElement, ev?: PointerEvent): void {
     const p = this.pastilles.get(input)
     if (p === undefined) return
     // Déjà éteinte : no-op EXPLICITE. `refreshControls` appelle cette fonction
     // à chaque `input` sous la gomme (~120/s en glissement) — sans cette
-    // garde, on écrirait `display` dans le DOM à chaque événement pour rien.
+    // garde, on écrirait dans le DOM à chaque événement pour rien.
     if (p.owner === -1 && p.rect === null) return
     if (ev !== undefined && ev.pointerId !== p.owner) return
     p.owner = -1
     p.rect = null
-    p.el.style.display = 'none'
+    if (p.clavier !== null) {
+      clearTimeout(p.clavier)
+      p.clavier = null
+    }
+    p.el.classList.add('sortie')
+    p.fondu = setTimeout(() => {
+      p.fondu = null
+      p.el.style.display = 'none'
+    }, APERCU_FONDU_MS)
   }
 
   /**
@@ -6104,6 +6330,10 @@ export class Tools {
       this.hideBubble(this.sideSize)
       this.hideBubble(this.sideOpacity)
     }
+    // L'APERÇU SUIT L'OUTIL (TS) : une carte allumée se repeint si l'outil a
+    // changé sous elle (no-op sinon, et sans itérateur : deux accès directs).
+    this.suivreOutil(this.sideSize)
+    this.suivreOutil(this.sideOpacity)
     /**
      * LE PANNEAU SUIT L'OUTIL (TG) : sous la gomme, son titre, son bandeau et sa
      * carte ; ailleurs, la bibliothèque des brosses. Écrit seulement sur un vrai

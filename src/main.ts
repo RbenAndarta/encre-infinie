@@ -7510,7 +7510,18 @@ function updateEraserCursor(x: number, y: number): void {
     viderAnneauGomme()
     return
   }
-  const r = tools.eraserSize
+  /**
+   * LE RAYON DIT CE QUE LA GOMME TOUCHE (TS, constat rendu visible par l'aperçu
+   * de la barre latérale). En « Trait entier », la zone de touche est un disque
+   * de RAYON `eraserSize` (`rw = eraserSize / vueZoom`, `eraseAt`). En
+   * « Pixel », la gomme est un trait tessellé de taille `eraserSize`, donc de
+   * DIAMÈTRE `eraserSize` à mi-pression (rayon `size/2`, tessellate.ts) —
+   * l'ancien anneau de rayon `eraserSize` montrait le double de la largeur
+   * effacée (mesuré : ~22 px effacés pour 20, ~45 pour 40). Le mémo porte le
+   * RAYON TRACÉ : il tombe donc aussi quand le mode change (20 en Pixel et 10 en
+   * Trait entier ont le même anneau, à juste titre).
+   */
+  const r = tools.eraserMode === 'pixel' ? tools.eraserSize / 2 : tools.eraserSize
   const tous = tools.eraserAllLayers
   if (r !== anneauGommeR || tous !== anneauGommeTous) {
     viderAnneauGomme()
@@ -8635,6 +8646,12 @@ const shellHooks: ShellHooks = {
     // L'export d'un fichier de brosses (L2a) passe par le téléchargeur du `.encre`
     // — une déclaration de fonction, donc hissée : aucune TDZ (leçon n°11).
     telecharger: (octets, nom) => telechargerOctets(octets, nom),
+    // L'aperçu de la barre latérale (TS) : la couleur et le papier, lus à son
+    // allumage seulement (un posé sur un curseur, un palier clavier) — jamais
+    // pendant `tools.install`. `currentColor` et `stack` sont déclarés plus haut.
+    // Fond MASQUÉ : `null`, l'aperçu montre alors le damier, comme la toile.
+    couleur: () => currentColor,
+    papier: () => (stack.background.visible ? stack.background.color : null),
 }
 tools.install(() => {
   updateEraserCursor(-100, -100)
@@ -31274,7 +31291,9 @@ window.addEventListener('keydown', (e) => {
       // `null` = l'outil courant n'a pas ce réglage (lasso, ou opacité de
       // gomme = vague 4.4) : son curseur est déjà GRISÉ dans la sidebar, c'est
       // lui l'indicateur — on n'ajoute pas un message par touche refusée.
-      if (lib !== null) toast((cmd && e.shiftKey ? 'Opacité ' : 'Taille ') + lib)
+      // L'aperçu de la barre latérale DIT la valeur (TS) ; le toast ne parle
+      // que quand il n'a pas pu s'allumer (plein écran : barre masquée).
+      if (lib !== null && !tools.apercuAllume(cmd && e.shiftKey)) toast((cmd && e.shiftKey ? 'Opacité ' : 'Taille ') + lib)
       return
     }
   }
