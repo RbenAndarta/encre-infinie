@@ -392,7 +392,7 @@ export const PARCOURS = {
       await page.waitForTimeout(150)
       const menu = await page.evaluate(() => document.getElementById('calque-menu')?.style.display === 'block')
       j.cas('prémisse · menu contextuel du calque affiché', 'display block', String(menu), menu)
-      await page.click('#calque-menu button:has-text("Vider le calque")')
+      await page.click('#calque-menu button:has-text("Vider")')
       await harnais.frame(page, 6)
       const vide = await doc(page)
       const cap = await ctx.capture('vide')

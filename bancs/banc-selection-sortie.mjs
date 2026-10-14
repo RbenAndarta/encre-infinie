@@ -318,7 +318,7 @@ await jouer('BANC SÉLECTION — indicateur et sorties de l’outil S (T7)', asy
     await recharger(page, { query: QUERY })
     await traitTemoin(page, cdp)
     const avantMenu = await photo(page)
-    await menuCalque(page, 'Sélectionner le contenu')
+    await menuCalque(page, 'Sélectionner')
     const apresMenu = await photo(page)
     j.cas('d1 · « Sélectionner le contenu » allume l’outil S et montre sa barre',
       'outil lasso · pastille S ● · barre ● · onglets de mode ● · sélection > 0',

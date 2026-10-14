@@ -1,7 +1,7 @@
 import type { BlendKind, LayerGroup, LayerRec, LayerStack } from './layers'
 import { MAX_LAYERS, VIGNETTE_H, VIGNETTE_W } from './layers'
 import { installRowDrag } from './rowdrag'
-import { placerPanneau } from './placement'
+import { placerPanneau, type Cote } from './placement'
 import { poserValeur } from './panneau-ui'
 
 /**
@@ -157,6 +157,11 @@ const SVG_CHEVRON =
  * par le CSS (`.pli.replie`). */
 const SVG_CHEVRON_16 =
   '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>'
+/** La COCHE des bascules du menu d'options (A4, Calques T2) : 14, au trait,
+ * à droite de la ligne — elle remplace le « ✓ (désactiver) » écrit dans le
+ * libellé. Sa couleur (`--accent`) et sa visibilité sont à la feuille. */
+const SVG_COCHE =
+  '<svg class="coche" viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.75 7.5 5.75 10.5 11.25 3.75"/></svg>'
 
 export function installLayerPanel(
   stack: LayerStack,
@@ -360,11 +365,34 @@ export function installLayerPanel(
     ouvert: () => blendPop.style.display === 'flex',
   })
   // La liste défile sous la lettre visée : la pointe la suit (un rAF par lot).
-  rows.addEventListener('scroll', () => placementBlend.demander(), { passive: true })
-  let menuPoint = { x: 0, y: 0 }
+  // Les menus d'options aussi : ils visent une RANGÉE de cette liste.
+  rows.addEventListener(
+    'scroll',
+    () => {
+      placementBlend.demander()
+      placementMenu.demander()
+      placementGroupMenu.demander()
+    },
+    { passive: true },
+  )
+  /**
+   * LE MENU D'OPTIONS SORT DU PANNEAU À LA HAUTEUR DE SA RANGÉE (A4, Calques
+   * T2). Il se posait AU CURSEUR, sans lien avec le calque qu'il règle ;
+   * Procreate le colle au bord du panneau, centré sur la rangée, et le pointe.
+   * Même côté que Fusion (le côté libre : à droite chez un gaucher), à 8 px du
+   * bord, jamais au-dessus du haut du panneau, borné à la fenêtre. La rangée se
+   * relit PAR ID (`rowAnchors`) : `refresh` la refait sous un menu ouvert.
+   */
+  const rowAnchors = new Map<number, HTMLElement>()
+  let menuFor = -1
+  const groupAnchors = new Map<number, HTMLElement>()
+  const coteMenus = (): Cote => (document.documentElement.dataset.main === 'gauche' ? 'droite' : 'gauche')
   const placementMenu = placerPanneau(menu, {
-    ancre: () => menuPoint,
-    cote: 'libre',
+    ancre: () => rowAnchors.get(menuFor) ?? null,
+    appui: () => host,
+    cote: coteMenus,
+    align: 'ancre',
+    pointe: true,
     ouvert: () => menu.style.display === 'block',
   })
 
@@ -390,7 +418,26 @@ export function installLayerPanel(
     placementBlend.actualiser()
   }
 
+  /**
+   * LE CLIC SUR LE NOM DE L'ACTIVE ATTEND LA FIN D'UN DOUBLE-CLIC (Calques T2).
+   * Le double-clic sur le nom RENOMME : ouvert au premier clic, le menu se
+   * montrait entre les deux, puis se refermait (mesuré : 3 à 6 frames rendues
+   * pour des clics à 120-200 ms). Sur le nom seulement, l'ouverture attend donc
+   * le délai d'un double-clic ; ailleurs sur la rangée, rien ne se renomme et
+   * le menu s'ouvre au relâché. ÉTAT TRANSITOIRE (leçon n°49) : le minuteur
+   * meurt à tout posé (capture du `document`, le second clic compris), à
+   * Échap, à `closeFloats` (repli du panneau), au renommage, et il relit à son
+   * échéance que le calque est encore l'actif et le panneau ouvert.
+   */
+  const DELAI_DOUBLE_CLIC_MS = 250
+  let menuDiffere: ReturnType<typeof setTimeout> | null = null
+  const annulerMenuDiffere = (): void => {
+    if (menuDiffere === null) return
+    clearTimeout(menuDiffere)
+    menuDiffere = null
+  }
   const closeFloats = (): void => {
+    annulerMenuDiffere()
     blendPop.style.display = 'none'
     placementBlend.liberer()
     menu.style.display = 'none'
@@ -411,53 +458,93 @@ export function installLayerPanel(
     if (!host.classList.contains('ouvert')) closeFloats()
   }).observe(host, { attributes: true, attributeFilter: ['class'] })
 
-  // ——— menu contextuel (clic droit) — options de calque façon Procreate ———
-  let menuFor = -1
+  /**
+   * ——— LE MENU D'OPTIONS DU CALQUE (A4, Calques T2) ———
+   * Ouvert par un clic sur la rangée DÉJÀ active (le geste Procreate), ou par le
+   * clic droit (alias). Le contenu d'Encre dans l'ordre de Procreate, du moins
+   * au plus destructif ; les entrées Procreate sans moteur ici (Copier, Masque,
+   * Inverser, Référence) n'y sont PAS — un bouton qui ne fait rien est un refus
+   * muet (leçon n°64). Une entrée impossible reste visible, grisée, et son
+   * infobulle dit pourquoi. Les bascules portent une COCHE à droite, relue sur
+   * le DOCUMENT à chaque ouverture et à chaque `refresh` (leçon n°48) : jamais
+   * plus « ✓ (désactiver) » dans le libellé.
+   */
   /** Déclencheurs de renommage inline par calque (posés par makeRow). */
   const renamers = new Map<number, () => void>()
-  const menuItem = (label: string, fn: (id: number) => void): HTMLButtonElement => {
+  menu.setAttribute('role', 'menu')
+  menu.setAttribute('aria-label', 'Options du calque')
+  // La coquille ne défile jamais (sa pointe vit hors de sa boîte) : le corps,
+  // si la fenêtre manque.
+  const menuCorps = document.createElement('div')
+  menuCorps.className = 'panneau-corps'
+  menu.appendChild(menuCorps)
+  const fermerMenu = (): void => {
+    menu.style.display = 'none'
+    placementMenu.liberer()
+  }
+  const menuItem = (label: string, fn: (id: number) => void, bascule = false): HTMLButtonElement => {
     const b = document.createElement('button')
-    b.textContent = label
+    b.setAttribute('role', bascule ? 'menuitemcheckbox' : 'menuitem')
+    const lib = document.createElement('span')
+    lib.className = 'lib'
+    lib.textContent = label
+    b.append(lib)
+    if (bascule) b.insertAdjacentHTML('beforeend', SVG_COCHE)
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
-      menu.style.display = 'none'
-      placementMenu.liberer()
+      if (b.disabled) return // grisée : son infobulle a dit pourquoi
+      fermerMenu()
       fn(menuFor)
     })
-    menu.appendChild(b)
+    menuCorps.appendChild(b)
     return b
   }
+  const filet = (parent: HTMLElement): void => {
+    const f = document.createElement('div')
+    f.className = 'filet'
+    f.setAttribute('role', 'separator')
+    parent.appendChild(f)
+  }
+  /** Possible : l'infobulle dit ce que fait l'entrée ; sinon, pourquoi pas. */
+  const possible = (b: HTMLButtonElement, oui: boolean, titre: string, refus: string): void => {
+    b.disabled = !oui
+    b.title = oui ? titre : refus
+  }
+  const cocher = (b: HTMLButtonElement, oui: boolean): void => b.setAttribute('aria-checked', String(oui))
   menuItem('Renommer', (id) => renamers.get(id)?.())
-  const dupBtn = menuItem('Dupliquer', (id) => hooks.onDuplicate(id))
+  // Jamais grisé sur un calque verrouillé — un bouton éteint sans un mot est un
+  // refus muet (leçon n°64) ; il reste cliquable et l'hôte DIT pourquoi.
+  const selBtn = menuItem('Sélectionner', (id) => hooks.onSelectContents(id))
+  selBtn.title = 'Sélectionne tous les traits de ce calque, bandes de gomme comprises — le calque devient actif'
+  const fillBtn = menuItem('Remplir le calque', (id) => hooks.onFill(id))
+  menuItem('Vider', (id) => hooks.onClear(id)).title = 'Retire tous les traits du calque (⌘Z les rend)'
+  filet(menuCorps)
+  const lockBtn = menuItem('Verrou alpha', (id) => hooks.onAlphaLock(id), true)
+  lockBtn.title = 'Ne peindre que sur l’encre déjà posée du calque'
+  const clipBtn = menuItem('Masque d’écrêtage', (id) => hooks.onClip(id), true)
+  // DRAWING ASSIST (8.5) : nouveau dans ce menu, le même hook que le mot
+  // « Assisté » du sous-libellé (l'hôte refuse en le disant s'il n'y a aucun
+  // guide à suivre).
+  const assistBtn = menuItem('Dessin assisté', (id) => hooks.onAssist(id), true)
+  assistBtn.title = 'Les tracés de ce calque se calent sur le guide de dessin'
+  filet(menuCorps)
   const mergeBtn = menuItem('Fusionner vers le bas', (id) => hooks.onMergeDown(id))
   // Combine Down de Procreate : réunit ce calque et celui du dessous dans
   // un GROUPE (rien n'est fusionné — l'alternative sans perte)
-  const combineBtn = menuItem('Combiner vers le bas (groupe)', (id) => {
+  const combineBtn = menuItem('Combiner vers le bas', (id) => {
     const below = stack.layers()[stack.orderIndex(id) - 1]
     if (below) hooks.onGroupCreate([below.id, id])
   })
-  combineBtn.title = 'Réunir ce calque et celui du dessous dans un groupe — sans fusionner'
-  const lockBtn = menuItem('Verrou alpha', (id) => hooks.onAlphaLock(id))
-  // Verrou de calque (T15) : la SECONDE entrée du menu, à côté de l'Alpha Lock
-  // dont il ne faut surtout pas qu'il se confonde — l'un dit OÙ l'encre se
-  // dépose, l'autre dit SI le calque accepte quoi que ce soit.
-  const verrouBtn = menuItem('Verrouiller', (id) => hooks.onLayerLock(id))
-  lockBtn.title = 'Ne peindre que sur l’encre déjà posée du calque'
-  const clipBtn = menuItem('Masque d’écrêtage', (id) => hooks.onClip(id))
-  clipBtn.title =
-    'Écrête ce calque à l’encre du calque en dessous (façon Procreate) — indisponible sur la rangée du bas'
-  const fillBtn = menuItem('Remplir le calque', (id) => hooks.onFill(id))
-  fillBtn.title =
-    'Remplit de la couleur courante — verrou alpha actif : recolore l’encre existante, sinon remplit la vue'
-  menuItem('Solo — afficher seul (re-cliquer : sortir)', (id) => hooks.onSolo(id))
-  // AVANT les deux destructives : l'ordre du menu va du moins au plus
-  // destructif, et prendre le contenu d'un calque ne détruit rien. Jamais
-  // grisé sur un calque verrouillé — un bouton éteint sans un mot est un refus
-  // muet (leçon n°64) ; il reste cliquable et l'hôte DIT pourquoi.
-  const selBtn = menuItem('Sélectionner le contenu', (id) => hooks.onSelectContents(id))
-  selBtn.title = 'Sélectionne tous les traits de ce calque, bandes de gomme comprises — le calque devient actif'
-  menuItem('Vider le calque', (id) => hooks.onClear(id))
+  filet(menuCorps)
+  const soloBtn = menuItem('Solo', (id) => hooks.onSolo(id), true)
+  soloBtn.title = 'N’afficher que ce calque (re-cliquer pour tout réafficher)'
+  // Verrou de calque (T15) : loin de l'Alpha Lock, dont il ne faut surtout pas
+  // qu'il se confonde — l'un dit OÙ l'encre se dépose, l'autre dit SI le calque
+  // accepte quoi que ce soit.
+  const verrouBtn = menuItem('Verrouiller', (id) => hooks.onLayerLock(id), true)
+  verrouBtn.title = 'Ni tracé, ni gomme, ni sélection sur ce calque'
+  const dupBtn = menuItem('Dupliquer', (id) => hooks.onDuplicate(id))
   const delBtn = menuItem('Supprimer', (id) => {
     // clic droit sur un calque de la sélection multiple : tout supprimer
     // en UN pas d'undo ; sinon, suppression simple
@@ -467,31 +554,88 @@ export function installLayerPanel(
       hooks.onDeleteMany(ids)
     } else hooks.onDelete(id)
   })
+  delBtn.classList.add('danger')
   menu.addEventListener('pointerdown', (e) => e.stopPropagation())
 
-  // ——— menu contextuel des GROUPES (3D) ———
+  /** L'état du menu, relu au document : coches, entrées possibles, libellés. Le
+   * calque visé a disparu sous le menu (⌘Z de sa création) : le menu se ferme. */
+  function refreshMenu(): void {
+    const rec = stack.layers().find((l) => l.id === menuFor)
+    if (!rec) {
+      fermerMenu()
+      return
+    }
+    const total = stack.count()
+    const bas = stack.orderIndex(rec.id) === 0 // rangée du bas : rien dessous
+    const multi = inGroup(rec.id)
+    cocher(lockBtn, rec.alphaLock === true)
+    cocher(clipBtn, rec.clip === true)
+    cocher(assistBtn, rec.assisted === true)
+    cocher(soloBtn, stack.soloId === rec.id)
+    cocher(verrouBtn, rec.locked === true)
+    fillBtn.title = rec.alphaLock
+      ? 'Verrou alpha actif : recolore l’encre déjà posée, de la couleur courante'
+      : 'Remplit la vue de la couleur courante'
+    possible(clipBtn, !bas, 'Écrête ce calque à l’encre du calque en dessous', 'Rien sous ce calque à quoi s’écrêter : c’est le calque du bas')
+    possible(mergeBtn, !bas, 'Fusionne ce calque dans celui du dessous', 'Rien sous ce calque : c’est le calque du bas')
+    possible(
+      combineBtn,
+      !bas && stack.groupOf(rec.id) === null,
+      'Réunit ce calque et celui du dessous dans un groupe — sans fusionner',
+      bas ? 'Rien sous ce calque : c’est le calque du bas' : 'Ce calque est déjà dans un groupe',
+    )
+    possible(dupBtn, total < MAX_LAYERS, 'Duplique ce calque juste au-dessus', `Plafond de ${MAX_LAYERS} calques atteint`)
+    possible(
+      delBtn,
+      total > 1,
+      multi ? 'Supprime tous les calques sélectionnés (un seul pas d’annulation)' : 'Supprime ce calque',
+      'Un document garde toujours au moins un calque',
+    )
+    delBtn.querySelector('.lib')!.textContent = multi ? `Supprimer la sélection (${groupIds().length})` : 'Supprimer'
+  }
+
+  function openMenu(id: number): void {
+    menuFor = id
+    menu.style.display = 'block'
+    refreshMenu()
+    placementMenu.actualiser()
+  }
+
+  // ——— menu des GROUPES (3D) — même habillage que celui des calques ———
   const gmenu = document.createElement('div')
   gmenu.id = 'groupe-menu'
+  gmenu.setAttribute('role', 'menu')
+  gmenu.setAttribute('aria-label', 'Options du groupe')
   document.body.appendChild(gmenu)
-  let groupMenuPoint = { x: 0, y: 0 }
+  const gmenuCorps = document.createElement('div')
+  gmenuCorps.className = 'panneau-corps'
+  gmenu.appendChild(gmenuCorps)
+  let gmenuFor = -1
   const placementGroupMenu = placerPanneau(gmenu, {
-    ancre: () => groupMenuPoint,
-    cote: 'libre',
+    ancre: () => groupAnchors.get(gmenuFor) ?? null,
+    appui: () => host,
+    cote: coteMenus,
+    align: 'ancre',
+    pointe: true,
     ouvert: () => gmenu.style.display === 'block',
   })
-  let gmenuFor = -1
   const gRenamers = new Map<number, () => void>()
   const gmenuItem = (label: string, fn: (gid: number) => void): HTMLButtonElement => {
     const b = document.createElement('button')
-    b.textContent = label
+    b.setAttribute('role', 'menuitem')
+    const lib = document.createElement('span')
+    lib.className = 'lib'
+    lib.textContent = label
+    b.append(lib)
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
+      if (b.disabled) return
       gmenu.style.display = 'none'
       placementGroupMenu.liberer()
       fn(gmenuFor)
     })
-    gmenu.appendChild(b)
+    gmenuCorps.appendChild(b)
     return b
   }
   gmenuItem('Renommer', (gid) => gRenamers.get(gid)?.())
@@ -501,7 +645,70 @@ export function installLayerPanel(
     secondary.clear()
     hooks.onDeleteMany(ms)
   })
+  gDelBtn.classList.add('danger')
   gmenu.addEventListener('pointerdown', (e) => e.stopPropagation())
+
+  /** L'état du menu de groupe, relu au document comme `refreshMenu` : l'effectif
+   * du libellé et la raison d'un « Supprimer le groupe » grisé (leçon n°64). Le
+   * groupe a disparu sous le menu (⌘Z, dissolution) : le menu se ferme. */
+  function refreshGroupMenu(): void {
+    if (!stack.groups.has(gmenuFor)) {
+      gmenu.style.display = 'none'
+      placementGroupMenu.liberer()
+      return
+    }
+    const n = stack.membersOf(gmenuFor).length
+    gDelBtn.querySelector('.lib')!.textContent = `Supprimer le groupe (${n} calques)`
+    possible(gDelBtn, n < stack.count(), 'Supprime le groupe et ses calques (un seul pas d’annulation)', 'Un document garde toujours au moins un calque')
+  }
+
+  /**
+   * ÉCHAP FERME LE MENU, ET RIEN D'AUTRE (Calques T2). En CAPTURE et consommé,
+   * comme le menu d'une carte de brosse (`tools.ts`, `menuEchap`) : sans ça la
+   * touche descendait la chaîne de `main.ts` — elle vidait la sélection au
+   * lasso, refermait le panneau Calques, et sous un réglage d'Ajustement elle
+   * l'ANNULAIT, le travail perdu pour fermer un menu (A85, leçon n°209). Fusion
+   * (le menu des modes) est de la même famille et suit la même porte. Trois
+   * comparaisons de styles par touche, rien par frame ni par pointeur.
+   */
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape') return
+      annulerMenuDiffere()
+      if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && blendPop.style.display !== 'flex') return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      closeFloats()
+    },
+    true,
+  )
+
+  /**
+   * UN CLIC AILLEURS FERME LES MENUS D'OPTIONS — ailleurs que dans le menu,
+   * PANNEAU COMPRIS (Calques T2). En capture : les commandes du panneau (œil,
+   * lettre, mots d'état, « ＋ ») arrêtent la propagation, et le menu restait
+   * ouvert sous elles — sous la lettre, Fusion s'ouvrait au même endroit que
+   * lui. Un menu ouvert AU POSÉ est noté avant de fermer : le clic qui le
+   * referme ne fait que ça, il ne rouvre rien au relâché (`menuAuPose`). Sur la toile,
+   * le geste qui ferme ne dessine pas : le panneau Calques est ouvert, et
+   * `fermerPopoversAuGeste` le consomme (constat n°32). Early-return : une
+   * comparaison de deux styles, aucune écriture au départ d'un trait.
+   */
+  let menuAuPose = false
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      annulerMenuDiffere()
+      menuAuPose = menu.style.display === 'block' || gmenu.style.display === 'block'
+      if (!menuAuPose) return
+      if (e.target instanceof Node && (menu.contains(e.target) || gmenu.contains(e.target))) return
+      fermerMenu()
+      gmenu.style.display = 'none'
+      placementGroupMenu.liberer()
+    },
+    true,
+  )
 
   // clic ailleurs : fermer popover blend + menus (early-return : le départ
   // d'un trait sur le canvas reste strictement zéro écriture DOM)
@@ -532,6 +739,7 @@ export function installLayerPanel(
   function makeGroupRow(g: LayerGroup, members: number[]): HTMLDivElement {
     const row = document.createElement('div')
     row.className = 'rangée groupe'
+    groupAnchors.set(g.id, row)
     if (!g.visible) row.classList.add('masque')
     const top = members[members.length - 1]!
     // drop sur l'entête = juste AU-DESSUS du bloc (jamais dedans)
@@ -615,10 +823,8 @@ export function installLayerPanel(
       e.preventDefault()
       e.stopPropagation()
       gmenuFor = g.id
-      gDelBtn.textContent = `Supprimer le groupe (${members.length} calques)`
-      gDelBtn.disabled = members.length >= stack.count()
-      groupMenuPoint = { x: e.clientX, y: e.clientY }
       gmenu.style.display = 'block'
+      refreshGroupMenu()
       placementGroupMenu.actualiser()
     })
 
@@ -653,12 +859,13 @@ export function installLayerPanel(
     const row = document.createElement('div')
     row.className = 'rangée'
     row.dataset.stack = String(total - 1 - displayIndex)
+    rowAnchors.set(rec.id, row)
     if (rec.id === stack.activeId) row.classList.add('actif')
     if (secondary.has(rec.id)) row.classList.add('secondaire')
     if (!stack.effVisible(rec)) row.classList.add('masque')
     if (rec.groupId !== undefined && stack.groups.has(rec.groupId)) row.classList.add('membre')
     row.title =
-      'Clic : activer — ⌘clic : sélection multiple — glisser : réordonner — double-clic nom : renommer — clic droit : options'
+      'Clic : activer, puis options — ⌘clic : sélection multiple — glisser : réordonner — double-clic nom : renommer — clic droit : options'
 
     // calque écrêté (effectif) : rangée décalée + flèche vers sa base,
     // le langage visuel Procreate du Clipping Mask
@@ -833,6 +1040,7 @@ export function installLayerPanel(
     })
 
     const startRename = (): void => {
+      annulerMenuDiffere() // le double-clic qui renomme n'ouvre pas le menu
       const input = document.createElement('input')
       input.type = 'text'
       input.value = rec.name
@@ -858,28 +1066,12 @@ export function installLayerPanel(
     name.addEventListener('dblclick', startRename)
     renamers.set(rec.id, startRename)
 
+    // Le clic droit reste l'alias du clic sur la rangée active : même menu, même
+    // pose contre la rangée (il ne s'ouvre plus au curseur).
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       e.stopPropagation()
-      menuFor = rec.id
-      const multi = inGroup(rec.id)
-      delBtn.disabled = total <= 1
-      delBtn.textContent = multi ? `Supprimer la sélection (${groupIds().length})` : 'Supprimer'
-      dupBtn.disabled = total >= MAX_LAYERS
-      mergeBtn.disabled = displayIndex >= total - 1 // rangée du bas : rien dessous
-      combineBtn.disabled = displayIndex >= total - 1 || stack.groupOf(rec.id) !== null
-      lockBtn.textContent = rec.alphaLock ? 'Verrou alpha ✓ (désactiver)' : 'Verrou alpha'
-      verrouBtn.textContent = rec.locked ? 'Verrouiller ✓ (déverrouiller)' : 'Verrouiller'
-      clipBtn.disabled = displayIndex >= total - 1 // rangée du bas : pas de base
-      clipBtn.textContent = rec.clip ? 'Masque d’écrêtage ✓ (désactiver)' : 'Masque d’écrêtage'
-      fillBtn.textContent = rec.alphaLock ? 'Remplir l’encre (verrou alpha)' : 'Remplir le calque'
-      // LE DÉBORD SE MESURE, IL NE SE DEVINE PAS (les constantes 190 × 210
-      // mentaient dès la 11ᵉ entrée) : la pose commune lit la taille RÉELLE, à
-      // une pose neutre d'abord — sans largeur fixe, le menu se replierait à
-      // son ancienne place —, puis le borne à la fenêtre (bloc 7, T2).
-      menuPoint = { x: e.clientX, y: e.clientY }
-      menu.style.display = 'block'
-      placementMenu.actualiser()
+      openMenu(rec.id)
     })
 
     // clic = activer ; glisser verticalement = réordonner (façon Procreate).
@@ -889,6 +1081,12 @@ export function installLayerPanel(
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return
       e.stopPropagation()
+      // Un clic qui REFERME un flottant (menu, menu de groupe, Fusion) ne fait
+      // que ça : il n'ouvre pas le menu au relâché — le re-clic sur la rangée
+      // du menu le ferme, un clic sur l'active sous Fusion ferme Fusion.
+      const etaitActif = rec.id === stack.activeId
+      const fermeSeulement = menuAuPose || blendPop.style.display === 'flex'
+      const surNom = e.target instanceof Node && name.contains(e.target)
       closeFloats() // naviguer dans les rangées referme les popovers
       // ⌘clic (ou ctrl+clic hors macOS) : sélection SECONDAIRE — le
       // Primary (calque actif) ne se désélectionne pas ainsi
@@ -908,7 +1106,23 @@ export function installLayerPanel(
           const hadSel = secondary.size > 0
           secondary.clear()
           hooks.onActivate(rec.id)
+          /*
+           * LE CLIC SUR LE CALQUE DÉJÀ ACTIF OUVRE SES OPTIONS (A4, Calques T2 —
+           * le tap Procreate ; arbitrage § E 1 tranché « comme Procreate »). Ce
+           * clic ne faisait rien. C'est le CLIC de `rowdrag`, donc sous son seuil
+           * de 6 px : un glisser de réordonnancement ne l'ouvre jamais. Un clic
+           * qui active une autre rangée l'active seulement ; un clic qui sort de
+           * la sélection multiple n'en fait pas plus (une chose par clic).
+           */
           if (hadSel && rec.id === stack.activeId) refresh() // onActivate n'a rien rafraîchi
+          else if (etaitActif && !fermeSeulement && rec.id === stack.activeId) {
+            if (!surNom) openMenu(rec.id)
+            else
+              menuDiffere = setTimeout(() => {
+                menuDiffere = null
+                if (rec.id === stack.activeId && host.classList.contains('ouvert')) openMenu(rec.id)
+              }, DELAI_DOUBLE_CLIC_MS)
+          }
         },
         (target) => {
           // cible = la rangée affichée la plus proche (dropTargetIndex, INCHANGÉ)
@@ -965,6 +1179,8 @@ export function installLayerPanel(
   function refresh(): void {
     rows.textContent = ''
     blendAnchors.clear()
+    rowAnchors.clear()
+    groupAnchors.clear()
     rowCanvases.clear()
     groupCanvases.clear()
     renamers.clear()
@@ -1021,6 +1237,16 @@ export function installLayerPanel(
       list.length >= MAX_LAYERS
         ? `Plafond de ${MAX_LAYERS} calques atteint`
         : 'Nouveau calque (au-dessus du calque actif)'
+    // Les menus d'options suivent leur rangée refaite, et le document : coches,
+    // entrées possibles (un ⌘Z sous le menu ouvert).
+    if (menu.style.display === 'block') {
+      refreshMenu()
+      placementMenu.actualiser()
+    }
+    if (gmenu.style.display === 'block') {
+      refreshGroupMenu()
+      if (gmenu.style.display === 'block') placementGroupMenu.actualiser()
+    }
     if (blendPop.style.display === 'flex') {
       refreshBlendPop()
       // Les rangées viennent d'être refaites : la lettre visée est un nouvel

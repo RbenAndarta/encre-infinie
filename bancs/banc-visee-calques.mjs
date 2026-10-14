@@ -718,7 +718,7 @@ try {
   /** ── A18-1 ── LE GESTE. Le calque désigné n'est PAS l'actif : il le devient,
    * et son contenu est pris. C'est la ligne qui n'existait pas avant ce diff —
    * il fallait activer, refermer le panneau, puis ⌘A. */
-  const libelle = await menuCalque(page, rMilieu, 'Sélectionner le contenu')
+  const libelle = await menuCalque(page, rMilieu, 'Sélectionner')
   const prisMilieu = await selIds(page)
   const apresGeste = await doc(page)
   const toastGeste = await toastVu(page)
@@ -757,10 +757,10 @@ try {
    * vide la sélection au passage — on la reprend donc avant de mesurer, sinon
    * « inchangée » ne dirait rien. */
   await menuCalque(page, rHaut, 'Verrouiller')
-  await menuCalque(page, rMilieu, 'Sélectionner le contenu')
+  await menuCalque(page, rMilieu, 'Sélectionner')
   const avantVerrou = await selIds(page)
   const actifAvantVerrou = (await doc(page)).actif
-  await menuCalque(page, rHaut, 'Sélectionner le contenu')
+  await menuCalque(page, rHaut, 'Sélectionner')
   const apresVerrou = await selIds(page)
   const actifApresVerrou = (await doc(page)).actif
   const toastVerrou = await toastVu(page)
@@ -784,7 +784,7 @@ try {
    * refus, il s'entendrait dire qu'il est « vide » — faux dans le document
    * (leçon n°48), puisque `dansCalqueActif` filtre sur `alphaOf`. */
   await basculerOeil(page, rBas)
-  await menuCalque(page, rBas, 'Sélectionner le contenu')
+  await menuCalque(page, rBas, 'Sélectionner')
   const apresMasque = await selIds(page)
   const actifApresMasque = (await doc(page)).actif
   const toastMasque = await toastVu(page)
@@ -829,7 +829,7 @@ try {
   await ajouterCalque(page)
   const idVide = (await doc(page)).actif
   const rVide = await rangDe(page, idVide)
-  await menuCalque(page, rVide, 'Sélectionner le contenu')
+  await menuCalque(page, rVide, 'Sélectionner')
   const apresVide = await selIds(page)
   const toastVide = await toastVu(page)
   D.a18Vide = { idVide, rVide, apresVide, toastVide }

@@ -63,8 +63,12 @@ export interface OptionsPlacement {
   appui?: () => Element | null
   cote: Cote | (() => Cote)
   /** `centre` (défaut) : centré sur l'appui, puis borné. `debut` : aligné sur
-   * son bord haut (côtés gauche/droite) ou gauche (côtés bas/haut). */
-  align?: 'centre' | 'debut'
+   * son bord haut (côtés gauche/droite) ou gauche (côtés bas/haut). `ancre`
+   * (côtés gauche/droite) : posé contre l'APPUI mais centré sur la hauteur de
+   * l'ANCRE — le menu d'options d'un calque sort du bord du panneau à la
+   * hauteur de SA rangée (Calques T2) ; comme `debut`, jamais au-dessus du
+   * haut de l'appui. */
+  align?: 'centre' | 'debut' | 'ancre'
   /** Dessiner la pointe vers l'ancre (`data-pointe` + `--pointe-x/y`, feuille
    * de `index.html`). Seulement quand l'ancre est un bouton. */
   pointe?: boolean
@@ -259,7 +263,7 @@ export function placerPanneau(el: HTMLElement, o: OptionsPlacement): Placement {
     // Aligné sur le haut de son appui (Fusion contre Calques) : il ne remonte
     // jamais au-dessus — trop haut, c'est sa liste qui défile, pas lui qui monte
     // couvrir la barre.
-    if (appui !== null && (cote === 'gauche' || cote === 'droite') && o.align === 'debut') haut = Math.max(haut, appui.top)
+    if (appui !== null && (cote === 'gauche' || cote === 'droite') && (o.align === 'debut' || o.align === 'ancre')) haut = Math.max(haut, appui.top)
 
     // 1. Ce dont la TAILLE dépend, écrit avant la mesure — seulement s'il change.
     // `transform`, `right`, `bottom` effacent l'ancrage par défaut de la feuille
@@ -297,7 +301,9 @@ export function placerPanneau(el: HTMLElement, o: OptionsPlacement): Placement {
         if (cote === 'gauche' && !aGauche && aDroite) cote = 'droite'
         else if (cote === 'droite' && !aDroite && aGauche) cote = 'gauche'
         x = cote === 'gauche' ? appui.left - ECART - w : appui.right + ECART
-        y = o.align === 'debut' ? appui.top : (appui.top + appui.bottom - h) / 2
+        // Sans ancre rendue (rangée refaite, sortie du DOM), le centre de l'appui.
+        const centre = o.align === 'ancre' && ancre !== null ? ancre.getBoundingClientRect() : appui
+        y = o.align === 'debut' ? appui.top : (centre.top + centre.bottom - h) / 2
       } else {
         x = o.align === 'debut' ? appui.left : (appui.left + appui.right - w) / 2
         y = cote === 'bas' ? haut : bas - h

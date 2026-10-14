@@ -3314,40 +3314,99 @@
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
-      /* menu contextuel calque */
-      /* Bloc 7, T2 : posé au point du clic et borné à la fenêtre par
-         `src/placement.ts` ; s'il est plus haut que la place, il défile (pas de
-         pointe : il n'a pas de bouton à viser). `max-content` : sa largeur ne
-         dépend plus de la place restante à sa droite — la pose le mesure là où
-         il est, sans le déplacer d'abord (et l'ancien repli du libellé sous un
-         clic près du bord disparaît). */
+      /* LE MENU D'OPTIONS D'UN CALQUE, et celui d'un groupe (A4, Calques T2) —
+         la facture Procreate : un popover flou de 208 px, rayon 12, rembourrage
+         6, qui sort du bord du panneau à la hauteur de SA rangée (pose et pointe
+         par `src/placement.ts`). Lignes de 32, texte 13/400 à gauche, coche à
+         droite des bascules, destructif en rouge en dernier. La coquille ne
+         défile jamais (sa pointe vit hors de sa boîte et serait écrêtée) : c'est
+         son corps qui cède quand la fenêtre manque — `display: block` est
+         l'état ouvert que lisent les bancs, d'où un plafond de corps calculé
+         (la place de la pose, moins rembourrage et liseré) plutôt qu'une
+         colonne flexible. `min-width` et non `width` : une entrée plus longue
+         (« Supprimer la sélection (12) », texte agrandi) élargit le menu au
+         lieu d'être coupée. FLOU : le matériau des panneaux ; le menu est
+         modal — le premier posé sur la toile le referme sans dessiner —, il
+         n'est donc jamais composé pendant un tracé. */
       #calque-menu,
       #groupe-menu {
+        box-sizing: border-box;
         width: max-content;
+        min-width: 208px;
         position: fixed;
         background: var(--panneau);
+        -webkit-backdrop-filter: var(--flou);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
-        border-radius: var(--rayon);
-        padding: 4px;
+        border-radius: 12px;
+        padding: 6px;
         z-index: 31;
         display: none;
         box-shadow: 0 10px 30px var(--ombre-45);
-        overflow-y: auto;
-        scrollbar-width: thin;
-        scrollbar-color: var(--surface-haute) transparent;
+        color: var(--texte);
+      }
+      #calque-menu > .panneau-corps,
+      #groupe-menu > .panneau-corps {
+        max-height: calc(var(--pose-max-h, 100vh) - 14px);
       }
       #calque-menu button,
       #groupe-menu button {
-        display: block;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
         width: 100%;
+        min-height: 32px;
+        box-sizing: border-box;
         text-align: left;
-        padding: 6px 12px;
+        padding: 0 10px;
         font-size: var(--t-valeur);
+        font-weight: 400;
         border-radius: var(--rayon-petit);
+        background: none;
+        color: var(--texte);
+        white-space: nowrap;
       }
       #calque-menu button:hover:not(:disabled),
       #groupe-menu button:hover:not(:disabled) {
         background: var(--surface);
+      }
+      #calque-menu button.danger,
+      #groupe-menu button.danger {
+        color: var(--danger);
+      }
+      #calque-menu .coche {
+        flex: none;
+        color: var(--accent);
+      }
+      #calque-menu button[aria-checked='false'] .coche {
+        visibility: hidden;
+      }
+      /* LA POINTE DU MENU GARDE UN BORD (Calques T2) : en thème clair, matériau
+         clair sur papier clair, elle se fondait dans le fond — c'est l'ombre qui
+         détache le corps, et `clip-path` la refuse à la pointe. Ses deux côtés
+         obliques reçoivent donc un liseré de 1 px dans la couleur de cette
+         ombre (`--ombre-45`), dessiné par dégradés DANS le triangle : chaque
+         moitié de 8 × 8 a son côté sur une diagonale, l'isoligne 50 % d'un
+         dégradé « vers un coin ». Le `clip-path` et le flou restent intacts. */
+      #calque-menu[data-pointe='droite']::before,
+      #groupe-menu[data-pointe='droite']::before {
+        background:
+          linear-gradient(to top right, transparent calc(50% - 1px), var(--ombre-45) calc(50% - 1px), var(--ombre-45) 50%, transparent 50%) top / 100% 50% no-repeat,
+          linear-gradient(to bottom right, transparent calc(50% - 1px), var(--ombre-45) calc(50% - 1px), var(--ombre-45) 50%, transparent 50%) bottom / 100% 50% no-repeat,
+          var(--panneau);
+      }
+      #calque-menu[data-pointe='gauche']::before,
+      #groupe-menu[data-pointe='gauche']::before {
+        background:
+          linear-gradient(to top left, transparent calc(50% - 1px), var(--ombre-45) calc(50% - 1px), var(--ombre-45) 50%, transparent 50%) top / 100% 50% no-repeat,
+          linear-gradient(to bottom left, transparent calc(50% - 1px), var(--ombre-45) calc(50% - 1px), var(--ombre-45) 50%, transparent 50%) bottom / 100% 50% no-repeat,
+          var(--panneau);
+      }
+      #calque-menu .filet {
+        height: 1px;
+        margin: 4px 10px;
+        background: var(--surface-haute);
       }
 
       /* ————— Barre de sélection (lasso actif, 3C) ————— */

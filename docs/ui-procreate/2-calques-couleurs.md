@@ -232,3 +232,15 @@ structure ; **P2** = gestes avancés. **Effort** : S ≤ ½ j, M 1-2 j, L ≥ 3 
 - **« Couleur de fond »** au lieu de « Fond de canvas ».
 
 Constats laissés hors tranche : vignettes (calques et groupe replié) étirées en largeur par `drawImage` (préexistant) ; sous 480 px de large, `#btn-calques` sort de la fenêtre ; infobulle d'un bouton désactivé invisible sous Safari (batterie iPad) ; mots d'état sans Entrée/Espace (patron `pointerdown` de tout le panneau). Coût des vignettes 136 × 88 (×2,4 px) : aucun écart CPU mesurable en headless (médiane 66 → 63 ms, 0 extraction pendant un tracé) ; le GPU réel de l'Air n'est PAS mesuré.
+
+## Calques T2 livré (14/10) — menu d'options ancré, choix de goût à confirmer par Reda
+
+- **Clic sur le calque DÉJÀ actif = son menu** (§ E 1, tranché « comme Procreate ») ; le clic droit reste un alias, posé au même endroit. Un clic sur une autre rangée l'active sans ouvrir ; un glisser réordonne sans ouvrir ; un ⌘clic ne l'ouvre pas.
+- **Sur le NOM seulement**, le menu s'ouvre 250 ms après le clic, pour laisser passer le double-clic de renommage (sans quoi il clignotait 66-166 ms) ; ailleurs sur la rangée, il s'ouvre tout de suite. Résidu : un double-clic plus lent que 250 ms montre encore le menu (écart − 250) ms.
+- **Pose** : collé au bord gauche du panneau, centré sur la rangée, jamais au-dessus du panneau, borné en bas ; pointe vers la rangée (avec un fin liseré d'ombre, sinon invisible en thème clair).
+- **Ordre Procreate, libellés courts** : Renommer · Sélectionner · Remplir le calque · Vider — Verrou alpha · Masque d'écrêtage · Dessin assisté (nouveau ici) — Fusionner vers le bas · Combiner vers le bas — Solo · Verrouiller · Dupliquer · Supprimer (rouge). Coches bleues à droite au lieu de « ✓ (désactiver) ». « Remplir le calque » garde son libellé sous verrou alpha (l'infobulle dit qu'il recolore l'encre posée). « Supprimer la sélection (N) » remplace Supprimer en sélection multiple.
+- **Entrée impossible** : grisée + infobulle qui dit pourquoi (y compris « Supprimer le groupe » : « Un document garde toujours au moins un calque »).
+- **Une seule chose par clic** : le clic qui sort de la sélection multiple, ou qui referme Fusion, ne fait que ça ; un clic n'importe où dans le panneau ferme le menu.
+- **Échap** avec un menu (options, groupe, ou Fusion seule) ne ferme QUE ce menu : le panneau, la sélection et un réglage d'Ajustement en cours restent (défaut de porte de la famille A85, mesuré sur la base). Un second Échap fait ce que faisait l'ancien.
+
+Hors tranche : un toast en haut à gauche peut chevaucher un peu le haut du menu ; infobulles invisibles sous Safari (batterie iPad) ; coût du flou non mesurable en headless (menu modal, jamais composé pendant un tracé).
