@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-14 (~23:40) — … TS, CALQUES T1 (2f213bb) et GOMME COMME PROCREATE (7799f7a) SUR vague10-theme ; 4180 = 7799f7a ; EN VOL : Calques T2 menu d'options (worktree ct2, à rebaser sur 7799f7a) + constat « PDF en lentilles » (worktree pdf) ; C1 à part
+> # 🎨 2026-10-15 (~00:30) — … CALQUES T1 (2f213bb), GOMME (7799f7a), CALQUES T2 menu d'options (57e67ed), PDF EN LENTILLES (8dcf52a) SUR vague10-theme ; 4180 = 8dcf52a ; EN VOL : B58 coupe à l'export (worktree pdf, branche b58-coupe-export) + Couleurs T3 « 360 » (worktree ct3) ; C1 à part
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -45,8 +45,10 @@
 > **EN COURS (14/10 ~16:30, session a41bcdbb)** — la session 78be08d6 est morte à 13:51 (coupures réseau ENOTFOUND, son scratchpad EFFACÉ, 4180 tombé → rebâti sur db73c99 dans `…/a41bcdbb-…/scratchpad/wt-reda`). Deux tranches en vol, NON committées, chacune dans son worktree :
 > - **FAIT : Calques T1 = 2f213bb** sur vague10-theme, poussé avec le helper. Garde passée 2× (PASSE) ; banc:calques-echelle rejoué par Claude : base 5/40 → patch 48/0/8 CP ; NR base = patch sur 12 bancs + parcours G10/G15/G28/G31/N29. A6 visuel (entête de groupe 40 px, chevron à droite), « · » jamais en tête de ligne, survol du ⌘clic qui garde son bleu : inclus. **4180 = 2f213bb.** Choix de goût : `docs/ui-procreate/2-calques-couleurs.md` § « Calques T1 livré ». Suite Calques : T2 menu d'options ancré.
 > - **FAIT : Gomme comme Procreate = 7799f7a** (poussé). Étape 0 : les 16 KO de gomme-stylet = banc périmé (événements sans horodatage depuis A38), réparé 49/0 (leçon 213). Bibliothèque partagée sous la gomme, brosse + mode persistés ; bout carré ARRONDI sous la gomme (décision Claude : sinon encre qui revient au relâché, ou jamais gommée au PDF) ; refus « embout plat » = filet du seul Studio › Rectangulaire. Opacité NON faite (plusieurs tranches). banc:gomme-bibliotheque 8/19 → 32/0 + 1 rouge connu **B58** (la gomme pixel n'efface pas proprement au PDF/SVG, préexistant). Choix de goût : `docs/ui-procreate/1-brosses-studio-gomme.md` § « Gomme comme Procreate livrée ».
-> - **EN VOL : Calques T2 menu d'options ancré** (worktree `ct2`, agent `calques-t2`) : 69/0 (base 17/46), garde PASSE (1 passe + delta à relire), restent pointe en thème clair + clignotement au double-clic ; à rebaser sur 7799f7a (index.html commun).
-> - **EN VOL : constat « PDF en lentilles »** (worktree `pdf`, agent `pdf-lentilles`) : un trait exporté en PDF sort en lentilles (sous-chemins disque/quad d'orientations opposées sous la règle non nulle ?) + B58 lié ; diagnostic puis correctif + banc:pdf-union.
+> - **FAIT : Calques T2 = 57e67ed** (menu d'options ancré, clic sur l'actif, Échap qui ne ferme que le menu, ouverture sur le NOM différée de 250 ms pour le double-clic). banc:calques-menu 19/48 → 73/0 ; garde 3 passes PASSE. Choix de goût : `2-calques-couleurs.md` § « Calques T2 livré ».
+> - **FAIT : PDF en lentilles = 8dcf52a** — disque parcouru à l'envers des quads depuis 2e01a08 (30/07) : TOUT PDF troué (jusqu'à 84 % en geste rapide). banc:pdf-union (lecteurs réels sips/poppler/Chrome) 41/30 → 78/0 ; leçon 214. Défauts voisins NOTÉS, non faits : SVG festonné (svg.ts:102, num(r)/num(2r) arrondis à part), embout plat exporté rond, svgSensSelfTest tautologique.
+> - **EN VOL : B58 option A** (worktree `pdf`, branche `b58-coupe-export`, agent `pdf-lentilles`) : trancher dans le fichier les bouts des morceaux opaques découpés (plan de coupe partagé avec tessellate.ts, tessellation écran IDENTIQUE au bit exigée).
+> - **EN VOL : Couleurs T3 « 360 »** (worktree `ct3`, agent `couleurs-t3`) : B1-B3 + B7 de `2-calques-couleurs.md`.
 >
 > **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → ~~TB barre du haut Procreate~~ (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
 
