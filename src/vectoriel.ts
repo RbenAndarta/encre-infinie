@@ -91,12 +91,14 @@ export interface InventaireVectoriel {
   pointsPonderes: number
   /** Les octets des traits que le fichier écrira À LA FENÊTRE (B59), comptés
    * EXACTEMENT sur leur contour (B59-bis) : ils n'écrivent que ce qui touche
-   * le cadre, et ce qu'ils en écrivent ne se lit pas dans leurs points. */
+   * le cadre, et ce qu'ils en écrivent ne se lit pas dans leurs points. Et ceux
+   * des traits à spline SUBDIVISÉE (`k > 1`, B59-quater) : écrits entiers, mais
+   * à plus de sous-points que le coefficient n'en a vu. */
   octetsFenetre: number
   /** Ceux de ces traits que le devis n'a pas encore comptés exactement (son
    * budget de temps, ~8 ms, était épuisé) : comptés à leur MAJORANT
-   * (`majorantFenetre`) en attendant que le comptage, poursuivi en tâches
-   * courtes, les rattrape. Non nul : le devis est une ESTIMATION LARGE. */
+   * (`majorantFenetre`, l'infini pour un trait écrit entier) en attendant que
+   * le comptage, poursuivi en tâches courtes, les rattrape. Non nul : le devis est une ESTIMATION LARGE. */
   fenetresEnAttente: number
   gommes: number
   alphaLock: number
@@ -900,7 +902,7 @@ export function planifierVectoriel(
   const lecture =
     refus ??
     (calcul
-      ? `Calcul du devis… (${nb(inv.fenetresEnAttente)} traits au fond du zoom) — l'export attendra son résultat. ${fmt.hypothese}`
+      ? `Calcul du devis… (${nb(inv.fenetresEnAttente)} traits à compter) — l'export attendra son résultat. ${fmt.hypothese}`
       : `${large ? '≈ au plus' : '≈'} ${mo(octets)} — ${nb(traits)} traits, ${nb(points)} points de tracé.${large ? ' Estimation large, en cours de calcul.' : ''} ${fmt.hypothese}`)
   const lecturesUi = [
     calcul ? '⏳ Calcul du devis…' : large ? `≈ au plus ${mo(octets)} (estimation large)` : `≈ ${mo(octets)} estimés`,

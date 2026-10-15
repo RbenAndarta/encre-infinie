@@ -113,6 +113,18 @@ const BUDGET_OCTETS = 24 * 1024 * 1024
  */
 const OCTETS_PAR_POINT = 102
 
+/**
+ * LA COMPRESSION DU FLUX, celle du même calibrage : 309 octets de flux BRUT par
+ * point, ÷ 3,03 = les 102 octets de FICHIER ci-dessus. Le devis d'un trait compté
+ * exactement (`octetsTraitPdf`, B59-bis et B59-quater) la reprend : sans elle,
+ * il comptait le flux brut, ~×3 le fichier, et sautait d'autant au passage de
+ * k = 1 (le coefficient, déjà en octets compressés) à k > 1 (le compte exact) —
+ * un PDF de 8 à 24 Mo vu zoomé était REFUSÉ à tort. Une estimation du fichier,
+ * plus un majorant : mesuré à ×0,9-1,15 du fichier compressé (`banc:export-zoom`
+ * K et L), dans la même grandeur que le coefficient.
+ */
+const COMPRESSION_FLUX = 3.03
+
 /** MILLISECONDES DE GÉNÉRATION PAR POINT, mesurées : 2 306 ms pour 100 227
  * points. C'est le coût que la main SENT, et il est affiché à côté de la taille
  * — un devis qui ne parle que d'octets tait la moitié du prix. */
@@ -348,12 +360,20 @@ function blocTrait(t: TraitVectoriel, nomEtat: string): string | null {
   ].join('\n')
 }
 
-/** Les octets d'un trait dans le flux de contenu, AVANT compression (B59-bis :
- * le devis des traits écrits à la fenêtre). Un MAJORANT du fichier : `/FlateDecode`
- * ne grossit pas un flux de chiffres. */
+/** CONTRE-PREUVE de `banc:export-zoom` (L, B59-quater) : vrai = le devis compte
+ * le flux BRUT, comme avant. Hors production : seul `__encre` l'écrit. */
+let sabotageFluxBrut = false
+export function saboterDevisFluxBrut(on: boolean): void {
+  sabotageFluxBrut = on
+}
+
+/** Les octets d'un trait dans le FICHIER, estimés sur son bloc exact du flux
+ * de contenu ramené par la compression du calibrage (`COMPRESSION_FLUX`) — le
+ * devis des traits écrits à la fenêtre (B59-bis) ou à spline subdivisée
+ * (B59-quater). Avant B59-quater, le flux brut tel quel : un majorant ~×3. */
 export function octetsTraitPdf(t: TraitVectoriel): number {
   const b = blocTrait(t, 'G0')
-  return b === null ? 0 : b.length + 1
+  return b === null ? 0 : (b.length + 1) / (sabotageFluxBrut ? 1 : COMPRESSION_FLUX)
 }
 
 // ------------------------------------------------------------------ le fichier

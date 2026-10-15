@@ -290,7 +290,7 @@ import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpa
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, octetsTraitSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
-import { BLENDS_PDF_CONNUS, ecrirePdf, octetsTraitPdf, pdfCercleSelfTest, planifierPdf } from './pdf'
+import { BLENDS_PDF_CONNUS, ecrirePdf, octetsTraitPdf, pdfCercleSelfTest, planifierPdf, saboterDevisFluxBrut } from './pdf'
 import {
   decimalesPour,
   fenetreDuCadre,
@@ -30855,9 +30855,10 @@ function traitVectoriel(s: TraitRec, rp: RepereVectoriel): TraitVectoriel | null
 }
 
 /**
- * LES OCTETS D'UN TRAIT ÉCRIT À LA FENÊTRE, dans les deux formats, MÉMORISÉS
- * par trait : le devis se recalcule à chaque réglage du panneau, et compter
- * exactement demande la ligne centrale (mesuré : ~250 ms à froid pour 2 500
+ * LES OCTETS D'UN TRAIT ÉCRIT À LA FENÊTRE — ou à spline subdivisée (B59-quater,
+ * `splineSubdivisee`) —, dans les deux formats, MÉMORISÉS par trait : le devis
+ * se recalcule à chaque réglage du panneau, et compter exactement demande
+ * la ligne centrale (mesuré : ~250 ms à froid pour 2 500
  * traits à ×1000, 3 ms en mémoire). La clé est tout ce dont le contour écrit dépend — le placement (repère
  * de la vue, ancre), et l'IDENTITÉ des points et de la brosse, que les
  * écrivains du document remplacent sans jamais les modifier en place.
@@ -30966,6 +30967,11 @@ function trancheDevis(): void {
     // par trait garde ce qui est fait ; le prochain devis repartira de là).
     if (rpNow === null || clePose(w.cadre, rpNow) !== w.cle || strokes.length !== w.n) {
       libererDevis()
+      // Le panneau ouvert lit encore « Calcul du devis… » de l'ancienne pose :
+      // il relit son devis, qui repart de la nouvelle (B59-quater). Jamais sous
+      // un geste ; et seule une pose qui CHANGE entre deux tâches ramène ici —
+      // pose immobile, la tâche suivante finit le compte.
+      if (panneauExportOuvert() && !gestureActive()) majLectureExport()
       return
     }
     while (w.i < w.file.length && performance.now() - t0 < DEVIS_TRANCHE_MS) octetsALaFenetre(w.file[w.i++]!, w.rp)
@@ -31003,6 +31009,22 @@ function fenetreDuDevis(s: TraitRec, rp: RepereVectoriel): boolean {
   if (devisSabotage) return false
   const k = rp.echelle / s.drawZoom
   return regimeOrigine(rp.mapX(s.originX, s.originY), rp.mapY(s.originX, s.originY), k, () => etendueEcrite(s, rp.echelle), rp.w, rp.h) === 2
+}
+
+/**
+ * La spline de ce trait sera-t-elle, dans le fichier, plus FINE que celle où les
+ * coefficients du devis ont été mesurés (B59-quater) ? `centerlineFor` lisse à
+ * la qualité `√detail`, et `detail` vaut `k` (`tessOptionsFor`) : un virage du
+ * Stylo écrit à ×100 trois à sept fois plus de sous-points qu'à ×1, ce que les
+ * points de la main ne disent pas (mesuré : devis/fichier SVG ×0,62 à ×10,
+ * ×0,22 à ×100). Le prédicat est celui du `detail` de l'écrivain, sans bâtir
+ * ses options (une allocation par trait) : `tessOptionsFor` pose `detail` APRÈS
+ * la brosse, à `min(max(k, 1), 10⁶)`, ou à 1 sous le Thickness Lock — il
+ * dépasse 1 si et seulement si le trait n'est pas verrouillé et `k > 1` (NaN
+ * compris : faux des deux côtés). En dessous, le trait reste au modèle, au bit.
+ */
+function splineSubdivisee(s: TraitRec, rp: RepereVectoriel): boolean {
+  return !devisSabotage && !s.thicknessLocked && rp.echelle / s.drawZoom > 1
 }
 
 /**
@@ -31152,9 +31174,12 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
     // touche, et combien ne se lit pas dans ses points : la longueur du bord
     // courbe qu'on y voit, échantillonné à 0,01 px, et les sous-points de la
     // spline. Il est donc compté EXACTEMENT, par le constructeur et l'écrivain
-    // du fichier (B59-bis) — lui seul, une poignée au fond du zoom. Les autres :
-    // leurs points, comme avant, au bit.
-    if (rp !== null && fenetreDuDevis(s, rp)) {
+    // du fichier (B59-bis) — lui seul, une poignée au fond du zoom. De même un
+    // trait dont la spline se SUBDIVISE avec `k` (B59-quater) : il est écrit
+    // entier, mais ses sous-points ne se lisent pas non plus dans ses points.
+    // Les autres : leurs points, comme avant, au bit.
+    const aLaFenetre = rp !== null && fenetreDuDevis(s, rp)
+    if (rp !== null && (aLaFenetre || splineSubdivisee(s, rp))) {
       const m = devisMemorise(s, rp)
       if (m !== null) octetsFenetre += m[format]
       else if (exact) octetsFenetre += octetsALaFenetre(s, rp)[format]
@@ -31172,8 +31197,10 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
         }
       } else {
         // Le majorant lui-même a un prix (ses points) : passé le second délai,
-        // le trait compte l'INFINI — le devis dit « calcul… », sans refuser.
-        octetsFenetre += performance.now() - t0 < DEVIS_MAJORANT_MS ? majorantDevis(s, rp) : Infinity
+        // le trait compte l'INFINI — le devis dit « calcul… », sans refuser. Il
+        // ne borne que ce qui touche la FENÊTRE : un trait écrit entier (spline
+        // subdivisée) compte l'infini d'emblée.
+        octetsFenetre += aLaFenetre && performance.now() - t0 < DEVIS_MAJORANT_MS ? majorantDevis(s, rp) : Infinity
         enAttente.push(s)
       }
     } else pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelle / s.drawZoom)
@@ -35727,10 +35754,17 @@ app.ticker.add(
     // Ce que le fichier écrit vient de changer : la mémoire du devis ne vaut plus.
     devisGeneration++
   },
-  /** CONTRE-PREUVE de B59-bis : vrai = le devis compte tous les points d'un
-   * trait écrit à la fenêtre, le devis d'avant. Hors production. */
+  /** CONTRE-PREUVE de B59-bis et B59-quater : vrai = le devis compte tous les
+   * points d'un trait écrit à la fenêtre ou à spline subdivisée, le devis
+   * d'avant. Hors production. */
   exportDevisSabotage: (on: boolean) => {
     devisSabotage = on
+    devisGeneration++
+  },
+  /** CONTRE-PREUVE de B59-quater : vrai = le devis PDF compte le flux BRUT
+   * d'un trait compté exactement (~×3 le fichier), comme avant. Hors production. */
+  exportDevisFluxBrut: (on: boolean) => {
+    saboterDevisFluxBrut(on)
     devisGeneration++
   },
   /** Le devis B59-bis : un compte exact est-il en cours, et les durées (ms) de

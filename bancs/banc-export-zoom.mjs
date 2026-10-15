@@ -51,6 +51,13 @@
  *      un double clic n'écrit qu'un fichier.
  *  J · la COUPE de la gomme vue à ×10⁶ sur son bout tranché : la fenêtre pleine
  *      ne s'y déclenche pas (B59-bis).
+ *  K · des traits COURBES à ×10, ×100, ×1000 (écrits entiers) et ×10⁶ (à la
+ *      fenêtre) : le devis n'est jamais SOUS le fichier, alors que la spline du
+ *      fichier se subdivise avec k (B59-quater).
+ *  L · le devis PDF ne SAUTE pas de ×1 à ×1,01 (`?seed=8000`), et ne refuse
+ *      pas à tort un PDF de 8 à 24 Mo vu zoomé (B59-quater).
+ *  M · le panneau OUVERT suit une pose qui change pendant le compte : il finit
+ *      sur le devis de la nouvelle pose, puis plus aucune tâche (B59-quater).
  *  H · l'ANCRE SUR LE FLANC, ×10⁴ à ×10⁶, joué EN NODE sur le producteur et les
  *      écrivains compilés depuis `src/` : le second critère de B59 (l'étendue
  *      écrite, pas seulement l'ancre). Son oracle est la géométrie du trait
@@ -64,7 +71,9 @@
  * les neuf cas de H, `ancre-seule` (le seul critère de l'ancre) aussi. Sur I :
  * `__encre.exportDevisSabotage` (le devis d'avant) doit refuser l'export, et
  * `fenetre-pleine` (la fenêtre couverte écrite primitive par primitive) faire
- * grossir le fichier. Sur J : `pleine-avant-coupe` (la couverture jugée avant
+ * grossir le fichier. Sur K : `exportDevisSabotage` doit retomber sous le
+ * fichier à ×100. Sur L : `exportDevisFluxBrut` (le flux brut, ~×3) doit faire
+ * sauter le devis à ×1,01 et refuser le PDF de 8 à 24 Mo. Sur J : `pleine-avant-coupe` (la couverture jugée avant
  * les plans de coupe) doit encrer l'encoche. Et `exportDevisSansGarde` (la
  * garde du geste ôtée) doit faire travailler le devis sous le geste.
  * Tout crochet est remis à sa valeur par défaut dans un `finally` ; changer
@@ -77,6 +86,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
@@ -450,12 +460,17 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
     }
 
     /* ─── F · le devis SUIT le fichier quand k grandit ───
-     * On compare des CROISSANCES (k = 10 et 1000 contre k = 1, même document,
-     * mêmes traits dans le cadre) : le coefficient du devis, mesuré au semis, n'y
-     * entre pas. Une étoile de 24 petits RAYONS (12 px) partis du centre reste
-     * dans le cadre jusqu'à ×1000, l'ancre de chacun (son départ) y reste près du
-     * centre et son étendue écrite sous 16 cadres : aucun n'est recalé ni découpé
-     * (B59, ses deux critères), le fichier les écrit ENTIERS.
+     * Une étoile de 24 petits RAYONS (12 px) partis du centre reste dans le cadre
+     * jusqu'à ×1000, l'ancre de chacun (son départ) y reste près du centre et son
+     * étendue écrite sous 16 cadres : aucun n'est recalé ni découpé (B59, ses deux
+     * critères), le fichier les écrit ENTIERS. Jusqu'à B59-quater, on comparait
+     * des CROISSANCES (k = 10 et 1000 contre k = 1) : le devis y suivait le poids
+     * des décimales. Depuis, un trait à k > 1 est compté EXACTEMENT (sa spline se
+     * subdivise avec k, cf. K) quand celui de k = 1 reste au coefficient du semis
+     * (qui surestime ces rayons courts d'environ ×1,8) : les deux rapports ne se
+     * comparent plus. La croissance est NOTÉE ; le cas juge le devis contre le
+     * fichier, comme K — SVG dans [géométrie ; ×1,05 du fichier], PDF dans
+     * [×0,9 ; ×1,15] du fichier compressé, l'en-tête majoré à 2 Ko comme en I.
      *
      * F′ · l'étoile de 24 DIAMÈTRES, ancrés à 250 px du centre : à ×1000, chacun
      * est recalé et découpé à la fenêtre du cadre, et le fichier fond. Avant
@@ -478,15 +493,32 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
       })
       return { min: Math.min(...d), max: Math.max(...d), etendue: Math.max(...e) }
     })
-    const mesure = () => page.evaluate(async () => {
-      const E = window.__encre
-      const p = await E.pdfOctets('vue', true)
-      const svg = E.svgTexte('vue', true)
-      // Les lignes de GROUPE (un `<g>` par calque non vide) : de l'en-tête, pas
-      // des traits — le devis ne les a jamais comptées.
-      const groupes = svg.split('\n').filter((l) => l.startsWith('<g ') || l === '</g>').reduce((a, l) => a + l.length + 1, 0)
-      return { devisPdf: E.pdfPlan('vue').octets, pdf: p.octets, devisSvg: E.svgPlan('vue').octets, svg: svg.length, groupes, traits: E.svgPlan('vue').traits, zoom: E.camera.zoom }
-    })
+    /** Le flux de contenu (objet 4) du PDF, DÉCOMPRESSÉ : c'est lui que le devis
+     * compte, trait par trait, quand il compte exactement (`octetsTraitPdf`). */
+    const fluxBrut = (b64) => {
+      const u = Buffer.from(b64, 'base64')
+      const t = u.toString('latin1')
+      const o = t.indexOf('4 0 obj')
+      const L = Number(/\/Length (\d+)/.exec(t.slice(o))[1])
+      const d = t.indexOf('stream\n', o) + 7
+      return inflateSync(u.subarray(d, d + L)).length
+    }
+    const mesure = async () => {
+      const m = await page.evaluate(async () => {
+        const E = window.__encre
+        // Le compte exact peut se poursuivre en tâches : on l'ATTEND, comme un export.
+        E.svgPlan('vue')
+        E.pdfPlan('vue')
+        if (typeof E.devisAttendre === 'function') await E.devisAttendre()
+        const p = await E.pdfOctets('vue', true)
+        const svg = E.svgTexte('vue', true)
+        // Les lignes de GROUPE (un `<g>` par calque non vide) : de l'en-tête, pas
+        // des traits — le devis ne les a jamais comptées.
+        const groupes = svg.split('\n').filter((l) => l.startsWith('<g ') || l === '</g>').reduce((a, l) => a + l.length + 1, 0)
+        return { devisPdf: E.pdfPlan('vue').octets, pdf: p.octets, b64: p.b64, devisSvg: E.svgPlan('vue').octets, svg: svg.length, groupes, traits: E.svgPlan('vue').traits, zoom: E.camera.zoom }
+      })
+      return { ...m, flux: fluxBrut(m.b64) }
+    }
     /** L'ancre est « loin » au-delà de 16 cadres (`RECALAGE_SEUIL` de `vectoriel.ts`). */
     const LOIN = 16 * W
     for (const etoile of ['F', 'F′']) {
@@ -523,9 +555,13 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
           const devis = mk[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`] / m1[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`]
           const reel = mk[f] / m1[f]
           if (etoile === 'F') {
-            j.cas(`F · devis ${f.toUpperCase()} à k = ${k} — il grandit comme le fichier`, 'croissance du devis / croissance réelle ∈ [0,8 ; 1,25] · mêmes traits',
-              `devis ×${devis.toFixed(2)} · fichier ×${reel.toFixed(2)} · traits ${m1.traits} → ${mk.traits}`,
-              mk.traits === m1.traits && devis / reel >= 0.8 && devis / reel <= 1.25)
+            const devisK = mk[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`]
+            const ref = f === 'pdf' ? mk.pdf : mk.svg
+            const [bas, haut] = f === 'pdf' ? [0.9, 1.15] : [1, 1.05]
+            j.cas(`F · devis ${f.toUpperCase()} à k = ${k} — ${f === 'pdf' ? 'il estime le fichier compressé' : 'jamais SOUS le fichier'} (B59-quater)`,
+              `devis ∈ [×${bas} (fichier − 2 Ko) ; ×${haut} fichier] · mêmes traits`,
+              `devis ≈ ${Math.round(devisK)} o · fichier ${ref} o${f === 'pdf' ? ` (flux brut ${mk.flux} o)` : ''} · devis/fichier ×${(devisK / ref).toFixed(2)} · croissance : devis ×${devis.toFixed(2)}, fichier ×${reel.toFixed(2)} · traits ${m1.traits} → ${mk.traits}`,
+              mk.traits === m1.traits && devisK >= bas * (ref - 2048) && devisK <= haut * ref)
           } else {
             const devisK = mk[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`]
             const geo = mk[f] - entete[f]
@@ -537,6 +573,227 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
           }
         }
       }
+    }
+
+    /* ─── K · TRAITS COURBES : le devis jamais SOUS le fichier (B59-quater) ───
+     * La spline du fichier se SUBDIVISE avec k : `centerlineFor` lisse à la
+     * qualité √k, et un virage du Stylo s'écrit à ×100 en trois à sept fois plus
+     * de sous-points qu'à ×1. Le devis d'avant comptait les points de la MAIN
+     * (coefficient mesuré à k = 1, plus le poids des décimales) : sous le fichier
+     * dès ×10 (×0,62), à ×0,22 à ×100 (mesuré sur la base, trois boucles au
+     * Stylo) — et un devis sous le fichier ne protège plus du budget. Deux
+     * boucles et une vague, au Stylo et au Pinceau, regardées sur leur encre à
+     * ×10, ×100 et ×1000 — écrites ENTIÈRES, aucune recalée (ancres et étendue
+     * écrite sous 16 cadres) —, puis à ×10⁶, recalées et écrites à la fenêtre
+     * (B59-bis). Une fois le compte fini : SVG compté exactement (devis ≥
+     * fichier − en-tête, ≤ ×1,05 du fichier) ; PDF ESTIMÉ sur son bloc exact
+     * ramené par la compression du calibrage (`COMPRESSION_FLUX`, pdf.ts), dans
+     * [×0,9 ; ×1,15] du fichier compressé — la grandeur du coefficient à k = 1,
+     * pour que le devis ne saute pas au passage de k = 1 à k > 1 (cf. L).
+     * ⊘ `exportDevisSabotage` (le devis d'avant) doit retomber sous le fichier à
+     * ×100. */
+    if (veut('K')) {
+      await neuf(page)
+      const vague = (x0, y, L, amp, n = 60) => {
+        const out = []
+        for (let i = 0; i <= n; i++) out.push([x0 + (i / n) * L, y + amp * Math.sin((i / n) * 6 * Math.PI), 0.7])
+        return out
+      }
+      await trait(page, cdp, 'stylo', 6, boucle(640, 400, 7))
+      await trait(page, cdp, 'pinceau', 8, boucle(646, 404, 5))
+      await trait(page, cdp, 'stylo', 4, vague(632, 398, 14, 3))
+      const mesureK = async () => {
+        const m = await page.evaluate(async () => {
+          const E = window.__encre
+          // Le compte exact se poursuit en tâches : on l'ATTEND, comme un export.
+          E.svgPlan('vue')
+          E.pdfPlan('vue')
+          if (typeof E.devisAttendre === 'function') await E.devisAttendre()
+          const s = E.svgPlan('vue')
+          const p = E.pdfPlan('vue')
+          const pdf = await E.pdfOctets('vue', true)
+          const svg = E.svgTexte('vue', true)
+          const groupes = svg.split('\n').filter((l) => l.startsWith('<g ') || l === '</g>').reduce((a, l) => a + l.length + 1, 0)
+          return { devisSvg: s.octets, largeSvg: s.large, devisPdf: p.octets, largePdf: p.large, traits: s.traits, svg: svg.length, groupes, pdf: pdf.octets, b64: pdf.b64, zoom: E.camera.zoom }
+        })
+        return { ...m, flux: fluxBrut(m.b64) }
+      }
+      const mesures = []
+      let sab = null
+      // Sur l'encre du haut de la première boucle (son départ, en (640, 393)).
+      for (const [k, fois] of [[10, 1], [100, 1], [1000, 1], [1e6, 3]]) {
+        await zoomer(page, 640, 393, 10, fois)
+        const an = await ancres()
+        const recale = k === 1e6
+        const mk = await mesureK()
+        j.cas(`K · prémisse à ×${k === 1e6 ? '10⁶' : k}`, `${recale ? 'tout recalé (ancre ou étendue écrite au-delà de 16 cadres)' : `ancres et étendue écrite à moins de ${LOIN} px (rien de recalé)`} · de l'encre dans la vue`,
+          `zoom ${mk.zoom.toPrecision(4)} · ${mk.traits} trait(s) dans le cadre · ancres à ${an.min.toFixed(0)} … ${an.max.toFixed(0)} px · étendue ≤ ${an.etendue.toFixed(0)} px`,
+          Math.abs(mk.zoom / k - 1) < 1e-6 && mk.traits >= 1 && (recale ? an.min > LOIN || an.etendue > LOIN : an.max < LOIN && an.etendue < LOIN))
+        mesures.push([k, mk])
+        if (k === 100) {
+          if (await page.evaluate(() => typeof window.__encre.exportDevisSabotage === 'function')) {
+            await page.evaluate(() => window.__encre.exportDevisSabotage(true))
+            sab = await mesureK().finally(() => page.evaluate(() => window.__encre.exportDevisSabotage(false)))
+          }
+        }
+      }
+      // L'EN-TÊTE fixe du fichier, comme en F′ : la même vue, téléportée là où il
+      // n'y a pas d'encre. Le devis ne l'a jamais compté.
+      const vide = await page.evaluate(async (z) => {
+        const E = window.__encre
+        E.teleporter(0, 1e7, 1e7, z)
+        const p = await E.pdfOctets('vue', true)
+        return { svg: E.svgTexte('vue', true).length, pdf: p.octets, b64: p.b64 }
+      }, 1e6)
+      const fluxVide = fluxBrut(vide.b64)
+      j.note(`K · en-tête : un fichier sans encre, SVG ${vide.svg} o, PDF ${vide.pdf} o (flux ${fluxVide} o)`)
+      const juge = (nom, mk, o = {}) => {
+        const geoSvg = mk.svg - vide.svg - mk.groupes
+        j.cas(`${nom} · SVG — le devis n’est pas SOUS le fichier`, o.cp ? 'doit tomber' : `compte fini · devis ≥ fichier − en-tête (${vide.svg + mk.groupes} o) · devis ≤ ×1,05 du fichier`,
+          `devis ≈ ${Math.round(mk.devisSvg)} o${mk.largeSvg ? ' (LARGE)' : ''} · fichier ${mk.svg} o (géométrie ${geoSvg} o) · devis/fichier ×${(mk.devisSvg / mk.svg).toFixed(2)}`,
+          !mk.largeSvg && mk.devisSvg >= geoSvg && mk.devisSvg <= 1.05 * mk.svg, o.cp ? { contrePreuve: true } : {})
+        // Le PDF : le devis ESTIME le fichier compressé (bloc exact ÷ la
+        // compression du calibrage, `COMPRESSION_FLUX`) — jugé contre la
+        // géométrie du fichier, à ±1 Ko près quand elle est minuscule.
+        const geoPdf = mk.pdf - vide.pdf
+        const rPdf = mk.devisPdf / geoPdf
+        j.cas(`${nom} · PDF — le devis estime le fichier compressé`, o.cp ? 'doit tomber' : `compte fini · devis/(fichier − en-tête ${vide.pdf} o) ∈ [0,9 ; 1,15], ou à 1 Ko près`,
+          `devis ≈ ${Math.round(mk.devisPdf)} o${mk.largePdf ? ' (LARGE)' : ''} · fichier ${mk.pdf} o (géométrie ${geoPdf} o) · devis/géométrie ×${rPdf.toFixed(2)} · flux brut ${mk.flux} o`,
+          !mk.largePdf && ((rPdf >= 0.9 && rPdf <= 1.15) || Math.abs(mk.devisPdf - geoPdf) <= 1024), o.cp ? { contrePreuve: true } : {})
+      }
+      for (const [k, mk] of mesures) juge(`K · ×${k === 1e6 ? '10⁶' : k}`, mk)
+      if (sab !== null) juge('K · ×100 · contre-preuve « devis d’avant »', sab, { cp: true })
+      else j.nonJoue('K · contre-preuve « devis d’avant »', 'build sans `__encre.exportDevisSabotage`')
+    }
+
+    /* ─── L · LE DEVIS NE SAUTE PAS À k = 1, ET NE REFUSE PAS À TORT (B59-quater) ───
+     * Le coefficient du devis (k ≤ 1) estime le fichier COMPRESSÉ ; le compte
+     * exact (k > 1) doit rester dans la même grandeur. Compter le flux BRUT
+     * (~×3 le fichier) faisait sauter le devis PDF d'autant entre ×1 et ×1,01,
+     * et REFUSAIT un PDF de 8 à 24 Mo vu zoomé.
+     *  L1 · `?seed=8000` (dessiné à ×1) vu à ×1 (coefficient), ×1,01 et ×2
+     *       (compte exact) : devis/fichier dans [0,85 ; 1,2], et de ×1 à ×1,01
+     *       le rapport bouge de moins de ×1,2.
+     *  L2 · `?seed=100000` réduit à 7 000 traits portés à drawZoom 0,5 (k = 2 en
+     *       « tout le dessin ») : un PDF de 8 à 24 Mo. Le devis l'accepte, le
+     *       fichier tient le budget, devis/fichier dans [0,9 ; 1,15].
+     * ⊘ `exportDevisFluxBrut` (le flux brut d'avant) : L1 doit sauter, L2 refuser. */
+    if (veut('L')) {
+      const lireL = (cadre) => page.evaluate(async (cadre) => {
+        const E = window.__encre
+        E.svgPlan(cadre)
+        E.pdfPlan(cadre)
+        await E.devisAttendre()
+        const s = E.svgPlan(cadre)
+        const p = E.pdfPlan(cadre)
+        const pdf = cadre === 'vue' ? (await E.pdfOctets(cadre, true)).octets : null
+        return { devisSvg: s.octets, devisPdf: p.octets, large: s.large || p.large, refusPdf: p.refus, traits: s.traits, svg: cadre === 'vue' ? E.svgTexte(cadre, true).length : null, pdf, zoom: E.camera.zoom }
+      }, cadre)
+      await recharger(page, { query: '?seed=8000' })
+      await frame(page, 3)
+      const L1 = []
+      for (const f of [1, 1.01, 2 / 1.01]) {
+        await page.evaluate((f) => window.__encre.camera.zoomAtDirect(640, 400, f), f)
+        await frame(page, 2)
+        L1.push(await lireL('vue'))
+      }
+      let L1sab = null
+      if (await page.evaluate(() => typeof window.__encre.exportDevisFluxBrut === 'function')) {
+        await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 400, 1.01 / 2))
+        await page.evaluate(() => window.__encre.exportDevisFluxBrut(true))
+        L1sab = await lireL('vue').finally(() => page.evaluate(() => window.__encre.exportDevisFluxBrut(false)))
+      }
+      j.cas('L1 · prémisse', '?seed=8000 dessiné à ×1 · de l’encre aux trois zooms', L1.map((m) => `×${m.zoom.toFixed(2)} : ${m.traits} traits`).join(' · '),
+        Math.abs(L1[0].zoom - 1) < 1e-9 && Math.abs(L1[2].zoom - 2) < 1e-9 && L1.every((m) => m.traits >= 5))
+      for (const f of ['svg', 'pdf']) {
+        const r = L1.map((m) => m[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`] / m[f])
+        j.cas(`L1 · ${f.toUpperCase()} — le devis suit le fichier de ×1 à ×1,01 à ×2, sans saut`, 'devis/fichier ∈ [0,85 ; 1,2] aux trois zooms · ×1 → ×1,01 : rapport ×[0,83 ; 1,2] · compte fini',
+          `devis/fichier ×${r.map((x) => x.toFixed(2)).join(' → ×')} (fichiers ${L1.map((m) => m[f]).join(' / ')} o)`,
+          L1.every((m) => !m.large) && r.every((x) => x >= 0.85 && x <= 1.2) && r[1] / r[0] >= 0.83 && r[1] / r[0] <= 1.2)
+      }
+      if (L1sab !== null) {
+        const r0 = L1[0].devisPdf / L1[0].pdf
+        const r1 = L1sab.devisPdf / L1sab.pdf
+        j.cas('L1 · contre-preuve « flux brut » — pas de saut de ×1 à ×1,01', 'doit tomber', `devis/fichier ×${r0.toFixed(2)} → ×${r1.toFixed(2)}`,
+          r1 / r0 >= 0.83 && r1 / r0 <= 1.2, { contrePreuve: true })
+      } else j.nonJoue('L1 · contre-preuve « flux brut »', 'build sans `__encre.exportDevisFluxBrut`')
+
+      await recharger(page, { query: '?seed=100000' })
+      await frame(page, 3)
+      const NL = 7000
+      const prep = await page.evaluate((NL) => {
+        const E = window.__encre
+        const v = E.strokes.filter((s) => !s.deleted && !s.erase && s.forme === undefined)
+        // Les 7 000 premiers, comme dessinés DÉZOOMÉS (×0,5) : « tout le dessin »
+        // les écrit à k = 2, spline subdivisée. Le reste sort du document.
+        v.forEach((s, i) => { if (i < NL) s.drawZoom = 0.5; else s.deleted = true })
+        return { avant: v.length, gardes: Math.min(NL, v.length) }
+      }, NL)
+      const plan2 = await lireL('tout')
+      const exp = await page.evaluate(() => window.__encre.pdfExporter('tout', true))
+      const fichier = exp.octets
+      j.cas('L2 · prémisse', `${NL} traits à k = 2 · un PDF entre 8 et 24 Mo`, `${prep.gardes} traits gardés sur ${prep.avant} · ${plan2.traits} dans le cadre · fichier ${(fichier / 1048576).toFixed(1)} Mo`,
+        plan2.traits === NL && fichier >= 8 * 1048576 && fichier <= 24 * 1048576)
+      j.cas('L2 · PDF de 8 à 24 Mo vu zoomé — pas de refus, le devis estime le fichier', 'compte fini · pas de refus (devis puis écrivain) · devis/fichier ∈ [0,9 ; 1,15]',
+        `refus ${plan2.refusPdf === null ? 'aucun' : `« ${plan2.refusPdf.slice(0, 50)}… »`} · export ${exp.ok ? 'écrit' : `refusé (${exp.refus?.slice(0, 40)})`} · devis ${(plan2.devisPdf / 1048576).toFixed(2)} Mo · fichier ${(fichier / 1048576).toFixed(2)} Mo · ×${(plan2.devisPdf / fichier).toFixed(2)}`,
+        !plan2.large && plan2.refusPdf === null && exp.ok && plan2.devisPdf / fichier >= 0.9 && plan2.devisPdf / fichier <= 1.15)
+      if (await page.evaluate(() => typeof window.__encre.exportDevisFluxBrut === 'function')) {
+        await page.evaluate(() => window.__encre.exportDevisFluxBrut(true))
+        const sab = await lireL('tout').finally(() => page.evaluate(() => window.__encre.exportDevisFluxBrut(false)))
+        j.cas('L2 · contre-preuve « flux brut » — pas de refus', 'doit tomber', `devis ${(sab.devisPdf / 1048576).toFixed(1)} Mo · refus ${sab.refusPdf === null ? 'aucun' : 'OUI'}`,
+          sab.refusPdf === null, { contrePreuve: true })
+      } else j.nonJoue('L2 · contre-preuve « flux brut »', 'build sans `__encre.exportDevisFluxBrut`')
+    }
+
+    /* ─── M · LE PANNEAU OUVERT SUIT UNE POSE QUI CHANGE PENDANT LE COMPTE (B59-quater) ───
+     * Le compte exact se poursuit en tâches ; si la pose change entre deux, la
+     * tâche ABANDONNE (sa mémoire garde ce qui est fait). Le panneau ouvert lisait
+     * alors « Calcul du devis… » de l'ancienne pose jusqu'au prochain réglage —
+     * désormais sur toute scène zoomée avec des courbes. L'abandon relit le devis
+     * (panneau ouvert, hors geste) : il repart de la nouvelle pose et finit.
+     * Puis, la pose immobile, plus AUCUNE tâche (pas de boucle sans événement).
+     * Le budget du devis est mis à 0 le temps du cas : tout passe en tâches. */
+    if (veut('M')) {
+      await neuf(page)
+      const vague = (x0, y, L, amp, n = 60) => {
+        const out = []
+        for (let i = 0; i <= n; i++) out.push([x0 + (i / n) * L, y + amp * Math.sin((i / n) * 6 * Math.PI), 0.7])
+        return out
+      }
+      await trait(page, cdp, 'stylo', 6, boucle(640, 400, 7))
+      await trait(page, cdp, 'pinceau', 8, boucle(646, 404, 5))
+      await trait(page, cdp, 'stylo', 4, vague(632, 398, 14, 3))
+      await zoomer(page, 640, 393, 10, 2)
+      if (!(await page.evaluate(() => document.getElementById('actions').classList.contains('ouvert')))) await page.click('#btn-actions')
+      const r = await page.evaluate(async () => {
+        const E = window.__encre
+        const ouvert = document.getElementById('actions').classList.contains('ouvert')
+        E.exportDevisBudget(0)
+        try {
+          // Le devis du panneau, à froid : tout en attente, le compte part en tâches…
+          document.getElementById('exp-cadre').value = 'vue'
+          const f = document.getElementById('exp-format')
+          f.value = 'svg'
+          f.dispatchEvent(new Event('change'))
+          const avant = document.getElementById('exp-lecture').textContent
+          // … et la pose change AVANT la première tâche : elle abandonne.
+          E.camera.zoomAtDirect(640, 393, 1.001)
+          await new Promise((res) => setTimeout(res, 800))
+          const apres = document.getElementById('exp-lecture').textContent
+          const n0 = E.devisJournal().length
+          await new Promise((res) => setTimeout(res, 1000))
+          const repos = E.devisJournal().length - n0
+          return { ouvert, avant, apres, repos, enCours: E.devisEnCours() }
+        } finally {
+          E.exportDevisBudget(2)
+        }
+      })
+      j.cas('M · prémisse', 'panneau ouvert · SVG « Vue actuelle » · devis à froid « Calcul du devis… »', `ouvert ${r.ouvert} · avant « ${r.avant.replace(/\s+/g, ' ').slice(0, 60)} »`,
+        r.ouvert && /Calcul du devis/.test(r.avant))
+      j.cas('M · la pose change pendant le compte — le panneau finit sur le devis de la nouvelle pose', 'plus de « Calcul du devis… » · un devis chiffré · compte arrêté · 0 tâche en 1 s de repos',
+        `après « ${r.apres.replace(/\s+/g, ' ').slice(0, 60)} » · en cours ${r.enCours} · ${r.repos} tâche(s) au repos`,
+        !/Calcul du devis/.test(r.apres) && /estimés/.test(r.apres) && !r.enCours && r.repos === 0)
+      await page.keyboard.press('Escape')
     }
 
     /* ─── I · LE GROS DOCUMENT au fond du zoom (B59-bis) ───
