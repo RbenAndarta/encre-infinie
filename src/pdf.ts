@@ -8,6 +8,7 @@ import {
   type CalqueVectoriel,
   type InventaireVectoriel,
   type PlanVectoriel,
+  type TraitVectoriel,
 } from './vectoriel'
 
 /**
@@ -264,7 +265,6 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
     if (c.traits.length === 0) continue
     const bm = blendPdf(c.blend)
     for (const t of c.traits) {
-      const dec = decimalesPour(t.k)
       // Alpha EFFECTIF : celui du trait multiplié par l'opacité du calque.
       // Aplatir l'opacité de groupe trait par trait densifie les recouvrements
       // internes d'un même calque — c'est nommé dans les avertissements, et
@@ -278,65 +278,82 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
         nomEtat = `G${etats.size}`
         etats.set(cle, nomEtat)
       }
-      const corps: string[] = []
-      emettreContour(t, {
-        disque(cx, cy, r) {
-          // Quatre Béziers, dans le sens des angles CROISSANTS du repère courant
-          // (Y vers le bas après le retournement) : gauche → HAUT (cy − r) →
-          // droite → BAS (cy + r), aire de lacet positive comme les arcs SVG et
-          // les quads réorientés. La première version passait par le BAS d'abord
-          // — le sens contraire — et chaque disque creusait les quads qu'il
-          // croisait (+1 −1 = 0) : le trait sortait en LENTILLES dans tous les
-          // lecteurs. Mesuré aux pixels de Quartz et de poppler par
-          // `banc:pdf-union`, pas raisonné.
-          const o = r * KAPPA
-          corps.push(
-            `${num(cx - r, dec)} ${num(cy, dec)} m`,
-            `${num(cx - r, dec)} ${num(cy - o, dec)} ${num(cx - o, dec)} ${num(cy - r, dec)} ${num(cx, dec)} ${num(cy - r, dec)} c`,
-            `${num(cx + o, dec)} ${num(cy - r, dec)} ${num(cx + r, dec)} ${num(cy - o, dec)} ${num(cx + r, dec)} ${num(cy, dec)} c`,
-            `${num(cx + r, dec)} ${num(cy + o, dec)} ${num(cx + o, dec)} ${num(cy + r, dec)} ${num(cx, dec)} ${num(cy + r, dec)} c`,
-            `${num(cx - o, dec)} ${num(cy + r, dec)} ${num(cx - r, dec)} ${num(cy + o, dec)} ${num(cx - r, dec)} ${num(cy, dec)} c`,
-            'h',
-          )
-        },
-        quad(ax, ay, bx, by, cx, cy, dx, dy) {
-          corps.push(
-            `${num(ax, dec)} ${num(ay, dec)} m`,
-            `${num(bx, dec)} ${num(by, dec)} l`,
-            `${num(cx, dec)} ${num(cy, dec)} l`,
-            `${num(dx, dec)} ${num(dy, dec)} l`,
-            'h',
-          )
-        },
-        // Un bout TRANCHÉ (B58) : disque ou quad coupé par le plan, déjà orienté.
-        polygone(xs, ys, n) {
-          corps.push(`${num(xs[0]!, dec)} ${num(ys[0]!, dec)} m`)
-          for (let k = 1; k < n; k++) corps.push(`${num(xs[k]!, dec)} ${num(ys[k]!, dec)} l`)
-          corps.push('h')
-        },
-      })
-      if (corps.length === 0) continue
-      const cosA = Math.cos((t.deg * Math.PI) / 180)
-      const sinA = Math.sin((t.deg * Math.PI) / 180)
-      // `translate · rotate · scale`, aplaties en une matrice — la même que le
-      // `transform` du SVG, dans la même convention (a b c d e f).
-      const a = cosA * t.k
-      const b = sinA * t.k
-      const cc = -sinA * t.k
-      const d = cosA * t.k
-      out.push(
-        `q ${num(a, 8)} ${num(b, 8)} ${num(cc, 8)} ${num(d, 8)} ${num(t.tx, 4)} ${num(t.ty, 4)} cm`,
-        `${couleurPdf(t.couleur)} rg /${nomEtat} gs`,
-        corps.join('\n'),
-        // `f` et non `f*` : la règle NON NULLE est le défaut, et c'est elle qui
-        // transforme l'empilement de sous-chemins en union.
-        'f',
-        'Q',
-      )
+      const b = blocTrait(t, nomEtat)
+      if (b !== null) out.push(b)
     }
   }
   out.push('Q')
   return out.join('\n')
+}
+
+/** Le bloc d'UN trait dans le flux de contenu (sa matrice, sa couleur, son
+ * état graphique, son contour, `f`), ou `null` s'il n'a rien à écrire — le
+ * même pour le fichier (`fluxContenu`) et pour le devis (`octetsTraitPdf`). */
+function blocTrait(t: TraitVectoriel, nomEtat: string): string | null {
+  const dec = decimalesPour(t.k)
+  const corps: string[] = []
+  emettreContour(t, {
+    disque(cx, cy, r) {
+      // Quatre Béziers, dans le sens des angles CROISSANTS du repère courant
+      // (Y vers le bas après le retournement) : gauche → HAUT (cy − r) →
+      // droite → BAS (cy + r), aire de lacet positive comme les arcs SVG et
+      // les quads réorientés. La première version passait par le BAS d'abord
+      // — le sens contraire — et chaque disque creusait les quads qu'il
+      // croisait (+1 −1 = 0) : le trait sortait en LENTILLES dans tous les
+      // lecteurs. Mesuré aux pixels de Quartz et de poppler par
+      // `banc:pdf-union`, pas raisonné.
+      const o = r * KAPPA
+      corps.push(
+        `${num(cx - r, dec)} ${num(cy, dec)} m`,
+        `${num(cx - r, dec)} ${num(cy - o, dec)} ${num(cx - o, dec)} ${num(cy - r, dec)} ${num(cx, dec)} ${num(cy - r, dec)} c`,
+        `${num(cx + o, dec)} ${num(cy - r, dec)} ${num(cx + r, dec)} ${num(cy - o, dec)} ${num(cx + r, dec)} ${num(cy, dec)} c`,
+        `${num(cx + r, dec)} ${num(cy + o, dec)} ${num(cx + o, dec)} ${num(cy + r, dec)} ${num(cx, dec)} ${num(cy + r, dec)} c`,
+        `${num(cx - o, dec)} ${num(cy + r, dec)} ${num(cx - r, dec)} ${num(cy + o, dec)} ${num(cx - r, dec)} ${num(cy, dec)} c`,
+        'h',
+      )
+    },
+    quad(ax, ay, bx, by, cx, cy, dx, dy) {
+      corps.push(
+        `${num(ax, dec)} ${num(ay, dec)} m`,
+        `${num(bx, dec)} ${num(by, dec)} l`,
+        `${num(cx, dec)} ${num(cy, dec)} l`,
+        `${num(dx, dec)} ${num(dy, dec)} l`,
+        'h',
+      )
+    },
+    // Un bout TRANCHÉ (B58) : disque ou quad coupé par le plan, déjà orienté.
+    polygone(xs, ys, n) {
+      corps.push(`${num(xs[0]!, dec)} ${num(ys[0]!, dec)} m`)
+      for (let k = 1; k < n; k++) corps.push(`${num(xs[k]!, dec)} ${num(ys[k]!, dec)} l`)
+      corps.push('h')
+    },
+  })
+  if (corps.length === 0) return null
+  const cosA = Math.cos((t.deg * Math.PI) / 180)
+  const sinA = Math.sin((t.deg * Math.PI) / 180)
+  // `translate · rotate · scale`, aplaties en une matrice — la même que le
+  // `transform` du SVG, dans la même convention (a b c d e f).
+  const a = cosA * t.k
+  const b = sinA * t.k
+  const cc = -sinA * t.k
+  const d = cosA * t.k
+  return [
+    `q ${num(a, 8)} ${num(b, 8)} ${num(cc, 8)} ${num(d, 8)} ${num(t.tx, 4)} ${num(t.ty, 4)} cm`,
+    `${couleurPdf(t.couleur)} rg /${nomEtat} gs`,
+    corps.join('\n'),
+    // `f` et non `f*` : la règle NON NULLE est le défaut, et c'est elle qui
+    // transforme l'empilement de sous-chemins en union.
+    'f',
+    'Q',
+  ].join('\n')
+}
+
+/** Les octets d'un trait dans le flux de contenu, AVANT compression (B59-bis :
+ * le devis des traits écrits à la fenêtre). Un MAJORANT du fichier : `/FlateDecode`
+ * ne grossit pas un flux de chiffres. */
+export function octetsTraitPdf(t: TraitVectoriel): number {
+  const b = blocTrait(t, 'G0')
+  return b === null ? 0 : b.length + 1
 }
 
 // ------------------------------------------------------------------ le fichier

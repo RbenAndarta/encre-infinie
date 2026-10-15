@@ -122,6 +122,26 @@ function cheminTrait(t: TraitVectoriel, dec: number): string {
   return p.join('')
 }
 
+/** La ligne `<path>` d'UN trait, ou `''` s'il n'a rien à écrire — la même pour
+ * le fichier (`ecrireSvg`) et pour le devis (`octetsTraitSvg`). */
+function ligneTrait(t: TraitVectoriel): string {
+  const dec = decimalesPour(t.k)
+  const d = cheminTrait(t, dec)
+  if (d.length === 0) return ''
+  const tr =
+    t.deg === 0
+      ? `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) scale(${num(t.k, 6)})`
+      : `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) rotate(${num(t.deg, 4)}) scale(${num(t.k, 6)})`
+  const op = t.alpha < 1 ? ` fill-opacity="${num(t.alpha, 3)}"` : ''
+  return `<path transform="${tr}" fill="${echapper(t.couleur)}"${op} fill-rule="nonzero" d="${d}"/>\n`
+}
+
+/** Les octets EXACTS d'un trait dans le SVG (B59-bis : le devis des traits
+ * écrits à la fenêtre). Le fichier est en ASCII, sauf la couleur échappée. */
+export function octetsTraitSvg(t: TraitVectoriel): number {
+  return new TextEncoder().encode(ligneTrait(t)).length
+}
+
 export function ecrireSvg(src: SvgSource): string {
   const t0: string[] = []
   t0.push(
@@ -149,15 +169,8 @@ export function ecrireSvg(src: SvgSource): string {
     }
     t0.push(`<g ${attrs.join(' ')}>\n`)
     for (const t of c.traits) {
-      const dec = decimalesPour(t.k)
-      const d = cheminTrait(t, dec)
-      if (d.length === 0) continue
-      const tr =
-        t.deg === 0
-          ? `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) scale(${num(t.k, 6)})`
-          : `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) rotate(${num(t.deg, 4)}) scale(${num(t.k, 6)})`
-      const op = t.alpha < 1 ? ` fill-opacity="${num(t.alpha, 3)}"` : ''
-      t0.push(`<path transform="${tr}" fill="${echapper(t.couleur)}"${op} fill-rule="nonzero" d="${d}"/>\n`)
+      const l = ligneTrait(t)
+      if (l !== '') t0.push(l)
     }
     t0.push(`</g>\n`)
   }

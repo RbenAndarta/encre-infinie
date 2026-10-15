@@ -289,9 +289,20 @@ import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
-import { BLENDS_SVG, ecrireSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
-import { BLENDS_PDF_CONNUS, ecrirePdf, pdfCercleSelfTest, planifierPdf } from './pdf'
-import { poidsDecimales, recalerPresDuCadre, saboterCoupeExport, saboterDecimales, saboterOrigines } from './vectoriel'
+import { BLENDS_SVG, ecrireSvg, octetsTraitSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
+import { BLENDS_PDF_CONNUS, ecrirePdf, octetsTraitPdf, pdfCercleSelfTest, planifierPdf } from './pdf'
+import {
+  decimalesPour,
+  fenetreDuCadre,
+  majorantFenetre,
+  poidsDecimales,
+  recalerPresDuCadre,
+  regimeOrigine,
+  saboterCoupeExport,
+  saboterDecimales,
+  saboterOrigines,
+  type SabotageOrigines,
+} from './vectoriel'
 import type {
   CalqueVectoriel,
   InventaireVectoriel,
@@ -28274,6 +28285,72 @@ function noteCadre(cadre: ExportCadre): string | null {
     : `PNG/JPEG : le cadre de la sélection est un RECADRAGE, pas un détourage — un trait non sélectionné passe dedans et y sera. Le SVG et le PDF, eux, n'exportent que la sélection.`
 }
 
+// L'ÉTAT DU DEVIS DES TRAITS ÉCRITS À LA FENÊTRE (B59-bis) — déclaré AVANT
+// `installExport`, qui calcule un premier devis pendant son installation (TDZ,
+// leçon n°11). Ses fonctions sont avec l'export SVG, plus bas.
+interface DevisFenetre {
+  /** La clé : le repère (`echelle` … `ty`) et ce du trait dont le contour écrit
+   * dépend, comparés champ par champ — pas de chaîne à bâtir par trait. */
+  echelle: number
+  deg: number
+  w: number
+  h: number
+  tx: number
+  ty: number
+  drawZoom: number
+  color: string
+  alpha: number
+  verrou: boolean
+  gen: number
+  points: Float32Array
+  brush: BrushOptions
+  svg: number
+  pdf: number
+}
+const devisFenetreMemo = new WeakMap<TraitRec, DevisFenetre>()
+const DEVIS_BUDGET_MS = 2
+/** Le second délai : au-delà, un trait en attente compte l'INFINI, sans même
+ * son majorant. Les deux tiennent la première tâche du devis sous ~8 ms, le
+ * reste de l'inventaire compris (mesuré, banc I). */
+const DEVIS_MAJORANT_MS = 3
+/** Le budget en vigueur : `DEVIS_BUDGET_MS`, sauf au banc (`__encre.exportDevisBudget`,
+ * 0 = tout au majorant, pour le mettre face au fichier). */
+let devisBudgetMs = DEVIS_BUDGET_MS
+/** La durée d'une tâche du compte poursuivi. */
+const DEVIS_TRANCHE_MS = 2.5
+/** Le compte exact en cours, poursuivi en tâches courtes : sa pose (le repère
+ * du cadre), les traits qu'il reste à compter, et ceux qui attendent sa fin. */
+let devisTravail: { cadre: ExportCadre; cle: string; n: number; rp: RepereVectoriel; file: TraitRec[]; i: number } | null = null
+let devisAttentes: Array<() => void> = []
+/** Les tâches du devis, pour `banc:export-zoom` (I) : quand, combien de temps,
+ * sous un geste ou non, et si elles ont travaillé ou cédé. */
+const devisJournal: Array<{ t: number; ms: number; geste: boolean; travail: boolean }> = []
+/** Un export qui attend déjà le compte : un second clic n'en lance pas un autre. */
+let exportEnAttente = false
+/** CONTRE-PREUVES de `banc:export-zoom` (I) : `devisSansGarde` ôte la garde du
+ * geste ; `devisPanne` fait lever le compte d'un trait — une fois (`une`), ou
+ * à chaque fois (`toujours` : un trait qui ferait lever `centerlineFor`, le
+ * fichier compris). Hors production. */
+let devisSansGarde = false
+let devisPanne: 'non' | 'une' | 'toujours' = 'non'
+/** Le compte a échoué depuis la dernière attente : l'export en attente ne
+ * rejuge pas sur le devis (il retomberait sur le même échec, sans fin), il
+ * passe par le compte EXACT de l'écrivain, qui fait remonter l'erreur une fois. */
+let devisEchec = false
+/** Les exports vectoriels échoués, et les passages par le bouton (banc : une
+ * panne permanente = une erreur, pas une boucle). */
+let exportsEchecs = 0
+let exportsAppels = 0
+/** La GÉNÉRATION de la mémoire du devis : un crochet de banc qui change ce que
+ * le fichier écrit l'incrémente, et la mémoire d'avant ne vaut plus. */
+let devisGeneration = 0
+/** Le nombre de fichiers vectoriels écrits par le panneau (banc : un double clic
+ * = un fichier). */
+let exportsVectoriels = 0
+/** CONTRE-PREUVE de `banc:export-zoom` (B59-bis) : vrai = le devis d'avant. Seul
+ * `__encre` l'écrit. */
+let devisSabotage = false
+
 const panneauExport = installExport({
   renderer: app.renderer,
   stage: app.stage,
@@ -28295,38 +28372,76 @@ const panneauExport = installExport({
   // appel vient d'un clic. Aucune liaison de module n'est lue avant l'heure
   // (leçon n°11 : le typecheck ne voit pas cette classe de piège).
   planifier: (cadre, _fond, format) => (format === 'pdf' ? planPdf(cadre) : planSvg(cadre)),
-  /**
-   * L'INDICATEUR AVANT LE GEL. La génération est synchrone et bornée par le
-   * budget : mesurée à 322 ms pour 15 Mo, elle vaudrait ~1 s au plafond de
-   * 48 Mo. « Jamais une frame figée SANS indicateur » (règle UX de Reda) — on
-   * affiche donc le bandeau, on laisse le navigateur PEINDRE une frame, et on
-   * génère seulement ensuite.
-   *
-   * Un `requestAnimationFrame` et non un découpage en tranches : découper la
-   * génération demanderait un générateur repris frame après frame et une barre
-   * de progression réelle, pour un travail qui reste sous la seconde et qui
-   * n'est pas dans le chemin pointeur→pixel. Le coût est nommé au dossier ; si
-   * l'attente se sent au gate, c'est là qu'on découpera.
-   */
-  exporter: (cadre, fond, format) => {
-    const pdf = format === 'pdf'
-    const p = pdf ? planPdf(cadre) : planSvg(cadre)
-    if (p.refus !== null) {
-      toast(p.refus)
-      return
-    }
-    toast(`Génération du ${pdf ? 'PDF' : 'SVG'}… (≈ ${nTraits(p.traits)})`)
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (pdf) {
-          exporterPdf(cadre, fond).catch((err: unknown) => {
-            toast(`Export PDF impossible — ${err instanceof Error ? err.message : String(err)}`)
-          })
-        } else exporterSvg(cadre, fond)
-      })
-    })
-  },
+  exporter: (cadre, fond, format) => exporterVectorielDepuisPanneau(cadre, fond, format),
 })
+/**
+ * L'INDICATEUR AVANT LE GEL. La génération est synchrone et bornée par le
+ * budget : mesurée à 322 ms pour 15 Mo, elle vaudrait ~1 s au plafond de
+ * 48 Mo. « Jamais une frame figée SANS indicateur » (règle UX de Reda) — on
+ * affiche donc le bandeau, on laisse le navigateur PEINDRE une frame, et on
+ * génère seulement ensuite.
+ *
+ * Un `requestAnimationFrame` et non un découpage en tranches : découper la
+ * génération demanderait un générateur repris frame après frame et une barre
+ * de progression réelle, pour un travail qui reste sous la seconde et qui
+ * n'est pas dans le chemin pointeur→pixel. Le coût est nommé au dossier ; si
+ * l'attente se sent au gate, c'est là qu'on découpera.
+ */
+function exporterVectorielDepuisPanneau(cadre: ExportCadre, fond: boolean, format: string): void {
+  exportsAppels++
+  const pdf = format === 'pdf'
+  // Un export attend déjà le compte : un second clic n'en lance pas un autre.
+  if (exportEnAttente) {
+    toast('Calcul du devis… l’export est déjà en attente')
+    return
+  }
+  const p = pdf ? planPdf(cadre) : planSvg(cadre)
+  // Le devis n'est encore qu'un MAJORANT, au-dessus du budget : on ne refuse
+  // pas sur lui (B59-bis) — on attend le compte exact, puis on rejuge.
+  if (p.calcul) {
+    toast('Calcul du devis… l’export partira dès qu’il sera fini')
+    exportEnAttente = true
+    devisEchec = false
+    void attendreDevis().then(() => {
+      exportEnAttente = false
+      // Le compte a échoué : rejuger sur le devis retomberait sur le même échec,
+      // sans fin. L'écrivain compte EXACTEMENT, et son erreur remonte une fois.
+      if (devisEchec) {
+        devisEchec = false
+        genererVectoriel(cadre, fond, pdf, p.traits)
+      } else exporterVectorielDepuisPanneau(cadre, fond, format)
+    })
+    return
+  }
+  if (p.refus !== null) {
+    toast(p.refus)
+    return
+  }
+  genererVectoriel(cadre, fond, pdf, p.traits)
+}
+
+/** La génération du fichier, une frame après l'indicateur (cf. ci-dessus). Le
+ * refus et le compte exact sont ceux de l'écrivain (`exporterSvg`,
+ * `exporterPdf`) ; une erreur y est dite UNE fois. */
+function genererVectoriel(cadre: ExportCadre, fond: boolean, pdf: boolean, traits: number): void {
+  toast(`Génération du ${pdf ? 'PDF' : 'SVG'}… (≈ ${nTraits(traits)})`)
+  const echec = (err: unknown): void => {
+    exportsEchecs++
+    toast(`Export ${pdf ? 'PDF' : 'SVG'} impossible — ${err instanceof Error ? err.message : String(err)}`)
+  }
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (pdf) exporterPdf(cadre, fond).catch(echec)
+      else {
+        try {
+          exporterSvg(cadre, fond)
+        } catch (err) {
+          echec(err)
+        }
+      }
+    })
+  })
+}
 const exporteur = panneauExport.exporteur
 /** Recalcule le devis du panneau depuis l'EXTÉRIEUR : une région validée ou une
  * sélection faite changent le cadre sans que le panneau ait rien vu passer. */
@@ -30343,6 +30458,245 @@ installTexte(
 
 // ——————————— EXPORT SVG (vague 7, T6) ———————————
 
+/** Le cadre d'un export vectoriel : sa taille, l'échelle et l'angle de la vue,
+ * et la place d'un point monde dans la page. Lu par `sourceVectorielle` (le
+ * fichier) et par `inventaireVectoriel` (le devis) — le même repère pour les
+ * deux, sans quoi le devis jugerait un autre placement que celui écrit. */
+interface RepereVectoriel {
+  echelle: number
+  deg: number
+  w: number
+  h: number
+  mapX: (x: number, y: number) => number
+  mapY: (x: number, y: number) => number
+  vue: [number, number, number, number] | null
+}
+
+function repereVectoriel(cadre: ExportCadre): RepereVectoriel | null {
+  const echelle = cadre === 'vue' ? camera.zoom : 1
+  const deg = cadre === 'vue' ? (camera.angle * 180) / Math.PI : 0
+  if (cadre === 'vue') {
+    return {
+      echelle,
+      deg,
+      w: app.renderer.screen.width,
+      h: app.renderer.screen.height,
+      mapX: (x, y) => camera.worldToScreenX(x, y),
+      mapY: (x, y) => camera.worldToScreenY(x, y),
+      vue: camera.viewWorldBounds(),
+    }
+  }
+  const b = rectangleCadre(cadre)
+  if (!b) return null
+  return {
+    echelle,
+    deg,
+    w: b.x1 - b.x0,
+    h: b.y1 - b.y0,
+    mapX: (x) => x - b.x0,
+    mapY: (_x, y) => y - b.y0,
+    // Le cadre RÉGION coupe : les traits qui n'y passent pas n'ont rien à faire
+    // dans le fichier (le `viewBox` les masquerait, mais on les aurait écrits).
+    vue: cadre !== 'tout' ? [b.x0, b.y0, b.x1, b.y1] : null,
+  }
+}
+
+/**
+ * L'ÉTENDUE ÉCRITE d'un trait autour de son ancre, en px de dessin : sa boîte
+ * locale (`minX`…`maxY`, des centres) et le plus grand rayon qu'il puisse
+ * porter — le second critère de B59 (`regimeOrigine`), lu À L'IDENTIQUE par le
+ * fichier et par le devis. Un majorant, jamais un minorant : le rayon du corps
+ * vaut au plus `max(size, minRadius)` (`rayonCorps`, tessellate.ts), fois
+ * `radiusScale` ; un rayon BAKÉ se lit dans ses points.
+ */
+function etendueEcrite(s: TraitRec, echelle: number): number {
+  return Math.max(Math.abs(s.minX), Math.abs(s.maxX), Math.abs(s.minY), Math.abs(s.maxY)) + rayonMaxEcrit(s, echelle)
+}
+
+function rayonMaxEcrit(s: TraitRec, echelle: number, o: BrushOptions = tessOptionsFor(s, echelle)): number {
+  let r = Math.max(o.size, o.minRadius ?? 0.35)
+  if (o.bakedRadius) {
+    for (let i = 2; i < s.points.length; i += 3) if (s.points[i]! > r) r = s.points[i]!
+  }
+  return r * Math.max(1, o.radiusScale ?? 1)
+}
+
+/** UN trait tel que le fichier l'écrit : sa ligne centrale, son placement dans
+ * la page, recalé près du cadre quand il le faut (B59). Le seul constructeur —
+ * pour le fichier (`sourceVectorielle`) et pour le devis des traits écrits à la
+ * fenêtre (`inventaireVectoriel`, B59-bis). */
+function traitVectoriel(s: TraitRec, rp: RepereVectoriel): TraitVectoriel | null {
+  const ligne = centerlineFor(s.points, tessOptionsFor(s, rp.echelle))
+  if (ligne.x.length === 0) return null
+  // B59 : l'origine locale recalée près du cadre quand elle en est loin.
+  return recalerPresDuCadre({
+    x: ligne.x,
+    y: ligne.y,
+    r: ligne.r,
+    tx: rp.mapX(s.originX, s.originY),
+    ty: rp.mapY(s.originX, s.originY),
+    deg: rp.deg,
+    k: rp.echelle / s.drawZoom,
+    couleur: s.color,
+    alpha: s.alpha,
+    ...(s.brush.echantillonnage === 2 ? { tangentes: true } : {}),
+    // B58 : les plans de coupe d'un morceau OPAQUE (même condition que
+    // l'écran, `netCut` de `tessOptionsFor`) — ses bouts sont tranchés.
+    ...(ligne.coupe !== undefined ? { coupe: ligne.coupe } : {}),
+  }, rp.w, rp.h, etendueEcrite(s, rp.echelle))
+}
+
+/**
+ * LES OCTETS D'UN TRAIT ÉCRIT À LA FENÊTRE, dans les deux formats, MÉMORISÉS
+ * par trait : le devis se recalcule à chaque réglage du panneau, et compter
+ * exactement demande la ligne centrale (mesuré : ~250 ms à froid pour 2 500
+ * traits à ×1000, 3 ms en mémoire). La clé est tout ce dont le contour écrit dépend — le placement (repère
+ * de la vue, ancre), et l'IDENTITÉ des points et de la brosse, que les
+ * écrivains du document remplacent sans jamais les modifier en place.
+ */
+
+/** Le compte exact déjà mémorisé et encore valable, ou `null`. */
+function devisMemorise(s: TraitRec, rp: RepereVectoriel): { svg: number; pdf: number } | null {
+  const m = devisFenetreMemo.get(s)
+  if (m === undefined || m.gen !== devisGeneration || m.points !== s.points || m.brush !== s.brush) return null
+  return m.echelle === rp.echelle && m.deg === rp.deg && m.w === rp.w && m.h === rp.h &&
+    m.drawZoom === s.drawZoom && m.color === s.color && m.alpha === s.alpha && m.verrou === s.thicknessLocked &&
+    m.tx === rp.mapX(s.originX, s.originY) && m.ty === rp.mapY(s.originX, s.originY)
+    ? m
+    : null
+}
+
+function octetsALaFenetre(s: TraitRec, rp: RepereVectoriel): { svg: number; pdf: number } {
+  const m = devisMemorise(s, rp)
+  if (m !== null) return m
+  if (devisPanne !== 'non') {
+    if (devisPanne === 'une') devisPanne = 'non'
+    throw new Error('panne forcée du devis (banc)')
+  }
+  const t = traitVectoriel(s, rp)
+  const n: DevisFenetre = {
+    echelle: rp.echelle, deg: rp.deg, w: rp.w, h: rp.h,
+    tx: rp.mapX(s.originX, s.originY), ty: rp.mapY(s.originX, s.originY),
+    drawZoom: s.drawZoom, color: s.color, alpha: s.alpha, verrou: s.thicknessLocked, gen: devisGeneration,
+    points: s.points, brush: s.brush,
+    svg: t === null ? 0 : octetsTraitSvg(t), pdf: t === null ? 0 : octetsTraitPdf(t),
+  }
+  devisFenetreMemo.set(s, n)
+  return n
+}
+
+/**
+ * LE BUDGET DE TEMPS DU DEVIS (B59-bis, règle n°1 : rien ne gèle). Le devis se
+ * recalcule à l'ouverture du panneau et à chaque réglage ; compter un trait
+ * fenêtré exactement coûte sa ligne centrale (~0,1 ms à ×1000, 250 ms pour
+ * 2 500 traits, mesuré). Au-delà de `DEVIS_BUDGET_MS`, les traits restants
+ * passent à leur MAJORANT (`majorantFenetre`, sans tesseller), le devis devient
+ * une ESTIMATION LARGE, et le compte exact se POURSUIT en tâches de même durée
+ * (`poursuivreDevis`) jusqu'à rafraîchir le panneau. Un refus ne se fonde
+ * jamais sur le majorant : l'export, lui, ATTEND le compte (`attendreDevis`).
+ */
+
+function majorantDevis(s: TraitRec, rp: RepereVectoriel): number {
+  const k = rp.echelle / s.drawZoom
+  const o = tessOptionsFor(s, rp.echelle)
+  let rMin = Math.min(o.minRadius ?? 0.35, 0.05)
+  if (o.bakedRadius) {
+    for (let i = 2; i < s.points.length; i += 3) if (s.points[i]! < rMin) rMin = s.points[i]!
+  }
+  const fen = fenetreDuCadre(rp.mapX(s.originX, s.originY), rp.mapY(s.originX, s.originY), rp.deg, k, rp.w, rp.h)
+  // Un sommet écrit : deux nombres du repère RECALÉ (de la taille de la fenêtre),
+  // à `decimalesPour(k)` décimales, leurs signes, points et séparateurs.
+  const entier = Math.max(1, Math.ceil(Math.log10(Math.max(fen[2] - fen[0], fen[3] - fen[1]) + 1)))
+  return majorantFenetre(s.points, fen, {
+    rayon: rayonMaxEcrit(s, rp.echelle, o),
+    rayonMin: Math.max(rMin, 1e-6) * Math.min(1, o.radiusScale ?? 1),
+    k,
+    qualite: Math.min(20, Math.sqrt(Math.min(Math.max(o.detail ?? 1, 1), 1e6))),
+    entete: 256 + s.color.length,
+    octetsSommet: 2 * (entier + decimalesPour(k) + 3) + 4,
+  })
+}
+
+
+function clePose(cadre: ExportCadre, rp: RepereVectoriel): string {
+  return `${cadre}|${rp.echelle}|${rp.deg}|${rp.w}|${rp.h}|${rp.mapX(0, 0)}|${rp.mapY(0, 0)}`
+}
+
+function poursuivreDevis(cadre: ExportCadre, rp: RepereVectoriel, file: TraitRec[]): void {
+  const deja = devisTravail !== null
+  devisTravail = { cadre, cle: clePose(cadre, rp), n: strokes.length, rp, file, i: 0 }
+  if (!deja) setTimeout(trancheDevis, 0)
+}
+
+/** Fin du compte (fini, abandonné ou en panne) : l'attente de l'export repart. */
+function libererDevis(): void {
+  devisTravail = null
+  for (const f of devisAttentes.splice(0)) f()
+}
+
+/**
+ * UNE TÂCHE DU COMPTE EXACT, de `DEVIS_TRANCHE_MS` au plus. Elle CÈDE la main
+ * au geste (règle n°1 : à 120 Hz, la frame d'encre dure 8,3 ms — garde de
+ * B59-bis) et se SUSPEND, sans abandonner, quand personne n'attend son
+ * résultat : panneau d'export fermé et aucun export en attente. La mémoire par
+ * trait garde ce qui est fait.
+ */
+function trancheDevis(): void {
+  const w = devisTravail
+  if (w === null) return
+  const t0 = performance.now()
+  const pendantGeste = gestureActive()
+  if ((pendantGeste && !devisSansGarde) || (!panneauExportOuvert() && devisAttentes.length === 0)) {
+    devisJournal.push({ t: t0, ms: performance.now() - t0, geste: pendantGeste, travail: false })
+    if (devisJournal.length > 512) devisJournal.shift()
+    setTimeout(trancheDevis, 100)
+    return
+  }
+  try {
+    const rpNow = repereVectoriel(w.cadre)
+    // La pose ou le document ont changé : le travail est abandonné (la mémoire
+    // par trait garde ce qui est fait ; le prochain devis repartira de là).
+    if (rpNow === null || clePose(w.cadre, rpNow) !== w.cle || strokes.length !== w.n) {
+      libererDevis()
+      return
+    }
+    while (w.i < w.file.length && performance.now() - t0 < DEVIS_TRANCHE_MS) octetsALaFenetre(w.file[w.i++]!, w.rp)
+    devisJournal.push({ t: t0, ms: performance.now() - t0, geste: pendantGeste, travail: true })
+    if (devisJournal.length > 512) devisJournal.shift()
+    if (w.i < w.file.length) {
+      setTimeout(trancheDevis, 0)
+      return
+    }
+    libererDevis()
+    // Le panneau relit son devis, désormais exact (la mémoire). Jamais sous un
+    // geste : la garde ci-dessus vient de le vérifier, dans la même tâche.
+    majLectureExport()
+  } catch (err) {
+    // Une panne ne doit pas laisser l'export suivant attendre à jamais.
+    devisEchec = true
+    libererDevis()
+    console.error('Devis vectoriel interrompu —', err)
+  }
+}
+
+function panneauExportOuvert(): boolean {
+  return document.getElementById('actions')?.classList.contains('ouvert') === true
+}
+
+/** La fin du compte en cours (immédiate s'il n'y en a pas). */
+function attendreDevis(): Promise<void> {
+  return devisTravail === null ? Promise.resolve() : new Promise((r) => devisAttentes.push(r))
+}
+
+/** Le fichier écrira-t-il ce trait À LA FENÊTRE (`regimeOrigine` = 2) ? Le
+ * prédicat de l'écriture, sur les mêmes entrées, sans tesseller (O(1) ; O(points)
+ * pour un rayon baké). */
+function fenetreDuDevis(s: TraitRec, rp: RepereVectoriel): boolean {
+  if (devisSabotage) return false
+  const k = rp.echelle / s.drawZoom
+  return regimeOrigine(rp.mapX(s.originX, s.originY), rp.mapY(s.originX, s.originY), k, () => etendueEcrite(s, rp.echelle), rp.w, rp.h) === 2
+}
+
 /**
  * Le document, tel que `svg.ts` a besoin de le voir. Rien du moteur ne franchit
  * la frontière : ni `StrokeRec`, ni la caméra, ni les champs de chunks — juste
@@ -30361,32 +30715,13 @@ installTexte(
  * aurait écrasées.
  */
 function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'pdf'): SvgSource | null {
-  const echelle = cadre === 'vue' ? camera.zoom : 1
-  const deg = cadre === 'vue' ? (camera.angle * 180) / Math.PI : 0
-  let w = 0
-  let h = 0
-  let mapX: (x: number, y: number) => number
-  let mapY: (x: number, y: number) => number
-  let vue: [number, number, number, number] | null = null
-  if (cadre === 'vue') {
-    w = app.renderer.screen.width
-    h = app.renderer.screen.height
-    mapX = (x, y) => camera.worldToScreenX(x, y)
-    mapY = (x, y) => camera.worldToScreenY(x, y)
-    vue = camera.viewWorldBounds()
-  } else {
-    const b = rectangleCadre(cadre)
-    if (!b) return null
-    w = b.x1 - b.x0
-    h = b.y1 - b.y0
-    mapX = (x) => x - b.x0
-    mapY = (_x, y) => y - b.y0
-    // Le cadre RÉGION coupe : les traits qui n'y passent pas n'ont rien à faire
-    // dans le fichier (le `viewBox` les masquerait, mais on les aurait écrits).
-    if (cadre !== 'tout') vue = [b.x0, b.y0, b.x1, b.y1]
-  }
+  const rp = repereVectoriel(cadre)
+  if (rp === null) return null
+  const { w, h, vue } = rp
   const calques: CalqueVectoriel[] = []
-  const inv = inventaireVectoriel(cadre, format)
+  // Le FICHIER compte exactement, sans budget : c'est sur ce devis-là que
+  // l'écrivain refuse ou écrit (`exporterSvg`, `exporterPdf`).
+  const inv = inventaireVectoriel(cadre, format, true)
   for (const rec of stack.layers()) {
     if (!stack.visibleById(rec.id)) continue
     const dedans = strokes.filter(
@@ -30400,24 +30735,8 @@ function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'p
       // COMPTE et l'annonce (`inventaireVectoriel`) — jamais perdu en silence.
       if (s.forme !== undefined) continue
       if (vue !== null && horsCadre(s, vue)) continue
-      const ligne = centerlineFor(s.points, tessOptionsFor(s, echelle))
-      if (ligne.x.length === 0) continue
-      // B59 : l'origine locale recalée près du cadre quand elle en est loin.
-      traits.push(recalerPresDuCadre({
-        x: ligne.x,
-        y: ligne.y,
-        r: ligne.r,
-        tx: mapX(s.originX, s.originY),
-        ty: mapY(s.originX, s.originY),
-        deg,
-        k: echelle / s.drawZoom,
-        couleur: s.color,
-        alpha: s.alpha,
-        ...(s.brush.echantillonnage === 2 ? { tangentes: true } : {}),
-        // B58 : les plans de coupe d'un morceau OPAQUE (même condition que
-        // l'écran, `netCut` de `tessOptionsFor`) — ses bouts sont tranchés.
-        ...(ligne.coupe !== undefined ? { coupe: ligne.coupe } : {}),
-      }, w, h))
+      const t = traitVectoriel(s, rp)
+      if (t !== null) traits.push(t)
     }
     calques.push({ nom: rec.name, opacite: rec.opacity, blend: rec.blend, traits })
   }
@@ -30454,7 +30773,8 @@ function retenuParCadre(s: StrokeRec, cadre: ExportCadre): boolean {
   return cadre !== 'selection' || selected.has(s)
 }
 
-function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): InventaireVectoriel {
+function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = false): InventaireVectoriel {
+  const t0 = performance.now()
   const vue =
     cadre === 'vue'
       ? camera.viewWorldBounds()
@@ -30472,9 +30792,14 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
   let traits = 0
   let pointsBruts = 0
   let pointsPonderes = 0
+  let octetsFenetre = 0
+  const enAttente: TraitRec[] = []
   // L'échelle de `sourceVectorielle`, la même : `k = echelle / drawZoom` décide
   // des décimales d'un trait, donc de son poids dans le fichier.
   const echelle = cadre === 'vue' ? camera.zoom : 1
+  // B59-bis : le repère du FICHIER, pour reconnaître les traits qu'il écrira à
+  // la fenêtre (`fenetreDuDevis`). Sans repère, tout est compté : un majorant.
+  const rp = repereVectoriel(cadre)
   let gommes = 0
   let alphaLock = 0
   let doux = 0
@@ -30515,11 +30840,40 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     }
     traits++
     pointsBruts += s.points.length / 3
-    pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelle / s.drawZoom)
+    // Un trait écrit À LA FENÊTRE (B59) ne porte dans le fichier que ce qui la
+    // touche, et combien ne se lit pas dans ses points : la longueur du bord
+    // courbe qu'on y voit, échantillonné à 0,01 px, et les sous-points de la
+    // spline. Il est donc compté EXACTEMENT, par le constructeur et l'écrivain
+    // du fichier (B59-bis) — lui seul, une poignée au fond du zoom. Les autres :
+    // leurs points, comme avant, au bit.
+    if (rp !== null && fenetreDuDevis(s, rp)) {
+      const m = devisMemorise(s, rp)
+      if (m !== null) octetsFenetre += m[format]
+      else if (exact) octetsFenetre += octetsALaFenetre(s, rp)[format]
+      else if (performance.now() - t0 < devisBudgetMs) {
+        // Le devis du PANNEAU ne lève jamais (il se recalcule à chaque réglage) :
+        // un trait qui fait lever son compte passe en attente, et l'export, lui,
+        // passera par le compte exact de l'écrivain.
+        try {
+          octetsFenetre += octetsALaFenetre(s, rp)[format]
+        } catch (err) {
+          devisEchec = true
+          console.error('Devis vectoriel : un trait n’a pas pu être compté —', err)
+          octetsFenetre += Infinity
+          enAttente.push(s)
+        }
+      } else {
+        // Le majorant lui-même a un prix (ses points) : passé le second délai,
+        // le trait compte l'INFINI — le devis dit « calcul… », sans refuser.
+        octetsFenetre += performance.now() - t0 < DEVIS_MAJORANT_MS ? majorantDevis(s, rp) : Infinity
+        enAttente.push(s)
+      }
+    } else pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelle / s.drawZoom)
     if (s.alphaLocked) alphaLock++
     if (s.brush.couverture !== undefined) doux++
   }
-  return { traits, pointsBruts, pointsPonderes, gommes, alphaLock, ecretes, doux, aplats, images, blendsPerdus, opacitesGroupe }
+  if (enAttente.length > 0 && rp !== null) poursuivreDevis(cadre, rp, enAttente)
+  return { traits, pointsBruts, pointsPonderes, octetsFenetre, fenetresEnAttente: enAttente.length, gommes, alphaLock, ecretes, doux, aplats, images, blendsPerdus, opacitesGroupe }
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
@@ -30586,6 +30940,7 @@ async function exporterPdf(cadre: ExportCadre, fond: boolean): Promise<{
   })
   const ms = +(performance.now() - t0).toFixed(1)
   const blob = new Blob([octets as BlobPart], { type: 'application/pdf' })
+  exportsVectoriels++
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -30640,6 +30995,7 @@ function exporterSvg(cadre: ExportCadre, fond: boolean): {
   const p = (n: number): string => String(n).padStart(2, '0')
   const nom = `encre-${j.getFullYear()}-${p(j.getMonth() + 1)}-${p(j.getDate())}.svg`
   const blob = new Blob([texte], { type: 'image/svg+xml' })
+  exportsVectoriels++
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -35042,15 +35398,56 @@ app.ticker.add(
   pdfCercle: (r = 100) => pdfCercleSelfTest(r),
   /** CONTRE-PREUVE de B58 (`banc:pdf-union`) : `sans-plan` rend les bouts ronds
    * d'avant le tranchage, `plan-infini` l'option (B) écartée. Hors production. */
-  coupeExportSabotage: (m: 'aucun' | 'sans-plan' | 'plan-infini') => saboterCoupeExport(m),
+  coupeExportSabotage: (m: 'aucun' | 'sans-plan' | 'plan-infini') => {
+    saboterCoupeExport(m)
+    devisGeneration++
+  },
   /** CONTRE-PREUVE des décimales d'export (`banc:export-zoom`) : `formule-inverse`
    * rend la formule d'avant, `zeros-entiers` l'ancien retrait de zéros. Hors
    * production. */
-  exportDecimalesSabotage: (m: 'aucun' | 'formule-inverse' | 'zeros-entiers') => saboterDecimales(m),
+  exportDecimalesSabotage: (m: 'aucun' | 'formule-inverse' | 'zeros-entiers') => {
+    saboterDecimales(m)
+    devisGeneration++
+  },
   /** CONTRE-PREUVES de B59 (`banc:export-zoom`) : `sans-recalage` rend le
    * fichier d'avant, `sans-fenetre` le recalage seul, `ancre-seule` le seul
-   * critère de l'ancre. Hors production. */
-  exportOriginesSabotage: (m: 'aucun' | 'sans-recalage' | 'sans-fenetre' | 'ancre-seule') => saboterOrigines(m),
+   * critère de l'ancre, `fenetre-pleine` la fenêtre couverte écrite primitive
+   * par primitive, `pleine-avant-coupe` la couverture jugée avant les plans de
+   * coupe (B59-bis). Hors production. */
+  exportOriginesSabotage: (m: SabotageOrigines) => {
+    saboterOrigines(m)
+    // Ce que le fichier écrit vient de changer : la mémoire du devis ne vaut plus.
+    devisGeneration++
+  },
+  /** CONTRE-PREUVE de B59-bis : vrai = le devis compte tous les points d'un
+   * trait écrit à la fenêtre, le devis d'avant. Hors production. */
+  exportDevisSabotage: (on: boolean) => {
+    devisSabotage = on
+    devisGeneration++
+  },
+  /** Le devis B59-bis : un compte exact est-il en cours, et les durées (ms) de
+   * ses dernières tâches. */
+  devisEnCours: () => devisTravail !== null,
+  exportDevisBudget: (ms: number) => {
+    devisBudgetMs = ms
+  },
+  devisTranches: () => devisJournal.filter((e) => e.travail).map((e) => e.ms),
+  devisJournal: () => devisJournal.slice(),
+  /** Attend la fin du compte en cours — en ATTENDANT, comme un export : le compte
+   * ne se suspend pas, panneau fermé. */
+  devisAttendre: () => attendreDevis(),
+  exportDevisSansGarde: (on: boolean) => {
+    devisSansGarde = on
+  },
+  exportDevisPanne: (on: boolean | 'une' | 'toujours' = true) => {
+    devisPanne = on === true ? 'une' : on === false ? 'non' : on
+  },
+  /** Le bouton « Exporter » du panneau, en vectoriel, et le compte des fichiers
+   * qu'il a écrits. */
+  exportVectorielPanneau: (cadre: ExportCadre, fond: boolean, format: 'svg' | 'pdf') => exporterVectorielDepuisPanneau(cadre, fond, format),
+  exportsVectoriels: () => exportsVectoriels,
+  exportsEchecs: () => exportsEchecs,
+  exportsAppels: () => exportsAppels,
   /**
    * CADRE D'EXPORT (vague 7, T8). `region()` est une LECTURE — le mode est-il
    * ouvert, et quel rectangle monde est retenu ; `regionOuvrir` passe par le

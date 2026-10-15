@@ -1378,7 +1378,52 @@
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
-- [ ] **B59-bis — LE DEVIS SURESTIME L'EXPORT D'UN TRAIT RECALÉ, ET UN FAUX « BUDGET DÉPASSÉ » BLOQUE L'EXPORT (2026-10-15, tranche `b59-origines`).**
+- [x] **B59-bis — SOLDÉE (2026-10-15, tranche `b59bis-devis`).** Le modèle par segments (l'option A d'origine) ne
+  tenait pas, MESURÉ dans l'app (16 traits, 4 brosses, ×100 à ×10⁶) : devis/fichier de ×0,08 à ×7,7. Deux causes qu'un
+  poids par point ne voit pas : (1) quand la fenêtre tombe DANS l'encre, chaque disque et chaque quad qui la couvre
+  s'y découpait en le MÊME rectangle — des dizaines par trait, au gré des sous-points de la spline (jusqu'à 80 par point
+  de la main à `detail` ≥ 400) ; (2) le BORD COURBE visible, échantillonné à 0,01 px de page (ce qui rend Chrome
+  juste, B59-ter), coûte √(R / tolérance) sommets — 175 pour un bout rond à ×10⁴. Remède en deux pièces :
+  (a) LA FENÊTRE PLEINE (`emettreContour`) — une passe muette cherche une primitive FINALE (après les plans de coupe de
+  B58) qui couvre la fenêtre ; si elle existe, le trait n'écrit que ce rectangle (exact : un trait est UN chemin en règle
+  non nulle, aux primitives de même sens, d'UNE couleur et d'UN alpha dans le fichier — ni opacité par segment ni
+  pression en alpha, les traits doux sortent nets et les aplats ne passent pas par là ; 0 désaccord sur 540 000
+  échantillons, coupes et translucide compris, primitives 2 293 → 297 ; contre-preuve `pleine-avant-coupe`, la
+  couverture jugée avant la coupe : la vue à ×10⁶ sur le bout tranché par la gomme s'encre en entier, scène J) ; (b) LE DEVIS EXACT des
+  seuls traits que le fichier écrira à la fenêtre : `inventaireVectoriel` lit le prédicat de l'écriture
+  (`regimeOrigine`, PARTAGÉ avec `recalerPresDuCadre`, sur la même étendue `etendueEcrite` et le même repère
+  `repereVectoriel`), puis compte leurs octets par le constructeur et l'écrivain du fichier (`traitVectoriel`,
+  `octetsTraitSvg`, `octetsTraitPdf` — le PDF AVANT compression, un majorant), MÉMORISÉS par trait
+  (`octetsALaFenetre`). Les autres traits : leurs points, comme avant, au bit. PREUVES (`banc:export-zoom`, patch
+  108/0, base 53ce3f5 104/4) : I, 2 500 traits de 100 points qui croisent tous la vue à ×1000 — la base REFUSE
+  (« Ce SVG ferait environ 59,7 Mo », « Ce PDF … 44,0 Mo »), le patch accepte, fichiers de 400 Ko (SVG, 160 o par
+  trait) et 2,5 Ko (PDF) ; contre-preuves « devis d'avant » (refus) et `fenetre-pleine` (408 o par trait) ; F′ SVG :
+  devis = fichier moins son en-tête (×0,94, ≤ ×2 tenu), F′ PDF ×2,57 (le flux brut contre le flux comprimé : un
+  majorant, l'écart de la compression n'est pas modélisé ; ×84 avant). LE TEMPS (règle n°1) : compter exactement 2 500
+  traits fenêtrés coûte ~250 ms — le devis a donc un BUDGET : 2 ms de comptes exacts, puis le MAJORANT sûr
+  (`majorantFenetre`, sans tesseller : segments qui touchent la fenêtre × sous-points de spline × sommets d'un disque
+  à cheval) jusqu'à 3 ms, puis l'infini ; le panneau dit « ≈ au plus … (estimation large) » ou « ⏳ Calcul du
+  devis… », et le compte exact se POURSUIT en tâches de 2,5 ms (`trancheDevis`, abandonnées si la pose ou le document
+  changent) jusqu'à rafraîchir le panneau. Garde de B59-bis (bloquante, règle n°1) : une tâche CÈDE au geste
+  (`gestureActive()`, reprise 100 ms plus tard) et se SUSPEND quand personne n'attend son résultat (panneau fermé, aucun
+  export en attente) ; une panne libère l'attente (`try`), et l'export qui attendait passe alors par le compte EXACT de l'écrivain — une exception déterministe remonte UNE fois, sans boucle (`devisEchec`) ; le devis du panneau, lui, ne lève jamais (un trait qui fait lever son compte passe en attente) ; un second clic pendant le calcul ne lance pas un second
+  export (`exportEnAttente`) ; un crochet de banc qui change ce que le fichier écrit incrémente `devisGeneration`. Un refus ne se fonde jamais sur le majorant : l'export ATTEND le compte
+  (`attendreDevis`) ; le fichier, lui, compte toujours exactement. Mesuré (scène I) : ~100 tâches, la plus longue
+  2,7 ms ; sous un tracé de 60 déplacements, 0 tâche au travail sur 327 (la garde, 0,1 ms au plus ; sans elle, 96
+  tâches au travail) ; une panne forcée laisse partir l'export suivant ; un double clic écrit un seul fichier ; DEUX SEUILS, la propriété réelle (arbitrage du 15/10) : la PREMIÈRE tâche de la session paie la compilation du code (JIT, ~8-10 ms) — un accroc d'environ une frame, une fois, à l'ouverture d'un panneau, jamais sous un tracé —, ≤ 32 ms (mesuré 14 à 29 ms sous une charge de 13 à 30) ; toute tâche SUIVANTE, pose neuve comprise, ≤ 16 ms (mesuré 5 à 11 ms) ; le
+  devis final exact, 1 à 5 ms. Le majorant reste au-dessus de l'exact sur les 32 visées du corpus — de très loin
+  (jusqu'à ×10⁶) : il ne sert qu'à ne jamais geler ni refuser à tort. Bit (Node, base contre patch) : 0 différence sur 2 592 cas à
+  k = 0,37, 1 et 10 ; à k = 1000, 257 des 864 fichiers changent — la fenêtre pleine. RESTE : B59-quater. Texte
+  d'origine conservé ci-dessous.
+- [ ] **B59-quater — LE DEVIS D'UN TRAIT ENTIER SOUS-ESTIME LES TRAITS COURBES DÈS k ≈ 100 (2026-10-15, tranche `b59bis-devis`, préexistant) — PRIORITAIRE (un devis SOUS le fichier peut laisser passer un export trop gros pour l'Air 8 Go).**
+  Mesuré sur la BASE 53ce3f5 : un trait courbe vu à ×100, devis 7 Ko pour un fichier de 14,6 Ko (×0,48). La spline
+  passe de 1 à `min(80, 10 · √k)` sous-points par point de la main dans les virages (`smoothCenterline`, qualité
+  `min(20, √detail)`, `detail = k`), et le devis ne pondère que les décimales (`poidsDecimales`). `banc:export-zoom`
+  F ne le voit pas : ses traits sont droits. Le défaut inverse de B59-bis : un gros document courbe exporté entre ×100
+  et le seuil de la fenêtre peut dépasser le budget sans que le devis le dise. Remède pressenti : pondérer par le
+  nombre de sous-points que la spline fera (les angles bruts, O(points), sans tesseller), mesuré au semis comme
+  `POIDS_DECIMALES`.
+- [x] ~~**B59-bis — LE DEVIS SURESTIME L'EXPORT D'UN TRAIT RECALÉ, ET UN FAUX « BUDGET DÉPASSÉ » BLOQUE L'EXPORT (2026-10-15, tranche `b59-origines`).**~~
   Depuis B59, un trait dont l'ancre est à plus de 16 cadres du centre n'écrit que ce qui touche la fenêtre du cadre ;
   `inventaireVectoriel` (`main.ts`) compte encore TOUS ses points. Mesuré (`banc:export-zoom` F′, étoile de 24
   diamètres ancrés à 250 px, ×1000) : devis 164 Ko pour un PDF de 1,2 Ko (×84), 222 Ko pour un SVG de 5 Ko (×29). Ce

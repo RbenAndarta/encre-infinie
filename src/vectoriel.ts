@@ -86,8 +86,18 @@ export interface InventaireVectoriel {
   /** Points de la MAIN (pas de contour) — c'est l'unité du devis. */
   pointsBruts: number
   /** Les mêmes, PONDÉRÉS par le poids de leurs décimales (`poidsDecimales`) :
-   * c'est sur eux que le devis compte les octets. */
+   * c'est sur eux que le devis compte les octets — hors traits écrits à la
+   * fenêtre, comptés à part (`octetsFenetre`). */
   pointsPonderes: number
+  /** Les octets des traits que le fichier écrira À LA FENÊTRE (B59), comptés
+   * EXACTEMENT sur leur contour (B59-bis) : ils n'écrivent que ce qui touche
+   * le cadre, et ce qu'ils en écrivent ne se lit pas dans leurs points. */
+  octetsFenetre: number
+  /** Ceux de ces traits que le devis n'a pas encore comptés exactement (son
+   * budget de temps, ~8 ms, était épuisé) : comptés à leur MAJORANT
+   * (`majorantFenetre`) en attendant que le comptage, poursuivi en tâches
+   * courtes, les rattrape. Non nul : le devis est une ESTIMATION LARGE. */
+  fenetresEnAttente: number
   gommes: number
   alphaLock: number
   ecretes: string[]
@@ -112,6 +122,12 @@ export interface PlanVectoriel {
   points: number
   octets: number
   refus: string | null
+  /** Le devis est une estimation LARGE (des traits comptés au majorant, B59-bis) :
+   * il reste au-dessus du fichier, sans être encore le compte exact. */
+  large: boolean
+  /** Le majorant dépasse le budget avant que le compte exact soit fini : pas de
+   * refus — un refus ne se fonde jamais sur le seul majorant —, l'export ATTEND. */
+  calcul: boolean
   avertissements: string[]
   lecture: string
   lecturesUi: string[]
@@ -229,8 +245,8 @@ export function poidsDecimales(format: 'svg' | 'pdf', k: number): number {
  * chevauche y est découpé.
  *
  * SEULEMENT QUAND IL LE FAUT, et sur DEUX critères, chacun à `16 ·` (grand côté
- * du cadre) : l'ancre `T` loin du centre, OU des primitives qui s'écrivent loin
- * d'elle (`k · (|x| + r)`, `k · (|y| + r)`) — une ancre près du cadre n'empêche
+ * du cadre) : l'ancre `T` loin du centre, OU un trait qui s'écrit loin d'elle
+ * (`k ·` son étendue : sa boîte locale et son rayon) — une ancre près du cadre n'empêche
  * pas un disque de 10⁶ px de rayon ni un centre à 10⁷ px (garde de B59 ; mesuré :
  * l'ancre sur le flanc d'un trait de rayon 15,84, Chrome peint 13 à 17 %
  * d'encre en trop à ×10⁴ et la page noire à ×10⁵, `banc:export-zoom` H). Sous
@@ -249,33 +265,124 @@ const RECALAGE_SEUIL = 16
  *  - `sans-fenetre` : l'origine recalée, mais les primitives écrites ENTIÈRES —
  *    le recalage seul, qui ne suffisait pas (mesuré : Chrome noircissait encore
  *    une page à ×10⁶, sous un disque de 10⁷ unités de rayon) ;
- *  - `ancre-seule` : le seul critère de l'ancre, sans celui de l'étendue. */
-let sabotageOrigines: 'aucun' | 'sans-recalage' | 'sans-fenetre' | 'ancre-seule' = 'aucun'
-export function saboterOrigines(m: 'aucun' | 'sans-recalage' | 'sans-fenetre' | 'ancre-seule'): void {
+ *  - `ancre-seule` : le seul critère de l'ancre, sans celui de l'étendue ;
+ *  - `fenetre-pleine` : la fenêtre couverte écrite primitive par primitive, comme
+ *    avant B59-bis (cf. `emettreContour`) ;
+ *  - `pleine-avant-coupe` : la couverture jugée sur la primitive AVANT les plans
+ *    de coupe de B58 — un bout tranché qui ne couvre plus la fenêtre la
+ *    remplirait quand même. */
+export type SabotageOrigines = 'aucun' | 'sans-recalage' | 'sans-fenetre' | 'ancre-seule' | 'fenetre-pleine' | 'pleine-avant-coupe'
+let sabotageOrigines: SabotageOrigines = 'aucun'
+export function saboterOrigines(m: SabotageOrigines): void {
   sabotageOrigines = m
 }
 
-export function recalerPresDuCadre(t: TraitVectoriel, w: number, h: number): TraitVectoriel {
-  const cx = w / 2
-  const cy = h / 2
+/**
+ * LE PRÉDICAT DE B59, le seul : l'écriture (`recalerPresDuCadre`) et le DEVIS
+ * (`inventaireVectoriel`, main.ts) le lisent tous les deux, si bien qu'un trait
+ * que le devis compte « à la fenêtre » est un trait que le fichier écrit à la
+ * fenêtre (B59-bis). `etendue` : jusqu'où le trait s'écrit autour de son ancre,
+ * en px de DESSIN (sa boîte locale et son rayon — `etendueEcrite`, main.ts) —
+ * une fonction, lue seulement quand l'ancre est près du cadre (le devis la paie
+ * pour chaque trait de la vue).
+ * Rend 0 (tel quel), 1 (recalé sans fenêtre : la contre-preuve `sans-fenetre`
+ * seulement) ou 2 (recalé ET fenêtré).
+ */
+export function regimeOrigine(tx: number, ty: number, k: number, etendue: () => number, w: number, h: number): 0 | 1 | 2 {
+  if (sabotageOrigines === 'sans-recalage' || !(k > 0)) return 0
   const seuil = RECALAGE_SEUIL * Math.max(w, h, 1)
-  if (sabotageOrigines === 'sans-recalage' || !(t.k > 0)) return t
-  if (Math.abs(t.tx - cx) <= seuil && Math.abs(t.ty - cy) <= seuil) {
-    if (sabotageOrigines === 'ancre-seule') return t
-    // L'ancre est près du cadre : le trait s'écrit-il près d'elle ?
-    let m = 0
-    for (let i = 0; i < t.x.length; i++) {
-      const e = Math.max(Math.abs(t.x[i]!), Math.abs(t.y[i]!)) + Math.max(0, t.r[i]!)
-      if (e > m) m = e
-    }
-    if (!(t.k * m > seuil)) return t
+  const loin = Math.abs(tx - w / 2) > seuil || Math.abs(ty - h / 2) > seuil
+  // L'ancre est près du cadre : le trait s'écrit-il près d'elle ?
+  if (!loin && (sabotageOrigines === 'ancre-seule' || !(k * etendue() > seuil))) return 0
+  return sabotageOrigines === 'sans-fenetre' ? 1 : 2
+}
+
+/**
+ * LA FENÊTRE dans le repère local d'un trait placé par `T`, `deg`, `k` : la
+ * boîte des quatre coins de la page ramenés par `R(−deg) · (coin − T) / k`,
+ * élargie de 5 % et de 2 px de page — elle CONTIENT le cadre, si bien que ce
+ * qu'on découpe hors d'elle ne se voit pas. La même pour l'écriture (repère
+ * recalé) et pour le devis (repère d'origine).
+ */
+export function fenetreDuCadre(tx: number, ty: number, deg: number, k: number, w: number, h: number): [number, number, number, number] {
+  const rad = (deg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const marge = 0.05 * Math.max(w, h) + 2
+  let fx0 = Infinity
+  let fy0 = Infinity
+  let fx1 = -Infinity
+  let fy1 = -Infinity
+  for (const [px, py] of [[-marge, -marge], [w + marge, -marge], [w + marge, h + marge], [-marge, h + marge]] as const) {
+    const ux = (px - tx) / k
+    const uy = (py - ty) / k
+    const lx = cos * ux + sin * uy
+    const ly = -sin * ux + cos * uy
+    if (lx < fx0) fx0 = lx
+    if (lx > fx1) fx1 = lx
+    if (ly < fy0) fy0 = ly
+    if (ly > fy1) fy1 = ly
   }
+  return [fx0, fy0, fx1, fy1]
+}
+
+/**
+ * LE MAJORANT D'UN TRAIT ÉCRIT À LA FENÊTRE (B59-bis), sans tesseller : ce que le
+ * devis compte pour un trait dont le compte exact n'est pas encore fait.
+ * Au-dessus du fichier par construction, au prix d'être large :
+ *  - seuls ses SEGMENTS BRUTS qui touchent la fenêtre (boîte élargie de `rayon`,
+ *    px de dessin) peuvent y écrire quoi que ce soit ;
+ *  - chacun donne au plus `pasMax + 2` sous-points (`smoothCenterline` :
+ *    `min(80, ⌈10 · qualité⌉)` pas dans un virage, plus l'entrée et la sortie),
+ *    donc autant de disques et de quads ;
+ *  - un quad tranché a au plus 10 sommets ; un disque à cheval, au plus
+ *    `π · P / corde + 8` (`P` le périmètre de la fenêtre : l'arc échantillonné
+ *    d'un cercle qui la traverse sans la contenir mesure au plus `π · P` ;
+ *    `corde` la plus courte, au plus petit rayon `rayonMin`), et jamais plus que
+ *    le plafond du secteur (8 192) plus le centre et les coupes ;
+ *  - un sommet coûte au plus `octetsSommet` (deux nombres à `dec` décimales).
+ * Plus la ligne du trait (matrice, couleur, état) : `entete` octets.
+ */
+export function majorantFenetre(
+  pts: ArrayLike<number>,
+  fen: readonly [number, number, number, number],
+  o: { rayon: number; rayonMin: number; k: number; qualite: number; entete: number; octetsSommet: number },
+): number {
+  const n = Math.floor(pts.length / 3)
+  let touches = 0
+  for (let i = 0; i + 1 < n || (n === 1 && i === 0); i++) {
+    const j = n === 1 ? 0 : i + 1
+    const ax = pts[i * 3]!
+    const ay = pts[i * 3 + 1]!
+    const bx = pts[j * 3]!
+    const by = pts[j * 3 + 1]!
+    if (
+      Math.max(ax, bx) + o.rayon >= fen[0] &&
+      Math.min(ax, bx) - o.rayon <= fen[2] &&
+      Math.max(ay, by) + o.rayon >= fen[1] &&
+      Math.min(ay, by) - o.rayon <= fen[3]
+    )
+      touches++
+  }
+  if (touches === 0) return o.entete
+  const pasMax = Math.min(80, Math.ceil(10 * o.qualite))
+  const sousPoints = touches * (pasMax + 2) + 2
+  // La corde la plus courte de l'arc, en px de PAGE : 2·√(2·tol·R) à tol = 0,01.
+  const rPage = Math.max(o.k * o.rayonMin, 1e-9)
+  const perimetre = 2 * (fen[2] - fen[0] + (fen[3] - fen[1])) * o.k
+  const sommetsDisque = Math.min(8192 + 8, (Math.PI * perimetre) / (2 * Math.sqrt(2 * TOLERANCE_COUPE * rPage)) + 8)
+  return o.entete + sousPoints * (sommetsDisque + 10) * o.octetsSommet
+}
+
+export function recalerPresDuCadre(t: TraitVectoriel, w: number, h: number, etendue: number): TraitVectoriel {
+  const regime = regimeOrigine(t.tx, t.ty, t.k, () => etendue, w, h)
+  if (regime === 0) return t
   // p₀ = R(−deg) · (centre − T) / k : le point local qui tombe au centre.
   const rad = (t.deg * Math.PI) / 180
   const cos = Math.cos(rad)
   const sin = Math.sin(rad)
-  const dx = (cx - t.tx) / t.k
-  const dy = (cy - t.ty) / t.k
+  const dx = (w / 2 - t.tx) / t.k
+  const dy = (h / 2 - t.ty) / t.k
   const x0 = cos * dx + sin * dy
   const y0 = -sin * dx + cos * dy
   const n = t.x.length
@@ -291,27 +398,8 @@ export function recalerPresDuCadre(t: TraitVectoriel, w: number, h: number): Tra
   const ty = t.ty + t.k * (sin * x0 + cos * y0)
   const decale = (p: NonNullable<CoupesTrait['debut']> | null) => (p === null ? null : { ...p, px: p.px - x0, py: p.py - y0 })
   const coupe = t.coupe === undefined ? undefined : { ...t.coupe, debut: decale(t.coupe.debut), fin: decale(t.coupe.fin) }
-  if (sabotageOrigines === 'sans-fenetre') return { ...t, x, y, tx, ty, ...(coupe !== undefined ? { coupe } : {}) }
-  // LA FENÊTRE, dans le repère local recalé : la boîte des quatre coins de la
-  // page ramenés par `R(−deg) · (coin − T′) / k`, élargie de 5 % et de 2 px de
-  // page — elle CONTIENT le cadre, si bien que ce qu'on découpe hors d'elle ne
-  // se voit pas.
-  const marge = 0.05 * Math.max(w, h) + 2
-  let fx0 = Infinity
-  let fy0 = Infinity
-  let fx1 = -Infinity
-  let fy1 = -Infinity
-  for (const [px, py] of [[-marge, -marge], [w + marge, -marge], [w + marge, h + marge], [-marge, h + marge]] as const) {
-    const ux = (px - tx) / t.k
-    const uy = (py - ty) / t.k
-    const lx = cos * ux + sin * uy
-    const ly = -sin * ux + cos * uy
-    if (lx < fx0) fx0 = lx
-    if (lx > fx1) fx1 = lx
-    if (ly < fy0) fy0 = ly
-    if (ly > fy1) fy1 = ly
-  }
-  return { ...t, x, y, tx, ty, fenetre: [fx0, fy0, fx1, fy1], ...(coupe !== undefined ? { coupe } : {}) }
+  if (regime === 1) return { ...t, x, y, tx, ty, ...(coupe !== undefined ? { coupe } : {}) }
+  return { ...t, x, y, tx, ty, fenetre: fenetreDuCadre(tx, ty, t.deg, t.k, w, h), ...(coupe !== undefined ? { coupe } : {}) }
 }
 
 // -------------------------------------------------- le producteur de contours
@@ -509,6 +597,55 @@ function emettrePolygone(sortie: (xs: Float64Array, ys: Float64Array, n: number)
  * `banc:pdf-union` qui le prouve, aux pixels de lecteurs réels.
  */
 export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number {
+  const f = t.fenetre
+  if (f === undefined || sortie.polygone === undefined || sabotageOrigines === 'fenetre-pleine') return emettreBrut(t, sortie)
+  /**
+   * LA FENÊTRE PLEINE (B59-bis). Au fond du zoom, la fenêtre tombe souvent DANS
+   * l'encre : chaque disque et chaque quad qui la couvre s'y découpait en le
+   * MÊME rectangle — des dizaines par trait (mesuré : jusqu'à 5 Ko pour un
+   * trait, contre ~100 o), un nombre qui suit les sous-points de la spline et
+   * qu'aucun devis ne connaît sans tesseller. Un trait est UN chemin en règle
+   * non nulle, aux primitives de même sens : si l'une couvre la fenêtre, le
+   * trait l'encre tout entière, et ce rectangle seul est le trait — exact,
+   * translucide compris. Un premier passage, muet, le cherche — sur les
+   * primitives FINALES, après les plans de coupe de B58 : un disque tranché qui
+   * ne couvre plus qu'une partie de la fenêtre ne compte pas.
+   *
+   * L'équivalence tient parce que le fichier n'a, pour un trait, qu'UNE couleur
+   * et qu'UN alpha (`TraitVectoriel.couleur`, `.alpha`) : ni opacité par segment
+   * ni pression en alpha (les traits DOUX sortent en contour net, et c'est dit),
+   * et les aplats ne passent pas par ici. Le jour où l'alpha variera le long du
+   * trait, cette règle ne s'appliquera plus.
+   */
+  const aire = (f[2] - f[0]) * (f[3] - f[1])
+  let pleine = false
+  emettreBrut(sabotageOrigines === 'pleine-avant-coupe' ? { ...t, coupe: undefined } : t, {
+    disque: () => {},
+    quad: () => {},
+    polygone: (xs, ys, n) => {
+      if (pleine) return
+      let a = 0
+      for (let k = 0; k < n; k++) {
+        const j = k + 1 === n ? 0 : k + 1
+        a += xs[k]! * ys[j]! - xs[j]! * ys[k]!
+      }
+      if (Math.abs(a) / 2 >= aire * (1 - 1e-9)) pleine = true
+    },
+  })
+  if (!pleine) return emettreBrut(t, sortie)
+  tamponsCoupe(16)
+  tcAx[0] = f[0]
+  tcAy[0] = f[1]
+  tcAx[1] = f[2]
+  tcAy[1] = f[1]
+  tcAx[2] = f[2]
+  tcAy[2] = f[3]
+  tcAx[3] = f[0]
+  tcAy[3] = f[3]
+  return emettrePolygone(sortie.polygone, 4) ? 1 : 0
+}
+
+function emettreBrut(t: TraitVectoriel, sortie: SortieContour): number {
   const n = t.x.length
   let emises = 0
   /**
@@ -698,7 +835,7 @@ export function planifierVectoriel(
 ): PlanVectoriel {
   const traits = inv.traits
   const points = inv.pointsBruts
-  const octets = inv.pointsPonderes * fmt.octetsParPoint
+  const octets = inv.pointsPonderes * fmt.octetsParPoint + inv.octetsFenetre
   const av: string[] = []
   const pertes: string[] = []
   const avertir = (detail: string, court: string): void => { av.push(detail); pertes.push(`⚠ ${court}`) }
@@ -750,20 +887,29 @@ export function planifierVectoriel(
       `Recouvrements plus denses · ${inv.opacitesGroupe.length} calque(s)`,
     )
   }
+  const large = inv.fenetresEnAttente > 0
   const refus =
     traits === 0
       ? inv.aplats > 0
         ? `Rien à exporter en ${fmt.nom} — le document ne porte que des aplats, et leur export vectoriel n'existe pas encore (l'export PNG les rend)`
         : 'Rien à exporter — aucune encre visible dans le document'
-      : octets > fmt.budget
+      : octets > fmt.budget && !large
         ? `Ce ${fmt.nom} ferait environ ${mo(octets)} (${nb(traits)} traits, ${nb(points)} points de tracé) — au-delà du budget de ${mo(fmt.budget)}. ${fmt.sortie}`
         : null
-  const lecture = refus ?? `≈ ${mo(octets)} — ${nb(traits)} traits, ${nb(points)} points de tracé. ${fmt.hypothese}`
-  const lecturesUi = [`≈ ${mo(octets)} estimés`, `${nb(traits)} traits · ${nb(points)} points`]
+  const calcul = traits > 0 && large && octets > fmt.budget
+  const lecture =
+    refus ??
+    (calcul
+      ? `Calcul du devis… (${nb(inv.fenetresEnAttente)} traits au fond du zoom) — l'export attendra son résultat. ${fmt.hypothese}`
+      : `${large ? '≈ au plus' : '≈'} ${mo(octets)} — ${nb(traits)} traits, ${nb(points)} points de tracé.${large ? ' Estimation large, en cours de calcul.' : ''} ${fmt.hypothese}`)
+  const lecturesUi = [
+    calcul ? '⏳ Calcul du devis…' : large ? `≈ au plus ${mo(octets)} (estimation large)` : `≈ ${mo(octets)} estimés`,
+    `${nb(traits)} traits · ${nb(points)} points`,
+  ]
   if (refus !== null) {
     lecturesUi.push(traits === 0 ? `⚠ Aucune encre exportable en ${fmt.nom}` : `⚠ Budget dépassé · maximum ${mo(fmt.budget)}`)
     lecturesUi.push('⚠ Choisir PNG ou Vue actuelle')
   }
   lecturesUi.push(...pertes)
-  return { traits, points, octets, refus, avertissements: av, lecture, lecturesUi }
+  return { traits, points, octets, refus, large, calcul, avertissements: av, lecture, lecturesUi }
 }

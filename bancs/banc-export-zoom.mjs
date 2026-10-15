@@ -41,8 +41,16 @@
  *      d'intérieur à mesurer, et une bande de traits jointifs CACHE les
  *      distorsions de chacun sous ses voisins (mesuré : contre-preuve muette).
  * Puis : le texte du devis (« Page 1280 × 800 pt »), sa CROISSANCE avec k contre
- * celle du fichier réel (F ; F′ chiffre la surestimation d'un trait recalé,
- * B59-bis), et le lien de vue entre 1e11 et 1e12 (G).
+ * celle du fichier réel (F ; F′ : le devis EXACT des traits écrits à la
+ * fenêtre, B59-bis), et le lien de vue entre 1e11 et 1e12 (G).
+ *  I · le GROS document : 250 000 points dont 2 500 traits croisent la vue à
+ *      ×1000 — le devis d'avant refusait l'export, le fichier tient (B59-bis) ;
+ *      à froid, le devis rend la main vite, LARGE, et finit exact en tâches
+ *      courtes ; elles CÈDENT au geste (60 déplacements), une panne ne bloque
+ *      pas l'export suivant, une panne permanente rend UNE erreur sans boucler,
+ *      un double clic n'écrit qu'un fichier.
+ *  J · la COUPE de la gomme vue à ×10⁶ sur son bout tranché : la fenêtre pleine
+ *      ne s'y déclenche pas (B59-bis).
  *  H · l'ANCRE SUR LE FLANC, ×10⁴ à ×10⁶, joué EN NODE sur le producteur et les
  *      écrivains compilés depuis `src/` : le second critère de B59 (l'étendue
  *      écrite, pas seulement l'ancre). Son oracle est la géométrie du trait
@@ -53,7 +61,15 @@
  * doit rougir E. Par `__encre.exportOriginesSabotage` (B59), lues par Chrome sur
  * les six positions de B et C : `sans-recalage` (le fichier d'avant) et
  * `sans-fenetre` (le recalage seul) doivent chacune en rougir au moins une ; sur
- * les neuf cas de H, `ancre-seule` (le seul critère de l'ancre) aussi.
+ * les neuf cas de H, `ancre-seule` (le seul critère de l'ancre) aussi. Sur I :
+ * `__encre.exportDevisSabotage` (le devis d'avant) doit refuser l'export, et
+ * `fenetre-pleine` (la fenêtre couverte écrite primitive par primitive) faire
+ * grossir le fichier. Sur J : `pleine-avant-coupe` (la couverture jugée avant
+ * les plans de coupe) doit encrer l'encoche. Et `exportDevisSansGarde` (la
+ * garde du geste ôtée) doit faire travailler le devis sous le geste.
+ * Tout crochet est remis à sa valeur par défaut dans un `finally` ; changer
+ * de mode vide la mémoire du devis (`devisGeneration`), sans quoi le banc lirait
+ * un compte périmé.
  *
  * Headless OBLIGATOIRE ; `ENCRE_URL` obligatoire. Sorties : `ENCRE_SORTIES`.
  */
@@ -442,10 +458,12 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
      * (B59, ses deux critères), le fichier les écrit ENTIERS.
      *
      * F′ · l'étoile de 24 DIAMÈTRES, ancrés à 250 px du centre : à ×1000, chacun
-     * est recalé et découpé à la fenêtre du cadre, et le fichier fond, alors que
-     * le devis compte encore tous les points (dette B59-bis). Le cas CHIFFRE la
-     * surestimation ; il n'exige que la direction sûre — jamais SOUS le fichier.
-     * ⚠️ Elle n'est pas bénigne : un devis au-dessus du budget REFUSE l'export. */
+     * est recalé et découpé à la fenêtre du cadre, et le fichier fond. Avant
+     * B59-bis, le devis comptait encore tous leurs points (×84 en PDF, ×29 en
+     * SVG) — et un devis au-dessus du budget REFUSE l'export. Il compte désormais
+     * ces traits EXACTEMENT : jamais SOUS le fichier (hors son en-tête fixe, que
+     * le devis n'a jamais compté), et au plus ×2 en SVG. Le PDF compte son flux
+     * AVANT compression, un majorant : son écart est CHIFFRÉ, pas borné à ×2. */
     const ancres = () => page.evaluate(() => {
       const E = window.__encre
       const vivants = E.strokes.filter((s) => !s.deleted)
@@ -463,7 +481,11 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
     const mesure = () => page.evaluate(async () => {
       const E = window.__encre
       const p = await E.pdfOctets('vue', true)
-      return { devisPdf: E.pdfPlan('vue').octets, pdf: p.octets, devisSvg: E.svgPlan('vue').octets, svg: E.svgTexte('vue', true).length, traits: E.svgPlan('vue').traits }
+      const svg = E.svgTexte('vue', true)
+      // Les lignes de GROUPE (un `<g>` par calque non vide) : de l'en-tête, pas
+      // des traits — le devis ne les a jamais comptées.
+      const groupes = svg.split('\n').filter((l) => l.startsWith('<g ') || l === '</g>').reduce((a, l) => a + l.length + 1, 0)
+      return { devisPdf: E.pdfPlan('vue').octets, pdf: p.octets, devisSvg: E.svgPlan('vue').octets, svg: svg.length, groupes, traits: E.svgPlan('vue').traits, zoom: E.camera.zoom }
     })
     /** L'ancre est « loin » au-delà de 16 cadres (`RECALAGE_SEUIL` de `vectoriel.ts`). */
     const LOIN = 16 * W
@@ -483,6 +505,20 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
         j.cas(`${etoile} · prémisse à k = ${k}`, etoile === 'F' ? `ancres et étendue écrite à moins de ${LOIN} px (rien de recalé)` : `toutes les ancres à plus de ${LOIN} px du centre (tout recalé)`,
           `ancres à ${an.min.toFixed(1)} … ${an.max.toFixed(1)} px · étendue ≤ ${an.etendue.toFixed(0)} px`, etoile === 'F' ? an.max < LOIN && an.etendue < LOIN : an.min > LOIN)
         const mk = await mesure()
+        // L'EN-TÊTE fixe du fichier (déclarations, fond, groupe) : la même vue,
+        // téléportée là où il n'y a pas d'encre. Le devis ne l'a jamais compté.
+        const entete = { svg: 0, pdf: 0 }
+        if (etoile === 'F′') {
+          const vide = await page.evaluate(async (z) => {
+            const E = window.__encre
+            E.teleporter(0, 1e7, 1e7, z)
+            const p = await E.pdfOctets('vue', true)
+            return { svg: E.svgTexte('vue', true).length, pdf: p.octets, traits: E.svgPlan('vue').traits }
+          }, mk.zoom)
+          entete.svg = vide.svg + mk.groupes
+          entete.pdf = vide.pdf
+          j.note(`F′ · en-tête : un fichier sans encre, SVG ${vide.svg} o (+ ${mk.groupes} o de groupe de calque), PDF ${vide.pdf} o (${vide.traits} trait)`)
+        }
         for (const f of ['pdf', 'svg']) {
           const devis = mk[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`] / m1[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`]
           const reel = mk[f] / m1[f]
@@ -492,11 +528,283 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
               mk.traits === m1.traits && devis / reel >= 0.8 && devis / reel <= 1.25)
           } else {
             const devisK = mk[`devis${f === 'pdf' ? 'Pdf' : 'Svg'}`]
-            j.cas(`F′ · devis ${f.toUpperCase()} à k = ${k}, traits recalés — jamais SOUS le fichier (B59-bis : il le surestime)`, 'croissance du devis / croissance réelle ≥ 0,8 · mêmes traits',
-              `devis ×${devis.toFixed(2)} · fichier ×${reel.toFixed(2)} · SURESTIMATION ×${(devis / reel).toFixed(1)} (devis ≈ ${Math.round(devisK)} o, fichier ${mk[f]} o) · traits ${m1.traits} → ${mk.traits}`,
-              mk.traits === m1.traits && devis / reel >= 0.8)
+            const geo = mk[f] - entete[f]
+            const plafond = f === 'svg' ? 2 : Infinity
+            j.cas(`F′ · devis ${f.toUpperCase()} à k = ${k}, traits recalés — jamais SOUS le fichier${f === 'svg' ? ', au plus ×2' : ''} (B59-bis)`,
+              `devis ≥ fichier − en-tête (${entete[f]} o)${f === 'svg' ? ' · devis ≤ 2 × fichier' : ''} · mêmes traits`,
+              `devis ≈ ${Math.round(devisK)} o · fichier ${mk[f]} o (géométrie ${geo} o) · devis/fichier ×${(devisK / mk[f]).toFixed(2)} · traits ${m1.traits} → ${mk.traits}`,
+              mk.traits === m1.traits && devisK >= geo && devisK <= plafond * mk[f])
           }
         }
+      }
+    }
+
+    /* ─── I · LE GROS DOCUMENT au fond du zoom (B59-bis) ───
+     * 2 500 traits de 100 points (250 000 points) qui passent TOUS par le centre
+     * de la vue, regardée à ×1000 : chacun y est recalé et écrit à la fenêtre,
+     * qui tombe dans son encre — un rectangle par trait. Le devis d'avant
+     * comptait leurs 250 000 points (56 Mo de SVG, 42 Mo de PDF) : il REFUSAIT
+     * l'export (budgets de 48 et 24 Mo) d'un fichier qui tient en quelques
+     * centaines de Ko. Le devis exact l'accepte, et le fichier tient.
+     * ⊘ `exportDevisSabotage` (le devis d'avant) doit refuser ; `fenetre-pleine`
+     * (la fenêtre couverte écrite primitive par primitive) doit faire grossir le
+     * fichier au-delà de 300 o par trait. */
+    if (veut('I')) {
+      await neuf(page)
+      const NT = 2500
+      const NP = 100
+      const pose = await page.evaluate(async ([NT, NP]) => {
+        let points = 0
+        let refus = 0
+        for (let i = 0; i < NT; i++) {
+          const a = (i / NT) * Math.PI
+          const dx = Math.cos(a) * 235
+          const dy = Math.sin(a) * 235
+          const pts = []
+          for (let k = 0; k < NP; k++) {
+            const u = k / (NP - 1)
+            pts.push([500 - dx + 2 * dx * u, 312.5 - dy + 2 * dy * u, 0.6])
+          }
+          const r = await window.encre.appeler('dessin.trait', {
+            cadre: { type: 'vue' },
+            points: pts,
+            profil: { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false },
+            couleur: '#202020',
+            opacite: 1,
+          })
+          if (r.ok) points += window.__encre.strokes[r.sortie.id].points.length / 3
+          else refus++
+        }
+        return { points, refus }
+      }, [NT, NP])
+      await zoomer(page, 640, 400, 10, 3)
+      const plan = () => page.evaluate(() => {
+        const E = window.__encre
+        const t0 = performance.now()
+        const s = E.svgPlan('vue')
+        const ms = performance.now() - t0
+        const p = E.pdfPlan('vue')
+        return { traits: s.traits, devisSvg: s.octets, refusSvg: s.refus, largeSvg: s.large, calculSvg: s.calcul, devisPdf: p.octets, refusPdf: p.refus, largePdf: p.large, ms }
+      })
+      // À FROID : le devis rend la main dans son budget, en ESTIMATION LARGE, sans
+      // refuser sur son majorant ; le compte exact se poursuit en tâches courtes.
+      // DEUX SEUILS, et c'est la propriété réelle (arbitrage du 15/10) : la
+      // PREMIÈRE tâche de la session paie la compilation du code (JIT, ~8-10 ms
+      // mesurés) — un accroc d'environ une frame, une fois, à l'ouverture d'un
+      // panneau, jamais sous un tracé ; toute tâche SUIVANTE, pose neuve
+      // comprise, tient la frame (≤ 16 ms).
+      const froid = await plan()
+      j.cas('I · à froid, première tâche de la session (JIT compris) — vite, large, sans refuser', '≤ 32 ms · estimation large · pas de refus',
+        `${froid.ms.toFixed(1)} ms · large ${froid.largeSvg} · calcul ${froid.calculSvg} · refus ${froid.refusSvg === null ? 'aucun' : 'OUI'} · majorant ≈ ${Math.round(froid.devisSvg)} o`,
+        froid.ms <= 32 && froid.largeSvg === true && froid.refusSvg === null && froid.refusPdf === null)
+      if (await page.evaluate(() => typeof window.__encre.devisAttendre === 'function')) {
+        await page.evaluate(() => window.__encre.devisAttendre())
+        // Une POSE NEUVE : la mémoire ne vaut plus, le compte repart à froid — le
+        // code, lui, est compilé.
+        await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 400, 1.0001))
+        await frame(page, 2)
+        const neuve = await plan()
+        j.cas('I · à froid, pose neuve — la tâche tient la frame', '≤ 16 ms · estimation large · pas de refus',
+          `${neuve.ms.toFixed(1)} ms · large ${neuve.largeSvg} · refus ${neuve.refusSvg === null ? 'aucun' : 'OUI'}`,
+          neuve.ms <= 16 && neuve.largeSvg === true && neuve.refusSvg === null && neuve.refusPdf === null)
+      } else j.nonJoue('I · à froid, pose neuve', 'build sans `__encre.devisAttendre` (antérieur à B59-bis)')
+      if (await page.evaluate(() => typeof window.__encre.devisEnCours === 'function')) {
+        // Panneau fermé, le compte se SUSPEND faute de demandeur : le banc l'attend
+        // comme un export l'attendrait.
+        await page.evaluate(() => window.__encre.devisAttendre())
+        const tranches = await page.evaluate(() => window.__encre.devisTranches())
+        j.cas('I · le compte exact, poursuivi en tâches courtes', 'aucune tâche > 16 ms', `${tranches.length} tâches · la plus longue ${Math.max(...tranches).toFixed(1)} ms`,
+          tranches.length > 0 && Math.max(...tranches) <= 16)
+      } else j.nonJoue('I · le compte exact, poursuivi en tâches courtes', 'build sans `__encre.devisEnCours` (antérieur à B59-bis)')
+      const pl = await plan()
+      j.cas('I · prémisse', `≥ 200 000 points posés, ${NT} traits dans la vue à ×1000`, `${pose.points} points (${pose.refus} refus de pose) · ${pl.traits} traits dans le cadre`,
+        pose.points >= 200000 && pose.refus === 0 && pl.traits === NT)
+      // Le devis se recalcule à chaque réglage du panneau : la SECONDE fois, la
+      // caméra n'ayant pas bougé, il relit sa mémoire (`octetsALaFenetre`).
+      const pl2 = await plan()
+      j.note(`I · devis SVG final (exact) en ${pl.ms.toFixed(1)} ms, large ${pl.largeSvg} — ${NT} traits écrits à la fenêtre`)
+      j.cas('I · le devis recalculé, la vue n’ayant pas bougé', '≤ 30 ms · même devis', `${pl2.ms.toFixed(1)} ms · devis ${Math.round(pl2.devisSvg)} o`, pl2.ms <= 30 && pl2.devisSvg === pl.devisSvg)
+      const fichiers = await page.evaluate(async () => {
+        const E = window.__encre
+        const t0 = performance.now()
+        const svg = E.svgTexte('vue', true).length
+        const t1 = performance.now()
+        const p = await E.pdfOctets('vue', true)
+        return { svg, pdf: p.octets, msSvg: t1 - t0 }
+      })
+      j.note(`I · SVG écrit en ${fichiers.msSvg.toFixed(0)} ms`)
+      for (const f of ['svg', 'pdf']) {
+        const devis = pl[f === 'svg' ? 'devisSvg' : 'devisPdf']
+        const refus = pl[f === 'svg' ? 'refusSvg' : 'refusPdf']
+        j.cas(`I · ${f.toUpperCase()} — le devis ACCEPTE, le fichier tient, jamais sous le devis`, 'pas de refus · fichier ≤ budget · devis ≥ fichier − 2 Ko d’en-tête',
+          `refus ${refus === null ? 'aucun' : `« ${refus.slice(0, 60)}… »`} · devis ≈ ${Math.round(devis)} o, ${pl[f === 'svg' ? 'largeSvg' : 'largePdf'] ? 'LARGE' : 'exact'} · fichier ${fichiers[f]} o (${(fichiers[f] / NT).toFixed(0)} o par trait)`,
+          refus === null && !pl[f === 'svg' ? 'largeSvg' : 'largePdf'] && fichiers[f] <= (f === 'svg' ? 48 : 24) * 1024 * 1024 && devis >= fichiers[f] - 2048)
+      }
+      j.cas('I · SVG — un rectangle par trait (la fenêtre pleine)', '≤ 300 o par trait', `${(fichiers.svg / NT).toFixed(0)} o par trait`, fichiers.svg / NT <= 300)
+      const aDevis = await page.evaluate(() => typeof window.__encre.exportDevisSabotage === 'function')
+      if (aDevis) {
+        await page.evaluate(() => window.__encre.exportDevisSabotage(true))
+        const sab = await plan().finally(() => page.evaluate(() => window.__encre.exportDevisSabotage(false)))
+        j.cas('I · contre-preuve « devis d’avant » — l’export est accepté', 'doit tomber',
+          `SVG devis ≈ ${Math.round(sab.devisSvg)} o, refus ${sab.refusSvg === null ? 'aucun' : 'oui'} · PDF devis ≈ ${Math.round(sab.devisPdf)} o, refus ${sab.refusPdf === null ? 'aucun' : 'oui'}`,
+          sab.refusSvg === null && sab.refusPdf === null, { contrePreuve: true })
+        await page.evaluate(() => window.__encre.exportOriginesSabotage('fenetre-pleine'))
+        const gros = await page.evaluate(() => window.__encre.svgTexte('vue', true).length).finally(() => page.evaluate(() => window.__encre.exportOriginesSabotage('aucun')))
+        j.cas('I · contre-preuve « fenetre-pleine » — un rectangle par trait', 'doit tomber', `${(gros / NT).toFixed(0)} o par trait`, gros / NT <= 300, { contrePreuve: true })
+      } else {
+        j.nonJoue('I · contre-preuve « devis d’avant »', 'build sans `__encre.exportDevisSabotage`')
+        j.nonJoue('I · contre-preuve « fenetre-pleine »', 'build sans `__encre.exportDevisSabotage`')
+      }
+
+      /* LE COMPTE CÈDE AU GESTE (garde de B59-bis, règle n°1) : un compte à froid
+       * en cours, puis un tracé de 60 déplacements — aucune tâche du devis ne
+       * travaille sous le geste, et ce qu'il en reste (la garde) dure ≤ 1 ms.
+       * ⊘ `exportDevisSansGarde` : les tâches travaillent sous le geste. */
+      const aGarde = await page.evaluate(() => typeof window.__encre.exportDevisSansGarde === 'function')
+      const sousGeste = async (sansGarde) => {
+        // Une pose neuve : la mémoire ne vaut plus, le compte repart à froid.
+        await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 400, 1.0001))
+        await frame(page, 2)
+        await choisirOutil(page, 'pinceau')
+        try {
+          // Le compte démarre AU POSÉ du geste (un écouteur d'un coup) : sans quoi
+          // il finirait avant que le geste commence (~0,3 s de travail).
+          await page.evaluate((sg) => {
+            const E = window.__encre
+            E.exportDevisSansGarde(sg)
+            window.__bancDevis = new Promise((fini) => {
+              window.addEventListener('pointerdown', () => setTimeout(() => {
+                E.svgPlan('vue')
+                E.devisAttendre().then(fini)
+              }, 0), { once: true, capture: true })
+            })
+          }, sansGarde)
+          const pts = []
+          for (let k = 0; k < 60; k++) pts.push([300 + k * 8, 300 + 40 * Math.sin(k / 6), 0.6])
+          const t0 = await page.evaluate(() => performance.now())
+          await geste(cdp, pts, { type: 'pen' })
+          const t1 = await page.evaluate(() => performance.now())
+          await page.evaluate(() => window.__bancDevis)
+          const jr = await page.evaluate(([a, b]) => window.__encre.devisJournal().filter((e) => e.geste && e.t >= a && e.t <= b), [t0, t1])
+          return { n: jr.length, travail: jr.filter((e) => e.travail).length, max: jr.length ? Math.max(...jr.map((e) => e.ms)) : 0, ms: t1 - t0 }
+        } finally {
+          await page.evaluate(() => window.__encre.exportDevisSansGarde(false))
+        }
+      }
+      if (aGarde) {
+        const g = await sousGeste(false)
+        j.cas('I · le compte cède au geste (60 déplacements, compte à froid en cours)', '0 tâche qui travaille sous le geste · la plus longue ≤ 1 ms',
+          `${g.travail} tâche(s) au travail sur ${g.n} sous le geste (${g.ms.toFixed(0)} ms de geste) · la plus longue ${g.max.toFixed(2)} ms`,
+          g.travail === 0 && g.max <= 1)
+        const sg = await sousGeste(true)
+        j.cas('I · contre-preuve « sans garde » — aucune tâche sous le geste', 'doit tomber',
+          `${sg.travail} tâche(s) au travail sous le geste · la plus longue ${sg.max.toFixed(2)} ms`, sg.travail === 0, { contrePreuve: true })
+
+        /* UNE PANNE NE BLOQUE PAS L'EXPORT SUIVANT : la tâche lève (crochet
+         * `exportDevisPanne`), l'attente est libérée, et l'export du panneau part. */
+        await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 400, 1.0001))
+        await frame(page, 2)
+        const panne = await page.evaluate(async () => {
+          const E = window.__encre
+          const avant = E.exportsVectoriels()
+          E.svgPlan('vue')
+          E.exportDevisPanne()
+          await E.devisAttendre()
+          const libre = !E.devisEnCours()
+          E.exportVectorielPanneau('vue', true, 'svg')
+          return { avant, libre }
+        }).finally(() => page.evaluate(() => window.__encre.exportDevisPanne(false)))
+        const parti = await page.waitForFunction((a) => window.__encre.exportsVectoriels() > a, panne.avant, { timeout: 60000 }).then(() => true, () => false)
+        j.cas('I · une panne du compte ne bloque pas l’export suivant', 'attente libérée · l’export part', `libérée ${panne.libre} · export ${parti ? 'parti' : 'BLOQUÉ'}`, panne.libre && parti)
+
+        /* UNE PANNE PERMANENTE (un trait dont le compte lève toujours, le fichier
+         * compris) : l'export attendu ne boucle pas — il passe par le compte
+         * exact de l'écrivain, et l'erreur remonte UNE fois. */
+        await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 400, 1.0001))
+        await frame(page, 2)
+        const perm = await page.evaluate(async () => {
+          const E = window.__encre
+          const avant = { echecs: E.exportsEchecs(), appels: E.exportsAppels(), fichiers: E.exportsVectoriels() }
+          E.exportDevisPanne('toujours')
+          E.exportVectorielPanneau('vue', true, 'svg')
+          await new Promise((r) => setTimeout(r, 4000))
+          return {
+            echecs: E.exportsEchecs() - avant.echecs,
+            appels: E.exportsAppels() - avant.appels,
+            fichiers: E.exportsVectoriels() - avant.fichiers,
+            enCours: E.devisEnCours(),
+          }
+        }).finally(() => page.evaluate(() => window.__encre.exportDevisPanne(false)))
+        j.cas('I · une panne PERMANENTE du compte — une erreur, pas de boucle', '1 échec · ≤ 2 passages par le bouton · 0 fichier · compte arrêté',
+          `${perm.echecs} échec(s) · ${perm.appels} passage(s) · ${perm.fichiers} fichier · compte ${perm.enCours ? 'EN COURS' : 'arrêté'}`,
+          perm.echecs === 1 && perm.appels <= 2 && perm.fichiers === 0 && !perm.enCours)
+
+        /* UN DOUBLE CLIC PENDANT LE CALCUL : un seul fichier. */
+        await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 400, 1.0001))
+        await frame(page, 2)
+        const avant = await page.evaluate(() => {
+          const E = window.__encre
+          const a = E.exportsVectoriels()
+          E.exportVectorielPanneau('vue', true, 'svg')
+          E.exportVectorielPanneau('vue', true, 'svg')
+          return a
+        })
+        await page.waitForFunction((a) => window.__encre.exportsVectoriels() > a, avant, { timeout: 60000 }).catch(() => {})
+        await page.waitForTimeout(1500)
+        const apres = await page.evaluate(() => window.__encre.exportsVectoriels())
+        j.cas('I · double clic sur « Exporter » pendant le calcul', 'un seul fichier', `${apres - avant} fichier(s)`, apres - avant === 1)
+      } else {
+        j.nonJoue('I · le compte cède au geste', 'build sans `__encre.exportDevisSansGarde`')
+        j.nonJoue('I · une panne du compte', 'build sans `__encre.exportDevisPanne`')
+        j.nonJoue('I · une panne PERMANENTE du compte', 'build sans `__encre.exportDevisPanne`')
+        j.nonJoue('I · double clic', 'build sans `__encre.exportVectorielPanneau`')
+      }
+    }
+
+    /* ─── J · LA COUPE DE LA GOMME au fond du zoom (B59-bis, fenêtre pleine) ───
+     * Un trait de Pinceau coupé par la gomme pixel ronde ; vue à ×10⁶ sur le BOUT
+     * TRANCHÉ du morceau de gauche (son dernier point de ligne centrale, sur son
+     * plan de coupe) : d'un côté l'encre, de l'autre l'encoche. Le bord y est le
+     * PLAN, droit, exact à l'écran comme dans le fichier. La fenêtre pleine ne
+     * doit pas s'y déclencher : le disque du bout, tranché, ne la couvre plus.
+     * ⊘ `pleine-avant-coupe` (la couverture jugée avant la coupe) : le disque
+     * entier la couvre, le trait n'écrit que la fenêtre, l'encoche s'encre. */
+    if (veut('J')) {
+      await neuf(page)
+      await trait(page, cdp, 'pinceau', 24, segment(300, 400, 980, 400, 80, 0.9))
+      await choisirOutil(page, 'gomme')
+      await reglerTaille(page, 30)
+      await geste(cdp, segment(640, 300, 640, 500, 30, 0.6), { type: 'pen' })
+      await page.waitForTimeout(600)
+      await frame(page, 4)
+      const bout = await page.evaluate(() => {
+        const E = window.__encre
+        const m = E.strokes.filter((s) => !s.deleted && !s.erase && s.brush.capEnd === false)
+          .map((s) => ({ s, c: E.centerline(s.id) }))
+          .filter(({ s, c }) => s.originX + c.x[c.x.length - 1] / s.drawZoom < E.camera.screenToWorld(640, 400)[0])
+        if (m.length !== 1) return { n: m.length }
+        const { s, c } = m[0]
+        const i = c.x.length - 1
+        const wx = s.originX + c.x[i] / s.drawZoom
+        const wy = s.originY + c.y[i] / s.drawZoom
+        return { n: 1, x: E.camera.worldToScreenX(wx, wy), y: E.camera.worldToScreenY(wx, wy), mode: E.tools.eraserMode }
+      })
+      if (bout.n !== 1) j.cas('J · prémisse', 'un morceau à bout coupé à gauche de la gomme', `${bout.n} morceau(x)`, false)
+      else {
+        await zoomer(page, bout.x, bout.y, 10, 6)
+        const z = await zoomTotal(page)
+        j.cas('J · prémisse', 'gomme pixel, zoom 10^6, le bout tranché à l’écran', `gomme ${bout.mode} · zoom ${z.toExponential(3)} · bout (${bout.x.toFixed(1)}, ${bout.y.toFixed(1)})`,
+          bout.mode === 'pixel' && Math.abs(Math.log10(z) - 6) < 1e-6 && bout.x > 0 && bout.x < W)
+        const e = await exporter(page, 'vue')
+        await lire(j, 'J · la coupe de la gomme à ×10⁶', join(SORTIES, 'J'), e)
+        // `pleine-avant-coupe` n'existe qu'avec la fenêtre pleine (B59-bis), dont
+        // `exportDevisSabotage` est le témoin : sur un build d'avant, rien à saboter.
+        const aCp = await page.evaluate(() => typeof window.__encre.exportDevisSabotage === 'function')
+        if (aCp) {
+          await page.evaluate(() => window.__encre.exportOriginesSabotage('pleine-avant-coupe'))
+          const sab = await exporter(page, 'vue').finally(() => page.evaluate(() => window.__encre.exportOriginesSabotage('aucun')))
+          await lire(j, 'J · contre-preuve « pleine-avant-coupe »', join(SORTIES, 'J-pleine-avant-coupe'), sab, { cp: true, lecteurs: ['PDF · Quartz', 'SVG · Chrome'] })
+        } else j.nonJoue('J · contre-preuve « pleine-avant-coupe »', 'build sans la fenêtre pleine (antérieur à B59-bis)')
       }
     }
 
@@ -621,7 +929,12 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
         let nEncre = 0
         for (let i = 0; i < orc.length; i++) nEncre += orc[i]
         const src = (tr) => ({ w: W, h: H, fond: '#ffffff', calques: [{ nom: 'H', opacite: 1, blend: 'normal', traits: [tr] }], inventaire: inv, titre: 'H', build: 'banc' })
-        const rec = P.recalerPresDuCadre(t, W, H)
+        // L'étendue écrite, comme `etendueEcrite` (main.ts) la lit : la boîte des
+        // centres autour de l'ancre, plus le rayon.
+        let etendue = 0
+        for (let i = 0; i < t.x.length; i++) etendue = Math.max(etendue, Math.abs(t.x[i]), Math.abs(t.y[i]))
+        etendue += rayon
+        const rec = P.recalerPresDuCadre(t, W, H, etendue)
         j.cas(`${nomP} · prémisse`, `ancre à moins de ${16 * W} px du centre, primitives à plus · encre et papier dans la page`,
           `ancre (${fx}, ${fy}) · étendue ${(k * (400 + rayon)).toExponential(1)} px · encre ${(nEncre / orc.length * 100).toFixed(1)} %`,
           Math.abs(fx - W / 2) < 16 * W && Math.abs(fy - H / 2) < 16 * W && k * (400 + rayon) > 16 * W && nEncre > 0.1 * orc.length && nEncre < 0.9 * orc.length)
@@ -634,7 +947,7 @@ await jouer('banc:export-zoom — les décimales des exports vectoriels, peints 
         }
         P.saboterOrigines('ancre-seule')
         try {
-          const sab = P.recalerPresDuCadre(t, W, H)
+          const sab = P.recalerPresDuCadre(t, W, H, etendue)
           for (const [nomL, rendre] of await lecteursH(join(SORTIES, `H${ip + 1}-${Math.log10(k)}-ancre-seule`), src(sab))) {
             ancreSeule.push({ nom: `${nomP.replace(/ · position /, '#')} ${nomL}`, m: face(orc, await rgba(await rendre())) })
           }
