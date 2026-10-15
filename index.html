@@ -2787,32 +2787,112 @@
       #filet button:hover {
         background: var(--surface-survol);
       }
-      /* Loupe de pipette (vague 5, T10) — cercle scindé : moitié HAUTE = la
+      /* Loupe de pipette (vague 5, T10 ; ANNEAU depuis T4) — moitié HAUTE = la
          couleur visée, moitié BASSE = la couleur courante. Le scindé est ce qui
          rend la pipette lisible : sans lui, on ne saurait pas si la couleur
          sous la pointe change quelque chose.
 
-         `will-change: transform` : la loupe est déplacée à chaque frame pendant
-         qu'elle est armée, et rien d'autre ne bouge à l'écran à ce moment-là.
-         Aucune propriété de LAYOUT n'est écrite — que `transform` (compositeur)
-         et `background` (peinture), jamais `left`/`top`. */
+         T4 (docs/ui-procreate/2-calques-couleurs.md § C) : le disque plein de
+         84 px CACHAIT le pixel visé ; comme chez Procreate, c'est un ANNEAU de
+         112 px, épais de 18, au centre ÉVIDÉ de 76 — on voit ce qu'on vise, un
+         réticule au trait en marque le point exact.
+
+         `#loupe` n'est plus qu'un PORTEUR : il reçoit le `transform` (et rien
+         d'autre), l'anneau reçoit le `background` (et rien d'autre). La borne de
+         la T10 tient telle quelle : au plus UN transform et UN background écrits
+         par frame, et seulement s'ils changent. Aucune propriété de LAYOUT n'est
+         écrite — jamais `left`/`top`. Le masque, les liserés et le réticule sont
+         STATIQUES : peints une fois, déplacés par le compositeur. */
       #loupe {
         position: fixed;
         left: 0;
         top: 0;
         display: none;
-        width: 84px;
-        height: 84px;
-        margin: -42px 0 0 -42px;
-        border-radius: 50%;
-        border: 2px solid var(--cerne-vif);
-        box-shadow: 0 0 0 1px var(--ombre-45), 0 4px 14px var(--ombre-35);
+        width: 112px;
+        height: 112px;
+        margin: -56px 0 0 -56px;
         pointer-events: none;
         z-index: 45;
         will-change: transform;
       }
       #loupe.visible {
         display: block;
+      }
+      #loupe .loupe-anneau,
+      #loupe .loupe-cernes {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+      }
+      /* L'anneau : 56 − 18 = 38 px de rayon intérieur. Le masque coupe net à
+         37/38 px (le 1 px d'écart est l'antialiasing du bord intérieur). */
+      #loupe .loupe-anneau {
+        -webkit-mask: radial-gradient(circle, transparent 37px, #000 38px);
+        mask: radial-gradient(circle, transparent 37px, #000 38px);
+      }
+      /* Les liserés, hors masque : extérieur 2 px `--cerne-vif` (il tranche sur
+         toute encre) cerné d'un fil sombre et d'une ombre portée ; intérieur
+         1 px `--ombre-45`, au bord du centre évidé. */
+      #loupe .loupe-cernes {
+        box-sizing: border-box;
+        border: 2px solid var(--cerne-vif);
+        box-shadow: 0 0 0 1px var(--ombre-45), 0 4px 14px var(--ombre-35);
+      }
+      #loupe .loupe-cernes::after {
+        content: '';
+        position: absolute;
+        inset: 16px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1px var(--ombre-45);
+      }
+      /* Le RÉTICULE : quatre bras de 6 px au trait de 1 px, blancs et ombrés,
+         qui laissent LIBRE le pixel visé et 3 px autour — la croix montre le
+         point sans le couvrir. Quatre VRAIS éléments aux coordonnées entières :
+         des dégradés de 1 px de large se rendaient à cheval sur deux rangées
+         (mesuré : bras horizontaux absents ou délavés sur l'encre). Le cadre de
+         19 × 19 est posé pour que sa colonne et sa rangée centrales (9) tombent
+         sur le pixel de la pointe (56 − 9 = 47). */
+      #loupe .loupe-reticule {
+        position: absolute;
+        left: 47px;
+        top: 47px;
+        width: 19px;
+        height: 19px;
+      }
+      #loupe .loupe-reticule i {
+        position: absolute;
+        background: #fff;
+        box-shadow: 0 0 1px 0.5px rgba(0, 0, 0, 0.7);
+      }
+      #loupe .loupe-reticule i:nth-child(1) { left: 9px; top: 0; width: 1px; height: 6px; }
+      #loupe .loupe-reticule i:nth-child(2) { left: 9px; top: 13px; width: 1px; height: 6px; }
+      #loupe .loupe-reticule i:nth-child(3) { left: 0; top: 9px; width: 6px; height: 1px; }
+      #loupe .loupe-reticule i:nth-child(4) { left: 13px; top: 9px; width: 6px; height: 1px; }
+      /* LA PORTÉE SE DIT (T4) : ⇧ tenu, la pipette lit le calque ACTIF seul, et
+         rien ne le montrait. Bandeau de 28 px centré sous la barre haute,
+         affiché seulement hors portée par défaut — aucun bandeau pour le
+         composite. Écrit au CHANGEMENT de portée, jamais par frame. */
+      #pipette-portee {
+        position: fixed;
+        top: 52px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        box-sizing: border-box;
+        height: 28px;
+        padding: 0 14px;
+        align-items: center;
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-pastille);
+        font: 0.8125rem/1 -apple-system, sans-serif;
+        white-space: nowrap;
+        pointer-events: none;
+        z-index: 45;
+      }
+      #pipette-portee.visible {
+        display: flex;
       }
       /* L'hexadécimal SOUS la loupe : une pipette muette laisse « je ne sais pas
          quelle couleur j'ai prise » (leçon n°64 — un succès indiscernable d'un
@@ -2830,6 +2910,11 @@
         border-radius: var(--rayon-mini);
         padding: 2px 6px;
         font: var(--t-note)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        /* SA PROPRE COUCHE (T4) : dans celle de la loupe, sa boîte de texte
+           décalait d'un demi-pixel vertical tout le contenu rastérisé — mesuré
+           au banc, les bras du réticule délavés à cheval sur deux rangées.
+           Isolée, elle ne repeint qu'elle quand son texte change. */
+        will-change: transform;
       }
       /* lecture d'angle temps réel pendant une rotation de sélection (3E) */
       #xform-angle {
@@ -6917,7 +7002,8 @@
          Purement décorative : `pointer-events: none`, elle ne peut intercepter
          aucun geste. Un seul `transform` et un seul `background` par frame, et
          seulement quand ils changent. -->
-    <div id="loupe"><span id="loupe-hexa"></span></div>
+    <div id="loupe"><div class="loupe-anneau"></div><div class="loupe-cernes"></div><div class="loupe-reticule"><i></i><i></i><i></i><i></i></div><span id="loupe-hexa"></span></div>
+    <div id="pipette-portee" role="status">Prélèvement : calque actif</div>
     <div id="xform-angle"></div>
     <!-- Rotation du canevas (T24) : visible seulement quand l'angle ≠ 0, un
          clic redresse. `title` et `aria-label` disent le raccourci, pour que la

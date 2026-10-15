@@ -6526,7 +6526,12 @@ const LOUPE_REPOS_MS = 90
 const LOUPE_ECHANTILLONS = 8
 
 const loupeEl = document.getElementById('loupe') as HTMLDivElement
+/** L'ANNEAU (T4) : il porte le `background` scindé ; `loupeEl` ne porte plus que
+ * le `transform`. Une écriture chacun au plus par frame, comme avant. */
+const loupeAnneauEl = loupeEl.querySelector('.loupe-anneau') as HTMLDivElement
 const loupeHexaEl = document.getElementById('loupe-hexa') as HTMLSpanElement
+/** Le BANDEAU DE PORTÉE (T4) : « Prélèvement : calque actif », ⇧ tenu. */
+const pipettePorteeEl = document.getElementById('pipette-portee') as HTMLDivElement
 /** `⌥` tenu — lu sur les ÉVÉNEMENTS pointeur eux-mêmes (aucun écouteur clavier
  * de plus), éteint au relâché de la touche. */
 let loupeAlt = false
@@ -6567,6 +6572,8 @@ let loupeVuTexte = ''
 let loupeVuX = -1
 let loupeVuY = -1
 let loupeVisible = false
+/** Le bandeau de portée tel que le DOM le montre — écrit au changement seul. */
+let loupeVuPortee = false
 
 /** La loupe doit-elle vivre ? Le ticker et la sonde de banc la lisent ici pour
  * ne pas avoir deux avis. Le `pointermove`, lui, prend `⌥` sur l'ÉVÉNEMENT — sa
@@ -6608,6 +6615,11 @@ function finLoupe(): void {
   if (loupeVisible) {
     loupeVisible = false
     loupeEl.classList.remove('visible')
+  }
+  // Le bandeau part avec la loupe : une portée annoncée sans loupe mentirait.
+  if (loupeVuPortee) {
+    loupeVuPortee = false
+    pipettePorteeEl.classList.remove('visible')
   }
 }
 
@@ -6734,7 +6746,13 @@ function tickLoupe(): void {
   if (haut !== loupeVuHaut || currentColor !== loupeVuBas) {
     loupeVuHaut = haut
     loupeVuBas = currentColor
-    loupeEl.style.background = `linear-gradient(to bottom, ${haut} 0 50%, ${currentColor} 50% 100%)`
+    loupeAnneauEl.style.background = `linear-gradient(to bottom, ${haut} 0 50%, ${currentColor} 50% 100%)`
+  }
+  // LA PORTÉE SE DIT (T4) : ⇧ tenu, le calque actif seul. Aucun bandeau pour
+  // le composite, la portée par défaut. Une classe, au changement seul.
+  if (loupeCalque !== loupeVuPortee) {
+    loupeVuPortee = loupeCalque
+    pipettePorteeEl.classList.toggle('visible', loupeCalque)
   }
   const texte =
     (loupeHex === '' ? 'rien ici' : loupeHex) +
@@ -32079,6 +32097,27 @@ window.addEventListener('keyup', (e) => {
   // pendant tout ce temps. La pipette ARMÉE, elle, ne dépend pas de la touche :
   // `loupeArmee` la garde vivante, et sa sortie reste Échap ou le clic.
   if (e.key === 'Alt' && !pipetteArmed) finLoupe()
+  else if (e.key === 'Shift') porteeLoupe(false)
+})
+
+/**
+ * LA PORTÉE SUIT ⇧ SANS ATTENDRE LA POINTE (T4). `loupeCalque` ne se lisait
+ * que sur le `pointermove` : presser ou relâcher ⇧ main immobile ne changeait
+ * ni la portée lue, ni le bandeau qui l'annonce, avant le mouvement suivant —
+ * un indicateur en retard sur l'état qu'il dit (leçon n°154). Seulement quand
+ * la loupe vit et que la pointe a été vue : la portée change, une lecture est
+ * DUE, et `tickLoupe` fait le reste au prochain tick (une lecture, la classe du
+ * bandeau au changement seul). Rien par frame ; une comparaison par touche.
+ */
+function porteeLoupe(calque: boolean): void {
+  // `gestureActive()` : la même garde que le `pointermove` (« pas décoratif ») —
+  // ⇧ pendant un trait n'arme aucune lecture GPU sous la pointe.
+  if (!loupePose || !loupeArmee() || loupeCalque === calque || gestureActive()) return
+  loupeCalque = calque
+  loupeSale = true
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') porteeLoupe(true)
 })
 
 // Les primitives, exposées pour le banc de géométrie : elles n'ont ni état ni

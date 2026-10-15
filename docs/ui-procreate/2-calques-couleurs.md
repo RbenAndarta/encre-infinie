@@ -258,3 +258,14 @@ Hors tranche : un toast en haut à gauche peut chevaucher un peu le haut du menu
 - **Hors tranche, déjà à la nouvelle largeur** : roue d'Harmonie Ø 296, carré Classique 336 de large (un peu plus coûteux au glisser : ~0,25 → ~0,35 ms par pas).
 
 Non testé : iPad/Wacom sur la poignée, dpr 1,5, repli Safari < 16.1 de l'anneau, retour d'une autre fenêtre avec le disque focalisé (headless ne produit ni blur ni focus). Défaut voisin trouvé par la tranche C1 : le glisser des PALETTES dépose un cran à côté de l'espace affiché (même cause que C1), tranche à part.
+
+## Pipette T4 livrée (15/10) — anneau à centre évidé + bandeau de portée, choix de goût à confirmer par Reda
+
+- **Anneau Ø 112**, épaisseur 18, centre ÉVIDÉ Ø 76 : le pixel visé reste visible. Moitié haute = couleur visée, moitié basse = couleur courante ; étiquette hexa conservée dessous.
+- **Réticule** : quatre bras de 6 px blancs ombrés qui laissent LIBRES le pixel visé et 3 px autour (la croix montre le point sans le couvrir ; la spec ne précisait pas).
+- **⇧ tenu** : bandeau « Prélèvement : calque actif » centré sous la barre du haut ; il suit ⇧ même sans bouger la souris. L'étiquette hexa garde aussi sa mention « · calque actif ».
+- **Le bandeau occupe la place des toasts** : un toast (« Rien à prélever ici ») passe par-dessus le temps de s'afficher.
+- **Thème clair** : les bras blancs sur papier clair ne se lisent que par leur ombre.
+- Au passage : la loupe de la base était décentrée de 2 px ; elle est centrée au pixel.
+
+Non testé : curseur système qui pourrait masquer le pixel visé dans un vrai navigateur (headless ne le montre pas), iPad/Safari, Wacom ; coût de la couche promue de l'étiquette sur le GPU réel (headless seulement).

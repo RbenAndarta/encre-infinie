@@ -124,6 +124,7 @@
     "banc:depot-calques": "node bancs/banc-depot-calques.mjs",
     "banc:couleurs-360": "node bancs/banc-couleurs-360.mjs",
     "banc:depot-palettes": "node bancs/banc-depot-palettes.mjs",
+    "banc:pipette-anneau": "node bancs/banc-pipette-anneau.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",
     "banc:symetrie-profonde": "node bancs/banc-symetrie-profonde.mjs",
