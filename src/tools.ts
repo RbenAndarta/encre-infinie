@@ -1232,8 +1232,11 @@ export function togglePopover(
  * chaîne appelle juste après, le refermerait. Onze lectures de classe sur une
  * touche, jamais par frame ni par `pointermove`.
  */
-export function popoverActif(): boolean {
+export function popoverActif(horsFlottants = false): boolean {
   for (const p of POPOVERS) {
+    // `horsFlottants` : la fermeture de la sous-barre étroite (main.ts) ne doit
+    // pas céder la touche à un compagnon détaché, qui reste ouvert sous elle.
+    if (horsFlottants && popoverFlottant.has(p)) continue
     if (document.getElementById(p)!.classList.contains('ouvert')) return true
   }
   return false

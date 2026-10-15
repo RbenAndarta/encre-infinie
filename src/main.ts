@@ -366,6 +366,7 @@ import { gestesSelfTest, tapVers } from './gestes'
 import { fermerMenuStudio, installStudio, isCourbeDragging, saboterGardeClavier, studioGardeClavier, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { sondePlacement } from './placement'
+import { fermerSousBarre, installerBarreEtroite, sondeBarre, sousBarreOuverte } from './barre-etroite'
 import { notationExposant, texteEchelle } from './echelle'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
 import { pointTracable, rog, rognerSegment, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
@@ -30930,6 +30931,10 @@ document.getElementById('btn-masquer')?.addEventListener('pointerdown', (ev) => 
   setPleinEcran(!pleinEcranActif())
 })
 
+/** LA BARRE ÉTROITE (bloc 7) — DOM pur, cf. src/barre-etroite.ts : aucune
+ * closure de `main.ts`, rien dans le couloir `tools.install → clearSelection`. */
+installerBarreEtroite()
+
 /**
  * HUB ACTIONS + PRÉFÉRENCES (vague 10, T1) — DOM pur, cf. src/prefs.ts.
  *
@@ -31979,6 +31984,29 @@ window.addEventListener('keydown', (e) => {
       !loupeVisible &&
       !popoverActif()
     /**
+     * LA SOUS-BARRE DE LA BARRE ÉTROITE se ferme quand la touche n'a RIEN
+     * d'autre à défaire — même verdict pris en tête, pour la même raison que
+     * `sortieOutilSel` : les lignes du bas éteignent ce qu'elles consomment.
+     * Elle passe AVANT la sortie de l'outil, comme les panneaux (un état
+     * d'affichage se referme avant un mode) : sélection active, Échap la
+     * quitte, le suivant ferme la sous-barre, le troisième quitte l'outil.
+     * Un compagnon DÉTACHÉ ne lui prend pas la touche (`popoverActif(true)`)
+     * et elle ne le ferme pas : sa sortie par `return` passe avant le
+     * `togglePopover(null, false)` du bas, qui l'aurait emporté avec elle.
+     */
+    const sortieSousBarre =
+      sousBarreOuverte() &&
+      !gestureActive() &&
+      !hasSelection() &&
+      chemin === null &&
+      selBool === null &&
+      !pipetteArmed &&
+      !loupeVisible &&
+      !popoverActif(true) &&
+      !lassoActive &&
+      !cutActive &&
+      !(modeLigne && tools.isBrush())
+    /**
      * LE TRACÉ DE LASSO S'ANNULE ICI (T5) — c'était le seul geste de SÉLECTION
      * dont Échap ne faisait rien : la touche vidait la sélection, le tracé
      * continuait sous la pointe, et le relâché sélectionnait quand même. Mesuré
@@ -32069,6 +32097,12 @@ window.addEventListener('keydown', (e) => {
      * le glissement hors champ de chunks (`endSelectionDrag`), les DÉCOUPES EN
      * ATTENTE (`cancelPendingSplits`), et l'Automatic (`finAutoGeste`).
      */
+    // La sous-barre se ferme SEULE — rien au-dessus n'a rien consommé (verdict
+    // pris en tête), et ce qui suit fermerait le compagnon détaché.
+    if (sortieSousBarre) {
+      fermerSousBarre()
+      return
+    }
     clearSelection()
     // Échap fait place nette : les popovers ET le compagnon détaché (`false`).
     // C'est la sortie universelle — sans elle, une fenêtre flottante serait un
@@ -32991,6 +33025,9 @@ app.ticker.add(
    * faites depuis le chargement — `banc:panneaux` y lit qu'un trait ne pose rien
    * et qu'un panneau au repos n'écrit plus rien. Lecture seule. */
   placement: sondePlacement,
+  /** LA SONDE DE LA BARRE ÉTROITE : mesures et bascules de palier depuis le
+   * chargement — `banc:barre-etroite` y lit qu'un trait n'en déclenche aucune. */
+  barre: sondeBarre,
   /**
    * L'APPLICATION ET SON CONTEXTE GL — pour les sondes de banc qui doivent
    * s'insérer DANS la frame plutôt qu'après elle.

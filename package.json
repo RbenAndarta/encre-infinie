@@ -127,6 +127,7 @@
     "banc:couleurs-t8": "node bancs/banc-couleurs-t8.mjs",
     "banc:depot-palettes": "node bancs/banc-depot-palettes.mjs",
     "banc:palettes-cartes": "node bancs/banc-palettes-cartes.mjs",
+    "banc:barre-etroite": "node bancs/banc-barre-etroite.mjs",
     "banc:pipette-anneau": "node bancs/banc-pipette-anneau.mjs",
     "banc:fusion-bloc": "node bancs/banc-fusion-bloc.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",

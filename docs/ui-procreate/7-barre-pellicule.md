@@ -118,3 +118,15 @@ REPLIÉ qui avalait un calque lâché sous son entête, et le calque lâché à 
 Défaut voisin trouvé, non corrigé : le glisser des PALETTES (onglet Palettes de Couleurs) a la même cause (dépôt à
 l'index de la rangée la plus proche, sans le côté). Non testé : lot mixte au bord d'un groupe, bloc glissé dans un autre
 groupe déplié, ⌘Z pendant le geste, iPad/Wacom.
+
+## Barre étroite livrée (15/10) — la barre du haut à petite largeur, choix de goût à confirmer par Reda
+
+Constat mesuré : le défaut commençait dès 775 px (iPad mini portrait 744 compris), pas à 480 — le « ••• » centré chevauchait des boutons, puis des boutons sortaient de la fenêtre.
+
+- **Trois paliers décidés par MESURE** (pas par seuils fixes : la taille du texte et le miroir gaucher les déplacent) : **pleine** (≈ 820 px et plus à 100 %) rien ne change ; **en ligne** (≈ 650-820) le « ••• » quitte le centre et se range entre les deux groupes ; **repliée** (téléphones, et 600 px) : il reste Galerie, **« Modifier »** et Brosse · Gomme · Calques · Couleur — peindre reste à un tap.
+- **« Modifier »** (glyphe à deux curseurs au trait, infobulle « Modifier ») ouvre une **sous-barre** de 44 px dessous : Actions, Ajustements, Sélection, Transformation, Repères, « ••• » — les boutons sont DÉPLACÉS (mêmes comportements, panneaux ancrés dessous). Apparence inspirée de Procreate Pocket **de mémoire, sans capture** : à confirmer.
+- **Pastille bleue** sur « Modifier » quand un bouton replié est actif et la sous-barre fermée (sélection armée, ajustement en cours, panneau ouvert) — jamais d'état caché sans indicateur.
+- Sous-barre ouverte : la barre latérale descend dessous (et ses curseurs raccourcissent sur un écran court) ; ouvrir Brosses, Couleur ou Calques la referme ; un Échap la ferme seulement si rien d'autre ne le prend (sélection d'abord), et ne ferme pas en même temps le compagnon Couleurs détaché.
+- Un panneau ancré sur un bouton qui change de place au changement de palier se ferme (pas de panneau orphelin) ; un ajustement en cours continue.
+
+Défauts d'avant cette tranche, notés, non traités : à 320 × 568, sous-barre fermée, le haut de la barre latérale passe sous la barre du haut (~17 px du curseur de Taille cachés) ; la barre d'Ajustement (≥ 380 px) déborde d'un écran de 320. Non testé : iPad/Safari réels, tactile, GPU de l'Air.
