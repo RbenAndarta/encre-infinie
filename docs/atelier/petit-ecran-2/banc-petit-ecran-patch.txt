@@ -1,0 +1,51 @@
+
+══ SURFACES SUR PETIT ÉCRAN — barre latérale, carte d’Ajustement, voie haute ══
+  · (L) 320 × 568, sous-barre fermée : sous les barres, dans la fenêtre, Taille 9/9, aucun contrôle couvert | sous · dedans · 9/9 · 0 | {"haut":52,"bas":560,"H":568,"barresBas":44,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":["22px","482px"],"centree":false,"defile":false} | OK
+  ⊘ CONTRE-PREUVE — variables de la barre latérale retirées à 320 × 568, lue « Taille atteignable » | doit tomber : 9/9 | [false,false,true,true,true,true,true,true,true] | TOMBE (bon)
+  · (L) 320 × 568, sous-barre ouverte : sous les barres, dans la fenêtre, Taille 9/9, aucun contrôle couvert | sous · dedans · 9/9 · 0 | {"haut":96,"bas":560,"H":568,"barresBas":88,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":["44px","438px","auto"],"centree":false,"defile":false} | OK
+  · (L) 375 × 667, sous-barre fermée : sous les barres, dans la fenêtre, Taille 9/9, aucun contrôle couvert | sous · dedans · 9/9 · 0 | {"haut":63,"bas":604,"H":667,"barresBas":44,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":[],"centree":true,"defile":false} | OK
+  · (L) 375 × 667, sous-barre ouverte : sous les barres, dans la fenêtre, Taille 9/9, aucun contrôle couvert | sous · dedans · 9/9 · 0 | {"haut":96,"bas":637,"H":667,"barresBas":88,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":["33px"],"centree":false,"defile":false} | OK
+  · (L) 414 × 896, sous-barre fermée : sous les barres, dans la fenêtre, Taille 9/9, aucun contrôle couvert | sous · dedans · 9/9 · 0 | {"haut":177.5,"bas":718.5,"H":896,"barresBas":44,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":[],"centree":true,"defile":false} | OK
+  · (L) 414 × 896, sous-barre ouverte : sous les barres, dans la fenêtre, Taille 9/9, aucun contrôle couvert | sous · dedans · 9/9 · 0 | {"haut":177.5,"bas":718.5,"H":896,"barresBas":88,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":[],"centree":true,"defile":false} | OK
+  · (L) 768 × 1024 (iPad) : la pose d’origine — centrée, aucune variable, sous la barre, Taille 9/9 | centrée · 0 variable · 9/9 | {"haut":241.5,"bas":782.5,"H":1024,"barresBas":44,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":[],"centree":true,"defile":false} | OK
+  · (L) 820 × 1180 (iPad) : la pose d’origine — centrée, aucune variable, sous la barre, Taille 9/9 | centrée · 0 variable · 9/9 | {"haut":319.5,"bas":860.5,"H":1180,"barresBas":44,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":[],"centree":true,"defile":false} | OK
+  · (L) 1024 × 768 (iPad) : la pose d’origine — centrée, aucune variable, sous la barre, Taille 9/9 | centrée · 0 variable · 9/9 | {"haut":113.5,"bas":654.5,"H":768,"barresBas":44,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":[],"centree":true,"defile":false} | OK
+  · (L) 1180 × 820 (iPad) : la pose d’origine — centrée, aucune variable, sous la barre, Taille 9/9 | centrée · 0 variable · 9/9 | {"haut":139.5,"bas":680.5,"H":820,"barresBas":44,"course":[true,true,true,true,true,true,true,true,true],"couverts":[],"vars":[],"centree":true,"defile":false} | OK
+  ⊘ CONTRE-PREUVE — décalage posé à la main sur l’iPad, lu « pose d’origine » | doit tomber : centrée · 0 variable | {"centree":false,"vars":["30px"]} | TOMBE (bon)
+  · (L) 568 × 320 (téléphone en paysage) : dans la fenêtre, sous la barre, elle défile jusqu’à son dernier contrôle | dedans · sous · défile · dernier atteint | {"haut":52,"bas":312,"barresBas":44,"defile":true,"fin":{"id":"btn-accroche","atteint":true}} | OK
+  ⊘ CONTRE-PREUVE — carte forcée à 406 px à 320, lue « dans la fenêtre » | doit tomber : dedans | {"l":-43,"r":363} | TOMBE (bon)
+  ⊘ CONTRE-PREUVE — variable de voie retirée, carte lue « sous la sous-barre » | doit tomber : ≥ 88 | 52 | TOMBE (bon)
+  · (A) 320 × 568 : les 14 effets — carte dans la fenêtre, sous la sous-barre, rien hors d’elle, Appliquer et Annuler atteignables | 14 · 0 défaut | {"vus":14,"mauvais":[]} | OK
+  · (A) 375 × 667 : les 14 effets — carte dans la fenêtre, sous la sous-barre, rien hors d’elle, Appliquer et Annuler atteignables | 14 · 0 défaut | {"vus":14,"mauvais":[]} | OK
+  · (A) 414 × 896 : les 14 effets — carte dans la fenêtre, sous la sous-barre, rien hors d’elle, Appliquer et Annuler atteignables | 14 · 0 défaut | {"vus":14,"mauvais":[]} | OK
+  · (A) 1180 × 820 : Teinte/Saturation garde sa largeur d’origine (406) et sa pose (52) | 406 · 52 | {"w":406,"t":52} | OK
+  · (A) 1180 × 820 : les 14 effets — carte dans la fenêtre, rien hors d’elle, Appliquer et Annuler atteignables | 14 · 0 défaut | {"vus":14,"mauvais":[]} | OK
+  · (G) 568 × 320 : glisser tactile sur le curseur de Taille, la valeur change et la barre latérale ne défile pas | valeur changée · scroll 0 · touch-action none | {"a":{"v":6,"top":0},"b":{"v":11.5,"top":0},"ta":"none"} | OK
+  ⊘ CONTRE-PREUVE — glisser tactile sur un BOUTON de la barre latérale, lu « ne défile pas » | doit tomber : 0 | 91 | TOMBE (bon)
+  · (G) souris, stylet et clavier règlent toujours le curseur de Taille | trois changements | {"souris":[11.5,2.5],"stylet":[2.5,7],"clavier":[7,7.5]} | OK
+  · (G) 320 × 460 : carte des Courbes défilante, glisser tactile sur un nœud — il suit, la carte ne défile pas | ≈ 174 · scroll 0 | {"a":{"fin":255,"top":0,"defile":true},"b":{"fin":170,"top":0,"defile":true}} | OK
+  ⊘ CONTRE-PREUVE — le graphe sans `touch-action`, lu « le nœud suit, la carte ne défile pas » | doit tomber : ≈ 174 | {"a":{"fin":255,"top":0,"defile":true},"b":{"fin":227,"top":0,"defile":true}} | TOMBE (bon)
+  · (F) 320 × 568, noise : au Tab, aucun anneau de focus ni aucune ombre rognés par la carte | — | [] | OK
+  · (F) 320 × 568, chroma : au Tab, aucun anneau de focus ni aucune ombre rognés par la carte | — | [] | OK
+  · (F) 320 × 568, curves : au Tab, aucun anneau de focus ni aucune ombre rognés par la carte | — | [] | OK
+  · (F) 320 × 568, hsb : au Tab, aucun anneau de focus ni aucune ombre rognés par la carte | — | [] | OK
+  · (S) 320 × 568, main droite : plus large que la moitié de la fenêtre, dans la fenêtre, aucun contrôle latéral couvert | > 160 · dedans · 0 | {"l":58,"r":308,"t":381,"b":554,"w":250,"h":173,"W":320,"H":568,"couverts":[]} | OK
+  ⊘ CONTRE-PREUVE — la barre reposée à `left: 50%` (règle d’avant), lue « plus large que la moitié » | doit tomber : > 160 | {"w":160,"h":272} | TOMBE (bon)
+  · (S) 320 × 568, main gauche : plus large que la moitié de la fenêtre, dans la fenêtre, aucun contrôle latéral couvert | > 160 · dedans · 0 | {"l":12,"r":262,"t":381,"b":554,"w":250,"h":173,"W":320,"H":568,"couverts":[]} | OK
+  · (S) 375 × 667, main droite : plus large que la moitié de la fenêtre, dans la fenêtre, aucun contrôle latéral couvert | > 187.5 · dedans · 0 | {"l":58,"r":363,"t":513,"b":653,"w":305,"h":140,"W":375,"H":667,"couverts":[]} | OK
+  · (S) 414 × 896, main droite : plus large que la moitié de la fenêtre, dans la fenêtre, aucun contrôle latéral couvert | > 207 · dedans · 0 | {"l":58,"r":402,"t":742,"b":882,"w":344,"h":140,"W":414,"H":896,"couverts":[]} | OK
+  · (S) 768 × 1024 (iPad) : 600 px, centrée, dans la fenêtre, aucun contrôle latéral couvert | 600 · centrée · 0 | {"l":84,"r":684,"t":936,"b":1010,"w":600,"h":74,"W":768,"H":1024,"couverts":[]} | OK
+  · (S) 1024 × 768 (iPad) : 600 px, centrée, dans la fenêtre, aucun contrôle latéral couvert | 600 · centrée · 0 | {"l":212,"r":812,"t":680,"b":754,"w":600,"h":74,"W":1024,"H":768,"couverts":[]} | OK
+  · (S) 1200 × 800 : la pose d’origine au pixel — la moitié de la fenêtre, centrée | 600 · centre 600 | {"w":600,"centre":600} | OK
+  · (S) 1470 × 900 : la pose d’origine au pixel — la moitié de la fenêtre, centrée | 735 · centre 735 | {"w":735,"centre":735} | OK
+  · (P) 320 × 568, pellicule ouverte : la barre latérale finit au-dessus d’elle, Annuler et Rétablir atteignables | ≤ 492 · atteints | {"ouverte":true,"pellHaut":492,"bas":484,"haut":52,"annuler":true,"retablir":true} | OK
+  ⊘ CONTRE-PREUVE — variables de la barre latérale retirées pellicule ouverte, lue « Annuler atteignable » | doit tomber : atteints | {"ouverte":true,"pellHaut":492,"bas":554.5,"haut":13.5,"annuler":true,"retablir":false} | TOMBE (bon)
+  · (P) 320 × 568, pellicule refermée : la barre latérale reprend sa pose d’avant | [52,560] | [52,560] | OK
+  · (P) 375 × 667, pellicule ouverte : la barre latérale finit au-dessus d’elle, Annuler et Rétablir atteignables | ≤ 591 · atteints | {"ouverte":true,"pellHaut":591,"bas":583,"haut":52,"annuler":true,"retablir":true} | OK
+  · (P) 375 × 667, pellicule refermée : la barre latérale reprend sa pose d’avant | [63,604] | [63,604] | OK
+  · (P) 1200 × 800, pellicule ouverte : la barre latérale ne bouge pas | [129.5,670.5] | {"o":{"ouverte":true,"pellHaut":724,"bas":670.5,"haut":129.5,"annuler":true,"retablir":true},"avant":[129.5,670.5]} | OK
+  · (V) sous-barre ouverte : le toast se pose SOUS elle | visible · ≥ 88 | {"visible":true,"t":96,"sous":88} | OK
+  · (V) sous-barre refermée : le toast revient à la voie d’origine (52) | 52 | {"visible":true,"t":52,"sous":null} | OK
+  · (V) aucune erreur de page | 0 | [] | OK
+  ── 39 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s)
+  ✓ vert, contre-preuves jouées

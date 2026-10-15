@@ -25,7 +25,15 @@
  *      Courbes défile, et un glisser tactile sur un nœud du graphe le déplace
  *      sans faire défiler la carte ;
  *  (F) FOCUS — Bruit, Chroma, Courbes, Teinte/Saturation à 320 : au Tab,
- *      aucun anneau de focus ni aucune ombre rognés par la carte défilante.
+ *      aucun anneau de focus ni aucune ombre rognés par la carte défilante ;
+ *  (S) BARRE DE SÉLECTION — téléphones (main droite et miroir) : plus large
+ *      que la moitié de la fenêtre, dans la fenêtre, elle ne couvre aucun
+ *      contrôle de la barre latérale ; iPad : 600 px centrée ; 1200 et 1470 :
+ *      la pose d'origine au pixel (moitié de la fenêtre, centrée) ;
+ *  (P) PELLICULE DES REPÈRES — ouverte à 320 × 568 et 375 × 667 : la barre
+ *      latérale finit au-dessus d'elle, Annuler et Rétablir atteignables ;
+ *      refermée, la pose d'avant ; à 1200, ouverte, la barre latérale ne bouge
+ *      pas.
  *
  * NOTE (G) : Chromium donne déjà le bon résultat SANS `touch-action: none` sur
  * le curseur de Taille (un `<input type=range>` natif garde le toucher) — la
@@ -38,7 +46,9 @@
  * variable de barre latérale posée à la main sur l'iPad (lue « pose
  * d'origine ») ; le glisser tactile sur un BOUTON lu « ne défile pas » (la
  * barre défile bien quand elle le doit) ; le graphe sans `touch-action`, lu
- * « le nœud suit ».
+ * « le nœud suit » ; la barre de sélection reposée à `left: 50%` (la règle
+ * d'avant), lue « plus large que la moitié » ; les variables de la barre
+ * latérale retirées pellicule ouverte, lue « Annuler atteignable ».
  *
  * ROUGE SUR LA BASE (fd7c589) : à 320 × 568 la barre latérale commence sous la
  * barre haute (18 px du curseur de Taille cachés) ; la carte d'Ajustement
@@ -376,6 +386,104 @@ await jouer('SURFACES SUR PETIT ÉCRAN — barre latérale, carte d’Ajustement
       if (erreurs.length) j.cas('(F) aucune erreur de page', 0, erreurs.slice(0, 2), false)
     } finally {
       await fermer()
+    }
+  })
+
+  /** La barre de sélection lue au rendu, et les contrôles de la barre latérale
+   * qu'elle couvre. */
+  const lireSelection = (page) =>
+    page.evaluate(() => {
+      const b = document.getElementById('selection-bar')
+      const r = b.getBoundingClientRect()
+      const couverts = [...document.querySelectorAll('#sidebar > *')].filter((e) => e.getClientRects().length && e.id !== '').filter((e) => {
+        const q = e.getBoundingClientRect()
+        const x = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+        return x === null || !e.contains(x)
+      }).map((e) => e.id)
+      return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, W: innerWidth, H: innerHeight, couverts }
+    })
+  async function selectionner(page, cdp, w, h) {
+    await geste(cdp, segment(w * 0.45, h * 0.3, w * 0.8, h * 0.5, 20, 0.7), { type: 'pen' })
+    await frame(page, 2)
+    await page.mouse.move(w * 0.6, h * 0.55)
+    await page.keyboard.press('Meta+A')
+    await frame(page, 3)
+  }
+
+  await section(j, 'S. barre de sélection', async () => {
+    for (const [w, h, main] of [[320, 568, 'droite'], [320, 568, 'gauche'], [375, 667, 'droite'], [414, 896, 'droite'], [768, 1024, 'droite'], [1024, 768, 'droite'], [1200, 800, 'droite'], [1470, 900, 'droite']]) {
+      const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, w, h, query: '?seed=1' })
+      try {
+        if (main === 'gauche') await page.evaluate(() => { document.documentElement.dataset.main = 'gauche' })
+        await frame(page, 2)
+        await selectionner(page, cdp, w, h)
+        const s = await lireSelection(page)
+        const dedans = s.l >= -0.5 && s.r <= s.W + 0.5 && s.b <= s.H + 0.5
+        if (w >= 1200) {
+          j.cas(`(S) ${w} × ${h} : la pose d’origine au pixel — la moitié de la fenêtre, centrée`, `${w / 2} · centre ${w / 2}`, { w: s.w, centre: (s.l + s.r) / 2 },
+            Math.abs(s.w - w / 2) <= 0.5 && Math.abs((s.l + s.r) / 2 - w / 2) <= 0.5)
+        } else if (w >= 600) {
+          j.cas(`(S) ${w} × ${h} (iPad) : 600 px, centrée, dans la fenêtre, aucun contrôle latéral couvert`, '600 · centrée · 0', s,
+            Math.abs(s.w - 600) <= 0.5 && Math.abs((s.l + s.r) / 2 - w / 2) <= 0.5 && dedans && s.couverts.length === 0)
+        } else {
+          j.cas(`(S) ${w} × ${h}, main ${main} : plus large que la moitié de la fenêtre, dans la fenêtre, aucun contrôle latéral couvert`, `> ${w / 2} · dedans · 0`, s,
+            s.w > w / 2 + 40 && dedans && s.couverts.length === 0)
+          if (w === 320 && main === 'droite') {
+            await page.evaluate(() => { const b = document.getElementById('selection-bar'); Object.assign(b.style, { left: '50%', right: 'auto', transform: 'translateX(-50%)', marginLeft: '0', marginRight: '0', maxWidth: 'calc(100vw - 24px)', boxSizing: 'content-box', width: 'auto' }) })
+            await frame(page, 1)
+            const sab = await lireSelection(page)
+            j.cas('CONTRE-PREUVE — la barre reposée à `left: 50%` (règle d’avant), lue « plus large que la moitié »', `> ${w / 2}`, { w: sab.w, h: sab.h }, sab.w > w / 2 + 40, { contrePreuve: true })
+          }
+        }
+        if (erreurs.length) j.cas(`(S) ${w} × ${h} : aucune erreur de page`, 0, erreurs.slice(0, 2), false)
+      } finally {
+        await fermer()
+      }
+    }
+  })
+
+  await section(j, 'P. pellicule des Repères', async () => {
+    for (const [w, h] of [[320, 568], [375, 667], [1200, 800]]) {
+      const { page, erreurs, fermer } = await ouvrir({ base: BASE, w, h, query: '?seed=1' })
+      try {
+        await frame(page, 2)
+        const avant = await page.evaluate(() => document.getElementById('sidebar').getBoundingClientRect().toJSON())
+        await sousBarre(page, true)
+        await page.click('#btn-reperes')
+        await frame(page, 3)
+        await sousBarre(page, false)
+        const lire = () => page.evaluate(() => {
+          const p = document.getElementById('pellicule')
+          const s = document.getElementById('sidebar').getBoundingClientRect()
+          const atteint = (id) => { const e = document.getElementById(id); const q = e.getBoundingClientRect(); const x = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return x !== null && e.contains(x) }
+          return { ouverte: p.classList.contains('ouvert'), pellHaut: p.getBoundingClientRect().top, bas: s.bottom, haut: s.top, annuler: atteint('btn-undo'), retablir: atteint('btn-redo') }
+        })
+        const o = await lire()
+        if (w >= 1200) {
+          j.cas('(P) 1200 × 800, pellicule ouverte : la barre latérale ne bouge pas', JSON.stringify([avant.top, avant.bottom]), { o, avant: [avant.top, avant.bottom] },
+            o.ouverte && o.haut === avant.top && o.bas === avant.bottom && o.annuler && o.retablir)
+        } else {
+          j.cas(`(P) ${w} × ${h}, pellicule ouverte : la barre latérale finit au-dessus d’elle, Annuler et Rétablir atteignables`, `≤ ${Math.round(o.pellHaut)} · atteints`, o,
+            o.ouverte && o.bas <= o.pellHaut && o.annuler && o.retablir)
+          if (w === 320) {
+            await page.evaluate(() => { const s = document.getElementById('sidebar'); for (const v of ['--laterale-decalage', '--laterale-plafond', '--laterale-defilement']) s.style.removeProperty(v) })
+            await frame(page, 1)
+            const sab = await lire()
+            j.cas('CONTRE-PREUVE — variables de la barre latérale retirées pellicule ouverte, lue « Annuler atteignable »', 'atteints', sab, sab.annuler && sab.retablir, { contrePreuve: true })
+          }
+          // refermée (le bouton Repères, depuis la sous-barre) : la pose d'avant
+          await sousBarre(page, true)
+          await page.click('#btn-reperes')
+          await frame(page, 3)
+          await sousBarre(page, false)
+          const apres = await page.evaluate(() => document.getElementById('sidebar').getBoundingClientRect().toJSON())
+          j.cas(`(P) ${w} × ${h}, pellicule refermée : la barre latérale reprend sa pose d’avant`, JSON.stringify([avant.top, avant.bottom]), [apres.top, apres.bottom],
+            apres.top === avant.top && apres.bottom === avant.bottom)
+        }
+        if (erreurs.length) j.cas(`(P) ${w} × ${h} : aucune erreur de page`, 0, erreurs.slice(0, 2), false)
+      } finally {
+        await fermer()
+      }
     }
   })
 

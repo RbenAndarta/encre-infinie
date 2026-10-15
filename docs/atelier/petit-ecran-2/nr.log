@@ -1,0 +1,11 @@
+[p2-deux-barres base]   ── 20 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s) code 0
+[p2-deux-barres patch]   ── 20 OK · 0 KO · 8 contre-preuve(s), 0 ratée(s) code 0
+[p2-selection-sortie base]   ── 14 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s) code 0
+[p2-selection-sortie patch]   ── 14 OK · 0 KO · 3 contre-preuve(s), 0 ratée(s) code 0
+[p2-pellicule-gestion base]   ── 114 OK · 0 KO · 10 contre-preuve(s), 0 ratée(s) code 0
+[p2-pellicule-gestion patch]   ── 114 OK · 0 KO · 10 contre-preuve(s), 0 ratée(s) code 0
+[p2-barre-laterale base]   ── 47 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s) code 0
+[p2-barre-laterale patch]   ── 47 OK · 0 KO · 4 contre-preuve(s), 0 ratée(s) code 0
+[p2-panneaux base]   ── 360 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) code 0
+[p2-panneaux patch]   ── 360 OK · 0 KO · 14 contre-preuve(s), 0 ratée(s) code 0
+FINI

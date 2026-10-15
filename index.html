@@ -3854,6 +3854,44 @@
         box-shadow: 0 8px 28px var(--ombre-35);
         user-select: none;
       }
+      /* SOUS 1200 PX, LA BARRE S'ÉLARGIT. Posée par `left: 50%` +
+         `translateX(-50%)`, sa largeur « au contenu » ne pouvait dépasser la
+         MOITIÉ de la fenêtre (la place qui reste à droite de son bord gauche) :
+         160 × 272 sur 320, huit rangées pour la moitié de l'écran. Ici elle se
+         centre par ses marges entre deux bords à 58 px — la barre latérale
+         (8 + 42) et son jeu, des deux côtés pour rester centrée quelle que soit
+         la main : elle ne couvre jamais Annuler et Rétablir. Elle a droit à
+         600 px (sa largeur au bureau à 1200 px, celle de ses deux rangées), ou
+         à la place entre ces bords si c'est moins ; la moitié de la fenêtre
+         reste son plancher. Sur l'iPad elle garde l'allure du bureau, sur un
+         téléphone elle s'étend. À 1200 et plus, la pose d'origine reste la
+         règle (deux-barres au pixel). */
+      @media (max-width: 1199.98px) {
+        #selection-bar {
+          left: 58px;
+          right: 58px;
+          width: fit-content;
+          margin-inline: auto;
+          transform: none;
+          /* Comptée en boîte de bordure, comme les 600 px mesurés au bureau. */
+          box-sizing: border-box;
+          max-width: max(50vw, min(600px, calc(100vw - 116px)));
+        }
+      }
+      /* Sur un TÉLÉPHONE, chaque pixel de largeur ôte une rangée : la barre ne
+         garde le jeu de 58 que du côté de la barre latérale (12 de l'autre),
+         quitte à n'être plus tout à fait centrée — 250 px utiles sur 320 au lieu
+         de 204. Le miroir gaucher échange les deux bords. */
+      @media (max-width: 599.98px) {
+        #selection-bar {
+          right: 12px;
+          max-width: calc(100vw - 70px);
+        }
+        html[data-main='gauche'] #selection-bar {
+          left: 12px;
+          right: 58px;
+        }
+      }
       #selection-bar button {
         padding: 6px 12px;
         font-size: 0.75rem;

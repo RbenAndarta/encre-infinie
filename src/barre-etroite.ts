@@ -107,7 +107,8 @@ export function installerBarreEtroite(): void {
    *    feuille) : toast, bandeaux, carte d'ajustement passent sous la
    *    sous-barre quand elle est ouverte, au lieu de la couvrir ;
    *  · la BARRE LATÉRALE, centrée sur la fenêtre tant qu'elle tient entre le
-   *    bas des barres et le bas de l'écran (8 px de jeu) — la pose d'origine au
+   *    bas des barres et le bas de l'écran — ou le haut de la pellicule des
+   *    Repères ouverte (8 px de jeu) — la pose d'origine au
    *    pixel, variables absentes ; sinon poussée sous les barres, et plafonnée
    *    à la place libre si elle ne tient pas du tout (ses curseurs cèdent,
    *    feuille). Sa taille NATURELLE se lit variables retirées, dans la même
@@ -125,7 +126,11 @@ export function installerBarreEtroite(): void {
     const r = laterale.getBoundingClientRect()
     if (r.height === 0 || barresBas === 0) return // masquée (plein écran) : son retour remesure
     const haut = barresBas + 8
-    const bas = window.innerHeight - 8
+    // La pellicule des Repères ouverte (76 px en bas, pleine largeur) est un
+    // plancher : sans lui, elle couvrait Annuler et Rétablir à 320 × 568.
+    const pell = document.getElementById('pellicule')
+    const plancher = pell !== null && pell.classList.contains('ouvert') && pell.getClientRects().length > 0 ? pell.getBoundingClientRect().top : window.innerHeight
+    const bas = plancher - 8
     if (r.top >= haut - 0.5 && r.bottom <= bas + 0.5) return
     if (r.height <= bas - haut) {
       laterale.style.setProperty('--laterale-decalage', `${haut - r.top}px`)
@@ -228,7 +233,17 @@ export function installerBarreEtroite(): void {
     if (!ouverte() && popoverActif()) togglePopover(null)
     ouvrir(!ouverte())
   })
+  // La pellicule s'ouvre et se ferme par `togglePopover` : la barre latérale
+  // suit — seulement quand SON état change (une lecture de classe), car la
+  // fermeture d'un panneau au premier posé sur la toile passe aussi par ici.
+  const pellicule = document.getElementById('pellicule')
+  let pelliculeOuverte = pellicule?.classList.contains('ouvert') === true
   onPopoverChange(() => {
+    const p = pellicule?.classList.contains('ouvert') === true
+    if (p !== pelliculeOuverte) {
+      pelliculeOuverte = p
+      poserSurfaces()
+    }
     if (!ouverte()) return
     for (const id of PANNEAUX_DE_DROITE) {
       const el = document.getElementById(id)
