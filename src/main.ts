@@ -25938,6 +25938,13 @@ const layerOps: LayerPanelHooks = {
     tiles.clear()
     persist.markLayers(stack.layers())
   },
+  /** L'APERÇU d'un mode au survol (Calques T5) : aucun pas d'historique, rien
+   * de persisté ; le panneau rend le mode d'origine en quittant la liste, ou
+   * l'engage par `onBlend` au clic. */
+  onBlendLive: (id, b) => stack.setBlendApercu(id, b),
+  onBlendPrechauffe: () => {
+    if (!gestureActive()) stack.prechaufferAvance()
+  },
   onBlend: (id, from, to) => {
     stack.setBlend(id, to)
     history.push({ type: 'layer-blend', layerId: id, from, to })

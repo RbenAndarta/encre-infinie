@@ -21,6 +21,10 @@ export interface LayerPanelHooks {
   onOpacityLive(id: number, v: number): void
   onOpacityCommit(id: number, from: number, to: number): void
   onBlend(id: number, from: BlendKind, to: BlendKind): void
+  /** APERÇU d'un mode au survol (Calques T5) : sans historique ni persistance. */
+  onBlendLive(id: number, b: BlendKind): void
+  /** PRÉCHAUFFE les modes avancés à l’entrée dans la liste des modes (Calques T5), sans changer de mode. */
+  onBlendPrechauffe(): void
   onToggleVisible(id: number): void
   onRename(id: number, name: string): void
   onActivate(id: number): void
@@ -280,10 +284,24 @@ export function installLayerPanel(
   pied.className = 'pied'
   host.append(header, rows, pied)
 
-  // ——— popover blend + opacité (ouvert par la lettre, façon Procreate) ———
+  /**
+   * ——— LE BLOC DE FUSION, DÉPLIÉ DANS LA LISTE (A5, Calques T5) ———
+   * Taper la lettre d'un calque déplie, JUSTE AU-DESSUS de sa rangée, un bloc :
+   * l'opacité en tête (0-100 %, « Max » à 100), puis la liste des modes (nom à
+   * gauche, lettre à droite, le courant en aplat bleu, sans titre de famille,
+   * `Normal` rangé ENTRE Assombrir et Éclaircir comme chez Procreate). Il était
+   * un popover détaché du panneau : le lien entre la rangée et son réglage se
+   * perdait. Survoler un mode l'APERÇOIT sur la toile ; quitter la liste sans
+   * clic rend le mode d'origine ; un clic l'engage, UN pas d'historique.
+   * Re-taper la lettre, Échap, un clic sur une autre rangée : il se replie.
+   *
+   * LE MÊME ÉLÉMENT `#blend-pop`, rangé ailleurs : ouvert, il vit dans `rows`
+   * avant la rangée réglée ; replié, il retourne dormir dans le `body` (la
+   * reconstruction des rangées vide `rows`, et les bancs le lisent par son id).
+   */
   let blendFor = -1
-  // « Opacité ····· 65 % » (T3a) : le libellé et sa valeur sur une ligne, la
-  // valeur posée seule par `poserValeur` — le libellé ne s'écrit qu'une fois.
+  // « Opacité ──●── 72 % » (T3a pour la valeur) : le libellé, la piste, puis
+  // la valeur à droite — « Max » à 100 %, comme Procreate.
   const opLabel = document.createElement('div')
   opLabel.className = 'libelle'
   const opNom = document.createElement('span')
@@ -291,19 +309,25 @@ export function installLayerPanel(
   opNom.textContent = 'Opacité'
   const opVal = document.createElement('span')
   opVal.className = 'ui-valeur'
-  opLabel.append(opNom, opVal)
   const opSlider = document.createElement('input')
   opSlider.type = 'range'
-  opSlider.min = '0.05'
+  opSlider.min = '0'
   opSlider.max = '1'
-  opSlider.step = '0.05'
+  opSlider.step = '0.01'
   opSlider.title = 'Opacité du calque'
+  opLabel.append(opNom, opSlider, opVal)
+  const texteOpacite = (v: number): string => (v >= 1 ? 'Max' : `${Math.round(v * 100)} %`)
+  /** La valeur, à droite, et la piste remplie jusqu'au bouton (`--v`, feuille). */
+  const poserOpacite = (v: number): void => {
+    poserValeur(opVal, texteOpacite(v))
+    opSlider.style.setProperty('--v', `${Math.round(v * 100)}%`)
+  }
   // A86 : le départ d'un réglage se lit au MODÈLE au premier `input` du geste,
   // AVANT que `onOpacityLive` ne l'écrive — pas au `pointerdown`, que le
   // clavier ne produit pas (chaque flèche = `input` + `change` : la 2ᵉ partait
   // d'une valeur périmée et ⌘Z sautait un cran). Désarmé à chaque `change`,
   // à chaque appui (un glissé revenu à son départ n'émet pas de `change`) et
-  // à l'ouverture du popover.
+  // à l'ouverture du bloc. Un glissé = UN pas d'historique.
   let opFrom: number | null = null
   opSlider.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
@@ -312,7 +336,7 @@ export function installLayerPanel(
   opSlider.addEventListener('input', () => {
     const v = Number(opSlider.value)
     if (opFrom === null) opFrom = stack.layers().find((l) => l.id === blendFor)?.opacity ?? v
-    poserValeur(opVal, `${Math.round(v * 100)} %`)
+    poserOpacite(v)
     hooks.onOpacityLive(blendFor, v)
   })
   opSlider.addEventListener('change', () => {
@@ -320,60 +344,142 @@ export function installLayerPanel(
     const from = opFrom ?? v
     opFrom = null
     if (v !== from) hooks.onOpacityCommit(blendFor, from, v)
+    // 0 % se DIT sur la rangée (mot « Opacité 0 % ») : il faut la refaire quand
+    // le glissé franchit 0, dans un sens ou dans l'autre. Au relâché, jamais
+    // pendant : refaire la liste sous un curseur tenu romprait le glissé.
+    if ((v === 0) !== (from === 0)) refresh()
   })
   const modeBtns: Array<[BlendKind, HTMLButtonElement]> = []
-  blendPop.append(opLabel, opSlider)
+  blendPop.append(opLabel)
   const modeList = document.createElement('div')
   modeList.className = 'modes panneau-corps'
-  for (const [groupe, modes] of BLEND_GROUPS) {
-    if (groupe) {
-      const h = document.createElement('div')
-      h.className = 'groupe'
-      h.textContent = groupe
-      modeList.appendChild(h)
-    }
-    for (const [value, lettre, label] of modes) {
-      const b = document.createElement('button')
-      b.className = 'mode'
-      // Le nom seul, comme Procreate ; la lettre de la rangée du calque reste
-      // lisible au survol, pour relier la pastille à son mode.
-      b.textContent = label
-      b.title = `${label} — « ${lettre} » sur la rangée du calque`
-      b.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        const rec = stack.layers().find((l) => l.id === blendFor)
-        if (rec && rec.blend !== value) hooks.onBlend(blendFor, rec.blend, value)
-        refreshBlendPop()
-      })
-      modeList.appendChild(b)
-      modeBtns.push([value, b])
-    }
+  /** L'ordre de Procreate : Assombrir, puis Normal, puis le reste. */
+  const ORDRE_BLOC: Array<[BlendKind, string, string]> = [
+    ...BLEND_GROUPS[1]![1],
+    ...BLEND_GROUPS[0]![1],
+    ...BLEND_GROUPS.slice(2).flatMap(([, modes]) => modes),
+  ]
+  /**
+   * L'APERÇU AU SURVOL. `apercuOrigine` = le mode du calque à l'entrée dans la
+   * liste ; tant qu'il n'est pas nul, le moteur montre un mode que le document
+   * n'a pas engagé (`setBlendApercu` : ni `onChange`, ni historique, ni disque).
+   * Il retombe — mode d'origine rendu — à la sortie de la liste, au repli du
+   * bloc, à toute touche (⌘Z ne doit pas défaire sous un aperçu) ; un clic
+   * l'engage. Mesuré à 30 calques : un aperçu coûte ce que coûte un clic, sans
+   * reconstruire le panneau (la lecture du banc est dans le rapport T5).
+   * `apercuArme` : le bloc s'ouvre SOUS le pointeur immobile qui a tapé la
+   * lettre, et Chrome rejoue un survol après la mise en page — le mode posé là
+   * se prévisualisait sans geste. Faux à chaque ouverture ; vrai au premier
+   * déplacement RÉEL dans la liste (`movementX/Y`, ou une position qui change :
+   * le stylet sous Safari peut rendre un `movement` nul), jamais au survol
+   * rejoué, qui ne bouge pas.
+   */
+  let apercuOrigine: BlendKind | null = null
+  let apercuArme = false
+  let armeX = NaN
+  let armeY = NaN
+  const finApercu = (): void => {
+    if (apercuOrigine === null) return
+    const o = apercuOrigine
+    apercuOrigine = null
+    hooks.onBlendLive(blendFor, o)
+    refreshBlendPop()
   }
+  for (const [value, lettre, label] of ORDRE_BLOC) {
+    const b = document.createElement('button')
+    b.className = 'mode'
+    const nom = document.createElement('span')
+    nom.className = 'nom-mode'
+    nom.textContent = label
+    // La lettre de la rangée tient lieu de glyphe (spec A5) : elle relie la
+    // pastille de la rangée à son mode.
+    const glyphe = document.createElement('span')
+    glyphe.className = 'glyphe'
+    glyphe.textContent = lettre
+    glyphe.setAttribute('aria-hidden', 'true')
+    b.append(nom, glyphe)
+    b.title = `${label} — survoler pour l’aperçu, cliquer pour l’appliquer`
+    const survoler = (): void => {
+      const rec = stack.layers().find((l) => l.id === blendFor)
+      if (!rec) return
+      if (apercuOrigine === null) apercuOrigine = rec.blend
+      if (rec.blend !== value) hooks.onBlendLive(blendFor, value)
+    }
+    b.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch') return // pas de survol au doigt : le tap décide
+      if (apercuArme) survoler()
+    })
+    b.addEventListener('pointermove', (e) => {
+      if (apercuArme || e.pointerType === 'touch') return
+      if (e.movementX === 0 && e.movementY === 0) {
+        if (Number.isNaN(armeX) || (e.clientX === armeX && e.clientY === armeY)) {
+          armeX = e.clientX
+          armeY = e.clientY
+          return
+        }
+      }
+      apercuArme = true
+      survoler()
+    })
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      const rec = stack.layers().find((l) => l.id === blendFor)
+      if (!rec) return
+      const origine = apercuOrigine ?? rec.blend
+      apercuOrigine = null
+      // L'aperçu a déjà posé `value` dans le moteur ; l'engager, c'est le
+      // rendre au document avec son pas d'historique, depuis l'ORIGINE.
+      if (origine !== value) hooks.onBlend(blendFor, origine, value)
+      else hooks.onBlendLive(blendFor, origine)
+      refreshBlendPop()
+    })
+    modeList.appendChild(b)
+    modeBtns.push([value, b])
+  }
+  // Le premier mode AVANCÉ de la session payait son établissement (~70 ms) au
+  // survol : il se paie à l'ENTRÉE dans la liste, pointeur dans le panneau, qui
+  // ne peut pas tracer — jamais à l'ouverture, dont l'idle peut tomber sur un
+  // trait. Pas au doigt : le tap engage, l'accroc reste au clic. Une fois par
+  // session (`prechaufferAvance` ne refait rien) ; refusé sous un geste (main.ts).
+  modeList.addEventListener('pointerenter', (e) => {
+    if (e.pointerType !== 'touch') hooks.onBlendPrechauffe()
+  })
+  modeList.addEventListener('pointerleave', finApercu)
   blendPop.appendChild(modeList)
   blendPop.addEventListener('pointerdown', (e) => e.stopPropagation())
-  /**
-   * FUSION SE POSE CONTRE LE PANNEAU, ET POINTE SA LETTRE (bloc 7, T2). Même
-   * haut que le panneau Calques (retour Reda : les deux modaux s'alignent),
-   * collée à lui du côté LIBRE — à gauche en droitier, à droite en gaucher, où
-   * elle s'ouvrait à x = −200 —, bornée à la fenêtre. Sa pointe vise la lettre
-   * qui l'a ouverte. Ouverte en `flex` : la liste des modes est le corps qui
-   * cède et défile, l'opacité reste en tête.
-   */
-  const placementBlend = placerPanneau(blendPop, {
-    ancre: () => blendAnchors.get(blendFor) ?? null,
-    appui: () => host,
-    cote: () => (document.documentElement.dataset.main === 'gauche' ? 'droite' : 'gauche'),
-    align: 'debut',
-    pointe: true,
-    ouvert: () => blendPop.style.display === 'flex',
-  })
-  // La liste défile sous la lettre visée : la pointe la suit (un rAF par lot).
-  // Les menus d'options aussi : ils visent une RANGÉE de cette liste.
+
+  /** Le bloc replié : il retourne dormir dans le `body`, l'aperçu retombe. */
+  const replierBlend = (): void => {
+    finApercu()
+    blendPop.style.display = 'none'
+    if (blendPop.parentElement !== document.body) document.body.appendChild(blendPop)
+  }
+  /** Le bloc posé AVANT la rangée de son calque (refaite à chaque `refresh`). */
+  const poserBlend = (): boolean => {
+    const row = rowAnchors.get(blendFor)
+    if (!row) return false
+    if (blendPop.nextElementSibling !== row) rows.insertBefore(blendPop, row)
+    return true
+  }
+  /** Montre le bloc ET sa rangée dans la liste qui défile (le bloc d'abord).
+   * En px du CONTENU de la liste, l'unité de `scrollTop` : mesurés par leurs
+   * rects, pas par `offsetTop` — la liste n'est pas positionnée, ses enfants
+   * comptent depuis `#calques` (58 px plus haut). */
+  const montrerBlend = (): void => {
+    const row = rowAnchors.get(blendFor)
+    if (!row) return
+    const zero = rows.getBoundingClientRect().top - rows.scrollTop
+    const haut = blendPop.getBoundingClientRect().top - zero
+    const bas = row.getBoundingClientRect().bottom - zero
+    if (bas - rows.scrollTop > rows.clientHeight) rows.scrollTop = bas - rows.clientHeight
+    if (haut < rows.scrollTop) rows.scrollTop = haut
+  }
+  // La liste défile : les menus d'options suivent la RANGÉE qu'ils visent
+  // (un rAF par lot).
   rows.addEventListener(
     'scroll',
     () => {
-      placementBlend.demander()
       placementMenu.demander()
       placementGroupMenu.demander()
     },
@@ -403,23 +509,30 @@ export function installLayerPanel(
   function refreshBlendPop(): void {
     const rec = stack.layers().find((l) => l.id === blendFor)
     if (!rec) return
-    poserValeur(opVal, `${Math.round(rec.opacity * 100)} %`)
     opSlider.value = String(rec.opacity)
+    poserOpacite(rec.opacity)
     for (const [value, b] of modeBtns) b.classList.toggle('actif', rec.blend === value)
   }
 
   function openBlendPop(id: number): void {
-    // re-cliquer la même lettre = FERMER (aller-retour simple)
+    // re-cliquer la même lettre = REPLIER (aller-retour simple)
     if (blendPop.style.display === 'flex' && blendFor === id) {
-      blendPop.style.display = 'none'
-      placementBlend.liberer()
+      replierBlend()
       return
     }
+    finApercu()
+    apercuArme = false
+    armeX = NaN
+    armeY = NaN
     blendFor = id
     opFrom = null // un geste interrompu ne prête pas son départ au calque suivant
+    if (!poserBlend()) return
     blendPop.style.display = 'flex'
     refreshBlendPop()
-    placementBlend.actualiser()
+    // Ouvert CENTRÉ sur le mode courant (spec A5), puis bloc et rangée montrés.
+    const actif = modeBtns.find(([, b]) => b.classList.contains('actif'))?.[1]
+    if (actif) modeList.scrollTop = actif.offsetTop - modeList.offsetTop - (modeList.clientHeight - actif.offsetHeight) / 2
+    montrerBlend()
   }
 
   /**
@@ -442,8 +555,7 @@ export function installLayerPanel(
   }
   const closeFloats = (): void => {
     annulerMenuDiffere()
-    blendPop.style.display = 'none'
-    placementBlend.liberer()
+    replierBlend()
     menu.style.display = 'none'
     placementMenu.liberer()
     const gm = document.getElementById('groupe-menu')
@@ -678,6 +790,9 @@ export function installLayerPanel(
   window.addEventListener(
     'keydown',
     (e) => {
+      // Une touche sous un APERÇU de mode le fait retomber d'abord : ⌘Z, en
+      // particulier, ne doit rien défaire sur un mode que le document n'a pas.
+      finApercu()
       if (e.key !== 'Escape') return
       annulerMenuDiffere()
       if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && blendPop.style.display !== 'flex') return
@@ -1006,6 +1121,15 @@ export function installLayerPanel(
      * Absent quand aucun état n'est actif. `data-etat` : la clef stable des bancs.
      */
     const etats: Array<[string, string, string, () => void]> = []
+    // OPACITÉ 0 % (Calques T5) : le dessin du calque est INVISIBLE sans que l'œil
+    // le dise — jamais d'état sans indicateur (règle UX de Reda). Le mot ouvre le
+    // bloc de fusion, où l'opacité se règle.
+    if (rec.opacity === 0)
+      etats.push(['opacite', 'Opacité 0 %', 'Opacité à 0 % — le dessin de ce calque est invisible (cliquer pour régler l’opacité)', () => {
+        hooks.onActivate(rec.id)
+        // OUVRIR, jamais replier : `openBlendPop` bascule sur la même lettre.
+        if (blendPop.style.display !== 'flex' || blendFor !== rec.id) openBlendPop(rec.id)
+      }])
     if (stack.soloId === rec.id)
       etats.push(['solo', 'Solo', 'Solo actif — ce calque est affiché seul (cliquer pour tout réafficher)', () => hooks.onSolo(rec.id)])
     if (rec.locked)
@@ -1277,6 +1401,13 @@ export function installLayerPanel(
   }
 
   function refresh(): void {
+    // Le bloc de fusion déplié vit DANS `rows` : il sort avant que la liste ne
+    // soit vidée (il y retourne plus bas, devant la rangée refaite).
+    // Sortir puis réinsérer le bloc lui fait perdre le défilement de ses modes
+    // et le focus de son curseur : les deux sont notés ici, rendus plus bas.
+    const modesScroll = modeList.scrollTop
+    const focusBloc = document.activeElement instanceof HTMLElement && blendPop.contains(document.activeElement) ? document.activeElement : null
+    if (blendPop.parentElement === rows) document.body.appendChild(blendPop)
     rows.textContent = ''
     blendAnchors.clear()
     rowAnchors.clear()
@@ -1347,11 +1478,14 @@ export function installLayerPanel(
       refreshGroupMenu()
       if (gmenu.style.display === 'block') placementGroupMenu.actualiser()
     }
+    // Le bloc de fusion retourne devant SA rangée refaite ; plus de rangée (calque
+    // supprimé, groupe replié dessus) : il se replie.
     if (blendPop.style.display === 'flex') {
-      refreshBlendPop()
-      // Les rangées viennent d'être refaites : la lettre visée est un nouvel
-      // élément, et elle a pu bouger sans que rien ne change de taille.
-      placementBlend.actualiser()
+      if (poserBlend()) {
+        refreshBlendPop()
+        modeList.scrollTop = modesScroll
+        if (focusBloc !== null && focusBloc.isConnected) focusBloc.focus({ preventScroll: true })
+      } else replierBlend()
     }
   }
 

@@ -292,3 +292,14 @@ Coût : un pas de glisser du champ Classique 175 → 3 dégradés (0,50 → 0,16
 - **Thèmes du papier** : laissés EN TÊTE de l'onglet (§ E 3 reste à trancher : Actions › Toile, ou section repliable), seulement mis à l'échelle des cartes (32 de haut, rayon 8).
 
 Non testé : iPad/Wacom (saisie de l'en-tête au stylet), GPU réel de l'Air (le flou du menu). Limite connue, d'avant la tranche : le glisser ne fait pas défiler la liste — avec des cartes de 116 px, réordonner loin demande de défiler à la molette pendant le geste. Les cartes ne se reconstruisent que si les palettes ont changé : la fin d'un trait, compagnon ouvert sur Palettes, n'en refait aucune (la base refaisait la liste à chaque fin de trait qui changeait l'Historique).
+
+## Fusion T5 livrée (15/10) — bloc de fusion déplié dans la liste, opacité 0-100, aperçu au survol, choix de goût à confirmer par Reda
+
+- **Le réglage se déplie DANS la liste**, juste au-dessus de la rangée réglée (plus de popover détaché), ouvert centré sur le mode courant ; il prend 334 px et pousse les rangées sur un petit panneau.
+- **Opacité 0 à 100 % au pas de 1**, « Max » à 100 % ; un glissé = une seule entrée ⌘Z. Elle descend maintenant à **0 %** (avant : 5 %) ; un calque à 0 % porte le mot **« Opacité 0 % »** sous son nom, dont le clic ouvre le réglage (règle « jamais d'état sans indicateur »).
+- **Modes dans l'ordre de Procreate, SANS titres de famille** (Normal entre Assombrir et Éclaircir) : on perd les repères « Assombrir / Éclaircir… ». La lettre du mode tient lieu de glyphe tant que les 25 glyphes n'existent pas.
+- **Aperçu au survol** (souris et stylet, pas au doigt : au doigt, le tap engage) : la toile montre le mode survolé, quitter la liste rend l'original, un clic engage en un pas. L'aperçu ne part qu'au premier vrai mouvement (le bloc ouvert sous une souris immobile ne change rien). Échap sous un aperçu rend le mode d'origine, puis replie.
+- **Préchauffage** du premier mode avancé à l'entrée du pointeur dans la liste (une fois par session, ~30-130 ms en headless) : le premier survol d'Incrustation ne fige plus la toile. Le coût est déplacé, pas supprimé ; non mesuré sur l'Air. Un document d'un seul calque en Normal 100 % n'est pas préchauffé.
+- Le bloc reste attaché au calque dont on a tapé la lettre, même si ⌘Z change le calque actif.
+
+Non testé : iPad (pas de survol), Wacom, GPU réel de l'Air ; vue dense (champ lointain) où les modes sont approximés en Normal, comme avant.

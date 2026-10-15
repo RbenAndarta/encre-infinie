@@ -312,7 +312,10 @@ const CAS = [
   {
     nom: 'fusion',
     racine: '#blend-pop',
-    ancre: '#calques .blend',
+    // Calques T5 : Fusion n'est plus un popover qui POINTE sa lettre, c'est un
+    // bloc DÉPLIÉ dans la liste, contre sa rangée — `depli` remplace la pointe
+    // (le bloc collé au-dessus de la rangée réglée, liste défilée comprise).
+    depli: true,
     entetes: '.libelle, input[type="range"]',
     setup: async (p) => {
       await p.click('#btn-calques')
@@ -322,14 +325,14 @@ const CAS = [
   {
     nom: 'fusion-30',
     racine: '#blend-pop',
-    ancre: '#calques .rangée.actif .blend',
+    depli: true,
     entetes: '.libelle, input[type="range"]',
     asc: true,
     setup: async (p) => {
       await ajouterCalques(p)
       await p.click('#btn-calques')
-      // La DERNIÈRE rangée de la liste défilée : la lettre la plus basse, que la
-      // pointe doit encore viser.
+      // La DERNIÈRE rangée de la liste défilée : la lettre la plus basse, dont
+      // le bloc doit se déplier juste au-dessus.
       await p.evaluate(() => { const l = document.querySelector('#calques .rangées'); l.scrollTop = l.scrollHeight })
       await p.locator('#calques .rangées .blend').last().click()
     },
@@ -913,15 +916,32 @@ await jouer('PANNEAUX — tout panneau tient dans l’écran (bloc 7, T2)', asyn
             const attendu = 'cadre · rien dehors · fin atteinte · en-têtes · repos muet · ' + (c.ancre ? 'pointe ±4' : 'sans pointe')
             if (autres.length === 0 && connues.length > 0) j.cas(nom, attendu, mesure, false, { dette: nomConnu(connues) })
             else j.cas(nom, attendu, mesure, fautes.length === 0)
+            /** LE DÉPLI (Calques T5) : dans la liste, collé au-dessus de la rangée
+             * qui le suit, sans pointe — relu à chaque position de défilement. */
+            const depli = () => p.evaluate(() => {
+              const b = document.getElementById('blend-pop')
+              const r = b.nextElementSibling
+              const bb = b.getBoundingClientRect()
+              const rb = r?.getBoundingClientRect()
+              const lb = b.parentElement?.getBoundingClientRect()
+              // `montrerBlend` a défilé la liste : le bloc entier est DANS la boîte visible de `.rangées`.
+              const dedans = lb ? bb.top >= lb.top - 0.5 && bb.bottom <= lb.bottom + 0.5 && bb.left >= lb.left - 0.5 && bb.right <= lb.right + 0.5 : false
+              return { dansListe: b.parentElement?.classList.contains('rangées') === true, rangee: r?.classList.contains('rangée') === true, joint: rb ? Math.round(rb.top - bb.bottom) : null, pointe: b.getAttribute('data-pointe'), dedans, bloc: [Math.round(bb.top), Math.round(bb.bottom)], liste: lb ? [Math.round(lb.top), Math.round(lb.bottom)] : null }
+            })
+            if (c.depli) {
+              const d0 = await depli()
+              j.cas(nom + ' — déplié dans la liste, collé au-dessus de sa rangée, sans pointe', 'liste · rangée suivante · joint 0 · pas de pointe', d0, d0.dansListe && d0.rangee && d0.joint === 0 && d0.pointe === null)
+              j.cas(nom + ' — à l’ouverture, le bloc entier est visible dans la liste (rangée la plus basse comprise)', 'bloc ⊂ .rangées', d0, d0.dansListe && d0.dedans)
+            }
             if (c.nom === 'fusion-30') {
               await p.evaluate(() => { document.querySelector('#calques .rangées').scrollTop = 0 })
               await deuxFrames(p)
-              const cachee = await p.locator('#blend-pop').getAttribute('data-pointe')
-              j.cas(nom + ' — rangée écrêtée', 'pointe absente', String(cachee), cachee === null)
+              const haut = await depli()
+              j.cas(nom + ' — liste défilée en haut : le bloc reste collé à sa rangée', 'joint 0', haut, haut.dansListe && haut.joint === 0)
               await p.evaluate(() => { const l = document.querySelector('#calques .rangées'); l.scrollTop = l.scrollHeight })
               await deuxFrames(p)
-              const revenue = await p.locator('#blend-pop').getAttribute('data-pointe')
-              j.cas(nom + ' — rangée revenue', 'pointe présente', String(revenue), revenue !== null)
+              const bas = await depli()
+              j.cas(nom + ' — liste défilée en bas : le bloc reste collé à sa rangée', 'joint 0', bas, bas.dansListe && bas.joint === 0)
             }
             if (['fusion', 'fusion-30', 'menu-calque', 'menu-groupe', 'couleurs-disque-compagnon'].includes(c.nom)) {
               // Une seconde pose identique ne doit pas réécrire son propre style.

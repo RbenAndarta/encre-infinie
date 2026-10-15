@@ -941,6 +941,17 @@ export class LayerStack {
     this.onChange?.()
   }
 
+  /** APERÇU d'un mode de fusion (Calques T5) — la facture de `setOpacity` :
+   * l'écriture et le mode de composition, SANS `onChange`. Le panneau ne se
+   * reconstruit pas sous la pointe qui survole la liste des modes ; ni
+   * historique ni persistance : c'est `onBlend` qui engage (main.ts). */
+  setBlendApercu(id: number, b: BlendKind): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.blend = b
+    this.syncMode()
+  }
+
   /** DRAWING ASSIST par calque (8.5). Même facture que `setAlphaLock`. */
   setAssisted(id: number, v: boolean): void {
     const sc = this.byId.get(id)
@@ -2785,6 +2796,34 @@ export class LayerStack {
     ctx.fillRect(16, 16, 16, 16)
     this.checker = new TilingSprite({ texture: Texture.from(cnv), width: w, height: h })
     this.checker.visible = false
+  }
+
+  /** PRÉCHAUFFAGE des modes avancés (Calques T5) : l'entrée du pointeur dans
+   * la liste des modes établit d'avance ce que le PREMIER mode avancé de la
+   * session payait au survol (68 à 96 ms mesurés en headless). Sans changer de mode ;
+   * seulement en composite (sinon rien n'est à établir), et une fois.
+   * L'allocation ne suffit pas (mesuré : le pic restait au premier survol) :
+   * c'est le PREMIER rendu de la passe qui compile son programme et lie sa
+   * cible. D'où une passe à blanc vers le jumeau — toute composition qui
+   * l'emploie le re-vide (`clear: true`), et il n'est montré par personne. */
+  prechaufferAvance(): void {
+    if (!this.composite || this.accumB) return
+    this.ensureResources()
+    const r = this.renderer
+    const w = r.screen.width
+    const h = r.screen.height
+    // Contexte perdu PENDANT la passe : on rend la place, sans quoi la garde
+    // `accumB` croirait l'établissement fait et le premier mode avancé
+    // composerait sur une passe à moitié montée. Le préchauffage est facultatif.
+    try {
+      this.ensureAdvanced(w, h, r.resolution)
+      this.blendPass!.set(this.accumA!.source, this.accumA!.source, 0, 0, w, h, null)
+      r.render({ container: this.blendRoot, target: this.accumB!, clear: true, clearColor: [0, 0, 0, 0] })
+    } catch {
+      if (this.blendPass) this.blendRoot.removeChild(this.blendPass.mesh)
+      this.blendPass = null
+      this.accumB = null
+    }
   }
 
   /** Jumeau + passe de fusion, alloués au premier mode avancé utilisé. */

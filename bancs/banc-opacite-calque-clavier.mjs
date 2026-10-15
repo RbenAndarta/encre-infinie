@@ -60,14 +60,20 @@ await jouer('opacité de calque au clavier, annulation au bon cran (A86)', async
         await ouvrirPop(page)
         const depart = await page.evaluate((sel) => Number(document.querySelector(sel).value), CURSEUR)
         j.cas(`${w} · prémisse : calque à 100 %`, '1', depart, depart === 1)
+        // LE CRAN se lit au curseur (5 % jusqu'à T4, 1 % depuis T5 — spec A5) :
+        // la propriété jugée est « ⌘Z rend le cran d'avant », pas sa taille.
+        const pas = await page.evaluate((sel) => Number(document.querySelector(sel).step), CURSEUR)
+        const pct = (v) => `${Math.round(v * 100)} %`
+        // …mais la spec A5 fixe le cran à 1 % : on l'asserte EN DUR, en plus.
+        j.cas(`${w} · spec A5 · cran du curseur = 1 %`, '0.01', pas, pas === 0.01)
         await page.focus(CURSEUR)
         await page.keyboard.press('ArrowLeft')
         await page.keyboard.press('ArrowLeft')
         const apresFleches = await lireOpacite(page)
-        j.cas(`${w} · K1 · deux flèches : 90 %`, '0.9', apresFleches, Math.abs(apresFleches - 0.9) < 1e-9)
+        j.cas(`${w} · K1 · deux flèches : ${pct(1 - 2 * pas)} (cran ${pct(pas)})`, String(1 - 2 * pas), apresFleches, Math.abs(apresFleches - (1 - 2 * pas)) < 1e-9)
         await annuler(page)
         const u1 = await lireOpacite(page)
-        j.cas(`${w} · K2 · ⌘Z rend le cran d'avant (95 %)`, '0.95', u1, Math.abs(u1 - 0.95) < 1e-9)
+        j.cas(`${w} · K2 · ⌘Z rend le cran d'avant (${pct(1 - pas)})`, String(1 - pas), u1, Math.abs(u1 - (1 - pas)) < 1e-9)
         await annuler(page)
         const u2 = await lireOpacite(page)
         j.cas(`${w} · K3 · 2ᵉ ⌘Z rend 100 %`, '1', u2, Math.abs(u2 - 1) < 1e-9)
@@ -77,20 +83,25 @@ await jouer('opacité de calque au clavier, annulation au bon cran (A86)', async
         await page.keyboard.press('ArrowLeft')
         await page.keyboard.press('ControlOrMeta+z')
         await page.waitForTimeout(50)
+        // L'annulation reconstruit le panneau (le bloc sort puis revient) : le
+        // focus doit RESTER au curseur, sinon la flèche suivante part ailleurs.
+        const focusGarde = await page.evaluate((sel) => document.activeElement === document.querySelector(sel), CURSEUR)
+        j.cas(`${w} · K4 · après ⌘Z, le focus reste au curseur`, 'true', focusGarde, focusGarde)
         const u3 = await lireOpacite(page)
-        j.cas(`${w} · K4 · ⌘Z focus sur le curseur : 95 %`, '0.95', u3, Math.abs(u3 - 0.95) < 1e-9)
+        j.cas(`${w} · K4 · ⌘Z focus sur le curseur : ${pct(1 - pas)}`, String(1 - pas), u3, Math.abs(u3 - (1 - pas)) < 1e-9)
       }
       /* ── CP : la lecture voit bien une annulation fausse ── */
       {
         await recharger(page)
         await ouvrirPop(page)
+        const pasCp = await page.evaluate((sel) => Number(document.querySelector(sel).step), CURSEUR)
         await page.focus(CURSEUR)
         await page.keyboard.press('ArrowLeft')
         await page.keyboard.press('ArrowLeft')
         await annuler(page)
         await annuler(page)
         const v = await lireOpacite(page)
-        j.cas(`${w} · CP · après deux ⌘Z, la lecture « 95 % » doit tomber`, '0.95', v, Math.abs(v - 0.95) < 1e-9, { contrePreuve: true })
+        j.cas(`${w} · CP · après deux ⌘Z, la lecture « un cran sous 100 % » doit tomber`, String(1 - pasCp), v, Math.abs(v - (1 - pasCp)) < 1e-9, { contrePreuve: true })
       }
       /* ── P : glissé au pointeur, inchangé ── */
       {
