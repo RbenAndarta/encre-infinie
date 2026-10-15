@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-15 (~04:30) — … B58 (cca782d), EXPORTS FINITIONS (40ff4c0), C1 (77c838e), COULEURS T3 (cb5d688), banc:harmonie (e1285fe), PALETTES (f81ab2f), PIPETTE T4 (320f086), EXPORTS ZOOMÉS (91968b8) SUR vague10-theme ; 4180 = 91968b8 ; EN VOL : B59 (worktree pdf), Fusion T5 (worktree ct2), Couleurs T8 (worktree ct3)
+> # 🎨 2026-10-15 (~06:30) — … B58, EXPORTS FINITIONS, C1, COULEURS T3, PALETTES, PIPETTE T4, EXPORTS ZOOMÉS (91968b8), COULEURS T8 (ea8a49f), B59 (53ce3f5) SUR vague10-theme ; 4180 = 53ce3f5 ; EN VOL : B59-bis devis (worktree pdf), Fusion T5 (worktree ct2), Couleurs T9 (worktree ct3)
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -56,9 +56,11 @@
 > - **FAIT : Pipette T4 = 320f086** — anneau Ø 112 à centre évidé, réticule qui laisse le pixel libre, bandeau ⇧ « Prélèvement : calque actif » qui suit ⇧ sans mouvement ; borne T10 inchangée. banc:pipette-anneau base 14/10 → 26/0 (rejoué). Choix de goût : `2-calques-couleurs.md` § « Pipette T4 livrée ».
 > - **FAIT : Exports zoomés = 91968b8** — DÉFAUT GRAVE soldé : dès k ≥ 10, `decimalesPour` inversée + `num(160, 0)` = « 16 » → PDF et SVG déchiquetés ; aussi le devis « Page 128 × 8 pt » et le lien de vue des Repères (1e11-1e12). banc:export-zoom base 10/21 → 31/0 (rejoué), au bit à k = 1 (288 cas) ; leçon 215 ; dette **B59** ouverte (Chrome/Skia float32 sur les grands translate du SVG à ×1000+).
 > - Rejoué sur le build EXACT de 4180 (91968b8) : export-zoom 31/0, pipette-anneau 26/0, couleurs-360 61/0, depot-palettes 20/0.
-> - **EN VOL : B59** (worktree `pdf`, agent `pdf-lentilles`) — recaler l'origine locale des traits près du cadre.
-> - **EN VOL : Fusion T5** (worktree `ct2`, agent `calques-t2`) — bloc de fusion inline + opacité 0-100, coût de l'aperçu à mesurer (§ E 5).
-> - **EN VOL : Couleurs T8** (worktree `ct3`, agent `couleurs-t3`) — Classique, Harmonie, Valeur refondus (B4-B6).
+> - **FAIT : Couleurs T8 = ea8a49f** — Classique, Harmonie, Valeur refondus (B4-B6) ; sous-titre « Complémentaire ⌄ » SANS libellé comme Procreate (exemption stricte de la règle T3b dans la prose, décision Claude) ; coût 175 → 3 et 185 → 1 dégradé par pas. banc:couleurs-t8 base 4/18 → 53/0 (rejoué). Choix de goût : `2-calques-couleurs.md` § « Couleurs T8 livré ».
+> - **FAIT : B59 = 53ce3f5** — export très zoomé juste dans Chrome, Quartz, poppler, pdf.js (recalage de l'origine locale + fenêtre, deux critères). banc:export-zoom 103/0 (rejoué). Dettes ouvertes : **B59-bis** (devis surestimé jusqu'à ×84 sur un export recalé ET « Budget dépassé » BLOQUE l'export → prioritaire, en vol) ; **B59-ter** (arc de Chrome sur une pastille courte entre ×100 et ×1 280).
+> - **EN VOL : B59-bis** (worktree `pdf`, agent `pdf-lentilles`).
+> - **EN VOL : Fusion T5** (worktree `ct2`, agent `calques-t2`) — garde PASSE ; six retouches en cours (préchauffage du mode avancé, scrollTop, focus, mot d'état « Opacité 0 % », deux assertions de banc).
+> - **EN VOL : Couleurs T9** (worktree `ct3`, agent `couleurs-t3`) — onglet Palettes en cartes (B8) ; la place des thèmes du papier (§ E 3) reste à Reda.
 > - ⚠️ Piège noté (mémoire encre-pid-http-server) : le `$!` d'un http.server Python n'est pas son PID → tuer par le port, vérifier le cwd avant chaque banc.
 >
 > **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → ~~TB barre du haut Procreate~~ (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
