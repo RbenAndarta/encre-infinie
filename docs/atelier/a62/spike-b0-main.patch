@@ -1,0 +1,22 @@
+--- /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct2/src/main.ts	2026-10-15 11:26:07
++++ src/main.ts	2026-10-15 11:45:51
+@@ -286,6 +286,7 @@
+ import { generateSeed } from './seed'
+ import { TileField, type TuilesVisees } from './tiles'
+ import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
++import * as spikeB0 from './spike-b0'
+ import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
+ import { installExport, type ExportCadre, type ExportDemande } from './exporter'
+ import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
+@@ -33221,6 +33222,11 @@
+ 
+ // Hook de dev (tests automatisés, inspection console).
+ ;(window as unknown as Record<string, unknown>).__banc = { placement: sondePlacement }
++;(window as unknown as Record<string, unknown>).__spikeB0 = {
++  test: (v?: 'base' | 'filtre' | 'recible') => spikeB0.test(app.renderer as never, v),
++  marquer: (parMesh: boolean) => spikeB0.marquer((stack as unknown as { scenes: Array<{ root: Container }> }).scenes.map((x) => x.root), parMesh),
++  demarquer: () => spikeB0.demarquer(),
++}
+ ;(window as unknown as Record<string, unknown>).__encre = {
+   camera,
+   /** LA SONDE DU PLACEMENT DES PANNEAUX (bloc 7, T2) : poses jouées et écritures

@@ -34,7 +34,8 @@
  * fait de même pour l'ÉCRÊTAGE cuit (deux calques écrêtés), dont le rendu n'est
  * pas celui d'avant au lissage près — le masque se résout au bord du calque, le
  * verrou alpha trait par trait, préexistant — et se juge donc à l'équivalence.
- * Hors scène (constat A62, ouvert, préexistant) : un trait posé SOUS Verrou alpha.
+ * Hors scène (constat A62) : un trait posé SOUS Verrou alpha — refusé depuis la
+ * tranche A (`banc:a62-refus`).
  *
  * CONTRE-PREUVES (leçon n°95) : L3 masqué EN DIRECT est vu comme un changement
  * (l'oracle n'est pas aveugle) ; la chaîne de « Fusionner vers le bas » laisse
@@ -421,19 +422,30 @@ await jouer('MENU DE LOT, FUSION DE LOT, APLATIR (bloc 7, Calques T6)', async (j
         { identique: memeDoc(docAvant, docApres), sec: docApres.secondaires.length, rendu: fmt(e), toast },
         memeDoc(docAvant, docApres) && docApres.secondaires.length === 2 && /écrêté sur « Calque 3 »/.test(toast) && /Retire l’écrêtage de « Calque 4 »/.test(toast) && !/Fusionne d’abord/.test(toast) && strict(e))
       j.cas('(C) prémisse de la sonde : avant, le point est BLEU (S y est écrêté par M, absent là)', 'pas vert', vert(avant), !vert(avant).vert)
-      // CONTRE-PREUVE : ce que la garde empêche — l'ordre du lot sans elle
-      // (M dans T, puis S dans T + M). La sonde doit virer au vert.
-      await E(page, (x) => { const Hk = window.__encre.layerHooks; Hk.onMergeDown(x[1]); Hk.onMergeDown(x[2]) }, ids)
+      // CONTRE-PREUVE : le débord que la garde empêche, produit sans fusion — S
+      // glissé juste au-dessus de T, sa base devient T. La sonde doit virer au
+      // vert. (L'ordre du lot sans la garde, « M dans T puis S dans T + M », ne
+      // le montre plus : « M dans T » refuse désormais, S y est écrêté — A62.)
+      await E(page, (x) => window.__encre.layerHooks.onMoveTo(x, window.__encre.stack.orderIndex(x) - 1), ids[2])
       const sansGarde = await capture(page, cdp)
-      j.cas('CONTRE-PREUVE — l’ordre du lot SANS la garde, la sonde lue « toujours bleue »', 'bleue', vert(sansGarde), !vert(sansGarde).vert, { contrePreuve: true })
-      // Mesure (hors verdict) : la chaîne « S dans M, puis M dans T » déborde
-      // AUSSI — les traits de S cuits dans M y deviennent des traits sous Verrou
-      // alpha, que la fusion suivante recopie tels quels dans T (constat A62).
+      j.cas('CONTRE-PREUVE — S écrêté sur T (le débord que la garde empêche), la sonde lue « toujours bleue »', 'bleue', vert(sansGarde), !vert(sansGarde).vert, { contrePreuve: true })
       await annuler(page)
-      await annuler(page)
+      // A62, tranche A : « M dans T » refuse (S, hors de la fusion, est écrêté
+      // sur M) ; et la chaîne « S dans M, puis M dans T » s'arrête au second pas
+      // — S cuit dans M y devient de l'encre sous Verrou alpha, qui déborderait
+      // sur T. Les deux refusent au lieu de déborder en silence.
+      const toastM = await E(page, (x) => {
+        const t = document.getElementById('toast')
+        t.textContent = ''
+        window.__encre.layerHooks.onMergeDown(x)
+        return t.textContent
+      }, ids[1])
       await E(page, (x) => { const Hk = window.__encre.layerHooks; Hk.onMergeDown(x[2]); Hk.onMergeDown(x[1]) }, ids)
       const chaine = await capture(page, cdp)
-      j.cas('… (indicatif, A62) la chaîne « S dans M puis M dans T » : sonde, et écart à l’ordre sans garde', '—', { sonde: vert(chaine), ecart: fmt(ecart(chaine, sansGarde)) }, true)
+      const mReste = await E(page, (x) => window.__encre.stack.has(x), ids[1])
+      j.cas('(C) A62 : « M dans T » refuse ; la chaîne « S dans M puis M dans T » s’arrête au second pas, sonde bleue', '« écrêté sur » · M reste · pas vert',
+        { toastM: toastM.slice(0, 120), mReste, sonde: vert(chaine), ecartSansGarde: fmt(ecart(chaine, sansGarde)) },
+        /écrêté sur/.test(toastM) && mReste && !vert(chaine).vert)
     })
 
     /* ── (B) la cible est le calque le plus BAS du document ── */

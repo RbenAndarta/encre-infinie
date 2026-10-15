@@ -1,0 +1,353 @@
+/**
+ * BANC « A62, TRANCHE A : REFUSER D'ABORD » (décision de Reda, 15/10).
+ *
+ * LE DÉFAUT (constat A62). Le domaine d'un Verrou alpha ou d'un écrêtage est
+ * l'alpha d'UN tampon (un calque) ; une fusion en verse deux en un. Deux formes :
+ *  (i)  de l'encre posée SOUS Verrou alpha dans le dessus (`alphaLocked`), versée
+ *       dans un dessous encré, s'y pose AUSSI sur l'encre du dessous ;
+ *  (ii) un calque écrêté HORS de la fusion dont la base disparaît (la source) ou
+ *       s'étend (la cible d'un lot qui le saute) déborde sur d'autres encres.
+ * Sur la base (5236fa5) la fusion passe et le dessin change : les lignes (i-a),
+ * (i-d), (i-e), (ii-a), (ii-d), (ii-e), (Br) y rougissent. Sur le patch : refus
+ * qui le dit, dessin intact au pixel, document intact, aucun pas fantôme.
+ *
+ * LES TÉMOINS, qui fusionnent comme avant (base = patch) : cible VIDE (i-b,
+ * ii-c), calque sous Verrou alpha SANS encre verrouillée (i-c), écrêté DANS la
+ * fusion (ii-b), écrêté sauté AJOUTÉ au lot (ii-f).
+ *
+ * L'ORACLE (celui de `banc:lot-calques`) : la capture d'écran sur la fenêtre de
+ * `banc:fusion-bas`, et une SONDE posée là où le défaut peint — le croisement de
+ * la diagonale (calque du dessus) et de la barre bleue du haut, loin des
+ * verticales (801, 330) ; et (760, 351) où la diagonale croise une verticale
+ * orange hors de la barre bleue. Critères : sans fusion STRICT (≤ 3/255) ; après
+ * une fusion autorisée, au LISSAGE près (≤ 32 px, moy ≤ 0,02/255) — sauf
+ * l'écrêtage cuit (bords résolus autrement, préexistant, `banc:lot-calques` E) :
+ * sonde seule. On ne compare JAMAIS deux scènes tracées à part.
+ *
+ * CONTRE-PREUVES (leçon n°95) : la cible masquée en direct est vue (strict
+ * aveugle ?) ; la diagonale écrêtée glissée sur la barre bleue rend la sonde
+ * VERTE (sonde aveugle ?).
+ *
+ *   ENCRE_URL=http://127.0.0.1:<port> npm run banc:a62-refus
+ */
+
+import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { choisirOutil, obstacle, recharger, reglerOpacite, reglerTaille } from './pilote.mjs'
+
+const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
+const W = 1280, H = 800
+/** `?seed=1` COUPE la persistance (main.ts) — son trait est hors de la fenêtre. */
+const QUERY = '?seed=1'
+const FEN = { x: 380, y: 250, width: 520, height: 310 }
+const TAILLE = 25
+const TOL = 3
+const SEUIL_PX = 8
+const PX_LISSAGE = 32
+const MOY_LISSAGE = 0.02
+const FONDU_MS = 450
+
+/** Les barres (px écran) et la couleur (touche de palette) de chaque calque. */
+const BLEU = { touche: '3', barres: [[400, 330, 880, 330], [400, 470, 880, 470]] }
+const ORANGE = { touche: '5', barres: [[520, 270, 520, 540], [760, 270, 760, 540]] }
+const DIAG = { touche: '4', barres: [[430, 520, 860, 300]] }
+const VIDE = { touche: '3', barres: [] }
+/** La diagonale sur la barre bleue, loin des verticales ; puis sur une verticale. */
+const SONDE = [801, 330]
+const SONDE_V = [760, 351]
+
+const E = (page, fn, arg) => page.evaluate(fn, arg)
+
+async function tracer(page, cdp, [x0, y0, x1, y1]) {
+  const pts = segment(x0, y0, x1, y1, 24, 0.5)
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+  await geste(cdp, pts, { type: 'pen' })
+  await frame(page, 3)
+}
+
+async function capture(page, cdp) {
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1240, y: 780, button: 'none', buttons: 0, pointerType: 'mouse' })
+  await page.waitForTimeout(FONDU_MS)
+  await frame(page, 4)
+  const png = await page.screenshot({ type: 'png', clip: FEN })
+  const b64 = await page.evaluate(async ([src, w, h]) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + src
+    await img.decode()
+    const cv = document.createElement('canvas')
+    cv.width = w
+    cv.height = h
+    const ctx = cv.getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(img, 0, 0, w, h)
+    const d = ctx.getImageData(0, 0, w, h).data
+    let s = ''
+    for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000))
+    return btoa(s)
+  }, [png.toString('base64'), FEN.width, FEN.height])
+  return Buffer.from(b64, 'base64')
+}
+
+function ecart(a, b) {
+  let max = 0, somme = 0, px = 0
+  for (let i = 0; i < a.length; i += 4) {
+    let m = 0
+    for (let c = 0; c < 3; c++) {
+      const d = Math.abs(a[i + c] - b[i + c])
+      somme += d
+      if (d > m) m = d
+    }
+    if (m > max) max = m
+    if (m > SEUIL_PX) px++
+  }
+  return { max, moy: Math.round((somme / ((a.length / 4) * 3)) * 1000) / 1000, px }
+}
+const strict = (e) => e.max <= TOL
+const auLissagePres = (e) => e.px <= PX_LISSAGE && e.moy <= MOY_LISSAGE
+const fmt = (e) => `max ${e.max}/255 · moy ${e.moy}/255 · ${e.px} px changés`
+const pixel = (buf, [x, y]) => { const i = ((y - FEN.y) * FEN.width + (x - FEN.x)) * 4; return [buf[i], buf[i + 1], buf[i + 2]] }
+/** Même couleur à la sonde (au lissage près d'un bord). */
+const memePixel = (a, b, p) => pixel(a, p).every((v, c) => Math.abs(v - pixel(b, p)[c]) <= 12)
+
+/** Le DOCUMENT : calques (bas → haut), groupes, traits vivants. */
+const doc = (page) => E(page, () => {
+  const X = window.__encre
+  return {
+    calques: X.stack.layers().map((l) => ({ id: l.id, nom: l.name, opacite: l.opacity, mode: l.blend, visible: l.visible, clip: l.clip === true, groupe: l.groupId ?? null })),
+    groupes: X.stack.groupsList().map((g) => ({ id: g.id, nom: g.name, visible: g.visible })),
+    traits: X.strokes.filter((s) => !s.deleted).map((s) => [s.id, s.layerId, s.order, s.erase, s.alphaLocked]),
+    pas: X.history.dernierPas(),
+    refaire: X.history.canRedo(),
+  }
+})
+const memeDoc = (a, b) => JSON.stringify([a.calques, a.groupes, a.traits, a.pas, a.refaire]) === JSON.stringify([b.calques, b.groupes, b.traits, b.pas, b.refaire])
+/** Le contenu seul : après un ⌘Z, l'historique a bougé (c'est son rôle). */
+const memeContenu = (a, b) => JSON.stringify([a.calques, a.groupes, a.traits]) === JSON.stringify([b.calques, b.groupes, b.traits])
+
+async function raccourci(page, k) {
+  await E(page, () => document.activeElement?.blur())
+  await page.keyboard.press(k)
+  await frame(page, 2)
+}
+const annuler = (page) => raccourci(page, 'Meta+z')
+
+/** Appelle un crochet du panneau et rend le toast qu'il a posé ('' sinon). */
+const crochet = (page, nom, arg) => E(page, ([n, a]) => {
+  const t = document.getElementById('toast')
+  t.textContent = ''
+  t.classList.remove('visible')
+  window.__encre.layerHooks[n](a)
+  return t.classList.contains('visible') ? t.textContent : ''
+}, [nom, arg])
+
+/**
+ * La scène : un calque neuf par entrée (ses barres, sa couleur), au-dessus du
+ * calque du semis (qui reste sous tout : chemin composite). `verrouApres` :
+ * l'index du calque dont on tire, APRÈS ses barres, la diagonale sous Verrou
+ * alpha. Puis l'écrêtage par `layerHooks`. Rend les ids, bas → haut.
+ */
+async function scene(page, cdp, calques, o = {}) {
+  await recharger(page, { query: QUERY })
+  await choisirOutil(page, 'technique')
+  await reglerTaille(page, TAILLE)
+  await reglerOpacite(page, 1)
+  const ids = []
+  for (let k = 0; k < calques.length; k++) {
+    const c = calques[k]
+    await E(page, () => window.__encre.layerHooks.onAdd())
+    ids.push(await E(page, () => window.__encre.stack.activeId))
+    await E(page, () => document.activeElement?.blur())
+    await page.keyboard.press(c.touche)
+    for (const b of c.barres) await tracer(page, cdp, b)
+    if (o.verrouApres === k || o.verrouSansEncre === k) {
+      await E(page, (id) => window.__encre.layerHooks.onAlphaLock(id), ids[k])
+      if (o.verrouApres === k) {
+        await E(page, () => document.activeElement?.blur())
+        await page.keyboard.press(DIAG.touche)
+        await tracer(page, cdp, DIAG.barres[0])
+      }
+    }
+  }
+  if (o.clip !== undefined) await E(page, (id) => window.__encre.layerHooks.onClip(id), ids[o.clip])
+  await frame(page, 3)
+  return ids
+}
+
+/** Un refus : toast qui dit, document et rendu intacts, puis ⌘Z défait le
+ * dernier VRAI pas (le dernier trait), pas une fusion fantôme. */
+async function refus(j, page, cdp, nom, motif, geste) {
+  const d0 = await doc(page)
+  const avant = await capture(page, cdp)
+  const toast = await geste()
+  const d1 = await doc(page)
+  const e = ecart(avant, await capture(page, cdp))
+  j.cas(`${nom} : REFUS qui le dit ; document, historique et rendu intacts`, `toast ${motif} · identique · strict`,
+    { toast: toast.slice(0, 220), identique: memeDoc(d0, d1), rendu: fmt(e) },
+    motif.test(toast) && /Fusion impossible, le dessin changerait/.test(toast) && memeDoc(d0, d1) && strict(e))
+  return { d0, avant }
+}
+/** ⌘Z après un refus défait le dernier VRAI pas de la scène (`dernier` : le
+ * trait, ou l'écrêtage posé), jamais une fusion fantôme. */
+async function sansPasFantome(j, page, nom, d0, dernier) {
+  await annuler(page)
+  const d2 = await doc(page)
+  const memesCalques = JSON.stringify(d2.calques.map((c) => c.id)) === JSON.stringify(d0.calques.map((c) => c.id))
+  const ok = memesCalques && (dernier === 'trait'
+    ? d2.traits.length === d0.traits.length - 1
+    : d2.traits.length === d0.traits.length && d2.calques.filter((c) => c.clip).length === d0.calques.filter((c) => c.clip).length - 1)
+  j.cas(`${nom} : ⌘Z après le refus défait le dernier vrai pas (${dernier}), rien d’autre`, 'mêmes calques · ce pas seul défait',
+    { calques: d2.calques.length, traits: `${d0.traits.length} → ${d2.traits.length}`, ecretes: d2.calques.filter((c) => c.clip).length }, ok)
+}
+
+await jouer('A62 — REFUSER D’ABORD (Verrou alpha et écrêtage à la fusion)', async (j) => {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ base: BASE, w: W, h: H, query: QUERY })
+  const section = async (nom, fn) => {
+    try {
+      await fn()
+    } catch (e) {
+      j.cas(`${nom} — exception`, 'aucune', String(e?.message ?? e).split('\n').slice(0, 2).join(' ¦ ').slice(0, 300), false)
+    }
+  }
+  try {
+    /* ── (i) encre verrouillée dans la source ── */
+    await section('(i-a) fusionner vers le bas', async () => {
+      // [T bleu, M orange + diagonale sous Verrou alpha] : la diagonale ne vit que
+      // sur les verticales de M. Versée dans T, elle se poserait sur le bleu.
+      const ids = await scene(page, cdp, [BLEU, ORANGE], { verrouApres: 1 })
+      const n = await E(page, (id) => window.__encre.strokes.filter((s) => s.layerId === id && !s.deleted && s.alphaLocked).length, ids[1])
+      j.cas('(i-a) prémisse : M porte de l’encre verrouillée, la sonde est BLEUE', '≥ 1 trait verrouillé · sonde bleue', n, n >= 1)
+      const { d0, avant } = await refus(j, page, cdp, '(i-a) M (encre sous Verrou alpha) vers le bas dans T encré', /Verrou alpha/, () => crochet(page, 'onMergeDown', ids[1]))
+      j.cas('(i-a) sonde : bleue avant, bleue après', 'bleu', pixel(avant, SONDE), pixel(avant, SONDE)[2] > pixel(avant, SONDE)[1] + 40)
+      await sansPasFantome(j, page, '(i-a)', d0, 'trait')
+      // CONTRE-PREUVE : T masqué en direct — le critère strict le voit.
+      const av = await capture(page, cdp)
+      await E(page, (id) => window.__encre.layerHooks.onToggleVisible(id), ids[0])
+      const eCp = ecart(av, await capture(page, cdp))
+      await E(page, (id) => window.__encre.layerHooks.onToggleVisible(id), ids[0])
+      j.cas('CONTRE-PREUVE — T masqué EN DIRECT, lu « strict »', 'identique', fmt(eCp), strict(eCp), { contrePreuve: true })
+    })
+
+    await section('(i-b) cible vide', async () => {
+      const ids = await scene(page, cdp, [VIDE, ORANGE], { verrouApres: 1 })
+      const d0 = await doc(page)
+      const avant = await capture(page, cdp)
+      const toast = await crochet(page, 'onMergeDown', ids[1])
+      const d1 = await doc(page)
+      const e = ecart(avant, await capture(page, cdp))
+      j.cas('(i-b) TÉMOIN — cible VIDE : la fusion passe, le dessin d’avant au lissage près', `fusionné · pas de toast · ≤ ${PX_LISSAGE} px`,
+        { calques: `${d0.calques.length} → ${d1.calques.length}`, toast, rendu: fmt(e) },
+        d1.calques.length === d0.calques.length - 1 && toast === '' && auLissagePres(e))
+      await annuler(page)
+      const eA = ecart(avant, await capture(page, cdp))
+      j.cas('(i-b) UN ⌘Z : document et rendu d’avant', 'identique · strict', `${memeContenu(d0, await doc(page)) ? 'identique' : 'DIFFÉRENT'} · ${fmt(eA)}`, memeContenu(d0, await doc(page)) && strict(eA))
+    })
+
+    await section('(i-c) verrou sans encre verrouillée', async () => {
+      const ids = await scene(page, cdp, [BLEU, ORANGE], { verrouSansEncre: 1 })
+      const d0 = await doc(page)
+      const avant = await capture(page, cdp)
+      const toast = await crochet(page, 'onMergeDown', ids[1])
+      const d1 = await doc(page)
+      const e = ecart(avant, await capture(page, cdp))
+      j.cas('(i-c) TÉMOIN — Verrou alpha ALLUMÉ mais aucune encre posée dessous : la fusion passe', `fusionné · pas de toast · ≤ ${PX_LISSAGE} px`,
+        { calques: `${d0.calques.length} → ${d1.calques.length}`, toast, rendu: fmt(e) },
+        d1.calques.length === d0.calques.length - 1 && toast === '' && auLissagePres(e))
+    })
+
+    await section('(i-d) fusion de lot', async () => {
+      const ids = await scene(page, cdp, [BLEU, ORANGE], { verrouApres: 1 })
+      await refus(j, page, cdp, '(i-d) lot T + M (encre sous Verrou alpha)', /Verrou alpha/, () => crochet(page, 'onMergeMany', ids))
+    })
+
+    await section('(i-e) écrêtage cuit puis fusion', async () => {
+      // [T, M, S écrêté sur M] : S vers le bas dans M est permis (écrêté DANS la
+      // fusion, cuit en verrou) ; M porte alors de l'encre verrouillée — la
+      // verser dans T ferait déborder S sur le bleu (la chaîne de `banc:lot-calques` C).
+      const ids = await scene(page, cdp, [BLEU, ORANGE, DIAG], { clip: 2 })
+      const avant = await capture(page, cdp)
+      const t1 = await crochet(page, 'onMergeDown', ids[2])
+      const apres1 = await capture(page, cdp)
+      j.cas('(i-e) TÉMOIN (ii-b) — S écrêté vers le bas dans SA base : passe, sonde bleue (pas de débord)', 'fusionné · sonde inchangée',
+        { toast: t1, sonde: `${pixel(avant, SONDE)} → ${pixel(apres1, SONDE)}`, sondeV: `${pixel(avant, SONDE_V)} → ${pixel(apres1, SONDE_V)}`, ecart: fmt(ecart(avant, apres1)) },
+        t1 === '' && memePixel(avant, apres1, SONDE) && memePixel(avant, apres1, SONDE_V) && !(await E(page, (id) => window.__encre.stack.has(id), ids[2])))
+      await refus(j, page, cdp, '(i-e) puis M (écrêtage cuit) vers le bas dans T', /Verrou alpha/, () => crochet(page, 'onMergeDown', ids[1]))
+    })
+
+    /* ── (ii) un écrêté hors de la fusion ── */
+    await section('(ii-a) base = la source', async () => {
+      const ids = await scene(page, cdp, [BLEU, ORANGE, DIAG], { clip: 2 })
+      const { d0 } = await refus(j, page, cdp, '(ii-a) M (base de S écrêté, hors fusion) vers le bas dans T encré', /écrêté sur/, () => crochet(page, 'onMergeDown', ids[1]))
+      // CONTRE-PREUVE : S glissé juste au-dessus de T (sa base devient T) — la
+      // sonde doit virer au vert ; sinon elle est aveugle au débord.
+      const av = await capture(page, cdp)
+      await E(page, (x) => window.__encre.layerHooks.onMoveTo(x, window.__encre.stack.orderIndex(x) - 1), ids[2])
+      const ap = await capture(page, cdp)
+      j.cas('CONTRE-PREUVE — S écrêté sur T, la sonde lue « inchangée »', 'inchangée', `${pixel(av, SONDE)} → ${pixel(ap, SONDE)}`, memePixel(av, ap, SONDE), { contrePreuve: true })
+      await annuler(page)
+      await sansPasFantome(j, page, '(ii-a)', d0, 'écrêtage')
+    })
+
+    await section('(ii-c) base = la source, cible vide', async () => {
+      const ids = await scene(page, cdp, [VIDE, ORANGE, DIAG], { clip: 2 })
+      const d0 = await doc(page)
+      const avant = await capture(page, cdp)
+      const toast = await crochet(page, 'onMergeDown', ids[1])
+      const d1 = await doc(page)
+      const e = ecart(avant, await capture(page, cdp))
+      j.cas('(ii-c) TÉMOIN — cible VIDE : le fusionné EST la base, la fusion passe', `fusionné · pas de toast · ≤ ${PX_LISSAGE} px`,
+        { calques: `${d0.calques.length} → ${d1.calques.length}`, toast, rendu: fmt(e) },
+        d1.calques.length === d0.calques.length - 1 && toast === '' && auLissagePres(e))
+    })
+
+    await section('(ii-d) lot qui saute un écrêté', async () => {
+      // [T bleu, C diagonale écrêtée sur T, M orange], lot T + M : M versé dans T
+      // étendrait la base de C aux verticales.
+      const ids = await scene(page, cdp, [BLEU, DIAG, ORANGE], { clip: 1 })
+      await refus(j, page, cdp, '(ii-d) lot T + M, C écrêté sur T sauté', /hors du lot/, () => crochet(page, 'onMergeMany', [ids[0], ids[2]]))
+    })
+
+    await section('(ii-f) l’écrêté ajouté au lot', async () => {
+      const ids = await scene(page, cdp, [BLEU, DIAG, ORANGE], { clip: 1 })
+      const avant = await capture(page, cdp)
+      const toast = await crochet(page, 'onMergeMany', ids)
+      const apres = await capture(page, cdp)
+      j.cas('(ii-f) TÉMOIN — lot T + C + M : passe, aux deux sondes le dessin d’avant', 'fusionné · sondes inchangées',
+        { toast, sonde: `${pixel(avant, SONDE)} → ${pixel(apres, SONDE)}`, sondeV: `${pixel(avant, SONDE_V)} → ${pixel(apres, SONDE_V)}`, ecart: fmt(ecart(avant, apres)) },
+        toast === '' && memePixel(avant, apres, SONDE) && memePixel(avant, apres, SONDE_V) && !(await E(page, (id) => window.__encre.stack.has(id), ids[2])))
+    })
+
+    await section('(ii-e) aplatir', async () => {
+      const ids = await scene(page, cdp, [BLEU, ORANGE, DIAG], { clip: 2 })
+      await E(page, (m) => window.__encre.layerHooks.onGroupCreate(m), [ids[0], ids[1]])
+      const gid = await E(page, (id) => window.__encre.stack.groupOf(id)?.id ?? null, ids[0])
+      await refus(j, page, cdp, '(ii-e) Aplatir le groupe [T, M], S écrêté sur M hors du groupe', /écrêté sur/,
+        () => crochet(page, 'onGroupFlatten', gid))
+    })
+
+    /* ── (Br) le brouillon de l'API ── */
+    await section('(Br) brouillon.valider', async () => {
+      const ids = await scene(page, cdp, [BLEU])
+      const ouv = await E(page, (c) => window.encre.appeler('brouillon.ouvrir', { calqueCible: c, nom: 'essai' }), ids[0])
+      const br = ouv?.sortie?.calqueId
+      await E(page, () => document.activeElement?.blur())
+      await page.keyboard.press(ORANGE.touche)
+      for (const b of ORANGE.barres) await tracer(page, cdp, b)
+      await E(page, (id) => window.__encre.layerHooks.onAlphaLock(id), br)
+      await page.keyboard.press(DIAG.touche)
+      await tracer(page, cdp, DIAG.barres[0])
+      const d0 = await doc(page)
+      const avant = await capture(page, cdp)
+      const val = await E(page, () => window.encre.appeler('brouillon.valider'))
+      const d1 = await doc(page)
+      const e = ecart(avant, await capture(page, cdp))
+      j.cas('(Br) brouillon (encre sous Verrou alpha) validé dans une cible encrée : REFUS « verrou », brouillon ouvert, dessin intact',
+        'ok false · verrou · brouillon présent · strict',
+        { ok: val?.ok, code: val?.erreur?.code, brouillon: await E(page, (id) => window.__encre.stack.has(id), br), traits: `${d0.traits.length} → ${d1.traits.length}`, rendu: fmt(e) },
+        val?.ok === false && val?.erreur?.code === 'verrou' && (await E(page, (id) => window.__encre.stack.has(id), br)) && d1.traits.length === d0.traits.length && strict(e))
+      if (val?.ok === false) await E(page, () => window.encre.appeler('brouillon.rejeter'))
+    })
+
+    j.cas('aucune erreur de page', '0', erreurs, erreurs.length === 0)
+  } finally {
+    await fermer()
+  }
+})

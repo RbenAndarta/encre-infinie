@@ -195,7 +195,7 @@ export function commandesHistorique(
         if (b === null) throw erreur('inconnu', 'aucun brouillon ouvert')
         /**
          * LA FUSION PASSE PAR LE MÊME CHEMIN QUE LE BOUTON DU PANNEAU
-         * (`layerOps.onMergeDown`) : ses refus (écrêtage, flou, masque ;
+         * (`layerOps.onMergeDown`) : ses refus (écrêtage, flou, masque, Verrou alpha ;
          * opacité, mode ou visibilité du brouillon) sont ceux que l'utilisateur
          * connaît, et son op `layer-merge` tombe dans le lot puisque le lot vit
          * dans `History`.
@@ -218,7 +218,7 @@ export function commandesHistorique(
         const fusion = hote.fusionnerVersLeBas(b.calqueId, { dessinerDansLaCible: true })
         if (!fusion.fusionne) {
           throw erreur('verrou',
-            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${fusion.cible ?? b.cible} a été refusée — le message du panneau dit laquelle des causes (écrêtage, effets, masque ; opacité, mode ou visibilité du brouillon ; cible masquée) ; le brouillon reste ouvert, tu peux le rejeter`)
+            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${fusion.cible ?? b.cible} a été refusée — le message du panneau dit laquelle des causes (écrêtage, effets, masque ; encre sous Verrou alpha dans le brouillon, cible encrée ; opacité, mode ou visibilité du brouillon ; cible masquée) ; le brouillon reste ouvert, tu peux le rejeter`)
         }
         const r = hote.history.fermerLot()
         etatBrouillon.courant = null

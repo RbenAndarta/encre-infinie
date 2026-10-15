@@ -25930,7 +25930,9 @@ interface PlanFusion {
   oeil: boolean
 }
 
-function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boolean }, cible?: CibleFusion): PlanFusion | null {
+/** `verrouillee` : le dessus porte-t-il de l'encre sous Verrou alpha, quand
+ * l'appelant l'a déjà lu (la fusion de LOT, en UNE passe sur le document). */
+function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boolean }, cible?: CibleFusion, verrouillee?: boolean): PlanFusion | null {
   // Les DEUX calques sont réécrits par une fusion : la source disparaît, la
   // destination reçoit. Il faut donc interroger les deux, pas seulement celui
   // qu'on a désigné.
@@ -26089,6 +26091,53 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
   const encreHaut = !stack.isEmpty(id)
   const encreBas = cible ? cible.encre : !stack.isEmpty(below.id)
   const dansLaCible = o?.dessinerDansLaCible === true
+  // « Combiner » n'est proposé que s'il marchera — il refuse un calque déjà
+  // groupé (`onGroupCreate`, pas de groupes imbriqués) — et jamais à un
+  // brouillon, qu'on valide pour le VERSER dans sa cible.
+  const combinable = !dansLaCible && stack.groupOf(id) === null && stack.groupOf(below.id) === null
+  /**
+   * LE DOMAINE D'UN VERROU ALPHA OU D'UN ÉCRÊTAGE EST L'ALPHA D'UN SEUL CALQUE
+   * (constat A62) — CINQUIÈME refus de la même famille. La fusion verse deux
+   * tampons en un : ce qui ne peignait que sur l'encre d'UN calque peindrait
+   * sur celle des deux. La cure (un plancher de verrou au stencil) viendra ;
+   * d'ici là, on refuse plutôt que d'altérer :
+   *  - encre VERROUILLÉE dans le dessus (`alphaLocked` : posée sous Verrou
+   *    alpha, ou écrêtage cuit par une fusion d'avant) : recopiée en tête du
+   *    dessous, elle se poserait AUSSI sur son encre. Dessous sans encre (au
+   *    document, leçon n°48) : elle ne retrouve sous elle que l'encre venue
+   *    avec elle, dans le même ordre — rien ne change, la fusion passe. Dans un
+   *    LOT, `encreBas` est l'encre de la cible À CE PAS : les calques versés
+   *    après arrivent au-dessus, ils ne passent jamais sous ce verrou ;
+   *  - un calque écrêté HORS de la fusion dont la base est le dessus : sa base
+   *    disparaît, sa chaîne descend sur une autre encre. Même exception
+   *    (dessous sans encre : le fusionné EST le dessus), réservée à « Fusionner
+   *    vers le bas » : dans un lot (`cible`), le fusionné reçoit aussi les
+   *    calques versés APRÈS, et la chaîne peut descendre sur un calque sauté.
+   * Un écrêté sur le dessus mais DANS la fusion n'existe pas ici : le dessous
+   * est sous le dessus, et le lot refuse plus haut un écrêté dont la base n'est
+   * pas celle du fusionné.
+   */
+  if (encreBas && (verrouillee ?? strokes.some((s) => s.layerId === id && !s.deleted && !s.erase && s.alphaLocked))) {
+    toast(
+      `Fusion impossible, le dessin changerait : « ${haut.name} » porte de l’encre posée sous Verrou alpha (ou un écrêtage déjà fusionné), ` +
+        `qui se poserait aussi sur l’encre de « ${below.name} ». ` +
+        (combinable ? 'Réunis-les avec « Combiner vers le bas (groupe) ».' : 'Garde-les en deux calques.'),
+    )
+    return null
+  }
+  if (encreBas || cible !== undefined) {
+    const ecretes = stack.layers().filter((l) => stack.isClipped(l.id) && stack.clipBaseRec(l.id)?.id === id)
+    if (ecretes.length > 0) {
+      const noms = ecretes.map((l) => `« ${l.name} »`).join(', ')
+      const un = ecretes.length === 1
+      toast(
+        `Fusion impossible, le dessin changerait : ${noms} ${un ? 'est écrêté' : 'sont écrêtés'} sur « ${haut.name} », qui disparaîtrait dans la fusion — ` +
+          `${un ? 'son' : 'leur'} écrêtage déborderait sur l’encre d’autres calques. Retire l’écrêtage de ${noms}` +
+          (combinable ? ' ou « Combiner vers le bas (groupe) ».' : '.'),
+      )
+      return null
+    }
+  }
   const fautes: Faute[] = []
   const noter = (f: Faute | null): void => {
     if (f !== null) fautes.push(f)
@@ -26128,10 +26177,6 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
       geste(fautes.filter((f) => f.groupe), 'affiche son groupe', 'affiche leurs groupes',
         (n) => `affiche le groupe de « ${n} »`),
     ].filter((g): g is string => g !== null).join(' et ')
-    // « Combiner » n'est proposé que s'il marchera — il refuse un calque déjà
-    // groupé (`onGroupCreate`, pas de groupes imbriqués) — et jamais à un
-    // brouillon, qu'on valide pour le VERSER dans sa cible.
-    const combinable = !dansLaCible && stack.groupOf(id) === null && stack.groupOf(below.id) === null
     toast(
       `Fusion impossible, le dessin changerait : ${fautes.map((f) => `« ${f.nom} » ${f.dit.join(', ')}`).join(' ; ')}. ` +
         gestes.charAt(0).toUpperCase() + gestes.slice(1) +
@@ -26287,14 +26332,41 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
     )
     return null
   }
+  /**
+   * L'ÉCRÊTAGE D'UN CALQUE HORS DU LOT DOIT GARDER SON DOMAINE (A62). Un écrêté
+   * sur la CIBLE, sauté par le lot ([T, C écrêté sur T, M], lot T + M), verrait
+   * sa base recevoir l'encre de M : il déborderait dessus. Seule une source
+   * écrêtée sur la cible y est cuite sur son encre, sans l'étendre. Ajouter C au
+   * lot le cuit lui aussi dans T, sous M : le dessin d'avant. (Un écrêté sur une
+   * SOURCE : refusé par `planFusion`.)
+   */
+  const lotSet = new Set(lot)
+  const etendue = lot.slice(1).find((id) => !stack.isClipped(id) && !stack.isEmpty(id))
+  const sautes = etendue === undefined ? [] : stack.layers().filter(
+    (l) => !lotSet.has(l.id) && stack.isClipped(l.id) && stack.clipBaseRec(l.id)?.id === cibleId,
+  )
+  if (sautes.length > 0) {
+    const noms = sautes.map((l) => `« ${l.name} »`).join(', ')
+    const un = sautes.length === 1
+    const nomEtendue = stack.layers().find((l) => l.id === etendue)?.name ?? 'Calque'
+    toast(
+      `Fusion impossible, le dessin changerait : ${noms} ${un ? 'est écrêté' : 'sont écrêtés'} sur « ${t.name} », hors du lot — ` +
+        `l’encre de « ${nomEtendue} » y étendrait ${un ? 'son' : 'leur'} écrêtage. ` +
+        `Ajoute ${noms} au lot, retire ${un ? 'son' : 'leur'} écrêtage, ou réunis ces calques dans un groupe (Grouper) au lieu de les fusionner.`,
+    )
+    return null
+  }
   // UNE passe sur le document : les traits vivants de chaque calque du lot, et
-  // l'encre translucide de chacun (au document, leçon n°48).
+  // l'encre translucide de chacun (au document, leçon n°48) — et son encre sous
+  // Verrou alpha (A62, `planFusion`).
   const parCalque = new Map<number, StrokeRec[]>(lot.map((id) => [id, []]))
   const translucides = new Set<number>()
+  const verrouilles = new Set<number>()
   for (const s of strokes) {
     if (s.deleted) continue
     parCalque.get(s.layerId)?.push(s)
     if (!s.erase && s.alpha < 1) translucides.add(s.layerId)
+    if (!s.erase && s.alphaLocked) verrouilles.add(s.layerId)
   }
   const cible: CibleFusion = {
     encre: !stack.isEmpty(cibleId),
@@ -26305,7 +26377,7 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
   }
   const plans: PlanFusion[] = []
   for (const id of lot.slice(1)) {
-    const plan = planFusion(id, cibleId, undefined, { ...cible })
+    const plan = planFusion(id, cibleId, undefined, { ...cible }, verrouilles.has(id))
     if (plan === null) return null
     plans.push(plan)
     // La cible APRÈS ce pas, telle que `fusionnerDans` la laissera.

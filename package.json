@@ -139,6 +139,7 @@
     "banc:lasso-retour": "node bancs/lasso-retour.mjs",
     "banc:overlays-zoom": "node bancs/banc-overlays-zoom.mjs",
     "banc:fusion-bas": "node bancs/banc-fusion-bas.mjs",
+    "banc:a62-refus": "node bancs/banc-a62-refus.mjs",
     "banc:gomme-fusion": "node bancs/banc-gomme-fusion.mjs",
     "banc:remplissage-noyau": "node bancs/banc-remplissage-noyau.mjs",
     "banc:aplat-document": "node bancs/banc-aplat-document.mjs",
