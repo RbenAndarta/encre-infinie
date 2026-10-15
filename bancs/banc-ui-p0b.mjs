@@ -42,7 +42,7 @@
  */
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
-import { choisirOutil, etat } from './pilote.mjs'
+import { champHexCouleurs, choisirOutil, detacherCouleurs, etat } from './pilote.mjs'
 import { ouvrirPreferences, reglerCurseurPreference } from './prefs-pilote.mjs'
 import { appuyerTexte, ouvrirPellicule, ouvrirReperes } from './barre-pilote.mjs'
 
@@ -230,15 +230,12 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       await choisirOutil(page, 'stylo')
       await page.click('#btn-couleur')
       await page.waitForTimeout(200)
-      const hexSel = '#palette .cc-entete input[type="text"]'
-      const hexVu = await page.evaluate((s) => {
-        const el = document.querySelector(s)
-        if (el === null) return false
-        const r = el.getBoundingClientRect()
-        return r.width > 0 && r.height > 0
-      }, hexSel)
+      // Le champ vit dans l'en-tête sur les arbres d'avant le bloc 7 (Couleurs
+      // T3), dans l'onglet Valeur depuis : `champHexCouleurs` le rend visible.
+      const hexSel = await champHexCouleurs(page)
+      const hexVu = hexSel !== null
       if (!hexVu) {
-        j.nonJoue('1f · champ hexadécimal', 'le champ de l’en-tête du sélecteur n’est pas rendu — vérifier la vue du panneau Couleur')
+        j.nonJoue('1f · champ hexadécimal', 'aucun champ hexadécimal rendu (en-tête ni onglet Valeur) — vérifier la vue du panneau Couleur')
       } else {
         await page.click(hexSel, { clickCount: 3 })
         await page.keyboard.press('Backspace')
@@ -315,18 +312,19 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
     await page.click('#btn-couleur')
     await page.waitForTimeout(200)
     if (detache) {
-      await page.click('#palette .cc-detacher')
+      await detacherCouleurs(page)
       await page.waitForTimeout(300)
     }
-    return page.evaluate(() => {
-      const el = [...document.querySelectorAll('.cc-entete input[type="text"]')].find((e) => e.getBoundingClientRect().width > 0)
+    const sel = await champHexCouleurs(page)
+    return page.evaluate((sel) => {
+      const el = sel === null ? null : [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0)
       if (!el) return null
       el.id = el.id || 'banc-hex'
       window.__changesHex = 0
       el.addEventListener('change', () => { window.__changesHex++ })
       const r = el.getBoundingClientRect()
       return { id: el.id, x: r.x + r.width / 2, y: r.y + r.height / 2 }
-    })
+    }, sel)
   }
   const ecranOrigine = (page) => page.evaluate(() => { const c = window.__encre.camera; return [c.worldToScreenX(0, 0), c.worldToScreenY(0, 0)] })
   /** Espace tenu + glisser sur la toile : le pan (px écran de l'origine) et les traits posés. */

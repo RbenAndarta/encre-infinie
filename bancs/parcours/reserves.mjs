@@ -835,9 +835,11 @@ export const PARCOURS = {
       await ctx.pilote.reglerTaille(page, 10)
       await page.click('#btn-couleur')
       await page.waitForTimeout(200)
-      const etatPal = await page.evaluate(() => ({ ouvert: document.getElementById('palette')?.classList.contains('ouvert'), popover: document.querySelector('.popover.ouvert')?.id, detacher: document.querySelectorAll('#selecteur-couleur .cc-detacher').length, visible: (document.querySelector('#selecteur-couleur .cc-detacher')?.getBoundingClientRect().width ?? 0) > 0 }))
-      j.cas('prémisse · palette ouverte et bouton ⇱ visible', 'ouvert, 1 bouton visible', JSON.stringify(etatPal), etatPal.ouvert === true && etatPal.visible)
-      await page.click('#selecteur-couleur .cc-detacher')
+      // Le détachement passe par ⇱ sur les arbres d'avant le bloc 7 (Couleurs
+      // T3), par la poignée depuis : la prémisse accepte l'un OU l'autre.
+      const etatPal = await page.evaluate(() => ({ ouvert: document.getElementById('palette')?.classList.contains('ouvert'), popover: document.querySelector('.popover.ouvert')?.id, detacher: document.querySelectorAll('#selecteur-couleur .cc-detacher, #selecteur-couleur .cc-poignee').length, visible: (document.querySelector('#selecteur-couleur .cc-detacher, #selecteur-couleur .cc-poignee')?.getBoundingClientRect().width ?? 0) > 0 }))
+      j.cas('prémisse · palette ouverte et détachement visible (⇱ ou poignée)', 'ouvert, 1 contrôle visible', JSON.stringify(etatPal), etatPal.ouvert === true && etatPal.visible)
+      await ctx.pilote.detacherCouleurs(page)
       await page.waitForTimeout(200)
       j.cas('prémisse · compagnon Couleur détaché ouvert (surface floutée qui survit au geste)', 'ouvert', String(await calquesOuvert()), await calquesOuvert())
       const mesure = async (attenduOuvert) => {

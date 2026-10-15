@@ -28,7 +28,7 @@
  */
 
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
-import { choisirOutil, etat, obstacle, reglerTaille } from './pilote.mjs'
+import { choisirOutil, detacherCouleurs, etat, obstacle, reglerTaille } from './pilote.mjs'
 
 const W = 1280, H = 800
 const QUERY = process.env.BANC_QUERY ?? '?seed=1'
@@ -199,12 +199,12 @@ await jouer('BANC POPOVER & GESTE — le premier geste ferme le panneau et ne de
     /* ── 6. COULEUR DÉTACHÉE (flottante) : elle RESTE, et le geste dessine ── */
     {
       const ok = await ouvrirPopover(page, 'palette', '#btn-couleur')
-      await page.click('#palette .cc-detacher')
+      await detacherCouleurs(page)
       await page.waitForTimeout(200)
       const flotte = await page.evaluate(() =>
         document.getElementById('palette').classList.contains('detache')
         && getComputedStyle(document.getElementById('couleur-fenetre')).display !== 'none')
-      j.cas('6 · prémisse · le panneau Couleur est OUVERT et DÉTACHÉ (bouton ⇱)',
+      j.cas('6 · prémisse · le panneau Couleur est OUVERT et DÉTACHÉ (⇱ ou poignée)',
         'ouvert + fenêtre visible', { ok, flotte }, ok && flotte)
       const avant = (await etat(page)).traits
       const pts = await zoneLibre(page)

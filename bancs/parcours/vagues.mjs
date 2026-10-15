@@ -259,7 +259,10 @@ export const PARCOURS = {
 
       // 3. Hexa saisi + Entrée → la couleur du prochain trait.
       const CIBLE = '#e63946'
-      const champ = await page.$('#palette input[type="text"]')
+      // L'hexadécimal vivait dans l'en-tête ; depuis le bloc 7 (Couleurs T3) il
+      // vit dans l'onglet Valeur — `champHexCouleurs` le rend visible.
+      const sel = await pilote.champHexCouleurs(page)
+      const champ = sel === null ? null : await page.$(sel)
       if (champ === null) throw new Error('champ hexa introuvable dans #palette')
       await champ.click({ clickCount: 3 })
       await champ.type(CIBLE)

@@ -563,19 +563,32 @@ export function nomApproximatif(hex: string): string {
 }
 
 /** Largeur commune des surfaces de la vue (carré sat/val et curseurs) : c'est
- * elle qui donne sa largeur au panneau. */
-const VUE_W = 200
+ * la largeur de CONTENU du panneau (bloc 7, Couleurs T3 : 360 de large,
+ * rembourrage 12 — `#palette` dans index.html porte la même cote). */
+const VUE_W = 336
 const SV_H = 150
 const CURSEUR_H = 22
 
-/** Disque (T2) et roue d'Harmonie (T3) : même toile carrée, deux géométries
- * DIFFÉRENTES. Disque = anneau de teinte + carré sat/lum écrêté au cercle
- * inscrit ; Harmonie = teinte en angle, saturation en rayon. */
-const ROUE_D = VUE_W
-const R_EXT = 98
-const R_ANNEAU = 18
-const R_INT = R_EXT - R_ANNEAU
-const R_SV = R_INT - 8
+/**
+ * Disque (bloc 7, Couleurs T3 — la géométrie de Procreate) : Ø 296, anneau de
+ * teinte de 40, jeu de 8, disque intérieur Ø 200 (le carré sat/lum écrêté au
+ * cercle inscrit). La toile déborde le disque de 4 px de chaque côté : le
+ * réticule d'anneau (Ø 36, centré sur le milieu de l'anneau) et son ombre
+ * dépassent le bord extérieur de 1 à 3 px, et une toile au Ø exact les
+ * écrêterait. Tout le dessin et tout le picking se font en px CSS depuis le
+ * CENTRE de la toile — la marge n'entre dans aucun rayon.
+ */
+const DISQUE_D = 296
+const DISQUE_TOILE = DISQUE_D + 2 * 4
+const D_R_EXT = DISQUE_D / 2
+const D_ANNEAU = 40
+const D_R_INT = D_R_EXT - D_ANNEAU
+const D_R_SV = D_R_INT - 8
+
+/** Roue d'Harmonie (T3 de la vague 5) : teinte en angle, saturation en rayon —
+ * une géométrie DIFFÉRENTE de celle du Disque, au même diamètre que lui (B5). */
+const ROUE_D = DISQUE_D
+const R_EXT = ROUE_D / 2 - 2
 
 /**
  * Teinte ↔ angle : 0° (rouge) EN HAUT, croissant dans le SENS HORAIRE.
@@ -813,6 +826,8 @@ function reporterCouche(ctx: CanvasRenderingContext2D, couche: HTMLCanvasElement
 interface VueCouleur {
   id: string
   nom: string
+  /** Glyphe de l'onglet (B2) : le contenu d'un SVG 20 × 20 au trait 1,5. */
+  icone: string
   el: HTMLElement
   /** Redessine la vue DEPUIS le modèle. Appelée à l'entrée du panneau et à
    * chaque changement du modèle — jamais par frame, jamais sur une vue cachée. */
@@ -853,10 +868,6 @@ export function installPalette(
 ): PaletteApi {
   const host = document.getElementById('palette') as HTMLDivElement
   let current: string = COULEURS[0]
-  /** Dernière couleur ENGAGÉE avant l'épisode d'édition en cours — le carré de
-   * droite de l'en-tête. Égale à l'actuelle au premier affichage. (T5 en
-   * raffinera la sémantique avec l'History et le Secondary.) */
-  let previousColor: string = COULEURS[0]
   /** Couleur SECONDAIRE : une réserve, pas un second modèle. Seul le primaire
    * est édité par les vues ; permuter échange deux chaînes et rien d'autre.
    * (Elle alimentera les Color Dynamics de la T9.) */
@@ -961,6 +972,9 @@ export function installPalette(
 
   const dotsHost = document.createElement('div')
   dotsHost.className = 'pastilles'
+  /** La grille du pied (B7) : 10 colonnes, au moins 3 rangs. */
+  const PIED_COLONNES = 10
+  const PIED_RANGS_MIN = 3
 
   // ciblage temporaire : bandeau + destination de remplacement (fond…)
   const bandeau = document.createElement('div')
@@ -979,10 +993,13 @@ export function installPalette(
   let sat = 0.8
   let val = 0.8
 
-  // PRIMAIRE et SECONDAIRE (T5, handbook §1) : deux rectangles, le primaire à
-  // gauche. Le secondaire n'est PAS un second modèle — c'est un hexadécimal en
-  // réserve ; seul le primaire est édité par les vues, et permuter ne fait
-  // qu'échanger les deux chaînes.
+  // PRIMAIRE et SECONDAIRE (T5, handbook §1) : deux rectangles 40 × 20 à droite
+  // du titre, le primaire à gauche (bloc 7, Couleurs T3). Le secondaire n'est
+  // PAS un second modèle — c'est un hexadécimal en réserve ; seul le primaire
+  // est édité par les vues, et permuter ne fait qu'échanger les deux chaînes.
+  // Le carré « précédente » est parti : la comparaison vit sous la pointe, dans
+  // le réticule SCINDÉ du Disque (courante / dernière de l'Historique). Le champ
+  // hexadécimal aussi : il vit dans l'onglet Valeur (B6).
   const carrePrimaire = document.createElement('span')
   carrePrimaire.className = 'cc-carre cc-primaire'
   carrePrimaire.title = 'Couleur primaire — ⌥clic : permuter avec la secondaire'
@@ -993,36 +1010,24 @@ export function installPalette(
   pairePS.className = 'cc-paire'
   pairePS.append(carrePrimaire, carreSecondaire)
 
-  // La couleur PRIMAIRE est la couleur en cours d'édition : le carré de gauche
-  // ci-dessus la montre déjà, et un second carré « actuelle » aurait affiché la
-  // même valeur deux fois. Il ne reste donc de la paire de comparaison que la
-  // couleur PRÉCÉDENTE — l'autre moitié de la comparaison est le primaire, et
-  // dans le Disque le réticule SCINDÉ la refait sous la pointe.
-  const carrePrecedent = document.createElement('span')
-  carrePrecedent.className = 'cc-carre cc-petit'
-  carrePrecedent.title = 'Couleur précédente — à comparer avec la primaire'
-  const paire = document.createElement('div')
-  paire.className = 'cc-paire cc-comparaison'
-  paire.append(carrePrecedent)
-  const hexInput = document.createElement('input')
-  hexInput.type = 'text'
-  hexInput.spellcheck = false
-  hexInput.title = 'Code hexadécimal — Entrée pour appliquer'
-  const rangeeCarres = document.createElement('div')
-  rangeeCarres.className = 'cc-carres'
-  rangeeCarres.append(pairePS, paire)
-  /** Détacher (T7) : le panneau part en fenêtre flottante. Le bouton vit dans
-   * l'en-tête, présent sur tous les onglets ; son jumeau de retour est le ✕ de
-   * la barre de la fenêtre. */
-  const btnDetacher = document.createElement('button')
-  btnDetacher.className = 'cc-detacher'
-  btnDetacher.textContent = '⇱'
-  const entete = document.createElement('div')
-  entete.className = 'cc-entete'
-  entete.append(rangeeCarres, hexInput, btnDetacher)
+  /**
+   * La POIGNÉE (B1) remplace le bouton ⇱ : la tirer de plus de
+   * `SEUIL_DETACHER` px détache le panneau en fenêtre flottante, comme on tire
+   * le Color Companion de Procreate. Un clic sans glisser ne fait rien ; le
+   * clavier (Entrée, Espace : un `click` de `detail` 0) détache, pour que le
+   * compagnon reste atteignable sans souris. Masquée dans la fenêtre, dont la
+   * barre a sa propre sortie (✕).
+   */
+  const poignee = document.createElement('button')
+  poignee.type = 'button'
+  poignee.className = 'cc-poignee'
+  poignee.title = 'Glisser pour détacher le panneau'
+  poignee.setAttribute('aria-label', 'Détacher le panneau Couleurs')
 
   const vueHost = document.createElement('div')
   vueHost.className = 'cc-vue'
+  vueHost.id = 'cc-vue'
+  vueHost.setAttribute('role', 'tabpanel')
   // Seule la vue défile : l'en-tête, la palette et les onglets restent des
   // frères fixes. Les listes de palettes gardent leur propre ascenseur.
   const corps = document.createElement('div')
@@ -1030,8 +1035,10 @@ export function installPalette(
   corps.appendChild(vueHost)
   const ongletsHost = document.createElement('div')
   ongletsHost.className = 'cc-onglets'
+  ongletsHost.setAttribute('role', 'tablist')
+  ongletsHost.setAttribute('aria-label', 'Vues de la couleur')
 
-  // ——— History (T5) : dix créneaux + Vider, au-dessus de la palette ———
+  // ——— History (T5) : dix créneaux JOINTIFS + Vider, au-dessus de la palette ———
   const histHost = document.createElement('div')
   histHost.className = 'cc-history'
   const histTitre = document.createElement('div')
@@ -1044,30 +1051,41 @@ export function installPalette(
   histBarre.className = 'cc-aide cc-history-titre'
   histBarre.append(histTitre, histVider)
 
-  // Le pied dit QUELLE palette il montre, et il le dit sur TOUS les onglets :
-  // sans ce titre, les mêmes pastilles changeraient de contenu sans que rien ne
-  // nomme l'état courant (règle UX de Reda — jamais d'état sans indicateur). Le
-  // titre est un BOUTON : il mène à l'onglet Palettes, donc l'état a sa sortie.
+  // Le pied dit QUELLE palette il montre : sans ce nom, les mêmes cases
+  // changeraient de contenu sans que rien ne nomme l'état courant (règle UX de
+  // Reda — jamais d'état sans indicateur). Sa sortie est le « … » à droite, qui
+  // mène à l'onglet Palettes (B7).
   const cocheActive = document.createElement('span')
   cocheActive.className = 'cc-coche'
   cocheActive.textContent = '✓'
   const piedNom = document.createElement('span')
-  const piedTitre = document.createElement('button')
+  const piedTitre = document.createElement('span')
   piedTitre.className = 'cc-pal-actif'
-  piedTitre.append(cocheActive, piedNom)
-  const addBtn = document.createElement('button')
-  addBtn.textContent = '+ palette'
+  piedTitre.append(piedNom, cocheActive)
+  const piedPalettes = document.createElement('button')
+  piedPalettes.className = 'cc-pal-plus'
+  piedPalettes.textContent = '…'
+  piedPalettes.title = 'Ouvrir l’onglet Palettes'
+  piedPalettes.setAttribute('aria-label', 'Ouvrir l’onglet Palettes')
+  const piedLigne = document.createElement('div')
+  piedLigne.className = 'cc-aide cc-pied-titre'
+  piedLigne.append(piedTitre, piedPalettes)
+  const piedVide = document.createElement('div')
+  piedVide.className = 'cc-aide cc-pied-vide'
+  piedVide.textContent = 'Cliquez une case vide pour y ranger la couleur courante.'
   const pied = document.createElement('div')
   pied.className = 'cc-pied'
-  pied.append(piedTitre, dotsHost, addBtn)
+  pied.append(piedLigne, dotsHost, piedVide)
 
-  // Ordre Procreate : en-tête, vue, palette en pied (visible quel que soit
-  // l'onglet), barre d'onglets tout en bas.
+  // Ordre Procreate : poignée, titre (P/S à droite), vue, Historique et palette
+  // en pied, barre d'onglets tout en bas. La ligne de titre GARDE la classe
+  // `cc-entete` : c'est le nom que les bancs donnent aux frères fixes du panneau.
   const aideCouleurs = document.createElement('div')
-  aideCouleurs.className = 'ui-entete'
+  aideCouleurs.className = 'ui-entete cc-entete'
   aideCouleurs.innerHTML = `<h3 class="ui-titre">Couleurs</h3><button class="ui-info" data-ui-info aria-label="Aide : Couleurs et palettes" aria-expanded="false" aria-controls="cc-bulle">ⓘ</button>
     <div class="ui-bulle" id="cc-bulle" role="note" hidden><span class="ui-bulle-texte">Palette cochée : couleurs du pied.<br>Thème : fond et couleurs, sans repeindre.</span><button id="cc-aide-lien" class="ui-aide-lien" data-ui-aide="aide-couleurs">Lire dans l’Aide ›</button></div>`
-  pop.append(aideCouleurs, entete, corps, histBarre, histHost, pied, ongletsHost)
+  aideCouleurs.insertBefore(pairePS, aideCouleurs.querySelector('.ui-bulle'))
+  pop.append(poignee, aideCouleurs, corps, histBarre, histHost, pied, ongletsHost)
 
   // ——— Color Companion (T7) : la fenêtre flottante ———
   //
@@ -1100,7 +1118,7 @@ export function installPalette(
   let detache = false
   let fenX = 0
   let fenY = 0
-  let fenW = 244
+  let fenW = 362
   let fenH = 200
   const placementFenetre = placerPanneau(fenetre, {
     ancre: () => ({ x: fenX, y: fenY }),
@@ -1187,7 +1205,6 @@ export function installPalette(
     solderAvantRestructuration()
     detache = v
     host.classList.toggle('detache', v)
-    btnDetacher.style.display = v ? 'none' : ''
     if (v) fenetre.appendChild(pop)
     else host.appendChild(pop)
     // Le dock et la fenêtre s'excluent : tant que le panneau flotte, ouvrir un
@@ -1198,12 +1215,6 @@ export function installPalette(
     ecrireFenetre()
   }
 
-  btnDetacher.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    poserDetache(true)
-    toast('Panneau couleur détaché — le ✕ de sa barre le rattache')
-  })
   btnDock.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
@@ -1255,10 +1266,9 @@ export function installPalette(
     ecrireFenetre()
   }
   const perteDeFocus = (): void => finDragFenetre()
-  barreFenetre.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    if (fenPointer !== -1) return // un second doigt ne vole pas le geste
+  /** Le posé qui PREND la fenêtre : celui de sa barre, ou le glisser de la
+   * poignée qui vient de la détacher et continue de la promener (B1). */
+  const prendreFenetre = (e: PointerEvent): void => {
     const r = fenetre.getBoundingClientRect()
     fenW = r.width
     fenH = r.height
@@ -1275,6 +1285,78 @@ export function installPalette(
     window.addEventListener('pointerup', finDragFenetre)
     window.addEventListener('pointercancel', finDragFenetre)
     window.addEventListener('blur', perteDeFocus)
+  }
+  barreFenetre.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (fenPointer !== -1) return // un second doigt ne vole pas le geste
+    prendreFenetre(e)
+  })
+
+  /**
+   * Le glisser de la POIGNÉE (B1) : un porteur à lui, armé au posé et retombé
+   * sur chaque sortie — relâché, annulation, perte de focus, fermeture du
+   * panneau (l'observateur de classe, plus bas), détachement. Ses écouteurs
+   * `window` ne vivent que pendant le geste, comme ceux de la fenêtre.
+   * Au-delà du seuil, le panneau part SOUS le pointeur : la fenêtre naît à la
+   * place du dock, décalée du glisser déjà fait, et le MÊME geste la promène
+   * ensuite (`prendreFenetre`) — on tire le compagnon hors du panneau.
+   */
+  const SEUIL_DETACHER = 12 // px écran, de la distance au posé
+  let poigneePointer = -1
+  let poigneeX0 = 0
+  let poigneeY0 = 0
+  const bougerPoignee = (e: PointerEvent): void => {
+    if (e.pointerId !== poigneePointer) return
+    const dx = e.clientX - poigneeX0
+    const dy = e.clientY - poigneeY0
+    if (Math.hypot(dx, dy) <= SEUIL_DETACHER) return
+    const r = host.getBoundingClientRect()
+    finPoignee()
+    fenX = r.left + dx
+    fenY = r.top + dy
+    poserDetache(true)
+    toast('Panneau couleur détaché — le ✕ de sa barre le rattache')
+    if (fenPointer === -1) prendreFenetre(e)
+  }
+  const finPoignee = (e?: PointerEvent): void => {
+    if (poigneePointer === -1) return
+    if (e !== undefined && e.pointerId !== poigneePointer) return
+    const porteur = poigneePointer
+    poigneePointer = -1
+    window.removeEventListener('pointermove', bougerPoignee)
+    window.removeEventListener('pointerup', finPoignee)
+    window.removeEventListener('pointercancel', finPoignee)
+    window.removeEventListener('blur', perteDePoignee)
+    try {
+      if (poignee.hasPointerCapture(porteur)) poignee.releasePointerCapture(porteur)
+    } catch { /* pointeur déjà sorti */ }
+  }
+  const perteDePoignee = (): void => finPoignee()
+  poignee.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (detache || poigneePointer !== -1 || fenPointer !== -1) return
+    poigneePointer = e.pointerId
+    poigneeX0 = e.clientX
+    poigneeY0 = e.clientY
+    try {
+      poignee.setPointerCapture(e.pointerId)
+    } catch {
+      // pointeur déjà relâché (événement synthétique, stylet sorti)
+    }
+    window.addEventListener('pointermove', bougerPoignee)
+    window.addEventListener('pointerup', finPoignee)
+    window.addEventListener('pointercancel', finPoignee)
+    window.addEventListener('blur', perteDePoignee)
+  })
+  // Le clavier détache (un `click` de `detail` 0 : Entrée ou Espace, natifs ou
+  // rejoués par le clavier transverse de main.ts) ; un clic de souris, non.
+  poignee.addEventListener('click', (e) => {
+    e.stopPropagation()
+    if (e.detail !== 0 || detache) return
+    poserDetache(true)
+    toast('Panneau couleur détaché — le ✕ de sa barre le rattache')
   })
   // Redimensionner la fenêtre du navigateur peut mettre la nôtre dehors : même
   // recadrage qu'au chargement, sur un événement discret.
@@ -1288,20 +1370,14 @@ export function installPalette(
   }
 
   /**
-   * La paire de COMPARAISON est GELÉE pendant un ciblage `pickFor` : elle
-   * compare la couleur de brosse qu'on avait à celle qu'on construit, et sous
-   * ciblage on ne construit pas une couleur de brosse. Une paire par
-   * destination aurait créé une seconde mémoire à tenir d'accord pour un mode
-   * transitoire ; le bandeau, lui, dit déjà où va le choix. La paire
-   * primaire/secondaire est gelée pour la même raison — le secondaire n'a rien
-   * à voir avec un fond de canvas.
+   * La paire primaire/secondaire est GELÉE pendant un ciblage `pickFor` : sous
+   * ciblage on ne construit pas une couleur de brosse, et le secondaire n'a rien
+   * à voir avec un fond de canvas ; le bandeau, lui, dit déjà où va le choix.
    */
   const rafraichirEntete = (hex: string): void => {
-    hexInput.value = hex
     if (targetApply) return
     carrePrimaire.style.background = hex
     carreSecondaire.style.background = secondary
-    carrePrecedent.style.background = previousColor
   }
 
   const dotButtons = new Map<string, HTMLButtonElement>()
@@ -1388,12 +1464,6 @@ export function installPalette(
   let pickPointer = -1
 
   const setColor = (color: string, final = true): void => {
-    // La mémoire du carré « précédent » se prend à l'ENTRÉE d'un épisode
-    // d'édition, jamais à son commit : sinon le dernier APERÇU d'un glissement
-    // deviendrait le « précédent ». Un épisode ponctuel (pastille, touche,
-    // pipette, hexa) n'a pas de porteur armé ; un glissement en pose un AVANT
-    // son premier aperçu (voir `pickSurface`) et le rend APRÈS son commit.
-    if (!targetApply && pickPointer === -1 && color !== current) previousColor = current
     rafraichirEntete(color)
     if (targetApply) {
       targetApply(color, final)
@@ -1434,10 +1504,9 @@ export function installPalette(
    * écouteurs de la surface restent : ils court-circuitent le cas nominal, et
    * le passage par `window` est alors un no-op (le porteur est déjà retombé).
    *
-   * Le porteur ne retombe qu'APRÈS le commit (`finally`) : `setColor` le lit
-   * pour savoir si l'épisode a commencé au posé. Le `finally` garantit qu'aucun
-   * jet ne le laisse armé — un porteur collé rendrait le panneau mort pour la
-   * session (leçon n°71).
+   * Le porteur ne retombe qu'APRÈS le commit, dans un `finally` : aucun jet ne
+   * le laisse armé — un porteur collé rendrait le panneau mort pour la session
+   * (leçon n°71).
    */
   /**
    * SOLDER avant de restructurer le panneau. Trois gestes déplacent ou
@@ -1492,7 +1561,6 @@ export function installPalette(
       // (leçon n°49) : sans elles, un porteur resté armé rendrait le panneau
       // mort pour la session.
       if (pickPointer !== -1) return
-      if (!targetApply) previousColor = current
       pickPointer = e.pointerId
       try {
         el.setPointerCapture(e.pointerId)
@@ -1516,15 +1584,45 @@ export function installPalette(
     v.el.style.display = 'none'
     vueHost.appendChild(v.el)
     const b = document.createElement('button')
-    b.textContent = v.nom
+    b.type = 'button'
     b.title = `Onglet ${v.nom}`
+    b.setAttribute('role', 'tab')
+    b.setAttribute('aria-selected', 'false')
+    b.setAttribute('aria-controls', vueHost.id)
+    b.tabIndex = -1
+    b.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${v.icone}</svg>`
+    const nom = document.createElement('span')
+    nom.textContent = v.nom
+    b.appendChild(nom)
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
       montrerVue(v.id, true)
     })
+    b.addEventListener('keydown', (e) => clavierOnglet(e, v.id))
     ongletBoutons.set(v.id, b)
     ongletsHost.appendChild(b)
+  }
+
+  /** ←/→ (et Début/Fin) passent d'un onglet à l'autre et l'OUVRENT, en
+   * boucle ; Entrée et Espace : le tap, rejoué par le clavier transverse de
+   * main.ts. La flèche s'arrête ici : le nudge d'une sélection derrière le
+   * panneau ne la reçoit pas. */
+  const clavierOnglet = (e: KeyboardEvent, id: string): void => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const i = vues.findIndex((x) => x.id === id)
+    let k = -1
+    if (e.key === 'ArrowRight') k = (i + 1) % vues.length
+    else if (e.key === 'ArrowLeft') k = (i - 1 + vues.length) % vues.length
+    else if (e.key === 'Home') k = 0
+    else if (e.key === 'End') k = vues.length - 1
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+    const v = vues[k]
+    if (v === undefined) return
+    montrerVue(v.id, true)
+    ongletBoutons.get(v.id)?.focus({ preventScroll: true })
   }
 
   /** Le DÉFAUT est le Disque — celui de Procreate comme celui d'Endless Paper.
@@ -1542,7 +1640,15 @@ export function installPalette(
     solderAvantRestructuration()
     vueActive = v
     for (const x of vues) x.el.style.display = x === v ? '' : 'none'
-    for (const [vid, b] of ongletBoutons) b.classList.toggle('actif', vid === v.id)
+    for (const [vid, b] of ongletBoutons) {
+      b.classList.toggle('actif', vid === v.id)
+      b.setAttribute('aria-selected', String(vid === v.id))
+      b.tabIndex = vid === v.id ? 0 : -1
+    }
+    // L'Historique et la palette du pied appartiennent aux vues de COULEUR (B7) :
+    // l'onglet Palettes montre déjà la palette active en entier. La feuille les
+    // masque d'après cet attribut — une donnée, pas un style écrit ici.
+    pop.dataset.vue = v.id
     // `rafraichirVue` et non `v.draw()` : la garde « panneau ouvert » vaut aussi
     // pour ce site, qui est appelé une fois au démarrage, panneau fermé.
     rafraichirVue()
@@ -1739,9 +1845,9 @@ export function installPalette(
 
   // ——— vue « Disque » (T2) : anneau de teinte + carré sat/lum écrêté ———
 
-  /** Réticule commun aux deux roues. `creux` = la couleur visée n'est pas
-   * REPRÉSENTABLE ici (les coins du carré sat/lum tombent hors du disque, cf.
-   * `dessinerDisque`) : le réticule est alors posé au bord et dessiné en
+  /** Réticule fin de la roue d'Harmonie (le Disque a ses pastilles depuis le
+   * bloc 7, `pastilleReticule`). `creux` = la couleur visée n'est pas
+   * REPRÉSENTABLE ici : le réticule est alors posé au bord et dessiné en
    * pointillés — un indicateur qui ne peut pas dire la vérité doit au moins dire
    * qu'il ne la dit pas, plutôt que de mentir en silence (leçon n°64). */
   const dessinerReticule = (
@@ -1768,32 +1874,58 @@ export function installPalette(
     ctx.restore()
   }
 
-  /** Anneau de teinte : 180 secteurs de 2°. Ils se CHEVAUCHENT de 5 % — deux
-   * remplissages adjacents composent leur couverture d'antialiasing au lieu de
-   * la saturer et laissent un cheveu de fond entre eux (corollaire de la
-   * leçon n°72, déjà payé au bloc d'essai du Studio). */
+  /** Anneau de teinte : un dégradé CONIQUE à sept arrêts (bloc 7, Couleurs
+   * T3). Il est EXACT à ce compte-là : à saturation et luminosité pleines,
+   * chaque canal RVB est affine par morceaux de 60° en teinte (même argument
+   * que les pistes de `faireCurseur`). Les 180 secteurs de 2° d'avant, à Ø 296
+   * et 40 de large, laissaient voir leurs coutures en stries. Repli sur des
+   * secteurs de 1° qui se CHEVAUCHENT de 5 % là où le dégradé conique manque
+   * (Safari avant 16.1) — deux remplissages adjacents composent leur
+   * couverture d'antialiasing au lieu de la saturer (corollaire de la leçon
+   * n°72, déjà payé au bloc d'essai du Studio). */
   const dessinerAnneau = (ctx: CanvasRenderingContext2D, c: number): void => {
-    const pas = (Math.PI * 2) / 180
+    const rm = (D_R_EXT + D_R_INT) / 2
     ctx.save()
-    ctx.lineWidth = R_ANNEAU
-    for (let i = 0; i < 180; i++) {
-      const a0 = i * pas
-      const [r, g, b] = hsvToRgb((i / 180) * 360, 1, 1)
-      ctx.strokeStyle = `rgb(${r},${g},${b})`
+    ctx.lineWidth = D_ANNEAU
+    if (typeof ctx.createConicGradient === 'function') {
+      const g = ctx.createConicGradient(angleDeTeinte(0), c, c)
+      for (let k = 0; k <= 6; k++) {
+        const [r, gg, b] = hsvToRgb((k * 60) % 360, 1, 1)
+        g.addColorStop(k / 6, `rgb(${r},${gg},${b})`)
+      }
+      ctx.strokeStyle = g
       ctx.beginPath()
-      ctx.arc(c, c, (R_EXT + R_INT) / 2, a0 + angleDeTeinte(0), a0 + pas * 1.05 + angleDeTeinte(0))
+      ctx.arc(c, c, rm, 0, Math.PI * 2)
       ctx.stroke()
+    } else {
+      const pas = (Math.PI * 2) / 360
+      for (let i = 0; i < 360; i++) {
+        const a0 = i * pas
+        const [r, g, b] = hsvToRgb(i, 1, 1)
+        ctx.strokeStyle = `rgb(${r},${g},${b})`
+        ctx.beginPath()
+        ctx.arc(c, c, rm, a0 + angleDeTeinte(0), a0 + pas * 1.05 + angleDeTeinte(0))
+        ctx.stroke()
+      }
     }
     ctx.restore()
   }
 
   const disque = document.createElement('canvas')
-  disque.width = ROUE_D
-  disque.height = ROUE_D
-  disque.style.width = `${ROUE_D}px`
-  disque.style.height = `${ROUE_D}px`
+  disque.className = 'cc-disque'
+  disque.width = DISQUE_TOILE
+  disque.height = DISQUE_TOILE
+  disque.style.width = `${DISQUE_TOILE}px`
+  disque.style.height = `${DISQUE_TOILE}px`
   disque.title =
     'Anneau : teinte. Disque : saturation (→) et luminosité (↑). Double-clic dans le disque : valeurs pures'
+  // Le clavier (B3) : focalisable par Tab ; ses flèches ne sont à lui que s'il
+  // a été ATTEINT au clavier (`disqueAuClavier`, plus bas).
+  disque.tabIndex = 0
+  disque.setAttribute(
+    'aria-label',
+    'Disque de couleur — flèches : saturation et luminosité (Maj : par 10 %), Page précédente et suivante : teinte',
+  )
 
   /**
    * Le disque intérieur porte le MÊME carré saturation/luminosité que la vue
@@ -1802,93 +1934,192 @@ export function installPalette(
    * coins du carré — dont le blanc pur et la couleur pleinement saturée —
    * tombent HORS du cercle et ne sont donc pas atteignables ici. C'est
    * exactement pour ça que le double-clic de snapping existe.
+   *
+   * Le carré est DÉCOMPOSÉ (bloc 7, Couleurs T3) : à teinte h, la couleur en
+   * (s, v) vaut v · (1 − s · (1 − H)) canal par canal, H étant la teinte pure —
+   * soit un aplat de H, voilé d'un blanc qui s'efface de gauche à droite
+   * (opacité 1 − s), puis d'un noir qui monte de haut en bas (opacité 1 − v).
+   * Les deux voiles ne dépendent de RIEN : ils sont cuits une fois par densité,
+   * comme l'anneau. L'ancien carré, cuit PAR TEINTE (100 bandes dégradées), se
+   * recuisait à chaque mouvement sur l'anneau ; un dessin ne coûte plus qu'un
+   * aplat et deux reports, quel que soit le geste.
    */
-  /** L'anneau ne dépend QUE de la densité — il est cuit une fois pour la
-   * session. Le carré ne dépend que de la teinte : le glisser dans le disque
-   * (saturation/luminosité) ne le recuit pas du tout. */
   const coucheAnneau = faireCouche()
-  const coucheCarre = faireCouche()
+  const coucheVoiles = faireCouche()
+
+  const dessinerVoiles = (o: CanvasRenderingContext2D, c: number): void => {
+    const x0 = c - D_R_SV
+    const cote = D_R_SV * 2
+    o.save()
+    o.beginPath()
+    o.arc(c, c, D_R_SV, 0, Math.PI * 2)
+    o.clip()
+    const blanc = o.createLinearGradient(x0, 0, x0 + cote, 0)
+    blanc.addColorStop(0, 'rgba(255,255,255,1)')
+    blanc.addColorStop(1, 'rgba(255,255,255,0)')
+    o.fillStyle = blanc
+    o.fillRect(x0, x0, cote, cote)
+    const noir = o.createLinearGradient(0, x0, 0, x0 + cote)
+    noir.addColorStop(0, 'rgba(0,0,0,0)')
+    noir.addColorStop(1, 'rgba(0,0,0,1)')
+    o.fillStyle = noir
+    o.fillRect(x0, x0, cote, cote)
+    o.restore()
+  }
+
+  /** Une PASTILLE de réticule (B3) : disque blanc ombré, puis la couleur au
+   * centre — le bord blanc est ce qui reste visible autour. L'ombre se règle
+   * en px du BITMAP (le contexte ne la met pas à l'échelle) : d'où le `dpr`.
+   * `creux` : la couleur visée n'est pas REPRÉSENTABLE (hors du cercle) — le
+   * bord est alors un anneau en pointillés, un indicateur qui dit qu'il ne dit
+   * pas la vérité plutôt que de mentir en silence (leçon n°64). */
+  const pastilleReticule = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    rayon: number,
+    bord: number,
+    creux: boolean,
+  ): void => {
+    const dpr = window.devicePixelRatio || 1
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'
+    ctx.shadowBlur = 3 * dpr
+    ctx.shadowOffsetY = 1 * dpr
+    ctx.beginPath()
+    if (creux) {
+      ctx.setLineDash([3, 3])
+      ctx.lineWidth = bord
+      ctx.strokeStyle = '#fff'
+      ctx.arc(x, y, rayon - bord / 2, 0, Math.PI * 2)
+      ctx.stroke()
+    } else {
+      ctx.fillStyle = '#fff'
+      ctx.arc(x, y, rayon, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
 
   const dessinerDisque = (): void => {
-    const c = ROUE_D / 2
-    const ctx = contexteSurface(disque, ROUE_D, ROUE_D)
-    ctx.clearRect(0, 0, ROUE_D, ROUE_D)
-    reporterCouche(ctx, cuireCouche(coucheAnneau, '', ROUE_D, ROUE_D, (o) => dessinerAnneau(o, c)))
-    reporterCouche(
-      ctx,
-      cuireCouche(coucheCarre, String(hue), ROUE_D, ROUE_D, (o) => {
-        o.save()
-        o.beginPath()
-        o.arc(c, c, R_SV, 0, Math.PI * 2)
-        o.clip()
-        const x0 = c - R_SV
-        const y0 = c - R_SV
-        const cote = R_SV * 2
-        for (let x = 0; x < cote; x += 2) {
-          const g = o.createLinearGradient(0, y0, 0, y0 + cote)
-          const [r1, g1, b1] = hsvToRgb(hue, x / cote, 1)
-          g.addColorStop(0, `rgb(${r1},${g1},${b1})`)
-          g.addColorStop(1, '#000')
-          o.fillStyle = g
-          o.fillRect(x0 + x, y0, 2, cote)
-        }
-        o.restore()
-      }),
-    )
-    const x0 = c - R_SV
-    const y0 = c - R_SV
-    const cote = R_SV * 2
-    // réticule de teinte, sur l'anneau
+    const c = DISQUE_TOILE / 2
+    const ctx = contexteSurface(disque, DISQUE_TOILE, DISQUE_TOILE)
+    ctx.clearRect(0, 0, DISQUE_TOILE, DISQUE_TOILE)
+    reporterCouche(ctx, cuireCouche(coucheAnneau, '', DISQUE_TOILE, DISQUE_TOILE, (o) => dessinerAnneau(o, c)))
+    const [hr, hg, hb] = hsvToRgb(hue, 1, 1)
+    const pure = `rgb(${hr},${hg},${hb})`
+    ctx.fillStyle = pure
+    ctx.beginPath()
+    ctx.arc(c, c, D_R_SV, 0, Math.PI * 2)
+    ctx.fill()
+    reporterCouche(ctx, cuireCouche(coucheVoiles, '', DISQUE_TOILE, DISQUE_TOILE, (o) => dessinerVoiles(o, c)))
+    // Réticule d'anneau : Ø 36 au milieu de l'anneau, rempli de la teinte PURE,
+    // bord blanc de 3.
     const a = angleDeTeinte(hue)
-    dessinerReticule(ctx, c + Math.cos(a) * ((R_EXT + R_INT) / 2), c + Math.sin(a) * ((R_EXT + R_INT) / 2), 7, false)
-    // réticule saturation/luminosité, dans le carré écrêté
+    const rm = (D_R_EXT + D_R_INT) / 2
+    const tx = c + Math.cos(a) * rm
+    const ty = c + Math.sin(a) * rm
+    pastilleReticule(ctx, tx, ty, 18, 3, false)
+    ctx.fillStyle = pure
+    ctx.beginPath()
+    ctx.arc(tx, ty, 15, 0, Math.PI * 2)
+    ctx.fill()
+    // Réticule saturation/luminosité, dans le carré écrêté : Ø 18, bord de 2.
+    const x0 = c - D_R_SV
+    const cote = D_R_SV * 2
     const px = x0 + sat * cote
-    const py = y0 + (1 - val) * cote
+    const py = x0 + (1 - val) * cote
     const d = Math.hypot(px - c, py - c)
-    const dehors = d > R_SV
-    const k = dehors ? R_SV / d : 1
+    const dehors = d > D_R_SV
+    const k = dehors ? D_R_SV / d : 1
     const rx = c + (px - c) * k
     const ry = c + (py - c) * k
+    pastilleReticule(ctx, rx, ry, 9, 2, dehors)
     // Réticule SCINDÉ (handbook §1) : la couleur en construction en haut, la
     // dernière de l'History en bas. La comparaison n'a de sens que parce que
     // l'History ne se remplit qu'à l'USAGE — sans quoi les deux moitiés
-    // montreraient la même chose en permanence.
+    // montreraient la même chose en permanence. Sans History : la courante seule.
     const dernier = historique[0]
+    ctx.fillStyle = currentHex()
+    ctx.beginPath()
+    if (dernier === undefined) ctx.arc(rx, ry, 7, 0, Math.PI * 2)
+    else ctx.arc(rx, ry, 7, Math.PI, Math.PI * 2)
+    ctx.closePath()
+    ctx.fill()
     if (dernier !== undefined) {
-      ctx.save()
-      ctx.beginPath()
-      ctx.arc(rx, ry, 8, 0, Math.PI)
-      ctx.closePath()
       ctx.fillStyle = dernier
-      ctx.fill()
       ctx.beginPath()
-      ctx.arc(rx, ry, 8, Math.PI, Math.PI * 2)
+      ctx.arc(rx, ry, 7, 0, Math.PI)
       ctx.closePath()
-      ctx.fillStyle = currentHex()
       ctx.fill()
-      ctx.restore()
     }
-    dessinerReticule(ctx, rx, ry, dernier === undefined ? 6 : 8, val > 0.5, dehors)
   }
 
   /** Zone pilotée par le geste EN COURS. Décidée au posé et tenue jusqu'au
    * relâcher : sans elle, un glissement parti de l'anneau basculerait sur le
    * disque en le traversant. Elle n'est LUE que pendant un geste (le porteur
-   * garantit qu'il y en a un), donc rien à remettre à faux sur les sorties. */
-  let zoneDisque: 'anneau' | 'sv' = 'sv'
+   * garantit qu'il y en a un), donc rien à remettre à faux sur les sorties.
+   * `hors` : posé au-delà du bord extérieur (marge de la toile, coins) — le
+   * geste ne pilote rien, la couleur reste celle d'avant. */
+  let zoneDisque: 'anneau' | 'sv' | 'hors' = 'sv'
   pickSurface(disque, (e, debut) => {
     const r = disque.getBoundingClientRect()
-    const c = ROUE_D / 2
-    const x = ((e.clientX - r.left) / r.width) * ROUE_D
-    const y = ((e.clientY - r.top) / r.height) * ROUE_D
-    if (debut) zoneDisque = Math.hypot(x - c, y - c) >= R_INT ? 'anneau' : 'sv'
+    const c = DISQUE_TOILE / 2
+    const x = ((e.clientX - r.left) / r.width) * DISQUE_TOILE
+    const y = ((e.clientY - r.top) / r.height) * DISQUE_TOILE
+    if (debut) {
+      const d = Math.hypot(x - c, y - c)
+      zoneDisque = d > D_R_EXT + 4 ? 'hors' : d >= D_R_INT ? 'anneau' : 'sv'
+    }
+    if (zoneDisque === 'hors') return
     if (zoneDisque === 'anneau') {
       hue = teinteDAngle(Math.atan2(y - c, x - c))
       return
     }
-    const cote = R_SV * 2
-    sat = clamp01((x - (c - R_SV)) / cote)
-    val = clamp01(1 - (y - (c - R_SV)) / cote)
+    const cote = D_R_SV * 2
+    sat = clamp01((x - (c - D_R_SV)) / cote)
+    val = clamp01(1 - (y - (c - D_R_SV)) / cote)
+  })
+
+  /** Le clavier du Disque (B3) : flèches = saturation (←/→) et luminosité
+   * (↑/↓) par 1 %, par 10 % sous Maj ; Page précédente et suivante = teinte
+   * par 1° (10° sous Maj). Chaque touche est un choix ENGAGÉ, comme un clic —
+   * une touche n'a pas de relâcher qui viendrait le solder. La touche s'arrête
+   * ici : ni nudge d'une sélection derrière le panneau, ni défilement.
+   *
+   * Seulement si le Disque a été ATTEINT AU CLAVIER : un clic le focalise (toile
+   * à `tabIndex`) et le focus y reste, la toile de dessin ne le reprenant pas —
+   * compagnon détaché ouvert, les flèches auraient changé la couleur au lieu
+   * de pousser la sélection ou de parler à la pellicule. La modalité se relève
+   * au `focus`, JAMAIS à la touche : Chrome fait passer `:focus-visible` à vrai
+   * dès la première frappe sur un élément cliqué (mesuré sur ce disque : faux
+   * au focus du clic, vrai au keydown suivant — même constat que
+   * `boutonAuClavier`, champs.ts). Un posé sur le disque la rend à la souris. */
+  let disqueAuClavier = false
+  disque.addEventListener('pointerdown', () => {
+    disqueAuClavier = false
+  })
+  disque.addEventListener('focus', () => {
+    disqueAuClavier = disque.matches(':focus-visible')
+  })
+  disque.addEventListener('blur', () => {
+    disqueAuClavier = false
+  })
+  disque.addEventListener('keydown', (e) => {
+    if (!disqueAuClavier) return
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const pas = e.shiftKey ? 0.1 : 0.01
+    const degres = e.shiftKey ? 10 : 1
+    if (e.key === 'ArrowLeft') sat = clamp01(sat - pas)
+    else if (e.key === 'ArrowRight') sat = clamp01(sat + pas)
+    else if (e.key === 'ArrowUp') val = clamp01(val + pas)
+    else if (e.key === 'ArrowDown') val = clamp01(val - pas)
+    else if (e.key === 'PageUp') hue = (hue + degres) % 360
+    else if (e.key === 'PageDown') hue = (hue - degres + 360) % 360
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+    applyPicker(true)
   })
 
   /**
@@ -1910,10 +2141,10 @@ export function installPalette(
   disque.addEventListener('dblclick', (e) => {
     e.preventDefault()
     const r = disque.getBoundingClientRect()
-    const c = ROUE_D / 2
-    const x = ((e.clientX - r.left) / r.width) * ROUE_D
-    const y = ((e.clientY - r.top) / r.height) * ROUE_D
-    if (Math.hypot(x - c, y - c) >= R_INT) return // l'anneau ne snappe pas
+    const c = DISQUE_TOILE / 2
+    const x = ((e.clientX - r.left) / r.width) * DISQUE_TOILE
+    const y = ((e.clientY - r.top) / r.height) * DISQUE_TOILE
+    if (Math.hypot(x - c, y - c) >= D_R_INT) return // l'anneau ne snappe pas
     sat = Math.round(sat * 4) / 4
     val = Math.round(val * 4) / 4
     applyPicker(true)
@@ -2068,7 +2299,8 @@ export function installPalette(
 
   // ——— vue « Valeur » (T4) : curseurs doublés de champs numériques ———
 
-  const LARG_PISTE = 146
+  /** La piste cède au champ numérique (46, index.html) et à l'écart (8). */
+  const LARG_PISTE = VUE_W - 46 - 8
 
   /** Un champ numérique adossé au modèle. Il ne porte AUCUN état : il affiche ce
    * que `lire` rend et écrit par `ecrire`. Une saisie hors domaine ou illisible
@@ -2147,7 +2379,7 @@ export function installPalette(
   const hexValeur = document.createElement('input')
   hexValeur.type = 'text'
   hexValeur.spellcheck = false
-  hexValeur.title = 'Code hexadécimal — le même modèle que celui de l’en-tête (sRGB implicite)'
+  hexValeur.title = 'Code hexadécimal — Entrée pour appliquer (sRGB implicite)'
 
   const vueValeurEl = document.createElement('div')
   vueValeurEl.className = 'cc-valeur'
@@ -2172,12 +2404,14 @@ export function installPalette(
   enregistrerVue({
     id: 'disque',
     nom: 'Disque',
+    icone: '<circle cx="10" cy="10" r="7"/>',
     el: vueDisqueEl,
     draw: dessinerDisque,
   })
   enregistrerVue({
     id: 'classique',
     nom: 'Classique',
+    icone: '<rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor"/>',
     el: vueClassiqueEl,
     draw: () => {
       drawSv()
@@ -2189,6 +2423,7 @@ export function installPalette(
   enregistrerVue({
     id: 'harmonie',
     nom: 'Harmonie',
+    icone: '<path d="M10 17V10.5M10 10.5 4.5 4M10 10.5 15.5 4"/>',
     el: vueHarmonieEl,
     draw: () => {
       dessinerRoue()
@@ -2199,6 +2434,7 @@ export function installPalette(
   enregistrerVue({
     id: 'valeur',
     nom: 'Valeur',
+    icone: '<path d="M3 6.5h14M3 13.5h14"/><circle cx="13" cy="6.5" r="2" fill="currentColor"/><circle cx="7" cy="13.5" r="2" fill="currentColor"/>',
     el: vueValeurEl,
     draw: () => {
       for (const c of [vH, vS, vL, vR, vG, vB]) c.draw()
@@ -2410,20 +2646,26 @@ export function installPalette(
     toast(`${hex} retirée de « ${pal.nom} »`)
   }
 
-  /** Le pied : la palette ACTIVE, sur tous les onglets. Il se peint aussi
-   * panneau fermé — c'est le comportement d'avant la tranche (les pastilles
-   * étaient construites une fois pour toutes à l'installation), et le garder
-   * évite qu'une couleur choisie au clavier trouve un pied vide à l'ouverture. */
+  /**
+   * Le pied : la palette ACTIVE en GRILLE JOINTIVE de 10 colonnes (B7), au
+   * moins trois rangs, et toujours au moins une case vide — c'est la case vide
+   * qui reçoit la couleur courante (l'ancien bouton « + palette »). Les cases
+   * PLEINES d'abord, dans l'ordre de la palette : la k-ième case est la
+   * k-ième couleur, et les touches 1-6 restent les six premières. Le modèle n'a
+   * pas de trous : une couleur rangée par une case vide va APRÈS la dernière,
+   * quelle que soit la case cliquée.
+   *
+   * Il se peint aussi panneau fermé — c'est le comportement d'avant la tranche
+   * (les pastilles étaient construites une fois pour toutes à l'installation),
+   * et le garder évite qu'une couleur choisie au clavier trouve un pied vide à
+   * l'ouverture.
+   */
   function renderDots(): void {
     const pal = paletteActive()
-    piedNom.textContent = pal.nom + (pal.fixe === true ? ' · fixe' : '')
+    piedNom.textContent = pal.nom
     piedTitre.title =
       `Palette active : ${pal.nom} (${pal.swatches.length} couleur${pal.swatches.length > 1 ? 's' : ''})` +
-      ' — cliquer : ouvrir l’onglet Palettes'
-    addBtn.title =
-      pal.fixe === true
-        ? 'Ajouter la couleur courante — « Défaut » étant fixe, une palette neuve sera créée'
-        : `Ajouter la couleur courante à « ${pal.nom} »`
+      (pal.fixe === true ? ' — fixe : une case vide crée une palette neuve' : '')
     dotsHost.textContent = ''
     dotButtons.clear()
     for (const sw of pal.swatches) {
@@ -2445,12 +2687,23 @@ export function installPalette(
       dotsHost.appendChild(b)
       dotButtons.set(sw.hex, b)
     }
-    if (pal.swatches.length === 0) {
-      const vide = document.createElement('span')
-      vide.className = 'cc-aide'
-      vide.textContent = 'Palette vide'
-      dotsHost.appendChild(vide)
+    const cases = Math.max(PIED_COLONNES * PIED_RANGS_MIN, Math.ceil((pal.swatches.length + 1) / PIED_COLONNES) * PIED_COLONNES)
+    for (let i = pal.swatches.length; i < cases; i++) {
+      const b = document.createElement('button')
+      b.className = 'vide'
+      b.title =
+        pal.fixe === true
+          ? 'Case vide — clic : ranger la couleur courante (« Défaut » étant fixe, dans une palette neuve)'
+          : `Case vide — clic : ranger la couleur courante dans « ${pal.nom} »`
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        if (e.button === 2) return
+        ajouterAuActive()
+      })
+      dotsHost.appendChild(b)
     }
+    piedVide.style.display = pal.swatches.length === 0 ? '' : 'none'
     const active = dotButtons.get(current)
     if (active) active.classList.add('actif')
   }
@@ -2915,7 +3168,7 @@ export function installPalette(
     }
   }
 
-  piedTitre.addEventListener('pointerdown', (e) => {
+  piedPalettes.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
     montrerVue('palettes', true)
@@ -2924,13 +3177,14 @@ export function installPalette(
   enregistrerVue({
     id: 'palettes',
     nom: 'Palettes',
+    icone: '<g fill="currentColor" stroke="none"><rect x="3" y="5" width="4" height="4" rx="1"/><rect x="8" y="5" width="4" height="4" rx="1"/><rect x="13" y="5" width="4" height="4" rx="1"/><rect x="3" y="11" width="4" height="4" rx="1"/><rect x="8" y="11" width="4" height="4" rx="1"/><rect x="13" y="11" width="4" height="4" rx="1"/></g>',
     el: vuePalettesEl,
     draw: dessinerPalettes,
   })
 
-  /** Les DEUX champs hexadécimaux — celui de l'en-tête et celui de la vue
-   * Valeur — passent par ici. C'est ce qui les empêche d'être deux vérités : ils
-   * n'ont aucun état, ils affichent le modèle et lui écrivent. Un refus se dit
+  /** Le champ hexadécimal — dans la vue Valeur depuis le bloc 7 (B1 : il a
+   * quitté l'en-tête) — passe par ici. Il n'a aucun état : il affiche le modèle
+   * et lui écrit. Un refus se dit
    * et restaure : jusqu'ici, une saisie invalide ne faisait RIEN et la valeur
    * fautive restait affichée — indiscernable d'un bug (leçon n°64). */
   const appliquerHex = (champ: HTMLInputElement): void => {
@@ -2945,15 +3199,8 @@ export function installPalette(
     ;[hue, sat, val] = hsv
     applyPicker()
   }
-  for (const champ of [hexInput, hexValeur]) {
-    champ.addEventListener('change', () => appliquerHex(champ))
-    champ.addEventListener('pointerdown', (e) => e.stopPropagation())
-  }
-  addBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    ajouterAuActive()
-  })
+  hexValeur.addEventListener('change', () => appliquerHex(hexValeur))
+  hexValeur.addEventListener('pointerdown', (e) => e.stopPropagation())
 
   host.append(bandeau, pop)
 
@@ -2974,6 +3221,8 @@ export function installPalette(
   // faut surtout pas l'écraser, on se contente de dessiner.
   new MutationObserver(() => {
     if (!host.classList.contains('ouvert')) {
+      // Un glisser de poignée ne survit pas à son panneau (Échap, `c`).
+      finPoignee()
       majFenetre()
       // SOLDER avant de démonter : `clearTarget` fait tomber la destination,
       // or un glissement peut être EN COURS (Échap ou `c` pendant le geste).

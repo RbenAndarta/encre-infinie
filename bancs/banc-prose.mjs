@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ouvrir, jouer, frame, geste, segment, taperCarte } from './harnais.mjs'
 import { choisirOption, interrupteurPreference, ouvrirPreferences, montrerPreference, reglerCurseurPreference, reglerMainPreference, PAGES_PREFS } from './prefs-pilote.mjs'
-import { choisirOutil, reglerTaille } from './pilote.mjs'
+import { choisirOutil, detacherCouleurs, reglerTaille } from './pilote.mjs'
 // TL2 : le bouton carré est la pipette — le Studio s'ouvre par sa porte (`ouvrirStudio`).
 import { ANCRE_REPERES, appuyerTexte, gestionParMenu, ouvrirGuides, ouvrirPellicule, ouvrirReperes, ouvrirStudio, ouvrirTexte } from './barre-pilote.mjs'
 
@@ -56,7 +56,7 @@ function infosConformes(infos) {
 const simple=(name,root,button,headers='.pop-titre',anchor=button)=>({name,root,anchor,headers,setup:async p=>{await p.click(button);}});
 const cases=[simple('brosses','#brosses','#btn-brosse','.famille-titre:first-of-type'),{...simple('gomme','#brosses','#btn-gomme','.pop-titre'),setup:async p=>{await p.click('#btn-gomme');await p.click('#btn-gomme')}},simple('calques','#calques','#btn-calques','.entete'),simple('ajust-menu','#ajust','#btn-ajust'),{...simple('reperes-vide',TP2?'#pellicule':'#reperes','#btn-reperes'),anchor:ANCRE_REPERES,setup:p=>TP2?ouvrirPellicule(p):ouvrirReperes(p)},{name:'texte',root:'#texte',anchor:'#btn-actions',headers:'.pop-titre,#tx-compte',setup:p=>ouvrirTexte(p)},{...simple('studio-HEAD-exception','#studio','#btn-modify','.studio-entete'),setup:p=>ouvrirStudio(p)},{name:'aide',root:'#aide',headers:'.aide-titre,#aide-fermer',setup:p=>p.keyboard.press('?')},{name:'galerie',root:'#galerie',headers:'.gal-barre,.gal-note',seed:false,setup:async p=>{await p.click('#btn-galerie');await p.waitForTimeout(500)}},simple('selection-barre','#selection-bar','#btn-selection','')];
 for(const tab of ['partager','prefs','info','aide'])cases.push({name:'actions-'+tab,root:'#actions',anchor:'#btn-actions',headers:':scope > .hub-onglets',setup:async p=>{await p.click('#btn-actions');await p.click('#hub-tab-'+tab)}});
-for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');if(await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await p.click('.cc-detacher');const host=detached?'#couleur-fenetre':'#palette';if(await p.locator(host+' #selecteur-couleur').count()!==1)throw Error('Prémisse : sélecteur couleur absent du bon hôte')}});
+for(const tab of ['disc','classic','harmony','value','palettes'])for(const detached of [false,true])cases.push({name:'couleurs-'+tab+(detached?'-compagnon':''),root:detached?'#couleur-fenetre':'#palette',anchor:detached?null:'#btn-couleur',headers:'.cc-entete,.cc-onglets,.cf-barre',setup:async p=>{await p.click('#btn-couleur');if(await p.locator('#couleur-fenetre .cf-barre button').isVisible())await p.click('#couleur-fenetre .cf-barre button');const tabs=p.locator('#selecteur-couleur .cc-onglets button');let index={disc:0,classic:1,harmony:2,value:3,palettes:4}[tab];await tabs.nth(index).click();if(detached)await detacherCouleurs(p);const host=detached?'#couleur-fenetre':'#palette';if(await p.locator(host+' #selecteur-couleur').count()!==1)throw Error('Prémisse : sélecteur couleur absent du bon hôte')}});
 for(const mode of ['aucun','symetrie','grille','iso','points','perspective'])cases.push({name:'guides-'+mode,root:'#guides',anchor:'#btn-actions',headers:'.pop-titre,.gd-modes:first-of-type',setup:async p=>{await ouvrirGuides(p);await p.click('#gd-'+mode)}});
 cases.push({name:'reperes-40',root:TP2?'#pel-menu':'#reperes',anchor:ANCRE_REPERES,headers:'.pop-titre',asc:true,setup:async p=>{await p.evaluate((tp2)=>{for(let i=0;i<40;i++){const r=window.__encre.reperesOps.ajouter('Repère '+i);if(tp2&&r!==null)window.__encre.reperesOps.nouveauDossier(r.id)}},TP2);const n=await p.evaluate(()=>window.__encre.reperes().reperes.length);if(n!==40)throw new Error(`décor Repères : 40 attendus, ${n} mesurés`);await ouvrirReperes(p);if(TP2){await p.locator('#pel-menu button',{hasText:'Ranger dans'}).first().click();const d=await p.evaluate(()=>document.querySelectorAll('#pel-menu .pel-menu-corps button').length);if(d<42)throw new Error(`décor Repères : « Ranger dans… » à 40 dossiers attendu, ${d} rangées`)}}});
 // T5 : un repère posé à ×3·10⁸ — la rangée doit écrire l'échelle courte, jamais « ×298896681 ».
@@ -934,7 +934,7 @@ async function reposEtTrait(page, cdp, j, width) {
   })
   j.cas(`${width} · sous-page repos 30 frames`, '0 mutation, 0 écriture', repos, repos.mutations === 0 && repos.ecritures === 0)
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
-  await page.click('#btn-couleur'); await page.click('.cc-detacher')
+  await page.click('#btn-couleur'); await detacherCouleurs(page)
   await attendre(page)
   await page.evaluate(() => {
     let n = 0

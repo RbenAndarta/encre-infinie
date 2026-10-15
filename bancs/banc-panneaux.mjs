@@ -66,6 +66,7 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
 import { jouer, refuserPortProtege } from './harnais.mjs'
+import { detacherCouleurs } from './pilote.mjs'
 import { ANCRE_REPERES, gestionParMenu, ouvrirGuides, ouvrirReperes, ouvrirStudio, ouvrirTexte } from './barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -163,7 +164,7 @@ const couleurs = (onglet, detache) => ({
     await p.click('#btn-couleur')
     const i = { disque: 0, classique: 1, harmonie: 2, valeur: 3, palettes: 4 }[onglet]
     await p.locator('#selecteur-couleur .cc-onglets button').nth(i).click()
-    if (detache) await p.click('.cc-detacher')
+    if (detache) await detacherCouleurs(p)
   },
 })
 // TB : Guides et Texte s'ouvrent depuis Actions (Toile, Ajouter) et pointent sa clé.
@@ -494,7 +495,7 @@ const CAS = [
     setup: async (p) => {
       await p.click('#btn-couleur')
       await p.locator('#selecteur-couleur .cc-onglets button').nth(2).click()
-      await p.click('.cc-detacher')
+      await detacherCouleurs(p)
       const r = await p.locator('#couleur-fenetre .cf-barre').boundingBox()
       await p.mouse.move(r.x + 40, r.y + 10)
       await p.mouse.down()
@@ -510,7 +511,7 @@ const CAS = [
     entetes: '.cc-entete, .cc-onglets',
     setup: async (p) => {
       await p.click('#btn-couleur')
-      await p.click('.cc-detacher')
+      await detacherCouleurs(p)
       const r = await p.locator('#couleur-fenetre .cf-barre').boundingBox()
       await p.mouse.move(r.x + 40, r.y + 10)
       await p.mouse.down()
@@ -1062,7 +1063,7 @@ await jouer('PANNEAUX — tout panneau tient dans l’écran (bloc 7, T2)', asyn
             continue
           }
           await p.click('#btn-couleur')
-          await p.click('.cc-detacher')
+          await detacherCouleurs(p)
           await deuxFrames(p)
           await p.waitForTimeout(200)
           const traits = () => p.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)

@@ -575,3 +575,47 @@ export async function reglerMagnetisme(page, on) {
     return { ok: etat === vise, etat }
   }, on)
 }
+
+/* ───────────────────────── panneau Couleurs ───────────────────────── */
+
+/**
+ * DÉTACHE le panneau Couleurs, ouvert dans son dock. Bloc 7, Couleurs T3 : le
+ * bouton ⇱ a laissé la place à une POIGNÉE qu'on tire (plus de 12 px). Ce même
+ * appel joue les deux arbres d'un A/B — le ⇱ là où il existe encore, la poignée
+ * tirée de 60 px sinon — pour qu'un banc de non-régression compare la même
+ * chose de part et d'autre. Rend après le relâché.
+ */
+export async function detacherCouleurs(page) {
+  const bouton = page.locator('#palette .cc-detacher')
+  if ((await bouton.count()) > 0) {
+    await bouton.click()
+    return
+  }
+  const z = await page.locator('#palette .cc-poignee').boundingBox()
+  if (z === null) throw new Error('detacherCouleurs : ni ⇱ ni poignée rendus — le panneau Couleurs est-il ouvert et rattaché ?')
+  const x = z.x + z.width / 2
+  const y = z.y + z.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 40, y + 40, { steps: 6 })
+  await page.mouse.up()
+}
+
+/**
+ * Le CHAMP HEXADÉCIMAL du panneau Couleurs, rendu visible, et son sélecteur.
+ * Il vivait dans l'en-tête ; depuis le bloc 7 (Couleurs T3) il vit dans
+ * l'onglet Valeur — on y passe s'il le faut. Même appel pour la base et le
+ * patch d'un A/B. Rend `null` si aucun champ n'est rendu.
+ */
+export async function champHexCouleurs(page) {
+  const enTete = '#selecteur-couleur .cc-entete input[type="text"]'
+  const valeur = '#selecteur-couleur input[title^="Code hexadécimal"]'
+  const vu = (s) => page.evaluate((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), s)
+  if (await vu(enTete)) return enTete
+  const onglet = page.locator('#selecteur-couleur .cc-onglets button', { hasText: 'Valeur' })
+  if ((await onglet.count()) > 0) {
+    await onglet.first().click()
+    await frame(page, 2)
+  }
+  return (await vu(valeur)) ? valeur : null
+}

@@ -34,7 +34,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { bitsModif, outilCourant, refermerApresTuile, taperCarte } from '../harnais.mjs'
-import { choisirOutil, reglerTaille, reglerOpacite, verrouEpaisseur } from '../pilote.mjs'
+import { champHexCouleurs, choisirOutil, reglerTaille, reglerOpacite, verrouEpaisseur } from '../pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const RACINE = path.resolve(import.meta.dirname, '../..')
@@ -271,9 +271,12 @@ async function brosse(titre) {
 
 /** La couleur par le champ hexadécimal du sélecteur — Entrée applique. */
 async function couleur(hex) {
-  const champ = '#selecteur-couleur input[title^="Code hexadécimal"]'
-  for (let i = 0; i < 2 && !(await visible(champ)); i++) { await page.click('#btn-couleur'); await dormir(160) }
-  if (!(await visible(champ))) throw new Error('le champ hexadécimal ne s’affiche pas')
+  // L'hexadécimal vit dans l'onglet Valeur depuis le bloc 7 (Couleurs T3) :
+  // `champHexCouleurs` y passe s'il le faut.
+  const ouvert = () => page.evaluate(() => document.getElementById('palette').classList.contains('ouvert') || getComputedStyle(document.getElementById('couleur-fenetre')).display !== 'none')
+  for (let i = 0; i < 2 && !(await ouvert()); i++) { await page.click('#btn-couleur'); await dormir(160) }
+  const champ = await champHexCouleurs(page)
+  if (champ === null) throw new Error('le champ hexadécimal ne s’affiche pas')
   await page.fill(champ, hex.replace('#', ''))
   await page.press(champ, 'Enter')
   await dormir(80)

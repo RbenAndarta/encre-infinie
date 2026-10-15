@@ -244,3 +244,17 @@ Constats laissés hors tranche : vignettes (calques et groupe replié) étirées
 - **Échap** avec un menu (options, groupe, ou Fusion seule) ne ferme QUE ce menu : le panneau, la sélection et un réglage d'Ajustement en cours restent (défaut de porte de la famille A85, mesuré sur la base). Un second Échap fait ce que faisait l'ancien.
 
 Hors tranche : un toast en haut à gauche peut chevaucher un peu le haut du menu ; infobulles invisibles sous Safari (batterie iPad) ; coût du flou non mesurable en headless (menu modal, jamais composé pendant un tracé).
+
+## Couleurs T3 livré (15/10) — panneau « 360 » (B1-B3 + B7), choix de goût à confirmer par Reda
+
+- **Poignée** (petite barre grise en haut) : un glisser de plus de 12 px détache le panneau, qui naît sous la main et suit le même geste ; un simple clic ne détache pas ; Entrée et Espace détachent. ⇱, le carré « précédente » et l'hexa d'en-tête sont retirés (l'hexa vit dans l'onglet Valeur).
+- **En-tête** : « Couleurs » + ⓘ + rectangles principale/secondaire sur une ligne ; clic sur le secondaire = permutation (X la rend).
+- **Onglets en pied** : cinq onglets égaux, pictogramme + libellé ; avec le texte à 160 %, la barre passe sur deux lignes plutôt que de coller les libellés.
+- **Disque Ø 296** : anneau lisse (dégradé conique), gros réticule plein sur l'anneau, petit réticule scindé dans le disque (couleur en cours en haut, dernière utilisée en bas). Un posé hors du disque (coins, marge) ne fait rien.
+- **Clavier du disque** : SEULEMENT quand on y arrive au Tab (←/→ saturation, ↑/↓ luminosité, Page↑/↓ teinte, ⇧ = ×10). Après un clic souris, les flèches restent à la toile (déplacer une sélection), même compagnon détaché ouvert — Claude a tranché contre la règle V9 des curseurs, qui ne vaut pas pour un panneau qui reste ouvert pendant qu'on dessine.
+- **Historique et grille du pied jointifs** ; une case vide cliquée range la couleur APRÈS la dernière (le format des palettes n'a pas de trous) ; sur « Défaut », une « Ma palette » se crée et devient active. Historique et pied masqués sur l'onglet Palettes.
+- **Clic droit sur une case pleine** : retire toujours la couleur ; le menu « Définir / Effacer » de B7 n'est pas fait.
+- **Puces actives** (Harmonie, Compact/Cards) : plus de grossissement de 15 % (« Compact » sortait du panneau).
+- **Hors tranche, déjà à la nouvelle largeur** : roue d'Harmonie Ø 296, carré Classique 336 de large (un peu plus coûteux au glisser : ~0,25 → ~0,35 ms par pas).
+
+Non testé : iPad/Wacom sur la poignée, dpr 1,5, repli Safari < 16.1 de l'anneau, retour d'une autre fenêtre avec le disque focalisé (headless ne produit ni blur ni focus). Défaut voisin trouvé par la tranche C1 : le glisser des PALETTES dépose un cran à côté de l'espace affiché (même cause que C1), tranche à part.

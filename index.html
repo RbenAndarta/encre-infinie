@@ -1593,9 +1593,12 @@
          de cette ligne : il est tenu par le `style.width` que `palette.ts` pose
          sur chaque canvas, en regard du bitmap que `contexteSurface` dimensionne
          à la densité de l'écran. */
+      /* Bloc 7, Couleurs T3 : 360 de large, rembourrage 12 (contenu 336 =
+         `VUE_W` de palette.ts, la largeur des surfaces de la vue). */
       #palette {
         right: 10px;
-        width: 200px;
+        width: 336px;
+        padding: 12px;
       }
       /* ————— DÉPLACEMENT B (T9) : LA COLONNE ANCRÉE —————
          Le panneau Calques passe du popover court (232 px, deux rangées
@@ -1838,33 +1841,42 @@
          « actif » invisible dès qu'on détachait — l'état appliqué et l'état
          VISIBLE sont deux faits distincts (leçon n°83). Même migration que les
          règles de glisser plus bas. */
+      /* La palette du pied (bloc 7, Couleurs T3, B7) : une GRILLE JOINTIVE de
+         10 colonnes, rayon aux seuls coins du bloc, cases vides visibles — la
+         case vide est celle qui range la couleur courante. Trois rangs au
+         moins (palette.ts) ; au-delà de trois, elle défile chez elle plutôt que
+         de pousser la vue hors du panneau. */
       #selecteur-couleur .pastilles {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        flex: 1 1 100%;
+        display: grid;
+        grid-template-columns: repeat(10, 1fr);
+        grid-auto-rows: 28px;
+        max-height: 84px;
+        overflow-x: hidden;
+        overflow-y: auto;
+        border-radius: 6px;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
       }
-      /* CONSOLIDATION — DÉVIATION MESURÉE, ET C'EST LE CONTENEUR QUI TRANCHE.
-         Ces 26 px devaient monter à 28 comme les autres boutons d'en-tête. Ils
-         restent à 26 : la rangée tient six pastilles avec 8 px de jeu, soit
-         6 × 28 + 5 × 8 = 208 px de contenu, pour un panneau qui n'en offre que
-         200 — mesuré à l'écran, la sixième pastille passe à la ligne. Et les
-         200 px ne sont pas négociables ici : ils viennent de `VUE_W` dans
-         src/palette.ts, qui dimensionne les surfaces de picking (hors périmètre
-         de cette tranche). C'est d'ailleurs la même raison qui garde `#palette`
-         à 200 quand tous ses voisins passent à 280.
-         Au demeurant une pastille de couleur est un NUANCIER, pas un bouton de
-         l'échelle : elle rejoint `.cc-carre`, `.cc-hist` et `.cc-swatch`, dont
-         la taille dit une surface d'encre et non une cible de doigt. */
+      /* Une case est un NUANCIER, pas un bouton de l'échelle : 33,6 × 28, sans
+         rayon, un filet d'un pixel à droite et dessous pour que deux couleurs
+         voisines ne se fondent pas (le bloc reste jointif). */
       #selecteur-couleur .pastilles button {
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        border: 2px solid var(--voile-18);
+        height: 28px;
+        border-radius: 0;
+        box-shadow: inset -1px 0 0 var(--separateur), inset 0 -1px 0 var(--separateur);
+      }
+      #selecteur-couleur .pastilles button.vide {
+        background: var(--voile-05);
       }
       #selecteur-couleur button.actif {
         border-color: var(--accent);
         transform: scale(1.15);
+      }
+      /* La case égale à la couleur courante : contour INTÉRIEUR de 2 — une case
+         grossie déborderait sur ses voisines jointives. */
+      #selecteur-couleur .pastilles button.actif {
+        transform: none;
+        box-shadow: inset 0 0 0 2px var(--accent);
       }
       #selecteur-couleur {
         display: flex;
@@ -1889,8 +1901,8 @@
          4 px à gauche (« Compl. »), que le rembourrage laissait voir — coupé au
          bord de la vue, le bouton perdait son liseré. */
       #selecteur-couleur > .cc-corps {
-        margin: 0 -10px;
-        padding: 0 10px;
+        margin: 0 -12px;
+        padding: 0 12px;
       }
       /* — Color Companion (T7) : le panneau couleur en fenêtre flottante — */
       /* Quand il flotte, le dock ne montre RIEN : le sous-arbre est parti dans
@@ -1902,12 +1914,14 @@
       #couleur-fenetre {
         position: fixed;
         z-index: 26;
-        width: 222px;
+        /* Le panneau de 360 y déménage tel quel (contenu 336, rembourrage 12) ;
+           le compagnon RÉDUIT de Procreate (B9) est une tranche à part. */
+        width: 336px;
         background: var(--panneau);
         backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
-        padding: 0 10px 10px;
+        padding: 0 12px 12px;
         color: var(--texte);
         box-shadow: 0 14px 40px var(--ombre-50);
         /* Bornée à la fenêtre comme les panneaux (bloc 7, T2) : une colonne dont
@@ -1928,7 +1942,7 @@
         align-items: center;
         justify-content: space-between;
         height: 26px;
-        margin: 0 -10px 8px;
+        margin: 0 -12px 8px;
         padding: 0 8px;
         border-radius: var(--rayon) var(--rayon) 0 0;
         background: var(--surface);
@@ -1946,14 +1960,34 @@
         background: var(--voile-10);
         color: inherit;
       }
-      #selecteur-couleur .cc-detacher {
-        width: 22px;
-        height: 22px;
-        flex: none;
-        border-radius: var(--rayon-petit);
-        font-size: 0.6875rem;
-        background: var(--surface);
-        color: var(--texte-doux);
+      /* LA POIGNÉE (B1) : barre 36 × 5 à 6 px du haut du panneau, dans une zone
+         de saisie de 60 × 16 ; la tirer détache le panneau (palette.ts). Hors du
+         flux — elle loge dans le rembourrage haut, au-dessus du titre. La
+         fenêtre flottante a sa propre barre : la poignée n'y a rien à faire. */
+      #selecteur-couleur .cc-poignee {
+        position: absolute;
+        top: -12px;
+        left: 50%;
+        width: 60px;
+        height: 16px;
+        margin-left: -30px;
+        z-index: 2;
+        border-radius: var(--rayon-mini);
+        cursor: grab;
+        touch-action: none;
+      }
+      #selecteur-couleur .cc-poignee::before {
+        content: '';
+        position: absolute;
+        top: 6px;
+        left: 12px;
+        width: 36px;
+        height: 5px;
+        border-radius: 3px;
+        background: var(--surface-haute);
+      }
+      #couleur-fenetre .cc-poignee {
+        display: none;
       }
       #selecteur-couleur canvas {
         border-radius: var(--rayon-petit);
@@ -1961,65 +1995,93 @@
         touch-action: none;
         display: block;
       }
-      /* En-tête COMMUN à tous les onglets : la paire actuel/précédent, puis le
-         champ hexa (qui vit ICI et non dans l'onglet Valeur — divergence
-         assumée : au clavier, c'est l'entrée la plus rapide). */
-      #selecteur-couleur .cc-entete {
-        display: flex;
-        gap: 8px;
-        align-items: center;
+      /* Le Disque se focalise (ses flèches, B3) : l'anneau de focus épouse le
+         disque. */
+      #selecteur-couleur canvas.cc-disque {
+        border-radius: 50%;
+      }
+      #selecteur-couleur canvas:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      /* LA LIGNE DE TITRE (B1), commune à tous les onglets : `Couleurs` 22/600,
+         sa bulle ⓘ, puis la paire primaire/secondaire à droite. 40 de haut ; la
+         bulle ouverte se range dessous. Ni collante ni fond propre : le panneau
+         ne défile pas, seul son corps le fait (un second `--panneau` posé sur
+         le premier dessinait une bande plus sombre). */
+      #selecteur-couleur > .cc-entete {
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
+        grid-template-rows: 40px;
+        gap: 0 6px;
+        padding: 0;
+        position: static;
+        background: none;
+      }
+      #selecteur-couleur > .cc-entete > .ui-titre:first-child {
+        grid-column: auto;
+        font-size: 1.375rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      #selecteur-couleur > .cc-entete > .cc-paire {
+        grid-column: 4;
       }
       #selecteur-couleur .cc-paire {
         display: flex;
-        border-radius: var(--rayon-petit);
-        overflow: hidden;
-        border: 1px solid var(--voile-20);
+        gap: 6px;
         flex: none;
       }
       #selecteur-couleur .cc-carre {
-        width: 32px;
-        height: 24px;
-      }
-      #selecteur-couleur .cc-carre.cc-petit {
-        width: 22px;
-        height: 24px;
-      }
-      #selecteur-couleur .cc-primaire {
+        width: 40px;
+        height: 20px;
+        box-sizing: border-box;
+        border-radius: 5px;
+        border: 1px solid var(--voile-20);
         cursor: pointer;
-      }
-      #selecteur-couleur .cc-carres {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        flex: none;
       }
       /* History : dix créneaux fixes — les vides se voient, sinon « il n'y a
          que trois couleurs » et « le reste a été perdu » se ressemblent. */
-      #selecteur-couleur .cc-history-titre {
+      #selecteur-couleur .cc-history-titre,
+      #selecteur-couleur .cc-pied-titre {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        font-weight: 600;
       }
-      #selecteur-couleur .cc-history-titre button {
+      /* « Vider » et « … » : des pilules de 22. */
+      #selecteur-couleur .cc-history-titre button,
+      #selecteur-couleur .cc-pied-titre button {
         height: 22px;
-        border-radius: var(--rayon-petit);
+        min-width: 28px;
+        border-radius: 11px;
         font-size: var(--t-note);
-        padding: 0 6px;
+        font-weight: 600;
+        padding: 0 10px;
         background: var(--surface);
+        color: var(--texte);
       }
+      /* B7 : une barre de 336 × 28, dix cases JOINTIVES, le rayon aux seuls
+         bouts. Les cases vides se voient (`--voile-05`), sinon « il n'y a que
+         trois couleurs » et « le reste a été perdu » se ressemblent. */
       #selecteur-couleur .cc-history {
         display: flex;
-        gap: 2px;
+        height: 28px;
+        border-radius: 6px;
+        overflow: hidden;
       }
       #selecteur-couleur .cc-hist {
-        flex: 1;
-        height: 18px;
-        border-radius: var(--rayon-mini);
-        border: 1px solid var(--voile-12);
+        flex: 1 1 0;
+        height: 28px;
+        border-radius: 0;
         padding: 0;
+        box-shadow: inset -1px 0 0 var(--separateur);
       }
-      #selecteur-couleur .cc-hist.vide {
+      /* Désactivée (rien à reprendre), mais VISIBLE : la règle commune des
+         boutons désactivés l'aurait éteinte à 32 %. */
+      #selecteur-couleur .cc-hist.vide,
+      #selecteur-couleur .cc-hist.vide:disabled {
         background: var(--voile-05);
+        opacity: 1;
         cursor: default;
       }
       #selecteur-couleur .cc-vue,
@@ -2029,6 +2091,10 @@
         display: flex;
         flex-direction: column;
         gap: 6px;
+      }
+      /* Le Disque (Ø 296) et la roue d'Harmonie, centrés dans les 336. */
+      #selecteur-couleur .cc-roue > canvas {
+        align-self: center;
       }
       /* Ligne d'aide : elle porte ce qu'une géométrie ne peut pas dire d'elle-
          même (la roue d'Harmonie n'est PAS celle du Disque) et les unités. */
@@ -2050,7 +2116,11 @@
         padding: 0 6px;
         background: var(--surface);
       }
+      /* L'aplat accent dit l'état ; le grossissement de 15 % de `button.actif`
+         (écrit pour les anciennes pastilles rondes) sortait du corps une fois
+         le panneau à 336 — « Compact », large de 168, débordait de 12,6 px. */
       #selecteur-couleur .cc-modes button.actif {
+        transform: none;
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
@@ -2082,36 +2152,35 @@
         background: var(--surface);
         color: var(--texte);
       }
-      /* Palette en PIED, visible quel que soit l'onglet. */
+      /* Palette en PIED, sous l'Historique, sur les vues de couleur (B7). */
       #selecteur-couleur .cc-pied {
         display: flex;
-        flex-wrap: wrap;
-        align-items: center;
+        flex-direction: column;
         gap: 6px;
       }
-      /* Le pied NOMME la palette qu'il montre — sans ce titre, les mêmes
-         pastilles changeraient de contenu sans que rien ne dise laquelle est
-         active. Bouton, donc l'état a sa sortie (il mène à l'onglet). */
-      /* Spécificité montée d'un cran (`button.cc-pal-actif`) et non un simple
-         `.cc-pal-actif` : la règle des boutons de formulaire du pied
-         (`.cc-pied > button`, plus bas) porte un sélecteur de TYPE et l'aurait
-         emporté sur le fond et la hauteur, quel que soit l'ordre du fichier —
-         le même piège que celui déjà consigné au-dessus des champs numériques. */
-      #selecteur-couleur .cc-pied > button.cc-pal-actif {
-        flex: 1 1 100%;
-        height: auto;
+      /* L'Historique et le pied appartiennent aux vues de COULEUR : l'onglet
+         Palettes montre déjà la palette active en entier (`data-vue`, écrit par
+         `montrerVue`). */
+      #selecteur-couleur[data-vue='palettes'] > .cc-history-titre,
+      #selecteur-couleur[data-vue='palettes'] > .cc-history,
+      #selecteur-couleur[data-vue='palettes'] > .cc-pied {
+        display: none;
+      }
+      /* Le pied NOMME la palette qu'il montre (« Défaut ✓ ») — sans ce nom, les
+         mêmes cases changeraient de contenu sans que rien ne dise laquelle est
+         active ; le « … » à droite est sa sortie vers l'onglet Palettes. */
+      #selecteur-couleur .cc-pal-actif {
         display: flex;
         align-items: center;
-        gap: 6px;
-        background: none;
-        padding: 0;
-        font-size: 0.6875rem;
-        color: var(--texte);
-        text-align: left;
-        cursor: pointer;
+        gap: 4px;
+        min-width: 0;
       }
-      #selecteur-couleur .cc-pied > button.cc-pal-actif:hover {
-        text-decoration: underline;
+      #selecteur-couleur .cc-pied-titre .cc-coche {
+        width: auto;
+        height: auto;
+        background: none;
+        color: var(--accent-texte);
+        line-height: inherit;
       }
       /* La coche de la palette ACTIVE : un rond bleu. Le même élément sert de
          créneau VIDE (bordure seule) sur les rangées non actives, pour que les
@@ -2328,29 +2397,48 @@
         box-sizing: border-box;
         flex: none;
       }
-      /* Barre d'onglets tout en bas, PILOTÉE PAR LES DONNÉES : un seul bouton
-         tant qu'une seule vue est enregistrée. */
-      /* La barre d'onglets ENROULE, comme la rangée des modes d'harmonie. Sans
-         ça elle déborde du panneau : mesuré sur la version d'AVANT la tranche,
-         les QUATRE onglets s'étalaient déjà sur 251 px pour 180 px utiles, et
-         « Valeur » sortait de 26 px de la fenêtre à 1 280 px de large — défaut
-         PRÉ-EXISTANT que le cinquième onglet aurait rendu bloquant (« Palettes »
-         entièrement hors écran, donc un onglet inatteignable : un état sans
-         sortie). Deux rangées d'onglets lisibles valent mieux qu'une rangée
-         tronquée. */
+      /* Barre d'onglets tout en bas, PILOTÉE PAR LES DONNÉES (bloc 7, Couleurs
+         T3, B2) : 48 de haut sous un filet, cinq onglets ÉGAUX sur une rangée
+         (5 × 67 dans les 336) — glyphe 20 au trait au-dessus d'un libellé
+         11/500. L'actif se dit par la couleur seule, sans fond, comme chez
+         Procreate. Les libellés tiennent dans 67 (« Classique », le plus long,
+         mesure moins de 50 à 11 px) : la rangée n'enroule plus. */
       #selecteur-couleur .cc-onglets {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        min-height: 48px;
         border-top: 1px solid var(--separateur);
-        padding-top: 8px;
       }
+      /* Cinq parts ÉGALES (`flex: 1 1 0`), jamais plus étroites que leur
+         libellé et 4 px de marge de chaque côté : à 160 % de « Taille du
+         texte », « Classique » mesure 78 px pour une case de 67 — collés, les
+         cinq libellés se lisaient en un mot. La rangée passe alors à DEUX
+         lignes de 48, comme l'ancienne barre enroulait ses pilules ; à 100 %
+         elle tient sur une. La taille du libellé suit l'échelle comme toute la
+         feuille (rien sous 11 × l'échelle, T3c). */
       #selecteur-couleur .cc-onglets button {
-        flex: 1 0 auto;
+        flex: 1 1 0;
+        min-width: max-content;
+        height: 48px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 0 4px;
+        background: none;
+        color: var(--icone);
+        font-size: var(--t-note);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      #selecteur-couleur .cc-onglets button svg {
+        flex: none;
       }
       #selecteur-couleur .cc-onglets button.actif {
-        background: var(--accent-appui);
-        color: var(--sur-accent);
+        transform: none;
+        background: none;
+        color: var(--accent-texte);
       }
       #selecteur-couleur input[type='text'] {
         flex: 1;
@@ -2361,17 +2449,6 @@
         border-radius: var(--rayon-petit);
         background: var(--surface);
         color: var(--texte);
-      }
-      /* Les boutons de FORMULAIRE du panneau (« + palette », onglets) — pas les
-         pastilles, qui vivent désormais dans le même sous-arbre et gardent
-         leur propre forme ronde. */
-      #selecteur-couleur .cc-pied > button,
-      #selecteur-couleur .cc-onglets button {
-        height: 22px;
-        border-radius: var(--rayon-petit);
-        font-size: 0.6875rem;
-        padding: 0 8px;
-        background: var(--surface);
       }
 
       /* — panneau calques façon Procreate — */
@@ -7184,7 +7261,7 @@
             <p>L’opacité selon la pression est figée dans le trait au posé. Les lectures et réglages concernent les traits suivants ; les essais restent dans le bloc d’essai.</p>
           </section>
           <section id="aide-couleurs" tabindex="-1"><h3>Couleurs et palettes</h3>
-            <p>La palette cochée fournit les couleurs du pied sur tous les onglets. Glisser une rangée permet de réordonner les palettes. Une palette vide reçoit la couleur courante avec + palette.</p>
+            <p>La palette cochée fournit les couleurs du pied, sous l’Historique. Glisser une rangée permet de réordonner les palettes. Cliquer une case vide du pied y range la couleur courante.</p>
             <p>Un thème change le fond, les six couleurs par défaut et l’encre courante. Les traits posés ne changent jamais. Si le fond a été modifié à la main, retaper sa vignette rétablit le thème.</p>
             <p>Harmonie : la teinte tourne et la saturation s’éloigne du centre ; cette géométrie diffère du Disque.</p>
             <p>Si le fichier de palettes est illisible, une ancienne liste lisible est restaurée ; à défaut, les couleurs par défaut sont utilisées. L’original reste intact jusqu’à la prochaine modification ou activation de palette réussie, qui le remplace. Exporter les palettes récupérées avant de les modifier permet de les garder.</p>
