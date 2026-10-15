@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-15 (~06:30) — … B58, EXPORTS FINITIONS, C1, COULEURS T3, PALETTES, PIPETTE T4, EXPORTS ZOOMÉS (91968b8), COULEURS T8 (ea8a49f), B59 (53ce3f5) SUR vague10-theme ; 4180 = 53ce3f5 ; EN VOL : B59-bis devis (worktree pdf), Fusion T5 (worktree ct2), Couleurs T9 (worktree ct3)
+> # 🎨 2026-10-15 (~07:45) — … COULEURS T8 (ea8a49f), B59 (53ce3f5), COULEURS T9 (6b1fff6), FUSION T5 (7950a46) SUR vague10-theme ; 4180 = 7950a46 (build même des bancs rejoués) ; EN VOL : B59-bis devis (worktree pdf), Lot T6 (worktree ct2), barre étroite (worktree ct3)
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -58,9 +58,11 @@
 > - Rejoué sur le build EXACT de 4180 (91968b8) : export-zoom 31/0, pipette-anneau 26/0, couleurs-360 61/0, depot-palettes 20/0.
 > - **FAIT : Couleurs T8 = ea8a49f** — Classique, Harmonie, Valeur refondus (B4-B6) ; sous-titre « Complémentaire ⌄ » SANS libellé comme Procreate (exemption stricte de la règle T3b dans la prose, décision Claude) ; coût 175 → 3 et 185 → 1 dégradé par pas. banc:couleurs-t8 base 4/18 → 53/0 (rejoué). Choix de goût : `2-calques-couleurs.md` § « Couleurs T8 livré ».
 > - **FAIT : B59 = 53ce3f5** — export très zoomé juste dans Chrome, Quartz, poppler, pdf.js (recalage de l'origine locale + fenêtre, deux critères). banc:export-zoom 103/0 (rejoué). Dettes ouvertes : **B59-bis** (devis surestimé jusqu'à ×84 sur un export recalé ET « Budget dépassé » BLOQUE l'export → prioritaire, en vol) ; **B59-ter** (arc de Chrome sur une pastille courte entre ×100 et ×1 280).
-> - **EN VOL : B59-bis** (worktree `pdf`, agent `pdf-lentilles`).
-> - **EN VOL : Fusion T5** (worktree `ct2`, agent `calques-t2`) — garde PASSE ; six retouches en cours (préchauffage du mode avancé, scrollTop, focus, mot d'état « Opacité 0 % », deux assertions de banc).
-> - **EN VOL : Couleurs T9** (worktree `ct3`, agent `couleurs-t3`) — onglet Palettes en cartes (B8) ; la place des thèmes du papier (§ E 3) reste à Reda.
+> - **FAIT : Couleurs T9 = 6b1fff6** — onglet Palettes en cartes, menus « + » et « … » ; suppression confirmée dans le menu, protégée du double-clic (⌘Z ne couvre pas les palettes) ; plus de redessin à la fin d'un trait. banc:palettes-cartes base 5/15 → 45/0 (rejoué). Thèmes du papier NON déplacés (§ E 3 à Reda) ; export/import de palettes absent (à trancher par Reda : maintenant ou P2).
+> - **FAIT : Fusion T5 = 7950a46** — réglage de fusion déplié dans la liste, opacité 0-100 (mot « Opacité 0 % »), aperçu au survol armé au premier vrai mouvement, préchauffage du premier mode avancé à l'entrée dans la liste des modes (pas à l'ouverture : règle n° 1). banc:fusion-bloc base 17/19 → 37/0 (rejoué). Choix de goût : `2-calques-couleurs.md` § « Fusion T5 livrée ».
+> - **EN VOL : B59-bis** (worktree `pdf`, agent `pdf-lentilles`) — devis exact des traits fenêtrés + « fenêtre pleine » (108/0) ; en cours : budget de temps (≤ 8 ms par tranche, majorant puis comptage en tâches courtes, jamais de refus sur le majorant seul). Dette **B59-quater** ouverte (devis SOUS le fichier sur traits courbes dès ×100).
+> - **EN VOL : Lot T6** (worktree `ct2`, agent `calques-t2`) — chevron + menu de lot, fusion de lot, Aplatir.
+> - **EN VOL : barre étroite** (worktree `ct3`, agent `couleurs-t3`) — le défaut commence dès 775 px (iPad mini portrait) : trois paliers mesurés, sous-barre « Modifier » sur téléphone (boutons déplacés, pas clonés).
 > - ⚠️ Piège noté (mémoire encre-pid-http-server) : le `$!` d'un http.server Python n'est pas son PID → tuer par le port, vérifier le cwd avant chaque banc.
 >
 > **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → ~~TB barre du haut Procreate~~ (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
