@@ -130,3 +130,11 @@ Constat mesuré : le défaut commençait dès 775 px (iPad mini portrait 744 com
 - Un panneau ancré sur un bouton qui change de place au changement de palier se ferme (pas de panneau orphelin) ; un ajustement en cours continue.
 
 Défauts d'avant cette tranche, notés, non traités : à 320 × 568, sous-barre fermée, le haut de la barre latérale passe sous la barre du haut (~17 px du curseur de Taille cachés) ; la barre d'Ajustement (≥ 380 px) déborde d'un écran de 320. Non testé : iPad/Safari réels, tactile, GPU de l'Air.
+
+## Petit écran livré (15/10) — barre latérale, carte d'Ajustement et voie haute sur téléphone
+
+- **Barre latérale** : elle se pose sous la barre du haut (et sous la sous-barre ouverte) ; si l'écran est court, ses deux curseurs raccourcissent (jusqu'à 64 px) ; en paysage téléphone elle défile jusqu'à son dernier bouton — un glisser SUR un curseur règle toujours la valeur, il ne fait pas défiler. Quand elle tient centrée (iPad, bureau), elle garde sa place d'origine au pixel.
+- **Carte d'Ajustement** : bornée à la largeur de l'écran (ses rangées de boutons passent à la ligne) et défilante si elle est trop haute ; posée sous la sous-barre.
+- **Toast et bandeaux du haut** : sous la sous-barre quand elle est ouverte, à 52 px sinon ; le toast sous une carte haute ne sort plus de l'écran (il peut chevaucher le bas de la carte le temps de s'afficher).
+
+Relevés, non traités (autre sujet) : la barre de sélection est limitée à la moitié de la largeur (160 × 272 sur 320, la moitié de la hauteur de l'écran) ; la pellicule des Repères couvre annuler/rétablir en bas de la barre latérale à 320 × 568 ; `#qs-indic` et `#vue-hud` posés sur la barre du haut ; banc:effets-zoom porte 22 attendus de texte périmés (base = patch).

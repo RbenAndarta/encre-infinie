@@ -433,11 +433,11 @@ await jouer('BARRE DU HAUT À PETITE LARGEUR — trois paliers par la mesure', a
         j.cas(`(B) ${w} × ${h}, sous-barre ouverte : barre latérale sous elle et dans la fenêtre, Taille atteignable sur toute sa course, aucun contrôle couvert`, 'sous · dedans · 9/9 · 0',
           o, o.haut >= o.sousBas && o.bas <= o.H && o.course.every(Boolean) && o.couverts.length === 0)
         if (w === 320) {
-          await page.evaluate(() => { const s = document.getElementById('sidebar'); s.dataset.banc = [s.style.getPropertyValue('--sous-barre-decalage'), s.style.getPropertyValue('--sous-barre-plafond')].join('|'); s.style.removeProperty('--sous-barre-decalage'); s.style.removeProperty('--sous-barre-plafond') })
+          await page.evaluate(() => { const s = document.getElementById('sidebar'); s.dataset.banc = [s.style.getPropertyValue('--laterale-decalage'), s.style.getPropertyValue('--laterale-plafond')].join('|'); s.style.removeProperty('--laterale-decalage'); s.style.removeProperty('--laterale-plafond') })
           await frame(page, 2)
           const sab = await lireLat()
           j.cas('CONTRE-PREUVE — variables de la barre latérale retirées, lue « Taille atteignable sur toute sa course »', '9/9', sab.course, sab.course.every(Boolean) && sab.haut >= sab.sousBas, { contrePreuve: true })
-          await page.evaluate(() => { const s = document.getElementById('sidebar'); const [d, p] = s.dataset.banc.split('|'); s.style.setProperty('--sous-barre-decalage', d); s.style.setProperty('--sous-barre-plafond', p); delete s.dataset.banc })
+          await page.evaluate(() => { const s = document.getElementById('sidebar'); const [d, p] = s.dataset.banc.split('|'); s.style.setProperty('--laterale-decalage', d); s.style.setProperty('--laterale-plafond', p); delete s.dataset.banc })
         }
         await page.click('#btn-modifier')
         await frame(page, 2)

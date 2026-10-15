@@ -9838,7 +9838,12 @@ if (ajustBarreEl !== null) {
   let topSousCarte = ''
   new ResizeObserver(() => {
     const r = ajustBarreEl.getBoundingClientRect()
-    const top = r.height > 0 ? `${Math.round(r.bottom + 8)}px` : ''
+    // Relative à la VOIE HAUTE où la carte est posée, et non à sa cote lue : la
+    // voie descend quand la sous-barre de la barre étroite s'ouvre (la carte
+    // bouge sans changer de taille, cet observateur ne rappellerait pas).
+    // Borné au bas de la fenêtre : une carte haute (petit écran) l'aurait
+    // poussé hors de l'écran — il chevauche alors son bas, mais il se lit.
+    const top = r.height > 0 ? `min(calc(var(--voie-haute, 52px) + ${Math.round(r.height + 8)}px), calc(100dvh - 64px))` : ''
     if (top === topSousCarte) return
     topSousCarte = top
     toastEl.style.top = top

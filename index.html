@@ -842,11 +842,14 @@
       #sidebar {
         position: fixed;
         left: 8px;
-        /* Sous-barre de la barre étroite ouverte, `src/barre-etroite.ts` pose
-           les deux variables : centrée dans la place libre sous elle, plafonnée
-           à cette place. Sans elles, la pose d'origine au pixel. */
-        top: calc(50% + var(--sous-barre-decalage, 0px));
-        max-height: var(--sous-barre-plafond, none);
+        /* Écran trop court (téléphone, sous-barre ouverte) : `src/barre-etroite.ts`
+           pose les deux variables — poussée sous les barres, plafonnée à la
+           place libre. Sans elles, la pose d'origine au pixel. */
+        top: calc(50% + var(--laterale-decalage, 0px));
+        max-height: var(--laterale-plafond, none);
+        /* Plafonnée sous sa hauteur minimale (téléphone en paysage) : elle
+           défile plutôt que de couper ses derniers boutons. Sans plafond, rien. */
+        overflow-y: var(--laterale-defilement, visible);
         transform: translateY(-50%);
         width: 40px;
         display: flex;
@@ -871,6 +874,11 @@
          Le pouce devient une PILULE gris clair de 30 × 12. Les deux moteurs sont
          écrits (`-webkit-` et `-moz-`) : une seule des deux familles laisserait
          Firefox sur le rendu natif, c'est-à-dire sur le défaut qu'on corrige. —— */
+      /* Sous un plafond, SEULS les curseurs cèdent : un bouton écrasé sous sa
+         taille rognerait son glyphe. */
+      #sidebar > :not(input[type='range']) {
+        flex-shrink: 0;
+      }
       #sidebar input[type='range'] {
         -webkit-appearance: none;
         appearance: none;
@@ -889,6 +897,11 @@
            teinter la piste et le pouce natifs sous nos pseudo-éléments. */
         accent-color: initial;
         cursor: ns-resize;
+        /* Le curseur GARDE ses pointeurs au doigt et au stylet : barre latérale
+           défilante (téléphone en paysage), un glisser vertical sur lui règle la
+           Taille au lieu de faire défiler. Les boutons et les espaces défilent
+           toujours. Souris et clavier n'en sont pas touchés. */
+        touch-action: none;
       }
       #sidebar input[type='range']::-webkit-slider-runnable-track {
         width: 30px;
@@ -2726,7 +2739,7 @@
          la durée suit la longueur (`dureeToast`, src/main.ts), plus la forme. */
       #toast {
         position: fixed;
-        top: 52px;
+        top: var(--voie-haute, 52px);
         left: 50%;
         transform: translateX(-50%) translateY(-8px);
         background: var(--charbon);
@@ -2756,7 +2769,7 @@
          rien n'est détruit, une promesse est tombée. */
       #sans-sauvegarde {
         position: fixed;
-        top: 52px;
+        top: var(--voie-haute, 52px);
         left: 50%;
         transform: translateX(-50%);
         display: flex;
@@ -2798,7 +2811,7 @@
          (CONSOLIDATION : 56 auparavant, pour les trois). Le dégagement suit le
          déplacement, 104 → 100, et il vaut 48 px pour les DEUX descendants. */
       body.sans-sauvegarde #rejeu-bandeau {
-        top: 100px;
+        top: calc(var(--voie-haute, 52px) + 48px);
       }
       #sans-sauvegarde button {
         flex: none;
@@ -2818,7 +2831,7 @@
         border-color: var(--alerte-bord);
       }
       body.sans-sauvegarde #toast {
-        top: 100px;
+        top: calc(var(--voie-haute, 52px) + 48px);
       }
       /* INDICATEUR DE CRISTALLISATION (A11) — QuickShape est un geste
          DESTRUCTIF (la forme remplace le tracé de la main) et il n'avait
@@ -3065,7 +3078,7 @@
          composite. Écrit au CHANGEMENT de portée, jamais par frame. */
       #pipette-portee {
         position: fixed;
-        top: 52px;
+        top: var(--voie-haute, 52px);
         left: 50%;
         transform: translateX(-50%);
         display: none;
@@ -3178,7 +3191,7 @@
            endroit de l'écran (invisible en superposition, ils sont rarement
            simultanés ; visible en SÉQUENCE), et cassait le pas du dégagement :
            48 px pour le toast contre 44 pour lui. */
-        top: 52px;
+        top: var(--voie-haute, 52px);
         left: 50%;
         transform: translateX(-50%);
         display: none;
@@ -4833,14 +4846,28 @@
          repos : le mode se voit ou n'existe pas. */
       #ajust-barre {
         position: fixed;
-        top: 52px;
+        top: var(--voie-haute, 52px);
         left: 50%;
         transform: translateX(-50%);
         z-index: 56;
         display: none;
         flex-direction: column;
         gap: 7px;
-        min-width: 380px;
+        /* 380 de contenu, mais jamais plus large que la fenêtre moins 8 px de
+           chaque côté (il débordait de 43 px de chaque côté sur 320). Comptés
+           en boîte de bordure, 406 = 380 + rembourrage 24 + liseré 2 : au-delà
+           de 422 px de fenêtre, rien ne change. */
+        box-sizing: border-box;
+        min-width: min(406px, calc(100vw - 16px));
+        max-width: calc(100vw - 16px);
+        /* Et jamais plus haute que la place sous la voie : Bruit et Chroma
+           finissaient 21 et 32 px sous le bas d'un écran de 568. Elle défile
+           alors DEDANS ; sur un grand écran, rien ne change. */
+        max-height: calc(100dvh - var(--voie-haute, 52px) - 8px);
+        overflow-y: auto;
+        /* Le défilement au focus laisse la place de l'anneau (2 + 2 px) : sans
+           elle, « Annuler » de Chroma, amené au bord bas, perdait 4 px d'anneau. */
+        scroll-padding-block: 8px;
         padding: 9px 12px;
         background: var(--charbon);
         border: 1px solid var(--bord);
@@ -4872,10 +4899,14 @@
         font-size: var(--t-valeur);
         line-height: 1.2;
       }
+      /* Ces rangées passent à la ligne plutôt que de sortir de la carte quand
+         la fenêtre est étroite (« Annuler » coupé à 320) ; à 380 de contenu,
+         tout tient sur une ligne et rien ne change. */
       #ajust-barre .aj-canaux,
       #ajust-barre .aj-plages,
       #ajust-barre .aj-actions {
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
       }
       /* La rangée des PLAGES TONALES (T2) se distingue de celle des canaux :
@@ -5041,6 +5072,7 @@
          cacher la rangée sur la voie V. */
       #ajust-barre .aj-masque {
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
       }
       #ajust-barre .aj-masque button {
@@ -6005,7 +6037,7 @@
       }
       #debug {
         position: fixed;
-        top: 52px;
+        top: var(--voie-haute, 52px);
         left: 8px;
         font: 0.6875rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte);

@@ -99,34 +99,62 @@ export function installerBarreEtroite(): void {
     sous.append(...replies, masquer)
   }
 
+  /**
+   * LES SURFACES SOUS LES BARRES (petit écran) — posées ici, à l'ouverture et à
+   * la fermeture de la sous-barre et à chaque mesure de la barre (fenêtre,
+   * texte, miroir), jamais par frame :
+   *  · la VOIE HAUTE (`--voie-haute` sur `body`, 52 px par défaut dans la
+   *    feuille) : toast, bandeaux, carte d'ajustement passent sous la
+   *    sous-barre quand elle est ouverte, au lieu de la couvrir ;
+   *  · la BARRE LATÉRALE, centrée sur la fenêtre tant qu'elle tient entre le
+   *    bas des barres et le bas de l'écran (8 px de jeu) — la pose d'origine au
+   *    pixel, variables absentes ; sinon poussée sous les barres, et plafonnée
+   *    à la place libre si elle ne tient pas du tout (ses curseurs cèdent,
+   *    feuille). Sa taille NATURELLE se lit variables retirées, dans la même
+   *    tâche : rien d'intermédiaire n'est peint, et aucun observateur ne la
+   *    regarde (le relire en boucle est ce qu'on évite).
+   */
+  const poserSurfaces = (): void => {
+    const barresBas = !sous.hidden ? sous.getBoundingClientRect().bottom : barre.getBoundingClientRect().bottom
+    if (!sous.hidden) document.body.style.setProperty('--voie-haute', `${Math.round(barresBas + 8)}px`)
+    else document.body.style.removeProperty('--voie-haute')
+    if (laterale === null) return
+    laterale.style.removeProperty('--laterale-decalage')
+    laterale.style.removeProperty('--laterale-plafond')
+    laterale.style.removeProperty('--laterale-defilement')
+    const r = laterale.getBoundingClientRect()
+    if (r.height === 0 || barresBas === 0) return // masquée (plein écran) : son retour remesure
+    const haut = barresBas + 8
+    const bas = window.innerHeight - 8
+    if (r.top >= haut - 0.5 && r.bottom <= bas + 0.5) return
+    if (r.height <= bas - haut) {
+      laterale.style.setProperty('--laterale-decalage', `${haut - r.top}px`)
+      return
+    }
+    // `max-height` vise la boîte de CONTENU : rembourrage et liseré s'en retirent.
+    const c = getComputedStyle(laterale)
+    const bords = parseFloat(c.paddingTop) + parseFloat(c.paddingBottom) + parseFloat(c.borderTopWidth) + parseFloat(c.borderBottomWidth)
+    laterale.style.setProperty('--laterale-decalage', `${(haut + bas) / 2 - window.innerHeight / 2}px`)
+    laterale.style.setProperty('--laterale-plafond', `${bas - haut - bords}px`)
+    // Plus courte que ce que ses curseurs peuvent céder (téléphone en paysage) :
+    // elle défile — plafonnée mais tenable, ses curseurs gardent leur minimum.
+    // Seulement là : un conteneur qui défile rogne aussi ce qui dépasse sur
+    // les côtés, et il n'a rien à faire défiler quand les curseurs suffisent.
+    let cede = 0
+    for (const e of laterale.querySelectorAll<HTMLElement>(':scope > input[type="range"]')) {
+      if (e.getClientRects().length > 0) cede += e.getBoundingClientRect().height - parseFloat(getComputedStyle(e).minHeight)
+    }
+    if (r.height - cede > bas - haut) laterale.style.setProperty('--laterale-defilement', 'auto')
+  }
+
   /** Ouvre ou ferme la sous-barre ; la pastille `.ouvert` de « Modifier » dit
-   * qu'elle est ouverte.
-   *
-   * LA BARRE LATÉRALE DESCEND PENDANT CE TEMPS : la sous-barre couvrait le haut
-   * du curseur de Taille (jusqu'à 88 px). Deux variables posées ICI, à
-   * l'ouverture et à la fermeture et jamais ailleurs : son centre passe au
-   * milieu de la place libre sous la sous-barre, et sa hauteur est plafonnée à
-   * cette place (ses curseurs cèdent, feuille). Fermée, les variables partent
-   * et la barre latérale retrouve sa pose au pixel. */
+   * qu'elle est ouverte. Les surfaces sous les barres suivent (`poserSurfaces`). */
   const ouvrir = (oui: boolean): void => {
     if (sous.hidden === !oui) return
     sous.hidden = !oui
     modifier.classList.toggle('ouvert', oui)
     modifier.setAttribute('aria-expanded', String(oui))
-    if (laterale !== null) {
-      if (oui) {
-        const bas = sous.getBoundingClientRect().bottom
-        // `max-height` vise la boîte de CONTENU : rembourrage et liseré de la
-        // barre latérale s'en retirent, sinon elle dépasse de 26 px.
-        const c = getComputedStyle(laterale)
-        const bords = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((t, k) => t + parseFloat(c[k as 'paddingTop']), 0)
-        laterale.style.setProperty('--sous-barre-decalage', `${bas / 2}px`)
-        laterale.style.setProperty('--sous-barre-plafond', `calc(100dvh - ${bas + 16 + bords}px)`)
-      } else {
-        laterale.style.removeProperty('--sous-barre-decalage')
-        laterale.style.removeProperty('--sous-barre-plafond')
-      }
-    }
+    poserSurfaces()
     signe()
   }
   ouverteFn = (): boolean => palier === 'repliee' && !sous.hidden
@@ -185,6 +213,7 @@ export function installerBarreEtroite(): void {
     const centre = Math.max(g + padG, d + padD) + m / 2 + JEU <= w / 2
     const enLigne = padG + g + JEU + m + JEU + d + padD <= w
     appliquer(centre ? 'pleine' : enLigne ? 'en-ligne' : 'repliee')
+    poserSurfaces()
     // Un bouton déplacé perd le focus clavier : on le lui rend s'il se voit.
     if (focus instanceof HTMLElement && focus !== document.activeElement && focus.isConnected && focus.getClientRects().length > 0) {
       focus.focus({ preventScroll: true })
@@ -211,6 +240,9 @@ export function installerBarreEtroite(): void {
   })
 
   new ResizeObserver(mesurer).observe(barre)
+  // Une fenêtre qui ne change que de HAUTEUR ne redimensionne pas la barre :
+  // la barre latérale se repose quand même.
+  window.addEventListener('resize', poserSurfaces)
   new MutationObserver(mesurer).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-main'] })
   // Les boutons repliés n'ont de signe à porter que dans la sous-barre ; un
   // état posé pendant qu'ils étaient dans la zone gauche se relit au repli
