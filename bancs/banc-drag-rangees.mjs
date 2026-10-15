@@ -959,7 +959,7 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
           sab === null ? 'aucun fantôme' : `écart ${arrondi(sab - (dern.py - grab))} px`, sab !== null && Math.abs(sab - (dern.py - grab)) <= TOL, { contrePreuve: true })
         // § 15.3 — destination. Le dernier pas se pose dans la MOITIÉ BASSE de
         // la rangée trois crans plus bas : là, l'espace et le dépôt sont d'accord
-        // (la moitié haute en descendant ne l'est pas — rouge connu C1, plus bas).
+        // (la moitié haute en descendant : § 15.3 bis, l'invariant C1).
         const cibleY = cC.top + cC.h / 2 + 3 * cC.h + cC.h * 0.25
         await bouger(cdp, cC.nx, cibleY)
         await frame(page, 1)
@@ -974,10 +974,12 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
         j.cas('§ 15 · sortie — plus de fantôme, d’espace ni de rangée estompée après le lâché', '0 · 0 · 0', proprete(ap), propre(ap))
       }
 
-      // § 15.3 bis — ROUGE CONNU C1 (préexistant, base comprise) : en
+      // § 15.3 bis — INVARIANT C1 (rouge connu jusqu'à la tranche C1) : en
       // DESCENDANT, lâchée dans la moitié HAUTE d'une rangée, l'espace s'ouvre
-      // AVANT elle, mais le calque prend son index (`onMoveTo(id, target)`) et
-      // atterrit APRÈS — un cran sous ce qu'on lui a montré. Non corrigé ici.
+      // AVANT elle ; le calque atterrissait APRÈS (il prenait l'index de la
+      // rangée, sans le côté), un cran sous ce qu'on lui avait montré. Le dépôt
+      // lit désormais la fente de l'espace (`rowdrag` → `fente`, layerpanel.ts).
+      // Contre-preuve : le défaut d'avant (un cran plus bas) doit être absent.
       {
         const e = await listeC(page)
         const src = saisissableC(e, 2)
@@ -992,7 +994,8 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
           await relacher(cdp, src.nx, y1)
           await frame(page, 2)
           const arr = (await listeC(page)).doc.indexOf(src.nom)
-          j.cas('§ 15 · destination EN DESCENDANT, moitié haute d’une rangée — le calque atterrit où l’espace l’annonçait', `index ${an}`, `index ${arr}`, an !== null && arr === an, { dette: 'C1' })
+          j.cas('§ 15 · destination EN DESCENDANT, moitié haute d’une rangée — le calque atterrit où l’espace l’annonçait', `index ${an}`, `index ${arr}`, an !== null && arr === an)
+          j.cas('§ 15 · CONTRE-PREUVE — le même lâcher lu « un cran sous l’espace » (le défaut C1)', `index ${an === null ? '—' : an + 1}`, `index ${arr}`, an !== null && arr === an + 1, { contrePreuve: true })
         }
       }
 

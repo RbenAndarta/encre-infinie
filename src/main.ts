@@ -25812,6 +25812,37 @@ function groupAtPosition(id: number): number | undefined {
 }
 
 /**
+ * OÙ UN LOT SE DÉPOSE VRAIMENT — la place dans la pile SANS le lot (`at`, 0 =
+ * fond) que `onMoveGroup` retiendra pour la place demandée. JAMAIS au MILIEU
+ * d'un groupe étranger (pas d'imbrication en V1, et ça éclaterait son bloc) :
+ * accroché au bord le plus proche. Dépôt INTÉRIEUR toléré seulement si TOUT le
+ * lot appartient au groupe (réordonner dedans) — un lot mixte déposé dans le
+ * bloc l'éclaterait : ses membres stationnaires resteraient séparés, hors de
+ * portée de la réparation qui ne regarde que les calques déplacés (revue de
+ * garde). Fonction PURE, et la seule à porter cette règle : le panneau la lit
+ * pour ouvrir l'espace de dépôt là où le lot atterrira (constat C1) — une copie
+ * de la règle dans le panneau divergerait au premier correctif (leçon n°79).
+ */
+function depotDuLot(ids: number[], toIndex: number): number {
+  const before = stack.layers().map((l) => l.id)
+  const moving = before.filter((id) => ids.includes(id))
+  const rest = before.filter((id) => !ids.includes(id))
+  let at = Math.max(0, Math.min(toIndex, rest.length))
+  const gidOf = (id: number | undefined): number | undefined =>
+    id === undefined ? undefined : stack.layers().find((l) => l.id === id)?.groupId
+  const gBelow = gidOf(rest[at - 1])
+  const gAbove = gidOf(rest[at])
+  if (gBelow !== undefined && gBelow === gAbove && !moving.every((m) => gidOf(m) === gBelow)) {
+    let lo = at
+    while (lo > 0 && gidOf(rest[lo - 1]) === gBelow) lo--
+    let hi = at
+    while (hi < rest.length && gidOf(rest[hi]) === gBelow) hi++
+    at = at - lo <= hi - at ? lo : hi
+  }
+  return at
+}
+
+/**
  * Les opérations de calque, NOMMÉES (tranche 4.10). Elles étaient un littéral
  * anonyme passé au panneau ; le QuickMenu doit appeler EXACTEMENT les mêmes
  * fonctions — un second chemin vers « nouveau calque » aurait sa propre idée de
@@ -25840,6 +25871,7 @@ function refuseCalqueVerrouille(id: number, quoi: string): boolean {
 }
 
 const layerOps: LayerPanelHooks = {
+  depotDuLot,
   onAdd: () => {
     const rec = stack.addLayer()
     if (!rec) return
@@ -26405,24 +26437,9 @@ const layerOps: LayerPanelHooks = {
     const moving = before.filter((id) => ids.includes(id))
     if (moving.length === 0) return
     const rest = before.filter((id) => !ids.includes(id))
-    let at = Math.max(0, Math.min(toIndex, rest.length))
-    // JAMAIS déposé au MILIEU d'un groupe étranger (pas d'imbrication en
-    // V1, et ça éclaterait son bloc) : accroché au bord le plus proche
+    const at = depotDuLot(ids, toIndex)
     const gidOf = (id: number | undefined): number | undefined =>
       id === undefined ? undefined : stack.layers().find((l) => l.id === id)?.groupId
-    const gBelow = gidOf(rest[at - 1])
-    const gAbove = gidOf(rest[at])
-    // dépôt INTÉRIEUR toléré seulement si TOUT le lot appartient au groupe
-    // (réordonner dedans) — un lot mixte déposé dans le bloc l'éclaterait :
-    // ses membres stationnaires resteraient séparés, hors de portée de la
-    // réparation qui ne regarde que les calques déplacés (revue de garde)
-    if (gBelow !== undefined && gBelow === gAbove && !moving.every((m) => gidOf(m) === gBelow)) {
-      let lo = at
-      while (lo > 0 && gidOf(rest[lo - 1]) === gBelow) lo--
-      let hi = at
-      while (hi < rest.length && gidOf(rest[hi]) === gBelow) hi++
-      at = at - lo <= hi - at ? lo : hi
-    }
     const after = [...rest.slice(0, at), ...moving, ...rest.slice(at)]
     if (after.every((id, i) => id === before[i])) return
     if (!stack.reorder(after)) return

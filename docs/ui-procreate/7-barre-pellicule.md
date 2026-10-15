@@ -98,7 +98,23 @@ couverture du glisser des listes (`rowdrag.ts`) rejouée sur 30 calques dans `ba
    seule près des bords, mais seulement quand la pointe bouge.
 6. **Tolérance de 8 px** avant l'appui long : un tap au doigt qui glisse de 9-10 px est perdu (à sentir sur iPad).
 
-Constat neuf (préexistant, non corrigé) : **C1 — calques**, un calque glissé vers le bas et lâché dans la moitié
+Constat neuf (préexistant, **corrigé le 15/10**, voir « C1 livré » en fin de document) : **C1 — calques**, un calque glissé vers le bas et lâché dans la moitié
 haute d'une rangée atterrit un cran sous l'espace de dépôt affiché (`onMoveTo` ignore la moitié) ; rouge connu de
 `banc:drag-rangees` § 15, tranche à part. Non testés : iPad/Safari (pas de `contextmenu` à l'appui long, le
 minuteur prend le relais), stylet Wacom ; le `touchmove` non passif de la bande au défilement au doigt.
+
+## C1 livré (15/10) — le calque lâché se pose dans l'espace affiché, choix de goût à confirmer par Reda
+
+Le lâcher ne savait pas de quel côté de la rangée l'espace s'ouvrait. Quatre défauts mesurés sur la base : C1 (en
+descendant, moitié haute, un cran sous l'espace), son jumeau (en montant, moitié basse, un cran au-dessus), le groupe
+REPLIÉ qui avalait un calque lâché sous son entête, et le calque lâché à côté de sa propre place qui bougeait d'un cran.
+
+- **Bords d'un groupe** : un calque déposé au bord d'un bloc en SORT, comme avant. L'espace ne s'ouvre donc jamais entre
+  l'entête et le premier membre : il saute au-dessus de l'entête. Pour entrer en tête d'un groupe, passer entre deux
+  membres puis remonter. Procreate laisse entrer sous l'entête : tranche à part si Reda le veut.
+- **Dépôt sans effet** : l'espace se montre juste au-dessus du calque tenu (jamais sous lui, même dans sa moitié basse).
+- **Un lot (⌘clic)** n'entre jamais au milieu d'un groupe étranger : l'espace se montre au bord où il atterrira.
+
+Défaut voisin trouvé, non corrigé : le glisser des PALETTES (onglet Palettes de Couleurs) a la même cause (dépôt à
+l'index de la rangée la plus proche, sans le côté). Non testé : lot mixte au bord d'un groupe, bloc glissé dans un autre
+groupe déplié, ⌘Z pendant le geste, iPad/Wacom.

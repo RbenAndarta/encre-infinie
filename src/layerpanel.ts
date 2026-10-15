@@ -1,6 +1,6 @@
 import type { BlendKind, LayerGroup, LayerRec, LayerStack } from './layers'
 import { MAX_LAYERS, VIGNETTE_H, VIGNETTE_W } from './layers'
-import { installRowDrag } from './rowdrag'
+import { installRowDrag, type Cible } from './rowdrag'
 import { placerPanneau, type Cote } from './placement'
 import { poserValeur } from './panneau-ui'
 
@@ -62,6 +62,10 @@ export interface LayerPanelHooks {
   /** Déplace un groupe de calques (Primary + Secondary) vers l'index de
    * pile donné (0 = fond), ordre relatif préservé. */
   onMoveGroup(ids: number[], toIndex: number): void
+  /** Où `onMoveGroup` déposera VRAIMENT ce lot demandé à la place `toIndex`
+   * (pile sans le lot) — fonction pure, lue pour ouvrir l'espace de dépôt là où
+   * le lot atterrira (C1). */
+  depotDuLot(ids: number[], toIndex: number): number
   // ——— tranche 3D : groupes (dossiers Procreate) ———
   /** Crée un groupe à partir des calques donnés (réordonnés contigus). */
   onGroupCreate(ids: number[]): void
@@ -731,6 +735,87 @@ export function installLayerPanel(
    * conteneur de rangées lui sont passés. */
   const beginRowDrag = installRowDrag(host, rows).begin
 
+  /**
+   * LE DÉPÔT ATTERRIT LÀ OÙ L'ESPACE EST OUVERT (constat C1). L'espace désigne
+   * une FENTE de la pile : `fente` = s, le calque arrivé se glisse entre l'index
+   * s − 1 et l'index s (0 = sous le fond de pile, `count()` = au sommet). Une
+   * rangée de calque d'index k : espace au-dessus = fente k + 1, au-dessous =
+   * fente k. L'entête d'un groupe (`dataset.stack` = son membre du HAUT) :
+   * au-dessus = au-dessus du bloc ; au-dessous = sous le bloc s'il est REPLIÉ
+   * (`dataset.bas` = son membre du bas). On passait l'index de la rangée la plus
+   * proche sans le côté : en descendant, moitié haute, le calque tombait un cran
+   * sous l'espace ; en montant, moitié basse, un cran au-dessus.
+   */
+  const fente = (c: Cible): number => {
+    const k = Number(c.ref.dataset.stack)
+    if (!c.ref.classList.contains('groupe')) return c.apres ? k : k + 1
+    if (!c.apres) return k + 1
+    return Number(c.ref.dataset.bas) // replié (déplié : corrigé par `corrigerCible`)
+  }
+  /**
+   * DEUX PLACES D'ESPACE, UN SEUL DÉPÔT : l'appelant n'en montre qu'une.
+   *  · sous l'entête d'un groupe DÉPLIÉ, ou au-dessus de son premier membre :
+   *    c'est la fente au-dessus du bloc, et un calque déposé au bord d'un bloc
+   *    en sort (`groupAtPosition` : dedans seulement entre deux membres) — il
+   *    atterrit AU-DESSUS de l'entête, l'espace s'y montre ;
+   *  · un LOT (sélection multiple, ou le bloc d'un groupe) n'entre jamais au
+   *    milieu d'un groupe étranger : `depotDuLot` l'accroche au bord le plus
+   *    proche, l'espace s'ouvre à ce bord ;
+   *  · un dépôt SANS EFFET (la pile ne changerait pas) montre l'espace juste
+   *    au-dessus de la rangée tenue : c'est là qu'elle restera. Sans ça, le
+   *    membre du haut d'un groupe, tenu au-dessus de son propre entête, voyait
+   *    l'espace hors du groupe et restait dedans.
+   * Appelé à chaque mouvement (affichage) et au lâcher (dépôt) : les deux
+   * lisent la même cible. `seul` : l'id du calque tenu (null pour un lot).
+   */
+  const corrigerCible = (c: Cible, lot: number[] | null, source: HTMLElement, seul: number | null): Cible => {
+    if (c.apres && c.ref.classList.contains('groupe')) {
+      if (stack.groups.get(Number(c.ref.dataset.groupe))?.collapsed !== true) c = { ref: c.ref, apres: false }
+    } else if (!c.apres && c.ref.classList.contains('membre')) {
+      const prec = c.ref.previousElementSibling
+      if (prec instanceof HTMLElement && prec.classList.contains('groupe')) c = { ref: prec, apres: false }
+    }
+    const s = fente(c)
+    // La rangée tenue a pu être refaite sous le geste (un ⌘Z) : plus de « sur place » à montrer.
+    if (source.parentElement !== rows) return c
+    const surPlace: Cible = { ref: source, apres: false }
+    if (lot === null) {
+      const f = seul === null ? -1 : stack.orderIndex(seul)
+      return s === f || s === f + 1 ? surPlace : c
+    }
+    const at = placeDuLot(lot, s)
+    const at2 = hooks.depotDuLot(lot, at)
+    // Sans effet : la pile d'après serait celle d'avant (même calcul que
+    // `onMoveGroup`, qui sort alors sans rien faire).
+    const avant = stack.layers().map((l) => l.id)
+    const reste0 = avant.filter((id) => !lot.includes(id))
+    const apres = [...reste0.slice(0, at2), ...avant.filter((id) => lot.includes(id)), ...reste0.slice(at2)]
+    if (apres.every((id, i) => id === avant[i])) return surPlace
+    if (at2 === at) return c
+    // Accroché au bord du groupe traversé : celui des deux calques qui
+    // entourent la fente demandée (pile sans le lot).
+    const reste = stack.layers().filter((l) => !lot.includes(l.id))
+    const gid = reste[at - 1]?.groupId
+    if (gid === undefined) return c
+    const membres = stack.membersOf(gid)
+    if (at2 > at) {
+      const entete = groupAnchors.get(gid)
+      return entete ? { ref: entete, apres: false } : c
+    }
+    // Le membre le plus bas qui RESTE (un lot mixte peut emporter le vrai bas).
+    const bas = rowAnchors.get(membres.find((id) => !lot.includes(id)) ?? -1)
+    return bas ? { ref: bas, apres: true } : c
+  }
+  /** La fente `s` de la pile entière, comptée dans la pile SANS le lot. Un id
+   * du lot disparu sous le geste (⌘Z, suppression) rend −1 : il ne compte pas,
+   * sinon le lot tomberait un cran trop haut. */
+  const placeDuLot = (lot: number[], s: number): number =>
+    s -
+    lot.filter((id) => {
+      const i = stack.orderIndex(id)
+      return i >= 0 && i < s
+    }).length
+
   /** Entête de groupe (dossier Procreate) : vignette (repliée : composite des
    * membres, cf. updateGroupThumbs), nom · compte, chevron plier/déplier, œil.
    * À l'échelle de Procreate (A6, Calques T1) : 40 px, sans fond à elle, le
@@ -742,8 +827,12 @@ export function installLayerPanel(
     groupAnchors.set(g.id, row)
     if (!g.visible) row.classList.add('masque')
     const top = members[members.length - 1]!
-    // drop sur l'entête = juste AU-DESSUS du bloc (jamais dedans)
+    // drop sur l'entête : au-dessus du bloc, ou sous lui s'il est replié
+    // (jamais dedans — `fente`)
     row.dataset.stack = String(stack.orderIndex(top))
+    // Pour la fente de dépôt (C1) : le membre du BAS, et le groupe.
+    row.dataset.bas = String(stack.orderIndex(members[0]!))
+    row.dataset.groupe = String(g.id)
     row.title =
       'Groupe — clic : sélectionner tous ses calques — chevron : plier/déplier — glisser : déplacer le bloc — clic droit : options'
 
@@ -845,9 +934,10 @@ export function installLayerPanel(
           hooks.onActivate(top)
           refresh()
         },
-        (target) => {
-          if (target >= 0) hooks.onMoveGroup(members, target)
+        (target, c) => {
+          if (target >= 0) hooks.onMoveGroup(members, placeDuLot(members, fente(c)))
         },
+        (c) => corrigerCible(c, members, row, null),
       )
     })
 
@@ -1098,6 +1188,8 @@ export function installLayerPanel(
         }
         return
       }
+      // Le LOT emporté, figé au posé : l'espace se corrige pour lui (C1).
+      const lot = inGroup(rec.id) ? groupIds() : null
       beginRowDrag(
         e,
         row,
@@ -1124,14 +1216,22 @@ export function installLayerPanel(
               }, DELAI_DOUBLE_CLIC_MS)
           }
         },
-        (target) => {
-          // cible = la rangée affichée la plus proche (dropTargetIndex, INCHANGÉ)
-          if (target < 0 || target === total - 1 - displayIndex) return
+        (target, c) => {
+          if (target < 0) return
+          const s = fente(c)
           // glisser une rangée de la sélection multiple = déplacer le LOT
           // (Primary + Secondary, façon Procreate), ordre relatif préservé
-          if (inGroup(rec.id)) hooks.onMoveGroup(groupIds(), target)
-          else hooks.onMoveTo(rec.id, target)
+          if (lot !== null) {
+            hooks.onMoveGroup(lot, placeDuLot(lot, s))
+            return
+          }
+          // Un seul calque : la fente devient son index d'ARRIVÉE (`onMoveTo`
+          // retire puis insère) — sous sa place d'origine il ne bouge pas.
+          const f = stack.orderIndex(rec.id)
+          if (s === f || s === f + 1) return
+          hooks.onMoveTo(rec.id, s > f ? s - 1 : s)
         },
+        (c) => corrigerCible(c, lot, row, lot === null ? rec.id : null),
       )
     })
 

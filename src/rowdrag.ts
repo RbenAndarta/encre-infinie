@@ -30,6 +30,18 @@
  * relâché ailleurs — le geste se désarmerait au premier mouvement.
  */
 
+/**
+ * OÙ L'ESPACE S'OUVRE : la rangée de référence et le côté (`apres` : sous elle).
+ * C'est la vérité du dépôt — le lâcher reçoit la MÊME cible que celle qui a
+ * placé l'espace (constat C1 : on ne passait que l'index de la rangée la plus
+ * proche, sans le côté, et un calque descendu dans la moitié haute d'une
+ * rangée atterrissait un cran sous l'espace qu'on lui avait montré).
+ */
+export interface Cible {
+  ref: HTMLElement
+  apres: boolean
+}
+
 export interface RowDragApi {
   /** Index de pile visé par un dépôt à `clientY` : la rangée AFFICHÉE la plus
    * proche (les entêtes de groupe et les membres repliés faussaient l'ancien
@@ -37,13 +49,17 @@ export interface RowDragApi {
   dropTargetIndex(clientY: number): number
   /** Arme un glisser depuis un `pointerdown` déjà filtré par l'appelant (bouton
    * gauche, modificateurs, propagation). `onClick` = geste sans déplacement ;
-   * `onDrop(target)` reçoit l'index de pile BRUT — l'appelant garde sa propre
-   * condition de validité. */
+   * `onDrop(target, cible)` reçoit l'index de pile BRUT de la rangée de
+   * référence et la CIBLE où l'espace était ouvert — l'appelant garde sa propre
+   * condition de validité. `corriger` (facultatif) déplace la cible avant
+   * qu'elle ne serve, à l'affichage comme au dépôt : là où deux places
+   * d'espace désignent le même dépôt, l'appelant n'en montre qu'une. */
   begin(
     e: PointerEvent,
     row: HTMLElement,
     onClick: () => void,
-    onDrop: (target: number) => void,
+    onDrop: (target: number, cible: Cible) => void,
+    corriger?: (c: Cible) => Cible,
   ): void
 }
 
@@ -82,20 +98,28 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
     )
   }
 
-  function dropTargetIndex(clientY: number): number {
-    let best = -1
+  /** La rangée AFFICHÉE la plus proche de `clientY` (centre à centre). Rendue
+   * comme ÉLÉMENT, pas comme index : deux rangées peuvent porter le même
+   * `dataset.stack` (l'entête d'un groupe et son membre du haut), et relire
+   * l'élément par son index désignait l'entête quand la pointe visait le membre. */
+  function rangeeProche(clientY: number): HTMLElement | null {
+    let best: HTMLElement | null = null
     let bestD = Infinity
     for (const el of rows.children) {
-      const ds = (el as HTMLElement).dataset.stack
-      if (ds === undefined) continue
+      if ((el as HTMLElement).dataset.stack === undefined) continue
       const r = (el as HTMLElement).getBoundingClientRect()
       const d = Math.abs(clientY - (r.top + r.bottom) / 2)
       if (d < bestD) {
         bestD = d
-        best = Number(ds)
+        best = el as HTMLElement
       }
     }
     return best
+  }
+
+  function dropTargetIndex(clientY: number): number {
+    const r = rangeeProche(clientY)
+    return r === null ? -1 : Number(r.dataset.stack)
   }
 
   /** Le calcul `dropTargetIndex` est INCHANGÉ : la rangée source reste en flux
@@ -106,9 +130,20 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
     e: PointerEvent,
     row: HTMLElement,
     onClick: () => void,
-    onDrop: (target: number) => void,
+    onDrop: (target: number, cible: Cible) => void,
+    corriger?: (c: Cible) => Cible,
   ): void {
     const pid = e.pointerId
+    /** LA cible, pour l'espace comme pour le dépôt — une seule fonction, mesurée
+     * dans le layout naturel (espaces retirés) : rangée la plus proche, côté
+     * par sa moitié, puis la correction de l'appelant. */
+    const cibleA = (clientY: number): Cible | null => {
+      const ref = rangeeProche(clientY)
+      if (ref === null) return null
+      const r = ref.getBoundingClientRect()
+      const c = { ref, apres: clientY >= (r.top + r.bottom) / 2 }
+      return corriger ? corriger(c) : c
+    }
     const startY = e.clientY
     const srcRect = row.getBoundingClientRect()
     const grabDY = e.clientY - srcRect.top
@@ -181,19 +216,8 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       // Sorti de la liste : plus aucune cible n'est annoncée — l'espace reste
       // retiré (le lâché annulera), le fantôme, lui, continue de suivre la main.
       if (!surLaListe(clientX, clientY)) return
-      const target = dropTargetIndex(clientY)
-      let ref: HTMLElement | null = null
-      for (const el of rows.children) {
-        if ((el as HTMLElement).dataset.stack === String(target)) {
-          ref = el as HTMLElement
-          break
-        }
-      }
-      if (gap && ref) {
-        const r = ref.getBoundingClientRect()
-        if (clientY < (r.top + r.bottom) / 2) rows.insertBefore(gap, ref)
-        else rows.insertBefore(gap, ref.nextSibling)
-      }
+      const c = cibleA(clientY)
+      if (gap && c) rows.insertBefore(gap, c.apres ? c.ref.nextSibling : c.ref)
     }
 
     const cleanup = (): void => {
@@ -303,7 +327,8 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       // dépose exactement là où le pointillé l'annonçait encore, et nulle part
       // s'il avait disparu.
       if (!surLaListe(ev.clientX, ev.clientY)) return
-      onDrop(dropTargetIndex(ev.clientY))
+      const c = cibleA(ev.clientY)
+      if (c !== null) onDrop(Number(c.ref.dataset.stack), c)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
