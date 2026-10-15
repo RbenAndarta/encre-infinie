@@ -2042,6 +2042,21 @@
       #selecteur-couleur > .cc-entete > .cc-paire {
         grid-column: 4;
       }
+      /* LE TITRE SUIT L'ONGLET (B8) : sur Palettes, le « + » (20, sans fond)
+         prend la place de la paire P/S — `data-vue` est écrit par `montrerVue`. */
+      #selecteur-couleur > .cc-entete > .cc-pal-creer {
+        grid-column: 4;
+        width: 28px;
+        height: 28px;
+        font-size: 1.25rem;
+        line-height: 1;
+        color: var(--accent-texte);
+        background: none;
+      }
+      #selecteur-couleur:not([data-vue='palettes']) > .cc-entete > .cc-pal-creer,
+      #selecteur-couleur[data-vue='palettes'] > .cc-entete > .cc-paire {
+        display: none;
+      }
       #selecteur-couleur .cc-paire {
         display: flex;
         gap: 6px;
@@ -2188,27 +2203,6 @@
         line-height: 1.3;
         color: var(--texte-doux);
       }
-      #selecteur-couleur .cc-modes {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-      }
-      #selecteur-couleur .cc-modes button {
-        flex: 1 0 auto;
-        height: 22px;
-        border-radius: var(--rayon-petit);
-        font-size: var(--t-note);
-        padding: 0 6px;
-        background: var(--surface);
-      }
-      /* L'aplat accent dit l'état ; le grossissement de 15 % de `button.actif`
-         (écrit pour les anciennes pastilles rondes) sortait du corps une fois
-         le panneau à 336 — « Compact », large de 168, débordait de 12,6 px. */
-      #selecteur-couleur .cc-modes button.actif {
-        transform: none;
-        background: var(--accent-appui);
-        color: var(--sur-accent);
-      }
       /* Une rangée de la vue Valeur : la piste dégradée et son champ numérique
          sont deux portes sur la MÊME valeur, côte à côte. */
       #selecteur-couleur .cc-rangee {
@@ -2311,13 +2305,16 @@
       }
       /* Thèmes de canvas (T8) : six vignettes qui MONTRENT le thème (son fond,
          trois de ses couleurs) plutôt que six noms qu'il faudrait essayer. */
+      /* À l'échelle des cartes (T9) : 32 de haut comme leur en-tête, le même
+         rayon de 8. Leur PLACE est une question pour Reda (§ E 3) : elles
+         restent en tête de l'onglet. */
       #selecteur-couleur .cc-themes {
         display: grid;
         grid-template-columns: repeat(6, 1fr);
-        gap: 4px;
+        gap: 6px;
       }
       #selecteur-couleur .cc-theme {
-        height: 28px;
+        height: 32px;
         border-radius: var(--rayon-petit);
         border: 1px solid var(--voile-18);
         padding: 0;
@@ -2327,157 +2324,177 @@
         gap: 2px;
       }
       #selecteur-couleur .cc-theme span {
-        width: 5px;
-        height: 5px;
+        width: 6px;
+        height: 6px;
         border-radius: 50%;
-        margin-bottom: 3px;
+        margin-bottom: 4px;
       }
       #selecteur-couleur .cc-theme.actif {
         border-color: var(--accent);
         box-shadow: 0 0 0 1px var(--accent);
       }
-      /* — onglet Palettes : la liste, puis la palette active — */
+      /* — onglet Palettes (B8, T9) : le segment, puis les CARTES empilées — */
       #selecteur-couleur .cc-palettes {
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 10px;
       }
-      /* Bornées et défilables, même idiome que `#calques .rangées` : une liste
-         qui pousse le panneau hors de l'écran serait un état sans sortie. */
-      #selecteur-couleur .pal-rangées {
+      /* Compact / Cartes : 336 × 30, deux moitiés égales sur une piste, l'active
+         en aplat `--accent-appui`. */
+      #selecteur-couleur .cc-segment {
         display: flex;
-        flex-direction: column;
-        gap: 3px;
-        max-height: 30vh;
-        overflow-y: auto;
-        scrollbar-width: thin;
-        scrollbar-color: var(--surface-haute) transparent;
+        height: 30px;
+        padding: 2px;
+        box-sizing: border-box;
+        border-radius: var(--rayon-petit);
+        background: var(--surface-basse);
       }
-      #selecteur-couleur .cc-compact,
-      #selecteur-couleur .cc-cards {
-        max-height: 32vh;
-        overflow-y: auto;
-        scrollbar-width: thin;
-        scrollbar-color: var(--surface-haute) transparent;
-      }
-      #selecteur-couleur .pal-rangée {
+      #selecteur-couleur .cc-segment button {
+        flex: 1 1 0;
         display: flex;
         align-items: center;
-        gap: 5px;
-        padding: 3px 5px;
-        border-radius: var(--rayon-petit);
-        background: var(--surface);
-        font-size: 0.6875rem;
-        cursor: grab;
-        touch-action: none;
+        justify-content: center;
+        gap: 6px;
+        border-radius: 6px;
+        font-size: var(--t-note);
+        font-weight: 500;
+        color: var(--texte-doux);
       }
-      #selecteur-couleur .pal-rangée.actif {
+      #selecteur-couleur .cc-segment button.actif {
+        transform: none;
         background: var(--accent-appui);
         color: var(--sur-accent);
       }
-      #selecteur-couleur .pal-rangée.fixe {
+      /* Les cartes défilent avec la VUE (le corps du panneau), pas dans une
+         boîte à elles : une carte fait la hauteur de sa grille. */
+      #selecteur-couleur .pal-rangées {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      /* Une CARTE : une plaque un peu plus claire, rayon 8, la grille collée à
+         ses bords — l'aplat de sélection est le seul rond coché de l'en-tête. */
+      #selecteur-couleur .pal-carte {
+        flex: none;
+        border-radius: var(--rayon-petit);
+        background: var(--surface);
+        overflow: hidden;
+      }
+      #selecteur-couleur .pal-tete {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 4px 0 8px;
+        font-size: var(--t-valeur);
+        font-weight: 500;
+        cursor: grab;
+        touch-action: none;
+      }
+      #selecteur-couleur .pal-carte.fixe .pal-tete {
         cursor: default;
       }
-      #selecteur-couleur .pal-rangée .nom {
-        flex: none;
-        max-width: 78px;
+      #selecteur-couleur .pal-tete .nom {
+        flex: 0 1 auto;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      #selecteur-couleur .pal-rangée.actif .cc-aide {
-        color: var(--voile-75);
-      }
-      /* Aperçu de la palette DANS sa rangée : choisir une palette sans voir ses
-         couleurs reviendrait à lire des noms. */
-      #selecteur-couleur .pal-apercu {
-        display: flex;
-        gap: 1px;
-        flex: 1;
-        justify-content: flex-end;
-      }
-      #selecteur-couleur .pal-apercu span {
-        width: 9px;
-        height: 14px;
-        border-radius: var(--rayon-mini);
-      }
-      #selecteur-couleur .pal-rangée button {
-        height: 22px;
-        min-width: 22px;
-        border-radius: var(--rayon-petit);
-        font-size: var(--t-note);
-        padding: 0 4px;
-        background: var(--voile-10);
-        color: inherit;
+      #selecteur-couleur .pal-options {
         flex: none;
-      }
-      #selecteur-couleur .pal-rangée button.arme {
-        background: var(--danger);
-        color: var(--sur-accent);
-      }
-      #selecteur-couleur .pal-rangée button:disabled {
-        opacity: 0.35;
-      }
-      #selecteur-couleur .cc-pal-neuve {
-        height: 22px;
-        border-radius: var(--rayon-petit);
-        font-size: 0.6875rem;
-        background: var(--surface);
+        margin-left: auto;
+        width: 28px;
+        height: 28px;
+        font-size: 1rem;
+        font-weight: 600;
+        line-height: 1;
+        color: var(--icone);
       }
       #selecteur-couleur input[type='text'].cc-nom-edit {
-        flex: none;
-        width: 90px;
-        font: 0.6875rem -apple-system, sans-serif;
+        flex: 1 1 auto;
+        min-width: 0;
+        width: auto;
+        font: var(--t-valeur) -apple-system, sans-serif;
       }
-      /* Compact : rangées de 10 (le défaut). Cards : rangées de 3 avec le nom
-         de la couleur — la parité Procreate des deux présentations. */
+      /* Compact : la grille JOINTIVE du pied (B7), 10 colonnes de 33,6 × 28 —
+         les cases vides se voient et rangent la couleur courante. */
       #selecteur-couleur .cc-compact {
         display: grid;
         grid-template-columns: repeat(10, 1fr);
-        gap: 3px;
+        grid-auto-rows: 28px;
       }
-      #selecteur-couleur .cc-compact .cc-swatch {
-        aspect-ratio: 1;
-        border-radius: var(--rayon-mini);
-        border: 1px solid var(--voile-14);
-        padding: 0;
+      #selecteur-couleur .cc-compact button {
+        height: 28px;
+        border-radius: 0;
+        box-shadow: inset -1px 0 0 var(--separateur), inset 0 -1px 0 var(--separateur);
       }
+      #selecteur-couleur .cc-compact button.vide {
+        background: var(--voile-05);
+      }
+      /* Cartes : tuiles de 3, JOINTIVES, 64 de haut, le nom en bas à gauche. */
       #selecteur-couleur .cc-cards {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 5px;
+        grid-auto-rows: 64px;
       }
       #selecteur-couleur .cc-card {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
+        position: relative;
+        min-width: 0;
       }
       /* CONSOLIDATION — TUILE, hors échelle des hauteurs (cf. `.grille button`). */
       #selecteur-couleur .cc-card button {
-        height: 42px;
-        border-radius: var(--rayon-petit);
-        border: 1px solid var(--voile-14);
-        padding: 0;
+        display: block;
         width: 100%;
+        height: 100%;
+        border-radius: 0;
+        box-shadow: inset -1px 0 0 var(--separateur), inset 0 -1px 0 var(--separateur);
       }
+      /* Le nom ne couvre que son texte : c'est lui qui prend le double-clic
+         de renommage, le reste de la tuile adopte la couleur. Clair sur une
+         couleur sombre, sombre (`.sombre`) sur une couleur claire. */
       #selecteur-couleur .cc-card-nom {
+        position: absolute;
+        left: 6px;
+        bottom: 5px;
+        max-width: calc(100% - 12px);
         font-size: var(--t-note);
         line-height: 1.2;
-        color: var(--texte-doux);
+        color: #fff;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+      #selecteur-couleur .cc-card-nom.sombre {
+        color: rgba(0, 0, 0, 0.82);
+        text-shadow: none;
       }
       /* Nom APPROXIMATIF (calculé) en italique : un repère dérivé et un nom
          choisi par l'utilisateur ne doivent pas se confondre. */
       #selecteur-couleur .cc-card-nom.approx {
         font-style: italic;
       }
+      #selecteur-couleur .cc-card input[type='text'].cc-nom-edit {
+        position: absolute;
+        left: 4px;
+        right: 4px;
+        bottom: 4px;
+        width: auto;
+      }
+      #selecteur-couleur .pal-vide {
+        grid-column: 1 / -1;
+        padding: 8px;
+      }
       /* Le glisser des palettes emprunte le mécanisme des calques
          (src/rowdrag.ts) : mêmes classes, donc mêmes signes à l'œil. Portée sur
          `#selecteur-couleur` et non sur `#palette` : le panneau vit tantôt dans
          le dock, tantôt dans la fenêtre flottante (T7). */
-      #selecteur-couleur .pal-rangée.glisse {
+      #selecteur-couleur .pal-carte.glisse {
         opacity: 0.3;
       }
-      #selecteur-couleur .pal-rangée.drag-ghost {
+      #selecteur-couleur .pal-carte.drag-ghost {
         position: absolute;
         z-index: 50;
         pointer-events: none;
@@ -5385,9 +5402,11 @@
       /* Le menu : les rangées du menu d'un calque (13 px, `--t-valeur`), une
          colonne dont seul le corps défile — la coquille garde sa pointe, qui
          vit hors de sa boîte (bloc 7, T2). Le menu d'une carte de brosse
-         (`#bib-menu`, TL) est le même matériau : un seul menu de carte. */
+         (`#bib-menu`, TL) est le même matériau : un seul menu de carte — et celui
+         d'une carte de palette (`#pal-menu`, Couleurs T9). */
       #pel-menu,
-      #bib-menu {
+      #bib-menu,
+      #pal-menu {
         position: fixed;
         top: 0;
         left: 0;
@@ -5410,18 +5429,21 @@
         color: var(--texte);
       }
       #pel-menu[hidden],
-      #bib-menu[hidden] {
+      #bib-menu[hidden],
+      #pal-menu[hidden] {
         display: none;
       }
       #pel-menu .pel-menu-corps,
-      #bib-menu .pel-menu-corps {
+      #bib-menu .pel-menu-corps,
+      #pal-menu .pel-menu-corps {
         min-height: 0;
         overflow-y: auto;
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
       }
       #pel-menu button,
-      #bib-menu button {
+      #bib-menu button,
+      #pal-menu button {
         display: block;
         width: 100%;
         padding: 6px 12px;
@@ -5438,8 +5460,10 @@
       }
       #pel-menu button:hover,
       #bib-menu button:hover,
+      #pal-menu button:hover,
       #pel-menu button:focus-visible,
-      #bib-menu button:focus-visible {
+      #bib-menu button:focus-visible,
+      #pal-menu button:focus-visible {
         background: var(--surface);
       }
       #pel-menu .pel-menu-coche {
@@ -5448,12 +5472,22 @@
         color: var(--accent);
         font-weight: 600;
       }
-      #pel-menu .pel-menu-tete {
+      #pel-menu .pel-menu-tete,
+      #pal-menu .pel-menu-tete {
         color: var(--texte-doux);
         font-weight: 600;
       }
+      /* La question qui remplace le ✕ armé d'une palette (T9) : un nom long
+         passe à la ligne plutôt que d'élargir le menu hors de l'écran. */
+      #pal-menu .pel-menu-tete {
+        max-width: 260px;
+        padding: 6px 12px 4px;
+        font-size: var(--t-valeur);
+        line-height: 1.3;
+      }
       #pel-menu button.danger,
-      #bib-menu button.danger {
+      #bib-menu button.danger,
+      #pal-menu button.danger {
         color: var(--danger);
       }
       /* Supprimer ARMÉ : la signalétique des zones et des brosses (`--arme-*`),

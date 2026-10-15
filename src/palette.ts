@@ -1,4 +1,4 @@
-import { poserLectures } from './panneau-ui'
+import { auBoutonUi, poserLectures } from './panneau-ui'
 import { installerMenu, refleterMenu } from './menu-ui'
 import { dansUnChamp } from './champs'
 import { studioGardeClavier } from './brushstudio'
@@ -223,7 +223,7 @@ export function lirePalettes(
 
   // Migration v1 → v2 : la liste plate devient UNE palette nommée, dans le même
   // ORDRE. Rien n'est jeté au passage — le plafond de 12 de l'ancien « + » a
-  // disparu avec lui (voir `ajouterAuActive`).
+  // disparu avec lui (voir `rangerCourante`).
   const v1 = lireListeHex(brutV1, Infinity)
   if (v1.length > 0) {
     const perso: PaletteRec = {
@@ -926,6 +926,14 @@ export function installPalette(
    * zone morte temporelle pour tout appel intermédiaire, et le typecheck ne voit
    * PAS ça (leçon n°11, trois récidives). */
   let vuePalettes: 'compact' | 'cards' = 'compact'
+  /** Les CARTES de l'onglet Palettes sont-elles à refaire ? Levé par
+   * `rendrePalettes` (donc par `majPalettes`, le changement de présentation et
+   * le thème) ; baissé par `dessinerPalettes`, qui ne reconstruit qu'à ce prix.
+   * Aucune carte ne montre la couleur courante : la fin d'un trait
+   * (`noterUsage` → `rafraichirVue`) n'a donc rien à reconstruire, même
+   * compagnon ouvert sur Palettes (Couleurs T9). Déclaré ici pour la même
+   * raison que `vuePalettes` (leçon n°11). */
+  let palettesSales = true
   /** Un fichier v2 PRÉSENT mais illisible : on ne l'écrase pas au chargement, et
    * l'onglet Palettes le DIT tant qu'il est là (un repli muet serait la
    * migration silencieuse de la leçon n°36 vue de l'autre côté). Remis à faux
@@ -1084,6 +1092,20 @@ export function installPalette(
   aideCouleurs.innerHTML = `<h3 class="ui-titre">Couleurs</h3><button class="ui-info" data-ui-info aria-label="Aide : Couleurs et palettes" aria-expanded="false" aria-controls="cc-bulle">ⓘ</button>
     <div class="ui-bulle" id="cc-bulle" role="note" hidden><span class="ui-bulle-texte">Palette cochée : couleurs du pied.<br>Thème : fond et couleurs, sans repeindre.</span><button id="cc-aide-lien" class="ui-aide-lien" data-ui-aide="aide-couleurs">Lire dans l’Aide ›</button></div>`
   aideCouleurs.insertBefore(pairePS, aideCouleurs.querySelector('.ui-bulle'))
+  // LE TITRE SUIT L'ONGLET (B8) : « Palettes » et son « + » sur l'onglet
+  // Palettes, à la place de la paire P/S — la feuille choisit d'après
+  // `data-vue`, `montrerVue` écrit le titre. Le « + » ouvre le menu de
+  // création (posé plus bas, avec les cartes).
+  const titreCouleurs = aideCouleurs.querySelector('.ui-titre') as HTMLHeadingElement
+  const btnCreer = document.createElement('button')
+  btnCreer.type = 'button'
+  btnCreer.className = 'cc-pal-creer'
+  btnCreer.textContent = '+'
+  btnCreer.title = 'Créer une palette'
+  btnCreer.setAttribute('aria-label', 'Nouvelle palette')
+  btnCreer.setAttribute('aria-haspopup', 'menu')
+  btnCreer.setAttribute('aria-expanded', 'false')
+  aideCouleurs.insertBefore(btnCreer, aideCouleurs.querySelector('.ui-bulle'))
   pop.append(poignee, aideCouleurs, corps, histBarre, histHost, pied, ongletsHost)
 
   // ——— Color Companion (T7) : la fenêtre flottante ———
@@ -1648,6 +1670,10 @@ export function installPalette(
     // l'onglet Palettes montre déjà la palette active en entier. La feuille les
     // masque d'après cet attribut — une donnée, pas un style écrit ici.
     pop.dataset.vue = v.id
+    // Le menu « + » / « … » appartient à l'onglet Palettes.
+    if (v.id !== 'palettes') fermerMenuPal(false)
+    const titre = v.id === 'palettes' ? 'Palettes' : 'Couleurs'
+    if (titreCouleurs.textContent !== titre) titreCouleurs.textContent = titre
     // `rafraichirVue` et non `v.draw()` : la garde « panneau ouvert » vaut aussi
     // pour ce site, qui est appelé une fois au démarrage, panneau fermé.
     rafraichirVue()
@@ -2643,19 +2669,6 @@ export function installPalette(
     }
   }
 
-  /** Suppression armée (deux temps) : la rangée dit « Confirmer », et rien ne
-   * part sur un clic distrait (handbook §6). L'état a sa sortie — un délai, ou
-   * n'importe quelle autre action de palette. */
-  let supprArmee: string | null = null
-  let supprTimer: ReturnType<typeof setTimeout> | null = null
-  const desarmerSuppr = (redessiner = true): void => {
-    if (supprTimer !== null) clearTimeout(supprTimer)
-    supprTimer = null
-    if (supprArmee === null) return
-    supprArmee = null
-    if (redessiner) rendrePalettes()
-  }
-
   /** Un seul point de sortie pour TOUTE modification de palette : persister,
    * repeindre le pied (visible sur tous les onglets) et l'onglet Palettes s'il
    * est affiché. Une opération qui oublierait l'un des trois laisserait le
@@ -2673,6 +2686,7 @@ export function installPalette(
     // depuis `dessinerPalettes`, pour être juste même quand l'onglet Palettes
     // n'est pas celui qu'on regarde.
     alertePalettes.style.display = v2Illisible ? '' : 'none'
+    palettesSales = true
     renderDots()
     rafraichirVue()
   }
@@ -2695,13 +2709,13 @@ export function installPalette(
 
   const activerPalette = (id: string): void => {
     if (activePaletteId === id) return
-    desarmerSuppr(false)
     activePaletteId = id
     majPalettes()
   }
 
   /**
-   * Ajoute la couleur courante à la palette active. Deux différences avec
+   * Ajoute la couleur courante à une palette — l'active par défaut (le pied),
+   * celle de sa carte depuis l'onglet Palettes (T9). Deux différences avec
    * l'ancien « + palette » : le PLAFOND DE 12 a disparu (il jetait la pastille
    * la plus ancienne SANS le dire — défaut pré-existant, `customColors.shift()`
    * ; ce qui a déjà été jeté ne revient pas, et c'est écrit au dossier), et un
@@ -2712,10 +2726,9 @@ export function installPalette(
    * dit exactement ce qui vient de se passer. Un refus sec aurait laissé
    * l'utilisateur sans chemin depuis l'état par défaut.
    */
-  const ajouterAuActive = (): void => {
-    desarmerSuppr(false)
+  const rangerCourante = (vers: PaletteRec = paletteActive()): void => {
     const hex = currentHex()
-    let cible = paletteActive()
+    let cible = vers
     if (cible.fixe === true) {
       cible = { id: idLibre(), nom: nomLibre('Ma palette'), swatches: [] }
       palettes.push(cible)
@@ -2796,7 +2809,7 @@ export function installPalette(
         e.stopPropagation()
         e.preventDefault()
         if (e.button === 2) return
-        ajouterAuActive()
+        rangerCourante()
       })
       dotsHost.appendChild(b)
     }
@@ -2837,7 +2850,6 @@ export function installPalette(
   const appliquerTheme = (id: string): void => {
     const t = THEMES.find((x) => x.id === id)
     if (!t) return
-    desarmerSuppr(false)
     // Les DEUX côtés de chaque comparaison sont normalisés en minuscules. Les
     // littéraux de `THEMES` le sont déjà (et `themesSelfTest` le VÉRIFIE), mais
     // une comparaison qui ne tient que par la casse d'une constante est à un
@@ -2910,29 +2922,23 @@ export function installPalette(
   const aidePalettes = document.createElement('div')
   aidePalettes.className = 'cc-aide'
   aidePalettes.textContent = ''
+  /** Compact / Cartes (B8) : un SEGMENT de deux moitiés sous le titre, l'active
+   * en aplat accent — la présentation de TOUTES les cartes, pas d'une seule. */
   const modesVue = document.createElement('div')
-  modesVue.className = 'cc-modes'
+  modesVue.className = 'cc-segment'
+  modesVue.setAttribute('role', 'group')
+  modesVue.setAttribute('aria-label', 'Présentation des palettes')
+  /** Les CARTES des palettes, empilées (B8) : la palette fixe en tête, puis les
+   * déplaçables dans l'ordre du document. */
   const palRows = document.createElement('div')
   palRows.className = 'pal-rangées'
-  const btnNeuve = document.createElement('button')
-  btnNeuve.className = 'cc-pal-neuve'
-  btnNeuve.textContent = '+ Nouvelle palette'
-  btnNeuve.title = 'Créer une palette vide et l’activer'
-  const grille = document.createElement('div')
-  vuePalettesEl.append(
-    alertePalettes,
-    themesHost,
-    themeLigne,
-    aidePalettes,
-    modesVue,
-    palRows,
-    btnNeuve,
-    grille,
-  )
+  vuePalettesEl.append(alertePalettes, themesHost, themeLigne, aidePalettes, modesVue, palRows)
 
   /** Le glisser des palettes est CELUI des calques (`src/rowdrag.ts`, tranche
    * 3D (B)) : même fantôme, même espace pointillé, même parité multi-touch
    * (leçon n°55). Un second mécanisme aurait redemandé les mêmes preuves.
+   * Depuis T9, ce qu'il déplace est la CARTE entière ; on la saisit par son
+   * en-tête (la grille, elle, choisit des couleurs).
    *
    * Le fantôme est accroché à `pop`, pas au dock : `pop` DÉMÉNAGE dans la
    * fenêtre flottante (T7), et un fantôme positionné contre un dock masqué
@@ -2940,19 +2946,22 @@ export function installPalette(
    * relative` pour cette raison, et pour elle seule. */
   const palDrag = installRowDrag(pop, palRows)
   /** La FENTE d'une cible de dépôt, dans la liste des palettes DÉPLAÇABLES lue
-   * de HAUT en bas (`dataset.stack`) : au-dessus de la rangée d'index k = fente
+   * de HAUT en bas (`dataset.stack`) : au-dessus de la carte d'index k = fente
    * k, au-dessous = k + 1. Le sens est l'inverse de la pile des calques, qui se
    * lit de bas en haut (`fente`, layerpanel.ts) : deux listes, deux sens, la
    * même règle. */
   const fenteDe = (c: Cible): number => Number(c.ref.dataset.stack) + (c.apres ? 1 : 0)
 
-  for (const [id, nom, aide] of [
-    ['compact', 'Compact', 'Rangées de 10 — la vue dense (défaut)'],
-    ['cards', 'Cards', 'Rangées de 3, avec le nom de la couleur — double-clic : renommer'],
-  ] as Array<[typeof vuePalettes, string, string]>) {
+  for (const [id, nom, aide, icone] of [
+    ['compact', 'Compact', 'Grilles de 10 — la vue dense (défaut)', '<rect x="2.5" y="4.5" width="11" height="7" rx="1.5"/>'],
+    ['cards', 'Cartes', 'Tuiles de 3, avec le nom de la couleur — double-clic : renommer', '<rect x="4.5" y="3" width="9" height="7" rx="1.5"/><path d="M2.5 6v5.5a1.5 1.5 0 0 0 1.5 1.5h7"/>'],
+  ] as Array<[typeof vuePalettes, string, string, string]>) {
     const b = document.createElement('button')
-    b.textContent = nom
+    b.type = 'button'
+    b.dataset.mode = id
     b.title = aide
+    b.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${icone}</svg>`
+    b.append(nom)
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
@@ -2963,19 +2972,15 @@ export function installPalette(
     modesVue.appendChild(b)
   }
 
-  btnNeuve.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    desarmerSuppr(false)
+  const creerPalette = (): void => {
     const p: PaletteRec = { id: idLibre(), nom: nomLibre('Ma palette'), swatches: [] }
     palettes.push(p)
     activePaletteId = p.id
     majPalettes()
     toast(`Palette « ${p.nom} » créée et activée`)
-  })
+  }
 
   const dupliquerPalette = (src: PaletteRec): void => {
-    desarmerSuppr(false)
     const copie: PaletteRec = {
       id: idLibre(),
       nom: nomLibre(`${src.nom} copie`),
@@ -3007,7 +3012,6 @@ export function installPalette(
       activePaletteId = voisine.id
       suite = ` — « ${voisine.nom} » devient active`
     }
-    desarmerSuppr(false)
     majPalettes()
     toast(`Palette « ${p.nom} » supprimée${suite}`)
   }
@@ -3054,16 +3058,338 @@ export function installPalette(
     input.select()
   }
 
-  const rangeePalette = (p: PaletteRec, indexUtilisateur: number): HTMLDivElement => {
-    const row = document.createElement('div')
-    row.className = 'pal-rangée'
-    if (p.id === activePaletteId) row.classList.add('actif')
-    if (p.fixe === true) row.classList.add('fixe')
-    // Seules les palettes DÉPLAÇABLES portent `dataset.stack` : `dropTargetIndex`
-    // ignore les autres, exactement comme la rangée « Fond de canvas » du panneau
-    // calques. La palette fixe reste donc en tête sans code de cas particulier.
-    if (p.fixe !== true) row.dataset.stack = String(indexUtilisateur)
-    row.title =
+  /**
+   * ——— LES MENUS « + » ET « … » (B8, T9) ———
+   * Une seule surface, posée contre ce qui l'a ouverte, pointe comprise
+   * (`placement.ts`) — le matériau du menu d'une carte de brosse (`#bib-menu`).
+   * Elle vit dans `body` et non dans `pop` : le panneau DÉMÉNAGE entre le dock
+   * et la fenêtre flottante (T7), et un menu enfant du dock disparaîtrait avec
+   * lui. Le menu se CONSTRUIT à chaque ouverture depuis le modèle : un état
+   * périmé (une palette supprimée ailleurs) n'a rien à prévenir.
+   *
+   * Sujet : `'plus'` (le « + » du titre) ou l'id de la palette dont on a ouvert
+   * le « … ». Page `supprimer` : la question qui remplace le ✕ armé — le menu
+   * reste ouvert sur elle jusqu'à une réponse ou une sortie (Échap, Tab, posé
+   * ailleurs, défilement, panneau refermé : `fermerMenuPal`, la SEULE sortie).
+   *
+   * Absents tant qu'ils n'ont pas de moteur (un bouton qui ne fait rien est un
+   * refus muet, leçon n°64) : « Exporter » (pas d'import de palettes en face),
+   * « Depuis un fichier… », « Depuis une photo… » (extraction de couleurs, P2)
+   * et « Restaurer les palettes d'exemple » (aucune palette d'exemple ici).
+   */
+  const menuPal = document.createElement('div')
+  menuPal.id = 'pal-menu'
+  menuPal.setAttribute('role', 'menu')
+  menuPal.hidden = true
+  document.body.appendChild(menuPal)
+  let menuPalSujet: string | null = null
+  let menuPalPage: 'actions' | 'supprimer' = 'actions'
+  /** Le « … » de chaque carte, par id de palette — refait à chaque rendu. */
+  const optionsPal = new Map<string, HTMLButtonElement>()
+  const ancreMenuPal = (): HTMLButtonElement | null =>
+    menuPalSujet === null ? null : menuPalSujet === 'plus' ? btnCreer : (optionsPal.get(menuPalSujet) ?? null)
+  const poseMenuPal = placerPanneau(menuPal, {
+    ancre: ancreMenuPal,
+    // Le « + » ouvre dessous ; un « … » sort du côté de la toile, comme le menu
+    // d'options d'un calque (le miroir gaucher retourne le côté).
+    cote: () =>
+      menuPalSujet === 'plus' ? 'bas' : document.documentElement.dataset.main === 'gauche' ? 'droite' : 'gauche',
+    align: 'debut',
+    pointe: true,
+    ouvert: () => menuPalSujet !== null,
+  })
+  // Le posé reste au menu : ni filets du canvas (leçon n°70), ni fermeture.
+  menuPal.addEventListener('pointerdown', (e) => e.stopPropagation())
+  // ↑/↓/Début/Fin entre les rangées, Tab ferme (Échap : `menuPalEchap`) ; toute
+  // touche s'arrête ici — les raccourcis de la toile n'agissent pas derrière.
+  menuPal.addEventListener('keydown', (e) => {
+    if (menuPalSujet === null) return
+    e.stopPropagation()
+    const rangees = [...menuPal.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+    const i = rangees.indexOf(document.activeElement as HTMLButtonElement)
+    const viser = (k: number): void => rangees[(k + rangees.length) % rangees.length]?.focus({ preventScroll: false })
+    if (e.key === 'ArrowDown') viser(i + 1)
+    else if (e.key === 'ArrowUp') viser(i < 0 ? -1 : i - 1)
+    else if (e.key === 'Home') viser(0)
+    else if (e.key === 'End') viser(-1)
+    else if (e.key === 'Tab') {
+      fermerMenuPal(true)
+      return
+    } else return
+    e.preventDefault()
+  })
+
+  /** Ferme le menu ; `rendreFocus` le rend à ce qui l'a ouvert. Déclarée en
+   * `function` : `montrerVue` et l'observateur du panneau l'appellent. */
+  function fermerMenuPal(rendreFocus: boolean): void {
+    if (menuPalSujet === null) return
+    const ancre = ancreMenuPal()
+    menuPalSujet = null
+    menuPalPage = 'actions'
+    menuPal.hidden = true
+    menuPal.textContent = ''
+    poseMenuPal.liberer()
+    document.removeEventListener('pointerdown', menuPalDehors, true)
+    window.removeEventListener('keydown', menuPalEchap, true)
+    corps.removeEventListener('scroll', menuPalDefile)
+    ancre?.setAttribute('aria-expanded', 'false')
+    if (rendreFocus && ancre !== null && ancre.isConnected) ancre.focus({ preventScroll: true })
+  }
+
+  /** Un posé hors du menu et de ce qui l'a ouvert le ferme (sur son bouton,
+   * c'est le clic du bouton qui referme). DANS le panneau, ce posé ferme et
+   * rien d'autre — ni carte activée, ni couleur prise, ni onglet changé (la
+   * règle du menu d'un calque et d'une carte de brosse) ; sur la toile, le
+   * panneau ouvert consomme déjà le geste (`fermerPopoversAuGeste`). */
+  const menuPalDehors = (e: PointerEvent): void => {
+    const t = e.target
+    if (menuPalSujet === null || !(t instanceof Node)) return
+    if (menuPal.contains(t) || ancreMenuPal()?.contains(t) === true) return
+    fermerMenuPal(false)
+    if (pop.contains(t)) {
+      e.stopPropagation()
+      e.preventDefault()
+    }
+  }
+
+  /** ÉCHAP FERME LE MENU SEUL (en capture, avant la chaîne d'Échap de `main.ts`,
+   * qui refermerait le panneau Couleurs) — la porte du menu d'un calque (A85). */
+  const menuPalEchap = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || menuPalSujet === null) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    fermerMenuPal(true)
+  }
+
+  /** La liste défile sous le menu d'une carte : il ne la viserait plus. */
+  const menuPalDefile = (): void => {
+    if (menuPalSujet !== null && menuPalSujet !== 'plus') fermerMenuPal(false)
+  }
+
+  const basculerMenuPal = (sujet: string): void => {
+    if (menuPalSujet === sujet) {
+      fermerMenuPal(true)
+      return
+    }
+    fermerMenuPal(false)
+    menuPalSujet = sujet
+    menuPalPage = 'actions'
+    menuPal.hidden = false
+    construireMenuPal(true)
+    ancreMenuPal()?.setAttribute('aria-expanded', 'true')
+    poseMenuPal.actualiser()
+    document.addEventListener('pointerdown', menuPalDehors, true)
+    window.addEventListener('keydown', menuPalEchap, true)
+    corps.addEventListener('scroll', menuPalDefile)
+  }
+  auBoutonUi(btnCreer, () => basculerMenuPal('plus'))
+
+  /** Une rangée du menu ; l'action part au clic (le tap, ou le rejeu du clavier). */
+  const rangeeMenuPal = (parent: HTMLElement, libelle: string, action: (e: MouseEvent) => void, titre?: string): HTMLButtonElement => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.setAttribute('role', 'menuitem')
+    b.textContent = libelle
+    if (titre !== undefined) b.title = titre
+    b.addEventListener('click', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      action(e)
+    })
+    parent.appendChild(b)
+    return b
+  }
+
+  /** Le « Supprimer » de la question reste SOURD un moment après l'affichage de
+   * la page : la question remplace les entrées sous le pointeur, et le second
+   * clic d'un double-clic sur « Supprimer » (page des actions) tombait sur
+   * celui de la question dès qu'un nom long la faisait tenir sur deux lignes —
+   * une palette perdue, l'historique ne couvrant pas les palettes. Deux gardes
+   * par sûreté : grisé `SUPPR_SOURD_MS` après l'affichage (relu au rendu, qui
+   * peut refaire la page), et tout clic de rang > 1 ignoré. */
+  const SUPPR_SOURD_MS = 300
+  let pageSupprDepuis = 0
+
+  /** La page courante du menu, depuis le MODÈLE ; `focaliser` donne le focus à
+   * sa première rangée (à l'ouverture et au changement de page, pas quand un
+   * rendu des cartes la refait sous un menu ouvert). */
+  function construireMenuPal(focaliser: boolean): void {
+    const s = menuPalSujet
+    if (s === null) return
+    menuPal.textContent = ''
+    const corpsMenu = document.createElement('div')
+    corpsMenu.className = 'pel-menu-corps'
+    corpsMenu.setAttribute('role', 'none')
+    let premier: HTMLButtonElement | null = null
+    if (s === 'plus') {
+      menuPal.setAttribute('aria-label', 'Nouvelle palette')
+      rangeeMenuPal(corpsMenu, 'Créer une palette', () => {
+        fermerMenuPal(true)
+        creerPalette()
+      }, 'Une palette vide, aussitôt active')
+    } else {
+      const p = palettes.find((x) => x.id === s)
+      if (p === undefined) {
+        fermerMenuPal(false)
+        return
+      }
+      menuPal.setAttribute('aria-label', `Palette « ${p.nom} »`)
+      const n = `${p.swatches.length} couleur${p.swatches.length > 1 ? 's' : ''}`
+      if (menuPalPage === 'supprimer') {
+        const q = document.createElement('div')
+        q.className = 'pel-menu-tete'
+        q.setAttribute('role', 'presentation')
+        q.textContent = `Supprimer « ${p.nom} » (${n})\u00a0?`
+        corpsMenu.appendChild(q)
+        const oui = rangeeMenuPal(corpsMenu, 'Supprimer', (e) => {
+          if (e.detail > 1 || performance.now() - pageSupprDepuis < SUPPR_SOURD_MS) return
+          fermerMenuPal(false)
+          supprimerPalette(p)
+        }, 'Définitif : l’historique ne couvre pas les palettes')
+        oui.classList.add('danger')
+        const reste = SUPPR_SOURD_MS - (performance.now() - pageSupprDepuis)
+        if (reste > 0) {
+          oui.disabled = true
+          setTimeout(() => {
+            oui.disabled = false
+          }, reste)
+        }
+        // Le focus va à « Annuler » : deux Entrée distraites ne suppriment rien.
+        premier = rangeeMenuPal(corpsMenu, 'Annuler', () => fermerMenuPal(true))
+      } else {
+        const active = rangeeMenuPal(corpsMenu, 'Définir comme active', () => {
+          fermerMenuPal(true)
+          activerPalette(p.id)
+        })
+        active.disabled = p.id === activePaletteId
+        active.title = active.disabled
+          ? `« ${p.nom} » est déjà la palette active`
+          : 'Ses couleurs passent au pied des autres onglets'
+        rangeeMenuPal(corpsMenu, 'Dupliquer', () => {
+          fermerMenuPal(true)
+          dupliquerPalette(p)
+        }, p.fixe === true ? 'Une copie modifiable de « Défaut »' : `Une copie de « ${p.nom} » (${n}), aussitôt active`)
+        // Palette fixe : pas de Supprimer (B8) — elle est le repli de toutes les
+        // autres, et sa carte le dit (« fixe »).
+        if (p.fixe !== true) {
+          const sup = rangeeMenuPal(corpsMenu, 'Supprimer', () => {
+            menuPalPage = 'supprimer'
+            pageSupprDepuis = performance.now()
+            construireMenuPal(true)
+            poseMenuPal.actualiser()
+          }, `Supprimer « ${p.nom} » (${n}) — une question suit`)
+          sup.classList.add('danger')
+        }
+      }
+    }
+    menuPal.appendChild(corpsMenu)
+    if (focaliser) (premier ?? menuPal.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus({ preventScroll: true })
+  }
+
+  /** Une case de la grille COMPACTE d'une carte : la couleur, ou une case vide
+   * qui range la couleur courante dans CETTE palette (le pied, B7, sur la
+   * carte). Mêmes gestes que le pied : clic = couleur active, clic droit =
+   * retirer. */
+  const caseCompacte = (p: PaletteRec, s: Swatch | null): HTMLButtonElement => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    if (s === null) {
+      b.className = 'vide'
+      b.title =
+        p.fixe === true
+          ? 'Case vide — clic : ranger la couleur courante (« Défaut » étant fixe, dans une palette neuve)'
+          : `Case vide — clic : ranger la couleur courante dans « ${p.nom} »`
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        if (e.button === 2) return
+        rangerCourante(p)
+      })
+      return b
+    }
+    b.className = 'cc-swatch'
+    b.style.background = s.hex
+    b.title = `${s.nom ?? nomApproximatif(s.hex)} — ${s.hex}${p.fixe === true ? '' : ' (clic droit : retirer)'}`
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (e.button === 2) return
+      adopter(s.hex)
+    })
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      retirerSwatch(p, s.hex)
+    })
+    return b
+  }
+
+  /** Une tuile de la vue Cartes : la couleur en grand, son nom (donné ou
+   * approximatif) en bas à gauche, en clair ou en sombre selon la luminance.
+   * Le nom APPROXIMATIF est en italique — un repère calculé et un nom choisi ne
+   * doivent pas se confondre. Le double-clic qui renomme est sur le NOM, pas
+   * sur la tuile : un clic sur la tuile adopte la couleur, ce qui redessine
+   * l'onglet — le second clic tomberait sur une tuile neuve et le double-clic
+   * n'arriverait jamais (le geste de la base, gardé). */
+  const carteSwatch = (p: PaletteRec, s: Swatch): HTMLDivElement => {
+    const carte = document.createElement('div')
+    carte.className = 'cc-card'
+    const pastille = document.createElement('button')
+    pastille.type = 'button'
+    pastille.style.background = s.hex
+    pastille.title =
+      `${s.nom === undefined ? 'Nom approximatif (secteurs teinte/saturation/luminosité)' : 'Nom donné'} — ${s.hex} — clic : couleur active` +
+      (p.fixe === true ? '' : ', clic droit : retirer')
+    pastille.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (e.button === 2) return
+      adopter(s.hex)
+    })
+    pastille.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      retirerSwatch(p, s.hex)
+    })
+    const nom = document.createElement('span')
+    nom.className = 'cc-card-nom' + (s.nom === undefined ? ' approx' : '') + (luminance(s.hex) > 0.4 ? ' sombre' : '')
+    nom.textContent = s.nom ?? nomApproximatif(s.hex)
+    if (p.fixe !== true) {
+      nom.title = s.nom === undefined ? 'Double-clic : nommer' : 'Double-clic : renommer'
+      nom.addEventListener('dblclick', (e) => {
+        e.stopPropagation()
+        editerNom(nom, s.nom ?? '', (v) => {
+          const t = v.trim()
+          // Un nom vidé REND la couleur à son nom approximatif : c'est la
+          // sortie de l'état « nommée », pas un refus.
+          if (t === '') delete s.nom
+          else s.nom = t
+          majPalettes()
+        })
+      })
+    }
+    carte.append(pastille, nom)
+    return carte
+  }
+
+  /**
+   * Une CARTE de palette (B8) : un en-tête de 32 (rond coché si elle est
+   * active, nom, « … ») puis sa grille complète — Compact : 10 colonnes
+   * jointives, trois rangs au moins, cases vides visibles ; Cartes : tuiles de
+   * 3 jointives. L'en-tête est la PRISE : clic = activer, glisser =
+   * réordonner, double-clic sur le nom = renommer. Seules les cartes
+   * DÉPLAÇABLES portent `dataset.stack` : `dropTargetIndex` ignore les autres,
+   * exactement comme la rangée « Fond de canvas » du panneau calques — la
+   * palette fixe reste donc en tête sans code de cas particulier.
+   */
+  const cartePalette = (p: PaletteRec, indexUtilisateur: number): HTMLDivElement => {
+    const carte = document.createElement('div')
+    carte.className = 'pal-carte'
+    if (p.id === activePaletteId) carte.classList.add('actif')
+    if (p.fixe === true) carte.classList.add('fixe')
+    if (p.fixe !== true) carte.dataset.stack = String(indexUtilisateur)
+
+    const tete = document.createElement('div')
+    tete.className = 'pal-tete'
+    tete.title =
       p.fixe === true
         ? 'Palette par défaut (touches 1-6) — fixe : la dupliquer pour la modifier'
         : 'Clic : activer — glisser : réordonner — double-clic sur le nom : renommer'
@@ -3081,64 +3407,27 @@ export function installPalette(
         editerNom(nom, p.nom, (v) => renommerPalette(p, v))
       })
     }
-
-    const compte = document.createElement('span')
-    compte.className = 'cc-aide'
-    compte.textContent = `· ${p.swatches.length}`
-
-    // Un aperçu de la palette DANS sa rangée : sans lui, choisir une palette
-    // reviendrait à lire des noms (leçon n°64 — un état qui ne se voit pas).
-    const apercu = document.createElement('span')
-    apercu.className = 'pal-apercu'
-    for (const s of p.swatches.slice(0, 8)) {
-      const d = document.createElement('span')
-      d.style.background = s.hex
-      apercu.appendChild(d)
+    tete.append(coche, nom)
+    if (p.fixe === true) {
+      const fixe = document.createElement('span')
+      fixe.className = 'cc-aide'
+      fixe.textContent = '· fixe'
+      tete.appendChild(fixe)
     }
 
-    const dup = document.createElement('button')
-    dup.textContent = '⧉'
-    dup.title = `Dupliquer « ${p.nom} » dans une palette éditable`
-    dup.addEventListener('pointerdown', (e) => {
-      e.stopPropagation()
-      e.preventDefault()
-      dupliquerPalette(p)
-    })
+    const options = document.createElement('button')
+    options.type = 'button'
+    options.className = 'pal-options'
+    options.textContent = '…'
+    options.title = `Options de « ${p.nom} »`
+    options.setAttribute('aria-label', `Options de la palette « ${p.nom} »`)
+    options.setAttribute('aria-haspopup', 'menu')
+    options.setAttribute('aria-expanded', String(menuPalSujet === p.id))
+    auBoutonUi(options, () => basculerMenuPal(p.id))
+    optionsPal.set(p.id, options)
+    tete.appendChild(options)
 
-    const sup = document.createElement('button')
-    const armee = supprArmee === p.id
-    sup.textContent = armee ? 'Confirmer' : '✕'
-    sup.className = armee ? 'arme' : ''
-    sup.disabled = p.fixe === true
-    sup.title =
-      p.fixe === true
-        ? 'La palette par défaut ne se supprime pas'
-        : armee
-          ? 'Cliquer de nouveau pour supprimer définitivement'
-          : `Supprimer « ${p.nom} » — un second clic confirmera`
-    sup.addEventListener('pointerdown', (e) => {
-      e.stopPropagation()
-      e.preventDefault()
-      if (p.fixe === true) {
-        toast('La palette « Défaut » ne se supprime pas — elle est le repli de toutes les autres')
-        return
-      }
-      if (supprArmee === p.id) {
-        supprimerPalette(p)
-        return
-      }
-      desarmerSuppr(false)
-      supprArmee = p.id
-      // Le désarmement automatique est la SORTIE de cet état : sans lui, une
-      // rangée resterait armée jusqu'au prochain clic, et un « Confirmer »
-      // oublié se déclencherait des minutes plus tard.
-      supprTimer = setTimeout(() => desarmerSuppr(), 4000)
-      rendrePalettes()
-      toast(`Supprimer « ${p.nom} » (${p.swatches.length} couleurs) ? Cliquer « Confirmer »`)
-    })
-
-    row.append(coche, nom, compte, apercu, dup, sup)
-    row.addEventListener('pointerdown', (e) => {
+    tete.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return
       e.stopPropagation()
       e.preventDefault()
@@ -3150,7 +3439,7 @@ export function installPalette(
       }
       palDrag.begin(
         e,
-        row,
+        carte,
         () => activerPalette(p.id),
         (_rangee: number, c: Cible) => {
           // LE DÉPÔT ATTERRIT LÀ OÙ L'ESPACE EST OUVERT (le C1 des calques,
@@ -3162,7 +3451,6 @@ export function installPalette(
           const s = fenteDe(c)
           if (s === indexUtilisateur || s === indexUtilisateur + 1) return
           const cible = s > indexUtilisateur ? s - 1 : s
-          desarmerSuppr(false)
           // `cible` est un index dans la liste des palettes DÉPLAÇABLES (c'est
           // ce que porte `dataset.stack`), pas dans `palettes` qui contient
           // aussi la fixe. On déplace donc DANS cette liste-là, puis on
@@ -3176,62 +3464,37 @@ export function installPalette(
           majPalettes()
           toast(`« ${p.nom} » déplacée en position ${cible + 1}`)
         },
-        // Un dépôt SANS EFFET (l'espace contre la rangée tenue, d'un côté ou de
+        // Un dépôt SANS EFFET (l'espace contre la carte tenue, d'un côté ou de
         // l'autre) montre l'espace juste au-dessus d'elle : c'est là qu'elle
         // restera, et deux places d'espace pour un même non-dépôt n'en font
-        // qu'une à l'écran. Seulement si la rangée tenue est encore DANS la
-        // liste : un rendu des palettes pendant le geste (le désarmement d'un ✕
-        // au bout de 4 s) la remplace, et un espace posé contre une rangée
-        // détachée lèverait à chaque mouvement.
+        // qu'une à l'écran. Seulement si la carte tenue est encore DANS la
+        // liste : un rendu des palettes pendant le geste (un thème appliqué
+        // d'un second pointeur) la remplace, et un espace posé contre une
+        // carte détachée lèverait à chaque mouvement.
         (c) => {
           const s = fenteDe(c)
-          return row.isConnected && (s === indexUtilisateur || s === indexUtilisateur + 1) ? { ref: row, apres: false } : c
+          return carte.isConnected && (s === indexUtilisateur || s === indexUtilisateur + 1) ? { ref: carte, apres: false } : c
         },
       )
     })
-    return row
-  }
 
-  /** Une case de la vue Cards : gros carré, nom (donné ou approximatif). Le nom
-   * APPROXIMATIF est affiché en italique — un repère calculé et un nom choisi ne
-   * doivent pas se confondre. */
-  const carteSwatch = (p: PaletteRec, s: Swatch): HTMLDivElement => {
-    const carte = document.createElement('div')
-    carte.className = 'cc-card'
-    const pastille = document.createElement('button')
-    pastille.style.background = s.hex
-    pastille.title = `${s.hex} — clic : couleur active${p.fixe === true ? '' : ', clic droit : retirer'}`
-    pastille.addEventListener('pointerdown', (e) => {
-      e.stopPropagation()
-      e.preventDefault()
-      if (e.button === 2) return
-      adopter(s.hex)
-    })
-    pastille.addEventListener('contextmenu', (e) => {
-      e.preventDefault()
-      retirerSwatch(p, s.hex)
-    })
-    const nom = document.createElement('span')
-    nom.className = 'cc-card-nom' + (s.nom === undefined ? ' approx' : '')
-    nom.textContent = s.nom ?? nomApproximatif(s.hex)
-    nom.title =
-      s.nom === undefined
-        ? `Nom approximatif (secteurs teinte/saturation/luminosité) — double-clic : nommer`
-        : 'Nom donné — double-clic : renommer'
-    if (p.fixe !== true) {
-      nom.addEventListener('dblclick', (e) => {
-        e.stopPropagation()
-        editerNom(nom, s.nom ?? '', (v) => {
-          const t = v.trim()
-          // Un nom vidé REND la couleur à son nom approximatif : c'est la
-          // sortie de l'état « nommée », pas un refus.
-          if (t === '') delete s.nom
-          else s.nom = t
-          majPalettes()
-        })
-      })
+    const grilleCarte = document.createElement('div')
+    if (vuePalettes === 'cards') {
+      grilleCarte.className = 'cc-cards'
+      for (const s of p.swatches) grilleCarte.appendChild(carteSwatch(p, s))
+      if (p.swatches.length === 0) {
+        const vide = document.createElement('div')
+        vide.className = 'cc-aide pal-vide'
+        vide.textContent = 'Palette vide — en Compact, une case vide range la couleur courante.'
+        grilleCarte.appendChild(vide)
+      }
+    } else {
+      grilleCarte.className = 'cc-compact'
+      for (const s of p.swatches) grilleCarte.appendChild(caseCompacte(p, s))
+      const cases = Math.max(PIED_COLONNES * PIED_RANGS_MIN, Math.ceil((p.swatches.length + 1) / PIED_COLONNES) * PIED_COLONNES)
+      for (let i = p.swatches.length; i < cases; i++) grilleCarte.appendChild(caseCompacte(p, null))
     }
-    carte.append(pastille, nom)
+    carte.append(tete, grilleCarte)
     return carte
   }
 
@@ -3249,44 +3512,26 @@ export function installPalette(
           ? `Thème : ${t.nom} · modifié`
           : `Thème : ${t.nom}`
     for (const b of modesVue.children) {
-      b.classList.toggle('actif', (b as HTMLElement).textContent === (vuePalettes === 'compact' ? 'Compact' : 'Cards'))
+      const actif = (b as HTMLElement).dataset.mode === vuePalettes
+      b.classList.toggle('actif', actif)
+      b.setAttribute('aria-pressed', String(actif))
     }
+    // Le thème et le segment se relisent à chaque passage (le fond se change
+    // aussi hors d'ici) ; les cartes, seulement si le modèle a bougé.
+    if (!palettesSales) return
+    palettesSales = false
     palRows.textContent = ''
+    optionsPal.clear()
     let i = 0
     for (const p of palettes) {
-      palRows.appendChild(rangeePalette(p, p.fixe === true ? -1 : i))
+      palRows.appendChild(cartePalette(p, p.fixe === true ? -1 : i))
       if (p.fixe !== true) i++
     }
-    const pal = paletteActive()
-    grille.textContent = ''
-    grille.className = vuePalettes === 'cards' ? 'cc-cards' : 'cc-compact'
-    if (pal.swatches.length === 0) {
-      const vide = document.createElement('div')
-      vide.className = 'cc-aide'
-      vide.textContent = 'Palette vide'
-      grille.appendChild(vide)
-      return
-    }
-    for (const s of pal.swatches) {
-      if (vuePalettes === 'cards') {
-        grille.appendChild(carteSwatch(pal, s))
-        continue
-      }
-      const b = document.createElement('button')
-      b.className = 'cc-swatch'
-      b.style.background = s.hex
-      b.title = `${s.nom ?? nomApproximatif(s.hex)} — ${s.hex}${pal.fixe === true ? '' : ' (clic droit : retirer)'}`
-      b.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        if (e.button === 2) return
-        adopter(s.hex)
-      })
-      b.addEventListener('contextmenu', (e) => {
-        e.preventDefault()
-        retirerSwatch(pal, s.hex)
-      })
-      grille.appendChild(b)
+    // Un menu de carte ouvert pendant ce rendu vise désormais le « … » NEUF de
+    // sa carte, et relit le modèle (sa palette a pu disparaître).
+    if (menuPalSujet !== null && menuPalSujet !== 'plus') {
+      construireMenuPal(false)
+      if (menuPalSujet !== null) poseMenuPal.actualiser()
     }
   }
 
@@ -3343,8 +3588,10 @@ export function installPalette(
   // faut surtout pas l'écraser, on se contente de dessiner.
   new MutationObserver(() => {
     if (!host.classList.contains('ouvert')) {
-      // Un glisser de poignée ne survit pas à son panneau (Échap, `c`).
+      // Un glisser de poignée ne survit pas à son panneau (Échap, `c`), un
+      // menu de palette non plus.
       finPoignee()
+      fermerMenuPal(false)
       majFenetre()
       // SOLDER avant de démonter : `clearTarget` fait tomber la destination,
       // or un glissement peut être EN COURS (Échap ou `c` pendant le geste).

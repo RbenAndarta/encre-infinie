@@ -789,7 +789,8 @@ await jouer('COULEURS À 360 (bloc 7, Couleurs T3)', async (j) => {
         j.cas('(G) « … » ouvre l’onglet Palettes, sans Historique ni pied', 'Palettes · absents', { actifNom, hist: p.hist?.boite, grille: p.grille?.boite },
           actifNom === 'Palettes' && p.hist?.boite === null && p.grille?.boite === null)
         // palette vide : son message, et ses 30 cases vides
-        await page.locator('#selecteur-couleur .cc-pal-neuve').click()
+        await page.locator('#selecteur-couleur .cc-pal-creer').click()
+        await page.locator('#pal-menu button', { hasText: 'Créer une palette' }).click()
         await frame(page, 2)
         await onglet(page, 0)
         p = await lirePanneau(page)

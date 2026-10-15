@@ -26,6 +26,13 @@
  * basse atterrissent un cran à côté de l'espace (le dépôt ne reçoit que l'index
  * de la rangée la plus proche, sans le côté).
  *
+ * DEPUIS COULEURS T9 (B8), les rangées sont des CARTES (`.pal-carte`, saisies
+ * par leur en-tête) et la palette se crée par le menu « + » : mêmes cas, même
+ * oracle, fenêtre plus haute (six cartes de 116 doivent tenir à l'écran — le
+ * glisser ne fait pas défiler la liste). La liste refaite PENDANT le geste
+ * (4b) vient d'un thème appliqué d'un second pointeur : le ✕ armé et son
+ * désarmement à 4 s ont disparu avec les rangées.
+ *
  *   ENCRE_HEADED=0 ENCRE_URL=http://127.0.0.1:4296/ npm run banc:depot-palettes
  *
  * Profil neuf par ouverture ; ports 5173, 4180 et 7331 refusés.
@@ -37,7 +44,7 @@ const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
 refuserPortProtege(BASE, 'banc-depot-palettes')
 if (new URL(BASE).port === '7331') throw new Error('banc-depot-palettes : port protégé')
 const W = 1470
-const H = 800
+const H = 1400
 const N = 6
 
 /* ─────────────────────────── outillage ─────────────────────────── */
@@ -75,7 +82,7 @@ const lire = (page) =>
         out.push({ gap: true })
         continue
       }
-      if (!e.classList.contains('pal-rangée')) continue
+      if (!e.classList.contains('pal-carte')) continue
       out.push({
         cle: e.querySelector('.nom')?.textContent ?? '?',
         fixe: e.classList.contains('fixe'),
@@ -117,15 +124,17 @@ async function section(j, nom, fn) {
   }
 }
 
-/** La boîte d'une rangée rendue, par son nom. La prise se fait sur la gauche du
- * nom : loin des boutons ⧉ et ✕ de la rangée. */
+/** La boîte d'une carte rendue, par son nom. La prise (`x`, `prise`) se fait
+ * sur la gauche du nom, dans l'en-tête : loin du « … » et de la grille (un posé
+ * sur la grille choisit une couleur). La CIBLE, elle, se vise dans la carte
+ * entière (`top`, `h`) : c'est sa moitié qui décide du côté. */
 const boite = (page, cle) =>
   page.evaluate((k) => {
-    for (const e of document.querySelectorAll('#selecteur-couleur .pal-rangées > .pal-rangée')) {
+    for (const e of document.querySelectorAll('#selecteur-couleur .pal-rangées > .pal-carte')) {
       if (e.querySelector('.nom')?.textContent !== k) continue
       const r = e.getBoundingClientRect()
       const n = e.querySelector('.nom').getBoundingClientRect()
-      return { x: n.left + Math.min(16, n.width / 2), top: r.top, h: r.height, bottom: r.bottom }
+      return { x: n.left + Math.min(16, n.width / 2), prise: n.top + n.height / 2, top: r.top, h: r.height, bottom: r.bottom }
     }
     return null
   }, cle)
@@ -141,7 +150,7 @@ async function glisser(page, source, cible, frac, o = {}) {
   if (s === null) throw new Error(`source ${source} absente`)
   const t = await boite(page, cible)
   if (t === null) throw new Error(`cible ${cible} absente`)
-  const y0 = s.top + s.h / 2
+  const y0 = s.prise
   const y = t.top + t.h * frac
   await page.mouse.move(s.x, y0)
   await page.mouse.down()
@@ -158,11 +167,13 @@ async function glisser(page, source, cible, frac, o = {}) {
   return { pre, post }
 }
 
-/** Fabrique N palettes « Ma palette », « Ma palette 2 »… par le bouton du produit. */
+/** Fabrique N palettes « Ma palette », « Ma palette 2 »… par le menu « + » du produit. */
 async function decor(page) {
   await ongletPalettes(page)
   for (let i = 0; i < N; i++) {
-    await page.click('#selecteur-couleur .cc-pal-neuve')
+    await page.click('#selecteur-couleur .cc-pal-creer')
+    await page.waitForTimeout(40)
+    await page.click('#pal-menu button:has-text("Créer une palette")')
     await page.waitForTimeout(60)
   }
   await frame(page, 2)
@@ -246,7 +257,7 @@ await jouer('DÉPÔT DES PALETTES — le lâcher atterrit où l’espace est aff
       const L = (await docPal(page)).ordre
       const vise = L[1]
       const b = await boite(page, vise)
-      await page.mouse.click(b.x, b.top + b.h / 2)
+      await page.mouse.click(b.x, b.prise)
       await page.waitForTimeout(120)
       const d0 = await docPal(page)
       j.cas('4 · PRÉMISSE — un clic active la palette visée', vise, d0.active, d0.active === vise)
@@ -263,15 +274,17 @@ await jouer('DÉPÔT DES PALETTES — le lâcher atterrit où l’espace est aff
       // CONTRE-PREUVE : l'indicateur du DOM saboté — l'aplat `actif` déplacé sur
       // une AUTRE palette ; la même assertion (document ET rendu) doit tomber.
       await page.evaluate((nom) => {
-        const rs = [...document.querySelectorAll('#selecteur-couleur .pal-rangées > .pal-rangée')]
+        const rs = [...document.querySelectorAll('#selecteur-couleur .pal-rangées > .pal-carte')]
         for (const e of rs) e.classList.toggle('actif', e.querySelector('.nom')?.textContent === nom)
       }, d1.ordre.find((n) => n !== vise))
       const rendueSab = (await lire(page)).rangees.filter((r) => r.active).map((r) => r.cle)
       j.cas('CONTRE-PREUVE — aplat « actif » du DOM posé sur une autre palette, lu « elle reste active »', `${vise} · [${vise}]`, { doc: d1.active, rendue: rendueSab },
         d1.active === vise && rendueSab.length === 1 && rendueSab[0] === vise, { contrePreuve: true })
-      // le rendu saboté est refait par le prochain rendu des palettes (onglet rouvert)
-      await page.click('#selecteur-couleur .cc-onglets button[title="Onglet Disque"]')
-      await ongletPalettes(page)
+      // le rendu saboté est refait par un vrai rendu des palettes : la
+      // présentation re-choisie (depuis T9, rouvrir l'onglet ne reconstruit plus
+      // des cartes inchangées)
+      await page.click('#selecteur-couleur .cc-segment button.actif')
+      await frame(page, 2)
     })
 
     for (const [ou, cibleX] of [['sur la TOILE (loin à gauche du panneau)', async () => ({ x: 200, y: null })],
@@ -281,7 +294,7 @@ await jouer('DÉPÔT DES PALETTES — le lâcher atterrit où l’espace est aff
       const L = (await docPal(page)).ordre
       const s = await boite(page, L[1])
       const t = await boite(page, L[4])
-      const y0 = s.top + s.h / 2
+      const y0 = s.prise
       await page.mouse.move(s.x, y0)
       await page.mouse.down()
       await page.mouse.move(s.x, y0 + 12, { steps: 3 })
@@ -304,37 +317,28 @@ await jouer('DÉPÔT DES PALETTES — le lâcher atterrit où l’espace est aff
     }
 
     await section(j, '4b. liste refaite PENDANT le geste', async () => {
-      // Un ✕ armé se désarme seul au bout de 4 s et REFAIT la liste : la rangée
-      // tenue est alors détachée. On glisse plus de 4 s, en repassant contre sa
-      // propre place (dépôt sans effet), puis on lâche sur une vraie cible.
+      // Un thème appliqué d'un SECOND pointeur pendant le glisser REFAIT la liste
+      // (`majPalettes`) : la carte tenue est alors détachée. On repasse contre
+      // sa propre place (dépôt sans effet), puis on lâche sur une vraie cible.
       const L = (await docPal(page)).ordre
       const n0 = erreurs.length
-      const sup = await page.evaluate((nom) => {
-        for (const e of document.querySelectorAll('#selecteur-couleur .pal-rangées > .pal-rangée')) {
-          if (e.querySelector('.nom')?.textContent !== nom) continue
-          const b = [...e.querySelectorAll('button')].pop()
-          const r = b.getBoundingClientRect()
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-        }
-        return null
-      }, L[5])
-      await page.mouse.click(sup.x, sup.y)
-      await page.waitForTimeout(80)
-      const arme = await page.evaluate(() => document.querySelectorAll('#selecteur-couleur .pal-rangée button.arme').length)
       const s = await boite(page, L[0])
       const t = await boite(page, L[3])
-      const y0 = s.top + s.h / 2
+      await page.evaluate((nom) => {
+        for (const e of document.querySelectorAll('#selecteur-couleur .pal-rangées > .pal-carte')) if (e.querySelector('.nom')?.textContent === nom) e.__tenue = true
+      }, L[0])
+      const y0 = s.prise
       const yCible = t.top + t.h * 0.25
       await page.mouse.move(s.x, y0)
       await page.mouse.down()
       await page.mouse.move(s.x, y0 + 12, { steps: 3 })
       await page.mouse.move(s.x, yCible, { steps: 6 })
-      // plus de 4 s, en bougeant : la liste se refait sous le geste
-      for (let k = 0; k < 9; k++) {
-        await page.waitForTimeout(500)
-        await page.mouse.move(s.x, yCible + (k % 2 ? 0.5 : 0))
-      }
-      const refaite = await page.evaluate(() => document.querySelectorAll('#selecteur-couleur .pal-rangée button.arme').length === 0)
+      await page.evaluate(() => {
+        const b = document.querySelector('#selecteur-couleur .cc-theme')
+        b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 77, pointerType: 'touch', isPrimary: false, button: 0, buttons: 1 }))
+      })
+      await frame(page, 2)
+      const refaite = await page.evaluate(() => ![...document.querySelectorAll('#selecteur-couleur .pal-rangées > .pal-carte')].some((e) => e.__tenue === true))
       // contre sa propre place (sans effet), puis la vraie cible
       await page.mouse.move(s.x, y0, { steps: 4 })
       await page.mouse.move(s.x, y0 + 0.5)
@@ -348,7 +352,7 @@ await jouer('DÉPÔT DES PALETTES — le lâcher atterrit où l’espace est aff
       const post = await lire(page)
       const d = await docPal(page)
       const r = juger(pre, post, d, L[0])
-      j.cas('4b · PRÉMISSE — ✕ armé, puis liste refaite par son désarmement pendant le geste', 'armé · refaite', { arme, refaite }, arme === 1 && refaite)
+      j.cas('4b · PRÉMISSE — liste refaite pendant le geste (thème appliqué d’un second pointeur)', 'refaite', { refaite }, refaite)
       j.cas('4b · liste refaite pendant le geste : 0 erreur de page, le dépôt arrive à l’espace', '0 erreur · à l’espace',
         { erreurs: erreurs.slice(n0, n0 + 2), ...(r.mesure ?? { raison: r.raison }) }, erreurs.length === n0 && r.ok)
     })

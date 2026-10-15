@@ -1338,8 +1338,10 @@ async function palettesEtGlyphes(page, j, width, height) {
     const alertes = await page.locator('#selecteur-couleur .cc-alerte .ui-alerte[role="alert"]').count()
     j.cas(`${width} · palettes illisibles vraiment présentes`, 'original gardé, cause/sortie visibles, une alerte live', { av, brut, alertes }, brut === '{palettes illisibles' && av.visible && /palette/i.test(av.texte) && /illisible/i.test(av.texte) && /modifier.*remplace/i.test(av.texte) && /export/i.test(av.texte) && alertes === 1)
     await mesureSurete(page, j, 'palettes-corrompues', '#palette', width, height)
-    await page.locator('#selecteur-couleur .cc-pal-neuve').click()
-    await page.locator('#selecteur-couleur .pal-rangée.fixe').click()
+    // Couleurs T9 : la palette se crée par le menu « + », la fixe s'active par l'en-tête de sa carte.
+    await page.locator('#selecteur-couleur .cc-pal-creer').click()
+    await page.locator('#pal-menu button', { hasText: 'Créer une palette' }).click()
+    await page.locator('#selecteur-couleur .pal-carte.fixe .pal-tete .nom').click()
     const activation = await page.evaluate(() => ({ brut: localStorage.getItem('encre-palettes-v2'), visible: getComputedStyle(document.querySelector('#selecteur-couleur .cc-alerte')).display !== 'none' }))
     let paletteValide = false
     try { const v = JSON.parse(activation.brut); paletteValide = v.v === 2 && Array.isArray(v.palettes) && typeof v.active === 'string' } catch {}
@@ -1671,8 +1673,9 @@ async function couleursB2(page, j, width, height) {
       await signauxB1(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
       await contrePreuveAlerte(page, j, 'Palettes illisibles', '#selecteur-couleur .cc-alerte', width)
       await mesureSurete(page, j, 'palettes-corrompues-'+(ancienne?'ancienne':'defaut'), '#palette', width, height)
-      await page.locator('#selecteur-couleur .cc-pal-neuve').click()
-      await page.locator('#selecteur-couleur .pal-rangée.fixe').click()
+      await page.locator('#selecteur-couleur .cc-pal-creer').click()
+      await page.locator('#pal-menu button', { hasText: 'Créer une palette' }).click()
+      await page.locator('#selecteur-couleur .pal-carte.fixe .pal-tete .nom').click()
       const activation = await page.evaluate(() => ({ brut: localStorage.getItem('encre-palettes-v2'), visible: getComputedStyle(document.querySelector('#selecteur-couleur .cc-alerte')).display !== 'none' }))
       let ecrit = false
       try { const v = JSON.parse(activation.brut); ecrit = v.v === 2 && Array.isArray(v.palettes) && typeof v.active === 'string' } catch {}
