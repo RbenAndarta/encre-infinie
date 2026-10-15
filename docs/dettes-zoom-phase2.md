@@ -1378,7 +1378,54 @@
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
-- [ ] **B59 — LE SVG AU FOND DU ZOOM NE SE PEINT PAS FIDÈLEMENT DANS CHROME (2026-10-15, tranche `export-decimales`).**
+- [ ] **B59-bis — LE DEVIS SURESTIME L'EXPORT D'UN TRAIT RECALÉ, ET UN FAUX « BUDGET DÉPASSÉ » BLOQUE L'EXPORT (2026-10-15, tranche `b59-origines`).**
+  Depuis B59, un trait dont l'ancre est à plus de 16 cadres du centre n'écrit que ce qui touche la fenêtre du cadre ;
+  `inventaireVectoriel` (`main.ts`) compte encore TOUS ses points. Mesuré (`banc:export-zoom` F′, étoile de 24
+  diamètres ancrés à 250 px, ×1000) : devis 164 Ko pour un PDF de 1,2 Ko (×84), 222 Ko pour un SVG de 5 Ko (×29). Ce
+  n'est pas qu'un chiffre affiché : un devis au-dessus du budget (48 Mo SVG, 24 Mo PDF) est un REFUS — le panneau
+  affiche « ⚠ Budget dépassé », et `exporter` (`main.ts`, `planSvg`/`planPdf`) comme `exporterSvg` rendent la main
+  sans rien écrire. Un fichier qui tiendrait est donc refusé dès que 150 000 (PDF) à 220 000 (SVG) points de traits recalés
+  croisent la vue (×1000 sur une zone que traversent de longs traits). Remède pressenti (option A) : pour un trait
+  recalé, compter les segments bruts qui touchent la fenêtre, au même prédicat que `recalerPresDuCadre` (partagé,
+  pas recopié) ; il resterait au-dessus du fichier faute de coût fixe par trait au modèle (×2 à ×6 estimé).
+  `banc:export-zoom` F′ CHIFFRE la surestimation et n'exige aujourd'hui que « jamais sous le fichier ».
+- [ ] **B59-ter — CHROME PEINT FAUX UN ARC SVG DE RAYON LOCAL MOYEN SOUS UN GRAND `scale` (2026-10-15, tranche `b59-origines`).**
+  Mesuré disque seul, `translate(640 400) scale(k)`, rayon local `r` (attendu : la géométrie en double) : r = 15,84
+  et 20,5 sortent avec de l'encre EN TROP dès k = 100 (+400 à +700 px), ~1 % à k = 600, 1,3 % à k = 1000, la page
+  NOIRE à k = 10⁵ ; r = 7,3, 12, 50,3, 158,4 et 1 584 restent justes à toutes ces échelles, et le même disque écrit
+  en coordonnées de page (`scale(1)`, r = 15 840) aussi. Ce n'est donc pas la taille des nombres (B59) mais un
+  défaut de Skia sur l'arc sous une échelle forte, selon le rayon local. B59 le ferme dès que le trait est recalé
+  (le disque à cheval devient un polygone) ; RESTE ouvert pour un trait COURT dont toute l'étendue écrite tient sous
+  16 cadres — une pastille de rayon 16 vue entre ×100 et ×1 280 n'est ni recalée ni fenêtrée, et sort en arc.
+  Remède pressenti : écrire en polygone inscrit (0,01 unité de sortie, comme B58) tout disque dont `k · r` dépasse
+  un cadre, quand la sortie connaît `polygone` — bit gardé à k = 1 pour tout rayon sous 1 280 px. Scripts de
+  mesure : scratchpad de la tranche (`py/disque.mjs`, `py/bisect.mjs` : dans le vrai fichier noir de C1, UN seul
+  disque, r = 15,84, noircit la page).
+- [x] **B59 — SOLDÉE (2026-10-15, tranche `b59-origines`).** Le défaut était plus large que la dette ne le disait : à
+  ×10⁶, aux deux positions du trait ajoutées au banc (il n'en essayait qu'une), Quartz, poppler et pdf.js peignaient
+  FAUX eux aussi (bord déplacé de ~27 px, 10 à 18 % d'encre en trop), Chrome rendait la page entière noire.
+  Remède en deux pièces, dans `vectoriel.ts` : (1) `recalerPresDuCadre` — l'origine locale d'un trait passe au point
+  qui tombe au CENTRE du cadre (translation pure, plans de coupe de B58 décalés du même vecteur), seulement quand
+  elle en est à plus de 16 cadres OU que le trait s'écrit à plus de 16 cadres d'elle (`k · (|x| + r)`, second
+  critère demandé par la garde : une ancre dans la page n'empêche pas un disque de 10⁶ px de rayon) ; (2) la FENÊTRE qu'il pose (le cadre élargi de 5 % + 2 px, en repère local) :
+  `emettreContour` y DÉCOUPE les disques et les quads qui la chevauchent (secteur du disque vu de la fenêtre,
+  échantillonné à 0,01 unité de sortie, puis demi-plans) et SAUTE ceux qui en sortent. Le recalage seul ne
+  suffisait pas : un disque de 1,2·10⁷ unités de rayon, même centré, noircissait encore une page dans Chrome.
+  PREUVES : `banc:export-zoom` B et C à trois positions chacun, VERTS dans les 4 lecteurs (0,00 % de trous et
+  d'excès), Chrome redevenu un lecteur comme les autres ; contre-preuves `sans-recalage` (le fichier d'avant :
+  jusqu'à 4,16 % d'excès, pages noires à ×10⁶) et `sans-fenetre` (le recalage seul : 0,5 % d'excès, pages
+  noires) tombent toutes les deux ; base 91968b8 : 9 KO sur ces cas. pdf.js (lu une fois, hors banc, pdfjs-dist
+  4 installé au scratchpad) : 9/9 justes au patch, C2 et C3 faux à la base. Le second critère : `banc:export-zoom`
+  H (en Node, l'ancre SUR le flanc, ×10⁴ à ×10⁶, trois positions, oracle = la géométrie en double) 36/36 lectures
+  justes ; contre-preuve `ancre-seule` : 7/36 fausses, toutes Chrome (13 à 17 % d'excès à ×10⁴, page noire à
+  ×10⁵) — un arc SVG de rayon local 15,84 sous `scale(k)` suffit, disque seul (voir B59-ter). AU BIT sous les deux
+  seuils, le cas courant à k = 1 : 0 différence SVG, flux PDF et fichier PDF sur 2 592 cas (Node, base contre
+  patch, k = 0,37, 1 et 10, trois ancres) ; à k = 1000, les 864 cas sont recalés (étendue > 16 cadres), octets
+  changés, géométrie gardée. Hors du bit, l'écart du recalage, en double : 2·10⁻¹¹ px à k = 1,
+  1,2·10⁻⁷ px à ×10⁶, 2,5·10⁻⁴ px à ×10⁹ ; et avec rotation, 0 désaccord sur 276 000 échantillons de page entre
+  « avec » et « sans fenêtre ». Leçon n°216. RESTE : le devis, dette B59-bis ci-dessus ; l'arc de Chrome, B59-ter. Texte d'origine conservé
+  ci-dessous.
+- [x] ~~**B59 — LE SVG AU FOND DU ZOOM NE SE PEINT PAS FIDÈLEMENT DANS CHROME (2026-10-15, tranche `export-decimales`).**~~
   Un export « Vue actuelle » zoomé d'un trait dessiné à ×1 écrit `translate(-339219.94 16224.16) scale(1000)` à
   ×1000 (`-339860016.88 … scale(1000000)` à ×10⁶) pour des coordonnées LOCALES de quelques unités. Quartz (sips) et
   les deux lecteurs PDF le peignent juste ; Chrome (Skia, qui compose en float32) le rend de façon DÉTERMINISTE pour

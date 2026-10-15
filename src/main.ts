@@ -291,7 +291,7 @@ import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
 import { BLENDS_PDF_CONNUS, ecrirePdf, pdfCercleSelfTest, planifierPdf } from './pdf'
-import { poidsDecimales, saboterCoupeExport, saboterDecimales } from './vectoriel'
+import { poidsDecimales, recalerPresDuCadre, saboterCoupeExport, saboterDecimales, saboterOrigines } from './vectoriel'
 import type {
   CalqueVectoriel,
   InventaireVectoriel,
@@ -30389,7 +30389,8 @@ function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'p
       if (vue !== null && horsCadre(s, vue)) continue
       const ligne = centerlineFor(s.points, tessOptionsFor(s, echelle))
       if (ligne.x.length === 0) continue
-      traits.push({
+      // B59 : l'origine locale recalée près du cadre quand elle en est loin.
+      traits.push(recalerPresDuCadre({
         x: ligne.x,
         y: ligne.y,
         r: ligne.r,
@@ -30403,7 +30404,7 @@ function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'p
         // B58 : les plans de coupe d'un morceau OPAQUE (même condition que
         // l'écran, `netCut` de `tessOptionsFor`) — ses bouts sont tranchés.
         ...(ligne.coupe !== undefined ? { coupe: ligne.coupe } : {}),
-      })
+      }, w, h))
     }
     calques.push({ nom: rec.name, opacite: rec.opacity, blend: rec.blend, traits })
   }
@@ -34997,6 +34998,10 @@ app.ticker.add(
    * rend la formule d'avant, `zeros-entiers` l'ancien retrait de zéros. Hors
    * production. */
   exportDecimalesSabotage: (m: 'aucun' | 'formule-inverse' | 'zeros-entiers') => saboterDecimales(m),
+  /** CONTRE-PREUVES de B59 (`banc:export-zoom`) : `sans-recalage` rend le
+   * fichier d'avant, `sans-fenetre` le recalage seul, `ancre-seule` le seul
+   * critère de l'ancre. Hors production. */
+  exportOriginesSabotage: (m: 'aucun' | 'sans-recalage' | 'sans-fenetre' | 'ancre-seule') => saboterOrigines(m),
   /**
    * CADRE D'EXPORT (vague 7, T8). `region()` est une LECTURE — le mode est-il
    * ouvert, et quel rectangle monde est retenu ; `regionOuvrir` passe par le

@@ -58,6 +58,14 @@ export interface TraitVectoriel {
    * à l'écran (trait entier à embout rond, encre translucide coupée).
    */
   coupe?: CoupesTrait
+  /**
+   * LA FENÊTRE du cadre, en px de DESSIN du repère de `x`/`y` (B59) : posée par
+   * `recalerPresDuCadre` au fond du zoom seulement. Les primitives qui la
+   * chevauchent y sont DÉCOUPÉES, celles qui en sortent tombent : un disque de
+   * 1,2·10⁷ unités de rayon n'écrit plus que les quelques sommets qui touchent la
+   * page. Absente : rien n'est découpé (tout export à k = 1).
+   */
+  fenetre?: readonly [number, number, number, number]
 }
 
 export interface CalqueVectoriel {
@@ -192,6 +200,120 @@ export function poidsDecimales(format: 'svg' | 'pdf', k: number): number {
   return t[decimalesPour(k)]! / t[1]!
 }
 
+// ------------------------------------------------- l'origine près du cadre (B59)
+
+/**
+ * L'ORIGINE LOCALE D'UN TRAIT, RECALÉE PRÈS DU CADRE (B59).
+ *
+ * Un point du fichier vaut `T + k · R(deg) · p` : `T` (`tx`, `ty`) est la place
+ * de l'origine du trait dans la page, `p` un point de la ligne centrale en px de
+ * DESSIN. Au fond du zoom, l'origine est très loin de la page — à ×10⁶ d'un
+ * trait dessiné à ×1, `T` vaut ~3,4·10⁸ pour des `p` de quelques centaines —, et
+ * le point VISIBLE naît d'une ANNULATION entre deux grands nombres. Un lecteur
+ * qui pose ses chemins en float32 (pas de ~32 unités vers 3,4·10⁸) le rendait
+ * juste, déplacé, ou la page entière noire, selon la position exacte du trait
+ * (mesuré) : Chrome (Skia) dès ×1000, et à ×10⁶ TOUS les lecteurs essayés —
+ * Quartz, poppler et pdf.js aussi (bord déplacé de ~27 px, 10 à 18 % d'encre en
+ * trop), qu'une seule position essayée disait justes.
+ *
+ * Le remède est une TRANSLATION PURE du repère local : l'origine passe au point
+ * `p₀` qui tombe au CENTRE du cadre, les coordonnées deviennent `p − p₀`, et
+ * `T` devient `T + k · R · p₀` — à peu près le centre de la page. La géométrie
+ * ne change pas (les plans de coupe de B58 se décalent du même vecteur) ; les
+ * nombres écrits restent de la taille de la page là où on regarde.
+ *
+ * LE RECALAGE SEUL NE SUFFIT PAS : un disque du trait garde son rayon, et à
+ * ×10⁶ celui d'un trait de 24 px en vaut 1,2·10⁷ unités de page — Skia le
+ * peignait encore faux (page noire, mesuré), même centré. D'où la FENÊTRE posée
+ * ici et appliquée par `emettreContour` : ce qui en sort tombe, ce qui la
+ * chevauche y est découpé.
+ *
+ * SEULEMENT QUAND IL LE FAUT, et sur DEUX critères, chacun à `16 ·` (grand côté
+ * du cadre) : l'ancre `T` loin du centre, OU des primitives qui s'écrivent loin
+ * d'elle (`k · (|x| + r)`, `k · (|y| + r)`) — une ancre près du cadre n'empêche
+ * pas un disque de 10⁶ px de rayon ni un centre à 10⁷ px (garde de B59 ; mesuré :
+ * l'ancre sur le flanc d'un trait de rayon 15,84, Chrome peint 13 à 17 %
+ * d'encre en trop à ×10⁴ et la page noire à ×10⁵, `banc:export-zoom` H). Sous
+ * les deux seuils, l'erreur float32 reste sous 10⁻⁶ du cadre et le trait est
+ * rendu TEL QUEL, sans fenêtre — au bit, donc. C'est le cas courant à k = 1 : un
+ * trait s'y écrit dans sa boîte, près de son ancre. N'est recalé, à k = 1, qu'un
+ * trait de plus de ~16 cadres d'étendue ou dont l'ancre est à plus de ~16
+ * cadres — un trait très long qui traverse la vue, un morceau loin de l'ancre de
+ * son trait d'origine —, et il le faut, pour la même raison.
+ */
+const RECALAGE_SEUIL = 16
+
+/** CONTRE-PREUVES de `banc:export-zoom` (B59). Hors production : seul
+ * `__encre` l'écrit.
+ *  - `sans-recalage` : le fichier d'avant, origine où elle était ;
+ *  - `sans-fenetre` : l'origine recalée, mais les primitives écrites ENTIÈRES —
+ *    le recalage seul, qui ne suffisait pas (mesuré : Chrome noircissait encore
+ *    une page à ×10⁶, sous un disque de 10⁷ unités de rayon) ;
+ *  - `ancre-seule` : le seul critère de l'ancre, sans celui de l'étendue. */
+let sabotageOrigines: 'aucun' | 'sans-recalage' | 'sans-fenetre' | 'ancre-seule' = 'aucun'
+export function saboterOrigines(m: 'aucun' | 'sans-recalage' | 'sans-fenetre' | 'ancre-seule'): void {
+  sabotageOrigines = m
+}
+
+export function recalerPresDuCadre(t: TraitVectoriel, w: number, h: number): TraitVectoriel {
+  const cx = w / 2
+  const cy = h / 2
+  const seuil = RECALAGE_SEUIL * Math.max(w, h, 1)
+  if (sabotageOrigines === 'sans-recalage' || !(t.k > 0)) return t
+  if (Math.abs(t.tx - cx) <= seuil && Math.abs(t.ty - cy) <= seuil) {
+    if (sabotageOrigines === 'ancre-seule') return t
+    // L'ancre est près du cadre : le trait s'écrit-il près d'elle ?
+    let m = 0
+    for (let i = 0; i < t.x.length; i++) {
+      const e = Math.max(Math.abs(t.x[i]!), Math.abs(t.y[i]!)) + Math.max(0, t.r[i]!)
+      if (e > m) m = e
+    }
+    if (!(t.k * m > seuil)) return t
+  }
+  // p₀ = R(−deg) · (centre − T) / k : le point local qui tombe au centre.
+  const rad = (t.deg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const dx = (cx - t.tx) / t.k
+  const dy = (cy - t.ty) / t.k
+  const x0 = cos * dx + sin * dy
+  const y0 = -sin * dx + cos * dy
+  const n = t.x.length
+  const x = new Float64Array(n)
+  const y = new Float64Array(n)
+  for (let i = 0; i < n; i++) {
+    x[i] = t.x[i]! - x0
+    y[i] = t.y[i]! - y0
+  }
+  // La NOUVELLE translation se calcule depuis `p₀` arrondi tel qu'il est, pas
+  // posée au centre : c'est elle qui garde la géométrie identique.
+  const tx = t.tx + t.k * (cos * x0 - sin * y0)
+  const ty = t.ty + t.k * (sin * x0 + cos * y0)
+  const decale = (p: NonNullable<CoupesTrait['debut']> | null) => (p === null ? null : { ...p, px: p.px - x0, py: p.py - y0 })
+  const coupe = t.coupe === undefined ? undefined : { ...t.coupe, debut: decale(t.coupe.debut), fin: decale(t.coupe.fin) }
+  if (sabotageOrigines === 'sans-fenetre') return { ...t, x, y, tx, ty, ...(coupe !== undefined ? { coupe } : {}) }
+  // LA FENÊTRE, dans le repère local recalé : la boîte des quatre coins de la
+  // page ramenés par `R(−deg) · (coin − T′) / k`, élargie de 5 % et de 2 px de
+  // page — elle CONTIENT le cadre, si bien que ce qu'on découpe hors d'elle ne
+  // se voit pas.
+  const marge = 0.05 * Math.max(w, h) + 2
+  let fx0 = Infinity
+  let fy0 = Infinity
+  let fx1 = -Infinity
+  let fy1 = -Infinity
+  for (const [px, py] of [[-marge, -marge], [w + marge, -marge], [w + marge, h + marge], [-marge, h + marge]] as const) {
+    const ux = (px - tx) / t.k
+    const uy = (py - ty) / t.k
+    const lx = cos * ux + sin * uy
+    const ly = -sin * ux + cos * uy
+    if (lx < fx0) fx0 = lx
+    if (lx > fx1) fx1 = lx
+    if (ly < fy0) fy0 = ly
+    if (ly > fy1) fy1 = ly
+  }
+  return { ...t, x, y, tx, ty, fenetre: [fx0, fy0, fx1, fy1], ...(coupe !== undefined ? { coupe } : {}) }
+}
+
 // -------------------------------------------------- le producteur de contours
 
 /** Ce que le format sait écrire. Le producteur ne connaît que ça — il ne sait
@@ -279,6 +401,75 @@ function trancher(cnt: number, px: number, py: number, nx: number, ny: number): 
   return out
 }
 
+/** Un disque ENTIER en polygone inscrit dans `tcA` (angles croissants), à
+ * `tol` du cercle — le polygone des bouts tranchés de B58. */
+function disqueEntier(x: number, y: number, r: number, tol: number): number {
+  const c = 1 - tol / r
+  const N = Math.min(1024, Math.max(16, c > -1 ? Math.ceil(Math.PI / Math.acos(c)) : 16))
+  tamponsCoupe(N * 2 + 16)
+  for (let k = 0; k < N; k++) {
+    const a = (2 * Math.PI * k) / N
+    tcAx[k] = x + Math.cos(a) * r
+    tcAy[k] = y + Math.sin(a) * r
+  }
+  return N
+}
+
+/**
+ * Un disque qui CHEVAUCHE la fenêtre (B59), en polygone dans `tcA`, AVANT le
+ * découpage par la fenêtre : seulement ce qui peut la toucher, pour que les
+ * nombres restent de la taille de la page.
+ *  - la fenêtre entière dans le disque : la fenêtre elle-même ;
+ *  - le centre dans la fenêtre : le cercle entier (le rayon y est alors de
+ *    l'ordre de la fenêtre) ;
+ *  - sinon : le SECTEUR qui la voit — les angles de ses quatre coins vus du
+ *    centre, échantillonnés à `tol` du cercle, plus le centre. La fenêtre est
+ *    tout entière dans ce secteur, donc secteur ∩ fenêtre = disque ∩ fenêtre.
+ */
+function disqueDansFenetre(x: number, y: number, r: number, tol: number, f: readonly [number, number, number, number]): number {
+  const coins = [[f[0], f[1]], [f[2], f[1]], [f[2], f[3]], [f[0], f[3]]] as const
+  if (coins.every(([u, v]) => Math.hypot(u - x, v - y) <= r)) {
+    tamponsCoupe(16)
+    coins.forEach(([u, v], k) => {
+      tcAx[k] = u
+      tcAy[k] = v
+    })
+    return 4
+  }
+  if (x >= f[0] && x <= f[2] && y >= f[1] && y <= f[3]) return disqueEntier(x, y, r, tol)
+  const a0 = Math.atan2(coins[0][1] - y, coins[0][0] - x)
+  let lo = 0
+  let hi = 0
+  for (const [u, v] of coins) {
+    let d = Math.atan2(v - y, u - x) - a0
+    while (d > Math.PI) d -= 2 * Math.PI
+    while (d <= -Math.PI) d += 2 * Math.PI
+    if (d < lo) lo = d
+    if (d > hi) hi = d
+  }
+  const c = 1 - tol / r
+  const pas = c > -1 ? 2 * Math.acos(c) : Math.PI / 8
+  const m = Math.min(8192, Math.max(2, Math.ceil((hi - lo) / pas) + 1))
+  tamponsCoupe(m * 2 + 16)
+  for (let k = 0; k < m; k++) {
+    const a = a0 + lo + ((hi - lo) * k) / (m - 1)
+    tcAx[k] = x + Math.cos(a) * r
+    tcAy[k] = y + Math.sin(a) * r
+  }
+  tcAx[m] = x
+  tcAy[m] = y
+  return m + 1
+}
+
+/** `tcA` découpé par les quatre bords de la fenêtre. */
+function trancherFenetre(cnt: number, f: readonly [number, number, number, number]): number {
+  let c = trancher(cnt, f[0], 0, 1, 0)
+  if (c >= 3) c = trancher(c, f[2], 0, -1, 0)
+  if (c >= 3) c = trancher(c, 0, f[1], 0, 1)
+  if (c >= 3) c = trancher(c, 0, f[3], 0, -1)
+  return c
+}
+
 /** Émet `tcA` (n sommets) en polygone, ramené au sens de référence s'il le
  * fallait — l'aire signée est MESURÉE, comme pour les quads. */
 function emettrePolygone(sortie: (xs: Float64Array, ys: Float64Array, n: number) => void, cnt: number): boolean {
@@ -338,40 +529,44 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
   }
   const rDeb = n > 0 ? t.r[0]! : 0
   const rFin = n > 0 ? t.r[n - 1]! : 0
+  // LA FENÊTRE du cadre (B59), au fond du zoom seulement : cf. `TraitVectoriel.fenetre`.
+  const fen = t.fenetre !== undefined && poly !== undefined ? t.fenetre : undefined
+  const tol = TOLERANCE_COUPE / (t.k > 0 ? t.k : 1)
   let arc = 0
   for (let i = 0; i < n; i++) {
     if (coupe !== undefined && i > 0) arc += Math.hypot(t.x[i]! - t.x[i - 1]!, t.y[i]! - t.y[i - 1]!)
     const r = t.r[i]!
     if (!(r > 0)) continue
-    if (coupe !== undefined && poly !== undefined) {
-      if ((i === 0 && coupe.sauteDebut) || (i === n - 1 && coupe.sauteFin)) continue
-      const x = t.x[i]!
-      const y = t.y[i]!
+    if (coupe !== undefined && ((i === 0 && coupe.sauteDebut) || (i === n - 1 && coupe.sauteFin))) continue
+    const x = t.x[i]!
+    const y = t.y[i]!
+    // Hors de la fenêtre : rien à écrire. À CHEVAL : découpé ci-dessous.
+    let aCheval = false
+    if (fen !== undefined) {
+      if (x + r < fen[0] || x - r > fen[2] || y + r < fen[1] || y - r > fen[3]) continue
+      aCheval = x - r < fen[0] || x + r > fen[2] || y - r < fen[1] || y + r > fen[3]
+    }
+    let hS = r
+    let hE = r
+    if (coupe !== undefined) {
       const clampS = S !== null && (infini || arc < (S.fourni ? fenetreFournie(r, arcTotal, rFin) : r))
       const clampE = E !== null && (infini || arcTotal - arc < (E.fourni ? fenetreFournie(r, arcTotal, rDeb) : r))
-      const hS = clampS ? (x - S.px) * S.nx + (y - S.py) * S.ny : r
-      const hE = clampE ? (x - E.px) * E.nx + (y - E.py) * E.ny : r
-      if (hS < r || hE < r) {
-        // Le disque devient un polygone INSCRIT (angles croissants : le sens de
-        // référence), assez fin pour que la corde reste à `TOLERANCE_COUPE` du
-        // cercle en unités de sortie, puis tranché par son ou ses plans.
-        const tol = TOLERANCE_COUPE / (t.k > 0 ? t.k : 1)
-        const c = 1 - tol / r
-        const N = Math.min(1024, Math.max(16, c > -1 ? Math.ceil(Math.PI / Math.acos(c)) : 16))
-        tamponsCoupe(N * 2 + 8)
-        for (let k = 0; k < N; k++) {
-          const a = (2 * Math.PI * k) / N
-          tcAx[k] = x + Math.cos(a) * r
-          tcAy[k] = y + Math.sin(a) * r
-        }
-        let cnt = N
-        if (hS < r) cnt = trancher(cnt, S!.px, S!.py, S!.nx, S!.ny)
-        if (hE < r && cnt >= 3) cnt = trancher(cnt, E!.px, E!.py, E!.nx, E!.ny)
-        if (emettrePolygone(poly, cnt)) emises++
-        continue
-      }
+      if (clampS) hS = (x - S.px) * S.nx + (y - S.py) * S.ny
+      if (clampE) hE = (x - E.px) * E.nx + (y - E.py) * E.ny
     }
-    sortie.disque(t.x[i]!, t.y[i]!, r)
+    if ((hS < r || hE < r || aCheval) && poly !== undefined) {
+      // Le disque devient un polygone INSCRIT (angles croissants : le sens de
+      // référence), assez fin pour que la corde reste à `TOLERANCE_COUPE` du
+      // cercle en unités de sortie, puis tranché par son ou ses plans, puis par
+      // la fenêtre s'il la chevauche.
+      let cnt = aCheval ? disqueDansFenetre(x, y, r, tol, fen!) : disqueEntier(x, y, r, tol)
+      if (hS < r && cnt >= 3) cnt = trancher(cnt, S!.px, S!.py, S!.nx, S!.ny)
+      if (hE < r && cnt >= 3) cnt = trancher(cnt, E!.px, E!.py, E!.nx, E!.ny)
+      if (aCheval && cnt >= 3) cnt = trancherFenetre(cnt, fen!)
+      if (emettrePolygone(poly, cnt)) emises++
+      continue
+    }
+    sortie.disque(x, y, r)
     emises++
   }
   arc = 0
@@ -437,7 +632,17 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
     // trou de la règle non nulle.
     const aire =
       ax * by - bx * ay + (bx * cy - cx * by) + (cx * ey - ex * cy) + (ex * ay - ax * ey)
-    if (coupe !== undefined && poly !== undefined) {
+    // La fenêtre (B59) : hors d'elle, rien ; à cheval, découpé.
+    let aCheval = false
+    if (fen !== undefined) {
+      const qx0 = Math.min(ax, bx, cx, ex)
+      const qx1 = Math.max(ax, bx, cx, ex)
+      const qy0 = Math.min(ay, by, cy, ey)
+      const qy1 = Math.max(ay, by, cy, ey)
+      if (qx1 < fen[0] || qx0 > fen[2] || qy1 < fen[1] || qy0 > fen[3]) continue
+      aCheval = qx0 < fen[0] || qx1 > fen[2] || qy0 < fen[1] || qy1 > fen[3]
+    }
+    if ((coupe !== undefined || aCheval) && poly !== undefined) {
       // « Un coin passe-t-il derrière ce plan ? », dans la LAISSE du quad.
       const derriere = (p: PlanCoupeV | null): boolean =>
         p !== null &&
@@ -447,7 +652,7 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
           (ex - p.px) * p.nx + (ey - p.py) * p.ny < 0)
       const coupeS = S !== null && (infini || arcI < laisseQuad(r0)) && derriere(S)
       const coupeE = E !== null && (infini || arcTotal - arcI < laisseQuad(r0)) && derriere(E)
-      if (coupeS || coupeE) {
+      if (coupeS || coupeE || aCheval) {
         tamponsCoupe(16)
         const sens = aire >= 0
         tcAx[0] = ax
@@ -459,8 +664,9 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
         tcAx[3] = sens ? ex : bx
         tcAy[3] = sens ? ey : by
         let cnt = 4
-        if (coupeS) cnt = trancher(cnt, S.px, S.py, S.nx, S.ny)
-        if (coupeE && cnt >= 3) cnt = trancher(cnt, E.px, E.py, E.nx, E.ny)
+        if (coupeS) cnt = trancher(cnt, S!.px, S!.py, S!.nx, S!.ny)
+        if (coupeE && cnt >= 3) cnt = trancher(cnt, E!.px, E!.py, E!.nx, E!.ny)
+        if (aCheval && cnt >= 3) cnt = trancherFenetre(cnt, fen!)
         if (emettrePolygone(poly, cnt)) emises++
         continue
       }
