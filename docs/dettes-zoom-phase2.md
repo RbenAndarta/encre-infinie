@@ -1378,6 +1378,16 @@
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
+- [ ] **B59 — LE SVG AU FOND DU ZOOM NE SE PEINT PAS FIDÈLEMENT DANS CHROME (2026-10-15, tranche `export-decimales`).**
+  Un export « Vue actuelle » zoomé d'un trait dessiné à ×1 écrit `translate(-339219.94 16224.16) scale(1000)` à
+  ×1000 (`-339860016.88 … scale(1000000)` à ×10⁶) pour des coordonnées LOCALES de quelques unités. Quartz (sips) et
+  les deux lecteurs PDF le peignent juste ; Chrome (Skia, qui compose en float32) le rend de façon DÉTERMINISTE pour
+  un fichier donné mais dépendante des nombres exacts : selon la position du trait, juste, 4 % d'encre en trop, ou
+  la page entière noire (mesuré, trois rendus par fichier). Juste à ×10. Remède pressenti : REBASER l'origine locale
+  de chaque trait près du cadre (`tx`, `ty` et les coordonnées décalées d'un même point), pour que les nombres écrits
+  restent de la taille de la page. `banc:export-zoom` déclare ces cas NON JOUÉS (ni verts, ni rouges connus : une
+  dette qui va et vient se dirait « soldée » à tort).
+
 - [x] **B58 — SOLDÉE (2026-10-15, tranche `b58-coupe-export`, option A).** Cause, mesurée le 14/10 : l'écran
   TRANCHE les bouts des morceaux opaques découpés par un plan (`netCut`, passe 3 de `tessellateStroke`) ; l'export,
   qui ne voyait que la ligne centrale (`centerlineFor` → `emettreContour`), posait un disque ENTIER au bout de chaque

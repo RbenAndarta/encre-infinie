@@ -854,7 +854,15 @@ export function lienDuRepere(r: Repere): string {
 }
 
 export function lienDeLaVue(p: Pose): string {
-  const n = (v: number): string => (Number.isInteger(v) ? String(v) : v.toPrecision(12).replace(/0+$/, ''))
+  // Les zéros de queue ne se retirent que DERRIÈRE un point, mantisse d'une
+  // exponentielle comprise : dès |v| ≥ 1e11, `toPrecision(12)` d'un non-entier
+  // n'a plus de point, et le retrait d'avant écrivait 100000000000,4 « 1 ».
+  const n = (v: number): string => {
+    if (Number.isInteger(v)) return String(v)
+    const [m, e] = v.toPrecision(12).split('e')
+    const court = m!.includes('.') ? m!.replace(/\.?0+$/, '') : m!
+    return e === undefined ? court : `${court}e${e}`
+  }
   const base = `${location.origin}${location.pathname}${location.search}#v=${n(p.x)},${n(p.y)},${n(p.zoom)}`
   return p.angle === 0 ? base : `${base},${n(p.angle)}`
 }

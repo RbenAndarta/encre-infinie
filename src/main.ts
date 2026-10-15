@@ -291,7 +291,7 @@ import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
 import { BLENDS_PDF_CONNUS, ecrirePdf, pdfCercleSelfTest, planifierPdf } from './pdf'
-import { saboterCoupeExport } from './vectoriel'
+import { poidsDecimales, saboterCoupeExport, saboterDecimales } from './vectoriel'
 import type {
   CalqueVectoriel,
   InventaireVectoriel,
@@ -30457,6 +30457,10 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
   const connus = format === 'pdf' ? BLENDS_PDF_CONNUS : BLENDS_SVG
   let traits = 0
   let pointsBruts = 0
+  let pointsPonderes = 0
+  // L'échelle de `sourceVectorielle`, la même : `k = echelle / drawZoom` décide
+  // des décimales d'un trait, donc de son poids dans le fichier.
+  const echelle = cadre === 'vue' ? camera.zoom : 1
   let gommes = 0
   let alphaLock = 0
   let doux = 0
@@ -30497,10 +30501,11 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     }
     traits++
     pointsBruts += s.points.length / 3
+    pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelle / s.drawZoom)
     if (s.alphaLocked) alphaLock++
     if (s.brush.couverture !== undefined) doux++
   }
-  return { traits, pointsBruts, gommes, alphaLock, ecretes, doux, aplats, images, blendsPerdus, opacitesGroupe }
+  return { traits, pointsBruts, pointsPonderes, gommes, alphaLock, ecretes, doux, aplats, images, blendsPerdus, opacitesGroupe }
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
@@ -34988,6 +34993,10 @@ app.ticker.add(
   /** CONTRE-PREUVE de B58 (`banc:pdf-union`) : `sans-plan` rend les bouts ronds
    * d'avant le tranchage, `plan-infini` l'option (B) écartée. Hors production. */
   coupeExportSabotage: (m: 'aucun' | 'sans-plan' | 'plan-infini') => saboterCoupeExport(m),
+  /** CONTRE-PREUVE des décimales d'export (`banc:export-zoom`) : `formule-inverse`
+   * rend la formule d'avant, `zeros-entiers` l'ancien retrait de zéros. Hors
+   * production. */
+  exportDecimalesSabotage: (m: 'aucun' | 'formule-inverse' | 'zeros-entiers') => saboterDecimales(m),
   /**
    * CADRE D'EXPORT (vague 7, T8). `region()` est une LECTURE — le mode est-il
    * ouvert, et quel rectangle monde est retenu ; `regionOuvrir` passe par le

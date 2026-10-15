@@ -77,6 +77,9 @@ export interface InventaireVectoriel {
   traits: number
   /** Points de la MAIN (pas de contour) — c'est l'unité du devis. */
   pointsBruts: number
+  /** Les mêmes, PONDÉRÉS par le poids de leurs décimales (`poidsDecimales`) :
+   * c'est sur eux que le devis compte les octets. */
+  pointsPonderes: number
   gommes: number
   alphaLock: number
   ecretes: string[]
@@ -118,28 +121,75 @@ export function mo(octets: number): string {
     : `${Math.round(octets / 1024)} Ko`
 }
 
+/**
+ * CONTRE-PREUVES de `banc:export-zoom` (leçon n°75). Hors production : seul
+ * `__encre` l'écrit.
+ *  - `formule-inverse` : les décimales d'avant (`⌈log₁₀(10 / k)⌉`, bornées à 4) ;
+ *  - `zeros-entiers` : le retrait de zéros d'avant, sans test du point.
+ */
+let sabotageDecimales: 'aucun' | 'formule-inverse' | 'zeros-entiers' = 'aucun'
+export function saboterDecimales(m: 'aucun' | 'formule-inverse' | 'zeros-entiers'): void {
+  sabotageDecimales = m
+}
+
 /** Nombre au plus court, jamais en notation exponentielle : `1e-7` est un
  * nombre valide en SVG mais **pas** en PDF, dont l'analyseur syntaxique ne
  * connaît que les réels décimaux. Une seule fonction pour les deux, donc la
  * plus stricte des deux règles. */
 export function num(v: number, dec: number): string {
   if (!Number.isFinite(v)) return '0'
+  // Au-delà de 1e21, `toFixed` rend une EXPONENTIELLE (« 1e+21 »), que le PDF
+  // refuse. Un f64 n'y a plus de partie fractionnaire : l'entier exact s'écrit
+  // par BigInt.
+  if (Math.abs(v) >= 1e21) return BigInt(v).toString()
   const s = v.toFixed(dec)
   // `-0` et les zéros de queue : trois octets par coordonnée sur un fichier qui
-  // en compte des millions.
-  return s.replace(/\.?0+$/, '').replace(/^-0$/, '0') || '0'
+  // en compte des millions — mais SEULEMENT derrière un point. Sans point
+  // (`dec = 0`), ces zéros sont ceux de l'ENTIER : le retrait d'avant écrivait
+  // 160 « 16 », 800 « 8 », et le devis PDF lisait « Page 128 × 8 pt ».
+  const court = s.includes('.') || sabotageDecimales === 'zeros-entiers' ? s.replace(/\.?0+$/, '') : s
+  return court.replace(/^-0$/, '0') || '0'
 }
 
 /**
  * Décimales du chemin d'un trait. Les coordonnées sont en px de DESSIN et la
- * matrice les multiplie par `k` : c'est donc `k` qui décide combien de
- * décimales valent un dixième d'unité de sortie. Deux unités de part et d'autre
- * d'un même arrondi, c'est la leçon n°50 — on convertit avant d'arrondir.
+ * matrice les multiplie par `k` : un pas de dessin de 0,1 / k vaut un dixième
+ * d'unité de sortie, il faut donc `⌈log₁₀(10·k)⌉` décimales — PLUS quand le
+ * dessin est agrandi. Deux unités de part et d'autre d'un même arrondi, c'est la
+ * leçon n°50 : on convertit avant d'arrondir.
+ *
+ * ⚠️ LA FORMULE D'AVANT ÉTAIT RENVERSÉE (`⌈log₁₀(10 / k)⌉`) : elle retirait des
+ * décimales quand on zoomait. Dès k = 10 — exporter « Vue actuelle » zoomée ×10
+ * sur de l'encre dessinée à ×1 — il n'en restait aucune : un rayon de 8,16 px
+ * s'écrivait 8, soit jusqu'à 0,5 · k unités d'erreur. Bornée à 12 : au-delà, la
+ * mantisse d'un f64 ne porte plus rien de vrai.
  */
 export function decimalesPour(k: number): number {
   if (!(k > 0) || !Number.isFinite(k)) return 2
-  const d = Math.ceil(Math.log10(1 / (0.1 * k)))
-  return Math.max(0, Math.min(4, d))
+  if (sabotageDecimales === 'formule-inverse') return Math.max(0, Math.min(4, Math.ceil(Math.log10(1 / (0.1 * k)))))
+  const d = Math.ceil(Math.log10(10 * k))
+  return Math.max(0, Math.min(DECIMALES_MAX, d))
+}
+
+const DECIMALES_MAX = 12
+
+/**
+ * LE POIDS D'UN POINT SELON SES DÉCIMALES, en octets de fichier par point de la
+ * main — MESURÉ (corpus de 60 traits, 2 400 points, quads tangents, sur la
+ * branche `export-decimales`), indices = nombre de décimales, de 0 à 12. Le
+ * devis lit le RAPPORT au poids à une décimale, celle à laquelle ses
+ * coefficients (`OCTETS_PAR_POINT`) ont été mesurés au semis : un export « Vue
+ * actuelle » zoomé ×10 en porte deux, et pèse deux fois plus.
+ */
+const POIDS_DECIMALES: Readonly<Record<'svg' | 'pdf', readonly number[]>> = {
+  svg: [82.7, 116.4, 137.0, 156.3, 175.3, 194.4, 213.5, 232.6, 251.6, 270.7, 289.8, 308.9, 327.8],
+  pdf: [48.5, 78.4, 95.5, 111.7, 128.2, 141.7, 154.7, 168.1, 180.6, 191.6, 203.5, 216.2, 228.1],
+}
+
+/** Le facteur de poids d'un trait à l'échelle `k`, relatif à une décimale. */
+export function poidsDecimales(format: 'svg' | 'pdf', k: number): number {
+  const t = POIDS_DECIMALES[format]
+  return t[decimalesPour(k)]! / t[1]!
 }
 
 // -------------------------------------------------- le producteur de contours
@@ -442,7 +492,7 @@ export function planifierVectoriel(
 ): PlanVectoriel {
   const traits = inv.traits
   const points = inv.pointsBruts
-  const octets = points * fmt.octetsParPoint
+  const octets = inv.pointsPonderes * fmt.octetsParPoint
   const av: string[] = []
   const pertes: string[] = []
   const avertir = (detail: string, court: string): void => { av.push(detail); pertes.push(`⚠ ${court}`) }
