@@ -2682,8 +2682,8 @@
       }
       /* Ø 18, gris : le glyphe ⌄ ; dès deux calques choisis, l'accent et le
          compte. Le bleu sous le chiffre blanc est `--accent-appui`, le jeton qui
-         porte la lisibilité du blanc (4,91:1, cf. T9). Désactivé, il garde sa
-         pleine opacité : c'est un indicateur gris, pas un réglage éteint. */
+         porte la lisibilité du blanc (4,91:1, cf. T9). Il ouvre le menu de lot
+         (T6) et n'est donc plus jamais désactivé. */
       #calques .entete .lot {
         flex: none;
         min-width: 18px;
@@ -2702,9 +2702,6 @@
         letter-spacing: 0;
         font-variant-numeric: tabular-nums;
       }
-      #calques .entete .lot:disabled {
-        opacity: 1;
-      }
       #calques .entete .lot.multi {
         background: var(--accent-appui);
         color: var(--sur-accent);
@@ -2718,18 +2715,6 @@
         padding: 0 8px;
         background: var(--accent-appui);
         color: var(--sur-accent);
-        margin-right: 6px;
-      }
-      /* pilule « Grouper » de la sélection multiple (3C) — jusqu'au menu de lot */
-      #calques .entete .sel-chip {
-        width: auto;
-        height: 22px;
-        font-size: 0.6875rem;
-        font-weight: 600;
-        letter-spacing: 0;
-        padding: 0 8px;
-        background: var(--surface-haute);
-        color: var(--texte);
         margin-right: 6px;
       }
       /* LE TOAST EN PILULE (P6, étude UI 3 § 6 et tableau n°10) — la forme des
@@ -3749,7 +3734,8 @@
          modal — le premier posé sur la toile le referme sans dessiner —, il
          n'est donc jamais composé pendant un tracé. */
       #calque-menu,
-      #groupe-menu {
+      #groupe-menu,
+      #lot-menu {
         box-sizing: border-box;
         width: max-content;
         min-width: 208px;
@@ -3766,11 +3752,13 @@
         color: var(--texte);
       }
       #calque-menu > .panneau-corps,
-      #groupe-menu > .panneau-corps {
+      #groupe-menu > .panneau-corps,
+      #lot-menu > .panneau-corps {
         max-height: calc(var(--pose-max-h, 100vh) - 14px);
       }
       #calque-menu button,
-      #groupe-menu button {
+      #groupe-menu button,
+      #lot-menu button {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -3788,11 +3776,13 @@
         white-space: nowrap;
       }
       #calque-menu button:hover:not(:disabled),
-      #groupe-menu button:hover:not(:disabled) {
+      #groupe-menu button:hover:not(:disabled),
+      #lot-menu button:hover:not(:disabled) {
         background: var(--surface);
       }
       #calque-menu button.danger,
-      #groupe-menu button.danger {
+      #groupe-menu button.danger,
+      #lot-menu button.danger {
         color: var(--danger);
       }
       #calque-menu .coche {
@@ -3823,10 +3813,20 @@
           linear-gradient(to bottom left, transparent calc(50% - 1px), var(--ombre-45) calc(50% - 1px), var(--ombre-45) 50%, transparent 50%) bottom / 100% 50% no-repeat,
           var(--panneau);
       }
-      #calque-menu .filet {
+      #calque-menu .filet,
+      #lot-menu .filet {
         height: 1px;
         margin: 4px 10px;
         background: var(--surface-haute);
+      }
+      /* LE MENU DE LOT (A1, Calques T6) : icône au trait à GAUCHE, libellé à
+         sa suite (le menu d'options, lui, porte ses coches à droite). */
+      #lot-menu button {
+        justify-content: flex-start;
+        gap: 10px;
+      }
+      #lot-menu button svg {
+        flex: none;
       }
 
       /* ————— Barre de sélection (lasso actif, 3C) ————— */

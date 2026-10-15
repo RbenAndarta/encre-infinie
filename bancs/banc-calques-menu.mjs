@@ -715,8 +715,9 @@ await jouer('MENU D’OPTIONS DU CALQUE (bloc 7, Calques T2)', async (j) => {
         j.cas('(M) menu de groupe : à 8 px du panneau, ≥ 208, pointe sur l’entête, rayon 12, lignes 32', '8 · 208 · pointe · 12px · 32',
           { ecart: m.ouvert ? pb.x - m.b.r : null, w: m.b?.w, pointeY: m.pointeY, entete: gb, rayon: m.rayon, h: [...new Set((m.seq ?? []).map((x) => Math.round(x.h)))] },
           m.ouvert && proche(pb.x - m.b.r, 8, 0.6) && m.b.w >= 207.5 && proche(m.pointeY, gb, 1.5) && m.rayon === '12px' && m.seq.every((x) => proche(x.h, 32, 0.5)))
-        j.cas('(M) menu de groupe : contenu INCHANGÉ, Supprimer en rouge', 'Renommer · Dissoudre le groupe · Supprimer le groupe (2 calques)', m.textes,
-          JSON.stringify(m.textes) === JSON.stringify(['Renommer', 'Dissoudre le groupe', 'Supprimer le groupe (2 calques)']) && m.seq?.[2]?.couleur === 'rgb(255, 69, 58)')
+        // « Aplatir » y entre en T6 (A6) ; le reste est INCHANGÉ.
+        j.cas('(M) menu de groupe : contenu inchangé, « Aplatir » ajouté (T6), Supprimer en rouge', 'Renommer · Dissoudre le groupe · Aplatir · Supprimer le groupe (2 calques)', m.textes,
+          JSON.stringify(m.textes) === JSON.stringify(['Renommer', 'Dissoudre le groupe', 'Aplatir', 'Supprimer le groupe (2 calques)']) && m.seq?.[3]?.couleur === 'rgb(255, 69, 58)')
         await capture(page, 'groupe')
         await page.keyboard.press('Escape')
         await page.waitForTimeout(150)

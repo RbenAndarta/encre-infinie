@@ -32,6 +32,11 @@ export interface LayerPanelHooks {
   /** `dessinerDansLaCible` : réservé à `brouillon.valider` de l'API (voir
    * `layerOps.onMergeDown`) — le panneau ne le passe jamais. */
   onMergeDown(id: number, o?: { dessinerDansLaCible?: boolean }): void
+  /** FUSION DE LOT (Calques T6) : les calques donnés versés dans le plus bas
+   * d'entre eux, UN pas d'annulation ; un refus ne touche à rien. */
+  onMergeMany(ids: number[]): void
+  /** Duplique chaque calque donné juste au-dessus de lui, UN pas d'annulation. */
+  onDuplicateMany(ids: number[]): void
   onClear(id: number): void
   /**
    * SÉLECTIONNER LE CONTENU du calque (A18) — le « Select Layer Contents » de
@@ -75,6 +80,9 @@ export interface LayerPanelHooks {
   onGroupCreate(ids: number[]): void
   /** Dissout le groupe : les calques restent, les liens partent. */
   onGroupDissolve(gid: number): void
+  /** APLATIT le groupe (A6, Calques T6) : ses calques fusionnés en un seul,
+   * le dossier défait — UN pas d'annulation. */
+  onGroupFlatten(gid: number): void
   /** Œil du groupe (pas d'undo — même décision que l'œil des calques). */
   onGroupToggleVisible(gid: number): void
   onGroupRename(gid: number, name: string): void
@@ -165,6 +173,10 @@ const SVG_CHEVRON =
  * par le CSS (`.pli.replie`). */
 const SVG_CHEVRON_16 =
   '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>'
+/** Les icônes du menu de LOT (A1, Calques T6) : 16, au trait 1,5, en
+ * `currentColor` (le rouge de « Supprimer » compris). */
+const svg16 = (corps: string): string =>
+  `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${corps}</svg>`
 /** La COCHE des bascules du menu d'options (A4, Calques T2) : 14, au trait,
  * à droite de la ligne — elle remplace le « ✓ (désactiver) » écrit dans le
  * libellé. Sa couleur (`--accent`) et sa visibilité sont à la feuille. */
@@ -209,40 +221,24 @@ export function installLayerPanel(
   const title = document.createElement('span')
   title.textContent = 'Calques'
   /**
-   * LE CHEVRON DU TITRE (bloc 7, Calques T1) — la pastille ronde de Procreate,
-   * VISUELLE en T1 : le menu de lot qu'elle ouvrira est la T6. Grise et
-   * désactivée tant qu'aucun calque secondaire n'est choisi (son infobulle dit
-   * comment l'allumer : pas de bouton muet, leçon n°64) ; bleue et CHIFFRÉE dès
-   * la sélection multiple, et alors elle EST la sortie de cette sélection — un
-   * clic désélectionne tout. Elle remplace la pilule « Sélection : N —
-   * annuler » sans perdre ni l'indicateur ni la sortie (règle UX de Reda) ;
-   * « Tout désélectionner » du menu de lot prendra le relais en T6.
+   * LE CHEVRON DU TITRE (bloc 7, Calques T1) — la pastille ronde de Procreate.
+   * Grise sans calque secondaire ; bleue et CHIFFRÉE dès la sélection multiple.
+   * Depuis la T6, elle OUVRE LE MENU DE LOT (A1, le menu « Layers » de
+   * Procreate), toujours : il agit sur la sélection — le calque actif seul, ou
+   * l'actif et ses secondaires. La sortie de la sélection multiple y devient
+   * « Tout désélectionner » (le clic qui désélectionnait, en T1), et la pilule
+   * « Grouper » y entre : aucun indicateur ni aucune sortie ne se perd (règle UX
+   * de Reda). Un clic sur le chevron du menu ouvert le referme seulement.
    */
   const lotBtn = document.createElement('button')
   lotBtn.className = 'lot'
+  lotBtn.setAttribute('aria-haspopup', 'menu')
+  lotBtn.setAttribute('aria-expanded', 'false')
   lotBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
-    if (secondary.size === 0) return
-    secondary.clear()
-    refresh()
-  })
-  // « Grouper » : visible dès qu'une sélection multiple existe — le geste
-  // Procreate (Group sur la sélection). Le groupe se forme à la place du
-  // membre le plus haut, les autres remontent se coller dessous. Elle RESTE
-  // jusqu'à la T6 (Calques T1) : c'est la seule voie pour grouper une
-  // sélection quelconque, et son entrée de menu de lot n'existe pas encore.
-  const groupChip = document.createElement('button')
-  groupChip.className = 'sel-chip'
-  groupChip.textContent = 'Grouper'
-  groupChip.style.display = 'none'
-  groupChip.title = 'Réunir les calques sélectionnés dans un groupe (dossier)'
-  groupChip.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    const ids = groupIds()
-    secondary.clear()
-    hooks.onGroupCreate(ids)
+    if (lotAuPose) return // ouvert au posé : la capture du document l'a refermé
+    openLotMenu()
   })
   // indicateur Solo : visible dès qu'un Solo est actif, cliquer = sortir
   const soloChip = document.createElement('button')
@@ -263,7 +259,7 @@ export function installLayerPanel(
     e.preventDefault()
     hooks.onAdd()
   })
-  header.append(title, lotBtn, groupChip, soloChip, addBtn)
+  header.append(title, lotBtn, soloChip, addBtn)
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
@@ -563,6 +559,7 @@ export function installLayerPanel(
       gm.style.display = 'none'
       placementGroupMenu.liberer()
     }
+    if (document.getElementById('lot-menu')) fermerLotMenu()
   }
   // Échap ferme toujours ce qui flotte
   window.addEventListener('keydown', (e) => {
@@ -756,6 +753,9 @@ export function installLayerPanel(
   }
   gmenuItem('Renommer', (gid) => gRenamers.get(gid)?.())
   gmenuItem('Dissoudre le groupe', (gid) => hooks.onGroupDissolve(gid))
+  // FLATTEN de Procreate (A6, Calques T6) : le groupe devient UN calque.
+  gmenuItem('Aplatir', (gid) => hooks.onGroupFlatten(gid)).title =
+    'Fusionne les calques du groupe en un seul et défait le dossier (un seul pas d’annulation)'
   const gDelBtn = gmenuItem('Supprimer le groupe', (gid) => {
     const ms = stack.membersOf(gid)
     secondary.clear()
@@ -779,6 +779,127 @@ export function installLayerPanel(
   }
 
   /**
+   * ——— LE MENU DE LOT (A1, Calques T6) ———
+   * Le menu « Layers » de Procreate, ouvert par le chevron du titre et posé
+   * dessous : il agit sur la SÉLECTION (`groupIds` : l'actif, ses secondaires).
+   * Ordre Procreate, icônes au trait à gauche, destructif en rouge en dernier ;
+   * une entrée impossible reste visible, grisée, et son infobulle dit pourquoi
+   * (leçon n°64). « Exporter » n'y est pas : il n'existe pas d'export par
+   * calque. Même habillage, mêmes portes que le menu d'options (Échap, clic
+   * ailleurs, repli du panneau).
+   */
+  const lotMenu = document.createElement('div')
+  lotMenu.id = 'lot-menu'
+  lotMenu.setAttribute('role', 'menu')
+  lotMenu.setAttribute('aria-label', 'Calques sélectionnés')
+  document.body.appendChild(lotMenu)
+  const lotCorps = document.createElement('div')
+  lotCorps.className = 'panneau-corps'
+  lotMenu.appendChild(lotCorps)
+  const placementLotMenu = placerPanneau(lotMenu, {
+    ancre: () => lotBtn,
+    cote: 'bas',
+    pointe: true,
+    ouvert: () => lotMenu.style.display === 'block',
+  })
+  function fermerLotMenu(): void {
+    if (lotMenu.style.display !== 'block') return
+    lotMenu.style.display = 'none'
+    placementLotMenu.liberer()
+    lotBtn.setAttribute('aria-expanded', 'false')
+  }
+  const lotItem = (icone: string, label: string, fn: (ids: number[]) => void): HTMLButtonElement => {
+    const b = document.createElement('button')
+    b.setAttribute('role', 'menuitem')
+    b.insertAdjacentHTML('beforeend', svg16(icone))
+    const lib = document.createElement('span')
+    lib.className = 'lib'
+    lib.textContent = label
+    b.append(lib)
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (b.disabled) return
+      const ids = groupIds()
+      fermerLotMenu()
+      fn(ids)
+    })
+    lotCorps.appendChild(b)
+    return b
+  }
+  // « Tout sélectionner » / « Tout désélectionner » : UNE entrée qui bascule,
+  // comme Procreate — dès qu'un secondaire existe, elle est la SORTIE.
+  const tousBtn = lotItem('<rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" stroke-dasharray="2.2 2"/>', 'Tout sélectionner', () => {
+    if (secondary.size > 0) secondary.clear()
+    else for (const l of stack.layers()) if (l.id !== stack.activeId) secondary.add(l.id)
+    refresh()
+  })
+  filet(lotCorps)
+  const grouperBtn = lotItem('<path d="M2.75 4.5a1 1 0 0 1 1-1h2.75l1.5 1.5h4.25a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-8.5a1 1 0 0 1-1-1Z"/>', 'Grouper', (ids) => {
+    secondary.clear()
+    hooks.onGroupCreate(ids)
+  })
+  // La sélection n'est vidée qu'au SUCCÈS, par l'hôte : un refus ne touche à
+  // rien, pas même à la sélection (leçon n°174).
+  const fusionLotBtn = lotItem('<path d="M8 2.75v7M5.25 7 8 9.75 10.75 7M3 13.25h10"/>', 'Fusionner', (ids) => hooks.onMergeMany(ids))
+  filet(lotCorps)
+  const dupLotBtn = lotItem('<rect x="5.25" y="5.25" width="8" height="8" rx="1.5"/><path d="M10.75 2.75h-6.5a1.5 1.5 0 0 0-1.5 1.5v6.5"/>', 'Dupliquer', (ids) => hooks.onDuplicateMany(ids))
+  filet(lotCorps)
+  const supLotBtn = lotItem('<path d="M3 4.5h10M6.25 4.5V3.25a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 .75.75V4.5M4.5 4.5l.6 8.1a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.1"/>', 'Supprimer', (ids) => {
+    secondary.clear()
+    hooks.onDeleteMany(ids)
+  })
+  supLotBtn.classList.add('danger')
+  lotMenu.addEventListener('pointerdown', (e) => e.stopPropagation())
+
+  /** L'état du menu de lot, relu au document à chaque ouverture et à chaque
+   * `refresh` (un ⌘Z sous le menu ouvert). */
+  function refreshLotMenu(): void {
+    const ids = groupIds()
+    const n = ids.length
+    const total = stack.count()
+    const lib = (b: HTMLButtonElement, t: string): void => {
+      b.querySelector('.lib')!.textContent = t
+    }
+    const auMoinsDeux = 'Choisis au moins deux calques (⌘clic sur une autre rangée)'
+    lib(tousBtn, secondary.size > 0 ? 'Tout désélectionner' : 'Tout sélectionner')
+    possible(
+      tousBtn,
+      secondary.size > 0 || total > 1,
+      secondary.size > 0 ? 'Ne garder que le calque actif (sortir de la sélection multiple)' : 'Sélectionner tous les calques',
+      'Un seul calque : rien d’autre à sélectionner',
+    )
+    possible(
+      grouperBtn,
+      n >= 2 && ids.every((id) => stack.groupOf(id) === null),
+      `Réunit les ${n} calques sélectionnés dans un groupe`,
+      n < 2 ? auMoinsDeux : 'Un des calques est déjà dans un groupe — pas de groupes imbriqués',
+    )
+    possible(fusionLotBtn, n >= 2, `Fusionne les ${n} calques sélectionnés dans le plus bas d’entre eux (un seul pas d’annulation)`, auMoinsDeux)
+    possible(
+      dupLotBtn,
+      total + n <= MAX_LAYERS,
+      n > 1 ? `Duplique les ${n} calques sélectionnés, chacun juste au-dessus de lui` : 'Duplique ce calque juste au-dessus',
+      `Plafond de ${MAX_LAYERS} calques : il y en a ${total}`,
+    )
+    possible(
+      supLotBtn,
+      n < total,
+      n > 1 ? `Supprime les ${n} calques sélectionnés (un seul pas d’annulation)` : 'Supprime ce calque',
+      'Un document garde toujours au moins un calque',
+    )
+    lib(supLotBtn, n > 1 ? `Supprimer (${n})` : 'Supprimer')
+  }
+
+  function openLotMenu(): void {
+    closeFloats()
+    lotMenu.style.display = 'block'
+    lotBtn.setAttribute('aria-expanded', 'true')
+    refreshLotMenu()
+    placementLotMenu.actualiser()
+  }
+
+  /**
    * ÉCHAP FERME LE MENU, ET RIEN D'AUTRE (Calques T2). En CAPTURE et consommé,
    * comme le menu d'une carte de brosse (`tools.ts`, `menuEchap`) : sans ça la
    * touche descendait la chaîne de `main.ts` — elle vidait la sélection au
@@ -795,7 +916,7 @@ export function installLayerPanel(
       finApercu()
       if (e.key !== 'Escape') return
       annulerMenuDiffere()
-      if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && blendPop.style.display !== 'flex') return
+      if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && lotMenu.style.display !== 'block' && blendPop.style.display !== 'flex') return
       e.preventDefault()
       e.stopImmediatePropagation()
       closeFloats()
@@ -815,16 +936,21 @@ export function installLayerPanel(
    * comparaison de deux styles, aucune écriture au départ d'un trait.
    */
   let menuAuPose = false
+  /** Le menu de LOT était ouvert au posé (Calques T6) : le clic sur son
+   * chevron, refermé ici, ne le rouvre pas. */
+  let lotAuPose = false
   document.addEventListener(
     'pointerdown',
     (e) => {
       annulerMenuDiffere()
-      menuAuPose = menu.style.display === 'block' || gmenu.style.display === 'block'
+      lotAuPose = lotMenu.style.display === 'block'
+      menuAuPose = menu.style.display === 'block' || gmenu.style.display === 'block' || lotAuPose
       if (!menuAuPose) return
-      if (e.target instanceof Node && (menu.contains(e.target) || gmenu.contains(e.target))) return
+      if (e.target instanceof Node && (menu.contains(e.target) || gmenu.contains(e.target) || lotMenu.contains(e.target))) return
       fermerMenu()
       gmenu.style.display = 'none'
       placementGroupMenu.liberer()
+      fermerLotMenu()
     },
     true,
   )
@@ -1424,18 +1550,16 @@ export function installLayerPanel(
       if (id === stack.activeId || !list.some((l) => l.id === id)) secondary.delete(id)
     }
     const nSel = secondary.size + 1
-    lotBtn.disabled = secondary.size === 0
     lotBtn.classList.toggle('multi', secondary.size > 0)
     if (secondary.size === 0) {
       lotBtn.innerHTML = SVG_CHEVRON
-      lotBtn.title = 'Sélection multiple : ⌘clic sur une autre rangée'
-      lotBtn.setAttribute('aria-label', 'Aucune sélection multiple')
+      lotBtn.title = 'Menu des calques sélectionnés (⌘clic sur une autre rangée pour en choisir plusieurs)'
+      lotBtn.setAttribute('aria-label', 'Menu des calques sélectionnés')
     } else {
       lotBtn.textContent = String(nSel)
-      lotBtn.title = `${nSel} calques sélectionnés — cliquer pour tout désélectionner`
+      lotBtn.title = `${nSel} calques sélectionnés — menu du lot (fusionner, grouper, dupliquer, supprimer, tout désélectionner)`
       lotBtn.setAttribute('aria-label', lotBtn.title)
     }
-    groupChip.style.display = secondary.size === 0 ? 'none' : ''
     // éviction des vignettes de calques disparus (pas de fuite lente)
     for (const id of [...thumbCache.keys()]) {
       if (!list.some((l) => l.id === id)) thumbCache.delete(id)
@@ -1477,6 +1601,10 @@ export function installLayerPanel(
     if (gmenu.style.display === 'block') {
       refreshGroupMenu()
       if (gmenu.style.display === 'block') placementGroupMenu.actualiser()
+    }
+    if (lotMenu.style.display === 'block') {
+      refreshLotMenu()
+      placementLotMenu.actualiser()
     }
     // Le bloc de fusion retourne devant SA rangée refaite ; plus de rangée (calque
     // supprimé, groupe replié dessus) : il se replie.

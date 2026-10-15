@@ -25905,6 +25905,455 @@ function refuseCalqueVerrouille(id: number, quoi: string): boolean {
   return true
 }
 
+/**
+ * LA FUSION D'UN CALQUE DANS UN AUTRE, EN DEUX TEMPS (menu de lot, Calques T6).
+ * `planFusion` JUGE — tous les refus de « Fusionner vers le bas », chacun dit
+ * par son toast — sans rien toucher ; `fusionnerDans` exécute un plan jugé.
+ * Séparés pour la fusion de LOT (`fusionnerLot`) : N calques versés dans le
+ * plus bas, tous jugés AVANT le premier geste, chacun contre l'état que la
+ * cible AURA à son pas (`CibleFusion`) — un refus en cours de lot laisserait
+ * sinon une fusion à moitié faite (leçon n°174 : un refus ne touche à rien).
+ */
+interface CibleFusion {
+  encre: boolean
+  opacity: number
+  blend: BlendKind
+  visible: boolean
+  translucide: boolean
+}
+/** Le jugement d'une fusion : ce que l'exécution reprend sans re-juger. `oeil`
+ * = la visibilité que la cible reprend du dessus (`reprendAspect`). */
+interface PlanFusion {
+  bakeClip: boolean
+  reprendAspect: boolean
+  encreBas: boolean
+  oeil: boolean
+}
+
+function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boolean }, cible?: CibleFusion): PlanFusion | null {
+  // Les DEUX calques sont réécrits par une fusion : la source disparaît, la
+  // destination reçoit. Il faut donc interroger les deux, pas seulement celui
+  // qu'on a désigné.
+  if (refuseCalqueVerrouille(id, 'la fusion')) return null
+  if (refuseCalqueVerrouille(belowId, 'la fusion')) return null
+  const haut = stack.layers().find((l) => l.id === id)
+  const reel = stack.layers().find((l) => l.id === belowId)
+  if (!haut || !reel) return null
+  // La cible telle que les pas déjà jugés d'un LOT l'auront faite (son
+  // aspect), ou telle qu'elle est. Le jugement ne touche à rien : un refus
+  // ne touche à rien, pas même à la sélection ou à une transformation en
+  // cours (`clearSelection` est dans `fusionnerDans`).
+  const below = cible ? { ...reel, opacity: cible.opacity, blend: cible.blend, visible: cible.visible } : reel
+  // ÉCRÊTAGE CUIT DANS LES TRAITS. Le drapeau `clip` vit sur le CALQUE :
+  // fusionner le faisait disparaître avec lui et les traits débordaient
+  // de leur base — la fusion altérait le dessin en silence, alors que son
+  // contrat est « visuel préservé » (bug trouvé par Reda). On le rabat
+  // donc au niveau du TRAIT via le verrou alpha, qui a exactement la même
+  // sémantique un cran plus bas : ne déposer d'encre que là où le calque
+  // en a déjà. Les traits migrés étant dessinés APRÈS ceux de la base
+  // (ids en tête), l'alpha de destination au moment du tracé EST celui de
+  // la base. Rien n'est cuit en raster : ça reste vectoriel et valable à
+  // tout zoom.
+  // Exception : si la destination est elle-même écrêtée, les deux calques
+  // appartiennent à la MÊME chaîne et partagent la même base — la fusion
+  // est alors ordinaire, le calque fusionné gardant son propre `clip`.
+  const bakeClip = stack.isClipped(id) && !stack.isClipped(below.id)
+  if (bakeClip) {
+    // La cuisson n'est EXACTE que sur une base OPAQUE. Le blend du verrou
+    // cloue l'alpha de destination (outA = dstA) : sur une base
+    // translucide, la couleur de la base disparaît sous les traits migrés
+    // — mesuré, 53/53 pixels changés, le vert d'un surligneur remplacé
+    // par du papier. Or ne PAS cuire redonne le débord. Aucune des deux
+    // options ne préserve le visuel : on refuse plutôt que d'abîmer le
+    // dessin en silence (trouvé par la garde).
+    const baseTranslucide = cible
+      ? cible.translucide
+      : strokes.some((s) => s.layerId === below.id && !s.deleted && !s.erase && s.alpha < 1)
+    if (baseTranslucide) {
+      toast('Fusion impossible : la base contient de l’encre translucide — l’écrêtage ne peut pas être conservé sans altérer les couleurs')
+      return null
+    }
+  } else if (stack.isClipped(below.id)) {
+    // Cas miroir : une source NON écrêtée hériterait de l'écrêtage de la
+    // destination — son contenu serait masqué alors qu'il ne l'était pas.
+    // Rien ne permet de l'en exempter (il n'existe pas de dé-verrou
+    // alpha), donc on refuse au lieu d'altérer.
+    toast('Fusion impossible : le calque du dessous est écrêté — le contenu fusionné serait masqué par sa base alors qu’il ne l’est pas')
+    return null
+  }
+  /**
+   * FLOU (vague 9, T5) — TROISIÈME refus de la même famille, et le même bug
+   * exactement : un attribut porté par le CALQUE que la fusion ferait
+   * disparaître ou apparaître en silence, alors que son contrat est « visuel
+   * préservé » (le commentaire dix lignes plus bas).
+   *
+   * Les deux sens cassent :
+   *  - source floutée, destination nette → les traits renaissent sur la
+   *    destination, qui n'a pas de flou : **le flou disparaît** ;
+   *  - source nette, destination floutée → les traits migrés héritent du flou
+   *    de la destination : **du net devient flou**.
+   *
+   * Rien ne permet de le rabattre au niveau du trait, contrairement à
+   * l'écrêtage : un flou n'a AUCUNE expression dans « une couleur par trait »
+   * — c'est la raison d'être de la voie R. Donc on refuse plutôt que d'altérer
+   * le dessin sans le dire.
+   *
+   * DEUX flous IDENTIQUES fusionnent SANS mensonge : le calque résultant porte
+   * le même rayon, tout son contenu est flouté comme il l'était. C'est le seul
+   * cas autorisé, et il n'est pas théorique — c'est celui d'un dessin qu'on a
+   * flouté par morceaux puis qu'on range.
+   *
+   * `flouEngage` et non `flouOf` : ce qui compte est ce que le DOCUMENT porte
+   * (leçon n°48), pas ce qu'un aperçu en cours montre à l'écran.
+   */
+  /**
+   * LE MASQUE ENTRE DANS LA COMPARAISON (T9) : deux calques aux MÊMES effets
+   * mais aux masques DIFFÉRENTS ne fusionnent pas sans mentir — le visuel
+   * n'est pas préservable, puisque les effets ne portent pas aux mêmes
+   * endroits. Comparé à part de `fxSignature` parce que le masque n'est pas
+   * un réglage : c'est de la géométrie.
+   */
+  if (
+    stack.fxSignature(id) !== stack.fxSignature(below.id) ||
+    stack.masqueSignature(id) !== stack.masqueSignature(below.id)
+  ) {
+    toast(
+      `Fusion impossible : « ${haut.name} » porte ${stack.fxDescription(id)}${stack.masqueDe(id).length > 0 ? ' (masqué)' : ''} et ` +
+        `« ${below.name} » ${stack.fxDescription(below.id)}${stack.masqueDe(below.id).length > 0 ? ' (masqué)' : ''} — fusionner changerait le dessin. Donne-leur les mêmes effets et le même masque, ou retire-les.`,
+    )
+    return null
+  }
+  /**
+   * L'ASPECT DES DEUX CALQUES (P0, écarts-v1 n°3) — QUATRIÈME refus de la même
+   * famille. L'aspect = opacité, mode de fusion et visibilité (l'œil du calque
+   * ET celui de son groupe ; jamais le Solo, état d'édition qui ferait refuser
+   * toute fusion pendant qu'on isole un calque). Trois réglages portés par le
+   * CALQUE, que la fusion jetait avec le dessus ou imposait depuis le
+   * dessous : un dessus à 40 % ressortait à 100 %, un dessus masqué
+   * réapparaissait, un dessous à 50 % pâlissait le dessus — sans un mot.
+   *
+   * Aucun ne se reporte EXACTEMENT sur les traits : l'opacité d'un calque
+   * s'applique au calque APLATI (`LayerRec.opacity`), alors que 40 % posés sur
+   * chaque trait se recouvrent entre eux (64 % là où deux traits se croisent —
+   * mesuré, `banc:fusion-bas` N1) ; un mode ou un œil n'a aucune expression
+   * par trait. Le contrat :
+   *  - dessus sans encre : la recopie telle quelle, comme avant ;
+   *  - dessous sans encre : fusion, et le calque fusionné REPREND l'aspect du
+   *    dessus là où il diffère du sien — il ne porte plus que l'encre du
+   *    dessus, il se compose donc comme lui. Une impasse : dessus visible,
+   *    dessous dans un groupe masqué (l'œil d'un groupe ne se reprend pas) →
+   *    refus ;
+   *  - les deux encrés : fusion seulement si les DEUX aspects sont neutres
+   *    (Normal, 100 %, visibles) ; sinon refus qui nomme chaque calque fautif
+   *    et le geste qui lève sa faute.
+   * L'œil d'un groupe que les deux calques PARTAGENT n'est pas une faute : il
+   * gouverne le fusionné comme il gouvernait les deux (le fusionné reste dans
+   * le groupe du dessous).
+   * « Sans encre » se lit au DOCUMENT (compteur O(1), leçon n°48) — un calque
+   * qui ne porte que des bandes de gomme est sans encre. Les bandes de gomme
+   * du DESSUS recopiées dans un dessous encré y reçoivent un PLANCHER : elles
+   * ne mordent que l'encre venue avec elles (constat A40, `planchersDesCopies`).
+   *
+   * EXCEPTION NOMMÉE, `dessinerDansLaCible` — passée par `brouillon.valider`
+   * de l'API et par PERSONNE d'autre (ni le panneau ni le QuickMenu ne la
+   * passent, et aucune commande publique ne l'expose). Valider un brouillon, c'est DESSINER DANS LA
+   * CIBLE : une IA qui peint dans un calque de glacis à 60 % doit pouvoir y
+   * verser son brouillon, et l'encre y prend l'aspect de la cible comme un
+   * trait tracé à la main dans ce calque (le comportement d'avant, gardé).
+   * Seul l'aspect du BROUILLON compte alors : neutre, la fusion se fait sans
+   * rien reprendre ni refuser côté cible ; rendu non neutre par l'appelant
+   * (opacité, mode, œil), elle est refusée, cible vide comprise — lui
+   * reprendre l'aspect du brouillon réécrirait les réglages de la cible.
+   * Une exception à l'exception : une cible MASQUÉE (son œil ou celui de son
+   * groupe) refuse — on ne dessine pas dans un calque qu'on ne voit pas.
+   */
+  const groupeMasque = (r: typeof below): boolean => stack.groupOf(r.id)?.visible === false
+  const vu = (r: typeof below): boolean => r.visible && !groupeMasque(r)
+  // L'œil d'un GROUPE que les deux calques PARTAGENT gouverne le fusionné comme
+  // il gouvernait les deux : il ne compte que s'ils ne le partagent pas.
+  const groupeCommun = haut.groupId !== undefined && haut.groupId === below.groupId
+  /** Une faute d'aspect : ce qu'on en dit, et le geste qui la lève —
+   * `neutraliser` (Normal, 100 %, visible), `oeil` (rallumer l'œil, sans
+   * toucher aux réglages), `groupe` (afficher son groupe). */
+  type Faute = { nom: string; dit: string[]; neutraliser: boolean; oeil: boolean; groupe: boolean }
+  const faute = (r: typeof below, groupeCompte: boolean): Faute | null => {
+    const dit: string[] = []
+    if (r.opacity < 1) dit.push(`à ${Math.min(99, Math.round(r.opacity * 100))} %`)
+    if (r.blend !== 'normal') dit.push(`en ${libelleBlend(r.blend)}`)
+    if (!r.visible) dit.push('masqué')
+    const neutraliser = dit.length > 0
+    const groupe = groupeCompte && groupeMasque(r)
+    if (groupe) dit.push('dans un groupe masqué')
+    return dit.length === 0 ? null : { nom: r.name, dit, neutraliser, oeil: false, groupe }
+  }
+  const encreHaut = !stack.isEmpty(id)
+  const encreBas = cible ? cible.encre : !stack.isEmpty(below.id)
+  const dansLaCible = o?.dessinerDansLaCible === true
+  const fautes: Faute[] = []
+  const noter = (f: Faute | null): void => {
+    if (f !== null) fautes.push(f)
+  }
+  if (dansLaCible) {
+    if (encreHaut) {
+      // Seul l'aspect du BROUILLON est une cause — jamais les réglages de la
+      // cible, qu'on ne conseille donc pas de remettre à 100 %. Mais on ne
+      // dessine pas dans un calque qu'on ne voit pas : une cible masquée
+      // refuse, comme le canvas (`pointerdown`) et `refusDeCalqueApi` le
+      // font d'un trait — et comme `brouillon.ouvrir`, dont la cible a pu
+      // être masquée ou changer (`calques.reordonner`) depuis.
+      noter(faute(haut, !groupeCommun))
+      if (!vu(below)) {
+        const dit: string[] = []
+        if (!below.visible) dit.push('masqué')
+        if (groupeMasque(below)) dit.push('dans un groupe masqué')
+        fautes.push({ nom: below.name, dit, neutraliser: false, oeil: !below.visible, groupe: groupeMasque(below) })
+      }
+    }
+  } else if (encreHaut && encreBas) {
+    noter(faute(haut, !groupeCommun))
+    noter(faute(below, !groupeCommun))
+  } else if (encreHaut && vu(haut) && groupeMasque(below)) {
+    fautes.push({ nom: below.name, dit: ['dans un groupe masqué'], neutraliser: false, oeil: false, groupe: true })
+  }
+  if (fautes.length > 0) {
+    // Le geste de chaque faute, au pronom quand il vaut pour toutes, au nom
+    // sinon (« remets « X » en Normal… et affiche le groupe de « Y » »).
+    const un = fautes.length === 1
+    const geste = (fs: Faute[], seul: string, deux: string, nomme: (n: string) => string): string | null =>
+      fs.length === 0 ? null : fs.length === fautes.length ? (un ? seul : deux) : nomme(fs[0]!.nom)
+    const gestes = [
+      geste(fautes.filter((f) => f.neutraliser), 'remets-le en Normal, 100 %, visible',
+        'remets-les en Normal, 100 %, visibles', (n) => `remets « ${n} » en Normal, 100 %, visible`),
+      geste(fautes.filter((f) => f.oeil), 'affiche-le', 'affiche-les', (n) => `affiche « ${n} »`),
+      geste(fautes.filter((f) => f.groupe), 'affiche son groupe', 'affiche leurs groupes',
+        (n) => `affiche le groupe de « ${n} »`),
+    ].filter((g): g is string => g !== null).join(' et ')
+    // « Combiner » n'est proposé que s'il marchera — il refuse un calque déjà
+    // groupé (`onGroupCreate`, pas de groupes imbriqués) — et jamais à un
+    // brouillon, qu'on valide pour le VERSER dans sa cible.
+    const combinable = !dansLaCible && stack.groupOf(id) === null && stack.groupOf(below.id) === null
+    toast(
+      `Fusion impossible, le dessin changerait : ${fautes.map((f) => `« ${f.nom} » ${f.dit.join(', ')}`).join(' ; ')}. ` +
+        gestes.charAt(0).toUpperCase() + gestes.slice(1) +
+        (combinable ? ' ou « Combiner vers le bas (groupe) ».' : '.'),
+    )
+    return null
+  }
+  return { bakeClip, reprendAspect: !dansLaCible && encreHaut && !encreBas, encreBas, oeil: groupeCommun ? haut.visible : vu(haut) }
+}
+
+/** `traits` : ceux du dessus, vivants et triés par `order`, quand l'appelant
+ * les a déjà réunis — la fusion de LOT les réunit en UNE passe pour tous ses
+ * calques, au lieu d'un balayage du document entier par calque versé. */
+function fusionnerDans(id: number, belowId: number, plan: PlanFusion, traits?: StrokeRec[]): void {
+  const haut = stack.layers().find((l) => l.id === id)!
+  const below = stack.layers().find((l) => l.id === belowId)!
+  const { bakeClip, reprendAspect, encreBas } = plan
+  clearSelection()
+  // (La gomme survit désormais à la fusion : sa disparition venait du
+  // retour au chemin DIRECT quand il ne restait qu'un calque, où le
+  // backbuffer n'offre pas de depth buffer. `notifyEraseContent` force le
+  // composite dès qu'il existe un coup de gomme — voir layers.ts.)
+  // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
+  // le calque du dessous (l'ordre id = l'empilement), puis l'original part
+  const src = traits ?? strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
+  const newIds: number[] = []
+  const copies: StrokeRec[] = []
+  let encreVerrouillee = false
+  // Le plafond d'IMAGES (calque-image T2) n'a rien à refuser ici : chaque image
+  // du dessus renaît au dessous et l'originale part — autant après qu'avant.
+  for (const s of src) {
+    const lock = s.alphaLocked || bakeClip
+    if (lock && !s.erase) encreVerrouillee = true
+    // Par le COPIEUR PAR GENRE (T2) : un aplat du dessus renaît aplat, en tête
+    // d'ids du dessous, avec l'écrêtage cuit comme un trait.
+    const c = copierObjet(s, below.id, lock)
+    newIds.push(c.id)
+    copies.push(c)
+    persist.markDirty(c.id)
+  }
+  // LES BANDES DU DESSUS NE MORDENT QUE LEUR ENCRE (A40) : en tête du dessous,
+  // sans plancher, elles perçaient son encre jusqu'au papier. Un dessous sans
+  // encre n'a rien à protéger (au document, leçon n°48 : ses bandes seules ne
+  // sont pas de l'encre). Le brouillon versé dans sa cible (`dessinerDansLaCible`)
+  // suit la même règle : ses gommes n'ont jamais touché la cible à l'aperçu.
+  planchersDesCopies(src, copies, encreBas)
+  // le blend DST_ALPHA du verrou exige un render target par calque — mais
+  // le verrou est INERTE sur une gomme : un calque écrêté qui ne contient
+  // que des gommes ne doit pas forcer le composite pour rien
+  if (encreVerrouillee) stack.notifyLockedContent()
+  const srcIds = src.map((s) => s.id)
+  for (const sid of srcIds) removeStroke(sid)
+  // Dessous sans encre (le refus plus haut a écarté l'autre cas) : il prend
+  // l'aspect du dessus, dans le MÊME pas d'annulation. Posé AVANT la
+  // suppression du dessus, dont le `onChange` rafraîchit le panneau —
+  // `setOpacity`, lui, ne le fait pas.
+  const aspect: HistoryOp[] = []
+  if (reprendAspect) {
+    if (below.opacity !== haut.opacity) {
+      aspect.push({ type: 'layer-opacity', layerId: below.id, from: below.opacity, to: haut.opacity })
+      stack.setOpacity(below.id, haut.opacity)
+    }
+    if (below.blend !== haut.blend) {
+      aspect.push({ type: 'layer-blend', layerId: below.id, from: below.blend, to: haut.blend })
+      stack.setBlend(below.id, haut.blend)
+    }
+    // L'œil. Groupe PARTAGÉ : il reste celui du fusionné, on ne reprend que
+    // l'œil propre du dessus. Sinon, la visibilité EFFECTIVE du dessus : le
+    // groupe du dessous est visible dès que le dessus l'est (le refus plus
+    // haut a écarté l'impasse), donc poser `visible` suffit — et un dessus
+    // éteint éteint le fusionné, même si son groupe se rallume plus tard.
+    const oeil = plan.oeil
+    if (below.visible !== oeil) {
+      aspect.push({ type: 'layer-visible', layerId: below.id, to: oeil })
+      stack.setVisible(below.id, oeil)
+    }
+  }
+  const res = stack.deleteLayer(id)
+  if (res) {
+    const op: HistoryOp = { type: 'layer-merge', rec: { ...res.rec }, index: res.index, srcIds, newIds }
+    // l'undo défait en LIFO : l'aspect du dessous revient, PUIS le dessus
+    history.push(aspect.length === 0 ? op : { type: 'batch', ops: [op, ...aspect] })
+  }
+}
+
+/** Ce qui suit une fusion, UNE fois par geste : un lot de N calques n'invalide
+ * pas N fois les tuiles, la vignette de la cible et la liste persistée. */
+function finFusion(cibleId: number): void {
+  tiles.clear()
+  camera.dirty = true
+  stack.touch(cibleId)
+  persist.markLayers(stack.layers())
+}
+
+/**
+ * LA FUSION DE LOT (menu de lot, Calques T6) — le « Fusionner » de Procreate :
+ * les calques choisis versés dans le PLUS BAS d'entre eux, en UN pas
+ * d'annulation (`apres`, s'il est donné, s'exécute dans le même pas).
+ *
+ * « Fusionner vers le bas » appliqué en chaîne, sans en recopier le coût :
+ * chaque calque est versé UNE fois, du bas vers le haut, directement dans la
+ * cible — même ordre final que la chaîne du haut vers le bas (les traits de
+ * chaque calque en tête de ceux d'en dessous), mêmes verrous, même écrêtage
+ * cuit, alors que la chaîne naïve recopierait les traits du sommet N − 1 fois.
+ * Seuls les calques du lot sont réécrits : jamais le reste du document.
+ *
+ * Tout est JUGÉ avant le premier geste, chaque pas contre l'état que la cible
+ * AURA alors (son encre, l'aspect qu'elle a pu reprendre d'un dessus, son encre
+ * translucide) : un refus nomme sa faute (le toast de `planFusion`) et ne
+ * touche à rien. Non contigus, les calques rejoignent le plus bas, SOUS ceux
+ * qu'ils sautent. Rend l'id du calque fusionné, ou `null` (refus, moins de
+ * deux calques).
+ */
+function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: number) => void): number | null {
+  const lot = [...new Set(ids)]
+    .filter((id) => stack.layers().some((l) => l.id === id))
+    .sort((a, b) => stack.orderIndex(a) - stack.orderIndex(b))
+  if (lot.length < 2) return null
+  /**
+   * UN LOT D'ANNULATION DÉJÀ OUVERT (session de dessin de l'API) : la fusion y
+   * entrerait en silence, et le ⌘Z de l'artiste défairait son geste AVEC ceux de
+   * la session. Refusé en le disant.
+   */
+  const lotOuvert = history.lotOuvert()
+  if (lotOuvert !== null) {
+    toast(`Fusion impossible : un lot d’annulation est ouvert (« ${lotOuvert} ») — ferme-le d’abord`)
+    return null
+  }
+  const cibleId = lot[0]!
+  const t = stack.layers().find((l) => l.id === cibleId)!
+  /**
+   * L'ÉCRÊTAGE D'UNE SOURCE DOIT GARDER SA BASE. Versée dans la cible, une
+   * source écrêtée y est cuite en verrou alpha : elle ne peint plus que là où
+   * la cible a DÉJÀ de l'encre — la cible et tout ce que le lot y a versé
+   * avant elle. C'est exact si sa base EST la cible (cible non écrêtée), ou si
+   * la cible écrêtée partage la même base ; sinon, avec [T, M, S écrêté sur
+   * M], S déborderait sur T là où M n'a pas d'encre (et, cible écrêtée sur B,
+   * le fusionné changerait de base). Le toast ne conseille PAS de verser
+   * d'abord S dans M : les traits de S y deviendraient des traits sous Verrou
+   * alpha, que la fusion de M dans T recopie tels quels — le même débordement,
+   * en silence (constat A62, mesuré au banc) ; il propose les deux sorties
+   * sans perte cachée.
+   */
+  const baseAttendue = stack.isClipped(cibleId) ? stack.clipBaseRec(cibleId)?.id : cibleId
+  for (const id of lot.slice(1)) {
+    if (!stack.isClipped(id)) continue
+    const base = stack.clipBaseRec(id)
+    if (base !== null && base.id === baseAttendue) continue
+    const nomSource = stack.layers().find((l) => l.id === id)?.name ?? 'Calque'
+    toast(
+      `Fusion impossible, le dessin changerait : « ${nomSource} » est écrêté sur « ${base?.name ?? '?'} », qui n’est pas la base du calque fusionné. ` +
+        `Retire l’écrêtage de « ${nomSource} », ou réunis ces calques dans un groupe (Grouper) au lieu de les fusionner.`,
+    )
+    return null
+  }
+  // UNE passe sur le document : les traits vivants de chaque calque du lot, et
+  // l'encre translucide de chacun (au document, leçon n°48).
+  const parCalque = new Map<number, StrokeRec[]>(lot.map((id) => [id, []]))
+  const translucides = new Set<number>()
+  for (const s of strokes) {
+    if (s.deleted) continue
+    parCalque.get(s.layerId)?.push(s)
+    if (!s.erase && s.alpha < 1) translucides.add(s.layerId)
+  }
+  const cible: CibleFusion = {
+    encre: !stack.isEmpty(cibleId),
+    opacity: t.opacity,
+    blend: t.blend,
+    visible: t.visible,
+    translucide: translucides.has(cibleId),
+  }
+  const plans: PlanFusion[] = []
+  for (const id of lot.slice(1)) {
+    const plan = planFusion(id, cibleId, undefined, { ...cible })
+    if (plan === null) return null
+    plans.push(plan)
+    // La cible APRÈS ce pas, telle que `fusionnerDans` la laissera.
+    const h = stack.layers().find((l) => l.id === id)!
+    if (plan.reprendAspect) {
+      cible.opacity = h.opacity
+      cible.blend = h.blend
+      cible.visible = plan.oeil
+    }
+    if (!stack.isEmpty(id)) cible.encre = true
+    if (translucides.has(id)) cible.translucide = true
+  }
+  // Refermé quoi qu'il arrive : un lot resté ouvert avalerait tous les pas
+  // suivants de la session dans celui-ci.
+  // Le panneau se reconstruit UNE fois, après le lot, et non à chaque calque
+  // supprimé (`deleteLayer` → `onChange`). Et si un versement lève, ce qui est
+  // déjà versé ne garde ni rendu ni disque périmés : `finFusion` passe quand
+  // même, dès qu'un pas a eu lieu.
+  history.ouvrirLot(nom)
+  const surChange = stack.onChange
+  stack.onChange = null
+  let verses = 0
+  try {
+    for (let k = 0; k < plans.length; k++) {
+      const id = lot[k + 1]!
+      fusionnerDans(id, cibleId, plans[k]!, parCalque.get(id)!.sort((a, b) => a.order - b.order))
+      verses++
+    }
+    apres?.(cibleId)
+    stack.secondary.clear()
+    stack.setActive(cibleId)
+  } finally {
+    // Rendu EN PREMIER : si quoi que ce soit lève ensuite, le panneau ne doit
+    // pas rester muet pour le reste de la session.
+    stack.onChange = surChange
+    try {
+      history.fermerLot()
+      if (verses > 0) {
+        finFusion(cibleId)
+        persist.markGroups(stack.groupsList()) // un groupe vidé par le lot sort du meta
+      }
+    } finally {
+      surChange?.()
+    }
+  }
+  return cibleId
+}
+
 const layerOps: LayerPanelHooks = {
   depotDuLot,
   onAdd: () => {
@@ -26092,287 +26541,49 @@ const layerOps: LayerPanelHooks = {
     persist.markLayers(stack.layers())
   },
   onMergeDown: (id, o) => {
-    // Les DEUX calques sont réécrits par une fusion : la source disparaît, la
-    // destination reçoit. Il faut donc interroger les deux, pas seulement celui
-    // qu'on a désigné.
-    if (refuseCalqueVerrouille(id, 'la fusion')) return
-    {
-      const dessous = stack.layers()[stack.orderIndex(id) - 1]
-      if (dessous && refuseCalqueVerrouille(dessous.id, 'la fusion')) return
-    }
-    const idx = stack.orderIndex(id)
-    if (idx <= 0) return
-    const below = stack.layers()[idx - 1]!
-    // (`clearSelection` vient APRÈS le dernier refus : un refus ne touche à
-    // rien, pas même à la sélection ou à une transformation en cours.)
-    // ÉCRÊTAGE CUIT DANS LES TRAITS. Le drapeau `clip` vit sur le CALQUE :
-    // fusionner le faisait disparaître avec lui et les traits débordaient
-    // de leur base — la fusion altérait le dessin en silence, alors que son
-    // contrat est « visuel préservé » (bug trouvé par Reda). On le rabat
-    // donc au niveau du TRAIT via le verrou alpha, qui a exactement la même
-    // sémantique un cran plus bas : ne déposer d'encre que là où le calque
-    // en a déjà. Les traits migrés étant dessinés APRÈS ceux de la base
-    // (ids en tête), l'alpha de destination au moment du tracé EST celui de
-    // la base. Rien n'est cuit en raster : ça reste vectoriel et valable à
-    // tout zoom.
-    // Exception : si la destination est elle-même écrêtée, les deux calques
-    // appartiennent à la MÊME chaîne et partagent la même base — la fusion
-    // est alors ordinaire, le calque fusionné gardant son propre `clip`.
-    const bakeClip = stack.isClipped(id) && !stack.isClipped(below.id)
-    if (bakeClip) {
-      // La cuisson n'est EXACTE que sur une base OPAQUE. Le blend du verrou
-      // cloue l'alpha de destination (outA = dstA) : sur une base
-      // translucide, la couleur de la base disparaît sous les traits migrés
-      // — mesuré, 53/53 pixels changés, le vert d'un surligneur remplacé
-      // par du papier. Or ne PAS cuire redonne le débord. Aucune des deux
-      // options ne préserve le visuel : on refuse plutôt que d'abîmer le
-      // dessin en silence (trouvé par la garde).
-      const baseTranslucide = strokes.some(
-        (s) => s.layerId === below.id && !s.deleted && !s.erase && s.alpha < 1,
-      )
-      if (baseTranslucide) {
-        toast('Fusion impossible : la base contient de l’encre translucide — l’écrêtage ne peut pas être conservé sans altérer les couleurs')
-        return
-      }
-    } else if (stack.isClipped(below.id)) {
-      // Cas miroir : une source NON écrêtée hériterait de l'écrêtage de la
-      // destination — son contenu serait masqué alors qu'il ne l'était pas.
-      // Rien ne permet de l'en exempter (il n'existe pas de dé-verrou
-      // alpha), donc on refuse au lieu d'altérer.
-      toast('Fusion impossible : le calque du dessous est écrêté — le contenu fusionné serait masqué par sa base alors qu’il ne l’est pas')
+    const dessous = stack.layers()[stack.orderIndex(id) - 1]
+    if (!dessous) {
+      refuseCalqueVerrouille(id, 'la fusion') // le verrou se dit, même sans dessous
       return
     }
-    /**
-     * FLOU (vague 9, T5) — TROISIÈME refus de la même famille, et le même bug
-     * exactement : un attribut porté par le CALQUE que la fusion ferait
-     * disparaître ou apparaître en silence, alors que son contrat est « visuel
-     * préservé » (le commentaire dix lignes plus bas).
-     *
-     * Les deux sens cassent :
-     *  - source floutée, destination nette → les traits renaissent sur la
-     *    destination, qui n'a pas de flou : **le flou disparaît** ;
-     *  - source nette, destination floutée → les traits migrés héritent du flou
-     *    de la destination : **du net devient flou**.
-     *
-     * Rien ne permet de le rabattre au niveau du trait, contrairement à
-     * l'écrêtage : un flou n'a AUCUNE expression dans « une couleur par trait »
-     * — c'est la raison d'être de la voie R. Donc on refuse plutôt que d'altérer
-     * le dessin sans le dire.
-     *
-     * DEUX flous IDENTIQUES fusionnent SANS mensonge : le calque résultant porte
-     * le même rayon, tout son contenu est flouté comme il l'était. C'est le seul
-     * cas autorisé, et il n'est pas théorique — c'est celui d'un dessin qu'on a
-     * flouté par morceaux puis qu'on range.
-     *
-     * `flouEngage` et non `flouOf` : ce qui compte est ce que le DOCUMENT porte
-     * (leçon n°48), pas ce qu'un aperçu en cours montre à l'écran.
-     */
-    /**
-     * LE MASQUE ENTRE DANS LA COMPARAISON (T9) : deux calques aux MÊMES effets
-     * mais aux masques DIFFÉRENTS ne fusionnent pas sans mentir — le visuel
-     * n'est pas préservable, puisque les effets ne portent pas aux mêmes
-     * endroits. Comparé à part de `fxSignature` parce que le masque n'est pas
-     * un réglage : c'est de la géométrie.
-     */
-    if (
-      stack.fxSignature(id) !== stack.fxSignature(below.id) ||
-      stack.masqueSignature(id) !== stack.masqueSignature(below.id)
-    ) {
-      const dessus = stack.layers()[idx]!
-      toast(
-        `Fusion impossible : « ${dessus.name} » porte ${stack.fxDescription(id)}${stack.masqueDe(id).length > 0 ? ' (masqué)' : ''} et ` +
-          `« ${below.name} » ${stack.fxDescription(below.id)}${stack.masqueDe(below.id).length > 0 ? ' (masqué)' : ''} — fusionner changerait le dessin. Donne-leur les mêmes effets et le même masque, ou retire-les.`,
-      )
+    const plan = planFusion(id, dessous.id, o)
+    if (plan === null) return
+    fusionnerDans(id, dessous.id, plan)
+    finFusion(dessous.id)
+  },
+  onMergeMany: (ids) => {
+    fusionnerLot(ids, 'Fusion des calques')
+  },
+  /**
+   * DUPLIQUER LE LOT (Calques T6) : chaque calque choisi, copié juste au-dessus
+   * de lui par `onDuplicate` (réglages, effets, masque compris), en UN pas
+   * d'annulation. Les deux plafonds sont jugés pour le LOT ENTIER avant la
+   * première copie : jamais un lot à moitié dupliqué.
+   */
+  onDuplicateMany: (ids) => {
+    const lot = [...new Set(ids)].filter((id) => stack.layers().some((l) => l.id === id))
+    if (lot.length === 0) return
+    if (stack.count() + lot.length > MAX_LAYERS) {
+      toast(`Duplication refusée : plafond de ${MAX_LAYERS} calques (il y en a ${stack.count()}, le lot en ajouterait ${lot.length})`)
       return
     }
-    /**
-     * L'ASPECT DES DEUX CALQUES (P0, écarts-v1 n°3) — QUATRIÈME refus de la même
-     * famille. L'aspect = opacité, mode de fusion et visibilité (l'œil du calque
-     * ET celui de son groupe ; jamais le Solo, état d'édition qui ferait refuser
-     * toute fusion pendant qu'on isole un calque). Trois réglages portés par le
-     * CALQUE, que la fusion jetait avec le dessus ou imposait depuis le
-     * dessous : un dessus à 40 % ressortait à 100 %, un dessus masqué
-     * réapparaissait, un dessous à 50 % pâlissait le dessus — sans un mot.
-     *
-     * Aucun ne se reporte EXACTEMENT sur les traits : l'opacité d'un calque
-     * s'applique au calque APLATI (`LayerRec.opacity`), alors que 40 % posés sur
-     * chaque trait se recouvrent entre eux (64 % là où deux traits se croisent —
-     * mesuré, `banc:fusion-bas` N1) ; un mode ou un œil n'a aucune expression
-     * par trait. Le contrat :
-     *  - dessus sans encre : la recopie telle quelle, comme avant ;
-     *  - dessous sans encre : fusion, et le calque fusionné REPREND l'aspect du
-     *    dessus là où il diffère du sien — il ne porte plus que l'encre du
-     *    dessus, il se compose donc comme lui. Une impasse : dessus visible,
-     *    dessous dans un groupe masqué (l'œil d'un groupe ne se reprend pas) →
-     *    refus ;
-     *  - les deux encrés : fusion seulement si les DEUX aspects sont neutres
-     *    (Normal, 100 %, visibles) ; sinon refus qui nomme chaque calque fautif
-     *    et le geste qui lève sa faute.
-     * L'œil d'un groupe que les deux calques PARTAGENT n'est pas une faute : il
-     * gouverne le fusionné comme il gouvernait les deux (le fusionné reste dans
-     * le groupe du dessous).
-     * « Sans encre » se lit au DOCUMENT (compteur O(1), leçon n°48) — un calque
-     * qui ne porte que des bandes de gomme est sans encre. Les bandes de gomme
-     * du DESSUS recopiées dans un dessous encré y reçoivent un PLANCHER : elles
-     * ne mordent que l'encre venue avec elles (constat A40, `planchersDesCopies`).
-     *
-     * EXCEPTION NOMMÉE, `dessinerDansLaCible` — passée par `brouillon.valider`
-     * de l'API et par PERSONNE d'autre (ni le panneau ni le QuickMenu ne la
-     * passent, et aucune commande publique ne l'expose). Valider un brouillon, c'est DESSINER DANS LA
-     * CIBLE : une IA qui peint dans un calque de glacis à 60 % doit pouvoir y
-     * verser son brouillon, et l'encre y prend l'aspect de la cible comme un
-     * trait tracé à la main dans ce calque (le comportement d'avant, gardé).
-     * Seul l'aspect du BROUILLON compte alors : neutre, la fusion se fait sans
-     * rien reprendre ni refuser côté cible ; rendu non neutre par l'appelant
-     * (opacité, mode, œil), elle est refusée, cible vide comprise — lui
-     * reprendre l'aspect du brouillon réécrirait les réglages de la cible.
-     * Une exception à l'exception : une cible MASQUÉE (son œil ou celui de son
-     * groupe) refuse — on ne dessine pas dans un calque qu'on ne voit pas.
-     */
-    const haut = stack.layers()[idx]!
-    const groupeMasque = (r: typeof below): boolean => stack.groupOf(r.id)?.visible === false
-    const vu = (r: typeof below): boolean => r.visible && !groupeMasque(r)
-    // L'œil d'un GROUPE que les deux calques PARTAGENT gouverne le fusionné comme
-    // il gouvernait les deux : il ne compte que s'ils ne le partagent pas.
-    const groupeCommun = haut.groupId !== undefined && haut.groupId === below.groupId
-    /** Une faute d'aspect : ce qu'on en dit, et le geste qui la lève —
-     * `neutraliser` (Normal, 100 %, visible), `oeil` (rallumer l'œil, sans
-     * toucher aux réglages), `groupe` (afficher son groupe). */
-    type Faute = { nom: string; dit: string[]; neutraliser: boolean; oeil: boolean; groupe: boolean }
-    const faute = (r: typeof below, groupeCompte: boolean): Faute | null => {
-      const dit: string[] = []
-      if (r.opacity < 1) dit.push(`à ${Math.min(99, Math.round(r.opacity * 100))} %`)
-      if (r.blend !== 'normal') dit.push(`en ${libelleBlend(r.blend)}`)
-      if (!r.visible) dit.push('masqué')
-      const neutraliser = dit.length > 0
-      const groupe = groupeCompte && groupeMasque(r)
-      if (groupe) dit.push('dans un groupe masqué')
-      return dit.length === 0 ? null : { nom: r.name, dit, neutraliser, oeil: false, groupe }
-    }
-    const encreHaut = !stack.isEmpty(id)
-    const encreBas = !stack.isEmpty(below.id)
-    const dansLaCible = o?.dessinerDansLaCible === true
-    const fautes: Faute[] = []
-    const noter = (f: Faute | null): void => {
-      if (f !== null) fautes.push(f)
-    }
-    if (dansLaCible) {
-      if (encreHaut) {
-        // Seul l'aspect du BROUILLON est une cause — jamais les réglages de la
-        // cible, qu'on ne conseille donc pas de remettre à 100 %. Mais on ne
-        // dessine pas dans un calque qu'on ne voit pas : une cible masquée
-        // refuse, comme le canvas (`pointerdown`) et `refusDeCalqueApi` le
-        // font d'un trait — et comme `brouillon.ouvrir`, dont la cible a pu
-        // être masquée ou changer (`calques.reordonner`) depuis.
-        noter(faute(haut, !groupeCommun))
-        if (!vu(below)) {
-          const dit: string[] = []
-          if (!below.visible) dit.push('masqué')
-          if (groupeMasque(below)) dit.push('dans un groupe masqué')
-          fautes.push({ nom: below.name, dit, neutraliser: false, oeil: !below.visible, groupe: groupeMasque(below) })
-        }
-      }
-    } else if (encreHaut && encreBas) {
-      noter(faute(haut, !groupeCommun))
-      noter(faute(below, !groupeCommun))
-    } else if (encreHaut && vu(haut) && groupeMasque(below)) {
-      fautes.push({ nom: below.name, dit: ['dans un groupe masqué'], neutraliser: false, oeil: false, groupe: true })
-    }
-    if (fautes.length > 0) {
-      // Le geste de chaque faute, au pronom quand il vaut pour toutes, au nom
-      // sinon (« remets « X » en Normal… et affiche le groupe de « Y » »).
-      const un = fautes.length === 1
-      const geste = (fs: Faute[], seul: string, deux: string, nomme: (n: string) => string): string | null =>
-        fs.length === 0 ? null : fs.length === fautes.length ? (un ? seul : deux) : nomme(fs[0]!.nom)
-      const gestes = [
-        geste(fautes.filter((f) => f.neutraliser), 'remets-le en Normal, 100 %, visible',
-          'remets-les en Normal, 100 %, visibles', (n) => `remets « ${n} » en Normal, 100 %, visible`),
-        geste(fautes.filter((f) => f.oeil), 'affiche-le', 'affiche-les', (n) => `affiche « ${n} »`),
-        geste(fautes.filter((f) => f.groupe), 'affiche son groupe', 'affiche leurs groupes',
-          (n) => `affiche le groupe de « ${n} »`),
-      ].filter((g): g is string => g !== null).join(' et ')
-      // « Combiner » n'est proposé que s'il marchera — il refuse un calque déjà
-      // groupé (`onGroupCreate`, pas de groupes imbriqués) — et jamais à un
-      // brouillon, qu'on valide pour le VERSER dans sa cible.
-      const combinable = !dansLaCible && stack.groupOf(id) === null && stack.groupOf(below.id) === null
-      toast(
-        `Fusion impossible, le dessin changerait : ${fautes.map((f) => `« ${f.nom} » ${f.dit.join(', ')}`).join(' ; ')}. ` +
-          gestes.charAt(0).toUpperCase() + gestes.slice(1) +
-          (combinable ? ' ou « Combiner vers le bas (groupe) ».' : '.'),
-      )
+    const refusImages = refusPlafondImages(strokes.filter((s) => !s.deleted && lot.includes(s.layerId)))
+    if (refusImages !== null) {
+      toast(`Duplication refusée : ${refusImages}`)
       return
     }
-    clearSelection()
-    const reprendAspect = !dansLaCible && encreHaut && !encreBas
-    // (La gomme survit désormais à la fusion : sa disparition venait du
-    // retour au chemin DIRECT quand il ne restait qu'un calque, où le
-    // backbuffer n'offre pas de depth buffer. `notifyEraseContent` force le
-    // composite dès qu'il existe un coup de gomme — voir layers.ts.)
-    // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
-    // le calque du dessous (l'ordre id = l'empilement), puis l'original part
-    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
-    const newIds: number[] = []
-    const copies: StrokeRec[] = []
-    let encreVerrouillee = false
-    // Le plafond d'IMAGES (calque-image T2) n'a rien à refuser ici : chaque image
-    // du dessus renaît au dessous et l'originale part — autant après qu'avant.
-    for (const s of src) {
-      const lock = s.alphaLocked || bakeClip
-      if (lock && !s.erase) encreVerrouillee = true
-      // Par le COPIEUR PAR GENRE (T2) : un aplat du dessus renaît aplat, en tête
-      // d'ids du dessous, avec l'écrêtage cuit comme un trait.
-      const c = copierObjet(s, below.id, lock)
-      newIds.push(c.id)
-      copies.push(c)
-      persist.markDirty(c.id)
+    // Même règle que la fusion de lot : jamais en silence dans le lot de l'API.
+    const lotOuvert = history.lotOuvert()
+    if (lotOuvert !== null) {
+      toast(`Duplication impossible : un lot d’annulation est ouvert (« ${lotOuvert} ») — ferme-le d’abord`)
+      return
     }
-    // LES BANDES DU DESSUS NE MORDENT QUE LEUR ENCRE (A40) : en tête du dessous,
-    // sans plancher, elles perçaient son encre jusqu'au papier. Un dessous sans
-    // encre n'a rien à protéger (au document, leçon n°48 : ses bandes seules ne
-    // sont pas de l'encre). Le brouillon versé dans sa cible (`dessinerDansLaCible`)
-    // suit la même règle : ses gommes n'ont jamais touché la cible à l'aperçu.
-    planchersDesCopies(src, copies, encreBas)
-    // le blend DST_ALPHA du verrou exige un render target par calque — mais
-    // le verrou est INERTE sur une gomme : un calque écrêté qui ne contient
-    // que des gommes ne doit pas forcer le composite pour rien
-    if (encreVerrouillee) stack.notifyLockedContent()
-    const srcIds = src.map((s) => s.id)
-    for (const sid of srcIds) removeStroke(sid)
-    // Dessous sans encre (le refus plus haut a écarté l'autre cas) : il prend
-    // l'aspect du dessus, dans le MÊME pas d'annulation. Posé AVANT la
-    // suppression du dessus, dont le `onChange` rafraîchit le panneau —
-    // `setOpacity`, lui, ne le fait pas.
-    const aspect: HistoryOp[] = []
-    if (reprendAspect) {
-      if (below.opacity !== haut.opacity) {
-        aspect.push({ type: 'layer-opacity', layerId: below.id, from: below.opacity, to: haut.opacity })
-        stack.setOpacity(below.id, haut.opacity)
-      }
-      if (below.blend !== haut.blend) {
-        aspect.push({ type: 'layer-blend', layerId: below.id, from: below.blend, to: haut.blend })
-        stack.setBlend(below.id, haut.blend)
-      }
-      // L'œil. Groupe PARTAGÉ : il reste celui du fusionné, on ne reprend que
-      // l'œil propre du dessus. Sinon, la visibilité EFFECTIVE du dessus : le
-      // groupe du dessous est visible dès que le dessus l'est (le refus plus
-      // haut a écarté l'impasse), donc poser `visible` suffit — et un dessus
-      // éteint éteint le fusionné, même si son groupe se rallume plus tard.
-      const oeil = groupeCommun ? haut.visible : vu(haut)
-      if (below.visible !== oeil) {
-        aspect.push({ type: 'layer-visible', layerId: below.id, to: oeil })
-        stack.setVisible(below.id, oeil)
-      }
+    history.ouvrirLot('Duplication des calques')
+    try {
+      for (const id of lot) layerOps.onDuplicate(id)
+    } finally {
+      history.fermerLot()
     }
-    const res = stack.deleteLayer(id)
-    if (res) {
-      const op: HistoryOp = { type: 'layer-merge', rec: { ...res.rec }, index: res.index, srcIds, newIds }
-      // l'undo défait en LIFO : l'aspect du dessous revient, PUIS le dessus
-      history.push(aspect.length === 0 ? op : { type: 'batch', ops: [op, ...aspect] })
-    }
-    tiles.clear()
-    camera.dirty = true
-    stack.touch(below.id)
-    persist.markLayers(stack.layers())
   },
   onClear: (id) => {
     if (refuseCalqueVerrouille(id, 'le vider')) return
@@ -26533,6 +26744,31 @@ const layerOps: LayerPanelHooks = {
     history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
     persist.markLayers(stack.layers())
     persist.markGroups(stack.groupsList())
+  },
+  /**
+   * APLATIR UN GROUPE (A6, Calques T6) — le « Flatten » de Procreate : ses
+   * calques fusionnés en un seul (la fusion de LOT, mêmes refus), puis le
+   * dossier se défait, dans le MÊME pas d'annulation. Un groupe MASQUÉ refuse :
+   * son œil ne se reporte pas sur le calque sans que ⌘Z ne le rallume (le
+   * groupe recréé par l'annulation naît visible) — mieux vaut le dire.
+   */
+  onGroupFlatten: (gid) => {
+    const g = stack.groups.get(gid)
+    if (!g) return
+    if (!g.visible) {
+      toast(`Aplatir impossible : le groupe « ${g.name} » est masqué — affiche-le d’abord`)
+      return
+    }
+    const defaire = (): void => {
+      const memberIds = stack.membersOf(gid)
+      stack.dissolveGroup(gid)
+      history.push({ type: 'group-dissolve', gid, name: g.name, memberIds })
+      persist.markLayers(stack.layers())
+      persist.markGroups(stack.groupsList())
+    }
+    const membres = stack.membersOf(gid)
+    if (membres.length >= 2) fusionnerLot(membres, 'Aplatir le groupe', defaire)
+    else if (membres.length === 1) defaire()
   },
   onGroupDissolve: (gid) => {
     const g = stack.groups.get(gid)

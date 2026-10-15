@@ -8,8 +8,8 @@
  *
  * Par les vrais contrôles, Chrome headless, lu AU RENDU (rects, styles calculés)
  * et au DOCUMENT (`__encre.stack`) :
- *  (E) EN-TÊTE — 48 px, « Calques » 22/600, chevron Ø 18 gris et désactivé, son
- *      glyphe au trait ; « ＋ » dernier bouton, glyphe 20, fond transparent,
+ *  (E) EN-TÊTE — 48 px, « Calques » 22/600, chevron Ø 18 gris (cliquable depuis
+ *      la T6 : il ouvre le menu de lot), son glyphe au trait ; « ＋ » dernier bouton, glyphe 20, fond transparent,
  *      zone 32 ; plus de pilule « Sélection : N » ;
  *  (P) PLAQUES — la liste dans une plaque (fond non transparent, rayon 10), le
  *      fond dans la sienne 8 px dessous, libellé « Couleur de fond » ;
@@ -22,8 +22,9 @@
  *      même quand ils passent à la ligne ; 75 % de blanc sur la rangée active ;
  *  (C) CLIC — chaque mot, cliqué à la souris, désactive SON état au document,
  *      disparaît, et ne change pas le calque actif ;
- *  (M) SÉLECTION MULTIPLE — ⌘clic : chevron bleu chiffré (2, puis 3), « Grouper »
- *      visible ; un clic sur le chevron désélectionne tout (sa SORTIE) ;
+ *  (M) SÉLECTION MULTIPLE — ⌘clic : chevron bleu chiffré (2, puis 3) ; depuis la
+ *      T6, plus de pilule « Grouper » (elle est dans le menu de lot) et la SORTIE
+ *      est « Tout désélectionner », dans le menu qu'ouvre le chevron ;
  *  (H) MASQUÉ — nom et vignette à 38 %, sous-libellé à pleine opacité (ses mots
  *      sont des sorties), et son mot marche ;
  *  (G) GROUPE (A6) — entête 40 px sans fond ni pointillé, vignette 68 × 28
@@ -309,9 +310,9 @@ await jouer('CALQUES À L’ÉCHELLE (bloc 7, Calques T1)', async (j) => {
         const e = p.entete
         j.cas('(E) en-tête de 48 px, « Calques » 22/600', '48 · Calques · 22px · 600',
           { h: e.b?.h, titre: e.titre, fs: e.fs, fw: e.fw }, proche(e.b?.h, 48) && e.titre === 'Calques' && e.fs === '22px' && e.fw === '600')
-        j.cas('(E) chevron rond Ø 18, gris, désactivé, glyphe au trait (aucun calque secondaire)', 'Ø 18 · gris · disabled · svg',
+        j.cas('(E) chevron rond Ø 18, gris, glyphe au trait (aucun calque secondaire) — cliquable : il ouvre le menu de lot (T6)', 'Ø 18 · gris · actif · svg',
           p.lot === null ? 'absent' : { w: p.lot.b?.w, h: p.lot.b?.h, disabled: p.lot.disabled, multi: p.lot.multi, svg: p.lot.svg, bleu: bleu(p.lot.fond) },
-          p.lot !== null && proche(p.lot.b?.w, 18) && proche(p.lot.b?.h, 18) && p.lot.disabled && !p.lot.multi && p.lot.svg && bleu(p.lot.fond) < 10 && alpha(p.lot.fond) > 0)
+          p.lot !== null && proche(p.lot.b?.w, 18) && proche(p.lot.b?.h, 18) && !p.lot.disabled && !p.lot.multi && p.lot.svg && bleu(p.lot.fond) < 10 && alpha(p.lot.fond) > 0)
         j.cas('(E) le chevron colle au titre (6 px) et le « ＋ » est le dernier bouton, à droite', 'écart 6 · ＋ au bord droit',
           { ecart: p.lot === null ? null : p.lot.b.x - (await page.evaluate(() => document.querySelector('#calques .entete span').getBoundingClientRect().right)), ajout: p.ajout?.t, bord: p.ajout === null ? null : p.panneau.r - p.ajout.b.r },
           p.lot !== null && proche(p.lot.b.x - (await page.evaluate(() => document.querySelector('#calques .entete span').getBoundingClientRect().right)), 6, 1) && p.ajout?.t === '＋' && p.panneau.r - p.ajout.b.r < 16)
@@ -576,9 +577,9 @@ await jouer('CALQUES À L’ÉCHELLE (bloc 7, Calques T1)', async (j) => {
         await page.waitForTimeout(150)
         p = await lirePanneau(page)
         d = await doc(page)
-        j.cas('(M) ⌘clic : chevron BLEU et CHIFFRÉ « 2 », actif, « Grouper » visible', '2 · multi · bleu · Grouper',
+        j.cas('(M) ⌘clic : chevron BLEU et CHIFFRÉ « 2 », actif ; pas de pilule « Grouper » (elle est dans le menu de lot, T6)', '2 · multi · bleu · sans pilule',
           { sec: d.secondary.length, lot: p.lot, pilules: p.pilules },
-          d.secondary.length === 1 && p.lot?.multi === true && p.lot.texte === '2' && !p.lot.disabled && bleu(p.lot.fond) > 60 && p.pilules.includes('Grouper'))
+          d.secondary.length === 1 && p.lot?.multi === true && p.lot.texte === '2' && !p.lot.disabled && bleu(p.lot.fond) > 60 && !p.pilules.includes('Grouper'))
         await page.click(rangee(1), { modifiers: ['Meta'] })
         await page.waitForTimeout(150)
         p = await lirePanneau(page)
@@ -601,13 +602,16 @@ await jouer('CALQUES À L’ÉCHELLE (bloc 7, Calques T1)', async (j) => {
         j.cas('CONTRE-PREUVE — l’ancienne règle de survol réinjectée, lue « bleu »', 'bleu', svSab, svSab.survol && bleu(svSab.fond) > 30, { contrePreuve: true })
         await page.evaluate(() => document.getElementById('sabotage-survol')?.remove())
         await frame(page, 2)
+        // La SORTIE (T6) : le chevron ouvre le menu de lot, « Tout désélectionner ».
         await page.click('#calques .entete .lot')
+        await page.waitForTimeout(150)
+        await page.locator('#lot-menu button', { hasText: 'Tout désélectionner' }).click()
         await page.waitForTimeout(150)
         p = await lirePanneau(page)
         d = await doc(page)
-        j.cas('(M) clic sur le chevron chiffré = tout désélectionner (la SORTIE), chevron regris, « Grouper » parti', '0 secondaire · gris · désactivé',
+        j.cas('(M) chevron chiffré → « Tout désélectionner » (la SORTIE) : 0 secondaire, chevron regrisé', '0 secondaire · gris · glyphe',
           { sec: d.secondary.length, lot: p.lot, pilules: p.pilules },
-          d.secondary.length === 0 && p.lot?.multi === false && p.lot.disabled && p.lot.svg && !p.pilules.includes('Grouper'))
+          d.secondary.length === 0 && p.lot?.multi === false && p.lot.svg && !p.pilules.includes('Grouper'))
         j.cas('CONTRE-PREUVE — le chevron lu « multi » sans sélection multiple', 'multi', p.lot?.multi, p.lot?.multi === true, { contrePreuve: true })
 
         // (G) groupe replié : sa vignette composite à la nouvelle taille.

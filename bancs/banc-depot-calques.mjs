@@ -389,8 +389,12 @@ await jouer('DÉPÔT DES CALQUES — le lâcher atterrit où l’espace est affi
         const ids2 = await page.evaluate(() => window.__encre.stack.layers().map((l) => l.id))
         const haut = ids2[ids2.length - 1]
         const sous = ids2[ids2.length - 2]
-        // Sélection multiple de 5a vidée par sa sortie (le chevron du titre), puis L-haut actif.
-        if ((await page.evaluate(() => window.__encre.stack.secondary.size)) > 0) await page.click('#calques .entete .lot')
+        // Sélection multiple de 5a vidée par sa sortie (« Tout désélectionner » du menu de lot, T6), puis L-haut actif.
+        if ((await page.evaluate(() => window.__encre.stack.secondary.size)) > 0) {
+          await page.click('#calques .entete .lot')
+          // Avant T6, ce clic désélectionnait ; depuis, il ouvre le menu de lot.
+          if ((await page.locator('#lot-menu').count()) > 0) await page.locator('#lot-menu button', { hasText: 'Tout désélectionner' }).click()
+        }
         await page.evaluate((x) => window.__encre.layerHooks.onActivate(x), haut)
         await page.waitForTimeout(120)
         const bs = await boite(page, 'c' + sous)

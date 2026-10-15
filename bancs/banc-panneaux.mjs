@@ -371,6 +371,16 @@ const CAS = [
       await p.locator('#calques .rangée.groupe').first().click({ button: 'right' })
     },
   },
+  {
+    // Le menu de LOT (Calques T6) : posé sous le chevron du titre, pointe vers lui.
+    nom: 'menu-lot',
+    racine: '#lot-menu',
+    ancre: '#calques .entete .lot',
+    setup: async (p) => {
+      await p.click('#btn-calques')
+      await p.click('#calques .entete .lot')
+    },
+  },
   { nom: 'selection-reglages', racine: '#sel-reglages', ancre: '#btn-sel-reglages', entetes: '.pop-titre', setup: async (p) => { await selection(p); await p.click('#btn-sel-reglages') } },
   { nom: 'selection-plus', racine: '#sel-plus', ancre: '#btn-sel-plus', setup: async (p) => { await selection(p); await p.click('#btn-sel-plus') } },
   {
