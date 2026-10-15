@@ -2594,10 +2594,14 @@ export function disqueDeBoutSaute(m: number, fermeGeo: boolean, plat: boolean, c
 export interface CoupesTrait {
   debut: PlanCoupe | null
   fin: PlanCoupe | null
-  /** Disques de bout qui SAUTENT (plan deviné), au sens de `disqueDeBoutSaute`
-   * sans l'embout plat — l'export ne connaît pas encore le cap carré. */
+  /** Disques de bout qui SAUTENT, au sens de `disqueDeBoutSaute` : embout plat,
+   * ou bout tranché à plan deviné — les mêmes arguments que `tessellateStroke`. */
   sauteDebut: boolean
   sauteFin: boolean
+  /** CAP CARRÉ d'un VRAI bout à embout plat (ni coupé, ni contour fermé) : le
+   * premier / dernier quad est prolongé d'un rayon, comme à l'écran. */
+  platDebut: boolean
+  platFin: boolean
 }
 
 /**
@@ -2628,12 +2632,15 @@ export interface CoupesTrait {
  * c'est justement pour ça que la fonction est séparée plutôt qu'un drapeau de
  * plus dans `tessellateStroke`.
  *
- * Elle porte aussi, depuis B58, les PLANS DE COUPE du tranchage net (`coupe`) :
+ * Elle porte aussi, depuis B58, les PLANS DE COUPE du tranchage net (`coupe`) —
+ * et, depuis les finitions d'export, le CAP CARRÉ d'un embout plat (`platDebut`,
+ * `platFin`, et ses disques de bout qui sautent) :
  * un morceau OPAQUE coupé (`netCut` et `capStart`/`capEnd === false`, la même
  * condition que `tessellateStroke`) les reçoit, calculés par les MÊMES pièces
  * (`planDeCoupe`, `epsCoupe`, `disqueDeBoutSaute`). Avant, un bout coupé
  * ressortait ROND dans le fichier et l'encoche d'une gomme s'y refermait.
- * Absent : bout rond, comme à l'écran (encre translucide, trait entier).
+ * Absent : bouts RONDS, comme à l'écran (trait entier à embout rond, encre
+ * translucide coupée).
  */
 export function centerlineFor(
   rawPoints: number[][] | Float32Array,
@@ -2652,21 +2659,28 @@ export function centerlineFor(
     y[i] = subY[i]!
     r[i] = subR[i]!
   }
-  const clipStart = opts.netCut === true && opts.capStart === false
-  const clipEnd = opts.netCut === true && opts.capEnd === false
-  if (!(clipStart || clipEnd) || n < 2) return { x, y, r }
-  const eps = epsCoupe(detail, opts.radiusScale)
-  const pS = clipStart ? planDeCoupe(false, opts.cutStartDir, n, m, eps) : null
+  // Les drapeaux de bout de `tessellateStroke`, aux mêmes expressions : un bout
+  // COUPÉ n'a jamais de cap carré, un contour FERMÉ n'a pas de bout.
+  const cutStart = opts.capStart === false
+  const cutEnd = opts.capEnd === false
+  const flat = opts.tip === 'flat'
+  const flatStart = flat && !cutStart && !fermeGeo
+  const flatEnd = flat && !cutEnd && !fermeGeo
+  const clipStart = opts.netCut === true && cutStart
+  const clipEnd = opts.netCut === true && cutEnd
+  if (!(clipStart || clipEnd || flat)) return { x, y, r }
+  const eps = clipStart || clipEnd ? epsCoupe(detail, opts.radiusScale) : 0
+  const pS = clipStart && n >= 2 ? planDeCoupe(false, opts.cutStartDir, n, m, eps) : null
   const debut = pS === null ? null : { ...pS }
-  const pE = clipEnd ? planDeCoupe(true, opts.cutEndDir, n, m, eps) : null
+  const pE = clipEnd && n >= 2 ? planDeCoupe(true, opts.cutEndDir, n, m, eps) : null
   const fin = pE === null ? null : { ...pE }
-  // Comme `sauteDebut`/`sauteFin` de `tessellateStroke`, SANS l'embout plat
-  // (le fichier n'a pas encore de cap carré : `plat` y est faux). Un plan
-  // dégénéré (`null`) saute QUAND MÊME son disque, comme à l'écran.
-  const sauteDebut = disqueDeBoutSaute(m, fermeGeo, false, clipStart, debut?.fourni === true)
-  const sauteFin = disqueDeBoutSaute(m, fermeGeo, false, clipEnd, fin?.fourni === true)
-  if (debut === null && fin === null && !sauteDebut && !sauteFin) return { x, y, r }
-  return { x, y, r, coupe: { debut, fin, sauteDebut, sauteFin } }
+  // Comme `sauteDebut`/`sauteFin` de `tessellateStroke`, argument pour argument
+  // (`flatStart` au début, `flat` à la fin : l'asymétrie est celle de l'écran).
+  // Un plan dégénéré (`null`) saute QUAND MÊME son disque, comme à l'écran.
+  const sauteDebut = disqueDeBoutSaute(m, fermeGeo, flatStart, clipStart, debut?.fourni === true)
+  const sauteFin = disqueDeBoutSaute(m, fermeGeo, flat, clipEnd, fin?.fourni === true)
+  if (debut === null && fin === null && !sauteDebut && !sauteFin && !flatStart && !flatEnd) return { x, y, r }
+  return { x, y, r, coupe: { debut, fin, sauteDebut, sauteFin, platDebut: flatStart, platFin: flatEnd } }
 }
 
 /** Ligne centrale lissée, en VUE sur les tampons du module (cf. `ligneCentraleDans`). */

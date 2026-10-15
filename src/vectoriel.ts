@@ -52,9 +52,10 @@ export interface TraitVectoriel {
    */
   tangentes?: boolean
   /**
-   * PLANS DE COUPE d'un morceau OPAQUE découpé (B58), tels que `centerlineFor`
-   * les rend — en px de DESSIN, le repère de `x`/`y`. Absent : bouts ronds,
-   * comme à l'écran (trait entier, encre translucide).
+   * LES BOUTS tels que l'écran les dessine, rendus par `centerlineFor` — en px
+   * de DESSIN, le repère de `x`/`y` : les PLANS DE COUPE d'un morceau OPAQUE
+   * découpé (B58) et le CAP CARRÉ d'un embout plat. Absent : bouts ronds, comme
+   * à l'écran (trait entier à embout rond, encre translucide coupée).
    */
   coupe?: CoupesTrait
 }
@@ -170,7 +171,8 @@ const TOLERANCE_COUPE = 0.01
 /**
  * CONTRE-PREUVES de `banc:pdf-union` (B58, leçon n°75 : une garde se prouve en
  * ayant vu la sonde dire « défaut »). Hors production : seul `__encre` l'écrit.
- *  - `sans-plan` : `coupe` ignorée — les bouts RONDS d'avant B58 ;
+ *  - `sans-plan` : `coupe` ignorée — les bouts RONDS d'avant B58 (bouts coupés)
+ *    et d'avant les finitions d'export (caps carrés) ;
  *  - `plan-infini` : la FENÊTRE d'arc ignorée — l'option (B) écartée, un plan
  *    infini qui rase le morceau là où il repasse derrière lui.
  */
@@ -324,25 +326,44 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
   }
   arc = 0
   for (let i = 0; i + 1 < n; i++) {
-    const x0 = t.x[i]!
-    const y0 = t.y[i]!
-    const x1 = t.x[i + 1]!
-    const y1 = t.y[i + 1]!
+    let x0 = t.x[i]!
+    let y0 = t.y[i]!
+    let x1 = t.x[i + 1]!
+    let y1 = t.y[i + 1]!
+    const r0 = t.r[i]!
+    const r1 = t.r[i + 1]!
+    // L'arc au sub-point `i`, AVANT le `continue` : la fenêtre d'un quad se lit
+    // à son point de départ, comme à l'écran — et sur les positions de la
+    // SPLINE, jamais sur le quad que le cap carré prolonge.
+    const arcI = arc
+    if (coupe !== undefined) {
+      const L0 = Math.hypot(x1 - x0, y1 - y0)
+      arc += L0
+      // CAP CARRÉ d'un embout plat : le premier / dernier quad déborde d'un
+      // rayon le long de son segment (le disque de bout, lui, saute) — la règle
+      // et le seuil de `tessellateStroke`, aux VRAIES extrémités seulement.
+      if (L0 > 0.0005) {
+        const ux = (x1 - x0) / L0
+        const uy = (y1 - y0) / L0
+        if (i === 0 && coupe.platDebut) {
+          x0 -= ux * r0
+          y0 -= uy * r0
+        }
+        if (i === n - 2 && coupe.platFin) {
+          x1 += ux * r1
+          y1 += uy * r1
+        }
+      }
+    }
     const dx = x1 - x0
     const dy = y1 - y0
     const L = Math.hypot(dx, dy)
-    // L'arc au sub-point `i`, AVANT le `continue` : la fenêtre d'un quad se lit
-    // à son point de départ, comme à l'écran.
-    const arcI = arc
-    if (coupe !== undefined) arc += L
     if (L < 1e-9) continue // sub-points confondus : le disque suffit
     const nx = -dy / L
     const ny = dx / L
-    const r0 = t.r[i]!
-    const r1 = t.r[i + 1]!
     // Quad TANGENT (version 2) : la même inclinaison que la tessellation
     // (`inclinaisonTangente`), sinon le quad perpendiculaire d'avant. Contre un
-    // disque de bout qui SAUTE (bout tranché à plan deviné), perpendiculaire :
+    // disque de bout qui SAUTE (embout plat, bout tranché à plan deviné), perpendiculaire :
     // le quad tangent commencerait à la corde de contact et laisserait vide la
     // bande jusqu'au point de coupure (même règle que `tessellateStroke`).
     const contreSaut = coupe !== undefined && ((i === 0 && coupe.sauteDebut) || (i === n - 2 && coupe.sauteFin))

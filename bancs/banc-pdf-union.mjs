@@ -94,6 +94,16 @@ const H = 800
 /** Taux de trous admis dans l'intérieur érodé du ruban. Un lecteur fidèle rend
  * 0 ; le défaut en rend des dizaines de pour-cent. */
 const SEUIL_TROUS = 0.005
+/** Écart admis entre l'app et le rendu dans les zones de BOUT d'un embout plat
+ * (cap carré). L'embout écrit rond d'avant y manquait ses coins. */
+const SEUIL_CAP = 0.01
+/** LES FESTONS se mesurent ZOOMÉS : à 8× (`ECHELLE_FESTON`), une bosse de 1 unité
+ * fait 8 px. Le voisinage de papier franc exigé du PDF est de ±2 px — un quart
+ * d'unité, cinq fois l'arrondi des coordonnées du fichier (0,05 unité à k = 1).
+ * Le seuil est une part de l'encre du PDF. */
+const ECHELLE_FESTON = 8
+const VOISINAGE_FESTON = 2
+const SEUIL_FESTON = 0.0002
 /** Un pixel du PNG est « de l'encre » s'il s'écarte du papier de ce nombre de
  * niveaux sur un canal (le Surligneur à 0,45 sur papier clair en fait ~95). */
 const SEUIL_ENCRE = 40
@@ -170,6 +180,44 @@ function poppler(entree, prefixe) {
   return readFileSync(`${prefixe}.png`)
 }
 
+/** poppler à `ECHELLE_FESTON` × 72 dpi, recadré sur la fenêtre `f` (px de page à 1×). */
+function poppler4(entree, prefixe, f) {
+  const k = ECHELLE_FESTON
+  execFileSync('/usr/bin/env', ['pdftoppm', '-r', String(72 * k), '-x', String(f.x0 * k), '-y', String(f.y0 * k), '-W', String(f.w * k), '-H', String(f.h * k),
+    '-png', '-singlefile', entree, prefixe], { stdio: 'pipe' })
+  return readFileSync(`${prefixe}.png`)
+}
+
+/** Encre du SVG (`a`) sur le papier FRANC du PDF (`b` : papier sur tout le
+ * voisinage ±`VOISINAGE_FESTON` px, un quart d'unité), et le sens inverse ;
+ * images de même taille. */
+function festons(a, b) {
+  const pa = [a.px[0], a.px[1], a.px[2]]
+  const pb = [b.px[0], b.px[1], b.px[2]]
+  const w = b.w
+  const h = b.h
+  const dB = new Float32Array(w * h)
+  for (let i = 0; i < w * h; i++) dB[i] = ecartPapier(b.px, i * 4, pb)
+  let exces = 0
+  let trous = 0
+  let encre = 0
+  const v = VOISINAGE_FESTON
+  for (let y = v; y < h - v; y++) for (let x = v; x < w - v; x++) {
+    let mx = 0
+    let mn = Infinity
+    for (let dy = -v; dy <= v; dy++) for (let dx = -v; dx <= v; dx++) {
+      const v = dB[(y + dy) * w + x + dx]
+      if (v > mx) mx = v
+      if (v < mn) mn = v
+    }
+    const dA = ecartPapier(a.px, (y * w + x) * 4, pa)
+    if (dB[y * w + x] >= SEUIL_ENCRE) encre++
+    if (mx < 10 && dA >= SEUIL_ENCRE) exces++
+    if (mn >= SEUIL_ENCRE && dA < 0.5 * dB[y * w + x]) trous++
+  }
+  return { exces, trous, encre, taux: encre > 0 ? exces / encre : 1 }
+}
+
 /** Le Chrome AUXILIAIRE : il peint le SVG nu et décode les PNG des lecteurs. Un
  * navigateur à part, sans l'app : le SVG y est lu comme par n'importe qui. */
 let aux = null
@@ -179,6 +227,20 @@ async function auxPage() {
   const ctx = await nav.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 })
   aux = { nav, page: await ctx.newPage() }
   return aux.page
+}
+
+/** Le SVG nu peint par Chrome à `ECHELLE_FESTON`× (`deviceScaleFactor`), recadré sur `f`. */
+let aux4 = null
+async function chromeSvg4(texte, sortie, f) {
+  await auxPage()
+  if (aux4 === null) {
+    const ctx = await aux.nav.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: ECHELLE_FESTON })
+    aux4 = await ctx.newPage()
+  }
+  await aux4.setContent(`<html><body style="margin:0;background:#fff">${texte.replace(/^<\?xml[^>]*>/, '')}</body></html>`)
+  const png = await aux4.screenshot({ clip: { x: f.x0, y: f.y0, width: f.w, height: f.h } })
+  writeFileSync(sortie, png)
+  return png
 }
 
 async function chromeSvg(texte, sortie) {
@@ -253,6 +315,9 @@ function mesurer(app, rendu, rects) {
     let papierSur = 0
     let exces = 0
     let bouts = 0
+    let boutsEncre = 0
+    let boutsPapier = 0
+    let boutsExces = 0
     const exclus = r.exclus ?? []
     for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) {
       let mn = Infinity
@@ -264,7 +329,13 @@ function mesurer(app, rendu, rects) {
       }
       const dR = ecartPapier(rendu.px, (y * W + x) * 4, pr)
       if (exclus.some(([ex, ey, er]) => (x - ex) ** 2 + (y - ey) ** 2 <= er * er)) {
-        if (mn >= SEUIL_ENCRE && dR < 0.5 * dA[y * W + x]) bouts++
+        if (mn >= SEUIL_ENCRE) {
+          boutsEncre++
+          if (dR < 0.5 * dA[y * W + x]) bouts++
+        } else if (mx < 10) {
+          boutsPapier++
+          if (dR >= SEUIL_ENCRE) boutsExces++
+        }
         continue
       }
       if (mn >= SEUIL_ENCRE) {
@@ -275,7 +346,7 @@ function mesurer(app, rendu, rects) {
         if (dR >= SEUIL_ENCRE) exces++
       }
     }
-    return { nom: r.nom, interieur, trous, taux: interieur > 0 ? trous / interieur : 1, papierSur, exces, bouts }
+    return { nom: r.nom, interieur, trous, taux: interieur > 0 ? trous / interieur : 1, papierSur, exces, bouts, boutsEncre, boutsPapier, boutsExces }
   })
 }
 
@@ -636,7 +707,10 @@ function ecartCouleur(app, img, r) {
 }
 
 function resume(m, seuil) {
-  const tot = m.reduce((a, c) => ({ i: a.i + c.interieur, t: a.t + c.trous, e: a.e + c.exces, p: a.p + c.papierSur, b: a.b + c.bouts }), { i: 0, t: 0, e: 0, p: 0, b: 0 })
+  const tot = m.reduce((a, c) => ({
+    i: a.i + c.interieur, t: a.t + c.trous, e: a.e + c.exces, p: a.p + c.papierSur,
+    b: a.b + c.bouts, bi: a.bi + c.boutsEncre, bp: a.bp + c.boutsPapier, be: a.be + c.boutsExces,
+  }), { i: 0, t: 0, e: 0, p: 0, b: 0, bi: 0, bp: 0, be: 0 })
   const fautives = m.filter((c) => c.taux > seuil).map((c) => `${c.nom} ${(c.taux * 100).toFixed(1)} %`)
   return { ...tot, taux: tot.i > 0 ? tot.t / tot.i : 1, fautives }
 }
@@ -792,8 +866,9 @@ await jouer('banc:pdf-union — l’union non nulle des exports vectoriels, pein
           translucide ? '0' : '≥ 1', `${tranches}`, translucide ? tranches === 0 : tranches >= 1)
       }
 
-      // Zone de bout : le rayon de la brosse et 4 px de marge.
-      const rects = sc.cellules ? cellules(sc.brosse.plat ? sc.brosse.taille / 2 + 4 : 0) : [{ nom: 'tout', ...ZONE }]
+      // Zone de bout : tout le CAP CARRÉ de l'écran (ses coins sont à r·√2 du
+      // bout) et 4 px de marge.
+      const rects = sc.cellules ? cellules(sc.brosse.plat ? (sc.brosse.taille / 2) * Math.SQRT2 + 4 : 0) : [{ nom: 'tout', ...ZONE }]
       const lecteurs = [
         ['PDF · Quartz (sips)', async () => sips(`${base}.pdf`, `${base}.pdf.sips.png`)],
         ...(aPoppler ? [['PDF · poppler', async () => poppler(`${base}.pdf`, `${base}.pdf.poppler`)]] : []),
@@ -823,8 +898,17 @@ await jouer('banc:pdf-union — l’union non nulle des exports vectoriels, pein
         }
         // L'encre EN TROP hors du ruban : relevée, sans verdict (ce banc juge les
         // trous ; un excès est un autre défaut, à nommer à part).
-        j.note(`${sc.nom} · ${nomL} : encre hors ruban ${r.e} px sur ${r.p} px de papier franc (${pct(r.p ? r.e / r.p : 0)})` +
-          (sc.brosse.plat ? ` · bouts carrés de l’app manquants (embout plat écrit rond) : ${r.b} px` : ''))
+        j.note(`${sc.nom} · ${nomL} : encre hors ruban ${r.e} px sur ${r.p} px de papier franc (${pct(r.p ? r.e / r.p : 0)})`)
+        if (sc.brosse.plat && sc.cellules) {
+          // LE CAP CARRÉ (finitions d'export) : dans les zones de bout, le rendu
+          // suit l'app dans les DEUX sens — pas de coin manquant (l'embout écrit
+          // rond d'avant), pas d'encre en trop au-delà du cap.
+          const ecart = (r.b + r.be) / Math.max(1, r.bi + r.bp)
+          j.cas(`${sc.nom} · ${nomL} — le CAP CARRÉ de l’écran (zones de bout)`,
+            `écart ≤ ${pct(SEUIL_CAP)} (encre manquante + encre en trop, sur ≥ 2 000 px lus)`,
+            `${pct(ecart)} (manquante ${r.b}/${r.bi} · en trop ${r.be}/${r.bp})`,
+            r.bi + r.bp >= 2000 && ecart <= SEUIL_CAP)
+        }
       }
       /*
        * CONTRE-PREUVES DU TRANCHAGE (B58), par le crochet `coupeExportSabotage` :
@@ -903,6 +987,51 @@ await jouer('banc:pdf-union — l’union non nulle des exports vectoriels, pein
       writeFileSync(`${base}.sabote.svg`, sab)
       const rs = resume(mesurer(app, await rgba(await chromeSvg(sab, `${base}.sabote.svg.chrome.png`)), cellules()), SEUIL_TROUS)
       j.cas('SVG saboté (sweep-flag retourné) · pixels Chrome', `doit dépasser ${pct(SEUIL_TROUS)}`, `${pct(rs.taux)} (${rs.t}/${rs.i})`, rs.taux <= SEUIL_TROUS, { contrePreuve: true })
+    }
+    /* ───────────── LES FESTONS DU SVG, à 8× (finitions d'export) ─────────────
+     * `num(r)` et `num(2r)` arrondis séparément donnaient une corde plus courte
+     * que le diamètre ; sous `large-arc = 1`, chaque demi-arc DÉBORDAIT du cercle
+     * (jusqu'à 1,47 unité, 7 % du rayon). Invisible à 1:1 sous l'érosion de 2 px
+     * du banc, le défaut se voit dès qu'on ZOOME dans le fichier. L'oracle est le
+     * PDF du MÊME cadre, peint par poppler à la même échelle : ses disques sont
+     * des Béziers aux sommets exacts (arrondis à 0,05 unité, sans amplification).
+     * On compte l'encre du SVG (Chrome, 8×) là où le PDF montre du papier franc. */
+    if (premierSvg !== null && premierPdf !== null && premierSvg.sc.cellules) {
+      if (!aPoppler) j.nonJoue('festons du SVG à 8×', 'poppler absent — `brew install poppler`')
+      else {
+        const F = { x0: 180, y0: 160, w: 960, h: 140 }
+        const pdf4 = await rgba(poppler4(`${premierPdf.base}.pdf`, `${premierPdf.base}.pdf.poppler4`, F))
+        const mesure = async (texte, nom) => festons(await rgba(await chromeSvg4(texte, `${premierSvg.base}.${nom}.svg.chrome4.png`, F)), pdf4)
+        const m = await mesure(premierSvg.texte, 'x4')
+        j.cas(`${premierSvg.sc.nom} · SVG à 8× (Chrome) contre PDF à 8× (poppler) — aucun FESTON`,
+          `encre du SVG sur le papier franc du PDF ≤ ${pct(SEUIL_FESTON)} de l’encre du PDF`,
+          `${pct(m.taux)} (${m.exces} px sur ${m.encre} · papier du SVG sous l’encre du PDF : ${m.trous} px)`, m.encre > 50000 && m.taux <= SEUIL_FESTON)
+        // ⊘ CONTRE-PREUVE : chaque corde raccourcie de 0,1 — le défaut d'avant,
+        // reconstitué sur le fichier émis, doit rougir.
+        const sab = premierSvg.texte.replace(/a([\d.]+) ([\d.]+) 0 1 1 ([\d.]+) 0a([\d.]+) ([\d.]+) 0 1 1 -([\d.]+) 0Z/g,
+          (tout, r1, r2, d, r3, r4) => {
+            const c = Math.max(0, Number(d) - 0.1).toFixed(1)
+            return `a${r1} ${r2} 0 1 1 ${c} 0a${r3} ${r4} 0 1 1 -${c} 0Z`
+          })
+        const ms = await mesure(sab, 'x4-corde-courte')
+        j.cas(`${premierSvg.sc.nom} · contre-preuve « corde courte de 0,1 » — SVG à 8× sans feston`, 'doit tomber',
+          `${pct(ms.taux)} (${ms.exces} px sur ${ms.encre})`, ms.encre > 50000 && ms.taux <= SEUIL_FESTON, { contrePreuve: true })
+      }
+    }
+
+    /* ───────────── L'AUTO-TEST DU SENS DU SVG (finitions d'export) ─────────────
+     * `__encre.svgSens` fait émettre un disque et un quad par l'émetteur MÊME du
+     * fichier et fait remplir le chemin par le navigateur ; la version d'avant
+     * échantillonnait un cercle écrit dans le test (tautologie : elle ne pouvait
+     * pas rougir). Sabotée (`sweep-flag` retourné), elle DOIT dire « défaut ». */
+    {
+      const sens = await page.evaluate(() => ({ juste: window.__encre.svgSens(), sabote: window.__encre.svgSens(true) }))
+      j.cas('svgSens — l’émetteur SVG tourne disque et quad dans le même sens (rempli au navigateur)',
+        'memeSens · témoin du quad rempli', JSON.stringify({ memeSens: sens.juste.memeSens, temoin: sens.juste.temoin, dedans: sens.juste.dedans }),
+        sens.juste.memeSens === true && sens.juste.temoin === true)
+      j.cas('svgSens(saboter) — sweep-flag retourné : l’auto-test doit dire « défaut »', 'doit tomber',
+        JSON.stringify({ memeSens: sens.sabote.memeSens, temoin: sens.sabote.temoin, dedans: sens.sabote.dedans }),
+        sens.sabote.memeSens === true, { contrePreuve: true })
     }
     j.note(`fichiers et rendus : ${SORTIES}`)
   } finally {

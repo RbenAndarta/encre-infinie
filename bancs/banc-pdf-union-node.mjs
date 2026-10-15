@@ -31,6 +31,11 @@
  *  3. L'ERREUR du disque tranché, MESURÉE : l'écart maximal d'un côté du
  *     polygone au cercle qu'il approche, en unités de SORTIE (`× k`), doit rester
  *     sous la tolérance annoncée (`TOLERANCE_COUPE`, 0,01).
+ *  4. EMBOUT PLAT (finitions d'export) : à chaque VRAI bout d'un trait à embout
+ *     plat — taps d'un seul point compris —, des témoins dans les COINS du cap
+ *     carré (à 0,85 r de l'axe et du bout) et AU-DELÀ de lui (à 1,15 r) sont
+ *     couverts dans le fichier SI ET SEULEMENT SI les triangles de l'écran les
+ *     couvrent. Avant, le fichier écrivait un bout ROND : les coins manquaient.
  *  ⊘ Contre-preuve : `saboterCoupeExport('sans-plan')` — l'exigence 2 doit
  *    tomber (le disque de bout recouvre le point derrière le plan).
  */
@@ -283,6 +288,66 @@ await jouer('banc:pdf-union-node — le tranchage à l’export, sur le producte
   j.cas('2 · aucun sommet tranché DERRIÈRE le plan qui l’a tranché', '0', `${derriere}`, derriere === 0)
   j.cas(`3 · erreur du disque tranché ≤ ${TOLERANCE} unité de sortie (flèche maximale, mesurée)`, `≤ ${TOLERANCE}`, `${erreurMax.toExponential(3)}`, erreurMax > 0 && erreurMax <= TOLERANCE)
 
+  /* ── 4. L'EMBOUT PLAT — le cap carré de l'écran, dans le fichier ── */
+  const plats = []
+  for (let k = 0; k < 4; k++) for (const npts of [1, 2, 6, 24, 90]) for (const size of [8, 30]) for (const v2 of [false, true]) for (const c of [{}, { capStart: false }, { capEnd: false }, { ferme: true }]) {
+    const brosse = { size, thinning: 0.3, streamline: 0.3, simulatePressure: false, minRadius: 0.35, detail: 1, tip: 'flat', ...(v2 ? { echantillonnage: 2 } : {}) }
+    plats.push({ nom: `plat · forme ${k} · ${npts} pt · taille ${size} · ${v2 ? 'v2' : 'v1'} · ${JSON.stringify(c)}`, pts: forme(k, npts), brosse: { ...brosse, ...c } })
+  }
+  /** Les témoins d'un bout plat (début ou fin) : deux coins DANS le cap, un point
+   * AU-DELÀ. `s` = −1 au début (le cap recule), +1 à la fin. */
+  const temoinsPlats = (l, opts) => {
+    const out = []
+    const m = l.x.length
+    if (m < 2) return out
+    const bouts = []
+    if (opts.capStart !== false) bouts.push([0, 1, -1])
+    if (opts.capEnd !== false) bouts.push([m - 1, m - 2, 1])
+    for (const [i, j, sg] of bouts) {
+      const dx = sg > 0 ? l.x[i] - l.x[j] : l.x[j] - l.x[i]
+      const dy = sg > 0 ? l.y[i] - l.y[j] : l.y[j] - l.y[i]
+      const L = Math.hypot(dx, dy)
+      if (!(L > 0.0005)) continue
+      const ux = dx / L
+      const uy = dy / L
+      const r = l.r[i]
+      if (!(r > 1)) continue
+      const bx = l.x[i] + sg * ux * 0.85 * r
+      const by = l.y[i] + sg * uy * 0.85 * r
+      out.push([bx - uy * 0.85 * r, by + ux * 0.85 * r], [bx + uy * 0.85 * r, by - ux * 0.85 * r])
+      out.push([l.x[i] + sg * ux * 1.15 * r, l.y[i] + sg * uy * 1.15 * r])
+    }
+    return out
+  }
+  const jouerPlats = () => {
+    let tem = 0
+    let ecarts = 0
+    let couverts = 0
+    const ex = []
+    for (const c of plats) {
+      const l = P.centerlineFor(c.pts, c.brosse)
+      const w = temoinsPlats(l, c.brosse)
+      if (w.length === 0) continue
+      const e = enregistrer(trait(l))
+      const g = P.tessellateStroke(c.pts, c.brosse)
+      for (const [x, y] of w) {
+        tem++
+        const ecran = couvertEcran(g, x, y)
+        if (ecran) couverts++
+        if (couvert(e, x, y) !== ecran) {
+          ecarts++
+          if (ex.length < 3) ex.push(`${c.nom} (écran ${ecran ? 'encre' : 'papier'})`)
+        }
+      }
+    }
+    return { tem, ecarts, couverts, ex }
+  }
+  const pl = jouerPlats()
+  j.cas('4 · embout plat : coins du cap carré et au-delà, couverts dans le fichier ssi l’écran les couvre',
+    `0 écart / ${pl.tem} témoins`,
+    `${pl.ecarts} écart(s) (écran : ${pl.couverts} encre, ${pl.tem - pl.couverts} papier)${pl.ex.length ? ` · ex. ${pl.ex.join(' ; ')}` : ''}`,
+    pl.tem > 0 && pl.couverts > 0 && pl.couverts < pl.tem && pl.ecarts === 0)
+
   // ⊘ CONTRE-PREUVE : sans plan, l'exigence 2 doit tomber.
   P.saboterCoupeExport('sans-plan')
   let sabEcarts = 0
@@ -306,6 +371,16 @@ await jouer('banc:pdf-union-node — le tranchage à l’export, sur le producte
     P.saboterCoupeExport('aucun')
   }
   j.cas('⊘ « sans-plan » : jamais d’encre derrière le plan là où l’écran montre du papier', 'doit tomber', `${sabEcarts} encré(s) / ${sabTemoins}`, sabTemoins > 0 && sabEcarts === 0, { contrePreuve: true })
+  // ⊘ CONTRE-PREUVE de l'exigence 4 : bouts RONDS d'avant (le sabotage ignore
+  // `coupe`, donc le cap carré) — les coins du cap doivent manquer.
+  P.saboterCoupeExport('sans-plan')
+  let plSab
+  try {
+    plSab = jouerPlats()
+  } finally {
+    P.saboterCoupeExport('aucun')
+  }
+  j.cas('⊘ « sans-plan » : le cap carré de l’écran, dans le fichier', 'doit tomber', `${plSab.ecarts} écart(s) / ${plSab.tem}`, plSab.tem > 0 && plSab.ecarts === 0, { contrePreuve: true })
   // ⊘ CONTRE-PREUVE de l'exigence 1 : un trait OPAQUE coupé n'est PAS identique
   // au trait entier (sinon l'égalité au bit ne discriminerait rien).
   let opIdentiques = 0

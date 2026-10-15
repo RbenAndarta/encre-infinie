@@ -94,8 +94,14 @@ function cheminTrait(t: TraitVectoriel, dec: number): string {
   const p: string[] = []
   emettreContour(t, {
     disque(cx, cy, r) {
-      const d = num(r * 2, dec)
+      // Le rayon s'arrondit UNE fois, et la corde vaut EXACTEMENT son double
+      // (doubler un binaire est exact). Arrondis séparément, `r` et `2r`
+      // donnaient une corde plus COURTE que le diamètre une fois sur quatre ;
+      // sous `large-arc = 1`, chaque demi-arc DÉBORDAIT alors du cercle —
+      // jusqu'à 1,47 unité, 7 % du rayon, de chaque côté : le trait sortait
+      // FESTONNÉ dès qu'on zoomait dans le fichier (mesuré le 14/10).
       const rr = num(r, dec)
+      const d = num(2 * Number(rr), dec)
       // Deux demi-arcs, `sweep-flag = 1` : angles croissants dans le repère du
       // fichier (Y en bas). C'est le sens de référence auquel `emettreContour`
       // aligne les quads.
@@ -161,30 +167,39 @@ export function ecrireSvg(src: SvgSource): string {
 
 /**
  * AUTO-TEST du sens de parcours (leçon n°75, temps 1 : une garde se prouve en
- * ayant vu la sonde dire « défaut »). Il échantillonne l'arc du disque et le
- * quad, et compare leurs aires signées : elles DOIVENT avoir le même signe,
- * sinon l'union non nulle se creuse. Le raisonnement sur le `sweep-flag` ne
- * vaut pas une mesure.
+ * ayant vu la sonde dire « défaut »). Il fait émettre UN trait — un disque, un
+ * quad, un second disque — par `cheminTrait`, l'émetteur même du fichier, puis
+ * fait REMPLIR ce chemin par le navigateur (`Path2D`, règle NON NULLE) et lit
+ * deux points :
+ *  - `dedans` : sous le disque de départ ET sous le quad — rempli seulement si
+ *    les deux tournent dans le MÊME sens (+1 +1) ; à l'envers, +1 −1 = 0, papier ;
+ *  - `temoin` : sous le quad SEUL — rempli dans les deux cas (la prémisse : le
+ *    chemin est bien lu, le point bien placé).
+ *
+ * LA VERSION D'AVANT ÉTAIT TAUTOLOGIQUE : elle échantillonnait un cercle ÉCRIT
+ * dans le test et un quad recopié, sans jamais lire ce que le fichier émet — elle
+ * aurait dit « même sens » d'un émetteur faux (constat du 14/10, PDF en
+ * lentilles). `saboter` RETOURNE les `sweep-flag` du chemin émis : le test doit
+ * alors répondre `memeSens: false`.
  */
-export function svgSensSelfTest(): { disque: number; quad: number; memeSens: boolean } {
-  let aireD = 0
-  const N = 720
-  for (let i = 0; i < N; i++) {
-    const a0 = Math.PI + (i / N) * Math.PI * 2
-    const a1 = Math.PI + ((i + 1) / N) * Math.PI * 2
-    aireD += Math.cos(a0) * Math.sin(a1) - Math.cos(a1) * Math.sin(a0)
+export function svgSensSelfTest(saboter = false): { dedans: boolean; temoin: boolean; memeSens: boolean; chemin: string } {
+  const t: TraitVectoriel = {
+    x: Float64Array.of(0, 10),
+    y: Float64Array.of(0, 0),
+    r: Float64Array.of(5, 5),
+    tx: 0, ty: 0, deg: 0, k: 1, couleur: '#000000', alpha: 1,
   }
-  // Le quad tel que `emettreContour` l'émet APRÈS réorientation, sur un segment
-  // horizontal de rayon 1.
-  const q = [0, 1, 1, 1, 1, -1, 0, -1]
-  let aireQ = 0
-  for (let i = 0; i < 4; i++) {
-    const x0 = q[i * 2]!
-    const y0 = q[i * 2 + 1]!
-    const x1 = q[((i + 1) % 4) * 2]!
-    const y1 = q[((i + 1) % 4) * 2 + 1]!
-    aireQ += x0 * y1 - x1 * y0
+  const brut = cheminTrait(t, 2)
+  const chemin = saboter ? brut.replace(/ 0 1 1 /g, ' 0 1 0 ') : brut
+  if (typeof Path2D === 'undefined' || typeof OffscreenCanvas === 'undefined') {
+    return { dedans: false, temoin: false, memeSens: false, chemin }
   }
-  if (aireQ < 0) aireQ = -aireQ
-  return { disque: +aireD.toFixed(4), quad: aireQ, memeSens: aireD > 0 === aireQ > 0 }
+  const g = new OffscreenCanvas(1, 1).getContext('2d')
+  if (g === null) return { dedans: false, temoin: false, memeSens: false, chemin }
+  const p = new Path2D(chemin)
+  // (2, 1) : à 2,2 du centre du disque de départ (rayon 5), dans le quad, à 8,1
+  // du second disque. (5, 4,5) : dans le quad, à 6,7 des deux centres.
+  const dedans = g.isPointInPath(p, 2, 1, 'nonzero')
+  const temoin = g.isPointInPath(p, 5, 4.5, 'nonzero')
+  return { dedans, temoin, memeSens: dedans && temoin, chemin }
 }

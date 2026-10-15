@@ -34903,7 +34903,7 @@ app.ticker.add(
   /** Le SENS DE PARCOURS des sous-chemins, mesuré et non raisonné : disque et
    * quad doivent tourner dans le même sens, sinon l'union `nonzero` se creuse
    * un trou à chaque intersection. */
-  svgSens: () => svgSensSelfTest(),
+  svgSens: (saboter = false) => svgSensSelfTest(saboter),
   /**
    * PDF (vague 7, T7) — le MÊME chemin que le bouton. `pdfOctets` rend le
    * fichier en base64 pour que le banc le valide EN NODE (offsets de la table
