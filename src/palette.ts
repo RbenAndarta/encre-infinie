@@ -20,7 +20,7 @@ import { annonceCouleurActive } from './prefs'
  *    fois. Une vue neuve ne fournit que sa lecture `(x → modèle)` et son rendu.
  */
 
-import { installRowDrag } from './rowdrag'
+import { installRowDrag, type Cible } from './rowdrag'
 import { setPopoverFlottant } from './tools'
 import { bornesPanneau, placerPanneau } from './placement'
 
@@ -2842,6 +2842,12 @@ export function installPalette(
    * n'aurait plus été visible du tout. `#selecteur-couleur` est `position:
    * relative` pour cette raison, et pour elle seule. */
   const palDrag = installRowDrag(pop, palRows)
+  /** La FENTE d'une cible de dépôt, dans la liste des palettes DÉPLAÇABLES lue
+   * de HAUT en bas (`dataset.stack`) : au-dessus de la rangée d'index k = fente
+   * k, au-dessous = k + 1. Le sens est l'inverse de la pile des calques, qui se
+   * lit de bas en haut (`fente`, layerpanel.ts) : deux listes, deux sens, la
+   * même règle. */
+  const fenteDe = (c: Cible): number => Number(c.ref.dataset.stack) + (c.apres ? 1 : 0)
 
   for (const [id, nom, aide] of [
     ['compact', 'Compact', 'Rangées de 10 — la vue dense (défaut)'],
@@ -3049,8 +3055,16 @@ export function installPalette(
         e,
         row,
         () => activerPalette(p.id),
-        (cible: number) => {
-          if (cible < 0 || cible === indexUtilisateur) return
+        (_rangee: number, c: Cible) => {
+          // LE DÉPÔT ATTERRIT LÀ OÙ L'ESPACE EST OUVERT (le C1 des calques,
+          // rejoué ici) : on recevait l'index de la rangée la plus proche, sans
+          // le côté — descendue en moitié haute, la palette tombait un cran
+          // sous l'espace ; montée en moitié basse, un cran au-dessus. La fente
+          // `s` se lit sur la cible ; elle devient l'index d'ARRIVÉE une fois
+          // la palette retirée de la liste (`s > f ? s − 1 : s`).
+          const s = fenteDe(c)
+          if (s === indexUtilisateur || s === indexUtilisateur + 1) return
+          const cible = s > indexUtilisateur ? s - 1 : s
           desarmerSuppr(false)
           // `cible` est un index dans la liste des palettes DÉPLAÇABLES (c'est
           // ce que porte `dataset.stack`), pas dans `palettes` qui contient
@@ -3064,6 +3078,17 @@ export function installPalette(
           palettes = [...fixes, ...mobiles]
           majPalettes()
           toast(`« ${p.nom} » déplacée en position ${cible + 1}`)
+        },
+        // Un dépôt SANS EFFET (l'espace contre la rangée tenue, d'un côté ou de
+        // l'autre) montre l'espace juste au-dessus d'elle : c'est là qu'elle
+        // restera, et deux places d'espace pour un même non-dépôt n'en font
+        // qu'une à l'écran. Seulement si la rangée tenue est encore DANS la
+        // liste : un rendu des palettes pendant le geste (le désarmement d'un ✕
+        // au bout de 4 s) la remplace, et un espace posé contre une rangée
+        // détachée lèverait à chaque mouvement.
+        (c) => {
+          const s = fenteDe(c)
+          return row.isConnected && (s === indexUtilisateur || s === indexUtilisateur + 1) ? { ref: row, apres: false } : c
         },
       )
     })
