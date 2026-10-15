@@ -141,13 +141,27 @@ const DEBORD_MAX = 0.25
 
 /* ───────────────────── les brosses, lues dans tools.ts ───────────────────── */
 
+/**
+ * Le CORPS d'une table littérale `const NOM: Record<…> = { … }` d'un source.
+ * L'ancre est le NOM de la table, pas son type : `Record<CleDyn, …>` devenu
+ * `Record<CleUsine, …>` (5472663, L1) avait cassé ce banc en silence pendant que
+ * la table restait là. Une ancre qui disparaît (table renommée, déplacée) ou qui
+ * revient deux fois LÈVE — jamais un repli sur une table vide.
+ */
+function corpsDeTable(src, nom, fichier) {
+  const re = new RegExp(`^const ${nom}\\s*:\\s*Record<[^\\n]*>\\s*=\\s*\\{$`, 'gm')
+  const ancres = [...src.matchAll(re)]
+  if (ancres.length !== 1) throw new Error(`${fichier} : table ${nom} introuvable (${ancres.length} ancre(s) « const ${nom}: Record<…> = { »)`)
+  const debut = ancres[0].index
+  const fin = src.indexOf('\n}\n', debut)
+  if (fin < 0) throw new Error(`${fichier} : table ${nom} sans fin de bloc`)
+  return src.slice(debut, fin)
+}
+
 function brosses() {
   const src = readFileSync(join(RACINE, 'src/tools.ts'), 'utf8')
-  const debut = src.indexOf('const BRUSHES: Record<BrushKind, BrushDef> = {')
-  if (debut < 0) throw new Error('tools.ts : table BRUSHES introuvable')
-  const fin = src.indexOf('\n}\n', debut)
   const out = []
-  for (const l of src.slice(debut, fin).split('\n')) {
+  for (const l of corpsDeTable(src, 'BRUSHES', 'tools.ts').split('\n')) {
     const m = /^\s+(\w+): (\{.*\}),?\s*$/.exec(l)
     if (m) out.push({ kind: m[1], ...Function(`return ${m[2]}`)() })
   }
@@ -159,13 +173,9 @@ function brosses() {
  * n'est plus la pression envoyée, et il peut bouger quand la main freine au lever
  * sans que la pression y soit pour rien.
  */
-function vitesseUsine() {
-  const src = readFileSync(join(RACINE, 'src/dynamics.ts'), 'utf8')
-  const debut = src.indexOf('const USINE: Record<CleDyn, number> = {')
-  if (debut < 0) throw new Error('dynamics.ts : table USINE introuvable')
-  const fin = src.indexOf('\n}\n', debut)
+function vitesseUsine(src = readFileSync(join(RACINE, 'src/dynamics.ts'), 'utf8')) {
   const out = {}
-  for (const l of src.slice(debut, fin).split('\n')) {
+  for (const l of corpsDeTable(src, 'USINE', 'dynamics.ts').split('\n')) {
     const m = /^\s+(\w+): (-?[\d.]+),?\s*$/.exec(l)
     if (m) out[m[1]] = Number(m[2])
   }
@@ -1189,6 +1199,18 @@ await jouer('HARMONIE DU TRAIT — fin de trait à la pression (A37), départ et
     comptes.length ? comptes.slice(0, 3).map((c) => `${c.titre}/${c.geste.forme} ${c.points.length / 3}≠${c.envoye.length}`).join(', ') : '0 écart',
     comptes.length === 0)
   const VU = vitesseUsine()
+  // La table lue doit couvrir CHAQUE brosse jouée : une clé manquante rendrait
+  // `undefined`, ni nulle ni non nulle, et viderait les prémisses ci-dessous.
+  const sansUsine = BR.filter((d) => typeof VU[d.kind] !== 'number').map((d) => d.kind)
+  j.cas('prémisse : la table USINE de dynamics.ts couvre chaque brosse jouée', '0 manquante', sansUsine.length ? sansUsine : '0 manquante', sansUsine.length === 0)
+  // CONTRE-PREUVE : la même lecture sur un source où la table a été renommée
+  // doit LEVER (l'ancre disparue rougit, elle ne rend pas une table vide).
+  {
+    const src = readFileSync(join(RACINE, 'src/dynamics.ts'), 'utf8')
+    let leve = false
+    try { vitesseUsine(src.replace(/^const USINE\b/m, 'const USINE_RENOMMEE')) } catch { leve = true }
+    j.cas('CONTRE-PREUVE — table USINE renommée, lue « trouvée »', 'trouvée', leve ? 'levée' : 'trouvée', !leve, { contrePreuve: true })
+  }
   const neutres = corpus.filter((c) => VU[c.kind] === 0)
   const plateau = neutres.filter((c) => {
     const i = Math.floor(c.envoye.length / 2)
