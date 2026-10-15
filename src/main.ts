@@ -291,6 +291,7 @@ import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
 import { BLENDS_PDF_CONNUS, ecrirePdf, pdfCercleSelfTest, planifierPdf } from './pdf'
+import { saboterCoupeExport } from './vectoriel'
 import type {
   CalqueVectoriel,
   InventaireVectoriel,
@@ -30364,6 +30365,9 @@ function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'p
         couleur: s.color,
         alpha: s.alpha,
         ...(s.brush.echantillonnage === 2 ? { tangentes: true } : {}),
+        // B58 : les plans de coupe d'un morceau OPAQUE (même condition que
+        // l'écran, `netCut` de `tessOptionsFor`) — ses bouts sont tranchés.
+        ...(ligne.coupe !== undefined ? { coupe: ligne.coupe } : {}),
       })
     }
     calques.push({ nom: rec.name, opacite: rec.opacity, blend: rec.blend, traits })
@@ -30420,7 +30424,6 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
   let pointsBruts = 0
   let gommes = 0
   let alphaLock = 0
-  let boutsCoupes = 0
   let doux = 0
   for (const rec of stack.layers()) {
     if (!stack.visibleById(rec.id)) continue
@@ -30460,10 +30463,9 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
     traits++
     pointsBruts += s.points.length / 3
     if (s.alphaLocked) alphaLock++
-    if (s.brush.capStart === false || s.brush.capEnd === false) boutsCoupes++
     if (s.brush.couverture !== undefined) doux++
   }
-  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, doux, aplats, images, blendsPerdus, opacitesGroupe }
+  return { traits, pointsBruts, gommes, alphaLock, ecretes, doux, aplats, images, blendsPerdus, opacitesGroupe }
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
@@ -34927,6 +34929,9 @@ app.ticker.add(
    * rayon dépassait le dixième de pour-cent, les disques du PDF ne seraient
    * plus les disques de l'écran. */
   pdfCercle: (r = 100) => pdfCercleSelfTest(r),
+  /** CONTRE-PREUVE de B58 (`banc:pdf-union`) : `sans-plan` rend les bouts ronds
+   * d'avant le tranchage, `plan-infini` l'option (B) écartée. Hors production. */
+  coupeExportSabotage: (m: 'aucun' | 'sans-plan' | 'plan-infini') => saboterCoupeExport(m),
   /**
    * CADRE D'EXPORT (vague 7, T8). `region()` est une LECTURE — le mode est-il
    * ouvert, et quel rectangle monde est retenu ; `regionOuvrir` passe par le

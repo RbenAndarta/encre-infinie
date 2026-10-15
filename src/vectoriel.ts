@@ -1,5 +1,5 @@
 import type { BlendKind } from './layers'
-import { inclinaisonTangente } from './tessellate'
+import { fenetreFournie, inclinaisonTangente, laisseQuad, type CoupesTrait } from './tessellate'
 
 /**
  * VAGUE 7 — CE QUE LES DEUX FORMATS VECTORIELS PARTAGENT (SVG en 7.6, PDF en
@@ -51,6 +51,12 @@ export interface TraitVectoriel {
    * cercles — ni facettes ni raccords à reproduire ici, la tangente suffit.
    */
   tangentes?: boolean
+  /**
+   * PLANS DE COUPE d'un morceau OPAQUE découpé (B58), tels que `centerlineFor`
+   * les rend — en px de DESSIN, le repère de `x`/`y`. Absent : bouts ronds,
+   * comme à l'écran (trait entier, encre translucide).
+   */
+  coupe?: CoupesTrait
 }
 
 export interface CalqueVectoriel {
@@ -73,7 +79,6 @@ export interface InventaireVectoriel {
   gommes: number
   alphaLock: number
   ecretes: string[]
-  boutsCoupes: number
   /** Traits DOUX (moteur de brosses, D1) : leur couverture en dégradé n'a pas
    * d'équivalent en chemin — ils sortent en contour NET, et c'est dit. */
   doux: number
@@ -146,6 +151,104 @@ export interface SortieContour {
     ax: number, ay: number, bx: number, by: number,
     cx: number, cy: number, dx: number, dy: number,
   ): void
+  /**
+   * Un POLYGONE convexe de `n` sommets, déjà dans le sens de référence : un
+   * disque ou un quad TRANCHÉ par un plan de coupe (B58). Optionnel : une
+   * sortie qui ne le connaît pas (le masque du pot de peinture) reçoit les
+   * bouts RONDS d'avant — `coupe` y est ignoré.
+   */
+  polygone?(xs: Float64Array, ys: Float64Array, n: number): void
+}
+
+/**
+ * TOLÉRANCE du disque tranché, en unités de SORTIE (point PDF, px SVG) : l'écart
+ * maximal entre le cercle et son polygone inscrit. 0,01 — un centième de pixel,
+ * sous tout seuil visible, à toute échelle de page (`k` la convertit).
+ */
+const TOLERANCE_COUPE = 0.01
+
+/**
+ * CONTRE-PREUVES de `banc:pdf-union` (B58, leçon n°75 : une garde se prouve en
+ * ayant vu la sonde dire « défaut »). Hors production : seul `__encre` l'écrit.
+ *  - `sans-plan` : `coupe` ignorée — les bouts RONDS d'avant B58 ;
+ *  - `plan-infini` : la FENÊTRE d'arc ignorée — l'option (B) écartée, un plan
+ *    infini qui rase le morceau là où il repasse derrière lui.
+ */
+let sabotageCoupe: 'aucun' | 'sans-plan' | 'plan-infini' = 'aucun'
+export function saboterCoupeExport(m: 'aucun' | 'sans-plan' | 'plan-infini'): void {
+  sabotageCoupe = m
+}
+
+/** Tampons du tranchage (ping-pong) : jamais réalloués sous leur taille. */
+let tcAx = new Float64Array(64)
+let tcAy = new Float64Array(64)
+let tcBx = new Float64Array(64)
+let tcBy = new Float64Array(64)
+function tamponsCoupe(n: number): void {
+  if (tcAx.length >= n) return
+  tcAx = new Float64Array(n)
+  tcAy = new Float64Array(n)
+  tcBx = new Float64Array(n)
+  tcBy = new Float64Array(n)
+}
+
+/**
+ * Polygone convexe ∩ demi-plan `dot(v − p, n) ≥ 0` — la règle de `clipDemiPlan`
+ * de la tessellation (≥ 0 gardé, intersection par interpolation linéaire). Lit
+ * `tcA`, écrit `tcB`, puis recopie dans `tcA` ; rend le nombre de sommets. Un
+ * convexe coupé par une droite reste convexe et garde son SENS de parcours.
+ */
+function trancher(cnt: number, px: number, py: number, nx: number, ny: number): number {
+  let out = 0
+  for (let k = 0; k < cnt; k++) {
+    const j = k + 1 === cnt ? 0 : k + 1
+    const ax = tcAx[k]!
+    const ay = tcAy[k]!
+    const bx = tcAx[j]!
+    const by = tcAy[j]!
+    const da = (ax - px) * nx + (ay - py) * ny
+    const db = (bx - px) * nx + (by - py) * ny
+    if (da >= 0) {
+      tcBx[out] = ax
+      tcBy[out] = ay
+      out++
+    }
+    if (da >= 0 !== db >= 0) {
+      const t = da / (da - db)
+      tcBx[out] = ax + (bx - ax) * t
+      tcBy[out] = ay + (by - ay) * t
+      out++
+    }
+  }
+  for (let k = 0; k < out; k++) {
+    tcAx[k] = tcBx[k]!
+    tcAy[k] = tcBy[k]!
+  }
+  return out
+}
+
+/** Émet `tcA` (n sommets) en polygone, ramené au sens de référence s'il le
+ * fallait — l'aire signée est MESURÉE, comme pour les quads. */
+function emettrePolygone(sortie: (xs: Float64Array, ys: Float64Array, n: number) => void, cnt: number): boolean {
+  if (cnt < 3) return false
+  let aire = 0
+  for (let k = 0; k < cnt; k++) {
+    const j = k + 1 === cnt ? 0 : k + 1
+    aire += tcAx[k]! * tcAy[j]! - tcAx[j]! * tcAy[k]!
+  }
+  if (!(Math.abs(aire) > 0)) return false
+  if (aire < 0) {
+    for (let a = 0, b = cnt - 1; a < b; a++, b--) {
+      const x = tcAx[a]!
+      const y = tcAy[a]!
+      tcAx[a] = tcAx[b]!
+      tcAy[a] = tcAy[b]!
+      tcAx[b] = x
+      tcAy[b] = y
+    }
+  }
+  sortie(tcAx, tcAy, cnt)
+  return true
 }
 
 /**
@@ -165,12 +268,61 @@ export interface SortieContour {
 export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number {
   const n = t.x.length
   let emises = 0
+  /**
+   * LE TRANCHAGE NET (B58) : les mêmes décisions que la passe 3 de
+   * `tessellateStroke`, prises par les mêmes pièces (`fenetreFournie`,
+   * `laisseQuad`, et le plan de `centerlineFor`) — un disque ou un quad qui
+   * passe derrière un plan, DANS la fenêtre d'arc de son bout, en est tranché.
+   * Hors coupe, rien ne change : mêmes primitives, même ordre, mêmes octets.
+   */
+  const coupe = t.coupe !== undefined && sortie.polygone !== undefined && sabotageCoupe !== 'sans-plan' ? t.coupe : undefined
+  const infini = sabotageCoupe === 'plan-infini'
+  const poly = sortie.polygone
+  const S = coupe?.debut ?? null
+  const E = coupe?.fin ?? null
+  let arcTotal = 0
+  if (coupe !== undefined) {
+    for (let i = 1; i < n; i++) arcTotal += Math.hypot(t.x[i]! - t.x[i - 1]!, t.y[i]! - t.y[i - 1]!)
+  }
+  const rDeb = n > 0 ? t.r[0]! : 0
+  const rFin = n > 0 ? t.r[n - 1]! : 0
+  let arc = 0
   for (let i = 0; i < n; i++) {
+    if (coupe !== undefined && i > 0) arc += Math.hypot(t.x[i]! - t.x[i - 1]!, t.y[i]! - t.y[i - 1]!)
     const r = t.r[i]!
     if (!(r > 0)) continue
+    if (coupe !== undefined && poly !== undefined) {
+      if ((i === 0 && coupe.sauteDebut) || (i === n - 1 && coupe.sauteFin)) continue
+      const x = t.x[i]!
+      const y = t.y[i]!
+      const clampS = S !== null && (infini || arc < (S.fourni ? fenetreFournie(r, arcTotal, rFin) : r))
+      const clampE = E !== null && (infini || arcTotal - arc < (E.fourni ? fenetreFournie(r, arcTotal, rDeb) : r))
+      const hS = clampS ? (x - S.px) * S.nx + (y - S.py) * S.ny : r
+      const hE = clampE ? (x - E.px) * E.nx + (y - E.py) * E.ny : r
+      if (hS < r || hE < r) {
+        // Le disque devient un polygone INSCRIT (angles croissants : le sens de
+        // référence), assez fin pour que la corde reste à `TOLERANCE_COUPE` du
+        // cercle en unités de sortie, puis tranché par son ou ses plans.
+        const tol = TOLERANCE_COUPE / (t.k > 0 ? t.k : 1)
+        const c = 1 - tol / r
+        const N = Math.min(1024, Math.max(16, c > -1 ? Math.ceil(Math.PI / Math.acos(c)) : 16))
+        tamponsCoupe(N * 2 + 8)
+        for (let k = 0; k < N; k++) {
+          const a = (2 * Math.PI * k) / N
+          tcAx[k] = x + Math.cos(a) * r
+          tcAy[k] = y + Math.sin(a) * r
+        }
+        let cnt = N
+        if (hS < r) cnt = trancher(cnt, S!.px, S!.py, S!.nx, S!.ny)
+        if (hE < r && cnt >= 3) cnt = trancher(cnt, E!.px, E!.py, E!.nx, E!.ny)
+        if (emettrePolygone(poly, cnt)) emises++
+        continue
+      }
+    }
     sortie.disque(t.x[i]!, t.y[i]!, r)
     emises++
   }
+  arc = 0
   for (let i = 0; i + 1 < n; i++) {
     const x0 = t.x[i]!
     const y0 = t.y[i]!
@@ -179,14 +331,22 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
     const dx = x1 - x0
     const dy = y1 - y0
     const L = Math.hypot(dx, dy)
+    // L'arc au sub-point `i`, AVANT le `continue` : la fenêtre d'un quad se lit
+    // à son point de départ, comme à l'écran.
+    const arcI = arc
+    if (coupe !== undefined) arc += L
     if (L < 1e-9) continue // sub-points confondus : le disque suffit
     const nx = -dy / L
     const ny = dx / L
     const r0 = t.r[i]!
     const r1 = t.r[i + 1]!
     // Quad TANGENT (version 2) : la même inclinaison que la tessellation
-    // (`inclinaisonTangente`), sinon le quad perpendiculaire d'avant.
-    const sa = t.tangentes === true ? inclinaisonTangente(r0, r1, L) : 0
+    // (`inclinaisonTangente`), sinon le quad perpendiculaire d'avant. Contre un
+    // disque de bout qui SAUTE (bout tranché à plan deviné), perpendiculaire :
+    // le quad tangent commencerait à la corde de contact et laisserait vide la
+    // bande jusqu'au point de coupure (même règle que `tessellateStroke`).
+    const contreSaut = coupe !== undefined && ((i === 0 && coupe.sauteDebut) || (i === n - 2 && coupe.sauteFin))
+    const sa = t.tangentes === true && !contreSaut ? inclinaisonTangente(r0, r1, L) : 0
     const tg = sa !== 0 && sa === sa
     const ca = tg ? Math.sqrt(1 - sa * sa) : 1
     const lx = tg ? nx * ca + (dx / L) * sa : nx
@@ -206,12 +366,43 @@ export function emettreContour(t: TraitVectoriel, sortie: SortieContour): number
     // trou de la règle non nulle.
     const aire =
       ax * by - bx * ay + (bx * cy - cx * by) + (cx * ey - ex * cy) + (ex * ay - ax * ey)
+    if (coupe !== undefined && poly !== undefined) {
+      // « Un coin passe-t-il derrière ce plan ? », dans la LAISSE du quad.
+      const derriere = (p: PlanCoupeV | null): boolean =>
+        p !== null &&
+        ((ax - p.px) * p.nx + (ay - p.py) * p.ny < 0 ||
+          (bx - p.px) * p.nx + (by - p.py) * p.ny < 0 ||
+          (cx - p.px) * p.nx + (cy - p.py) * p.ny < 0 ||
+          (ex - p.px) * p.nx + (ey - p.py) * p.ny < 0)
+      const coupeS = S !== null && (infini || arcI < laisseQuad(r0)) && derriere(S)
+      const coupeE = E !== null && (infini || arcTotal - arcI < laisseQuad(r0)) && derriere(E)
+      if (coupeS || coupeE) {
+        tamponsCoupe(16)
+        const sens = aire >= 0
+        tcAx[0] = ax
+        tcAy[0] = ay
+        tcAx[1] = sens ? bx : ex
+        tcAy[1] = sens ? by : ey
+        tcAx[2] = cx
+        tcAy[2] = cy
+        tcAx[3] = sens ? ex : bx
+        tcAy[3] = sens ? ey : by
+        let cnt = 4
+        if (coupeS) cnt = trancher(cnt, S.px, S.py, S.nx, S.ny)
+        if (coupeE && cnt >= 3) cnt = trancher(cnt, E.px, E.py, E.nx, E.ny)
+        if (emettrePolygone(poly, cnt)) emises++
+        continue
+      }
+    }
     if (aire >= 0) sortie.quad(ax, ay, bx, by, cx, cy, ex, ey)
     else sortie.quad(ax, ay, ex, ey, cx, cy, bx, by)
     emises++
   }
   return emises
 }
+
+/** Le plan tel que `emettreContour` le lit (cf. `PlanCoupe`, tessellate.ts). */
+type PlanCoupeV = NonNullable<CoupesTrait['debut']>
 
 // -------------------------------------------------------------------- le devis
 
@@ -255,9 +446,9 @@ export function planifierVectoriel(
   if (inv.ecretes.length > 0) {
     avertir(`Écrêtage non représenté (calques ${inv.ecretes.join(', ')}) : ils sortiront entiers.`, `Écrêtage ignoré · ${inv.ecretes.length} calque(s)`)
   }
-  if (inv.boutsCoupes > 0) {
-    avertir(`${nb(inv.boutsCoupes)} bout(s) de trait découpé(s) ressortiront ARRONDIS (le tranchage net est une opération de rendu).`, `Bouts arrondis · ${nb(inv.boutsCoupes)} trait(s)`)
-  }
+  // Plus d'avertissement « bouts ARRONDIS » (B58) : un bout coupé sort comme à
+  // l'écran — TRANCHÉ sur l'encre opaque (`emettreContour`), ROND sur la
+  // translucide, qui l'est aussi à l'écran. Il n'y a plus rien de perdu à dire.
   if (inv.doux > 0) {
     avertir(
       `${nb(inv.doux)} trait${inv.doux > 1 ? 's' : ''} DOUX (aérographe) ${inv.doux > 1 ? 'sortiront' : 'sortira'} en contour NET, sans leur bord doux ni leur opacité variable : leur dégradé de couverture n'a pas encore d'équivalent ${fmt.nom} (image ou masque doux : à venir). L'export PNG, lui, le rend tel qu'à l'écran.`,

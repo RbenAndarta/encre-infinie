@@ -106,6 +106,12 @@ function cheminTrait(t: TraitVectoriel, dec: number): string {
         `M${num(ax, dec)} ${num(ay, dec)}L${num(bx, dec)} ${num(by, dec)}L${num(cx, dec)} ${num(cy, dec)}L${num(dx, dec)} ${num(dy, dec)}Z`,
       )
     },
+    // Un bout TRANCHÉ (B58) : disque ou quad coupé par le plan, déjà orienté.
+    polygone(xs, ys, n) {
+      let d = `M${num(xs[0]!, dec)} ${num(ys[0]!, dec)}`
+      for (let k = 1; k < n; k++) d += `L${num(xs[k]!, dec)} ${num(ys[k]!, dec)}`
+      p.push(`${d}Z`)
+    },
   })
   return p.join('')
 }

@@ -26,6 +26,7 @@
     "banc:texte-colonne": "node bancs/banc-texte-colonne.mjs",
     "banc:export-teinte": "node bancs/banc-export-teinte.mjs",
     "banc:pdf-union": "node bancs/banc-pdf-union.mjs",
+    "banc:pdf-union-node": "node bancs/banc-pdf-union-node.mjs",
     "banc:gomme-ordre": "node bancs/banc-gomme-ordre.mjs",
     "banc:visee-calques": "node bancs/banc-visee-calques.mjs",
     "banc:alpha-lock": "node bancs/banc-alpha-lock-glisse.mjs",

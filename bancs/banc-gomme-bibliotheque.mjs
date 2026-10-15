@@ -762,20 +762,19 @@ await jouer('GOMME COMME PROCREATE (bloc 7) — la bibliothèque partagée sous 
         // Ce cas était VERT par complicité (leçon 214) : le trait d'avant était
         // troué de lentilles, et les bouts ronds des morceaux les comblaient — le
         // « changement » mesuré était celui des trous, pas la découpe. Lentilles
-        // corrigées, la découpe est réellement INVISIBLE au PDF dans cette
-        // fenêtre : c'est B58, donc la propriété voulue passe en dette.
+        // corrigées, la découpe était réellement INVISIBLE au PDF (B58, en dette
+        // jusqu'au tranchage à l'export) ; B58 soldée, c'est un invariant.
         j.cas('(M) PDF — la DÉCOUPE du Marqueur arrondi atteint le PDF (l’encoche change, ≥ 30 % des pixels) ; la bande gardée, non',
-          '≥ 30 %', `${mq.d} / ${mq.n} px`, mq.d >= 0.3 * mq.n, { dette: 'B58 — PDF : bouts de découpe non tranchés' })
+          '≥ 30 %', `${mq.d} / ${mq.n} px`, mq.d >= 0.3 * mq.n)
         j.cas('(M) contre-preuve — la même mesure sur la bande GARDÉE (Studio rectangulaire : « encre NON GOMMÉE » au PDF)', 'doit tomber',
           `${sp.d} / ${sp.n} px`, sp.d >= 0.3 * sp.n, { contrePreuve: true })
-        // ⚠️ Ce qu'un lecteur PDF MONTRE de cette encoche : de l'encre, pas du
-        // papier. Les bouts des morceaux découpés y remplissent l'encoche (Quartz
-        // comme poppler ; constaté sur la base aussi, gomme RONDE découpée), en
-        // plus des « lentilles » de tout trait au PDF. Défaut distinct, hors de
-        // la tranche : la propriété voulue est écrite, en dette.
+        // Ce qu'un lecteur PDF MONTRE de cette encoche : du PAPIER. Jusqu'à B58,
+        // les bouts RONDS des morceaux découpés la refermaient dans le fichier
+        // (Quartz comme poppler) ; ils y sont désormais TRANCHÉS comme à l'écran
+        // (`emettreContour`, plans de `centerlineFor`).
         j.cas('(M) PDF — l’encoche découpée par le Marqueur arrondi se lit comme du PAPIER dans un lecteur PDF',
           'encre après < 10 % de la fenêtre', `encre avant ${mq.encreAvant} · après ${mq.encreApres} / ${mq.n} px`,
-          mq.encreApres < 0.1 * mq.n, { dette: 'B58 — PDF : bouts de découpe non tranchés' })
+          mq.encreApres < 0.1 * mq.n)
       }
     }
 

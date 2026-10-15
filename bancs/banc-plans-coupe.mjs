@@ -79,9 +79,13 @@ const TQ = await (async () => {
   return import(pathToFileURL(out).href)
 })()
 
+/**
+ * La règle A vit depuis B58 dans `fenetreFournie` — la pièce PARTAGÉE avec
+ * l'export vectoriel, que `tessellateStroke` n'appelle que sous un plan FOURNI.
+ * Le témoin « la laisse seule » remplace donc son corps, et rien d'autre.
+ */
 const REGLE_A = [
-  'const fenS = cutSFourni ? Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rFin)) : r',
-  'const fenE = cutEFourni ? Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rDeb)) : r',
+  '  return Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rOppose))',
 ]
 const TB = await (async () => {
   const brut = await readFile(join(RACINE, 'src/tessellate.ts'), 'utf8')
@@ -89,9 +93,7 @@ const TB = await (async () => {
   const out = join(dir, 'tessB.mjs')
   await build({
     stdin: {
-      contents: brut
-        .replace(REGLE_A[0], 'const fenS = cutSFourni ? r * PLAN_LAISSE : r')
-        .replace(REGLE_A[1], 'const fenE = cutEFourni ? r * PLAN_LAISSE : r'),
+      contents: brut.replace(REGLE_A[0], '  return r * PLAN_LAISSE'),
       resolveDir: join(RACINE, 'src'),
       loader: 'ts',
       sourcefile: 'tessellate.ts',

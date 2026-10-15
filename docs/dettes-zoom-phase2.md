@@ -1378,7 +1378,32 @@
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
-- [ ] **B58 — LA GOMME PIXEL N'EFFACE PAS PROPREMENT AU PDF/SVG (2026-10-14, tranche « Gomme comme Procreate »).**
+- [x] **B58 — SOLDÉE (2026-10-15, tranche `b58-coupe-export`, option A).** Cause, mesurée le 14/10 : l'écran
+  TRANCHE les bouts des morceaux opaques découpés par un plan (`netCut`, passe 3 de `tessellateStroke`) ; l'export,
+  qui ne voyait que la ligne centrale (`centerlineFor` → `emettreContour`), posait un disque ENTIER au bout de chaque
+  morceau — l'encoche reculait d'un rayon de chaque côté et se REFERMAIT dès que le rayon du trait atteignait celui de
+  la gomme (encoche de 31 px, rayon 19,7 : 100 % d'encre, PDF ET SVG, Quartz, poppler et Chrome). Remède : les
+  décisions du tranchage vivent UNE fois dans `tessellate.ts` (`planDeCoupe`, `epsCoupe`, `fenetreFournie`,
+  `laisseQuad`, `disqueDeBoutSaute`), appelées par `tessellateStroke` ET rendues par `centerlineFor` (`coupe`, même
+  condition que l'écran : `netCut` et `capStart`/`capEnd === false`) ; `emettreContour` intersecte avec le demi-plan,
+  DANS la fenêtre d'arc de l'écran, les disques et les quads qui le traversent — polygone convexe ∩ droite, sens de
+  parcours gardé, primitive `polygone` en PDF et en SVG (disque inscrit à 0,01 unité de sortie). Le devis ne dit plus
+  « bouts ARRONDIS » : c'était devenu faux. PREUVES : tessellation à l'écran IDENTIQUE AU BIT (empreinte SHA-256 des
+  sommets, indices et étendue, base 8dcf52a contre patch) sur 2 916 cas — 1 992 synthétiques dont 1 494 morceaux
+  coupés, 846 tranchés net, plans devinés / fournis / dégénérés / NaN, embout plat, fermé, baké, fenêtre, ancre,
+  `vif` — et 924 issus de 308 traits RELEVÉS dans l'app (semis, gomme pixel, lame) ; 4 sabotages d'un helper
+  détectés (eps, laisse des quads, fenêtre fournie, disque sauté). `banc:pdf-union` : encoche blanche dans les 4
+  lecteurs (0 px d'encre sur 480 + 520 px de papier) à ×1 et ×10⁶, jonction de lame à 0 px d'écart, crochet qui
+  repasse derrière son plan sans trou ; contre-preuves `sans-plan` (encoche refermée, 100 %) et `plan-infini`
+  (l'option B : 14,2 % de trous sur le crochet). `banc:pdf-union-node` : un morceau TRANSLUCIDE coupé (que ni la
+  lame ni la gomme ne fabriquent — mur n°4 — mais qu'un document ancien peut porter) sort au bit comme le trait
+  entier (360/360), aucun bout opaque n'est encré là où l'écran montre du papier (0/338 témoins). `banc-gomme-
+  bibliotheque` (M) PDF : encoche 221 → 0 px d'encre, les deux cas reclassés en invariants. RESTE, relevé et non
+  traité : la DENT du raccord d'embout (quads tangents, A38b) que l'écran laisse derrière un plan FOURNI très oblique
+  quand le dernier quad sort de sa laisse — l'export n'a pas de raccords (1 témoin sur 432, plan à 73°, sous-points
+  à 60 px pour r = 17) ; le masque du pot de peinture (`remplissage/masque.ts`) garde ses bouts ronds (il ne reçoit
+  pas `coupe`). Texte d'origine conservé ci-dessous.
+- [x] ~~**B58 — LA GOMME PIXEL N'EFFACE PAS PROPREMENT AU PDF/SVG (2026-10-14, tranche « Gomme comme Procreate »).**~~
   Une gomme RONDE qui découpe (la bande disparaît, le trait est coupé en deux morceaux) donne au PDF une encoche
   qui CHANGE (≥ 30 % des pixels, la découpe arrive bien) mais qui reste ENCRÉE (rendu Quartz/sips) là où l'export
   PNG la montre blanche : les bouts des morceaux remplissent l'entaille. Préexistant sur la base, pour toute gomme

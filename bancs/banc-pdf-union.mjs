@@ -48,6 +48,12 @@
  * tournée (30°), sélection RETOURNÉE (miroir horizontal) et sélection TOURNÉE
  * (45°). Une ligne par (scène, lecteur), avec les cellules fautives nommées.
  *
+ * Puis les SCÈNES DE COUPE (B58, soldée) : gomme pixel ronde à zoom 1 et à
+ * ×10⁶, lame, et un crochet qui repasse derrière son propre plan. L'encoche
+ * d'un trait opaque doit être du PAPIER dans chaque lecteur, comme à l'écran ;
+ * le translucide, que ni la lame ni la gomme ne découpent, est prouvé hors
+ * navigateur (`banc:pdf-union-node`).
+ *
  * ────────────────────────────── CONTRE-PREUVES ───────────────────────────────
  *
  *  ⊘ PDF : le flux réécrit avec ses DISQUES forcés au sens contraire des quads
@@ -57,6 +63,9 @@
  *  ⊘ SVG : les `sweep-flag` des arcs retournés doivent rougir aux pixels.
  *  · NEUTRE de la réécriture : le PDF réécrit SANS sabotage rend la même image
  *    que l'original (sinon la contre-preuve accuserait la réécriture).
+ *  ⊘ COUPE, par `__encre.coupeExportSabotage` : `sans-plan` (les bouts RONDS
+ *    d'avant B58) doit refermer l'encoche ; `plan-infini` (l'option B écartée)
+ *    doit trouer le crochet là où il repasse derrière son plan.
  *
  * Headless OBLIGATOIRE ; `ENCRE_URL` obligatoire (le harnais refuse 5173 et
  * 4180). Sorties : `ENCRE_SORTIES` (sinon `bancs/sorties/pdf-union/`).
@@ -70,7 +79,7 @@ import { inflateSync } from 'node:zlib'
 import { chromium } from 'playwright-core'
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
-import { choisirOutil, cliquerBarreSelection, recharger, reglerTaille } from './pilote.mjs'
+import { choisirOutil, cliquerBarreSelection, recharger, reglerOpacite, reglerTaille } from './pilote.mjs'
 
 /* ─────────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────────── */
 
@@ -491,29 +500,70 @@ const SCENES = [
   { nom: 'Pinceau · vue tournée 30°', brosse: BROSSES[0], angle: Math.PI / 6, cellules: true },
   { nom: 'Pinceau · sélection retournée (miroir H)', brosse: BROSSES[0], transfo: 'btn-sel-fliph', cellules: false },
   { nom: 'Pinceau · sélection tournée 45°', brosse: BROSSES[0], transfo: 'btn-sel-rot45', cellules: false },
-  { nom: 'Pinceau · coupé par la gomme pixel ronde', brosse: BROSSES[0], gomme: true, cellules: false },
+  { nom: 'Pinceau · coupé par la gomme pixel ronde', brosse: BROSSES[0], gomme: 'droits', cellules: false },
+  { nom: 'Pinceau · coupé par la gomme · zoom ×10⁶', brosse: BROSSES[0], gomme: 'droits', zoom: 1e6, cellules: false },
+  { nom: 'Pinceau · coupé à la lame', brosse: BROSSES[0], gomme: 'lame', cellules: false },
+  { nom: 'Pinceau translucide (60 %) · coupé à la lame', brosse: BROSSES[0], gomme: 'lame', opacite: 0.6, cellules: false },
+  { nom: 'Pinceau · crochet qui repasse derrière son plan', brosse: BROSSES[0], gomme: 'crochet', cellules: false },
 ]
 
 /**
- * LA SCÈNE DE LA GOMME (constat de l'agent de la gomme, 14/10) : deux traits de
- * Pinceau horizontaux — pas de 14 et de 23 px — traversés par une gomme PIXEL
- * RONDE de 30 px, qui les DÉCOUPE (matérialisation, aucune bande). À l'écran,
- * les bouts des morceaux sont TRANCHÉS par un plan (`netCut`, tessellate.ts) et
- * l'encoche est du papier. Le contour vectoriel, lui, n'a que des disques et
- * des quads : il ne sait pas trancher. L'encoche se mesure à part (`ENCOCHE`).
+ * LES SCÈNES DE COUPE (B58) : des traits de Pinceau DÉCOUPÉS par une gomme PIXEL
+ * RONDE de 30 px (matérialisation, aucune bande). À l'écran, les bouts des
+ * morceaux OPAQUES sont TRANCHÉS par un plan (`netCut`, tessellate.ts) et
+ * l'encoche est du papier ; ceux d'un trait TRANSLUCIDE restent RONDS (pas de
+ * `netCut`). Avant B58, le fichier posait un disque ENTIER au bout de chaque
+ * morceau, et l'encoche s'y refermait (100 % d'encre, PDF comme SVG).
+ *
+ *  - `droits` : deux traits horizontaux, pas brut de 14 et 23 px, une gomme
+ *    verticale qui les traverse. Un pas PLUS LARGE que la gomme (le geste rapide
+ *    du reste du banc, 70 px) fait refuser la découpe — « bande plus fine que le
+ *    pas du trait » — et la scène ne mesurerait plus une découpe.
+ *  - `lame` : un trait horizontal coupé à la LAME (cutter) — pas d'encoche, une
+ *    JONCTION. C'est le seul chemin d'un morceau TRANSLUCIDE à bout coupé : la
+ *    gomme pixel REFUSE de découper l'encre translucide (« refus translucide »,
+ *    bande gardée — mesuré). Sans `netCut`, l'écran garde ses bouts RONDS : le
+ *    fichier doit les garder aussi, donc n'y écrire AUCUNE primitive tranchée.
+ *  - `crochet` : un U couché — aller à droite, demi-tour, retour à gauche — dont
+ *    la gomme ne coupe que la branche du HAUT. Le morceau de droite repart alors
+ *    de la coupure, fait le tour, et revient PASSER DERRIÈRE son propre plan, loin
+ *    de lui en arc (~450 px pour une laisse de ~28). C'est la raison d'avoir
+ *    écarté l'option (B) — un clip par demi-plan INFINI raserait la branche du
+ *    bas — et la contre-preuve `plan-infini` le montre.
+ *
+ * L'ATTENDU dans la fenêtre de l'encoche : du PAPIER pour l'encre opaque ;
+ * pour la translucide, l'image de l'APP (ses bouts ronds), dans les deux sens —
+ * pas d'encre en plus, pas d'encre en moins.
  */
-// Pas brut de 14 et 23 px : un pas PLUS LARGE que la gomme (le geste rapide du
-// reste du banc, 70 px) fait refuser la découpe — « bande plus fine que le pas
-// du trait » — et la scène ne mesurerait plus une découpe.
-const GOMME_TRAITS = [
-  { y: 300, n: 40 },
-  { y: 520, n: 24 },
-]
-const GOMME_X = 700
 const GOMME_TAILLE = 30
-/** La fenêtre de l'encoche : le diamètre de la gomme moins 2 px de chaque côté,
- * sur la hauteur du ruban. */
-const ENCOCHE = GOMME_TRAITS.map((t) => ({ nom: `encoche y=${t.y}`, x0: GOMME_X - 13, x1: GOMME_X + 13, y0: t.y - 10, y1: t.y + 10 }))
+const GOMME_SCENES = {
+  droits: {
+    traits: [segment(420, 300, 980, 300, 40, 0.9), segment(420, 520, 980, 520, 24, 0.9)],
+    gommes: [segment(700, 200, 700, 620, 30, 0.6)],
+    encoches: [300, 520].map((y) => ({ nom: `encoche y=${y}`, x0: 700 - 13, x1: 700 + 13, y0: y - 10, y1: y + 10 })),
+  },
+  lame: {
+    outil: 'cutter',
+    traits: [segment(420, 300, 980, 300, 40, 0.9)],
+    gommes: [segment(700, 220, 700, 380, 30, 0.6)],
+    encoches: [],
+    jonction: { nom: 'jonction de la lame', x0: 700 - 20, x1: 700 + 20, y0: 300 - 8, y1: 300 + 8 },
+  },
+  crochet: {
+    traits: [(() => {
+      const pts = []
+      for (let x = 450; x <= 800; x += 12) pts.push([x, 300, 0.9])
+      for (let k = 1; k <= 14; k++) {
+        const a = -Math.PI / 2 + (k / 14) * Math.PI
+        pts.push([800 + 70 * Math.cos(a), 370 + 70 * Math.sin(a), 0.9])
+      }
+      for (let x = 788; x >= 420; x -= 12) pts.push([x, 440, 0.9])
+      return pts
+    })()],
+    gommes: [segment(560, 230, 560, 370, 20, 0.6)],
+    encoches: [{ nom: 'encoche du crochet', x0: 560 - 13, x1: 560 + 13, y0: 300 - 10, y1: 300 + 10 }],
+  },
+}
 
 /** La géométrie du document : origines et premiers points LOCAUX de chaque
  * trait (le tout premier vaut souvent (0, 0) — il ne bouge pas sous un miroir). */
@@ -540,6 +590,49 @@ async function pngApp(page) {
     return { ok: true, taille: t, b64: btoa(s) }
   }, [ZONE, W, H])
   return r.ok ? { w: W, h: H, taille: r.taille, px: Buffer.from(r.b64, 'base64') } : null
+}
+
+/**
+ * L'ENCOCHE d'une scène de coupe, lue dans un rendu. Opaque : du PAPIER là où
+ * l'app montre du papier (≤ 5 % d'encre). Translucide : l'image de l'APP, dans
+ * les deux sens — encre en trop sur son papier franc ET papier sur son encre
+ * franche (ses bouts ronds), ≤ 5 % de ce que la fenêtre mesure.
+ */
+function verdictEncoche(app, img, gs, sc) {
+  const m = mesurer(app, img, gs.encoches)
+  const tot = m.reduce((a, c) => ({ e: a.e + c.exces, p: a.p + c.papierSur, t: a.t + c.trous, i: a.i + c.interieur }), { e: 0, p: 0, t: 0, i: 0 })
+  const detail = m.map((c) => `${c.nom} : encre ${c.exces}/${c.papierSur} papier · trous ${c.trous}/${c.interieur} encre`).join(' · ')
+  if (sc.opacite === undefined) {
+    return {
+      titre: "l'ENCOCHE est du papier",
+      attendu: 'encre ≤ 5 % du papier de l’app dans l’encoche (≥ 200 px de papier)',
+      mesure: `${pct(tot.p ? tot.e / tot.p : 1)} (${detail})`,
+      ok: tot.p >= 200 && tot.e <= 0.05 * tot.p,
+    }
+  }
+  const n = tot.p + tot.i
+  return {
+    titre: "l'ENCOCHE est celle de l'écran (bouts RONDS du translucide)",
+    attendu: 'écart (encre en trop + papier en trop) ≤ 5 % de la fenêtre lue, bouts ronds présents (≥ 50 px d’encre franche)',
+    mesure: `${pct(n ? (tot.e + tot.t) / n : 1)} (${detail})`,
+    ok: n >= 200 && tot.i >= 50 && tot.e + tot.t <= 0.05 * n,
+  }
+}
+
+/** Écart de COULEUR entre l'app et un rendu dans un rectangle : pixels dont un
+ * canal diffère de plus de 24 niveaux, et l'écart maximal vu. */
+function ecartCouleur(app, img, r) {
+  let n = 0
+  let tot = 0
+  let max = 0
+  for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) {
+    const i = (y * W + x) * 4
+    const d = Math.max(Math.abs(app.px[i] - img.px[i]), Math.abs(app.px[i + 1] - img.px[i + 1]), Math.abs(app.px[i + 2] - img.px[i + 2]))
+    tot++
+    if (d > max) max = d
+    if (d > 24) n++
+  }
+  return { n, tot, max }
 }
 
 function resume(m, seuil) {
@@ -584,23 +677,51 @@ await jouer('banc:pdf-union — l’union non nulle des exports vectoriels, pein
       const zoom = await page.evaluate(() => window.__encre.camera.zoom)
       let gommeOk = true
       let gommeNote = ''
-      if (sc.gomme === true) {
-        for (const t of GOMME_TRAITS) {
-          await geste(cdp, segment(420, t.y, 980, t.y, t.n, 0.9), { type: 'pen' })
+      const gs = sc.gomme === undefined ? null : GOMME_SCENES[sc.gomme]
+      if (gs !== null) {
+        if (sc.opacite !== undefined) await reglerOpacite(page, sc.opacite)
+        for (const t of gs.traits) {
+          await geste(cdp, t, { type: 'pen' })
           await page.waitForTimeout(40)
         }
-        await choisirOutil(page, 'gomme')
-        await reglerTaille(page, GOMME_TAILLE)
-        const reglage = await page.evaluate(() => ({ mode: window.__encre.tools.eraserMode, tip: window.__encre.tools.brushParams('eraser').tip }))
-        await geste(cdp, segment(GOMME_X, 200, GOMME_X, 620, 30, 0.6), { type: 'pen' })
+        // L'opacité est cuite dans le trait (`s.alpha`) : on la rend à 1 tout de
+        // suite, sans quoi le stockage local la porterait aux scènes suivantes.
+        if (sc.opacite !== undefined) await reglerOpacite(page, 1)
+        const alphas = await page.evaluate(() => [...new Set(window.__encre.strokes.filter((s) => !s.deleted && !s.erase).map((s) => s.alpha))])
+        const lame = gs.outil === 'cutter'
+        await choisirOutil(page, lame ? 'cutter' : 'gomme')
+        if (!lame) await reglerTaille(page, GOMME_TAILLE)
+        const reglage = lame
+          ? { mode: 'pixel', tip: 'round' }
+          : await page.evaluate(() => ({ mode: window.__encre.tools.eraserMode, tip: window.__encre.tools.brushParams('eraser').tip }))
+        for (const g of gs.gommes) await geste(cdp, g, { type: 'pen' })
         await page.waitForTimeout(600)
         await frame(page, 4)
         const b = await page.evaluate(() => ({
           bilan: window.__encre.gomme(),
           bandes: window.__encre.strokes.filter((s) => s.erase && !s.deleted).length,
+          coupes: window.__encre.strokes.filter((s) => !s.deleted && !s.erase && (s.brush.capStart === false || s.brush.capEnd === false)).length,
         }))
-        gommeOk = reglage.mode === 'pixel' && reglage.tip === 'round' && b.bilan.materialisee === true && b.bandes === 0
-        gommeNote = `, gomme ${reglage.mode}/${reglage.tip} · bilan ${JSON.stringify(b.bilan)} · bandes ${b.bandes}`
+        if (sc.opacite !== undefined) {
+          // LE TRANSLUCIDE N'EST PAS DÉCOUPÉ — ni par la lame (épargné, mur n°4),
+          // ni par la gomme pixel (« refus translucide », bande gardée) : aucun
+          // geste ne produit de morceau translucide à bout coupé, et la façade
+          // (`dessin.trait`) n'expose pas `capEnd`. Le cas d'export d'un tel
+          // morceau (document ancien, import) est prouvé HORS navigateur, sur le
+          // producteur lui-même (`bancs/banc-pdf-union-node.mjs`). Ce cas-ci
+          // ROUGIT le jour où un outil se met à couper le translucide : il faudra
+          // alors mesurer ses bouts ici, aux pixels.
+          const l = await page.evaluate(() => window.__encre.lame())
+          j.cas(`${sc.nom} — la lame ÉPARGNE le translucide (aucun morceau à mesurer ici)`,
+            'lame().translucides ≥ 1 · 0 morceau · 0 bout coupé', `translucides ${l.translucides} · morceaux ${l.morceaux} · bouts coupés ${b.coupes} · alpha ${JSON.stringify(alphas)}`,
+            l.translucides >= 1 && l.morceaux === 0 && b.coupes === 0 && alphas.every((a) => a < 1))
+          continue
+        }
+        const alphaOk = alphas.every((a) => a >= 1)
+        gommeOk = reglage.mode === 'pixel' && reglage.tip === 'round' && (lame || b.bilan.materialisee === true) && b.bandes === 0 && b.coupes >= 2 * gs.traits.length && alphaOk
+        gommeNote = lame
+          ? `, lame · ${b.coupes} morceaux à bout coupé · bandes ${b.bandes} · alpha ${JSON.stringify(alphas)}`
+          : `, gomme ${reglage.mode}/${reglage.tip} · matérialisée ${b.bilan.materialisee} · refus ${b.bilan.refus} · ${b.coupes} morceaux à bout coupé · bandes ${b.bandes} · alpha ${JSON.stringify(alphas)}`
         await choisirOutil(page, sc.brosse.outil)
       } else {
         for (const r of RANGEES) for (let ci = 0; ci < COLONNES.length; ci++) {
@@ -628,11 +749,11 @@ await jouer('banc:pdf-union — l’union non nulle des exports vectoriels, pein
       }
       await frame(page, 4)
       const n = await vivants(page)
-      // Découpés, les deux traits deviennent au moins quatre morceaux.
-      const nAttendu = sc.gomme === true ? n >= 2 * GOMME_TRAITS.length : n === NB_TRAITS
+      // Découpé, chaque trait devient au moins deux morceaux.
+      const nAttendu = gs !== null ? n >= 2 * gs.traits.length : n === NB_TRAITS
       const premisse = kind === sc.brosse.kind && vide === 0 && nAttendu && transfoOk && gommeOk &&
         (sc.zoom === undefined || zoom > sc.zoom * 0.5)
-      j.cas(`${sc.nom} · prémisse`, `outil ${sc.brosse.kind}, 0 trait avant, ${sc.gomme ? `≥ ${2 * GOMME_TRAITS.length} morceaux après, gomme pixel/round matérialisée, 0 bande` : `${NB_TRAITS} après`}${sc.zoom ? `, zoom ≥ ${sc.zoom / 2}` : ''}${sc.transfo ? ', transformation appliquée' : ''}`,
+      j.cas(`${sc.nom} · prémisse`, `outil ${sc.brosse.kind}, 0 trait avant, ${gs !== null ? `≥ ${2 * gs.traits.length} morceaux à bout coupé, ${gs.outil === 'cutter' ? 'lame' : 'gomme pixel/round matérialisée'}, 0 bande, alpha ${sc.opacite === undefined ? '1' : '< 1'}` : `${NB_TRAITS} après`}${sc.zoom ? `, zoom ≥ ${sc.zoom / 2}` : ''}${sc.transfo ? ', transformation appliquée' : ''}`,
         `outil ${kind}, ${vide} avant, ${n} après, zoom ${zoom.toExponential(2)}${sc.transfo ? `, transformation : ${transfoNote}` : ''}${gommeNote}`, premisse)
       if (!premisse) continue
 
@@ -660,6 +781,16 @@ await jouer('banc:pdf-union — l’union non nulle des exports vectoriels, pein
       const ss = structureSvg(exp.svg)
       j.cas(`${sc.nom} · SVG structure — aucun chemin mêlé, nonzero`, `0 mêlé, ${ss.chemins} nonzero`,
         `${ss.chemins} chemins, ${ss.meles} mêlés, ${ss.nonNulle} nonzero`, ss.meles === 0 && ss.nonNulle === ss.chemins && ss.chemins > 0)
+      if (gs !== null) {
+        // PRIMITIVES TRANCHÉES (B58) : un sous-chemin sans arc et à plus de quatre
+        // sommets n'est ni un disque ni un quad — c'est un bout coupé par son plan.
+        // L'opaque en porte (le tranchage est écrit), le translucide AUCUNE (ses
+        // bouts restent ronds, comme à l'écran).
+        const tranches = (exp.svg.match(/M[^MZa]*Z/g) ?? []).filter((sp) => (sp.match(/L/g) ?? []).length >= 4).length
+        const translucide = sc.opacite !== undefined
+        j.cas(`${sc.nom} · SVG — primitives tranchées ${translucide ? 'ABSENTES (bouts ronds gardés, comme à l’écran)' : 'PRÉSENTES (bouts tranchés)'}`,
+          translucide ? '0' : '≥ 1', `${tranches}`, translucide ? tranches === 0 : tranches >= 1)
+      }
 
       // Zone de bout : le rayon de la brosse et 4 px de marge.
       const rects = sc.cellules ? cellules(sc.brosse.plat ? sc.brosse.taille / 2 + 4 : 0) : [{ nom: 'tout', ...ZONE }]
@@ -679,20 +810,62 @@ await jouer('banc:pdf-union — l’union non nulle des exports vectoriels, pein
         j.cas(`${sc.nom} · ${nomL} — trous dans le ruban`, `≤ ${pct(SEUIL_TROUS)} (intérieur ≥ ${INTERIEUR_MIN})`,
           `${pct(r.taux)} (${r.t}/${r.i})${r.fautives.length ? ` · fautives : ${r.fautives.join(' ; ')}` : ''}`,
           r.taux <= SEUIL_TROUS && r.i >= INTERIEUR_MIN)
-        if (sc.gomme === true) {
-          // L'ENCOCHE : là où le PNG de l'app est du papier franc, le lecteur
-          // doit rendre du papier. Dette B58 (registre de la branche de la
-          // gomme) : la propriété voulue est écrite, rouge connu tant que les
-          // bouts coupés ne sont pas tranchés dans le fichier.
-          const enc = resume(mesurer(app, img, ENCOCHE), SEUIL_TROUS)
-          const parEncoche = mesurer(app, img, ENCOCHE).map((c) => `${c.nom} ${c.exces}/${c.papierSur}`).join(' · ')
-          j.cas(`${sc.nom} · ${nomL} — l'ENCOCHE est du papier`, `encre ≤ 5 % du papier de l'app dans l'encoche (≥ 200 px de papier)`,
-            `${pct(enc.p ? enc.e / enc.p : 1)} (${parEncoche})`, enc.p >= 200 && enc.e <= 0.05 * enc.p, { dette: 'B58 — export vectoriel : bouts de découpe non tranchés' })
+        if (gs !== null && gs.encoches.length > 0) {
+          const v = verdictEncoche(app, img, gs, sc)
+          j.cas(`${sc.nom} · ${nomL} — ${v.titre}`, v.attendu, v.mesure, v.ok)
+        }
+        if (gs?.jonction !== undefined) {
+          // La JONCTION de la lame, relevée sans verdict : l'écart de COULEUR à
+          // l'app là où les deux morceaux tranchés se rejoignent (recul `eps` de
+          // chaque côté : ~1,4 px de recouvrement, opaque, donc invisible).
+          const c = ecartCouleur(app, img, gs.jonction)
+          j.note(`${sc.nom} · ${nomL} : jonction — ${c.n} px sur ${c.tot} à plus de 24 niveaux de l’app (écart max ${c.max})`)
         }
         // L'encre EN TROP hors du ruban : relevée, sans verdict (ce banc juge les
         // trous ; un excès est un autre défaut, à nommer à part).
         j.note(`${sc.nom} · ${nomL} : encre hors ruban ${r.e} px sur ${r.p} px de papier franc (${pct(r.p ? r.e / r.p : 0)})` +
           (sc.brosse.plat ? ` · bouts carrés de l’app manquants (embout plat écrit rond) : ${r.b} px` : ''))
+      }
+      /*
+       * CONTRE-PREUVES DU TRANCHAGE (B58), par le crochet `coupeExportSabotage` :
+       *  - `sans-plan` sur la coupe opaque à zoom 1 : les bouts RONDS d'avant
+       *    reviennent, l'encoche DOIT se refermer ;
+       *  - `plan-infini` sur le crochet : l'option (B) écartée, la branche qui
+       *    repasse derrière le plan DOIT se trouer.
+       */
+      const sabotage = sc.gomme === 'droits' && sc.opacite === undefined && sc.zoom === undefined ? 'sans-plan'
+        : sc.gomme === 'crochet' ? 'plan-infini' : null
+      const aSabotage = sabotage !== null && (await page.evaluate(() => typeof window.__encre.coupeExportSabotage === 'function'))
+      if (sabotage !== null && !aSabotage) {
+        j.nonJoue(`${sc.nom} · contre-preuve « ${sabotage} »`, 'build sans `__encre.coupeExportSabotage` (antérieur à B58) — rien à saboter')
+      }
+      if (aSabotage) {
+        let sab
+        try {
+          sab = await page.evaluate(async (m) => {
+            const E = window.__encre
+            E.coupeExportSabotage(m)
+            const p = await E.pdfOctets('vue', true)
+            return { pdf: p?.b64 ?? null, svg: E.svgTexte('vue', true) }
+          }, sabotage)
+        } finally {
+          await page.evaluate(() => window.__encre.coupeExportSabotage('aucun'))
+        }
+        writeFileSync(`${base}.${sabotage}.pdf`, Buffer.from(sab.pdf, 'base64'))
+        const imgs = [
+          ['PDF · Quartz', await rgba(sips(`${base}.${sabotage}.pdf`, `${base}.${sabotage}.pdf.sips.png`))],
+          ['SVG · Chrome', await rgba(await chromeSvg(sab.svg, `${base}.${sabotage}.svg.chrome.png`))],
+        ]
+        for (const [nomL, img] of imgs) {
+          if (sabotage === 'sans-plan') {
+            const v = verdictEncoche(app, img, gs, sc)
+            j.cas(`${sc.nom} · contre-preuve « ${sabotage} » · ${nomL} — ${v.titre}`, 'doit tomber', v.mesure, v.ok, { contrePreuve: true })
+          } else {
+            const r = resume(mesurer(app, img, rects), SEUIL_TROUS)
+            j.cas(`${sc.nom} · contre-preuve « ${sabotage} » · ${nomL} — trous dans le ruban`, 'doit tomber',
+              `${pct(r.taux)} (${r.t}/${r.i})`, r.taux <= SEUIL_TROUS && r.i >= INTERIEUR_MIN, { contrePreuve: true })
+          }
+        }
       }
     }
 

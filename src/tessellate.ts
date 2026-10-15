@@ -2498,6 +2498,109 @@ const qBy = new Float64Array(QCAP)
 const PLAN_LAISSE = 1.4
 
 /**
+ * ═══ LE TRANCHAGE NET EN PIÈCES PARTAGÉES (B58) — l'écran et l'export ═══
+ *
+ * Les bouts coupés d'un trait OPAQUE sont tranchés par un plan (`netCut`, T20).
+ * Jusqu'à B58, ce tranchage n'existait QUE dans la passe 3 de
+ * `tessellateStroke` : l'export vectoriel, qui ne voit que la ligne centrale
+ * (`centerlineFor`), posait un disque ENTIER au bout de chaque morceau — et
+ * l'encoche d'une gomme se REFERMAIT dans le fichier dès que le rayon du trait
+ * atteignait celui de la gomme (mesuré : encoche de 31 px, rayon 19,7, encre à
+ * 100 % dans le PDF comme dans le SVG).
+ *
+ * Les décisions du tranchage vivent donc ICI, une fois, et les deux producteurs
+ * de contour les appellent (leçon n°66) : le PLAN (`planDeCoupe`, son recul
+ * `epsCoupe`), les FENÊTRES d'arc où il mord (`fenetreFournie`, `laisseQuad`) et
+ * le disque de bout qui SAUTE (`disqueDeBoutSaute`). Chacune reprend AU BIT
+ * l'expression qu'elle a remplacée dans `tessellateStroke` ; sur le trait en
+ * cours, aucune n'est appelée (toutes sont derrière un booléen de coupe faux).
+ */
+
+/** Un plan de coupe : un point et la normale INTÉRIEURE (vers la matière), en px
+ * de DESSIN dans le repère local du morceau — celui de `subX`/`subY`. */
+export interface PlanCoupe {
+  px: number
+  py: number
+  nx: number
+  ny: number
+  /** Direction FOURNIE par le découpeur (`cutStartDir`/`cutEndDir`) plutôt que
+   * devinée : c'est elle qui ouvre la LAISSE longue (`fenetreFournie`). */
+  fourni: boolean
+}
+
+/**
+ * LE RECUL DU PLAN, en px de DESSIN : ~0,7 px au zoom APPARENT du trait, pour
+ * que deux morceaux d'une même coupure se chevauchent d'un peu moins d'un pixel
+ * (leçon n°61). Le pourquoi de `apparent` est au bloc `netCut` de
+ * `tessellateStroke`.
+ */
+export function epsCoupe(detail: number, radiusScale: number | undefined): number {
+  const rs = radiusScale ?? 1
+  const apparent = Math.max(detail, rs > 1e-9 ? 1 / rs : 1)
+  return 0.7 / apparent
+}
+
+/**
+ * LE PLAN D'UN BOUT COUPÉ, ou `null` si sa direction est dégénérée. Lit les
+ * tampons de la passe 1 (`rawX`/`rawY`, `n` points) et de la passe 2
+ * (`subX`/`subY`, `m` sub-points) : à n'appeler qu'après elles.
+ *
+ * Direction FOURNIE d'abord ; dégénérée ou non finie (`hypot` rend NaN, que
+ * `> 1e-9` écarte), on retombe sur la devinette — le premier / dernier segment
+ * BRUT. La direction est celle du SENS DU TRACÉ aux deux bouts ; c'est la
+ * normale de FIN qui la retourne vers l'intérieur du morceau.
+ *
+ * Écrit dans `planTmp` et le rend : aucune allocation (la tessellation d'un
+ * morceau coupé recuit en tâche de fond). L'appelant RECOPIE les champs avant
+ * l'appel suivant.
+ */
+const planTmp: PlanCoupe = { px: 0, py: 0, nx: 0, ny: 0, fourni: false }
+function planDeCoupe(fin: boolean, f: [number, number] | undefined, n: number, m: number, eps: number): PlanCoupe | null {
+  const fL = f === undefined ? 0 : Math.hypot(f[0], f[1])
+  const donnee = f !== undefined && fL > 1e-9
+  const dx = donnee ? f[0] : fin ? rawX[n - 1]! - rawX[n - 2]! : rawX[1]! - rawX[0]!
+  const dy = donnee ? f[1] : fin ? rawY[n - 1]! - rawY[n - 2]! : rawY[1]! - rawY[0]!
+  const L = donnee ? fL : Math.hypot(dx, dy)
+  if (!(L > 1e-9)) return null
+  planTmp.fourni = donnee
+  planTmp.nx = fin ? -dx / L : dx / L
+  planTmp.ny = fin ? -dy / L : dy / L
+  planTmp.px = (fin ? subX[m - 1]! : subX[0]!) - planTmp.nx * eps
+  planTmp.py = (fin ? subY[m - 1]! : subY[0]!) - planTmp.ny * eps
+  return planTmp
+}
+
+/** LA FENÊTRE D'ARC du disque sous un plan FOURNI (cf. `PLAN_LAISSE`, ses trois
+ * termes) ; sous un plan deviné, la fenêtre est `r` et l'appelant ne paie pas
+ * cet appel. `rOppose` : le rayon du bout d'EN FACE. */
+export function fenetreFournie(r: number, arcTotal: number, rOppose: number): number {
+  return Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rOppose))
+}
+
+/** LA FENÊTRE D'ARC d'un QUAD sous un plan de coupe, deviné ou fourni (cf. la
+ * FENÊTRE DU QUAD dans `tessellateStroke`). */
+export function laisseQuad(r: number): number {
+  return r * QUAD_LAISSE
+}
+
+/** LE DISQUE DE BOUT SAUTE-T-IL ? L'embout plat (`plat`), et le bout tranché à
+ * plan DEVINÉ (`coupe && !fourni`) : sous lui, la corde du plan passe par le
+ * centre et le disque ne sert plus à rien. Jamais sur un contour fermé. */
+export function disqueDeBoutSaute(m: number, fermeGeo: boolean, plat: boolean, coupe: boolean, fourni: boolean): boolean {
+  return !fermeGeo && m > 1 && (plat || (coupe && !fourni))
+}
+
+/** Les plans d'un morceau coupé, tels que l'écran les tranche (B58). */
+export interface CoupesTrait {
+  debut: PlanCoupe | null
+  fin: PlanCoupe | null
+  /** Disques de bout qui SAUTENT (plan deviné), au sens de `disqueDeBoutSaute`
+   * sans l'embout plat — l'export ne connaît pas encore le cap carré. */
+  sauteDebut: boolean
+  sauteFin: boolean
+}
+
+/**
  * LIGNE CENTRALE LISSÉE + RAYON par sub-point — c'est-à-dire les deux premières
  * passes de `tessellateStroke`, arrêtées juste avant l'émission des triangles.
  *
@@ -2525,19 +2628,22 @@ const PLAN_LAISSE = 1.4
  * c'est justement pour ça que la fonction est séparée plutôt qu'un drapeau de
  * plus dans `tessellateStroke`.
  *
- * Ce qu'elle NE porte PAS, et qui est nommé au dossier : les plans de coupe du
- * tranchage net (`netCut`, T20) s'appliquent en passe 3. Un bout coupé ressort
- * donc ROND en SVG, comme il l'était avant la T20.
+ * Elle porte aussi, depuis B58, les PLANS DE COUPE du tranchage net (`coupe`) :
+ * un morceau OPAQUE coupé (`netCut` et `capStart`/`capEnd === false`, la même
+ * condition que `tessellateStroke`) les reçoit, calculés par les MÊMES pièces
+ * (`planDeCoupe`, `epsCoupe`, `disqueDeBoutSaute`). Avant, un bout coupé
+ * ressortait ROND dans le fichier et l'encoche d'une gomme s'y refermait.
+ * Absent : bout rond, comme à l'écran (encre translucide, trait entier).
  */
 export function centerlineFor(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
-): { x: Float64Array; y: Float64Array; r: Float64Array } {
+): { x: Float64Array; y: Float64Array; r: Float64Array; coupe?: CoupesTrait } {
   const n = buildProfile(rawPoints, opts)
   if (n === 0) return { x: new Float64Array(0), y: new Float64Array(0), r: new Float64Array(0) }
   const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
-  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true,
-    opts.ferme === true && contourFerme(rawPoints))
+  const fermeGeo = opts.ferme === true && contourFerme(rawPoints)
+  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true, fermeGeo)
   const x = new Float64Array(m)
   const y = new Float64Array(m)
   const r = new Float64Array(m)
@@ -2546,7 +2652,21 @@ export function centerlineFor(
     y[i] = subY[i]!
     r[i] = subR[i]!
   }
-  return { x, y, r }
+  const clipStart = opts.netCut === true && opts.capStart === false
+  const clipEnd = opts.netCut === true && opts.capEnd === false
+  if (!(clipStart || clipEnd) || n < 2) return { x, y, r }
+  const eps = epsCoupe(detail, opts.radiusScale)
+  const pS = clipStart ? planDeCoupe(false, opts.cutStartDir, n, m, eps) : null
+  const debut = pS === null ? null : { ...pS }
+  const pE = clipEnd ? planDeCoupe(true, opts.cutEndDir, n, m, eps) : null
+  const fin = pE === null ? null : { ...pE }
+  // Comme `sauteDebut`/`sauteFin` de `tessellateStroke`, SANS l'embout plat
+  // (le fichier n'a pas encore de cap carré : `plat` y est faux). Un plan
+  // dégénéré (`null`) saute QUAND MÊME son disque, comme à l'écran.
+  const sauteDebut = disqueDeBoutSaute(m, fermeGeo, false, clipStart, debut?.fourni === true)
+  const sauteFin = disqueDeBoutSaute(m, fermeGeo, false, clipEnd, fin?.fourni === true)
+  if (debut === null && fin === null && !sauteDebut && !sauteFin) return { x, y, r }
+  return { x, y, r, coupe: { debut, fin, sauteDebut, sauteFin } }
 }
 
 /** Ligne centrale lissée, en VUE sur les tampons du module (cf. `ligneCentraleDans`). */
@@ -3111,44 +3231,30 @@ export function tessellateStroke(
   // Ce qui lui reste de ce diff, par sub-point, ce sont deux lectures de
   // booléens faux et leur `&&` — le reste est court-circuité.
   if ((clipStart || clipEnd) && n >= 2) {
-    const rs = opts.radiusScale ?? 1
-    const apparent = Math.max(detail, rs > 1e-9 ? 1 / rs : 1)
-    const eps = 0.7 / apparent
+    // Le plan, son recul et sa direction : `epsCoupe` et `planDeCoupe`, partagés
+    // avec l'export vectoriel (B58). Les champs sont RECOPIÉS : `planDeCoupe`
+    // rend toujours le même objet.
+    const eps = epsCoupe(detail, opts.radiusScale)
     if (clipStart) {
-      // Direction FOURNIE d'abord ; dégénérée ou non finie (`hypot` rend NaN,
-      // que `> 1e-9` écarte), on retombe sur la devinette d'avant, au bit.
-      const f = opts.cutStartDir
-      const fL = f === undefined ? 0 : Math.hypot(f[0], f[1])
-      const donnee = f !== undefined && fL > 1e-9
-      const dx = donnee ? f[0] : rawX[1]! - rawX[0]!
-      const dy = donnee ? f[1] : rawY[1]! - rawY[0]!
-      const L = donnee ? fL : Math.hypot(dx, dy)
-      if (L > 1e-9) {
+      const p = planDeCoupe(false, opts.cutStartDir, n, m, eps)
+      if (p !== null) {
         cutSOn = true
-        cutSFourni = donnee
-        cutSnx = dx / L
-        cutSny = dy / L
-        cutSpx = subX[0]! - cutSnx * eps
-        cutSpy = subY[0]! - cutSny * eps
+        cutSFourni = p.fourni
+        cutSnx = p.nx
+        cutSny = p.ny
+        cutSpx = p.px
+        cutSpy = p.py
       }
     }
     if (clipEnd) {
-      // Même convention qu'au début : la direction fournie est celle du SENS DU
-      // TRACÉ, comme `rawX[n−1] − rawX[n−2]` qu'elle remplace — c'est la normale
-      // du plan, ci-dessous, qui la retourne vers l'intérieur du morceau.
-      const f = opts.cutEndDir
-      const fL = f === undefined ? 0 : Math.hypot(f[0], f[1])
-      const donnee = f !== undefined && fL > 1e-9
-      const dx = donnee ? f[0] : rawX[n - 1]! - rawX[n - 2]!
-      const dy = donnee ? f[1] : rawY[n - 1]! - rawY[n - 2]!
-      const L = donnee ? fL : Math.hypot(dx, dy)
-      if (L > 1e-9) {
+      const p = planDeCoupe(true, opts.cutEndDir, n, m, eps)
+      if (p !== null) {
         cutEOn = true
-        cutEFourni = donnee
-        cutEnx = -dx / L
-        cutEny = -dy / L
-        cutEpx = subX[m - 1]! - cutEnx * eps
-        cutEpy = subY[m - 1]! - cutEny * eps
+        cutEFourni = p.fourni
+        cutEnx = p.nx
+        cutEny = p.ny
+        cutEpx = p.px
+        cutEpy = p.py
       }
     }
   }
@@ -3221,8 +3327,8 @@ export function tessellateStroke(
    * par l'omission des disques contenus et par les quads tangents (A38b) — qui
    * ne doivent JAMAIS s'appuyer sur un disque absent.
    */
-  const sauteDebut = !fermeGeo && m > 1 && (flatStart || (clipStart && !cutSFourni))
-  const sauteFin = !fermeGeo && m > 1 && (flat || (clipEnd && !cutEFourni))
+  const sauteDebut = disqueDeBoutSaute(m, fermeGeo, flatStart, clipStart, cutSFourni)
+  const sauteFin = disqueDeBoutSaute(m, fermeGeo, flat, clipEnd, cutEFourni)
 
   for (let i = 0; i < m; i++) {
     const x = subX[i]!
@@ -3246,8 +3352,8 @@ export function tessellateStroke(
     // COMPLÈTE d'un trait de 900 points, cette version contre `92a4cb7` :
     // 0,0877 ms contre 0,0864, séries entrelacées dont les plages se
     // CHEVAUCHENT — sous le bruit, pour un budget de frame de 8,33 ms.
-    const fenS = cutSFourni ? Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rFin)) : r
-    const fenE = cutEFourni ? Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rDeb)) : r
+    const fenS = cutSFourni ? fenetreFournie(r, arcTotal, rFin) : r
+    const fenE = cutEFourni ? fenetreFournie(r, arcTotal, rDeb) : r
     const clampS = cutSOn && arc < fenS
     const clampE = cutEOn && arcTotal - arc < fenE
     const anyClamp = clampS || clampE
@@ -3655,14 +3761,14 @@ export function tessellateStroke(
         // multiplication quand le trait n'a pas de plan.
         const coupeS =
           cutSOn &&
-          arc < r * QUAD_LAISSE &&
+          arc < laisseQuad(r) &&
           ((l1x - cutSpx) * cutSnx + (l1y - cutSpy) * cutSny < 0 ||
             (r1x - cutSpx) * cutSnx + (r1y - cutSpy) * cutSny < 0 ||
             (l2x - cutSpx) * cutSnx + (l2y - cutSpy) * cutSny < 0 ||
             (r2x - cutSpx) * cutSnx + (r2y - cutSpy) * cutSny < 0)
         const coupeE =
           cutEOn &&
-          arcTotal - arc < r * QUAD_LAISSE &&
+          arcTotal - arc < laisseQuad(r) &&
           ((l1x - cutEpx) * cutEnx + (l1y - cutEpy) * cutEny < 0 ||
             (r1x - cutEpx) * cutEnx + (r1y - cutEpy) * cutEny < 0 ||
             (l2x - cutEpx) * cutEnx + (l2y - cutEpy) * cutEny < 0 ||

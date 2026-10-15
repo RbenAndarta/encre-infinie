@@ -308,6 +308,12 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
             'h',
           )
         },
+        // Un bout TRANCHÉ (B58) : disque ou quad coupé par le plan, déjà orienté.
+        polygone(xs, ys, n) {
+          corps.push(`${num(xs[0]!, dec)} ${num(ys[0]!, dec)} m`)
+          for (let k = 1; k < n; k++) corps.push(`${num(xs[k]!, dec)} ${num(ys[k]!, dec)} l`)
+          corps.push('h')
+        },
       })
       if (corps.length === 0) continue
       const cosA = Math.cos((t.deg * Math.PI) / 180)
