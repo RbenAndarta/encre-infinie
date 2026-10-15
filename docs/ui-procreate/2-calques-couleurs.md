@@ -269,3 +269,13 @@ Non testé : iPad/Wacom sur la poignée, dpr 1,5, repli Safari < 16.1 de l'annea
 - Au passage : la loupe de la base était décentrée de 2 px ; elle est centrée au pixel.
 
 Non testé : curseur système qui pourrait masquer le pixel visé dans un vrai navigateur (headless ne le montre pas), iPad/Safari, Wacom ; coût de la couche promue de l'étiquette sur le GPU réel (headless seulement).
+
+## Couleurs T8 livré (15/10) — Classique, Harmonie, Valeur refondus (B4-B6), choix de goût à confirmer par Reda
+
+- **Classique** : champ 336 × 260 aux coins arrondis, réticule plein, puis trois fils fins (teinte, saturation, luminosité) à bouton rond rempli de sa couleur. Pistes SANS libellé visible : « Teinte 214° » en infobulle et pour les lecteurs d'écran.
+- **Piste de teinte en arc-en-ciel PUR** (Classique et Valeur) ; les pistes S, L et RVB montrent le résultat.
+- **Harmonie** : le mode devient un sous-titre « Complémentaire ⌄ » SANS libellé, comme Procreate — Claude a tranché contre la règle T3b (« Libellé ····· valeur ⌄ ») ; l'exemption est stricte (classe dédiée, sous le titre, valeur visible, seul de son en-tête). Le menu s'ouvre SOUS le sous-titre. Chevron à 11 px au lieu de 10 (règle T3c « rien sous 11 »). Puces et ligne d'aide retirées. Un clic hors de la roue ne fait rien.
+- **Valeur** : trois cartes T/S/L, R/V/B, Hexadécimal ; valeurs en entiers (« 42° », « 85 % », « 255 » — la teinte avait une décimale) ; on clique la valeur pour la saisir : Entrée applique, Échap renonce, hors domaine refusé et restauré.
+- **Clavier** au champ, à la roue et aux pistes, seulement atteints au Tab (même règle que le disque en T3).
+
+Coût : un pas de glisser du champ Classique 175 → 3 dégradés (0,50 → 0,16 ms), luminosité d'Harmonie 185 → 1 (0,68 → 0,16 ms). Non testé : repli Safari < 16 des coins arrondis, iPad/Wacom, GPU réel de l'Air.

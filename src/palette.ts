@@ -1,4 +1,5 @@
 import { poserLectures } from './panneau-ui'
+import { installerMenu, refleterMenu } from './menu-ui'
 import { dansUnChamp } from './champs'
 import { studioGardeClavier } from './brushstudio'
 import { setCanvasClair } from './theme'
@@ -566,8 +567,6 @@ export function nomApproximatif(hex: string): string {
  * la largeur de CONTENU du panneau (bloc 7, Couleurs T3 : 360 de large,
  * rembourrage 12 — `#palette` dans index.html porte la même cote). */
 const VUE_W = 336
-const SV_H = 150
-const CURSEUR_H = 22
 
 /**
  * Disque (bloc 7, Couleurs T3 — la géométrie de Procreate) : Ø 296, anneau de
@@ -1695,189 +1694,310 @@ export function installPalette(
     }
   }
 
-  // ——— vue « Classique » : carré saturation/luminosité + 3 curseurs H/S/L ———
+  // ——— surfaces communes (bloc 7, Couleurs T8) : pastilles, clavier, pistes ———
 
-  // Taille CSS posée ICI, taille du bitmap par `contexteSurface` : la première
-  // fixe la mise en page dès le démarrage (panneau fermé, rien n'est encore
-  // dessiné), la seconde suit la densité de l'écran. Les attributs sont posés
-  // eux aussi, pour qu'aucune surface ne naisse aux 300×150 par défaut — une
-  // taille de naissance qui se confond avec une taille légitime à certaines
-  // densités (voir le garde à deux membres de `contexteSurface`).
-  const sv = document.createElement('canvas')
-  sv.width = VUE_W
-  sv.height = SV_H
-  sv.style.width = `${VUE_W}px`
-  sv.style.height = `${SV_H}px`
-  sv.title = 'Saturation (→) et luminosité (↑)'
-
-  const drawSv = (): void => {
-    const ctx = contexteSurface(sv, VUE_W, SV_H)
-    for (let x = 0; x < VUE_W; x += 2) {
-      const g = ctx.createLinearGradient(0, 0, 0, SV_H)
-      const s = x / VUE_W
-      const [r1, g1, b1] = hsvToRgb(hue, s, 1)
-      g.addColorStop(0, `rgb(${r1},${g1},${b1})`)
-      g.addColorStop(1, '#000')
-      ctx.fillStyle = g
-      ctx.fillRect(x, 0, 2, SV_H)
-    }
-    // repère
-    const px = sat * VUE_W
-    const py = (1 - val) * SV_H
+  /** Une PASTILLE de réticule (B3) : disque blanc ombré, puis la couleur au
+   * centre — le bord blanc est ce qui reste visible autour. L'ombre se règle
+   * en px du BITMAP (le contexte ne la met pas à l'échelle) : d'où le `dpr`.
+   * `creux` : la couleur visée n'est pas REPRÉSENTABLE (hors du cercle) — le
+   * bord est alors un anneau en pointillés, un indicateur qui dit qu'il ne dit
+   * pas la vérité plutôt que de mentir en silence (leçon n°64). */
+  const pastilleReticule = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    rayon: number,
+    bord: number,
+    creux: boolean,
+  ): void => {
+    const dpr = window.devicePixelRatio || 1
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'
+    ctx.shadowBlur = 3 * dpr
+    ctx.shadowOffsetY = 1 * dpr
     ctx.beginPath()
-    ctx.arc(px, py, 6, 0, Math.PI * 2)
-    ctx.strokeStyle = val > 0.5 ? '#000' : '#fff'
-    ctx.lineWidth = 2
-    ctx.stroke()
+    if (creux) {
+      ctx.setLineDash([3, 3])
+      ctx.lineWidth = bord
+      ctx.strokeStyle = '#fff'
+      ctx.arc(x, y, rayon - bord / 2, 0, Math.PI * 2)
+      ctx.stroke()
+    } else {
+      ctx.fillStyle = '#fff'
+      ctx.arc(x, y, rayon, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
   }
 
-  pickSurface(sv, (e) => {
-    const r = sv.getBoundingClientRect()
-    sat = clamp01((e.clientX - r.left) / r.width)
-    val = clamp01(1 - (e.clientY - r.top) / r.height)
-  })
-
-  const vueClassiqueEl = document.createElement('div')
-  vueClassiqueEl.className = 'cc-classique'
-  vueClassiqueEl.appendChild(sv)
+  /** Une pastille PLEINE : le bord blanc, puis `couleur` au centre. */
+  const pastillePleine = (ctx: CanvasRenderingContext2D, x: number, y: number, rayon: number, bord: number, couleur: string): void => {
+    pastilleReticule(ctx, x, y, rayon, bord, false)
+    ctx.fillStyle = couleur
+    ctx.beginPath()
+    ctx.arc(x, y, rayon - bord, 0, Math.PI * 2)
+    ctx.fill()
+  }
 
   /**
-   * Un curseur à piste DÉGRADÉE. La piste montre le RÉSULTAT : les deux autres
-   * composantes y sont figées à leur valeur courante, donc elle se recalcule à
-   * chaque changement du modèle — et seulement là, jamais par frame.
+   * LE CLAVIER D'UNE SURFACE du panneau (Disque B3, puis les pistes, le champ
+   * Classique et la roue d'Harmonie en T8). Chaque touche est un choix ENGAGÉ,
+   * comme un clic — une touche n'a pas de relâcher qui viendrait le solder. La
+   * touche prise s'arrête ici : ni nudge d'une sélection derrière le panneau,
+   * ni défilement. `agir` reçoit le multiplicateur (1, ou 10 sous Maj) et rend
+   * vrai s'il a pris la touche.
    *
-   * `arrets` est petit parce que le dégradé est EXACT à ce compte-là : à teinte
-   * fixe, chaque canal RVB est affine en `s` et en `v` (2 arrêts suffisent), et
-   * affine par morceaux de 60° en teinte (7 arrêts). Pas de boucle par colonne
-   * comme dans le carré, qui lui varie en deux dimensions.
+   * Seulement si la surface a été ATTEINTE AU CLAVIER : un clic la focalise
+   * (toile à `tabIndex`) et le focus y reste, la toile de dessin ne le reprenant
+   * pas — compagnon détaché ouvert, les flèches auraient changé la couleur au
+   * lieu de pousser la sélection ou de parler à la pellicule. La modalité se
+   * relève au `focus`, JAMAIS à la touche : Chrome fait passer `:focus-visible`
+   * à vrai dès la première frappe sur un élément cliqué (mesuré sur le disque :
+   * faux au focus du clic, vrai au keydown suivant — même constat que
+   * `boutonAuClavier`, champs.ts). Un posé sur la surface la rend à la souris.
    */
-  const faireCurseur = (
+  const brancherClavier = (el: HTMLElement, agir: (e: KeyboardEvent, k: number) => boolean): void => {
+    let auClavier = false
+    el.tabIndex = 0
+    el.addEventListener('pointerdown', () => {
+      auClavier = false
+    })
+    el.addEventListener('focus', () => {
+      auClavier = el.matches(':focus-visible')
+    })
+    el.addEventListener('blur', () => {
+      auClavier = false
+    })
+    el.addEventListener('keydown', (e) => {
+      if (!auClavier) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (!agir(e, e.shiftKey ? 10 : 1)) return
+      e.preventDefault()
+      e.stopPropagation()
+      applyPicker(true)
+    })
+  }
+
+  /** Le clavier d'un PLAN saturation × luminosité (Disque, champ Classique) :
+   * ←/→ = saturation, ↑/↓ = luminosité, par 1 % ; Page précédente et
+   * suivante = teinte par 1°. */
+  const clavierPlan = (e: KeyboardEvent, k: number): boolean => {
+    const pas = 0.01 * k
+    if (e.key === 'ArrowLeft') sat = clamp01(sat - pas)
+    else if (e.key === 'ArrowRight') sat = clamp01(sat + pas)
+    else if (e.key === 'ArrowUp') val = clamp01(val + pas)
+    else if (e.key === 'ArrowDown') val = clamp01(val - pas)
+    else if (e.key === 'PageUp') hue = (hue + k) % 360
+    else if (e.key === 'PageDown') hue = (hue - k + 360) % 360
+    else return false
+    return true
+  }
+
+  /**
+   * UNE PISTE (B4-B6) : un fil de 4 au dégradé du canal, un bouton Ø 16 au bord
+   * blanc de 2, rempli de la couleur qu'il désigne — la rangée a 28 de haut (le
+   * « pas 28 » de la spec). La piste montre le RÉSULTAT (sauf la teinte, en
+   * arc-en-ciel pur) : les autres composantes y sont figées à leur valeur
+   * courante, donc elle se recalcule à chaque
+   * changement du modèle — et seulement là, jamais par frame. Un seul dégradé par
+   * dessin : `arrets` est petit parce qu'il est EXACT à ce compte-là (à teinte
+   * fixe, chaque canal RVB est affine en `s` et en `v`, et affine par morceaux
+   * de 60° en teinte : 7 arrêts).
+   *
+   * La course du bouton est RENTRÉE de `PISTE_MARGE` à chaque bout : entier aux
+   * extrémités, et la couleur sous lui est celle qu'il donne (le dégradé est
+   * posé sur la même course, prolongé à ses bouts). Libellés retirés de la vue,
+   * gardés en infobulle et en `aria-label` (« Teinte 214° »).
+   */
+  const PISTE_H = 28
+  const PISTE_MARGE = 8
+  /**
+   * LA LARGEUR RENDUE d'une piste. Une piste de Valeur CÈDE dans sa rangée
+   * (`min-width: 0`) quand la valeur s'élargit — texte à 160 % — et un bitmap
+   * cuit à la largeur prévue, étiré dans une boîte plus étroite, rendait le
+   * bouton OVALE. Un seul observateur pour toutes : à un changement de taille
+   * (pas par frame), la piste prend sa largeur rendue et la vue active se
+   * redessine. Le bitmap ne touche pas à la mise en page (la boîte CSS est
+   * tenue par `style.width` et le flex) : pas de boucle d'observation.
+   */
+  const largeursRendues = new WeakMap<Element, (w: number) => void>()
+  const observateurPistes = new ResizeObserver((entrees) => {
+    for (const e of entrees) largeursRendues.get(e.target)?.(Math.round(e.contentRect.width))
+  })
+  const fairePiste = (
     nom: string,
-    infobulle: string,
     arrets: number,
     piste: (t: number) => [number, number, number],
     lire: () => number,
     ecrire: (t: number) => void,
     valeur: () => string,
+    pas: number,
     largeur = VUE_W,
   ): { el: HTMLCanvasElement; draw: VueCouleur['draw'] } => {
     const cv = document.createElement('canvas')
+    cv.className = 'cc-piste'
     cv.width = largeur
-    cv.height = CURSEUR_H
+    cv.height = PISTE_H
     cv.style.width = `${largeur}px`
-    cv.style.height = `${CURSEUR_H}px`
-    cv.title = infobulle
+    cv.style.height = `${PISTE_H}px`
+    cv.setAttribute('role', 'slider')
+    // Bornes ARIA dans l'unité de l'étiquette : `pas` est un cran de l'unité
+    // (1/360 = 1°, 0,01 = 1 %, 1/255 = 1 en RVB), d'où le maximum.
+    const max = Math.round(1 / pas)
+    cv.setAttribute('aria-valuemin', '0')
+    cv.setAttribute('aria-valuemax', String(max))
+    /** Largeur de DESSIN, en px CSS : la prévue, puis la rendue. */
+    let w = largeur
+    largeursRendues.set(cv, (nw) => {
+      if (nw <= 0 || nw === w) return
+      w = nw
+      rafraichirVue()
+    })
+    observateurPistes.observe(cv)
     const draw = (): void => {
-      const ctx = contexteSurface(cv, largeur, CURSEUR_H)
-      const g = ctx.createLinearGradient(0, 0, largeur, 0)
+      const course = w - 2 * PISTE_MARGE
+      const ctx = contexteSurface(cv, w, PISTE_H)
+      ctx.clearRect(0, 0, w, PISTE_H)
+      const g = ctx.createLinearGradient(PISTE_MARGE, 0, w - PISTE_MARGE, 0)
       for (let i = 0; i <= arrets; i++) {
         const t = i / arrets
         const [r, gg, b] = piste(t)
         g.addColorStop(t, `rgb(${r},${gg},${b})`)
       }
       ctx.fillStyle = g
-      ctx.fillRect(0, 0, largeur, CURSEUR_H)
-      ctx.save()
-      ctx.shadowColor = 'rgba(0,0,0,0.65)'
-      ctx.shadowBlur = 3
-      // pouce : rentré d'un demi-trait à chaque bout pour rester entièrement
-      // visible aux extrémités de la course
-      const px = Math.min(largeur - 2, Math.max(2, Math.round(lire() * largeur)))
-      ctx.strokeStyle = '#fff'
-      ctx.lineWidth = 3
       ctx.beginPath()
-      ctx.moveTo(px, 1)
-      ctx.lineTo(px, CURSEUR_H - 1)
-      ctx.stroke()
-      ctx.fillStyle = '#fff'
-      ctx.font = '600 11px -apple-system, sans-serif'
-      ctx.textBaseline = 'middle'
-      ctx.textAlign = 'left'
-      ctx.fillText(nom, 7, CURSEUR_H / 2)
-      // La valeur n'est peinte dans la piste que si RIEN d'autre ne la porte :
-      // dans la vue Valeur c'est un champ de saisie qui la montre, et deux
-      // affichages du même nombre sont deux choses à lire pour une seule vérité.
-      const txt = valeur()
-      if (txt !== '') {
-        ctx.textAlign = 'right'
-        ctx.fillText(txt, largeur - 7, CURSEUR_H / 2)
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(0, PISTE_H / 2 - 2, w, 4, 2)
+      else ctx.rect(0, PISTE_H / 2 - 2, w, 4)
+      ctx.fill()
+      const t = clamp01(lire())
+      const [r, gg, b] = piste(t)
+      pastillePleine(ctx, PISTE_MARGE + t * course, PISTE_H / 2, 8, 2, `rgb(${r},${gg},${b})`)
+      // L'étiquette et la valeur ARIA suivent le modèle, écrites seulement
+      // quand elles changent.
+      const lu = `${nom} ${valeur()}`
+      if (cv.title !== lu) {
+        cv.title = lu
+        cv.setAttribute('aria-label', lu)
       }
-      ctx.restore()
+      const maintenant = String(Math.round(t * max))
+      if (cv.getAttribute('aria-valuenow') !== maintenant) cv.setAttribute('aria-valuenow', maintenant)
     }
     pickSurface(cv, (e) => {
       const r = cv.getBoundingClientRect()
-      ecrire(clamp01((e.clientX - r.left) / r.width))
+      const x = ((e.clientX - r.left) / r.width) * w
+      ecrire(clamp01((x - PISTE_MARGE) / (w - 2 * PISTE_MARGE)))
+    })
+    brancherClavier(cv, (e, k) => {
+      let t = clamp01(lire())
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') t += pas * k
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') t -= pas * k
+      else if (e.key === 'Home') t = 0
+      else if (e.key === 'End') t = 1
+      else return false
+      ecrire(clamp01(t))
+      return true
     })
     return { el: cv, draw }
   }
 
-  // Les valeurs affichées sont des ARRONDIS du modèle, qui reste en flottant :
-  // l'infobulle le dit, sinon un « 210° » relu plus tard passerait pour la
-  // vérité du modèle (leçon n°78).
-  const curseurH = faireCurseur(
-    'Teinte',
-    'Teinte 0-360° — modèle en flottant, affichage arrondi',
-    6,
-    (t) => hsvToRgb(t * 360, sat, val),
-    () => hue / 360,
-    (t) => (hue = t * 360),
-    () => `${Math.round(hue)}°`,
+  // ——— vue « Classique » (B4) : champ saturation/luminosité + 3 pistes T/S/L ———
+
+  /**
+   * Le CHAMP (B4) : 336 × 260, rayon 8, réticule Ø 20. La toile déborde le
+   * champ de `CHAMP_MARGE` de chaque côté (dans le rembourrage du corps) : un
+   * réticule posé au bord reste entier. Même décomposition que le disque
+   * intérieur du Disque — un aplat de la teinte pure, voilé d'un blanc qui
+   * s'efface de gauche à droite puis d'un noir qui monte de haut en bas, voiles
+   * cuits UNE fois par densité. L'ancien carré se repeignait par bandes à chaque
+   * dessin (175 dégradés par mouvement à 336 de large, mesuré en T3).
+   */
+  const SV_H = 260
+  const CHAMP_MARGE = 10
+  const CHAMP_W = VUE_W + 2 * CHAMP_MARGE
+  const CHAMP_TH = SV_H + 2 * CHAMP_MARGE
+  const sv = document.createElement('canvas')
+  sv.className = 'cc-champ'
+  sv.width = CHAMP_W
+  sv.height = CHAMP_TH
+  sv.style.width = `${CHAMP_W}px`
+  sv.style.height = `${CHAMP_TH}px`
+  sv.title = 'Saturation (→) et luminosité (↑)'
+  sv.setAttribute('aria-label', 'Champ saturation (→) et luminosité (↑) — flèches : par 1 % (Maj : 10 %), Page précédente et suivante : teinte')
+  const coucheVoilesSv = faireCouche()
+
+  /** Le rectangle arrondi du champ, comme chemin courant. */
+  const cheminChamp = (ctx: CanvasRenderingContext2D): void => {
+    ctx.beginPath()
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(CHAMP_MARGE, CHAMP_MARGE, VUE_W, SV_H, 8)
+    else ctx.rect(CHAMP_MARGE, CHAMP_MARGE, VUE_W, SV_H)
+  }
+
+  const drawSv = (): void => {
+    const ctx = contexteSurface(sv, CHAMP_W, CHAMP_TH)
+    ctx.clearRect(0, 0, CHAMP_W, CHAMP_TH)
+    const [hr, hg, hb] = hsvToRgb(hue, 1, 1)
+    ctx.fillStyle = `rgb(${hr},${hg},${hb})`
+    cheminChamp(ctx)
+    ctx.fill()
+    reporterCouche(
+      ctx,
+      cuireCouche(coucheVoilesSv, '', CHAMP_W, CHAMP_TH, (o) => {
+        o.save()
+        cheminChamp(o)
+        o.clip()
+        const blanc = o.createLinearGradient(CHAMP_MARGE, 0, CHAMP_MARGE + VUE_W, 0)
+        blanc.addColorStop(0, 'rgba(255,255,255,1)')
+        blanc.addColorStop(1, 'rgba(255,255,255,0)')
+        o.fillStyle = blanc
+        o.fillRect(CHAMP_MARGE, CHAMP_MARGE, VUE_W, SV_H)
+        const noir = o.createLinearGradient(0, CHAMP_MARGE, 0, CHAMP_MARGE + SV_H)
+        noir.addColorStop(0, 'rgba(0,0,0,0)')
+        noir.addColorStop(1, 'rgba(0,0,0,1)')
+        o.fillStyle = noir
+        o.fillRect(CHAMP_MARGE, CHAMP_MARGE, VUE_W, SV_H)
+        o.restore()
+      }),
+    )
+    pastillePleine(ctx, CHAMP_MARGE + sat * VUE_W, CHAMP_MARGE + (1 - val) * SV_H, 10, 2, currentHex())
+  }
+
+  pickSurface(sv, (e) => {
+    const r = sv.getBoundingClientRect()
+    const x = ((e.clientX - r.left) / r.width) * CHAMP_W - CHAMP_MARGE
+    const y = ((e.clientY - r.top) / r.height) * CHAMP_TH - CHAMP_MARGE
+    sat = clamp01(x / VUE_W)
+    val = clamp01(1 - y / SV_H)
+  })
+  brancherClavier(sv, clavierPlan)
+
+  const vueClassiqueEl = document.createElement('div')
+  vueClassiqueEl.className = 'cc-classique'
+  vueClassiqueEl.appendChild(sv)
+
+  // Les valeurs affichées sont des ARRONDIS du modèle, qui reste en flottant
+  // (leçon n°78) : l'étiquette le dit, la piste n'affiche rien d'autre.
+  // La piste de TEINTE montre l'arc-en-ciel PUR, comme chez Procreate : à la
+  // couleur résultante, une encre sombre la rendait noire d'un bout à l'autre.
+  const curseurH = fairePiste(
+    'Teinte', 6, (t) => hsvToRgb(t * 360, 1, 1), () => hue / 360, (t) => (hue = t * 360),
+    () => `${Math.round(hue)}°`, 1 / 360,
   )
-  const curseurS = faireCurseur(
-    'Saturation',
-    'Saturation 0-100 % — modèle en flottant, affichage arrondi',
-    1,
-    (t) => hsvToRgb(hue, t, val),
-    () => sat,
-    (t) => (sat = t),
-    () => `${Math.round(sat * 100)} %`,
+  const curseurS = fairePiste(
+    'Saturation', 1, (t) => hsvToRgb(hue, t, val), () => sat, (t) => (sat = t),
+    () => `${Math.round(sat * 100)} %`, 0.01,
   )
-  const curseurL = faireCurseur(
-    'Luminosité',
-    'Luminosité 0-100 % — modèle en flottant, affichage arrondi',
-    1,
-    (t) => hsvToRgb(hue, sat, t),
-    () => val,
-    (t) => (val = t),
-    () => `${Math.round(val * 100)} %`,
+  const curseurL = fairePiste(
+    'Luminosité', 1, (t) => hsvToRgb(hue, sat, t), () => val, (t) => (val = t),
+    () => `${Math.round(val * 100)} %`, 0.01,
   )
   vueClassiqueEl.append(curseurH.el, curseurS.el, curseurL.el)
 
   // ——— vue « Disque » (T2) : anneau de teinte + carré sat/lum écrêté ———
 
-  /** Réticule fin de la roue d'Harmonie (le Disque a ses pastilles depuis le
-   * bloc 7, `pastilleReticule`). `creux` = la couleur visée n'est pas
-   * REPRÉSENTABLE ici : le réticule est alors posé au bord et dessiné en
-   * pointillés — un indicateur qui ne peut pas dire la vérité doit au moins dire
-   * qu'il ne la dit pas, plutôt que de mentir en silence (leçon n°64). */
-  const dessinerReticule = (
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    rayon: number,
-    clair: boolean,
-    creux = false,
-  ): void => {
-    ctx.save()
-    ctx.setLineDash(creux ? [3, 3] : [])
-    ctx.lineWidth = 2
-    ctx.strokeStyle = clair ? '#000' : '#fff'
-    ctx.beginPath()
-    ctx.arc(x, y, rayon, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.setLineDash([])
-    ctx.strokeStyle = clair ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.5)'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.arc(x, y, rayon + 1.5, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.restore()
-  }
-
   /** Anneau de teinte : un dégradé CONIQUE à sept arrêts (bloc 7, Couleurs
    * T3). Il est EXACT à ce compte-là : à saturation et luminosité pleines,
    * chaque canal RVB est affine par morceaux de 60° en teinte (même argument
-   * que les pistes de `faireCurseur`). Les 180 secteurs de 2° d'avant, à Ø 296
+   * que les pistes de `fairePiste`). Les 180 secteurs de 2° d'avant, à Ø 296
    * et 40 de large, laissaient voir leurs coutures en stries. Repli sur des
    * secteurs de 1° qui se CHEVAUCHENT de 5 % là où le dégradé conique manque
    * (Safari avant 16.1) — deux remplissages adjacents composent leur
@@ -1920,8 +2040,7 @@ export function installPalette(
   disque.title =
     'Anneau : teinte. Disque : saturation (→) et luminosité (↑). Double-clic dans le disque : valeurs pures'
   // Le clavier (B3) : focalisable par Tab ; ses flèches ne sont à lui que s'il
-  // a été ATTEINT au clavier (`disqueAuClavier`, plus bas).
-  disque.tabIndex = 0
+  // a été ATTEINT au clavier (`brancherClavier`).
   disque.setAttribute(
     'aria-label',
     'Disque de couleur — flèches : saturation et luminosité (Maj : par 10 %), Page précédente et suivante : teinte',
@@ -1965,40 +2084,6 @@ export function installPalette(
     o.fillStyle = noir
     o.fillRect(x0, x0, cote, cote)
     o.restore()
-  }
-
-  /** Une PASTILLE de réticule (B3) : disque blanc ombré, puis la couleur au
-   * centre — le bord blanc est ce qui reste visible autour. L'ombre se règle
-   * en px du BITMAP (le contexte ne la met pas à l'échelle) : d'où le `dpr`.
-   * `creux` : la couleur visée n'est pas REPRÉSENTABLE (hors du cercle) — le
-   * bord est alors un anneau en pointillés, un indicateur qui dit qu'il ne dit
-   * pas la vérité plutôt que de mentir en silence (leçon n°64). */
-  const pastilleReticule = (
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    rayon: number,
-    bord: number,
-    creux: boolean,
-  ): void => {
-    const dpr = window.devicePixelRatio || 1
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,0.45)'
-    ctx.shadowBlur = 3 * dpr
-    ctx.shadowOffsetY = 1 * dpr
-    ctx.beginPath()
-    if (creux) {
-      ctx.setLineDash([3, 3])
-      ctx.lineWidth = bord
-      ctx.strokeStyle = '#fff'
-      ctx.arc(x, y, rayon - bord / 2, 0, Math.PI * 2)
-      ctx.stroke()
-    } else {
-      ctx.fillStyle = '#fff'
-      ctx.arc(x, y, rayon, 0, Math.PI * 2)
-      ctx.fill()
-    }
-    ctx.restore()
   }
 
   const dessinerDisque = (): void => {
@@ -2081,46 +2166,9 @@ export function installPalette(
     val = clamp01(1 - (y - (c - D_R_SV)) / cote)
   })
 
-  /** Le clavier du Disque (B3) : flèches = saturation (←/→) et luminosité
-   * (↑/↓) par 1 %, par 10 % sous Maj ; Page précédente et suivante = teinte
-   * par 1° (10° sous Maj). Chaque touche est un choix ENGAGÉ, comme un clic —
-   * une touche n'a pas de relâcher qui viendrait le solder. La touche s'arrête
-   * ici : ni nudge d'une sélection derrière le panneau, ni défilement.
-   *
-   * Seulement si le Disque a été ATTEINT AU CLAVIER : un clic le focalise (toile
-   * à `tabIndex`) et le focus y reste, la toile de dessin ne le reprenant pas —
-   * compagnon détaché ouvert, les flèches auraient changé la couleur au lieu
-   * de pousser la sélection ou de parler à la pellicule. La modalité se relève
-   * au `focus`, JAMAIS à la touche : Chrome fait passer `:focus-visible` à vrai
-   * dès la première frappe sur un élément cliqué (mesuré sur ce disque : faux
-   * au focus du clic, vrai au keydown suivant — même constat que
-   * `boutonAuClavier`, champs.ts). Un posé sur le disque la rend à la souris. */
-  let disqueAuClavier = false
-  disque.addEventListener('pointerdown', () => {
-    disqueAuClavier = false
-  })
-  disque.addEventListener('focus', () => {
-    disqueAuClavier = disque.matches(':focus-visible')
-  })
-  disque.addEventListener('blur', () => {
-    disqueAuClavier = false
-  })
-  disque.addEventListener('keydown', (e) => {
-    if (!disqueAuClavier) return
-    if (e.metaKey || e.ctrlKey || e.altKey) return
-    const pas = e.shiftKey ? 0.1 : 0.01
-    const degres = e.shiftKey ? 10 : 1
-    if (e.key === 'ArrowLeft') sat = clamp01(sat - pas)
-    else if (e.key === 'ArrowRight') sat = clamp01(sat + pas)
-    else if (e.key === 'ArrowUp') val = clamp01(val + pas)
-    else if (e.key === 'ArrowDown') val = clamp01(val - pas)
-    else if (e.key === 'PageUp') hue = (hue + degres) % 360
-    else if (e.key === 'PageDown') hue = (hue - degres + 360) % 360
-    else return
-    e.preventDefault()
-    e.stopPropagation()
-    applyPicker(true)
-  })
+  // Le clavier du Disque (B3) : le plan saturation × luminosité, teinte aux
+  // Pages (`clavierPlan`, `brancherClavier`).
+  brancherClavier(disque, clavierPlan)
 
   /**
    * Snapping du double-clic (handbook §2 : « valeurs pures, sans saisie
@@ -2155,53 +2203,93 @@ export function installPalette(
   vueDisqueEl.className = 'cc-roue'
   vueDisqueEl.appendChild(disque)
 
-  // ——— vue « Harmonie » (T3) : roue teinte/saturation + curseur de luminosité ———
+  // ——— vue « Harmonie » (B5) : le mode en sous-titre, la roue, la luminosité ———
 
   /** Les cinq schémas, en DÉCALAGES DE TEINTE depuis la couleur primaire. Le
    * mode ne porte rien d'autre : les secondaires sont recalculés à chaque
    * dessin depuis le modèle unique, jamais mémorisés — un secondaire stocké
    * serait un second état de couleur. */
   const HARMONIES = [
-    { id: 'complementaire', nom: 'Complémentaire', court: 'Compl.', ecarts: [180] },
-    { id: 'split', nom: 'Complémentaire divisé', court: 'Divisé', ecarts: [150, -150] },
-    { id: 'analogue', nom: 'Analogue', court: 'Analog.', ecarts: [30, -30] },
-    { id: 'triade', nom: 'Triade', court: 'Triade', ecarts: [120, -120] },
-    { id: 'tetrade', nom: 'Tétrade', court: 'Tétra.', ecarts: [90, 180, 270] },
+    { id: 'complementaire', nom: 'Complémentaire', ecarts: [180] },
+    { id: 'split', nom: 'Complémentaire divisé', ecarts: [150, -150] },
+    { id: 'analogue', nom: 'Analogue', ecarts: [30, -30] },
+    { id: 'triade', nom: 'Triade', ecarts: [120, -120] },
+    { id: 'tetrade', nom: 'Tétrade', ecarts: [90, 180, 270] },
   ] as const
   type IdHarmonie = (typeof HARMONIES)[number]['id']
   let harmonie: IdHarmonie = 'complementaire'
   const ecartsCourants = (): readonly number[] =>
     (HARMONIES.find((h) => h.id === harmonie) ?? HARMONIES[0]).ecarts
 
+  /**
+   * Le MODE, en sous-titre sous « Couleurs » (« Complémentaire ⌄ »), comme chez
+   * Procreate : un `<select>` habillé par `installerMenu` (menu-ui.ts, T3b) —
+   * la liste cochée de tous les menus du projet, clavier et sorties compris.
+   * Le `<select>` reste la vérité ; son `change` est le seul écrivain du mode.
+   */
+  const modeHarmonie = document.createElement('select')
+  modeHarmonie.className = 'cc-harmonie-select'
+  modeHarmonie.setAttribute('aria-label', 'Schéma d’harmonie')
+  for (const m of HARMONIES) {
+    const o = document.createElement('option')
+    o.value = m.id
+    o.textContent = m.nom
+    o.label = m.nom
+    modeHarmonie.appendChild(o)
+  }
+  // Un MENU-SOUS-TITRE (`ui-menu-soustitre`) : sans libellé, seul dans
+  // l'en-tête de son onglet, juste sous le titre du panneau — les quatre
+  // conditions qui l'exemptent du libellé de la règle T3b (banc:prose).
+  const ligneMode = document.createElement('label')
+  ligneMode.className = 'cc-harmonie-mode ui-menu-soustitre'
+  ligneMode.title = 'Schéma d’harmonie — cliquer pour choisir'
+  ligneMode.appendChild(modeHarmonie)
+  const enteteHarmonie = document.createElement('div')
+  enteteHarmonie.className = 'ui-entete-onglet'
+  enteteHarmonie.appendChild(ligneMode)
+  modeHarmonie.addEventListener('change', () => {
+    const m = HARMONIES.find((h) => h.id === modeHarmonie.value)
+    if (m === undefined || m.id === harmonie) return
+    harmonie = m.id
+    ecrirePrefs()
+    rafraichirVue()
+  })
+  installerMenu(modeHarmonie)
+
+  /** La toile déborde la roue (Ø `ROUE_D`) de 18 de chaque côté : le réticule
+   * primaire (Ø 34) posé au bord reste entier. Centre de la roue = centre de la
+   * toile ; la marge n'entre dans aucun rayon. */
+  const ROUE_TOILE = ROUE_D + 36
   const roue = document.createElement('canvas')
-  roue.width = ROUE_D
-  roue.height = ROUE_D
-  roue.style.width = `${ROUE_D}px`
-  roue.style.height = `${ROUE_D}px`
-  roue.title = 'Teinte en angle, saturation du centre vers le bord — la luminosité est au curseur'
+  roue.className = 'cc-roue-harmonie'
+  roue.width = ROUE_TOILE
+  roue.height = ROUE_TOILE
+  roue.style.width = `${ROUE_TOILE}px`
+  roue.style.height = `${ROUE_TOILE}px`
+  roue.title = 'Teinte en angle, saturation du centre vers le bord — la luminosité est à la piste'
+  roue.setAttribute('aria-label', 'Roue d’harmonie — ←/→ : teinte, ↑/↓ : saturation (Maj : par 10)')
 
   /** Roue teinte × saturation : 180 secteurs, chacun rempli d'un dégradé RADIAL
-   * du centre (désaturé) au bord (saturation pleine). Ce n'est PAS la géométrie
-   * du Disque, et la ligne d'aide sous la roue le dit — sans ça les deux onglets
-   * passeraient pour un doublon. */
-  /** La roue ne dépend que de la LUMINOSITÉ : tourner la teinte ou tirer la
-   * saturation ne la recuit pas — seul le curseur du dessous le fait. */
+   * du centre (désaturé) au bord (saturation pleine), cuite UNE fois à pleine
+   * luminosité. La luminosité courante est un voile noir d'opacité 1 − v posé
+   * dessus — exact, la couleur HSV étant linéaire en v : tirer la piste ne
+   * recuit plus les 180 dégradés à chaque mouvement. */
   const coucheRoue = faireCouche()
 
   const dessinerRoue = (): void => {
-    const c = ROUE_D / 2
-    const ctx = contexteSurface(roue, ROUE_D, ROUE_D)
-    ctx.clearRect(0, 0, ROUE_D, ROUE_D)
+    const c = ROUE_TOILE / 2
+    const ctx = contexteSurface(roue, ROUE_TOILE, ROUE_TOILE)
+    ctx.clearRect(0, 0, ROUE_TOILE, ROUE_TOILE)
     reporterCouche(
       ctx,
-      cuireCouche(coucheRoue, String(val), ROUE_D, ROUE_D, (o) => {
+      cuireCouche(coucheRoue, '', ROUE_TOILE, ROUE_TOILE, (o) => {
         const pas = (Math.PI * 2) / 180
         for (let i = 0; i < 180; i++) {
           const h = (i / 180) * 360
           const a0 = angleDeTeinte(h) - pas * 0.55
           const a1 = a0 + pas * 1.1
-          const [r0, g0, b0] = hsvToRgb(h, 0, val)
-          const [r1, g1, b1] = hsvToRgb(h, 1, val)
+          const [r0, g0, b0] = hsvToRgb(h, 0, 1)
+          const [r1, g1, b1] = hsvToRgb(h, 1, 1)
           const g = o.createRadialGradient(c, c, 0, c, c, R_EXT)
           g.addColorStop(0, `rgb(${r0},${g0},${b0})`)
           g.addColorStop(1, `rgb(${r1},${g1},${b1})`)
@@ -2214,21 +2302,33 @@ export function installPalette(
         }
       }),
     )
-    // secondaires d'abord, primaire par-dessus : le primaire est celui qu'on
-    // saisit, il ne doit jamais se retrouver sous un autre réticule
+    if (val < 1) {
+      ctx.fillStyle = `rgba(0,0,0,${1 - val})`
+      ctx.beginPath()
+      ctx.arc(c, c, R_EXT + 0.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    // Secondaires d'abord (Ø 18), primaire par-dessus (Ø 34) : le primaire est
+    // celui qu'on saisit, il ne doit jamais se retrouver sous un autre.
     for (const d of ecartsCourants()) {
-      const a2 = angleDeTeinte((((hue + d) % 360) + 360) % 360)
-      dessinerReticule(ctx, c + Math.cos(a2) * sat * R_EXT, c + Math.sin(a2) * sat * R_EXT, 6, val > 0.5)
+      const h2 = (((hue + d) % 360) + 360) % 360
+      const a2 = angleDeTeinte(h2)
+      const [r2, g2, b2] = hsvToRgb(h2, sat, val)
+      pastillePleine(ctx, c + Math.cos(a2) * sat * R_EXT, c + Math.sin(a2) * sat * R_EXT, 9, 2, `rgb(${r2},${g2},${b2})`)
     }
     const a = angleDeTeinte(hue)
-    dessinerReticule(ctx, c + Math.cos(a) * sat * R_EXT, c + Math.sin(a) * sat * R_EXT, 9, val > 0.5)
+    pastillePleine(ctx, c + Math.cos(a) * sat * R_EXT, c + Math.sin(a) * sat * R_EXT, 17, 3, currentHex())
   }
 
+  /** Posé HORS de la roue (marge de 18, coins) : le geste ne pilote rien —
+   * comme le Disque (T3). Décidé au posé, tenu jusqu'au relâcher. */
+  let horsRoue = false
   pickSurface(roue, (e, debut) => {
     const r = roue.getBoundingClientRect()
-    const c = ROUE_D / 2
-    const x = ((e.clientX - r.left) / r.width) * ROUE_D
-    const y = ((e.clientY - r.top) / r.height) * ROUE_D
+    const c = ROUE_TOILE / 2
+    const x = ((e.clientX - r.left) / r.width) * ROUE_TOILE
+    const y = ((e.clientY - r.top) / r.height) * ROUE_TOILE
+    if (debut) horsRoue = false
     // Taper un SECONDAIRE en fait la couleur active (handbook §4). Testé au POSÉ
     // seulement : en cours de glissement, le primaire suit le doigt et croiser
     // un secondaire ne doit pas faire sauter la teinte. Un seul chemin
@@ -2256,62 +2356,52 @@ export function installPalette(
           return
         }
       }
+      // Les secondaires d'abord : à saturation pleine, leur pastille déborde
+      // la roue, et un tap sur elle reste un tap sur elle.
+      horsRoue = Math.hypot(x - c, y - c) > R_EXT + 4
     }
+    if (horsRoue) return
     hue = teinteDAngle(Math.atan2(y - c, x - c))
     sat = clamp01(Math.hypot(x - c, y - c) / R_EXT)
   })
+  brancherClavier(roue, (e, k) => {
+    if (e.key === 'ArrowRight') hue = (hue + k) % 360
+    else if (e.key === 'ArrowLeft') hue = (hue - k + 360) % 360
+    else if (e.key === 'ArrowUp') sat = clamp01(sat + 0.01 * k)
+    else if (e.key === 'ArrowDown') sat = clamp01(sat - 0.01 * k)
+    else return false
+    return true
+  })
 
-  const curseurLumHarmonie = faireCurseur(
-    'Luminosité',
-    'Luminosité 0-100 % — la roue ci-dessus ne porte que teinte et saturation',
-    1,
-    (t) => hsvToRgb(hue, sat, t),
-    () => val,
-    (t) => (val = t),
-    () => `${Math.round(val * 100)} %`,
+  const curseurLumHarmonie = fairePiste(
+    'Luminosité', 1, (t) => hsvToRgb(hue, sat, t), () => val, (t) => (val = t),
+    () => `${Math.round(val * 100)} %`, 0.01,
   )
-
-  const aideHarmonie = document.createElement('div')
-  aideHarmonie.className = 'cc-aide'
-  aideHarmonie.textContent = ''
-
-  const modesHost = document.createElement('div')
-  modesHost.className = 'cc-modes'
-  const modeBoutons = new Map<IdHarmonie, HTMLButtonElement>()
-  for (const m of HARMONIES) {
-    const b = document.createElement('button')
-    b.textContent = m.court
-    b.title = `${m.nom} — ${m.ecarts.map((d) => `${d > 0 ? '+' : ''}${d}°`).join(', ')}`
-    b.addEventListener('pointerdown', (ev) => {
-      ev.stopPropagation()
-      ev.preventDefault()
-      harmonie = m.id
-      ecrirePrefs()
-      rafraichirVue()
-    })
-    modeBoutons.set(m.id, b)
-    modesHost.appendChild(b)
-  }
 
   const vueHarmonieEl = document.createElement('div')
   vueHarmonieEl.className = 'cc-roue'
-  vueHarmonieEl.append(roue, curseurLumHarmonie.el, modesHost, aideHarmonie)
+  vueHarmonieEl.append(enteteHarmonie, roue, curseurLumHarmonie.el)
 
-  // ——— vue « Valeur » (T4) : curseurs doublés de champs numériques ———
+  // ——— vue « Valeur » (B6) : cartes T/S/L, R/V/B et Hexadécimal ———
 
-  /** La piste cède au champ numérique (46, index.html) et à l'écart (8). */
-  const LARG_PISTE = VUE_W - 46 - 8
+  /** Une rangée de 40 : lettre (colonne 16), piste, valeur (colonne 48). La
+   * piste prend le reste : 336 − rembourrage de carte 2 × 12 − 16 − 48 − deux
+   * écarts de 8. */
+  const LARG_PISTE = VUE_W - 2 * 12 - 16 - 48 - 2 * 8
 
-  /** Un champ numérique adossé au modèle. Il ne porte AUCUN état : il affiche ce
-   * que `lire` rend et écrit par `ecrire`. Une saisie hors domaine ou illisible
-   * est REFUSÉE À VOIX HAUTE et la valeur d'avant revient — le silence de
-   * l'ancien champ hexadécimal (`if (hsv)` sans `else`) rendait un refus
-   * indiscernable d'un bug (leçon n°64, règle UX de Reda). */
+  /** Un champ numérique adossé au modèle, posé comme la VALEUR de la rangée
+   * (« 42° », « 85 % », « 255 ») : il se lit comme un texte et se règle en
+   * cliquant dessus (Entrée valide, Échap renonce — `champs.ts`). Il ne porte
+   * AUCUN état : il affiche ce que `lire` rend et écrit par `ecrire`. Une
+   * saisie hors domaine ou illisible est REFUSÉE À VOIX HAUTE et la valeur
+   * d'avant revient — le silence de l'ancien champ hexadécimal (`if (hsv)` sans
+   * `else`) rendait un refus indiscernable d'un bug (leçon n°64). L'unité
+   * affichée se tolère à la saisie (« 42° » comme « 42 »). */
   const faireChamp = (
     unite: string,
     min: number,
     max: number,
-    decimales: number,
+    suffixe: string,
     lire: () => number,
     ecrire: (v: number) => void,
   ): { el: HTMLInputElement; refresh: () => void } => {
@@ -2319,9 +2409,11 @@ export function installPalette(
     el.type = 'text'
     el.spellcheck = false
     el.className = 'cc-num'
-    el.title = `${unite} — de ${min} à ${max}`
+    el.title = `${unite} — de ${min} à ${max}, arrondi du modèle`
+    el.setAttribute('aria-label', unite)
     const refresh = (): void => {
-      el.value = lire().toFixed(decimales).replace('.', ',')
+      const v = `${Math.round(lire())}${suffixe}`
+      if (el.value !== v) el.value = v
     }
     el.addEventListener('pointerdown', (e) => e.stopPropagation())
     el.addEventListener('change', () => {
@@ -2330,7 +2422,8 @@ export function installPalette(
       // valeur RESTAURÉE — un refus qui accuse la bonne valeur est pire que
       // muet (mesuré au banc : « 128 refusé » pour une saisie de 999).
       const saisie = el.value
-      const v = Number(saisie.trim().replace(',', '.'))
+      const brut = saisie.replace(/[°%\s  ]/g, '').replace(',', '.')
+      const v = brut === '' ? NaN : Number(brut)
       if (!Number.isFinite(v) || v < min || v > max) {
         refresh()
         toast(`${unite} : « ${saisie} » refusé (attendu ${min} à ${max}) — ${el.value} restauré`)
@@ -2342,19 +2435,29 @@ export function installPalette(
     return { el, refresh }
   }
 
-  const rangeeValeur = (curseur: HTMLCanvasElement, champ: HTMLInputElement): HTMLDivElement => {
+  const rangeeValeur = (lettre: string, curseur: HTMLCanvasElement, champ: HTMLInputElement): HTMLDivElement => {
     const d = document.createElement('div')
     d.className = 'cc-rangee'
-    d.append(curseur, champ)
+    const l = document.createElement('span')
+    l.className = 'cc-lettre'
+    l.textContent = lettre
+    l.setAttribute('aria-hidden', 'true')
+    d.append(l, curseur, champ)
+    return d
+  }
+  const carte = (...enfants: HTMLElement[]): HTMLDivElement => {
+    const d = document.createElement('div')
+    d.className = 'cc-carte'
+    d.append(...enfants)
     return d
   }
 
-  const vH = faireCurseur('T', 'Teinte 0-360°, une décimale', 6, (t) => hsvToRgb(t * 360, sat, val), () => hue / 360, (t) => (hue = t * 360), () => '', LARG_PISTE)
-  const vS = faireCurseur('S', 'Saturation 0-100 %', 1, (t) => hsvToRgb(hue, t, val), () => sat, (t) => (sat = t), () => '', LARG_PISTE)
-  const vL = faireCurseur('L', 'Luminosité 0-100 %', 1, (t) => hsvToRgb(hue, sat, t), () => val, (t) => (val = t), () => '', LARG_PISTE)
-  const chH = faireChamp('Teinte (°)', 0, 360, 1, () => hue, (v) => (hue = v >= 360 ? 0 : v))
-  const chS = faireChamp('Saturation (%)', 0, 100, 0, () => sat * 100, (v) => (sat = v / 100))
-  const chL = faireChamp('Luminosité (%)', 0, 100, 0, () => val * 100, (v) => (val = v / 100))
+  const vH = fairePiste('Teinte', 6, (t) => hsvToRgb(t * 360, 1, 1), () => hue / 360, (t) => (hue = t * 360), () => `${Math.round(hue)}°`, 1 / 360, LARG_PISTE)
+  const vS = fairePiste('Saturation', 1, (t) => hsvToRgb(hue, t, val), () => sat, (t) => (sat = t), () => `${Math.round(sat * 100)} %`, 0.01, LARG_PISTE)
+  const vL = fairePiste('Luminosité', 1, (t) => hsvToRgb(hue, sat, t), () => val, (t) => (val = t), () => `${Math.round(val * 100)} %`, 0.01, LARG_PISTE)
+  const chH = faireChamp('Teinte (°)', 0, 360, '°', () => hue, (v) => (hue = v >= 360 ? 0 : v))
+  const chS = faireChamp('Saturation (%)', 0, 100, ' %', () => sat * 100, (v) => (sat = v / 100))
+  const chL = faireChamp('Luminosité (%)', 0, 100, ' %', () => val * 100, (v) => (val = v / 100))
 
   /** Les trois canaux RVB passent par le MÊME modèle TSL : écrire R, c'est
    * recomposer (R,G,B) depuis le modèle, remplacer un canal, et reconvertir.
@@ -2369,36 +2472,31 @@ export function installPalette(
     rgb[i] = Math.round(t * 255)
     return rgb
   }
-  const vR = faireCurseur('R', 'Rouge 0-255', 1, pisteCanal(0), () => hsvToRgb(hue, sat, val)[0] / 255, (t) => ecrireCanal(0, t * 255), () => '', LARG_PISTE)
-  const vG = faireCurseur('V', 'Vert 0-255', 1, pisteCanal(1), () => hsvToRgb(hue, sat, val)[1] / 255, (t) => ecrireCanal(1, t * 255), () => '', LARG_PISTE)
-  const vB = faireCurseur('B', 'Bleu 0-255', 1, pisteCanal(2), () => hsvToRgb(hue, sat, val)[2] / 255, (t) => ecrireCanal(2, t * 255), () => '', LARG_PISTE)
-  const chR = faireChamp('Rouge', 0, 255, 0, () => hsvToRgb(hue, sat, val)[0], (v) => ecrireCanal(0, v))
-  const chG = faireChamp('Vert', 0, 255, 0, () => hsvToRgb(hue, sat, val)[1], (v) => ecrireCanal(1, v))
-  const chB = faireChamp('Bleu', 0, 255, 0, () => hsvToRgb(hue, sat, val)[2], (v) => ecrireCanal(2, v))
+  const canal = (i: number): number => hsvToRgb(hue, sat, val)[i]!
+  const vR = fairePiste('Rouge', 1, pisteCanal(0), () => canal(0) / 255, (t) => ecrireCanal(0, t * 255), () => String(canal(0)), 1 / 255, LARG_PISTE)
+  const vG = fairePiste('Vert', 1, pisteCanal(1), () => canal(1) / 255, (t) => ecrireCanal(1, t * 255), () => String(canal(1)), 1 / 255, LARG_PISTE)
+  const vB = fairePiste('Bleu', 1, pisteCanal(2), () => canal(2) / 255, (t) => ecrireCanal(2, t * 255), () => String(canal(2)), 1 / 255, LARG_PISTE)
+  const chR = faireChamp('Rouge', 0, 255, '', () => canal(0), (v) => ecrireCanal(0, v))
+  const chG = faireChamp('Vert', 0, 255, '', () => canal(1), (v) => ecrireCanal(1, v))
+  const chB = faireChamp('Bleu', 0, 255, '', () => canal(2), (v) => ecrireCanal(2, v))
 
   const hexValeur = document.createElement('input')
   hexValeur.type = 'text'
   hexValeur.spellcheck = false
   hexValeur.title = 'Code hexadécimal — Entrée pour appliquer (sRGB implicite)'
+  hexValeur.setAttribute('aria-label', 'Hexadécimal')
+  const hexLibelle = document.createElement('span')
+  hexLibelle.className = 'cc-carte-libelle'
+  hexLibelle.textContent = 'Hexadécimal'
+  const carteHexa = carte(hexLibelle, hexValeur)
+  carteHexa.classList.add('cc-carte-hexa')
 
   const vueValeurEl = document.createElement('div')
   vueValeurEl.className = 'cc-valeur'
-  const titreHsb = document.createElement('div')
-  titreHsb.className = 'cc-aide'
-  titreHsb.textContent = 'TSL — sRGB'
-  const titreRgb = document.createElement('div')
-  titreRgb.className = 'cc-aide'
-  titreRgb.textContent = 'RVB 0-255'
   vueValeurEl.append(
-    titreHsb,
-    rangeeValeur(vH.el, chH.el),
-    rangeeValeur(vS.el, chS.el),
-    rangeeValeur(vL.el, chL.el),
-    titreRgb,
-    rangeeValeur(vR.el, chR.el),
-    rangeeValeur(vG.el, chG.el),
-    rangeeValeur(vB.el, chB.el),
-    hexValeur,
+    carte(rangeeValeur('T', vH.el, chH.el), rangeeValeur('S', vS.el, chS.el), rangeeValeur('L', vL.el, chL.el)),
+    carte(rangeeValeur('R', vR.el, chR.el), rangeeValeur('V', vG.el, chG.el), rangeeValeur('B', vB.el, chB.el)),
+    carteHexa,
   )
 
   enregistrerVue({
@@ -2428,7 +2526,6 @@ export function installPalette(
     draw: () => {
       dessinerRoue()
       curseurLumHarmonie.draw()
-      for (const [id, b] of modeBoutons) b.classList.toggle('actif', id === harmonie)
     },
   })
   enregistrerVue({
@@ -3366,6 +3463,9 @@ export function installPalette(
     // d'un schéma à l'autre au premier affichage.
     const m = HARMONIES.find((h) => h.id === prefs.harmonie)
     if (m) harmonie = m.id
+    // Le sous-titre-menu montre le mode relu (sans `change` : rien à réécrire).
+    modeHarmonie.value = harmonie
+    refleterMenu(modeHarmonie)
     // Idem pour Compact/Cards : la vue des palettes se relit avant que
     // `montrerVue` ne dessine l'onglet Palettes.
     if (prefs.vuePalettes === 'compact' || prefs.vuePalettes === 'cards') {

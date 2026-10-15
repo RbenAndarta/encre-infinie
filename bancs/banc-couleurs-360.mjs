@@ -905,11 +905,19 @@ await jouer('COULEURS À 360 (bloc 7, Couleurs T3)', async (j) => {
           debords, debords.every((d) => d.n === 0 && d.defile <= 0 && d.bas))
         // Classique : picking du carré
         await onglet(page, 1)
-        const sv = await page.evaluate(() => { const c = [...document.querySelectorAll('#selecteur-couleur .cc-classique canvas')][0]; const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })
+        // Le CHAMP Classique : la toile entière en T3, la toile moins sa marge de
+        // 10 depuis la T8 (`cc-champ`, réticule entier au bord). Sa hauteur est
+        // le contrat de la T8 (banc:couleurs-t8) : ici, la largeur et le picking.
+        const sv = await page.evaluate(() => {
+          const c = [...document.querySelectorAll('#selecteur-couleur .cc-classique canvas')][0]
+          const r = c.getBoundingClientRect()
+          const m = c.classList.contains('cc-champ') ? 10 : 0
+          return { x: r.left + m, y: r.top + m, w: r.width - 2 * m, h: r.height - 2 * m }
+        })
         const h0 = hexToHsv(await couleurActive(page))[0]
         const [X, Y] = await cliquer(page, sv.x + sv.w * 0.7, sv.y + sv.h * 0.3)
         const eCl = hsvHex(h0, clamp01((X - sv.x) / sv.w), clamp01(1 - (Y - sv.y) / sv.h))
-        j.cas('(O) Classique : carré de 336 × 150, picking au bit', `336×150 · ${eCl}`, { sv, lu: await couleurActive(page) }, proche(sv.w, 336) && proche(sv.h, 150) && (await couleurActive(page)) === eCl)
+        j.cas('(O) Classique : champ de 336 de large, picking au bit', `336 · ${eCl}`, { sv, lu: await couleurActive(page) }, proche(sv.w, 336) && (await couleurActive(page)) === eCl)
         // Harmonie : picking de la roue (Ø 296, R 146)
         await onglet(page, 2)
         const ro = await page.evaluate(() => { const c = document.querySelectorAll('#selecteur-couleur .cc-roue canvas')[1]; const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })
@@ -917,7 +925,10 @@ await jouer('COULEURS À 360 (bloc 7, Couleurs T3)', async (j) => {
         const [hx, hy] = await cliquer(page, ro.x + ro.w / 2 + 60, ro.y + ro.h / 2 + 50)
         const ccx = ro.x + ro.w / 2, ccy = ro.y + ro.h / 2
         const eH = hsvHex(teinteDAngle(Math.atan2(hy - ccy, hx - ccx)), clamp01(Math.hypot(hx - ccx, hy - ccy) / 146), vH)
-        j.cas('(O) Harmonie : roue Ø 296 centrée, picking au bit', `296 · ${eH}`, { ro, lu: await couleurActive(page) }, proche(ro.w, 296) && (await couleurActive(page)) === eH)
+        // Toile de 296 en T3, de 332 depuis la T8 (marge de 18 pour le réticule
+        // primaire Ø 34) : la roue, elle, garde son rayon de 146 au centre.
+        j.cas('(O) Harmonie : roue de rayon 146 centrée (toile 296 ou 332 avec sa marge), picking au bit', `296|332 · ${eH}`, { ro, lu: await couleurActive(page) },
+          (proche(ro.w, 296) || proche(ro.w, 332)) && (await couleurActive(page)) === eH)
         // Valeur : l'hexadécimal applique
         await onglet(page, 3)
         const champ = page.locator('#selecteur-couleur input[title^="Code hexadécimal"]')

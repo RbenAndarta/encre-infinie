@@ -124,6 +124,7 @@
     "banc:calques-menu": "node bancs/banc-calques-menu.mjs",
     "banc:depot-calques": "node bancs/banc-depot-calques.mjs",
     "banc:couleurs-360": "node bancs/banc-couleurs-360.mjs",
+    "banc:couleurs-t8": "node bancs/banc-couleurs-t8.mjs",
     "banc:depot-palettes": "node bancs/banc-depot-palettes.mjs",
     "banc:pipette-anneau": "node bancs/banc-pipette-anneau.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",

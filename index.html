@@ -2004,6 +2004,22 @@
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
+      /* LE CHAMP CLASSIQUE (B4, Couleurs T8) : la toile déborde le champ de 10
+         dans le rembourrage du corps (le réticule Ø 20 reste entier au bord) ;
+         ses marges négatives la ramènent aux 336 × 260 du champ, et 8 le
+         séparent de la première piste. Son arrondi (8) est dessiné, pas posé. */
+      #selecteur-couleur canvas.cc-champ {
+        margin: -10px -10px -2px;
+        border-radius: 0;
+      }
+      #selecteur-couleur canvas.cc-champ:focus-visible {
+        outline-offset: -8px;
+      }
+      /* Les PISTES (B4-B6) : un fil de 4 et son bouton, sur une rangée de 28. */
+      #selecteur-couleur canvas.cc-piste {
+        border-radius: 0;
+        cursor: pointer;
+      }
       /* LA LIGNE DE TITRE (B1), commune à tous les onglets : `Couleurs` 22/600,
          sa bulle ⓘ, puis la paire primaire/secondaire à droite. 40 de haut ; la
          bulle ouverte se range dessous. Ni collante ni fond propre : le panneau
@@ -2092,6 +2108,75 @@
         flex-direction: column;
         gap: 6px;
       }
+      /* Classique : les trois pistes au pas de 28, jointives (B4). */
+      #selecteur-couleur .cc-classique {
+        gap: 0;
+      }
+      /* Harmonie (B5) : le MODE en sous-titre sous « Couleurs », 13/400 doux —
+         la rangée de menu du projet (menu-ui.ts), allégée. Chevron à 11 et non
+         10 : rien sous 11 dans un panneau (T3c). */
+      /* Pas de marge négative pour le coller au titre : le corps défile, et ce
+         qui dépasse son bord haut y devient inatteignable (banc:panneaux). */
+      #selecteur-couleur .cc-harmonie-mode {
+        display: flex;
+      }
+      #selecteur-couleur .cc-harmonie-mode .ui-menu {
+        justify-self: auto;
+        max-width: none;
+        min-height: 24px;
+        margin: 0 0 0 -6px;
+        font-size: var(--t-valeur);
+        font-weight: 400;
+        color: var(--texte-doux);
+      }
+      #selecteur-couleur .cc-harmonie-mode .ui-chevron {
+        font-size: var(--t-note);
+      }
+      /* Valeur (B6) : des CARTES — plaque `--voile-05`, rayon 10, rembourrage
+         8 × 12, écart 8. */
+      #selecteur-couleur .cc-valeur {
+        gap: 8px;
+      }
+      #selecteur-couleur .cc-carte {
+        display: flex;
+        flex-direction: column;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: var(--voile-05);
+      }
+      #selecteur-couleur .cc-carte > .cc-rangee {
+        height: 40px;
+      }
+      #selecteur-couleur .cc-lettre {
+        width: 16px;
+        flex: none;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--texte-doux);
+      }
+      #selecteur-couleur .cc-carte-hexa {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 40px;
+      }
+      #selecteur-couleur .cc-carte-libelle {
+        font-size: var(--t-valeur);
+      }
+      /* Le champ pilule de la carte Hexadécimal : 96 × 28, mono 13 — en `em`
+         pour suivre « Taille du texte » (à 160 %, sept caractères mono ne
+         tenaient plus dans 96). La spécificité (1-2-1) bat la règle générique
+         des champs du panneau. */
+      #selecteur-couleur .cc-carte-hexa input[type='text'] {
+        flex: none;
+        width: 7.4em;
+        height: 2.16em;
+        box-sizing: border-box;
+        padding: 0 0.77em;
+        border-radius: 999px;
+        font: var(--t-valeur) ui-monospace, monospace;
+        text-align: center;
+      }
       /* Le Disque (Ø 296) et la roue d'Harmonie, centrés dans les 336. */
       #selecteur-couleur .cc-roue > canvas {
         align-self: center;
@@ -2141,16 +2226,27 @@
          tranchait, et la règle générique des champs de texte — écrite pour
          l'hexadécimal, `flex: 1` et 12 px — écrasait celle-ci en silence. Un
          ordre est fragile à la prochaine insertion ; une spécificité, non. */
+      /* La VALEUR d'une rangée (B6) : 13 en chiffres tabulaires, colonne 48 à
+         droite. Elle se lit comme un texte ; cliquée, c'est un champ (bord et
+         fond au focus). */
+      /* 48 px à 13 px, en `em` pour suivre « Taille du texte » : à 160 %,
+         « 100 % » ne tient plus dans 48 (la piste, elle, cède). */
       #selecteur-couleur input[type='text'].cc-num {
-        width: 46px;
+        width: 3.7em;
         flex: none;
+        box-sizing: border-box;
         text-align: right;
-        font: 0.6875rem ui-monospace, monospace;
-        padding: 3px 5px;
-        border: 1px solid var(--bord);
+        font: var(--t-valeur) -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+        padding: 3px 2px;
+        border: 1px solid transparent;
         border-radius: var(--rayon-petit);
-        background: var(--surface);
+        background: none;
         color: var(--texte);
+      }
+      #selecteur-couleur input[type='text'].cc-num:focus {
+        border-color: var(--bord);
+        background: var(--surface);
       }
       /* Palette en PIED, sous l'Historique, sur les vues de couleur (B7). */
       #selecteur-couleur .cc-pied {

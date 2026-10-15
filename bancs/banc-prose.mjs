@@ -417,6 +417,34 @@ function menus(arg) {
   const boite = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom } }
   const surLaLigne = (c, l) => { const m = (c.y + c.b) / 2; return m >= l.y - 2 && m <= l.b + 2 }
   const net = (t) => t.replace(/\s+/gu, ' ').trim()
+  /**
+   * LE MENU-SOUS-TITRE (bloc 7, Couleurs T8 — Procreate : « Complémentaire ⌄ »
+   * sous « Couleurs ») est exempté du LIBELLÉ, et de lui seul, s'il remplit les
+   * QUATRE conditions ; une seule ratée et il retombe sous la règle T3b :
+   *  1. sa rangée porte la classe dédiée `ui-menu-soustitre` ;
+   *  2. elle est l'enfant immédiat d'un EN-TÊTE (`.ui-entete` : juste après
+   *     son titre ; `.ui-entete-onglet` : son premier enfant), et le titre de
+   *     panneau le plus proche au-dessus finit à 32 px au plus ;
+   *  3. sa valeur est visible, avec son chevron « ⌄ » ;
+   *  4. elle est le SEUL menu de cet en-tête.
+   * Rend la condition ratée, ou null.
+   */
+  const sousTitre = (rangee, b) => {
+    if (!rangee.classList.contains('ui-menu-soustitre')) return 'classe ui-menu-soustitre absente'
+    const hote = rangee.parentElement
+    const enTete = hote !== null && ((hote.matches('.ui-entete') && rangee.previousElementSibling?.matches('.ui-titre, .pop-titre')) ||
+      (hote.matches('.ui-entete-onglet') && hote.firstElementChild === rangee))
+    if (!enTete) return 'pas l’enfant immédiat d’un en-tête, juste sous son titre'
+    const haut = boite(rangee).y
+    const titres = [...root.querySelectorAll('.ui-titre, .pop-titre')].filter(shown).map((t) => boite(t.closest('.ui-entete') ?? t)).filter((t) => t.b <= haut + 0.5)
+    const plusProche = titres.length ? Math.min(...titres.map((t) => haut - t.b)) : Infinity
+    if (!(plusProche <= 32)) return `titre trop loin (${Math.round(plusProche)} px)`
+    const v = b?.querySelector('.ui-valeur')
+    const ch = b?.querySelector('.ui-chevron')
+    if (!v || !shown(v) || net(v.textContent) === '' || !ch || !shown(ch) || net(ch.textContent) !== '⌄') return 'valeur ou chevron invisible'
+    if (hote.querySelectorAll('select').length !== 1 || hote.querySelectorAll('.ui-menu-soustitre').length !== 1) return 'pas le seul menu de son en-tête'
+    return null
+  }
   const out = []
   for (const s of root.querySelectorAll('select')) {
     const rangee = s.closest('.ui-rangee, .sel-rgl, label') ?? s.parentElement
@@ -445,8 +473,9 @@ function menus(arg) {
         }
       }
     }
-    if (lib === null) fautes.push('libellé absent')
-    out.push({ k, id: s.id, libelle: lib === null ? '' : net(lib.textContent), valeur: s.value, texte, fautes })
+    const exempte = lib === null && rangee.classList.contains('ui-menu-soustitre') ? sousTitre(rangee, b) : 'non'
+    if (lib === null && exempte !== null) fautes.push(exempte === 'non' ? 'libellé absent' : `libellé absent (menu-sous-titre refusé : ${exempte})`)
+    out.push({ k, id: s.id, libelle: lib === null ? (exempte === null ? `sous-titre ${texte}` : '') : net(lib.textContent), valeur: s.value, texte, fautes, sousTitre: lib === null && exempte === null })
   }
   return out
 }
@@ -548,6 +577,81 @@ async function menusSurface(page, j, nom, root, taille, etat) {
   const fautes = lu.filter((m) => m.fautes.length).map((m) => `${m.libelle || m.id} : ${m.fautes.join(', ')}`)
   j.cas(`${taille} · menus · ${nom}`, 'aucun <select> visible ; valeur à droite du libellé ; liste cochée dans l’écran ; clavier, Échap, aller-retour', fautes.length ? fautes : mesures, fautes.length === 0)
   if (!etat.contrePreuveFaite) await contrePreuvesMenus(page, j, root, taille, etat)
+  const st = lu.find((m) => m.sousTitre)
+  if (st && !(etat.cpSousTitre ?? new Set()).has(taille)) {
+    etat.cpSousTitre = (etat.cpSousTitre ?? new Set()).add(taille)
+    await contrePreuvesSousTitre(page, j, root, taille, st)
+  }
+}
+
+/** Deux contre-preuves du menu-sous-titre, une fois par taille : un menu de
+ * RÉGLAGE ordinaire (sans libellé, au milieu de la surface) qui porterait la
+ * classe, puis un SECOND sous-titre dans le même en-tête — chacun doit être vu
+ * fautif. Le faux menu est la structure de `menu-ui.ts` (rangée, bouton, valeur,
+ * chevron, `<select>` caché), retirée après lecture. */
+async function contrePreuvesSousTitre(page, j, root, taille, st) {
+  // Le vrai sous-titre se retrouve par sa CLASSE, pas par `data-t3b-menu` :
+  // chaque lecture renumérote les menus, et le faux de la CP précédente a pu
+  // prendre son numéro.
+  const poser = (ou) => page.evaluate(([ou, rootSel]) => {
+    const vrai = document.querySelector(rootSel).querySelector('.ui-menu-soustitre:not([data-cp-sous-titre])')
+    const l = document.createElement('label')
+    l.className = 'ui-menu-soustitre'
+    l.dataset.cpSousTitre = '1'
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'ui-menu'
+    b.setAttribute('aria-haspopup', 'listbox')
+    b.setAttribute('aria-expanded', 'false')
+    const v = document.createElement('span')
+    v.className = 'ui-valeur'
+    v.textContent = ou === 'vide' ? '' : 'Faux'
+    const c = document.createElement('span')
+    c.className = 'ui-chevron'
+    c.textContent = '⌄'
+    b.append(v, c)
+    const s = document.createElement('select')
+    s.id = 'cp-sous-titre'
+    s.hidden = true
+    const o = document.createElement('option')
+    o.value = 'faux'
+    // Valeur vide : l'option aussi, pour que seule la condition 3 soit ratée.
+    o.label = ou === 'vide' ? '' : 'Faux'
+    o.textContent = o.label
+    s.append(o)
+    l.append(b, s)
+    // Chaque faux ne rate qu'UNE condition :
+    //  · reglage : au milieu de la surface, après l'en-tête du vrai (la 2) ;
+    //  · second  : dans l'en-tête du vrai, en premier (la 4) ;
+    //  · vide    : dans SON en-tête d'onglet, juste sous le titre, valeur vide (la 3) ;
+    //  · loin    : dans SON en-tête d'onglet, au bas de la vue, à plus de 32 px du titre (la distance).
+    if (ou === 'reglage') vrai.parentElement.after(l)
+    else if (ou === 'second') vrai.before(l)
+    else {
+      const e = document.createElement('div')
+      e.className = 'ui-entete-onglet'
+      e.dataset.cpSousTitre = '1'
+      e.append(l)
+      if (ou === 'vide') vrai.parentElement.before(e)
+      else vrai.parentElement.parentElement.append(e)
+    }
+  }, [ou, root])
+  for (const [ou, dit, motif] of [
+    ['reglage', 'un menu de réglage ordinaire portant la classe', 'pas l’enfant immédiat'],
+    ['second', 'un second sous-titre dans le même en-tête', 'pas le seul menu'],
+    ['vide', 'un faux sous-titre à valeur vide', 'valeur ou chevron invisible'],
+    ['loin', 'un sous-titre à plus de 32 px sous le titre', 'titre trop loin'],
+  ]) {
+    await poser(ou)
+    try {
+      const faux = (await lireMenus(page, root)).find((m) => m.id === 'cp-sous-titre')
+      // Il doit tomber POUR SA condition : le refus nomme celle qu'il rate.
+      const refus = (faux?.fautes ?? []).find((f) => f.includes('menu-sous-titre refusé'))
+      j.cas(`${taille} · CP ${dit}`, `refusé : ${motif}`, faux?.fautes ?? 'non lu', !(refus !== undefined && refus.includes(motif)), { contrePreuve: true })
+    } finally {
+      await page.evaluate(() => { for (const e of document.querySelectorAll('[data-cp-sous-titre]')) e.remove() })
+    }
+  }
 }
 
 /** Deux contre-preuves, une fois par taille, sur le premier menu conforme :
