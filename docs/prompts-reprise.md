@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-15 (~02:00) — … CALQUES T1 (2f213bb), GOMME (7799f7a), CALQUES T2 menu d'options (57e67ed), PDF EN LENTILLES (8dcf52a), B58 COUPE À L'EXPORT (cca782d) SUR vague10-theme ; 4180 = cca782d ; EN VOL : Couleurs T3 « 360 » (worktree ct3) ; C1 à part
+> # 🎨 2026-10-15 (~04:00) — … CALQUES T1 (2f213bb), GOMME (7799f7a), CALQUES T2 (57e67ed), PDF EN LENTILLES (8dcf52a), B58 (cca782d), EXPORTS FINITIONS (40ff4c0), C1 (77c838e), COULEURS T3 (cb5d688), banc:harmonie réparé (e1285fe) SUR vague10-theme ; 4180 = cb5d688 ; EN VOL : export-decimales (worktree pdf), Pipette T4 (worktree ct2), glisser des Palettes (worktree ct3)
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -48,7 +48,14 @@
 > - **FAIT : Calques T2 = 57e67ed** (menu d'options ancré, clic sur l'actif, Échap qui ne ferme que le menu, ouverture sur le NOM différée de 250 ms pour le double-clic). banc:calques-menu 19/48 → 73/0 ; garde 3 passes PASSE. Choix de goût : `2-calques-couleurs.md` § « Calques T2 livré ».
 > - **FAIT : PDF en lentilles = 8dcf52a** — disque parcouru à l'envers des quads depuis 2e01a08 (30/07) : TOUT PDF troué (jusqu'à 84 % en geste rapide). banc:pdf-union (lecteurs réels sips/poppler/Chrome) 41/30 → 78/0 ; leçon 214. Défauts voisins NOTÉS, non faits : SVG festonné (svg.ts:102, num(r)/num(2r) arrondis à part), embout plat exporté rond, svgSensSelfTest tautologique.
 > - **FAIT : B58 = cca782d** — les bouts des morceaux OPAQUES découpés (gomme, lame) sont tranchés dans le PDF et le SVG comme à l'écran ; pièces du tranchage partagées dans tessellate.ts, écran identique au bit (2 916 cas SHA-256). Rejoué par Claude : pdf-union base 100/16 → 116/0/9 CP, gomme-bibliotheque 31/2 → 33/0, pdf-union-node 7/0, plans-coupe 22/0 ; latence tessellateStroke 0,28 ms base = patch. Garde PASSE (4 réserves levées). Risques notés : dent du raccord sous un plan fourni très oblique (1/432), pot de peinture à bouts ronds, Marqueur coupé à écart de bout non mesuré.
-> - **EN VOL : Couleurs T3 « 360 »** (worktree `ct3`, agent `couleurs-t3`) : B1-B3 + B7 de `2-calques-couleurs.md`.
+> - **FAIT : Exports, finitions = 40ff4c0** — embout plat exporté carré (Marqueur, Surligneur), SVG sans festons (rayon et corde arrondis ensemble), svgSensSelfTest qui peut rougir. pdf-union base 116/10 → 126/0/11 CP (rejoué) ; écran au bit.
+> - **FAIT : C1 = 77c838e** — le calque lâché se pose dans l'espace affiché ; 4 défauts (C1, son jumeau en montant, groupe replié qui avalait le calque, voisin qui bougeait). banc:depot-calques base 16/22 → 38/0 (rejoué) ; drag-rangees 32/1 → 33/0. Choix de goût : `7-barre-pellicule.md` § « C1 livré ».
+> - **FAIT : Couleurs T3 = cb5d688** — panneau « 360 » : poignée, onglets en pied, disque Ø 296 sans recuisson au glisser (73,8 → 0 dégradé par pas), grilles jointives ; clavier du disque seulement au Tab (garde : BLOQUE puis PASSE). banc:couleurs-360 base 12/36 → 65/0 (rejoué, avec ENCRE_TEMOIN), panneaux 344/0. Choix de goût : `2-calques-couleurs.md` § « Couleurs T3 livré ».
+> - **FAIT : banc:harmonie réparé = e1285fe** (cassé depuis 5472663, ancre sur le nom de table) : 92/0/19.
+> - **EN VOL : export-decimales** (worktree `pdf`, agent `pdf-lentilles`) — DÉFAUT GRAVE préexistant : dès k ≥ 10 (export « vue » zoomé ×10), `decimalesPour` inversée + `num(160, 0)` = « 16 » → géométrie fausse en PDF et SVG ; inclus : lien de vue des Repères (même classe, 1e11-1e12), garde ≥ 1e21, devis selon les décimales, texte « Page 128 × 8 pt ».
+> - **EN VOL : Pipette T4** (worktree `ct2`, agent `calques-t2`) — anneau Ø 112 à centre évidé + bandeau ⇧.
+> - **EN VOL : glisser des Palettes** (worktree `ct3`, agent `couleurs-t3`) — même défaut que C1 dans l'onglet Palettes.
+> - ⚠️ Piège noté (mémoire encre-pid-http-server) : le `$!` d'un http.server Python n'est pas son PID → tuer par le port, vérifier le cwd avant chaque banc.
 >
 > **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → ~~TB barre du haut Procreate~~ (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
 
