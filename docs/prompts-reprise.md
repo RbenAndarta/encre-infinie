@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎨 2026-10-15 (~00:30) — … CALQUES T1 (2f213bb), GOMME (7799f7a), CALQUES T2 menu d'options (57e67ed), PDF EN LENTILLES (8dcf52a) SUR vague10-theme ; 4180 = 8dcf52a ; EN VOL : B58 coupe à l'export (worktree pdf, branche b58-coupe-export) + Couleurs T3 « 360 » (worktree ct3) ; C1 à part
+> # 🎨 2026-10-15 (~02:00) — … CALQUES T1 (2f213bb), GOMME (7799f7a), CALQUES T2 menu d'options (57e67ed), PDF EN LENTILLES (8dcf52a), B58 COUPE À L'EXPORT (cca782d) SUR vague10-theme ; 4180 = cca782d ; EN VOL : Couleurs T3 « 360 » (worktree ct3) ; C1 à part
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
 >
@@ -47,7 +47,7 @@
 > - **FAIT : Gomme comme Procreate = 7799f7a** (poussé). Étape 0 : les 16 KO de gomme-stylet = banc périmé (événements sans horodatage depuis A38), réparé 49/0 (leçon 213). Bibliothèque partagée sous la gomme, brosse + mode persistés ; bout carré ARRONDI sous la gomme (décision Claude : sinon encre qui revient au relâché, ou jamais gommée au PDF) ; refus « embout plat » = filet du seul Studio › Rectangulaire. Opacité NON faite (plusieurs tranches). banc:gomme-bibliotheque 8/19 → 32/0 + 1 rouge connu **B58** (la gomme pixel n'efface pas proprement au PDF/SVG, préexistant). Choix de goût : `docs/ui-procreate/1-brosses-studio-gomme.md` § « Gomme comme Procreate livrée ».
 > - **FAIT : Calques T2 = 57e67ed** (menu d'options ancré, clic sur l'actif, Échap qui ne ferme que le menu, ouverture sur le NOM différée de 250 ms pour le double-clic). banc:calques-menu 19/48 → 73/0 ; garde 3 passes PASSE. Choix de goût : `2-calques-couleurs.md` § « Calques T2 livré ».
 > - **FAIT : PDF en lentilles = 8dcf52a** — disque parcouru à l'envers des quads depuis 2e01a08 (30/07) : TOUT PDF troué (jusqu'à 84 % en geste rapide). banc:pdf-union (lecteurs réels sips/poppler/Chrome) 41/30 → 78/0 ; leçon 214. Défauts voisins NOTÉS, non faits : SVG festonné (svg.ts:102, num(r)/num(2r) arrondis à part), embout plat exporté rond, svgSensSelfTest tautologique.
-> - **EN VOL : B58 option A** (worktree `pdf`, branche `b58-coupe-export`, agent `pdf-lentilles`) : trancher dans le fichier les bouts des morceaux opaques découpés (plan de coupe partagé avec tessellate.ts, tessellation écran IDENTIQUE au bit exigée).
+> - **FAIT : B58 = cca782d** — les bouts des morceaux OPAQUES découpés (gomme, lame) sont tranchés dans le PDF et le SVG comme à l'écran ; pièces du tranchage partagées dans tessellate.ts, écran identique au bit (2 916 cas SHA-256). Rejoué par Claude : pdf-union base 100/16 → 116/0/9 CP, gomme-bibliotheque 31/2 → 33/0, pdf-union-node 7/0, plans-coupe 22/0 ; latence tessellateStroke 0,28 ms base = patch. Garde PASSE (4 réserves levées). Risques notés : dent du raccord sous un plan fourni très oblique (1/432), pot de peinture à bouts ronds, Marqueur coupé à écart de bout non mesuré.
 > - **EN VOL : Couleurs T3 « 360 »** (worktree `ct3`, agent `couleurs-t3`) : B1-B3 + B7 de `2-calques-couleurs.md`.
 >
 > **SUITE** : ~~T3a~~ → ~~T3b~~ → ~~T3c~~ → ~~TB barre du haut Procreate~~ (Guides → Actions › Toile, Texte → Actions › Ajouter, Ciseaux/Cutter → barre de Sélection ; Repères reste en haut) puis **TP pellicule des Repères** — `docs/ui-procreate/5-audit-captures-reda-05-10.md` § 4-5 ; puis les pages (§ 6).
