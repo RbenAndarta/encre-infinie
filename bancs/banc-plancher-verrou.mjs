@@ -25,8 +25,8 @@
  *  P2 · relecture DÉFENSIVE : sur une barre (pas sous verrou), la clef est
  *       écartée — l'objet n'en porte pas, le calque n'en compte pas ; P2b : un
  *       plancher AU-DESSUS de l'objet (1e300, fichier hostile) aussi, et nommé ;
- *  P3 · le rendu ne change pas (B1 n'a aucun lecteur) — au lissage près, comme
- *       tout réimport ;
+ *  P3 · le plancher se LIT (depuis B2, le stencil des chunks) : la diagonale ne
+ *       peint plus que sur l'encre d'`order` ≥ plancher — la 2ᵉ barre, plus la 1ʳᵉ ;
  *  D1 · le disque : base v2, la clef sur l'enregistrement du trait verrouillé ;
  *  D2 · le rechargement la relit (et la compte) ;
  *  C1 · la COMPACTION des ordres (le trou de Z) recale le plancher : il désigne
@@ -241,8 +241,13 @@ async function session(j, base, cote) {
     await E(page, (b) => window.__encre.encreImporter(b), fermerEncre(f))
     await frame(page, 6)
     const importe = await capture(page, cdp)
-    const eI = ecart(avant, importe)
-    cas('P3 · le rendu ne change pas (B1 n’a pas de lecteur) — au lissage près, comme tout réimport', `≤ ${PX_LISSAGE} px`, fmt(eI), auLissage(eI))
+    // P3 — DEPUIS B2 le plancher se LIT (stencil des chunks) : la diagonale ne
+    // peint plus que sur l'encre d'`order` ≥ plancher — la 2ᵉ barre (528, 470),
+    // plus la 1ʳᵉ (801, 330). Avant l'import (verrou natif), les deux étaient vertes.
+    const vert = (cap, [x, y]) => { const i = ((y - FEN.y) * FEN.width + (x - FEN.x)) * 4; return cap[i + 1] > cap[i] + 40 && cap[i + 1] > cap[i + 2] + 30 }
+    cas('P3 · le plancher se LIT (B2) : la diagonale ne peint plus que sur la 2ᵉ barre', 'avant : vert · vert — après : 1ʳᵉ barre non verte · 2ᵉ verte',
+      { avant: [vert(avant, [801, 330]), vert(avant, [528, 470])], apres: [vert(importe, [801, 330]), vert(importe, [528, 470])] },
+      vert(avant, [801, 330]) && vert(avant, [528, 470]) && !vert(importe, [801, 330]) && vert(importe, [528, 470]))
 
     /* D1 / D2 — le disque et le rechargement */
     await E(page, () => window.__encre.flushEcritures())

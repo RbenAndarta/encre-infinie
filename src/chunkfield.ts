@@ -1,4 +1,4 @@
-import { Container } from 'pixi.js'
+import { Container, type RenderContainer } from 'pixi.js'
 import { Chunk, packColor, type ChunkSlot } from './chunks'
 import type { StrokeRec } from './types'
 /**
@@ -37,7 +37,8 @@ export interface VueCamera {
   worldToScreenY(wx: number, wy: number): number
 }
 import type { StrokeGeometry } from './tessellate'
-import { ORDER_UNIT, ereDe, plancherSous, sortIdsByOrder } from './order'
+import { ORDER_UNIT, ereDe, plancherSous, plancherVerrouDe, rangSous, sortIdsByOrder } from './order'
+import { marqueurStencil } from './stencilere'
 
 /**
  * Gestion des chunks (tranches A+B+D, docs/moteur-millions.md §2) : traits
@@ -285,6 +286,13 @@ interface ChunkEntry {
    * d'écriture de profondeur (un tracé masqué invisible ne doit jamais
    * occulter un tracé futur). Homogène par chunk. */
   locked: boolean
+  /** Le PLANCHER DE VERROU de ses traits (A62) — 0 pour des verrous natifs ou un
+   * chunk non verrouillé. Homogène par chunk, comme `locked`. */
+  pv: number
+  /** Les deux marqueurs de stencil qui l'ENCADRENT (A62, `stencilere.ts`) :
+   * TESTER son plancher avant lui, rendre l'ENCRE de son ère après — `null` hors
+   * calque à plancher de verrou, ou sur un chunk non verrouillé. */
+  marques: [RenderContainer, RenderContainer] | null
   /** Retirée de la scène (bascule, purge) — invalide le cache de tête. */
   dead: boolean
   /** détail (zoom apparent) utilisé à la dernière cuisson */
@@ -309,6 +317,7 @@ interface FreshChunk {
   ox: number
   oy: number
   locked: boolean
+  pv: number
   bx0: number
   by0: number
   bx1: number
@@ -392,14 +401,94 @@ export class ChunkField {
     private planchers: readonly number[] = SANS_PLANCHER,
     /** Range le conteneur d'une ère > 0 à sa place dans la scène du calque. */
     private placer: ((ere: number, c: Container) => void) | null = null,
+    /** Les planchers de VERROU du calque (A62) — le tableau du `LayerStack`,
+     * PARTAGÉ comme `planchers`. Vide : aucun marqueur de stencil, le champ
+     * d'avant au bit. */
+    private planchersVerrou: readonly number[] = SANS_PLANCHER,
   ) {
     this.layer.sortableChildren = true
+  }
+
+  /**
+   * LES MARQUEURS DE STENCIL D'UN CONTENEUR D'ÈRE (A62) : NEUTRE en tête (les
+   * bandes de gomme, d'abord dessinées, ne marquent rien), ENCRE après elles
+   * (l'opaque, le flux, les meshes doux ou hors champ écrivent le rang de l'ère).
+   */
+  private marquesEre = new Map<number, [RenderContainer, RenderContainer]>()
+
+  /** Le calque porte-t-il un plancher de verrou ? (sinon : aucun marqueur) */
+  private get verrouille(): boolean {
+    return this.planchersVerrou.length > 0
+  }
+
+  /**
+   * ARME les marqueurs du champ — conteneurs d'ère et chunks verrouillés —
+   * quand son calque reçoit son premier plancher de verrou (`LayerStack`), ou en
+   * reçoit un de plus (idempotent : seuls les manquants naissent). Hors chemin
+   * chaud : une fois par plancher posé.
+   */
+  armerVerrous(): void {
+    if (!this.verrouille) return
+    this.armerEre(0, this.layer)
+    for (const [ere, c] of this.eres) this.armerEre(ere, c)
+    for (const list of this.entries.values()) for (const e of list) this.armerEntree(e)
+  }
+
+  private armerEre(ere: number, c: Container): void {
+    if (!this.verrouille || this.marquesEre.has(ere)) return
+    const neutre = marqueurStencil('neutre', () => 0)
+    neutre.zIndex = ERASE_Z - 1
+    const encre = marqueurStencil('encre', () => rangSous(this.planchers, ere))
+    // Après les bandes (ERASE_Z + order < 0), avant l'opaque (zIndex = order ≥ 0).
+    encre.zIndex = -0.5
+    c.addChild(neutre, encre)
+    this.marquesEre.set(ere, [neutre, encre])
+  }
+
+  /** Les deux marqueurs d'un chunk VERROUILLÉ (cf. `ChunkEntry.marques`). Tout
+   * chunk verrouillé d'un calque à planchers de verrou en porte — natif compris
+   * (plancher 0 : il passe partout, mais ne marque pas). */
+  private armerEntree(e: ChunkEntry): void {
+    if (!this.verrouille || !e.locked || e.dead) return
+    if (e.marques === null) {
+      const tester = marqueurStencil('tester', () => rangSous(this.planchers, e.pv))
+      const encre = marqueurStencil('encre', () => rangSous(this.planchers, e.ere))
+      this.conteneur(e.ere).addChild(tester, encre)
+      e.marques = [tester, encre]
+    }
+    this.suivreMarques(e)
+  }
+
+  /**
+   * LE SEUL ÉCRIVAIN de la place des marqueurs d'un chunk : à ±⅛ de créneau de
+   * son zIndex (`STREAM_Z + lastOrder`). Les chunks du flux portent des plages
+   * d'`order` CONTIGUËS et des zIndex multiples d'un créneau (`ORDER_UNIT`) ; les
+   * meshes doux et hors champ sont à +½ créneau : rien d'autre ne tombe entre un
+   * marqueur et son chunk. Rappelé à chaque changement du zIndex du chunk.
+   */
+  private suivreMarques(e: ChunkEntry): void {
+    if (e.marques === null) return
+    const z = e.chunk.mesh.zIndex
+    e.marques[0].zIndex = z - 0.125 / ORDER_UNIT
+    e.marques[1].zIndex = z + 0.125 / ORDER_UNIT
+  }
+
+  private retirerMarques(e: ChunkEntry): void {
+    if (e.marques === null) return
+    for (const m of e.marques) {
+      m.removeFromParent()
+      m.destroy()
+    }
+    e.marques = null
   }
 
   /** Le conteneur de l'ère `ere` : `layer` pour l'ère 0, sinon le sien, créé et
    * placé par la scène au premier besoin. */
   private conteneur(ere: number): Container {
-    if (ere === 0) return this.layer
+    if (ere === 0) {
+      if (this.verrouille) this.armerEre(0, this.layer)
+      return this.layer
+    }
     let c = this.eres.get(ere)
     if (c === undefined) {
       c = new Container()
@@ -410,6 +499,7 @@ export class ChunkField {
       if (this.placer !== null) this.placer(ere, c)
       else this.layer.addChild(c) // inatteignable : sans placeur, pas de planchers
     }
+    if (this.verrouille) this.armerEre(ere, c)
     return c
   }
 
@@ -476,7 +566,7 @@ export class ChunkField {
     }
   }
 
-  private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number, locked = false, ere = 0): ChunkEntry {
+  private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number, locked = false, ere = 0, pv = 0): ChunkEntry {
     const scale = 2 ** level
     // GRAIN (8.9), site 1 sur 2 de l'ancre monde d'un chunk (l'autre est
     // `openFresh`) : le chunk PORTE son affine locale → monde, celle que
@@ -490,6 +580,8 @@ export class ChunkField {
       cellKey,
       ere,
       locked,
+      pv,
+      marques: null,
       level,
       wx,
       wy,
@@ -524,6 +616,7 @@ export class ChunkField {
     }
     if (locked) ChunkField.applyLockedState(entry.chunk)
     this.conteneur(ere).addChild(entry.chunk.mesh)
+    this.armerEntree(entry)
     return entry
   }
 
@@ -553,6 +646,8 @@ export class ChunkField {
     // dépend du backdrop, l'ordre de dessin = l'ordre de création) ;
     // opaque → cellule spatiale ; gomme → bande AVANT (ERASE_Z).
     const locked = s.alphaLocked && !s.erase
+    // Le plancher de verrou (A62) : un chunk n'en porte qu'un (ses marqueurs).
+    const pv = locked ? plancherVerrouDe(s) : 0
     const translucent = (s.alpha < 1 || locked) && !s.erase
     const base = s.erase
       ? `E:${level}:${cellX}:${cellY}`
@@ -593,6 +688,7 @@ export class ChunkField {
         top.slots.size < MAX_STROKES_PER_CHUNK &&
         top.chunk.canFit(geo) &&
         top.locked === locked &&
+        top.pv === pv &&
         (!translucent ||
           (top.level === level &&
             Math.abs(s.originX * scale - top.ox) < STREAM_DIST &&
@@ -612,7 +708,7 @@ export class ChunkField {
       const baseI = translucent ? 1 << 12 : 1 << 14
       const need = Math.max(baseV, 1 << Math.ceil(Math.log2(geo.vertexCount + 1)))
       const needIdx = Math.max(baseI, 1 << Math.ceil(Math.log2(geo.indexCount + 1)))
-      entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail, locked, ere)
+      entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail, locked, ere, pv)
       list.push(entry)
     }
     // NE PAS « abaisser tessDetail » ici quand `detail` est plus grossier :
@@ -668,7 +764,10 @@ export class ChunkField {
     if (s.order < entry.lastOrder) entry.disordered = true
     else entry.lastOrder = s.order
     const zTarget = (s.erase ? ERASE_Z : translucent ? STREAM_Z : 0) + s.order
-    if (firstAppend || entry.chunk.mesh.zIndex < zTarget) entry.chunk.mesh.zIndex = zTarget
+    if (firstAppend || entry.chunk.mesh.zIndex < zTarget) {
+      entry.chunk.mesh.zIndex = zTarget
+      this.suivreMarques(entry)
+    }
     // bbox de contenu sur TOUTES les entrées : culling pour le flux,
     // cadrage des vignettes (contentBounds) pour le reste
     if (s.wx0 < entry.bx0) entry.bx0 = s.wx0
@@ -902,6 +1001,7 @@ export class ChunkField {
       e.firstOrder = f0
       e.lastOrder = l0
       e.chunk.mesh.zIndex = STREAM_Z + l0
+      this.suivreMarques(e)
       if (peuples.length === 1) continue
       // Un chunk du SNAPSHOT d'une recuisson en cours serait remplacé, à sa
       // bascule, par des chunks frais qui portent TOUS ses traits — ceux qu'on
@@ -937,6 +1037,8 @@ export class ChunkField {
           cellKey: e.cellKey,
           ere: e.ere,
           locked: e.locked,
+          pv: e.pv,
+          marques: null,
           level: e.level,
           wx: e.wx,
           wy: e.wy,
@@ -977,6 +1079,7 @@ export class ChunkField {
         m.zIndex = STREAM_Z + lg
         if (neuf.locked) ChunkField.applyLockedState(neuf.chunk)
         this.conteneur(e.ere).addChild(m)
+        this.armerEntree(neuf)
         list.push(neuf)
       }
       e.chunk.clearSlots(vieux)
@@ -1220,6 +1323,7 @@ export class ChunkField {
           // Son PARENT, et pas `layer` : une entrée d'ère vit ailleurs (A40).
           e.chunk.mesh.removeFromParent()
           e.chunk.destroy()
+          this.retirerMarques(e)
           list.splice(i, 1)
         }
       }
@@ -1393,6 +1497,7 @@ export class ChunkField {
       ox,
       oy,
       locked: job.flux && s.alphaLocked && !s.erase,
+      pv: job.flux && s.alphaLocked && !s.erase ? plancherVerrouDe(s) : 0,
       bx0: Infinity,
       by0: Infinity,
       bx1: -Infinity,
@@ -1430,6 +1535,7 @@ export class ChunkField {
           split =
             level !== f.level ||
             f.locked !== (s.alphaLocked && !s.erase) ||
+            f.pv !== (s.alphaLocked && !s.erase ? plancherVerrouDe(s) : 0) ||
             Math.abs(s.originX * f.scale - f.ox) >= STREAM_DIST ||
             Math.abs(s.originY * f.scale - f.oy) >= STREAM_DIST ||
             // Un trait DOUX — ou un translucide hors champ (A69) — entre le
@@ -1484,6 +1590,8 @@ export class ChunkField {
         cellKey: job.cellKey,
         ere: job.ere,
         locked: f.locked,
+        pv: f.pv,
+        marques: null,
         level: f.level,
         wx: f.ox / f.scale,
         wy: f.oy / f.scale,
@@ -1527,6 +1635,7 @@ export class ChunkField {
         (job.gomme ? ERASE_Z : stream ? STREAM_Z : 0) + f.lastOrder
       if (f.locked) ChunkField.applyLockedState(f.chunk)
       this.conteneur(job.ere).addChild(f.chunk.mesh)
+      this.armerEntree(entry)
       for (const [id, slot] of f.slots) this.byStroke.set(id, { entry, slot })
       newEntries.push(entry)
     }
@@ -1537,6 +1646,7 @@ export class ChunkField {
         list[i]!.dead = true
         list[i]!.chunk.mesh.removeFromParent()
         list[i]!.chunk.destroy()
+        this.retirerMarques(list[i]!)
         list.splice(i, 1)
       }
     }
@@ -1619,8 +1729,16 @@ export class ChunkField {
         e.dead = true
         e.chunk.mesh.removeFromParent()
         e.chunk.destroy()
+        this.retirerMarques(e)
       }
     }
+    for (const [neutre, encre] of this.marquesEre.values()) {
+      neutre.removeFromParent()
+      neutre.destroy()
+      encre.removeFromParent()
+      encre.destroy()
+    }
+    this.marquesEre.clear()
     this.entries.clear()
     this.byStroke.clear()
     this.topCache.clear()

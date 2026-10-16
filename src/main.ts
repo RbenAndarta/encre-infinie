@@ -6672,11 +6672,13 @@ function lireLoupe(): void {
   const calque = loupeCalque
   if (calque) tuilesCalque.suspendre(true)
   try {
-    const out = app.renderer.extract.pixels({
+    // Sous filet de stencil (A62) : la racine d'un calque à planchers de verrou
+    // porte des marqueurs, que l'extraction re-joue.
+    const out = stack.sousFiletSi(stack.activeId, () => app.renderer.extract.pixels({
       target: calque ? stack.activeRoot() : app.stage,
       frame: new Rectangle(loupeX, loupeY, 1, 1),
       resolution: 1,
-    })
+    }))
     const d = out.pixels
     // Alpha nul = il n'y a RIEN là (calque actif vide à cet endroit). On le DIT
     // au lieu de rendre le noir que le tampon contient : « rien » et « noir »
@@ -16765,6 +16767,7 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
       for (const s of strokes) if (!s.deleted && s.layerId === l) eresAvant.set(s.id, stack.ereDe(s))
     }
   }
+  const verrousRecales: StrokeRec[] = []
   if (planchers !== undefined) {
     for (let i = 0; i < planchers.ids.length; i++) {
       const s = strokes[planchers.ids[i]!]!
@@ -16773,7 +16776,10 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
         if (v > 0) poserPlancher(s, v)
         else delete s.plancher
       } else if (s.alphaLocked && !s.erase) {
-        // Le PLANCHER DE VERROU (A62), même valeur mémorisée, même régime.
+        // Le PLANCHER DE VERROU (A62), même valeur mémorisée, même régime. Son
+        // chunk est homogène par plancher (ses marqueurs de stencil) : un objet
+        // dont le plancher change est repris, même s'il ne bouge pas.
+        if ((s.plancherVerrou ?? 0) !== v) verrousRecales.push(s)
         if (v > 0) poserPlancherVerrou(s, v)
         else delete s.plancherVerrou
       } else continue
@@ -16802,6 +16808,7 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
     tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     stack.touch(s.layerId)
   }
+  const reprisOrdre = new Set<number>()
   for (let i = 0; i < ids.length; i++) {
     const s = strokes[ids[i]!]!
     if (s.order === ordres[i]!) continue
@@ -16815,6 +16822,13 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
     reprendre(s)
     persist.markDirtyQuiet(s.id)
     // Repris : il n'a plus à l'être par le relevé des ères ci-dessous.
+    eresAvant?.delete(s.id)
+    reprisOrdre.add(s.id)
+  }
+  // Les objets sous verrou dont seul le PLANCHER a changé (A62) : repris eux aussi.
+  for (const s of verrousRecales) {
+    if (reprisOrdre.has(s.id)) continue
+    reprendre(s)
     eresAvant?.delete(s.id)
   }
   /**
@@ -23623,7 +23637,7 @@ function poserPlancherVerrou(rec: StrokeRec, p: number | undefined): void {
   }
   if (p === 0) return
   rec.plancherVerrou = p
-  stack.ajouterPlancher(rec.layerId, p)
+  stack.ajouterPlancherVerrou(rec.layerId, p)
 }
 
 /**

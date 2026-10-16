@@ -140,6 +140,7 @@
     "banc:overlays-zoom": "node bancs/banc-overlays-zoom.mjs",
     "banc:fusion-bas": "node bancs/banc-fusion-bas.mjs",
     "banc:a62-refus": "node bancs/banc-a62-refus.mjs",
+    "banc:a62-stencil": "node bancs/banc-a62-stencil.mjs",
     "banc:plancher-verrou": "node bancs/banc-plancher-verrou.mjs",
     "banc:gomme-fusion": "node bancs/banc-gomme-fusion.mjs",
     "banc:remplissage-noyau": "node bancs/banc-remplissage-noyau.mjs",

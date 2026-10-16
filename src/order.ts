@@ -271,8 +271,9 @@ export function plancherSous(planchers: readonly number[], cle: number): number 
   return lo === 0 ? 0 : planchers[lo - 1]!
 }
 
-/** Le NOMBRE de planchers ≤ `cle` — le rang de l'ère (0 = la première). */
-function rangSous(planchers: readonly number[], cle: number): number {
+/** Le NOMBRE de planchers ≤ `cle` — le rang de l'ère (0 = la première). C'est
+ * aussi l'ÉTIQUETTE de stencil de l'ère (A62, `stencilere.ts`). */
+export function rangSous(planchers: readonly number[], cle: number): number {
   let lo = 0
   let hi = planchers.length
   while (lo < hi) {

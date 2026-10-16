@@ -20,6 +20,7 @@ import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
 import { ereDe as ereDansPlanchers } from './order'
+import { sousFilet } from './stencilere'
 
 export type { BlendKind } from './blendmodes'
 
@@ -1209,12 +1210,67 @@ export class LayerStack {
    * ordres, qui les a recalés) — en place, les champs gardent leurs références. */
   refairePlanchers(strokes: readonly StrokeRec[]): void {
     for (const pl of this.planchers.values()) pl.length = 0
+    for (const pl of this.planchersVerrou.values()) pl.length = 0
     for (const s of strokes) {
       if (s.forme === undefined && s.erase && s.plancher !== undefined) this.ajouterPlancher(s.layerId, s.plancher)
       // Le PLANCHER DE VERROU (A62) ouvre une ère lui aussi : l'étiquette que le
-      // stencil lira (chantier B).
-      if (s.alphaLocked && !s.erase && s.plancherVerrou !== undefined) this.ajouterPlancher(s.layerId, s.plancherVerrou)
+      // stencil lit (`stencilere.ts`).
+      if (s.alphaLocked && !s.erase && s.plancherVerrou !== undefined) this.ajouterPlancherVerrou(s.layerId, s.plancherVerrou)
     }
+  }
+
+  /**
+   * LES PLANCHERS DE VERROU DE CHAQUE CALQUE (A62) — sous-ensemble des
+   * `planchers` : ceux qu'un objet sous Alpha Lock porte. Un tableau par calque,
+   * jamais remplacé, PARTAGÉ avec ses champs comme `planchers` : non vide, le
+   * champ pose ses marqueurs de stencil (`ChunkField.armerVerrous`). Même vie que
+   * `planchers` (jamais retiré en session, vidé par `restoreAll`).
+   */
+  private planchersVerrou = new Map<number, number[]>()
+
+  private tableauPlanchersVerrou(layerId: number): number[] {
+    let pl = this.planchersVerrou.get(layerId)
+    if (pl === undefined) {
+      pl = []
+      this.planchersVerrou.set(layerId, pl)
+    }
+    return pl
+  }
+
+  /** Les planchers de verrou d'un calque, en LECTURE (bancs, tuiles en B4). */
+  planchersVerrouDe(layerId: number): readonly number[] {
+    return this.planchersVerrou.get(layerId) ?? AUCUN_PLANCHER
+  }
+
+  /** Le calque pose-t-il des marqueurs de stencil (un plancher de verrou) ? */
+  verrouille(layerId: number): boolean {
+    return (this.planchersVerrou.get(layerId)?.length ?? 0) > 0
+  }
+
+  /** Un rendu de la racine d'un calque, sous filet s'il pose des marqueurs. */
+  sousFiletSi<T>(layerId: number, fn: () => T): T {
+    return this.verrouille(layerId) ? sousFilet(this.renderer, fn) : fn()
+  }
+
+  /** Enregistre un plancher de VERROU (idempotent) : une ère comme les autres,
+   * plus les marqueurs de stencil des champs du calque. Hors chemin chaud. */
+  ajouterPlancherVerrou(layerId: number, p: number): void {
+    if (!(p > 0)) return
+    this.ajouterPlancher(layerId, p)
+    const pl = this.tableauPlanchersVerrou(layerId)
+    let lo = 0
+    let hi = pl.length
+    while (lo < hi) {
+      const mi = (lo + hi) >> 1
+      if (pl[mi]! < p) lo = mi + 1
+      else hi = mi
+    }
+    if (pl[lo] === p) return
+    pl.splice(lo, 0, p)
+    const sc = this.byId.get(layerId)
+    if (sc === undefined) return
+    sc.chunks.armerVerrous()
+    for (const f of sc.chunksParNoeud.values()) f.armerVerrous()
   }
 
   /** L'ère d'un trait dans son calque (0 hors calque à planchers). */
@@ -1550,6 +1606,7 @@ export class LayerStack {
     // Les planchers du document qu'on quitte (A40) : le suivant pose les siens à
     // la naissance de ses bandes, APRÈS cet appel (calques avant traits).
     this.planchers.clear()
+    this.planchersVerrou.clear()
     /**
      * LA VERSION DU MASQUE CHANGE ICI, parce que TOUT le document change (T9).
      *
@@ -1621,7 +1678,7 @@ export class LayerStack {
     if (nd === 0) return sc.chunks
     let f = sc.chunksParNoeud.get(nd)
     if (f === undefined) {
-      f = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(sc.rec.id), this.placeurEres(sc.rec.id, nd))
+      f = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(sc.rec.id), this.placeurEres(sc.rec.id, nd), this.tableauPlanchersVerrou(sc.rec.id))
       sc.root.addChildAt(f.layer, sc.root.getChildIndex(sc.chunks.layer) + 1)
       sc.chunksParNoeud.set(nd, f)
     }
@@ -1731,7 +1788,7 @@ export class LayerStack {
     }))
     for (const e of memo) {
       // Le champ de rejeu a les ères du calque, comme celui qu'il remplace (A40).
-      const neuf = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(e.sc.rec.id), this.placeurEres(e.sc.rec.id, 0))
+      const neuf = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(e.sc.rec.id), this.placeurEres(e.sc.rec.id, 0), this.tableauPlanchersVerrou(e.sc.rec.id))
       const i = e.sc.root.getChildIndex(e.champ.layer)
       e.sc.root.removeChild(e.champ.layer)
       e.sc.root.addChildAt(neuf.layer, i)
@@ -2022,7 +2079,12 @@ export class LayerStack {
       if (!this.sceneDrawable(sc)) continue
       // base masquée ou vide → sa chaîne écrêtée n'a aucun support
       if (isClip && !maskValid) continue
-      renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
+      // Sous FILET (A62) : un calque à planchers de verrou pose des marqueurs de
+      // stencil ; avant son rendu le masque doit être plein (le clear efface le
+      // stencil), après, plus rien ne doit rester gaté. Seuls ces calques en
+      // posent : les autres rendent exactement comme avant.
+      if (this.filetSabote || !this.verrouille(sc.rec.id)) renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
+      else sousFilet(renderer, () => renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] }))
       /**
        * LA COUTURE DES EFFETS RASTER (T5), et c'est la seule du moteur.
        *
@@ -2175,6 +2237,9 @@ export class LayerStack {
   /** CONTRE-PREUVE de banc (garde B1) : le cache ne redimensionne que `msaaRT`
    * et `compose` reprend l'ancien témoin unique. Jamais posé par l'app. */
   cacheSaboteRedim = false
+  /** CONTRE-PREUVE de banc (A62) : `compose` rend les racines SANS le filet de
+   * stencil — l'état GL de la passe fuit dans la suite. Jamais posé par l'app. */
+  filetSabote = false
 
   /** Le contexte GL est perdu ou restauré : le RT n'a plus d'image. */
   oublierCacheTrace(): void {
@@ -2616,13 +2681,14 @@ export class LayerStack {
       this.surExtraction?.(true)
       let canvas: HTMLCanvasElement
       try {
-        canvas = this.renderer.extract.canvas({
+        // Sous filet (A62) : l'extraction RE-REND la racine, marqueurs compris.
+        canvas = this.sousFiletSi(sc.rec.id, () => this.renderer.extract.canvas({
           target: sc.root,
           frame: new Rectangle(fx, fy, fw, fh),
           // petit contenu re-rendu net (vectoriel), plafonné en largeur ET
           // en hauteur pour la mémoire (contenu filiforme vertical)
           resolution: Math.min(VIGNETTE_W / fw, 352 / fh, 4),
-        }) as HTMLCanvasElement
+        })) as HTMLCanvasElement
       } finally {
         this.surExtraction?.(false)
       }
@@ -2759,11 +2825,11 @@ export class LayerStack {
       this.surExtraction?.(true)
       try {
         for (const sc of members) {
-          const layerCanvas = this.renderer.extract.canvas({
+          const layerCanvas = this.sousFiletSi(sc.rec.id, () => this.renderer.extract.canvas({
             target: sc.root,
             frame,
             resolution,
-          }) as HTMLCanvasElement
+          })) as HTMLCanvasElement
           if (!composite) {
             composite = document.createElement('canvas')
             composite.width = layerCanvas.width
@@ -3070,7 +3136,7 @@ export class LayerStack {
 
   private makeScene(rec: LayerRec): LayerScene {
     const root = new Container()
-    const chunks = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(rec.id), this.placeurEres(rec.id, 0))
+    const chunks = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(rec.id), this.placeurEres(rec.id, 0), this.tableauPlanchersVerrou(rec.id))
     const meshes = new Container()
     meshes.sortableChildren = true
     root.addChild(chunks.layer, meshes)
