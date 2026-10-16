@@ -186,9 +186,31 @@ function chunkShader(repere: Float32Array): Shader {
   })
 }
 
+/**
+ * CE QUE LE CACHE DE SCÈNE DOIT SAVOIR DES CHUNKS (`LayerStack.cacheTrace`).
+ *
+ * `epoque` : incrémentée par CHAQUE écriture qui change ce qu'un chunk dessine —
+ * création, tampons téléversés, indices morts, couleurs, ancre de grain,
+ * destruction. Ce sont les méthodes de `Chunk` ci-dessous, et il n'y en a pas
+ * d'autre : tout ce que le GPU lit d'un chunk passe par elles. Un entier par
+ * appel, rien de plus sur le chemin d'un trait.
+ *
+ * `naissanceMax` / `horloge` : un chunk né en fondu change d'image à chaque
+ * frame pendant `FONDU_S` sans qu'aucun tampon ne bouge (`uNow` avance seul).
+ * Le cache ne se pose pas tant qu'une naissance est en cours.
+ */
+export const etatChunks = { epoque: 0, naissanceMax: 0, horloge: 0 }
+/** Les meshes de chunk, et eux seuls : le cache de scène ne sait suivre
+ * qu'eux (tout ce qu'ils dessinent passe par les méthodes de `Chunk`). */
+export const meshesDeChunk = new WeakSet<object>()
+/** Durée du fondu de naissance du shader (`vRamp = (uNow − aBirth) × 6,667`
+ * atteint 1 à 0,15 s), plus une marge pour la précision f32 de `uNow`. */
+export const FONDU_S = 0.2
+
 /** Horloge du fondu d'apparition, en secondes (une écriture par frame,
  * partagée par tous les chunks via le groupe de frame). */
 export function setChunkClock(seconds: number): void {
+  etatChunks.horloge = seconds
   if (shared) {
     ;(shared.anim.uniforms as { uNow: number }).uNow = seconds
   }
@@ -310,6 +332,8 @@ export class Chunk {
     // profondeur = ordre de création (leçon n°12/16) : test + écriture
     this.mesh.state.depthTest = true
     this.mesh.state.depthMask = true
+    meshesDeChunk.add(this.mesh)
+    etatChunks.epoque++
   }
 
   /**
@@ -325,6 +349,7 @@ export class Chunk {
     this.repere[0] = wx
     this.repere[1] = wy
     this.repere[2] = 1 / scale
+    etatChunks.epoque++
   }
 
   get vertexCapacity(): number {
@@ -372,6 +397,8 @@ export class Chunk {
     this.grainBuf.update(this.usedVerts * 2)
     this.idxBuf.update(this.usedIdx * 4)
     this.syncDrawRange()
+    etatChunks.epoque++
+    if (birth > etatChunks.naissanceMax) etatChunks.naissanceMax = birth
     return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc, birth }
   }
 
@@ -416,6 +443,8 @@ export class Chunk {
     for (let i = 0; i < ic; i++) this.idx[iStart + i] = src.idx[slot.indexStart + i]! + d
     this.usedVerts += vc
     this.usedIdx += ic
+    etatChunks.epoque++
+    if (slot.birth > etatChunks.naissanceMax) etatChunks.naissanceMax = slot.birth
     return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc, birth: slot.birth }
   }
 
@@ -427,6 +456,7 @@ export class Chunk {
     this.birthBuf.update(this.usedVerts * 4)
     this.grainBuf.update(this.usedVerts * 2)
     this.idxBuf.update(this.usedIdx * 4)
+    etatChunks.epoque++
   }
 
   /** `clearSlot` sur un LOT, un seul téléversement des indices (A69). */
@@ -436,6 +466,7 @@ export class Chunk {
       this.deadIdx += slot.indexCount
     }
     this.idxBuf.update(this.usedIdx * 4)
+    etatChunks.epoque++
   }
 
   /** Supprime un trait : ses triangles deviennent dégénérés (invisibles). */
@@ -443,6 +474,7 @@ export class Chunk {
     this.idx.fill(0, slot.indexStart, slot.indexStart + slot.indexCount)
     this.idxBuf.update(this.usedIdx * 4)
     this.deadIdx += slot.indexCount
+    etatChunks.epoque++
   }
 
   /** Réécrit la couleur d'un trait (sélection, opacité) sans re-tesseller. */
@@ -463,11 +495,13 @@ export class Chunk {
    */
   writeSlotColor(slot: ChunkSlot, packedColor: number): void {
     this.col.fill(packedColor, slot.vertexStart, slot.vertexStart + slot.vertexCount)
+    etatChunks.epoque++
   }
 
   /** Téléverse le tampon de couleurs — une fois, après un lot d'écritures. */
   flushColors(): void {
     this.colBuf.update(this.usedVerts * 4)
+    etatChunks.epoque++
   }
 
   private syncDrawRange(): void {
@@ -493,5 +527,6 @@ export class Chunk {
     this.mesh.destroy()
     shader?.destroy()
     geometry.destroy(true)
+    etatChunks.epoque++
   }
 }

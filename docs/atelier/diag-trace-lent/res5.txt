@@ -1,0 +1,11 @@
+charge 14,62 26,46 35,13
+base dpr 1                 N=2500 zoom=1000 etoile | repos méd 416.6 p95 466.6 | geste 20 pts 2180 ms (frame méd 349.9) | chunks 6.6 | par frame : {'appels': 836, 'indices': 13697024, 'fbo': 1, 'clear': 1}
+charge 27,45 27,39 34,56
+opaque dpr 1               N=2500 zoom=1000 etoile | repos méd 333.3 p95 350.1 | geste 20 pts 1931 ms (frame méd 300) | chunks 10.6 | par frame : {'appels': 857, 'indices': 14450688, 'fbo': 1, 'clear': 1}
+charge 24,87 26,03 33,24
+base dpr 2                 N=250 zoom=1000 etoile | repos méd 133.2 p95 400 | geste 20 pts 865 ms (frame méd 116.7) | chunks 0.6 | par frame : {'appels': 188, 'indices': 8224768, 'fbo': 1, 'clear': 1}
+charge 24,02 25,75 32,93
+opaque dpr 2               N=250 zoom=1000 etoile | repos méd 100 p95 116.7 | geste 20 pts 673 ms (frame méd 100) | chunks 0.4 | par frame : {'appels': 198, 'indices': 5898240, 'fbo': 1, 'clear': 1}
+charge 22,85 25,25 32,53
+opaque dpr 2               N=2500 zoom=1000 etoile | repos méd 1233.2 p95 1350 | geste 20 pts 7266 ms (frame méd 1166.6) | chunks 11.9 | par frame : {'appels': 835, 'indices': 13680640, 'fbo': 1, 'clear': 1}
+FINI

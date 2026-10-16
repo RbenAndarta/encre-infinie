@@ -1,0 +1,15 @@
+charge 35,17 42,35 40,30
+base 1280x800              N=2500 zoom=1000 etoile | repos méd 483.3 p95 650 | geste 20 pts 2759 ms (frame méd 383.4) | chunks 10.8 | par frame : {'appels': 836, 'indices': 13697024, 'fbo': 1, 'clear': 1}
+charge 22,07 35,42 37,83
+sans-MSAA 1280x800         N=2500 zoom=1000 etoile | repos méd 283.3 p95 333.3 | geste 20 pts 2155 ms (frame méd 250) | chunks 23.1 | par frame : {'appels': 835, 'indices': 13680640, 'fbo': 1, 'clear': 1}
+charge 81,77 58,47 46,87
+base 640x400               N=2500 zoom=1000 etoile | repos méd 116.7 p95 166.6 | geste 20 pts 655 ms (frame méd 100) | chunks 8.8 | par frame : {'appels': 835, 'indices': 13697024, 'fbo': 1, 'clear': 1}
+charge 54,31 54,94 47,21
+sans-MSAA 640x400          N=2500 zoom=1000 etoile | repos méd 50 p95 66.7 | geste 20 pts 718 ms (frame méd 50) | chunks 8.4 | par frame : {'appels': 835, 'indices': 13697024, 'fbo': 1, 'clear': 1}
+charge 35,95 48,83 45,52
+base 960x600               N=2500 zoom=1000 etoile | repos méd 250 p95 383.3 | geste 20 pts 1629 ms (frame méd 283.3) | chunks 7.9 | par frame : {'appels': 835, 'indices': 13697024, 'fbo': 1, 'clear': 1}
+charge 33,88 46,06 44,84
+base 1280x800              N=250 zoom=1000 etoile | repos méd 16.7 p95 33.4 | geste 20 pts 204 ms (frame méd 16.7) | chunks 0.4 | par frame : {'appels': 210, 'indices': 6914048, 'fbo': 1, 'clear': 1}
+charge 33,70 45,24 44,58
+base 1280x800              N=1000 zoom=1000 etoile | repos méd 183.3 p95 216.7 | geste 20 pts 1265 ms (frame méd 133.4) | chunks 6.7 | par frame : {'appels': 336, 'indices': 5505024, 'fbo': 1, 'clear': 1}
+FINI

@@ -1,0 +1,4 @@
+/private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/a41bcdbb-87dc-422e-94d5-1c303d2587d5/scratchpad/pdf/diag/src-nodiscard/src/chunks.ts:103:      if (vRamp * 16.0 < bayer[p.x + p.y * 4]) finalColor = vec4(0.0); // DIAGNOSTIC : discard retiré
+/private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/a41bcdbb-87dc-422e-94d5-1c303d2587d5/scratchpad/pdf/diag/src-opaque/src/chunks.ts:103:      if (vRamp * 16.0 < bayer[p.x + p.y * 4]) finalColor = vec4(0.0); // DIAGNOSTIC : discard retiré
+/private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/a41bcdbb-87dc-422e-94d5-1c303d2587d5/scratchpad/pdf/diag/src-opaque/src/chunks.ts:313:    this.mesh.state.blend = false // DIAGNOSTIC : opaque, sans mélange
+564:  antialias: false,

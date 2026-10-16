@@ -906,6 +906,18 @@ function attraperFrame(e: unknown): void {
   signalerFilet()
 }
 
+/**
+ * LA POSE DU CACHE DE TRACÉ (`LayerStack.cacheTrace`) ne doit pas survivre à sa
+ * frame. Elle est retirée juste après la passe de rendu (`LOW − 1`) ; si cette
+ * passe LÈVE, ce rappel est sauté et la scène resterait posée — sprite dans le
+ * calque, contenu non dessinable — pour les minuteries et les rappels de la
+ * frame suivante (vignettes, pipette, export : garde B2). Le filet la retire
+ * donc lui aussi, à l'exception ET en tête de chaque frame. Une variable posée
+ * après la création de la pile (`stack` est déclarée plus bas) : appelée avant,
+ * elle ne fait rien.
+ */
+let retirerPoseCache: (() => void) | null = null
+
 {
   const ticker = app.ticker
   const majPixi = ticker.update.bind(ticker)
@@ -917,11 +929,17 @@ function attraperFrame(e: unknown): void {
   ticker.update = (t: number = performance.now()): void => {
     filet.image = false
     try {
+      retirerPoseCache?.()
       majPixi(t)
       filet.serie = 0
     } catch (e) {
       // `update` n'a pas atteint sa dernière ligne : l'horloge avance quand même.
       ticker.lastTime = t
+      try {
+        retirerPoseCache?.()
+      } catch {
+        // Le filet ne lève jamais lui-même (garde A57 v2, R1).
+      }
       attraperFrame(e)
     }
   }
@@ -28300,6 +28318,50 @@ app.ticker.add(() => {
   })
 })
 
+// ——————— CACHE DE SCÈNE PENDANT UN TRACÉ (docs/atelier/diag-trace-lent.md) ———————
+
+/** Interrupteur de BANC (`__encre.cacheTrace.actif`) : la même frame avec et
+ * sans cache, dans la même page. Jamais écrit par l'app. */
+let cacheTraceActif = true
+/** CONTRE-PREUVE de banc (garde B2) : le filet ne retire plus la pose. */
+let filetCacheSabote = false
+
+/**
+ * Le GESTE autorise-t-il le cache cette frame ? Un tracé d'encre au ruban, hors
+ * gomme (pixel : l'aperçu creuse le contenu ; au passage : il le retire), hors
+ * trait doux (son ruban vit dans les meshes du calque), hors legacy, vue
+ * lointaine, rejeu, vol et perte de contexte. La pile juge le reste
+ * (`LayerStack.sceneCachable`) et la clé toute écriture dans la scène.
+ */
+function cacheTraceVoulu(): boolean {
+  return (
+    cacheTraceActif &&
+    drawing &&
+    !liveIsErase &&
+    !erasing &&
+    !vifDouxActif &&
+    useChunks &&
+    !farMode &&
+    (rejeu === null || !rejeu.actif()) &&
+    affichagePerdu === null &&
+    !camera.volActif
+  )
+}
+
+// JUSTE AVANT la passe de rendu de Pixi (`LOW`) : après tout ce que la frame
+// écrit dans la scène, ticker principal compris (priorité normale).
+app.ticker.add(() => stack.cacheTrace(camera, cacheTraceVoulu()), undefined, UPDATE_PRIORITY.LOW + 1)
+// JUSTE APRÈS : hors de cette fenêtre, la scène est celle d'avant le cache.
+app.ticker.add(() => stack.cacheTraceRetirer(), undefined, UPDATE_PRIORITY.LOW - 1)
+// Et si la passe lève, le filet du ticker la retire aussi (cf. `retirerPoseCache`).
+retirerPoseCache = () => {
+  if (!filetCacheSabote) stack.cacheTraceRetirer()
+}
+// Contexte perdu puis restauré : le RT est neuf, donc vide.
+;(app.renderer as unknown as { runners: { contextChange: { add(o: { contextChange(): void }): void } } }).runners.contextChange.add({
+  contextChange: () => stack.oublierCacheTrace(),
+})
+
 // ——————— EXPORT PNG / JPEG (vague 7, T1) ———————
 
 /** Budget de recuisson LOD offert au drain de capture, et son nombre de passes.
@@ -35051,6 +35113,30 @@ app.ticker.add(
       .filter((s): s is TraitRec => !s.deleted && s.forme === undefined && s.points.length >= 18)
       .slice(0, 40)
       .map((s) => ({ id: s.id, ...bakeSelfTest(s.points, s.brush, k) })),
+  /**
+   * LE CACHE DE TRACÉ (`banc:cache-scene`) : `stats` compte constructions,
+   * poses et attentes ; `actif` coupe le cache pour lire la même frame sans
+   * lui (l'oracle) ; `saboter` fige le cache sur sa construction — la
+   * contre-preuve, qui doit faire tomber le banc dès que la scène change.
+   */
+  cacheTrace: {
+    stats: () => ({ ...stack.cacheStats }),
+    get actif(): boolean {
+      return cacheTraceActif
+    },
+    set actif(v: boolean) {
+      cacheTraceActif = v
+    },
+    saboter: (v: boolean) => {
+      stack.cacheSabote = v
+    },
+    saboterRedim: (v: boolean) => {
+      stack.cacheSaboteRedim = v
+    },
+    saboterFilet: (v: boolean) => {
+      filetCacheSabote = v
+    },
+  },
   perf: () => {
     const out = { ...perf }
     perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.compose = perf.autres = 0

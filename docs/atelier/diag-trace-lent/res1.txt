@@ -1,0 +1,7 @@
+16,03 22,92 26,83
+base 1280x800              N=2500 zoom=1000 etoile | repos méd 449.9 p95 516.6 | geste 20 pts 9463 ms (frame méd 466.7) | chunks 12.7
+base 640x400               N=2500 zoom=1000 etoile | repos méd 16.7 p95 16.7 | geste 20 pts 679 ms (frame méd 16.7) | chunks 0.8
+sans discard 1280x800      N=2500 zoom=1000 etoile | repos méd 583.2 p95 716.7 | geste 20 pts 12989 ms (frame méd 600) | chunks 38.3
+sans discard 1280x800      N=2500 zoom=100 etoile | repos méd 399.9 p95 616.6 | geste 20 pts 6545 ms (frame méd 349.9) | chunks 19.1
+27,60 40,06 35,85
+FINI

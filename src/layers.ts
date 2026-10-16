@@ -1,6 +1,7 @@
 import { jeton } from './theme'
 import {
   Container,
+  Matrix,
   Rectangle,
   RenderTarget,
   RenderTexture,
@@ -10,6 +11,8 @@ import {
   type Renderer,
 } from 'pixi.js'
 import { ChunkField, type VueCamera } from './chunkfield'
+import { FONDU_S, etatChunks, meshesDeChunk } from './chunks'
+import { grainFrame } from './grain'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
 import { MasqueArdoise, PasseBruit, PasseChroma, PasseCombine, PasseFlou, PasseGlitch, PasseMasque, PassePerspective, PasseSeuil, PasseTrame, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, signatureMasque, type EtatFlou } from './fx'
 import type { MasqueTrait } from './fx'
@@ -436,6 +439,83 @@ class VueNoeud implements VueCamera {
   }
 }
 
+/** Taille de la clé du cache de tracé (`LayerStack.cleDe`). */
+const CLE_N = 22
+
+function clesEgales(a: Float64Array, b: Float64Array): boolean {
+  for (let i = 0; i < CLE_N; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+/**
+ * L'EMPREINTE du contenu caché : nombre de nœuds et somme des `uid` (exacts, en
+ * f64), plus un mélange FNV des propriétés qui changent l'image d'un nœud.
+ * Aucun tableau alloué : les bits d'un f64 passent par une vue partagée.
+ *
+ * `etrangers` : les vues dessinables qui ne sont PAS des meshes de chunk
+ * (images, aplats, traits verrouillés, loupes, aperçus de découpe…) et les
+ * nœuds filtrés ou masqués. Leur image peut changer sans qu'aucune propriété
+ * lue ici ne bouge — un uniforme, une texture qui finit de charger. La
+ * tranche 1 ne les suit pas : un seul suffit à refuser le cache (`cacheTrace`),
+ * et la marche s'arrête à lui.
+ */
+const empreinte = { n: 0, uids: 0, h: 0, etrangers: 0 }
+const MIX_F64 = new Float64Array(1)
+const MIX_I32 = new Int32Array(MIX_F64.buffer)
+
+function mixer(h: number, v: number): number {
+  MIX_F64[0] = v
+  h = Math.imul(h ^ MIX_I32[0]!, 0x01000193)
+  return Math.imul(h ^ MIX_I32[1]!, 0x01000193)
+}
+
+function empreinteDe(c: Container): void {
+  // Le premier étranger suffit à refuser le cache : inutile de payer le reste
+  // de la marche (garde m3).
+  if (empreinte.etrangers > 0) return
+  empreinte.n++
+  empreinte.uids += c.uid
+  let h = empreinte.h
+  h = mixer(h, c.uid)
+  h = mixer(h, (c.visible ? 2 : 0) | (c.renderable ? 1 : 0))
+  h = mixer(h, c.zIndex)
+  h = mixer(h, c.alpha)
+  h = mixer(h, c.tint)
+  h = mixer(h, c.x)
+  h = mixer(h, c.y)
+  h = mixer(h, c.scale.x)
+  h = mixer(h, c.scale.y)
+  h = mixer(h, c.rotation)
+  h = mixer(h, c.children.length)
+  empreinte.h = h
+  // Un nœud masqué ou non dessinable ne dessine rien de ses descendants : ses
+  // deux bits suffisent.
+  if (!c.visible || !c.renderable) return
+  // Une VUE qui n'est pas un mesh de chunk — qu'elle ait des enfants ou non —,
+  // et tout nœud filtré ou masqué : leur image peut changer sans qu'aucune
+  // propriété lue ici ne bouge (garde m2).
+  const filtres = c.filters
+  if (
+    ((c as unknown as { renderPipeId?: string }).renderPipeId !== undefined && !meshesDeChunk.has(c)) ||
+    c.mask != null ||
+    (filtres !== undefined && filtres !== null && filtres.length > 0)
+  ) {
+    empreinte.etrangers++
+    return
+  }
+  const k = c.children
+  if (k.length === 0) return
+  // L'ordre des enfants est celui que le RENDU verra — `sortChildren` est ce
+  // que `collectRenderables` ferait de toute façon, et il est sans effet quand
+  // rien n'a bougé.
+  if (c.sortableChildren) c.sortChildren()
+  for (let i = 0; i < k.length; i++) empreinteDe(k[i]!)
+}
+
+function ajusterTexture(t: RenderTexture | null, w: number, h: number, res: number): void {
+  if (t !== null && (t.width !== w || t.height !== h || t.source.resolution !== res)) t.resize(w, h, res)
+}
+
 export class LayerStack {
   /** Seul enfant de la scène : root direct (1 calque) ou sprite composé. */
   readonly host = new Container()
@@ -761,6 +841,7 @@ export class LayerStack {
 
   setActive(id: number): void {
     if (!this.byId.has(id)) return
+    this.epoqueRendu++
     this.activeId = id
     this.secondary.delete(id) // le Primary n'est jamais aussi Secondary
     const root = this.byId.get(id)!.root
@@ -1856,12 +1937,7 @@ export class LayerStack {
     const w = renderer.screen.width
     const h = renderer.screen.height
     const res = renderer.resolution
-    if (this.msaaRT!.width !== w || this.msaaRT!.height !== h || this.msaaRT!.resolution !== res) {
-      this.msaaRT!.resize(w, h, res)
-      this.accumA!.resize(w, h, res)
-      this.accumB?.resize(w, h, res)
-      this.clipTex?.resize(w, h, res)
-    }
+    this.ajusterRTs(w, h, res)
     // En vue dense (tuiles à l'écran) : base TRANSPARENTE — seuls les
     // meshes (verrouillés, récents) se composent PAR-DESSUS les tuiles,
     // les blend modes n'ont pas de backdrop valable → normal. Fond masqué :
@@ -2021,6 +2097,302 @@ export class LayerStack {
     return this.composite
   }
 
+  // ------------------------------------------------ cache de scène (tracé)
+
+  /**
+   * LE CACHE DE SCÈNE PENDANT UN TRACÉ (docs/atelier/diag-trace-lent.md).
+   *
+   * Le coût d'une frame en zone dense est le RECOUVREMENT : chaque trait qui
+   * couvre l'écran repeint un plein écran de fragments × MSAA, à chaque frame
+   * (Retina : > 16,7 ms dès ~50 traits couvrant la vue). Pendant un tracé la
+   * caméra est figée et la scène sous la pointe ne bouge pas : ce travail est
+   * refait pour rien. Le contenu du calque est donc rendu UNE fois dans `msaaRT`
+   * (même MSAA ×4, même D24S8, même papier que le backbuffer), puis chaque frame
+   * dessine ce sprite, le ruban vif et ses répliques.
+   *
+   * ⚠️ RENDU RETOURNÉ, RECOPIÉ RETOURNÉ — sans quoi l'image n'est PAS la même.
+   * Un RT est rastérisé à l'envers de l'écran (convention des textures) : les
+   * mêmes triangles, mirés, couvrent d'autres échantillons MSAA aux arêtes.
+   * Mesuré : 61 985 px d'écart (jusqu'à 160/255 aux croisements translucides)
+   * entre l'écran et le même contenu passé par un RT ; 0 px avec une
+   * transformation qui compense le retournement (`cacheRetourne`) et un sprite
+   * retourné (`banc:cache-scene`, section I).
+   *
+   * TRANCHE 1 : le chemin DIRECT seulement (un calque neutre — `sceneCachable`).
+   * Le composite, le legacy et la vue lointaine ne passent jamais ici.
+   *
+   * POSÉ POUR UNE SEULE PASSE DE RENDU. `cacheTrace` (ticker, juste avant le
+   * rendu de Pixi) pose le sprite et rend le contenu non dessinable ;
+   * `cacheTraceRetirer` (juste après) remet tout. Hors de cette fenêtre, la
+   * scène est EXACTEMENT celle d'avant : exports, vignettes, pipette, `pick`,
+   * rejeu et tout rendu hors ticker ne voient jamais le cache.
+   *
+   * INVALIDATION — la clé (`cleDe`) est relue à chaque frame, toute différence
+   * reconstruit : la caméra (pose, étage), l'écran (taille, résolution), le
+   * papier, les uniformes de grain, `etatChunks.epoque` (toute écriture d'un
+   * chunk), `epoqueRendu` (les écrivains de la pile), et l'EMPREINTE du
+   * contenu : chaque nœud visible du contenu — identité, visibilité, ordre,
+   * zIndex, alpha, teinte, transform. Ce qui ne s'y voit pas est REFUSÉ : un
+   * fondu de naissance en cours (l'image change sans qu'un tampon bouge), quoi
+   * que ce soit de dessinable sous `host` (tuiles, référence sous l'encre), et
+   * toute vue du contenu qui n'est pas un mesh de chunk (`empreinte.etrangers`)
+   * — la tranche 2 dira comment les suivre.
+   */
+  private cacheSprite: Sprite | null = null
+  /** Le sprite est posé et le contenu rendu non dessinable (la passe en cours). */
+  private cachePose = false
+  /** Les conteneurs rendus non dessinables par la pose — et eux seuls. */
+  private readonly cacheMasques: Container[] = []
+  /** Le CONTENU de la scène cachée, dans l'ordre du root (relu à chaque frame). */
+  private readonly cacheContenu: Container[] = []
+  private readonly cacheTmp: Container[] = []
+  /** Le retournement vertical de la passe de cache (y → h − y), réécrit à
+   * chaque construction avec la hauteur de l'écran. */
+  private readonly cacheRetourne = new Matrix()
+  private cacheValide = false
+  /** Une construction a eu lieu, et rien ne prouve encore que la scène est
+   * calme : la suivante attend une frame de clé inchangée. Une scène qui bouge
+   * à chaque frame ne paie ainsi pas une passe de cache par frame pour rien. */
+  private cacheAttente = false
+  private readonly cacheCle = new Float64Array(CLE_N)
+  private readonly cleFrame = new Float64Array(CLE_N)
+  private readonly clePrec = new Float64Array(CLE_N)
+  private clePrecOk = false
+  /** Les écrivains de la pile qui changent ce qui se dessine (`touch`,
+   * `syncMode`, `reindex`, `setActive`) — lu par la clé du cache. */
+  private epoqueRendu = 0
+  /** SONDE de banc : constructions, poses, attentes (scène instable), refus (vue étrangère). */
+  readonly cacheStats = { constructions: 0, poses: 0, attentes: 0, refus: 0 }
+  /** CONTRE-PREUVE de banc : la clé n'est plus relue — le cache garde l'image
+   * de sa construction, quoi qu'il arrive. Jamais posé par l'app. */
+  cacheSabote = false
+  /** CONTRE-PREUVE de banc (garde B1) : le cache ne redimensionne que `msaaRT`
+   * et `compose` reprend l'ancien témoin unique. Jamais posé par l'app. */
+  cacheSaboteRedim = false
+
+  /** Le contexte GL est perdu ou restauré : le RT n'a plus d'image. */
+  oublierCacheTrace(): void {
+    this.cacheValide = false
+  }
+
+  /**
+   * La décision de la frame, juste AVANT le rendu de Pixi (ticker, `LOW + 1`) :
+   * après tout ce que la frame écrit dans la scène. `voulu` dit le GESTE (tracé
+   * d'encre en cours, hors rejeu, vol, perte de contexte, legacy, vue lointaine)
+   * — la pile dit le reste.
+   */
+  cacheTrace(camera: Camera, voulu: boolean): void {
+    this.cacheTraceRetirer()
+    const sc = this.sceneCachable(voulu)
+    if (sc === null) {
+      this.cacheValide = false
+      this.cacheAttente = false
+      this.clePrecOk = false
+      return
+    }
+    this.contenuDe(sc)
+    this.cleDe(sc, camera, this.cleFrame)
+    if (empreinte.etrangers > 0) {
+      this.cacheValide = false
+      this.cacheAttente = false
+      this.clePrecOk = false
+      this.cacheStats.refus++
+      return
+    }
+    if (this.cacheValide && (this.cacheSabote || clesEgales(this.cleFrame, this.cacheCle))) {
+      this.cacheAttente = false
+    } else {
+      this.cacheValide = false
+      if (this.cacheAttente && !(this.clePrecOk && clesEgales(this.cleFrame, this.clePrec))) {
+        this.clePrec.set(this.cleFrame)
+        this.clePrecOk = true
+        this.cacheStats.attentes++
+        return
+      }
+      this.construireCache(sc)
+      this.cacheCle.set(this.cleFrame)
+      this.cacheValide = true
+      this.cacheAttente = true
+      this.cacheStats.constructions++
+    }
+    this.clePrec.set(this.cleFrame)
+    this.clePrecOk = true
+    this.poserCache(sc)
+    this.cacheStats.poses++
+  }
+
+  /** Juste APRÈS le rendu de Pixi (ticker, `LOW − 1`) — et en tête de
+   * `cacheTrace`, au cas où une exception aurait sauté ce rappel. */
+  cacheTraceRetirer(): void {
+    if (!this.cachePose) return
+    this.cachePose = false
+    for (const c of this.cacheMasques) if (!c.destroyed) c.renderable = true
+    this.cacheMasques.length = 0
+    this.cacheSprite?.removeFromParent()
+  }
+
+  /** La scène qu'on peut cacher cette frame, ou `null`. */
+  private sceneCachable(voulu: boolean): LayerScene | null {
+    if (!voulu || this.composite || this.farMode || !this.host.visible || this.scenes.length !== 1) return null
+    const sc = this.scenes[0]!
+    // Le ruban vif DANS ce root : c'est lui que la pose garde dessinable.
+    if (this.live === null || this.live.parent !== sc.root) return null
+    // Racine masquée : Pixi sort de `render` avant le clear, le RT garderait
+    // l'image d'avant. Racine triable : le sprite posé en tête pourrait passer
+    // derrière un enfant de zIndex négatif — on ne le suppose pas.
+    if (sc.root.sortableChildren) return null
+    // La passe de cache rend le root SANS ses ancêtres et REMPLACE sa
+    // transformation locale par le retournement : root, `host` et le stage
+    // doivent être neutres — identité (pivot, biais, origine compris), opaques,
+    // sans teinte, sans filtre ni masque, en mode normal. Ils le sont toujours
+    // en chemin direct ; le jour où l'un ne l'est plus, le cache se refuse.
+    const stage = this.host.parent
+    if (stage === null || !LayerStack.neutre(sc.root) || !LayerStack.neutre(this.host) || !LayerStack.neutre(stage)) return null
+    // Un fondu de naissance en cours change l'image sans qu'un tampon bouge.
+    if (etatChunks.horloge < etatChunks.naissanceMax + FONDU_S) return null
+    // Rien de dessinable SOUS `host` (les tuiles dans leurs fondus, la
+    // référence sous l'encre) : le sprite est opaque, il le recouvrirait.
+    for (const c of stage.children) {
+      if (c === this.host) break
+      if (LayerStack.dessine(c)) return null
+    }
+    return sc
+  }
+
+  /** Le nœud est-il NEUTRE pour ses descendants (cf. `sceneCachable`) ?
+   * `updateLocalTransform` ne recalcule que si une propriété a bougé. */
+  private static neutre(c: Container): boolean {
+    if (!c.visible || !c.renderable || c.alpha !== 1 || c.tint !== 0xffffff) return false
+    if (c.blendMode !== 'inherit' && c.blendMode !== 'normal') return false
+    if (c.mask != null || (c.filters !== undefined && c.filters !== null && c.filters.length > 0)) return false
+    c.updateLocalTransform()
+    const m = c.localTransform
+    return m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.tx === 0 && m.ty === 0
+  }
+
+  /** Le nœud dessine-t-il quelque chose ? (vue Pixi dessinable, ou un
+   * descendant qui l'est). Sous `host` : les tuiles, la référence. */
+  private static dessine(c: Container): boolean {
+    if (!c.visible || !c.renderable || c.alpha <= 0) return false
+    const k = c.children
+    if (k.length === 0) return (c as unknown as { renderPipeId?: string }).renderPipeId !== undefined
+    for (let i = 0; i < k.length; i++) if (LayerStack.dessine(k[i]!)) return true
+    return false
+  }
+
+  /**
+   * Le CONTENU du root, dans son ordre : ce que la pile y range elle-même —
+   * champs (racine et nœuds), meshes, ères, bandes de gomme en déplacement,
+   * aperçu de gomme. Tout le reste (ruban vif, répliques de symétrie) n'entre
+   * pas dans l'image et reste dessiné par-dessus.
+   */
+  private contenuDe(sc: LayerScene): void {
+    const out = this.cacheContenu
+    out.length = 0
+    for (const c of sc.root.children) {
+      if (
+        c === sc.chunks.layer ||
+        c === sc.meshes ||
+        c === sc.dragErase ||
+        (this.liveErase !== null && c === this.liveErase) ||
+        LayerStack.estChampOuEre(sc, c)
+      ) {
+        out.push(c)
+      }
+    }
+  }
+
+  /** Par frame de tracé : sans nœud ni ère (le cas courant), pas même un
+   * itérateur. */
+  private static estChampOuEre(sc: LayerScene, c: Container): boolean {
+    if (sc.chunksParNoeud.size > 0) for (const f of sc.chunksParNoeud.values()) if (f.layer === c) return true
+    if (sc.eres.size > 0) for (const g of sc.eres.values()) if (g.root === c) return true
+    return false
+  }
+
+  private cleDe(sc: LayerScene, camera: Camera, out: Float64Array): void {
+    const r = this.renderer
+    const fond = r.background.colorRgba
+    const g = grainFrame.uniforms as { uGrainEchelle: number; uGrainPapier: Float32Array }
+    out[0] = camera.x
+    out[1] = camera.y
+    out[2] = camera.zoom
+    out[3] = camera.angle
+    out[4] = camera.node
+    out[5] = r.screen.width
+    out[6] = r.screen.height
+    out[7] = r.resolution
+    out[8] = fond[0]!
+    out[9] = fond[1]!
+    out[10] = fond[2]!
+    out[11] = fond[3]!
+    out[12] = g.uGrainEchelle
+    out[13] = g.uGrainPapier[0]!
+    out[14] = g.uGrainPapier[1]!
+    out[15] = g.uGrainPapier[2]!
+    out[16] = etatChunks.epoque
+    out[17] = this.epoqueRendu
+    out[18] = sc.root.uid
+    empreinte.n = 0
+    empreinte.uids = 0
+    empreinte.h = 0x811c9dc5
+    empreinte.etrangers = 0
+    for (const c of this.cacheContenu) empreinteDe(c)
+    out[19] = empreinte.n
+    out[20] = empreinte.uids
+    out[21] = empreinte.h
+  }
+
+  /** Rend le contenu dans `msaaRT`, sur le papier et RETOURNÉ — la passe que
+   * le backbuffer ferait, au même MSAA et dans le même sens de rastérisation. */
+  private construireCache(sc: LayerScene): void {
+    this.ensureMsaa()
+    const r = this.renderer
+    const rt = this.msaaRT!
+    const w = r.screen.width
+    const h = r.screen.height
+    const res = r.resolution
+    if (this.cacheSaboteRedim) {
+      if (rt.width !== w || rt.height !== h || rt.resolution !== res) rt.resize(w, h, res)
+    } else {
+      this.ajusterRTs(w, h, res)
+    }
+    const fond = r.background.colorRgba
+    // Ce qui n'est pas du contenu ne va pas dans l'image : remis aussitôt.
+    const tmp = this.cacheTmp
+    tmp.length = 0
+    for (const c of sc.root.children) {
+      if (c.renderable && this.cacheContenu.indexOf(c) < 0) {
+        c.renderable = false
+        tmp.push(c)
+      }
+    }
+    this.cacheRetourne.set(1, 0, 0, -1, 0, h)
+    try {
+      r.render({ container: sc.root, target: rt, clear: true, clearColor: fond, transform: this.cacheRetourne })
+    } finally {
+      for (const c of tmp) c.renderable = true
+      tmp.length = 0
+    }
+  }
+
+  private poserCache(sc: LayerScene): void {
+    if (this.cacheSprite === null || this.cacheSprite.destroyed) {
+      this.cacheSprite = new Sprite(this.blitTexMsaa!)
+      // Recopié RETOURNÉ : la passe de cache l'a rendu à l'envers.
+      this.cacheSprite.scale.y = -1
+    }
+    this.cacheSprite.y = this.renderer.screen.height
+    sc.root.addChildAt(this.cacheSprite, 0)
+    for (const c of this.cacheContenu) {
+      if (c.renderable) {
+        c.renderable = false
+        this.cacheMasques.push(c)
+      }
+    }
+    this.cachePose = true
+  }
+
   // ------------------------------------------------------------- vignettes
 
   private thumbDirty = new Set<number>()
@@ -2083,6 +2455,7 @@ export class LayerStack {
    * si — sans cet oubli, un trait dessiné en zoom profond ne rafraîchirait
    * plus jamais sa vignette. */
   touch(layerId: number): void {
+    this.epoqueRendu++
     this.thumbDirty.add(layerId)
     this.interimPose.delete(layerId)
     // contenu d'un membre modifié → le composite du groupe REPLIÉ change
@@ -2091,6 +2464,7 @@ export class LayerStack {
   }
 
   touchAll(): void {
+    this.epoqueRendu++
     for (const sc of this.scenes) this.thumbDirty.add(sc.rec.id)
   }
 
@@ -2405,6 +2779,7 @@ export class LayerStack {
   // ---------------------------------------------------------------- privé
 
   private reindex(): void {
+    this.epoqueRendu++
     this.orderById.clear()
     let ecrete = false
     for (let i = 0; i < this.scenes.length; i++) {
@@ -2700,6 +3075,7 @@ export class LayerStack {
   /** Direct (pipeline actuel) ssi un seul calque « neutre » ; sinon les
    * roots sont détachés et rendus manuellement dans compose(). */
   private syncMode(): void {
+    this.epoqueRendu++
     const wantComposite =
       this.scenes.length > 1 ||
       this.scenes[0]!.rec.opacity < 1 ||
@@ -2753,18 +3129,54 @@ export class LayerStack {
     }
   }
 
-  private ensureResources(): void {
+  /**
+   * LES RT PLEIN ÉCRAN, à la taille de l'écran — CHACUN jugé sur SA taille.
+   *
+   * `compose` jugeait tout sur la taille de `msaaRT` seul : vrai tant que lui
+   * seul le redimensionnait. Le cache de tracé redimensionne `msaaRT` en chemin
+   * direct ; composite une fois (accumulateurs à la taille S1), direct, fenêtre
+   * redimensionnée (S2), un tracé (msaaRT passe en S2), retour au composite :
+   * le témoin disait « à jour » et les accumulateurs restaient en S1 — l'encre
+   * composée décalée (garde du cache, classe de la leçon n°39). Appelé par
+   * `compose` ET par le cache ; les ardoises des effets se jugent déjà elles-mêmes
+   * (`ardoiseLibre`).
+   */
+  private ajusterRTs(w: number, h: number, res: number): void {
+    const m = this.msaaRT
+    if (this.cacheSaboteRedim) {
+      // CONTRE-PREUVE de banc : l'ancien témoin unique.
+      if (m !== null && (m.width !== w || m.height !== h || m.resolution !== res)) {
+        m.resize(w, h, res)
+        this.accumA?.resize(w, h, res)
+        this.accumB?.resize(w, h, res)
+        this.clipTex?.resize(w, h, res)
+      }
+      return
+    }
+    if (m !== null && (m.width !== w || m.height !== h || m.resolution !== res)) m.resize(w, h, res)
+    // Trois appels et pas un tableau : `compose` passe ici à chaque frame.
+    ajusterTexture(this.accumA, w, h, res)
+    ajusterTexture(this.accumB, w, h, res)
+    ajusterTexture(this.clipTex, w, h, res)
+  }
+
+  /**
+   * Le RT MSAA et sa texture blittable, SEULS — extraits d'`ensureResources`
+   * parce que le cache de tracé (chemin direct) en a besoin sans l'accumulateur
+   * ni le damier : une RenderTarget de plus aurait doublé ~150 Mo de GPU en
+   * Retina pour une session qui passe un jour en composite. Le RT est partagé :
+   * le composite l'écrase à chaque calque, et le cache n'est jamais lu hors du
+   * chemin direct (`sceneCachable`).
+   */
+  private ensureMsaa(): void {
     if (this.msaaRT) return
-    const w = this.renderer.screen.width
-    const h = this.renderer.screen.height
-    const res = this.renderer.resolution
     // MSAA×4 + depth + stencil : même qualité que le backbuffer (leçon
     // n°15 — jamais de passe intermédiaire sans antialiasing), et le depth
     // test des chunks reste valable dans le RT.
     this.msaaRT = new RenderTarget({
-      width: w,
-      height: h,
-      resolution: res,
+      width: this.renderer.screen.width,
+      height: this.renderer.screen.height,
+      resolution: this.renderer.resolution,
       colorTextures: 1,
       antialias: true,
       depth: true,
@@ -2775,7 +3187,15 @@ export class LayerStack {
     // de fenêtre, leurs quads gardent l'ANCIENNE taille et tout le dessin se
     // compose décalé/agrandi (le « décalage pointe/trait » de Reda).
     this.blitTexMsaa = new Texture({ source: this.msaaRT.colorTexture, dynamic: true })
-    this.blitSprite = new Sprite(this.blitTexMsaa)
+  }
+
+  private ensureResources(): void {
+    if (this.accumA) return
+    this.ensureMsaa()
+    const w = this.renderer.screen.width
+    const h = this.renderer.screen.height
+    const res = this.renderer.resolution
+    this.blitSprite = new Sprite(this.blitTexMsaa!)
     this.blitRoot.addChild(this.blitSprite)
     this.accumA = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
     this.accumSprite = new Sprite(this.accumA)
