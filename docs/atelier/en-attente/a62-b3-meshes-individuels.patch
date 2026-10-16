@@ -1,0 +1,677 @@
+diff --git a/bancs/banc-a62-stencil.mjs b/bancs/banc-a62-stencil.mjs
+index 12a90bc..597ab14 100644
+--- a/bancs/banc-a62-stencil.mjs
++++ b/bancs/banc-a62-stencil.mjs
+@@ -32,15 +32,34 @@
+  *  S5 · l'état GL après la frame : stencil éteint, masque plein — CONTRE-PREUVE :
+  *       le filet sauté (`filetSabote`) le laisse sale.
+  *
++ * ═══ B3 — LES MESHES INDIVIDUELS (même scène) ═══
++ *  G · GLISSEMENT de la diagonale seule (+40 px, posé tenu) : la sonde décalée
++ *      reste bleue PENDANT le geste, et après le relâché ;
++ *  L · LOUPE ×2·10⁶ centrée sur la sonde : le pixel central reste bleu ;
++ *  A · APERÇU DE DÉCOUPE (lasso à cheval sur la diagonale, découpe en attente) :
++ *      la sonde reste bleue ;
++ *  V · la VIGNETTE du calque fusionné : moins de vert qu'avec le fichier SANS
++ *      plancher (le débord n'y reparaît pas — l'extraction de Pixi n'a pas de
++ *      stencil, la cible gardée si) ;
++ *  P · la PIPETTE sur le calque actif (⌥⇧) à la sonde : bleu ;
++ *  E · aucun marqueur ne FUIT : même compte avant et après les gestes ;
++ *  D · une seconde scène où la diagonale est un trait DOUX (Aérographe) sous
++ *      verrou : sonde bleue avec la clef, verte sans (contre-preuve).
++ *  `BANC_LEGACY=1` : tout se rejoue en `?legacy=1` (aucun champ : tout est mesh
++ *  individuel) ; S3 y lit l'encadrement dans le conteneur des meshes ; V n'y est
++ *  pas joué (le legacy n'extrait aucune vignette, avant comme après B3).
++ *
+  * Usage : `ENCRE_URL=http://127.0.0.1:42xx/ node bancs/banc-a62-stencil.mjs`
+  */
+ 
+ import zlib from 'node:zlib'
+-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
++import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
+ import { choisirOutil, obstacle, reglerOpacite, reglerTaille } from './pilote.mjs'
+ 
+ const URL_TESTE = process.env.ENCRE_URL
+ if (!URL_TESTE) throw new Error('ENCRE_URL obligatoire (jamais 5173 ni 4180)')
++const LEGACY = process.env.BANC_LEGACY === '1'
++const QUERY = LEGACY ? '?legacy=1' : ''
+ const W = 1280
+ const H = 800
+ const FEN = { x: 380, y: 250, width: 520, height: 310 }
+@@ -160,7 +179,7 @@ const encadrement = (page) => E(page, () => {
+   const L = window.__encre.layers
+   const sc = L.scenes.find((x) => L.planchersVerrouDe?.(x.rec.id).length > 0)
+   if (!sc) return { trouve: false }
+-  const conteneurs = [sc.chunks.layer, ...[...sc.eres.values()].flatMap((g) => g.root.children)]
++  const conteneurs = [sc.chunks.layer, sc.meshes, ...[...sc.eres.values()].flatMap((g) => g.root.children)]
+   for (const c of conteneurs) {
+     const k = [...c.children].map((e, i) => ({ e, i })).sort((a, b) => a.e.zIndex - b.e.zIndex || a.i - b.i).map((x) => x.e)
+     const j = k.findIndex((e) => e.blendMode === 'alpha-lock')
+@@ -178,24 +197,70 @@ const encadrement = (page) => E(page, () => {
+   return { trouve: false }
+ })
+ 
+-await jouer('BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 — chunks)', async (j) => {
+-  const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '' })
++/** Les marqueurs de stencil de toute la scène du calque verrouillé (fuites). */
++const nMarqueurs = (page) => E(page, () => {
++  const L = window.__encre.layers
++  let n = 0
++  const v = (c) => { for (const e of c.children) { if (e.renderPipeId === 'customRender') n++; else v(e) } }
++  for (const sc of L.scenes) v(sc.root)
++  return n
++})
++/** Le vert d'une vignette : pixels verts de la toile de la rangée du calque `id`. */
++const vertVignette = (page, id) => E(page, (x) => {
++  const L = window.__encre.layers
++  const rang = L.orderIndex(x)
++  const cv = document.querySelector(`#calques .rangée[data-stack="${rang}"]:not(.groupe) canvas`)
++  if (!cv) return null
++  const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data
++  let n = 0
++  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128 && d[i + 1] > d[i] + 40 && d[i + 1] > d[i + 2] + 30) n++
++  return n
++}, id)
++/** La pipette sur le CALQUE ACTIF (⌥⇧ tenus) au point écran. */
++async function pipette(page, [x, y]) {
++  await page.mouse.move(x, y)
++  await page.keyboard.down('Alt')
++  await page.keyboard.down('Shift')
++  await page.mouse.move(x + 1, y)
++  await page.mouse.move(x, y)
++  await frame(page, 4)
++  const hex = await E(page, () => window.__encre.pipette().hex)
++  await page.keyboard.up('Shift')
++  await page.keyboard.up('Alt')
++  await frame(page, 2)
++  return hex
++}
++const natureHex = (h) => (typeof h === 'string' && h.length === 7 ? nature([1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))) : 'rien')
++
++/** La scène : T (barres bleues), M (verticales orange, Verrou alpha, diagonale
++ * verte sous le verrou — `doux` : à l'Aérographe). Rend T, M et la référence. */
++async function construire(page, cdp, doux) {
++  await choisirOutil(page, 'technique')
++  await reglerTaille(page, TAILLE)
++  await reglerOpacite(page, 1)
++  await E(page, () => window.__encre.layerHooks.onAdd())
++  const T = await E(page, () => window.__encre.layers.activeId)
++  await touche(page, '3')
++  for (const b of BARRES) await tracer(page, cdp, b)
++  await E(page, () => window.__encre.layerHooks.onAdd())
++  const M = await E(page, () => window.__encre.layers.activeId)
++  await touche(page, '5')
++  for (const o of ORANGES) await tracer(page, cdp, o)
++  await E(page, (id) => window.__encre.layerHooks.onAlphaLock(id), M)
++  if (doux) {
++    await choisirOutil(page, 'aerographe')
++    await reglerTaille(page, 40)
++  }
++  await touche(page, '4')
++  await tracer(page, cdp, DIAGONALE)
++  if (doux) await choisirOutil(page, 'technique')
++  return { T, M, ref: await capture(page, cdp) }
++}
++
++await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels${LEGACY ? ', LEGACY' : ''})`, async (j) => {
++  const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
+   try {
+-    await choisirOutil(page, 'technique')
+-    await reglerTaille(page, TAILLE)
+-    await reglerOpacite(page, 1)
+-    await E(page, () => window.__encre.layerHooks.onAdd())
+-    const T = await E(page, () => window.__encre.layers.activeId)
+-    await touche(page, '3')
+-    for (const b of BARRES) await tracer(page, cdp, b)
+-    await E(page, () => window.__encre.layerHooks.onAdd())
+-    const M = await E(page, () => window.__encre.layers.activeId)
+-    await touche(page, '5')
+-    for (const o of ORANGES) await tracer(page, cdp, o)
+-    await E(page, (id) => window.__encre.layerHooks.onAlphaLock(id), M)
+-    await touche(page, '4')
+-    await tracer(page, cdp, DIAGONALE)
+-    const ref = await capture(page, cdp)
++    const { T, M, ref } = await construire(page, cdp, false)
+     j.cas('prémisse : la référence (deux calques) — la sonde est BLEUE, le vert ne se voit que sur l’orange', 'bleu',
+       nature(pixel(ref, SONDE)), nature(pixel(ref, SONDE)) === 'bleu')
+ 
+@@ -208,6 +273,12 @@ await jouer('BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 — chunks)',
+     const sans = await capture(page, cdp)
+     j.cas('CONTRE-PREUVE — fusionné SANS plancher, la sonde lue « bleue »', 'bleu (doit tomber)',
+       nature(pixel(sans, SONDE)), nature(pixel(sans, SONDE)) === 'bleu', { contrePreuve: true })
++    await page.click('#btn-calques')
++    await page.waitForTimeout(1500)
++    await frame(page, 10)
++    const vertSans = await vertVignette(page, await E(page, () => window.__encre.layers.activeId))
++    await page.click('#btn-calques')
++    await frame(page, 4)
+ 
+     /* S1 — avec la clef */
+     const im = await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
+@@ -261,8 +332,137 @@ await jouer('BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 — chunks)',
+       [nature(pixel(annule, SONDE_NATIF)), nature(pixel(retabli, SONDE_NATIF)), nature(pixel(retabli, SONDE))],
+       nature(pixel(annule, SONDE_NATIF)) === 'bleu' && nature(pixel(retabli, SONDE_NATIF)) === 'vert' && nature(pixel(retabli, SONDE)) === 'bleu')
+ 
++    await touche(page, 'Meta+z') // le trait natif de S4 s'en va : la scène de S1
++
++    /* ═══ B3 ═══ */
++    const marques0 = await nMarqueurs(page)
++    const fusionne = await E(page, () => window.__encre.layers.activeId)
++
++    /* V — la vignette */
++    await page.click('#btn-calques')
++    await page.waitForTimeout(1500)
++    await frame(page, 10)
++    const vertAvec = await vertVignette(page, fusionne)
++    await page.click('#btn-calques')
++    await frame(page, 4)
++    // Le legacy n'a pas de champ : `contentBounds` y est nul et la vignette
++    // n'est jamais extraite (comportement d'avant B3, inchangé).
++    if (LEGACY) j.nonJoue('V · la VIGNETTE du fusionné n’a plus le débord', `legacy : aucune vignette extraite (vert ${vertAvec} / ${vertSans})`)
++    else j.cas('V · la VIGNETTE du fusionné n’a plus le débord : moins de vert qu’avec le fichier sans plancher', 'avec < 0,8 × sans',
++      { avec: vertAvec, sans: vertSans }, vertAvec !== null && vertSans !== null && vertSans > 0 && vertAvec < 0.8 * vertSans)
++
++    /* P — la pipette sur le calque actif */
++    const hex = await pipette(page, SONDE)
++    j.cas('P · la PIPETTE (calque actif, ⌥⇧) à la sonde lit du BLEU', 'bleu', { hex, nature: natureHex(hex) }, natureHex(hex) === 'bleu')
++
++    /* G — le glissement de la diagonale seule */
++    const DX = 40
++    await choisirOutil(page, 'selection')
++    await geste(cdp, [[650, 407, 0.5], [650, 407, 0.5]], { type: 'pen' })
++    await frame(page, 3)
++    await choisirOutil(page, 'transform')
++    const centre = await E(page, () => { const p = window.__encre.poignees(); return p === null ? null : [(p.nw[0] + p.se[0]) / 2, (p.nw[1] + p.se[1]) / 2] })
++    const SONDE_G = [SONDE[0] + DX, SONDE[1]]
++    if (centre !== null) {
++      const dep = [Math.round(centre[0]), Math.round(centre[1])]
++      await geste(cdp, segment(dep[0], dep[1], dep[0] + DX, dep[1], 8, 0.6), { type: 'pen', sansRelache: true })
++      await frame(page, 3)
++      const pendant = await capture(page, cdp)
++      const marquesPendant = await nMarqueurs(page)
++      await relacher(cdp, dep[0] + DX, dep[1])
++      await frame(page, 4)
++      const lache = await capture(page, cdp)
++      j.cas('G · GLISSEMENT de la diagonale (+40 px) : la sonde décalée reste BLEUE pendant le geste et après', 'bleu · bleu',
++        { pendant: nature(pixel(pendant, SONDE_G)), lache: nature(pixel(lache, SONDE_G)), marquesPendant },
++        nature(pixel(pendant, SONDE_G)) === 'bleu' && nature(pixel(lache, SONDE_G)) === 'bleu')
++      await touche(page, 'Meta+z')
++      await frame(page, 4)
++      // Le même glissement une SECONDE fois : la tête posée au premier (le
++      // conteneur de meshes de l'ère, né du geste) est permanente ; rien d'autre
++      // ne doit s'accumuler d'un geste à l'autre.
++      const marquesG1 = await nMarqueurs(page)
++      await geste(cdp, segment(dep[0], dep[1], dep[0] + DX, dep[1], 8, 0.6), { type: 'pen' })
++      await frame(page, 4)
++      await touche(page, 'Meta+z')
++      await frame(page, 4)
++      const marquesG2 = await nMarqueurs(page)
++      j.cas('G · un second glissement n’ajoute AUCUN marqueur (pas d’accumulation par geste)', 'égal', { premier: marquesG1, second: marquesG2 }, marquesG1 === marquesG2)
++    } else j.cas('G · GLISSEMENT : boîte de sélection lisible', 'poignées', centre, false)
++    await touche(page, 'Escape')
++    await choisirOutil(page, 'technique')
++    const marquesG = await nMarqueurs(page)
++
++    /* A — l'aperçu de découpe (lasso à cheval) */
++    await choisirOutil(page, 'selection')
++    const boucle = [[785, 305], [835, 305], [835, 355], [785, 355], [785, 305]]
++    const pts = []
++    for (let k = 0; k < boucle.length - 1; k++) {
++      const [a, b] = [boucle[k], boucle[k + 1]]
++      for (let t = 0; t < 6; t++) pts.push([a[0] + ((b[0] - a[0]) * t) / 6, a[1] + ((b[1] - a[1]) * t) / 6, 0.5])
++    }
++    pts.push([785, 305, 0.5])
++    await geste(cdp, pts, { type: 'pen' })
++    await frame(page, 4)
++    const attente = await E(page, () => window.__encre.decoupeEnAttente())
++    const apercu = await capture(page, cdp)
++    j.cas('A · APERÇU DE DÉCOUPE (lasso à cheval sur la diagonale) : la sonde reste BLEUE', 'découpe en attente · bleu',
++      { attente: Array.isArray(attente) ? attente.length : attente, sonde: nature(pixel(apercu, SONDE)) }, nature(pixel(apercu, SONDE)) === 'bleu')
++    await touche(page, 'Escape')
++    await choisirOutil(page, 'technique')
++
++    /* L — la loupe */
++    const [wx, wy] = await E(page, ([x, y]) => window.__encre.camera.screenToWorld(x, y), SONDE)
++    await E(page, ([x, y]) => { const c = window.__encre.camera; c.x = c.tx = x; c.y = c.ty = y; c.zoom = c.tzoom = 2e6; c.dirty = true }, [wx, wy])
++    await frame(page, 14)
++    const loupe = await page.screenshot({ type: 'png', clip: { x: W / 2 - 2, y: H / 2 - 2, width: 4, height: 4 } })
++    const nLoupes = await E(page, () => window.__encre.strokes.filter((s) => !s.deleted && s.loupe).length)
++    const centrePx = await E(page, async (src) => {
++      const img = new Image(); img.src = 'data:image/png;base64,' + src; await img.decode()
++      const cv = document.createElement('canvas'); cv.width = 4; cv.height = 4
++      const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return [...c.getImageData(2, 2, 1, 1).data].slice(0, 3)
++    }, loupe.toString('base64'))
++    await E(page, () => { const c = window.__encre.camera; c.x = c.tx = 0; c.y = c.ty = 0; c.zoom = c.tzoom = 1; c.dirty = true })
++    await frame(page, 8)
++    j.cas('L · LOUPE ×2·10⁶ centrée sur la sonde : le pixel central reste BLEU', 'bleu · loupes > 0', { centre: nature(centrePx), loupes: nLoupes },
++      nature(centrePx) === 'bleu' && nLoupes > 0)
++
++    /* E — l'état GL et les fuites */
++    await frame(page, 6)
++    const gF = await glEtat(page)
++    const marques1 = await nMarqueurs(page)
++    j.cas('E · après aperçu de découpe et loupe : état GL propre, et AUCUN marqueur n’a fui', `propre · ${marquesG} marqueurs (après G)`,
++      { gl: gF, debut: marques0, apresG: marquesG, fin: marques1 }, gF.test === false && (gF.masque & 0xff) === 0xff && marques1 === marquesG && marquesG - marques0 <= 2)
++
+     j.cas('aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
+   } finally {
+     await fermer()
+   }
++
++  /* D — le trait DOUX sous verrou (Aérographe) */
++  {
++    // `labo=1` : l'Aérographe est une brosse expérimentale (D1), hors de la grille sans lui.
++    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: (QUERY ? QUERY + '&' : '?') + 'labo=1' })
++    try {
++      const { T, M, ref } = await construire(page, cdp, true)
++      const doux = await E(page, () => window.__encre.strokes.some((s) => !s.deleted && s.alphaLocked && s.brush?.couverture !== undefined))
++      j.cas('D · prémisse : la diagonale est un trait DOUX sous verrou, la sonde de la référence est bleue', 'doux · bleu',
++        { doux, sonde: nature(pixel(ref, SONDE)) }, doux && nature(pixel(ref, SONDE)) === 'bleu')
++      await E(page, () => window.__encre.encreExporter(false))
++      const b64 = await E(page, () => window.__encre.encreOctets())
++      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, false))
++      await frame(page, 6)
++      const sansD = await capture(page, cdp)
++      j.cas('CONTRE-PREUVE — DOUX fusionné sans plancher, la sonde lue « bleue »', 'bleu (doit tomber)', nature(pixel(sansD, SONDE)),
++        nature(pixel(sansD, SONDE)) === 'bleu', { contrePreuve: true })
++      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
++      await frame(page, 6)
++      const avecD = await capture(page, cdp)
++      j.cas('D · DOUX fusionné AVEC le plancher : la sonde reste BLEUE', 'bleu', nature(pixel(avecD, SONDE)), nature(pixel(avecD, SONDE)) === 'bleu')
++      const gD = await glEtat(page)
++      j.cas('D · état GL propre', 'propre', gD, gD.test === false && (gD.masque & 0xff) === 0xff)
++      j.cas('D · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
++    } finally {
++      await fermer()
++    }
++  }
+ })
+diff --git a/src/chunkfield.ts b/src/chunkfield.ts
+index bd22bf1..b03ce32 100644
+--- a/src/chunkfield.ts
++++ b/src/chunkfield.ts
+@@ -434,6 +434,22 @@ export class ChunkField {
+     for (const list of this.entries.values()) for (const e of list) this.armerEntree(e)
+   }
+ 
++  /**
++   * DÉSARME le champ (B3) : son calque n'a plus de plancher de verrou (une
++   * compaction les a tous emportés, `refairePlanchers`) — tous ses marqueurs
++   * partent, le champ redevient celui d'avant au bit.
++   */
++  desarmerVerrous(): void {
++    for (const [neutre, encre] of this.marquesEre.values()) {
++      neutre.removeFromParent()
++      neutre.destroy()
++      encre.removeFromParent()
++      encre.destroy()
++    }
++    this.marquesEre.clear()
++    for (const list of this.entries.values()) for (const e of list) this.retirerMarques(e)
++  }
++
+   private armerEre(ere: number, c: Container): void {
+     if (!this.verrouille || this.marquesEre.has(ere)) return
+     const neutre = marqueurStencil('neutre', () => 0)
+diff --git a/src/layers.ts b/src/layers.ts
+index f7ef09f..0ff4c00 100644
+--- a/src/layers.ts
++++ b/src/layers.ts
+@@ -20,7 +20,8 @@ import type { StrokeRec } from './types'
+ import type { StrokeGeometry } from './tessellate'
+ import type { Camera } from './camera'
+ import { ereDe as ereDansPlanchers } from './order'
+-import { sousFilet } from './stencilere'
++import { marqueurStencil, poserTete, retirerTete, sousFilet } from './stencilere'
++import { rangSous } from './order'
+ 
+ export type { BlendKind } from './blendmodes'
+ 
+@@ -1210,7 +1211,18 @@ export class LayerStack {
+    * ordres, qui les a recalés) — en place, les champs gardent leurs références. */
+   refairePlanchers(strokes: readonly StrokeRec[]): void {
+     for (const pl of this.planchers.values()) pl.length = 0
++    const avaient = [...this.planchersVerrou].filter(([, pl]) => pl.length > 0).map(([id]) => id)
+     for (const pl of this.planchersVerrou.values()) pl.length = 0
++    try {
++      this.refaireDepuis(strokes)
++    } finally {
++      // Un calque qui n'a PLUS de plancher de verrou est désarmé (B3) : ses
++      // champs et ses têtes de conteneur perdent leurs marqueurs.
++      for (const id of avaient) if (!this.verrouille(id)) this.desarmer(id)
++    }
++  }
++
++  private refaireDepuis(strokes: readonly StrokeRec[]): void {
+     for (const s of strokes) {
+       if (s.forme === undefined && s.erase && s.plancher !== undefined) this.ajouterPlancher(s.layerId, s.plancher)
+       // Le PLANCHER DE VERROU (A62) ouvre une ère lui aussi : l'étiquette que le
+@@ -1247,9 +1259,42 @@ export class LayerStack {
+     return (this.planchersVerrou.get(layerId)?.length ?? 0) > 0
+   }
+ 
+-  /** Un rendu de la racine d'un calque, sous filet s'il pose des marqueurs. */
+-  sousFiletSi<T>(layerId: number, fn: () => T): T {
+-    return this.verrouille(layerId) ? sousFilet(this.renderer, fn) : fn()
++  /**
++   * L'EXTRACTION D'UNE RACINE VERROUILLÉE (A62, B3) — vignettes et pipette.
++   * `extract` de Pixi re-rend la racine dans une texture SANS tampon de stencil
++   * (`generateTexture`) : les marqueurs n'y testent rien, et le débord d'un
++   * Verrou alpha y reparaissait. Une racine à planchers de verrou se rend donc
++   * ici, dans UNE cible gardée (depth + stencil, comme `msaaRT`), cadrée comme
++   * `generateTexture` la cadre (translation de −frame, même arrondi) ; `null`
++   * pour toute autre racine — l'extraction de Pixi, exactement comme avant.
++   * La texture rendue est une VUE sur la cible : l'appelant la lit tout de suite
++   * et la détruit sans sa source.
++   */
++  extraireRacineVerrouillee(layerId: number, frame: Rectangle, resolution: number): Texture | null {
++    const sc = this.byId.get(layerId)
++    if (sc === undefined || !this.verrouille(layerId)) return null
++    const w = Math.max(frame.width, 1 / resolution) | 0
++    const h = Math.max(frame.height, 1 / resolution) | 0
++    const rt = (this.cibleExtraction ??= new RenderTarget({
++      width: w, height: h, resolution, colorTextures: 1, depth: true, stencil: true,
++      antialias: this.renderer.view.antialias,
++    }))
++    if (rt.width !== w || rt.height !== h || rt.resolution !== resolution) rt.resize(w, h, resolution)
++    const transform = new Matrix().translate(-frame.x, -frame.y)
++    sousFilet(this.renderer, () => this.renderer.render({ container: sc.root, target: rt, clear: true, clearColor: [0, 0, 0, 0], transform }))
++    return new Texture({ source: rt.colorTexture })
++  }
++  private cibleExtraction: RenderTarget | null = null
++
++  /** Une vignette : par la cible gardée si la racine est verrouillée, sinon par Pixi. */
++  private extraireCanvas(sc: LayerScene, frame: Rectangle, resolution: number): HTMLCanvasElement {
++    const t = this.extraireRacineVerrouillee(sc.rec.id, frame, resolution)
++    if (t === null) return this.renderer.extract.canvas({ target: sc.root, frame, resolution }) as HTMLCanvasElement
++    try {
++      return this.renderer.extract.canvas(t) as HTMLCanvasElement
++    } finally {
++      t.destroy(false)
++    }
+   }
+ 
+   /** Enregistre un plancher de VERROU (idempotent) : une ère comme les autres,
+@@ -1271,6 +1316,43 @@ export class LayerStack {
+     if (sc === undefined) return
+     sc.chunks.armerVerrous()
+     for (const f of sc.chunksParNoeud.values()) f.armerVerrous()
++    this.armerTetes(sc)
++  }
++
++  /** Le RANG d'une ère (ou d'un plancher) dans son calque — l'étiquette de
++   * stencil (`stencilere.ts`), relue à chaque exécution des marqueurs. */
++  rangEre(layerId: number, p: number): number {
++    return p > 0 ? rangSous(this.planchersDe(layerId), p) : 0
++  }
++
++  /**
++   * LES TÊTES DES CONTENEURS DE MESHES (B3) d'un calque verrouillé : ENCRE de
++   * l'ère en tête de chaque conteneur de meshes individuels (une ère sans chunk
++   * n'a pas de champ pour rouvrir son encre), NEUTRE en tête de chaque conteneur
++   * de bandes déplacées (une bande ne marque rien). Idempotent.
++   */
++  private armerTetes(sc: LayerScene): void {
++    if (!this.verrouille(sc.rec.id)) return
++    const id = sc.rec.id
++    poserTete(sc.meshes, () => marqueurStencil('encre', () => 0))
++    if (sc.dragErase !== null) poserTete(sc.dragErase, () => marqueurStencil('neutre', () => 0))
++    for (const [p, g] of sc.eres) {
++      poserTete(g.meshes, () => marqueurStencil('encre', () => this.rangEre(id, p)))
++      if (g.dragErase !== null) poserTete(g.dragErase, () => marqueurStencil('neutre', () => 0))
++    }
++  }
++
++  /** Désarme un calque qui n'a plus de plancher de verrou (cf. `refairePlanchers`). */
++  private desarmer(layerId: number): void {
++    const sc = this.byId.get(layerId)
++    if (sc === undefined) return
++    for (const f of this.champs(sc)) f.desarmerVerrous()
++    retirerTete(sc.meshes)
++    if (sc.dragErase !== null) retirerTete(sc.dragErase)
++    for (const g of sc.eres.values()) {
++      retirerTete(g.meshes)
++      if (g.dragErase !== null) retirerTete(g.dragErase)
++    }
+   }
+ 
+   /** L'ère d'un trait dans son calque (0 hors calque à planchers). */
+@@ -1706,7 +1788,10 @@ export class LayerStack {
+    * celui de son groupe d'ère, après tout ce qui dessine les ères plus basses. */
+   meshHostFor(layerId: number, ere = 0): Container {
+     const sc = this.byId.get(layerId) ?? this.scenes[0]!
+-    return ere === 0 ? sc.meshes : this.groupeEre(sc, ere).meshes
++    const c = ere === 0 ? sc.meshes : this.groupeEre(sc, ere).meshes
++    // Calque verrouillé (A62) : la tête du conteneur (une lecture de Map sinon).
++    if (this.verrouille(sc.rec.id)) this.armerTetes(sc)
++    return c
+   }
+ 
+   /**
+@@ -1736,6 +1821,7 @@ export class LayerStack {
+         g.dragErase.zIndex = 0
+         g.root.addChild(g.dragErase)
+       }
++      if (this.verrouille(sc.rec.id)) this.armerTetes(sc)
+       return g.dragErase
+     }
+     if (sc.dragErase === null) {
+@@ -1747,6 +1833,7 @@ export class LayerStack {
+       // sens).
+       sc.root.addChildAt(sc.dragErase, 0)
+     }
++    if (this.verrouille(sc.rec.id)) this.armerTetes(sc)
+     return sc.dragErase
+   }
+ 
+@@ -2682,13 +2769,10 @@ export class LayerStack {
+       let canvas: HTMLCanvasElement
+       try {
+         // Sous filet (A62) : l'extraction RE-REND la racine, marqueurs compris.
+-        canvas = this.sousFiletSi(sc.rec.id, () => this.renderer.extract.canvas({
+-          target: sc.root,
+-          frame: new Rectangle(fx, fy, fw, fh),
++        canvas = this.extraireCanvas(sc, new Rectangle(fx, fy, fw, fh),
+           // petit contenu re-rendu net (vectoriel), plafonné en largeur ET
+           // en hauteur pour la mémoire (contenu filiforme vertical)
+-          resolution: Math.min(VIGNETTE_W / fw, 352 / fh, 4),
+-        })) as HTMLCanvasElement
++          Math.min(VIGNETTE_W / fw, 352 / fh, 4))
+       } finally {
+         this.surExtraction?.(false)
+       }
+@@ -2825,11 +2909,7 @@ export class LayerStack {
+       this.surExtraction?.(true)
+       try {
+         for (const sc of members) {
+-          const layerCanvas = this.sousFiletSi(sc.rec.id, () => this.renderer.extract.canvas({
+-            target: sc.root,
+-            frame,
+-            resolution,
+-          })) as HTMLCanvasElement
++          const layerCanvas = this.extraireCanvas(sc, frame, resolution)
+           if (!composite) {
+             composite = document.createElement('canvas')
+             composite.width = layerCanvas.width
+diff --git a/src/main.ts b/src/main.ts
+index c6723e3..e31cae6 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -286,6 +286,7 @@ import { SpatialIndex } from './spatial'
+ import { generateSeed } from './seed'
+ import { TileField, type TuilesVisees } from './tiles'
+ import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
++import { encadrer, marqueurStencil } from './stencilere'
+ import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
+ import { installExport, type ExportCadre, type ExportDemande } from './exporter'
+ import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
+@@ -2238,6 +2239,27 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
+   layoutStroke(s)
+ }
+ 
++/**
++ * L'ENCADREMENT D'UN MESH INDIVIDUEL D'UN CALQUE À PLANCHERS DE VERROU (A62,
++ * B3, `stencilere.ts`) — la porte unique, appelée par chaque site qui POSE un
++ * mesh hors champ ou un doux (après son `addChild` : le re-parentage retire les
++ * marqueurs, `removed`). Un objet sous verrou TESTE le rang de son plancher (0 :
++ * partout, sans marquer), une bande ne MARQUE rien ; l'un comme l'autre rend
++ * ensuite l'ENCRE de son ère. Sans plancher de verrou au calque : rien.
++ *
++ * LE TRAIT VIF n'en a pas besoin, et c'est voulu : un trait qu'on trace est un
++ * verrou NATIF (plancher 0, il passe partout) et il se dessine en DERNIER — rien
++ * ne lit l'étiquette après lui dans la frame.
++ */
++function encadrerSiVerrou(s: StrokeRec, m: Container): void {
++  if (m.parent === null || !stack.verrouille(s.layerId)) return
++  const ere = stack.ereDe(s)
++  const encre = marqueurStencil('encre', () => stack.rangEre(s.layerId, ere))
++  if (s.erase) encadrer(m, marqueurStencil('neutre', () => 0), encre)
++  else if (s.alphaLocked) encadrer(m, marqueurStencil('tester', () => stack.rangEre(s.layerId, s.plancherVerrou ?? 0)), encre)
++  else encre.destroy()
++}
++
+ /**
+  * ═══ OÙ VIT LE MESH D'UN TRAIT — sa PLACE dans la scène de son calque ═══
+  *
+@@ -2306,6 +2328,7 @@ function rangerMesh(s: StrokeRec): void {
+   const ere = stack.ereDe(s)
+   const masque = s.erase && (s.dragging || s.loupe)
+   ;(masque ? stack.dragEraseHostFor(s.layerId, ere) : stack.meshHostFor(s.layerId, ere)).addChild(m)
++  encadrerSiVerrou(s, m)
+ }
+ 
+ /** Le mesh hors champ de `s` s'en va (démonté, détruit) ou change de place :
+@@ -2367,6 +2390,7 @@ function replacerApresOrdre(s: StrokeRec): void {
+       m.zIndex = s.order
+       stack.meshHostFor(s.layerId).addChild(m)
+     }
++    encadrerSiVerrou(s, m)
+     return
+   }
+   m.zIndex = s.order
+@@ -2466,6 +2490,7 @@ function poserCouverture(s: TraitRec, geo: StrokeGeometry | null): void {
+     m.zIndex = s.order
+     stack.meshHostFor(s.layerId).addChild(m)
+   }
++  encadrerSiVerrou(s, m)
+   layoutStroke(s)
+ }
+ 
+@@ -6674,11 +6699,21 @@ function lireLoupe(): void {
+   try {
+     // Sous filet de stencil (A62) : la racine d'un calque à planchers de verrou
+     // porte des marqueurs, que l'extraction re-joue.
+-    const out = stack.sousFiletSi(stack.activeId, () => app.renderer.extract.pixels({
+-      target: calque ? stack.activeRoot() : app.stage,
+-      frame: new Rectangle(loupeX, loupeY, 1, 1),
+-      resolution: 1,
+-    }))
++    // Un calque à planchers de verrou se lit par la cible GARDÉE (B3) : l'extraction
++    // de Pixi n'a pas de stencil, le débord d'un Verrou alpha y reparaîtrait.
++    const garde = calque ? stack.extraireRacineVerrouillee(stack.activeId, new Rectangle(loupeX, loupeY, 1, 1), 1) : null
++    let out: ReturnType<typeof app.renderer.extract.pixels>
++    try {
++      out = garde !== null
++        ? app.renderer.extract.pixels(garde)
++        : app.renderer.extract.pixels({
++          target: calque ? stack.activeRoot() : app.stage,
++          frame: new Rectangle(loupeX, loupeY, 1, 1),
++          resolution: 1,
++        })
++    } finally {
++      garde?.destroy(false)
++    }
+     const d = out.pixels
+     // Alpha nul = il n'y a RIEN là (calque actif vide à cet endroit). On le DIT
+     // au lieu de rendre le noir que le tampon contient : « rien » et « noir »
+@@ -17781,6 +17816,7 @@ function buildPreviewHost(s: TraitRec, runs: ClipRun[]): Container | null {
+   // Dans l'ère de son trait (A40) : hors du champ, il doit rester sous les bandes
+   // à plancher qui ne le mordent pas.
+   stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(host)
++  encadrerSiVerrou(s, host)
+   return host
+ }
+ 
+diff --git a/src/stencilere.ts b/src/stencilere.ts
+index 885e55e..6f66d0f 100644
+--- a/src/stencilere.ts
++++ b/src/stencilere.ts
+@@ -1,4 +1,5 @@
+-import { RenderContainer, type Renderer } from 'pixi.js'
++import { RenderContainer, type Container, type Renderer } from 'pixi.js'
++import { ORDER_UNIT } from './order'
+ 
+ /**
+  * LE DOMAINE D'UN VERROU ALPHA PAR LE STENCIL (constat A62, chantier B).
+@@ -93,3 +94,71 @@ export function sousFilet<T>(renderer: Renderer, fn: () => T): T {
+     leverStencil(renderer)
+   }
+ }
++
++/**
++ * L'ENCADREMENT D'UN MESH INDIVIDUEL (B3) — loupe, glissement, verrou
++ * d'épaisseur, legacy, doux, aperçu de découpe : deux marqueurs FRÈRES, dans le
++ * même parent (trié par zIndex), à ±⅛ de créneau du mesh. Rien d'autre ne tombe
++ * entre eux et lui : les meshes d'un conteneur sont à leur `order` (multiples
++ * d'un créneau, `ORDER_UNIT`), les doux et hors champ du flux à +½ créneau.
++ *
++ * Le NETTOYAGE est central : l'événement `removed` du mesh (démontage,
++ * destruction, re-parentage — un `addChild`, même vers le même parent, l'émet)
++ * retire et détruit ses marqueurs. Chaque site de POSE ré-encadre donc après
++ * son `addChild`, et aucun site de destruction n'a à y penser.
++ */
++const encadrements = new WeakMap<Container, [RenderContainer, RenderContainer, () => void]>()
++
++export function encadrer(obj: Container, avant: RenderContainer, apres: RenderContainer): void {
++  desencadrer(obj)
++  const parent = obj.parent
++  if (parent === null) {
++    avant.destroy()
++    apres.destroy()
++    return
++  }
++  avant.zIndex = obj.zIndex - 0.125 / ORDER_UNIT
++  apres.zIndex = obj.zIndex + 0.125 / ORDER_UNIT
++  parent.addChild(avant, apres)
++  const quitter = (): void => desencadrer(obj)
++  obj.once('removed', quitter)
++  encadrements.set(obj, [avant, apres, quitter])
++}
++
++export function desencadrer(obj: Container): void {
++  const e = encadrements.get(obj)
++  if (e === undefined) return
++  encadrements.delete(obj)
++  obj.off('removed', e[2])
++  for (const m of [e[0], e[1]]) {
++    m.removeFromParent()
++    m.destroy()
++  }
++}
++
++/** Le marqueur posé en TÊTE d'un conteneur (meshes, bandes déplacées), s'il y en a un. */
++const tetes = new WeakMap<Container, RenderContainer>()
++
++/**
++ * Pose (une fois) le marqueur de TÊTE d'un conteneur : trié (zIndex très bas) ou
++ * non (index 0). Les meshes d'une ère n'héritent ainsi jamais de l'état laissé
++ * par l'ère d'avant (une ère sans chunk n'a pas de conteneur de champ pour le
++ * rouvrir).
++ */
++export function poserTete(c: Container, m: () => RenderContainer): void {
++  if (tetes.has(c)) return
++  const t = m()
++  if (c.sortableChildren) {
++    t.zIndex = -1e15
++    c.addChild(t)
++  } else c.addChildAt(t, 0)
++  tetes.set(c, t)
++}
++
++export function retirerTete(c: Container): void {
++  const t = tetes.get(c)
++  if (t === undefined) return
++  tetes.delete(c)
++  t.removeFromParent()
++  t.destroy()
++}
