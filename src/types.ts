@@ -198,6 +198,24 @@ export interface ObjetCommun {
   /** Tracé sous ALPHA LOCK (vague 3B.2) : blend (DST_ALPHA, 1−αs) — ne
    * peint que là où le calque a déjà de l'encre. Capturé au tracé. */
   alphaLocked: boolean
+  /**
+   * LE PLANCHER DE VERROU d'un objet sous Alpha Lock (constat A62) — l'`order`
+   * sous lequel l'encre de son calque ne lui sert plus de domaine : il ne
+   * dépose la sienne que là où le calque a de l'encre d'`order` dans
+   * [plancherVerrou, order[. Le jumeau de `TraitRec.plancher` (la bande de
+   * gomme, A40) pour le verrou alpha.
+   *
+   * ABSENT (= 0) sur tout objet posé à la main : il peint sur toute l'encre plus
+   * ancienne de son calque, le comportement de toujours. Jamais AU-DESSUS de
+   * l'`order` de l'objet (égal : domaine vide, que produit le recalage d'une
+   * copie). Il ne vit que sur un objet `alphaLocked` qui n'est pas une gomme, et il ouvre une ÈRE dans son
+   * calque (`LayerStack.ajouterPlancher`), comme le plancher d'une bande — c'est
+   * l'étiquette que le stencil lira (chantier B, tranches B2-B5). Posé par la
+   * fusion (B6) ; transmis tel quel par ce qui garde l'`order` (relecture,
+   * découpe, recollage), recalé par ce qui le change (copies, Arranger,
+   * compaction des ordres).
+   */
+  plancherVerrou?: number
   /** Translucidité uniforme (surligneur) — 1 = opaque. */
   alpha: number
   /** Origine monde (f64, relative à l'origine flottante). */

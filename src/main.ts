@@ -547,6 +547,7 @@ import {
   allocateSplitOrders,
   compacterOrdres,
   plancherDe,
+  plancherVerrouDe,
   sortIdsByLayerThenOrder,
   ORDER_PLANCHER,
   ORDER_COMPACT_SEUIL,
@@ -10627,6 +10628,8 @@ function splitStroke(s: TraitRec, pieces: SplitPiece[], forDrag = false): number
       // Le PLANCHER d'une bande, hérité comme l'`order` (A40) : même portée.
       s.plancher,
     )
+    // Le PLANCHER DE VERROU (A62), hérité de même : même `order`, même domaine.
+    poserPlancherVerrou(p, s.plancherVerrou)
     // Le GROUPE se transmet aux morceaux (T14), au même titre que l'`order` :
     // couper un trait groupé ne le fait pas sortir de son groupe — les deux
     // moitiés en font partie, comme le parent en faisait partie.
@@ -15532,6 +15535,8 @@ function joindreSelection(): void {
     // Le plancher d'une bande (A40) : les deux morceaux portent celui du parent.
     a.plancher,
   )
+  // Le plancher de verrou (A62), de même.
+  poserPlancherVerrou(rec, a.plancherVerrou)
   // Groupe conservé (T14) : les deux moitiés en faisaient partie, le recollé
   // aussi. `a` et `b` ont forcément le même — ce sont deux morceaux d'un même
   // parent, et `splitStroke` a transmis le sien aux deux.
@@ -16763,10 +16768,15 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
   if (planchers !== undefined) {
     for (let i = 0; i < planchers.ids.length; i++) {
       const s = strokes[planchers.ids[i]!]!
-      if (s.forme !== undefined || !s.erase) continue
       const v = planchers.valeurs[i]!
-      if (v > 0) poserPlancher(s, v)
-      else delete s.plancher
+      if (s.forme === undefined && s.erase) {
+        if (v > 0) poserPlancher(s, v)
+        else delete s.plancher
+      } else if (s.alphaLocked && !s.erase) {
+        // Le PLANCHER DE VERROU (A62), même valeur mémorisée, même régime.
+        if (v > 0) poserPlancherVerrou(s, v)
+        else delete s.plancherVerrou
+      } else continue
       persist.markDirtyQuiet(s.id)
     }
   }
@@ -16859,16 +16869,22 @@ function recalerPlanchers(ids: number[], apres: number[]): { ids: number[]; befo
   const neuf = new Map<number, number>()
   for (let i = 0; i < ids.length; i++) neuf.set(ids[i]!, apres[i]!)
   const encre: StrokeRec[] = []
-  const bandes: TraitRec[] = []
+  /** Les objets à PLANCHER : les bandes (ce qu'elles mordent, A40) et les objets
+   * sous Alpha Lock à plancher de verrou (ce sur quoi ils peignent, A62) — la
+   * même portée, « l'encre du calque dans [plancher, order[ ». */
+  const bandes: Array<[StrokeRec, number]> = []
   for (const s of strokes) {
     if (s.deleted || s.layerId !== calque) continue
     if (s.forme === undefined && s.erase) {
-      if (s.plancher !== undefined) bandes.push(s)
-    } else encre.push(s)
+      if (s.plancher !== undefined) bandes.push([s, s.plancher])
+    } else {
+      encre.push(s)
+      const pv = plancherVerrouDe(s)
+      if (pv > 0) bandes.push([s, pv])
+    }
   }
   const out = { ids: [] as number[], before: [] as number[], after: [] as number[] }
-  for (const b of bandes) {
-    const p = b.plancher!
+  for (const [b, p] of bandes) {
     const ob = neuf.get(b.id) ?? b.order
     let basPortee = Infinity
     let hautHors = -Infinity
@@ -16929,7 +16945,7 @@ function arrangerSelection(op: ArrangeOp): void {
   // ni une encre gommée qui réapparaît. Un refus ne touche à rien.
   const recale = recalerPlanchers(ids, apres)
   if (recale === null) {
-    toast(`${ARRANGE[op]} refusé : ce calque porte des gommes venues d’une fusion, et cet ordre ferait passer de l’encre de l’autre côté de leur limite — une gomme mordrait l’encre qu’elle épargnait ou lâcherait la sienne. L’empilement est inchangé.`)
+    toast(`${ARRANGE[op]} refusé : ce calque porte des gommes ou des Verrous alpha venus d’une fusion, et cet ordre ferait passer de l’encre de l’autre côté de leur limite — une gomme mordrait l’encre qu’elle épargnait, ou un trait verrouillé peindrait sur une encre qui n’était pas la sienne. L’empilement est inchangé.`)
     return
   }
   appliquerOrdres(ids, apres, recale && { ids: recale.ids, valeurs: recale.after })
@@ -17914,7 +17930,7 @@ function empreinteLignee(s: StrokeRec): readonly unknown[] {
   return [s.deleted, s.forme, s.forme === undefined ? s.points : undefined,
     s.forme === undefined ? s.brush : undefined, s.color, s.alpha, s.layerId, s.order, s.nd, s.drawZoom,
     s.erase, s.alphaLocked, s.thicknessLocked, s.locked, s.groupId,
-    s.forme === undefined ? s.opa : undefined, s.forme === undefined ? s.plancher : undefined]
+    s.forme === undefined ? s.opa : undefined, s.forme === undefined ? s.plancher : undefined, s.plancherVerrou]
 }
 
 /** Appelé seulement aux frontières des gestes, jamais dans leur boucle. */
@@ -23585,6 +23601,32 @@ function poserPlancher(rec: TraitRec, p: number): void {
 }
 
 /**
+ * POSE LE PLANCHER DE VERROU d'un objet sous Alpha Lock (A62) et l'enregistre
+ * dans son calque — le jumeau de `poserPlancher`, pour tous les genres : la
+ * relecture (disque, `.encre`), la découpe et le recollage le TRANSMETTENT, les
+ * copies et Arranger le RECALENT. Appelé après la naissance de l'objet et avant
+ * son montage (frame suivante), pour que l'ère soit connue quand il se range.
+ * Sur un objet qui n'est pas sous Alpha Lock, ou sur une gomme, il n'a pas de
+ * sens : écarté et NOMMÉ, comme un plancher illisible (leçon n°80).
+ */
+function poserPlancherVerrou(rec: StrokeRec, p: number | undefined): void {
+  if (p === undefined) return
+  // Un plancher AU-DESSUS de l'objet n'a pas de sens (son domaine est l'encre
+  // d'`order` dans [plancher, order[) : un fichier hostile (1e300) ouvrirait une
+  // ère inutile et sortirait le calque des tuiles. ÉGAL à son `order`, il est
+  // légitime : un domaine vide, que le recalage d'une copie produit quand plus
+  // aucune encre ne sépare le plancher de l'objet.
+  if (!Number.isFinite(p) || p < 0 || p > rec.order || !rec.alphaLocked || rec.erase) {
+    const pourquoi = !rec.alphaLocked || rec.erase ? ', objet hors Alpha Lock' : p > rec.order ? `, au-dessus de l’objet (order ${rec.order})` : ''
+    console.warn(`[encre] objet #${rec.id} : plancher de verrou illisible (${String(p)}${pourquoi}) — écarté, il peint sur tout son calque`)
+    return
+  }
+  if (p === 0) return
+  rec.plancherVerrou = p
+  stack.ajouterPlancher(rec.layerId, p)
+}
+
+/**
  * LES PLANCHERS DES BANDES RECOPIÉES (constat A40) — après une copie qui fait
  * renaître des traits à des `order` NEUFS, en tête du document : la fusion vers
  * le bas, la duplication, la copie (ou coupe) vers un nouveau calque.
@@ -23605,8 +23647,32 @@ function poserPlancher(rec: TraitRec, p: number): void {
  */
 function planchersDesCopies(src: readonly StrokeRec[], copies: readonly StrokeRec[], encreDessous: boolean): void {
   let pose = false
+  /** L'`order` neuf du premier objet copié dont l'ancien `order` atteint `p`. */
+  const recale = (p: number): number => {
+    let lo = 0
+    let hi = src.length
+    while (lo < hi) {
+      const mi = (lo + hi) >> 1
+      if (src[mi]!.order < p) lo = mi + 1
+      else hi = mi
+    }
+    // Personne au-dessus de l'ancien plancher : l'objet n'agissait sur rien de
+    // ce qu'on copie — il n'agira sur rien (au-dessus de toutes les copies).
+    return lo < copies.length ? copies[lo]!.order : nextOrder
+  }
   for (let i = 0; i < copies.length; i++) {
     const c = copies[i]!
+    // LE PLANCHER DE VERROU qu'un objet portait DÉJÀ (A62) se recale comme celui
+    // d'une bande. Un verrou natif (plancher 0) reste natif ici : c'est la fusion
+    // qui lui en pose un (chantier B, B6).
+    if (!c.erase && c.alphaLocked) {
+      const pv = plancherVerrouDe(src[i]!)
+      if (pv > 0) {
+        poserPlancherVerrou(c, recale(pv))
+        pose = true
+      }
+      continue
+    }
     if (c.forme !== undefined || !c.erase) continue
     const p = plancherDe(src[i]!)
     if (p === 0) {
@@ -23616,16 +23682,7 @@ function planchersDesCopies(src: readonly StrokeRec[], copies: readonly StrokeRe
       }
       continue
     }
-    let lo = 0
-    let hi = src.length
-    while (lo < hi) {
-      const mi = (lo + hi) >> 1
-      if (src[mi]!.order < p) lo = mi + 1
-      else hi = mi
-    }
-    // Personne au-dessus de l'ancien plancher : la bande ne mordait rien de ce
-    // qu'on copie — elle ne mordra rien (au-dessus de toutes les copies).
-    poserPlancher(c, lo < copies.length ? copies[lo]!.order : nextOrder)
+    poserPlancher(c, recale(p))
     pose = true
   }
   // Une bande à plancher exige la base v2 (`exigeV2`) : la montée part DÈS la
@@ -25226,6 +25283,8 @@ const persist = new Persistence((id): SavedStroke | null => {
       h: s.h,
       m: s.m,
       filtre: s.filtre,
+      // Le PLANCHER DE VERROU (A62) : la clef n'existe que posée.
+      ...(s.plancherVerrou !== undefined ? { plancherVerrou: s.plancherVerrou } : {}),
     }
   }
   if (s.forme !== undefined) {
@@ -25247,6 +25306,7 @@ const persist = new Persistence((id): SavedStroke | null => {
       anneaux: s.anneaux,
       debuts: s.debutsAnneaux,
       peinture: s.peinture,
+      ...(s.plancherVerrou !== undefined ? { plancherVerrou: s.plancherVerrou } : {}),
     }
   }
   return {
@@ -25285,6 +25345,8 @@ const persist = new Persistence((id): SavedStroke | null => {
     // posée, elle fait monter la base en v2 (`exigeV2`) : un build qui la perdrait
     // rendrait au dessous l'encre que la fusion lui avait laissée.
     ...(s.plancher !== undefined ? { plancher: s.plancher } : {}),
+    // Le PLANCHER DE VERROU (A62), même règle — posé, il fait monter la base en v2.
+    ...(s.plancherVerrou !== undefined ? { plancherVerrou: s.plancherVerrou } : {}),
   }
 },
 /**
@@ -25696,6 +25758,8 @@ function appliquerBase(
       : r.forme === 'image'
         ? addImage(r.img, r.w, r.h, r.m, filtreLu(r.filtre), r.ox, r.oy, r.drawZoom, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
         : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa, r.plancher)
+    // Le PLANCHER DE VERROU (A62), tous genres : relu tel quel, vérifié par sa pose.
+    poserPlancherVerrou(rec, r.plancherVerrou)
     // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
     // enregistrement écrit par une version future, tronqué ou trafiqué ne
     // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
@@ -29013,6 +29077,7 @@ function documentPourEncre(): EncreSource {
           h: s.h,
           m: s.m,
           filtre: s.filtre,
+          plancherVerrou: s.plancherVerrou, // A62 — absent, la clef n'est pas écrite
         }
       : s.forme !== undefined
       ? {
@@ -29030,6 +29095,7 @@ function documentPourEncre(): EncreSource {
           peinture: s.peinture,
           anneaux: s.anneaux,
           debuts: s.debutsAnneaux,
+          plancherVerrou: s.plancherVerrou, // A62 — absent, la clef n'est pas écrite
         }
       : {
           order: s.order,
@@ -29049,6 +29115,7 @@ function documentPourEncre(): EncreSource {
           points: s.points,
           opa: s.opa, // le canal d'opacité d'un trait doux (D2), écrit à la suite des points
           plancher: s.plancher, // le plancher d'une bande (A40) — absent, la clef n'est pas écrite
+          plancherVerrou: s.plancherVerrou, // le plancher de verrou (A62), au même régime
         }),
   }
 }
@@ -29268,6 +29335,8 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
           t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order, t.opa?.slice(),
           t.plancher, // le plancher d'une bande (A40), relu tel quel
         )
+    // Le PLANCHER DE VERROU (A62), tous genres : relu tel quel, vérifié par sa pose.
+    poserPlancherVerrou(rec, t.plancherVerrou)
     if (t.groupId !== undefined) {
       rec.groupId = t.groupId
       if (t.groupId >= nextGroupId) nextGroupId = t.groupId + 1

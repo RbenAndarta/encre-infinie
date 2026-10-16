@@ -1157,7 +1157,8 @@ export class LayerStack {
 
   /**
    * LES PLANCHERS DE CHAQUE CALQUE (constat A40) — les `plancher` de ses bandes
-   * de gomme, triés, sans doublon. Ils découpent le calque en ÈRES (`ereDe`,
+   * de gomme, et les `plancherVerrou` de ses objets sous Alpha Lock (A62), triés,
+   * sans doublon. Ils découpent le calque en ÈRES (`ereDe`,
    * `order.ts`) que le champ et la scène dessinent l'une après l'autre.
    *
    * UN tableau par calque, jamais remplacé : les champs du calque (racine, nœuds,
@@ -1208,7 +1209,12 @@ export class LayerStack {
    * ordres, qui les a recalés) — en place, les champs gardent leurs références. */
   refairePlanchers(strokes: readonly StrokeRec[]): void {
     for (const pl of this.planchers.values()) pl.length = 0
-    for (const s of strokes) if (s.forme === undefined && s.erase && s.plancher !== undefined) this.ajouterPlancher(s.layerId, s.plancher)
+    for (const s of strokes) {
+      if (s.forme === undefined && s.erase && s.plancher !== undefined) this.ajouterPlancher(s.layerId, s.plancher)
+      // Le PLANCHER DE VERROU (A62) ouvre une ère lui aussi : l'étiquette que le
+      // stencil lira (chantier B).
+      if (s.alphaLocked && !s.erase && s.plancherVerrou !== undefined) this.ajouterPlancher(s.layerId, s.plancherVerrou)
+    }
   }
 
   /** L'ère d'un trait dans son calque (0 hors calque à planchers). */

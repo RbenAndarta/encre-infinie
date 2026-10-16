@@ -212,23 +212,35 @@ export function compacterOrdres(strokes: StrokeRec[]): number {
   if (identite) return distincts.length
   const neuf = new Map<number, number>()
   for (let i = 0; i < distincts.length; i++) neuf.set(distincts[i]!, i)
+  /** Le rang de la première valeur ≥ `p` (dichotomie : `p` peut ne plus être
+   * l'`order` de personne). */
+  const rang = (p: number): number => {
+    let lo = 0
+    let hi = distincts.length
+    while (lo < hi) {
+      const mi = (lo + hi) >> 1
+      if (distincts[mi]! < p) lo = mi + 1
+      else hi = mi
+    }
+    return lo
+  }
   for (const s of strokes) {
     s.order = neuf.get(s.order)!
     // LE PLANCHER D'UNE BANDE (A40) suit la même bijection : c'est un `order`, et
-    // il désigne « le premier `order` ≥ lui ». Recalé sur le rang de cette valeur
-    // (dichotomie : il peut ne plus être l'`order` de personne), la bande mord
-    // exactement les mêmes traits qu'avant la compaction. Rang 0 = rien en
-    // dessous : la clef disparaît, comme sur une bande qui n'en a jamais eu.
+    // il désigne « le premier `order` ≥ lui ». Recalé sur le rang de cette valeur,
+    // la bande mord exactement les mêmes traits qu'avant la compaction. Rang 0 =
+    // rien en dessous : la clef disparaît, comme sur une bande qui n'en a jamais eu.
     if (s.forme === undefined && s.plancher !== undefined) {
-      let lo = 0
-      let hi = distincts.length
-      while (lo < hi) {
-        const mi = (lo + hi) >> 1
-        if (distincts[mi]! < s.plancher) lo = mi + 1
-        else hi = mi
-      }
+      const lo = rang(s.plancher)
       if (lo > 0) s.plancher = lo
       else delete s.plancher
+    }
+    // LE PLANCHER DE VERROU (A62), même règle : l'objet garde exactement le même
+    // domaine d'encre.
+    if (s.plancherVerrou !== undefined) {
+      const lo = rang(s.plancherVerrou)
+      if (lo > 0) s.plancherVerrou = lo
+      else delete s.plancherVerrou
     }
   }
   return distincts.length
@@ -240,6 +252,14 @@ export function compacterOrdres(strokes: StrokeRec[]): number {
  */
 export function plancherDe(s: StrokeRec): number {
   return s.forme === undefined && s.erase ? (s.plancher ?? 0) : 0
+}
+
+/**
+ * LE PLANCHER DE VERROU D'UN OBJET (A62) — celui d'un objet sous Alpha Lock qui
+ * n'est pas une gomme, 0 pour tout le reste. Cf. `ObjetCommun.plancherVerrou`.
+ */
+export function plancherVerrouDe(s: StrokeRec): number {
+  return s.alphaLocked && !s.erase ? (s.plancherVerrou ?? 0) : 0
 }
 
 /**

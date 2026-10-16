@@ -112,13 +112,14 @@ const DB_VERSION_GENRES = 2
 
 /**
  * CET ENREGISTREMENT EXIGE-T-IL UNE BASE V2 ? — un objet qui n'est pas un trait
- * (T2), un trait qui porte un canal d'opacité (D2), ou une bande à plancher
- * (A40). LE prédicat des trois
+ * (T2), un trait qui porte un canal d'opacité (D2), une bande à plancher (A40),
+ * ou un trait à plancher de verrou (A62, même doctrine que la bande : un build
+ * d'avant le relirait sans lui et le réécrirait tel). LE prédicat des trois
  * sites qui décident (`flush`, les deux passes de `compact`) : une règle dite en
  * un seul endroit ne peut pas être vraie d'un site et fausse d'un autre (n°105).
  */
 function exigeV2(snap: SavedStroke): boolean {
-  return snap.forme !== undefined || snap.opa !== undefined || snap.plancher !== undefined
+  return snap.forme !== undefined || snap.opa !== undefined || snap.plancher !== undefined || snap.plancherVerrou !== undefined
 }
 
 /**
@@ -209,6 +210,14 @@ export interface SavedTrait {
    * mordrait alors l'encre du dessous. Illisible : écarté et NOMMÉ (`poserPlancher`).
    */
   plancher?: number
+  /**
+   * LE PLANCHER DE VERROU d'un objet sous Alpha Lock (constat A62,
+   * `ObjetCommun.plancherVerrou`). Absent sur tout objet posé à la main : un
+   * enregistrement d'hier se relit à l'identique. PRÉSENT, il exige une base v2
+   * (`exigeV2`), comme `plancher`. Illisible ou hors Alpha Lock : écarté et NOMMÉ
+   * (`poserPlancherVerrou`).
+   */
+  plancherVerrou?: number
 }
 
 /**
@@ -243,6 +252,8 @@ export interface SavedAplat {
   /** Débuts des anneaux en sommets, `nAnneaux + 1` entrées (`AplatRec.debutsAnneaux`). */
   debuts: Uint32Array
   peinture: Peinture
+  /** Le plancher de verrou (A62), comme sur le trait — absent tant qu'il n'est pas posé. */
+  plancherVerrou?: number
 }
 
 /**
@@ -272,6 +283,8 @@ export interface SavedImage {
   /** 9 réels en f64 (`ImageRec.m`) — le clone structuré les rend au bit. */
   m: Float64Array
   filtre: FiltreImage
+  /** Le plancher de verrou (A62), comme sur le trait — absent tant qu'il n'est pas posé. */
+  plancherVerrou?: number
 }
 
 export type SavedStroke = SavedTrait | SavedAplat | SavedImage

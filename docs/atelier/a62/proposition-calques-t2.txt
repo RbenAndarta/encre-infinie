@@ -1,0 +1,55 @@
+toolUseID":"200af0fe-4ea7-4698-b298-4180c0c07f2a","session_id":"a41bcdbb-87dc-422e-94d5-1c303d2587d5","userType":"external","entrypoint":"cli","cwd":"/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper","sessionId":"a41bcdbb-87dc-422e-94d5-1c303d2587d5","version":"2.1.299","gitBranch":"petit-ecran","slug":"temporal-marinating-nebula"}
+{"parentUuid":"d23a48e1-4eaf-4aed-b510-5b887c629c12","isSidechain":false,"promptId":"0097a94a-c835-47f4-a301-4155c34a3e56","type":"user","message":{"role":"user","content":"Another Claude session sent a message:
+<teammate-message teammate_id=\"calques-t2\" color=\"purple\" summary=\"A62 + défaut symétrique : diagnostic et proposition\">
+A62 et le défaut symétrique de l'écrêtage : diagnostic, puis proposition. Je n'ai pas codé.
+
+REPRODUCTION ($SP/t6/scripts/diag-a62.mjs, build T6, au pixel)
+- A62 natif : M porte un trait posé SOUS Verrou alpha, M ne couvre pas tout T, puis « Fusionner vers le bas » de M dans T. Sonde : [38,98,217] → [46,146,69], 2 237 px changés. C'est le pixel du constat.
+- Symétrique : S est écrêté sur M, HORS de la fusion ; M est fusionné dans T. Même sonde, [38,98,217] → [46,146,69], 2 239 px changés.
+- Le cas déjà vu en T6 en découle : la chaîne « S dans M, puis M dans T » ne fait que les combiner. La cuisson d'écrêtage transforme S en traits verrouillés dans M (A62), puis la fusion de M les emporte.
+
+CAUSE COMMUNE
+Le « domaine » d'un verrou ou d'un écrêtage est l'alpha d'UN tampon, et la fusion fond deux tampons en un.
+- Verrou alpha : blend (DST_ALPHA, 1 − αs) dans le RT du calque. Un trait verrouillé peint là où le tampon a déjà de l'alpha au moment où il se dessine, donc là où il y a de l'encre de TOUT le calque. Après la fusion, ce domaine devient T ∪ M au lieu de M.
+- Écrêtage : le masque `clipTex` est la copie BRUTE du RT de la base, son alpha entier. Après la fusion de M dans T, la base de S vaut T ∪ M.
+- Pourquoi les ères d'A40 ne suffisent pas : elles ordonnent le DESSIN (une ère après l'autre) et la PROFONDEUR (une bande ne mord que l'encre de son ère et des suivantes), mais l'ALPHA reste commun à tout le tampon. Or le verrou lit l'alpha et le masque copie l'alpha. Aucune numérotation ni aucun ordre de dessin n'y échappe, pour la même raison que la leçon 192.
+
+OPTIONS
+A. Refuser ce qui changerait le dessin (effort S, une tranche).
+   « Fusionner vers le bas » ET le lot refusent dans deux cas :
+   (i) la source porte de l'encre verrouillée (`alphaLocked`, gommes exclues ; les copies d'écrêtage cuit de la fusion elle-même restent permises, leur base EST la cible) et la cible a de l'encre ;
+   (ii) un calque écrêté HORS de la fusion a la source pour base, et la cible a de l'encre.
+   Le refus nomme le calque et propose des gestes sans perte : « Combiner vers le bas (groupe) », ou retirer le verrou ou l'écrêtage.
+   Exact tout de suite, banc rouge sur la base. Il ferme la classe « altération muette ».
+   ⚠️ Coût ressenti réel : il bloque le cas le plus courant du dessin à la Procreate, un calque d'ombres au Verrou alpha fusionné sur le trait. À arbitrer par Reda.
+B. Le domaine par le STENCIL, « plancher de verrou » (effort L, plusieurs tranches, zones minées). C'est la vraie cure, et elle ouvre la fusion intelligente.
+   - Toute encre d'un calque à ères écrit son étiquette d'ère dans le stencil du RT (REPLACE, seulement si la profondeur passe : une encre gommée ne marque rien).
+   - Un trait verrouillé teste « étiquette ≥ son plancher » (LEQUAL ref = plancher), en plus de son test de profondeur actuel, qui le garde sous l'encre plus récente.
+   - Un trait verrouillé natif a le plancher 0 : il passe toujours, il est donc bit-identique. Un calque sans ère n'allume pas le stencil : bit-identique aussi.
+   - Avec le MSAA, le stencil est par échantillon : les bords AA restent justes.
+   - Seule inexactitude restante : là où une encre TRANSLUCIDE d'une ère couvre une autre ère, l'alpha lu est le cumul. C'est la même classe que le refus de la « base translucide » d'aujourd'hui, qu'on garderait.
+   À la fusion, chaque copie verrouillée reçoit `plancherVerrou` = l'ère de sa source dans la cible, ce qui guérit A62. Une cuisson d'écrêtage peut alors viser n'importe quelle base du lot (plancher = l'ère de la base) : la garde (C) de T6 se lève, et la fusion intelligente façon Procreate devient possible.
+   Le symétrique (ii) demanderait en plus un masque restreint aux ères ≥ plancher. Le stencil n'est pas échantillonnable en WebGL2, il faudrait donc re-rendre ces ères de la base dans `clipTex`, une passe de plus seulement pour ces configurations. On peut aussi garder le refus (ii) d'A.
+   Précédent dans le code : tiles.ts (A44) pose déjà le stencil en GL direct par lot (lier la cible, `stencilFunc`/`Op`/`Mask`, `render`, puis `resetState`). Pixi ne touche au stencil qu'aux changements de cible et par ses masques, que l'app n'utilise pas.
+   Moteurs à faire honorer (leçon 192) :
+   - le champ de chunks (marqueurs d'état dans les conteneurs d'ère, par exemple des `RenderContainer` qui posent le GL entre les draws) ;
+   - les meshes individuels (doux, récents, aplats, images, loupe en zoom profond, trait vif) ;
+   - les tuiles : l'étiquette d'ère doit tenir dans les bits restants ; BIT_BASE en prend un, il reste 7 bits, soit 127 ères par calque, avec plafond et refus au-delà ;
+   - legacy, export, vignettes, rejeu ;
+   - la persistance (`plancherVerrou`, format v2, comme `plancher`).
+   Découpage proposé :
+   - B0, un spike : un marqueur `RenderContainer` garde-t-il son ordre au milieu des meshes non batchés, et Pixi ne remet-il rien à zéro en cours de passe ? Mesure du coût.
+   - B1, les données et la persistance, plus la dérivation des ères unifiée (gommes + verrous).
+   - B2, les chunks.
+   - B3, les meshes individuels.
+   - B4, les tuiles.
+   - B5, legacy, export, vignettes, rejeu.
+   - B6, la fusion pose les planchers : A62 guéri, cuisson sur une base quelconque, lot intelligent.
+   - B7, le symétrique.
+C. Écarté : un RT par ère. Une ère coûterait autant qu'un calque, la fusion n'allègerait plus le rendu, et une bande native posée après la fusion devrait mordre chaque RT.
+D. Écarté : cuire le domaine dans la géométrie (booléens vectoriels sur des bords AA et translucides). Lourd, et inexact.
+
+RECOMMANDATION : A d'abord, une tranche courte. On ne laisse plus le dessin changer sans le dire, et le banc de cette tranche (les deux sondes ci-dessus) servira de test rouge à B. Ensuite B en chantier dédié, B0 en tête pour lever le seul vrai inconnu (le marqueur de stencil dans la passe Pixi). La question à poser à Reda avant A : accepte-t-il qu'« ombre au Verrou alpha → Fusionner sur le trait » refuse, avec « Combiner » proposé, le temps que B arrive ? S'il refuse ce coût, on attaque B directement et on laisse A de côté.
+</teammate-message>
+
+This came from another Clau

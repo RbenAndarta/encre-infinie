@@ -184,6 +184,14 @@ export interface EncreTraitMeta {
    * d'avant l'ouvrirait sans lui, et la bande y mordrait l'encre qu'elle épargnait.
    */
   plancher?: number
+  /**
+   * LE PLANCHER DE VERROU d'un objet sous Alpha Lock (constat A62,
+   * `ObjetCommun.plancherVerrou`) : l'`order` sous lequel l'encre de son calque
+   * ne lui sert plus de domaine. Absent sur tout objet posé à la main — un
+   * document sans fusion de Verrou alpha a un manifeste identique à l'octet.
+   * PRÉSENT, il fait écrire le fichier en v2, comme `plancher`.
+   */
+  plancherVerrou?: number
 }
 
 /**
@@ -213,6 +221,8 @@ export interface EncreAplatMeta {
   peinture: Peinture
   off: number
   n: number
+  /** Le plancher de verrou (A62), comme sur le trait — absent tant qu'il n'est pas posé. */
+  plancherVerrou?: number
 }
 
 /**
@@ -240,6 +250,8 @@ export interface EncreImageObjetMeta {
   h: number
   m: number[]
   filtre: FiltreImage
+  /** Le plancher de verrou (A62), comme sur le trait — absent tant qu'il n'est pas posé. */
+  plancherVerrou?: number
 }
 
 export type EncreStrokeMeta = EncreTraitMeta | EncreAplatMeta | EncreImageObjetMeta
@@ -540,7 +552,7 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
       metas.push({ ...stripPoints(s), id: i, off: taille, n: flottants.length })
       // Une bande à PLANCHER (A40) demande la v2, comme un canal d'opacité : un
       // lecteur v1 la relirait sans lui, en silence.
-      if (s.plancher !== undefined) version = ENCRE_VERSION_GENRES
+      if (s.plancher !== undefined || s.plancherVerrou !== undefined) version = ENCRE_VERSION_GENRES
     } else {
       version = Math.max(version, ENCRE_VERSION_GENRES)
       metas.push({ ...stripAnneaux(s), id: i, off: taille, n: flottants.length })
@@ -715,6 +727,7 @@ function stripImage(
   if (groupId !== undefined) m.groupId = groupId
   if (nd !== undefined && nd > 0) m.nd = nd
   if (objLock === true) m.objLock = true
+  if (s.plancherVerrou !== undefined) m.plancherVerrou = s.plancherVerrou
   return m
 }
 
@@ -737,6 +750,8 @@ function stripPoints(
   if (objLock === true) m.objLock = true
   // Le PLANCHER d'une bande (A40), au même régime : absent tant qu'il n'est pas posé.
   if (s.plancher !== undefined) m.plancher = s.plancher
+  // Le PLANCHER DE VERROU (A62), au même régime.
+  if (s.plancherVerrou !== undefined) m.plancherVerrou = s.plancherVerrou
   return m
 }
 
@@ -754,6 +769,7 @@ function stripAnneaux(
   if (groupId !== undefined) m.groupId = groupId
   if (nd !== undefined && nd > 0) m.nd = nd
   if (objLock === true) m.objLock = true
+  if (s.plancherVerrou !== undefined) m.plancherVerrou = s.plancherVerrou
   return m
 }
 
@@ -1012,6 +1028,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       points: new Float32Array(buf.buffer, buf.byteOffset + base + off, n),
       ...(opa !== undefined ? { opaOff: entier(r.opaOff, 0), opa } : {}),
       ...(plancher !== undefined ? { plancher } : {}),
+      ...plancherVerrouLu(r, `trait #${i}`, noter),
     })
   }
 
@@ -1322,6 +1339,22 @@ function metaSeule(s: EncreDocObjet): EncreStrokeMeta {
 }
 
 /**
+ * LE PLANCHER DE VERROU relu (A62) — un nombre fini dans [0, order de l'objet], sur
+ * un objet sous Alpha Lock qui n'est pas une gomme ; sinon écarté et NOMMÉ : l'objet peint alors sur
+ * tout son calque, comme posé là (leçon n°80). Une aide pour les trois genres.
+ */
+function plancherVerrouLu(r: Record<string, unknown>, quoi: string, noter: (msg: string) => void): { plancherVerrou?: number } {
+  if (r.plancherVerrou === undefined) return {}
+  const p = r.plancherVerrou
+  // Au plus l'`order` de l'objet : un plancher au-dessus de lui (fichier hostile)
+  // ouvrirait une ère pour rien (cf. `poserPlancherVerrou`).
+  const order = typeof r.order === 'number' ? r.order : -1
+  if (typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= order && booleen(r.alock) && !booleen(r.erase)) return { plancherVerrou: p }
+  noter(`${quoi} : plancher de verrou illisible (${String(p)}${typeof p === 'number' && p > order ? ', au-dessus de l’objet' : ''}) — ignoré, l’objet peint sur tout son calque`)
+  return {}
+}
+
+/**
  * RELIT UNE IMAGE (calque-image T2) — la défense de l'aplat : chaque champ avec
  * son usine, et ce qui rendrait la GÉOMÉTRIE fausse (homographie non finie ou
  * dégénérée, empreinte mal formée) l'écarte en la NOMMANT. Son ORIGINAL n'est
@@ -1358,6 +1391,7 @@ function lireImageObjet(
     h: r.h as number,
     m,
     filtre: r.filtre === 'net' || r.filtre === 'bicubique' ? r.filtre : 'lisse',
+    ...plancherVerrouLu(r, `image #${i}`, noter),
   }
 }
 
@@ -1416,6 +1450,7 @@ function lireAplat(
     n,
     anneaux,
     debutsAnneaux: debuts,
+    ...plancherVerrouLu(r, `aplat #${i}`, noter),
   }
 }
 
