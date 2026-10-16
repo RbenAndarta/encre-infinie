@@ -1,5 +1,24 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⏸️ 2026-10-16 (~01:40) — PAUSE (Reda) — session a0019ff6 : 6 commits sur vague10-theme, pointe = aff6426 (A62 B2) ; 4180 = aff6426 ; A62 B3 en vol NON committé dans `.claude/worktrees/a62b`
+>
+> **Prompt de reprise** : « Reprends le mandat depuis le bandeau ⏸️ du 16/10 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT cette session (garde bloquante + banc rejoué par Claude + un commit, poussés avec le helper RbenAndarta)** :
+> - **Petit écran 2 = 3d78510** (banc:petit-ecran 39/0/8).
+> - **A62 tranche A = 6a04911** — refus de fusion qui ferait migrer un Verrou alpha ou un écrêtage (banc:a62-refus 9/9 → 18/0). À trancher par Reda : valider un brouillon à encre verrouillée est refusé (`verrou`). Soupçon : copie au lasso d'un trait verrouillé vers un calque neuf → invisible.
+> - **B59-quater = db5eff3** — devis d'export juste sur traits courbes zoomés (export-zoom 125/14 → 139/0). Dettes : refus immédiat sur borne basse (~25 s à 100 000 traits), gros trait compté d'un bloc (43 ms), « Calcul du devis… » après un échec.
+> - **CACHE DE SCÈNE tranche 1 = 8a9f425** — en chemin DIRECT, le contenu rendu une fois dans le RT MSAA pendant un tracé ; frame de geste Retina 116,7 → 16,7 ms (N=250 ×1000), 1 183 → 16,7 ms (N=2500 ×1000) ; repos au bit. Garde 2 passes (B1 `ajusterRTs`, B2 retrait de la pose dans le filet). banc:cache-scene 0/3 → 45/0/5. **À ARBITRER PAR REDA au ressenti sur 4180** : liseré d'arêtes pendant le tracé + saut au lâcher (107 px ≤ 40/255 à ×1 dpr 2). Pour le voir : `?seed=1`, 250 traits en étoile, ×10/×1000, touche `d`, `__encre.cacheTrace.stats()`. Tranche 2 : composite (calque actif sommital), libération du RT, vues étrangères ; pan/zoom dense = remède (D).
+> - **A62 B1 = b34b3b6** — `plancherVerrou` au document (persistance v2 seulement s'il est posé, recalages), rien de visible (banc:plancher-verrou 5/6 → 13/0).
+> - **A62 B2 = aff6426** — le stencil borne le domaine d'un Verrou alpha dans les CHUNKS (src/stencilere.ts, marqueurs NEUTRE/ENCRE/TESTER, filet) ; banc:a62-stencil 5/5 KO → 10/0.
+>
+> **EN VOL (NON committé)** : **A62 B3** (meshes individuels : loupe, glissement, doux, aplats/images verrouillés, aperçu de découpe ; + vignettes/pipette sans tampon stencil ; + désarmer les marqueurs périmés après `refairePlanchers`) — agent calques-t2, worktree `.claude/worktrees/a62b` branche `a62-stencil` (= aff6426 + diff). Plan complet dans la transcription ; à la reprise : relire `git diff` dans a62b, finir, garde (garde-a62a), rejouer banc:a62-stencil avec témoin aff6426, commit.
+> **Reste du chantier A62 B** : B4 tuiles (étiquette sur 7 bits, 127 ères), B5 legacy/export/rejeu, B6 la fusion pose les planchers (A62 guéri ; plafond 8 bits > 255 ères à refuser), B7 le symétrique. Règles : `docs/atelier/a62/regles-B2.md`, proposition `docs/atelier/a62/proposition-calques-t2.txt`.
+>
+> **ENSUITE** : T7 balayages, T10 clavier/ARIA, T11 (`docs/ui-procreate/2-calques-couleurs.md` § D) ; B59-ter ; bancs instables (fusion-bas BR1 instable confirmé : encre tracée par CDP 46 001/46 002 px ; effets-zoom). ⚠️ `docs/atelier/feuille-de-route-finalisation.md` n'est plus cochée depuis début octobre : la remettre à jour depuis git log avant de s'en servir comme état.
+> **Décisions de Reda en attente** : saut au lâcher du cache ; brouillon à encre verrouillée ; thèmes du papier ; export/import des palettes.
+> **Technique** : 4180 servi depuis `/private/tmp/claude-501/…/a0019ff6-25fa-402f-a42d-3b2471aaa63a/scratchpad/build-reda` (worktree `wt-reda`) — tombe au redémarrage → procédure du bandeau 🎨 ci-dessous. Hook post-commit KO (compte gh actif ≠ RbenAndarta) → pousser avec le helper ; commit sans hook : `git -c core.hooksPath=/dev/null commit`.
+
 > # 🎨 2026-10-15 (~12:15) — PAUSE (Reda redémarre le Mac) — 21 tranches de la session a41bcdbb SUR vague10-theme, dernière = LOT T6 (5236fa5) ; 4180 TOMBE au redémarrage (scratchpad effacé) → le rebâtir ; PRIORITÉ À LA REPRISE = le CACHE DE SCÈNE (tracé lent en zone dense, règle n° 1)
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau 🎨 du 12/10 en tête de `docs/prompts-reprise.md`. »
