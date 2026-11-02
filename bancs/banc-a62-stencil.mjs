@@ -32,15 +32,34 @@
  *  S5 · l'état GL après la frame : stencil éteint, masque plein — CONTRE-PREUVE :
  *       le filet sauté (`filetSabote`) le laisse sale.
  *
+ * ═══ B3 — LES MESHES INDIVIDUELS (même scène) ═══
+ *  G · GLISSEMENT de la diagonale seule (+40 px, posé tenu) : la sonde décalée
+ *      reste bleue PENDANT le geste, et après le relâché ;
+ *  L · LOUPE ×2·10⁶ centrée sur la sonde : le pixel central reste bleu ;
+ *  A · APERÇU DE DÉCOUPE (lasso à cheval sur la diagonale, découpe en attente) :
+ *      la sonde reste bleue ;
+ *  V · la VIGNETTE du calque fusionné : moins de vert qu'avec le fichier SANS
+ *      plancher (le débord n'y reparaît pas — l'extraction de Pixi n'a pas de
+ *      stencil, la cible gardée si) ;
+ *  P · la PIPETTE sur le calque actif (⌥⇧) à la sonde : bleu ;
+ *  E · aucun marqueur ne FUIT : même compte avant et après les gestes ;
+ *  D · une seconde scène où la diagonale est un trait DOUX (Aérographe) sous
+ *      verrou : sonde bleue avec la clef, verte sans (contre-preuve).
+ *  `BANC_LEGACY=1` : tout se rejoue en `?legacy=1` (aucun champ : tout est mesh
+ *  individuel) ; S3 y lit l'encadrement dans le conteneur des meshes ; V n'y est
+ *  pas joué (le legacy n'extrait aucune vignette, avant comme après B3).
+ *
  * Usage : `ENCRE_URL=http://127.0.0.1:42xx/ node bancs/banc-a62-stencil.mjs`
  */
 
 import zlib from 'node:zlib'
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { choisirOutil, obstacle, reglerOpacite, reglerTaille } from './pilote.mjs'
 
 const URL_TESTE = process.env.ENCRE_URL
 if (!URL_TESTE) throw new Error('ENCRE_URL obligatoire (jamais 5173 ni 4180)')
+const LEGACY = process.env.BANC_LEGACY === '1'
+const QUERY = LEGACY ? '?legacy=1' : ''
 const W = 1280
 const H = 800
 const FEN = { x: 380, y: 250, width: 520, height: 310 }
@@ -52,6 +71,11 @@ const SONDE = [801, 330]
 /** Le trait natif de S4 : sur la barre du haut, hors des verticales et de la diagonale. */
 const NATIF = [600, 330, 700, 330]
 const SONDE_NATIF = [650, 330]
+/** Section B : deux bandes de gomme pixel qui passent par la SONDE et MORDENT
+ * chacune la verticale orange de droite (x = 760) — une bande qui ne mord
+ * aucune encre de son calque n'est pas gardée (1er jet du banc : 1 bande sur 2). */
+const BANDES = [[748, 290, 830, 352], [740, 380, 830, 300]]
+const TITRE_GOMME_PIXEL = 'Efface au passage, comme un pinceau (façon Procreate)'
 const TAILLE = 25
 const FONDU_MS = 450
 const SEUIL_PX = 8
@@ -59,6 +83,19 @@ const PX_LISSAGE = 32
 const MOY_LISSAGE = 0.02
 
 const E = (page, fn, arg) => page.evaluate(fn, arg)
+
+/** La gomme en mode PIXEL (même chemin que banc:gomme-regle). */
+async function gommePixel(page) {
+  await choisirOutil(page, 'gomme')
+  await page.click('#btn-gomme')
+  await page.waitForTimeout(150)
+  await page.click(`button[title="${TITRE_GOMME_PIXEL}"]`)
+  await page.waitForTimeout(120)
+  await page.click('#btn-gomme')
+  await page.waitForTimeout(150)
+  await frame(page, 2)
+  return E(page, () => window.__encre.tools.eraserMode)
+}
 
 async function tracer(page, cdp, [x0, y0, x1, y1]) {
   const pts = segment(x0, y0, x1, y1, 24, 0.5)
@@ -144,6 +181,9 @@ function fusionner(b64, T, M, avecPlancher) {
   for (const s of deM) {
     s.layerId = T
     if (avecPlancher && s.alock === true && s.erase !== true) s.plancherVerrou = bas
+    // La fusion réelle (A40) pose aussi le plancher des GOMMES de la source :
+    // elles ne mordent plus que l'encre venue avec elles (section B).
+    if (avecPlancher && s.erase === true) s.plancher = bas
   }
   f.man.layers = f.man.layers.filter((l) => l.id !== M)
   f.man.version = Math.max(2, f.man.version)
@@ -160,7 +200,7 @@ const encadrement = (page) => E(page, () => {
   const L = window.__encre.layers
   const sc = L.scenes.find((x) => L.planchersVerrouDe?.(x.rec.id).length > 0)
   if (!sc) return { trouve: false }
-  const conteneurs = [sc.chunks.layer, ...[...sc.eres.values()].flatMap((g) => g.root.children)]
+  const conteneurs = [sc.chunks.layer, sc.meshes, ...[...sc.eres.values()].flatMap((g) => g.root.children)]
   for (const c of conteneurs) {
     const k = [...c.children].map((e, i) => ({ e, i })).sort((a, b) => a.e.zIndex - b.e.zIndex || a.i - b.i).map((x) => x.e)
     const j = k.findIndex((e) => e.blendMode === 'alpha-lock')
@@ -178,24 +218,70 @@ const encadrement = (page) => E(page, () => {
   return { trouve: false }
 })
 
-await jouer('BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 — chunks)', async (j) => {
-  const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '' })
+/** Les marqueurs de stencil de toute la scène du calque verrouillé (fuites). */
+const nMarqueurs = (page) => E(page, () => {
+  const L = window.__encre.layers
+  let n = 0
+  const v = (c) => { for (const e of c.children) { if (e.renderPipeId === 'customRender') n++; else v(e) } }
+  for (const sc of L.scenes) v(sc.root)
+  return n
+})
+/** Le vert d'une vignette : pixels verts de la toile de la rangée du calque `id`. */
+const vertVignette = (page, id) => E(page, (x) => {
+  const L = window.__encre.layers
+  const rang = L.orderIndex(x)
+  const cv = document.querySelector(`#calques .rangée[data-stack="${rang}"]:not(.groupe) canvas`)
+  if (!cv) return null
+  const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data
+  let n = 0
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128 && d[i + 1] > d[i] + 40 && d[i + 1] > d[i + 2] + 30) n++
+  return n
+}, id)
+/** La pipette sur le CALQUE ACTIF (⌥⇧ tenus) au point écran. */
+async function pipette(page, [x, y]) {
+  await page.mouse.move(x, y)
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('Shift')
+  await page.mouse.move(x + 1, y)
+  await page.mouse.move(x, y)
+  await frame(page, 4)
+  const hex = await E(page, () => window.__encre.pipette().hex)
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('Alt')
+  await frame(page, 2)
+  return hex
+}
+const natureHex = (h) => (typeof h === 'string' && h.length === 7 ? nature([1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))) : 'rien')
+
+/** La scène : T (barres bleues), M (verticales orange, Verrou alpha, diagonale
+ * verte sous le verrou — `doux` : à l'Aérographe). Rend T, M et la référence. */
+async function construire(page, cdp, doux) {
+  await choisirOutil(page, 'technique')
+  await reglerTaille(page, TAILLE)
+  await reglerOpacite(page, 1)
+  await E(page, () => window.__encre.layerHooks.onAdd())
+  const T = await E(page, () => window.__encre.layers.activeId)
+  await touche(page, '3')
+  for (const b of BARRES) await tracer(page, cdp, b)
+  await E(page, () => window.__encre.layerHooks.onAdd())
+  const M = await E(page, () => window.__encre.layers.activeId)
+  await touche(page, '5')
+  for (const o of ORANGES) await tracer(page, cdp, o)
+  await E(page, (id) => window.__encre.layerHooks.onAlphaLock(id), M)
+  if (doux) {
+    await choisirOutil(page, 'aerographe')
+    await reglerTaille(page, 40)
+  }
+  await touche(page, '4')
+  await tracer(page, cdp, DIAGONALE)
+  if (doux) await choisirOutil(page, 'technique')
+  return { T, M, ref: await capture(page, cdp) }
+}
+
+await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels${LEGACY ? ', LEGACY' : ''})`, async (j) => {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
   try {
-    await choisirOutil(page, 'technique')
-    await reglerTaille(page, TAILLE)
-    await reglerOpacite(page, 1)
-    await E(page, () => window.__encre.layerHooks.onAdd())
-    const T = await E(page, () => window.__encre.layers.activeId)
-    await touche(page, '3')
-    for (const b of BARRES) await tracer(page, cdp, b)
-    await E(page, () => window.__encre.layerHooks.onAdd())
-    const M = await E(page, () => window.__encre.layers.activeId)
-    await touche(page, '5')
-    for (const o of ORANGES) await tracer(page, cdp, o)
-    await E(page, (id) => window.__encre.layerHooks.onAlphaLock(id), M)
-    await touche(page, '4')
-    await tracer(page, cdp, DIAGONALE)
-    const ref = await capture(page, cdp)
+    const { T, M, ref } = await construire(page, cdp, false)
     j.cas('prémisse : la référence (deux calques) — la sonde est BLEUE, le vert ne se voit que sur l’orange', 'bleu',
       nature(pixel(ref, SONDE)), nature(pixel(ref, SONDE)) === 'bleu')
 
@@ -208,6 +294,12 @@ await jouer('BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 — chunks)',
     const sans = await capture(page, cdp)
     j.cas('CONTRE-PREUVE — fusionné SANS plancher, la sonde lue « bleue »', 'bleu (doit tomber)',
       nature(pixel(sans, SONDE)), nature(pixel(sans, SONDE)) === 'bleu', { contrePreuve: true })
+    await page.click('#btn-calques')
+    await page.waitForTimeout(1500)
+    await frame(page, 10)
+    const vertSans = await vertVignette(page, await E(page, () => window.__encre.layers.activeId))
+    await page.click('#btn-calques')
+    await frame(page, 4)
 
     /* S1 — avec la clef */
     const im = await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
@@ -261,8 +353,220 @@ await jouer('BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 — chunks)',
       [nature(pixel(annule, SONDE_NATIF)), nature(pixel(retabli, SONDE_NATIF)), nature(pixel(retabli, SONDE))],
       nature(pixel(annule, SONDE_NATIF)) === 'bleu' && nature(pixel(retabli, SONDE_NATIF)) === 'vert' && nature(pixel(retabli, SONDE)) === 'bleu')
 
+    await touche(page, 'Meta+z') // le trait natif de S4 s'en va : la scène de S1
+
+    /* ═══ B3 ═══ */
+    const marques0 = await nMarqueurs(page)
+    const fusionne = await E(page, () => window.__encre.layers.activeId)
+
+    /* V — la vignette */
+    await page.click('#btn-calques')
+    await page.waitForTimeout(1500)
+    await frame(page, 10)
+    const vertAvec = await vertVignette(page, fusionne)
+    await page.click('#btn-calques')
+    await frame(page, 4)
+    // Le legacy n'a pas de champ : `contentBounds` y est nul et la vignette
+    // n'est jamais extraite (comportement d'avant B3, inchangé).
+    if (LEGACY) j.nonJoue('V · la VIGNETTE du fusionné n’a plus le débord', `legacy : aucune vignette extraite (vert ${vertAvec} / ${vertSans})`)
+    else j.cas('V · la VIGNETTE du fusionné n’a plus le débord : moins de vert qu’avec le fichier sans plancher', 'avec < 0,8 × sans',
+      { avec: vertAvec, sans: vertSans }, vertAvec !== null && vertSans !== null && vertSans > 0 && vertAvec < 0.8 * vertSans)
+
+    /* P — la pipette sur le calque actif */
+    const hex = await pipette(page, SONDE)
+    j.cas('P · la PIPETTE (calque actif, ⌥⇧) à la sonde lit du BLEU', 'bleu', { hex, nature: natureHex(hex) }, natureHex(hex) === 'bleu')
+
+    /* G — le glissement de la diagonale seule */
+    const DX = 40
+    await choisirOutil(page, 'selection')
+    await geste(cdp, [[650, 407, 0.5], [650, 407, 0.5]], { type: 'pen' })
+    await frame(page, 3)
+    await choisirOutil(page, 'transform')
+    const centre = await E(page, () => { const p = window.__encre.poignees(); return p === null ? null : [(p.nw[0] + p.se[0]) / 2, (p.nw[1] + p.se[1]) / 2] })
+    const SONDE_G = [SONDE[0] + DX, SONDE[1]]
+    if (centre !== null) {
+      const dep = [Math.round(centre[0]), Math.round(centre[1])]
+      await geste(cdp, segment(dep[0], dep[1], dep[0] + DX, dep[1], 8, 0.6), { type: 'pen', sansRelache: true })
+      await frame(page, 3)
+      const pendant = await capture(page, cdp)
+      const marquesPendant = await nMarqueurs(page)
+      await relacher(cdp, dep[0] + DX, dep[1])
+      await frame(page, 4)
+      const lache = await capture(page, cdp)
+      j.cas('G · GLISSEMENT de la diagonale (+40 px) : la sonde décalée reste BLEUE pendant le geste et après', 'bleu · bleu',
+        { pendant: nature(pixel(pendant, SONDE_G)), lache: nature(pixel(lache, SONDE_G)), marquesPendant },
+        nature(pixel(pendant, SONDE_G)) === 'bleu' && nature(pixel(lache, SONDE_G)) === 'bleu')
+      await touche(page, 'Meta+z')
+      await frame(page, 4)
+      // Le même glissement une SECONDE fois : la tête posée au premier (le
+      // conteneur de meshes de l'ère, né du geste) est permanente ; rien d'autre
+      // ne doit s'accumuler d'un geste à l'autre.
+      const marquesG1 = await nMarqueurs(page)
+      await geste(cdp, segment(dep[0], dep[1], dep[0] + DX, dep[1], 8, 0.6), { type: 'pen' })
+      await frame(page, 4)
+      await touche(page, 'Meta+z')
+      await frame(page, 4)
+      const marquesG2 = await nMarqueurs(page)
+      j.cas('G · un second glissement n’ajoute AUCUN marqueur (pas d’accumulation par geste)', 'égal', { premier: marquesG1, second: marquesG2 }, marquesG1 === marquesG2)
+    } else j.cas('G · GLISSEMENT : boîte de sélection lisible', 'poignées', centre, false)
+    await touche(page, 'Escape')
+    await choisirOutil(page, 'technique')
+    const marquesG = await nMarqueurs(page)
+
+    /* A — l'aperçu de découpe (lasso à cheval) */
+    await choisirOutil(page, 'selection')
+    const boucle = [[785, 305], [835, 305], [835, 355], [785, 355], [785, 305]]
+    const pts = []
+    for (let k = 0; k < boucle.length - 1; k++) {
+      const [a, b] = [boucle[k], boucle[k + 1]]
+      for (let t = 0; t < 6; t++) pts.push([a[0] + ((b[0] - a[0]) * t) / 6, a[1] + ((b[1] - a[1]) * t) / 6, 0.5])
+    }
+    pts.push([785, 305, 0.5])
+    await geste(cdp, pts, { type: 'pen' })
+    await frame(page, 4)
+    const attente = await E(page, () => window.__encre.decoupeEnAttente())
+    const apercu = await capture(page, cdp)
+    j.cas('A · APERÇU DE DÉCOUPE (lasso à cheval sur la diagonale) : la sonde reste BLEUE', 'découpe en attente · bleu',
+      { attente: Array.isArray(attente) ? attente.length : attente, sonde: nature(pixel(apercu, SONDE)) }, nature(pixel(apercu, SONDE)) === 'bleu')
+    await touche(page, 'Escape')
+    await choisirOutil(page, 'technique')
+
+    /* L — la loupe */
+    const [wx, wy] = await E(page, ([x, y]) => window.__encre.camera.screenToWorld(x, y), SONDE)
+    await E(page, ([x, y]) => { const c = window.__encre.camera; c.x = c.tx = x; c.y = c.ty = y; c.zoom = c.tzoom = 2e6; c.dirty = true }, [wx, wy])
+    await frame(page, 14)
+    const loupe = await page.screenshot({ type: 'png', clip: { x: W / 2 - 2, y: H / 2 - 2, width: 4, height: 4 } })
+    const nLoupes = await E(page, () => window.__encre.strokes.filter((s) => !s.deleted && s.loupe).length)
+    const centrePx = await E(page, async (src) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + src; await img.decode()
+      const cv = document.createElement('canvas'); cv.width = 4; cv.height = 4
+      const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return [...c.getImageData(2, 2, 1, 1).data].slice(0, 3)
+    }, loupe.toString('base64'))
+    await E(page, () => { const c = window.__encre.camera; c.x = c.tx = 0; c.y = c.ty = 0; c.zoom = c.tzoom = 1; c.dirty = true })
+    await frame(page, 8)
+    j.cas('L · LOUPE ×2·10⁶ centrée sur la sonde : le pixel central reste BLEU', 'bleu · loupes > 0', { centre: nature(centrePx), loupes: nLoupes },
+      nature(centrePx) === 'bleu' && nLoupes > 0)
+
+    /* E — l'état GL et les fuites */
+    await frame(page, 6)
+    const gF = await glEtat(page)
+    const marques1 = await nMarqueurs(page)
+    j.cas('E · après aperçu de découpe et loupe : état GL propre, et AUCUN marqueur n’a fui', `propre · ${marquesG} marqueurs (après G)`,
+      { gl: gF, debut: marques0, apresG: marquesG, fin: marques1 }, gF.test === false && (gF.masque & 0xff) === 0xff && marques1 === marquesG && marquesG - marques0 <= 2)
+
     j.cas('aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
   } finally {
     await fermer()
+  }
+
+  /* B — DEUX BANDES À PLANCHER sous LOUPE (garde B3, bloquant 1). En zoom
+   * profond, les bandes visibles vont dans `dragEraseHostFor`, un conteneur NON
+   * trié : encadrée là, la 1re bande posait une ENCRE (rang de l'ère) devant la
+   * 2e, qui MARQUAIT alors son empreinte — le TESTER du trait verrouillé passait
+   * dessus, sur l'encre de l'ère d'avant. Les deux bandes passent par la sonde,
+   * plus ANCIENNES que la diagonale (elles ne la mordent pas). */
+  if (LEGACY) j.nonJoue('B · deux bandes à plancher sous LOUPE', 'legacy : ni loupe ni conteneur de bandes glissées (dragErase)')
+  else {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
+    try {
+      await choisirOutil(page, 'technique')
+      await reglerTaille(page, TAILLE)
+      await reglerOpacite(page, 1)
+      await E(page, () => window.__encre.layerHooks.onAdd())
+      const T = await E(page, () => window.__encre.layers.activeId)
+      await touche(page, '3')
+      for (const b of BARRES) await tracer(page, cdp, b)
+      await E(page, () => window.__encre.layerHooks.onAdd())
+      const M = await E(page, () => window.__encre.layers.activeId)
+      await touche(page, '5')
+      for (const o of ORANGES) await tracer(page, cdp, o)
+      const mode = await gommePixel(page)
+      await reglerTaille(page, TAILLE)
+      for (const b of BANDES) await tracer(page, cdp, b)
+      await choisirOutil(page, 'technique')
+      await reglerTaille(page, TAILLE)
+      await E(page, (id) => window.__encre.layerHooks.onAlphaLock(id), M)
+      await touche(page, '4')
+      await tracer(page, cdp, DIAGONALE)
+      const ref = await capture(page, cdp)
+      await E(page, () => window.__encre.encreExporter(false))
+      const b64 = await E(page, () => window.__encre.encreOctets())
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
+      await frame(page, 6)
+      const avec = await capture(page, cdp)
+      const pre = await E(page, () => {
+        const v = window.__encre.strokes.filter((s) => !s.deleted)
+        return {
+          bandes: v.filter((s) => s.erase && (s.plancher ?? 0) > 0).length,
+          verrou: v.filter((s) => s.alphaLocked && (s.plancherVerrou ?? 0) > 0).length,
+        }
+      })
+      j.cas('B · prémisse : gomme PIXEL, deux bandes à plancher et la diagonale verrouillée relues ; la sonde est BLEUE à ×1 (référence et fusionné)', 'pixel · 2 · 1 · bleu · bleu',
+        { mode, ...pre, ref: nature(pixel(ref, SONDE)), fusionne: nature(pixel(avec, SONDE)) },
+        mode === 'pixel' && pre.bandes === 2 && pre.verrou === 1 && nature(pixel(ref, SONDE)) === 'bleu' && nature(pixel(avec, SONDE)) === 'bleu')
+      const [wx, wy] = await E(page, ([x, y]) => window.__encre.camera.screenToWorld(x, y), SONDE)
+      await E(page, ([x, y]) => { const c = window.__encre.camera; c.x = c.tx = x; c.y = c.ty = y; c.zoom = c.tzoom = 2e6; c.dirty = true }, [wx, wy])
+      await frame(page, 14)
+      const shot = await page.screenshot({ type: 'png', clip: { x: W / 2 - 2, y: H / 2 - 2, width: 4, height: 4 } })
+      const bandesLoupe = await E(page, () => window.__encre.strokes.filter((s) => !s.deleted && s.erase && s.loupe).length)
+      const centre = await E(page, async (src) => {
+        const img = new Image(); img.src = 'data:image/png;base64,' + src; await img.decode()
+        const cv = document.createElement('canvas'); cv.width = 4; cv.height = 4
+        const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return [...c.getImageData(2, 2, 1, 1).data].slice(0, 3)
+      }, shot.toString('base64'))
+      j.cas('B · LOUPE ×2·10⁶ sur la sonde, DEUX bandes à plancher sous loupe : le pixel central reste BLEU (garde de NON-RÉGRESSION : vert aussi avant le correctif, Pixi trie ce conteneur implicitement)', 'bleu · 2 bandes en loupe',
+        { centre: nature(centre), bandesLoupe }, nature(centre) === 'bleu' && bandesLoupe === 2)
+      // La STRUCTURE (garde B3, 2e passe) : le conteneur des bandes d'une ère tient
+      // ses bandes et sa SEULE tête — aucun marqueur entre deux bandes, quel que soit
+      // le tri (implicite chez Pixi 8.19 dès un zIndex non nul : ne pas en dépendre).
+      const struct = await E(page, () => {
+        const L = window.__encre.layers
+        const out = []
+        for (const sc of L.scenes) for (const g of sc.eres.values()) {
+          if (!g.dragErase) continue
+          const k = [...g.dragErase.children]
+          out.push({ bandes: k.filter((e) => e.renderPipeId !== 'customRender').length, marqueurs: k.filter((e) => e.renderPipeId === 'customRender').length })
+        }
+        return out
+      })
+      const cible = struct.find((x) => x.bandes >= 2)
+      j.cas('B · STRUCTURE : le conteneur des bandes de l’ère tient ses 2 bandes et sa SEULE tête (aucun encadrement de bande)', '2 bandes · 1 marqueur',
+        struct, cible !== undefined && cible.marqueurs === 1)
+      await E(page, () => { const c = window.__encre.camera; c.x = c.tx = 0; c.y = c.ty = 0; c.zoom = c.tzoom = 1; c.dirty = true })
+      await frame(page, 8)
+      const gB = await glEtat(page)
+      j.cas('B · état GL propre', 'propre', gB, gB.test === false && (gB.masque & 0xff) === 0xff)
+      j.cas('B · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* D — le trait DOUX sous verrou (Aérographe) */
+  {
+    // `labo=1` : l'Aérographe est une brosse expérimentale (D1), hors de la grille sans lui.
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: (QUERY ? QUERY + '&' : '?') + 'labo=1' })
+    try {
+      const { T, M, ref } = await construire(page, cdp, true)
+      const doux = await E(page, () => window.__encre.strokes.some((s) => !s.deleted && s.alphaLocked && s.brush?.couverture !== undefined))
+      j.cas('D · prémisse : la diagonale est un trait DOUX sous verrou, la sonde de la référence est bleue', 'doux · bleu',
+        { doux, sonde: nature(pixel(ref, SONDE)) }, doux && nature(pixel(ref, SONDE)) === 'bleu')
+      await E(page, () => window.__encre.encreExporter(false))
+      const b64 = await E(page, () => window.__encre.encreOctets())
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, false))
+      await frame(page, 6)
+      const sansD = await capture(page, cdp)
+      j.cas('CONTRE-PREUVE — DOUX fusionné sans plancher, la sonde lue « bleue »', 'bleu (doit tomber)', nature(pixel(sansD, SONDE)),
+        nature(pixel(sansD, SONDE)) === 'bleu', { contrePreuve: true })
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
+      await frame(page, 6)
+      const avecD = await capture(page, cdp)
+      j.cas('D · DOUX fusionné AVEC le plancher : la sonde reste BLEUE', 'bleu', nature(pixel(avecD, SONDE)), nature(pixel(avecD, SONDE)) === 'bleu')
+      const gD = await glEtat(page)
+      j.cas('D · état GL propre', 'propre', gD, gD.test === false && (gD.masque & 0xff) === 0xff)
+      j.cas('D · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
   }
 })

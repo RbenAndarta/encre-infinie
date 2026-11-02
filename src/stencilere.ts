@@ -1,4 +1,5 @@
-import { RenderContainer, type Renderer } from 'pixi.js'
+import { RenderContainer, type Container, type Renderer } from 'pixi.js'
+import { ORDER_UNIT } from './order'
 
 /**
  * LE DOMAINE D'UN VERROU ALPHA PAR LE STENCIL (constat A62, chantier B).
@@ -92,4 +93,83 @@ export function sousFilet<T>(renderer: Renderer, fn: () => T): T {
   } finally {
     leverStencil(renderer)
   }
+}
+
+/**
+ * L'ENCADREMENT D'UN MESH INDIVIDUEL (B3) — loupe, glissement, verrou
+ * d'épaisseur, legacy, doux, aperçu de découpe : deux marqueurs FRÈRES, dans le
+ * même parent (trié par zIndex), à ±⅛ de créneau du mesh. Rien d'autre ne tombe
+ * entre eux et lui : les meshes d'un conteneur sont à leur `order` (multiples
+ * d'un créneau, `ORDER_UNIT`), les doux et hors champ du flux à +½ créneau.
+ *
+ * Le NETTOYAGE est central : l'événement `removed` du mesh (démontage,
+ * destruction, re-parentage vers un AUTRE parent) retire et détruit ses
+ * marqueurs. Un `addChild` vers le MÊME parent ne l'émet pas (Pixi 8.19) : c'est
+ * sans conséquence, `encadrer` commence par `desencadrer`. Chaque site de POSE
+ * ré-encadre donc après son `addChild`, et aucun site de destruction n'a à y
+ * penser.
+ */
+const encadrements = new WeakMap<Container, [RenderContainer, RenderContainer, () => void]>()
+
+export function encadrer(obj: Container, avant: RenderContainer, apres: RenderContainer): void {
+  desencadrer(obj)
+  const parent = obj.parent
+  if (parent === null) {
+    avant.destroy()
+    apres.destroy()
+    return
+  }
+  avant.zIndex = obj.zIndex - 0.125 / ORDER_UNIT
+  apres.zIndex = obj.zIndex + 0.125 / ORDER_UNIT
+  // Un parent NON trié (garde B3) ignore le zIndex : l'index fait alors foi,
+  // `avant` juste devant le mesh et `apres` juste derrière. Trié, le tri tranche.
+  const i = parent.getChildIndex(obj)
+  parent.addChildAt(avant, i)
+  parent.addChildAt(apres, i + 2)
+  const quitter = (): void => desencadrer(obj)
+  obj.once('removed', quitter)
+  encadrements.set(obj, [avant, apres, quitter])
+}
+
+export function desencadrer(obj: Container): void {
+  const e = encadrements.get(obj)
+  if (e === undefined) return
+  encadrements.delete(obj)
+  obj.off('removed', e[2])
+  for (const m of [e[0], e[1]]) {
+    m.removeFromParent()
+    m.destroy()
+  }
+}
+
+/** Le marqueur posé en TÊTE d'un conteneur (meshes, bandes déplacées), s'il y en a un. */
+const tetes = new WeakMap<Container, RenderContainer>()
+
+/**
+ * Pose (une fois) le marqueur de TÊTE d'un conteneur : trié (zIndex très bas) ou
+ * non (index 0). Les meshes d'une ère n'héritent ainsi jamais de l'état laissé
+ * par l'ère d'avant (une ère sans chunk n'a pas de conteneur de champ pour le
+ * rouvrir).
+ */
+export function poserTete(c: Container, m: () => RenderContainer): void {
+  if (tetes.has(c)) return
+  const t = m()
+  if (c.sortableChildren) {
+    t.zIndex = -1e15
+    c.addChild(t)
+  } else c.addChildAt(t, 0)
+  tetes.set(c, t)
+}
+
+/** Le conteneur a-t-il déjà sa tête ? (une lecture de WeakMap) */
+export function aTete(c: Container): boolean {
+  return tetes.has(c)
+}
+
+export function retirerTete(c: Container): void {
+  const t = tetes.get(c)
+  if (t === undefined) return
+  tetes.delete(c)
+  t.removeFromParent()
+  t.destroy()
 }

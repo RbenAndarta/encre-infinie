@@ -20,7 +20,8 @@ import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
 import { ereDe as ereDansPlanchers } from './order'
-import { sousFilet } from './stencilere'
+import { aTete, marqueurStencil, poserTete, retirerTete, sousFilet } from './stencilere'
+import { rangSous } from './order'
 
 export type { BlendKind } from './blendmodes'
 
@@ -1210,7 +1211,18 @@ export class LayerStack {
    * ordres, qui les a recalés) — en place, les champs gardent leurs références. */
   refairePlanchers(strokes: readonly StrokeRec[]): void {
     for (const pl of this.planchers.values()) pl.length = 0
+    const avaient = [...this.planchersVerrou].filter(([, pl]) => pl.length > 0).map(([id]) => id)
     for (const pl of this.planchersVerrou.values()) pl.length = 0
+    try {
+      this.refaireDepuis(strokes)
+    } finally {
+      // Un calque qui n'a PLUS de plancher de verrou est désarmé (B3) : ses
+      // champs et ses têtes de conteneur perdent leurs marqueurs.
+      for (const id of avaient) if (!this.verrouille(id)) this.desarmer(id)
+    }
+  }
+
+  private refaireDepuis(strokes: readonly StrokeRec[]): void {
     for (const s of strokes) {
       if (s.forme === undefined && s.erase && s.plancher !== undefined) this.ajouterPlancher(s.layerId, s.plancher)
       // Le PLANCHER DE VERROU (A62) ouvre une ère lui aussi : l'étiquette que le
@@ -1247,9 +1259,42 @@ export class LayerStack {
     return (this.planchersVerrou.get(layerId)?.length ?? 0) > 0
   }
 
-  /** Un rendu de la racine d'un calque, sous filet s'il pose des marqueurs. */
-  sousFiletSi<T>(layerId: number, fn: () => T): T {
-    return this.verrouille(layerId) ? sousFilet(this.renderer, fn) : fn()
+  /**
+   * L'EXTRACTION D'UNE RACINE VERROUILLÉE (A62, B3) — vignettes et pipette.
+   * `extract` de Pixi re-rend la racine dans une texture SANS tampon de stencil
+   * (`generateTexture`) : les marqueurs n'y testent rien, et le débord d'un
+   * Verrou alpha y reparaissait. Une racine à planchers de verrou se rend donc
+   * ici, dans UNE cible gardée (depth + stencil, comme `msaaRT`), cadrée comme
+   * `generateTexture` la cadre (translation de −frame, même arrondi) ; `null`
+   * pour toute autre racine — l'extraction de Pixi, exactement comme avant.
+   * La texture rendue est une VUE sur la cible : l'appelant la lit tout de suite
+   * et la détruit sans sa source.
+   */
+  extraireRacineVerrouillee(layerId: number, frame: Rectangle, resolution: number): Texture | null {
+    const sc = this.byId.get(layerId)
+    if (sc === undefined || !this.verrouille(layerId)) return null
+    const w = Math.max(frame.width, 1 / resolution) | 0
+    const h = Math.max(frame.height, 1 / resolution) | 0
+    const rt = (this.cibleExtraction ??= new RenderTarget({
+      width: w, height: h, resolution, colorTextures: 1, depth: true, stencil: true,
+      antialias: this.renderer.view.antialias,
+    }))
+    if (rt.width !== w || rt.height !== h || rt.resolution !== resolution) rt.resize(w, h, resolution)
+    const transform = new Matrix().translate(-frame.x, -frame.y)
+    sousFilet(this.renderer, () => this.renderer.render({ container: sc.root, target: rt, clear: true, clearColor: [0, 0, 0, 0], transform }))
+    return new Texture({ source: rt.colorTexture })
+  }
+  private cibleExtraction: RenderTarget | null = null
+
+  /** Une vignette : par la cible gardée si la racine est verrouillée, sinon par Pixi. */
+  private extraireCanvas(sc: LayerScene, frame: Rectangle, resolution: number): HTMLCanvasElement {
+    const t = this.extraireRacineVerrouillee(sc.rec.id, frame, resolution)
+    if (t === null) return this.renderer.extract.canvas({ target: sc.root, frame, resolution }) as HTMLCanvasElement
+    try {
+      return this.renderer.extract.canvas(t) as HTMLCanvasElement
+    } finally {
+      t.destroy(false)
+    }
   }
 
   /** Enregistre un plancher de VERROU (idempotent) : une ère comme les autres,
@@ -1271,6 +1316,47 @@ export class LayerStack {
     if (sc === undefined) return
     sc.chunks.armerVerrous()
     for (const f of sc.chunksParNoeud.values()) f.armerVerrous()
+    this.armerTetes(sc)
+  }
+
+  /** Le RANG d'une ère (ou d'un plancher) dans son calque — l'étiquette de
+   * stencil (`stencilere.ts`), relue à chaque exécution des marqueurs. */
+  rangEre(layerId: number, p: number): number {
+    return p > 0 ? rangSous(this.planchersDe(layerId), p) : 0
+  }
+
+  /**
+   * LES TÊTES DES CONTENEURS DE MESHES (B3) d'un calque verrouillé : ENCRE de
+   * l'ère en tête de chaque conteneur de meshes individuels (une ère sans chunk
+   * n'a pas de champ pour rouvrir son encre), NEUTRE en tête de chaque conteneur
+   * de bandes déplacées (une bande ne marque rien). Idempotent.
+   */
+  private armerTetes(sc: LayerScene): void {
+    if (!this.verrouille(sc.rec.id)) return
+    const id = sc.rec.id
+    poserTete(sc.meshes, () => marqueurStencil('encre', () => 0))
+    if (sc.dragErase !== null) poserTete(sc.dragErase, () => marqueurStencil('neutre', () => 0))
+    for (const [p, g] of sc.eres) {
+      poserTete(g.meshes, () => marqueurStencil('encre', () => this.rangEre(id, p)))
+      if (g.dragErase !== null) poserTete(g.dragErase, () => marqueurStencil('neutre', () => 0))
+    }
+  }
+
+  /** Désarme un calque qui n'a plus de plancher de verrou (cf. `refairePlanchers`).
+   * Les ENCADREMENTS des meshes individuels déjà montés restent jusqu'à leur
+   * prochain remontage (`rebatirApresOrdres` les nettoie) : inertes — sans
+   * plancher, tout rang retombe à 0 (TESTER LEQUAL 0 passe, ENCRE 0 = neutre) —
+   * mais pas « au bit » la scène d'avant (garde B3, point 5). */
+  private desarmer(layerId: number): void {
+    const sc = this.byId.get(layerId)
+    if (sc === undefined) return
+    for (const f of this.champs(sc)) f.desarmerVerrous()
+    retirerTete(sc.meshes)
+    if (sc.dragErase !== null) retirerTete(sc.dragErase)
+    for (const g of sc.eres.values()) {
+      retirerTete(g.meshes)
+      if (g.dragErase !== null) retirerTete(g.dragErase)
+    }
   }
 
   /** L'ère d'un trait dans son calque (0 hors calque à planchers). */
@@ -1706,7 +1792,11 @@ export class LayerStack {
    * celui de son groupe d'ère, après tout ce qui dessine les ères plus basses. */
   meshHostFor(layerId: number, ere = 0): Container {
     const sc = this.byId.get(layerId) ?? this.scenes[0]!
-    return ere === 0 ? sc.meshes : this.groupeEre(sc, ere).meshes
+    const c = ere === 0 ? sc.meshes : this.groupeEre(sc, ere).meshes
+    // Calque verrouillé (A62) : la tête du conteneur, posée à sa naissance
+    // seulement (une lecture de Map, puis de WeakMap, sinon — garde B3).
+    if (this.verrouille(sc.rec.id) && !aTete(c)) this.armerTetes(sc)
+    return c
   }
 
   /**
@@ -1736,6 +1826,7 @@ export class LayerStack {
         g.dragErase.zIndex = 0
         g.root.addChild(g.dragErase)
       }
+      if (this.verrouille(sc.rec.id) && !aTete(g.dragErase)) this.armerTetes(sc)
       return g.dragErase
     }
     if (sc.dragErase === null) {
@@ -1747,6 +1838,7 @@ export class LayerStack {
       // sens).
       sc.root.addChildAt(sc.dragErase, 0)
     }
+    if (this.verrouille(sc.rec.id) && !aTete(sc.dragErase)) this.armerTetes(sc)
     return sc.dragErase
   }
 
@@ -2682,13 +2774,10 @@ export class LayerStack {
       let canvas: HTMLCanvasElement
       try {
         // Sous filet (A62) : l'extraction RE-REND la racine, marqueurs compris.
-        canvas = this.sousFiletSi(sc.rec.id, () => this.renderer.extract.canvas({
-          target: sc.root,
-          frame: new Rectangle(fx, fy, fw, fh),
+        canvas = this.extraireCanvas(sc, new Rectangle(fx, fy, fw, fh),
           // petit contenu re-rendu net (vectoriel), plafonné en largeur ET
           // en hauteur pour la mémoire (contenu filiforme vertical)
-          resolution: Math.min(VIGNETTE_W / fw, 352 / fh, 4),
-        })) as HTMLCanvasElement
+          Math.min(VIGNETTE_W / fw, 352 / fh, 4))
       } finally {
         this.surExtraction?.(false)
       }
@@ -2825,11 +2914,7 @@ export class LayerStack {
       this.surExtraction?.(true)
       try {
         for (const sc of members) {
-          const layerCanvas = this.sousFiletSi(sc.rec.id, () => this.renderer.extract.canvas({
-            target: sc.root,
-            frame,
-            resolution,
-          })) as HTMLCanvasElement
+          const layerCanvas = this.extraireCanvas(sc, frame, resolution)
           if (!composite) {
             composite = document.createElement('canvas')
             composite.width = layerCanvas.width

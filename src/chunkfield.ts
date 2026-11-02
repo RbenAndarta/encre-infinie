@@ -434,6 +434,22 @@ export class ChunkField {
     for (const list of this.entries.values()) for (const e of list) this.armerEntree(e)
   }
 
+  /**
+   * DÉSARME le champ (B3) : son calque n'a plus de plancher de verrou (une
+   * compaction les a tous emportés, `refairePlanchers`) — tous ses marqueurs
+   * partent, le champ redevient celui d'avant au bit.
+   */
+  desarmerVerrous(): void {
+    for (const [neutre, encre] of this.marquesEre.values()) {
+      neutre.removeFromParent()
+      neutre.destroy()
+      encre.removeFromParent()
+      encre.destroy()
+    }
+    this.marquesEre.clear()
+    for (const list of this.entries.values()) for (const e of list) this.retirerMarques(e)
+  }
+
   private armerEre(ere: number, c: Container): void {
     if (!this.verrouille || this.marquesEre.has(ere)) return
     const neutre = marqueurStencil('neutre', () => 0)
