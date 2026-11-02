@@ -6,7 +6,7 @@ import type { AplatRec, StrokeRec } from './types'
 import { trianglesAplat } from './aplat-rendu'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
-import { rangEre, sortIdsByLayerThenOrder } from './order'
+import { plancherVerrouDe, rangEre, rangSous, sortIdsByLayerThenOrder } from './order'
 
 /**
  * Champ lointain en tuiles raster (le « secret » des millions de traits) :
@@ -314,7 +314,8 @@ const ETAT_CLEAR_PROFONDEUR = new State()
  * 197/255 et 219/255 d'écart). Elle n'a qu'une texture pour tous les calques, et
  * son fond est opaque : aucune couverture à lire dans l'alpha. D'où le stencil :
  *  - `BIT_BASE`   : l'encre de la base de la chaîne d'écrêtage EN COURS ;
- *  - `BIT_PROPRE` : l'encre du calque EN COURS, pour ses traits verrouillés.
+ *  - l'ÉTIQUETTE D'ÈRE (ex-`BIT_PROPRE`, A62 B4) : l'encre du calque EN COURS,
+ *    ère par ère, pour ses traits verrouillés.
  * Une encre ne MARQUE son bit que là où elle passe aussi la profondeur : sous une
  * gomme (posée en tête de la plage, `gommesEnTete`), l'encre plus ancienne est
  * rejetée et ne marque rien — la couverture est celle de l'encre RESTÉE, comme de
@@ -324,27 +325,62 @@ const ETAT_CLEAR_PROFONDEUR = new State()
  * va le marquer, et seulement s'il a déjà servi dans la tuile (`clear` de
  * stencil sous masque d'écriture : les autres bits tiennent).
  *
- * Le RÉGIME d'un lot : [comparaison (0 = toujours, 1 = égal), référence, masque
- * lu, masque écrit] — l'écriture est un REPLACE de la référence sous le masque
- * écrit, au seul passage stencil ET profondeur. Le régime 0 est NEUTRE : stencil
+ * Le RÉGIME d'un lot (`REGIMES`) : comparaison, bits fixes de la référence,
+ * masque lu, masque écrit, et si l'étiquette d'ère entre dans la référence (A62
+ * B4) — l'écriture est un REPLACE de la référence sous le masque écrit, au seul
+ * passage stencil ET profondeur. Le régime 0 est NEUTRE : stencil
  * éteint, exactement le lot d'avant (gommes, calques ordinaires).
  */
-const BIT_BASE = 1
-const BIT_PROPRE = 2
-const REGIMES: readonly (readonly [number, number, number, number])[] = [
-  [0, 0, 0, 0], // 0 — neutre : jamais posé
-  [0, BIT_BASE, 0, BIT_BASE], // 1 — encre d'une BASE
-  [0, BIT_PROPRE, 0, BIT_PROPRE], // 2 — encre d'un calque qui a des traits verrouillés
-  [0, BIT_BASE | BIT_PROPRE, 0, BIT_BASE | BIT_PROPRE], // 3 — les deux à la fois
-  [1, BIT_PROPRE, BIT_PROPRE, 0], // 4 — trait verrouillé : sur l'encre de son calque
-  [1, BIT_BASE, BIT_BASE, 0], // 5 — encre d'un ÉCRÊTÉ : sur l'encre de sa base
-  [1, BIT_BASE | BIT_PROPRE, BIT_BASE, BIT_PROPRE], // 6 — écrêté qui a des verrouillés : sur la base, et marque
-  [1, BIT_BASE | BIT_PROPRE, BIT_BASE | BIT_PROPRE, 0], // 7 — verrouillé dans un écrêté : sur les deux
+const BIT_BASE = 0x80
+/**
+ * L'ÉTIQUETTE D'ÈRE (A62 B4) — les 7 bits bas, ce qui était `BIT_PROPRE`.
+ *
+ * De près, le domaine d'un trait verrouillé n'est plus « toute l'encre de son
+ * calque » mais l'encre des ères ≥ son PLANCHER DE VERROU (B2, B3 : le stencil des
+ * RT de calque). La tuile fait de même : l'encre de l'ère de rang r marque
+ * `r + 1` sous `MASQUE_ERE` (REPLACE, au seul passage profondeur — une encre
+ * gommée ne marque rien), un trait verrouillé de plancher p teste
+ * `rangSous(planchers, p) + 1 ≤ étiquette` (LEQUAL). Les ères se cuisent dans
+ * l'ordre (`gommesEnTete`) : une ère plus récente, pas encore cuite, ne marque
+ * rien ; plus récente et déjà cuite, elle recouvre le trait par la profondeur.
+ *
+ * Sans plancher de verrou, toutes les étiquettes valent 1 et le plancher 0 teste
+ * « ≥ 1 » : exactement l'ancien `BIT_PROPRE` (« de l'encre de ce calque »).
+ * `BIT_BASE` est passé au bit HAUT pour que le verrouillé dans un écrêté (régime
+ * 7) reste UN test exact : `(BIT_BASE | L) ≤ stencil` sous masque plein ⇔ base
+ * marquée ET étiquette ≥ L (sans la base, stencil < 0x80 ≤ la référence).
+ *
+ * 7 bits : 127 étiquettes, donc 126 planchers par calque ; au-delà, l'étiquette
+ * est plafonnée (domaine approché, jamais un repli) — la fusion qui poserait le
+ * 127e plancher est à refuser (B6).
+ */
+const MASQUE_ERE = 0x7f
+const ETIQUETTE_MAX = 0x7f
+/** L'étiquette d'une ère de rang `r` (ou le seuil d'un plancher de rang `r`). */
+const etiquette = (r: number): number => (r + 1 < ETIQUETTE_MAX ? r + 1 : ETIQUETTE_MAX)
+/** Le régime d'un lot : [comparaison (0 = toujours, 1 = égal, 2 = ≤ stencil),
+ * bits fixes de la référence, masque lu, masque écrit, l'étiquette entre-t-elle
+ * dans la référence]. */
+const REGIMES: readonly (readonly [number, number, number, number, boolean])[] = [
+  [0, 0, 0, 0, false], // 0 — neutre : jamais posé
+  [0, BIT_BASE, 0, BIT_BASE, false], // 1 — encre d'une BASE
+  [0, 0, 0, MASQUE_ERE, true], // 2 — encre d'un calque qui a des traits verrouillés : son étiquette
+  [0, BIT_BASE, 0, 0xff, true], // 3 — les deux à la fois
+  [2, 0, MASQUE_ERE, 0, true], // 4 — trait verrouillé : sur l'encre des ères ≥ son plancher
+  [1, BIT_BASE, BIT_BASE, 0, false], // 5 — encre d'un ÉCRÊTÉ : sur l'encre de sa base
+  [1, BIT_BASE, BIT_BASE, MASQUE_ERE, true], // 6 — écrêté qui a des verrouillés : sur la base, et marque son étiquette
+  [2, BIT_BASE, 0xff, 0, true], // 7 — verrouillé dans un écrêté : sur la base ET les ères ≥ son plancher
 ]
 /** `BakeJob.etat[i]` = régime (3 bits bas) | bits à remettre à zéro AVANT ce
- * trait, décalés de `ETAT_RAZ` (posés sur le premier trait de la plage). */
+ * trait (`RAZ_BASE`, `RAZ_ERE`), décalés de `ETAT_RAZ` (posés sur le premier trait
+ * de la plage) | étiquette (7 bits), décalée de `ETAT_ETIQ`. */
 const ETAT_REGIME = 7
 const ETAT_RAZ = 3
+const ETAT_ETIQ = 5
+const RAZ_BASE = 1
+const RAZ_ERE = 2
+/** Le lot ne change pas d'état tant que régime ET étiquette sont les mêmes. */
+const ETAT_CLE = ETAT_REGIME | (ETIQUETTE_MAX << ETAT_ETIQ)
 /** Ce que la cuisson touche du moteur WebGL de Pixi hors de ses types d'union
  * (`Renderer` couvre aussi WebGPU ; l'app force WebGL). */
 type MoteurGl = { gl?: WebGL2RenderingContext; stencil?: { resetState(): void } }
@@ -413,11 +449,13 @@ interface BakeJob {
    * d'avant (cf. `gommesEnTete`). Non nulle : la tuile se cuit dans la cible à
    * profondeur et stencil (`cibleGomme`). */
   prof: Uint16Array | null
-  /** ÉCRÊTAGE / ALPHA LOCK (A44) : état de stencil de `ids[i]` (`ETAT_REGIME`,
-   * `ETAT_RAZ`) — `null` sans écrêtage ni trait verrouillé : aucun stencil. */
-  etat: Uint8Array | null
-  /** Régime des traits DANS le lot en cours (sens seulement s'il n'est pas
-   * vide : il est reposé avant chaque trait écrit dans un lot vide). */
+  /** ÉCRÊTAGE / ALPHA LOCK (A44, A62 B4) : état de stencil de `ids[i]`
+   * (`ETAT_REGIME`, `ETAT_RAZ`, `ETAT_ETIQ`) — `null` sans écrêtage ni trait
+   * verrouillé : aucun stencil. */
+  etat: Uint16Array | null
+  /** Régime ET étiquette des traits DANS le lot en cours (`ETAT_CLE` ; sens
+   * seulement s'il n'est pas vide : reposé avant chaque trait écrit dans un lot
+   * vide). */
   regimeLot: number
   /** Bits de stencil à remettre à zéro au rendu du lot en cours — cumulés tant
    * que le lot est vide (un trait écarté ne cuit rien mais sa remise à zéro
@@ -508,7 +546,7 @@ export class TileField {
   /** Échafaudages du tri par ère de `gommesEnTete` (A40) — réutilisés, jamais
    * une allocation par cuisson ; ils ne grandissent que vers la plus grosse
    * plage vue. `gommesEnTete` est synchrone : aucun partage entre deux appels. */
-  private eresTampons: Uint32Array[] = [new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0)]
+  private eresTampons: Uint32Array[] = [new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0)]
   private scratchEres(k: number, n: number): Uint32Array {
     if (this.eresTampons[k]!.length < n) this.eresTampons[k] = new Uint32Array(Math.max(n, this.eresTampons[k]!.length * 2))
     return this.eresTampons[k]!
@@ -1076,8 +1114,8 @@ export class TileField {
         // — au plus un rendu par appel, comme un lot plein. Hors reprise d'un
         // trait coupé : sa remise à zéro a déjà eu lieu avec son premier lot.
         const e = etats[job.cursor]!
-        const regime = e & ETAT_REGIME
-        const raz = job.point === 0 ? e >> ETAT_RAZ : 0
+        const regime = e & ETAT_CLE
+        const raz = job.point === 0 ? (e >> ETAT_RAZ) & (RAZ_BASE | RAZ_ERE) : 0
         if (lot.vN > 0 && (regime !== job.regimeLot || raz !== 0)) {
           this.renderLot(job, lot)
           return
@@ -1235,7 +1273,7 @@ export class TileField {
     const stencil = verrous > 0 || ecretes > 0
     const out: number[] = []
     const prof = new Uint16Array(n)
-    const etat = stencil ? new Uint8Array(n) : null
+    const etat = stencil ? new Uint16Array(n) : null
     let k = 0
     let rang0 = 0
     /** Bits de stencil déjà marqués dans la tuile : seuls ceux-là se remettent à zéro. */
@@ -1246,7 +1284,7 @@ export class TileField {
       const b = debut[p + 1]!
       const ecrete = base[p]! >= 0
       const ver = verrouillee[p]!
-      const bits = (ecrete ? 0 : marqueBase[p] ? BIT_BASE : 0) | (ver ? BIT_PROPRE : 0)
+      const bits = (ecrete ? 0 : marqueBase[p] ? RAZ_BASE : 0) | (ver ? RAZ_ERE : 0)
       let raz = bits & sale
       sale |= bits
       const regimeEncre = ecrete ? (ver ? 6 : 5) : bits
@@ -1272,7 +1310,9 @@ export class TileField {
             out.push(ids[i]!)
             prof[k] = 65534 - r
             if (etat !== null) {
-              etat[k] = (pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre) | (raz << ETAT_RAZ)
+              // Sans plancher : une seule ère, étiquette 1, plancher 0 → seuil 1.
+              const regime = pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre
+              etat[k] = regime | (raz << ETAT_RAZ) | (REGIMES[regime]![4] ? 1 << ETAT_ETIQ : 0)
               raz = 0
             }
             k++
@@ -1298,12 +1338,18 @@ export class TileField {
         const suite = this.scratchEres(2, m)
         const debuts = this.scratchEres(3, nCles + 1)
         debuts.fill(0, 0, nCles + 1)
+        const etiq = this.scratchEres(4, m)
         for (let i = a; i < b; i++) {
           const s = strokes[ids[i]!]!
           if (i > a && s.order !== strokes[ids[i - 1]!]!.order) r++
-          const c = rangEre(pl, s) * 3 + (s.erase ? 0 : s.alphaLocked ? 2 : 1)
+          const ere = rangEre(pl, s)
+          const pass = s.erase ? 0 : s.alphaLocked ? 2 : 1
+          const c = ere * 3 + pass
           cles[i - a] = c
           rangs[i - a] = r
+          // L'encre marque l'étiquette de SON ère ; un verrouillé teste le seuil de
+          // son PLANCHER DE VERROU (0 hors fusion : seuil 1, toute l'encre du calque).
+          etiq[i - a] = pass === 2 ? etiquette(rangSous(pl, plancherVerrouDe(s))) : etiquette(ere)
           debuts[c + 1]!++
         }
         for (let c = 0; c < nCles; c++) debuts[c + 1]! += debuts[c]!
@@ -1314,7 +1360,10 @@ export class TileField {
           out.push(ids[a + j]!)
           prof[k] = 65534 - rangs[j]!
           if (etat !== null) {
-            etat[k] = (pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre) | (raz << ETAT_RAZ)
+            // L'étiquette n'entre dans l'état QUE si le régime la lit ou l'écrit :
+            // sinon elle couperait le lot à chaque ère pour rien (garde B4).
+            const regime = pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre
+            etat[k] = regime | (raz << ETAT_RAZ) | (REGIMES[regime]![4] ? etiq[j]! << ETAT_ETIQ : 0)
             raz = 0
           }
           k++
@@ -1426,18 +1475,21 @@ export class TileField {
    *  3. poser le régime — le neutre n'allume rien.
    * `leverStencil` rend ensuite le contexte tel que Pixi le croit.
    */
-  private poserStencil(cible: RenderTexture | RenderTarget, regime: number, raz: number): void {
+  private poserStencil(cible: RenderTexture | RenderTarget, cle: number, raz: number): void {
     const gl = (this.renderer as unknown as MoteurGl).gl
     if (gl === undefined) return
     this.renderer.renderTarget.bind(cible, false)
     if (raz !== 0) {
-      gl.stencilMask(raz)
+      gl.stencilMask((raz & RAZ_BASE ? BIT_BASE : 0) | (raz & RAZ_ERE ? MASQUE_ERE : 0))
       gl.clear(gl.STENCIL_BUFFER_BIT)
     }
+    const regime = cle & ETAT_REGIME
     if (regime === 0) return
-    const [egal, ref, lu, ecrit] = REGIMES[regime]!
+    const [cmp, fixe, lu, ecrit, avecEtiq] = REGIMES[regime]!
+    const ref = fixe | (avecEtiq ? (cle >> ETAT_ETIQ) & MASQUE_ERE : 0)
     gl.enable(gl.STENCIL_TEST)
-    gl.stencilFunc(egal === 1 ? gl.EQUAL : gl.ALWAYS, ref, lu)
+    // GL compare `(ref & lu) OP (stencil & lu)` : LEQUAL = « ref ≤ stencil ».
+    gl.stencilFunc(cmp === 2 ? gl.LEQUAL : cmp === 1 ? gl.EQUAL : gl.ALWAYS, ref, lu)
     gl.stencilOp(gl.KEEP, gl.KEEP, ecrit !== 0 ? gl.REPLACE : gl.KEEP)
     gl.stencilMask(ecrit)
   }
