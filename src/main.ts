@@ -286,6 +286,7 @@ import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField, type TuilesVisees } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
+import { encadrer, marqueurStencil } from './stencilere'
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
@@ -2239,6 +2240,31 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
 }
 
 /**
+ * L'ENCADREMENT D'UN MESH INDIVIDUEL D'UN CALQUE À PLANCHERS DE VERROU (A62,
+ * B3, `stencilere.ts`) — la porte unique, appelée par chaque site qui POSE un
+ * mesh hors champ ou un doux (après son `addChild` : le re-parentage retire les
+ * marqueurs, `removed`). Un objet sous verrou TESTE le rang de son plancher (0 :
+ * partout, sans marquer), une bande ne MARQUE rien ; l'un comme l'autre rend
+ * ensuite l'ENCRE de son ère. Sans plancher de verrou au calque : rien.
+ *
+ * LE TRAIT VIF n'en a pas besoin, et c'est voulu : un trait qu'on trace est un
+ * verrou NATIF (plancher 0, il passe partout) et il se dessine en DERNIER — rien
+ * ne lit l'étiquette après lui dans la frame.
+ */
+function encadrerSiVerrou(s: StrokeRec, m: Container): void {
+  if (m.parent === null || !stack.verrouille(s.layerId)) return
+  // Une bande MASQUE vit dans `dragEraseHostFor` (rangerMesh), un conteneur qui
+  // ne tient QUE des bandes : sa tête NEUTRE suffit. L'encadrer y poserait une
+  // ENCRE entre deux bandes — la suivante marquerait son empreinte (garde B3).
+  if (s.erase && (s.dragging || s.loupe)) return
+  if (!s.erase && !s.alphaLocked) return
+  const ere = stack.ereDe(s)
+  const encre = marqueurStencil('encre', () => stack.rangEre(s.layerId, ere))
+  if (s.erase) encadrer(m, marqueurStencil('neutre', () => 0), encre)
+  else encadrer(m, marqueurStencil('tester', () => stack.rangEre(s.layerId, s.plancherVerrou ?? 0)), encre)
+}
+
+/**
  * ═══ OÙ VIT LE MESH D'UN TRAIT — sa PLACE dans la scène de son calque ═══
  *
  * Écrite UNE fois pour ses trois appelants : la porte (`poserMeshDeTrait`), le
@@ -2306,6 +2332,7 @@ function rangerMesh(s: StrokeRec): void {
   const ere = stack.ereDe(s)
   const masque = s.erase && (s.dragging || s.loupe)
   ;(masque ? stack.dragEraseHostFor(s.layerId, ere) : stack.meshHostFor(s.layerId, ere)).addChild(m)
+  encadrerSiVerrou(s, m)
 }
 
 /** Le mesh hors champ de `s` s'en va (démonté, détruit) ou change de place :
@@ -2365,8 +2392,9 @@ function replacerApresOrdre(s: StrokeRec): void {
     if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherDoux(m, s.order)
     else {
       m.zIndex = s.order
-      stack.meshHostFor(s.layerId).addChild(m)
+      stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
     }
+    encadrerSiVerrou(s, m)
     return
   }
   m.zIndex = s.order
@@ -2464,8 +2492,9 @@ function poserCouverture(s: TraitRec, geo: StrokeGeometry | null): void {
   if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherDoux(m, s.order)
   else {
     m.zIndex = s.order
-    stack.meshHostFor(s.layerId).addChild(m)
+    stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
   }
+  encadrerSiVerrou(s, m)
   layoutStroke(s)
 }
 
@@ -6674,11 +6703,21 @@ function lireLoupe(): void {
   try {
     // Sous filet de stencil (A62) : la racine d'un calque à planchers de verrou
     // porte des marqueurs, que l'extraction re-joue.
-    const out = stack.sousFiletSi(stack.activeId, () => app.renderer.extract.pixels({
-      target: calque ? stack.activeRoot() : app.stage,
-      frame: new Rectangle(loupeX, loupeY, 1, 1),
-      resolution: 1,
-    }))
+    // Un calque à planchers de verrou se lit par la cible GARDÉE (B3) : l'extraction
+    // de Pixi n'a pas de stencil, le débord d'un Verrou alpha y reparaîtrait.
+    const garde = calque ? stack.extraireRacineVerrouillee(stack.activeId, new Rectangle(loupeX, loupeY, 1, 1), 1) : null
+    let out: ReturnType<typeof app.renderer.extract.pixels>
+    try {
+      out = garde !== null
+        ? app.renderer.extract.pixels(garde)
+        : app.renderer.extract.pixels({
+          target: calque ? stack.activeRoot() : app.stage,
+          frame: new Rectangle(loupeX, loupeY, 1, 1),
+          resolution: 1,
+        })
+    } finally {
+      garde?.destroy(false)
+    }
     const d = out.pixels
     // Alpha nul = il n'y a RIEN là (calque actif vide à cet endroit). On le DIT
     // au lieu de rendre le noir que le tampon contient : « rien » et « noir »
@@ -17781,6 +17820,7 @@ function buildPreviewHost(s: TraitRec, runs: ClipRun[]): Container | null {
   // Dans l'ère de son trait (A40) : hors du champ, il doit rester sous les bandes
   // à plancher qui ne le mordent pas.
   stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(host)
+  encadrerSiVerrou(s, host)
   return host
 }
 
