@@ -77,6 +77,8 @@ const SONDE_NATIF = [650, 330]
 const BANDES = [[748, 290, 830, 352], [740, 380, 830, 300]]
 const TITRE_GOMME_PIXEL = 'Efface au passage, comme un pinceau (façon Procreate)'
 const TAILLE = 25
+/** Section F : le dézoom du champ lointain (tuiles) — la barre y fait encore ~7 px. */
+const ZOOM_LOIN = 0.3
 const FONDU_MS = 450
 const SEUIL_PX = 8
 const PX_LISSAGE = 32
@@ -278,7 +280,7 @@ async function construire(page, cdp, doux) {
   return { T, M, ref: await capture(page, cdp) }
 }
 
-await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels${LEGACY ? ', LEGACY' : ''})`, async (j) => {
+await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels + B4 tuiles${LEGACY ? ', LEGACY' : ''})`, async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
   try {
     const { T, M, ref } = await construire(page, cdp, false)
@@ -537,6 +539,48 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
       const gB = await glEtat(page)
       j.cas('B · état GL propre', 'propre', gB, gB.test === false && (gB.masque & 0xff) === 0xff)
       j.cas('B · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* F — le CHAMP LOINTAIN (tuiles, A62 B4). 100 000 traits de fond (calque du
+   * dessous) font basculer la vue en tuiles au dézoom ; la sonde est centrée,
+   * ×ZOOM_LOIN. Sans B4, la tuile peignait le trait verrouillé sur TOUTE l'encre
+   * du calque fusionné (l'ancien `BIT_PROPRE`) : le vert débordait sur la barre. */
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: (QUERY ? QUERY + '&' : '?') + 'seed=100000' })
+    try {
+      await frame(page, 4)
+      const { T, M } = await construire(page, cdp, false)
+      const [wx, wy] = await E(page, ([x, y]) => window.__encre.camera.screenToWorld(x, y), SONDE)
+      await E(page, () => window.__encre.encreExporter(false))
+      const b64 = await E(page, () => window.__encre.encreOctets())
+      const loin = async () => {
+        await E(page, ([x, y, z]) => { const c = window.__encre.camera; c.x = c.tx = x; c.y = c.ty = y; c.zoom = c.tzoom = z; c.dirty = true }, [wx, wy, ZOOM_LOIN])
+        await frame(page, 30)
+        await page.waitForFunction(() => window.__encre.state().farMode && window.__encre.tiles.coverageComplete, null, { timeout: 90000 }).catch(() => {})
+        await page.waitForTimeout(1200) // fondu d'apparition des tuiles : ms RÉELLES (leçon n°41)
+        await frame(page, 10)
+        const far = await E(page, () => window.__encre.state().farMode)
+        const cap = await capture(page, cdp)
+        await E(page, () => { const c = window.__encre.camera; c.x = c.tx = 0; c.y = c.ty = 0; c.zoom = c.tzoom = 1; c.dirty = true })
+        await frame(page, 10)
+        return { far, sonde: nature(pixel(cap, [W / 2, H / 2])) }
+      }
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, false))
+      await frame(page, 6)
+      const sansF = await loin()
+      j.cas('CONTRE-PREUVE — CHAMP LOINTAIN, fusionné SANS plancher : la sonde lue « bleue »', 'bleu (doit tomber)', sansF,
+        sansF.far && sansF.sonde === 'bleu', { contrePreuve: true })
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
+      await frame(page, 6)
+      const avecF = await loin()
+      j.cas(`F · CHAMP LOINTAIN (tuiles, ×${ZOOM_LOIN}) : fusionné AVEC le plancher, la sonde reste BLEUE`, 'farMode · bleu', avecF,
+        avecF.far && avecF.sonde === 'bleu')
+      const gF = await glEtat(page)
+      j.cas('F · état GL propre', 'propre', gF, gF.test === false && (gF.masque & 0xff) === 0xff)
+      j.cas('F · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
     } finally {
       await fermer()
     }
