@@ -280,7 +280,7 @@ async function construire(page, cdp, doux) {
   return { T, M, ref: await capture(page, cdp) }
 }
 
-await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels + B4 tuiles${LEGACY ? ', LEGACY' : ''})`, async (j) => {
+await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels + B4 tuiles + B5 export/rejeu${LEGACY ? ', LEGACY' : ''})`, async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
   try {
     const { T, M, ref } = await construire(page, cdp, false)
@@ -459,6 +459,110 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
     j.cas('aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
   } finally {
     await fermer()
+  }
+
+  /* X — l'EXPORT PNG de la vue, et R — le REJEU (A62 B5). Même scène, fusionnée
+   * sans puis avec le plancher. L'export rend les racines dans sa propre cible
+   * (depth+stencil, `exporter.ts`) ; le rejeu filme la toile vivante, ses champs
+   * TROQUÉS contre des champs neufs (`rejeuDebut`). */
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
+    try {
+      const { T, M } = await construire(page, cdp, false)
+      await E(page, () => window.__encre.encreExporter(false))
+      const b64 = await E(page, () => window.__encre.encreOctets())
+      const exportSonde = async () => {
+        const b = await E(page, () => { const r = window.__encre.exporter({ cadre: 'vue', taille: 1 }); return { ok: r.ok, refus: r.refus } })
+        const t = await E(page, () => window.__encre.exportTaille())
+        if (!b.ok || t === null) return { ok: b.ok, refus: b.refus, sonde: null }
+        const k = t.w / W
+        const px = await E(page, ([x, y]) => window.__encre.exportPixel(x, y), [SONDE[0] * k, SONDE[1] * k])
+        return { ok: true, sonde: px === null ? null : nature(px.slice(0, 3)) }
+      }
+      /* Le rejeu RECADRE la caméra sur le dessin : une capture à un point fixe de
+       * l'écran ne vise plus la sonde (1er jet du banc : « papier » partout,
+       * pris sur une image recadrée). La sonde se lit donc DANS la page, à chaque
+       * image, après le rendu (priorité basse du ticker), au framebuffer, à la
+       * position écran de son point MONDE par la caméra du moment. On garde les
+       * images où tous les traits sont rejoués, fondu écoulé (ms RÉELLES). */
+      /* L'export « TOUT LE DESSIN » (garde B5) : un autre pilotage que la vue
+       * (viewport à l'aspect du cadre, `fitTo`, drainage — exporter.ts) qui
+       * change montage et LOD, et en legacy démonte/remonte les meshes. La sonde
+       * n'a pas de position simple dans l'image : on COMPTE le vert de l'image
+       * (grille d'un pixel sur deux) — sans plancher, la diagonale peint aussi
+       * sur les deux barres bleues ; avec, seulement sur les verticales. */
+      const exportToutVert = async () => {
+        const b = await E(page, () => { const r = window.__encre.exporter({ cadre: 'tout', taille: 512 }); return { ok: r.ok, refus: r.refus } })
+        const t = await E(page, () => window.__encre.exportTaille())
+        if (!b.ok || t === null) return { ok: b.ok, refus: b.refus, vert: null }
+        const vert = await E(page, ([w, h]) => {
+          let n = 0
+          for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+            const p = window.__encre.exportPixel(x, y)
+            if (p && p[1] > p[0] + 40 && p[1] > p[2] + 40) n++
+          }
+          return n
+        }, [t.w, t.h])
+        return { ok: true, w: t.w, h: t.h, vert }
+      }
+      const rejeuSonde = async () => {
+        if (LEGACY) return { demarre: false, nonJoue: true }
+        const monde = await E(page, ([x, y]) => window.__encre.camera.screenToWorld(x, y), SONDE)
+        await E(page, ([x, y]) => {
+          const app = window.__encre.app
+          const gl = app.renderer.gl
+          const dpr = app.renderer.resolution
+          const px = new Uint8Array(4)
+          window.__sondeRejeu = []
+          window.__sondeRejeuFn = () => {
+            const p = window.__encre.rejeuProgres()
+            if (p?.actif !== true || p.traits < p.total) return
+            const cam = window.__encre.camera
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.readPixels(Math.round(cam.worldToScreenX(x, y) * dpr), Math.round(gl.drawingBufferHeight - 1 - cam.worldToScreenY(x, y) * dpr), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+            window.__sondeRejeu.push([performance.now(), px[0], px[1], px[2]])
+          }
+          app.ticker.add(window.__sondeRejeuFn, null, -1000)
+        }, monde)
+        const dem = await E(page, () => window.__encre.rejouer(2, false))
+        for (let k = 0; k < 400 && dem?.ok === true; k++) {
+          const p = await E(page, () => window.__encre.rejeuProgres())
+          if (p?.actif !== true) break
+          await page.waitForTimeout(25)
+        }
+        const rel = await E(page, () => { window.__encre.app.ticker.remove(window.__sondeRejeuFn); return window.__sondeRejeu })
+        await frame(page, 8)
+        const t0 = rel.length > 0 ? rel[0][0] : 0
+        const natures = rel.filter((r) => r[0] - t0 >= FONDU_MS).map((r) => nature([r[1], r[2], r[3]]))
+        const compte = {}
+        for (const n of natures) compte[n] = (compte[n] ?? 0) + 1
+        const seule = Object.keys(compte).length === 1 ? Object.keys(compte)[0] : 'mêlé'
+        return { demarre: dem?.ok === true, images: natures.length, compte, sonde: natures.length >= 5 ? seule : null }
+      }
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, false))
+      await frame(page, 6)
+      const xs = await exportSonde()
+      j.cas('CONTRE-PREUVE — EXPORT PNG, fusionné SANS plancher : la sonde lue « bleue »', 'bleu (doit tomber)', xs, xs.sonde === 'bleu', { contrePreuve: true })
+      const ts = await exportToutVert()
+      const rs = await rejeuSonde()
+      if (!LEGACY) j.cas('CONTRE-PREUVE — REJEU, fusionné SANS plancher : la sonde lue « bleue » à chaque image', 'bleu (doit tomber)', rs, rs.sonde === 'bleu', { contrePreuve: true })
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
+      await frame(page, 6)
+      const xa = await exportSonde()
+      j.cas('X · EXPORT PNG de la vue, fusionné AVEC le plancher : la sonde reste BLEUE', 'export ok · bleu', xa, xa.ok === true && xa.sonde === 'bleu')
+      const ta = await exportToutVert()
+      j.cas('X · EXPORT PNG « tout le dessin », fusionné AVEC le plancher : bien moins de vert que sans (le vert ne déborde plus sur les barres)', 'export ok · vert avec < 0,8 × vert sans',
+        { avec: ta, sans: ts }, ta.ok === true && ts.ok === true && ts.vert > 0 && ta.vert < 0.8 * ts.vert)
+      const ra = await rejeuSonde()
+      if (LEGACY) j.nonJoue('R · REJEU', 'legacy : le rejeu n’existe qu’au moteur chunké (il ne démarre pas)')
+      else j.cas('R · REJEU, fusionné AVEC le plancher : la sonde est BLEUE à chaque image du dessin COMPLET (≥ 5, fondu écoulé)', 'rejeu démarré · ≥ 5 images · toutes bleues', ra,
+        ra.demarre && ra.sonde === 'bleu')
+      const gX = await glEtat(page)
+      j.cas('X/R · état GL propre', 'propre', gX, gX.test === false && (gX.masque & 0xff) === 0xff)
+      j.cas('X/R · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
   }
 
   /* B — DEUX BANDES À PLANCHER sous LOUPE (garde B3, bloquant 1). En zoom
