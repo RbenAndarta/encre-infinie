@@ -280,7 +280,7 @@ async function construire(page, cdp, doux) {
   return { T, M, ref: await capture(page, cdp) }
 }
 
-await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels + B4 tuiles + B5 export/rejeu${LEGACY ? ', LEGACY' : ''})`, async (j) => {
+await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 meshes individuels + B4 tuiles + B5 export/rejeu + B4 bis rangs denses${LEGACY ? ', LEGACY' : ''})`, async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
   try {
     const { T, M, ref } = await construire(page, cdp, false)
@@ -687,6 +687,121 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
       j.cas('F · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
     } finally {
       await fermer()
+    }
+  }
+
+  /* T — LES RANGS DENSES de la tuile (A62 B4 bis, garde B6). Une fusion ANNULÉE
+   * laisse son plancher au tableau du calque (jusqu'au compactage) : ces
+   * FANTÔMES, sans objet, usaient des étiquettes (7 bits) et faisaient plafonner,
+   * donc CONFONDRE, deux ères réelles. Sonde directe de la cuisson
+   * (`tiles.gommesEnTete`, comme banc:gomme-fusion F) sur la scène fusionnée :
+   * 200 planchers fantômes sous l'ère des oranges, et la diagonale verrouillée
+   * mise dans SA propre ère au-dessus (plancher = son order : domaine VIDE). Son
+   * seuil doit rester AU-DESSUS de l'étiquette des oranges. */
+  if (LEGACY) j.nonJoue('T · rangs denses de la tuile', 'legacy : même cuisson de tuile que le chunké, jouée une fois')
+  else {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: QUERY })
+    try {
+      const { T, M } = await construire(page, cdp, false)
+      await E(page, () => window.__encre.encreExporter(false))
+      const b64 = await E(page, () => window.__encre.encreOctets())
+      await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
+      await frame(page, 6)
+      const r = await E(page, () => {
+        const X = window.__encre
+        const L = X.layers
+        const tuiles = X.tiles
+        if (typeof tuiles.gommesEnTete !== 'function') return { absent: true }
+        const lid = X.strokes.find((s) => !s.deleted && s.alphaLocked && !s.erase)?.layerId
+        const traits = X.strokes.filter((s) => !s.deleted && s.layerId === lid).sort((a, b) => a.order - b.order)
+        const diag = traits.find((s) => s.alphaLocked && !s.erase)
+        const pvA = diag.plancherVerrou ?? 0
+        const avantA = traits.filter((s) => s.order < pvA)
+        const oranges = traits.filter((s) => s !== diag && s.order >= pvA)
+        const pl = L.planchersDe(lid)
+        const basHaut = Math.max(...avantA.map((s) => s.order))
+        // 200 fantômes dans ]dernier trait d'avant, pvA[ : aucun objet n'y vit.
+        const fantomes = []
+        for (let k = 1; k <= 200; k++) fantomes.push(basHaut + ((pvA - basHaut) * k) / 201)
+        pl.splice(0, pl.length, ...[...pl, ...fantomes, diag.order].sort((a, b) => a - b).filter((v, i, t) => i === 0 || v !== t[i - 1]))
+        diag.plancherVerrou = diag.order
+        const job = { ids: traits.map((s) => s.id), prof: null, etat: null }
+        tuiles.gommesEnTete(job)
+        if (job.etat === null) return { etatNul: true }
+        const etiquette = new Map()
+        for (let k = 0; k < job.ids.length; k++) etiquette.set(job.ids[k], { regime: job.etat[k] & 7, etiq: (job.etat[k] >> 5) & 0x7f })
+        return {
+          planchers: pl.length,
+          barres: avantA.map((s) => etiquette.get(s.id)),
+          oranges: oranges.map((s) => etiquette.get(s.id)),
+          diag: etiquette.get(diag.id),
+        }
+      })
+      const okT = r && !r.absent && !r.etatNul && r.oranges.length > 0 && r.diag.regime === 4 && r.diag.etiq >= 1 &&
+        [...r.oranges, ...r.barres].every((o) => o.regime === 2 && r.diag.etiq > o.etiq)
+      j.cas('T · 200 planchers FANTÔMES sous l’ère des oranges : le seuil de la diagonale (sa propre ère, domaine VIDE) reste AU-DESSUS de l’étiquette de toute encre (oranges, barres)',
+        'seuil diag > étiq. de toute encre', r, okT)
+      j.cas('T · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+    /* T2 — fantômes INTERCALÉS (garde B4 bis) : un fantôme entre deux traits
+     * vivants les met dans deux ères, toutes deux présentes. 130 traits du semis,
+     * un fantôme entre chaque paire : 130 ères présentes. Le dernier trait devient
+     * verrouillé dans sa propre ère (domaine vide) ; un rang par ère, même dense,
+     * plafonnait tout à 127 et le confondait avec l'encre des ères 126 et plus. */
+    {
+      const s2 = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '?seed=200' })
+      try {
+        await frame(s2.page, 4)
+        const r2 = await E(s2.page, () => {
+          const X = window.__encre
+          const tuiles = X.tiles
+          if (typeof tuiles.gommesEnTete !== 'function') return { absent: true }
+          const lid = X.strokes.find((s) => !s.deleted && !s.erase)?.layerId
+          const traits = X.strokes.filter((s) => !s.deleted && !s.erase && s.layerId === lid).sort((a, b) => a.order - b.order).slice(0, 130)
+          if (traits.length < 130) return { trop: traits.length }
+          const pl = X.layers.planchersDe(lid)
+          const fantomes = []
+          for (let k = 1; k < traits.length; k++) fantomes.push((traits[k - 1].order + traits[k].order) / 2)
+          const verrou = traits[traits.length - 1]
+          // Un second verrouillé au plancher AU MILIEU des ères (garde B4 bis) :
+          // l'encre au-dessus de son plancher doit l'atteindre, celle en dessous non.
+          const milieu = traits[traits.length - 2]
+          const pMilieu = traits[65].order
+          pl.splice(0, pl.length, ...[...pl, ...fantomes, verrou.order, pMilieu].sort((a, b) => a - b).filter((v, i, t) => i === 0 || v !== t[i - 1]))
+          verrou.alphaLocked = true
+          verrou.plancherVerrou = verrou.order
+          milieu.alphaLocked = true
+          milieu.plancherVerrou = pMilieu
+          const job = { ids: traits.map((s) => s.id), prof: null, etat: null }
+          tuiles.gommesEnTete(job)
+          if (job.etat === null) return { etatNul: true }
+          let maxEncre = -1, nEncre = 0, seuil = -1, seuilMilieu = -1
+          const encre = new Map()
+          for (let k = 0; k < job.ids.length; k++) {
+            const reg = job.etat[k] & 7
+            const et = (job.etat[k] >> 5) & 0x7f
+            if (job.ids[k] === verrou.id) seuil = reg === 4 ? et : -2
+            else if (job.ids[k] === milieu.id) seuilMilieu = reg === 4 ? et : -2
+            else if (reg === 2) { nEncre++; encre.set(job.ids[k], et); if (et > maxEncre) maxEncre = et }
+          }
+          let dessus = 0, dessous = 0, fautes = 0
+          for (const t of traits) {
+            if (!encre.has(t.id)) continue
+            const et = encre.get(t.id)
+            if (t.order >= pMilieu) { dessus++; if (et < seuilMilieu) fautes++ } else { dessous++; if (et >= seuilMilieu) fautes++ }
+          }
+          return { planchers: pl.length, encre: nEncre, maxEncre, seuil, seuilMilieu, dessus, dessous, fautes }
+        })
+        j.cas('T2 · 129 fantômes INTERCALÉS entre 130 ères d’encre vivante : le seuil du verrouillé (domaine vide) reste AU-DESSUS de toute encre',
+          'seuil > max étiquette d’encre', r2, r2 && !r2.absent && !r2.etatNul && r2.encre === 128 && r2.seuil >= 1 && r2.seuil > r2.maxEncre)
+        j.cas('T2 · un verrouillé au plancher AU MILIEU des 130 ères : toute encre au-dessus de son plancher l’atteint, toute encre en dessous non',
+          '0 faute · encre des deux côtés', r2, r2 && !r2.absent && r2.seuilMilieu >= 1 && r2.dessus > 0 && r2.dessous > 0 && r2.fautes === 0)
+        j.cas('T2 · aucune erreur de page', '0', s2.erreurs.slice(0, 3), s2.erreurs.length === 0)
+      } finally {
+        await s2.fermer()
+      }
     }
   }
 
