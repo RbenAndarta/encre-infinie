@@ -132,6 +132,7 @@
     "banc:pipette-anneau": "node bancs/banc-pipette-anneau.mjs",
     "banc:fusion-bloc": "node bancs/banc-fusion-bloc.mjs",
     "banc:lot-calques": "node bancs/banc-lot-calques.mjs",
+    "banc:calques-balayage": "node bancs/banc-calques-balayage.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",
     "banc:symetrie-profonde": "node bancs/banc-symetrie-profonde.mjs",

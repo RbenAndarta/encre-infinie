@@ -42,6 +42,36 @@ export interface Cible {
   apres: boolean
 }
 
+/** Le sens d'un balayage, celui du doigt. */
+export type Sens = 'gauche' | 'droite'
+
+/** Course horizontale, en px CSS de viewport, au-delà de laquelle un balayage
+ * lâché est VALIDÉ dans le sens du doigt (A3, A7). Exportée : le trackpad des
+ * Calques (`wheel` horizontal) cumule jusqu'au MÊME seuil. */
+export const SEUIL_BALAYAGE = 32
+
+/**
+ * LE BALAYAGE HORIZONTAL (Calques T7, § A3 et A7) — OPT-IN. Sans lui (palettes,
+ * entêtes de groupe) le geste est celui d'avant, au bit près : seuil vertical de
+ * 6 px, l'horizontale ignorée. Avec lui, rien n'est décidé tant que le pointeur
+ * reste à moins de `VERROU` px de son posé sur les DEUX axes ; au franchissement,
+ * l'axe dominant gagne pour tout le geste : vertical = le glisser de toujours,
+ * horizontal = balayage — ni dépôt ni clic ensuite. Le module ne dessine rien du
+ * balayage : il dit à l'appelant quand il commence, où en est le doigt, comment
+ * il finit.
+ */
+export interface Balayage {
+  /** L'horizontale vient de gagner : une fois par geste. */
+  debut(): void
+  /** L'écart horizontal depuis le posé (px CSS de viewport, négatif à gauche),
+   * à chaque mouvement du balayage. */
+  suivre(dx: number): void
+  /** Une fois par geste. `sens` : |dx| ≥ `SEUIL_BALAYAGE` au lâcher ; `null` sinon
+   * — lâcher court, Échap, pointercancel, bouton relâché ailleurs, panneau
+   * refermé sous le geste : rien ne doit se décider. */
+  fin(sens: Sens | null): void
+}
+
 export interface RowDragApi {
   /** Index de pile visé par un dépôt à `clientY` : la rangée AFFICHÉE la plus
    * proche (les entêtes de groupe et les membres repliés faussaient l'ancien
@@ -53,13 +83,15 @@ export interface RowDragApi {
    * référence et la CIBLE où l'espace était ouvert — l'appelant garde sa propre
    * condition de validité. `corriger` (facultatif) déplace la cible avant
    * qu'elle ne serve, à l'affichage comme au dépôt : là où deux places
-   * d'espace désignent le même dépôt, l'appelant n'en montre qu'une. */
+   * d'espace désignent le même dépôt, l'appelant n'en montre qu'une.
+   * `balayage` (facultatif) arme le verrou de direction : voir `Balayage`. */
   begin(
     e: PointerEvent,
     row: HTMLElement,
     onClick: () => void,
     onDrop: (target: number, cible: Cible) => void,
     corriger?: (c: Cible) => Cible,
+    balayage?: Balayage,
   ): void
 }
 
@@ -67,6 +99,9 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
   /** Tolérance de survol, en px CSS de viewport — l'unité de `clientX/Y` comme
    * des rects : un lâcher pile sur le liseré de la liste reste un dépôt. */
   const MARGE_SURVOL = 6
+  /** Le verrou de direction d'un geste qui peut balayer, en px CSS de viewport
+   * (l'unité de `clientX/Y`) : en deçà sur les deux axes, rien n'est décidé. */
+  const VERROU = 8
 
   /** LE POINTEUR EST-IL ENCORE SUR LA LISTE ? `dropTargetIndex` ne lit que le
    * Y : sans cette garde, un lâcher 700 px À CÔTÉ du panneau ou 300 px DESSOUS
@@ -132,6 +167,7 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
     onClick: () => void,
     onDrop: (target: number, cible: Cible) => void,
     corriger?: (c: Cible) => Cible,
+    balayage?: Balayage,
   ): void {
     const pid = e.pointerId
     /** LA cible, pour l'espace comme pour le dépôt — une seule fonction, mesurée
@@ -145,10 +181,15 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       return corriger ? corriger(c) : c
     }
     const startY = e.clientY
+    const startX = e.clientX
     const srcRect = row.getBoundingClientRect()
     const grabDY = e.clientY - srcRect.top
     let panelRect = host.getBoundingClientRect()
     let dragging = false
+    /** L'horizontale a gagné (jamais avec `dragging`) : vrai jusqu'à la SEULE
+     * sortie qui rend `balayage.fin` — le lâcher, ou `cleanup` pour toutes les
+     * autres. */
+    let balaye = false
     let ghost: HTMLElement | null = null
     let gap: HTMLDivElement | null = null
 
@@ -225,6 +266,12 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', echap)
+      // Un balayage interrompu (Échap, pointercancel, bouton relâché ailleurs)
+      // finit ici SANS effet ; le lâcher, lui, l'a déjà rendu avant d'appeler.
+      if (balaye) {
+        balaye = false
+        balayage?.fin(null)
+      }
       row.classList.remove('glisse')
       if (ghost && ghost.parentNode) ghost.remove()
       if (gap && gap.parentNode) gap.remove()
@@ -280,8 +327,24 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
         cleanup()
         return
       }
-      if (!dragging && Math.abs(ev.clientY - startY) > 6) startDrag()
+      if (!dragging && !balaye) {
+        if (balayage === undefined) {
+          if (Math.abs(ev.clientY - startY) > 6) startDrag()
+        } else {
+          // Le verrou de direction : décidé UNE fois, au franchissement ; à
+          // égalité, le vertical (le geste de toujours) l'emporte.
+          const dx = Math.abs(ev.clientX - startX)
+          const dy = Math.abs(ev.clientY - startY)
+          if (Math.max(dx, dy) >= VERROU) {
+            if (dx > dy) {
+              balaye = true
+              balayage.debut()
+            } else startDrag()
+          }
+        }
+      }
       if (dragging) update(ev.clientX, ev.clientY)
+      else if (balaye) balayage?.suivre(ev.clientX - startX)
     }
     const cancel = (ev: PointerEvent): void => {
       if (ev.pointerId !== pid) return
@@ -306,7 +369,16 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       if (ev.pointerId !== pid) return
       const wasDragging = dragging
       const vivant = hoteVivant()
+      const etaitBalaye = balaye
+      balaye = false // rendu ci-dessous : `cleanup` ne l'annule plus
       cleanup() // retire l'espace AVANT de mesurer (layout naturel)
+      // Un balayage ne dépose ni ne clique : il se valide ou s'annule, et le
+      // panneau disparu sous lui l'annule comme il annule le dépôt.
+      if (etaitBalaye) {
+        const dx = ev.clientX - startX
+        balayage?.fin(vivant && Math.abs(dx) >= SEUIL_BALAYAGE ? (dx < 0 ? 'gauche' : 'droite') : null)
+        return
+      }
       // Le panneau a disparu sous le geste : on nettoie et on ne décide RIEN —
       // ni dépôt (il serait arbitraire, cf. `hoteVivant`), ni clic (il
       // naviguerait depuis une surface que l'utilisateur vient de fermer).

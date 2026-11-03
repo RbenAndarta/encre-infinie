@@ -3220,6 +3220,10 @@
         flex: 1;
         min-height: 0;
         overflow-y: auto;
+        /* Calques T7 : une rangée balayée déborde à droite (→, ou ses cases au
+           repos derrière son bord) — écrêtée, jamais un ascenseur horizontal.
+           Sans `hidden`, `overflow-y: auto` calcule `x: auto`. */
+        overflow-x: hidden;
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
         /* LA PLAQUE (Calques T1) : la liste est UNE plaque un peu plus claire
@@ -3274,10 +3278,53 @@
       #calques .rangée.actif .nom {
         color: var(--sur-accent);
       }
-      /* sélection SECONDAIRE (⌘clic) : bleu sombre, façon Procreate */
+      /* sélection SECONDAIRE (⌘clic, balayage →) : bleu sombre, façon
+         Procreate — l'aplat de la spec A3 (Calques T7), SANS liseré (celui
+         d'accent se lisait comme un focus), texte blanc. */
       #calques .rangée.secondaire {
-        background: var(--accent-voile-fort);
-        border-color: var(--accent);
+        background: rgba(10, 132, 255, 0.32);
+      }
+      #calques .rangée.secondaire .nom {
+        color: var(--sur-accent);
+      }
+      /* ————— balayages ← → (Calques T7, A3 et A7) —————
+         `pan-y` : au doigt, le défilement vertical de la liste reste au
+         navigateur, l'horizontale arrive en pointer events (le balayage).
+         Le retour élastique et l'ouverture jouent ICI, 150 ms ; sous le doigt
+         (`balaye`), rien ne traîne derrière lui. */
+      #calques .rangée.balayable {
+        touch-action: pan-y;
+        transition: transform 150ms ease-out;
+      }
+      #calques .rangée.balayable.balaye {
+        transition: none;
+      }
+      #calques .rangée.balayable.ouverte {
+        transform: translateX(-240px);
+      }
+      /* Les trois cases 80 × 56, À DROITE de la rangée, hors de sa boîte
+         (bordure de 1 px comprise : elles touchent son bord et prennent toute
+         sa hauteur) — la liste les écrête, le décalage les découvre. */
+      #calques .rangée .balayage {
+        position: absolute;
+        top: -1px;
+        bottom: -1px;
+        left: calc(100% + 1px);
+        width: 240px;
+        display: flex;
+      }
+      #calques .rangée .balayage button {
+        flex: none;
+        width: 80px;
+        padding: 0 4px;
+        border-radius: 0;
+        font: 600 0.75rem -apple-system, sans-serif;
+        background: var(--surface-haute);
+        color: var(--texte);
+      }
+      #calques .rangée .balayage button.danger {
+        background: var(--danger);
+        color: var(--sur-accent);
       }
       /* calque écrêté : rangée décalée + flèche vers sa base */
       #calques .rangée.clippe {

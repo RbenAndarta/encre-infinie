@@ -1,6 +1,6 @@
 import type { BlendKind, LayerGroup, LayerRec, LayerStack } from './layers'
 import { MAX_LAYERS, VIGNETTE_H, VIGNETTE_W } from './layers'
-import { installRowDrag, type Cible } from './rowdrag'
+import { installRowDrag, SEUIL_BALAYAGE, type Balayage, type Cible, type Sens } from './rowdrag'
 import { placerPanneau, type Cote } from './placement'
 import { poserValeur } from './panneau-ui'
 
@@ -549,7 +549,37 @@ export function installLayerPanel(
     clearTimeout(menuDiffere)
     menuDiffere = null
   }
+  /**
+   * LA RANGÉE OUVERTE PAR UN BALAYAGE ← (A7, Calques T7) : décalée de 240 px,
+   * elle découvre ses trois cases. Une seule à la fois. ÉTAT TRANSITOIRE (leçon
+   * n°49) — remis à nul par TOUTES les sorties : un posé ailleurs (dans ou hors
+   * du panneau, capture du `document`), un posé sur elle-même hors de ses cases
+   * (qui ne fait QUE la refermer, `fermeeAuPose`), un balayage → sur elle
+   * (trackpad), une case (qui referme puis agit), Échap et le repli du panneau
+   * (`closeFloats`), et toute reconstruction de la liste (`refresh` : la rangée
+   * refaite naît fermée). Fermer ne fait rien d'autre.
+   */
+  let ouverte: HTMLElement | null = null
+  /** Le posé courant a refermé la rangée ouverte EN ELLE : sa rangée ne fait
+   * rien d'autre de ce geste — ni elle, ni sa case œil, sa lettre de fusion ou
+   * ses mots d'état, qui arrêtent la propagation et le relisent eux-mêmes.
+   * Remis à nul à CHAQUE posé (capture du document), avant tout écouteur. */
+  let fermeeAuPose: HTMLElement | null = null
+  /** Panneau replié (`display: none`) : aucune transition n'y joue, donc aucune
+   * fin de transition n'ôterait les cases — elles partent tout de suite. Sinon
+   * elles resteraient atteignables au clavier, derrière le bord de leur rangée. */
+  const casesSansRetour = (row: HTMLElement): void => {
+    if (!host.classList.contains('ouvert')) row.querySelector(':scope > .balayage')?.remove()
+  }
+  const fermerOuverte = (): void => {
+    if (ouverte === null) return
+    // Le retour joue par la feuille ; les cases partent à sa fin (`makeRow`).
+    ouverte.classList.remove('ouverte')
+    casesSansRetour(ouverte)
+    ouverte = null
+  }
   const closeFloats = (): void => {
+    fermerOuverte()
     annulerMenuDiffere()
     replierBlend()
     menu.style.display = 'none'
@@ -568,7 +598,11 @@ export function installLayerPanel(
   // replier le panneau Calques (touche L, bouton) referme AUSSI ses
   // satellites — jamais de modal de fusion orphelin (retour Reda)
   new MutationObserver(() => {
-    if (!host.classList.contains('ouvert')) closeFloats()
+    if (!host.classList.contains('ouvert')) {
+      closeFloats()
+      // Une rangée en plein retour élastique (T7) n'en verra pas la fin.
+      for (const c of rows.querySelectorAll('.balayage')) c.remove()
+    }
   }).observe(host, { attributes: true, attributeFilter: ['class'] })
 
   /**
@@ -625,6 +659,31 @@ export function installLayerPanel(
     b.title = oui ? titre : refus
   }
   const cocher = (b: HTMLButtonElement, oui: boolean): void => b.setAttribute('aria-checked', String(oui))
+  /*
+   * VERROUILLER, DUPLIQUER, SUPPRIMER : les trois entrées que les cases du
+   * balayage ← (T7) reprennent. Une SEULE écriture de chacune — action, refus,
+   * infobulles — lue par le menu et par les cases : deux copies auraient dérivé
+   * au premier correctif.
+   */
+  const TITRE_VERROU = 'Ni tracé, ni gomme, ni sélection sur ce calque'
+  const supprimerCalque = (id: number): void => {
+    // clic droit sur un calque de la sélection multiple : tout supprimer
+    // en UN pas d'undo ; sinon, suppression simple
+    if (inGroup(id)) {
+      const ids = groupIds()
+      secondary.clear()
+      hooks.onDeleteMany(ids)
+    } else hooks.onDelete(id)
+  }
+  const poserDupliquer = (b: HTMLButtonElement): void =>
+    possible(b, stack.count() < MAX_LAYERS, 'Duplique ce calque juste au-dessus', `Plafond de ${MAX_LAYERS} calques atteint`)
+  const poserSupprimer = (b: HTMLButtonElement, id: number): void =>
+    possible(
+      b,
+      stack.count() > 1,
+      inGroup(id) ? 'Supprime tous les calques sélectionnés (un seul pas d’annulation)' : 'Supprime ce calque',
+      'Un document garde toujours au moins un calque',
+    )
   menuItem('Renommer', (id) => renamers.get(id)?.())
   // Jamais grisé sur un calque verrouillé — un bouton éteint sans un mot est un
   // refus muet (leçon n°64) ; il reste cliquable et l'hôte DIT pourquoi.
@@ -656,17 +715,9 @@ export function installLayerPanel(
   // qu'il se confonde — l'un dit OÙ l'encre se dépose, l'autre dit SI le calque
   // accepte quoi que ce soit.
   const verrouBtn = menuItem('Verrouiller', (id) => hooks.onLayerLock(id), true)
-  verrouBtn.title = 'Ni tracé, ni gomme, ni sélection sur ce calque'
+  verrouBtn.title = TITRE_VERROU
   const dupBtn = menuItem('Dupliquer', (id) => hooks.onDuplicate(id))
-  const delBtn = menuItem('Supprimer', (id) => {
-    // clic droit sur un calque de la sélection multiple : tout supprimer
-    // en UN pas d'undo ; sinon, suppression simple
-    if (inGroup(id)) {
-      const ids = groupIds()
-      secondary.clear()
-      hooks.onDeleteMany(ids)
-    } else hooks.onDelete(id)
-  })
+  const delBtn = menuItem('Supprimer', supprimerCalque)
   delBtn.classList.add('danger')
   menu.addEventListener('pointerdown', (e) => e.stopPropagation())
 
@@ -678,7 +729,6 @@ export function installLayerPanel(
       fermerMenu()
       return
     }
-    const total = stack.count()
     const bas = stack.orderIndex(rec.id) === 0 // rangée du bas : rien dessous
     const multi = inGroup(rec.id)
     cocher(lockBtn, rec.alphaLock === true)
@@ -697,13 +747,8 @@ export function installLayerPanel(
       'Réunit ce calque et celui du dessous dans un groupe — sans fusionner',
       bas ? 'Rien sous ce calque : c’est le calque du bas' : 'Ce calque est déjà dans un groupe',
     )
-    possible(dupBtn, total < MAX_LAYERS, 'Duplique ce calque juste au-dessus', `Plafond de ${MAX_LAYERS} calques atteint`)
-    possible(
-      delBtn,
-      total > 1,
-      multi ? 'Supprime tous les calques sélectionnés (un seul pas d’annulation)' : 'Supprime ce calque',
-      'Un document garde toujours au moins un calque',
-    )
+    poserDupliquer(dupBtn)
+    poserSupprimer(delBtn, rec.id)
     delBtn.querySelector('.lib')!.textContent = multi ? `Supprimer la sélection (${groupIds().length})` : 'Supprimer'
   }
 
@@ -916,7 +961,9 @@ export function installLayerPanel(
       finApercu()
       if (e.key !== 'Escape') return
       annulerMenuDiffere()
-      if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && lotMenu.style.display !== 'block' && blendPop.style.display !== 'flex') return
+      // La rangée ouverte par un balayage ← est de la même famille (T7) : Échap
+      // la referme, et rien d'autre.
+      if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && lotMenu.style.display !== 'block' && blendPop.style.display !== 'flex' && ouverte === null) return
       e.preventDefault()
       e.stopImmediatePropagation()
       closeFloats()
@@ -955,6 +1002,27 @@ export function installLayerPanel(
     true,
   )
 
+  /**
+   * UN POSÉ AILLEURS REFERME LA RANGÉE OUVERTE (T7) — ailleurs que dans ses
+   * cases, PANNEAU COMPRIS, en capture comme pour les menus : les commandes du
+   * panneau arrêtent la propagation. Le posé continue son chemin (un clic sur
+   * une autre rangée l'active, comme sous un menu ouvert), sauf sur la rangée
+   * ouverte elle-même : il ne fait que la refermer. Early-return : une
+   * comparaison, aucune écriture DOM au départ d'un trait.
+   */
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      fermeeAuPose = null
+      if (ouverte === null) return
+      const cible = e.target instanceof Node ? e.target : null
+      if (cible !== null && ouverte.querySelector(':scope > .balayage')?.contains(cible)) return
+      if (cible !== null && ouverte.contains(cible)) fermeeAuPose = ouverte
+      fermerOuverte()
+    },
+    true,
+  )
+
   // clic ailleurs : fermer popover blend + menus (early-return : le départ
   // d'un trait sur le canvas reste strictement zéro écriture DOM)
   document.addEventListener('pointerdown', () => {
@@ -975,6 +1043,139 @@ export function installLayerPanel(
    * correctif (leçon n°55). Le code n’a pas bougé — seuls le panneau et le
    * conteneur de rangées lui sont passés. */
   const beginRowDrag = installRowDrag(host, rows).begin
+
+  /**
+   * ——— LES BALAYAGES D'UNE RANGÉE DE CALQUE (A3, A7, Calques T7) ———
+   * Le verrou de direction vit dans `rowdrag` (opt-in) ; ici, ce que le balayage
+   * fait. → : la sélection secondaire basculée, exactement le ⌘clic. ← : la
+   * rangée reste décalée de 240 px sur ses trois cases. Lâché court : retour
+   * élastique, sans effet. Le mouvement vit dans la feuille (classes `balaye`,
+   * `ouverte`, transition de 150 ms des `.balayable`) ; le seul style EN LIGNE
+   * est le décalage sous le doigt, retiré à chaque fin (leçon n°83).
+   */
+  const COURSE_BALAYAGE = 240
+
+  /** ⌘clic et balayage → : la MÊME bascule. Le calque actif (Primary) ne se
+   * désélectionne pas ainsi. */
+  const basculerSecondaire = (id: number): void => {
+    if (id === stack.activeId) return
+    if (secondary.has(id)) secondary.delete(id)
+    else secondary.add(id)
+    refresh()
+  }
+
+  /** Les trois cases, posées À DROITE de la rangée (hors de sa boîte, que la liste
+   * écrête) : son décalage les découvre. Refaites à chaque balayage, relues au
+   * DOCUMENT (leçon n°48) — le verrou, le plafond, le dernier calque. Chacune
+   * prend le chemin de son entrée du menu d'options, puis referme. */
+  const poserCases = (row: HTMLElement, id: number): void => {
+    row.querySelector(':scope > .balayage')?.remove()
+    const rec = stack.layers().find((l) => l.id === id)
+    if (!rec) return
+    const cases = document.createElement('div')
+    cases.className = 'balayage'
+    const caseDe = (label: string, fn: (id: number) => void): HTMLButtonElement => {
+      const b = document.createElement('button')
+      b.textContent = label
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        if (b.disabled) return // grisée : son infobulle a dit pourquoi
+        fermerOuverte()
+        fn(id)
+      })
+      cases.appendChild(b)
+      return b
+    }
+    caseDe(rec.locked === true ? 'Déverrouiller' : 'Verrouiller', (x) => hooks.onLayerLock(x)).title = TITRE_VERROU
+    poserDupliquer(caseDe('Dupliquer', (x) => hooks.onDuplicate(x)))
+    const sup = caseDe(inGroup(id) ? `Supprimer (${groupIds().length})` : 'Supprimer', supprimerCalque)
+    sup.classList.add('danger')
+    poserSupprimer(sup, id)
+    cases.addEventListener('pointerdown', (e) => e.stopPropagation())
+    cases.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    row.appendChild(cases)
+  }
+
+  /** Ouvre la rangée sur ses cases (déjà posées), en refermant l'autre. */
+  const ouvrir = (row: HTMLElement): void => {
+    if (ouverte !== row) fermerOuverte()
+    row.classList.add('ouverte')
+    row.classList.remove('balaye')
+    row.style.transform = ''
+    ouverte = row
+  }
+
+  /** Le RETOUR ÉLASTIQUE depuis `dx` : la rangée est posée à son départ, le
+   * départ CALCULÉ (lecture de `offsetWidth`, un geste discret et non un
+   * mouvement), puis lâchée — la transition de la feuille la ramène. La lecture
+   * est ce qui rend le retour visible sur une rangée REFAITE par `refresh` (la
+   * bascule → reconstruit la liste) : née au repos, elle n'aurait aucun départ. */
+  const rebondir = (row: HTMLElement, dx: number): void => {
+    row.classList.add('balaye')
+    row.style.transform = `translateX(${dx}px)`
+    void row.offsetWidth
+    row.classList.remove('balaye')
+    row.style.transform = ''
+    // Aucun retour à jouer : aucune fin de transition n'ôterait les cases.
+    if (dx === 0) row.querySelector(':scope > .balayage')?.remove()
+    else casesSansRetour(row)
+  }
+
+  /** La rangée de calque sous un événement de la liste, et son calque. */
+  const calqueSous = (t: EventTarget | null): { row: HTMLElement; id: number } | null => {
+    const row = t instanceof Element ? t.closest('.rangée.balayable') : null
+    if (!(row instanceof HTMLElement) || row.parentElement !== rows) return null
+    const rec = stack.layers()[Number(row.dataset.stack)]
+    return rec ? { row, id: rec.id } : null
+  }
+
+  /**
+   * LE BALAYAGE AU TRACKPAD : un `wheel` horizontal (|deltaX| > |deltaY|) au-dessus
+   * d'une rangée de calque. Défilement naturel de macOS : doigts vers la droite
+   * ⇒ deltaX < 0, d'où le cumul de −deltaX (px CSS ; ×16 en lignes). Le geste
+   * finit après 200 ms sans événement (horodatage de l'événement, en ms) ; il
+   * agit UNE fois, au seuil du glisser, et l'inertie qui suit ne répète rien.
+   * Seuls ces événements-là sont confisqués : le vertical défile comme avant.
+   */
+  let roueCumul = 0
+  let roueT = -Infinity
+  let roueFaite = false
+  rows.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
+      // Un geste de pointeur tient une rangée (balayage, glisser) : le
+      // trackpad n'y touche pas, c'est le pointeur qui décidera.
+      if (rows.querySelector('.balaye, .glisse') !== null) return
+      const sous = calqueSous(e.target)
+      if (sous === null) return
+      e.preventDefault()
+      if (e.timeStamp - roueT > 200) {
+        roueCumul = 0
+        roueFaite = false
+      }
+      roueT = e.timeStamp
+      if (roueFaite) return
+      roueCumul -= e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX
+      if (Math.abs(roueCumul) < SEUIL_BALAYAGE) return
+      roueFaite = true
+      const sens: Sens = roueCumul < 0 ? 'gauche' : 'droite'
+      if (ouverte === sous.row) {
+        if (sens === 'droite') fermerOuverte() // → sur la rangée ouverte : referme, rien d'autre
+        return
+      }
+      if (sens === 'droite') basculerSecondaire(sous.id)
+      else {
+        poserCases(sous.row, sous.id)
+        ouvrir(sous.row)
+      }
+    },
+    { passive: false },
+  )
 
   /**
    * LE DÉPÔT ATTERRIT LÀ OÙ L'ESPACE EST OUVERT (constat C1). L'espace désigne
@@ -1188,15 +1389,28 @@ export function installLayerPanel(
 
   function makeRow(rec: LayerRec, displayIndex: number, total: number): HTMLDivElement {
     const row = document.createElement('div')
-    row.className = 'rangée'
+    // `balayable` : la seule rangée que balaient ← et → (T7) — ni l'entête de
+    // groupe, ni le fond.
+    row.className = 'rangée balayable'
     row.dataset.stack = String(total - 1 - displayIndex)
     rowAnchors.set(rec.id, row)
+    // Revenue au repos, la rangée rend ses cases : sinon un glisser suivant les
+    // emporterait dans son fantôme. `transitioncancel` aussi — un retour
+    // interrompu par un nouveau balayage (qui les refait) ou une réouverture
+    // (gardées : la rangée n'est plus au repos).
+    const auRepos = (e: TransitionEvent): void => {
+      if (e.target !== row || e.propertyName !== 'transform') return
+      if (row.classList.contains('ouverte') || row.classList.contains('balaye')) return
+      row.querySelector(':scope > .balayage')?.remove()
+    }
+    row.addEventListener('transitionend', auRepos)
+    row.addEventListener('transitioncancel', auRepos)
     if (rec.id === stack.activeId) row.classList.add('actif')
     if (secondary.has(rec.id)) row.classList.add('secondaire')
     if (!stack.effVisible(rec)) row.classList.add('masque')
     if (rec.groupId !== undefined && stack.groups.has(rec.groupId)) row.classList.add('membre')
     row.title =
-      'Clic : activer, puis options — ⌘clic : sélection multiple — glisser : réordonner — double-clic nom : renommer — clic droit : options'
+      'Clic : activer, puis options — ⌘clic ou balayer → : sélection multiple — balayer ← : verrouiller, dupliquer, supprimer — glisser : réordonner — double-clic nom : renommer — clic droit : options'
 
     // calque écrêté (effectif) : rangée décalée + flèche vers sa base,
     // le langage visuel Procreate du Clipping Mask
@@ -1231,6 +1445,8 @@ export function installLayerPanel(
     blend.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
+      // Ce posé a refermé la rangée ouverte qui la porte (T7) : il ne fait que ça.
+      if (fermeeAuPose !== null && fermeeAuPose.contains(blend)) return
       hooks.onActivate(rec.id)
       openBlendPop(rec.id)
     })
@@ -1313,6 +1529,8 @@ export function installLayerPanel(
         b.addEventListener('pointerdown', (e) => {
           e.stopPropagation()
           e.preventDefault()
+          // Ce posé a refermé la rangée ouverte qui le porte (T7) : il ne fait que ça.
+          if (fermeeAuPose !== null && fermeeAuPose.contains(b)) return
           sortie()
         })
         bloc.append(b)
@@ -1358,6 +1576,12 @@ export function installLayerPanel(
     vis.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       soloFired = false
+      // Ce posé a refermé la rangée ouverte qui la porte (T7) : il ne fait que
+      // ça — `soloFired` fait rendre à `change` l'état de la case, inchangé.
+      if (fermeeAuPose !== null && fermeeAuPose.contains(vis)) {
+        soloFired = true
+        return
+      }
       if (e.altKey) {
         soloFired = true
         hooks.onSolo(rec.id)
@@ -1374,6 +1598,7 @@ export function installLayerPanel(
     vis.addEventListener('change', () => {
       if (soloFired) {
         vis.checked = rec.visible // le Solo n'altère pas la case
+        soloFired = false // consommé : la bascule suivante (Espace au clavier) agit
         return
       }
       hooks.onToggleVisible(rec.id)
@@ -1421,6 +1646,10 @@ export function installLayerPanel(
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return
       e.stopPropagation()
+      // Ce posé a refermé la rangée ouverte, ELLE (T7) : il ne fait que ça.
+      if (fermeeAuPose === row) return
+      // Des cases encore là (retour élastique en cours) : hors du fantôme d'un glisser.
+      if (!row.classList.contains('ouverte')) row.querySelector(':scope > .balayage')?.remove()
       // Un clic qui REFERME un flottant (menu, menu de groupe, Fusion) ne fait
       // que ça : il n'ouvre pas le menu au relâché — le re-clic sur la rangée
       // du menu le ferme, un clic sur l'active sous Fusion ferme Fusion.
@@ -1431,12 +1660,34 @@ export function installLayerPanel(
       // ⌘clic (ou ctrl+clic hors macOS) : sélection SECONDAIRE — le
       // Primary (calque actif) ne se désélectionne pas ainsi
       if (e.metaKey || e.ctrlKey) {
-        if (rec.id !== stack.activeId) {
-          if (secondary.has(rec.id)) secondary.delete(rec.id)
-          else secondary.add(rec.id)
-          refresh()
-        }
+        basculerSecondaire(rec.id)
         return
+      }
+      // Le BALAYAGE (T7) : la rangée suit le doigt — une écriture de style par
+      // mouvement —, puis se décide au lâcher. La rangée refaite sous le geste
+      // (un ⌘Z, un calque supprimé) ne décide plus rien : sa surface a disparu.
+      let dxBalaye = 0
+      const balayage: Balayage = {
+        debut: () => {
+          poserCases(row, rec.id)
+          row.classList.add('balaye')
+        },
+        suivre: (dx) => {
+          dxBalaye = Math.max(-COURSE_BALAYAGE, Math.min(COURSE_BALAYAGE, dx))
+          row.style.transform = `translateX(${dxBalaye}px)`
+        },
+        fin: (sens) => {
+          if (row.parentElement !== rows) return
+          if (sens === 'gauche') {
+            // Les cases ont pu partir sous le geste (2e doigt, panneau fermé
+            // puis rouvert) : reposées ici, jamais une rangée ouverte sur un trou.
+            poserCases(row, rec.id)
+            ouvrir(row)
+          } else if (sens === 'droite') {
+            basculerSecondaire(rec.id)
+            rebondir(rowAnchors.get(rec.id) ?? row, dxBalaye)
+          } else rebondir(row, dxBalaye)
+        },
       }
       // Le LOT emporté, figé au posé : l'espace se corrige pour lui (C1).
       const lot = inGroup(rec.id) ? groupIds() : null
@@ -1482,6 +1733,7 @@ export function installLayerPanel(
           hooks.onMoveTo(rec.id, s > f ? s - 1 : s)
         },
         (c) => corrigerCible(c, lot, row, lot === null ? rec.id : null),
+        balayage,
       )
     })
 
@@ -1534,6 +1786,8 @@ export function installLayerPanel(
     const modesScroll = modeList.scrollTop
     const focusBloc = document.activeElement instanceof HTMLElement && blendPop.contains(document.activeElement) ? document.activeElement : null
     if (blendPop.parentElement === rows) document.body.appendChild(blendPop)
+    // La rangée ouverte par un balayage ← part avec la liste : la refaite naît fermée.
+    ouverte = null
     rows.textContent = ''
     blendAnchors.clear()
     rowAnchors.clear()
