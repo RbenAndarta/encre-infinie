@@ -337,10 +337,11 @@ const BIT_BASE = 0x80
  *
  * De près, le domaine d'un trait verrouillé n'est plus « toute l'encre de son
  * calque » mais l'encre des ères ≥ son PLANCHER DE VERROU (B2, B3 : le stencil des
- * RT de calque). La tuile fait de même : l'encre de l'ère de rang r marque
- * `r + 1` sous `MASQUE_ERE` (REPLACE, au seul passage profondeur — une encre
- * gommée ne marque rien), un trait verrouillé de plancher p teste
- * `rangSous(planchers, p) + 1 ≤ étiquette` (LEQUAL). Les ères se cuisent dans
+ * RT de calque). La tuile fait de même : l'encre d'une ère marque, sous
+ * `MASQUE_ERE` (REPLACE, au seul passage profondeur — une encre gommée ne marque
+ * rien), le NOMBRE DE SEUILS de la plage qu'elle atteint, un trait verrouillé
+ * teste le rang de SON seuil parmi eux (LEQUAL) — B4 bis, `gommesEnTete` : les
+ * planchers fantômes n'y usent rien. Les ères se cuisent dans
  * l'ordre (`gommesEnTete`) : une ère plus récente, pas encore cuite, ne marque
  * rien ; plus récente et déjà cuite, elle recouvre le trait par la profondeur.
  *
@@ -350,14 +351,13 @@ const BIT_BASE = 0x80
  * 7) reste UN test exact : `(BIT_BASE | L) ≤ stencil` sous masque plein ⇔ base
  * marquée ET étiquette ≥ L (sans la base, stencil < 0x80 ≤ la référence).
  *
- * 7 bits : 127 étiquettes, donc 126 planchers par calque ; au-delà, l'étiquette
- * est plafonnée (domaine approché, jamais un repli) — la fusion qui poserait le
- * 127e plancher est à refuser (B6).
+ * 7 bits : 127 étiquettes, donc 127 seuils DISTINCTS portés par des traits
+ * verrouillés vivants d'une tuile (natif compris) ; au-delà, l'étiquette est
+ * plafonnée (domaine approché, jamais un repli) — la fusion qui poserait le 127e
+ * plancher vivant est refusée (B6).
  */
 const MASQUE_ERE = 0x7f
 const ETIQUETTE_MAX = 0x7f
-/** L'étiquette d'une ère de rang `r` (ou le seuil d'un plancher de rang `r`). */
-const etiquette = (r: number): number => (r + 1 < ETIQUETTE_MAX ? r + 1 : ETIQUETTE_MAX)
 /** Le régime d'un lot : [comparaison (0 = toujours, 1 = égal, 2 = ≤ stencil),
  * bits fixes de la référence, masque lu, masque écrit, l'étiquette entre-t-elle
  * dans la référence]. */
@@ -546,7 +546,7 @@ export class TileField {
   /** Échafaudages du tri par ère de `gommesEnTete` (A40) — réutilisés, jamais
    * une allocation par cuisson ; ils ne grandissent que vers la plus grosse
    * plage vue. `gommesEnTete` est synchrone : aucun partage entre deux appels. */
-  private eresTampons: Uint32Array[] = [new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0)]
+  private eresTampons: Uint32Array[] = [new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0), new Uint32Array(0)]
   private scratchEres(k: number, n: number): Uint32Array {
     if (this.eresTampons[k]!.length < n) this.eresTampons[k] = new Uint32Array(Math.max(n, this.eresTampons[k]!.length * 2))
     return this.eresTampons[k]!
@@ -1339,6 +1339,9 @@ export class TileField {
         const debuts = this.scratchEres(3, nCles + 1)
         debuts.fill(0, 0, nCles + 1)
         const etiq = this.scratchEres(4, m)
+        const nEres = pl.length + 1
+        const seuils = this.scratchEres(5, nEres + 1)
+        seuils.fill(0, 0, nEres + 1)
         for (let i = a; i < b; i++) {
           const s = strokes[ids[i]!]!
           if (i > a && s.order !== strokes[ids[i - 1]!]!.order) r++
@@ -1349,8 +1352,40 @@ export class TileField {
           rangs[i - a] = r
           // L'encre marque l'étiquette de SON ère ; un verrouillé teste le seuil de
           // son PLANCHER DE VERROU (0 hors fusion : seuil 1, toute l'encre du calque).
-          etiq[i - a] = pass === 2 ? etiquette(rangSous(pl, plancherVerrouDe(s))) : etiquette(ere)
+          // Ici le RANG BRUT (ère, ou rang du plancher) : converti en rang DENSE
+          // après le comptage (B4 bis).
+          if (pass === 2) {
+            const p = rangSous(pl, plancherVerrouDe(s))
+            etiq[i - a] = p
+            seuils[p] = 1
+          } else etiq[i - a] = ere
           debuts[c + 1]!++
+        }
+        // L'ÉTIQUETTE COMPTE LES SEUILS (A62 B4 bis, gardes B6 et B4 bis). Les
+        // ères de `pl` comptent aussi les planchers FANTÔMES — ceux d'objets
+        // supprimés (une fusion annulée), gardés jusqu'au compactage : intercalés
+        // entre de l'encre vivante, ils la coupent en ères toutes présentes. Une
+        // numérotation PAR ÈRE (rang brut, puis rang des ères présentes) pouvait
+        // donc toujours dépasser 7 bits et confondre deux domaines. On numérote
+        // les SEUILS UTILISÉS : S = { rang du plancher de verrou de chaque
+        // verrouillé de la plage } (le natif : 0). L'encre de l'ère e marque
+        // #{t ∈ S : t ≤ e}, le verrouillé de seuil p teste #{t ∈ S : t ≤ p} (≥ 1,
+        // p ∈ S). Exact : e ≥ p ⇒ le compte de e couvre celui de p ; e < p ⇒ p
+        // manque à gauche. Borné par le nombre de planchers de verrou DISTINCTS
+        // portés par des traits VIVANTS de la tuile (+ le natif), ≤ 127 par le
+        // refus de B6 : les fantômes, sans trait, n'y entrent jamais. Une encre
+        // sous tous les seuils marque 0 — hors de tout domaine, comme il faut.
+        // O(E) par plage, sans allocation (`scratchEres`).
+        let cumul = 0
+        for (let e = 0; e <= nEres; e++) {
+          const v = seuils[e]!
+          seuils[e] = cumul
+          cumul += v
+        }
+        // `seuils[e]` = #{t ∈ S : t < e} ; donc #{t ≤ x} = seuils[x + 1].
+        for (let jj = 0; jj < m; jj++) {
+          const c = seuils[etiq[jj]! + 1]!
+          etiq[jj] = c < ETIQUETTE_MAX ? c : ETIQUETTE_MAX
         }
         for (let c = 0; c < nCles; c++) debuts[c + 1]! += debuts[c]!
         for (let j = 0; j < m; j++) suite[debuts[cles[j]!]!++] = j
