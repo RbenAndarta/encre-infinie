@@ -1,5 +1,19 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-03 (~15:20) — CALQUES T7 LIVRÉE (balayages ← → dans le panneau Calques) — session 1fbef666 (/goal), pointe vague10-theme = 8364553 ; 4180 = 8364553
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ T7 du 03/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT** : **T7 = 8364553** (implémenteur en worktree `.claude/worktrees/agent-a10a129826df5bf6a`, branche `t7-balayages` poussée). Balayer une rangée de calque → (≥ 32 px) = sélection secondaire (même chemin que ⌘clic, retour élastique 150 ms, aplat A3 bleu 0,32 sans liseré) ; ← = rangée décalée de 240 px sur Verrouiller/Déverrouiller · Dupliquer · Supprimer (mêmes fonctions que le menu), une seule ouverte, refermée sans effet par un posé ailleurs, →, Échap, le repli, un ⌘Z ; trackpad horizontal à deux doigts = idem, une fois par geste. Verrou de direction OPT-IN dans `rowdrag.ts` (8 px, axe dominant) : palettes et entêtes de groupe inchangés bit pour bit. Garde hot-path-guard : PASSE en 3 passes sur le code exact (empreinte du diff src+index.html 5b291a02…), mineurs corrigés. banc:calques-balayage db2751b 19/15 KO → 52/0 ; NR identiques avant/après (depot-calques 38, depot-palettes 20, calques-menu 73, calques-echelle 48, lot-calques 39, visee-calques 14, palettes-cartes 45). Leçon 223 (nettoyage sur `transitionend` jamais couru sous `display: none`).
+>
+> **Décisions de Claude (lead), à revoir au ressenti** : égalité des axes → le vertical gagne (un glisser vertical de 7 px devient un clic) ; Verrouiller depuis la case ne pousse aucun pas d'historique (comme le menu) ; → sur le calque actif = rien (comme ⌘clic) ; « Supprimer (N) » en sélection multiple ; trackpad au sens du défilement naturel de macOS. Non couvert : multi-touch simultané, mode gaucher, Safari iPad, trackpad sans défilement naturel ; mineur 3 de la garde gardé (un nouveau geste trackpad < 200 ms après l'inertie du précédent est avalé).
+>
+> **GESTE DE REDA sur 4180** : voir le message de Claude du 03/11 ~15:20 (balayer à droite = sélectionner, à gauche = trois cases, trackpad, Wacom, iPad).
+>
+> **ENSUITE** : T10 clavier/ARIA des panneaux Calques et Couleurs, T11 (mini-rangée, pincer-fusionner, Layer Select, touche O, Companion réduit, appuis longs) ; B59-ter ; bancs instables ; arbitrages en attente (saut au lâcher du cache de scène, thèmes du papier, export/import des palettes). Nettoyer les worktrees `.claude/worktrees/a62*` et `agent-a10a129826df5bf6a`.
+> **Technique** : 4180 servi depuis `…/1fbef666-…/scratchpad/build-reda` (worktree `scratchpad/wt-reda`, detached 8364553), http.server --directory ; tombe au redémarrage → procédure du bandeau 🎨.
+
+
 > # ✅ 2026-11-03 (~04:30) — CHANTIER A62 CLOS (Verrou alpha et écrêtage qui survivent à la fusion) — session 1fbef666 (/goal), pointe vague10-theme = de029f7 (dernier src = faa8690) ; 4180 = de029f7
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ du 03/11 en tête de `docs/prompts-reprise.md`. »
