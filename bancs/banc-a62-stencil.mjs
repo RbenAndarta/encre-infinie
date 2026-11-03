@@ -564,8 +564,8 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
       const xa = await exportSonde()
       j.cas('X · EXPORT PNG de la vue, fusionné AVEC le plancher : la sonde reste BLEUE et le trait verrouillé est PEINT sur l’orange (témoin vert)', 'export ok · bleu · témoin vert', xa, xa.ok === true && xa.sonde === 'bleu' && xa.temoin === 'vert')
       const ta = await exportToutVert()
-      j.cas('X · EXPORT PNG « tout le dessin », fusionné AVEC le plancher : bien moins de vert que sans (le vert ne déborde plus sur les barres)', 'export ok · 0,2 × sans < vert avec < 0,8 × sans (ni débord ni trait perdu)',
-        { avec: ta, sans: ts }, ta.ok === true && ts.ok === true && ts.vert > 0 && ta.vert > 0.2 * ts.vert && ta.vert < 0.8 * ts.vert)
+      j.cas('X · EXPORT PNG « tout le dessin », fusionné AVEC le plancher : bien moins de vert que sans (le vert ne déborde plus sur les barres)', 'export ok · 0,2 × sans < vert avec < 0,55 × sans (ni débord ni trait perdu ; géométrie ≈ 0,35-0,45)',
+        { avec: ta, sans: ts }, ta.ok === true && ts.ok === true && ts.vert > 0 && ta.vert > 0.2 * ts.vert && ta.vert < 0.55 * ts.vert)
       const ra = await rejeuSonde()
       if (LEGACY) j.nonJoue('R · REJEU', 'legacy : le rejeu n’existe qu’au moteur chunké (il ne démarre pas)')
       else j.cas('R · REJEU, fusionné AVEC le plancher : à chaque image du dessin COMPLET (≥ 5, fondu écoulé), la sonde est BLEUE et le témoin VERT (trait verrouillé peint)', 'rejeu démarré · ≥ 5 images · sonde bleue · témoin vert', ra,
