@@ -1,13 +1,13 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # ✅ 2026-11-03 (~04:30) — CHANTIER A62 CLOS (Verrou alpha et écrêtage qui survivent à la fusion) — session 1fbef666 (/goal), pointe vague10-theme = faa8690 ; 4180 = faa8690
+> # ✅ 2026-11-03 (~04:30) — CHANTIER A62 CLOS (Verrou alpha et écrêtage qui survivent à la fusion) — session 1fbef666 (/goal), pointe vague10-theme = a56410c (dernier src = faa8690) ; 4180 = faa8690
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ du 03/11 en tête de `docs/prompts-reprise.md`. »
 >
 > **FAIT (garde bloquante + banc rejoué par Claude, rouge avant / vert après, un commit, poussé par le hook — compte gh actif redevenu RbenAndarta)** :
 > - **B3 = 10e7be5** — meshes individuels (loupe, glissement, doux, aperçu de découpe, vignettes, pipette). Garde : son bloquant de 1re passe était un faux positif (Pixi trie un parent dès un zIndex ≠ 0, leçon 218).
 > - **B4 = 0726749** — tuiles du champ lointain : étiquette d'ère sur 7 bits, BIT_BASE au bit haut.
-> - **B5 = 5f052e9** — export PNG (vue ET tout le dessin) et rejeu : déjà justes depuis B2, preuves au banc (rouges sur B1). Rien à corriger.
+> - **B5 = 5f052e9** — export PNG (vue ET tout le dessin) et rejeu : déjà justes depuis B2, preuves au banc (rouges sur B1). Rien à corriger. Banc renforcé **a56410c** (garde : témoin positif — le trait verrouillé doit rester PEINT —, borne basse de « tout le dessin »).
 > - **B6 = 01727d2** — « Fusionner vers le bas » (et le lot) de nouveau permis avec du Verrou alpha : la fusion pose le plancher de verrou. Refus au 127e plancher ; planchers FANTÔMES d'une fusion annulée recomptés sur les objets vivants (leçon 220).
 > - **B4 bis = 4ae4f15** — tuiles : l'étiquette compte les SEUILS vivants (les fantômes n'usent plus rien, même intercalés).
 > - **B7 = faa8690** — fusionner la BASE d'un écrêté resté hors fusion : l'écrêté reçoit un plancher d'écrêtage (masque restreint par marqueurs de couleur, tuiles, cuisson, duplication, persistance, compactage). Marqueurs inertes ignorés au rendu et au cache de tracé (corrige aussi B3). Leçon 221.
