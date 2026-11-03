@@ -45,8 +45,18 @@ function glDe(r: unknown): GL | undefined {
  * passe si le rang ≤ l'étiquette, rien d'écrit). `ref` : le rang, relu à chaque
  * exécution. Aucune allocation à l'exécution.
  */
+/**
+ * LES MARQUEURS INERTES (A62 B7, garde) — têtes, encadrements, marqueurs de
+ * couleur : des `RenderContainer` qui ne dessinent rien et ne posent un état GL
+ * qu'en passe composite d'un calque à planchers. Ils ne sont PAS du contenu :
+ * `sceneDrawable` et l'empreinte du cache de tracé (`empreinteDe`) les ignorent
+ * — sinon une base vidée coûterait une passe par frame et le cache du tracé se
+ * refuserait pour la session.
+ */
+export const marqueursInertes = new WeakSet<object>()
+
 export function marqueurStencil(mode: ModeStencil, ref: () => number): RenderContainer {
-  return new RenderContainer((r) => {
+  const m = new RenderContainer((r) => {
     const gl = glDe(r)
     if (gl === undefined) return
     const k = mode === 'neutre' ? 0 : ref()
@@ -66,6 +76,8 @@ export function marqueurStencil(mode: ModeStencil, ref: () => number): RenderCon
       gl.stencilMask(0)
     }
   })
+  marqueursInertes.add(m)
+  return m
 }
 
 /**

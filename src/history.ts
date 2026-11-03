@@ -135,6 +135,9 @@ export type HistoryOp =
   | { type: 'layer-visible'; layerId: number; to: boolean }
   // ——— tranche 3C ———
   | { type: 'layer-clip'; layerId: number; to: boolean }
+  /** A62 B7 : le plancher d'écrêtage posé par une fusion (toujours dans le lot de
+   * la fusion — `from` le rend à l'annulation). */
+  | { type: 'layer-clip-plancher'; layerId: number; from: { base: number; p: number } | undefined; to: { base: number; p: number } | undefined }
   /** Réordonnancement complet (déplacement groupé Primary/Secondary) :
    * l'ordre AVANT et APRÈS, en ids bas → haut. */
   | { type: 'layer-reorder'; before: number[]; after: number[] }
@@ -216,6 +219,7 @@ export interface HistoryHooks {
   layerOpacity(id: number, v: number): void
   layerBlend(id: number, b: BlendKind): void
   layerClip(id: number, v: boolean): void
+  layerClipPlancher(id: number, v: { base: number; p: number } | undefined): void
   /** Œil d'un calque, rendu par l'annulation d'une fusion (P0). */
   layerVisible(id: number, v: boolean): void
   /** Effet raster d'un calque (T5) : `passe` nomme lequel, `v` sa valeur. */
@@ -663,6 +667,9 @@ export class History {
       case 'layer-clip':
         this.hooks.layerClip(op.layerId, inverse ? !op.to : op.to)
         break
+      case 'layer-clip-plancher':
+        this.hooks.layerClipPlancher(op.layerId, inverse ? op.from : op.to)
+        break
       case 'layer-visible':
         this.hooks.layerVisible(op.layerId, inverse ? !op.to : op.to)
         break
@@ -782,6 +789,8 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
       return 'Visibilité du calque'
     case 'layer-clip':
       return 'Masque d’écrêtage'
+    case 'layer-clip-plancher':
+      return 'Fusion des calques'
     case 'layer-paste':
       return op.cutIds.length > 0 ? 'Couper vers un calque' : 'Copier vers un calque'
     case 'group-create':

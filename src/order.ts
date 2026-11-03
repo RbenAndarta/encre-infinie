@@ -193,7 +193,10 @@ export const ORDER_COMPACT_SEUIL = 0.5
  * monté ni cuit, c'est le seul instant où changer une profondeur ne coûte pas une
  * reconstruction) ou par la sonde de banc. Jamais par un geste, jamais par frame.
  */
-export function compacterOrdres(strokes: StrokeRec[]): number {
+/** `autres` (A62 B7) : des planchers portés HORS des traits (le plancher
+ * d'écrêtage d'un calque), recalés en place par la même règle — `p` passe à 0
+ * au rang 0 (toute l'encre est au-dessus : le plancher ne sert plus à rien). */
+export function compacterOrdres(strokes: StrokeRec[], autres: { p: number }[] = []): number {
   if (strokes.length === 0) return 0
   const distincts = [...new Set(strokes.map((s) => s.order))].sort((a, b) => a - b)
   // DÉJÀ COMPACT : on ne réécrit rien. La fonction serait de toute façon
@@ -223,6 +226,10 @@ export function compacterOrdres(strokes: StrokeRec[]): number {
       else hi = mi
     }
     return lo
+  }
+  for (const a of autres) {
+    const lo = rang(a.p)
+    a.p = lo > 0 ? lo : 0
   }
   for (const s of strokes) {
     s.order = neuf.get(s.order)!

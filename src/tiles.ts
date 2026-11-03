@@ -578,6 +578,9 @@ export class TileField {
       chaines(): number
       aplats(): number
       planchers(layerId: number): readonly number[]
+      /** A62 B7 : le plancher d'écrêtage EFFECTIF d'un calque écrêté (0 : toute
+       * sa base). */
+      plancherClip(layerId: number): number
     },
   ) {
     this.layer.sortableChildren = true
@@ -1244,6 +1247,11 @@ export class TileField {
     const base: number[] = []
     const verrouillee: boolean[] = []
     const marqueBase: boolean[] = []
+    /** A62 B7 : le plancher d'écrêtage de la chaîne qui s'appuie sur chaque base
+     * (le PLUS PETIT de ses écrêtés : une chaîne mêlée — un écrêté neuf posé sur
+     * une base fusionnée — garde l'écrêté sans plancher exact, l'autre approché
+     * au dézoom, nommé). −1 : aucune chaîne. */
+    const pcBase: number[] = []
     let derniereBase = -1
     for (let p = 0; p < P; p++) {
       const vis = info.alpha(calques[p]!) > 0
@@ -1256,6 +1264,7 @@ export class TileField {
         }
       }
       marqueBase.push(false)
+      pcBase.push(-1)
       base.push(bs)
       verrouillee.push(ver)
       if (!vis) {
@@ -1265,7 +1274,12 @@ export class TileField {
         derniereBase = p
       } else {
         const appuie = derniereBase >= 0 && calques[derniereBase] === bs
-        if (appuie) marqueBase[derniereBase] = true
+        if (appuie) {
+          marqueBase[derniereBase] = true
+          const pc = info.plancherClip(calques[p]!)
+          const avant = pcBase[derniereBase]!
+          pcBase[derniereBase] = avant < 0 ? pc : Math.min(avant, pc)
+        }
         cuite.push(appuie)
       }
     }
@@ -1340,6 +1354,10 @@ export class TileField {
         debuts.fill(0, 0, nCles + 1)
         const etiq = this.scratchEres(4, m)
         const nEres = pl.length + 1
+        // A62 B7 : l'encre d'une base dont la chaîne porte un plancher d'écrêtage
+        // ne marque le bit de base qu'AU-DESSUS de lui (son ère est dans `pl` :
+        // `setClipPlancher` l'y ouvre).
+        const pcRang = !ecrete && pcBase[p]! > 0 ? rangSous(pl, pcBase[p]!) : -1
         const seuils = this.scratchEres(5, nEres + 1)
         seuils.fill(0, 0, nEres + 1)
         for (let i = a; i < b; i++) {
@@ -1397,7 +1415,10 @@ export class TileField {
           if (etat !== null) {
             // L'étiquette n'entre dans l'état QUE si le régime la lit ou l'écrit :
             // sinon elle couperait le lot à chaque ère pour rien (garde B4).
-            const regime = pass === 0 ? 0 : pass === 2 ? regimeVerrou : regimeEncre
+            // Sous le plancher d'écrêtage de sa chaîne (B7), l'encre d'une base ne
+            // marque pas le bit de base (`regimeEncre` hors écrêté = ses bits).
+            const sousClip = pcRang >= 0 && pass === 1 && Math.floor(cles[j]! / 3) < pcRang
+            const regime = pass === 0 ? 0 : pass === 2 ? regimeVerrou : sousClip ? regimeEncre & ~RAZ_BASE : regimeEncre
             etat[k] = regime | (raz << ETAT_RAZ) | (REGIMES[regime]![4] ? etiq[j]! << ETAT_ETIQ : 0)
             raz = 0
           }

@@ -12,6 +12,11 @@
  * lignes (ii) (le symétrique, B7). Sur B5 (0726749 + banc), (i-a), (i-d),
  * (i-e), (Br) et (P) rougissent.
  *
+ * B7 (03/11) : (ii-a) — « Fusionner vers le bas » de la BASE d'un écrêté resté
+ * hors de la fusion — PASSE : l'écrêté reçoit un plancher d'écrêtage, son
+ * masque ne lit que l'encre venue de sa base (près : masque restreint ; loin :
+ * le bit de base des tuiles). Le LOT (ii-d) et Aplatir (ii-e) gardent le refus.
+ *
  * LE DÉFAUT (constat A62). Le domaine d'un Verrou alpha ou d'un écrêtage est
  * l'alpha d'UN tampon (un calque) ; une fusion en verse deux en un. Deux formes :
  *  (i)  de l'encre posée SOUS Verrou alpha dans le dessus (`alphaLocked`), versée
@@ -42,7 +47,7 @@
  *   ENCRE_URL=http://127.0.0.1:<port> npm run banc:a62-refus
  */
 
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { choisirOutil, obstacle, recharger, reglerOpacite, reglerTaille } from './pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -96,6 +101,40 @@ async function capture(page, cdp) {
     return btoa(s)
   }, [png.toString('base64'), FEN.width, FEN.height])
   return Buffer.from(b64, 'base64')
+}
+
+/** Capture SANS bouger la souris (un geste est peut-être tenu) — même format
+ * que `capture`. */
+async function captureTenue(page) {
+  await frame(page, 4)
+  const png = await page.screenshot({ type: 'png', clip: FEN })
+  const b64 = await page.evaluate(async ([src, w, h]) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + src
+    await img.decode()
+    const cv = document.createElement('canvas')
+    cv.width = w
+    cv.height = h
+    const ctx = cv.getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(img, 0, 0, w, h)
+    const d = ctx.getImageData(0, 0, w, h).data
+    let s = ''
+    for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000))
+    return btoa(s)
+  }, [png.toString('base64'), FEN.width, FEN.height])
+  return Buffer.from(b64, 'base64')
+}
+const TITRE_GOMME_PIXEL = 'Efface au passage, comme un pinceau (façon Procreate)'
+async function gommePixel(page) {
+  await choisirOutil(page, 'gomme')
+  await page.click('#btn-gomme')
+  await page.waitForTimeout(150)
+  await page.click(`button[title="${TITRE_GOMME_PIXEL}"]`)
+  await page.waitForTimeout(120)
+  await page.click('#btn-gomme')
+  await page.waitForTimeout(150)
+  await frame(page, 2)
+  return E(page, () => window.__encre.tools.eraserMode)
 }
 
 function ecart(a, b) {
@@ -331,7 +370,6 @@ await jouer('A62 — REFUSER D’ABORD (Verrou alpha et écrêtage à la fusion)
     /* ── (ii) un écrêté hors de la fusion ── */
     await section('(ii-a) base = la source', async () => {
       const ids = await scene(page, cdp, [BLEU, ORANGE, DIAG], { clip: 2 })
-      const { d0 } = await refus(j, page, cdp, '(ii-a) M (base de S écrêté, hors fusion) vers le bas dans T encré', /écrêté sur/, () => crochet(page, 'onMergeDown', ids[1]))
       // CONTRE-PREUVE : S glissé juste au-dessus de T (sa base devient T) — la
       // sonde doit virer au vert ; sinon elle est aveugle au débord.
       const av = await capture(page, cdp)
@@ -339,7 +377,145 @@ await jouer('A62 — REFUSER D’ABORD (Verrou alpha et écrêtage à la fusion)
       const ap = await capture(page, cdp)
       j.cas('CONTRE-PREUVE — S écrêté sur T, la sonde lue « inchangée »', 'inchangée', `${pixel(av, SONDE)} → ${pixel(ap, SONDE)}`, memePixel(av, ap, SONDE), { contrePreuve: true })
       await annuler(page)
-      await sansPasFantome(j, page, '(ii-a)', d0, 'écrêtage')
+      // B7 : M (base de S, hors fusion) vers le bas dans T encré PASSE — S reçoit un
+      // plancher d'écrêtage : son masque ne lit que l'encre venue de M.
+      const d0 = await doc(page)
+      const avant = await capture(page, cdp)
+      const toast = await crochet(page, 'onMergeDown', ids[1])
+      const d1 = await doc(page)
+      const apres = await capture(page, cdp)
+      const cp = await E(page, (id) => ({ rec: window.__encre.stack.layers().find((l) => l.id === id)?.clipPlancher ?? null, effectif: window.__encre.layers.plancherClipDe?.(id) ?? null }), ids[2])
+      j.cas('(ii-a) B7 — M (base de S écrêté, hors fusion) vers le bas dans T encré : PASSE, S garde son domaine (sonde bleue, croisement orange inchangé)',
+        `fusionné · pas de toast · sondes inchangées · ≤ ${PX_LISSAGE} px · plancher d’écrêtage posé`,
+        { calques: `${d0.calques.length} → ${d1.calques.length}`, toast: toast.slice(0, 160), sonde: `${pixel(avant, SONDE)} → ${pixel(apres, SONDE)}`, sondeV: `${pixel(avant, SONDE_V)} → ${pixel(apres, SONDE_V)}`, rendu: fmt(ecart(avant, apres)), cp },
+        toast === '' && d1.calques.length === d0.calques.length - 1 && memePixel(avant, apres, SONDE) && memePixel(avant, apres, SONDE_V) && auLissagePres(ecart(avant, apres)) && cp.effectif > 0)
+      // Les TUILES : la base T ne marque le bit de base qu'avec l'encre venue de M.
+      const tuile = await E(page, ([T, S]) => {
+        const X = window.__encre
+        const tu = X.tiles
+        if (typeof tu.gommesEnTete !== 'function') return { absent: true }
+        const rang = (id) => X.stack.orderIndex(id)
+        const traits = X.strokes.filter((s) => !s.deleted && (s.layerId === T || s.layerId === S)).sort((a, b) => rang(a.layerId) - rang(b.layerId) || a.order - b.order)
+        const job = { ids: traits.map((s) => s.id), prof: null, etat: null }
+        tu.gommesEnTete(job)
+        if (job.etat === null) return { etatNul: true }
+        const reg = new Map(job.ids.map((id, k) => [id, job.etat[k] & 7]))
+        const cpT = X.layers.plancherClipDe(S)
+        const deT = traits.filter((s) => s.layerId === T && !s.erase)
+        return {
+          avant: deT.filter((s) => s.order < cpT).map((s) => reg.get(s.id)),
+          venues: deT.filter((s) => s.order >= cpT).map((s) => reg.get(s.id)),
+          ecrete: traits.filter((s) => s.layerId === S).map((s) => reg.get(s.id)),
+        }
+      }, [ids[0], ids[2]])
+      j.cas('(ii-a) B7 — TUILES : l’encre d’avant de T ne marque PAS le bit de base, celle venue de M le marque, S lit la base',
+        'avant ∈ {0, 2} · venues ∈ {1, 3} · écrêté 5', tuile,
+        !tuile.absent && !tuile.etatNul && tuile.avant.length > 0 && tuile.avant.every((r) => r === 0 || r === 2) &&
+          tuile.venues.length > 0 && tuile.venues.every((r) => r === 1 || r === 3) && tuile.ecrete.length > 0 && tuile.ecrete.every((r) => r === 5))
+      await annuler(page)
+      const d2 = await doc(page)
+      const eA = ecart(avant, await capture(page, cdp))
+      const cpA = await E(page, (id) => window.__encre.stack.layers().find((l) => l.id === id)?.clipPlancher ?? null, ids[2])
+      j.cas('(ii-a) UN ⌘Z : document, rendu ET plancher d’écrêtage d’avant', 'identique · strict · sans plancher', `${memeContenu(d0, d2) ? 'identique' : 'DIFFÉRENT'} · ${fmt(eA)} · ${JSON.stringify(cpA)}`,
+        memeContenu(d0, d2) && strict(eA) && cpA === null)
+      await raccourci(page, 'Meta+Shift+z')
+      const eR = ecart(apres, await capture(page, cdp))
+      j.cas('(ii-a) ⇧⌘Z : la fusion revient, même rendu', 'strict', fmt(eR), strict(eR))
+      // LA GOMME APRÈS LA FUSION (garde B7) : une bande de gomme pixel sur T, à
+      // travers l'ancienne encre de M (la verticale orange, là où S la croise).
+      // L'orange gommé, S n'a plus de base là : il doit disparaître PENDANT le
+      // geste et APRÈS le relâché (pas de saut) — le masque restreint ne doit pas
+      // perdre la bande.
+      await E(page, (id) => window.__encre.layerHooks.onActivate(id), ids[0])
+      const modeG = await gommePixel(page)
+      await reglerTaille(page, 30)
+      const ptsG = segment(735, SONDE_V[1], 790, SONDE_V[1], 20, 0.5)
+      const avantG = await capture(page, cdp)
+      await geste(cdp, ptsG, { type: 'pen', sansRelache: true })
+      const pendant = await captureTenue(page)
+      await relacher(cdp, ptsG[ptsG.length - 1][0], ptsG[ptsG.length - 1][1])
+      await page.waitForTimeout(FONDU_MS)
+      const apresG = await capture(page, cdp)
+      const vertP = (b) => { const [r, g, bl] = pixel(b, SONDE_V); return g > r + 40 && g > bl + 40 }
+      j.cas('(ii-a) B7 — GOMME pixel sur l’ancienne encre de M : S DISPARAÎT là, pendant le geste ET après le relâché (pas de saut)',
+        'gomme pixel · avant vert · pendant pas vert · après pas vert',
+        { mode: modeG, avant: pixel(avantG, SONDE_V), pendant: pixel(pendant, SONDE_V), apres: pixel(apresG, SONDE_V) },
+        modeG === 'pixel' && vertP(avantG) && !vertP(pendant) && !vertP(apresG))
+      await annuler(page)
+      await choisirOutil(page, 'technique')
+      const b64 = await E(page, async () => { await window.__encre.encreExporter(false); return window.__encre.encreOctets() })
+      await E(page, (b) => window.__encre.encreImporter(b), b64)
+      await frame(page, 6)
+      const eI = ecart(apres, await capture(page, cdp))
+      j.cas('(ii-a) .encre exporté puis réimporté : même rendu (le plancher d’écrêtage voyage)', `≤ ${PX_LISSAGE} px`, fmt(eI), auLissagePres(eI))
+      // LE TRAIT VIF sous S (garde B7, 2e passe) : rechargé (l'import), recadré
+      // ×16 sur la sonde — les copies de M (les verticales) sont hors de l'écran,
+      // non montées, leur groupe d'ère n'existe pas. Un trait tracé dans T à
+      // travers la diagonale S, hors des barres : S doit paraître SUR lui pendant
+      // le geste ET après le relâché (même couleur au croisement : pas de saut).
+      // Le point : la diagonale ENTRE les deux barres (x 640), à 120 u des
+      // verticales orange (copies de M) — à ×32, elles sont à ~3 800 px de l'écran.
+      const [wx, wy] = await E(page, ([x, y]) => window.__encre.camera.screenToWorld(x, y), [640, 412.6])
+      // L'import ET le recadrage dans le MÊME appel, avant toute image : les copies
+      // de M ne sont jamais montées, leur groupe d'ère n'existe pas.
+      await E(page, async ([b, x, y]) => {
+        await window.__encre.encreImporter(b)
+        const c = window.__encre.camera; c.x = c.tx = x; c.y = c.ty = y; c.zoom = c.tzoom = 32; c.dirty = true
+      }, [b64, wx, wy])
+      await frame(page, 20)
+      const groupe = await E(page, ([T, S]) => { const L = window.__encre.layers; const sc = L.byId?.get(T); const pc = L.plancherClipDe(S); return { pc, existe: sc ? sc.eres.has(pc) : null } }, [ids[0], ids[2]])
+      const [px, py] = await E(page, ([x, y]) => { const c = window.__encre.camera; return [Math.round(c.worldToScreenX(x, y)), Math.round(c.worldToScreenY(x, y))] }, [wx, wy])
+      const lire = async () => {
+        await frame(page, 4)
+        const png = await page.screenshot({ type: 'png', clip: { x: px - 1, y: py - 1, width: 3, height: 3 } })
+        return E(page, async (src) => {
+          const img = new Image(); img.src = 'data:image/png;base64,' + src; await img.decode()
+          const cv = document.createElement('canvas'); cv.width = 3; cv.height = 3
+          const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return [...c.getImageData(1, 1, 1, 1).data].slice(0, 3)
+        }, png.toString('base64'))
+      }
+      const vert = ([r, g, b]) => g > r + 40 && g > b + 40
+      await E(page, (id) => window.__encre.layerHooks.onActivate(id), ids[0])
+      await choisirOutil(page, 'technique')
+      await reglerTaille(page, 40)
+      await E(page, () => document.activeElement?.blur())
+      await page.keyboard.press(BLEU.touche)
+      const fond = await lire()
+      const ptsV = segment(px, py - 120, px, py + 120, 24, 0.5)
+      await geste(cdp, ptsV, { type: 'pen', sansRelache: true })
+      const pendantV = await lire()
+      await relacher(cdp, ptsV[ptsV.length - 1][0], ptsV[ptsV.length - 1][1])
+      await page.waitForTimeout(FONDU_MS)
+      const apresV = await lire()
+      j.cas('(ii-a) B7 — TRAIT VIF dans T sous S, copies de M non montées (×32, loin des verticales) : S paraît SUR le trait PENDANT le geste et APRÈS le relâché (pas de saut)',
+        'pendant vert · après vert', { point: [px, py], groupe, fond, pendant: pendantV, apres: apresV }, vert(pendantV) && vert(apresV))
+      await annuler(page)
+      await E(page, () => { const c = window.__encre.camera; c.x = c.tx = 0; c.y = c.ty = 0; c.zoom = c.tzoom = 1; c.dirty = true })
+      await frame(page, 8)
+      await annuler(page)
+    })
+
+    await section('(ii-g) deux écrêtés, planchers différents', async () => {
+      // [T, M, S écrêté, C écrêté] ; M vers le bas dans T : S et C reçoivent le
+      // même plancher d'écrêtage. Puis D, écrêté NEUF (sans plancher) posé au-dessus :
+      // D vers le bas dans C mêlerait deux domaines — refusé (B7, garde).
+      const ids = await scene(page, cdp, [BLEU, ORANGE, DIAG, { touche: '5', barres: [[620, 300, 620, 500]] }], { clip: 2 })
+      await E(page, (id) => window.__encre.layerHooks.onClip(id), ids[3])
+      const t1 = await crochet(page, 'onMergeDown', ids[1])
+      await E(page, () => window.__encre.layerHooks.onAdd())
+      const D = await E(page, () => window.__encre.stack.activeId)
+      await E(page, () => document.activeElement?.blur())
+      await page.keyboard.press('4')
+      await tracer(page, cdp, [640, 300, 640, 500])
+      await E(page, (id) => window.__encre.layerHooks.onClip(id), D)
+      const pcs = await E(page, ([c, d]) => [window.__encre.layers.plancherClipDe(c), window.__encre.layers.plancherClipDe(d)], [ids[3], D])
+      j.cas('(ii-g) prémisse : M versé dans T, C garde un plancher d’écrêtage, D (neuf) n’en a pas', 'fusion passe · pc(C) > 0 · pc(D) = 0',
+        { t1: t1.slice(0, 120), pcs }, t1 === '' && pcs[0] > 0 && pcs[1] === 0)
+      // Garde-fou : le refus « calque du dessous écrêté » (antérieur) l'écarte déjà.
+      const d0 = await doc(page)
+      const tD = await crochet(page, 'onMergeDown', D)
+      j.cas('(ii-g) D (écrêté neuf) vers le bas dans C (écrêté à plancher) : REFUS existant « calque du dessous écrêté », document intact', 'refus · identique',
+        { toast: tD.slice(0, 160), identique: memeDoc(d0, await doc(page)) }, /du dessous est écrêté/.test(tD) && memeDoc(d0, await doc(page)))
     })
 
     await section('(ii-c) base = la source, cible vide', async () => {

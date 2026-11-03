@@ -38,7 +38,7 @@ export interface VueCamera {
 }
 import type { StrokeGeometry } from './tessellate'
 import { ORDER_UNIT, ereDe, plancherSous, plancherVerrouDe, rangSous, sortIdsByOrder } from './order'
-import { marqueurStencil } from './stencilere'
+import { marqueurStencil, marqueursInertes } from './stencilere'
 
 /**
  * Gestion des chunks (tranches A+B+D, docs/moteur-millions.md §2) : traits
@@ -541,9 +541,10 @@ export class ChunkField {
   /** Y a-t-il quelque chose à dessiner, toutes ères confondues ? (par frame,
    * `sceneDrawable` : sans ère, la seule lecture d'avant). */
   aDuContenu(): boolean {
-    if (this.layer.children.length > 0) return true
+    // Les marqueurs INERTES (stencil, couleur) ne sont pas du contenu (garde B7).
+    if (contenuHorsMarqueurs(this.layer)) return true
     if (this.eres.size === 0) return false
-    for (const c of this.eres.values()) if (c.children.length > 0) return true
+    for (const c of this.eres.values()) if (contenuHorsMarqueurs(c)) return true
     return false
   }
 
@@ -1763,4 +1764,11 @@ export class ChunkField {
     for (const c of this.eres.values()) c.removeFromParent()
     this.eres.clear()
   }
+}
+
+/** Un conteneur a-t-il un enfant qui n'est pas un marqueur inerte ? (en tête :
+ * on s'arrête au premier autre) */
+function contenuHorsMarqueurs(c: Container): boolean {
+  for (const e of c.children) if (!marqueursInertes.has(e)) return true
+  return false
 }

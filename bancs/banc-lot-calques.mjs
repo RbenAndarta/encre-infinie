@@ -446,9 +446,12 @@ await jouer('MENU DE LOT, FUSION DE LOT, APLATIR (bloc 7, Calques T6)', async (j
       // A62 B6 : le second pas PASSE désormais — la fusion pose un plancher de
       // verrou aux copies verrouillées de M (l'écrêtage cuit de S), qui ne
       // peignent que sur l'encre venue avec elles : la sonde reste bleue.
-      j.cas('(C) A62 : « M dans T » refuse (S écrêté hors fusion, B7) ; la chaîne « S dans M puis M dans T » PASSE (B6) sans débord, sonde bleue', '« écrêté sur » · M versé · pas vert',
+      // A62 B7 : « M dans T » PASSE désormais (S reçoit un plancher d'écrêtage),
+      // puis S, versé dans T, y cuit son écrêtage AVEC ce plancher pour plancher
+      // de verrou : aucun débord, sonde bleue.
+      j.cas('(C) A62 : « M dans T » PASSE (B7, S garde son domaine) ; puis S versé dans T PASSE sans débord, sonde bleue', 'pas de toast · M versé · pas vert',
         { toastM: toastM.slice(0, 120), mReste, sonde: vert(chaine), ecartSansGarde: fmt(ecart(chaine, sansGarde)) },
-        /écrêté sur/.test(toastM) && !mReste && !vert(chaine).vert)
+        toastM === '' && !mReste && !vert(chaine).vert)
     })
 
     /* ── (B) la cible est le calque le plus BAS du document ── */

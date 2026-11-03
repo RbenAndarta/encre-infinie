@@ -1057,6 +1057,13 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     if (r.assisted === true) rec.assisted = true
     if (r.locked === true) rec.locked = true
     if (r.clip === true) rec.clip = true
+    // LE PLANCHER D'ÉCRÊTAGE (A62 B7) : écrit avec le `LayerRec` entier, relu ici
+    // champ par champ (leçon n°80) — deux nombres FINIS, `p` > 0, sinon écarté.
+    const cp = r.clipPlancher as { base?: unknown; p?: unknown } | undefined
+    if (cp !== undefined && cp !== null && typeof cp === 'object') {
+      if (Number.isInteger(cp.base) && Number.isFinite(cp.p) && (cp.p as number) > 0) rec.clipPlancher = { base: cp.base as number, p: cp.p as number }
+      else noter(`calque #${i} : plancher d’écrêtage illisible — écarté, le masque lit toute sa base`)
+    }
     // FLOU (vague 9, T5). L'ÉCRITURE l'emportait déjà — elle étale le `LayerRec`
     // entier (l.289) — mais la LECTURE énumère ses champs à la main : sans cette
     // ligne, un `.encre` exporté d'un document flouté serait réimporté net, en

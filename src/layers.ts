@@ -3,6 +3,7 @@ import {
   Container,
   Matrix,
   Rectangle,
+  RenderContainer,
   RenderTarget,
   RenderTexture,
   Sprite,
@@ -20,7 +21,7 @@ import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
 import { ereDe as ereDansPlanchers } from './order'
-import { aTete, marqueurStencil, poserTete, retirerTete, sousFilet } from './stencilere'
+import { aTete, marqueurStencil, poserTete, retirerTete, sousFilet, marqueursInertes } from './stencilere'
 import { rangSous } from './order'
 
 export type { BlendKind } from './blendmodes'
@@ -73,6 +74,16 @@ export interface LayerRec {
    * le calque ; l'effet est POSITIONNEL (rangée du bas = jamais écrêtée,
    * redevient actif dès qu'un calque repasse dessous — façon Procreate). */
   clip?: boolean
+  /**
+   * LE PLANCHER D'ÉCRÊTAGE (A62 B7) — posé quand la BASE de ce calque écrêté a
+   * été fusionnée vers le bas dans `base` : le masque ne retient plus que
+   * l'encre de `base` d'`order` ≥ `p` (l'ancienne base, et ce qu'on dessinera
+   * ensuite), pas l'encre que `base` avait avant la fusion. Ne vaut QUE tant que
+   * la base effective du calque est `base` (`plancherClipDe`) : désécrêté ou
+   * déplacé ailleurs, il se tait. Optionnel : absent = le masque est toute la
+   * base, comme avant.
+   */
+  clipPlancher?: { base: number; p: number }
   /** Groupe (3D, dossiers Procreate) : id du groupe d'appartenance.
    * INVARIANT : les membres d'un groupe sont CONSÉCUTIFS dans la pile
    * (maintenu par les opérations, jamais par normalisation silencieuse). */
@@ -475,6 +486,9 @@ function empreinteDe(c: Container): void {
   // Le premier étranger suffit à refuser le cache : inutile de payer le reste
   // de la marche (garde m3).
   if (empreinte.etrangers > 0) return
+  // Un marqueur INERTE (tête, encadrement, couleur) ne dessine rien : ni du
+  // contenu, ni un étranger (garde B7).
+  if (marqueursInertes.has(c)) return
   empreinte.n++
   empreinte.uids += c.uid
   let h = empreinte.h
@@ -512,6 +526,13 @@ function empreinteDe(c: Container): void {
   // rien n'a bougé.
   if (c.sortableChildren) c.sortChildren()
   for (let i = 0; i < k.length; i++) empreinteDe(k[i]!)
+}
+
+/** Un conteneur a-t-il du CONTENU — un enfant qui n'est pas un marqueur inerte
+ * (garde B7) ? Les marqueurs sont en tête : on s'arrête au premier autre. */
+function aDesEnfants(c: Container): boolean {
+  for (const e of c.children) if (!marqueursInertes.has(e)) return true
+  return false
 }
 
 function ajusterTexture(t: RenderTexture | null, w: number, h: number, res: number): void {
@@ -1072,6 +1093,29 @@ export class LayerStack {
     return this.byId.get(id)?.rec.locked === true
   }
 
+  /** Le plancher d'écrêtage EFFECTIF d'un calque (A62 B7) : `p` tant que sa base
+   * effective est celle de la fusion qui l'a posé, 0 sinon (O(pile) au plus,
+   * `clipBaseRec`). */
+  plancherClipDe(id: number): number {
+    const sc = this.byId.get(id)
+    const cp = sc?.rec.clipPlancher
+    if (cp === undefined || !this.isClipped(id)) return 0
+    return this.clipBaseRec(id)?.id === cp.base ? cp.p : 0
+  }
+
+  /** Pose (ou retire) le plancher d'écrêtage d'un calque — et l'ÈRE qu'il ouvre
+   * dans sa base, pour que le masque puisse la séparer (`compose`). */
+  setClipPlancher(id: number, v: { base: number; p: number } | undefined): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    if (v === undefined) delete sc.rec.clipPlancher
+    else {
+      sc.rec.clipPlancher = { base: v.base, p: v.p }
+      this.ajouterPlancher(v.base, v.p)
+    }
+    this.chainesEpoque++
+  }
+
   setClip(id: number, v: boolean): void {
     const sc = this.byId.get(id)
     if (!sc) return
@@ -1223,6 +1267,12 @@ export class LayerStack {
   }
 
   private refaireDepuis(strokes: readonly StrokeRec[]): void {
+    // LES PLANCHERS D'ÉCRÊTAGE (A62 B7) ouvrent une ère dans la base qu'ils
+    // désignent : le masque restreint en a besoin (`compose`).
+    for (const sc of this.scenes) {
+      const cp = sc.rec.clipPlancher
+      if (cp !== undefined && cp.p > 0) this.ajouterPlancher(cp.base, cp.p)
+    }
     for (const s of strokes) {
       if (s.forme === undefined && s.erase && s.plancher !== undefined) this.ajouterPlancher(s.layerId, s.plancher)
       // Le PLANCHER DE VERROU (A62) ouvre une ère lui aussi : l'étiquette que le
@@ -2117,6 +2167,10 @@ export class LayerStack {
     const clipOn = !this.farMode && this.soloId === null
     /** Le masque (clipTex) contient la base VIVANTE de la chaîne courante. */
     let maskValid = false
+    /** La base de la chaîne courante, et le plancher d'écrêtage que le masque
+     * porte en ce moment (A62 B7 : 0 = toute la base). */
+    let baseChaine: LayerScene | null = null
+    let maskPlancher = 0
     let first = true
     /**
      * LA RÉFÉRENCE « SOUS L'ENCRE » FAIT PARTIE DU FOND (constat A22).
@@ -2171,6 +2225,18 @@ export class LayerStack {
       if (!this.sceneDrawable(sc)) continue
       // base masquée ou vide → sa chaîne écrêtée n'a aucun support
       if (isClip && !maskValid) continue
+      // LE PLANCHER D'ÉCRÊTAGE (A62 B7) : un écrêté dont la base a absorbé une
+      // fusion ne lit que l'encre de sa base AU-DESSUS du plancher — le masque est
+      // refait, base restreinte, quand ce plancher n'est pas celui qu'il porte.
+      // Une passe de plus, seulement pour ces chaînes (et une seule par chaîne
+      // tant que ses écrêtés partagent leur plancher, le cas que pose la fusion).
+      if (isClip && baseChaine !== null) {
+        const pc = this.plancherClipDe(sc.rec.id)
+        if (pc !== maskPlancher) {
+          this.masqueRestreint(baseChaine, pc, w, h, res, camera)
+          maskPlancher = pc
+        }
+      }
       // Sous FILET (A62) : un calque à planchers de verrou pose des marqueurs de
       // stencil ; avant son rendu le masque doit être plein (le clear efface le
       // stencil), après, plus rien ne doit rester gaté. Seuls ces calques en
@@ -2199,6 +2265,8 @@ export class LayerStack {
         this.blitSprite!.blendMode = 'normal'
         renderer.render({ container: this.blitRoot, target: this.clipTex!, clear: true, clearColor: [0, 0, 0, 0] })
         maskValid = true
+        baseChaine = sc
+        maskPlancher = 0
       }
       const blend: BlendKind = this.farMode ? 'normal' : sc.rec.blend
       if (isClip) {
@@ -2958,9 +3026,9 @@ export class LayerStack {
     // Toutes ères comprises (A40) : un calque fusionné dont l'encre d'avant a été
     // effacée ne vit plus que dans ses ères — l'oublier ici le rendrait invisible.
     const chunksToDraw = this.champs(sc).some((f) => f.layer.visible && f.aDuContenu())
-    if (chunksToDraw || sc.meshes.children.length > 0 || liveHere) return true
+    if (chunksToDraw || aDesEnfants(sc.meshes) || liveHere) return true
     if (sc.eres.size === 0) return false
-    for (const g of sc.eres.values()) if (g.meshes.children.length > 0) return true
+    for (const g of sc.eres.values()) if (aDesEnfants(g.meshes)) return true
     return false
   }
 
@@ -3198,6 +3266,86 @@ export class LayerStack {
 
   /** Y a-t-il, juste au-dessus de la scène i, une chaîne écrêtée qui va
    * réellement se dessiner ? (borne la copie du masque aux frames utiles) */
+  /**
+   * LE MASQUE RESTREINT (A62 B7) — la base `base` rendue avec ses ères sous `pc`
+   * MUETTES (0 : toute la base), effet compris (`passeFx`, comme le masque
+   * plein), dans `clipTex`.
+   *
+   * On n'ÉTEINT rien (garde B7) : une bande de gomme de l'ère 0 mord par la
+   * profondeur l'encre de TOUTES les ères — éteinte avec son conteneur, elle
+   * laissait le masque voir l'encre gommée (S visible par-dessus la gomme, de
+   * près seulement) ; et basculer `visible` reconstruit les instructions du
+   * groupe de rendu à chaque frame. Un MARQUEUR permanent en tête de chaque
+   * conteneur d'ère (`marqueCouleur`) coupe l'écriture de COULEUR des ères sous
+   * `pc` le temps de cette passe seulement (`passeRestreinte`, −1 ailleurs : le
+   * marqueur est inerte) : leur profondeur, plus lointaine que toute encre ≥ pc,
+   * ne cache rien, et les bandes de toutes les ères continuent de mordre.
+   * Coût : une passe de la base de plus par frame composée, pour ces seules
+   * chaînes (nommé ; mémoïsable si la machine plancher le réclame).
+   */
+  private masqueRestreint(base: LayerScene, pc: number, w: number, h: number, res: number, camera: Camera): void {
+    const renderer = this.renderer
+    if (pc > 0) {
+      // Le GROUPE de l'ère du plancher, même vide (garde B7, 2e passe) : les
+      // groupes naissent à la demande, et sans lui le dernier marqueur rencontré
+      // avant le TRAIT VIF (ajouté en fin de racine, `order` ≥ pc) serait muet —
+      // le vif sortait sans couleur du masque, S apparaissait au relâché.
+      this.groupeEre(base, pc)
+      // Les marqueurs ne se posent qu'à la naissance d'un conteneur : tant que la
+      // base garde le même nombre de groupes d'ère et de champs de nœud, rien à
+      // reparcourir (garde B7, 3e passe : pas d'itérateur par frame).
+      const forme = base.eres.size * 4096 + base.chunksParNoeud.size
+      // (Le champ racine peut être TROQUÉ — rejeu : sa présence se vérifie aussi.)
+      if (this.marquesBase.get(base) !== forme || !this.marquesCouleur.has(base.chunks.layer)) {
+        this.marqueCouleur(base.chunks.layer, 0)
+        this.marqueCouleur(base.meshes, 0)
+        for (const f of base.chunksParNoeud.values()) this.marqueCouleur(f.layer, 0)
+        for (const [p, g] of base.eres) this.marqueCouleur(g.root, p)
+        this.marquesBase.set(base, forme)
+      }
+      this.passeRestreinte = pc
+    }
+    try {
+      if (this.filetSabote || !this.verrouille(base.rec.id)) renderer.render({ container: base.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
+      else sousFilet(renderer, () => renderer.render({ container: base.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] }))
+    } finally {
+      // Le filet : couleur rendue quoi qu'il arrive, marqueurs inertes.
+      this.passeRestreinte = -1
+      const gl = (renderer as unknown as { gl?: WebGL2RenderingContext }).gl
+      gl?.colorMask(true, true, true, true)
+    }
+    const src = this.passeFx(base, w, h, res, camera)
+    if (this.blitSprite!.texture !== src) this.blitSprite!.texture = src
+    this.blitSprite!.alpha = 1
+    this.blitSprite!.blendMode = 'normal'
+    renderer.render({ container: this.blitRoot, target: this.clipTex!, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+
+  /** −1 hors de la passe restreinte ; sinon le plancher d'écrêtage qu'elle sert. */
+  private passeRestreinte = -1
+  private marquesCouleur = new WeakMap<Container, RenderContainer>()
+  /** La « forme » (groupes d'ère, champs de nœud) d'une base dont les marqueurs
+   * de couleur sont posés. */
+  private marquesBase = new WeakMap<LayerScene, number>()
+  /** Pose (une fois) le marqueur de couleur en TÊTE d'un conteneur d'ère (trié :
+   * zIndex sous toute tête de stencil et toute bande) — l'ère `p` du conteneur.
+   * Inerte hors de `masqueRestreint`. */
+  private marqueCouleur(c: Container, p: number): void {
+    if (this.marquesCouleur.has(c)) return
+    const m = new RenderContainer((r: Renderer) => {
+      const pc = this.passeRestreinte
+      if (pc < 0) return
+      const gl = (r as unknown as { gl?: WebGL2RenderingContext }).gl
+      if (gl === undefined) return
+      const on = p >= pc
+      gl.colorMask(on, on, on, on)
+    })
+    m.zIndex = -3e15
+    marqueursInertes.add(m)
+    c.addChildAt(m, 0)
+    this.marquesCouleur.set(c, m)
+  }
+
   private chainAbove(i: number): boolean {
     for (let k = i + 1; k < this.scenes.length; k++) {
       const sc = this.scenes[k]!
@@ -3220,6 +3368,11 @@ export class LayerStack {
   }
 
   private makeScene(rec: LayerRec): LayerScene {
+    // A62 B7 : un calque qui NAÎT de son enregistrement (chargement, import,
+    // restauration) avec un plancher d'écrêtage ouvre l'ère qu'il désigne dans sa
+    // base — `refairePlanchers` ne tourne qu'au compactage. Le tableau d'une base
+    // pas encore née est créé ici et repris par son champ (`tableauPlanchers`).
+    if (rec.clipPlancher !== undefined && rec.clipPlancher.p > 0) this.ajouterPlancher(rec.clipPlancher.base, rec.clipPlancher.p)
     const root = new Container()
     const chunks = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(rec.id), this.placeurEres(rec.id, 0), this.tableauPlanchersVerrou(rec.id))
     const meshes = new Container()

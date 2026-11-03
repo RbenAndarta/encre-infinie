@@ -1484,7 +1484,17 @@ let douxVivants = 0
 function compresserOrdres(raison: string, reconstruire: boolean): number {
   const t0 = performance.now()
   const avant = nextOrder
-  nextOrder = compacterOrdres(strokes)
+  // LES PLANCHERS D'ÉCRÊTAGE (A62 B7) sont des `order` eux aussi : recalés par la
+  // même bijection que ceux des traits (rang 0 : toute l'encre est au-dessus, le
+  // plancher ne sert plus à rien — retiré). Sans aucun trait, ils n'ont plus de
+  // sens : retirés aussi (sinon l'encre neuve, d'`order` 0…, naîtrait sous eux).
+  const clips = stack.layers().filter((l) => l.clipPlancher !== undefined).map((l) => l.clipPlancher!)
+  const clipsTouches = clips.length > 0
+  if (strokes.length === 0) for (const c of clips) c.p = 0
+  nextOrder = compacterOrdres(strokes, clips)
+  for (const l of stack.layers()) {
+    if (l.clipPlancher !== undefined && !(l.clipPlancher.p > 0)) delete l.clipPlancher
+  }
   const gagne = avant - nextOrder
   if (gagne <= 0) {
     // Cas courant et légitime : document neuf, ou déjà compact. `compacterOrdres`
@@ -1492,6 +1502,9 @@ function compresserOrdres(raison: string, reconstruire: boolean): number {
     // disque à réécrire ni champ à reconstruire — et `nextOrder` retrouve sa
     // valeur, qui ne peut être que la même à un document vide près.
     nextOrder = avant
+    // Document SANS trait : ses planchers d'écrêtage viennent d'être retirés — à
+    // écrire, sinon ils reviendraient au rechargement (garde B7).
+    if (clipsTouches && strokes.length === 0) persist.markLayers(stack.layers())
     return 0
   }
   // Le disque porte les `order` (schéma v:3) : sans cette réécriture, le
@@ -1499,6 +1512,9 @@ function compresserOrdres(raison: string, reconstruire: boolean): number {
   // refaire à chaque fois — pire, elle mentirait, puisque `__encre.state()`
   // annoncerait un plancher regagné qui ne survivrait pas à la session.
   for (const s of strokes) persist.markDirtyQuiet(s.id)
+  // B7 (garde) : les planchers d'écrêtage recalés vivent sur les CALQUES — sans
+  // cette ligne, le prochain chargement relirait l'ancienne valeur.
+  if (clipsTouches) persist.markLayers(stack.layers())
   persist.schedulePending()
   // LES COUPURES DU FLUX (D1) suivent les ordres compactés : posées à la
   // naissance avec les ANCIENS ordres, elles tomberaient à côté des traits doux
@@ -1804,6 +1820,7 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   chaines: () => stack.chainesEpoque,
   aplats: () => aplatsVivants,
   planchers: (layerId) => stack.planchersDe(layerId),
+  plancherClip: (layerId) => stack.plancherClipDe(layerId),
 })
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
@@ -10888,6 +10905,12 @@ const historyHooks: HistoryHooks = {
   },
   layerClip: (id, v) => {
     stack.setClip(id, v)
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
+  layerClipPlancher: (id, v) => {
+    stack.setClipPlancher(id, v)
     tiles.clear()
     camera.dirty = true
     persist.markLayers(stack.layers())
@@ -26081,6 +26104,9 @@ interface PlanFusion {
   dansLaCible: boolean
   /** Planchers de la cible après ce pas (majorant), pour le pas suivant d'un lot. */
   planchers: number
+  /** B7 : les écrêtés HORS fusion dont le dessus est la base — ils reçoivent un
+   * plancher d'écrêtage dans la cible. */
+  ecretesHors: number[]
 }
 
 /**
@@ -26107,6 +26133,8 @@ function planchersVivants(layerId: number): number {
     const p = s.erase ? plancherDe(s) : plancherVerrouDe(s)
     if (p > 0) vus.add(p)
   }
+  // B7 : un plancher d'écrêtage ouvre aussi une ère dans sa base.
+  for (const l of stack.layers()) if (l.clipPlancher?.base === layerId && l.clipPlancher.p > 0) vus.add(l.clipPlancher.p)
   return vus.size
 }
 
@@ -26140,6 +26168,9 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
   // appartiennent à la MÊME chaîne et partagent la même base — la fusion
   // est alors ordinaire, le calque fusionné gardant son propre `clip`.
   const bakeClip = stack.isClipped(id) && !stack.isClipped(below.id)
+  // (A62 B7, garde : deux écrêtés de la même base aux planchers d'écrêtage
+  // différents ne fusionnent pas — c'est déjà le cas : le refus « calque du
+  // dessous écrêté » ci-dessous écarte TOUTE fusion vers un écrêté.)
   if (bakeClip) {
     // La cuisson n'est EXACTE que sur une base OPAQUE. Le blend du verrou
     // cloue l'alpha de destination (outA = dstA) : sur une base
@@ -26313,9 +26344,16 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
     )
     return null
   }
+  // B7 : « Fusionner vers le bas » d'une base dont des écrêtés restent HORS de
+  // la fusion n'est plus refusé — ils reçoivent un PLANCHER D'ÉCRÊTAGE dans la
+  // cible (`fusionnerDans`) : leur masque ne lit que l'encre venue de leur base.
+  // Le LOT (`cible`) et Aplatir gardent le refus (un lot peut verser plusieurs
+  // bases dans la même cible : plusieurs planchers par chaîne, hors B7).
+  let ecretesHors: number[] = []
   if (encreBas || cible !== undefined) {
     const ecretes = stack.layers().filter((l) => stack.isClipped(l.id) && stack.clipBaseRec(l.id)?.id === id)
-    if (ecretes.length > 0) {
+    if (ecretes.length > 0 && cible === undefined) ecretesHors = ecretes.map((l) => l.id)
+    else if (ecretes.length > 0) {
       const noms = ecretes.map((l) => `« ${l.name} »`).join(', ')
       const un = ecretes.length === 1
       toast(
@@ -26396,7 +26434,7 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
     )
     return null
   }
-  return { bakeClip, reprendAspect: !dansLaCible && encreHaut && !encreBas, encreBas, oeil: groupeCommun ? haut.visible : vu(haut), dansLaCible, planchers: planchersApres }
+  return { bakeClip, reprendAspect: !dansLaCible && encreHaut && !encreBas, encreBas, oeil: groupeCommun ? haut.visible : vu(haut), dansLaCible, planchers: planchersApres, ecretesHors }
 }
 
 /** `traits` : ceux du dessus, vivants et triés par `order`, quand l'appelant
@@ -26435,6 +26473,45 @@ function fusionnerDans(id: number, belowId: number, plan: PlanFusion, traits?: S
   // sont pas de l'encre). Le brouillon versé dans sa cible (`dessinerDansLaCible`)
   // suit la même règle : ses gommes n'ont jamais touché la cible à l'aperçu.
   planchersDesCopies(src, copies, encreBas, encreBas && !plan.dansLaCible)
+  // L'ÉCRÊTAGE CUIT D'UN ÉCRÊTÉ À PLANCHER (A62 B7) : versé dans sa base, il
+  // devient de l'encre verrouillée — dont le domaine est sa base ENTIÈRE, sauf à
+  // lui donner son plancher d'écrêtage pour plancher de verrou (même seuil,
+  // même encre). Sans cela il débordait sur l'encre que sa base avait avant la
+  // fusion qui l'avait posé (lot-calques C).
+  const pcSource = bakeClip ? stack.plancherClipDe(id) : 0
+  if (pcSource > 0) {
+    let pose = false
+    for (let i = 0; i < copies.length; i++) {
+      const c = copies[i]!
+      if (c.erase || !c.alphaLocked || src[i]!.alphaLocked) continue
+      poserPlancherVerrou(c, pcSource)
+      pose = true
+    }
+    if (pose) persist.preparerGenres()
+  }
+  // LE PLANCHER D'ÉCRÊTAGE (A62 B7) des écrêtés restés hors de la fusion : leur
+  // base (le dessus) est versée dans le dessous ; leur masque ne lira que
+  // l'encre d'`order` ≥ la première copie — l'ancienne base — ou, s'ils en
+  // portaient déjà un (une fusion d'avant), ce plancher RECALÉ sur les copies.
+  const clipOps: HistoryOp[] = []
+  for (const eid of plan.ecretesHors) {
+    const avant = stack.layers().find((l) => l.id === eid)?.clipPlancher
+    const ancien = stack.plancherClipDe(eid)
+    let p = copies.length > 0 ? copies[0]!.order : nextOrder
+    if (ancien > 0) {
+      let lo = 0
+      let hi = src.length
+      while (lo < hi) {
+        const mi = (lo + hi) >> 1
+        if (src[mi]!.order < ancien) lo = mi + 1
+        else hi = mi
+      }
+      p = lo < copies.length ? copies[lo]!.order : nextOrder
+    }
+    const apres = { base: below.id, p }
+    stack.setClipPlancher(eid, apres)
+    clipOps.push({ type: 'layer-clip-plancher', layerId: eid, from: avant === undefined ? undefined : { ...avant }, to: apres })
+  }
   // le blend DST_ALPHA du verrou exige un render target par calque — mais
   // le verrou est INERTE sur une gomme : un calque écrêté qui ne contient
   // que des gommes ne doit pas forcer le composite pour rien
@@ -26469,8 +26546,10 @@ function fusionnerDans(id: number, belowId: number, plan: PlanFusion, traits?: S
   const res = stack.deleteLayer(id)
   if (res) {
     const op: HistoryOp = { type: 'layer-merge', rec: { ...res.rec }, index: res.index, srcIds, newIds }
-    // l'undo défait en LIFO : l'aspect du dessous revient, PUIS le dessus
-    history.push(aspect.length === 0 ? op : { type: 'batch', ops: [op, ...aspect] })
+    // l'undo défait en LIFO : l'aspect du dessous revient, PUIS le dessus ; les
+    // planchers d'écrêtage (B7) avant tout, le dessus revenant ensuite.
+    const suite = [...aspect, ...clipOps]
+    history.push(suite.length === 0 ? op : { type: 'batch', ops: [op, ...suite] })
   }
 }
 
@@ -26588,6 +26667,8 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
     if (!s.erase && s.alpha < 1) translucides.add(s.layerId)
     if (!s.erase && s.alphaLocked) verrouilles.add(s.layerId)
   }
+  // B7 : les planchers d'écrêtage ouverts dans la cible comptent aussi.
+  for (const l of stack.layers()) if (l.clipPlancher?.base === cibleId && l.clipPlancher.p > 0) planchersLot.get(cibleId)!.add(l.clipPlancher.p)
   const cible: CibleFusion = {
     encre: !stack.isEmpty(cibleId),
     opacity: t.opacity,
@@ -26791,6 +26872,9 @@ const layerOps: LayerPanelHooks = {
     // (posé puis redescendu) rendrait une copie réellement écrêtée sur sa source,
     // plus pâle qu'elle — même garde que le collage-en-calque.
     if (stack.isClipped(id)) stack.setClip(rec.id, true)
+    // B7 : la copie d'un écrêté à plancher d'écrêtage le garde (même base, juste
+    // au-dessus de sa source) — sinon elle débordait sur l'ancienne encre de sa base.
+    if (stack.plancherClipDe(id) > 0 && srcRec.clipPlancher !== undefined) stack.setClipPlancher(rec.id, { ...srcRec.clipPlancher })
     if (srcRec.assisted === true) stack.setAssisted(rec.id, true)
     if (srcRec.locked === true) stack.setLocked(rec.id, true)
     /**
@@ -26828,10 +26912,30 @@ const layerOps: LayerPanelHooks = {
     }
     // Calque NEUF, rien en dessous : seuls les planchers déjà portés se recalent (A40).
     planchersDesCopies(src, copies, false)
+    // B7 : dupliquer une BASE glisse sa copie entre elle et ses écrêtés, qui
+    // s'écrêtent désormais sur la copie. Un plancher d'écrêtage relatif à la
+    // source se tairait (base ≠) et l'écrêté s'étendrait sur toute l'ancienne
+    // encre : il est RECALÉ sur les copies, dans le même pas.
+    const clipOps: HistoryOp[] = []
+    for (const l of stack.layers()) {
+      const cp = l.clipPlancher
+      if (cp === undefined || cp.base !== id || stack.clipBaseRec(l.id)?.id !== rec.id) continue
+      let lo = 0
+      let hi = src.length
+      while (lo < hi) {
+        const mi = (lo + hi) >> 1
+        if (src[mi]!.order < cp.p) lo = mi + 1
+        else hi = mi
+      }
+      const apres = { base: rec.id, p: lo < copies.length ? copies[lo]!.order : nextOrder }
+      clipOps.push({ type: 'layer-clip-plancher', layerId: l.id, from: { ...cp }, to: apres })
+      stack.setClipPlancher(l.id, apres)
+    }
     tiles.clear()
     camera.dirty = true
     stack.touch(rec.id)
-    history.push({ type: 'layer-duplicate', rec: { ...rec }, index: idx, strokeIds: newIds })
+    const opDup: HistoryOp = { type: 'layer-duplicate', rec: { ...rec }, index: idx, strokeIds: newIds }
+    history.push(clipOps.length === 0 ? opDup : { type: 'batch', ops: [opDup, ...clipOps] })
     persist.markLayers(stack.layers())
   },
   onMergeDown: (id, o) => {
