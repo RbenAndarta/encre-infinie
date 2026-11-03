@@ -1,5 +1,19 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-03 (~23:00) — CALQUES ET COULEURS T10 LIVRÉE (clavier et lecteur d'écran des deux panneaux) — session 1fbef666 (/goal), pointe vague10-theme = d0b6405 ; 4180 = d0b6405
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ T10 du 03/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT** : **T10 = d0b6405** (fait par Claude en worktree `.claude/worktrees/t10`, branche `t10-clavier` poussée). Liste des calques = UNE listbox « Calques » au Tab, option courante = calque actif (`aria-activedescendant`) ; ↑/↓ Début/Fin = actif, ⌥↑/⌥↓ = déplacer (le lot en multi-sélection), Espace = visibilité, Entrée = menu d'options focalisé (↑/↓ y circulent, Échap rend la liste), F2 = renommer ; seulement au clavier (tout posé rend les flèches à l'app ; la liste n'est pas une saisie, `data-touches-propres` dans champs.ts). Menu de lot au clavier par le chevron. ARIA des rangées (option, labelledby, describedby avec sous-libellé, « Masqué », groupe), case « Visible — <nom> », lettre « Mode …, opacité … % », fond = bouton. Au Tab, seules les commandes de l'actif. Espace coche une case œil atteinte au Tab (défaut d'avant : il allait au pan). Couleurs : tabpanel nommé par son onglet, Disque et champ Classique en `slider` qui disent la couleur entière. Garde hot-path-guard : BLOQUE, BLOQUE, PASSE (3 passes) sur le code exact (empreinte du diff src+index.html e84ac69a… = `git diff a0fb60f d0b6405`). banc:panneaux-clavier neuf : a0fb60f 6 OK / 28 KO → d0b6405 36/0 (build tiré du commit). NR sur le build du commit, 0 KO partout : calques-balayage 52, calques-menu 73, calques-echelle 48, lot-calques 39, visee-calques 14, depot-calques 38, depot-palettes 20, couleurs-360 61 (1 non joué : fenêtre quittée, injouable en headless), couleurs-t8 50, palettes-cartes 45 (1 non joué : contre-preuve sans garde, comme en T7), opacite-calque-clavier 20. Leçon 224 (modalité « au clavier » qu'aucun posé ne relâche).
+>
+> **Décisions de Claude (lead), à revoir au ressenti** : anneau de focus BLANC rentré de 4 px sur la rangée active (la spec disait accent décalé de 2 : invisible sur l'aplat d'accent, écrêté par la liste) ; ↑/↓ quittent la sélection multiple comme un clic ; ⌥↑/⌥↓ déplacent tout le lot ; membres d'un groupe replié sautés, entête de groupe hors des options ; Disque et champ en `slider` (pas de curseur 2D en ARIA), valeur numérique = luminosité. Non couvert : VoiceOver réel (le banc lit les attributs, pas la voix), Safari, iPad avec clavier ; menu de GROUPE jamais ouvert au clavier (pas de chemin clavier vers l'entête).
+>
+> **GESTE DE REDA sur 4180** : voir le message de Claude du 03/11 ~23:00 (Tab jusqu'à la liste des calques, flèches, ⌥ flèches, Espace, Entrée, F2 ; puis le panneau Couleurs au Tab).
+>
+> **ENSUITE** : T11 (mini-rangée, pincer-fusionner, Layer Select, touche O, Companion réduit, appuis longs) ; puis l'INVENTAIRE V1 promis à Reda (remettre à jour `docs/atelier/feuille-de-route-finalisation.md` depuis git log — non cochée depuis début octobre —, études UI n° 3 et 4 sans tranche marquée livrée, P7 vers les testeurs) ; B59-ter ; bancs instables ; arbitrages en attente (saut au lâcher du cache de scène, thèmes du papier, export/import des palettes). Nettoyer les worktrees `.claude/worktrees/a62*`, `agent-a10a129826df5bf6a`, `t10`.
+> **Technique** : 4180 servi depuis `…/1fbef666-…/scratchpad/build-reda` (worktree `scratchpad/wt-reda`, detached d0b6405), http.server --directory ; tombe au redémarrage → procédure du bandeau 🎨.
+
+
 > # ✅ 2026-11-03 (~15:20) — CALQUES T7 LIVRÉE (balayages ← → dans le panneau Calques) — session 1fbef666 (/goal), pointe vague10-theme = 8364553 ; 4180 = 8364553
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ T7 du 03/11 en tête de `docs/prompts-reprise.md`. »
