@@ -3242,6 +3242,33 @@
       #calques .rangées::-webkit-scrollbar-track {
         background: transparent;
       }
+      /* LA LISTE AU CLAVIER (Calques T10) : la liste porte le focus, le calque
+         actif est son option courante — l'anneau se dessine SUR lui. Blanc
+         (`--sur-accent`) et rentré de 4 px : la rangée active est déjà un aplat
+         d'accent, un anneau d'accent s'y perdrait, et la liste écrête tout ce
+         qui déborde. La classe `clavier` et non `:focus-visible` : un clic dans
+         la liste rend la main à la souris, l'anneau part avec. */
+      #calques .rangées:focus {
+        outline: none;
+      }
+      #calques .rangées.clavier:focus .rangée.actif {
+        outline: 2px solid var(--sur-accent);
+        outline-offset: -4px;
+      }
+      /* L'actif caché dans un groupe replié : la liste elle-même dit le focus. */
+      #calques .rangées.clavier:focus:not([aria-activedescendant]) {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+      /* Lu par le lecteur d'écran, invisible à l'œil (« Masqué », T10). */
+      #calques .lecteur {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
       /* LA RANGÉE (T9) : plus de fond propre, un FILET qui la sépare de la
          précédente. Une rangée de calque n'est pas une carte posée sur le
          panneau — c'est une ligne d'une liste, et le seul objet qui porte un

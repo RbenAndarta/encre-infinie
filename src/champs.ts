@@ -48,7 +48,12 @@ export function estUnChamp(cible: EventTarget | null): boolean {
   if (cible.tagName === 'TEXTAREA' || cible.tagName === 'SELECT') return true
   // La liste ouverte d'un menu (menu-ui.ts, T3b) garde ses touches comme le
   // `<select>` qu'elle remplace : un texte en cours ne lui prend pas Échap.
-  if (cible.getAttribute('role') === 'listbox') return true
+  // SAUF une liste qui ne prend QUE ses touches (`data-touches-propres`, la
+  // liste des calques, T10) : elle arrête elle-même ↑ ↓ Espace Entrée F2, et
+  // le reste — lettres d'outil, ⌘Z, Échap — reste à l'application. Comptée
+  // comme une saisie, un simple clic dans sa marge aurait éteint tous les
+  // raccourcis jusqu'au prochain trait.
+  if (cible.getAttribute('role') === 'listbox') return !cible.hasAttribute('data-touches-propres')
   if (cible.tagName !== 'INPUT') return false
   // `type` rend toujours une chaîne (« text » par défaut) sur un HTMLInputElement.
   return !INPUTS_SANS_SAISIE.has((cible as HTMLInputElement).type.toLowerCase())

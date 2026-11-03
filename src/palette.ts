@@ -1608,6 +1608,7 @@ export function installPalette(
     b.type = 'button'
     b.title = `Onglet ${v.nom}`
     b.setAttribute('role', 'tab')
+    b.id = `cc-onglet-${v.id}`
     b.setAttribute('aria-selected', 'false')
     b.setAttribute('aria-controls', vueHost.id)
     b.tabIndex = -1
@@ -1666,6 +1667,9 @@ export function installPalette(
       b.setAttribute('aria-selected', String(vid === v.id))
       b.tabIndex = vid === v.id ? 0 : -1
     }
+    // Le panneau porte le NOM de son onglet (T10) : le lecteur d'écran dit
+    // « Classique, panneau d'onglet » en y entrant, pas « panneau » nu.
+    vueHost.setAttribute('aria-labelledby', `cc-onglet-${v.id}`)
     // L'Historique et la palette du pied appartiennent aux vues de COULEUR (B7) :
     // l'onglet Palettes montre déjà la palette active en entier. La feuille les
     // masque d'après cet attribut — une donnée, pas un style écrit ici.
@@ -1820,6 +1824,25 @@ export function installPalette(
   }
 
   /**
+   * CE QUE DIT UN PLAN au lecteur d'écran (B3, Couleurs T10) : la couleur
+   * entière en clair, car ses flèches bougent deux axes et Page↑/↓ la teinte.
+   * Un `slider` (le rôle ARIA le plus proche : il n'existe pas de curseur à deux
+   * axes) dont la valeur numérique est la luminosité, ↑/↓ ; écrit seulement
+   * quand il change, au dessin du plan — jamais par frame.
+   */
+  const poserPlan = (el: HTMLElement): void => {
+    el.setAttribute('role', 'slider')
+    el.setAttribute('aria-valuemin', '0')
+    el.setAttribute('aria-valuemax', '100')
+  }
+  const annoncerPlan = (el: HTMLElement): void => {
+    const t = `Teinte ${Math.round(hue) % 360}°, saturation ${Math.round(sat * 100)} %, luminosité ${Math.round(val * 100)} %`
+    if (el.getAttribute('aria-valuetext') !== t) el.setAttribute('aria-valuetext', t)
+    const n = String(Math.round(val * 100))
+    if (el.getAttribute('aria-valuenow') !== n) el.setAttribute('aria-valuenow', n)
+  }
+
+  /**
    * UNE PISTE (B4-B6) : un fil de 4 au dégradé du canal, un bouton Ø 16 au bord
    * blanc de 2, rempli de la couleur qu'il désigne — la rangée a 28 de haut (le
    * « pas 28 » de la spec). La piste montre le RÉSULTAT (sauf la teinte, en
@@ -1959,6 +1982,7 @@ export function installPalette(
   }
 
   const drawSv = (): void => {
+    annoncerPlan(sv)
     const ctx = contexteSurface(sv, CHAMP_W, CHAMP_TH)
     ctx.clearRect(0, 0, CHAMP_W, CHAMP_TH)
     const [hr, hg, hb] = hsvToRgb(hue, 1, 1)
@@ -1995,6 +2019,7 @@ export function installPalette(
     val = clamp01(1 - y / SV_H)
   })
   brancherClavier(sv, clavierPlan)
+  poserPlan(sv)
 
   const vueClassiqueEl = document.createElement('div')
   vueClassiqueEl.className = 'cc-classique'
@@ -2113,6 +2138,7 @@ export function installPalette(
   }
 
   const dessinerDisque = (): void => {
+    annoncerPlan(disque)
     const c = DISQUE_TOILE / 2
     const ctx = contexteSurface(disque, DISQUE_TOILE, DISQUE_TOILE)
     ctx.clearRect(0, 0, DISQUE_TOILE, DISQUE_TOILE)
@@ -2195,6 +2221,7 @@ export function installPalette(
   // Le clavier du Disque (B3) : le plan saturation × luminosité, teinte aux
   // Pages (`clavierPlan`, `brancherClavier`).
   brancherClavier(disque, clavierPlan)
+  poserPlan(disque)
 
   /**
    * Snapping du double-clic (handbook §2 : « valeurs pures, sans saisie

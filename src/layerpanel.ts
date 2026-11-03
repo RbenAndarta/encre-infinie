@@ -238,7 +238,12 @@ export function installLayerPanel(
     e.stopPropagation()
     e.preventDefault()
     if (lotAuPose) return // ouvert au posé : la capture du document l'a refermé
+    // Atteint au Tab puis Entrée (le tap rejoué de main.ts) : focus au menu (T10).
+    // Le seul posé non `isTrusted` est le tap rejoué par Entrée/Espace (main.ts) :
+    // un chevron atteint au Tab puis CLIQUÉ reste un geste souris.
+    const auClavier = !e.isTrusted
     openLotMenu()
+    if (auClavier) focaliserMenu(lotMenu, lotBtn)
   })
   // indicateur Solo : visible dès qu'un Solo est actif, cliquer = sortir
   const soloChip = document.createElement('button')
@@ -263,6 +268,133 @@ export function installLayerPanel(
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
+  /**
+   * ——— LE CLAVIER DE LA LISTE (A8, Calques T10) ———
+   * La liste est UNE `listbox` focalisable, et le calque actif son option
+   * courante (`aria-activedescendant`) : le focus reste sur la liste, que
+   * `refresh` ne reconstruit jamais — seules ses rangées sont refaites. Un focus
+   * posé sur la rangée elle-même mourrait à chaque activation.
+   * ↑/↓ = calque actif (Début/Fin : le haut, le bas), ⌥↑/⌥↓ = le déplacer,
+   * Espace = sa visibilité, Entrée = son menu d'options, F2 = le renommer.
+   *
+   * SEULEMENT SI LA LISTE A ÉTÉ ATTEINTE AU CLAVIER, comme le disque des
+   * Couleurs (T3) : un clic dans sa marge la focalise, et le focus y reste — les
+   * flèches auraient changé de calque au lieu de pousser la sélection. La
+   * modalité se relève au `focus` (`:focus-visible`), un posé dans la liste la
+   * rend à la souris. Elle ne compte pas comme une saisie
+   * (`data-touches-propres`, champs.ts) : elle arrête elle-même ses seules
+   * touches, les lettres d'outil, ⌘Z et Échap restent à l'application.
+   */
+  rows.setAttribute('role', 'listbox')
+  rows.setAttribute('aria-label', 'Calques')
+  rows.setAttribute('aria-multiselectable', 'true')
+  rows.setAttribute('data-touches-propres', '')
+  rows.tabIndex = 0
+  let listeAuClavier = false
+  /** La modalité, et l'anneau qui la montre (la classe, pas `:focus-visible` :
+   * après un clic dans la liste focalisée au clavier, l'anneau doit s'éteindre
+   * avec la modalité, alors que `:focus-visible` resterait vrai). */
+  const marquerClavier = (oui: boolean): void => {
+    listeAuClavier = oui
+    rows.classList.toggle('clavier', oui)
+  }
+  rows.addEventListener('focus', () => marquerClavier(rows.matches(':focus-visible')))
+  rows.addEventListener('blur', () => marquerClavier(false))
+  // TOUT posé rend la liste à la souris — dans la liste comme sur la toile : le
+  // focus, lui, y reste (la toile ne le prend pas), et après un trait les
+  // flèches doivent pousser la sélection, pas changer de calque. En CAPTURE sur
+  // la fenêtre (les rangées arrêtent la propagation) ; une lecture de booléen
+  // par posé, aucune écriture hors de la liste au clavier.
+  // Un posé RÉEL oublie aussi le retour de focus d'un menu ouvert au clavier :
+  // un clic souris sur une de ses entrées ne doit pas rendre la liste AU
+  // CLAVIER (Espace y masquerait le calque au lieu de panner — garde T10). Le
+  // tap REJOUÉ par Entrée (main.ts, `boutonAuClavier`) n'est pas `isTrusted` :
+  // lui rend la liste.
+  // Une CASE atteinte au clavier (`caseClavier`) perd aussi le focus à tout posé
+  // réel, comme un bouton (champs.ts, `suivreLeFocus`) : sinon, après un trait,
+  // Espace la cocherait au lieu de panner (garde T10, 2e passe).
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.isTrusted) {
+        retourFocus = null
+        if (caseClavier !== null) {
+          const c = caseClavier
+          caseClavier = null
+          c.blur()
+        }
+      }
+      if (listeAuClavier) marquerClavier(false)
+    },
+    true,
+  )
+  /**
+   * LE RETOUR DU FOCUS d'un menu ouvert AU CLAVIER : à sa fermeture par une
+   * touche (Échap, Entrée sur une entrée), le focus revient d'où il était parti
+   * — sinon il tombe sur le `body` avec le menu masqué, et la touche suivante
+   * ne sait plus où elle est. Un clic AILLEURS ne le rend pas (il oublie
+   * `retourFocus`) : on retourne dessiner, pas dans la liste.
+   */
+  let retourFocus: HTMLElement | null = null
+  /** La case (œil d'un calque, du fond) atteinte AU CLAVIER, ou `null` : la
+   * seule à qui Espace appartient. Lâchée à tout posé réel, au blur. */
+  let caseClavier: HTMLInputElement | null = null
+  const rendreFocus = (m: HTMLElement): void => {
+    // Appelé AVANT de masquer : un menu déjà fermé n'a rien à rendre (et ne doit
+    // pas oublier le retour d'un autre, encore ouvert).
+    if (m.style.display !== 'block') return
+    const r = retourFocus
+    retourFocus = null // le menu se ferme : son retour meurt avec lui
+    if (r === null || !(document.activeElement instanceof Node) || !m.contains(document.activeElement)) return
+    if (!r.isConnected) return
+    r.focus({ preventScroll: true })
+    // Panneau replié sous le menu (touche L) : le focus n'a pas pris.
+    if (r === rows && document.activeElement === rows) marquerClavier(true)
+  }
+  /**
+   * ESPACE COCHE UNE CASE ATTEINTE AU CLAVIER (T10). Une case n'est pas une
+   * saisie : Espace y descendait jusqu'au pan de nav.ts, dont le
+   * `preventDefault` empêchait la case de se cocher. Elle le garde donc — mais
+   * seulement si elle a été atteinte au clavier (modalité relevée au `focus`,
+   * comme la liste) : une case cliquée garde le focus, et Espace y reste le pan.
+   */
+  const espaceAuClavier = (c: HTMLInputElement): void => {
+    c.addEventListener('focus', () => {
+      if (c.matches(':focus-visible')) caseClavier = c
+    })
+    c.addEventListener('blur', () => {
+      if (caseClavier === c) caseClavier = null
+    })
+    c.addEventListener('keydown', (e) => {
+      if (caseClavier === c && e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation()
+    })
+  }
+  /** Ouvert au clavier : le focus sur sa première entrée possible. */
+  const focaliserMenu = (m: HTMLElement, retour: HTMLElement): void => {
+    retourFocus = retour
+    m.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+  }
+  /** ↑/↓ (Début/Fin) parcourent les entrées POSSIBLES d'un menu, en boucle. */
+  const naviguerMenu = (m: HTMLElement): void => {
+    m.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        // Rien à faire, mais pas derrière le menu : ni nudge, ni pellicule.
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
+      e.preventDefault()
+      e.stopPropagation()
+      const bs = [...m.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+      if (bs.length === 0) return
+      const i = document.activeElement instanceof HTMLButtonElement ? bs.indexOf(document.activeElement) : -1
+      const k =
+        e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : e.key === 'ArrowDown' ? (i + 1) % bs.length : (i - 1 + bs.length) % bs.length
+      bs[k]?.focus({ preventScroll: true })
+    })
+  }
   /**
    * LE PIED ÉPINGLÉ (vague 10, T9, déplacement B). La rangée « Fond de canvas »
    * quitte la LISTE pour un conteneur frère : sur une colonne pleine hauteur,
@@ -582,10 +714,12 @@ export function installLayerPanel(
     fermerOuverte()
     annulerMenuDiffere()
     replierBlend()
+    rendreFocus(menu)
     menu.style.display = 'none'
     placementMenu.liberer()
     const gm = document.getElementById('groupe-menu')
     if (gm) {
+      rendreFocus(gm)
       gm.style.display = 'none'
       placementGroupMenu.liberer()
     }
@@ -626,6 +760,7 @@ export function installLayerPanel(
   menuCorps.className = 'panneau-corps'
   menu.appendChild(menuCorps)
   const fermerMenu = (): void => {
+    rendreFocus(menu)
     menu.style.display = 'none'
     placementMenu.liberer()
   }
@@ -720,6 +855,7 @@ export function installLayerPanel(
   const delBtn = menuItem('Supprimer', supprimerCalque)
   delBtn.classList.add('danger')
   menu.addEventListener('pointerdown', (e) => e.stopPropagation())
+  naviguerMenu(menu)
 
   /** L'état du menu, relu au document : coches, entrées possibles, libellés. Le
    * calque visé a disparu sous le menu (⌘Z de sa création) : le menu se ferme. */
@@ -765,6 +901,7 @@ export function installLayerPanel(
   gmenu.setAttribute('role', 'menu')
   gmenu.setAttribute('aria-label', 'Options du groupe')
   document.body.appendChild(gmenu)
+  naviguerMenu(gmenu)
   const gmenuCorps = document.createElement('div')
   gmenuCorps.className = 'panneau-corps'
   gmenu.appendChild(gmenuCorps)
@@ -838,6 +975,7 @@ export function installLayerPanel(
   lotMenu.setAttribute('role', 'menu')
   lotMenu.setAttribute('aria-label', 'Calques sélectionnés')
   document.body.appendChild(lotMenu)
+  naviguerMenu(lotMenu)
   const lotCorps = document.createElement('div')
   lotCorps.className = 'panneau-corps'
   lotMenu.appendChild(lotCorps)
@@ -849,6 +987,7 @@ export function installLayerPanel(
   })
   function fermerLotMenu(): void {
     if (lotMenu.style.display !== 'block') return
+    rendreFocus(lotMenu)
     lotMenu.style.display = 'none'
     placementLotMenu.liberer()
     lotBtn.setAttribute('aria-expanded', 'false')
@@ -994,6 +1133,7 @@ export function installLayerPanel(
       menuAuPose = menu.style.display === 'block' || gmenu.style.display === 'block' || lotAuPose
       if (!menuAuPose) return
       if (e.target instanceof Node && (menu.contains(e.target) || gmenu.contains(e.target) || lotMenu.contains(e.target))) return
+      retourFocus = null // fermé par un clic AILLEURS : le focus ne revient pas (T10)
       fermerMenu()
       gmenu.style.display = 'none'
       placementGroupMenu.liberer()
@@ -1258,6 +1398,89 @@ export function installLayerPanel(
       return i >= 0 && i < s
     }).length
 
+  /** Les calques des rangées affichées, de haut en bas (refait par `refresh`) :
+   * l'ordre que parcourent ↑ et ↓ — les membres d'un groupe replié n'y sont pas. */
+  const ordreListe: number[] = []
+  /** Un renommage ouvert au clavier (F2, ou « Renommer » du menu au clavier) :
+   * fini par Entrée ou Échap, il rend le focus à la liste. */
+  let renommageAuClavier = false
+
+  /** ⌥↑/⌥↓ : le calque actif monte ou descend d'une place — le LOT entier
+   * (actif + secondaires) en sélection multiple, comme le glisser. Au bord de
+   * la pile : rien. */
+  const deplacerAuClavier = (sens: 1 | -1): void => {
+    const n = stack.count()
+    if (secondary.size > 0) {
+      const lot = groupIds()
+      const idx = lot.map((id) => stack.orderIndex(id)).filter((i) => i >= 0)
+      if (idx.length === 0) return
+      // La fente juste au-dessus du calque qui surmonte le lot, ou juste sous
+      // celui qui le soutient — comptée dans la pile entière, puis sans le lot.
+      const s = sens > 0 ? Math.max(...idx) + 2 : Math.min(...idx) - 1
+      if (s < 0 || s > n) return
+      hooks.onMoveGroup(lot, placeDuLot(lot, s))
+      return
+    }
+    const id = stack.activeId
+    const f = stack.orderIndex(id)
+    const t = f + sens
+    if (f < 0 || t < 0 || t >= n) return
+    hooks.onMoveTo(id, t)
+  }
+
+  rows.addEventListener('keydown', (e) => {
+    // La liste elle-même seulement : un champ de renommage, une case focalisée
+    // au Tab gardent leurs touches.
+    if (!listeAuClavier || e.target !== rows) return
+    if (e.metaKey || e.ctrlKey) return
+    const k = e.key
+    const fleche = k === 'ArrowUp' || k === 'ArrowDown'
+    if (fleche || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Home' || k === 'End') {
+      // ←/→ ne font rien ici, mais restent dans la liste : ni nudge de la
+      // sélection derrière le panneau, ni repère voisin de la pellicule.
+      e.preventDefault()
+      e.stopPropagation()
+      if (!fleche && k !== 'Home' && k !== 'End') return
+      if (e.shiftKey) return
+      if (e.altKey) {
+        if (fleche) deplacerAuClavier(k === 'ArrowUp' ? 1 : -1)
+        return
+      }
+      const i = ordreListe.indexOf(stack.activeId)
+      const j = k === 'Home' ? 0 : k === 'End' ? ordreListe.length - 1 : i < 0 ? 0 : i + (k === 'ArrowUp' ? -1 : 1)
+      const id = ordreListe[j]
+      if (id === undefined || id === stack.activeId) return
+      // Le même effet qu'un clic sur la rangée : actif, sélection multiple quittée.
+      closeFloats()
+      secondary.clear()
+      hooks.onActivate(id)
+      return
+    }
+    if (e.altKey || e.shiftKey) return
+    if (k === ' ' || k === 'Enter' || k === 'F2') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat) return
+      const id = stack.activeId
+      if (!stack.layers().some((l) => l.id === id)) return
+      if (k === ' ') hooks.onToggleVisible(id)
+      else if (k === 'Enter') {
+        // L'actif caché dans un groupe replié : aucune rangée où ancrer le menu.
+        if (!rowAnchors.has(id)) return
+        closeFloats()
+        openMenu(id)
+        focaliserMenu(menu, rows)
+      } else {
+        closeFloats()
+        // Lu par `startRename`, synchrone ; retombé aussitôt (groupe replié :
+        // aucun renommage n'a consommé le drapeau).
+        renommageAuClavier = true
+        renamers.get(id)?.()
+        renommageAuClavier = false
+      }
+    }
+  })
+
   /** Entête de groupe (dossier Procreate) : vignette (repliée : composite des
    * membres, cf. updateGroupThumbs), nom · compte, chevron plier/déplier, œil.
    * À l'échelle de Procreate (A6, Calques T1) : 40 px, sans fond à elle, le
@@ -1266,6 +1489,8 @@ export function installLayerPanel(
   function makeGroupRow(g: LayerGroup, members: number[]): HTMLDivElement {
     const row = document.createElement('div')
     row.className = 'rangée groupe'
+    // Pas une option de la liste (↑/↓ la sautent) ; son NOM décrit ses membres.
+    row.setAttribute('role', 'none')
     groupAnchors.set(g.id, row)
     if (!g.visible) row.classList.add('masque')
     const top = members[members.length - 1]!
@@ -1311,6 +1536,7 @@ export function installLayerPanel(
 
     const name = document.createElement('span')
     name.className = 'nom'
+    name.id = `calque-groupe-nom-${g.id}`
     name.textContent = g.name
     // Le compte en méta grise (A6) ; le texte de la rangée reste « Nom · N ».
     const compte = document.createElement('span')
@@ -1394,6 +1620,11 @@ export function installLayerPanel(
     row.className = 'rangée balayable'
     row.dataset.stack = String(total - 1 - displayIndex)
     rowAnchors.set(rec.id, row)
+    // L'OPTION de la liste (T10) : choisie = l'active et les secondaires.
+    const estActif = rec.id === stack.activeId
+    row.id = `calque-rangee-${rec.id}`
+    row.setAttribute('role', 'option')
+    row.setAttribute('aria-selected', String(estActif || secondary.has(rec.id)))
     // Revenue au repos, la rangée rend ses cases : sinon un glisser suivant les
     // emporterait dans son fantôme. `transitioncancel` aussi — un retour
     // interrompu par un nouveau balayage (qui les refait) ou une réouverture
@@ -1435,13 +1666,19 @@ export function installLayerPanel(
 
     const name = document.createElement('span')
     name.className = 'nom'
+    name.id = `calque-nom-${rec.id}`
     name.textContent = rec.name
+    row.setAttribute('aria-labelledby', name.id)
 
     const blend = document.createElement('button')
     blend.className = 'blend'
     blendAnchors.set(rec.id, blend)
     blend.textContent = BLENDS.find(([v]) => v === rec.blend)?.[1] ?? 'N'
     blend.title = 'Mode de fusion et opacité du calque'
+    blend.setAttribute('aria-label', `Mode ${libelleBlend(rec.blend)}, opacité ${Math.round(rec.opacity * 100)} %`)
+    // Au Tab, seules les commandes du calque ACTIF : la liste est UN arrêt, puis
+    // ses commandes, puis le pied — pas trois arrêts par calque.
+    if (!estActif) blend.tabIndex = -1
     blend.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
@@ -1513,6 +1750,7 @@ export function installLayerPanel(
     if (etats.length > 0) {
       const sl = document.createElement('div')
       sl.className = 'sous-libelle'
+      sl.id = `calque-etats-${rec.id}`
       sousLibelle = sl
       // Chaque mot vit dans un BLOC insécable avec le « · » qui le SUIT : un
       // sous-libellé qui passe à la ligne finit une ligne par « · », il n'en
@@ -1523,6 +1761,7 @@ export function installLayerPanel(
         bloc.className = 'etat-bloc'
         const b = document.createElement('button')
         b.className = 'etat'
+        if (!estActif) b.tabIndex = -1
         b.dataset.etat = cle
         b.textContent = mot
         b.title = titre
@@ -1548,6 +1787,20 @@ export function installLayerPanel(
     texte.className = 'texte'
     texte.append(name)
     if (sousLibelle) texte.append(sousLibelle)
+    // LA DESCRIPTION de l'option (T10) : son sous-libellé d'états, « Masqué »
+    // (que seule la case dit à l'œil), et le nom de son groupe.
+    const decrit: string[] = []
+    if (sousLibelle) decrit.push(sousLibelle.id)
+    if (!stack.effVisible(rec)) {
+      const m = document.createElement('span')
+      m.className = 'lecteur'
+      m.id = `calque-masque-${rec.id}`
+      m.textContent = 'Masqué'
+      texte.append(m)
+      decrit.push(m.id)
+    }
+    if (rec.groupId !== undefined && stack.groups.has(rec.groupId)) decrit.push(`calque-groupe-nom-${rec.groupId}`)
+    if (decrit.length > 0) row.setAttribute('aria-describedby', decrit.join(' '))
     // Le cadenas DIT l'état à côté de la lettre, comme chez Procreate ; sa
     // sortie est le mot « Verrouillé » du sous-libellé.
     let cadenas: HTMLSpanElement | null = null
@@ -1564,6 +1817,9 @@ export function installLayerPanel(
     vis.title =
       (rec.visible ? 'Masquer le calque' : 'Afficher le calque') +
       ' — alt+clic ou maintenir : Solo'
+    vis.setAttribute('aria-label', `Visible — ${rec.name}`)
+    if (!estActif) vis.tabIndex = -1
+    espaceAuClavier(vis)
     // Solo : alt+clic (convention desktop) OU maintien 450 ms (façon
     // Procreate, valable au clic souris maintenu comme au doigt) ; ni
     // l'un ni l'autre ne bascule la visibilité
@@ -1606,14 +1862,24 @@ export function installLayerPanel(
 
     const startRename = (): void => {
       annulerMenuDiffere() // le double-clic qui renomme n'ouvre pas le menu
+      // Ouvert par F2, ou par « Renommer » d'un menu ouvert au clavier (le focus
+      // vient de revenir à la liste) : fini par une TOUCHE, il rend la liste.
+      const auClavier = renommageAuClavier || (document.activeElement === rows && listeAuClavier)
+      renommageAuClavier = false
+      let finiAuClavier = false
       const input = document.createElement('input')
       input.type = 'text'
       input.value = rec.name
       input.maxLength = 24
+      input.setAttribute('aria-label', 'Nom du calque')
       input.addEventListener('keydown', (e) => {
         e.stopPropagation()
-        if (e.key === 'Enter') input.blur()
+        if (e.key === 'Enter') {
+          finiAuClavier = auClavier
+          input.blur()
+        }
         if (e.key === 'Escape') {
+          finiAuClavier = auClavier
           input.value = rec.name
           input.blur()
         }
@@ -1623,6 +1889,10 @@ export function installLayerPanel(
         const v = input.value.trim()
         if (v && v !== rec.name) hooks.onRename(rec.id, v)
         else refresh()
+        if (finiAuClavier && host.classList.contains('ouvert')) {
+          rows.focus({ preventScroll: true })
+          marquerClavier(true)
+        }
       })
       name.replaceWith(input)
       input.focus()
@@ -1752,6 +2022,10 @@ export function installLayerPanel(
     const row = document.createElement('div')
     row.className = 'rangée fond'
     row.title = 'Couleur de fond — clic : choisir la couleur, case : afficher/masquer'
+    // Au clavier (T10) : un bouton, Entrée et Espace le rejouent en tap (main.ts).
+    row.setAttribute('role', 'button')
+    row.setAttribute('aria-label', 'Couleur de fond — choisir la couleur')
+    row.tabIndex = 0
     const vig = document.createElement('div')
     vig.className = 'vignette'
     const sw = document.createElement('div')
@@ -1766,6 +2040,8 @@ export function installLayerPanel(
     vis.type = 'checkbox'
     vis.checked = bg.visible
     vis.title = bg.visible ? 'Masquer le fond (transparence)' : 'Afficher le fond'
+    vis.setAttribute('aria-label', 'Fond visible')
+    espaceAuClavier(vis)
     vis.addEventListener('pointerdown', (e) => e.stopPropagation())
     vis.addEventListener('change', () => hooks.onBackgroundToggle())
     row.addEventListener('pointerdown', (e) => {
@@ -1786,6 +2062,23 @@ export function installLayerPanel(
     const modesScroll = modeList.scrollTop
     const focusBloc = document.activeElement instanceof HTMLElement && blendPop.contains(document.activeElement) ? document.activeElement : null
     if (blendPop.parentElement === rows) document.body.appendChild(blendPop)
+    // Une commande focalisée AU CLAVIER (Tab) meurt avec sa rangée : la case ou
+    // la lettre de l'actif, la rangée du fond et sa case (T10). Notée ici, rendue
+    // plus bas sur sa jumelle refaite — sinon Espace sur la case envoie le focus
+    // au `body`.
+    let focusCommande: 'lettre' | 'case' | 'fond' | 'fond-case' | null = null
+    {
+      const a = document.activeElement
+      // Une case : seulement celle atteinte au clavier (`caseClavier`) — après un
+      // geste souris, `:focus-visible` peut rester vrai sur elle. Un bouton : le
+      // relâché de champs.ts l'a déjà quitté à tout posé extérieur.
+      if (a instanceof HTMLInputElement) {
+        if (a === caseClavier) focusCommande = pied.contains(a) ? 'fond-case' : rows.contains(a) ? 'case' : null
+      } else if (a instanceof HTMLElement && a.matches(':focus-visible')) {
+        if (pied.contains(a)) focusCommande = 'fond'
+        else if (a !== rows && rows.contains(a) && a.classList.contains('blend')) focusCommande = 'lettre'
+      }
+    }
     // La rangée ouverte par un balayage ← part avec la liste : la refaite naît fermée.
     ouverte = null
     rows.textContent = ''
@@ -1794,6 +2087,7 @@ export function installLayerPanel(
     groupAnchors.clear()
     rowCanvases.clear()
     groupCanvases.clear()
+    ordreListe.length = 0
     renamers.clear()
     gRenamers.clear()
     const list = stack.layers()
@@ -1837,10 +2131,29 @@ export function installLayerPanel(
         if (g.collapsed) continue
       }
       rows.appendChild(makeRow(rec, list.length - 1 - i, list.length))
+      ordreListe.push(rec.id)
     }
+    // L'option courante de la liste = le calque actif, gardé en vue au clavier
+    // (absent si un groupe replié le cache : la liste n'annonce alors rien).
+    const actifRangee = rowAnchors.get(stack.activeId)
+    if (actifRangee) rows.setAttribute('aria-activedescendant', actifRangee.id)
+    else rows.removeAttribute('aria-activedescendant')
+    if (actifRangee && listeAuClavier && document.activeElement === rows) actifRangee.scrollIntoView({ block: 'nearest' })
     // Le fond va au PIED, hors du défilement (T9, déplacement B).
     pied.textContent = ''
     pied.appendChild(makeBackgroundRow())
+    if (focusCommande !== null) {
+      const fond = pied.querySelector<HTMLElement>('.rangée.fond')
+      const cible =
+        focusCommande === 'fond'
+          ? fond
+          : focusCommande === 'fond-case'
+            ? fond?.querySelector<HTMLElement>('input')
+            : actifRangee?.querySelector<HTMLElement>(focusCommande === 'lettre' ? '.blend' : 'input[type=checkbox]')
+      cible?.focus({ preventScroll: true })
+      // La jumelle refaite reprend le rôle de case clavier, quoi qu'ait relevé son `focus`.
+      if (cible instanceof HTMLInputElement && document.activeElement === cible) caseClavier = cible
+    }
     addBtn.disabled = list.length >= MAX_LAYERS
     addBtn.title =
       list.length >= MAX_LAYERS
