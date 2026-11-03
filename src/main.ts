@@ -23699,7 +23699,7 @@ function poserPlancherVerrou(rec: StrokeRec, p: number | undefined): void {
  * reçoivent des ordres neufs croissants, donc le recalage est une dichotomie sur
  * `src`. Hors chemin chaud : une fois par commande de calque.
  */
-function planchersDesCopies(src: readonly StrokeRec[], copies: readonly StrokeRec[], encreDessous: boolean): void {
+function planchersDesCopies(src: readonly StrokeRec[], copies: readonly StrokeRec[], encreDessous: boolean, verrouDessous = false): void {
   let pose = false
   /** L'`order` neuf du premier objet copié dont l'ancien `order` atteint `p`. */
   const recale = (p: number): number => {
@@ -23717,12 +23717,20 @@ function planchersDesCopies(src: readonly StrokeRec[], copies: readonly StrokeRe
   for (let i = 0; i < copies.length; i++) {
     const c = copies[i]!
     // LE PLANCHER DE VERROU qu'un objet portait DÉJÀ (A62) se recale comme celui
-    // d'une bande. Un verrou natif (plancher 0) reste natif ici : c'est la fusion
-    // qui lui en pose un (chantier B, B6).
+    // d'une bande. Un verrou NATIF (plancher 0) recopié sur l'encre d'un dessous
+    // (`verrouDessous`, B6) en reçoit un : l'order de la première copie — il ne
+    // peint plus que sur l'encre venue avec lui, comme dans son calque d'origine.
+    // Seuls les verrous natifs de la SOURCE : un écrêtage cuit (`bakeClip`, la
+    // source n'était pas verrouillée) peint sur sa base, c'est-à-dire sur toute
+    // la cible — il reste sans plancher. Un brouillon validé (`dessinerDansLaCible`)
+    // n'en reçoit pas : son encre se pose comme tracée dans la cible.
     if (!c.erase && c.alphaLocked) {
       const pv = plancherVerrouDe(src[i]!)
       if (pv > 0) {
         poserPlancherVerrou(c, recale(pv))
+        pose = true
+      } else if (verrouDessous && src[i]!.alphaLocked && copies.length > 0) {
+        poserPlancherVerrou(c, copies[0]!.order)
         pose = true
       }
       continue
@@ -26056,6 +26064,9 @@ interface CibleFusion {
   blend: BlendKind
   visible: boolean
   translucide: boolean
+  /** Le nombre de planchers (gomme + verrou) que la cible AURA à ce pas — un
+   * majorant (A62 B6, refus au 127e). */
+  planchers: number
 }
 /** Le jugement d'une fusion : ce que l'exécution reprend sans re-juger. `oeil`
  * = la visibilité que la cible reprend du dessus (`reprendAspect`). */
@@ -26064,11 +26075,44 @@ interface PlanFusion {
   reprendAspect: boolean
   encreBas: boolean
   oeil: boolean
+  /** Valider un brouillon (`dessinerDansLaCible`) : son encre verrouillée se pose
+   * comme TRACÉE dans la cible, sur toute son encre — aucun plancher de verrou
+   * (décision de Reda, 03/11). */
+  dansLaCible: boolean
+  /** Planchers de la cible après ce pas (majorant), pour le pas suivant d'un lot. */
+  planchers: number
 }
+
+/**
+ * LE PLAFOND DES PLANCHERS D'UN CALQUE (A62 B6) : l'étiquette d'ère des tuiles
+ * tient sur 7 bits (`tiles.ts`, B4) — 127 étiquettes, donc 126 planchers. Au-delà,
+ * le domaine d'un Verrou alpha serait approché au dézoom : la fusion qui le
+ * dépasserait est refusée (les chunks, à 8 bits, iraient jusqu'à 255).
+ */
+const PLANCHERS_MAX = 126
 
 /** `verrouillee` : le dessus porte-t-il de l'encre sous Verrou alpha, quand
  * l'appelant l'a déjà lu (la fusion de LOT, en UNE passe sur le document). */
-function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boolean }, cible?: CibleFusion, verrouillee?: boolean): PlanFusion | null {
+/**
+ * LES PLANCHERS RÉELLEMENT PORTÉS par les objets VIVANTS d'un calque (A62 B6,
+ * garde) — `stack.planchersDe` garde aussi les planchers d'objets supprimés (une
+ * fusion annulée, de l'encre effacée), jusqu'au compactage du chargement
+ * (`refairePlanchers`). O(N) : lu seulement quand le majorant dépasse le
+ * plafond, pour qu'un refus prononcé soit toujours exact.
+ */
+function planchersVivants(layerId: number): number {
+  const vus = new Set<number>()
+  for (const s of strokes) {
+    if (s.deleted || s.layerId !== layerId) continue
+    const p = s.erase ? plancherDe(s) : plancherVerrouDe(s)
+    if (p > 0) vus.add(p)
+  }
+  return vus.size
+}
+
+/** `planchersSource` : les planchers vivants du dessus, quand l'appelant (la
+ * fusion de LOT) les a déjà comptés dans sa passe sur le document. */
+function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boolean }, cible?: CibleFusion, verrouillee?: boolean, planchersSource?: number): PlanFusion | null {
   // Les DEUX calques sont réécrits par une fusion : la source disparaît, la
   // destination reçoit. Il faut donc interroger les deux, pas seulement celui
   // qu'on a désigné.
@@ -26235,8 +26279,10 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
    * LE DOMAINE D'UN VERROU ALPHA OU D'UN ÉCRÊTAGE EST L'ALPHA D'UN SEUL CALQUE
    * (constat A62) — CINQUIÈME refus de la même famille. La fusion verse deux
    * tampons en un : ce qui ne peignait que sur l'encre d'UN calque peindrait
-   * sur celle des deux. La cure (un plancher de verrou au stencil) viendra ;
-   * d'ici là, on refuse plutôt que d'altérer :
+   * sur celle des deux. La cure est faite (B1-B6 : le plancher de verrou au
+   * stencil, posé par `planchersDesCopies`) ; ce qui suit est l'histoire de la
+   * tranche A, dont il ne reste que le cas d'un écrêtage cuit sur une source
+   * déjà verrouillée (plus bas) et le refus de l'écrêté hors fusion (B7) :
    *  - encre VERROUILLÉE dans le dessus (`alphaLocked` : posée sous Verrou
    *    alpha, ou écrêtage cuit par une fusion d'avant) : recopiée en tête du
    *    dessous, elle se poserait AUSSI sur son encre. Dessous sans encre (au
@@ -26253,11 +26299,17 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
    * est sous le dessus, et le lot refuse plus haut un écrêté dont la base n'est
    * pas celle du fusionné.
    */
-  if (encreBas && (verrouillee ?? strokes.some((s) => s.layerId === id && !s.deleted && !s.erase && s.alphaLocked))) {
+  // B6 : la fusion POSE un plancher de verrou à l'encre verrouillée qu'elle
+  // recopie (`planchersDesCopies`) — elle ne peint plus que sur l'encre venue
+  // avec elle, au stencil (B2-B5). Reste refusé le seul cas qu'un plancher ne
+  // sait pas dire : un écrêtage CUIT (`bakeClip`) d'une source qui porte déjà de
+  // l'encre verrouillée — les copies cuites ne marquent pas l'étiquette (un
+  // trait verrouillé ne marque rien), son domaine deviendrait vide.
+  if (encreBas && bakeClip && (verrouillee ?? strokes.some((s) => s.layerId === id && !s.deleted && !s.erase && s.alphaLocked))) {
     toast(
-      `Fusion impossible, le dessin changerait : « ${haut.name} » porte de l’encre posée sous Verrou alpha (ou un écrêtage déjà fusionné), ` +
-        `qui se poserait aussi sur l’encre de « ${below.name} ». ` +
-        (combinable ? 'Réunis-les avec « Combiner vers le bas (groupe) ».' : 'Garde-les en deux calques.'),
+      `Fusion impossible, le dessin changerait : « ${haut.name} » est écrêté et porte de l’encre posée sous Verrou alpha — ` +
+        'fusionné dans sa base, ce Verrou alpha n’aurait plus d’encre sur laquelle se poser. Retire son écrêtage ou son Verrou alpha' +
+        (combinable ? ', ou réunis-les avec « Combiner vers le bas (groupe) ».' : '.'),
     )
     return null
   }
@@ -26273,6 +26325,30 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
       )
       return null
     }
+  }
+  // LE 127e PLANCHER (A62 B6). Une fusion dans une cible encrée pose AU PLUS un
+  // plancher neuf (l'order de la première copie, pour ses gommes et son encre
+  // verrouillée) et recale ceux du dessus (un chacun) : un majorant, lu sans
+  // rien toucher (un lot le reporte de pas en pas, `CibleFusion.planchers`).
+  // Le +1 : le plancher neuf, posé seulement sur une cible encrée (et, pour un
+  // brouillon, seulement s'il porte des gommes). Les planchers de la cible
+  // restent dans son tableau même sans encre : ils comptent dans les DEUX cas
+  // (garde B6 : un lot reporte ce compte de pas en pas).
+  const neuf = encreBas && !(dansLaCible && !strokes.some((s) => s.layerId === id && !s.deleted && s.erase)) ? 1 : 0
+  let planchersApres = (cible ? cible.planchers : stack.planchersDe(below.id).length) + (planchersSource ?? stack.planchersDe(id).length) + neuf
+  // Au-delà du plafond, le majorant peut compter des planchers FANTÔMES (une
+  // fusion annulée ne retire pas les siens) : on recompte les planchers VIVANTS,
+  // pour ne refuser que sur un compte exact.
+  if (planchersApres > PLANCHERS_MAX) {
+    planchersApres = (cible ? cible.planchers : planchersVivants(below.id)) + (planchersSource ?? planchersVivants(id)) + neuf
+  }
+  if (encreBas && planchersApres > PLANCHERS_MAX) {
+    toast(
+      `Fusion impossible : avec cette fusion, « ${below.name} » dépasserait ${PLANCHERS_MAX} fusions avec du Verrou alpha ou de la gomme — ` +
+        'le dessin changerait en dézoom. ' +
+        (combinable ? 'Réunis-les avec « Combiner vers le bas (groupe) ».' : 'Garde-les en deux calques.'),
+    )
+    return null
   }
   const fautes: Faute[] = []
   const noter = (f: Faute | null): void => {
@@ -26320,7 +26396,7 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
     )
     return null
   }
-  return { bakeClip, reprendAspect: !dansLaCible && encreHaut && !encreBas, encreBas, oeil: groupeCommun ? haut.visible : vu(haut) }
+  return { bakeClip, reprendAspect: !dansLaCible && encreHaut && !encreBas, encreBas, oeil: groupeCommun ? haut.visible : vu(haut), dansLaCible, planchers: planchersApres }
 }
 
 /** `traits` : ceux du dessus, vivants et triés par `order`, quand l'appelant
@@ -26358,7 +26434,7 @@ function fusionnerDans(id: number, belowId: number, plan: PlanFusion, traits?: S
   // encre n'a rien à protéger (au document, leçon n°48 : ses bandes seules ne
   // sont pas de l'encre). Le brouillon versé dans sa cible (`dessinerDansLaCible`)
   // suit la même règle : ses gommes n'ont jamais touché la cible à l'aperçu.
-  planchersDesCopies(src, copies, encreBas)
+  planchersDesCopies(src, copies, encreBas, encreBas && !plan.dansLaCible)
   // le blend DST_ALPHA du verrou exige un render target par calque — mais
   // le verrou est INERTE sur une gomme : un calque écrêté qui ne contient
   // que des gommes ne doit pas forcer le composite pour rien
@@ -26498,9 +26574,17 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
   const parCalque = new Map<number, StrokeRec[]>(lot.map((id) => [id, []]))
   const translucides = new Set<number>()
   const verrouilles = new Set<number>()
+  // Les planchers VIVANTS de chaque calque du lot (A62 B6) : le compte exact du
+  // 127e, dans la même passe.
+  const planchersLot = new Map<number, Set<number>>(lot.map((id) => [id, new Set<number>()]))
   for (const s of strokes) {
     if (s.deleted) continue
     parCalque.get(s.layerId)?.push(s)
+    const pl = planchersLot.get(s.layerId)
+    if (pl !== undefined) {
+      const p = s.erase ? plancherDe(s) : plancherVerrouDe(s)
+      if (p > 0) pl.add(p)
+    }
     if (!s.erase && s.alpha < 1) translucides.add(s.layerId)
     if (!s.erase && s.alphaLocked) verrouilles.add(s.layerId)
   }
@@ -26510,10 +26594,11 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
     blend: t.blend,
     visible: t.visible,
     translucide: translucides.has(cibleId),
+    planchers: planchersLot.get(cibleId)!.size,
   }
   const plans: PlanFusion[] = []
   for (const id of lot.slice(1)) {
-    const plan = planFusion(id, cibleId, undefined, { ...cible }, verrouilles.has(id))
+    const plan = planFusion(id, cibleId, undefined, { ...cible }, verrouilles.has(id), planchersLot.get(id)!.size)
     if (plan === null) return null
     plans.push(plan)
     // La cible APRÈS ce pas, telle que `fusionnerDans` la laissera.
@@ -26525,6 +26610,7 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
     }
     if (!stack.isEmpty(id)) cible.encre = true
     if (translucides.has(id)) cible.translucide = true
+    cible.planchers = plan.planchers
   }
   // Refermé quoi qu'il arrive : un lot resté ouvert avalerait tous les pas
   // suivants de la session dans celui-ci.

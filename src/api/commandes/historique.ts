@@ -218,7 +218,7 @@ export function commandesHistorique(
         const fusion = hote.fusionnerVersLeBas(b.calqueId, { dessinerDansLaCible: true })
         if (!fusion.fusionne) {
           throw erreur('verrou',
-            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${fusion.cible ?? b.cible} a été refusée — le message du panneau dit laquelle des causes (écrêtage, effets, masque ; encre sous Verrou alpha dans le brouillon, cible encrée ; opacité, mode ou visibilité du brouillon ; cible masquée) ; le brouillon reste ouvert, tu peux le rejeter`)
+            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${fusion.cible ?? b.cible} a été refusée — le message du panneau dit laquelle des causes (écrêtage — dont un brouillon écrêté qui porte de l'encre sous Verrou alpha —, effets, masque ; cible qui dépasserait 126 fusions avec du Verrou alpha ou de la gomme ; opacité, mode ou visibilité du brouillon ; cible masquée) ; le brouillon reste ouvert, tu peux le rejeter`)
         }
         const r = hote.history.fermerLot()
         etatBrouillon.courant = null

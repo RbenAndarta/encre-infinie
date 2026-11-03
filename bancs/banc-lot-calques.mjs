@@ -431,9 +431,9 @@ await jouer('MENU DE LOT, FUSION DE LOT, APLATIR (bloc 7, Calques T6)', async (j
       j.cas('CONTRE-PREUVE — S écrêté sur T (le débord que la garde empêche), la sonde lue « toujours bleue »', 'bleue', vert(sansGarde), !vert(sansGarde).vert, { contrePreuve: true })
       await annuler(page)
       // A62, tranche A : « M dans T » refuse (S, hors de la fusion, est écrêté
-      // sur M) ; et la chaîne « S dans M, puis M dans T » s'arrête au second pas
-      // — S cuit dans M y devient de l'encre sous Verrou alpha, qui déborderait
-      // sur T. Les deux refusent au lieu de déborder en silence.
+      // sur M). La chaîne « S dans M, puis M dans T » s'arrêtait au second pas
+      // (S cuit dans M y devient de l'encre sous Verrou alpha) ; depuis B6 elle
+      // passe, le plancher de verrou garde le domaine.
       const toastM = await E(page, (x) => {
         const t = document.getElementById('toast')
         t.textContent = ''
@@ -443,9 +443,12 @@ await jouer('MENU DE LOT, FUSION DE LOT, APLATIR (bloc 7, Calques T6)', async (j
       await E(page, (x) => { const Hk = window.__encre.layerHooks; Hk.onMergeDown(x[2]); Hk.onMergeDown(x[1]) }, ids)
       const chaine = await capture(page, cdp)
       const mReste = await E(page, (x) => window.__encre.stack.has(x), ids[1])
-      j.cas('(C) A62 : « M dans T » refuse ; la chaîne « S dans M puis M dans T » s’arrête au second pas, sonde bleue', '« écrêté sur » · M reste · pas vert',
+      // A62 B6 : le second pas PASSE désormais — la fusion pose un plancher de
+      // verrou aux copies verrouillées de M (l'écrêtage cuit de S), qui ne
+      // peignent que sur l'encre venue avec elles : la sonde reste bleue.
+      j.cas('(C) A62 : « M dans T » refuse (S écrêté hors fusion, B7) ; la chaîne « S dans M puis M dans T » PASSE (B6) sans débord, sonde bleue', '« écrêté sur » · M versé · pas vert',
         { toastM: toastM.slice(0, 120), mReste, sonde: vert(chaine), ecartSansGarde: fmt(ecart(chaine, sansGarde)) },
-        /écrêté sur/.test(toastM) && mReste && !vert(chaine).vert)
+        /écrêté sur/.test(toastM) && !mReste && !vert(chaine).vert)
     })
 
     /* ── (B) la cible est le calque le plus BAS du document ── */
