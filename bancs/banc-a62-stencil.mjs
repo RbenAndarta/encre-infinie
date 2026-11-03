@@ -68,6 +68,9 @@ const ORANGES = [[520, 270, 520, 540], [760, 270, 760, 540]]
 const DIAGONALE = [430, 520, 860, 300]
 /** La diagonale croise la barre du haut LOIN des verticales : là, M n'a pas d'encre. */
 const SONDE = [801, 330]
+/** Le TÉMOIN positif (garde B5) : la diagonale sur la verticale orange de droite
+ * (x 760 → y ≈ 351,2) — le trait verrouillé doit y être peint. */
+const SONDE_V = [760, 351]
 /** Le trait natif de S4 : sur la barre du haut, hors des verticales et de la diagonale. */
 const NATIF = [600, 330, 700, 330]
 const SONDE_NATIF = [650, 330]
@@ -477,7 +480,11 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
         if (!b.ok || t === null) return { ok: b.ok, refus: b.refus, sonde: null }
         const k = t.w / W
         const px = await E(page, ([x, y]) => window.__encre.exportPixel(x, y), [SONDE[0] * k, SONDE[1] * k])
-        return { ok: true, sonde: px === null ? null : nature(px.slice(0, 3)) }
+        // TÉMOIN POSITIF (garde B5) : la diagonale sur la verticale orange — le
+        // trait verrouillé doit y être PEINT, sinon un export qui le perdrait
+        // passerait au bleu de la sonde.
+        const pt = await E(page, ([x, y]) => window.__encre.exportPixel(x, y), [SONDE_V[0] * k, SONDE_V[1] * k])
+        return { ok: true, sonde: px === null ? null : nature(px.slice(0, 3)), temoin: pt === null ? null : nature(pt.slice(0, 3)) }
       }
       /* Le rejeu RECADRE la caméra sur le dessin : une capture à un point fixe de
        * l'écran ne vise plus la sonde (1er jet du banc : « papier » partout,
@@ -507,12 +514,13 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
       }
       const rejeuSonde = async () => {
         if (LEGACY) return { demarre: false, nonJoue: true }
-        const monde = await E(page, ([x, y]) => window.__encre.camera.screenToWorld(x, y), SONDE)
-        await E(page, ([x, y]) => {
+        const monde = await E(page, ([[x, y], [u, v]]) => [...window.__encre.camera.screenToWorld(x, y), ...window.__encre.camera.screenToWorld(u, v)], [SONDE, SONDE_V])
+        await E(page, ([x, y, u, v]) => {
           const app = window.__encre.app
           const gl = app.renderer.gl
           const dpr = app.renderer.resolution
           const px = new Uint8Array(4)
+          const pt = new Uint8Array(4)
           window.__sondeRejeu = []
           window.__sondeRejeuFn = () => {
             const p = window.__encre.rejeuProgres()
@@ -520,7 +528,8 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
             const cam = window.__encre.camera
             gl.bindFramebuffer(gl.FRAMEBUFFER, null)
             gl.readPixels(Math.round(cam.worldToScreenX(x, y) * dpr), Math.round(gl.drawingBufferHeight - 1 - cam.worldToScreenY(x, y) * dpr), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
-            window.__sondeRejeu.push([performance.now(), px[0], px[1], px[2]])
+            gl.readPixels(Math.round(cam.worldToScreenX(u, v) * dpr), Math.round(gl.drawingBufferHeight - 1 - cam.worldToScreenY(u, v) * dpr), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pt)
+            window.__sondeRejeu.push([performance.now(), px[0], px[1], px[2], pt[0], pt[1], pt[2]])
           }
           app.ticker.add(window.__sondeRejeuFn, null, -1000)
         }, monde)
@@ -533,30 +542,34 @@ await jouer(`BANC « LE VERROU ALPHA GARDE SON DOMAINE » (A62, B2 chunks + B3 m
         const rel = await E(page, () => { window.__encre.app.ticker.remove(window.__sondeRejeuFn); return window.__sondeRejeu })
         await frame(page, 8)
         const t0 = rel.length > 0 ? rel[0][0] : 0
-        const natures = rel.filter((r) => r[0] - t0 >= FONDU_MS).map((r) => nature([r[1], r[2], r[3]]))
-        const compte = {}
-        for (const n of natures) compte[n] = (compte[n] ?? 0) + 1
-        const seule = Object.keys(compte).length === 1 ? Object.keys(compte)[0] : 'mêlé'
-        return { demarre: dem?.ok === true, images: natures.length, compte, sonde: natures.length >= 5 ? seule : null }
+        const garde = rel.filter((r) => r[0] - t0 >= FONDU_MS)
+        const unique = (ns) => {
+          const c = {}
+          for (const n of ns) c[n] = (c[n] ?? 0) + 1
+          return { c, seule: Object.keys(c).length === 1 ? Object.keys(c)[0] : 'mêlé' }
+        }
+        const s1 = unique(garde.map((r) => nature([r[1], r[2], r[3]])))
+        const s2 = unique(garde.map((r) => nature([r[4], r[5], r[6]])))
+        return { demarre: dem?.ok === true, images: garde.length, compte: s1.c, temoins: s2.c, sonde: garde.length >= 5 ? s1.seule : null, temoin: garde.length >= 5 ? s2.seule : null }
       }
       await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, false))
       await frame(page, 6)
       const xs = await exportSonde()
-      j.cas('CONTRE-PREUVE — EXPORT PNG, fusionné SANS plancher : la sonde lue « bleue »', 'bleu (doit tomber)', xs, xs.sonde === 'bleu', { contrePreuve: true })
+      j.cas('CONTRE-PREUVE — EXPORT PNG, fusionné SANS plancher : la sonde lue « pas verte »', 'pas vert (doit tomber sur du vert LU)', xs, xs.sonde !== 'vert', { contrePreuve: true })
       const ts = await exportToutVert()
       const rs = await rejeuSonde()
-      if (!LEGACY) j.cas('CONTRE-PREUVE — REJEU, fusionné SANS plancher : la sonde lue « bleue » à chaque image', 'bleu (doit tomber)', rs, rs.sonde === 'bleu', { contrePreuve: true })
+      if (!LEGACY) j.cas('CONTRE-PREUVE — REJEU, fusionné SANS plancher : la sonde lue « pas verte » à chaque image', 'pas vert (doit tomber sur du vert LU)', rs, rs.sonde !== 'vert', { contrePreuve: true })
       await E(page, (b) => window.__encre.encreImporter(b), fusionner(b64, T, M, true))
       await frame(page, 6)
       const xa = await exportSonde()
-      j.cas('X · EXPORT PNG de la vue, fusionné AVEC le plancher : la sonde reste BLEUE', 'export ok · bleu', xa, xa.ok === true && xa.sonde === 'bleu')
+      j.cas('X · EXPORT PNG de la vue, fusionné AVEC le plancher : la sonde reste BLEUE et le trait verrouillé est PEINT sur l’orange (témoin vert)', 'export ok · bleu · témoin vert', xa, xa.ok === true && xa.sonde === 'bleu' && xa.temoin === 'vert')
       const ta = await exportToutVert()
-      j.cas('X · EXPORT PNG « tout le dessin », fusionné AVEC le plancher : bien moins de vert que sans (le vert ne déborde plus sur les barres)', 'export ok · vert avec < 0,8 × vert sans',
-        { avec: ta, sans: ts }, ta.ok === true && ts.ok === true && ts.vert > 0 && ta.vert < 0.8 * ts.vert)
+      j.cas('X · EXPORT PNG « tout le dessin », fusionné AVEC le plancher : bien moins de vert que sans (le vert ne déborde plus sur les barres)', 'export ok · 0,2 × sans < vert avec < 0,8 × sans (ni débord ni trait perdu)',
+        { avec: ta, sans: ts }, ta.ok === true && ts.ok === true && ts.vert > 0 && ta.vert > 0.2 * ts.vert && ta.vert < 0.8 * ts.vert)
       const ra = await rejeuSonde()
       if (LEGACY) j.nonJoue('R · REJEU', 'legacy : le rejeu n’existe qu’au moteur chunké (il ne démarre pas)')
-      else j.cas('R · REJEU, fusionné AVEC le plancher : la sonde est BLEUE à chaque image du dessin COMPLET (≥ 5, fondu écoulé)', 'rejeu démarré · ≥ 5 images · toutes bleues', ra,
-        ra.demarre && ra.sonde === 'bleu')
+      else j.cas('R · REJEU, fusionné AVEC le plancher : à chaque image du dessin COMPLET (≥ 5, fondu écoulé), la sonde est BLEUE et le témoin VERT (trait verrouillé peint)', 'rejeu démarré · ≥ 5 images · sonde bleue · témoin vert', ra,
+        ra.demarre && ra.sonde === 'bleu' && ra.temoin === 'vert')
       const gX = await glEtat(page)
       j.cas('X/R · état GL propre', 'propre', gX, gX.test === false && (gX.masque & 0xff) === 0xff)
       j.cas('X/R · aucune erreur de page', '0', erreurs.slice(0, 3), erreurs.length === 0)
