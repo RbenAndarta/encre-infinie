@@ -1,5 +1,29 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-03 (~04:30) — CHANTIER A62 CLOS (Verrou alpha et écrêtage qui survivent à la fusion) — session 1fbef666 (/goal), pointe vague10-theme = faa8690 ; 4180 = faa8690
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ du 03/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT (garde bloquante + banc rejoué par Claude, rouge avant / vert après, un commit, poussé par le hook — compte gh actif redevenu RbenAndarta)** :
+> - **B3 = 10e7be5** — meshes individuels (loupe, glissement, doux, aperçu de découpe, vignettes, pipette). Garde : son bloquant de 1re passe était un faux positif (Pixi trie un parent dès un zIndex ≠ 0, leçon 218).
+> - **B4 = 0726749** — tuiles du champ lointain : étiquette d'ère sur 7 bits, BIT_BASE au bit haut.
+> - **B5 = 5f052e9** — export PNG (vue ET tout le dessin) et rejeu : déjà justes depuis B2, preuves au banc (rouges sur B1). Rien à corriger.
+> - **B6 = 01727d2** — « Fusionner vers le bas » (et le lot) de nouveau permis avec du Verrou alpha : la fusion pose le plancher de verrou. Refus au 127e plancher ; planchers FANTÔMES d'une fusion annulée recomptés sur les objets vivants (leçon 220).
+> - **B4 bis = 4ae4f15** — tuiles : l'étiquette compte les SEUILS vivants (les fantômes n'usent plus rien, même intercalés).
+> - **B7 = faa8690** — fusionner la BASE d'un écrêté resté hors fusion : l'écrêté reçoit un plancher d'écrêtage (masque restreint par marqueurs de couleur, tuiles, cuisson, duplication, persistance, compactage). Marqueurs inertes ignorés au rendu et au cache de tracé (corrige aussi B3). Leçon 221.
+>
+> **Décisions** :
+> - de Reda (03/11) : brouillon IA à encre verrouillée validé « comme tracé à la main » (plancher 0) ; refus au 127e : « Fusion impossible : avec cette fusion, « X » dépasserait 126 fusions avec du Verrou alpha ou de la gomme — le dessin changerait en dézoom. Réunis-les avec « Combiner vers le bas (groupe) ». » ; refus restant de l'écrêté verrouillé : « « X » est écrêté et porte de l'encre posée sous Verrou alpha — fusionné dans sa base, ce Verrou alpha n'aurait plus d'encre sur laquelle se poser. Retire son écrêtage ou son Verrou alpha, ou réunis-les… ».
+> - de Claude (Reda a donné le lead le 03/11, « prends toutes les décisions ») — À REVOIR AU GATE : B7 limité à la fusion SIMPLE (le lot et Aplatir gardent le refus de l'écrêté hors fusion) ; chaîne MÊLÉE (un écrêté neuf sans plancher posé sur une base fusionnée) approchée au dézoom ; plancher d'écrêtage DORMANT après un désécrêtage (revient au réécrêtage sur la même base) ; une passe de base de plus par frame pour ces seules chaînes (à mesurer sur l'Air).
+>
+> **Nommé, hors A62** : l'export VECTORIEL (PDF/SVG) ignore Verrou alpha et plancher (l'app le dit dans l'inventaire d'export) ; l'import d'un `.encre` ne plafonne pas les planchers ; B27a (loupe en zoom profond, cran 19) intermittent préexistant, sensible à la charge.
+>
+> **GESTE DE REDA sur 4180** (http://localhost:4180 ou http://192.168.1.11:4180) : voir le compte rendu de fin de session (même texte que le message de Claude du 03/11).
+>
+> **ENSUITE** : T7 balayages, T10 clavier/ARIA, T11 (`docs/ui-procreate/2-calques-couleurs.md` § D) ; B59-ter ; bancs instables (fusion-bas BR1, effets-zoom) ; arbitrages en attente : saut au lâcher du cache de scène, thèmes du papier, export/import des palettes. ⚠️ `docs/atelier/feuille-de-route-finalisation.md` n'est plus cochée depuis début octobre.
+> **Technique** : 4180 servi depuis `/private/tmp/claude-501/…/1fbef666-7f61-46fc-881e-972a288a7702/scratchpad/build-reda` (worktree `wt-reda`, detached faa8690) — tombe au redémarrage → procédure du bandeau 🎨. Worktrees de la session : `.claude/worktrees/a62b|a62t|a62x|a62d|a62e` (branches poussées, à nettoyer). Piège : `env X=… node` ne transmet rien dans ce shell (leçon 219).
+
+
 > # ⏸️ 2026-10-16 (~01:40) — PAUSE (Reda) — session a0019ff6 : 6 commits sur vague10-theme, pointe = aff6426 (A62 B2) ; 4180 = aff6426 ; A62 B3 en vol NON committé dans `.claude/worktrees/a62b`
 >
 > **Prompt de reprise** : « Reprends le mandat depuis le bandeau ⏸️ du 16/10 en tête de `docs/prompts-reprise.md`. »
