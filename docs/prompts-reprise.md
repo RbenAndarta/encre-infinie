@@ -1,6 +1,6 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # ✅ 2026-11-03 (~04:30) — CHANTIER A62 CLOS (Verrou alpha et écrêtage qui survivent à la fusion) — session 1fbef666 (/goal), pointe vague10-theme = 60b9376 (dernier src = faa8690) ; 4180 = 60b9376
+> # ✅ 2026-11-03 (~04:30) — CHANTIER A62 CLOS (Verrou alpha et écrêtage qui survivent à la fusion) — session 1fbef666 (/goal), pointe vague10-theme = de029f7 (dernier src = faa8690) ; 4180 = de029f7
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ du 03/11 en tête de `docs/prompts-reprise.md`. »
 >
@@ -14,7 +14,7 @@
 >
 > **Décisions** :
 > - de Reda (03/11) : brouillon IA à encre verrouillée validé « comme tracé à la main » (plancher 0) ; refus au 127e : « Fusion impossible : avec cette fusion, « X » dépasserait 126 fusions avec du Verrou alpha ou de la gomme — le dessin changerait en dézoom. Réunis-les avec « Combiner vers le bas (groupe) ». » ; refus restant de l'écrêté verrouillé : « « X » est écrêté et porte de l'encre posée sous Verrou alpha — fusionné dans sa base, ce Verrou alpha n'aurait plus d'encre sur laquelle se poser. Retire son écrêtage ou son Verrou alpha, ou réunis-les… ».
-> - de Claude (Reda a donné le lead le 03/11, « prends toutes les décisions ») — À REVOIR AU GATE : B7 limité à la fusion SIMPLE (le lot et Aplatir gardent le refus de l'écrêté hors fusion) ; chaîne MÊLÉE (un écrêté neuf sans plancher posé sur une base fusionnée) approchée au dézoom ; plancher d'écrêtage DORMANT après un désécrêtage (revient au réécrêtage sur la même base) ; une passe de base de plus par frame pour ces seules chaînes (à mesurer sur l'Air).
+> - de Claude (Reda a donné le lead le 03/11, « prends toutes les décisions ») — **VALIDÉES PAR REDA le 03/11 (les trois « Garder »)** : B7 limité à la fusion SIMPLE (le lot et Aplatir gardent le refus de l'écrêté hors fusion) ; chaîne MÊLÉE (un écrêté neuf sans plancher posé sur une base fusionnée) approchée au dézoom ; plancher d'écrêtage DORMANT après un désécrêtage (revient au réécrêtage sur la même base) ; une passe de base de plus par frame pour ces seules chaînes (à mesurer sur l'Air).
 >
 > **Nommé, hors A62** : l'export VECTORIEL (PDF/SVG) ignore Verrou alpha et plancher (l'app le dit dans l'inventaire d'export) ; l'import d'un `.encre` ne plafonne pas les planchers ; B27a (loupe en zoom profond, cran 19) intermittent préexistant, sensible à la charge.
 >
