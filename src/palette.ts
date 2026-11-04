@@ -1788,16 +1788,36 @@ export function installPalette(
    */
   const brancherClavier = (el: HTMLElement, agir: (e: KeyboardEvent, k: number) => boolean): void => {
     let auClavier = false
+    // La FENÊTRE quittée puis reprise rend le focus à la surface : ce `focus`
+    // n'est pas un chemin, il ne doit pas relever la modalité — Chrome y voit
+    // `:focus-visible` dès qu'une touche a été frappée sur la surface cliquée,
+    // et les flèches auraient changé la couleur au lieu de pousser la sélection
+    // (couleurs-360 (M), joué en Chrome réel le 04/11). On garde donc la
+    // modalité d'avant le départ, jusqu'au retour ou au premier geste.
+    let avantFenetre: boolean | null = null
     el.tabIndex = 0
     el.addEventListener('pointerdown', () => {
       auClavier = false
+      avantFenetre = null
     })
     el.addEventListener('focus', () => {
-      auClavier = el.matches(':focus-visible')
+      auClavier = avantFenetre ?? el.matches(':focus-visible')
+      avantFenetre = null
     })
     el.addEventListener('blur', () => {
+      // Départ de la fenêtre : le document a déjà perdu le focus quand le blur
+      // part, et la surface le retrouvera au retour.
+      avantFenetre = document.hasFocus() ? null : auClavier
       auClavier = false
     })
+    // Retour par un geste ailleurs (clic, Tab) sans que la surface ait repris le
+    // focus : la modalité gardée est périmée — le prochain `focus` relit
+    // `:focus-visible`. Une affectation, rien d'autre sur le chemin du posé.
+    const oublier = (): void => {
+      avantFenetre = null
+    }
+    window.addEventListener('pointerdown', oublier, true)
+    window.addEventListener('keydown', oublier, true)
     el.addEventListener('keydown', (e) => {
       if (!auClavier) return
       if (e.metaKey || e.ctrlKey || e.altKey) return

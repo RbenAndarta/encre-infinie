@@ -1,5 +1,18 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-04 (~12:45) — T10 BIS : LE CAS « FENÊTRE QUITTÉE » DE COULEURS-360 JOUÉ EN CHROME RÉEL — ROUGE, CORRIGÉ — session 1fbef666 (/goal T10), pointe vague10-theme = ce commit ; 4180 = ce commit
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ T10 bis du 04/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT** : Reda a autorisé une fenêtre Chrome visible (04/11) pour le seul cas NON JOUÉ des non-régressions de T10, couleurs-360 (M). Deux pièges d'instrument levés dans le banc : Playwright émule le focus de chaque page (aucun blur de fenêtre, même fenêtre visible) → `Emulation.setFocusEmulationEnabled` coupé, et le départ se fait vers une AUTRE APP (Finder par osascript) puis retour (`ENCRE_HEADED=1` seulement ; headless inchangé). Joué, le cas est **ROUGE sur a0fb60f ET sur d0b6405** (défaut ANTÉRIEUR à T10) : disque cliqué, une touche frappée (Chrome passe `:focus-visible` à vrai), fenêtre reprise → → changeait la couleur (#a5453e → #a5443d) au lieu de pousser la sélection. **Correctif** `brancherClavier` (src/palette.ts) : au blur d'un départ de fenêtre (`document.hasFocus()` faux) la modalité est gardée et restituée au focus de retour, oubliée au premier geste (pointerdown/keydown en capture). Garde hot-path-guard : **PASSE** en 1 passe sur le code exact (empreinte du diff src 84d8194c…), 2 mineurs non bloquants notés (retour par clic ailleurs dans un ordre d'événements non observé sur Chrome macOS ; focus programmatique d'une surface — aucun aujourd'hui). couleurs-360 Chrome réel : a0fb60f 61/1 KO, d0b6405 61/1 KO → correctif **62 OK · 0 KO · 10 CP 0 ratée**. NR headless sur le build corrigé, 0 KO : panneaux-clavier 36, calques-balayage 52, calques-menu 73, calques-echelle 48, lot-calques 39, visee-calques 14, depot-calques 38, depot-palettes 20, couleurs-t8 50, palettes-cartes 45 (contre-preuve sur build saboté — garde ET filtre detail>1 retirés), opacite-calque-clavier 20. Leçon 225 (un NON JOUÉ cachait un vrai rouge ; émulation du focus ; boucle de bancs sous bash = 11 « exit 0 » sur journaux vides).
+>
+> **Décision de Claude (lead)** : un retour de fenêtre rend la modalité d'AVANT le départ (au clavier si la surface avait été atteinte au Tab, à la souris sinon) — comme si la fenêtre n'avait jamais été quittée.
+>
+> **GESTE DE REDA sur 4180** : ouvrir Couleurs, le détacher (tirer la barre grise), cliquer une fois dans le disque, entourer un trait au lasso, passer sur une autre app puis revenir, appuyer sur → : le trait bouge, la couleur ne change pas.
+>
+> **ENSUITE** : inchangé (bandeau ✅ T10 ci-dessous) — T11, puis l'INVENTAIRE V1 promis à Reda. Nettoyer aussi les worktrees `t10b`, `scratchpad/wt-base`, `scratchpad/wt-sans`.
+
+
 > # ✅ 2026-11-03 (~23:00) — CALQUES ET COULEURS T10 LIVRÉE (clavier et lecteur d'écran des deux panneaux) — session 1fbef666 (/goal), pointe vague10-theme = d0b6405 ; 4180 = d0b6405
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ T10 du 03/11 en tête de `docs/prompts-reprise.md`. »

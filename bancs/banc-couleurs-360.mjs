@@ -68,6 +68,7 @@
  * Profil neuf par ouverture ; ports 5173, 4180 et 7331 refusés.
  */
 
+import { execSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { frame, geste, jouer, ouvrir, refuserPortProtege, segment } from './harnais.mjs'
 import { choisirOutil, contour, detacherCouleurs, obstacle, reglerTaille } from './pilote.mjs'
@@ -567,12 +568,27 @@ await jouer('COULEURS À 360 (bloc 7, Couleurs T3)', async (j) => {
           window.addEventListener('focus', () => window.__fen.focus++)
           document.querySelector('#selecteur-couleur .cc-vue > .cc-roue canvas').addEventListener('focus', () => window.__fen.disque++)
         })
-        const autre = await page.context().newPage()
-        await autre.goto('about:blank')
-        await autre.bringToFront()
-        await autre.waitForTimeout(150)
-        await page.bringToFront()
-        await autre.close()
+        // Chrome réel : Playwright émule le focus de CHAQUE page (toujours « focus »),
+        // si bien qu'aucun blur de fenêtre ne part jamais — on coupe cette émulation
+        // pour la page testée, et la fenêtre ouverte par-dessus lui prend vraiment le focus.
+        // Et un onglet ouvert par-dessus ne suffit pas (même app, la fenêtre garde le
+        // focus système) : en Chrome réel, on passe VRAIMENT sur une autre app (Finder)
+        // puis on revient — c'est le geste de l'utilisateur.
+        if (process.env.ENCRE_HEADED === '1') {
+          await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+          await page.bringToFront(); await page.waitForTimeout(300)
+          execSync(`osascript -e 'tell application "Finder" to activate'`)
+          await page.waitForTimeout(400)
+          await page.bringToFront()
+          await page.waitForTimeout(300)
+        } else {
+          const autre = await page.context().newPage()
+          await autre.goto('about:blank')
+          await autre.bringToFront()
+          await autre.waitForTimeout(150)
+          await page.bringToFront()
+          await autre.close()
+        }
         await frame(page, 3)
         const fen = await page.evaluate(() => ({ ...window.__fen, actif: document.activeElement?.className ?? '' }))
         if (fen.blur === 0 || fen.focus === 0 || fen.disque === 0) {
