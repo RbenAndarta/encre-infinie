@@ -8,6 +8,10 @@
 > (`docs/comparatif-procreate.md` + `docs/comparatif-procreate-2026-09/`), étude UI/UX page par page
 > (`docs/ui-procreate/`), registres de l'atelier (`constats.md`, `manques.md`, `ux.md`).
 
+> **ÉTAT AU 04/11 : voir `docs/atelier/inventaire-v1.md`** (livré depuis le 02/10, ce qui manque à la V1 « testeurs »,
+> ordre proposé). Les cases de P6 Calques, Couleurs, Bibliothèque, Studio et carré-pipette sont cochées ; le reste de
+> cette feuille n'a pas été re-trié ligne à ligne (le tri des registres est l'étape 1 de l'inventaire).
+
 ## ⚑ DÉCISION DE REDA (02/10, ~06:30) — V1 PUIS V1.1, ET LE PÉRIMÈTRE DE CETTE SESSION
 
 « Ok pour V1 puis V1.1 — on fait 1 et 7, puis le reste sur une prochaine session, tu reprendras le mandat autonome. »
@@ -235,18 +239,23 @@ noté avec son meilleur équivalent. Détail : `docs/comparatif-procreate.md` §
 - [x] U11 — la barre de sélection ne vole plus le geste (commit « U11 » : anti-vol, repli en pastille à place calculée ; banc:u11 25 KO → 0)
 - [x] **Indicateur de zoom et de rotation** (commit « P6 barre du haut » : HUD de vue bridé, zoom composé en exposant ; aucun hors debug, sur un canvas qui descend à ×10¹²) ; toast
       d'annulation / rétablissement
-- [ ] **Bibliothèque de brosses** en deux colonnes (familles nommées | cartes nom + trait rendu), réglages rapides
+- [x] **Bibliothèque de brosses** en deux colonnes (familles nommées | cartes nom + trait rendu), réglages rapides
       rendus à la barre latérale (repères de mémoire sur la piste, aperçu de pointe), gomme sans piège
-- [ ] **Brush Studio** plein écran, sections à icônes, SANS prose (≈ 8 000 caractères d'explications d'ingénieur à
+      → FAIT (étude 1, tranches P0) : TL 93ee48b, TL2 62a987c, TS db73c99, Gomme 7799f7a ; restent repères de mémoire sur la piste et saisie numérique (inventaire-v1 § 5)
+- [x] **Brush Studio** plein écran, sections à icônes, SANS prose (≈ 8 000 caractères d'explications d'ingénieur à
       retirer), réglage = libellé + capsule de valeur + curseur fin, saisie numérique, Annuler / Terminé
-- [ ] **Calques** : rangées ~56 px, vignettes 68×44, sous-libellé d'état au lieu des pastilles, menu d'options ancré
+      → FAIT : UI-2 d1126a8 (plein écran, Annuler/Terminé), T1b-2b 9a2336c (sans prose) ; reste la saisie numérique par capsule
+- [x] **Calques** : rangées ~56 px, vignettes 68×44, sous-libellé d'état au lieu des pastilles, menu d'options ancré
       au tap sur le calque actif, fusion/opacité dépliées dans la liste, gestes de liste (balayer, pincer, lot)
-- [ ] **Couleurs** : panneau ~360 px, disque Ø ~296 à anneau épais, onglets en pied (icône + libellé), historique et
+      → FAIT (étude 2, T1-T11) : 2f213bb, 57e67ed, 77c838e, 7950a46, 5236fa5, 8364553, d0b6405, d6ad7da, 1a4104c
+- [x] **Couleurs** : panneau ~360 px, disque Ø ~296 à anneau épais, onglets en pied (icône + libellé), historique et
       palette en grilles jointives, Palettes en cartes, Valeur en cartes HSB/RVB/hexa ; **pipette** en anneau évidé
+      → FAIT (étude 2) : cb5d688, 320f086, ea8a49f, 6b1fff6, 140862a, 1a4104c, 5f606ef (Companion réduit), 510f93f (pipette au maintien)
 - [x] **Barre du haut** (commit « P6 barre du haut », banc:ui-barre 25 KO → 0) : 10 boutons dans l'ordre de Procreate (Galerie · Actions · Ajustements · Sélection ·
       Transformation | Brosse · Doigt · Gomme · Calques · Couleur), le reste (repères, guides, texte, ciseaux,
       cutter) rangé à sa place
-- [ ] Carré de la barre latérale = pipette (comme Procreate) — PAS fait par la tranche barre du haut
+- [x] Carré de la barre latérale = pipette (comme Procreate) — PAS fait par la tranche barre du haut
+      → FAIT : TL2 62a987c
 - [ ] **Actions** : 6 onglets à icônes (Ajouter, Canvas, Partager, Vidéo, Préférences, Aide), pages en RANGÉES
       (une action / un interrupteur / une valeur par ligne, aucun paragraphe), Infos du canvas en écran plein,
       Préférences avec sous-pages, « Pression et lissage » global, écran « Contrôles gestuels »
