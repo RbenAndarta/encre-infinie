@@ -4,6 +4,65 @@
 > aussitôt (banc + garde + commit) ; les autres sont traités par lots. Les manques face à
 > Procreate (ce que l'outil ne sait pas faire) vont dans `manques.md`.
 
+## TRI DU 04/11 (inventaire V1 § 6, étape 1) — le registre relu contre `git log`
+
+> Le tableau plus bas n'était plus tenu depuis le 01/10 : sa colonne « état » est périmée pour une vingtaine de
+> lignes. Ce tri fait foi ; le tableau reste comme journal (causes, mesures). **Clos** = un commit qui le dit.
+> **Couvert ?** = un commit le touche sans le nommer — à rejouer au banc cité avant de le rayer. **Ouverts** = classés
+> pour la V1 testeurs : BLOQUANT (perte de données ou page morte), MAJEUR (un artiste le voit en usage normal),
+> mineur.
+
+**Clos (commit)** — A1 db3b8fe · A2 1797fe0 · A9 2e947cd · A11 et A16 29ab5e3 (bandes sœurs par nœud ancêtre ; loupe
+plus noire) · A20 83d0171 · A22 c28b9a8 · A26 A27 lot P0 d'interface · A28 e96610d · A30 c50a22a (filet) + 32b94b2
+(cause) · A31 297623f · A32 4108383 · A34 00e1ac6 · A36 8d1729e · A37 d69db62 · A38 acc00a5 · A40 632bc71 · A41
+b535093 · A42 et A52 (commit « A52 + A42 ») · A44 1re moitié 9a5fefa · A53 f14b041 + 3d3fd37 (A54 dedans) · A56 et
+A59 75b4deb · A57 cda1f31 · A62 b34b3b6 → faa8690 (sept tranches, close le 03/11) · A66 7799f7a (horloge fabriquée du
+banc) · A68 580c735 · A69 de436de · A71 435d043 (`init(…, { purger: false })`) · A72 (Reda, 01/10) · A73 e1285fe ·
+A74 db1a129 (+ A74c) · A75 67c8fb9 · A76 a2620b4 · A79 5f4fdfd · A81 7a5c7d2 · A82 d1126a8 (UI-2) · A86 (1) 8032568.
+
+**Couvert ? (à rejouer avant de rayer)** — A6 et A13 : la règle « au relâché, jamais moins effacé que l'aperçu »
+(29ab5e3) change le doute en bande — `banc:gomme-regle`. A33 : TP2 (39b5757) a retiré le double-clic, on renomme au
+menu de l'appui long — vérifier qu'un appui long ne fait pas voyager. A39 : la géométrie v2 (acc00a5, « plus de
+bulbe au départ ») a peut-être retiré l'encre que la lame tranchait, pour les traits NEUFS — rejouer
+`docs/atelier/a39-releve.mjs` ; les anciens traits gardent le défaut. A61 : le banc lit déjà `flushEcritures` —
+rejouer sous charge. A84 tranche 1 84ad10d (remise en place exacte) — la tranche 2 reste ouverte (ci-dessous).
+
+**A35 — NON REPRODUIT (04/11, Chrome 156)**, rétrogradé en « à surveiller » : `bancs/banc-export-bouton.mjs`, cinq
+passages, aucun plantage — `?seed=25000` (4,0 Mo) et `?seed=100000` (16,9 Mo) sous Playwright qui intercepte le
+téléchargement ; `?seed=25000` dans un Chrome SANS Playwright (CDP brut, téléchargement vers un dossier, fichier
+complet) ; et le document RÉEL de la séance (`.atelier/seance-1/atelier-seance-1-final.encre`, 24 596 traits,
+25 calques) importé par le vrai champ de fichier puis exporté 3 fois de suite au bouton (1 833 930 octets chaque
+fois). Le chemin de la page est un `<a download>` sur un blob ; le plantage du 29/09 était dans le processus
+PRINCIPAL de Chrome 154 (SIGSEGV + CoreText), après 70 min de pertes de contexte A30 — cause corrigée depuis
+(32b94b2). Non couvert : Chrome VISIBLE après une longue séance, Safari. À rejouer à chaque version de Chrome.
+
+**BLOQUANT** — **A4 CONFIRMÉ (04/11)** : un trait à épaisseur VERROUILLÉE tracé à ×10¹² (étage 1) ou ×10²⁰
+(étage 2) donne **0 pixel** à l'écran, contre ~4 600 px pour le même trait sans verrou ; à ×1 et ×10⁶ les deux
+sont identiques (sonde `scratchpad/a35/sonde-a4.mjs` de la session du 04/11, capture d'écran). Deux sites en
+racine : `tessOptionsFor` (`echelle = camera.zoom` racine contre `drawZoom` du nœud → rayon écrasé à 1e-9) et la
+passe des verrouillés de `refreshVisible` (`lockedStrokes` : bornes du trait en unités de NŒUD comparées à la vue
+en unités de RACINE). Tranche A4 ouverte.
+
+**MAJEUR** (ordre proposé) —
+- A5 gomme pixel sans effet sur un trait verrouillé (à rejouer avec A4).
+- A3 vignette de calque vide dès qu'il y a de l'encre en zoom profond (`layers.ts:2780`, `:2933` — toujours là).
+- A84 tranche 2 : un vrai DÉPLACEMENT au lasso perd les coins effilés le long du bord (coupe exacte à concevoir).
+- A24 QuickShape classe un cercle de 17 px en carré.
+- A44 2e moitié : opacité de calque, Multiplier et effets absents des tuiles du champ lointain (D3′).
+- A50 `retessPreview` : au-delà de 32 étages, `log(Inf/Inf)` = NaN, un parent reconstruit à chaque frame (toujours
+  là : `main.ts:25487` n'a pas de garde `isFinite`).
+- A67 importeur `.encre` hostile (chaînes et noms non bornés : gels de 3 s par ouverture du panneau Calques).
+- A70 partie linéaire d'une image transformée mesurée au pivot — à faire AVANT que l'on puisse poser des images
+  (calque-image T5).
+- A55 vues lentes de la signature (25-33 ms au p95, GPU) ; A74b perspective en zoom profond ; A77 inventaire des
+  sites « l'outil raisonne en racine » (règle de classe à proposer).
+
+**mineur** — A12 (ancêtre exact écarté de la gomme, par choix de 1797fe0) · A14 · A15 · A17 · A18/A19 (dette des
+bandes, avant la vente) · A21 Échap dans le champ hexadécimal (à revérifier depuis T3/T10) · A23 un appel MCP =
+N pas d'annulation · A25 largeur par défaut d'un texte en capitales (`texte.ts:2036`, toujours 0,6 em) · A29 · A43 ·
+A46 · A47 · A48 · A49 · A51 bouton latéral du stylet tenu au lever · A60 · A63 · A64 · A65 · A78 · A80 (chantier à
+proposer) · A83 · A85 · A86 (2)-(4) · A39 · soupçon. Bancs : A58 (console non relevée), A61. Note : A7.
+
 | n° | date | source | constat | cause | état |
 |---|---|---|---|---|---|
 | A1 | 29/09 | Reda (test) | Gomme pixel sans effet en zoom profond (bilan : candidats 0, refus null) | `planifierGomme` interrogeait l'index RACINE avec des unités de nœud | correctif `indexFor(ndNe)` en garde (tâche 4) |

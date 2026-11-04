@@ -81,7 +81,9 @@ QuickMenu) attend sa refonte, et le gate ressenti de Reda n'a pas eu lieu.
 
 ## 6. Ordre proposé pour finir la V1 (Claude a le lead ; chaque tranche = garde + banc + commit)
 
-1. **Tri des registres** (une séance, sans code) : `constats.md` relu contre `git log` ; chaque entrée close
+1. **FAIT (04/11, soir)** — tri en tête de `constats.md` : ~40 constats clos cités par leur commit, 5 « couverts ? »
+   à rejouer, 1 BLOQUANT (A35), une dizaine de MAJEURS (A4/A5 d'abord). Énoncé d'origine :
+   **Tri des registres** (une séance, sans code) : `constats.md` relu contre `git log` ; chaque entrée close
    citée par son commit, les vraies ouvertes classées BLOQUANT / MAJEUR / mineur. C'est ce qui rend le critère 1
    de la V1 mesurable.
 2. **Les BLOQUANTS du tri**, d'abord A35 (perte de données possible à l'export).
