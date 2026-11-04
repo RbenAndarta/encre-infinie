@@ -221,6 +221,14 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       // cours de geste ne se rattraperait pas — cas sans occurrence tant que
       // rien ne déborde, et qui se verrait à l'œil s'il en avait une.
       ghost.style.left = `${srcRect.left - panelRect.left + host.scrollLeft}px`
+      // LE POINT DE PRISE, pour une feuille qui réduit le fantôme AUTOUR de lui
+      // (la mini-rangée des Calques, T11a : le point tenu reste sous le curseur
+      // pendant que la rangée rapetisse). Des propriétés PERSONNALISÉES, en px
+      // de la boîte de la rangée : une feuille qui ne les lit pas (palettes,
+      // pellicule) n'en voit rien — aucune propriété réelle n'est posée en
+      // ligne, la leçon n°83 tient.
+      ghost.style.setProperty('--prise-x', `${startX - srcRect.left}px`)
+      ghost.style.setProperty('--prise-y', `${grabDY}px`)
       host.appendChild(ghost)
       gap = document.createElement('div')
       gap.className = 'drop-gap'

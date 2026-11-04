@@ -14523,6 +14523,10 @@ function pileSousPointe(
   sy: number,
   rPx: number,
   dansPortee: (s: StrokeRec) => boolean,
+  /** Layer Select (T11a) désigne des CALQUES, pas des traits à modifier : un
+   * trait ou un calque verrouillé y reste visible ET choisissable (rendre un
+   * calque verrouillé actif ne modifie rien). Faux partout ailleurs. */
+  avecVerrouilles = false,
 ): { pile: StrokeRec[]; horsPortee: boolean } {
   let horsPortee = false
   const pile: StrokeRec[] = []
@@ -14538,7 +14542,7 @@ function pileSousPointe(
     if (s.deleted || s.erase) return
     // VERROUILLÉ (T15) : hors d'atteinte de toute désignation, la sienne comme
     // celle de son calque. Il reste VISIBLE — c'est une règle de visée.
-    if (estVerrouille(s)) return
+    if (!avecVerrouilles && estVerrouille(s)) return
     // `alphaOf` couvre d'un seul test les quatre façons d'être invisible : œil
     // fermé, masqué par un Solo, opacité nulle, base masquée d'un calque écrêté.
     if (stack.alphaOf(s.layerId) <= 0) return
@@ -22091,6 +22095,13 @@ surface.addEventListener('pointerdown', (e) => {
   // la pointe (même prédicat, `estBoutGomme`), il navigue et ne gomme pas.
   const gommeStylet = estBoutGomme(e)
   if ((e.button !== 0 && !gommeStylet) || nav.capturesPointer(e)) return
+  // Ce posé vient de refermer LAYER SELECT (T11a, capture du document dans
+  // `layerpanel.ts`) : il ne fait que ça — il ne dessine pas. Un booléen lu,
+  // aucune écriture : le départ d'un trait reste sans DOM.
+  if (panel.fermeAuPose()) {
+    e.preventDefault()
+    return
+  }
   /**
    * UNE SÉLECTION VIVANTE (ou une découpe en attente) ÉTEINT LE BOUT GOMME : il
    * ne fait RIEN, comme avant la tranche. Gommer sous une sélection couperait
@@ -26950,8 +26961,17 @@ const layerOps: LayerPanelHooks = {
     finFusion(dessous.id)
   },
   onMergeMany: (ids) => {
+    // Le PINCEMENT (T11a) est le seul chemin qui puisse arriver PENDANT un geste
+    // de toile (le trackpad d'une main, le stylet de l'autre) : fusionner sous
+    // un trait en cours changerait son calque sous lui. Refusé, et dit. Le menu
+    // de lot, lui, ne s'ouvre pas pendant un geste.
+    if (gestureActive()) {
+      toast('Fusion refusée pendant un geste — termine-le d’abord')
+      return
+    }
     fusionnerLot(ids, 'Fusion des calques')
   },
+  onRefus: (message) => toast(message),
   /**
    * DUPLIQUER LE LOT (Calques T6) : chaque calque choisi, copié juste au-dessus
    * de lui par `onDuplicate` (réglages, effets, masque compris), en UN pas
@@ -32234,7 +32254,29 @@ installQuickMenu(
 
 // Sécurités navigateur (le wheel est géré par nav.ts).
 document.addEventListener('gesturestart', (e) => e.preventDefault())
-surface.addEventListener('contextmenu', (e) => e.preventDefault())
+/**
+ * LAYER SELECT (A7, Calques T11a) — le CLIC DROIT sur la toile ouvre, au point,
+ * la liste des calques VISIBLES qui ont de l'encre sous le curseur (du dessus
+ * vers le dessous) ; un clic dedans rend ce calque actif. UNE lecture de
+ * l'index spatial par clic droit, par le viseur partagé du clic et de la gomme
+ * (`pileSousPointe`, tolérance de 8 px écran) — jamais au survol. Le bouton
+ * DROIT seulement (`button === 2` : souris, bouton latéral du stylet) ; un geste
+ * en cours (trait, lasso, coupe, transformation) n'est pas interrompu. Rien sous
+ * le curseur : on le DIT (leçon n°64). Le panneau, le popover et sa fermeture
+ * vivent dans `layerpanel.ts`.
+ */
+surface.addEventListener('contextmenu', (e) => {
+  e.preventDefault()
+  if (e.button !== 2 || gestureActive()) return
+  const { pile } = pileSousPointe(e.clientX, e.clientY, CLICK_TOL_PX, () => true, true)
+  const ids: number[] = []
+  for (const s of pile) if (!ids.includes(s.layerId)) ids.push(s.layerId)
+  if (ids.length === 0) {
+    toast('Aucun calque visible sous le curseur')
+    return
+  }
+  panel.layerSelect(e.clientX, e.clientY, ids)
+})
 
 // `dansUnChamp` / `capteLesFleches` : src/champs.ts (KO V9) — le prédicat est
 // PARTAGÉ avec tools.ts et palette.ts, jamais recopié (garde du 2026-09-02).

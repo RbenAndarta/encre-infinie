@@ -133,6 +133,7 @@
     "banc:fusion-bloc": "node bancs/banc-fusion-bloc.mjs",
     "banc:lot-calques": "node bancs/banc-lot-calques.mjs",
     "banc:calques-balayage": "node bancs/banc-calques-balayage.mjs",
+    "banc:calques-gestes": "node bancs/banc-calques-gestes.mjs",
     "banc:panneaux-clavier": "node bancs/banc-panneaux-clavier.mjs",
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",

@@ -3433,8 +3433,12 @@
       #calques .rangée.glisse {
         opacity: 0.3;
       }
-      /* FANTÔME « soulevé » qui suit le curseur : clone hors flux (absolute
-         dans #calques → styles de rangée conservés), inerte, ombré. */
+      /* LA MINI-RANGÉE (A7, Calques T11a — la rangée Procreate qui se réduit
+         sous le doigt) : clone hors flux (absolute dans #calques → styles de
+         rangée conservés), inerte, ombré, RÉDUIT À 60 % autour du point tenu
+         (`--prise-x/y`, posés par rowdrag) : 380 × 56 → 228 × 34, et le point
+         saisi reste sous le curseur. `.balayable` est retiré de la transition :
+         la réduction est immédiate, pas une animation qui traîne. */
       #calques .rangée.drag-ghost {
         position: absolute;
         z-index: 50;
@@ -3442,15 +3446,52 @@
         margin: 0;
         opacity: 0.97;
         box-shadow: 0 10px 26px var(--ombre-55);
-        transform: scale(1.03);
+        transform: scale(0.6);
+        transform-origin: var(--prise-x, 50%) var(--prise-y, 50%);
+        transition: none;
       }
-      /* ESPACE de dépôt : emplacement dépointillé où le calque va atterrir. */
+      /* La PASTILLE d'un lot : « +N » = les calques emportés EN PLUS de celui
+         qu'on tient (la pastille « +3 » de Procreate). Cotée à l'échelle 1/0,6
+         pour paraître Ø 18 sur le fantôme réduit ; liseré blanc : elle se lit
+         aussi sur l'aplat bleu de la rangée active. */
+      #calques .rangée.drag-ghost[data-lot]::after {
+        content: attr(data-lot);
+        position: absolute;
+        top: -14px;
+        right: -14px;
+        min-width: 30px;
+        height: 30px;
+        padding: 0 7px;
+        box-sizing: border-box;
+        border-radius: 15px;
+        border: 2.5px solid var(--sur-accent);
+        background: var(--accent);
+        color: var(--sur-accent);
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 25px;
+        text-align: center;
+      }
+      /* ESPACE de dépôt : emplacement PLEIN où le calque va atterrir (T11a :
+         plus de pointillé — l'espace s'ouvre, il ne se dessine pas). */
       #calques .drop-gap {
-        border: 2px dashed var(--accent);
         border-radius: var(--rayon-petit);
         background: var(--accent-voile);
         box-sizing: border-box;
         flex: none;
+      }
+      /* PINCER POUR FUSIONNER (A7, Calques T11a) : les rangées choisies se
+         TASSENT vers leur centre pendant le pincement (`--tasse`, posé par le
+         panneau à chaque événement du geste) et passent devant leurs voisines ;
+         relâchées sans fusion, elles reviennent par la transition de 150 ms des
+         `.balayable`. Au seuil (`prete`), elles sont réunies : le relâcher
+         fusionne. */
+      #calques .rangée.tassee {
+        transform: translateY(var(--tasse, 0px));
+        z-index: 2;
+      }
+      #calques .rangée.tassee.prete {
+        box-shadow: 0 6px 18px var(--ombre-55);
       }
       /* Vignette 68 × 44 (Calques T1 ; 44 × 30 avant), bitmap 136 × 88 : le
          contenu d'abord. 12 px jusqu'au texte (8 de `gap` + 4). Le liseré est
@@ -3901,6 +3942,75 @@
       }
       #lot-menu button svg {
         flex: none;
+      }
+      /* LAYER SELECT (A7, Calques T11a) : clic droit sur la toile → les calques
+         VISIBLES sous le curseur, du dessus vers le dessous. Popover 220 posé AU
+         POINT (borné à la fenêtre), rangées 40 : vignette 44 × 28 puis nom 13 ;
+         le calque actif en aplat d'accent. Même matériau que les menus du
+         panneau (sombre et flou — le popover clair de Procreate est celui de
+         son thème clair). */
+      #layer-select {
+        box-sizing: border-box;
+        width: 220px;
+        position: fixed;
+        background: var(--panneau);
+        -webkit-backdrop-filter: var(--flou);
+        backdrop-filter: var(--flou);
+        border: 1px solid var(--bord);
+        border-radius: 12px;
+        padding: 6px;
+        z-index: 31;
+        display: none;
+        box-shadow: 0 10px 30px var(--ombre-45);
+        color: var(--texte);
+        max-height: calc(100vh - 16px);
+        overflow-y: auto;
+      }
+      #layer-select .ls-titre {
+        padding: 2px 8px 6px;
+        font-size: 11px;
+        color: var(--texte-doux);
+      }
+      #layer-select button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 40px;
+        box-sizing: border-box;
+        padding: 0 6px;
+        border-radius: var(--rayon-petit);
+        background: none;
+        color: var(--texte);
+        text-align: left;
+        font-size: 13px;
+        font-weight: 400;
+      }
+      #layer-select button:hover {
+        background: var(--surface);
+      }
+      #layer-select button.actif {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+      }
+      #layer-select canvas {
+        flex: none;
+        width: 44px;
+        height: 28px;
+        border-radius: var(--rayon-mini);
+        outline: 1px solid var(--voile-12);
+        outline-offset: -1px;
+        /* Le fond des vignettes de rangée (damier léger sur le papier). */
+        background:
+          repeating-conic-gradient(var(--voile-14) 0 25%, transparent 0 50%) 0 0 / 8px 8px,
+          var(--papier);
+      }
+      #layer-select .nom {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       /* ————— Barre de sélection (lasso actif, 3C) ————— */

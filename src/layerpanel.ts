@@ -35,6 +35,9 @@ export interface LayerPanelHooks {
   /** FUSION DE LOT (Calques T6) : les calques donnés versés dans le plus bas
    * d'entre eux, UN pas d'annulation ; un refus ne touche à rien. */
   onMergeMany(ids: number[]): void
+  /** Un geste du panneau refusé (Calques T11a : pincer sans deux calques
+   * choisis) — l'hôte le DIT (toast), le panneau ne sait pas afficher. */
+  onRefus(message: string): void
   /** Duplique chaque calque donné juste au-dessus de lui, UN pas d'annulation. */
   onDuplicateMany(ids: number[]): void
   onClear(id: number): void
@@ -190,6 +193,11 @@ export function installLayerPanel(
   refresh(): void
   drawThumb(layerId: number, source: CanvasImageSource): void
   drawGroupThumb(gid: number, source: CanvasImageSource): void
+  /** LAYER SELECT (A7, T11a) : ouvre au point (px CSS de viewport) la liste des
+   * calques `ids` (du dessus vers le dessous) — l'hôte les a lus sous le clic. */
+  layerSelect(x: number, y: number, ids: number[]): void
+  /** Le posé EN COURS a refermé Layer Select : la toile ne dessine pas dessous. */
+  fermeAuPose(): boolean
 } {
   const host = document.getElementById('calques') as HTMLDivElement
   const blendPop = document.getElementById('blend-pop') as HTMLDivElement
@@ -724,6 +732,8 @@ export function installLayerPanel(
       placementGroupMenu.liberer()
     }
     if (document.getElementById('lot-menu')) fermerLotMenu()
+    fermerLayerSelect()
+    annulerPincement()
   }
   // Échap ferme toujours ce qui flotte
   window.addEventListener('keydown', (e) => {
@@ -1084,6 +1094,103 @@ export function installLayerPanel(
   }
 
   /**
+   * ——— LAYER SELECT (A7, Calques T11a) ———
+   * Le geste Procreate « toucher la toile → les calques sous le doigt », porté
+   * au CLIC DROIT sur la toile (⌥ est la pipette, ⌘clic le trait de dessous ;
+   * le clic droit n'y faisait rien, et le QuickMenu vit sur `q`). L'hôte lit
+   * UNE fois l'index spatial au clic (`pileSousPointe`, le viseur du clic et de
+   * la gomme) et passe ici les calques VISIBLES qui ont de l'encre sous le
+   * point, du dessus vers le dessous. Popover posé AU POINT, borné à la fenêtre ;
+   * une rangée = vignette (la vignette du panneau, recopiée) + nom ; clic = ce
+   * calque devient l'actif, comme un clic sur sa rangée (sortie de la sélection
+   * multiple comprise). Fermé par Échap (consommé : rien d'autre), un clic
+   * ailleurs (sur la toile, ce clic-là ne dessine pas : `fermeAuPose`), le choix.
+   * Le panneau Calques n'a pas besoin d'être ouvert : c'est un geste de toile.
+   */
+  const lsMenu = document.createElement('div')
+  lsMenu.id = 'layer-select'
+  lsMenu.setAttribute('role', 'menu')
+  lsMenu.setAttribute('aria-label', 'Calques sous le curseur')
+  document.body.appendChild(lsMenu)
+  naviguerMenu(lsMenu)
+  lsMenu.addEventListener('pointerdown', (e) => e.stopPropagation())
+  lsMenu.addEventListener('contextmenu', (e) => e.preventDefault())
+  /** Le dernier posé a refermé Layer Select (capture du document) : la toile
+   * le lit pour ne pas dessiner sous ce posé. Remis à faux à CHAQUE posé. */
+  let lsFermeAuPose = false
+  function fermerLayerSelect(): void {
+    if (lsMenu.style.display !== 'block') return
+    lsMenu.style.display = 'none'
+    lsMenu.replaceChildren()
+  }
+  function layerSelect(x: number, y: number, ids: number[]): void {
+    closeFloats()
+    lsMenu.replaceChildren()
+    const titre = document.createElement('div')
+    titre.className = 'ls-titre'
+    titre.textContent = ids.length > 1 ? `${ids.length} calques sous le curseur` : 'Calque sous le curseur'
+    lsMenu.appendChild(titre)
+    for (const id of ids) {
+      const rec = stack.layers().find((l) => l.id === id)
+      if (!rec) continue
+      const b = document.createElement('button')
+      b.setAttribute('role', 'menuitemradio')
+      b.setAttribute('aria-checked', String(id === stack.activeId))
+      b.dataset.calque = String(id)
+      if (id === stack.activeId) b.classList.add('actif')
+      // Bitmap au 2× de 44 × 28, depuis la vignette du panneau (mise en cache par
+      // `drawThumb`) : aucune cuisson ici. Pas encore de vignette : damier seul.
+      const cv = document.createElement('canvas')
+      cv.width = 88
+      cv.height = 56
+      const src = thumbCache.get(id)
+      if (src) cv.getContext('2d')?.drawImage(src, 0, 0, 88, 56)
+      const nom = document.createElement('span')
+      nom.className = 'nom'
+      nom.textContent = rec.name
+      b.append(cv, nom)
+      b.title = id === stack.activeId ? `${rec.name} — calque actif` : `Rendre « ${rec.name} » actif`
+      const choisir = (): void => {
+        fermerLayerSelect()
+        // Comme un clic sur sa rangée : actif, et sortie de la sélection multiple.
+        secondary.clear()
+        if (stack.layers().some((l) => l.id === id)) hooks.onActivate(id)
+        refresh()
+      }
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        if (e.button === 0) choisir()
+      })
+      // Au CLAVIER (↑/↓ par `naviguerMenu`, puis Entrée ou Espace) : le `click`
+      // sans posé (`detail === 0`). Sans lui, la rangée atteinte au clavier ne
+      // faisait rien — un refus muet (leçon n°64). Le clic souris, lui, a déjà
+      // choisi au posé.
+      b.addEventListener('click', (e) => {
+        if (e.detail === 0) choisir()
+      })
+      lsMenu.appendChild(b)
+    }
+    lsMenu.style.display = 'block'
+    // Posé au point, borné à la fenêtre (une lecture de boîte, au clic).
+    const w = lsMenu.offsetWidth
+    const h = lsMenu.offsetHeight
+    lsMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`
+    lsMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - h - 8))}px`
+  }
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      lsFermeAuPose = false
+      if (lsMenu.style.display !== 'block') return
+      if (e.target instanceof Node && lsMenu.contains(e.target)) return
+      fermerLayerSelect()
+      lsFermeAuPose = true
+    },
+    true,
+  )
+
+  /**
    * ÉCHAP FERME LE MENU, ET RIEN D'AUTRE (Calques T2). En CAPTURE et consommé,
    * comme le menu d'une carte de brosse (`tools.ts`, `menuEchap`) : sans ça la
    * touche descendait la chaîne de `main.ts` — elle vidait la sélection au
@@ -1102,7 +1209,7 @@ export function installLayerPanel(
       annulerMenuDiffere()
       // La rangée ouverte par un balayage ← est de la même famille (T7) : Échap
       // la referme, et rien d'autre.
-      if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && lotMenu.style.display !== 'block' && blendPop.style.display !== 'flex' && ouverte === null) return
+      if (menu.style.display !== 'block' && gmenu.style.display !== 'block' && lotMenu.style.display !== 'block' && blendPop.style.display !== 'flex' && ouverte === null && lsMenu.style.display !== 'block' && pinceLot === null) return
       e.preventDefault()
       e.stopImmediatePropagation()
       closeFloats()
@@ -1281,12 +1388,109 @@ export function installLayerPanel(
    * agit UNE fois, au seuil du glisser, et l'inertie qui suit ne répète rien.
    * Seuls ces événements-là sont confisqués : le vertical défile comme avant.
    */
+  /**
+   * ——— PINCER POUR FUSIONNER (A7, Calques T11a) ———
+   * Le pincement de trackpad de macOS arrive en `wheel` + `ctrlKey` (doigts qui
+   * se RAPPROCHENT ⇒ deltaY > 0) ; `nav.ts` l'empêche déjà de zoomer la page
+   * au-dessus de l'interface. Au-dessus de la liste, il FUSIONNE LA SÉLECTION
+   * (l'actif et ses secondaires, figés au premier événement) : les rangées
+   * choisies se tassent vers leur centre à mesure que les doigts se
+   * rapprochent ; écarter les doigts les rend ; le geste finit après
+   * `PINCE_FIN_MS` sans événement (il n'existe pas de « relâché » de trackpad
+   * dans Chrome) et fusionne si le cumul a atteint `SEUIL_PINCEMENT` — le chemin
+   * EXACT de « Fusionner » du menu de lot (`onMergeMany` : un pas d'annulation,
+   * refus de l'hôte inchangés). Moins de deux calques choisis : le geste le DIT
+   * une fois (leçon n°64), et ne fait rien. Échap, un posé, le repli du panneau
+   * (`closeFloats`) : annulé, sans effet. Une molette À CRANS tenue avec ctrl
+   * n'est pas un pincement (un cran de 100 franchirait le seuil d'un coup) :
+   * ignorée, comme `nav.ts` distingue déjà les deux.
+   * Hors chemin chaud : des `wheel` au-dessus d'un panneau, jamais pendant un
+   * trait ; une lecture de boîtes au premier événement du geste, puis une
+   * propriété personnalisée par rangée choisie et par événement.
+   */
+  const SEUIL_PINCEMENT = 60
+  const PINCE_FIN_MS = 200
+  /** Le lot figé du pincement en cours ; `null` hors geste. */
+  let pinceLot: number[] | null = null
+  let pinceCumul = 0
+  let pinceRefuse = false
+  let pinceMinuteur: ReturnType<typeof setTimeout> | null = null
+  /** Les rangées choisies AFFICHÉES et leur écart (px CSS) au centre du lot. */
+  let pinceRangees: Array<{ el: HTMLElement; dy: number }> = []
+  const tasser = (p: number): void => {
+    for (const r of pinceRangees) {
+      r.el.style.setProperty('--tasse', `${Math.round(r.dy * p * 10) / 10}px`)
+      r.el.classList.add('tassee')
+      r.el.classList.toggle('prete', p >= 1)
+    }
+  }
+  /** Rend les rangées et oublie le geste — sans rien décider. */
+  function annulerPincement(): void {
+    if (pinceMinuteur !== null) clearTimeout(pinceMinuteur)
+    pinceMinuteur = null
+    pinceLot = null
+    pinceCumul = 0
+    for (const r of pinceRangees) {
+      r.el.classList.remove('tassee', 'prete')
+      r.el.style.removeProperty('--tasse')
+    }
+    pinceRangees = []
+  }
+  const finirPincement = (): void => {
+    const lot = pinceLot
+    const fusionner = !pinceRefuse && pinceCumul >= SEUIL_PINCEMENT && host.classList.contains('ouvert')
+    annulerPincement()
+    if (!fusionner || lot === null) return
+    // Un calque du lot a pu disparaître sous le geste (⌘Z) : il ne compte plus.
+    const vivants = lot.filter((id) => stack.orderIndex(id) >= 0)
+    if (vivants.length >= 2) hooks.onMergeMany(vivants)
+  }
+  const pincer = (e: WheelEvent): void => {
+    e.preventDefault()
+    // En px CSS : un événement en LIGNES (deltaMode ≠ 0) est une molette à crans,
+    // écartée ici avant tout cumul.
+    const dy = e.deltaY
+    const aCrans = e.deltaMode !== 0 || (Math.abs(dy) >= 100 && Number.isInteger(dy) && e.deltaX === 0)
+    if (pinceLot === null) {
+      if (aCrans) return
+      // Un geste de pointeur tient une rangée : c'est lui qui décidera.
+      if (rows.querySelector('.balaye, .glisse') !== null) return
+      closeFloats()
+      pinceLot = groupIds()
+      pinceCumul = 0
+      pinceRefuse = pinceLot.length < 2
+      if (pinceRefuse) {
+        hooks.onRefus('Pincer fusionne les calques choisis — choisis-en au moins deux (⌘clic ou balayage → sur une autre rangée)')
+      } else {
+        // Les centres, lus UNE fois (layout au repos) ; le centre du lot = leur moyenne.
+        const vus: Array<{ el: HTMLElement; c: number }> = []
+        for (const id of pinceLot) {
+          const el = rowAnchors.get(id)
+          if (!el || el.parentElement !== rows) continue // membre d'un groupe replié
+          const r = el.getBoundingClientRect()
+          vus.push({ el, c: (r.top + r.bottom) / 2 })
+        }
+        const centre = vus.reduce((a, v) => a + v.c, 0) / Math.max(1, vus.length)
+        pinceRangees = vus.map((v) => ({ el: v.el, dy: centre - v.c }))
+      }
+    }
+    if (pinceMinuteur !== null) clearTimeout(pinceMinuteur)
+    pinceMinuteur = setTimeout(finirPincement, PINCE_FIN_MS)
+    if (pinceRefuse || aCrans) return
+    pinceCumul = Math.max(0, Math.min(SEUIL_PINCEMENT * 1.5, pinceCumul + dy))
+    tasser(Math.min(1, pinceCumul / SEUIL_PINCEMENT))
+  }
+
   let roueCumul = 0
   let roueT = -Infinity
   let roueFaite = false
   rows.addEventListener(
     'wheel',
     (e) => {
+      if (e.ctrlKey) {
+        pincer(e)
+        return
+      }
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
       // Un geste de pointeur tient une rangée (balayage, glisser) : le
       // trackpad n'y touche pas, c'est le pointeur qui décidera.
@@ -1961,6 +2165,12 @@ export function installLayerPanel(
       }
       // Le LOT emporté, figé au posé : l'espace se corrige pour lui (C1).
       const lot = inGroup(rec.id) ? groupIds() : null
+      // La pastille « +N » de la mini-rangée (A7, T11a) : les calques emportés
+      // EN PLUS de celui qu'on tient. Lue par la feuille sur le FANTÔME seul
+      // (`.drag-ghost[data-lot]`) — sur la rangée elle-même, l'attribut ne
+      // dessine rien.
+      if (lot !== null && lot.length > 1) row.dataset.lot = `+${lot.length - 1}`
+      else delete row.dataset.lot
       beginRowDrag(
         e,
         row,
@@ -2081,6 +2291,10 @@ export function installLayerPanel(
     }
     // La rangée ouverte par un balayage ← part avec la liste : la refaite naît fermée.
     ouverte = null
+    // Un PINCEMENT en cours (T11a) tient des rangées que la liste va jeter (⌘Z
+    // d'une opération de calque, chargement) : il est ANNULÉ, sans fusion — on ne
+    // fusionne pas un lot dont on ne montre plus le tassement.
+    if (pinceLot !== null) annulerPincement()
     rows.textContent = ''
     blendAnchors.clear()
     rowAnchors.clear()
@@ -2225,5 +2439,5 @@ export function installLayerPanel(
   }
 
   refresh()
-  return { refresh, drawThumb, drawGroupThumb }
+  return { refresh, drawThumb, drawGroupThumb, layerSelect, fermeAuPose: () => lsFermeAuPose }
 }
