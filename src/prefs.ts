@@ -149,6 +149,24 @@ export interface Prefs {
    * posé s'affiche toujours.
    */
   experimental: 'actif' | 'inactif'
+  /**
+   * PIPETTE AU MAINTIEN (Calques T11d, spec `2-calques-couleurs.md` § C) — le
+   * « toucher et maintenir » de Procreate (Préférences › Gestes › Pipette) :
+   * une brosse POSÉE et tenue immobile `pipetteMaintienMs` devient la pipette —
+   * le point d'encre posé s'efface, la loupe paraît sous la pointe, le relâché
+   * prélève. ÉTEINTE d'usine, comme le veut la spec : au stylet, un point tenu
+   * est aussi un geste de PEINTRE (un point appuyé, A28), et la règle de la
+   * vague tient — un réglage neuf ne change rien tant que personne ne l'a ouvert.
+   *
+   * L'immobilité se juge au seuil `qsImmobilePx` (« Tremblement », px ÉCRAN) :
+   * une seule idée de la pointe immobile dans l'app, pas deux réglages qui
+   * divergent. Délai : 500 ms d'usine — moitié du maintien de QuickShape. Les
+   * deux domaines se chevauchent : au posé, `main.ts` borne le délai effectif à
+   * 50 ms SOUS le maintien de QuickShape (si elle est active), si bien qu'un
+   * point tenu ne peut jamais devenir une forme avant d'être la pipette.
+   */
+  pipetteMaintien: 'actif' | 'inactif'
+  pipetteMaintienMs: number
 }
 
 /**
@@ -193,6 +211,8 @@ const USINE: Required<Prefs> = {
   qsImmobilePx: 3,
   quickShape: 'actif',
   experimental: 'inactif',
+  pipetteMaintien: 'inactif',
+  pipetteMaintienMs: 500,
 }
 
 /**
@@ -229,6 +249,10 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   qsImmobilePx: { type: 'nombre', min: 1, max: 12, pas: 1 },
   quickShape: { type: 'choix', valeurs: ['actif', 'inactif'] },
   experimental: { type: 'choix', valeurs: ['actif', 'inactif'] },
+  pipetteMaintien: { type: 'choix', valeurs: ['actif', 'inactif'] },
+  // 200 ms : en dessous, la moindre hésitation au posé ouvrirait la pipette.
+  // 1 500 ms : au-delà, le geste n'est plus tenable à la main.
+  pipetteMaintienMs: { type: 'nombre', min: 200, max: 1500, pas: 50 },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -497,6 +521,8 @@ export function onExperimental(fn: () => void): void {
  */
 export function qsMaintienMs(): number { assurerCharge(); return valeurs.qsMaintienMs }
 export function qsImmobilePx(): number { assurerCharge(); return valeurs.qsImmobilePx }
+export function pipetteMaintienActif(): boolean { assurerCharge(); return valeurs.pipetteMaintien === 'actif' }
+export function pipetteMaintienMs(): number { assurerCharge(); return valeurs.pipetteMaintienMs }
 export function quickShapeActif(): boolean { assurerCharge(); return valeurs.quickShape === 'actif' }
 
 /**
@@ -1019,7 +1045,20 @@ export function installPrefs(infosDoc?: InfosDoc): void {
   const qsImmobileEl = document.getElementById('pref-qs-immobile') as HTMLInputElement | null
   const qsImmobileVal = document.getElementById('pref-qs-immobile-val')
   const qsEl = document.getElementById('pref-quickshape') as HTMLInputElement | null
+  // PIPETTE AU MAINTIEN (T11d) : même motif, même reflet — `majQs` porte aussi
+  // ces deux-là, pour que « Valeurs d'usine » ne laisse aucun contrôle menteur.
+  const pmEl = document.getElementById('pref-pipette-maintien') as HTMLInputElement | null
+  const pmDelaiEl = document.getElementById('pref-pipette-delai') as HTMLInputElement | null
+  const pmDelaiVal = document.getElementById('pref-pipette-delai-val')
   const majQs = (): void => {
+    if (pmEl !== null) pmEl.checked = valeurs.pipetteMaintien === 'actif'
+    if (pmDelaiEl !== null) pmDelaiEl.value = String(valeurs.pipetteMaintienMs)
+    // Le délai EFFECTIF est borné sous le maintien de QuickShape (main.ts, au
+    // posé) : le libellé le dit plutôt que d'afficher une valeur non appliquée.
+    const pmEffectif = valeurs.quickShape === 'actif' ? Math.min(valeurs.pipetteMaintienMs, valeurs.qsMaintienMs - 50) : valeurs.pipetteMaintienMs
+    if (pmDelaiVal !== null) {
+      pmDelaiVal.textContent = pmEffectif === valeurs.pipetteMaintienMs ? `${valeurs.pipetteMaintienMs} ms` : `${pmEffectif} ms (avant les formes)`
+    }
     if (qsMaintienEl !== null) qsMaintienEl.value = String(valeurs.qsMaintienMs)
     if (qsMaintienVal !== null) qsMaintienVal.textContent = `${valeurs.qsMaintienMs} ms`
     if (qsImmobileEl !== null) qsImmobileEl.value = String(valeurs.qsImmobilePx)
@@ -1042,6 +1081,16 @@ export function installPrefs(infosDoc?: InfosDoc): void {
     majQs()
     enregistrerPrefs()
   })
+  pmEl?.addEventListener('change', () => {
+    reglerPref('pipetteMaintien', pmEl.checked ? 'actif' : 'inactif')
+    majQs()
+    enregistrerPrefs()
+  })
+  pmDelaiEl?.addEventListener('input', () => {
+    reglerPref('pipetteMaintienMs', Number(pmDelaiEl.value))
+    majQs()
+  })
+  pmDelaiEl?.addEventListener('change', enregistrerPrefs)
 
   const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
   const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
@@ -1181,6 +1230,8 @@ export function prefsSelfTest(saboter = 0): {
   verifier('qsMaintien sous la borne → borné', lu('{"v":1,"qsMaintienMs":10}').qsMaintienMs, 300)
   verifier('qsImmobile hors grille → sur grille', lu('{"v":1,"qsImmobilePx":4.6}').qsImmobilePx, 5)
   verifier('quickShape inconnu → usine', String(lu('{"v":1,"quickShape":"peut-être"}').quickShape), 'actif')
+  verifier('pipetteMaintien absent → éteinte', String(lu('{"v":1}').pipetteMaintien), 'inactif')
+  verifier('pipetteMaintienMs au-delà de la borne → borné', lu('{"v":1,"pipetteMaintienMs":9000}').pipetteMaintienMs, 1500)
 
   return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
 }

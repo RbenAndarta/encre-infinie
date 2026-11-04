@@ -369,6 +369,8 @@ import {
   prefsEchap,
   qsImmobilePx,
   qsMaintienMs,
+  pipetteMaintienActif,
+  pipetteMaintienMs,
   quickShapeActif,
   reinitialiserNavigationPrefs,
   setPleinEcran,
@@ -6658,8 +6660,92 @@ let loupeVuPortee = false
  * valeur y est plus fraîche d'une frame que le miroir, et c'est lui qui écrit
  * le miroir. */
 function loupeArmee(): boolean {
-  return pipetteArmed || loupeAlt
+  return pipetteArmed || loupeAlt || pipetteTenue
 }
+
+/**
+ * PIPETTE AU MAINTIEN (Calques T11d, spec § C — le « toucher et maintenir » de
+ * Procreate). Préférence ÉTEINTE d'usine (`prefs.ts`, `pipetteMaintien`).
+ *
+ * Une brosse POSÉE et tenue immobile — la pointe n'a jamais quitté le point de
+ * pose de plus de `qsImmobileLatch` px écran — pendant `pmDelaiLatch` ms devient
+ * la pipette : le trait naissant est ABANDONNÉ (la même sortie que le second
+ * doigt, `abortGestures(true)` : rien n'est posé, aucun pas d'historique), la
+ * loupe paraît sous la pointe et la suit, le RELÂCHÉ prélève — par le même
+ * chemin que ⌥clic (`lireLoupe`, une lecture sur un événement discret). Échap,
+ * `pointercancel`, l'onglet quitté, un second doigt, un relâché hors de la
+ * toile : la pipette part sans rien prélever.
+ *
+ * CHEMIN CHAUD : AUCUN écouteur de plus, aucun minuteur. Le déclencheur est lu
+ * par le ticker, à côté de QuickShape, derrière `pmLatch` (une lecture de
+ * booléen quand la préférence est éteinte — le cas d'usine). « Jamais bougé »
+ * se lit sur les ancres que QuickShape tient DÉJÀ : `holdX/holdY` ne quittent le
+ * point de pose (`ligneDownX/Y`) qu'au premier déplacement au-delà du seuil, et
+ * `lastInputT` est l'horloge du posé tant qu'ils n'ont pas bougé.
+ */
+let pipetteTenue = false
+let pipetteTenuePid = -1
+/** Le type du porteur (`liveType` du trait abandonné) : un contact d'un AUTRE
+ * type (paume sous le stylet, stylet sous la souris) est toujours avalé. */
+let pipetteTenueType = ''
+/** Un porteur silencieux depuis plus longtemps ne tient plus la pipette face à
+ * un autre contact (ms ; un stylet tenu parle toutes les ~8-16 ms). */
+const PIPETTE_TENUE_VIVANT_MS = 250
+/** Lu au POSÉ d'un trait de brosse, comme les trois réglages de QuickShape. */
+let pmLatch = false
+let pmDelaiLatch = 500
+/** L'horloge du POSÉ (`lastInputT` au posé). `lastInputT` n'est réécrite que
+ * par un vrai déplacement au-delà du seuil : tant qu'elle vaut encore celle-ci,
+ * la pointe n'a JAMAIS quitté le point de pose — l'ancre `holdX/holdY` seule ne
+ * le prouve pas (un trait revenu pile sur son départ la retrouve, garde T11d). */
+let pmPoseT = -1
+
+function entrerPipetteTenue(): void {
+  const pid = gesturePointer
+  abortGestures(true)
+  pmLatch = false
+  pipetteTenue = true
+  pipetteTenuePid = pid
+  pipetteTenueType = liveType
+  loupeAlt = false
+  loupeCalque = false
+  loupeX = ligneDownX
+  loupeY = ligneDownY
+  loupePose = true
+  loupeSale = true
+  loupeBougeT = performance.now()
+}
+
+/** Sortie UNIQUE de la pipette au maintien : prélève (au relâché sur la toile)
+ * ou abandonne (toute autre sortie). Idempotente. */
+function finPipetteTenue(prelever: boolean, x = loupeX, y = loupeY): void {
+  if (!pipetteTenue) return
+  pipetteTenue = false
+  pipetteTenuePid = -1
+  if (!prelever) {
+    finLoupe()
+    return
+  }
+  loupeX = x
+  loupeY = y
+  lireLoupe()
+  finLoupe()
+  if (loupeHex === '') toast('Rien à prélever ici (ce calque est vide à cet endroit)')
+  else paletteApi.setColor(loupeHex)
+}
+// Échap pendant la pipette au maintien : ELLE part, et rien d'autre (consommé en
+// capture — il ne vide pas la sélection, ne referme pas un panneau ; les autres
+// portes d'Échap de ce fichier ne le voient pas, leçon n°227).
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!pipetteTenue || e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    finPipetteTenue(false)
+  },
+  true,
+)
 
 /**
  * Sortie unique : désarmement, relâché de `⌥`, prélèvement, Échap, `blur`.
@@ -10220,6 +10306,9 @@ function cancelStroke(): void {
  * doigts hors de tout geste — le cas ORDINAIRE — ne doit rien désarmer.
  */
 function abandonGeste(): void {
+  // Le second doigt emporte aussi la pipette au maintien (T11d) : on ne vise
+  // pas en commençant un pan.
+  finPipetteTenue(false)
   if (gestureActive()) abortGestures(true)
 }
 
@@ -22142,6 +22231,23 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
 
+  // PIPETTE AU MAINTIEN (T11d) en cours : un SECOND pointeur est avalé (il ne
+  // dessine pas pendant qu'on vise) ; le MÊME pointeur reposé veut dire que son
+  // relâché s'est perdu — la pipette part sans prélever, et ce posé repart neuf.
+  if (pipetteTenue) {
+    // Avalé seulement si le porteur VIT (il a parlé il y a peu) : un stylet sorti
+    // de proximité ne rend ni relâché ni annulation, et son contact suivant
+    // arrive sous un AUTRE identifiant — l'avaler bloquerait le dessin jusqu'à
+    // Échap. Un porteur muet est traité comme un relâché perdu.
+    // Un contact d'un AUTRE type n'est jamais le porteur revenu : avalé (paume sous
+    // le stylet). Du MÊME type, il n'est avalé que si le porteur parle encore.
+    if (e.pointerId !== pipetteTenuePid
+      && (e.pointerType !== pipetteTenueType || performance.now() - loupeBougeT < PIPETTE_TENUE_VIVANT_MS)) {
+      e.preventDefault()
+      return
+    }
+    finPipetteTenue(false)
+  }
   // Pipette : alt+clic, ou armée par le bouton carré de la barre latérale.
   if (e.altKey || pipetteArmed) {
     /**
@@ -22841,6 +22947,14 @@ surface.addEventListener('pointerdown', (e) => {
   qsActifLatch = quickShapeActif()
   qsMaintienLatch = qsMaintienMs()
   qsImmobileLatch = qsImmobilePx()
+  // PIPETTE AU MAINTIEN (T11d) : brosse seulement — la gomme a sa propre morsure
+  // au posé, et un trait de l'API (`vifRuban`) n'est pas une main.
+  pmLatch = !liveIsErase && pipetteMaintienActif()
+  // BORNÉ SOUS QUICKSHAPE : au stylet, le tremblement d'un point tenu remplit
+  // `livePoints` et QuickShape cristalliserait le point avant la pipette, sans un
+  // mot, si son maintien était le plus court. Les deux réglages restent libres ;
+  // c'est leur ORDRE qui est tenu ici (la pipette d'abord, 50 ms avant).
+  if (pmLatch) pmDelaiLatch = qsActifLatch ? Math.min(pipetteMaintienMs(), qsMaintienLatch - 50) : pipetteMaintienMs()
   /**
    * MODE LIGNE (A8a) — LATCHÉ AU POSÉ, comme tous les réglages de geste de ce
    * fichier (`lassoMode`, `lassoBehind`, `eraseScope`, `echelleGomme`, les trois
@@ -22915,6 +23029,7 @@ surface.addEventListener('pointerdown', (e) => {
   // refuser le tout premier maintien du geste.
   lastInputT = performance.now()
   lastMoveT = lastInputT
+  pmPoseT = lastInputT // pipette au maintien (T11d) : l'horloge du posé
   debug.sample(e, 1)
 })
 
@@ -22953,7 +23068,7 @@ surface.addEventListener('pointermove', (e) => {
    * projet n'a pas le droit de payer. Court-circuit ordonné : l'appel n'a lieu
    * que si la pipette est en jeu, donc jamais sur le chemin du trait ordinaire.
    */
-  if ((pipetteArmed || e.altKey) && !gestureActive()) {
+  if ((pipetteArmed || e.altKey || (pipetteTenue && e.pointerId === pipetteTenuePid)) && !gestureActive()) {
     loupeAlt = e.altKey
     loupeX = e.clientX
     loupeY = e.clientY
@@ -24932,6 +25047,16 @@ function vifAnnuler(): void {
 
 
 surface.addEventListener('pointerup', (e) => {
+  // PIPETTE AU MAINTIEN (T11d) : le relâché de SON pointeur prélève, ici et
+  // nulle part ailleurs ; aucun geste n'est ouvert (le trait a été abandonné).
+  if (pipetteTenue && e.pointerId === pipetteTenuePid) {
+    // La capture ramène ici un relâché posé AU-DESSUS de l'interface (barre
+    // latérale, panneau) ou HORS de la fenêtre : il n'y a pas de toile visible
+    // sous la pointe, rien à prélever — la pipette part sans rien dire de faux.
+    // Une lecture DOM sur un événement discret, jamais par mouvement.
+    finPipetteTenue(document.elementFromPoint(e.clientX, e.clientY) === surface, e.clientX, e.clientY)
+    return
+  }
   handlePointerUp(e)
   // PROPRIÉTÉ RENDUE, en un seul point de sortie. `handlePointerUp` a cinq
   // `return`, et aucun ne remettait `gesturePointer` à -1 : seul le chemin
@@ -25200,6 +25325,8 @@ function abortGestures(abandonnerLeTrait = false): void {
   finQuickShape()
 }
 surface.addEventListener('pointercancel', (e) => {
+  // La pipette au maintien (T11d) annulée par le système : rien de prélevé.
+  if (pipetteTenue && e.pointerId === pipetteTenuePid) finPipetteTenue(false)
   // Même propriété que le relâché : l'annulation système d'un pointeur
   // ÉTRANGER (un doigt posé au bord que l'OS reprend, un contact fantôme) ne
   // tue pas le geste d'une autre main — mesuré avant la 1ter : elle tronquait
@@ -25222,6 +25349,7 @@ surface.addEventListener('pointercancel', (e) => {
  * L'indicateur, lui, est la ligne `geste` de l'overlay debug (touche `d`).
  */
 window.addEventListener('blur', () => {
+  finPipetteTenue(false) // pipette au maintien (T11d) : l'onglet quitté ne rendra jamais le relâché (n°71)
   // La salve de flèches se referme INCONDITIONNELLEMENT : elle n'est pas un
   // drapeau de `gestureActive` (elle ne verrouille rien), mais elle laisse des
   // traits hors du champ de chunks — qu'un onglet en arrière-plan garderait
@@ -25239,6 +25367,8 @@ window.addEventListener('pointerup', (e) => {
   // Relâché AILLEURS que sur le canvas (l'UI DOM, une marge) : le canvas a son
   // propre chemin, complet, et la capture y ramène les événements normaux.
   if (e.target !== surface) {
+    // La pipette au maintien relâchée hors de la toile : rien à prélever là.
+    if (pipetteTenue && e.pointerId === pipetteTenuePid) finPipetteTenue(false)
     // Le relâché d'un AUTRE pointeur que celui qui pilote ne termine rien : même
     // filtre que les deux chemins du canvas (`pointermove` et `pointerup`), qui
     // le portent déjà. Sans lui, taper un bouton de la sidebar avec un second
@@ -28335,6 +28465,20 @@ app.ticker.add(() => {
    * sous-projet 1 qui empêche un chemin SVG posé par l'API de se cristalliser.
    * Cette tranche ajoute un terme, elle n'en retire aucun.
    */
+  /**
+   * PIPETTE AU MAINTIEN (T11d) — AVANT QuickShape, et éteinte d'usine : `pmLatch`
+   * faux, la conjonction sort sur une lecture de booléen. « Jamais bougé » =
+   * l'ancre du maintien de QuickShape n'a jamais quitté le point de pose ; alors
+   * `lastInputT` est encore l'horloge du posé. Présence : même règle que
+   * `quickShapeArme` (la souris immobile se tait, le stylet tenu parle).
+   */
+  if (pmLatch && drawing && !liveIsErase && !ligneArmee && vifRuban === null && !quickShaped
+    && lastInputT === pmPoseT && holdX === ligneDownX && holdY === ligneDownY) {
+    const now = performance.now()
+    // Deux ms, un seul `now` : `pmDelaiLatch` est en MILLISECONDES comme l'écart
+    // d'horloge qu'il borne (leçon n°50).
+    if ((liveType === 'mouse' || now - lastMoveT < QS_PRESENCE_MS) && now - lastInputT > pmDelaiLatch) entrerPipetteTenue()
+  }
   if (qsActifLatch && !liveIsErase && !ligneArmee && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
     const shaped = quickShape(livePoints)
@@ -33312,7 +33456,7 @@ window.addEventListener('keyup', (e) => {
   // disparaître — un état survivant à son geste, et un `readPixels` par frame
   // pendant tout ce temps. La pipette ARMÉE, elle, ne dépend pas de la touche :
   // `loupeArmee` la garde vivante, et sa sortie reste Échap ou le clic.
-  if (e.key === 'Alt' && !pipetteArmed) finLoupe()
+  if (e.key === 'Alt' && !pipetteArmed && !pipetteTenue) finLoupe()
   else if (e.key === 'Shift') porteeLoupe(false)
 })
 
