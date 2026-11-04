@@ -2655,11 +2655,17 @@ function maillageDouxTuile(s: StrokeRec, echelle: number, clip: Rect): MaillageC
  * drapeau de géométrie posé dans un constructeur sur deux — l'export
  * retrouverait, tout seul, l'arrondi que la T20 a supprimé.
  */
-function tessOptionsFor(s: TraitRec, echelle = camera.zoom): BrushOptions {
+function tessOptionsFor(s: TraitRec, echelle?: number): BrushOptions {
   let mult = 1
-  let detail = Math.min(Math.max(echelle / s.drawZoom, 1), 1e6)
+  let detail = Math.min(Math.max((echelle ?? camera.zoom) / s.drawZoom, 1), 1e6)
   if (s.thicknessLocked) {
-    mult = s.drawZoom / echelle
+    // A4 — LE VERROU SE CALCULE DANS LE NŒUD DU TRAIT. `drawZoom` est un zoom
+    // de SON nœud ; le diviser par `camera.zoom` (composé, de RACINE) écrasait
+    // le facteur à 1e-9 dès l'étage 1 : un trait verrouillé né à ×10¹² était
+    // INVISIBLE (0 px, sonde du 04/11). Sans `echelle` explicite (l'écran),
+    // c'est le zoom de la vue AU NŒUD (`echelleVerrou`). Le `detail` des
+    // traits non verrouillés n'est pas touché (au bit).
+    mult = s.drawZoom / (echelle ?? echelleVerrou(s))
     // `!(mult >= 1e-9)` et non `mult < 1e-9` : la première forme attrape AUSSI
     // NaN, que deux comparaisons `<`/`>` laissent passer intactes (il se
     // propagerait ensuite jusqu'à des sommets NaN, sans la moindre erreur).
@@ -2684,6 +2690,21 @@ function tessOptionsFor(s: TraitRec, echelle = camera.zoom): BrushOptions {
   // comme l'encre opaque — cohérent : une gomme est opaque par nature, et sa
   // géométrie ne sert qu'à sculpter la profondeur.
   return { ...s.brush, minRadius: 0.35, detail, radiusScale: mult, netCut: s.alpha >= 1 }
+}
+
+/**
+ * A4 — l'échelle ÉCRAN d'un trait verrouillé, en px par unité de SON nœud.
+ * À la racine : `camera.zoom`, l'appel d'avant au bit. En profondeur : le zoom
+ * de la vue posée au nœud (`poserVue`, sans allocation quand le trait est au
+ * nœud de la caméra — le cas courant, dessiner là où l'on regarde). Un nœud
+ * hors chaîne (caméra au-dessus de lui) : le trait n'est de toute façon pas
+ * plaçable (`layoutStroke` refuse, n°64) — on rend `camera.zoom`, l'ancienne
+ * valeur, sans rien affirmer de plus.
+ */
+function echelleVerrou(s: TraitRec): number {
+  const nd = s.nd ?? 0
+  if (nd === 0) return camera.zoom
+  return camera.poserVue(nd) ? camera.vueZoom : camera.zoom
 }
 
 /**
@@ -5973,18 +5994,53 @@ function refreshVisible(): void {
   }
   // Les traits verrouillés ont une taille écran constante : jamais filtrés
   // par la taille apparente, marge en unités monde = rayon écran / zoom.
+  // A4 — LA VUE DANS LE NŒUD DU TRAIT. Les bornes d'un trait (`originX`,
+  // `minX / drawZoom`…) sont en unités de SON nœud ; les comparer au rectangle
+  // de RACINE (`wx0…`) ne montait jamais un trait verrouillé né en profondeur.
+  // À la racine : le rectangle et le zoom d'avant, au bit. Les bornes d'un nœud
+  // sont mémorisées le temps de la boucle (`ndB`) : un `bornesVue` par nœud
+  // distinct, pas par trait.
+  let ndB = 0
+  let bx0 = wx0
+  let by0 = wy0
+  let bx1 = wx1
+  let by1 = wy1
+  let bz = camera.zoom
+  let bOk = true
   for (const s of lockedStrokes) {
     if (s.deleted) continue
     // Un trait VERROUILLÉ n'est jamais dans le champ de chunks : son aperçu de
     // découpe remplace son mesh, cette boucle ne doit donc pas le re-mettre en
     // file (elle est le SEUL chemin de montage des verrouillés).
     if (s.previewSplit) continue
-    const mr = s.brush.size / camera.zoom
+    const nd = s.nd ?? 0
+    if (nd !== ndB) {
+      ndB = nd
+      if (nd === 0) {
+        bx0 = wx0
+        by0 = wy0
+        bx1 = wx1
+        by1 = wy1
+        bz = camera.zoom
+        bOk = true
+      } else {
+        // Marge en px ÉCRAN convertie par `bornesVue` (celle de `wx0…` :
+        // `margin` = 32 px / zoom). Refus = nœud hors chaîne : pas plaçable.
+        bOk = camera.bornesVue(nd, 32)
+        bx0 = camera.bx0
+        by0 = camera.by0
+        bx1 = camera.bx1
+        by1 = camera.by1
+        bz = camera.vueZoom
+      }
+    }
+    if (!bOk) continue
+    const mr = s.brush.size / bz
     if (
-      s.originX + s.maxX / s.drawZoom + mr >= wx0 &&
-      s.originX + s.minX / s.drawZoom - mr <= wx1 &&
-      s.originY + s.maxY / s.drawZoom + mr >= wy0 &&
-      s.originY + s.minY / s.drawZoom - mr <= wy1
+      s.originX + s.maxX / s.drawZoom + mr >= bx0 &&
+      s.originX + s.minX / s.drawZoom - mr <= bx1 &&
+      s.originY + s.maxY / s.drawZoom + mr >= by0 &&
+      s.originY + s.minY / s.drawZoom - mr <= by1
     ) {
       s.epoch = epoch
       if (!s.mesh && !s.queued) {

@@ -41,7 +41,13 @@ PRINCIPAL de Chrome 154 (SIGSEGV + CoreText), après 70 min de pertes de context
 sont identiques (sonde `scratchpad/a35/sonde-a4.mjs` de la session du 04/11, capture d'écran). Deux sites en
 racine : `tessOptionsFor` (`echelle = camera.zoom` racine contre `drawZoom` du nœud → rayon écrasé à 1e-9) et la
 passe des verrouillés de `refreshVisible` (`lockedStrokes` : bornes du trait en unités de NŒUD comparées à la vue
-en unités de RACINE). Tranche A4 ouverte.
+en unités de RACINE). **CORRIGÉ (04/11, tranche A4)** — échelle et bornes prises dans le nœud du trait ;
+`banc:verrou-profond` témoin 0 px → 30 OK / 0 KO (chunké et legacy, ×1 → ×10⁴⁰) ; garde PASSE. Suites nommées
+par la garde : **A87** l'export vectoriel (PDF/SVG, devis) d'un trait PROFOND se calcule en unités de racine
+(`traitVectoriel`, `rayonMaxEcrit` : verrouillé ou non) ; **A50 élargi** — au-delà de 32 étages la dérive de
+`retessVisible` vaut NaN pour tout mesh monté (doux, loupes, et désormais verrouillés profonds) : deux
+re-tessellations par frame sans fin ; coût : `bornesVue` alloue un petit tableau par trait verrouillé d'un nœud
+ancêtre quand les nœuds sont entrelacés (passe de `refreshVisible` seulement).
 
 **MAJEUR** (ordre proposé) —
 - A5 gomme pixel sans effet sur un trait verrouillé (à rejouer avec A4).
