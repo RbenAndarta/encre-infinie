@@ -125,6 +125,7 @@
     "banc:depot-calques": "node bancs/banc-depot-calques.mjs",
     "banc:couleurs-360": "node bancs/banc-couleurs-360.mjs",
     "banc:couleurs-t8": "node bancs/banc-couleurs-t8.mjs",
+    "banc:compagnon-reduit": "node bancs/banc-compagnon-reduit.mjs",
     "banc:depot-palettes": "node bancs/banc-depot-palettes.mjs",
     "banc:palettes-cartes": "node bancs/banc-palettes-cartes.mjs",
     "banc:barre-etroite": "node bancs/banc-barre-etroite.mjs",

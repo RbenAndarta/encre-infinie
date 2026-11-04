@@ -863,7 +863,9 @@ await jouer('COULEURS À 360 (bloc 7, Couleurs T3)', async (j) => {
           const deb = [...pop.querySelectorAll('*')].filter((e) => e.getClientRects().length > 0).filter((e) => { const r = e.getBoundingClientRect(); return r.right > fr.right + 0.5 || r.left < fr.left - 0.5 })
           return { w: fr.width, poignee: pg === null ? 'absente' : getComputedStyle(pg).display, deb: deb.length }
         })
-        j.cas('(F) fenêtre : 360 de large, poignée masquée, rien ne déborde', '≈362 · none · 0', fen, fen.w >= 359.5 && fen.w <= 362.5 && fen.poignee === 'none' && fen.deb === 0)
+        // Calques T11c (B9) : le compagnon RÉDUIT fait 232 (liseré compris) ;
+        // ses autres cotes sont au banc:compagnon-reduit.
+        j.cas('(F) fenêtre : 232 de large (compagnon réduit, T11c), poignée masquée, rien ne déborde', '≈232 · none · 0', fen, fen.w >= 231.4 && fen.w <= 232.6 && fen.poignee === 'none' && fen.deb === 0)
         await capture(page, 'detache', '#couleur-fenetre')
         await page.click('#couleur-fenetre .cf-barre button')
         await frame(page, 2)

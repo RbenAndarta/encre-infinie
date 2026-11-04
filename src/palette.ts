@@ -1,4 +1,4 @@
-import { auBoutonUi, poserLectures } from './panneau-ui'
+import { auBoutonUi, fermerBulles, poserLectures } from './panneau-ui'
 import { installerMenu, refleterMenu } from './menu-ui'
 import { dansUnChamp } from './champs'
 import { studioGardeClavier } from './brushstudio'
@@ -590,6 +590,19 @@ const ROUE_D = DISQUE_D
 const R_EXT = ROUE_D / 2 - 2
 
 /**
+ * COLOR COMPANION RÉDUIT (Calques T11c, B9) : la fenêtre flottante fait 232 de
+ * large (contenu 206, rembourrage 12, liseré 1) ; le Disque et la roue d'Harmonie
+ * y passent à Ø 196, le champ Classique à la largeur du contenu. Les surfaces
+ * gardent leur géométrie de DESSIN (296, 336 × 260) : seule leur taille
+ * d'AFFICHAGE change. Le picking se ramène déjà à la boîte rendue (`r.width`,
+ * leçon n°50) et le bitmap reste cuit à la densité pleine — plus fin que
+ * l'affichage, jamais plus flou, et aucune couche à recuire au détachement.
+ */
+const COMPAGNON_CONTENU = 206
+const COMPAGNON_ECHELLE_ROUE = 196 / DISQUE_D
+const COMPAGNON_ECHELLE_CHAMP = COMPAGNON_CONTENU / VUE_W
+
+/**
  * Teinte ↔ angle : 0° (rouge) EN HAUT, croissant dans le SENS HORAIRE.
  * Procreate ne documente pas son orientation et ses captures montrent une autre
  * origine ; celle-ci est la nôtre, choisie parce qu'elle est la plus répandue et
@@ -1131,19 +1144,39 @@ export function installPalette(
   const barreFenetre = document.createElement('div')
   barreFenetre.className = 'cf-barre'
   const barreTitre = document.createElement('span')
+  // Le TITRE du compagnon (B9) : la ligne de titre du panneau est masquée dans la
+  // fenêtre, c'est donc ce titre-ci que le sous-titre d'Harmonie suit.
+  barreTitre.className = 'ui-titre'
   barreTitre.textContent = 'Couleurs'
   const btnDock = document.createElement('button')
   btnDock.textContent = '✕'
   btnDock.title = 'Rattacher le panneau à la barre'
+  btnDock.setAttribute('aria-label', 'Rattacher le panneau Couleurs à la barre')
   barreFenetre.append(barreTitre, btnDock)
   barreFenetre.title = 'Glisser pour déplacer la fenêtre'
   fenetre.appendChild(barreFenetre)
   document.body.appendChild(fenetre)
 
   let detache = false
+  /** Les surfaces à taille d'affichage double (B9) : pleine dans le dock,
+   * réduite dans la fenêtre flottante. Retaillées au changement d'hôte. */
+  const surfacesCompagnon: Array<{ el: HTMLCanvasElement; w: number; h: number; k: number }> = []
+  const taillerSurface = (s: { el: HTMLCanvasElement; w: number; h: number; k: number }): void => {
+    const k = detache ? s.k : 1
+    s.el.style.width = `${s.w * k}px`
+    s.el.style.height = `${s.h * k}px`
+  }
+  const surfaceCompagnon = (el: HTMLCanvasElement, w: number, h: number, k: number): void => {
+    const s = { el, w, h, k }
+    surfacesCompagnon.push(s)
+    taillerSurface(s)
+  }
   let fenX = 0
   let fenY = 0
-  let fenW = 362
+  // La largeur de la fenêtre AVANT sa première mesure (masquée, l'observateur
+  // ne la donne pas) : celle du compagnon réduit (B9), dérivée de la même cote
+  // que la feuille — une fenêtre collée à droite ne recule plus au chargement.
+  let fenW = COMPAGNON_CONTENU + 2 * 12 + 2
   let fenH = 200
   const placementFenetre = placerPanneau(fenetre, {
     ancre: () => ({ x: fenX, y: fenY }),
@@ -1232,6 +1265,13 @@ export function installPalette(
     host.classList.toggle('detache', v)
     if (v) fenetre.appendChild(pop)
     else host.appendChild(pop)
+    // Le compagnon RÉDUIT (B9) : les surfaces changent de taille d'affichage
+    // avec leur hôte. Le geste en cours est déjà soldé (ci-dessus) : aucun
+    // picking ne lit une boîte qui change sous lui.
+    for (const s of surfacesCompagnon) taillerSurface(s)
+    // La ligne de titre perd son ⓘ dans la fenêtre : une bulle restée ouverte y
+    // n'aurait plus de bouton pour se refermer.
+    if (v) fermerBulles(pop)
     // Le dock et la fenêtre s'excluent : tant que le panneau flotte, ouvrir un
     // AUTRE popover ne doit plus le refermer (c'est tout l'intérêt d'un
     // compagnon). Échap, lui, ferme toujours tout — `togglePopover(null)`.
@@ -1617,6 +1657,9 @@ export function installPalette(
     b.setAttribute('aria-controls', vueHost.id)
     b.tabIndex = -1
     b.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${v.icone}</svg>`
+    // Le NOM porté par le bouton lui-même : dans le compagnon réduit (B9), le
+    // libellé visible est masqué et l'onglet ne serait plus qu'une icône muette.
+    b.setAttribute('aria-label', v.nom)
     const nom = document.createElement('span')
     nom.textContent = v.nom
     b.appendChild(nom)
@@ -1682,6 +1725,8 @@ export function installPalette(
     if (v.id !== 'palettes') fermerMenuPal(false)
     const titre = v.id === 'palettes' ? 'Palettes' : 'Couleurs'
     if (titreCouleurs.textContent !== titre) titreCouleurs.textContent = titre
+    // Le compagnon (B9) porte son titre dans SA barre : il suit l'onglet aussi.
+    if (barreTitre.textContent !== titre) barreTitre.textContent = titre
     // `rafraichirVue` et non `v.draw()` : la garde « panneau ouvert » vaut aussi
     // pour ce site, qui est appelé une fois au démarrage, panneau fermé.
     rafraichirVue()
@@ -1992,8 +2037,7 @@ export function installPalette(
   sv.className = 'cc-champ'
   sv.width = CHAMP_W
   sv.height = CHAMP_TH
-  sv.style.width = `${CHAMP_W}px`
-  sv.style.height = `${CHAMP_TH}px`
+  surfaceCompagnon(sv, CHAMP_W, CHAMP_TH, COMPAGNON_ECHELLE_CHAMP)
   sv.title = 'Saturation (→) et luminosité (↑)'
   sv.setAttribute('aria-label', 'Champ saturation (→) et luminosité (↑) — flèches : par 1 % (Maj : 10 %), Page précédente et suivante : teinte')
   const coucheVoilesSv = faireCouche()
@@ -2110,8 +2154,7 @@ export function installPalette(
   disque.className = 'cc-disque'
   disque.width = DISQUE_TOILE
   disque.height = DISQUE_TOILE
-  disque.style.width = `${DISQUE_TOILE}px`
-  disque.style.height = `${DISQUE_TOILE}px`
+  surfaceCompagnon(disque, DISQUE_TOILE, DISQUE_TOILE, COMPAGNON_ECHELLE_ROUE)
   disque.title =
     'Anneau : teinte. Disque : saturation (→) et luminosité (↑). Double-clic dans le disque : valeurs pures'
   // Le clavier (B3) : focalisable par Tab ; ses flèches ne sont à lui que s'il
@@ -2341,8 +2384,7 @@ export function installPalette(
   roue.className = 'cc-roue-harmonie'
   roue.width = ROUE_TOILE
   roue.height = ROUE_TOILE
-  roue.style.width = `${ROUE_TOILE}px`
-  roue.style.height = `${ROUE_TOILE}px`
+  surfaceCompagnon(roue, ROUE_TOILE, ROUE_TOILE, COMPAGNON_ECHELLE_ROUE)
   roue.title = 'Teinte en angle, saturation du centre vers le bord — la luminosité est à la piste'
   roue.setAttribute('aria-label', 'Roue d’harmonie — ←/→ : teinte, ↑/↓ : saturation (Maj : par 10)')
 
