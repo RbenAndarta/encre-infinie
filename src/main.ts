@@ -15,6 +15,7 @@ import {
   type Shader,
 } from 'pixi.js'
 import { abandonnerSaisie, boutonAuClavier, dansUnChamp, capteLesFleches, suivreLeFocus } from './champs'
+import { installOpaciteO } from './opacite-o'
 import { quickShape, type ShapeResult } from './quickshape'
 // UN SEUL import de `./primitives`, et il est NOMMÉ : `linePoints` et
 // `ellipsePoints` sont appelées à chaque `pointermove` d'un QuickShape, où un
@@ -8705,6 +8706,12 @@ const shellHooks: ShellHooks = {
         toast('Terminez le trait pour annuler')
         return false
       }
+      // Le glisser `O` (T11b) n'est pas un geste de `gestureActive` : dépiler
+      // sous lui ferait partir son relâché d'un `from` périmé (la classe d'A86).
+      if (opaciteO.enCours()) {
+        toast('Terminez le réglage d’opacité pour annuler')
+        return false
+      }
       // Un dépilage REFUSÉ n'abandonne rien — et une PILE VIDE non plus :
       // mesuré par la garde, le premier ⌘Z de réflexe sur un document frais
       // détruisait le chemin ouvert (49 sommets) sans rien annuler.
@@ -8718,11 +8725,27 @@ const shellHooks: ShellHooks = {
         toast('Terminez le trait pour rétablir')
         return false
       }
+      if (opaciteO.enCours()) {
+        toast('Terminez le réglage d’opacité pour rétablir')
+        return false
+      }
       if (history.canRedo()) abandonnerCheminOuvert() // même garde, côté redo
       annoncerPas(history.redo(), true)
       return true
     },
     onPipette: () => setPipette(!pipetteArmed),
+    // B10 (T11b) : l'appui long sur la pastille. Le toast suit `adopter`, qui
+    // peut avoir annoncé le nom de la couleur : le dernier mot dit le GESTE.
+    onCouleurPrecedente: () => {
+      const r = paletteApi.reprendrePrecedente()
+      toast(
+        r === 'reprise'
+          ? 'Couleur précédente reprise'
+          : r === 'ciblage'
+            ? 'Couleur précédente indisponible pendant un choix de couleur ciblé — referme le panneau d’abord'
+            : 'Pas de couleur précédente — l’historique est vide',
+      )
+    },
     // Changer d'outil au clavier appelle `clearSelection`, qui annulerait le
     // geste en cours sous la main : même verrou et même message que les deux
     // boutons ci-dessus. Le refus est ANNONCÉ — une touche muette laisserait
@@ -22237,6 +22260,17 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
   /**
+   * `O` TENU + GLISSER = OPACITÉ DU CALQUE ACTIF (Calques T11b, `opacite-o.ts`).
+   * Une machine qui ATTEND ce posé, comme les trois du dessus : avant la
+   * fermeture des panneaux (le panneau Calques reste ouvert et montre la valeur
+   * qui bouge), après la lecture seule (régler l'opacité modifie le document).
+   * `O` non tenu : une comparaison de booléen, rien d'autre.
+   */
+  if (opaciteO.saisir(e)) {
+    e.preventDefault()
+    return
+  }
+  /**
    * UN PANNEAU OUVERT SE REFERME AU PREMIER GESTE, ET CE GESTE NE DESSINE PAS
    * (constat n°32 — « on peut dessiner avec le modal des brush ouvert, idem
    * pour la couleur »). Règle Procreate, et même contrat que la paume de la
@@ -32265,6 +32299,21 @@ document.addEventListener('gesturestart', (e) => e.preventDefault())
  * le curseur : on le DIT (leçon n°64). Le panneau, le popover et sa fermeture
  * vivent dans `layerpanel.ts`.
  */
+/** `O` tenu + glisser (T11b) : les chemins du curseur d'opacité du panneau —
+ * aperçu par `onOpacityLive`, un pas d'historique par `onOpacityCommit` — puis
+ * la liste refaite (le sous-libellé « Opacité 0 % » dépend de la valeur). */
+const opaciteO = installOpaciteO({
+  actif: () => {
+    const l = stack.layers().find((x) => x.id === stack.activeId)
+    return l ? { id: l.id, opacite: l.opacity } : null
+  },
+  apercu: (id, v) => layerOps.onOpacityLive(id, v),
+  engager: (id, de, a) => {
+    if (!stack.layers().some((l) => l.id === id)) return // disparu sous le geste
+    layerOps.onOpacityCommit(id, de, a)
+    panel.refresh()
+  },
+})
 surface.addEventListener('contextmenu', (e) => {
   e.preventDefault()
   if (e.button !== 2 || gestureActive()) return
@@ -32525,6 +32574,13 @@ window.addEventListener('keydown', (e) => {
     // Un AJUSTEMENT en cours gèle aussi la pile (9.1), et lui le DIT : son
     // aperçu a écrit des couleurs qu'aucune op ne porte encore.
     if (ajustGele()) return
+    // Le glisser `O` (T11b) gèle la pile comme un trait — et le DIT : son relâché
+    // partirait sinon d'un « avant » que ⌘Z vient de défaire (la classe d'A86).
+    // Même garde que `onUndo`/`onRedo`, qui ne servent pas ce raccourci-ci.
+    if (opaciteO.enCours()) {
+      toast(e.shiftKey ? 'Terminez le réglage d’opacité pour rétablir' : 'Terminez le réglage d’opacité pour annuler')
+      return
+    }
     // Même garde qu'à la porte 1 : pile vide ⇒ rien à dépiler ⇒ rien à abandonner.
     if (e.shiftKey ? history.canRedo() : history.canUndo())
       abandonnerCheminOuvert() // porte 2/2 (cf. la fonction)

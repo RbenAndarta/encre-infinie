@@ -2743,6 +2743,50 @@
         pointer-events: none;
         transition: opacity 0.18s, transform 0.18s;
       }
+      /* `O` TENU (Calques T11b) : la barre d'opacité du calque actif, dans la
+         voie haute (celle du toast, qu'elle efface en paraissant) — la barre
+         bleue de Procreate au raccourci « deux doigts ». 28 de haut ; la piste
+         se remplit jusqu'à la valeur (`--v`). */
+      #opacite-o {
+        position: fixed;
+        top: var(--voie-haute, 52px);
+        left: 50%;
+        transform: translateX(-50%);
+        height: 28px;
+        box-sizing: border-box;
+        display: none;
+        align-items: center;
+        gap: 10px;
+        padding: 0 14px;
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-pastille);
+        font: 0.8125rem/1 -apple-system, sans-serif;
+        z-index: 51;
+        pointer-events: none;
+        white-space: nowrap;
+        box-shadow: 0 6px 18px var(--ombre-35);
+      }
+      #opacite-o.visible {
+        display: flex;
+      }
+      #opacite-o .piste {
+        width: 140px;
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(to right, var(--accent) var(--v, 100%), var(--surface-haute) var(--v, 100%));
+      }
+      #opacite-o .val {
+        min-width: 3.2em;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+      }
+      #opacite-o .aide {
+        color: var(--texte-doux);
+        font-size: 11px;
+      }
       #toast.visible {
         opacity: 1;
         transform: translateX(-50%) translateY(0);
@@ -8156,6 +8200,8 @@
               <dd>Déplacer la vue</dd>
               <dt>ctrl + molette</dt>
               <dd>Zoom (ou pincer à deux doigts)</dd>
+              <dt>O + glisser</dt>
+              <dd>Opacité du calque actif (← moins, → plus ; Échap : annuler)</dd>
               <dt>R + glisser</dt>
               <dd>Tourner le canevas autour du curseur (⇧ : crans de 15°)</dd>
               <dt>⇧R</dt>

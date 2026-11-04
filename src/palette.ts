@@ -849,6 +849,10 @@ export interface PaletteApi {
    * elle entre dans l'History. À n'appeler qu'au succès — un trait annulé
    * (`cancelStroke`) n'a rien posé, et un geste de choix n'est pas un usage. */
   noterUsage(hex: string): void
+  /** Reprend la couleur PRÉCÉDENTE (appui long sur la pastille, B10 — T11b) :
+   * `'reprise'`, ou le motif du refus (`'vide'` : aucune ; `'ciblage'` : un
+   * choix ciblé est en cours) — l'appelant le dit. */
+  reprendrePrecedente(): 'reprise' | 'vide' | 'ciblage'
 }
 
 export function installPalette(
@@ -2620,7 +2624,12 @@ export function installPalette(
    * seraient deux vérités. Jamais appelée depuis les vues elles-mêmes — y
    * repasser par l'hexa perdrait la teinte d'un gris ou d'un noir (h et s ne
    * survivent pas à `val = 0`) et ferait sauter le réticule sous le doigt. */
+  /** L'aller-retour de la couleur précédente (B10, T11b) — voir `reprendrePrecedente`. */
+  let retourPrecedente: { pose: string; quittee: string } | null = null
+  let enReprise = false
   const adopter = (hex: string): void => {
+    // Un changement de couleur venu d'AILLEURS rompt l'aller-retour.
+    if (!enReprise) retourPrecedente = null
     const hsv = hexToHsv(hex)
     if (hsv) [hue, sat, val] = hsv
     rafraichirVue()
@@ -2658,6 +2667,35 @@ export function installPalette(
     secondary = ancien
     ecrireSecondaire()
     rafraichirEntete(currentHex())
+  }
+  /**
+   * REPRENDRE LA COULEUR PRÉCÉDENTE (B10, Calques T11b) — l'appui long sur la
+   * pastille de la barre haute. « Précédente » = la plus récente de l'History qui
+   * n'est pas la courante (l'History ne se remplit qu'à l'USAGE). Deux appuis de
+   * suite font l'aller-retour : la couleur quittée est retenue, et reprise si la
+   * courante est toujours celle que l'appui avait posée — même si elle n'a pas
+   * encore servi (donc pas dans l'History). Le souvenir de l'aller-retour est
+   * OUBLIÉ dès que la couleur change par un autre chemin (`adopter` hors d'ici) :
+   * l'appui suivant reprend alors la plus récente de l'History. Sous un ciblage
+   * (`pickFor`), refusé : on n'y construit pas une couleur de brosse.
+   */
+  const reprendrePrecedente = (): 'reprise' | 'vide' | 'ciblage' => {
+    if (targetApply) return 'ciblage'
+    solderAvantRestructuration()
+    const cur = current.toLowerCase()
+    const cible =
+      retourPrecedente !== null && retourPrecedente.pose === cur
+        ? retourPrecedente.quittee
+        : historique.find((h) => h !== cur)
+    if (cible === undefined || cible === cur) return 'vide'
+    enReprise = true
+    try {
+      adopter(cible)
+    } finally {
+      enReprise = false
+    }
+    retourPrecedente = { pose: current.toLowerCase(), quittee: cur }
+    return 'reprise'
   }
   carreSecondaire.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
@@ -3768,5 +3806,5 @@ export function installPalette(
     montrerVue(prefs.onglet, false)
   }
   setColor(COULEURS[0])
-  return { setColor: adopter, getColor: () => current, getSecondary: () => secondary, pickFor, noterUsage }
+  return { setColor: adopter, getColor: () => current, getSecondary: () => secondary, pickFor, noterUsage, reprendrePrecedente }
 }
