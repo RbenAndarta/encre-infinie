@@ -1,5 +1,21 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-04 (~23:30) — TRI DES CONSTATS + A35 NON REPRODUIT + A4 CORRIGÉ (trait verrouillé né en profondeur) — session 63b2c6a6, pointe vague10-theme = ce commit (dernier src = b77d789) ; 4180 = b77d789
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ Tri + A4 du 04/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT** :
+> - **Inventaire V1 § 6, étape 1 = 78c0cc8** : tri en tête de `docs/atelier/constats.md` (le tableau n'était plus tenu depuis le 01/10) — ~40 constats clos cités par leur commit, 5 « couverts ? » à rejouer (A6/A13, A33, A39, A61), ouverts classés BLOQUANT / MAJEUR / mineur.
+> - **A35 NON REPRODUIT** (Chrome 156) : `banc:export-bouton` NEUF (variantes `pw-intercepte`, `pw-refuse`, `cdp-brut`, `pw-fichier`) — 25 000 et 100 000 traits, Chrome sans Playwright, et le document RÉEL de la séance 1 (`.atelier/seance-1/atelier-seance-1-final.encre`, 24 596 traits, 25 calques) exporté 3 fois au bouton : navigateur vivant à chaque fois. Rétrogradé « à surveiller » (le plantage du 29/09 = Chrome 154 piloté après 70 min de pertes de contexte A30, cause corrigée 32b94b2).
+> - **A4 = b77d789** (worktree `.claude/worktrees/a4`, branche `a4-verrou-profond` poussée) : un trait à épaisseur VERROUILLÉE tracé à ×10¹²/×10²⁰/×10⁴⁰ donnait 0 px. `echelleVerrou(s)` (zoom de la vue au nœud du trait) pour le seul facteur du verrou dans `tessOptionsFor` ; `bornesVue(nd, 32)` par nœud dans la passe `lockedStrokes` de `refreshVisible`. Garde : PASSE (1 passe). `banc:verrou-profond` NEUF : témoin 0 px → **30 OK / 0 KO, 1 CP** (chunké + legacy). NR : verrou-gomme 10/0, naissance-profonde 44/0, symetrie-profonde 521/0 ; gomme-echelle 16/1 et mode-ligne 29/3 IDENTIQUES au témoin (prémisses de témoins figés). Leçon 229. Suites : A87 (export vectoriel d'un trait profond en unités de racine), A50 élargi (NaN au-delà de 32 étages).
+>
+> **Décision de Claude (lead)** : A4 traité comme BLOQUANT (le verrou d'épaisseur en zoom profond est une fonction de base) ; au-dessus de son nœud, un trait verrouillé profond n'est pas rendu — comme tout trait profond (seuls le nœud de la caméra et ses ancêtres le sont).
+>
+> **GESTE DE REDA sur 4180** : zoomer très loin (au-delà de ×10¹², le HUD affiche un étage ≥ 1), allumer le verrou d'épaisseur (touche k), tracer : le trait se voit, de la même épaisseur qu'un trait sans verrou ; zoomer encore : il garde son épaisseur à l'écran.
+>
+> **ENSUITE** (inventaire § 6) : A5 (gomme pixel sur un trait verrouillé) puis rejouer les « couverts ? » ; (3) calque-image T3 ; (4) ColorDrop T4 ; (5) encre sous la pointe dès la 1re image ; (6) interface ; (7) Dégradé ; (8) dossier de gate. Nettoyer les worktrees (`a4` et les anciens, liste `git worktree list`). Serveurs de banc de la session sur 4262 (témoin 510f93f) et 4263 (A4) : à tuer par le port.
+> **Technique** : 4180 servi depuis `…/1fbef666-…/scratchpad/build-reda` (worktree `scratchpad/wt-reda`, detached b77d789).
+
 > # ✅ 2026-11-04 (~22:15) — COULEURS T11c + T11d LIVRÉES (Color Companion réduit ; pipette au maintien) — session 5d172cb2 (/goal « toute la suite »), pointe vague10-theme = ce commit ; 4180 = 510f93f
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ T11c + T11d du 04/11 en tête de `docs/prompts-reprise.md`. »
