@@ -1,5 +1,19 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-04 (~17:00) — CALQUES T11b LIVRÉE (O tenu + glisser = opacité du calque ; appui long sur la pastille = couleur précédente) — session 5d172cb2, pointe vague10-theme = ce commit ; 4180 = 1a4104c
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ T11b du 04/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT** : **T11b = 1a4104c** (Claude, worktree `.claude/worktrees/t11b`, branche `t11b-o-pastille` poussée ; § A5 raccourci + § B10). (1) `O` tenu (sans modificateur, hors saisie) montre la barre « Opacité du calque · N % » dans la voie haute ; posé + glisser horizontal = opacité du calque actif, 400 px = 100 %, pas de 1 %, aperçu direct, relâché = 1 pas ; Échap/pointercancel/blur = rendu ; ⌘Z/⌘⇧Z refusés et dits pendant le glisser (clavier ET crochets) ; ⌘ désarme O ; second pointeur avalé ; nouveau module `src/opacite-o.ts`, aide-mémoire « O + glisser ». (2) Pastille couleur : tap = panneau AU RELÂCHÉ ; tenir 500 ms immobile = couleur précédente (plus récente de l'History ≠ courante, aller-retour retenu, oublié si la couleur change ailleurs), panneau fermé, toast ; History vide / choix ciblé = refus dit. Garde hot-path-guard : **PASSE, BLOQUE, PASSE** (3 passes ; le bloquant = ⌘Z clavier hors de `onUndo`, leçon 227 ; dernière passe sur le code exact, empreinte 773465e4…). banc:opacite-o-pastille NEUF : 54959c2 **12 OK / 9 KO** → **21 OK / 0 KO, 3 CP**. NR 0 KO sur le build du commit : popover-geste 12, couleurs-360 61 (1 non joué connu, fenêtre visible), couleurs-t8 50, palettes-cartes 45 (1 non joué connu, build saboté), opacite-calque-clavier 20, panneaux-clavier 36, calques-gestes 33, panneaux 364. Leçon 227.
+>
+> **Décisions de Claude (lead), à revoir au ressenti** : 400 px pour 0 → 100 % ; barre visible tant que O est tenu ; panneau couleur au relâché (Procreate) ; « précédente » = History ; le clic droit sur la pastille n'ouvre plus le panneau. Mineur laissé : Échap pendant le glisser O peut d'abord fermer un menu ouvert (un second Échap annule). Non couvert : blur réel (headless), second pointeur réel, iPad (appui long Safari).
+>
+> **GESTE DE REDA sur 4180** : (a) tenir la touche O : la barre « Opacité du calque » paraît ; sans lâcher O, cliquer sur la toile et glisser vers la gauche : le calque pâlit, relâcher ; ⌘Z rend l'opacité. (b) dessiner avec deux couleurs l'une après l'autre, puis TENIR la pastille de couleur (en haut à droite) une demi-seconde : la couleur d'avant revient, sans ouvrir le panneau ; la tenir encore : retour.
+>
+> **ENSUITE** : T11c (Companion réduit, B9 — géométrie `VUE_W` à deux tailles), puis T11d (pipette au maintien, option éteinte par défaut, C), puis l'INVENTAIRE V1 promis à Reda. Nettoyer les worktrees `t11a`, `t11b`, `t10`, `t10b`, `scratchpad/wt-base`, `scratchpad/wt-sans`.
+> **Technique** : 4180 servi depuis `…/1fbef666-…/scratchpad/build-reda` (worktree `scratchpad/wt-reda`, detached 1a4104c), http.server --directory ; tombe au redémarrage → procédure du bandeau 🎨.
+
+
 > # ✅ 2026-11-04 (~15:45) — CALQUES T11a LIVRÉE (gestes de la liste : mini-rangée +N, pincer-fusionner, Layer Select au clic droit) — session 5d172cb2 (/goal T11a), pointe vague10-theme = d6ad7da ; 4180 = d6ad7da
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ T11a du 04/11 en tête de `docs/prompts-reprise.md`. »
