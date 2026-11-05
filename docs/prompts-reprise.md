@@ -1,5 +1,20 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-05 (~02:00) — A4 VU DANS LE VRAI CHROME + A5 CORRIGÉ (gomme pixel sur un trait verrouillé) + CRITÈRE DE PROPRETÉ — session 63b2c6a6, pointe vague10-theme = ce commit (dernier src = 06d644f) ; 4180 = f1adfd3
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ A5 du 05/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **NOUVEAU (Reda, 05/11)** : (1) « Tu peux faire les tests toi-même sur un vrai Chrome » — Claude joue les gestes dans le Chrome de Reda par l'extension Claude in Chrome, onglet du groupe MCP, build figé servi sur **4190** (même dossier que 4180, autre origine : son document n'est pas touché) ; tracés à la vraie souris, touches réelles, zoom profond par WheelEvent sur le canvas ; butée de zoom = 10¹¹ × encre la plus profonde (tracer un trait à ×10¹¹ avant de plonger). Les bancs d'agents restent headless. Le pilote tire à ~68 000 px/s : ses traits finissent court (StreamLine) — artefact, pas un bug. (2) « Avant d'aller chercher des bêta-testeurs il faut que le produit soit propre » → **critère de propreté = `docs/atelier/inventaire-v1.md` § 6 bis** (f1adfd3), porte de P7.
+>
+> **FAIT** :
+> - **A4 vérifié dans le vrai Chrome** : trait verrouillé né à ×2,6·10¹³ visible, épaisseur constante au zoom ×2,6 (le libre grossit).
+> - **A5 = 06d644f** (worktree `.claude/worktrees/a5`, branche `a5-gomme-verrou` poussée) : reproduit dans le vrai Chrome (×0,5 et ×2,6·10¹³ : le libre coupé, le verrouillé entier). `verrouAuChamp(s)` : en chunké, le verrouillé prend la voie de la loupe (profondeur de l'`order` écrite, place au champ) ; en champ lointain couvert : sans test + AlphaFilter (état d'avant) ; Alpha Lock + verrou exclu ; legacy inchangé. `banc:gomme-verrou-epaisseur` NEUF 18/0, témoin 64 → 64 ; non-régression identique au témoin (verrou-profond 30/0, verrou-gomme 10/0, gomme-ordre 5/0, gomme-fusion 39/0, opacite-zoom 144/0, gomme-echelle 16/1 préexistant). Garde : 3 passes (champ lointain, AlphaFilter), RAS. Leçon 230 ; dette **A88**. Vérifié aussi dans le vrai Chrome sur le build patché.
+>
+> **GESTE DE REDA sur 4180** : allumer le verrou (k), tracer, passer la gomme (mode pixel) en travers : le trait verrouillé est coupé comme un trait libre, pendant le geste et après ; zoomer : le trou tient et le trait garde son épaisseur.
+>
+> **ENSUITE** (inventaire § 6, sous le critère § 6 bis) : rejouer les « couverts ? » (A6/A13 banc:gomme-regle, A33, A39 a39-releve.mjs, A61) — EN VRAI CHROME autant que possible ; (3) calque-image T3 ; (4) ColorDrop T4 ; (5) encre sous la pointe dès la 1re image ; (6) interface ; (7) Dégradé ; (8) dossier de gate. Ménage : worktrees anciens, banc de prose, rouges préexistants gomme-echelle/mode-ligne.
+> **Technique** : 4180 et 4190 servis depuis `…/1fbef666-…/scratchpad/build-reda` (rebâti sur f1adfd3 depuis l'arbre principal).
+
 > # ✅ 2026-11-04 (~23:30) — TRI DES CONSTATS + A35 NON REPRODUIT + A4 CORRIGÉ (trait verrouillé né en profondeur) — session 63b2c6a6, pointe vague10-theme = ce commit (dernier src = b77d789) ; 4180 = b77d789
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ Tri + A4 du 04/11 en tête de `docs/prompts-reprise.md`. »
