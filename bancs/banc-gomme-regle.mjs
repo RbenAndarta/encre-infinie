@@ -570,6 +570,65 @@ async function celluleExacte(page, cdp) {
 }
 
 /**
+ * X BIS (A89b, garde du 05/11) — L'ORDRE d'une arête face à un translucide PLUS
+ * RÉCENT de son ancêtre qui n'est PAS en arête. Racine : un Pinceau de 30 px à
+ * ×1 (l'encre ancienne) ; à ×10⁶ (toujours le nœud 0), un Surligneur vertical
+ * qui le traverse (récent ; à ×10¹⁵ son zoomₐ n'est que 10⁹ : loupe f64, pas
+ * arête) ; plongée à ×10¹⁵ au croisement. L'écran entier est alors « surligneur
+ * sur pinceau » : un point loin de l'interface doit être SOMBRE (le glacis sur
+ * l'encre), jamais clair (le surligneur sur le PAPIER = l'arête rejetée).
+ */
+async function celluleXbis(page, cdp) {
+  await recharger(page, { query: '?seed=1' })
+  await dodo(page, 200)
+  await page.evaluate(
+    ([L, px, py]) => {
+      const c = window.__encre.camera
+      c.stopGlide()
+      c.zoomAtDirect(px, py, 1 / c.tzoom)
+      c.x = L
+      c.y = L
+      c.tx = L
+      c.ty = L
+    },
+    [LOIN, XG, Y_AXE],
+  )
+  await dodo(page, 250)
+  await choisirOutil(page, 'pinceau')
+  await reglerTaille(page, 30)
+  await geste(cdp, segment(200, Y_AXE, 1100, Y_AXE, 45, 0.9), { type: 'pen' })
+  await dodo(page, 300)
+  for (let k = 0; k < 3; k++) await zoomer(page, XG, Y_AXE, 100)
+  await choisirOutil(page, 'surligneur')
+  await geste(cdp, segment(XG, 150, XG, 650, 30, 0.9), { type: 'pen' })
+  await dodo(page, 300)
+  const traits = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted && !s.erase).slice(-2).map((s) => ({ nd: s.nd ?? 0, alpha: s.alpha })))
+  for (let k = 0; k < 2; k++) await zoomer(page, XG, Y_AXE, 100)
+  for (let k = 0; k < 5; k++) await zoomer(page, XG, Y_AXE, 10)
+  await dodo(page, 500)
+  const cam = await page.evaluate(() => {
+    const e = window.__encre.etageCam()
+    return { node: e.node, zoomTotal: e.zoomTotal, aretes: window.__encre.reancrage().aretes }
+  })
+  const buf = await page.screenshot({ type: 'png', clip: { x: 900, y: 380, width: 8, height: 8 } })
+  const lum = await page.evaluate(async (b64) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + b64
+    await img.decode()
+    const cv = document.createElement('canvas')
+    cv.width = img.width
+    cv.height = img.height
+    const ctx = cv.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    const d = ctx.getImageData(0, 0, cv.width, cv.height).data
+    let s = 0
+    for (let i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+    return Math.round(s / (d.length / 4))
+  }, buf.toString('base64'))
+  return { traits, cam, lum }
+}
+
+/**
  * LES TRAVERSÉES OBLIQUES (round 1 de la garde, B1) — le geste réel n'est jamais
  * exactement perpendiculaire au trait. Racine, ×1, Stylo technique de `taille`
  * px, `n` points, gomme de 40 px en ligne droite qui traverse le trait à
@@ -899,6 +958,20 @@ await jouer('BANC DE LA RÈGLE DE LA GOMME (4c) — jamais moins effacé que l�
         x.bilan.refus.includes('régime exact') &&
         x.f.manque <= RESIDU &&
         x.f.exces <= RESIDU,
+    )
+    const xb = await celluleXbis(page, cdp)
+    j.cas(
+      'prémisse · X bis · pinceau ancien et surligneur récent à la racine, caméra en arête',
+      'deux traits nd 0, le second translucide ; caméra hors racine, ≥ 1 arête',
+      `${JSON.stringify(xb.traits)} · caméra ${xb.cam.node} (zoom ${xb.cam.zoomTotal.toExponential(1)}, arêtes ${xb.cam.aretes})`,
+      xb.traits.length === 2 && xb.traits.every((s) => s.nd === 0) && xb.traits[1].alpha < 1 && xb.cam.node !== 0 && xb.cam.aretes >= 1,
+    )
+    j.cas(
+      'X bis · arête ancienne sous un surligneur récent de l’ancêtre (loupe f64) : le glacis, pas le papier',
+      'luminance moyenne ≤ 100 (surligneur sur l’encre)',
+      `luminance ${xb.lum}`,
+      xb.lum <= 100,
+      { dette: 'A89b' },
     )
     j.cas('aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
   } finally {

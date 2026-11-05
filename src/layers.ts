@@ -1833,6 +1833,20 @@ export class LayerStack {
     return t
   }
 
+  /**
+   * Ce calque a-t-il du CONTENU dans un champ de nœud ? (les deux sites de
+   * vignette). Un champ de nœud VIDE ne compte pas : depuis A89, regarder une
+   * arête en régime exact crée le champ du nœud de la caméra (`fieldFor`) —
+   * le test de TAILLE d'avant figeait alors la vignette pour la session sans
+   * qu'une goutte d'encre y vive (garde du 05/11). Le défaut de fond — la
+   * vignette d'un calque à encre profonde — reste A3.
+   */
+  private encreDeNoeud(sc: LayerScene): boolean {
+    if (sc.chunksParNoeud.size === 0) return false
+    for (const f of sc.chunksParNoeud.values()) if (f.aDuContenu()) return true
+    return false
+  }
+
   private champs(sc: LayerScene): ChunkField[] {
     if (sc.chunksParNoeud.size === 0) return [sc.chunks]
     return [sc.chunks, ...sc.chunksParNoeud.values()]
@@ -2781,7 +2795,7 @@ export class LayerStack {
       // aussi ailleurs garde donc sa DERNIÈRE BONNE vignette plutôt que d'en
       // afficher une qui cadrerait faux — c'est la doctrine des vignettes du
       // projet : jamais leur faire affirmer un état qu'elles ne savent pas.
-      if (sc.chunksParNoeud.size > 0) continue
+      if (this.encreDeNoeud(sc)) continue
       const box = sc.chunks.contentBounds()
       if (!box) {
         // Pas de bornes de chunks ≠ calque vide : un trait pas encore
@@ -2934,7 +2948,7 @@ export class LayerStack {
       let y1 = -Infinity
       for (const sc of members) {
         // Même raison qu'au-dessus : pas d'union de bbox entre nœuds.
-        if (sc.chunksParNoeud.size > 0) continue
+        if (this.encreDeNoeud(sc)) continue
         const box = sc.chunks.contentBounds()
         if (!box) continue
         if (box.x0 < x0) x0 = box.x0

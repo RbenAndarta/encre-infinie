@@ -2367,7 +2367,31 @@ function rangerMesh(s: StrokeRec): void {
   const m = s.mesh!
   const verrou = verrouAuChamp(s) && !s.dragging
   if (useChunks && !s.erase && !s.alphaLocked && (s.loupe || ((s.dragging || verrou) && !farMode))) {
-    const champ = stack.fieldFor(s.layerId, s.nd ?? 0)
+    /**
+     * A89 — UNE ARÊTE SE RANGE DANS LE CHAMP DU NŒUD DE LA CAMÉRA. En régime
+     * exact (2b), l'encre d'un ANCÊTRE est une arête dont les sommets sont en
+     * unités du nœud de la caméra (`geoArete`), et c'est là que la gomme pose
+     * sa bande : aucune bande sœur n'est possible dans l'ancêtre (« régime
+     * exact : ni découpe ni section possibles »). Or le champ de la racine est
+     * dessiné AVANT ceux des nœuds (`fieldFor`) : rangée dans celui de son nœud
+     * (A69), l'arête était peinte avant que la bande ne grave sa profondeur —
+     * creusée à l'aperçu (ruban vif en tête du calque), ENTIÈRE au relâché
+     * (14 755 px de manque, `banc:gomme-regle` cas X, régression de de436de).
+     * Dans le champ de la caméra, la bande d'avant la troue, à son `order`.
+     * LIMITE NOMMÉE (garde du 05/11) : l'ordre ENTRE champs n'est piloté par
+     * personne (`fieldFor`). Un translucide de l'ancêtre PLUS RÉCENT qui n'est
+     * pas lui-même en arête (loupe f64 tracée plus zoomée, aplat, verrou
+     * d'épaisseur, plafond `ARETE_MAX`) reste au champ de l'ancêtre, dessiné
+     * avant : au croisement, l'arête plus ancienne est rejetée sous lui
+     * (classe A69) — `banc:gomme-regle` cas X bis, dette A89b. Le cas inverse
+     * s'améliore (encre du nœud de la caméra plus ancienne qu'une arête
+     * translucide : même champ, ordonnée par `order`).
+     * Le changement de nœud la re-range : l'ancre retient son nœud (`nd`) et
+     * `recalesArete` le compare, même quand `x`/`y` restent égaux.
+     */
+    // Le nœud de l'ANCRE (celui des sommets), pas `camera.node` lu à l'instant :
+    // entre une bascule et le recalage de la passe suivante, les deux diffèrent.
+    const champ = stack.fieldFor(s.layerId, s.loupe && ancreArete(s) ? ancresLoupe.get(s)!.nd : (s.nd ?? 0))
     if (verrou) {
       m.state.depthTest = true
       m.state.depthMask = true
@@ -3248,6 +3272,15 @@ const ancresLoupe = new Map<
      * question posée avant de lire (n°66).
      */
     arete: boolean
+    /**
+     * A89 (garde du 05/11) — LE NŒUD DE LA CAMÉRA À LA POSE DE L'ANCRE. En
+     * arête, `x`/`y` sont en unités de ce nœud : une caméra posée sur un
+     * multiple dyadique (0, 0, un repère rond) rend la MÊME ancre (0, 0) d'un
+     * étage à l'autre, et comparer `x`/`y` seuls ne voyait pas le changement de
+     * nœud — mesh laissé dans le champ (et à l'échelle) de l'ancien nœud. Lu
+     * par le déclencheur `recalesArete` et par `recalerLoupe`.
+     */
+    nd: number
     /**
      * LE ZOOM AUQUEL LE CLIP A RENDU UNE GÉOMÉTRIE VIDE — `-1` quand la loupe
      * porte du mesh (le cas de tous les jours).
@@ -5086,10 +5119,11 @@ function recalerLoupe(s: StrokeRec, px: number, py: number, force = false, arete
   // reprend une ancre de racine, et le laisser marqué `arete` poserait son mesh
   // à une échelle qui n'est plus la sienne. Le changement de RÉGIME est un
   // changement d'ancre, au même titre qu'un pas de grille.
-  if (a === undefined || (!force && a.x === px && a.y === py && a.arete === arete)) return
+  if (a === undefined || (!force && a.x === px && a.y === py && a.arete === arete && (!arete || a.nd === camera.node))) return
   a.x = px
   a.y = py
   a.arete = arete
+  a.nd = camera.node
   const geo = geoEcran(s)
   loupeRetess++
   /**
@@ -5133,7 +5167,7 @@ function poserLoupe(s: StrokeRec, px: number, py: number, arete = false): void {
   // doit pas se lire comme « la vue est dedans ». La garde de couverture
   // rougirait donc plutôt que de se taire — mais `mountStroke` tessèle dans la
   // foulée, si bien que ce vide ne survit pas à la ligne d'après.
-  ancresLoupe.set(s, { x: px, y: py, fx0: 1, fy0: 1, fx1: -1, fy1: -1, etendue: -1, arete, videZoom: -1 })
+  ancresLoupe.set(s, { x: px, y: py, fx0: 1, fy0: 1, fx1: -1, fy1: -1, etendue: -1, arete, nd: camera.node, videZoom: -1 })
   unmountStroke(s)
   mountStroke(s, false)
   // Le clip peut n'avoir rien laissé (le trait ne traverse pas la fenêtre) :
@@ -5989,7 +6023,7 @@ function refreshVisible(): void {
           if (!s.loupe) candidatsArete.push(s)
           else {
             const anc = ancresLoupe.get(s)
-            if (anc === undefined || !anc.arete || anc.x !== pNoeud.x || anc.y !== pNoeud.y) {
+            if (anc === undefined || !anc.arete || anc.x !== pNoeud.x || anc.y !== pNoeud.y || anc.nd !== camera.node) {
               recalesArete.push(s)
             }
           }

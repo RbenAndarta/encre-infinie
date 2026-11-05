@@ -338,9 +338,12 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
       )
       j.cas(
         'B28 · l’état est ANNONCÉ — bandeau visible, écriture coupée (⌛ ROUGE ATTENDU sur l’arbre nu)',
-        'bandeau « préservés » affiché, enabled=false',
+        // Depuis T1b-2b (9a2336c, « sans prose ») le bandeau dit la forme COURTE
+        // (`main.ts`, « Document illisible · réimporte un .encre sain ») : c'est
+        // sa SORTIE (réimporter) qui est annoncée, plus le mot « préservés ».
+        'bandeau visible qui dit la sortie (« préservés » ou « réimporte »), enabled=false',
         `visible ${bd.visible} · enabled ${String(ecr.enabled)} · « ${bd.texte.slice(0, 60)}… »`,
-        bd.visible === true && ecr.enabled === false && bd.texte.includes('préservés'),
+        bd.visible === true && ecr.enabled === false && /préservés|réimporte/.test(bd.texte),
       )
       // AUCUNE ÉCRITURE NE PART : on dessine (le document mémoire vit), on
       // force le flush, on attend le débounce — la base ne bouge pas d'un bit.

@@ -20,7 +20,22 @@ A59 75b4deb · A57 cda1f31 · A62 b34b3b6 → faa8690 (sept tranches, close le 0
 banc) · A68 580c735 · A69 de436de · A71 435d043 (`init(…, { purger: false })`) · A72 (Reda, 01/10) · A73 e1285fe ·
 A74 db1a129 (+ A74c) · A75 67c8fb9 · A76 a2620b4 · A79 5f4fdfd · A81 7a5c7d2 · A82 d1126a8 (UI-2) · A86 (1) 8032568.
 
-**Couvert ? (à rejouer avant de rayer)** — A6 et A13 : la règle « au relâché, jamais moins effacé que l'aperçu »
+**REJOUÉS LE 05/11** (build f1adfd3, headless ; l'extension Chrome s'est déconnectée en cours) :
+- **A6 et A13 CLOS** — `banc:gomme-regle` : toute la matrice M × nœud × geste (pleine, partielle, intérieur,
+  effleure) et les obliques vertes, « jamais moins effacé que l'aperçu » tenu. MAIS le cas **X** (encre d'un ancêtre
+  en RÉGIME EXACT, ×10¹⁵) est ROUGE alors qu'il était vert à 29ab5e3 : relâché 14 863 px moins effacé que l'aperçu
+  (16 320 px) → constat neuf **A89**, bissecté à de436de (A69) et **CORRIGÉ** le 05/11 (tranche A89 ; dette A89b).
+- **A33 CLOS** — `banc:pellicule-gestion` 114/0 : appui long (souris, doigt, clic droit) = menu (Renommer…), 0 vol,
+  caméra identique au bit ; le tap court vole toujours.
+- **A61 CLOS** — `banc:persistance-profonde` joué 3 fois EN PARALLÈLE (charge) : sections d/e vertes les trois fois ;
+  le seul rouge (B28 bandeau) était une attente PÉRIMÉE du banc (forme courte du bandeau depuis T1b-2b 9a2336c),
+  corrigée → 118/0.
+- **A39 RESTE OUVERT (MAJEUR)** — `docs/atelier/a39-releve.mjs` sur le code actuel (géométrie v2 comprise) : la lame
+  perd encore de l'encre sur 2 675 coupes sur 10 008 (médiane 64 px² à s = 8 px, pire 386 px²), le lasso sur 6 205
+  sur 10 481 (chemin transverse surtout). La géométrie v2 n'a pas retiré le défaut.
+- A84 tranche 1 : couvert par `banc:lasso-retour` (inchangé) ; la tranche 2 reste ouverte.
+
+Énoncé d'origine — **Couvert ? (à rejouer avant de rayer)** — A6 et A13 : la règle « au relâché, jamais moins effacé que l'aperçu »
 (29ab5e3) change le doute en bande — `banc:gomme-regle`. A33 : TP2 (39b5757) a retiré le double-clic, on renomme au
 menu de l'appui long — vérifier qu'un appui long ne fait pas voyager. A39 : la géométrie v2 (acc00a5, « plus de
 bulbe au départ ») a peut-être retiré l'encre que la lame tranchait, pour les traits NEUFS — rejouer
@@ -50,6 +65,13 @@ re-tessellations par frame sans fin ; coût : `bornesVue` alloue un petit tablea
 ancêtre quand les nœuds sont entrelacés (passe de `refreshVisible` seulement).
 
 **MAJEUR** (ordre proposé) —
+- **A89b (MAJEUR, ouvert)** — L'ORDRE ENTRE CHAMPS DE NŒUD n'est piloté par personne : en régime exact, une arête
+  d'encre ancienne (rangée au champ du nœud de la caméra par A89) est rejetée sous un translucide PLUS RÉCENT de son
+  ancêtre resté au champ de l'ancêtre (loupe f64 tracée plus zoomée, aplat, verrou d'épaisseur, plafond ARETE_MAX) :
+  le surligneur paraît posé sur le papier (`banc:gomme-regle` X bis, rouge connu : luminance 148 contre 28 avant
+  A89). Avant A89, c'était la gomme qui mentait à ce zoom ; le lead a préféré la règle « jamais moins effacé que
+  l'aperçu ». Remède : un ordre de rendu des meshes hors champ qui ne dépend plus du champ (chantier à concevoir,
+  avant les testeurs — critère § 6 bis).
 - A5 gomme pixel sans effet sur un trait verrouillé — **REPRODUIT puis CORRIGÉ (05/11, tranche A5)** : joué dans le vrai Chrome (×0,5 et ×2,6·10¹³). Résidus nommés : Alpha Lock + verrou d'épaisseur reste « devant tout » hors gomme pixel ; en vue dense (champ lointain couvert) le trou d'un verrouillé ne se voit pas (aperçu et relâché cohérents) ; dette **A88** : un verrouillé translucide monté fend le flux et le recolle à chaque passage au bord de la vue (copie + recuisson budgétée, pas par frame).
 - A3 vignette de calque vide dès qu'il y a de l'encre en zoom profond (`layers.ts:2780`, `:2933` — toujours là).
 - A84 tranche 2 : un vrai DÉPLACEMENT au lasso perd les coins effilés le long du bord (coupe exacte à concevoir).
@@ -156,3 +178,4 @@ proposer) · A83 · A85 · A86 (2)-(4) · A39 · soupçon. Bancs : A58 (console 
 | A84 | 04/10 | Reda (captures : avant, lasso, sélection fléchée, après) | Une sélection au lasso DÉPLACÉE puis REMISE à sa place modifie le dessin : coins effilés manquants le long du lasso (6 241 px d'encre perdus sur sa capture) ; sans déplacement, rien ne change ; avec ou sans gomme | La matérialisation au premier déplacement re-cuit les morceaux (T2 : centres décalés, rayons réduits, relissage) — dedans ∪ dehors ≠ parent, d'autant plus que le lasso croise en biais ; la remise en place gardait ces morceaux (diagnostic Codex `10-BUG-LASSO-REEL.md`) | TRANCHE 1 (filet) : retour exact → état d'avant la matérialisation (`restituerLignee`), place d'origine cible du snap T19 (même aimant éteint, armée à > 3 seuils), Échap pendant le glissé compris ; `banc:lasso-retour` HEAD 48 KO → 109/0 (+ legacy 67/0) ; garde RAS à la 3e passe. RESTE : un vrai déplacement garde ses coins et l'aperçu bleu montre les mêmes formes → TRANCHE 2 (coupe exacte : source immuable + régions, socle aussi de la gomme définitive) à concevoir |
 | A85 | 05/10 | garde UI-2 (3 passes, non bloquants) | Suites du Studio plein écran (UI-2) : (1) Annuler rend l'état d'OUVERTURE, y compris un réglage changé hors du Studio sur le même outil (`[`/`]` sont maintenant gardés ; l'API/MCP peut encore) — pas dit dans l'interface ; (2) la Prédiction déplacée aux Préférences n'est écrite qu'au `change`/`blur` : popover fermé pendant le glisser = valeur « sale » jusqu'au prochain blur ; (3) `reinitBtn.disabled` du menu du bloc calculé à l'ouverture seulement ; (4) `peindreApercu` lit `getBoundingClientRect` à chaque rAF d'un glisser (taille fixe 200×44 : mémoïser) ; (5) bancs : `refermerApresTuile` ne vérifie pas que l'outil voulu ÉTAIT la cible (passer l'id visé), et `TOLERANCE_NEUTRE = 60` px (au-delà de 32 niveaux) perd la sensibilité aux dérives d'alpha/couleur fines (horodatages déterministes par CDP, ou contre-preuve alpha ×0,9) ; (6) `__encre.studioGardeClavier()` sans argument RÉARME la garde (une lecture a un effet) ; (7) pas de piège à focus (Tab sort vers la barre cachée ; Entrée y est refusée par `boutonAuClavier`) | hors tranche — lot de finitions du Studio |
 | A86 | 13/10 | impl-t3a + garde T3a (préexistants, non aggravés) | Suites de T3a : (1) `layerpanel.ts:264-277` : `opFrom` n'est mémorisé qu'au `pointerdown` du curseur d'opacité de calque — un réglage AU CLAVIER (ou un 2e `change`) committe une entrée d'annulation partant d'une valeur périmée (1 par défaut) : ⌘Z rend une mauvaise opacité (non reproduit à la main ; l'oracle T3a de `banc:prose` presse des flèches sur ce curseur) ; (2) `prefs.ts` 892/964/1017/1019/1049/1067 : écritures DOM sans comparaison (seules restantes après `poserValeur`) ; (3) bornes du modèle plus larges que les curseurs (pas de grille 10 000 vs 1 000, taille du texte 800 vs 400, ligne de base ±400 vs ±200) — les valeurs affichées disent le modèle ; (4) `banc-prose` : les Préférences persistent d'une surface à l'autre (`brosses-texte160` laisse l'échelle à 1,6). NB : le correctif « porte de l'Aide » 555598c s'appelle aussi A85 dans ses commits (homonyme de la ligne A85 ci-dessus) | (1) **corrigé** (13/10) : `opFrom` armé au premier `input` d'un geste (lu au modèle avant `onOpacityLive`), désarmé à chaque `change`, appui et ouverture ; `banc:opacite-calque-clavier` base 12/4 → 16/0 (⌘Z clavier, focus gardé ou non, glissé au pointeur = 1 pas) ; garde RAS. (2)-(4) ouverts |
+| A89 | 05/11 | Claude, rejeu des « couverts ? » (`banc:gomme-regle` cas X) | Gomme pixel sur l'encre d'un ANCÊTRE en régime exact (×10¹⁵) : l'aperçu creuse 16 320 px, le relâché en rend 14 755 — le sens interdit | régression de de436de (A69) : le mesh d'arête rangé au champ de SON nœud (la racine), dessiné avant le champ du nœud de la caméra où vit la bande ; aucune bande sœur possible en régime exact | **corrigé** (05/11) : l'arête se range au champ du nœud de la CAMÉRA (ses sommets en sont déjà) ; l'ancre retient son nœud (recalage même quand x/y collisionnent) ; vignette : seul un champ de nœud qui a du CONTENU la fige ; X vert (manque 0), X bis = dette A89b (rouge connu) ; garde 2 passes ; leçon n°231 |
