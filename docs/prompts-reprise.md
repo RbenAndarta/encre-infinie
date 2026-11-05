@@ -1,5 +1,20 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-06 (~00:15) — CALQUE-IMAGE T3b LIVRÉ (résidence : bandes, budget/LRU, copie CPU rendue, préchauffage par contexte) — pointe vague10-theme = ce commit (dernier src = a263453) ; 4180 = a263453
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ T3b du 06/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT** :
+> - **T3b = a263453** (agent implementeur-canvas, worktree `t3b`, branche `t3b-residence` poussée, fast-forward de vague10-theme) : vignette 256 = plancher résident (seule copie CPU) ; niveau haut = TextureSource sans ressource remplie en GL brut par bandes de 1 Mio (≤ 2 Mio et ≤ 2 ms/frame, 1 bande et AUCUNE allocation en tracé), mipmaps + bascule au repos ; budget 160 Mo + LRU vers la vignette (jamais une image vue) ; contexte restauré = vignettes re-téléversées, hauts redemandés, préchauffage par contexte ; capture : n'avance pas la résidence, montre les vignettes arrivées, demande la vignette d'une image jamais vue (sondes `captureAbsentes`) ; abandon d'une image morte différé ; survol sans bouton ≠ entrée ; HUD `d` « images N résidentes, X/160 Mo ».
+> - Garde 3 passes (B1 allocation ~85 Mo sous la pointe ; m2-m5 ; puis export d'une image jamais affichée, abandon immédiat, onglet masqué) — tout fermé. Leçon 233.
+> - `banc:image-residence` NEUF 50/0, 10 CP (rejoué par le lead) ; témoin bf11767 rouge (14 KO). Voisins : image-rendu 60/0, image-document 49/0, contexte 42/0, opacite-zoom 144/0, aplat-rendu 48/0.
+>
+> **GESTE DE REDA sur 4180** (pas encore de bouton d'import : T5) — console : `r = await __encre.images.importer(<base64 d'un JPEG>, 'p.jpg', 'image/jpeg')` puis `__encre.poserImage({ img: r.img, m: [0.24,0,-484, 0,0.24,-363, 0,0,1] })` ; zoomer vite sur la photo PUIS dessiner tout de suite : aucun accroc quand l'image devient nette ; `d` montre la ligne « images ».
+>
+> **NON JOUÉ** : coût GPU réel d'une bande de 1 Mio et de `generateMipmap` 4 096² en Chrome VISIBLE sur l'Air (`ENCRE_HEADED=1 npm run banc:image-residence`, ou geste en vrai Chrome sur 4190). Dette : budget 320 Mo jamais atteint (Chrome plafonne `deviceMemory` à 8).
+>
+> **ENSUITE** (critère § 6 bis) : **T4** (champ lointain : la photo disparaît en vue dense) → **T5** (import à la main, ✋ Reda) ; **A89b** et **A39** (MAJEURS) ; puis ColorDrop T4, encre sous la pointe, interface, Dégradé, dossier de gate. Worktrees restants : `ct2` (non poussée), `docs`.
+
 > # ✅ 2026-11-05 (~10:30) — CALQUE-IMAGE T3a LIVRÉ (l'image s'affiche, ×1 → ×10¹²) + MÉNAGE (worktrees, bancs prose/gomme-echelle/mode-ligne verts) — pointe vague10-theme = ce commit (dernier src = 8b45812) ; 4180 = 8b45812
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ T3a du 05/11 en tête de `docs/prompts-reprise.md`. »
