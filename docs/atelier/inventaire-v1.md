@@ -108,7 +108,10 @@ est vrai, vérifié et écrit dans le dossier de gate :
    ajustements, calques, image, export/import, undo/redo. Un geste qui ne marche pas = constat MAJEUR.
 3. **Console propre** sur une séance type (aucune erreur, aucun avertissement répété).
 4. **Aucun bouton mort, aucun état sans sortie** (règle UX de Reda) ; habillage à parité Procreate.
-5. **Bancs verts** (les rouges préexistants — gomme-echelle, mode-ligne — réparés ou leur prémisse corrigée).
+5. **Bancs verts** (les rouges préexistants — gomme-echelle, mode-ligne — réparés ou leur prémisse corrigée). —
+   **FAIT (05/11)** : gomme-echelle 17/0 (témoin CONFRONTÉ au pilote cb5d688, tous ses cas verts) ; mode-ligne 32/0
+   (témoin relevé sur a4d4efb ; le neutre comparé à ≤ 0,25 près et non plus au bit : le lissage v2 d'A38 lit l'heure
+   réelle des événements, deux relevés du même geste divergent de 0,07 px).
 6. **Ménage** : worktrees anciens supprimés, banc de prose réparé. — **FAIT (05/11)** : 51 worktrees retirés (diffs
    archivés dans `.git/sauvegardes-worktrees/2026-11-05/`, voir son LISEZMOI ; gardés : `ct2` branche non poussée,
    le chantier en cours) ; `banc:prose` 1226/0/188 (prémisse « valeur à 12 px » alignée sur le juge). Note : Node

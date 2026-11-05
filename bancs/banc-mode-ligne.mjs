@@ -59,7 +59,20 @@ import { bougerPointe, choisirOutil, maintenirPointe, obstacle, recharger } from
 // ESPACES, et `%20` a déjà rendu un banc aveugle sur cinq cas (leçon n°128).
 const FICHIER_BASE = fileURLToPath(new URL('./ligne-de-base-ligne.json', import.meta.url))
 /** Le commit du relevé : le PARENT de cette tranche. À renseigner au relevé. */
-const BASE_ATTENDUE = '5a3d796'
+const BASE_ATTENDUE = 'a4d4efb'
+/** Écart toléré au neutre (unités des points rangés : px écran et pression),
+ * cf. le cas « neutre » : le lissage v2 dépend de l'heure des événements. */
+const TOL_NEUTRE = 0.25
+/** Plus grand écart entre deux listes de points rangés ; `Infinity` si leurs
+ * longueurs diffèrent (un point de plus ou de moins n'est pas un écart). */
+const ecartMax = (a, b) => {
+  const fa = a.flat(Infinity)
+  const fb = b.flat(Infinity)
+  if (fa.length !== fb.length) return Infinity
+  let m = 0
+  for (let i = 0; i < fa.length; i++) m = Math.max(m, Math.abs(fa[i] - fb[i]))
+  return Math.round(m * 1e4) / 1e4
+}
 
 /**
  * ⚠️ `?seed=1` ET SURTOUT PAS `?seed=0` — `?seed=N` ne coupe la persistance que
@@ -557,17 +570,23 @@ await jouer('BANC — ⇧ tenu au posé trace une LIGNE (A8a)', async (j) => {
     j.cas('prémisse · le canevas n’est pas tourné (les points rangés sont des deltas en px ÉCRAN)',
       'angle = 0', JSON.stringify(cam), cam.angle === 0)
 
-    /* ── 1. LE NEUTRE, AU BIT — le cas qui garde la règle n°1 ── */
+    /* ── 1. LE NEUTRE — le cas qui garde la règle n°1 ──
+     *
+     * ⚠️ PLUS « AU BIT » DEPUIS A38 (acc00a5, géométrie v2) : le lissage des
+     * traits neufs est un filtre à CONSTANTE DE TEMPS (`lisserPas`) qui lit
+     * l'heure réelle des événements. Deux relevés du MÊME geste sur le MÊME
+     * build divergent donc jusqu'à 0,07 px (mesuré le 05/11 : 295 valeurs sur
+     * 483). La promesse devient « même nombre de points, chaque valeur à
+     * ≤ TOL_NEUTRE près » — un mode qui toucherait au neutre (redresser, ancrer)
+     * déplacerait les points de PLUSIEURS px, et tomberait toujours. */
     const neutre = await tracer(page, cdp, sinusoide(), {})
     const eNeutre = empreinte(neutre)
     const eBase = empreinte(base === null ? null : base.neutre)
 
-    j.cas('neutre · le tracé sinueux SANS ⇧ range EXACTEMENT les mêmes octets qu’avant la tranche',
-      eBase === null ? '(pas de témoin)' : `${eBase.n} points, identiques au bit`,
-      neutre === null ? 'aucun trait' : `${eNeutre.n} points · ${
-        base === null ? 'sans témoin'
-          : JSON.stringify(neutre.pts) === JSON.stringify(base.neutre.pts) ? 'identiques' : 'DIVERGENTS'}`,
-      base !== null && neutre !== null && JSON.stringify(neutre.pts) === JSON.stringify(base.neutre.pts))
+    j.cas('neutre · le tracé sinueux SANS ⇧ range les mêmes points que le témoin (même nombre, écart ≤ TOL_NEUTRE)',
+      eBase === null ? '(pas de témoin)' : `${eBase.n} points, écart ≤ ${TOL_NEUTRE}`,
+      neutre === null ? 'aucun trait' : `${eNeutre.n} points · écart max ${base === null ? '—' : ecartMax(neutre.pts, base.neutre.pts)}`,
+      base !== null && neutre !== null && ecartMax(neutre.pts, base.neutre.pts) <= TOL_NEUTRE)
 
     j.cas('neutre · le tracé sinueux garde sa MAIN — des dizaines de changements de cap et une pression qui vit',
       `≥ ${ONDULE_MIN} changements de cap ET pression d’étendue > 0`,
@@ -762,13 +781,10 @@ await jouer('BANC — ⇧ tenu au posé trace une LIGNE (A8a)', async (j) => {
      */
     const apresExtinction = await tracer(page, cdp, sinusoide(), {})
     const eApresExt = empreinte(apresExtinction)
-    j.cas('mode · ÉTEINT après usage, le tracé sinueux range de nouveau les octets du TÉMOIN, au bit',
-      eBase === null ? '(pas de témoin)' : `${eBase.n} points, identiques au bit`,
-      apresExtinction === null ? 'aucun trait' : `${eApresExt.n} points · ${
-        base === null ? 'sans témoin'
-          : JSON.stringify(apresExtinction.pts) === JSON.stringify(base.neutre.pts) ? 'identiques' : 'DIVERGENTS'}`,
-      base !== null && apresExtinction !== null
-        && JSON.stringify(apresExtinction.pts) === JSON.stringify(base.neutre.pts))
+    j.cas('mode · ÉTEINT après usage, le tracé sinueux range de nouveau les points du TÉMOIN (même nombre, écart ≤ TOL_NEUTRE)',
+      eBase === null ? '(pas de témoin)' : `${eBase.n} points, écart ≤ ${TOL_NEUTRE}`,
+      apresExtinction === null ? 'aucun trait' : `${eApresExt.n} points · écart max ${base === null ? '—' : ecartMax(apresExtinction.pts, base.neutre.pts)}`,
+      base !== null && apresExtinction !== null && ecartMax(apresExtinction.pts, base.neutre.pts) <= TOL_NEUTRE)
 
     /* ── 6.2 LE BOUTON — la seconde porte, et le MÊME modèle ── */
     const mBouton = await cliquerMode(page)

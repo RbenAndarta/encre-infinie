@@ -1,7 +1,7 @@
 {
  "build": "df2618e",
  "pilote": "eb0416b",
- "piloteConfronte": "f694d26",
+ "piloteConfronte": "cb5d688",
  "confronteSur": "f1d28f6",
  "confronteLe": "2026-09-04T22:52:23.633407Z",
  "propre": true,
@@ -47,7 +47,7 @@
    "effaces": "11,12,13,14,15"
   }
  },
- "confronteBuild": "f694d26",
- "confronteQuand": "2026-09-16T02:21:47.127067+00:00",
- "confronteRaison": "T7 (gate IA) : pilote.mjs vérifie l’état atteint avant de cliquer un outil (leçon 155) ; témoin rejoué vert"
+ "confronteBuild": "d67c933",
+ "confronteQuand": "2026-11-05T06:52:56.010026+00:00",
+ "confronteRaison": "05/11 (rejeu des « couverts ? ») : banc:gomme-echelle rejoué sur d67c933 avec le pilote cb5d688 — tous les cas du témoin verts (16 OK), seule cette prémisse rouge"
 }
