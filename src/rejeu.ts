@@ -291,8 +291,9 @@ export class Rejeu {
     // — un aplat n'a pas de brosse à interroger.
     let doux = 0
     let aplats = 0
-    // Les IMAGES (calque-image T2) : ni rendues ni rejouées avant T3 — comptées à
-    // part, jamais prises pour des aplats.
+    // Les IMAGES (calque-image) : rendues à l'écran depuis T3, mais le rejeu ne
+    // les remonte pas (il troque les champs, où vivent leurs mailles) — comptées
+    // à part, jamais prises pour des aplats.
     let images = 0
     for (const s of vivants) {
       if (s.forme === 'aplat') aplats++

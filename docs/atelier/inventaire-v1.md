@@ -87,7 +87,9 @@ QuickMenu) attend sa refonte, et le gate ressenti de Reda n'a pas eu lieu.
    citée par son commit, les vraies ouvertes classées BLOQUANT / MAJEUR / mineur. C'est ce qui rend le critère 1
    de la V1 mesurable.
 2. **Les BLOQUANTS du tri**, d'abord A35 (perte de données possible à l'export).
-3. **Calque-image T3** (l'image s'affiche) puis T4-T5 : c'est la fonction que Reda a demandée nommément
+3. **Calque-image T3** — **T3a FAIT (05/11)** : l'image s'affiche de près à sa place d'ordre, ×1 → ×10¹² ; reste
+   **T3b AVANT T5** (téléversement par bandes — gel de 24-124 ms à l'arrivée du 4 096 —, budget/LRU, copie CPU de 64 Mo,
+   préchauffage par contexte), puis T4 (champ lointain : la photo y est retirée) — (l'image s'affiche) puis T4-T5 : c'est la fonction que Reda a demandée nommément
    (« importer des images et pouvoir calquer dessus »).
 4. **ColorDrop T4** (reprendre le patch rangé + les 4 points de la garde), puis T5-T9.
 5. **P1 : encre sous la pointe dès la 1re image**, puis A39.
