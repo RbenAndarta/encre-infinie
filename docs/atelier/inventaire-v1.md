@@ -109,7 +109,10 @@ est vrai, vérifié et écrit dans le dossier de gate :
 3. **Console propre** sur une séance type (aucune erreur, aucun avertissement répété).
 4. **Aucun bouton mort, aucun état sans sortie** (règle UX de Reda) ; habillage à parité Procreate.
 5. **Bancs verts** (les rouges préexistants — gomme-echelle, mode-ligne — réparés ou leur prémisse corrigée).
-6. **Ménage** : worktrees anciens supprimés, banc de prose réparé.
+6. **Ménage** : worktrees anciens supprimés, banc de prose réparé. — **FAIT (05/11)** : 51 worktrees retirés (diffs
+   archivés dans `.git/sauvegardes-worktrees/2026-11-05/`, voir son LISEZMOI ; gardés : `ct2` branche non poussée,
+   le chantier en cours) ; `banc:prose` 1226/0/188 (prémisse « valeur à 12 px » alignée sur le juge). Note : Node
+   refuse le port 4190 au `fetch` (port bloqué) — servir les bancs qui lisent par `fetch` sur un autre port.
 
 ## 7. P7 — vers les testeurs (inchangé, rien n'a bougé depuis le 02/10)
 

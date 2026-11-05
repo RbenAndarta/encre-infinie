@@ -772,7 +772,12 @@ async function contrePreuvesTypographie(page, j, root, taille, etat) {
       const cible = role === 'libellé'
         ? [...r.querySelectorAll('.ui-libelle, .sel-rgl > span, .reglage > label')].find((e) => e.getClientRects().length && !e.closest(hors))
         : role === 'valeur'
-          ? [...r.querySelectorAll('.ui-valeur, .sel-rgl > b, #brosses .reglage button, .ui-lecture:not(.cc-alerte)')].find((e) => e.getClientRects().length && !e.closest(hors) && e.textContent.trim() !== '')
+          // LE MÊME sélecteur que le juge (`typographie`, `VALEUR`) : la prémisse
+          // dit « une valeur vue », la cible doit être cherchée parmi CES
+          // valeurs-là. L'ancienne liste plus étroite (sans `.valeur` ni les
+          // options de menu) ne trouvait rien sur des surfaces que le juge
+          // classait pourtant « valeur » — prémisse rouge à 1320 et 1470.
+          ? [...r.querySelectorAll('.ui-valeur, .valeur, .sel-rgl > b, .ui-menu-liste [role="option"], .ui-lecture, #brosses .reglage button')].find((e) => e.getClientRects().length && !e.closest(hors) && !e.closest('.ui-alerte, .cc-alerte') && e.textContent.trim() !== '')
           : [...r.querySelectorAll('*')].find((e) => e.getClientRects().length && !e.closest(hors) && [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== '') && !e.closest('.ui-libelle, .sel-rgl > span, .reglage > label'))
       if (!cible) return null
       window.__t3cCible = { e: cible, style: cible.getAttribute('style') }
