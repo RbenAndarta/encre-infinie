@@ -190,6 +190,12 @@ export interface DebugFrameInfo {
   /** Traits pesés par la dernière requête de visibilité — `0` fait afficher
    * « — » plutôt qu'un zéro qui se lirait « tout va bien ». */
   loupeVus: number
+  /** IMAGES (calque-image T3b) : niveaux HAUTS résidents (hors vignettes), leurs
+   * octets GPU et le budget, en OCTETS (affichés en Mo décimaux, ceux de la
+   * spec § 3.8). `-1` = aucune image rendue depuis le chargement : « — ». */
+  imagesResidentes: number
+  imagesOctets: number
+  imagesBudget: number
 }
 
 export class DebugOverlay {
@@ -281,6 +287,11 @@ export class DebugOverlay {
       // qui s'afficherait « 0 loupe · 0,000 px » se lirait comme un état sain
       // (leçon n°43, l'indicateur qui affirme ce qu'il ne sait pas).
       `loupe      ${formatLoupe(info.loupes, info.loupePlafond, info.aretesActives, info.aretePlafondMax, info.loupeErreurPx, info.loupeSource, info.loupeVus)}\n` +
+      `images     ${
+        info.imagesResidentes < 0
+          ? '—'
+          : `${info.imagesResidentes} résidente${info.imagesResidentes > 1 ? 's' : ''}, ${Math.round(info.imagesOctets / 1e6)}/${Math.round(info.imagesBudget / 1e6)} Mo`
+      }\n` +
       `traits     ${info.visibleStrokes}/${info.strokes} visibles`
   }
 }

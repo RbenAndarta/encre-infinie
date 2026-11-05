@@ -779,7 +779,7 @@ async function phaseK(j) {
     return { cote, max: +Math.max(...dts).toFixed(1), frames: dts.length }
   })
   j.cas('K · le niveau 4 096 arrive quand on zoome sur une photo de 4 096 × 3 072', 'côté 4 096', arrivee.cote, arrivee.cote === 4096)
-  j.note(`K · plus longue frame pendant l'arrivée du niveau 4 096 : ${arrivee.max} ms sur ${arrivee.frames} frames (téléversement ENTIER par Pixi — les bandes ≤ 2 ms/frame sont T3b)`)
+  j.note(`K · plus longue frame pendant l'arrivée du niveau 4 096 : ${arrivee.max} ms sur ${arrivee.frames} frames (T3b : par bandes ≤ 2 ms/frame — mesuré par banc:image-residence)`)
   j.cas('K · aucune erreur console', '[]', s2.consoleErreurs.slice(0, 3), s2.consoleErreurs.length === 0)
   await s2.fermer()
 }
@@ -982,6 +982,6 @@ await jouer('banc:image-rendu — le rendu de près des images (calque-image T3a
   if (PHASES.includes('K')) await phaseK(j)
   if (PHASES.includes('R')) await phaseR(j)
   j.nonJoue('O · deux NŒUDS d’un même calque (réserve § 2.3)', 'le crochet `poserImage` ne pose qu’à la racine (nd 0) — à chiffrer quand le geste (T5) posera dans le nœud du regard')
-  j.nonJoue('K · passe d’image plein écran ≤ 1,5 ms GPU, téléversement ≤ 2 ms/frame, ≤ 160 Mo pour 10 photos 12 Mpx', 'GPU en Chrome VISIBLE sur l’Air (fenêtre occluse = GPU faux) ; bandes et budget = T3b')
+  j.nonJoue('K · passe d’image plein écran ≤ 1,5 ms GPU, téléversement ≤ 2 ms/frame, ≤ 160 Mo pour 10 photos 12 Mpx', 'GPU en Chrome VISIBLE sur l’Air (fenêtre occluse = GPU faux) ; bandes et budget : `banc:image-residence` (T3b)')
   j.nonJoue('L · photo MANQUANTE (damier)', 'aucun chemin de banc ne pose une image sans original (le crochet le refuse) — à jouer par un document dont le magasin a perdu l’original')
 })

@@ -545,7 +545,7 @@ import {
   DEBUTS_QUAD, anneauImage, bornesImage, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
-import { MailleImage, ResidenceImages, prechaufferMipmaps } from './images/rendu'
+import { MailleImage, REGIME_NAVIGATION, coteNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement } from './images/rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1474,8 +1474,12 @@ const maillesImages = new Map<ImageRec, MailleImage>()
 /** Les niveaux décodés, par empreinte — créée à la première passe (le magasin est
  * déclaré plus bas dans le module). */
 let residenceImages: ResidenceImages | null = null
-/** Le préchauffage de `generateMipmap` (T0 § 8-3) : une fois par session. */
+/** Le préchauffage de `generateMipmap` (T0 § 8-3) : une fois par CONTEXTE —
+ * remis à faux à la restauration (`webglcontextrestored`), refait si le document
+ * compte une image. */
 let mipmapsPrechauffes = false
+/** Préchauffages faits depuis le chargement (sonde du banc : un par contexte). */
+let prechauffagesMipmaps = 0
 /** La pose et la vue de travail de la passe — réutilisées, jamais allouées par frame. */
 const poseImage = poseImageVide()
 const vueImage: VueImage = { x: 0, y: 0, zoom: 1, cos: 1, sin: 0, w: 0, h: 0 }
@@ -1498,11 +1502,49 @@ const sabotageImage = {
   basculeEnTrait: false,
   /** Garde T3a, B3-bis : … et pendant la navigation (pan, zoom, inertie, vol). */
   basculeEnNavigation: false,
+  /** T3b : un niveau haut téléversé ENTIER dans une frame (l'ancien gel). */
+  sansBandes: false,
+  /** T3b : le budget des niveaux ignoré (ni éviction ni demande bornée). */
+  sansBudget: false,
+  /** T3b : une image VUE dans la frame est évinçable (la boucle de la n°33). */
+  evincerVisibles: false,
+  /** T3b : un niveau haut garde ses octets CPU après la bascule. */
+  garderCopieCpu: false,
+  /** Garde T3b, B1 : la texture d'un niveau haut est allouée pendant un tracé. */
+  allouerEnTrait: false,
+  /** Garde T3b, m2 : le remplissage d'une empreinte morte n'est pas abandonné. */
+  garderMortes: false,
+  /** Garde T3b, passe 2 : l'abandon fait dans la tâche même de la mort (m2 v1). */
+  abandonImmediat: false,
+  /** Garde T3b, passe 2 : la capture ne demande pas la vignette d'une image absente. */
+  captureSansVignette: false,
+  /** Garde T3b, passe 3 : la capture ne montre pas les vignettes arrivées (ticker seul). */
+  captureSansMontrer: false,
 }
 /** Sondes : la plus longue passe d'images depuis la dernière lecture ; les
  * RANGEMENTS (re-parentages, donc fentes du flux pour une image à alpha) et les
  * RELÂCHES de coupure depuis le chargement. */
-const sondeImages = { passeMaxMs: 0, poses: 0, rangements: 0, relaches: 0, fentes: 0 }
+const sondeImages = {
+  passeMaxMs: 0, poses: 0, rangements: 0, relaches: 0, fentes: 0,
+  /** CAPTURES (garde T3b, passe 2 ; pour T7) : images capturées ABSENTES (aucun
+   * niveau encore) et SOUS leur densité (niveau affiché plus petit que celui que
+   * le cadre capturé demanderait), cumulées depuis le chargement, et les ids de
+   * la DERNIÈRE pose de capture (tableaux réutilisés, vidés à chaque capture). */
+  captureAbsentes: 0,
+  captureSousDensite: 0,
+  derniereCaptureAbsentes: [] as number[],
+  derniereCaptureSousDensite: [] as number[],
+}
+/**
+ * LES EMPREINTES DONT UNE IMAGE EST MORTE depuis la dernière passe (garde T3b,
+ * passe 2) : l'ABANDON de leur remplissage est DIFFÉRÉ à `rendreImages`. Une
+ * opération qui retire puis rajoute la même empreinte dans la même tâche
+ * (transfert de calque, fusion, Arranger, ⌘Z/⇧⌘Z groupés) ne doit pas jeter un
+ * décodage ou un remplissage dont la frame suivante a besoin. Petite liste
+ * réutilisée ; vidée par `viderImagesRendu`. En tête de module : écrite par
+ * `mortImage`, que l'historique appelle (leçon n°11).
+ */
+const abandonsDifferes: string[] = []
 /**
  * L'INSTANT DE LA DERNIÈRE ENTRÉE (`pointer*`, `wheel`), en ms — la bascule d'un
  * niveau d'image attend 200 ms de calme (garde T3a, B3-bis) : une molette ou un
@@ -1511,10 +1553,16 @@ const sondeImages = { passeMaxMs: 0, poses: 0, rangements: 0, relaches: 0, fente
  * rien, ne décident rien, n'allouent rien — une écriture de nombre. (Passif est
  * voulu ici : les gestionnaires qui zooment, eux, gardent leur `passive: false`
  * et leur `preventDefault` ; celui-ci ne fait qu'OBSERVER.)
+ * Un `pointermove` SANS bouton (survol de la souris, stylet Wacom en approche)
+ * ne compte PAS (garde T3b, m5) : le survol n'est pas un geste, il ne bouge pas
+ * la caméra, et le compter bloquait la convergence tant que la main restait sur
+ * la souris. La bascule finale (mipmaps, ~3 ms GPU) est invisible au survol.
+ * Seul lecteur : `rendreImages`.
  */
 let derniereEntreeMs = 0
 {
   const noter = (ev: Event): void => {
+    if (ev.type === 'pointermove' && (ev as PointerEvent).buttons === 0) return
     derniereEntreeMs = ev.timeStamp
   }
   for (const t of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const) {
@@ -2552,7 +2600,14 @@ function relacherCoupe(s: StrokeRec): void {
  * chemin à fondu quand elle bouge (leçon n°47) — un glissement réécrit son
  * origine (`moveStrokes`), la passe suivante la repose.
  */
-function rendreImages(): void {
+function rendreImages(capture = false): void {
+  // AVANT le retour du document vide : la mort de la DERNIÈRE image doit lâcher
+  // son remplissage aussi (sinon ses octets restaient tenus).
+  if (abandonsDifferes.length > 0) traiterAbandons()
+  if (capture) {
+    sondeImages.derniereCaptureAbsentes.length = 0
+    sondeImages.derniereCaptureSousDensite.length = 0
+  }
   if (imagesDuDoc.size === 0) return
   const t0 = performance.now()
   // Même horloge que `Event.timeStamp` (l'origine de la page) : `performance.now`.
@@ -2563,18 +2618,37 @@ function rendreImages(): void {
         ? Promise.resolve(null)
         : magasin.niveau(img, lw, lh, depuisVignette),
     niveauImageArrive,
-    () => sabotageImage.sansPlafond,
+    () => app.renderer as unknown as MoteurTeleversement,
+    sabotageImage,
   ))
-  // B3 (garde T3a) : AU PLUS un niveau arrivé est montré par frame, et aucun
-  // (hors premier niveau, la vignette) pendant un tracé ou un geste — son
-  // téléversement entier coûte jusqu'à 124 ms : jamais sous la pointe.
-  // B3-bis : ni pendant la NAVIGATION. La demande du 4 096 naît en zoomant, son
-  // arrivée tombe souvent pendant le zoom ou le pan qui suit : il faut la caméra
-  // AU REPOS (pose = cible, ni inertie ni vol — `auRepos`) et 200 ms sans entrée.
-  // RÉSIDU nommé (T3b, bandes) : une pointe posée pendant la frame même d'une
-  // bascule attend jusqu'à ~124 ms.
+  // LE TÉLÉVERSEMENT DE LA FRAME (T3b) : un niveau haut arrive par BANDES de
+  // ≤ 2 ms — UNE seule pendant un tracé ou un geste (B3, garde T3a), autant que
+  // le budget en permet pendant la NAVIGATION : c'est elle qui crée la demande,
+  // c'est donc pendant elle que les octets arrivent. Les MIPMAPS et la BASCULE
+  // attendent la main levée, la caméra AU REPOS (pose = cible, ni inertie ni vol
+  // — `auRepos`) et 200 ms sans entrée (B3-bis, leçon n°232) : `generateMipmap`
+  // d'un 4 096² coûte ~3 ms au GPU de l'Air (T0 § 2), pas mesurable ici au CPU.
+  // RÉSIDU, chiffré : une pointe posée pendant la frame même d'une bascule attend
+  // ces ~3 ms (et non plus les 55-124 ms du téléversement entier de T3a).
+  // LA POSE DE CAPTURE (export, vignettes de capture : `capture`) ne fait AUCUN
+  // travail de résidence (garde T3b, m3) — ni frame, ni demande, ni éviction, ni
+  // bande : une image visible à l'écran mais hors du cadre capturé n'y deviendrait
+  // pas évinçable, et le niveau reste celui de l'écran (la préparation d'un niveau
+  // à la densité d'export est T7).
   const navigation = !camera.auRepos || tickStartImages - derniereEntreeMs < 200
-  res.basculer(sabotageImage.basculeEnTrait || (!gestureActive() && (sabotageImage.basculeEnNavigation || !navigation)))
+  // En capture, les seules vignettes ARRIVÉES sont montrées (onglet masqué, rAF
+  // gelé : le ticker ne le ferait pas — garde T3b, passe 3).
+  if (capture && !sabotageImage.captureSansMontrer) res.montrerVignettesArrivees()
+  if (!capture) {
+    res.debutFrame()
+    res.televerser(
+      gestureActive() && !sabotageImage.basculeEnTrait
+        ? REGIME_TRACE
+        : navigation && !sabotageImage.basculeEnNavigation && !sabotageImage.basculeEnTrait
+          ? REGIME_NAVIGATION
+          : REGIME_REPOS,
+    )
+  }
   const couvert = stack.chunksCaches
   const resolution = app.renderer.resolution
   // La vue d'un nœud, posée UNE fois par nœud consécutif (`poserVue` alloue hors
@@ -2631,7 +2705,21 @@ function rendreImages(): void {
     // Le niveau que demande la densité À L'ÉCRAN (spec § 3.4) : px machine par
     // texel d'ORIGINAL dans la direction la plus agrandie — 1 ou plus, l'original
     // entier (plafonné à 4 096) ; moins, la part du grand côté qui suffit.
-    if (!manquante) res.vouloir(e, Math.max(s.w, s.h) * Math.min(1, resolution * poseImage.pxParTexelOrigMax))
+    const besoinTexels = Math.max(s.w, s.h) * Math.min(1, resolution * poseImage.pxParTexelOrigMax)
+    if (!manquante && !capture) res.vouloir(e, besoinTexels)
+    // LA CAPTURE NOMME CE QU'ELLE NE MONTRE PAS (garde T3b, passe 2) : absente
+    // (aucun niveau — sa vignette est demandée, la capture suivante l'aura) ou
+    // sous sa densité (la préparation du niveau d'export est T7).
+    if (capture && !manquante) {
+      if (niv === null) {
+        if (!sabotageImage.captureSansVignette) res.vouloirVignette(e)
+        sondeImages.captureAbsentes++
+        sondeImages.derniereCaptureAbsentes.push(s.id)
+      } else if (niv.cote < coteNiveau(s.w, s.h, besoinTexels)) {
+        sondeImages.captureSousDensite++
+        sondeImages.derniereCaptureSousDensite.push(s.id)
+      }
+    }
     // Premier niveau EN ROUTE (quelques ms, la vignette) : rien encore à montrer.
     if (niv === null && !manquante) {
       if (mi !== undefined) detacherImage(s, mi)
@@ -2656,6 +2744,9 @@ function rendreImages(): void {
     mi.poser(poseImage, niv?.source ?? null, lw, lh, Chunk.depthFor(s.order), ancre, filtre, transparente, teinte, selTintMix)
     rangerImage(s, mi, transparente)
   }
+  // Les demandes de la frame, une fois TOUTES les images vues datées : une
+  // éviction ne touche jamais une image posée dans cette frame (n°33).
+  if (!capture) res.servir()
   const dt = performance.now() - t0
   if (dt > sondeImages.passeMaxMs) sondeImages.passeMaxMs = dt
 }
@@ -2769,22 +2860,29 @@ function naissanceImage(s: ImageRec): void {
   // relecture, ⌘Z) : les tuiles plus anciennes qu'elle ne la contiennent pas —
   // celles de calque la refuseront (`contenuTuile`). À la porte, une fois (N6).
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order)
-  if (!mipmapsPrechauffes) {
-    mipmapsPrechauffes = true
-    // Hors de la tâche de la naissance (chargement, geste) : la frame suivante.
-    setTimeout(() => {
-      try {
-        prechaufferMipmaps((src) => app.renderer.texture.initSource(src))
-      } catch (err) {
-        console.warn('[encre] préchauffage des mipmaps d’image impossible', err)
-      }
-    }, 0)
-  }
+  prechaufferMipmapsImages()
+}
+
+/** Le préchauffage de `generateMipmap`, UNE fois par contexte (naissance d'une
+ * image, restauration du contexte avec des images au document). */
+function prechaufferMipmapsImages(): void {
+  if (mipmapsPrechauffes) return
+  mipmapsPrechauffes = true
+  // Hors de la tâche appelante (chargement, geste, restauration) : la frame suivante.
+  setTimeout(() => {
+    try {
+      prechaufferMipmaps((src) => app.renderer.texture.initSource(src))
+      prechauffagesMipmaps++
+    } catch (err) {
+      console.warn('[encre] préchauffage des mipmaps d’image impossible', err)
+    }
+  }, 0)
 }
 
 /** UNE IMAGE MEURT (`removeStroke`) : sa maille est rendue au GPU, sa coupure au
- * flux. Le NIVEAU reste résident (l'original aussi, au magasin) : un ⌘Z la
- * rend sans redécoder. */
+ * flux. Le NIVEAU reste résident (l'original aussi, au magasin) tant que le
+ * budget ne le réclame pas (T3b, la moins récemment vue part d'abord) : un ⌘Z
+ * la rend sans redécoder. */
 function mortImage(s: ImageRec): void {
   imagesDuDoc.delete(s)
   const mi = maillesImages.get(s)
@@ -2793,7 +2891,34 @@ function mortImage(s: ImageRec): void {
     mi.destroy()
     maillesImages.delete(s)
   }
+  // L'empreinte est NOTÉE, l'abandon de son remplissage DIFFÉRÉ à la passe
+  // (`traiterAbandons`) : une renaissance dans la même tâche l'annule.
+  if (residenceImages !== null && abandonsDifferes.indexOf(s.img) < 0) abandonsDifferes.push(s.img)
+  if (sabotageImage.abandonImmediat) traiterAbandons()
   majCompositeImages()
+}
+
+/**
+ * LES ABANDONS DIFFÉRÉS (garde T3b, m2 puis passe 2) : pour chaque empreinte
+ * notée à une mort, si plus AUCUNE image vivante ne la porte, son remplissage en
+ * cours est abandonné (octets décodés lâchés, sortie de la file où il passait
+ * devant les visibles). Le niveau AFFICHÉ, lui, reste (⌘Z). Une boucle sur les
+ * images vivantes (≤ 128) par empreinte notée — seulement après des morts.
+ */
+function traiterAbandons(): void {
+  const res = residenceImages
+  for (let i = 0; i < abandonsDifferes.length; i++) {
+    const img = abandonsDifferes[i]!
+    let portee = false
+    for (const x of imagesDuDoc) {
+      if (x.img === img) {
+        portee = true
+        break
+      }
+    }
+    if (!portee) res?.abandonner(img)
+  }
+  abandonsDifferes.length = 0
 }
 
 /** Le document est vidé (`viderDocument`) : toutes les mailles et tous les
@@ -2805,6 +2930,7 @@ function viderImagesRendu(): void {
   }
   maillesImages.clear()
   imagesDuDoc.clear()
+  abandonsDifferes.length = 0
   residenceImages?.vider()
   majCompositeImages()
 }
@@ -26243,6 +26369,12 @@ app.canvas.addEventListener('webglcontextlost', (e) => {
 app.canvas.addEventListener('webglcontextrestored', () => {
   tiles.clear()
   stack.contexteRestaure()
+  // IMAGES (T3b) : les vignettes re-téléversées depuis leur copie CPU dans cette
+  // tâche, les niveaux hauts oubliés (redemandés par la passe), et le
+  // préchauffage de `generateMipmap` refait — il appartenait au contexte perdu.
+  residenceImages?.contexteRestaure()
+  mipmapsPrechauffes = false
+  if (imagesDuDoc.size > 0) prechaufferMipmapsImages()
   camera.dirty = true
   // Les invalidations TOUJOURS (une perte pendant `await app.init`, avant notre
   // écouteur, n'a été vue que de Pixi) ; le toast et le bandeau seulement si la
@@ -29362,6 +29494,11 @@ app.ticker.add(() => {
     // cas que le HUD de Reda ne savait pas dire (constat n°23 § 5a).
     loupeSource: loupePireEtendue > loupePireA ? 2 : loupePireSource,
     loupeVus,
+    // IMAGES (T3b) : trois NOMBRES tenus par la résidence (compteurs, aucune
+    // boucle) ; `-1` = aucune image n'a encore été rendue.
+    imagesResidentes: residenceImages?.residentes ?? -1,
+    imagesOctets: residenceImages?.octetsNiveaux ?? 0,
+    imagesBudget: residenceImages?.budgetOctets ?? 0,
   })
 })
 
@@ -29580,7 +29717,7 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
   // flux qu'une image à transparence demande) : sinon elles seraient rendues à
   // la pose de l'écran. Le NIVEAU reste celui de l'écran — la préparation d'un
   // niveau à la densité d'export est T7.
-  rendreImages()
+  rendreImages(true)
   if (useChunks) {
     stack.layout(camera)
     // LOD des entrées DÉJÀ cuites, au mieux et sous plafond. Le cas courant n'en
@@ -36520,6 +36657,12 @@ app.ticker.add(
       rangements: sondeImages.rangements,
       relaches: sondeImages.relaches,
       fentes: sondeImages.fentes,
+      prechauffages: prechauffagesMipmaps,
+      captureAbsentes: sondeImages.captureAbsentes,
+      captureSousDensite: sondeImages.captureSousDensite,
+      derniereCaptureAbsentes: [...sondeImages.derniereCaptureAbsentes],
+      derniereCaptureSousDensite: [...sondeImages.derniereCaptureSousDensite],
+      abandonsDifferes: abandonsDifferes.length,
       residence: residenceImages?.etat() ?? null,
       mailles: [...imagesDuDoc].map((s) => {
         const mi = maillesImages.get(s)
