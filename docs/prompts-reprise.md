@@ -1,5 +1,16 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-05 (~07:30) — « COUVERTS ? » REJOUÉS + A89 CORRIGÉ (gomme en régime exact) + CALQUE-IMAGE T3 EN COURS — pointe vague10-theme = ce commit (dernier src = d67c933) ; 4180 = d67c933
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ couverts + A89 du 05/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT** :
+> - **Rejeu des « couverts ? »** (d67c933) : A6/A13, A33, A61 CLOS ; A84 tranche 1 couvert ; **A39 RESTE OUVERT (MAJEUR)** — `a39-releve.mjs` : la lame perd encore de l'encre (2 675/10 008 coupes), le lasso aussi (6 205/10 481). Banc de persistance : attente du bandeau mise à jour (forme courte depuis 9a2336c) → 118/0.
+> - **A89 = d67c933** (worktree `.claude/worktrees/a89`) : `gomme-regle` cas X (×10¹⁵, encre d'un ancêtre en arête) rouge depuis de436de (A69, bissecté) — l'aperçu effaçait, le relâché rendait 14 755 px. L'arête se range au champ du nœud de son ancre ; l'ancre retient son nœud ; un champ de nœud vide ne fige plus la vignette. **Dette A89b MAJEURE** : X bis (surligneur plus récent de l'ancêtre sur l'arête) 28 → 148 de luminance — l'ordre ENTRE champs de nœud, chantier à concevoir avant les testeurs. Garde 2 passes. Leçon 231.
+> - **Calque-image T3 EN COURS** : agent implémenteur (worktree `.claude/worktrees/t3-image`, branche `t3-image-rendu`), arrêté par la limite d'usage à 07:29 (reprise 08:10). Diff ~1 300 lignes (`src/images/rendu.ts`, `geometrie.ts`, main/layers), tsc vert ; `banc:image-rendu` 15 OK (fidélité ×1→×10¹², bords, Distort, bicubique) ; reste : ordre, perte de contexte, contre-preuve, garde. Copie de sûreté : `…/63b2c6a6-…/scratchpad/t3/t3-wip-0729.patch`. Ses serveurs : 4271-4273.
+>
+> **ENSUITE** : finir T3 (relancer l'implémenteur, garde, banc, commit) → **A89b + A39** (MAJEURS, critère § 6 bis) → ColorDrop T4 → encre sous la pointe → interface → Dégradé → dossier de gate. L'extension Chrome s'est déconnectée à 02:00 : les gestes en vrai Chrome reprennent quand elle revient.
+
 > # ✅ 2026-11-05 (~02:00) — A4 VU DANS LE VRAI CHROME + A5 CORRIGÉ (gomme pixel sur un trait verrouillé) + CRITÈRE DE PROPRETÉ — session 63b2c6a6, pointe vague10-theme = ce commit (dernier src = 06d644f) ; 4180 = f1adfd3
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ A5 du 05/11 en tête de `docs/prompts-reprise.md`. »
