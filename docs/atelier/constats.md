@@ -50,7 +50,7 @@ re-tessellations par frame sans fin ; coût : `bornesVue` alloue un petit tablea
 ancêtre quand les nœuds sont entrelacés (passe de `refreshVisible` seulement).
 
 **MAJEUR** (ordre proposé) —
-- A5 gomme pixel sans effet sur un trait verrouillé (à rejouer avec A4).
+- A5 gomme pixel sans effet sur un trait verrouillé — **REPRODUIT puis CORRIGÉ (05/11, tranche A5)** : joué dans le vrai Chrome (×0,5 et ×2,6·10¹³). Résidus nommés : Alpha Lock + verrou d'épaisseur reste « devant tout » hors gomme pixel ; en vue dense (champ lointain couvert) le trou d'un verrouillé ne se voit pas (aperçu et relâché cohérents) ; dette **A88** : un verrouillé translucide monté fend le flux et le recolle à chaque passage au bord de la vue (copie + recuisson budgétée, pas par frame).
 - A3 vignette de calque vide dès qu'il y a de l'encre en zoom profond (`layers.ts:2780`, `:2933` — toujours là).
 - A84 tranche 2 : un vrai DÉPLACEMENT au lasso perd les coins effilés le long du bord (coupe exacte à concevoir).
 - A24 QuickShape classe un cercle de 17 px en carré.
@@ -75,7 +75,7 @@ proposer) · A83 · A85 · A86 (2)-(4) · A39 · soupçon. Bancs : A58 (console 
 | A2 | 29/09 | enquête T4 | Encre d'un nœud ANCÊTRE (tracée moins zoomé, puis on plonge) : l'aperçu creuse, le relâché referme | la planification ne regarde que le nœud de naissance ; il faut `noeudsActifs()` comme le lasso | à faire (tranche 4b) — probable cas réel d'artiste |
 | A3 | 29/09 | Reda (test) | Vignette du calque vide dès qu'il a de l'encre en zoom profond | `layers.ts:1856` : `if (sc.chunksParNoeud.size > 0) continue` — plus jamais rafraîchie | proposition à Reda : vignette = contenu au niveau de zoom courant |
 | A4 | 29/09 | enquête T4 | Trait à épaisseur verrouillée né en profondeur : INVISIBLE (0 px vs 50 389 à la racine) | `tessOptionsFor` : `drawZoom` local / `camera.zoom` de racine (n°50), facteur écrasé à 1e-9 | à faire |
-| A5 | 29/09 | enquête T4 | Gomme pixel sans effet sur un trait verrouillé, même à la racine (aperçu et bande) | mesh du trait verrouillé à profondeur `null` | à faire |
+| A5 | 29/09 | enquête T4 | Gomme pixel sans effet sur un trait verrouillé, même à la racine (aperçu et bande) | mesh du trait verrouillé à profondeur `null` | **corrigé** (05/11) : `verrouAuChamp` — profondeur de l'`order` écrite et place au champ (voie de la loupe, A69) ; champ lointain : sans test + AlphaFilter (état d'avant) ; Alpha Lock exclu ; `banc:gomme-verrou-epaisseur` 18/0, témoin 64 → 64 ; trois passes de garde ; leçon n°230 ; dette A88 |
 | A6 | 29/09 | enquête T4 | Morsure INTÉRIEURE à fort grossissement : l'aperçu creuse, le relâché referme | réserve connue n°161 | à faire |
 | A7 | 29/09 | enquête T4 | Leçon n°52 : « le backbuffer n'a pas de depth » est faux ici (depth 24 bits mesuré) | — | note à ajouter à la leçon |
 | A8 | 29/09 | enquête T4 | Éditer `src/` recharge par HMR toute page ouverte sur le serveur de dev (bancs, onglet de Reda) | Vite | **l'atelier peint sur un BUILD servi à part** (`vite build` + `vite preview`), rebâti après chaque correctif |

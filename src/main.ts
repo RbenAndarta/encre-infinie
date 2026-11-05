@@ -2081,9 +2081,9 @@ const coupesHorsChamp = new Map<StrokeRec, ChunkField>()
  *
  * Les trois décisions qu'elle centralise, et leur pourquoi :
  *
- * 1. PROFONDEUR — `depthFor(order)` dès que le trait GLISSE, `null` sinon
- *    (« devant tout », le comportement historique du verrou d'épaisseur et du
- *    legacy). Un trait qui glisse a quitté le champ de chunks, donc le depth
+ * 1. PROFONDEUR — `depthFor(order)` dès que le trait GLISSE, est sous LOUPE ou
+ *    porte le verrou d'épaisseur en chunké (`verrouAuChamp`, A5), `null` sinon
+ *    (« devant tout », le comportement du legacy et de l'Alpha Lock verrouillé). Un trait qui glisse a quitté le champ de chunks, donc le depth
  *    buffer où les gommes pixel creusent leur trou ; sans elle, il revient
  *    entier le temps du geste.
  * 2. MASQUE — une bande de gomme qui glisse ne peint RIEN et GRAVE sa
@@ -2115,6 +2115,22 @@ const coupesHorsChamp = new Map<StrokeRec, ChunkField>()
  * `selTint` est toujours nul et l'expression rend son `color`. Un paramètre
  * serait exactement la divergence que cette porte supprime.
  */
+/**
+ * A5 — UN TRAIT À ÉPAISSEUR VERROUILLÉE PREND LA VOIE DE LA LOUPE : profondeur
+ * de son `order`, écrite, et sa place dans le champ de son (calque, nœud). Les
+ * quatre sites qui en décident (`poserMeshDeTrait`, `rangerMesh`,
+ * `replacerApresOrdre`, la bascule de `farMode`) lisent CE prédicat.
+ *  - chunké seulement : en `?legacy=1` la gomme pixel est inerte (n°95) ;
+ *  - jamais une bande (une bande vive n'est jamais verrouillée) ;
+ *  - jamais sous ALPHA LOCK : son blend lit la destination et il reste au
+ *    conteneur des meshes — tester la profondeur l'y cacherait sous toute encre
+ *    plus récente, translucides compris (dette T3). Il reste « devant tout » et
+ *    hors du jeu de la gomme pixel, comme avant : résidu nommé d'A5.
+ */
+function verrouAuChamp(s: StrokeRec): boolean {
+  return useChunks && s.thicknessLocked && !s.erase && !s.alphaLocked
+}
+
 function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
   // TRAIT DOUX (D1) : sa propre porte, qui ne lit du ruban que l'étendue de la
   // loupe. Tout ce qui suit (masque, profondeur, filtre d'opacité) est une
@@ -2148,7 +2164,19 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
    * loupe prend donc exactement la même voie que le glissement — le seul
    * précédent éprouvé de « ce trait quitte le champ mais reste dans le jeu ».
    */
-  const horsChamp = s.dragging || s.loupe
+  /**
+   * A5 — LE VERROU D'ÉPAISSEUR EST HORS CHAMP POUR TOUJOURS, ET IL ÉTAIT HORS DU
+   * JEU DE LA GOMME. Son mesh se posait sans profondeur (« devant tout ») : la
+   * gomme pixel creuse le depth buffer, donc elle n'avait AUCUN effet sur lui —
+   * ni l'aperçu, ni la bande gardée au relâché (la matérialisation le refuse :
+   * « épaisseur verrouillée », la bande reste et c'est sa profondeur qui doit
+   * effacer). Il prend donc la voie de la loupe et du glissement : profondeur de
+   * son `order`, écrite, et sa PLACE dans le champ (`rangerMesh`). Chunké
+   * seulement : en `?legacy=1` la gomme pixel est inerte par construction (leçon
+   * n°95) et le trait verrouillé y reste exactement celui d'avant. Le prédicat
+   * est UN (`verrouAuChamp`) : quatre sites le lisent (leçon n°66).
+   */
+  const horsChamp = s.dragging || s.loupe || verrouAuChamp(s)
   /**
    * 2b (T4) — LE TRAIT N'EST PAS PASSÉ À `meshFromGeo` POUR UNE ARÊTE, ET C'EST
    * SON CONTRAT QUI LE DIT : le paramètre existe pour porter le GRAIN et
@@ -2326,15 +2354,29 @@ function encadrerSiVerrou(s: StrokeRec, m: Container): void {
  *    de sous la pointe le temps que les tuiles le recuisent. Il reste dans le
  *    conteneur des meshes, visible par-dessus les tuiles, comme avant ; la
  *    bascule de `farMode` en plein geste le déplace (`refreshVisible`) ;
- *  - le verrou d'épaisseur et le reste des meshes ordinaires.
+ *  - le reste des meshes ordinaires.
+ * Le VERROU D'ÉPAISSEUR, lui, se range désormais AU CHAMP comme la loupe (A5),
+ * sauf sous ALPHA LOCK (`verrouAuChamp`) :
+ * il n'y revient jamais, mais la gomme pixel ne le mordait pas tant qu'il
+ * restait « devant tout ». Même exception du champ lointain que le glissement.
  * L'ÈRE du trait (A40) vaut partout : un mesh individuel d'un calque à planchers
  * se range dans le groupe de son ère — l'encre d'avant un plancher sous la bande
  * qui ne la mord pas, une bande à plancher en tête de son ère et non du calque.
  */
 function rangerMesh(s: StrokeRec): void {
   const m = s.mesh!
-  if (useChunks && !s.erase && !s.alphaLocked && (s.loupe || (s.dragging && !farMode))) {
+  const verrou = verrouAuChamp(s) && !s.dragging
+  if (useChunks && !s.erase && !s.alphaLocked && (s.loupe || ((s.dragging || verrou) && !farMode))) {
     const champ = stack.fieldFor(s.layerId, s.nd ?? 0)
+    if (verrou) {
+      m.state.depthTest = true
+      m.state.depthMask = true
+      // Au champ, l'opacité en DIRECT (la profondeur écrite dédoublonne) ;
+      // retour du champ lointain : le filtre posé là-bas s'en va.
+      // (Testé avant d'écrire : le setter alloue un `FilterEffect` même pour null.)
+      if (m.filters) m.filters = null
+      m.alpha = s.alpha
+    }
     if (s.alpha < 1) {
       // Une coupure tenue ailleurs (autre champ) est rendue d'abord.
       const avant = coupesHorsChamp.get(s)
@@ -2348,6 +2390,31 @@ function rangerMesh(s: StrokeRec): void {
     return
   }
   relacherCoupe(s)
+  /**
+   * A5, garde du 05/11 — LE VERROU EN CHAMP LOINTAIN NE TESTE PAS. Les tuiles y
+   * couvrent et `setFarHidden` éteint le champ : les bandes gardées n'y gravent
+   * plus rien, alors que l'aperçu de gomme vive grave toujours (index 0 du calque
+   * actif). Tester ici creuserait le trait à l'aperçu et le rendrait ENTIER au
+   * relâché — le sens interdit de « jamais moins effacé que l'aperçu ». Il
+   * redevient donc « devant tout », sans trou, comme avant A5 : en vue dense, le
+   * trou d'un verrouillé ne se voit pas (limite nommée). La bascule de `farMode`
+   * le re-range (`refreshVisible`), donc l'état suit dans les deux sens.
+   */
+  if (verrou) {
+    m.state.depthTest = false
+    m.state.depthMask = false
+    /**
+     * Et SANS profondeur écrite, rien ne dédoublonne les primitives du ruban :
+     * une opacité directe re-saturerait un translucide (`1 − (1 − α)ⁿ`, le
+     * marqueur qui virait au NOIR d'A68). Il reprend donc l'AlphaFilter d'avant
+     * A5 — rendu dans une texture sans profondeur, il est aussi sourd à l'aperçu
+     * de gomme vive, ce qui garde la propriété ci-dessus. Garde du 05/11, passe 2.
+     */
+    if (s.alpha < 1) {
+      m.alpha = 1
+      m.filters = [alphaFilterFor(s.alpha)]
+    }
+  }
   m.zIndex = s.order
   const ere = stack.ereDe(s)
   const masque = s.erase && (s.dragging || s.loupe)
@@ -2419,7 +2486,7 @@ function replacerApresOrdre(s: StrokeRec): void {
   }
   m.zIndex = s.order
   if (m.parent === null) return
-  if (s.dragging || s.loupe) {
+  if (s.dragging || s.loupe || verrouAuChamp(s)) {
     const sh = meshShader(m)
     if (sh !== null) grainMeshDepth(sh, Chunk.depthFor(s.order))
   }
@@ -5794,7 +5861,7 @@ function refreshVisible(): void {
   // tuiles dedans). Un zoom pendant le geste la fait changer : on le re-range.
   // Une comparaison par passe ; le parcours, à la seule bascule.
   if (farMode !== farAvant && useChunks) {
-    for (const s of mounted) if (s.dragging && s.mesh !== null && !estDoux(s)) rangerMesh(s)
+    for (const s of mounted) if ((s.dragging || verrouAuChamp(s)) && s.mesh !== null && !estDoux(s)) rangerMesh(s)
   }
   if (!farMode) {
     for (const nd of noeuds) {

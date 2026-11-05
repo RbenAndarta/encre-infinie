@@ -1911,7 +1911,11 @@ export class LayerStack {
    * Les meshes INDIVIDUELS (traits à épaisseur verrouillée, aperçus de découpe
    * en attente) sont éteints le temps du rejeu : ils ne vivent pas dans un champ
    * et se montreraient donc d'emblée, entiers, dès la première image. Leur
-   * absence est une divergence NOMMÉE dans le panneau, pas un oubli.
+   * absence est une divergence NOMMÉE dans le panneau, pas un oubli. (Depuis
+   * A5, un verrouillé chunké hors champ lointain est rangé DANS le champ de son
+   * calque : il s'absente avec le champ mis de côté par le troc, et revient
+   * intact avec lui ; seuls ceux du conteneur des meshes — champ lointain,
+   * Alpha Lock — passent encore par cette extinction.)
    *
    * Les MASQUES de gomme en cours de déplacement s'éteignent pour la raison
    * SYMÉTRIQUE : eux ne montreraient rien, ils CREUSERAIENT — un trou

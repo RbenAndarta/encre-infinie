@@ -167,7 +167,8 @@
     "banc:stage-repos": "node bancs/banc-stage-repos.mjs",
     "banc:cache-scene": "node bancs/banc-cache-scene.mjs",
     "mcp": "node serveur/mcp.js",
-    "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js"
+    "mcp:check": "npx tsc --noEmit --strict --allowJs --checkJs --target es2022 --module nodenext --moduleResolution nodenext serveur/*.js",
+    "banc:gomme-verrou-epaisseur": "node bancs/banc-gomme-verrou-epaisseur.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
