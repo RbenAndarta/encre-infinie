@@ -32,7 +32,12 @@ A74 db1a129 (+ A74c) · A75 67c8fb9 · A76 a2620b4 · A79 5f4fdfd · A81 7a5c7d2
   corrigée → 118/0.
 - **A39 RESTE OUVERT (MAJEUR)** — `docs/atelier/a39-releve.mjs` sur le code actuel (géométrie v2 comprise) : la lame
   perd encore de l'encre sur 2 675 coupes sur 10 008 (médiane 64 px² à s = 8 px, pire 386 px²), le lasso sur 6 205
-  sur 10 481 (chemin transverse surtout). La géométrie v2 n'a pas retiré le défaut.
+  sur 10 481 (chemin transverse surtout). ⚠️ Ce relevé construit ses options SANS `echantillonnage: 2` : il mesure
+  les ANCIENS traits (v1). Rejoué en v2 (traits neufs, variante `scratchpad/couverts/a39-v2.mjs`) : pire réduit
+  (lasso 416 → 120 px², lame 386 → 92 px²) mais coupes fautives aussi nombreuses (lame 3 667/10 136, lasso 5 908/11 457,
+  médiane ~12 px²) et présentes LOIN du départ (s = 50 px : 591 au lasso) — donc pas seulement le bulbe de départ.
+  Réplique hors moteur (son propre avertissement : le « chemin transverse » peut en être un artefact) → à MESURER DANS LE
+  MOTEUR (capture d'écran avant/après coupe) avant tout remède. Reste MAJEUR.
 - A84 tranche 1 : couvert par `banc:lasso-retour` (inchangé) ; la tranche 2 reste ouverte.
 
 Énoncé d'origine — **Couvert ? (à rejouer avant de rayer)** — A6 et A13 : la règle « au relâché, jamais moins effacé que l'aperçu »
