@@ -1,5 +1,18 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ✅ 2026-11-05 (~10:30) — CALQUE-IMAGE T3a LIVRÉ (l'image s'affiche, ×1 → ×10¹²) + MÉNAGE (worktrees, bancs prose/gomme-echelle/mode-ligne verts) — pointe vague10-theme = ce commit (dernier src = 8b45812) ; 4180 = 8b45812
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ✅ T3a du 05/11 en tête de `docs/prompts-reprise.md`. »
+>
+> **FAIT depuis le bandeau précédent** :
+> - **T3a = 8b45812** (agent implementeur-canvas, worktree `t3-image`) : maille à shader, régimes matériel/ancré, filtres Lisse/Net/Bicubique, résidence par niveaux, place d'ordre opaque/flux/Alpha Lock/legacy. `banc:image-rendu` 60/0, 14 CP ; voisins identiques. Garde 3 passes (B1 redemande sans fin, B2 fente au bord de la vue, B3/B3-bis gel en plein trait puis en plein zoom). Leçon 232.
+> - **Ménage** : 51 worktrees retirés (archives `.git/sauvegardes-worktrees/2026-11-05/` + LISEZMOI ; restent `ct2` non poussée, `t3-image`, `docs`) ; `banc:prose` 1226/0 (cible « valeur » alignée sur le juge), `gomme-echelle` 17/0 (témoin confronté au pilote cb5d688), `mode-ligne` 32/0 (neutre à ≤ 0,25 px : le lissage v2 dépend de l'heure des événements) ; A39 rejoué en v2 (pire réduit, fautives nombreuses, à mesurer dans le moteur).
+> - ⚠️ La branche annexe `t3-image-rendu` sur GitHub porte le WIP a8a741f de l'agent (poussée refusée non fast-forward, jamais de --force) ; le travail est sur vague10-theme.
+>
+> **GESTE DE REDA sur 4180** (pas encore de bouton d'import : c'est T5) — dans la console : `r = await __encre.images.importer(<base64 d'un JPEG>, 'p.jpg', 'image/jpeg')` puis `__encre.poserImage({ img: r.img, m: [0.24,0,-484, 0,0.24,-363, 0,0,1] })` ; la photo apparaît ; dessiner dessus, gommer, ⌘Z, zoomer loin sur un bord.
+>
+> **ENSUITE** (critère § 6 bis) : **T3b** (bandes de téléversement, budget/LRU — avant T5) → T4 (champ lointain) → T5 (import à la main) ; **A89b** (ordre entre champs de nœud) et **A39** (coupe qui perd de l'encre, à mesurer dans le moteur) — MAJEURS ; puis ColorDrop T4 (patch rangé `docs/atelier/en-attente/`), encre sous la pointe, interface, Dégradé, dossier de gate. L'extension Chrome est déconnectée depuis 02:00 (gestes en vrai Chrome en attente). Node refuse le port 4190 au `fetch`.
+
 > # ✅ 2026-11-05 (~07:30) — « COUVERTS ? » REJOUÉS + A89 CORRIGÉ (gomme en régime exact) + CALQUE-IMAGE T3 EN COURS — pointe vague10-theme = ce commit (dernier src = d67c933) ; 4180 = d67c933
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ couverts + A89 du 05/11 en tête de `docs/prompts-reprise.md`. »
