@@ -96,6 +96,21 @@ QuickMenu) attend sa refonte, et le gate ressenti de Reda n'a pas eu lieu.
 7. **Outil Dégradé** G0-G9.
 8. **Dossier de gate** (arbitrages, gestes en langage courant) → les 10 minutes de ressenti de Reda → P7.
 
+## 6 bis. Le critère de PROPRETÉ — la porte de P7 (Reda, 05/11)
+
+« Avant d'aller chercher des bêta-testeurs il faut que le produit soit propre. » P7 ne s'ouvre que lorsque TOUT ceci
+est vrai, vérifié et écrit dans le dossier de gate :
+
+1. **Registre** : 0 BLOQUANT et 0 MAJEUR ouvert dans `constats.md` ; les « couverts ? » rejoués et rayés ou rouverts ;
+   chaque mineur corrigé OU accepté nommément dans le dossier de gate (jamais oublié).
+2. **Chaque outil joué par Claude dans le vrai Chrome** (autorisé le 05/11), à ×1 ET en zoom profond (≥ ×10¹²), y
+   compris en vue dense : brosses, gomme (pixel et trait), lasso/sélection/transformation, pot, texte, guides,
+   ajustements, calques, image, export/import, undo/redo. Un geste qui ne marche pas = constat MAJEUR.
+3. **Console propre** sur une séance type (aucune erreur, aucun avertissement répété).
+4. **Aucun bouton mort, aucun état sans sortie** (règle UX de Reda) ; habillage à parité Procreate.
+5. **Bancs verts** (les rouges préexistants — gomme-echelle, mode-ligne — réparés ou leur prémisse corrigée).
+6. **Ménage** : worktrees anciens supprimés, banc de prose réparé.
+
 ## 7. P7 — vers les testeurs (inchangé, rien n'a bougé depuis le 02/10)
 
 Décisions produit de Reda (compte, abonnement, galerie hébergée) ; étape 2 du plan (fluidité avec beaucoup de
