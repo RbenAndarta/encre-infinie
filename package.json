@@ -162,6 +162,7 @@
     "banc:t0-images": "node bancs/t0-images.mjs",
     "banc:images-magasin": "node bancs/banc-images-magasin.mjs",
     "banc:image-document": "node bancs/banc-image-document.mjs",
+    "banc:image-rendu": "node bancs/banc-image-rendu.mjs",
     "banc:avertissements-pixi": "node bancs/banc-avertissements-pixi.mjs",
     "banc:premiere-frame": "node bancs/banc-premiere-frame.mjs",
     "banc:stage-repos": "node bancs/banc-stage-repos.mjs",

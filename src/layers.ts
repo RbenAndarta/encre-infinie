@@ -1191,6 +1191,24 @@ export class LayerStack {
   private douxExige = false
 
   /**
+   * LE DOCUMENT PORTE DES IMAGES (calque-image T3, spec § 2.3-4) — ou plus aucune.
+   * Une image se rend dans le champ de son calque, à la PROFONDEUR de son `order` :
+   * l'encre plus récente la recouvre, la gomme pixel la troue. Le chemin direct
+   * rend au backbuffer, sans profondeur fiable (leçon n°52) : une photo seule dans
+   * un document à un calque y passerait PAR-DESSUS le dessin qu'on fait dessus.
+   * Elle exige donc le composite, par la STRUCTURE et non par un drapeau « Ever »
+   * (leçon n°79) : l'hôte passe `images vivantes > 0`, tenu aux seules portes de
+   * naissance et de mort des images (naissance, suppression, résurrection, document
+   * vidé — le motif de `noteInk`). Ne bascule qu'au changement.
+   */
+  exigerCompositeImages(v: boolean): void {
+    if (v === this.imagesExige) return
+    this.imagesExige = v
+    this.syncMode()
+  }
+  private imagesExige = false
+
+  /**
    * AUTOUR DE L'EXTRACTION D'UNE VIGNETTE (D3′a) : `true` juste avant, `false`
    * juste après. Une extraction rend la racine du calque dans une cible SANS
    * profondeur : une tuile de calque y passerait sur l'encre plus récente qu'elle
@@ -3411,6 +3429,7 @@ export class LayerStack {
       this.lockEver ||
       this.eraseEver ||
       this.douxExige ||
+      this.imagesExige ||
       /**
        * T5 — UN EFFET RASTER EXIGE LE COMPOSITE, et il l'exige de deux façons.
        *

@@ -19,14 +19,18 @@
  */
 
 /** Ce que le fil principal demande. `texel` : la couleur d'UN texel de l'image
- * orientée (banc ; la pioche fine de T6 lira la même chose). */
+ * orientée (banc ; la pioche fine de T6 lira la même chose). `niveau` (T3) : un
+ * NIVEAU d'affichage — l'image orientée réduite à `lw × lh`, en octets RVBA
+ * PRÉMULTIPLIÉS (ce que le mélange de la cible attend, spec § 6.2). */
 export type DemandeDecodeur =
   | { id: number; quoi: 'analyser'; blob: Blob }
   | { id: number; quoi: 'texel'; blob: Blob; x: number; y: number }
+  | { id: number; quoi: 'niveau'; blob: Blob; lw: number; lh: number }
 
 export type ReponseDecodeur =
   | { id: number; ok: true; quoi: 'analyser'; type: string; w: number; h: number; orientation: number; opaque: boolean; vignette: Blob }
   | { id: number; ok: true; quoi: 'texel'; rgba: [number, number, number, number] }
+  | { id: number; ok: true; quoi: 'niveau'; lw: number; lh: number; rgba: ArrayBuffer }
   | { id: number; ok: false; raison: string }
 
 /** Côté de la vignette, en px (spec § 3.5 ; ~200 Ko au pire en PNG). */
@@ -39,7 +43,7 @@ const BANDE = 128
 // `lib` du projet = DOM : le Worker est typé à la main, au minimum dont il se sert.
 const portee = self as unknown as {
   onmessage: ((ev: MessageEvent<DemandeDecodeur>) => void) | null
-  postMessage(m: ReponseDecodeur): void
+  postMessage(m: ReponseDecodeur, transfert?: Transferable[]): void
 }
 
 let canevas: OffscreenCanvas | null = null
@@ -210,11 +214,51 @@ async function texel(id: number, blob: Blob, x: number, y: number): Promise<Repo
   }
 }
 
+/**
+ * UN NIVEAU D'AFFICHAGE (calque-image T3 ; spec § 3.4-3.6). L'original décodé
+ * UNE fois, réduit DEPUIS le bitmap décodé (T0 § 8-2 : la réduction au décodage
+ * est plus lente et plus gourmande sur Chrome), dessiné dans LE canevas du Worker
+ * (leçon n°170 : aucun canevas par image), lu en octets puis PRÉMULTIPLIÉ ici —
+ * `getImageData` rend de l'alpha droit, et un bilinéaire sur de l'alpha droit
+ * frange de noir le bord d'un PNG détouré. Les octets partent en TRANSFERT (zéro
+ * copie) : c'est la source « octets » de T0, la seule mesurée sans surface
+ * système (20 000 textures sans perte de contexte, journal A30).
+ */
+async function niveau(id: number, blob: Blob, lw: number, lh: number): Promise<ReponseDecodeur> {
+  const bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
+  let red: ImageBitmap | null = null
+  try {
+    const source = bm.width === lw && bm.height === lh
+      ? bm
+      : (red = await createImageBitmap(bm, { resizeWidth: lw, resizeHeight: lh, resizeQuality: 'high' }))
+    const c = dessin(lw, lh)
+    c.clearRect(0, 0, lw, lh)
+    c.drawImage(source, 0, 0)
+    const d = c.getImageData(0, 0, lw, lh).data
+    for (let k = 0; k < d.length; k += 4) {
+      const a = d[k + 3]!
+      if (a === 255) continue
+      d[k] = Math.round((d[k]! * a) / 255)
+      d[k + 1] = Math.round((d[k + 1]! * a) / 255)
+      d[k + 2] = Math.round((d[k + 2]! * a) / 255)
+    }
+    return { id, ok: true, quoi: 'niveau', lw, lh, rgba: d.buffer as ArrayBuffer }
+  } finally {
+    bm.close()
+    red?.close()
+  }
+}
+
 portee.onmessage = (ev) => {
   const q = ev.data
-  const r = q.quoi === 'analyser' ? analyser(q.id, q.blob) : texel(q.id, q.blob, q.x, q.y)
+  const r =
+    q.quoi === 'analyser'
+      ? analyser(q.id, q.blob)
+      : q.quoi === 'niveau'
+        ? niveau(q.id, q.blob, q.lw, q.lh)
+        : texel(q.id, q.blob, q.x, q.y)
   r.then(
-    (rep) => portee.postMessage(rep),
+    (rep) => portee.postMessage(rep, rep.ok && rep.quoi === 'niveau' ? [rep.rgba] : []),
     (err: unknown) => portee.postMessage({ id: q.id, ok: false, raison: `décodage impossible (${err instanceof Error ? err.message : String(err)})` }),
   )
 }

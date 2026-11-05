@@ -270,6 +270,23 @@ export class MagasinImages {
     return { originaux, absents }
   }
 
+  /**
+   * UN NIVEAU D'AFFICHAGE de l'image orientée (T3) : `lw × lh` texels RVBA
+   * PRÉMULTIPLIÉS, décodés dans le Worker — depuis la VIGNETTE rangée (≤ 256 px,
+   * un PNG de quelques Ko : l'image s'affiche vite, jamais de trou) ou depuis
+   * l'ORIGINAL. `null` : original introuvable, ou le document a changé pendant
+   * le décodage (son jeton, comme l'import : le niveau appartient au document qui
+   * l'a demandé). Une demande à la fois, derrière les imports (la file du Worker).
+   */
+  async niveau(img: string, lw: number, lh: number, depuisVignette: boolean): Promise<{ lw: number; lh: number; rgba: Uint8Array } | null> {
+    const jeton = this.jeton
+    const r = await this.lire(img)
+    if (r === null || jeton !== this.jeton) return null
+    const t = await this.decodeurVivant().demander({ quoi: 'niveau', blob: depuisVignette ? r.vignette : r.octets, lw, lh })
+    if (jeton !== this.jeton || !t.ok || t.quoi !== 'niveau') return null
+    return { lw: t.lw, lh: t.lh, rgba: new Uint8Array(t.rgba) }
+  }
+
   /** La couleur d'UN texel de l'image orientée (banc ; pioche fine de T6). */
   async texel(img: string, x: number, y: number): Promise<[number, number, number, number] | null> {
     const r = await this.lire(img)

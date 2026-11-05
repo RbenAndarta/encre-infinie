@@ -543,8 +543,9 @@ import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './ap
 import { aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
   DEBUTS_QUAD, anneauImage, bornesImage, composerHomographie, composerLineaire, normaliserHomographie,
-  raisonImageInvalide, sansZeroNegatif,
+  poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
+import { MailleImage, ResidenceImages, prechaufferMipmaps } from './images/rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1455,6 +1456,38 @@ let aplatsVivants = 0
  * que là).
  */
 let douxVivants = 0
+/**
+ * LES IMAGES VIVANTES du document (calque-image T3), non supprimées, tous nœuds
+ * confondus — la porte du rendu des images (`rendreImages`) : vide, la passe sort
+ * sur une lecture de taille et la frame est celle d'avant (leçon n°191). Un
+ * ENSEMBLE et pas un compteur : la passe les parcourt (128 au plus, `IMAGES_MAX`),
+ * jamais `strokes[]`. Mêmes écrivains, et seulement eux, que `aplatsVivants` : la
+ * naissance (`addImage`, seule porte d'une image), `removeStroke` /
+ * `restoreStroke` (seuls écrivains de `deleted`), `viderDocument`. C'est aussi lui
+ * qui EXIGE le composite (`stack.exigerCompositeImages`). En tête de module : lu
+ * par `removeStroke`, que l'historique appelle (leçon n°11).
+ */
+const imagesDuDoc = new Set<ImageRec>()
+/** La MAILLE de chaque image montrée (`rendreImages`) — jamais `s.mesh`, que les
+ * chemins des traits posent et détruisent (`layoutStroke`, `unmountStroke`). */
+const maillesImages = new Map<ImageRec, MailleImage>()
+/** Les niveaux décodés, par empreinte — créée à la première passe (le magasin est
+ * déclaré plus bas dans le module). */
+let residenceImages: ResidenceImages | null = null
+/** Le préchauffage de `generateMipmap` (T0 § 8-3) : une fois par session. */
+let mipmapsPrechauffes = false
+/** La pose et la vue de travail de la passe — réutilisées, jamais allouées par frame. */
+const poseImage = poseImageVide()
+const vueImage: VueImage = { x: 0, y: 0, zoom: 1, cos: 1, sin: 0, w: 0, h: 0 }
+/**
+ * CONTRE-PREUVES de banc (`__encre.imageSabotage`) : `materiel` force le régime
+ * matériel à tout grossissement (le bord de texel doit alors tomber à ×10⁶) ;
+ * `sansCoupure` range une image à transparence dans le flux SANS couper ses chunks
+ * (un surligneur plus ancien doit alors passer PAR-DESSUS elle).
+ */
+const sabotageImage = { materiel: false, sansCoupure: false }
+/** Sonde de coût : la plus longue passe d'images depuis la dernière lecture. */
+const sondeImages = { passeMaxMs: 0, poses: 0 }
 
 /**
  * COMPRESS ZINDEXES (vague 6, T12) — la commande de maintenance qui rend au
@@ -2458,6 +2491,246 @@ function relacherCoupe(s: StrokeRec): void {
 }
 
 /**
+ * ═══════════ LES IMAGES DE PRÈS (calque-image T3 ; spec § 2.3, § 4.1) ═══════════
+ *
+ * Une image n'est JAMAIS montée par `mountStroke` (ni file, ni tessellation, ni
+ * loupe, ni `s.mesh`) : sa géométrie est quatre coins, recomposés en f64 à chaque
+ * frame (`poserImageVue`) — moins cher que de ré-ancrer, et sans dépendance à la
+ * loupe (spec § 4.2). Sa MAILLE se range À SA PLACE D'ORDRE dans le champ de son
+ * (calque, nœud), la voie des meshes hors champ (A69, `rangerMesh`) :
+ *  - image OPAQUE → la bande opaque (`attacherOpaque`), profondeur de son `order`
+ *    testée ET écrite : l'encre opaque plus récente la recouvre, la plus ancienne
+ *    passe dessous, un translucide plus récent la glace, une gomme pixel plus
+ *    récente la troue — tout par la profondeur ;
+ *  - image À TRANSPARENCE → le FLUX ordonné (`attacherFlux`), qui COUPE ses chunks
+ *    à son `order` tant qu'elle est là (`coupesHorsChamp`, rendue par
+ *    `relacherCoupe`) : après les translucides plus anciens, avant les plus
+ *    récents. Une seule fonction de coupure, celle des meshes hors champ (le
+ *    routage d'`add` et la recuisson la lisent tous deux) — « `coupuresDuFlux` »
+ *    de la spec, sans deuxième écrivain (n°66) ;
+ *  - ALPHA LOCK (image copiée dans un calque verrouillé alpha) → le flux aussi, au
+ *    blend `alpha-lock`, sans écrire la profondeur (comme le chunk verrouillé,
+ *    `applyLockedState`) : elle ne se dépose que sur l'encre plus ancienne ;
+ *  - `?legacy=1` → le conteneur des meshes à `zIndex = order`, sans profondeur
+ *    (l'ordre des meshes fait foi, comme pour les traits) ;
+ *  - CHAMP LOINTAIN COUVERT (tuiles) → retirée : les champs y sont éteints et la
+ *    cuisson des tuiles ne sait pas encore les images (T4) — limite nommée.
+ * Aucun fondu : elle apparaît entière (import, ⌘Z) et ne transite jamais par un
+ * chemin à fondu quand elle bouge (leçon n°47) — un glissement réécrit son
+ * origine (`moveStrokes`), la passe suivante la repose.
+ */
+function rendreImages(): void {
+  if (imagesDuDoc.size === 0) return
+  const t0 = performance.now()
+  const res = (residenceImages ??= new ResidenceImages(
+    (img, lw, lh, depuisVignette) => magasin.niveau(img, lw, lh, depuisVignette),
+    niveauImageArrive,
+  ))
+  const couvert = stack.chunksCaches
+  const resolution = app.renderer.resolution
+  // La vue d'un nœud, posée UNE fois par nœud consécutif (`poserVue` alloue hors
+  // du nœud de la caméra) : les images d'un document vivent presque toutes au même.
+  let ndPose = -1
+  let poseOk = false
+  for (const s of imagesDuDoc) {
+    let mi = maillesImages.get(s)
+    if (couvert) {
+      if (mi !== undefined) detacherImage(s, mi)
+      continue
+    }
+    const nd = s.nd ?? 0
+    if (nd !== ndPose) {
+      ndPose = nd
+      // `false` = nœud injoignable : ne rien poser plutôt qu'à un endroit faux (n°64).
+      poseOk = camera.poserVue(nd) && Number.isFinite(camera.vueZoom) && camera.vueZoom > 0
+      vueImage.x = camera.vueX
+      vueImage.y = camera.vueY
+      vueImage.zoom = camera.vueZoom
+      vueImage.cos = camera.cosA
+      vueImage.sin = camera.sinA
+      vueImage.w = camera.viewW
+      vueImage.h = camera.viewH
+    }
+    if (!poseOk) {
+      if (mi !== undefined) detacherImage(s, mi)
+      continue
+    }
+    const fiche = magasin.fiche(s.img)
+    const e = res.entree(s.img, s.w, s.h)
+    // PHOTO MANQUANTE (original absent du magasin, ou illisible) : le damier gris
+    // de la spec § 1.5, opaque — l'objet reste, jamais jeté (leçon n°80).
+    const manquante = fiche === null || e.echec
+    const niv = manquante ? null : e.niveau
+    const lw = niv?.lw ?? s.w
+    const lh = niv?.lh ?? s.h
+    if (!poserImageVue(s.m, s.w, s.h, s.originX, s.originY, s.drawZoom, vueImage, lw, lh, AIRE_MIN_IMAGE, poseImage)) {
+      if (mi !== undefined) detacherImage(s, mi)
+      continue
+    }
+    sondeImages.poses++
+    // Le niveau que demande la densité À L'ÉCRAN (spec § 3.4) : px machine par
+    // texel d'ORIGINAL dans la direction la plus agrandie — 1 ou plus, l'original
+    // entier (plafonné à 4 096) ; moins, la part du grand côté qui suffit.
+    if (!manquante) res.vouloir(e, Math.max(s.w, s.h) * Math.min(1, resolution * poseImage.pxParTexelOrigMax))
+    // Premier niveau EN ROUTE (quelques ms, la vignette) : rien encore à montrer.
+    if (niv === null && !manquante) {
+      if (mi !== undefined) detacherImage(s, mi)
+      continue
+    }
+    if (mi === undefined || mi.mesh.destroyed) {
+      // Détruite AVEC sa scène (calque supprimé pendant qu'elle y était) : refaite.
+      mi?.destroy()
+      mi = new MailleImage()
+      maillesImages.set(s, mi)
+    }
+    const transparente = !manquante && fiche !== null && !fiche.opaque
+    // RÉGIME ANCRÉ dès qu'un texel de niveau couvre un px machine dans la
+    // direction la plus réduite (cf. `rendu.ts`) ; matériel (mipmaps) en dessous.
+    const ancre = !sabotageImage.materiel && resolution * poseImage.pxParTexelMin >= 1
+    const filtre = s.filtre === 'net' ? 1 : s.filtre === 'bicubique' ? 2 : 0
+    let teinte: number | null = null
+    if (s.selTint !== null) {
+      const c = rgbDe(s.selTint)
+      teinte = (c[0] << 16) | (c[1] << 8) | c[2]
+    }
+    mi.poser(poseImage, niv?.source ?? null, lw, lh, Chunk.depthFor(s.order), ancre, filtre, transparente, teinte, selTintMix)
+    rangerImage(s, mi, transparente)
+  }
+  const dt = performance.now() - t0
+  if (dt > sondeImages.passeMaxMs) sondeImages.passeMaxMs = dt
+}
+
+/** Aire minimale à l'écran (px²) : sous 0,05 px de côté, rien (spec § 3.1). */
+const AIRE_MIN_IMAGE = 0.05 * 0.05
+
+/**
+ * LA PLACE D'UNE MAILLE D'IMAGE — rangée une fois, re-rangée seulement quand ce
+ * qui la décide change (calque, nœud, `order` — Arranger, compaction —, genre) :
+ * une comparaison de quatre nombres par frame, jamais un re-parentage ni une
+ * fente du flux à chaque pose.
+ */
+function rangerImage(s: ImageRec, mi: MailleImage, transparente: boolean): void {
+  const flux = transparente || s.alphaLocked
+  const nd = s.nd ?? 0
+  const genre = (useChunks ? 0 : 4) | (flux ? 1 : 0) | (s.alphaLocked ? 2 : 0) | (sabotageImage.sansCoupure ? 8 : 0)
+  const m = mi.mesh
+  if (m.parent !== null && mi.placeGenre === genre && mi.placeCalque === s.layerId && mi.placeNd === nd && mi.placeOrdre === s.order) return
+  const blend = m as unknown as { blendMode: string }
+  if (s.alphaLocked) blend.blendMode = 'alpha-lock'
+  else if (blend.blendMode === 'alpha-lock') blend.blendMode = 'inherit'
+  if (useChunks) {
+    const champ = stack.fieldFor(s.layerId, nd)
+    m.state.depthTest = true
+    // Sous Alpha Lock, pas d'écriture : un dépôt masqué ne doit jamais occulter
+    // un tracé futur (le contrat du chunk verrouillé, `applyLockedState`).
+    m.state.depthMask = !s.alphaLocked
+    if (flux) {
+      if (sabotageImage.sansCoupure) {
+        // CONTRE-PREUVE : la place du flux SANS coupure (celle d'un trait doux,
+        // dont la coupure vit ailleurs) — un chunk qui enjambe l'image la passe.
+        relacherCoupe(s)
+        champ.attacherDoux(m, s.order)
+      } else {
+        const avant = coupesHorsChamp.get(s)
+        if (avant !== undefined && avant !== champ) relacherCoupe(s)
+        champ.attacherFlux(m, s.id, s.order)
+        coupesHorsChamp.set(s, champ)
+      }
+    } else {
+      relacherCoupe(s)
+      champ.attacherOpaque(m, s.order)
+    }
+  } else {
+    m.state.depthTest = false
+    m.state.depthMask = false
+    relacherCoupe(s)
+    m.zIndex = s.order
+    stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
+  }
+  encadrerSiVerrou(s, m)
+  mi.placeGenre = genre
+  mi.placeCalque = s.layerId
+  mi.placeNd = nd
+  mi.placeOrdre = s.order
+}
+
+/** La maille quitte la scène (hors vue, nœud injoignable, tuiles) — gardée pour
+ * la frame où elle revient ; sa coupure du flux est rendue. */
+function detacherImage(s: ImageRec, mi: MailleImage): void {
+  if (mi.mesh.parent !== null) mi.mesh.removeFromParent()
+  relacherCoupe(s)
+  mi.placeGenre = -1
+}
+
+/** Le composite tant qu'une image vit (spec § 2.3-4, `exigerCompositeImages`). */
+function majCompositeImages(): void {
+  stack.exigerCompositeImages(imagesDuDoc.size > 0)
+}
+
+/** UNE IMAGE NAÎT OU REVIENT (`addImage`, `restoreStroke`). */
+function naissanceImage(s: ImageRec): void {
+  imagesDuDoc.add(s)
+  majCompositeImages()
+  if (!mipmapsPrechauffes) {
+    mipmapsPrechauffes = true
+    // Hors de la tâche de la naissance (chargement, geste) : la frame suivante.
+    setTimeout(() => {
+      try {
+        prechaufferMipmaps((src) => app.renderer.texture.initSource(src))
+      } catch (err) {
+        console.warn('[encre] préchauffage des mipmaps d’image impossible', err)
+      }
+    }, 0)
+  }
+}
+
+/** UNE IMAGE MEURT (`removeStroke`) : sa maille est rendue au GPU, sa coupure au
+ * flux. Le NIVEAU reste résident (l'original aussi, au magasin) : un ⌘Z la
+ * rend sans redécoder. */
+function mortImage(s: ImageRec): void {
+  imagesDuDoc.delete(s)
+  const mi = maillesImages.get(s)
+  if (mi !== undefined) {
+    relacherCoupe(s)
+    mi.destroy()
+    maillesImages.delete(s)
+  }
+  majCompositeImages()
+}
+
+/** Le document est vidé (`viderDocument`) : toutes les mailles et tous les
+ * niveaux s'en vont — ils parlent d'un document qui n'existe plus (leçon n°51). */
+function viderImagesRendu(): void {
+  for (const [s, mi] of maillesImages) {
+    relacherCoupe(s)
+    mi.destroy()
+  }
+  maillesImages.clear()
+  imagesDuDoc.clear()
+  residenceImages?.vider()
+  majCompositeImages()
+}
+
+/**
+ * UN NIVEAU EST ARRIVÉ pour `img` (résidence) : les mailles qui le montrent sont
+ * reliées à la nouvelle source TOUT DE SUITE — l'ancienne est détruite juste
+ * après cet appel, et une capture (vignette, export) peut rendre avant la passe
+ * suivante. La vignette du calque se rafraîchit (l'image vient d'apparaître ou de
+ * se préciser).
+ */
+function niveauImageArrive(img: string): void {
+  const res = residenceImages
+  if (res === null) return
+  for (const s of imagesDuDoc) {
+    if (s.img !== img) continue
+    const n = res.entree(s.img, s.w, s.h).niveau
+    if (n !== null) maillesImages.get(s)?.lier(n.source)
+    stack.touch(s.layerId)
+  }
+  camera.dirty = true
+}
+
+/**
  * ═══ L'`order` D'UN TRAIT A CHANGÉ PENDANT QU'IL VIT SUR SON MESH — LA PORTE ═══
  *
  * Un trait HORS CHAMP (glissement, salve de flèches) dont l'`order` change n'est
@@ -2707,8 +2980,13 @@ function tuilesCalqueAffichables(): boolean {
  * les excluent déjà, c'est le filet.
  */
 function contenuTuile(s: StrokeRec): number {
-  // Une IMAGE (calque-image T2) : jamais montée (`mountStroke` la refuse), rien au champ.
-  if (s.deleted || (s.nd ?? 0) !== 0 || s.forme === 'image') return 0
+  if (s.deleted || (s.nd ?? 0) !== 0) return 0
+  // Une IMAGE (calque-image T3) est rendue AU CHAMP (`rendreImages`), mais une
+  // tuile de calque ne sait pas encore la cuire (`dessinerImage`, T4) : posée sur
+  // elle, une tuile REMPLACERAIT le pixel du calque sous son masque et la photo
+  // disparaîtrait sous l'aérographe. La tuile qui la touche se REFUSE, le sas
+  // garde l'image — comme pour un trait doux qu'elle ne sait pas cuire.
+  if (s.forme === 'image') return 3
   const doux = estDoux(s)
   if (s.dragging || s.previewSplit || s.loupe) return 3
   if (doux) return s.thicknessLocked ? 3 : 2
@@ -2721,7 +2999,7 @@ function contenuTuile(s: StrokeRec): number {
  * (px CSS par unité monde) — le constructeur du montage (`tessOptionsFor`, et le
  * cache des aplats), au détail que l'écran leur donnerait à ce zoom. */
 function geometrieTuile(s: StrokeRec, echelle: number): { geo: StrokeGeometry; detail: number } {
-  // (Une image n'y vient jamais : `contenuTuile` la tient pour absente.)
+  // (Une image n'y vient jamais : `contenuTuile` la dit « refusée », 3.)
   if (s.forme === 'image') return { geo: GEO_VIDE, detail: 1 }
   if (s.forme !== undefined) return { geo: geometrieAplat(s.anneaux, s.debutsAnneaux), detail: detailAplat(s, echelle) }
   const o = tessOptionsFor(s, echelle)
@@ -10995,6 +11273,7 @@ function removeStroke(id: number): void {
   s.deleted = true
   if (s.forme === 'aplat') aplatsVivants--
   else if (estDoux(s)) douxVivants--
+  else if (s.forme === 'image') mortImage(s)
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
@@ -11048,6 +11327,7 @@ function restoreStroke(id: number): void {
   s.deleted = false
   if (s.forme === 'aplat') aplatsVivants++
   else if (estDoux(s)) douxVivants++
+  else if (s.forme === 'image') naissanceImage(s)
   indexFor(s.nd ?? 0).insert(id)
   if (!s.erase) stack.noteInk(s.layerId, 1)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order) // (cf. `removeStroke`)
@@ -24344,6 +24624,8 @@ function addImage(
   materialiserNoeud(nd)
   indexFor(rec.nd ?? 0).insert(rec.id)
   stack.noteInk(layerId, 1)
+  // Le rendu de près (T3) : la passe la montrera dès son premier niveau.
+  naissanceImage(rec)
   return rec
 }
 
@@ -28510,6 +28792,10 @@ app.ticker.add(() => {
   // frame (loupe, montage, LOD, début de glissement dans un gestionnaire),
   // AVANT le rendu — un translucide plus ancien n'est jamais dessiné par-dessus
   // un mesh rangé à sa place dans le flux. Un test de taille sinon.
+  // LES IMAGES (T3) d'abord : la maille d'une image à transparence se range dans
+  // le flux et y coupe ses chunks — sa fente doit être faite dans CETTE frame.
+  // Sans image au document, une lecture de taille.
+  rendreImages()
   fendreEnAttente()
   /**
    * APERÇU D'AJUSTEMENT (9.1) — la recoloration se répartit sur les frames,
@@ -29192,6 +29478,11 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
   // posé faute d'un banc d'export legacy qui le prouve :
   // `if (farMode && tiles.coverageComplete) refreshVisible()` après la boucle.
   stack.setFarHidden(farMode && tiles.coverageComplete)
+  // Les IMAGES (T3) à la pose de capture, avant `layout` (qui fait les fentes du
+  // flux qu'une image à transparence demande) : sinon elles seraient rendues à
+  // la pose de l'écran. Le NIVEAU reste celui de l'écran — la préparation d'un
+  // niveau à la densité d'export est T7.
+  rendreImages()
   if (useChunks) {
     stack.layout(camera)
     // LOD des entrées DÉJÀ cuites, au mieux et sous plafond. Le cas courant n'en
@@ -29771,6 +30062,8 @@ function viderDocument(): number[] {
   // plafond, et les deux parlent d'un document qui n'existe plus.
   retirerLoupes()
   for (const s of strokes) unmountStroke(s)
+  // Les images (T3) : leurs mailles, leurs coupures du flux et leurs niveaux.
+  viderImagesRendu()
   const anciensIds = strokes.map((s) => s.id)
   strokes.length = 0
   aplatsVivants = 0
@@ -36113,6 +36406,38 @@ app.ticker.add(
    * document, `strokes[]`). */
   aplatRendu: () => ({ ...sondeAplatRendu, vivants: aplatsVivants }),
   /**
+   * LE RENDU DES IMAGES (calque-image T3) — ce que la passe a décidé pour chaque
+   * image VIVANTE (où sa maille est rangée, son régime, son niveau), la résidence
+   * des niveaux, et la plus longue passe depuis la dernière lecture (remise à 0).
+   * L'oracle du banc reste la CAPTURE d'écran ; ceci ne sert qu'à nommer un écart.
+   */
+  imagesRendu: () => {
+    const passeMaxMs = sondeImages.passeMaxMs
+    sondeImages.passeMaxMs = 0
+    return {
+      vivantes: imagesDuDoc.size,
+      composite: stack.isComposite,
+      passeMaxMs,
+      poses: sondeImages.poses,
+      residence: residenceImages?.etat() ?? null,
+      mailles: [...imagesDuDoc].map((s) => {
+        const mi = maillesImages.get(s)
+        const parent = mi?.mesh.parent ?? null
+        return {
+          id: s.id,
+          rangee: parent === null ? null : useChunks && parent === stack.fieldFor(s.layerId, s.nd ?? 0).layer ? 'champ' : 'autre',
+          zIndex: mi?.mesh.zIndex ?? null,
+          depthTest: mi?.mesh.state.depthTest ?? null,
+          depthMask: mi?.mesh.state.depthMask ?? null,
+          coupure: coupesHorsChamp.has(s),
+          ...(mi === undefined ? {} : mi.lecture()),
+        }
+      }),
+    }
+  },
+  /** Contre-preuves du rendu des images (cf. `sabotageImage`). */
+  imageSabotage: sabotageImage,
+  /**
    * LE CROCHET DE BANC DE L'IMAGE (calque-image T2) — pose un OBJET image, faute
    * de geste d'insertion (T5). Il passe par le SEUL jumeau de naissance
    * (`addImage`) et pousse le MÊME pas d'annulation qu'un trait posé (`add`) : tout
@@ -36145,6 +36470,9 @@ app.ticker.add(
     const vivantes = imagesVivantes()
     if (vivantes >= IMAGES_MAX) return { ok: false, raison: `${IMAGES_MAX} images au plus par document (il y en a ${vivantes})` }
     const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1, layerId, 0)
+    // Une image NEUVE (T3, rendue) : les tuiles plus anciennes qu'elle ne la
+    // contiennent pas — celles de calque la refuseront (`contenuTuile`).
+    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1, rec.order)
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
     // La montée de la base part DÈS la pose (même raison que l'aplat) — d'ordinaire
