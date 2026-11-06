@@ -8,6 +8,7 @@ import {
   Mesh,
   MeshSimple,
   Rectangle,
+  RenderTexture,
   State,
   Texture,
   TexturePool,
@@ -287,7 +288,8 @@ import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField, type NiveauImageTuile, type TuilesVisees } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
-import { encadrer, marqueurStencil } from './stencilere'
+import { desencadrer, encadrer, marqueurStencil } from './stencilere'
+import { encadrerRegion, gardeParRegion, regionsContexteRestaure, sabotageRegions, sondeRegions } from './coupe-exacte'
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
@@ -537,7 +539,7 @@ import {
 import { exactSelfTest, type SabotageExact } from './exact'
 import {
   estBoutGomme, estOutilCoupe, estOutilSelection, genreInattendu,
-  type AplatRec, type FiltreImage, type ImageRec, type Peinture, type StrokeRec, type ToolKind, type TraitRec,
+  type AplatRec, type FiltreImage, type ImageRec, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
@@ -550,6 +552,7 @@ import {
   orderSortSelfTest,
   orderFallbackCount,
   allocateSplitOrders,
+  ORDER_UNIT,
   compacterOrdres,
   plancherDe,
   plancherVerrouDe,
@@ -652,9 +655,42 @@ document.getElementById('app')!.appendChild(app.canvas)
   const ETAT_PASSE = new State()
   const r = app.renderer as unknown as {
     state: { set(s: State): void }
-    runners: { prerender: { add(o: { prerender(): void }): void } }
+    runners: { prerender: { add(o: { prerender(opts?: { target?: unknown }): void }): void } }
   }
   r.runners.prerender.add({ prerender: () => r.state.set(ETAT_PASSE) })
+  /**
+   * COUPE EXACTE (garde 1a, n°8) : une exception ENTRE les deux marqueurs d'un
+   * morceau à région laisserait le test EQUAL, le masque de stencil nul, voire la
+   * couleur éteinte, à la passe suivante (canevas blanc en chemin direct). Sous le
+   * drapeau, chaque passe D'ÉCRAN repart d'un état neutre ; hors drapeau, rien de plus.
+   *
+   * ⚠️ LA PASSE D'ÉCRAN SEULE (`target` absent), jamais une passe vers une cible
+   * (garde 1a, passe 2, bloquant A) : Pixi émet `prerender` à CHAQUE `render`, et
+   * `TileField` pose son stencil AVANT le sien (`tiles.ts`, écrêtage, Verrou alpha
+   * et ères en champ lointain, A44/A62) — le neutraliser là défaisait ces régimes
+   * dès le drapeau allumé, même sans un seul morceau.
+   */
+  // Le drapeau relu ICI, pas `coupeExacte` : ce bloc s'exécute bien avant sa
+  // déclaration (zone morte temporelle, leçon n°11) — même condition, `?legacy=1` exclu.
+  const qs = new URLSearchParams(location.search)
+  if (qs.get('coupe') === 'exacte' && !qs.has('legacy')) {
+    const rr = app.renderer as unknown as { gl: WebGL2RenderingContext; stencil?: { resetState(): void }; colorMask?: { setMask(m: number): void } }
+    r.runners.prerender.add({
+      prerender: (o) => {
+        // `AbstractRenderer.render` REMPLIT toujours `options.target` avant d'émettre
+        // `prerender` (`options.target ||= this.view.renderTarget`) : la passe d'écran
+        // se reconnaît à sa cible, celle de la vue (garde 1a, passe 3).
+        if (o?.target !== (app.renderer as unknown as { view: { renderTarget: unknown } }).view.renderTarget) return
+        if (sabotageRegions.sansFilet) return // contre-preuve de banc (`regionsSabotage`)
+        const gl = rr.gl
+        gl.disable(gl.STENCIL_TEST)
+        gl.stencilMask(0xff)
+        gl.colorMask(true, true, true, true)
+        rr.colorMask?.setMask(0b1111)
+        rr.stencil?.resetState()
+      },
+    })
+  }
 }
 
 /**
@@ -1697,6 +1733,16 @@ function rebatirApresOrdres(): void {
 /** Traits à épaisseur verrouillée — des TRAITS par construction : seul
  * `addStroke` y range, un aplat n'a pas d'épaisseur à verrouiller. */
 const lockedStrokes: TraitRec[] = []
+/**
+ * Les MORCEAUX À RÉGION (coupe exacte, tranche 1) — comme les verrouillés, ils
+ * vivent sur un mesh individuel et JAMAIS dans un chunk ni une tuile : la recette
+ * qu'ils portent est celle du parent entier, seule la région la restreint
+ * (`src/coupe-exacte.ts`). `refreshVisible` les monte dans ses DEUX branches,
+ * vue dense comprise, par la même boucle que `lockedStrokes`.
+ */
+const regionStrokes: TraitRec[] = []
+/** Sonde des régions côté document (`__encre.regions()`). */
+const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0 }
 /** Tampon de `bornesAnneaux` (pot de peinture, T2) — la naissance d'un aplat
  * (`addAplat`) et ses bornes recalculées (`recomputeBounds`) le partagent,
  * jamais deux appels en vol (tout est synchrone). Ici, en tête, et pas avec ses
@@ -1761,6 +1807,19 @@ function tousLesIndex(): SpatialIndex<StrokeRec>[] {
 // Moteur chunké PAR DÉFAUT (décision Reda 2026-07-18). Repli de secours :
 // ?legacy=1 réactive l’ancien moteur par mesh individuel (validé à 100k).
 const useChunks = !new URLSearchParams(location.search).has('legacy')
+/**
+ * `?coupe=exacte` — LA COUPE EXACTE, TRANCHE 1, DERRIÈRE SON DRAPEAU (désactivée
+ * par défaut ; `docs/conception-coupe-exacte.md` § 9-1). Elle exige le moteur
+ * chunké (le stencil des régions vit dans les cibles qu'il rend) : sous
+ * `?legacy=1`, elle reste éteinte. Tant que la persistance des régions n'existe pas
+ * (tranche 2), le document s'ouvre en LECTURE SEULE, annoncé : rien d'un morceau à
+ * région ne peut partir sur le disque en se dégradant en silence.
+ */
+const coupeExacte = useChunks && new URLSearchParams(location.search).get('coupe') === 'exacte'
+/** Un morceau de coupe exacte : sa recette est celle du parent, sa région la borne. */
+function aRegion(s: StrokeRec): boolean {
+  return s.forme === undefined && s.region !== undefined
+}
 /**
  * `?reancrage=0` — LA LOUPE DÉSARMÉE (zoom profond, phase 1). Elle existe pour
  * le BANC et pour lui seul : `banc:zoom-profond` §4.2 contre-preuve n°2 exige de
@@ -1944,6 +2003,7 @@ function tessellerChamp(s: StrokeRec, detail: number): StrokeGeometry {
       : GEO_VIDE
 }
 const stack = new LayerStack(app.renderer, strokes, tessellerChamp)
+stack.extractionGardee = coupeExacte
 const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
   alpha: (layerId) => stack.alphaOf(layerId),
@@ -2330,7 +2390,9 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
    * n°95) et le trait verrouillé y reste exactement celui d'avant. Le prédicat
    * est UN (`verrouAuChamp`) : quatre sites le lisent (leçon n°66).
    */
-  const horsChamp = s.dragging || s.loupe || verrouAuChamp(s)
+  // Un morceau à RÉGION (coupe exacte) se range au champ comme un verrou : à son
+  // `order`, testant et écrivant sa profondeur — sa région le borne par le stencil.
+  const horsChamp = s.dragging || s.loupe || verrouAuChamp(s) || aRegion(s)
   /**
    * 2b (T4) — LE TRAIT N'EST PAS PASSÉ À `meshFromGeo` POUR UNE ARÊTE, ET C'EST
    * SON CONTRAT QUI LE DIT : le paramètre existe pour porter le GRAIN et
@@ -2519,7 +2581,9 @@ function encadrerSiVerrou(s: StrokeRec, m: Container): void {
  */
 function rangerMesh(s: StrokeRec): void {
   const m = s.mesh!
-  const verrou = verrouAuChamp(s) && !s.dragging
+  // Morceau à RÉGION : même place que le verrou d'épaisseur (au champ, ou devant
+  // tout en champ lointain), et toujours ENCADRÉ par ses marqueurs de région.
+  const verrou = (verrouAuChamp(s) || aRegion(s)) && !s.dragging
   if (useChunks && !s.erase && !s.alphaLocked && (s.loupe || ((s.dragging || verrou) && !farMode))) {
     /**
      * A89 — UNE ARÊTE SE RANGE DANS LE CHAMP DU NŒUD DE LA CAMÉRA. En régime
@@ -2568,6 +2632,7 @@ function rangerMesh(s: StrokeRec): void {
       relacherCoupe(s)
       champ.attacherOpaque(m, s.order)
     }
+    encadrerMorceau(s, m)
     return
   }
   relacherCoupe(s)
@@ -2601,6 +2666,42 @@ function rangerMesh(s: StrokeRec): void {
   const masque = s.erase && (s.dragging || s.loupe)
   ;(masque ? stack.dragEraseHostFor(s.layerId, ere) : stack.meshHostFor(s.layerId, ere)).addChild(m)
   encadrerSiVerrou(s, m)
+  encadrerMorceau(s, m)
+}
+
+/**
+ * L'ENCADREMENT D'UN MORCEAU À RÉGION (coupe exacte), après CHAQUE pose de son mesh.
+ *
+ * ⚠️ JAMAIS SUR UN MULTIPLE DE CRÉNEAU (garde 1a, bloquant n°1). Un CHUNK porte le
+ * zIndex de son `lastOrder` — et il le GARDE quand on en retire le parent (couper le
+ * dernier trait d'une cellule). Un morceau posé à `order` tombait à égalité avec lui :
+ * le tri stable rangeait le chunk ENTIER entre les marqueurs, sous le test de région,
+ * et l'encre des AUTRES traits disparaissait hors du lasso. Et les deux morceaux
+ * d'une coupe partagent leur `order` (`allocateSplitOrders`) : leurs encadrements
+ * (±⅛ de créneau) s'entrelaceraient. D'où deux places STRICTEMENT dans le créneau :
+ * « dedans » à +0,25 (marqueurs +0,125 / +0,375), « dehors » à +0,625 (+0,5 / +0,75).
+ * Le zIndex ne touche pas la profondeur (`Chunk.depthFor(order)`) : l'empilement
+ * entre traits est intact.
+ */
+function encadrerMorceau(s: StrokeRec, m: Container): void {
+  if (s.forme !== undefined || s.region === undefined) return
+  // FILET (garde 1a, n°4) : un morceau dans un calque À PLANCHER DE VERROU, ou sous
+  // Alpha Lock, entrerait en conflit avec les marqueurs d'ère (`encadrerSiVerrou`,
+  // que `encadrer` arracherait). Les portes le refusent (`refusRegion`, `planFusion`) ;
+  // s'il y arrive quand même, il est ÉTEINT et compté, jamais fantôme.
+  if (stack.verrouille(s.layerId) || s.alphaLocked) {
+    // Un mesh DÉJÀ encadré (re-rangé) perd ses marqueurs de région : sinon ils
+    // resteraient autour d'un mesh éteint, au milieu des marqueurs d'ère. Sauf si
+    // l'encadrement est celui d'`encadrerSiVerrou` (verrouillé ET Alpha Lock), posé
+    // juste avant — il a déjà remplacé le nôtre, et il appartient aux ères.
+    if (!(stack.verrouille(s.layerId) && s.alphaLocked)) desencadrer(m)
+    m.renderable = false
+    regionsDoc.eteintsVerrou++
+    return
+  }
+  m.renderable = true
+  m.zIndex = s.order + (s.region.dedans ? 0.25 : 0.625) / ORDER_UNIT
+  encadrerRegion(m, s.region)
 }
 
 /** Le mesh hors champ de `s` s'en va (démonté, détruit) ou change de place :
@@ -3093,7 +3194,7 @@ function replacerApresOrdre(s: StrokeRec): void {
   }
   m.zIndex = s.order
   if (m.parent === null) return
-  if (s.dragging || s.loupe || verrouAuChamp(s)) {
+  if (s.dragging || s.loupe || verrouAuChamp(s) || aRegion(s)) {
     const sh = meshShader(m)
     if (sh !== null) grainMeshDepth(sh, Chunk.depthFor(s.order))
   }
@@ -3299,6 +3400,9 @@ function contenuTuile(s: StrokeRec): number {
   if (s.forme === 'image') return 3
   const doux = estDoux(s)
   if (s.dragging || s.previewSplit || s.loupe) return 3
+  // Un MORCEAU À RÉGION (coupe exacte) : la tuile le cuirait depuis le parent
+  // ENTIER (encre fantôme, n°48) — elle se refuse, le sas garde son mesh.
+  if (aRegion(s)) return 3
   if (doux) return s.thicknessLocked ? 3 : 2
   if (s.thicknessLocked) return 0
   if (s.forme !== undefined && aplatNonDessinable(s.anneaux, s.debutsAnneaux)) return 0
@@ -5516,7 +5620,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
   // `loupe` s'ajoute à `dragging` pour la MÊME raison et par le MÊME test : le
   // trait est ré-ancré, sa géométrie n'est plus dans le repère que le champ
   // attend, et l'y insérer la placerait à des millions de px de sa place.
-  if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe && !estDoux(s)) {
+  if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe && !estDoux(s) && !aRegion(s)) {
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       field.add(s, geo, detail ?? 1, fade)
@@ -6483,7 +6587,7 @@ function refreshVisible(): void {
   // tuiles dedans). Un zoom pendant le geste la fait changer : on le re-range.
   // Une comparaison par passe ; le parcours, à la seule bascule.
   if (farMode !== farAvant && useChunks) {
-    for (const s of mounted) if ((s.dragging || verrouAuChamp(s)) && s.mesh !== null && !estDoux(s)) rangerMesh(s)
+    for (const s of mounted) if ((s.dragging || verrouAuChamp(s) || aRegion(s)) && s.mesh !== null && !estDoux(s)) rangerMesh(s)
   }
   if (!farMode) {
     for (const nd of noeuds) {
@@ -6508,6 +6612,7 @@ function refreshVisible(): void {
       // UN APLAT (T3) suit le chemin d'un trait : époque, file de montage, loupe
       // — à une exception près, l'arête (plus bas).
       if (s.thicknessLocked) return // traités à part (taille écran constante)
+      if (aRegion(s)) return // morceaux à région : traités à part, comme les verrouillés
       if (!useChunks && s.erase) return // gomme pixel : chunks uniquement
       s.epoch = epoch
       if (s.dragging) return // mesh temporaire du déplacement : jamais remis en file
@@ -6696,7 +6801,9 @@ function refreshVisible(): void {
   let by1 = wy1
   let bz = camera.zoom
   let bOk = true
-  for (const s of lockedStrokes) {
+  // Les verrouillés PUIS les morceaux à région (coupe exacte) : même règle de vue,
+  // même file, dans les DEUX branches (vue dense comprise).
+  for (let li = 0; li < 2; li++) for (const s of li === 0 ? lockedStrokes : regionStrokes) {
     if (s.deleted) continue
     // Un trait VERROUILLÉ n'est jamais dans le champ de chunks : son aperçu de
     // découpe remplace son mesh, cette boucle ne doit donc pas le re-mettre en
@@ -6905,7 +7012,7 @@ function processMountQueue(capture = false): void {
     // l'ancien → mesh orphelin visible à jamais à l'ancienne position (leçons
     // 34-35, et le trou (b) de la leçon n°49 rejoué à l'identique).
     if (s.epoch !== epoch || s.deleted || s.dragging || s.previewSplit) continue
-    if (useChunks && !s.thicknessLocked && !s.loupe && !estDoux(s)) {
+    if (useChunks && !s.thicknessLocked && !s.loupe && !estDoux(s) && !aRegion(s)) {
       if (!stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
@@ -7049,7 +7156,7 @@ function densiteDeVue(bornes: readonly { nd: number; x0: number; y0: number; x1:
  * raffiner après le vol) — et il suit la règle de fondu du trait
  * (`!stack.chunksCaches`) : il APPARAÎT, ou il naît sous des tuiles. */
 function precuisable(s: StrokeRec): boolean {
-  if (s.deleted || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s)) return false
+  if (s.deleted || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s) || aRegion(s)) return false
   return !stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)
 }
 
@@ -7533,6 +7640,32 @@ function finLoupe(): void {
 }
 
 /**
+ * LE PIXEL DU COMPOSITE PAR UNE CIBLE GARDÉE (coupe exacte, garde 1a passe 2, n°6) —
+ * sous le drapeau seulement. `extract` re-rend la scène dans une texture SANS
+ * profondeur ni stencil ; le marqueur d'un morceau à région lui en greffe un au
+ * milieu de la passe (`ensureDepthStencil`), et l'empilement y devenait mixte (une
+ * pipette fausse sur un croisement). La cible naît ici avec depth + stencil, avant
+ * le bind — le patron de `capturerCanvas` (exporter.ts). Hors drapeau : jamais appelé.
+ */
+const DECALAGE_PIXEL = new Matrix()
+/** UNE cible 1×1 gardée pour toute la session (patron `cibleExtraction`) : la
+ * pipette au maintien lit à chaque frame, elle ne crée ni ne détruit rien. SANS
+ * MSAA, comme la cible d'`extract` hors drapeau : la même valeur sur un bord. */
+let cibleLecture: RenderTexture | null = null
+function pixelCompositeGarde(x: number, y: number): Uint8ClampedArray | Uint8Array {
+  const r = app.renderer
+  if (cibleLecture === null) {
+    cibleLecture = RenderTexture.create({ width: 1, height: 1, resolution: 1, antialias: false })
+    const rt = r.renderTarget.getRenderTarget(cibleLecture)
+    rt.depth = true
+    rt.stencil = true
+  }
+  DECALAGE_PIXEL.set(1, 0, 0, 1, -x, -y)
+  r.render({ container: app.stage, target: cibleLecture, transform: DECALAGE_PIXEL, clearColor: [0, 0, 0, 0] })
+  return r.extract.pixels(cibleLecture).pixels
+}
+
+/**
  * UNE lecture. Chronométrée, comptée, et c'est le seul endroit du fichier qui
  * appelle `extract.pixels` pour la loupe.
  *
@@ -7555,19 +7688,20 @@ function lireLoupe(): void {
     // Un calque à planchers de verrou se lit par la cible GARDÉE (B3) : l'extraction
     // de Pixi n'a pas de stencil, le débord d'un Verrou alpha y reparaîtrait.
     const garde = calque ? stack.extraireRacineVerrouillee(stack.activeId, new Rectangle(loupeX, loupeY, 1, 1), 1) : null
-    let out: ReturnType<typeof app.renderer.extract.pixels>
+    let d: Uint8ClampedArray | Uint8Array
     try {
-      out = garde !== null
-        ? app.renderer.extract.pixels(garde)
-        : app.renderer.extract.pixels({
-          target: calque ? stack.activeRoot() : app.stage,
-          frame: new Rectangle(loupeX, loupeY, 1, 1),
-          resolution: 1,
-        })
+      d = garde !== null
+        ? app.renderer.extract.pixels(garde).pixels
+        : !calque && coupeExacte
+          ? pixelCompositeGarde(loupeX, loupeY)
+          : app.renderer.extract.pixels({
+            target: calque ? stack.activeRoot() : app.stage,
+            frame: new Rectangle(loupeX, loupeY, 1, 1),
+            resolution: 1,
+          }).pixels
     } finally {
       garde?.destroy(false)
     }
-    const d = out.pixels
     // Alpha nul = il n'y a RIEN là (calque actif vide à cet endroit). On le DIT
     // au lieu de rendre le noir que le tampon contient : « rien » et « noir »
     // sont deux faits distincts, et les confondre ferait prélever une couleur
@@ -11577,6 +11711,79 @@ function splitStroke(s: TraitRec, pieces: SplitPiece[], forDrag = false): number
   return ids
 }
 
+/** Un morceau à région NAÎT : sa région est posée AVANT tout montage, et il entre
+ * dans la liste que `refreshVisible` monte (vue dense comprise). Le seul écrivain
+ * de la naissance d'une région — la coupe et la copie passent par lui. */
+function poserRegionNee(rec: StrokeRec, region: RegionTrait): void {
+  if (rec.forme !== undefined) return
+  rec.region = region
+  regionStrokes.push(rec)
+}
+
+/**
+ * Pourquoi CE trait ne peut pas être coupé exactement en tranche 1 — `null` s'il
+ * le peut. Chaque refus est NOMMÉ et compté (`__encre.regions()`) : l'appelant
+ * retombe alors sur le morceau classique, jamais en silence.
+ *  - un calque à PLANCHER DE VERROU : ses marqueurs d'ère prennent l'octet de
+ *    stencil entier (option B du lead, `src/coupe-exacte.ts`) ;
+ *  - un trait sous LOUPE ou au-delà de son seuil (zoom profond, dette f64) ;
+ *  - une encre TRANSLUCIDE, DOUCE, à ALPHA LOCK, une GOMME, un trait VERROUILLÉ en
+ *    épaisseur, un morceau déjà à région (la recoupe est la tranche 2) : leurs
+ *    chemins de rendu (flux ordonné, couverture, blend `alpha-lock`, filtre
+ *    d'opacité en champ lointain) ne sont pas encore régionnés.
+ */
+function refusRegion(s: TraitRec): string | null {
+  if (stack.verrouille(s.layerId)) return 'calque à plancher de verrou'
+  if (s.erase) return 'bande de gomme'
+  if (estDoux(s)) return 'trait doux'
+  if (s.alpha < 1) return 'encre translucide'
+  if (s.alphaLocked) return 'Alpha Lock'
+  if (s.thicknessLocked) return 'épaisseur verrouillée'
+  if (s.region !== undefined) return 'déjà coupé exactement (recoupe : tranche 2)'
+  // Un calque à PLANCHER D'ÉCRÊTAGE (A62 B7) — l'écrêté qui le porte, ou la base où
+  // il ouvre une ère — passe par la passe RESTREINTE, qui pilote `gl.colorMask` à la
+  // main : les marqueurs le relisent (garde 1a, passe 2), mais on refuse quand même,
+  // par prudence, tant que ce régime n'est pas mesuré avec des régions.
+  if (stack.layers().some((l) => stack.plancherClipDe(l.id) > 0 && (l.id === s.layerId || stack.clipBaseRec(l.id)?.id === s.layerId))) {
+    return 'calque à plancher d’écrêtage'
+  }
+  // ZOOM PROFOND (garde 1a, bloquant n°3) : un morceau à région n'a jamais de loupe,
+  // et son contour est en f32 LOCAL — un parent sous loupe se disloquerait, et au-delà
+  // du seuil de la loupe le contour se quantifie. DETTE nommée : ancre f64 + contour
+  // relatif + `originShift`, comme la loupe.
+  if (s.loupe || aChamp(s) > LOUPE_A_BAS) return 'zoom profond (le morceau à région n’a pas encore de loupe)'
+  return null
+}
+
+/**
+ * LA COUPE EXACTE D'UN TRAIT (tranche 1) : deux morceaux, « dedans » et « dehors »
+ * du contour `poly` (px de DESSIN, repère local du trait), qui portent CHACUN la
+ * recette INTACTE du parent (mêmes points, même brosse, même `order`, même calque,
+ * même nœud) et leur région. Rien n'est recalculé : dedans ∪ dehors = le parent,
+ * au pixel. Un pas d'historique `split`, comme toute découpe — ⌘Z rend le parent.
+ */
+function couperParRegion(s: TraitRec, poly: Float32Array): number[] {
+  const orders = allocateSplitOrders(s.order, 2, 0)
+  const ids: number[] = []
+  for (let i = 0; i < 2; i++) {
+    const p = addStroke(
+      s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, false, s.alpha, s.layerId,
+      s.nd ?? 0, false, false, orders[i]!, undefined, s.plancher,
+    )
+    poserPlancherVerrou(p, s.plancherVerrou)
+    p.groupId = s.groupId
+    poserRegionNee(p, { poly, dedans: i === 0 })
+    mountStroke(p)
+    if (p.mesh) mounted.push(p)
+    tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
+    persist.markDirtyQuiet(p.id)
+    ids.push(p.id)
+  }
+  removeStroke(s.id)
+  regionsDoc.coupes++
+  return ids
+}
+
 function removeStroke(id: number): void {
   const s = strokes[id]!
   if (s.deleted) return
@@ -12484,7 +12691,11 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
       if (estVerrouille(s)) return // verrou par trait (lame 2) ET verrou de calque
       // Une IMAGE (calque-image T2) suit l'aplat : la bande est GARDÉE (spec § 1.4,
       // « bande conservée »), une photo ne se découpe pas.
-      if (s.forme !== undefined) {
+      // Un MORCEAU À RÉGION (coupe exacte) aussi : sa bande reste (elle le creuse par
+      // la profondeur) — le découper en morceaux classiques depuis la recette du
+      // parent ferait réapparaître tout le parent (la recoupe est la tranche 2).
+      if (s.forme !== undefined || s.region !== undefined) {
+        if (s.forme === undefined) regionsDoc.refusOutils++
         aplatsSous.push(nd)
         return
       }
@@ -12563,7 +12774,10 @@ function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, fx: nu
     mordusNd.add(nd)
     if (plan.refus !== null) continue
     plan.mordus++
-    plan.refus = 'aplat ou image sous la gomme (ne se découpe pas : bande conservée)'
+    // Le texte d'avant AU BIT drapeau éteint (`gommeBilan` le publie).
+    plan.refus = coupeExacte
+      ? 'aplat, image ou morceau de coupe exacte sous la gomme (ne se découpe pas : bande conservée)'
+      : 'aplat ou image sous la gomme (ne se découpe pas : bande conservée)'
   }
   /**
    * ⚠️ LES REFUS PAR TRAIT SE DÉCIDENT SUR LA MORSURE, PAS SUR LA BBOX.
@@ -12962,6 +13176,10 @@ function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): bool
   // Jamais la gomme au trait (`eraseAt` l'écarte avant) : un tableau neuf par
   // appel ne coûte qu'au TAP de la pioche.
   if (s.forme === 'image') return disqueToucheAnneaux(lx, ly, rWorld * s.drawZoom, anneauImage(s.m, s.w, s.h), DEBUTS_QUAD)
+  // Un MORCEAU À RÉGION (coupe exacte) n'est pas touché là où sa région le cache : la
+  // gomme au trait et la pioche ne doivent pas le prendre en passant sur le trou
+  // (le centre de la pointe fait foi ; les bords exacts sont la tranche 3).
+  if (s.region !== undefined && !gardeParRegion(lx, ly, s.region)) return false
   const pts = s.points
   const n = pts.length / 3
   const bake = s.brush.bakedRadius === true
@@ -14756,6 +14974,10 @@ function selectByLasso(poly: number[]): void {
   let plateauxPris = 0
   let plateauxLaisses = 0
   let douxPris = 0
+  /** Morceaux à RÉGION (coupe exacte) que le lasso entame : pris ENTIERS si leur
+   * points est dedans — les redécouper en morceaux classiques depuis la recette
+   * du parent ferait réapparaître tout le parent (la recoupe est la tranche 2). */
+  let regionsPris = 0
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
   let polyX0 = Infinity
   let polyY0 = Infinity
@@ -15068,6 +15290,13 @@ function selectByLasso(poly: number[]): void {
     // exacte du parent et le rayon s'interpole proprement à la coupure. Mais
     // RIEN n'est appliqué ici : le clip est mémorisé et affiché en aperçu ; le
     // document ne bouge qu'au premier geste qui l'exige.
+    if (aRegion(s)) {
+      if (anyIn) {
+        tintSelected(s)
+        if (anyOut) regionsPris++
+      }
+      continue
+    }
     lassoCout.payants++
     const polyLocal = polyToStrokeLocal(s, poly)
     // Nœud du trait injoignable : INATTEIGNABLE ici — `noeudVersEcran` vient de
@@ -15257,6 +15486,11 @@ function selectByLasso(poly: number[]): void {
     causes.push(
       `${nTraits(rabattusInvisibles)} pris entier${rabattusInvisibles > 1 ? 's' : ''} — la lamelle découpée aurait été invisible`,
     )
+  }
+  if (regionsPris > 0) {
+    regionsDoc.refusOutils += regionsPris
+    console.warn(`[encre] découpe : ${regionsPris} morceaux de coupe exacte pris ENTIERS (la recoupe est la tranche 2)`)
+    causes.push(`${nTraits(regionsPris)} pris entier${regionsPris > 1 ? 's' : ''} — un morceau de coupe exacte ne se recoupe pas encore`)
   }
   if (douxPris > 0) {
     douxEpargnes.lasso += douxPris
@@ -15562,6 +15796,11 @@ function couperAuxCiseaux(px: number, py: number): void {
   if (estDoux(s)) {
     douxEpargnes.ciseaux++
     toast('Un trait doux ne se coupe pas encore — gommez-le, ou sélectionnez-le entier')
+    return
+  }
+  if (aRegion(s)) {
+    regionsDoc.refusOutils++
+    toast('Un morceau de coupe exacte ne se recoupe pas encore — sélectionnez-le entier')
     return
   }
   const baked = bakeRadius(s.points, s.brush)
@@ -15991,6 +16230,12 @@ function performCut(line: number[]): void {
     // Avant lui : un doux translucide est d'abord doux.
     if (estDoux(s)) {
       doux.push(s)
+      continue
+    }
+    // Un MORCEAU À RÉGION (coupe exacte) : épargné et DIT — le trancher en morceaux
+    // classiques depuis la recette du parent ferait réapparaître tout le parent.
+    if (aRegion(s)) {
+      regionsDoc.refusOutils++
       continue
     }
     if (!s.erase && s.alpha < 1) {
@@ -19489,7 +19734,7 @@ function beginSelectionDrag(): void {
     // verrouillé ou DOUX (D1) = déjà un mesh, que `moveStrokes` déplace en place.
     // Un APLAT (T3) prend le chemin du trait ci-dessous : il sort du champ UNE
     // fois, sur un mesh qui suit la pointe, et y revient SANS fondu (leçon n°47).
-    if (s.dragging || s.thicknessLocked || estDoux(s)) continue
+    if (s.dragging || s.thicknessLocked || estDoux(s) || aRegion(s)) continue
     // Une IMAGE (calque-image T2) n'a rien à l'écran (rendu T3) : ni mesh à
     // poser, ni champ à quitter, ni `dragging` à lever. `moveStrokes` la déplace
     // pendant le geste comme le reste (origine, bornes, index).
@@ -19931,6 +20176,7 @@ function snapshotGeom(s: StrokeRec): StrokeGeom {
     return { forme: 'image', m: s.m, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
   }
   const g: GeomTrait = { points: s.points, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+  if (s.region !== undefined) g.region = s.region
   /**
    * LES PLANS DE COUPE SONT DE LA GÉOMÉTRIE, pas un réglage de brosse — ils
    * vivent dans le repère LOCAL du trait, celui que toute transformation
@@ -20605,20 +20851,39 @@ function applyXformToStroke(s: StrokeRec, tf: XformState): StrokeGeom {
    * Sur un trait ORDINAIRE (aucun plan), rien de tout ceci ne s'évalue et la
    * fonction rend exactement l'objet d'avant ce diff, `brush` compris (absent).
    */
+  // LA RÉGION D'UN MORCEAU DE COUPE EXACTE suit ses points, par la MÊME formule :
+  // le pochoir reste posé sur la même encre après une rotation ou une échelle.
+  let region: RegionTrait | undefined
+  if (s.region !== undefined) {
+    const rp = s.region.poly
+    const nr = new Float32Array(rp.length)
+    for (let i = 0; i < rp.length; i += 2) {
+      const [nwx, nwy] = xformPoint(s.originX + rp[i]! / s.drawZoom, s.originY + rp[i + 1]! / s.drawZoom, tf)
+      nr[i] = (nwx - nox) * newDrawZoom
+      nr[i + 1] = (nwy - noy) * newDrawZoom
+    }
+    region = { poly: nr, dedans: s.region.dedans }
+  }
   const ds = s.brush.cutStartDir
   const de = s.brush.cutEndDir
   if (ds !== undefined || de !== undefined) {
     const ns = ds === undefined ? null : xformDirection(ds[0], ds[1], tf)
     const ne = de === undefined ? null : xformDirection(de[0], de[1], tf)
-    return {
+    const g: GeomTrait = {
       points: np,
       originX: nox,
       originY: noy,
       drawZoom: newDrawZoom,
       brush: { ...s.brush, cutStartDir: ns ?? undefined, cutEndDir: ne ?? undefined },
     }
+    if (region !== undefined) g.region = region
+    return g
   }
-  return { points: np, originX: nox, originY: noy, drawZoom: newDrawZoom }
+  const g: GeomTrait = { points: np, originX: nox, originY: noy, drawZoom: newDrawZoom }
+  // Assignation conditionnelle, comme `snapshotGeom` : aucun objet de plus par
+  // trait ordinaire transformé.
+  if (region !== undefined) g.region = region
+  return g
 }
 
 /** Installe une géométrie sur un trait NON en cours de drag (transform
@@ -20668,6 +20933,9 @@ function poserBrosse(s: TraitRec, geom: GeomTrait): void {
    * se repose d'elle-même à la frame suivante si le zoom l'exige encore.
    */
   retirerLoupe(s, false)
+  // La région suit les points (même écrivain que la brosse, pour les DEUX sites
+  // qui reposent une géométrie — `setStrokeGeometry` et le glissement).
+  if (geom.region !== undefined) s.region = geom.region
   if (geom.brush !== undefined) s.brush = geom.brush
   else if (s.brush.cutStartDir !== undefined || s.brush.cutEndDir !== undefined)
     s.brush = { ...s.brush, cutStartDir: undefined, cutEndDir: undefined }
@@ -20705,7 +20973,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     return
   }
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
-  const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted && !estDoux(s)
+  const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted && !estDoux(s) && !aRegion(s)
   indexFor(s.nd ?? 0).remove(s.id)
   if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   // La brosse AVANT les points : tout ce qui suit (`recomputeBounds` par
@@ -24787,12 +25055,17 @@ function addAplat(
  */
 function copierObjet(s: StrokeRec, layerId: number, alphaLocked = s.alphaLocked): StrokeRec {
   switch (s.forme) {
-    case undefined:
+    case undefined: {
       // Le canal d'opacité d'un trait doux (D2) suit ses points, PARTAGÉ comme eux.
-      return addStroke(
+      const rec = addStroke(
         s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked,
         s.alpha, layerId, s.nd ?? 0, s.erase, alphaLocked, undefined, s.opa,
       )
+      // La RÉGION d'un morceau de coupe exacte, PARTAGÉE comme ses points : sans
+      // elle, la copie montrerait le parent entier (encre fantôme).
+      if (s.region !== undefined) poserRegionNee(rec, s.region)
+      return rec
+    }
     case 'aplat':
       return addAplat(
         s.anneaux, s.debutsAnneaux, s.peinture, s.originX, s.originY, s.drawZoom, s.color,
@@ -26454,6 +26727,8 @@ app.canvas.addEventListener('webglcontextlost', (e) => {
  */
 app.canvas.addEventListener('webglcontextrestored', () => {
   tiles.clear()
+  // Les programmes et éventails des morceaux à région appartenaient au contexte perdu.
+  regionsContexteRestaure()
   stack.contexteRestaure()
   // IMAGES (T3b) : les vignettes re-téléversées depuis leur copie CPU dans cette
   // tâche, les niveaux hauts oubliés (redemandés par la passe), et le
@@ -26516,7 +26791,12 @@ app.canvas.addEventListener('webglcontextrestored', () => {
      * Locks — le verrou meurt avec l'onglet) ; tout onglet suivant s'ouvre
      * LECTEUR, annoncé, avec une sortie : « Recharger » re-tente le verrou.
      */
-    if (params.has('ro')) {
+    if (coupeExacte) {
+      // COUPE EXACTE, tranche 1 : la persistance des régions est la tranche 2. Le
+      // document s'ouvre en LECTURE SEULE, annoncé — un morceau à région ne part
+      // jamais sur le disque dégradé en silence (encre fantôme au rechargement).
+      passerEnLectureSeule('coupe exacte en essai (?coupe=exacte) — documents jetables, rien ne sera écrit ; retire ?coupe=exacte de l’adresse pour reprendre l’écriture')
+    } else if (params.has('ro')) {
       passerEnLectureSeule('lecture seule volontaire (?ro=1) — rien ne sera écrit ; retire ?ro=1 de l’adresse pour reprendre l’écriture')
     } else if (!(await prendreVerrouEcriture(ouverture.base))) {
       passerEnLectureSeule('un autre onglet a la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
@@ -27274,6 +27554,22 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
     )
     return null
   }
+  /**
+   * COUPE EXACTE (tranche 1, garde 1a n°4) : un MORCEAU À RÉGION ne vit que dans un
+   * calque SANS marqueurs d'ère (option B, `src/coupe-exacte.ts`). La fusion en
+   * pose par trois chemins — un dessous déjà verrouillé, une encre verrouillée
+   * recopiée (`planchersDesCopies`), un écrêtage cuit en Alpha Lock (`bakeClip`) —,
+   * et `encadrer` arracherait alors les marqueurs d'`encadrerSiVerrou` (régression
+   * A62). Refusé en le DISANT tant que le partage de l'octet n'existe pas (tranche 4).
+   */
+  if (regionStrokes.length > 0 && regionStrokes.some((t) => !t.deleted && (t.layerId === id || t.layerId === below.id))) {
+    const verrouHaut = verrouillee ?? strokes.some((t) => t.layerId === id && !t.deleted && !t.erase && t.alphaLocked)
+    if (stack.verrouille(below.id) || stack.verrouille(id) || bakeClip || verrouHaut) {
+      regionsDoc.refusFusion++
+      toast('Fusion impossible pendant l’essai de la coupe exacte : un morceau coupé exactement ne peut pas encore vivre dans un calque sous Verrou alpha ou écrêtage cuit.')
+      return null
+    }
+  }
   // B7 : « Fusionner vers le bas » d'une base dont des écrêtés restent HORS de
   // la fusion n'est plus refusé — ils reçoivent un PLANCHER D'ÉCRÊTAGE dans la
   // cible (`fusionnerDans`) : leur masque ne lit que l'encre venue de leur base.
@@ -27606,6 +27902,25 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
     visible: t.visible,
     translucide: translucides.has(cibleId),
     planchers: planchersLot.get(cibleId)!.size,
+  }
+  /**
+   * COUPE EXACTE (garde 1a, passe 2, bloquant C) : les plans du lot se jugent sur
+   * l'état RÉEL de la cible, avant tout versement — [cible, A sous Verrou alpha, B à
+   * morceaux] passait, et les morceaux de B, versés dans une cible devenue
+   * verrouillée, s'éteignaient (`eteintsVerrou`) : de l'encre perdue. Refusé AVANT de
+   * planifier, en le disant, dès qu'un calque du lot (cible comprise) porte un
+   * morceau vivant et qu'un calque du lot apporte de l'encre sous Verrou alpha, des
+   * planchers, un écrêtage, ou que la cible est déjà verrouillée.
+   */
+  if (regionStrokes.length > 0 && regionStrokes.some((r) => !r.deleted && lotSet.has(r.layerId))) {
+    const risque =
+      stack.verrouille(cibleId) ||
+      lot.some((id) => verrouilles.has(id) || planchersLot.get(id)!.size > 0 || stack.verrouille(id) || (id !== cibleId && stack.isClipped(id)))
+    if (risque) {
+      regionsDoc.refusFusion++
+      toast('Fusion impossible pendant l’essai de la coupe exacte : un morceau coupé exactement ne peut pas encore vivre dans un calque sous Verrou alpha, à planchers ou à écrêtage cuit.')
+      return null
+    }
   }
   const plans: PlanFusion[] = []
   for (const id of lot.slice(1)) {
@@ -30032,8 +30347,29 @@ const panneauExport = installExport({
  * n'est pas dans le chemin pointeur→pixel. Le coût est nommé au dossier ; si
  * l'attente se sent au gate, c'est là qu'on découpera.
  */
+/** Le refus d'export des MORCEAUX À RÉGION (coupe exacte, tranche 1) : le SVG, le
+ * PDF et le `.encre` écriraient la recette du PARENT ENTIER (le `clipPath` et le
+ * format versionné sont des tranches 2 et 4) — refusé en le DISANT, jamais une
+ * encre fantôme dans un fichier. Le PNG, lui, passe par le rendu (stencil) : exact. */
+function refusExportRegions(): string | null {
+  for (const t of regionStrokes) {
+    if (!t.deleted) {
+      regionsDoc.refusExports++
+      return 'des morceaux de coupe exacte (essai, ?coupe=exacte) ne s’exportent pas encore dans ce format — PNG seulement'
+    }
+  }
+  return null
+}
+
 function exporterVectorielDepuisPanneau(cadre: ExportCadre, fond: boolean, format: string): void {
   exportsAppels++
+  {
+    const r = refusExportRegions()
+    if (r !== null) {
+      toast(r)
+      return
+    }
+  }
   const pdf = format === 'pdf'
   // Un export attend déjà le compte : un second clic n'en lance pas un autre.
   if (exportEnAttente) {
@@ -30121,7 +30457,8 @@ function rejeuMonter(s: StrokeRec): void {
   // rejoue que le champ — son absence est COMPTÉE par le panneau (`rejeu.ts`).
   // L'APLAT pas davantage : le rejeu ne le rejoue pas encore (dette nommée de
   // T3), et son absence est comptée au même endroit.
-  if (s.forme !== undefined || s.thicknessLocked || estDoux(s)) return
+  // Un morceau à RÉGION non plus : le champ dessinerait le parent ENTIER.
+  if (s.forme !== undefined || s.thicknessLocked || estDoux(s) || aRegion(s)) return
   const opts = tessOptionsFor(s)
   const geo = tessellateStroke(s.points, opts)
   if (geo.indexCount === 0) return
@@ -30798,6 +31135,13 @@ async function exporterEncre(telecharger = true): Promise<{
   ms: number
 }> {
   const t0 = performance.now()
+  {
+    const r = refusExportRegions()
+    if (r !== null) {
+      toast(r)
+      return { ok: false, refus: r, nom: null, octets: 0, traits: 0, ms: 0 }
+    }
+  }
   if (gestureActive()) {
     const m = "Terminez le geste avant d'exporter le document"
     toast(m)
@@ -35552,6 +35896,55 @@ app.ticker.add(
    * le verrouille, avec sa contre-preuve.
    */
   coutLasso: () => ({ ...lassoCout }),
+  /**
+   * COUPE EXACTE (tranche 1a) — la porte de BANC du producteur, en attendant les
+   * gestes (tranche 1b) : coupe le trait `id` par le contour `polyEcran` (px ÉCRAN,
+   * [x0, y0, x1, y1, …]) en deux morceaux à région, pousse le pas d'historique, et
+   * SÉLECTIONNE le morceau « dedans » si `selectionner` (pour le déplacer aux
+   * flèches, comme après un lasso). Exige le drapeau `?coupe=exacte` ; un trait
+   * qu'on ne sait pas encore couper exactement est REFUSÉ en le nommant.
+   */
+  coupeExacte: (id: number, polyEcran: number[], selectionner = false) => {
+    if (!coupeExacte) return { ok: false, refus: 'drapeau ?coupe=exacte éteint', ids: [] as number[] }
+    const s = strokes[id]
+    if (s === undefined || s.deleted || s.forme !== undefined) return { ok: false, refus: 'pas un trait vivant', ids: [] as number[] }
+    const refus = refusRegion(s)
+    if (refus !== null) {
+      if (refus === 'calque à plancher de verrou') regionsDoc.replisVerrou++
+      else regionsDoc.replisGenre++
+      return { ok: false, refus, ids: [] as number[] }
+    }
+    const local = polyToStrokeLocal(s, polyEcran)
+    if (local === null || local.length < 6) return { ok: false, refus: 'contour hors de portée du trait', ids: [] as number[] }
+    clearSelection()
+    const ids = couperParRegion(s, Float32Array.from(local))
+    history.push({ type: 'split', groups: [{ origId: id, pieceIds: ids }] })
+    persist.schedulePending()
+    if (selectionner && ids.length > 0) {
+      tintSelected(strokes[ids[0]!]!)
+      syncSelectionBar()
+    }
+    camera.dirty = true
+    return { ok: true, refus: null, ids }
+  },
+  /** CONTRE-PREUVE (hors production) : le test de région éteint — `banc:a39-moteur`
+   * en coupe exacte doit alors rougir (chaque morceau montre le parent entier). */
+  regionsSabotage: (on: boolean | { exception?: boolean; sansFilet?: boolean }) => {
+    if (typeof on === 'boolean') sabotageRegions.sansTest = on
+    else {
+      sabotageRegions.exceptionUneFois = on.exception === true
+      sabotageRegions.sansFilet = on.sansFilet === true
+    }
+    camera.dirty = true
+  },
+  /** Sonde des régions : document (coupes, replis nommés, refus des outils et des
+   * exports) et rendu (marqueurs exécutés, cibles sans stencil). */
+  regions: () => ({
+    drapeau: coupeExacte,
+    vivants: regionStrokes.filter((t) => !t.deleted).length,
+    ...regionsDoc,
+    ...sondeRegions,
+  }),
   /** Auto-test du tri d'empilement des tuiles (moteur-ordre Temps 2) : le tri
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
@@ -37287,6 +37680,11 @@ app.ticker.add(
   /** Sonde de pixel (tests) : rgba du COMPOSITE à l'écran — les modes de
    * fusion/écrêtage se valident par mesure, jamais par l'état (leçon n°38). */
   pick: (x: number, y: number) => {
+    // Sous le drapeau de la coupe exacte : par la cible gardée (cf. `pixelCompositeGarde`).
+    if (coupeExacte) {
+      const p = pixelCompositeGarde(x, y)
+      return [p[0]!, p[1]!, p[2]!, p[3]!]
+    }
     const out = app.renderer.extract.pixels({
       target: app.stage,
       frame: new Rectangle(x, y, 1, 1),

@@ -1,6 +1,7 @@
 import type { BlendKind, LayerRec } from './layers'
 import type { MasqueTrait } from './fx'
 import type { BrushOptions } from './tessellate'
+import type { RegionTrait } from './types'
 
 /** Géométrie complète d'un objet — un trait ou un aplat (pot de peinture, T2),
  * discriminés comme leurs enregistrements (`forme`). Undo = re-swap des
@@ -31,6 +32,11 @@ export interface GeomTrait {
    * d'historique pour la brosse aurait été deux vérités à garder d'accord.
    */
   brush?: BrushOptions
+  /** La région d'un morceau de coupe exacte, dans le repère de CES points : elle
+   * se transforme avec eux (`applyXformToStroke`), sinon le pochoir resterait
+   * dans l'ancien repère. Absente : la région du trait (s'il en a une) ne bouge
+   * pas — c'est le cas de tout trait ordinaire. */
+  region?: RegionTrait
 }
 
 /** Géométrie complète d'un APLAT (T2) : ses anneaux, dans le même repère que
