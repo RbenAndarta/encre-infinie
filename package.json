@@ -52,6 +52,7 @@
     "banc:verrou-profond": "node bancs/banc-verrou-profond.mjs",
     "banc:export-bouton": "node bancs/banc-export-bouton.mjs",
     "banc:lame-droite": "node bancs/banc-lame-droite.mjs",
+    "banc:a39-moteur": "node bancs/banc-a39-moteur.mjs",
     "banc:paume": "node bancs/banc-paume.mjs",
     "banc:paume-variantes": "node bancs/banc-paume-variantes.mjs",
     "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs",

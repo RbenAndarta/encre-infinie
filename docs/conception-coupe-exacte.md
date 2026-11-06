@@ -336,3 +336,107 @@ Le bord n'est JAMAIS simplifié approximativement, et R/Q/R n'est jamais regroup
 
 **Calendrier** : décision de Reda du 05/10, l'UI (bloc 7) passe AVANT ce chantier. La tranche 1 (rendu des régions
 sous drapeau) attend la fin du bloc 7.
+
+## 14. Mesure dans le moteur (A39, 06/11)
+
+Source : `bancs/banc-a39-moteur.mjs` (`npm run banc:a39-moteur`, headless, `ENCRE_URL` d'un Vite de banc à part). Il
+remplace la réplique hors navigateur `docs/atelier/a39-releve.mjs` comme juge de la coupe. Base : c95eeff.
+
+### Le banc
+
+- **Le geste réel** : trait TRACÉ par CDP (stylet horodaté à 240 Hz, départ lent sur 60 ms puis 1 000 px/s, 360 px,
+  droite ou courbe), géométrie v2 prouvée sur le document ; coupe à l'outil Lame, ou lasso puis déplacement aux flèches
+  (⇧↓ × 32). Brosses d'usine : Stylo 6/12, Pinceau 12/32, Surligneur 22, Pinceau sec 16/44, Fusain 20/60 ; gestes stylet
+  à pression constante, souris (pression simulée), stylet à pression variable.
+- **La mesure** : deux captures d'écran ; couverture par pixel = noirceur rapportée au PAPIER DU DOCUMENT (n°131) et à
+  la noirceur d'une encre pleine lue sur le document (n°48). Perdu = chute de couverture > 0,5 (tolérance
+  d'anticrénelage nommée) ; rien n'est compté à moins de 2 px du bord de coupe ; l'aire perdue continue est rendue à
+  côté.
+- **Les morceaux sont SÉPARÉS avant d'être lus** (D = 320 px vers le bas, multiple du motif de grain) : chaque pixel est
+  lu dans le seul morceau qui le possède, et l'encre trouvée dans l'autre est comptée à part (« emportée du mauvais
+  côté »). La réunion des morceaux est aveugle au défaut principal : lame à 45°, Pinceau 12, s = 50 → 0 px perdu EN
+  PLACE, 23 perdus + 39 emportés une fois séparés.
+- **Forme (n°133)** : chaque perte est classée départ / coupe / bord / fin selon sa position sur le trait.
+- **Gardes** : témoin (trait pris entier, déplacé : 0/0/0 sur toutes les brosses, grain compris) ; contre-preuve (lecture
+  à D + 1 px : 357 px perdus) ; prémisse sur le document (le déplacement est une translation exacte des traits pris) ;
+  destination libre de toute interface au moment de la capture.
+
+### Les chiffres (stylet, sauf mention)
+
+| Coupe | Brosses de 6 et 12 | Pinceau 32 / Pinceau sec 44 / Fusain 60 |
+|---|---|---|
+| Lame 90°, s = 8 → milieu, droite et courbe | 0 perdu / 0 emporté | 0 / 0 (refus à s = 8) |
+| Lame 90°, s = 2 | refus (aucune coupe) | refus |
+| **Lame 45°, s = 50 comme s = 8** | **20-24 perdus + 28-42 emportés** | **306 / 428 / 516 perdus + 379 / 483 / 582 emportés** |
+| Lasso en travers (90°, chemin longitudinal), s ≥ 50 | 0 / 0 | 0 / 0 |
+| Lasso en travers, s = 8 | 5-7 perdus (départ) | **pris entier** : 107 / 263 / 631 px emportés hors du lasso |
+| **Lasso transverse 45°, s = 50 et milieu** | 0 / 0-3 | 0-4 perdus, **211 / 280-306 / 453 emportés** |
+| Lasso le long du trait (0°, moitié haute) | 1-2 perdus, 0-8 emportés | **378 / 562 / 911 emportés** |
+| Lasso transverse, s = 8 (45° et 15°) | 3-7 perdus | 96-132 perdus (départ) |
+| Pression variable, milieu | — | lame 90° : 4-7 perdus ; lasso 15° : 10-36 perdus (aire ≤ 170 px²) |
+
+Surligneur 22 (translucide) : la lame l'épargne par conception (`performCut`, couture claire du tranchage net) ; le
+lasso le coupe sans tranchage net (`netCut` réservé à l'opaque), ses bouts ronds emportent 275-294 px même à 90°.
+
+### Conclusions
+
+- **(a) Le défaut est RÉEL dans le moteur, pour la lame ET pour le lasso.** Seules la lame à 90° et le lasso en travers
+  loin du départ, à pression constante, sont exacts.
+- **(b) Deux causes, d'importance inégale.**
+  1. **Le bulbe (famille A38)** : là où le rayon CROÎT vers la coupure (la rampe de départ, une pression qui monte),
+     les disques des points d'après la coupure débordent en arrière du plan ; ce débord n'appartient plus à aucun
+     morceau. 3 à 7 px aux brosses de 12, 96 à 132 px au départ des grosses brosses, 4 à 36 px à l'intérieur sous
+     pression variable. Un remède borné a été MESURÉ puis écarté : garder, rabattu, le disque d'un bout tranché à plan
+     deviné (`disqueDeBoutSaute`, tessellate.ts:2586). Il ferme le lasso en travers à s = 8 aux brosses de 12 (5-7 → 0)
+     et un tiers de la perte de départ de la lame à 45° (19-22 → 14-15), rien aux grosses brosses ni au transverse — et
+     il change le rendu des morceaux existants et des survivants de la gomme. Patch conservé hors dépôt.
+  2. **La reconstruction des faces de coupe (famille A84), DOMINANTE et à TOUTE abscisse** : la lame oblique voit son
+     plan refusé (`planFaisable`, transverse.ts:1737, via `planDeLame`, main.ts:14122) et tranche à ANGLE DROIT — un
+     triangle manque d'un côté, un autre est emporté de l'autre ; les rubans du lasso transverse débordent du contour du
+     lasso (coins arrondis, encre gardée dedans et emportée dehors) ; près du départ, la garde d'arc prend le trait
+     ENTIER, encre hors du lasso comprise.
+- **(c) Le soupçon « transverse perd partout » est un ARTEFACT de la réplique pour les PERTES** : dans le moteur, loin
+  du départ et à pression constante, le transverse perd ≤ 4 px (aire ≤ 2 px²). Mais un défaut réel existe bien partout
+  sur ce chemin : de l'encre EMPORTÉE hors du lasso (200 à 900 px), qu'une mesure de réunion ne peut pas voir.
+
+**Cure : la coupe exacte (R4-slots).** Aucun filet ne ferme la cause 2. Le banc est rouge sur c95eeff et devient le juge
+des tranches : attendu 0 perdu / 0 emporté hors bande pour toute coupe exacte.
+
+### Inventaire de la tranche 1 (§ 9-1), fichier:ligne à c95eeff
+
+**Modèle de données**
+- `TraitRec` (types.ts:356) : champ de région ABSENT par défaut (un document de traits reste identique au bit, comme
+  `forme?`).
+- `SplitPiece` (main.ts:11325) et `ClipRun` (main.ts:13623) : l'unité produite par une coupe.
+- `splitStroke` (main.ts:11387 ; branche de glissement 11480) et `addStroke` (main.ts:24327) : naissance des morceaux.
+- Op `split` de l'historique (history.ts:83, 565, 761).
+
+**Producteurs (lasso, déplacer, copier, couper vers un calque, supprimer)**
+- `selectByLasso` (main.ts:14577) ; polygone mémorisé `selLassoWorld` (14629) ; découpe longitudinale `clipBakedByPoly`
+  (13647) ; chemin transverse (`sectionsTransverses`/`rubansDepuisSections`, ~15037).
+- Découpe en attente `pendingSplits` (main.ts:4973) ; aperçu `beginPreviewSplit` (18486), `buildPreviewHost` (18563),
+  `endPreviewSplit` (18629), `restorePreviewParent` (18654), `cancelPendingSplits` (18683), teinte `tintSelected`
+  (18427).
+- Matérialisation `materializeSelection` (main.ts:18704) ; filet A84 `restituerLignee` (18821).
+- `deleteSelection` (main.ts:22377), `copySelectionToNewLayer(cut)` (main.ts:22398).
+
+**Rendu**
+- Attribut `aGrain` (canal `y` libre, unorm8) et `append` (chunks.ts:28, 374).
+- `ChunkField.add` (chunkfield.ts:656, zone minée : plages contiguës par lot de région) ; flux ordonné des translucides
+  `couperFlux` (chunkfield.ts:181).
+- Meshes individuels (legacy, glissement, verrou, loupe) : `mountStroke` (main.ts:5336), `layoutStroke` (3613),
+  `layoutStrokeXform` (20357).
+- Cible de calque `msaaRT` (layers.ts:3531, MSAA×4 + depth + stencil) ; passes de composition (layers.ts:2285-2289).
+- Drapeau : sur le modèle de `useChunks` (main.ts:1749).
+
+**⚠️ BLOQUANT AVANT LE CODE : le protocole de bits du § 13 est PÉRIMÉ depuis A62 B4.**
+- Tuiles : `BIT_BASE` = 0x80 et étiquettes d'ère sur les 7 bits bas `MASQUE_ERE` = 0x7f (tiles.ts:334-364) — l'octet
+  est plein. BASE=1 / PROPRE=2 n'existent plus.
+- Cible de calque : les marqueurs d'ère écrivent le RANG d'ère sous masque plein (`marqueurStencil`, `sousFilet`,
+  stencilere.ts:58, 101), dans les calques qui portent un plancher de verrou.
+- Il ne reste aucun bit libre pour les slots 4-32, la parité 64 et l'accumulateur 128. Il faut d'abord décider le budget
+  de l'octet (réduire les étiquettes d'ère — aujourd'hui jusqu'à 127 planchers, refus au 127e, B6 — ou une passe/une
+  cible séparée pour les régions).
+
+Hors tranche 1 : lame `performCut`/`cutBakedByLine` (main.ts:15774/14163) et Ciseaux (15447), tranche 5 ; gomme
+`planifierGomme` (12247), tranche 6.
