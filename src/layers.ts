@@ -1269,6 +1269,15 @@ export class LayerStack {
     if (pl[lo] !== p) pl.splice(lo, 0, p)
   }
 
+  /** Le plus haut plancher ENREGISTRÉ, tous calques confondus — supprimés compris
+   * (leur registre survit, cf. ci-dessus) ; 0 sans plancher. L'ouverture d'un
+   * créneau d'ordre (pot de peinture T4) refuse de déplacer une ère. */
+  plancherMax(): number {
+    let m = 0
+    for (const pl of this.planchers.values()) if (pl.length > 0 && pl[pl.length - 1]! > m) m = pl[pl.length - 1]!
+    return m
+  }
+
   /** Les planchers RECONSTRUITS sur le document (après une compaction des
    * ordres, qui les a recalés) — en place, les champs gardent leurs références. */
   refairePlanchers(strokes: readonly StrokeRec[]): void {
@@ -1876,6 +1885,15 @@ export class LayerStack {
   private champs(sc: LayerScene): ChunkField[] {
     if (sc.chunksParNoeud.size === 0) return [sc.chunks]
     return [sc.chunks, ...sc.chunksParNoeud.values()]
+  }
+
+  /** TOUS les champs de TOUS les calques — l'ouverture d'un créneau d'ordre (pot
+   * de peinture T4) décale des `order` du DOCUMENT, tous calques confondus, et
+   * chacun de ces champs en a cuit. Par `champs`, la même liste que les autres
+   * boucles (n°66). Hors rejeu (l'appelant refuse pendant : les champs de
+   * travail y sont mis de côté, hors de `scenes`). */
+  pourChaqueChamp(fn: (f: ChunkField) => void): void {
+    for (const sc of this.scenes) for (const f of this.champs(sc)) fn(f)
   }
 
   /** `ere` (A40) : l'ère du trait (`ereDe`) — 0, le conteneur d'avant ; sinon

@@ -96,6 +96,19 @@ export type HistoryOp =
       type: 'arrange'; ids: number[]; before: number[]; after: number[]
       planchers?: { ids: number[]; before: number[]; after: number[] }
     }
+  /**
+   * CRÉNEAU D'ORDRE OUVERT (pot de peinture, T4) : pour poser un aplat SOUS une
+   * encre dont le créneau est trop étroit, tout `order` ≥ `seuil` du document a
+   * pris `delta`. Toujours le PRÉALABLE d'un `add` dans le même `batch` (un pas :
+   * « Remplissage »). `ids` : les objets décalés — et RIEN d'autre : leurs
+   * valeurs avant/après seraient 16 o de plus par objet et par pas (2 Mo par
+   * remplissage imbriqué sur 100 000 objets, historique illimité), alors que
+   * `after = before + delta` EXACTEMENT : les `order` sont des multiples de
+   * 1/`ORDER_UNIT` sous `ORDER_MAX` (32 bits significatifs), ± 2 est exact en
+   * f64, et l'historique est LIFO — à l'annulation, chaque objet porte la valeur
+   * que la pose lui a donnée. Rendu au bit, comme une valeur mémorisée.
+   */
+  | { type: 'creneau'; seuil: number; delta: number; ids: Uint32Array }
   /** Groupe de TRAITS (vague 6, T14) — `undefined` = pas groupé. Une seule op
    * pour grouper ET dégrouper : ce sont deux valeurs d'une même écriture, pas
    * deux opérations, donc un seul chemin d'undo à tenir juste. */
@@ -201,6 +214,10 @@ export interface HistoryHooks {
   /** Réécrit l'`order` des traits (T13) et reconstruit ce qui l'avait cuit —
    * et, s'ils sont donnés, les PLANCHERS des bandes recalées avec eux (A40). */
   applyOrders(ids: number[], orders: number[], planchers?: { ids: number[]; valeurs: number[] }): void
+  /** Décale EN BLOC les `order` d'un créneau (T4) : chaque `ids[i]` prend
+   * `delta`, et tout ce qui les avait cuits suit le décalage monotone (`seuil`,
+   * `delta`) — en place, sans retessellation. */
+  applyCreneau(seuil: number, delta: number, ids: Uint32Array): void
   /** Réécrit l'appartenance de GROUPE des traits (T14). */
   applyGroups(ids: number[], groupIds: (number | undefined)[]): void
   /** Réécrit la COULEUR des traits (vague 9, T1) — couleurs packées `0xrrggbb`.
@@ -384,6 +401,17 @@ export class History {
   /** Le nom du lot ouvert, ou `null`. */
   lotOuvert(): string | null {
     return this.lot === null ? null : this.lot.nom
+  }
+
+  /**
+   * Une des deux piles (ou le lot ouvert) porte-t-elle une ouverture de place
+   * (`creneau`, T4) ? Son `seuil` est un `order` ABSOLU : une recompaction des
+   * `order` en session rendrait son ⌘Z faux — la sonde de compaction refuse
+   * alors (garde T4 passe 3). Une passe sur les piles : hors chemin chaud.
+   */
+  porteCreneau(): boolean {
+    const dans = (op: HistoryOp): boolean => op.type === 'creneau' || (op.type === 'batch' && op.ops.some(dans))
+    return this.done.some(dans) || this.undone.some(dans) || (this.lot !== null && this.lot.ops.some(dans))
   }
 
   /**
@@ -604,6 +632,13 @@ export class History {
           op.planchers && { ids: op.planchers.ids, valeurs: inverse ? op.planchers.before : op.planchers.after },
         )
         break
+      case 'creneau':
+        // Annuler : les objets décalés redescendent de `delta` (seuil relevé
+        // d'autant) ; l'aplat posé dans le créneau a déjà été retiré par l'`add`
+        // qui le suit dans le même `batch` (LIFO).
+        if (inverse) this.hooks.applyCreneau(op.seuil + op.delta, -op.delta, op.ids)
+        else this.hooks.applyCreneau(op.seuil, op.delta, op.ids)
+        break
       case 'join':
         // Annuler : retirer le recollé, ressusciter les morceaux ; rétablir :
         // l'inverse. Les deux appels d'une branche sont dans la MÊME tâche JS —
@@ -746,6 +781,8 @@ export class History {
  *    Une découpe qui porte son `nom` n'est pas un préalable : c'est celle de la
  *    GOMME qui mord (« Effacement », seule ou avec ses avalés). Les ciseaux et
  *    le cutter, qui poussent la découpe SEULE, disent « Découpe ».
+ *  - un CRÉNEAU d'ordre en tête est un préalable du même genre : le pot de
+ *    peinture fait la place puis pose (`batch[creneau, add]`) — « Remplissage ».
  * Appelée au pas, jamais par frame.
  */
 export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): string {
@@ -763,6 +800,7 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
     case 'join':
       return 'Recollage'
     case 'arrange':
+    case 'creneau':
       return 'Ordre des traits'
     case 'group':
       return 'Groupe de traits'
@@ -806,7 +844,7 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
       const n = op.ops.length
       if (n === 0) return 'Action'
       const tete = op.ops[0]!
-      const prealable = n > 1 && tete.type === 'split' && tete.nom === undefined
+      const prealable = n > 1 && ((tete.type === 'split' && tete.nom === undefined) || tete.type === 'creneau')
       return libellePas(prealable ? op.ops[n - 1]! : tete, nomTrait)
     }
   }

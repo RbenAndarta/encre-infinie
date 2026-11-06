@@ -504,6 +504,30 @@ export class Chunk {
     etatChunks.epoque++
   }
 
+  /** La profondeur CUITE d'un trait (celle de son premier sommet — tous la
+   * partagent, `append` la remplit d'un bloc) : ce que le tampon dit de lui. */
+  slotDepth(slot: ChunkSlot): number {
+    return this.dep[slot.vertexStart]!
+  }
+
+  /**
+   * Réécrit la profondeur d'un trait SANS téléverser (pot de peinture T4 : un
+   * créneau d'ordre ouvert décale des `order` en bloc) — le patron de
+   * `writeSlotColor` : la réécriture en masse remplit tous les slots d'un chunk
+   * puis appelle `flushDepths` UNE fois.
+   */
+  writeSlotDepth(slot: ChunkSlot, depth: number): void {
+    this.dep.fill(depth, slot.vertexStart, slot.vertexStart + slot.vertexCount)
+  }
+
+  /** Téléverse le tampon de profondeurs — une fois, après un lot d'écritures.
+   * C'est là que ce que le chunk dessine change : le cache de scène lit
+   * `epoque` (comme après `flushColors`). */
+  flushDepths(): void {
+    this.depBuf.update(this.usedVerts * 4)
+    etatChunks.epoque++
+  }
+
   private syncDrawRange(): void {
     // Pixi dessine la taille du buffer d'indices : on borne via data pleine
     // capacité déjà zérotée (triangles dégénérés en (0,0,0) inoffensifs tant

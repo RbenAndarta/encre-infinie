@@ -196,15 +196,24 @@ export const ORDER_COMPACT_SEUIL = 0.5
 /** `autres` (A62 B7) : des planchers portés HORS des traits (le plancher
  * d'écrêtage d'un calque), recalés en place par la même règle — `p` passe à 0
  * au rang 0 (toute l'encre est au-dessus : le plancher ne sert plus à rien). */
-export function compacterOrdres(strokes: StrokeRec[], autres: { p: number }[] = []): number {
-  if (strokes.length === 0) return 0
+export function compacterOrdres(
+  strokes: StrokeRec[],
+  autres: { p: number }[] = [],
+): { compteur: number; reecrit: boolean } {
+  if (strokes.length === 0) return { compteur: 0, reecrit: false }
   const distincts = [...new Set(strokes.map((s) => s.order))].sort((a, b) => a - b)
   // DÉJÀ COMPACT : on ne réécrit rien. La fonction serait de toute façon
   // l'identité sur les valeurs (`distincts[i] === i` pour tout `i` est
   // exactement la définition), mais l'appelant a besoin de le savoir SANS avoir
   // à raisonner : il décide de réécrire le disque et de reconstruire le champ
-  // sur ce retour. Une routine de maintenance qui mute d'abord et s'annule
-  // ensuite est une routine dont on ne peut pas prouver l'inertie.
+  // sur ce retour — `reecrit`, et JAMAIS une déduction tirée du compteur. Un
+  // document à remplissages (T4) porte des `order` fractionnaires qui n'ont
+  // consommé aucune unité : ses valeurs distinctes peuvent DÉPASSER le compteur
+  // d'avant, la compaction les réécrit quand même, et « rien de gagné » n'y veut
+  // pas dire « rien de réécrit » (l'appelant remettait l'ancien compteur, sans
+  // persister ni reconstruire : collision d'`order` au trait suivant). Une
+  // routine de maintenance qui mute d'abord et s'annule ensuite est une routine
+  // dont on ne peut pas prouver l'inertie.
   let identite = true
   for (let i = 0; i < distincts.length; i++) {
     if (distincts[i] !== i) {
@@ -212,7 +221,7 @@ export function compacterOrdres(strokes: StrokeRec[], autres: { p: number }[] = 
       break
     }
   }
-  if (identite) return distincts.length
+  if (identite) return { compteur: distincts.length, reecrit: false }
   const neuf = new Map<number, number>()
   for (let i = 0; i < distincts.length; i++) neuf.set(distincts[i]!, i)
   /** Le rang de la première valeur ≥ `p` (dichotomie : `p` peut ne plus être
@@ -250,7 +259,7 @@ export function compacterOrdres(strokes: StrokeRec[], autres: { p: number }[] = 
       else delete s.plancherVerrou
     }
   }
-  return distincts.length
+  return { compteur: distincts.length, reecrit: true }
 }
 
 /**

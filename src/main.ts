@@ -80,7 +80,7 @@ import { ACCUMULATION_V1, ConstructeurCouverture, MaillageCouverture, PLAFOND_EV
 import { couvertureLisible, type Rect } from './couverture/modele'
 import { TuilesCalque } from './couverture/tuiles'
 import { opaciteALaSaisie, opaciteLisible, opaciteSaisie, opacitesDeSaisie, opaciteTrait, type OpaciteTrait } from './couverture/opacite'
-import { couperFlux, fendreEnAttente, refaireCoupesFlux, type ChunkField } from './chunkfield'
+import { aDesCoupesFlux, couperFlux, fendreEnAttente, refaireCoupesFlux, type ChunkField } from './chunkfield'
 import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
@@ -283,7 +283,7 @@ function chargerGrainTaille(raw: unknown): string[] {
   return avertissements
 }
 import { installNavigation } from './nav'
-import { SpatialIndex } from './spatial'
+import { SpatialIndex, type SpatialCursor } from './spatial'
 import { generateSeed } from './seed'
 import { TileField, type TuilesVisees } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
@@ -540,7 +540,18 @@ import {
   type AplatRec, type FiltreImage, type ImageRec, type Peinture, type StrokeRec, type ToolKind, type TraitRec,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
-import { aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
+import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
+import {
+  FORME_APLAT,
+  FORME_TRAIT,
+  GENRE_ENCRE,
+  GENRE_GOMME,
+  GENRE_VERROU_ALPHA,
+  tamponsDe,
+  type LotSource,
+} from './remplissage/noyau'
+import type { DemandeCarte, EtatZone, ReponseCarte } from './remplissage/protocole'
+import carteWorkerUrl from './remplissage/carte.worker?worker&url'
 import {
   DEBUTS_QUAD, anneauImage, bornesImage, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
@@ -556,6 +567,9 @@ import {
   sortIdsByLayerThenOrder,
   ORDER_PLANCHER,
   ORDER_COMPACT_SEUIL,
+  ORDER_MAX,
+  ORDER_UNIT,
+  quantizeOrder,
 } from './order'
 
 // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
@@ -1608,22 +1622,26 @@ function compresserOrdres(raison: string, reconstruire: boolean): number {
   const clips = stack.layers().filter((l) => l.clipPlancher !== undefined).map((l) => l.clipPlancher!)
   const clipsTouches = clips.length > 0
   if (strokes.length === 0) for (const c of clips) c.p = 0
-  nextOrder = compacterOrdres(strokes, clips)
+  const r = compacterOrdres(strokes, clips)
   for (const l of stack.layers()) {
     if (l.clipPlancher !== undefined && !(l.clipPlancher.p > 0)) delete l.clipPlancher
   }
-  const gagne = avant - nextOrder
-  if (gagne <= 0) {
+  if (!r.reecrit) {
     // Cas courant et légitime : document neuf, ou déjà compact. `compacterOrdres`
     // n'a alors RIEN écrit (il court-circuite sur l'identité), donc il n'y a ni
-    // disque à réécrire ni champ à reconstruire — et `nextOrder` retrouve sa
-    // valeur, qui ne peut être que la même à un document vide près.
-    nextOrder = avant
+    // disque à réécrire ni champ à reconstruire, et `nextOrder` garde sa valeur.
+    // La décision se prend sur ce DRAPEAU, jamais sur le gain : un document à
+    // remplissages fractionnaires (T4) est réécrit avec un gain NUL ou NÉGATIF
+    // (ses valeurs distinctes dépassent le compteur), et la branche qui décidait
+    // sur `gagne <= 0` remettait l'ancien compteur sans persister ni reconstruire
+    // — le trait suivant prenait l'`order` d'un objet renuméroté.
     // Document SANS trait : ses planchers d'écrêtage viennent d'être retirés — à
     // écrire, sinon ils reviendraient au rechargement (garde B7).
     if (clipsTouches && strokes.length === 0) persist.markLayers(stack.layers())
     return 0
   }
+  nextOrder = r.compteur
+  const gagne = avant - nextOrder
   // Le disque porte les `order` (schéma v:3) : sans cette réécriture, le
   // prochain chargement restituerait les ANCIENS et la compaction serait à
   // refaire à chaque fois — pire, elle mentirait, puisque `__encre.state()`
@@ -9479,18 +9497,6 @@ const shellHooks: ShellHooks = {
       return true
     },
     onPipette: () => setPipette(!pipetteArmed),
-    // B10 (T11b) : l'appui long sur la pastille. Le toast suit `adopter`, qui
-    // peut avoir annoncé le nom de la couleur : le dernier mot dit le GESTE.
-    onCouleurPrecedente: () => {
-      const r = paletteApi.reprendrePrecedente()
-      toast(
-        r === 'reprise'
-          ? 'Couleur précédente reprise'
-          : r === 'ciblage'
-            ? 'Couleur précédente indisponible pendant un choix de couleur ciblé — referme le panneau d’abord'
-            : 'Pas de couleur précédente — l’historique est vide',
-      )
-    },
     // Changer d'outil au clavier appelle `clearSelection`, qui annulerait le
     // geste en cours sous la main : même verrou et même message que les deux
     // boutons ci-dessus. Le refus est ANNONCÉ — une touche muette laisserait
@@ -11627,6 +11633,8 @@ const historyHooks: HistoryHooks = {
   // reconstruire autrement qu'elle. Deux implémentations de « poser des order »
   // auraient fini par ne plus démonter les mêmes structures de rendu.
   applyOrders: (ids, orders, planchers) => appliquerOrdres(ids, orders, planchers),
+  // Le créneau du pot de peinture (T4) : le MÊME écrivain que la pose.
+  applyCreneau: (seuil, delta, ids) => appliquerCreneau(seuil, delta, ids),
   applyGroups: (ids, gids) => appliquerGroupes(ids, gids),
   applyLocks: (ids, to) => appliquerVerrous(ids, to),
   /**
@@ -22625,6 +22633,1355 @@ function fillLayer(layerId: number): void {
   toast(alock ? 'Encre du calque recolorée (verrou alpha)' : 'Calque rempli sur la vue courante')
 }
 
+// ═══════════════ LE POT DE PEINTURE — LE GESTE ColorDrop (T4) ═══════════════
+/**
+ * APPUYER SUR LA PASTILLE (`#btn-couleur`), GLISSER DANS UNE ZONE FERMÉE,
+ * RELÂCHER : un APLAT est posé (le geste de Procreate, demande de Reda ;
+ * `docs/remplissage/spec.md` § 1.2, tranche T4). Un TAP ouvre la palette, comme
+ * avant — mais au RELÂCHÉ, plus à l'appui (spec Q2, la condition du glisser).
+ *
+ * LE PARTAGE DU TRAVAIL (spec § 3.6), et c'est tout le contrat de sensation :
+ *  - dès l'APPUI, le fil principal construit le LOT (l'encre du calque actif sur
+ *    la vue et sa marge) PAR TRANCHES de ≤ 4 ms — la garde de T1 exige que le lot
+ *    tienne dans une frame : UN tampon de points pré-dimensionné, les brosses
+ *    dédupliquées, aucun objet par trait (cf. `ConstructionLot`) — et le
+ *    TRANSFÈRE au Worker, qui le range dans l'ordre du peintre et calcule la
+ *    carte des zones (≈ 50 à 300 ms, jamais ici) ;
+ *  - pendant le GLISSER, une frame ne paie que la goutte, une comparaison de
+ *    pose et au plus UN message de survol ; l'aperçu (triangulé au Worker)
+ *    arrive quand l'étiquette sous la pointe change ;
+ *  - au RELÂCHÉ, le Worker rend la zone en px de dessin, son créneau d'ordre et
+ *    ses triangles ; le fil principal pose l'aplat par le jumeau de naissance
+ *    (`addAplat`) — UN pas d'undo nommé « Remplissage ».
+ * Pas de Worker = pas de pot de peinture : le refus est annoncé, rien ne se
+ * replie jamais sur le fil principal (consigne de la garde de T1).
+ *
+ * ÉTAT TRANSITOIRE (leçon n°49) : `colorDrop`, et RIEN d'autre — il ne touche à
+ * aucun trait (ni `dragging`, ni `queued`, ni le champ), il ne monte ni ne cuit
+ * rien : la goutte et l'aperçu vivent sur l'`app.stage`, hors calques, hors
+ * tuiles, hors vignettes, hors export, par construction (comme le lasso). Ses
+ * sorties : relâché (tap → palette ; dépôt → attente → réponse), `pointercancel`
+ * et perte de capture, Échap, second pointeur, onglet quitté, erreur du Worker —
+ * toutes par `finColorDrop`.
+ *
+ * Il n'est PAS un geste de `gestureActive` (62 lecteurs, et `abortGestures` ne le
+ * connaît pas) : il ne mute le document qu'à sa réponse, et il s'en protège
+ * lui-même — clavier gelé pendant le glisser, second pointeur qui l'annule, et
+ * la SIGNATURE du document (sommet d'historique, nombre d'objets, calque actif,
+ * base, époque) relue avant de poser : un ⌘Z, un trait, une bascule ou un import
+ * de document passés entre la carte et la pose rendent la zone caduque, et rien
+ * n'est posé. La zone demandée au relâché a un DÉLAI (`COLORDROP_DELAI_MS`) : un
+ * Worker qui ne répond plus ne laisse pas la goutte en attente pour toujours.
+ */
+/** Seuil de contraste (spec Q4 : 40 % proposé ; réglable en T5). */
+const COLORDROP_SEUIL = 0.4
+/** Fermeture des trous, px ÉCRAN au moment du geste (spec § 1.4 ; réglable en T5). */
+const COLORDROP_FERMETURE = 3
+/** Au-delà, l'appui devient un dépôt (spec § 1.2, étape 2b). */
+const COLORDROP_GLISSER_PX = 8
+/** Au doigt, la goutte se tient au-dessus de la pointe pour rester visible. */
+const COLORDROP_DOIGT_PX = 44
+/** Rayon de la goutte (28 px de diamètre). */
+const COLORDROP_RAYON = 14
+/** Teinte de l'aperçu (spec § 1.2, étape 3). */
+const COLORDROP_APERCU_ALPHA = 0.55
+const COLORDROP_FUITE =
+  'Zone non fermée : le remplissage s’échappe. Fermez le contour, ou dézoomez pour voir la zone entière.'
+/** L'écart MINIMAL entre l'`order` d'un aplat et chaque borne de son créneau : à
+ * 8e-7 de profondeur par unité, divisée par deux au viewport, une unité vaut
+ * ~6,7 quanta D24 — 0,6 en fait 4, le plancher de la leçon n°42. En deçà, deux
+ * profondeurs partagent un casier et la plus récente est rejetée au hasard : le
+ * remplissage imbriqué posé à 0,42 quantum de son voisin était INVISIBLE. */
+const COLORDROP_ECART_ORDRE = 0.6
+/** Ce qu'un créneau trop étroit gagne quand on lui ouvre la place : tout `order`
+ * ≥ la borne haute monte d'autant (deux unités : l'aplat se pose à ≥ 1 unité de
+ * chaque borne, au-dessus de l'écart minimal). */
+const COLORDROP_OUVERTURE = 2
+/** Au-delà, la zone demandée au Worker est abandonnée (« aucun état sans sortie
+ * automatique », règle UX de Reda) : la carte la plus dense coûte ~0,3 s. Le
+ * délai court depuis l'ENVOI de la graine (`envoyerGraineColorDrop`), pas depuis
+ * le relâché : un lot encore en construction (onglet en arrière-plan, rAF gelé)
+ * n'est pas un Worker muet, et le message ne doit pas l'en accuser. */
+const COLORDROP_DELAI_MS = 30_000
+const COLORDROP_DENSE = 'Trop d’encre dans la vue pour le pot de peinture — zoomez sur la zone à remplir'
+/** Le plafond d'attente d'une zone retenue pendant un trait ou une gomme
+ * (`GesteColorDrop.reponse`) : un trait ne dure pas 10 s ; au-delà, l'état est
+ * coincé, et la goutte grise ne reste pas sans sortie (règle UX de Reda). */
+const COLORDROP_RETENUE_MAX_MS = 10_000
+/** L'abandon d'une zone retenue (`COLORDROP_RETENUE_MAX_MS`) reste À DIRE : le
+ * toast part au relâché du trait (ticker), jamais sous la pointe. */
+let abandonRetenueADire = false
+
+/** La pose de la caméra sur laquelle une carte a été calculée — celle que ses px
+ * de VUE supposent. Le nœud est celui du REGARD (`ndNaissance`) : l'aplat y naît,
+ * centré sur la vue, `drawZoom` = le zoom de la vue dans ce nœud. */
+interface PoseColorDrop {
+  nd: number
+  vx: number
+  vy: number
+  vz: number
+  angle: number
+  cos: number
+  sin: number
+  W: number
+  H: number
+}
+
+interface GesteColorDrop {
+  pointeur: number
+  doigt: boolean
+  /** Le posé et la pointe, px de VUE (le canvas couvre la fenêtre). */
+  x0: number
+  y0: number
+  px: number
+  py: number
+  glisse: boolean
+  /** `geste` : la pointe est posée ; `attente` : relâchée, la zone est au Worker. */
+  phase: 'geste' | 'attente'
+  couleur: string
+  calque: number
+  /** La génération de la carte demandée (0 = aucune). */
+  gen: number
+  pose: PoseColorDrop | null
+  carte: boolean
+  enVol: boolean
+  sx: number
+  sy: number
+  apercu: EtatZone | 'attente'
+  /** La goutte telle qu'elle est dessinée (redessinée au changement seulement). */
+  goutte: string
+  /** Index du lot → id du document (la cible d'une graine posée sur un aplat). */
+  ids: Int32Array
+  /** La signature du document au moment de la carte. */
+  sigTop: Readonly<HistoryOp> | null
+  sigN: number
+  sigBase: string
+  /** Le jeton du document (`jetonDocument`, son ÉPOQUE : `viderDocument` et
+   * `appliquerBase` l'incrémentent) au moment de la carte. */
+  sigEpoque: number
+  gx: number
+  gy: number
+  /** L'aplat visé par la graine, −1 sans. */
+  cible: number
+  /** Le lot en construction (par tranches), `null` hors construction. */
+  construction: ConstructionLot | null
+  /** Le refus déjà décidé (`dense` : trop d'encre dans la vue, spec R4), `''` sans. */
+  refus: string
+  /** La ZONE arrivée pendant un trait ou une gomme (commencés pendant le calcul) :
+   * traitée à leur fin, par `tickColorDrop` — `null` sans. */
+  reponse: Extract<ReponseCarte, { type: 'zone' }> | null
+  /** `performance.now()` à la mise en attente de `reponse` (cf. `COLORDROP_RETENUE_MAX_MS`). */
+  reponseDepuis: number
+}
+
+let colorDrop: GesteColorDrop | null = null
+let genColorDrop = 0
+let workerColorDrop: Worker | null = null
+/** Le Worker a échoué (construction ou chargement) : plus de pot de peinture
+ * pour la session, et chaque essai le DIT. */
+let workerColorDropMort = false
+/** Le délai d'abandon de la zone demandée au relâché (`lacherColorDrop`), levé
+ * par `finColorDrop` — la seule sortie du geste. */
+let delaiColorDrop: ReturnType<typeof setTimeout> | null = null
+/** LE MAINTIEN (B10, Calques T11b — le geste de Procreate) : la pastille tenue
+ * `COLORDROP_MAINTIEN_MS` sans glisser reprend la couleur précédente, et le geste
+ * s'arrête là (ni palette au relâché, ni dépôt). Armé à l'appui, levé par le
+ * glisser et par `finColorDrop`. Un minuteur par appui sur un bouton : hors
+ * chemin chaud. */
+let maintienColorDrop: ReturnType<typeof setTimeout> | null = null
+const COLORDROP_MAINTIEN_MS = 500
+/** Sonde du banc (`__encre.colorDrop()`), écrite aux événements, jamais par frame. */
+const sondeColorDrop = {
+  lotMs: 0,
+  /** La plus longue TRANCHE de construction du lot (ms) et leur nombre. */
+  lotTrancheMaxMs: 0,
+  lotTranches: 0,
+  objets: 0,
+  points: 0,
+  brosses: 0,
+  nonFinis: 0,
+  carteMs: 0,
+  requete: '',
+  poses: 0,
+  bilan: '',
+  /** Durée du gestionnaire de réponse du Worker le plus lent (ms, fil principal),
+   * et le genre de cette réponse. */
+  reponseMaxMs: 0,
+  reponseMaxType: '',
+  /** Durée de la dernière ouverture de place (ms, fil principal) — la part
+   * O(document) de la réponse. */
+  ouvertureMs: 0,
+}
+
+/** LES SABOTAGES DU BANC (`__encre.colorDropSabotage`), jamais vrais en production :
+ * sans eux, trois promesses du banc ne seraient que des phrases — la frontière
+ * MÉDIANE (sans elle, du papier se voit entre l'aplat et son contour au zoom),
+ * l'aplat existant qui fait BARRIÈRE (sans lui, la zone le traverse) et la PORTE
+ * d'A69 à l'ouverture d'une place (sans elle, `appliquerCreneau` ne pose que le
+ * `zIndex` d'un mesh hors champ, comme avant A69 : un glissé passe SOUS un
+ * translucide plus ancien). `delaiMs` n'est pas un sabotage mais un RACCOURCI :
+ * le délai d'abandon (`null` : `COLORDROP_DELAI_MS`), pour qu'un banc le joue sans
+ * attendre 30 s — le Worker muet, lui, est simulé par le banc (il retient la
+ * graine au `postMessage`). */
+const sabotageColorDrop: { sansMediane: boolean; sansAplats: boolean; sansPorte: boolean; delaiMs: number | null } = {
+  sansMediane: false,
+  sansAplats: false,
+  sansPorte: false,
+  delaiMs: null,
+}
+
+const goutteGfx = new Graphics()
+goutteGfx.visible = false
+/** L'hôte de l'aperçu : au-dessus de l'encre, sous les guides, en px de VUE. */
+const apercuHote = new Container()
+/**
+ * JUSTE SOUS LES SIX SURCOUCHES D'OUTIL (guides, texte, `selGfx, lassoGfx,
+ * cutGfx, eraserGfx`), et non en fin de `stage` : trois bancs
+ * (`banc:lasso-profond`, `banc:overlays-zoom`, `banc:stage-repos`) trouvent ces
+ * Graphics par leur RANG depuis la fin du stage — ajoutés après elles, la
+ * goutte et l'aperçu les décalaient, et ces bancs lisaient un autre objet
+ * (mesuré : « 0 instruction » sur un lasso visible). L'aperçu passe ainsi sous
+ * les guides, comme l'aplat qu'il annonce une fois posé ; le cadre d'une
+ * sélection reste lisible par-dessus la goutte.
+ */
+// SOUS les surcouches d'outil, au-dessus du dessin. Depuis A81 (7a5c7d2), les six
+// surcouches vivent dans `groupeSurcouches` (un groupe de rendu dédié) : on se range
+// juste sous CE groupe — `getChildIndex(guidesOverlay())` lèverait (les guides ne
+// sont plus des enfants directs du stage). Rebasage de T4 sur A81.
+// UN GROUPE DE RENDU À ELLES DEUX (leçon n°200, garde T4 passe 2) : la goutte
+// paraît/disparaît, l'aperçu est remplacé à chaque zone survolée — enfants directs
+// du stage, chacun de ces changements reconstruisait les instructions du groupe du
+// STAGE (le calque entier en `?legacy=1`). Ici, seul ce petit groupe se refait.
+// Il est aussi une SURCOUCHE au sens de `surcouchesVisibles` : une capture
+// (export, rejeu) prise pendant l'attente de la zone ne montre pas la goutte.
+const groupeColorDrop = new Container({ isRenderGroup: true, label: 'pot de peinture' })
+groupeColorDrop.addChild(apercuHote, goutteGfx)
+app.stage.addChildAt(groupeColorDrop, app.stage.getChildIndex(groupeSurcouches))
+let apercuMesh: MeshSimple | null = null
+
+function workerDuPot(): Worker | null {
+  if (workerColorDrop !== null) return workerColorDrop
+  if (workerColorDropMort || typeof Worker === 'undefined') return null
+  try {
+    // `?pression=v1` doit arriver à `tessellate.ts` DANS le Worker, qui le lit sur
+    // SON URL (T0 § 6) : la forme de l'encre du masque est celle de l'écran.
+    const q = new URLSearchParams(location.search).get('pression')
+    const url = q === null ? carteWorkerUrl : `${carteWorkerUrl}${carteWorkerUrl.includes('?') ? '&' : '?'}pression=${encodeURIComponent(q)}`
+    const w = new Worker(url, { type: 'module' })
+    w.onmessage = (ev: MessageEvent<ReponseCarte>) => recevoirColorDrop(ev.data)
+    w.onerror = (ev) => {
+      workerColorDropMort = true
+      workerColorDrop = null
+      console.warn(`[encre] pot de peinture : le Worker a échoué (${ev.message}) — désactivé pour la session`)
+      if (colorDrop !== null) {
+        finColorDrop()
+        toast('Le pot de peinture n’a pas pu démarrer ici (calcul en arrière-plan indisponible)')
+      }
+    }
+    workerColorDrop = w
+    return w
+  } catch (e) {
+    workerColorDropMort = true
+    console.warn('[encre] pot de peinture : Worker impossible —', e)
+    return null
+  }
+}
+
+/** Couleur `#rrggbb` → r, g, b ∈ [0, 1] écrits à `o` — sans chaîne intermédiaire
+ * (le lot l'appelle par objet : pas une allocation par trait). */
+function hexVersRgb(hex: string, sortie: Float32Array | number[], o: number): void {
+  let v = 0
+  for (let k = 1; k < 7; k++) {
+    const c = hex.charCodeAt(k)
+    v = v * 16 + (c <= 57 ? c - 48 : (c | 32) - 87)
+  }
+  sortie[o] = ((v >> 16) & 255) / 255
+  sortie[o + 1] = ((v >> 8) & 255) / 255
+  sortie[o + 2] = (v & 255) / 255
+}
+
+/** Même valeur, en profondeur et sans allocation : la déduplication des brosses
+ * du lot compare les OPTIONS de deux traits (relus du disque, chacun porte son
+ * propre objet `brush`, identiques en valeur). */
+function memeValeur(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  const oa = a as Record<string, unknown>
+  const ob = b as Record<string, unknown>
+  let na = 0
+  for (const k in oa) {
+    na++
+    if (!memeValeur(oa[k], ob[k])) return false
+  }
+  let nb = 0
+  for (const _k in ob) nb++
+  return na === nb
+}
+
+/** L'affine dessin → VUE d'un objet (6 f64 écrits à `o`), dans les unités de
+ * SON nœud : `(vx, vy, vz)` est la vue de ce nœud. La MÊME expression que
+ * `camera.noeudVersEcran`, opérande pour opérande, appliquée à
+ * `origine + p / drawZoom` (leçon n°66) — c'est ce que l'écran dessine. */
+function affineVersVue(
+  ox: number, oy: number, dz: number, vx: number, vy: number, vz: number,
+  cos: number, sin: number, W: number, H: number, sortie: Float64Array, o: number,
+): void {
+  const k = vz / dz
+  sortie[o] = k * cos
+  sortie[o + 1] = k * sin
+  sortie[o + 2] = -k * sin
+  sortie[o + 3] = k * cos
+  sortie[o + 4] = (ox - vx) * vz * cos - (oy - vy) * vz * sin + W / 2
+  sortie[o + 5] = (ox - vx) * vz * sin + (oy - vy) * vz * cos + H / 2
+}
+
+/** Plafonds du lot (spec R4 : au-delà, refus ANNONCÉ — « trop dense : zoomez » —,
+ * jamais un gel) : la carte d'une vue dense (5 000 traits, spec § 3.6) avec de la
+ * marge, et les points, que la mémoire transitoire du Worker borne (≤ 64 Mo). */
+const LOT_MAX_OBJETS = 20_000
+const LOT_MAX_POINTS = 2_500_000
+/** Une TRANCHE de construction du lot, en ms de fil principal : la moitié d'une
+ * frame à 120 Hz, l'autre moitié reste à la frame. */
+const LOT_TRANCHE_MS = 4
+/** Items visités par pas de requête (`queryStep`), entre deux relevés d'horloge. */
+const LOT_PAS_REQUETE = 1024
+const lotAffine = new Float64Array(6)
+
+/**
+ * LE LOT DU MASQUE EN CONSTRUCTION (spec § 2.5 étape 1, § 3.6) — l'encre du
+ * calque sur la vue et sa marge d'un quart d'écran, traits ET aplats (un aplat
+ * existant fait barrière par ses anneaux, dette de T2/T3).
+ *
+ * CONSTRUIT PAR TRANCHES de ≤ `LOT_TRANCHE_MS` (consigne de la garde de T1 : le
+ * lot tient dans une frame) — mesuré sur ?seed=100000 au premier jet, en UNE
+ * passe : 2 ms pour 1 000 traits, 19 ms pour 10 000, 120 ms pour 80 000, dont
+ * la requête (~0,55 µs par trait) et un TRI (~0,6 µs par trait). Désormais :
+ *  - la REQUÊTE est résumable (`queryStart`/`queryStep`, celle des tuiles) ;
+ *  - le TRI n'est plus ici : le Worker range le lot dans l'ordre du peintre
+ *    (`LotSource.ordres`, `calculerCarte`) ;
+ *  - la COPIE suit, dans UN `Float32Array` pré-dimensionné, sans objet par trait
+ *    (couleurs lues sans chaîne, brosses DÉDUPLIQUÉES : `tessOptionsFor` n'est
+ *    appelée qu'une fois par jeu d'entrées distinct) ;
+ *  - les affines NON FINIES (un `vueZoom` infini au fond d'une chaîne de nœuds)
+ *    sont écartées et comptées dès la requête, AVANT l'envoi.
+ * La carte attend la dernière tranche — elle coûte de toute façon ≥ 50 ms au
+ * Worker. L'état vit dans le GESTE (`GesteColorDrop.construction`) : chacune de
+ * ses sorties l'emporte avec lui (leçon n°49).
+ *
+ * MULTI-NŒUDS (leçon n°162) : chaque nœud actif est interrogé dans SES unités
+ * (`bornesVue`), et chaque objet porte l'affine de SON nœud, composée en f64.
+ */
+interface ConstructionLot {
+  pose: PoseColorDrop
+  calque: number
+  /** `(nd, vueX, vueY, vueZoom, bx0, by0, bx1, by1)` des nœuds actifs, à plat
+   * (pas de 8) — relevés au début, la pose ne bouge pas pendant la construction
+   * (une pose qui bouge la recommence). */
+  noeuds: number[]
+  /** Le nœud en cours de requête (index dans `noeuds`) et son curseur. */
+  q: number
+  curseur: SpatialCursor | null
+  /** Les objets retenus : id, index de leur nœud dans `noeuds`, points. */
+  ids: number[]
+  noeudDe: number[]
+  nPts: number[]
+  totalPts: number
+  nonFinis: number
+  /** La copie : le lot pré-dimensionné (null tant que la requête court). */
+  lot: LotSource | null
+  j: number
+  off: number
+  classes: Map<number, number[]>
+  clefBrosse: BrushOptions[]
+  clefVerrou: boolean[]
+  clefNet: boolean[]
+  clefEchelle: number[]
+  /** Fil principal : temps cumulé, plus longue tranche, nombre de tranches. */
+  ms: number
+  trancheMax: number
+  tranches: number
+}
+
+/** COMMENCE (ou recommence) le lot de la vue courante. Une nouvelle génération
+ * périme TOUT ce qui vient de la carte précédente, dès maintenant. */
+function commencerLotColorDrop(g: GesteColorDrop): void {
+  g.gen = ++genColorDrop
+  g.carte = false
+  g.enVol = false
+  g.sx = NaN
+  g.sy = NaN
+  g.refus = ''
+  g.reponse = null
+  g.pose = poseColorDrop()
+  g.sigTop = history.top()
+  g.sigN = strokes.length
+  g.sigBase = persist.base
+  g.sigEpoque = jetonDocument
+  const marge = Math.max(camera.viewW, camera.viewH) / 4
+  const noeuds: number[] = []
+  for (const nd of noeudsActifs()) {
+    if (!camera.bornesVue(nd, marge)) continue
+    noeuds.push(nd, camera.vueX, camera.vueY, camera.vueZoom, camera.bx0, camera.by0, camera.bx1, camera.by1)
+  }
+  g.construction = {
+    pose: g.pose, calque: g.calque, noeuds, q: 0, curseur: null,
+    ids: [], noeudDe: [], nPts: [], totalPts: 0, nonFinis: 0,
+    lot: null, j: 0, off: 0,
+    classes: new Map(), clefBrosse: [], clefVerrou: [], clefNet: [], clefEchelle: [],
+    ms: 0, trancheMax: 0, tranches: 0,
+  }
+  avancerLotColorDrop(g)
+}
+
+/** UNE TRANCHE de construction (≤ `LOT_TRANCHE_MS`). À la dernière, la carte part
+ * au Worker — et la graine aussi, si le relâché l'attendait. */
+function avancerLotColorDrop(g: GesteColorDrop): void {
+  const c = g.construction!
+  const t0 = performance.now()
+  const fin = t0 + LOT_TRANCHE_MS
+  const p = c.pose
+  const calque = c.calque
+  // ── 1. LA REQUÊTE, nœud par nœud, par pas résumables
+  while (c.lot === null) {
+    if (c.curseur === null) {
+      if (c.q >= c.noeuds.length) {
+        allouerLotColorDrop(c)
+        break
+      }
+      const N = c.noeuds
+      c.curseur = indexFor(N[c.q]!).queryStart(N[c.q + 4]!, N[c.q + 5]!, N[c.q + 6]!, N[c.q + 7]!, 0)
+    }
+    const q = c.q
+    const vx = c.noeuds[q + 1]!
+    const vy = c.noeuds[q + 2]!
+    const vz = c.noeuds[q + 3]!
+    const fini = indexFor(c.noeuds[q]!).queryStep(c.curseur, LOT_PAS_REQUETE, (id) => {
+      const s = strokes[id]!
+      if (s.layerId !== calque || s.deleted) return
+      // un genre futur (l'image, en parallèle) n'entre pas dans le masque de T4
+      if (s.forme !== undefined && s.forme !== 'aplat') return
+      if (s.forme === 'aplat' && sabotageColorDrop.sansAplats) return
+      // UNE BANDE À PLANCHER (A40 — une gomme venue d'une fusion) ne mord que
+      // l'encre d'`order` ≥ son plancher : en gomme pure, le masque effacerait
+      // aussi celle d'en dessous, que l'écran MONTRE — la zone fuirait par une
+      // ligne visible. Écartée : le masque sur-ferme (il croit encore là l'encre
+      // qu'elle a gommée), le sens prudent. Le plancher au masque, et la place de
+      // l'aplat sous elle (qu'elle ne contraint plus), sont la dette de T5.
+      if (s.forme === undefined && s.erase && s.plancher !== undefined) return
+      affineVersVue(s.originX, s.originY, s.drawZoom, vx, vy, vz, p.cos, p.sin, p.W, p.H, lotAffine, 0)
+      for (let k = 0; k < 6; k++) {
+        if (!Number.isFinite(lotAffine[k]!)) {
+          c.nonFinis++
+          return
+        }
+      }
+      const n = s.forme === 'aplat' ? s.anneaux.length / 2 : s.points.length / 3
+      c.ids.push(id)
+      c.noeudDe.push(q)
+      c.nPts.push(n)
+      c.totalPts += n
+    })
+    if (fini) {
+      c.curseur = null
+      c.q += 8
+    }
+    if (c.ids.length > LOT_MAX_OBJETS || c.totalPts > LOT_MAX_POINTS) {
+      // TROP DENSE (spec R4) : refusé, et dit au relâché — jamais un gel
+      g.construction = null
+      g.refus = 'dense'
+      sondeColorDrop.objets = c.ids.length
+      sondeColorDrop.points = c.totalPts
+      // DÉJÀ RELÂCHÉ (le lot a été recommencé au relâché, ou celui-ci est venu
+      // avant la dernière tranche) : aucune graine ne partira, le geste se
+      // referme ICI et le dit — sinon la goutte attendrait le délai, qui
+      // accuserait le Worker à tort.
+      if (g.phase === 'attente') {
+        finColorDrop()
+        toast(COLORDROP_DENSE)
+        return
+      }
+      if (g.glisse) dessinerGoutte(g)
+      return
+    }
+    if (performance.now() >= fin) return compterTrancheColorDrop(c, t0)
+  }
+  // ── 2. LA COPIE, objet par objet
+  const lot = c.lot!
+  const n = c.ids.length
+  while (c.j < n) {
+    const j = c.j
+    const s = strokes[c.ids[j]!]!
+    const nPts = s.forme === 'aplat' ? s.anneaux.length / 2 : s.forme === undefined ? s.points.length / 3 : -1
+    if (s.deleted || nPts !== c.nPts[j]) {
+      // le document a bougé entre deux tranches : le lot est à refaire
+      compterTrancheColorDrop(c, t0)
+      // DÉJÀ RELÂCHÉ (garde T4 passe 2) : la graine est en px de la pose du
+      // relâché, et `commencerLotColorDrop` prend la caméra COURANTE — refaite
+      // sur une vue qui a bougé (inertie, molette), la carte mettrait la graine
+      // ailleurs. Refusé, et dit ; sur la même pose, la carte se refait.
+      if (g.phase === 'attente' && !memePoseColorDrop(g.pose!)) {
+        finColorDrop()
+        toast('La vue a bougé pendant le calcul — rien n’est posé : reposez la goutte')
+        return
+      }
+      commencerLotColorDrop(g)
+      return
+    }
+    const q = c.noeudDe[j]!
+    const vz = c.noeuds[q + 3]!
+    affineVersVue(s.originX, s.originY, s.drawZoom, c.noeuds[q + 1]!, c.noeuds[q + 2]!, vz, p.cos, p.sin, p.W, p.H, lot.versVue, 6 * j)
+    lot.ordres![j] = s.order
+    lot.debuts[j] = c.off
+    hexVersRgb(s.color, lot.couleurs, 4 * j)
+    lot.couleurs[4 * j + 3] = s.alpha
+    if (s.forme === 'aplat') {
+      lot.formes![j] = FORME_APLAT
+      lot.genres[j] = s.alphaLocked ? GENRE_VERROU_ALPHA : GENRE_ENCRE
+      const a = s.anneaux
+      const da = s.debutsAnneaux
+      let off = c.off
+      for (let r = 0; r + 1 < da.length; r++) {
+        for (let v = da[r]!; v < da[r + 1]!; v++) {
+          lot.points[3 * off] = a[2 * v]!
+          lot.points[3 * off + 1] = a[2 * v + 1]!
+          lot.points[3 * off + 2] = r
+          off++
+        }
+      }
+      c.off = off
+    } else if (s.forme === undefined) {
+      lot.formes![j] = FORME_TRAIT
+      lot.genres[j] = s.erase ? GENRE_GOMME : s.alphaLocked ? GENRE_VERROU_ALPHA : GENRE_ENCRE
+      lot.points.set(s.points, 3 * c.off)
+      c.off += nPts
+      lot.brosseDe[j] = brosseDuLot(c, s, vz)
+    }
+    c.j++
+    if ((c.j & 63) === 0 && performance.now() >= fin) return compterTrancheColorDrop(c, t0)
+  }
+  lot.debuts[n] = c.off
+  compterTrancheColorDrop(c, t0)
+  finirLotColorDrop(g, c)
+}
+
+/**
+ * LES BROSSES DÉDUPLIQUÉES. La clef est EXACTEMENT l'entrée de `tessOptionsFor`
+ * — la brosse (en valeur), le `drawZoom`, le verrou d'épaisseur, l'opacité
+ * pleine (`netCut`) et l'échelle de la vue — et ces deux-là se tiennent
+ * ensemble : un champ de plus lu là-bas doit entrer ici. Rangées par
+ * `drawZoom` (des traits tracés au même zoom partagent leurs options).
+ */
+function brosseDuLot(c: ConstructionLot, s: TraitRec, vz: number): number {
+  const net = s.alpha >= 1
+  let liste = c.classes.get(s.drawZoom)
+  if (liste === undefined) {
+    liste = []
+    c.classes.set(s.drawZoom, liste)
+  }
+  for (const k of liste) {
+    if (c.clefVerrou[k] === s.thicknessLocked && c.clefNet[k] === net && c.clefEchelle[k] === vz && memeValeur(c.clefBrosse[k], s.brush)) return k
+  }
+  const b = c.lot!.brosses.length
+  c.lot!.brosses.push(tessOptionsFor(s, vz))
+  c.clefBrosse.push(s.brush)
+  c.clefVerrou.push(s.thicknessLocked)
+  c.clefNet.push(net)
+  c.clefEchelle.push(vz)
+  liste.push(b)
+  return b
+}
+
+/** Le lot pré-dimensionné, une fois la requête finie (UNE allocation par tableau). */
+function allouerLotColorDrop(c: ConstructionLot): void {
+  const n = c.ids.length
+  const p = c.pose
+  c.lot = {
+    cadre: Float64Array.of(-p.W / 4, -p.H / 4, p.W + p.W / 4, p.H + p.H / 4),
+    points: new Float32Array(3 * c.totalPts),
+    debuts: new Uint32Array(n + 1),
+    versVue: new Float64Array(6 * n),
+    couleurs: new Float32Array(4 * n),
+    genres: new Uint8Array(n),
+    brosseDe: new Uint32Array(n),
+    brosses: [],
+    formes: new Uint8Array(n),
+    ordres: new Float64Array(n),
+  }
+}
+
+function compterTrancheColorDrop(c: ConstructionLot, t0: number): void {
+  const ms = performance.now() - t0
+  c.ms += ms
+  c.tranches++
+  if (ms > c.trancheMax) c.trancheMax = ms
+}
+
+/** La dernière tranche : la carte part au Worker (tampons TRANSFÉRÉS). */
+function finirLotColorDrop(g: GesteColorDrop, c: ConstructionLot): void {
+  g.construction = null
+  const w = workerDuPot()
+  if (w === null) return
+  const lot = c.lot!
+  g.ids = Int32Array.from(c.ids)
+  sondeColorDrop.lotMs = c.ms
+  sondeColorDrop.lotTrancheMaxMs = c.trancheMax
+  sondeColorDrop.lotTranches = c.tranches
+  sondeColorDrop.objets = c.ids.length
+  sondeColorDrop.points = c.totalPts
+  sondeColorDrop.brosses = lot.brosses.length
+  sondeColorDrop.nonFinis = c.nonFinis
+  const papier = [0, 0, 0]
+  hexVersRgb(stack.background.color, papier, 0)
+  const demande: DemandeCarte = {
+    type: 'carte',
+    gen: g.gen,
+    lot,
+    reglages: {
+      graine: [papier[0]!, papier[1]!, papier[2]!],
+      seuil: COLORDROP_SEUIL,
+      fermeture: COLORDROP_FERMETURE,
+      ...(sabotageColorDrop.sansMediane ? { mediane: false } : {}),
+    },
+  }
+  w.postMessage(demande, tamponsDe(lot))
+  // le relâché attendait la carte : la graine la suit dans la file du Worker
+  if (g.phase === 'attente') envoyerGraineColorDrop(g)
+}
+
+/** La pose COURANTE de la caméra, dans le nœud du regard. */
+function poseColorDrop(): PoseColorDrop {
+  const nd = ndNaissance()
+  camera.poserVue(nd)
+  return {
+    nd, vx: camera.vueX, vy: camera.vueY, vz: camera.vueZoom, angle: camera.angle,
+    cos: camera.cosA, sin: camera.sinA, W: camera.viewW, H: camera.viewH,
+  }
+}
+
+/** La caméra est-elle encore sur la pose de la carte ? Sans allocation. */
+function memePoseColorDrop(p: PoseColorDrop): boolean {
+  const nd = ndNaissance()
+  if (nd !== p.nd || !camera.poserVue(nd)) return false
+  return camera.vueX === p.vx && camera.vueY === p.vy && camera.vueZoom === p.vz &&
+    camera.angle === p.angle && camera.viewW === p.W && camera.viewH === p.H
+}
+
+/** Le document a-t-il changé depuis la carte ? (cf. l'en-tête de la section) */
+function documentChangeColorDrop(g: GesteColorDrop): boolean {
+  return (
+    history.top() !== g.sigTop || strokes.length !== g.sigN || stack.activeId !== g.calque || persist.base !== g.sigBase ||
+    jetonDocument !== g.sigEpoque
+  )
+}
+
+/** La GRAINE du relâché part au Worker — derrière la carte, dans sa file. */
+function envoyerGraineColorDrop(g: GesteColorDrop): void {
+  workerColorDrop?.postMessage({
+    type: 'graine', gen: g.gen, x: g.gx, y: g.gy, versSortie: versSortieColorDrop(g.pose!), graine: null, cible: -1,
+  } satisfies DemandeCarte)
+  // LE DÉLAI : sans réponse, l'attente se referme d'elle-même et le dit. Il part
+  // ICI, à l'envoi — la graine est au Worker, son silence est le sien. Le Worker
+  // est ARRÊTÉ (une carte bloquée tiendrait le processeur et la file des
+  // demandes suivantes) ; le geste suivant en recrée un (`workerDuPot`). Une
+  // seconde graine (celle d'un aplat visé) garde le délai de la première.
+  if (delaiColorDrop !== null) return
+  delaiColorDrop = setTimeout(() => {
+    delaiColorDrop = null
+    if (colorDrop !== g || g.phase !== 'attente') return
+    console.warn('[encre] pot de peinture : pas de réponse du calcul à temps — Worker arrêté, rien n’est posé')
+    workerColorDrop?.terminate()
+    workerColorDrop = null
+    finColorDrop()
+    toast('Le pot de peinture n’a pas répondu à temps — rien n’est posé, recommencez')
+  }, sabotageColorDrop.delaiMs ?? COLORDROP_DELAI_MS)
+}
+
+/** Le point chaud de la goutte (son centre), px de vue — dans deux scalaires. */
+let chaudX = 0
+let chaudY = 0
+function pointChaudColorDrop(g: GesteColorDrop): void {
+  chaudX = g.px
+  chaudY = g.doigt ? g.py - COLORDROP_DOIGT_PX : g.py
+}
+
+/** Redessine la goutte quand son état CHANGE (jamais par frame). */
+function dessinerGoutte(g: GesteColorDrop): void {
+  const etat = g.refus !== '' || (g.carte && g.apercu === 'fuite') ? 'fuite' : g.phase === 'attente' || !g.carte || g.apercu === 'attente' ? 'attente' : 'pret'
+  if (etat === g.goutte) return
+  g.goutte = etat
+  goutteGfx.clear()
+  goutteGfx.circle(0, 0, COLORDROP_RAYON + 2).fill({ color: 0x000000, alpha: 0.22 })
+  goutteGfx.circle(0, 0, COLORDROP_RAYON).fill(g.couleur).stroke({ width: 2, color: 0xffffff })
+  // FUITE : un anneau rouge (le badge de la spec § 1.9) ; ATTENTE : un anneau gris
+  // (carte pas encore prête, ou zone au calcul) — un état sans indicateur serait
+  // un état muet (règle UX de Reda)
+  if (etat === 'fuite') goutteGfx.circle(0, 0, COLORDROP_RAYON + 4.5).stroke({ width: 2.5, color: 0xd93025 })
+  else if (etat === 'attente') goutteGfx.circle(0, 0, COLORDROP_RAYON + 4.5).stroke({ width: 2, color: 0x8a8a8a, alpha: 0.9 })
+}
+
+function retirerApercuColorDrop(): void {
+  if (apercuMesh === null) return
+  apercuMesh.destroy()
+  apercuMesh = null
+}
+
+/** LA SEULE SORTIE du geste — chacune de ses portes passe ici (leçon n°49). */
+function finColorDrop(): void {
+  colorDrop = null
+  if (delaiColorDrop !== null) {
+    clearTimeout(delaiColorDrop)
+    delaiColorDrop = null
+  }
+  if (maintienColorDrop !== null) {
+    clearTimeout(maintienColorDrop)
+    maintienColorDrop = null
+  }
+  goutteGfx.visible = false
+  retirerApercuColorDrop()
+  workerColorDrop?.postMessage({ type: 'liberer' } satisfies DemandeCarte)
+}
+
+/** Recolore UN objet (graine sur une ligne, ou sur un aplat de même zone, spec
+ * § 1.8) par le chemin de l'annulation d'un ajustement : un pas `recolor`. */
+function recolorerColorDrop(id: number, hex: string): void {
+  const s = strokes[id]!
+  const apres = Number.parseInt(hex.slice(1), 16)
+  const avant = Number.parseInt(s.color.slice(1), 16)
+  if (apres === avant) return
+  const ids = Uint32Array.of(id)
+  const couleurs = Uint32Array.of(apres)
+  historyHooks.applyColors(ids, couleurs)
+  history.push({ type: 'recolor', ids, before: Uint32Array.of(avant), after: couleurs })
+  paletteApi.noterUsage(hex)
+}
+
+/** L'objet du calque `calque` sous le point d'écran — le DESSUS (`order`, puis
+ * `id`), gommes exclues ; la même pioche que la gomme au trait (`eraseAt`),
+ * nœud par nœud, rayon d'un demi-pixel. −1 sans objet. */
+function objetSousColorDrop(calque: number, px: number, py: number): number {
+  let top = -1
+  let topOrder = -Infinity
+  for (const nd of noeudsActifs()) {
+    if (!camera.ecranVersNoeud(px, py, nd)) continue
+    const wx = camera.ptX
+    const wy = camera.ptY
+    const rw = 0.5 / camera.vueZoom
+    indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+      const s = strokes[id]!
+      if (s.erase || s.deleted || s.layerId !== calque) return
+      if (s.forme !== undefined && s.forme !== 'aplat') return
+      if (s.order < topOrder || (s.order === topOrder && id < top)) return
+      if (!strokeHitAt(s, wx, wy, rw)) return
+      topOrder = s.order
+      top = id
+    })
+  }
+  return top
+}
+
+/**
+ * LA PLACE DE L'APLAT dans son créneau `]lo ; hi[` (spec § 3.2), et s'il faut
+ * d'abord l'OUVRIR.
+ *
+ * Le plus HAUT du créneau à `COLORDROP_ECART_ORDRE` sous `hi`, sur la grille du
+ * contrat (`ORDER_UNIT`) — il recouvre tout ce que la zone traverse sous son
+ * bord —, pourvu que cette place soit aussi à l'écart de `lo` et POSITIVE
+ * (`0 ≤ order`, le contrat d'`order.ts` : le tri des tuiles et la compaction
+ * l'exigent). Sinon il faut ouvrir la place (`ouvrirCreneauOrdre` : tout `order`
+ * ≥ `hi` monte de `COLORDROP_OUVERTURE`) puis poser au MILIEU de
+ * `]max(lo, hi − 1) ; hi + OUVERTURE[`, à ≥ 1 unité de chaque borne. Deux cas
+ * l'exigent : le créneau RESSERRÉ — chaque remplissage IMBRIQUÉ sous un même
+ * trait remonte `lo` sous un `hi` fixe ; l'ancien « milieu pris » divisait
+ * l'écart par deux à chaque niveau et l'aplat du quatrième, à 0,42 quantum de
+ * son voisin, était posé INVISIBLE (garde de T4) — et l'encre du bord qui est
+ * la plus ancienne du document (`hi` < 0,6 : rien de positif sous elle).
+ *
+ * Sans encre au-dessus, ou créneau vide (repli au bord) : le plus récent (`order`
+ * indéfini — le compteur de document).
+ */
+function ordreColorDrop(lo: number, hi: number, bord: boolean): { order: number | undefined; ouvrir: boolean } {
+  if (bord || hi === Infinity) return { order: undefined, ouvrir: false }
+  const v = Math.floor((hi - COLORDROP_ECART_ORDRE) * ORDER_UNIT) / ORDER_UNIT
+  if (v >= 0 && v - lo >= COLORDROP_ECART_ORDRE) return { order: v, ouvrir: false }
+  return { order: quantizeOrder((Math.max(lo, hi - 1) + hi + COLORDROP_OUVERTURE) / 2), ouvrir: true }
+}
+
+/** Le refus d'une place qui ne peut pas s'ouvrir — un aplat posé dans un créneau
+ * trop étroit serait INVISIBLE, ou passerait devant son encre : on ne pose rien,
+ * et on le dit (leçon n°64 : un échec muet est un bug). */
+const COLORDROP_TROP_IMBRIQUE = 'Zone trop imbriquée sous le même trait'
+
+/**
+ * OUVRIR LA PLACE sous l'encre d'`order` `seuil` (la borne haute du créneau) :
+ * tout `order` ≥ `seuil` du DOCUMENT monte de `COLORDROP_OUVERTURE` — tous
+ * calques (l'ordre est global : un nœud, un calque, une fusion le comparent),
+ * objets EFFACÉS compris (un ⌘Z les ramène à leur place, cf. `nextOrderAbove`).
+ * Le décalage est MONOTONE : rien ne change de côté par rapport à rien, seul un
+ * intervalle `[seuil ; seuil + 2[` s'ouvre, vide, où l'aplat se pose.
+ *
+ * Rend l'op d'historique — le PRÉALABLE du `add` de l'aplat, dans le même pas,
+ * qui rendra les anciens `order` au bit —, ou le REFUS, dit :
+ *  - un PLANCHER de gomme (A40) au-dessus du seuil : c'est une valeur d'`order`
+ *    qui devrait suivre, mais l'ère qu'il ouvre est rangée sous cette VALEUR
+ *    dans les champs (`ChunkField.eres`, les clefs d'entrée) et dans la scène
+ *    (`LayerStack.groupeEre`) — le déplacer serait refaire ces deux rangements ;
+ *  - le REJEU ouvert : ses champs de travail sont mis de côté hors de la scène,
+ *    le décalage ne les atteindrait pas ;
+ *  - le plafond du contrat (`ORDER_MAX`), par principe.
+ * Hors chemin chaud : une fois par remplissage qui en a besoin, à la réponse du
+ * Worker. O(document) en lecture, O(objets décalés) en écriture.
+ */
+function ouvrirCreneauOrdre(seuil: number): Extract<HistoryOp, { type: 'creneau' }> | string {
+  if (rejeu !== null && rejeu.actif()) return `${COLORDROP_TROP_IMBRIQUE} — impossible de faire la place pendant le rejeu : rien n’est posé`
+  // (un plancher est toujours > 0 : `plancherMax` vaut 0 sans plancher, et le
+  // seuil peut valoir 0 — l'encre la plus ancienne du document)
+  const plancher = stack.plancherMax()
+  if (plancher > 0 && plancher >= seuil) {
+    return `${COLORDROP_TROP_IMBRIQUE} — le dessin porte des gommes venues d’une fusion, la place ne peut pas s’ouvrir sans les déranger : rien n’est posé`
+  }
+  // `nextOrder` majore tout `order` du document (chacun de ses écrivains le tient
+  // au-dessus) : le plafond du contrat se juge sur lui, sans une passe de plus.
+  if (nextOrder + COLORDROP_OUVERTURE >= ORDER_MAX) return `${COLORDROP_TROP_IMBRIQUE} — l’ordre du dessin est saturé : rien n’est posé`
+  // UNE passe — retenir ET décaler —, sans objet par trait (l'id d'un objet est
+  // son index) : à 100 000 objets, toute la réponse du Worker doit tenir dans une
+  // frame (`banc:colordrop`, P).
+  const tous = new Uint32Array(strokes.length)
+  let n = 0
+  const doux = aDesCoupesFlux()
+  let unDoux = false
+  let max = -Infinity
+  for (let i = 0; i < strokes.length; i++) {
+    const s = strokes[i]!
+    if (s.order < seuil) continue
+    tous[n++] = i
+    decalerObjet(s, COLORDROP_OUVERTURE)
+    if (s.order > max) max = s.order
+    if (doux && !unDoux && estDoux(s)) unDoux = true
+  }
+  const ids = tous.slice(0, n)
+  finirCreneau(seuil, COLORDROP_OUVERTURE, ids, max, unDoux)
+  return { type: 'creneau', seuil, delta: COLORDROP_OUVERTURE, ids }
+}
+
+/**
+ * LE SEUL ÉCRIVAIN d'un créneau d'ordre — la pose (`ouvrirCreneauOrdre`) et son
+ * ⌘Z / ⇧⌘Z (`applyCreneau`) : chaque `ids[i]` prend `delta`, et tout ce qui avait
+ * CUIT ces `order` suit le décalage monotone (`seuil`, `delta`), EN PLACE — rien
+ * n'est retiré du champ ni remis en file, donc ni trou d'une frame, ni fondu de
+ * naissance (leçon n°47 : ce qui ne fait que changer de rang n'apparaît pas), ni
+ * retessellation du document. L'`order` est cuit dans :
+ *  - les CHUNKS (profondeur par sommet, bornes et zIndex des entrées) :
+ *    `ChunkField.decalerOrdres`, sur tous les champs de tous les calques ;
+ *  - les MESHES INDIVIDUELS — glissé (bande comprise), loupe, couverture d'un
+ *    trait doux, verrou d'épaisseur, `?legacy=1` : la porte d'A69,
+ *    `replacerApresOrdre` (profondeur, place dans le champ, `zIndex`, ère), sans
+ *    démontage ni retessellation. Les COUPURES hors champ d'A69 (`attacherFlux`)
+ *    suivent leur trait par elle, AVANT `decalerOrdres`, qui ne les touche pas ;
+ *  - les COUPURES du flux des traits doux (D1), reconstruites (la porte ne les
+ *    déplace pas, cf. sa docstring) ;
+ *  - les APERÇUS de découpe, refaits à la frame suivante (`zoom = 0`) ;
+ *  - le DISQUE (l'`order` est persisté, schéma v:3) — par LOT (`markDirtyLot`,
+ *    une écriture en tranches dans UNE transaction), et le compteur de document.
+ * Les TUILES n'ont rien à refaire : un décalage monotone ne change l'empilement
+ * d'aucune paire, et la zone de l'aplat est invalidée par sa pose (ou par son
+ * retrait). Les PLANCHERS non plus : l'ouverture refuse s'il en existe au-dessus
+ * du seuil.
+ *
+ * ⚠️ `s.order + delta`, et jamais une valeur relue d'un `Float64Array` : sur des
+ * `order` entiers, V8 range le champ en petit entier, et y écrire un flottant lu
+ * d'un tableau typé GÉNÉRALISE la représentation du champ — chaque objet est
+ * migré à son premier accès (mesuré : 77 ms pour 100 000 traits, 2 ms ensuite).
+ */
+function appliquerCreneau(seuil: number, delta: number, ids: Uint32Array): void {
+  const doux = aDesCoupesFlux()
+  let unDoux = false
+  let max = -Infinity
+  for (let i = 0; i < ids.length; i++) {
+    const s = strokes[ids[i]!]!
+    decalerObjet(s, delta)
+    if (s.order > max) max = s.order
+    if (doux && !unDoux && estDoux(s)) unDoux = true
+  }
+  finirCreneau(seuil, delta, ids, max, unDoux)
+}
+
+/** UN objet du créneau : son `order` prend `delta`, et son mesh hors champ suit
+ * (la porte d'A69). Le corps commun de la pose (`ouvrirCreneauOrdre`, qui décale
+ * dans sa passe de lecture) et de son ⌘Z / ⇧⌘Z (`appliquerCreneau`). */
+function decalerObjet(s: StrokeRec, delta: number): void {
+  s.order += delta
+  if (s.mesh === null) return
+  if (sabotageColorDrop.sansPorte) s.mesh.zIndex = s.order
+  else replacerApresOrdre(s)
+}
+
+/** La fin commune d'un décalage de créneau, une fois les objets décalés : le
+ * compteur, les coupures des traits doux, les chunks, les aperçus, le disque. */
+function finirCreneau(seuil: number, delta: number, ids: Uint32Array, max: number, unDoux: boolean): void {
+  // le compteur de document reste au-dessus de tout (un entier : les traits neufs
+  // gardent des `order` entiers)
+  if (max >= nextOrder) nextOrder = Math.floor(max) + 1
+  if (unDoux) refaireCoupesFlux(strokes.filter(estDoux).map((t) => t.order))
+  if (useChunks) stack.pourChaqueChamp((f) => f.decalerOrdres(seuil, delta))
+  for (const v of previewSplits.values()) v.zoom = 0
+  persist.markDirtyLot(ids)
+  camera.dirty = true
+}
+
+/** LA RÉPONSE du Worker. Gardé par la génération : une réponse d'une carte
+ * périmée (ou d'un geste fini) est jetée sans un mot. */
+function recevoirColorDrop(m: ReponseCarte): void {
+  const t0 = performance.now()
+  const g = colorDrop
+  if (m.type === 'erreur') {
+    console.warn(`[encre] pot de peinture : erreur du calcul — ${m.message}`)
+    if (g !== null && m.gen === g.gen) {
+      finColorDrop()
+      toast('Le pot de peinture a échoué sur cette vue — rien n’est posé')
+    }
+    return
+  }
+  if (g === null || m.gen !== g.gen) return
+  if (m.type === 'carte') {
+    g.carte = true
+    sondeColorDrop.carteMs = m.ms
+    sondeColorDrop.requete = m.requete
+    if (g.glisse) dessinerGoutte(g)
+  } else if (m.type === 'apercu') {
+    g.enVol = false
+    if (g.phase !== 'geste' || m.meme) return
+    g.apercu = m.etat
+    if (m.etat === 'zone' && m.positions !== null && m.indices !== null && m.indices.length > 0) {
+      retirerApercuColorDrop()
+      const mesh = new MeshSimple({
+        texture: Texture.WHITE,
+        vertices: m.positions,
+        uvs: new Float32Array(m.positions.length),
+        indices: m.indices,
+      })
+      mesh.tint = g.couleur
+      mesh.alpha = COLORDROP_APERCU_ALPHA
+      apercuHote.addChild(mesh)
+      apercuMesh = mesh
+    } else retirerApercuColorDrop()
+    dessinerGoutte(g)
+  } else if (g.phase === 'attente') {
+    // UN TRAIT OU UNE GOMME EN COURS (garde T4 passe 2 : un trait commencé
+    // pendant le calcul) : le trait vif n'est pas encore au document — son
+    // `order` naîtra au relâché —, et l'issue dépendait de la course (trait fini
+    // avant la réponse : refusé ; après : posé). Pire sous la gomme : une
+    // ouverture de place en plein geste monte des `order` au-dessus de la
+    // profondeur que son aperçu a prise à l'appui, l'encre y reparaîtrait le temps
+    // du geste. La zone attend donc la fin du geste (`tickColorDrop`), où la
+    // signature du document tranche : un trait posé entre-temps la rend caduque —
+    // TOUJOURS, plus selon la course. Le GLISSEMENT, lui, n'attend pas : la porte
+    // d'A69 tient son mesh hors champ (session M du banc). Le calcul a répondu :
+    // le délai tombe.
+    if (drawing || erasing) {
+      g.reponse = m
+      g.reponseDepuis = performance.now()
+      if (delaiColorDrop !== null) {
+        clearTimeout(delaiColorDrop)
+        delaiColorDrop = null
+      }
+    } else reponseZoneColorDrop(g, m)
+  }
+  const ms = performance.now() - t0
+  if (ms > sondeColorDrop.reponseMaxMs) {
+    sondeColorDrop.reponseMaxMs = ms
+    sondeColorDrop.reponseMaxType = m.type
+  }
+}
+
+/** Le relâché a eu sa ZONE : poser, recolorer, ou dire pourquoi rien. */
+function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type: 'zone' }>): void {
+  if (documentChangeColorDrop(g)) {
+    finColorDrop()
+    toast('Le dessin a changé pendant le calcul — rien n’est posé, recommencez')
+    return
+  }
+  // LE REJEU troque les champs de la scène contre des champs de travail : un
+  // aplat posé ou une recoloration y entreraient, et disparaîtraient au retour.
+  // Il refuse de partir pendant le geste (`gesteActif` de son hôte) ; ceci couvre
+  // celui qui serait déjà ouvert.
+  if (rejeu !== null && rejeu.actif()) {
+    finColorDrop()
+    toast('Rejeu en cours — rien n’est posé : remplissez après le rejeu')
+    return
+  }
+  // LE CALQUE a pu être verrouillé ou masqué pendant le calcul (le clavier est
+  // rendu en `attente`) : les contrôles du relâché, refaits à la réponse.
+  if (stack.isLocked(g.calque)) {
+    finColorDrop()
+    toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
+    return
+  }
+  if (!stack.effVisible(stack.active)) {
+    finColorDrop()
+    toast('Calque masqué — cochez sa case dans le panneau Calques pour remplir')
+    return
+  }
+  const verrou = stack.active.alphaLock === true
+  switch (m.etat) {
+    case 'fuite':
+      finColorDrop()
+      toast(COLORDROP_FUITE)
+      return
+    case 'etroit':
+    case 'hors-cadre':
+      finColorDrop()
+      toast('Zone trop étroite ici — zoomez pour la remplir')
+      return
+    case 'recolorer':
+      if (g.cible >= 0) recolorerColorDrop(g.cible, g.couleur)
+      finColorDrop()
+      return
+    case 'encre': {
+      // LA GRAINE EST SUR DE L'ENCRE (le masque le dit, pas une pioche à rayon de
+      // brosse) : le dessus de la pile à cet endroit décide (spec § 1.8).
+      // La pioche lit la caméra COURANTE, et (gx, gy) sont des px de la pose de
+      // la carte : la vue a pu bouger pendant le calcul (inertie, molette, vol
+      // au clavier) — elle piocherait une AUTRE ligne. Refusé, et dit.
+      if (g.cible < 0 && !memePoseColorDrop(g.pose!)) {
+        finColorDrop()
+        toast('La vue a bougé pendant le calcul — rien n’est recoloré : reposez la goutte')
+        return
+      }
+      const id = g.cible >= 0 ? -1 : objetSousColorDrop(g.calque, g.gx, g.gy)
+      const s = id >= 0 ? strokes[id]! : null
+      if (s === null) {
+        finColorDrop()
+        toast('Rien à remplir ici')
+        return
+      }
+      if (s.forme === 'aplat' && !verrou) {
+        // un APLAT : la zone se recalcule avec SA couleur pour graine — le
+        // recolorer s'il est la zone entière, sinon remplir la sous-zone
+        let k = 0
+        while (k < g.ids.length && g.ids[k] !== id) k++
+        if (k < g.ids.length && workerColorDrop !== null) {
+          g.cible = id
+          const graine = [0, 0, 0]
+          hexVersRgb(s.color, graine, 0)
+          const p = g.pose!
+          workerColorDrop.postMessage({
+            type: 'graine', gen: g.gen, x: g.gx, y: g.gy, versSortie: versSortieColorDrop(p),
+            graine: [graine[0]!, graine[1]!, graine[2]!], cible: k,
+          } satisfies DemandeCarte)
+          return
+        }
+      }
+      // une LIGNE (ou tout objet sous Alpha Lock) : elle est recolorée
+      recolorerColorDrop(id, g.couleur)
+      finColorDrop()
+      return
+    }
+    case 'zone':
+      break
+  }
+  if (verrou) {
+    finColorDrop()
+    toast('Calque sous Alpha Lock — le remplissage ne couvre que l’encre existante : posez la goutte sur une ligne')
+    return
+  }
+  // UNE ZONE SANS ANNEAUX (le Worker a dit « zone » sans pouvoir la vectoriser) :
+  // jamais une sortie muette — la goutte disparaîtrait sans rien poser ni rien
+  // dire, indiscernable d'un succès invisible (leçon n°64).
+  if (m.anneaux === null || m.debuts === null || m.indices === null) {
+    finColorDrop()
+    console.warn('[encre] pot de peinture : zone rendue sans anneaux par le calcul')
+    toast('Cette zone n’a pas pu être remplie')
+    return
+  }
+  const raison = raisonAnneauxInvalides(m.anneaux, m.debuts)
+  if (raison !== null || m.indices.length === 0) {
+    finColorDrop()
+    console.warn(`[encre] pot de peinture : zone inexploitable (${raison ?? 'aucun triangle'})`)
+    toast('Cette zone n’a pas pu être remplie')
+    return
+  }
+  const p = g.pose!
+  const place = ordreColorDrop(m.lo, m.hi, m.bord)
+  // LE CRÉNEAU TROP ÉTROIT : on ouvre la place AVANT de poser (le même pas
+  // d'historique), ou l'on refuse en le disant — jamais un aplat invisible
+  let creneau: Extract<HistoryOp, { type: 'creneau' }> | null = null
+  if (place.ouvrir) {
+    const t1 = performance.now()
+    const r = ouvrirCreneauOrdre(m.hi)
+    sondeColorDrop.ouvertureMs = performance.now() - t1
+    if (typeof r === 'string') {
+      finColorDrop()
+      console.warn(`[encre] pot de peinture : créneau ]${m.lo} ; ${m.hi}[ trop étroit, place refusée — ${r}`)
+      toast(r)
+      return
+    }
+    creneau = r
+  }
+  const rec = addAplat(m.anneaux, m.debuts, { genre: 'unie' }, p.vx, p.vy, p.vz, g.couleur, g.calque, p.nd, false, place.order)
+  // la triangulation du Worker entre au cache AVANT le montage : le fil principal
+  // ne la refait pas (dette T3 fermée)
+  amorcerTriangulation(rec.anneaux, rec.debutsAnneaux, m.indices)
+  enrolerTrait(rec)
+  tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+  const ajout: HistoryOp = { type: 'add', id: rec.id, nom: 'Remplissage' }
+  history.push(creneau === null ? ajout : { type: 'batch', ops: [creneau, ajout] })
+  persist.markDirty(rec.id)
+  // la montée de la base part DÈS la pose (dette T2 : un onglet fermé dans les
+  // 800 ms ne perd pas l'aplat)
+  persist.preparerGenres()
+  stack.touch(g.calque)
+  camera.dirty = true
+  paletteApi.noterUsage(g.couleur)
+  sondeColorDrop.poses++
+  sondeColorDrop.bilan =
+    `aplat ${rec.id} · order ${rec.order} dans ]${m.lo} ; ${m.hi}[${m.bord ? ' · créneau VIDE : frontière au BORD de l’encre, aplat au-dessus' : ''}` +
+    `${creneau !== null ? ` · place OUVERTE : ${creneau.ids.length} objet(s) d’order ≥ ${creneau.seuil} montés de ${creneau.delta}` : ''} · ` +
+    `${rec.anneaux.length / 2} sommets · ${m.indices.length / 3} triangles · ${m.sondes} sondés · ${m.ms.toFixed(1)} ms au Worker`
+  console.info(`[encre] pot de peinture : ${sondeColorDrop.bilan}`)
+  finColorDrop()
+}
+
+/** Vue → px de DESSIN de l'aplat, relatifs à son origine (le centre de la vue,
+ * `drawZoom` = le zoom de la vue) : la rotation de la caméra inversée autour du
+ * centre — l'inverse exact d'`affineVersVue` à l'origine de la vue. */
+function versSortieColorDrop(p: PoseColorDrop): Float64Array {
+  return Float64Array.of(
+    p.cos, -p.sin, p.sin, p.cos,
+    -p.cos * (p.W / 2) - p.sin * (p.H / 2),
+    p.sin * (p.W / 2) - p.cos * (p.H / 2),
+  )
+}
+
+/** LE RELÂCHÉ D'UN DÉPÔT. */
+function lacherColorDrop(g: GesteColorDrop): void {
+  pointChaudColorDrop(g)
+  g.gx = chaudX
+  g.gy = chaudY
+  // relâché sur l'interface : annulé, en silence (spec § 1.2)
+  if (document.elementFromPoint(g.gx, g.gy) !== surface) return finColorDrop()
+  if (lectureSeule) {
+    finColorDrop()
+    toast('Lecture seule — rien ne sera modifié ni enregistré (voir le bandeau)')
+    return
+  }
+  if (stack.isLocked(stack.activeId)) {
+    finColorDrop()
+    toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
+    return
+  }
+  if (!stack.effVisible(stack.active)) {
+    finColorDrop()
+    toast('Calque masqué — cochez sa case dans le panneau Calques pour remplir')
+    return
+  }
+  if (workerDuPot() === null) {
+    finColorDrop()
+    toast('Le pot de peinture n’est pas disponible ici (calcul en arrière-plan indisponible)')
+    return
+  }
+  // la vue ou le calque ont changé depuis la carte : une carte neuve, sur ce
+  // que l'œil voit au relâché
+  if (g.pose === null || !memePoseColorDrop(g.pose) || g.calque !== stack.activeId) {
+    g.calque = stack.activeId
+    commencerLotColorDrop(g)
+  }
+  if (g.refus === 'dense') {
+    finColorDrop()
+    toast(COLORDROP_DENSE)
+    return
+  }
+  g.phase = 'attente'
+  g.cible = -1
+  retirerApercuColorDrop()
+  goutteGfx.position.set(g.gx, g.gy)
+  dessinerGoutte(g)
+  // le lot encore en construction enverra la graine derrière sa carte (et
+  // armera le délai à ce moment-là)
+  if (g.construction === null) envoyerGraineColorDrop(g)
+}
+
+/** UNE FRAME DU GLISSER — la goutte suit la pointe ; au plus UN survol envoyé. */
+function tickColorDrop(): void {
+  const g = colorDrop!
+  // le lot en construction avance d'une tranche par frame, glissé ou pas, relâché
+  // compris (la graine attend sa carte)
+  if (g.construction !== null) avancerLotColorDrop(g)
+  if (colorDrop !== g) return
+  // la zone retenue pendant un trait ou une gomme : à sa fin (cf. `recevoirColorDrop`)
+  if (g.reponse !== null) {
+    if (!drawing && !erasing) {
+      const m = g.reponse
+      g.reponse = null
+      reponseZoneColorDrop(g, m)
+    } else if (performance.now() - g.reponseDepuis > COLORDROP_RETENUE_MAX_MS) {
+      // UN TRAIT QUI NE FINIT PAS (un `drawing` coincé — garde T4 passe 3) : la
+      // goutte grise n'attend pas sans fin. Abandonnée sur-le-champ ; le TOAST,
+      // lui, attend le relâché (garde passe 4 : un trait lent mais légitime ne
+      // prend pas une écriture de DOM sous la pointe) — cf. le ticker.
+      finColorDrop()
+      abandonRetenueADire = true
+    }
+    return
+  }
+  if (g.phase !== 'geste' || !g.glisse) return
+  pointChaudColorDrop(g)
+  goutteGfx.position.set(chaudX, chaudY)
+  if (g.pose !== null && !memePoseColorDrop(g.pose)) {
+    // la caméra a bougé (molette, inertie) : la carte ne décrit plus l'écran —
+    // aperçu retiré, et refaite une fois la caméra au repos (par tranches)
+    if (g.apercu !== 'attente') {
+      g.apercu = 'attente'
+      retirerApercuColorDrop()
+      dessinerGoutte(g)
+    }
+    if (camera.auRepos) commencerLotColorDrop(g)
+    return
+  }
+  if (!g.carte || g.enVol || workerColorDrop === null) return
+  if (chaudX === g.sx && chaudY === g.sy) return
+  g.sx = chaudX
+  g.sy = chaudY
+  g.enVol = true
+  workerColorDrop.postMessage({ type: 'survol', gen: g.gen, x: chaudX, y: chaudY } satisfies DemandeCarte)
+}
+
+/** B10 (T11b) : la couleur précédente, reprise au maintien de la pastille. Le
+ * toast suit `adopter`, qui peut avoir annoncé le nom de la couleur : le dernier
+ * mot dit le GESTE. */
+function reprendreCouleurPrecedente(): void {
+  const r = paletteApi.reprendrePrecedente()
+  toast(
+    r === 'reprise'
+      ? 'Couleur précédente reprise'
+      : r === 'ciblage'
+        ? 'Couleur précédente indisponible pendant un choix de couleur ciblé — referme le panneau d’abord'
+        : 'Pas de couleur précédente — l’historique est vide',
+  )
+}
+
+/** Annule le geste en cours (Échap, second pointeur, onglet quitté…). */
+function annulerColorDrop(): void {
+  if (colorDrop === null) return
+  finColorDrop()
+}
+
+/**
+ * LE CÂBLAGE DE LA PASTILLE — appelé UNE fois, ici, à l'évaluation du module
+ * (après `tools.install`, qui ne la câble plus). La pastille CAPTURE son pointeur
+ * à l'appui : le glisser et le relâché lui reviennent où qu'ils aillent, et le
+ * canvas ne voit jamais ce pointeur — aucun trait ne peut naître du dépôt.
+ */
+function installerColorDrop(): void {
+  const btn = document.getElementById('btn-couleur')
+  if (btn === null) {
+    console.warn('[encre] pastille de couleur absente du DOM : ni palette ni pot de peinture')
+    return
+  }
+  btn.addEventListener('pointerdown', (e) => {
+    // le contrat de `press` (tools.ts) : l'appui ne va ni au canvas ni ailleurs
+    e.stopPropagation()
+    e.preventDefault()
+    if (e.button !== 0) return
+    // un nouveau geste : l'abandon d'avant, pas encore dit, ne parlera plus par-dessus
+    abandonRetenueADire = false
+    if (colorDrop !== null) {
+      // UN REMPLISSAGE ATTEND SA ZONE (relâché, calcul en cours) : le nouvel appui
+      // l'abandonne — et le dit (leçon n°64 : un abandon muet est un échec muet).
+      if (colorDrop.phase === 'attente') toast('Remplissage précédent abandonné — rien n’a été posé')
+      finColorDrop()
+    }
+    try {
+      btn.setPointerCapture(e.pointerId)
+    } catch {
+      // stylet sorti de proximité : le relâché arrivera ailleurs, le filet
+      // (`pointercancel`, perte de capture) referme le geste
+    }
+    const g: GesteColorDrop = {
+      pointeur: e.pointerId, doigt: e.pointerType === 'touch',
+      x0: e.clientX, y0: e.clientY, px: e.clientX, py: e.clientY,
+      glisse: false, phase: 'geste', couleur: currentColor, calque: stack.activeId,
+      gen: 0, pose: null, carte: false, enVol: false, sx: NaN, sy: NaN,
+      apercu: 'attente', goutte: '', ids: new Int32Array(0),
+      sigTop: null, sigN: 0, sigBase: '', sigEpoque: 0, gx: 0, gy: 0, cible: -1,
+      construction: null, refus: '', reponse: null, reponseDepuis: 0,
+    }
+    colorDrop = g
+    // LE MAINTIEN (T11b) : immobile 500 ms → la couleur précédente, et le geste
+    // s'arrête ici — le relâché qui suivra ne trouve plus de geste, il n'ouvre rien.
+    maintienColorDrop = setTimeout(() => {
+      maintienColorDrop = null
+      if (colorDrop !== g || g.phase !== 'geste' || g.glisse) return
+      finColorDrop()
+      reprendreCouleurPrecedente()
+    }, COLORDROP_MAINTIEN_MS)
+    // LE CALCUL ANTICIPÉ (spec § 1.2, étape 1) : rien de visible encore, le lot se
+    // construit (première tranche ici) et la carte part au Worker — un tap la
+    // rendra (`liberer`) sans qu'on l'ait regardée
+    if (!lectureSeule && workerDuPot() !== null) commencerLotColorDrop(g)
+  })
+  btn.addEventListener('pointermove', (e) => {
+    const g = colorDrop
+    if (g === null || g.phase !== 'geste' || e.pointerId !== g.pointeur) return
+    g.px = e.clientX
+    g.py = e.clientY
+    if (g.glisse || Math.hypot(g.px - g.x0, g.py - g.y0) <= COLORDROP_GLISSER_PX) return
+    // LE DÉPÔT COMMENCE : la goutte paraît, la palette (si elle est ouverte) se
+    // range pour laisser voir la toile
+    g.glisse = true
+    if (maintienColorDrop !== null) {
+      clearTimeout(maintienColorDrop)
+      maintienColorDrop = null
+    }
+    if (document.getElementById('palette')?.classList.contains('ouvert') === true) togglePopover('palette')
+    goutteGfx.visible = true
+    pointChaudColorDrop(g)
+    goutteGfx.position.set(chaudX, chaudY)
+    dessinerGoutte(g)
+  })
+  btn.addEventListener('pointerup', (e) => {
+    const g = colorDrop
+    if (g === null || g.phase !== 'geste' || e.pointerId !== g.pointeur) return
+    g.px = e.clientX
+    g.py = e.clientY
+    // UN TAP : la palette, comme toujours — au relâché désormais. Et un posé qui
+    // a glissé puis revient se relâcher SUR LA PASTILLE reste un tap (B10, Calques
+    // T11b : une main qui tremble au-delà de 8 px ne doit pas perdre son tap) ;
+    // relâché sur le reste de l'interface, le dépôt s'annule en silence (spec
+    // § 1.2), sur le canvas il remplit.
+    const dessus = document.elementFromPoint(e.clientX, e.clientY)
+    if (!g.glisse || (dessus !== null && btn.contains(dessus))) {
+      finColorDrop()
+      togglePopover('palette')
+      return
+    }
+    lacherColorDrop(g)
+  })
+  const interrompu = (e: PointerEvent): void => {
+    const g = colorDrop
+    if (g !== null && g.phase === 'geste' && e.pointerId === g.pointeur) annulerColorDrop()
+  }
+  btn.addEventListener('pointercancel', interrompu)
+  btn.addEventListener('lostpointercapture', interrompu)
+  // UN SECOND POINTEUR pendant le glisser l'annule — et ne fait rien d'autre
+  // (spec § 1.2) : arrêté en capture, il n'atteint ni le canvas ni un bouton.
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      const g = colorDrop
+      if (g === null || g.phase !== 'geste' || e.pointerId === g.pointeur) return
+      annulerColorDrop()
+      e.stopPropagation()
+      e.preventDefault()
+    },
+    true,
+  )
+  // l'onglet quitté en plein glisser : le relâché ne viendra pas
+  window.addEventListener('blur', () => {
+    if (colorDrop !== null && colorDrop.phase === 'geste') annulerColorDrop()
+  })
+}
+installerColorDrop()
+
 // --- entrées pointeur : dispatch par outil ---
 // QuickShape : maintien immobile en fin de geste → forme parfaite, puis
 // édition tant que la pointe reste posée (haut/bas = taille, gauche/droite =
@@ -29411,6 +30768,16 @@ app.ticker.add(() => {
    */
   if (loupeArmee()) tickLoupe()
   else if (loupeVisible) finLoupe()
+  // LE POT DE PEINTURE (T4) : la goutte suit la pointe, au plus un survol part
+  // au Worker. Hors geste : une comparaison à `null`.
+  if (colorDrop !== null) tickColorDrop()
+  // (ou la pointe immobile depuis 2 s — un `drawing` coincé ne retient pas le
+  // message pour toujours ; `derniereEntreeMs` est sur l'horloge de
+  // `performance.now`)
+  else if (abandonRetenueADire && ((!drawing && !erasing) || performance.now() - derniereEntreeMs > 2000)) {
+    abandonRetenueADire = false
+    toast('Le remplissage attendait la fin du trait — abandonné, rien n’est posé')
+  }
   stack.updateThumbs((id, cv) => panel.drawThumb(id, cv), thumbsAllow, camera)
   // composite des groupes REPLIÉS (même budget, même repos caméra)
   stack.updateGroupThumbs((gid, cv) => panel.drawGroupThumb(gid, cv), thumbsAllow, camera)
@@ -29602,7 +30969,7 @@ function surcouchesVisibles(v: boolean): void {
   // La boîte de TEXTE (8.7) y est aussi : une capture prise pendant une saisie
   // ne doit montrer ni le cadre, ni les nœuds, ni le curseur — et surtout pas
   // l'aperçu d'un bloc que personne n'a encore posé.
-  const gfx = [guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur()]
+  const gfx = [guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur(), groupeColorDrop]
   // Les TUILES DE CALQUE (D3′a) ne sont justes que pour la caméra de l'écran :
   // une capture (export, rejeu) rend par le sas. Apparié par les deux appelants
   // (le `finally` de l'export, la fin du rejeu).
@@ -30053,7 +31420,9 @@ rejeu = installRejeu({
   chronologie: () => strokes.filter((s) => !s.deleted),
   etendue: bboxEncreVisible,
   moteurChunke: () => useChunks,
-  gesteActif: gestureActive,
+  // Le POT DE PEINTURE (T4) pose À LA RÉPONSE du Worker, après le relâché : un
+  // rejeu lancé pendant l'attente recevrait l'aplat dans ses champs de travail.
+  gesteActif: () => gestureActive() || colorDrop !== null,
   surcouches: surcouchesVisibles,
   teinteSelection: teinteSelectionCapture,
   /** RESTITUÉ À `true` sans mémo, et ce n'est pas une supposition : cette ligne
@@ -33269,6 +34638,21 @@ window.addEventListener('keydown', (e) => {
     }
     return
   }
+  /**
+   * LE POT DE PEINTURE (T4) — Échap ANNULE le dépôt, pendant le glisser comme
+   * pendant le calcul de la zone (spec § 1.2 et § 1.9). Pendant le GLISSER, le
+   * reste du clavier est écarté : ⌘Z, un outil ou un calque changés sous la
+   * goutte rendraient caduque la carte qu'elle survole. Relâché, la zone au
+   * calcul, le clavier est rendu — la signature du document tranche à la réponse.
+   */
+  if (colorDrop !== null) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      annulerColorDrop()
+      return
+    }
+    if (colorDrop.phase === 'geste') return
+  }
   // UN VOL ENTRE REPÈRES (A36) : Échap l'arrête LÀ OÙ IL EST, et ne fait que
   // ça — c'est le mode le plus intérieur, on le quitte d'abord (la sélection,
   // un panneau ouvert attendent l'Échap suivant). Hors d'une saisie : Échap y
@@ -35436,6 +36820,14 @@ app.ticker.add(
     if (gestureActive() || hasSelection()) {
       return { refus: 'geste ou sélection en cours — recompacter reconstruirait le champ sous eux' }
     }
+    // UN REMPLISSAGE QUI A OUVERT LA PLACE dans l'historique (ColorDrop T4) : son
+    // op `creneau` garde un seuil d'`order` ABSOLU — après une recompaction, son
+    // ⌘Z décalerait d'autres objets que les siens (garde T4 passe 3). Refusé, et
+    // nommé : seul ce chemin compacte en session (le chargement n'a pas
+    // d'historique).
+    if (history.porteCreneau()) {
+      return { refus: 'l’historique porte un remplissage qui a ouvert la place (seuil d’ordre absolu) — recompacter rendrait son ⌘Z faux' }
+    }
     const t0 = performance.now()
     const gagne = compresserOrdres('sonde', true)
     return {
@@ -36523,6 +37915,9 @@ app.ticker.add(
     // des nœuds encore ARMÉE (une suspension totale n'en laisse aucune), et
     // la détention du verrou (un lecteur ne doit jamais être détenteur).
     lastWriteAt: persist.lastWriteAt,
+    // Objets dont l'enregistrement a été REFUSÉ (il a jeté) — gardés en file,
+    // dits à la console et au bandeau (T4, garde passes 3-4).
+    objetsRefuses: persist.objetsRefuses,
     noeudsEnAttente: persist.noeudsDirty !== null,
     verrou: detientVerrouEcriture(),
     stockagePersistant,
@@ -36640,6 +38035,33 @@ app.ticker.add(
    * compte d'aplats VIVANTS que lisent les tuiles (le banc le confronte au
    * document, `strokes[]`). */
   aplatRendu: () => ({ ...sondeAplatRendu, vivants: aplatsVivants }),
+  /** Le POT DE PEINTURE (T4) : le coût du lot au fil principal, la carte au
+   * Worker, la dernière pose (bilan d'ordre), et le geste en cours — l'oracle du
+   * banc lit l'aplat au DOCUMENT (`aplat(id)`), jamais ici. */
+  colorDrop: (raz = false) => {
+    // `raz` : la réponse la plus lente repart de zéro — le banc mesure une
+    // réponse PAR remplissage (session P), pas la pire de la session.
+    if (raz) {
+      sondeColorDrop.reponseMaxMs = 0
+      sondeColorDrop.reponseMaxType = ''
+    }
+    return {
+      ...sondeColorDrop,
+      geste: colorDrop === null ? null : { phase: colorDrop.phase, glisse: colorDrop.glisse, carte: colorDrop.carte, apercu: colorDrop.apercu },
+      apercuVisible: apercuMesh !== null,
+      goutteVisible: goutteGfx.visible,
+      workerMort: workerColorDropMort,
+    }
+  },
+  /** Les sabotages du banc (contre-preuves) et le délai raccourci, remis à
+   * faux par le banc. */
+  colorDropSabotage: (o: { sansMediane?: boolean; sansAplats?: boolean; sansPorte?: boolean; delaiMs?: number }) => {
+    sabotageColorDrop.sansMediane = o.sansMediane === true
+    sabotageColorDrop.sansAplats = o.sansAplats === true
+    sabotageColorDrop.sansPorte = o.sansPorte === true
+    sabotageColorDrop.delaiMs = typeof o.delaiMs === 'number' && o.delaiMs > 0 ? o.delaiMs : null
+    return { ...sabotageColorDrop }
+  },
   /**
    * LE RENDU DES IMAGES (calque-image T3) — ce que la passe a décidé pour chaque
    * image VIVANTE (où sa maille est rangée, son régime, son niveau), la résidence

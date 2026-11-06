@@ -43,8 +43,10 @@ const VIDE_U32 = new Uint32Array(0)
 
 /** Compteurs de SONDE (`__encre.aplatRendu`) : triangulations calculées (le
  * cache fait qu'elles ne se REFONT pas — le banc le vérifie), et zones que la
- * triangulation n'a pas su remplir (nommées à la console, une fois chacune). */
-export const sondeAplatRendu = { triangulations: 0, echecs: 0 }
+ * triangulation n'a pas su remplir (nommées à la console, une fois chacune).
+ * `amorcees` (T4) : triangulations reçues du Worker du pot de peinture — elles ne
+ * comptent pas parmi les `triangulations`, qui disent le travail du fil principal. */
+export const sondeAplatRendu = { triangulations: 0, echecs: 0, amorcees: 0 }
 
 /**
  * Les TRIANGLES de la zone (indices dans ses sommets), calculés une fois par
@@ -70,6 +72,21 @@ export function trianglesAplat(anneaux: Float32Array, debuts: Uint32Array): Uint
   }
   TRIANGULATIONS.set(anneaux, { debuts, indices })
   return indices
+}
+
+/**
+ * LA TRIANGULATION D'UN APLAT NEUF, CALCULÉE AILLEURS (ColorDrop T4) — le Worker du
+ * pot de peinture triangule la zone qu'il vient de vectoriser, avec le MÊME
+ * `earcut` (le paquet que Pixi réexporte) sur le MÊME tampon f32 que celui qui
+ * devient `anneaux` : le résultat est celui que `trianglesAplat` aurait calculé
+ * ici, sans les 12 à 15 ms qu'il coûte au fil principal pour 5 000 sommets (mesure
+ * de T3), au relâché du geste. Rangé tel quel dans le cache ; la règle « un
+ * tableau vide = zone non dessinée » est celle de `trianglesAplat`, à l'appelant
+ * de refuser la pose avant.
+ */
+export function amorcerTriangulation(anneaux: Float32Array, debuts: Uint32Array, indices: Uint32Array): void {
+  sondeAplatRendu.amorcees++
+  TRIANGULATIONS.set(anneaux, { debuts, indices })
 }
 
 /**

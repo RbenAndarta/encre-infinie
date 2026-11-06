@@ -189,6 +189,14 @@ export function couperFlux(order: number): void {
   if (coupesFlux[lo] !== order) coupesFlux.splice(lo, 0, order)
 }
 
+/** Le document a-t-il JAMAIS porté un trait doux ? (Une coupure naît avec chaque
+ * trait doux et ne part qu'au vidage du document.) Faux : aucun objet n'est
+ * doux — l'ouverture d'une place (pot de peinture T4) s'épargne alors le test
+ * par objet. */
+export function aDesCoupesFlux(): boolean {
+  return coupesFlux.length > 0
+}
+
 /**
  * Les coupures RECONSTRUITES sur les ordres donnés (ceux des traits doux, après
  * une compaction), ou remises à zéro (liste vide : document vidé).
@@ -1179,6 +1187,76 @@ export class ChunkField {
     }
     for (const c of touches) c.flushColors()
     return touches.size
+  }
+
+  /**
+   * UN CRÉNEAU D'ORDRE OUVERT (pot de peinture T4, `ouvrirCreneauOrdre` dans
+   * main.ts) — l'appelant vient de décaler EN BLOC les `order` du document : tout
+   * `order` ≥ `seuil` a pris `delta` (l'ouverture : seuil = l'encre du bord,
+   * delta = +2), ou l'a rendu (son annulation : seuil = l'ancien seuil + 2,
+   * delta = −2, sur les seuls traits qu'elle avait décalés).
+   *
+   * Un décalage MONOTONE ne change l'ordre relatif de rien : aucune entrée n'en
+   * devient désordonnée, aucune plage du flux ne cesse d'être contiguë, aucune
+   * ère ne change (l'appelant refuse s'il existe un plancher au-dessus du seuil).
+   * Seules changent les VALEURS cuites — et elles sont réécrites ICI, en place,
+   * sans retessellation, sans retrait du champ, donc sans trou ni fondu (n°47) :
+   *  - la PROFONDEUR des sommets de chaque trait dont elle ne dit plus l'`order`
+   *    (`Chunk.depthFor`, relue sur le document — la seule vérité) ;
+   *  - les BORNES et le ZINDEX de chaque entrée, par la même application que les
+   *    `order` — bornes périmées comprises (un trait retiré a laissé sa valeur,
+   *    elle suit comme les autres, sinon une plage ancienne passerait par-dessus
+   *    une plage décalée). À l'annulation, un aplat posé DANS le créneau n'a pas
+   *    bougé alors que des traits redescendent sous lui : les bornes sont
+   *    rouvertes sur les traits relus, jamais resserrées (elles restent ce
+   *    qu'elles sont partout : approximatives par excès).
+   * La recuisson en cours est ABANDONNÉE si sa cellule a bougé (la règle de
+   * `recolor`) : ses chunks de coulisse portent des profondeurs d'avant. Elle
+   * repart à une frame suivante sur le même déclencheur (dérive ou désordre, que
+   * ce décalage ne crée pas et ne lève pas) — rien ici ne se ré-arme de soi-même
+   * (n°33). Hors chemin chaud : une fois par remplissage qui ouvre la place, et
+   * par son ⌘Z / ⇧⌘Z.
+   */
+  decalerOrdres(seuil: number, delta: number): void {
+    for (const [key, list] of this.entries) {
+      const base = baseDeCle(key)
+      const bande = base === STREAM ? STREAM_Z : base.startsWith('E:') ? ERASE_Z : 0
+      for (const e of list) {
+        // Les bornes CONTIENNENT les `order` d'avant : sous le seuil, aucun trait
+        // de l'entrée n'a bougé.
+        const touchee = e.lastOrder >= seuil
+        if (touchee && this.job !== null && this.job.cellKey === key) this.cancelJob()
+        if (e.firstOrder >= seuil) e.firstOrder += delta
+        if (touchee) e.lastOrder += delta
+        if (e.chunk.mesh.zIndex - bande >= seuil) e.chunk.mesh.zIndex += delta
+        if (!touchee) continue
+        let reecrite = false
+        for (const [id, slot] of e.slots) {
+          const s = this.strokes[id]!
+          if (s.order < e.firstOrder) e.firstOrder = s.order
+          if (s.order > e.lastOrder) e.lastOrder = s.order
+          const d = Chunk.depthFor(s.order)
+          if (e.chunk.slotDepth(slot) === Math.fround(d)) continue
+          e.chunk.writeSlotDepth(slot, d)
+          reecrite = true
+        }
+        if (reecrite) e.chunk.flushDepths()
+      }
+    }
+    // LES COUPURES RENDUES (A69) attendent `recoller` dans les valeurs d'AVANT —
+    // celles d'un trait qui a quitté sa loupe ou son glissement depuis la
+    // dernière passe, et les anciennes places que la porte vient de rendre en
+    // déplaçant une coupure (`attacherFlux`, qui a tourné AVANT ce décalage).
+    // Même application que les bornes : sinon `recoller` juge une place qui n'est
+    // plus la leur — une fente à recoller est manquée (mesuré : 4 chunks au lieu
+    // de 2 après ⌘Z en rafale), une coupure déplacée est prise pour rendue. Les
+    // coupures TENUES (`horsChamp`, `coupesHors`), elles, ont déjà suivi leur
+    // trait par la porte : les décaler ici les décalerait deux fois.
+    const r = this.relachees
+    for (let i = 0; i < r.length; i++) {
+      const v = r[i]!
+      if (v >= seuil) r[i] = v + delta
+    }
   }
 
   /** La suppression/recoloration d'un trait de la cellule en recuisson

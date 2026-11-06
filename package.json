@@ -156,6 +156,7 @@
     "banc:opacite-zoom": "node bancs/banc-opacite-zoom.mjs",
     "banc:masque-profondeur": "node bancs/banc-masque-profondeur.mjs",
     "banc:aplat-rendu": "node bancs/banc-aplat-rendu.mjs",
+    "banc:colordrop": "node bancs/banc-colordrop.mjs",
     "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
     "banc:u11": "node bancs/banc-u11.mjs",
     "banc:vol-reperes": "node bancs/banc-vol-reperes.mjs",
@@ -173,6 +174,7 @@
     "banc:gomme-verrou-epaisseur": "node bancs/banc-gomme-verrou-epaisseur.mjs"
   },
   "dependencies": {
+    "earcut": "^3.0.2",
     "perfect-freehand": "^1.2.2",
     "pixi.js": "^8.19.0"
   },

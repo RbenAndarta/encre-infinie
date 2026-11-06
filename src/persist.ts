@@ -48,20 +48,22 @@ interface Lot {
   repris: boolean
   readonly base: string
   readonly ids: number[]
-  readonly camera: SavedCamera | null
-  readonly layers: LayerRec[] | null
-  readonly groups: LayerGroup[] | null
-  readonly background: SavedBackground | null
-  readonly bookmarks: unknown
-  readonly guides: unknown
-  readonly guidesSale: boolean
-  readonly texte: unknown
-  readonly texteSale: boolean
-  readonly grain: unknown
-  readonly grainSale: boolean
+  /** Les MÉTAS ci-dessous sont prises à la DERNIÈRE tranche (cf. `Vol`) : avant,
+   * elles valent « rien » (`null`, `false`, vide) et restent dans leurs files. */
+  camera: SavedCamera | null
+  layers: LayerRec[] | null
+  groups: LayerGroup[] | null
+  background: SavedBackground | null
+  bookmarks: unknown
+  guides: unknown
+  guidesSale: boolean
+  texte: unknown
+  texteSale: boolean
+  grain: unknown
+  grainSale: boolean
   /** Les métas de la façade emportées par cette transaction (`CLES_META_API`).
    * Capturées comme les douze autres surfaces, et reprises comme elles. */
-  readonly metaApi: ReadonlyMap<CleMetaApi, unknown>
+  metaApi: ReadonlyMap<CleMetaApi, unknown>
   /**
    * LA TABLE DES NŒUDS (zoom ∞, T3) — capturée comme les onze autres surfaces,
    * et pour une raison plus dure qu'elles : si une transaction avorte, les
@@ -71,7 +73,99 @@ interface Lot {
    * silence** — un trait déplacé sans un mot, ce qui est pire qu'un trait
    * perdu bruyamment.
    */
-  readonly noeuds: unknown
+  noeuds: unknown
+}
+
+/**
+ * ═══ L'ÉCRITURE EN TRANCHES (pot de peinture T4 — une ouverture de place) ═══
+ *
+ * `flush` émettait tous ses `put` dans UNE tâche, et un `put` sérialise
+ * l'enregistrement ENTIER (points compris) en synchrone : mesuré sur un document
+ * relu du disque, ~5,6 µs par objet — 59 ms à 10 000 objets, 560 ms à 100 000,
+ * la frame qui la subit avec. Une ouverture de place (et son ⌘Z / ⇧⌘Z) réécrit
+ * tout ce qui est au-dessus de l'encre du bord : le document entier quand le
+ * contour est le premier objet tracé.
+ *
+ * Les `put` partent donc par TRANCHES de `TRANCHE_MS`, chacune lancée depuis le
+ * `onsuccess` du dernier `put` de la précédente — c'est la règle d'IndexedDB qui
+ * garde la transaction ACTIVE : TOUT part dans la MÊME transaction, donc tout
+ * arrive ou rien (un décalage à moitié écrit donnerait des inversions
+ * d'empilement au rechargement). Entre deux tranches, la frame passe.
+ *
+ * LA COHÉRENCE DE L'INSTANTANÉ — le prix des tranches, et sa parade : les
+ * enregistrements sont lus au moment où leur tranche part, plus tous au même
+ * instant. Un changement qui touche plusieurs objets (une ouverture puis son ⌘Z,
+ * un Arranger, une découpe et ses morceaux NEUFS) pourrait alors partir à moitié
+ * avant, à moitié après. D'où la règle : TANT QUE DES TRANCHES RESTENT À PARTIR,
+ * TOUTE MARQUE VA DANS LE VOL (`enfiler`) — un objet déjà écrit y est REMIS EN
+ * QUEUE (son `put` suivant écrase le premier dans la même transaction), un objet
+ * encore en file n'y change rien (il sera lu frais), un objet neuf s'y ajoute —,
+ * et les MÉTAS (caméra, calques, nœuds…) ne partent qu'avec la DERNIÈRE tranche.
+ * La dernière tranche part dans une seule tâche : à son instant T, tout objet
+ * marqué depuis le début du vol a été lu APRÈS sa dernière marque, tout autre
+ * n'a pas changé — la transaction est l'instantané du document à T, entier.
+ *
+ * ⚠️ JAMAIS « une marque REND le vol » (le premier jet, garde T4 passe 2) : sous
+ * une activité soutenue (tracés, gomme, ⌘Z), chaque marque d'un objet encore en
+ * file annulait la transaction et la relançait — RIEN n'arrivait au disque, les
+ * traits neufs compris : la famine que `ATTENTE_MAX_MS` avait fermée, rouverte.
+ * Le vol se termine donc toujours : la file avance de ~700 objets par tranche (au
+ * pas de la base : mesuré ~10 s pour réécrire 100 000 objets en headless, sous
+ * activité — le commit d'avant les tranches attendait la base autant), et seul un vol plus vieux que `VOL_MAX_MS` — des ⌘Z / ⇧⌘Z d'une
+ * ouverture de place sur un très gros document, en rafale soutenue pendant une
+ * demi-minute, plus vite que la file ne s'écoule — finit le reste D'UN BLOC : la
+ * seule pointe (≤ ~5,6 µs par objet restant), bornée, que seul ce cas paie. Le
+ * plafond est large exprès : plus court, il tomberait sur l'écriture ORDINAIRE
+ * d'une ouverture de place sous la main, et la pointe avec.
+ * L'interruption reste, mais pour les seules sorties : la page s'en va
+ * (`ecrireMaintenant`), la base se ferme (`close`), une autre s'ouvre (`init`),
+ * le document est renuméroté (`compact`).
+ *
+ * LES DOUBLONS se fusionnent à la constitution du vol (un remplissage, son ⌘Z et
+ * son ⇧⌘Z en moins de 800 ms = trois lots des MÊMES objets : un seul `put` par
+ * objet), par le même marqueur que la file (`enAttente`).
+ *
+ * `commitDemande` (la page s'en va) écrit TOUT d'un bloc, comme avant : des
+ * tranches qui attendent un `onsuccess` ne partiraient jamais. `flushNow` aussi
+ * (une bascule de document) : rien ne peut alors interrompre son écriture.
+ */
+const TRANCHE_MS = 4
+/** Reprises immédiates en série sans un objet écrit (moteur strict) : au-delà, la
+ * série s'arrête et le dit (cf. `Persistence.reprisesSerie`). */
+const REPRISES_MAX = 4
+/** Relances automatiques après des refus CONSÉCUTIFS de la base (`reprendre`). */
+const REPRISES_BASE_MAX = 3
+/** Passages de `flushNow` au plus (le premier compris), chacun conditionné à un
+ * PROGRÈS du précédent. */
+const FLUSHNOW_PASSES = 3
+/** L'âge au-delà duquel un vol finit d'un bloc (cf. ci-dessus) : il se termine. */
+const VOL_MAX_MS = 30_000
+interface Vol {
+  readonly tx: IDBTransaction
+  readonly lot: Lot
+  /** La FILE de l'écriture, dans l'ordre où ses objets partent : `file[0, longueur)`,
+   * agrandie par doublement quand une marque s'y ajoute (`enfiler`). */
+  file: Uint32Array
+  longueur: number
+  /** Le prochain à partir (`file[curseur]`). Tant que `curseur < longueur`, le vol
+   * est ACTIF : les marques y vont. */
+  curseur: number
+  /** Indexé par id : 1 = dans la file, pas encore écrit. Alloué à la constitution
+   * quand la file vient de plusieurs sources (le dédoublonnage), sinon quand la
+   * première tranche ne suffit pas (une petite écriture n'en paie pas
+   * l'allocation) — donc TOUJOURS présent quand le vol est actif. */
+  enAttente: Uint8Array | null
+  /** `performance.now()` à la constitution : au-delà de `VOL_MAX_MS`, la
+   * tranche suivante écrit tout le reste. */
+  readonly debut: number
+  /** Une écriture demandée pendant le vol : elle part à sa fin. */
+  suite: boolean
+  /** La file est consommée mais la DERNIÈRE tranche (métas, refusés, retenus)
+   * attend le `onsuccess` qui suit un refus (garde T4 passe 6) : le vol est
+   * encore actif — un minuteur qui tirerait là ouvrirait un vol neuf, et
+   * l'ancienne dernière tranche ne partirait jamais. */
+  suiteEnAttente: boolean
+  readonly fin: Promise<void>
 }
 /**
  * ═══ LA VERSION DE LA BASE, MONTÉE PARESSEUSEMENT (pot de peinture, T2) ═══
@@ -658,6 +752,14 @@ function raisonEcriture(err: DOMException | null): string {
 export class Persistence {
   private db: IDBDatabase | null = null
   private dirty = new Set<number>()
+  /** Les objets marqués EN BLOC (`markDirtyLot`) — une ouverture de place en
+   * marque jusqu'au document entier : un `Set.add` par objet coûtait ~4 ms pour
+   * 100 000, dans la réponse du Worker. Le tableau est gardé tel quel (il
+   * appartient à l'historique, qui ne le modifie jamais) ; un objet présent dans
+   * deux files n'est écrit qu'une fois (dédoublonné à la constitution du vol). */
+  private lots: Uint32Array[] = []
+  /** L'écriture en tranches en cours (cf. `Vol`), `null` hors d'elle. */
+  private vol: Vol | null = null
   /**
    * Enregistrements de TRAIT réellement écrits depuis le chargement (vague 9,
    * T1). Un compteur, pas un journal : il répond à « le disque a-t-il pu
@@ -668,6 +770,41 @@ export class Persistence {
    * énumération oublie ; un compteur, non.
    */
   traitsEcrits = 0
+  /**
+   * ═══ UN ENREGISTREMENT QUI JETTE N'EMPÊCHE JAMAIS LES AUTRES (garde T4, passes
+   * 3 et 4) ═══ — la règle qui ferme la classe, au lieu d'un filet de plus.
+   * Chaque `put` d'objet et chaque écriture de méta est isolé : s'il jette
+   * (clonage refusé, instantané illisible), CET enregistrement est REFUSÉ — pas
+   * écrit, mais GARDÉ en file (jamais écarté : pas de coupable à désigner, donc
+   * pas d'innocent perdu en cascade) — et la transaction des autres continue et se
+   * commite. Le refus est DIT : console une fois par enregistrement, bandeau
+   * (`onEchec`) tant qu'un refus reste en file ; il est réessayé à l'écriture
+   * suivante, jamais relancé de lui-même (n°33). `refusObjets` / `refusMetas` :
+   * ce qui est refusé et pas encore réécrit ; `objetsRefuses` : le compte de la
+   * session (`__encre.ecriture()`).
+   */
+  objetsRefuses = 0
+  private refusObjets = new Set<number>()
+  private refusMetas = new Set<string>()
+  /** Les refusés MODIFIÉS depuis leur refus (une marque est passée) : retentés
+   * une fois — même par une bascule (`flushNow`, `mettreRefusDeCote` ne les met
+   * pas de côté) ; la tentative les retire d'ici (garde T4 passe 7). */
+  private refusModifies = new Set<number>()
+  /** Les métas réellement écrites (le PROGRÈS d'un passage de `flushNow`). */
+  private metasEcrites = 0
+  /**
+   * LES REPRISES IMMÉDIATES EN SÉRIE sans un seul objet écrit entre elles
+   * (moteur strict, cf. `flush`) — remis à 0 à chaque `put` réussi. Au-delà de
+   * `REPRISES_MAX`, la série s'ARRÊTE : le reste attend une marque, et c'est dit.
+   * La règle de la série (garde T4 passe 7) : toute boucle ou récursion de la
+   * persistance porte une condition de PROGRÈS et un PLAFOND DUR, et dit ce qui
+   * reste au-delà.
+   */
+  private reprisesSerie = 0
+  /** La boucle des reprises est en cours (une reprise demandée PENDANT elle est
+   * itérée par elle, jamais imbriquée — `reprendreTout`). */
+  private enReprise = false
+  private repriseDemandee = false
   private cameraDirty: SavedCamera | null = null
   private layersDirty: LayerRec[] | null = null
   private groupsDirty: LayerGroup[] | null = null
@@ -881,7 +1018,36 @@ export class Persistence {
         repris++
       }
     }
-    // Piège 3 : on ne restaure que ce qui n'a pas été ré-écrit depuis.
+    this.restaurerMetas(lot)
+    // Ré-armer le minuteur : sans lui, le lot repris dormirait jusqu'à la
+    // prochaine action de l'utilisateur — et si celle-ci n'arrive jamais (il
+    // pose son stylet et ferme l'onglet), la reprise n'aurait servi à rien.
+    // PLAFOND (garde T4 passe 8, la règle de la série) : au-delà de
+    // `REPRISES_BASE_MAX` refus CONSÉCUTIFS (remis à 0 au premier `complete`),
+    // on ne réarme plus — sous un refus durable (quota plein), chaque essai
+    // était un vol entier, toutes les 800 ms, sans fin. La marque suivante
+    // réessaie, et c'est DIT.
+    this.echecsConsecutifs++
+    this.echecSignale = true
+    if (this.echecsConsecutifs <= REPRISES_BASE_MAX) {
+      this.schedule()
+      console.warn(`[encre] écriture refusée par la base (${quoi}) — ${repris} trait(s) remis en file`)
+      // Le message est TRANSITOIRE côté interface : le lot est en file, le travail
+      // est là. C'est `onReprise` qui l'effacera quand une écriture repassera.
+      this.onEchec?.(`une écriture a été refusée par la base (${quoi})`)
+    } else {
+      console.warn(`[encre] la base refuse durablement (${this.echecsConsecutifs} refus de suite, ${quoi}) — ${repris} trait(s) en file, nouvel essai à la prochaine modification`)
+      this.onEchec?.(`la base refuse durablement (${quoi}) — nouvel essai à la prochaine modification`)
+    }
+  }
+  /** Refus CONSÉCUTIFS de la base (`reprendre`), remis à 0 au premier `complete`. */
+  private echecsConsecutifs = 0
+
+  /** Les surfaces de meta d'un lot rendu, remises en file (`reprendre`) — piège
+   * 3 : on ne restaure que ce qui n'a pas été ré-écrit depuis. (Un vol rendu par
+   * `interrompreVol` n'a pas pris les siennes : elles partent à la dernière
+   * tranche.) */
+  private restaurerMetas(lot: Lot): void {
     if (this.cameraDirty === null) this.cameraDirty = lot.camera
     if (this.layersDirty === null) this.layersDirty = lot.layers
     if (this.groupsDirty === null) this.groupsDirty = lot.groups
@@ -910,15 +1076,63 @@ export class Persistence {
       this.grainDirty = lot.grain
       this.grainSale = true
     }
-    // Ré-armer le minuteur : sans lui, le lot repris dormirait jusqu'à la
-    // prochaine action de l'utilisateur — et si celle-ci n'arrive jamais (il
-    // pose son stylet et ferme l'onglet), la reprise n'aurait servi à rien.
+  }
+
+  /**
+   * L'ÉCRITURE EN TRANCHES EST RENDUE (cf. `Vol`) — aux SEULES sorties : la page
+   * s'en va (`ecrireMaintenant`), la base se ferme (`close`), une autre s'ouvre
+   * (`init`), le document est renuméroté (`compact`). Jamais par une marque (la
+   * famine du premier jet). La transaction est ANNULÉE — rien n'en est écrit — et
+   * TOUTE sa file repart, ensemble, dans l'écriture suivante (un lot). Ses métas
+   * n'ont pas à être rendues : elles ne partent qu'avec la dernière tranche, et
+   * un vol qui a encore des tranches à partir ne les a pas prises. Reprise
+   * SILENCIEUSE et faite ici, tout de suite : ce n'est pas un refus de la base, et
+   * l'événement `abort` qui suivra trouve le lot déjà repris. Sans effet si toutes
+   * ses tranches sont déjà parties : l'instantané est complet.
+   */
+  private interrompreVol(): void {
+    const v = this.vol
+    if (v === null || (v.curseur >= v.longueur && !v.suiteEnAttente)) return
+    this.vol = null
+    v.lot.repris = true
+    this.traitsEcrits -= v.lot.ids.length
+    if (v.lot.base === this.base) this.lots.push(v.file.slice(0, v.longueur))
+    try {
+      v.tx.abort()
+    } catch {
+      // déjà finie : rien à rendre (le lot repart quand même, sans dommage)
+    }
     this.schedule()
-    console.warn(`[encre] écriture refusée par la base (${quoi}) — ${repris} trait(s) remis en file`)
-    this.echecSignale = true
-    // Le message est TRANSITOIRE côté interface : le lot est en file, le travail
-    // est là. C'est `onReprise` qui l'effacera quand une écriture repassera.
-    this.onEchec?.(`une écriture a été refusée par la base (${quoi})`)
+  }
+
+  /** Le vol a-t-il encore des tranches à partir ? (Les marques y vont alors.) */
+  private volActif(): Vol | null {
+    const v = this.vol
+    return v !== null && (v.curseur < v.longueur || v.suiteEnAttente) ? v : null
+  }
+
+  /**
+   * UNE MARQUE PENDANT UN VOL ACTIF (cf. `Vol`) : l'objet entre dans la file du
+   * vol, sauf s'il y attend déjà (il sera lu frais). Déjà écrit, il y est REMIS
+   * EN QUEUE — sa nouvelle valeur écrasera l'ancienne dans la même transaction.
+   * Une lecture d'octet dans le cas courant ; les deux tableaux grandissent par
+   * doublement (un objet NEUF peut dépasser le marqueur).
+   */
+  private enfiler(v: Vol, id: number): void {
+    let e = v.enAttente!
+    if (id >= e.length) {
+      const plus = new Uint8Array(Math.max(id + 1, 2 * e.length))
+      plus.set(e)
+      e = v.enAttente = plus
+    }
+    if (e[id] === 1) return
+    e[id] = 1
+    if (v.longueur === v.file.length) {
+      const plus = new Uint32Array(Math.max(16, 2 * v.file.length))
+      plus.set(v.file)
+      v.file = plus
+    }
+    v.file[v.longueur++] = id
   }
 
   /**
@@ -1313,7 +1527,16 @@ export class Persistence {
      * sûre : ouvrir une base, c'est déclarer que rien de ce qu'on a en mémoire
      * ne la concerne encore.
      */
+    this.interrompreVol()
     this.dirty.clear()
+    this.lots.length = 0
+    // les refus de l'ANCIEN document ne bloquent pas le bandeau du nouveau
+    // (garde T4 passe 5 : `onReprise` restait verrouillé à vie)
+    this.refusObjets.clear()
+    this.refusMetas.clear()
+    this.refusModifies.clear()
+    this.reprisesSerie = 0
+    this.echecsConsecutifs = 0
     this.cameraDirty = null
     this.layersDirty = null
     this.groupsDirty = null
@@ -1552,7 +1775,10 @@ export class Persistence {
 
   markDirty(id: number): void {
     if (!this.enabled) return
-    this.dirty.add(id)
+    if (this.refusObjets.size > 0 && this.refusObjets.has(id)) this.refusModifies.add(id)
+    const v = this.volActif()
+    if (v !== null) this.enfiler(v, id)
+    else this.dirty.add(id)
     this.schedule()
   }
 
@@ -1563,7 +1789,56 @@ export class Persistence {
    * sélection glissée. */
   markDirtyQuiet(id: number): void {
     if (!this.enabled) return
-    this.dirty.add(id)
+    if (this.refusObjets.size > 0 && this.refusObjets.has(id)) this.refusModifies.add(id)
+    const v = this.volActif()
+    if (v !== null) this.enfiler(v, id)
+    else this.dirty.add(id)
+  }
+
+  /**
+   * Marque un LOT d'objets d'un bloc et programme l'écriture (pot de peinture
+   * T4 : une ouverture de place, son ⌘Z / ⇧⌘Z) — sans un `Set.add` par objet.
+   * Pendant un vol actif, le lot entre dans sa file (cf. `Vol`) : un changement
+   * coordonné ne part jamais à moitié dans deux transactions.
+   */
+  markDirtyLot(ids: Uint32Array): void {
+    if (!this.enabled || ids.length === 0) return
+    if (this.refusObjets.size > 0) for (let i = 0; i < ids.length; i++) if (this.refusObjets.has(ids[i]!)) this.refusModifies.add(ids[i]!)
+    const v = this.volActif()
+    if (v !== null) this.enfilerLot(v, ids)
+    else this.lots.push(ids)
+    this.schedule()
+  }
+
+  /**
+   * `enfiler` pour un LOT, en deux boucles serrées et UNE croissance au plus
+   * (`banc:colordrop`, P : un appel par objet coûtait ~7 ms pour 100 000 objets,
+   * dans la réponse du Worker et dans chaque ⌘Z / ⇧⌘Z d'une ouverture de place —
+   * trois fois le reste de la tâche). Mêmes règles qu'`enfiler`.
+   */
+  private enfilerLot(v: Vol, ids: Uint32Array): void {
+    let max = 0
+    for (let i = 0; i < ids.length; i++) if (ids[i]! > max) max = ids[i]!
+    let e = v.enAttente!
+    if (max >= e.length) {
+      const plus = new Uint8Array(Math.max(max + 1, 2 * e.length))
+      plus.set(e)
+      e = v.enAttente = plus
+    }
+    let f = v.file
+    let n = v.longueur
+    if (n + ids.length > f.length) {
+      const plus = new Uint32Array(Math.max(n + ids.length, 2 * f.length))
+      plus.set(f.subarray(0, n))
+      f = v.file = plus
+    }
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i]!
+      if (e[id] === 1) continue
+      e[id] = 1
+      f[n++] = id
+    }
+    v.longueur = n
   }
 
   schedulePending(): void {
@@ -1716,13 +1991,32 @@ export class Persistence {
       return
     }
     if (!this.db || !this.enabled) return
+    // UNE ÉCRITURE EN TRANCHES EN VOL (T4) porte des ids d'AVANT la
+    // renumérotation : rendue, sa file repart (relue sous les ids d'aujourd'hui,
+    // un id ≥ `count` n'y trouve plus rien) après la compaction.
+    this.interrompreVol()
     // UNE SEULE PASSE de snapshots, relue ensuite : un aplat ne part JAMAIS vers
     // une base v1 (un build antérieur le lirait comme un trait). S'il y en a un,
     // la compaction entière attend la montée — jamais une moitié sans l'autre.
     const snaps: (SavedStroke | null)[] = new Array(count)
     let nonTrait = false
+    /** Les objets dont l'instantané ou le `put` a jeté (cf. `refusObjets`) — et
+     * leur marque par id (un test en O(1) dans la boucle sur `count` : un
+     * `includes` y était O(n × refusés), au démarrage — garde T4 passe 6). */
+    let refuses: number[] | null = null
+    let refuseMarque: Uint8Array | null = null
+    const refuser = (i: number, err: unknown): void => {
+      ;(refuses ??= []).push(i)
+      ;(refuseMarque ??= new Uint8Array(count))[i] = 1
+      this.refuserObjet(i, err)
+    }
     for (let i = 0; i < count; i++) {
-      const snap = this.snapshot(i)
+      let snap: SavedStroke | null = null
+      try {
+        snap = this.snapshot(i)
+      } catch (err) {
+        refuser(i, err)
+      }
       snaps[i] = snap
       if (snap !== null && exigeV2(snap)) nonTrait = true
     }
@@ -1753,16 +2047,63 @@ export class Persistence {
       return
     }
     const store = tx.objectStore('strokes')
+    /**
+     * LA MÊME RÈGLE QUE `flush` (garde T4 passe 5) : un `put` qui jette n'emporte
+     * pas la compaction à MOITIÉ — c'était un commit sans le `delete` des clefs
+     * hautes ni la table des nœuds, et les clefs ≥ `count` survivaient (n°36).
+     *  - un objet NON CLONABLE (son instantané refuse le clonage) : REFUSÉ, sa
+     *    clef VIDÉE (jamais un ancien occupant sous un id d'aujourd'hui), lui
+     *    gardé en file pour l'écriture suivante, et dit ;
+     *  - toute autre exception (la transaction elle-même, ou l'objet devenu
+     *    impossible à vider) : la compaction ENTIÈRE est rendue et c'est FATAL,
+     *    comme une transaction refusée (`perteConnexion`) — le disque garde son
+     *    état d'avant, cohérent, et plus rien ne s'y écrit sous les ids neufs.
+     */
+    const rendre = (err: unknown): void => {
+      console.warn('[encre] compaction abandonnée (une écriture a jeté)', err)
+      try {
+        tx.abort()
+      } catch {
+        // déjà finie
+      }
+      this.perteConnexion('la compaction du chargement n’a pas pu s’écrire', true)
+    }
     for (let i = 0; i < count; i++) {
       const snap = snaps[i]!
-      // Base restée en v1 parce qu'elle a REFUSÉ de monter (déjà annoncé) : la
-      // clef de l'aplat est VIDÉE plutôt que laissée à un ancien occupant — les
-      // clefs de la base égalent les ids de session, ou n'existent pas (n°36).
-      if (snap !== null && exigeV2(snap) && v1) store.delete(i)
-      else if (snap) store.put(snap)
+      try {
+        // Base restée en v1 parce qu'elle a REFUSÉ de monter (déjà annoncé) : la
+        // clef de l'aplat est VIDÉE plutôt que laissée à un ancien occupant — les
+        // clefs de la base égalent les ids de session, ou n'existent pas (n°36).
+        if (snap !== null && exigeV2(snap) && v1) store.delete(i)
+        else if (snap) store.put(snap)
+        else if (refuseMarque !== null && (refuseMarque as Uint8Array)[i] === 1) store.delete(i)
+      } catch (err) {
+        if (snap === null || seClone(snap)) return rendre(err)
+        refuser(i, err)
+        try {
+          store.delete(i)
+        } catch (err2) {
+          return rendre(err2)
+        }
+      }
     }
-    store.delete(IDBKeyRange.lowerBound(count))
-    if (noeuds !== undefined) tx.objectStore('meta').put(noeuds, 'noeuds')
+    try {
+      store.delete(IDBKeyRange.lowerBound(count))
+      if (noeuds !== undefined) tx.objectStore('meta').put(noeuds, 'noeuds')
+    } catch (err) {
+      return rendre(err)
+    }
+    if (refuses !== null) {
+      const n = (refuses as number[]).length
+      // Gardés en file pour la session — mais leur clef est VIDÉE (jamais un
+      // ancien occupant sous un id d'aujourd'hui, n°36) : tant qu'une écriture
+      // ne les a pas repris, ils sont ABSENTS du prochain chargement. Le dire
+      // ainsi, pas « gardés en file » seul (garde T4 passe 6).
+      this.lots.push(Uint32Array.from(refuses as number[]))
+      console.warn(`[encre] compaction : ${n} objet(s) refusé(s) par la base — non enregistré(s), absent(s) au prochain chargement s’ils ne le sont pas d’ici là`)
+      this.echecSignale = true
+      this.onEchec?.(`${n} objet(s) non enregistré(s) — absent(s) au prochain chargement`)
+    }
     // L'échec ASYNCHRONE (quota plein pendant la réécriture) était muet : même
     // conséquence que le jet synchrone ci-dessus, donc même verdict FATAL.
     // `addEventListener`, jamais `tx.onabort =` (voir `flush`).
@@ -1833,12 +2174,21 @@ export class Persistence {
    * spec le garantit), mais « ça finira » et « c'est fini » ne sont pas la même
    * affirmation quand la suite consiste à ouvrir une AUTRE base.
    */
-  flushNow(): Promise<void> {
+  /** `passe` (interne) : le rang du passage dans la boucle de `flushNow` — cf.
+   * `chaine` (garde T4 passe 7 : progrès ET plafond). */
+  flushNow(passe = 0): Promise<void> {
     // UNE MONTÉE EN VOL (T2) : `db` est nul le temps de l'aller-retour, et le
     // garde ci-dessous y lirait une panne. On l'attend, puis on écrit — elle se
     // règle toujours vite, BLOQUÉE comprise (`monterVersion`) : on n'attend
     // jamais la fenêtre qui bloque, seulement la réponse du navigateur.
-    if (this.montee !== null) return this.montee.then(() => this.flushNow())
+    if (this.montee !== null) return this.montee.then(() => this.flushNow(passe))
+    // UNE ÉCRITURE EN TRANCHES EN VOL. Encore des tranches à partir : elle est
+    // rendue et TOUT repart d'un bloc ci-dessous (garde T4 passe 3 : l'attendre,
+    // c'était figer la bascule de Galerie ~10 s à 100 000 objets, sans
+    // indicateur ; d'un bloc, ~560 ms). Toutes parties, elle attend son
+    // `complete` : on l'attend (« écrit » ne vaut qu'une fois elle commitée).
+    if (this.volActif() !== null) this.interrompreVol()
+    else if (this.vol !== null) return this.vol.fin.then(() => this.flushNow(passe))
     if (this.timer !== null) {
       clearTimeout(this.timer)
       this.timer = null
@@ -1857,26 +2207,122 @@ export class Persistence {
     if (this.db === null && !this.rienAEcrire()) {
       this.annoncerPanne('des écritures en attente n’ont pas pu être enregistrées avant la bascule')
     }
-    const tx = this.flush()
+    // D'UN BLOC, jamais en tranches (garde T4 passe 2) : une écriture en tranches
+    // pouvait être rendue en cours de route, et la promesse résolvait sur son
+    // `abort` comme sur un succès — l'appelant fermait la base, `init` vidait la
+    // file, et le dernier remplissage partait avec. Une écriture d'un bloc ne
+    // s'interrompt pas ; son prix (≤ ~5,6 µs par objet, une fois) est payé au
+    // moment d'une bascule de document, pas sous la pointe.
+    // LE PROGRÈS de ce passage se mesure contre son départ (cf. `chaine`)
+    const ecritsAvant = this.traitsEcrits + this.metasEcrites
+    const resteAvant = this.resteEcrivable().n
+    const tx = this.flush(true)
     // LA MONTÉE A PU PARTIR PENDANT CE FLUSH (T2) : il a retenu un aplat face à
     // une base v1. « Écrit » ne vaut qu'une fois la montée faite et l'aplat
     // parti — sinon une bascule fermerait la base avec l'aplat encore en file.
     // (Relu APRÈS `flush` : le compilateur garde le rétrécissement du garde
     // d'entrée, alors que `flush` a pu écrire le champ entre-temps.)
     const montee = this.montee as Promise<void> | null
-    const puis = (): Promise<void> => (montee === null ? Promise.resolve() : montee.then(() => this.flushNow()))
+    // DES OBJETS REFUSÉS ENCORE EN FILE au moment où l'on rend la main (une
+    // bascule va fermer la base, `init` videra la file) : ils ne seront pas
+    // enregistrés, et c'est dit À CE MOMENT-LÀ (garde T4 passe 5, n°36).
+    const direRefusRestants = (): void => {
+      const n = this.refusObjets.size
+      if (n === 0) return
+      console.warn(`[encre] ${n} objet(s) refusé(s) par la base restent NON enregistrés`)
+      this.echecSignale = true
+      this.onEchec?.(`${n} objet(s) refusé(s) par la base n’ont pas été enregistrés`)
+    }
+    const puis = (): Promise<void> => {
+      direRefusRestants()
+      // une montée partie pendant ce passage : le passage suivant, pas un neuf
+      return montee === null ? Promise.resolve() : montee.then(() => (passe < FLUSHNOW_PASSES - 1 ? this.flushNow(passe + 1) : undefined))
+    }
     if (tx === null) return puis()
-    return new Promise<void>((resolve) => {
-      tx.oncomplete = () => resolve()
-      // Un échec d'écriture ne bloque pas la bascule : il se voit, il ne se
-      // pend pas. L'appelant a déjà pris sa copie .encre — c'est elle le filet,
-      // pas cette promesse.
-      tx.onerror = () => {
-        console.warn('[encre] écriture finale refusée par la base', tx.error)
-        resolve()
+    /** La fin d'UNE transaction (succès, refus ou annulation). */
+    const fin = (t: IDBTransaction): Promise<void> =>
+      new Promise<void>((resolve) => {
+        t.addEventListener('complete', () => resolve())
+        // Un échec d'écriture ne bloque pas la bascule : il se voit, il ne se
+        // pend pas. L'appelant a déjà pris sa copie .encre — c'est elle le filet,
+        // pas cette promesse.
+        t.addEventListener('error', () => {
+          console.warn('[encre] écriture finale refusée par la base', t.error)
+          resolve()
+        })
+        t.addEventListener('abort', () => resolve())
+      })
+    /**
+     * LA FIN DE LA CHAÎNE, pas de la première (garde T4 passe 6) : après un refus
+     * sur un moteur strict, la suite part dans une transaction NEUVE, ouverte
+     * pendant celle-ci (`flush`, branche « inactive ») — `txEnVol` la désigne.
+     * Puis, tant qu'il reste en file un objet HORS des refusés (marqué pendant
+     * la chaîne), on réécrit : chaque passage consomme sa file, la boucle se
+     * termine ; les refusés seuls ne la prolongent jamais.
+     */
+    const chaine = async (t: IDBTransaction): Promise<void> => {
+      await fin(t)
+      for (let suivante = this.txEnVol; suivante !== null && suivante !== t; suivante = this.txEnVol) {
+        t = suivante
+        await fin(t)
       }
-      tx.onabort = () => resolve()
-    }).then(puis)
+      // PROGRÈS ET PLAFOND (garde T4 passe 7) : un passage de plus SEULEMENT si
+      // celui-ci a écrit (un objet ou une méta) ET si ce qui reste a changé, et
+      // au plus `FLUSHNOW_PASSES` passages. Sinon on résout, et l'on DIT ce qui
+      // reste — jamais une bascule de Galerie suspendue à une file qui ne part
+      // pas (une base tenue en v1 qui retient ses aplats à chaque écriture).
+      const reste = this.resteEcrivable()
+      if (reste.n > 0) {
+        const progres = this.traitsEcrits + this.metasEcrites > ecritsAvant && reste.n !== resteAvant
+        if (progres && passe < FLUSHNOW_PASSES - 1) return this.flushNow(passe + 1)
+        console.warn(`[encre] écriture finale : ${reste.n} écriture(s) encore en file n’ont pas pu partir`)
+        this.echecSignale = true
+        this.onEchec?.(`${reste.n} écriture(s) en file n’ont pas pu être enregistrées`)
+      }
+      if (reste.retenus > 0) {
+        console.warn(`[encre] ${reste.retenus} objet(s) (aplats, images, traits doux) attendent une base à jour — NON enregistrés`)
+        this.echecSignale = true
+        this.onEchec?.(`${reste.retenus} objet(s) attendent une base à jour et n’ont pas été enregistrés`)
+      }
+    }
+    return chaine(tx).then(puis)
+  }
+
+  /**
+   * CE QUI RESTE EN FILE ET PEUT PARTIR — la condition de reprise de `flushNow`.
+   * N'y comptent ni les refusés (sauf modifiés depuis), ni les objets qu'une base
+   * restée en v1 après une montée REFUSÉE retient à chaque écriture (`exigeV2`) :
+   * ceux-là, comptés à part (`retenus`), ne partiront pas, et le compter comme
+   * « à écrire » bouclait la bascule sans fin (garde T4 passe 7).
+   */
+  private resteEcrivable(): { n: number; retenus: number } {
+    if (this.db === null || !this.enabled) return { n: 0, retenus: 0 }
+    const bloques = this.monteeRefusee && this.db.version < DB_VERSION_GENRES
+    let n = 0
+    let retenus = 0
+    const compter = (id: number): void => {
+      if (this.refusObjets.has(id) && !this.refusModifies.has(id)) return
+      if (bloques) {
+        let snap: SavedStroke | null = null
+        try {
+          snap = this.snapshot(id)
+        } catch {
+          return
+        }
+        if (snap !== null && exigeV2(snap)) {
+          retenus++
+          return
+        }
+      }
+      n++
+    }
+    for (const id of this.dirty) compter(id)
+    for (const l of this.lots) for (let i = 0; i < l.length; i++) compter(l[i]!)
+    const metas =
+      !!this.cameraDirty || !!this.layersDirty || !!this.groupsDirty || !!this.backgroundDirty || !!this.bookmarksDirty ||
+      this.guidesSale || this.texteSale || this.grainSale || this.metaApiDirty.size > 0 || !!this.noeudsDirty
+    if (metas && this.refusMetas.size === 0) n++
+    return { n, retenus }
   }
 
   /**
@@ -1901,6 +2347,10 @@ export class Persistence {
       this.timer = null
     }
     this.premiereMarque = 0
+    // Une écriture en tranches en vol ne finirait pas si la page s'en va (ses
+    // tranches attendent un `onsuccess`) : elle est rendue, et TOUT repart ici,
+    // d'un bloc, avec le reste.
+    this.interrompreVol()
     return this.flush(true) ?? (this.rienAEcrire() ? this.txEnVol : false)
   }
 
@@ -1911,6 +2361,9 @@ export class Persistence {
    * transitoire-là (leçon n°49).
    */
   close(): void {
+    // Après `flushNow` le vol est fini ; sinon il est rendu — ses tranches liraient
+    // le document SUIVANT pour l'écrire dans cette base.
+    this.interrompreVol()
     if (this.timer !== null) {
       clearTimeout(this.timer)
       this.timer = null
@@ -1932,6 +2385,7 @@ export class Persistence {
   private rienAEcrire(): boolean {
     return (
       !this.dirty.size &&
+      this.lots.length === 0 &&
       !this.cameraDirty &&
       !this.layersDirty &&
       !this.groupsDirty &&
@@ -1965,6 +2419,20 @@ export class Persistence {
     // `enabled` ici aussi (revue du 28/09) : c'est le SEUL passage vers le disque,
     // donc la garde qui couvre les chemins d'écriture qu'on aurait oubliés.
     if (!this.db || !this.enabled || this.rienAEcrire()) return null
+    // LA SÉRIE APPARTIENT À UNE ÉCRITURE (garde T4 passe 8) : remise à 0 à
+    // l'entrée de chaque écriture de PREMIER niveau ; ne cumule que dans une
+    // chaîne `reprendreTout`. Sinon quatre écritures du seul refusé (on retouche
+    // l'objet empoisonné) menaient au plafond, et l'écriture suivante — traits
+    // écrivables et métas compris — s'arrêtait à son premier refus.
+    if (!this.enReprise) this.reprisesSerie = 0
+    // UNE ÉCRITURE EN TRANCHES EN VOL : celle-ci partira à sa fin (`Vol.suite`).
+    // `commitDemande` ne passe pas ici avec un vol actif (`ecrireMaintenant` l'a
+    // rendu, `flushNow` a attendu sa fin) ; un vol dont toutes les tranches sont
+    // parties ne retient rien.
+    if (!commitDemande && this.volActif() !== null) {
+      this.vol!.suite = true
+      return null
+    }
     /**
      * ⚠️ `db.transaction()` JETTE EN SYNCHRONE (`InvalidStateError`) quand la
      * connexion a été fermée sans nous — et on est ici dans un `setTimeout`,
@@ -1986,25 +2454,26 @@ export class Persistence {
     // pu commencer ferait mentir la Galerie sur l'âge du document.
     this.lastWriteAt = Date.now()
     const store = tx.objectStore('strokes')
-    // LE LOT est constitué AVANT que les champs ne soient vidés — c'est la
-    // seule fenêtre où l'on sait encore ce que cette transaction emporte.
+    // LE LOT de cette transaction : ses objets s'y inscrivent au fil des `put`,
+    // ses MÉTAS à la dernière tranche (`prendreMetas`) — l'instantané à T (cf.
+    // `Vol`). D'ici là, elles restent dans leurs files.
     const lot: Lot = {
       repris: false,
       base: this.base,
       ids: [],
-      camera: this.cameraDirty,
-      layers: this.layersDirty,
-      groups: this.groupsDirty,
-      background: this.backgroundDirty,
-      bookmarks: this.bookmarksDirty,
-      metaApi: new Map(this.metaApiDirty),
-      guides: this.guidesDirty,
-      guidesSale: this.guidesSale,
-      texte: this.texteDirty,
-      texteSale: this.texteSale,
-      grain: this.grainDirty,
-      grainSale: this.grainSale,
-      noeuds: this.noeudsDirty,
+      camera: null,
+      layers: null,
+      groups: null,
+      background: null,
+      bookmarks: null,
+      metaApi: new Map(),
+      guides: null,
+      guidesSale: false,
+      texte: null,
+      texteSale: false,
+      grain: null,
+      grainSale: false,
+      noeuds: null,
     }
     // UN APLAT NE PART JAMAIS VERS UNE BASE V1 (T2), NI UN TRAIT À CANAL
     // D'OPACITÉ (D2, `exigeV2`) : il reste en file, la montée part, et la file
@@ -2012,23 +2481,268 @@ export class Persistence {
     // personne — une base qui n'a jamais vu l'un ou l'autre ne voit rien changer.
     const v1 = this.db.version < DB_VERSION_GENRES
     let retenus: number[] | null = null
-    for (const id of this.dirty) {
-      const snap = this.snapshot(id)
-      if (snap) {
-        if (v1 && exigeV2(snap)) {
-          ;(retenus ??= []).push(id)
-          continue
+    // LA FILE de cette écriture : `dirty`, puis les lots, vidés SYNCHRONEMENT —
+    // ce qui est marqué ensuite appartient au vol (`enfiler`) ou à l'écriture
+    // suivante. DÉDOUBLONNÉE dès qu'il y a des lots (garde T4 passe 2) : un
+    // remplissage, son ⌘Z et son ⇧⌘Z en moins de 800 ms faisaient trois `put` par
+    // objet — et le marqueur d'attente passait à 0 au premier, l'objet n'était
+    // plus reconnu comme en file. `dirty` seul est un `Set`, déjà sans doublon :
+    // l'écriture ordinaire (quelques traits) n'alloue pas le marqueur.
+    let total = this.dirty.size
+    for (const l of this.lots) total += l.length
+    const file = new Uint32Array(Math.max(total, 1))
+    let longueur = 0
+    let enAttente: Uint8Array | null = null
+    if (this.lots.length === 0) {
+      for (const id of this.dirty) file[longueur++] = id
+    } else {
+      let max = 0
+      for (const id of this.dirty) if (id > max) max = id
+      for (const l of this.lots) for (let i = 0; i < l.length; i++) if (l[i]! > max) max = l[i]!
+      enAttente = new Uint8Array(max + 1)
+      for (const id of this.dirty) {
+        enAttente[id] = 1
+        file[longueur++] = id
+      }
+      for (const l of this.lots) {
+        for (let i = 0; i < l.length; i++) {
+          const id = l[i]!
+          if (enAttente[id] === 1) continue
+          enAttente[id] = 1
+          file[longueur++] = id
         }
-        store.put(snap)
-        this.traitsEcrits++
-        lot.ids.push(id)
       }
     }
     this.dirty.clear()
-    if (retenus !== null) {
-      for (const id of retenus) this.dirty.add(id)
-      this.monterVersion()
+    this.lots.length = 0
+    let resoudre: () => void = () => {}
+    /** Les objets refusés de ce vol (cf. `refusObjets`), rendus à `dirty` à la
+     * dernière tranche — un vol rendu renvoie de toute façon toute sa file. */
+    let refuses: number[] | null = null
+    /** Les refus NEUFS de cette écriture (dits une fois, `direRefus`). */
+    let refusNeufs = 0
+    /** La transaction a été rendue (filet, base) : aucune suite ne repart. */
+    let rendu = false
+    const vol: Vol = {
+      tx, lot, file, longueur, curseur: 0, enAttente, debut: performance.now(), suite: false, suiteEnAttente: false,
+      fin: new Promise<void>((r) => (resoudre = r)),
     }
+    /**
+     * UNE TRANCHE (cf. `Vol`) : ≤ `TRANCHE_MS` de `put`, la suivante lancée par le
+     * `onsuccess` du dernier — TOUT d'un bloc sous `commitDemande`, ou quand le
+     * vol a dépassé `VOL_MAX_MS` (il se termine toujours). La dernière prend les
+     * métas.
+     */
+    const tranche = (): void => {
+      // Un document a remplacé celui du lot (ses tranches liraient l'autre), ou
+      // l'écriture a été coupée entre deux tranches (lecture seule, semis) :
+      // rien de plus ne part. Le vol se referme sur l'`abort`.
+      if (lot.base !== this.base || !this.enabled) {
+        // Coupée (lecture seule, semis) : ce n'est pas un refus de la base, et
+        // `reprendre` ne doit pas l'annoncer comme tel (garde T4 passe 3). Un
+        // document remplacé, lui, garde son avertissement : son lot est perdu.
+        if (lot.base === this.base && !lot.repris) {
+          lot.repris = true
+          this.traitsEcrits -= lot.ids.length
+        }
+        try {
+          tx.abort()
+        } catch {
+          // déjà finie
+        }
+        return
+      }
+      vol.suiteEnAttente = false
+      const fin = commitDemande || performance.now() - vol.debut >= VOL_MAX_MS ? Infinity : performance.now() + TRANCHE_MS
+      let dernier: IDBRequest | null = null
+      /** Un objet vient d'être refusé dans CETTE tâche (cf. plus bas). */
+      let refusIci = false
+      while (vol.curseur < vol.longueur) {
+        const id = vol.file[vol.curseur++]!
+        if (vol.enAttente !== null) vol.enAttente[id] = 0
+        let snap: SavedStroke | null = null
+        try {
+          snap = this.snapshot(id)
+          // un objet qui n'existe plus n'a plus de refus à porter
+          if (snap === null && this.refusObjets.size > 0) this.refusObjets.delete(id)
+          if (snap) {
+            if (v1 && exigeV2(snap)) {
+              ;(retenus ??= []).push(id)
+              continue
+            }
+            if (this.refusModifies.size > 0) this.refusModifies.delete(id)
+            dernier = store.put(snap)
+            this.traitsEcrits++
+            this.reprisesSerie = 0
+            lot.ids.push(id)
+            if (this.refusObjets.size > 0) this.refusObjets.delete(id)
+          }
+        } catch (err) {
+          // CET objet refusé — sauf si l'erreur n'est pas la sienne : son
+          // instantané se clone (l'erreur vient de la transaction : la tranche
+          // s'arrête, le filet de `trancheGardee` prend le relais, rien n'est
+          // imputé à personne).
+          if (snap !== null && seClone(snap)) throw err
+          ;(refuses ??= []).push(id)
+          if (this.refuserObjet(id, err)) refusNeufs++
+          // LA TRANCHE S'ARRÊTE ICI (garde T4 passe 5) : selon le spec, le
+          // clonage d'un `put` met la transaction INACTIVE, et une erreur de
+          // clonage peut l'y LAISSER pour le reste de la tâche — chaque `put`
+          // suivant jetterait `TransactionInactiveError`, innocent, et le filet
+          // annulerait tout. Chromium la rend active (mesuré) ; WebKit n'a pas pu
+          // être joué. La suite repart dans une tâche où la transaction est de
+          // nouveau active : le `onsuccess` d'une requête (ci-dessous).
+          refusIci = true
+          break
+        }
+        // L'échéance À CHAQUE objet (garde T4 passe 3) : un lot de gros traits
+        // (des milliers de points chacun) passait les 4 ms entre deux relevés
+        // pris tous les seize objets.
+        if (dernier !== null && performance.now() >= fin) break
+      }
+      // Après un refus sans requête réussie dans cette tâche : une requête
+      // anodine sert de point d'accroche (`count` d'une clef), si la transaction
+      // l'accepte encore.
+      if (refusIci && dernier === null) {
+        /**
+         * UNE TRANCHE COUPÉE PAR UN REFUS SANS AUCUN `put` RÉUSSI : un pas de la
+         * série (`reprisesSerie`, remis à 0 par chaque `put` réussi). PLAFOND DUR,
+         * pour TOUT moteur (garde T4 passes 7-8) : au-delà de `REPRISES_MAX`, la
+         * série s'arrête — le reste attend une marque, et c'est DIT. Sans lui, un
+         * refus systématique faisait, sous Chromium, une tranche accrochée à
+         * `count(0)` par objet (100 000 tranches) ; sous un moteur strict, une
+         * reprise par objet.
+         */
+        const auPlafond = ++this.reprisesSerie > REPRISES_MAX
+        let accroche = false
+        if (!auPlafond) {
+          try {
+            dernier = store.count(0)
+            accroche = true
+          } catch {
+            // INACTIVE pour le reste de la tâche (moteur strict) : cf. ci-dessous
+          }
+        }
+        if (!accroche) {
+          // Plus rien ne s'accroche à cette transaction (plafond atteint, ou
+          // transaction INACTIVE — moteur strict), qui se commitera avec ce
+          // qu'elle porte déjà. Hors plafond, la suite part dans une transaction
+          // NEUVE, TOUT DE SUITE (garde T4 passe 6 — jamais un minuteur :
+          // `flushNow` et le `pagehide` n'attendaient que la première), sur le
+          // reste PRIVÉ des refusés connus, ITÉRÉE par `reprendreTout` ; les
+          // refusés repartent en `lots` APRÈS elle, sans relance (n°33).
+          vol.suiteEnAttente = false
+          const reste = vol.file.slice(vol.curseur, vol.longueur)
+          vol.curseur = vol.longueur
+          if (this.vol === vol) this.vol = null
+          if (retenus !== null) {
+            for (const id of retenus) this.dirty.add(id)
+            this.monterVersion()
+          }
+          this.direRefus(refusNeufs)
+          const aCote = this.mettreRefusDeCote(refuses)
+          refuses = null
+          for (const id of reste) if (!this.refusObjets.has(id) || this.refusModifies.has(id)) this.dirty.add(id)
+          if (auPlafond) {
+            this.reprisesSerie = 0
+            const n = this.dirty.size
+            console.warn(`[encre] écriture interrompue : ${aCote.length} objet(s) refusé(s) en série — ${n} objet(s) attendent la prochaine modification`)
+            this.echecSignale = true
+            this.onEchec?.(`écriture interrompue : ${aCote.length} objet(s) refusé(s) en série — le reste attend la prochaine modification`)
+          } else this.reprendreTout(commitDemande)
+          if (aCote.length > 0) this.lots.push(Uint32Array.from(aCote))
+          return
+        }
+      }
+      // Après un refus, même au bout de la file, la suite — les métas de la
+      // dernière tranche comprises — attend une tâche où la transaction est active.
+      if (vol.curseur < vol.longueur || refusIci) {
+        // La suite attend : les objets encore à écrire sont ceux qu'une marque
+        // doit savoir reconnaître (`enfiler`).
+        if (vol.enAttente === null) {
+          let max = 0
+          for (let i = vol.curseur; i < vol.longueur; i++) if (vol.file[i]! > max) max = vol.file[i]!
+          vol.enAttente = new Uint8Array(max + 1)
+          for (let i = vol.curseur; i < vol.longueur; i++) vol.enAttente[vol.file[i]!] = 1
+        }
+        vol.suiteEnAttente = vol.curseur >= vol.longueur
+        // `commitDemande` ne pose pas `this.vol` : sa suite est gardée par `rendu`
+        dernier!.onsuccess = () => {
+          if (!rendu && (commitDemande || this.vol === vol)) trancheGardee()
+        }
+        return
+      }
+      if (retenus !== null) {
+        for (const id of retenus) this.dirty.add(id)
+        this.monterVersion()
+      }
+      // les REFUSÉS restent en file : réessayés à l'écriture suivante, sans
+      // relance d'eux-mêmes (la marque suivante, ou le départ de la page), et en
+      // FIN de sa file (`lots` suit `dirty`) — derrière une requête réussie ; dits
+      // UNE fois pour toute l'écriture
+      if (refuses !== null) this.lots.push(Uint32Array.from(refuses))
+      this.direRefus(refusNeufs)
+      // LA DERNIÈRE TRANCHE : les métas partent avec elle, dans la même tâche
+      // fin de l'écriture : la série s'achève avec elle
+      this.reprisesSerie = 0
+      if (this.prendreMetas(tx, lot, commitDemande)) return
+      if (commitDemande) tx.commit()
+    }
+    /**
+     * LE FILET : une exception qui n'est imputable à AUCUN enregistrement (la
+     * transaction elle-même — `TransactionInactiveError`, `InvalidStateError` —,
+     * ou un instantané propre dont le `put` jette). Les refus d'objets et de métas
+     * ne passent plus ici (isolés à la source). Rien n'est écarté : la
+     * transaction est rendue et TOUTE la file repart dans `lots`, les métas déjà
+     * prises aussi ; c'est DIT (bandeau) ; aucune relance d'elle-même — la marque
+     * suivante, ou le départ de la page, réessaie (n°33). L'exception remonte
+     * (leçon n°189).
+     */
+    const trancheGardee = (): void => {
+      try {
+        tranche()
+      } catch (err) {
+        rendu = true
+        if (this.vol === vol) this.vol = null
+        lot.repris = true
+        this.traitsEcrits -= lot.ids.length
+        if (lot.base === this.base) {
+          this.lots.push(vol.file.slice(0, vol.longueur))
+          this.restaurerMetas(lot)
+          this.echecSignale = true
+          this.onEchec?.(`une écriture a échoué (${err instanceof Error ? err.name : String(err)}) — rien n’est perdu, elle repartira à la prochaine modification`)
+        }
+        try {
+          tx.abort()
+        } catch {
+          // déjà finie
+        }
+        throw err
+      }
+    }
+    if (!commitDemande) this.vol = vol
+    const finVol = (ev: Event): void => {
+      if (ev.type === 'abort') rendu = true
+      if (this.vol === vol) {
+        this.vol = null
+        // Rendue par la base (pas par `interrompreVol`) : TOUTE la file repart
+        // (garde T4 passe 3) — pas seulement les objets jamais partis : les
+        // RETENUS (un aplat face à une base v1) ont été consommés par le curseur
+        // sans entrer dans `lot.ids`, et ne rejoignent `dirty` qu'à la dernière
+        // tranche. Le dédoublonnage de la constitution absorbe la redite avec
+        // ceux que `reprendre` remet en file.
+        // Toujours, même file consommée (garde T4 passe 7) : pendant
+        // `suiteEnAttente`, refusés et retenus n'ont pas encore rejoint les files.
+        if (ev.type === 'abort' && lot.base === this.base) this.lots.push(vol.file.slice(0, vol.longueur))
+        // L'écriture demandée pendant le vol — après un SUCCÈS seulement : après
+        // un refus, la reprise débouncée de `reprendre` suffit (jamais de boucle
+        // de reprise immédiate sur une base qui refuse).
+        if (vol.suite && ev.type === 'complete') this.flush()
+      }
+      resoudre()
+    }
+    tx.addEventListener('complete', finVol)
+    tx.addEventListener('abort', finVol)
     /**
      * ⚠️ `addEventListener` et JAMAIS `tx.onabort = …` : `flushNow()` écrit
      * `tx.oncomplete`/`tx.onerror`/`tx.onabort` sur cette même transaction, et
@@ -2044,7 +2758,9 @@ export class Persistence {
     // écriture ordinaire de la session appellerait un rappel qui n'a rien à
     // démentir.
     tx.addEventListener('complete', () => {
-      if (!this.echecSignale) return
+      this.echecsConsecutifs = 0
+      // un refus encore en file : le bandeau ne se lève pas, il resterait faux
+      if (!this.echecSignale || this.refusObjets.size > 0 || this.refusMetas.size > 0) return
       this.echecSignale = false
       this.onReprise?.()
     })
@@ -2056,10 +2772,148 @@ export class Persistence {
     }
     tx.addEventListener('complete', repondu)
     tx.addEventListener('abort', repondu)
-    if (this.cameraDirty) {
-      tx.objectStore('meta').put(this.cameraDirty, 'camera')
-      this.cameraDirty = null
+    trancheGardee()
+    return tx
+  }
+
+  /**
+   * UN OBJET REFUSÉ (cf. `refusObjets`) : gardé en file par l'appelant. Nommé à la
+   * console pour les trois premiers d'une écriture ; le bandeau, lui, parle UNE
+   * fois par écriture (`direRefus`, garde T4 passe 5 — un `onEchec` par objet,
+   * c'était cent mille à cent mille objets). Rend `true` si le refus est NEUF.
+   */
+  private refuserObjet(id: number, err: unknown): boolean {
+    if (this.refusObjets.has(id)) return false
+    this.refusObjets.add(id)
+    this.objetsRefuses++
+    if (this.refusNommes < 3) {
+      this.refusNommes++
+      console.warn(`[encre] objet #${id} : son enregistrement est refusé (${err instanceof Error ? err.name : String(err)}) — gardé en file, réessayé à la prochaine écriture ; les autres partent`)
     }
+    return true
+  }
+  private refusNommes = 0
+
+  /**
+   * LA REPRISE IMMÉDIATE (moteur strict, cf. `flush`), ITÉRÉE et non imbriquée :
+   * une reprise demandée PENDANT la boucle (le `flush` qu'elle lance retombe sur
+   * un refus) la fait tourner une fois de plus ; le plafond est
+   * `reprisesSerie`. `commitDemande` est celui de l'écriture qui s'arrête : une
+   * écriture de fond reprend EN TRANCHES (jamais ~560 ms d'un bloc sous la
+   * pointe), une sortie de page ou une bascule d'un bloc.
+   */
+  private reprendreTout(commitDemande: boolean): void {
+    if (this.enReprise) {
+      this.repriseDemandee = true
+      return
+    }
+    this.enReprise = true
+    try {
+      do {
+        this.repriseDemandee = false
+        this.flush(commitDemande)
+      } while (this.repriseDemandee)
+    } finally {
+      this.enReprise = false
+    }
+  }
+
+  /**
+   * LES REFUSÉS MIS DE CÔTÉ avant une transaction neuve immédiate (moteur strict,
+   * cf. `flush`) : ceux de l'écriture qui s'arrête, et tous ceux qui attendent
+   * déjà dans `dirty` et `lots` — retirés des files, rendus par l'appelant APRÈS
+   * la transaction neuve. Sans quoi elle retomberait sur eux, et ainsi de suite.
+   */
+  private mettreRefusDeCote(ceux: readonly number[] | null): number[] {
+    const out = ceux === null ? [] : [...ceux]
+    if (this.refusObjets.size === 0) return out
+    // un refusé MODIFIÉ depuis son refus reste en file : il est retenté une fois
+    const aCote = (id: number): boolean => this.refusObjets.has(id) && !this.refusModifies.has(id)
+    for (const id of this.dirty) {
+      if (aCote(id)) {
+        this.dirty.delete(id)
+        out.push(id)
+      }
+    }
+    for (let k = 0; k < this.lots.length; k++) {
+      const l = this.lots[k]!
+      let garde = 0
+      for (let i = 0; i < l.length; i++) if (!aCote(l[i]!)) garde++
+      if (garde === l.length) continue
+      const neuf = new Uint32Array(garde)
+      let n = 0
+      for (let i = 0; i < l.length; i++) {
+        const id = l[i]!
+        if (aCote(id)) out.push(id)
+        else neuf[n++] = id
+      }
+      this.lots[k] = neuf
+    }
+    return out
+  }
+
+  /** Les refus neufs d'une écriture, dits UNE fois (console, bandeau — n°36, n°64 :
+   * une perte, même provisoire, ne se tait pas). */
+  private direRefus(neufs: number): void {
+    this.refusNommes = 0
+    if (neufs === 0) return
+    console.warn(`[encre] ${neufs} objet(s) refusé(s) par la base dans cette écriture — gardé(s) en file`)
+    this.echecSignale = true
+    this.onEchec?.(`${neufs} objet(s) n’ont pas pu être enregistrés — le reste l’est ; ils sont gardés en file`)
+  }
+
+  /** UNE MÉTA REFUSÉE : même règle que `refuserObjet` — elle reste dans sa file
+   * (son champ n'est pas vidé), dite une fois, et les autres écritures partent. */
+  private refuserMeta(cle: string, err: unknown): void {
+    if (this.refusMetas.has(cle)) return
+    this.refusMetas.add(cle)
+    const nom = err instanceof Error ? err.name : String(err)
+    console.warn(`[encre] la donnée « ${cle} » du document est refusée par la base (${nom}) — gardée en file, réessayée à la prochaine écriture ; le dessin, lui, part`)
+    this.echecSignale = true
+    this.onEchec?.(`la donnée « ${cle} » du document n’a pas pu être enregistrée (${nom}) — le dessin l’est ; elle est gardée en file`)
+  }
+
+  /** Une écriture de méta ISOLÉE : `true` si elle est partie (sa file peut se
+   * vider), `false` si elle a jeté (refusée, cf. `refuserMeta`). */
+  private ecrireMeta(cle: string, ecrire: () => void): boolean {
+    try {
+      ecrire()
+    } catch (err) {
+      this.refuserMeta(cle, err)
+      return false
+    }
+    if (this.refusMetas.size > 0) this.refusMetas.delete(cle)
+    this.metasEcrites++
+    return true
+  }
+
+  /**
+   * LES MÉTAS DE LA TRANSACTION, prises et écrites à la DERNIÈRE tranche (cf.
+   * `Vol`) : l'instantané du document à cet instant, objets ET métas. Chacune est
+   * inscrite au lot (la reprise d'un refus la rend, piège 3) et vidée de sa file
+   * — SI elle est partie : chaque écriture est isolée (`ecrireMeta`), une méta qui
+   * jette reste dans sa file et n'annule rien (garde T4 passe 4 : la transaction
+   * entière, traits compris, était rendue à chaque essai).
+   * Rend `true` quand la fusion de la table des nœuds est en vol : c'est elle qui
+   * commitera (`commitDemande`), après son `put`.
+   */
+  private prendreMetas(tx: IDBTransaction, lot: Lot, commitDemande: boolean): boolean {
+    lot.camera = this.cameraDirty
+    lot.layers = this.layersDirty
+    lot.groups = this.groupsDirty
+    lot.background = this.backgroundDirty
+    lot.bookmarks = this.bookmarksDirty
+    lot.metaApi = new Map(this.metaApiDirty)
+    lot.guides = this.guidesDirty
+    lot.guidesSale = this.guidesSale
+    lot.texte = this.texteDirty
+    lot.texteSale = this.texteSale
+    lot.grain = this.grainDirty
+    lot.grainSale = this.grainSale
+    lot.noeuds = this.noeudsDirty
+    const meta = tx.objectStore('meta')
+    const camera = this.cameraDirty
+    if (camera && this.ecrireMeta('camera', () => meta.put(camera, 'camera'))) this.cameraDirty = null
     // La table des nœuds AVANT les traits n'aurait pas de sens ici : tout part
     // dans la MÊME transaction, donc soit les deux arrivent, soit aucun — et
     // sur un échec, `Lot.noeuds` la reprend comme les ids reprennent les
@@ -2073,64 +2927,77 @@ export class Persistence {
     // Un `put` direct de la mémoire pouvait faire RECULER la base — cf.
     // `fusionnerNoeuds`, qui porte la règle et sa raison.
     // `fusionEnVol` (garde) : tant que la fusion n'a pas répondu, le `commit()`
-    // de fin de fonction doit attendre — sinon il tombe AVANT le `put` de la
+    // de la dernière tranche doit attendre — sinon il tombe AVANT le `put` de la
     // table, qui jetterait sur une transaction déjà `committing`.
     let fusionEnVol = false
     if (this.noeudsDirty) {
       const memoire = this.noeudsDirty
-      this.noeudsDirty = null
-      const meta = tx.objectStore('meta')
-      const lu = meta.get('noeuds')
-      fusionEnVol = true
-      lu.onsuccess = () => {
-        meta.put(fusionnerNoeuds(lu.result, memoire), 'noeuds')
-        if (commitDemande) tx.commit()
+      // La LECTURE hors d'`ecrireMeta` (garde T4 passe 5) : elle n'est pas une
+      // écriture, et la compter réussie retirait « noeuds » des refus — la fusion
+      // toujours refusée était redite à chaque écriture. Un `get` qui jette dit
+      // une transaction morte : le filet.
+      const requete = meta.get('noeuds')
+      {
+        this.noeudsDirty = null
+        fusionEnVol = true
+        requete.onsuccess = () => {
+          // Isolée elle aussi : un `put` qui jette dans un `onsuccess` ANNULERAIT
+          // la transaction (règle d'IndexedDB), traits compris. Refusée, la table
+          // revient dans sa file (sauf si une plus fraîche l'y a remplacée).
+          if (!this.ecrireMeta('noeuds', () => meta.put(fusionnerNoeuds(requete.result, memoire), 'noeuds'))) {
+            if (this.noeudsDirty === null) this.noeudsDirty = memoire
+          }
+          if (commitDemande) tx.commit()
+        }
       }
     }
-    if (this.layersDirty) {
-      tx.objectStore('meta').put(this.layersDirty, 'layers')
-      this.layersDirty = null
-    }
-    if (this.groupsDirty) {
-      tx.objectStore('meta').put(this.groupsDirty, 'groups')
-      this.groupsDirty = null
-    }
-    if (this.backgroundDirty) {
-      tx.objectStore('meta').put(this.backgroundDirty, 'background')
-      this.backgroundDirty = null
-    }
-    if (this.bookmarksDirty) {
-      tx.objectStore('meta').put(this.bookmarksDirty, 'bookmarks')
-      this.bookmarksDirty = null
-    }
+    const layers = this.layersDirty
+    if (layers && this.ecrireMeta('layers', () => meta.put(layers, 'layers'))) this.layersDirty = null
+    const groups = this.groupsDirty
+    if (groups && this.ecrireMeta('groups', () => meta.put(groups, 'groups'))) this.groupsDirty = null
+    const background = this.backgroundDirty
+    if (background && this.ecrireMeta('background', () => meta.put(background, 'background'))) this.backgroundDirty = null
+    const bookmarks = this.bookmarksDirty
+    if (bookmarks && this.ecrireMeta('bookmarks', () => meta.put(bookmarks, 'bookmarks'))) this.bookmarksDirty = null
     if (this.guidesSale) {
-      if (this.guidesDirty === null) tx.objectStore('meta').delete('guides')
-      else tx.objectStore('meta').put(this.guidesDirty, 'guides')
-      this.guidesDirty = null
-      this.guidesSale = false
+      const v = this.guidesDirty
+      if (this.ecrireMeta('guides', () => (v === null ? meta.delete('guides') : meta.put(v, 'guides')))) {
+        this.guidesDirty = null
+        this.guidesSale = false
+      }
     }
     if (this.texteSale) {
-      if (this.texteDirty === null) tx.objectStore('meta').delete('texte')
-      else tx.objectStore('meta').put(this.texteDirty, 'texte')
-      this.texteDirty = null
-      this.texteSale = false
+      const v = this.texteDirty
+      if (this.ecrireMeta('texte', () => (v === null ? meta.delete('texte') : meta.put(v, 'texte')))) {
+        this.texteDirty = null
+        this.texteSale = false
+      }
     }
     if (this.grainSale) {
-      if (this.grainDirty === null) tx.objectStore('meta').delete('grain')
-      else tx.objectStore('meta').put(this.grainDirty, 'grain')
-      this.grainDirty = null
-      this.grainSale = false
+      const v = this.grainDirty
+      if (this.ecrireMeta('grain', () => (v === null ? meta.delete('grain') : meta.put(v, 'grain')))) {
+        this.grainDirty = null
+        this.grainSale = false
+      }
     }
     if (this.metaApiDirty.size > 0) {
-      const meta = tx.objectStore('meta')
+      // une clef à la fois : celle qui jette reste, les autres quittent la file
       for (const [cle, v] of this.metaApiDirty) {
-        if (v === undefined) meta.delete(cle)
-        else meta.put(v, cle)
+        if (this.ecrireMeta(cle, () => (v === undefined ? meta.delete(cle) : meta.put(v, cle)))) this.metaApiDirty.delete(cle)
       }
-      this.metaApiDirty.clear()
     }
-    if (commitDemande && !fusionEnVol) tx.commit()
-    return tx
+    return fusionEnVol
+  }
+}
+
+/** Cet instantané passe-t-il le clonage structuré ? (Le refus d'un `put` est
+ * imputé à l'objet SEULEMENT si oui : sinon l'erreur vient d'ailleurs.) */
+function seClone(v: unknown): boolean {
+  try {
+    structuredClone(v)
+    return true
+  } catch {
+    return false
   }
 }
 

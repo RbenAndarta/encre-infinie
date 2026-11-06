@@ -2,7 +2,7 @@ import type { BrushOptions } from '../tessellate'
 import type { TraitVectoriel } from '../vectoriel'
 import { aireSignee, marcher, simplifierAnneau } from './contour'
 import { decalagesEtiquettes, decalagesMasque, plusProche, procheDeLEncre } from './distance'
-import { decimer, GENRE_GOMME, GENRE_VERROU_ALPHA, ligneCentrale, Rasteriseur, rasteriser } from './masque'
+import { BARRIERE_APLAT, decimer, GENRE_GOMME, GENRE_VERROU_ALPHA, ligneCentrale, Rasteriseur, rasteriser } from './masque'
 
 export { GENRE_ENCRE, GENRE_GOMME, GENRE_VERROU_ALPHA } from './masque'
 
@@ -55,9 +55,10 @@ const TROU_MIN_PX2 = 1
 
 /**
  * L'ENCRE DE LA SOURCE SUR LA VUE, telle que le fil principal l'envoie. Les
- * objets sont dans l'ORDRE DU PEINTRE (empilement croissant) : c'est l'ordre de
- * rastérisation, donc la sémantique de la gomme (elle n'efface que plus ancien
- * qu'elle).
+ * objets se rastérisent dans l'ORDRE DU PEINTRE (empilement croissant) : c'est
+ * la sémantique de la gomme (elle n'efface que plus ancien qu'elle). Sans
+ * `ordres`, le lot est DÉJÀ dans cet ordre (le contrat de T1) ; avec (T4), il est
+ * trié ICI, au Worker — le tri coûtait au fil principal ~0,6 µs par trait.
  */
 export interface LotSource {
   /** Le rectangle du masque, en px de VUE : `[x0, y0, x1, y1]` — la vue et sa
@@ -83,7 +84,25 @@ export interface LotSource {
    * (`tessOptionsFor`, détail et verrou d'épaisseur compris) : le masque doit
    * voir la forme que l'œil voit. Objets simples, clonables. */
   brosses: BrushOptions[]
+  /**
+   * T4 — la GÉOMÉTRIE de chaque objet : `FORME_TRAIT` (ligne centrale + brosse)
+   * ou `FORME_APLAT` — un aplat existant fait barrière par son POLYGONE (spec
+   * § 2.5, étape 1) : ses sommets sont des triplets `(x, y, anneau)` de `points`
+   * (px de DESSIN relatifs à son origine, le troisième nombre est le numéro de
+   * l'anneau du sommet), sa brosse (`brosseDe`) n'est pas lue. Absent = que des
+   * traits (le lot de T1).
+   */
+  formes?: Uint8Array
+  /** T4 — l'`order` de chaque objet : le lot est rangé dans l'ordre du peintre
+   * ICI (`ordreDuPeintre`), et la règle d'ordre le lit (`creneauDOrdre`, spec
+   * § 3.2). Absent = le lot est déjà rangé (T1), pas de créneau à calculer. */
+  ordres?: Float64Array
 }
+
+/** `LotSource.formes` : un trait. */
+export const FORME_TRAIT = 0
+/** `LotSource.formes` : un aplat (polygone pair-impair). */
+export const FORME_APLAT = 1
 
 export interface ReglagesCarte {
   /** Couleur de la graine supposée (le papier, ou l'aplat visé), r, g, b ∈ [0, 1]. */
@@ -164,6 +183,12 @@ export interface Carte {
   subpointsSpline: number
   /** Pixels écrits par la rastérisation, recouvrements compris. */
   pixelsEcrits: number
+  /** T4 — les objets RASTÉRISÉS, index du lot, dans l'ordre du peintre : ceux
+   * que la règle d'ordre peut sonder (les autres n'ont rien changé au masque). */
+  objets: Int32Array
+  /** T4 — leur boîte en px de MASQUE `(x0, y0, x1, y1)`, rayon compris, non
+   * bornée au masque : le filtre de la sonde, jamais une couverture. */
+  boites: Float32Array
 }
 
 export type ResultatZone =
@@ -182,6 +207,9 @@ export type ResultatZone =
        * leur nombre et leur aire totale en px de vue². 0 attendu. */
       ecartes: number
       aireEcartee: number
+      /** T4 — la boîte de la zone, encre qui lui revient comprise, en px de
+       * MASQUE `[x0, y0, x1, y1]` inclus : le filtre de `creneauDOrdre`. */
+      boite: [number, number, number, number]
       mesures: Record<string, number>
     }
   | { etat: 'fuite'; etiquette: number }
@@ -204,9 +232,12 @@ export function contraste(r: number, g: number, b: number, a: number, graine: re
  * partagé, ni sur les points d'un trait vivant) : un transfert détache le tampon
  * côté fil principal, et un tampon listé deux fois fait échouer `postMessage`. */
 export function tamponsDe(lot: LotSource): ArrayBuffer[] {
-  return [lot.cadre, lot.points, lot.debuts, lot.versVue, lot.couleurs, lot.genres, lot.brosseDe].map(
+  const t: ArrayBuffer[] = [lot.cadre, lot.points, lot.debuts, lot.versVue, lot.couleurs, lot.genres, lot.brosseDe].map(
     (t) => t.buffer as ArrayBuffer,
   )
+  if (lot.formes !== undefined) t.push(lot.formes.buffer as ArrayBuffer)
+  if (lot.ordres !== undefined) t.push(lot.ordres.buffer as ArrayBuffer)
+  return t
 }
 
 /** L'étiquette sous un point de VUE — la lecture de l'aperçu, O(1), sans
@@ -265,6 +296,11 @@ function presence(genre: number): number {
 /** Pixel libre à ≤ G d'une encre : ni cœur, ni encore rattaché (étape 6). */
 const HORS_COEUR = -3
 
+/** Le SITE d'un pixel d'aplat existant (`BARRIERE_APLAT`, T4) : pas de source la
+ * plus proche (il n'est pas de l'encre à partager), et reconnaissable par
+ * `zoneDeLaGraine` — distinct du −1 « aucun site ». */
+const SITE_APLAT = -2
+
 /*
  * Les boucles lourdes de la carte vivent dans des fonctions de module, petites et
  * monomorphes, plutôt que dans le corps de `calculerCarte` : V8 optimise mieux un
@@ -304,7 +340,8 @@ function coeursEtComposantes(
     const ob = y * mots
     for (let x = 0; x < w; x++) {
       const p = base + x
-      if (masque[p] === 1) {
+      // toute barrière, encre (1) ou aplat (`BARRIERE_APLAT`, T4)
+      if (masque[p] !== 0) {
         etiquettes[p] = -1
         continue
       }
@@ -449,7 +486,8 @@ function poches(etiquettes: Int32Array, w: number, h: number, nZones: number, ge
  * proche — la frontière tombe à mi-largeur de l'encre (§ 2.1), un îlot entouré par
  * une seule zone lui revient en entier. La recherche s'arrête au plafond de 32 px
  * de vue : une encre plus loin de tout libre ne revient à rien. `d` : décalages
- * vers le libre (`decalagesMasque(…, 0)`). `avec = false` : le témoin du banc,
+ * vers le libre (`decalagesMasque(…, 1)` : tout ce qui n'est pas de l'encre, la
+ * barrière d'un aplat comprise). `avec = false` : le témoin du banc,
  * aucune encre ne revient à aucune zone.
  */
 function mediane(
@@ -467,7 +505,14 @@ function mediane(
     const base = y * w
     for (let x = 0; x < w; x++) {
       const p = base + x
-      if (masque[p] !== 1) continue
+      const v = masque[p]!
+      if (v === 0) continue
+      // un APLAT existant (T4) ne revient à aucune zone : il reste barrière (−1),
+      // marqué par son site (`SITE_APLAT`) pour que `zoneDeLaGraine` le reconnaisse
+      if (v === BARRIERE_APLAT) {
+        sites[p] = SITE_APLAT
+        continue
+      }
       const d2 = plusProche(d, w, h, x, y, plafond2, unSite)
       const s = unSite[0]!
       sites[p] = s
@@ -475,6 +520,125 @@ function mediane(
       etiquettes[p] = -((l > 0 ? l : 0) + 1)
     }
   }
+}
+
+/**
+ * L'ORDRE DU PEINTRE d'un lot qui porte ses `ordres` (T4) : les index du lot
+ * triés par `order` croissant, STABLE (l'index départage — deux objets de même
+ * `order` sont les morceaux d'une même découpe, qui ne se recouvrent pas). `null`
+ * sans `ordres` : le lot est déjà dans l'ordre (T1).
+ */
+function ordreDuPeintre(lot: LotSource, n: number): Int32Array | null {
+  const o = lot.ordres
+  if (o === undefined) return null
+  const p = new Int32Array(n)
+  for (let i = 0; i < n; i++) p[i] = i
+  p.sort((a, b) => o[a]! - o[b]! || a - b)
+  return p
+}
+
+/** L'affine dessin → MASQUE de l'objet `i` posée sur le rastériseur : `versVue`,
+ * puis le cadre et l'échelle — composés ici, une fois par objet, en f64 (n°50). */
+function poserAffine(ras: Rasteriseur, lot: LotSource, i: number, cx0: number, cy0: number, echelle: number): void {
+  const o = 6 * i
+  const V = lot.versVue
+  ras.poserTransformation(
+    V[o]! * echelle,
+    V[o + 1]! * echelle,
+    V[o + 2]! * echelle,
+    V[o + 3]! * echelle,
+    (V[o + 4]! - cx0) * echelle,
+    (V[o + 5]! - cy0) * echelle,
+  )
+}
+
+/** La tolérance de décimation (px de masque) ramenée en px de DESSIN de l'objet
+ * `i` (n°50) — la même expression pour le masque et pour la sonde, donc la même
+ * ligne décimée, donc les mêmes pixels. */
+function toleranceDessin(lot: LotSource, i: number, echelle: number): number {
+  const o = 6 * i
+  const V = lot.versVue
+  const a = V[o]! * echelle
+  const b = V[o + 1]! * echelle
+  const c = V[o + 2]! * echelle
+  const d = V[o + 3]! * echelle
+  return TOLERANCE_DECIMATION / Math.sqrt(Math.abs(a * d - b * c))
+}
+
+/** La boîte (px de masque) d'une ligne décimée, rayons compris. */
+function boiteDeLaLigne(
+  lot: LotSource,
+  i: number,
+  cx0: number,
+  cy0: number,
+  echelle: number,
+  tr: TraitVectoriel,
+  sortie: Float32Array,
+  o: number,
+): void {
+  const V = lot.versVue
+  const q = 6 * i
+  const a = V[q]! * echelle
+  const b = V[q + 1]! * echelle
+  const c = V[q + 2]! * echelle
+  const d = V[q + 3]! * echelle
+  const e = (V[q + 4]! - cx0) * echelle
+  const f = (V[q + 5]! - cy0) * echelle
+  const k = Math.sqrt(Math.abs(a * d - b * c))
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (let j = 0; j < tr.x.length; j++) {
+    const X = a * tr.x[j]! + c * tr.y[j]! + e
+    const Y = b * tr.x[j]! + d * tr.y[j]! + f
+    const R = tr.r[j]! * k
+    if (X - R < x0) x0 = X - R
+    if (Y - R < y0) y0 = Y - R
+    if (X + R > x1) x1 = X + R
+    if (Y + R > y1) y1 = Y + R
+  }
+  sortie[o] = x0
+  sortie[o + 1] = y0
+  sortie[o + 2] = x1
+  sortie[o + 3] = y1
+}
+
+/** La boîte (px de masque) des sommets d'un aplat. */
+function boiteDesSommets(
+  lot: LotSource,
+  i: number,
+  cx0: number,
+  cy0: number,
+  echelle: number,
+  sortie: Float32Array,
+  o: number,
+): void {
+  const V = lot.versVue
+  const q = 6 * i
+  const a = V[q]! * echelle
+  const b = V[q + 1]! * echelle
+  const c = V[q + 2]! * echelle
+  const d = V[q + 3]! * echelle
+  const e = (V[q + 4]! - cx0) * echelle
+  const f = (V[q + 5]! - cy0) * echelle
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  const P = lot.points
+  for (let j = lot.debuts[i]!; j < lot.debuts[i + 1]!; j++) {
+    const X = a * P[3 * j]! + c * P[3 * j + 1]! + e
+    const Y = b * P[3 * j]! + d * P[3 * j + 1]! + f
+    if (X < x0) x0 = X
+    if (Y < y0) y0 = Y
+    if (X > x1) x1 = X
+    if (Y > y1) y1 = Y
+  }
+  sortie[o] = x0
+  sortie[o + 1] = y0
+  sortie[o + 2] = x1
+  sortie[o + 3] = y1
 }
 
 export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
@@ -503,12 +667,17 @@ export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
     effets[i] = effet(lot.genres[i]!, c, a, reglages.seuil)
     if (lot.genres[i] === GENRE_VERROU_ALPHA && effets[i]! >= 0) avecPresence = true
   }
-  const traits: TraitVectoriel[] = []
+  // `null` pour un APLAT (T4) : il n'a pas de ligne centrale, son polygone se
+  // rastérise directement à l'étape 3, et il ne compte pas dans l'encre la plus
+  // fine (un bord de zone n'a pas de largeur).
+  const traits: (TraitVectoriel | null)[] = []
   const objets: number[] = []
   let octetsLignes = 0
   let subpointsSpline = 0
   let demiMin = Infinity
-  for (let i = 0; i < n; i++) {
+  const peintre = ordreDuPeintre(lot, n)
+  for (let rang = 0; rang < n; rang++) {
+    const i = peintre === null ? rang : peintre[rang]!
     const v = effets[i]!
     if (v < 0 && !(avecPresence && presence(lot.genres[i]!) >= 0)) continue
     // une affine non finie (un `vueZoom` infini au fond d'une chaîne de nœuds)
@@ -521,6 +690,11 @@ export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
     }
     const pts = lot.points.subarray(3 * lot.debuts[i]!, 3 * lot.debuts[i + 1]!)
     if (pts.length === 0) continue
+    if (lot.formes !== undefined && lot.formes[i] === FORME_APLAT) {
+      traits.push(null)
+      objets.push(i)
+      continue
+    }
     const tr = ligneCentrale(pts, lot.brosses[lot.brosseDe[i]!]!)
     const m = tr.x.length
     if (m === 0) continue
@@ -565,23 +739,27 @@ export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
   const ras = new Rasteriseur(masque, w, h)
   ras.presente = presente
   let subpoints = 0
+  // T4 — la boîte de chaque objet rastérisé, px de masque (le filtre de la sonde)
+  const boites = new Float32Array(4 * traits.length)
   for (let j = 0; j < traits.length; j++) {
     const i = objets[j]!
-    const o = 6 * i
-    const V = lot.versVue
-    const a = V[o]! * echelle
-    const b = V[o + 1]! * echelle
-    const c = V[o + 2]! * echelle
-    const d = V[o + 3]! * echelle
-    ras.poserTransformation(a, b, c, d, (V[o + 4]! - cx0) * echelle, (V[o + 5]! - cy0) * echelle)
+    poserAffine(ras, lot, i, cx0, cy0, echelle)
     // sans plan de présence, seuls des objets d'effet ≥ 0 arrivent ici (étape 1)
     ras.valeur = effets[i]!
     ras.valeurPresence = avecPresence ? presence(lot.genres[i]!) : -1
     ras.conditionnel = avecPresence && lot.genres[i] === GENRE_VERROU_ALPHA
-    // tolérance de masque ramenée en px de DESSIN de CET objet (n°50)
-    const tr = decimer(traits[j]!, TOLERANCE_DECIMATION / Math.sqrt(Math.abs(a * d - b * c)))
+    const t = traits[j]!
+    if (t === null) {
+      // un aplat fait barrière comme une RÉGION (cf. `BARRIERE_APLAT`)
+      if (ras.valeur === 1) ras.valeur = BARRIERE_APLAT
+      ras.polygoneAplat(lot.points, lot.debuts[i]!, lot.debuts[i + 1]!)
+      boiteDesSommets(lot, i, cx0, cy0, echelle, boites, 4 * j)
+      continue
+    }
+    const tr = decimer(t, toleranceDessin(lot, i, echelle))
     subpoints += tr.x.length
     rasteriser(ras, tr)
+    boiteDeLaLigne(lot, i, cx0, cy0, echelle, tr, boites, 4 * j)
   }
   const objetsRasterises = traits.length
   traits.length = 0
@@ -639,7 +817,7 @@ export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
   }
 
   // ── 8. La MÉDIANE (cf. `mediane`).
-  decalagesMasque(d, w, h, masque, 0)
+  decalagesMasque(d, w, h, masque, 1)
   mediane(masque, d, etiquettes, sites, w, h, plafond2, reglages.mediane !== false, unSite)
   top('mediane')
 
@@ -661,7 +839,7 @@ export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
 
   const octets =
     masque.byteLength + etiquettes.byteLength + sites.byteLength + d.byteLength + octetsLignes +
-    (proche === null ? 0 : proche.octets) + (presente === null ? 0 : presente.byteLength)
+    (proche === null ? 0 : proche.octets) + (presente === null ? 0 : presente.byteLength) + boites.byteLength
   return {
     w,
     h,
@@ -681,6 +859,8 @@ export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
     subpoints,
     subpointsSpline,
     pixelsEcrits: ras.ecrits,
+    objets: Int32Array.from(objets),
+    boites,
   }
 }
 
@@ -692,12 +872,18 @@ export function calculerCarte(lot: LotSource, reglages: ReglagesCarte): Carte {
  * de l'aplat, relatifs à son origine », calculé en f64 dans le nœud du regard,
  * pour que les anneaux sortent PETITS et se rangent en f32 sans perte (spec
  * § 2.5, étape 4).
+ *
+ * `bord` (T4) : la frontière au BORD de l'encre, sans la moitié qui revient à la
+ * zone — le repli de la règle d'ordre quand l'aplat ne peut pas passer SOUS son
+ * encre (créneau vide, spec § 3.2) : posé alors au-dessus d'elle, il ne doit pas
+ * la recouvrir. Juste au zoom du geste seulement (spec § 3.2, cas 3).
  */
 export function zoneDeLaGraine(
   c: Carte,
   gx: number,
   gy: number,
   versSortie: Float64Array | null = null,
+  bord = false,
 ): ResultatZone {
   const mesures: Record<string, number> = {}
   let t = maintenant()
@@ -748,7 +934,7 @@ export function zoneDeLaGraine(
     const o = (y + 1) * PW + 1
     for (let x = 0; x < gw; x++) {
       const e = E[base + x]!
-      if (e === L || e === encreL) dans[o + x] = 1
+      if (e === L || (!bord && e === encreL)) dans[o + x] = 1
     }
   }
   top('zone')
@@ -771,6 +957,13 @@ export function zoneDeLaGraine(
     const eq = E[q]!
     let fp: number
     let fq: number
+    // un APLAT existant sans encre entre eux (T4) : la frontière va jusqu'au
+    // centre de son pixel — elle chevauche son bord plutôt que d'ouvrir un liseré
+    // de papier entre les deux (son vrai bord est entre les deux centres)
+    if (eq < 0 && S[q] === SITE_APLAT) return 1
+    // au BORD (T4) : p est toujours libre, q d'encre — le passage est la limite
+    // des deux pixels, au demi-pixel de masque près (le repli, cf. `bord`)
+    if (bord && eq < 0) return 0.5
     if (eq < 0) {
       // q est de l'ENCRE qui ne revient pas à L : médiatrice entre le libre de L
       // le plus proche de p et le libre (autre) le plus proche de q
@@ -864,5 +1057,119 @@ export function zoneDeLaGraine(
   }
   debuts[ordre.length] = k
   top('vectorisation')
-  return { etat: 'zone', etiquette: L, anneaux, debuts, aireVue, ecartes, aireEcartee: aireEcartee / s2, mesures }
+  return {
+    etat: 'zone',
+    etiquette: L,
+    anneaux,
+    debuts,
+    aireVue,
+    ecartes,
+    aireEcartee: aireEcartee / s2,
+    boite: [gx0, gy0, gx1, gy1],
+    mesures,
+  }
+}
+
+/**
+ * LE CRÉNEAU D'ORDRE D'UN APLAT (T4, spec § 3.2, cas 2 « même calque ») —
+ * `]lo ; hi[`, l'intervalle où son `order` le met SOUS l'encre qui le borde et
+ * AU-DESSUS de ce qui le trouerait ou le cacherait :
+ *  - `hi` = le plus petit `order` des encres qui le BORDENT (les pixels d'encre
+ *    qui reviennent à la zone : la moitié de bordure sous laquelle sa frontière
+ *    médiane passe, et les îlots qu'il absorbe) — il doit être plus ancien
+ *    qu'elles, sinon il les recouvre ;
+ *  - `lo` = le plus grand `order` des gommes qui touchent la zone (une gomme plus
+ *    récente que lui le TROUERAIT) et des aplats qui en recouvrent les pixels
+ *    libres (un aplat plus récent que lui le CACHERAIT — la sous-zone d'un aplat
+ *    sur lequel on a tracé depuis, spec § 1.8). Un aplat voisin, qui ne partage
+ *    que l'encre de la frontière, n'y compte pas : leurs deux moitiés de bordure
+ *    sont sous la même encre.
+ *
+ * « Touche » se lit sur la CARTE : chaque candidat est rastérisé en mode SONDE
+ * (`Rasteriseur.sonde`) — la même affine et la même ligne décimée que celles qui
+ * ont écrit le masque, donc exactement ses pixels. Les candidats sont filtrés
+ * par leur boîte (`Carte.boites`) et par leur `order` (un objet qui ne peut plus
+ * resserrer le créneau n'est pas sondé).
+ *
+ * `lo ≥ hi` : créneau VIDE (une gomme plus récente qu'une encre du bord touche la
+ * zone — R1). C'est l'appelant qui décide du repli.
+ */
+export function creneauDOrdre(c: Carte, lot: LotSource, L: number, boite: readonly number[]): {
+  lo: number
+  hi: number
+  sondes: number
+  ms: number
+} {
+  const t0 = maintenant()
+  let lo = -Infinity
+  let hi = Infinity
+  let sondes = 0
+  if (lot.ordres === undefined) return { lo, hi, sondes, ms: 0 }
+  const cx0 = lot.cadre[0]!
+  const cy0 = lot.cadre[1]!
+  const ras = new Rasteriseur(VIDE_U8, c.w, c.h)
+  ras.sonde = c.etiquettes
+  ras.sondeZone = L
+  ras.sondeEncre = -(L + 1)
+  // un pixel de marge : la boîte d'un objet n'est pas bornée au pixel de ses empans
+  const bx0 = boite[0]! - 1
+  const by0 = boite[1]! - 1
+  const bx1 = boite[2]! + 2
+  const by1 = boite[3]! + 2
+  for (let j = 0; j < c.objets.length; j++) {
+    const i = c.objets[j]!
+    const o = 4 * j
+    if (c.boites[o]! > bx1 || c.boites[o + 2]! < bx0 || c.boites[o + 1]! > by1 || c.boites[o + 3]! < by0) continue
+    const ordre = lot.ordres[i]!
+    const gomme = lot.genres[i] === GENRE_GOMME
+    const aplat = lot.formes !== undefined && lot.formes[i] === FORME_APLAT
+    // un objet qui ne peut plus resserrer le créneau n'est pas sondé
+    if (gomme || aplat ? ordre <= lo : ordre >= hi) continue
+    poserAffine(ras, lot, i, cx0, cy0, c.echelle)
+    ras.toucheLibre = false
+    ras.toucheEncre = false
+    if (aplat) {
+      ras.polygoneAplat(lot.points, lot.debuts[i]!, lot.debuts[i + 1]!)
+    } else {
+      const pts = lot.points.subarray(3 * lot.debuts[i]!, 3 * lot.debuts[i + 1]!)
+      rasteriser(ras, decimer(ligneCentrale(pts, lot.brosses[lot.brosseDe[i]!]!), toleranceDessin(lot, i, c.echelle)))
+    }
+    sondes++
+    if (gomme) {
+      if (ras.toucheLibre || ras.toucheEncre) lo = ordre
+    } else if (aplat) {
+      if (ras.toucheLibre) lo = ordre
+    } else if (ras.toucheEncre) {
+      hi = ordre
+    }
+  }
+  return { lo, hi, sondes, ms: maintenant() - t0 }
+}
+
+const VIDE_U8 = new Uint8Array(0)
+
+/**
+ * LA ZONE `L` RECOUVRE-T-ELLE L'APLAT `i` DU LOT ? (T4, spec § 1.8 « graine sur un
+ * aplat ») — la carte a été faite avec la couleur de cet aplat pour graine, donc
+ * il n'y fait plus barrière : ses pixels libres sont ceux que la zone peut
+ * prendre. Rend ses pixels libres, ceux d'entre eux qui sont dans la zone, et la
+ * taille de la zone (pixels libres, px de masque). L'appelant décide :
+ * « ≥ 95 % de l'aplat, et rien d'autre » = le RECOLORER plutôt qu'en empiler un
+ * second ; sinon (des lignes ont été tracées dessus depuis) la sous-zone.
+ */
+export function zoneRecouvreAplat(c: Carte, lot: LotSource, i: number, L: number): {
+  libres: number
+  dedans: number
+  zone: number
+} {
+  const ras = new Rasteriseur(VIDE_U8, c.w, c.h)
+  ras.sonde = c.etiquettes
+  ras.sondeZone = L
+  ras.sondeEncre = -(L + 1)
+  poserAffine(ras, lot, i, lot.cadre[0]!, lot.cadre[1]!, c.echelle)
+  ras.polygoneAplat(lot.points, lot.debuts[i]!, lot.debuts[i + 1]!)
+  let zone = 0
+  const E = c.etiquettes
+  for (let p = 0; p < E.length; p++) if (E[p] === L) zone++
+  return { libres: ras.nLibre, dedans: ras.nZone, zone }
 }
