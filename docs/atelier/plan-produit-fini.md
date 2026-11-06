@@ -55,3 +55,6 @@ merge et mise en ligne SUR SON FEU VERT.
   (repli nommé vers le morceau classique) ; (A) écartée car elle ramènerait le refus au 8ᵉ plancher (décision de Reda
   A62 B6 : refus au 127ᵉ) ; (A)/(C) à trancher en tranche 4 avec les tuiles.
 - A39 : la cure est la coupe exacte (mesure dans le moteur, 0710083) — le plan A4 devient « coupe exacte tranches 1-6 ».
+- Dette de banc (06/11) : `fusion-bas` BR1 instable par construction (deux gestes v2 indépendants, lissage dépendant
+  de l'heure des événements, `PX_LISSAGE = 32` au milieu de la dispersion 6-39 px) — HEAD 3/6 rouges, patch coupe
+  exacte 1/6 ; à rendre déterministe (même flux d'événements rejoué, ou seuil sur la forme).
