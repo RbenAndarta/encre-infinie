@@ -93,6 +93,9 @@ import { choisirModeSelection, choisirOutil, obstacle, recharger, reglerMagnetis
  * geste du lasso par la porte de banc `__encre.coupeExacte(id, contour)` — MÊME
  * contour, même déplacement aux flèches, même mesure. Le témoin « pris entier »
  * reste un vrai lasso. La lame n'est pas concernée (tranche 5).
+ * Sans `A39_PRODUCTEUR` (tranche 1b), c'est le GESTE RÉEL : le lasso met le trait
+ * en attente par région (prémisse), son APERÇU est lu au pixel avant le premier ⇧↓
+ * (`mesurerApercu`), puis le déplacement coupe (`materializeSelection`).
  */
 const COUPE_EXACTE = process.env.A39_COUPE === 'exacte'
 const PRODUCTEUR_API = process.env.A39_PRODUCTEUR === 'api'
@@ -172,6 +175,9 @@ const LASSOS = [
   { s: 'mid', a: 15 },
   { s: -20, a: 90 },
   { s: 'mid', a: 0 }, // bord LE LONG du trait : la moitié haute du tiers central
+  // MORSURE DE LA LARGEUR, médiane DEHORS (garde 1b, bloquant) : le bord longe le trait
+  // à un quart de taille de son axe — aucun point du tracé n'est dans le lasso.
+  { s: 'mid', a: 0, lat: 0.25 },
 ]
 
 const filtre = (env, nom) => {
@@ -440,6 +446,42 @@ function mesurer({ avant, apres, fen, papier, dRef, bord, mobile, geo, size }) {
   return r
 }
 
+/**
+ * L'APERÇU d'une attente par région (tranche 1b), lu AVANT tout déplacement :
+ * hors de la bande du bord, l'encre de l'avant (> CHUTE) doit être teintée dedans,
+ * toute encre du dehors intacte, et le papier pur (≤ 0,02) intact partout.
+ * Le test de région saboté (les deux meshes pleins, « dehors » par-dessus) rend
+ * le dedans non teinté : `nonTeintes` > 0 ; un dedans absent (papier) aussi.
+ * Seuil de « changé » : 8 niveaux.
+ */
+function mesurerApercu({ avant, vu, fen, papier, dRef, bord, dedans }) {
+  const noir = (img, x, y) => {
+    const i = (y * img.w + x) * img.bpp
+    return Math.max(Math.abs(img.px[i] - papier[0]), Math.abs(img.px[i + 1] - papier[1]), Math.abs(img.px[i + 2] - papier[2])) / dRef
+  }
+  const change = (x, y) => {
+    const i = (y * avant.w + x) * avant.bpp
+    return Math.max(Math.abs(avant.px[i] - vu.px[i]), Math.abs(avant.px[i + 1] - vu.px[i + 1]), Math.abs(avant.px[i + 2] - vu.px[i + 2])) > 8
+  }
+  const r = { teintes: 0, nonTeintes: 0, dehorsChanges: 0, papierChange: 0, exemples: [] }
+  for (let y = fen[1]; y <= fen[3]; y++) for (let x = fen[0]; x <= fen[2]; x++) {
+    if (bord(x + 0.5, y + 0.5) <= BANDE) continue
+    const na = noir(avant, x, y)
+    const ch = change(x, y)
+    const d = dedans(x + 0.5, y + 0.5)
+    let faute = null
+    // Teinté = changé ET pas retombé au papier : un dedans au PAPIER (mesh non
+    // dessiné — mesuré une fois, conteneur trié) n'est pas une teinte. Le seuil
+    // d'encre est la CHUTE (le fusain et le pinceau sec ne sont jamais pleins) ;
+    // l'encre plus pâle du dedans (bords lissés) se teinte aussi : non jugée.
+    if (na <= 0.02) { if (ch) { r.papierChange++; faute = 'papier changé' } }
+    else if (!d) { if (ch) { r.dehorsChanges++; faute = 'dehors changé' } }
+    else if (na > CHUTE) { if (ch && noir(vu, x, y) > 0.02) r.teintes++; else { r.nonTeintes++; faute = ch ? 'dedans au papier' : 'non teinté' } }
+    if (faute !== null && r.exemples.length < 4) r.exemples.push(`(${x},${y}) ${faute}`)
+  }
+  return r
+}
+
 /** La fenêtre de mesure : bbox du tracé + marge (taille + 8), bornée à l'écran. */
 function fenetre(pts, size) {
   const m = size + 8
@@ -506,7 +548,7 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
           if (c.s !== 'entier' && !filtre('A39_S', String(c.s))) continue
           const forme = c.forme ?? 'droite'
           if (!filtre('A39_FORMES', forme)) continue
-          const nom = `${famille} · ${b.nom} · ${gst} · ${forme} · s=${c.s} · ${c.a}°`
+          const nom = `${famille} · ${b.nom} · ${gst} · ${forme} · s=${c.s} · ${c.a}°${c.lat ? ` · lat=${c.lat}` : ''}`
           // (Re)poser le trait si besoin : page neuve, ou ⌘Z qui n'a pas rendu l'avant au pixel.
           if (etat === null || etat.forme !== forme) {
             await recharger(page, { query: SEMIS })
@@ -560,7 +602,8 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
               const s1 = geo.total / 3, s2 = (2 * geo.total) / 3
               const Q1 = geo.enS(s1), Q2 = geo.enS(s2)
               const nx = -ty, ny = tx, e = fiche.size + 20
-              poly = [[Q1.x, Q1.y], [Q2.x, Q2.y], [Q2.x - nx * e, Q2.y - ny * e], [Q1.x - nx * e, Q1.y - ny * e]]
+              const o = (c.lat ?? 0) * fiche.size
+              poly = [[Q1.x - nx * o, Q1.y - ny * o], [Q2.x - nx * o, Q2.y - ny * o], [Q2.x - nx * e, Q2.y - ny * e], [Q1.x - nx * e, Q1.y - ny * e]]
             } else {
               const sinA = Math.abs(Math.sin((c.a * Math.PI) / 180)), cosA = Math.cos((c.a * Math.PI) / 180)
               const h = (fiche.size / 2 + 16) / sinA
@@ -594,6 +637,32 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
             await frame(page, 3)
             info.attente = await page.evaluate(() => window.__encre.decoupeEnAttente())
             info.sel = await page.evaluate(() => (window.__encre.selectionIds?.() ?? []).length)
+            if (COUPE_EXACTE && c.s !== 'entier') {
+              // LE GESTE RÉEL (tranche 1b) : le lasso met le trait en attente PAR
+              // RÉGION, et son aperçu est déjà exact — lu avant le premier ⇧↓.
+              const enRegion = info.attente.length === 1 && info.attente[0].region === true
+              if (!enRegion) j.cas(`prémisse · ${nom} · attente par région`, '1 attente, region vraie', JSON.stringify(info.attente.map((a) => ({ region: a.region, transverse: a.transverse, troncons: a.troncons }))), false)
+              else {
+                // Les surcouches (boîte, poignées, contour du lasso) masquées le temps
+                // de la capture : elles ne sont pas l'encre, et la boîte passe sur elle.
+                await page.evaluate(() => { window.__encre.surcouches().groupe.visible = false })
+                await frame(page, 3)
+                const vu = await capture(page)
+                await page.evaluate(() => { window.__encre.surcouches().groupe.visible = true })
+                await frame(page, 2)
+                const ap = mesurerApercu({ avant, vu, fen, papier, dRef, bord: (px, py) => distPoly(px, py, poly, true), dedans: (px, py) => dansPoly(px, py, poly) })
+                // Un dedans plus mince que la bande du bord (stylo 6, morsure d'un quart de
+                // taille) n'a aucun pixel jugeable : on le DIT, sans conclure sur lui.
+                if (ap.teintes + ap.nonTeintes === 0) j.cas(`${nom} · aperçu : dehors et papier intacts (dedans entier dans la bande de ${BANDE} px, non jugé)`, 'dehors changés 0, papier changé 0', `dehors changés ${ap.dehorsChanges} · papier changé ${ap.papierChange}`, ap.dehorsChanges === 0 && ap.papierChange === 0)
+                else j.cas(`${nom} · aperçu exact (dedans teinté, dehors et papier intacts)`, 'non teintés 0, dehors changés 0, papier changé 0, teintés > 0',
+                  `teintés ${ap.teintes} · non teintés ${ap.nonTeintes} · dehors changés ${ap.dehorsChanges} · papier changé ${ap.papierChange}${ap.exemples.length ? ' · ' + ap.exemples.join(' ; ') : ''}`,
+                  ap.nonTeintes === 0 && ap.dehorsChanges === 0 && ap.papierChange === 0 && ap.teintes > 0)
+                if (DOSSIER_PNG !== undefined && (ap.nonTeintes || ap.dehorsChanges || ap.papierChange)) {
+                  fs.mkdirSync(DOSSIER_PNG, { recursive: true })
+                  fs.writeFileSync(path.join(DOSSIER_PNG, `apercu-${b.nom}-${gst}-${forme}-s${c.s}-a${c.a}.png`), vu.png)
+                }
+              }
+            }
             info.deplace = await glisserSelection(page)
             bord = (px, py) => distPoly(px, py, poly, true)
             mobile = (px, py) => dansPoly(px, py, poly)
@@ -644,7 +713,7 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
             j.cas(`prémisse · ${nom} · déplacé = translation de ${D} px`, 'origines des traits sélectionnés avancées de D en y, au 1e-6', JSON.stringify(info.deplace), false)
           }
           const resume = `${coupe ? `coupé en ${v.length}` : 'NON coupé'}${info.attente ? ` · ${info.attente.map((a) => (a.region ? 'région' : a.transverse ? 'transverse' : 'longitudinal') + '/' + a.troncons).join(',') || 'pris entier'}` : ''} · perdus ${r.perdus} px (départ ${r.classes.depart}, coupe ${r.classes.coupe}, bord ${r.classes.bord}, fin ${r.classes.fin}) · aire perdue ${r.airePerdue} px² (avant ${r.aireAvant}, après ${r.aireApres}) · gagnés ${r.gagnes} · emportés du mauvais côté ${r.travers}${enPlace !== null ? ` · EN PLACE perdus ${enPlace.perdus}, gagnés ${enPlace.gagnes}` : ''}${r.perdus ? ` · s ∈ [${r.sMin.toFixed(0)}, ${r.sMax.toFixed(0)}] lat ≤ ${r.latMax.toFixed(1)}` : ''}`
-          synthese[famille].push({ b: b.nom, gst, forme, s: c.s, a: c.a, coupe, transverse: info.attente?.some((a) => a.transverse) ?? null, enPlace: enPlace?.perdus ?? null, ...r })
+          synthese[famille].push({ b: b.nom, gst, forme, s: c.s, a: c.a, lat: c.lat, coupe, transverse: info.attente?.some((a) => a.transverse) ?? null, enPlace: enPlace?.perdus ?? null, ...r })
           if (c.s === 'entier') {
             temoinVu = true
             j.cas(`TÉMOIN · ${nom} · pris entier déplacé de ${D} px : l’instrument ne fabrique pas de perte`, `0 px perdu, 0 gagné, 0 emporté (grain ancré monde retombé sur lui-même)`, resume, r.perdus === 0 && r.gagnes === 0 && r.travers === 0 && !coupe)
@@ -695,7 +764,7 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
       if (L2.length === 0) continue
       const cles = new Map()
       for (const x of L2) {
-        const k = `${fam} ${x.gst} ${x.forme} ${x.a}° s=${x.s}${x.transverse === null ? '' : x.transverse ? ' transverse' : ' longitudinal'}`
+        const k = `${fam} ${x.gst} ${x.forme} ${x.a}°${x.lat ? ` lat=${x.lat}` : ''} s=${x.s}${x.transverse === null ? '' : x.transverse ? ' transverse' : ' longitudinal'}`
         const e = cles.get(k) ?? { n: 0, coupes: 0, fautives: 0, pire: 0, cl: { depart: 0, coupe: 0, bord: 0, fin: 0 } }
         e.n++; if (x.coupe) e.coupes++
         if (x.perdus > PERTE_MAX_PX || x.travers > PERTE_MAX_PX) e.fautives++

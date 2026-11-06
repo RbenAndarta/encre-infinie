@@ -76,8 +76,9 @@ const W = 1280
 const H = 800
 /** `?seed=1` : UN trait synthétique hors vue, et surtout `persist.enabled =
  * false` — sans lui le banc écrirait dans le document de Reda. Ne jamais
- * « simplifier » cette query. */
-const SEMIS = '?seed=1'
+ * « simplifier » cette query. `BANC_COUPE=exacte` y ajoute le drapeau de la coupe
+ * exacte (tranche 1b), `?seed=1` restant. */
+const SEMIS = process.env.BANC_COUPE === 'exacte' ? '?seed=1&coupe=exacte' : '?seed=1'
 /** Traits attendus une fois le trait cible posé : celui du semis + le nôtre. */
 const TRAITS = 2
 

@@ -1,5 +1,6 @@
 import { Matrix, RenderContainer, type Container, type Renderer } from 'pixi.js'
 import { encadrer, leverStencil, marqueursInertes } from './stencilere'
+import { ORDER_UNIT } from './order'
 import type { RegionTrait } from './types'
 
 /**
@@ -72,6 +73,8 @@ export const sondeRegions = {
   programmes: 0,
   /** La dernière cible sans stencil rencontrée (taille, écran ou non) — pour la nommer. */
   cibleSansStencil: '',
+  /** Paires d'aperçu non frères (`encadrerPaire`) : éteintes, jamais fantômes. */
+  pairesOrphelines: 0,
 }
 
 /**
@@ -359,6 +362,48 @@ function glDe(r: Renderer): WebGL2RenderingContext | undefined {
  * retire l'ancien encadrement, et l'événement `removed` du mesh le nettoie).
  */
 export function encadrerRegion(mesh: Container, region: RegionTrait): void {
+  const { avant, apres } = marqueurs(mesh, region, false)
+  encadrer(mesh, avant, apres)
+}
+
+/**
+ * L'APERÇU D'UNE ATTENTE (tranche 1b) : « dedans » et « dehors », le trait entier
+ * deux fois, sous UN contour. AVANT écrit la parité et pose le test du dedans,
+ * BASCULE retourne le test vers le dehors (un `stencilFunc`, sans lecture d'état),
+ * APRÈS efface et lève. Soit 3 éventails et 2 sauvegardes d'état par trait, au lieu
+ * de 6 et 4 avec deux encadrements (garde 1b, mineur 3). Les deux meshes doivent
+ * être frères ET voisins (`dedans` puis `dehors`) ; les marqueurs vivent et meurent
+ * avec leur conteneur, détruit d'un bloc (`destroyPreviewHost`) — rien ne les
+ * suit d'un parent à l'autre, à la différence d'`encadrer`.
+ */
+export function encadrerPaire(dedans: Container, dehors: Container, poly: Float32Array): void {
+  const parent = dedans.parent
+  if (parent === null || dehors.parent !== parent) {
+    // Garde passe 2 de la 1b : jamais une sortie MUETTE sur ce mécanisme — deux meshes
+    // sans région montreraient le parent entier, deux fois (fantôme). Inatteignable
+    // aujourd'hui (`hoteDeRegion` les ajoute frères juste avant) : filet compté.
+    dedans.renderable = false
+    dehors.renderable = false
+    sondeRegions.pairesOrphelines++
+    return
+  }
+  const { avant, apres, bascule } = marqueurs(dedans, { poly, dedans: true }, true)
+  avant.zIndex = dedans.zIndex - 0.125 / ORDER_UNIT
+  bascule!.zIndex = (dedans.zIndex + dehors.zIndex) / 2
+  apres.zIndex = dehors.zIndex + 0.125 / ORDER_UNIT
+  // Non trié, l'index fait foi ; trié, le zIndex tranche — les deux disent le même ordre.
+  parent.addChildAt(avant, parent.getChildIndex(dedans))
+  parent.addChildAt(bascule!, parent.getChildIndex(dedans) + 1)
+  parent.addChildAt(apres, parent.getChildIndex(dehors) + 1)
+}
+
+/** Les marqueurs d'un contour : AVANT (parité + test de `region.dedans`), APRÈS
+ * (effacement + levée) et, sur demande, BASCULE (le test retourné vers le dehors). */
+function marqueurs(
+  mesh: Container,
+  region: RegionTrait,
+  avecBascule: boolean,
+): { avant: RenderContainer; apres: RenderContainer; bascule: RenderContainer | null } {
   /** La passe en cours a-t-elle ouvert ce morceau (marqueur AVANT exécuté) ? */
   let ouvert = false
   let eteint = false
@@ -424,5 +469,13 @@ export function encadrerRegion(mesh: Container, region: RegionTrait): void {
   })
   marqueursInertes.add(avant)
   marqueursInertes.add(apres)
-  encadrer(mesh, avant, apres)
+  if (!avecBascule) return { avant, apres, bascule: null }
+  const bascule = new RenderContainer((r) => {
+    const gl = glDe(r as Renderer)
+    if (gl === undefined || gl.isContextLost() || !ouvert || eteint) return
+    gl.stencilFunc(gl.EQUAL, 0, BIT_REGION)
+    if (sabotageRegions.sansTest) gl.disable(gl.STENCIL_TEST)
+  })
+  marqueursInertes.add(bascule)
+  return { avant, apres, bascule }
 }

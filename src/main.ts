@@ -289,7 +289,7 @@ import { generateSeed } from './seed'
 import { TileField, type NiveauImageTuile, type TuilesVisees } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
 import { desencadrer, encadrer, marqueurStencil } from './stencilere'
-import { encadrerRegion, gardeParRegion, regionsContexteRestaure, sabotageRegions, sondeRegions } from './coupe-exacte'
+import { encadrerPaire, encadrerRegion, gardeParRegion, regionsContexteRestaure, sabotageRegions, sondeRegions } from './coupe-exacte'
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
@@ -1826,8 +1826,17 @@ const lockedStrokes: TraitRec[] = []
  * vue dense comprise, par la même boucle que `lockedStrokes`.
  */
 const regionStrokes: TraitRec[] = []
+/**
+ * LA GÉOMÉTRIE JUMELLE (garde 1b, mineur 2) : les deux morceaux d'une coupe
+ * exacte portent la MÊME recette, donc la même tessellation. `couperParRegion`
+ * arme ce mémo le temps de ses deux montages ; `mountStroke` y dépose une COPIE
+ * de la première géométrie (les tampons de `tessellateStroke` sont partagés :
+ * ils seraient réécrits entre les deux montages) et la seconde la reprend. Hors
+ * de `couperParRegion`, il vaut `null` : aucun autre montage ne le lit.
+ */
+let geoJumelle: { points: Float32Array; brush: BrushOptions; detail: number | undefined; geo: StrokeGeometry | null } | null = null
 /** Sonde des régions côté document (`__encre.regions()`). */
-const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0 }
+const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0 }
 /** Tampon de `bornesAnneaux` (pot de peinture, T2) — la naissance d'un aplat
  * (`addAplat`) et ses bornes recalculées (`recomputeBounds`) le partagent,
  * jamais deux appels en vol (tout est synchrone). Ici, en tête, et pas avec ses
@@ -5264,6 +5273,17 @@ const pendingSplits = new Map<number, ClipRun[]>()
  */
 const runsTransverses = new WeakSet<ClipRun[]>()
 /**
+ * LES DÉCOUPES EN ATTENTE PAR RÉGION (coupe exacte, tranche 1b, sous
+ * `?coupe=exacte`), marquées sur le tableau comme `runsTransverses` et pour la
+ * même raison : la marque voyage avec la donnée (mémo des booléens, lignée A84),
+ * rien à éteindre sur les sorties. Le tableau est VIDE — un parcours de tronçons
+ * n'y trouve rien — et la valeur est le contour du lasso en px de DESSIN, repère
+ * local du trait (`polyToStrokeLocal`), celui que `couperParRegion` attend.
+ * Lecteurs : `beginPreviewSplit` (boîte), `buildPreviewHost` (aperçu exact),
+ * `materializeSelection` (la coupe), `appliquerBooleen` (repris entier).
+ */
+const runsRegion = new WeakMap<ClipRun[], Float32Array>()
+/**
  * PLAFOND d'aperçus vivants (traits à cheval d'UN lasso). Chaque parent traversé
  * coûte, À CHAQUE FRAME et tant que la sélection vit : un `Container` de plus
  * dans `meshes` (qui est `sortableChildren` → re-tri à chaque `addChild`), un
@@ -5655,10 +5675,25 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
   } else {
     const opts = echelle === undefined || s.loupe ? optionsEcran(s) : tessOptionsFor(s, echelle)
     detail = coarse ? 1 : opts.detail
-    geo =
-      s.loupe && (ancresLoupe.get(s)?.arete ?? false)
-        ? geoEcran(s)
-        : tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+    const jum = geoJumelle !== null && !s.loupe && geoJumelle.points === s.points && geoJumelle.brush === s.brush ? geoJumelle : null
+    if (jum !== null && jum.geo !== null && jum.detail === detail) {
+      geo = jum.geo
+      regionsDoc.geoPartagees++
+    } else {
+      geo =
+        s.loupe && (ancresLoupe.get(s)?.arete ?? false)
+          ? geoEcran(s)
+          : tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+      if (jum !== null) {
+        jum.detail = detail
+        jum.geo = {
+          ...geo,
+          positions: geo.positions.slice(0, geo.vertexCount * 2),
+          uvs: geo.uvs.slice(0, geo.vertexCount * 2),
+          indices: geo.indices.slice(0, geo.indexCount),
+        }
+      }
+    }
   }
   if (geo.indexCount === 0) {
     /**
@@ -11902,22 +11937,71 @@ function refusRegion(s: TraitRec): string | null {
  * même nœud) et leur région. Rien n'est recalculé : dedans ∪ dehors = le parent,
  * au pixel. Un pas d'historique `split`, comme toute découpe — ⌘Z rend le parent.
  */
+/**
+ * La boîte (px de DESSIN, repère local du trait) d'une attente par région : les
+ * bornes de son encre (points ± `brush.size`, la marge d'`addStroke`) coupées par
+ * celles du contour, puis élargies de la même marge — celle de `beginPreviewSplit`.
+ * Elle contient toute l'encre « dedans » ; `null` si l'encre et le contour ne se
+ * rencontrent pas (rien à prendre).
+ */
+function boiteDeRegion(s: TraitRec, poly: Float32Array): [number, number, number, number] | null {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (let i = 0; i < s.points.length; i += 3) {
+    const x = s.points[i]!
+    const y = s.points[i + 1]!
+    if (x < x0) x0 = x
+    if (x > x1) x1 = x
+    if (y < y0) y0 = y
+    if (y > y1) y1 = y
+  }
+  const m = s.brush.size
+  let px0 = Infinity
+  let py0 = Infinity
+  let px1 = -Infinity
+  let py1 = -Infinity
+  for (let i = 0; i < poly.length; i += 2) {
+    if (poly[i]! < px0) px0 = poly[i]!
+    if (poly[i]! > px1) px1 = poly[i]!
+    if (poly[i + 1]! < py0) py0 = poly[i + 1]!
+    if (poly[i + 1]! > py1) py1 = poly[i + 1]!
+  }
+  // L'ENCRE déborde de la ligne des points : la boîte des points s'élargit de `m`
+  // AVANT de rencontrer le contour. Sans cela, un lasso qui ne mord que la largeur
+  // (médiane dehors) d'un trait droit — boîte de points de hauteur nulle — ne la
+  // rencontrait pas : rien n'était pris, sans un mot (garde 1b, bloquant).
+  const b: [number, number, number, number] = [
+    Math.max(x0 - m, px0), Math.max(y0 - m, py0), Math.min(x1 + m, px1), Math.min(y1 + m, py1),
+  ]
+  // Puis la marge encore : c'est la boîte des tronçons intérieurs du clip classique
+  // (qui s'arrêtent AU contour), élargie de même. Sans elle, la boîte tombait pile
+  // sur le bord du lasso et une saisie sur ce bord ne prenait plus (coupe-biais).
+  return b[0] <= b[2] && b[1] <= b[3] ? [b[0] - m, b[1] - m, b[2] + m, b[3] + m] : null
+}
+
 function couperParRegion(s: TraitRec, poly: Float32Array): number[] {
   const orders = allocateSplitOrders(s.order, 2, 0)
   const ids: number[] = []
-  for (let i = 0; i < 2; i++) {
-    const p = addStroke(
-      s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, false, s.alpha, s.layerId,
-      s.nd ?? 0, false, false, orders[i]!, undefined, s.plancher,
-    )
-    poserPlancherVerrou(p, s.plancherVerrou)
-    p.groupId = s.groupId
-    poserRegionNee(p, { poly, dedans: i === 0 })
-    mountStroke(p)
-    if (p.mesh) mounted.push(p)
-    tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
-    persist.markDirtyQuiet(p.id)
-    ids.push(p.id)
+  geoJumelle = { points: s.points, brush: s.brush, detail: undefined, geo: null }
+  try {
+    for (let i = 0; i < 2; i++) {
+      const p = addStroke(
+        s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, false, s.alpha, s.layerId,
+        s.nd ?? 0, false, false, orders[i]!, undefined, s.plancher,
+      )
+      poserPlancherVerrou(p, s.plancherVerrou)
+      p.groupId = s.groupId
+      poserRegionNee(p, { poly, dedans: i === 0 })
+      mountStroke(p)
+      if (p.mesh) mounted.push(p)
+      tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
+      persist.markDirtyQuiet(p.id)
+      ids.push(p.id)
+    }
+  } finally {
+    geoJumelle = null
   }
   removeStroke(s.id)
   regionsDoc.coupes++
@@ -15484,6 +15568,42 @@ function selectByLasso(poly: number[]): void {
       }
       continue
     }
+    /**
+     * COUPE EXACTE (tranche 1b) : un trait ÉLIGIBLE que le bord du lasso entame
+     * attend sa coupe en RÉGION — la recette du parent intacte, le contour du
+     * lasso pour frontière. Ni plateau (A28), ni lamelle invisible, ni plafond de
+     * tronçons : la région ne fabrique aucune géométrie. Le centre du tracé de
+     * part et d'autre du bord suffit à dire que l'encre est entamée ; sinon, seule
+     * une morsure de la LARGEUR au-delà de `MORSURE_MIN_PX` (le juge de la coupe
+     * transverse) l'ouvre — un bord qui frôle sans mordre garde le repli d'avant.
+     * Un trait refusé (`refusRegion`) prend le chemin classique, compté.
+     */
+    if (coupeExacte) {
+      const refus = refusRegion(s)
+      if (refus === null) {
+        lassoCout.payants++
+        const local = polyToStrokeLocal(s, poly)
+        if (local === null) {
+          if (anyIn) tintSelected(s)
+          continue
+        }
+        if (!(anyIn && anyOut)) {
+          const baked = bakeRadius(s.points, s.brush)
+          if (!mordLaLargeur(baked, sectionsTransverses(baked, local), sc)) {
+            if (anyIn) tintSelected(s)
+            continue
+          }
+        }
+        const attente: ClipRun[] = []
+        runsRegion.set(attente, Float32Array.from(local))
+        if (!beginPreviewSplit(s, attente) && anyIn) tintSelected(s)
+        continue
+      }
+      if (anyIn && anyOut) {
+        if (refus === 'calque à plancher de verrou') regionsDoc.replisVerrou++
+        else regionsDoc.replisGenre++
+      }
+    }
     lassoCout.payants++
     const polyLocal = polyToStrokeLocal(s, poly)
     // Nœud du trait injoignable : INATTEIGNABLE ici — `noeudVersEcran` vient de
@@ -17503,6 +17623,10 @@ function appliquerBooleen(
    * dans le document.
    */
   let transverses = 0
+  // Une attente par RÉGION (coupe exacte, 1b) non plus : composer deux contours
+  // demande des booléens de polygones (tranche 2). Son compteur et sa phrase à
+  // elle (n°117) — elle n'est pas une coupe en biais.
+  let regions = 0
   const reprendreEntier = (m: Map<number, EtatSel>): void => {
     for (const [id, e] of m) {
       // Réécriture d'une clé EXISTANTE pendant l'itération : la spec le permet
@@ -17510,6 +17634,9 @@ function appliquerBooleen(
       if (e.runs !== null && runsTransverses.has(e.runs)) {
         m.set(id, { plein: true, runs: null })
         transverses++
+      } else if (e.runs !== null && runsRegion.has(e.runs)) {
+        m.set(id, { plein: true, runs: null })
+        regions++
       }
     }
   }
@@ -17587,9 +17714,13 @@ function appliquerBooleen(
   // Un refus s'ANNONCE (règle UX de Reda) : reprendre un trait entier alors que
   // l'utilisateur venait d'en couper la largeur est un écart visible, et sans un
   // mot il serait indiscernable d'un bug.
-  const biais = transverses > 0 ? ` — ${nTraits(transverses)} à coupe en biais repris entiers` : ''
+  let biais = transverses > 0 ? ` — ${nTraits(transverses)} à coupe en biais repris entiers` : ''
   if (transverses > 0) {
     console.warn(`[encre] ${libelle} : ${transverses} coupes TRANSVERSES reprises entières (composition 1D)`)
+  }
+  if (regions > 0) {
+    console.warn(`[encre] ${libelle} : ${regions} coupes EXACTES en attente reprises entières (contours non composables)`)
+    biais += ` — ${nTraits(regions)} à coupe exacte repris entiers`
   }
   const refuses = refusesParents + refusesTroncons
   if (refuses > 0) {
@@ -19010,6 +19141,11 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
   // (`pendingSplits` aussi bien que le drapeau : une GOMME à cheval est en
   // attente sans jamais lever `previewSplit`, cf. plus bas.)
   if (s.previewSplit || pendingSplits.has(s.id)) return true
+  // Une attente par RÉGION (`runsRegion`, tableau vide : la boucle ci-dessous n'y
+  // voit rien) : sa boîte vient du contour borné par l'encre, marges comprises.
+  const region = runsRegion.get(runs)
+  const boiteRegion = region === undefined ? null : boiteDeRegion(s, region)
+  if (region !== undefined && boiteRegion === null) return false
   // Bornes locales des tronçons INTÉRIEURS (mêmes formules qu'`addStroke` pour
   // un morceau : min/max des points, marge `brush.size`) — la boîte de
   // transform cadre ce qui sera réellement pris. Calculées AVANT toute sortie
@@ -19036,10 +19172,10 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
       if (y > ly1) ly1 = y
     }
   }
-  if (lx0 > lx1) return false // aucun tronçon intérieur : rien à découper
+  if (boiteRegion === null && lx0 > lx1) return false // aucun tronçon intérieur : rien à découper
   const m = s.brush.size
   pendingSplits.set(s.id, runs)
-  pendingInsideBox.set(s.id, [lx0 - m, ly0 - m, lx1 + m, ly1 + m])
+  pendingInsideBox.set(s.id, boiteRegion ?? [lx0 - m, ly0 - m, lx1 + m, ly1 + m])
   selGeomEpoch++ // un tronçon en attente entre dans la boîte (garde N28)
   // GOMME PIXEL : aucun aperçu. Son effet passe par le depth buffer du CHAMP —
   // l'en sortir ferait REVENIR l'encre qu'elle efface, et l'écran ne serait
@@ -19079,6 +19215,8 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
 /** Construit le conteneur d'aperçu d'un trait : un mesh par tronçon, UN SEUL
  * AlphaFilter posé sur le conteneur. Null si rien n'est tessellable. */
 function buildPreviewHost(s: TraitRec, runs: ClipRun[]): Container | null {
+  const region = runsRegion.get(runs)
+  if (region !== undefined) return hoteDeRegion(s, region)
   const base = { ...tessOptionsFor(s), bakedRadius: true }
   const host = new Container()
   host.zIndex = s.order
@@ -19139,6 +19277,35 @@ function buildPreviewHost(s: TraitRec, runs: ClipRun[]): Container | null {
   // à plancher qui ne le mordent pas.
   stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(host)
   encadrerSiVerrou(s, host)
+  return host
+}
+
+/**
+ * L'aperçu EXACT d'une attente par région (tranche 1b) : le trait ENTIER deux
+ * fois, chaque mesh encadré par la région — « dedans » teinté, « dehors » à sa
+ * couleur. C'est déjà le rendu des deux morceaux que `couperParRegion` posera au
+ * premier geste : l'aperçu ne promet rien que la coupe ne tienne. Les marqueurs
+ * vivent DANS le conteneur, collés à leur mesh : rien d'autre ne se dessine entre
+ * eux. Un trait éligible est opaque et hors verrou (`refusRegion`) : ni filtre
+ * d'opacité, ni marqueurs d'ère.
+ */
+function hoteDeRegion(s: TraitRec, poly: Float32Array): Container | null {
+  const geo = tessellateStroke(s.points, tessOptionsFor(s))
+  if (geo.indexCount === 0) return null
+  const host = new Container()
+  host.zIndex = s.order
+  const teinte = selFill ? selectionTint(s.color) : s.color
+  // UN CRÉNEAU PAR MESH (ceux d'`encadrerMorceau`) : un zIndex non nul rend ce
+  // conteneur TRIÉ (Pixi v8, `depthOfChildModified`), et deux meshes au même
+  // zIndex y verraient leurs marqueurs s'entrelacer — le contour du second
+  // écraserait le test du premier, qui ne se dessinait plus du tout (mesuré).
+  const dedans = meshFromGeo(geo, teinte, s.order + 0.25 / ORDER_UNIT, s, Chunk.depthFor(s.order))
+  const dehors = meshFromGeo(geo, s.color, s.order + 0.625 / ORDER_UNIT, s, Chunk.depthFor(s.order))
+  host.addChild(dedans, dehors)
+  // UN contour pour les deux (garde 1b, mineur 3) : 3 éventails par trait et par
+  // passe, pas 6.
+  encadrerPaire(dedans, dehors, poly)
+  stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(host)
   return host
 }
 
@@ -19242,12 +19409,33 @@ function materializeSelection(forDrag = false, suivreLignee = forDrag): boolean 
   // laisserait derrière eux, à décrire un état qui n'existe plus.
   selLassoWorld = null
   const groups: { origId: number; pieceIds: number[] }[] = []
+  const regionsRefusees: string[] = []
   for (const [id, runs] of [...pendingSplits]) {
     const s = strokes[id]!
     // (Un aplat n'entre jamais dans `pendingSplits` — `beginPreviewSplit` ne
     // prend qu'un trait ; le test ne fait que le dire au compilateur.)
     if (s.deleted || s.forme !== undefined) {
       endPreviewSplit(s)
+      continue
+    }
+    // Attente par RÉGION (tranche 1b) : la coupe exacte, « dedans » en premier.
+    // Un trait devenu inéligible depuis le lasso (calque verrouillé, zoom
+    // profond…) est pris ENTIER et le toast le dit (n°64) ; il n'entre pas dans
+    // la lignée — la rendre le remettrait sous un aperçu que la coupe refuse.
+    const region = runsRegion.get(runs)
+    if (region !== undefined) {
+      const refus = refusRegion(s)
+      if (refus !== null) {
+        restorePreviewParent(s)
+        tintSelected(s)
+        regionsRefusees.push(refus)
+        if (refus === 'calque à plancher de verrou') regionsDoc.replisVerrou++
+        else regionsDoc.replisGenre++
+        continue
+      }
+      const ids = couperParRegion(s, region)
+      tintSelected(strokes[ids[0]!]!)
+      groups.push({ origId: s.id, pieceIds: ids })
       continue
     }
     // `splitStroke` monte les morceaux PUIS retire le parent (`removeStroke`
@@ -19264,6 +19452,10 @@ function materializeSelection(forDrag = false, suivreLignee = forDrag): boolean 
       if (runs[i]!.inside) tintSelected(strokes[pieceIds[i]!]!)
     }
     groups.push({ origId: s.id, pieceIds })
+  }
+  if (regionsRefusees.length > 0) {
+    console.warn(`[encre] coupe exacte : ${regionsRefusees.length} traits pris ENTIERS au geste (${regionsRefusees.join(', ')})`)
+    toast(`${nTraits(regionsRefusees.length)} pris entier${regionsRefusees.length > 1 ? 's' : ''} — coupe exacte impossible ici (${regionsRefusees[0]})`)
   }
   if (groups.length === 0) {
     syncSelectionBar()
@@ -38612,12 +38804,15 @@ app.ticker.add(
       // la morsure. Une seule écriture de cette grandeur, sinon la sonde et le
       // garde divergeraient et c'est la sonde qu'on croirait.
       const tr = runsTransverses.has(runs)
-      const iv = !tr && total > 0 ? runsVersIntervalles(runs, total) : []
+      // Attente par RÉGION (1b) : ni tronçons ni intervalles — la sonde le DIT.
+      const rg = runsRegion.has(runs)
+      const iv = !tr && !rg && total > 0 ? runsVersIntervalles(runs, total) : []
       return {
         id,
         arc: +total.toFixed(2),
         transverse: tr,
-        pris: tr ? null : iv.map((t) => +((t / total) * 100).toFixed(2)),
+        region: rg,
+        pris: tr || rg ? null : iv.map((t) => +((t / total) * 100).toFixed(2)),
         largeurs: tr
           ? runs.map((r) => ({ inside: r.inside, largeur: +largeurHorsEmbouts(r).toFixed(2) }))
           : null,
