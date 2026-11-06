@@ -285,7 +285,7 @@ function chargerGrainTaille(raw: unknown): string[] {
 import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
-import { TileField, type TuilesVisees } from './tiles'
+import { TileField, type NiveauImageTuile, type TuilesVisees } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
 import { encadrer, marqueurStencil } from './stencilere'
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
@@ -1520,6 +1520,18 @@ const sabotageImage = {
   captureSansVignette: false,
   /** Garde T3b, passe 3 : la capture ne montre pas les vignettes arrivées (ticker seul). */
   captureSansMontrer: false,
+  /** T4 : l'image n'est pas cuite dans les tuiles (le chemin d'avant : elle disparaît en vue dense). */
+  tuileSansImage: false,
+  /** T4 : l'image cuite ne MARQUE pas le stencil (écrêtage, Alpha Lock sur une photo). */
+  tuileSansMarque: false,
+  /** T4 : l'image cuite sans profondeur (une gomme plus récente ne la mord plus en tuile). */
+  tuileSansProfondeur: false,
+  /** T4 : l'arrivée d'un niveau ne fait rien recuire (la tuile garde la vignette). */
+  tuileSansRecuisson: false,
+  /** T4 : l'arrivée d'un niveau INVALIDE ses tuiles (elles tombent) au lieu de les recuire en place. */
+  tuileRecuissonDure: false,
+  /** Garde T4, 1 : aucun plafond de passes d'image par frame de cuisson. */
+  tuileSansPlafond: false,
 }
 /** Sondes : la plus longue passe d'images depuis la dernière lecture ; les
  * RANGEMENTS (re-parentages, donc fentes du flux pour une image à alpha) et les
@@ -1936,9 +1948,12 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   clipBase: (layerId) => stack.clipBaseOf(layerId),
   chaines: () => stack.chainesEpoque,
   aplats: () => aplatsVivants,
+  images: () => imagesDuDoc.size,
+  niveauImage: (s) => niveauImageTuile(s),
   planchers: (layerId) => stack.planchersDe(layerId),
   plancherClip: (layerId) => stack.plancherClipDe(layerId),
 })
+tiles.sabotageImages = sabotageImage
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
 
@@ -2594,8 +2609,17 @@ function relacherCoupe(s: StrokeRec): void {
  *    `applyLockedState`) : elle ne se dépose que sur l'encre plus ancienne ;
  *  - `?legacy=1` → le conteneur des meshes à `zIndex = order`, sans profondeur
  *    (l'ordre des meshes fait foi, comme pour les traits) ;
- *  - CHAMP LOINTAIN COUVERT (tuiles) → retirée : les champs y sont éteints et la
- *    cuisson des tuiles ne sait pas encore les images (T4) — limite nommée.
+ *  - CHAMP LOINTAIN COUVERT (tuiles, T4) → la photo vit dans la TUILE
+ *    (`TileField.cuireImage`). La maille reste posée et rangée : `setFarHidden`
+ *    éteint son champ avec les chunks (la visibilité par le parent, n°232 — en
+ *    vol, la couverture se décide APRÈS cette passe, et la photo ne manque à
+ *    aucune frame) ; et l'image reste VOULUE (`vouloir`) : vue à l'écran par la
+ *    tuile, elle demande son niveau et n'est pas évinçable — c'est cette demande,
+ *    et elle seule, qui fait monter le niveau qu'une tuile recuira à l'arrivée.
+ *    Restent retirées comme avant : la capture (son niveau est T7) et une image
+ *    hors racine (les tuiles ne lisent que l'index de la racine, comme pour
+ *    l'encre des nœuds) ; sous `?legacy=1`, voulue puis retirée (ses meshes ne
+ *    sont pas éteints par le champ lointain : la maille passerait par-dessus).
  * Aucun fondu : elle apparaît entière (import, ⌘Z) et ne transite jamais par un
  * chemin à fondu quand elle bouge (leçon n°47) — un glissement réécrit son
  * origine (`moveStrokes`), la passe suivante la repose.
@@ -2612,15 +2636,7 @@ function rendreImages(capture = false): void {
   const t0 = performance.now()
   // Même horloge que `Event.timeStamp` (l'origine de la page) : `performance.now`.
   const tickStartImages = t0
-  const res = (residenceImages ??= new ResidenceImages(
-    (img, lw, lh, depuisVignette) =>
-      sabotageImage.echecNiveau > 0 && Math.max(lw, lh) >= sabotageImage.echecNiveau
-        ? Promise.resolve(null)
-        : magasin.niveau(img, lw, lh, depuisVignette),
-    niveauImageArrive,
-    () => app.renderer as unknown as MoteurTeleversement,
-    sabotageImage,
-  ))
+  const res = residenceOuverte()
   // LE TÉLÉVERSEMENT DE LA FRAME (T3b) : un niveau haut arrive par BANDES de
   // ≤ 2 ms — UNE seule pendant un tracé ou un geste (B3, garde T3a), autant que
   // le budget en permet pendant la NAVIGATION : c'est elle qui crée la demande,
@@ -2657,7 +2673,7 @@ function rendreImages(capture = false): void {
   let poseOk = false
   for (const s of imagesDuDoc) {
     let mi = maillesImages.get(s)
-    if (couvert) {
+    if (couvert && (capture || (s.nd ?? 0) !== 0)) {
       if (mi !== undefined) detacherImage(s, mi)
       continue
     }
@@ -2721,7 +2737,9 @@ function rendreImages(capture = false): void {
       }
     }
     // Premier niveau EN ROUTE (quelques ms, la vignette) : rien encore à montrer.
-    if (niv === null && !manquante) {
+    // `?legacy=1` en vue couverte (T4) : voulue ci-dessus, mais retirée — ses
+    // meshes ne sont pas éteints par le champ lointain, la tuile la montre.
+    if ((niv === null && !manquante) || (couvert && !useChunks)) {
       if (mi !== undefined) detacherImage(s, mi)
       continue
     }
@@ -2753,6 +2771,41 @@ function rendreImages(capture = false): void {
 
 /** Aire minimale à l'écran (px²) : sous 0,05 px de côté, rien (spec § 3.1). */
 const AIRE_MIN_IMAGE = 0.05 * 0.05
+
+/** La résidence des niveaux, créée au premier lecteur — la passe des images ou la
+ * cuisson d'une tuile (T4), dans l'ordre qui vient. */
+function residenceOuverte(): ResidenceImages {
+  return (residenceImages ??= new ResidenceImages(
+    (img, lw, lh, depuisVignette) =>
+      sabotageImage.echecNiveau > 0 && Math.max(lw, lh) >= sabotageImage.echecNiveau
+        ? Promise.resolve(null)
+        : magasin.niveau(img, lw, lh, depuisVignette),
+    niveauImageArrive,
+    () => app.renderer as unknown as MoteurTeleversement,
+    sabotageImage,
+  ))
+}
+
+/**
+ * LE NIVEAU QU'UNE TUILE ÉCRIT pour `s` (calque-image T4, `TileField.cuireImage`)
+ * — le niveau AFFICHÉ, celui de près : une photo manquante est le damier (côté
+ * infini : rien de plus fin n'arrivera) ; une image sans aucun niveau encore rend
+ * `null` et demande sa seule VIGNETTE (hors budget, sans dater de frame, sans
+ * éviction — la pose de capture de T3b) : UNE CUISSON N'EST PAS UNE FRAME VUE
+ * (leçon n°233). Les niveaux hauts ne sont demandés que par l'écran
+ * (`rendreImages`, `vouloir` puis `servir`), sous le budget.
+ */
+function niveauImageTuile(s: ImageRec): NiveauImageTuile | null {
+  const fiche = magasin.fiche(s.img)
+  const e = residenceOuverte().entree(s.img, s.w, s.h)
+  if (fiche === null || e.echec) return { source: null, lw: s.w, lh: s.h, transparente: false, cote: Infinity }
+  const n = e.niveau
+  if (n === null) {
+    residenceOuverte().vouloirVignette(e)
+    return null
+  }
+  return { source: n.source, lw: n.lw, lh: n.lh, transparente: !fiche.opaque, cote: n.cote }
+}
 
 /**
  * LA PLACE D'UNE MAILLE D'IMAGE — rangée une fois, re-rangée seulement quand ce
@@ -2820,8 +2873,8 @@ function rangerImage(s: ImageRec, mi: MailleImage, transparente: boolean): void 
 }
 
 /**
- * LA MAILLE QUITTE LA SCÈNE (hors vue, trop petite, nœud injoignable, champ
- * lointain couvert — T4) en GARDANT sa PLACE et sa COUPURE du flux (garde T3a, B2
+ * LA MAILLE QUITTE LA SCÈNE (hors vue, trop petite, nœud injoignable ; champ
+ * lointain couvert en capture, legacy ou hors racine — T4) en GARDANT sa PLACE et sa COUPURE du flux (garde T3a, B2
  * et passe 2 a/b). Rendre la coupure faisait FENDRE puis RECOLLER le flux du champ
  * à chaque passage d'une image à alpha au bord de la vue — et la fente annule la
  * recuisson en cours (`chunkfield.ts`, « une insertion en retard qui enjambe une
@@ -2947,9 +3000,14 @@ function niveauImageArrive(img: string): void {
   if (res === null) return
   for (const s of imagesDuDoc) {
     if (s.img !== img) continue
-    const n = res.entree(s.img, s.w, s.h).niveau
+    const e = res.entree(s.img, s.w, s.h)
+    const n = e.niveau
     if (n !== null) maillesImages.get(s)?.lier(n.source)
     stack.touch(s.layerId)
+    // CHAMP LOINTAIN (T4) : une tuile qui l'a écrite plus petite se recuit une
+    // fois, en place (`TileField.imageArrivee`) ; une arrivée plus petite (éviction,
+    // contexte restauré) ne touche à rien. Seules les images de la racine y sont.
+    if ((s.nd ?? 0) === 0) tiles.imageArrivee(s, e.echec ? Infinity : (n?.cote ?? 0))
   }
   camera.dirty = true
 }

@@ -1,5 +1,7 @@
 import { Buffer, BufferImageSource, BufferUsage, Geometry, GlProgram, Mesh, Shader, Texture, TextureSource, UniformGroup } from 'pixi.js'
-import type { PoseImage } from './geometrie'
+import type { Container, Renderer, RenderTarget, RenderTexture } from 'pixi.js'
+import { poserImageVue, type PoseImage, type VueImage } from './geometrie'
+import type { ImageRec } from '../types'
 
 /**
  * LE RENDU DE PRÈS D'UNE IMAGE (calque-image T3 ; spec § 3.3-3.7, § 4.1) — la
@@ -68,6 +70,10 @@ const FRAGMENT = /* glsl */ `#version 300 es
   uniform vec4 uParams;
   // Teinte de selection : rgb droit, a = melange.
   uniform vec4 uTeinte;
+  // ECRITURE HORS ECRAN (dessinerImage, T4) : x = opacite du calque, y = seuil
+  // de MARQUAGE (alpha sous lequel le fragment est ecarte). Neutre (1, 0) de
+  // pres : x 1.0 et max(0.0, seuil) rendent les memes bits qu'avant.
+  uniform vec2 uCuisson;
   uniform vec4 uWorldColorAlpha;
   out vec4 finalColor;
 
@@ -128,9 +134,9 @@ const FRAGMENT = /* glsl */ `#version 300 es
     }
     // Une image a transparence est dans le flux et ECRIT sa profondeur : la ou
     // elle n'a rien, elle ne doit rien cacher.
-    if (uParams.z > 0.5 && c.a < 0.5 / 255.0) discard;
+    if (uParams.z > 0.5 && c.a < max(uCuisson.y, 0.5 / 255.0)) discard;
     c.rgb = mix(c.rgb, uTeinte.rgb * c.a, uTeinte.a);
-    finalColor = c * uWorldColorAlpha;
+    finalColor = c * uWorldColorAlpha * uCuisson.x;
   }
 `
 
@@ -160,6 +166,9 @@ export class MailleImage {
   private readonly taille = new Float32Array(2)
   private readonly params = new Float32Array(4)
   private readonly teinte = new Float32Array(4)
+  /** Opacité et seuil de marquage d'une écriture hors écran (`dessinerImage`) —
+   * (1, 0) partout ailleurs. */
+  private readonly cuissonU = Float32Array.of(1, 0)
   /** La source liée au shader (`null` = la texture blanche de Pixi). */
   private lie: TextureSource | null = null
   /**
@@ -191,6 +200,7 @@ export class MailleImage {
       uTaille: { value: this.taille, type: 'vec2<f32>' },
       uParams: { value: this.params, type: 'vec4<f32>' },
       uTeinte: { value: this.teinte, type: 'vec4<f32>' },
+      uCuisson: { value: this.cuissonU, type: 'vec2<f32>' },
       uProfondeur: { value: 0, type: 'f32' },
     })
     const blanc = Texture.WHITE.source
@@ -266,6 +276,15 @@ export class MailleImage {
     this.lier(source)
   }
 
+  /** L'OPACITÉ (× texel, prémultiplié) et le SEUIL DE MARQUAGE (alpha sous lequel
+   * le fragment est écarté, image à transparence seulement) d'une écriture hors
+   * écran — `dessinerImage` les pose et les rend à (1, 0), le neutre de la maille
+   * de près, où l'opacité est celle du composite du calque. */
+  cuisson(opacite: number, seuil: number): void {
+    this.cuissonU[0] = opacite
+    this.cuissonU[1] = seuil
+  }
+
   /** Lie `source` au shader (`null` : la texture blanche de Pixi). Appelée par la
    * pose, et par l'hôte à l'ARRIVÉE d'un niveau, avant que l'ancien ne soit
    * détruit : aucune frame, même rendue hors de la boucle, ne lit une source morte. */
@@ -295,6 +314,112 @@ export class MailleImage {
     this.geometrie.destroy(true)
     this.shader.destroy()
   }
+}
+
+/* ═══════════════════ L'ÉCRITURE HORS ÉCRAN (calque-image T4) ═══════════════════
+ *
+ * `dessinerImage` est l'UNIQUE écriture d'une image dans une texture hors écran
+ * (spec § 4.4) : la tuile du champ lointain aujourd'hui (`tiles.ts`), demain la
+ * tuile de calque de D3′ et l'estompe. Elle pose une `MailleImage` — la maille de
+ * près, son shader, sa géométrie, le même `poserImageVue` : deux constructeurs
+ * d'une même image divergeraient au premier correctif (leçon n°66) — dans le
+ * REPÈRE de la cible (une `VueImage` dont les « px de la vue » sont ceux de la
+ * cible), puis la rend par la racine PERSISTANTE de l'appelant (leçon n°171 :
+ * jamais une racine neuve, jamais un batcher de plus).
+ */
+
+/** Ce qu'une écriture hors écran prête : le moteur, la racine persistante de ses
+ * passes (VIDE entre deux passes, jamais dans la scène) et UNE maille réutilisée. */
+export interface PosteImage {
+  readonly renderer: Renderer
+  readonly racine: Container
+  readonly maille: MailleImage
+}
+
+/** Le niveau à écrire — `source` nulle : photo MANQUANTE (le damier de près). */
+export interface NiveauDessin {
+  readonly source: TextureSource | null
+  readonly lw: number
+  readonly lh: number
+  readonly transparente: boolean
+}
+
+/**
+ * L'ÉTAT DE STENCIL d'une écriture, posé par l'appelant (qui sait lier la cible et
+ * ses régimes, `tiles.ts`) AVANT chaque passe, rendu au contexte après la
+ * dernière. `marquage` : une passe de MARQUAGE seul précède la couleur — une
+ * image à transparence dans un régime qui écrit le stencil ne marque que là où
+ * son alpha atteint ½ (spec § 4.3), sans perdre la couleur de ses pixels plus
+ * légers ; la passe de couleur n'écrit alors plus le stencil (`passe` 1).
+ */
+export interface StencilImage {
+  readonly marquage: boolean
+  poser(cible: RenderTexture | RenderTarget, passe: 0 | 1): void
+  lever(): void
+}
+
+/** Aire minimale dans la cible (px²) — celle de près (`AIRE_MIN_IMAGE`, spec § 3.1). */
+const AIRE_MIN_CUISSON = 0.05 * 0.05
+
+/**
+ * Écrit `rec` au niveau `niveau` dans `cible`, vue par `repere`. `profondeur` : le
+ * z de clip de son RANG (testé et écrit, une gomme plus récente posée avant la
+ * rejette) — `null` : ni test ni écriture. `opacite` : × texel, en mélange normal
+ * prémultiplié. `pose` : l'objet de travail de l'appelant (aucune allocation).
+ * Rend faux quand rien ne tombe dans la cible (hors cadre, plus petite que
+ * l'aire minimale) — aucune passe n'a eu lieu.
+ *
+ * PASSE DE MARQUAGE : opacité NULLE (le mélange prémultiplié rend la cible au
+ * bit : ONE × 0 + (1 − 0) × dst), seuil ½, profondeur testée mais pas écrite —
+ * seuls les fragments qu'aucune gomme plus récente ne rejette et dont l'alpha
+ * atteint ½ passent, et le stencil n'est écrit qu'au passage (REPLACE). La passe
+ * de couleur suit à la même profondeur : le test LESS la laisse passer, rien
+ * n'ayant été écrit en z.
+ */
+export function dessinerImage(
+  poste: PosteImage,
+  rec: ImageRec,
+  cible: RenderTexture | RenderTarget,
+  repere: VueImage,
+  niveau: NiveauDessin,
+  profondeur: number | null,
+  opacite: number,
+  stencil: StencilImage | null,
+  pose: PoseImage,
+): boolean {
+  if (!poserImageVue(rec.m, rec.w, rec.h, rec.originX, rec.originY, rec.drawZoom, repere, niveau.lw, niveau.lh, AIRE_MIN_CUISSON, pose)) return false
+  const mi = poste.maille
+  // RÉGIME ANCRÉ dès qu'un texel de niveau couvre un px de la CIBLE (la règle de
+  // près, `rendreImages`, dont le px machine est ici le texel de la cible).
+  const filtre = rec.filtre === 'net' ? 1 : rec.filtre === 'bicubique' ? 2 : 0
+  mi.poser(pose, niveau.source, niveau.lw, niveau.lh, profondeur ?? 0, pose.pxParTexelMin >= 1, filtre, niveau.transparente, null, 0)
+  const m = mi.mesh
+  m.state.depthTest = profondeur !== null
+  poste.racine.addChild(m)
+  try {
+    if (stencil !== null && stencil.marquage) {
+      m.state.depthMask = false
+      mi.cuisson(0, 0.5)
+      stencil.poser(cible, 0)
+      poste.renderer.render({ container: poste.racine, target: cible, clear: false })
+    }
+    m.state.depthMask = profondeur !== null
+    mi.cuisson(opacite, 0)
+    stencil?.poser(cible, 1)
+    poste.renderer.render({ container: poste.racine, target: cible, clear: false })
+  } finally {
+    stencil?.lever()
+    // La racine VIDE entre deux passes (leçon n°171), la maille rendue au neutre —
+    // et DÉLIÉE de son niveau : Pixi DÉTRUIT le groupe de liaison d'un shader dont
+    // une source est détruite (`BindGroup.onResourceChange`, lu au source 8.19),
+    // et la résidence détruit l'ancien niveau à chaque bascule ou éviction. De
+    // près, `niveauImageArrive` relie les mailles AVANT ; cette maille-ci, qui ne
+    // s'affiche pas, ne retient simplement aucune source entre deux écritures.
+    poste.racine.removeChild(m)
+    mi.cuisson(1, 0)
+    mi.lier(null)
+  }
+  return true
 }
 
 /* ═══════════════════════ LA RÉSIDENCE DES NIVEAUX ═══════════════════════

@@ -165,6 +165,7 @@
     "banc:image-document": "node bancs/banc-image-document.mjs",
     "banc:image-rendu": "node bancs/banc-image-rendu.mjs",
     "banc:image-residence": "node bancs/banc-image-residence.mjs",
+    "banc:image-lointain": "node bancs/banc-image-lointain.mjs",
     "banc:avertissements-pixi": "node bancs/banc-avertissements-pixi.mjs",
     "banc:premiere-frame": "node bancs/banc-premiere-frame.mjs",
     "banc:stage-repos": "node bancs/banc-stage-repos.mjs",

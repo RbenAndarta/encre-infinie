@@ -2,8 +2,10 @@ import { Container, Geometry, GlProgram, Graphics, Mesh, RenderTarget, RenderTex
 import { packRgb } from './chunks'
 import { opaciteMoyenne } from './couverture/opacite'
 import { grainFrame, grainTexture } from './grain'
-import type { AplatRec, StrokeRec } from './types'
+import type { AplatRec, ImageRec, StrokeRec } from './types'
 import { trianglesAplat } from './aplat-rendu'
+import { coteNiveau, dessinerImage, MailleImage, type NiveauDessin, type PosteImage, type StencilImage } from './images/rendu'
+import { poseImageVide, type VueImage } from './images/geometrie'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
 import { plancherVerrouDe, rangEre, rangSous, sortIdsByLayerThenOrder } from './order'
@@ -67,6 +69,45 @@ interface Tile {
    * voir la SORTIE de cet état : une tuile tenue mais pas montrée ne doit pas
    * repartir en fondu de sortie depuis 1 (cf. la boucle des fondus). */
   tenue: boolean
+  /** À RECUIRE sans tomber (calque-image T4, `rafraichir`) : 0 non ; 1 un niveau
+   * d'image plus fin que celui qu'elle porte est arrivé ; 2 une image lui MANQUE
+   * (cuite avant son premier niveau) — comptée MANQUANTE pour la priorité et la
+   * cuisson accélérée (garde T4, 2 : la maille est cachée, la photo n'est nulle
+   * part). Elle reste voulue, affichée et COUVRANTE ; la recuisson la remplace en
+   * place (`finishBake`). */
+  perimee: 0 | 1 | 2
+}
+
+/**
+ * PASSES D'IMAGE PAR `update` (garde T4, 1) : le budget de la cuisson est du temps
+ * CPU, et une passe d'image (512², marquage compris) coûte au GPU ce que le CPU ne
+ * voit pas (n°232). Une tuile qui porte vingt photos en lançait vingt fois deux
+ * dans la même frame, boucle accélérée comprise. Au-delà, la cuisson s'arrête là
+ * et reprend à l'image suivante à la frame d'après.
+ */
+const PASSES_IMAGE_FRAME = 2
+
+/** Le niveau qu'une tuile écrit pour une image (`HoteTuiles.niveauImage`) : le
+ * niveau AFFICHÉ de la résidence et son côté (`Infinity` pour le damier d'une
+ * photo manquante — rien de plus fin n'arrivera). */
+export interface NiveauImageTuile extends NiveauDessin {
+  readonly cote: number
+}
+
+/** CONTRE-PREUVES de banc des images en tuile (`main.ts`, `sabotageImage`). */
+export interface SabotageImagesTuile {
+  /** L'image n'est pas cuite (le chemin d'avant T4 : la photo disparaît). */
+  readonly tuileSansImage: boolean
+  /** L'image ne MARQUE pas le stencil (écrêtage, Alpha Lock sur une photo). */
+  readonly tuileSansMarque: boolean
+  /** L'image est écrite sans profondeur (une gomme plus récente ne la mord plus). */
+  readonly tuileSansProfondeur: boolean
+  /** L'arrivée d'un niveau ne fait rien recuire (la tuile garde la vignette). */
+  readonly tuileSansRecuisson: boolean
+  /** L'arrivée d'un niveau INVALIDE la tuile (elle tombe : relève, trou). */
+  readonly tuileRecuissonDure: boolean
+  /** Aucun plafond de passes d'image par `update` (`PASSES_IMAGE_FRAME`). */
+  readonly tuileSansPlafond: boolean
 }
 
 /**
@@ -430,6 +471,9 @@ interface BakeJob {
    * qu'aucun pas de collecte n'a tourné avec des aplats au document —
    * toujours, sur un document sans aplat. */
   aplats: number[] | null
+  /** IMAGES de la tuile (calque-image T4), relevées à part comme les aplats : une
+   * photo n'est jamais « 1 sur N ». `null` hors document à images. */
+  images: number[] | null
   cursor: number
   /** Reprise DANS le trait `ids[cursor]` : prochain point à écrire, 0 = trait
    * pas commencé. Seul un trait plus gros qu'un lot entier est coupé (A31). */
@@ -501,6 +545,40 @@ export class TileField {
    * prouve par elles que la branche qu'il vise a tourné (leçon n°104). */
   echantillonnees = 0
   aplatsCollectes = 0
+  /** SONDES (calque-image T4) : images collectées à part, ÉCRITES dans une tuile,
+   * écrites sous la densité de leur tuile (niveau plus fin pas encore résident),
+   * et recuissons douces demandées par l'arrivée d'un niveau (`rafraichir`). */
+  imagesCollectees = 0
+  imagesCuites = 0
+  imagesCourtesCuites = 0
+  rafraichissements = 0
+  /** Passes d'image (marquage et couleur) du `update` en cours, et la plus
+   * grande vue depuis la dernière lecture de banc (`passesImageMax`). */
+  private passesImage = 0
+  passesImageMax = 0
+  /** Contre-preuves de banc (posées par `main.ts`, `sabotageImage`). */
+  sabotageImages: SabotageImagesTuile = {
+    tuileSansImage: false, tuileSansMarque: false, tuileSansProfondeur: false, tuileSansRecuisson: false, tuileRecuissonDure: false,
+    tuileSansPlafond: false,
+  }
+  /**
+   * LES IMAGES ÉCRITES SOUS LA DENSITÉ DE LEUR TUILE (T4) : id → le plus petit
+   * côté de niveau écrit faute de mieux. À l'arrivée d'un côté PLUS GRAND
+   * (`imageArrivee`), les tuiles de son emprise se recuisent une fois ; une
+   * arrivée plus petite (éviction vers la vignette, contexte restauré) ne touche
+   * à rien — la tuile garde ses texels, meilleurs. Vidée par `clear`.
+   */
+  private imagesCourtes = new Map<number, number>()
+  /** Lecture de banc : les images écrites sous la densité de leur tuile (id → côté). */
+  get imagesEnSousDensite(): ReadonlyMap<number, number> {
+    return this.imagesCourtes
+  }
+  /** L'écriture des images (`dessinerImage`) : la racine persistante des lots et
+   * UNE maille, née à la première image cuite. */
+  private posteImage: PosteImage | null = null
+  private readonly poseImage = poseImageVide()
+  /** Le repère d'une tuile vu comme un écran de `TILE_PX` px (`cuireImage`). */
+  private readonly vueTuile: VueImage = { x: 0, y: 0, zoom: 1, cos: 1, sin: 0, w: TILE_PX, h: TILE_PX }
   private tiles = new Map<string, Tile>()
   private job: BakeJob | null = null
   private clock = 0
@@ -570,13 +648,19 @@ export class TileField {
      * `aplats` (T3) : le nombre d'APLATS vivants du document — zéro, la
      * collecte d'une tuile ne lit aucun trait (cf. `processBake`).
      * `planchers` (A40) : les planchers de gomme du calque, qui le découpent en
-     * ères (`LayerStack.planchersDe`, vide hors calque fusionné sur de l'encre). */
+     * ères (`LayerStack.planchersDe`, vide hors calque fusionné sur de l'encre).
+     * `images` (calque-image T4) : le nombre d'IMAGES vivantes — zéro, la collecte
+     * n'en cherche aucune ; `niveauImage` : le niveau AFFICHÉ d'une image dans la
+     * résidence (jamais une demande au-delà de sa vignette : une cuisson n'est
+     * pas une frame vue, leçon n°233), `null` tant qu'elle n'en a aucun. */
     private layerInfo: {
       order(layerId: number): number
       alpha(layerId: number): number
       clipBase(layerId: number): number
       chaines(): number
       aplats(): number
+      images(): number
+      niveauImage(rec: ImageRec): NiveauImageTuile | null
       planchers(layerId: number): readonly number[]
       /** A62 B7 : le plancher d'écrêtage EFFECTIF d'un calque écrêté (0 : toute
        * sa base). */
@@ -663,6 +747,7 @@ export class TileField {
       }
     }
     this.abandonJob() // au pire on recuit, c'est rare
+    this.purgerCourtes()
     // ⚠️ `coverageComplete` N'EST PAS remis à faux ici, et c'est un CHOIX (garde
     // A56) : une retouche en vue dense ferait alors réapparaître les chunks à la
     // frame suivante (le papier sous les tuiles abandonnées), un changement
@@ -677,6 +762,75 @@ export class TileField {
     this.abandonJob()
     // Plus aucune tuile : rien ne couvre (A56, même classe que `!active`).
     this.coverageComplete = false
+    // Plus aucune tuile ne porte d'image écrite trop petite.
+    this.imagesCourtes.clear()
+  }
+
+  /**
+   * UN NIVEAU D'IMAGE EST ARRIVÉ (calque-image T4 ; `main.ts`, `niveauImageArrive`)
+   * — `cote` : le côté maintenant affiché (`Infinity` : photo devenue manquante,
+   * le damier). Si une tuile l'a écrite PLUS PETITE faute de mieux, les tuiles de
+   * son emprise se recuisent UNE fois, sans tomber (`rafraichir`) ; sinon rien.
+   *
+   * PAS DE BOUCLE (leçon n°33) : la cuisson ne DEMANDE rien au-delà de la vignette
+   * (`niveauImage`) — un niveau haut n'arrive que parce que l'ÉCRAN l'a voulu
+   * (`rendreImages`, sous le budget de la résidence). Arrivée → recuisson → la
+   * cuisson relit le niveau affiché, ne redemande rien → plus d'arrivée, donc
+   * plus de recuisson. Et une arrivée plus PETITE n'est pas une raison.
+   */
+  imageArrivee(rec: ImageRec, cote: number): void {
+    const court = this.imagesCourtes.get(rec.id)
+    if (court === undefined || cote <= court || this.sabotageImages.tuileSansRecuisson) return
+    this.imagesCourtes.delete(rec.id)
+    if (this.sabotageImages.tuileRecuissonDure) this.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+    else this.rafraichir(rec, court === 0 ? 2 : 1)
+  }
+
+  /**
+   * LES NOTES `imagesCourtes` QUI NE DÉSIGNENT PLUS RIEN (garde T4, 4) : l'image
+   * est morte, ou plus aucune tuile (ni la cuisson en cours) ne recoupe son
+   * emprise — les tuiles qui la portaient sont tombées (`invalidate`, éviction).
+   * O(notes × tuiles), deux petits nombres ; rien à faire sans note.
+   */
+  private purgerCourtes(): void {
+    if (this.imagesCourtes.size === 0) return
+    for (const id of this.imagesCourtes.keys()) {
+      const r = this.strokes[id]
+      let portee = false
+      if (r !== undefined && !r.deleted) {
+        const recoupe = (level: number, tx: number, ty: number): boolean => {
+          const w = TILE_PX / 2 ** level
+          return tx * w <= r.wx1 && (tx + 1) * w >= r.wx0 && ty * w <= r.wy1 && (ty + 1) * w >= r.wy0
+        }
+        if (this.job !== null && recoupe(this.job.level, this.job.tx, this.job.ty)) portee = true
+        else for (const t of this.tiles.values()) if (recoupe(t.level, t.tx, t.ty)) { portee = true; break }
+      }
+      if (!portee) this.imagesCourtes.delete(id)
+    }
+  }
+
+  /**
+   * RECUISSON DOUCE d'une emprise monde (T4) : ses tuiles sont marquées PÉRIMÉES
+   * mais RESTENT — voulues, affichées, couvrantes — jusqu'à ce que leur recuisson
+   * les remplace en place (`finishBake`) : « net remplace flou », jamais de trou
+   * (leçon n°13), jamais de fondu (rien n'apparaît, leçon n°47). `invalidate`, lui,
+   * les fait tomber : la couverture repart, et en vue dense les chunks revenaient
+   * une frame sur le papier. Une cuisson EN COURS n'est abandonnée que si elle a
+   * DÉJÀ passé cette image (leçon n°28 : elle a écrit l'ancien niveau) ; plus
+   * loin, elle écrira le nouveau — une rafale de vignettes ne la relance pas N
+   * fois (garde T4, 3). `degre` : 2 si l'image MANQUAIT à la tuile.
+   */
+  rafraichir(rec: ImageRec, degre: 1 | 2): void {
+    this.rafraichissements++
+    for (const t of this.tiles.values()) {
+      const w = TILE_PX / 2 ** t.level
+      if (t.tx * w <= rec.wx1 && (t.tx + 1) * w >= rec.wx0 && t.ty * w <= rec.wy1 && (t.ty + 1) * w >= rec.wy0 && t.perimee < degre) t.perimee = degre
+    }
+    const j = this.job
+    if (j !== null && j.collect === null) {
+      const k = j.ids.indexOf(rec.id)
+      if (k >= 0 && k < j.cursor) this.abandonJob()
+    }
   }
 
   /**
@@ -743,6 +897,7 @@ export class TileField {
   ): void {
     this.clock++
     this.couvertureVol = false
+    this.passesImage = 0
 
     // UNE CHAÎNE D'ÉCRÊTAGE RECOMPOSÉE PAR LA STRUCTURE DE LA PILE (A44) : un
     // calque ajouté, supprimé, déplacé, restauré — ou annulé — peut changer la
@@ -830,6 +985,9 @@ export class TileField {
       /** Cases de la vue qu'AUCUNE tuile pleinement apparue ne couvre (ni la
        * sienne, ni un ancêtre à alpha 1) — cf. `couvertureVol`. */
       let nonCouvertes = 0
+      /** La tuile PÉRIMÉE (T4, `rafraichir`) du niveau courant la plus proche du
+       * centre : recuite quand plus aucune ne MANQUE — elle couvre déjà. */
+      let bestPerimee: { tx: number; ty: number; d: number } | null = null
 
       if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 120) {
         const missing = new Set<string>()
@@ -845,6 +1003,17 @@ export class TileField {
                 notReady++
                 const anc = wantAncestor(tx, ty)
                 if (anc === null || anc.alpha < 1) nonCouvertes++
+              }
+              if (tile.perimee !== 0) {
+                const dcx = (tx + 0.5) * w - camera.x
+                const dcy = (ty + 0.5) * w - camera.y
+                const d = dcx * dcx + dcy * dcy
+                // Une image lui MANQUE (garde T4, 2) : manquante pour la priorité
+                // et la cuisson accélérée — pas pour la couverture, qu'elle tient.
+                if (tile.perimee === 2) {
+                  absent++
+                  if (!bestWanted || d < bestWanted.d) bestWanted = { level: L, tx, ty, d }
+                } else if (!bestPerimee || d < bestPerimee.d) bestPerimee = { tx, ty, d }
               }
               continue
             }
@@ -923,10 +1092,12 @@ export class TileField {
           // frame suivante (3 ms et une RenderTexture 512² créée puis détruite
           // par niveau traversé, garde A36). Destination sans tuiles : rien.
           else if (bestWanted && (!enVol || (visees !== null && bestWanted.level === visees.L))) this.startBake(bestWanted.level, bestWanted.tx, bestWanted.ty)
+          // Puis les PÉRIMÉES (T4), hors vol : elles couvrent, elles attendent.
+          else if (bestPerimee !== null && !enVol) this.startBake(L, bestPerimee.tx, bestPerimee.ty)
         }
         const t0 = performance.now()
         if (this.job) this.processBake()
-        while (this.job && (absent > 1 || manquantes > 0) && performance.now() - t0 < 3) this.processBake()
+        while (this.job && (absent > 1 || manquantes > 0) && performance.now() - t0 < 3 && !this.imagesEpuisees()) this.processBake()
       }
     } else {
       // TUILES INACTIVES (A56) : aucune n'est voulue, donc rien ne couvre la vue.
@@ -986,7 +1157,10 @@ export class TileField {
         if (t.sprite.visible) continue
         if (!oldest || t.lastUsed < oldest.lastUsed) oldest = t
       }
-      if (oldest) this.dropTile(oldest.key, oldest)
+      if (oldest) {
+        this.dropTile(oldest.key, oldest)
+        this.purgerCourtes()
+      }
     }
   }
 
@@ -1003,6 +1177,7 @@ export class TileField {
       collect: this.index.queryStart(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s),
       ids: [],
       aplats: null,
+      images: null,
       cursor: 0,
       point: 0,
       widthBoost: 1,
@@ -1038,8 +1213,10 @@ export class TileField {
        * est celle d'avant au caractère près : aucun trait lu. (L'autre rappel
        * vit dans sa propre méthode : il ne capture rien d'ici, `processBake`
        * garde les variables du témoin.)
+       * Une IMAGE (T4) est rangée à part de même (`job.images`) : une photo
+       * écartée par l'échantillonnage serait un trou de sa taille.
        */
-      if (this.layerInfo.aplats() === 0) {
+      if (this.layerInfo.aplats() === 0 && this.layerInfo.images() === 0) {
         if (!this.index.queryStep(job.collect, COLLECT_BUDGET, (id) => ids.push(id))) return
       } else if (!this.collecterAvecAplats(job, job.collect)) return
       job.collect = null
@@ -1061,6 +1238,10 @@ export class TileField {
       if (job.aplats !== null) {
         for (const id of job.aplats) job.ids.push(id)
         this.aplatsCollectes += job.aplats.length
+      }
+      if (job.images !== null) {
+        for (const id of job.images) job.ids.push(id)
+        this.imagesCollectees += job.images.length
       }
       // Ordre d'empilement À PLAT : d'abord le calque (bas → haut), puis
       // l'`order` du trait — l'empilement inter-calques prime.
@@ -1111,6 +1292,30 @@ export class TileField {
     let budget = BAKE_BUDGET
     const etats = job.etat
     while (budget > 0 && job.cursor < job.ids.length) {
+      const rec = this.strokes[job.ids[job.cursor]!]!
+      if (rec.forme === 'image') {
+        // UNE IMAGE (calque-image T4, spec § 4.3) : le lot en cours part d'abord,
+        // sous SON état de stencil — avant que l'image ne pose le sien —, puis
+        // l'image seule dans sa passe. Au plus un rendu par appel, comme un lot.
+        if (lot.vN > 0) {
+          this.renderLot(job, lot)
+          return
+        }
+        // Plafond des passes d'image de la frame atteint : la suite à la frame
+        // d'après, rien de touché (ni curseur, ni état de stencil).
+        if (this.imagesEpuisees()) return
+        if (etats !== null) {
+          const e = etats[job.cursor]!
+          job.regimeLot = e & ETAT_CLE
+          job.razLot |= (e >> ETAT_RAZ) & (RAZ_BASE | RAZ_ERE)
+        }
+        const ecrite = this.cuireImage(job, rec, ox, oy, s)
+        job.cursor++
+        job.point = 0
+        if (ecrite) return
+        budget--
+        continue
+      }
       if (etats !== null) {
         // UN LOT, UN ÉTAT DE STENCIL (A44) : un trait d'un autre régime, ou le
         // premier d'une plage qui remet un bit à zéro, fait d'abord rendre le lot
@@ -1126,7 +1331,6 @@ export class TileField {
         job.regimeLot = regime
         job.razLot |= raz
       }
-      const rec = this.strokes[job.ids[job.cursor]!]!
       const q = this.appendStroke(job, lot, rec, ox, oy, s)
       if (q < 0) {
         // Plus de place pour ce trait (ou pour sa suite) : le lot part dans la
@@ -1584,6 +1788,105 @@ export class TileField {
   }
 
   /**
+   * UNE IMAGE DANS LA TUILE (calque-image T4, spec § 4.3) — écrite par
+   * `dessinerImage` (la maille et le shader de près, leçon n°66) dans la cible de
+   * la tuile, par la racine PERSISTANTE (n°171), seule dans sa passe :
+   *  - à la PROFONDEUR de son rang (`job.prof`, tuile à gomme) : une gomme plus
+   *    récente de son calque, posée en tête de la plage, la mord comme de près ;
+   *  - sous l'ÉTAT DE STENCIL de sa place (`job.etat`) : elle LIT la base d'un
+   *    calque écrêté ou l'encre sous un Alpha Lock, et elle MARQUE la base ou
+   *    l'étiquette d'ère de son calque là où son alpha atteint ½ (passe de
+   *    marquage d'abord pour une image à transparence, `StencilImage`) ;
+   *  - opacité = celle du calque × texel, en mélange NORMAL sur le contenu de la
+   *    tuile (plus juste que le pré-mélange vers le papier des traits, leçon n°14 :
+   *    une photo seule dans son calque Normal y a la couleur du composite) ; les
+   *    modes de fusion sont approximés en Normal, comme toute l'encre lointaine.
+   * NIVEAU : le niveau AFFICHÉ de la résidence (`niveauImage`), jamais une attente
+   * (leçon n°13). Plus petit que la densité de la tuile — ou absent : la vignette
+   * est alors demandée, l'image manque à cette cuisson —, l'image est NOTÉE
+   * (`imagesCourtes`) : l'arrivée d'un côté plus grand fera recuire ses tuiles
+   * (`imageArrivee`). Hors cadre de la tuile : rien. Rend vrai si une passe a eu
+   * lieu (le lot vide reste vide : la boucle de `processBake` rend la main).
+   */
+  private cuireImage(job: BakeJob, rec: ImageRec, ox: number, oy: number, s: number): boolean {
+    // Mêmes écarts qu'un trait (`appendStroke`) : aperçu de découpe, calque masqué.
+    if (rec.previewSplit || this.sabotageImages.tuileSansImage) return false
+    const opacite = this.layerInfo.alpha(rec.layerId)
+    if (opacite <= 0) return false
+    const n = this.layerInfo.niveauImage(rec)
+    if (n === null) {
+      this.noterCourte(rec.id, 0)
+      return false
+    }
+    // La tuile vue comme un écran de TILE_PX px : px de la vue = px de tuile.
+    const v = this.vueTuile
+    v.x = ox + TILE_PX / 2 / s
+    v.y = oy + TILE_PX / 2 / s
+    v.zoom = s
+    const poste = (this.posteImage ??= { renderer: this.renderer, racine: this.racine, maille: new MailleImage() })
+    let stencil: StencilImage | null = null
+    if (job.etat !== null) {
+      const st = this.stencilTuile
+      const ecrit = REGIMES[job.regimeLot & ETAT_REGIME]![3] !== 0
+      st.job = job
+      st.marquage = ecrit && n.transparente && !this.sabotageImages.tuileSansMarque
+      st.muette = st.marquage || this.sabotageImages.tuileSansMarque
+      stencil = st
+    }
+    // z de clip du RANG : la valeur même que `aGrain.y` (unorm16) donne aux traits.
+    const prof = job.prof !== null && !this.sabotageImages.tuileSansProfondeur ? job.prof[job.cursor]! / 65535 : null
+    let ecrite = false
+    try {
+      ecrite = dessinerImage(poste, rec, this.cibleDe(job), v, n, prof, opacite, stencil, this.poseImage)
+    } finally {
+      this.stencilTuile.job = null
+    }
+    if (!ecrite) return false
+    this.passesImage += stencil !== null && this.stencilTuile.marquage ? 2 : 1
+    if (this.passesImage > this.passesImageMax) this.passesImageMax = this.passesImage
+    this.imagesCuites++
+    // La densité de la TUILE : px de tuile par texel d'original (direction la plus
+    // agrandie) — la règle de près (`besoinTexels`, `rendreImages`) dans l'unité
+    // de la tuile.
+    const besoin = Math.max(rec.w, rec.h) * Math.min(1, this.poseImage.pxParTexelOrigMax)
+    if (n.cote < coteNiveau(rec.w, rec.h, besoin)) {
+      this.imagesCourtesCuites++
+      this.noterCourte(rec.id, n.cote)
+    }
+    return true
+  }
+
+  /** Le plafond des passes d'image de l'`update` en cours est-il atteint ? */
+  private imagesEpuisees(): boolean {
+    return this.passesImage >= PASSES_IMAGE_FRAME && !this.sabotageImages.tuileSansPlafond
+  }
+
+  private noterCourte(id: number, cote: number): void {
+    const c = this.imagesCourtes.get(id)
+    if (c === undefined || cote < c) this.imagesCourtes.set(id, cote)
+  }
+
+  /**
+   * L'ÉTAT DE STENCIL d'une image (`StencilImage`), UN objet réutilisé : posé par
+   * `poserStencil` avant chaque passe, sur le régime et la remise à zéro du lot
+   * (consommée à la première passe, comme `renderLot` — une passe qui lève ne
+   * la rejoue pas). `muette` : la passe de COULEUR n'écrit pas le stencil (une
+   * passe de marquage l'a fait, ou la contre-preuve `tuileSansMarque`).
+   */
+  private readonly stencilTuile: StencilImage & { marquage: boolean; muette: boolean; job: BakeJob | null } = {
+    marquage: false,
+    muette: false,
+    job: null,
+    poser: (cible, passe) => {
+      const job = this.stencilTuile.job!
+      this.poserStencil(cible, job.regimeLot, job.razLot)
+      job.razLot = 0
+      if (passe === 1 && this.stencilTuile.muette) (this.renderer as unknown as MoteurGl).gl?.stencilMask(0)
+    },
+    lever: () => this.leverStencil(),
+  }
+
+  /**
    * Ruban simplifié en pixels de tuile, écrit dans le lot `b`. Retourne le nombre
    * de quads émis, ou −1 quand le lot doit d'abord être rendu (plein) : le trait
    * n'est alors pas fini, `job.point` dit où il reprend.
@@ -1598,8 +1901,8 @@ export class TileField {
     // calque masqué : le trait n'existe pas dans le champ lointain
     const layerAlpha = this.layerInfo.alpha(rec.layerId)
     if (layerAlpha <= 0) return 0
-    // UNE IMAGE (calque-image T2) ne se cuit pas encore : son rendu en tuile est
-    // la tranche T4 (`dessinerImage`, spec § 4.3). Rien d'émis, la tuile continue.
+    // UNE IMAGE (calque-image T4) ne passe jamais ici : `processBake` l'écrit
+    // lui-même, dans sa passe (`cuireImage`). Filet : rien d'émis.
     if (rec.forme === 'image') return 0
     // UN APLAT (pot de peinture, T3) : ses TRIANGLES à l'échelle de la tuile.
     if (rec.forme !== undefined) return this.appendAplat(job, b, rec, ox, oy, s, layerAlpha)
@@ -1760,21 +2063,24 @@ export class TileField {
   }
 
   /**
-   * UN PAS DE COLLECTE QUAND LE DOCUMENT PORTE DES APLATS (T3) — le même pas
-   * budgété que `processBake`, qui range en plus chaque aplat À PART
-   * (`job.aplats`) au lieu de le mêler aux traits que le « 1 sur N » trie. La
+   * UN PAS DE COLLECTE QUAND LE DOCUMENT PORTE DES APLATS (T3) OU DES IMAGES
+   * (T4) — le même pas budgété que `processBake`, qui range en plus chaque aplat
+   * et chaque image À PART (`job.aplats`, `job.images`) au lieu de les mêler aux
+   * traits que le « 1 sur N » trie. La
    * lecture de `forme` porte sur l'objet que `queryStep` vient de lire, pas sur
    * une passe après coup. Rend vrai quand le parcours est terminé.
    */
   private collecterAvecAplats(job: BakeJob, curseur: SpatialCursor): boolean {
     const ids = job.ids
     const aplats = (job.aplats ??= [])
+    const images = (job.images ??= [])
     const strokes = this.strokes
     return this.index.queryStep(curseur, COLLECT_BUDGET, (id) => {
       const forme = strokes[id]!.forme
       if (forme === undefined) ids.push(id)
       else if (forme === 'aplat') aplats.push(id)
-      // Une IMAGE (calque-image T2) : ni trait ni aplat — pas cuite avant T4.
+      // Une IMAGE (T4) : à part elle aussi, jamais « 1 sur N ».
+      else images.push(id)
     })
   }
 
@@ -1783,6 +2089,19 @@ export class TileField {
     this.job = null
     this.cuissons++
     const texture = job.texture!
+    // RECUISSON DOUCE (T4, `rafraichir`) : la tuile périmée est REMPLACÉE EN PLACE
+    // — même sprite, même fondu, même âge LRU ; seule sa texture change. Rien
+    // n'apparaît, rien ne disparaît : ni fondu (leçon n°47), ni trou (n°13).
+    const ancienne = this.tiles.get(job.key)
+    if (ancienne !== undefined) {
+      const avant = ancienne.texture
+      ancienne.sprite.texture = texture
+      ancienne.texture = texture
+      ancienne.perimee = 0
+      ancienne.lastUsed = this.clock
+      avant.destroy(true)
+      return
+    }
     const sprite = new Sprite(texture)
     sprite.visible = false
     sprite.alpha = 0 // naît invisible : le fondu d'apparition fait le reste
@@ -1798,6 +2117,7 @@ export class TileField {
       lastUsed: this.clock,
       alpha: 0,
       tenue: false,
+      perimee: 0,
     })
   }
 }
