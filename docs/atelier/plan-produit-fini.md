@@ -51,3 +51,7 @@ merge et mise en ligne SUR SON FEU VERT.
 ## Arbitrages du lead (au fil des tranches)
 
 - T3b : budget 320 Mo seulement si `deviceMemory > 8` (jamais vrai dans Chrome) — 160 Mo partout en pratique.
+- Coupe exacte tranche 1 (06/11) : option (B) — sous drapeau, pas de région dans un calque à plancher de verrou
+  (repli nommé vers le morceau classique) ; (A) écartée car elle ramènerait le refus au 8ᵉ plancher (décision de Reda
+  A62 B6 : refus au 127ᵉ) ; (A)/(C) à trancher en tranche 4 avec les tuiles.
+- A39 : la cure est la coupe exacte (mesure dans le moteur, 0710083) — le plan A4 devient « coupe exacte tranches 1-6 ».
