@@ -8961,8 +8961,12 @@ let selBarShown = false
  * `barreGesteVu` et `barreRepliee` sont les MÉMOS de ce qui est écrit : les
  * classes `geste` (opacité 0,35, `pointer-events: none`) et `repliee` (la barre
  * cède sa place à la pastille « S ▴ », que la feuille dérive de cette classe).
- * `barreRouverte` : la main a rouvert la barre par la pastille — retombe dès que
- * la bande basse se libère. `barreBandeGeste` : la pointe du geste EN COURS est
+ * `barreRouverte` : la main a rouvert la barre par la pastille — TENU pour toute
+ * la vie de CETTE sélection (A92) : il ne retombe qu'avec elle (`clearSelection`,
+ * sélection vidée sans elle, barre qui s'en va). Il retombait dès qu'UNE frame
+ * voyait la bande libre — un ↻45° qui sortait la boîte de la bande, et le ↻45°
+ * suivant, qui l'y ramenait, repliait la barre sous le doigt : un tap sur deux
+ * tombait sur la pastille au lieu du bouton. `barreBandeGeste` : la pointe du geste EN COURS est
  * passée dans la bande — tenu jusqu'au relâché, sans quoi la barre clignoterait
  * à chaque fois que la pointe en ressort.
  *
@@ -8974,6 +8978,9 @@ let barreGesteVu = false
 let barreRepliee = false
 let barreRouverte = false
 let barreBandeGeste = false
+/** CONTRE-PREUVE de banc (`__encre.barreSabotage`, A92) : `loquetFrame` rend
+ * l'ancienne règle — le loquet tombe à la première frame sans cause. */
+const sabotageBarre = { loquetFrame: false }
 /** La boîte était SOUS la barre à la frame d'avant — le seuil recule alors de
  * `BANDE_HYST_PX` (hystérésis : un pan lent à la lisière ne fait pas battre la
  * barre et la pastille). Remis à faux avec la sélection et avec la barre. */
@@ -9310,7 +9317,8 @@ onBarreSelection(() => syncSelectionBar())
  *     trait en cours, un doigt sur « Rectangle » changeait le mode sous le glissé.
  *  2. Si la boîte de la sélection, ou la pointe d'un geste, passe SOUS la barre,
  *     la barre se REPLIE en pastille « S ▴ », posée hors des poignées de la
- *     boîte (`placerPastille`). Un clic la rouvre ; elle revient d'elle-même
+ *     boîte (`placerPastille`). Un clic la rouvre, pour toute la vie de la
+ *     sélection (A92, `barreRouverte`) ; elle revient d'elle-même
  *     quand la place se libère (Échap, la sélection déplacée, le geste fini).
  *     La pastille est l'indicateur, le clic et la place libre sont ses sorties
  *     (règle UX de Reda).
@@ -9338,7 +9346,11 @@ function syncBarreGeste(): void {
   if (!geste) barreBandeGeste = false
   else if (boite || pointeurSousBarre()) barreBandeGeste = true
   const cause = barreBandeGeste || boite
-  if (!cause) barreRouverte = false
+  // Le loquet de la pastille vit avec la SÉLECTION (A92), pas avec la bande : une
+  // frame sans cause (la boîte sortie par un ↻45°, un recadrage) ne le fait plus
+  // tomber. `clearSelection` le remet à faux ; ici, la sélection vidée sans elle
+  // (suppression, gomme au trait).
+  if (sabotageBarre.loquetFrame ? !cause : !hasSelection()) barreRouverte = false
   const replier = cause && !barreRouverte
   let vientDePlier = false
   if (replier !== barreRepliee) {
@@ -19476,6 +19488,10 @@ function clearSelection(): void {
   for (const s of [...selected]) untintSelected(s)
   selected.clear()
   selGeomEpoch++ // la sélection se vide : la boîte n'existe plus (garde N28)
+  // Le loquet de la pastille (A92) meurt avec SA sélection : la suivante, même
+  // née dans la même tâche (un tap sur un autre trait), repart de l'anti-vol.
+  // Déclaré au-dessus de `tools.install` (leçon n°11).
+  barreRouverte = false
   selOriginal.clear()
   // Le cycle « Select Behind » meurt avec la sélection : Échap, changement
   // d'outil, ⌘Z, clic dans le vide repartent tous du DESSUS de la pile. Sans
@@ -37801,6 +37817,8 @@ app.ticker.add(
   /** Contre-preuves du rendu des images (cf. `sabotageImage`). */
   imageSabotage: sabotageImage,
   sabotageA90,
+  /** Contre-preuve du loquet de la pastille (A92, cf. `sabotageBarre`). */
+  barreSabotage: sabotageBarre,
   /**
    * LE CROCHET DE BANC DE L'IMAGE (calque-image T2) — pose un OBJET image, faute
    * de geste d'insertion (T5). Il passe par le SEUL jumeau de naissance

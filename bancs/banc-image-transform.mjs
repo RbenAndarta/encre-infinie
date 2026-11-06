@@ -22,8 +22,13 @@
  *  V. LE VERROU DE CALQUE : un tap sur la photo d'un calque verrouillé ne prend
  *     rien et le DIT (déjà vrai avant T6 — garde du calque actif au posé : ce cas
  *     garde l'acquis, comme N et X, que T2/T3 tenaient déjà).
- * Contre-preuves (`__encre.imageSabotage`) : `piocheOpaque`, `lassoCoinsSeuls`.
- * Témoin : `ENCRE_URL_TEMOIN` (cd0407e, sans T6) — doit être ROUGE.
+ *  A92. LA BARRE ROUVERTE TIENT : pendant les 50 taps de N, la boîte entre dans la
+ *     bande basse et en sort à chaque ↻45° — rouverte UNE fois à la pastille, la
+ *     barre ne se replie plus sous le doigt (≤ 1 dépliage) ; aucun clic de barre
+ *     n'est rejoué (un rejeu masquait le défaut : il est compté comme un échec).
+ * Contre-preuves : `__encre.imageSabotage` (`piocheOpaque`, `lassoCoinsSeuls`),
+ * `__encre.barreSabotage.loquetFrame` (l'ancien loquet d'une frame).
+ * Témoin : `ENCRE_URL_TEMOIN` — cd0407e (sans T6) pour T6, e10bd01 pour A92 — ROUGE.
  *
  * Usage : ENCRE_URL=http://127.0.0.1:PORT/ [ENCRE_URL_TEMOIN=…] node bancs/banc-image-transform.mjs
  */
@@ -122,8 +127,11 @@ async function lasso(page, cdp, pts) {
 }
 /** Un bouton de la barre de Transformation — `false` s'il n'existe pas (témoin). */
 let erreurBouton = ''
-/** Clics de barre qu'un repli intempestif a fait rater (anti-vol, cf. `bouton`). */
-let replisAvantClic = 0
+/** Barre trouvée REPLIÉE avant un clic (la pastille a dû la rouvrir) — A92. */
+let depliages = 0
+/** Clics de barre ratés : AUCUN rejeu dans ce banc (A92 — un rejeu masquait le repli). */
+let clicsRates = 0
+const barreRepliee = (page) => page.evaluate(() => document.getElementById('selection-bar')?.classList.contains('repliee') === true)
 async function bouton(page, id) {
   if ((await page.$(`#${id}`)) === null) {
     erreurBouton = `${id} absent du DOM`
@@ -134,30 +142,16 @@ async function bouton(page, id) {
   // mesuré : le clic de Playwright attend alors 30 s. La main, elle, attend la fin
   // du toast ; le banc l'éteint.
   await page.evaluate(() => document.getElementById('toast')?.classList.remove('visible'))
-  // LA BARRE SE REPLIE PARFOIS ENTRE LE DÉPLIAGE ET LE CLIC (anti-vol, U11 —
-  // mesuré à ×10¹², une exécution sur deux : « element is not visible ») : le
-  // loquet `barreRouverte` retombe dès qu'une frame voit la cause disparaître.
-  // Défaut ANTÉRIEUR à T6, signalé à part ; le banc réessaie (4 × 3 s) et compte.
-  page.setDefaultTimeout(3000)
-  let derniere = null
+  if (await barreRepliee(page)) depliages++
+  // UN SEUL ESSAI (A92) : la barre rouverte par la pastille ne se replie plus
+  // sous le doigt — un clic raté est un échec, compté, jamais rejoué.
+  page.setDefaultTimeout(5000)
   try {
-    for (let k = 0; k < 4; k++) {
-      try {
-        await cliquerBarreSelection(page, id)
-        await frame(page, 3)
-        if (k > 0) replisAvantClic += k
-        return true
-      } catch (e) {
-        derniere = e
-        await page.evaluate(() => document.getElementById('toast')?.classList.remove('visible'))
-      }
-    }
-  } finally {
-    page.setDefaultTimeout(30000)
-  }
-  try {
-    throw derniere
+    await cliquerBarreSelection(page, id)
+    await frame(page, 3)
+    return true
   } catch (e) {
+    clicsRates++
     const sur = await page.evaluate((k) => {
       const b = document.getElementById(k)
       const r = b.getBoundingClientRect()
@@ -168,6 +162,8 @@ async function bouton(page, id) {
     const journal = String(e?.message ?? e).split('\n').filter((l) => /intercept|visible|stable|enabled|waiting for|locator/.test(l)).slice(0, 5).join(' | ')
     erreurBouton = `${id} : ${String(e?.message ?? e).split('\n')[0]} · ${journal} · ${JSON.stringify(sur)}`
     return false
+  } finally {
+    page.setDefaultTimeout(30000)
   }
 }
 
@@ -187,7 +183,12 @@ async function phaseN(j, page, cdp, tag) {
   const sel = await selection(page)
   const pas0 = await page.evaluate(() => window.__encre.history.done.length)
   let ok = sel.includes(p.id)
+  // A92 : le cadre de 384 × 288 au centre ENTRE dans la bande à 45° et en SORT à
+  // 0° — chaque ↻45° le fait aller et venir. Rouverte une fois par la pastille,
+  // la barre doit tenir les 50 taps.
+  const d0 = depliages
   for (let k = 0; k < 50 && ok; k++) ok = await bouton(page, k === 24 || k === 49 ? 'btn-sel-fliph' : 'btn-sel-rot45')
+  const nDepl = depliages - d0
   const i1 = await image(page, p.id)
   const pas1 = await page.evaluate(() => window.__encre.history.done.length)
   await page.keyboard.press('Escape')
@@ -197,6 +198,8 @@ async function phaseN(j, page, cdp, tag) {
   let pire = 0
   for (let k = 0; k < avant.length; k += 4) for (let c = 0; c < 3; c++) pire = Math.max(pire, Math.abs(avant[k + c] - apres[k + c]))
   const dm = Math.max(...i1.m.map((v, k) => Math.abs(v / i1.m[8] - i0.m[k] / i0.m[8])), Math.abs(i1.originX - i0.originX), Math.abs(i1.originY - i0.originY))
+  j.cas(`${tag} · A92 · la barre rouverte UNE fois à la pastille tient les 50 taps (la boîte sort de la bande et y revient à chaque ↻45°)`, '≤ 1 dépliage',
+    { depliages: nDepl, boutons: ok }, ok && nDepl <= 1)
   j.cas(`${tag} · N · 50 transformations (48 × ↻45°, 2 × Retourner H) ≡ l'identité : pixels ≤ 1/255, matrice à 1e−9`, '≤ 1 · < 1e−9 · 50 pas',
     { selection: sel, boutons: ok, pire, dm: +dm.toExponential(2), pas: pas1 - pas0 }, ok && pire <= 1 && dm < 1e-9 && pas1 - pas0 === 50)
   for (let k = 0; k < 50; k++) await page.keyboard.press('Meta+z')
@@ -210,6 +213,29 @@ async function phaseN(j, page, cdp, tag) {
     ok && bits(i2.m) === bits(i0.m) && i2.originX === i0.originX && i2.originY === i0.originY && i2.drawZoom === i0.drawZoom &&
       bits(i3.m) === bits(i1.m) && i3.originX === i1.originX && i3.originY === i1.originY)
   await api(page, 'historique.annuler')
+}
+
+/** CONTRE-PREUVE A92 : l'ancienne règle (`loquetFrame`) — le loquet tombe à la
+ * première frame où la boîte est sortie de la bande, et le ↻45° suivant replie la
+ * barre : il faut la rouvrir un tap sur deux. */
+async function phaseLoquetCP(j, page, cdp) {
+  await vue(page, 500, 400, 1)
+  const r = await importer(page, IMG_N, 'N-cp.png')
+  const p = await poser(page, { img: r.img, m: [1.5, 0, -192, 0, 1.5, -144, 0, 0, 1], ox: 500, oy: 400, drawZoom: 1 })
+  await dodo(300)
+  await frame(page, 4)
+  await page.evaluate(() => { window.__encre.barreSabotage.loquetFrame = true })
+  await pourDesigner(page)
+  await tap(page, cdp, 640, 400)
+  const d0 = depliages
+  let ok = true
+  for (let k = 0; k < 8 && ok; k++) ok = await bouton(page, 'btn-sel-rot45')
+  const n = depliages - d0
+  await page.evaluate(() => { window.__encre.barreSabotage.loquetFrame = false })
+  await page.keyboard.press('Escape')
+  await frame(page, 3)
+  j.cas('CP · loquetFrame : la barre rouverte une fois tient 8 ↻45°', '≤ 1 dépliage', { depliages: n, boutons: ok }, ok && n <= 1, { contrePreuve: true })
+  void p
 }
 
 async function phaseX(j, page, cdp, tag) {
@@ -274,7 +300,13 @@ async function inserer(page, nom) {
   await page.setInputFiles('#act-image-fichier-entree', [{ name: nom, mimeType: 'image/png', buffer: IMG_A }])
   for (let k = 0; k < 80; k++) {
     const ids = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted && s.forme === 'image').map((s) => s.id))
-    if (ids.length > n0) return ids.at(-1)
+    if (ids.length > n0) {
+      // La photo neuve, aux 2/3 de la vue, passe sous la barre : l'anti-vol la
+      // replie à la frame SUIVANTE (sélection neuve, loquet à faux — voulu). Le
+      // banc lit l'état de la barre APRÈS ce repli, comme l'œil qui va cliquer.
+      await frame(page, 4)
+      return ids.at(-1)
+    }
     await dodo(100)
   }
   return null
@@ -422,6 +454,8 @@ async function phaseV(j, page, cdp, tag, idP) {
 /* ───────────────────────────── l'exécution ───────────────────────────── */
 
 async function jouerSur(j, base, tag, temoin) {
+  depliages = 0
+  clicsRates = 0
   const s = await ouvrir({ base, w: W, h: H, query: '?seed=1' })
   const { page, cdp } = s
   const erreurs = []
@@ -434,11 +468,13 @@ async function jouerSur(j, base, tag, temoin) {
     const idP = await phaseP(j, page, cdp, tag)
     await phaseL(j, page, cdp, tag)
     await phaseV(j, page, cdp, tag, idP)
+    if (temoin) j.cas(`${tag} · A92 · aucun clic de barre raté, SANS rejeu`, '0', clicsRates, clicsRates === 0)
     if (!temoin) {
       await phaseP(j, page, cdp, tag, true)
       await phaseL(j, page, cdp, tag, true)
       j.cas(`${tag} · console sans erreur`, '0', erreurs.length ? erreurs.slice(0, 3).join(' | ') : '0', erreurs.length === 0)
-      j.note(`barre repliée entre dépliage et clic (anti-vol, défaut antérieur signalé) : ${replisAvantClic} clic(s) rejoué(s)`)
+      await phaseLoquetCP(j, page, cdp)
+      j.cas(`${tag} · A92 · aucun clic de barre raté, SANS rejeu`, '0', clicsRates, clicsRates === 0)
     }
   } finally {
     await s.fermer()
