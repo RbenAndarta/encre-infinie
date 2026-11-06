@@ -267,6 +267,23 @@ function clipBoite(src: Float64Array, n: number, x0: number, y0: number, x1: num
   return n
 }
 
+/** Le tampon de `texelEn`, à LUI seul : la pioche peut tomber pendant une pose. */
+const GI = new Float64Array(9)
+
+/**
+ * LE TEXEL SOUS UN POINT (calque-image T6, la pioche) — `(x, y)` en px de DESSIN
+ * relatifs à l'origine de l'image, `sortie` reçoit `(u, v)` en texels d'ORIGINAL
+ * par l'inverse de `m`. `false` : homographie singulière, ou point derrière l'œil.
+ */
+export function texelEn(m: Float64Array, x: number, y: number, sortie: number[]): boolean {
+  if (!inverser3(m, GI)) return false
+  const q = GI[6]! * x + GI[7]! * y + GI[8]!
+  if (!(q !== 0) || !Number.isFinite(q)) return false
+  sortie[0] = (GI[0]! * x + GI[1]! * y + GI[2]!) / q
+  sortie[1] = (GI[3]! * x + GI[4]! * y + GI[5]!) / q
+  return Number.isFinite(sortie[0]!) && Number.isFinite(sortie[1]!)
+}
+
 /** Valeurs singulières d'une 2 × 2 [[a, b], [c, d]] — [min, max]. */
 function singulieres(a: number, b: number, c: number, d: number, sortie: number[]): void {
   const s = a * a + b * b + c * c + d * d

@@ -1,7 +1,7 @@
 import type { BlendKind, LayerRec } from './layers'
 import type { MasqueTrait } from './fx'
 import type { BrushOptions } from './tessellate'
-import type { RegionTrait } from './types'
+import type { FiltreImage, RegionTrait } from './types'
 
 /** Géométrie complète d'un objet — un trait ou un aplat (pot de peinture, T2),
  * discriminés comme leurs enregistrements (`forme`). Undo = re-swap des
@@ -123,6 +123,9 @@ export type HistoryOp =
    * les deux commandes ne verrouillent QUE ce qui ne l'était pas et ne
    * libèrent QUE ce qui l'était, donc l'état d'avant est constant sur `ids`. */
   | { type: 'lock'; ids: number[]; to: boolean }
+  /** INTERPOLATION d'images (calque-image T6, TR6) : le filtre de RENDU de chaque
+   * image, avant et après — non destructif, les texels ne bougent pas. */
+  | { type: 'image-filtre'; ids: number[]; before: FiltreImage[]; after: FiltreImage[] }
   | { type: 'layer-add'; rec: LayerRec; index: number }
   | { type: 'layer-delete'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-move'; from: number; to: number }
@@ -216,6 +219,8 @@ export interface HistoryHooks {
   applyColors(ids: Uint32Array, colors: Uint32Array): void
   /** Pose ou retire le verrou d'OBJET (T15). */
   applyLocks(ids: number[], to: boolean): void
+  /** Pose le filtre de rendu d'images (calque-image T6). */
+  applyFiltres(ids: number[], filtres: FiltreImage[]): void
   /** Vide la sélection : une découpe annulée/rétablie change l'identité des
    * traits, donc toute sélection qui les référençait devient un mensonge. */
   clearSelection(): void
@@ -600,6 +605,10 @@ export class History {
       case 'lock':
         this.hooks.applyLocks(op.ids, inverse ? !op.to : op.to)
         break
+      case 'image-filtre':
+        // La sélection SURVIT : le filtre ne change l'identité de rien.
+        this.hooks.applyFiltres(op.ids, inverse ? op.before : op.after)
+        break
       case 'arrange':
         // La sélection SURVIT, contrairement à `split`/`join` : Arrange ne
         // change l'identité d'aucun trait, seulement sa place dans la pile —
@@ -776,6 +785,8 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
       return 'Couleur'
     case 'lock':
       return op.to ? 'Verrouillage' : 'Déverrouillage'
+    case 'image-filtre':
+      return 'Interpolation'
     case 'layer-add':
       return 'Nouveau calque'
     case 'layer-delete':

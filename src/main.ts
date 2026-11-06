@@ -544,7 +544,7 @@ import {
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
-  DEBUTS_QUAD, anneauImage, bornesImage, composerHomographie, composerLineaire, normaliserHomographie,
+  DEBUTS_QUAD, anneauImage, bornesImage, coinsImage, texelEn, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
 import { COTE_MAX_NIVEAU, MailleImage, REGIME_NAVIGATION, coteNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement } from './images/rendu'
@@ -1581,6 +1581,10 @@ const sabotageImage = {
   /** Garde T5, passe 2 : l'insertion ne refuse plus le document en cours d'OUVERTURE. Lu
    * avant que `__encre` n'existe : un script de banc le pose sur `globalThis` avant l'app. */
   insertionPendantOuverture: (globalThis as { __encreSabotageOuverture?: boolean }).__encreSabotageOuverture === true,
+  /** T6 : la pioche ignore la transparence (le quadrilatère entier prend le tap). */
+  piocheOpaque: false,
+  /** T6 : le lasso juge une image sur ses coins seuls (deux sur quatre, l'ancienne règle). */
+  lassoCoinsSeuls: false,
 }
 /**
  * L'ÉPOQUE DU DOCUMENT (garde T5, bloquant) — incrémentée par `viderDocument`
@@ -9096,6 +9100,8 @@ function syncSelectionBar(): void {
   syncSimplify()
   // Le grisé « à cheval » (B13) suit la sélection par la même porte.
   syncChevalBoite()
+  // Les boutons propres aux photos (calque-image T6), par la même porte.
+  majBoutonsImage()
   const sel = hasSelection()
   // La barre vit sous l'OUTIL de sélection (pour ses onglets de mode) ou avec
   // une sélection (pour ses actions). Appelée aussi au changement d'outil —
@@ -12029,6 +12035,7 @@ const historyHooks: HistoryHooks = {
     }
     peindreCouleurs(layerId, ids, colors, ids.length, true)
   },
+  applyFiltres: (ids, filtres) => poserFiltres(ids, filtres),
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
   // le calque est restauré avant les traits qui en dépendent.
   layerRestore: (rec, index) => {
@@ -13247,6 +13254,27 @@ function appliquerGomme(plan: PlanGomme): number {
   return groups.length + plan.avales.length
 }
 
+/**
+ * CE POINT D'UNE PHOTO EST-IL TRANSPARENT ? (calque-image T6, la pioche) — `(lx, ly)`
+ * en px de dessin de l'image. Lu dans la VIGNETTE (la seule copie CPU d'une image,
+ * T3b : ≤ 256 px de côté, prémultipliée) au texel le plus proche — la précision de
+ * la vignette, nommée : au bord d'un détourage, à ±(côté / 256) texels près. Une
+ * photo opaque, une photo sans vignette encore, ou un point hors de l'image :
+ * faux (le quadrilatère décide, comme avant).
+ */
+function texelTransparent(s: ImageRec, lx: number, ly: number): boolean {
+  const fiche = magasin.fiche(s.img)
+  if (fiche === null || fiche.opaque) return false
+  const v = residenceOuverte().entree(s.img, s.w, s.h).vignette
+  if (v === null || v.copie === null) return false
+  if (!texelEn(s.m, lx, ly, TEXEL_PIOCHE)) return false
+  const x = Math.floor((TEXEL_PIOCHE[0]! * v.lw) / s.w)
+  const y = Math.floor((TEXEL_PIOCHE[1]! * v.lh) / s.h)
+  if (x < 0 || y < 0 || x >= v.lw || y >= v.lh) return false
+  return v.copie[(y * v.lw + x) * 4 + 3]! < 128
+}
+const TEXEL_PIOCHE = [0, 0]
+
 function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): boolean {
   const lx = (wx - s.originX) * s.drawZoom
   const ly = (wy - s.originY) * s.drawZoom
@@ -13261,7 +13289,12 @@ function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): bool
   // de T6 lira la transparence du texel) — l'anneau d'un aplat à quatre sommets.
   // Jamais la gomme au trait (`eraseAt` l'écarte avant) : un tableau neuf par
   // appel ne coûte qu'au TAP de la pioche.
-  if (s.forme === 'image') return disqueToucheAnneaux(lx, ly, rWorld * s.drawZoom, anneauImage(s.m, s.w, s.h), DEBUTS_QUAD)
+  if (s.forme === 'image') {
+    if (!disqueToucheAnneaux(lx, ly, rWorld * s.drawZoom, anneauImage(s.m, s.w, s.h), DEBUTS_QUAD)) return false
+    // SENSIBLE À LA TRANSPARENCE (calque-image T6) : sur une photo détourée, un tap
+    // sur un texel transparent (α < ½) passe à ce qui est dessous.
+    return sabotageImage.piocheOpaque || !texelTransparent(s, lx, ly)
+  }
   // Un MORCEAU À RÉGION (coupe exacte) n'est pas touché là où sa région le cache : la
   // gomme au trait et la pioche ne doivent pas le prendre en passant sur le trou
   // (le centre de la pointe fait foi ; les bords exacts sont la tranche 3).
@@ -15122,16 +15155,34 @@ function selectByLasso(poly: number[]): void {
       const oyA = camera.ecrY
       const cA = camera.cosA
       const snA = camera.sinA
-      const anneau = s.forme === 'aplat' ? s.anneaux : anneauImage(s.m, s.w, s.h)
-      const fin = s.forme === 'aplat' ? s.debutsAnneaux[1]! : 4
-      let dedans = 0
-      for (let i = 0; i < fin; i++) {
-        const lx = anneau[i * 2]!
-        const ly = anneau[i * 2 + 1]!
+      const dans = (lx: number, ly: number): boolean => {
         const px = oxA + scA * (lx * cA - ly * snA)
         const py = oyA + scA * (lx * snA + ly * cA)
-        if (px >= polyX0 && px <= polyX1 && py >= polyY0 && py <= polyY1 && pointInPoly(px, py, poly)) dedans++
+        return px >= polyX0 && px <= polyX1 && py >= polyY0 && py <= polyY1 && pointInPoly(px, py, poly)
       }
+      if (s.forme === 'image') {
+        // UNE IMAGE (calque-image T6, spec § 1.4) : prise ENTIÈRE si son CENTRE est
+        // dans le lasso, ou au moins la moitié de son QUADRILATÈRE — l'aire mesurée
+        // sur 5 × 5 points répartis en texels (25 tests, au relâché du lasso).
+        const m = s.m
+        const point = (u: number, v: number): boolean => {
+          const q = m[6]! * u + m[7]! * v + m[8]!
+          return dans((m[0]! * u + m[1]! * v + m[2]!) / q, (m[3]! * u + m[4]! * v + m[5]!) / q)
+        }
+        if (sabotageImage.lassoCoinsSeuls) {
+          const coins = +point(0, 0) + +point(s.w, 0) + +point(s.w, s.h) + +point(0, s.h)
+          if (coins * 2 >= 4) tintSelected(s)
+          continue
+        }
+        let dedans = 0
+        for (let i = 0; i < 5; i++) for (let k = 0; k < 5; k++) if (point(((i + 0.5) * s.w) / 5, ((k + 0.5) * s.h) / 5)) dedans++
+        if (point(s.w / 2, s.h / 2) || dedans * 2 >= 25) tintSelected(s)
+        continue
+      }
+      const anneau = s.anneaux
+      const fin = s.debutsAnneaux[1]!
+      let dedans = 0
+      for (let i = 0; i < fin; i++) if (dans(anneau[i * 2]!, anneau[i * 2 + 1]!)) dedans++
       if (dedans * 2 >= fin) tintSelected(s)
       continue
     }
@@ -22041,6 +22092,177 @@ function flipSelection(horizontal: boolean): void {
     // Décision écrite plutôt que déduite du fait que `phi` valait 0 avant la T17.
     phi: 0,
   })
+}
+
+/**
+ * LA BOÎTE ÉCRAN DE LA SÉLECTION (calque-image T6) — l'AABB, en px de la vue, de
+ * ce que la sélection montre : les quatre coins EXACTS d'une image (son
+ * quadrilatère), la boîte d'encre des autres objets, chacun ramené à l'écran par
+ * son nœud. `null` : sélection vide, ou à cheval sur deux nœuds (pas de geste
+ * unique, cf. `ndCommun`).
+ */
+function boiteEcranSelection(): { x0: number; y0: number; x1: number; y1: number; nd: number } | null {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  let nd = -2
+  const c = [0, 0, 0, 0, 0, 0, 0, 0]
+  const voir = (wx: number, wy: number, n: number): void => {
+    if (!camera.noeudVersEcran(wx, wy, n)) return
+    if (camera.ecrX < x0) x0 = camera.ecrX
+    if (camera.ecrX > x1) x1 = camera.ecrX
+    if (camera.ecrY < y0) y0 = camera.ecrY
+    if (camera.ecrY > y1) y1 = camera.ecrY
+  }
+  for (const s of selected) {
+    if (s.deleted) continue
+    const n = s.nd ?? 0
+    if (nd === -2) nd = n
+    else if (nd !== n) return null
+    if (s.forme === 'image') {
+      coinsImage(s.m, s.w, s.h, c)
+      for (let k = 0; k < 4; k++) voir(s.originX + c[2 * k]! / s.drawZoom, s.originY + c[2 * k + 1]! / s.drawZoom, n)
+    } else {
+      voir(s.wx0, s.wy0, n)
+      voir(s.wx1, s.wy0, n)
+      voir(s.wx1, s.wy1, n)
+      voir(s.wx0, s.wy1, n)
+    }
+  }
+  return nd < 0 || !(x1 > x0) || !(y1 > y0) ? null : { x0, y0, x1, y1, nd }
+}
+
+/**
+ * AJUSTER À L'ÉCRAN (calque-image T6, Fit to Screen de Procreate) — la sélection
+ * REMPLIT la vue : Magnétisme allumé, proportions gardées (elle touche deux bords) ;
+ * éteint, étirée aux quatre bords. Une transformation comme les autres
+ * (`applyTransformOp`, un pas d'annulation, composée dans la matrice d'une image —
+ * jamais rééchantillonnée), dans les axes de l'ÉCRAN : sous un canevas tourné,
+ * l'échelle non uniforme suit la boîte (`phi`) alignée sur la vue.
+ */
+function ajusterSelectionALEcran(): void {
+  materializeSelection(false, true)
+  const b = boiteEcranSelection()
+  if (b === null) {
+    sealPendingSplitOp()
+    if (hasSelection()) toast('Ajuster à l’écran : la sélection est à cheval sur deux profondeurs de zoom')
+    return
+  }
+  let kx = camera.viewW / (b.x1 - b.x0)
+  let ky = camera.viewH / (b.y1 - b.y0)
+  if (magnetisme) kx = ky = Math.min(kx, ky)
+  if (!camera.ecranVersNoeud((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, b.nd)) return
+  const px = camera.ptX
+  const py = camera.ptY
+  if (!camera.ecranVersNoeud(camera.viewW / 2, camera.viewH / 2, b.nd)) return
+  applyTransformOp({ pivotX: px, pivotY: py, theta: 0, sx: kx, sy: ky, tx: camera.ptX - px, ty: camera.ptY - py, phi: kx === ky ? 0 : -camera.angle })
+}
+
+/**
+ * TAILLE RÉELLE (calque-image T6) — UNE photo sélectionnée, ramenée à « un texel
+ * d'original = un pixel MACHINE » au zoom courant, autour de son centre. L'échelle
+ * actuelle se lit sur la matrice au CENTRE (moyenne géométrique des deux axes, en
+ * px de la vue par texel) : exacte pour une image affine, au centre seulement pour
+ * une image distordue (limite nommée).
+ */
+function tailleReelleImage(): void {
+  materializeSelection(false, true)
+  let im: ImageRec | null = null
+  for (const s of selected) if (!s.deleted && s.forme === 'image') im = s
+  if (im === null || selected.size !== 1) {
+    sealPendingSplitOp()
+    toast('Taille réelle : sélectionne une seule photo')
+    return
+  }
+  const s = im
+  const nd = s.nd ?? 0
+  if (!camera.poserVue(nd)) return
+  const m = s.m
+  const pt = (u: number, v: number): [number, number] => {
+    const q = m[6]! * u + m[7]! * v + m[8]!
+    return [s.originX + (m[0]! * u + m[1]! * v + m[2]!) / q / s.drawZoom, s.originY + (m[3]! * u + m[4]! * v + m[5]!) / q / s.drawZoom]
+  }
+  const c = pt(s.w / 2, s.h / 2)
+  const a = pt(s.w / 2 + 1, s.h / 2)
+  const d = pt(s.w / 2, s.h / 2 + 1)
+  const aire = Math.abs((a[0] - c[0]) * (d[1] - c[1]) - (a[1] - c[1]) * (d[0] - c[0]))
+  const actuel = Math.sqrt(aire) * camera.vueZoom
+  if (!(actuel > 0) || !Number.isFinite(actuel)) return
+  const k = 1 / app.renderer.resolution / actuel
+  applyTransformOp({ pivotX: c[0], pivotY: c[1], theta: 0, sx: k, sy: k, tx: 0, ty: 0, phi: 0 })
+}
+
+/**
+ * INTERPOLATION (calque-image T6, TR6) — le filtre de RENDU des photos de la
+ * sélection passe au suivant (Lisse → Net → Bicubique → Lisse), toutes au même,
+ * celui qui suit le filtre de la première. Non destructif : les texels ne bougent
+ * pas, le shader lit `filtre` à chaque pose. Un pas d'annulation.
+ */
+function interpolationSuivante(): void {
+  const ids: number[] = []
+  const before: FiltreImage[] = []
+  for (const s of imagesDuDoc) {
+    if (!selected.has(s)) continue
+    ids.push(s.id)
+    before.push(s.filtre)
+  }
+  if (ids.length === 0) {
+    toast('Interpolation : la sélection ne porte aucune photo')
+    return
+  }
+  const suivant: FiltreImage = before[0] === 'lisse' ? 'net' : before[0] === 'net' ? 'bicubique' : 'lisse'
+  const after = ids.map(() => suivant)
+  poserFiltres(ids, after)
+  history.push({ type: 'image-filtre', ids, before, after })
+}
+
+/** L'ÉCRIVAIN du filtre d'images (le geste et l'historique) : le document, le
+ * disque, les tuiles qui l'ont cuit, la vignette du calque, le bouton. */
+function poserFiltres(ids: readonly number[], filtres: readonly FiltreImage[]): void {
+  for (let k = 0; k < ids.length; k++) {
+    const s = strokes[ids[k]!]
+    if (s === undefined || s.forme !== 'image' || s.deleted) continue
+    s.filtre = filtres[k]!
+    persist.markDirty(s.id)
+    stack.touch(s.layerId)
+    // La recuisson DOUCE (T4) : la tuile garde l'ancien filtre jusqu'à son
+    // remplacement en place — jamais un trou de couverture pour un réglage.
+    if ((s.nd ?? 0) === 0) tiles.rafraichir(s, 1)
+  }
+  majBoutonsImage()
+  camera.dirty = true
+}
+
+/**
+ * LES BOUTONS PROPRES AUX PHOTOS (calque-image T6) : « Taille réelle » pour UNE
+ * photo seule, « Interpolation » dès qu'une photo est sélectionnée, avec le filtre
+ * de la première. Appelée par `syncSelectionBar` — donc depuis `clearSelection`,
+ * pendant l'installation des outils (n°11) : rien d'autre que `selected`,
+ * `imagesDuDoc` et le DOM. O(images du document) ≤ 128, jamais O(sélection).
+ */
+function majBoutonsImage(): void {
+  let premiere: ImageRec | null = null
+  let n = 0
+  for (const s of imagesDuDoc) {
+    if (!selected.has(s)) continue
+    n++
+    premiere ??= s
+  }
+  const tr = document.getElementById('btn-sel-taille-reelle')
+  // Écritures DOM CONDITIONNELLES (garde T6) : `syncSelectionBar` tombe dans le
+  // pointermove du seuil de la sélection Automatique — jamais de reflow à vide.
+  const trCache = !(n === 1 && selected.size === 1)
+  if (tr !== null && tr.hidden !== trCache) tr.hidden = trCache
+  const it = document.getElementById('btn-sel-interpolation')
+  if (it !== null) {
+    if (it.hidden !== (premiere === null)) it.hidden = premiere === null
+    if (premiere !== null) {
+      const f = premiere.filtre
+      const t = `Interpolation : ${f === 'net' ? 'Net' : f === 'bicubique' ? 'Bicubique' : 'Lisse'}`
+      if (it.textContent !== t) it.textContent = t
+    }
+  }
 }
 
 /**
@@ -29104,6 +29326,10 @@ for (const [bid, fn] of [
   ['btn-sel-couper', () => copySelectionToNewLayer(true)],
   ['btn-sel-fliph', () => flipSelection(true)],
   ['btn-sel-flipv', () => flipSelection(false)],
+  // Calque-image T6 : Ajuster à l'écran, Taille réelle, Interpolation.
+  ['btn-sel-ajuster', () => ajusterSelectionALEcran()],
+  ['btn-sel-taille-reelle', () => tailleReelleImage()],
+  ['btn-sel-interpolation', () => interpolationSuivante()],
   // Modes de transformation (T17), dérivés de `XFORM_MODES` — jamais réénumérés
   // (leçon n°79) : Distort n'ajoutera qu'une ligne à la donnée et son onglet.
   ...XFORM_MODES.map((m) => [`btn-xform-${m.id}`, () => setXformMode(m.id)] as [string, () => void]),

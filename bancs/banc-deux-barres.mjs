@@ -66,7 +66,10 @@ const AVANT = [
 const NOUVEAUX = ['btn-sel-valider', 'btn-sel-annuler', 'btn-sel-plus', 'btn-sel-zone',
   // TB (bloc 7) : Ciseaux et Cutter descendus de la barre du haut, mêmes ids
   // (`banc:barre-haut` prouve qu'ils n'y sont plus et qu'ils s'activent ici).
-  'btn-ciseaux', 'btn-cutter']
+  'btn-ciseaux', 'btn-cutter',
+  // Calque-image T6 : Ajuster à l'écran (toujours là sous V), Taille réelle et
+  // Interpolation (montrés seulement avec une photo dans la sélection).
+  'btn-sel-ajuster', 'btn-sel-taille-reelle', 'btn-sel-interpolation']
 
 /** Le recensement complet de `#selection-bar`, par NOM. Un bouton ajouté à la
  * barre sans passer par ici se nomme au cas 1 au lieu de faire tomber un
@@ -258,7 +261,7 @@ await jouer('BANC DEUX BARRES — une barre par outil, l’ancien modal en préf
       const manquants = ATTENDUS.filter((k) => !inventaire.includes(k))
       const inconnus = inventaire.filter((k) => !ATTENDUS.includes(k))
       const arrivees = NOUVEAUX.filter((k) => inventaire.includes(k))
-      j.cas('1 · les 35 boutons d’avant sont TOUS là, plus les 6 arrivées (Valider, Annuler, Plus, Zone ; Ciseaux, Cutter de la TB) — et AUCUN inconnu',
+      j.cas(`1 · les ${AVANT.length} boutons d’avant sont TOUS là, plus les ${NOUVEAUX.length} arrivées (Valider, Annuler, Plus, Zone ; Ciseaux, Cutter de la TB ; Ajuster, Taille réelle, Interpolation de T6) — et AUCUN inconnu`,
         `${AVANT.length} + ${NOUVEAUX.length} = ${ATTENDUS.length}, aucun id perdu, aucun id de trop`,
         { dom: inventaire.length, manquants, inconnus, arrivees },
         inventaire.length === ATTENDUS.length && manquants.length === 0
