@@ -1365,7 +1365,7 @@ export class LayerStack {
    */
   extraireRacineVerrouillee(layerId: number, frame: Rectangle, resolution: number): Texture | null {
     const sc = this.byId.get(layerId)
-    if (sc === undefined || !this.verrouille(layerId)) return null
+    if (sc === undefined || (!this.verrouille(layerId) && !this.extractionGardee)) return null
     const w = Math.max(frame.width, 1 / resolution) | 0
     const h = Math.max(frame.height, 1 / resolution) | 0
     const rt = (this.cibleExtraction ??= new RenderTarget({
@@ -1378,6 +1378,13 @@ export class LayerStack {
     return new Texture({ source: rt.colorTexture })
   }
   private cibleExtraction: RenderTarget | null = null
+  /**
+   * COUPE EXACTE (tranche 1, `?coupe=exacte`) : TOUTE racine s'extrait par la cible
+   * gardée. Un morceau à région se borne par le stencil ; dans la cible de Pixi,
+   * sans stencil, son marqueur l'éteindrait (`src/coupe-exacte.ts`) et la vignette
+   * le perdrait. Faux hors drapeau : l'extraction d'avant, au bit.
+   */
+  extractionGardee = false
 
   /** Une vignette : par la cible gardée si la racine est verrouillée, sinon par Pixi. */
   private extraireCanvas(sc: LayerScene, frame: Rectangle, resolution: number): HTMLCanvasElement {

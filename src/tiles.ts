@@ -1898,6 +1898,10 @@ export class TileField {
     // en champ lointain, la sélection ne se verrait plus (pendant exact de la
     // leçon n°45). Même règle que `deleted`, que l'index spatial exclut déjà.
     if (rec.previewSplit) return 0
+    // MORCEAU À RÉGION (coupe exacte, tranche 1) : la tuile ne sait pas encore les
+    // régions (tranche 4) — cuit, il montrerait le PARENT ENTIER (encre fantôme,
+    // n°48). Il reste sur son mesh, monté dans les deux branches de la vue.
+    if (rec.forme === undefined && rec.region !== undefined) return 0
     // calque masqué : le trait n'existe pas dans le champ lointain
     const layerAlpha = this.layerInfo.alpha(rec.layerId)
     if (layerAlpha <= 0) return 0

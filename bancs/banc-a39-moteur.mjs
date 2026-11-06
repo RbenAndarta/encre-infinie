@@ -87,7 +87,16 @@ import { choisirModeSelection, choisirOutil, obstacle, recharger, reglerMagnetis
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
 /** `?seed=1` : UN trait synthétique hors vue ET la persistance coupée. */
-const SEMIS = '?seed=1'
+/**
+ * LA COUPE EXACTE (tranche 1) : `A39_COUPE=exacte` allume le drapeau
+ * `?coupe=exacte`. `A39_PRODUCTEUR=api` (tranche 1a, avant les gestes) remplace le
+ * geste du lasso par la porte de banc `__encre.coupeExacte(id, contour)` — MÊME
+ * contour, même déplacement aux flèches, même mesure. Le témoin « pris entier »
+ * reste un vrai lasso. La lame n'est pas concernée (tranche 5).
+ */
+const COUPE_EXACTE = process.env.A39_COUPE === 'exacte'
+const PRODUCTEUR_API = process.env.A39_PRODUCTEUR === 'api'
+const SEMIS = COUPE_EXACTE ? '?seed=1&coupe=exacte' : '?seed=1'
 const W = 1280
 const H = 800
 const CHUTE = 0.5
@@ -477,6 +486,14 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
     await frame(page, 4)
     await reglerMagnetisme(page, false)
     const papier = rgb(await page.evaluate(() => window.__encre.stack.background.color))
+    if (COUPE_EXACTE && process.env.A39_SABOTAGE === 'sans-test') {
+      // CONTRE-PREUVE DE LA TRANCHE : le test de région éteint, chaque cas DOIT rougir.
+      await page.evaluate(() => window.__encre.regionsSabotage(true))
+    }
+    if (COUPE_EXACTE) {
+      const r = await page.evaluate(() => window.__encre.regions?.() ?? null)
+      j.cas('prémisse · drapeau ?coupe=exacte allumé', 'regions().drapeau vrai', JSON.stringify(r), r !== null && r.drapeau === true)
+    }
 
     for (const gst of GESTES) for (const b of BROSSES) {
       if (!filtre('A39_BROSSES', b.nom)) continue
@@ -493,6 +510,7 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
           // (Re)poser le trait si besoin : page neuve, ou ⌘Z qui n'a pas rendu l'avant au pixel.
           if (etat === null || etat.forme !== forme) {
             await recharger(page, { query: SEMIS })
+            if (COUPE_EXACTE && process.env.A39_SABOTAGE === 'sans-test') await page.evaluate(() => window.__encre.regionsSabotage(true))
             await reglerMagnetisme(page, false)
             const { pts, v } = await poserTrait(page, cdp, b, forme, gst)
             if (v.length !== 1) { j.cas(`prémisse · ${nom} · un seul trait posé`, '1 trait vivant hors semis', `${v.length}`, false); etat = null; continue }
@@ -552,6 +570,17 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
             }
             await choisirOutil(page, 'selection')
             await choisirModeSelection(page, 'lasso')
+            if (PRODUCTEUR_API && c.s !== 'entier') {
+              // La porte de banc de la tranche 1a : le contour du lasso, en px écran.
+              const r = await page.evaluate(([id, pl]) => window.__encre.coupeExacte(id, pl, true), [fiche.id, poly.flat()])
+              await frame(page, 3)
+              if (!r.ok) j.cas(`prémisse · ${nom} · coupe exacte acceptée`, 'ok', r.refus, false)
+              info.attente = [{ transverse: false, troncons: r.ids.length, region: true }]
+              info.sel = await page.evaluate(() => (window.__encre.selectionIds?.() ?? []).length)
+              info.deplace = await glisserSelection(page)
+              bord = (px, py) => distPoly(px, py, poly, true)
+              mobile = (px, py) => dansPoly(px, py, poly)
+            } else {
             const contourPts = []
             const fermes = [...poly, poly[0]]
             for (let i = 0; i + 1 < fermes.length; i++) {
@@ -568,6 +597,7 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
             info.deplace = await glisserSelection(page)
             bord = (px, py) => distPoly(px, py, poly, true)
             mobile = (px, py) => dansPoly(px, py, poly)
+            }
           }
           await deselectionner(page)
           await reposer(page, 1000)
@@ -604,12 +634,16 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
             mobile = finLongue ? info.cote : (px, py) => !info.cote(px, py)
           }
           const r = mesurer({ avant, apres, fen, papier, dRef, bord, mobile, geo, size: fiche.size })
+          if (COUPE_EXACTE && info.attente?.[0]?.region === true) {
+            const rs = await page.evaluate(() => window.__encre.regions())
+            if (rs.sansStencil > 0 || rs.dessines === 0) j.cas(`${nom} · morceaux dessinés par leur région`, 'dessinés > 0, sansStencil 0', JSON.stringify(rs), false)
+          }
           // PRÉMISSE : le déplacement est une TRANSLATION de D des seuls traits pris —
           // sinon une perte mesurée pourrait être un geste raté.
           if (info.deplace !== undefined && !info.deplace.ok) {
             j.cas(`prémisse · ${nom} · déplacé = translation de ${D} px`, 'origines des traits sélectionnés avancées de D en y, au 1e-6', JSON.stringify(info.deplace), false)
           }
-          const resume = `${coupe ? `coupé en ${v.length}` : 'NON coupé'}${info.attente ? ` · ${info.attente.map((a) => (a.transverse ? 'transverse' : 'longitudinal') + '/' + a.troncons).join(',') || 'pris entier'}` : ''} · perdus ${r.perdus} px (départ ${r.classes.depart}, coupe ${r.classes.coupe}, bord ${r.classes.bord}, fin ${r.classes.fin}) · aire perdue ${r.airePerdue} px² (avant ${r.aireAvant}, après ${r.aireApres}) · gagnés ${r.gagnes} · emportés du mauvais côté ${r.travers}${enPlace !== null ? ` · EN PLACE perdus ${enPlace.perdus}, gagnés ${enPlace.gagnes}` : ''}${r.perdus ? ` · s ∈ [${r.sMin.toFixed(0)}, ${r.sMax.toFixed(0)}] lat ≤ ${r.latMax.toFixed(1)}` : ''}`
+          const resume = `${coupe ? `coupé en ${v.length}` : 'NON coupé'}${info.attente ? ` · ${info.attente.map((a) => (a.region ? 'région' : a.transverse ? 'transverse' : 'longitudinal') + '/' + a.troncons).join(',') || 'pris entier'}` : ''} · perdus ${r.perdus} px (départ ${r.classes.depart}, coupe ${r.classes.coupe}, bord ${r.classes.bord}, fin ${r.classes.fin}) · aire perdue ${r.airePerdue} px² (avant ${r.aireAvant}, après ${r.aireApres}) · gagnés ${r.gagnes} · emportés du mauvais côté ${r.travers}${enPlace !== null ? ` · EN PLACE perdus ${enPlace.perdus}, gagnés ${enPlace.gagnes}` : ''}${r.perdus ? ` · s ∈ [${r.sMin.toFixed(0)}, ${r.sMax.toFixed(0)}] lat ≤ ${r.latMax.toFixed(1)}` : ''}`
           synthese[famille].push({ b: b.nom, gst, forme, s: c.s, a: c.a, coupe, transverse: info.attente?.some((a) => a.transverse) ?? null, enPlace: enPlace?.perdus ?? null, ...r })
           if (c.s === 'entier') {
             temoinVu = true
@@ -671,6 +705,11 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
         cles.set(k, e)
       }
       for (const [k, e] of cles) j.note(`SYNTHÈSE ${k} : ${e.fautives}/${e.n} fautives (${e.coupes} coupées), pire ${e.pire} px perdus / ${e.pireT} emportés · pertes par lieu : départ ${e.cl.depart}, coupe ${e.cl.coupe}, bord ${e.cl.bord}, fin ${e.cl.fin}`)
+    }
+    if (COUPE_EXACTE) {
+      const r = await page.evaluate(() => window.__encre.regions())
+      j.note(`sonde des régions : ${JSON.stringify(r)}`)
+      j.cas('aucune cible sans stencil (un morceau à région jamais éteint ni fantôme)', 'sansStencil 0', `sansStencil ${r.sansStencil} · dessinés ${r.dessines}`, r.sansStencil === 0)
     }
     j.cas('aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
   } finally {

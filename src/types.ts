@@ -385,7 +385,33 @@ export interface TraitRec extends ObjetCommun {
    * recollage). Jamais sur un aplat ni sur un trait d'encre.
    */
   plancher?: number
+  /**
+   * LA RÉGION D'UN MORCEAU DE COUPE EXACTE (`docs/conception-coupe-exacte.md`,
+   * tranche 1, drapeau `?coupe=exacte`) — le pochoir posé sur la recette INTACTE
+   * du parent : `points` et `brush` sont ceux du parent, PARTAGÉS au bit, et seule
+   * la partie du trait que cette région garde est dessinée (stencil, cf.
+   * `src/coupe-exacte.ts`). Dedans ∪ dehors d'une même région = le parent, au
+   * pixel et à tout angle.
+   *
+   * ABSENTE sur tout trait ordinaire, et c'est ce qui garde un document de traits
+   * identique au bit. Immuable comme `points` : une transformation en crée une
+   * neuve (`applyXformToStroke`), une copie la partage (`copierObjet`).
+   */
+  region?: RegionTrait
   brush: BrushOptions
+}
+
+/**
+ * UN POCHOIR DE COUPE EXACTE (tranche 1 : une seule région par morceau ; la
+ * recoupe, liste de régions en intersection, est la tranche 2).
+ */
+export interface RegionTrait {
+  /** Le contour (x, y) en px de DESSIN, relatifs à `originX/originY` — l'unité et
+   * le repère mêmes que `points` (leçon n°50). Rempli en PAIR-IMPAIR : un lasso
+   * qui se recoupe garde la parité, comme le prédicat du lasso. */
+  poly: Float32Array
+  /** Ce morceau garde-t-il l'intérieur du contour (vrai) ou l'extérieur ? */
+  dedans: boolean
 }
 
 /**
