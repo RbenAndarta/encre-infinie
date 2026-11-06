@@ -1,5 +1,23 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎯 2026-11-06 (~05:00) — GOAL « PRODUIT FINI » EN COURS (Reda, /goal) : T3b, T4, A91, A89b, A39 mesuré, COUPE EXACTE 1a — pointe vague10-theme = ca9d9bd ; 4180 = ca9d9bd
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 06/11 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
+>
+> **Le fil** : `docs/atelier/plan-produit-fini.md` (phases A V1 propre → B tout Procreate sauf Animation/3D → C remise à Reda ; régime, règle d'intégration, arbitrages). Reda a donné le lead total : on ne s'arrête pas, seuls le merge `main` et la mise en ligne restent à lui.
+>
+> **FAIT depuis le bandeau ✅ T3b** :
+> - **T4 = 5c1ef12** : la photo tient dans le champ lointain (cuite en tuile à sa place d'ordre, recuisson douce, ≤ 2 passes d'image/frame). `banc:image-lointain` 42 → 43/0. Leçon 234 (Pixi détruit le BindGroup d'une source liée détruite).
+> - **A89b = 3206932** : champs de nœud HÉBERGÉS par le champ racine (un tri par order, coupures partagées). `banc:ordre-champs` 12/0, gomme-regle X bis 148 → 28.
+> - **A91 = 6a755b0** : vignette d'un calque photo (cadre = chunks ∪ images).
+> - **A39 mesuré dans le moteur = 0710083** : défaut réel (lame ET lasso, deux causes) ; juge `banc:a39-moteur` ; cure = coupe exacte.
+> - **Coupe exacte 1a = ca9d9bd** (sous `?coupe=exacte`, ÉTEINTE par défaut) : morceau = recette du parent + région, rendu stencil ; 0/0 sur 36 cas par la porte de banc ; drapeau éteint identique à HEAD. Option (B) : pas de région dans un calque à plancher de verrou/écrêtage.
+> - Constats : **A90 CONFIRMÉ (MAJEUR)** — encre invisible après un aller-retour de zoom loin de l'origine ; A91 corrigé.
+>
+> **EN COURS (agents, worktrees)** : `a39` → coupe exacte 1b (gestes) ; `a89b` → A90 ; `colordrop` → ColorDrop T4 (portage + garde passe 3 : 2 bloquants persist.ts) ; `t4` → invariant T3b « ≤ 1 bande/frame en tracé » (phase G de image-residence).
+>
+> **ENSUITE** (plan A) : T5 import à la main ; coupe exacte 1b → 2 (persistance) → 3-6 ; ColorDrop T5-T9 ; encre sous la pointe ; T6-T9 image ; interface ; Dégradé ; constats ; vrai Chrome (extension DÉCONNECTÉE depuis le 05/11 02:00). Dettes : fusion-bas BR1 instable, coût GPU réel (Chrome visible), export en vue dense plafonné (T7).
+
 > # ✅ 2026-11-06 (~00:15) — CALQUE-IMAGE T3b LIVRÉ (résidence : bandes, budget/LRU, copie CPU rendue, préchauffage par contexte) — pointe vague10-theme = ce commit (dernier src = a263453) ; 4180 = a263453
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ✅ T3b du 06/11 en tête de `docs/prompts-reprise.md`. »
