@@ -5773,6 +5773,12 @@ export class Tools {
     this.choisirBarre('selection', this.changed)
   }
 
+  /** La même porte, vers la barre TRANSFORMATION (calque-image T5) : une photo
+   * insérée arrive sélectionnée, transformation ouverte, comme dans Procreate. */
+  ouvrirTransformation(): void {
+    this.choisirBarre('transform', this.changed)
+  }
+
   /**
    * CET OUTIL POSE-T-IL DE L'ENCRE ? Publique depuis la T7 : c'est exactement
    * l'ensemble qui atteint le latch `ligneArmee` de main.ts, donc la chaîne

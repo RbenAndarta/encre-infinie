@@ -6886,6 +6886,15 @@
            de la barre — même fonction (`basculerTexte`), même effet : le panneau
            Texte s'ouvre et arme le posé. -->
       <div class="hub-vue panneau-corps" id="hub-vue-ajouter" role="tabpanel" aria-labelledby="hub-tab-ajouter">
+        <!-- PHOTOS (calque-image T5) : les trois rangées de Procreate. « Prendre
+             une photo » ne se montre que si un appareil existe (main.ts). Chaque
+             photo arrive dans un calque neuf, transformation ouverte. -->
+        <button id="act-image-fichier" class="ui-rangee ui-lien" title="Insérer une ou plusieurs images depuis un fichier — un calque neuf par image"><span class="ui-libelle">Insérer un fichier</span><span aria-hidden="true">›</span></button>
+        <button id="act-image-photo" class="ui-rangee ui-lien" title="Insérer une ou plusieurs photos — un calque neuf par photo"><span class="ui-libelle">Insérer une photo</span><span aria-hidden="true">›</span></button>
+        <button id="act-image-camera" class="ui-rangee ui-lien" hidden title="Prendre une photo avec l’appareil et l’insérer dans un calque neuf"><span class="ui-libelle">Prendre une photo</span><span aria-hidden="true">›</span></button>
+        <input id="act-image-fichier-entree" type="file" accept="image/*" multiple hidden />
+        <input id="act-image-photo-entree" type="file" accept="image/*" multiple hidden />
+        <input id="act-image-camera-entree" type="file" accept="image/*" capture="environment" hidden />
         <button id="act-texte" class="ui-rangee ui-lien" title="Ouvre le panneau Texte ; touche le canevas pour placer le bloc (Échap pour sortir)"><span class="ui-libelle">Ajouter du texte</span><span aria-hidden="true">›</span></button>
       </div>
       <!-- TOILE (TB) : le guide de dessin comme dans Procreate (Actions › Toile)

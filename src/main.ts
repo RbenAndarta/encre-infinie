@@ -15,7 +15,7 @@ import {
   UPDATE_PRIORITY,
   type Shader,
 } from 'pixi.js'
-import { abandonnerSaisie, boutonAuClavier, dansUnChamp, capteLesFleches, suivreLeFocus } from './champs'
+import { abandonnerSaisie, boutonAuClavier, dansUnChamp, capteLesFleches, estUnChamp, suivreLeFocus } from './champs'
 import { installOpaciteO } from './opacite-o'
 import { quickShape, type ShapeResult } from './quickshape'
 // UN SEUL import de `./primitives`, et il est NOMMÉ : `linePoints` et
@@ -547,7 +547,7 @@ import {
   DEBUTS_QUAD, anneauImage, bornesImage, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
-import { MailleImage, REGIME_NAVIGATION, coteNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement } from './images/rendu'
+import { COTE_MAX_NIVEAU, MailleImage, REGIME_NAVIGATION, coteNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement } from './images/rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1570,7 +1570,71 @@ const sabotageImage = {
   tuileSansPlafond: false,
   /** A91 : les vignettes ne lisent plus les bornes des images (le cadrage d'avant). */
   vignetteSansImages: false,
+  /** T5 : l'insertion pousse calque et image en DEUX pas d'annulation. */
+  insertionSansLot: false,
+  /** T5 : l'image déposée est posée au centre de la vue, pas au point de dépôt. */
+  depotAuCentre: false,
+  /** T5 : l'image est posée dans la RACINE, pas dans le nœud du regard. */
+  insertionALaRacine: false,
+  /** Garde T5, bloquant : la pose ignore l'ÉPOQUE du document (le changement de document en vol). */
+  insertionSansEpoque: false,
+  /** Garde T5, passe 2 : l'insertion ne refuse plus le document en cours d'OUVERTURE. Lu
+   * avant que `__encre` n'existe : un script de banc le pose sur `globalThis` avant l'app. */
+  insertionPendantOuverture: (globalThis as { __encreSabotageOuverture?: boolean }).__encreSabotageOuverture === true,
 }
+/**
+ * L'ÉPOQUE DU DOCUMENT (garde T5, bloquant) — incrémentée par `viderDocument`
+ * (toute remise à neuf : import `.encre`, bascule de la Galerie) et au DÉBUT de
+ * `changerBaseDocument` (ses `await` précèdent la remise à neuf). Une insertion
+ * relève l'époque au départ et refuse TOUTE la pose si elle a bougé : un fichier
+ * rangé au magasin de l'ancien document ne doit jamais être posé dans le nouveau
+ * (un damier persisté). En tête de module : écrite par `viderDocument` (n°11).
+ */
+let epoqueDocument = 0
+/** Les insertions dont les imports sont en vol, et le compteur d'abandons (Échap
+ * pendant un import, garde T5 — 3) : chaque insertion compare le sien. */
+let insertionsEnVol = 0
+let insertionsAbandonnees = 0
+/**
+ * LES CHANGEMENTS D'OUTIL PAR L'UTILISATEUR (garde T5, passe 2) — comptés dans le
+ * crochet de `tools.install` à chaque outil qui change, SAUF sous `parInsertion`
+ * (la barre Transformation qu'une insertion ouvre elle-même). Une insertion en vol
+ * compare le sien : un aller-retour A→B→A compte deux, une autre insertion zéro.
+ * En tête de module : lus par le crochet d'`install`, appelé dès l'installation
+ * (leçon n°11).
+ */
+let changementsOutil = 0
+let dernierOutilVu: string | null = null
+let parInsertion = false
+/**
+ * LE DOCUMENT EST-IL OUVERT ? (garde T5, passe 2) — faux jusqu'à la FIN du bloc de
+ * démarrage, dont trois `await` de haut niveau (Galerie, verrou d'écriture,
+ * `persist.init`) laissent passer des événements : un ⌘V ou un dépôt pendant
+ * l'ouverture viserait le document VIDE d'avant le chargement. L'insertion le
+ * refuse en le nommant tant qu'il est faux.
+ */
+let documentOuvert = false
+/**
+ * ⌘V ATTENDU (calque-image T5, spec § 6.4) : la touche arme un minuteur, et
+ * l'événement `paste` qui suit le désarme — il porte une image (insertion) ou
+ * pas (le toast « rien à coller » d'O30, dit par lui). Sans `paste` (navigateur
+ * qui ne le livre pas hors d'un champ), le minuteur dit le toast. En tête de
+ * module : lu par le `keydown` de la fenêtre (leçon n°11).
+ */
+let collageAttendu = 0
+/**
+ * ÉCHAP PENDANT L'IMPORT D'UNE PHOTO (garde T5) — une écoute de FENÊTRE en CAPTURE,
+ * enregistrée ici, en tête du module : avant celles qui pourraient avaler la touche
+ * (menus de palettes, pellicule des repères, toutes posées plus tard). Elle ne
+ * consomme rien : l'insertion en vol ne posera rien, la touche continue sa route.
+ */
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && insertionsEnVol > 0 && !dansUnChamp(e)) insertionsAbandonnees++
+}, { capture: true })
+/** Le toast d'O30, quand ⌘V n'a ni sélection ni image à coller. */
+const RIEN_A_COLLER = 'Rien à coller — copie une image (capture d’écran, « Copier l’image »), ou copie une sélection vers un calque (⌘C)'
+/** Le toast « affichée à 4 096 px » n'est dit qu'une fois par session (spec § 1.5). */
+let plafondImageDit = false
 /** Sondes : la plus longue passe d'images depuis la dernière lecture ; les
  * RANGEMENTS (re-parentages, donc fentes du flux pour une image à alpha) et les
  * RELÂCHES de coupure depuis le chargement. */
@@ -9749,7 +9813,17 @@ const shellHooks: ShellHooks = {
     couleur: () => currentColor,
     papier: () => (stack.background.visible ? stack.background.color : null),
 }
+// L'outil de départ est relevé AVANT l'installation (garde T5, passe 3) : le
+// crochet ne tire qu'aux gestes, jamais à l'installation — sans ce relevé, le
+// PREMIER changement d'outil de la session (null → outil) n'était pas compté et
+// n'annulait pas un import en vol.
+dernierOutilVu = tools.tool
 tools.install(() => {
+  // Un OUTIL qui change (garde T5) : compté s'il ne vient pas d'une insertion.
+  if (tools.tool !== dernierOutilVu) {
+    if (dernierOutilVu !== null && !parInsertion) changementsOutil++
+    dernierOutilVu = tools.tool
+  }
   updateEraserCursor(-100, -100)
   if (!estOutilSelection(tools.tool)) clearSelection()
   // La barre de sélection suit l'OUTIL depuis la T4 (ses onglets de mode
@@ -10882,6 +10956,13 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null
 function dureeToast(msg: string): number {
   return Math.min(6000, 2000 + 45 * msg.length)
 }
+/** Éteint le toast s'il dit ENCORE `msg` (un message plus récent reste). */
+function retirerToast(msg: string): void {
+  if (toastEl.textContent !== msg) return
+  toastEl.classList.remove('visible')
+  if (toastTimer !== null) clearTimeout(toastTimer)
+  toastTimer = null
+}
 function toast(msg: string, dureeMs = dureeToast(msg)): void {
   // Tout message remplace la pilule d'historique : la rafale de ⌘Z repart à 1
   // (`annoncerPas` la réarme juste après son propre appel).
@@ -11437,6 +11518,11 @@ const nav = installNavigation(surface, camera, {
   // Un fichier de brosses lâché sur la page (L2a) : la bibliothèque l'importe et
   // le dit. Un dépôt, jamais une frame.
   importerBrosses: (f) => tools.importerFichierBrosses(f),
+  // DÉPOSER DES PHOTOS (calque-image T5) : au point de dépôt, en px de la vue.
+  insererImages: (fichiers, cx, cy) => {
+    const r = app.canvas.getBoundingClientRect()
+    void insererImages(fichiers, [cx - r.left, cy - r.top])
+  },
 })
 
 /** Marge du cadrage : 5 % du plus PETIT côté de la fenêtre, de chaque côté. */
@@ -25117,6 +25203,257 @@ function refusPlafondImages(sources: Iterable<StrokeRec>): string | null {
   return `${IMAGES_MAX} images au plus par document (il y en a ${vivantes}, la copie en ajouterait ${ajout})`
 }
 
+/**
+ * INSÉRER DES PHOTOS (calque-image T5 ; spec § 1.2, § 1.3, § 1.5, § 1.6) — la
+ * porte UNIQUE des trois gestes : Actions › Ajouter (fichier, photo, appareil),
+ * le dépôt sur la toile, ⌘V d'une image du presse-papiers système.
+ *
+ * Pour chaque fichier, l'original passe par le magasin (empreinte, analyse,
+ * écriture : tous les refus du § 1.5 y sont NOMMÉS — format illisible dont HEIC
+ * hors Safari, 100 Mo, 200 Mpx, place disque, `crypto.subtle` hors adresse sûre),
+ * PUIS, une fois tous rangés, la pose — dans la même tâche, sans `await` entre
+ * deux poses : un calque NEUF au-dessus de l'actif, nommé d'après le fichier
+ * (sans extension, 40 caractères), l'image dedans, dans le NŒUD DU REGARD
+ * (`ndNaissance`) aux 2/3 de la vue, droite à l'écran (l'angle du canevas
+ * compensé), centrée sur `point` (px de la vue) ou sur la vue. Plusieurs fichiers :
+ * un calque chacun, en cascade de 24 px, UN SEUL pas d'annulation (`batch` —
+ * calque puis image, défaits en LIFO) ; la dernière arrive sélectionnée,
+ * transformation ouverte (barre Transformation de l'outil V).
+ *
+ * Refus AVANT tout import : un geste en cours, 64 calques, 128 images. Refusé
+ * APRÈS les imports (un geste a commencé pendant) : rien n'est posé — les
+ * originaux déjà rangés restent au magasin, que la purge reprendra.
+ *
+ * Choix « comme Procreate » de la tranche : calque neuf (pas de variante ⌥ dans
+ * le calque actif, spec Q1 — non livrée) ; taille ajustée aux 2/3 de la vue
+ * (Q2 ; « Taille réelle » et « Ajuster à l'écran » restent à la barre, T6) ;
+ * filtre Lisse (Q3) ; aucun toast de succès (Procreate n'en dit pas : la photo
+ * sélectionnée, poignées ouvertes, EST le retour).
+ */
+async function insererImages(fichiers: readonly File[], point: [number, number] | null): Promise<void> {
+  if (fichiers.length === 0) return
+  // AVANT tout le reste (garde T5, passe 2) : pendant l'ouverture, rien d'autre
+  // n'est sûr à lire — le document n'est pas encore celui qu'on verra.
+  if (!documentOuvert && !sabotageImage.insertionPendantOuverture) {
+    toast('Le document s’ouvre — réessaie dans un instant')
+    return
+  }
+  if (rejeu !== null && rejeu.actif()) {
+    toast('Le film du dessin est en cours — arrête-le avant d’insérer une photo')
+    return
+  }
+  if (gestureActive()) {
+    toast('Termine le geste avant d’insérer une photo')
+    return
+  }
+  if (stack.count() + fichiers.length > MAX_LAYERS) {
+    toast(`${MAX_LAYERS} calques au plus — il y en a ${stack.count()}, ${fichiers.length > 1 ? `${fichiers.length} photos en demanderaient autant de plus` : 'la photo en demanderait un de plus'}`)
+    return
+  }
+  const vivantes = imagesVivantes()
+  if (vivantes + fichiers.length > IMAGES_MAX) {
+    toast(`${IMAGES_MAX} images au plus par document (il y en a ${vivantes})`)
+    return
+  }
+  const epoque = epoqueDocument
+  const abandons = insertionsAbandonnees
+  const changements = changementsOutil
+  // UN IMPORT LONG SE DIT, et se quitte (garde T5, 3 ; règle UX de Reda) : au-delà
+  // de 300 ms, un toast le nomme avec sa sortie — Échap (`insertionsAbandonnees`)
+  // ou un changement d'outil, vérifiés avant la pose.
+  const messageImport = `Import de ${fichiers.length > 1 ? `${fichiers.length} photos` : 'la photo'}… — Échap pour annuler`
+  const annonce = window.setTimeout(() => toast(messageImport), 300)
+  // Les originaux d'abord, un à un (le Worker les analyse dans l'ordre). Un import
+  // qui LÈVE (Worker mort, base refusée hors de son `try`) est un refus nommé
+  // comme les autres, et la suite continue (garde T5, 1).
+  const ranges: { nom: string; img: string; w: number; h: number }[] = []
+  const refus: string[] = []
+  insertionsEnVol++
+  try {
+    for (const f of fichiers) {
+      let r: Awaited<ReturnType<typeof magasin.importer>>
+      try {
+        r = await magasin.importer(f, f.name)
+      } catch (err) {
+        r = { ok: false, raison: `« ${f.name} » : import impossible (${err instanceof Error ? err.message : String(err)})` }
+      }
+      if (!r.ok) {
+        refus.push(r.raison.includes(f.name) ? r.raison : `« ${f.name} » : ${r.raison}`)
+        continue
+      }
+      ranges.push({ nom: f.name, img: r.img, w: r.w, h: r.h })
+    }
+  } finally {
+    insertionsEnVol--
+    window.clearTimeout(annonce)
+    // L'annonce, si elle est encore à l'écran, s'éteint avec l'import.
+    retirerToast(messageImport)
+  }
+  // LES REFUS EN UNE FOIS (garde T5, 4).
+  if (refus.length === 1) toast(refus[0]!)
+  else if (refus.length > 1) toast(`${refus.length} photos sur ${fichiers.length} refusées : ${refus.join(' · ')}`)
+  if (ranges.length === 0) return
+  // Le monde a pu bouger pendant les imports (quelques ms à quelques s).
+  if (insertionsAbandonnees !== abandons || changementsOutil !== changements) {
+    toast('Import annulé — rien n’a été posé')
+    return
+  }
+  if (gestureActive()) {
+    toast('Termine le geste avant d’insérer une photo')
+    return
+  }
+  // LE DOCUMENT A CHANGÉ (garde T5, bloquant) : TOUTE la pose est refusée — un
+  // original rangé au magasin de l'ancien document n'existe pas dans le nouveau.
+  if ((epoqueDocument !== epoque && !sabotageImage.insertionSansEpoque) ||
+    stack.count() + ranges.length > MAX_LAYERS || imagesVivantes() + ranges.length > IMAGES_MAX) {
+    toast('Le document a changé pendant l’import — la photo n’a pas été posée')
+    return
+  }
+  const nd = sabotageImage.insertionALaRacine ? 0 : ndNaissance()
+  const ops: HistoryOp[] = []
+  let derniere: ImageRec | null = null
+  // ATOMICITÉ (garde T5, 2 ; n°36) : ce qui est posé entre dans l'historique et
+  // sur le disque même si la k-ième pose lève — jamais d'objet hors historique.
+  try {
+    for (let k = 0; k < ranges.length; k++) {
+      const r = ranges[k]!
+      // Le point de pose, en px de la vue : le dépôt (cascade de 24 px), ou le centre.
+      const px = (point === null || sabotageImage.depotAuCentre ? camera.viewW / 2 : point[0]) + 24 * k
+      const py = (point === null || sabotageImage.depotAuCentre ? camera.viewH / 2 : point[1]) + 24 * k
+      if (!camera.ecranVersNoeud(px, py, nd)) {
+        toast('Ce point de la toile est hors d’atteinte — la photo n’a pas été posée')
+        break
+      }
+      const ox = camera.ptX
+      const oy = camera.ptY
+      // `ecranVersNoeud` vient de poser la vue de `nd` : `vueZoom` est le zoom LOCAL,
+      // celui que prend un trait né ici — 1 px de dessin = 1 px de la vue.
+      const drawZoom = camera.vueZoom
+      // Aux 2/3 de la vue, proportions gardées : px de la vue par texel.
+      const sc = Math.min((camera.viewW * 0.66) / r.w, (camera.viewH * 0.66) / r.h)
+      // DROITE À L'ÉCRAN : l'axe u du texel suit l'axe x de l'écran, ramené au
+      // nœud par la rotation inverse du canevas (celle de `ecranVersNoeud`).
+      const c = camera.cosA * sc
+      const sn = camera.sinA * sc
+      const m = Float64Array.of(c, sn, 0, -sn, c, 0, 0, 0, 1)
+      m[2] = -(m[0]! * r.w + m[1]! * r.h) / 2
+      m[5] = -(m[3]! * r.w + m[4]! * r.h) / 2
+      const raison = raisonImageInvalide(r.img, r.w, r.h, m)
+      if (raison !== null) {
+        toast(`« ${r.nom} » : ${raison}`)
+        continue
+      }
+      // La sélection en cours ne tombe qu'à la PREMIÈRE pose (garde T5, 4).
+      if (ops.length === 0) clearSelection()
+      const calque = stack.addLayer()
+      if (calque === null) break
+      stack.rename(calque.id, nomDeFichier(r.nom))
+      const groupe = groupAtPosition(calque.id)
+      if (groupe !== undefined) stack.setLayerGroup(calque.id, groupe)
+      ops.push({ type: 'layer-add', rec: { ...stack.layers().find((l) => l.id === calque.id)! }, index: stack.orderIndex(calque.id) })
+      const rec = addImage(r.img, r.w, r.h, m, 'lisse', ox, oy, drawZoom, calque.id, nd)
+      ops.push({ type: 'add', id: rec.id })
+      persist.markDirty(rec.id)
+      stack.touch(calque.id)
+      derniere = rec
+      if (Math.max(r.w, r.h) > COTE_MAX_NIVEAU && !plafondImageDit) {
+        plafondImageDit = true
+        toast(`« ${r.nom} » est affichée à ${COTE_MAX_NIVEAU} px de côté ; l’original est gardé et sort entier à l’export`)
+      }
+    }
+  } finally {
+    if (ops.length > 0) {
+      if (sabotageImage.insertionSansLot) for (const op of ops) history.push(op)
+      else history.push({ type: 'batch', ops })
+      persist.markLayers(stack.layers())
+      persist.preparerGenres()
+      camera.dirty = true
+    }
+  }
+  if (derniere === null) return
+  // LA DERNIÈRE ARRIVE SÉLECTIONNÉE, TRANSFORMATION OUVERTE : l'outil d'abord (la
+  // barre voit l'outil définitif), puis la sélection et sa barre — l'ordre de
+  // `selectionnerContenuCalque`.
+  parInsertion = true
+  try {
+    tools.ouvrirTransformation()
+  } finally {
+    parInsertion = false
+  }
+  tintSelected(derniere)
+  selOriginal.clear()
+  selOriginal.set(derniere.id, snapshotGeom(derniere))
+  syncSelectionBar()
+}
+
+/**
+ * COLLER UNE IMAGE (calque-image T5, spec § 6.4) — l'événement `paste` de la
+ * fenêtre, hors des champs de saisie : la PREMIÈRE image du presse-papiers
+ * système (une capture d'écran, « Copier l'image » d'un navigateur) est insérée
+ * au centre de la vue ; sans image, le toast d'O30. Il n'y a pas de presse-papiers
+ * INTERNE (⌘C copie la sélection vers un calque, aussitôt) : aucune priorité à
+ * régler avec lui tant que P5 n'existe pas.
+ */
+window.addEventListener('paste', (e) => {
+  if (estUnChamp(e.target)) return
+  window.clearTimeout(collageAttendu)
+  collageAttendu = 0
+  let image: File | null = null
+  for (const it of Array.from(e.clipboardData?.items ?? [])) {
+    if (it.kind === 'file' && it.type.startsWith('image/')) {
+      image = it.getAsFile()
+      if (image !== null) break
+    }
+  }
+  if (image === null) {
+    toast(RIEN_A_COLLER)
+    return
+  }
+  e.preventDefault()
+  // Une capture collée s'appelle « image.png » : le calque dit d'où elle vient.
+  if (/^image\.\w+$/i.test(image.name) || image.name === '') {
+    image = new File([image], `Image collée.${image.type.split('/')[1] ?? 'png'}`, { type: image.type })
+  }
+  void insererImages([image], null)
+})
+
+/**
+ * ACTIONS › AJOUTER (calque-image T5) : « Insérer un fichier », « Insérer une
+ * photo » (le même sélecteur ; sur iPad il ouvre la photothèque) et « Prendre une
+ * photo », montrée seulement si le navigateur annonce un appareil. Le hub se
+ * referme au tap (Procreate) ; l'entrée est vidée après chaque choix — rechoisir
+ * le MÊME fichier doit redéclencher `change`.
+ */
+for (const cle of ['fichier', 'photo', 'camera'] as const) {
+  const btn = document.getElementById(`act-image-${cle}`)
+  const entree = document.getElementById(`act-image-${cle}-entree`) as HTMLInputElement | null
+  if (btn === null || entree === null) {
+    console.warn(`[encre] Actions › Ajouter : « ${cle} » absent du DOM`)
+    continue
+  }
+  btn.addEventListener('click', () => {
+    togglePopover(null)
+    entree.click()
+  })
+  entree.addEventListener('change', () => {
+    const fichiers = Array.from(entree.files ?? [])
+    entree.value = ''
+    void insererImages(fichiers, null)
+  })
+}
+void navigator.mediaDevices?.enumerateDevices?.().then(
+  (ds) => {
+    if (ds.some((d) => d.kind === 'videoinput')) document.getElementById('act-image-camera')?.removeAttribute('hidden')
+  },
+  () => {},
+)
+
+/** Le nom d'un calque photo : le fichier sans extension, 40 caractères au plus. */
+function nomDeFichier(nom: string): string {
+  const base = nom.replace(/\.[^./\\]+$/, '').trim() || 'Photo'
+  return base.length > 40 ? base.slice(0, 39) + '…' : base
+}
+
 /** Gris NEUTRE de la `color` d'une image : une photo n'a pas UNE couleur (la
  * recoloration la refuse) ; ce gris est celui que dira la pipette d'un document
  * qui ne la rend pas encore (T3), jamais une encre. */
@@ -26815,6 +27152,10 @@ app.canvas.addEventListener('webglcontextrestored', () => {
     }
   }
 }
+// LE DOCUMENT EST OUVERT (garde T5, passe 2) — toutes les branches du bloc
+// au-dessus (semis, base, base indisponible) arrivent ici : l'insertion d'une
+// photo n'est permise qu'à partir d'ici.
+documentOuvert = true
 
 /**
  * PRÉCHAUFFAGE DU GRAIN (8.9) — ICI, après le boot, et pas une ligne plus tôt.
@@ -26874,6 +27215,8 @@ function appliquerBase(
   data: Awaited<ReturnType<Persistence['init']>>,
   remplaceUnDocument = false,
 ): void {
+  // Le document est remplacé : une insertion en vol ne posera rien (garde T5).
+  epoqueDocument++
   const {
     strokes: saved,
     camera: savedCam,
@@ -30694,6 +31037,8 @@ function documentPourEncre(): EncreSource {
  * et il a besoin d'un `strokes[]` déjà vide pour recompter l'encre.
  */
 function viderDocument(): number[] {
+  // Une insertion de photo en vol ne posera rien dans le document qui suit (garde T5).
+  epoqueDocument++
   /**
    * L'AJUSTEMENT EN COURS D'ABORD (9.1), avant même la sélection : sa cible est
    * une liste d'INDEX de `strokes[]` figée à son ouverture. Après remplacement,
@@ -31398,6 +31743,9 @@ async function changerBaseDocument(base: string): Promise<{
 }> {
   const precedente = persist.base
   if (base === precedente) return { ok: true, erreur: null, traits: strokes.length, calques: stack.count() }
+  // AVANT les `await` (garde T5) : une insertion qui relit l'époque après eux
+  // refuse sa pose, la bascule aboutisse ou non.
+  epoqueDocument++
   // La caméra fait partie du document : sans cette marque, la pose courante ne
   // serait enregistrée que si elle avait bougé depuis moins de 800 ms.
   persist.markCamera(poseCameraEnregistrable())
@@ -33921,7 +34269,13 @@ window.addEventListener('keydown', (e) => {
    * seule qui parle seraient la même surprise à trois portes.
    */
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && !dansUnChamp(e)) {
-    toast('Rien à coller — copie d’abord une sélection (⌘C)')
+    // T5 : une IMAGE du presse-papiers système se colle (`paste`, plus bas) ;
+    // le toast d'O30 n'est dit que si aucun `paste` n'arrive, ou sans image.
+    window.clearTimeout(collageAttendu)
+    collageAttendu = window.setTimeout(() => {
+      collageAttendu = 0
+      toast(RIEN_A_COLLER)
+    }, 150)
     return
   }
   /**

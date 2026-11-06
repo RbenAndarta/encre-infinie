@@ -87,6 +87,18 @@ export interface NavHooks {
    * `importerFichier` : non câblé, le dépôt est neutralisé et nommé en console.
    */
   importerBrosses?(f: File): void
+  /**
+   * Des IMAGES ont été lâchées sur la page (calque-image T5, spec § 6.3) — tous
+   * les fichiers image du dépôt, et le point de dépôt en px CLIENT. Optionnel,
+   * même contrat : non câblé, le dépôt est neutralisé et nommé en console.
+   */
+  insererImages?(fichiers: File[], clientX: number, clientY: number): void
+}
+
+/** Un fichier IMAGE ? Le type MIME d'abord, l'extension faute de type. */
+function estFichierImage(f: File): boolean {
+  if (f.type.startsWith('image/')) return true
+  return f.type === '' && /\.(jpe?g|png|webp|avif|gif|bmp|heic|heif|tiff?)$/i.test(f.name)
 }
 
 export interface Navigation {
@@ -1108,6 +1120,19 @@ export function installNavigation(
     if (servie) return
     const f = e.dataTransfer?.files?.[0]
     if (f === undefined) return
+    // DES IMAGES (calque-image T5) : toutes celles du dépôt, une photo chacune, au
+    // point de dépôt. Reconnues au type MIME ou, faute de type (certains dépôts du
+    // Finder), à l'extension — le magasin refuse en le nommant ce qu'il ne sait
+    // pas lire (HEIC dans Chrome).
+    const images = Array.from(e.dataTransfer?.files ?? []).filter(estFichierImage)
+    if (images.length > 0) {
+      if (hooks.insererImages === undefined) {
+        console.info(`[encre] nav : image déposée sans hook d'insertion câblé (${images[0]!.name})`)
+        return
+      }
+      hooks.insererImages(images, e.clientX, e.clientY)
+      return
+    }
     // Un fichier de BROSSES (L2a) : AJOUTER des brosses ne remplace rien, il
     // s'importe donc d'où qu'il soit lâché — toile comprise, à l'inverse du
     // document, qu'on ne remplace pas sur un geste manqué.
