@@ -28,6 +28,7 @@ tranchés « comme Procreate », consignés dans le commit et dans § Arbitrages
 | A8 | Interface : Sélection et Transformation à deux étages → Galerie plein écran → Texte → Guides → Ajustements → onglets d'Actions à icônes → QuickMenu → toast en pilule → Infos du canvas → Contrôles gestuels | |
 | A9 | Outil Dégradé G0-G9 (`docs/remplissage/` ou spec d76aa5b) | |
 | A10 | Constats ouverts du tri (`constats.md`) : chaque MAJEUR fermé, chaque mineur corrigé ou accepté nommément | |
+| A10 bis | A90 (soupçon, 06/11) : encre invisible après un aller-retour de zoom loin de l'origine — rejouer à la molette en vrai Chrome, bissecter | |
 | A11 | Tous les outils joués en vrai Chrome (×1, ≥ ×10¹², vue dense), console propre, aucun bouton mort | |
 
 ## Phase B — le produit complet (critère 3 : « tout Procreate sauf Animation et 3D »)
