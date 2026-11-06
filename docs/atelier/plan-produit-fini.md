@@ -61,3 +61,10 @@ merge et mise en ligne SUR SON FEU VERT.
 - Dette de banc (06/11) : `fusion-bas` BR1 instable par construction (deux gestes v2 indépendants, lissage dépendant
   de l'heure des événements, `PX_LISSAGE = 32` au milieu de la dispersion 6-39 px) — HEAD 3/6 rouges, patch coupe
   exacte 1/6 ; à rendre déterministe (même flux d'événements rejoué, ou seuil sur la forme).
+- **Vrai Chrome (06/11 ~19:40, extension reconnectée, origine 4190, build ca9d9bd)** : photo importée (synthétique
+  1200×800) et posée sur `?seed=8000` — affichée au niveau natif ; dézoom molette réelle 76 % → 43 % puis ×0,05
+  (champ lointain ENGAGÉ : photo entière dans la tuile) et ×0,01 ; retour ×1 net ; ×200 sur le coin : bord net,
+  filtre Lisse ; pinceau par-dessus, gomme pixel qui mord photo et trait, ⌘Z exact ; console : 0 erreur. → T3a/T3b/T4
+  « joués en vrai Chrome » (critère § 6 bis-2) pour l'image. A90 NON reproduit par ce geste : mes WheelEvent
+  synthétiques ont été lus comme un PAN de trackpad (24 000 px) — piège de banc noté ; A90 reste jugé par l'agent
+  (molette CDP).
