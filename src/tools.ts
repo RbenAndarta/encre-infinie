@@ -1065,9 +1065,6 @@ export interface ShellHooks {
   onRedo(): boolean
   /** Bascule l'armement de la pipette pour le prochain clic sur le canvas. */
   onPipette(): void
-  /** Appui long sur la pastille de couleur (B10, T11b) : reprendre la couleur
-   * précédente. L'hôte fait et DIT (toast), y compris quand il n'y en a pas. */
-  onCouleurPrecedente(): void
   /** Un changement d'outil AU CLAVIER est-il autorisé ? Refusé pendant un
    * geste, comme ⌘Z, les boutons Annuler/Rétablir et la barre de sélection :
    * `select` appelle `clearSelection`, qui annulerait sous la main le geste en
@@ -2141,79 +2138,12 @@ export class Tools {
       })
     }
     press(document.getElementById('btn-calques')!, () => togglePopover('calques'))
-    /**
-     * LA PASTILLE DE COULEUR : TAPER = le panneau, TENIR 500 ms = reprendre la
-     * couleur précédente (B10, Calques T11b — le geste de Procreate). Le panneau
-     * s'ouvre donc au RELÂCHÉ et non plus au posé : sinon un appui long
-     * l'ouvrirait sous la main avant de permuter. Un maintien abouti ne l'ouvre
-     * pas ; un posé qui glisse hors de la pastille (> 8 px) n'est plus un
-     * maintien mais reste un tap au relâché ; `pointercancel` ne fait rien. Le
-     * tap rejoué au clavier (posé puis relâché synthétiques, main.ts) reste un
-     * tap. Un minuteur par posé sur un bouton : hors chemin chaud.
-     */
-    {
-      const pastille = document.getElementById('btn-couleur')!
-      let maintien: ReturnType<typeof setTimeout> | null = null
-      let pid = -1
-      let x0 = 0
-      let y0 = 0
-      let tenu = false
-      const lacher = (): void => {
-        if (maintien !== null) clearTimeout(maintien)
-        maintien = null
-        pid = -1
-        window.removeEventListener('pointermove', bouge, true)
-      }
-      const bouge = (ev: PointerEvent): void => {
-        if (ev.pointerId !== pid || maintien === null) return
-        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) {
-          clearTimeout(maintien)
-          maintien = null
-          window.removeEventListener('pointermove', bouge, true)
-        }
-      }
-      pastille.addEventListener('pointerdown', (ev) => {
-        ev.stopPropagation()
-        ev.preventDefault()
-        if (ev.button !== 0) return
-        lacher()
-        pid = ev.pointerId
-        x0 = ev.clientX
-        y0 = ev.clientY
-        tenu = false
-        window.addEventListener('pointermove', bouge, true)
-        maintien = setTimeout(() => {
-          maintien = null
-          tenu = true
-          window.removeEventListener('pointermove', bouge, true)
-          shell.onCouleurPrecedente()
-        }, 500)
-      })
-      pastille.addEventListener('pointerup', (ev) => {
-        ev.stopPropagation()
-        if (ev.pointerId !== pid) return
-        const etaitTenu = tenu
-        lacher()
-        tenu = false
-        if (!etaitTenu) togglePopover('palette')
-      })
-      // Relâché AILLEURS que sur la pastille, geste annulé, onglet quitté : rien.
-      // En CAPTURE : un élément qui arrête la propagation du relâché ne laisse
-      // pas le minuteur armé. Le relâché SUR la pastille passe d'abord ici
-      // (capture), donc on n'y défait pas son état : il est lu juste après.
-      const abandon = (ev: PointerEvent): void => {
-        if (ev.pointerId !== pid) return
-        if (ev.type === 'pointerup' && ev.target instanceof Node && pastille.contains(ev.target)) return
-        lacher()
-        tenu = false
-      }
-      window.addEventListener('pointerup', abandon, true)
-      window.addEventListener('pointercancel', abandon, true)
-      window.addEventListener('blur', () => {
-        lacher()
-        tenu = false
-      })
-    }
+    // `#btn-couleur` n'est PLUS ici (ColorDrop T4) : appuyer-glisser la pastille
+    // pose un aplat, un tap ouvre la palette au RELÂCHÉ, un maintien de 500 ms
+    // reprend la couleur précédente (B10, T11b) — trois issues d'UN geste, donc
+    // UN seul câblage. `press` ouvre à l'APPUI et sert tous les autres boutons,
+    // il ne change pas (T0 § 5). Le geste entier vit dans `main.ts`
+    // (`installerColorDrop`).
 
     // ——— sidebar : taille / réglages / opacité + undo-redo rafale ———
     const sidebarEl = document.getElementById('sidebar') as HTMLDivElement

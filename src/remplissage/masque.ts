@@ -39,6 +39,17 @@ export const GENRE_GOMME = 1
  * ailleurs (cf. `Rasteriseur.conditionnel` et le plan `presente`). */
 export const GENRE_VERROU_ALPHA = 2
 
+/**
+ * LA VALEUR QU'UN APLAT EXISTANT ÉCRIT DANS LE MASQUE quand il fait barrière (T4),
+ * à côté de 1 (encre) et 0 (libre). Barrière pour le flood et la fermeture des
+ * trous, comme l'encre — mais pas pour la MÉDIANE : un aplat est une RÉGION
+ * déjà remplie, pas un trait à partager. L'encre qui le sépare de la zone se
+ * partage donc à mi-largeur entre la zone et lui (`decalagesMasque` le compte
+ * parmi les sources) ; compté comme de l'encre, il aurait laissé la frontière du
+ * nouvel aplat entrer jusqu'à 32 px dans l'ancien.
+ */
+export const BARRIERE_APLAT = 2
+
 /** Un empan de rangée `[a, b)`. Une boucle pour les courts (le cas de presque
  * toutes les primitives d'un trait : quelques pixels), `fill` au-delà — l'appel
  * natif coûte plus que la boucle sous une vingtaine de pixels. */
@@ -85,6 +96,24 @@ export class Rasteriseur implements SortieContour {
   /** L'objet courant est sous ALPHA LOCK : il n'écrit la barrière que là où la
    * présence vaut 1 (son emprise ∩ l'encre existante). */
   conditionnel = false
+  /**
+   * LA SONDE (T4, la règle d'ordre de la spec § 3.2) : non nulle, l'objet courant
+   * n'ÉCRIT rien — chaque empan LIT les étiquettes d'une carte et lève deux
+   * drapeaux : il couvre un pixel LIBRE de la zone (`sondeZone`), ou un pixel
+   * d'ENCRE qui lui revient (`sondeEncre`, la moitié de bordure que l'aplat
+   * recouvrira). Même affine, même ligne décimée, mêmes empans que ceux qui ont
+   * écrit le masque : « cet objet touche la zone » se lit au pixel près sur la
+   * carte elle-même, sans seconde géométrie (leçon n°66).
+   */
+  sonde: Int32Array | null = null
+  sondeZone = 0
+  sondeEncre = 0
+  toucheLibre = false
+  toucheEncre = false
+  /** Pixels sondés de la zone, et pixels sondés LIBRES (étiquette ≥ 0) — la
+   * mesure « la zone recouvre-t-elle cet aplat » (spec § 1.8). */
+  nZone = 0
+  nLibre = 0
   // dessin → masque de l'objet courant : X = a·x + c·y + e, Y = b·x + d·y + f
   private a = 1
   private b = 0
@@ -138,9 +167,25 @@ export class Rasteriseur implements SortieContour {
       if (x0 < 0) x0 = 0
       if (x1 > w - 1) x1 = w - 1
       if (x1 < x0) continue
-      if (this.presente === null) remplirEmpan(m, v, y * w + x0, y * w + x1 + 1)
+      if (this.sonde !== null) this.sonder(y * w + x0, y * w + x1 + 1)
+      else if (this.presente === null) remplirEmpan(m, v, y * w + x0, y * w + x1 + 1)
       else this.empanDeuxPlans(y * w + x0, y * w + x1 + 1)
       this.ecrits += x1 - x0 + 1
+    }
+  }
+
+  /** Un empan SONDÉ (cf. `sonde`) : lu, jamais écrit. */
+  private sonder(a: number, b: number): void {
+    const e = this.sonde!
+    const zone = this.sondeZone
+    const encre = this.sondeEncre
+    for (let i = a; i < b; i++) {
+      const v = e[i]!
+      if (v === zone) {
+        this.toucheLibre = true
+        this.nZone++
+      } else if (v === encre) this.toucheEncre = true
+      if (v >= 0) this.nLibre++
     }
   }
 
@@ -241,9 +286,141 @@ export class Rasteriseur implements SortieContour {
       if (x0 < 0) x0 = 0
       if (x1 > w - 1) x1 = w - 1
       if (x1 < x0) continue
-      if (this.presente === null) remplirEmpan(m, v, y * w + x0, y * w + x1 + 1)
+      if (this.sonde !== null) this.sonder(y * w + x0, y * w + x1 + 1)
+      else if (this.presente === null) remplirEmpan(m, v, y * w + x0, y * w + x1 + 1)
       else this.empanDeuxPlans(y * w + x0, y * w + x1 + 1)
       this.ecrits += x1 - x0 + 1
+    }
+  }
+
+  // le POLYGONE courant (aplat), en px de masque : arêtes (x haut, y haut, x bas,
+  // y bas), leur ordre par y haut, les arêtes actives d'une rangée et leurs x.
+  // Tampons de l'instance, agrandis à la demande (une carte = une instance).
+  private aretes = new Float64Array(256)
+  private ordreAretes = new Int32Array(64)
+  private actives = new Int32Array(64)
+  private xs = new Float64Array(64)
+
+  /**
+   * UN APLAT EXISTANT (T4, spec § 2.5 étape 1 : « chaque aplat existant, de ses
+   * anneaux ») — son polygone rempli PAIR-IMPAIR, la règle de son rendu et de son
+   * export (`aplat.ts`) : un trou y reste un trou sans orientation à connaître.
+   *
+   * `p` : les triplets `(x, y, anneau)` du lot, en px de DESSIN — le troisième
+   * nombre est le NUMÉRO d'anneau de chaque sommet (un trait y porte sa pression,
+   * un aplat qui n'en a pas y porte ses débuts d'anneaux), `[debut, fin)` en
+   * triplets. Chaque anneau se referme sur son premier sommet.
+   *
+   * Même convention de couverture que `disque` et `quad` : un pixel est pris si
+   * son CENTRE est dedans (arête comptée sur `y haut ≤ y + ½ < y bas`). Balayage
+   * par rangées avec la liste des arêtes actives — le coût suit les rangées et
+   * les arêtes de l'aplat, jamais la taille du masque.
+   *
+   * ⚠️ JAMAIS nommée `polygone` : c'est le membre OPTIONNEL de `SortieContour`
+   * (B58, les bouts tranchés) que `emettreContour` appelle s'il existe, avec un
+   * autre contrat — le masque doit continuer d'en recevoir les bouts RONDS.
+   */
+  polygoneAplat(p: Float32Array, debut: number, fin: number): void {
+    const A = this.a
+    const B = this.b
+    const C = this.c
+    const D = this.d
+    const E = this.e
+    const F = this.f
+    if (4 * (fin - debut) > this.aretes.length) this.aretes = new Float64Array(4 * (fin - debut))
+    const ar = this.aretes
+    let n = 0
+    let yMin = Infinity
+    let yMax = -Infinity
+    let i = debut
+    while (i < fin) {
+      const anneau = p[3 * i + 2]!
+      let j = i + 1
+      while (j < fin && p[3 * j + 2] === anneau) j++
+      for (let k = i; k < j; k++) {
+        const l = k + 1 < j ? k + 1 : i
+        const ax = p[3 * k]!
+        const ay = p[3 * k + 1]!
+        const bx = p[3 * l]!
+        const by = p[3 * l + 1]!
+        const X0 = A * ax + C * ay + E
+        const Y0 = B * ax + D * ay + F
+        const X1 = A * bx + C * by + E
+        const Y1 = B * bx + D * by + F
+        // une arête horizontale ne coupe aucune rangée ; une arête non finie
+        // (affine dégénérée) ne doit rien remplir
+        if (!(Y0 !== Y1) || !Number.isFinite(X0 + Y0 + X1 + Y1)) continue
+        const o = 4 * n
+        if (Y0 < Y1) {
+          ar[o] = X0
+          ar[o + 1] = Y0
+          ar[o + 2] = X1
+          ar[o + 3] = Y1
+        } else {
+          ar[o] = X1
+          ar[o + 1] = Y1
+          ar[o + 2] = X0
+          ar[o + 3] = Y0
+        }
+        if (ar[o + 1]! < yMin) yMin = ar[o + 1]!
+        if (ar[o + 3]! > yMax) yMax = ar[o + 3]!
+        n++
+      }
+      i = j
+    }
+    if (n === 0) return
+    let y0 = Math.ceil(yMin - 0.5)
+    let y1 = Math.ceil(yMax - 0.5) - 1
+    if (y0 < 0) y0 = 0
+    if (y1 > this.h - 1) y1 = this.h - 1
+    if (y1 < y0) return
+    if (n > this.ordreAretes.length) {
+      this.ordreAretes = new Int32Array(n)
+      this.actives = new Int32Array(n)
+      this.xs = new Float64Array(n)
+    }
+    const ordre = this.ordreAretes.subarray(0, n)
+    for (let k = 0; k < n; k++) ordre[k] = k
+    ordre.sort((u, v) => ar[4 * u + 1]! - ar[4 * v + 1]!)
+    const act = this.actives
+    const xs = this.xs
+    const m = this.m
+    const v = this.valeur
+    const w = this.w
+    let nAct = 0
+    let suivante = 0
+    for (let y = y0; y <= y1; y++) {
+      const yc = y + 0.5
+      while (suivante < n && ar[4 * ordre[suivante]! + 1]! <= yc) act[nAct++] = ordre[suivante++]!
+      // les arêtes finies sortent ; les autres donnent leur x à cette rangée
+      let nx = 0
+      for (let k = 0; k < nAct; ) {
+        const o = 4 * act[k]!
+        if (ar[o + 3]! <= yc) {
+          act[k] = act[--nAct]!
+          continue
+        }
+        const x = ar[o]! + ((yc - ar[o + 1]!) * (ar[o + 2]! - ar[o]!)) / (ar[o + 3]! - ar[o + 1]!)
+        // tri par insertion : une rangée croise une poignée d'arêtes
+        let q = nx++
+        while (q > 0 && xs[q - 1]! > x) {
+          xs[q] = xs[q - 1]!
+          q--
+        }
+        xs[q] = x
+        k++
+      }
+      for (let k = 0; k + 1 < nx; k += 2) {
+        let x0 = Math.ceil(xs[k]! - 0.5)
+        let x1 = Math.floor(xs[k + 1]! - 0.5)
+        if (x0 < 0) x0 = 0
+        if (x1 > w - 1) x1 = w - 1
+        if (x1 < x0) continue
+        if (this.sonde !== null) this.sonder(y * w + x0, y * w + x1 + 1)
+        else if (this.presente === null) remplirEmpan(m, v, y * w + x0, y * w + x1 + 1)
+        else this.empanDeuxPlans(y * w + x0, y * w + x1 + 1)
+        this.ecrits += x1 - x0 + 1
+      }
     }
   }
 }

@@ -39,21 +39,23 @@
 /**
  * Écrit dans `d` le décalage signé `sx − x` vers la SOURCE la plus proche de la
  * même rangée (`0` sur une source, `Infinity` sans source dans la rangée). Les
- * sources se lisent directement dans le masque (`masque[i] === valeur`) — sans
- * passe d'initialisation de `d` : sur 4 Mpx, chaque balayage complet évité est
- * ~5 ms de la carte.
+ * sources se lisent directement dans le masque (`masque[i] !== encre` : tout ce
+ * qui n'est pas de l'encre — le libre, et depuis T4 la barrière d'un APLAT, qui
+ * est une région et non un trait, cf. `BARRIERE_APLAT`) — sans passe
+ * d'initialisation de `d` : sur 4 Mpx, chaque balayage complet évité est ~5 ms de
+ * la carte.
  *
  * Deux fonctions et non une à mode : une même fonction appelée tantôt sur un
  * `Uint8Array`, tantôt sur un `Int32Array` devient polymorphe pour V8, et son
  * accès par index s'en trouve plus lent — mesuré, 17 ms par appel contre ~6.
  */
-export function decalagesMasque(d: Float32Array, w: number, h: number, masque: Uint8Array, valeur: number): void {
+export function decalagesMasque(d: Float32Array, w: number, h: number, masque: Uint8Array, encre: number): void {
   for (let y = 0; y < h; y++) {
     const base = y * w
     let der = -1
     for (let x = 0; x < w; x++) {
       const i = base + x
-      if (masque[i] === valeur) {
+      if (masque[i] !== encre) {
         der = x
         d[i] = 0
       } else {
@@ -142,7 +144,8 @@ export function procheDeLEncre(
   for (let y = 0; y < h; y++) {
     const base = y * w
     const o = y * mots
-    for (let x = 0; x < w; x++) if (masque[base + x] === 1) brut[o + (x >>> 5)]! |= 1 << (x & 31)
+    // toute barrière ferme les trous, celle d'un aplat (T4) comme l'encre
+    for (let x = 0; x < w; x++) if (masque[base + x] !== 0) brut[o + (x >>> 5)]! |= 1 << (x & 31)
   }
   const Gi = Math.floor(G)
   // une rangée dilatée par seuil DISTINCT (t_k ne prend que quelques valeurs)

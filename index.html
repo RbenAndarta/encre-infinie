@@ -811,6 +811,13 @@
         left: 50%;
         transform: translateX(-50%);
       }
+      /* Le POT DE PEINTURE (ColorDrop T4) : la pastille se GLISSE jusqu'à la
+         zone à remplir. Au doigt, un pan natif du navigateur annulerait le geste
+         (`pointercancel`) dès qu'il quitte le seuil — la barre n'est pas sous
+         `#app`, qui porte déjà cette règle pour le canvas. */
+      #btn-couleur {
+        touch-action: none;
+      }
       #pastille-couleur {
         /* T9 posait le disque de 34 px SANS cerne (« une tache de couleur
            pure ») ; le gate de Reda a tranché l'arbitrage dans l'autre sens :
@@ -6682,7 +6689,7 @@
         <button id="btn-calques" title="Calques (L)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="6.5" y="3.5" width="10" height="10" rx="2"/><path d="M13.5 16.5h-8a2 2 0 0 1-2-2v-8"/></svg>
         </button>
-        <button id="btn-couleur" title="Couleur (C)"><span id="pastille-couleur"></span></button>
+        <button id="btn-couleur" title="Couleur (C) — maintenir : couleur précédente ; glisser la pastille dans une zone fermée pour la remplir"><span id="pastille-couleur"></span></button>
       </div>
       <!-- LA SOUS-BARRE (barre étroite) : vide et cachée tant que la barre tient ;
            au palier « repliée », les boutons de la zone gauche y sont DÉPLACÉS
