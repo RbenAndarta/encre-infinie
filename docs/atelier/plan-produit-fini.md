@@ -13,6 +13,9 @@ Une tranche = un agent `implementeur-canvas` dans SON worktree (`.claude/worktre
 commit sur la branche de tranche, fast-forward ou rebase sur `vague10-theme`, poussée, 4180 rebâti, bandeau.
 3 agents au plus en parallèle (Air 8 Go) ; ports par agent : 4281-4284, 4291-4294, 4295-4298. Choix de goût :
 tranchés « comme Procreate », consignés dans le commit et dans § Arbitrages ci-dessous.
+**Intégration** : une tranche rebasée sur une pointe qui a bougé rejoue ses juges ET ceux des tranches voisines
+sur la version REBASÉE avant la fusion ; un banc ne se sert JAMAIS depuis l'arbre principal (on y fusionne en cours
+de route : modules mélangés) — toujours depuis un worktree figé.
 
 ## Phase A — V1 propre (critère § 6 bis)
 
