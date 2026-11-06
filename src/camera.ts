@@ -1,4 +1,5 @@
 import {
+  ancreDyadique,
   descendre,
   doitDescendre,
   doitMonter,
@@ -1695,8 +1696,8 @@ export class Camera {
     /**
      * ⚠️ LE REBASAGE EST UNE OPÉRATION DE RACINE, ET IL SE REFUSE HORS D'ELLE.
      *
-     * L'offset rendu ici est SOUSTRAIT par l'appelant à toutes les origines de
-     * traits — qui sont en unités de la RACINE (en T1 tout le document y vit).
+     * L'offset rendu ici est SOUSTRAIT par l'appelant aux origines des traits de
+     * racine et des enfants de la racine — en unités de la RACINE.
      * Hors racine, `this._x` est une coordonnée LOCALE : la rendre telle quelle
      * ferait décaler le document d'un facteur 2³² du bon déplacement. Ce serait
      * un saut de tout le dessin, silencieux, et déclenché par un simple pan
@@ -1711,9 +1712,12 @@ export class Camera {
      * ≈ 2·10³ et le zoom local est dans [1, 2), soit un produit ≈ 4·10³ ; et
      * comme il croît d'environ 1 par pixel écran parcouru, atteindre le seuil de
      * 10¹² demanderait 10¹² px de pan SANS changer d'étage. Le banc mesure ce
-     * produit au lieu de le supposer. Le jour où le document lui-même vivra à plusieurs étages
-     * (T2, `s.nd`), le rebasage devra se faire PAR NŒUD : c'est une tranche,
-     * pas une ligne, et ce refus la nomme au lieu de la laisser se découvrir.
+     * produit au lieu de le supposer. Le document vit désormais à plusieurs
+     * étages (`s.nd`) : le rite de RACINE translate les traits de racine ET
+     * l'origine des ENFANTS de la racine (A90, `translaterEnfantsRacine`, au bit
+     * ou refusé) ; les étages plus profonds, relatifs à leur parent, n'ont rien
+     * à suivre. Un rebasage PAR NŒUD (hors racine) reste inutile, pour la raison
+     * chiffrée ci-dessus.
      */
     /**
      * ⚠️ AVEUGLE, ET NOMMÉ COMME TEL. Ce chemin applique le rite SANS consulter
@@ -1807,9 +1811,27 @@ export class Camera {
       this.rebaseNon = 'infime'
       return false
     }
+    /**
+     * A90 — L'OFFSET SUR LA GRILLE DYADIQUE des ancres de bascule (`ancreDyadique`,
+     * 2⁻ᵠ). Le rite translate aussi l'origine des enfants de la racine
+     * (`TableNoeuds.translaterEnfantsRacine`), qui sont sur cette grille : un
+     * offset qui y est aussi les y laisse, au bit, et la redescente au même
+     * endroit ADOPTE le nœud d'avant au lieu d'en créer un sœur. La caméra garde
+     * un résidu ≤ 2⁻ᵠ⁻¹ (produit ≤ 2¹¹ à la racine, loin du seuil). Un offset
+     * sous le demi-pas ne vaut pas un rite (sinon la soupape en vol en rejouerait
+     * un vide à chaque frame).
+     */
+    // Sous un demi-pas de grille (2⁻²¹), l'arrondi rendrait 0 — ou, à ±2⁻²¹ PILE,
+    // un pas entier (`Math.round(0,5)`) : un rite superflu (garde A90). Infime.
+    if (Math.max(Math.abs(dx), Math.abs(dy)) <= 2 ** -21) {
+      this.rebaseNon = 'infime'
+      return false
+    }
+    const gx = ancreDyadique(dx)
+    const gy = ancreDyadique(dy)
     this.rebaseNon = null
-    this.rebaseDx = dx
-    this.rebaseDy = dy
+    this.rebaseDx = gx
+    this.rebaseDy = gy
     return true
   }
 

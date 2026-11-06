@@ -246,6 +246,58 @@ export class TableNoeuds {
     return this.provisoires.has(id)
   }
 
+  /**
+   * A90 — LE RITE DE REBASAGE DE LA RACINE translate le monde de la racine de
+   * `(−dx, −dy)` (traits, index, chunks, repères) : l'origine des ENFANTS de la
+   * racine, qui est en unités de la racine (`Noeud.ox/oy`), doit suivre — sinon
+   * le nœud désigne, après le rite, un endroit décalé du vecteur du rite, et la
+   * redescente au même endroit calcule une ancre neuve : `adopter` crée un nœud
+   * SŒUR, où l'encre du nœud d'origine n'est pas rendue (« mon trait a
+   * disparu »). Les étages plus profonds sont relatifs à leur parent : rien à
+   * faire pour eux.
+   *
+   * EXACT quand `dx/dy` sont sur la grille dyadique (`rebaseDemande` les y pose) :
+   * deux multiples de 2⁻ᵠ de module < 2³³ se soustraient sans arrondi, et
+   * l'origine reste sur la grille — la ré-adoption (égalité exacte) tient. Le
+   * « < 2³³ » est IMPOSÉ en amont : un rite qui le violerait est refusé
+   * (`enfantsRacineTranslatables`, lu par `rebaseAcceptable`).
+   *
+   * Rend le nombre de nœuds PERSISTÉS (non provisoires) déplacés : l'appelant
+   * réécrit la table s'il y en a.
+   */
+  /**
+   * A90 (garde) — LE RITE PEUT-IL TRANSLATER LES ENFANTS DE LA RACINE AU BIT ?
+   * Deux multiples de 2⁻ᵠ ne se soustraient sans arrondi que si le résultat tient
+   * sous 2³³ (2³³ / 2⁻²⁰ = 2⁵³). Au-delà, l'origine serait ARRONDIE (jusqu'à 2⁻¹³
+   * unité de racine, ~2¹⁸ px au passage racine → nœud), et l'écart PERSISTÉ et
+   * cumulatif d'un rite à l'autre. Les nœuds HABITÉS seulement : un PROVISOIRE
+   * n'a aucune encre, le compter coûterait un refus (et une butée de zoom pour
+   * la session — un simple dépassement de molette en crée un) sans rien
+   * protéger ; il est translaté quand même (`translaterEnfantsRacine`), son
+   * arrondi est sans effet. O(nœuds), au rite seulement (hors chemin chaud).
+   */
+  enfantsRacineTranslatables(dx: number, dy: number, compterProvisoires = false): boolean {
+    for (let i = 1; i < this.noeuds.length; i++) {
+      const n = this.noeuds[i]
+      if (n === undefined || n.parent !== 0) continue
+      // `compterProvisoires` : la contre-preuve de `banc:retour-noeud` (P).
+      if (!compterProvisoires && this.provisoires.has(n.id)) continue
+      if (Math.abs(n.ox - dx) >= 2 ** 33 || Math.abs(n.oy - dy) >= 2 ** 33) return false
+    }
+    return true
+  }
+
+  translaterEnfantsRacine(dx: number, dy: number): number {
+    let persistes = 0
+    for (let i = 1; i < this.noeuds.length; i++) {
+      const n = this.noeuds[i]
+      if (n === undefined || n.parent !== 0) continue
+      this.noeuds[i] = { id: n.id, parent: 0, ox: n.ox - dx, oy: n.oy - dy }
+      if (!this.provisoires.has(n.id)) persistes++
+    }
+    return persistes
+  }
+
   /** L'ÉTAGE d'un nœud : le nombre de marches qui le séparent de la racine.
    * C'est l'ENTIER qui compose sans borne (§6.1). */
   etage(id: number): number {

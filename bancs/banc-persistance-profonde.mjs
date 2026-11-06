@@ -1390,12 +1390,20 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         avantRecs.length === 3 && avantRecs.filter((s) => s.nd !== 0).length === 2 && rep !== null && rep.nd === 1,
       )
       if (!premisseR) break section
-      // Remonter à la racine (saut net), puis LE REBASAGE forcé par la sonde
-      // (|centre|×zoom ≥ 1e12 par la POSITION, à zoom 1 — l'instrument de la
-      // preuve du rite, réutilisé tel quel).
+      // Remonter à la racine (saut net), puis LE REBASAGE : |centre|×zoom ≥ 1e12
+      // par une pose à 5·10⁹ ×300 (1,5·10¹²), une frame de ticker. Depuis A90,
+      // un rite à 1,5·10¹² de position (l'ancien `rebaser(1,5)`) est REFUSÉ :
+      // il arrondirait l'origine du nœud 1, resté près de l'ancienne origine
+      // (|ox − dx| ≥ 2³³) — c'est `banc:retour-noeud` (L) qui le prouve.
       await page.evaluate(() => window.__encre.teleporter(0, 0, 0, 1))
       await dodo(page, 300)
-      const rb = await page.evaluate(() => window.__encre.rebaser(1.5))
+      const rb = await page.evaluate(() => {
+        const X = window.__encre
+        X.teleporter(0, 5e9, 2.5e9, 300)
+        const avant = { x: X.camera.x, y: X.camera.y }
+        X.app.ticker.update(performance.now())
+        return { demande: avant, apres: { x: X.camera.x, y: X.camera.y }, rebase: X.camera.x !== avant.x || X.camera.y !== avant.y }
+      })
       const apresRecs = await page.evaluate(() =>
         window.__encre.strokes.filter((s) => !s.deleted).map((s) => ({ id: s.id, nd: s.nd ?? 0, ox: s.originX, wx0: s.wx0 })),
       )
@@ -1404,9 +1412,9 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
       const racineApres = apresRecs.find((s) => s.id === racineAvant.id)
       const premisseRb = j.cas(
         'prémisse · le rebasage a EU LIEU et le rite fait toujours son travail RACINE (le rec racine décalé du dx exact)',
-        'rebase vrai, dx ~1,5e12, originX racine décalé de dx au bit',
+        'rebase vrai, dx ~5e9, originX racine décalé de dx au bit',
         `rebase ${rb.rebase} · dx ${dx.toExponential(2)} · racine ${racineApres.ox === racineAvant.ox - dx ? 'décalée au bit' : 'PAS décalée du dx'}`,
-        rb.rebase === true && Math.abs(dx) >= 1e12 && racineApres.ox === racineAvant.ox - dx,
+        rb.rebase === true && Math.abs(dx) >= 1e9 && racineApres.ox === racineAvant.ox - dx,
       )
       if (!premisseRb) break section
       const profondsIntacts = avantRecs

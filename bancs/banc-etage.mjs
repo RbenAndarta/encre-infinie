@@ -1025,7 +1025,18 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
       await poserZoom(page, 1)
       await dodo(page, 400)
       const remonteParZoom = await etageCam(page)
-      const rendu = await page.evaluate(() => window.__encre.rebaser())
+      // Un rite PROCHE (5·10⁹ ×300 = 1,5·10¹²) et non `rebaser()` (1,5·10¹² de
+      // POSITION) : depuis A90, un rite qui arrondirait l'origine d'un enfant de
+      // la racine (|ox − dx| ≥ 2³³) est REFUSÉ — or le nœud de ce banc est resté
+      // près de l'ancienne origine. Le cas mesure la remontée, pas ce refus
+      // (`banc:retour-noeud`, L). Mêmes champs rendus que la sonde.
+      const rendu = await page.evaluate(() => {
+        const X = window.__encre
+        X.teleporter(0, 5e9, 2.5e9, 300)
+        const avant = { x: X.camera.x, y: X.camera.y }
+        X.app.ticker.update(performance.now())
+        return { rebase: X.camera.x !== avant.x || X.camera.y !== avant.y, apres: { x: X.camera.x, y: X.camera.y } }
+      })
       j.cas(
         'la remontée vient de la BASCULE, et alors le rebasage REMORD',
         'node ≠ 0 avant le dézoom, node 0 après (par la bascule, pas par un setter), puis rebaser() mord',

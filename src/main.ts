@@ -10489,7 +10489,12 @@ let rebaseRefusDx = 0
 let rebaseRefusDy = 0
 /** Pourquoi le dernier tour de ticker n'a PAS rebasé — pour l'instrument
  * `__encre.rebaser`, qui rendait un booléen à trois causes indiscernables. */
-let rebaseRaison: 'racine' | 'envol' | 'seuil' | 'infime' | 'geste' | 'encre' | null = null
+let rebaseRaison: 'racine' | 'envol' | 'seuil' | 'infime' | 'geste' | 'encre' | 'noeud' | null = null
+/** La CAUSE du dernier refus jugé (A90) : l'encre fine de racine, ou un nœud
+ * habité dont l'origine serait arrondie. Gardée avec la mémoire du refus (le
+ * raccourci « demande voisine » la rend telle quelle) ; lue par la raison de
+ * l'instrument et par les deux toasts. */
+let rebaseRefusCause: 'encre' | 'noeud' = 'encre'
 /** Un refus pour une demande IDENTIQUE (même dx, dy, même compte de traits)
  * vaut 5 s : caméra posée loin de l'encre, rien ne bouge — re-balayer chaque
  * seconde serait un saut de frame par seconde sur un document à millions de
@@ -10533,8 +10538,29 @@ function rebaseAcceptable(dx: number, dy: number): boolean {
       rebaseRefusDx = dx
       rebaseRefusDy = dy
       rebaseRefusN = strokes.length
+      rebaseRefusCause = 'encre'
       return false
     }
+  }
+  /**
+   * A90 (garde) — LES ENFANTS DE LA RACINE SUIVENT LE RITE, AU BIT OU PAS DU TOUT :
+   * un rite qui ARRONDIRAIT leur origine (|ox − dx| ≥ 2³³) est refusé au même
+   * titre que l'encre fine, et par le même état (`camera.rebaseRefuse`, toast,
+   * butée de précision). Sans ce refus, un vol vers un repère à ~10¹² puis le
+   * rite décalait le nœud resté près de l'ancienne origine d'un arrondi PERSISTÉ
+   * et cumulatif (décision du lead, 06/11). Le prix, nommé — la borne RESSENTIE
+   * de l'infini : à plus de 8,6·10⁹ unités d'un enfant HABITÉ de la racine (les
+   * provisoires ne comptent pas, cf. `enfantsRacineTranslatables`), le rite est
+   * refusé et le zoom y est borné comme près d'une encre fine. Raison et toast à
+   * part (`rebaseRefusCause = 'noeud'`).
+   */
+  if (!sabotageA90.exactitudeLibre && !camera.table.enfantsRacineTranslatables(dx, dy, sabotageA90.provisoiresComptes)) {
+    rebaseRefusT = now
+    rebaseRefusDx = dx
+    rebaseRefusDy = dy
+    rebaseRefusN = strokes.length
+    rebaseRefusCause = 'noeud'
+    return false
   }
   return true
 }
@@ -10547,6 +10573,11 @@ const REFUS_ANNONCE_MS = 5000
 let precisionAnnoncee = false
 /** L'offset d'un rite accepté — un singleton réutilisé, pas un objet par rite. */
 const shiftRite = { dx: 0, dy: 0 }
+/** CONTRE-PREUVES de `banc:retour-noeud` (A90). Hors production.
+ *  - `noeudsFixes` : les enfants de la racine ne suivent plus le rite (le défaut) ;
+ *  - `exactitudeLibre` : le rite qui ARRONDIRAIT leur origine n'est plus refusé ;
+ *  - `provisoiresComptes` : les nœuds PROVISOIRES comptent dans ce refus. */
+const sabotageA90 = { noeudsFixes: false, exactitudeLibre: false, provisoiresComptes: false }
 /**
  * LE `drawZoom` D'UN TRAIT, DANS LES UNITÉS DE LA RACINE (n°50) — la conversion
  * que la LEVÉE de la naissance profonde rend obligatoire.
@@ -29739,7 +29770,7 @@ app.ticker.add(() => {
         shift = shiftRite
       } else {
         camera.rebaseRefuse = true
-        rebaseRaison = 'encre'
+        rebaseRaison = rebaseRefusCause
       }
     } else {
       rebaseRaison = camera.rebaseNon
@@ -29756,7 +29787,11 @@ app.ticker.add(() => {
       refusAnnonce = true
       refusAnnonceT = performance.now()
       toast(
-        `Précision : ton encre fine (${texteEchelle(maxDrawZoomDoc)}) est loin d'ici — le zoom est limité pour la protéger. Reviens vers elle : touche f`,
+        // A90 : un refus dû à un NŒUD habité a son propre texte — accuser
+        // « ton encre fine » serait faux quand il n'y en a pas.
+        rebaseRefusCause === 'noeud'
+          ? "Précision : ton dessin en profondeur est loin d'ici — rapproche-toi ou touche f"
+          : `Précision : ton encre fine (${texteEchelle(maxDrawZoomDoc)}) est loin d'ici — le zoom est limité pour la protéger. Reviens vers elle : touche f`,
       )
     }
     // La butée de précision (`zoomAt`) n'existe qu'en état de refus ; son latch
@@ -29768,7 +29803,11 @@ app.ticker.add(() => {
     const butee = camera.buteePrecision || camera.produitRebase > camera.plafondProduitSansRebase
     if (butee && !precisionAnnoncee) {
       precisionAnnoncee = true
-      toast(`Zoom limité ici : la précision de ton encre fine (${texteEchelle(maxDrawZoomDoc)}) ne va pas plus loin — reviens vers elle : touche f`)
+      toast(
+        rebaseRefusCause === 'noeud'
+          ? "Zoom limité ici : ton dessin en profondeur est loin d'ici — rapproche-toi ou touche f"
+          : `Zoom limité ici : la précision de ton encre fine (${texteEchelle(maxDrawZoomDoc)}) ne va pas plus loin — reviens vers elle : touche f`,
+      )
     }
   } else {
     refusAnnonce = false
@@ -29790,9 +29829,14 @@ app.ticker.add(() => {
      * fenêtres `fx0..fy1` des ancres de RACINE sont décalées AUSSI (dette A3
      * soldée le 2026-09-02) ; celles des nœuds n'ont rien à décaler, par le
      * même invariant.
+     *
+     * A90 (garde) — UNE ARÊTE n'est pas en unités du nœud de son TRAIT mais de
+     * celui de la CAMÉRA à sa pose (`a.nd`, A89) : une arête d'un trait de racine
+     * posée sous un nœud (ancre pas encore recalée) est en unités de ce nœud, et
+     * le rite de racine n'a rien à lui faire.
      */
     for (const [sL, a] of ancresLoupe.entries()) {
-      if ((sL.nd ?? 0) !== 0) continue
+      if ((sL.nd ?? 0) !== 0 || (a.arete && a.nd !== 0)) continue
       a.x -= shift.dx
       a.y -= shift.dy
       // A3 (dette soldée 2026-09-02) : la FENÊTRE RANGÉE est dans les unités du
@@ -29816,10 +29860,11 @@ app.ticker.add(() => {
        * PERSISTAIT (`markDirty` ci-dessous) : une corruption du dessin
        * profond au premier rebasage, le bug n°1 du gate ressuscité par le
        * moteur lui-même. Devenue atteignable quand T5b/T5c ont rendu le
-       * profond persistant et navigable. Le résidu assumé (registre A4) :
-       * les `ox/oy` de la table ne suivent pas la translation racine — le
-       * profond « vu depuis la racine » ne suit pas, sub-pixel dans les vues
-       * mixtes, couvert par la tranche « rebasage PAR NŒUD ».
+       * profond persistant et navigable. Le monde profond reste INVARIANT dans
+       * son nœud ; c'est l'ORIGINE du nœud (enfants de la racine, `ox/oy` de la
+       * table) qui suit la translation racine, plus bas (A90) : le profond
+       * « vu depuis la racine » reste à sa place, au bit (ou le rite est
+       * refusé, `rebaseAcceptable`).
        */
       if ((s.nd ?? 0) !== 0) continue
       s.originX -= shift.dx
@@ -29852,11 +29897,23 @@ app.ticker.add(() => {
     // flottante translate le monde de la RACINE ; les coordonnées d'un autre
     // nœud ne sont pas dans cette unité, et leur appliquer `(dx, dy)` les
     // déplacerait de 2³² fois le bon vecteur. Ce qui doit bouger pour un nœud,
-    // c'est l'origine `(ox, oy)` de son entrée dans la table — c'est le
-    // « rebasage PAR NŒUD » que `camera.rebaseDemande` nomme en se refusant
-    // hors racine, et c'est une tranche, pas une ligne. Boucler ici sur tous
-    // les index aurait l'air juste et serait faux.
+    // c'est l'origine `(ox, oy)` de son entrée dans la table — juste en dessous
+    // (A90), pour les seuls enfants de la racine. Boucler ici sur tous les
+    // index aurait l'air juste et serait faux.
     index.shift(shift.dx, shift.dy)
+    /**
+     * A90 — L'ORIGINE DES ENFANTS DE LA RACINE suit le rite, elle : `(ox, oy)` est
+     * en unités de la RACINE, c'est un détenteur de coordonnées de racine comme un
+     * trait ou un repère. Restée en arrière, elle désignait un endroit décalé du
+     * vecteur du rite : au retour au même endroit, la redescente calculait une
+     * ancre neuve, `adopter` créait un nœud SŒUR, et l'encre du nœud d'origine
+     * n'était plus rendue (`banc:retour-noeud`, rouge sur 3206932 à D = 5 000 et
+     * 2·10⁴). Exact : l'offset est sur la grille dyadique (`rebaseDemande`). La
+     * table persistée suit, comme les traits (`markDirty` plus haut).
+     */
+    if (!sabotageA90.noeudsFixes && camera.table.translaterEnfantsRacine(shift.dx, shift.dy) > 0) {
+      persist.markNoeuds(camera.table.entrees())
+    }
     // les chunks aussi : entrées décalées (sommets valides, relatifs à
     // l'origine du chunk) — sans ça, tout le dessin chunké saute à côté
     stack.shift(shift.dx, shift.dy)
@@ -37743,6 +37800,7 @@ app.ticker.add(
   },
   /** Contre-preuves du rendu des images (cf. `sabotageImage`). */
   imageSabotage: sabotageImage,
+  sabotageA90,
   /**
    * LE CROCHET DE BANC DE L'IMAGE (calque-image T2) — pose un OBJET image, faute
    * de geste d'insertion (T5). Il passe par le SEUL jumeau de naissance
