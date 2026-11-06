@@ -1,0 +1,52 @@
+# Plan « produit fini » — le fil du lead (Claude, 06/11)
+
+> Objectif de Reda (06/11, /goal) : « fini-moi le produit complet, on ne s'arrête pas à la V1, on avance au max
+> jusqu'au produit fini ; tu cadres, tu codes, tu t'organises ». Définition de « fini » = les 7 critères de
+> `feuille-de-route-finalisation.md` (§ Définition) + le critère de propreté `inventaire-v1.md` § 6 bis.
+> Seules limites : le merge sur `main` et la mise en ligne restent la décision de Reda ; ses 10 minutes de ressenti
+> se font sur le dossier de gate à la fin (les ✋ intermédiaires deviennent des lignes du dossier).
+
+## Régime
+
+Une tranche = un agent `implementeur-canvas` dans SON worktree (`.claude/worktrees/<tranche>`), garde
+`hot-path-guard` bloquante (relancée jusqu'à RAS), banc rejoué par le lead sur ses propres ports (4285-4289),
+commit sur la branche de tranche, fast-forward ou rebase sur `vague10-theme`, poussée, 4180 rebâti, bandeau.
+3 agents au plus en parallèle (Air 8 Go) ; ports par agent : 4281-4284, 4291-4294, 4295-4298. Choix de goût :
+tranchés « comme Procreate », consignés dans le commit et dans § Arbitrages ci-dessous.
+
+## Phase A — V1 propre (critère § 6 bis)
+
+| # | Chantier | État |
+|---|---|---|
+| A1 | Calque-image T4 — la photo dans le champ lointain | en cours (agent t4) |
+| A2 | Calque-image T5 — le geste d'insertion (Actions › Ajouter, dépôt, ⌘V) | après T4 |
+| A3 | A89b — ordre entre champs de nœud (régime exact) | en cours (agent a89b) |
+| A4 | A39 — mesure dans le moteur, puis remède borné OU coupe exacte (R4-slots, `conception-coupe-exacte.md` § 9, tranches 1-6) — ferme aussi A84 tranche 2 | en cours (agent a39) |
+| A5 | ColorDrop T4 (patch rangé `docs/atelier/en-attente/` + 4 points de la garde) puis T5-T9 | |
+| A6 | P1 — encre sous la pointe dès la 1re image | |
+| A7 | Calque-image T6 transformer, T7 export, T8 calquer (référence flottante), T9 aplatir | |
+| A8 | Interface : Sélection et Transformation à deux étages → Galerie plein écran → Texte → Guides → Ajustements → onglets d'Actions à icônes → QuickMenu → toast en pilule → Infos du canvas → Contrôles gestuels | |
+| A9 | Outil Dégradé G0-G9 (`docs/remplissage/` ou spec d76aa5b) | |
+| A10 | Constats ouverts du tri (`constats.md`) : chaque MAJEUR fermé, chaque mineur corrigé ou accepté nommément | |
+| A11 | Tous les outils joués en vrai Chrome (×1, ≥ ×10¹², vue dense), console propre, aucun bouton mort | |
+
+## Phase B — le produit complet (critère 3 : « tout Procreate sauf Animation et 3D »)
+
+| # | Chantier | Source |
+|---|---|---|
+| B1 | Moteur de brosses D3′ (tuiles de calque, porte A44 2ᵉ moitié) → H1/H2 (doigt, Wet Mix) → D4-D6 | `moteur-brosses/spec.md` |
+| B2 | Grain à toute opacité (M3), grain mobile, Shape (scatter, count, rotation) ; flow, glaze, bords humides, Dual Brush | idem |
+| B3 | Bibliothèque vivante complète (épingles, recherche, réordonner, vignettes rendues) ; import `.brush`/`.brushset` ; ~20 brosses d'usine de qualité | feuille de route P2/P6 |
+| B4 | Texte plein (M5), masque de calque, Warp, Liquify, Clone | P5/P6 bis |
+| B5 | P6 bis : PWA hors-ligne, survol du stylet, outils à ancres, référence en mode Canvas, Local Font Access, écarts P1 puis P2 de `procreate-handbook/referentiel/ecarts-v1.md` | P6 bis |
+| B6 | Robustesse : 30 min de peinture dense sans perte de contexte ; fluidité 20 calques (composite en cache) | critère 5 |
+| B7 | Preuve par l'œuvre : deux peintures réalistes faites dans l'app + timelapses | critère 6 |
+
+## Phase C — remise à Reda
+
+Dossier de gate (arbitrages, gestes en langage courant, captures avant/après), ses 10 minutes de ressenti, puis
+merge et mise en ligne SUR SON FEU VERT.
+
+## Arbitrages du lead (au fil des tranches)
+
+- T3b : budget 320 Mo seulement si `deviceMemory > 8` (jamais vrai dans Chrome) — 160 Mo partout en pratique.
