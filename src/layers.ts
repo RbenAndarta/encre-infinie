@@ -361,6 +361,13 @@ interface LayerScene {
    * dont l'identité comme le conteneur ne bougent pas d'un iota. */
   chunks: ChunkField
   /**
+   * A89b — L'HÔTE DES CHAMPS DE NŒUD : le champ racine NÉ avec la scène, que le
+   * rejeu ne remplace pas (il troque `chunks`, pas celui-ci). Un champ de nœud créé
+   * PENDANT un rejeu s'héberge donc ici, retiré de la scène avec lui — et non dans
+   * le champ de rejeu, détruit à sa fin avec ce qu'il contiendrait.
+   */
+  readonly racine: ChunkField
+  /**
    * LES CHAMPS DES AUTRES NŒUDS (zoom ∞, phase 2, T2a) — un champ de chunks par
    * (calque, nœud), exactement le motif de `fieldFor(layerId)` prolongé d'un
    * cran. **VIDE en T2a**, et ce n'est pas un oubli : aucun trait ne naît hors
@@ -1818,21 +1825,36 @@ export class LayerStack {
    * à la racine, ce chemin est le seul emprunté.
    *
    * Pour un autre nœud, le champ est créé À LA DEMANDE et son conteneur inséré
-   * JUSTE APRÈS celui de la racine dans le même calque.
+   * JUSTE APRÈS celui de la racine dans le même calque — VIDE : il est HÉBERGÉ.
    *
-   * ⚠️ CETTE POSITION EST UN EMPLACEMENT, PAS UNE DÉCISION D'ORDRE. L'ordre
-   * inter-nœuds — quelle encre passe devant quelle autre quand deux nœuds
-   * rendent ensemble — est le sujet de T2b, et **aucune encre ne l'exerce
-   * aujourd'hui** (la map reste vide). Le jour où T2b la remplira, cette ligne
-   * est le premier endroit à regarder : l'empilement du projet est piloté par
-   * `order` DANS un champ, et rien ne le pilote encore ENTRE deux champs.
+   * A89b — L'ORDRE ENTRE CHAMPS EST CELUI DE L'`order`. Tant que chaque champ
+   * dessinait dans son conteneur, l'empilement entre deux nœuds était celui des
+   * CONTENEURS (racine d'abord) : une arête ancienne rangée au champ de la caméra
+   * (A89) passait sous un translucide plus récent de l'ancêtre, qui avait gravé
+   * sa profondeur avant elle — le surligneur sur le papier (`banc:gomme-regle`
+   * X bis). Un champ de nœud range désormais tout ce qu'il pose dans les
+   * conteneurs du champ RACINE d'origine (`racine`, cf. `ChunkField.hote`), triés
+   * par le même zIndex : les bandes de gomme de TOUS les nœuds, puis leur opaque,
+   * puis leur flux — la règle d'un champ unique, et le depth tranche le reste.
+   * Conséquence voulue : la bande d'un nœud tient aussi l'encre plus ancienne de
+   * ses ancêtres à l'écran (avant, seule sa bande sœur le pouvait).
+   * LIMITE NOMMÉE : deux chunks du FLUX de deux nœuds dont les plages d'`order`
+   * s'entrelacent ne se fendent pas l'un l'autre (les coupures sont par champ) —
+   * entre deux translucides de nœuds différents, l'ordre est celui des zIndex de
+   * chunk (leur plus grand `order`), pas celui de chaque trait.
    */
+  /** CONTRE-PREUVE de `banc:ordre-champs` (A89b) : posé AVANT la naissance des
+   * champs de nœud, ils dessinent dans leur propre conteneur, comme avant. */
+  sabotageSansHote = false
+  /** CONTRE-PREUVE (cas C) : hébergés, mais coupures hors champ par champ. */
+  sabotageCoupesLocales = false
+
   fieldFor(layerId: number, nd = 0): ChunkField {
     const sc = this.byId.get(layerId) ?? this.scenes[0]!
     if (nd === 0) return sc.chunks
     let f = sc.chunksParNoeud.get(nd)
     if (f === undefined) {
-      f = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(sc.rec.id), this.placeurEres(sc.rec.id, nd), this.tableauPlanchersVerrou(sc.rec.id))
+      f = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(sc.rec.id), this.placeurEres(sc.rec.id, nd), this.tableauPlanchersVerrou(sc.rec.id), this.sabotageSansHote ? null : sc.racine, this.sabotageCoupesLocales)
       sc.root.addChildAt(f.layer, sc.root.getChildIndex(sc.chunks.layer) + 1)
       sc.chunksParNoeud.set(nd, f)
     }
@@ -3423,7 +3445,7 @@ export class LayerStack {
     meshes.sortableChildren = true
     root.addChild(chunks.layer, meshes)
     root.visible = rec.visible
-    return { rec, root, chunks, chunksParNoeud: new Map(), meshes, dragErase: null, eres: new Map() }
+    return { rec, root, chunks, racine: chunks, chunksParNoeud: new Map(), meshes, dragErase: null, eres: new Map() }
   }
 
   /** Direct (pipeline actuel) ssi un seul calque « neutre » ; sinon les

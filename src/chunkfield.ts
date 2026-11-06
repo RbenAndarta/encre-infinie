@@ -392,6 +392,18 @@ export class ChunkField {
    */
   private horsChamp = new Map<number, number>()
   private coupesHors: number[] = []
+  /**
+   * A89b (garde) — LE GROUPE DE RENDU : l'hôte et les champs qu'il héberge,
+   * triés ensemble dans les mêmes conteneurs. Une coupure hors champ y est donc
+   * l'affaire de TOUS : un chunk du flux de l'hôte (ou d'un nœud frère) qui
+   * enjambe l'`order` d'un mesh rangé par un champ de nœud serait dessiné après
+   * lui, et ses translucides plus anciens rejetés sous lui (A69 entre nœuds).
+   * Le champ hébergé PARTAGE donc `horsChamp` et `coupesHors` de son hôte (les
+   * mêmes objets : un seul écrivain, n°66), et chaque coupure posée ou rendue
+   * marque à fendre / à recoller CHAQUE champ du groupe. `[this]` hors
+   * hébergement : le champ d'avant au bit.
+   */
+  private groupe: ChunkField[] = [this]
 
   constructor(
     private strokes: StrokeRec[],
@@ -405,8 +417,72 @@ export class ChunkField {
      * PARTAGÉ comme `planchers`. Vide : aucun marqueur de stencil, le champ
      * d'avant au bit. */
     private planchersVerrou: readonly number[] = SANS_PLANCHER,
+    /**
+     * A89b — L'HÔTE DE RENDU d'un champ de NŒUD : le champ RACINE de son calque.
+     * Tout ce que ce champ pose dans la scène (chunks, meshes hors champ, doux,
+     * marqueurs de chunk) va dans les conteneurs de l'hôte (`conteneur`), triés
+     * par le MÊME zIndex que les siens — bandes de gomme, puis opaque, puis flux,
+     * tous nœuds confondus. L'ordre de rendu ne dépend plus du champ où un objet
+     * est rangé, mais de son `order` : un seul écrivain de l'empilement (n°66).
+     * `null` pour le champ racine (et celui du rejeu) : le champ d'avant au bit.
+     */
+    private hote: ChunkField | null = null,
+    /** CONTRE-PREUVE de `banc:ordre-champs` (cas C) : hébergé, mais coupures
+     * gardées dans le champ — le défaut que la garde a trouvé. */
+    coupesLocales = false,
   ) {
     this.layer.sortableChildren = true
+    if (hote !== null && !coupesLocales) {
+      this.horsChamp = hote.horsChamp
+      this.coupesHors = hote.coupesHors
+      hote.groupe.push(this)
+      this.groupe = hote.groupe
+    }
+  }
+
+  /** Ce conteneur est-il l'un des miens (ère 0 ou ère > 0) ? Lu par un champ
+   * hébergé sur son hôte (`aDuContenu`) — hors chemin chaud. */
+  private estMonConteneur(c: Container | null): boolean {
+    if (c === null) return false
+    if (c === this.layer) return true
+    if (this.eres.size === 0) return false
+    for (const e of this.eres.values()) if (e === c) return true
+    return false
+  }
+
+  /** Un mesh rangé par ce champ hébergé y vit-il encore ? Démonté, détruit, ou
+   * re-rangé AILLEURS (le conteneur des meshes, un autre calque) : non. */
+  private attacheVivante(m: Container): boolean {
+    return !m.destroyed && this.hote !== null && this.hote.estMonConteneur(m.parent)
+  }
+
+  /** Le conteneur où vit l'ère 0 de ce champ — le sien, ou celui de son hôte
+   * (A89b). Lu par les sondes de banc (« la maille est-elle au champ ? »). */
+  get conteneurRendu(): Container {
+    return (this.hote ?? this).layer
+  }
+
+  /**
+   * LES MESHES QU'UN CHAMP HÉBERGÉ A RANGÉS chez son hôte (A89b) : `aDuContenu`
+   * ne peut plus lire son propre conteneur, vide. Un mesh démonté (parent nul)
+   * ou détruit est oublié à la lecture suivante. `null` hors hébergement : le
+   * champ racine ne paie rien.
+   */
+  private attaches: Set<Container> | null = null
+  private seuilBalayage = 64
+
+  private noterAttache(mesh: Container): void {
+    if (this.hote === null) return
+    const a = (this.attaches ??= new Set())
+    // BORNÉ ICI AUSSI : `aDuContenu` n'est pas lu à chaque frame (`sceneDrawable`
+    // s'arrête au champ racine, qui a du contenu), et une loupe retessellée pose un
+    // mesh NEUF — sans balayage à l'écriture, les morts s'accumuleraient. Seuil
+    // doublé sur les vivants : O(1) amorti.
+    if (a.size >= this.seuilBalayage) {
+      for (const m of a) if (!this.attacheVivante(m)) a.delete(m)
+      this.seuilBalayage = Math.max(64, 2 * a.size)
+    }
+    a.add(mesh)
   }
 
   /**
@@ -429,8 +505,11 @@ export class ChunkField {
    */
   armerVerrous(): void {
     if (!this.verrouille) return
-    this.armerEre(0, this.layer)
-    for (const [ere, c] of this.eres) this.armerEre(ere, c)
+    // Hébergé (A89b) : ses conteneurs sont ceux de l'hôte, armés par lui.
+    if (this.hote === null) {
+      this.armerEre(0, this.layer)
+      for (const [ere, c] of this.eres) this.armerEre(ere, c)
+    }
     for (const list of this.entries.values()) for (const e of list) this.armerEntree(e)
   }
 
@@ -501,6 +580,7 @@ export class ChunkField {
   /** Le conteneur de l'ère `ere` : `layer` pour l'ère 0, sinon le sien, créé et
    * placé par la scène au premier besoin. */
   private conteneur(ere: number): Container {
+    if (this.hote !== null) return this.hote.conteneur(ere)
     if (ere === 0) {
       if (this.verrouille) this.armerEre(0, this.layer)
       return this.layer
@@ -541,6 +621,17 @@ export class ChunkField {
   /** Y a-t-il quelque chose à dessiner, toutes ères confondues ? (par frame,
    * `sceneDrawable` : sans ère, la seule lecture d'avant). */
   aDuContenu(): boolean {
+    // Hébergé (A89b) : son contenu vit chez l'hôte — ses traits cuits, et les
+    // meshes qu'il y a rangés encore en scène.
+    if (this.hote !== null) {
+      if (this.byStroke.size > 0) return true
+      if (this.attaches === null) return false
+      for (const m of this.attaches) {
+        if (!this.attacheVivante(m)) this.attaches.delete(m)
+        else return true
+      }
+      return false
+    }
     // Les marqueurs INERTES (stencil, couleur) ne sont pas du contenu (garde B7).
     if (contenuHorsMarqueurs(this.layer)) return true
     if (this.eres.size === 0) return false
@@ -820,6 +911,7 @@ export class ChunkField {
     // Dans l'ère de son `order` (A40) : un aplat est de l'encre — même règle
     // qu'`attacherDoux`. Sans plancher, le conteneur de l'ère 0 est `layer`.
     this.conteneur(this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)).addChild(mesh)
+    this.noterAttache(mesh)
   }
 
   /**
@@ -841,6 +933,7 @@ export class ChunkField {
     mesh.zIndex = STREAM_Z + order + 0.5 / ORDER_UNIT
     // Dans l'ère de son `order` (A40) : un trait doux est de l'encre.
     this.conteneur(this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)).addChild(mesh)
+    this.noterAttache(mesh)
   }
 
   /**
@@ -865,8 +958,9 @@ export class ChunkField {
     if (avant !== order) {
       if (avant !== undefined) {
         this.coupesHors.splice(rangDans(this.coupesHors, avant), 1)
-        // L'ancienne place est RENDUE, comme par `oublierHors` (cf. `recoller`).
-        this.relachees.push(avant)
+        // L'ancienne place est RENDUE, comme par `oublierHors` (cf. `recoller`) —
+        // dans tout le groupe de rendu (A89b).
+        for (const f of this.groupe) f.relachees.push(avant)
       }
       this.coupesHors.splice(rangDans(this.coupesHors, order), 0, order)
       this.horsChamp.set(id, order)
@@ -875,11 +969,15 @@ export class ChunkField {
       // ici affamerait le LOD du flux pendant toute une plongée). Elle lit la
       // coupure à chaque pas ; ce qu'elle a déjà cuit à cheval dessus est refendu
       // à sa bascule (`stepRebake`).
-      this.fluxAFendre.add(key)
-      champsAFendre.add(this)
+      // Tout le groupe (A89b) : ses flux sont triés avec ce mesh.
+      for (const f of this.groupe) {
+        f.fluxAFendre.add(key)
+        champsAFendre.add(f)
+      }
     }
     mesh.zIndex = STREAM_Z + order + 0.5 / ORDER_UNIT
     this.conteneur(ere).addChild(mesh)
+    this.noterAttache(mesh)
   }
 
   /** Le mesh hors champ du trait `id` s'en va : sa coupure aussi (A69). Sans
@@ -889,8 +987,10 @@ export class ChunkField {
     if (o === undefined) return
     this.horsChamp.delete(id)
     this.coupesHors.splice(rangDans(this.coupesHors, o), 1)
-    this.relachees.push(o)
-    champsAFendre.add(this)
+    for (const f of this.groupe) {
+      f.relachees.push(o)
+      champsAFendre.add(f)
+    }
   }
 
   /** Les flux de ce champ qui ont reçu une coupure hors champ neuve (A69). */
@@ -1128,6 +1228,12 @@ export class ChunkField {
    * converge (les chunks refaits ne l'enjambent plus). Hors chemin chaud.
    */
   coupeRecue(order: number): void {
+    // Tout le groupe de rendu (A89b) : un chunk d'un nœud frère qui enjambe ce
+    // trait doux est trié avec lui.
+    for (const f of this.groupe) f.marquerEnjambants(order)
+  }
+
+  private marquerEnjambants(order: number): void {
     // Le flux de l'ère de cet `order` (A40) — ceux des autres ères ne couvrent
     // pas de plage qui le contienne.
     const ere = this.planchers.length === 0 ? 0 : plancherSous(this.planchers, order)
@@ -1763,6 +1869,11 @@ export class ChunkField {
     // champ détruit (calque supprimé, champ de rejeu rendu) les en retire.
     for (const c of this.eres.values()) c.removeFromParent()
     this.eres.clear()
+    // Hébergé : il quitte le groupe de son hôte (A89b).
+    // Indice > 0 seulement : l'hôte reste en tête, et un second `destroy` (déjà
+    // retiré, indice −1) n'éjecte personne.
+    const i = this.groupe.indexOf(this)
+    if (i > 0) this.groupe.splice(i, 1)
   }
 }
 

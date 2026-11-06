@@ -486,7 +486,9 @@ async function celluleP(page, cdp) {
   await reglerTaille(page, E)
   // La forme aussi, À TITRE D'INFORMATION (non assertée) : sans bande sœur,
   // l'encre de l'ancêtre ne tient que si le champ du nœud de la gomme est rendu
-  // avant le sien — un ordre entre champs que rien ne garantit (`fieldFor`).
+  // avant le sien — un ordre entre champs que rien ne garantissait (`fieldFor`) ;
+  // depuis A89b (champs de nœud hébergés), toutes les bandes du calque précèdent
+  // toute encre : la forme y devrait tenir, sans que le cas l'asserte.
   const fen = [XG - 80, Math.max(70, b.haut - E - 40), XG + 80, Math.min(H - 10, fond + E)]
   const avant = await masque(page, t.hex, fen)
   await geste(cdp, pts, { type: 'pen', sansRelache: true })
@@ -570,7 +572,8 @@ async function celluleExacte(page, cdp) {
 }
 
 /**
- * X BIS (A89b, garde du 05/11) — L'ORDRE d'une arête face à un translucide PLUS
+ * X BIS (A89b, garde du 05/11 ; soldé par l'hébergement des champs de nœud,
+ * `banc:ordre-champs`) — L'ORDRE d'une arête face à un translucide PLUS
  * RÉCENT de son ancêtre qui n'est PAS en arête. Racine : un Pinceau de 30 px à
  * ×1 (l'encre ancienne) ; à ×10⁶ (toujours le nœud 0), un Surligneur vertical
  * qui le traverse (récent ; à ×10¹⁵ son zoomₐ n'est que 10⁹ : loupe f64, pas
@@ -971,7 +974,6 @@ await jouer('BANC DE LA RÈGLE DE LA GOMME (4c) — jamais moins effacé que l�
       'luminance moyenne ≤ 100 (surligneur sur l’encre)',
       `luminance ${xb.lum}`,
       xb.lum <= 100,
-      { dette: 'A89b' },
     )
     j.cas('aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
   } finally {

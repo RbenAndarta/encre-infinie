@@ -2515,6 +2515,9 @@ function rangerMesh(s: StrokeRec): void {
      * (classe A69) — `banc:gomme-regle` cas X bis, dette A89b. Le cas inverse
      * s'améliore (encre du nœud de la caméra plus ancienne qu'une arête
      * translucide : même champ, ordonnée par `order`).
+     * SOLDÉE (A89b) : les champs de nœud dessinent dans les conteneurs du champ
+     * racine (`fieldFor`, `ChunkField.hote`), donc l'ordre entre champs est
+     * celui de l'`order` — le choix du champ ne décide plus que du repère.
      * Le changement de nœud la re-range : l'ancre retient son nœud (`nd`) et
      * `recalesArete` le compare, même quand `x`/`y` restent égaux.
      */
@@ -36730,7 +36733,7 @@ app.ticker.add(
         const champ = stack.champExistant(s.layerId, s.nd ?? 0)
         return {
           id: s.id,
-          rangee: parent === null ? null : useChunks && champ !== null && parent === champ.layer ? 'champ' : 'autre',
+          rangee: parent === null ? null : useChunks && champ !== null && parent === champ.conteneurRendu ? 'champ' : 'autre',
           zIndex: mi?.mesh.zIndex ?? null,
           depthTest: mi?.mesh.state.depthTest ?? null,
           depthMask: mi?.mesh.state.depthMask ?? null,
