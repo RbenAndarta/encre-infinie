@@ -43,8 +43,9 @@
  *     manque (planche-contact au pixel, leçon n°32) ; puis 2 s immobiles = 0
  *     cuisson, 0 décodage.
  *  5. LA VIGNETTE du calque d'une photo posée en vue dense, puis en vue claire —
- *     sa part non vide. DEUX DETTES NOMMÉES (rouges connus) : figée en champ
- *     lointain (`updateThumbs`), et vide même en vue claire (T3, témoin idem).
+ *     sa part non vide. En vue claire : A91, le cadre lit les bornes des images
+ *     (contre-preuve `vignetteSansImages`). En vue dense : DETTE NOMMÉE (rouge
+ *     connu) — toute vignette est figée en champ lointain (`updateThumbs`).
  *  6. CONTRE-PREUVES (`__encre.imageSabotage`, build testé seulement) :
  *     `tuileSansImage` (le plateau manque en tuile), `tuileSansMarque` (écrêté et
  *     Alpha Lock faux en tuile), `tuileSansProfondeur` (la gomme ne mord plus la
@@ -683,6 +684,17 @@ async function phaseDezoom(j, page, tag) {
     b.cuissons === a.cuissons && b.decodages === a.decodages)
 }
 
+/** Lit la vignette jusqu'à ce qu'elle montre du contenu, au plus `ms` RÉELLES. */
+async function attendreVignette(lire, ms = 15000) {
+  const fin = Date.now() + ms
+  let v = await lire()
+  while (Date.now() < fin && !(v.part !== null && v.part >= 0.1)) {
+    await dodo(300)
+    v = await lire()
+  }
+  return { ...v, attenteMs: ms - Math.max(0, fin - Date.now()) }
+}
+
 async function phaseVignette(j, page, tag) {
   await pose(page, ...VUE)
   await attendreCouverture(page)
@@ -711,14 +723,36 @@ async function phaseVignette(j, page, tag) {
   // La même vignette, une fois la vue CLAIRE (×8 sur la photo) : sépare « figée en
   // champ lointain » d'un défaut de la vignette elle-même (hors T4).
   await pose(page, 725, 725, ZOOM_PRES)
-  await dodo(1800)
-  await frame(page, 6)
-  const v2 = await lire()
-  // Mesuré le 06/11 : vide AUSSI en vue claire, et sur c95eeff (avant T4) — la
-  // vignette d'un calque qui ne porte qu'une photo ne la montre pas (T3) : dette
-  // nommée, hors de cette tranche (un correctif = un diff).
-  j.cas(`${tag} · 5 · la même vignette en vue CLAIRE (×${ZOOM_PRES} sur la photo) n'est pas vide`, 'part ≥ 10 %', JSON.stringify(v2),
-    v2.part !== null && v2.part >= 0.1, { dette: 'T3-vignette-image (vignette d’un calque photo vide, vue claire comprise, témoin c95eeff idem)' })
+  // UNE vignette par 400 ms, en ROTATION sur tous les calques sales (une quinzaine
+  // ici, dont les calques de peinture en intérim) : la sienne vient à son tour.
+  const v2 = await attendreVignette(lire)
+  // A91 (06/11) : vide sur 5c1ef12 et avant — le cadre des vignettes ne lisait
+  // que les bornes des CHUNKS, une photo n'en a pas (`LayerStack.bornesHorsChamp`).
+  j.cas(`${tag} · 5 · la même vignette en vue CLAIRE (×${ZOOM_PRES} sur la photo) n'est pas vide (A91)`, 'part ≥ 10 %', JSON.stringify(v2),
+    v2.part !== null && v2.part >= 0.1)
+  if (tag !== 'patch') return
+  // CONTRE-PREUVE : le cadre sans les images — une photo neuve dans un calque neuf,
+  // vue claire, sa vignette reste vide.
+  await page.evaluate(() => Object.assign(window.__encre.imageSabotage, { vignetteSansImages: true }))
+  const id2 = (await exiger(page, 'calques.creer', { nom: 'Photo vignette 2' })).id
+  await exiger(page, 'calques.modifier', { id: id2, actif: true })
+  await poserPhoto(page, imgNeuve(91), 'vignette2.png', id2, 600, 600, 250)
+  const v3 = await attendreVignette(() => page.evaluate((lid) => {
+    const cvs = [...document.querySelectorAll('.actif .vignette canvas')]
+    let n = 0
+    let tot = 0
+    for (const cv of cvs.slice(0, 1)) {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data
+      for (let i = 0; i < d.length; i += 4) {
+        tot++
+        if (d[i + 3] > 200) n++
+      }
+    }
+    return { part: tot ? +(n / tot).toFixed(3) : null, actif: window.__encre.stack.activeId === lid }
+  }, id2))
+  await page.evaluate(() => Object.assign(window.__encre.imageSabotage, { vignetteSansImages: false }))
+  j.cas('CP · vignetteSansImages : la vignette d’un calque photo en vue claire n’est pas vide', 'part ≥ 10 %', JSON.stringify(v3),
+    v3.actif && v3.part !== null && v3.part >= 0.1, { contrePreuve: true })
 }
 
 /**
@@ -867,8 +901,9 @@ async function jouerSur(j, base, tag, complet) {
     await filet('3')
     await phaseDezoom(j, page, tag)
     await filet('4')
+    // La vignette (A91) se joue AUSSI sur le témoin : il doit y tomber en vue claire.
+    await phaseVignette(j, page, tag)
     if (complet) {
-      await phaseVignette(j, page, tag)
       await phasePlafond(j, page, sc.ids)
       await phaseContrePreuves(j, page, sc.ids)
       await filet('6')

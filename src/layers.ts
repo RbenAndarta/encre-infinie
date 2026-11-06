@@ -1223,6 +1223,24 @@ export class LayerStack {
    * temps de la capture (le sas reprend l'image) — `null` : rien à faire.
    */
   surExtraction: ((avant: boolean) => void) | null = null
+  /**
+   * LES BORNES MONDE (racine) DU CONTENU QUI N'EST PAS DANS LES CHUNKS d'un
+   * calque — les IMAGES (calque-image, constat A91), posées par `main.ts`. Le
+   * cadrage des vignettes ne lisait que `contentBounds` des chunks : un calque
+   * qui ne porte qu'une photo n'avait aucun cadre, et comme le DOCUMENT le dit
+   * non vide (compteur d'encre), sa vignette n'était ni vidée ni capturée — vide
+   * à vie ; avec un trait de plus, cadrée sur le trait seul. Même unité que
+   * `contentBounds` (monde de la racine, n°50).
+   */
+  bornesHorsChamp: ((layerId: number) => { x0: number; y0: number; x1: number; y1: number } | null) | null = null
+
+  /** Le cadre CONTENU d'un calque pour sa vignette : chunks ∪ hors champ (A91). */
+  private bornesVignette(sc: LayerScene): { x0: number; y0: number; x1: number; y1: number } | null {
+    const a = sc.chunks.contentBounds()
+    const b = this.bornesHorsChamp?.(sc.rec.id) ?? null
+    if (a === null || b === null) return a ?? b
+    return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }
+  }
 
   // ------------------------------------------------ planchers de gomme (A40)
 
@@ -2844,7 +2862,7 @@ export class LayerStack {
       // afficher une qui cadrerait faux — c'est la doctrine des vignettes du
       // projet : jamais leur faire affirmer un état qu'elles ne savent pas.
       if (this.encreDeNoeud(sc)) continue
-      const box = sc.chunks.contentBounds()
+      const box = this.bornesVignette(sc)
       if (!box) {
         // Pas de bornes de chunks ≠ calque vide : un trait pas encore
         // monté (zone froide), verrouillé (mesh) ou en cours de
@@ -2997,7 +3015,7 @@ export class LayerStack {
       for (const sc of members) {
         // Même raison qu'au-dessus : pas d'union de bbox entre nœuds.
         if (this.encreDeNoeud(sc)) continue
-        const box = sc.chunks.contentBounds()
+        const box = this.bornesVignette(sc)
         if (!box) continue
         if (box.x0 < x0) x0 = box.x0
         if (box.y0 < y0) y0 = box.y0

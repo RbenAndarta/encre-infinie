@@ -1532,6 +1532,8 @@ const sabotageImage = {
   tuileRecuissonDure: false,
   /** Garde T4, 1 : aucun plafond de passes d'image par frame de cuisson. */
   tuileSansPlafond: false,
+  /** A91 : les vignettes ne lisent plus les bornes des images (le cadrage d'avant). */
+  vignetteSansImages: false,
 }
 /** Sondes : la plus longue passe d'images depuis la dernière lecture ; les
  * RANGEMENTS (re-parentages, donc fentes du flux pour une image à alpha) et les
@@ -1954,6 +1956,29 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   plancherClip: (layerId) => stack.plancherClipDe(layerId),
 })
 tiles.sabotageImages = sabotageImage
+/**
+ * LE CADRE DES VIGNETTES SAIT LES IMAGES (A91) : l'union des emprises monde des
+ * images VIVANTES du calque, à la racine — les seules que le cadre racine des
+ * vignettes peut lire sans mélanger deux unités (n°50 ; une image hors racine
+ * reste, comme l'encre des nœuds, hors du cadre). Lu par `updateThumbs`, throttlé
+ * (≥ 400 ms, caméra au repos) : une boucle sur ≤ 128 images, jamais par frame.
+ * La maille, elle, est déjà dans le champ du calque : l'extraction la rend.
+ */
+stack.bornesHorsChamp = (layerId) => {
+  if (imagesDuDoc.size === 0 || sabotageImage.vignetteSansImages) return null
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const s of imagesDuDoc) {
+    if (s.layerId !== layerId || (s.nd ?? 0) !== 0) continue
+    if (s.wx0 < x0) x0 = s.wx0
+    if (s.wy0 < y0) y0 = s.wy0
+    if (s.wx1 > x1) x1 = s.wx1
+    if (s.wy1 > y1) y1 = s.wy1
+  }
+  return x1 < x0 ? null : { x0, y0, x1, y1 }
+}
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
 
