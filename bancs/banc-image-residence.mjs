@@ -146,7 +146,8 @@ async function moniteur(page) {
     const m = {
       actif: true,
       raz() {
-        Object.assign(m, { frames: 0, dts: [], dtMax: 0, dtMaxTele: 0, framesTele: 0, travaux: [], travailMaxTele: 0, travailMax: 0, teleMax: 0, finalMax: 0, bandesMaxFrame: 0, bandeMax: 0, allocMax: 0, picMax: 0, cote: {}, coteMax: {}, ligneMax: {}, octetsGpuMax: 0 })
+        Object.assign(m, { frames: 0, dts: [], dtMax: 0, dtMaxTele: 0, framesTele: 0, travaux: [], travailMaxTele: 0, travailMax: 0, teleMax: 0, finalMax: 0, bandesMaxFrame: 0, bandeMax: 0, allocMax: 0, picMax: 0, cote: {}, coteMax: {}, ligneMax: {}, octetsGpuMax: 0,
+          framesTrace: 0, bandesMaxTrace: 0, horsTrace: [], traceAvant: false })
         m.r0 = E.imagesRendu().residence
       },
       etat: () => E.imagesRendu().residence,
@@ -191,6 +192,20 @@ async function moniteur(page) {
         m.teleMax = Math.max(m.teleMax, r.televersementMaxMs ?? NaN)
         m.finalMax = Math.max(m.finalMax, r.finalMaxMs ?? NaN)
         m.bandesMaxFrame = Math.max(m.bandesMaxFrame, r.bandesMaxFrame ?? NaN)
+        // L'INVARIANT « ≤ 1 bande par frame EN TRACÉ » se juge sur les frames DU
+        // tracé, et seulement elles : le ruban vif visible à CETTE lecture et à la
+        // précédente — le tick lu entre les deux a donc tourné pointe posée.
+        // `bandesMaxFrame` seul couvrait aussi les frames d'avant le pointerdown
+        // (le moniteur est remis à zéro AVANT le geste) : en navigation, 2 bandes
+        // par frame sont permises (`OCTETS_FRAME`), d'où un rouge intermittent,
+        // témoin compris.
+        const trace = E.stack.live != null && E.stack.live.visible === true
+        const bf = r.bandesMaxFrame ?? 0
+        if (trace && m.traceAvant) {
+          m.framesTrace++
+          if (bf > m.bandesMaxTrace) m.bandesMaxTrace = bf
+        } else if (bf > 0 && m.horsTrace.length < 16) m.horsTrace.push(bf)
+        m.traceAvant = trace
         m.bandeMax = Math.max(m.bandeMax, r.bandeMaxMs ?? NaN)
         m.allocMax = Math.max(m.allocMax, r.allocationMaxMs ?? NaN)
         // Témoin (T3a) : pas de pic des niveaux — ses octets GPU, vignettes comprises.
@@ -222,6 +237,7 @@ const lireMon = (page) => page.evaluate(() => {
     exces: m.framesTele > 0 ? +(m.travailMaxTele - t50).toFixed(1) : 0, teleMax: +m.teleMax.toFixed(2), finalMax: +m.finalMax.toFixed(2), bandesMaxFrame: m.bandesMaxFrame,
     bandeMax: +m.bandeMax.toFixed(2), allocMax: +m.allocMax.toFixed(2),
     picMax: m.picMax, octetsGpuMax: m.octetsGpuMax, cote: m.cote, coteMax: m.coteMax, ligneMax: m.ligneMax,
+    framesTrace: m.framesTrace, bandesMaxTrace: m.bandesMaxTrace, horsTrace: m.horsTrace.slice(),
   }
 })
 const razMon = (page) => page.evaluate(() => window.__mon.raz())
@@ -389,7 +405,8 @@ async function gelTrace(base, quand, sab = {}) {
     return {
       pendant: {
         frames: pendant.frames, dtMax: pendant.dtMax, exces: pendant.exces, travail50: pendant.travail50, excesFrame: pendant.excesFrame, framesTele: pendant.framesTele,
-        teleMax: pendant.teleMax, bandesMaxFrame: pendant.bandesMaxFrame, coteMax: pendant.coteMax[img], ligneDebut: r0.niveaux[0].ligne, ligneMax: pendant.ligneMax[img],
+        teleMax: pendant.teleMax, bandesMaxFrame: pendant.bandesMaxFrame, framesTrace: pendant.framesTrace, bandesMaxTrace: pendant.bandesMaxTrace,
+        horsTrace: pendant.horsTrace, coteMax: pendant.coteMax[img], ligneDebut: r0.niveaux[0].ligne, ligneMax: pendant.ligneMax[img],
         allocations: (r1.allocations ?? NaN) - (r0.allocations ?? 0), arrive: r1.niveaux[0].attente, dessine,
       },
       apres: { dtMax: apres.dtMax, exces: apres.exces, travailMax: apres.travailMax, teleMax: apres.teleMax, finalMax: apres.finalMax, cote: apres.cote[img] },
@@ -443,8 +460,13 @@ async function phaseG(j) {
   const t = await gelTrace(URL_TESTE, 'commence')
   j.cas('G · tracé (remplissage commencé) : prémisse — la pointe était posée, des lignes déjà posées', 'vrai, ligne ≥ 64', { dessine: t.pendant.dessine, ligneDebut: t.pendant.ligneDebut },
     t.pendant.dessine === true && t.pendant.ligneDebut >= 64)
-  j.cas('G · tracé (remplissage commencé) : au plus UNE bande par frame, le remplissage avance, pas de bascule', '≤ 1 bande/frame, ligneMax > ligneDebut, côté < 4 096', t.pendant,
-    t.pendant.bandesMaxFrame <= 1 && t.pendant.ligneMax > t.pendant.ligneDebut && t.pendant.coteMax < 4096 && t.pendant.allocations === 0)
+  j.cas('G · tracé (remplissage commencé) : au plus UNE bande par frame DU TRACÉ, le remplissage avance, pas de bascule', '≤ 1 bande/frame tracée (≥ 50 frames), ligneMax > ligneDebut, côté < 4 096', t.pendant,
+    t.pendant.framesTrace >= 50 && t.pendant.bandesMaxTrace <= 1 && t.pendant.ligneMax > t.pendant.ligneDebut && t.pendant.coteMax < 4096 && t.pendant.allocations === 0)
+  // CONTRE-PREUVE de l'instrument : le régime de tracé ignoré (`basculeEnTrait` :
+  // la passe le juge navigation ou repos), les frames tracées DOIVENT voir 2 bandes.
+  const tb = await gelTrace(URL_TESTE, 'commence', { basculeEnTrait: true })
+  j.cas('G · SABOTAGE régime de tracé ignoré : au plus UNE bande par frame du tracé', '≤ 1', { framesTrace: tb.pendant.framesTrace, bandesMaxTrace: tb.pendant.bandesMaxTrace },
+    tb.pendant.bandesMaxTrace <= 1, { contrePreuve: true })
   j.cas('G · tracé : travail de téléversement d’une frame (sonde, CPU)', `≤ ${MAX_TELEVERSEMENT_MS} ms`, { commence: t.pendant.teleMax, arrivee: a.pendant.teleMax }, Math.max(t.pendant.teleMax || 0, a.pendant.teleMax || 0) <= MAX_TELEVERSEMENT_MS)
   j.cas('G · tracé : excès du plus long tick de téléversement (headless, INDICATIF)', `≤ ${MAX_EXCES_MS} ms`, { exces: t.pendant.exces, travail50: t.pendant.travail50, framesTele: t.pendant.framesTele, excesFrame: t.pendant.excesFrame }, t.pendant.exces <= MAX_EXCES_MS)
   j.cas('G · tracé (remplissage commencé) : bascule au 4 096 après le relâché, sans gel', `côté 4 096, excès ≤ ${MAX_EXCES_MS} ms`, t.apres, t.apres.cote === 4096 && t.apres.exces <= MAX_EXCES_MS)
