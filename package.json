@@ -68,6 +68,7 @@
     "banc:gomme-echelle": "node bancs/banc-gomme-echelle.mjs",
     "banc:gomme-regle": "node bancs/banc-gomme-regle.mjs",
     "banc:ordre-champs": "node bancs/banc-ordre-champs.mjs",
+    "banc:tuiles-indices": "node bancs/banc-tuiles-indices.mjs",
     "banc:gomme-stylet": "node bancs/banc-gomme-stylet.mjs",
     "banc:gomme-apercu-calques": "node bancs/banc-gomme-apercu-calques.mjs",
     "banc:capture-gomme": "node bancs/banc-gomme-echelle.mjs --capture",

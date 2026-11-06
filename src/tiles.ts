@@ -707,6 +707,10 @@ export class TileField {
     const w = TILE_PX / 2 ** L
     const v = { L, tx0: Math.floor(x0 / w), ty0: Math.floor(y0 / w), tx1: Math.floor(x1 / w), ty1: Math.floor(y1 / w) }
     if (![v.tx0, v.ty0, v.tx1, v.ty1].every(Number.isFinite)) return null
+    // Indices NON COMPTABLES (≥ 2⁵², cf. la garde d'`update`) : la boucle des
+    // tuiles visées gèlerait l'onglet — on ne vise rien, comme pour une
+    // fenêtre géante.
+    if (Math.max(Math.abs(v.tx0), Math.abs(v.tx1), Math.abs(v.ty0), Math.abs(v.ty1)) >= 2 ** 52) return null
     return (v.tx1 - v.tx0 + 1) * (v.ty1 - v.ty0 + 1) <= 120 ? v : null
   }
 
@@ -989,7 +993,19 @@ export class TileField {
        * centre : recuite quand plus aucune ne MANQUE — elle couvre déjà. */
       let bestPerimee: { tx: number; ty: number; d: number } | null = null
 
-      if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 120) {
+      /**
+       * DES INDICES DE TUILE AU-DELÀ DE 2⁵² NE S'INCRÉMENTENT PLUS : `tx++` rend
+       * `tx`, et la boucle ci-dessous ne finit jamais (onglet GELÉ — pile prise au
+       * débogueur, trouvée avec A90). Le rite de rebasage tient d'ordinaire
+       * |x|·zoom sous 10¹² (indices ≤ ~4·10⁹), mais un VOL le refuse en route :
+       * vers un repère resté loin de l'origine après un rite (racine à 1,5·10¹²,
+       * ×10⁷ : indices ~6·10¹⁶ ; un repère PROFOND, une fois A90 en place,
+       * ~10¹⁹), la caméra de racine traverse cette zone. Hors du domaine où la
+       * grille se compte, on ne tuile pas : couverture incomplète, comme une
+       * grille trop vaste (les chunks restent affichés). `banc:tuiles-indices`.
+       */
+      const indicesComptables = Math.max(Math.abs(tx0), Math.abs(tx1), Math.abs(ty0), Math.abs(ty1)) < 2 ** 52
+      if (indicesComptables && (tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 120) {
         const missing = new Set<string>()
         for (let ty = ty0; ty <= ty1; ty++) {
           for (let tx = tx0; tx <= tx1; tx++) {

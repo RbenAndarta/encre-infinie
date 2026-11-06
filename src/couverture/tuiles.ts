@@ -436,7 +436,11 @@ export class TuilesCalque {
     const gy1 = Math.floor(vy1 / w)
     const nx = gx1 - gx0 + 1
     const ny = gy1 - gy0 + 1
-    if (!(nx * ny <= MAX_GRILLE)) {
+    // Indices NON COMPTABLES (≥ 2⁵², la garde jumelle de `TileField.update`) :
+    // au-delà, `tx++` rend `tx` et les boucles de cases plus bas (`ax..bx`) ne
+    // finiraient jamais. Inatteignable aujourd'hui (le rite tient |x|·zoom), mais
+    // la classe se ferme ici, au même site que la grille trop vaste.
+    if (!(nx * ny <= MAX_GRILLE) || Math.max(Math.abs(gx0), Math.abs(gx1), Math.abs(gy0), Math.abs(gy1)) >= 2 ** 52) {
       this.eteindre(true)
       return
     }
