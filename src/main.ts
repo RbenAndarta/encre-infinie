@@ -32928,6 +32928,11 @@ function viderDocument(): number[] {
   viderImagesRendu()
   const anciensIds = strokes.map((s) => s.id)
   strokes.length = 0
+  // A93 : les listes de montage DÉDIÉES suivent le document — sinon un trait
+  // verrouillé (ou un morceau à région) de l'ANCIEN document, `deleted` resté
+  // faux, était remonté par `refreshVisible` dans le nouveau (Galerie, import).
+  lockedStrokes.length = 0
+  regionStrokes.length = 0
   aplatsVivants = 0
   douxVivants = 0
   mounted = []
