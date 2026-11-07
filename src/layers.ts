@@ -58,6 +58,20 @@ export interface LayerRec {
    */
   assisted?: boolean
   /**
+   * LE CALQUE DE RÉFÉRENCE DU POT DE PEINTURE (ColorDrop T7, `remplissage/spec.md`
+   * § 1.6) — « Reference » de Procreate : quand il existe, le pot lit SES lignes
+   * (la source) et remplit le calque ACTIF (la cible) — le flux d'encrage (traits
+   * sur « Encrage », couleurs sur un calque dessous). UN SEUL par document
+   * (`LayerStack.setEncrage`) ; masqué, il compte encore (Q6). Champ OPTIONNEL,
+   * absent tant qu'il vaut faux.
+   *
+   * ⚠️ « encrage » et pas « référence » DANS LE CODE : l'image de référence
+   * (`reference.ts`, une image HORS document) porte déjà ce mot — deux sens, deux
+   * noms (même piège que `locked` / `thicknessLocked`). L'interface dit « Calque
+   * de référence », badge « Réf. ».
+   */
+  encrage?: boolean
+  /**
    * VERROU DE CALQUE (vague 6, T15 — Procreate « Lock »). Rien n'y entre et
    * rien n'en sort : ni tracé, ni gomme, ni sélection, ni dépôt de traits
    * venus d'ailleurs. Le calque reste VISIBLE et se compose normalement —
@@ -1063,6 +1077,26 @@ export class LayerStack {
     this.syncMode()
   }
 
+  /** LE CALQUE DE RÉFÉRENCE (ColorDrop T7) : son id, `null` sans. Le premier de la
+   * pile s'il y en avait deux (un ⌘Z de suppression qui en ramène un second —
+   * l'unicité est tenue par `setEncrage`, la lecture reste définie). */
+  encrageId(): number | null {
+    for (const l of this.layers()) if (l.encrage === true) return l.id
+    return null
+  }
+
+  /** Pose le calque de référence (`null` : aucun) — et l'ÔTE de tout autre : un
+   * seul par document (spec § 1.6). */
+  setEncrage(id: number | null): void {
+    for (const l of this.layers()) {
+      const sc = this.byId.get(l.id)
+      if (!sc) continue
+      if (l.id === id) sc.rec.encrage = true
+      else if (sc.rec.encrage !== undefined) delete sc.rec.encrage
+    }
+    this.onChange?.()
+  }
+
   /** DRAWING ASSIST par calque (8.5). Même facture que `setAlphaLock`. */
   setAssisted(id: number, v: boolean): void {
     const sc = this.byId.get(id)
@@ -1785,9 +1819,10 @@ export class LayerStack {
     this.onChange?.()
   }
 
-  /** Remplace toute la pile (chargement persistance — AVANT tout trait). */
-  restoreAll(recs: LayerRec[]): void {
-    if (recs.length === 0) return
+  /** Remplace toute la pile (chargement persistance — AVANT tout trait). Rend
+   * `true` si un second calque de référence a été ôté (T7) : à réécrire. */
+  restoreAll(recs: LayerRec[]): boolean {
+    if (recs.length === 0) return false
     this.live?.removeFromParent()
     this.liveErase?.removeFromParent()
     this.soloId = null
@@ -1839,6 +1874,19 @@ export class LayerStack {
       this.byId.set(r.id, scene)
       if (r.id >= this.nextId) this.nextId = r.id + 1
     }
+    // UN SEUL CALQUE DE RÉFÉRENCE (ColorDrop T7) : un document abîmé ou hostile
+    // (disque, `.encre`) qui en porterait deux garde le PREMIER, et le dit — et
+    // le REND (`true`) : l'appelant réécrit les calques, le disque est réparé
+    let encrage = false
+    let repare = false
+    for (const sc of this.scenes) {
+      if (sc.rec.encrage !== true) continue
+      if (encrage) {
+        delete sc.rec.encrage
+        repare = true
+        console.warn(`[encre] calque « ${sc.rec.name} » : second calque de référence — ôté (un seul par document)`)
+      } else encrage = true
+    }
     this.reindex()
     this.activeId = this.scenes[this.scenes.length - 1]!.rec.id
     const root = this.byId.get(this.activeId)!.root
@@ -1846,6 +1894,7 @@ export class LayerStack {
     if (this.live) root.addChild(this.live)
     this.syncMode()
     this.onChange?.()
+    return repare
   }
 
   // ---------------------------------------------------------------- moteur

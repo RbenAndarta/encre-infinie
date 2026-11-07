@@ -13216,6 +13216,10 @@ const historyHooks: HistoryHooks = {
     stack.setBlend(id, b)
     persist.markLayers(stack.layers())
   },
+  layerEncrage: (id) => {
+    stack.setEncrage(id !== null && stack.has(id) ? id : null)
+    persist.markLayers(stack.layers())
+  },
   layerClip: (id, v) => {
     stack.setClip(id, v)
     tiles.clear()
@@ -24876,6 +24880,9 @@ interface GesteColorDrop {
   goutte: string
   /** Index du lot → id du document (la cible d'une graine posée sur un aplat). */
   ids: Int32Array
+  /** Les nœuds de la carte (`ConstructionLot.noeuds`, pas de 8) : l'affine d'un
+   * aplat HORS du lot (la cible d'une seconde goutte, T7) se compose sur eux. */
+  noeuds: number[]
   /** La signature du document au moment de la carte. */
   sigTop: Readonly<HistoryOp> | null
   sigN: number
@@ -24907,6 +24914,10 @@ interface GesteColorDrop {
   panneauRect: DOMRect | null
   /** Le compteur `adoptions` à la création du geste (garde T6b passe 2). */
   adoptions: number
+  /** LA SOURCE du masque (ColorDrop T7) : le calque dont on lit les lignes — le
+   * calque de référence s'il existe, sinon la cible (`calque`) elle-même. Posée
+   * à chaque lot (`commencerLotColorDrop`). */
+  source: number
   /** LE RÉGLAGE TENU SUR UN APLAT (T6c) : l'aplat visé (`id`), son rang dans le
    * lot de la carte, sa couleur — la graine du réglage et du relâché (spec
    * § 1.8). `null` / `-1` : réglage sur le papier (ou pas de réglage). */
@@ -24953,6 +24964,8 @@ let pastilleContinuerDelai: ReturnType<typeof setTimeout> | null = null
 /** Le panneau de couleur ESTOMPÉ pendant un SwatchDrop (T6b, `estomperPanneau`)
  * — ici aussi : `finColorDrop` le rend. */
 let panneauEstompe: HTMLElement | null = null
+/** Le message du cas 3 (T7) est dit UNE fois par session. */
+let avertiCibleAuDessus = false
 let workerColorDrop: Worker | null = null
 /** Le Worker a échoué (construction ou chargement) : plus de pot de peinture
  * pour la session, et chaque essai le DIT. */
@@ -25006,7 +25019,8 @@ const sondeColorDrop = {
 /** LES SABOTAGES DU BANC (`__encre.colorDropSabotage`), jamais vrais en production :
  * sans eux, trois promesses du banc ne seraient que des phrases — la frontière
  * MÉDIANE (sans elle, du papier se voit entre l'aplat et son contour au zoom),
- * l'aplat existant qui fait BARRIÈRE (sans lui, la zone le traverse) et la PORTE
+ * l'aplat existant qui fait BARRIÈRE (sans lui, la zone le traverse ; avec un
+ * calque de référence, la seconde goutte ne le reconnaît plus, T7) et la PORTE
  * d'A69 à l'ouverture d'une place (sans elle, `appliquerCreneau` ne pose que le
  * `zIndex` d'un mesh hors champ, comme avant A69 : un glissé passe SOUS un
  * translucide plus ancien). `delaiMs` n'est pas un sabotage mais un RACCOURCI :
@@ -25015,19 +25029,23 @@ const sondeColorDrop = {
  * graine au `postMessage`). `reponseLourdeMs` ALOURDIT chaque réponse du Worker au
  * fil principal d'autant de ms (une attente active DANS la mesure) : la
  * contre-preuve de « réponse ≤ 8,33 ms » — un instrument qui ne rougit pas sous
- * une réponse lourde ne mesure rien. */
+ * une réponse lourde ne mesure rien. `medianeDessus` rend la frontière MÉDIANE
+ * à un aplat posé AU-DESSUS du calque de référence (T7, cas 3) : la contre-preuve
+ * du bord — la moitié intérieure de la ligne y disparaît sous l'aplat. */
 const sabotageColorDrop: {
   sansMediane: boolean
   sansAplats: boolean
   sansPorte: boolean
   delaiMs: number | null
   reponseLourdeMs: number
+  medianeDessus: boolean
 } = {
   sansMediane: false,
   sansAplats: false,
   sansPorte: false,
   delaiMs: null,
   reponseLourdeMs: 0,
+  medianeDessus: false,
 }
 
 const goutteGfx = new Graphics()
@@ -25207,6 +25225,10 @@ interface ConstructionLot {
 function commencerLotColorDrop(g: GesteColorDrop): void {
   g.gen = ++genColorDrop
   sondeColorDrop.lots++
+  // LA SOURCE (T7) : le calque de référence s'il existe (masqué compris, Q6),
+  // sinon le calque à remplir — relue à chaque lot (un ⌘Z a pu la changer)
+  const encrage = stack.encrageId()
+  g.source = encrage !== null && stack.has(encrage) ? encrage : g.calque
   g.carte = false
   g.enVol = false
   // l'aplat visé par un réglage (T6c) l'est par son RANG dans le lot : un lot
@@ -25233,7 +25255,7 @@ function commencerLotColorDrop(g: GesteColorDrop): void {
     noeuds.push(nd, camera.vueX, camera.vueY, camera.vueZoom, camera.bx0, camera.by0, camera.bx1, camera.by1)
   }
   g.construction = {
-    pose: g.pose, calque: g.calque, noeuds, q: 0, curseur: null,
+    pose: g.pose, calque: g.source, noeuds, q: 0, curseur: null,
     ids: [], noeudDe: [], nPts: [], totalPts: 0, nonFinis: 0,
     lot: null, j: 0, off: 0,
     classes: new Map(), clefBrosse: [], clefVerrou: [], clefNet: [], clefEchelle: [],
@@ -25432,6 +25454,7 @@ function finirLotColorDrop(g: GesteColorDrop, c: ConstructionLot): void {
   if (w === null) return
   const lot = c.lot!
   g.ids = Int32Array.from(c.ids)
+  g.noeuds = c.noeuds
   sondeColorDrop.lotMs = c.ms
   sondeColorDrop.lotTrancheMaxMs = c.trancheMax
   sondeColorDrop.lotTranches = c.tranches
@@ -25449,7 +25472,9 @@ function finirLotColorDrop(g: GesteColorDrop, c: ConstructionLot): void {
       graine: [papier[0]!, papier[1]!, papier[2]!],
       seuil: g.seuil,
       fermeture: g.fermeture,
-      ...(sabotageColorDrop.sansMediane ? { mediane: false } : {}),
+      // CIBLE AU-DESSUS DE LA SOURCE (T7, spec § 3.2 cas 3) : l'aplat ne peut pas
+      // passer sous l'encre d'un calque placé dessous — il s'arrête à son BORD
+      ...(sabotageColorDrop.sansMediane || (cibleAuDessusColorDrop(g) && !sabotageColorDrop.medianeDessus) ? { mediane: false } : {}),
     },
   }
   w.postMessage(demande, tamponsDe(lot))
@@ -25883,6 +25908,13 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
         toast('La vue a bougé pendant le calcul — rien n’est recoloré : reposez la goutte')
         return
       }
+      // LA GRAINE SUR UNE LIGNE DU CALQUE DE RÉFÉRENCE (T7) : la recolorer
+      // modifierait la référence — ce n'est pas le calque qu'on remplit. Refusé, dit.
+      if (g.source !== g.calque) {
+        finColorDrop()
+        toast('Goutte sur une ligne du calque de référence — posez-la dans une zone')
+        return
+      }
       const id = g.cible >= 0 ? -1 : objetSousColorDrop(g.calque, g.gx, g.gy)
       const s = id >= 0 ? strokes[id]! : null
       if (s === null) {
@@ -25921,6 +25953,29 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
     toast('Calque sous Alpha Lock — le remplissage ne couvre que l’encre existante : posez la goutte sur une ligne')
     return
   }
+  // UNE SECONDE GOUTTE AVEC UN CALQUE DE RÉFÉRENCE (T7) : le lot ne lit que la
+  // référence, la zone est donc rendue même sur un aplat déjà posé du calque à
+  // remplir. L'aplat sous la goutte est-il CETTE zone ? Il part HORS du lot (ses
+  // anneaux et son affine, garde T7 : au lot, il compterait dans ses plafonds
+  // sans y écrire) et le Worker le juge sur la même carte : il le recolore, ou
+  // la zone est rendue de nouveau et un aplat neuf la remplit. La pioche lit la
+  // caméra COURANTE : sur une vue qui a bougé, pas de pioche — un aplat neuf.
+  if (g.source !== g.calque && g.cible < 0 && workerColorDrop !== null && !sabotageColorDrop.sansAplats && memePoseColorDrop(g.pose!)) {
+    const id = objetSousColorDrop(g.calque, g.gx, g.gy)
+    const s = id >= 0 ? strokes[id]! : null
+    const aplat = s !== null && s.forme === 'aplat' ? aplatHorsLotColorDrop(g, s) : null
+    if (aplat !== null) {
+      g.cible = id
+      workerColorDrop.postMessage(
+        {
+          type: 'graine', gen: g.gen, x: g.gx, y: g.gy, versSortie: versSortieColorDrop(g.pose!),
+          graine: null, cible: -1, aplat,
+        } satisfies DemandeCarte,
+        [aplat.points.buffer as ArrayBuffer, aplat.versVue.buffer as ArrayBuffer],
+      )
+      return
+    }
+  }
   // UNE ZONE SANS ANNEAUX (le Worker a dit « zone » sans pouvoir la vectoriser) :
   // jamais une sortie muette — la goutte disparaîtrait sans rien poser ni rien
   // dire, indiscernable d'un succès invisible (leçon n°64).
@@ -25938,7 +25993,10 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
     return
   }
   const p = g.pose!
-  const place = ordreColorDrop(m.lo, m.hi, m.bord)
+  // AVEC UN CALQUE DE RÉFÉRENCE (T7, spec § 3.2 cas 1 et 3) : l'empilement des
+  // CALQUES met l'aplat sous (ou sur) les lignes, quel que soit son `order` —
+  // il prend l'`order` neuf, aucun créneau à ouvrir
+  const place = g.source !== g.calque ? { order: undefined, ouvrir: false } : ordreColorDrop(m.lo, m.hi, m.bord)
   // LE CRÉNEAU TROP ÉTROIT : on ouvre la place AVANT de poser (le même pas
   // d'historique), ou l'on refuse en le disant — jamais un aplat invisible
   let creneau: Extract<HistoryOp, { type: 'creneau' }> | null = null
@@ -25975,8 +26033,46 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
     `${creneau !== null ? ` · place OUVERTE : ${creneau.ids.length} objet(s) d’order ≥ ${creneau.seuil} montés de ${creneau.delta}` : ''} · ` +
     `${rec.anneaux.length / 2} sommets · ${m.indices.length / 3} triangles · ${m.sondes} sondés · ${m.ms.toFixed(1)} ms au Worker`
   console.info(`[encre] pot de peinture : ${sondeColorDrop.bilan}`)
+  // le cas 3 (T7) : dit UNE fois par session — le bord n'est juste qu'au zoom du geste
+  if (cibleAuDessusColorDrop(g) && !avertiCibleAuDessus) {
+    avertiCibleAuDessus = true
+    toast('Placez le calque de couleur sous l’encrage pour des bords justes à tout zoom')
+  }
   reussiteColorDrop(g)
   finColorDrop()
+}
+
+/** UN APLAT HORS DU LOT (T7, la cible d'une seconde goutte) : ses anneaux au
+ * format du lot (x, y, anneau) et son affine dessin → vue sur le nœud de la carte
+ * — `null` si son nœud n'était pas de la carte, ou l'affine n'est pas finie. */
+function aplatHorsLotColorDrop(g: GesteColorDrop, s: AplatRec): { points: Float32Array; versVue: Float64Array } | null {
+  const N = g.noeuds
+  const nd = s.nd ?? 0
+  let q = 0
+  while (q < N.length && N[q] !== nd) q += 8
+  if (q >= N.length) return null
+  const p = g.pose!
+  const versVue = new Float64Array(6)
+  affineVersVue(s.originX, s.originY, s.drawZoom, N[q + 1]!, N[q + 2]!, N[q + 3]!, p.cos, p.sin, p.W, p.H, versVue, 0)
+  for (let k = 0; k < 6; k++) if (!Number.isFinite(versVue[k]!)) return null
+  const a = s.anneaux
+  const da = s.debutsAnneaux
+  const points = new Float32Array(3 * (a.length / 2))
+  let off = 0
+  for (let r = 0; r + 1 < da.length; r++) {
+    for (let v = da[r]!; v < da[r + 1]!; v++) {
+      points[3 * off] = a[2 * v]!
+      points[3 * off + 1] = a[2 * v + 1]!
+      points[3 * off + 2] = r
+      off++
+    }
+  }
+  return { points, versVue }
+}
+
+/** Le calque à remplir est-il AU-DESSUS du calque de référence (T7, cas 3) ? */
+function cibleAuDessusColorDrop(g: GesteColorDrop): boolean {
+  return g.source !== g.calque && stack.orderIndex(g.calque) > stack.orderIndex(g.source)
 }
 
 /** Vue → px de DESSIN de l'aplat, relatifs à son origine (le centre de la vue,
@@ -26196,6 +26292,13 @@ function setContinuerRemplir(on: boolean): void {
  * doit bouger pour qu'on la refasse (`immobileDepuis` porté à l'infini).
  */
 function viserAplatColorDrop(g: GesteColorDrop): boolean {
+  // l'encre sous la goutte est celle du CALQUE DE RÉFÉRENCE (T7) : rien à régler
+  // ni à recolorer — le relâché le refusera, le maintien le dit déjà
+  if (g.source !== g.calque) {
+    g.immobileDepuis = Infinity
+    toast('Goutte sur une ligne du calque de référence — posez-la dans une zone')
+    return false
+  }
   const id = objetSousColorDrop(g.calque, g.sx, g.sy)
   const s = id >= 0 ? strokes[id]! : null
   const verrou = stack.active.alphaLock === true
@@ -26392,7 +26495,7 @@ function nouveauGesteColorDrop(e: PointerEvent): GesteColorDrop {
     ix: e.clientX, iy: e.clientY, immobileDepuis: 0,
     rx0: 0, ry0: 0, seuil0: 0, fermeture0: 0, ax: 0, ay: 0,
     seuilEnvoye: NaN, fermetureEnvoyee: NaN, reglageEnVol: false, reglageEnvoyeMs: 0,
-    toile: null, tapNuance: null, panneau: null, panneauRect: null, adoptions,
+    toile: null, tapNuance: null, panneau: null, panneauRect: null, adoptions, source: stack.activeId, noeuds: [],
     reglageGraine: null, reglageObjet: -1, reglageCible: -1,
   }
 }
@@ -31028,7 +31131,10 @@ function appliquerBase(
   /** Un seul avertissement pour tout le chargement : un document dont TOUS
    * les groupes sont invalides ne doit pas produire cent mille lignes. */
   let groupIdSignale = false
-  if (savedLayers && savedLayers.length > 0) stack.restoreAll(savedLayers)
+  if (savedLayers && savedLayers.length > 0) {
+    // un second calque de référence ôté (T7) : le disque est réparé une fois
+    if (stack.restoreAll(savedLayers)) persist.markLayers(stack.layers())
+  }
   // BASCULE (7.4) : une base VIDE arrive dans un moteur qui porte encore la
   // pile du document PRÉCÉDENT — sans ces trois `else`, un canvas neuf ouvrirait
   // avec les calques, les groupes et le fond de son prédécesseur. Au démarrage
@@ -31836,6 +31942,14 @@ function fusionnerDans(id: number, belowId: number, plan: PlanFusion, traits?: S
     // l'undo défait en LIFO : l'aspect du dessous revient, PUIS le dessus ; les
     // planchers d'écrêtage (B7) avant tout, le dessus revenant ensuite.
     const suite = [...aspect, ...clipOps]
+    // LE CALQUE DE RÉFÉRENCE SURVIT À LA FUSION (ColorDrop T7, décision du
+    // 07/11) : un dessus de référence la passe au fusionné. `from: null` — le
+    // dessus est déjà parti — : l'annulation l'ôte du fusionné, PUIS rend le
+    // dessus, qui revient avec son drapeau (`res.rec`, relevé avant).
+    if (res.rec.encrage === true && stack.encrageId() === null) {
+      stack.setEncrage(below.id)
+      suite.push({ type: 'layer-encrage', from: null, to: below.id })
+    }
     history.push(suite.length === 0 ? op : { type: 'batch', ops: [op, ...suite] })
   }
 }
@@ -32183,6 +32297,8 @@ const layerOps: LayerPanelHooks = {
     if (stack.plancherClipDe(id) > 0 && srcRec.clipPlancher !== undefined) stack.setClipPlancher(rec.id, { ...srcRec.clipPlancher })
     if (srcRec.assisted === true) stack.setAssisted(rec.id, true)
     if (srcRec.locked === true) stack.setLocked(rec.id, true)
+    // le CALQUE DE RÉFÉRENCE (ColorDrop T7) ne suit PAS la copie : un seul par
+    // document — la copie d'une référence est un calque ordinaire (décision du 07/11)
     /**
      * LES EFFETS RASTER SUIVENT LA COPIE (G30) — `addLayer(undefined)` fabrique
      * un calque VIERGE, et la copie d'un calque flouté sortait donc nette : le
@@ -32356,6 +32472,24 @@ const layerOps: LayerPanelHooks = {
     stack.setLocked(id, to)
     persist.markLayers(stack.layers())
     toast(to ? `« ${rec.name} » verrouillé` : `« ${rec.name} » déverrouillé`)
+  },
+  /**
+   * LE CALQUE DE RÉFÉRENCE (ColorDrop T7, spec § 1.6) — un pas d'annulation (la
+   * spec le veut : il change ce que le pot de peinture REMPLIT, c'est du
+   * document, pas un état d'édition comme l'Alpha Lock). Un seul par document :
+   * le poser sur un calque l'ôte de l'autre, dans le même pas.
+   */
+  onEncrage: (id) => {
+    if (!stack.has(id)) return
+    const from = stack.encrageId()
+    const to = from === id ? null : id
+    stack.setEncrage(to)
+    history.push({ type: 'layer-encrage', from, to })
+    persist.markLayers(stack.layers())
+    if (to !== null) {
+      const nom = stack.layers().find((l) => l.id === to)?.name ?? ''
+      toast(`« ${nom} » est le calque de référence — le pot de peinture lit ses lignes et remplit le calque actif`)
+    } else toast('Plus de calque de référence — le pot de peinture lit le calque actif')
   },
   onClip: (id) => {
     const rec = stack.layers().find((l) => l.id === id)
@@ -42475,12 +42609,13 @@ app.ticker.add(
   },
   /** Les sabotages du banc (contre-preuves) et le délai raccourci, remis à
    * faux par le banc. */
-  colorDropSabotage: (o: { sansMediane?: boolean; sansAplats?: boolean; sansPorte?: boolean; delaiMs?: number; reponseLourdeMs?: number }) => {
+  colorDropSabotage: (o: { sansMediane?: boolean; sansAplats?: boolean; sansPorte?: boolean; delaiMs?: number; reponseLourdeMs?: number; medianeDessus?: boolean }) => {
     sabotageColorDrop.sansMediane = o.sansMediane === true
     sabotageColorDrop.sansAplats = o.sansAplats === true
     sabotageColorDrop.sansPorte = o.sansPorte === true
     sabotageColorDrop.delaiMs = typeof o.delaiMs === 'number' && o.delaiMs > 0 ? o.delaiMs : null
     sabotageColorDrop.reponseLourdeMs = typeof o.reponseLourdeMs === 'number' && o.reponseLourdeMs > 0 ? o.reponseLourdeMs : 0
+    sabotageColorDrop.medianeDessus = o.medianeDessus === true
     return { ...sabotageColorDrop }
   },
   /**

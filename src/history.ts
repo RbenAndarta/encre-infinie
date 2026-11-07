@@ -168,6 +168,8 @@ export type HistoryOp =
   | { type: 'layer-visible'; layerId: number; to: boolean }
   // ——— tranche 3C ———
   | { type: 'layer-clip'; layerId: number; to: boolean }
+  /** ColorDrop T7 : le calque de référence passe de `from` à `to` (`null` : aucun). */
+  | { type: 'layer-encrage'; from: number | null; to: number | null }
   /** A62 B7 : le plancher d'écrêtage posé par une fusion (toujours dans le lot de
    * la fusion — `from` le rend à l'annulation). */
   | { type: 'layer-clip-plancher'; layerId: number; from: { base: number; p: number } | undefined; to: { base: number; p: number } | undefined }
@@ -263,6 +265,7 @@ export interface HistoryHooks {
   layerOpacity(id: number, v: number): void
   layerBlend(id: number, b: BlendKind): void
   layerClip(id: number, v: boolean): void
+  layerEncrage(id: number | null): void
   layerClipPlancher(id: number, v: { base: number; p: number } | undefined): void
   /** Œil d'un calque, rendu par l'annulation d'une fusion (P0). */
   layerVisible(id: number, v: boolean): void
@@ -741,6 +744,9 @@ export class History {
       case 'layer-clip':
         this.hooks.layerClip(op.layerId, inverse ? !op.to : op.to)
         break
+      case 'layer-encrage':
+        this.hooks.layerEncrage(inverse ? op.from : op.to)
+        break
       case 'layer-clip-plancher':
         this.hooks.layerClipPlancher(op.layerId, inverse ? op.from : op.to)
         break
@@ -872,6 +878,8 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
       return 'Visibilité du calque'
     case 'layer-clip':
       return 'Masque d’écrêtage'
+    case 'layer-encrage':
+      return 'Calque de référence'
     case 'layer-clip-plancher':
       return 'Fusion des calques'
     case 'layer-paste':

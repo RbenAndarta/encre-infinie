@@ -209,6 +209,18 @@
 3. « Continuer à remplir » après un SwatchDrop remplit de la couleur de la NUANCE déposée (pas de la couleur active) ;
    toute couleur choisie ensuite (palette, nuance tapée, pipette) la remplace.
 
+## ColorDrop T7 (calque de référence) — 3 points de goût
+1. GOUTTE SUR UNE LIGNE DE LA RÉFÉRENCE : refusée et dite (« Goutte sur une ligne du calque de référence — posez-la
+   dans une zone »). Procreate, lui, REMPLIT les pixels de la ligne dans le calque courant (une tache de la forme du
+   trait, sur le calque de couleur). Garder le refus, ou poser un aplat de la forme de la ligne sur la cible ?
+2. CIBLE AU-DESSUS DE LA RÉFÉRENCE (cas 3) : l'aplat s'arrête au BORD de la ligne (juste au zoom du geste seulement), et
+   un message le dit une fois par session (« Placez le calque de couleur sous l'encrage… »).
+3. Décisions prises pour Reda (07/11) : une seconde goutte dans la même zone RECOLORE l'aplat du calque de couleur ;
+   « Dupliquer » ne copie pas le drapeau (un seul par document) ; « Fusionner vers le bas » d'un calque de référence
+   passe le drapeau au fusionné.
+- À jouer par Reda : encrage sur un calque, couleurs sur un calque dessous, « Calque de référence » au menu du calque
+  du haut, puis remplir plusieurs zones du calque du bas, et recolorer d'une seconde goutte.
+
 ## D3′a (tuiles de calque des traits doux) — 3 questions de goût
 - Q1 COUTURE (gate prévu par la spec) : sous un ciel à l'aérographe, entre deux paliers de zoom, les traits plus anciens
   sont légèrement ré-échantillonnés (moyenne ≤ 0,46/255, pire 40-55/255 sur quelques pixels de bord, à ×1,4 et ×6).

@@ -1185,7 +1185,7 @@ let tamponAplat = new Uint8Array(0)
 let tamponDIn = new Uint16Array(0)
 let tamponDOut = new Uint16Array(0)
 
-export function zoneRecouvreAplat(c: Carte, lot: LotSource, i: number, L: number): {
+export function zoneRecouvreAplat(c: Carte, lot: Pick<LotSource, 'cadre' | 'points' | 'debuts' | 'versVue'>, i: number, L: number): {
   ecartAplat: number
   ecartZone: number
   libres: number

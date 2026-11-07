@@ -154,8 +154,11 @@ portee.onmessage = (ev) => {
       portee.postMessage(vide(r0.etat))
       return
     }
-    if (d.cible >= 0) {
-      const m = zoneRecouvreAplat(c, lot, d.cible, r0.etiquette)
+    if (d.aplat !== undefined || d.cible >= 0) {
+      // l'aplat visé hors du lot (T7) : un lot d'UN objet, sur le cadre de la carte
+      const m = d.aplat !== undefined
+        ? zoneRecouvreAplat(c, { cadre: lot.cadre, points: d.aplat.points, debuts: Uint32Array.of(0, d.aplat.points.length / 3), versVue: d.aplat.versVue }, 0, r0.etiquette)
+        : zoneRecouvreAplat(c, lot, d.cible, r0.etiquette)
       if (zoneEstAplat(m)) {
         portee.postMessage(vide('recolorer'))
         return

@@ -95,6 +95,11 @@
  *     résout, ce qui le précédait est sur le disque, rien n'est perdu ; S4 un export PNG pendant l'attente de la
  *     zone : la goutte n'est pas dans l'image ; S5 un trait commencé pendant
  *     l'attente : la zone attend sa fin, puis le remplissage est refusé, dit.
+ *  U. (T7) LE CALQUE DE RÉFÉRENCE : menu et badge ; cas 1 (cible sous la
+ *     référence) — un aplat sur la cible, frontière cachée de ×1 à ×10⁴ ; la
+ *     référence masquée compte (Q6) ; un pas d'annulation ; relu au rechargement ;
+ *     cas 3 (cible au-dessus) — l'aplat au bord, un message ; une ligne de la
+ *     référence n'est ni recolorée ni remplie.
  *  Z. `earcut` est déclaré au `package.json`, à la plage de `pixi.js` (Node).
  *
  * ROUGE sur le témoin (base sans T4) : aucun aplat. Headless OBLIGATOIRE ;
@@ -837,6 +842,25 @@ function invariantImbrique(o) {
   const sous = a.every((v) => v < o.contour) && a.every((v) => v < haut)
   ecartMin = Math.min(ecartMin, haut - a[a.length - 1])
   return { ok: sous && ecartMin >= 0.6 && a.every((v) => v >= 0), ecartMin, sous }
+}
+
+/** Un `.encre` (base64) réécrit avec le drapeau « calque de référence » sur TOUS
+ * ses calques — le fichier abîmé ou hostile de la garde T7. Rend aussi le nombre
+ * de drapeaux écrits et l'id du premier calque du fichier. */
+function encreDeuxReferences(b64) {
+  const brut = zlib.gunzipSync(Buffer.from(b64, 'base64'))
+  const len = brut.readUInt32LE(8)
+  const man = JSON.parse(brut.toString('utf8', 12, 12 + len))
+  for (const l of man.layers) l.encrage = true
+  let json = Buffer.from(JSON.stringify(man), 'utf8')
+  json = Buffer.concat([json, Buffer.alloc((4 - ((12 + json.length) % 4)) % 4, 0x20)])
+  const tete = Buffer.from(brut.subarray(0, 12))
+  tete.writeUInt32LE(json.length, 8)
+  return {
+    b64: zlib.gzipSync(Buffer.concat([tete, json, brut.subarray(12 + len)])).toString('base64'),
+    drapeaux: man.layers.length,
+    premier: man.layers[0]?.id,
+  }
 }
 
 /** Le cercle de la main : 1,05 tour (il se referme sur lui-même). */
@@ -3997,6 +4021,420 @@ await jouer('BANC DU GESTE DU POT DE PEINTURE (ColorDrop, T4)', async (j) => {
       } finally {
         await fermer()
       }
+    }
+  }
+
+  /* ═════ SESSION U — LE CALQUE DE RÉFÉRENCE (T7, spec § 1.6, § 3.2 cas 1 et 3) ═════ */
+  if (joue('U')) {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
+    try {
+      await cacherToast(page)
+      await frame(page, 6)
+      await reglerTaille(page, 10)
+      const etat = () => page.evaluate(() => {
+        const L = window.__encre.layers
+        return { actif: L.activeId, calques: L.layers().map((l) => ({ id: l.id, encrage: l.encrage === true, visible: l.visible })) }
+      })
+      // la scène : « Couleurs » (le calque de départ, 0) DESSOUS, « Encrage » (1) dessus
+      const bas = await page.evaluate(() => window.__encre.layers.activeId)
+      await page.evaluate(() => window.__encre.layerHooks.onAdd())
+      const haut = await page.evaluate(() => window.__encre.layers.activeId)
+      await choisirCouleur(page, ENCRE)
+      await geste(cdp, cercle(640, 430, 150), { type: 'mouse' })
+      await frame(page, 4)
+      const idC = (await page.evaluate(() => window.__encre.strokes.length)) - 1
+      const geo = await contourDe(page, idC)
+      // U1 — le MENU du calque : « Calque de référence », et le badge « Réf. »
+      const ouvertCalques = () => page.evaluate(() => document.getElementById('calques').classList.contains('ouvert'))
+      for (let i = 0; i < 3 && !(await ouvertCalques()); i++) {
+        await page.click('#btn-calques')
+        await page.waitForTimeout(150)
+      }
+      const idxHaut = await page.evaluate((id) => window.__encre.layers.orderIndex(id), haut)
+      await page.click(`#calques .rangée[data-stack="${idxHaut}"] .nom`, { button: 'right' })
+      await page.waitForTimeout(150)
+      const item = await page.evaluate(() => {
+        const m = document.getElementById('calque-menu')
+        const b = m === null ? undefined : [...m.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith('Calque de référence'))
+        if (b === undefined) return null
+        const r = b.getBoundingClientRect()
+        return [r.x + r.width / 2, r.y + r.height / 2]
+      })
+      if (item !== null) await page.mouse.click(item[0], item[1])
+      await frame(page, 4)
+      const e1 = await etat(page)
+      const badge = await page.evaluate((i) => document.querySelector(`#calques .rangée[data-stack="${i}"] [data-etat="encrage"]`)?.textContent ?? null, idxHaut)
+      j.cas('U1 · le menu du calque « Calque de référence » le POSE sur « Encrage » ; la rangée porte le badge « Réf. »',
+        'item · encrage sur le calque du haut · badge « Réf. »', `item ${item !== null} · ${JSON.stringify(e1.calques)} · badge « ${badge} »`,
+        item !== null && e1.calques.find((l) => l.id === haut)?.encrage === true && e1.calques.filter((l) => l.encrage).length === 1 && badge === 'Réf.')
+      // la CIBLE : le calque du dessous
+      await page.evaluate((id) => window.__encre.layerHooks.onActivate(id), bas)
+      await frame(page, 3)
+      await page.click('#btn-calques').catch(() => {})
+      await frame(page, 2)
+      await choisirCouleur(page, FILL)
+      const poseGeste = await page.evaluate(() => {
+        const c = window.__encre.camera
+        return { nd: c.node, x: c.x, y: c.y, zoom: c.zoom }
+      })
+      // U2 — CAS 1 (la cible SOUS la référence) : l'aplat naît sur la cible, les
+      // lignes de la référence le bornent — frontière cachée de ×1 à ×10⁴
+      const papier = await papierDe(page)
+      const cols = { P: rgb(papier), F: rgb(FILL), K: rgb(geo.couleur) }
+      const vues = await vuesAvant(page, geo, cols, [1, 100, 1e4], poseGeste)
+      const n2 = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      const a2 = await dernierAplat(page)
+      j.cas('U2 · cas 1 : la goutte, le calque « Couleurs » actif, pose UN aplat SUR « Couleurs », borné par les lignes du calque de référence',
+        `+1 · aplat ${FILL} · calque ${bas}`, `+${(await nbObjets(page)) - n2} · ${a2 === null ? 'aucun' : `aplat ${a2.id} ${a2.color} calque ${await page.evaluate((i) => window.__encre.strokes[i].layerId, a2.id)}`} · ${(await sonde(page))?.bilan ?? '—'}`,
+        (await nbObjets(page)) - n2 === 1 && a2 !== null && a2.color === FILL && (await page.evaluate((i) => window.__encre.strokes[i].layerId, a2.id)) === bas)
+      await jugerVues(j, page, 'U2 (cible sous la référence)', geo, cols, vues)
+      await viser(page, poseGeste.nd, poseGeste.x, poseGeste.y, poseGeste.zoom)
+      await touche(page, 'Meta+z')
+      // U3 — la référence MASQUÉE compte toujours (Q6)
+      await page.evaluate((id) => window.__encre.layerHooks.onToggleVisible(id), haut)
+      await frame(page, 4)
+      const n3 = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      const a3 = await dernierAplat(page)
+      const info3 = a3 === null ? null : await page.evaluate(() => {
+        const c = window.__encre.camera
+        c.ecranVersNoeud(640, 430, c.node)
+        const d = [c.ptX, c.ptY]
+        c.ecranVersNoeud(640, 700, c.node)
+        return { dedans: d, dehors: [c.ptX, c.ptY] }
+      })
+      const dedans3 = a3 !== null && pointDans(a3, ...versAplat(a3, ...info3.dedans))
+      const dehors3 = a3 !== null && pointDans(a3, ...versAplat(a3, ...info3.dehors))
+      j.cas('U3 · la référence MASQUÉE compte encore (Q6) : l’aplat est le disque, pas la vue entière',
+        '+1 · dedans · pas dehors', `visible ${(await etat(page)).calques.find((l) => l.id === haut)?.visible} · +${(await nbObjets(page)) - n3} · dedans ${dedans3} · dehors ${dehors3}`,
+        (await nbObjets(page)) - n3 === 1 && dedans3 && !dehors3)
+      await touche(page, 'Meta+z')
+      await page.evaluate((id) => window.__encre.layerHooks.onToggleVisible(id), haut)
+      await frame(page, 4)
+      // U4 — un pas d'annulation : défaire / refaire le calque de référence
+      await page.evaluate((id) => window.__encre.layerHooks.onEncrage(id), haut)
+      const sans = (await etat(page)).calques.some((l) => l.encrage)
+      await touche(page, 'Meta+z')
+      const rendu = (await etat(page)).calques.find((l) => l.id === haut)?.encrage
+      await touche(page, 'Meta+Shift+z')
+      const reote = (await etat(page)).calques.some((l) => l.encrage)
+      await touche(page, 'Meta+z')
+      const remis = (await etat(page)).calques.find((l) => l.id === haut)?.encrage
+      j.cas('U4 · décocher puis ⌘Z / ⇧⌘Z / ⌘Z : le calque de référence suit l’historique (un pas)', 'ôté · rendu · ôté · rendu',
+        `${!sans ? 'ôté' : 'resté'} · ${rendu ? 'rendu' : '—'} · ${!reote ? 'ôté' : 'resté'} · ${remis ? 'rendu' : '—'}`, !sans && rendu === true && !reote && remis === true)
+      // CONTRE-PREUVE : sans calque de référence, le même dépôt sur « Couleurs »
+      // (vide) n'a rien pour le borner — l'oracle de U2 (+1) DOIT tomber
+      await page.evaluate((id) => window.__encre.layerHooks.onEncrage(id), haut)
+      await frame(page, 3)
+      const ncp = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      j.cas('U · l’oracle de U2 (« +1 aplat ») sans calque de référence (la cible vide : la zone fuit)', '+1', `+${(await nbObjets(page)) - ncp}`,
+        (await nbObjets(page)) - ncp === 1, { contrePreuve: true })
+      await touche(page, 'Meta+z') // le calque de référence rendu
+      // U5 — persistance : rechargé, le calque de référence est relu
+      await page.evaluate(() => window.__encre.flushEcritures?.())
+      await page.waitForTimeout(300)
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await cacherToast(page)
+      await frame(page, 8)
+      const e5 = await etat(page)
+      j.cas('U5 · rechargé : le calque de référence est RELU du disque', `encrage sur ${haut}`, JSON.stringify(e5.calques),
+        e5.calques.find((l) => l.id === haut)?.encrage === true && e5.calques.filter((l) => l.encrage).length === 1)
+      // U5 bis — l'aller-retour `.encre` (export puis import) : le drapeau est ÉCRIT
+      // et RELU (leçon n°80 — l'import relit les champs un par un)
+      const b64 = await page.evaluate(async () => { await window.__encre.encreExporter(false); return window.__encre.encreOctets() })
+      // le drapeau ÔTÉ de la page avant l'import : seul le FICHIER peut le rendre
+      await page.evaluate(() => window.__encre.stack.setEncrage(null))
+      const avantImport = (await etat(page)).calques.some((l) => l.encrage)
+      await page.evaluate(async (b) => { await window.__encre.encreImporter(b) }, b64)
+      await frame(page, 6)
+      await page.waitForTimeout(300)
+      const e5b = await etat(page)
+      j.cas('U5 · l’aller-retour .encre (export puis import) rend le calque de référence', `encrage sur ${haut}`, JSON.stringify(e5b.calques),
+        !avantImport && e5b.calques.find((l) => l.id === haut)?.encrage === true && e5b.calques.filter((l) => l.encrage).length === 1)
+      // U5 ter — DEUX DRAPEAUX (garde T7, mineur 2) : un `.encre` abîmé ou hostile
+      // qui en porte deux, puis un disque qui en porte deux — UN SEUL est gardé,
+      // le premier, et la rangée n'a qu'un badge « Réf. »
+      const badges = async () => {
+        for (let i = 0; i < 3 && !(await ouvertCalques()); i++) {
+          await page.click('#btn-calques')
+          await page.waitForTimeout(150)
+        }
+        return page.evaluate(() => document.querySelectorAll('#calques [data-etat="encrage"]').length)
+      }
+      const double = encreDeuxReferences(b64)
+      await page.evaluate(async (b) => { await window.__encre.encreImporter(b) }, double.b64)
+      await frame(page, 6)
+      await page.waitForTimeout(300)
+      const e5t = await etat(page)
+      const b5t = await badges()
+      j.cas('U5 ter · un .encre à DEUX calques de référence : un seul est relu, le premier du fichier, et un seul badge « Réf. »',
+        `fichier ${double.drapeaux} drapeaux · encrage sur ${double.premier} seul · 1 badge`, `fichier ${double.drapeaux} · ${JSON.stringify(e5t.calques)} · ${b5t} badge(s)`,
+        double.drapeaux === 2 && e5t.calques.filter((l) => l.encrage).length === 1 && e5t.calques.find((l) => l.id === double.premier)?.encrage === true && b5t === 1)
+      // le DISQUE : deux drapeaux écrits en contournant `setEncrage`, puis rechargé
+      const warnsRef = []
+      page.on('console', (m) => { if (/second calque de référence/.test(m.text())) warnsRef.push(m.text()) })
+      const drapeauxDisque = () => page.evaluate(async () => {
+        const db = await new Promise((r, e) => {
+          const q = indexedDB.open(window.__encre.ecriture().base)
+          q.onsuccess = () => r(q.result)
+          q.onerror = () => e(q.error)
+        })
+        const layers = await new Promise((r, e) => {
+          const q = db.transaction('meta').objectStore('meta').get('layers')
+          q.onsuccess = () => r(q.result)
+          q.onerror = () => e(q.error)
+        })
+        db.close()
+        return Array.isArray(layers) ? layers.filter((l) => l.encrage === true).map((l) => l.id) : null
+      })
+      await page.evaluate(() => { for (const l of window.__encre.layers.layers()) l.encrage = true })
+      await page.evaluate((id) => { window.__encre.layerHooks.onToggleVisible(id); window.__encre.layerHooks.onToggleVisible(id) }, bas)
+      await page.evaluate(() => window.__encre.flushEcritures?.())
+      await page.waitForTimeout(300)
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await cacherToast(page)
+      await frame(page, 8)
+      const e5d = await etat(page)
+      const b5d = await badges()
+      const premierPile = e5d.calques[0]?.id
+      j.cas('U5 ter · un DISQUE à deux calques de référence : rechargé, un seul reste, le premier de la pile, et un seul badge « Réf. »',
+        `encrage sur ${premierPile} seul · 1 badge`, `${JSON.stringify(e5d.calques)} · ${b5d} badge(s)`,
+        e5d.calques.filter((l) => l.encrage).length === 1 && e5d.calques[0]?.encrage === true && b5d === 1)
+      // RÉPARÉ UNE FOIS : le chargement a réécrit les calques — au second
+      // rechargement, plus d'avertissement, et un seul drapeau AU DISQUE
+      const warns1 = warnsRef.length
+      await page.evaluate(() => window.__encre.flushEcritures?.())
+      await page.waitForTimeout(300)
+      const disque1 = await drapeauxDisque()
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await cacherToast(page)
+      await frame(page, 8)
+      const e5r = await etat(page)
+      const disque2 = await drapeauxDisque()
+      j.cas('U5 ter · le disque RÉPARÉ une fois : au second rechargement, plus d’avertissement, un seul drapeau au disque (le premier de la pile)',
+        `1 avertissement puis 0 · disque [${premierPile}] · encrage sur ${premierPile} seul`,
+        `avertissements ${warns1} puis ${warnsRef.length - warns1} · disque ${JSON.stringify(disque1)} → ${JSON.stringify(disque2)} · ${JSON.stringify(e5r.calques)}`,
+        warns1 === 1 && warnsRef.length === warns1 && JSON.stringify(disque2) === JSON.stringify([premierPile]) &&
+          e5r.calques.filter((l) => l.encrage).length === 1 && e5r.calques[0]?.encrage === true)
+      // l'état de la suite : « Encrage » est la référence, panneau refermé
+      await page.evaluate(async (b) => { await window.__encre.encreImporter(b) }, b64)
+      await frame(page, 6)
+      await page.waitForTimeout(300)
+      if (await ouvertCalques()) await page.click('#btn-calques').catch(() => {})
+      await frame(page, 2)
+      // U6 — CAS 3 (la cible AU-DESSUS de la référence) : l'aplat s'arrête au BORD,
+      // et un message le dit, une fois
+      await page.evaluate((id) => window.__encre.layerHooks.onActivate(id), haut)
+      await page.evaluate(() => window.__encre.layerHooks.onAdd())
+      const dessus = await page.evaluate(() => window.__encre.layers.activeId)
+      await frame(page, 3)
+      await choisirCouleur(page, FILL)
+      await page.evaluate(() => { window.__cdToastsU = []; const t = document.getElementById('toast'); new MutationObserver(() => { if (t.classList.contains('visible')) window.__cdToastsU.push(t.textContent) }).observe(t, { attributes: true, childList: true, characterData: true, subtree: true }) })
+      const pose6 = await page.evaluate(() => {
+        const c = window.__encre.camera
+        return { nd: c.node, x: c.x, y: c.y, zoom: c.zoom }
+      })
+      const vues6 = await vuesAvant(page, geo, cols, [1], pose6)
+      const n6 = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      const a6 = await dernierAplat(page)
+      // l'aplat AU-DESSUS de la ligne s'arrête à son BORD : à ×1, la ligne garde
+      // sa largeur — une frontière MÉDIANE posée par-dessus en couvrirait la moitié
+      // intérieure (Σγ ≈ −50 %). Le bord, lui, laisse un liseré d'antialiasing (la
+      // spec le dit : juste « au zoom du geste seulement ») — l'oracle strict de
+      // T4 (papier 0, ±0,5 %) n'est PAS celui de ce cas : ±5 % d'encre, mesuré.
+      await viser(page, vues6[0].pose.nd, vues6[0].pose.x, vues6[0].pose.y, vues6[0].pose.zoom)
+      const c6 = comparer(vues6[0].av, await capture(page), vues6[0].vue, geo, cols, await vueDe(page, geo.nd))
+      j.cas('U6 · cas 3, ×1 : la ligne de la référence garde sa largeur (l’aplat s’arrête au BORD, pas à la médiane) — encre à ±5 %, zone remplie',
+        '|Δ encre| ≤ 5 % · remplie > 90 %', fmtC(c6), Math.abs(c6.ecart) <= 0.05 && c6.remplie > 0.9)
+      // CONTRE-PREUVE : la frontière MÉDIANE rendue au cas 3 (sabotage) — la même
+      // mesure DOIT tomber (la moitié intérieure de la ligne sous l'aplat)
+      const sabMed = await page.evaluate(() => window.__encre.colorDropSabotage({ medianeDessus: true }))
+      if (sabMed.medianeDessus === true) {
+        await viser(page, pose6.nd, pose6.x, pose6.y, pose6.zoom)
+        await touche(page, 'Meta+z')
+        await deposer(page, cdp, 640, 430)
+        await attendrePose(page)
+        await page.evaluate(() => window.__encre.colorDropSabotage({}))
+        await viser(page, vues6[0].pose.nd, vues6[0].pose.x, vues6[0].pose.y, vues6[0].pose.zoom)
+        const c6s = comparer(vues6[0].av, await capture(page), vues6[0].vue, geo, cols, await vueDe(page, geo.nd))
+        j.cas('U6 · contre-preuve : frontière MÉDIANE au cas 3 (sabotage) — l’oracle « encre à ±5 % »', '|Δ encre| ≤ 5 %', fmtC(c6s),
+          Math.abs(c6s.ecart) <= 0.05 && c6s.remplie > 0.9, { contrePreuve: true })
+        await touche(page, 'Meta+z')
+        await viser(page, pose6.nd, pose6.x, pose6.y, pose6.zoom)
+        await deposer(page, cdp, 640, 430)
+        await attendrePose(page)
+      } else j.nonJoue('contre-preuve de la médiane au cas 3', 'sabotage `medianeDessus` absent')
+      await viser(page, pose6.nd, pose6.x, pose6.y, pose6.zoom)
+      const t6 = await page.evaluate(() => window.__cdToastsU)
+      j.cas('U6 · cas 3 : la cible AU-DESSUS de la référence — UN aplat sur elle, et le message « Placez le calque de couleur sous l’encrage… »',
+        `+1 · calque ${dessus} · message`, `+${(await nbObjets(page)) - n6} · calque ${a6 === null ? '—' : await page.evaluate((i) => window.__encre.strokes[i].layerId, a6.id)} · ${JSON.stringify(t6)}`,
+        (await nbObjets(page)) - n6 === 1 && a6 !== null && (await page.evaluate((i) => window.__encre.strokes[i].layerId, a6.id)) === dessus && t6.some((t) => /sous l’encrage/.test(t)))
+      // U7 — la goutte sur une LIGNE de la référence : refusée, dite (la référence
+      // n'est pas le calque qu'on remplit)
+      const n7 = await nbObjets(page)
+      const couleurLigne = await page.evaluate((i) => window.__encre.strokes[i].color, idC)
+      await deposer(page, cdp, 640 + 150, 430)
+      await attendrePose(page)
+      const t7 = await page.evaluate(() => window.__cdToastsU)
+      j.cas('U7 · la goutte sur une LIGNE du calque de référence : rien n’est posé ni recoloré, et c’est dit',
+        `+0 · ligne ${ENCRE} · message`, `+${(await nbObjets(page)) - n7} · ligne ${await page.evaluate((i) => window.__encre.strokes[i].color, idC)} · ${JSON.stringify(t7.slice(-1))}`,
+        (await nbObjets(page)) === n7 && couleurLigne === ENCRE && (await page.evaluate((i) => window.__encre.strokes[i].color, idC)) === ENCRE && t7.some((t) => /calque de référence/.test(t)))
+      // U7 bis — LA SECONDE GOUTTE AU CAS 3 (la cible AU-DESSUS de la référence,
+      // frontière au BORD, sans médiane) : l'aplat de la cible est RECOLORÉ
+      await viser(page, pose6.nd, pose6.x, pose6.y, pose6.zoom)
+      const a7b = await dernierAplat(page)
+      const surDessus = a7b !== null && (await page.evaluate((i) => window.__encre.strokes[i].layerId, a7b.id)) === dessus
+      await choisirCouleur(page, FILL2)
+      const n7b = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      const c7b = a7b === null ? null : await page.evaluate((i) => window.__encre.strokes[i].color, a7b.id)
+      j.cas('U7 bis · cas 3 : la SECONDE goutte dans la même zone (cible au-dessus de la référence, frontière au bord) RECOLORE l’aplat, aucun objet de plus',
+        `aplat sur ${dessus} · +0 · ${FILL2}`, `aplat ${a7b?.id ?? '—'} sur le calque du dessus ${surDessus} · +${(await nbObjets(page)) - n7b} · ${c7b} · ${(await sonde(page))?.bilan ?? '—'}`,
+        surDessus && (await nbObjets(page)) === n7b && c7b === FILL2)
+      await touche(page, 'Meta+z')
+      // U8 — LA SECONDE GOUTTE (décision du 07/11) : sur « Couleurs », une goutte
+      // dans la zone déjà remplie RECOLORE son aplat (les aplats de la cible sont au
+      // lot comme CIBLES, jamais comme barrières) — aucun objet de plus
+      await page.evaluate((id) => window.__encre.layerHooks.onActivate(id), bas)
+      await frame(page, 3)
+      await viser(page, poseGeste.nd, poseGeste.x, poseGeste.y, poseGeste.zoom)
+      await choisirCouleur(page, FILL)
+      const n8 = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      const a8 = await dernierAplat(page)
+      const calqueDe = (i) => page.evaluate((k) => window.__encre.strokes[k].layerId, i)
+      j.cas('U8 · prémisse : une première goutte sur « Couleurs » pose UN aplat sur lui', `+1 · ${FILL} · calque ${bas}`,
+        `+${(await nbObjets(page)) - n8} · ${a8 === null ? 'aucun' : `aplat ${a8.id} ${a8.color} calque ${await calqueDe(a8.id)}`}`,
+        (await nbObjets(page)) - n8 === 1 && a8 !== null && a8.color === FILL && (await calqueDe(a8.id)) === bas)
+      await choisirCouleur(page, FILL2)
+      const n8b = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      const couleur8 = a8 === null ? null : await page.evaluate((i) => window.__encre.strokes[i].color, a8.id)
+      j.cas('U8 · la SECONDE goutte dans la même zone, avec un calque de référence : l’aplat de « Couleurs » est RECOLORÉ, aucun objet de plus',
+        `+0 · aplat ${FILL2}`, `+${(await nbObjets(page)) - n8b} · aplat ${couleur8} · ${(await sonde(page))?.bilan ?? '—'}`,
+        (await nbObjets(page)) === n8b && couleur8 === FILL2)
+      // CONTRE-PREUVE : sans les aplats au lot (sabotage `sansAplats`), la cible
+      // n'est plus reconnue — l'oracle « +0 recoloré » DOIT tomber
+      await touche(page, 'Meta+z')
+      const sabA = await page.evaluate(() => window.__encre.colorDropSabotage({ sansAplats: true }))
+      if (sabA.sansAplats === true) {
+        await choisirCouleur(page, FILL2)
+        const n8c = await nbObjets(page)
+        await deposer(page, cdp, 640, 430)
+        await attendrePose(page)
+        await page.evaluate(() => window.__encre.colorDropSabotage({}))
+        const c8c = a8 === null ? null : await page.evaluate((i) => window.__encre.strokes[i].color, a8.id)
+        j.cas('U8 · contre-preuve : la cible ignorée (sabotage `sansAplats`) — l’oracle « +0, recoloré »', `+0 · aplat ${FILL2}`,
+          `+${(await nbObjets(page)) - n8c} · aplat ${c8c}`, (await nbObjets(page)) === n8c && c8c === FILL2, { contrePreuve: true })
+        await touche(page, 'Meta+z')
+      } else j.nonJoue('contre-preuve de la seconde goutte', 'sabotage `sansAplats` absent')
+      // U8 bis — la zone CHANGÉE : une ligne de la référence coupe le disque ; la
+      // goutte sur la moitié gauche pose un aplat NEUF (la sous-zone), l'ancien
+      // garde sa couleur — le Worker juge, il ne recolore pas à l'aveugle
+      await page.evaluate((id) => window.__encre.layerHooks.onActivate(id), haut)
+      await frame(page, 3)
+      await choisirCouleur(page, ENCRE)
+      await geste(cdp, segment(640, 250, 640, 610, 48), { type: 'mouse' })
+      await frame(page, 4)
+      const idCoupe = (await page.evaluate(() => window.__encre.strokes.length)) - 1
+      const coupeSurRef = (await calqueDe(idCoupe)) === haut
+      await page.evaluate((id) => window.__encre.layerHooks.onActivate(id), bas)
+      await frame(page, 3)
+      await choisirCouleur(page, FILL2)
+      const n8d = await nbObjets(page)
+      await deposer(page, cdp, 560, 430)
+      await attendrePose(page)
+      const a8d = await dernierAplat(page)
+      const c8d = a8 === null ? null : await page.evaluate((i) => window.__encre.strokes[i].color, a8.id)
+      j.cas('U8 bis · une ligne de la référence coupe la zone : la goutte à gauche pose un aplat NEUF sur « Couleurs », l’ancien garde sa couleur',
+        `coupe sur la référence · +1 · neuf ${FILL2} · ancien ${FILL}`,
+        `coupe sur ${await calqueDe(idCoupe)} · +${(await nbObjets(page)) - n8d} · neuf ${a8d === null ? '—' : `${a8d.id} ${a8d.color}`} · ancien ${c8d}`,
+        coupeSurRef && (await nbObjets(page)) - n8d === 1 && a8d !== null && a8 !== null && a8d.id !== a8.id && a8d.color === FILL2 && c8d === FILL &&
+          (await calqueDe(a8d.id)) === bas)
+      await touche(page, 'Meta+z') // l'aplat neuf
+      await touche(page, 'Meta+z') // la ligne de coupe
+      // U9 — DUPLIQUER le calque de référence : la copie ne l'est PAS (un seul par
+      // document, décision du 07/11)
+      const avant9 = await etat(page)
+      await page.evaluate((id) => window.__encre.layerHooks.onDuplicate(id), haut)
+      await frame(page, 3)
+      const e9 = await etat(page)
+      const copie = e9.calques.find((l) => !avant9.calques.some((m) => m.id === l.id))
+      j.cas('U9 · dupliquer le calque de référence : la copie est un calque ordinaire, l’original reste la référence',
+        `copie · encrage seulement sur ${haut}`, `copie ${copie?.id ?? '—'} · ${JSON.stringify(e9.calques)}`,
+        copie !== undefined && copie.encrage === false && e9.calques.find((l) => l.id === haut)?.encrage === true && e9.calques.filter((l) => l.encrage).length === 1)
+      await touche(page, 'Meta+z')
+      // U10 — FUSIONNER VERS LE BAS la référence dans « Couleurs » : le fusionné
+      // RESTE la référence ; ⌘Z rend le drapeau au calque du haut, ⇧⌘Z au fusionné
+      const avant10 = await etat(page)
+      await page.evaluate((id) => window.__encre.layerHooks.onMergeDown(id), haut)
+      await frame(page, 4)
+      const e10 = await etat(page)
+      await touche(page, 'Meta+z')
+      const e10u = await etat(page)
+      await touche(page, 'Meta+Shift+z')
+      const e10r = await etat(page)
+      const seul = (e, id) => e.calques.find((l) => l.id === id)?.encrage === true && e.calques.filter((l) => l.encrage).length === 1
+      j.cas('U10 · fusionner vers le bas le calque de référence : le fusionné EST la référence ; ⌘Z la rend au calque du haut, ⇧⌘Z au fusionné',
+        `haut parti · réf. ${bas} · ⌘Z réf. ${haut} · ⇧⌘Z réf. ${bas}`,
+        `${JSON.stringify(e10.calques)} · ⌘Z ${JSON.stringify(e10u.calques)} · ⇧⌘Z ${JSON.stringify(e10r.calques)}`,
+        avant10.calques.some((l) => l.id === haut) && !e10.calques.some((l) => l.id === haut) && seul(e10, bas) && seul(e10u, haut) && seul(e10r, bas))
+      // U11 — LA CIBLE HORS DU LOT (garde T7, mineur 1) : « Couleurs » porte assez
+      // d'aplats pour dépasser `LOT_MAX_POINTS` s'ils comptaient au lot (130 ×
+      // 20 000 sommets, dans un coin de la vue) ; la seconde goutte recolore quand
+      // même — le lot ne lit que la référence, l'aplat visé part à part
+      await touche(page, 'Meta+z') // la fusion défaite : « Encrage » redevient la référence
+      await viser(page, poseGeste.nd, poseGeste.x, poseGeste.y, poseGeste.zoom)
+      await page.evaluate((id) => window.__encre.layerHooks.onActivate(id), bas)
+      await frame(page, 3)
+      const lourds = await page.evaluate((calque) => {
+        const n = 20000
+        const anneaux = new Array(2 * n)
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2
+          anneaux[2 * i] = -480 + 30 * Math.cos(a)
+          anneaux[2 * i + 1] = -300 + 30 * Math.sin(a)
+        }
+        let ok = 0
+        for (let k = 0; k < 130; k++) if (window.__encre.poserAplat({ anneaux, couleur: '#2a9d3a', calque, ici: true }).ok) ok++
+        return { ok, points: ok * n }
+      }, bas)
+      await frame(page, 6)
+      // l'aplat de la zone : le plus ancien aplat vivant de « Couleurs » (U8)
+      const a11 = await page.evaluate((c) => {
+        const S = window.__encre.strokes
+        for (let i = 0; i < S.length; i++) if (S[i].forme === 'aplat' && !S[i].deleted && S[i].layerId === c) return { id: i, color: S[i].color }
+        return null
+      }, bas)
+      await page.evaluate(() => { window.__cdToastsU = [] })
+      await choisirCouleur(page, FILL2)
+      const n11 = await nbObjets(page)
+      await deposer(page, cdp, 640, 430)
+      await attendrePose(page)
+      const c11 = a11 === null ? null : await page.evaluate((i) => window.__encre.strokes[i].color, a11.id)
+      const t11 = await page.evaluate(() => window.__cdToastsU)
+      j.cas('U11 · « Couleurs » chargé d’aplats (au-delà de LOT_MAX_POINTS s’ils comptaient) : la seconde goutte RECOLORE, sans refus « trop dense »',
+        `130 aplats · ≥ 2 500 001 sommets · +0 · ${FILL2} · pas de « Trop d’encre »`,
+        `${lourds.ok} aplats · ${lourds.points} sommets · aplat ${a11?.id ?? '—'} (${a11?.color ?? '—'}) · +${(await nbObjets(page)) - n11} · ${c11} · toasts ${JSON.stringify(t11)}`,
+        lourds.ok === 130 && lourds.points > 2_500_000 && a11 !== null && (await nbObjets(page)) === n11 && c11 === FILL2 && !t11.some((t) => /Trop d’encre/.test(t)))
+      j.cas('U · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+    } catch (e) {
+      j.cas('exception de session', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+    } finally {
+      await fermer()
     }
   }
 })

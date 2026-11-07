@@ -53,6 +53,9 @@ export interface LayerPanelHooks {
   onAlphaLock(id: number): void
   /** DRAWING ASSIST (8.5) — bascule le drapeau du calque. */
   onAssist(id: number): void
+  /** ColorDrop T7 — fait de ce calque le CALQUE DE RÉFÉRENCE du pot de peinture
+   * (un seul par document), ou le défait s'il l'était. */
+  onEncrage(id: number): void
   /** Bascule le VERROU du calque (T15) : ni tracé, ni gomme, ni sélection. */
   onLayerLock(id: number): void
   /** RETIRE l'effet raster du calque (vague 9, T5) — la sortie de la pastille
@@ -845,6 +848,10 @@ export function installLayerPanel(
   // guide à suivre).
   const assistBtn = menuItem('Dessin assisté', (id) => hooks.onAssist(id), true)
   assistBtn.title = 'Les tracés de ce calque se calent sur le guide de dessin'
+  // CALQUE DE RÉFÉRENCE (ColorDrop T7, « Reference » de Procreate) : le pot de
+  // peinture lit les lignes de CE calque et remplit le calque actif.
+  const encrageBtn = menuItem('Calque de référence', (id) => hooks.onEncrage(id), true)
+  encrageBtn.title = 'Le pot de peinture lit les lignes de ce calque et remplit le calque actif (un seul par document)'
   filet(menuCorps)
   const mergeBtn = menuItem('Fusionner vers le bas', (id) => hooks.onMergeDown(id))
   // Combine Down de Procreate : réunit ce calque et celui du dessous dans
@@ -880,6 +887,7 @@ export function installLayerPanel(
     cocher(lockBtn, rec.alphaLock === true)
     cocher(clipBtn, rec.clip === true)
     cocher(assistBtn, rec.assisted === true)
+    cocher(encrageBtn, rec.encrage === true)
     cocher(soloBtn, stack.soloId === rec.id)
     cocher(verrouBtn, rec.locked === true)
     fillBtn.title = rec.alphaLock
@@ -1921,6 +1929,10 @@ export function installLayerPanel(
       etats.push(['alpha', 'Verrou alpha', 'Verrou alpha actif — ne peint que sur l’encre existante (cliquer pour désactiver)', () => hooks.onAlphaLock(rec.id)])
       row.classList.add('verrou-alpha')
     }
+    // CALQUE DE RÉFÉRENCE (ColorDrop T7) : « Reference » est le mot du handbook ;
+    // le badge abrégé de la spec (§ 1.6), et il reste la SORTIE (un clic le défait).
+    if (rec.encrage)
+      etats.push(['encrage', 'Réf.', 'Calque de référence — le pot de peinture lit ses lignes, même masqué (cliquer pour désactiver)', () => hooks.onEncrage(rec.id)])
     // DRAWING ASSIST (8.5) : « Assisted » est le mot du handbook.
     if (rec.assisted)
       etats.push(['assiste', 'Assisté', 'Dessin assisté — les tracés de ce calque se calent sur le guide (cliquer pour désactiver)', () => hooks.onAssist(rec.id)])

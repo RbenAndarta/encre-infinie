@@ -58,11 +58,13 @@ const H = 840
 
 const ORDRE = [
   'Renommer', 'Sélectionner', 'Remplir le calque', 'Vider', '—',
-  'Verrou alpha', 'Masque d’écrêtage', 'Dessin assisté', '—',
+  // « Calque de référence » (ColorDrop T7) : après « Dessin assisté », comme
+  // « Reference » après « Drawing Assist » dans le menu de Procreate
+  'Verrou alpha', 'Masque d’écrêtage', 'Dessin assisté', 'Calque de référence', '—',
   'Fusionner vers le bas', 'Combiner vers le bas', '—',
   'Solo', 'Verrouiller', 'Dupliquer', 'Supprimer',
 ]
-const BASCULES = ['Verrou alpha', 'Masque d’écrêtage', 'Dessin assisté', 'Solo', 'Verrouiller']
+const BASCULES = ['Verrou alpha', 'Masque d’écrêtage', 'Dessin assisté', 'Calque de référence', 'Solo', 'Verrouiller']
 
 /* ─────────────────────────── outillage ─────────────────────────── */
 
@@ -467,20 +469,22 @@ await jouer('MENU D’OPTIONS DU CALQUE (bloc 7, Calques T2)', async (j) => {
           BASCULES.every((t) => item(m, t)?.coche?.aria === 'false' && item(m, t)?.coche?.vis === 'hidden'))
         await fermerMenu(page)
 
-        // (C) coche = DOCUMENT : les cinq états posés au document.
+        // (C) coche = DOCUMENT : les six états posés au document.
         await page.evaluate((x) => {
           const E = window.__encre
           E.layerHooks.onAlphaLock(x)
           E.layerHooks.onClip(x)
           E.stack.setAssisted(x, true)
+          E.stack.setEncrage(x) // ColorDrop T7 : le calque de référence
           E.layerHooks.onSolo(x)
           E.layerHooks.onLayerLock(x)
         }, b4)
         await page.waitForTimeout(150)
         m = await ouvrirParClic(page, b4)
         let d = await doc(page)
-        const etatDoc = { 'Verrou alpha': cq(d, b4).alpha, 'Masque d’écrêtage': cq(d, b4).clip, 'Dessin assisté': cq(d, b4).assiste, Solo: d.solo === b4, Verrouiller: cq(d, b4).locked }
-        j.cas('(C) cinq états posés au document : cinq coches COCHÉES et VISIBLES', 'true · visible ×5',
+        const encrage = await page.evaluate(() => window.__encre.stack.encrageId())
+        const etatDoc = { 'Verrou alpha': cq(d, b4).alpha, 'Masque d’écrêtage': cq(d, b4).clip, 'Dessin assisté': cq(d, b4).assiste, 'Calque de référence': encrage === b4, Solo: d.solo === b4, Verrouiller: cq(d, b4).locked }
+        j.cas('(C) six états posés au document : six coches COCHÉES et VISIBLES', 'true · visible ×6',
           { doc: etatDoc, menu: BASCULES.map((t) => [item(m, t)?.coche?.aria, item(m, t)?.coche?.vis]) },
           Object.values(etatDoc).every(Boolean) && BASCULES.every((t) => item(m, t)?.coche?.aria === 'true' && item(m, t)?.coche?.vis === 'visible'))
         await capture(page, 'coches')

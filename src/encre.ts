@@ -1103,6 +1103,13 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     }
     if (r.alphaLock === true) rec.alphaLock = true
     if (r.assisted === true) rec.assisted = true
+    // ColorDrop T7 : le calque de référence — relu champ par champ, comme les
+    // autres (leçon n°80 : écrit avec le `LayerRec` entier, jamais relu sinon)
+    // — et UN SEUL : un fichier qui en porte deux garde le premier, et le dit
+    if (r.encrage === true) {
+      if (layers.some((l) => l.encrage === true)) noter(`calque #${i} : second calque de référence — ôté (un seul par document)`)
+      else rec.encrage = true
+    }
     if (r.locked === true) rec.locked = true
     if (r.clip === true) rec.clip = true
     // LE PLANCHER D'ÉCRÊTAGE (A62 B7) : écrit avec le `LayerRec` entier, relu ici

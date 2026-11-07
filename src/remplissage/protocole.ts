@@ -48,6 +48,10 @@ export type DemandeCarte =
       versSortie: Float64Array
       graine: [number, number, number] | null
       cible: number
+      /** L'aplat visé HORS du lot (T7, seconde goutte avec un calque de
+       * référence) : ses sommets au format du lot (x, y, anneau) et son affine
+       * dessin → vue. Prime sur `cible`. */
+      aplat?: { points: Float32Array; versVue: Float64Array }
     }
   /** Fin du geste : la carte et le lot sont rendus (≈ 60 Mo à 4 Mpx). */
   | { type: 'liberer' }
