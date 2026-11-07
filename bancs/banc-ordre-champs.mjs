@@ -32,7 +32,7 @@
  * l'opaque contre l'opaque quel que soit l'ordre de dessin).
  *
  * CONTRE-PREUVE : `stack.sabotageSansHote` (posé avant la naissance des champs de
- * nœud) rend le rangement d'avant — L et N doivent y retomber au pôle « papier ».
+ * nœud) rend le rangement d'avant — L, V et N doivent y retomber au pôle « papier ».
  *
  * ⚠️ `?seed=1` : persistance coupée, le document de Reda n'est jamais touché.
  *
@@ -93,6 +93,30 @@ async function capture(page, nom) {
   if (d) await page.screenshot({ path: `${d}/${nom}.png` })
 }
 
+/**
+ * L'OUTIL, À LISSAGE NUL (dette V, 07/11). Les traits de la main sont lissés à
+ * la SAISIE par une constante de temps (A38a, `lisserPas` sur
+ * `event.timeStamp`), que Chrome arrondit à 100 µs avec un seuil pseudo-
+ * aléatoire (cf. `horodatage`, harnais) : le même geste range des points qui
+ * diffèrent d'un cheveu d'un tour à l'autre. Tracé à ×10⁶ et lu à ×10¹⁵, ce
+ * cheveu devient des centaines de pixels : le bord du surligneur VERROUILLÉ de
+ * V entrait dans l'écran un tour, pas l'autre (mesuré sur bc4feaa : grille
+ * « glacis 96 » ou « glacis 88 · encre seule 8 », et rouge le jour où ce bord
+ * coupe un carré de la grille). StreamLine 0 rend `tauLissage` nul : les points
+ * rangés sont les points envoyés, au bit, et la scène est la même à chaque
+ * tour. Aucun cas de ce banc ne porte sur le lissage. Relu au modèle — un
+ * réglage qui n'aurait pas pris est une prémisse fausse.
+ */
+async function outil(page, nom) {
+  await choisirOutil(page, nom)
+  const lu = await page.evaluate(() => {
+    const T = window.__encre.tools
+    T.setFacet('streamline', 0)
+    return T.brushParams().streamline
+  })
+  if (lu !== 0) throw new Error(`lissage de « ${nom} » : ${lu} au lieu de 0`)
+}
+
 /** Touche de palette au CLAVIER, focus rendu au document d'abord. */
 async function touche(page, k) {
   await page.evaluate(() => document.activeElement?.blur())
@@ -149,7 +173,9 @@ function classer(lu, encre, sur, papier) {
  * vert puis rouge sur le même code). On classe donc une grille de 12 × 8 carrés
  * de 4 × 4 px (hors interface) : le pinceau ancien couvre tout l'écran (demi-
  * largeur 1,5·10¹⁶ px), donc PARTOUT où le surligneur passe, c'est le glacis — un
- * seul carré au pôle « papier » est le défaut.
+ * seul carré au pôle « papier » est le défaut. Depuis le lissage nul
+ * (`outil`), la scène est la même à chaque tour ; la grille reste, parce
+ * qu'elle juge l'écran entier et pas un point choisi sur une scène connue.
  */
 async function grille(page, encre, sur, papier) {
   const buf = await page.screenshot({ type: 'png' })
@@ -236,7 +262,7 @@ const etat = (page) =>
 async function celluleRacine(page, cdp, second, { inverse = false, sabotage = false } = {}) {
   await depart(page, sabotage)
   const pinceau = async () => {
-    await choisirOutil(page, 'pinceau')
+    await outil(page, 'pinceau')
     await touche(page, T_ENCRE)
     await reglerTaille(page, 30)
     await geste(cdp, segment(200, Y_AXE, 1100, Y_AXE, 45, 0.9), { type: 'pen' })
@@ -250,7 +276,7 @@ async function celluleRacine(page, cdp, second, { inverse = false, sabotage = fa
     )
     if (!r.ok) throw new Error(`aplat refusé : ${r.raison}`)
   } else {
-    await choisirOutil(page, 'surligneur')
+    await outil(page, 'surligneur')
     await touche(page, T_ORANGE)
     if (second === 'surligneur-verrou') await verrou(page, true)
     await geste(cdp, segment(XG, 150, XG, 650, 30, 0.9), { type: 'pen' })
@@ -300,7 +326,7 @@ async function celluleNoeud(page, cdp, { sabotage = false } = {}) {
   const nNoeud = await page.evaluate(() => window.__encre.etageCam().node)
   await zoomer(page, XG, Y_AXE, 1 / 20)
   const nRacine = await page.evaluate(() => window.__encre.etageCam().node)
-  await choisirOutil(page, 'surligneur')
+  await outil(page, 'surligneur')
   await touche(page, T_ORANGE)
   await reglerTaille(page, 30)
   await geste(cdp, segment(XG, 150, XG, 650, 30, 0.9), { type: 'pen' })
@@ -331,7 +357,7 @@ async function celluleCoupure(page, cdp, { sabotage = false } = {}) {
   await depart(page, sabotage, 0)
   await zoomer(page, XG, Y_AXE, 4e9)
   const surligner = async (t, pts, verrouOn = false) => {
-    await choisirOutil(page, 'surligneur')
+    await outil(page, 'surligneur')
     await touche(page, t)
     await reglerTaille(page, 30)
     if (verrouOn) await verrou(page, true)
@@ -508,6 +534,8 @@ await jouer('BANC DE L’ORDRE ENTRE CHAMPS DE NŒUD (A89b)', async (j) => {
     j.cas('contre-preuve · C sous sabotage (coupures gardées par champ) : le glacis doit tomber', `pôle « glacis » à ≤ ${TOL}`, `lu ${Cs.lu.join(',')} → ${Cs.pole} (écarts ${JSON.stringify(Cs.ecarts)})`, Cs.pole === 'glacis' && Cs.ecarts.glacis <= TOL, { contrePreuve: true })
     const Ls = await celluleRacine(page, cdp, 'surligneur', { sabotage: true })
     j.cas('contre-preuve · L sous sabotage (champs de nœud non hébergés) : le glacis doit tomber', 'grille tenue', fmtG(Ls.g), grilleTenue(Ls.g), { contrePreuve: true })
+    const Vs = await celluleRacine(page, cdp, 'surligneur-verrou', { sabotage: true })
+    j.cas('contre-preuve · V sous sabotage (champs de nœud non hébergés) : le glacis doit tomber', 'grille tenue', fmtG(Vs.g), grilleTenue(Vs.g), { contrePreuve: true })
     const Ns = await celluleNoeud(page, cdp, { sabotage: true })
     j.cas('contre-preuve · N sous sabotage : le glacis doit tomber', `pôle « glacis » à ≤ ${TOL}`, fmtK(Ns.k), glacisTenu(Ns.k), { contrePreuve: true })
 

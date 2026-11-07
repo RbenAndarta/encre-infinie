@@ -78,7 +78,13 @@
  * (B⊘), et le fusionné MASQUÉ de S6 rallumé (S6⊘ — l'encre cachée existe bien,
  * « 0 px changés » n'y est pas un écran vide qui se compare à lui-même) DOIVENT
  * être vus comme des changements, sous le critère le plus LÂCHE (celui du
- * lissage), donc a fortiori sous l'autre.
+ * lissage), donc a fortiori sous l'autre. BR1⊘ : l'aperçu du brouillon, encre
+ * AU-DESSUS de la cible, doit être vu contre la référence sous le critère
+ * strict de BR1.
+ *
+ * DÉTERMINISME : la brosse trace à StreamLine 0 (`LISSAGE`) — BR1 compare deux
+ * scènes tracées séparément, et le lissage à la saisie les rendait différentes
+ * d'un tour à l'autre.
  *
  * MESURES INFORMATIVES (lignes « … », hors verdict) : N0 la fusion à deux
  * calques (bascule composite → direct) ; N1 l'écart de l'option « opacité
@@ -137,6 +143,23 @@ const SEUIL_PX = 8
 const PX_LISSAGE = 32
 /** …et écart moyen toléré, en /255. */
 const MOY_LISSAGE = 0.02
+/**
+ * LE LISSAGE DE LA BROSSE À ZÉRO (dette BR1, 06/11 → 07/11). Les traits de la
+ * main sont lissés à la SAISIE par une constante de temps (A38a, `lisserPas`
+ * sur `event.timeStamp`), et Chrome arrondit cet horodatage à 100 µs avec un
+ * seuil pseudo-aléatoire (cf. `horodatage`, harnais) : deux gestes de banc
+ * IDENTIQUES rangent des points qui diffèrent d'un cheveu, et les bouts ronds
+ * de leurs rubans ne tombent pas sur les mêmes pixels. BR1 compare justement
+ * DEUX scènes tracées séparément (la référence « à la main dans la cible »
+ * contre le brouillon versé) : mesuré sur bc4feaa, 6 à 51 px changés d'un tour
+ * à l'autre autour du seuil de 32 — rouge un tour sur deux, sans rien dire de
+ * la fusion. StreamLine 0 rend `tauLissage` nul : `lisserPas` n'est plus
+ * appelé, les points rangés sont les points envoyés, au bit, et les deux scènes
+ * sont la MÊME géométrie. Aucun cas de ce banc ne porte sur le lissage ; les
+ * autres comparent une scène à elle-même (avant / après), ce réglage ne change
+ * rien à leur verdict.
+ */
+const LISSAGE = 0
 /** Le fondu de naissance court sur l'horloge RÉELLE (leçon n°46) : les traits
  * recopiés par la fusion ou rendus par l'undo émergent en ~150 ms. */
 const FONDU_MS = 450
@@ -152,6 +175,19 @@ async function tracer(page, cdp, [x0, y0, x1, y1]) {
   if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
   await geste(cdp, pts, { type: 'pen' })
   await frame(page, 3)
+}
+
+/** StreamLine de la brosse courante à `LISSAGE` (cf. sa note), par la porte du
+ * Studio (`setFacet`, le même couple modèle → reflets → moteur que ses
+ * curseurs) ; relu au modèle — un réglage qui n'aurait pas pris est une
+ * prémisse fausse, pas un vert. */
+async function reglerLissage(page) {
+  const lu = await E(page, (v) => {
+    const T = window.__encre.tools
+    T.setFacet('streamline', v)
+    return T.brushParams().streamline
+  }, LISSAGE)
+  if (lu !== LISSAGE) throw new Error(`lissage de la brosse : ${lu} au lieu de ${LISSAGE}`)
 }
 
 /** Mode de la gomme par son VRAI bouton (popover rouvert par un second tap). */
@@ -266,6 +302,7 @@ async function scene(page, cdp, o) {
   // Les réglages de brosse SURVIVENT au rechargement (même contexte) : l'opacité
   // se repose à chaque scène, sinon N1 (40 % par trait) déteindrait sur la suivante.
   await reglerOpacite(page, 1)
+  await reglerLissage(page)
   const touche = async (k) => {
     await E(page, () => document.activeElement?.blur())
     await page.keyboard.press(k)
@@ -362,6 +399,7 @@ async function sceneBrouillon(page, cdp, o) {
   await choisirOutil(page, 'technique')
   await reglerTaille(page, TAILLE)
   await reglerOpacite(page, 1)
+  await reglerLissage(page)
   const touche = async (k) => {
     await E(page, () => document.activeElement?.blur())
     await page.keyboard.press(k)
@@ -592,12 +630,21 @@ await jouer('BANC FUSIONNER VERS LE BAS — jamais de changement d’aspect sile
       const rec = d.calques.find((l) => l.id === cible)
       const e = ecart(reference, apres)
       const asp = v.sortie?.aspectCible
+      // STRICT (max ≤ TOL), plus « au lissage près » : la référence et le versé
+      // sont la même géométrie dans le même calque (cf. `LISSAGE`) — mesuré
+      // 0 px sur 8 tours. L'ancien critère lâche n'absorbait que l'écart de
+      // deux gestes ; il laisserait passer un versé décalé de 30 px de bord.
       j.cas('BR1 · brouillon NEUTRE validé dans une cible encrée à 60 % : accepté, cible gardée à 60 %, rendu = mêmes traits tracés à la main, et la réponse DIT l’aspect pris',
-        `ok · brouillon parti · cible à 0.6 · ≤ ${PX_LISSAGE} px et moy ≤ ${MOY_LISSAGE} contre la référence · aspectCible { opacite 0.6, fusion normal }`,
+        `ok · brouillon parti · cible à 0.6 · max ≤ ${TOL} contre la référence · aspectCible { opacite 0.6, fusion normal }`,
         { ok: v.ok, erreur: v.erreur?.message?.slice(0, 80), brouillonParti: !d.calques.some((l) => l.id === brouillon), cible: rec && `${rec.opacite}:${rec.mode}`, ecartReference: fmt(e), encre: encre(reference), aspectCible: asp ?? null },
         v.ok === true && !d.calques.some((l) => l.id === brouillon) && rec?.opacite === 0.6 && rec?.mode === 'normal' &&
-          auLissagePres(e) && encre(reference) > 20000 && asp?.opacite === 0.6 && asp?.fusion === 'normal')
-      j.note(`BR1 · l’aperçu du brouillon (100 % au-dessus de la cible) contre le versé (60 % dans la cible) : ${fmt(ecart(avant, apres))} — le changement que « dessiner dans la cible » veut dire`)
+          strict(e) && encre(reference) > 20000 && asp?.opacite === 0.6 && asp?.fusion === 'normal')
+      // CONTRE-PREUVE : l'aperçu du brouillon (100 % AU-DESSUS de la cible, pas
+      // versé dedans) est le défaut que BR1 garde — « valider » qui laisserait
+      // l'encre par-dessus. Il DOIT être vu, sous le critère strict de BR1.
+      const ea = ecart(reference, avant)
+      j.cas('BR1⊘ · l’aperçu du brouillon (au-dessus de la cible, non versé) contre la référence (sabot) : dit identique',
+        `max ≤ ${TOL}`, fmt(ea), strict(ea), { contrePreuve: true })
     }
     for (const [cle, titre, reglage, mots, interdits] of [
       ['BR2', 'brouillon rendu à 50 % par l’appelant, cible NEUTRE encrée', { opaciteBrouillon: 0.5 }, ['50 %', 'Remets-le'], ['Combiner']],
