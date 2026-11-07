@@ -147,6 +147,10 @@ export class MagasinImages {
   private memoire = new Map<string, ImageStockee>()
   /** Les imports en vol, par empreinte : le même fichier deux fois = une pose. */
   private enVol = new Map<string, Promise<ResultatImport>>()
+  /** CONTRE-PREUVE de banc (A96, `banc:image-orientation-forme`) : l'analyse lit
+   * l'étiquette d'orientation sans règle de forme (la lecture d'avant). Hors
+   * production : seul `__encre.images` l'écrit. */
+  orientationFormeLibre = false
   /** Le document courant, incrémenté à chaque `charger`. */
   private jeton = 0
   private decodeur: Decodeur | null = null
@@ -207,7 +211,7 @@ export class MagasinImages {
   }
 
   private async poser(fichier: Blob, nom: string, img: string, jeton: number, base: string): Promise<ResultatImport> {
-    const a = await this.decodeurVivant().demander({ quoi: 'analyser', blob: fichier })
+    const a = await this.decodeurVivant().demander({ quoi: 'analyser', blob: fichier, ...(this.orientationFormeLibre ? { formeLibre: true } : {}) })
     if (!a.ok) return { ok: false, raison: `« ${nom} » : ${a.raison}` }
     if (a.quoi !== 'analyser') return { ok: false, raison: 'réponse inattendue du décodeur' }
     if (jeton !== this.jeton) return { ok: false, raison: 'le document a changé pendant l’import — l’image n’a pas été posée' }

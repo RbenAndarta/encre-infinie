@@ -18,12 +18,14 @@
  * rendu en sRGB, le canevas de l'app l'est).
  */
 
+import { enteteJpeg, orientationJpeg, sofJpeg } from './orientation'
+
 /** Ce que le fil principal demande. `texel` : la couleur d'UN texel de l'image
  * orientée (banc ; la pioche fine de T6 lira la même chose). `niveau` (T3) : un
  * NIVEAU d'affichage — l'image orientée réduite à `lw × lh`, en octets RVBA
  * PRÉMULTIPLIÉS (ce que le mélange de la cible attend, spec § 6.2). */
 export type DemandeDecodeur =
-  | { id: number; quoi: 'analyser'; blob: Blob }
+  | { id: number; quoi: 'analyser'; blob: Blob; formeLibre?: boolean }
   | { id: number; quoi: 'texel'; blob: Blob; x: number; y: number }
   | { id: number; quoi: 'niveau'; blob: Blob; lw: number; lh: number }
   | { id: number; quoi: 'png'; blob: Blob; lw: number; lh: number }
@@ -78,33 +80,13 @@ function genre(o: Uint8Array): string | null {
   return null
 }
 
-/** L'orientation d'un segment APP1 « Exif » (TIFF, IFD0, étiquette 0x0112) ; 1 sinon. */
-function orientationTiff(o: Uint8Array, d: number, fin: number): number {
-  if (d + 8 > fin) return 1
-  const le = o[d] === 0x49 && o[d + 1] === 0x49
-  if (!le && !(o[d] === 0x4d && o[d + 1] === 0x4d)) return 1
-  const u16 = (i: number): number => (le ? o[i]! | (o[i + 1]! << 8) : (o[i]! << 8) | o[i + 1]!)
-  const u32 = (i: number): number => (le ? u16(i) + u16(i + 2) * 65536 : u16(i) * 65536 + u16(i + 2))
-  const ifd = d + u32(d + 4)
-  if (ifd + 2 > fin) return 1
-  const n = u16(ifd)
-  for (let k = 0; k < n; k++) {
-    const e = ifd + 2 + k * 12
-    if (e + 12 > fin) return 1
-    if (u16(e) === 0x0112) {
-      const v = u16(e + 8)
-      return v >= 1 && v <= 8 ? v : 1
-    }
-  }
-  return 1
-}
 
 /**
  * Ce que dit l'en-tête : taille ANNONCÉE (non orientée) et orientation EXIF.
  * PNG, JPEG, GIF, BMP et WebP (VP8, VP8L, VP8X) se lisent ici ; AVIF et HEIC
  * (boîtes ISO imbriquées) non — leur taille se juge APRÈS décodage (`analyser`).
  */
-function entete(o: Uint8Array, type: string): { w: number; h: number; orientation: number } | null {
+function entete(o: Uint8Array, type: string, formeLibre = false): { w: number; h: number; orientation: number } | null {
   const u16le = (i: number): number => o[i]! | (o[i + 1]! << 8)
   const u24le = (i: number): number => o[i]! | (o[i + 1]! << 8) | (o[i + 2]! << 16)
   if (type === 'image/png' && o.length >= 24) {
@@ -127,25 +109,13 @@ function entete(o: Uint8Array, type: string): { w: number; h: number; orientatio
     return null
   }
   if (type !== 'image/jpeg') return null
-  let orientation = 1
-  let i = 2
-  while (i + 4 <= o.length) {
-    if (o[i] !== 0xff) return null
-    const m = o[i + 1]!
-    if (m === 0xff) { i++; continue }
-    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue }
-    const len = (o[i + 2]! << 8) | o[i + 3]!
-    if (m === 0xe1 && i + 10 <= o.length && o[i + 4] === 0x45 && o[i + 5] === 0x78 && o[i + 6] === 0x69 && o[i + 7] === 0x66) {
-      orientation = orientationTiff(o, i + 10, Math.min(o.length, i + 2 + len))
-    }
-    // SOF0-SOF15 hors DHT (C4), JPG (C8) et DAC (CC) : hauteur puis largeur.
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc && i + 9 <= o.length) {
-      return { h: (o[i + 5]! << 8) | o[i + 6]!, w: (o[i + 7]! << 8) | o[i + 8]!, orientation }
-    }
-    if (m === 0xda) return null
-    i += 2 + len
-  }
-  return null
+  // L'ORIENTATION par LA lecture partagée avec le patch de l'export (A96) : le
+  // premier APP1 « Exif\0\0 », l'étiquette de forme standard — ce que le décodeur
+  // du navigateur applique.
+  const orientation = orientationJpeg(o, formeLibre)
+  // Les dimensions annoncées : le SOF, par le MÊME itérateur de segments (A96).
+  const sof = sofJpeg(o)
+  return sof === null ? null : { w: sof.w, h: sof.h, orientation }
 }
 
 /** Un texel à α < 255 existe-t-il ? Balayage par bandes, arrêt au premier. */
@@ -162,11 +132,14 @@ function aDeLaTransparence(bm: ImageBitmap): boolean {
   return false
 }
 
-async function analyser(id: number, blob: Blob): Promise<ReponseDecodeur> {
-  const tete = new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer())
+async function analyser(id: number, blob: Blob, formeLibre = false): Promise<ReponseDecodeur> {
+  let tete: Uint8Array = new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer())
   const type = genre(tete)
   if (type === null) return { id, ok: false, raison: 'ce n’est pas une image que ce navigateur sait lire' }
-  const e = entete(tete, type)
+  // Un JPEG : la MÊME portée que le patch de l'export (A96) — relu jusqu'à 4 Mio
+  // tant que le SOS n'est pas atteint (une étiquette derrière un gros profil ICC).
+  if (type === 'image/jpeg') tete = await enteteJpeg(blob, tete)
+  const e = entete(tete, type, formeLibre)
   if (e !== null && e.w * e.h > PIXELS_MAX) {
     return { id, ok: false, raison: `${Math.round((e.w * e.h) / 1e6)} Mpx annoncés : 200 Mpx au plus` }
   }
@@ -336,7 +309,7 @@ portee.onmessage = (ev) => {
   const q = ev.data
   const r =
     q.quoi === 'analyser'
-      ? analyser(q.id, q.blob)
+      ? analyser(q.id, q.blob, q.formeLibre === true)
       : q.quoi === 'niveau'
         ? niveau(q.id, q.blob, q.lw, q.lh)
         : q.quoi === 'png'

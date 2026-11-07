@@ -320,7 +320,7 @@ import type {
   PlanVectoriel,
   TraitVectoriel,
 } from './vectoriel'
-import { composerAffine, dimensionsBrutes, espaceIcc, matriceOrientation, patcherOrientationJpeg, profilIccJpeg, sofJpeg, type Affine } from './images/orientation'
+import { composerAffine, dimensionsBrutes, enteteJpeg, espaceIcc, matriceOrientation, patcherOrientationJpeg, profilIccJpeg, sofJpeg, type Affine } from './images/orientation'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource, type EncreSourceObjet } from './encre'
 import { estFichierBrosses } from './encrebrosse'
 import { Tools, fermerPopoversAuGeste, onPopoverChange, popoverActif, togglePopover, type ShellHooks, type SelMode } from './tools'
@@ -37451,12 +37451,10 @@ async function preparerUnePhoto(
       return { ref: pl.ref, mime: r.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', dataUrl: await dataUrl(r.octets), lw: pl.lw, lh: pl.lh, orientee: false }
     }
     // L'EN-TÊTE seulement (garde T7b-1, bloquant 3) : jusqu'à SOS, relu plus long
-    // s'il le faut (une grosse vignette EXIF, un profil ICC) — jamais le flux.
-    for (const taille of [65536, 1 << 20, 4 << 20]) {
-      const tete = new Uint8Array(await r.octets.slice(0, taille).arrayBuffer())
-      const p = patcherOrientationJpeg(tete)
-      if (p.sos < 0 && taille < r.octets.size) continue
-      if (p.sos < 0 || !p.patche) break
+    // s'il le faut (une grosse vignette EXIF, un profil ICC) — jamais le flux. La
+    // portée est celle de l'analyse de l'import (A96, `enteteJpeg`).
+    const p = patcherOrientationJpeg(await enteteJpeg(r.octets))
+    if (p.sos >= 0 && p.patche) {
       const blob = new Blob([p.entete as BlobPart, r.octets.slice(p.sos)], { type: 'image/jpeg' })
       return { ref: pl.ref, mime: 'image/jpeg', dataUrl: await dataUrl(blob), lw: pl.lw, lh: pl.lh, orientee: false }
     }
@@ -37524,28 +37522,27 @@ async function preparerUnePhotoPdf(
   if (pl.sorte === 'originale') {
     const r = await magasin.lire(s.img)
     if (r === null) return `Export refusé : l'original de « ${nom} » est introuvable`
-    for (const taille of [65536, 1 << 20, 4 << 20]) {
-      const tete = new Uint8Array(await r.octets.slice(0, taille).arrayBuffer())
-      const p = patcherOrientationJpeg(tete)
-      if (p.sos < 0 && taille < r.octets.size) continue
-      if (p.sos < 0) break
-      const sof = sofJpeg(p.entete)
-      if (sof === null) break
+    // La portée de l'en-tête est celle de l'analyse de l'import (A96, `enteteJpeg`).
+    const p = patcherOrientationJpeg(await enteteJpeg(r.octets))
+    const sof = p.sos < 0 ? null : sofJpeg(p.entete)
+    if (sof !== null) {
       if (sof.composantes === 4) return { ref: pl.ref, mime: 'image/jpeg', dataUrl: '', lw: pl.lw, lh: pl.lh, orientee: false, pdf: { sorte: 'cmjn', nom } }
-      if (!sof.lisible || (sof.composantes !== 1 && sof.composantes !== 3) || sof.w !== pl.lw || sof.h !== pl.lh) break
       const composantes = sof.composantes === 1 ? 1 : 3
       // LE PROFIL ICC (garde T7b-2, mineur 1) : gardé tel quel, en `/ICCBased` —
       // un profil incomplet, mal formé ou d'un autre espace : par les pixels (sRGB).
       const profil = sabotageImage.pdfSansIcc ? null : profilIccJpeg(p.entete)
-      if (profil === 'malforme' || (profil !== null && espaceIcc(profil) !== (composantes === 1 ? 'GRAY' : 'RGB'))) break
-      // LES OCTETS D'ORIGINE QUELLE QUE SOIT L'ORIENTATION (garde T7b-2, mineur 2) :
-      // c'est la matrice qui oriente ; l'octet EXIF est remis à 1 quand l'étiquette
-      // le permet (un lecteur qui l'appliquerait ne tournerait pas deux fois), sinon
-      // le fichier d'origine tel quel — jamais un passage par les pixels pour ça.
-      const octets = r.orientation === 1 || sabotageImage.svgSansPatchExif || !p.patche
-        ? r.octets
-        : new Blob([p.entete as BlobPart, r.octets.slice(p.sos)], { type: 'image/jpeg' })
-      return { ref: pl.ref, mime: 'image/jpeg', dataUrl: '', lw: pl.lw, lh: pl.lh, orientee: false, pdf: { sorte: 'dct', octets, composantes, icc: profil, img: s.img } }
+      const profilBon = profil !== 'malforme' && (profil === null || espaceIcc(profil) === (composantes === 1 ? 'GRAY' : 'RGB'))
+      const lisible = sof.lisible && (sof.composantes === 1 || sof.composantes === 3) && sof.w === pl.lw && sof.h === pl.lh
+      if (lisible && profilBon) {
+        // LES OCTETS D'ORIGINE QUELLE QUE SOIT L'ORIENTATION (garde T7b-2, mineur 2) :
+        // c'est la matrice qui oriente ; l'octet EXIF est remis à 1 quand l'étiquette
+        // le permet (un lecteur qui l'appliquerait ne tournerait pas deux fois), sinon
+        // le fichier d'origine tel quel — jamais un passage par les pixels pour ça.
+        const octets = r.orientation === 1 || sabotageImage.svgSansPatchExif || !p.patche
+          ? r.octets
+          : new Blob([p.entete as BlobPart, r.octets.slice(p.sos)], { type: 'image/jpeg' })
+        return { ref: pl.ref, mime: 'image/jpeg', dataUrl: '', lw: pl.lw, lh: pl.lh, orientee: false, pdf: { sorte: 'dct', octets, composantes, icc: profil, img: s.img } }
+      }
     }
     return enPixels()
   }
@@ -42410,6 +42407,10 @@ app.ticker.add(
   images: {
     importer: (b64: string, nom: string, type = '') =>
       magasin.importer(new Blob([octetsBase64(b64) as BlobPart], { type }), nom),
+    /** Contre-preuve A96 : l'analyse sans règle de forme de l'étiquette d'orientation. */
+    orientationFormeLibre: (on: boolean) => {
+      magasin.orientationFormeLibre = on
+    },
     fiches: () => magasin.fiches(),
     octets: async (img: string) => {
       const r = await magasin.lire(img)

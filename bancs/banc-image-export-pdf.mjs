@@ -884,10 +884,10 @@ async function phaseI(j, page, tag, sab = null) {
 /**
  * E : UNE ÉTIQUETTE D'ORIENTATION NON STANDARD (garde T7b-2, mineur 2). Un JPEG
  * d'orientation 6 dont l'étiquette n'a pas la forme du standard (SHORT, DEUX
- * valeurs) : Chrome l'IGNORE (mesuré : l'écran montre l'image non tournée) alors
- * que l'analyse de l'import la lit (constat signalé, hors de cette tranche). Le
- * PDF ne doit montrer QUE ce que montre l'écran : jamais une seconde rotation —
- * ici les dimensions du SOF contredisent le plan, la photo passe par les pixels.
+ * valeurs) : Chrome l'IGNORE (mesuré : l'écran montre l'image non tournée), et
+ * l'analyse de l'import aussi depuis A96 (une seule lecture, une seule règle de
+ * forme) : la fiche dit 1, le PDF porte le JPEG d'ORIGINE au bit, sans rotation —
+ * il montre ce que montre l'écran.
  * (Le cas « Chrome oriente mais le patch ne prend pas » n'a pas d'entrée connue :
  * le patch accepte exactement la forme que le décodeur honore.)
  */
@@ -907,8 +907,8 @@ async function phaseE(j, page, tag) {
   const bit = dct !== null && Buffer.compare(dct.flux, jpeg) === 0
   const ok = c.a !== null && c.b !== null && centres.every((_, i) => proche(c.a[i], c.b[i], 20))
   const nPhotos = c.imgs?.photos.length ?? 0
-  j.cas(`${tag} · E · JPEG à étiquette d'orientation NON STANDARD (ignorée par Chrome) : le PDF montre ce que montre l'écran, aux six blocs`, '1 photo · 6/6',
-    { dct: dct !== null, bit, photos: nPhotos, pdf: c.a?.map((p) => p.slice(0, 3)), png: c.b?.map((p) => p?.slice(0, 3)) }, nPhotos === 1 && ok)
+  j.cas(`${tag} · E · JPEG à étiquette d'orientation NON STANDARD (ignorée par Chrome) : le JPEG d'origine au bit, et le PDF montre ce que montre l'écran, aux six blocs`, 'DCT au bit · 6/6',
+    { dct: dct !== null, bit, photos: nPhotos, pdf: c.a?.map((p) => p.slice(0, 3)), png: c.b?.map((p) => p?.slice(0, 3)) }, nPhotos === 1 && bit && ok)
 }
 
 /* ───────────────────────────── l'exécution ───────────────────────────── */

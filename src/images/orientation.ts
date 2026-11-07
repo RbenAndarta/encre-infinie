@@ -60,64 +60,153 @@ export function composerAffine(p: Affine, q: Affine): Affine {
  * ou fichier malformé) — à relire plus long, ou à transcoder.
  */
 export function patcherOrientationJpeg(tete: Uint8Array): { entete: Uint8Array; sos: number; patche: boolean } {
-  if (tete.length < 4 || tete[0] !== 0xff || tete[1] !== 0xd8) return { entete: new Uint8Array(0), sos: -1, patche: false }
-  let i = 2
-  let sos = -1
-  while (i + 4 <= tete.length && tete[i] === 0xff) {
-    const marqueur = tete[i + 1]!
-    if (marqueur === 0xda) {
-      sos = i
-      break
-    }
-    if (marqueur === 0xd9) break
-    const len = (tete[i + 2]! << 8) | tete[i + 3]!
-    if (len < 2) break
-    i += 2 + len
-  }
+  const sos = sosJpeg(tete)
   if (sos < 0) return { entete: new Uint8Array(0), sos: -1, patche: false }
   const o = tete.slice(0, sos)
-  let patche = false
-  i = 2
-  while (i + 4 <= o.length) {
-    const marqueur = o[i + 1]!
-    const len = (o[i + 2]! << 8) | o[i + 3]!
-    const seg = i + 4
-    const fin = Math.min(o.length, i + 2 + len)
-    if (marqueur === 0xe1 && fin - seg >= 14 && o[seg] === 0x45 && o[seg + 1] === 0x78 && o[seg + 2] === 0x69 && o[seg + 3] === 0x66 && o[seg + 4] === 0 && o[seg + 5] === 0) {
-      patche = patcherTiff(o, seg + 6, fin) || patche
+  // LE segment que le décodeur lit (A96) — et lui seul est réécrit.
+  const s = segmentExif(o)
+  return { entete: o, sos, patche: s !== null && patcherTiff(o, s.t, s.fin) }
+}
+
+/**
+ * LA PORTÉE DE LECTURE de l'en-tête d'un JPEG (A96) — la même pour l'analyse de
+ * l'import et pour le patch de l'export : relu par paliers, jusqu'à 4 Mio, tant
+ * que le SOS (début du flux) n'est pas atteint. Au-delà, l'en-tête est jugé sans
+ * étiquette (orientation 1 ; à l'export, la photo passe par les pixels).
+ */
+export const PALIERS_ENTETE_JPEG = [65536, 1 << 20, 4 << 20] as const
+
+/** L'en-tête d'un JPEG lu à la portée commune ; `deja` : un début déjà lu. */
+export async function enteteJpeg(blob: Blob, deja: Uint8Array | null = null): Promise<Uint8Array> {
+  let tete = deja ?? new Uint8Array(0)
+  for (const palier of PALIERS_ENTETE_JPEG) {
+    if (tete.length > 0 && (sosJpeg(tete) >= 0 || tete.length >= blob.size)) break
+    if (palier <= tete.length) continue
+    tete = new Uint8Array(await blob.slice(0, palier).arrayBuffer())
+  }
+  return tete
+}
+
+/** L'offset du SOS dans `tete`, ou −1 (pas un JPEG, en-tête plus long, malformé). */
+export function sosJpeg(tete: Uint8Array): number {
+  if (tete.length < 4 || tete[0] !== 0xff || tete[1] !== 0xd8) return -1
+  return parcourirJpeg(tete, () => false)
+}
+
+/** Un segment de l'en-tête d'un JPEG : son marqueur, l'offset de son 0xFF, le
+ * début de son corps (après la longueur) et sa fin (exclue, bornée à l'en-tête). */
+export interface SegmentJpeg {
+  m: number
+  i: number
+  corps: number
+  fin: number
+}
+
+/**
+ * L'ITÉRATEUR DE SEGMENTS d'un en-tête JPEG (A96, garde passe 2 : n°66 jusqu'au
+ * bout) — le SEUL : la découverte du segment Exif, le SOS, le SOF et le profil ICC
+ * passent tous par lui, avec la même lecture que le décodeur. Les octets 0xFF de
+ * REMPLISSAGE sont sautés ; les marqueurs sans longueur (SOI, TEM, RST0-7) aussi ;
+ * arrêt sur SOS (rend son offset), sur EOI, sur une longueur < 2 ou un en-tête
+ * tronqué (−1). `visite` rend vrai pour s'arrêter là (−1).
+ */
+export function parcourirJpeg(tete: Uint8Array, visite: (s: SegmentJpeg) => boolean): number {
+  let i = 2
+  while (i + 4 <= tete.length && tete[i] === 0xff) {
+    const m = tete[i + 1]!
+    if (m === 0xff) {
+      i++
+      continue
     }
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) {
+      i += 2
+      continue
+    }
+    if (m === 0xda) return i
+    if (m === 0xd9) return -1
+    const len = (tete[i + 2]! << 8) | tete[i + 3]!
+    if (len < 2) return -1
+    if (visite({ m, i, corps: i + 4, fin: Math.min(tete.length, i + 2 + len) })) return -1
     i += 2 + len
   }
-  return { entete: o, sos, patche }
+  return -1
+}
+
+/**
+ * LE SEGMENT APP1 « Exif » RETENU (A96) — la découverte, une seule, partagée par
+ * l'analyse de l'import et par le patch de l'export : le PREMIER APP1 dont la
+ * signature est EXACTEMENT « Exif\0\0 », avant SOS — celui que le décodeur du
+ * navigateur lit (mesuré, `banc:image-orientation-forme`, deux APP1). Rend le
+ * début de son TIFF et sa fin (exclue).
+ */
+export function segmentExif(tete: Uint8Array): { t: number; fin: number } | null {
+  let r: { t: number; fin: number } | null = null
+  parcourirJpeg(tete, ({ m, corps: seg, fin }) => {
+    if (m !== 0xe1 || fin - seg < 6) return false
+    if (tete[seg] !== 0x45 || tete[seg + 1] !== 0x78 || tete[seg + 2] !== 0x69 || tete[seg + 3] !== 0x66 || tete[seg + 4] !== 0 || tete[seg + 5] !== 0) return false
+    r = { t: seg + 6, fin }
+    return true
+  })
+  return r
+}
+
+/** L'orientation que le décodeur applique à ce JPEG (A96) : le segment retenu, son
+ * étiquette de forme standard, une valeur de 1 à 8 ; 1 sinon. */
+export function orientationJpeg(tete: Uint8Array, formeLibre = false): number {
+  const s = segmentExif(tete)
+  const e = s === null ? null : etiquetteOrientation(tete, s.t, s.fin, formeLibre)
+  return e !== null && e.valeur >= 1 && e.valeur <= 8 ? e.valeur : 1
 }
 
 function patcherTiff(o: Uint8Array, t: number, fin: number): boolean {
-  const le = o[t] === 0x49 && o[t + 1] === 0x49
-  if (!le && !(o[t] === 0x4d && o[t + 1] === 0x4d)) return false
-  const u16 = (p: number): number => (le ? o[p]! | (o[p + 1]! << 8) : (o[p]! << 8) | o[p + 1]!)
-  const u32 = (p: number): number => (le ? (u16(p) | (u16(p + 2) << 16)) >>> 0 : ((u16(p) << 16) | u16(p + 2)) >>> 0)
+  // LA lecture partagée avec l'import (A96) : une étiquette d'une autre forme que
+  // le standard n'est ni appliquée par le décodeur ni réécrite ici.
+  const e = etiquetteOrientation(o, t, fin)
+  if (e === null) return false
+  if (e.petit) {
+    o[e.position] = 1
+    o[e.position + 1] = 0
+  } else {
+    o[e.position] = 0
+    o[e.position + 1] = 1
+  }
+  return true
+}
+
+/**
+ * L'ÉTIQUETTE D'ORIENTATION (0x0112) de l'IFD0 d'un en-tête TIFF qui commence à
+ * `t` (fin exclue à `fin`) — LA lecture, une seule, partagée par l'analyse de
+ * l'import (`decodeur.worker.ts`) et le patch de l'export (`patcherTiff`) :
+ * constat A96, deux lectures avaient deux règles (leçon n°66). La règle est celle
+ * du décodeur du navigateur : seule la forme du STANDARD compte — SHORT (type 3),
+ * UNE valeur, cadrée en tête du champ valeur. Toute autre forme (SHORT × 2,
+ * LONG…) est IGNORÉE (`null` : orientation 1), comme Chrome l'ignore (mesuré,
+ * `banc:image-orientation-forme`). Rend la position de la valeur (deux octets),
+ * sa valeur brute, et le boutisme.
+ */
+export function etiquetteOrientation(
+  o: Uint8Array,
+  t: number,
+  fin: number,
+  formeLibre = false,
+): { position: number; valeur: number; petit: boolean } | null {
+  if (t + 8 > fin) return null
+  const petit = o[t] === 0x49 && o[t + 1] === 0x49
+  if (!petit && !(o[t] === 0x4d && o[t + 1] === 0x4d)) return null
+  const u16 = (p: number): number => (petit ? o[p]! | (o[p + 1]! << 8) : (o[p]! << 8) | o[p + 1]!)
+  const u32 = (p: number): number => (petit ? (u16(p) | (u16(p + 2) << 16)) >>> 0 : ((u16(p) << 16) | u16(p + 2)) >>> 0)
   const ifd = t + u32(t + 4)
-  if (ifd + 2 > fin) return false
+  if (ifd + 2 > fin) return null
   const n = u16(ifd)
   for (let k = 0; k < n; k++) {
     const e = ifd + 2 + 12 * k
-    if (e + 12 > fin) return false
+    if (e + 12 > fin) return null
     if (u16(e) !== 0x0112) continue
-    // Seule la forme du standard est réécrite : SHORT (type 3), une valeur, cadrée
-    // en tête du champ valeur. Une autre forme n'est PAS touchée (patche = faux :
-    // l'appelant transcode, plutôt que de laisser une double orientation).
-    if (u16(e + 2) !== 3 || u32(e + 4) !== 1) return false
-    const v = e + 8
-    if (le) {
-      o[v] = 1
-      o[v + 1] = 0
-    } else {
-      o[v] = 0
-      o[v + 1] = 1
-    }
-    return true
+    // `formeLibre` : CONTRE-PREUVE de banc (A96) — la lecture d'avant, sans règle de forme.
+    if (!formeLibre && (u16(e + 2) !== 3 || u32(e + 4) !== 1)) return null
+    return { position: e + 8, valeur: u16(e + 8), petit }
   }
-  return false
+  return null
 }
 
 /**
@@ -128,24 +217,20 @@ function patcherTiff(o: Uint8Array, t: number, fin: number): boolean {
  * étendu, progressif — Huffman, 8 bits). `null` : SOF introuvable.
  */
 export function sofJpeg(entete: Uint8Array): { w: number; h: number; composantes: number; lisible: boolean } | null {
-  let i = 2
-  while (i + 4 <= entete.length && entete[i] === 0xff) {
-    const m = entete[i + 1]!
-    const len = (entete[i + 2]! << 8) | entete[i + 3]!
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-      if (i + 10 > entete.length) return null
-      const precision = entete[i + 4]!
-      return {
-        h: (entete[i + 5]! << 8) | entete[i + 6]!,
-        w: (entete[i + 7]! << 8) | entete[i + 8]!,
-        composantes: entete[i + 9]!,
-        lisible: m <= 0xc2 && precision === 8,
+  let sof: { w: number; h: number; composantes: number; lisible: boolean } | null = null
+  parcourirJpeg(entete, ({ m, corps }) => {
+    if (m < 0xc0 || m > 0xcf || m === 0xc4 || m === 0xc8 || m === 0xcc) return false
+    if (corps + 6 <= entete.length) {
+      sof = {
+        h: (entete[corps + 1]! << 8) | entete[corps + 2]!,
+        w: (entete[corps + 3]! << 8) | entete[corps + 4]!,
+        composantes: entete[corps + 5]!,
+        lisible: m <= 0xc2 && entete[corps]! === 8,
       }
     }
-    if (len < 2) return null
-    i += 2 + len
-  }
-  return null
+    return true
+  })
+  return sof
 }
 
 /**
@@ -159,26 +244,23 @@ export function sofJpeg(entete: Uint8Array): { w: number; h: number; composantes
 export function profilIccJpeg(entete: Uint8Array): Uint8Array | null | 'malforme' {
   const morceaux = new Map<number, Uint8Array>()
   let total = -1
-  let i = 2
-  while (i + 4 <= entete.length && entete[i] === 0xff) {
-    const m = entete[i + 1]!
-    const len = (entete[i + 2]! << 8) | entete[i + 3]!
-    if (len < 2) break
-    const d = i + 4
-    const fin = Math.min(entete.length, i + 2 + len)
-    if (m === 0xe2 && fin - d >= 14) {
-      let sig = ''
-      for (let k = 0; k < 12; k++) sig += String.fromCharCode(entete[d + k]!)
-      if (sig === 'ICC_PROFILE\0') {
-        const n = entete[d + 12]!
-        const nTotal = entete[d + 13]!
-        if (n < 1 || nTotal < 1 || n > nTotal || (total >= 0 && total !== nTotal) || morceaux.has(n)) return 'malforme'
-        total = nTotal
-        morceaux.set(n, entete.subarray(d + 14, fin))
-      }
+  let malforme = false
+  parcourirJpeg(entete, ({ m, corps: d, fin }) => {
+    if (m !== 0xe2 || fin - d < 14) return false
+    let sig = ''
+    for (let k = 0; k < 12; k++) sig += String.fromCharCode(entete[d + k]!)
+    if (sig !== 'ICC_PROFILE\0') return false
+    const n = entete[d + 12]!
+    const nTotal = entete[d + 13]!
+    if (n < 1 || nTotal < 1 || n > nTotal || (total >= 0 && total !== nTotal) || morceaux.has(n)) {
+      malforme = true
+      return true
     }
-    i += 2 + len
-  }
+    total = nTotal
+    morceaux.set(n, entete.subarray(d + 14, fin))
+    return false
+  })
+  if (malforme) return 'malforme'
   if (total < 0) return null
   if (morceaux.size !== total) return 'malforme'
   let taille = 0
