@@ -2803,6 +2803,28 @@
          centré, borné à 520 px (au-delà il passe à la ligne au lieu de barrer
          l'écran). Nos messages disent quoi ET comment défaire, ils sont longs :
          la durée suit la longueur (`dureeToast`, src/main.ts), plus la forme. */
+      /* LE RÉGLAGE DU POT DE PEINTURE (ColorDrop T5) — la barre bleue du maintien,
+         comme le « ColorDrop Threshold » de Procreate : en haut, centrée, deux
+         lectures, hors du chemin du canvas (aucun pointeur ne s'y arrête). */
+      #barre-colordrop {
+        position: fixed;
+        top: var(--voie-haute, 52px);
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--accent);
+        color: #fff;
+        border-radius: var(--rayon-pastille);
+        padding: 6px 16px;
+        font: 600 13px/1.35 system-ui, -apple-system, sans-serif;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+        white-space: pre-line;
+        pointer-events: none;
+        z-index: 60;
+      }
+      #barre-colordrop[hidden] {
+        display: none;
+      }
       #toast {
         position: fixed;
         top: var(--voie-haute, 52px);

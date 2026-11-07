@@ -18,6 +18,8 @@ import type { DemandeCarte, ReponseCarte } from './protocole'
  *  - la CARTE des zones de la vue, à l'appui sur la pastille (≈ 100 ms sur une
  *    vue dense, 56 Mo à 4 Mpx) ;
  *  - l'APERÇU sous la goutte, quand l'étiquette sous la pointe change ;
+ *  - le RÉGLAGE du maintien (T5) : la carte refaite avec un autre seuil ou une
+ *    autre fermeture, sur le lot gardé, et l'aperçu de la zone de la goutte ;
  *  - la ZONE à poser au relâché, son créneau d'ordre (spec § 3.2) et ses
  *    TRIANGLES — 12 à 15 ms pour 5 000 sommets au fil principal (mesure de T3),
  *    calculés ici avec le même `earcut` que Pixi réexporte (le paquet `earcut`
@@ -113,6 +115,27 @@ portee.onmessage = (ev) => {
       const indices = trianguler(r.anneaux, r.debuts)
       portee.postMessage(
         { type: 'apercu', gen, cle, etat: 'zone', meme: false, positions: r.anneaux, indices },
+        { transfer: [r.anneaux.buffer as ArrayBuffer, indices.buffer as ArrayBuffer] },
+      )
+      return
+    }
+    if (d.type === 'reglage') {
+      // T5 : la carte refaite avec le réglage du maintien, la zone de la goutte
+      // rendue ENTIÈRE (les étiquettes ont changé avec la carte)
+      const t0 = performance.now()
+      refaireCarte({ ...reglages, seuil: d.seuil, fermeture: d.fermeture })
+      const c = carte!
+      const reglage = { seuil: d.seuil, fermeture: d.fermeture, ms: performance.now() - t0 }
+      const cle = etiquetteEn(c, d.x, d.y)
+      dernierApercu = cle
+      const r = zoneDeLaGraine(c, d.x, d.y, null)
+      if (r.etat !== 'zone') {
+        portee.postMessage({ type: 'apercu', gen, cle, etat: r.etat, meme: false, positions: null, indices: null, reglage })
+        return
+      }
+      const indices = trianguler(r.anneaux, r.debuts)
+      portee.postMessage(
+        { type: 'apercu', gen, cle, etat: 'zone', meme: false, positions: r.anneaux, indices, reglage },
         { transfer: [r.anneaux.buffer as ArrayBuffer, indices.buffer as ArrayBuffer] },
       )
       return

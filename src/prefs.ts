@@ -167,6 +167,22 @@ export interface Prefs {
    */
   pipetteMaintien: 'actif' | 'inactif'
   pipetteMaintienMs: number
+  /**
+   * LE POT DE PEINTURE (ColorDrop T5, `docs/remplissage/spec.md` § 1.4) — réglés
+   * par le GESTE, jamais par un panneau : goutte tenue immobile sur la zone, puis
+   * glisser horizontal (seuil) ou vertical (fermeture), comme le « ColorDrop
+   * Threshold » de Procreate. Mémorisés au RELÂCHÉ qui valide (un Échap ne
+   * mémorise rien).
+   *  - `colorDropSeuil` : en %, une encre fait barrière si son contraste avec la
+   *    graine le DÉPASSE ; plafonné à 97,6 % comme Procreate ; 40 % d'usine (la
+   *    constante de T4, recopiée sans être touchée : la tranche est neutre tant
+   *    que personne ne règle).
+   *  - `colorDropFermeture` : en px ÉCRAN au moment du geste — la largeur d'un
+   *    interstice traité comme fermé (« Fermer les trous ») ; 3 px d'usine (la
+   *    constante de T4).
+   */
+  colorDropSeuil: number
+  colorDropFermeture: number
 }
 
 /**
@@ -213,6 +229,8 @@ const USINE: Required<Prefs> = {
   experimental: 'inactif',
   pipetteMaintien: 'inactif',
   pipetteMaintienMs: 500,
+  colorDropSeuil: 40,
+  colorDropFermeture: 3,
 }
 
 /**
@@ -253,6 +271,12 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   // 200 ms : en dessous, la moindre hésitation au posé ouvrirait la pipette.
   // 1 500 ms : au-delà, le geste n'est plus tenable à la main.
   pipetteMaintienMs: { type: 'nombre', min: 200, max: 1500, pas: 50 },
+  // 97,6 % : le plafond de Procreate (au-delà, tout fait barrière sauf la graine
+  // elle-même). Au dixième : le geste avance de 1 % pour 4 px.
+  colorDropSeuil: { type: 'nombre', min: 0, max: 97.6, pas: 0.1 },
+  // 20 px écran : au-delà, la fermeture avale des zones voulues (deux traits
+  // parallèles proches) ; 0 = aucune fermeture.
+  colorDropFermeture: { type: 'nombre', min: 0, max: 20, pas: 1 },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -311,8 +335,13 @@ function dansDomaine(clef: keyof Prefs, v: unknown): number | string | null {
  *
  * Elle **NOMME** ce qui manque au lieu de le taire, et elle **NE JETTE PAS**
  * l'enregistrement pour autant : on n'expulse pas le dessinateur pour la ligne
- * oubliée d'un développeur. Un champ absent, illisible, hors bornes ou hors
- * grille retombe sur son usine, et son nom part dans `manquants`.
+ * oubliée d'un développeur. Un champ illisible, hors bornes ou hors grille
+ * retombe sur son usine, et son nom part dans `manquants`. Un champ ABSENT
+ * (une préférence ajoutée après l'enregistrement — ColorDrop T5) prend son
+ * usine EN SILENCE et part dans `absents` : ce n'est pas une panne, c'est un
+ * profil plus ancien que l'app, et l'avertir à CHAQUE chargement salirait la
+ * console de tous les utilisateurs d'avant (garde T5). Le chargeur réécrit
+ * alors le profil complet, aussitôt.
  *
  * `saboter = 1` SAUTE le balayage et prend l'enregistrement tel quel : c'est le
  * temps 1 de la leçon n°75 — sans avoir vu la sonde dire « défaut », « tout va
@@ -321,19 +350,20 @@ function dansDomaine(clef: keyof Prefs, v: unknown): number | string | null {
 export function lirePrefs(
   brut: string | null,
   saboter = 0,
-): { prefs: Required<Prefs>; manquants: string[] } {
+): { prefs: Required<Prefs>; manquants: string[]; absents: string[] } {
   const out: Required<Prefs> = { ...USINE }
   const manquants: string[] = []
-  if (brut === null) return { prefs: out, manquants }
+  const absents: string[] = []
+  if (brut === null) return { prefs: out, manquants, absents }
   let obj: Record<string, unknown>
   try {
     const p: unknown = JSON.parse(brut)
     if (p === null || typeof p !== 'object') {
-      return { prefs: out, manquants: ['(enregistrement illisible)'] }
+      return { prefs: out, manquants: ['(enregistrement illisible)'], absents }
     }
     obj = p as Record<string, unknown>
   } catch {
-    return { prefs: out, manquants: ['(JSON illisible)'] }
+    return { prefs: out, manquants: ['(JSON illisible)'], absents }
   }
   if (saboter === 1) {
     // Le témoin : on recopie sans rien vérifier. Un champ absent reste absent,
@@ -341,9 +371,13 @@ export function lirePrefs(
     for (const clef of Object.keys(USINE) as Array<keyof Prefs>) {
       ;(out as Record<string, unknown>)[clef] = obj[clef]
     }
-    return { prefs: out, manquants }
+    return { prefs: out, manquants, absents }
   }
   for (const clef of Object.keys(USINE) as Array<keyof Prefs>) {
+    if (!(clef in obj)) {
+      absents.push(clef)
+      continue
+    }
     const v = dansDomaine(clef, obj[clef])
     if (v === null) {
       manquants.push(clef)
@@ -351,7 +385,7 @@ export function lirePrefs(
     }
     ;(out as Record<string, unknown>)[clef] = v
   }
-  return { prefs: out, manquants }
+  return { prefs: out, manquants, absents }
 }
 
 /**
@@ -399,10 +433,22 @@ function assurerCharge(): void {
     compilerGestes()
     return
   }
-  const { prefs, manquants } = lirePrefs(brut)
+  const { prefs, manquants, absents } = lirePrefs(brut)
   valeurs = prefs
   for (const nom of manquants) {
-    console.warn(`[encre] Préférences : « ${nom} » illisible ou absent — valeur d'usine appliquée`)
+    console.warn(`[encre] Préférences : « ${nom} » illisible ou hors domaine — valeur d'usine appliquée`)
+  }
+  // un profil plus ancien que l'app : complété en silence et RÉÉCRIT complet
+  // TOUT DE SUITE (le chargement est un point de repos). Pas par `sale` : le
+  // `pagehide` de cet onglet réécrirait alors, sans que personne n'ait rien
+  // réglé ici, par-dessus ce qu'un autre onglet (ou le banc) a écrit entre-temps
+  // — mesuré au premier jet (`banc:qs-modif`, « usine 1 000 ms » rouge).
+  if (brut !== null && absents.length > 0) {
+    try {
+      localStorage.setItem(LS_PREFS, JSON.stringify({ v: SCHEMA, ...valeurs }))
+    } catch {
+      // le stockage peut refuser : l'usine vaut pour cette session, rien de cassé
+    }
   }
   // ICI et pas à l'installation du panneau : `nav.ts` peut recevoir un tap
   // AVANT que le hub ne soit installé, et il lirait alors une table vide. La
@@ -520,6 +566,16 @@ export function onExperimental(fn: () => void): void {
  * `main.ts` qui latche, comme il latche déjà la portée de la gomme.
  */
 export function qsMaintienMs(): number { assurerCharge(); return valeurs.qsMaintienMs }
+/** Le pot de peinture (T5) : lus à l'APPUI sur la pastille, jamais par frame. */
+export function colorDropSeuil(): number { assurerCharge(); return valeurs.colorDropSeuil }
+export function colorDropFermeture(): number { assurerCharge(); return valeurs.colorDropFermeture }
+/** Mémorise le réglage VALIDÉ d'un remplissage (au relâché — un point de repos :
+ * `localStorage` est une écriture synchrone). */
+export function memoriserColorDrop(seuil: number, fermeture: number): void {
+  reglerPref('colorDropSeuil', seuil)
+  reglerPref('colorDropFermeture', fermeture)
+  enregistrerPrefs()
+}
 export function qsImmobilePx(): number { assurerCharge(); return valeurs.qsImmobilePx }
 export function pipetteMaintienActif(): boolean { assurerCharge(); return valeurs.pipetteMaintien === 'actif' }
 export function pipetteMaintienMs(): number { assurerCharge(); return valeurs.pipetteMaintienMs }
@@ -1168,6 +1224,7 @@ export function prefsSelfTest(saboter = 0): {
   }
   const lu = (brut: string | null): Required<Prefs> => lirePrefs(brut, saboter).prefs
   const noms = (brut: string | null): string => lirePrefs(brut, saboter).manquants.join(',')
+  const absents = (brut: string | null): string => lirePrefs(brut, saboter).absents.join(',')
 
   // 1-3 : les chemins qui n'exercent PAS le balayage — vrais des deux côtés du
   // saboteur, et c'est normal : ils gardent l'usine avant lui.
@@ -1179,13 +1236,18 @@ export function prefsSelfTest(saboter = 0): {
   verifier('champ ABSENT → usine', lu('{"v":1}').rafaleDelaiMs, 350)
   /**
    * L'attendu est DÉRIVÉ de la structure, jamais réénuméré : un enregistrement
-   * vide doit nommer TOUS les champs, quels qu'ils soient. La version d'avant
-   * comparait à une liste écrite à la main (`'rafaleDelaiMs'`) et elle a cassé
-   * au premier champ ajouté — l'auto-test attrapait la maladie qu'il était censé
-   * dépister (leçon n°79, second étage : le gardien qui réénumère partage
-   * l'angle mort de ce qu'il garde).
+   * vide doit compter TOUS les champs comme absents, quels qu'ils soient. La
+   * version d'avant comparait à une liste écrite à la main (`'rafaleDelaiMs'`)
+   * et elle a cassé au premier champ ajouté — l'auto-test attrapait la maladie
+   * qu'il était censé dépister (leçon n°79, second étage : le gardien qui
+   * réénumère partage l'angle mort de ce qu'il garde).
+   *
+   * ABSENT ≠ ILLISIBLE (garde ColorDrop T5) : l'absent est complété EN SILENCE
+   * (un profil plus ancien que l'app), l'illisible reste NOMMÉ (n°80).
    */
-  verifier('enregistrement VIDE → tous les champs nommés', noms('{"v":1}'), Object.keys(USINE).join(','))
+  verifier('enregistrement VIDE → tous les champs absents', absents('{"v":1}'), Object.keys(USINE).join(','))
+  verifier('enregistrement VIDE → aucun avertissement', noms('{"v":1}'), '')
+  verifier('champ présent mais illisible → NOMMÉ', noms('{"v":1,"colorDropSeuil":"x"}'), 'colorDropSeuil')
   verifier('non numérique → usine', lu('{"v":1,"rafaleDelaiMs":"vite"}').rafaleDelaiMs, 350)
   verifier('sous la borne → borné', lu('{"v":1,"rafaleDelaiMs":-400}').rafaleDelaiMs, 0)
   verifier('au-dessus → borné', lu('{"v":1,"rafaleDelaiMs":9999}').rafaleDelaiMs, 1500)

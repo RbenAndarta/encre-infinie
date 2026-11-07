@@ -20,6 +20,15 @@ export type DemandeCarte =
   /** L'aperçu sous la goutte : la zone sous `(x, y)`. Une demande à la fois. */
   | { type: 'survol'; gen: number; x: number; y: number }
   /**
+   * LE RÉGLAGE PENDANT LE MAINTIEN (T5, spec § 1.2 étapes 4b-6) : la carte est
+   * refaite sur le lot GARDÉ avec ce seuil et cette fermeture, et la zone sous
+   * `(x, y)` (le point où la goutte s'est posée) revient en aperçu — toujours
+   * entière, jamais « même » (les étiquettes de la carte neuve ne sont pas
+   * celles de l'ancienne). Une demande à la fois, la dernière valeur gagne ; la
+   * graine du relâché la suit dans la file, donc sur la carte réglée.
+   */
+  | { type: 'reglage'; gen: number; seuil: number; fermeture: number; x: number; y: number }
+  /**
    * La zone à POSER sous la graine `(x, y)` : anneaux en px de dessin, créneau
    * d'ordre, triangles. `graine` : la couleur à comparer quand elle n'est pas
    * celle de la carte (graine sur un aplat, spec § 1.8) — la carte est alors
@@ -65,6 +74,8 @@ export type ReponseCarte =
       /** Anneaux en px de VUE et leurs triangles — seulement pour `zone`, pas `meme`. */
       positions: Float32Array | null
       indices: Uint32Array | null
+      /** La réponse à un `reglage` (T5) : la carte a été refaite en `ms`. */
+      reglage?: { seuil: number; fermeture: number; ms: number }
     }
   | {
       type: 'zone'

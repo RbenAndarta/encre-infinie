@@ -362,7 +362,10 @@ import { installerBulles, fermerBulles, poserLectures, poserValeur } from './pan
 import { fermerMenu, installerMenu } from './menu-ui'
 import {
   barreSelection,
+  colorDropFermeture,
+  colorDropSeuil,
   installPrefs,
+  memoriserColorDrop,
   onBarreSelection,
   onExperimental,
   pleinEcranActif,
@@ -23573,10 +23576,26 @@ function fillLayer(layerId: number): void {
  * n'est posé. La zone demandée au relâché a un DÉLAI (`COLORDROP_DELAI_MS`) : un
  * Worker qui ne répond plus ne laisse pas la goutte en attente pour toujours.
  */
-/** Seuil de contraste (spec Q4 : 40 % proposé ; réglable en T5). */
-const COLORDROP_SEUIL = 0.4
-/** Fermeture des trous, px ÉCRAN au moment du geste (spec § 1.4 ; réglable en T5). */
-const COLORDROP_FERMETURE = 3
+/**
+ * LE RÉGLAGE AU MAINTIEN (T5, spec § 1.2 étapes 4b-6, § 1.4) — le seuil et la
+ * fermeture sont ceux de la dernière validation (`prefs.ts`, 40 % et 3 px
+ * d'usine), lus à l'APPUI. La goutte tenue IMMOBILE (`qsImmobilePx`, la seule
+ * idée de la pointe immobile de l'app) `COLORDROP_MAINTIEN_REGLAGE_MS` sur une
+ * zone : l'aplat passe EN ATTENTE (plein, hors historique), la barre paraît en
+ * haut ; glisser HORIZONTALEMENT règle le seuil (1 % pour
+ * `COLORDROP_PX_PAR_POURCENT` px, borné 0-97,6 % comme Procreate), VERTICALEMENT
+ * vers le haut la fermeture (1 px pour `COLORDROP_PX_PAR_PX_FERMETURE` px,
+ * 0-20 px écran — le dépassement de Procreate que la spec propose, Q3). Le
+ * recalcul part au Worker au plus toutes les `COLORDROP_REGLAGE_PERIODE_MS`, une
+ * demande à la fois, la dernière valeur gagne. Le relâché valide (UN pas) et
+ * mémorise ; Échap, un second doigt, l'onglet quitté annulent sans mémoriser.
+ */
+const COLORDROP_MAINTIEN_REGLAGE_MS = 350
+const COLORDROP_PX_PAR_POURCENT = 4
+const COLORDROP_PX_PAR_PX_FERMETURE = 8
+const COLORDROP_SEUIL_MAX = 97.6
+const COLORDROP_FERMETURE_MAX = 20
+const COLORDROP_REGLAGE_PERIODE_MS = 100
 /** Au-delà, l'appui devient un dépôt (spec § 1.2, étape 2b). */
 const COLORDROP_GLISSER_PX = 8
 /** Au doigt, la goutte se tient au-dessus de la pointe pour rester visible. */
@@ -23586,7 +23605,7 @@ const COLORDROP_RAYON = 14
 /** Teinte de l'aperçu (spec § 1.2, étape 3). */
 const COLORDROP_APERCU_ALPHA = 0.55
 const COLORDROP_FUITE =
-  'Zone non fermée : le remplissage s’échappe. Fermez le contour, ou dézoomez pour voir la zone entière.'
+  'Zone non fermée : le remplissage s’échappe. Fermez le contour, montez « Fermer les trous » (goutte tenue, glisser vers le haut), ou dézoomez pour voir la zone entière.'
 /** L'écart MINIMAL entre l'`order` d'un aplat et chaque borne de son créneau : à
  * 8e-7 de profondeur par unité, divisée par deux au viewport, une unité vaut
  * ~6,7 quanta D24 — 0,6 en fait 4, le plancher de la leçon n°42. En deçà, deux
@@ -23672,10 +23691,36 @@ interface GesteColorDrop {
   reponse: Extract<ReponseCarte, { type: 'zone' }> | null
   /** `performance.now()` à la mise en attente de `reponse` (cf. `COLORDROP_RETENUE_MAX_MS`). */
   reponseDepuis: number
+  /** Le réglage du geste (T5) : seuil en FRACTION (0-0,976), fermeture en px écran. */
+  seuil: number
+  fermeture: number
+  /** LE MAINTIEN (T5) : la goutte est tenue, le réglage est ouvert. */
+  reglage: boolean
+  /** L'immobilité de la pointe : son ancre (px de vue) et son instant. */
+  ix: number
+  iy: number
+  immobileDepuis: number
+  /** À l'ouverture du réglage : la pointe, les valeurs, et le point où la goutte
+   * s'est posée (la graine du réglage et du relâché). */
+  rx0: number
+  ry0: number
+  seuil0: number
+  fermeture0: number
+  ax: number
+  ay: number
+  /** Le dernier réglage parti au Worker, s'il n'a pas répondu, et quand. */
+  seuilEnvoye: number
+  fermetureEnvoyee: number
+  reglageEnVol: boolean
+  reglageEnvoyeMs: number
 }
 
 let colorDrop: GesteColorDrop | null = null
 let genColorDrop = 0
+/** La barre du réglage au maintien (T5, `montrerBarreColorDrop`) — déclarée ICI,
+ * avec le geste, parce que `finColorDrop` la cache (leçon n°11). */
+let barreColorDrop: HTMLDivElement | null = null
+let barreColorDropTexte = ''
 let workerColorDrop: Worker | null = null
 /** Le Worker a échoué (construction ou chargement) : plus de pot de peinture
  * pour la session, et chaque essai le DIT. */
@@ -23711,6 +23756,11 @@ const sondeColorDrop = {
   /** Durée de la dernière ouverture de place (ms, fil principal) — la part
    * O(document) de la réponse. */
   ouvertureMs: 0,
+  /** Le réglage au maintien (T5) : ouvertures, réglages partis au Worker, durée
+   * de la dernière carte refaite (ms, au Worker). */
+  reglages: 0,
+  reglagesEnvoyes: 0,
+  reglageCarteMs: 0,
 }
 
 /** LES SABOTAGES DU BANC (`__encre.colorDropSabotage`), jamais vrais en production :
@@ -23908,6 +23958,9 @@ function commencerLotColorDrop(g: GesteColorDrop): void {
   g.gen = ++genColorDrop
   g.carte = false
   g.enVol = false
+  // la réponse d'un réglage en vol porte l'ancienne `gen` : jetée par le filtre
+  // de génération AVANT sa remise à faux — sans ceci, figée au maintien suivant
+  g.reglageEnVol = false
   g.sx = NaN
   g.sy = NaN
   g.refus = ''
@@ -24138,8 +24191,8 @@ function finirLotColorDrop(g: GesteColorDrop, c: ConstructionLot): void {
     lot,
     reglages: {
       graine: [papier[0]!, papier[1]!, papier[2]!],
-      seuil: COLORDROP_SEUIL,
-      fermeture: COLORDROP_FERMETURE,
+      seuil: g.seuil,
+      fermeture: g.fermeture,
       ...(sabotageColorDrop.sansMediane ? { mediane: false } : {}),
     },
   }
@@ -24238,6 +24291,7 @@ function finColorDrop(): void {
   }
   goutteGfx.visible = false
   retirerApercuColorDrop()
+  cacherBarreColorDrop()
   workerColorDrop?.postMessage({ type: 'liberer' } satisfies DemandeCarte)
 }
 
@@ -24448,8 +24502,14 @@ function recevoirColorDrop(m: ReponseCarte): void {
     sondeColorDrop.requete = m.requete
     if (g.glisse) dessinerGoutte(g)
   } else if (m.type === 'apercu') {
-    g.enVol = false
+    if (m.reglage !== undefined) {
+      g.reglageEnVol = false
+      sondeColorDrop.reglageCarteMs = m.reglage.ms
+    } else g.enVol = false
     if (g.phase !== 'geste' || m.meme) return
+    // un survol parti AVANT l'ouverture du réglage décrit l'ancienne carte, un
+    // réglage revenu APRÈS sa fermeture (la caméra a bougé) l'ancienne vue : jetés
+    if (g.reglage !== (m.reglage !== undefined)) return
     g.apercu = m.etat
     if (m.etat === 'zone' && m.positions !== null && m.indices !== null && m.indices.length > 0) {
       retirerApercuColorDrop()
@@ -24460,7 +24520,8 @@ function recevoirColorDrop(m: ReponseCarte): void {
         indices: m.indices,
       })
       mesh.tint = g.couleur
-      mesh.alpha = COLORDROP_APERCU_ALPHA
+      // au maintien, l'aplat EN ATTENTE est plein (spec § 1.2, étape 4b)
+      mesh.alpha = g.reglage ? 1 : COLORDROP_APERCU_ALPHA
       apercuHote.addChild(mesh)
       apercuMesh = mesh
     } else retirerApercuColorDrop()
@@ -24655,8 +24716,10 @@ function versSortieColorDrop(p: PoseColorDrop): Float64Array {
 /** LE RELÂCHÉ D'UN DÉPÔT. */
 function lacherColorDrop(g: GesteColorDrop): void {
   pointChaudColorDrop(g)
-  g.gx = chaudX
-  g.gy = chaudY
+  // AU MAINTIEN (T5), la graine est le point où la goutte s'est posée — la pointe,
+  // elle, a glissé pour régler
+  g.gx = g.reglage ? g.ax : chaudX
+  g.gy = g.reglage ? g.ay : chaudY
   // relâché sur l'interface : annulé, en silence (spec § 1.2)
   if (document.elementFromPoint(g.gx, g.gy) !== surface) return finColorDrop()
   if (lectureSeule) {
@@ -24690,6 +24753,15 @@ function lacherColorDrop(g: GesteColorDrop): void {
     toast(COLORDROP_DENSE)
     return
   }
+  if (g.reglage) {
+    // LA VALIDATION DU RÉGLAGE (T5, étape 6) : le dernier réglage part au Worker
+    // s'il n'y est pas encore — la graine le suit dans sa file, donc sur la carte
+    // réglée —, et il est MÉMORISÉ (un point de repos : `localStorage`).
+    if (g.construction === null && (g.seuil !== g.seuilEnvoye || g.fermeture !== g.fermetureEnvoyee)) envoyerReglageColorDrop(g)
+    memoriserColorDrop(Math.round(g.seuil * 1000) / 10, g.fermeture)
+    g.reglage = false
+    cacherBarreColorDrop()
+  }
   g.phase = 'attente'
   g.cible = -1
   retirerApercuColorDrop()
@@ -24698,6 +24770,99 @@ function lacherColorDrop(g: GesteColorDrop): void {
   // le lot encore en construction enverra la graine derrière sa carte (et
   // armera le délai à ce moment-là)
   if (g.construction === null) envoyerGraineColorDrop(g)
+}
+
+/**
+ * LA BARRE DU RÉGLAGE (T5) — le « ColorDrop Threshold » de Procreate, en haut de
+ * l'écran : deux lectures (« Seuil 40 % », « Fermer les trous 3 px »). Un élément
+ * du DOM, créé à la première ouverture, réécrit SEULEMENT quand une valeur
+ * affichée change (au dixième de %, au px) — jamais une écriture par frame. Hors
+ * du chemin du canvas : `pointer-events: none`.
+ */
+function montrerBarreColorDrop(g: GesteColorDrop): void {
+  if (barreColorDrop === null) {
+    barreColorDrop = document.createElement('div')
+    barreColorDrop.id = 'barre-colordrop'
+    barreColorDrop.setAttribute('role', 'status')
+    document.body.appendChild(barreColorDrop)
+  }
+  majBarreColorDrop(g)
+  barreColorDrop.hidden = false
+}
+function majBarreColorDrop(g: GesteColorDrop): void {
+  const pc = Math.round(g.seuil * 1000) / 10
+  const t = `Seuil ${String(pc).replace('.', ',')} %\nFermer les trous ${g.fermeture} px`
+  if (t === barreColorDropTexte || barreColorDrop === null) return
+  barreColorDropTexte = t
+  barreColorDrop.textContent = t
+}
+function cacherBarreColorDrop(): void {
+  if (barreColorDrop !== null && !barreColorDrop.hidden) barreColorDrop.hidden = true
+}
+
+/** OUVRE le réglage au maintien (T5, étape 4b) : l'aplat EN ATTENTE devient
+ * plein, la barre paraît, la goutte reste où elle s'est posée. */
+function entrerReglageColorDrop(g: GesteColorDrop): void {
+  g.reglage = true
+  g.rx0 = g.px
+  g.ry0 = g.py
+  g.seuil0 = g.seuil
+  g.fermeture0 = g.fermeture
+  // la goutte se pose au point de l'aperçu affiché (à un tremblement de la pointe)
+  g.ax = g.sx
+  g.ay = g.sy
+  // la carte en place EST celle de ces valeurs
+  g.seuilEnvoye = g.seuil
+  g.fermetureEnvoyee = g.fermeture
+  if (apercuMesh !== null) apercuMesh.alpha = 1
+  montrerBarreColorDrop(g)
+  sondeColorDrop.reglages++
+}
+
+/** Le réglage part au Worker (la carte y est refaite, la zone de la goutte revient). */
+function envoyerReglageColorDrop(g: GesteColorDrop): void {
+  if (workerColorDrop === null) return
+  g.seuilEnvoye = g.seuil
+  g.fermetureEnvoyee = g.fermeture
+  g.reglageEnVol = true
+  g.reglageEnvoyeMs = performance.now()
+  sondeColorDrop.reglagesEnvoyes++
+  workerColorDrop.postMessage({
+    type: 'reglage', gen: g.gen, seuil: g.seuil, fermeture: g.fermeture, x: g.ax, y: g.ay,
+  } satisfies DemandeCarte)
+}
+
+/** UNE FRAME DU RÉGLAGE (T5) : la goutte reste posée ; la pointe règle le seuil
+ * (horizontal) et la fermeture (vertical, vers le haut) ; au plus un réglage
+ * au Worker, au plus toutes les `COLORDROP_REGLAGE_PERIODE_MS`. */
+function tickReglageColorDrop(g: GesteColorDrop): void {
+  goutteGfx.position.set(g.ax, g.ay)
+  if (g.pose !== null && !memePoseColorDrop(g.pose)) {
+    // la caméra a bougé (molette, inertie) : le réglage se ferme SANS être validé
+    // (les valeurs d'avant reviennent — un relâché ultérieur ne remplit pas avec
+    // un réglage que personne n'a validé), la goutte reprend la pointe, la carte
+    // se refait au repos (le chemin du glisser)
+    g.reglage = false
+    g.seuil = g.seuil0
+    g.fermeture = g.fermeture0
+    cacherBarreColorDrop()
+    if (apercuMesh !== null) apercuMesh.alpha = COLORDROP_APERCU_ALPHA
+    g.immobileDepuis = performance.now()
+    return
+  }
+  const pc0 = Math.round(g.seuil0 * 1000) / 10
+  const pc = Math.min(COLORDROP_SEUIL_MAX, Math.max(0, pc0 + Math.round((g.px - g.rx0) / COLORDROP_PX_PAR_POURCENT)))
+  const f = Math.min(COLORDROP_FERMETURE_MAX, Math.max(0, g.fermeture0 + Math.round((g.ry0 - g.py) / COLORDROP_PX_PAR_PX_FERMETURE)))
+  const sv = pc / 100
+  if (sv !== g.seuil || f !== g.fermeture) {
+    g.seuil = sv
+    g.fermeture = f
+    majBarreColorDrop(g)
+  }
+  if (
+    !g.reglageEnVol && (g.seuil !== g.seuilEnvoye || g.fermeture !== g.fermetureEnvoyee) &&
+    performance.now() - g.reglageEnvoyeMs >= COLORDROP_REGLAGE_PERIODE_MS
+  ) envoyerReglageColorDrop(g)
 }
 
 /** UNE FRAME DU GLISSER — la goutte suit la pointe ; au plus UN survol envoyé. */
@@ -24724,6 +24889,7 @@ function tickColorDrop(): void {
     return
   }
   if (g.phase !== 'geste' || !g.glisse) return
+  if (g.reglage) return tickReglageColorDrop(g)
   pointChaudColorDrop(g)
   goutteGfx.position.set(chaudX, chaudY)
   if (g.pose !== null && !memePoseColorDrop(g.pose)) {
@@ -24738,6 +24904,26 @@ function tickColorDrop(): void {
     return
   }
   if (!g.carte || g.enVol || workerColorDrop === null) return
+  // LE MAINTIEN (T5) : la pointe immobile (au tremblement près) assez longtemps,
+  // sur un point dont l'aperçu est revenu — zone ou fuite : c'est souvent une
+  // fuite qu'on veut fermer en montant « Fermer les trous ». L'aperçu revenu est
+  // celui de `(sx, sy)`, À UN TREMBLEMENT de la pointe (pas au bit : un stylet
+  // tenu « immobile » envoie des coordonnées sous-pixel qui changent à chaque
+  // frame — exiger l'égalité ne laisserait jamais le réglage s'ouvrir).
+  const maintenant = performance.now()
+  const tremble = qsImmobilePx()
+  if (Math.abs(g.px - g.ix) > tremble || Math.abs(g.py - g.iy) > tremble) {
+    g.ix = g.px
+    g.iy = g.py
+    g.immobileDepuis = maintenant
+  } else if (
+    maintenant - g.immobileDepuis >= COLORDROP_MAINTIEN_REGLAGE_MS &&
+    Math.abs(chaudX - g.sx) <= tremble && Math.abs(chaudY - g.sy) <= tremble &&
+    (g.apercu === 'zone' || g.apercu === 'fuite')
+  ) {
+    entrerReglageColorDrop(g)
+    return
+  }
   if (chaudX === g.sx && chaudY === g.sy) return
   g.sx = chaudX
   g.sy = chaudY
@@ -24804,6 +24990,10 @@ function installerColorDrop(): void {
       apercu: 'attente', goutte: '', ids: new Int32Array(0),
       sigTop: null, sigN: 0, sigBase: '', sigEpoque: 0, gx: 0, gy: 0, cible: -1,
       construction: null, refus: '', reponse: null, reponseDepuis: 0,
+      seuil: colorDropSeuil() / 100, fermeture: colorDropFermeture(), reglage: false,
+      ix: e.clientX, iy: e.clientY, immobileDepuis: 0,
+      rx0: 0, ry0: 0, seuil0: 0, fermeture0: 0, ax: 0, ay: 0,
+      seuilEnvoye: NaN, fermetureEnvoyee: NaN, reglageEnVol: false, reglageEnvoyeMs: 0,
     }
     colorDrop = g
     // LE MAINTIEN (T11b) : immobile 500 ms → la couleur précédente, et le geste
@@ -24828,6 +25018,10 @@ function installerColorDrop(): void {
     // LE DÉPÔT COMMENCE : la goutte paraît, la palette (si elle est ouverte) se
     // range pour laisser voir la toile
     g.glisse = true
+    // l'immobilité du MAINTIEN (T5) se compte depuis le début du dépôt
+    g.ix = g.px
+    g.iy = g.py
+    g.immobileDepuis = performance.now()
     if (maintienColorDrop !== null) {
       clearTimeout(maintienColorDrop)
       maintienColorDrop = null
@@ -39378,7 +39572,10 @@ app.ticker.add(
     }
     return {
       ...sondeColorDrop,
-      geste: colorDrop === null ? null : { phase: colorDrop.phase, glisse: colorDrop.glisse, carte: colorDrop.carte, apercu: colorDrop.apercu },
+      geste: colorDrop === null ? null : {
+        phase: colorDrop.phase, glisse: colorDrop.glisse, carte: colorDrop.carte, apercu: colorDrop.apercu,
+        reglage: colorDrop.reglage, seuil: colorDrop.seuil, fermeture: colorDrop.fermeture,
+      },
       apercuVisible: apercuMesh !== null,
       goutteVisible: goutteGfx.visible,
       workerMort: workerColorDropMort,
