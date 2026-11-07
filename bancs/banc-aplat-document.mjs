@@ -85,6 +85,14 @@ const docEtat = (page) =>
     }
   })
 
+/**
+ * LE BANDEAU ENTIER, lu dans la page : depuis `causeSauvegarde` (main.ts), la
+ * ligne VISIBLE résume la cause (« Version incompatible · mets l’application à
+ * jour », « Base bloquée · ferme l’autre fenêtre ») et la cause ENTIÈRE est son
+ * infobulle (`title`). Les oracles de ce banc cherchaient les mots de la cause
+ * dans la seule ligne visible : rouges depuis le résumé, sur HEAD comme ailleurs
+ * (dette nommée au 07/11). Ils lisent désormais les deux, séparés par « — ».
+ */
 /** La base relue BRUTE — ouverte SANS numéro (sa version à elle), refermée tout de
  * suite : une connexion laissée ouverte BLOQUERAIT la montée de l'app. */
 const lireBase = (page, nom = BASE) =>
@@ -690,7 +698,7 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
         const vieux = await page.evaluate(() => ({
           enabled: window.__encre.ecriture().enabled,
           traits: window.__encre.strokes.length,
-          bandeau: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '',
+          bandeau: (((t) => (t === null ? '' : `${t.textContent ?? ''} — ${t.title}`))(document.getElementById('sans-sauvegarde-texte'))),
         }))
         const baseF1 = await lireBase(page)
         j.cas('F · l’ANCIEN build (HEAD) REFUSE la base v2 : écriture coupée, rien chargé, bandeau',
@@ -721,7 +729,7 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
       await page.waitForTimeout(1500)
       const etatF = await page.evaluate(() => ({
         e: window.__encre.ecriture(),
-        bandeau: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '',
+        bandeau: (((t) => (t === null ? '' : `${t.textContent ?? ''} — ${t.title}`))(document.getElementById('sans-sauvegarde-texte'))),
         aplats: window.__encre.strokes.filter((s) => !s.deleted && s.forme === 'aplat').length,
       }))
       const baseF4 = await lireBase(page)
@@ -779,7 +787,7 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
     const course = (p, ms) => Promise.race([p.then(() => 'réglé', () => 'rejeté'), new Promise((r) => setTimeout(() => r('PENDU'), ms))])
     const bandeau = () => page.evaluate(() => {
       const el = document.getElementById('sans-sauvegarde')
-      return { visible: el !== null && !el.hidden, texte: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '' }
+      return { visible: el !== null && !el.hidden, texte: (((t) => (t === null ? '' : `${t.textContent ?? ''} — ${t.title}`))(document.getElementById('sans-sauvegarde-texte'))) }
     })
     const journal = []
     page.on('console', (m) => { if (/\[encre\]/.test(m.text())) journal.push(m.text()) })
@@ -942,7 +950,7 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
       await page.waitForTimeout(800)
       const e = await page.evaluate(() => ({
         enabled: window.__encre.ecriture().enabled,
-        bandeau: document.getElementById('sans-sauvegarde-texte')?.textContent ?? '',
+        bandeau: (((t) => (t === null ? '' : `${t.textContent ?? ''} — ${t.title}`))(document.getElementById('sans-sauvegarde-texte'))),
       }))
       const b = await lireBase(page)
       j.cas('F · une base v3 (écrite par un build plus récent) est REFUSÉE « version plus récente », sans écriture',
