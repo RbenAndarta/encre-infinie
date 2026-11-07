@@ -1150,26 +1150,183 @@ const VIDE_U8 = new Uint8Array(0)
 
 /**
  * LA ZONE `L` RECOUVRE-T-ELLE L'APLAT `i` DU LOT ? (T4, spec § 1.8 « graine sur un
- * aplat ») — la carte a été faite avec la couleur de cet aplat pour graine, donc
- * il n'y fait plus barrière : ses pixels libres sont ceux que la zone peut
- * prendre. Rend ses pixels libres, ceux d'entre eux qui sont dans la zone, et la
- * taille de la zone (pixels libres, px de masque). L'appelant décide :
- * « ≥ 95 % de l'aplat, et rien d'autre » = le RECOLORER plutôt qu'en empiler un
- * second ; sinon (des lignes ont été tracées dessus depuis) la sous-zone.
+ * aplat » ; règle refaite à la garde T6c) — la carte a été faite avec la couleur
+ * de cet aplat pour graine, donc il n'y fait plus barrière. Les deux frontières
+ * (celle de l'aplat, posée à la médiane de l'encre lors d'un AUTRE calcul, et
+ * celle de la zone) diffèrent de quelques pixels le long du bord : ce n'est pas
+ * un écart. N'en est un que ce qui est PROFOND — à plus de `profondeur` px de
+ * masque du bord de l'aplat :
+ *  - `ecartAplat` : pixels LIBRES de l'aplat, au cœur (érodé), hors de la zone
+ *    (une ligne tracée dessus depuis en a détaché un morceau) ;
+ *  - `ecartZone` : pixels de la zone loin de l'aplat (au-delà de son dilaté).
+ * Une marge proportionnelle (5 % de l'aire, puis 1,5 px × le périmètre) se
+ * trompait d'échelle : sur un aplat MINCE ou en dentelle, elle approchait l'aire
+ * entière — un canal coupé par une ligne était recoloré d'un bout à l'autre.
+ *
+ * Et l'écart TOTAL (`libresHors`, profond ou non) reste sous une part de
+ * l'aplat : un aplat MINCE n'a aucun pixel profond.
+ *
+ * `profondeur` = `PROFONDEUR_BORD_PX` × max(1, px de MASQUE par px de dessin de
+ * l'aplat, la plus grande des deux directions) : un aplat posé dézoomé, revu ×4,
+ * a un bord 4 fois plus grossier. Distances de chanfrein (3-4), saturées, sur la
+ * seule boîte de l'aplat élargie de la profondeur (tampons de module) — une fois
+ * par relâché, dans le Worker.
  */
+export const PROFONDEUR_BORD_PX = 2
+export const ECART_PROFOND_MAX_PX = 16
+/** Écart TOTAL toléré (pixels libres de l'aplat hors de la zone, profonds ou
+ * non) : la part de l'aplat — un aplat MINCE (≤ 5 px) n'a aucun pixel profond,
+ * coupé en deux il doit rester une sous-zone (garde T6c passe 3). */
+export const ECART_TOTAL_PART = 0.2
+// Tampons de MODULE, agrandis à la demande (garde T6c passe 3 : ~36 Mo alloués
+// par relâché quand le bitmap couvrait toute la carte) — le bitmap de l'aplat et
+// ses deux distances ne couvrent que sa BOÎTE.
+let tamponAplat = new Uint8Array(0)
+let tamponDIn = new Uint16Array(0)
+let tamponDOut = new Uint16Array(0)
+
 export function zoneRecouvreAplat(c: Carte, lot: LotSource, i: number, L: number): {
+  ecartAplat: number
+  ecartZone: number
   libres: number
-  dedans: number
-  zone: number
+  libresHors: number
+  profondeur: number
 } {
-  const ras = new Rasteriseur(VIDE_U8, c.w, c.h)
-  ras.sonde = c.etiquettes
-  ras.sondeZone = L
-  ras.sondeEncre = -(L + 1)
-  poserAffine(ras, lot, i, lot.cadre[0]!, lot.cadre[1]!, c.echelle)
-  ras.polygoneAplat(lot.points, lot.debuts[i]!, lot.debuts[i + 1]!)
-  let zone = 0
+  const W = c.w
+  const H = c.h
   const E = c.etiquettes
+  // l'affine dessin → masque de l'aplat (celle de `poserAffine`)
+  const o = 6 * i
+  const V = lot.versVue
+  const e = c.echelle
+  const A = V[o]! * e
+  const Bm = V[o + 1]! * e
+  const C = V[o + 2]! * e
+  const D = V[o + 3]! * e
+  const Ex = (V[o + 4]! - lot.cadre[0]!) * e
+  const Fy = (V[o + 5]! - lot.cadre[1]!) * e
+  // la PROFONDEUR : px de masque par px de dessin, la plus grande des deux
+  // directions — un aplat posé dézoomé, revu grossi, a un bord plus grossier
+  const grossi = Math.max(Math.hypot(A, Bm), Math.hypot(C, D))
+  const profondeur = PROFONDEUR_BORD_PX * Math.max(1, Number.isFinite(grossi) ? grossi : 1)
+  let zone = 0
   for (let p = 0; p < E.length; p++) if (E[p] === L) zone++
-  return { libres: ras.nLibre, dedans: ras.nZone, zone }
+  // la boîte des sommets transformés, élargie de la profondeur
+  const P = lot.points
+  let bx0 = Infinity
+  let by0 = Infinity
+  let bx1 = -Infinity
+  let by1 = -Infinity
+  for (let k = lot.debuts[i]!; k < lot.debuts[i + 1]!; k++) {
+    const x = P[3 * k]!
+    const y = P[3 * k + 1]!
+    const X = A * x + C * y + Ex
+    const Y = Bm * x + D * y + Fy
+    if (!Number.isFinite(X + Y)) continue
+    if (X < bx0) bx0 = X
+    if (X > bx1) bx1 = X
+    if (Y < by0) by0 = Y
+    if (Y > by1) by1 = Y
+  }
+  const vide = { ecartAplat: 0, ecartZone: zone, libres: 0, libresHors: 0, profondeur }
+  if (!(bx0 <= bx1)) return vide
+  const marge = Math.ceil(profondeur) + 2
+  const x0 = Math.max(0, Math.floor(bx0) - marge)
+  const y0 = Math.max(0, Math.floor(by0) - marge)
+  const x1 = Math.min(W - 1, Math.ceil(bx1) + marge)
+  const y1 = Math.min(H - 1, Math.ceil(by1) + marge)
+  const bw = x1 - x0 + 1
+  const bh = y1 - y0 + 1
+  if (bw <= 0 || bh <= 0) return vide
+  const n = bw * bh
+  if (tamponAplat.length < n) {
+    tamponAplat = new Uint8Array(n)
+    tamponDIn = new Uint16Array(n)
+    tamponDOut = new Uint16Array(n)
+  }
+  const Bt = tamponAplat.subarray(0, n)
+  Bt.fill(0)
+  // le polygone de l'aplat, rastérisé dans la seule boîte (affine décalée)
+  const ras = new Rasteriseur(Bt, bw, bh)
+  ras.valeur = 1
+  ras.poserTransformation(A, Bm, C, D, Ex - x0, Fy - y0)
+  ras.polygoneAplat(P, lot.debuts[i]!, lot.debuts[i + 1]!)
+  // distances de chanfrein 3-4, SATURÉES juste au-delà du seuil (Uint16)
+  const seuil = 3 * profondeur
+  const SAT = Math.min(65000, Math.ceil(seuil) + 4)
+  const dIn = tamponDIn.subarray(0, n)
+  const dOut = tamponDOut.subarray(0, n)
+  for (let q = 0; q < n; q++) {
+    const dedans = Bt[q] === 1
+    dIn[q] = dedans ? SAT : 0
+    dOut[q] = dedans ? 0 : SAT
+  }
+  chanfrein(dIn, bw, bh, SAT)
+  chanfrein(dOut, bw, bh, SAT)
+  let ecartAplat = 0
+  let zoneProche = 0
+  let libres = 0
+  let libresHors = 0
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      const q = y * bw + x
+      const et = E[(y + y0) * W + x + x0]!
+      if (dIn[q]! > 0) {
+        // dans l'aplat : ses pixels LIBRES, ceux hors de la zone, et parmi eux
+        // ceux de son cœur
+        if (et >= 0) {
+          libres++
+          if (et !== L) {
+            libresHors++
+            if (dIn[q]! > seuil) ecartAplat++
+          }
+        }
+        if (et === L) zoneProche++
+      } else if (et === L && dOut[q]! <= seuil) zoneProche++
+    }
+  }
+  return { ecartAplat, ecartZone: zone - zoneProche, libres, libresHors, profondeur }
+}
+
+/** Distances de chanfrein 3-4 (deux passes), en place, saturées à `sat` : 0 reste 0. */
+function chanfrein(d: Uint16Array, w: number, h: number, sat: number): void {
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const q = y * w + x
+      let v = d[q]!
+      if (v === 0) continue
+      if (x > 0) v = Math.min(v, d[q - 1]! + 3)
+      if (y > 0) {
+        v = Math.min(v, d[q - w]! + 3)
+        if (x > 0) v = Math.min(v, d[q - w - 1]! + 4)
+        if (x < w - 1) v = Math.min(v, d[q - w + 1]! + 4)
+      }
+      d[q] = v < sat ? v : sat
+    }
+  }
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = w - 1; x >= 0; x--) {
+      const q = y * w + x
+      let v = d[q]!
+      if (v === 0) continue
+      if (x < w - 1) v = Math.min(v, d[q + 1]! + 3)
+      if (y < h - 1) {
+        v = Math.min(v, d[q + w]! + 3)
+        if (x < w - 1) v = Math.min(v, d[q + w + 1]! + 4)
+        if (x > 0) v = Math.min(v, d[q + w - 1]! + 4)
+      }
+      d[q] = v < sat ? v : sat
+    }
+  }
+}
+
+/** LA ZONE EST-ELLE L'APLAT ? Aucun écart PROFOND au-delà du plancher absolu
+ * (`ECART_PROFOND_MAX_PX`, px de masque) — l'anticrénelage et le pas de la
+ * discrétisation restent dans la bande du bord —, ET peu de pixels libres de
+ * l'aplat hors de la zone, profonds ou non (`ECART_TOTAL_PART` de ses libres :
+ * un aplat MINCE coupé en deux n'a aucun pixel profond). Dans le doute : un
+ * aplat NEUF, c'est-à-dire la zone que l'aperçu a montrée. */
+export function zoneEstAplat(m: { ecartAplat: number; ecartZone: number; libres: number; libresHors: number }): boolean {
+  return m.ecartAplat <= ECART_PROFOND_MAX_PX && m.ecartZone <= ECART_PROFOND_MAX_PX &&
+    m.libresHors <= Math.max(ECART_PROFOND_MAX_PX, ECART_TOTAL_PART * m.libres)
 }

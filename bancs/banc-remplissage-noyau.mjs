@@ -1129,6 +1129,56 @@ titre('L · BUDGETS — vue RÉELLE : un document de l’atelier (facultatif, BA
 // ═══════════════════════════ 6. BILAN ═══════════════════════════
 
 rmSync(tmp, { recursive: true, force: true })
+titre('M · LA ZONE EST-ELLE L’APLAT ? — un aplat MINCE coupé en deux (garde T6c passe 3)')
+{
+  // Un canal FERMÉ de quatre lignes, un aplat rouge posé dedans (frontière à la
+  // médiane, rangé SOUS son encre), puis une ligne qui le coupe en deux. La graine
+  // est la couleur de l'aplat (le réglage au maintien sur un aplat, T6c). Un aplat
+  // aussi mince n'a AUCUN pixel profond : la règle des seuls écarts profonds le
+  // recolorait en entier ; l'écart TOTAL (`libresHors`) doit le refuser.
+  const ROUGE = [0.85, 0.2, 0.15, 1]
+  const reg = { graine: ROUGE.slice(0, 3), seuil: 0.4, fermeture: 0 }
+  const br = brosse('pen', { size: 2 })
+  const xa = 300
+  const xb = 900
+  const ya = 400
+  const canal = (ep, coupe) => {
+    const yb = ya + ep
+    const rect = new Float32Array([0, 0, 0, xb - xa, 0, 0, xb - xa, ep, 0, 0, ep, 0])
+    const aplat = { points: rect, brosse: br, couleur: ROUGE, genre: 0, versVue: [1, 0, 0, 1, xa, ya] }
+    const objets = [aplat,
+      // les lignes DÉBORDENT des coins : un fuseau de fin ne laisse aucun trou
+      trait(segment(xa - 20, ya, xb + 20, ya), br), trait(segment(xb, ya - 20, xb, yb + 20), br),
+      trait(segment(xb + 20, yb, xa - 20, yb), br), trait(segment(xa, yb + 20, xa, ya - 20), br)]
+    if (coupe) objets.push(trait(segment(600, ya - 20, 600, yb + 20), br))
+    const L = lot(objets)
+    L.formes = new Uint8Array(objets.length)
+    L.formes[0] = N.FORME_APLAT
+    const carte = N.calculerCarte(L, reg)
+    const res = N.zoneDeLaGraine(carte, 450, ya + ep / 2)
+    if (res.etat !== 'zone') return { etat: res.etat }
+    const m = N.zoneRecouvreAplat(carte, L, 0, res.etiquette)
+    // l'épaisseur de l'aplat en px de masque (médiane à médiane), et sa part LIBRE
+    const epMasque = ep * carte.echelle
+    const libreMasque = m.libres / ((xb - xa) * carte.echelle)
+    const ancienne = m.ecartAplat <= N.ECART_PROFOND_MAX_PX && m.ecartZone <= N.ECART_PROFOND_MAX_PX
+    return { etat: 'zone', m, epMasque, libreMasque, echelle: carte.echelle, verdict: N.zoneEstAplat(m), ancienne }
+  }
+  const dit = (r) => r.etat !== 'zone' ? `état « ${r.etat} »`
+    : `aplat de ${f2(r.epMasque)} px de masque (libre ${f2(r.libreMasque)}) (échelle ${f2(r.echelle)}) · libres ${r.m.libres}, hors zone ${r.m.libresHors}, profonds hors zone ${r.m.ecartAplat}, zone hors aplat ${r.m.ecartZone} · profondeur ${f2(r.m.profondeur)}`
+  const coupe = canal(3.5, true)
+  cas('aplat mince (≤ 5 px de masque) coupé en deux : la zone n’est PAS l’aplat → aplat neuf',
+    coupe.etat === 'zone' && coupe.epMasque <= 5 && coupe.verdict === false, dit(coupe))
+  cas('CONTRE-PREUVE — la règle des seuls écarts PROFONDS le prenait pour l’aplat (le cas départage)',
+    coupe.etat === 'zone' && coupe.ancienne === true, dit(coupe))
+  const entier = canal(3.5, false)
+  cas('le même aplat mince, NON coupé : la zone est l’aplat → recoloré',
+    entier.etat === 'zone' && entier.verdict === true, dit(entier))
+  const large = canal(60, true)
+  cas('un aplat LARGE coupé en deux : aplat neuf (écarts profonds)',
+    large.etat === 'zone' && large.verdict === false && large.ancienne === false, dit(large))
+}
+
 titre('BILAN')
 console.log(`  ${CAS.filter((c) => c.ok === true).length} verts · ${echecs} rouges · ${nonJoues} non joués · ${DECLARES.length} mesure(s) déclarée(s)`)
 for (const d of DECLARES) console.log(`  ⚑ ${d.nom} — ${d.verdict}`)

@@ -27,7 +27,12 @@ export type DemandeCarte =
    * celles de l'ancienne). Une demande à la fois, la dernière valeur gagne ; la
    * graine du relâché la suit dans la file, donc sur la carte réglée.
    */
-  | { type: 'reglage'; gen: number; seuil: number; fermeture: number; x: number; y: number }
+  | {
+      type: 'reglage'; gen: number; seuil: number; fermeture: number; x: number; y: number
+      /** T6c : le réglage tenu sur un APLAT prend SA couleur pour graine (spec
+       * § 1.8) ; `null` : la graine de la carte (le papier). */
+      graine: [number, number, number] | null
+    }
   /**
    * La zone à POSER sous la graine `(x, y)` : anneaux en px de dessin, créneau
    * d'ordre, triangles. `graine` : la couleur à comparer quand elle n'est pas

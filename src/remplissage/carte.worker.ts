@@ -4,6 +4,7 @@ import {
   creneauDOrdre,
   etiquetteEn,
   zoneDeLaGraine,
+  zoneEstAplat,
   zoneRecouvreAplat,
   type Carte,
   type LotSource,
@@ -123,7 +124,7 @@ portee.onmessage = (ev) => {
       // T5 : la carte refaite avec le réglage du maintien, la zone de la goutte
       // rendue ENTIÈRE (les étiquettes ont changé avec la carte)
       const t0 = performance.now()
-      refaireCarte({ ...reglages, seuil: d.seuil, fermeture: d.fermeture })
+      refaireCarte({ ...reglages, seuil: d.seuil, fermeture: d.fermeture, ...(d.graine !== null && d.graine !== undefined ? { graine: d.graine } : {}) })
       const c = carte!
       const reglage = { seuil: d.seuil, fermeture: d.fermeture, ms: performance.now() - t0 }
       const cle = etiquetteEn(c, d.x, d.y)
@@ -155,7 +156,7 @@ portee.onmessage = (ev) => {
     }
     if (d.cible >= 0) {
       const m = zoneRecouvreAplat(c, lot, d.cible, r0.etiquette)
-      if (m.libres > 0 && m.dedans >= 0.95 * m.libres && m.zone - m.dedans <= 0.05 * m.libres) {
+      if (zoneEstAplat(m)) {
         portee.postMessage(vide('recolorer'))
         return
       }

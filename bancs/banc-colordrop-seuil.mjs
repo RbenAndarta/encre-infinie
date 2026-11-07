@@ -38,6 +38,14 @@
  *        aplat posé, 4 mémorisé ;
  *     F3 rechargé : 4 relu, le seuil resté à son défaut.
  *
+ *  R. (T6c) LE RÉGLAGE TENU SUR UN APLAT (ligne grise sous le carré, aplat bleu) : sa couleur pour graine ; à 65 % il est
+ *     RECOLORÉ (la ligne grise ne borne plus), à 20 % sa sous-zone reçoit un aplat
+ *     neuf ; sur une LIGNE, le maintien n'ouvre rien et le relâché la recolore
+ *     (un toast le dit) ; R5 la marge de BORD : une bande de ~3 % retranchée par
+ *     une ligne donne un aplat neuf ; R6 sous Alpha Lock, le toast le dit.
+ *  E. « LA ZONE EST-ELLE L'APLAT ? » par ÉROSION (garde T6c) : un canal mince
+ *     coupé → aplat neuf ; une dentelle (anneau mince, un quart détaché) → aplat
+ *     neuf ; posé à ×1, redéposé à ×4 → reconnu, recoloré.
  *  C. LA CONSOLE d'un profil d'avant T5 : les champs ABSENTS sont complétés en
  *     silence et le profil réécrit complet ; un champ PRÉSENT illisible reste
  *     nommé (n°80) ; l'auto-test des préférences est vert.
@@ -50,12 +58,14 @@
 
 import zlib from 'node:zlib'
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
-import { champHexCouleurs, reglerTaille } from './pilote.mjs'
+import { champHexCouleurs, choisirOutil, reglerTaille } from './pilote.mjs'
 
 const URL_TESTE = process.env.ENCRE_URL
 const W = 1280
 const H = 800
 const FILL = '#1f6fd6'
+/** Session R (T6c) : la couleur qui RECOLORE ou remplit par-dessus l'aplat bleu. */
+const FILL2 = '#d6531f'
 const ENCRE = '#1c1c1e'
 /** Une ligne GRISE dont le contraste avec le papier (#f7f5f0) est ≈ 0,30 :
  * |171 − 247| / 255 = 0,298 au canal le plus écarté. */
@@ -599,6 +609,417 @@ await jouer('BANC DU RÉGLAGE AU MAINTIEN DU POT DE PEINTURE (ColorDrop, T5)', a
       j.cas('exception de session', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
     } finally {
       await fermer()
+    }
+  }
+
+  /* ═════ SESSION R — le réglage tenu sur un APLAT (T6c) ═════ */
+  // Un carré noir rempli de BLEU, puis une ligne GRISE par-dessus qui le coupe.
+  // Graine = le bleu de l'aplat (spec § 1.8) : contraste du gris ≈ 0,55, du noir
+  // ≈ 0,72. À 40 % (défaut) la ligne fait barrière ; à 65 % elle ne la fait plus
+  // (le noir, si) : la zone redevient l'aplat entier → il est RECOLORÉ ; à 20 %,
+  // la sous-zone gauche reçoit un aplat neuf. Sur la LIGNE, le maintien n'ouvre
+  // rien (option (a) du lead) : le relâché la recolore, comme en T4.
+  if (joue('R')) {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
+    try {
+      await cacherToast(page)
+      await frame(page, 6)
+      await reglerTaille(page, 10)
+      // la ligne grise D'ABORD, sous le carré (session T : posée dessus, elle
+      // ouvrirait le contour noir à ses croisements dès qu'elle ne borne plus)
+      await choisirCouleur(page, GRIS)
+      await geste(cdp, segment(XG, CARRE.y0 - 30, XG, CARRE.y1 + 30, 48), { type: 'mouse' })
+      await frame(page, 4)
+      await choisirCouleur(page, ENCRE)
+      await geste(cdp, carre(CARRE), { type: 'mouse' })
+      await frame(page, 4)
+      const idCarre = (await page.evaluate(() => window.__encre.strokes.length)) - 1
+      // l'aplat bleu, au seuil d'usine sur le papier (la ligne grise, 0,3 contre
+      // le papier, ne borne pas) : il couvre le carré entier
+      await choisirCouleur(page, FILL)
+      await deposerVite(page, cdp, ...GAUCHE)
+      await attendrePose(page)
+      const bleu = await dernierAplat(page)
+      await choisirCouleur(page, FILL2)
+      j.cas('prémisse R · un aplat BLEU couvre tout le carré, coupé par la ligne grise', `aplat ${FILL} · gauche · droite`,
+        bleu === null ? 'aucun aplat' : `aplat ${bleu.id} ${bleu.color} · gauche ${await couvre(page, bleu, ...GAUCHE)} · droite ${await couvre(page, bleu, ...DROITE)}`,
+        bleu !== null && bleu.color === FILL && (await couvre(page, bleu, ...GAUCHE)) && (await couvre(page, bleu, ...DROITE)))
+      const pc = async () => (await prefs(page)).seuil
+
+      // R1 + R2 — tenue sur l'aplat, montée à 65 % : il est RECOLORÉ (aucun objet de plus)
+      const n1 = await nbObjets(page)
+      const r1 = await regler(page, cdp, ...GAUCHE, { dx: (65 - (await pc())) * 4 })
+      await attendrePose(page)
+      const a1 = await page.evaluate((i) => window.__encre.aplat(i), bleu.id)
+      j.note(`R2 · toast « ${await toastVu(page)} » · bilan ${(await sonde(page))?.bilan ?? '—'}`)
+      j.cas('R1 · goutte TENUE sur un APLAT : le réglage s’ouvre (la barre), sa couleur pour graine', 'réglage true · barre',
+        `${fmtS(r1.auMaintien)} · barre « ${r1.barreMaintien} »`, r1.auMaintien?.geste?.reglage === true && r1.barreMaintien !== null)
+      j.cas('R2 · réglé à 65 % : la ligne grise (0,55 contre le bleu) ne borne plus — la zone est l’aplat entier, il est RECOLORÉ, aucun objet de plus',
+        `réglé 0,65 · +0 · aplat ${FILL2}`, `réglé ${r1.apresReglage?.geste?.seuil} · +${(await nbObjets(page)) - n1} · aplat ${a1?.color}`,
+        r1.apresReglage?.geste?.seuil === 0.65 && (await nbObjets(page)) === n1 && a1?.color === FILL2)
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.keyboard.press('Meta+z')
+      await frame(page, 4)
+      const bleuRendu = (await page.evaluate((i) => window.__encre.aplat(i), bleu.id))?.color
+
+      // R3 — tenue sur l'aplat, descendue à 20 % : la SOUS-ZONE gauche reçoit un aplat neuf
+      const n3 = await nbObjets(page)
+      const r3 = await regler(page, cdp, ...GAUCHE, { dx: (20 - (await pc())) * 4 })
+      await attendrePose(page)
+      const a3 = await dernierAplat(page)
+      const g3 = await couvre(page, a3, ...GAUCHE)
+      const d3 = await couvre(page, a3, ...DROITE)
+      j.cas('R3 · réglé à 20 % : la ligne borne — UN aplat NEUF de la sous-zone gauche, l’aplat bleu intact (⌘Z l’avait rendu bleu)',
+        `bleu rendu · réglé 0,2 · +1 · neuf ${FILL2} · gauche · pas droite`,
+        `bleu ${bleuRendu} · réglé ${r3.apresReglage?.geste?.seuil} · +${(await nbObjets(page)) - n3} · neuf ${a3?.id === bleu.id ? '(le même)' : a3?.color} · gauche ${g3} · droite ${d3}`,
+        bleuRendu === FILL && r3.apresReglage?.geste?.seuil === 0.2 && (await nbObjets(page)) - n3 === 1 && a3 !== null && a3.id !== bleu.id &&
+          a3.color === FILL2 && g3 && !d3)
+      // CONTRE-PREUVE : l'oracle de R2 (« recoloré, aucun objet de plus ») sur R3
+      j.cas('R3 · l’oracle de R2 (« +0, l’aplat recoloré ») appliqué à R3', '+0 · aplat recoloré',
+        `+${(await nbObjets(page)) - n3}`, (await nbObjets(page)) === n3, { contrePreuve: true })
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.keyboard.press('Meta+z')
+      await frame(page, 4)
+
+      // R4 — sur une LIGNE (le bord noir du carré : de l'encre à tout seuil), le
+      // maintien n'ouvre rien ; le relâché la recolore (T4)
+      const r4 = await regler(page, cdp, CARRE.x0, 400, { dx: 0, apres: 200 })
+      const toast4 = await toastVu(page)
+      await attendrePose(page)
+      const c4 = await page.evaluate((i) => window.__encre.strokes[i].color, idCarre)
+      j.cas('R4 · goutte TENUE sur une LIGNE (le bord noir) : aucun réglage (une recoloration n’a pas de seuil) mais un toast le DIT, et la ligne est recolorée au relâché',
+        `réglage false · barre absente · toast « sans seuil » · ligne ${FILL2}`, `réglage ${r4.auMaintien?.geste?.reglage} · barre « ${r4.barreMaintien} » · toast « ${toast4} » · ligne ${c4}`,
+        r4.auMaintien?.geste?.reglage === false && r4.barreMaintien === null && /sans seuil/.test(toast4) && c4 === FILL2)
+      // R5 — la marge de BORD (garde T6c) : une ligne NOIRE près du bord droit
+      // retranche une bande de ~3 % de l'aplat (12 px × 400) ; à 65 % elle borne
+      // (0,72 contre le bleu), la ligne grise non. Une marge RELATIVE de 5 %
+      // RECOLORAIT l'aplat entier — l'aperçu montrait la sous-zone ; la marge de
+      // bord (1,5 px × le périmètre, ~2 400 px < 4 800) pose un aplat NEUF
+      await choisirCouleur(page, ENCRE)
+      await geste(cdp, segment(618, CARRE.y0 - 30, 618, CARRE.y1 + 30, 48), { type: 'mouse' })
+      await frame(page, 4)
+      await choisirCouleur(page, FILL2)
+      const n5 = await nbObjets(page)
+      const r5 = await regler(page, cdp, ...GAUCHE, { dx: (65 - (await pc())) * 4 })
+      await attendrePose(page)
+      const a5 = await dernierAplat(page)
+      const bleu5 = (await page.evaluate((i) => window.__encre.aplat(i), bleu.id))?.color
+      const g5 = await couvre(page, a5, ...GAUCHE)
+      const bande5 = await couvre(page, a5, 629, 400)
+      j.cas('R5 · une ligne noire retranche une bande de ~3 % de l’aplat (elle borne à 65 %) : UN aplat NEUF sans la bande, l’aplat bleu NON recoloré',
+        `réglé 0,65 · +1 · neuf ${FILL2} · gauche · pas la bande · bleu ${FILL}`,
+        `réglé ${r5.apresReglage?.geste?.seuil} · +${(await nbObjets(page)) - n5} · neuf ${a5?.id === bleu.id ? '(le bleu)' : a5?.color} · gauche ${g5} · bande ${bande5} · bleu ${bleu5}`,
+        r5.apresReglage?.geste?.seuil === 0.65 && (await nbObjets(page)) - n5 === 1 && a5 !== null && a5.id !== bleu.id && g5 && !bande5 && bleu5 === FILL)
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.keyboard.press('Meta+z')
+      await frame(page, 4)
+
+      // R6 — sous ALPHA LOCK, la goutte tenue sur l'aplat n'ouvre pas de réglage
+      // (le relâché recolore) : le toast le dit
+      await page.evaluate(() => window.__encre.stack.setAlphaLock(window.__encre.stack.activeId, true))
+      const r6 = await regler(page, cdp, ...GAUCHE, { dx: 0, apres: 200, fin: 'echap' })
+      const toast6 = await toastVu(page)
+      await attendrePose(page)
+      await page.evaluate(() => window.__encre.stack.setAlphaLock(window.__encre.stack.activeId, false))
+      j.cas('R6 · sous ALPHA LOCK, goutte tenue sur l’aplat : aucun réglage, et le toast le dit (« Alpha Lock : recoloration, sans seuil »)',
+        'réglage false · toast « Alpha Lock »', `réglage ${r6.auMaintien?.geste?.reglage} · toast « ${toast6} »`,
+        r6.auMaintien?.geste?.reglage === false && /Alpha Lock : recoloration/.test(toast6))
+      j.cas('R · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+    } catch (e) {
+      j.cas('exception de session', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ═════ SESSION E — « la zone est-elle l'aplat ? » par ÉROSION (garde T6c passe 2) ═════ */
+  // Un écart ne compte que PROFOND (> 2 px de masque du bord de l'aplat, × le
+  // grossissement depuis sa pose), sous un plancher de 16 px. Une marge
+  // proportionnelle se trompait d'échelle sur les aplats MINCES : un canal coupé
+  // par une ligne était recoloré d'un bout à l'autre.
+  if (joue('E')) {
+    const scene = async () => {
+      const o = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
+      await cacherToast(o.page)
+      await frame(o.page, 6)
+      await reglerTaille(o.page, 10)
+      await choisirCouleur(o.page, ENCRE)
+      return o
+    }
+    const cercleN = (cx, cy, R, n = 96) => {
+      const pts = []
+      for (let k = 0; k <= n + 6; k++) {
+        const t = (k / n) * 2 * Math.PI
+        pts.push([cx + R * Math.cos(t), cy + R * Math.sin(t), 0.5])
+      }
+      return pts
+    }
+    const aplatEn = (page, x, y) => page.evaluate(async ([px, py]) => {
+      const c = window.__encre.camera
+      c.ecranVersNoeud(px, py, c.node)
+      return [c.ptX, c.ptY]
+    }, [x, y])
+    const contient = async (page, a, x, y) => {
+      if (a === null) return false
+      const [wx, wy] = await aplatEn(page, x, y)
+      return pointDans(a, (wx - a.originX) * a.drawZoom, (wy - a.originY) * a.drawZoom)
+    }
+    // E1 — un CANAL de 10 px (400 de long) rempli, puis coupé par une ligne à 25 %
+    // de sa longueur : la goutte sur la grande partie remplit UN aplat NEUF
+    {
+      const { page, cdp, erreurs, fermer } = await scene()
+      try {
+        await geste(cdp, segment(290, 380, 710, 380, 60), { type: 'mouse' })
+        await geste(cdp, segment(290, 400, 710, 400, 60), { type: 'mouse' })
+        await geste(cdp, segment(300, 365, 300, 415, 12), { type: 'mouse' })
+        await geste(cdp, segment(700, 365, 700, 415, 12), { type: 'mouse' })
+        await frame(page, 4)
+        await choisirCouleur(page, FILL)
+        await deposerVite(page, cdp, 500, 390)
+        await attendrePose(page)
+        const canal = await dernierAplat(page)
+        const premisse = canal !== null && (await contient(page, canal, 400, 390)) && (await contient(page, canal, 650, 390))
+        j.cas('prémisse E1 · le canal (400 × 10 px) est rempli d’un bout à l’autre', 'aplat · x 400 · x 650', `aplat ${canal?.id} · ${premisse}`, premisse)
+        await choisirCouleur(page, ENCRE)
+        await geste(cdp, segment(600, 355, 600, 425, 12), { type: 'mouse' })
+        await frame(page, 4)
+        await choisirCouleur(page, FILL2)
+        const n1 = await nbObjets(page)
+        await deposerVite(page, cdp, 400, 390)
+        await attendrePose(page)
+        const a1 = await dernierAplat(page)
+        const canalApres = (await page.evaluate((i) => window.__encre.aplat(i), canal.id))?.color
+        const g1 = await contient(page, a1, 400, 390)
+        const d1 = await contient(page, a1, 650, 390)
+        j.cas('E1 · le canal MINCE coupé par une ligne (25 % détachés) : la goutte sur la grande partie pose UN aplat NEUF, la petite partie n’est pas prise, le canal n’est pas recoloré',
+          `+1 · neuf ${FILL2} · x 400 · pas x 650 · canal ${FILL}`, `+${(await nbObjets(page)) - n1} · ${a1?.id === canal.id ? '(le canal)' : a1?.color} · x400 ${g1} · x650 ${d1} · canal ${canalApres} · ${(await sonde(page))?.bilan ?? '—'}`,
+          (await nbObjets(page)) - n1 === 1 && a1 !== null && a1.id !== canal.id && a1.color === FILL2 && g1 && !d1 && canalApres === FILL)
+        // CONTRE-PREUVE : l'oracle de E3 (« recoloré, aucun objet de plus ») ici
+        j.cas('E1 · l’oracle de E3 (« +0, l’aplat recoloré ») appliqué à E1', '+0 · recoloré', `+${(await nbObjets(page)) - n1} · canal ${canalApres}`,
+          (await nbObjets(page)) === n1 && canalApres === FILL2, { contrePreuve: true })
+        j.cas('E1 · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+      } catch (e) {
+        j.cas('exception E1', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+      } finally {
+        await fermer()
+      }
+    }
+    // E2 — DENTELLE : un ANNEAU de 10 px rempli, puis deux coupes radiales en
+    // détachent un quart : la goutte sur le reste pose UN aplat NEUF
+    {
+      const { page, cdp, erreurs, fermer } = await scene()
+      try {
+        await geste(cdp, cercleN(640, 400, 140), { type: 'mouse' })
+        await geste(cdp, cercleN(640, 400, 160), { type: 'mouse' })
+        await frame(page, 4)
+        await choisirCouleur(page, FILL)
+        await deposerVite(page, cdp, 640 + 150, 400)
+        await attendrePose(page)
+        const anneau = await dernierAplat(page)
+        const pA = [640 + 150 * Math.cos(Math.PI * 1.1), 400 + 150 * Math.sin(Math.PI * 1.1)]
+        const pB = [640 + 150 * Math.cos(Math.PI * 0.42), 400 + 150 * Math.sin(Math.PI * 0.42)]
+        const premisse = anneau !== null && (await contient(page, anneau, ...pA)) && (await contient(page, anneau, ...pB))
+        j.cas('prémisse E2 · l’anneau (10 px de large) est rempli tout autour', 'aplat · deux points opposés', `aplat ${anneau?.id} · ${premisse}`, premisse)
+        await choisirCouleur(page, ENCRE)
+        for (const t of [Math.PI / 6, (2 * Math.PI) / 3]) {
+          await geste(cdp, segment(640 + 120 * Math.cos(t), 400 + 120 * Math.sin(t), 640 + 180 * Math.cos(t), 400 + 180 * Math.sin(t), 16), { type: 'mouse' })
+        }
+        await frame(page, 4)
+        await choisirCouleur(page, FILL2)
+        const n2 = await nbObjets(page)
+        await deposerVite(page, cdp, ...pA)
+        await attendrePose(page)
+        const a2 = await dernierAplat(page)
+        const anneauApres = (await page.evaluate((i) => window.__encre.aplat(i), anneau.id))?.color
+        const g2 = await contient(page, a2, ...pA)
+        const d2 = await contient(page, a2, ...pB)
+        j.cas('E2 · DENTELLE (anneau mince, un quart détaché par deux coupes) : UN aplat NEUF du reste, le quart n’est pas pris, l’anneau n’est pas recoloré',
+          `+1 · neuf ${FILL2} · reste · pas le quart · anneau ${FILL}`, `+${(await nbObjets(page)) - n2} · ${a2?.id === anneau.id ? '(l’anneau)' : a2?.color} · reste ${g2} · quart ${d2} · anneau ${anneauApres}`,
+          (await nbObjets(page)) - n2 === 1 && a2 !== null && a2.id !== anneau.id && a2.color === FILL2 && g2 && !d2 && anneauApres === FILL)
+        j.cas('E2 · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+      } catch (e) {
+        j.cas('exception E2', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+      } finally {
+        await fermer()
+      }
+    }
+    // E3 — posé à ×1, REDÉPOSÉ après un zoom (molette) : l'aplat est reconnu, RECOLORÉ
+    const ZOOM_E3_CRANS = Number(process.env.E3_CRANS ?? 6)
+    {
+      const { page, cdp, erreurs, fermer } = await scene()
+      try {
+        await geste(cdp, carre({ x0: 600, y0: 360, x1: 680, y1: 440 }, 16), { type: 'mouse' })
+        await frame(page, 4)
+        await choisirCouleur(page, FILL)
+        await deposerVite(page, cdp, 640, 400)
+        await attendrePose(page)
+        const petit = await dernierAplat(page)
+        const z0 = await page.evaluate(() => window.__encre.camera.zoom)
+        for (let k = 0; k < ZOOM_E3_CRANS; k++) {
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY: -120 })
+          await attendre(30)
+        }
+        await frame(page, 10)
+        await page.waitForTimeout(600)
+        const z1 = await page.evaluate(() => window.__encre.camera.zoom)
+        await choisirCouleur(page, FILL2)
+        const n3 = await nbObjets(page)
+        await deposerVite(page, cdp, 640, 400)
+        await attendrePose(page)
+        const petitApres = (await page.evaluate((i) => window.__encre.aplat(i), petit.id))?.color
+        j.cas('E3 · un aplat posé à ×1, REDÉPOSÉ après un zoom d’environ ×4 : il est RECONNU (la profondeur suit le grossissement) et RECOLORÉ, aucun objet de plus',
+          `zoom ×≥ 3 · +0 · recoloré ${FILL2}`, `zoom ${z0} → ${z1.toFixed(2)} (×${(z1 / z0).toFixed(2)}) · +${(await nbObjets(page)) - n3} · ${petitApres} · ${(await sonde(page))?.bilan ?? '—'}`,
+          z1 / z0 >= 3 && (await nbObjets(page)) === n3 && petitApres === FILL2)
+        j.cas('E3 · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+      } catch (e) {
+        j.cas('exception E3', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+      } finally {
+        await fermer()
+      }
+    }
+  }
+
+  if (joue('E')) {
+    const scene = async () => {
+      const o = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
+      await cacherToast(o.page)
+      await frame(o.page, 6)
+      await reglerTaille(o.page, 10)
+      await choisirCouleur(o.page, ENCRE)
+      return o
+    }
+    const contientE = async (page, a, x, y) => {
+      if (a === null) return false
+      const [wx, wy] = await page.evaluate(([px, py]) => {
+        const c = window.__encre.camera
+        c.ecranVersNoeud(px, py, c.node)
+        return [c.ptX, c.ptY]
+      }, [x, y])
+      return pointDans(a, (wx - a.originX) * a.drawZoom, (wy - a.originY) * a.drawZoom)
+    }
+    // (CY4 : l'ordonnée du milieu du canal de E4, posée à la mesure)
+    let CY4 = 388
+    // E4 — un aplat TRÈS MINCE : un canal de 2 px de papier entre deux traits
+    // FINS (taille 2) — le polygone de l'aplat (jusqu'à la médiane des traits) ne
+    // fait que ~5 px : AUCUN de ses pixels n'est profond. Coupé en DEUX, la goutte
+    // sur une moitié doit poser UN aplat NEUF (l'écart TOTAL est la moitié).
+    // « Fermer les trous » à 0 (préférence posée avant le chargement) : sinon la
+    // fermeture de 3 px avalerait le canal
+    {
+      const { page, cdp, erreurs, fermer } = await scene()
+      try {
+        await page.evaluate(() => {
+          const v = { v: 1, ...window.__encre.prefsValeurs(), colorDropFermeture: 0 }
+          localStorage.setItem('encre-prefs-v1', JSON.stringify(v))
+        })
+        await page.reload({ waitUntil: 'load' })
+        await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+        await cacherToast(page)
+        await frame(page, 6)
+        await reglerTaille(page, Number(process.env.E4_TAILLE ?? 1))
+        await choisirCouleur(page, ENCRE)
+        await geste(cdp, segment(290, 380, 710, 380, 60), { type: 'mouse' })
+        await frame(page, 4)
+        // la LARGEUR réelle de l'encre, lue à la capture (le trait de la souris
+        // n'a pas exactement la taille réglée) : le second côté est posé pour
+        // laisser un canal de 2 px de papier (deux rangées libres)
+        const papE4 = rgb(await page.evaluate(() => window.__encre.stack.background.color))
+        const imgE4 = await capture(page)
+        let haut4 = -1
+        let bas4 = -1
+        for (let y = 360; y <= 400; y++) {
+          if (contraste(pixel(imgE4, 500, y), papE4) > 0.5) {
+            if (haut4 < 0) haut4 = y
+            bas4 = y
+          }
+        }
+        const larg4 = bas4 - haut4 + 1
+        const y2 = 380 + larg4 + Number(process.env.E4_PAPIER ?? 2)
+        j.note(`E4 · encre ${larg4} px de large (${haut4}-${bas4}) : second côté à y = ${y2}`)
+        await geste(cdp, segment(290, y2, 710, y2, 60), { type: 'mouse' })
+        CY4 = Math.round((bas4 + y2 - larg4 / 2) / 2)
+        await geste(cdp, segment(300, 365, 300, 410, 12), { type: 'mouse' })
+        await geste(cdp, segment(700, 365, 700, 410, 12), { type: 'mouse' })
+        await frame(page, 4)
+        await choisirCouleur(page, FILL)
+        await deposerVite(page, cdp, 500, CY4)
+        await attendrePose(page)
+        const canal = await dernierAplat(page)
+        j.note(`E4 · premier dépôt : toast « ${await toastVu(page)} »`)
+        const premisse = canal !== null && (await contientE(page, canal, 400, CY4)) && (await contientE(page, canal, 600, CY4))
+        j.cas('prémisse E4 · le canal mince (traits fins, 2 px de papier) est rempli d’un bout à l’autre', 'aplat · x 400 · x 600', `aplat ${canal?.id} · ${premisse} · ${(await sonde(page))?.bilan ?? '—'}`, premisse)
+        await choisirCouleur(page, ENCRE)
+        await geste(cdp, segment(500, 365, 500, 410, 12), { type: 'mouse' })
+        await frame(page, 4)
+        await choisirCouleur(page, FILL2)
+        const n4 = await nbObjets(page)
+        await deposerVite(page, cdp, 400, CY4)
+        await attendrePose(page)
+        const a4 = await dernierAplat(page)
+        const canalApres = canal === null ? null : (await page.evaluate((i) => window.__encre.aplat(i), canal.id))?.color
+        j.cas('E4 · l’aplat TRÈS MINCE (~4 px, aucun pixel profond) coupé en deux : la goutte sur une moitié pose UN aplat NEUF, l’autre moitié n’est pas prise, le canal n’est pas recoloré',
+          `+1 · neuf ${FILL2} · x 400 · pas x 600 · canal ${FILL}`,
+          `+${(await nbObjets(page)) - n4} · ${a4?.id === canal?.id ? '(le canal)' : a4?.color} · x400 ${await contientE(page, a4, 400, CY4)} · x600 ${await contientE(page, a4, 600, CY4)} · canal ${canalApres}`,
+          (await nbObjets(page)) - n4 === 1 && a4 !== null && a4.id !== canal?.id && a4.color === FILL2 &&
+            (await contientE(page, a4, 400, CY4)) && !(await contientE(page, a4, 600, CY4)) && canalApres === FILL)
+        j.cas('E4 · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+      } catch (e) {
+        j.cas('exception E4', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+      } finally {
+        await fermer()
+      }
+    }
+    // E5 — un aplat dont le bord n'est PAS de l'encre : posé « au bord » (une gomme
+    // plus récente que le contour couvre la zone : créneau vide, frontière au BORD
+    // de l'encre), puis REDÉPOSÉ après un zoom de ×4 environ, sans changement de
+    // zone : il doit être RECONNU. C'est le cas qui départage le facteur de
+    // grossissement de la profondeur — sans lui, le bord grossi ×4 sort de la
+    // bande de 2 px
+    {
+      const { page, cdp, erreurs, fermer } = await scene()
+      try {
+        await geste(cdp, carre({ x0: 600, y0: 360, x1: 680, y1: 440 }, 16), { type: 'mouse' })
+        await frame(page, 3)
+        await choisirOutil(page, 'gomme')
+        await reglerTaille(page, 6)
+        // la gomme MORD le bord intérieur du côté gauche (encre 595-605, gomme
+        // 603-609) sans le couper : le contour reste fermé, mais une gomme plus
+        // récente que lui couvre la zone
+        await geste(cdp, segment(606, 375, 606, 425, 12), { type: 'mouse' })
+        await frame(page, 3)
+        await choisirOutil(page, 'stylo')
+        await reglerTaille(page, 10)
+        await choisirCouleur(page, FILL)
+        await deposerVite(page, cdp, 640, 380)
+        await attendrePose(page)
+        const bord = await dernierAplat(page)
+        const bilan5 = (await sonde(page))?.bilan ?? ''
+        j.cas('prémisse E5 · l’aplat est posé AU BORD de l’encre (une gomme plus récente couvre la zone : créneau vide)', 'aplat · « créneau VIDE »',
+          `aplat ${bord?.id} · ${bilan5.slice(0, 160)}`, bord !== null && /créneau VIDE/.test(bilan5))
+        const z0 = await page.evaluate(() => window.__encre.camera.zoom)
+        // 9 crans (≈ ×6) : à ×3,8 le bord grossi tient encore dans la bande de
+        // 2 px ; à ×6, SANS le facteur, l'aplat n'est plus reconnu (mesuré)
+        for (let k = 0; k < Number(process.env.E5_CRANS ?? 9); k++) {
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY: -120 })
+          await attendre(30)
+        }
+        await frame(page, 10)
+        await page.waitForTimeout(600)
+        const z1 = await page.evaluate(() => window.__encre.camera.zoom)
+        await choisirCouleur(page, FILL2)
+        const n5 = await nbObjets(page)
+        await deposerVite(page, cdp, 640, 330)
+        await attendrePose(page)
+        const bordApres = bord === null ? null : (await page.evaluate((i) => window.__encre.aplat(i), bord.id))?.color
+        j.cas('E5 · l’aplat AU BORD, redéposé après un zoom ×4 environ (sans changement de zone) : RECONNU et RECOLORÉ, aucun objet de plus',
+          `zoom ×≥ 3 · +0 · recoloré ${FILL2}`, `zoom ×${(z1 / z0).toFixed(2)} · +${(await nbObjets(page)) - n5} · ${bordApres} · ${((await sonde(page))?.bilan ?? '—').slice(0, 120)}`,
+          z1 / z0 >= 3 && (await nbObjets(page)) === n5 && bordApres === FILL2)
+        j.cas('E5 · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+      } catch (e) {
+        j.cas('exception E5', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+      } finally {
+        await fermer()
+      }
     }
   }
 

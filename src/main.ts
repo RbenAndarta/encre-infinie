@@ -24120,6 +24120,12 @@ interface GesteColorDrop {
   panneauRect: DOMRect | null
   /** Le compteur `adoptions` à la création du geste (garde T6b passe 2). */
   adoptions: number
+  /** LE RÉGLAGE TENU SUR UN APLAT (T6c) : l'aplat visé (`id`), son rang dans le
+   * lot de la carte, sa couleur — la graine du réglage et du relâché (spec
+   * § 1.8). `null` / `-1` : réglage sur le papier (ou pas de réglage). */
+  reglageGraine: [number, number, number] | null
+  reglageObjet: number
+  reglageCible: number
   /** Le geste NÉ D'UN POSÉ SUR LA TOILE (« Continuer à remplir », T6a) : le type
    * de ce pointeur ; `null` pour un geste parti de la pastille. */
   toile: string | null
@@ -24406,6 +24412,11 @@ function commencerLotColorDrop(g: GesteColorDrop): void {
   sondeColorDrop.lots++
   g.carte = false
   g.enVol = false
+  // l'aplat visé par un réglage (T6c) l'est par son RANG dans le lot : un lot
+  // neuf le perd — le relâché reprendra le chemin de T4 (pioche sous la goutte)
+  g.reglageGraine = null
+  g.reglageObjet = -1
+  g.reglageCible = -1
   // la réponse d'un réglage en vol porte l'ancienne `gen` : jetée par le filtre
   // de génération AVANT sa remise à faux — sans ceci, figée au maintien suivant
   g.reglageEnVol = false
@@ -24678,7 +24689,10 @@ function documentChangeColorDrop(g: GesteColorDrop): boolean {
 /** La GRAINE du relâché part au Worker — derrière la carte, dans sa file. */
 function envoyerGraineColorDrop(g: GesteColorDrop): void {
   workerColorDrop?.postMessage({
-    type: 'graine', gen: g.gen, x: g.gx, y: g.gy, versSortie: versSortieColorDrop(g.pose!), graine: null, cible: -1,
+    type: 'graine', gen: g.gen, x: g.gx, y: g.gy, versSortie: versSortieColorDrop(g.pose!),
+    // un réglage tenu sur un APLAT (T6c) : sa couleur pour graine, et la question
+    // « recolorer ou sous-zone ? » de T4 (spec § 1.8) posée d'emblée
+    graine: g.reglageGraine, cible: g.reglageGraine === null ? -1 : g.reglageCible,
   } satisfies DemandeCarte)
   // LE DÉLAI : sans réponse, l'attente se referme d'elle-même et le dit. Il part
   // ICI, à l'envoi — la graine est au Worker, son silence est le sien. Le Worker
@@ -25231,7 +25245,8 @@ function lacherColorDrop(g: GesteColorDrop): void {
     cacherBarreColorDrop()
   }
   g.phase = 'attente'
-  g.cible = -1
+  // un réglage tenu sur un APLAT (T6c) : la réponse « recolorer » vise cet aplat
+  g.cible = g.reglageGraine === null ? -1 : g.reglageObjet
   retirerApercuColorDrop()
   goutteGfx.position.set(g.gx, g.gy)
   dessinerGoutte(g)
@@ -25370,6 +25385,47 @@ function setContinuerRemplir(on: boolean): void {
   if (on) toast('Continuer à remplir — touchez chaque zone ; retouchez « Continuer à remplir », Échap ou un outil pour en sortir')
 }
 
+/**
+ * LE MAINTIEN SUR DE L'ENCRE (T6c) : sur un APLAT, le réglage s'ouvre aussi —
+ * la carte est refaite avec SA couleur pour graine (spec § 1.8), et le seuil dit
+ * quelles encres bornent la zone ; le relâché pose la question de T4
+ * (recolorer l'aplat, ou remplir la sous-zone). Sur une LIGNE, il ne s'ouvre pas
+ * (décision du lead, option (a)) : la goutte la recolore, et une recoloration
+ * n'a pas de seuil — un toast court le dit, pour que le maintien ne paraisse pas
+ * mort (l'option (b), le seuil qui étend la recoloration aux traits connexes de
+ * couleur proche, est une tranche à part : dette au plan). Une pioche UNE fois par immobilité : refusée, la pointe
+ * doit bouger pour qu'on la refasse (`immobileDepuis` porté à l'infini).
+ */
+function viserAplatColorDrop(g: GesteColorDrop): boolean {
+  const id = objetSousColorDrop(g.calque, g.sx, g.sy)
+  const s = id >= 0 ? strokes[id]! : null
+  const verrou = stack.active.alphaLock === true
+  let k = -1
+  if (s !== null && s.forme === 'aplat' && !verrou) {
+    k = 0
+    while (k < g.ids.length && g.ids[k] !== id) k++
+    if (k >= g.ids.length) k = -1
+  }
+  if (s === null || k < 0) {
+    g.immobileDepuis = Infinity
+    // un objet visé que le relâché RECOLORERA sans seuil : le maintien ne paraît
+    // pas mort, un mot le dit au moment où le réglage s'ouvrirait ailleurs
+    // (décision du lead, T6c ; garde : tout objet, pas seulement la ligne) — une
+    // fois par immobilité, jamais par frame
+    if (s !== null) {
+      toast(s.forme === undefined ? 'Ligne : recoloration, sans seuil'
+        : verrou ? 'Alpha Lock : recoloration, sans seuil' : 'Aplat : recoloration, sans seuil')
+    }
+    return false
+  }
+  const graine = [0, 0, 0]
+  hexVersRgb(s.color, graine, 0)
+  g.reglageGraine = [graine[0]!, graine[1]!, graine[2]!]
+  g.reglageObjet = id
+  g.reglageCible = k
+  return true
+}
+
 /** OUVRE le réglage au maintien (T5, étape 4b) : l'aplat EN ATTENTE devient
  * plein, la barre paraît, la goutte reste où elle s'est posée. */
 function entrerReglageColorDrop(g: GesteColorDrop): void {
@@ -25381,8 +25437,9 @@ function entrerReglageColorDrop(g: GesteColorDrop): void {
   // la goutte se pose au point de l'aperçu affiché (à un tremblement de la pointe)
   g.ax = g.sx
   g.ay = g.sy
-  // la carte en place EST celle de ces valeurs
-  g.seuilEnvoye = g.seuil
+  // la carte en place EST celle de ces valeurs — sauf sur un APLAT (T6c) : sa
+  // couleur devient la graine, la carte part au Worker dès la frame suivante
+  g.seuilEnvoye = g.reglageGraine === null ? g.seuil : NaN
   g.fermetureEnvoyee = g.fermeture
   if (apercuMesh !== null) apercuMesh.alpha = 1
   montrerBarreColorDrop(g)
@@ -25398,7 +25455,7 @@ function envoyerReglageColorDrop(g: GesteColorDrop): void {
   g.reglageEnvoyeMs = performance.now()
   sondeColorDrop.reglagesEnvoyes++
   workerColorDrop.postMessage({
-    type: 'reglage', gen: g.gen, seuil: g.seuil, fermeture: g.fermeture, x: g.ax, y: g.ay,
+    type: 'reglage', gen: g.gen, seuil: g.seuil, fermeture: g.fermeture, x: g.ax, y: g.ay, graine: g.reglageGraine,
   } satisfies DemandeCarte)
 }
 
@@ -25489,7 +25546,7 @@ function tickColorDrop(): void {
   } else if (
     maintenant - g.immobileDepuis >= COLORDROP_MAINTIEN_REGLAGE_MS &&
     Math.abs(chaudX - g.sx) <= tremble && Math.abs(chaudY - g.sy) <= tremble &&
-    (g.apercu === 'zone' || g.apercu === 'fuite')
+    (g.apercu === 'zone' || g.apercu === 'fuite' || (g.apercu === 'encre' && viserAplatColorDrop(g)))
   ) {
     entrerReglageColorDrop(g)
     return
@@ -25537,6 +25594,7 @@ function nouveauGesteColorDrop(e: PointerEvent): GesteColorDrop {
     rx0: 0, ry0: 0, seuil0: 0, fermeture0: 0, ax: 0, ay: 0,
     seuilEnvoye: NaN, fermetureEnvoyee: NaN, reglageEnVol: false, reglageEnvoyeMs: 0,
     toile: null, tapNuance: null, panneau: null, panneauRect: null, adoptions,
+    reglageGraine: null, reglageObjet: -1, reglageCible: -1,
   }
 }
 

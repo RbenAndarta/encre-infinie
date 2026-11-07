@@ -74,6 +74,13 @@ merge et mise en ligne SUR SON FEU VERT.
   VERTICAL de la goutte règle « Fermer les trous » (dépassement de Procreate, gardé : parade à la main levée qui fuit,
   isolé, retirable) ; Q5 SwatchDrop ne change pas la couleur active ; Q6 une référence masquée compte (badge) ; Q8 une
   zone plus grande que l'écran = fuite (« dézoomez ») en V1 ; Q9 ligne translucide bicolore acceptée ; Q10 aplats opaques.
+  T6c (07/11, décision du lead) : le réglage au maintien s'ouvre aussi sur un APLAT (sa couleur pour graine : le seuil
+  dit quelles encres bornent la zone, le relâché recolore l'aplat ou remplit la sous-zone) ; sur une LIGNE, option (a) :
+  le maintien n'ouvre pas le réglage (une recoloration n'a pas de seuil), un toast court le dit (« Ligne : recoloration,
+  sans seuil »), le relâché recolore comme en T4.
+- Dette ColorDrop T6c (option (b), tranche à part) : le seuil étend la recoloration aux traits CONNEXES de couleur
+  proche (contraste ≤ seuil avec la ligne visée), comme Procreate sur les pixels semblables — une recoloration
+  multiple, un pas d'annulation.
 - Dette ColorDrop T6a (garde passe 2, 07/11) : accroc possible au début d'un pincement en mode armé (« Continuer à
   remplir ») sur planche dense — le premier doigt lance le calcul anticipé de la carte (`commencerLotColorDrop`) avant
   que le second ne fasse du geste une navigation ; piste : différer `commencerLotColorDrop` d'une image au doigt.
