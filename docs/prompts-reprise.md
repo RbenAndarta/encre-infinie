@@ -1,5 +1,21 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎯 2026-11-07 (~03:30) — GOAL « PRODUIT FINI » (suite) : 13 tranches intégrées depuis le 06/11 — pointe vague10-theme = da1ba31 ; 4180 = da1ba31. AGENTS EN PAUSE (limite d'usage, reprise ~05:30)
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 07/11 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
+>
+> **Intégré (06-07/11)** : T3b, T4 (5c1ef12), T5 (cd0407e), T6 (e10bd01), A91 (6a755b0), A92 (50bdca0), A89b (3206932), A90 (4da83ae), garde tuiles (21d0127), A93 (da1ba31), ColorDrop T4 (7ea3e98, persistance close en 9 passes, leçon 235), coupe exacte 1a + 1b (ca9d9bd, 7135d43, sous `?coupe=exacte`). Plan : `docs/atelier/plan-produit-fini.md`.
+>
+> **EN VOL (worktrees, rien de committé)** :
+> - `t4` → T7a export PNG des photos : Échap fait ; RESTENT les 2 majeurs de la garde (seconde capture AU REPOS seulement ; tuile de capture sur zoom×resolution en vue dense) + mineurs (pose figée, `perimeesVues`).
+> - `colordrop` → ColorDrop T5 (seuil/fermeture au maintien) : RESTENT 3 corrections de garde (`reglageEnVol` en `commencerLotColorDrop`, valeurs rendues si la caméra bouge, `prefs.ts` muet pour un champ absent).
+> - `a39` → coupe exacte tranche 2 (persistance/recoupe) : corrections faites, garde passe 2 DEMANDÉE ; à l'intégration, rebaser sur la pointe (doublon `regionStrokes.length = 0` avec A93, conflit attendu sur `banc-image-transform.mjs` A92), rejouer coupe-disque/a39-moteur/lasso-retour/coupe-exacte.
+> - `a89b` → P1 « encre sous la pointe dès la 1re image » : banc `banc-premiere-image.mjs` écrit, pas de rapport encore.
+>
+> **Règles d'intégration** : une tranche rebasée rejoue ses juges ET ceux des voisines sur la version rebasée ; JAMAIS de banc servi depuis l'arbre principal ; lire TOUTE la sortie d'un rebase (conflits) ; script lead `scratchpad/lead/rejeu.sh <worktree> <port> <log> <scripts…>` (ports 4285-4289).
+>
+> **Ensuite** : T7b (SVG/PDF photos), ColorDrop T6-T9, coupe exacte 3-6, T8-T9 image, interface (barres à deux étages, Galerie, Texte, Guides, Ajustements…), Dégradé, dossier de gate. Dettes : coût GPU réel (Chrome visible), WebKit/iPad, réponse P ColorDrop à 100 000 objets, bancs instables fusion-bas BR1 et ordre-champs V.
+
 > # 🎯 2026-11-06 (~05:00) — GOAL « PRODUIT FINI » EN COURS (Reda, /goal) : T3b, T4, A91, A89b, A39 mesuré, COUPE EXACTE 1a — pointe vague10-theme = ca9d9bd ; 4180 = ca9d9bd
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 06/11 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
