@@ -276,9 +276,13 @@ async function moniteur(page) {
  * recuite à son arrivée. Rend la couleur lue au tampon GL, à la frame couverte,
  * aux points ÉCRAN demandés. L'horloge du ticker est rendue au présent (sinon
  * Pixi ne rend plus rien tant que le temps réel n'a pas rattrapé le simulé).
+ * `tuiles` (points MONDE, facultatif — dette de la garde T7a, passe 5) : les frames
+ * pilotées continuent tant que chacun n'est pas sous une tuile VISIBLE — la tuile
+ * de la photo est alors cuite AVANT toute réponse du décodeur, et la contre-preuve
+ * `tuileSansRecuisson` lit toujours CETTE tuile (plus d'« inconcluant »).
  */
-const couvrirSansReponse = (page, points, max = 4000) =>
-  page.evaluate(([pts, mx, vue]) => {
+const couvrirSansReponse = (page, points, max = 4000, tuiles = []) =>
+  page.evaluate(([pts, mx, vue, tu]) => {
     const E = window.__encre
     const app = E.app
     const gl = E.gl
@@ -289,8 +293,15 @@ const couvrirSansReponse = (page, points, max = 4000) =>
     let i = 0
     const px = new Uint8Array(4)
     const lus = []
+    const sousTuile = ([x, y]) => {
+      for (const tl of E.tiles.tiles.values()) {
+        const w = 512 / 2 ** tl.level
+        if (tl.sprite.visible && Math.floor(x / w) === tl.tx && Math.floor(y / w) === tl.ty) return true
+      }
+      return false
+    }
     try {
-      for (; i < mx && !E.stack.chunksCaches; i++) {
+      for (; i < mx && !(E.stack.chunksCaches && tu.every(sousTuile)); i++) {
         t += 1000 / 60
         app.ticker.update(t)
       }
@@ -304,8 +315,8 @@ const couvrirSansReponse = (page, points, max = 4000) =>
       app.ticker.lastTime = performance.now()
       app.ticker.start()
     }
-    return { frames: i, couvert: E.stack.chunksCaches, lus }
-  }, [points, max, VUE])
+    return { frames: i, couvert: E.stack.chunksCaches, tuiles: tu.every(sousTuile), lus }
+  }, [points, max, VUE, tuiles])
 
 /** Monde → écran pour la vue `VUE` (×1 centrée en (500, 400), fenêtre 1 280 × 800). */
 const ecranVue = ([x, y]) => [640 + (x - 500), 400 + (y - 400)]
@@ -841,8 +852,9 @@ async function phaseContrePreuves(j, page, ids) {
   // tuileSansRecuisson : la photo neuve reste ABSENTE de la tuile
   await sabot({ ...neutre, tuileSansRecuisson: true })
   const c1 = await neuve()
-  const p1 = await couvrirSansReponse(page, [ecranVue(c1)])
-  j.cas('CP · prémisse : la photo neuve absente de la PREMIÈRE couverture', 'absente', txt(p1.lus[0]), ecartMax(p1.lus[0], PLATEAU) > 20)
+  const p1 = await couvrirSansReponse(page, [ecranVue(c1)], 4000, [c1])
+  j.cas('CP · prémisse : la photo neuve absente de la PREMIÈRE couverture, sa tuile déjà cuite', 'absente · tuile', `${txt(p1.lus[0])} · tuile ${p1.tuiles}`,
+    ecartMax(p1.lus[0], PLATEAU) > 20 && p1.tuiles)
   // GARDE DE PRÉMISSE (garde T7a, passe 5) : la tuile qui porte le centre de la
   // photo est relevée ici (l'objet, sa texture) avec les évictions de capture.
   // Si elle a été REMPLACÉE avant la lecture par un autre chemin (une capture qui
