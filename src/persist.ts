@@ -381,7 +381,47 @@ export interface SavedImage {
   plancherVerrou?: number
 }
 
-export type SavedStroke = SavedTrait | SavedAplat | SavedImage
+/**
+ * UN MORCEAU DE COUPE EXACTE sur le disque (coupe exacte, tranche 2). Un trait en
+ * tout point (`SavedTrait`), plus sa CHAÎNE de régions, du maillon le plus récent au
+ * plus ancien (`RegionTrait.suite`).
+ *
+ * ⚠️ POURQUOI UN `forme` ET PAS UNE CLEF DE PLUS. Un build d'avant la coupe exacte
+ * relirait un morceau sans sa région : le PARENT ENTIER, deux fois (dedans et
+ * dehors), puis il le RÉÉCRIRAIT tel au premier enregistrement — la coupe perdue,
+ * l'encre doublée (n°48, R9 « refuser plutôt que perdre »). Le seul champ que les
+ * builds v2 relisent pour décider s'ils savent lire un enregistrement est `forme`
+ * (`enregistrementLisible`) : un genre inconnu y est PRÉSERVÉ et l'écriture se
+ * coupe. Et `exigeV2` (un `forme` présent) tient les builds d'avant les genres hors
+ * de la base. RÉSIDU NOMMÉ : aucun — tout build qui ouvre une base v2 connaît la
+ * préservation des genres inconnus.
+ * En mémoire, un morceau reste un TRAIT (`forme` absent) : la traduction se fait aux
+ * deux frontières, l'instantané (`main.ts`) et la relecture (`appliquerBase`).
+ */
+export const FORME_TRAIT_REGION = 'trait-region'
+export interface SavedMaillon {
+  poly: Float32Array
+  dedans: boolean
+}
+export interface SavedTraitRegion extends Omit<SavedTrait, 'forme'> {
+  forme: typeof FORME_TRAIT_REGION
+  region: SavedMaillon[]
+}
+
+/** La chaîne d'un morceau est-elle lisible (au moins un maillon, chacun un contour
+ * d'au moins trois sommets finis et un côté booléen) ? */
+export function regionLisible(r: unknown): r is SavedMaillon[] {
+  if (!Array.isArray(r) || r.length === 0) return false
+  for (const m of r) {
+    const poly = (m as { poly?: unknown } | null)?.poly
+    if (!(poly instanceof Float32Array) || poly.length < 6 || poly.length % 2 !== 0) return false
+    for (let i = 0; i < poly.length; i++) if (!Number.isFinite(poly[i]!)) return false
+    if (typeof (m as { dedans?: unknown }).dedans !== 'boolean') return false
+  }
+  return true
+}
+
+export type SavedStroke = SavedTrait | SavedTraitRegion | SavedAplat | SavedImage
 
 /**
  * UN ORIGINAL D'IMAGE sur le disque (calque-image, T1 ; spec § 5.1) — le magasin
@@ -442,6 +482,7 @@ const DESIGNATEURS: { readonly [U in Usage]: (rec: SavedStroke) => readonly stri
   calque: (rec) => {
     switch (rec.forme) {
       case undefined:
+      case FORME_TRAIT_REGION:
       case 'aplat':
         return AUCUN_ORIGINAL
       case 'image':
@@ -525,7 +566,10 @@ function originauxDesignes(rec: SavedStroke, dans: Set<string>): void {
  * récente : il n'est ni purgé (`init`) ni chargé, il est PRÉSERVÉ et l'écriture
  * se coupe (`appliquerBase`, `main.ts`) — jamais lu comme un trait, jamais perdu.
  */
-export function enregistrementLisible(rec: { forme?: unknown; peinture?: unknown }): boolean {
+export function enregistrementLisible(rec: { forme?: unknown; peinture?: unknown; region?: unknown }): boolean {
+  // Un morceau de coupe exacte (tranche 2) : lisible si sa chaîne l'est — sinon
+  // PRÉSERVÉ, jamais relu comme le parent entier.
+  if (rec.forme === FORME_TRAIT_REGION) return regionLisible(rec.region)
   if (!formeConnue(rec.forme)) return false
   if (rec.forme === 'aplat') {
     const p = rec.peinture as { genre?: unknown } | null | undefined

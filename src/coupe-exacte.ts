@@ -39,6 +39,11 @@ import type { RegionTrait } from './types'
  *   BIT_REGION = 0x40 — la parité du contour, écrite AVANT le mesh et remise à zéro
  *   APRÈS : entre deux morceaux, l'octet est rendu tel qu'il était.
  * Un seul bit suffit à la tranche 1 (une région par morceau, un morceau à la fois).
+ *   BIT_EXCLU = 0x20 (tranche 2, la RECOUPE) — une chaîne de k maillons s'écrit
+ *   maillon par maillon : la parité dans BIT_REGION, puis là où elle contredit ce que
+ *   le maillon garde, BIT_EXCLU (sur le rectangle des sommets du mesh) ; le mesh se
+ *   dessine où BIT_EXCLU est resté à zéro. Les deux bits sont remis à zéro APRÈS sur
+ *   ce rectangle. Une chaîne d'UN maillon garde le chemin de la tranche 1, au bit.
  * DETTE (tranche 4, avec les tuiles) : le partage de l'octet avec les ères — réduire
  * leurs étiquettes (A) ou une passe séparée (C) — et les slots LRU du § 13.
  *
@@ -62,6 +67,9 @@ import type { RegionTrait } from './types'
  */
 
 export const BIT_REGION = 0x40
+/** Le bit d'EXCLUSION d'une chaîne de régions (recoupe, tranche 2) : posé là où un
+ * maillon refuse le pixel ; le mesh se dessine où il est resté à zéro. */
+export const BIT_EXCLU = 0x20
 
 /** Sonde (`__encre.regions()`) : ce que le rendu des régions a réellement fait. */
 export const sondeRegions = {
@@ -76,6 +84,18 @@ export const sondeRegions = {
   /** Paires d'aperçu non frères (`encadrerPaire`) : éteintes, jamais fantômes. */
   pairesOrphelines: 0,
 }
+
+/**
+ * UN MORCEAU À RÉGION A-T-IL EXISTÉ DANS CETTE SESSION ? (garde tranche 2, mineur 2)
+ * Depuis la tranche 2, un document coupé se rouvre avec ses morceaux SANS le drapeau
+ * `?coupe=exacte` : les filets du rendu (`prerender`, extraction et pixel composite
+ * gardés, `main.ts`) s'arment au drapeau OU à la naissance du premier morceau
+ * (`poserRegionNee`). Collant : un filet de trop coûte une lecture, un filet de moins
+ * montre un trait entier. Ici, et pas dans `main.ts`, parce que le filet `prerender`
+ * est posé avant toute déclaration du module (zone morte, n°11) : un import, lui,
+ * est déjà initialisé.
+ */
+export const etatRegions = { vus: false }
 
 /**
  * SABOTAGE DE BANC (contre-preuve, `__encre.regionsSabotage`) : `sans-test` dessine
@@ -337,10 +357,177 @@ function preparerEventail(gl: WebGL2RenderingContext, r: Renderer, mesh: Contain
   return e.n
 }
 
+/**
+ * LE RECTANGLE UNITÉ (une chaîne, tranche 2) : quatre sommets (0,0)-(1,1) en
+ * éventail, posés UNE fois par contexte ; la matrice l'étire sur le rectangle des
+ * sommets du mesh — aucun tampon réécrit par frame.
+ */
+const quads = new WeakMap<WebGL2RenderingContext, { vao: WebGLVertexArrayObject; gen: number }>()
+function quadUnite(gl: WebGL2RenderingContext, p: Prog): WebGLVertexArrayObject | null {
+  const q = quads.get(gl)
+  if (q !== undefined && q.gen === generation) return q.vao
+  const vao = gl.createVertexArray()
+  const vbo = gl.createBuffer()
+  if (vao === null || vbo === null) return null
+  const vaoAvant = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null
+  const vboAvant = gl.getParameter(gl.ARRAY_BUFFER_BINDING) as WebGLBuffer | null
+  gl.bindVertexArray(vao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), gl.STATIC_DRAW)
+  gl.enableVertexAttribArray(p.aPos)
+  gl.vertexAttribPointer(p.aPos, 2, gl.FLOAT, false, 0, 0)
+  gl.bindVertexArray(vaoAvant)
+  gl.bindBuffer(gl.ARRAY_BUFFER, vboAvant)
+  quads.set(gl, { vao, gen: generation })
+  return vao
+}
+
+/** `M_TOTALE` (projection × monde × mesh, cf. `preparerEventail`) posée en uniforme,
+ * suivie de l'affine qui envoie le rectangle unité sur [x0, x1] × [y0, y1] — ou rien
+ * (`x1 < x0`) pour un éventail, déjà en px locaux. */
+function poserMatrice(gl: WebGL2RenderingContext, p: Prog, x0: number, y0: number, x1: number, y1: number): void {
+  const m = M_TOTALE
+  const rect = x1 >= x0
+  const sx = rect ? x1 - x0 : 1
+  const sy = rect ? y1 - y0 : 1
+  UM[0] = m.a * sx
+  UM[1] = m.b * sx
+  UM[2] = 0
+  UM[3] = m.c * sy
+  UM[4] = m.d * sy
+  UM[5] = 0
+  UM[6] = rect ? m.a * x0 + m.c * y0 + m.tx : m.tx
+  UM[7] = rect ? m.b * x0 + m.d * y0 + m.ty : m.ty
+  UM[8] = 1
+  gl.uniformMatrix3fv(p.uM, false, UM)
+}
+
+/** Le rectangle des sommets du mesh (px locaux, élargi d'un px), ou `null`. Le
+ * `bounds` d'une géométrie Pixi est en cache tant qu'elle ne change pas. */
+const RECT = { x0: 0, y0: 0, x1: 0, y1: 0 }
+function rectangleDuMesh(mesh: Container): typeof RECT | null {
+  const b = (mesh as unknown as { geometry?: { bounds?: { minX: number; minY: number; maxX: number; maxY: number } } }).geometry?.bounds
+  if (b === undefined || !(b.maxX >= b.minX) || !(b.maxY >= b.minY)) return null
+  RECT.x0 = b.minX - 1
+  RECT.y0 = b.minY - 1
+  RECT.x1 = b.maxX + 1
+  RECT.y1 = b.maxY + 1
+  return RECT
+}
+
+/** L'état GL d'un dessin de chaîne (comme `preparerEventail`) : programme, quad,
+ * rectangle du mesh (`RECT`), matrice. `null` si rien n'est dessinable. Aucune
+ * allocation : la passe est par frame et par morceau (garde tranche 2, mineur 3). */
+let quadCourant: WebGLVertexArrayObject | null = null
+function preparerChaine(gl: WebGL2RenderingContext, r: Renderer, mesh: Container): Prog | null {
+  const p = programme(gl)
+  if (p === null) return null
+  quadCourant = quadUnite(gl, p)
+  if (quadCourant === null || rectangleDuMesh(mesh) === null) return null
+  const g = (r as unknown as {
+    globalUniforms: { globalUniformData: { projectionMatrix: Matrix; worldTransformMatrix: Matrix; offset: { x: number; y: number } } }
+  }).globalUniforms.globalUniformData
+  M_MONDE.copyFrom(g.worldTransformMatrix)
+  M_MONDE.tx -= g.offset.x
+  M_MONDE.ty -= g.offset.y
+  M_TOTALE.copyFrom(g.projectionMatrix).append(M_MONDE).append(mesh.groupTransform)
+  gl.useProgram(p.prog)
+  gl.colorMask(false, false, false, false)
+  gl.disable(gl.DEPTH_TEST)
+  gl.depthMask(false)
+  gl.disable(gl.CULL_FACE)
+  gl.enable(gl.STENCIL_TEST)
+  return p
+}
+
+/** Le rectangle du mesh, dans les deux bits demandés, à l'opération posée. */
+function dessinerRectangle(gl: WebGL2RenderingContext, p: Prog): void {
+  poserMatrice(gl, p, RECT.x0, RECT.y0, RECT.x1, RECT.y1)
+  gl.bindVertexArray(quadCourant)
+  gl.drawArrays(gl.TRIANGLE_FAN, 0, 4)
+}
+
+/**
+ * ÉCRIT UNE CHAÎNE (k ≥ 2 maillons) : les deux bits à zéro sur le rectangle, puis
+ * pour chaque maillon la parité de son contour (BIT_REGION), l'exclusion là où elle
+ * contredit le côté gardé (BIT_EXCLU, sur le rectangle : « dedans » exclut tout ce
+ * qui est hors du contour), et la parité effacée. Vrai si c'est fait. Les éventails
+ * sont vérifiés AVANT tout dessin (un maillon sans éventail éteint le morceau, jamais
+ * à moitié) ; le second passage les relit en cache.
+ */
+function ecrireChaine(gl: WebGL2RenderingContext, r: Renderer, mesh: Container, region: RegionTrait): boolean {
+  const p = preparerChaine(gl, r, mesh)
+  if (p === null) return false
+  for (let m: RegionTrait | undefined = region; m !== undefined; m = m.suite) {
+    const e = eventail(gl, p, m)
+    if (e === null || e.n < 3) return false
+  }
+  gl.stencilFunc(gl.ALWAYS, 0, 0xff)
+  gl.stencilMask(BIT_REGION | BIT_EXCLU)
+  gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
+  dessinerRectangle(gl, p)
+  for (let m: RegionTrait | undefined = region; m !== undefined; m = m.suite) {
+    const e = eventail(gl, p, m)!
+    poserMatrice(gl, p, 1, 1, 0, 0)
+    gl.bindVertexArray(e.vao)
+    gl.stencilFunc(gl.ALWAYS, 0, 0xff)
+    gl.stencilMask(BIT_REGION)
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT)
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, e.n)
+    // La référence sert au test (bit de parité) ET à l'écriture (bit d'exclusion).
+    gl.stencilFunc(gl.EQUAL, m.dedans ? BIT_EXCLU : BIT_REGION | BIT_EXCLU, BIT_REGION)
+    gl.stencilMask(BIT_EXCLU)
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
+    dessinerRectangle(gl, p)
+    poserMatrice(gl, p, 1, 1, 0, 0)
+    gl.bindVertexArray(e.vao)
+    gl.stencilFunc(gl.ALWAYS, 0, 0xff)
+    gl.stencilMask(BIT_REGION)
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, e.n)
+  }
+  return true
+}
+
+/** APRÈS une chaîne : les deux bits remis à zéro sur le rectangle du mesh — ni la
+ * chaîne ni ses éventails ne servent ici. */
+function effacerChaine(gl: WebGL2RenderingContext, r: Renderer, mesh: Container): void {
+  const p = preparerChaine(gl, r, mesh)
+  if (p === null) return
+  gl.stencilFunc(gl.ALWAYS, 0, 0xff)
+  gl.stencilMask(BIT_REGION | BIT_EXCLU)
+  gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
+  dessinerRectangle(gl, p)
+}
+
 /** Le point local (px de dessin) est-il GARDÉ par la région ? Pair-impair, comme
  * le remplissage du stencil — le même contour, la même règle. */
 export function gardeParRegion(x: number, y: number, region: RegionTrait): boolean {
+  for (let m: RegionTrait | undefined = region; m !== undefined; m = m.suite) if (!gardeParMaillon(x, y, m)) return false
+  return true
+}
+
+/** La boîte de chaque contour, calculée une fois (le contour est immuable) : un point
+ * hors d'elle est hors du contour sans lire une arête (garde tranche 2, passe 2). */
+const boites = new WeakMap<Float32Array, Float32Array>()
+function boiteDe(p: Float32Array): Float32Array {
+  let b = boites.get(p)
+  if (b !== undefined) return b
+  b = new Float32Array([Infinity, Infinity, -Infinity, -Infinity])
+  for (let i = 0; i < p.length; i += 2) {
+    if (p[i]! < b[0]!) b[0] = p[i]!
+    if (p[i]! > b[2]!) b[2] = p[i]!
+    if (p[i + 1]! < b[1]!) b[1] = p[i + 1]!
+    if (p[i + 1]! > b[3]!) b[3] = p[i + 1]!
+  }
+  boites.set(p, b)
+  return b
+}
+
+function gardeParMaillon(x: number, y: number, region: RegionTrait): boolean {
   const p = region.poly
+  const b = boiteDe(p)
+  if (x < b[0]! || x > b[2]! || y < b[1]! || y > b[3]!) return !region.dedans
   const m = p.length / 2
   let n = 0
   for (let i = 0, j = m - 1; i < m; j = i++) {
@@ -364,6 +551,18 @@ function glDe(r: Renderer): WebGL2RenderingContext | undefined {
 export function encadrerRegion(mesh: Container, region: RegionTrait): void {
   const { avant, apres } = marqueurs(mesh, region, false)
   encadrer(mesh, avant, apres)
+  /**
+   * LES MARQUEURS AU zIndex MÊME DU MESH (tranche 2, la recoupe). Tous les morceaux
+   * d'un trait héritent de SON `order` (`allocateSplitOrders`) : après une recoupe,
+   * trois morceaux au moins partagent un créneau, et deux d'entre eux le même zIndex
+   * (le dehors d'avant et le dehors neuf). Avec des marqueurs à ±⅛, le tri du
+   * conteneur ENTRELAÇAIT leurs encadrements — le contour de l'un écrasait le test
+   * de l'autre, qui montrait son trait entier (mesuré : banc:coupe-disque). Au même
+   * zIndex, le tri (stable) garde l'ordre d'insertion : `encadrer` les a posés de
+   * part et d'autre du mesh, et le groupe reste CONTIGU quels que soient ses voisins.
+   */
+  avant.zIndex = mesh.zIndex
+  apres.zIndex = mesh.zIndex
 }
 
 /**
@@ -418,7 +617,10 @@ function marqueurs(
     // alors la région, pas le parent.
     ;(r as unknown as { renderTarget?: { ensureDepthStencil?(): void } }).renderTarget?.ensureDepthStencil?.()
     sauver(gl)
-    const n = aUnStencil(gl) ? preparerEventail(gl, r as Renderer, mesh, region) : 0
+    // Une CHAÎNE (recoupe, tranche 2) a son propre écrivain ; un maillon seul garde
+    // le chemin de la tranche 1, au bit.
+    const chaine = region.suite !== undefined
+    const n = !aUnStencil(gl) ? 0 : chaine ? (ecrireChaine(gl, r as Renderer, mesh, region) ? 1 : 0) : preparerEventail(gl, r as Renderer, mesh, region)
     if (n === 0) {
       // Sans stencil, le test serait ignoré : le parent ENTIER sortirait. Éteint.
       rendre(gl)
@@ -429,14 +631,18 @@ function marqueurs(
       gl.colorMask(false, false, false, false)
       return
     }
-    // Le bit remis à zéro sur l'emprise, puis la parité du contour : pair-impair.
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
-    gl.drawArrays(gl.TRIANGLE_FAN, 0, n)
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT)
-    gl.drawArrays(gl.TRIANGLE_FAN, 0, n)
+    if (!chaine) {
+      // Le bit remis à zéro sur l'emprise, puis la parité du contour : pair-impair.
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
+      gl.drawArrays(gl.TRIANGLE_FAN, 0, n)
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT)
+      gl.drawArrays(gl.TRIANGLE_FAN, 0, n)
+    }
     rendre(gl)
-    // Le test du mesh : le bit vaut la parité du contour ; le mesh n'écrit rien.
-    gl.stencilFunc(gl.EQUAL, region.dedans ? BIT_REGION : 0, BIT_REGION)
+    // Le test du mesh : le bit vaut la parité du contour (une chaîne : aucun maillon
+    // ne l'a exclu) ; le mesh n'écrit rien.
+    if (chaine) gl.stencilFunc(gl.EQUAL, 0, BIT_EXCLU)
+    else gl.stencilFunc(gl.EQUAL, region.dedans ? BIT_REGION : 0, BIT_REGION)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
     gl.stencilMask(0)
     if (sabotageRegions.sansTest) gl.disable(gl.STENCIL_TEST)
@@ -452,10 +658,13 @@ function marqueurs(
     if (eteint) poserMasque(gl, etat.masque)
     else {
       sauver(gl)
-      const n = preparerEventail(gl, r as Renderer, mesh, region)
-      if (n > 0) {
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
-        gl.drawArrays(gl.TRIANGLE_FAN, 0, n)
+      if (region.suite !== undefined) effacerChaine(gl, r as Renderer, mesh)
+      else {
+        const n = preparerEventail(gl, r as Renderer, mesh, region)
+        if (n > 0) {
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
+          gl.drawArrays(gl.TRIANGLE_FAN, 0, n)
+        }
       }
       rendre(gl)
     }

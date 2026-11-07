@@ -402,8 +402,10 @@ export interface TraitRec extends ObjetCommun {
 }
 
 /**
- * UN POCHOIR DE COUPE EXACTE (tranche 1 : une seule région par morceau ; la
- * recoupe, liste de régions en intersection, est la tranche 2).
+ * UN POCHOIR DE COUPE EXACTE — un maillon d'une CHAÎNE immuable (tranche 2) : le
+ * morceau garde l'INTERSECTION de tous les maillons (`suite` compris). Recouper un
+ * morceau pose un maillon neuf DEVANT sa chaîne, qu'il partage avec son frère :
+ * rien ne se dégrade à la n-ième coupe (`conception-coupe-exacte.md` § 3).
  */
 export interface RegionTrait {
   /** Le contour (x, y) en px de DESSIN, relatifs à `originX/originY` — l'unité et
@@ -412,6 +414,15 @@ export interface RegionTrait {
   poly: Float32Array
   /** Ce morceau garde-t-il l'intérieur du contour (vrai) ou l'extérieur ? */
   dedans: boolean
+  /** Les maillons d'avant (la région du morceau qu'on a recoupé) ; absent = un seul. */
+  suite?: RegionTrait
+}
+
+/** Les maillons d'une chaîne, du plus récent au plus ancien. */
+export function maillons(r: RegionTrait): RegionTrait[] {
+  const out: RegionTrait[] = []
+  for (let m: RegionTrait | undefined = r; m !== undefined; m = m.suite) out.push(m)
+  return out
 }
 
 /**

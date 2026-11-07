@@ -456,7 +456,9 @@ async function phaseV(j, page, cdp, tag, idP) {
 async function jouerSur(j, base, tag, temoin) {
   depliages = 0
   clicsRates = 0
-  const s = await ouvrir({ base, w: W, h: H, query: '?seed=1' })
+  // `BANC_COUPE=exacte` : le même banc sous le drapeau de la coupe exacte (le lasso des
+  // photos de T6 y croise les attentes par région).
+  const s = await ouvrir({ base, w: W, h: H, query: process.env.BANC_COUPE === 'exacte' ? '?seed=1&coupe=exacte' : '?seed=1' })
   const { page, cdp } = s
   const erreurs = []
   page.on('console', (m) => { if (m.type() === 'error') erreurs.push(m.text()) })

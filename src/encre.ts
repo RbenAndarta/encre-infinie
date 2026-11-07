@@ -120,8 +120,15 @@ export const ENCRE_MAGIE = 'ENCREDOC'
  * (son empreinte couvrait toute la région) : la version le fait dire « version
  * plus récente », la seule phrase qui donne la sortie (mettre à jour). Écrite
  * QUE s'il y a des originaux ; un fichier sans image garde sa version d'avant.
- * C'est aussi la plus haute que CE lecteur accepte. */
-export const ENCRE_VERSION = 3
+ *
+ * v4 (coupe exacte, tranche 2) = un trait peut porter une CHAÎNE DE RÉGIONS
+ * (`region`). Un lecteur v3 le relirait comme son parent ENTIER — l'encre doublée,
+ * puis réécrite sans la coupe (R9) : la version le fait REFUSER. Écrite QUE si le
+ * document porte un morceau de coupe exacte. C'est la plus haute que CE lecteur
+ * accepte. */
+export const ENCRE_VERSION = 4
+/** La version d'un fichier à ORIGINAUX d'images, sans morceau de coupe exacte. */
+const ENCRE_VERSION_ORIGINAUX = 3
 /** La version d'un fichier à objets non-traits, à canal d'opacité ou à bande à
  * plancher, SANS original d'image. */
 const ENCRE_VERSION_GENRES = 2
@@ -192,6 +199,14 @@ export interface EncreTraitMeta {
    * PRÉSENT, il fait écrire le fichier en v2, comme `plancher`.
    */
   plancherVerrou?: number
+  /**
+   * LA CHAÎNE DE RÉGIONS d'un morceau de coupe exacte (tranche 2), du maillon le
+   * plus récent au plus ancien : le contour en px de dessin relatifs à `ox/oy`
+   * (paires x, y — des flottants 32 bits, que le JSON rend au bit) et le côté
+   * gardé. Absente sur tout autre trait. PRÉSENTE, elle fait écrire le fichier en
+   * v4 (`ENCRE_VERSION`).
+   */
+  region?: Array<{ poly: number[]; dedans: boolean }>
 }
 
 /**
@@ -433,15 +448,20 @@ export interface EncreSource extends Partial<Record<CleMetaApi, unknown>> {
 
 /** Un objet à écrire : les points d'un trait, ou les anneaux d'un aplat, donnés tels quels.
  * `opa` (D2) : le canal d'opacité d'un trait doux, un flottant par point — écrit à la suite de ses points. */
+/** Un maillon de région tel que le moteur le tient (`RegionTrait`, sans la chaîne). */
+export interface EncreMaillon {
+  poly: Float32Array
+  dedans: boolean
+}
 export type EncreSourceObjet =
-  | (Omit<EncreTraitMeta, 'off' | 'n' | 'id' | 'opaOff'> & { points: Float32Array; opa?: Float32Array })
+  | (Omit<EncreTraitMeta, 'off' | 'n' | 'id' | 'opaOff' | 'region'> & { points: Float32Array; opa?: Float32Array; maillons?: EncreMaillon[] })
   | (Omit<EncreAplatMeta, 'off' | 'n' | 'id' | 'debuts'> & { anneaux: Float32Array; debuts: Uint32Array })
   | (Omit<EncreImageObjetMeta, 'id' | 'm'> & { m: Float64Array })
 
 /** Un objet relu : ses métadonnées validées + sa géométrie reliée (en VUE sur le tampon).
  * `opa` (D2) : le canal d'opacité d'un trait doux, en vue lui aussi (longueur vérifiée à la lecture, valeurs par `addStroke`). */
 export type EncreDocObjet =
-  | (EncreTraitMeta & { points: Float32Array; opa?: Float32Array })
+  | (Omit<EncreTraitMeta, 'region'> & { points: Float32Array; opa?: Float32Array; maillons?: EncreMaillon[] })
   | (EncreAplatMeta & { anneaux: Float32Array; debutsAnneaux: Uint32Array })
   | (Omit<EncreImageObjetMeta, 'm'> & { m: Float64Array })
 
@@ -552,7 +572,9 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
       metas.push({ ...stripPoints(s), id: i, off: taille, n: flottants.length })
       // Une bande à PLANCHER (A40) demande la v2, comme un canal d'opacité : un
       // lecteur v1 la relirait sans lui, en silence.
-      if (s.plancher !== undefined || s.plancherVerrou !== undefined) version = ENCRE_VERSION_GENRES
+      if (s.plancher !== undefined || s.plancherVerrou !== undefined) version = Math.max(version, ENCRE_VERSION_GENRES)
+      // Un morceau de COUPE EXACTE (tranche 2) : la v4, que les lecteurs d'avant refusent.
+      if (s.maillons !== undefined) version = ENCRE_VERSION
     } else {
       version = Math.max(version, ENCRE_VERSION_GENRES)
       metas.push({ ...stripAnneaux(s), id: i, off: taille, n: flottants.length })
@@ -569,7 +591,7 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     if (s.forme === undefined && meta.forme === undefined) {
       const opa = s.opa
       if (opa !== undefined && opa.length * 3 === s.points.length) {
-        version = ENCRE_VERSION_GENRES
+        version = Math.max(version, ENCRE_VERSION_GENRES)
         meta.opaOff = taille
         taille += opa.length * 4
         const q = new Uint8Array(opa.buffer, opa.byteOffset, opa.length * 4)
@@ -587,7 +609,7 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
   const imagesSrc = src.images ?? []
   const imagesMeta: EncreImageMeta[] = []
   for (const im of imagesSrc) {
-    version = ENCRE_VERSION
+    version = Math.max(version, ENCRE_VERSION_ORIGINAUX)
     imagesMeta.push({
       img: im.img, type: im.type, w: im.w, h: im.h, orientation: im.orientation, opaque: im.opaque, nom: im.nom,
       usages: [...im.usages], off: taille, n: im.octets.size,
@@ -732,7 +754,7 @@ function stripImage(
 }
 
 function stripPoints(
-  s: Omit<EncreTraitMeta, 'off' | 'n' | 'id' | 'opaOff'> & { points: Float32Array; opa?: Float32Array },
+  s: Omit<EncreTraitMeta, 'off' | 'n' | 'id' | 'opaOff' | 'region'> & { points: Float32Array; opa?: Float32Array; maillons?: EncreMaillon[] },
 ): Omit<EncreTraitMeta, 'off' | 'n' | 'id'> {
   const { order, layerId, groupId, nd, erase, alock, objLock, ox, oy, drawZoom, brush, color, alpha, locked } = s
   const m: Omit<EncreTraitMeta, 'off' | 'n' | 'id'> = {
@@ -752,6 +774,8 @@ function stripPoints(
   if (s.plancher !== undefined) m.plancher = s.plancher
   // Le PLANCHER DE VERROU (A62), au même régime.
   if (s.plancherVerrou !== undefined) m.plancherVerrou = s.plancherVerrou
+  // La CHAÎNE DE RÉGIONS (coupe exacte, tranche 2), au même régime.
+  if (s.maillons !== undefined) m.region = s.maillons.map((x) => ({ poly: Array.from(x.poly), dedans: x.dedans }))
   return m
 }
 
@@ -979,6 +1003,17 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
         opa = new Float32Array(buf.buffer, buf.byteOffset + base + oo, n / 3)
       }
     }
+    // LA CHAÎNE DE RÉGIONS (coupe exacte, tranche 2). Illisible, le FICHIER est
+    // refusé (R9, « refuser plutôt que perdre » — la base, elle, PRÉSERVE un tel
+    // enregistrement) : relu sans elle, le morceau montrerait son trait ENTIER (n°48),
+    // et l'écarter perdrait son encre en silence. Un trait (pas une bande) seulement.
+    let maillons: EncreMaillon[] | undefined
+    if (r.region !== undefined) {
+      maillons = maillonsLus(r.region)
+      if (maillons === undefined || booleen(r.erase)) {
+        throw new EncreErreur('corrompu', `Ce fichier porte un morceau de coupe exacte illisible (trait #${i}) — import refusé : relu sans sa région, il montrerait son trait entier.`)
+      }
+    }
     // LE PLANCHER d'une bande (A40) : un nombre fini ≥ 0, sur une bande — sinon
     // écarté et NOMMÉ, la bande mord alors tout son calque (comme tracée là).
     let plancher: number | undefined
@@ -1029,6 +1064,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       ...(opa !== undefined ? { opaOff: entier(r.opaOff, 0), opa } : {}),
       ...(plancher !== undefined ? { plancher } : {}),
       ...plancherVerrouLu(r, `trait #${i}`, noter),
+      ...(maillons !== undefined ? { maillons } : {}),
     })
   }
 
@@ -1350,6 +1386,21 @@ function metaSeule(s: EncreDocObjet): EncreStrokeMeta {
  * un objet sous Alpha Lock qui n'est pas une gomme ; sinon écarté et NOMMÉ : l'objet peint alors sur
  * tout son calque, comme posé là (leçon n°80). Une aide pour les trois genres.
  */
+/** Une chaîne de régions relue : au moins un maillon, chacun un contour d'au moins
+ * trois sommets finis (paires) et un côté booléen — sinon `undefined`. */
+function maillonsLus(v: unknown): EncreMaillon[] | undefined {
+  if (!Array.isArray(v) || v.length === 0) return undefined
+  const out: EncreMaillon[] = []
+  for (const m of v) {
+    const poly = (m as { poly?: unknown } | null)?.poly
+    const dedans = (m as { dedans?: unknown } | null)?.dedans
+    if (!Array.isArray(poly) || poly.length < 6 || poly.length % 2 !== 0 || typeof dedans !== 'boolean') return undefined
+    if (!poly.every((x) => typeof x === 'number' && Number.isFinite(x))) return undefined
+    out.push({ poly: Float32Array.from(poly as number[]), dedans })
+  }
+  return out
+}
+
 function plancherVerrouLu(r: Record<string, unknown>, quoi: string, noter: (msg: string) => void): { plancherVerrou?: number } {
   if (r.plancherVerrou === undefined) return {}
   const p = r.plancherVerrou
