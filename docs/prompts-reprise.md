@@ -1,5 +1,21 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎯 2026-11-07 (~13:00) — GOAL « PRODUIT FINI » (suite) : 6 tranches de plus — pointe vague10-theme = 5aca450 ; 4180 = 5aca450. Compte changé à 10:00 (les agents avaient atteint la limite hebdo de l'ancien compte, relancés)
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 07/11 13:00 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
+>
+> **Intégré (07/11)** : coupe exacte tranche 2 persistance/recoupe (fcbb7ac), P1 encre sous la pointe dès la 1re image (bc4feaa), bancs BR1 + V déterministes (793b48f, StreamLine 0 au banc), ColorDrop T6a « Continuer à remplir » (7cacf7d, garde 2 passes : doigt fantôme + second doigt), calque-image T7a export PNG des photos (5aca450, garde 5 passes : cache de tuiles borné sans frame, repeinture comme le ticker).
+>
+> **EN VOL (worktrees, rien de committé)** :
+> - `colordrop` → T6b SwatchDrop : garde = 1 MAJEUR (tap de pastille pendant un calcul abandonnait le remplissage) + mineurs tranchés (lot au début du dépôt seulement, relâché sur le panneau estompé = annulé, couleurContinuer = couleur du dernier dépôt) + dette banc A (redépôt sous charge). Puis T6c (réglage au maintien sur un aplat ; sur une LIGNE option (a) + toast « Ligne : recoloration, sans seuil », (b) en dette), patch prêt au scratchpad colordrop/t6c.
+> - `a39` → coupe exacte 2-bis : garde = 3 BLOQUANTS de coût en zoom profond (interpolation et arêtes à découper à la boîte du lasso + plafond nommé ; grille sur cellules TRAVERSÉES) + M1 centerlineFor, M2 bouts plats, M3 double marge de boiteDeRegion, M4.
+> - `a89b` (branche `degrade`) → Dégradé G0 : garde = 1 BLOQUANT (valeur inconnue DANS un dégradé = version future → préserver + écriture coupée, pas « gardé uni ») + 2 mineurs (compteur à l'import, Object.freeze). G1a découpé en G1a-1 (de près, opaque, repli uni nommé > 2²⁰ px) / G1a-2 (zoom profond). Condition : G1 hors 4180 avant G5. Questions § 10 : défauts entre crochets.
+> - `t4` → T7b-1 (SVG des photos) — conception `scratchpad/t4/t7b-conception.md`, décisions § 9 (profonds exclus nommés, CMJN refusé, grand PNG sous-échantillonné, defs+use, manquante omise).
+>
+> **Dettes nouvelles** : A94 (traits profonds faux dans l'export vectoriel) ; prémisse d'image-lointain (forcer la cuisson de la case photo) ; banc-aplat-document 3 oracles périmés (bandeau résumé) ; accroc possible au début d'un pincement armé (ColorDrop) ; ColorDrop (b) recoloration étendue aux traits connexes.
+>
+> **Ensuite** : T7b-2 (PDF), T8-T9 image, ColorDrop T7-T9, coupe exacte 3-6, Dégradé G1→G9, interface (barres à deux étages, Galerie, Texte, Guides, Ajustements…), constats, vrai Chrome, dossier de gate.
+
 > # 🎯 2026-11-07 (~03:30) — GOAL « PRODUIT FINI » (suite) : 13 tranches intégrées depuis le 06/11 — pointe vague10-theme = da1ba31 ; 4180 = da1ba31. AGENTS EN PAUSE (limite d'usage, reprise ~05:30)
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 07/11 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »

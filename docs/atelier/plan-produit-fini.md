@@ -21,15 +21,15 @@ de route : modules mélangés) — toujours depuis un worktree figé.
 
 | # | Chantier | État |
 |---|---|---|
-| A1 | Calque-image T4 — la photo dans le champ lointain | FAIT (5c1ef12) ; T5 cd0407e, T6 e10bd01, A91, A92 faits ; T7 en cours |
-| A2 | Calque-image T5 — le geste d'insertion (Actions › Ajouter, dépôt, ⌘V) | après T4 |
+| A1 | Calque-image T4 — la photo dans le champ lointain | FAIT (5c1ef12) ; T5 cd0407e, T6 e10bd01, A91, A92, T7a 5aca450 faits ; T7b en cours |
+| A2 | Calque-image T5 — le geste d'insertion (Actions › Ajouter, dépôt, ⌘V) | FAIT (cd0407e) |
 | A3 | A89b — ordre entre champs de nœud (régime exact) | FAIT (3206932) ; A90 FAIT (4da83ae) ; garde tuiles 21d0127 |
 | A4 | A39 — mesure dans le moteur, puis remède borné OU coupe exacte (R4-slots, `conception-coupe-exacte.md` § 9, tranches 1-6) — ferme aussi A84 tranche 2 | en cours (agent a39) |
-| A5 | ColorDrop T4 (patch rangé `docs/atelier/en-attente/` + 4 points de la garde) puis T5-T9 | T4 FAIT (7ea3e98, 07/11 : geste + persistance, 9 passes de garde) ; T5-T9 ensuite |
-| A6 | P1 — encre sous la pointe dès la 1re image | |
+| A5 | ColorDrop T4 (patch rangé `docs/atelier/en-attente/` + 4 points de la garde) puis T5-T9 | T4 FAIT (7ea3e98), T5 (71fa102), T6a (7cacf7d) ; T6b-T6c en garde ; T7-T9 ensuite |
+| A6 | P1 — encre sous la pointe dès la 1re image | FAIT (bc4feaa) |
 | A7 | Calque-image T6 transformer, T7 export, T8 calquer (référence flottante), T9 aplatir | |
 | A8 | Interface : Sélection et Transformation à deux étages → Galerie plein écran → Texte → Guides → Ajustements → onglets d'Actions à icônes → QuickMenu → toast en pilule → Infos du canvas → Contrôles gestuels | |
-| A9 | Outil Dégradé G0-G9 (`docs/remplissage/` ou spec d76aa5b) | |
+| A9 | Outil Dégradé G0-G9 (`docs/degrade/spec.md`) | G0 en garde (agent a89b) |
 | A10 | Constats ouverts du tri (`constats.md`) : chaque MAJEUR fermé, chaque mineur corrigé ou accepté nommément | |
 | A10 bis | A90 (soupçon, 06/11) : encre invisible après un aller-retour de zoom loin de l'origine — rejouer à la molette en vrai Chrome, bissecter | |
 | A11 | Tous les outils joués en vrai Chrome (×1, ≥ ×10¹², vue dense), console propre, aucun bouton mort | |
