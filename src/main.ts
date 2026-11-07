@@ -10101,6 +10101,16 @@ let liveDynSec = ''
 let liveBrush: BrushOptions = { size: 6, thinning: 0.35, streamline: 0.35, simulatePressure: true }
 let liveAlpha = 1
 /**
+ * P1 — LE PLANCHER DES FUSEAUX des traits neufs, en px de dessin : un point de
+ * 1,5 px de large au posé, visible dès la première image. Mesuré par
+ * `banc:premiere-image` (headless, dpr 1, 72 cas) : à 0,75, le posé seul
+ * assombrit d'au moins 40 au minimum 5 px sous la pointe ; à 0,5, 1 px au pire
+ * — trop juste. Le plus petit des deux qui tienne avec de la marge : plus il est
+ * petit, plus le départ reste pointu au zoom.
+ */
+const PLANCHER_FUSEAU = 0.75
+
+/**
  * La brosse du trait EN COURS répond-elle à la pression ? FIGÉ au posé, avec le
  * reste du profil (`liveBrush`, `liveAlpha`) — `makeBrush` le remonte.
  *
@@ -10175,6 +10185,9 @@ function makeBrush(pointerType: string, pour?: ToolKind): {
       thinning: dyn && p.thinning === 0 ? p.thinningBrosse : p.thinning,
       simulatePressure: dyn ? false : p.pressureOn ? pointerType !== 'pen' : false,
       echantillonnage: 2,
+      // P1 — l'encre sous la pointe dès la première image : le fuseau de départ
+      // part de `PLANCHER_FUSEAU` px de rayon (cf. `BrushOptions.plancherFuseau`).
+      plancherFuseau: PLANCHER_FUSEAU,
     },
     alpha: p.alpha,
     pressureOn: p.pressureOn,
@@ -10238,8 +10251,10 @@ function brosseSynthetique(b: BrushOptions, ferme: boolean): BrushOptions {
    * seul porteur de la version 2.
    */
   let base = b
-  if (b.echantillonnage !== undefined) {
-    const { echantillonnage: _, ...reste } = b
+  if (b.echantillonnage !== undefined || b.plancherFuseau !== undefined) {
+    // Le plancher des fuseaux (P1) suit l'échantillonnage : propriété du geste
+    // de la main, pas d'un générateur — la forme garde sa géométrie d'avant.
+    const { echantillonnage: _, plancherFuseau: __, ...reste } = b
     base = reste
   }
   const sansSim = base.simulatePressure ? { ...base, simulatePressure: false } : base

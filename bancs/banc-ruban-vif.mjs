@@ -252,6 +252,11 @@ function lisse(M, pts, hz, streamline) {
 /** Points vus par la frame `f`, `k` points par frame. */
 const vus = (f, phase, N, k) => Math.min(N, 1 + phase + k * f)
 
+/** Les options de VERSION 2 d'un trait neuf de la main, telles que `makeBrush`
+ * les pose : l'échantillonnage, et le plancher des fuseaux (P1), lu dans
+ * `main.ts` au début du banc. */
+const V2 = { echantillonnage: 2, plancherFuseau: 0 }
+
 /** Les cinq points que `deuxPointsPresses` (tessellate.ts) donne à deux points
  * bruts — l'expression de `lrp`, pression interpolée. Sert à prouver que la
  * seule différence d'une frame à deux points est la pression rendue. */
@@ -497,8 +502,8 @@ async function aerographe(j, T, toutes) {
   const tA = [], tS = []
   for (const taille of [aero.def, 120]) {
     for (const stylet of [true, false]) {
-      const o = { ...optionsVives(aero, taille, stylet), couverture: aero.couverture, echantillonnage: 2 }
-      const oS = { ...optionsVives(stylo, stylo.def, stylet), echantillonnage: 2 }
+      const o = { ...optionsVives(aero, taille, stylet), couverture: aero.couverture, ...V2 }
+      const oS = { ...optionsVives(stylo, stylo.def, stylet), ...V2 }
       const rendu = { durete: aero.couverture.durete, plafond: 1, accumulation: 1 }
       const Rc = corps(o, stylet ? PRESSION : 0.5)
       for (const forme of ['droite', 'crochet', 's', 'v']) for (const L of [60, 180]) for (const v of [800, 2500]) {
@@ -595,7 +600,7 @@ async function aerographe(j, T, toutes) {
   const queueMax = (sansBlocs) => {
     let pire = 0
     for (const forme of ['s', 'crochet', 'v']) {
-      const o = { ...optionsVives(aero, aero.def, true), couverture: aero.couverture, echantillonnage: 2 }
+      const o = { ...optionsVives(aero, aero.def, true), couverture: aero.couverture, ...V2 }
       const rendu = { durete: 0, plafond: 1, accumulation: 1 }
       const pts = lisse(T.arbre, geste(forme, 1500, 1200, true), 120, o.streamline)
       let precEl = null
@@ -659,6 +664,11 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
 
   /* ── prémisses de câblage ── */
   const main = readFileSync(join(RACINE, 'src/main.ts'), 'utf8')
+  // P1 — le PLANCHER DES FUSEAUX que `makeBrush` pose sur tout trait neuf de la
+  // main : les rejeux « version 2 » rejouent la brosse de PRODUCTION, donc avec
+  // lui (absent de la base : 0, la géométrie d'avant).
+  const mPlancher = main.match(/^const PLANCHER_FUSEAU = ([0-9.]+)$/m)
+  V2.plancherFuseau = mPlancher ? Number(mPlancher[1]) : 0
   const studio = readFileSync(join(RACINE, 'src/brushstudio.ts'), 'utf8')
   const vifs = (main.match(/tessellateStroke\(livePoints[^)]*\)/g) ?? [])
   j.cas('prémisse : le ruban vif est tessellé EN MODE VIF, et c’est le seul tessellage de livePoints (main.ts)',
@@ -669,10 +679,14 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     cablage ? 'câblage relu' : 'A BOUGÉ — options du banc à revoir', cablage)
   const pad = studio.includes('tessellateStroke(courber(e.pts, pressureOn, tau), brush, e === essaiEnCours)')
   j.cas('prémisse : l’essai EN COURS du bloc d’essai (Brush Studio) est tessellé en mode vif', 'présent', pad ? 'présent' : 'ABSENT', pad)
-  const v2 = main.includes('      echantillonnage: 2,\n    },') && main.includes('lisserPas(etatLissage, px, py, tMs, tauTrait)') &&
+  const v2 = main.includes('      echantillonnage: 2,\n') && main.includes('lisserPas(etatLissage, px, py, tMs, tauTrait)') &&
     main.includes('tauTrait = liveBrush.echantillonnage === 2 ? tauLissage(liveBrush.streamline) : 0')
   j.cas('prémisse : un trait de la main porte `echantillonnage: 2` (makeBrush), lissé à la saisie par `lisserPas` au τ de son StreamLine (ingerer, posé)',
     'câblage relu', v2 ? 'câblage relu' : 'A BOUGÉ — le rejeu v2 du banc est à revoir', v2)
+  const plancherCable = mPlancher !== null && main.includes('      plancherFuseau: PLANCHER_FUSEAU,\n')
+  j.cas('prémisse : un trait de la main porte le plancher des fuseaux (P1, makeBrush) — rejoué tel quel par les cas v2',
+    'câblage relu, plancher > 0', plancherCable ? `câblage relu · plancher ${V2.plancherFuseau}` : 'A BOUGÉ — le rejeu v2 du banc est à revoir',
+    plancherCable && V2.plancherFuseau > 0)
   const toutes = brosses()
   const effilees = toutes.filter((d) => d.taperStart > 0 || d.taperEnd > 0)
   // 17 depuis D1 du moteur de brosses : l'Aérographe (sans fuseau, cf. (A) en fin de banc).
@@ -690,7 +704,7 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     for (const taille of [...new Set([d.def, Math.min(GRANDE_TAILLE, d.max)])]) {
       for (const stylet of [true, false]) {
         const o = optionsVives(d, taille, stylet)
-        const o2 = { ...o, echantillonnage: 2 }
+        const o2 = { ...o, ...V2 }
         const Rc = corps(o, stylet ? PRESSION : 0.5)
         const disque = Math.PI * Rc * Rc
         for (const forme of FORMES) for (const L of LONGUEURS) for (const v of VITESSES) {
@@ -899,7 +913,7 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     const Rc = corps(oo, b.stylet ? PRESSION : 0.5)
     const grid = grilleDe(pts, b.taille, Rc)
     const cellD = (grid.h * grid.h) / (Math.PI * Rc * Rc)
-    const v2 = rejeu(T.sansFermeture, lisse(T.arbre, p240, 240, oo.streamline), { ...oo, echantillonnage: 2 }, b.phase, 4, grid, true)
+    const v2 = rejeu(T.sansFermeture, lisse(T.arbre, p240, 240, oo.streamline), { ...oo, ...V2 }, b.phase, 4, grid, true)
     const v1 = rejeu(T.sansFermeture, p240, oo, b.phase, 4, grid, true)
     return v2.fantome * cellD <= v1.fantome * cellD + EPS_DISQUE
   }
@@ -911,10 +925,14 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
   j.cas(`(F) v2 — à 240 Hz (même lissage que la version 1) : encre fantôme ≤ version 1 + ${EPS_DISQUE} disque, sur chaque rejeu (${bilan.length}) hors ceux de la règle de fermeture (dette ci-dessous)`, '0 rejeu au-dessus',
     `${autres240.length} au-dessus${autres240.length ? ' — ' + autres240.slice(0, 3).map((b) => `${b.cfg} : ${disq(b.fV240)} contre ${disq(b.fA240)}`).join(' ; ') : ''} · pire v2 ${disq(p240.fV240)} (${p240.cfg}), pire version 1 ${disq(p240A.fA240)}`,
     autres240.length === 0)
-  j.cas('(F) v2 — à 240 Hz, la règle de FERMETURE fait pulser la tête du ruban vif (rejeux attribués : règle neutralisée des deux côtés, ils retombent à la version 1 + ε)',
+  // RECLASSÉ (P1, 07/11) : avec le plancher des fuseaux, la tête du ruban vif
+  // part d'une goutte de `m` de rayon et le crochet de la Plume d'encrage ne la
+  // fait plus pulser au-delà de la version 1 + ε (0 rejeu, contre 1 — 0,071
+  // disque — sur 4da83ae). Le cas garde la mesure : il redeviendrait rouge.
+  j.cas('(F) v2 — à 240 Hz, la règle de FERMETURE ne fait plus pulser la tête du ruban vif au-delà de la version 1 + ε (ex-dette A38-fermeture-vif, soldée par le plancher des fuseaux)',
     '0 rejeu au-dessus de la version 1',
     `${ferm240.length} rejeu(x)${ferm240.length ? ' — ' + ferm240.map((b) => `${b.cfg} : ${disq(b.fV240)} contre ${disq(b.fA240)}`).join(' ; ') : ''} · préexistant, plus fort en version 1 (garde, 792 boucles : 93 au-dessus de 0,05 disque, pire 0,743) · remède (a′) refusé, cf. (B)`,
-    ferm240.length === 0, { dette: 'A38-fermeture-vif' })
+    ferm240.length === 0)
   j.cas(`(F) v2 — à 240 Hz, aucun rejeu au-dessus de ${SEUIL_FANTOME} disque là où la version 1 n’y était pas`, '0', `${neuf240.length}`, neuf240.length === 0)
   const excV = bilan.filter((b) => b.fV > b.fA + EPS_DISQUE)
   const neufV = bilan.filter((b) => b.fV > SEUIL_FANTOME && b.fA <= SEUIL_FANTOME)
@@ -926,7 +944,7 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     const oo = optionsVives(b.d, b.taille, b.stylet)
     const Rc = corps(oo, b.stylet ? PRESSION : 0.5)
     const grid = grilleDe(pts, b.taille, Rc)
-    const r = rejeu(T.arbre, lisse(Tcale, pts, 120, oo.streamline), { ...oo, echantillonnage: 2 }, b.phase, 2, grid, true)
+    const r = rejeu(T.arbre, lisse(Tcale, pts, 120, oo.streamline), { ...oo, ...V2 }, b.phase, 2, grid, true)
     if ((r.fantome * grid.h * grid.h) / (Math.PI * Rc * Rc) > b.fA + EPS_DISQUE) excCale++
   }
   const nbPire = bilan.filter((b) => b.fA > b.fV + EPS_DISQUE).length
@@ -992,7 +1010,7 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
   for (const d of effilees) {
     for (const taille of [...new Set([d.def, Math.min(GRANDE_TAILLE, d.max)])]) for (const stylet of [true, false]) for (const R of [15, 25, 60]) for (const tours of [0.9, 1]) for (const v of [800, 2500]) {
       const o = optionsVives(d, taille, stylet)
-      const o2 = { ...o, echantillonnage: 2 }
+      const o2 = { ...o, ...V2 }
       const Rc = corps(o, stylet ? PRESSION : 0.5)
       const pts = boucle(R, tours, v, stylet, 240)
       const pl = lisse(T.arbre, pts, 240, o.streamline)
@@ -1026,7 +1044,7 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     const Rc = corps(oo, b.stylet ? PRESSION : 0.5)
     const grid = grilleDe(pts, b.taille, Rc)
     const c = (grid.h * grid.h) / (Math.PI * Rc * Rc)
-    const rf = rejeu(T.v2fuseau, lisse(T.arbre, geste(b.forme, b.v, b.L, b.stylet, 240), 240, oo.streamline), { ...oo, echantillonnage: 2 }, b.phase, 4, grid, true)
+    const rf = rejeu(T.v2fuseau, lisse(T.arbre, geste(b.forme, b.v, b.L, b.stylet, 240), 240, oo.streamline), { ...oo, ...V2 }, b.phase, 4, grid, true)
     b.aF = rf.ajout * c
     b.fF = rf.fantome * c
   }
@@ -1106,7 +1124,7 @@ await jouer('RUBAN VIF ET RELÂCHÉ — encre fantôme, ruban ≡ HEAD, trait fi
     j.note(`— (d) ${d.title} ${taille} · stylet · droite 120 px · 800 px/s · phase 0 : demi-largeur à x = +${dx} px du point de pose, frame par frame (corps ${corps(o, PRESSION).toFixed(2)} px)`)
     j.note('   frame  pts |  base | arbre vif | 1er jet | 2e jet | v2 vif')
     const w = (g) => coupe(g, 200 + dx).toFixed(2).padStart(6)
-    const o2 = { ...o, echantillonnage: 2 }
+    const o2 = { ...o, ...V2 }
     const pl = lisse(T.arbre, pts, 120, o.streamline)
     for (let f = 0; f < 12; f++) {
       const nv = vus(f, 0, pts.length, 2)

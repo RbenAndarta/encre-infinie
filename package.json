@@ -34,6 +34,7 @@
     "banc:reference": "node bancs/banc-reference-composite.mjs",
     "banc:tap": "node bancs/banc-tap-effile.mjs",
     "banc:ruban-vif": "node bancs/banc-ruban-vif.mjs",
+    "banc:premiere-image": "node bancs/banc-premiere-image.mjs",
     "banc:gomme-plateau": "node bancs/banc-gomme-plateau.mjs",
     "banc:filet-toast": "node bancs/banc-filet-toast.mjs",
     "banc:porte-aide": "node bancs/banc-porte-aide.mjs",

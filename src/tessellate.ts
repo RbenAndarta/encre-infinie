@@ -339,6 +339,35 @@ export interface BrushOptions {
    * relit plus.
    */
   echantillonnage?: 2
+  /**
+   * ═══ LE PLANCHER DES FUSEAUX (P1, « l'encre sous la pointe dès la première
+   * image ») — rayon MINIMAL du fuseau de DÉPART, en px de dessin (avant le
+   * Thickness Lock) ═══
+   *
+   * ABSENT (ou ≤ 0) : la géométrie d'avant, AU BIT. Mesuré par
+   * `banc:premiere-image` sur 4da83ae : aux cinq brosses dont la pointe de
+   * fuseau vaut 0 (Stylo, Pinceau, Plume d'encrage, Plume calligraphique,
+   * Pinceau souple), le POSÉ seul ne montre rien (rayon 0,05 au point de pose),
+   * et à la SOURIS (un échantillon par image) rien non plus tant que le trait n'a
+   * pas QUATRE points : à deux points les deux bouts sont pincés (fuseau de
+   * départ ET fuseau de fin du ruban vif), à trois le point du milieu n'est
+   * qu'un contrôle de la spline — trois images sans encre sous la pointe.
+   *
+   * Présent : la rampe de DÉPART part de `m = min(corps, plancherFuseau)` — la
+   * pointe de fuseau (`taperTip`) relevée à `m / corps` quand c'est plus large,
+   * pour le départ seulement (`pointeDepartPlancher`) ; le corps et le fuseau de
+   * fin ne sont pas touchés. Sur le ruban vif ET sur le trait posé (une seule
+   * écriture, `buildProfile`) : l'encre montrée à une image est dans le trait
+   * fini (aucune encre fantôme), et le départ reste effilé — il part d'une goutte
+   * de `2 × plancher` de large au lieu d'un cheveu (détails et mesures au site).
+   *
+   * PERSISTÉ comme `echantillonnage` (propriété de ce qui a produit le trait),
+   * posé par le seul `makeBrush` (le geste de la main et l'essai du Studio),
+   * retiré des tracés synthétisés (`brosseSynthetique`) ; un morceau découpé
+   * l'hérite sans dommage (ses rayons sont bakés). Lu à un seul site, et en
+   * VERSION 2 seulement (`echantillonnage: 2`) : ailleurs il est ignoré.
+   */
+  plancherFuseau?: number
 }
 
 /**
@@ -1550,10 +1579,20 @@ function rayonCorps(p: number, opts: BrushOptions): number {
  * deux rampes : `(r·a)·b` et `r·(a·b)` diffèrent d'un ulp, et la boucle de
  * `buildProfile` garde ainsi ses bits. `rampes(1, …)` rend le multiplicateur.
  */
-function rampes(r: number, parcouru: number, total: number, tStart: number, tEnd: number, pointe: number): number {
+function rampes(
+  r: number,
+  parcouru: number,
+  total: number,
+  tStart: number,
+  tEnd: number,
+  pointe: number,
+  /** La pointe du fuseau de DÉPART seulement (P1, plancher des fuseaux) ; par
+   * défaut la même que celle de fin — l'expression d'avant, au bit. */
+  pointeDepart = pointe,
+): number {
   if (tStart > 0 && parcouru < tStart) {
     const t = parcouru / tStart
-    r *= pointe + (1 - pointe) * t * (2 - t)
+    r *= pointeDepart + (1 - pointeDepart) * t * (2 - t)
   }
   if (tEnd > 0) {
     const rem = total - parcouru
@@ -1563,6 +1602,16 @@ function rampes(r: number, parcouru: number, total: number, tStart: number, tEnd
     }
   }
   return r
+}
+
+/**
+ * P1 — LA POINTE DU FUSEAU DE DÉPART sous le plancher des fuseaux : la rampe de
+ * départ part de `min(corps, plancher)` au lieu de `pointe × corps` quand c'est
+ * plus large (cf. `BrushOptions.plancherFuseau`).
+ */
+function pointeDepartPlancher(pointe: number, corps: number, plancher: number): number {
+  const p = plancher >= corps ? 1 : plancher / corps
+  return p > pointe ? p : pointe
 }
 
 /**
@@ -2071,6 +2120,10 @@ function buildProfile(
    * ne dépend que de SON abscisse et du premier point.
    */
   let r0Depart = 0
+  // Une sémantique par version (leçon n°66) : le plancher n'existe qu'avec
+  // l'échantillonnage v2, le seul que `makeBrush` lui associe ; sur un trait
+  // d'avant, il est ignoré et la géométrie reste celle d'avant, au bit.
+  const plancherF = v2 ? (opts.plancherFuseau ?? 0) : 0
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
     // Le lissage de `getStrokePoints` a tourné sur les coordonnées d'ORIGINE,
@@ -2088,7 +2141,35 @@ function buildProfile(
     // Corps puis rampes des fuseaux : les expressions d'avant la tranche A28,
     // extraites sans changer une opération (cf. `rayonCorps`, `rampes`).
     const parcouru = p.runningLength - arc0
-    let r = rampes(rayonCorps(pressure, opts), parcouru, total, tStart, tEnd, pointe)
+    const corps = rayonCorps(pressure, opts)
+    /**
+     * P1 — le PLANCHER DES FUSEAUX (cf. `BrushOptions.plancherFuseau`) : la rampe
+     * de DÉPART part de `m = min(corps, plancher)` — exactement une pointe de
+     * fuseau (`taperTip`) relevée à `m / corps`. Absent : l'appel d'avant, au bit.
+     *
+     * POURQUOI LA POINTE, et pas un plancher posé sur le rayon : la rampe à
+     * pointe reste CONCAVE (`a + (1 − a)·t(2 − t)`), et la borne `r ≤ r₀ + s` aussi
+     * — leur minimum l'est, le contour du départ n'a ni cassure ni cou. Mesuré par
+     * `banc:harmonie` A38-1a (crans du départ, témoin 18 sur 99 traits) : un
+     * `max(r, m)` y laissait 42 crans, une somme quadratique pondérée 40 (creux
+     * 0,56 px), un maximum lisse 42 (creux 0,66) — tout plancher posé APRÈS la
+     * rampe fait un genou CONVEXE là où elle le croise.
+     *
+     * LE DÉPART SEULEMENT : la pointe du fuseau de FIN n'est pas touchée. Au bout
+     * VIF du ruban (le fuseau de fin, qui suit la pointe), un plancher montrait sa
+     * tête à chaque image hors du trait fini dans les crochets rapides — la spline
+     * du posé coupe le coin là où la dernière image s'arrêtait (`banc:ruban-vif`
+     * (F) v2 à 240 Hz, Stylo bille 2,5 : jusqu'à 0,380 disque d'encre fantôme
+     * contre 0,230 en version 1, 16 rejeux au-dessus).
+     *
+     * Le prix, nommé : `r₀ = m`, et la borne `r ≤ m + s` laisse les disques
+     * suivants border le point de pose en arrière jusqu'à `m` (le disque de pose
+     * lui-même) — le départ est une goutte de `2m` de large au lieu d'un cheveu,
+     * puis la rampe à 45° au plus, comme avant.
+     */
+    let r = plancherF > 0
+      ? rampes(corps, parcouru, total, tStart, tEnd, pointe, pointeDepartPlancher(pointe, corps, plancherF))
+      : rampes(corps, parcouru, total, tStart, tEnd, pointe)
     if (v2) {
       if (i === 0) r0Depart = r
       else if (r > r0Depart + parcouru) r = r0Depart + parcouru
@@ -2201,14 +2282,28 @@ function buildProfile(
     const la1 = pts[a1]!.runningLength - arc0
     const lb1 = pts[b1]!.runningLength - arc0
     const w = (sP - (la0 + lb0) / 2) / ((la1 + lb1) / 2 - (la0 + lb0) / 2)
-    const g0 = (rampes(1, la0, total, tStart, tEnd, pointe) + rampes(1, lb0, total, tStart, tEnd, pointe)) / 2
-    const g1 = (rampes(1, la1, total, tStart, tEnd, pointe) + rampes(1, lb1, total, tStart, tEnd, pointe)) / 2
+    // P1 : la pointe de départ du plancher, lue au corps de l'échantillon `k`
+    // pour le multiplicateur, au corps de chaque échantillon pour l'enveloppe —
+    // les mêmes rampes que la boucle ; absent, la pointe d'avant (au bit). Lue
+    // seulement si l'une des quatre abscisses tombe dans le fuseau de départ —
+    // `rampes` n'y lit `pointeDepart` que sous `parcouru < tStart` : ailleurs le
+    // résultat est le même au bit, sans rejouer la pression (`pressionEn` est
+    // O(k), et ce site passe à chaque tessellation d'un trait fini long).
+    const pdP = plancherF > 0 && (la0 < tStart || lb0 < tStart || la1 < tStart || lb1 < tStart)
+      ? pointeDepartPlancher(pointe, rayonCorps(pressionEn(pts, k, opts), opts), plancherF)
+      : pointe
+    const g0 = (rampes(1, la0, total, tStart, tEnd, pointe, pdP) + rampes(1, lb0, total, tStart, tEnd, pointe, pdP)) / 2
+    const g1 = (rampes(1, la1, total, tStart, tEnd, pointe, pdP) + rampes(1, lb1, total, tStart, tEnd, pointe, pdP)) / 2
     const g = g0 + (g1 - g0) * w
     if (g < 1) {
-      const e0 = (rampes(rayonCorps(pressionEn(pts, a0, opts), opts), la0, total, tStart, tEnd, pointe) +
-        rampes(rayonCorps(pressionEn(pts, b0, opts), opts), lb0, total, tStart, tEnd, pointe)) / 2
-      const e1 = (rampes(rayonCorps(pressionEn(pts, a1, opts), opts), la1, total, tStart, tEnd, pointe) +
-        rampes(rayonCorps(pressionEn(pts, b1, opts), opts), lb1, total, tStart, tEnd, pointe)) / 2
+      const ca0 = rayonCorps(pressionEn(pts, a0, opts), opts)
+      const cb0 = rayonCorps(pressionEn(pts, b0, opts), opts)
+      const ca1 = rayonCorps(pressionEn(pts, a1, opts), opts)
+      const cb1 = rayonCorps(pressionEn(pts, b1, opts), opts)
+      const e0 = (rampes(ca0, la0, total, tStart, tEnd, pointe, plancherF > 0 ? pointeDepartPlancher(pointe, ca0, plancherF) : pointe) +
+        rampes(cb0, lb0, total, tStart, tEnd, pointe, plancherF > 0 ? pointeDepartPlancher(pointe, cb0, plancherF) : pointe)) / 2
+      const e1 = (rampes(ca1, la1, total, tStart, tEnd, pointe, plancherF > 0 ? pointeDepartPlancher(pointe, ca1, plancherF) : pointe) +
+        rampes(cb1, lb1, total, tStart, tEnd, pointe, plancherF > 0 ? pointeDepartPlancher(pointe, cb1, plancherF) : pointe)) / 2
       const lk = pts[k]!.runningLength - arc0
       const f = (sP - lk) / (pts[k + 1]!.runningLength - arc0 - lk)
       const pk = pressionEn(pts, k, opts)
