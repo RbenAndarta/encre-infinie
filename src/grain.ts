@@ -585,15 +585,35 @@ export function grainMeshShader(): Shader {
   })
 }
 
-/** Le groupe propre au mesh, typé une fois pour les trois écrivains ci-dessous. */
+/** Sonde (`__encre.sondeGrain`) : écritures de grain reçues par un shader qui
+ * n'a NI le groupe du grain NI celui du dégradé — zéro attendu ; un compte non
+ * nul est un site qui prend un mesh pour un autre (garde G1a-1). */
+export const sondeGrain = { sansGroupe: 0 }
+
+/**
+ * Le groupe propre au mesh, typé une fois pour les écrivains ci-dessous — ou
+ * `null` si CE shader ne le porte pas (garde G1a-1) : un mesh individuel peut
+ * porter un autre shader maison (le DÉGRADÉ, `degrade/maillage.ts`), et un site
+ * qui l'aurait pris pour un mesh grainé jetait une TypeError — dans le rite
+ * d'origine flottante, un document à moitié rebasé. Les écrivains ne font alors
+ * RIEN : la grandeur qu'ils écrivent (repère du grain, profondeur, encre) n'existe
+ * pas dans ce shader, son propre écrivain la tient.
+ */
 function uniformesMesh(sh: Shader): {
   uVersMonde: Float32Array
   uGrain: number
   uEncre: Float32Array
   uDepth: number
   uMasque: number
-} {
-  return (sh.resources.grainMesh as UniformGroup).uniforms as {
+} | null {
+  const g = sh.resources.grainMesh as UniformGroup | undefined
+  if (g === undefined) {
+    // Le dégradé est le SEUL shader maison sans ce groupe qu'on attend ici ; tout
+    // autre est un écrivain qui s'est trompé de mesh — COMPTÉ, jamais muet.
+    if (sh.resources.degrade === undefined) sondeGrain.sansGroupe++
+    return null
+  }
+  return g.uniforms as {
     uVersMonde: Float32Array
     uGrain: number
     uEncre: Float32Array
@@ -613,7 +633,8 @@ function uniformesMesh(sh: Shader): {
  * créé sans profondeur garde 0 (« devant tout »).
  */
 export function grainMeshDepth(sh: Shader, d: number): void {
-  uniformesMesh(sh).uDepth = d
+  const u = uniformesMesh(sh)
+  if (u !== null) u.uDepth = d
 }
 
 /**
@@ -626,7 +647,8 @@ export function grainMeshDepth(sh: Shader, d: number): void {
  * plus que cet uniforme pour dire la même chose.
  */
 export function grainMeshSansCouleur(sh: Shader): void {
-  uniformesMesh(sh).uMasque = 0
+  const u = uniformesMesh(sh)
+  if (u !== null) u.uMasque = 0
 }
 
 /**
@@ -635,7 +657,9 @@ export function grainMeshSansCouleur(sh: Shader): void {
  * PLACE : le groupe tient cette instance et se ré-uploade à chaque liaison.
  */
 export function grainMeshRepereEchelle(sh: Shader, k: number, ox: number, oy: number): void {
-  const m = uniformesMesh(sh).uVersMonde
+  const u = uniformesMesh(sh)
+  if (u === null) return
+  const m = u.uVersMonde
   m[0] = k
   m[1] = 0
   m[3] = 0
@@ -648,7 +672,7 @@ export function grainMeshRepereEchelle(sh: Shader, k: number, ox: number, oy: nu
  * px ÉCRAN : sa matrice est celle de `grainMatrice`, et elle tourne avec le
  * canevas. Réécrite à chaque frame par l'appelant, donc jamais périmée. */
 export function grainMeshRepereMatrice(sh: Shader, src: Float32Array): void {
-  uniformesMesh(sh).uVersMonde.set(src)
+  uniformesMesh(sh)?.uVersMonde.set(src)
 }
 
 /**
@@ -662,6 +686,7 @@ export function grainMeshRepereMatrice(sh: Shader, src: Float32Array): void {
  */
 export function grainMeshEncre(sh: Shader, hex: string, intensite: number): void {
   const u = uniformesMesh(sh)
+  if (u === null) return
   const [r, g, b] = composantes(hex)
   u.uEncre[0] = r / 255
   u.uEncre[1] = g / 255

@@ -119,6 +119,7 @@ import {
   grainMeshRepereMatrice,
   grainMeshSansCouleur,
   grainMeshShader,
+  sondeGrain,
   prechaufferGrain,
   setGrainFrame,
 } from './grain'
@@ -549,7 +550,8 @@ import {
   type AplatRec, type FiltreImage, type ImageRec, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
-import { evaluer as evaluerDegrade, normaliserDegrade, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
+import { evaluer as evaluerDegrade, normaliserDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
+import { construireMaillageDegrade, encreDegrade, estMaillageDegrade, profondeurDegrade, regimeDegrade, sondeDegrade, uniDegrade } from './degrade/maillage'
 import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
   FORME_APLAT,
@@ -1517,6 +1519,14 @@ let nextOrder = 0
  */
 let aplatsVivants = 0
 /**
+ * LES APLATS DÉGRADÉS RENDUS PAR LEUR MESH (G1a-1) vivants — `degradeAuMesh` et
+ * non supprimés. Tenu aux points où l'appartenance change (naissance, suppression,
+ * restauration, changement de peinture, document vidé) : il EXIGE le composite
+ * avec les images (`majCompositeImages`, spec § 3.2 — une seule structure pour les
+ * deux, jamais un drapeau « Ever »).
+ */
+let degradesAuMesh = 0
+/**
  * TRAITS DOUX VIVANTS du document (moteur de brosses, D3′a), non supprimés, tous
  * nœuds confondus — la porte des TUILES DE CALQUE (`tuilesCalqueAffichables`) :
  * à zéro, le gestionnaire ne lit rien et ne touche à rien, la frame est celle
@@ -2045,6 +2055,23 @@ function estDoux(s: StrokeRec): boolean {
   // Un APLAT (T2) n'a pas de brosse, donc pas de couverture : il n'est jamais doux.
   return s.forme === undefined && s.brush.couverture !== undefined
 }
+/**
+ * UN APLAT DÉGRADÉ OPAQUE SE REND PAR SON MESH (G1a-1, spec § 3.2) — hors du champ
+ * de chunks, rangé dans la BANDE OPAQUE de son champ à son `order`, profondeur
+ * écrite (`poserDegradeMesh`). Les sites qui décident « champ ou mesh » le lisent À
+ * CÔTÉ d'`estDoux` — la liste de la garde : `poserMeshDeTrait`, `mountStroke`,
+ * `refreshVisible`, `processMountQueue`, `precuisable`, `beginSelectionDrag`,
+ * `poserGeometrieAplat`, et l'écrivain de la peinture (`appliquerPeinture`).
+ * Translucide, fondu ou sous Alpha Lock : UNI au chunk (premier arrêt) jusqu'à
+ * G1b. Sous LOUPE : le même mesh, sommets ancrés (`ancrageEcran`).
+ */
+function degradeAuMesh(s: StrokeRec): boolean {
+  return s.forme === 'aplat' && s.peinture.genre === 'degrade' && !s.alphaLocked &&
+    peintureOpaque(s.peinture) && !sabotageDegrade.auChamp
+}
+/** CONTRE-PREUVE de `banc:degrade-rendu` : le dégradé reste au champ, UNI —
+ * posée AVANT toute pose de dégradé (le compteur `degradesAuMesh` en dépend). */
+const sabotageDegrade = { auChamp: false }
 /** Vue sur la ligne centrale du module de tessellation (réutilisée, jamais copiée). */
 const vueLigneDoux: LigneCentraleVue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0), o: null }
 /** Le constructeur des traits doux POSÉS : chaque construction cède son lot au mesh. */
@@ -2289,6 +2316,12 @@ function poserMeshShader(m: Mesh, sh: Shader | null): void {
  * couleur) ; avec le shader de grain, la teinte reste blanche et la couleur passe par `uEncre`.
  */
 function appliquerEncreMesh(mesh: MeshSimple | MaillageCouverture, color: string, grain: number): void {
+  // APLAT DÉGRADÉ (G1a-1) : son shader n'a pas le groupe du grain — sa porte à lui
+  // (le premier arrêt rend le dégradé, une autre encre — la teinte — le rend uni).
+  if (estMaillageDegrade(mesh)) {
+    encreDegrade(mesh as MeshSimple, color)
+    return
+  }
   // TRAIT DOUX (D1) : son shader de couverture multiplie par `uColor` — la
   // TEINTE du mesh —, comme le pipe standard ; pas de grain (tranche D5). Il ne
   // porte ni texture ni shader de grain : rien d'autre à écrire.
@@ -2528,6 +2561,13 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
   // de M » de ce régime est la tranche D4 (spec § 3.5).
   if (s.forme === undefined && estDoux(s) && !(s.loupe && ancreArete(s))) {
     poserCouverture(s, geo)
+    return
+  }
+  // APLAT DÉGRADÉ (G1a-1) : sa propre porte — le shader du dégradé sur les
+  // triangles de la zone, ancrés et clippés sous loupe (un aplat ne prend jamais
+  // le régime d'arête, `geoEcran`).
+  if (s.forme === 'aplat' && degradeAuMesh(s)) {
+    poserDegradeMesh(s, geo)
     return
   }
   /**
@@ -3216,7 +3256,8 @@ function relacherCoupeImage(s: ImageRec, mi: MailleImage): void {
 
 /** Le composite tant qu'une image vit (spec § 2.3-4, `exigerCompositeImages`). */
 function majCompositeImages(): void {
-  stack.exigerCompositeImages(imagesDuDoc.size > 0)
+  // Les dégradés au mesh aussi (G1a-1) : leur profondeur vit dans la cible du calque.
+  stack.exigerCompositeImages(imagesDuDoc.size > 0 || degradesAuMesh > 0)
 }
 
 /** UNE IMAGE NAÎT OU REVIENT (`addImage`, `restoreStroke`). */
@@ -3377,6 +3418,17 @@ function replacerApresOrdre(s: StrokeRec): void {
     encadrerSiVerrou(s, m)
     return
   }
+  // APLAT DÉGRADÉ (G1a-1) : sa profondeur est un uniforme de SON shader, sa place
+  // la bande opaque à son `order` — les deux écritures de `poserDegradeMesh`.
+  if (estMaillageDegrade(m)) {
+    profondeurDegrade(m, Chunk.depthFor(s.order))
+    m.zIndex = s.order
+    if (m.parent === null) return
+    if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherOpaque(m, s.order)
+    else stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
+    encadrerSiVerrou(s, m)
+    return
+  }
   m.zIndex = s.order
   if (m.parent === null) return
   if (s.dragging || s.loupe || verrouAuChamp(s) || aRegion(s)) {
@@ -3471,6 +3523,41 @@ function poserCouverture(s: TraitRec, geo: StrokeGeometry | null): void {
   }
   if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherDoux(m, s.order)
   else {
+    m.zIndex = s.order
+    stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
+  }
+  encadrerSiVerrou(s, m)
+  layoutStroke(s)
+}
+
+/**
+ * LE MESH D'UN APLAT DÉGRADÉ (G1a-1) — la porte, comme `poserCouverture` pour le
+ * trait doux. Les triangles de la zone (`geo`, la triangulation en cache), la
+ * PROFONDEUR de son `order` testée et ÉCRITE, la BANDE OPAQUE de son champ
+ * (`attacherOpaque`, l'ère de son `order`) ; `?legacy=1` : le conteneur des
+ * meshes à `zIndex = order`, sans profondeur. Aucun fondu (leçon n°47) : il naît
+ * d'un geste, revient d'un undo ou change de chemin.
+ */
+function poserDegradeMesh(s: AplatRec, geo: StrokeGeometry): void {
+  if (s.peinture.genre !== 'degrade') return
+  // Sous LOUPE, les sommets sont décalés de l'ancre (`geoEcran`, le même
+  // `ancrageEcran`) : le shader les y reprend (px de dessin, f64 sur le CPU).
+  const d = ancrageEcran(s)
+  const m = construireMaillageDegrade(
+    geo.positions.slice(0, geo.vertexCount * 2),
+    geo.indices.slice(0, geo.indexCount),
+    s.peinture,
+    Chunk.depthFor(s.order),
+    d?.dx ?? 0,
+    d?.dy ?? 0,
+  )
+  encreDegrade(m, s.selTint ?? s.color)
+  s.mesh = m
+  s.tessAtZoom = camera.zoom
+  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherOpaque(m, s.order)
+  else {
+    m.state.depthTest = false
+    m.state.depthMask = false
     m.zIndex = s.order
     stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
   }
@@ -4030,6 +4117,8 @@ function layoutStroke(s: StrokeRec): void {
   // MÊME point. Les dissocier remettrait le trait à des millions de px de sa
   // place, sans une erreur.
   placerMeshTrait(s.mesh, ancreX(s), ancreY(s), s.drawZoom, s.nd ?? 0)
+  // Le RÉGIME du dégradé (G1a-1) : au-delà du direct, uni — nommé, compté.
+  if (s.forme === 'aplat' && estMaillageDegrade(s.mesh)) regimeDegrade(s.mesh, s.mesh.scale.x)
 }
 
 /**
@@ -5831,7 +5920,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
   // `loupe` s'ajoute à `dragging` pour la MÊME raison et par le MÊME test : le
   // trait est ré-ancré, sa géométrie n'est plus dans le repère que le champ
   // attend, et l'y insérer la placerait à des millions de px de sa place.
-  if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe && !estDoux(s) && !aRegion(s)) {
+  if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe && !estDoux(s) && !degradeAuMesh(s) && !aRegion(s)) {
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       field.add(s, geo, detail ?? 1, fade)
@@ -6856,7 +6945,7 @@ function refreshVisible(): void {
       // pour rien (leçon n°33). Lecture du cache seule, pour ce qui irait en file.
       if (
         !s.queued &&
-        !(useChunks && !s.loupe && !estDoux(s) ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : loupeATesseller(s)) &&
+        !(useChunks && !s.loupe && !estDoux(s) && !degradeAuMesh(s) ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : loupeATesseller(s)) &&
         !(s.forme !== undefined && aplatNonDessinable(s.anneaux, s.debutsAnneaux))
       ) {
         s.queued = true
@@ -7232,7 +7321,7 @@ function processMountQueue(capture = false): void {
     // l'ancien → mesh orphelin visible à jamais à l'ancienne position (leçons
     // 34-35, et le trou (b) de la leçon n°49 rejoué à l'identique).
     if (s.epoch !== epoch || s.deleted || s.dragging || s.previewSplit) continue
-    if (useChunks && !s.thicknessLocked && !s.loupe && !estDoux(s) && !aRegion(s)) {
+    if (useChunks && !s.thicknessLocked && !s.loupe && !estDoux(s) && !degradeAuMesh(s) && !aRegion(s)) {
       if (!stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
@@ -7376,7 +7465,7 @@ function densiteDeVue(bornes: readonly { nd: number; x0: number; y0: number; x1:
  * raffiner après le vol) — et il suit la règle de fondu du trait
  * (`!stack.chunksCaches`) : il APPARAÎT, ou il naît sous des tuiles. */
 function precuisable(s: StrokeRec): boolean {
-  if (s.deleted || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s) || aRegion(s)) return false
+  if (s.deleted || s.thicknessLocked || s.loupe || s.dragging || s.previewSplit || estDoux(s) || degradeAuMesh(s) || aRegion(s)) return false
   return !stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)
 }
 
@@ -12281,7 +12370,13 @@ function removeStroke(id: number): void {
   const s = strokes[id]!
   if (s.deleted) return
   s.deleted = true
-  if (s.forme === 'aplat') aplatsVivants--
+  if (s.forme === 'aplat') {
+    aplatsVivants--
+    if (degradeAuMesh(s)) {
+      degradesAuMesh--
+      majCompositeImages()
+    }
+  }
   else if (estDoux(s)) douxVivants--
   else if (s.forme === 'image') mortImage(s)
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
@@ -12335,7 +12430,13 @@ function restoreStroke(id: number): void {
   const s = strokes[id]!
   if (!s.deleted) return
   s.deleted = false
-  if (s.forme === 'aplat') aplatsVivants++
+  if (s.forme === 'aplat') {
+    aplatsVivants++
+    if (degradeAuMesh(s)) {
+      degradesAuMesh++
+      majCompositeImages()
+    }
+  }
   else if (estDoux(s)) douxVivants++
   else if (s.forme === 'image') naissanceImage(s)
   indexFor(s.nd ?? 0).insert(id)
@@ -20432,7 +20533,7 @@ function beginSelectionDrag(): void {
     // verrouillé ou DOUX (D1) = déjà un mesh, que `moveStrokes` déplace en place.
     // Un APLAT (T3) prend le chemin du trait ci-dessous : il sort du champ UNE
     // fois, sur un mesh qui suit la pointe, et y revient SANS fondu (leçon n°47).
-    if (s.dragging || s.thicknessLocked || estDoux(s) || aRegion(s)) continue
+    if (s.dragging || s.thicknessLocked || estDoux(s) || degradeAuMesh(s) || aRegion(s)) continue
     // Une IMAGE (calque-image T2) n'a rien à l'écran (rendu T3) : ni mesh à
     // poser, ni champ à quitter, ni `dragging` à lever. `moveStrokes` la déplace
     // pendant le geste comme le reste (origine, bornes, index).
@@ -21733,7 +21834,7 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
     return
   }
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
-  const inField = useChunks && !s.dragging && !s.deleted
+  const inField = useChunks && !s.dragging && !s.deleted && !degradeAuMesh(s)
   indexFor(s.nd ?? 0).remove(s.id)
   if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   retirerLoupe(s, false)
@@ -27768,6 +27869,10 @@ function addAplat(
   }
   strokes.push(rec)
   aplatsVivants++
+  if (degradeAuMesh(rec)) {
+    degradesAuMesh++
+    majCompositeImages()
+  }
   materialiserNoeud(nd)
   indexFor(rec.nd ?? 0).insert(rec.id)
   stack.noteInk(layerId, 1)
@@ -29424,6 +29529,14 @@ function retessVisible(): void {
       s.mesh = null
       poserCouverture(s, null)
       budget--
+      continue
+    }
+    // APLAT DÉGRADÉ hors loupe (G1a-1, garde) : ses triangles ne changent pas avec
+    // le zoom et son shader évalue la rampe par pixel — rien à refaire. Le
+    // reconstruire ici coûtait un Shader, une géométrie et un téléversement neufs
+    // à chaque dérive de ×1,35. Sous loupe, la fenêtre bouge : la suite le refait.
+    if (s.forme === 'aplat' && !s.loupe && estMaillageDegrade(s.mesh)) {
+      s.tessAtZoom = camera.zoom
       continue
     }
     const geo = geoEcran(s)
@@ -32301,7 +32414,11 @@ app.ticker.add(() => {
       // Un mesh DOUX (D1) n'a pas de grain, et ses éléments sont relatifs au
       // premier point du trait : le rebasage ne le touche pas (`layoutStroke`
       // le replace), et son shader n'a pas le groupe du grain.
-      if (s.mesh && !(s.mesh instanceof MaillageCouverture)) {
+      // Un APLAT DÉGRADÉ (G1a-1) non plus : son shader n'a pas le groupe du grain,
+      // et son repère est relatif à l'origine, que le rebasage translate avec lui
+      // (`layoutStroke` le replace). L'écrivain l'ignorerait (garde G1a-1, il rend
+      // `null`) ; l'exclusion le DIT au site.
+      if (s.mesh && !(s.mesh instanceof MaillageCouverture) && !estMaillageDegrade(s.mesh)) {
         const sh = meshShader(s.mesh)
         if (sh !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, ancreX(s), ancreY(s))
       }
@@ -34074,6 +34191,8 @@ function viderDocument(): number[] {
   etatRegions.vus = false
   stack.extractionGardee = coupeExacte
   aplatsVivants = 0
+  degradesAuMesh = 0
+  majCompositeImages()
   douxVivants = 0
   mounted = []
   mountQueue.length = 0
@@ -35094,8 +35213,29 @@ function peindreCouleurs(
 function appliquerPeinture(id: number, peinture: Peinture, couleur: string): void {
   const s = strokes[id]
   if (s === undefined || s.forme !== 'aplat') return
+  /**
+   * LE CHEMIN DE RENDU CHANGE (G1a-1) : uni au chunk ↔ dégradé au mesh, ou un
+   * dégradé dont les uniformes sont neufs. L'aplat QUITTE son chemin d'avant (le
+   * champ, ou son mesh et la liste `mounted`), puis REVIENT par la porte de montage
+   * (`enrolerTrait`), sans fondu (leçon n°47). Supprimé, il ne revient pas : la
+   * visibilité le montera à sa restauration.
+   */
+  const avant = !s.deleted && degradeAuMesh(s)
+  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
+  if (s.mesh !== null) {
+    if (s.loupe) retirerLoupe(s, false)
+    else unmountStroke(s)
+    const mi = mounted.indexOf(s)
+    if (mi >= 0) mounted.splice(mi, 1)
+  }
   s.peinture = peinture
+  const apres = !s.deleted && degradeAuMesh(s)
+  if (avant !== apres) {
+    degradesAuMesh += apres ? 1 : -1
+    majCompositeImages()
+  }
   peindreCouleurs(s.layerId, Uint32Array.of(id), Uint32Array.of(Number.parseInt(couleur.slice(1), 16)), 1, true)
+  if (!s.deleted) enrolerTrait(s)
 }
 
 /**
@@ -40996,6 +41136,22 @@ app.ticker.add(
    * l'évaluation t → rgba et t au point, sur une peinture BRUTE normalisée ici
    * (refus rendu tel quel) ; et le sabotage « interpoler en prémultiplié ».
    */
+  /** Le RENDU du dégradé (G1a-1) : meshes construits, bascules hors régime (repli
+   * uni nommé), dégradés au mesh vivants ; et l'état d'un aplat — au mesh du
+   * dégradé, uni en ce moment. */
+  degradeRendu: () => ({ ...sondeDegrade, auMesh: degradesAuMesh }),
+  /** Écritures de grain tombées sur un shader sans groupe de grain ni de dégradé
+   * (garde G1a-1) : zéro attendu. */
+  sondeGrain: () => ({ ...sondeGrain }),
+  degradeEtat: (id: number) => {
+    const s = strokes[id]
+    if (s === undefined || s.forme !== 'aplat') return null
+    return { mesh: s.mesh !== null, maillage: s.mesh !== null && estMaillageDegrade(s.mesh), uni: s.mesh !== null && estMaillageDegrade(s.mesh) ? uniDegrade(s.mesh) : null, auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id), loupe: s.loupe, nd: s.nd ?? 0, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+  },
+  /** Contre-preuve : le dégradé reste au champ, uni (à poser AVANT toute pose). */
+  sabotageDegradeAuChamp: (on: boolean) => {
+    sabotageDegrade.auChamp = on
+  },
   degrade: {
     normaliser: (brut: unknown) => normaliserDegrade(brut),
     evaluer: (brut: unknown, ts: number[]) => {

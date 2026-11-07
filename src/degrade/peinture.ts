@@ -211,6 +211,17 @@ export function relirePeinture(brut: unknown): { peinture: { genre: 'unie' } | P
   return n.ok ? { peinture: n.peinture, raison: null } : { peinture: { genre: 'unie' }, raison: n.raison }
 }
 
+/** OPAQUE : rôle « peindre » et toutes les opacités à 1 — le seul dégradé que la
+ * bande opaque rend (G1a-1) ; un translucide ou un fondu attend le flux (G1b). */
+export function peintureOpaque(p: PeintureDegrade): boolean {
+  // Une boucle, pas `every` : lu par les sites de routage à chaque passe de
+  // visibilité, sans fermeture allouée. Jamais de cache DANS la peinture (une
+  // clef de plus y serait lue comme celle d'une version future).
+  if (p.role !== 'peindre') return false
+  for (let i = 0; i < p.opacites.length; i++) if (p.opacites[i]!.a !== 1) return false
+  return true
+}
+
 /* ───────────────────────────── l'algèbre du repère ───────────────────────────── */
 
 /** Le repère d'un dégradé tiré de A vers B (une similitude) : u = A→B, v = u

@@ -36,6 +36,7 @@
     "banc:ruban-vif": "node bancs/banc-ruban-vif.mjs",
     "banc:premiere-image": "node bancs/banc-premiere-image.mjs",
     "banc:degrade-document": "node bancs/banc-degrade-document.mjs",
+    "banc:degrade-rendu": "node bancs/banc-degrade-rendu.mjs",
     "banc:gomme-plateau": "node bancs/banc-gomme-plateau.mjs",
     "banc:filet-toast": "node bancs/banc-filet-toast.mjs",
     "banc:porte-aide": "node bancs/banc-porte-aide.mjs",
