@@ -551,7 +551,7 @@ import {
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { evaluer as evaluerDegrade, normaliserDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
-import { construireMaillageDegrade, encreDegrade, estMaillageDegrade, profondeurDegrade, regimeDegrade, sondeDegrade, uniDegrade } from './degrade/maillage'
+import { construireMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
 import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
   FORME_APLAT,
@@ -3548,6 +3548,7 @@ function poserDegradeMesh(s: AplatRec, geo: StrokeGeometry): void {
     geo.indices.slice(0, geo.indexCount),
     s.peinture,
     Chunk.depthFor(s.order),
+    s,
     d?.dx ?? 0,
     d?.dy ?? 0,
   )
@@ -4117,8 +4118,11 @@ function layoutStroke(s: StrokeRec): void {
   // MÊME point. Les dissocier remettrait le trait à des millions de px de sa
   // place, sans une erreur.
   placerMeshTrait(s.mesh, ancreX(s), ancreY(s), s.drawZoom, s.nd ?? 0)
-  // Le RÉGIME du dégradé (G1a-1) : au-delà du direct, uni — nommé, compté.
-  if (s.forme === 'aplat' && estMaillageDegrade(s.mesh)) regimeDegrade(s.mesh, s.mesh.scale.x)
+  // Le RÉGIME du dégradé (G1a-2) : direct, ou ANCRÉ sur la vue au-delà de 2²⁰ px.
+  if (s.forme === 'aplat' && estMaillageDegrade(s.mesh)) {
+    const m = s.mesh
+    poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
+  }
 }
 
 /**
@@ -21537,11 +21541,25 @@ function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
     xformMat.tx = px
     xformMat.ty = py
     s.mesh.setFromMatrix(xformMat)
+    // Un CISAILLEMENT : la pose ancrée du dégradé ne le sait pas — uni le temps du geste.
+    if (s.forme === 'aplat' && estMaillageDegrade(s.mesh)) degradeUniPendantGeste(s.mesh)
     return
   }
   s.mesh.position.set(px, py)
   s.mesh.rotation = theta
   s.mesh.scale.set(k * tf.sx, k * tf.sy)
+  /**
+   * APLAT DÉGRADÉ (garde G1a-2) : sans la teinte de sélection (`selFill` coupé),
+   * il reste RENDU pendant le geste — avec la pose d'avant, fausse en régime
+   * ancré, en répétition, miroir ou angulaire. Échelle UNIFORME et positive : sa
+   * pose est reprise sur celle du mesh (le même écrivain qu'une pose ordinaire) ;
+   * sinon (non uniforme, miroir), UNI le temps du geste — le relâché refait le
+   * mesh (`poserGeometrieAplat`).
+   */
+  if (s.forme === 'aplat' && estMaillageDegrade(s.mesh)) {
+    if (tf.sx === tf.sy && tf.sx > 0) poserVueDegrade(s.mesh, px, py, k * tf.sx, theta, camera.viewW, camera.viewH)
+    else degradeUniPendantGeste(s.mesh)
+  }
 }
 
 /**
@@ -22707,6 +22725,12 @@ function cancelXform(): void {
   xHandle = null
   activeXform = null
   hideLecture()
+  // LA POSE D'AVANT, À LA FRAME SUIVANTE (garde G1a-2) : un geste interrompu
+  // (`abortGestures` — blur, `pointercancel`, perte de contexte — ou
+  // `clearSelection`) laissait les meshes dans la pose du GESTE jusqu'au
+  // prochain mouvement de caméra — un dégradé UNI s'il était non uniforme. La
+  // caméra salie, `layoutMounted` les repose au document.
+  camera.dirty = true
 }
 
 /**
@@ -41204,11 +41228,16 @@ app.ticker.add(
   degradeEtat: (id: number) => {
     const s = strokes[id]
     if (s === undefined || s.forme !== 'aplat') return null
-    return { mesh: s.mesh !== null, maillage: s.mesh !== null && estMaillageDegrade(s.mesh), uni: s.mesh !== null && estMaillageDegrade(s.mesh) ? uniDegrade(s.mesh) : null, auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id), loupe: s.loupe, nd: s.nd ?? 0, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+    return { mesh: s.mesh !== null, maillage: s.mesh !== null && estMaillageDegrade(s.mesh), uni: s.mesh !== null && estMaillageDegrade(s.mesh) ? uniDegrade(s.mesh) : null, regime: s.mesh !== null ? regimeDegrade(s.mesh) : null, pose: s.mesh === null ? null : [s.mesh.position.x, s.mesh.position.y, s.mesh.scale.x, s.mesh.scale.y, s.mesh.rotation], auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id), loupe: s.loupe, nd: s.nd ?? 0, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
   },
   /** Contre-preuve : le dégradé reste au champ, uni (à poser AVANT toute pose). */
   sabotageDegradeAuChamp: (on: boolean) => {
     sabotageDegrade.auChamp = on
+  },
+  /** Contre-preuve de G1a-2 : l'ancrage COUPÉ (le régime direct à tout zoom). */
+  sabotageDegradeAncrage: (on: boolean) => {
+    sabotagesMaillage.ancrageCoupe = on
+    camera.dirty = true
   },
   degrade: {
     normaliser: (brut: unknown) => normaliserDegrade(brut),
