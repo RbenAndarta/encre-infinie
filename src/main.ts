@@ -7557,6 +7557,17 @@ const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG
  * n°11) : le rappel de `tools.install` le lit — choisir un outil en sort.
  */
 let continuerRemplir = false
+/** La couleur de « Continuer à remplir » (garde T6b) : celle du DERNIER dépôt
+ * réussi — pastille de couleur ou nuance de palette —, remplacée par toute
+ * couleur adoptée ensuite (palette, nuance tapée, pipette). `null` : la couleur
+ * active. Déclarée ICI : le rappel de `installPalette` l'écrit (leçon n°11). */
+let couleurContinuer: string | null = null
+/** Les couleurs ADOPTÉES depuis le chargement (le rappel d'`installPalette`) :
+ * un geste note la valeur à sa création, et son succès n'écrit
+ * `couleurContinuer` que si aucune couleur n'a été choisie entre-temps — un
+ * remplissage qui finit n'écrase pas un choix fait pendant son calcul (garde
+ * T6b passe 2). */
+let adoptions = 0
 /** Curseur du pot (dessin ORIGINAL) : une goutte, point chaud en son centre — là
  * où la zone est prise. */
 const POT_SVG =
@@ -8044,6 +8055,14 @@ let currentColor: string = COULEURS[0]
 const paletteApi = installPalette(
   (c) => {
     currentColor = c
+    // une couleur ADOPTÉE remplace celle du dernier dépôt pour « Continuer à
+    // remplir » (garde T6b, `couleurContinuer`)
+    couleurContinuer = c
+    adoptions++
+    // armé, la pastille « Continuer » montre la couleur dont on remplit — son
+    // seul rond, rien d'autre (ce rappel tombe aussi pendant l'aperçu d'un
+    // glisser dans le sélecteur : une écriture de style, pas une mise à jour)
+    if (continuerRemplir && pastilleContinuer !== null) (pastilleContinuer.children[0] as HTMLElement).style.background = c
     const dot = document.getElementById('pastille-couleur')
     if (dot) dot.style.background = c
   },
@@ -8059,6 +8078,9 @@ const paletteApi = installPalette(
     lire: () => stack.background.color,
     poser: (hex) => commitBackgroundColor(hex),
   },
+  // SWATCHDROP (T6b) : l'appui sur une pastille de palette — une déclaration de
+  // fonction (hoistée), appelée au premier appui, jamais à l'installation
+  (e, hex, adopter) => swatchDropColorDrop(e, hex, adopter),
 )
 
 // Mesh du trait en cours : coordonnées écran, transform identité — le chemin
@@ -23958,6 +23980,17 @@ interface GesteColorDrop {
   reponse: Extract<ReponseCarte, { type: 'zone' }> | null
   /** `performance.now()` à la mise en attente de `reponse` (cf. `COLORDROP_RETENUE_MAX_MS`). */
   reponseDepuis: number
+  /** SWATCHDROP (T6b) : le geste part d'une PASTILLE DE PALETTE — son tap adopte
+   * la couleur (`tapNuance`), et le panneau qui la porte (`panneau`) s'estompe
+   * le temps du dépôt. `null` : le geste part de la pastille de couleur (ou d'un
+   * posé de « Continuer à remplir »). */
+  tapNuance: (() => void) | null
+  panneau: HTMLElement | null
+  /** Sa boîte, lue UNE fois à l'appui (aucune lecture de mise en page par
+   * mouvement de pointeur). */
+  panneauRect: DOMRect | null
+  /** Le compteur `adoptions` à la création du geste (garde T6b passe 2). */
+  adoptions: number
   /** Le geste NÉ D'UN POSÉ SUR LA TOILE (« Continuer à remplir », T6a) : le type
    * de ce pointeur ; `null` pour un geste parti de la pastille. */
   toile: string | null
@@ -23995,6 +24028,9 @@ let barreColorDropTexte = ''
  * d'affichage après un remplissage — ici aussi, `cacherBarreColorDrop` la lit. */
 let pastilleContinuer: HTMLDivElement | null = null
 let pastilleContinuerDelai: ReturnType<typeof setTimeout> | null = null
+/** Le panneau de couleur ESTOMPÉ pendant un SwatchDrop (T6b, `estomperPanneau`)
+ * — ici aussi : `finColorDrop` le rend. */
+let panneauEstompe: HTMLElement | null = null
 let workerColorDrop: Worker | null = null
 /** Le Worker a échoué (construction ou chargement) : plus de pot de peinture
  * pour la session, et chaque essai le DIT. */
@@ -24039,6 +24075,10 @@ const sondeColorDrop = {
   continuerArme: 0,
   continuerPoses: 0,
   continuerRefus: 0,
+  /** SwatchDrop (T6b) : appuis pris sur une pastille de palette ; lots de
+   * carte commencés (tous gestes confondus — un tap de nuance n'en lance aucun). */
+  nuances: 0,
+  lots: 0,
 }
 
 /** LES SABOTAGES DU BANC (`__encre.colorDropSabotage`), jamais vrais en production :
@@ -24234,6 +24274,7 @@ interface ConstructionLot {
  * périme TOUT ce qui vient de la carte précédente, dès maintenant. */
 function commencerLotColorDrop(g: GesteColorDrop): void {
   g.gen = ++genColorDrop
+  sondeColorDrop.lots++
   g.carte = false
   g.enVol = false
   // la réponse d'un réglage en vol porte l'ancienne `gen` : jetée par le filtre
@@ -24570,7 +24611,18 @@ function finColorDrop(): void {
   goutteGfx.visible = false
   retirerApercuColorDrop()
   cacherBarreColorDrop()
+  estomperPanneau(null)
   workerColorDrop?.postMessage({ type: 'liberer' } satisfies DemandeCarte)
+}
+
+/** SWATCHDROP (T6b, spec § 1.7) : le panneau de couleur s'ESTOMPE le temps du
+ * dépôt (opacité 0,25, `pointer-events: none` — la classe `estompe`, jamais un
+ * style en ligne, leçon n°83) ; `null` le rend. Un seul panneau à la fois. */
+function estomperPanneau(el: HTMLElement | null): void {
+  if (el === panneauEstompe) return
+  panneauEstompe?.classList.remove('estompe')
+  panneauEstompe = el
+  el?.classList.add('estompe')
 }
 
 /** Recolore UN objet (graine sur une ligne, ou sur un aplat de même zone, spec
@@ -24874,7 +24926,7 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
     case 'recolorer':
       if (g.cible >= 0) {
         recolorerColorDrop(g.cible, g.couleur)
-        reussiteColorDrop()
+        reussiteColorDrop(g)
       }
       finColorDrop()
       return
@@ -24915,7 +24967,7 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
       }
       // une LIGNE (ou tout objet sous Alpha Lock) : elle est recolorée
       recolorerColorDrop(id, g.couleur)
-      reussiteColorDrop()
+      reussiteColorDrop(g)
       finColorDrop()
       return
     }
@@ -24981,7 +25033,7 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
     `${creneau !== null ? ` · place OUVERTE : ${creneau.ids.length} objet(s) d’order ≥ ${creneau.seuil} montés de ${creneau.delta}` : ''} · ` +
     `${rec.anneaux.length / 2} sommets · ${m.indices.length / 3} triangles · ${m.sondes} sondés · ${m.ms.toFixed(1)} ms au Worker`
   console.info(`[encre] pot de peinture : ${sondeColorDrop.bilan}`)
-  reussiteColorDrop()
+  reussiteColorDrop(g)
   finColorDrop()
 }
 
@@ -24998,13 +25050,17 @@ function versSortieColorDrop(p: PoseColorDrop): Float64Array {
 
 /** LE RELÂCHÉ D'UN DÉPÔT. */
 function lacherColorDrop(g: GesteColorDrop): void {
+  // le geste est fini : le panneau d'un SwatchDrop revient (T6b)
+  estomperPanneau(null)
   pointChaudColorDrop(g)
   // AU MAINTIEN (T5), la graine est le point où la goutte s'est posée — la pointe,
   // elle, a glissé pour régler
   g.gx = g.reglage ? g.ax : chaudX
   g.gy = g.reglage ? g.ay : chaudY
-  // relâché sur l'interface : annulé, en silence (spec § 1.2)
+  // relâché sur l'interface : annulé, en silence (spec § 1.2) — le panneau ESTOMPÉ
+  // d'un SwatchDrop compris, que `elementFromPoint` ne voit plus (garde T6b)
   if (document.elementFromPoint(g.gx, g.gy) !== surface) return finColorDrop()
+  if (g.panneauRect !== null && dansRect(g.panneauRect, g.gx, g.gy)) return finColorDrop()
   if (lectureSeule) {
     finColorDrop()
     toast('Lecture seule — rien ne sera modifié ni enregistré (voir le bandeau)')
@@ -25100,6 +25156,9 @@ function majPastilleContinuer(): void {
     if (!continuerRemplir && pastilleContinuerDelai === null) return
     const el = document.createElement('div')
     el.id = 'pastille-continuer'
+    // la couleur dont on remplit (garde T6b passe 2) : on voit avec quoi
+    const pot = document.createElement('span')
+    pot.className = 'pot'
     const seuil = document.createElement('span')
     const bouton = document.createElement('button')
     bouton.type = 'button'
@@ -25110,13 +25169,15 @@ function majPastilleContinuer(): void {
       e.preventDefault()
     })
     bouton.addEventListener('click', () => setContinuerRemplir(!continuerRemplir))
-    el.append(seuil, bouton)
+    el.append(pot, seuil, bouton)
     document.body.appendChild(el)
     pastilleContinuer = el
   }
   const el = pastilleContinuer
-  const seuil = el.firstElementChild as HTMLSpanElement
+  const pot = el.children[0] as HTMLSpanElement
+  const seuil = el.children[1] as HTMLSpanElement
   const bouton = el.lastElementChild as HTMLButtonElement
+  pot.style.background = couleurContinuer ?? currentColor
   seuil.textContent = `Seuil ${String(colorDropSeuil()).replace('.', ',')} %`
   el.classList.toggle('actif', continuerRemplir)
   bouton.setAttribute('aria-pressed', String(continuerRemplir))
@@ -25136,7 +25197,10 @@ function poserCurseurContinuer(): void {
 
 /** Un remplissage (ou une recoloration) a RÉUSSI : hors du mode, la pastille
  * paraît 2 s ; dans le mode, elle reste (et relit le seuil). */
-function reussiteColorDrop(): void {
+function reussiteColorDrop(g: GesteColorDrop): void {
+  // « Continuer à remplir » reprend la couleur de CE dépôt (garde T6b) — sauf si
+  // une couleur a été choisie APRÈS son début : le choix le plus récent gagne
+  if (adoptions === g.adoptions) couleurContinuer = g.couleur
   if (!continuerRemplir) {
     if (pastilleContinuerDelai !== null) clearTimeout(pastilleContinuerDelai)
     pastilleContinuerDelai = setTimeout(() => {
@@ -25343,7 +25407,7 @@ function nouveauGesteColorDrop(e: PointerEvent): GesteColorDrop {
     ix: e.clientX, iy: e.clientY, immobileDepuis: 0,
     rx0: 0, ry0: 0, seuil0: 0, fermeture0: 0, ax: 0, ay: 0,
     seuilEnvoye: NaN, fermetureEnvoyee: NaN, reglageEnVol: false, reglageEnvoyeMs: 0,
-    toile: null,
+    toile: null, tapNuance: null, panneau: null, panneauRect: null, adoptions,
   }
 }
 
@@ -25376,6 +25440,7 @@ function remplirAuPose(e: PointerEvent): void {
     return
   }
   const g = nouveauGesteColorDrop(e)
+  g.couleur = couleurContinuer ?? currentColor
   g.toile = e.pointerType
   g.doigt = false
   g.glisse = true
@@ -25387,6 +25452,47 @@ function remplirAuPose(e: PointerEvent): void {
   goutteGfx.position.set(chaudX, chaudY)
   dessinerGoutte(g)
   if (workerDuPot() !== null) commencerLotColorDrop(g)
+}
+
+const dansRect = (r: DOMRect, x: number, y: number): boolean => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+
+/**
+ * SWATCHDROP (T6b, spec § 1.7) — l'appui sur une pastille de PALETTE (la grille
+ * d'une carte, ses tuiles, le pied de la palette active), passé par
+ * `installPalette`. Le même geste que la pastille de couleur, avec SA couleur :
+ * glissée HORS du panneau, elle remplit (le panneau s'estompe le temps du
+ * dépôt) ; un tap garde son sens — choisir la couleur, au RELÂCHÉ désormais.
+ * La couleur active ne change pas (Q5) ; un remplissage réussi la verse à
+ * l'History (`paletteApi.noterUsage`, au succès comme tout dépôt). La pastille
+ * de couleur capture le pointeur : ses écouteurs font le reste (le glisser de
+ * rangée des palettes ne voit rien, l'appui ne remonte pas jusqu'à lui).
+ * Rend `false` quand il ne prend pas le geste (le tap adopte alors à l'appui,
+ * comme avant).
+ */
+function swatchDropColorDrop(e: PointerEvent, hex: string, adopter: () => void): boolean {
+  const btn = document.getElementById('btn-couleur')
+  if (btn === null || e.button !== 0) return false
+  // UN REMPLISSAGE CALCULE (garde T6b) : ce tap vient CHOISIR une couleur, pas
+  // l'abandonner — la pastille garde son sens d'avant (adoptée à l'appui), le
+  // remplissage en attente garde la sienne (même règle que le posé de T6a)
+  if (colorDrop !== null && colorDrop.phase === 'attente') return false
+  abandonRetenueADire = false
+  if (colorDrop !== null) finColorDrop()
+  try {
+    btn.setPointerCapture(e.pointerId)
+  } catch {
+    return false
+  }
+  const g = nouveauGesteColorDrop(e)
+  g.couleur = hex
+  g.tapNuance = adopter
+  g.panneau = e.target instanceof Element ? (e.target.closest('#palette, #couleur-fenetre') as HTMLElement | null) : null
+  g.panneauRect = g.panneau?.getBoundingClientRect() ?? null
+  colorDrop = g
+  sondeColorDrop.nuances++
+  // PAS de calcul anticipé ici (garde T6b) : un tap de nuance ne coûte rien — la
+  // carte part au DÉBUT du dépôt (premier mouvement hors du panneau)
+  return true
 }
 
 /**
@@ -25406,14 +25512,37 @@ function installerColorDrop(): void {
     e.stopPropagation()
     e.preventDefault()
     if (e.button !== 0) return
+    /**
+     * UN REMPLISSAGE ATTEND SA ZONE (relâché, calcul en cours) : l'appui OUVRE la
+     * palette (ou la referme) et rien d'autre — il ne l'abandonne plus (garde T6b
+     * passe 3 : en « Continuer à remplir », le panneau à quai se referme à chaque
+     * posé, et rouvrir la palette pendant un calcul est LE geste pour changer de
+     * couleur). Ni capture ni geste neuf ; un glisser tenté le DIT (aucun dépôt ne
+     * part pendant un calcul) — écouteur posé le temps de l'appui seulement.
+     */
+    if (colorDrop !== null && colorDrop.phase === 'attente') {
+      togglePopover('palette')
+      const id = e.pointerId
+      const x0 = e.clientX
+      const y0 = e.clientY
+      const bouge = (m: PointerEvent): void => {
+        if (m.pointerId !== id || Math.hypot(m.clientX - x0, m.clientY - y0) <= COLORDROP_GLISSER_PX) return
+        toast('Remplissage en cours — glissez la pastille une fois la zone posée')
+        fin()
+      }
+      const fin = (): void => {
+        window.removeEventListener('pointermove', bouge)
+        window.removeEventListener('pointerup', fin)
+        window.removeEventListener('pointercancel', fin)
+      }
+      window.addEventListener('pointermove', bouge)
+      window.addEventListener('pointerup', fin)
+      window.addEventListener('pointercancel', fin)
+      return
+    }
     // un nouveau geste : l'abandon d'avant, pas encore dit, ne parlera plus par-dessus
     abandonRetenueADire = false
-    if (colorDrop !== null) {
-      // UN REMPLISSAGE ATTEND SA ZONE (relâché, calcul en cours) : le nouvel appui
-      // l'abandonne — et le dit (leçon n°64 : un abandon muet est un échec muet).
-      if (colorDrop.phase === 'attente') toast('Remplissage précédent abandonné — rien n’a été posé')
-      finColorDrop()
-    }
+    if (colorDrop !== null) finColorDrop()
     try {
       btn.setPointerCapture(e.pointerId)
     } catch {
@@ -25441,6 +25570,9 @@ function installerColorDrop(): void {
     g.px = e.clientX
     g.py = e.clientY
     if (g.glisse || Math.hypot(g.px - g.x0, g.py - g.y0) <= COLORDROP_GLISSER_PX) return
+    // SWATCHDROP (T6b) : le dépôt ne commence qu'HORS du panneau — dedans, la
+    // main qui tremble sur la grille reste un tap
+    if (g.panneauRect !== null && dansRect(g.panneauRect, g.px, g.py)) return
     // LE DÉPÔT COMMENCE : la goutte paraît, la palette (si elle est ouverte) se
     // range pour laisser voir la toile
     g.glisse = true
@@ -25452,7 +25584,11 @@ function installerColorDrop(): void {
       clearTimeout(maintienColorDrop)
       maintienColorDrop = null
     }
-    if (document.getElementById('palette')?.classList.contains('ouvert') === true) togglePopover('palette')
+    if (g.panneau !== null) {
+      estomperPanneau(g.panneau)
+      // la carte du SwatchDrop part ICI, au début du dépôt (garde T6b)
+      if (g.pose === null && g.construction === null && !lectureSeule && workerDuPot() !== null) commencerLotColorDrop(g)
+    } else if (document.getElementById('palette')?.classList.contains('ouvert') === true) togglePopover('palette')
     goutteGfx.visible = true
     pointChaudColorDrop(g)
     goutteGfx.position.set(chaudX, chaudY)
@@ -25471,7 +25607,9 @@ function installerColorDrop(): void {
     const dessus = document.elementFromPoint(e.clientX, e.clientY)
     if (!g.glisse || (dessus !== null && btn.contains(dessus))) {
       finColorDrop()
-      togglePopover('palette')
+      // le tap d'une pastille de PALETTE garde son sens : choisir sa couleur (T6b)
+      if (g.tapNuance !== null) g.tapNuance()
+      else togglePopover('palette')
       return
     }
     lacherColorDrop(g)

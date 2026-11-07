@@ -82,7 +82,8 @@
  *     trait suivant prend un `order` neuf, le disque suit.
  *  R. L'ATTENTE (relâché → zone) : la vue devenue trop dense, des frames gelées
  *     (le délai ne court qu'à l'envoi), la vue qui bouge sur une goutte posée sur
- *     une ligne, un rejeu demandé, la pastille rappuyée, le calque verrouillé ou
+ *     une ligne, un rejeu demandé, la pastille rappuyée (elle ouvre la palette,
+ *     sans abandonner — T6b), le calque verrouillé ou
  *     masqué — chacun pendant le calcul.
  *  S. L'ÉCRITURE EN TRANCHES sous la main (garde T4 passe 2, les quatre points) :
  *     S1 une activité SOUTENUE (tracés, gomme au trait entier sur des objets en
@@ -1105,6 +1106,15 @@ await jouer('BANC DU GESTE DU POT DE PEINTURE (ColorDrop, T4)', async (j) => {
           await deposer(page, cdp, 640, 430)
           await attendrePose(page)
           aplatRelu = await dernierAplat(page)
+          // PRÉMISSE NOMMÉE (dette de banc, 07/11) : sous charge (≥ 15), ce
+          // redépôt a raté une fois — et le rechargement disait alors « aucun
+          // aplat relu », un faux KO qui accusait la persistance. On vérifie
+          // qu'il a POSÉ ; sinon la session s'arrête ici, sur cette prémisse.
+          const repose = aplatRelu !== null && !aplatRelu.deleted && aplatRelu.color === FILL && aS !== null && aplatRelu.id !== aS.id
+          j.cas('prémisse du rechargement · l’aplat SAIN reposé après la contre-preuve (un aplat neuf, vivant, de la couleur du remplissage)',
+            `aplat neuf ${FILL}`, aplatRelu === null ? `aucun · ${(await sonde(page))?.bilan ?? '—'}` : `aplat ${aplatRelu.id} ${aplatRelu.color}${aplatRelu.deleted ? ' (effacé)' : ''} (saboté ${aS?.id})`,
+            repose)
+          if (!repose) break sessionA
         } else j.nonJoue('contre-preuve sans médiane', 'crochet `colorDropSabotage` absent (témoin)')
 
         // RECHARGEMENT — la base a monté au v2 dès la pose
@@ -2634,24 +2644,29 @@ await jouer('BANC DU GESTE DU POT DE PEINTURE (ColorDrop, T4)', async (j) => {
           rejeu?.ok === false && /Terminez le geste/.test(rejeu?.refus ?? '') && n4b - n4 === 1)
         await touche(page, 'Meta+z')
         await frame(page, 4)
-        // R5 — un nouvel appui sur la pastille pendant l'attente : l'abandon est DIT
+        // R5 — un nouvel appui sur la pastille pendant l'attente : il OUVRE la
+        // palette et n'abandonne plus le remplissage (garde T6b passe 3 : c'est le
+        // geste pour changer de couleur en « Continuer à remplir »)
         await retenir()
         await deposer(page, cdp, 650, 430)
         const n5 = await nbObjets(page)
         await page.click('#btn-couleur')
         await frame(page, 2)
-        const r5 = { toast: await toastVu(page), geste: (await sonde(page))?.geste ?? null }
-        await page.evaluate(() => {
-          window.__cdGraine = null
-          window.__cdRetenue = null
-        })
+        const r5 = {
+          palette: await page.evaluate(() => document.getElementById('palette').classList.contains('ouvert')),
+          phase: (await sonde(page))?.geste?.phase ?? null,
+        }
+        await lacher()
+        const n5b = await nbObjets(page)
         if (await page.evaluate(() => document.getElementById('palette').classList.contains('ouvert'))) {
           await page.click('#btn-couleur')
           await frame(page, 2)
         }
-        j.cas('R5 · (note) rappuyer sur la pastille pendant l’attente abandonne le remplissage — et le DIT ; rien n’est posé',
-          'toast « abandonné » · +0', `${JSON.stringify(r5)} · +${(await nbObjets(page)) - n5}`,
-          /abandonné/.test(r5.toast) && (await nbObjets(page)) === n5)
+        j.cas('R5 · rappuyer sur la pastille pendant l’attente OUVRE la palette et laisse le remplissage se poser (il n’est plus abandonné)',
+          'palette ouverte · toujours en attente · +1', `${JSON.stringify(r5)} · +${n5b - n5}`,
+          r5.palette === true && r5.phase === 'attente' && n5b - n5 === 1)
+        await touche(page, 'Meta+z')
+        await frame(page, 4)
         // R6 — le calque VERROUILLÉ pendant l'attente
         await retenir()
         await deposer(page, cdp, 650, 430)

@@ -881,6 +881,14 @@ export function installPalette(
    * il n'est appelé que sur un choix de thème, jamais par un aperçu.
    */
   fond: { lire: () => string; poser: (hex: string) => void },
+  /**
+   * SWATCHDROP (ColorDrop T6b) : l'appui sur une pastille de palette est OFFERT
+   * à `main.ts`, qui en fait un geste de pot de peinture (glisser hors du
+   * panneau = remplir avec cette couleur). Rend `true` s'il prend le geste —
+   * `adopter` est alors appelé au TAP relâché ; `false` : la couleur est adoptée
+   * à l'appui, comme avant.
+   */
+  appuiNuance: (e: PointerEvent, hex: string, adopter: () => void) => boolean = () => false,
 ): PaletteApi {
   const host = document.getElementById('palette') as HTMLDivElement
   let current: string = COULEURS[0]
@@ -2669,6 +2677,15 @@ export function installPalette(
   /** L'aller-retour de la couleur précédente (B10, T11b) — voir `reprendrePrecedente`. */
   let retourPrecedente: { pose: string; quittee: string } | null = null
   let enReprise = false
+  /** L'APPUI sur une pastille de palette (grille, tuile, pied) : offert au
+   * SwatchDrop (T6b) ; refusé, la couleur est adoptée tout de suite. */
+  const appuyerNuance = (e: PointerEvent, hex: string): void => {
+    // EN MODE CIBLÉ (couleur du fond, point de dégradé…), une nuance choisit pour
+    // la CIBLE, à l'appui comme avant : pas de SwatchDrop (garde T6b passe 2)
+    if (targetApply === null && appuiNuance(e, hex, () => adopter(hex))) return
+    adopter(hex)
+  }
+
   const adopter = (hex: string): void => {
     // Un changement de couleur venu d'AILLEURS rompt l'aller-retour.
     if (!enReprise) retourPrecedente = null
@@ -2915,7 +2932,7 @@ export function installPalette(
         e.stopPropagation()
         e.preventDefault()
         if (e.button === 2) return
-        adopter(sw.hex)
+        appuyerNuance(e, sw.hex)
       })
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault()
@@ -3441,7 +3458,7 @@ export function installPalette(
       e.stopPropagation()
       e.preventDefault()
       if (e.button === 2) return
-      adopter(s.hex)
+      appuyerNuance(e, s.hex)
     })
     b.addEventListener('contextmenu', (e) => {
       e.preventDefault()
@@ -3470,7 +3487,7 @@ export function installPalette(
       e.stopPropagation()
       e.preventDefault()
       if (e.button === 2) return
-      adopter(s.hex)
+      appuyerNuance(e, s.hex)
     })
     pastille.addEventListener('contextmenu', (e) => {
       e.preventDefault()

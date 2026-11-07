@@ -2852,6 +2852,33 @@
       #pastille-continuer[hidden] {
         display: none;
       }
+      /* SWATCHDROP (ColorDrop T6b) : glissée hors du panneau, une pastille de
+         palette devient une goutte ; le panneau s'ESTOMPE le temps du dépôt —
+         la toile se voit au travers, et il ne capte plus rien. */
+      #palette.estompe,
+      #couleur-fenetre.estompe {
+        opacity: 0.25;
+        pointer-events: none;
+        transition: opacity 0.12s;
+      }
+      /* Au DOIGT, le navigateur prend le geste d'une pastille pour un défilement
+         (`touch-action: auto` → `pointercancel` au premier mouvement) : le
+         SwatchDrop ne partait jamais (mesuré, garde T6b). `pan-y` partage la
+         main : un glisser VERTICAL fait défiler le panneau, un glisser vers la
+         toile (horizontal d'abord) devient la goutte. */
+      #selecteur-couleur .pastilles > button,
+      #selecteur-couleur .cc-swatch,
+      #selecteur-couleur .cc-card > button {
+        touch-action: pan-y;
+      }
+      #pastille-continuer .pot {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 1px solid var(--bord);
+        flex: none;
+      }
       #pastille-continuer button {
         pointer-events: auto;
         font: inherit;

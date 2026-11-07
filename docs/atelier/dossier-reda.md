@@ -199,6 +199,16 @@
 7. Le repli « créneau vide » (gomme plus récente que le contour) se fait sans message à l'écran.
 - À jouer par Reda : au Wacom et au doigt (goutte 44 px au-dessus du doigt), premier dépôt de session (à-coup ?).
 
+## ColorDrop T6b (SwatchDrop, glisser une pastille de palette sur la toile) — 3 points de goût
+1. Le TAP d'une pastille de palette choisit sa couleur au RELÂCHÉ (~50-120 ms plus tard qu'avant, à l'appui) : c'est
+   ce qui permet le glisser. Un relâché perdu (onglet quitté, second doigt) n'adopte rien — c'est l'annulation du geste.
+2. Au DOIGT, la pastille partage le geste avec le défilement du panneau : un glisser VERTICAL fait défiler (et n'adopte
+   rien), un glisser vers la toile (horizontal d'abord) devient la goutte (`touch-action: pan-y`, le motif des
+   balayages de calque). À jouer sur l'iPad : avec le Companion flottant AU-DESSUS de la toile, déposer vers le BAS
+   ne part pas (le geste vertical est au défilement).
+3. « Continuer à remplir » après un SwatchDrop remplit de la couleur de la NUANCE déposée (pas de la couleur active) ;
+   toute couleur choisie ensuite (palette, nuance tapée, pipette) la remplace.
+
 ## D3′a (tuiles de calque des traits doux) — 3 questions de goût
 - Q1 COUTURE (gate prévu par la spec) : sous un ciel à l'aérographe, entre deux paliers de zoom, les traits plus anciens
   sont légèrement ré-échantillonnés (moyenne ≤ 0,46/255, pire 40-55/255 sur quelques pixels de bord, à ×1,4 et ×6).
