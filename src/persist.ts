@@ -2,6 +2,7 @@ import type { BrushOptions } from './tessellate'
 import type { LayerGroup, LayerRec } from './layers'
 import { ndValide } from './etage'
 import { formeConnue, genreInattendu, genrePeintureConnu, type FiltreImage, type Peinture } from './types'
+import { degradeDuFutur } from './degrade/peinture'
 // LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON DÉCLARÉE ICI — elle vit dans
 // `src/metas.ts` depuis le constat I4, pour que `encre.ts` puisse en dériver
 // sans importer ce module. Ré-exportée plus bas : les importateurs d'ici ne
@@ -573,7 +574,11 @@ export function enregistrementLisible(rec: { forme?: unknown; peinture?: unknown
   if (!formeConnue(rec.forme)) return false
   if (rec.forme === 'aplat') {
     const p = rec.peinture as { genre?: unknown } | null | undefined
-    return typeof p === 'object' && p !== null && genrePeintureConnu(p.genre)
+    // Un DÉGRADÉ d'une version plus récente (valeur bien typée hors du vocabulaire
+    // de ce build, plus d'arrêts que son plafond, clef de plus) est un genre
+    // inconnu lui aussi : lu comme une corruption, il serait réécrit UNI au
+    // premier enregistrement de l'aplat et perdu (garde G0).
+    return typeof p === 'object' && p !== null && genrePeintureConnu(p.genre) && !(p.genre === 'degrade' && degradeDuFutur(p))
   }
   return true
 }

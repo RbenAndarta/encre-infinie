@@ -1,6 +1,7 @@
 import type { MeshSimple } from 'pixi.js'
 import type { MaillageCouverture } from './couverture/maillage'
 import type { BrushOptions } from './tessellate'
+import type { PeintureDegrade } from './degrade/peinture'
 
 /**
  * LES SEIZE BROSSES (B2). Les quatre premières sont les historiques et n'ont pas
@@ -427,12 +428,17 @@ export function maillons(r: RegionTrait): RegionTrait[] {
 
 /**
  * LA PEINTURE D'UN APLAT — ce qu'il met DANS sa zone. `unie` : la couleur est
- * `color`, rien d'autre. Le dégradé (`degrade/spec.md` § 2.2, tranche G0) sera
- * un membre de plus : un lecteur qui rencontre un genre qu'il ne connaît pas
- * REFUSE le document comme « d'une version plus récente » (`genrePeintureConnu`),
- * il ne le lit jamais comme un uni.
+ * `color`, rien d'autre. `degrade` (`degrade/spec.md` § 2.2, tranche G0) : le
+ * dégradé du module pur `degrade/peinture.ts` — `color` y est la couleur de son
+ * PREMIER arrêt (l'écrivain, `appliquerPeinture`, la pose), le repli des chemins
+ * qui ne savent qu'une couleur (le rendu jusqu'à G1). Un lecteur qui rencontre un
+ * genre qu'il ne connaît pas REFUSE le document comme « d'une version plus
+ * récente » (`genrePeintureConnu`), il ne le lit jamais comme un uni.
+ *
+ * IMMUABLE : une peinture se REMPLACE (op `peinture`), elle ne se mute jamais —
+ * les copieurs (`copierObjet`) la partagent, comme les anneaux.
  */
-export type Peinture = { genre: 'unie' }
+export type Peinture = { genre: 'unie' } | PeintureDegrade
 
 /**
  * UN APLAT (pot de peinture, `remplissage/spec.md` § 3.1) — une ZONE polygonale
@@ -502,7 +508,7 @@ export type FormeObjet = AplatRec['forme'] | ImageRec['forme']
 /** Témoins de complétude (leçon n°80) : un genre ajouté à l'union sans être
  * posé ici ne compile pas, donc aucun lecteur ne l'accepterait par oubli. */
 const FORMES_CONNUES: Record<FormeObjet, true> = { aplat: true, image: true }
-const PEINTURES_CONNUES: Record<Peinture['genre'], true> = { unie: true }
+const PEINTURES_CONNUES: Record<Peinture['genre'], true> = { unie: true, degrade: true }
 
 /** Ce `forme` lu sur le disque ou dans un fichier est-il un genre que CE build
  * sait lire ? (`undefined` = un trait, toujours lisible.) Fonction hissée,

@@ -29,7 +29,7 @@ de route : modules mélangés) — toujours depuis un worktree figé.
 | A6 | P1 — encre sous la pointe dès la 1re image | |
 | A7 | Calque-image T6 transformer, T7 export, T8 calquer (référence flottante), T9 aplatir | |
 | A8 | Interface : Sélection et Transformation à deux étages → Galerie plein écran → Texte → Guides → Ajustements → onglets d'Actions à icônes → QuickMenu → toast en pilule → Infos du canvas → Contrôles gestuels | |
-| A9 | Outil Dégradé G0-G9 (`docs/remplissage/` ou spec d76aa5b) | |
+| A9 | Outil Dégradé G0-G9 (`docs/degrade/spec.md`, défauts du § 10 retenus) | G0 en garde (07/11) ; G1a-1 prêt en copie. **Condition (07/11)** : G0-G2 peuvent atteindre 4180 sans drapeau (aucun geste ne crée de dégradé avant G3) ; **G3 (le geste) n'atteint PAS 4180 avant G5** (transport du repère par les transformations, recoloration d'un aplat dégradé) |
 | A10 | Constats ouverts du tri (`constats.md`) : chaque MAJEUR fermé, chaque mineur corrigé ou accepté nommément | |
 | A10 bis | A90 (soupçon, 06/11) : encre invisible après un aller-retour de zoom loin de l'origine — rejouer à la molette en vrai Chrome, bissecter | |
 | A11 | Tous les outils joués en vrai Chrome (×1, ≥ ×10¹², vue dense), console propre, aucun bouton mort | |
