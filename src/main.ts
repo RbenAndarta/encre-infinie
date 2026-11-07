@@ -545,6 +545,7 @@ import {
   type AplatRec, type FiltreImage, type ImageRec, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
+import { evaluer as evaluerDegrade, normaliserDegrade, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
 import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
   FORME_APLAT,
@@ -6525,6 +6526,15 @@ let ndPreserves = 0
  */
 let objetsPreserves = 0
 let genreInconnuVu = false
+/**
+ * LES PEINTURES ILLISIBLES du document courant (dégradé, G0) — relu de la base
+ * ou importé d'un `.encre` : un dégradé CORROMPU (pas d'une version plus
+ * récente : celui-là est préservé, `enregistrementLisible`) — l'aplat est GARDÉ,
+ * uni à sa couleur, et le compte est NOMMÉ (console, sonde `ecriture()`). Rien
+ * n'est préservé ni coupé : l'aplat est lisible, seule sa peinture ne l'est pas
+ * (leçon n°80) — et elle sera remplacée par l'uni à sa prochaine écriture.
+ */
+let peinturesIllisibles = 0
 /** L'état « des traits sont préservés » a UNE sortie : le réimport d'un
  * fichier sain (`remplacerDocument`), qui réécrit toute la base. */
 let preservationActive = false
@@ -12413,6 +12423,8 @@ const historyHooks: HistoryHooks = {
     peindreCouleurs(layerId, ids, colors, ids.length, true)
   },
   applyFiltres: (ids, filtres) => poserFiltres(ids, filtres),
+  // La peinture d'un aplat (dégradé, G0) : le MÊME écrivain que la pose.
+  applyPeinture: (id, peinture, couleur) => appliquerPeinture(id, peinture, couleur),
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
   // le calque est restauré avant les traits qui en dépendent.
   layerRestore: (rec, index) => {
@@ -29810,6 +29822,23 @@ prechaufferGrain(() => {
  * rendrait un polygone que personne ne sait remplir. Déclaration de fonction
  * (hissée) : `appliquerBase` tourne pendant l'évaluation du module.
  */
+/**
+ * LA PEINTURE d'un aplat relu du disque (dégradé, G0) — reconstruite par la
+ * normalisation, jamais recopiée telle quelle. Le genre est prouvé connu, et un
+ * dégradé d'une version plus récente déjà PRÉSERVÉ, par `enregistrementLisible`.
+ * Reste la vraie CORRUPTION : NOMMÉE, l'aplat repart uni — et sa peinture
+ * corrompue est remplacée par l'uni à la prochaine écriture de l'aplat (le rite
+ * de rebasage, par exemple, marque toute la racine).
+ */
+function peintureRelue(brut: unknown, id: number): Peinture {
+  const { peinture, raison } = relirePeinture(brut)
+  if (raison !== null) {
+    peinturesIllisibles++
+    console.warn(`[encre] aplat #${id} : peinture illisible au disque (${raison}) — gardé uni à sa couleur`)
+  }
+  return peinture
+}
+
 function raisonAplatIllisible(r: SavedAplat): string | null {
   if (!(r.anneaux instanceof Float32Array) || !(r.debuts instanceof Uint32Array)) {
     return 'anneaux absents ou mal typés'
@@ -29899,6 +29928,7 @@ function appliquerBase(
   objetsPreserves = 0
   genreInconnuVu = false
   preservationActive = false
+  peinturesIllisibles = 0
   const noeudsRefuses = camera.table.charger(Array.isArray(savedNoeuds) ? savedNoeuds : [])
   if (noeudsRefuses > 0) {
     console.warn(`[encre] nœuds : ${noeudsRefuses} entrée(s) illisible(s) ignorée(s) — leurs traits seront préservés hors rendu`)
@@ -30014,7 +30044,7 @@ function appliquerBase(
     // Une IMAGE (calque-image T2) renaît par SON jumeau, son homographie au bit
     // (la Float64Array du disque), son filtre relu défensivement (`filtreLu`).
     const rec: StrokeRec = r.forme === 'aplat'
-      ? addAplat(r.anneaux, r.debuts, { genre: 'unie' }, r.ox, r.oy, r.drawZoom, r.color, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
+      ? addAplat(r.anneaux, r.debuts, peintureRelue(r.peinture, r.id), r.ox, r.oy, r.drawZoom, r.color, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
       : r.forme === 'image'
         ? addImage(r.img, r.w, r.h, r.m, filtreLu(r.filtre), r.ox, r.oy, r.drawZoom, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
         : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa, r.plancher)
@@ -34100,6 +34130,9 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // invalider le mémo de profondeur.
   camera.viderTable()
   ndInconnus = 0
+  // Les peintures illisibles sont celles du document COURANT (garde G0) : le
+  // fichier remplace la base, son compte remplace le sien.
+  peinturesIllisibles = 0
   const refusesFichier = camera.table.charger(doc.manifeste.noeuds ?? [])
   if (refusesFichier > 0) {
     console.warn(`[encre] nœuds du fichier : ${refusesFichier} entrée(s) illisible(s) ignorée(s)`)
@@ -34116,7 +34149,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
     // versé au magasin AVANT ce remplacement (`importerEncre`).
     const rec: StrokeRec = t.forme === 'aplat'
       ? addAplat(
-          t.anneaux.slice(), t.debutsAnneaux, { genre: 'unie' }, t.ox, t.oy, t.drawZoom, t.color,
+          t.anneaux.slice(), t.debutsAnneaux, t.peinture, t.ox, t.oy, t.drawZoom, t.color,
           layerId, ndRestaure(t.nd), t.alock, t.order,
         )
       : t.forme === 'image'
@@ -34128,6 +34161,8 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
         )
     // Le PLANCHER DE VERROU (A62), tous genres : relu tel quel, vérifié par sa pose.
     poserPlancherVerrou(rec, t.plancherVerrou)
+    // Une peinture CORROMPUE relue unie (dégradé G0) : comptée, comme au disque.
+    if (t.forme === 'aplat' && t.peintureIllisible === true) peinturesIllisibles++
     // La chaîne d'un morceau de coupe exacte (tranche 2), relue et vérifiée par `lireEncre`.
     if (t.forme === undefined && t.maillons !== undefined) poserRegionNee(rec, chaineLue(t.maillons))
     if (t.groupId !== undefined) {
@@ -34969,6 +35004,20 @@ function peindreCouleurs(
   persist.schedulePending()
   stack.touch(layerId)
   camera.dirty = true
+}
+
+/**
+ * L'ÉCRIVAIN DE LA PEINTURE D'UN APLAT (dégradé, G0) — la pose et l'annulation
+ * passent ici, et nulle part ailleurs. La peinture est REMPLACÉE (immuable) ; la
+ * COULEUR passe par `peindreCouleurs`, l'écrivain de la recoloration : chunks,
+ * meshes, tuiles et disque (l'enregistrement marqué emporte la peinture) en un
+ * seul point. Jusqu'à G1, un dégradé SE REND UNI à `color` = son premier arrêt.
+ */
+function appliquerPeinture(id: number, peinture: Peinture, couleur: string): void {
+  const s = strokes[id]
+  if (s === undefined || s.forme !== 'aplat') return
+  s.peinture = peinture
+  peindreCouleurs(s.layerId, Uint32Array.of(id), Uint32Array.of(Number.parseInt(couleur.slice(1), 16)), 1, true)
 }
 
 /**
@@ -40290,6 +40339,8 @@ app.ticker.add(
     // Les objets préservés (T2) — genre inconnu ou aplat illisible — et la cause.
     objetsPreserves,
     genreInconnuVu,
+    // Les dégradés illisibles de la dernière relecture (G0) : aplats GARDÉS, unis.
+    peinturesIllisibles,
     base: persist.base,
     // Les trois témoins ajoutés avec les correctifs de la garde (B2/N1) :
     // la dernière écriture RÉELLE (0 = jamais depuis l'ouverture), la file
@@ -40416,6 +40467,65 @@ app.ticker.add(
    * compte d'aplats VIVANTS que lisent les tuiles (le banc le confronte au
    * document, `strokes[]`). */
   aplatRendu: () => ({ ...sondeAplatRendu, vivants: aplatsVivants }),
+  /**
+   * LE CROCHET DE BANC DU DÉGRADÉ (G0) — pose la PEINTURE d'un aplat existant,
+   * faute d'outil (le geste est G3). Il passe par la normalisation (la seule
+   * porte d'entrée d'un dégradé) et par le MÊME écrivain que l'annulation
+   * (`appliquerPeinture`), et pousse UN pas `peinture` : ce que le banc exerce
+   * ensuite (⌘Z, rechargement, `.encre`) est le chemin de production.
+   *
+   * `{ genre: 'unie', couleur? }` repasse l'aplat en uni (à `couleur`, sinon à
+   * sa couleur du moment — celle du premier arrêt s'il était en dégradé).
+   * Refus NOMMÉ, rien de posé : pas un aplat vivant, calque ou objet verrouillé,
+   * peinture invalide (la raison de la normalisation).
+   */
+  poserDegrade: (id: number, brut: unknown): { ok: true } | { ok: false; raison: string } => {
+    const s = strokes[id]
+    if (s === undefined || s.deleted || s.forme !== 'aplat') return { ok: false, raison: `objet ${id} : pas un aplat vivant` }
+    if (stack.isLocked(s.layerId)) return { ok: false, raison: `calque ${s.layerId} verrouillé` }
+    if (s.locked === true) return { ok: false, raison: `aplat ${id} verrouillé` }
+    let apres: Peinture
+    let couleur: string
+    if ((brut as { genre?: unknown } | null)?.genre === 'unie') {
+      const c = (brut as { couleur?: unknown }).couleur
+      if (c !== undefined && (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c))) {
+        return { ok: false, raison: `couleur « ${String(c)} » illisible` }
+      }
+      apres = { genre: 'unie' }
+      couleur = typeof c === 'string' ? c.toLowerCase() : s.color
+    } else {
+      const n = normaliserDegrade(brut)
+      if (!n.ok) return { ok: false, raison: n.raison }
+      apres = n.peinture
+      couleur = n.peinture.couleurs[0]!.hex
+    }
+    const op = { type: 'peinture' as const, id, avant: s.peinture, apres, couleurAvant: s.color, couleurApres: couleur }
+    appliquerPeinture(id, apres, couleur)
+    history.push(op)
+    return { ok: true }
+  },
+  /**
+   * LE MODULE PUR DU DÉGRADÉ, pour l'oracle du banc (G0) : la normalisation,
+   * l'évaluation t → rgba et t au point, sur une peinture BRUTE normalisée ici
+   * (refus rendu tel quel) ; et le sabotage « interpoler en prémultiplié ».
+   */
+  degrade: {
+    normaliser: (brut: unknown) => normaliserDegrade(brut),
+    evaluer: (brut: unknown, ts: number[]) => {
+      const n = normaliserDegrade(brut)
+      return n.ok ? { ok: true as const, valeurs: ts.map((t) => evaluerDegrade(n.peinture, t)) } : n
+    },
+    tAuPoint: (brut: unknown, pts: number[]) => {
+      const n = normaliserDegrade(brut)
+      if (!n.ok) return n
+      const valeurs: number[] = []
+      for (let i = 0; i + 1 < pts.length; i += 2) valeurs.push(tDegradeAuPoint(n.peinture, pts[i]!, pts[i + 1]!))
+      return { ok: true as const, valeurs }
+    },
+    sabotagePremultiplie: (on: boolean) => {
+      sabotagesPeinture.premultiplie = on
+    },
+  },
   /** Le POT DE PEINTURE (T4) : le coût du lot au fil principal, la carte au
    * Worker, la dernière pose (bilan d'ordre), et le geste en cours — l'oracle du
    * banc lit l'aplat au DOCUMENT (`aplat(id)`), jamais ici. */

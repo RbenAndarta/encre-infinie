@@ -1,7 +1,7 @@
 import type { BlendKind, LayerRec } from './layers'
 import type { MasqueTrait } from './fx'
 import type { BrushOptions } from './tessellate'
-import type { FiltreImage, RegionTrait } from './types'
+import type { FiltreImage, Peinture, RegionTrait } from './types'
 
 /** Géométrie complète d'un objet — un trait ou un aplat (pot de peinture, T2),
  * discriminés comme leurs enregistrements (`forme`). Undo = re-swap des
@@ -139,6 +139,14 @@ export type HistoryOp =
   /** INTERPOLATION d'images (calque-image T6, TR6) : le filtre de RENDU de chaque
    * image, avant et après — non destructif, les texels ne bougent pas. */
   | { type: 'image-filtre'; ids: number[]; before: FiltreImage[]; after: FiltreImage[] }
+  /**
+   * LA PEINTURE D'UN APLAT (dégradé, G0 ; spec § 2.4) — uni ↔ dégradé, ou un
+   * dégradé retouché. Re-swap, jamais une opération inverse rejouée (doctrine de
+   * `transform` et de `recolor`) : les peintures sont IMMUABLES, l'op garde les
+   * deux objets. La COULEUR voyage avec elle : une peinture unie n'en porte pas
+   * (c'est `color`), et celle d'avant un dégradé doit revenir à l'annulation.
+   */
+  | { type: 'peinture'; id: number; avant: Peinture; apres: Peinture; couleurAvant: string; couleurApres: string }
   | { type: 'layer-add'; rec: LayerRec; index: number }
   | { type: 'layer-delete'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-move'; from: number; to: number }
@@ -238,6 +246,9 @@ export interface HistoryHooks {
   applyLocks(ids: number[], to: boolean): void
   /** Pose le filtre de rendu d'images (calque-image T6). */
   applyFiltres(ids: number[], filtres: FiltreImage[]): void
+  /** Pose la peinture d'un aplat et sa couleur (dégradé, G0) — le MÊME écrivain
+   * que la pose (`appliquerPeinture`). */
+  applyPeinture(id: number, peinture: Peinture, couleur: string): void
   /** Vide la sélection : une découpe annulée/rétablie change l'identité des
    * traits, donc toute sélection qui les référençait devient un mensonge. */
   clearSelection(): void
@@ -637,6 +648,10 @@ export class History {
         // La sélection SURVIT : le filtre ne change l'identité de rien.
         this.hooks.applyFiltres(op.ids, inverse ? op.before : op.after)
         break
+      case 'peinture':
+        // La sélection SURVIT : repeindre ne change l'identité de rien.
+        this.hooks.applyPeinture(op.id, inverse ? op.avant : op.apres, inverse ? op.couleurAvant : op.couleurApres)
+        break
       case 'arrange':
         // La sélection SURVIT, contrairement à `split`/`join` : Arrange ne
         // change l'identité d'aucun trait, seulement sa place dans la pile —
@@ -825,6 +840,8 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
       return op.to ? 'Verrouillage' : 'Déverrouillage'
     case 'image-filtre':
       return 'Interpolation'
+    case 'peinture':
+      return op.apres.genre === 'degrade' ? 'Dégradé' : 'Peinture unie'
     case 'layer-add':
       return 'Nouveau calque'
     case 'layer-delete':

@@ -643,10 +643,13 @@ await jouer('BANC DU GENRE « APLAT » DANS LE DOCUMENT (pot de peinture, T2)', 
         'refus · cause version · même empreinte',
         `ok ${refusImage?.ok} · cause ${refusImage?.cause} · « ${String(refusImage?.refus).slice(0, 90)}… » · empreinte ${empImage === empApres ? 'intacte' : 'CHANGÉE'}`,
         refusImage?.ok === false && refusImage?.cause === 'version' && /version plus récente/.test(refusImage?.refus ?? '') && empImage === empApres)
-      const b64Peint = reecrireEncre(b64, (m) => { const s = m.strokes.find((x) => x.forme === 'aplat'); s.peinture = { genre: 'degrade', forme: 'lineaire' } })
+      // Depuis le dégradé (G0), `degrade` est un genre de peinture CONNU (une
+      // peinture invalide y est nommée et l'aplat gardé uni, `banc:degrade-document`) :
+      // le genre inconnu est inventé, comme celui de l'objet ci-dessus.
+      const b64Peint = reecrireEncre(b64, (m) => { const s = m.strokes.find((x) => x.forme === 'aplat'); s.peinture = { genre: 'motif-futur' } })
       const refusPeint = await importerB64(page, b64Peint)
       const empPeint = await empreinte(page)
-      j.cas('E · une PEINTURE inconnue (dégradé d’un build futur) est REFUSÉE de même, document intact',
+      j.cas('E · une PEINTURE inconnue (genre d’un build futur) est REFUSÉE de même, document intact',
         'refus · cause version · même empreinte',
         `ok ${refusPeint?.ok} · cause ${refusPeint?.cause} · empreinte ${empPeint === empApres ? 'intacte' : 'CHANGÉE'}`,
         refusPeint?.ok === false && refusPeint?.cause === 'version' && empPeint === empApres)

@@ -170,6 +170,13 @@ interface PeintureDegrade {
   refuse un `peinture.genre` INCONNU comme « document d'une version plus récente » (ouverture refusée, rien écrit) ;
   une peinture CONNUE mais invalide (arrêts illisibles, repère singulier) est NOMMÉE au bilan de relecture et l'aplat
   reste, uni à la couleur `rec.color` (leçon n°80 : on n'expulse pas le dessinateur).
+- **Règle de versionnement (garde G0, 07/11)** : une peinture d'une version PLUS RÉCENTE (valeur énumérée inconnue —
+  forme, étendue, espace, rôle —, plus d'arrêts que le plafond, ou une CLEF de plus sur le dégradé ou sur un arrêt)
+  est PRÉSERVÉE (écriture coupée, bandeau « Version incompatible »), refusée « version » à l'import `.encre` ; seule
+  la CASSE (mauvais type, non-fini, couleur illisible, repère singulier) est gardée unie et nommée — et remplacée par
+  l'uni à la prochaine écriture de l'aplat. Pour que cette règle tienne, **on n'élargit JAMAIS le domaine d'un champ
+  existant** (un `hex` à 8 chiffres, un repère à 9 réels, un `t` hors de [0, 1]) : une version future AJOUTE une clef
+  ou un genre. Un domaine élargi serait lu comme casse (perdu) ou borné en silence (`t`) par les builds d'avant.
 - La séance d'édition (§ 5) travaille sur une COPIE : `rec.peinture` ne change qu'à Terminé ; la persistance n'est
   marquée qu'à ce moment. Une séance non terminée n'est pas persistée (comme une transformation en cours).
 
@@ -177,8 +184,10 @@ interface PeintureDegrade {
 
 - Création : un pas `add` (dans un `batch` avec `layer-add` et `layer-blend` / `layer-clip` si le dégradé part sur un
   calque neuf, § 4) — l'union `HistoryOp` est `history.ts:38-149`.
-- Ré-édition : nouvelle op `{ type: 'peinture'; id; avant: Peinture; apres: Peinture }`, témoin au type (leçon n°79) ;
-  uni ↔ dégradé compris. Son application change le CHEMIN de rendu (chunk ↔ mesh) : sortie du champ puis pose, ou
+- Ré-édition : nouvelle op `{ type: 'peinture'; id; avant: Peinture; apres: Peinture; couleurAvant; couleurApres }`,
+  témoin au type (leçon n°79) ; uni ↔ dégradé compris. **Amendement G0 (07/11)** : l'op porte aussi les deux COULEURS
+  (`rec.color`) — une peinture unie n'en a pas à elle, et annuler un uni → dégradé doit rendre la couleur d'avant (celle
+  d'un dégradé est son premier arrêt). Un seul écrivain, `appliquerPeinture` (`main.ts`), pour la pose et l'annulation. Son application change le CHEMIN de rendu (chunk ↔ mesh) : sortie du champ puis pose, ou
   l'inverse, sans fondu (leçon n°47).
 - Une séance = UN pas, quel que soit le nombre de retouches ; ⌘Z pendant la séance défait la dernière retouche (pile
   locale, 64 au plus), et pile vide → Annuler. Dans un lot de la façade (`history.ts:200-266`), le pas rejoint le lot.

@@ -16,6 +16,7 @@ import { CLES_META_API, type CleMetaApi } from './metas'
 // LES GENRES D'OBJETS (T2) — les prédicats du module feuille et la règle de
 // géométrie du module pur : ni l'un ni l'autre ne sait rien du moteur.
 import { formeConnue, genreInattendu, genrePeintureConnu, type FiltreImage, type Peinture } from './types'
+import { degradeDuFutur, relirePeinture } from './degrade/peinture'
 import { raisonAnneauxInvalides } from './aplat'
 // LA RELECTURE D'UNE IMAGE (calque-image T2) — la règle du module pur, la même
 // qu'à la relecture du disque et qu'à la pose (n°66).
@@ -462,7 +463,9 @@ export type EncreSourceObjet =
  * `opa` (D2) : le canal d'opacité d'un trait doux, en vue lui aussi (longueur vérifiée à la lecture, valeurs par `addStroke`). */
 export type EncreDocObjet =
   | (Omit<EncreTraitMeta, 'region'> & { points: Float32Array; opa?: Float32Array; maillons?: EncreMaillon[] })
-  | (EncreAplatMeta & { anneaux: Float32Array; debutsAnneaux: Uint32Array })
+  /** `peintureIllisible` (dégradé G0) : sa peinture était CORROMPUE, l'aplat est
+   * relu uni — le remplacement de document la COMPTE (`peinturesIllisibles`). */
+  | (EncreAplatMeta & { anneaux: Float32Array; debutsAnneaux: Uint32Array; peintureIllisible?: true })
   | (Omit<EncreImageObjetMeta, 'm'> & { m: Float64Array })
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -916,6 +919,12 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       const genre = p !== null && typeof p === 'object' ? p.genre : undefined
       if (!genrePeintureConnu(genre)) {
         throw new EncreErreur('version', `Ce fichier contient un aplat à peinture « ${String(genre)} » que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
+      }
+      // Un DÉGRADÉ d'une version plus récente (une forme, une étendue… que ce
+      // build ne connaît pas, plus d'arrêts que son plafond) : même refus — lu
+      // comme une corruption, il serait réécrit UNI et perdu (garde G0).
+      if (genre === 'degrade' && degradeDuFutur(p)) {
+        throw new EncreErreur('version', `Ce fichier contient un dégradé que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
       }
     }
   }
@@ -1488,6 +1497,11 @@ function lireAplat(
     noter(`aplat #${i} : géométrie illisible (${raison}) — aplat ignoré`)
     return null
   }
+  // LA PEINTURE (dégradé, G0) : son genre est prouvé CONNU plus haut ; un dégradé
+  // invalide (arrêts illisibles, repère singulier) est NOMMÉ et l'aplat GARDÉ,
+  // uni à sa couleur — jamais expulsé pour un champ douteux (leçon n°80).
+  const relue = relirePeinture(r.peinture)
+  if (relue.raison !== null) noter(`aplat #${i} : peinture illisible (${relue.raison}) — gardé uni à sa couleur`)
   return {
     forme: 'aplat',
     order: nombre(r.order, i),
@@ -1503,7 +1517,8 @@ function lireAplat(
     drawZoom: nombre(r.drawZoom, 1) || 1,
     color: hexa(r.color, '#1c1c1e'),
     debuts: Array.from(debuts),
-    peinture: { genre: 'unie' },
+    peinture: relue.peinture,
+    ...(relue.raison !== null ? { peintureIllisible: true as const } : {}),
     off,
     n,
     anneaux,
