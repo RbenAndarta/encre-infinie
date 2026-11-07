@@ -2,6 +2,7 @@ import type { BlendKind } from './layers'
 import {
   decimalesPour,
   emettreContour,
+  estImageVectorielle,
   nb,
   num,
   planifierVectoriel,
@@ -277,6 +278,9 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
     if (c.traits.length === 0) continue
     const bm = blendPdf(c.blend)
     for (const t of c.traits) {
+      // Une PHOTO (calque-image T7b) : son XObject est T7b-2 — d'ici là le devis
+      // PDF la compte absente (`inventaire.images`) et le dit.
+      if (estImageVectorielle(t)) continue
       // Alpha EFFECTIF : celui du trait multiplié par l'opacité du calque.
       // Aplatir l'opacité de groupe trait par trait densifie les recouvrements
       // internes d'un même calque — c'est nommé dans les avertissements, et

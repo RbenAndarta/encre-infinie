@@ -287,6 +287,17 @@ export class MagasinImages {
     return { lw: t.lw, lh: t.lh, rgba: new Uint8Array(t.rgba) }
   }
 
+  /** L'image ORIENTÉE `lw × lh` en PNG, faite dans le Worker (export vectoriel,
+   * T7b) — `null` : original introuvable, document changé, décodage refusé. */
+  async png(img: string, lw: number, lh: number): Promise<Blob | null> {
+    const jeton = this.jeton
+    const r = await this.lire(img)
+    if (r === null || jeton !== this.jeton) return null
+    const t = await this.decodeurVivant().demander({ quoi: 'png', blob: r.octets, lw, lh })
+    if (jeton !== this.jeton || !t.ok || t.quoi !== 'png') return null
+    return t.png
+  }
+
   /** La couleur d'UN texel de l'image orientée (banc ; pioche fine de T6). */
   async texel(img: string, x: number, y: number): Promise<[number, number, number, number] | null> {
     const r = await this.lire(img)

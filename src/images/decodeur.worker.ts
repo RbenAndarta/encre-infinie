@@ -26,11 +26,13 @@ export type DemandeDecodeur =
   | { id: number; quoi: 'analyser'; blob: Blob }
   | { id: number; quoi: 'texel'; blob: Blob; x: number; y: number }
   | { id: number; quoi: 'niveau'; blob: Blob; lw: number; lh: number }
+  | { id: number; quoi: 'png'; blob: Blob; lw: number; lh: number }
 
 export type ReponseDecodeur =
   | { id: number; ok: true; quoi: 'analyser'; type: string; w: number; h: number; orientation: number; opaque: boolean; vignette: Blob }
   | { id: number; ok: true; quoi: 'texel'; rgba: [number, number, number, number] }
   | { id: number; ok: true; quoi: 'niveau'; lw: number; lh: number; rgba: ArrayBuffer }
+  | { id: number; ok: true; quoi: 'png'; lw: number; lh: number; png: Blob }
   | { id: number; ok: false; raison: string }
 
 /** Côté de la vignette, en px (spec § 3.5 ; ~200 Ko au pire en PNG). */
@@ -249,6 +251,31 @@ async function niveau(id: number, blob: Blob, lw: number, lh: number): Promise<R
   }
 }
 
+/**
+ * L'IMAGE ORIENTÉE, `lw × lh`, EN PNG (calque-image T7b — l'export vectoriel d'un
+ * WebP, d'un AVIF, d'un PNG à orientation EXIF…). Tout ici, hors du fil principal
+ * (garde T7b-1, bloquant) : décodage, réduction, et l'encodage PNG
+ * (`convertToBlob`), qui porte l'alpha DROIT du canevas — pas de dé-prémultiplication
+ * à faire, ni ici ni au fil principal.
+ */
+async function png(id: number, blob: Blob, lw: number, lh: number): Promise<ReponseDecodeur> {
+  const bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
+  let red: ImageBitmap | null = null
+  try {
+    const source = bm.width === lw && bm.height === lh
+      ? bm
+      : (red = await createImageBitmap(bm, { resizeWidth: lw, resizeHeight: lh, resizeQuality: 'high' }))
+    const c = dessin(lw, lh)
+    c.clearRect(0, 0, lw, lh)
+    c.drawImage(source, 0, 0)
+    const sortie = await canevas!.convertToBlob({ type: 'image/png' })
+    return { id, ok: true, quoi: 'png', lw, lh, png: sortie }
+  } finally {
+    bm.close()
+    red?.close()
+  }
+}
+
 portee.onmessage = (ev) => {
   const q = ev.data
   const r =
@@ -256,7 +283,9 @@ portee.onmessage = (ev) => {
       ? analyser(q.id, q.blob)
       : q.quoi === 'niveau'
         ? niveau(q.id, q.blob, q.lw, q.lh)
-        : texel(q.id, q.blob, q.x, q.y)
+        : q.quoi === 'png'
+          ? png(q.id, q.blob, q.lw, q.lh)
+          : texel(q.id, q.blob, q.x, q.y)
   r.then(
     (rep) => portee.postMessage(rep, rep.ok && rep.quoi === 'niveau' ? [rep.rgba] : []),
     (err: unknown) => portee.postMessage({ id: q.id, ok: false, raison: `décodage impossible (${err instanceof Error ? err.message : String(err)})` }),

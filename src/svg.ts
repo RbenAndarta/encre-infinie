@@ -2,10 +2,13 @@ import type { BlendKind } from './layers'
 import {
   decimalesPour,
   emettreContour,
+  estImageVectorielle,
   num,
   planifierVectoriel,
   type CalqueVectoriel,
+  type ImageVectorielle,
   type InventaireVectoriel,
+  type PhotoVectorielle,
   type PlanVectoriel,
   type TraitVectoriel,
 } from './vectoriel'
@@ -69,6 +72,10 @@ export interface SvgSource {
   /** Fond opaque, ou `null` pour un SVG transparent. */
   fond: string | null
   calques: CalqueVectoriel[]
+  /** Les OCTETS des photos (calque-image T7b), une définition par empreinte (ou
+   * par déformation) : écrits UNE fois dans `<defs>`, posés par `<use>` autant
+   * de fois que la photo revient (décision du lead, § 9-4). */
+  photos?: PhotoVectorielle[]
   /** Le même inventaire sert au devis AVANT et à l'en-tête du fichier APRÈS :
    * un seul jeu de comptes, donc pas deux vérités. */
   inventaire: InventaireVectoriel
@@ -142,10 +149,37 @@ export function octetsTraitSvg(t: TraitVectoriel): number {
   return new TextEncoder().encode(ligneTrait(t)).length
 }
 
+/**
+ * UNE PHOTO POSÉE (calque-image T7b) : un `<use>` de sa définition, par la
+ * matrice affine qui envoie le pixel de ses octets dans l'unité du fichier — six
+ * nombres f64, la partie linéaire à 8 décimales, la translation à 4 : l'erreur
+ * reste sous le millième d'unité de sortie pour une photo de 10⁴ px de côté.
+ */
+function lignePhoto(p: ImageVectorielle): string {
+  const m = p.mat
+  const style = p.net ? ' style="image-rendering:pixelated"' : ''
+  return `<use xlink:href="#${p.ref}" transform="matrix(${num(m[0], 8)} ${num(m[1], 8)} ${num(m[2], 8)} ${num(m[3], 8)} ${num(m[4], 4)} ${num(m[5], 4)})"${style}/>\n`
+}
+
 export function ecrireSvg(src: SvgSource): string {
+  return ecrireSvgMorceaux(src).join('')
+}
+
+/**
+ * LE FICHIER EN MORCEAUX (garde T7b-1, pic mémoire) : avec des photos, la chaîne
+ * jointe doublerait leurs dizaines de Mo de base64 — l'écrivain les passe tels
+ * quels à `new Blob([...morceaux])`.
+ */
+export function ecrireSvgMorceaux(src: SvgSource): string[] {
   const t0: string[] = []
+  const photos = src.photos ?? []
+  // `xlink:href` (et son espace de noms) plutôt que le `href` nu de SVG 2 : les
+  // éditeurs vectoriels qui ouvriront le fichier ne lisent pas tous le second.
+  // L'espace de noms seulement AVEC des photos : un fichier sans photo reste
+  // identique à l'octet à celui d'avant T7b.
+  const xlink = photos.length > 0 ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : ''
   t0.push(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num(src.w, 2)} ${num(src.h, 2)}" width="${num(src.w, 2)}" height="${num(src.h, 2)}">\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg"${xlink} viewBox="0 0 ${num(src.w, 2)} ${num(src.h, 2)}" width="${num(src.w, 2)}" height="${num(src.h, 2)}">\n`,
   )
   // Ce que le fichier NE DIT PAS se lit DANS le fichier : quelqu'un qui le
   // rouvre dans six mois n'aura pas le bandeau d'avertissement sous les yeux.
@@ -154,6 +188,19 @@ export function ecrireSvg(src: SvgSource): string {
     t0.push(`<!--\n  Encre Infinie — export SVG. Ce que ce format ne peut pas porter :\n`)
     for (const a of plan.avertissements) t0.push(`  - ${a.replace(/--/g, '—')}\n`)
     t0.push(`-->\n`)
+  }
+  if (photos.length > 0) {
+    // Les définitions, UNE fois chacune : les octets d'ORIGINE (JPEG à
+    // l'orientation remise à 1, PNG) ou transcodés / rastérisés. `width` et
+    // `height` sont ceux des OCTETS, `preserveAspectRatio="none"` : c'est la
+    // matrice du `<use>` qui place, oriente et déforme — rien d'autre.
+    t0.push('<defs>\n')
+    for (const p of photos) {
+      t0.push(
+        `<image id="${p.ref}" width="${p.lw}" height="${p.lh}" preserveAspectRatio="none" xlink:href="${p.dataUrl}"/>\n`,
+      )
+    }
+    t0.push('</defs>\n')
   }
   if (src.fond !== null) {
     t0.push(`<rect x="0" y="0" width="${num(src.w, 2)}" height="${num(src.h, 2)}" fill="${echapper(src.fond)}"/>\n`)
@@ -169,13 +216,17 @@ export function ecrireSvg(src: SvgSource): string {
     }
     t0.push(`<g ${attrs.join(' ')}>\n`)
     for (const t of c.traits) {
+      if (estImageVectorielle(t)) {
+        t0.push(lignePhoto(t))
+        continue
+      }
       const l = ligneTrait(t)
       if (l !== '') t0.push(l)
     }
     t0.push(`</g>\n`)
   }
   t0.push(`</svg>\n`)
-  return t0.join('')
+  return t0
 }
 
 /**

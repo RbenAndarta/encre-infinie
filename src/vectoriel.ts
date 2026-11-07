@@ -68,11 +68,49 @@ export interface TraitVectoriel {
   fenetre?: readonly [number, number, number, number]
 }
 
+/**
+ * UNE PHOTO PLACÉE dans un calque vectoriel (calque-image T7b), à SA place dans
+ * la pile (`order`) : l'encre plus ancienne passe dessous, la plus récente
+ * dessus. Elle ne porte que sa RÉFÉRENCE (`PhotoVectorielle.ref`, écrite une fois
+ * même si la photo revient) et la matrice AFFINE, en f64, qui envoie le pixel de
+ * ses octets dans l'unité du fichier (Y en bas) : repère du cadre · partie
+ * affine de `m` · orientation EXIF. Opacité et fusion : celles du CALQUE.
+ */
+export interface ImageVectorielle {
+  genre: 'image'
+  ref: string
+  mat: readonly [number, number, number, number, number, number]
+  /** Filtre « Net » : pixels carrés au zoom (le seul des trois que les deux
+   * formats sachent dire). */
+  net: boolean
+}
+
+/** Les OCTETS d'une photo, une fois par fichier : JPEG ou PNG, `lw × lh` pixels,
+ * en `dataUrl` — leur base64, fait HORS du fil principal (`FileReader`) ; les
+ * octets eux-mêmes ne sont PAS gardés à côté (garde T7b-1, pic mémoire).
+ * `orientee` : les pixels sont DÉJÀ orientés (transcodée, ou JPEG dont le patch
+ * d'orientation n'a pas pris) — la matrice n'y ajoute pas l'EXIF. */
+export interface PhotoVectorielle {
+  ref: string
+  mime: 'image/jpeg' | 'image/png'
+  dataUrl: string
+  lw: number
+  lh: number
+  orientee: boolean
+}
+
+export type ElementVectoriel = TraitVectoriel | ImageVectorielle
+
+export function estImageVectorielle(e: ElementVectoriel): e is ImageVectorielle {
+  return (e as ImageVectorielle).genre === 'image'
+}
+
 export interface CalqueVectoriel {
   nom: string
   opacite: number
   blend: BlendKind
-  traits: TraitVectoriel[]
+  /** Les traits ET les photos du calque, dans l'ordre de la pile. */
+  traits: ElementVectoriel[]
 }
 
 /**
@@ -109,9 +147,24 @@ export interface InventaireVectoriel {
   /** APLATS (pot de peinture) : visibles à l'écran et en PNG depuis T3, pas
    * encore écrits dans le fichier vectoriel (T8) — ils y MANQUENT, et c'est dit. */
   aplats: number
-  /** IMAGES (calque-image T2) : pas encore rendues (T3) ni exportées (T7) — elles
+  /** IMAGES que ce format n'écrit pas encore (le PDF jusqu'à T7b-2) — elles
    * MANQUENT au fichier, et c'est dit, jamais perdu en silence. */
   images: number
+  /** PHOTOS que le fichier ÉCRIT (calque-image T7b) : leur nombre, et les octets
+   * ESTIMÉS de leurs définitions (une par empreinte ou par déformation).
+   * FACULTATIFS (absents = 0) : les bancs qui assemblent un inventaire à la main
+   * (`banc-export-zoom`, le producteur H) restent valides. */
+  photos?: number
+  photosOctets?: number
+  /** … dont transcodées en PNG (WebP, AVIF, GIF…), rastérisées (déformées), et
+   * celles qui MANQUENT : d'un nœud profond, ou d'original introuvable. */
+  photosTranscodees?: number
+  photosRasterisees?: number
+  photosProfondes?: number
+  photosManquantes?: number
+  /** … et celles au filtre BICUBIQUE : le format n'a pas ce lissage, le lecteur
+   * lisse à sa façon. */
+  photosBicubiques?: number
   /** Calques dont le mode de fusion n'a pas d'équivalent dans le format. */
   blendsPerdus: Array<{ nom: string; blend: BlendKind }>
   /** Calques à opacité < 1 : leur opacité de GROUPE est aplatie trait par
@@ -837,15 +890,20 @@ export function planifierVectoriel(
 ): PlanVectoriel {
   const traits = inv.traits
   const points = inv.pointsBruts
-  const octets = inv.pointsPonderes * fmt.octetsParPoint + inv.octetsFenetre
+  const photos = inv.photos ?? 0
+  const photosTranscodees = inv.photosTranscodees ?? 0
+  const photosRasterisees = inv.photosRasterisees ?? 0
+  const photosProfondes = inv.photosProfondes ?? 0
+  const photosManquantes = inv.photosManquantes ?? 0
+  const octets = inv.pointsPonderes * fmt.octetsParPoint + inv.octetsFenetre + (inv.photosOctets ?? 0)
   const av: string[] = []
   const pertes: string[] = []
   const avertir = (detail: string, court: string): void => { av.push(detail); pertes.push(`⚠ ${court}`) }
   if (inv.gommes > 0) {
     avertir(
       inv.gommes > 1
-        ? `${nb(inv.gommes)} coups de gomme ne peuvent pas être représentés : le ${fmt.nom} n'a pas de test de profondeur, l'encre sortira NON GOMMÉE.`
-        : `Un coup de gomme ne peut pas être représenté : le ${fmt.nom} n'a pas de test de profondeur, l'encre sortira NON GOMMÉE.`,
+        ? `${nb(inv.gommes)} coups de gomme ne peuvent pas être représentés : le ${fmt.nom} n'a pas de test de profondeur, l'encre${photos > 0 ? ' et les photos' : ''} sortir${photos > 0 ? 'ont' : 'a'} NON GOMMÉE${photos > 0 ? 'S' : ''}.`
+        : `Un coup de gomme ne peut pas être représenté : le ${fmt.nom} n'a pas de test de profondeur, l'encre${photos > 0 ? ' et les photos' : ''} sortir${photos > 0 ? 'ont' : 'a'} NON GOMMÉE${photos > 0 ? 'S' : ''}.`,
       `Encre NON GOMMÉE · ${nb(inv.gommes)} gomme(s)`,
     )
   }
@@ -877,9 +935,42 @@ export function planifierVectoriel(
       `Aplats absents · ${nb(inv.aplats)}`,
     )
   }
+  if (photos > 0) {
+    pertes.push(`Photos : ${nb(photos)} · ≈ ${mo(inv.photosOctets ?? 0)}`)
+  }
+  if (photosTranscodees > 0) {
+    avertir(
+      `${nb(photosTranscodees)} photo${photosTranscodees > 1 ? 's' : ''} (WebP, AVIF, GIF…, ou une orientation qui ne s'écrit pas dans le fichier) ${photosTranscodees > 1 ? 'sont transcodées' : 'est transcodée'} en PNG (≤ 4 096 px de côté) : peu d'éditeurs vectoriels lisent leur format d'origine.`,
+      `Photos transcodées en PNG · ${nb(photosTranscodees)}`,
+    )
+  }
+  if (photosRasterisees > 0) {
+    avertir(
+      `${nb(photosRasterisees)} photo${photosRasterisees > 1 ? 's' : ''} DÉFORMÉE${photosRasterisees > 1 ? 'S' : ''} (Distort) : une perspective ne s'exprime pas en ${fmt.nom}, elle${photosRasterisees > 1 ? 's sont' : ' est'} rastérisée${photosRasterisees > 1 ? 's' : ''} avec sa déformation, au double de la densité du cadre (4 096 px de côté au plus).`,
+      `Photos déformées rastérisées · ${nb(photosRasterisees)}`,
+    )
+  }
+  if ((inv.photosBicubiques ?? 0) > 0) {
+    avertir(
+      `${nb(inv.photosBicubiques ?? 0)} photo${(inv.photosBicubiques ?? 0) > 1 ? 's' : ''} au filtre Bicubique : le ${fmt.nom} n'a pas ce lissage — lissage des photos laissé au lecteur.`,
+      `Lissage des photos laissé au lecteur · ${nb(inv.photosBicubiques ?? 0)}`,
+    )
+  }
+  if (photosProfondes > 0) {
+    avertir(
+      `${nb(photosProfondes)} photo${photosProfondes > 1 ? 's' : ''} d'un étage PROFOND du zoom ${photosProfondes > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : le fichier ne sait pas encore placer ce qui vit sous la racine. L'export PNG les rend.`,
+      `Photos profondes absentes · ${nb(photosProfondes)}`,
+    )
+  }
+  if (photosManquantes > 0) {
+    avertir(
+      `${nb(photosManquantes)} photo${photosManquantes > 1 ? 's' : ''} dont l'original est introuvable ${photosManquantes > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom}.`,
+      `Photos introuvables · ${nb(photosManquantes)}`,
+    )
+  }
   if (inv.images > 0) {
     avertir(
-      `${nb(inv.images)} image${inv.images > 1 ? 's' : ''} ${inv.images > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : leur export n'existe pas encore.`,
+      `${nb(inv.images)} image${inv.images > 1 ? 's' : ''} ${inv.images > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : ${fmt.nom === 'SVG' ? "ce chemin d'export ne les a pas préparées" : "leur export n'existe pas encore"}.`,
       `Images absentes · ${nb(inv.images)}`,
     )
   }
@@ -891,14 +982,14 @@ export function planifierVectoriel(
   }
   const large = inv.fenetresEnAttente > 0
   const refus =
-    traits === 0
+    traits === 0 && photos === 0
       ? inv.aplats > 0
         ? `Rien à exporter en ${fmt.nom} — le document ne porte que des aplats, et leur export vectoriel n'existe pas encore (l'export PNG les rend)`
         : 'Rien à exporter — aucune encre visible dans le document'
       : octets > fmt.budget && !large
         ? `Ce ${fmt.nom} ferait environ ${mo(octets)} (${nb(traits)} traits, ${nb(points)} points de tracé) — au-delà du budget de ${mo(fmt.budget)}. ${fmt.sortie}`
         : null
-  const calcul = traits > 0 && large && octets > fmt.budget
+  const calcul = traits + photos > 0 && large && octets > fmt.budget
   const lecture =
     refus ??
     (calcul
@@ -909,7 +1000,7 @@ export function planifierVectoriel(
     `${nb(traits)} traits · ${nb(points)} points`,
   ]
   if (refus !== null) {
-    lecturesUi.push(traits === 0 ? `⚠ Aucune encre exportable en ${fmt.nom}` : `⚠ Budget dépassé · maximum ${mo(fmt.budget)}`)
+    lecturesUi.push(traits + photos === 0 ? `⚠ Aucune encre exportable en ${fmt.nom}` : `⚠ Budget dépassé · maximum ${mo(fmt.budget)}`)
     lecturesUi.push('⚠ Choisir PNG ou Vue actuelle')
   }
   lecturesUi.push(...pertes)
