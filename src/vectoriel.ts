@@ -97,7 +97,17 @@ export interface PhotoVectorielle {
   lw: number
   lh: number
   orientee: boolean
+  /** La forme PDF (T7b-2 ; `dataUrl` vide) : le JPEG d'ORIGINE en `/DCTDecode`
+   * (un Blob — jamais recopié en mémoire, l'orientation remise à 1), des pixels
+   * DÉGONFLÉS (`/FlateDecode` : RVB, et l'alpha en `/SMask`), ou le REFUS nommé
+   * d'un JPEG en CMJN (le reste du fichier s'écrit). */
+  pdf?: PhotoPdf
 }
+
+export type PhotoPdf =
+  | { sorte: 'dct'; octets: Blob; composantes: 1 | 3; icc: Uint8Array | null; img: string }
+  | { sorte: 'flate'; rvb: Blob; alpha: Blob | null }
+  | { sorte: 'cmjn'; nom: string }
 
 export type ElementVectoriel = TraitVectoriel | ImageVectorielle
 
@@ -147,8 +157,9 @@ export interface InventaireVectoriel {
   /** APLATS (pot de peinture) : visibles à l'écran et en PNG depuis T3, pas
    * encore écrits dans le fichier vectoriel (T8) — ils y MANQUENT, et c'est dit. */
   aplats: number
-  /** IMAGES que ce format n'écrit pas encore (le PDF jusqu'à T7b-2) — elles
-   * MANQUENT au fichier, et c'est dit, jamais perdu en silence. */
+  /** IMAGES que ce chemin d'export n'a pas préparées (un appel sans la
+   * préparation asynchrone des photos) — elles MANQUENT au fichier, et c'est dit,
+   * jamais perdu en silence. */
   images: number
   /** PHOTOS que le fichier ÉCRIT (calque-image T7b) : leur nombre, et les octets
    * ESTIMÉS de leurs définitions (une par empreinte ou par déformation).
@@ -165,6 +176,14 @@ export interface InventaireVectoriel {
   /** … et celles au filtre BICUBIQUE : le format n'a pas ce lissage, le lecteur
    * lisse à sa façon. */
   photosBicubiques?: number
+  /** PDF (T7b-2) : les photos RÉDUITES pour tenir le budget (« « x.png » (3 000 →
+   * 1 500 px) »), et celles REFUSÉES parce qu'en CMJN (leur nom) — ces dernières
+   * ne se savent qu'à la préparation (le SOF du JPEG). */
+  photosReduites?: string[]
+  photosCmjn?: string[]
+  /** … et celles que l'écriture n'a pas trouvées préparées (posées, déplacées ou
+   * transformées pendant la préparation) : absentes, et dites. */
+  photosNonPreparees?: number
   /** Calques dont le mode de fusion n'a pas d'équivalent dans le format. */
   blendsPerdus: Array<{ nom: string; blend: BlendKind }>
   /** Calques à opacité < 1 : leur opacité de GROUPE est aplatie trait par
@@ -940,8 +959,10 @@ export function planifierVectoriel(
   }
   if (photosTranscodees > 0) {
     avertir(
-      `${nb(photosTranscodees)} photo${photosTranscodees > 1 ? 's' : ''} (WebP, AVIF, GIF…, ou une orientation qui ne s'écrit pas dans le fichier) ${photosTranscodees > 1 ? 'sont transcodées' : 'est transcodée'} en PNG (≤ 4 096 px de côté) : peu d'éditeurs vectoriels lisent leur format d'origine.`,
-      `Photos transcodées en PNG · ${nb(photosTranscodees)}`,
+      fmt.nom === 'PDF'
+        ? `${nb(photosTranscodees)} photo${photosTranscodees > 1 ? 's' : ''} non JPEG (PNG, WebP, AVIF, GIF…) ${photosTranscodees > 1 ? 'sont écrites' : 'est écrite'} en pixels, sans perte (≤ 4 096 px de côté) : le PDF ne porte tels quels que les JPEG.`
+        : `${nb(photosTranscodees)} photo${photosTranscodees > 1 ? 's' : ''} (WebP, AVIF, GIF…, ou une orientation qui ne s'écrit pas dans le fichier) ${photosTranscodees > 1 ? 'sont transcodées' : 'est transcodée'} en PNG (≤ 4 096 px de côté) : peu d'éditeurs vectoriels lisent leur format d'origine.`,
+      fmt.nom === 'PDF' ? `Photos écrites en pixels · ${nb(photosTranscodees)}` : `Photos transcodées en PNG · ${nb(photosTranscodees)}`,
     )
   }
   if (photosRasterisees > 0) {
@@ -954,6 +975,27 @@ export function planifierVectoriel(
     avertir(
       `${nb(inv.photosBicubiques ?? 0)} photo${(inv.photosBicubiques ?? 0) > 1 ? 's' : ''} au filtre Bicubique : le ${fmt.nom} n'a pas ce lissage — lissage des photos laissé au lecteur.`,
       `Lissage des photos laissé au lecteur · ${nb(inv.photosBicubiques ?? 0)}`,
+    )
+  }
+  const reduites = inv.photosReduites ?? []
+  if (reduites.length > 0) {
+    avertir(
+      `${reduites.join(', ')} ${reduites.length > 1 ? 'réduites' : 'réduite'} au double de la densité du cadre : à pleine taille, le ${fmt.nom} dépasserait son budget de ${mo(fmt.budget)}.`,
+      `Photos réduites · ${nb(reduites.length)}`,
+    )
+  }
+  const cmjn = inv.photosCmjn ?? []
+  if (cmjn.length > 0) {
+    avertir(
+      `${cmjn.map((n) => `« ${n} »`).join(', ')} ${cmjn.length > 1 ? 'sont' : 'est'} en CMJN — le ${fmt.nom} ne ${cmjn.length > 1 ? 'les ' : "l'"}écrit pas encore ; exporte en PNG ou en SVG.`,
+      `Photos CMJN absentes · ${nb(cmjn.length)}`,
+    )
+  }
+  const nonPreparees = inv.photosNonPreparees ?? 0
+  if (nonPreparees > 0) {
+    avertir(
+      `${nb(nonPreparees)} photo${nonPreparees > 1 ? 's' : ''} posée${nonPreparees > 1 ? 's' : ''} ou modifiée${nonPreparees > 1 ? 's' : ''} pendant la préparation — absente${nonPreparees > 1 ? 's' : ''} du ${fmt.nom}, réessaie l'export.`,
+      `Photos absentes (modifiées pendant la préparation) · ${nb(nonPreparees)}`,
     )
   }
   if (photosProfondes > 0) {
@@ -970,7 +1012,7 @@ export function planifierVectoriel(
   }
   if (inv.images > 0) {
     avertir(
-      `${nb(inv.images)} image${inv.images > 1 ? 's' : ''} ${inv.images > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : ${fmt.nom === 'SVG' ? "ce chemin d'export ne les a pas préparées" : "leur export n'existe pas encore"}.`,
+      `${nb(inv.images)} image${inv.images > 1 ? 's' : ''} ${inv.images > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : ce chemin d'export ne les a pas préparées.`,
       `Images absentes · ${nb(inv.images)}`,
     )
   }

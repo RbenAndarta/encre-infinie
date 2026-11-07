@@ -298,6 +298,28 @@ export class MagasinImages {
     return t.png
   }
 
+  /** L'image ORIENTÉE `lw × lh` en pixels DÉGONFLÉS pour le PDF (T7b-2) : RVB et,
+   * s'il y a de la transparence, l'alpha à part — faits dans le Worker. Depuis
+   * l'original (`img`) ou depuis un Blob déjà rendu (une photo rastérisée).
+   * `null` : original introuvable, document changé, décodage refusé. */
+  async flate(
+    source: string | Blob,
+    lw: number,
+    lh: number,
+    premultiplie = false,
+  ): Promise<{ rvb: Blob; alpha: Blob | null } | null> {
+    const jeton = this.jeton
+    let blob: Blob
+    if (typeof source === 'string') {
+      const r = await this.lire(source)
+      if (r === null || jeton !== this.jeton) return null
+      blob = r.octets
+    } else blob = source
+    const t = await this.decodeurVivant().demander({ quoi: 'flate', blob, lw, lh, premultiplie })
+    if (jeton !== this.jeton || !t.ok || t.quoi !== 'flate') return null
+    return { rvb: t.rvb, alpha: t.alpha }
+  }
+
   /** La couleur d'UN texel de l'image orientée (banc ; pioche fine de T6). */
   async texel(img: string, x: number, y: number): Promise<[number, number, number, number] | null> {
     const r = await this.lire(img)

@@ -119,3 +119,82 @@ function patcherTiff(o: Uint8Array, t: number, fin: number): boolean {
   }
   return false
 }
+
+/**
+ * CE QUE LE PDF DOIT SAVOIR D'UN JPEG pour l'écrire tel quel en `/DCTDecode`
+ * (T7b-2) — lu dans le SOF de l'en-tête `entete` (jusqu'à SOS) : ses dimensions,
+ * son nombre de COMPOSANTES (1 → `/DeviceGray`, 3 → `/DeviceRGB`, 4 → CMJN),
+ * et s'il est d'une forme que tout lecteur décode (SOF0-2 : séquentiel,
+ * étendu, progressif — Huffman, 8 bits). `null` : SOF introuvable.
+ */
+export function sofJpeg(entete: Uint8Array): { w: number; h: number; composantes: number; lisible: boolean } | null {
+  let i = 2
+  while (i + 4 <= entete.length && entete[i] === 0xff) {
+    const m = entete[i + 1]!
+    const len = (entete[i + 2]! << 8) | entete[i + 3]!
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      if (i + 10 > entete.length) return null
+      const precision = entete[i + 4]!
+      return {
+        h: (entete[i + 5]! << 8) | entete[i + 6]!,
+        w: (entete[i + 7]! << 8) | entete[i + 8]!,
+        composantes: entete[i + 9]!,
+        lisible: m <= 0xc2 && precision === 8,
+      }
+    }
+    if (len < 2) return null
+    i += 2 + len
+  }
+  return null
+}
+
+/**
+ * LE PROFIL ICC d'un JPEG (T7b-2, garde mineur 1) — les segments APP2
+ * « ICC_PROFILE\0 » de l'en-tête `entete` (jusqu'à SOS), réassemblés dans
+ * l'ordre de leur numéro de séquence n/N. `null` : aucun profil ; `'malforme'` :
+ * séquence incomplète ou incohérente, ou longueur annoncée par le profil (ses
+ * 4 premiers octets) différente de celle assemblée — l'appelant passe alors par
+ * les pixels (convertis en sRGB par le décodeur), jamais par un profil faux.
+ */
+export function profilIccJpeg(entete: Uint8Array): Uint8Array | null | 'malforme' {
+  const morceaux = new Map<number, Uint8Array>()
+  let total = -1
+  let i = 2
+  while (i + 4 <= entete.length && entete[i] === 0xff) {
+    const m = entete[i + 1]!
+    const len = (entete[i + 2]! << 8) | entete[i + 3]!
+    if (len < 2) break
+    const d = i + 4
+    const fin = Math.min(entete.length, i + 2 + len)
+    if (m === 0xe2 && fin - d >= 14) {
+      let sig = ''
+      for (let k = 0; k < 12; k++) sig += String.fromCharCode(entete[d + k]!)
+      if (sig === 'ICC_PROFILE\0') {
+        const n = entete[d + 12]!
+        const nTotal = entete[d + 13]!
+        if (n < 1 || nTotal < 1 || n > nTotal || (total >= 0 && total !== nTotal) || morceaux.has(n)) return 'malforme'
+        total = nTotal
+        morceaux.set(n, entete.subarray(d + 14, fin))
+      }
+    }
+    i += 2 + len
+  }
+  if (total < 0) return null
+  if (morceaux.size !== total) return 'malforme'
+  let taille = 0
+  for (const b of morceaux.values()) taille += b.length
+  const profil = new Uint8Array(taille)
+  let o = 0
+  for (let n = 1; n <= total; n++) {
+    profil.set(morceaux.get(n)!, o)
+    o += morceaux.get(n)!.length
+  }
+  if (taille < 128) return 'malforme'
+  const annonce = ((profil[0]! << 24) >>> 0) + (profil[1]! << 16) + (profil[2]! << 8) + profil[3]!
+  return annonce === taille ? profil : 'malforme'
+}
+
+/** L'espace de couleur que déclare un profil ICC (octets 16-19 : « RGB », « GRAY »…). */
+export function espaceIcc(profil: Uint8Array): string {
+  return String.fromCharCode(profil[16]!, profil[17]!, profil[18]!, profil[19]!).trim()
+}

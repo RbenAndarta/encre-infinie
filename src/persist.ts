@@ -798,6 +798,24 @@ function raisonEcriture(err: DOMException | null): string {
   return `la base a refusé l’écriture de l’image${nom === '' ? '' : ` (${nom})`}`
 }
 
+/**
+ * LES ORIGINAUX QU'UN EXPORT TIENT (calque-image T7b-2, garde mineur 3) : un PDF
+ * porte les octets d'origine d'un JPEG par un Blob d'IndexedDB, lu jusqu'à la fin
+ * du téléchargement. La purge des orphelins ne touche pas un original tenu.
+ */
+const originauxTenus = new Map<string, number>()
+export function tenirOriginaux(imgs: Iterable<string>, ms: number): void {
+  const liste = [...new Set(imgs)]
+  for (const i of liste) originauxTenus.set(i, (originauxTenus.get(i) ?? 0) + 1)
+  setTimeout(() => {
+    for (const i of liste) {
+      const n = (originauxTenus.get(i) ?? 1) - 1
+      if (n <= 0) originauxTenus.delete(i)
+      else originauxTenus.set(i, n)
+    }
+  }, ms)
+}
+
 export class Persistence {
   private db: IDBDatabase | null = null
   private dirty = new Set<number>()
@@ -1690,7 +1708,7 @@ export class Persistence {
         let usagesInconnus = 0
         if (purger && this.enabled && !genreInconnu) {
           for (const f of fiches) {
-            if (designes.has(f.img)) continue
+            if (designes.has(f.img) || originauxTenus.has(f.img)) continue
             if (usagesConnus(f)) orphelins.push(f)
             else usagesInconnus++
           }

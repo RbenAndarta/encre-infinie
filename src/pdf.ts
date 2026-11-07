@@ -7,10 +7,13 @@ import {
   num,
   planifierVectoriel,
   type CalqueVectoriel,
+  type ImageVectorielle,
   type InventaireVectoriel,
+  type PhotoVectorielle,
   type PlanVectoriel,
   type TraitVectoriel,
 } from './vectoriel'
+import { composerAffine } from './images/orientation'
 
 /**
  * VAGUE 7, TRANCHE 7 — PDF VECTORIEL, PÉRIMÈTRE A (docs/vague7-tranches.md
@@ -151,6 +154,9 @@ export interface PdfSource {
   /** Ce que le fichier dira de lui-même. */
   titre: string
   build: string
+  /** Les PHOTOS préparées (calque-image T7b-2), une par référence — chacune
+   * devient UN XObject image, partagé par toutes ses occurrences. */
+  photos?: PhotoVectorielle[]
 }
 
 // ------------------------------------------------------------------ le devis
@@ -167,7 +173,8 @@ export function planifierPdf(inv: InventaireVectoriel, w: number, h: number): Pl
     // Le chiffre DIT ses hypothèses (leçon n°78) : à quelle échelle la page est
     // posée, et donc à quelle définition le dessin y est gravé.
     hypothese:
-      `≈ ${num(inv.pointsBruts * MS_PAR_POINT / 1000, 1)} s de génération. Page ${num(pw, 0)} × ${num(ph, 0)} pt (${num((pw / 72) * 2.54, 1)} × ${num((ph / 72) * 2.54, 1)} cm à ${num(dpi, 0)} dpi). Estimations mesurées au banc à ${OCTETS_PAR_POINT} octets et ${MS_PAR_POINT} ms par point, sur des documents de 1 000 à 100 000 traits.`,
+      `≈ ${num(inv.pointsBruts * MS_PAR_POINT / 1000, 1)} s de génération. Page ${num(pw, 0)} × ${num(ph, 0)} pt (${num((pw / 72) * 2.54, 1)} × ${num((ph / 72) * 2.54, 1)} cm à ${num(dpi, 0)} dpi). Estimations mesurées au banc à ${OCTETS_PAR_POINT} octets et ${MS_PAR_POINT} ms par point, sur des documents de 1 000 à 100 000 traits.` +
+      ((inv.photos ?? 0) > 0 ? ' Photos : les JPEG à leur taille d’origine ; les autres en pixels dégonflés, estimés sans décoder (le fichier juge sur les octets réels).' : ''),
     sortie: 'Exporte « Vue actuelle » plutôt que tout le dessin — un cadre, une page.',
   })
   if (plan.refus === null && s < 1) {
@@ -176,6 +183,12 @@ export function planifierPdf(inv: InventaireVectoriel, w: number, h: number): Pl
     )
   }
   return plan
+}
+
+/** Le devis dépasse-t-il le budget ? — la règle qui décide la RÉDUCTION des
+ * photos non JPEG (T7b-2, décision du lead) : jamais tant que le fichier tient. */
+export function pdfDepasseBudget(inv: InventaireVectoriel): boolean {
+  return inv.pointsPonderes * OCTETS_PAR_POINT + inv.octetsFenetre + (inv.photosOctets ?? 0) > BUDGET_OCTETS
 }
 
 /** L'échelle unité de dessin → point. 1 par défaut (72 dpi) ; réduite quand le
@@ -191,27 +204,38 @@ function echellePage(w: number, h: number): number {
  * caractères, et le flux compressé est binaire. On assemble donc des morceaux
  * et on tient la longueur au fur et à mesure. */
 class Tampon {
-  private morceaux: Uint8Array[] = []
+  private morceaux: Array<Uint8Array | Blob> = []
   private enc = new TextEncoder()
   longueur = 0
+  /** Un morceau est un Blob (le JPEG d'origine d'une photo, T7b-2) : le fichier
+   * ne se rend qu'en Blob, sans jamais recopier ses octets en mémoire. */
+  aDesBlobs = false
 
   texte(s: string): void {
     this.octets(this.enc.encode(s))
   }
 
-  octets(u: Uint8Array): void {
+  octets(u: Uint8Array | Blob): void {
     this.morceaux.push(u)
-    this.longueur += u.length
+    if (u instanceof Blob) {
+      this.longueur += u.size
+      this.aDesBlobs = true
+    } else this.longueur += u.length
   }
 
   fin(): Uint8Array {
     const out = new Uint8Array(this.longueur)
     let o = 0
     for (const m of this.morceaux) {
+      if (m instanceof Blob) throw new Error('Tampon PDF : un morceau Blob ne se lit qu’en Blob')
       out.set(m, o)
       o += m.length
     }
     return out
+  }
+
+  blob(): Blob {
+    return new Blob(this.morceaux as BlobPart[], { type: 'application/pdf' })
   }
 }
 
@@ -264,7 +288,15 @@ function litteral(s: string): string {
  * ensuite dans le repère à Y vers le bas du reste du programme, sans conversion
  * et donc sans occasion de se tromper de sens.
  */
-function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
+/** Un XObject image du fichier : la photo, son filtre (`/Interpolate` est une
+ * clé de l'XObject — une même photo nette ET lisse en fait deux), son nom. */
+interface XObjetPhoto {
+  nom: string
+  def: PhotoVectorielle
+  net: boolean
+}
+
+function fluxContenu(src: PdfSource, etats: Map<string, string>, xobjets: Map<string, XObjetPhoto>): string {
   const s = echellePage(src.w, src.h)
   const ph = src.h * s
   const out: string[] = []
@@ -274,13 +306,37 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
     out.push(`${couleurPdf(src.fond)} rg 0 0 ${num(src.w * s, 3)} ${num(ph, 3)} re f`)
   }
   out.push(`q ${num(s, 6)} 0 0 ${num(-s, 6)} 0 ${num(ph, 3)} cm`)
+  const defs = new Map<string, PhotoVectorielle>()
+  for (const d of src.photos ?? []) defs.set(d.ref, d)
+  const etat = (alpha: number, bm: string | null): string => {
+    const cle = `${num(alpha, 4)}|${bm ?? ''}`
+    let nom = etats.get(cle)
+    if (nom === undefined) {
+      nom = `G${etats.size}`
+      etats.set(cle, nom)
+    }
+    return nom
+  }
   for (const c of src.calques) {
     if (c.traits.length === 0) continue
     const bm = blendPdf(c.blend)
     for (const t of c.traits) {
-      // Une PHOTO (calque-image T7b) : son XObject est T7b-2 — d'ici là le devis
-      // PDF la compte absente (`inventaire.images`) et le dit.
-      if (estImageVectorielle(t)) continue
+      // Une PHOTO (calque-image T7b-2) : son XObject, à SA place dans la pile, sous
+      // l'état graphique du CALQUE (opacité, fusion) — `/SMask` porte son alpha.
+      if (estImageVectorielle(t)) {
+        const def = defs.get(t.ref)
+        if (def?.pdf === undefined || def.pdf.sorte === 'cmjn') continue
+        const alpha = Math.max(0, Math.min(1, c.opacite))
+        if (alpha <= 0) continue
+        const cle = `${t.ref}|${t.net ? 1 : 0}`
+        let x = xobjets.get(cle)
+        if (x === undefined) {
+          x = { nom: `I${xobjets.size}`, def, net: t.net }
+          xobjets.set(cle, x)
+        }
+        out.push(blocPhoto(t, def, x.nom, etat(alpha, bm)))
+        continue
+      }
       // Alpha EFFECTIF : celui du trait multiplié par l'opacité du calque.
       // Aplatir l'opacité de groupe trait par trait densifie les recouvrements
       // internes d'un même calque — c'est nommé dans les avertissements, et
@@ -288,18 +344,46 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
       // périmètre B).
       const alpha = Math.max(0, Math.min(1, t.alpha * c.opacite))
       if (alpha <= 0) continue
-      const cle = `${num(alpha, 4)}|${bm ?? ''}`
-      let nomEtat = etats.get(cle)
-      if (nomEtat === undefined) {
-        nomEtat = `G${etats.size}`
-        etats.set(cle, nomEtat)
-      }
-      const b = blocTrait(t, nomEtat)
+      const b = blocTrait(t, etat(alpha, bm))
       if (b !== null) out.push(b)
     }
   }
   out.push('Q')
   return out.join('\n')
+}
+
+/**
+ * Le bloc d'UNE photo : `q /G gs M cm /I Do Q`. L'espace d'un XObject image est
+ * le CARRÉ UNITÉ, origine en BAS à gauche — sa première ligne de pixels en haut
+ * (v = 1). Le flux étant déjà retourné (Y vers le bas), le pixel des octets
+ * `(x, y)` vaut `(lw·u, lh·(1 − v))` du carré : `M = mat · [lw, 0, 0, −lh, 0, lh]`,
+ * `mat` étant la matrice f64 de T7b-1 (repère du cadre · `m` · orientation).
+ */
+function blocPhoto(t: ImageVectorielle, def: PhotoVectorielle, nomX: string, nomEtat: string): string {
+  const m = composerAffine([...t.mat], [def.lw, 0, 0, -def.lh, 0, def.lh])
+  return `q /${nomEtat} gs ${num(m[0], 8)} ${num(m[1], 8)} ${num(m[2], 8)} ${num(m[3], 8)} ${num(m[4], 6)} ${num(m[5], 6)} cm /${nomX} Do Q`
+}
+
+/** Le dictionnaire et le flux d'une photo (`annexe` : le numéro d'objet de son
+ * masque `/SMask`, ou de son profil ICC, s'il en a un). */
+function objetPhoto(x: XObjetPhoto, annexe: number | null): { entete: string; flux: Uint8Array | Blob } {
+  const p = x.def.pdf!
+  const base = `/Type /XObject /Subtype /Image /Width ${x.def.lw} /Height ${x.def.lh} /BitsPerComponent 8 /Interpolate ${x.net ? 'false' : 'true'}`
+  if (p.sorte === 'dct') {
+    // Les octets d'ORIGINE, tels quels : ni décodés ni ré-encodés. Leur profil ICC
+    // (garde T7b-2, mineur 1) : `/ICCBased`, sinon l'espace du périphérique.
+    const espace = annexe !== null ? `[/ICCBased ${annexe} 0 R]` : `/${p.composantes === 1 ? 'DeviceGray' : 'DeviceRGB'}`
+    return {
+      entete: `<< ${base} /ColorSpace ${espace} /Filter /DCTDecode /Length ${p.octets.size} >>`,
+      flux: p.octets,
+    }
+  }
+  // `cmjn` n'arrive jamais ici : `fluxContenu` ne la place pas.
+  if (p.sorte !== 'flate') throw new Error('PDF : photo CMJN placée')
+  return {
+    entete: `<< ${base} /ColorSpace /DeviceRGB /Filter /FlateDecode${annexe === null ? '' : ` /SMask ${annexe} 0 R`} /Length ${p.rvb.size} >>`,
+    flux: p.rvb,
+  }
 }
 
 /** Le bloc d'UN trait dans le flux de contenu (sa matrice, sa couleur, son
@@ -402,8 +486,20 @@ async function deflate(u: Uint8Array): Promise<Uint8Array> {
  * revérifie, offset par offset.
  */
 export async function ecrirePdf(src: PdfSource): Promise<Uint8Array> {
+  const t = await assembler(src)
+  return t.aDesBlobs ? new Uint8Array(await t.blob().arrayBuffer()) : t.fin()
+}
+
+/** Le fichier en BLOB (le chemin du bouton, photos comprises) : les JPEG d'origine
+ * y entrent par morceaux, sans copie. */
+export async function ecrirePdfBlob(src: PdfSource): Promise<Blob> {
+  return (await assembler(src)).blob()
+}
+
+async function assembler(src: PdfSource): Promise<Tampon> {
   const etats = new Map<string, string>()
-  const contenu = fluxContenu(src, etats)
+  const xobjets = new Map<string, XObjetPhoto>()
+  const contenu = fluxContenu(src, etats, xobjets)
   const brut = new TextEncoder().encode(contenu)
   const comprime = await deflate(brut)
   const s = echellePage(src.w, src.h)
@@ -415,13 +511,27 @@ export async function ecrirePdf(src: PdfSource): Promise<Uint8Array> {
   // métadonnée : celui qui le rouvre dans six mois n'aura pas eu le bandeau.
   const notes = plan.avertissements.length > 0 ? ` — Limites : ${plan.avertissements.join(' ')}` : ''
 
-  const objets: Array<string | { entete: string; flux: Uint8Array }> = []
-  // 1 catalogue, 2 pages, 3 page, 4 contenu, 5 info, puis les états graphiques.
+  const objets: Array<string | { entete: string; flux: Uint8Array | Blob }> = []
+  // 1 catalogue, 2 pages, 3 page, 4 contenu, 5 info, puis les états graphiques,
+  // puis les photos (T7b-2).
   const idInfo = 5
   const idEtat0 = 6
   const ressourcesGs = [...etats.entries()]
     .map(([, nom], i) => `/${nom} ${idEtat0 + i} 0 R`)
     .join(' ')
+  // Les PHOTOS (T7b-2) après les états : un objet par XObject, et un de plus pour
+  // son `/SMask` quand elle a de la transparence, ou pour son profil ICC.
+  let prochain = idEtat0 + etats.size
+  const photosObjets: Array<{ x: XObjetPhoto; id: number; annexe: number | null }> = []
+  for (const x of xobjets.values()) {
+    const id = prochain++
+    const p = x.def.pdf!
+    const annexe = (p.sorte === 'flate' && p.alpha !== null) || (p.sorte === 'dct' && p.icc !== null) ? prochain++ : null
+    photosObjets.push({ x, id, annexe })
+  }
+  const ressourcesX = photosObjets.length === 0
+    ? ''
+    : ` /XObject << ${photosObjets.map((o) => `/${o.x.nom} ${o.id} 0 R`).join(' ')} >>`
   objets.push('<< /Type /Catalog /Pages 2 0 R >>')
   objets.push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')
   objets.push(
@@ -430,7 +540,7 @@ export async function ecrirePdf(src: PdfSource): Promise<Uint8Array> {
       // sont composés contre un fond indéfini et les lecteurs divergent. Une
       // seule entrée de dictionnaire, et elle rend `/BM` prévisible.
       `/Group << /S /Transparency /CS /DeviceRGB >> ` +
-      `/Resources << /ExtGState << ${ressourcesGs} >> >> /Contents 4 0 R >>`,
+      `/Resources << /ExtGState << ${ressourcesGs} >>${ressourcesX} >> /Contents 4 0 R >>`,
   )
   objets.push({ entete: `<< /Length ${comprime.length} /Filter /FlateDecode >>`, flux: comprime })
   objets.push(
@@ -445,12 +555,33 @@ export async function ecrirePdf(src: PdfSource): Promise<Uint8Array> {
     // prochain qui ajoutera un contour.
     objets.push(`<< /Type /ExtGState /CA ${a} /ca ${a}${modes} >> % ${nom}`)
   }
+  for (const o of photosObjets) {
+    objets.push(objetPhoto(o.x, o.annexe))
+    const p = o.x.def.pdf!
+    if (o.annexe !== null && p.sorte === 'dct' && p.icc !== null) {
+      // Le profil tel quel (`/N` = ses composantes ; l'espace du périphérique en
+      // repli pour un lecteur qui ne lit pas l'ICC).
+      objets.push({
+        entete: `<< /N ${p.composantes} /Alternate /${p.composantes === 1 ? 'DeviceGray' : 'DeviceRGB'} /Length ${p.icc.length} >>`,
+        flux: p.icc,
+      })
+    }
+    if (o.annexe !== null && p.sorte === 'flate' && p.alpha !== null) {
+      objets.push({
+        entete: `<< /Type /XObject /Subtype /Image /Width ${o.x.def.lw} /Height ${o.x.def.lh} /ColorSpace /DeviceGray /BitsPerComponent 8 /Interpolate ${o.x.net ? 'false' : 'true'} /Filter /FlateDecode /Length ${p.alpha.size} >>`,
+        flux: p.alpha,
+      })
+    }
+  }
 
   const t = new Tampon()
   // 1.4 : la version qui introduit la transparence (`/ca`, `/BM`). Le commentaire
   // binaire de la seconde ligne est la convention qui fait traiter le fichier
   // comme binaire par les outils qui transfèrent en mode texte.
-  t.texte('%PDF-1.4\n')
+  // 1.7 SEULEMENT si le fichier embarque un profil ICC v4 (octet 8 du profil ;
+  // garde T7b-2, passe 2) : c'est la version qui les admet. Sinon 1.4, au bit.
+  const iccV4 = [...xobjets.values()].some((x) => x.def.pdf?.sorte === 'dct' && x.def.pdf.icc !== null && x.def.pdf.icc[8]! >= 4)
+  t.texte(iccV4 ? '%PDF-1.7\n' : '%PDF-1.4\n')
   t.octets(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]))
   const offsets: number[] = []
   for (let i = 0; i < objets.length; i++) {
@@ -475,7 +606,7 @@ export async function ecrirePdf(src: PdfSource): Promise<Uint8Array> {
   t.texte(
     `trailer\n<< /Size ${objets.length + 1} /Root 1 0 R /Info ${idInfo} 0 R >>\nstartxref\n${debutXref}\n%%EOF\n`,
   )
-  return t.fin()
+  return t
 }
 
 /**

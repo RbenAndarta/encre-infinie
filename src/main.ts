@@ -299,7 +299,7 @@ import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpa
 import { installExport, type BesoinPhoto, type ExportCadre, type ExportDemande, type NiveauxPrepares } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, ecrireSvgMorceaux, octetsTraitSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
-import { BLENDS_PDF_CONNUS, ecrirePdf, octetsTraitPdf, pdfCercleSelfTest, planifierPdf, saboterDevisFluxBrut } from './pdf'
+import { BLENDS_PDF_CONNUS, ecrirePdf, ecrirePdfBlob, octetsTraitPdf, pdfCercleSelfTest, pdfDepasseBudget, planifierPdf, saboterDevisFluxBrut } from './pdf'
 import {
   decimalesPour,
   fenetreDuCadre,
@@ -320,7 +320,7 @@ import type {
   PlanVectoriel,
   TraitVectoriel,
 } from './vectoriel'
-import { composerAffine, dimensionsBrutes, matriceOrientation, patcherOrientationJpeg, type Affine } from './images/orientation'
+import { composerAffine, dimensionsBrutes, espaceIcc, matriceOrientation, patcherOrientationJpeg, profilIccJpeg, sofJpeg, type Affine } from './images/orientation'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource, type EncreSourceObjet } from './encre'
 import { estFichierBrosses } from './encrebrosse'
 import { Tools, fermerPopoversAuGeste, onPopoverChange, popoverActif, togglePopover, type ShellHooks, type SelMode } from './tools'
@@ -532,7 +532,7 @@ import {
 import { History, libellePas, type GeomImage, type GeomTrait, type HistoryHooks, type HistoryOp, type StrokeGeom } from './history'
 import {
   CLES_META_API, Persistence, detientVerrouEcriture, prendreVerrouEcriture, OuvertureBloquee,
-  infoSecours, oublierSecours, BasePlusRecente, enregistrementLisible,
+  infoSecours, oublierSecours, BasePlusRecente, enregistrementLisible, tenirOriginaux,
   type CleMetaApi, type SavedAplat, type SavedStroke, FORME_TRAIT_REGION,
 } from './persist'
 import { MagasinImages } from './images/magasin'
@@ -1622,6 +1622,19 @@ const sabotageImage = {
   /** T7b (garde, bloquant) : les blocs synchrones lourds de l'export vectoriel
    * n'attendent PAS le repos (ils tombent sous la pointe). */
   svgSansRepos: false,
+  /** T7b-2 : un JPEG passe par le chemin des pixels (décodé, dégonflé) au lieu
+   * d'entrer tel quel en `/DCTDecode`. */
+  pdfReencode: false,
+  /** T7b-2 : la couleur d'une photo à transparence est écrite PRÉMULTIPLIÉE sous
+   * son `/SMask` (frange sombre au bord d'un détouré). */
+  smaskPremultiplie: false,
+  /** T7b-2 : une photo non JPEG n'est jamais RÉDUITE (le PDF dépasse son budget). */
+  pdfSansReduction: false,
+  /** T7b-2 (garde, majeur) : l'écriture RECALCULE le plan des photos (l'ancien
+   * chemin) au lieu de lire celui de la préparation. */
+  exportRecalculePlans: false,
+  /** T7b-2 (garde, mineur 1) : le profil ICC d'un JPEG n'est PAS écrit (`/DeviceRGB`). */
+  pdfSansIcc: false,
   /** T7 : le drain de capture n'attend pas les tuiles PÉRIMÉES (l'ancien niveau capturé). */
   captureSansPerimees: false,
   /** T7 : Échap n'annule PAS la préparation des photos d'un export (l'ancien état sans sortie). */
@@ -34548,7 +34561,7 @@ function genererVectoriel(cadre: ExportCadre, fond: boolean, pdf: boolean, trait
   }
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      if (pdf) exporterPdf(cadre, fond).catch(echec)
+      if (pdf) exporterPdfAvecPhotos(cadre, fond).catch(echec)
       else void exporterSvgAvecPhotos(cadre, fond).catch(echec)
     })
   })
@@ -34560,7 +34573,7 @@ function genererVectoriel(cadre: ExportCadre, fond: boolean, pdf: boolean, trait
  * (`preparerPhotosVectorielles` — indicateur, Échap), puis l'écriture, AU REPOS.
  */
 async function exporterSvgAvecPhotos(cadre: ExportCadre, fond: boolean): Promise<ReturnType<typeof exporterSvg>> {
-  const r = await photosPretesSvg(cadre)
+  const r = await photosPretes(cadre, 'svg')
   const refuser = (m: string): ReturnType<typeof exporterSvg> => {
     toast(m)
     return { ok: false, refus: m, octets: 0, traits: 0, points: 0, ms: 0, avertissements: [], texte: null }
@@ -34575,41 +34588,56 @@ async function exporterSvgAvecPhotos(cadre: ExportCadre, fond: boolean): Promise
   }
 }
 
+/** LE PDF D'UN CLIC, PHOTOS COMPRISES (calque-image T7b-2) — le même chemin que
+ * le SVG : sans photo, l'écriture d'avant ; sinon leurs octets d'abord (budget,
+ * indicateur, Échap, repos), puis l'écriture. */
+async function exporterPdfAvecPhotos(cadre: ExportCadre, fond: boolean): ReturnType<typeof exporterPdf> {
+  const r = await photosPretes(cadre, 'pdf')
+  if (typeof r === 'string') {
+    toast(r)
+    return { ok: false, refus: r, octets: 0, traits: 0, ms: 0, avertissements: [] }
+  }
+  return exporterPdf(cadre, fond, r)
+}
+
 /**
- * LES PHOTOS D'UN SVG, PRÊTES À ÉCRIRE — le chemin du bouton et du banc :
+ * LES PHOTOS D'UN FICHIER VECTORIEL, PRÊTES À ÉCRIRE — le chemin du bouton et du
+ * banc, SVG (T7b-1) et PDF (T7b-2) :
  *  1. le BUDGET d'abord (garde T7b-1, mineur 4) : le devis du fichier, compté
  *     EXACTEMENT (sans armer la machine du devis du panneau), refuse avant toute
- *     préparation ;
+ *     préparation — et, en PDF, décide la RÉDUCTION des photos écrites en pixels ;
  *  2. sans photo dans le cadre : `null`, l'écriture d'avant, tout de suite ;
  *  3. la préparation (indicateur, Échap), puis l'attente du REPOS — l'écriture est
  *     le dernier bloc synchrone lourd (base64 des photos, chaîne du fichier) —, et
  *     le repère revérifié APRÈS elle : une photo rastérisée le porte dans ses pixels.
  */
-let svgPhotosEnPreparation = false
+let photosVectoriellesEnPreparation = false
 
-async function photosPretesSvg(cadre: ExportCadre): Promise<ReadonlyMap<string, PhotoVectorielle> | string | null> {
+async function photosPretes(cadre: ExportCadre, format: 'svg' | 'pdf'): Promise<PhotosPreparees | string | null> {
   const n = photosDuCadre(cadre)
   if (n === 0) return null
   // UN SEUL À LA FOIS (garde T7b-1, passe 2) : deux préparations tiendraient deux
   // fois les octets des photos, et la seconde attendrait le repos que la première
   // attend déjà.
-  if (svgPhotosEnPreparation) return 'Un export prépare déjà ses photos — attendez qu’il se termine'
-  svgPhotosEnPreparation = true
+  if (photosVectoriellesEnPreparation) return 'Un export prépare déjà ses photos — attendez qu’il se termine'
+  photosVectoriellesEnPreparation = true
   try {
-    return await preparerPhotosSvg(cadre, n)
+    return await preparerPhotos(cadre, n, format)
   } finally {
-    svgPhotosEnPreparation = false
+    photosVectoriellesEnPreparation = false
   }
 }
 
-async function preparerPhotosSvg(cadre: ExportCadre, n: number): Promise<ReadonlyMap<string, PhotoVectorielle> | string> {
-  const plan = planifierSvg(inventaireVectoriel(cadre, 'svg', true))
+async function preparerPhotos(cadre: ExportCadre, n: number, format: 'svg' | 'pdf'): Promise<PhotosPreparees | string> {
+  const inv = inventaireVectoriel(cadre, format, true)
+  const plan = format === 'pdf' ? ((c) => planifierPdf(inv, c.w, c.h))(cadrePdf(cadre)) : planifierSvg(inv)
   if (plan.refus !== null) return plan.refus
+  const reduire = (inv.photosReduites?.length ?? 0) > 0
   const echeance = performance.now() + 20000
   const abandons = preparationsExportAbandonnees
   const epoque = epoqueDocument
-  toast(`Préparation de ${n > 1 ? `${n} photos` : 'la photo'} pour le SVG… — pose le stylet un instant · Échap pour annuler`)
-  const p = await preparerPhotosVectorielles(cadre, echeance)
+  toast(`Préparation de ${n > 1 ? `${n} photos` : 'la photo'} pour le ${format === 'pdf' ? 'PDF' : 'SVG'}… — pose le stylet un instant · Échap pour annuler`)
+  const p = await preparerPhotosVectorielles(cadre, echeance, format, reduire)
   if (typeof p === 'string') return p
   preparationsExportEnVol++
   try {
@@ -34621,7 +34649,10 @@ async function preparerPhotosSvg(cadre: ExportCadre, n: number): Promise<Readonl
   if (!memeRepere(p.rp, repereVectoriel(cadre))) {
     return 'Export annulé : le cadre a bougé pendant la préparation des photos — réessaie, la vue immobile'
   }
-  return p.photos
+  // LA DÉCISION DE LA PRÉPARATION VOYAGE avec ses octets (garde T7b-2, majeur) :
+  // l'écriture ne la recalcule pas — un trait tracé entre-temps ne fait plus
+  // basculer la réduction sous des références qu'on n'a pas préparées.
+  return { photos: p.photos, placements: p.placements, reduites: inv.photosReduites ?? [], rp: p.rp }
 }
 const exporteur = panneauExport.exporteur
 /** Recalcule le devis du panneau depuis l'EXTÉRIEUR : une région validée ou une
@@ -36995,7 +37026,7 @@ function sourceVectorielle(
   cadre: ExportCadre,
   fond: boolean,
   format: 'svg' | 'pdf',
-  photos: ReadonlyMap<string, PhotoVectorielle> | null = null,
+  photos: PhotosPreparees | null = null,
 ): SvgSource | null {
   const rp = repereVectoriel(cadre)
   if (rp === null) return null
@@ -37007,12 +37038,29 @@ function sourceVectorielle(
   // Les PHOTOS (T7b) ne s'écrivent que PRÉPARÉES (`preparerPhotosVectorielles`,
   // asynchrone) : un chemin qui ne les a pas préparées les DIT absentes plutôt
   // que de laisser croire au devis qu'elles y sont.
-  if (format === 'svg' && photos === null && (inv.photos ?? 0) > 0) {
+  if (photos === null && (inv.photos ?? 0) > 0) {
     inv.images += inv.photos ?? 0
     inv.photos = 0
     inv.photosOctets = 0
+    inv.photosReduites = []
   }
+  // LA DÉCISION DE LA PRÉPARATION (garde T7b-2, majeur) : chaque photo est écrite
+  // par le plan que la préparation a SUIVI (`placements` : référence, matrice,
+  // sorte) — jamais recalculé ici, où un trait tracé entre-temps ferait basculer
+  // la réduction. Le repère est celui de la préparation (revérifié).
+  const recalculer = sabotageImage.exportRecalculePlans
+  const reduireRecalcule = (inv.photosReduites?.length ?? 0) > 0
+  const repereTenu = photos !== null && photos.rp !== null && memeRepere(photos.rp, rp)
   const utilisees = new Map<string, PhotoVectorielle>()
+  // PDF : les octets RÉELS par XObject (référence ET filtre), et les CMJN refusées.
+  const octetsPdf = new Map<string, number>()
+  const cmjn = new Map<string, string>()
+  // Le filet : une photo du cadre sans définition préparée (posée, déplacée ou
+  // transformée pendant la préparation…) MANQUE au fichier, et se DIT.
+  let nonPreparees = 0
+  let placees = 0
+  let bicubiques = 0
+  const sortes = new Map<string, string>()
   for (const rec of stack.layers()) {
     if (!stack.visibleById(rec.id)) continue
     const dedans = strokes.filter(
@@ -37025,19 +37073,42 @@ function sourceVectorielle(
       // Une PHOTO (T7b), À SA PLACE dans la pile du calque — la même boucle et le
       // même tri que les traits : l'encre plus ancienne passe dessous.
       if (s.forme === 'image') {
-        if (format !== 'svg' || photos === null) continue
-        let pl = planPhotoVectorielle(s, rp)
-        if (pl === null || pl.sorte === 'absente') continue
-        // Une originale que la préparation a dû TRANSCODER (patch d'orientation
-        // qui n'a pas pris) : sa matrice est celle des pixels déjà orientés.
-        if (pl.sorte === 'originale' && !photos.has(pl.ref)) {
-          const t = planPhotoVectorielle(s, rp, true)
-          if (t !== null && t.sorte !== 'absente' && photos.get(t.ref)?.orientee === true) pl = t
+        if (photos === null) continue
+        // Profonde, introuvable ou rognée à rien : le devis la compte déjà.
+        const brut = planPhotoVectorielle(s, rp, false, format, false)
+        if (brut === null || brut.sorte === 'absente') continue
+        let pl: Extract<PlanPhoto, { ref: string }> | null = null
+        if (recalculer) {
+          // CONTRE-PREUVE (`exportRecalculePlans`) : le plan recalculé à l'écriture.
+          const r = planPhotoVectorielle(s, rp, false, format, reduireRecalcule)
+          pl = r !== null && r.sorte !== 'absente' ? r : null
+        } else {
+          const place = repereTenu ? photos.placements.get(s.id) : undefined
+          pl = place !== undefined && place.sig === signaturePhoto(s) ? place.pl : null
         }
-        const def = photos.get(pl.ref)
-        if (def === undefined) continue
+        const def = pl === null ? undefined : photos.photos.get(pl.ref)
+        if (pl === null || def === undefined) {
+          nonPreparees++
+          continue
+        }
+        if (format === 'pdf') {
+          // Un JPEG en CMJN (T7b-2, § 9-2) : refusé NOMMÉMENT, le reste s'écrit.
+          if (def.pdf === undefined) continue
+          if (def.pdf.sorte === 'cmjn') {
+            cmjn.set(def.ref, def.pdf.nom)
+            continue
+          }
+        }
+        const net = pl.sorte !== 'rasterisee' && s.filtre === 'net'
         utilisees.set(pl.ref, def)
-        traits.push({ genre: 'image', ref: pl.ref, mat: pl.mat, net: pl.sorte !== 'rasterisee' && s.filtre === 'net' })
+        placees++
+        if (s.filtre === 'bicubique' && pl.sorte !== 'rasterisee') bicubiques++
+        sortes.set(pl.ref, pl.sorte)
+        if (format === 'pdf' && def.pdf !== undefined) {
+          const p = def.pdf
+          octetsPdf.set(`${pl.ref}|${net ? 1 : 0}`, p.sorte === 'dct' ? p.octets.size + 200 + (p.icc === null ? 0 : p.icc.length + 120) : p.sorte === 'flate' ? p.rvb.size + 250 + (p.alpha === null ? 0 : p.alpha.size + 200) : 0)
+        }
+        traits.push({ genre: 'image', ref: pl.ref, mat: pl.mat, net })
         continue
       }
       // Un APLAT n'a pas encore de chemin vectoriel : son `evenodd` sous ses
@@ -37051,10 +37122,20 @@ function sourceVectorielle(
   }
   // LES OCTETS RÉELS des photos préparées (garde T7b-1, mineur 3) : le budget de
   // l'écrivain juge le fichier qu'il va écrire, pas l'estimation du panneau.
-  if (format === 'svg' && photos !== null) {
+  if (photos !== null) {
+    // Le devis de l'ÉCRIVAIN dit ce que le fichier PORTE : les photos placées, leurs
+    // sortes, la réduction de la préparation — et ce qui manque.
     let o = 0
-    for (const d of utilisees.values()) o += d.dataUrl.length + 120
+    if (format === 'svg') for (const d of utilisees.values()) o += d.dataUrl.length + 120
+    else for (const v of octetsPdf.values()) o += v
     inv.photosOctets = o
+    inv.photos = placees
+    inv.photosBicubiques = bicubiques
+    inv.photosTranscodees = [...sortes.values()].filter((x) => x === 'transcodee').length
+    inv.photosRasterisees = [...sortes.values()].filter((x) => x === 'rasterisee').length
+    inv.photosReduites = format === 'pdf' ? photos.reduites : []
+    inv.photosNonPreparees = nonPreparees
+    if (cmjn.size > 0) inv.photosCmjn = [...cmjn.values()]
   }
   return { w, h, fond: fond ? stack.background.color : null, calques, inventaire: inv, photos: [...utilisees.values()] }
 }
@@ -37085,11 +37166,63 @@ type PlanPhoto =
   | { sorte: 'originale' | 'transcodee' | 'rasterisee'; ref: string; mat: Affine; lw: number; lh: number; octets: number }
   | { sorte: 'absente'; pourquoi: 'profonde' | 'manquante' }
 
+/**
+ * LES PHOTOS D'UN EXPORT, PRÉPARÉES — et la DÉCISION qui les a faites (garde
+ * T7b-2, majeur) : par trait, le plan suivi (référence, matrice, sorte) et la
+ * signature de sa géométrie à ce moment ; la réduction PDF retenue ; le repère.
+ * L'écriture lit ceci tel quel : un trait dont la signature a changé, ou posé
+ * depuis, MANQUE au fichier et se dit.
+ */
+interface PhotosPreparees {
+  photos: ReadonlyMap<string, PhotoVectorielle>
+  placements: ReadonlyMap<number, { pl: Extract<PlanPhoto, { ref: string }>; sig: string }>
+  reduites: string[]
+  rp: RepereVectoriel | null
+}
+const aucunePhotoPreparee = (): PhotosPreparees => ({ photos: new Map(), placements: new Map(), reduites: [], rp: null })
+
+/** La géométrie d'une photo telle qu'un plan la lit. */
+function signaturePhoto(s: ImageRec): string {
+  return `${s.img}|${s.m.join(',')}|${s.originX}|${s.originY}|${s.drawZoom}|${s.nd ?? 0}|${s.w}|${s.h}`
+}
+
 /** Au-delà, un lecteur qui compose la matrice d'un `<use>` en float32 la rend fausse
  * de plus d'un px (2²⁴ ≈ 1,7·10⁷ : 10⁵ laisse deux ordres de grandeur de marge). */
 const ETENDUE_MAX_MATRICE = 1e5
 
-function planPhotoVectorielle(s: ImageRec, rp: RepereVectoriel, forcerTranscodage = false): PlanPhoto | null {
+/**
+ * LE POIDS D'UNE PHOTO ÉCRITE EN PIXELS DANS LE PDF (T7b-2 : RVB dégonflé, sans
+ * prédicteur, et l'alpha à part), estimé SANS décoder — l'écrivain, lui, juge sur
+ * les octets réels. Un PNG : sa taille d'origine (un PNG est déjà du dégonflé, à
+ * prédicteur près) × `PDF_PAR_OCTET_PNG`, au prorata des pixels écrits. Le reste
+ * (WebP, AVIF : compressés avec perte, leur taille ne dit rien des pixels ; les
+ * rastérisées) : `PDF_RVB_PAR_PIXEL` octets par pixel, `PDF_ALPHA_PAR_PIXEL` de
+ * plus pour le masque. Valeurs MESURÉES au banc (`banc:image-export-vectoriel`, D).
+ */
+const PDF_PAR_OCTET_PNG = 1.3
+const PDF_RVB_PAR_PIXEL = 1.35
+const PDF_ALPHA_PAR_PIXEL = 0.15
+
+function octetsFlatePdf(type: string, taille: number, w: number, h: number, opaque: boolean, lw: number, lh: number): number {
+  const px = lw * lh
+  if (type === 'image/png') return Math.round(taille * (px / (w * h)) * PDF_PAR_OCTET_PNG) + 300
+  return Math.round(px * (PDF_RVB_PAR_PIXEL + (opaque ? 0 : PDF_ALPHA_PAR_PIXEL))) + 300
+}
+
+/**
+ * `format` : le SVG embarque les JPEG ET les PNG d'origine ; le PDF ne porte tels
+ * quels que les JPEG (`/DCTDecode`) — tout le reste y est écrit en PIXELS
+ * (`transcodee` : décodés orientés, dégonflés). `reduire` (PDF seulement, décidé
+ * par le devis : `inventaireVectoriel`) : une photo écrite en pixels est ramenée
+ * au DOUBLE de la densité du cadre — jamais un JPEG (ses octets sont l'original).
+ */
+function planPhotoVectorielle(
+  s: ImageRec,
+  rp: RepereVectoriel,
+  forcerTranscodage = false,
+  format: 'svg' | 'pdf' = 'svg',
+  reduire = false,
+): PlanPhoto | null {
   if ((s.nd ?? 0) !== 0) return { sorte: 'absente', pourquoi: 'profonde' }
   const f = magasin.fiche(s.img)
   if (f === null) return { sorte: 'absente', pourquoi: 'manquante' }
@@ -37103,21 +37236,38 @@ function planPhotoVectorielle(s: ImageRec, rp: RepereVectoriel, forcerTranscodag
   const sin = Math.sin(rad) * k
   const repere: Affine = [cos, sin, -sin, cos, rp.mapX(s.originX, s.originY), rp.mapY(s.originX, s.originY)]
   const projective = (m[6] !== 0 || m[7] !== 0) && !sabotageImage.distortAffine
-  if (projective) return planRasterise(s, rp)
+  if (projective) return planRasterise(s, rp, format)
+  const pdf = format === 'pdf'
   const aff: Affine = [m[0]! / q, m[3]! / q, m[1]! / q, m[4]! / q, m[2]! / q, m[5]! / q]
   const ref = `p${s.img.slice(0, 16)}`
   let plan: PlanPhoto
-  const originale = (f.type === 'image/jpeg' || (f.type === 'image/png' && f.orientation === 1)) && !forcerTranscodage
+  const originale = pdf
+    ? f.type === 'image/jpeg' && !forcerTranscodage && !sabotageImage.pdfReencode
+    : (f.type === 'image/jpeg' || (f.type === 'image/png' && f.orientation === 1)) && !forcerTranscodage
   if (originale) {
     const [lw, lh] = dimensionsBrutes(f.orientation, f.w, f.h)
     const o = sabotageImage.svgSansOrientation ? matriceOrientation(1, lw, lh) : matriceOrientation(f.orientation, lw, lh)
-    plan = { sorte: 'originale', ref, mat: composerAffine(repere, composerAffine(aff, o)), lw, lh, octets: Math.ceil(f.taille / 3) * 4 + 160 }
+    // PDF : le flux est le fichier d'origine tel quel (+ son dictionnaire) ; SVG : son base64.
+    const octets = pdf ? f.taille + 200 : Math.ceil(f.taille / 3) * 4 + 160
+    plan = { sorte: 'originale', ref, mat: composerAffine(repere, composerAffine(aff, o)), lw, lh, octets }
   } else {
-    const [lw, lh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
+    let [lw, lh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
+    let reduite = false
+    if (pdf && reduire && !sabotageImage.pdfSansReduction) {
+      // Le DOUBLE de la densité du cadre : le plus grand côté de la photo DANS LE
+      // FICHIER (unités du cadre, rotation et cisaillement compris), × 2.
+      const lin = composerAffine(repere, aff)
+      const cote = Math.max(1, Math.ceil(2 * Math.max(f.w * Math.hypot(lin[0], lin[1]), f.h * Math.hypot(lin[2], lin[3]))))
+      if (cote < Math.max(lw, lh)) {
+        ;[lw, lh] = dimensionsNiveau(f.w, f.h, cote)
+        reduite = true
+      }
+    }
     const echelleTexel: Affine = [f.w / lw, 0, 0, f.h / lh, 0, 0]
     plan = {
-      sorte: 'transcodee', ref: forcerTranscodage ? `t${s.img.slice(0, 16)}` : ref,
-      mat: composerAffine(repere, composerAffine(aff, echelleTexel)), lw, lh, octets: Math.round(lw * lh * 4 * 0.5 * (4 / 3)),
+      sorte: 'transcodee', ref: `${forcerTranscodage ? 't' : 'p'}${reduite ? 'r' : ''}${s.img.slice(0, 16)}`,
+      mat: composerAffine(repere, composerAffine(aff, echelleTexel)), lw, lh,
+      octets: pdf ? octetsFlatePdf(f.type, f.taille, f.w, f.h, f.opaque, lw, lh) : Math.round(lw * lh * 4 * 0.5 * (4 / 3)),
     }
   }
   // LA PRÉCISION DU LECTEUR (garde T7b-1, majeur) : une matrice dont la
@@ -37125,14 +37275,14 @@ function planPhotoVectorielle(s: ImageRec, rp: RepereVectoriel, forcerTranscodag
   // float32, la photo tombe à côté. Elle bascule en rastérisée (petite matrice).
   const mt = plan.mat
   const etendue = Math.max(Math.abs(mt[4]), Math.abs(mt[5]), Math.max(Math.abs(mt[0]), Math.abs(mt[1]), Math.abs(mt[2]), Math.abs(mt[3])) * Math.max(plan.lw, plan.lh))
-  if (etendue > ETENDUE_MAX_MATRICE && !sabotageImage.svgSansBasculeF32) return planRasterise(s, rp)
+  if (etendue > ETENDUE_MAX_MATRICE && !sabotageImage.svgSansBasculeF32) return planRasterise(s, rp, format)
   return plan
 }
 
 /** Le plan RASTÉRISÉ de `s` : sa boîte DANS LE FICHIER, rognée au cadre, au double
  * de la densité du cadre (4 096 px de côté au plus) ; `mat` : px de la cible →
  * unité du fichier — une matrice petite par construction. */
-function planRasterise(s: ImageRec, rp: RepereVectoriel): PlanPhoto | null {
+function planRasterise(s: ImageRec, rp: RepereVectoriel, format: 'svg' | 'pdf'): PlanPhoto | null {
   const c = [0, 0, 0, 0, 0, 0, 0, 0]
   coinsImage(s.m, s.w, s.h, c)
   let x0 = Infinity
@@ -37157,7 +37307,8 @@ function planRasterise(s: ImageRec, rp: RepereVectoriel): PlanPhoto | null {
   const d = Math.min(2, COTE_MAX_NIVEAU / Math.max(x1 - x0, y1 - y0))
   const lw = Math.max(1, Math.ceil((x1 - x0) * d))
   const lh = Math.max(1, Math.ceil((y1 - y0) * d))
-  return { sorte: 'rasterisee', ref: `d${s.id}`, mat: [1 / d, 0, 0, 1 / d, x0, y0], lw, lh, octets: Math.round(lw * lh * 4 * 0.5 * (4 / 3)) }
+  const octets = format === 'pdf' ? octetsFlatePdf('', 0, lw, lh, false, lw, lh) : Math.round(lw * lh * 4 * 0.5 * (4 / 3))
+  return { sorte: 'rasterisee', ref: `d${s.id}`, mat: [1 / d, 0, 0, 1 / d, x0, y0], lw, lh, octets }
 }
 
 /** Le refus d'Échap, dit par tous les chemins d'export qui préparent. */
@@ -37222,35 +37373,60 @@ function dataUrl(b: Blob): Promise<string> {
 async function preparerPhotosVectorielles(
   cadre: ExportCadre,
   echeance: number,
-): Promise<{ photos: Map<string, PhotoVectorielle>; rp: RepereVectoriel } | string> {
+  format: 'svg' | 'pdf' = 'svg',
+  reduire = false,
+): Promise<{ photos: Map<string, PhotoVectorielle>; placements: PhotosPreparees['placements']; rp: RepereVectoriel } | string> {
   const rp = repereVectoriel(cadre)
-  if (rp === null) return { photos: new Map(), rp: { echelle: 1, deg: 0, w: 0, h: 0, mapX: () => 0, mapY: () => 0, vue: null } }
+  if (rp === null) return { photos: new Map(), placements: new Map(), rp: { echelle: 1, deg: 0, w: 0, h: 0, mapX: () => 0, mapY: () => 0, vue: null } }
   const epoque = epoqueDocument
   const abandons = preparationsExportAbandonnees
   const prets = new Map<string, PhotoVectorielle>()
+  // Par trait, le plan SUIVI et la signature de sa géométrie (garde T7b-2, majeur) :
+  // c'est ce que l'écriture lira, sans recalculer.
+  const placements = new Map<number, { pl: Extract<PlanPhoto, { ref: string }>; sig: string }>()
   const aFaire: { s: ImageRec; pl: Extract<PlanPhoto, { ref: string }> }[] = []
+  const parId = new Map<number, ImageRec>()
   const vue = rp.vue
   for (const s of imagesDuDoc) {
     if (!stack.visibleById(s.layerId) || !retenuParCadre(s, cadre)) continue
     if (vue !== null && horsCadre(s, vue)) continue
-    const pl = planPhotoVectorielle(s, rp)
+    const pl = planPhotoVectorielle(s, rp, false, format, reduire)
     if (pl === null || pl.sorte === 'absente') continue
+    placements.set(s.id, { pl, sig: signaturePhoto(s) })
+    parId.set(s.id, s)
     if (!aFaire.some((x) => x.pl.ref === pl.ref)) aFaire.push({ s, pl })
   }
   preparationsExportEnVol++
   try {
-    for (const { s, pl } of aFaire) {
+    // Une file : une photo qui a dû passer par les pixels (patch d'orientation qui
+    // n'a pas pris, JPEG illisible pour un lecteur PDF…) change de plan, et les
+    // autres traits qui partageaient sa référence la suivent — préparées à leur tour
+    // si leur plan forcé a une autre référence (une rastérisée, par trait).
+    for (let i = 0; i < aFaire.length; i++) {
+      const { s, pl } = aFaire[i]!
       if (sabotageImage.retardPreparation > 0) await new Promise((ok) => window.setTimeout(ok, sabotageImage.retardPreparation))
-      const def = await preparerUnePhoto(s, pl, rp, cadre, echeance, abandons, epoque)
+      const def = await preparerUnePhoto(s, pl, rp, cadre, echeance, abandons, epoque, format, reduire)
       if (preparationsExportAbandonnees !== abandons) return EXPORT_ANNULE
       if (epoqueDocument !== epoque) return 'Export abandonné : le document a changé pendant la préparation des photos'
       if (typeof def === 'string') return def
       prets.set(def.ref, def)
+      if (def.ref === pl.ref) continue
+      for (const [id, place] of placements) {
+        if (place.pl.ref !== pl.ref) continue
+        const t = parId.get(id)
+        const f = t === undefined ? null : planPhotoVectorielle(t, rp, true, format, reduire)
+        if (t === undefined || f === null || f.sorte === 'absente') {
+          placements.delete(id)
+          continue
+        }
+        placements.set(id, { pl: f, sig: place.sig })
+        if (!prets.has(f.ref) && !aFaire.some((x) => x.pl.ref === f.ref)) aFaire.push({ s: t, pl: f })
+      }
     }
   } finally {
     preparationsExportEnVol--
   }
-  return { photos: prets, rp }
+  return { photos: prets, placements, rp }
 }
 
 async function preparerUnePhoto(
@@ -37261,9 +37437,12 @@ async function preparerUnePhoto(
   echeance: number,
   abandons: number,
   epoque: number,
+  format: 'svg' | 'pdf' = 'svg',
+  reduire = false,
 ): Promise<PhotoVectorielle | string> {
   const f = magasin.fiche(s.img)
   const nom = f?.nom ?? 'une photo'
+  if (format === 'pdf') return preparerUnePhotoPdf(s, pl, rp, cadre, echeance, abandons, epoque, reduire, nom)
   if (pl.sorte === 'originale') {
     const r = await magasin.lire(s.img)
     if (r === null) return `Export refusé : l'original de « ${nom} » est introuvable`
@@ -37311,6 +37490,87 @@ async function preparerUnePhoto(
   }
   if (typeof png === 'string') return `Export refusé : la rastérisation de « ${nom} » ${png}`
   return { ref: pl.ref, mime: 'image/png', dataUrl: await dataUrl(await png), lw: pl.lw, lh: pl.lh, orientee: true }
+}
+
+/**
+ * UNE PHOTO PRÊTE POUR LE PDF (T7b-2) — rien n'y est recopié au fil principal :
+ *  - `originale` (un JPEG) : l'en-tête seul est lu (jusqu'à SOS, comme le SVG) pour
+ *    son SOF — 1 ou 3 composantes, forme que tout lecteur décode : les octets
+ *    d'ORIGINE en `/DCTDecode` (un Blob : [en-tête, éventuellement patché à
+ *    l'orientation 1, + le flux d'origine]) ; 4 composantes (CMJN) : REFUS nommé
+ *    de CETTE photo (§ 9-2), le reste s'écrit ; une autre forme (arithmétique,
+ *    12 bits) ou un patch d'orientation qui ne prend pas : écrite en pixels ;
+ *  - `transcodee` : décodée orientée, `lw × lh`, RVB + alpha dégonflés dans le
+ *    Worker (`magasin.flate`) ;
+ *  - `rasterisee` : la déformation rendue AU REPOS (comme le SVG), puis ses pixels
+ *    dégonflés dans le Worker.
+ */
+async function preparerUnePhotoPdf(
+  s: ImageRec,
+  pl: Extract<PlanPhoto, { ref: string }>,
+  rp: RepereVectoriel,
+  cadre: ExportCadre,
+  echeance: number,
+  abandons: number,
+  epoque: number,
+  reduire: boolean,
+  nom: string,
+): Promise<PhotoVectorielle | string> {
+  const enPixels = async (): Promise<PhotoVectorielle | string> => {
+    const t = planPhotoVectorielle(s, rp, true, 'pdf', reduire)
+    if (t === null || t.sorte === 'absente' || t.sorte === 'originale') return `Export refusé : « ${nom} » n'a pas pu être préparée`
+    return preparerUnePhotoPdf(s, t, rp, cadre, echeance, abandons, epoque, reduire, nom)
+  }
+  if (pl.sorte === 'originale') {
+    const r = await magasin.lire(s.img)
+    if (r === null) return `Export refusé : l'original de « ${nom} » est introuvable`
+    for (const taille of [65536, 1 << 20, 4 << 20]) {
+      const tete = new Uint8Array(await r.octets.slice(0, taille).arrayBuffer())
+      const p = patcherOrientationJpeg(tete)
+      if (p.sos < 0 && taille < r.octets.size) continue
+      if (p.sos < 0) break
+      const sof = sofJpeg(p.entete)
+      if (sof === null) break
+      if (sof.composantes === 4) return { ref: pl.ref, mime: 'image/jpeg', dataUrl: '', lw: pl.lw, lh: pl.lh, orientee: false, pdf: { sorte: 'cmjn', nom } }
+      if (!sof.lisible || (sof.composantes !== 1 && sof.composantes !== 3) || sof.w !== pl.lw || sof.h !== pl.lh) break
+      const composantes = sof.composantes === 1 ? 1 : 3
+      // LE PROFIL ICC (garde T7b-2, mineur 1) : gardé tel quel, en `/ICCBased` —
+      // un profil incomplet, mal formé ou d'un autre espace : par les pixels (sRGB).
+      const profil = sabotageImage.pdfSansIcc ? null : profilIccJpeg(p.entete)
+      if (profil === 'malforme' || (profil !== null && espaceIcc(profil) !== (composantes === 1 ? 'GRAY' : 'RGB'))) break
+      // LES OCTETS D'ORIGINE QUELLE QUE SOIT L'ORIENTATION (garde T7b-2, mineur 2) :
+      // c'est la matrice qui oriente ; l'octet EXIF est remis à 1 quand l'étiquette
+      // le permet (un lecteur qui l'appliquerait ne tournerait pas deux fois), sinon
+      // le fichier d'origine tel quel — jamais un passage par les pixels pour ça.
+      const octets = r.orientation === 1 || sabotageImage.svgSansPatchExif || !p.patche
+        ? r.octets
+        : new Blob([p.entete as BlobPart, r.octets.slice(p.sos)], { type: 'image/jpeg' })
+      return { ref: pl.ref, mime: 'image/jpeg', dataUrl: '', lw: pl.lw, lh: pl.lh, orientee: false, pdf: { sorte: 'dct', octets, composantes, icc: profil, img: s.img } }
+    }
+    return enPixels()
+  }
+  let source: string | Blob = s.img
+  if (pl.sorte === 'rasterisee') {
+    const f = magasin.fiche(s.img)
+    if (f === null) return `Export refusé : l'original de « ${nom} » est introuvable`
+    const [nw, nh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
+    const n = await magasin.niveau(s.img, nw, nh, false)
+    if (n === null) return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
+    const repos = await attendreReposExport(echeance, abandons, epoque)
+    if (repos !== null) return repos
+    const t0 = performance.now()
+    let png: Promise<Blob> | string
+    try {
+      png = rasteriserPhoto(s, n, f.opaque, pl, rp, cadre)
+    } finally {
+      noterBloc('raster', t0)
+    }
+    if (typeof png === 'string') return `Export refusé : la rastérisation de « ${nom} » ${png}`
+    source = await png
+  }
+  const px = await magasin.flate(source, pl.lw, pl.lh, sabotageImage.smaskPremultiplie)
+  if (px === null) return `Export refusé : « ${nom} » n'a pas pu être lue pour être écrite en pixels`
+  return { ref: pl.ref, mime: 'image/png', dataUrl: '', lw: pl.lw, lh: pl.lh, orientee: true, pdf: { sorte: 'flate', rvb: px.rvb, alpha: px.alpha } }
 }
 
 /** Les photos que le SVG du cadre ÉCRIRA (ni profondes ni introuvables), par la
@@ -37466,6 +37726,12 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
   let photosManquantes = 0
   let photosBicubiques = 0
   const refsPhotos = new Set<string>()
+  // PDF (T7b-2) : le poids des photos SI les photos écrites en pixels étaient
+  // réduites, et leurs noms — la réduction n'est décidée qu'en fin de compte, sur
+  // le devis entier (`pdfDepasseBudget`).
+  let photosOctetsReduits = 0
+  const reductibles: string[] = []
+  const refsReduites = new Set<string>()
   for (const s of strokes) {
     if (s.deleted || !stack.visibleById(s.layerId)) continue
     if (!retenuParCadre(s, cadre)) continue
@@ -37473,7 +37739,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
     // sont dans les unités de SON nœud, le cadre « vue » se lit donc dans ce
     // nœud (`bornesVue`) ; les autres cadres la comptent (la dire de trop vaut
     // mieux que la taire).
-    if (s.forme === 'image' && format === 'svg' && (s.nd ?? 0) !== 0) {
+    if (s.forme === 'image' && (s.nd ?? 0) !== 0) {
       const nd = s.nd ?? 0
       if (cadre !== 'vue' || (camera.bornesVue(nd, 0) && !(s.wx1 < camera.bx0 || s.wx0 > camera.bx1 || s.wy1 < camera.by0 || s.wy0 > camera.by1))) {
         photosProfondes++
@@ -37492,15 +37758,16 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
       aplats++
       continue
     }
-    // Une PHOTO (calque-image T7b) : le SVG l'écrit — comptée par la MÊME règle
-    // que la préparation et la source (`planPhotoVectorielle`), une définition
-    // par référence. Le PDF ne l'écrit pas encore (T7b-2) : absente, et dite.
+    // Une PHOTO (calque-image T7b) : le SVG et le PDF l'écrivent — comptée par la
+    // MÊME règle que la préparation et la source (`planPhotoVectorielle`), une
+    // définition par référence (le PDF : par référence ET filtre — `/Interpolate`
+    // est une clé de son XObject).
     if (s.forme === 'image') {
-      if (format !== 'svg' || rp === null) {
+      if (rp === null) {
         images++
         continue
       }
-      const pl = planPhotoVectorielle(s, rp)
+      const pl = planPhotoVectorielle(s, rp, false, format)
       if (pl === null) continue
       if (pl.sorte === 'absente') {
         if (pl.pourquoi === 'profonde') photosProfondes++
@@ -37509,11 +37776,24 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
       }
       photos++
       if (s.filtre === 'bicubique' && pl.sorte !== 'rasterisee') photosBicubiques++
-      if (!refsPhotos.has(pl.ref)) {
-        refsPhotos.add(pl.ref)
+      const net = pl.sorte !== 'rasterisee' && s.filtre === 'net'
+      const cle = format === 'pdf' ? `${pl.ref}|${net ? 1 : 0}` : pl.ref
+      if (!refsPhotos.has(cle)) {
+        refsPhotos.add(cle)
         photosOctets += pl.octets
         if (pl.sorte === 'transcodee') photosTranscodees++
         if (pl.sorte === 'rasterisee') photosRasterisees++
+      }
+      if (format === 'pdf') {
+        const r = pl.sorte === 'transcodee' ? planPhotoVectorielle(s, rp, false, format, true) : pl
+        const cleR = r !== null && r.sorte !== 'absente' ? `${r.ref}|${net ? 1 : 0}` : cle
+        if (!refsReduites.has(cleR)) {
+          refsReduites.add(cleR)
+          photosOctetsReduits += r !== null && r.sorte !== 'absente' ? r.octets : pl.octets
+          if (r !== null && r.sorte !== 'absente' && r.lw !== pl.lw) {
+            reductibles.push(`« ${magasin.fiche(s.img)?.nom ?? 'une photo'} » (${nbExport(Math.max(pl.lw, pl.lh))} → ${nbExport(Math.max(r.lw, r.lh))} px)`)
+          }
+        }
       }
       continue
     }
@@ -37557,10 +37837,18 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
     if (s.brush.couverture !== undefined) doux++
   }
   if (enAttente.length > 0 && rp !== null) poursuivreDevis(cadre, rp, enAttente)
-  return {
+  const inv: InventaireVectoriel = {
     traits, pointsBruts, pointsPonderes, octetsFenetre, fenetresEnAttente: enAttente.length, gommes, alphaLock, ecretes, doux, aplats, images,
     photos, photosOctets, photosTranscodees, photosRasterisees, photosProfondes, photosManquantes, photosBicubiques, blendsPerdus, opacitesGroupe,
   }
+  // LA RÉDUCTION (T7b-2, décision du lead) : seulement si le PDF, photos à pleine
+  // taille, DÉPASSERAIT son budget — jugé sur un devis fini (un trait encore en
+  // attente de son compte ne décide rien : l'export rejuge au compte exact).
+  if (format === 'pdf' && reductibles.length > 0 && Number.isFinite(octetsFenetre) && !sabotageImage.pdfSansReduction && pdfDepasseBudget(inv)) {
+    inv.photosOctets = photosOctetsReduits
+    inv.photosReduites = reductibles
+  }
+  return inv
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
@@ -37588,9 +37876,10 @@ function cadrePdf(cadre: ExportCadre): { w: number; h: number } {
 /**
  * L'export PDF. ASYNCHRONE, et pour une seule raison : la compression du flux
  * (`CompressionStream`) l'est. Rien d'autre n'attend — comme le SVG, il LIT le
- * document et ne pilote ni la caméra ni le GPU.
+ * document et ne pilote ni la caméra ni le GPU. `photos` : celles que
+ * `photosPretes` a préparées (T7b-2) — sans elles, le devis les dit absentes.
  */
-async function exporterPdf(cadre: ExportCadre, fond: boolean): Promise<{
+async function exporterPdf(cadre: ExportCadre, fond: boolean, photos: PhotosPreparees | null = null): Promise<{
   ok: boolean
   refus: string | null
   octets: number
@@ -37607,7 +37896,7 @@ async function exporterPdf(cadre: ExportCadre, fond: boolean): Promise<{
     toast(m)
     return vide(m)
   }
-  const src = sourceVectorielle(cadre, fond, 'pdf')
+  const src = sourceVectorielle(cadre, fond, 'pdf', photos)
   if (src === null) {
     const m = 'Rien à exporter — aucune encre visible dans le document'
     toast(m)
@@ -37621,20 +37910,32 @@ async function exporterPdf(cadre: ExportCadre, fond: boolean): Promise<{
   const j = new Date()
   const p = (n: number): string => String(n).padStart(2, '0')
   const nom = `encre-${j.getFullYear()}-${p(j.getMonth() + 1)}-${p(j.getDate())}.pdf`
-  const octets = await ecrirePdf({
+  const sourcePdf = {
     w: src.w, h: src.h, fond: src.fond, calques: src.calques,
     inventaire: src.inventaire, titre: nom, build: __ENCRE_BUILD__,
-  })
+  }
+  // AVEC PHOTOS (T7b-2) : le fichier se rend en Blob, les photos y entrent par
+  // morceaux (JPEG d'origine, flux dégonflés par le Worker) — aucune copie.
+  const blob = (src.photos ?? []).length > 0
+    ? await ecrirePdfBlob({ ...sourcePdf, photos: src.photos })
+    : new Blob([(await ecrirePdf(sourcePdf)) as BlobPart], { type: 'application/pdf' })
   const ms = +(performance.now() - t0).toFixed(1)
-  const blob = new Blob([octets as BlobPart], { type: 'application/pdf' })
   exportsVectoriels++
   const url = URL.createObjectURL(blob)
+  // Les JPEG d'origine que le fichier lit par Blob : hors purge jusqu'à la
+  // révocation de l'URL (garde T7b-2, mineur 3).
+  const tenus: string[] = []
+  for (const d of src.photos ?? []) if (d.pdf?.sorte === 'dct') tenus.push(d.pdf.img)
+  if (tenus.length > 0) tenirOriginaux(tenus, 60_000)
   const a = document.createElement('a')
   a.href = url
   a.download = nom
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
-  toast(`${nom} — ${nTraits(plan.traits)}, ${(blob.size / 1048576).toFixed(2).replace('.', ',')} Mo`)
+  // Un JPEG en CMJN (T7b-2, § 9-2) : le refus de CETTE photo se dit au toast même.
+  const cmjn = src.inventaire.photosCmjn ?? []
+  const refusCmjn = cmjn.length > 0 ? ` — ${cmjn.map((x) => `« ${x} »`).join(', ')} en CMJN, absente${cmjn.length > 1 ? 's' : ''} (exporte en PNG ou en SVG)` : ''
+  toast(`${nom} — ${nTraits(plan.traits)}, ${(blob.size / 1048576).toFixed(2).replace('.', ',')} Mo${refusCmjn}`)
   for (const av of plan.avertissements) console.warn(`[encre] PDF : ${av}`)
   return { ok: true, refus: null, octets: blob.size, traits: plan.traits, ms, avertissements: plan.avertissements }
 }
@@ -37645,7 +37946,7 @@ async function exporterPdf(cadre: ExportCadre, fond: boolean): Promise<{
  * la 7.1 ne s'applique pas ici (il naît du rendu différé, pas de la géométrie).
  * Sa durée est mesurée et rendue : si elle se sent, c'est ce chiffre qui le dira.
  */
-function exporterSvg(cadre: ExportCadre, fond: boolean, photos: ReadonlyMap<string, PhotoVectorielle> | null = null): {
+function exporterSvg(cadre: ExportCadre, fond: boolean, photos: PhotosPreparees | null = null): {
   ok: boolean
   refus: string | null
   octets: number
@@ -42421,11 +42722,11 @@ app.ticker.add(
   /** LE CHEMIN DU BOUTON, photos comprises (T7b) : la chaîne du SVG (sans
    * téléchargement), ou le refus. */
   svgTextePhotos: async (cadre: ExportCadre = 'tout', fond = true) => {
-    const photos = await photosPretesSvg(cadre)
+    const photos = await photosPretes(cadre, 'svg')
     if (typeof photos === 'string') return { refus: photos, texte: null }
     const t0 = performance.now()
     try {
-      const src = sourceVectorielle(cadre, fond, 'svg', photos ?? new Map())
+      const src = sourceVectorielle(cadre, fond, 'svg', photos ?? aucunePhotoPreparee())
       // Le devis sur lequel l'ÉCRIVAIN juge le budget (octets réels des photos).
       return { refus: null, texte: src === null ? null : ecrireSvg(src), devisEcrivain: src === null ? 0 : planifierSvg(src.inventaire).octets }
     } finally {
@@ -42458,6 +42759,29 @@ app.ticker.add(
     const PAS = 0x8000
     for (let i = 0; i < u.length; i += PAS) bin += String.fromCharCode(...u.subarray(i, i + PAS))
     return { octets: u.length, b64: btoa(bin) }
+  },
+  /** LE CHEMIN DU BOUTON, photos comprises (T7b-2) : le PDF en base64 (sans
+   * téléchargement), le devis sur lequel l'écrivain a jugé (octets RÉELS des
+   * photos), ses avertissements — ou le refus. */
+  pdfOctetsPhotos: async (cadre: ExportCadre = 'tout', fond = true) => {
+    const photos = await photosPretes(cadre, 'pdf')
+    if (typeof photos === 'string') return { refus: photos, octets: 0, b64: null, devisEcrivain: 0, avertissements: [] as string[] }
+    const t0 = performance.now()
+    let src: SvgSource | null
+    try {
+      src = sourceVectorielle(cadre, fond, 'pdf', photos ?? aucunePhotoPreparee())
+    } finally {
+      noterBloc('ecriture', t0)
+    }
+    if (src === null) return { refus: 'rien à exporter', octets: 0, b64: null, devisEcrivain: 0, avertissements: [] as string[] }
+    const plan = planifierPdf(src.inventaire, src.w, src.h)
+    if (plan.refus !== null) return { refus: plan.refus, octets: 0, b64: null, devisEcrivain: plan.octets, avertissements: plan.avertissements }
+    const blob = await ecrirePdfBlob({
+      w: src.w, h: src.h, fond: src.fond, calques: src.calques, inventaire: src.inventaire,
+      titre: 'banc.pdf', build: __ENCRE_BUILD__, photos: src.photos,
+    })
+    const url = await dataUrl(blob)
+    return { refus: null, octets: blob.size, b64: url.slice(url.indexOf(',') + 1), devisEcrivain: plan.octets, avertissements: plan.avertissements }
   },
   /** L'approximation du cercle par quatre Béziers, mesurée : si l'écart au
    * rayon dépassait le dixième de pour-cent, les disques du PDF ne seraient

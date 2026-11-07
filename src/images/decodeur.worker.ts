@@ -27,12 +27,14 @@ export type DemandeDecodeur =
   | { id: number; quoi: 'texel'; blob: Blob; x: number; y: number }
   | { id: number; quoi: 'niveau'; blob: Blob; lw: number; lh: number }
   | { id: number; quoi: 'png'; blob: Blob; lw: number; lh: number }
+  | { id: number; quoi: 'flate'; blob: Blob; lw: number; lh: number; premultiplie: boolean }
 
 export type ReponseDecodeur =
   | { id: number; ok: true; quoi: 'analyser'; type: string; w: number; h: number; orientation: number; opaque: boolean; vignette: Blob }
   | { id: number; ok: true; quoi: 'texel'; rgba: [number, number, number, number] }
   | { id: number; ok: true; quoi: 'niveau'; lw: number; lh: number; rgba: ArrayBuffer }
   | { id: number; ok: true; quoi: 'png'; lw: number; lh: number; png: Blob }
+  | { id: number; ok: true; quoi: 'flate'; lw: number; lh: number; rvb: Blob; alpha: Blob | null }
   | { id: number; ok: false; raison: string }
 
 /** Côté de la vignette, en px (spec § 3.5 ; ~200 Ko au pire en PNG). */
@@ -276,6 +278,60 @@ async function png(id: number, blob: Blob, lw: number, lh: number): Promise<Repo
   }
 }
 
+/** `/FlateDecode` attend le format zlib : `deflate`, jamais `gzip`. Rendu en
+ * BLOB : le fil principal n'en recopie jamais les octets (le fichier final
+ * assemble des Blobs). */
+async function deflate(u: Uint8Array): Promise<Blob> {
+  const flux = new Blob([u as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))
+  return new Response(flux).blob()
+}
+
+/**
+ * L'IMAGE ORIENTÉE, `lw × lh`, EN PIXELS DÉGONFLÉS POUR LE PDF (calque-image
+ * T7b-2) : RVB 8 bits (`/DeviceRGB`), et l'alpha à part (`/SMask`, `/DeviceGray`)
+ * s'il existe un texel non opaque — `null` sinon. Couleur DROITE (`getImageData`
+ * la rend telle) : le PDF compose l'alpha du masque lui-même, une couleur
+ * prémultipliée y serait assombrie deux fois (frange noire au bord d'un détouré).
+ * Tout ici, hors du fil principal : décodage, réduction, séparation, compression.
+ */
+async function flate(id: number, blob: Blob, lw: number, lh: number, premultiplie: boolean): Promise<ReponseDecodeur> {
+  const bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
+  let red: ImageBitmap | null = null
+  let d: Uint8ClampedArray
+  try {
+    const source = bm.width === lw && bm.height === lh
+      ? bm
+      : (red = await createImageBitmap(bm, { resizeWidth: lw, resizeHeight: lh, resizeQuality: 'high' }))
+    const c = dessin(lw, lh)
+    c.clearRect(0, 0, lw, lh)
+    c.drawImage(source, 0, 0)
+    d = c.getImageData(0, 0, lw, lh).data
+  } finally {
+    bm.close()
+    red?.close()
+  }
+  const n = lw * lh
+  const rvb = new Uint8Array(n * 3)
+  const alpha = new Uint8Array(n)
+  let transparent = false
+  for (let k = 0, j = 0; k < n; k++, j += 4) {
+    const a = d[j + 3]!
+    alpha[k] = a
+    if (a !== 255) transparent = true
+    if (premultiplie && a !== 255) {
+      // CONTRE-PREUVE de banc (`smaskPremultiplie`) : la couleur prémultipliée.
+      rvb[3 * k] = Math.round((d[j]! * a) / 255)
+      rvb[3 * k + 1] = Math.round((d[j + 1]! * a) / 255)
+      rvb[3 * k + 2] = Math.round((d[j + 2]! * a) / 255)
+    } else {
+      rvb[3 * k] = d[j]!
+      rvb[3 * k + 1] = d[j + 1]!
+      rvb[3 * k + 2] = d[j + 2]!
+    }
+  }
+  return { id, ok: true, quoi: 'flate', lw, lh, rvb: await deflate(rvb), alpha: transparent ? await deflate(alpha) : null }
+}
+
 portee.onmessage = (ev) => {
   const q = ev.data
   const r =
@@ -285,7 +341,9 @@ portee.onmessage = (ev) => {
         ? niveau(q.id, q.blob, q.lw, q.lh)
         : q.quoi === 'png'
           ? png(q.id, q.blob, q.lw, q.lh)
-          : texel(q.id, q.blob, q.x, q.y)
+          : q.quoi === 'flate'
+            ? flate(q.id, q.blob, q.lw, q.lh, q.premultiplie)
+            : texel(q.id, q.blob, q.x, q.y)
   r.then(
     (rep) => portee.postMessage(rep, rep.ok && rep.quoi === 'niveau' ? [rep.rgba] : []),
     (err: unknown) => portee.postMessage({ id: q.id, ok: false, raison: `décodage impossible (${err instanceof Error ? err.message : String(err)})` }),

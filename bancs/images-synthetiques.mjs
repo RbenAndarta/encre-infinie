@@ -119,10 +119,15 @@ function ycc([r, g, b]) {
  * Un JPEG de `bx × by` blocs de 8 × 8 pixels UNIFORMES.
  * @param {number} bx blocs en largeur
  * @param {number} by blocs en hauteur
- * @param {(i: number, j: number) => [number, number, number]} couleur RVB du bloc (i, j)
- * @param {{ orientation?: number | null }} [o]
+ * @param {(i: number, j: number) => number[]} couleur RVB du bloc (i, j) — ou, si
+ *   `composantes` vaut 1 ou 4 (T7b-2), ses valeurs BRUTES : [gris], ou [C, M, J, N]
+ *   à la manière d'Adobe (APP14, transformée 0 : valeurs inversées, 255 = pas d'encre)
+ * @param {{ orientation?: number | null, composantes?: 1 | 3 | 4, icc?: Buffer | null, iccMorceaux?: number, iccSeulement?: number[] | null }} [o]
+ *   `icc` (T7b-2) : un profil ICC porté en APP2 « ICC_PROFILE », coupé en
+ *   `iccMorceaux` segments numérotés n/N ; `iccSeulement` n'écrit que ces numéros
+ *   (une séquence INCOMPLÈTE, pour le cas mal formé).
  */
-export function jpegBlocs(bx, by, couleur, { orientation = null } = {}) {
+export function jpegBlocs(bx, by, couleur, { orientation = null, composantes = 3, icc = null, iccMorceaux = 1, iccSeulement = null } = {}) {
   const w = bx * 8
   const h = by * 8
   const dc = codesCanoniques(DC_BITS, DC_VALS)
@@ -143,11 +148,12 @@ export function jpegBlocs(bx, by, couleur, { orientation = null } = {}) {
       }
     }
   }
-  const pred = [0, 0, 0]
+  const nc = composantes
+  const pred = new Array(nc).fill(0)
   for (let j = 0; j < by; j++) {
     for (let i = 0; i < bx; i++) {
-      const c = ycc(couleur(i, j))
-      for (let k = 0; k < 3; k++) {
+      const c = nc === 3 ? ycc(couleur(i, j)) : couleur(i, j)
+      for (let k = 0; k < nc; k++) {
         const v = 8 * (c[k] - 128)
         const diff = v - pred[k]
         pred[k] = v
@@ -162,12 +168,12 @@ export function jpegBlocs(bx, by, couleur, { orientation = null } = {}) {
   }
   if (n > 0) ecrire((1 << (8 - n)) - 1, 8 - n) // remplissage par des 1
   const dqt = Buffer.concat([Buffer.from([0x00]), Buffer.alloc(64, 1)])
-  const sof = Buffer.alloc(15)
+  const sof = Buffer.alloc(6 + 3 * nc)
   sof[0] = 8
   sof.writeUInt16BE(h, 1)
   sof.writeUInt16BE(w, 3)
-  sof[5] = 3
-  for (let k = 0; k < 3; k++) {
+  sof[5] = nc
+  for (let k = 0; k < nc; k++) {
     sof[6 + 3 * k] = k + 1
     sof[7 + 3 * k] = 0x11
     sof[8 + 3 * k] = 0
@@ -176,10 +182,23 @@ export function jpegBlocs(bx, by, couleur, { orientation = null } = {}) {
     Buffer.from([0x00]), Buffer.from(DC_BITS), Buffer.from(DC_VALS),
     Buffer.from([0x10]), Buffer.from(AC_BITS), Buffer.from(AC_VALS),
   ])
-  const sos = Buffer.from([3, 1, 0x00, 2, 0x00, 3, 0x00, 0, 63, 0])
+  const sos = Buffer.from([nc, ...Array.from({ length: nc }, (_, k) => [k + 1, 0x00]).flat(), 0, 63, 0])
+  // CMJN : le marqueur Adobe (APP14, transformée 0) que les décodeurs attendent.
+  const adobe = nc === 4 ? [segment(0xee, Buffer.concat([Buffer.from('Adobe', 'latin1'), Buffer.from([0, 100, 0, 0, 0, 0, 0])]))] : []
+  const app2 = []
+  if (icc !== null) {
+    const pas = Math.ceil(icc.length / iccMorceaux)
+    for (let k = 0; k < iccMorceaux; k++) {
+      if (iccSeulement !== null && !iccSeulement.includes(k + 1)) continue
+      const corps = Buffer.concat([Buffer.from('ICC_PROFILE\0', 'latin1'), Buffer.from([k + 1, iccMorceaux]), icc.subarray(k * pas, (k + 1) * pas)])
+      app2.push(segment(0xe2, corps))
+    }
+  }
   return Buffer.concat([
     Buffer.from([0xff, 0xd8]),
     ...(orientation === null ? [] : [app1Orientation(orientation)]),
+    ...app2,
+    ...adobe,
     segment(0xdb, dqt),
     segment(0xc0, sof),
     segment(0xc4, dht),
