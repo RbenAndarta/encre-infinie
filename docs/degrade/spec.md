@@ -249,12 +249,26 @@ d'un pixel de la cible (juste à l'écran, dans un render target de calque, une 
 | Cas | Conteneur, zIndex | Profondeur | Blend |
 |---|---|---|---|
 | **Opaque** (opacités toutes à 1, `peindre`, non verrouillé) | champ `(calque, nœud)`, bande opaque, zIndex = `order` | test + écriture à `Chunk.depthFor(order)` (`chunks.ts:392`) | normal prémultiplié |
-| **Translucide** | même champ, FLUX : `attacherDoux` généralisé, zIndex `STREAM_Z + order + ½/ORDER_UNIT` | test ; écriture comme les chunks du flux | normal prémultiplié |
+| **Translucide** | même champ, FLUX : `attacherFlux` (la règle des images à transparence, *écart du 07/11 ci-dessous*), zIndex `STREAM_Z + order + ½/ORDER_UNIT` | test ; écriture comme les chunks du flux | normal prémultiplié |
 | **Sous Alpha Lock** | flux | test, SANS écriture (`applyLockedState`, `chunkfield.ts:370-376`) | `'alpha-lock'` = (DST_ALPHA, 1 − SRC_ALPHA), enregistré `main.ts:540-561` |
 | **Fondu** (§ 4.4) | flux | test, sans écriture | destination-out (ZERO, ONE_MINUS_SRC_ALPHA) |
 | `?legacy=1` | conteneur des meshes, zIndex = `order` | comme le mesh doux (`poserCouverture`, `main.ts:1735-1738`) | idem |
 
-- **Tout dégradé coupe le flux**, opaque ou non : `couperFlux(order)` à la naissance. Une coupure qui ne sert pas ne
+- **ÉCART (G1b-1, 07/11, décision du lead) — la coupure façon IMAGES, pas `couperFlux` à la naissance.** Le
+  translucide se range par `attacherFlux` + `coupesHorsChamp` (`rangerDegrade`, `main.ts`), comme une image à
+  transparence : la coupure vit tant que le mesh est monté ET QUAND IL SORT DE LA VUE — tenue hors vue comme celle
+  d'une image (garde T3a B2 ; garde G1b-1 : une seule règle par mécanisme, n°66 — la rendre à chaque sortie coûtait
+  une fente au retour et une recuisson de recollement par passage, mesuré +15 en 30 s de pan au bord). Seule la purge
+  de `mounted` la garde (`coupureTenueHorsVue`) ; toute autre sortie la rend par `unmountStroke` → `relacherCoupe`
+  (mort, ⌘Z, changement de peinture, Arranger, reconstruction, document vidé), et elle SUIT l'`order` d'elle-même
+  (`replacerApresOrdre` → `attacherFlux` la déplace : Arranger, créneau, compaction par remontage) — aucun des trois
+  écrivains ci-dessous n'a de branche à ajouter, et un dégradé OPAQUE ne coupe rien (bande opaque, profondeur). Les
+  chunks qui l'enjambent sont fendus avant le rendu de la frame (`fendreEnAttente`). Le rendu UNI d'un translucide
+  (repli hors régime, geste non uniforme, teinte de sélection) garde l'opacité de son premier arrêt de couleur
+  (`uOpaUni`) : l'encre dessous reste visible. Limite nommée : un aplat revenu avec une géométrie vide laisse sa
+  coupure orpheline jusqu'à sa sortie commune (un chunk de plus, rien de visible).
+  Le paragraphe suivant (la conception d'origine) reste pour mémoire.
+- *(Conception d'origine, remplacée par l'écart ci-dessus.)* **Tout dégradé coupe le flux**, opaque ou non : `couperFlux(order)` à la naissance. Une coupure qui ne sert pas ne
   coûte qu'un chunk de plus (`chunkfield.ts:136-140`), et c'est ce qui dispense d'un QUATRIÈME écrivain (l'édition qui
   rend un dégradé translucide). Les trois écrivains de l'`order` qui reconstruisent les coupures lisent aujourd'hui
   `estDoux` : naissance (`main.ts:20682`, `brush.couverture !== undefined` — un aplat n'a pas de brosse, le site doit

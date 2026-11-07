@@ -2059,22 +2059,28 @@ function estDoux(s: StrokeRec): boolean {
   return s.forme === undefined && s.brush.couverture !== undefined
 }
 /**
- * UN APLAT DÉGRADÉ OPAQUE SE REND PAR SON MESH (G1a-1, spec § 3.2) — hors du champ
- * de chunks, rangé dans la BANDE OPAQUE de son champ à son `order`, profondeur
- * écrite (`poserDegradeMesh`). Les sites qui décident « champ ou mesh » le lisent À
- * CÔTÉ d'`estDoux` — la liste de la garde : `poserMeshDeTrait`, `mountStroke`,
+ * UN APLAT DÉGRADÉ SE REND PAR SON MESH (G1a-1, spec § 3.2) — hors du champ de
+ * chunks, profondeur écrite (`poserDegradeMesh`) : OPAQUE dans la BANDE OPAQUE de
+ * son champ à son `order` ; TRANSLUCIDE (G1b-1) dans le FLUX à son `order`, avec
+ * sa coupure (`rangerDegrade`). Les sites qui décident « champ ou mesh » le lisent
+ * À CÔTÉ d'`estDoux` — la liste de la garde : `poserMeshDeTrait`, `mountStroke`,
  * `refreshVisible`, `processMountQueue`, `precuisable`, `beginSelectionDrag`,
  * `poserGeometrieAplat`, et l'écrivain de la peinture (`appliquerPeinture`).
- * Translucide, fondu ou sous Alpha Lock : UNI au chunk (premier arrêt) jusqu'à
- * G1b. Sous LOUPE : le même mesh, sommets ancrés (`ancrageEcran`).
+ * Fondu ou sous Alpha Lock : UNI au chunk (premier arrêt) jusqu'à G1b-2 / G7.
+ * Sous LOUPE : le même mesh, sommets ancrés (`ancrageEcran`).
  */
 function degradeAuMesh(s: StrokeRec): boolean {
   return s.forme === 'aplat' && s.peinture.genre === 'degrade' && !s.alphaLocked &&
-    peintureOpaque(s.peinture) && !sabotageDegrade.auChamp
+    s.peinture.role === 'peindre' && !sabotageDegrade.auChamp
 }
-/** CONTRE-PREUVE de `banc:degrade-rendu` : le dégradé reste au champ, UNI —
- * posée AVANT toute pose de dégradé (le compteur `degradesAuMesh` en dépend). */
-const sabotageDegrade = { auChamp: false }
+/** CONTRE-PREUVES : `auChamp` (`banc:degrade-rendu`) — le dégradé reste au champ,
+ * UNI, posée AVANT toute pose de dégradé (le compteur `degradesAuMesh` en dépend) ;
+ * `sansCoupure` (`banc:degrade-translucide`) — le translucide va au flux SANS
+ * coupure (`attacherDoux`) : un chunk qui l'enjambe est dessiné tout entier après
+ * lui, et le translucide plus ancien qu'il porte, plus profond, y est REJETÉ (il
+ * disparaît sous le dégradé — mesuré, X1 = I1) ; `detacherHorsVue` — la coupure
+ * rendue à chaque sortie de vue (`coupureTenueHorsVue`) : une fente par retour. */
+const sabotageDegrade = { auChamp: false, sansCoupure: false, detacherHorsVue: false }
 /** Vue sur la ligne centrale du module de tessellation (réutilisée, jamais copiée). */
 const vueLigneDoux: LigneCentraleVue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0), o: null }
 /** Le constructeur des traits doux POSÉS : chaque construction cède son lot au mesh. */
@@ -3421,14 +3427,14 @@ function replacerApresOrdre(s: StrokeRec): void {
     encadrerSiVerrou(s, m)
     return
   }
-  // APLAT DÉGRADÉ (G1a-1) : sa profondeur est un uniforme de SON shader, sa place
-  // la bande opaque à son `order` — les deux écritures de `poserDegradeMesh`.
+  // APLAT DÉGRADÉ (G1a-1, G1b-1) : sa profondeur est un uniforme de SON shader, sa
+  // place celle de `rangerDegrade` (bande opaque, ou flux avec sa coupure, qui suit
+  // l'`order`) — les deux écritures de `poserDegradeMesh`.
   if (estMaillageDegrade(m)) {
     profondeurDegrade(m, Chunk.depthFor(s.order))
     m.zIndex = s.order
     if (m.parent === null) return
-    if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherOpaque(m, s.order)
-    else stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
+    rangerDegrade(s, m as MeshSimple)
     encadrerSiVerrou(s, m)
     return
   }
@@ -3558,15 +3564,57 @@ function poserDegradeMesh(s: AplatRec, geo: StrokeGeometry): void {
   encreDegrade(m, s.selTint ?? s.color)
   s.mesh = m
   s.tessAtZoom = camera.zoom
-  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).attacherOpaque(m, s.order)
-  else {
+  if (!useChunks) {
     m.state.depthTest = false
     m.state.depthMask = false
-    m.zIndex = s.order
-    stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
   }
+  rangerDegrade(s, m)
   encadrerSiVerrou(s, m)
   layoutStroke(s)
+}
+
+/**
+ * LA PLACE D'UN APLAT DÉGRADÉ (G1a-1 opaque, G1b-1 translucide) — l'écriture
+ * commune de `poserDegradeMesh` et de `replacerApresOrdre` (un changement
+ * d'`order` : Arranger, créneau, ⌘Z) :
+ *  - OPAQUE → la bande opaque de son champ, à son `order` (`attacherOpaque`) ;
+ *    une coupure tenue (il était translucide) est rendue ;
+ *  - TRANSLUCIDE → le FLUX, à son `order`, AVEC SA COUPURE (`attacherFlux`,
+ *    `coupesHorsChamp`) — la règle des images à transparence et des translucides
+ *    sous loupe (A69), et non `couperFlux` à la naissance que prévoyait la spec
+ *    (§ 3.2, écart inscrit) : la coupure vit tant que le mesh est monté ET
+ *    quand il sort de la vue (`coupureTenueHorsVue`, la règle des images) ; elle
+ *    est rendue par `unmountStroke` → `relacherCoupe` et SUIT l'`order` d'elle-même
+ *    (`attacherFlux` la déplace) — aucun des trois écrivains de l'`order` n'a de
+ *    branche à ajouter. Les chunks qui l'enjambent sont fendus avant le rendu de
+ *    la frame (`fendreEnAttente`) : un translucide plus ancien SOUS lui, un plus
+ *    récent DESSUS. Il y teste et écrit sa profondeur (`construireMaillageDegrade`),
+ *    comme un chunk du flux ;
+ *  - `?legacy=1` : le conteneur des meshes, `zIndex = order`.
+ * Le RENDU UNI d'un translucide (repli hors régime, geste non uniforme, teinte de
+ * sélection) garde l'OPACITÉ de son premier arrêt de couleur (`uOpaUni`, garde
+ * G1b-1) : l'encre dessous reste visible, comme sous un trait translucide sélectionné.
+ */
+function rangerDegrade(s: StrokeRec, m: MeshSimple): void {
+  if (!useChunks) {
+    m.zIndex = s.order
+    stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
+    return
+  }
+  const champ = stack.fieldFor(s.layerId, s.nd ?? 0)
+  if (s.forme === 'aplat' && s.peinture.genre === 'degrade' && peintureOpaque(s.peinture)) {
+    relacherCoupe(s)
+    champ.attacherOpaque(m, s.order)
+  } else if (sabotageDegrade.sansCoupure) {
+    relacherCoupe(s)
+    champ.attacherDoux(m, s.order)
+  } else {
+    // Une coupure tenue ailleurs (autre champ) est rendue d'abord (`rangerMesh`).
+    const avant = coupesHorsChamp.get(s)
+    if (avant !== undefined && avant !== champ) relacherCoupe(s)
+    champ.attacherFlux(m, s.id, s.order)
+    coupesHorsChamp.set(s, champ)
+  }
 }
 
 /**
@@ -5942,6 +5990,38 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false, echelle?: numbe
   poserMeshDeTrait(s, geo)
 }
 
+/**
+ * LA COUPURE D'UN APLAT DÉGRADÉ TRANSLUCIDE EST TENUE HORS VUE (G1b-1, garde) —
+ * la règle des IMAGES (`detacherImage`, garde T3a B2), une seule règle par
+ * mécanisme (leçon n°66). La rendre à chaque sortie de vue faisait FENDRE le flux
+ * à chaque retour (recopie de la queue d'un chunk, jusqu'à 256 traits, et
+ * annulation de la recuisson en cours) et RECOLLER à chaque sortie : au pan
+ * oscillant au bord de la vue, une recuisson perdue par passage (mesuré : +15 en
+ * 30 s pour un dégradé), la famine du recollement.
+ *
+ * Seule la PURGE de `mounted` (sortie de vue) la garde ; toute autre sortie la
+ * rend, par `unmountStroke` qui relâche AVANT son test « pas de mesh » — donc même
+ * pour un aplat déjà démonté hors vue : mort (`removeStroke`), changement de
+ * peinture (`appliquerPeinture`, qui relâche aussi sans mesh), reprise d'Arranger,
+ * `rebatirApresOrdres`, document vidé. Au retour, `rangerDegrade` → `attacherFlux`
+ * retrouve la coupure au même `order` : aucune fente ; un `order` ou un champ qui
+ * a changé entre-temps la déplace ou la rend (`avant !== champ`).
+ * LIMITE NOMMÉE : un aplat qui revient avec une GÉOMÉTRIE VIDE (aucun mesh posé)
+ * laisse sa coupure orpheline jusqu'à sa prochaine sortie commune — un chunk de
+ * plus dans le flux, rien de visible. Contre-preuve : `sabotageDegrade.detacherHorsVue`.
+ */
+function coupureTenueHorsVue(s: StrokeRec): boolean {
+  return coupesHorsChamp.size > 0 && !s.deleted && s.mesh !== null && estMaillageDegrade(s.mesh) &&
+    coupesHorsChamp.has(s) && !sabotageDegrade.detacherHorsVue
+}
+/** Le mesh s'en va (retiré, détruit), la coupure RESTE (`coupureTenueHorsVue`). */
+function demonterGardantCoupure(s: StrokeRec): void {
+  if (!s.mesh) return
+  s.mesh.removeFromParent()
+  detruireMeshGrain(s.mesh)
+  s.mesh = null
+}
+
 function unmountStroke(s: StrokeRec): void {
   // AVANT la sortie sur « pas de mesh » : un site qui a détruit le mesh sans le
   // reposer (géométrie vide) laisse sa coupure ici, et la sortie de loupe comme
@@ -6184,12 +6264,15 @@ function poserLoupe(s: StrokeRec, px: number, py: number, arete = false): void {
  * laisser au chemin normal (il est hors écran : il refera son entrée, en fondu,
  * quand il reviendra — là il APPARAÎT vraiment, donc le fondu est juste).
  */
-function retirerLoupe(s: StrokeRec, remonter: boolean): void {
+function retirerLoupe(s: StrokeRec, remonter: boolean, garderCoupure = false): void {
   if (!s.loupe) return
   s.loupe = false
   loupeRendus++
   ancresLoupe.delete(s)
-  unmountStroke(s)
+  // Un aplat dégradé translucide SORTI DE LA VUE garde sa coupure du flux
+  // (`coupureTenueHorsVue`, seul appelant à le demander : la purge de `mounted`).
+  if (garderCoupure) demonterGardantCoupure(s)
+  else unmountStroke(s)
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
   if (remonter && !s.deleted) {
@@ -7267,7 +7350,8 @@ function refreshVisible(): void {
     // sans ça le trait resterait hors du champ ET sans mesh, invisible au
     // retour, et sa place sous le plafond serait tenue par un absent. Il
     // reviendra par le chemin normal, en fondu : là il APPARAÎT vraiment.
-    else if (s.loupe) retirerLoupe(s, false)
+    else if (s.loupe) retirerLoupe(s, false, coupureTenueHorsVue(s))
+    else if (coupureTenueHorsVue(s)) demonterGardantCoupure(s)
     else unmountStroke(s)
   }
   /**
@@ -35862,6 +35946,9 @@ function appliquerPeinture(id: number, peinture: Peinture, couleur: string): voi
     const mi = mounted.indexOf(s)
     if (mi >= 0) mounted.splice(mi, 1)
   }
+  // Démonté HORS VUE, il peut tenir encore sa coupure (`coupureTenueHorsVue`) :
+  // une peinture opaque, unie ou de fondu n'en a plus — rendue ici, mesh ou pas.
+  relacherCoupe(s)
   s.peinture = peinture
   const apres = !s.deleted && degradeAuMesh(s)
   if (avant !== apres) {
@@ -41780,11 +41867,19 @@ app.ticker.add(
   degradeEtat: (id: number) => {
     const s = strokes[id]
     if (s === undefined || s.forme !== 'aplat') return null
-    return { mesh: s.mesh !== null, maillage: s.mesh !== null && estMaillageDegrade(s.mesh), uni: s.mesh !== null && estMaillageDegrade(s.mesh) ? uniDegrade(s.mesh) : null, regime: s.mesh !== null ? regimeDegrade(s.mesh) : null, pose: s.mesh === null ? null : [s.mesh.position.x, s.mesh.position.y, s.mesh.scale.x, s.mesh.scale.y, s.mesh.rotation], auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id), loupe: s.loupe, nd: s.nd ?? 0, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+    return { mesh: s.mesh !== null, maillage: s.mesh !== null && estMaillageDegrade(s.mesh), uni: s.mesh !== null && estMaillageDegrade(s.mesh) ? uniDegrade(s.mesh) : null, regime: s.mesh !== null ? regimeDegrade(s.mesh) : null, pose: s.mesh === null ? null : [s.mesh.position.x, s.mesh.position.y, s.mesh.scale.x, s.mesh.scale.y, s.mesh.rotation], auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id), coupure: coupesHorsChamp.has(s), loupe: s.loupe, nd: s.nd ?? 0, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
   },
   /** Contre-preuve : le dégradé reste au champ, uni (à poser AVANT toute pose). */
   sabotageDegradeAuChamp: (on: boolean) => {
     sabotageDegrade.auChamp = on
+  },
+  /** Contre-preuve de G1b-1 : le translucide au flux SANS coupure (`attacherDoux`). */
+  sabotageDegradeSansCoupure: (on: boolean) => {
+    sabotageDegrade.sansCoupure = on
+  },
+  /** Contre-preuve de G1b-1 (garde) : la coupure rendue à chaque sortie de vue. */
+  sabotageDegradeDetacherHorsVue: (on: boolean) => {
+    sabotageDegrade.detacherHorsVue = on
   },
   /** Contre-preuve de G1a-2 : l'ancrage COUPÉ (le régime direct à tout zoom). */
   sabotageDegradeAncrage: (on: boolean) => {

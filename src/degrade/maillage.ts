@@ -1,6 +1,6 @@
 import { GlProgram, Mesh, type MeshSimple, Shader, Texture, UniformGroup } from 'pixi.js'
 import { GeometrieMaison } from '../grain'
-import { inverserRepere, srgbVersOklab, type PeintureDegrade } from './peinture'
+import { evaluer, inverserRepere, srgbVersOklab, type PeintureDegrade } from './peinture'
 
 /**
  * LE DÉGRADÉ DANS PIXI (tranche G1a-1, `docs/degrade/spec.md` § 3.1-3.3) — UN
@@ -81,6 +81,9 @@ const FRAGMENT = /* glsl */ `#version 300 es
   uniform vec2 uM;
   // La couleur UNIE (premier arrêt, ou teinte de sélection), sRGB 0-1.
   uniform vec3 uEncre;
+  // L'OPACITÉ du rendu uni : celle de la peinture au premier arrêt de couleur
+  // (1 pour un dégradé opaque — le produit est alors exact au bit près).
+  uniform float uOpaUni;
   out vec4 finalColor;
 
   float etendre(float t) {
@@ -144,7 +147,7 @@ const FRAGMENT = /* glsl */ `#version 300 es
 
   void main() {
     if (uParams.w > 0.5) {
-      finalColor = vec4(uEncre, 1.0) * vTeinte;
+      finalColor = vec4(uEncre * uOpaUni, uOpaUni) * vTeinte;
       return;
     }
     float t;
@@ -224,6 +227,7 @@ interface Uniformes {
   uCoul: Float32Array
   uOpa: Float32Array
   uEncre: Float32Array
+  uOpaUni: number
   uDepth: number
   uAncre: Float32Array
   uM: Float32Array
@@ -340,6 +344,10 @@ export function construireMaillageDegrade(
     uCoul: { value: new Float32Array(4 * PLACES), type: 'vec4<f32>', size: PLACES },
     uOpa: { value: new Float32Array(4 * PLACES), type: 'vec4<f32>', size: PLACES },
     uEncre: { value: new Float32Array(3), type: 'vec3<f32>' },
+    // Uni TRANSLUCIDE (garde G1b-1) : l'opacité au premier arrêt de couleur, par
+    // `evaluer` (f64) — un translucide sélectionné ou replié laisse voir l'encre
+    // dessous, comme un trait translucide sélectionné garde son alpha.
+    uOpaUni: { value: evaluer(p, p.couleurs[0]!.t)[3], type: 'f32' },
     uDepth: { value: depth, type: 'f32' },
     uAncre: { value: new Float32Array(4), type: 'vec4<f32>' },
     uM: { value: new Float32Array(2), type: 'vec2<f32>' },
