@@ -1,5 +1,21 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎯 2026-11-07 (~18:30) — GOAL « PRODUIT FINI » (suite) : pointe vague10-theme = ffe0bfc ; 4180 = ffe0bfc
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 07/11 18:30 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
+>
+> **Intégré depuis 13:00** : ColorDrop T6b SwatchDrop (9f363da), Dégradé G0 peinture au document (b71b1de), banc aplat-document 49/0 (bc124be), calque-image T7b-1 SVG des photos (a853cff), Dégradé G1a-1 rendu de près (ffe0bfc). Leçon 236 (juge par échantillons → le doute part vers le chemin exact), constats A94, A95.
+>
+> **EN VOL (worktrees, rien de committé ; chaque agent a son rapport en cours)** :
+> - `colordrop` (worktree colordrop, sur 9f363da) → T6c (réglage sur un aplat) : garde passe 3 = RAS + 4 mineurs (aplat ≤ 5 px coupé : compter aussi tous les libres ≤ max(16, 0,2·libres) ; bitmap de la BOÎTE + tampons de module + Uint16 ; facteur = max(hypot)·c.echelle ; cas « bord pas à l'encre »), PUIS commit par le lead sans nouvelle passe, rebase sur la pointe. Derrière, en copies scratchpad/colordrop : dette mesure Worker session A (min des pires sur 5 dépôts, sabotage reponseLourdeMs) puis T7 calque de référence (décisions : 2ᵉ goutte recolore, refus sur ligne de la référence → dossier de goût, fusion vers le bas garde la référence).
+> - `a89b` (branche `degrade`, sur ffe0bfc) → Dégradé G1a-2 zoom profond : garde = RAS + mineurs appliqués en copie (scratchpad/a89b/g1a2c, g1a-2-final.patch) ; DEMANDÉ en plus : mémoire de régime par StrokeRec (pas par peinture, partagée) + point (4) layoutStrokeXform ; puis report dans a89b, passe COURTE de garde, commit.
+> - `t4` (sur a853cff) → T7b-2 export PDF des photos (conception validée scratchpad/t4/t7b2-conception.md) ; ensuite dette prémisse image-lointain.
+> - `a39` (sur bc4feaa, à rebaser) → coupe exacte 2-bis : RÈGLE leçon 236 (doute → attente par région ; pris entier seulement prouvé par la boîte ; sans recoupe : ne pas prendre, le dire), budgets séparés contours d'abord, plafond GLOBAL 300 000 par relâché, bout plat cap carré, pixel (634,216) de a39-moteur en 5 passes alternées.
+>
+> **Gardes** : hot-path-guard par agent (garde-t4, garde-a39, garde-a89b ; colordrop = agent garde dédié). Script lead `scratchpad/lead/rejeu.sh`.
+>
+> **Ensuite** : T8-T9 image, ColorDrop T8-T9, coupe exacte 3-6, Dégradé G1b→G9 (G3 pas sur 4180 avant G5 ; coût du composite NON MESURÉ en vrai Chrome), interface, constats (A94, A95…), vrai Chrome, dossier de gate. Dettes : coût GPU réel, WebKit/iPad.
+
 > # 🎯 2026-11-07 (~13:00) — GOAL « PRODUIT FINI » (suite) : 6 tranches de plus — pointe vague10-theme = 5aca450 ; 4180 = 5aca450. Compte changé à 10:00 (les agents avaient atteint la limite hebdo de l'ancien compte, relancés)
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 07/11 13:00 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
