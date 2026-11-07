@@ -70,3 +70,9 @@ merge et mise en ligne SUR SON FEU VERT.
   (molette CDP).
 - Dette de banc (07/11) : `ordre-champs` V instable (un carré sur 96 à la limite de tolérance, rouge aussi sur e10bd01
   sans le diff en cause) — à rendre déterministe comme L/V l'ont été (grille), ou seuil sur la forme.
+- ColorDrop T5→T9 (07/11, découpage de l'agent suivant la spec § 4, validé) — choix « comme Procreate » : Q3 le geste
+  VERTICAL de la goutte règle « Fermer les trous » (dépassement de Procreate, gardé : parade à la main levée qui fuit,
+  isolé, retirable) ; Q5 SwatchDrop ne change pas la couleur active ; Q6 une référence masquée compte (badge) ; Q8 une
+  zone plus grande que l'écran = fuite (« dézoomez ») en V1 ; Q9 ligne translucide bicolore acceptée ; Q10 aplats opaques.
+- A92 (07/11) : la barre rouverte par la pastille reste dépliée sous un glissé à la main jusqu'à la fin de la
+  sélection (Échap / nouvelle sélection la referment) — décision de l'agent, validée.
