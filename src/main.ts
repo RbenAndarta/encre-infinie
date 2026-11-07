@@ -2062,15 +2062,16 @@ function estDoux(s: StrokeRec): boolean {
  * UN APLAT DÉGRADÉ SE REND PAR SON MESH (G1a-1, spec § 3.2) — hors du champ de
  * chunks, profondeur écrite (`poserDegradeMesh`) : OPAQUE dans la BANDE OPAQUE de
  * son champ à son `order` ; TRANSLUCIDE (G1b-1) dans le FLUX à son `order`, avec
- * sa coupure (`rangerDegrade`). Les sites qui décident « champ ou mesh » le lisent
- * À CÔTÉ d'`estDoux` — la liste de la garde : `poserMeshDeTrait`, `mountStroke`,
- * `refreshVisible`, `processMountQueue`, `precuisable`, `beginSelectionDrag`,
- * `poserGeometrieAplat`, et l'écrivain de la peinture (`appliquerPeinture`).
- * Fondu ou sous Alpha Lock : UNI au chunk (premier arrêt) jusqu'à G1b-2 / G7.
+ * sa coupure (`rangerDegrade`) ; sous ALPHA LOCK (G1b-2), dans le flux aussi, au
+ * blend `alpha-lock`, sans écrire la profondeur. Les sites qui décident « champ ou
+ * mesh » le lisent À CÔTÉ d'`estDoux` — la liste de la garde : `poserMeshDeTrait`,
+ * `mountStroke`, `refreshVisible`, `processMountQueue`, `precuisable`,
+ * `beginSelectionDrag`, `poserGeometrieAplat`, et l'écrivain de la peinture
+ * (`appliquerPeinture`). Fondu : UNI au chunk (premier arrêt) jusqu'à G7.
  * Sous LOUPE : le même mesh, sommets ancrés (`ancrageEcran`).
  */
 function degradeAuMesh(s: StrokeRec): boolean {
-  return s.forme === 'aplat' && s.peinture.genre === 'degrade' && !s.alphaLocked &&
+  return s.forme === 'aplat' && s.peinture.genre === 'degrade' &&
     s.peinture.role === 'peindre' && !sabotageDegrade.auChamp
 }
 /** CONTRE-PREUVES : `auChamp` (`banc:degrade-rendu`) — le dégradé reste au champ,
@@ -2079,8 +2080,11 @@ function degradeAuMesh(s: StrokeRec): boolean {
  * coupure (`attacherDoux`) : un chunk qui l'enjambe est dessiné tout entier après
  * lui, et le translucide plus ancien qu'il porte, plus profond, y est REJETÉ (il
  * disparaît sous le dégradé — mesuré, X1 = I1) ; `detacherHorsVue` — la coupure
- * rendue à chaque sortie de vue (`coupureTenueHorsVue`) : une fente par retour. */
-const sabotageDegrade = { auChamp: false, sansCoupure: false, detacherHorsVue: false }
+ * rendue à chaque sortie de vue (`coupureTenueHorsVue`) : une fente par retour ;
+ * `blendNormal` (`banc:degrade-alpha-lock`) — le verrouillé au blend NORMAL : il
+ * couvre toute sa zone au lieu de l'encre seule ; `tuileAcceptee`
+ * (`banc:degrade-tuiles-calque`) — la tuile de calque cuit le dégradé, UNI. */
+const sabotageDegrade = { auChamp: false, sansCoupure: false, detacherHorsVue: false, blendNormal: false, tuileAcceptee: false }
 /** Vue sur la ligne centrale du module de tessellation (réutilisée, jamais copiée). */
 const vueLigneDoux: LigneCentraleVue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0), o: null }
 /** Le constructeur des traits doux POSÉS : chaque construction cède son lot au mesh. */
@@ -3596,13 +3600,31 @@ function poserDegradeMesh(s: AplatRec, geo: StrokeGeometry): void {
  * G1b-1) : l'encre dessous reste visible, comme sous un trait translucide sélectionné.
  */
 function rangerDegrade(s: StrokeRec, m: MeshSimple): void {
+  /**
+   * ALPHA LOCK (G1b-2, spec § 3.2) — le contrat du chunk verrouillé
+   * (`applyLockedState`) et de l'image verrouillée (`rangerImage`) : blend
+   * `alpha-lock` (DST_ALPHA, 1 − SRC_ALPHA), il ne se dépose que là où le calque a
+   * DÉJÀ de l'encre ; profondeur TESTÉE (l'encre opaque plus récente, plus proche,
+   * le rejette : elle n'est pas teintée) mais JAMAIS écrite (un dépôt masqué,
+   * invisible, n'occulte pas un tracé futur) ; dans le FLUX, à son `order`, avec sa coupure, opaque ou non (« le
+   * translucide OU le verrouillé va au flux », `chunkfield.ts`) — il glace l'encre
+   * translucide plus ancienne, la plus récente passe dessus. Le COMPOSITE est déjà
+   * exigé par qui crée de l'encre verrouillée (`notifyLockedContent` : fusion,
+   * relecture, import). Écrit à CHAQUE rangement : `alphaLocked` ne change jamais
+   * sur un objet vivant, l'état suit donc le mesh, neuf à chaque pose.
+   */
+  const verrou = s.alphaLocked && !s.erase
+  const blend = m as unknown as { blendMode: string }
+  if (verrou && !sabotageDegrade.blendNormal) blend.blendMode = 'alpha-lock'
+  else if (blend.blendMode === 'alpha-lock') blend.blendMode = 'inherit'
   if (!useChunks) {
     m.zIndex = s.order
     stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(m)
     return
   }
+  m.state.depthMask = !verrou
   const champ = stack.fieldFor(s.layerId, s.nd ?? 0)
-  if (s.forme === 'aplat' && s.peinture.genre === 'degrade' && peintureOpaque(s.peinture)) {
+  if (!verrou && s.forme === 'aplat' && s.peinture.genre === 'degrade' && peintureOpaque(s.peinture)) {
     relacherCoupe(s)
     champ.attacherOpaque(m, s.order)
   } else if (sabotageDegrade.sansCoupure) {
@@ -3722,6 +3744,16 @@ function contenuTuile(s: StrokeRec): number {
   // disparaîtrait sous l'aérographe. La tuile qui la touche se REFUSE, le sas
   // garde l'image — comme pour un trait doux qu'elle ne sait pas cuire.
   if (s.forme === 'image') return 3
+  /**
+   * Un APLAT DÉGRADÉ rendu par SON mesh (G1a-G1b) : la tuile de calque le cuirait
+   * UNI au premier arrêt (`geometrieTuile` → `geometrieAplat`), à kMax + ¾ du flux,
+   * dessinée APRÈS le mesh — sous un aérographe voisin, l'uni remplaçait le dégradé ;
+   * verrouillé, l'encre plus ancienne de la tuile repassait par-dessus (garde de
+   * G1b-2, majeur hérité de G1a-1). La tuile se REFUSE, le sas garde le mesh —
+   * comme pour l'image, jusqu'à ce qu'elle sache le cuire (`dessinerDegrade`, G2,
+   * avec les images). Contre-preuve : `sabotageDegrade.tuileAcceptee`.
+   */
+  if (s.forme === 'aplat' && degradeAuMesh(s) && !sabotageDegrade.tuileAcceptee) return 3
   const doux = estDoux(s)
   if (s.dragging || s.previewSplit || s.loupe) return 3
   // Un MORCEAU À RÉGION (coupe exacte) : la tuile le cuirait depuis le parent
@@ -41867,7 +41899,7 @@ app.ticker.add(
   degradeEtat: (id: number) => {
     const s = strokes[id]
     if (s === undefined || s.forme !== 'aplat') return null
-    return { mesh: s.mesh !== null, maillage: s.mesh !== null && estMaillageDegrade(s.mesh), uni: s.mesh !== null && estMaillageDegrade(s.mesh) ? uniDegrade(s.mesh) : null, regime: s.mesh !== null ? regimeDegrade(s.mesh) : null, pose: s.mesh === null ? null : [s.mesh.position.x, s.mesh.position.y, s.mesh.scale.x, s.mesh.scale.y, s.mesh.rotation], auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id), coupure: coupesHorsChamp.has(s), loupe: s.loupe, nd: s.nd ?? 0, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+    return { mesh: s.mesh !== null, maillage: s.mesh !== null && estMaillageDegrade(s.mesh), uni: s.mesh !== null && estMaillageDegrade(s.mesh) ? uniDegrade(s.mesh) : null, regime: s.mesh !== null ? regimeDegrade(s.mesh) : null, pose: s.mesh === null ? null : [s.mesh.position.x, s.mesh.position.y, s.mesh.scale.x, s.mesh.scale.y, s.mesh.rotation], auChamp: useChunks && stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id), coupure: coupesHorsChamp.has(s), blend: s.mesh === null ? null : (s.mesh as unknown as { blendMode: string }).blendMode, ecrit: s.mesh === null ? null : s.mesh.state.depthMask, loupe: s.loupe, nd: s.nd ?? 0, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
   },
   /** Contre-preuve : le dégradé reste au champ, uni (à poser AVANT toute pose). */
   sabotageDegradeAuChamp: (on: boolean) => {
@@ -41880,6 +41912,14 @@ app.ticker.add(
   /** Contre-preuve de G1b-1 (garde) : la coupure rendue à chaque sortie de vue. */
   sabotageDegradeDetacherHorsVue: (on: boolean) => {
     sabotageDegrade.detacherHorsVue = on
+  },
+  /** Contre-preuve de G1b-2 (garde) : la tuile de calque accepte le dégradé (à poser AVANT la scène). */
+  sabotageDegradeTuileAcceptee: (on: boolean) => {
+    sabotageDegrade.tuileAcceptee = on
+  },
+  /** Contre-preuve de G1b-2 : le dégradé VERROUILLÉ au blend normal (à poser AVANT la pose). */
+  sabotageDegradeBlendNormal: (on: boolean) => {
+    sabotageDegrade.blendNormal = on
   },
   /** Contre-preuve de G1a-2 : l'ancrage COUPÉ (le régime direct à tout zoom). */
   sabotageDegradeAncrage: (on: boolean) => {

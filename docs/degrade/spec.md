@@ -267,6 +267,12 @@ d'un pixel de la cible (juste à l'écran, dans un render target de calque, une 
   (repli hors régime, geste non uniforme, teinte de sélection) garde l'opacité de son premier arrêt de couleur
   (`uOpaUni`) : l'encre dessous reste visible. Limite nommée : un aplat revenu avec une géométrie vide laisse sa
   coupure orpheline jusqu'à sa sortie commune (un chunk de plus, rien de visible).
+  **Sous Alpha Lock (G1b-2)** : la même place (flux, coupure tenue), au blend `alpha-lock`, profondeur testée et
+  jamais écrite (`rangerDegrade`, le contrat d'`applyLockedState` et de `rangerImage`) — il ne se dépose que sur
+  l'encre plus ancienne du calque, la plus récente passe dessus. Le composite est déjà exigé par qui crée l'encre
+  verrouillée (`notifyLockedContent`). CHEMIN DE PRODUCTION : le pot de peinture refuse une zone sous Alpha Lock ; un
+  aplat devient verrouillé par la fusion vers le bas d'un calque écrêté (`bakeClip`), la relecture ou l'import
+  (`banc:degrade-alpha-lock`).
   Le paragraphe suivant (la conception d'origine) reste pour mémoire.
 - *(Conception d'origine, remplacée par l'écart ci-dessus.)* **Tout dégradé coupe le flux**, opaque ou non : `couperFlux(order)` à la naissance. Une coupure qui ne sert pas ne
   coûte qu'un chunk de plus (`chunkfield.ts:136-140`), et c'est ce qui dispense d'un QUATRIÈME écrivain (l'édition qui
@@ -388,6 +394,11 @@ couleur par sommet (A31, `tiles.ts:66-84`), gommes en profondeur de rang (A32), 
 - **Fondu** dans une tuile : une tuile compose TOUS les calques ; un destination-out y percerait les calques du
   dessous (le trou « BOJA » de A32). V1 : le fondu est IGNORÉ dans les tuiles et c'est une dette nommée, fermée par les
   tuiles de calque de D3′ (la tuile y contient le calque seul).
+
+**Jusqu'à G2 (garde de G1b-2, majeur hérité de G1a-1)** : la TUILE DE CALQUE (D3′a) qui touche un dégradé rendu par
+son mesh se REFUSE (`contenuTuile` → 3, comme l'image) et le sas garde le mesh — elle le cuisait uni au premier arrêt,
+par-dessus lui (`banc:degrade-tuiles-calque`, opaque, translucide, verrouillé, peinture posée après la cuisson). Coût
+nommé : près d'un dégradé, un trait doux reste sur son mesh (le sas de D1) au lieu de sa tuile.
 
 **Trois cuiseurs, une fonction** : la tuile du champ lointain, la **tuile de calque** de D3′ (`moteur-brosses/spec.md`
 § 6 ter : composite ordonné du calque jusqu'à `k_max` — un dégradé plus ancien qu'un trait doux y est cuit par cette
