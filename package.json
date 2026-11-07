@@ -165,6 +165,7 @@
     "banc:aplat-rendu": "node bancs/banc-aplat-rendu.mjs",
     "banc:colordrop": "node bancs/banc-colordrop.mjs",
     "banc:colordrop-seuil": "node bancs/banc-colordrop-seuil.mjs",
+    "banc:colordrop-continuer": "node bancs/banc-colordrop-continuer.mjs",
     "banc:transform-profond": "node bancs/banc-transform-profond.mjs",
     "banc:u11": "node bancs/banc-u11.mjs",
     "banc:vol-reperes": "node bancs/banc-vol-reperes.mjs",

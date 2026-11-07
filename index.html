@@ -2825,6 +2825,48 @@
       #barre-colordrop[hidden] {
         display: none;
       }
+      /* « CONTINUER À REMPLIR » (ColorDrop T6) — la pastille « Continue filling »
+         de Procreate : SOUS la voie du toast (un message d'échec ne la recouvre
+         pas), 2 s après un remplissage ; armée, elle reste, ALLUMÉE — un
+         indicateur et une sortie. */
+      #pastille-continuer {
+        position: fixed;
+        top: calc(var(--voie-haute, 52px) + 44px);
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-pastille);
+        padding: 4px 4px 4px 14px;
+        font: 0.8125rem/1.35 -apple-system, sans-serif;
+        font-variant-numeric: tabular-nums;
+        z-index: 55;
+        /* le libellé ne mange pas les traits posés dessous pendant ses 2 s : seul
+           le bouton prend le pointeur */
+        pointer-events: none;
+      }
+      #pastille-continuer[hidden] {
+        display: none;
+      }
+      #pastille-continuer button {
+        pointer-events: auto;
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-pastille);
+        padding: 4px 12px;
+        cursor: pointer;
+      }
+      #pastille-continuer.actif button {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
       #toast {
         position: fixed;
         top: var(--voie-haute, 52px);

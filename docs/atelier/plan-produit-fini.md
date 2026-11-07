@@ -74,5 +74,8 @@ merge et mise en ligne SUR SON FEU VERT.
   VERTICAL de la goutte règle « Fermer les trous » (dépassement de Procreate, gardé : parade à la main levée qui fuit,
   isolé, retirable) ; Q5 SwatchDrop ne change pas la couleur active ; Q6 une référence masquée compte (badge) ; Q8 une
   zone plus grande que l'écran = fuite (« dézoomez ») en V1 ; Q9 ligne translucide bicolore acceptée ; Q10 aplats opaques.
+- Dette ColorDrop T6a (garde passe 2, 07/11) : accroc possible au début d'un pincement en mode armé (« Continuer à
+  remplir ») sur planche dense — le premier doigt lance le calcul anticipé de la carte (`commencerLotColorDrop`) avant
+  que le second ne fasse du geste une navigation ; piste : différer `commencerLotColorDrop` d'une image au doigt.
 - A92 (07/11) : la barre rouverte par la pastille reste dépliée sous un glissé à la main jusqu'à la fin de la
   sélection (Échap / nouvelle sélection la referment) — décision de l'agent, validée.

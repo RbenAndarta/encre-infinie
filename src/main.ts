@@ -7486,6 +7486,20 @@ const PIPETTE_SVG =
   '<path d="M13.4 4.1l1-1a1.8 1.8 0 0 1 2.5 2.5l-1 1z" fill="#fff" stroke="#1c1c1f" stroke-width="1.3" stroke-linejoin="round"/>' +
   '</svg>'
 const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG)}") 4 16, crosshair`
+/**
+ * « CONTINUER À REMPLIR » ARMÉ (ColorDrop T6, spec § 1.5) : chaque posé sur le
+ * canvas remplit la zone visée (`remplirAuPose`). Déclaré ICI, en tête (leçon
+ * n°11) : le rappel de `tools.install` le lit — choisir un outil en sort.
+ */
+let continuerRemplir = false
+/** Curseur du pot (dessin ORIGINAL) : une goutte, point chaud en son centre — là
+ * où la zone est prise. */
+const POT_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">' +
+  '<path d="M10 2.2C10 2.2 4.2 9 4.2 12.6a5.8 5.8 0 0 0 11.6 0C15.8 9 10 2.2 10 2.2z" fill="#fff" stroke="#1c1c1f" stroke-width="1.3" stroke-linejoin="round"/>' +
+  '<circle cx="10" cy="12.6" r="1.6" fill="#1c1c1f"/>' +
+  '</svg>'
+const POT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(POT_SVG)}") 10 12, crosshair`
 
 /**
  * Arme / désarme la pipette EN UN SEUL POINT — l'état et ses indicateurs ne
@@ -7517,14 +7531,23 @@ const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG
  * bouton et le clavier le font).
  */
 function setPipette(on: boolean): void {
+  // un seul mode armé tient le posé du canvas (et son curseur) : la pipette
+  // armée sort de « Continuer à remplir » (T6)
+  if (on && continuerRemplir) setContinuerRemplir(false)
   pipetteArmed = on
   const carre = document.getElementById('btn-modify')
   carre?.classList.toggle('actif', on)
   carre?.setAttribute('aria-pressed', String(on))
   // `'inherit'` au repos, et non `''` : c'est la valeur d'origine de Pixi, et
   // c'est elle qui laisse le canvas hériter du `crosshair` de `#app`.
-  app.renderer.events.cursorStyles.default = on ? PIPETTE_CURSOR : 'inherit'
-  surface.style.cursor = on ? PIPETTE_CURSOR : ''
+  if (on) {
+    app.renderer.events.cursorStyles.default = PIPETTE_CURSOR
+    surface.style.cursor = PIPETTE_CURSOR
+  } else {
+    // désarmée : le curseur de « Continuer à remplir » s'il est armé (un ⌥+clic
+    // ne lui vole pas sa goutte, T6a), sinon celui de toujours
+    poserCurseurContinuer()
+  }
   // La loupe suit l'état de la pipette, jamais l'inverse : désarmer l'éteint.
   // Son CALIBRAGE, lui, survit (cf. `finLoupe`). Un état sans sortie serait
   // exactement ce que la règle UX interdit — ici la sortie est la même que celle
@@ -8678,6 +8701,8 @@ let boutGomme = false
 function finBoutGomme(): void {
   if (!boutGomme) return
   boutGomme = false
+  // la goutte de « Continuer à remplir » (T6a) revient
+  if (continuerRemplir) poserCurseurContinuer()
   tools.repointerTables(tools.tool)
   // L'anneau disparaît avec le geste. Sous l'outil gomme, le survol suivant
   // le redessine ; sous tout autre outil, plus personne ne l'effacerait.
@@ -9890,6 +9915,9 @@ tools.install(() => {
   if (tools.tool !== dernierOutilVu) {
     if (dernierOutilVu !== null && !parInsertion) changementsOutil++
     dernierOutilVu = tools.tool
+    // choisir un outil SORT de « Continuer à remplir » (T6, spec § 1.5) —
+    // `continuerRemplir` est déclaré en tête de module (leçon n°11)
+    if (continuerRemplir) setContinuerRemplir(false)
   }
   updateEraserCursor(-100, -100)
   if (!estOutilSelection(tools.tool)) clearSelection()
@@ -23767,6 +23795,9 @@ const COLORDROP_PX_PAR_PX_FERMETURE = 8
 const COLORDROP_SEUIL_MAX = 97.6
 const COLORDROP_FERMETURE_MAX = 20
 const COLORDROP_REGLAGE_PERIODE_MS = 100
+/** La pastille « Continuer à remplir » reste à l'écran après un remplissage (spec
+ * § 1.2, étape 4a). */
+const COLORDROP_CONTINUER_MS = 2000
 /** Au-delà, l'appui devient un dépôt (spec § 1.2, étape 2b). */
 const COLORDROP_GLISSER_PX = 8
 /** Au doigt, la goutte se tient au-dessus de la pointe pour rester visible. */
@@ -23862,6 +23893,9 @@ interface GesteColorDrop {
   reponse: Extract<ReponseCarte, { type: 'zone' }> | null
   /** `performance.now()` à la mise en attente de `reponse` (cf. `COLORDROP_RETENUE_MAX_MS`). */
   reponseDepuis: number
+  /** Le geste NÉ D'UN POSÉ SUR LA TOILE (« Continuer à remplir », T6a) : le type
+   * de ce pointeur ; `null` pour un geste parti de la pastille. */
+  toile: string | null
   /** Le réglage du geste (T5) : seuil en FRACTION (0-0,976), fermeture en px écran. */
   seuil: number
   fermeture: number
@@ -23892,6 +23926,10 @@ let genColorDrop = 0
  * avec le geste, parce que `finColorDrop` la cache (leçon n°11). */
 let barreColorDrop: HTMLDivElement | null = null
 let barreColorDropTexte = ''
+/** La pastille « Continuer à remplir » (T6, `majPastilleContinuer`) et son délai
+ * d'affichage après un remplissage — ici aussi, `cacherBarreColorDrop` la lit. */
+let pastilleContinuer: HTMLDivElement | null = null
+let pastilleContinuerDelai: ReturnType<typeof setTimeout> | null = null
 let workerColorDrop: Worker | null = null
 /** Le Worker a échoué (construction ou chargement) : plus de pot de peinture
  * pour la session, et chaque essai le DIT. */
@@ -23932,6 +23970,10 @@ const sondeColorDrop = {
   reglages: 0,
   reglagesEnvoyes: 0,
   reglageCarteMs: 0,
+  /** « Continuer à remplir » (T6) : armements, posés pris, posés refusés. */
+  continuerArme: 0,
+  continuerPoses: 0,
+  continuerRefus: 0,
 }
 
 /** LES SABOTAGES DU BANC (`__encre.colorDropSabotage`), jamais vrais en production :
@@ -24765,7 +24807,10 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
       toast('Zone trop étroite ici — zoomez pour la remplir')
       return
     case 'recolorer':
-      if (g.cible >= 0) recolorerColorDrop(g.cible, g.couleur)
+      if (g.cible >= 0) {
+        recolorerColorDrop(g.cible, g.couleur)
+        reussiteColorDrop()
+      }
       finColorDrop()
       return
     case 'encre': {
@@ -24805,6 +24850,7 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
       }
       // une LIGNE (ou tout objet sous Alpha Lock) : elle est recolorée
       recolorerColorDrop(id, g.couleur)
+      reussiteColorDrop()
       finColorDrop()
       return
     }
@@ -24870,6 +24916,7 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
     `${creneau !== null ? ` · place OUVERTE : ${creneau.ids.length} objet(s) d’order ≥ ${creneau.seuil} montés de ${creneau.delta}` : ''} · ` +
     `${rec.anneaux.length / 2} sommets · ${m.indices.length / 3} triangles · ${m.sondes} sondés · ${m.ms.toFixed(1)} ms au Worker`
   console.info(`[encre] pot de peinture : ${sondeColorDrop.bilan}`)
+  reussiteColorDrop()
   finColorDrop()
 }
 
@@ -24959,6 +25006,8 @@ function montrerBarreColorDrop(g: GesteColorDrop): void {
   }
   majBarreColorDrop(g)
   barreColorDrop.hidden = false
+  // la barre du réglage prend la voie : la pastille « Continuer » s'efface
+  if (pastilleContinuer !== null) pastilleContinuer.hidden = true
 }
 function majBarreColorDrop(g: GesteColorDrop): void {
   const pc = Math.round(g.seuil * 1000) / 10
@@ -24968,7 +25017,99 @@ function majBarreColorDrop(g: GesteColorDrop): void {
   barreColorDrop.textContent = t
 }
 function cacherBarreColorDrop(): void {
-  if (barreColorDrop !== null && !barreColorDrop.hidden) barreColorDrop.hidden = true
+  if (barreColorDrop === null || barreColorDrop.hidden) return
+  barreColorDrop.hidden = true
+  majPastilleContinuer()
+}
+
+/**
+ * « CONTINUER À REMPLIR » (T6, spec § 1.5) — la pastille de Procreate (« Continue
+ * filling ») : après un remplissage réussi, elle paraît 2 s, « Seuil 40 % ·
+ * Continuer à remplir » ; un tap ARME le mode, et elle reste alors à l'écran,
+ * allumée — c'est un indicateur ET une sortie. Un élément du DOM, créé au
+ * premier remplissage, écrit à un remplissage, un tap ou une sortie — jamais
+ * par frame ni par mouvement de pointeur.
+ */
+function majPastilleContinuer(): void {
+  if (pastilleContinuer === null) {
+    if (!continuerRemplir && pastilleContinuerDelai === null) return
+    const el = document.createElement('div')
+    el.id = 'pastille-continuer'
+    const seuil = document.createElement('span')
+    const bouton = document.createElement('button')
+    bouton.type = 'button'
+    bouton.textContent = 'Continuer à remplir'
+    // le tap ne va pas au canvas (le posé qui suit dessinerait) ni à l'interface
+    bouton.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+    })
+    bouton.addEventListener('click', () => setContinuerRemplir(!continuerRemplir))
+    el.append(seuil, bouton)
+    document.body.appendChild(el)
+    pastilleContinuer = el
+  }
+  const el = pastilleContinuer
+  const seuil = el.firstElementChild as HTMLSpanElement
+  const bouton = el.lastElementChild as HTMLButtonElement
+  seuil.textContent = `Seuil ${String(colorDropSeuil()).replace('.', ',')} %`
+  el.classList.toggle('actif', continuerRemplir)
+  bouton.setAttribute('aria-pressed', String(continuerRemplir))
+  const reglage = barreColorDrop !== null && !barreColorDrop.hidden
+  el.hidden = reglage || !(continuerRemplir || pastilleContinuerDelai !== null)
+}
+
+/** Le curseur de la toile en « Continuer à remplir » : la goutte — sauf sous un
+ * geste du BOUT GOMME du stylet, qui gomme (curseur et anneau de la gomme). Écrit
+ * à l'armement, au désarmement, au posé et à la fin du bout gomme : jamais par
+ * mouvement de pointeur. */
+function poserCurseurContinuer(): void {
+  const pot = continuerRemplir && !boutGomme
+  app.renderer.events.cursorStyles.default = pot ? POT_CURSOR : 'inherit'
+  surface.style.cursor = pot ? POT_CURSOR : ''
+}
+
+/** Un remplissage (ou une recoloration) a RÉUSSI : hors du mode, la pastille
+ * paraît 2 s ; dans le mode, elle reste (et relit le seuil). */
+function reussiteColorDrop(): void {
+  if (!continuerRemplir) {
+    if (pastilleContinuerDelai !== null) clearTimeout(pastilleContinuerDelai)
+    pastilleContinuerDelai = setTimeout(() => {
+      pastilleContinuerDelai = null
+      majPastilleContinuer()
+    }, COLORDROP_CONTINUER_MS)
+  }
+  majPastilleContinuer()
+}
+
+/**
+ * Arme / désarme « Continuer à remplir » EN UN SEUL POINT (le motif de
+ * `setPipette`) : l'état et ses deux indicateurs ne divergent pas — la pastille
+ * « Continuer » allumée et le curseur pot (par le canal de Pixi ET le style du
+ * canvas, cf. `setPipette`). Sorties (spec § 1.5) : un re-tap sur la pastille
+ * « Continuer », Échap, un autre outil — et la pipette armée. Changer de couleur
+ * n'en sort pas : la pastille de couleur ouvre la palette comme toujours, et l'on
+ * remplit avec la couleur choisie.
+ */
+function setContinuerRemplir(on: boolean): void {
+  if (on === continuerRemplir) return
+  if (on && pipetteArmed) setPipette(false)
+  continuerRemplir = on
+  // UNE SÉLECTION VIVANTE se termine à l'armement (décision du lead, comme
+  // Procreate : un outil de remplissage valide la sélection) — par la porte du
+  // changement d'outil. Sinon le posé remplirait sous elle, et ses poignées ne
+  // répondraient plus : un piège.
+  if (on && hasSelection()) clearSelection()
+  poserCurseurContinuer()
+  // l'anneau de la gomme ne survole plus la toile : le posé y remplit
+  if (on) updateEraserCursor(-100, -100)
+  if (!on && pastilleContinuerDelai !== null) {
+    clearTimeout(pastilleContinuerDelai)
+    pastilleContinuerDelai = null
+  }
+  majPastilleContinuer()
+  sondeColorDrop.continuerArme += on ? 1 : 0
+  if (on) toast('Continuer à remplir — touchez chaque zone ; retouchez « Continuer à remplir », Échap ou un outil pour en sortir')
 }
 
 /** OUVRE le réglage au maintien (T5, étape 4b) : l'aplat EN ATTENTE devient
@@ -25122,6 +25263,67 @@ function annulerColorDrop(): void {
   finColorDrop()
 }
 
+/** Un geste de pot neuf, au posé `e` : la couleur et le calque COURANTS, le
+ * seuil et la fermeture mémorisés (T5). */
+function nouveauGesteColorDrop(e: PointerEvent): GesteColorDrop {
+  return {
+    pointeur: e.pointerId, doigt: e.pointerType === 'touch',
+    x0: e.clientX, y0: e.clientY, px: e.clientX, py: e.clientY,
+    glisse: false, phase: 'geste', couleur: currentColor, calque: stack.activeId,
+    gen: 0, pose: null, carte: false, enVol: false, sx: NaN, sy: NaN,
+    apercu: 'attente', goutte: '', ids: new Int32Array(0),
+    sigTop: null, sigN: 0, sigBase: '', sigEpoque: 0, gx: 0, gy: 0, cible: -1,
+    construction: null, refus: '', reponse: null, reponseDepuis: 0,
+    seuil: colorDropSeuil() / 100, fermeture: colorDropFermeture(), reglage: false,
+    ix: e.clientX, iy: e.clientY, immobileDepuis: 0,
+    rx0: 0, ry0: 0, seuil0: 0, fermeture0: 0, ax: 0, ay: 0,
+    seuilEnvoye: NaN, fermetureEnvoyee: NaN, reglageEnVol: false, reglageEnvoyeMs: 0,
+    toile: null,
+  }
+}
+
+/**
+ * LE POSÉ SUR LE CANVAS EN « CONTINUER À REMPLIR » (T6, spec § 1.5) — appelé par
+ * le `pointerdown` du canvas, après la fermeture des panneaux. Le posé DEVIENT un
+ * geste de pot déjà en dépôt, la goutte SOUS la pointe (pas au-dessus du doigt :
+ * c'est un tap, la zone est celle qu'on touche) ; la pastille capture le pointeur,
+ * et ses écouteurs font le reste : le relâché remplit (un pas), le maintien rouvre
+ * le réglage de T5, un second doigt, Échap ou l'onglet quitté annulent.
+ *
+ * Un remplissage qui CALCULE encore n'est pas abandonné (un tap rapide après un
+ * autre doit donner deux aplats, pas un) : le posé est refusé, et le dit.
+ */
+function remplirAuPose(e: PointerEvent): void {
+  const btn = document.getElementById('btn-couleur')
+  if (btn === null) return
+  if (colorDrop !== null) {
+    sondeColorDrop.continuerRefus++
+    toast('Remplissage en cours — touchez la zone suivante dans un instant')
+    return
+  }
+  abandonRetenueADire = false
+  try {
+    btn.setPointerCapture(e.pointerId)
+  } catch {
+    // pointeur déjà relâché (stylet sorti de proximité) : le relâché ne viendra
+    // pas, rien n'est commencé — et on le DIT (leçon n°64)
+    toast('Le posé n’a pas pu être suivi — touchez à nouveau la zone à remplir')
+    return
+  }
+  const g = nouveauGesteColorDrop(e)
+  g.toile = e.pointerType
+  g.doigt = false
+  g.glisse = true
+  g.immobileDepuis = performance.now()
+  colorDrop = g
+  sondeColorDrop.continuerPoses++
+  goutteGfx.visible = true
+  pointChaudColorDrop(g)
+  goutteGfx.position.set(chaudX, chaudY)
+  dessinerGoutte(g)
+  if (workerDuPot() !== null) commencerLotColorDrop(g)
+}
+
 /**
  * LE CÂBLAGE DE LA PASTILLE — appelé UNE fois, ici, à l'évaluation du module
  * (après `tools.install`, qui ne la câble plus). La pastille CAPTURE son pointeur
@@ -25153,19 +25355,7 @@ function installerColorDrop(): void {
       // stylet sorti de proximité : le relâché arrivera ailleurs, le filet
       // (`pointercancel`, perte de capture) referme le geste
     }
-    const g: GesteColorDrop = {
-      pointeur: e.pointerId, doigt: e.pointerType === 'touch',
-      x0: e.clientX, y0: e.clientY, px: e.clientX, py: e.clientY,
-      glisse: false, phase: 'geste', couleur: currentColor, calque: stack.activeId,
-      gen: 0, pose: null, carte: false, enVol: false, sx: NaN, sy: NaN,
-      apercu: 'attente', goutte: '', ids: new Int32Array(0),
-      sigTop: null, sigN: 0, sigBase: '', sigEpoque: 0, gx: 0, gy: 0, cible: -1,
-      construction: null, refus: '', reponse: null, reponseDepuis: 0,
-      seuil: colorDropSeuil() / 100, fermeture: colorDropFermeture(), reglage: false,
-      ix: e.clientX, iy: e.clientY, immobileDepuis: 0,
-      rx0: 0, ry0: 0, seuil0: 0, fermeture0: 0, ax: 0, ay: 0,
-      seuilEnvoye: NaN, fermetureEnvoyee: NaN, reglageEnVol: false, reglageEnvoyeMs: 0,
-    }
+    const g = nouveauGesteColorDrop(e)
     colorDrop = g
     // LE MAINTIEN (T11b) : immobile 500 ms → la couleur précédente, et le geste
     // s'arrête ici — le relâché qui suivra ne trouve plus de geste, il n'ouvre rien.
@@ -25235,6 +25425,28 @@ function installerColorDrop(): void {
       const g = colorDrop
       if (g === null || g.phase !== 'geste' || e.pointerId === g.pointeur) return
       annulerColorDrop()
+      /**
+       * UN SECOND DOIGT sur un posé de « Continuer à remplir » fait AU DOIGT
+       * (T6a, garde) : la main veut naviguer (pincer, panoramiquer, taper à deux
+       * doigts). Le remplissage est annulé, la capture du premier doigt RENDUE à
+       * la surface (la navigation l'a compté au posé et doit voir ses
+       * mouvements et son relâché), et ce second posé PASSE — c'est la
+       * navigation qui le prend (`nav.capturesPointer`, deux contacts). Une
+       * paume sous le stylet, ou un second pointeur sur un dépôt parti de la
+       * pastille, gardent la règle de T4 : annulé, et rien d'autre.
+       */
+      if (g.toile === 'touch' && e.pointerType === 'touch') {
+        // ses mouvements sont allés à la pastille : la navigation reprend le
+        // premier doigt LÀ OÙ IL EST (garde T6a passe 2), sinon le pincement
+        // partirait du posé et la caméra sauterait
+        nav.suivreContact(g.pointeur, g.px, g.py)
+        try {
+          surface.setPointerCapture(g.pointeur)
+        } catch {
+          // le premier doigt est déjà levé : rien à rendre
+        }
+        return
+      }
       e.stopPropagation()
       e.preventDefault()
     },
@@ -25678,6 +25890,22 @@ surface.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     return
   }
+  /**
+   * « CONTINUER À REMPLIR » ARMÉ (ColorDrop T6, spec § 1.5) : le posé REMPLIT,
+   * il ne dessine pas (`remplirAuPose` en fait un geste de pot sous la pointe).
+   * ICI : après la fermeture des panneaux (le contact qui referme la palette où
+   * l'on vient de changer de couleur ne remplit pas — constat n°32), et AVANT
+   * `setPointerCapture` (c'est la pastille qui capture). Le bout gomme du stylet
+   * garde la gomme. Désarmé : une comparaison de booléen.
+   */
+  if (continuerRemplir && !gommeStylet) {
+    e.preventDefault()
+    // un geste resté levé par accident (le même pointeur, cf. la garde plus
+    // haut) se termine ici, comme avant tout outil (leçon n°49)
+    if (gestureActive()) abortGestures()
+    remplirAuPose(e)
+    return
+  }
 
   try {
     surface.setPointerCapture(e.pointerId)
@@ -25753,6 +25981,8 @@ surface.addEventListener('pointerdown', (e) => {
   finBoutGomme()
   boutGomme = gommeStylet
   if (boutGomme) tools.repointerTables('eraser')
+  // « Continuer à remplir » armé (T6a) : le bout gomme gomme, la goutte s'efface
+  if (boutGomme && continuerRemplir) poserCurseurContinuer()
   const outil = boutGomme ? 'eraser' : tools.tool
 
   // PORTÉE DE LA GOMME (T16a), latchée pour tout le geste : ici et pas plus bas,
@@ -26373,7 +26603,10 @@ surface.addEventListener('pointermove', (e) => {
   // `boutGomme` (P0 n°4) : une lecture de booléen, et seulement quand l'outil
   // n'est pas la gomme — l'anneau et la gomme au trait suivent le bout gomme.
   if (tools.tool === 'eraser' || boutGomme) {
-    updateEraserCursor(e.clientX, e.clientY)
+    // « Continuer à remplir » armé (T6) : le posé remplit, l'anneau de la gomme
+    // ne survole pas la toile — sauf sous une gomme EN COURS (le bout gomme du
+    // stylet gomme encore dans ce mode)
+    if (!continuerRemplir || erasing || boutGomme) updateEraserCursor(e.clientX, e.clientY)
     if (tools.eraserMode === 'stroke') {
       // Un clic = UN trait effacé. En glissant, on n'efface à nouveau
       // qu'après un vrai déplacement — le tremblement du clic n'emporte
@@ -37149,6 +37382,8 @@ window.addEventListener('keydown', (e) => {
     // Et la loupe née d'un simple `⌥` tenu, qui n'arme pas la pipette : elle
     // s'éteint par la même touche que tout le reste.
     else finLoupe()
+    // « Continuer à remplir » (T6a) aussi : on désarme, on ne consomme pas
+    if (continuerRemplir) setContinuerRemplir(false)
     // EN DERNIER, et c'est sa place : la touche n'avait rien d'autre à défaire
     // (le verdict est pris en tête de bloc, cf. `sortieOutilSel`). C'est la
     // sortie de l'outil de sélection, la seule chose que cette chaîne n'offrait
@@ -39282,6 +39517,9 @@ app.ticker.add(
    * que c'est le SEUIL qu'il faut monter, pas la main qu'il faut redresser
    * (cf. docs/tests-tablette.md §6). Injouable au trackpad : il faut une dalle. */
   scrub: () => nav.scrubDiag(),
+  /** Les contacts tactiles que la navigation croit posés (T6a : un fantôme y
+   * resterait après un posé de « Continuer à remplir » au doigt). */
+  navContacts: () => nav.contacts(),
   /**
    * Sommets TESSELLÉS d'un trait, par le VRAI constructeur d'options
    * (`tessOptionsFor`) — donc avec son profil figé, son LOD et son verrou
@@ -39755,6 +39993,10 @@ app.ticker.add(
       geste: colorDrop === null ? null : {
         phase: colorDrop.phase, glisse: colorDrop.glisse, carte: colorDrop.carte, apercu: colorDrop.apercu,
         reglage: colorDrop.reglage, seuil: colorDrop.seuil, fermeture: colorDrop.fermeture,
+      },
+      continuer: continuerRemplir,
+      pastilleContinuer: pastilleContinuer === null || pastilleContinuer.hidden ? null : {
+        actif: pastilleContinuer.classList.contains('actif'), texte: pastilleContinuer.textContent,
       },
       apercuVisible: apercuMesh !== null,
       goutteVisible: goutteGfx.visible,

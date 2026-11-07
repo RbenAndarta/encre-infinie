@@ -399,7 +399,10 @@ const okC = (c) => c.papier === 0 && Math.abs(c.ecart) <= 0.005 && c.zone > 0 &&
  * voit pas, et l'oracle la compterait comme de l'encre (mesuré : +36 % de masse
  * d'encre après ⌘Z). Elle est rendue INVISIBLE aux captures — sa classe et son
  * texte, que le banc lit, ne changent pas. */
-const cacherToast = (page) => page.addStyleTag({ content: '#toast { visibility: hidden !important; }' })
+// La pastille « Continuer à remplir » (T6a) est une pilule sombre de la même
+// famille, qui paraît 2 s après chaque remplissage : même traitement (elle ne
+// bouge pas plus que le toast le document que les oracles lisent).
+const cacherToast = (page) => page.addStyleTag({ content: '#toast, #pastille-continuer { visibility: hidden !important; }' })
 
 /** Pose la caméra et laisse le rendu se poser (frames, puis ms RÉELLES — n°41). */
 async function viser(page, nd, x, y, zoom) {

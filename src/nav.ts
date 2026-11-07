@@ -104,6 +104,14 @@ function estFichierImage(f: File): boolean {
 export interface Navigation {
   /** Vrai si ce pointerdown appartient à la navigation (le dessin doit l'ignorer). */
   capturesPointer(e: PointerEvent): boolean
+  /** Les contacts tactiles que la navigation croit POSÉS (sonde des bancs :
+   * un contact fantôme y resterait). */
+  contacts(): number
+  /** Recale la position d'un contact posé dont les mouvements sont allés à un
+   * AUTRE élément (le pot de peinture « Continuer à remplir » capture le doigt) :
+   * sans elle, le pincement qui suit partirait de la position du POSÉ, et la
+   * caméra sauterait au premier mouvement. Sans effet sur un contact inconnu. */
+  suivreContact(id: number, x: number, y: number): void
   /** Diagnostic du scrub à trois doigts (4.15), exposé en `__encre.scrub()`.
    * Il sert à RÉGLER le seuil de dérive sur une vraie main plutôt que sur mon
    * idée de ce qu'est un frottement — cf. `docs/tests-tablette.md` §6. */
@@ -1034,6 +1042,17 @@ export function installNavigation(
    * n'arrivera plus, il n'y a personne à filtrer).
    */
   const oublierPan = (e: PointerEvent): void => {
+    /**
+     * LE CONTACT FANTÔME (ColorDrop T6a, garde) : un doigt entre dans `touches`
+     * au posé sur la surface, mais son relâché peut partir AILLEURS — un autre
+     * élément a pris sa capture (le pot de peinture « Continuer à remplir » la
+     * donne à la pastille), ou la capture a échoué. `release` n'écoute que la
+     * surface : le contact restait alors posé pour la session — le doigt suivant
+     * comptait pour deux (pan au lieu du trait, taps à 2 doigts comptés 3). Ce
+     * filet le rend par `release`, et SEULEMENT quand la surface ne l'a pas vu
+     * (sinon `release` a déjà tourné : l'ordre surface → main est gardé).
+     */
+    if (touches.has(e.pointerId) && e.target !== surface) release(e)
     // La rotation partage ce filet pour la MÊME raison que le pan : la capture
     // peut échouer, et le relâché tombe alors hors du canvas. `finRotation` est
     // idempotente, donc le second passage (après `release`) est inerte.
@@ -1163,6 +1182,13 @@ export function installNavigation(
     // tournerait le canevas sous lui.
     capturesPointer: (e) =>
       isMouseRot(e) || isMousePan(e) || (e.pointerType === 'touch' && touches.size >= 2),
+    contacts: () => touches.size,
+    suivreContact: (id, x, y) => {
+      const t = touches.get(id)
+      if (t === undefined) return
+      t.x = x
+      t.y = y
+    },
     scrubDiag: () => ({
       deriveVue: +scrubDeriveVue.toFixed(3),
       deriveSeuil: SCRUB_DERIVE_RATIO,
