@@ -843,10 +843,44 @@ async function phaseContrePreuves(j, page, ids) {
   const c1 = await neuve()
   const p1 = await couvrirSansReponse(page, [ecranVue(c1)])
   j.cas('CP · prémisse : la photo neuve absente de la PREMIÈRE couverture', 'absente', txt(p1.lus[0]), ecartMax(p1.lus[0], PLATEAU) > 20)
+  // GARDE DE PRÉMISSE (garde T7a, passe 5) : la tuile qui porte le centre de la
+  // photo est relevée ici (l'objet, sa texture) avec les évictions de capture.
+  // Si elle a été REMPLACÉE avant la lecture par un autre chemin (une capture qui
+  // l'évince, puis l'écran qui la recuit), la contre-preuve ne prouve rien : elle
+  // est dite INCONCLUANTE, jamais « passée ».
+  const tuileDe = () =>
+    page.evaluate(([x, y]) => {
+      const T = window.__encre.tiles
+      // La plus FINE qui contient le point — visible d'abord ; à défaut (entre
+      // deux frames, un fondu), la plus fine présente au cache.
+      let best = null
+      let bestVue = false
+      for (const t of T.tiles.values()) {
+        const w = 512 / 2 ** t.level
+        if (Math.floor(x / w) !== t.tx || Math.floor(y / w) !== t.ty) continue
+        const vue = t.sprite.visible
+        if (best === null || (vue && !bestVue) || (vue === bestVue && t.level > best.level)) {
+          best = t
+          bestVue = vue
+        }
+      }
+      window.__tuilePremisse ??= new Map()
+      const jeton = best === null ? null : `${best.key}#${(window.__tuilePremisse.get(best) ?? window.__tuilePremisse.set(best, window.__tuilePremisse.size + 1).get(best))}`
+      const tex = best === null ? null : (window.__tuilePremisse.get(best.texture) ?? window.__tuilePremisse.set(best.texture, 1000 + window.__tuilePremisse.size).get(best.texture))
+      return { jeton, tex, evictionsCapture: T.evictionsCapture ?? 0 }
+    }, c1)
+  const avantV1 = await tuileDe()
   await attendreCouverture(page)
   await dodo(2500)
   const v1 = await couleurEn(page, ...c1)
-  j.cas('CP · tuileSansRecuisson : une photo neuve apparaît dans la vue dense', txt(PLATEAU), txt(v1), ecartMax(v1, PLATEAU) <= TOL, { contrePreuve: true })
+  const apresV1 = await tuileDe()
+  const remplacee = avantV1.jeton === null || avantV1.jeton !== apresV1.jeton || avantV1.tex !== apresV1.tex || apresV1.evictionsCapture !== avantV1.evictionsCapture
+  if (remplacee) {
+    j.nonJoue('CP · tuileSansRecuisson : une photo neuve apparaît dans la vue dense',
+      `INCONCLUANT — la tuile de la photo a été remplacée entre la première couverture et la lecture (${JSON.stringify({ avant: avantV1, apres: apresV1 })})`)
+  } else {
+    j.cas('CP · tuileSansRecuisson : une photo neuve apparaît dans la vue dense', txt(PLATEAU), txt(v1), ecartMax(v1, PLATEAU) <= TOL, { contrePreuve: true })
+  }
   // tuileRecuissonDure : la couverture RETOMBE à l'arrivée
   await sabot({ ...neutre, tuileRecuissonDure: true })
   const c2 = await neuve()

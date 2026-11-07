@@ -85,6 +85,37 @@ export interface SvgHooks {
 /** Les formats que le panneau délègue à `main.ts` (7.6 puis 7.7). */
 export type FormatVectoriel = 'svg' | 'pdf'
 
+/** UN NIVEAU DE PHOTO que la pose de capture demande (calque-image T7) : l'image,
+ * son empreinte et ses dimensions, et le côté de niveau que la densité du cadre
+ * exige. */
+export interface BesoinPhoto {
+  id: number
+  img: string
+  w: number
+  h: number
+  cote: number
+}
+
+/** Les niveaux de photo PRÉPARÉS (décodés) d'un export. `poser` : DANS la tâche
+ * de capture, avant le drain — le refus chiffré, ou `null`. `annulation` : la
+ * raison d'abandonner pendant l'attente du repos (Échap, document changé), ou
+ * `null`. `lacher` : les octets décodés partent (idempotent ; toujours appelé
+ * en sortie). */
+export interface NiveauxPrepares {
+  poser(): string | null
+  annulation(): string | null
+  lacher(): void
+}
+
+/** La pose LOCALE de la caméra, et son angle — la vue que la sonde a mesurée. */
+export interface PoseVue {
+  nd: number
+  x: number
+  y: number
+  z: number
+  angle: number
+}
+
 export interface ExportDemande {
   cadre: ExportCadre
   format: ExportFormat
@@ -137,6 +168,21 @@ export interface ExportDemande {
    * principal la réécrit à chaque frame.
    */
   repeindre?: boolean
+  /**
+   * LES PHOTOS À LA DENSITÉ DU CADRE (calque-image T7) — posé par
+   * `exporterAvecPhotos` seulement. `'sonder'` : une photo absente ou sous sa
+   * densité fait rendre ses BESOINS (`ExportBilan.besoinsPhotos`) sans rien
+   * produire ; des niveaux préparés : posés après la pose d'export, et une photo
+   * encore sous sa densité fait REFUSER. Absent : l'ancien contrat (vignettes,
+   * captures de la façade) — la sonde de l'hôte nomme ce qui manque.
+   */
+  photos?: 'sonder' | NiveauxPrepares
+  /**
+   * Cadre « vue » : la pose à capturer, ÉPINGLÉE (T7, garde m1) — celle que la
+   * sonde a mesurée au clic. La caméra a pu bouger pendant la préparation ; la
+   * seconde capture photographie ce qui a été demandé, pas la vue d'arrivée.
+   */
+  poseVue?: PoseVue
 }
 
 export interface ExportPlan {
@@ -163,6 +209,9 @@ export interface ExportPlan {
    * coup dans un fichier déjà écrit.
    */
   avertissements: string[]
+  /** Le DEVIS des photos du cadre (T7) — combien, et la mémoire de niveaux que
+   * leur densité d'export demandera ; `null` sans photo. */
+  photos: string | null
 }
 
 export interface ExportBilan {
@@ -179,6 +228,8 @@ export interface ExportBilan {
   ms: number
   drainMs: number
   fichier: string | null
+  /** Ce que la pose de capture a demandé et qui manque (`photos: 'sonder'`). */
+  besoinsPhotos?: BesoinPhoto[]
 }
 
 /**
@@ -235,6 +286,21 @@ const PLAFOND_PIXELS = 12_000_000
  */
 const DRAIN_MS = 4000
 
+/**
+ * DÉLAI DE PRÉPARATION DES PHOTOS (T7), en millisecondes — décodage des niveaux
+ * à la densité du fichier, un à la fois. Un 4 096² se décode en une à deux
+ * secondes sur la machine plancher ; au-delà de ce délai l'export REFUSE, en le
+ * disant, plutôt que de sortir une photo floue.
+ */
+const DELAI_PHOTOS_MS = 20000
+
+/** Le pas de la vérification du repos (ms) : un tick, sans dépendre du rAF (gelé
+ * dans un onglet masqué). */
+const PAS_REPOS_MS = 16
+
+/** Le refus INTERNE de la passe de sonde : jamais dit, jamais un fichier. */
+const PHOTOS_A_PREPARER = 'photos à préparer'
+
 /** Transparent, et c'est `noColor` de `generateTexture` à l'identique : le fond
  * opaque, s'il est demandé, se pose plus tard en `destination-over`. */
 const VIDE: [number, number, number, number] = [0, 0, 0, 0]
@@ -279,13 +345,34 @@ export interface ExportHote {
    * cuire ses tuiles (toujours vrai hors champ lointain). L'un ou l'autre en
    * défaut = l'image serait incomplète, et l'export refuse.
    */
-  drainer(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean }
+  drainer(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean; grille?: boolean }
+  /** Les niveaux de photo que la DERNIÈRE pose de capture a demandés et qui
+   * manquent (absents, ou sous la densité du cadre) — lus après le drain. */
+  besoinsPhotos(): BesoinPhoto[]
+  /** Décode ces niveaux hors de la capture (asynchrone, sous `delaiMs`) : les
+   * niveaux prêts à poser, ou le refus chiffré. */
+  preparerPhotos(besoins: readonly BesoinPhoto[], delaiMs: number): Promise<NiveauxPrepares | string>
+  /** Le devis des photos d'un cadre (`monde` nul : la vue), `pxParUnite` = px du
+   * fichier par unité de dessin de la racine. */
+  devisPhotos(monde: { x0: number; y0: number; x1: number; y1: number } | null, pxParUnite: number): string | null
+  /** La toile est-elle AU REPOS (aucun geste, caméra posée, aucune entrée
+   * depuis ≥ 400 ms) ? La seconde capture d'un export à photos n'attend qu'elle
+   * (T7, garde M1 : jamais un gel entre deux traits). */
+  auRepos(): boolean
+  /** Les rebasages de la racine depuis le chargement — la vue du clic est en
+   * coordonnées de racine : un rite pendant la préparation la rend fausse. */
+  rebasages(): number
   /** Re-rend une frame complète tout de suite (après restauration). */
   repeindre(): void
   toast(msg: string): void
 }
 
 // ------------------------------------------------------------------ lisibilité
+
+/** La pose RENDUE d'une pose locale : `x/y/z`, sans les cibles. */
+function xyz(p: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  return { x: p.x, y: p.y, z: p.z }
+}
 
 function nb(n: number): string {
   return Math.round(n).toLocaleString('fr-FR')
@@ -312,6 +399,9 @@ export class Exporteur {
    * faut avoir VU la sonde dire « défaut » drain retiré. Hors production : rien
    * dans l'interface ne l'arme. */
   sabotageDrain = false
+  /** CONTRE-PREUVE de T7 (garde m1) : la seconde capture d'un export « vue » à
+   * photos prend la vue COURANTE au lieu de la vue du clic. Hors production. */
+  sabotageEpingle = false
 
   constructor(private hote: ExportHote) {}
 
@@ -381,7 +471,7 @@ export class Exporteur {
               : 'Rien à exporter — aucune encre visible dans le document'
         return {
           w: 0, h: 0, cadreW: 0, cadreH: 0, resolution: 1, monde: null, octets: 0,
-          refus: m, lecture: m, avertissements: [],
+          refus: m, lecture: m, avertissements: [], photos: null,
           refusCourt: d.cadre === 'region' ? 'Aucune région choisie' : d.cadre === 'selection' ? 'Aucune sélection' : 'Aucune encre visible',
         }
       }
@@ -434,7 +524,11 @@ export class Exporteur {
         )
       }
     }
-    return { w, h, cadreW, cadreH, resolution, monde, octets, refus, refusCourt, lecture, avertissements }
+    // Le DEVIS DES PHOTOS (T7) : px du fichier par unité de dessin — le facteur
+    // du cadre, ou le zoom de la vue à la densité du fichier.
+    const pxParUnite = monde === null ? this.hote.camera.zoom * resolution : w / Math.max(monde.x1 - monde.x0, 1e-9)
+    const photos = refus === null ? this.hote.devisPhotos(monde, pxParUnite) : null
+    return { w, h, cadreW, cadreH, resolution, monde, octets, refus, refusCourt, lecture, avertissements, photos }
   }
 
   /** Le refus, chiffré, ou `null`. Il dit toujours ce qui EST possible : un
@@ -483,6 +577,7 @@ export class Exporteur {
   capturer(demande: ExportDemande): ExportBilan {
     const d = this.normaliser(demande)
     const t0 = performance.now()
+    if (this.instantsCapture.length < 64) this.instantsCapture.push(t0)
     /** Un seul point de parole : `silencieux` ne se teste qu'ici, donc aucun
      * chemin de refus ne peut l'oublier (leçon n°79 — dériver, pas réénumérer). */
     const dire = (m: string): void => {
@@ -553,7 +648,7 @@ export class Exporteur {
     const autoDensity = densite.autoDensity
 
     let canvas: HTMLCanvasElement | null = null
-    let drain = { reste: 0, tuiles: false, couverture: true }
+    let drain: { reste: number; tuiles: boolean; couverture: boolean; grille?: boolean } = { reste: 0, tuiles: false, couverture: true }
     let drainMs = 0
     let echec: string | null = null
     try {
@@ -561,6 +656,16 @@ export class Exporteur {
       stack.capture = { fondTransparent: !d.fond }
       this.hote.surcouches(false)
       this.hote.teinteSelection(false)
+      if (d.cadre === 'vue' && d.poseVue !== undefined) {
+        // La VUE DU CLIC, épinglée (T7, garde m1) : pose rendue = cible, aucune
+        // frame — le `finally` rend la pose et l'angle d'arrivée.
+        const p = d.poseVue
+        cam.restaurerPose({ nd: p.nd, x: p.x, y: p.y, z: p.z, tx: p.x, ty: p.y, tz: p.z })
+        cam.setAngle(p.angle)
+        cam.gvx = 0
+        cam.gvy = 0
+        cam.dirty = true
+      }
       if (d.cadre !== 'vue') {
         // Le viewport prend l'aspect EXACT du rectangle visé : `fitTo` n'a donc
         // rien à letterboxer et l'image est le rectangle d'encre, au pixel près
@@ -587,6 +692,16 @@ export class Exporteur {
         // appel ne fait rien du tout (Pixi court-circuite un resize identique).
         r.resize(vue.w, vue.h, plan.resolution)
       }
+      // LES NIVEAUX PRÉPARÉS (T7) : posés à la pose d'export, AVANT le drain —
+      // les tuiles qui portaient l'ancien niveau d'une photo deviennent périmées,
+      // et le drain les recuit.
+      if (d.photos !== undefined && d.photos !== 'sonder') {
+        const refusPhotos = d.photos.poser()
+        if (refusPhotos !== null) {
+          dire(refusPhotos)
+          return bilan(refusPhotos, plan)
+        }
+      }
       const tDrain = performance.now()
       if (!this.sabotageDrain) drain = this.hote.drainer(d.drainMs ?? DRAIN_MS)
       drainMs = +(performance.now() - tDrain).toFixed(1)
@@ -603,7 +718,9 @@ export class Exporteur {
         const m =
           drain.reste > 0
             ? `Export refusé : ${nb(drain.reste)} traits n'étaient pas encore cuits après ${nb(drainMs)} ms de cuisson. Une image à moitié montée serait un mensonge — approchez la vue, ou demandez une taille plus petite.`
-            : `Export refusé : les tuiles du champ lointain n'ont pas fini de cuire après ${nb(drainMs)} ms. Approchez la vue, ou demandez une taille plus petite.`
+            : drain.grille === true
+              ? `Export refusé : à la densité de ce fichier (${nb(plan.w)} × ${nb(plan.h)} px), la vue dense demanderait plus de 120 tuiles de champ lointain. Demandez une taille plus petite, ou approchez la vue.`
+              : `Export refusé : les tuiles du champ lointain n'ont pas fini de cuire après ${nb(drainMs)} ms. Approchez la vue, ou demandez une taille plus petite.`
         dire(m)
         return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
       }
@@ -638,6 +755,20 @@ export class Exporteur {
           return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
         }
       }
+      /**
+       * UNE PHOTO SOUS LA DENSITÉ DU CADRE NE SORT PAS (T7, mur n°1) : à la passe
+       * de sonde, ses besoins sont rendus sans rien produire — `exporterAvecPhotos`
+       * les prépare et recommence ; après la préparation, il en reste un : refus.
+       */
+      if (d.photos !== undefined) {
+        const besoins = this.hote.besoinsPhotos()
+        if (besoins.length > 0) {
+          if (d.photos === 'sonder') return bilan(PHOTOS_A_PREPARER, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs, besoinsPhotos: besoins })
+          const m = `Export refusé : ${nb(besoins.length)} photo${besoins.length > 1 ? 's' : ''} n'${besoins.length > 1 ? 'étaient' : 'était'} pas à la densité du fichier après ${besoins.length > 1 ? 'leur' : 'sa'} préparation — une photo floue serait un mensonge. Réessayez, ou demandez une taille plus petite.`
+          dire(m)
+          return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
+        }
+      }
       // Le zoom de la pose D'EXPORT, pas celui de la vue de travail : un effet
       // raster dont le rayon est en unités monde doit se calculer à l'échelle à
       // laquelle l'image sort, sinon un « tout le dessin » exporterait le flou
@@ -656,7 +787,7 @@ export class Exporteur {
       if (d.cadre !== 'vue') {
         cam.setViewport(pose.viewW, pose.viewH)
         cam.setAngle(pose.angle)
-      }
+      } else if (d.poseVue !== undefined) cam.setAngle(pose.angle)
       r.resize(vue.w, vue.h, vue.res)
       densite.autoDensity = autoDensity
       cam.restaurerPose(pose.locale)
@@ -717,6 +848,77 @@ export class Exporteur {
     if (d.telecharger !== false) this.telecharger(canvas, fichier, d)
     return bilan(null, plan, { reste: 0, tuiles: drain.tuiles, drainMs, fichier })
   }
+
+  /** Un export prépare déjà ses photos : un second clic n'en lance pas un autre. */
+  private photosEnPreparation = false
+
+  /**
+   * L'EXPORT D'UN CLIC, PHOTOS COMPRISES (calque-image T7, spec § 4.6). Une
+   * première capture SONDE : sans photo à préparer, c'est l'export, tout de
+   * suite. Sinon elle ne produit rien et rend ce qui manque ; les niveaux se
+   * décodent (asynchrone, borné — l'indicateur le dit), puis une seconde capture
+   * les pose dans sa propre tâche et sort le fichier. Jamais une photo floue :
+   * ce qui ne vient pas se solde par un refus chiffré.
+   */
+  async exporterAvecPhotos(demande: ExportDemande): Promise<ExportBilan> {
+    const d = this.normaliser(demande)
+    if (this.photosEnPreparation) {
+      const m = 'Un export prépare déjà ses photos — attendez qu’il se termine'
+      if (!d.silencieux) this.hote.toast(m)
+      return { ok: false, refus: m, w: 0, h: 0, cadre: d.cadre, format: d.format, reste: 0, tuiles: false, ms: 0, drainMs: 0, fichier: null }
+    }
+    const cam = this.hote.camera
+    const echeance = performance.now() + DELAI_PHOTOS_MS
+    // La vue DU CLIC (garde m1) : la seconde capture la reprend, épinglée.
+    const poseVue: PoseVue | undefined = d.cadre === 'vue' ? { nd: cam.node, ...xyz(cam.poseLocale()), angle: cam.angle } : undefined
+    // …et le compteur de rebasages AU CLIC (garde passe 2) : `poseVue` est en
+    // coordonnées de racine, et ne rejoint pas la boucle de rebasage.
+    const rebasages = this.hote.rebasages()
+    const sonde = this.capturer({ ...d, photos: 'sonder' })
+    const besoins = sonde.besoinsPhotos
+    if (besoins === undefined || besoins.length === 0) return sonde
+    this.photosEnPreparation = true
+    const refuser = (m: string): ExportBilan => {
+      if (!d.silencieux) this.hote.toast(m)
+      return { ...sonde, refus: m, besoinsPhotos: undefined }
+    }
+    try {
+      const n = new Set(besoins.map((b) => b.img)).size
+      if (!d.silencieux) {
+        this.hote.toast(`Préparation de ${nb(n)} photo${n > 1 ? 's' : ''} à la densité du fichier… — pose le stylet un instant · Échap pour annuler`)
+      }
+      const lot = await this.hote.preparerPhotos(besoins, Math.max(0, echeance - performance.now()))
+      if (typeof lot === 'string') return refuser(lot)
+      try {
+        /**
+         * LA SECONDE CAPTURE N'ATTEND QUE LE REPOS (garde M1 — la règle n°1 de
+         * Reda) : elle fige la page d'un bloc (niveaux entiers, drain, rendu,
+         * extraction) ; partie au dernier décodage, elle tombait entre deux traits,
+         * à un instant que personne n'a choisi. Revérifié à chaque pas jusqu'à
+         * l'échéance du clic ; Échap ou un document changé l'abandonnent aussi.
+         */
+        for (;;) {
+          const a = lot.annulation()
+          if (a !== null) return refuser(a)
+          if (poseVue !== undefined && this.hote.rebasages() !== rebasages) {
+            return refuser('Export annulé : la toile a été recentrée pendant la préparation (origine flottante) — réessaie')
+          }
+          if (this.hote.auRepos()) break
+          if (performance.now() >= echeance) return refuser('Export annulé : la toile n’a pas été au repos — réessaie, en posant le stylet un instant')
+          await new Promise((ok) => setTimeout(ok, PAS_REPOS_MS))
+        }
+        return this.capturer({ ...d, photos: lot, poseVue: this.sabotageEpingle ? undefined : poseVue })
+      } finally {
+        lot.lacher()
+      }
+    } finally {
+      this.photosEnPreparation = false
+    }
+  }
+
+  /** Les instants (`performance.now`) des dernières captures — sonde de banc :
+   * la seconde capture d'un export à photos ne tombe jamais pendant un geste. */
+  readonly instantsCapture: number[] = []
 
   /**
    * LA CAPTURE, AVEC SON TAMPON DE PROFONDEUR (dette B54) — et c'est la SEULE
@@ -1095,10 +1297,11 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
       ? [`⚠ ${plan.refusCourt ?? 'Export indisponible'}`]
       : [`${nb(plan.w)} × ${nb(plan.h)} px`, `Mémoire brute : ${mo(plan.octets)}`, ...(impressionLigne()?.split('\n') ?? [])]
     if (plan.avertissements.length > 0) lignes.push('⚠ Netteté plus fine dans le fichier')
+    if (plan.photos !== null) lignes.push(plan.photos)
     if (note !== null) lignes.push('⚠ Encre non sélectionnée incluse dans le cadre')
     poserLectures(lectureEl, lignes)
     const details = document.getElementById('exp-details')
-    if (details !== null) details.textContent = [plan.lecture, ...plan.avertissements, note].filter((x) => x !== null).join('\n')
+    if (details !== null) details.textContent = [plan.lecture, ...plan.avertissements, plan.photos, note].filter((x) => x !== null).join('\n')
     lectureEl.classList.toggle('refus', plan.refus !== null)
   }
 
@@ -1122,7 +1325,8 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
   goEl.addEventListener('click', () => {
     const d = demande()
     if (estVectoriel()) svg.exporter(d.cadre, d.fond, formatEl.value as FormatVectoriel)
-    else exporteur.capturer(d)
+    // Les PHOTOS (T7) : préparées à la densité du fichier avant la capture.
+    else void exporteur.exporterAvecPhotos(d).then(majLecture)
     majLecture()
   })
   // Le panneau est réouvert dans un document qui a bougé : fenêtre

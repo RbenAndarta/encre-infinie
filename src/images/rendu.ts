@@ -638,6 +638,8 @@ export class ResidenceImages {
     allocations: 0, logements: 0,
     /** Remplissages abandonnés (empreinte morte, garde T3b m2). */
     abandons: 0,
+    /** Niveaux posés par un EXPORT (T7, `poserExport`). */
+    exports: 0,
     /** Plus long travail de téléversement d'une frame, en ms (remis à 0 à la lecture). */
     televersementMaxMs: 0,
     /** Plus long passage de mipmaps + bascule, en ms (remis à 0 à la lecture). */
@@ -874,6 +876,12 @@ export class ResidenceImages {
     const e = this.entrees.get(img)
     if (e === undefined) return
     e.abandonnee = true
+    this.lacherRemplissage(e)
+  }
+
+  /** Le remplissage en cours de `e` (bandes, ou niveau décodé en file) LÂCHÉ :
+   * texture rendue, octets décodés lâchés, réserve rendue, sortie de la file. */
+  private lacherRemplissage(e: EntreeResidence): void {
     const t = e.enAttente
     if (t === null) return
     if (t.source !== null) {
@@ -937,6 +945,12 @@ export class ResidenceImages {
       // L'empreinte est morte pendant le décodage (garde T3b, m2) : rien à poser.
       this.rendreReserve(e)
       this.sonde.abandons++
+      return
+    }
+    // Un EXPORT (T7, `poserExport`) a posé entre-temps un niveau au moins aussi
+    // grand : celui-ci le ferait redescendre à sa bascule. Rien à poser.
+    if (e.niveau !== null && e.niveau.cote >= cote) {
+      this.rendreReserve(e)
       return
     }
     e.enAttente = { cote, lw: r.lw, lh: r.lh, rgba: r.rgba, source: null, ligne: 0 }
@@ -1026,6 +1040,12 @@ export class ResidenceImages {
     const v = e.vignetteEnAttente
     if (v === null || this.entrees.get(e.img) !== e) return
     e.vignetteEnAttente = null
+    // Un EXPORT (T7) a déjà posé la vignette : celle-ci, décodée en double, part.
+    if (e.vignette !== null) {
+      this.sonde.octetsGpu -= octetsNiveau(v.lw, v.lh)
+      v.source.destroy()
+      return
+    }
     e.vignette = v
     if (e.niveau === null) {
       e.niveau = v
@@ -1121,6 +1141,116 @@ export class ResidenceImages {
   private noterPic(): void {
     const o = this.octetsHauts + this.octetsRemplissage
     if (o > this.sonde.octetsNiveauxPic) this.sonde.octetsNiveauxPic = o
+  }
+
+  /**
+   * L'EXPORT (calque-image T7, spec § 4.6) — LE DÉCODAGE d'un niveau de côté
+   * `cote` HORS du circuit de la frame : ni `demande`, ni réserve, ni file. Un
+   * export demande la densité de son CADRE, que l'écran n'a jamais vue (une zone
+   * jamais visitée, un ×4) ; `null` = illisible. Les octets restent à l'appelant
+   * jusqu'à `poserExport`, dans la tâche de capture.
+   */
+  lireExport(e: EntreeResidence, cote: number): Promise<{ lw: number; lh: number; rgba: Uint8Array } | null> {
+    const [lw, lh] = dimensionsNiveau(e.w, e.h, cote)
+    this.sonde.decodages++
+    return this.lire(e.img, lw, lh, cote <= COTE_VIGNETTE).catch(() => null)
+  }
+
+  /**
+   * L'EXPORT POSE SON NIVEAU, DANS LA TÂCHE DE CAPTURE (T7) — entier, mipmaps
+   * comprises, et BASCULÉ tout de suite : la capture est une pose figée qui ne
+   * sera jamais peinte, elle n'a ni frame à protéger ni bande à étaler (l'export
+   * fige déjà la frame le temps du drain, `exporter.ts`). Sous le BUDGET : on
+   * évince les moins récemment vues comme `servir` le fait, jamais une entrée
+   * datée de cette frame — et l'entrée posée est datée de cette frame, donc les
+   * images d'un même export ne s'évincent pas entre elles. Rend le refus
+   * (`'budget'`, `'contexte'`), ou `null`. Un niveau déjà affiché au moins aussi
+   * grand : rien à faire.
+   */
+  poserExport(e: EntreeResidence, cote: number, r: { lw: number; lh: number; rgba: Uint8Array }): 'budget' | 'contexte' | null {
+    if (this.entrees.get(e.img) !== e) return null
+    if (e.niveau !== null && e.niveau.cote >= cote) return null
+    if (cote <= COTE_VIGNETTE) {
+      // LA VIGNETTE (une image jamais affichée) : montrée tout de suite — celle
+      // déjà arrivée si elle attend son tour, sinon celle de l'export.
+      if (e.vignette === null && e.vignetteEnAttente !== null) {
+        e.vignette = e.vignetteEnAttente
+        e.vignetteEnAttente = null
+      }
+      if (e.vignette === null) {
+        const source = new BufferImageSource({
+          resource: r.rgba,
+          width: r.lw,
+          height: r.lh,
+          format: 'rgba8unorm',
+          alphaMode: 'premultiplied-alpha',
+          autoGenerateMipmaps: true,
+          autoGarbageCollect: false,
+          addressMode: 'clamp-to-edge',
+          magFilter: 'linear',
+          minFilter: 'linear',
+          mipmapFilter: 'linear',
+        })
+        this.sonde.niveauxCrees++
+        this.sonde.octetsGpu += octetsNiveau(r.lw, r.lh)
+        e.vignette = { cote, lw: r.lw, lh: r.lh, source, copie: r.rgba }
+      }
+      if (e.niveau === null) {
+        e.niveau = e.vignette
+        this.sonde.bascules++
+        this.arrivee(e.img)
+      }
+      return null
+    }
+    const m = this.moteur()
+    const gl = m.gl
+    if (gl.isContextLost()) return 'contexte'
+    e.vueFrame = this.frame
+    // Un remplissage de la frame pas plus grand que celui-ci devient inutile.
+    if (e.enAttente !== null && e.enAttente.cote <= cote) this.lacherRemplissage(e)
+    if (!this.loger(cote, e)) return 'budget'
+    const source = new TextureSource({
+      width: r.lw,
+      height: r.lh,
+      format: 'rgba8unorm',
+      alphaMode: 'premultiplied-alpha',
+      mipLevelCount: Math.floor(Math.log2(Math.max(r.lw, r.lh))) + 1,
+      autoGenerateMipmaps: false,
+      autoGarbageCollect: false,
+      addressMode: 'clamp-to-edge',
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+    })
+    m.texture.initSource(source)
+    try {
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, m.texture.getGlSource(source).texture)
+      // Les octets sont DÉJÀ prémultipliés (`decodeur.worker.ts`).
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, r.lw, r.lh, gl.RGBA, gl.UNSIGNED_BYTE, r.rgba)
+      gl.generateMipmap(gl.TEXTURE_2D)
+    } finally {
+      this.rendreEtatTextures(m)
+    }
+    const o = octetsNiveau(r.lw, r.lh)
+    this.sonde.allocations++
+    this.sonde.niveauxCrees++
+    this.sonde.octetsGpu += o
+    this.sonde.exports++
+    const ancien = e.niveau
+    e.niveau = { cote, lw: r.lw, lh: r.lh, source, copie: null }
+    this.octetsHauts += o
+    this.sonde.bascules++
+    this.epoque++
+    this.arrivee(e.img)
+    if (ancien !== null && ancien !== e.vignette) {
+      this.octetsHauts -= octetsNiveau(ancien.lw, ancien.lh)
+      this.sonde.octetsGpu -= octetsNiveau(ancien.lw, ancien.lh)
+      ancien.source.destroy()
+    } else this.nHauts++
+    this.noterPic()
+    return null
   }
 
   /**
@@ -1239,7 +1369,7 @@ export class ResidenceImages {
 }
 
 /** Octets GPU d'un niveau RGBA8 et de ses mipmaps (×4/3). */
-function octetsNiveau(lw: number, lh: number): number {
+export function octetsNiveau(lw: number, lh: number): number {
   return Math.round((lw * lh * 4 * 4) / 3)
 }
 

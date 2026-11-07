@@ -108,6 +108,13 @@ export interface SabotageImagesTuile {
   readonly tuileRecuissonDure: boolean
   /** Aucun plafond de passes d'image par `update` (`PASSES_IMAGE_FRAME`). */
   readonly tuileSansPlafond: boolean
+  /** T7 : le plafond tient AUSSI pendant le drain d'une capture (l'ancienne dette). */
+  readonly capturePlafonnee: boolean
+  /** T7 (garde passe 2) : la capture éteint et laisse évincer les tuiles de l'ÉCRAN. */
+  readonly captureEteintEcran: boolean
+  /** T7 (garde passe 4) : la capture protège le VISIBLE (et pas ce que l'écran
+   * veut) — les restes à alpha 1 de la capture d'avant s'accumulent sans frame. */
+  readonly captureProtegeVisible: boolean
 }
 
 /**
@@ -556,10 +563,88 @@ export class TileField {
    * grande vue depuis la dernière lecture de banc (`passesImageMax`). */
   private passesImage = 0
   passesImageMax = 0
+  /**
+   * LA POSE DE CAPTURE (calque-image T7, dette de la garde T4) : posé par le drain
+   * d'export (`drainerPourCapture`) autour de sa boucle, remis à faux dans son
+   * `finally`. Le plafond `PASSES_IMAGE_FRAME` protège une FRAME peinte ; une
+   * capture n'en peint aucune — plafonnée, une tuile qui porte vingt photos
+   * demandait dix tours de la boucle du drain, sur son budget de temps.
+   */
+  capture = false
+  /**
+   * LA DENSITÉ DU FICHIER (garde T7, M2) — px machine par px CSS de la pose de
+   * capture (`renderer.resolution` d'export), posée par le drain avec `capture`.
+   * Une tuile d'écran se choisit sur `zoom × TILE_OVERSAMPLE` ; en capture, sur
+   * `zoom × resolutionCapture` : sinon la photo préparée pour un export ×4 était
+   * écrite à la densité de l'ÉCRAN dans la tuile, puis agrandie ×4 dans le
+   * fichier. 0 : la densité d'écran (contre-preuve `tuileCaptureSansResolution`).
+   */
+  resolutionCapture = 0
+  /**
+   * LES TUILES QUE L'ÉCRAN VEUT, PROTÉGÉES PENDANT LES CAPTURES (garde T7, passes
+   * 3 et 4) — et pas le VISIBLE : sans frame entre deux captures (rAF gelé,
+   * onglet masqué, façade), les tuiles de la capture k restent à alpha 1 après la
+   * repeinture d'entretien (dt 0) ; protéger le visible les gardait toutes, et le
+   * cache gagnait ~120 tuiles par cadre, sans fin. `clockEcran` = l'horloge de la
+   * dernière `update` d'ÉCRAN active : ses tuiles voulues y ont `lastUsed`. Le
+   * Set (réutilisé) se refait quand cette horloge a bougé depuis la capture
+   * d'avant, sinon il garde la suite (une capture peut réécrire `lastUsed`).
+   */
+  private protegees = new Set<string>()
+  private clockEcran = -1
+  private clockProtegees = -2
+  /** Évictions faites par `finCapture` (sonde de banc). */
+  evictionsCapture = 0
+
+  /** Le drain d'export entre en capture, à la densité `resolution` (0 : l'écran). */
+  debutCapture(resolution: number): void {
+    const visible = this.sabotageImages.captureProtegeVisible
+    if (visible || this.clockProtegees !== this.clockEcran) {
+      this.protegees.clear()
+      for (const t of this.tiles.values()) if (visible ? t.sprite.visible : t.lastUsed === this.clockEcran) this.protegees.add(t.key)
+      this.clockProtegees = this.clockEcran
+    }
+    this.capture = true
+    this.resolutionCapture = resolution
+  }
+
+  /** Le drain sort de capture : le cache revient à `MAX_TILES`, en évinçant
+   * d'abord (LRU) ce que ni l'écran (protégées) ni CETTE capture (`lastUsed`
+   * de sa dernière `update`) ne veulent — les restes des captures d'avant, même
+   * encore à alpha 1, partent les premiers. */
+  finCapture(): void {
+    this.capture = false
+    const visible = this.sabotageImages.captureProtegeVisible
+    let n = 0
+    while (this.tiles.size > MAX_TILES) {
+      let pire: Tile | null = null
+      for (const t of this.tiles.values()) {
+        if (this.protegees.has(t.key) || t.lastUsed === this.clock || (visible && t.sprite.visible)) continue
+        if (pire === null || t.lastUsed < pire.lastUsed) pire = t
+      }
+      if (pire === null) break
+      this.dropTile(pire.key, pire)
+      n++
+    }
+    if (n > 0) {
+      this.evictionsCapture += n
+      this.purgerCourtes()
+    }
+  }
+
+  /** La grille de la DERNIÈRE pose dépassait la garde de 120 tuiles (garde T7, M2 :
+   * à la densité d'un fichier ×N, une vue dense peut y arriver) — le refus de
+   * l'export la nomme au lieu d'accuser une cuisson inachevée. */
+  grilleTropVaste = false
+  /** Tuiles du niveau courant, dans la vue, À RECUIRE (`perimee`, T4) — écrit par
+   * chaque `update` actif. Le drain d'export attend qu'il retombe à 0 : une tuile
+   * périmée COUVRE (elle porte l'ancien niveau d'une photo), une capture qui la
+   * prendrait rendrait la photo floue (T7). */
+  perimeesVues = 0
   /** Contre-preuves de banc (posées par `main.ts`, `sabotageImage`). */
   sabotageImages: SabotageImagesTuile = {
     tuileSansImage: false, tuileSansMarque: false, tuileSansProfondeur: false, tuileSansRecuisson: false, tuileRecuissonDure: false,
-    tuileSansPlafond: false,
+    tuileSansPlafond: false, capturePlafonnee: false, captureEteintEcran: false, captureProtegeVisible: false,
   }
   /**
    * LES IMAGES ÉCRITES SOUS LA DENSITÉ DE LEUR TUILE (T4) : id → le plus petit
@@ -902,6 +987,13 @@ export class TileField {
     this.clock++
     this.couvertureVol = false
     this.passesImage = 0
+    // L'horloge de l'ÉCRAN (garde passe 4) : ce qu'une `update` d'écran active
+    // voudra sera daté de ce `clock` — c'est ce que les captures protègent.
+    if (!this.capture && active) this.clockEcran = this.clock
+    // Réécrit par la branche qui compte les tuiles ; 0 dans toutes les autres
+    // (grille trop vaste, tuiles inactives — garde T7, m2).
+    this.perimeesVues = 0
+    this.grilleTropVaste = false
 
     // UNE CHAÎNE D'ÉCRÊTAGE RECOMPOSÉE PAR LA STRUCTURE DE LA PILE (A44) : un
     // calque ajouté, supprimé, déplacé, restauré — ou annulé — peut changer la
@@ -922,7 +1014,9 @@ export class TileField {
     let notReady = 0 // absentes OU pas finies d'apparaître (fondu en cours)
 
     if (active) {
-      const L = TileField.levelFor(camera.zoom)
+      const L = TileField.levelFor(
+        this.capture && this.resolutionCapture > 0 ? (camera.zoom * this.resolutionCapture) / TILE_OVERSAMPLE : camera.zoom,
+      )
       const s = 2 ** L
       const w = TILE_PX / s
       // Le rectangle MONDE de la vue vient de la caméra (T22) : sous rotation,
@@ -992,6 +1086,7 @@ export class TileField {
       /** La tuile PÉRIMÉE (T4, `rafraichir`) du niveau courant la plus proche du
        * centre : recuite quand plus aucune ne MANQUE — elle couvre déjà. */
       let bestPerimee: { tx: number; ty: number; d: number } | null = null
+      let perimees = 0
 
       /**
        * DES INDICES DE TUILE AU-DELÀ DE 2⁵² NE S'INCRÉMENTENT PLUS : `tx++` rend
@@ -1021,6 +1116,7 @@ export class TileField {
                 if (anc === null || anc.alpha < 1) nonCouvertes++
               }
               if (tile.perimee !== 0) {
+                perimees++
                 const dcx = (tx + 0.5) * w - camera.x
                 const dcy = (ty + 0.5) * w - camera.y
                 const d = dcx * dcx + dcy * dcy
@@ -1059,12 +1155,14 @@ export class TileField {
           }
         }
         this.coverageComplete = notReady === 0
+        this.perimeesVues = perimees
         this.couvertureVol = enVol && nonCouvertes === 0
       } else {
         // Grille trop vaste (fenêtre géante) : pas de tuilage possible — le
         // signaler comme couverture incomplète garde les chunks affichés au
         // lieu d'un écran vide.
         this.coverageComplete = false
+        this.grilleTropVaste = true
       }
 
       // LA VUE D'ARRIVÉE D'UN VOL (A36) : ses tuiles manquantes, la plus proche
@@ -1124,8 +1222,24 @@ export class TileField {
       this.coverageComplete = false
     }
 
+    /**
+     * LA CAPTURE NE TOUCHE PAS AUX TUILES DE L'ÉCRAN (garde T7, passe 2) : son
+     * niveau diffère de celui de l'écran dès que la densité du fichier dépasse
+     * `TILE_OVERSAMPLE` (ou que le cadre déplace la caméra). Une tuile d'écran
+     * non voulue par la capture est seulement CACHÉE pour son rendu — son alpha
+     * reste tel quel —, sinon elle s'éteignait
+     * (FADE_OUT, les pas de 200 ms du drain) puis devenait évinçable : après un
+     * export « vue » ×4, l'écran refaisait son fondu (chunks visibles dessous)
+     * ou recuisait. La première frame d'après la retrouve à son alpha. Elle est
+     * PROTÉGÉE de l'éviction (`debutCapture`), qui continue pour le reste.
+     */
+    const capturePure = this.capture && !this.sabotageImages.captureEteintEcran
     // --- fondus + placement : le continuum remplace la bascule binaire ---
     for (const [key, t] of this.tiles) {
+      if (capturePure && !wanted.has(key)) {
+        t.sprite.visible = false
+        continue
+      }
       // UNE TUILE PRÉCUITE D'UN VOL (A36) est tenue à pleine opacité et ne se
       // montre QUE voulue : pas de fondu d'apparition à rattraper quand la vue
       // la rejoint — sinon la dernière frame du vol, au niveau de l'arrivée,
@@ -1166,11 +1280,17 @@ export class TileField {
       }
     }
 
-    // Éviction LRU (jamais une tuile encore visible, même en fondu).
+    // Éviction LRU (jamais une tuile encore visible, même en fondu ; pendant une
+    // capture, jamais une tuile de l'écran PROTÉGÉE — `debutCapture`).
     if (this.tiles.size > MAX_TILES) {
       let oldest: Tile | null = null
       for (const t of this.tiles.values()) {
         if (t.sprite.visible) continue
+        // Sous capture : jamais une tuile de l'écran protégée, ni une tuile née ou
+        // touchée dans CETTE `update` — une tuile qui vient de cuire n'est voulue
+        // qu'à la suivante ; avec les protégées hors jeu, elle était la seule
+        // candidate et la capture la recuisait sans fin (mesuré : 2 refus sur 20).
+        if (capturePure && (this.protegees.has(t.key) || t.lastUsed === this.clock)) continue
         if (!oldest || t.lastUsed < oldest.lastUsed) oldest = t
       }
       if (oldest) {
@@ -1874,7 +1994,7 @@ export class TileField {
 
   /** Le plafond des passes d'image de l'`update` en cours est-il atteint ? */
   private imagesEpuisees(): boolean {
-    return this.passesImage >= PASSES_IMAGE_FRAME && !this.sabotageImages.tuileSansPlafond
+    return this.passesImage >= PASSES_IMAGE_FRAME && !this.sabotageImages.tuileSansPlafond && !(this.capture && !this.sabotageImages.capturePlafonnee)
   }
 
   private noterCourte(id: number, cote: number): void {

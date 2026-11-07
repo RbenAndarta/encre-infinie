@@ -291,7 +291,7 @@ import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './
 import { desencadrer, encadrer, marqueurStencil } from './stencilere'
 import { encadrerPaire, encadrerRegion, etatRegions, gardeParRegion, regionsContexteRestaure, sabotageRegions, sondeRegions } from './coupe-exacte'
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
-import { installExport, type ExportCadre, type ExportDemande } from './exporter'
+import { installExport, type BesoinPhoto, type ExportCadre, type ExportDemande, type NiveauxPrepares } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, octetsTraitSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
 import { BLENDS_PDF_CONNUS, ecrirePdf, octetsTraitPdf, pdfCercleSelfTest, planifierPdf, saboterDevisFluxBrut } from './pdf'
@@ -561,7 +561,7 @@ import {
   DEBUTS_QUAD, anneauImage, bornesImage, coinsImage, texelEn, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
-import { COTE_MAX_NIVEAU, MailleImage, REGIME_NAVIGATION, coteNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement } from './images/rendu'
+import { COTE_MAX_NIVEAU, COTE_VIGNETTE, MailleImage, REGIME_NAVIGATION, coteNiveau, dimensionsNiveau, octetsNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement } from './images/rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1433,6 +1433,14 @@ let poseDeLienEnAttente = false
  * dès la première frame (leçon n°11).
  */
 let regionExport: { x0: number; y0: number; x1: number; y1: number } | null = null
+/**
+ * LES REBASAGES DE LA RACINE, comptés (calque-image T7, garde passe 2) : un export
+ * à photos tient la VUE DU CLIC (`poseVue`, des coordonnées de racine) jusqu'à
+ * 20 s sans rejoindre la boucle de rebasage — il relève ce compteur au clic et
+ * REFUSE, en le disant, s'il a bougé. Écrit par la boucle de rebasage, qui tourne
+ * dès la première frame (leçon n°11).
+ */
+let rebasagesRacine = 0
 
 /**
  * REJEU VIDÉO (T8) — l'objet est construit tout en bas, avec le panneau qui le
@@ -1580,6 +1588,34 @@ const sabotageImage = {
   captureSansMontrer: false,
   /** T4 : l'image n'est pas cuite dans les tuiles (le chemin d'avant : elle disparaît en vue dense). */
   tuileSansImage: false,
+  /** T7 : le plafond de passes d'image tient aussi pendant le drain d'une capture. */
+  capturePlafonnee: false,
+  /** T7 : l'export ne pose PAS les niveaux qu'il a préparés (la photo resterait floue). */
+  exportSansPreparation: false,
+  /** T7 : le drain de capture n'attend pas les tuiles PÉRIMÉES (l'ancien niveau capturé). */
+  captureSansPerimees: false,
+  /** T7 : Échap n'annule PAS la préparation des photos d'un export (l'ancien état sans sortie). */
+  exportSansAnnulation: false,
+  /** T7 (garde M1) : la seconde capture n'attend PAS le repos (elle tombe sous la pointe). */
+  exportSansRepos: false,
+  /** T7 (garde passe 2) : un rebasage pendant la préparation n'annule pas l'export « vue ». */
+  exportSansRebasage: false,
+  /** T7 (garde passe 2) : la capture éteint et laisse évincer les tuiles de l'écran. */
+  captureEteintEcran: false,
+  /** T7 (garde passe 4) : la capture protège le VISIBLE, pas ce que l'écran veut. */
+  captureProtegeVisible: false,
+  /** T7 (garde passe 5) : la repeinture d'après capture lit l'activité des tuiles
+   * telle que le début du drain l'a laissée (l'appel d'avant, sans le ticker). */
+  repeintureSansTicker: false,
+  /** T7, BANC (pas une contre-preuve) : fait comme si le drain avait duré plus de
+   * 400 ms — la repeinture trouve l'activité des tuiles échue. 0 effet en production. */
+  drainLong: false,
+  /** T7 (garde M2) : en capture, la tuile garde la densité de l'ÉCRAN (la photo
+   * préparée y est réduite, puis agrandie dans le fichier). */
+  tuileCaptureSansResolution: false,
+  /** T7, BANC (pas une contre-preuve) : ms d'attente avant chaque décodage d'export —
+   * rend la fenêtre de l'Échap sûre à jouer. 0 en production. */
+  retardPreparation: 0,
   /** T4 : l'image cuite ne MARQUE pas le stencil (écrêtage, Alpha Lock sur une photo). */
   tuileSansMarque: false,
   /** T4 : l'image cuite sans profondeur (une gomme plus récente ne la mord plus en tuile). */
@@ -1621,6 +1657,11 @@ let epoqueDocument = 0
  * pendant un import, garde T5 — 3) : chaque insertion compare le sien. */
 let insertionsEnVol = 0
 let insertionsAbandonnees = 0
+/** Les préparations de photos d'export en vol, et le compteur d'Échap qui les
+ * abandonne (calque-image T7, règle UX de Reda : l'indicateur ET la sortie) —
+ * même écoute que l'import, même principe : chacune compare le sien. */
+let preparationsExportEnVol = 0
+let preparationsExportAbandonnees = 0
 /**
  * LES CHANGEMENTS D'OUTIL PAR L'UTILISATEUR (garde T5, passe 2) — comptés dans le
  * crochet de `tools.install` à chaque outil qui change, SAUF sous `parInsertion`
@@ -1655,7 +1696,11 @@ let collageAttendu = 0
  * consomme rien : l'insertion en vol ne posera rien, la touche continue sa route.
  */
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && insertionsEnVol > 0 && !dansUnChamp(e)) insertionsAbandonnees++
+  if (e.key !== 'Escape' || dansUnChamp(e)) return
+  if (insertionsEnVol > 0) insertionsAbandonnees++
+  // L'EXPORT QUI PRÉPARE SES PHOTOS (T7) : abandonné à son prochain point de
+  // contrôle (après chaque décodage, et avant la capture).
+  if (preparationsExportEnVol > 0 && !sabotageImage.exportSansAnnulation) preparationsExportAbandonnees++
 }, { capture: true })
 /** Le toast d'O30, quand ⌘V n'a ni sélection ni image à coller. */
 const RIEN_A_COLLER = 'Rien à coller — copie une image (capture d’écran, « Copier l’image »), ou copie une sélection vers un calque (⌘C)'
@@ -1674,6 +1719,10 @@ const sondeImages = {
   captureSousDensite: 0,
   derniereCaptureAbsentes: [] as number[],
   derniereCaptureSousDensite: [] as number[],
+  /** CE QUE LA DERNIÈRE POSE DE CAPTURE DEMANDE (T7) : pour chaque image absente
+   * ou sous sa densité, le côté de niveau que le cadre exige — ce que l'export
+   * prépare (`preparerNiveauxExport`). Racine en vue couverte comprise (la tuile). */
+  derniereCaptureBesoins: [] as { id: number; img: string; w: number; h: number; cote: number }[],
 }
 /**
  * LES EMPREINTES DONT UNE IMAGE EST MORTE depuis la dernière passe (garde T3b,
@@ -2848,7 +2897,8 @@ function relacherCoupe(s: StrokeRec): void {
  *    aucune frame) ; et l'image reste VOULUE (`vouloir`) : vue à l'écran par la
  *    tuile, elle demande son niveau et n'est pas évinçable — c'est cette demande,
  *    et elle seule, qui fait monter le niveau qu'une tuile recuira à l'arrivée.
- *    Restent retirées comme avant : la capture (son niveau est T7) et une image
+ *    Restent retirées comme avant : la capture (la tuile la porte ; son besoin à
+ *    la densité d'export est mesuré quand même, T7) et une image
  *    hors racine (les tuiles ne lisent que l'index de la racine, comme pour
  *    l'encre des nœuds) ; sous `?legacy=1`, voulue puis retirée (ses meshes ne
  *    sont pas éteints par le champ lointain : la maille passerait par-dessus).
@@ -2863,6 +2913,7 @@ function rendreImages(capture = false): void {
   if (capture) {
     sondeImages.derniereCaptureAbsentes.length = 0
     sondeImages.derniereCaptureSousDensite.length = 0
+    sondeImages.derniereCaptureBesoins.length = 0
   }
   if (imagesDuDoc.size === 0) return
   const t0 = performance.now()
@@ -2881,8 +2932,8 @@ function rendreImages(capture = false): void {
   // LA POSE DE CAPTURE (export, vignettes de capture : `capture`) ne fait AUCUN
   // travail de résidence (garde T3b, m3) — ni frame, ni demande, ni éviction, ni
   // bande : une image visible à l'écran mais hors du cadre capturé n'y deviendrait
-  // pas évinçable, et le niveau reste celui de l'écran (la préparation d'un niveau
-  // à la densité d'export est T7).
+  // pas évinçable, et le niveau reste celui de l'écran — l'export POSE d'abord
+  // les niveaux de son cadre (T7, `preparerNiveauxExport`), puis capture.
   const navigation = !camera.auRepos || tickStartImages - derniereEntreeMs < 200
   // En capture, les seules vignettes ARRIVÉES sont montrées (onglet masqué, rAF
   // gelé : le ticker ne le ferait pas — garde T3b, passe 3).
@@ -2905,7 +2956,11 @@ function rendreImages(capture = false): void {
   let poseOk = false
   for (const s of imagesDuDoc) {
     let mi = maillesImages.get(s)
-    if (couvert && (capture || (s.nd ?? 0) !== 0)) {
+    // CAPTURE EN VUE COUVERTE (T7) : une photo de la racine y est rendue par la
+    // TUILE, mais son besoin à la densité d'export se mesure ici, comme de près —
+    // c'est lui que l'export prépare. Sa maille est retirée APRÈS la mesure.
+    const parTuile = couvert && capture && (s.nd ?? 0) === 0
+    if (couvert && (capture || (s.nd ?? 0) !== 0) && !parTuile) {
       if (mi !== undefined) detacherImage(s, mi)
       continue
     }
@@ -2957,7 +3012,8 @@ function rendreImages(capture = false): void {
     if (!manquante && !capture) res.vouloir(e, besoinTexels)
     // LA CAPTURE NOMME CE QU'ELLE NE MONTRE PAS (garde T3b, passe 2) : absente
     // (aucun niveau — sa vignette est demandée, la capture suivante l'aura) ou
-    // sous sa densité (la préparation du niveau d'export est T7).
+    // sous sa densité — et ce qu'il faudrait : `derniereCaptureBesoins`, ce que
+    // l'export prépare (T7).
     if (capture && !manquante) {
       if (niv === null) {
         if (!sabotageImage.captureSansVignette) res.vouloirVignette(e)
@@ -2967,6 +3023,15 @@ function rendreImages(capture = false): void {
         sondeImages.captureSousDensite++
         sondeImages.derniereCaptureSousDensite.push(s.id)
       }
+      // Un calque invisible (œil fermé, Solo, opacité nulle) ne sort pas dans le
+      // fichier : rien à préparer pour lui.
+      if ((niv === null || niv.cote < coteNiveau(s.w, s.h, besoinTexels)) && stack.alphaOf(s.layerId) > 0) {
+        sondeImages.derniereCaptureBesoins.push({ id: s.id, img: s.img, w: s.w, h: s.h, cote: coteNiveau(s.w, s.h, besoinTexels) })
+      }
+    }
+    if (parTuile) {
+      if (mi !== undefined) detacherImage(s, mi)
+      continue
     }
     // Premier niveau EN ROUTE (quelques ms, la vignette) : rien encore à montrer.
     // `?legacy=1` en vue couverte (T4) : voulue ci-dessus, mais retirée — ses
@@ -32062,6 +32127,7 @@ app.ticker.add(() => {
     // pour la boucle entière, à côté des autres détenteurs de coordonnées qu'on
     // recale juste en dessous (garde N28).
     selGeomEpoch++
+    rebasagesRacine++
     // ⚠️ LA RACINE SEULEMENT, et ce n'est pas un oubli. Le rebasage d'origine
     // flottante translate le monde de la RACINE ; les coordonnées d'un autre
     // nœud ne sont pas dans cette unité, et leur appliquer `(dx, dy)` les
@@ -32867,7 +32933,7 @@ function teinteSelectionCapture(on: boolean): void {
  * champ de son calque (`field.has`), donc `refreshVisible` ne le remet jamais en
  * file — le cycle « remplir / vider » décroît strictement.
  */
-function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean } {
+function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean; grille: boolean } {
   const fin = performance.now() + budgetMs
   let complet = false
   for (let tour = 0; tour < MONTAGE_CAPTURE_TOURS && !complet; tour++) {
@@ -32907,9 +32973,23 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
      * tuile en cours d'apparition compte comme « pas prête »), donc sortir de
      * cette boucle vaut preuve que rien n'est en transit.
      */
-    do {
-      tiles.update(camera, true, true, true, 200)
-    } while (!tiles.coverageComplete && performance.now() < finTuiles)
+    // EN CAPTURE, sans le plafond de passes d'image d'une frame peinte (T7, dette
+    // de la garde T4) ; et la boucle attend aussi les tuiles PÉRIMÉES de la vue :
+    // elles couvrent, mais avec l'ancien niveau d'une photo — capturées, la photo
+    // sortirait floue.
+    // La DENSITÉ DU FICHIER (garde M2) : la tuile de capture se choisit sur zoom ×
+    // résolution d'export, pas sur celle de l'écran. Les tuiles VISIBLES de
+    // l'écran sont protégées de l'éviction (garde passe 3).
+    tiles.debutCapture(sabotageImage.tuileCaptureSansResolution ? 0 : app.renderer.resolution)
+    try {
+      do {
+        tiles.update(camera, true, true, true, 200)
+      } while ((!tiles.coverageComplete || (tiles.perimeesVues > 0 && !sabotageImage.captureSansPerimees)) && performance.now() < finTuiles)
+    } finally {
+      // Le cache revient à sa borne avant le rendu (garde passe 3 : une suite de
+      // captures sans frame ne fait plus grossir la mémoire GPU).
+      tiles.finCapture()
+    }
   }
   // ⚠️ NON RELANCÉ ICI, et c'est une DETTE nommée (garde A59/A56, d) : le
   // `refreshVisible` du haut tourne AVANT la cuisson, couverture fausse, donc il
@@ -32921,8 +33001,8 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
   stack.setFarHidden(farMode && tiles.coverageComplete)
   // Les IMAGES (T3) à la pose de capture, avant `layout` (qui fait les fentes du
   // flux qu'une image à transparence demande) : sinon elles seraient rendues à
-  // la pose de l'écran. Le NIVEAU reste celui de l'écran — la préparation d'un
-  // niveau à la densité d'export est T7.
+  // la pose de l'écran. Le NIVEAU est l'affiché : celui que l'export a posé pour
+  // son cadre (T7) s'il passe par `exporterAvecPhotos`, sinon celui de l'écran.
   rendreImages(true)
   if (useChunks) {
     stack.layout(camera)
@@ -32956,7 +33036,8 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
   return {
     reste: mountQueue.length,
     tuiles: farMode,
-    couverture: !farMode || tiles.coverageComplete,
+    couverture: !farMode || (tiles.coverageComplete && (tiles.perimeesVues === 0 || sabotageImage.captureSansPerimees)),
+    grille: farMode && tiles.grilleTropVaste,
   }
 }
 
@@ -32977,6 +33058,181 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
  */
 let repeinturesCapture = 0
 
+/**
+ * LES PHOTOS D'UN EXPORT, PRÉPARÉES À LA DENSITÉ DE SON CADRE (calque-image T7,
+ * spec § 4.6 — le mur n°1 de l'export appliqué aux photos). La capture est une
+ * tâche synchrone ; un niveau se décode en asynchrone. Donc, AVANT elle : chaque
+ * niveau que la pose de capture a demandé (`sondeImages.derniereCaptureBesoins`,
+ * relevé par une première capture qui n'a rien produit) est DÉCODÉ ici, un par
+ * un (au plus un niveau de 64 Mio en vol à la fois), sous un délai ; les octets
+ * restent tenus jusqu'à la capture suivante, qui les POSE dans sa propre tâche
+ * (`NiveauxPrepares.poser`, `ResidenceImages.poserExport`) — aucune frame entre
+ * la pose et la capture, donc rien ne peut les évincer entre-temps.
+ *
+ * REFUS CHIFFRÉS, jamais une photo floue : ce qui dépasse le budget des niveaux
+ * (refusé AVANT tout décodage), un niveau illisible, le délai écoulé, le document
+ * changé pendant l'attente. Le budget borne aussi la mémoire CPU tenue (les
+ * octets décodés en attente de la pose).
+ */
+async function preparerNiveauxExport(besoins: readonly BesoinPhoto[], delaiMs: number): Promise<NiveauxPrepares | string> {
+  const epoque = epoqueDocument
+  const res = residenceOuverte()
+  // Une empreinte, un niveau : le plus grand côté qu'une de ses images demande.
+  const parImg = new Map<string, BesoinPhoto>()
+  for (const b of besoins) {
+    const a = parImg.get(b.img)
+    if (a === undefined || b.cote > a.cote) parImg.set(b.img, b)
+  }
+  let octets = 0
+  for (const b of parImg.values()) {
+    if (b.cote <= COTE_VIGNETTE) continue
+    const [lw, lh] = dimensionsNiveau(b.w, b.h, b.cote)
+    octets += octetsNiveau(lw, lh)
+  }
+  if (octets > res.budgetOctets) {
+    return `Export refusé : les ${parImg.size} photos du cadre demandent ${moExport(octets)} de niveaux à la densité du fichier, la mémoire des photos en tient ${moExport(res.budgetOctets)}. Une photo floue serait un mensonge — demandez une taille plus petite, ou un cadre qui en porte moins.`
+  }
+  const fin = performance.now() + delaiMs
+  const prets: { b: BesoinPhoto; r: { lw: number; lh: number; rgba: Uint8Array } }[] = []
+  // ÉCHAP ANNULE (règle UX de Reda : le toast de préparation le dit) — vérifié
+  // après chaque décodage et avant la capture ; les octets décodés sont lâchés.
+  const abandons = preparationsExportAbandonnees
+  const ANNULE = 'Export annulé — aucun fichier écrit'
+  // EN VOL jusqu'à la fin du LOT (garde M1) : l'Échap compte aussi pendant
+  // l'attente du repos, après le dernier décodage. Une seule décrémentation.
+  let enVol = true
+  const finir = (): void => {
+    if (enVol) {
+      enVol = false
+      preparationsExportEnVol--
+    }
+    prets.length = 0
+  }
+  let lotRendu = false
+  preparationsExportEnVol++
+  try {
+    for (const b of parImg.values()) {
+      const e = res.entree(b.img, b.w, b.h)
+      if (e.niveau !== null && e.niveau.cote >= b.cote) continue
+      const reste = fin - performance.now()
+      if (reste <= 0) return `Export refusé : les photos n'étaient pas prêtes après ${nbExport(delaiMs)} ms de préparation (${prets.length} sur ${parImg.size}). Réessayez, ou demandez une taille plus petite.`
+      if (sabotageImage.retardPreparation > 0) await new Promise((ok) => window.setTimeout(ok, sabotageImage.retardPreparation))
+      if (preparationsExportAbandonnees !== abandons) {
+        prets.length = 0
+        return ANNULE
+      }
+      let minuteur = 0
+      const r = await Promise.race([
+        res.lireExport(e, b.cote),
+        new Promise<'delai'>((ok) => {
+          minuteur = window.setTimeout(() => ok('delai'), reste)
+        }),
+      ])
+      window.clearTimeout(minuteur)
+      if (preparationsExportAbandonnees !== abandons) {
+        prets.length = 0
+        return ANNULE
+      }
+      if (r === 'delai') return `Export refusé : les photos n'étaient pas prêtes après ${nbExport(delaiMs)} ms de préparation (${prets.length} sur ${parImg.size}). Réessayez, ou demandez une taille plus petite.`
+      if (epoqueDocument !== epoque) return 'Export abandonné : le document a changé pendant la préparation des photos'
+      if (r === null) {
+        const nom = magasin.fiche(b.img)?.nom ?? 'une photo'
+        return `Export refusé : « ${nom} » n'a pas pu être lue à ${nbExport(b.cote)} px de côté (la densité du fichier). Demandez une taille plus petite.`
+      }
+      prets.push({ b, r })
+    }
+    if (preparationsExportAbandonnees !== abandons) return ANNULE
+    const annulation = (): string | null =>
+      preparationsExportAbandonnees !== abandons
+        ? ANNULE
+        : epoqueDocument !== epoque
+          ? 'Export abandonné : le document a changé pendant la préparation des photos'
+          : null
+    lotRendu = true
+    return {
+      annulation,
+      lacher: finir,
+      poser: () => {
+        const a = annulation()
+        if (a !== null) {
+          finir()
+          return a
+        }
+        if (sabotageImage.exportSansPreparation) {
+          finir()
+          return null
+        }
+        try {
+          for (const { b, r } of prets) {
+            const refus = res.poserExport(res.entree(b.img, b.w, b.h), b.cote, r)
+            if (refus === 'budget') return `Export refusé : la mémoire des photos (${moExport(res.budgetOctets)}) ne tient pas les niveaux de ce cadre. Demandez une taille plus petite.`
+            if (refus === 'contexte') return 'Export refusé : le contexte WebGL est perdu — réessayez dans un instant'
+          }
+          return null
+        } finally {
+          // Les octets sont sur le GPU (ou refusés) : la copie CPU part.
+          finir()
+        }
+      },
+    }
+  } finally {
+    if (!lotRendu) finir()
+  }
+}
+
+/** Les besoins de la DERNIÈRE pose de capture (copiés : le tableau est réutilisé). */
+function besoinsPhotosCapture(): BesoinPhoto[] {
+  return sondeImages.derniereCaptureBesoins.map((b) => ({ ...b }))
+}
+
+/**
+ * LE DEVIS DES PHOTOS (T7), dit AVANT le clic : combien de photos le cadre porte,
+ * et la mémoire de niveaux que leur densité d'export demandera — une ESTIMATION
+ * (le texel lu sur la boîte de la photo ; la mesure exacte se fait à la pose de
+ * capture). Au-delà du budget, il annonce le refus à venir. Les photos des nœuds
+ * profonds ne s'estiment pas d'ici (leurs bornes sont locales) : elles se
+ * mesurent à la capture, et le devis le dit.
+ */
+function devisPhotosExport(monde: { x0: number; y0: number; x1: number; y1: number } | null, pxParUnite: number): string | null {
+  if (imagesDuDoc.size === 0) return null
+  let x0: number
+  let y0: number
+  let x1: number
+  let y1: number
+  if (monde === null) [x0, y0, x1, y1] = camera.viewWorldBounds()
+  else ({ x0, y0, x1, y1 } = monde)
+  let n = 0
+  let profondes = 0
+  let octets = 0
+  for (const s of imagesDuDoc) {
+    if (stack.alphaOf(s.layerId) <= 0) continue
+    if ((s.nd ?? 0) !== 0) {
+      profondes++
+      continue
+    }
+    if (s.wx1 < x0 || s.wx0 > x1 || s.wy1 < y0 || s.wy0 > y1) continue
+    n++
+    const pxParTexel = Math.max((s.wx1 - s.wx0) / s.w, (s.wy1 - s.wy0) / s.h) * pxParUnite
+    const cote = coteNiveau(s.w, s.h, Math.max(s.w, s.h) * Math.min(1, pxParTexel))
+    if (cote <= COTE_VIGNETTE) continue
+    const [lw, lh] = dimensionsNiveau(s.w, s.h, cote)
+    octets += octetsNiveau(lw, lh)
+  }
+  if (n === 0 && profondes === 0) return null
+  const budget = residenceOuverte().budgetOctets
+  const quoi = `${n} photo${n > 1 ? 's' : ''}${profondes > 0 ? ` (+ ${profondes} en profondeur, mesurée${profondes > 1 ? 's' : ''} à la capture)` : ''}`
+  if (octets > budget) return `⚠ Photos : ${quoi} demandent ≈ ${moExport(octets)} de niveaux, la mémoire en tient ${moExport(budget)} — l'export sera refusé, demandez une taille plus petite`
+  return `Photos : ${quoi} · préparées à la densité du fichier${octets > 0 ? ` (≈ ${moExport(octets)} de niveaux)` : ''}`
+}
+
+function moExport(o: number): string {
+  return (o / 1048576).toFixed(1).replace('.', ',') + ' Mo'
+}
+
+function nbExport(n: number): string {
+  return Math.round(n).toLocaleString('fr-FR')
+}
+
 function repeindreApresCapture(): void {
   repeinturesCapture++
   setChunkClock(performance.now() / 1000)
@@ -32990,7 +33246,23 @@ function repeindreApresCapture(): void {
   layoutMounted()
   layoutPreview()
   if (useChunks) stack.layout(camera)
-  stack.setFarHidden(farMode && tiles.coverageComplete)
+  // Les TUILES à la pose rendue (garde T7, passe 3) : `dt = 0` — aucun alpha ne
+  // bouge, aucune cuisson ; positions, visibilités et couverture recalculées.
+  // Sans elle, cette frame montrait les tuiles de la CAPTURE, posées à sa pose.
+  // L'ACTIVITÉ comme le TICKER la décide (garde passe 4) : relevée ici, pas lue
+  // telle que le début du drain l'a laissée — un drain dense dure plus de 400 ms,
+  // l'`update` sortait inactive, la couverture fausse, et `setFarHidden(false)`
+  // démasquait tous les chunks du champ dense (rendu complet, éclair à l'écran).
+  // Effet voulu : `clockEcran` avance, la protection des tuiles suit l'écran réel.
+  const tRepeinte = performance.now()
+  if (sabotageImage.drainLong) tilesNeededUntil = 0
+  if ((farMode || camera.volActif) && !sabotageImage.repeintureSansTicker) tilesNeededUntil = tRepeinte + 400
+  // EN VOL (garde passe 5, m) : les mêmes arguments que le ticker — les tuiles
+  // tenues de la vue d'arrivée gardent leur état, et « chunks cachés » se lit
+  // sur la couverture du vol, comme dans le ticker.
+  const enVol = camera.volActif
+  tiles.update(camera, tRepeinte < tilesNeededUntil, farMode, false, 0, enVol, enVol && precuisson !== null ? precuisson.tuiles : null)
+  stack.setFarHidden(farMode && (tiles.coverageComplete || tiles.couvertureVol))
   stack.compose(camera)
   app.render()
 }
@@ -33128,6 +33400,16 @@ const panneauExport = installExport({
   surcouches: surcouchesVisibles,
   teinteSelection: teinteSelectionCapture,
   drainer: drainerPourCapture,
+  besoinsPhotos: besoinsPhotosCapture,
+  preparerPhotos: preparerNiveauxExport,
+  devisPhotos: devisPhotosExport,
+  // LE REPOS DE LA TOILE (T7, garde M1) : aucun geste, caméra posée (ni lissage,
+  // ni inertie, ni vol), aucune entrée depuis 400 ms (`derniereEntreeMs`, même
+  // horloge que `performance.now`).
+  rebasages: () => (sabotageImage.exportSansRebasage ? 0 : rebasagesRacine),
+  auRepos: () =>
+    sabotageImage.exportSansRepos ||
+    (!gestureActive() && camera.auRepos && performance.now() - derniereEntreeMs >= 400),
   repeindre: repeindreApresCapture,
   toast,
 }, {
@@ -39752,6 +40034,24 @@ app.ticker.add(
       telecharger: false,
       ...o,
     }),
+  /** LE CHEMIN DU BOUTON « Exporter » (T7) : photos PRÉPARÉES à la densité du
+   * fichier, puis capture — asynchrone. Mêmes défauts que `exporter`. */
+  /** CONTRE-PREUVE de T7 (garde m1) : la vue du clic n'est pas épinglée. */
+  exportSabotageEpingle: (on: boolean) => {
+    exporteur.sabotageEpingle = on
+  },
+  /** Les instants des dernières captures (banc : jamais pendant un geste). */
+  exportInstants: () => exporteur.instantsCapture.slice(),
+  exporterPhotos: (o: Partial<ExportDemande> = {}) =>
+    exporteur.exporterAvecPhotos({
+      cadre: 'vue',
+      format: 'png',
+      taille: o.cadre === 'tout' ? 1024 : 1,
+      fond: true,
+      qualite: 0.92,
+      telecharger: false,
+      ...o,
+    }),
   /** Ce que l'export PRODUIRAIT, sans rien toucher : pixels, mémoire, refus.
    * C'est la sonde du plafond — une demande énorme doit rendre un `refus` non
    * nul et l'export correspondant ne doit produire aucun fichier. */
@@ -40408,6 +40708,11 @@ app.ticker.add(
       y: r.y,
       sommets: r.geometry.positions.length / 2,
     })),
+  /** La repeinture d'entretien d'après capture, telle que la façade l'appelle
+   * après avoir rendu SA pose (banc : une suite de captures sans frame, T7). */
+  repeindreApresCapture: () => repeindreApresCapture(),
+  /** Les rebasages de la racine depuis le chargement (T7). */
+  rebasages: () => rebasagesRacine,
   rebaser: (facteur = 1.5) => {
     // Le seuil est `|centre| × zoom ≥ 1e12` : on le dépasse par la POSITION, à
     // zoom 1, pour que le rebasage soit le seul effet (un zoom extrême
