@@ -637,6 +637,7 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
             await frame(page, 3)
             info.attente = await page.evaluate(() => window.__encre.decoupeEnAttente())
             info.sel = await page.evaluate(() => (window.__encre.selectionIds?.() ?? []).length)
+            info.selIds = await page.evaluate(() => window.__encre.selectionIds?.() ?? [])
             if (COUPE_EXACTE && c.s !== 'entier') {
               // LE GESTE RÉEL (tranche 1b) : le lasso met le trait en attente PAR
               // RÉGION, et son aperçu est déjà exact — lu avant le premier ⇧↓.
@@ -655,7 +656,7 @@ await jouer('BANC A39 DANS LE MOTEUR — la lame et le lasso perdent-ils de l’
                 // taille) n'a aucun pixel jugeable : on le DIT, sans conclure sur lui.
                 if (ap.teintes + ap.nonTeintes === 0) j.cas(`${nom} · aperçu : dehors et papier intacts (dedans entier dans la bande de ${BANDE} px, non jugé)`, 'dehors changés 0, papier changé 0', `dehors changés ${ap.dehorsChanges} · papier changé ${ap.papierChange}`, ap.dehorsChanges === 0 && ap.papierChange === 0)
                 else j.cas(`${nom} · aperçu exact (dedans teinté, dehors et papier intacts)`, 'non teintés 0, dehors changés 0, papier changé 0, teintés > 0',
-                  `teintés ${ap.teintes} · non teintés ${ap.nonTeintes} · dehors changés ${ap.dehorsChanges} · papier changé ${ap.papierChange}${ap.exemples.length ? ' · ' + ap.exemples.join(' ; ') : ''}`,
+                  `teintés ${ap.teintes} · non teintés ${ap.nonTeintes} · dehors changés ${ap.dehorsChanges} · papier changé ${ap.papierChange}${ap.exemples.length ? ' · ' + ap.exemples.join(' ; ') : ''}${process.env.A39_DETAIL === '1' ? ` · sélection ${JSON.stringify(info.selIds)} · attente ${JSON.stringify(info.attente.map((a) => a.id))}` : ''}`,
                   ap.nonTeintes === 0 && ap.dehorsChanges === 0 && ap.papierChange === 0 && ap.teintes > 0)
                 if (DOSSIER_PNG !== undefined && (ap.nonTeintes || ap.dehorsChanges || ap.papierChange)) {
                   fs.mkdirSync(DOSSIER_PNG, { recursive: true })

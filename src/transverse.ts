@@ -164,17 +164,80 @@ export function segPolyCrossings(
 export function pointInPoly(px: number, py: number, poly: number[]): boolean {
   let wn = 0
   const n = poly.length / 2
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xj = poly[j * 2]!
-    const yj = poly[j * 2 + 1]!
-    const xi = poly[i * 2]!
-    const yi = poly[i * 2 + 1]!
-    // Arête j→i. Bande semi-ouverte en y (`<=` d'un côté, `>` de l'autre) :
-    // un sommet exactement à la hauteur `py` n'est compté qu'une seule fois.
-    // `isLeft` = produit vectoriel (j→i) × (j→P) : > 0 ⇔ P est à gauche.
-    if (yj <= py) {
-      if (yi > py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) > 0) wn++
-    } else if (yi <= py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) < 0) wn--
+  for (let i = 0, j = n - 1; i < n; j = i++) wn += enroulementArete(poly, j, i, px, py)
+  return wn !== 0
+}
+
+/** La contribution de l'arête j→i au nombre d'enroulement en P — LE test d'arête de
+ * `pointInPoly`, partagé avec `pointInPolyBandes` (une seule définition). */
+function enroulementArete(poly: ArrayLike<number>, j: number, i: number, px: number, py: number): number {
+  const xj = poly[j * 2]!
+  const yj = poly[j * 2 + 1]!
+  const xi = poly[i * 2]!
+  const yi = poly[i * 2 + 1]!
+  // Arête j→i. Bande semi-ouverte en y (`<=` d'un côté, `>` de l'autre) :
+  // un sommet exactement à la hauteur `py` n'est compté qu'une seule fois.
+  // `isLeft` = produit vectoriel (j→i) × (j→P) : > 0 ⇔ P est à gauche.
+  if (yj <= py) {
+    if (yi > py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) > 0) return 1
+  } else if (yi <= py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) < 0) return -1
+  return 0
+}
+
+/**
+ * LES BANDES D'UN POLYGONE (garde 2-bis, passes 2 et 3) : ses arêtes rangées par
+ * tranches horizontales, une fois. Un test de point n'y lit que les arêtes de la
+ * tranche du point — toute arête qui franchit sa hauteur y est, puisque la tranche est
+ * monotone en y : le résultat est celui du parcours complet, au bit. Pour un contour de
+ * région (`coupe-exacte.ts`, pair-impair) comme pour le LASSO au juge du relâché
+ * (`pointInPolyBandes`, non nulle). Arête = index de son sommet d'ARRIVÉE `i` (j = i − 1,
+ * bouclé), la convention de `pointInPoly`.
+ */
+export interface Bandes {
+  y0: number
+  h: number
+  nb: number
+  /** `debut[k]..debut[k+1]` : les arêtes de la tranche k. */
+  debut: Int32Array
+  aretes: Int32Array
+}
+export function bandesPoly(p: ArrayLike<number>): Bandes {
+  const m = p.length / 2
+  let ymin = Infinity
+  let ymax = -Infinity
+  for (let i = 1; i < p.length; i += 2) {
+    if (p[i]! < ymin) ymin = p[i]!
+    if (p[i]! > ymax) ymax = p[i]!
+  }
+  const nb = Math.max(1, Math.min(512, Math.ceil(m / 8)))
+  const h = Math.max((ymax - ymin) / nb, 1e-9)
+  const tranche = (y: number): number => Math.max(0, Math.min(nb - 1, Math.floor((y - ymin) / h)))
+  const compte = new Int32Array(nb + 1)
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    const k0 = tranche(Math.min(p[i * 2 + 1]!, p[j * 2 + 1]!))
+    const k1 = tranche(Math.max(p[i * 2 + 1]!, p[j * 2 + 1]!))
+    for (let k = k0; k <= k1; k++) compte[k + 1]!++
+  }
+  for (let k = 0; k < nb; k++) compte[k + 1]! += compte[k]!
+  const aretes = new Int32Array(compte[nb]!)
+  const pos = compte.slice(0, nb)
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    const k0 = tranche(Math.min(p[i * 2 + 1]!, p[j * 2 + 1]!))
+    const k1 = tranche(Math.max(p[i * 2 + 1]!, p[j * 2 + 1]!))
+    for (let k = k0; k <= k1; k++) aretes[pos[k]!++] = i
+  }
+  return { y0: ymin, h, nb, debut: compte, aretes }
+}
+
+/** `pointInPoly` lu par BANDES : même règle (non nulle), même test d'arête, même
+ * réponse — seules les arêtes de la tranche de `py` sont lues. */
+export function pointInPolyBandes(px: number, py: number, poly: number[], bd: Bandes): boolean {
+  const n = poly.length / 2
+  const k = Math.max(0, Math.min(bd.nb - 1, Math.floor((py - bd.y0) / bd.h)))
+  let wn = 0
+  for (let q = bd.debut[k]!; q < bd.debut[k + 1]!; q++) {
+    const i = bd.aretes[q]!
+    wn += enroulementArete(poly, i === 0 ? n - 1 : i - 1, i, px, py)
   }
   return wn !== 0
 }

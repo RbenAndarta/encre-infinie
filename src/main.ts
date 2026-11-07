@@ -96,7 +96,10 @@ import {
   largeurHorsEmbouts,
   morsurePartielleInfidele,
   planFaisable,
+  type Bandes,
+  bandesPoly,
   pointInPoly,
+  pointInPolyBandes,
   type RubanTransverse,
   rubansDepuisSections,
   type SectionTransverse,
@@ -291,7 +294,7 @@ import { generateSeed } from './seed'
 import { TileField, type NiveauImageTuile, type TuilesVisees } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
 import { desencadrer, encadrer, marqueurStencil } from './stencilere'
-import { encadrerPaire, encadrerRegion, etatRegions, gardeParRegion, regionsContexteRestaure, sabotageRegions, sondeRegions } from './coupe-exacte'
+import { boiteDe, encadrerPaire, encadrerRegion, etatRegions, gardeParRegion, preparerRegion, regionsContexteRestaure, sabotageRegions, sondeRegions } from './coupe-exacte'
 import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpanel'
 import { installExport, type BesoinPhoto, type ExportCadre, type ExportDemande, type NiveauxPrepares } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
@@ -12148,78 +12151,554 @@ function splitStroke(s: TraitRec, pieces: SplitPiece[], forDrag = false): number
  * l'axe, le corps et le LISERÉ (±0,99 r — une morsure de 1-2 px, `MORSURE_MIN_PX`,
  * doit se voir ; garde tranche 2, passe 2). */
 const ECHANTILLONS_LARGEUR = [0, 0.45, -0.45, 0.9, -0.9, 0.99, -0.99]
-/** Pas MINIMAL le long du tracé entre deux points échantillonnés, en px ÉCRAN. */
+/** Les échantillons d'une arête de contour : dessus, puis à un quart de px écran de
+ * chaque côté (`jugerEncreVisible`). */
+const COTES_ARETE = [0, 1, -1]
+/** Écart MAXIMAL entre deux échantillons voisins, en px ÉCRAN (tranche 2-bis). */
 const PAS_ECHANTILLON_PX = 2
+/** Les lignes du TRACÉ, dans la boîte du lasso, par tronçons de ce nombre de px écran :
+ * denses seulement où le bord du lasso passe (`jugerEncreVisible`). */
+const TRONCON_CREUX_PX = 16
+/**
+ * LES BUDGETS du juge (garde 2-bis, B2 puis passe 2) : par morceau, et pour tout le
+ * RELÂCHÉ (réparti au fil des morceaux). Seuls comptent les échantillons qui tombent
+ * dans la boîte du lasso (les autres ne sont même pas jugés). Épuisé, le juge rend
+ * « non conclu » : le morceau va EN ATTENTE PAR RÉGION (coupe exacte, juste par
+ * construction) ou, sans recoupe possible, n'est PAS pris et c'est dit.
+ */
+const ECHANTILLONS_MAX = 60_000
+const ECHANTILLONS_RELACHE_MAX = 300_000
+/** Plafond des entrées de la grille des segments (garde 2-bis, B3) — relevé à 2 par
+ * segment pour une ligne lissée plus longue : au-delà, la MAILLE DOUBLE et la grille est
+ * reconstruite (passe 3, bloquant : jamais de parcours linéaire des segments). */
+const GRILLE_ENTREES_MAX = 50_000
+/** Le FILET du budget (passe 3) : tant de segments examinés par `dansEncre` comptent
+ * pour un échantillon. */
+const SEGMENTS_PAR_ECHANTILLON = 8
+/** Les directions du demi-disque d'embout, hors de l'axe. */
+const ANGLES_EMBOUT = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2]
 
 /**
- * L'ENCRE VISIBLE d'un morceau à région face au lasso (recoupe, tranche 2) : `dans`
- * si un échantillon visible tombe dans le lasso, `hors` si un autre tombe dehors.
- * Échantillons en px de DESSIN locaux (le repère de la région, n°50), projetés en px
- * ÉCRAN par la triade du trait (`osx, osy, sc, c, sn`) comme les points du lasso.
- *
- * LE COÛT EST BORNÉ (garde tranche 2, passe 2) : il tourne au relâché, sur chaque
- * morceau que le bord approche, hors de `PREVIEW_MAX`.
- *  - le long du tracé, un point tous les `PAS_ECHANTILLON_PX` px écran (plus les deux
- *    bouts, chacun avec son EMBOUT) ;
- *  - `gardeParRegion` rejette d'abord sur la boîte de chaque maillon (en cache) ;
- *  - le côté du lasso n'est recalculé (`pointInPoly`) que si le BORD du lasso passe
- *    entre cet échantillon et le précédent (`bord`, la grille d'arêtes) : sinon les
- *    deux sont du même côté.
+ * LE LASSO TEL QUE LE JUGE LE LIT, construit une fois par relâché (`selectByLasso`) : le
+ * polygone et sa boîte (px ÉCRAN), la grille de ses arêtes, et ses BANDES (passe 3,
+ * majeur — un `pointInPoly` en O(sommets) rappelé à chaque échantillon voisin du bord
+ * coûtait au pire 300 000 × L), bâties à la première question.
  */
-function classerEncreVisible(
-  s: TraitRec, region: RegionTrait, poly: number[],
+interface LassoJuge {
+  poly: number[]
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  bord: GrilleBord
+  bandes: Bandes | null
+}
+function dansLasso(L: LassoJuge, x: number, y: number): boolean {
+  L.bandes ??= bandesPoly(L.poly)
+  return pointInPolyBandes(x, y, L.poly, L.bandes)
+}
+/** Aucune arête du lasso ne traverse le rectangle ÉCRAN : la grille (prudente) écarte
+ * vite le cas courant ; si elle hésite, chaque arête est découpée EXACTEMENT par lui (un
+ * lasso serré frôle souvent la boîte sans y entrer). */
+function aucuneAreteDans(L: LassoJuge, x0: number, y0: number, x1: number, y1: number): boolean {
+  if (!L.bord.touche(x0, y0, x1, y1)) return true
+  const p = L.poly
+  const n = p.length / 2
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    if (clipBoite(p[j * 2]!, p[j * 2 + 1]!, p[i * 2]!, p[i * 2 + 1]!, x0, y0, x1, y1)) return false
+  }
+  return true
+}
+
+/**
+ * LE MORCEAU DU SEGMENT [a, b] (px ÉCRAN) QUI TOMBE DANS LA BOÎTE `[x0, x1] × [y0, y1]`
+ * — les paramètres `[u0, u1]` (Liang-Barsky), ou `null` s'il la manque. Écrit dans
+ * `CLIP` : aucune allocation.
+ */
+const CLIP = { u0: 0, u1: 1 }
+function clipBoite(ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  CLIP.u0 = 0
+  CLIP.u1 = 1
+  const dx = bx - ax
+  const dy = by - ay
+  return borneClip(-dx, ax - x0) && borneClip(dx, x1 - ax) && borneClip(-dy, ay - y0) && borneClip(dy, y1 - ay)
+}
+function borneClip(p: number, q: number): boolean {
+  if (p === 0) return q >= 0
+  const t = q / p
+  if (p < 0) {
+    if (t > CLIP.u1) return false
+    if (t > CLIP.u0) CLIP.u0 = t
+  } else {
+    if (t < CLIP.u0) return false
+    if (t < CLIP.u1) CLIP.u1 = t
+  }
+  return true
+}
+
+/**
+ * LE JUGE D'UN MORCEAU À RÉGION AU RELÂCHÉ DU LASSO (recoupe, tranche 2 ; RÈGLE de la
+ * passe 2 de la garde 2-bis, qui ferme la classe « un juge échantillonné décide seul
+ * de prendre entier » — trois trous sur ce mécanisme).
+ *
+ * Il ne fait plus qu'UNE chose : chercher de l'encre VISIBLE dans le lasso. `dans` :
+ * il en a vu ; `conclu` : il a tout parcouru (sinon son budget s'est épuisé). Il ne
+ * décide JAMAIS « pris entier » : c'est `toutDedansProuve` (sans échantillonnage) ou la
+ * coupe exacte (juste par construction) qui prennent. Conclu sans rien voir, le morceau
+ * est sauté — la seule décision qu'il porte, et sa perte résiduelle est NOMMÉE : une
+ * encre visible plus fine qu'un quart de px écran en travers d'une arête de contour,
+ * ou plus courte que 2 px le long d'elle, peut échapper à l'échantillon.
+ *
+ * LES DEUX RÉSIDUS DE LA PREUVE (`toutDedansProuve`, et la boîte de `rencontreLasso`) —
+ * nommés (passe 3) : elles raisonnent sur la GÉOMÉTRIE de l'encre (`centerlineFor`), pas
+ * sur les pixels que le GPU teinte. (1) Le LISERÉ D'ANTICRÉNELAGE, ≤ ½ px écran autour de
+ * cette géométrie, peut déborder d'une boîte prouvée dedans ; (2) le LOD AU MONTAGE : le
+ * mesh affiché peut simplifier la ligne de moins d'1 px écran par rapport à celle du juge.
+ * Une encre qui n'existe QUE dans ces marges (moins d'1 px) peut donc partir avec un
+ * morceau « pris entier » ou rester avec un morceau sauté.
+ *
+ * Échantillons en px de DESSIN locaux (le repère de la région, n°50), projetés en px
+ * ÉCRAN par la triade du trait ; un échantillon hors de la boîte du lasso est écarté
+ * AVANT tout calcul et sans compter (B1). Dans l'ordre :
+ *  1. LES CONTOURS de la chaîne (ils prouvent l'existence d'une bande plus courte que
+ *     l'écart des points) : chaque arête découpée par la boîte du lasso, au pas de
+ *     `PAS_ECHANTILLON_PX`, dessus et à un quart de px de part et d'autre, gardée si elle
+ *     est dans l'ENCRE et gardée par la chaîne ;
+ *  2. LE TRACÉ : en travers (`ECHANTILLONS_LARGEUR`), chaque ligne découpée par la boîte,
+ *     dense seulement là où le bord du lasso passe (tronçons de `TRONCON_CREUX_PX`) ;
+ *     plus le demi-disque d'embout à chaque bout rond, et le prolongement de r d'un bout
+ *     PLAT (cap carré, M4).
+ * L'ENCRE est celle du GPU (`centerlineFor`, M1), bornée par les plans des bouts
+ * tranchés et prolongée aux bouts plats (M2, M4) — calculée UNE fois par morceau par
+ * l'appelant (`encreDe`), partagée avec la preuve (passe 3, mineur 1).
+ */
+function jugerEncreVisible(
+  e: EncreLigne, region: RegionTrait, L: LassoJuge,
+  osx: number, osy: number, sc: number, c: number, sn: number, budget: number,
+): { dans: boolean; conclu: boolean; compte: number } {
+  const t0 = performance.now()
+  const v = jugerCorps(e, region, L, osx, osy, sc, c, sn, budget)
+  lassoCout.regionsJuges++
+  lassoCout.regionsEchantillons += v.compte
+  lassoCout.regionsMs += performance.now() - t0
+  return v
+}
+
+/** L'encre d'un morceau, telle que le GPU la dessine, et ses bouts. */
+interface EncreLigne {
+  X: Float64Array
+  Y: Float64Array
+  R: Float64Array
+  m: number
+  /** Plans des bouts TRANCHÉS (point + normale vers l'intérieur), `null` sinon. */
+  planD: { px: number; py: number; nx: number; ny: number } | null
+  planF: { px: number; py: number; nx: number; ny: number } | null
+  rondDebut: boolean
+  rondFin: boolean
+  platDebut: boolean
+  platFin: boolean
+  /** Tangentes unitaires aux deux bouts (vers l'intérieur au début, l'extérieur à la fin). */
+  tdx: number
+  tdy: number
+  tfx: number
+  tfy: number
+  /** Boîte LOCALE de l'encre entière (rayons et cap carré compris). */
+  bx0: number
+  by0: number
+  bx1: number
+  by1: number
+}
+
+function encreDe(s: TraitRec): EncreLigne {
+  const ligne = centerlineFor(s.points, tessOptionsFor(s))
+  const X = ligne.x
+  const Y = ligne.y
+  const R = ligne.r
+  const m = X.length
+  const coupe = ligne.coupe
+  let tdx = 1
+  let tdy = 0
+  let tfx = 1
+  let tfy = 0
+  if (m > 1) {
+    const ld = Math.hypot(X[1]! - X[0]!, Y[1]! - Y[0]!)
+    if (ld > 0) {
+      tdx = (X[1]! - X[0]!) / ld
+      tdy = (Y[1]! - Y[0]!) / ld
+    }
+    const lf = Math.hypot(X[m - 1]! - X[m - 2]!, Y[m - 1]! - Y[m - 2]!)
+    if (lf > 0) {
+      tfx = (X[m - 1]! - X[m - 2]!) / lf
+      tfy = (Y[m - 1]! - Y[m - 2]!) / lf
+    }
+  }
+  const e: EncreLigne = {
+    X, Y, R, m,
+    planD: coupe?.debut ?? null,
+    planF: coupe?.fin ?? null,
+    rondDebut: coupe === undefined || (coupe.debut === null && !coupe.sauteDebut),
+    rondFin: coupe === undefined || (coupe.fin === null && !coupe.sauteFin),
+    platDebut: coupe?.platDebut === true,
+    platFin: coupe?.platFin === true,
+    tdx, tdy, tfx, tfy,
+    bx0: Infinity, by0: Infinity, bx1: -Infinity, by1: -Infinity,
+  }
+  const etendre = (x: number, y: number, r: number): void => {
+    if (x - r < e.bx0) e.bx0 = x - r
+    if (x + r > e.bx1) e.bx1 = x + r
+    if (y - r < e.by0) e.by0 = y - r
+    if (y + r > e.by1) e.by1 = y + r
+  }
+  for (let i = 0; i < m; i++) {
+    const r = R[i]! * (i === 0 && e.platDebut ? 1.4143 : i === m - 1 && e.platFin ? 1.4143 : 1)
+    const ex = i === 0 && e.platDebut ? -tdx * R[0]! : i === m - 1 && e.platFin ? tfx * R[m - 1]! : 0
+    const ey = i === 0 && e.platDebut ? -tdy * R[0]! : i === m - 1 && e.platFin ? tfy * R[m - 1]! : 0
+    etendre(X[i]!, Y[i]!, r)
+    etendre(X[i]! + ex, Y[i]! + ey, r)
+  }
+  return e
+}
+
+/**
+ * LA BOÎTE DE L'ENCRE VISIBLE POSSIBLE d'un morceau : celle de l'encre, coupée par la
+ * boîte de chaque maillon qui garde le DEDANS (un maillon « dehors » ne la restreint
+ * pas), projetée à l'ÉCRAN — ses quatre coins dans `COINS`, sa boîte écran dans
+ * `BOITE`. `false` : elle est vide. Aucune allocation.
+ */
+const COINS = new Float64Array(8)
+const BOITE = { x0: 0, y0: 0, x1: 0, y1: 0 }
+function boiteVisibleEcran(
+  e: EncreLigne, region: RegionTrait, osx: number, osy: number, sc: number, c: number, sn: number,
+): boolean {
+  let bx0 = e.bx0
+  let by0 = e.by0
+  let bx1 = e.bx1
+  let by1 = e.by1
+  for (let mm: RegionTrait | undefined = region; mm !== undefined; mm = mm.suite) {
+    if (!mm.dedans) continue
+    const b = boiteDe(mm.poly)
+    bx0 = Math.max(bx0, b[0]!)
+    by0 = Math.max(by0, b[1]!)
+    bx1 = Math.min(bx1, b[2]!)
+    by1 = Math.min(by1, b[3]!)
+  }
+  if (bx0 > bx1 || by0 > by1) return false
+  BOITE.x0 = Infinity
+  BOITE.y0 = Infinity
+  BOITE.x1 = -Infinity
+  BOITE.y1 = -Infinity
+  for (let k = 0; k < 4; k++) {
+    const lx = k === 0 || k === 3 ? bx0 : bx1
+    const ly = k < 2 ? by0 : by1
+    const px = osx + sc * (lx * c - ly * sn)
+    const py = osy + sc * (lx * sn + ly * c)
+    COINS[k * 2] = px
+    COINS[k * 2 + 1] = py
+    if (px < BOITE.x0) BOITE.x0 = px
+    if (px > BOITE.x1) BOITE.x1 = px
+    if (py < BOITE.y0) BOITE.y0 = py
+    if (py > BOITE.y1) BOITE.y1 = py
+  }
+  return true
+}
+
+/**
+ * « TOUT LE VISIBLE EST DANS LE LASSO », PROUVÉ SANS ÉCHANTILLONNAGE (règle de la passe
+ * 2) : la boîte de l'encre visible possible (`boiteVisibleEcran`) a ses quatre coins dans
+ * le lasso ET aucune arête du lasso ne traverse sa boîte écran. Seule porte vers « pris
+ * entier » d'un morceau à région. Résidus nommés en tête de `jugerEncreVisible`.
+ */
+function toutDedansProuve(
+  e: EncreLigne, region: RegionTrait, L: LassoJuge,
   osx: number, osy: number, sc: number, c: number, sn: number,
-  x0: number, y0: number, x1: number, y1: number, bord: GrilleBord,
-): { dans: boolean; hors: boolean } {
-  const baked = bakeRadius(s.points, s.brush)
-  const m = baked.length / 3
+): boolean {
+  if (!boiteVisibleEcran(e, region, osx, osy, sc, c, sn)) return false
+  for (let k = 0; k < 4; k++) if (!dansLasso(L, COINS[k * 2]!, COINS[k * 2 + 1]!)) return false
+  return aucuneAreteDans(L, BOITE.x0, BOITE.y0, BOITE.x1, BOITE.y1)
+}
+
+/**
+ * LA BOÎTE DE L'ENCRE VISIBLE POSSIBLE RENCONTRE-T-ELLE LE LASSO ? Test de boîte, sans
+ * échantillon (passe 3, mineur 2) — pour un juge qui n'a pas pu conclure. `false` est
+ * une PREUVE : aucune arête du lasso ne traverse la boîte écran, donc elle est tout
+ * entière d'un côté, et son coin est dehors. Mêmes résidus que `toutDedansProuve`.
+ */
+function rencontreLasso(
+  e: EncreLigne, region: RegionTrait, L: LassoJuge,
+  osx: number, osy: number, sc: number, c: number, sn: number,
+): boolean {
+  if (!boiteVisibleEcran(e, region, osx, osy, sc, c, sn)) return false
+  if (BOITE.x1 < L.x0 || BOITE.x0 > L.x1 || BOITE.y1 < L.y0 || BOITE.y0 > L.y1) return false
+  if (!aucuneAreteDans(L, BOITE.x0, BOITE.y0, BOITE.x1, BOITE.y1)) return true
+  return dansLasso(L, COINS[0]!, COINS[1]!)
+}
+
+function jugerCorps(
+  e: EncreLigne, region: RegionTrait, L: LassoJuge,
+  osx: number, osy: number, sc: number, c: number, sn: number, budget: number,
+): { dans: boolean; conclu: boolean; compte: number } {
+  const { X, Y, R, m } = e
+  const x0 = L.x0
+  const y0 = L.y0
+  const x1 = L.x1
+  const y1 = L.y1
+  const bord = L.bord
   const pas = PAS_ECHANTILLON_PX / sc
+  const plafond = Math.min(ECHANTILLONS_MAX, budget)
   let dans = false
-  let hors = false
   let cote = false
   let connu = false
   let qx = 0
   let qy = 0
-  const classer = (lx: number, ly: number): void => {
+  let compte = 0
+  /** Segments examinés par `dansEncre` (le filet du budget, passe 3). */
+  let segments = 0
+  /** La grille n'a pas pu être bâtie (coordonnées non finies) : jugement inachevé. */
+  let abandon = false
+  const fini = (): boolean => dans || abandon || compte + Math.floor(segments / SEGMENTS_PAR_ECHANTILLON) >= plafond
+  const ecranX = (lx: number, ly: number): number => osx + sc * (lx * c - ly * sn)
+  const ecranY = (lx: number, ly: number): number => osy + sc * (lx * sn + ly * c)
+  /** Un échantillon : écarté HORS de la boîte du lasso avant tout calcul et sans
+   * compter (B1) ; dedans, gardé par la chaîne puis classé (côté mémorisé tant que le
+   * bord du lasso ne passe pas entre deux échantillons). */
+  const classer = (lx: number, ly: number, encre: ((x: number, y: number) => boolean) | null): void => {
+    const px = ecranX(lx, ly)
+    const py = ecranY(lx, ly)
+    if (px < x0 || px > x1 || py < y0 || py > y1) return
+    compte++
+    if (encre !== null && !encre(lx, ly)) return
     if (!gardeParRegion(lx, ly, region)) return
-    const px = osx + sc * (lx * c - ly * sn)
-    const py = osy + sc * (lx * sn + ly * c)
     if (!connu || bord.touche(Math.min(qx, px), Math.min(qy, py), Math.max(qx, px), Math.max(qy, py))) {
-      cote = px >= x0 && px <= x1 && py >= y0 && py <= y1 && pointInPoly(px, py, poly)
+      cote = dansLasso(L, px, py)
       connu = true
     }
     qx = px
     qy = py
     if (cote) dans = true
-    else hors = true
   }
-  let ex = Infinity
-  let ey = Infinity
-  for (let i = 0; i < m && !(dans && hors); i++) {
-    const bx = baked[i * 3]!
-    const by = baked[i * 3 + 1]!
-    if (i > 0 && i < m - 1 && Math.hypot(bx - ex, by - ey) < pas) continue
-    ex = bx
-    ey = by
-    const r = baked[i * 3 + 2]!
-    const a = Math.max(0, i - 1)
-    const b = Math.min(m - 1, i + 1)
-    let tx = baked[b * 3]! - baked[a * 3]!
-    let ty = baked[b * 3 + 1]! - baked[a * 3 + 1]!
-    const t = Math.hypot(tx, ty)
-    if (t > 0) {
-      tx /= t
-      ty /= t
+  /** Une ligne LOCALE (a → b), découpée par la boîte du lasso ; `creux` : dense
+   * seulement là où le bord du lasso passe (tronçons de `TRONCON_CREUX_PX`). */
+  const ligneEchantillons = (ax: number, ay: number, bx: number, by: number, creux: boolean, f: (lx: number, ly: number) => void): void => {
+    const pax = ecranX(ax, ay)
+    const pay = ecranY(ax, ay)
+    const pbx = ecranX(bx, by)
+    const pby = ecranY(bx, by)
+    if (!clipBoite(pax, pay, pbx, pby, x0, y0, x1, y1)) return
+    const u0 = CLIP.u0
+    const u1 = CLIP.u1
+    const n = Math.ceil(((u1 - u0) * Math.hypot(pbx - pax, pby - pay)) / PAS_ECHANTILLON_PX)
+    const parTroncon = creux ? Math.max(1, Math.round(TRONCON_CREUX_PX / PAS_ECHANTILLON_PX)) : n + 1
+    for (let k0 = 0; k0 <= n && !fini(); k0 += parTroncon) {
+      const k1 = Math.min(n, k0 + parTroncon)
+      let dense = true
+      if (creux) {
+        const ua = u0 + ((u1 - u0) * k0) / Math.max(1, n)
+        const ub = u0 + ((u1 - u0) * k1) / Math.max(1, n)
+        const qx0 = pax + (pbx - pax) * ua
+        const qy0 = pay + (pby - pay) * ua
+        const qx1 = pax + (pbx - pax) * ub
+        const qy1 = pay + (pby - pay) * ub
+        dense = bord.touche(Math.min(qx0, qx1) - PAS_ECHANTILLON_PX, Math.min(qy0, qy1) - PAS_ECHANTILLON_PX,
+          Math.max(qx0, qx1) + PAS_ECHANTILLON_PX, Math.max(qy0, qy1) + PAS_ECHANTILLON_PX)
+      }
+      for (let k = k0; k <= (dense ? k1 : k0) && !fini(); k++) {
+        const u = u0 + ((u1 - u0) * k) / Math.max(1, n)
+        f(ax + (bx - ax) * u, ay + (by - ay) * u)
+      }
     }
-    for (const k of ECHANTILLONS_LARGEUR) {
-      if (k !== 0 && t === 0) continue
-      classer(bx - ty * k * r, by + tx * k * r)
-    }
-    // Les EMBOUTS : le bout du disque, dans l'axe, au départ et à l'arrivée.
-    if (t > 0 && i === 0) classer(bx - tx * 0.99 * r, by - ty * 0.99 * r)
-    if (t > 0 && i === m - 1) classer(bx + tx * 0.99 * r, by + ty * 0.99 * r)
   }
-  return { dans, hors }
+  // L'encre : bornée par les plans des bouts tranchés (M2), prolongée de r aux bouts
+  // plats (cap carré, M4).
+  const auDela = (x: number, y: number): boolean =>
+    (e.planD !== null && (x - e.planD.px) * e.planD.nx + (y - e.planD.py) * e.planD.ny < 0) ||
+    (e.planF !== null && (x - e.planF.px) * e.planF.nx + (y - e.planF.py) * e.planF.ny < 0)
+  const dansCap = (x: number, y: number, cx: number, cy: number, tx: number, ty: number, r: number): boolean => {
+    const u = (x - cx) * tx + (y - cy) * ty
+    const v = -(x - cx) * ty + (y - cy) * tx
+    return u >= 0 && u <= r && Math.abs(v) <= r
+  }
+  /**
+   * LA GRILLE DES SEGMENTS (B3, puis passe 3, bloquant : JAMAIS de repli linéaire). Elle
+   * ne range que les segments qui peuvent toucher un échantillon — `dansEncre` n'est
+   * interrogé qu'à l'intérieur de la boîte du lasso — chacun DÉCOUPÉ par la boîte locale
+   * de celle-ci, élargie du plus grand rayon (le point d'un segment le plus proche d'un
+   * échantillon qu'il couvre y tombe). Les cellules partent du coin de cette boîte.
+   * Plafond franchi, ou cellule hors de ±2·10⁶ : la MAILLE DOUBLE et la grille est
+   * reconstruite. Ça termine : à maille ≥ 2× le plus long segment découpé et ≥ la
+   * boîte, chaque segment n'occupe que ≤ 2 cellules (≤ 2(m − 1) entrées, sous le
+   * plafond) et toutes sont dans la plage. Le rayon reste ≤ ½ maille : les 3 × 3
+   * cellules autour d'un échantillon lisent toujours tout segment à portée.
+   */
+  let rmax = 0
+  for (let i = 0; i < m; i++) if (R[i]! > rmax) rmax = R[i]!
+  let gx0 = Infinity
+  let gy0 = Infinity
+  let gx1 = -Infinity
+  let gy1 = -Infinity
+  for (let k = 0; k < 4; k++) {
+    const dx = (k === 0 || k === 3 ? x0 : x1) - osx
+    const dy = (k < 2 ? y0 : y1) - osy
+    const lx = (dx * c + dy * sn) / sc
+    const ly = (-dx * sn + dy * c) / sc
+    if (lx < gx0) gx0 = lx
+    if (lx > gx1) gx1 = lx
+    if (ly < gy0) gy0 = ly
+    if (ly > gy1) gy1 = ly
+  }
+  const marge = rmax + pas
+  gx0 -= marge
+  gy0 -= marge
+  gx1 += marge
+  gy1 += marge
+  let maille = Math.max(2 * rmax, pas, 1e-6)
+  const plafondGrille = Math.max(GRILLE_ENTREES_MAX, 2 * m)
+  let grille: Map<number, number[]> | null = null
+  let rempli = false
+  const cle = (ix: number, iy: number): number => (ix + 2_000_000) * 4_000_000 + (iy + 2_000_000)
+  /** Range les segments à la maille courante ; `false` : plafond franchi ou cellule
+   * hors de la plage — la maille doit doubler. */
+  const essayer = (): boolean => {
+    const g = new Map<number, number[]>()
+    let entrees = 0
+    for (let i = 0; i + 1 < m; i++) {
+      const ax = X[i]!
+      const ay = Y[i]!
+      const bx = X[i + 1]!
+      const by = Y[i + 1]!
+      if (!clipBoite(ax, ay, bx, by, gx0, gy0, gx1, gy1)) continue
+      const cx0 = ax + (bx - ax) * CLIP.u0
+      const cy0 = ay + (by - ay) * CLIP.u0
+      const cx1 = ax + (bx - ax) * CLIP.u1
+      const cy1 = ay + (by - ay) * CLIP.u1
+      // Un point non fini n'est jamais « près » (`pres`) : il n'a rien à ranger.
+      if (!Number.isFinite(cx0 + cy0 + cx1 + cy1)) continue
+      const n = Math.max(1, Math.ceil((2 * Math.hypot(cx1 - cx0, cy1 - cy0)) / maille))
+      let dernier = NaN
+      for (let k = 0; k <= n; k++) {
+        const gx = Math.floor((cx0 + ((cx1 - cx0) * k) / n - gx0) / maille)
+        const gy = Math.floor((cy0 + ((cy1 - cy0) * k) / n - gy0) / maille)
+        if (!(Math.abs(gx) < 2_000_000 && Math.abs(gy) < 2_000_000)) return false
+        const kk = cle(gx, gy)
+        if (kk === dernier) continue
+        dernier = kk
+        const liste = g.get(kk)
+        if (liste === undefined) g.set(kk, [i])
+        else if (liste[liste.length - 1] !== i) liste.push(i)
+        if (++entrees > plafondGrille) return false
+      }
+    }
+    grille = g
+    return true
+  }
+  const remplir = (): void => {
+    // Une boîte ou une ligne non finie ne termine pas : jugement inachevé (le morceau
+    // part en attente par région, ou n'est pas pris et c'est dit).
+    if (!Number.isFinite(gx0 + gy0 + gx1 + gy1)) return
+    while (!essayer()) {
+      maille *= 2
+      if (!Number.isFinite(maille)) return
+    }
+  }
+  const pres = (i: number, x: number, y: number): boolean => {
+    const ax = X[i]!
+    const ay = Y[i]!
+    const dx = X[i + 1]! - ax
+    const dy = Y[i + 1]! - ay
+    const dd = dx * dx + dy * dy
+    const t = dd > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / dd)) : 0
+    const r = R[i]! + (R[i + 1]! - R[i]!) * t
+    return Math.hypot(x - ax - dx * t, y - ay - dy * t) <= r
+  }
+  const dansEncre = (x: number, y: number): boolean => {
+    if (auDela(x, y)) return false
+    if (e.platDebut && dansCap(x, y, X[0]!, Y[0]!, -e.tdx, -e.tdy, R[0]!)) return true
+    if (e.platFin && dansCap(x, y, X[m - 1]!, Y[m - 1]!, e.tfx, e.tfy, R[m - 1]!)) return true
+    if (m === 1) return Math.hypot(x - X[0]!, y - Y[0]!) <= R[0]!
+    if (!rempli) {
+      rempli = true
+      remplir()
+    }
+    const g = grille as Map<number, number[]> | null
+    if (g === null) {
+      abandon = true
+      return false
+    }
+    const gx = Math.floor((x - gx0) / maille)
+    const gy = Math.floor((y - gy0) / maille)
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+      const l = g.get(cle(gx + ox, gy + oy))
+      if (l === undefined) continue
+      for (const i of l) {
+        segments++
+        if (pres(i, x, y)) return true
+      }
+    }
+    return false
+  }
+  // ── 1. les CONTOURS de la chaîne, là où ils passent dans l'encre ──
+  const eps = 0.25 / sc
+  for (let mm: RegionTrait | undefined = region; mm !== undefined && !fini(); mm = mm.suite) {
+    const p = mm.poly
+    const nv = p.length / 2
+    for (let i = 0, j = nv - 1; i < nv && !fini(); j = i++) {
+      const ax = p[j * 2]!
+      const ay = p[j * 2 + 1]!
+      const bx = p[i * 2]!
+      const by = p[i * 2 + 1]!
+      if (Math.max(ax, bx) < e.bx0 || Math.min(ax, bx) > e.bx1 || Math.max(ay, by) < e.by0 || Math.min(ay, by) > e.by1) continue
+      const l = Math.hypot(bx - ax, by - ay)
+      if (l === 0) continue
+      const nx = (-(by - ay) / l) * eps
+      const ny = ((bx - ax) / l) * eps
+      ligneEchantillons(ax, ay, bx, by, false, (x, y) => {
+        for (const sg of COTES_ARETE) if (!fini()) classer(x + sg * nx, y + sg * ny, dansEncre)
+      })
+    }
+  }
+  // ── 2. le TRACÉ ──
+  const echLargeur = (lx: number, ly: number): void => {
+    if (!auDela(lx, ly)) classer(lx, ly, null)
+  }
+  for (let i = 0; i < m && !fini(); i++) {
+    const ax = X[i]!
+    const ay = Y[i]!
+    const ar = R[i]!
+    const fin = i === m - 1
+    const bx = fin ? ax : X[i + 1]!
+    const by = fin ? ay : Y[i + 1]!
+    const br = fin ? ar : R[i + 1]!
+    let tx = bx - ax
+    let ty = by - ay
+    const l = Math.hypot(tx, ty)
+    if (l > 0) {
+      tx /= l
+      ty /= l
+    } else {
+      tx = fin ? e.tfx : e.tdx
+      ty = fin ? e.tfy : e.tdy
+    }
+    for (const f of ECHANTILLONS_LARGEUR) {
+      if (fini()) break
+      const ax2 = ax - ty * f * ar
+      const ay2 = ay + tx * f * ar
+      if (fin || l === 0) echLargeur(ax2, ay2)
+      else ligneEchantillons(ax2, ay2, bx - ty * f * br, by + tx * f * br, true, echLargeur)
+      // Le cap CARRÉ d'un bout plat (M4) : la ligne prolongée de r au-delà du bout.
+      if (i === 0 && e.platDebut) ligneEchantillons(ax2 - e.tdx * ar, ay2 - e.tdy * ar, ax2, ay2, false, (x, y) => classer(x, y, null))
+      if (fin && e.platFin) ligneEchantillons(ax2, ay2, ax2 + e.tfx * ar, ay2 + e.tfy * ar, false, (x, y) => classer(x, y, null))
+    }
+    // Les EMBOUTS RONDS : un demi-disque au bout (0°, ±45°, ±90° hors de l'axe).
+    if ((i === 0 && e.rondDebut) || (fin && e.rondFin)) {
+      const d = i === 0 ? -1 : 1
+      for (const a of ANGLES_EMBOUT) {
+        const ca = Math.cos(a)
+        const sa = Math.sin(a)
+        classer(ax + d * (tx * ca - ty * sa) * 0.99 * ar, ay + d * (tx * sa + ty * ca) * 0.99 * ar, null)
+      }
+    }
+  }
+  const total = compte + Math.floor(segments / SEGMENTS_PAR_ECHANTILLON)
+  return { dans, conclu: dans || (!abandon && total < plafond), compte: total }
 }
 
 /** La chaîne d'un morceau, depuis ses maillons du plus récent au plus ancien (le
@@ -12239,6 +12718,9 @@ function chaineLue(liste: readonly { poly: Float32Array; dedans: boolean }[]): R
 function poserRegionNee(rec: StrokeRec, region: RegionTrait): void {
   if (rec.forme !== undefined) return
   rec.region = region
+  // Boîtes et bandes des contours dès la naissance (garde 2-bis, passe 3) : jamais
+  // construites pour la première fois sous la pointe de la gomme (hit-test).
+  preparerRegion(region)
   regionStrokes.push(rec)
   // Les filets s'arment, drapeau ou non (garde tranche 2, mineur 2) : ce morceau peut
   // venir d'un document rouvert sans `?coupe=exacte`.
@@ -12301,7 +12783,7 @@ function refusRegion(s: TraitRec): string | null {
 /**
  * La boîte (px de DESSIN, repère local du trait) d'une attente par région : les
  * bornes de son encre (points ± `brush.size`, la marge d'`addStroke`) coupées par
- * celles du contour, puis élargies de la même marge — celle de `beginPreviewSplit`.
+ * celles du contour élargies de la même marge — celle de `beginPreviewSplit`.
  * Elle contient toute l'encre « dedans » ; `null` si l'encre et le contour ne se
  * rencontrent pas (rien à prendre).
  */
@@ -12333,13 +12815,13 @@ function boiteDeRegion(s: TraitRec, poly: Float32Array): [number, number, number
   // AVANT de rencontrer le contour. Sans cela, un lasso qui ne mord que la largeur
   // (médiane dehors) d'un trait droit — boîte de points de hauteur nulle — ne la
   // rencontrait pas : rien n'était pris, sans un mot (garde 1b, bloquant).
-  const b: [number, number, number, number] = [
-    Math.max(x0 - m, px0), Math.max(y0 - m, py0), Math.min(x1 + m, px1), Math.min(y1 + m, py1),
-  ]
-  // Puis la marge encore : c'est la boîte des tronçons intérieurs du clip classique
-  // (qui s'arrêtent AU contour), élargie de même. Sans elle, la boîte tombait pile
-  // sur le bord du lasso et une saisie sur ce bord ne prenait plus (coupe-biais).
-  return b[0] <= b[2] && b[1] <= b[3] ? [b[0] - m, b[1] - m, b[2] + m, b[3] + m] : null
+  if (Math.max(x0 - m, px0) > Math.min(x1 + m, px1) || Math.max(y0 - m, py0) > Math.min(y1 + m, py1)) return null
+  // UNE seule marge sur la boîte finale (garde 2-bis, M3) : l'encre (points ± m)
+  // coupée par le contour ÉLARGI de m — celle des tronçons intérieurs du clip
+  // classique, qui s'arrêtent AU contour : sans elle, une saisie sur le bord du lasso
+  // ne prenait plus (coupe-biais). Avec deux marges, la boîte débordait de 2 m de
+  // l'encre, et un second lasso posé à 1,5 m déplaçait au lieu de sélectionner.
+  return [Math.max(x0 - m, px0 - m), Math.max(y0 - m, py0 - m), Math.min(x1 + m, px1 + m), Math.min(y1 + m, py1 + m)]
 }
 
 function couperParRegion(s: TraitRec, poly: Float32Array): number[] {
@@ -15505,6 +15987,11 @@ const lassoCout = {
   payants: 0,
   /** Traits ayant payé `sectionsTransverses` — la passe chère. */
   transverses: 0,
+  /** Coupe exacte (2-bis) : morceaux jugés par `jugerEncreVisible`, ses
+   * échantillons et son temps (ligne lissée comprise), en ms. */
+  regionsJuges: 0,
+  regionsEchantillons: 0,
+  regionsMs: 0,
 }
 
 function selectByLasso(poly: number[]): void {
@@ -15517,6 +16004,9 @@ function selectByLasso(poly: number[]): void {
   lassoCout.dehorsProches = 0
   lassoCout.payants = 0
   lassoCout.transverses = 0
+  lassoCout.regionsJuges = 0
+  lassoCout.regionsEchantillons = 0
+  lassoCout.regionsMs = 0
   clearSelection()
   // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
   // vient de l'effacer, et c'est ce geste-ci qui la définit.
@@ -15610,6 +16100,44 @@ function selectByLasso(poly: number[]): void {
   /** La première raison d'un refus de recoupe sous le drapeau (`refusRegion`) — sans
    * drapeau, la recoupe n'existe pas, et c'est elle que le message nomme. */
   let regionsPrisCause: string | null = null
+  /** Morceaux SANS recoupe possible (refusés, ou sans drapeau) que le juge n'a pas pu
+   * trancher : NON pris, et dit (garde 2-bis, passe 2 : jamais « entier » sur un doute). */
+  let regionsDoute = 0
+  /** Morceaux mis en attente par région faute d'avoir pu conclure (budget) — justes par
+   * construction, comptés seulement (sonde). */
+  let regionsEnAttenteParDoute = 0
+  /** Le budget d'échantillons de TOUT ce relâché (garde 2-bis, passe 2, majeur),
+   * consommé au fil des morceaux. */
+  let budgetRelache = ECHANTILLONS_RELACHE_MAX
+  /**
+   * UN MORCEAU À RÉGION SANS RECOUPE POSSIBLE (refusé, ou sans le drapeau) : pris
+   * ENTIER s'il est prouvé tout dedans, ou si le juge a VU de l'encre visible dans le
+   * lasso (une partie dehors part avec lui : c'est dit, `regionsPris`) ; laissé si le
+   * juge conclut qu'il n'y en a pas ; et s'il ne peut pas conclure, NON pris et dit —
+   * jamais « entier » sur un doute. Dit seulement si la boîte de son encre visible
+   * possible rencontre le lasso (`rencontreLasso`, passe 3) : sinon il n'y a rien à
+   * prendre, et rien à dire.
+   */
+  const prendreSansRecoupe = (
+    t: TraitRec, refus: string | null, osx: number, osy: number, sc: number, c: number, sn: number,
+  ): void => {
+    const e = encreDe(t)
+    if (toutDedansProuve(e, t.region!, lassoJuge, osx, osy, sc, c, sn)) {
+      tintSelected(t)
+      return
+    }
+    const v = jugerEncreVisible(e, t.region!, lassoJuge, osx, osy, sc, c, sn, budgetRelache)
+    budgetRelache -= v.compte
+    if (!v.conclu) {
+      // Sa boîte visible ne rencontre pas le lasso : rien à prendre, rien à dire.
+      if (rencontreLasso(e, t.region!, lassoJuge, osx, osy, sc, c, sn)) regionsDoute++
+      return
+    }
+    if (!v.dans) return
+    tintSelected(t)
+    regionsPris++
+    if (refus !== null) regionsPrisCause ??= refus
+  }
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
   let polyX0 = Infinity
   let polyY0 = Infinity
@@ -15625,6 +16153,8 @@ function selectByLasso(poly: number[]): void {
   // tous les candidats, et sa construction (O(sommets + cellules)) doit rester
   // hors de la boucle sous peine de recréer le coût qu'elle supprime.
   const bord = grilleAretes(poly, polyX0, polyY0, polyX1, polyY1)
+  /** Le lasso du juge des morceaux à région (bandes bâties à sa première question). */
+  const lassoJuge: LassoJuge = { poly, x0: polyX0, y0: polyY0, x1: polyX1, y1: polyY1, bord, bandes: null }
   // Copie : en legacy, `selectionCandidates` renvoie la liste VIVANTE
   // `mounted`, que `beginPreviewSplit` MUTE (le parent d'un aperçu en sort, son
   // mesh étant remplacé par ceux de ses tronçons) — itérer la liste vivante
@@ -15943,13 +16473,8 @@ function selectByLasso(poly: number[]): void {
     // Sans le drapeau, un morceau à région se prend entier (ses points sont ceux du
     // parent : un clip classique ferait reparaître le parent).
     if (aRegion(s) && !coupeExacte) {
-      // Jugé sur l'encre VISIBLE, comme sous le drapeau : un morceau mince (morsure de
-      // largeur) n'a aucun point central à lui (garde tranche 2, bloquant).
-      const v = classerEncreVisible(s, s.region!, poly, osx, osy, sc, c, sn, polyX0, polyY0, polyX1, polyY1, bord)
-      if (v.dans || (!v.hors && anyIn)) {
-        tintSelected(s)
-        if (v.hors) regionsPris++
-      }
+      // Jugé sur l'encre VISIBLE, comme sous le drapeau (`prendreSansRecoupe`).
+      prendreSansRecoupe(s, null, osx, osy, sc, c, sn)
       continue
     }
     /**
@@ -15967,14 +16492,7 @@ function selectByLasso(poly: number[]): void {
       // Un morceau à région REFUSÉ (calque verrouillé depuis, zoom profond) reste
       // pris entier : jamais de clip classique sur la recette du parent.
       if (refus !== null && aRegion(s)) {
-        const v = classerEncreVisible(s, s.region!, poly, osx, osy, sc, c, sn, polyX0, polyY0, polyX1, polyY1, bord)
-        if (v.dans || (!v.hors && anyIn)) {
-          tintSelected(s)
-          if (v.hors) {
-            regionsPris++
-            regionsPrisCause ??= refus
-          }
-        }
+        prendreSansRecoupe(s, refus, osx, osy, sc, c, sn)
         continue
       }
       if (refus === null) {
@@ -15985,21 +16503,34 @@ function selectByLasso(poly: number[]): void {
           continue
         }
         /**
-         * RECOUPE (tranche 2) : un morceau à région ne montre qu'une partie de son
-         * encre. Le lasso se juge sur l'encre VISIBLE (`gardeParRegion`), échantillonnée
-         * sur la LARGEUR et pas seulement sur la ligne centrale (garde tranche 2) : un
-         * morceau né d'une morsure de largeur n'a AUCUN point central visible, et une
-         * morsure de largeur sur un morceau doit couper comme sur un trait (le rôle de
-         * `mordLaLargeur` là-bas). Sur chaque point du tracé cuit, cinq échantillons en
-         * travers (axe, ±0,45 r, ±0,9 r). Tout le visible dedans : pris ENTIER, sans
-         * frère invisible ; rien de visible jugé (un morceau d'aire sous l'échantillon) :
-         * le repli d'avant, pris entier si son tracé est dans le lasso.
+         * RECOUPE (tranche 2) — LA RÈGLE QUI FERME LA CLASSE (garde 2-bis, passe 2) :
+         *  - « pris ENTIER » seulement si c'est PROUVÉ sans échantillonnage
+         *    (`toutDedansProuve`) ;
+         *  - sinon le juge (`jugerEncreVisible`) cherche de l'encre visible dans le lasso :
+         *    conclu sans en voir, le morceau est SAUTÉ — aucune attente, donc AUCUNE
+         *    BOÎTE (M4 : une boîte sur de l'encre invisible ferait du lasso suivant un
+         *    déplacement) ;
+         *  - il en a vu, ou n'a pas pu conclure (budget) : EN ATTENTE PAR RÉGION, comme un
+         *    à-cheval. La coupe exacte est juste dans tous les cas (0 perdu, 0 emporté
+         *    par construction) ; au pire elle laisse un frère vide et un maillon de plus,
+         *    bornés par `MAILLONS_MAX` (au-delà, le refus est dit).
          */
         if (s.region !== undefined) {
-          const v = classerEncreVisible(s, s.region, poly, osx, osy, sc, c, sn, polyX0, polyY0, polyX1, polyY1, bord)
-          if (!(v.dans && v.hors)) {
-            if (v.dans || (!v.hors && anyIn)) tintSelected(s)
+          const e = encreDe(s)
+          if (toutDedansProuve(e, s.region, lassoJuge, osx, osy, sc, c, sn)) {
+            tintSelected(s)
             continue
+          }
+          const v = jugerEncreVisible(e, s.region, lassoJuge, osx, osy, sc, c, sn, budgetRelache)
+          budgetRelache -= v.compte
+          if (v.conclu && !v.dans) continue
+          if (!v.conclu) {
+            // Budget épuisé (passe 3, mineur 2) : en attente SEULEMENT si la boîte de
+            // l'encre visible possible rencontre le lasso (test de boîte, sans
+            // échantillon) ; sinon rien de visible n'y est — sauté, ni frère vide ni
+            // boîte (M4).
+            if (!rencontreLasso(e, s.region, lassoJuge, osx, osy, sc, c, sn)) continue
+            regionsEnAttenteParDoute++
           }
         } else if (!(anyIn && anyOut)) {
           const baked = bakeRadius(s.points, s.brush)
@@ -16010,7 +16541,9 @@ function selectByLasso(poly: number[]): void {
         }
         const attente: ClipRun[] = []
         runsRegion.set(attente, Float32Array.from(local))
-        if (!beginPreviewSplit(s, attente) && anyIn) tintSelected(s)
+        // (Un morceau à région n'a pas de repli sur `anyIn` : le tracé ENTIER du parent
+        // ne dit rien de son encre visible.)
+        if (!beginPreviewSplit(s, attente) && anyIn && s.region === undefined) tintSelected(s)
         continue
       }
       if (anyIn && anyOut) {
@@ -16213,6 +16746,13 @@ function selectByLasso(poly: number[]): void {
     const pourquoi = regionsPrisCause ?? 'la recoupe d’un morceau de coupe exacte demande ?coupe=exacte'
     console.warn(`[encre] découpe : ${regionsPris} morceaux de coupe exacte pris ENTIERS (${pourquoi})`)
     causes.push(`${nTraits(regionsPris)} pris entier${regionsPris > 1 ? 's' : ''} — ${pourquoi}`)
+  }
+  if (regionsDoute > 0) {
+    console.warn(`[encre] découpe : ${regionsDoute} morceaux de coupe exacte NON pris (jugement inachevé, budget ${ECHANTILLONS_MAX} par morceau, ${ECHANTILLONS_RELACHE_MAX} par relâché)`)
+    causes.push(`${nTraits(regionsDoute)} laissé${regionsDoute > 1 ? 's' : ''} — morceau trop complexe pour ce lasso : zoomez ou sélectionnez-le au tap`)
+  }
+  if (regionsEnAttenteParDoute > 0) {
+    console.warn(`[encre] découpe : ${regionsEnAttenteParDoute} morceaux de coupe exacte mis en attente faute d'avoir pu conclure (budget) — coupe exacte, juste par construction`)
   }
   if (douxPris > 0) {
     douxEpargnes.lasso += douxPris

@@ -77,6 +77,38 @@ async function empreinte(page) {
   return { w: FEN[2] - FEN[0] + 1, h: FEN[3] - FEN[1] + 1, px: Buffer.from(b64, 'base64') }
 }
 
+/** L'empreinte d'une fenêtre donnée (même instrument qu'`empreinte`). */
+async function empreinteFen(page, F) {
+  const b64 = await page.evaluate(async (f) => {
+    const E = window.__encre
+    const b = await E.exporter({ cadre: 'vue', telecharger: false })
+    if (!b.ok) return null
+    const w = f[2] - f[0] + 1
+    const h = f[3] - f[1] + 1
+    const o = new Uint8Array(w * h * 3)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = E.exportPixel(f[0] + x, f[1] + y) ?? [0, 0, 0, 0]
+      const i = (y * w + x) * 3
+      o[i] = p[0]; o[i + 1] = p[1]; o[i + 2] = p[2]
+    }
+    let s = ''
+    for (let i = 0; i < o.length; i += 0x8000) s += String.fromCharCode(...o.subarray(i, i + 0x8000))
+    return btoa(s)
+  }, F)
+  if (b64 === null) throw new Error('export refusé')
+  return { w: F[2] - F[0] + 1, h: F[3] - F[1] + 1, px: Buffer.from(b64, 'base64'), f: F }
+}
+/** `mesurerRecoupe` sur une fenêtre donnée. */
+function mesurerRecoupeFen(avant, apres, papier, dRef, L, dy, F) {
+  const sauve = FEN.slice()
+  FEN.splice(0, 4, ...F)
+  try {
+    return mesurerRecoupe(avant, apres, papier, dRef, L, dy)
+  } finally {
+    FEN.splice(0, 4, ...sauve)
+  }
+}
+
 /** Pixels différents (au moins un canal) entre deux empreintes : 0 = au bit. */
 function ecart(a, b) {
   let n = 0
@@ -450,15 +482,21 @@ await jouer('COUPE EXACTE, TRANCHE 2 — disque, recoupe, ⌘Z', async (j) => {
       j.cas('W · liseré : une morsure de 1-2 px du bord d’un morceau le met en attente par région', '1 attente, région', JSON.stringify(lis),
         lis.length === 1 && lis[0] === true)
       // 4. MINEUR 4 : le PLAFOND de 8 maillons (porte de banc : huit coupes emboîtées).
+      // (Un trait NEUF, coupé une première fois par la porte de banc : le cas ne dépend
+      // pas de ce que les gestes d'avant ont laissé.)
+      await choisirOutil(page, 'pinceau')
+      await geste(cdp, segment(300, 560, 900, 560, 40, 0.6), { type: 'pen' })
+      await dodo(page, 400)
       const plafond = await page.evaluate(() => {
         const E = window.__encre
-        const vivants = () => E.strokes.filter((s) => !s.deleted)
-        let id = vivants().find((s) => s.region?.dedans === true && s.region.suite === undefined)?.id
+        const neuf = E.strokes.filter((s) => !s.deleted).at(-1)
+        const c0 = E.coupeExacte(neuf.id, [380, 500, 1000, 500, 1000, 620, 380, 620], false)
+        let id = c0.ok ? c0.ids[0] : undefined
         const r = []
         let dernier = id
         for (let k = 0; k < 8 && id !== undefined; k++) {
           const x0 = 404 + 20 * k
-          const res = E.coupeExacte(id, [x0, 300, 900, 300, 900, 360, x0, 360], false)
+          const res = E.coupeExacte(id, [x0, 500, 1000, 500, 1000, 620, x0, 620], false)
           r.push(res.ok ? 'ok' : res.refus)
           if (res.ok) dernier = res.ids[0]
           id = res.ok ? res.ids[0] : undefined
@@ -472,6 +510,266 @@ await jouer('COUPE EXACTE, TRANCHE 2 — disque, recoupe, ⌘Z', async (j) => {
         JSON.stringify(plafond),
         plafond.r.slice(0, 7).every((x) => x === 'ok') && /recoupé trop de fois/.test(plafond.r[7] ?? '') && plafond.maillons === 8)
       j.cas('W · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  // ═══ X : un morceau PLUS PETIT que l'écart des points cuits (tranche 2-bis) ═══
+  // Une bande de 1,5 px ÉCRAN de long, coupée à ×10 entre deux contours (porte de banc,
+  // au px près) : 0,15 px de dessin, plus courte que l'écart des points cuits — aucun
+  // point du tracé ne tombe dans son encre. Descendue de 60 px (à ×1) pour être seule,
+  // puis lassée à ×1 et à ×10. L'ancienne règle n'y avait AUCUN échantillon et jugeait
+  // sur le tracé ENTIER du parent (`anyIn`).
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1&coupe=exacte' })
+    try {
+      await frame(page, 4)
+      await tracer(page, cdp, 300)
+      await page.evaluate(() => window.__encre.camera.zoomAtDirect(601, 300, 10))
+      await dodo(page, 600)
+      const bande = await page.evaluate(() => {
+        const E = window.__encre
+        const id = E.strokes.filter((s) => !s.deleted).at(-1).id
+        const c1 = E.coupeExacte(id, [600, -2000, 3000, -2000, 3000, 3000, 600, 3000], false)
+        const c2 = E.coupeExacte(c1.ids[0], [599, -2000, 601.5, -2000, 601.5, 3000, 599, 3000], true)
+        return { ok: c1.ok && c2.ok, id: c2.ids[0] }
+      })
+      await page.evaluate(() => window.__encre.camera.zoomAtDirect(601, 300, 0.1))
+      await dodo(page, 600)
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+      for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowDown')
+      await frame(page, 3)
+      await deselectionner(page)
+      await dodo(page, 500)
+      const pris = async (L) => {
+        await choisirOutil(page, 'selection')
+        await choisirModeSelection(page, 'lasso')
+        await geste(cdp, contour([...L, L[0]], 12), { type: 'pen' })
+        await frame(page, 3)
+        const r = await page.evaluate(() => ({ ids: window.__encre.selectionIds(), attente: window.__encre.decoupeEnAttente().map((a) => a.id), ...(window.__DETAIL ? { cout: window.__encre.coutLasso() } : {}) }))
+        // Échap jusqu'à NI sélection NI attente : une attente seule laisserait sa boîte
+        // ouverte, et le lasso suivant, posé dedans, DÉPLACERAIT au lieu de sélectionner.
+        for (let i = 0; i < 4; i++) {
+          const reste = await page.evaluate(() => window.__encre.selectionIds().length + window.__encre.decoupeEnAttente().length)
+          if (reste === 0) break
+          await page.keyboard.press('Escape')
+          await frame(page, 2)
+        }
+        return r
+      }
+      const xs1 = await pris([[597, 335], [604, 335], [604, 385], [597, 385]])
+      j.cas('X · ×1 : la bande (1,5 px à ×10), entourée seule, est prise ENTIÈRE', `prise = [${bande.id}], 0 attente`, JSON.stringify({ bande, ...xs1 }),
+        bande.ok && xs1.ids.length === 1 && xs1.ids[0] === bande.id && xs1.attente.length === 0)
+      const xi1 = await pris([[350, 335], [500, 335], [500, 385], [350, 385]])
+      j.cas('X · ×1 : un lasso sur une partie INVISIBLE du parent de la bande ne prend rien', 'rien pris, 0 attente', JSON.stringify(xi1),
+        xi1.ids.length === 0 && xi1.attente.length === 0)
+      // ×10 autour de la bande descendue : `zoomAtDirect` garde (601, 360) fixe à l'écran
+      // — le point d'ancrage de la coupe, donc la bande revient sur x ∈ [600 ; 601,5].
+      await page.evaluate(() => window.__encre.camera.zoomAtDirect(601, 360, 10))
+      await dodo(page, 800)
+      // L'encre s'étend à ±r ≈ 18,6 px de dessin de l'axe, soit ±186 px à ×10.
+      const xs10 = await pris([[588, 150], [612, 150], [612, 570], [588, 570]])
+      j.cas('X · ×10 : la bande, entourée seule, est prise ENTIÈRE', `prise = [${bande.id}], 0 attente`, JSON.stringify(xs10),
+        xs10.ids.length === 1 && xs10.ids[0] === bande.id && xs10.attente.length === 0)
+      // Plus SERRÉ encore (±2 px autour de la bande, 0,45 px de dessin) : aucun point du
+      // tracé dedans — l'ancienne règle, sans échantillon, OUBLIAIT la bande.
+      if (process.env.DISQUE_DETAIL === '1') await page.evaluate(() => { window.__DETAIL = true })
+      const xt10 = await pris([[598.5, 150], [603, 150], [603, 570], [598.5, 570]])
+      j.cas('X · ×10 : un lasso au ras de la bande la prend ENTIÈRE', `prise = [${bande.id}], 0 attente`, JSON.stringify(xt10),
+        xt10.ids.length === 1 && xt10.ids[0] === bande.id && xt10.attente.length === 0)
+      const xi10 = await pris([[640, 150], [700, 150], [700, 570], [640, 570]])
+      j.cas('X · ×10 : un lasso sur une partie INVISIBLE du parent de la bande ne prend rien', 'rien pris, 0 attente', JSON.stringify(xi10),
+        xi10.ids.length === 0 && xi10.attente.length === 0)
+      j.cas('X · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  // ═══ X2 : la règle de la passe 2 (garde 2-bis) — budget et composantes ═══
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1&coupe=exacte' })
+    try {
+      await frame(page, 4)
+      const papier = await papierDe(page)
+      // B1 : un trait de 600 POINTS (un par px), une bande de 1,5 px de long coupée en
+      // son milieu, descendue seule, entourée : PRISE (l'ancien budget s'épuisait sur
+      // les bouts lointains, hors du lasso).
+      await choisirOutil(page, 'pinceau')
+      await reglerTaille(page, 32)
+      await geste(cdp, segment(300, 300, 900, 300, 600, 0.6), { type: 'pen' })
+      await dodo(page, 500)
+      const b1 = await page.evaluate(() => {
+        const E = window.__encre
+        const s = E.strokes.filter((x) => !x.deleted).at(-1)
+        const c1 = E.coupeExacte(s.id, [600, 0, 2000, 0, 2000, 800, 600, 800], false)
+        const c2 = E.coupeExacte(c1.ids[0], [599, 0, 601.5, 0, 601.5, 800, 599, 800], true)
+        return { ok: c1.ok && c2.ok, points: s.points.length / 3, bande: c2.ids[0] }
+      })
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+      for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowDown')
+      await frame(page, 3)
+      await deselectionner(page)
+      await dodo(page, 500)
+      await choisirOutil(page, 'selection')
+      await choisirModeSelection(page, 'lasso')
+      await geste(cdp, contour([[597, 335], [604, 335], [604, 385], [597, 385], [597, 335]], 12), { type: 'pen' })
+      await frame(page, 3)
+      const rb1 = await page.evaluate((id) => ({ ids: window.__encre.selectionIds(), attente: window.__encre.decoupeEnAttente().map((a) => a.id), bande: id }), b1.bande)
+      for (let i = 0; i < 4; i++) { await page.keyboard.press('Escape'); await frame(page, 2) }
+      j.cas('X2 · B1 : trait de 600 points, bande de 1,5 px entourée seule : PRISE (entière ou par attente)', 'la bande, et elle seule',
+        JSON.stringify({ ...b1, ...rb1 }),
+        b1.ok && b1.points >= 500 && ((rb1.ids.length === 1 && rb1.ids[0] === b1.bande && rb1.attente.length === 0) ||
+          (rb1.ids.length === 0 && rb1.attente.length === 1 && rb1.attente[0] === b1.bande)))
+      // MINEUR 3 : un morceau à DEUX composantes (une recoupe qui en ôte le milieu),
+      // un lasso sur l'une seule : EN ATTENTE (jamais pris entier sur échantillonnage),
+      // et ⇧↓ n'emporte que la composante entourée — l'autre reste.
+      await tracer(page, cdp, 500)
+      const deux = await page.evaluate(() => {
+        const E = window.__encre
+        const s = E.strokes.filter((x) => !x.deleted).at(-1)
+        const c1 = E.coupeExacte(s.id, [400, 400, 800, 400, 800, 600, 400, 600], false)
+        // La seconde composante est une bande COURTE (1,5 px) au bout, loin de la boîte du
+        // lasso : un juge qui « prenait entier » ne la voyait pas et l'emportait.
+        const c2 = E.coupeExacte(c1.ids[0], [550, 400, 798.5, 400, 798.5, 600, 550, 600], false)
+        return { ok: c1.ok && c2.ok, q: c2.ids[1] }
+      })
+      await dodo(page, 400)
+      const encreHex = await page.evaluate(() => window.__encre.strokes.filter((x) => !x.deleted).at(-1).color)
+      const enc = [1, 3, 5].map((k) => parseInt(encreHex.slice(k, k + 2), 16))
+      const dRef = Math.max(...[0, 1, 2].map((k) => Math.abs(enc[k] - papier[k])))
+      const FEN2 = [250, 440, 1050, 600]
+      const imgAvant = await empreinteFen(page, FEN2)
+      const L2c = [[402, 460], [548, 460], [548, 540], [402, 540]]
+      await choisirOutil(page, 'selection')
+      await choisirModeSelection(page, 'lasso')
+      await geste(cdp, contour([...L2c, L2c[0]], 12), { type: 'pen' })
+      await frame(page, 3)
+      const r3 = await page.evaluate(() => ({ ids: window.__encre.selectionIds(), attente: window.__encre.decoupeEnAttente().map((a) => a.id) }))
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+      for (let i = 0; i < DY / 10; i++) await page.keyboard.press('Shift+ArrowDown')
+      await frame(page, 3)
+      await deselectionner(page)
+      for (let i = 0; i < 3; i++) { await page.keyboard.press('Escape'); await frame(page, 2) }
+      await dodo(page, 600)
+      const imgApres = await empreinteFen(page, FEN2)
+      const m3 = mesurerRecoupeFen(imgAvant, imgApres, papier, dRef, L2c, DY, FEN2)
+      j.cas('X2 · mineur 3 : morceau à deux composantes, lasso sur l’une : EN ATTENTE, l’autre reste', `attente [${deux.q}], rien pris entier ; perdus 0, laissés 0, gagnés 0`,
+        JSON.stringify({ ...deux, ...r3, ...m3 }),
+        deux.ok && r3.ids.length === 0 && r3.attente.includes(deux.q) && m3.encre > 500 && m3.perdus === 0 && m3.laisses === 0 && m3.gagnes === 0)
+      j.cas('X2 · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  // ═══ Y : bout TRANCHÉ (M2) et boîte d'une attente (M3) — garde 2-bis ═══
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1&coupe=exacte' })
+    try {
+      await frame(page, 4)
+      // M2 — un trait au bout TRANCHÉ net (le recette d'un morceau classique : `netCut`,
+      // `capEnd: false`, plan fourni), relu par le fichier `.encre` (la brosse y passe
+      // entière). Coupé par région dont le contour passe 5 px AU-DELÀ du bout, dans le
+      // vide qu'un embout rond aurait rempli ; un lasso sur ce vide ne prend RIEN.
+      if (process.env.DISQUE_DETAIL === '1') await page.evaluate(() => { window.__DETAIL = true })
+      // Le Stylo technique : sans effilé (`taperEnd: 0`), son bout garde tout son rayon —
+      // le Pinceau s'effile, et le vide au-delà de son bout n'était pas dans un embout rond.
+      await choisirOutil(page, 'technique')
+      await reglerTaille(page, 25)
+      await geste(cdp, segment(300, 300, 950, 300, 40, 0.6), { type: 'pen' })
+      await dodo(page, 500)
+      const ex = await exporterB64(page)
+      const { manifeste, points } = ouvrirEncre(ex.b64)
+      const t = manifeste.strokes.find((x) => x.forme === undefined && x.brush && x.brush.size === 25)
+      t.brush = { ...t.brush, netCut: true, capEnd: false, cutEndDir: [1, 0] }
+      const im = await importerB64(page, fermerEncre(manifeste, points))
+      const fin = await page.evaluate(() => {
+        const E = window.__encre
+        const s = E.strokes.filter((x) => !x.deleted).at(-1)
+        const n = s.points.length / 3
+        return { id: s.id, xFin: s.originX + s.points[(n - 1) * 3] / s.drawZoom, yFin: s.originY + s.points[(n - 1) * 3 + 1] / s.drawZoom }
+      })
+      const cam = await page.evaluate((f) => { const c = window.__encre.camera; return [c.worldToScreenX(f.xFin, f.yFin), c.worldToScreenY ? c.worldToScreenY(f.xFin, f.yFin) : null] }, fin)
+      const xb = cam[0]
+      const yb = cam[1] ?? 300
+      const cy = await page.evaluate(([id, x0, xb, y]) => {
+        const r = window.__encre.coupeExacte(id, [x0, y - 100, xb + 5, y - 100, xb + 5, y + 100, x0, y + 100], false)
+        return r.ok
+      }, [fin.id, 600, xb, yb])
+      await dodo(page, 400)
+      await choisirOutil(page, 'selection')
+      await choisirModeSelection(page, 'lasso')
+      await geste(cdp, contour([[xb + 3, yb - 20], [xb + 30, yb - 20], [xb + 30, yb + 20], [xb + 3, yb + 20], [xb + 3, yb - 20]], 12), { type: 'pen' })
+      await frame(page, 3)
+      const vide = await page.evaluate(() => ({ ids: window.__encre.selectionIds(), attente: window.__encre.decoupeEnAttente().length, ...(window.__DETAIL ? { cout: window.__encre.coutLasso(), brosse: (() => { const s = window.__encre.strokes.filter((x) => !x.deleted && x.region); return s.map((x) => ({ id: x.id, capEnd: x.brush.capEnd, netCut: x.brush.netCut, dir: x.brush.cutEndDir })) })() } : {}) }))
+      await deselectionner(page)
+      for (let i = 0; i < 3; i++) { await page.keyboard.press('Escape'); await frame(page, 2) }
+      j.cas('Y · M2 : un lasso sur le VIDE au-delà d’un bout tranché ne prend rien', 'rien pris, 0 attente',
+        JSON.stringify({ import: im?.ok, coupe: cy, bout: [Math.round(xb), Math.round(yb)], ...vide }),
+        im?.ok === true && cy === true && vide.ids.length === 0 && vide.attente === 0)
+      // M4 — un bout PLAT (cap carré, `tip: 'flat'`) : le COIN du carré au-delà du bout
+      // (0,8 r en avant, 0,8 r de côté, hors du disque d'un embout rond) EST de l'encre.
+      // Un lasso sur ce seul coin met le morceau en attente (il ne l'ignore pas).
+      const plat = structuredClone(manifeste)
+      const tp = plat.strokes.find((x) => x.forme === undefined && x.brush && x.brush.size === 25)
+      // (Le manifeste porte encore le bout tranché de M2 : rendu à un bout entier, plat.)
+      tp.brush = { ...tp.brush, tip: 'flat', capEnd: true, netCut: false }
+      delete tp.brush.cutEndDir
+      const imp = await importerB64(page, fermerEncre(plat, points))
+      const geo = await page.evaluate(() => {
+        const E = window.__encre
+        const c = E.camera
+        const s = E.strokes.filter((x) => !x.deleted).at(-1)
+        const n = s.points.length / 3
+        const w = (i) => [s.originX + s.points[i * 3] / s.drawZoom, s.originY + s.points[i * 3 + 1] / s.drawZoom]
+        const [ax, ay] = w(n - 2)
+        const [bx, by] = w(n - 1)
+        const ok = E.coupeExacte(s.id, [600, 0, c.worldToScreenX(bx, by) + 200, 0, c.worldToScreenX(bx, by) + 200, 800, 600, 800], false).ok
+        return { ok, x: c.worldToScreenX(bx, by), y: c.worldToScreenY(bx, by), tx: bx - ax, ty: by - ay, zoom: c.zoom }
+      })
+      const r25 = 12.5 * geo.zoom
+      const tl = Math.hypot(geo.tx, geo.ty) || 1
+      const [ux, uy] = [geo.tx / tl, geo.ty / tl]
+      const coin = [geo.x + ux * 0.8 * r25 - uy * 0.8 * r25, geo.y + uy * 0.8 * r25 + ux * 0.8 * r25]
+      const Lc = [[coin[0] - 1.5, coin[1] - 1.5], [coin[0] + 1.5, coin[1] - 1.5], [coin[0] + 1.5, coin[1] + 1.5], [coin[0] - 1.5, coin[1] + 1.5]]
+      await choisirOutil(page, 'selection')
+      await choisirModeSelection(page, 'lasso')
+      await geste(cdp, contour([...Lc, Lc[0]], 6), { type: 'pen' })
+      await frame(page, 3)
+      const rc = await page.evaluate(() => ({ ids: window.__encre.selectionIds(), attente: window.__encre.decoupeEnAttente().length }))
+      for (let i = 0; i < 3; i++) { await page.keyboard.press('Escape'); await frame(page, 2) }
+      j.cas('Y · M4 : un lasso sur le COIN du cap carré d’un bout plat prend le morceau (attente)', 'pris ou en attente',
+        JSON.stringify({ import: imp?.ok, coupe: geo.ok, coin: coin.map(Math.round), ...rc }),
+        imp?.ok === true && geo.ok && (rc.ids.length + rc.attente) >= 1)
+      j.cas('Y · aucune erreur de page (M2)', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1&coupe=exacte' })
+    try {
+      await frame(page, 4)
+      // M3 — la boîte d'une attente n'a qu'UNE marge : un second lasso commencé à 1,5 ×
+      // la taille sous l'encre du premier SÉLECTIONNE (il ne saisit pas la boîte).
+      await tracer(page, cdp, 300)
+      await geste(cdp, segment(720, 390, 780, 390, 8, 0.6), { type: 'pen' })
+      await dodo(page, 500)
+      const second = await page.evaluate(() => window.__encre.strokes.filter((x) => !x.deleted).at(-1).id)
+      await choisirOutil(page, 'selection')
+      await choisirModeSelection(page, 'lasso')
+      await geste(cdp, contour([[520, 250], [1000, 250], [1000, 350], [520, 350], [520, 250]], 12), { type: 'pen' })
+      await frame(page, 3)
+      const premier = await page.evaluate(() => window.__encre.decoupeEnAttente().map((a) => a.region))
+      await geste(cdp, contour([[700, 348], [800, 348], [800, 440], [700, 440], [700, 348]], 12), { type: 'pen' })
+      await frame(page, 3)
+      const r = await page.evaluate(() => ({ ids: window.__encre.selectionIds(), attente: window.__encre.decoupeEnAttente().length }))
+      j.cas('Y · M3 : un second lasso posé à 1,5 × la taille sous la première attente SÉLECTIONNE', `premier : 1 attente ; second : [${second}], 0 attente`,
+        JSON.stringify({ premier, ...r }),
+        premier.length === 1 && premier[0] === true && r.ids.length === 1 && r.ids[0] === second && r.attente === 0)
+      j.cas('Y · aucune erreur de page (M3)', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
     } finally {
       await fermer()
     }

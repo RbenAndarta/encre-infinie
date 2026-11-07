@@ -2,6 +2,7 @@ import { Matrix, RenderContainer, type Container, type Renderer } from 'pixi.js'
 import { encadrer, leverStencil, marqueursInertes } from './stencilere'
 import { ORDER_UNIT } from './order'
 import type { RegionTrait } from './types'
+import { bandesPoly, type Bandes } from './transverse'
 
 /**
  * LA COUPE EXACTE, TRANCHE 1 — LE RENDU D'UN MORCEAU À RÉGION PAR LE STENCIL
@@ -510,7 +511,7 @@ export function gardeParRegion(x: number, y: number, region: RegionTrait): boole
 /** La boîte de chaque contour, calculée une fois (le contour est immuable) : un point
  * hors d'elle est hors du contour sans lire une arête (garde tranche 2, passe 2). */
 const boites = new WeakMap<Float32Array, Float32Array>()
-function boiteDe(p: Float32Array): Float32Array {
+export function boiteDe(p: Float32Array): Float32Array {
   let b = boites.get(p)
   if (b !== undefined) return b
   b = new Float32Array([Infinity, Infinity, -Infinity, -Infinity])
@@ -524,12 +525,55 @@ function boiteDe(p: Float32Array): Float32Array {
   return b
 }
 
+/**
+ * LES BANDES D'UN CONTOUR (garde 2-bis, passe 2, majeur ; `bandesPoly`) : une fois par
+ * contour (immuable). Un test pair-impair n'y lit que les arêtes de la tranche du point
+ * — un lasso de 1 200 sommets coûtait 1 200 lectures par échantillon du juge au relâché,
+ * et autant au hit-test de la gomme. Sous `BANDES_DES` sommets, le parcours simple reste
+ * moins cher. Construites à la NAISSANCE de la région (`preparerRegion`, passe 3) — plus
+ * jamais la première fois sous la pointe de la gomme ; le cache reste le repli d'un
+ * contour posé autrement (une géométrie reposée).
+ */
+const BANDES_DES = 32
+const bandes = new WeakMap<Float32Array, Bandes>()
+function bandesDe(p: Float32Array): Bandes {
+  let bd = bandes.get(p)
+  if (bd === undefined) {
+    bd = bandesPoly(p)
+    bandes.set(p, bd)
+  }
+  return bd
+}
+
+/** Boîte et bandes de chaque maillon, calculées d'avance (à la naissance d'un morceau
+ * à région). */
+export function preparerRegion(region: RegionTrait): void {
+  for (let m: RegionTrait | undefined = region; m !== undefined; m = m.suite) {
+    boiteDe(m.poly)
+    if (m.poly.length / 2 >= BANDES_DES) bandesDe(m.poly)
+  }
+}
+
 function gardeParMaillon(x: number, y: number, region: RegionTrait): boolean {
   const p = region.poly
   const b = boiteDe(p)
   if (x < b[0]! || x > b[2]! || y < b[1]! || y > b[3]!) return !region.dedans
   const m = p.length / 2
   let n = 0
+  if (m >= BANDES_DES) {
+    const bd = bandesDe(p)
+    const k = Math.max(0, Math.min(bd.nb - 1, Math.floor((y - bd.y0) / bd.h)))
+    for (let q = bd.debut[k]!; q < bd.debut[k + 1]!; q++) {
+      const i = bd.aretes[q]!
+      const j = i === 0 ? m - 1 : i - 1
+      const xi = p[i * 2]!
+      const yi = p[i * 2 + 1]!
+      const xj = p[j * 2]!
+      const yj = p[j * 2 + 1]!
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) n++
+    }
+    return (n % 2 === 1) === region.dedans
+  }
   for (let i = 0, j = m - 1; i < m; j = i++) {
     const xi = p[i * 2]!
     const yi = p[i * 2 + 1]!

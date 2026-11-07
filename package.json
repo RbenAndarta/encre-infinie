@@ -58,6 +58,7 @@
     "banc:a39-moteur": "node bancs/banc-a39-moteur.mjs",
     "banc:coupe-exacte": "node bancs/banc-coupe-exacte.mjs",
     "banc:coupe-disque": "node bancs/banc-coupe-disque.mjs",
+    "banc:coupe-cout": "node bancs/banc-coupe-cout.mjs",
     "banc:paume": "node bancs/banc-paume.mjs",
     "banc:paume-variantes": "node bancs/banc-paume-variantes.mjs",
     "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs",
