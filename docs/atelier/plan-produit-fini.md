@@ -21,11 +21,11 @@ de route : modules mélangés) — toujours depuis un worktree figé.
 
 | # | Chantier | État |
 |---|---|---|
-| A1 | Calque-image T4 — la photo dans le champ lointain | en cours (agent t4) |
+| A1 | Calque-image T4 — la photo dans le champ lointain | FAIT (5c1ef12) ; T5 cd0407e, T6 e10bd01, A91, A92 faits ; T7 en cours |
 | A2 | Calque-image T5 — le geste d'insertion (Actions › Ajouter, dépôt, ⌘V) | après T4 |
-| A3 | A89b — ordre entre champs de nœud (régime exact) | en cours (agent a89b) |
+| A3 | A89b — ordre entre champs de nœud (régime exact) | FAIT (3206932) ; A90 FAIT (4da83ae) ; garde tuiles 21d0127 |
 | A4 | A39 — mesure dans le moteur, puis remède borné OU coupe exacte (R4-slots, `conception-coupe-exacte.md` § 9, tranches 1-6) — ferme aussi A84 tranche 2 | en cours (agent a39) |
-| A5 | ColorDrop T4 (patch rangé `docs/atelier/en-attente/` + 4 points de la garde) puis T5-T9 | |
+| A5 | ColorDrop T4 (patch rangé `docs/atelier/en-attente/` + 4 points de la garde) puis T5-T9 | T4 FAIT (7ea3e98, 07/11 : geste + persistance, 9 passes de garde) ; T5-T9 ensuite |
 | A6 | P1 — encre sous la pointe dès la 1re image | |
 | A7 | Calque-image T6 transformer, T7 export, T8 calquer (référence flottante), T9 aplatir | |
 | A8 | Interface : Sélection et Transformation à deux étages → Galerie plein écran → Texte → Guides → Ajustements → onglets d'Actions à icônes → QuickMenu → toast en pilule → Infos du canvas → Contrôles gestuels | |
@@ -68,3 +68,5 @@ merge et mise en ligne SUR SON FEU VERT.
   « joués en vrai Chrome » (critère § 6 bis-2) pour l'image. A90 NON reproduit par ce geste : mes WheelEvent
   synthétiques ont été lus comme un PAN de trackpad (24 000 px) — piège de banc noté ; A90 reste jugé par l'agent
   (molette CDP).
+- Dette de banc (07/11) : `ordre-champs` V instable (un carré sur 96 à la limite de tolérance, rouge aussi sur e10bd01
+  sans le diff en cause) — à rendre déterministe comme L/V l'ont été (grille), ou seuil sur la forme.
