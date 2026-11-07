@@ -24249,12 +24249,22 @@ const sondeColorDrop = {
  * translucide plus ancien). `delaiMs` n'est pas un sabotage mais un RACCOURCI :
  * le délai d'abandon (`null` : `COLORDROP_DELAI_MS`), pour qu'un banc le joue sans
  * attendre 30 s — le Worker muet, lui, est simulé par le banc (il retient la
- * graine au `postMessage`). */
-const sabotageColorDrop: { sansMediane: boolean; sansAplats: boolean; sansPorte: boolean; delaiMs: number | null } = {
+ * graine au `postMessage`). `reponseLourdeMs` ALOURDIT chaque réponse du Worker au
+ * fil principal d'autant de ms (une attente active DANS la mesure) : la
+ * contre-preuve de « réponse ≤ 8,33 ms » — un instrument qui ne rougit pas sous
+ * une réponse lourde ne mesure rien. */
+const sabotageColorDrop: {
+  sansMediane: boolean
+  sansAplats: boolean
+  sansPorte: boolean
+  delaiMs: number | null
+  reponseLourdeMs: number
+} = {
   sansMediane: false,
   sansAplats: false,
   sansPorte: false,
   delaiMs: null,
+  reponseLourdeMs: 0,
 }
 
 const goutteGfx = new Graphics()
@@ -24983,6 +24993,8 @@ function finirCreneau(seuil: number, delta: number, ids: Uint32Array, max: numbe
  * périmée (ou d'un geste fini) est jetée sans un mot. */
 function recevoirColorDrop(m: ReponseCarte): void {
   const t0 = performance.now()
+  // le SABOTAGE du banc (jamais en production, 0) : une réponse lourde
+  if (sabotageColorDrop.reponseLourdeMs > 0) while (performance.now() - t0 < sabotageColorDrop.reponseLourdeMs) { /* attente active */ }
   const g = colorDrop
   if (m.type === 'erreur') {
     console.warn(`[encre] pot de peinture : erreur du calcul — ${m.message}`)
@@ -41283,11 +41295,12 @@ app.ticker.add(
   },
   /** Les sabotages du banc (contre-preuves) et le délai raccourci, remis à
    * faux par le banc. */
-  colorDropSabotage: (o: { sansMediane?: boolean; sansAplats?: boolean; sansPorte?: boolean; delaiMs?: number }) => {
+  colorDropSabotage: (o: { sansMediane?: boolean; sansAplats?: boolean; sansPorte?: boolean; delaiMs?: number; reponseLourdeMs?: number }) => {
     sabotageColorDrop.sansMediane = o.sansMediane === true
     sabotageColorDrop.sansAplats = o.sansAplats === true
     sabotageColorDrop.sansPorte = o.sansPorte === true
     sabotageColorDrop.delaiMs = typeof o.delaiMs === 'number' && o.delaiMs > 0 ? o.delaiMs : null
+    sabotageColorDrop.reponseLourdeMs = typeof o.reponseLourdeMs === 'number' && o.reponseLourdeMs > 0 ? o.reponseLourdeMs : 0
     return { ...sabotageColorDrop }
   },
   /**
