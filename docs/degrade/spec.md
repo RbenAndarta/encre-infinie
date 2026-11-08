@@ -552,7 +552,8 @@ Défaut des arrêts : primaire → secondaire, opaques (`palette.ts:857-860`, `:
 
 ### 5.4 Arrêts et bibliothèque
 
-- Deux pistes, 12 arrêts au plus chacune, sur la ligne de la toile ET sur la barre C3 (la précision : 640 px) ; la
+- Deux pistes, 12 arrêts au plus chacune, sur la ligne de la toile ET sur la barre C3 (la précision : 640 px) — la
+  piste d'OPACITÉ repliée par défaut derrière « Opacité » (Q9, tranchée) ; la
   barre reprend `majBande`/`saisirBande` (`ajust.ts:3590`, `:3687`) étendus d'une piste d'opacité, PAS une copie.
 - « Inverser » : t → 1 − t sur les deux pistes. « Opacité » : multiplie tous les arrêts d'opacité.
 - **Bibliothèque de dégradés** partagée avec la Carte de dégradé : les 8 préréglages (`ajust.ts:732`), plus les
@@ -666,6 +667,7 @@ l'ordre décide (n°137), moyenne par blocs 4 × 4 contre le tramage.
 | ↳ *découpe (07/11, validée)* | **G1a-1** : mesh + shader, bande opaque, `horsChamp` (prédicat `degradeAuMesh`), composite exigé, sélection, loupe en RÉGIME DIRECT (sommets ancrés, C + J·ancre en f64) ; au-delà de \|AB\| écran > 2²⁰ px, repli UNI au premier arrêt, compté (`degradeRendu().horsRegime`). **G1a-2** : l'évaluation ANCRÉE (§ 3.4 — t relatif au centre de l'écran, arrêts et bords de période dépliés sur la vue, 16 places, débordement → uni nommé), ×10⁹ → ×10²⁰, étage ; le centre d'un angulaire depuis > 48 bits attend la géométrie exacte de l'aplat (dette T9 du pot de peinture) | | G1a-1 : `banc:degrade-rendu` (oracle ×1, ×10³, 30°, legacy ; arrêt dur ≤ 0,5 px ; repli hors régime ; 24 paires ; gomme ; undo sans fondu ; sélection ; 1 calque ≡ 2 ; corpus) · sabotage « laissé au champ » |
 | **G1b** — flux, Alpha Lock | translucide dans le flux (`attacherDoux` généralisé), `couperFlux` pour tout dégradé aux TROIS écrivains, blend `alpha-lock`, `notifyLockedContent` | S-M | `banc:degrade-translucide` : dégradé translucide entre surligneurs, 24 paires consécutives (leçon n°42) ; Arranger d'un dégradé sous trois surligneurs (leçon n°180) ; undo → blanc → redo identique (n°41) ; Alpha Lock : 0 pixel hors de l'encre, encre plus ancienne teintée, plus récente non · sabotage « pas de coupure » → un surligneur plus ancien passe dessus · rouge : un translucide mal ordonné |
 | **G2** — champ lointain | `dessinerDegrade` hors lot (mécanisme partagé avec calque-image T4), stencil A44, profondeur de rang, alpha de calque, petits en couleur moyenne, 32 passes / tuile | M | `banc:degrade-lointain` (+ `banc:tuiles-calques` étendu) : peinture dense (24 000 traits) + 50 dégradés, dézoom ×1 → ×10⁻³ en planche-contact sans trou ni flash (n°32) ; bascule mesh ↔ tuile ≤ 2/255 de moyenne sur le dégradé (n°14) ; dégradé sous Alpha Lock exact en tuile ; passes par tuile ≤ plafond ; pic mémoire tenu · sabotage « stencil non posé » → le dégradé déborde de l'encre · rouge : le dégradé disparaît au dézoom |
+| ↳ *G3a (08/11)* | le MODE et la SÉANCE, cible « La vue » : `degrade/geste.ts` (machine fermé/ouvert/séance, poignées en unités du nœud, ⇧ 15°, overlay par `trace.ts`), l'hôte de `main.ts` (zone = la vue + 32 px, aperçu RECHARGÉ dans les meshes du calque actif, Terminé = UN pas `add`), bande C1 minimale, G / menu Outils / QuickMenu derrière Expérimental, R7 (ouvrir le dégradé applique l'ajustement ; ouvrir un ajustement termine le dégradé ; refus nommé sous un bloc de texte) | | `banc:degrade-geste` : drapeau ; A et B à ±0,5 px à ×1, ×10⁹, ×10²⁰ (zone ±1 px) ; aperçu vivant ; un pas ; Échap ; ⇧ ; poignées ; molette pendant le glisser ; sorties (⌘Z, outil, ajustement, labo coupé) ; pincement (séance annulée, poignée rendue) ; calque actif supprimé en séance ; Alpha Lock du calque ; `degradeSaisir` fermé ≤ 50 ns ; overlay borné · contre-preuves « A collée à l'écran » (molette) et « unités de racine » (MESURÉ : la caméra garde A et B à 10⁻³ px en racine, elle tombe par le nœud seulement) |
 | **G3 ✋** — le geste | mode, entrées, `degradeSaisir`, séance (copie, discipline `dragging`), A→B vivant, ⇧, cibles et bande C1/C2, panneau C3 minimal (formes, étendue, inverser, Terminé/Annuler), croix au tap, overlay borné, nœud de l'aplat, chevrons | M-L | `banc:degrade-geste` (harnais de l'atelier, cadence de main) : A et B à ±0,5 px de la pointe à ×1, ×10⁹, ×10²⁰ ; Échap → rien au document ni à l'historique ; Terminé → UN pas ; la sélection survit à l'entrée et à la sortie ; second doigt : la vue bouge, pas les poignées ; overlays bornés ×1 → ×10³⁰⁸ (`banc-overlays-zoom.mjs`) ; p95 ≤ 8,33 ms en glissant une poignée sur le document dense · sabotage « poignée en unités de racine » → A décollé de la pointe à ×10²⁰ · rouge : aucun mode |
 | **G4 ✋** — arrêts, bibliothèque | deux pistes sur la ligne et la barre, ajout / glisser / retrait (les deux gestes), sélecteur ciblé par identité, pipette d'arrêt, Opacité, Classique/Perceptuel, bibliothèque partagée + perso | M | `banc:degrade-arrets` : plafond de 12 nommé ; arrêt retiré ; opacité 0 au milieu → le papier exactement où l'oracle le dit ; préréglage choisi sous un sélecteur ouvert → aucune mauvaise pastille recolorée ; bibliothèque écrite ET relue, les deux valeurs de chaque booléen (n°80) ; bancs de la Carte de dégradé verts · rouge : pas de piste d'opacité |
 | **G5 ✋** — ré-édition, objets | « Modifier le dégradé », uni ↔ dégradé, transport par transformer / Distort, recolorer épargne, ajustements aux arrêts (`batch`), ColorDrop sur un aplat dégradé (si T4 est là) | M | `banc:degrade-objet` : un pas par séance ; rotation 30° et échelle ×2 en X → repère et ellipse = oracle, poignées à 0,1 px ; 50 transformations ≡ la transformation nette (≤ 1/255) ; Distort → jacobienne + message ; TSL sur un calque à dégradés → arrêts transformés, un pas · rouge : pas de ré-édition |
@@ -718,6 +720,18 @@ Si ColorDrop T2 tarde, G0 ne peut pas partir seul (le dégradé EST un aplat) ; 
 ---
 
 ## 10. Questions de goût pour Reda (jamais tranchées seul ; défaut proposé entre crochets)
+
+**TRANCHÉES (lead, 08/11, mandat « lead total » de Reda ; consignées au commit de G3a)** :
+- **Q16 (nouvelle) — le drapeau** : G3 et G4 restent derrière **Expérimental** (`labo=1` ou Préférences) jusqu'à G5 —
+  sans lui, aucune entrée (menu, G, QuickMenu atténué) ; banc de garde « sans labo, aucune entrée, G inerte »
+  (`banc:degrade-geste`, cas D). C'est ce qui tient « G3 n'atteint pas 4180 avant G5 » sans branche parallèle.
+- **Q3** : couleur COURANTE → couleur PRÉCÉDENTE (celle que l'appui long sur la pastille reprendrait, T11b ; la
+  secondaire si l'historique est vide), opaques — l'analogue de la pastille coupée en deux de Procreate.
+- **Q9** : piste d'opacité REPLIÉE derrière « Opacité » (la Gradient Map de Procreate n'en a pas) — § 5.4 corrigé.
+- **Q13** : pas de ⌥ en V1.
+- **Alpha Lock du calque (garde de G3a)** : comme Procreate, un dégradé posé sur un calque en Alpha Lock naît
+  VERROUILLÉ (`alphaLocked` = le verrou du calque, capturé à TERMINÉ — un trait le capture au posé, à noter pour la ré-édition de G5) ; l'aperçu se mélange de même.
+- **Q1, Q2, Q4 à Q8, Q10 à Q12, Q14, Q15** : les défauts entre crochets ci-dessous.
 
 - **Q1 — Où vit l'outil** : [Ajustements → Dégradé, avec G et le QuickMenu, là où Procreate range Liquify et Clone] ;
   ou un 11ᵉ bouton de la barre haute (contre la parité P6) ; ou, en plus après ColorDrop T4, un onglet « Dégradés » du

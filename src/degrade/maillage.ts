@@ -548,6 +548,21 @@ function initialiser(u: Uniformes, p: PeintureDegrade, cle: object, dx: number, 
   return e
 }
 
+/**
+ * RECHARGE un mesh de dégradé EXISTANT — sa géométrie (les tampons remplacés, aucun
+ * objet GPU neuf) et sa peinture (uniformes ré-initialisés, régime de la mémoire de
+ * `cle`) : le poste des tuiles (G2a) et l'APERÇU du geste (G3a), qui changent à
+ * chaque frame de séance sans allouer de shader ni de géométrie.
+ */
+export function rechargerMaillageDegrade(m: MeshSimple, positions: Float32Array, indices: Uint32Array, p: PeintureDegrade, cle: object): void {
+  const e = ETATS.get(m)
+  if (e === undefined) return
+  const g = m.geometry as unknown as GeometrieMaison
+  g.getBuffer('aPosition').data = positions
+  g.indexBuffer.data = indices
+  ETATS.set(m, initialiser(e.u, p, cle, 0, 0))
+}
+
 /** LE RÉGIME DIRECT : arrêts ABSOLUS, étendue au shader, t depuis la position locale. */
 function ecrireDirect(e: EtatDegrade): void {
   const u = e.u
@@ -910,13 +925,8 @@ export class PosteDegrade {
       this.mesh = construire(positions, indices, p, 0, {}, 0, 0, true, false)
       return this.mesh
     }
-    const m = this.mesh
-    const g = m.geometry as unknown as GeometrieMaison
-    g.getBuffer('aPosition').data = positions
-    g.indexBuffer.data = indices
-    const ancien = ETATS.get(m)!
-    ETATS.set(m, initialiser(ancien.u, p, {}, 0, 0))
-    return m
+    rechargerMaillageDegrade(this.mesh, positions, indices, p, {})
+    return this.mesh
   }
 }
 

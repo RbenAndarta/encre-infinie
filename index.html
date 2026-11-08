@@ -5310,6 +5310,39 @@
       /* LA BARRE DU MODE. En HAUT (le plan : « barre de valeur en haut avec le
          % en direct »), sous la barre d'outils, centrée. `display: none` au
          repos : le mode se voit ou n'existe pas. */
+      #degrade-barre {
+        position: fixed;
+        top: var(--voie-haute, 52px);
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 56;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 36px;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 0 12px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        color: var(--texte);
+        font-size: 0.75rem;
+        white-space: nowrap;
+      }
+      #degrade-barre .ui-lecture {
+        color: var(--texte-doux);
+      }
+      #degrade-barre[hidden] {
+        display: none;
+      }
+      #degrade-barre .dg-glyphe {
+        font-size: 16px;
+      }
+      #degrade-barre .pastille:not(:disabled) {
+        background: var(--accent, #2f7cf6);
+        color: #fff;
+      }
       #ajust-barre {
         position: fixed;
         top: var(--voie-haute, 52px);
@@ -7391,8 +7424,27 @@
         <button id="ajust-glitch" class="pop-action" title="Corruption de signal — Artifact, Wave, Signal, Diverge">
           Glitch
         </button>
+        <!-- OUTILS (dégradé G3a) — le quatrième groupe du handbook, avec les futurs
+             Liquéfier et Cloner. Caché hors du drapeau Expérimental jusqu'à G5. -->
+        <div id="ajust-outils" hidden>
+          <hr class="exp-sep" />
+          <h3 class="ui-titre">Outils</h3>
+          <button id="ajust-degrade" class="pop-action" hidden title="Glisser sur la toile pose un dégradé de A vers B (G) — ⏎ Terminé, Échap Annuler">
+            Dégradé
+          </button>
+        </div>
         <div class="ui-lecture">Calque actif · Échap : annuler</div>
       </div>
+    </div>
+    <!-- LA BANDE DU DÉGRADÉ (G3a, spec § 5.2 : C1) — un mode, donc nommé, avec
+         ses deux sorties sous les yeux (règle UX de Reda). -->
+    <div id="degrade-barre" role="toolbar" aria-label="Dégradé" hidden>
+      <span class="dg-glyphe" aria-hidden="true">◐</span>
+      <b>Dégradé</b>
+      <span>Linéaire · Vue</span>
+      <span id="degrade-etat" class="ui-lecture"></span>
+      <button id="degrade-annuler" class="sobre">Annuler</button>
+      <button id="degrade-termine" class="sobre pastille" disabled>Terminé</button>
     </div>
     <!-- LA BARRE DU MODE (vague 9, T1). On ENTRE dans un mode, donc il est
          nommé, sa portée est écrite, sa valeur se lit en direct et ses sorties

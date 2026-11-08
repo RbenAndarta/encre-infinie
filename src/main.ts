@@ -395,7 +395,26 @@ import {
   reinitialiserNavigationPrefs,
   setPleinEcran,
   sortirPleinEcran,
+  experimentalActif,
 } from './prefs'
+import {
+  annulerSeanceDegrade,
+  basculerDegrade,
+  degradeAbandonnerSaisie,
+  degradeAnnulerTout,
+  degradeFrame,
+  degradeSaisir,
+  degradeTerminerImplicite,
+  echapDegrade,
+  installerGesteDegrade,
+  modeDegrade,
+  ouvrirDegrade,
+  sabotageGeste,
+  sondeGesteDegrade,
+  terminerDegrade,
+  type ModeDegrade,
+  type SeanceDegrade,
+} from './degrade/geste'
 import { ACCENT_GPU, apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
 import { gestesSelfTest, tapVers } from './gestes'
 import { fermerMenuStudio, installStudio, isCourbeDragging, saboterGardeClavier, studioGardeClavier, toggleStudio } from './brushstudio'
@@ -560,8 +579,8 @@ import {
   type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
-import { evaluer as evaluerDegrade, normaliserDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
-import { compilerProgrammesEnFond, construireMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
+import { evaluer as evaluerDegrade, normaliserDegrade, repereDepuisAB, type PeintureDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
+import { compilerProgrammesEnFond, construireMaillageDegrade, rechargerMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
 import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
   FORME_APLAT,
@@ -9053,8 +9072,187 @@ const cutGfx = new Graphics()
  * position (`__encre.surcouches`).
  */
 const groupeSurcouches = new Container({ isRenderGroup: true, label: 'surcouches' })
-groupeSurcouches.addChild(guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
+/** Les poignées et la ligne A→B du DÉGRADÉ (G3a) — une surcouche d'OUTIL, comme le
+ * texte : hors des chunks, des tuiles, des vignettes et de l'export. */
+const degradeGfx = new Graphics()
+groupeSurcouches.addChild(guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, degradeGfx)
 app.stage.addChild(groupeSurcouches)
+
+/**
+ * ═══════════ LE GESTE DU DÉGRADÉ (G3a, spec § 5) — L'HÔTE ═══════════
+ *
+ * Le module (`degrade/geste.ts`) tient le mode, la séance et les poignées ; l'hôte
+ * sait la ZONE (la vue + 32 px, en unités du nœud de la séance, un rectangle tourné
+ * exact — cible « La vue », § 4.1), la peinture (couleur courante → précédente,
+ * opaques : Q3), l'aperçu dans la scène et la pose au document. Derrière le drapeau
+ * EXPÉRIMENTAL jusqu'à G5 (Q16) : sans lui, aucune entrée ne l'ouvre.
+ *
+ * L'APERÇU : un mesh de dégradé (le shader de G1a) dans les meshes du calque ACTIF,
+ * à l'ère de tête (au-dessus de son encre, comme le sera l'aplat posé), sans
+ * profondeur ; RECHARGÉ à chaque changement (A, B ou la vue), jamais reconstruit :
+ * pas d'allocation de shader ni de géométrie par frame.
+ */
+let apercuDegrade: MeshSimple | null = null
+const cleApercuDegrade = {}
+const ANNEAU_VUE = new Float32Array(8)
+const INDICES_QUAD = Uint32Array.of(0, 1, 2, 0, 2, 3)
+/** Les quatre coins de la vue + 32 px (px d'écran), réécrits à chaque appel : aucun
+ * tableau alloué par frame de séance. */
+const COINS_VUE_DEGRADE = new Float64Array(8)
+/** La zone « La vue » de la séance : les quatre coins de l'écran + 32 px, en px de
+ * dessin relatifs à A. Faux si le nœud est injoignable. */
+function zoneVueDegrade(s: SeanceDegrade, sortie: Float32Array): boolean {
+  const W = camera.viewW
+  const H = camera.viewH
+  const coins = COINS_VUE_DEGRADE
+  coins[0] = -32
+  coins[1] = -32
+  coins[2] = W + 32
+  coins[3] = -32
+  coins[4] = W + 32
+  coins[5] = H + 32
+  coins[6] = -32
+  coins[7] = H + 32
+  for (let k = 0; k < 4; k++) {
+    if (!camera.ecranVersNoeud(coins[2 * k]!, coins[2 * k + 1]!, s.nd)) return false
+    sortie[2 * k] = (camera.ptX - s.ax) * s.drawZoom
+    sortie[2 * k + 1] = (camera.ptY - s.ay) * s.drawZoom
+  }
+  return true
+}
+/** La peinture de la séance : A à l'origine, B en px de dessin ; courante → précédente. */
+function peintureSeanceDegrade(s: SeanceDegrade): PeintureDegrade | null {
+  const bx = (s.bx - s.ax) * s.drawZoom
+  const by = (s.by - s.ay) * s.drawZoom
+  // A ≡ B (un tap) : un repère singulier — pas de peinture, pas d'aperçu.
+  if (!(Math.hypot(bx, by) > 1e-9)) return null
+  const n = normaliserDegrade({
+    genre: 'degrade', forme: 'lineaire', repere: repereDepuisAB(0, 0, bx, by), etendue: 'prolonger', espace: 'srgb', role: 'peindre',
+    couleurs: [{ t: 0, hex: currentColor }, { t: 1, hex: paletteApi.getPrecedente() }],
+    opacites: [{ t: 0, a: 1 }],
+  })
+  return n.ok ? n.peinture : null
+}
+installerGesteDegrade({
+  camera,
+  nd: () => ndNaissance(),
+  overlay: degradeGfx,
+  apercu: (s) => {
+    /**
+     * L'APERÇU DÉTRUIT SOUS LA SÉANCE (garde G3a, défaut 2) : supprimer ou fusionner
+     * le calque actif détruit son conteneur de meshes, et l'aperçu avec lui. Un mesh
+     * détruit ne se recharge ni ne se détruit deux fois : oublié, il est reconstruit
+     * dans les meshes du NOUVEAU calque actif à la frame suivante.
+     */
+    if (apercuDegrade !== null && apercuDegrade.destroyed) apercuDegrade = null
+    if (s === null) {
+      if (apercuDegrade !== null) {
+        apercuDegrade.removeFromParent()
+        detruireMeshGrain(apercuDegrade)
+        apercuDegrade = null
+      }
+      camera.dirty = true
+      return
+    }
+    const p = peintureSeanceDegrade(s)
+    if (p === null || !zoneVueDegrade(s, ANNEAU_VUE)) {
+      if (apercuDegrade !== null) apercuDegrade.visible = false
+      return
+    }
+    if (apercuDegrade === null) {
+      apercuDegrade = construireMaillageDegrade(ANNEAU_VUE.slice(), INDICES_QUAD, p, 0, cleApercuDegrade)
+      apercuDegrade.state.depthTest = false
+      apercuDegrade.state.depthMask = false
+    } else rechargerMaillageDegrade(apercuDegrade, ANNEAU_VUE.slice(), INDICES_QUAD, p, cleApercuDegrade)
+    const m = apercuDegrade
+    // ALPHA LOCK du calque (décision du lead, comme Procreate) : l'aplat naît verrouillé,
+    // comme un trait ; l'aperçu se mélange déjà comme lui (le calque verrouillé exige
+    // le composite par sa structure, `syncMode`).
+    ;(m as unknown as { blendMode: string }).blendMode = stack.active.alphaLock === true ? 'alpha-lock' : 'inherit'
+    m.visible = true
+    m.zIndex = nextOrder + 1
+    const hoteMeshes = stack.meshHostFor(stack.activeId, stack.ereDeTete(stack.activeId))
+    if (m.parent !== hoteMeshes) hoteMeshes.addChild(m)
+    placerMeshTrait(m, s.ax, s.ay, s.drawZoom, s.nd)
+    poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
+    camera.dirty = true
+  },
+  poser: (s) => {
+    const p = peintureSeanceDegrade(s)
+    if (p === null) return
+    const layerId = stack.activeId
+    if (stack.isLocked(layerId)) {
+      toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
+      return
+    }
+    const anneaux = new Float32Array(8)
+    if (!zoneVueDegrade(s, anneaux)) return
+    // Sous Alpha Lock, l'aplat naît VERROUILLÉ (« capturé au tracé », comme un trait).
+    const verrou = stack.active.alphaLock === true
+    const rec = addAplat(anneaux, Uint32Array.of(0, 4), p, s.ax, s.ay, s.drawZoom, p.couleurs[0]!.hex, layerId, s.nd, verrou)
+    if (verrou) stack.notifyLockedContent()
+    enrolerTrait(rec)
+    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+    history.push({ type: 'add', id: rec.id })
+    persist.markDirty(rec.id)
+    persist.preparerGenres()
+    stack.touch(layerId)
+    camera.dirty = true
+  },
+  refusOuverture: () =>
+    gestureActive()
+      ? 'Termine le geste avant d’ouvrir le dégradé'
+      : texteActif()
+        ? 'Termine ton bloc de texte (Terminé ou Échap) avant d’ouvrir le dégradé'
+        : null,
+  toast: (m) => toast(m),
+  fermerAutresModes: () => {
+    // R7 : un seul mode qui tient le posé — le réglage en cours est APPLIQUÉ
+    // (Terminé implicite), comme Procreate valide une transformation au
+    // changement d'outil.
+    if (ajustActif()) fermerAjust(true)
+    // L'écran d'édition des guides aussi (il prend le posé) : refermé, sans rien perdre.
+    if (document.getElementById('guides')?.classList.contains('ouvert') === true) togglePopover(null, false)
+  },
+  barre: (mode: ModeDegrade) => {
+    const b = document.getElementById('degrade-barre')
+    if (b !== null) b.hidden = mode === 'ferme'
+    const etat = document.getElementById('degrade-etat')
+    if (etat !== null) etat.textContent = mode === 'seance' ? 'Glisse A ou B · ⏎ Terminé' : 'Glisse sur la toile, de A vers B'
+    const fin = document.getElementById('degrade-termine') as HTMLButtonElement | null
+    if (fin !== null) fin.disabled = mode !== 'seance'
+    camera.dirty = true
+  },
+})
+/** L'entrée du menu Ajustements (groupe Outils) : VISIBLE seulement sous le drapeau
+ * Expérimental (Q16), relue à chaque changement du réglage. */
+{
+  const entree = document.getElementById('ajust-degrade')
+  const groupe = document.getElementById('ajust-outils')
+  const montrer = (): void => {
+    const v = experimentalActif()
+    if (entree !== null) entree.hidden = !v
+    if (groupe !== null) groupe.hidden = !v
+    // Le labo COUPÉ pendant le mode (R7) : Terminé implicite, puis le mode se ferme —
+    // aucun mode ouvert dont l'entrée n'existe plus.
+    if (!v) degradeTerminerImplicite()
+  }
+  montrer()
+  onExperimental(montrer)
+  // R7 : l'écran d'édition des GUIDES prend le posé (`guidesSaisir`) — l'ouvrir termine
+  // le dégradé, qui le tiendrait sinon devant lui.
+  onPopoverChange(() => {
+    if (modeDegrade() !== 'ferme' && document.getElementById('guides')?.classList.contains('ouvert') === true) degradeTerminerImplicite()
+  })
+  entree?.addEventListener('click', () => {
+    togglePopover(null, false)
+    if (experimentalActif()) ouvrirDegrade()
+  })
+  document.getElementById('degrade-termine')?.addEventListener('click', () => terminerDegrade())
+  document.getElementById('degrade-annuler')?.addEventListener('click', () => {
+    if (!annulerSeanceDegrade()) degradeTerminerImplicite()
+  })
+}
 
 /**
  * MÉMO DE LA FRONTIÈRE (vague 6, tranche 2a) — ce que `lassoGfx` contient
@@ -10420,6 +10618,8 @@ const shellHooks: ShellHooks = {
     // sélection au doigt, second doigt sur « Annuler » → le pas de découpe
     // était dépilé sous le geste, qui continuait sur des morceaux supprimés.
     onUndo: () => {
+      // ⌘Z PENDANT une séance de dégradé = Annuler la séance (G3a) — rien du document.
+      if (annulerSeanceDegrade()) return true
       if (ajustGele()) return false
       if (gestureActive()) {
         toast('Terminez le trait pour annuler')
@@ -10439,6 +10639,7 @@ const shellHooks: ShellHooks = {
       return true
     },
     onRedo: () => {
+      if (modeDegrade() === 'seance') return false
       if (ajustGele()) return false
       if (gestureActive()) {
         toast('Terminez le trait pour rétablir')
@@ -10500,6 +10701,8 @@ tools.install(() => {
   // Un OUTIL qui change (garde T5) : compté s'il ne vient pas d'une insertion.
   if (tools.tool !== dernierOutilVu) {
     if (dernierOutilVu !== null && !parInsertion) changementsOutil++
+    // Le DÉGRADÉ : changer d'outil = Terminé implicite, puis le mode se ferme (G3a).
+    if (dernierOutilVu !== null) degradeTerminerImplicite()
     dernierOutilVu = tools.tool
     // choisir un outil SORT de « Continuer à remplir » (T6, spec § 1.5) —
     // `continuerRemplir` est déclaré en tête de module (leçon n°11)
@@ -11996,6 +12199,9 @@ function abandonGeste(): void {
   // Le second doigt emporte aussi la pipette au maintien (T11d) : on ne vise
   // pas en commençant un pan.
   finPipetteTenue(false)
+  // ET LA SAISIE DU DÉGRADÉ (garde G3a) : la séance que le premier doigt venait de
+  // créer est annulée, la poignée qu'il tirait revient à sa place.
+  degradeAbandonnerSaisie()
   if (gestureActive()) abortGestures(true)
 }
 
@@ -27406,6 +27612,15 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
   /**
+   * LE DÉGRADÉ (G3a) — un mode qui tient le posé, comme l'ajustement (R7 : un seul
+   * ouvert à la fois). Fermé : une comparaison de chaîne, rien d'autre (mesuré au
+   * banc : `__encre.degradeSaisirCout`).
+   */
+  if (degradeSaisir(e)) {
+    e.preventDefault()
+    return
+  }
+  /**
    * LE MODE TEXTE (8.7) ensuite — et devant les nœuds du guide. C'est
    * l'exigence d'étanchéité de sa tranche : tant qu'un bloc est en saisie, un
    * posé ne pose JAMAIS de trait. `texteSaisir` rend donc toujours vrai quand
@@ -33870,6 +34085,9 @@ app.ticker.add(() => {
     shiftTexte(shift.dx, shift.dy)
   }
   const t1 = performance.now()
+  // Le dégradé en séance (G3a) : le pointeur noté s'applique, l'aperçu et les
+  // poignées suivent — y compris quand seule la vue a bougé. Fermé : une comparaison.
+  degradeFrame(camera.dirty)
   if (camera.dirty) {
     refreshVisible()
     layoutMounted()
@@ -35581,6 +35799,8 @@ function viderDocument(): number[] {
   aplatsVivants = 0
   degradesDuDoc.clear()
   majCompositeImages()
+  // Une séance de dégradé appartenait à l'ANCIEN document : annulée, rien n'est posé.
+  degradeAnnulerTout()
   douxVivants = 0
   mounted = []
   mountQueue.length = 0
@@ -36711,12 +36931,15 @@ installAjust({
    * FAUX — et les deux modes se tiendraient mutuellement la sortie. Un mode
    * dont la sortie affichée ne fonctionne pas est pire qu'un mode fermé.
    */
-  refusDOuverture: () =>
-    gestureActive()
+  refusDOuverture: () => {
+    // R7 (G3a) : ouvrir un ajustement TERMINE le dégradé (Terminé implicite).
+    degradeTerminerImplicite()
+    return gestureActive()
       ? 'Termine le geste avant d’ouvrir un ajustement'
       : texteActif()
         ? 'Termine ton bloc de texte (Terminé ou Échap) avant d’ouvrir un ajustement'
-        : null,
+        : null
+  },
   toast,
   /**
    * LA CIBLE, prouvée sur le DOCUMENT et non sur le champ de chunks (leçon
@@ -39049,7 +39272,11 @@ installStudio(tools, {
   grainTailleAuRepos: () => grainTailleAuRepos(),
   // Le Studio est un panneau PLEIN ÉCRAN : il fait place nette, compagnon
   // détaché compris (`false` = ne pas garder les flottants).
-  closePopovers: () => togglePopover(null, false),
+  closePopovers: () => {
+    // Appelé à l'OUVERTURE du Studio : R7, le dégradé ouvert est terminé (implicite).
+    degradeTerminerImplicite()
+    togglePopover(null, false)
+  },
   // Le fond du bloc d'essai (UI-2) : le PAPIER DU DOCUMENT, lu à l'ouverture.
   papier: () => stack.background.color,
 })
@@ -39161,6 +39388,8 @@ const QUICK_ACTIONS: QuickAction[] = [
   { id: 'undo', label: '↶ Annuler', hint: 'Annuler', run: () => void shellHooks.onUndo(), actif: () => history.canUndo() },
   { id: 'redo', label: '↷ Rétablir', hint: 'Rétablir', run: () => void shellHooks.onRedo(), actif: () => history.canRedo() },
   { id: 'pipette', label: '⊙ Pipette', hint: 'Armer la pipette', run: () => setPipette(!pipetteArmed) },
+  // Le DÉGRADÉ (G3a) : atténué hors du drapeau Expérimental (Q16).
+  { id: 'degrade', label: '◐ Dégradé', hint: 'Dégradé (G)', run: () => { if (experimentalActif()) ouvrirDegrade() }, actif: () => experimentalActif() },
   {
     id: 'lock',
     label: '⇔ Épaisseur',
@@ -39401,6 +39630,21 @@ window.addEventListener('keydown', (e) => {
     }
     if (!dansUnChamp(e)) return
   }
+  /**
+   * LE DÉGRADÉ (G3a) — un mode qui tient le posé : Échap annule la séance puis
+   * ferme le mode, ⏎ termine (pose l'aplat, UN pas). Hors d'une saisie.
+   */
+  if (modeDegrade() !== 'ferme' && !dansUnChamp(e)) {
+    if (e.key === 'Escape' && echapDegrade()) {
+      e.preventDefault()
+      return
+    }
+    if (e.key === 'Enter' && modeDegrade() === 'seance') {
+      e.preventDefault()
+      terminerDegrade()
+      return
+    }
+  }
   // ——— `[` / `]` : paliers de taille (⌘ 1 %, seul 5 %, ⇧ 10 %) et d'opacité
   // (⇧⌘ 5 %). EN TÊTE du gestionnaire : ces paliers se distinguent justement
   // par leurs modificateurs, que le filtre `if (metaKey || ...) return`
@@ -39504,6 +39748,11 @@ window.addEventListener('keydown', (e) => {
     // Même garde que `onUndo`/`onRedo`, qui ne servent pas ce raccourci-ci.
     if (opaciteO.enCours()) {
       toast(e.shiftKey ? 'Terminez le réglage d’opacité pour rétablir' : 'Terminez le réglage d’opacité pour annuler')
+      return
+    }
+    // Une séance de dégradé (G3a) : ⌘Z l'ANNULE, ⇧⌘Z ne fait rien sous elle.
+    if (modeDegrade() === 'seance') {
+      if (!e.shiftKey) annulerSeanceDegrade()
       return
     }
     // Même garde qu'à la porte 1 : pile vide ⇒ rien à dépiler ⇒ rien à abandonner.
@@ -39649,6 +39898,9 @@ window.addEventListener('keydown', (e) => {
   // raccourcis façon Procreate : L = calques, C = couleurs (verrou → k)
   if (e.key === 'l' || e.key === 'L') togglePopover('calques')
   if (e.key === 'c' || e.key === 'C') togglePopover('palette')
+  // G = le DÉGRADÉ (G3a) — derrière le drapeau Expérimental jusqu'à G5 (Q16) : sans
+  // lui, la touche est inerte.
+  if ((e.key === 'g' || e.key === 'G') && !e.repeat && experimentalActif()) basculerDegrade()
   // `!e.repeat` : une touche MAINTENUE répète son `keydown` à la cadence du
   // système (~30 Hz). Sur une BASCULE, chaque répétition inverse l'état — le
   // verrou clignoterait et réécrirait classe et ARIA trente fois par seconde.
@@ -42931,6 +43183,32 @@ app.ticker.add(
   /** Contre-preuve : le dégradé reste au champ, uni (à poser AVANT toute pose). */
   sabotageDegradeAuChamp: (on: boolean) => {
     sabotageDegrade.auChamp = on
+  },
+  /** G3a : l'état du geste du dégradé (mode, séance, emprise de l'overlay). */
+  degradeGeste: () => ({
+    ...sondeGesteDegrade(),
+    apercu: apercuDegrade === null ? null : {
+      monte: apercuDegrade.parent !== null, visible: apercuDegrade.visible, detruit: apercuDegrade.destroyed,
+      dansCalqueActif: apercuDegrade.parent === stack.meshHostFor(stack.activeId, stack.ereDeTete(stack.activeId)),
+      pose: [apercuDegrade.position.x, apercuDegrade.position.y, apercuDegrade.scale.x], uni: uniDegrade(apercuDegrade), regime: regimeDegrade(apercuDegrade),
+    },
+  }),
+  /** Contre-preuve de G3a : les poignées en unités de RACINE (à ×10²⁰, A décroché). */
+  sabotageDegradeGesteRacine: (on: boolean) => {
+    sabotageGeste.racine = on
+  },
+  /** Contre-preuve de G3a : A collée à son px d'écran (une molette la fait glisser). */
+  sabotageDegradeGesteEcran: (on: boolean) => {
+    sabotageGeste.ecran = on
+  },
+  /** G3a — le COÛT de `degradeSaisir` (mode fermé : une comparaison), en ns par appel. */
+  degradeSaisirCout: (n: number) => {
+    const ev = new PointerEvent('pointerdown', { button: 0 })
+    const t = performance.now()
+    let k = 0
+    for (let i = 0; i < n; i++) if (degradeSaisir(ev)) k++
+    const ms = performance.now() - t
+    return { mode: modeDegrade(), nsParAppel: +((ms * 1e6) / n).toFixed(2), vrais: k }
   },
   /** Contre-preuve de G1b-1 : le translucide au flux SANS coupure (`attacherDoux`). */
   sabotageDegradeSansCoupure: (on: boolean) => {

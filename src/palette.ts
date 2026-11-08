@@ -866,6 +866,8 @@ export interface PaletteApi {
    * `'reprise'`, ou le motif du refus (`'vide'` : aucune ; `'ciblage'` : un
    * choix ciblé est en cours) — l'appelant le dit. */
   reprendrePrecedente(): 'reprise' | 'vide' | 'ciblage'
+  /** La couleur PRÉCÉDENTE, sans la reprendre (le second arrêt d'un dégradé neuf). */
+  getPrecedente(): string
 }
 
 export function installPalette(
@@ -3865,5 +3867,11 @@ export function installPalette(
     montrerVue(prefs.onglet, false)
   }
   setColor(COULEURS[0])
-  return { setColor: adopter, getColor: () => current, getSecondary: () => secondary, pickFor, noterUsage, reprendrePrecedente }
+  // La couleur PRÉCÉDENTE (celle que l'appui long sur la pastille reprendrait, T11b) —
+  // le second arrêt d'un dégradé neuf (G3a, Q3) ; la secondaire si l'historique est vide.
+  const getPrecedente = (): string => {
+    const cur = current.toLowerCase()
+    return (retourPrecedente !== null && retourPrecedente.pose === cur ? retourPrecedente.quittee : historique.find((h) => h !== cur)) ?? secondary
+  }
+  return { setColor: adopter, getColor: () => current, getSecondary: () => secondary, getPrecedente, pickFor, noterUsage, reprendrePrecedente }
 }
