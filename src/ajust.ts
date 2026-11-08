@@ -5,11 +5,11 @@ import type { MasqueTrait } from './fx'
 import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
 import {
   AXES, ONGLETS_BALANCE, ajusterRgb, balanceNeutre, equilibrerRgb, hsbNeutre, indexLuma, inverserRgb, lire, poidsPlage,
-  type AjustOngletDef, type Reglage,
+  valeursBalance, type AjustOngletDef, type Reglage,
 } from './ajust-pur'
 import { pressionDe } from './pressure'
 import { togglePopover } from './tools'
-import { estBoutGomme } from './types'
+import { estBoutGomme, type OpPhoto } from './types'
 
 /**
  * VAGUE 9 — LE MENU AJUSTEMENTS ET SES EFFETS DE COULEUR.
@@ -1420,8 +1420,11 @@ export interface AjustCible {
    * y passe comme les autres — il n'y a donc rien à écarter, et annoncer
    * « n verrouillés ignorés » y serait un indicateur qui ment (leçon n°83). */
   verrouilles: number
-  /** Images exclues de la correction couleur, comptées par le même parcours. */
+  /** Images exclues de la correction couleur, comptées par le même parcours —
+   * depuis image-T8b-2 : les photos qui portent DÉJÀ 8 opérations (le plafond). */
   imagesIgnorees?: number
+  /** Photos du calque qui SUIVENT l'ajustement (image-T8b-2) — voie V. */
+  photos?: number
 }
 
 export interface AjustHote {
@@ -1559,6 +1562,14 @@ export interface AjustHote {
    * des ressources.
    */
   ferme(cible: AjustCible, engage: boolean): void
+  /**
+   * L'APERÇU DES PHOTOS (image-T8b-2) : l'opération que le réglage courant
+   * appliquerait (`ajustOpPhoto`), ou `null` (neutre, Aperçu maintenu) — l'hôte
+   * pose EN MÉMOIRE la liste d'ouverture de chaque photo plus cette opération ;
+   * comme `peindre` : ni tuile, ni disque, ni pas. Appelé au plus une fois par
+   * frame (`ajustTick`), jamais par cran.
+   */
+  apercuPhotos(op: OpPhoto | null): void
 }
 
 // ═══════════════ l'état du mode ═══════════════
@@ -1593,6 +1604,9 @@ let onglet = ''
  * prochain effet sans neutre héritera de la même garantie sans y penser.
  */
 let identite = false
+/** Le réglage a changé depuis le dernier aperçu des photos (image-T8b-2) : posé par
+ * `generation`, soldé par `ajustTick` — une liste neuve par FRAME, pas par cran. */
+let photosSales = false
 
 /**
  * VOIE R — le réglage ENGAGÉ du calque à l'entrée du mode, ou `null` hors d'un
@@ -1779,6 +1793,59 @@ function couleurDe(base: number): number {
 }
 
 /**
+ * L'OPÉRATION DE PHOTO que le réglage courant appliquerait (image-T8b-2) — la
+ * MÊME fonction que l'encre, dite en données (`OpPhoto`) pour la cuisson des
+ * photos : HSB et Balance par leurs valeurs, Inverser, les Courbes en une LUT par
+ * canal COMPOSÉE avec la courbe Gamma (`r[g[x]]`, exactement `courberRgb`), la
+ * Carte de dégradé en sa LUT par luminance (exactement `mapperRgb`). `null` :
+ * aucun mode, la voie R, l'identité (Aperçu maintenu, sortie), ou un réglage
+ * NEUTRE — rien n'est ajouté à la liste d'une photo (pas d'opération vide).
+ */
+export function ajustOpPhoto(): OpPhoto | null {
+  if (!actif || identite) return null
+  const d = def()
+  if (d.voie !== 'V' || d.neutre(reglage)) return null
+  switch (effet) {
+    case 'hsb':
+      return { g: 'hsb', h: lire(reglage, 'h'), s: lire(reglage, 's'), b: lire(reglage, 'b') }
+    case 'balance':
+      return { g: 'balance', v: valeursBalance(reglage) }
+    case 'invert':
+      return { g: 'inverser' }
+    case 'curves': {
+      const g = luts.gamma!
+      const lut = new Array<number>(768)
+      for (let x = 0; x < 256; x++) {
+        lut[x] = luts.r![g[x]!]!
+        lut[256 + x] = luts.v![g[x]!]!
+        lut[512 + x] = luts.b![g[x]!]!
+      }
+      return { g: 'lut-canaux', lut }
+    }
+    case 'gradient': {
+      const lut = new Array<number>(768)
+      for (let x = 0; x < 256; x++) {
+        const c = lutDegrade[x]!
+        lut[x] = (c >> 16) & 255
+        lut[256 + x] = (c >> 8) & 255
+        lut[512 + x] = c & 255
+      }
+      return { g: 'lut-luma', lut }
+    }
+    default:
+      return null
+  }
+}
+
+/** La couleur que le réglage COURANT donne à `rgb` — la fonction de l'encre (banc :
+ * l'oracle des photos). Hors mode, ou en identité : `rgb`. */
+export function ajustCouleur(rgb: number): number {
+  if (!actif || identite) return rgb
+  const d = def()
+  return d.voie === 'V' ? d.couleur(rgb, reglage) : rgb
+}
+
+/**
  * Nouvelle génération : le réglage a changé.
  *
  * VOIE V — tout est à repeindre, et la passe budgétée s'en charge sur les
@@ -1804,6 +1871,7 @@ function generation(): void {
   curVisible = 0
   curReste = 0
   lectureSale = true
+  photosSales = true
 }
 
 /**
@@ -1914,6 +1982,10 @@ export function ajustPasseEnCours(): boolean {
  */
 export function ajustTick(budgetMs: number): void {
   if (!actif) return
+  if (photosSales) {
+    photosSales = false
+    if ((cible?.photos ?? 0) > 0) hote?.apercuPhotos(ajustOpPhoto())
+  }
   majDisque()
   // A34 : zoomer barre ouverte change ce que vaut À L'ÉCRAN un canal écran,
   // sans toucher au réglage. Une comparaison par frame (`Object.is` : un NaN
@@ -2215,9 +2287,10 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
     const nom = document.getElementById('ajust-calque')
     if (nom !== null) nom.textContent = `Calque « ${c.nom} »`
     poserLectures(porteeEl, [
-      `${c.nbTraits} trait(s)`,
+      `${c.nbTraits} trait(s)${(c.photos ?? 0) > 0 ? ` · ${c.photos} photo(s)` : ''}`,
       ...(c.verrouilles > 0 ? [`⚠ ${c.verrouilles} verrouillés ignorés · déverrouille pour inclure`] : []),
-      ...((c.imagesIgnorees ?? 0) > 0 ? [`⚠ ${c.imagesIgnorees} image(s) ignorée(s) · utilise un effet`] : []),
+      // Le PLAFOND des photos (image-T8b-2) : nommé, avec la sortie.
+      ...((c.imagesIgnorees ?? 0) > 0 ? [`⚠ ${c.imagesIgnorees} photo(s) à 8 ajustements laissée(s) · « Pixelliser » (bientôt) pour continuer`] : []),
       ...(voieR() !== null ? ['Calque entier'] : []),
     ])
   }

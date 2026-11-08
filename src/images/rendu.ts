@@ -628,6 +628,13 @@ export interface EntreeResidence {
    * l'hôte, `evincerHaut`), sa vignette reste.
    */
   gardee: boolean
+  /**
+   * LE CÔTÉ PLAFOND de ses demandes (image-T8b-2) : une clef d'APERÇU (la liste du
+   * glissé dans le menu Ajustements) ne demande jamais plus de 512 — une cuisson
+   * courte par cran ; `Infinity` sinon. Posé par l'hôte à chaque lecture de la
+   * clef ; l'engagement le lève, et la passe monte alors au niveau plein.
+   */
+  coteMax: number
   readonly w: number
   readonly h: number
   /** Le niveau AFFICHÉ (`null` tant que la vignette n'est pas arrivée) : la
@@ -772,7 +779,7 @@ export class ResidenceImages {
     let e = this.entrees.get(cle)
     if (e === undefined) {
       e = {
-        cle, img, ops, cuisson: 0, gardee: false, w, h, niveau: null, vignette: null, demande: 0, voulu: 0, echec: false, plafond: Infinity,
+        cle, img, ops, cuisson: 0, gardee: false, coteMax: Infinity, w, h, niveau: null, vignette: null, demande: 0, voulu: 0, echec: false, plafond: Infinity,
         enAttente: null, vignetteEnAttente: null, reserve: 0, vueFrame: -1, borneEpoque: -1, borneVoulu: 0, abandonnee: false,
       }
       this.entrees.set(cle, e)
@@ -891,6 +898,8 @@ export class ResidenceImages {
       this.vues.push(e)
     }
     let c = coteNiveau(e.w, e.h, besoin)
+    // Une clef d'aperçu (image-T8b-2) ne monte pas au-delà de son plafond.
+    if (c > e.coteMax) c = coteNiveau(e.w, e.h, e.coteMax)
     // BORNÉ sous le plafond d'échec (B1, garde passe 2 c) : un 4 096 qui échoue
     // n'interdit pas le 2 048 jamais essayé — le plus petit côté de la suite qui
     // couvre la moitié du plafond, toujours strictement sous lui (les côtés

@@ -449,6 +449,8 @@ import {
   ajustCourbe,
   ajustDegrade,
   ajustOnglet,
+  ajustOpPhoto,
+  ajustCouleur,
   ajustRegler,
   ajustSaisir,
   ajustSousMode,
@@ -583,7 +585,7 @@ import {
 import { exactSelfTest, type SabotageExact } from './exact'
 import {
   estBoutGomme, estOutilCoupe, estOutilSelection, genreInattendu,
-  type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, type OpPhoto, ajustementsLus, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
+  type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, type OpPhoto, AJUSTEMENTS_MAX, ajustementsLus, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { evaluer as evaluerDegrade, normaliserDegrade, repereDepuisAB, type EtendueDegrade, type FormeDegrade, type PeintureDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
@@ -1790,6 +1792,18 @@ const sabotageImage = {
   ajustSansReleve: false,
   /** image-T8b (⌘Z) : la clef quittée n'est pas gardée — l'annulation recuit. */
   ajustSansGarde: false,
+  /** image-T8b-2 : Échap / « Annuler » ne rendent pas aux photos leur liste d'ouverture. */
+  ajustPhotoSansAnnulation: false,
+  /** image-T8b-2 : « Appliquer » ne pousse que le pas de l'encre (la photo hors du lot). */
+  ajustPhotoSansLot: false,
+  /** image-T8b-2 : une photo à 8 opérations reçoit quand même la 9ᵉ. */
+  ajustPhotoSansPlafond: false,
+  /** image-T8b-2 : l'aperçu cuit le niveau PLEIN (aucun plafond de 512). */
+  apercuPleineResolution: false,
+  /** image-T8b-2 (garde, majeur) : l'aperçu mute `s.ajustements`, le champ persisté. */
+  apercuDansLeDocument: false,
+  /** image-T8b-2 (garde, passe 2) : en capture, la tuile lit l'entrée MONTRÉE (l'aperçu). */
+  tuileCaptureMontree: false,
   /** image-T8b (garde) : aucun plafond aux niveaux hauts des gardées. */
   ajustSansPlafondGardees: false,
   /** image-T8b (garde) : une clef délaissée n'annule pas sa cuisson en route. */
@@ -1975,6 +1989,24 @@ const cleGardee = new WeakMap<ImageRec, string>()
 const gardeesHautes: string[] = []
 const GARDEES_HAUTES = 2
 const clesDelaissees: string[] = []
+/**
+ * L'APERÇU DES PHOTOS DANS LE MENU AJUSTEMENTS (image-T8b-2), en tête de module
+ * (lu par la passe des images et par l'hôte de la coquille, n°11) :
+ * `ajustPhotos` / `ajustPhotosBase` — les photos de la cible et leur liste
+ * d'OUVERTURE ; `listesApercu` — les listes posées par l'aperçu ; `clesApercu` —
+ * leurs clefs de niveau : cuites à `APERCU_COTE` au plus, jamais gardées, sans
+ * vignette de calque ni tuile tant qu'on n'a pas appliqué.
+ */
+let ajustPhotos: ImageRec[] = []
+let ajustPhotosBase: (readonly OpPhoto[] | null)[] = []
+const listesApercu = new WeakSet<readonly OpPhoto[]>()
+/** LA LISTE D'APERÇU de chaque photo (garde T8b-2, majeur) — À CÔTÉ du document :
+ * `s.ajustements`, le champ persisté et exporté, ne porte JAMAIS un aperçu ; une
+ * écriture disque pendant le mode (vol, pagehide, rebasage) n'y trouve que la liste
+ * engagée. Lue par la clef de niveau (`listeMontree`), effacée à la sortie du mode. */
+const apercus = new WeakMap<ImageRec, readonly OpPhoto[]>()
+const clesApercu = new Set<string>()
+const APERCU_COTE = 512
 /**
  * L'INSTANT DE LA DERNIÈRE ENTRÉE (`pointer*`, `wheel`), en ms — la bascule d'un
  * niveau d'image attend 200 ms de calme (garde T3a, B3-bis) : une molette ou un
@@ -3292,7 +3324,8 @@ function rendreImages(capture = false): void {
     // relève d'une liste d'ajustements — l'ancien niveau jusqu'à l'arrivée du neuf,
     // et la relève se fait ICI, avant la pose. La capture montre la VOULUE : un
     // export ne sort jamais l'ancienne liste (il prépare ce qui lui manque, T7).
-    const ev = entreeVoulue(s)
+    // Une CAPTURE pendant un aperçu prend la liste ENGAGÉE (garde T8b-2).
+    const ev = capture && apercus.has(s) ? entreeEngagee(s) : entreeVoulue(s)
     const e = capture ? ev : entreeMontree(s, ev)
     if (!capture && e === ev) releverImage(s, ev)
     // PHOTO MANQUANTE (original absent du magasin, ou illisible) : le damier gris
@@ -3402,8 +3435,12 @@ function residenceOuverte(): ResidenceImages {
  */
 function niveauImageTuile(s: ImageRec): NiveauImageTuile | null {
   const fiche = magasin.fiche(s.img)
-  const ev = entreeVoulue(s)
-  const e = entreeMontree(s, ev)
+  // UNE CAPTURE pendant un aperçu (garde T8b-2, passe 2) : la tuile d'export écrit la
+  // liste ENGAGÉE, jamais l'aperçu montré (cuit à 512). Contre-preuve
+  // `tuileCaptureMontree`.
+  const engagee = tiles.capture && apercus.has(s) && !sabotageImage.tuileCaptureMontree
+  const ev = engagee ? entreeEngagee(s) : entreeVoulue(s)
+  const e = engagee ? ev : entreeMontree(s, ev)
   if (fiche === null || e.echec) return { source: null, lw: s.w, lh: s.h, transparente: false, cote: Infinity }
   // PENDANT UNE RELÈVE (image-T8b) : la tuile écrit l'ancien niveau — jamais un
   // trou — et le déclare de côté 0, donc « court » : l'arrivée du niveau cuit la
@@ -3424,11 +3461,18 @@ function niveauImageTuile(s: ImageRec): NiveauImageTuile | null {
  * bit —, l'empreinte et l'identité de sa liste sinon : une liste, une suite de
  * niveaux CUITS au Worker. Contre-preuve `ajustSansRecuisson` : la liste ignorée.
  */
+/** La liste que les niveaux de `s` MONTRENT : son aperçu s'il en a un, sinon la
+ * liste engagée (image-T8b-2). */
+function listeMontree(s: ImageRec): readonly OpPhoto[] | null {
+  return apercus.get(s) ?? s.ajustements
+}
+
 function cleNiveau(s: ImageRec): string {
-  const l = sabotageImage.ajustSansRecuisson ? null : s.ajustements
+  const l = sabotageImage.ajustSansRecuisson ? null : listeMontree(s)
   const c = clesNiveau.get(s)
   if (c !== undefined && c.l === l) return c.cle
   const cle = l === null ? s.img : `${s.img}#a${numeroAjustements(l)}`
+  if (l !== null && listesApercu.has(l)) clesApercu.add(cle)
   // LA CLEF VOULUE CHANGE avant d'avoir été montrée (deux listes de suite, ⌘Z
   // pendant la cuisson) : l'ancienne voulue n'est portée par rien — délaissée,
   // sans quoi son niveau en route se téléverserait pour personne.
@@ -3439,12 +3483,31 @@ function cleNiveau(s: ImageRec): string {
 
 /** La liste que les niveaux de `s` CUISENT (celle de sa clef) — `null` : aucune. */
 function opsNiveau(s: ImageRec): readonly OpPhoto[] | null {
-  return cleNiveau(s) === s.img ? null : s.ajustements
+  return cleNiveau(s) === s.img ? null : listeMontree(s)
+}
+
+/** La liste ENGAGÉE que cuisent les exports (image-T8b-2) — jamais un aperçu. */
+function opsEngagees(s: ImageRec): readonly OpPhoto[] | null {
+  return sabotageImage.ajustSansRecuisson ? null : s.ajustements
+}
+
+/** L'entrée de la liste ENGAGÉE de `s` — celle d'une CAPTURE pendant un aperçu
+ * (export, vignette de galerie : garde T8b-2, mineur 1). Sa clef calculée sans
+ * toucher au cache de `cleNiveau` (qui délaisserait la clef d'aperçu voulue). */
+function entreeEngagee(s: ImageRec): EntreeResidence {
+  const l = opsEngagees(s)
+  const cle = l === null ? s.img : `${s.img}#a${numeroAjustements(l)}`
+  return residenceOuverte().entree(cle, s.img, s.w, s.h, l)
 }
 
 /** L'entrée VOULUE de `s` : celle de sa clef, créée au besoin avec sa liste. */
 function entreeVoulue(s: ImageRec): EntreeResidence {
-  return residenceOuverte().entree(cleNiveau(s), s.img, s.w, s.h, opsNiveau(s))
+  const cle = cleNiveau(s)
+  const e = residenceOuverte().entree(cle, s.img, s.w, s.h, opsNiveau(s))
+  // L'APERÇU cuit à niveau RÉDUIT (image-T8b-2) ; l'engagement lève le plafond.
+  // Contre-preuve `apercuPleineResolution`.
+  e.coteMax = clesApercu.has(cle) && !sabotageImage.apercuPleineResolution ? APERCU_COTE : Infinity
+  return e
 }
 
 /**
@@ -3475,6 +3538,19 @@ function releverImage(s: ImageRec, ev: EntreeResidence): void {
   if (avant === ev.cle) return
   cleMontree.set(s, ev.cle)
   if (avant === undefined) return
+  const apercu = clesApercu.has(ev.cle)
+  // UNE CLEF D'APERÇU QUITTÉE (image-T8b-2) n'est jamais gardée — un cran de
+  // glissé n'est pas un état que ⌘Z rendra : délaissée, la gardée reste celle
+  // d'avant le menu (la liste d'ouverture, qu'Échap et ⌘Z retrouvent tout de suite).
+  if (clesApercu.has(avant)) {
+    clesDelaissees.push(avant)
+    if (ev.niveau !== null) maillesImages.get(s)?.lier(ev.niveau.source)
+    if (!apercu) {
+      stack.touch(s.layerId)
+      if ((s.nd ?? 0) === 0) tiles.imageArrivee(s, ev.echec ? Infinity : (ev.niveau?.cote ?? 0))
+    }
+    return
+  }
   // L'ANCIENNE CLEF EST GARDÉE (une seule par photo) : le ⌘Z qui y revient la
   // retrouve résidente et relève dans la frame, sans recuisson — Procreate annule
   // instantanément. C'est la gardée d'avant qui est délaissée (sauf si on y revient).
@@ -3501,6 +3577,8 @@ function releverImage(s: ImageRec, ev: EntreeResidence): void {
     while (gardeesHautes.length > GARDEES_HAUTES && !sabotageImage.ajustSansPlafondGardees) res.evincerHaut(gardeesHautes.shift()!)
   }
   if (ev.niveau !== null) maillesImages.get(s)?.lier(ev.niveau.source)
+  // Un aperçu ne touche ni la vignette du calque ni les tuiles (arbitrage 5).
+  if (apercu) return
   stack.touch(s.layerId)
   if ((s.nd ?? 0) === 0) tiles.imageArrivee(s, ev.echec ? Infinity : (ev.niveau?.cote ?? 0))
 }
@@ -3521,7 +3599,10 @@ function oublierDelaissees(): void {
   const res = residenceImages
   for (let i = 0; i < clesDelaissees.length; i++) {
     const cle = clesDelaissees[i]!
-    if (res !== null && !clePortee(cle)) res.oublier(cle)
+    if (res !== null && !clePortee(cle)) {
+      res.oublier(cle)
+      clesApercu.delete(cle)
+    }
   }
   clesDelaissees.length = 0
 }
@@ -3718,6 +3799,7 @@ function viderImagesRendu(): void {
   abandonsDifferes.length = 0
   clesDelaissees.length = 0
   gardeesHautes.length = 0
+  clesApercu.clear()
   residenceImages?.vider()
   majCompositeImages()
 }
@@ -3740,6 +3822,8 @@ function niveauImageArrive(cle: string): void {
     const e = entreeMontree(s, entreeVoulue(s))
     const n = e.niveau
     if (n !== null) maillesImages.get(s)?.lier(n.source)
+    // Un niveau d'APERÇU (image-T8b-2) ne touche ni la vignette ni les tuiles.
+    if (clesApercu.has(cle)) continue
     stack.touch(s.layerId)
     // CHAMP LOINTAIN (T4) : une tuile qui l'a écrite plus petite se recuit une
     // fois, en place (`TileField.imageArrivee`) ; une arrivée plus petite (éviction,
@@ -24912,6 +24996,23 @@ function poserCouleurs(ids: readonly number[], couleurs: readonly (CouleurImage 
   camera.dirty = true
 }
 
+/** Deux opérations de photo égales en VALEUR (image-T8b-2 : la liste d'aperçu
+ * reprise à l'engagement porte-t-elle l'opération qu'on applique ?). */
+function memeOpPhoto(a: OpPhoto, b: OpPhoto): boolean {
+  if (a.g !== b.g) return false
+  switch (a.g) {
+    case 'hsb':
+      return b.g === 'hsb' && a.h === b.h && a.s === b.s && a.b === b.b
+    case 'inverser':
+      return true
+    case 'balance':
+      return b.g === 'balance' && a.v.length === b.v.length && a.v.every((x, i) => x === b.v[i])
+    case 'lut-canaux':
+    case 'lut-luma':
+      return (b.g === 'lut-canaux' || b.g === 'lut-luma') && a.lut.length === b.lut.length && a.lut.every((x, i) => x === b.lut[i])
+  }
+}
+
 /** L'ÉCRIVAIN des ajustements de photos (image-T8b) — le motif de `poserCouleurs` :
  * le document, le disque, la recuisson DOUCE des tuiles, la vignette. */
 function poserAjustements(ids: readonly number[], listes: readonly (readonly OpPhoto[] | null)[]): void {
@@ -37775,13 +37876,22 @@ installAjust({
     }
     const liste: number[] = []
     let verrouilles = 0
-    /** Les IMAGES du calque (calque-image T2) : pas recolorées (T8, matrice de
-     * couleur) — comptées et DITES, jamais un effet partiel muet (règle du 30/09). */
-    let images = 0
+    /**
+     * LES PHOTOS DU CALQUE (image-T8b-2) SUIVENT l'ajustement : chacune recevra
+     * une opération de plus (son aperçu de près pendant le réglage, l'opération à
+     * « Appliquer »). Une photo VERROUILLÉE est laissée et comptée avec les traits
+     * verrouillés ; une photo qui porte DÉJÀ 8 opérations (le plafond) est laissée
+     * et NOMMÉE — « Pixelliser » la rendra ajustable (T9). Jamais un effet
+     * partiel muet (règle du 30/09).
+     */
+    const photos: ImageRec[] = []
+    let pleines = 0
     for (const s of strokes) {
       if (s.layerId !== layerId || s.deleted || s.erase) continue
       if (voie === 'V' && s.forme === 'image') {
-        images++
+        if (estVerrouille(s)) verrouilles++
+        else if ((s.ajustements?.length ?? 0) >= AJUSTEMENTS_MAX && !sabotageImage.ajustPhotoSansPlafond) pleines++
+        else photos.push(s)
         continue
       }
       // Un trait VERROUILLÉ ne se recolore pas (voie V) — mais il se rend, donc
@@ -37789,23 +37899,25 @@ installAjust({
       // La portée d'un flou est le calque composé, pas une liste de traits
       // modifiables : l'écarter ici aurait fait refuser un flou à un calque
       // entièrement verrouillé, qui peut parfaitement en recevoir un.
-      if (voie === 'V' && s.locked === true) {
+      if (voie === 'V' && estVerrouille(s)) {
         verrouilles++
         continue
       }
       liste.push(s.id)
     }
-    if (liste.length === 0) {
+    if (liste.length === 0 && photos.length === 0) {
       toast(
-        verrouilles > 0
-          ? `« ${rec.name} » : ses ${verrouilles} traits sont verrouillés — rien à ajuster`
-          : images > 0
-            ? `« ${rec.name} » ne porte que des images — leur ajustement de couleur viendra plus tard`
+        pleines > 0
+          ? `« ${rec.name} » : ${pleines > 1 ? `ses ${pleines} photos ont` : 'sa photo a'} déjà 8 ajustements — « Pixelliser » (bientôt) ${pleines > 1 ? 'les rendra ajustables' : 'la rendra ajustable'}`
+          : verrouilles > 0
+            ? `« ${rec.name} » : ses ${verrouilles} objets sont verrouillés — rien à ajuster`
             : `« ${rec.name} » n’a aucune encre à ajuster`,
       )
       return null
     }
-    if (images > 0) toast(`${images} image${images > 1 ? 's' : ''} de « ${rec.name} » ne ${images > 1 ? 'seront' : 'sera'} pas ${images > 1 ? 'ajustées' : 'ajustée'} — leur ajustement de couleur viendra plus tard`)
+    if (pleines > 0) toast(`${pleines} photo${pleines > 1 ? 's' : ''} de « ${rec.name} » ${pleines > 1 ? 'ont' : 'a'} déjà 8 ajustements — ${pleines > 1 ? 'laissées' : 'laissée'} telle${pleines > 1 ? 's' : ''} quelle${pleines > 1 ? 's' : ''} ; « Pixelliser » (bientôt) pour continuer`)
+    ajustPhotos = photos
+    ajustPhotosBase = photos.map((s) => s.ajustements)
     const ids = new Uint32Array(liste)
     const base = new Uint32Array(liste.length)
     for (let i = 0; i < liste.length; i++) {
@@ -37823,7 +37935,7 @@ installAjust({
     ajustEcrits = persist.traitsEcrits
     ajustCuissons = tiles.cuissons
     ajustMasqueBase = instantaneMasque(layerId)
-    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles, imagesIgnorees: images }
+    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles, imagesIgnorees: pleines, photos: photos.length }
   },
   /** Une lecture de la vue par TRANCHE, pas une par trait. Les deux membres de
    * chaque comparaison sont en unités MONDE (bbox d'encre du trait contre bornes
@@ -38052,8 +38164,13 @@ installAjust({
     // `engager` a déjà fait le tour (tuiles, disque, vignette) : il ne reste
     // que le relâchement des ressources.
     if (!engage) {
+      // LES PHOTOS rendues à leur liste d'OUVERTURE (image-T8b-2), au bit : les
+      // mêmes objets, donc les mêmes clefs — la gardée est relevée sans cuisson.
+      // Contre-preuve `ajustPhotoSansAnnulation`.
+      if (!sabotageImage.ajustPhotoSansAnnulation) for (const s of ajustPhotos) apercus.delete(s)
       if (ajustEcrits !== persist.traitsEcrits) {
         for (let i = 0; i < c.ids.length; i++) persist.markDirtyQuiet(c.ids[i]!)
+        for (const s of ajustPhotos) persist.markDirtyQuiet(s.id)
         persist.schedulePending()
       }
       if (ajustCuissons !== tiles.cuissons) {
@@ -38061,8 +38178,8 @@ installAjust({
         let y0 = Infinity
         let x1 = -Infinity
         let y1 = -Infinity
-        for (let i = 0; i < c.ids.length; i++) {
-          const s = strokes[c.ids[i]!]
+        for (let i = 0; i < c.ids.length + ajustPhotos.length; i++) {
+          const s = i < c.ids.length ? strokes[c.ids[i]!] : ajustPhotos[i - c.ids.length]
           if (s === undefined) continue
           if (s.wx0 < x0) x0 = s.wx0
           if (s.wy0 < y0) y0 = s.wy0
@@ -38112,6 +38229,16 @@ installAjust({
     }
     ajustMasqueBase = null
     ajustMasquePousse = false
+    // Les clefs d'aperçu que plus aucune photo ne MONTRE sortent du registre ; les
+    // montrées encore (la relève vers la liste engagée n'a pas eu lieu) en sortent à
+    // leur oubli (`oublierDelaissees`) — sans quoi la relève les rendrait gardables.
+    for (const k of clesApercu) {
+      let montree = false
+      for (const s of ajustPhotos) if (cleMontree.get(s) === k) montree = true
+      if (!montree) clesApercu.delete(k)
+    }
+    ajustPhotos = []
+    ajustPhotosBase = []
     // Le mémo hexadécimal a avalé une couleur par cran de glissement et par
     // encre de la cible : sur un glissement de bout en bout, des milliers
     // d'entrées qui ne resserviront jamais. Il est re-semé par `cible` à chaque
@@ -38132,12 +38259,63 @@ installAjust({
     // resterait tel quel. Sans changement, il ne fait QUE peindre : ni tuile, ni
     // disque, ni pas d'annulation.
     peindreCouleurs(c.layerId, c.ids, apres, c.ids.length, change)
-    if (!change) {
+    // LES PHOTOS (image-T8b-2) : chaque « Appliquer » AJOUTE une opération à la
+    // liste d'ouverture. La liste de l'aperçu est REPRISE quand elle porte déjà
+    // cette opération — sa clef garde son niveau d'aperçu (512) affiché pendant
+    // que la passe monte au niveau plein : jamais de trou.
+    const op = ajustOpPhoto()
+    const pids: number[] = []
+    const avant: (readonly OpPhoto[] | null)[] = []
+    const apresL: (readonly OpPhoto[] | null)[] = []
+    if (op !== null) {
+      for (let k = 0; k < ajustPhotos.length; k++) {
+        const s = ajustPhotos[k]!
+        if (s.deleted) continue
+        const base = ajustPhotosBase[k] ?? null
+        const cur = apercus.get(s) ?? null
+        const reprise = cur !== null && listesApercu.has(cur) && cur.length === (base?.length ?? 0) + 1 && memeOpPhoto(cur[cur.length - 1]!, op)
+        const l = reprise ? cur : [...(base ?? []), op]
+        // La clef de cette liste n'est plus un aperçu : plafond levé, gardable.
+        listesApercu.delete(l)
+        clesApercu.delete(cleNiveau(s))
+        pids.push(s.id)
+        avant.push(base)
+        apresL.push(l)
+      }
+    }
+    for (const s of ajustPhotos) apercus.delete(s)
+    if (pids.length > 0) poserAjustements(pids, apresL)
+    if (!change && pids.length === 0) {
       toast('Réglages neutres — aucune couleur ne change, rien n’a été appliqué')
       return
     }
-    history.push({ type: 'recolor', ids: c.ids, before: c.base, after: apres })
-    toast(`${c.ids.length} trait${c.ids.length > 1 ? 's' : ''} recoloré${c.ids.length > 1 ? 's' : ''} — ⌘Z pour annuler`)
+    // UN pas : l'encre et les photos ensemble (`batch`). Contre-preuve
+    // `ajustPhotoSansLot` : l'encre seule.
+    const ops: HistoryOp[] = []
+    if (change) ops.push({ type: 'recolor', ids: c.ids, before: c.base, after: apres })
+    if (pids.length > 0 && !sabotageImage.ajustPhotoSansLot) ops.push({ type: 'image-ajust', ids: pids, before: avant, after: apresL })
+    if (ops.length > 0) history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+    const traits = change ? `${c.ids.length} trait${c.ids.length > 1 ? 's' : ''} recoloré${c.ids.length > 1 ? 's' : ''}` : ''
+    const ph = pids.length > 0 ? `${pids.length} photo${pids.length > 1 ? 's' : ''} ajustée${pids.length > 1 ? 's' : ''}` : ''
+    toast(`${[traits, ph].filter((x) => x !== '').join(' · ')} — ⌘Z pour annuler`)
+  },
+  apercuPhotos: (op) => {
+    for (let k = 0; k < ajustPhotos.length; k++) {
+      const s = ajustPhotos[k]!
+      if (s.deleted) continue
+      const base = ajustPhotosBase[k] ?? null
+      if (op === null) {
+        apercus.delete(s)
+        if (sabotageImage.apercuDansLeDocument) s.ajustements = base
+        continue
+      }
+      const l: readonly OpPhoto[] = [...(base ?? []), op]
+      listesApercu.add(l)
+      apercus.set(s, l)
+      // Contre-preuve (garde T8b-2, majeur) : l'aperçu écrit dans le DOCUMENT.
+      if (sabotageImage.apercuDansLeDocument) s.ajustements = l
+    }
+    camera.dirty = true
   },
 })
 
@@ -39141,7 +39319,7 @@ async function preparerUnePhoto(
   // lecture GPU d'un bloc).
   if (f === null) return `Export refusé : l'original de « ${nom} » est introuvable`
   const [nw, nh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
-  const n = await magasin.niveau(s.img, nw, nh, false, opsNiveau(s))
+  const n = await magasin.niveau(s.img, nw, nh, false, opsEngagees(s))
   if (n === null || n === 'annulee') return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
   const repos = await attendreReposExport(echeance, abandons, epoque)
   if (repos !== null) return repos
@@ -39217,7 +39395,7 @@ async function preparerUnePhotoPdf(
     const f = magasin.fiche(s.img)
     if (f === null) return `Export refusé : l'original de « ${nom} » est introuvable`
     const [nw, nh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
-    const n = await magasin.niveau(s.img, nw, nh, false, opsNiveau(s))
+    const n = await magasin.niveau(s.img, nw, nh, false, opsEngagees(s))
     if (n === null || n === 'annulee') return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
     const repos = await attendreReposExport(echeance, abandons, epoque)
     if (repos !== null) return repos
@@ -43081,6 +43259,8 @@ app.ticker.add(
    * mesure alors le coût TOTAL de la repeinte, pas ce qu'une tranche en a fait. */
   ajustFinir: () => ajustFinir(),
   ajustAppliquer: () => fermerAjust(true),
+  /** L'ORACLE des photos (image-T8b-2) : la fonction de l'encre pour le réglage courant. */
+  ajustCouleur: (rgb: number) => ajustCouleur(rgb),
   ajustAnnuler: () => fermerAjust(false),
   /**
    * EMPREINTE des couleurs de document de la cible (ou du calque actif quand
@@ -43819,6 +43999,12 @@ app.ticker.add(
    * banc de persistance paierait 800 ms d'incertitude avant de relire le
    * disque. Passe par `flushNow`, le MÊME chemin que la bascule de document. */
   flushEcritures: () => persist.flushNow(),
+  /** Une ÉCRITURE forcée du trait `id` sur le disque (banc image-T8b-2 : un vol, un
+   * pagehide pendant le mode Ajustements écrivent les objets qu'ils touchent). */
+  ecrireTrait: (id: number) => {
+    persist.markDirty(id)
+    return persist.flushNow()
+  },
   /**
    * LE CROCHET DE BANC DU POT DE PEINTURE (T2) — pose un APLAT, faute d'outil
    * (l'outil est T4). Il passe par le SEUL jumeau de naissance (`addAplat`) et
@@ -44335,6 +44521,7 @@ app.ticker.add(
       niveauCle: cleNiveau(s),
       niveauMontre: cleMontree.get(s) ?? null,
       niveauGarde: cleGardee.get(s) ?? null,
+      apercu: apercus.get(s) ?? null,
       niveauCote: residenceImages?.existante(cleMontree.get(s) ?? '')?.niveau?.cote ?? 0,
       locked: s.locked === true,
       groupId: s.groupId ?? null,

@@ -215,7 +215,13 @@ export function poidsPlage(clef: string, l01: number): number {
  */
 export function equilibrerRgb(rgb: number, r: Reglage): number {
   if (balanceNeutre(r)) return rgb
-  return equilibrerValeurs(rgb, CLES_BALANCE.map((k) => lire(r, k)))
+  return equilibrerValeurs(rgb, valeursBalance(r))
+}
+
+/** Les neuf valeurs d'un réglage de balance, dans l'ordre axes × plages — celui de
+ * l'op `balance` d'une photo (image-T8b-2, le menu les pose telles quelles). */
+export function valeursBalance(r: Reglage): number[] {
+  return CLES_BALANCE.map((k) => lire(r, k))
 }
 
 /** Le CORPS de `equilibrerRgb`, sur les neuf VALEURS dans l'ordre axes × plages
