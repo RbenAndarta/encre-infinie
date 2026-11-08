@@ -440,3 +440,20 @@ des tranches : attendu 0 perdu / 0 emporté hors bande pour toute coupe exacte.
 
 Hors tranche 1 : lame `performCut`/`cutBakedByLine` (main.ts:15774/14163) et Ciseaux (15447), tranche 5 ; gomme
 `planifierGomme` (12247), tranche 6.
+
+## 15. Tranche 3c — la boîte d'un morceau = son encre visible (08/11) : dettes nommées
+
+La boîte d'un morceau à région (`boiteVisible`, `recomputeBounds`) est le majorant des traits classiques
+(capsules de rayon `brush.size` le long des points bruts) coupé par la région, élargi de la marge M3, dans la boîte
+du parent. Un échantillon d'arête compte dès qu'il est DANS L'ENCRE (garde 3c, n°236 : le doute part vers le sûr).
+Pendant un geste, ou pour une coupe matérialisée par un geste, le morceau garde la boîte du parent ; le
+rétrécissement se fait après, par tranches de 4 ms. La suite de la coupe exacte (3b, 3d, 3e, tranches 4 à 6) est
+PARQUÉE (décision de Reda, focus V1, 08/11).
+
+**Dettes**
+- **Complétude exacte** (le remède (a) de la garde, non retenu en V1) : un éclat visible de moins de r/4, délimité
+  par une arête LONGUE qui effleure l'encre entre deux échantillons (brosses à thinning extrême), peut encore échapper
+  à la boîte — export rogné, pioche et lasso aveugles sur cet éclat. Remède : un échantillonnage qui ne manque rien
+  (intersection exacte arête ∩ capsules).
+- **Budgets** : au-delà de 1 500 unités par boîte d'attente, de 3 000 par relâché ou de 30 000 par naissance, le repli
+  (boîte d'intersection, ou boîte du parent) est compté dans `regions().boitesPlafond`.

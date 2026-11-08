@@ -309,9 +309,11 @@ await jouer('COUPE EXACTE 2-bis — le coût du relâché ne croît pas avec le 
       await frame(page, 6)
       const r = await relache(page, cdp, [[450, 110], [750, 110], [750, 600], [450, 600]])
       j.cas('G · ×10 · trait de 3 000 points coupé deux fois, lassé près du bord : relâché borné (jamais de parcours linéaire des segments)',
-        `3 000 points, coupes faites, juge appelé ; ≤ ${G_MS_MAX} ms, tâche < ${TACHE_MAX} ms, pas de gel`,
+        `3 000 points, coupes faites, juge appelé (≥ 2) ; ≤ ${G_MS_MAX} ms, tâche < ${TACHE_MAX} ms, pas de gel`,
         r === null ? `GEL (> ${GEL_MS / 1000} s)` : JSON.stringify({ coupe, ...r }),
-        coupe.n === 3000 && coupe.ok && r !== null && r.juges >= 3 && r.ms <= G_MS_MAX && r.tache < TACHE_MAX)
+        // (Deux juges au moins : depuis la tranche 3c, le morceau visible seulement au-delà
+        // de y = 700 a la boîte de SON encre visible et n'est plus candidat de ce lasso.)
+        coupe.n === 3000 && coupe.ok && r !== null && r.juges >= 2 && r.ms <= G_MS_MAX && r.tache < TACHE_MAX)
       j.cas('G · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
     } finally {
       await fermer()

@@ -2177,7 +2177,48 @@ const regionStrokes: TraitRec[] = []
  */
 let geoJumelle: { points: Float32Array; brush: BrushOptions; detail: number | undefined; geo: StrokeGeometry | null } | null = null
 /** Sonde des régions côté document (`__encre.regions()`). */
-const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0 }
+const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0, boitesVides: 0, boitesPlafond: 0, boitesCalculees: 0, boitesMs: 0, boitesDiffereesTraitees: 0 }
+/**
+ * LES BUDGETS de `boiteVisible` (coupe exacte 3c), en UNITÉS de coût : un jugement par la
+ * chaîne (point axial ou échantillon d'arête dans l'encre : le test cher) vaut 1, un
+ * échantillon LU (le test d'encre, bon marché) ou un segment rangé dans la grille de
+ * l'encre vaut 1/10. Par boîte d'ATTENTE, `BOITE_JUGES_MAX`, et pour tout un relâché du
+ * lasso, `BOITES_RELACHE_MAX` — réglés pour que le pire cas de `banc:coupe-cout` (P, le
+ * peigne) reste à +20 % de son coût sans 3c ; par boîte de NAISSANCE,
+ * `BOITE_NAISSANCE_MAX`. Au-delà, le repli (boîte d'intersection d'une attente, boîte du
+ * parent d'un morceau), compté dans `regionsDoc.boitesPlafond`. En tête de module, comme
+ * `regionsDoc` : lu dès qu'une région naît (leçon n°11).
+ */
+const BOITE_JUGES_MAX = 1_500
+const BOITES_RELACHE_MAX = 3_000
+/** Le plafond d'une boîte de NAISSANCE (`recomputeBounds` : coupe matérialisée,
+ * transformation, chargement) — un seul morceau, hors du relâché ; un trait de
+ * milliers de points y tient. */
+const BOITE_NAISSANCE_MAX = 30_000
+/** La boîte (px de dessin locaux) qu'une coupe IMPOSE au morceau qui naît (`couperParRegion` :
+ * la boîte déjà calculée de l'attente, pour le « dedans ») — lue une fois par
+ * `recomputeBounds`, remise à `null` par l'appelant. */
+let boiteImposee: [number, number, number, number] | null = null
+/** Une coupe MATÉRIALISÉE par un geste (`materializeSelection` : premier mouvement d'un
+ * glissement, flèches, Suppr, copie…) est en cours : ses morceaux gardent la boîte du
+ * parent jusqu'au rétrécissement différé, comme pendant un geste. */
+let coupeAuGeste = false
+/** Les morceaux nés PENDANT un geste, qui gardent la boîte du parent jusqu'au rétrécissement
+ * différé (`traiterBoitesDifferees`). */
+const boitesDifferees = new Set<TraitRec>()
+let boitesPlanifiees = false
+/** Le budget de temps d'une tranche de rétrécissement différé, en ms. */
+const BOITES_DIFFEREES_MS = 4
+/** CONTRE-PREUVE (hors production, 1) : multiplie le pas d'échantillonnage des arêtes de
+ * `boiteVisible` — `banc:coupe-conso` section B doit alors rougir. */
+let sabotagePasBoites = 1
+/** CONTRE-PREUVE (hors production, faux) : l'ancienne règle de `boiteVisible`, qui exigeait
+ * un échantillon d'arête GARDÉ par la chaîne (le bloquant de la garde 3c). */
+let sabotageGardeBoites = false
+/** Le reste du budget des boîtes d'attente du relâché en cours (`selectByLasso`). */
+let budgetBoites = BOITES_RELACHE_MAX
+/** Le coût du dernier `boiteVisible` (pour le budget du relâché). */
+let boiteJugesLus = 0
 /** Tampon de `bornesAnneaux` (pot de peinture, T2) — la naissance d'un aplat
  * (`addAplat`) et ses bornes recalculées (`recomputeBounds`) le partagent,
  * jamais deux appels en vol (tout est synchrone). Ici, en tête, et pas avec ses
@@ -14190,6 +14231,9 @@ function poserRegionNee(rec: StrokeRec, region: RegionTrait): void {
   // Boîtes et bandes des contours dès la naissance (garde 2-bis, passe 3) : jamais
   // construites pour la première fois sous la pointe de la gomme (hit-test).
   preparerRegion(region)
+  // La boîte de l'encre VISIBLE (tranche 3c) : `addStroke` a rangé celle du parent, qui
+  // la contient — l'index la lit vivante, sans réinsertion.
+  recomputeBounds(rec)
   regionStrokes.push(rec)
   // Les filets s'arment, drapeau ou non (garde tranche 2, mineur 2) : ce morceau peut
   // venir d'un document rouvert sans `?coupe=exacte`.
@@ -14250,11 +14294,304 @@ function refusRegion(s: TraitRec): string | null {
  * au pixel. Un pas d'historique `split`, comme toute découpe — ⌘Z rend le parent.
  */
 /**
+ * LA BOÎTE DE L'ENCRE VISIBLE d'un morceau à région (coupe exacte, tranche 3c), en px
+ * de DESSIN locaux — celle de toutes ses lectures (sélection, transformation, snap,
+ * « tout voir », cadre d'export, index : `recomputeBounds`), et celle d'une ATTENTE
+ * par région (`beginPreviewSplit`), pour que la boîte ne saute pas au premier geste.
+ *
+ * LA RÈGLE (décisions du lead) : le MAJORANT des traits classiques — l'encre est l'union
+ * des capsules de rayon `brush.size` le long des points BRUTS, ce que la boîte « points
+ * ± size » borne — coupé par la région, puis ÉLARGI de `size` (un morceau classique
+ * coupé au même endroit déborde du contour de sa marge : M3 de la garde 2-bis, la saisie
+ * au bord du lasso), le tout coupé par la boîte du parent. Une sélection mêlée garde des
+ * boîtes de même nature ; une région qui ne retire rien rend la boîte du parent.
+ * `null` : rien de visible (un frère vide) — l'appelant garde la boîte du parent, compté.
+ *
+ * LES EXTRÊMES d'une union de capsules à rayon constant coupée par un contour sont
+ * atteints (1) aux points axiaux des disques (x ± r, y ± r) gardés par la région — sur
+ * le bord d'une capsule, un maximum local d'abscisse est son point axial ; un coin
+ * rentrant de l'union n'en porte jamais — ou (2) sur une arête de la chaîne, dans
+ * l'encre : chaque arête qui coupe la boîte du parent est échantillonnée au pas de r/4,
+ * TOUT échantillon DANS L'ENCRE compte (gardé par la chaîne ou non : garde 3c, bloquant —
+ * la boîte peut couvrir de l'encre cachée au bord d'une arête, jamais manquer une
+ * composante visible isolée ; un coin effleuré sur moins de r/4 reste dans la marge M3),
+ * et chaque passage dans l'encre ↔ hors encre est affiné par 8 bissections (r/1024).
+ * RÉSIDU NOMMÉ (dette, `docs/conception-coupe-exacte.md` § 15) : un éclat visible de
+ * moins de r/4, délimité par une arête LONGUE qui effleure l'encre entre deux
+ * échantillons (brosses à thinning extrême), peut encore échapper à la boîte.
+ * Coût : O(points + longueur de contour dans la boîte / pas), hors de tout geste (pendant
+ * un geste, la boîte attend : `recomputeBounds`) — jamais par frame.
+ */
+function boiteVisible(s: TraitRec, region: RegionTrait, plafond = BOITE_NAISSANCE_MAX): [number, number, number, number] | null {
+  boiteJugesLus = 0
+  const P = s.points
+  const n = P.length / 3
+  const r = s.brush.size
+  if (n === 0 || !(r > 0)) return null
+  let qx0 = Infinity
+  let qy0 = Infinity
+  let qx1 = -Infinity
+  let qy1 = -Infinity
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3]!
+    const y = P[i * 3 + 1]!
+    if (x < qx0) qx0 = x
+    if (x > qx1) qx1 = x
+    if (y < qy0) qy0 = y
+    if (y > qy1) qy1 = y
+  }
+  qx0 -= r
+  qy0 -= r
+  qx1 += r
+  qy1 += r
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  const prendre = (x: number, y: number): void => {
+    if (x < x0) x0 = x
+    if (x > x1) x1 = x
+    if (y < y0) y0 = y
+    if (y > y1) y1 = y
+  }
+  const dansB = (x: number, y: number): boolean => x >= x0 && x <= x1 && y >= y0 && y <= y1
+  // (1) Les points axiaux des disques — un point déjà dans la boîte prise n'est pas jugé ;
+  // chaque jugement compte dans le budget (les coûts fixes d'une boîte aussi : garde de
+  // coût du relâché).
+  let juges = 0
+  let lus = 0
+  const garde = (x: number, y: number): boolean => {
+    juges++
+    return gardeParRegion(x, y, region)
+  }
+  for (let i = 0; i < n; i++) {
+    if (juges > plafond) {
+      boiteJugesLus = juges
+      regionsDoc.boitesPlafond++
+      return null
+    }
+    const x = P[i * 3]!
+    const y = P[i * 3 + 1]!
+    if (!dansB(x - r, y) && garde(x - r, y)) prendre(x - r, y)
+    if (!dansB(x + r, y) && garde(x + r, y)) prendre(x + r, y)
+    if (!dansB(x, y - r) && garde(x, y - r)) prendre(x, y - r)
+    if (!dansB(x, y + r) && garde(x, y + r)) prendre(x, y + r)
+  }
+  // (2) Les arêtes de la chaîne, dans l'encre et au bord du visible. Seul ce qui sort
+  // de la boîte déjà prise peut l'étendre (garde de coût) : de chaque arête, découpée par
+  // la boîte du parent, on n'échantillonne que les morceaux HORS de la boîte prise (au
+  // plus deux, la boîte étant un rectangle) — la ligne étant monotone, un passage entre
+  // un point de la boîte et un point visible hors d'elle n'étend rien que ce point
+  // n'étende déjà. La grille de l'encre n'est bâtie qu'au premier besoin. Au-delà de
+  // `plafond` unités de coût (jugés + lus / 10) : `null`, l'appelant garde le repli
+  // (compté).
+  let dansEncre: ((x: number, y: number) => boolean) | null = null
+  const pas = (r / 4) * sabotagePasBoites
+  for (let mm: RegionTrait | undefined = region; mm !== undefined; mm = mm.suite) {
+    const p = mm.poly
+    const nv = p.length / 2
+    for (let i = 0, j = nv - 1; i < nv; j = i++) {
+      const ax = p[j * 2]!
+      const ay = p[j * 2 + 1]!
+      const bx = p[i * 2]!
+      const by = p[i * 2 + 1]!
+      if (!clipBoite(ax, ay, bx, by, qx0, qy0, qx1, qy1)) continue
+      const u0 = CLIP.u0
+      const u1 = CLIP.u1
+      // Le morceau DANS la boîte prise, [t0, t1] (vide : t0 > t1).
+      let t0 = 1
+      let t1 = 0
+      if (x0 <= x1 && clipBoite(ax, ay, bx, by, x0, y0, x1, y1)) {
+        t0 = CLIP.u0
+        t1 = CLIP.u1
+      }
+      const l = Math.hypot(bx - ax, by - ay)
+      if (!(l > 0)) continue
+      const visible = (u: number): boolean => {
+        const x = ax + (bx - ax) * u
+        const y = ay + (by - ay) * u
+        lus++
+        if (dansEncre === null) {
+          dansEncre = capsulesDe(P, n, r)
+          lus += n // la grille de l'encre : un segment rangé vaut un échantillon lu
+        }
+        // Dans l'ENCRE suffit (garde 3c, bloquant ; n°236 : le doute part vers le sûr) :
+        // un point d'arête dans l'encre est au bord d'une encre que la chaîne garde ou
+        // cache — l'exiger gardé laissait échapper une composante visible ISOLÉE plus
+        // petite que le pas, et la boîte rognait l'export, la pioche et le lasso. La boîte
+        // peut déborder sur de l'encre cachée au bord d'une arête : jamais l'inverse.
+        // (Dette nommée : le remède exact, un échantillonnage qui ne manque rien.)
+        if (!dansEncre(x, y)) return false
+        if (!sabotageGardeBoites) return true
+        // CONTRE-PREUVE (hors production) : l'ancienne règle — gardé d'un côté de l'arête.
+        const e2 = r * 1e-3
+        const nx = (-(by - ay) / l) * e2
+        const ny = ((bx - ax) / l) * e2
+        return gardeParRegion(x + nx, y + ny, region) || gardeParRegion(x - nx, y - ny, region)
+      }
+      // Les morceaux hors de la boîte prise : [u0, min(t0, u1)] et [max(t1, u0), u1].
+      const morceaux = t0 > t1 ? [u0, u1] : [u0, Math.min(t0, u1), Math.max(t1, u0), u1]
+      for (let m2 = 0; m2 < morceaux.length; m2 += 2) {
+        const ma = morceaux[m2]!
+        const mb = morceaux[m2 + 1]!
+        if (!(mb > ma)) continue
+        const k = Math.max(1, Math.ceil(((mb - ma) * l) / pas))
+        let ua = ma
+        let va = visible(ua)
+        if (va) prendre(ax + (bx - ax) * ua, ay + (by - ay) * ua)
+        for (let q = 1; q <= k; q++) {
+          if (juges + lus / 10 > plafond) {
+            boiteJugesLus = juges + lus / 10
+            regionsDoc.boitesPlafond++
+            return null
+          }
+          const ub = ma + ((mb - ma) * q) / k
+          const vb = visible(ub)
+          if (va !== vb) {
+            // Le passage dans l'encre ↔ hors encre, affiné du côté de l'encre.
+            let lo = va ? ua : ub
+            let hi = va ? ub : ua
+            for (let it = 0; it < 8; it++) {
+              const mid = (lo + hi) / 2
+              if (visible(mid)) lo = mid
+              else hi = mid
+            }
+            prendre(ax + (bx - ax) * lo, ay + (by - ay) * lo)
+          }
+          if (vb) prendre(ax + (bx - ax) * ub, ay + (by - ay) * ub)
+          ua = ub
+          va = vb
+        }
+      }
+    }
+  }
+  boiteJugesLus = juges + lus / 10
+  if (x0 > x1) return null
+  // LA MARGE M3 (garde 2-bis, M3 ; décision du lead pour 3c) : la boîte d'un morceau
+  // classique coupé au même endroit déborde du contour de sa marge `size` — c'est ce qui
+  // garde la saisie au bord du lasso (banc:coupe-biais). Même marge ici, puis la boîte
+  // du parent.
+  const margeM3 = r
+  return [Math.max(x0 - margeM3, qx0), Math.max(y0 - margeM3, qy0), Math.min(x1 + margeM3, qx1), Math.min(y1 + margeM3, qy1)]
+}
+
+/** Planifie le rétrécissement différé des boîtes nées pendant un geste (hors de tout
+ * gestionnaire : une tâche à part, rendue au navigateur entre deux tranches). */
+/** La FIN d'un geste (relâché, annulation, avortement) relance le rétrécissement différé
+ * s'il reste des morceaux en file — une comparaison quand la file est vide. */
+function relancerBoitesApresGeste(): void {
+  if (boitesDifferees.size > 0 && !gestureActive()) planifierBoites()
+}
+
+function planifierBoites(): void {
+  if (boitesPlanifiees) return
+  boitesPlanifiees = true
+  setTimeout(traiterBoitesDifferees, 0)
+}
+
+/**
+ * LE RÉTRÉCISSEMENT DIFFÉRÉ (garde 3c, majeur) : hors geste, les morceaux nés pendant un
+ * geste reçoivent la boîte de leur encre visible, par tranches de `BOITES_DIFFEREES_MS`
+ * — jamais dans un gestionnaire de pointeur ni dans une frame. Un geste en cours
+ * suspend la file ; la fin du geste la relance (`relancerBoitesApresGeste`). Un morceau supprimé ou sans région est sauté ; une géométrie
+ * changée entre-temps est relue telle quelle (`recomputeBounds`, le seul écrivain).
+ */
+function traiterBoitesDifferees(): void {
+  boitesPlanifiees = false
+  if (boitesDifferees.size === 0) return
+  // Un geste en cours : rien ici — le site qui le TERMINE relance la file
+  // (`relancerBoitesApresGeste`), sans sondage.
+  if (gestureActive()) return
+  const t0 = performance.now()
+  for (const s of boitesDifferees) {
+    boitesDifferees.delete(s)
+    if (s.deleted || s.region === undefined) continue
+    recomputeBounds(s)
+    regionsDoc.boitesDiffereesTraitees++
+    if (performance.now() - t0 > BOITES_DIFFEREES_MS) break
+  }
+  camera.dirty = true
+  if (boitesDifferees.size > 0) planifierBoites()
+}
+
+/**
+ * « (x, y) est-il à moins de `r` de la polyligne des points (pas 3) ? » — l'encre
+ * MAJORANTE de `boiteVisible`. Grille des segments (cellules de 2 r, chaque segment
+ * rangé dans les cellules qu'il traverse) ; au-delà d'un plafond d'entrées, la maille
+ * DOUBLE et la grille est reconstruite — jamais de parcours linéaire (garde 2-bis,
+ * passe 3). Le rayon reste ≤ ½ maille : les 3 × 3 cellules autour d'un point lisent
+ * tout segment à portée.
+ */
+function capsulesDe(P: ArrayLike<number>, n: number, r: number): (x: number, y: number) => boolean {
+  if (n === 1) return (x, y) => Math.hypot(x - P[0]!, y - P[1]!) <= r
+  let ox = Infinity
+  let oy = Infinity
+  for (let i = 0; i < n; i++) {
+    if (P[i * 3]! < ox) ox = P[i * 3]!
+    if (P[i * 3 + 1]! < oy) oy = P[i * 3 + 1]!
+  }
+  const plafond = Math.max(GRILLE_ENTREES_MAX, 2 * n)
+  let maille = 2 * r
+  let grille = new Map<number, number[]>()
+  const cle = (ix: number, iy: number): number => (ix + 2_000_000) * 4_000_000 + (iy + 2_000_000)
+  const essayer = (): boolean => {
+    grille = new Map()
+    let entrees = 0
+    for (let i = 0; i + 1 < n; i++) {
+      const ax = P[i * 3]!
+      const ay = P[i * 3 + 1]!
+      const bx = P[(i + 1) * 3]!
+      const by = P[(i + 1) * 3 + 1]!
+      if (!Number.isFinite(ax + ay + bx + by)) continue
+      const k = Math.max(1, Math.ceil((2 * Math.hypot(bx - ax, by - ay)) / maille))
+      let dernier = NaN
+      for (let q = 0; q <= k; q++) {
+        const gx = Math.floor((ax + ((bx - ax) * q) / k - ox) / maille)
+        const gy = Math.floor((ay + ((by - ay) * q) / k - oy) / maille)
+        if (!(Math.abs(gx) < 2_000_000 && Math.abs(gy) < 2_000_000)) return false
+        const kk = cle(gx, gy)
+        if (kk === dernier) continue
+        dernier = kk
+        const liste = grille.get(kk)
+        if (liste === undefined) grille.set(kk, [i])
+        else if (liste[liste.length - 1] !== i) liste.push(i)
+        if (++entrees > plafond) return false
+      }
+    }
+    return true
+  }
+  while (!essayer()) {
+    maille *= 2
+    if (!Number.isFinite(maille)) return () => true // filet : jamais « hors encre » sur un doute
+  }
+  return (x, y) => {
+    const gx = Math.floor((x - ox) / maille)
+    const gy = Math.floor((y - oy) / maille)
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const l = grille.get(cle(gx + dx, gy + dy))
+      if (l === undefined) continue
+      for (const i of l) {
+        const ax = P[i * 3]!
+        const ay = P[i * 3 + 1]!
+        const vx = P[(i + 1) * 3]! - ax
+        const vy = P[(i + 1) * 3 + 1]! - ay
+        const vv = vx * vx + vy * vy
+        const t = vv > 0 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / vv)) : 0
+        if (Math.hypot(x - ax - vx * t, y - ay - vy * t) <= r) return true
+      }
+    }
+    return false
+  }
+}
+
+/**
  * La boîte (px de DESSIN, repère local du trait) d'une attente par région : les
  * bornes de son encre (points ± `brush.size`, la marge d'`addStroke`) coupées par
  * celles du contour élargies de la même marge — celle de `beginPreviewSplit`.
  * Elle contient toute l'encre « dedans » ; `null` si l'encre et le contour ne se
- * rencontrent pas (rien à prendre).
+ * rencontrent pas (rien à prendre). Depuis la tranche 3c, le REPLI de `boiteVisible`
+ * quand celle-ci ne voit rien (son échantillonnage peut manquer une bande plus courte
+ * que son pas le long d'une arête) : jamais un refus d'attente sur un doute.
  */
 function boiteDeRegion(s: TraitRec, poly: Float32Array): [number, number, number, number] | null {
   let x0 = Infinity
@@ -14293,7 +14630,8 @@ function boiteDeRegion(s: TraitRec, poly: Float32Array): [number, number, number
   return [Math.max(x0 - m, px0 - m), Math.max(y0 - m, py0 - m), Math.min(x1 + m, px1 + m), Math.min(y1 + m, py1 + m)]
 }
 
-function couperParRegion(s: TraitRec, poly: Float32Array): number[] {
+function couperParRegion(s: TraitRec, poly: Float32Array, auGeste = false): number[] {
+  const boiteAttente = pendingInsideBox.get(s.id)
   const orders = allocateSplitOrders(s.order, 2, 0)
   const ids: number[] = []
   geoJumelle = { points: s.points, brush: s.brush, detail: undefined, geo: null }
@@ -14306,7 +14644,13 @@ function couperParRegion(s: TraitRec, poly: Float32Array): number[] {
       poserPlancherVerrou(p, s.plancherVerrou)
       p.groupId = s.groupId
       // RECOUPE (tranche 2) : le maillon neuf DEVANT la chaîne du parent, partagée.
+      // Le « dedans » reprend la boîte déjà calculée de l'ATTENTE quand elle existe (garde
+      // 3c, majeur) : aucun calcul pendant le geste qui matérialise la coupe.
+      boiteImposee = i === 0 ? boiteAttente ?? null : null
+      coupeAuGeste = auGeste
       poserRegionNee(p, s.region === undefined ? { poly, dedans: i === 0 } : { poly, dedans: i === 0, suite: s.region })
+      boiteImposee = null
+      coupeAuGeste = false
       mountStroke(p)
       if (p.mesh) mounted.push(p)
       tiles.invalidate(p.nd ?? 0, p.wx0, p.wy0, p.wx1, p.wy1)
@@ -14395,6 +14739,10 @@ function restoreStroke(id: number): void {
   }
   else if (estDoux(s)) douxVivants++
   else if (s.forme === 'image') naissanceImage(s)
+  // Un morceau à RÉGION ranimé (⌘Z) repasse par sa boîte AVANT l'index (coupe exacte 3c) :
+  // immédiate hors geste, en file pendant un geste — supprimé avant son tour dans la file,
+  // il garderait sinon pour toujours la boîte du parent.
+  if (s.forme === undefined && s.region !== undefined) recomputeBounds(s)
   indexFor(s.nd ?? 0).insert(id)
   if (!s.erase) stack.noteInk(s.layerId, 1)
   tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1, s.order) // (cf. `removeStroke`)
@@ -17493,6 +17841,7 @@ function selectByLasso(poly: number[]): void {
   lassoCout.regionsMs = 0
   lassoCout.triTraits = 0
   lassoCout.triSegments = 0
+  budgetBoites = BOITES_RELACHE_MAX
   clearSelection()
   // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
   // vient de l'effacer, et c'est ce geste-ci qui la définit.
@@ -20112,6 +20461,7 @@ function appliquerBooleen(
    * de faire est un message qui fait douter du geste (règle UX de Reda). */
   libelle: string = NOMS_BOOL[op],
 ): void {
+  budgetBoites = BOITES_RELACHE_MAX // la recomposition des booléens remet ses attentes (garde 3c, mineur)
   const anc = memoVersEtats(memo)
   const frais = lireSelectionCourante()
   /**
@@ -21661,7 +22011,18 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
   // Une attente par RÉGION (`runsRegion`, tableau vide : la boucle ci-dessous n'y
   // voit rien) : sa boîte vient du contour borné par l'encre, marges comprises.
   const region = runsRegion.get(runs)
-  const boiteRegion = region === undefined ? null : boiteDeRegion(s, region)
+  // La boîte de l'encre VISIBLE (tranche 3c), sur le budget du relâché ; épuisé, ou
+  // rien de visible pour l'échantillon : la boîte d'intersection d'avant (jamais un
+  // refus d'attente sur un doute).
+  let boiteRegion: [number, number, number, number] | null = null
+  if (region !== undefined) {
+    if (budgetBoites > 0) {
+      boiteRegion = boiteVisible(s, s.region === undefined ? { poly: region, dedans: true } : { poly: region, dedans: true, suite: s.region },
+        Math.min(BOITE_JUGES_MAX, budgetBoites))
+      budgetBoites -= boiteJugesLus
+    } else regionsDoc.boitesPlafond++
+    boiteRegion ??= boiteDeRegion(s, region)
+  }
   if (region !== undefined && boiteRegion === null) return false
   // Bornes locales des tronçons INTÉRIEURS (mêmes formules qu'`addStroke` pour
   // un morceau : min/max des points, marge `brush.size`) — la boîte de
@@ -21955,7 +22316,7 @@ function materializeSelection(forDrag = false, suivreLignee = forDrag): boolean 
         else regionsDoc.replisGenre++
         continue
       }
-      const ids = couperParRegion(s, region)
+      const ids = couperParRegion(s, region, true)
       tintSelected(strokes[ids[0]!]!)
       groups.push({ origId: s.id, pieceIds: ids })
       continue
@@ -22096,6 +22457,7 @@ function restituerLignee(l: LigneeSelection): void {
 /** Un trait revient EN ATTENTE sur ses tronçons ; sans aperçu exploitable, il
  * rejoint la sélection ENTIER, comme au lâcher du lasso (`selectByLasso`). */
 function remettreEnAttente(s: TraitRec, runs: ClipRun[], dansLeChamp: boolean): void {
+  budgetBoites = BOITES_RELACHE_MAX // une remise en attente est son propre geste (garde 3c, mineur)
   // Une GOMME en attente n'a pas d'aperçu : elle reste au CHAMP, où son depth
   // efface (`beginPreviewSplit` sort avant d'y toucher, leçon n°53). Restaurée
   // hors de tout champ, elle doit d'abord y revenir — sinon l'encre qu'elle
@@ -23435,10 +23797,45 @@ function recomputeBounds(s: StrokeRec): void {
   s.minY = minY
   s.maxX = maxX
   s.maxY = maxY
-  s.wx0 = s.originX + (minX - m) / s.drawZoom
-  s.wy0 = s.originY + (minY - m) / s.drawZoom
-  s.wx1 = s.originX + (maxX + m) / s.drawZoom
-  s.wy1 = s.originY + (maxY + m) / s.drawZoom
+  let bx0 = minX - m
+  let by0 = minY - m
+  let bx1 = maxX + m
+  let by1 = maxY + m
+  // UN MORCEAU À RÉGION (coupe exacte, tranche 3c) : la boîte de son encre VISIBLE
+  // (`boiteVisible`), toujours dans celle du parent — l'index peut donc la rétrécir sans
+  // réinsertion. Rien de visible (un frère vide) : la boîte du parent, comptée. Les
+  // CENTRES (`minX`…), majorant du fichier et du montage, restent ceux des points.
+  //
+  // PENDANT UN GESTE, ou une coupe matérialisée par un geste (garde 3c, majeur : le
+  // premier mouvement d'un glissement), le morceau garde la boîte du PARENT — sûre, puisqu'elle la contient —
+  // sauf si la coupe lui en IMPOSE une déjà calculée (`boiteImposee` : la boîte de
+  // l'attente, pour le « dedans ») ; le rétrécissement se fait APRÈS le geste, sur un
+  // budget de temps compté (`traiterBoitesDifferees`).
+  if (s.region !== undefined) {
+    const plafonds = regionsDoc.boitesPlafond
+    let v: [number, number, number, number] | null = null
+    if (boiteImposee !== null) v = boiteImposee
+    else if (coupeAuGeste || gestureActive()) {
+      boitesDifferees.add(s)
+      planifierBoites()
+    } else {
+      const t0 = performance.now()
+      v = boiteVisible(s, s.region)
+      regionsDoc.boitesMs += performance.now() - t0
+      regionsDoc.boitesCalculees++
+      if (v === null && regionsDoc.boitesPlafond === plafonds) regionsDoc.boitesVides++
+    }
+    if (v !== null) {
+      bx0 = Math.max(bx0, v[0])
+      by0 = Math.max(by0, v[1])
+      bx1 = Math.min(bx1, v[2])
+      by1 = Math.min(by1, v[3])
+    }
+  }
+  s.wx0 = s.originX + bx0 / s.drawZoom
+  s.wy0 = s.originY + by0 / s.drawZoom
+  s.wx1 = s.originX + bx1 / s.drawZoom
+  s.wy1 = s.originY + by1 / s.drawZoom
   s.wSize = Math.max(s.wx1 - s.wx0, s.wy1 - s.wy0)
 }
 
@@ -31675,6 +32072,7 @@ surface.addEventListener('pointerup', (e) => {
   // sur chaque sortie (et d'en oublier une au prochain ajout), on la déduit de
   // la vérité : plus aucun drapeau levé ⇒ plus de propriétaire.
   if (!gestureActive()) gesturePointer = -1
+  relancerBoitesApresGeste()
 })
 function handlePointerUp(e: PointerEvent): void {
   // Multi-touch : seul le pointeur QUI A OUVERT le geste le termine. Sans ce
@@ -31928,6 +32326,7 @@ function abortGestures(abandonnerLeTrait = false): void {
   // accrocher le bout d'une ellipse cristallisée à un trait voisin — le geste
   // interrompu poserait une géométrie que le geste normal n'aurait pas produite.
   finQuickShape()
+  relancerBoitesApresGeste()
 }
 surface.addEventListener('pointercancel', (e) => {
   // La pipette au maintien (T11d) annulée par le système : rien de prélevé.
@@ -32003,6 +32402,7 @@ window.addEventListener('pointerup', (e) => {
   // que l'état affiché par l'overlay debug ne mente pas, et pour qu'un futur
   // lecteur non gardé ne trouve pas un porteur fantôme.
   if (!gestureActive()) gesturePointer = -1
+  relancerBoitesApresGeste()
 })
 
 // Re-tessellation paresseuse (LOD) des traits montés, budget 2/frame.
@@ -36782,6 +37182,9 @@ function viderDocument(): number[] {
   // faux, était remonté par `refreshVisible` dans le nouveau (Galerie, import).
   lockedStrokes.length = 0
   regionStrokes.length = 0
+  // La file du rétrécissement différé (coupe exacte 3c) : ses morceaux appartiennent au
+  // document qu'on vide — n'écrire jamais sur des objets morts.
+  boitesDifferees.clear()
   // Les filets des régions (`etatRegions.vus`) appartiennent au DOCUMENT, pas à la
   // session (garde tranche 2, passe 2) : un document sans coupe ne les paie plus. Le
   // chargement qui suit les ré-arme dès son premier morceau (`poserRegionNee`).
@@ -43034,6 +43437,13 @@ app.ticker.add(
     }
     camera.dirty = true
     return { ok: true, refus: null, ids }
+  },
+  /** CONTRE-PREUVE (hors production) : `pas` multiplie le pas d'échantillonnage des
+   * boîtes visibles, `garde` remet l'ancienne règle (échantillon d'arête gardé par la
+   * chaîne) — coupe exacte 3c ; `banc:coupe-conso` section B doit rougir. */
+  sabotageBoites: (o: { pas?: number; garde?: boolean }) => {
+    sabotagePasBoites = o.pas ?? 1
+    sabotageGardeBoites = o.garde === true
   },
   /** CONTRE-PREUVE (hors production) : le test de région éteint — `banc:a39-moteur`
    * en coupe exacte doit alors rougir (chaque morceau montre le parent entier). */
