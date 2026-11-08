@@ -7075,6 +7075,85 @@ function noeudsActifs(): number[] {
   return tamponNoeuds
 }
 
+/**
+ * A97 — LES NŒUDS DONT L'ENCRE PEUT SE VOIR : ceux de `noeudsActifs()` (la
+ * caméra et ses ancêtres), puis les VOISINS — les enfants directs du nœud de la
+ * caméra et ses FRÈRES — dont la boîte d'encre (la racine « loose » de leur
+ * index, en unités du parent : `o + b·2⁻ᴱ`) coupe la vue du parent.
+ *
+ * Pourquoi eux : l'hystérésis garde un étage jusqu'à un zoom local de 2⁻⁴, on y
+ * dessine donc à une échelle VISIBLE depuis le parent — et un frère naît d'une
+ * replongée à une ancre voisine. Les petits-enfants, eux, sont ≤ 2⁻²⁸ de leur
+ * taille vus d'ici (sous le culling existant) ; les enfants d'un grand-parent ne
+ * se voient qu'en y étant (la caméra y descendrait).
+ *
+ * Le TRI se fait dans le repère du nœud de la CAMÉRA (garde A97a) : la boîte d'un
+ * frère y vaut `(o − o_cam)·2^E + b` — la différence exacte de `poserVueVoisin` —,
+ * celle d'un enfant `o + b·2⁻ᴱ` ; jamais dans le repère du PARENT, où l'ulp d'une
+ * ancre |o| ~ 10³ vaut des centaines de px d'écran au fond de l'étage (un frère
+ * visible écarté au bord).
+ *
+ * Le cas courant ne paie rien : sans nœud (table de taille 1), le tampon recopie
+ * `noeudsActifs()` et rend. ⚠️ TAMPON PARTAGÉ, comme `noeudsActifs()`. Leurs vues
+ * se posent par `camera.poserVueVoisin` (A97a : plomberie, aucun consommateur).
+ *
+ * ⚠️ RÈGLE : cette fonction POSE la vue (`bornesVue`) — elle écrase `vueX/vueY/
+ * vueZoom` et `bx0…by1`. Tout lecteur de ces champs les POSE avant de les lire,
+ * jamais « ce qui y restait » d'un appel précédent.
+ */
+const tamponVisibles: number[] = []
+const tamponEnfants: number[] = []
+const boiteVoisin = [0, 0, 0, 0]
+function noeudsVisibles(): number[] {
+  const actifs = noeudsActifs()
+  tamponVisibles.length = 0
+  for (let i = 0; i < actifs.length; i++) tamponVisibles.push(actifs[i]!)
+  if (camera.table.taille <= 1) return tamponVisibles
+  const cam = camera.table.get(camera.node)
+  // la vue de la CAMÉRA, dans son nœud : le repère commun du tri
+  if (!camera.bornesVue(camera.node, 32)) return tamponVisibles
+  voisinsVisibles(camera.node, null)
+  if (cam !== undefined && cam.parent !== RACINE_ETAGE) voisinsVisibles(cam.parent, cam)
+  return tamponVisibles
+}
+/** Les enfants de `parent` (sauf le nœud de la caméra) dont l'encre coupe la vue
+ * de la caméra (`bx0…by1`, posés par l'appelant), ajoutés à `tamponVisibles`.
+ * `cam` : le nœud de la caméra quand ce sont ses FRÈRES (`null` : ses enfants). */
+function voisinsVisibles(parent: number, cam: { ox: number; oy: number } | null): void {
+  camera.table.enfants(parent, tamponEnfants)
+  if (tamponEnfants.length === 0) return
+  const k = 2 ** -ETAGE_E
+  const K = 2 ** ETAGE_E
+  for (let i = 0; i < tamponEnfants.length; i++) {
+    const id = tamponEnfants[i]!
+    if (id === camera.node) continue
+    const ix = indexParNoeud.get(id)
+    if (ix === undefined || !ix.bornes(boiteVoisin)) continue
+    const n = camera.table.get(id)!
+    let x0: number
+    let y0: number
+    let x1: number
+    let y1: number
+    if (cam === null) {
+      // un ENFANT : sa boîte en unités de la caméra, `o + b·2⁻ᴱ`
+      x0 = n.ox + boiteVoisin[0]! * k
+      y0 = n.oy + boiteVoisin[1]! * k
+      x1 = n.ox + boiteVoisin[2]! * k
+      y1 = n.oy + boiteVoisin[3]! * k
+    } else {
+      // un FRÈRE : `(o − o_cam)·2^E + b`, la différence exacte (Sterbenz)
+      const dx = (n.ox - cam.ox) * K
+      const dy = (n.oy - cam.oy) * K
+      x0 = dx + boiteVoisin[0]!
+      y0 = dy + boiteVoisin[1]!
+      x1 = dx + boiteVoisin[2]!
+      y1 = dy + boiteVoisin[3]!
+    }
+    if (x1 < camera.bx0 || x0 > camera.bx1 || y1 < camera.by0 || y0 > camera.by1) continue
+    tamponVisibles.push(id)
+  }
+}
+
 let farMode = false
 
 function refreshVisible(): void {
@@ -41115,6 +41194,26 @@ app.ticker.add(
     ndPreserves,
     defensif: noeudsSelfTest(),
   }),
+  /** A97a — les nœuds visibles (la chaîne puis les voisins), et la vue d'un
+   * voisin posée par `poserVueVoisin` (copies : les tampons sont partagés). */
+  // (les deux remettent la pose de la caméra — vue et bornes — derrière elles)
+  noeudsVisibles: () => {
+    const v = noeudsVisibles().slice()
+    camera.bornesVue(camera.node, 0)
+    camera.poserVue(camera.node)
+    return v
+  },
+  /** La boîte d'encre d'un nœud (A97a, `SpatialIndex.bornes`), en ses unités. */
+  boiteNoeud: (nd: number) => {
+    const b = [0, 0, 0, 0]
+    return indexFor(nd).bornes(b) ? b : null
+  },
+  vueVoisin: (nd: number) => {
+    const v = camera.poserVueVoisin(nd) ? { x: camera.vueX, y: camera.vueY, zoom: camera.vueZoom } : null
+    camera.bornesVue(camera.node, 0)
+    camera.poserVue(camera.node)
+    return v
+  },
   etageCam: () => ({
     node: camera.node,
     bascules: camera.bascules,

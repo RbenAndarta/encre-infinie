@@ -745,6 +745,50 @@ export class Camera {
   }
 
   /**
+   * A97 — LA VUE D'UN NŒUD VOISIN : un ENFANT direct du nœud de la caméra, ou un
+   * FRÈRE (un autre enfant de son parent). `poserVue` ne compose que vers le HAUT
+   * (la chaîne des ancêtres) ; ce qui est né dans un étage plus profond ou voisin
+   * restait « hors chaîne », donc jamais rendu (constat A97). Pose
+   * `vueX/vueY/vueZoom` dans les unités de `nd` ; **false** s'il n'est ni l'un ni
+   * l'autre.
+   *
+   * LA PRÉCISION, et pourquoi deux formules :
+   *  - ENFANT : `(cam − o)·2^E` — la caméra est petite dans son nœud, `o` sur la
+   *    grille dyadique : la différence est exacte, le produit aussi ;
+   *  - FRÈRE : `(o_cam − o_frère)·2^E + cam`, et JAMAIS « remonter au parent puis
+   *    redescendre » : la remontée `o + cam·2⁻ᴱ` arrondit à l'ulp du parent, que
+   *    la redescente multiplie par 2^E — des millions de px au fond de l'étage.
+   *    Ici les deux origines sont dyadiques (leur différence est exacte) et la
+   *    caméra n'est jamais arrondie.
+   * `vueDelta = 0`, `vueSeuilExact` celui du nœud de la caméra : un voisin est au
+   * même étage (frère) ou plus profond (enfant) — jamais l'arithmétique exacte des
+   * ancêtres (2b).
+   *
+   * ⚠️ À DÉCIDER EN A97b, consommateur par consommateur (garde A97a) : pour un
+   * ENFANT, `vueDelta = 0` et le seuil du nœud de la caméra sont-ils justes face à
+   * chaque lecteur — le LOD (zoom local 2⁻³² fois plus petit), l'arithmétique
+   * exacte, la loupe ? Ce choix n'est pas prouvé ici : aucun consommateur encore.
+   */
+  poserVueVoisin(nd: number): boolean {
+    const n = this.table.get(nd)
+    if (n === undefined || n.parent === RACINE || nd === this.node) return false
+    if (n.parent === this.node) {
+      this.vueX = (this._x - n.ox) * 2 ** ETAGE_E
+      this.vueY = (this._y - n.oy) * 2 ** ETAGE_E
+      this.vueZoom = this._z * 2 ** -ETAGE_E
+    } else {
+      const c = this.table.get(this.node)
+      if (c === undefined || c.parent === RACINE || n.parent !== c.parent) return false
+      this.vueX = (c.ox - n.ox) * 2 ** ETAGE_E + this._x
+      this.vueY = (c.oy - n.oy) * 2 ** ETAGE_E + this._y
+      this.vueZoom = this._z
+    }
+    this.vueDelta = 0
+    this.vueSeuilExact = SEUIL_EXACT_LIN
+    return true
+  }
+
+  /**
    * ═══ LA BASCULE LOUPE → ARÊTE, PAR TRAIT (B23/B24) ═══
    *
    * « Le `zoomₐ` de CE trait (`zoom composé vers son nœud / son drawZoom`)

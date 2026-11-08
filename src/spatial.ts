@@ -186,6 +186,22 @@ export class SpatialIndex<T extends SpatialItem> {
   }
 
   /**
+   * A97 — UNE BOÎTE qui CONTIENT tout ce que l'index a reçu (sa racine « loose »,
+   * qui ne fait que grandir : un majorant, jamais un minorant), en unités MONDE
+   * de l'index, écrite dans `sortie` `[x0, y0, x1, y1]`. **false** si l'index est
+   * vide. O(1).
+   */
+  bornes(sortie: number[]): boolean {
+    if (this.nodeOf.size === 0) return false
+    const r = this.root
+    sortie[0] = r.cx - r.half - this.ox
+    sortie[1] = r.cy - r.half - this.oy
+    sortie[2] = r.cx + r.half - this.ox
+    sortie[3] = r.cy + r.half - this.oy
+    return true
+  }
+
+  /**
    * Requête RÉSUMABLE : parcours par pile explicite, tranché par budget
    * d'items visités — une collecte d'un million de traits (cuisson de tuile
    * dense) s'étale sur plusieurs frames au lieu d'une pointe de ~100 ms.

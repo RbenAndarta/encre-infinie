@@ -384,6 +384,21 @@ export class TableNoeuds {
   }
 
   /**
+   * A97 — LES ENFANTS DIRECTS de `parent`, écrits dans `sortie` (vidée d'abord),
+   * provisoires compris (un nœud provisoire n'a pas d'encre : son index est vide,
+   * l'appelant l'écarte sans frais). Un parcours de la table — une poignée
+   * d'entrées, une par lieu de plongée —, sans allocation.
+   */
+  enfants(parent: number, sortie: number[]): number[] {
+    sortie.length = 0
+    for (let i = 1; i < this.noeuds.length; i++) {
+      const n = this.noeuds[i]
+      if (n !== undefined && n.parent === parent) sortie.push(n.id)
+    }
+    return sortie
+  }
+
+  /**
    * LA CHAÎNE de `nd` (exclu) jusqu'à `ancetre` (exclu), du plus PROFOND au
    * plus superficiel — c'est l'ordre dans lequel les origines se composent.
    * Rend `null` si `ancetre` n'est pas un ancêtre de `nd` : la question n'a
