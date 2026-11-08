@@ -2216,6 +2216,17 @@ export class LayerStack {
   private readonly vueNoeud = new VueNoeud()
 
   /**
+   * A97b — les nœuds VOISINS que `refreshVisible` a ÉCARTÉS (au-delà de leur
+   * plafond de montage) à sa dernière passe : écrit par lui seul (vidé puis
+   * rempli à chaque passe), lu ici. Leur champ est CACHÉ comme celui d'un nœud
+   * injoignable, et il ne recuit pas : il garderait sinon les chunks cuits lors
+   * d'une visite passée — une encre PARTIELLE, qui dépend de l'historique, là
+   * où le legacy (qui ne monte rien) n'en montre aucune. Une absence stable et
+   * nommée (dette A97-dense, zoom-profond.md § 6.5) plutôt qu'un fragment.
+   */
+  readonly noeudsEcartes = new Set<number>()
+
+  /**
    * Un transform par chunk et par frame, tous calques.
    *
    * LE CHAMP DE LA RACINE REÇOIT `camera` LUI-MÊME — pas une copie, pas une
@@ -2229,7 +2240,8 @@ export class LayerStack {
     for (const sc of this.scenes) {
       visible += sc.chunks.layout(camera)
       for (const [nd, f] of sc.chunksParNoeud) {
-        const v = this.vuePourNoeud(camera, nd)
+        // Voisin ÉCARTÉ (A97b) : caché comme un injoignable, sans même poser sa vue.
+        const v = this.noeudsEcartes.has(nd) ? null : this.vuePourNoeud(camera, nd)
         // Nœud injoignable : on ne PROJETTE pas (ce serait de l'encre à 2^32 de
         // sa place), et on ne laisse pas non plus le transform de la dernière
         // frame joignable s'afficher — `cacherTout` dit pourquoi.
@@ -2277,6 +2289,8 @@ export class LayerStack {
       for (const [nd, f] of sc.chunksParNoeud) {
         const part = deadline - performance.now()
         if (part <= 0.1) return
+        // Voisin ÉCARTÉ (A97b) : caché, donc rien à recuire (leçon n°33).
+        if (this.noeudsEcartes.has(nd)) continue
         const v = this.vuePourNoeud(camera, nd)
         if (v !== null) f.maintain(v, true, part / parts)
       }

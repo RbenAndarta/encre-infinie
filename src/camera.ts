@@ -708,9 +708,14 @@ export class Camera {
   vueDelta = 0
   /**
    * Pose `vueX/vueY/vueZoom` dans les unités de `nd`. Rend **false** si le nœud
-   * est inconnu ou hors chaîne — et l'appelant DOIT alors s'abstenir plutôt que
-   * de dessiner à la racine par défaut : afficher de l'encre au mauvais endroit
-   * avec l'aplomb d'un calcul juste est pire que ne rien afficher (n°64).
+   * est inconnu, ou ni dans la chaîne ni VOISIN — et l'appelant DOIT alors
+   * s'abstenir plutôt que de dessiner à la racine par défaut : afficher de
+   * l'encre au mauvais endroit avec l'aplomb d'un calcul juste est pire que ne
+   * rien afficher (n°64).
+   *
+   * A97b : hors de la chaîne des ancêtres, un enfant direct de la caméra ou un
+   * FRÈRE se pose par `poserVueVoisin` — c'est ce qui rend leur encre visible
+   * (champs de nœud : `LayerStack.vuePourNoeud` ; meshes : `layoutStroke`).
    */
   poserVue(nd: number): boolean {
     if (nd === this.node) {
@@ -723,6 +728,7 @@ export class Camera {
     }
     const ch = this.table.chaine(this.node, nd)
     if (ch === null) {
+      if (this.poserVueVoisin(nd)) return true
       this.vueDelta = 0
       this.vueSeuilExact = Infinity
       return false
@@ -760,14 +766,23 @@ export class Camera {
    *    la redescente multiplie par 2^E — des millions de px au fond de l'étage.
    *    Ici les deux origines sont dyadiques (leur différence est exacte) et la
    *    caméra n'est jamais arrondie.
-   * `vueDelta = 0`, `vueSeuilExact` celui du nœud de la caméra : un voisin est au
-   * même étage (frère) ou plus profond (enfant) — jamais l'arithmétique exacte des
-   * ancêtres (2b).
-   *
-   * ⚠️ À DÉCIDER EN A97b, consommateur par consommateur (garde A97a) : pour un
-   * ENFANT, `vueDelta = 0` et le seuil du nœud de la caméra sont-ils justes face à
-   * chaque lecteur — le LOD (zoom local 2⁻³² fois plus petit), l'arithmétique
-   * exacte, la loupe ? Ce choix n'est pas prouvé ici : aucun consommateur encore.
+   * LE DELTA ET LE SEUIL EXACT, décidés consommateur par consommateur (A97b) :
+   *  - `vueSeuilExact` est lu par `exigeExact` (`_z > seuil · drawZoom`), qui
+   *    doit dire « `zoomₐ = vueZoom / drawZoom > 2^SEUIL_EXACT` ». D'où le seuil
+   *    `2^SEUIL_EXACT · _z / vueZoom` : celui du nœud de la caméra pour un FRÈRE
+   *    (même zoom), × 2^E pour un ENFANT (zoom 2^E fois plus petit). L'ancien
+   *    choix (celui de la caméra pour les deux) jugeait l'enfant 2³² fois trop
+   *    près de l'arithmétique exacte. Dans les faits, ni l'un ni l'autre ne la
+   *    prend jamais : un voisin est dessiné à un zoom local ≥ 2⁻⁴ et vu à un
+   *    zoom ≤ celui de son étage, donc `zoomₐ ≤ 2³⁶ ≪ 2⁴⁸`.
+   *  - `vueDelta` (« combien d'étages au-dessus ») : 0 pour un frère, −1 pour un
+   *    enfant. Aucun lecteur hors de cette classe (grep) ; posé juste pour ne pas
+   *    mentir.
+   *  - Le LOD (`tessOptionsFor`, via `vueZoom`) reçoit le zoom LOCAL du voisin :
+   *    plus grossier pour un enfant, comme s'il était regardé depuis son étage.
+   *  - La LOUPE (`aChamp`, `ancreGrilleTrait`) passe par `poserVue(s.nd)` : un
+   *    frère loin de son origine est ré-ancré comme un trait du nœud de la
+   *    caméra, un enfant (zoom minuscule) ne l'est jamais.
    */
   poserVueVoisin(nd: number): boolean {
     const n = this.table.get(nd)
@@ -776,13 +791,15 @@ export class Camera {
       this.vueX = (this._x - n.ox) * 2 ** ETAGE_E
       this.vueY = (this._y - n.oy) * 2 ** ETAGE_E
       this.vueZoom = this._z * 2 ** -ETAGE_E
-    } else {
-      const c = this.table.get(this.node)
-      if (c === undefined || c.parent === RACINE || n.parent !== c.parent) return false
-      this.vueX = (c.ox - n.ox) * 2 ** ETAGE_E + this._x
-      this.vueY = (c.oy - n.oy) * 2 ** ETAGE_E + this._y
-      this.vueZoom = this._z
+      this.vueDelta = -1
+      this.vueSeuilExact = SEUIL_EXACT_LIN * 2 ** ETAGE_E
+      return true
     }
+    const c = this.table.get(this.node)
+    if (c === undefined || c.parent === RACINE || n.parent !== c.parent) return false
+    this.vueX = (c.ox - n.ox) * 2 ** ETAGE_E + this._x
+    this.vueY = (c.oy - n.oy) * 2 ** ETAGE_E + this._y
+    this.vueZoom = this._z
     this.vueDelta = 0
     this.vueSeuilExact = SEUIL_EXACT_LIN
     return true

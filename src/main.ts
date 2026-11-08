@@ -7128,7 +7128,10 @@ function noeudsActifs(): number[] {
  *
  * Le cas courant ne paie rien : sans nœud (table de taille 1), le tampon recopie
  * `noeudsActifs()` et rend. ⚠️ TAMPON PARTAGÉ, comme `noeudsActifs()`. Leurs vues
- * se posent par `camera.poserVueVoisin` (A97a : plomberie, aucun consommateur).
+ * se posent par `camera.poserVue`, qui délègue à `poserVueVoisin` (A97b). Lu par
+ * `refreshVisible` SEUL (le rendu) — les pioches restent sur `noeudsActifs()`
+ * jusqu'à A97c ; jamais par les gestionnaires `pointer*` (le trait vif naît dans
+ * `ndNaissance()`, le nœud de la caméra).
  *
  * ⚠️ RÈGLE : cette fonction POSE la vue (`bornesVue`) — elle écrase `vueX/vueY/
  * vueZoom` et `bx0…by1`. Tout lecteur de ces champs les POSE avant de les lire,
@@ -7137,10 +7140,24 @@ function noeudsActifs(): number[] {
 const tamponVisibles: number[] = []
 const tamponEnfants: number[] = []
 const boiteVoisin = [0, 0, 0, 0]
+/** Combien des entrées de `tamponVisibles` sont la CHAÎNE (en tête) — les
+ * suivantes sont des voisins (garde A97b : la densité qui décide `farMode` ne
+ * lit que la chaîne). */
+let nbChaineVisibles = 0
+/** A97b — les voisins MONTÉS et ceux ÉCARTÉS par leur plafond, à la dernière passe
+ * de `refreshVisible` (la sonde de la garde : jamais un voisin perdu en silence). */
+const sondeVoisins = { montes: 0, nonMontes: 0 }
+/** CONTRE-PREUVE du banc A97 : la densité de `farMode` lue sur TOUS les nœuds
+ * visibles (la régression que la garde a trouvée). Hors production. */
+let sabotageDensiteVoisins = false
+/** CONTRE-PREUVE du banc A97 : les voisins écartés NE SONT PAS cachés (comptés,
+ * jamais mis dans `stack.noeudsEcartes`) — le fragment d'une visite passée. */
+let sabotageEcartesVisibles = false
 function noeudsVisibles(): number[] {
   const actifs = noeudsActifs()
   tamponVisibles.length = 0
   for (let i = 0; i < actifs.length; i++) tamponVisibles.push(actifs[i]!)
+  nbChaineVisibles = actifs.length
   if (camera.table.taille <= 1) return tamponVisibles
   const cam = camera.table.get(camera.node)
   // la vue de la CAMÉRA, dans son nœud : le repère commun du tri
@@ -7248,7 +7265,17 @@ function refreshVisible(): void {
 
   // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
   // passent tous sous le seuil apparent mais doivent rester visibles (tuiles).
-  const noeuds = noeudsActifs()
+  // A97b : la chaîne ET les nœuds VOISINS dont l'encre coupe la vue — l'encre
+  // née dans un étage reste visible à la remontée, celle d'un frère depuis lui.
+  // ⚠️ LA DENSITÉ (donc `farMode`) NE LIT QUE LA CHAÎNE (garde A97b, bloquant) :
+  // les tuiles du champ lointain ne cuisent que la RACINE — des frères denses
+  // qui feraient passer `farMode` ne seraient rendus par personne, et plus rien
+  // ne se monterait, pas même l'encre du nœud où l'on dessine. Les voisins se
+  // montent hors `farMode`, sous leur PROPRE plafond (ce qui reste de
+  // `MAX_MOUNTED` après la chaîne), comptés par `sondeVoisins`. Une vue dense
+  // remontée au-dessus d'un étage dense est la dette A97-dense (§6.5).
+  const noeuds = noeudsVisibles()
+  const nChaine = sabotageDensiteVoisins ? noeuds.length : nbChaineVisibles
   // La densité se compte sur TOUS les nœuds actifs : `farMode` décide de montrer
   // des tuiles au lieu des chunks, et il ne peut pas se décider sur une partie
   // du document. Le quad n'est raffiné que pour le nœud de la caméra ; pour les
@@ -7256,7 +7283,8 @@ function refreshVisible(): void {
   // (le filtre par bbox de trait qui suit ne change pas). Conservateur par
   // construction, et dit ici plutôt que découvert plus tard.
   let densite = 0
-  for (const nd of noeuds) {
+  for (let i = 0; i < nChaine; i++) {
+    const nd = noeuds[i]!
     if (!camera.bornesVue(nd, 32)) continue
     densite += indexFor(nd).count(
       camera.bx0,
@@ -7278,9 +7306,37 @@ function refreshVisible(): void {
   if (farMode !== farAvant && useChunks) {
     for (const s of mounted) if ((s.dragging || verrouAuChamp(s) || aRegion(s)) && s.mesh !== null && !estDoux(s)) rangerMesh(s)
   }
+  sondeVoisins.montes = 0
+  sondeVoisins.nonMontes = 0
+  // les champs des voisins écartés sont CACHÉS par `stack.layout` (décision du
+  // lead, A97b) : la liste se refait à chaque passe. En `farMode`, TOUS les
+  // voisins sont écartés (garde A97b passe 2, m1) : les tuiles ne cuisent que la
+  // racine, et une grille qui ne couvre pas (`setFarHidden(false)`) laisserait
+  // sinon leurs chunks d'une visite passée s'afficher — et `maintain` les recuire.
+  stack.noeudsEcartes.clear()
+  if (farMode) {
+    for (let iNd = nbChaineVisibles; iNd < noeuds.length; iNd++) {
+      if (!sabotageEcartesVisibles) stack.noeudsEcartes.add(noeuds[iNd]!)
+      sondeVoisins.nonMontes++
+    }
+  }
   if (!farMode) {
-    for (const nd of noeuds) {
+    let resteVoisins = MAX_MOUNTED - densite
+    for (let iNd = 0; iNd < noeuds.length; iNd++) {
+      const nd = noeuds[iNd]!
       if (!camera.bornesVue(nd, 32)) continue
+      if (iNd >= nbChaineVisibles) {
+        // UN VOISIN : monté s'il tient dans ce qui reste du plafond, écarté et
+        // compté sinon (jamais en silence)
+        const n = indexFor(nd).count(camera.bx0, camera.by0, camera.bx1, camera.by1, 0, resteVoisins + 1, null)
+        if (n > resteVoisins) {
+          sondeVoisins.nonMontes++
+          if (!sabotageEcartesVisibles) stack.noeudsEcartes.add(nd)
+          continue
+        }
+        resteVoisins -= n
+        sondeVoisins.montes++
+      }
       // ⚠️ CAPTURÉS EN LOCALES : `bornesVue` et `poserVue` écrivent dans des
       // scalaires de la caméra, et le rappel de `query` peut les réécrire. Les
       // lire APRÈS la requête donnerait les bornes d'un autre nœud.
@@ -7472,7 +7528,10 @@ function refreshVisible(): void {
       }
     }
     if (!tiles.coverageComplete) {
-      for (const s of mounted) s.epoch = epoch
+      // …sauf ceux d'un voisin ÉCARTÉ (tous en vue dense, m1) : les tuiles ne les
+      // porteront jamais, les garder serait le fragment d'une visite passée
+      // (A97b, garde passe 2 — en legacy comme les champs en chunké)
+      for (const s of mounted) if (stack.noeudsEcartes.size === 0 || !stack.noeudsEcartes.has(s.nd ?? 0)) s.epoch = epoch
     }
     /**
      * G2a — LES DÉGRADÉS AU MESH QUE LA VUE DENSE VOIT restent MONTÉS (et se
@@ -7546,8 +7605,11 @@ function refreshVisible(): void {
         bOk = true
       } else {
         // Marge en px ÉCRAN convertie par `bornesVue` (celle de `wx0…` :
-        // `margin` = 32 px / zoom). Refus = nœud hors chaîne : pas plaçable.
-        bOk = camera.bornesVue(nd, 32)
+        // `margin` = 32 px / zoom). Refus = nœud injoignable : pas plaçable.
+        // Un voisin ÉCARTÉ (A97b, `farMode` compris) ne monte pas ses verrouillés
+        // ni ses morceaux à région : son encre est cachée tout entière, jamais à
+        // moitié (garde A97b passe 2, m2).
+        bOk = !stack.noeudsEcartes.has(nd) && camera.bornesVue(nd, 32)
         bx0 = camera.bx0
         by0 = camera.by0
         bx1 = camera.bx1
@@ -16644,7 +16706,12 @@ function morceauxUtiles(pieces: SplitPiece[]): boolean {
 }
 
 function selectionCandidates(poly: number[]): StrokeRec[] {
-  if (!useChunks) return mounted
+  // en LEGACY, `mounted` porte aussi les traits des nœuds VOISINS rendus (A97b) :
+  // la sélection reste sur la chaîne de la caméra jusqu'à A97c (garde A97b, m1)
+  if (!useChunks) {
+    const chaine = noeudsActifs().slice()
+    return mounted.filter((s) => chaine.includes(s.nd ?? 0))
+  }
   // Mode chunké : pas de liste « mounted » — candidats via l'index spatial
   // sur la bbox monde du polygone de lasso.
   let x0 = Infinity
@@ -41819,6 +41886,22 @@ app.ticker.add(
   }),
   /** A97a — les nœuds visibles (la chaîne puis les voisins), et la vue d'un
    * voisin posée par `poserVueVoisin` (copies : les tampons sont partagés). */
+  /** A97b — les voisins montés / écartés par leur plafond à la dernière passe, et
+   * la contre-preuve de la densité (lue sur tous les nœuds visibles). */
+  voisinsMontes: () => ({ ...sondeVoisins, farMode }),
+  a97Sabotage: (o: { densiteVoisins?: boolean; ecartesVisibles?: boolean }) => {
+    sabotageDensiteVoisins = o.densiteVoisins === true
+    sabotageEcartesVisibles = o.ecartesVisibles === true
+    return { densiteVoisins: sabotageDensiteVoisins, ecartesVisibles: sabotageEcartesVisibles }
+  },
+  /** A97b — l'objet `id` est-il MONTÉ (dans son champ de chunks, ou sur un mesh) ?
+   * L'oracle « jamais monté avant le pan » du banc (garde passe 2). */
+  a97Monte: (id: number) => {
+    const s = strokes[id]
+    if (s === undefined) return false
+    // `champExistant` : une sonde ne CRÉE jamais de champ (garde T3a N7)
+    return s.mesh != null || (useChunks && stack.champExistant(s.layerId, s.nd ?? 0)?.has(id) === true)
+  },
   // (les deux remettent la pose de la caméra — vue et bornes — derrière elles)
   noeudsVisibles: () => {
     const v = noeudsVisibles().slice()

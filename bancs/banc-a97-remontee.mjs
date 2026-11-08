@@ -37,7 +37,29 @@
  *      l'étage voisin 10 px dedans → retenu, 10 px au-delà de la marge de 32 px →
  *      écarté (le tri se fait
  *      dans le repère de la caméra, pas dans celui du parent).
- * Tant qu'A97b n'est pas livré, R1 et R2 sont des ROUGES CONNUS (`dette: 'A97'`).
+ *
+ * ═══ A97b — LE RENDU ═══
+ *
+ *  R1/R2 en assertions pleines (le rendu des voisins est livré).
+ *  R3. FRÈRES : plonger (étage A), dessiner, remonter, PANNER de plus d'un pas
+ *      d'ancre, replonger (étage frère B), dézoomer dans B : le cercle de A se
+ *      voit, à la place et à l'échelle que la vue voisine lui donne (centre et
+ *      rayon à ≤ 3 px).
+ *  R4. LE TRAIT VIF NAÎT DANS LE NŒUD DE LA CAMÉRA : tracé dans B pendant que A
+ *      est rendu, il est de B (jamais d'un voisin).
+ *  D.  FRÈRE DENSE (garde A97b) : 3 600 aplats verts dans un étage frère, dans la
+ *      vue — `farMode` reste faux (il ne lit que la chaîne), le frère est écarté,
+ *      compté et CACHÉ (0 px) ; des aplats magenta de B posés HORS VUE se montent
+ *      au pan qui les amène (0 → 100 au document, à leur place au pixel).
+ *      Contre-preuves : la densité lue sur tous les nœuds visibles (le montage
+ *      tombe) ; les écartés non cachés (le vert revient, chunké seulement).
+ *  L.  LEGACY EN farMode PROFOND (garde A97b passe 3) : la chaîne devient dense
+ *      alors qu'un voisin a ses meshes montés ; à la passe qui bascule (grille pas
+ *      encore couvrante), ils ne sont pas gardés — 0 px à l'export. Contre-preuve :
+ *      les écartés non cachés.
+ *  F.  PERF : sur une planche DENSE sans nœud (`?seed=100000`), le pire
+ *      `refreshVisible` d'un pan de 60 frames, relevé et COMPARÉ au témoin
+ *      (`ENCRE_URL_TEMOIN`) — mesure déclarée.
  *
  * Usage : ENCRE_URL=http://127.0.0.1:PORT/ node bancs/banc-a97-remontee.mjs
  */
@@ -52,9 +74,8 @@ if (!URL_TESTE || /:(5173|4180)\b/.test(URL_TESTE)) {
 const W = 1280
 const H = 800
 const dodo = (ms) => new Promise((r) => setTimeout(r, ms))
-/** R1/R2 : rouges connus tant que le rendu des voisins (A97b) n'est pas livré —
- * `A97_LIVRE=1` les rend assertions pleines. */
-const DETTE = process.env.A97_LIVRE === '1' ? undefined : { dette: 'A97' }
+/** R1/R2 : assertions pleines depuis A97b (le rendu des voisins). */
+const DETTE = undefined
 
 const cercle = (cx, cy, R, n = 96) => {
   const p = []
@@ -66,10 +87,11 @@ const cercle = (cx, cy, R, n = 96) => {
 }
 
 /** L'ENCRE de la vue, relevée sur l'EXPORT (le document seul, sans interface) :
- * pixels sombres (somme < 300), leur nombre, leur boîte, et le rayon moyen
+ * pixels d'ENCRE (somme < 600 ; le papier en vaut ~732 — l'antialiasing d'un
+ * trait fin et l'opacité d'un calque comptent), leur nombre, leur boîte, et le rayon moyen
  * autour du centre de la boîte. Grille de 2 px. */
-async function encre(page) {
-  return page.evaluate(async ([w, h]) => {
+async function encre(page, xa = 60, xb = W, filtre = 'somme') {
+  return page.evaluate(async ([w, h, xa, filtre]) => {
     const E = window.__encre
     const d = { cadre: 'vue', taille: 1, format: 'png', fond: true, qualite: 0.92, telecharger: false }
     const b = E.exporterPhotos ? await E.exporterPhotos(d) : E.exporter(d)
@@ -81,9 +103,18 @@ async function encre(page) {
     let y1 = -Infinity
     const pts = []
     for (let y = 50; y < h; y += 2) {
-      for (let x = 60; x < w; x += 2) {
+      for (let x = xa; x < w; x += 2) {
         const p = E.exportPixel(x, y)
-        if (p[0] + p[1] + p[2] < 300) {
+        // `filtre` (cas D) : une encre de COULEUR DÉDIÉE, à marge large du papier.
+        // Le seuil de somme (< 600) compte du papier : celui d'un étage zoomé tombe
+        // à ~560 (mesuré, garde A97b passe 2). Le papier est NEUTRE (g − r ≈ −2,
+        // b − g ≈ −5) ; `vert` = #00b400, `magenta` = #ff00ff, saturés : même à
+        // 30 % mêlés au papier par l'anticrénelage, l'écart dépasse 60.
+        const garde =
+          filtre === 'vert' ? p[1] - p[0] > 60 && p[1] - p[2] > 60
+            : filtre === 'magenta' ? p[0] - p[1] > 60 && p[2] - p[1] > 60
+              : p[0] + p[1] + p[2] < 600
+        if (garde) {
           n++
           pts.push(x, y)
           if (x < x0) x0 = x
@@ -99,7 +130,7 @@ async function encre(page) {
     let r = 0
     for (let i = 0; i < pts.length; i += 2) r += Math.hypot(pts[i] - cx, pts[i + 1] - cy)
     return { n, cx, cy, r: r / n }
-  }, [W, H])
+  }, [xb, H, xa, filtre])
 }
 const cam = (page) => page.evaluate(() => {
   const e = window.__encre.etageCam()
@@ -112,10 +143,21 @@ async function zoomer(page, f) {
 }
 
 await jouer('banc:a97-remontee — une encre née dans un étage reste visible à la remontée', async (j) => {
-  const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '?seed=1' })
+  // `A97_MODE=legacy` : le moteur par meshes individuels (`?legacy=1`, n°27)
+  const mode = process.env.A97_MODE === 'legacy' ? '&legacy=1' : ''
+  const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '?seed=1' + mode })
   try {
     await frame(page, 6)
     await reglerTaille(page, 10)
+    // `A97_MODE=composite` : un calque NEUF à 70 % (le chemin composite, n°27)
+    if (process.env.A97_MODE === 'composite') {
+      await page.evaluate(() => {
+        const E = window.__encre
+        E.layerHooks.onAdd()
+        E.layers.setOpacity(E.layers.activeId, 0.7)
+      })
+      await frame(page, 4)
+    }
     // R1 — la plongée, l'hystérésis, le trait né dans l'étage
     await page.evaluate(() => window.__encre.teleporter(0, 7777.5, 1111.25, 2e9))
     await frame(page, 8)
@@ -277,6 +319,60 @@ await jouer('banc:a97-remontee — une encre née dans un étage reste visible �
       'dedans retenu · dehors écarté', { ancres: [a3.o, b3.o], noeuds: [a3.nd, b3.nd], dedans, dehors },
       b3.parent === 0 && b3.nd !== a3.nd && Math.abs(a3.o[0]) > 500 && dedans.node === b3.nd && Math.abs(dedans.zoom - z3) < 1e-6 * z3 &&
         dedans.visibles.includes(a3.nd) && !dehors.visibles.includes(a3.nd))
+    // R3 — FRÈRES : plonger, dessiner, remonter, panner de plus que l'ancre,
+    // replonger — puis dézoomer DANS le frère (l'hystérésis le garde)
+    await page.evaluate(() => window.__encre.teleporter(0, 2345.678, -456.25, 5e9))
+    await frame(page, 10)
+    await dodo(200)
+    // un trait ÉPAIS : vu ×0,07, il garde ~2 px de large (et reste sombre à 70 %
+    // d'opacité de calque, en composite)
+    await reglerTaille(page, 30)
+    await geste(cdp, cercle(640, 430, 300), { type: 'mouse' })
+    await frame(page, 6)
+    await reglerTaille(page, 10)
+    const a5 = await page.evaluate(() => {
+      const E = window.__encre
+      const c = E.camera
+      const S = E.strokes
+      const t = c.table.get(c.node)
+      return { nd: c.node, o: [t.ox, t.oy], trait: S.length - 1, ndTrait: S[S.length - 1].nd ?? 0, centre: c.ecranVersNoeud(640, 430, c.node) ? [c.ptX, c.ptY] : null, zoom: (c.poserVue(c.node), c.vueZoom) }
+    })
+    // remonter, puis panner d'UN pas de la grille d'ancre (2⁻²⁰ : 4 096 unités de
+    // l'étage), replonger — l'ancre du frère tombe un pas à droite de celle de A
+    await page.evaluate(() => window.__encre.teleporter(0, 2345.678, -456.25, 2e8))
+    await frame(page, 8)
+    await page.evaluate(([x, y]) => window.__encre.teleporter(0, x, y, 5e9), [a5.o[0] + 2 ** -20, a5.o[1]])
+    await frame(page, 10)
+    await dodo(200)
+    // ×0,07 : le zoom local du frère reste au-dessus de 2⁻⁴ (l'hystérésis le garde)
+    await zoomer(page, 0.07)
+    const b5 = await page.evaluate((ndA) => {
+      const E = window.__encre
+      const c = E.camera
+      const t = c.table.get(c.node)
+      return { nd: c.node, parent: t?.parent, o: t ? [t.ox, t.oy] : null, zoom: (c.poserVue(c.node), c.vueZoom), visibles: E.noeudsVisibles(), vueA: E.vueVoisin(ndA) }
+    }, a5.nd)
+    const e5 = await encre(page)
+    // l'attendu, par la vue voisine : le centre du cercle de A à l'écran, et son
+    // rayon à l'échelle du zoom de A vu d'ici
+    const att = b5.vueA === null || a5.centre === null ? null : {
+      cx: 640 + (a5.centre[0] - b5.vueA.x) * b5.vueA.zoom,
+      cy: 400 + (a5.centre[1] - b5.vueA.y) * b5.vueA.zoom,
+      r: 300 * (b5.vueA.zoom / a5.zoom),
+    }
+    j.cas('R3 · prémisse : replongé dans un FRÈRE (même parent, autre ancre), dézoomé dans lui ; l’étage du cercle est un voisin visible',
+      'frère · A visible', { A: a5.nd, B: b5.nd, parent: b5.parent, visibles: b5.visibles, attendu: att },
+      b5.nd !== a5.nd && b5.parent === 0 && b5.visibles.includes(a5.nd) && att !== null && att.r > 10 && att.r < 300 && att.cx > 60 && att.cx < 1220)
+    j.cas('R3 · FRÈRES : depuis le frère, le cercle de l’étage voisin se VOIT, à la place et à l’échelle de la vue voisine (centre et rayon à ≤ 3 px)',
+      'encre · centre · rayon', { encre: e5, attendu: att },
+      e5 !== null && att !== null && e5.n >= 20 && Math.abs(e5.cx - att.cx) <= 3 && Math.abs(e5.cy - att.cy) <= 3 && Math.abs(e5.r - att.r) <= 3)
+    // R4 — le TRAIT VIF naît dans le nœud de la CAMÉRA, jamais dans un voisin rendu
+    await geste(cdp, [[300, 650, 0.5], [340, 660, 0.5], [380, 650, 0.5]], { type: 'mouse' })
+    await frame(page, 6)
+    const nd4 = await page.evaluate(() => { const S = window.__encre.strokes; return S[S.length - 1].nd ?? 0 })
+    j.cas('R4 · un trait tracé dans le frère pendant que l’étage voisin est rendu NAÎT dans le nœud de la caméra', `nœud ${b5.nd}`, `nœud ${nd4}`, nd4 === b5.nd)
+    const regime = await page.evaluate(() => { const st = window.__encre.state(); return { composite: st.composite, farMode: st.farMode } })
+    j.note(`mode ${process.env.A97_MODE ?? 'direct'} · régime ${JSON.stringify(regime)}`)
     j.cas('console sans erreur', '0', erreurs.length ? erreurs.slice(0, 3).join(' | ') : '0', erreurs.length === 0)
   } finally {
     await fermer()
@@ -298,4 +394,281 @@ await jouer('banc:a97-remontee — une encre née dans un étage reste visible �
   } finally {
     await s0.fermer()
   }
+  // D — FRÈRE DENSE (garde A97b, bloquant ; refait à la passe 2) : un étage A de
+  // 3 600 aplats VERTS, un frère B d'où ils sont dans la vue. `farMode` ne lit que
+  // la chaîne : il reste FAUX, l'étage dense est ÉCARTÉ (compté) et CACHÉ. Les
+  // objets de B sont posés HORS VUE (jamais montés) et c'est le PAN qui les amène :
+  // leur montage passe par la file de `refreshVisible`, pas par `endStroke`.
+  // Trois passes : aucune contre-preuve ; B1(a), la densité lue sur TOUS les nœuds
+  // visibles (le bloquant de la garde : plus rien de B ne se monte) ; les écartés
+  // NON cachés (le fragment d'une visite passée — chunké seulement : le legacy
+  // démonte à l'époque, rien d'une visite passée n'y survit).
+  const enLegacy = process.env.A97_MODE === 'legacy'
+  for (const cp of ['aucune', 'densite', 'ecartes']) {
+    if (cp === 'ecartes' && enLegacy) {
+      j.note('CP · D « écartés non cachés » : sans objet en legacy (les meshes d’un voisin écarté sont démontés à l’époque)')
+      continue
+    }
+    const sd = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '?seed=1' + mode })
+    try {
+      const p = sd.page
+      await frame(p, 6)
+      if (process.env.A97_MODE === 'composite') {
+        await p.evaluate(() => {
+          const E = window.__encre
+          E.layerHooks.onAdd()
+          E.layers.setOpacity(E.layers.activeId, 0.7)
+        })
+        await frame(p, 4)
+      }
+      await p.evaluate(() => window.__encre.teleporter(0, 3456.789, 123.25, 5e9))
+      await frame(p, 10)
+      const a = await p.evaluate(() => {
+        const E = window.__encre
+        const c = E.camera
+        const t = c.table.get(c.node)
+        return { nd: c.node, o: [t.ox, t.oy] }
+      })
+      // les aplats de A, autour de x = 3 800 unités de A (dans la vue de B, plus bas) :
+      // 1,4 unité au pas de 1,6 — un bloc presque PLEIN, vert saturé (marge du détecteur)
+      await p.evaluate((ndA) => window.__encre.teleporter(ndA, 3800, 0, 1.164), a.nd)
+      await frame(p, 6)
+      const poses = await p.evaluate(() => {
+        let ok = 0
+        for (let k = 0; k < 3600; k++) {
+          const x = (k % 60) * 1.6 - 48
+          const y = Math.floor(k / 60) * 1.6 - 48
+          if (window.__encre.poserAplat({ anneaux: [x, y, x + 1.4, y, x + 1.4, y + 1.4, x, y + 1.4], couleur: '#00b400', ici: true }).ok) ok++
+        }
+        return ok
+      })
+      // le frère B, un pas d'ancre à droite ; la vue y couvre les aplats de A
+      await p.evaluate(([x, y]) => window.__encre.teleporter(0, x, y, 5e9), [a.o[0] + 2 ** -20, a.o[1]])
+      await frame(p, 10)
+      const ndB0 = await p.evaluate(() => window.__encre.camera.node)
+      await p.evaluate((n) => window.__encre.teleporter(n, -300, 0, 1.164), ndB0)
+      await frame(p, 8)
+      // LES OBJETS DE B, HORS VUE : 10 × 10 aplats MAGENTA de 4 px au pas de 5, à
+      // +780…+830 px à droite du centre (la vue s'arrête à +640, sa marge de
+      // requête à +672)
+      const nB = await p.evaluate(() => {
+        let ok = 0
+        for (let k = 0; k < 100; k++) {
+          const x = 780 + (k % 10) * 5
+          const y = -25 + Math.floor(k / 10) * 5
+          if (window.__encre.poserAplat({ anneaux: [x, y, x + 4, y, x + 4, y + 4, x, y + 4], couleur: '#ff00ff', ici: true }).ok) ok++
+        }
+        return ok
+      })
+      // UN DOCUMENT FROID : tout objet posé est enrôlé (monté) à sa naissance, et
+      // un chunk ne se démonte pas — « jamais monté » ne s'obtient qu'au
+      // CHARGEMENT. Aller-retour .encre (exporter, réimporter) : nœuds, `nd` et
+      // calques voyagent, rien n'est monté (sonde du 08/11 : 0 → 10 au pan).
+      const b64 = await p.evaluate(async () => { await window.__encre.encreExporter(false); return window.__encre.encreOctets() })
+      const imp = await p.evaluate(async (b) => (await window.__encre.encreImporter(b)).ok === true, b64)
+      await frame(p, 10)
+      const doc = await p.evaluate(() => {
+        const S = window.__encre.strokes.filter((s) => !s.deleted)
+        const idsB = S.filter((s) => s.color === '#ff00ff').map((s) => s.id)
+        const ndA = [...new Set(S.filter((s) => s.color === '#00b400').map((s) => s.nd ?? 0))]
+        const ndB = [...new Set(S.filter((s) => s.color === '#ff00ff').map((s) => s.nd ?? 0))]
+        return { idsB, ndA, ndB }
+      })
+      const ndA = doc.ndA.length === 1 ? doc.ndA[0] : -1
+      const ndB = doc.ndB.length === 1 ? doc.ndB[0] : -1
+      const idsB = doc.idsB
+      // PRÉMISSE de « 0 px » plus bas : vus depuis A, les aplats sont BIEN là.
+      // ⚠️ ZOOMÉ ×20 sur le bloc (une PARTIE dans la vue, < MAX_MOUNTED) : vu en
+      // entier depuis A, l'étage dense passe en `farMode` et les tuiles ne cuisent
+      // que la racine — l'écran est VIDE, au NU comme au patch (constat A99, hors
+      // A97b). C'est AUSSI cette visite qui laisse à A des chunks cuits : le
+      // fragment que la contre-preuve « écartés non cachés » doit faire voir.
+      await p.evaluate((n) => window.__encre.teleporter(n, 3800, 0, 1.164), ndA)
+      await frame(p, 6)
+      await p.evaluate(() => window.__encre.camera.zoomAtDirect(640, 400, 20))
+      await frame(p, 10)
+      await dodo(200)
+      const eA = await encre(p, 60, W, 'vert')
+      const farA = await p.evaluate(() => window.__encre.voisinsMontes().farMode)
+      // retour dans B : le bloc magenta est HORS VUE, jamais monté depuis le chargement
+      await p.evaluate((n) => window.__encre.teleporter(n, -300, 0, 1.164), ndB)
+      await frame(p, 8)
+      if (cp === 'densite') await p.evaluate(() => window.__encre.a97Sabotage({ densiteVoisins: true }))
+      if (cp === 'ecartes') await p.evaluate(() => window.__encre.a97Sabotage({ ecartesVisibles: true }))
+      try {
+        await frame(p, 6)
+        const montesAvant = await p.evaluate((ids) => ids.filter((id) => window.__encre.a97Monte(id)).length, idsB)
+        // LE PAN qui les amène : 10 × 40 px (le bloc de B arrive vers x ≈ 1 045, celui
+        // de A part vers x ≈ 240 — encore dans la vue, donc encore voisin visible)
+        for (let i = 0; i < 10; i++) {
+          await p.evaluate(() => window.__encre.camera.panDirect(40, 0))
+          await frame(p, 2)
+        }
+        await frame(p, 10)
+        await dodo(300) // le fondu d'apparition : des ms RÉELLES (n°47)
+        const montesApres = await p.evaluate((ids) => ids.filter((id) => window.__encre.a97Monte(id)).length, idsB)
+        const etat = await p.evaluate(() => {
+          const E = window.__encre
+          return { node: E.camera.node, voisins: E.voisinsMontes(), visibles: E.noeudsVisibles() }
+        })
+        const eB = await encre(p, 60, W, 'magenta')
+        // le PAPIER de cette vue, lu sur l'export qu'`encre` vient de faire (un coin
+        // vide) : la marge des détecteurs se lit contre lui
+        const papier = await p.evaluate(() => Array.from(window.__encre.exportPixel(70, 60)))
+        const eA2 = await encre(p, 60, W, 'vert')
+        const details = { A: ndA, B: ndB, poses, nB, imp, montesAvant, montesApres, etat, papier, magentaB: eB, vertA: eA2 }
+        // LES PRÉMISSES, jugées À PART (garde passe 3, b1) : une contre-preuve ne
+        // « tombe » que prémisses TENUES et oracle FAUX — une prémisse ratée est un KO
+        // de prémisse, jamais une contre-preuve tombée.
+        // - le décor : 3 600 aplats de A, 100 de B, l'aller-retour .encre, deux nœuds
+        //   distincts, la caméra dans B, et le bloc de B JAMAIS monté avant le pan ;
+        // - la visite de A : vue partielle hors `farMode`, encre verte relevée.
+        const premDecor = poses === 3600 && nB === 100 && imp && idsB.length === 100 && ndB > 0 && ndA > 0 && ndA !== ndB && etat.node === ndB && montesAvant === 0
+        const premVisite = farA === false && eA !== null && eA.n > 500
+        const tag = cp === 'aucune' ? '' : ` (sous la CP « ${cp} »)`
+        j.cas(`prémisse · D${tag} : décor posé, document FROID (0 monté avant le pan), caméra dans B`,
+          '3 600 + 100 posés · import ok · nœuds A ≠ B · 0 monté', { A: ndA, B: ndB, poses, nB, imp, montesAvant, node: etat.node }, premDecor)
+        j.cas(`prémisse · D${tag} : vus depuis A (×20, hors farMode), les aplats verts sont là`,
+          'farMode faux · vert > 500 px', { farA, depuisA: eA }, premVisite)
+        // L'ORACLE DU MONTAGE AU PAN : 100 montés après (au DOCUMENT, n°48), ET
+        // l'encre magenta à sa place (au pixel)
+        const oracleMonte = montesApres === 100 && eB !== null && eB.n > 100 && Math.abs(eB.cx - 1045) <= 8 && Math.abs(eB.cy - 400) <= 8
+        // L'ORACLE DU CACHÉ : 0 px vert depuis B
+        const oracleCache = eA2 !== null && eA2.n === 0
+        if (cp === 'aucune') {
+          j.cas('D · un FRÈRE DENSE (3 600 aplats) dans la vue : farMode reste FAUX, le frère est ÉCARTÉ et compté, et les objets de B posés HORS VUE se MONTENT au pan qui les amène',
+            'farMode faux · ≥ 1 voisin écarté · 100 montés après le pan · magenta à (1 045, 400) ± 8 px', details,
+            premDecor && oracleMonte && etat.voisins.farMode === false && etat.voisins.nonMontes >= 1 && etat.visibles.includes(ndA))
+          j.cas('D · l’étage dense ÉCARTÉ est CACHÉ, de la même façon dans les trois modes : 0 px vert depuis B (vus depuis A juste avant) — dette A97-dense',
+            'depuis B : 0 px vert', { depuisB: eA2, voisins: etat.voisins, papier }, premVisite && oracleCache && etat.voisins.nonMontes >= 1)
+        } else if (cp === 'densite') {
+          // farMode relevé À PART (note) : c'est le MÉCANISME de la régression, pas l'oracle
+          j.note(`CP · D densité : farMode ${etat.voisins.farMode} (attendu vrai sous la régression) · montés après le pan ${montesApres} · magenta ${eB?.n ?? null} px`)
+          j.cas('CP · D (B1 a) : la densité lue sur TOUS les nœuds visibles — l’oracle « les objets de B se montent au pan » doit tomber',
+            '100 montés · magenta à sa place', details, oracleMonte, { contrePreuve: true })
+        } else {
+          j.cas('CP · D : les écartés NON cachés — l’oracle « 0 px vert depuis B » doit tomber (les chunks de la visite passée)',
+            '0 px vert depuis B', { depuisB: eA2, voisins: etat.voisins }, oracleCache, { contrePreuve: true })
+        }
+      } finally {
+        if (cp !== 'aucune') await p.evaluate(() => window.__encre.a97Sabotage({}))
+      }
+    } finally {
+      await sd.fermer()
+    }
+  }
+  // L — LEGACY EN `farMode` PROFOND (garde A97b passe 3, b2) : la CHAÎNE devient
+  // dense (3 600 aplats dans B, posés d'un coup) alors qu'un voisin A, dans la vue,
+  // a ses meshes MONTÉS. À la passe qui bascule, la grille des tuiles ne couvre pas
+  // encore (elle était inactive : `coverageComplete` faux jusqu'aux fondus de
+  // 150 ms réelles), et la branche dense GARDE les meshes montés — sauf ceux d'un
+  // voisin écarté (tous les voisins, en `farMode`). L'export rend ce que la vue
+  // garde (sa première passe tourne avant la cuisson et n'est pas relancée — dette
+  // A59/A56 (d), main.ts) : il montre donc ces meshes s'ils sont gardés.
+  // Contre-preuve : les écartés NON cachés (leurs meshes restent gardés, en vert).
+  if (!enLegacy) {
+    j.note('L · legacy en farMode profond : sans objet hors legacy (les champs de chunks d’un écarté sont cachés par `noeudsEcartes`, cas D)')
+  } else {
+    for (const cp of ['aucune', 'ecartes']) {
+      const sl = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '?seed=1' + mode })
+      try {
+        const p = sl.page
+        await frame(p, 6)
+        await p.evaluate(() => window.__encre.teleporter(0, 3456.789, 123.25, 5e9))
+        await frame(p, 10)
+        const a = await p.evaluate(() => {
+          const c = window.__encre.camera
+          const t = c.table.get(c.node)
+          return { nd: c.node, o: [t.ox, t.oy] }
+        })
+        await p.evaluate((n) => window.__encre.teleporter(n, 3800, 0, 1.164), a.nd)
+        await frame(p, 6)
+        // A : un bloc VERT (200 aplats, ~37 × 19 px) — un voisin léger, donc MONTÉ depuis B
+        const idsA = await p.evaluate(() => {
+          const ids = []
+          for (let k = 0; k < 200; k++) {
+            const x = (k % 20) * 1.6
+            const y = Math.floor(k / 20) * 1.6
+            const r = window.__encre.poserAplat({ anneaux: [x, y, x + 1.4, y, x + 1.4, y + 1.4, x, y + 1.4], couleur: '#00b400', ici: true })
+            if (r.ok) ids.push(r.id)
+          }
+          return ids
+        })
+        await p.evaluate(([x, y]) => window.__encre.teleporter(0, x, y, 5e9), [a.o[0] + 2 ** -20, a.o[1]])
+        await frame(p, 10)
+        const ndB = await p.evaluate(() => window.__encre.camera.node)
+        await p.evaluate((n) => window.__encre.teleporter(n, -300, 0, 1.164), ndB)
+        await frame(p, 12)
+        await dodo(200)
+        const avant = await p.evaluate((ids) => {
+          const E = window.__encre
+          return { montesA: ids.filter((id) => E.a97Monte(id)).length, voisins: E.voisinsMontes(), visibles: E.noeudsVisibles() }
+        }, idsA)
+        const vertAvant = await encre(p, 60, W, 'vert')
+        if (cp === 'ecartes') await p.evaluate(() => window.__encre.a97Sabotage({ ecartesVisibles: true }))
+        try {
+          // LA CHAÎNE DEVIENT DENSE : 3 600 aplats MAGENTA dans B, à droite du bloc de A
+          const nB = await p.evaluate(() => {
+            let ok = 0
+            for (let k = 0; k < 3600; k++) {
+              const x = 300 + (k % 60) * 1.6
+              const y = -48 + Math.floor(k / 60) * 1.6
+              if (window.__encre.poserAplat({ anneaux: [x, y, x + 1.4, y, x + 1.4, y + 1.4, x, y + 1.4], couleur: '#ff00ff', ici: true }).ok) ok++
+            }
+            return ok
+          })
+          await frame(p, 1) // LA passe qui bascule — la grille ne couvre pas encore
+          const apres = await p.evaluate((ids) => {
+            const E = window.__encre
+            return { montesA: ids.filter((id) => E.a97Monte(id)).length, voisins: E.voisinsMontes() }
+          }, idsA)
+          const vertApres = await encre(p, 60, W, 'vert')
+          const tag = cp === 'aucune' ? '' : ' (sous la CP « ecartes »)'
+          const prem = idsA.length === 200 && nB === 3600 && avant.montesA === 200 && avant.voisins.farMode === false && avant.visibles.includes(a.nd) &&
+            vertAvant !== null && vertAvant.n > 60 && apres.voisins.farMode === true
+          j.cas(`prémisse · L${tag} : le voisin A MONTÉ et visible avant, puis la chaîne B dense (farMode vrai)`,
+            '200 montés · vert > 60 px · puis farMode vrai', { A: a.nd, B: ndB, avant, vertAvant, nB, farApres: apres.voisins.farMode }, prem)
+          const oracle = vertApres !== null && vertApres.n === 0
+          if (cp === 'aucune') {
+            j.cas('L · legacy, farMode profond, grille pas encore couvrante : les meshes du voisin ÉCARTÉ ne sont PAS gardés — 0 px vert à l’export',
+              '0 px vert · meshes de A démontés', { vertApres, montesA: apres.montesA, voisins: apres.voisins }, oracle && apres.montesA === 0)
+          } else {
+            j.cas('CP · L : les écartés NON cachés — l’oracle « 0 px vert » doit tomber (les meshes gardés pendant la cuisson)',
+              '0 px vert', { vertApres, montesA: apres.montesA, voisins: apres.voisins }, oracle, { contrePreuve: true })
+          }
+        } finally {
+          if (cp !== 'aucune') await p.evaluate(() => window.__encre.a97Sabotage({}))
+        }
+      } finally {
+        await sl.fermer()
+      }
+    }
+  }
+  // F — LA PERF de `refreshVisible` sur une planche DENSE SANS nœud : le pire d'un
+  // pan de 60 frames, patch et témoin, trois passes chacun (la médiane des pires)
+  const pireRefresh = async (base) => {
+    const s1 = await ouvrir({ base, w: W, h: H, query: '?seed=100000' })
+    try {
+      await frame(s1.page, 20)
+      const r = []
+      for (let k = 0; k < 3; k++) {
+        r.push(await s1.page.evaluate(async () => {
+          const E = window.__encre
+          E.perf()
+          for (let i = 0; i < 60; i++) {
+            E.camera.panBy(7, 3)
+            await new Promise((ok) => requestAnimationFrame(ok))
+          }
+          return E.perf().refresh
+        }))
+      }
+      r.sort((a, b) => a - b)
+      return r[1]
+    } finally {
+      await s1.fermer()
+    }
+  }
+  const fP = await pireRefresh(URL_TESTE)
+  const fT = process.env.ENCRE_URL_TEMOIN ? await pireRefresh(process.env.ENCRE_URL_TEMOIN) : null
+  j.note(`⚑ DÉCLARÉ · F · pire refreshVisible d'un pan de 60 frames, planche de 100 000 traits sans nœud (médiane de 3 passes) : patch ${fP.toFixed(2)} ms${fT === null ? '' : ` · témoin ${fT.toFixed(2)} ms`}`)
 })

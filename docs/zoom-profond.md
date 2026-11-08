@@ -884,7 +884,8 @@ composition exacte de la chaîne. Trois sites de rendu la consomment :
 | **même nœud, ancre proche** | `A ≤ 8,4·10⁵ px` | **inchangé, bit pour bit** |
 | **vers le haut, `log₂ zoomₐ ≤ 48`** | l'adresse tient en f64 nu | `vue(nd)` + **loupe de la phase 1** |
 | **vers le haut, `log₂ zoomₐ > 48`** | l'adresse exige les expansions | **2b** (§6.6) : plein / vide / une arête |
-| **vers le bas** (encre plus profonde) | taille apparente ≤ 2⁻ᴱ de l'écran | **culling existant** (`minWorld = BASE_MIN_PX / zoom`, `main.ts:2112`) ; T6 : un PROXY de nœud (le bbox du nœud comme un item unique de l'index parent, rendu comme un point) |
+| **vers le bas** (encre plus profonde) | ~~taille apparente ≤ 2⁻ᴱ de l'écran~~ — FAUX, cf. l'amendement A97 ci-dessous | **les ENFANTS DIRECTS de la caméra sont VIVANTS** (`noeudsVisibles`, `poserVueVoisin`) ; au-delà (petits-enfants), culling existant (`minWorld = BASE_MIN_PX / zoom`) |
+| **à côté** (un FRÈRE : autre enfant du même parent) | sa boîte d'encre coupe la vue | **VIVANT** (A97b) : vue par la différence exacte des origines (`(o_cam − o_frère)·2ᴱ + cam`) |
 
 ⚠️ **Δ = 1 ne garantit RIEN à lui seul** : un trait posé au zoom local 2⁻⁴ puis
 regardé depuis un enfant au zoom local 2³² donne `log₂ zoomₐ = 68`. C'est
@@ -895,6 +896,56 @@ croire qu'un étage d'écart borne le ratio.
 `stack.fieldFor(layerId)` qui existe déjà. Un nœud à Δ ≥ 2 n'a **pas** de champ
 vivant : ses traits sont démontés et rendus par 2b. Au retour, le montage
 différé les remonte par le chemin normal.
+
+**AMENDEMENT A97 (2026-11-08) — Δ = 1 VIVANT POUR LES VOISINS.** La ligne « vers
+le bas : taille apparente ≤ 2⁻ᴱ » oubliait l'hystérésis du §6.3 : un étage est
+gardé jusqu'à un zoom local de 2⁻⁴, on y dessine donc à une échelle VISIBLE depuis
+son parent — et un FRÈRE naît d'une replongée à une ancre voisine (grille 2⁻²⁰).
+Constat A97 (`banc:a97-remontee`) : un cercle de 88 px né dans un étage
+disparaissait à la remontée et restait invisible sur toute la bande de la racine.
+Désormais `refreshVisible` interroge `noeudsVisibles()` = la chaîne + les ENFANTS
+DIRECTS du nœud de la caméra et ses FRÈRES dont la boîte d'encre (racine « loose »
+de l'index, majorant) coupe la vue — triée dans le repère de la CAMÉRA, jamais du
+parent (ulp). `poserVue` délègue à `poserVueVoisin` hors de la chaîne : les champs
+et les meshes de ces nœuds sont posés et rendus comme ceux de la chaîne. Les
+petits-enfants restent sous le culling (≤ 2⁻²⁸ de leur taille vus d'ici), les
+enfants d'un grand-parent ne se voient qu'en y étant. Les PIOCHES (gomme,
+sélection, ColorDrop…) suivent en A97c. Non couverts : la précuisson du vol
+(`bornesDeVue`, chaîne seule) et le champ lointain (tuiles) d'une vue dense où des
+voisins seraient visibles.
+
+**`farMode` NE LIT QUE LA CHAÎNE** (garde A97b, bloquant) : les tuiles ne cuisent
+que la RACINE, donc des voisins denses qui feraient passer `farMode` ne seraient
+rendus par personne — et plus rien ne se monterait. La densité se compte sur
+`noeudsActifs()` comme avant ; les voisins se montent hors `farMode`, sous leur
+PROPRE plafond (ce qui reste de `MAX_MOUNTED` après la chaîne), et ceux qui n'y
+tiennent pas sont écartés et COMPTÉS (`sondeVoisins`). **DETTE A97-dense** : un
+voisin dont l'encre dans la vue dépasse ce qui reste du plafond (une vue dense
+remontée au-dessus d'un étage dense, ou un frère dense) n'est PAS rendu — ni
+monté, ni cuit en tuiles — tant que la caméra n'y redescend pas.
+
+**L'ÉCARTÉ EST CACHÉ, et DE LA MÊME FAÇON PARTOUT** (décision du lead, A97b) :
+son champ de chunks est caché comme celui d'un nœud injoignable
+(`LayerStack.noeudsEcartes` → `cacherTout`, et pas de recuisson). Sans cela, le
+moteur chunké montrait les chunks cuits lors d'une visite PASSÉE — une encre
+partielle, qui dépend de l'historique — là où le legacy (qui ne monte rien) n'en
+montrait aucune. La dette couvre donc un comportement DÉTERMINISTE : 0 px de
+l'étage écarté, en direct, composite et legacy (`banc:a97-remontee`, cas D).
+En `farMode`, TOUS les voisins sont écartés (garde passe 2, m1) : les tuiles ne
+les portent pas, et une grille qui ne couvre pas encore laisserait sinon leurs
+chunks d'une visite passée s'afficher. Un voisin écarté ne monte pas non plus ses
+verrouillés ni ses morceaux à région (m2), et le legacy ne GARDE pas ses meshes
+pendant la cuisson des tuiles : son encre est cachée tout entière, jamais à moitié
+(`banc:a97-remontee`, cas L : legacy, chaîne devenue dense, grille pas encore
+couvrante — 0 px du voisin à l'export ; contre-preuve « écartés non cachés »).
+
+**VERSÉS À A97c** (avec les pioches, décision du lead, garde A97b passe 1) :
+- **m2 — ColorDrop et les voisins** : l'aplat du pot de peinture lit ses contours
+  sur la chaîne ; il doit prendre aussi les voisins rendus (au lot), sans quoi une
+  encre VISIBLE d'un voisin ne ferme pas une zone ;
+- **m3 — bascule d'étage pendant un geste de TEXTE ou de GUIDE** : le voisin
+  devenu chaîne (ou l'inverse) au milieu d'un geste — rester dans le nœud du
+  début du geste, ou basculer : à DÉCIDER explicitement, avec un banc.
 
 ### 6.6 2b — les arêtes anciennes en arithmétique EXACTE
 
