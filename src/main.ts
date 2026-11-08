@@ -2465,7 +2465,18 @@ const tuilesCalque = new TuilesCalque({
 if (new URLSearchParams(location.search).get('tuilesCalque') === '0') tuilesCalque.actif = false
 tiles.surInvalidation = (x0, y0, x1, y1, ordre) => tuilesCalque.invalider(x0, y0, x1, y1, ordre)
 tiles.surEffacement = () => tuilesCalque.toutInvalider()
-stack.surExtraction = (avant) => tuilesCalque.suspendre(avant)
+/**
+ * L'APERÇU DU DÉGRADÉ HORS DES CAPTURES (garde de G3a) — vignettes, export, rejeu :
+ * une capture ne voit jamais un état de SÉANCE (le mesh d'aperçu vit dans les meshes
+ * du calque actif). Branché par l'hôte du geste, plus bas ; `null` avant lui : rien
+ * ne capture pendant l'initialisation, et le pointeur nul ne lit aucune variable
+ * déclarée plus loin (leçon n°11).
+ */
+let apercuDegradeCapture: ((masquer: boolean) => void) | null = null
+stack.surExtraction = (avant) => {
+  tuilesCalque.suspendre(avant)
+  apercuDegradeCapture?.(avant)
+}
 
 /**
  * Le shader d'un mesh, TYPÉ. Pixi déclare `Mesh.shader` comme un
@@ -9073,9 +9084,16 @@ const cutGfx = new Graphics()
  */
 const groupeSurcouches = new Container({ isRenderGroup: true, label: 'surcouches' })
 /** Les poignées et la ligne A→B du DÉGRADÉ (G3a) — une surcouche d'OUTIL, comme le
- * texte : hors des chunks, des tuiles, des vignettes et de l'export. */
+ * texte : hors des chunks, des tuiles, des vignettes et de l'export.
+ *
+ * ⚠️ EN TÊTE du groupe, jamais à la fin : `banc:overlays-zoom` lit les six Graphics
+ * de la garde du tracé par leur rang depuis la FIN du groupe (`ch[ch.length − 6 + k]`).
+ * Ajouté en dernier, il décalait les six d'un cran — la sonde du texte lisait la
+ * sélection (vide : écart infini, 94/2) et les cinq autres mesuraient le voisin, en
+ * silence. Dessous des guides et de la sélection : ses poignées sont des disques
+ * pleins, les fourmis et les guides restent lisibles par-dessus. */
 const degradeGfx = new Graphics()
-groupeSurcouches.addChild(guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, degradeGfx)
+groupeSurcouches.addChild(degradeGfx, guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
 app.stage.addChild(groupeSurcouches)
 
 /**
@@ -9093,6 +9111,15 @@ app.stage.addChild(groupeSurcouches)
  * pas d'allocation de shader ni de géométrie par frame.
  */
 let apercuDegrade: MeshSimple | null = null
+/** Ce que l'aperçu MONTRERAIT hors capture (faux : A ≡ B, zone injoignable). */
+let apercuDegradeMontre = false
+/** Captures en cours (vignette, export, rejeu — elles s'emboîtent) : l'aperçu y est caché. */
+let capturesApercuDegrade = 0
+apercuDegradeCapture = (masquer) => {
+  capturesApercuDegrade = masquer ? capturesApercuDegrade + 1 : Math.max(0, capturesApercuDegrade - 1)
+  if (apercuDegrade === null || apercuDegrade.destroyed) return
+  apercuDegrade.visible = apercuDegradeMontre && capturesApercuDegrade === 0
+}
 const cleApercuDegrade = {}
 const ANNEAU_VUE = new Float32Array(8)
 const INDICES_QUAD = Uint32Array.of(0, 1, 2, 0, 2, 3)
@@ -9151,11 +9178,16 @@ installerGesteDegrade({
         detruireMeshGrain(apercuDegrade)
         apercuDegrade = null
       }
+      apercuDegradeMontre = false
+      // LE FILET : une séance finie remet le compteur de captures à zéro — un appariement
+      // raté (capture abandonnée) ne cache jamais l'aperçu de la séance suivante.
+      capturesApercuDegrade = 0
       camera.dirty = true
       return
     }
     const p = peintureSeanceDegrade(s)
     if (p === null || !zoneVueDegrade(s, ANNEAU_VUE)) {
+      apercuDegradeMontre = false
       if (apercuDegrade !== null) apercuDegrade.visible = false
       return
     }
@@ -9169,7 +9201,9 @@ installerGesteDegrade({
     // comme un trait ; l'aperçu se mélange déjà comme lui (le calque verrouillé exige
     // le composite par sa structure, `syncMode`).
     ;(m as unknown as { blendMode: string }).blendMode = stack.active.alphaLock === true ? 'alpha-lock' : 'inherit'
-    m.visible = true
+    // Visible — sauf pendant une capture (vignette, export, rejeu) : un état de séance.
+    apercuDegradeMontre = true
+    m.visible = capturesApercuDegrade === 0
     m.zIndex = nextOrder + 1
     const hoteMeshes = stack.meshHostFor(stack.activeId, stack.ereDeTete(stack.activeId))
     if (m.parent !== hoteMeshes) hoteMeshes.addChild(m)
@@ -34761,17 +34795,24 @@ function surcouchesVisibles(v: boolean): void {
   // La boîte de TEXTE (8.7) y est aussi : une capture prise pendant une saisie
   // ne doit montrer ni le cadre, ni les nœuds, ni le curseur — et surtout pas
   // l'aperçu d'un bloc que personne n'a encore posé.
-  const gfx = [guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur(), groupeColorDrop]
+  // Et les poignées du DÉGRADÉ (G3a) : une capture prise pendant une séance ne les montre pas.
+  const gfx = [guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, degradeGfx, referenceConteneur(), groupeColorDrop]
   // Les TUILES DE CALQUE (D3′a) ne sont justes que pour la caméra de l'écran :
   // une capture (export, rejeu) rend par le sas. Apparié par les deux appelants
   // (le `finally` de l'export, la fin du rejeu).
   tuilesCalque.suspendre(!v)
   if (!v) {
+    // L'APERÇU du dégradé n'est pas une surcouche (il vit dans le calque actif) mais un
+    // état de séance : hors de la capture, par son compteur (vignettes comprises). UNE
+    // fois par mise de côté : un second appel imbriqué ne compte pas (+2 puis −1
+    // laissait l'aperçu caché à jamais — passe éclair de la garde).
+    if (surcouchesMemo === null) apercuDegradeCapture?.(true)
     surcouchesMemo = gfx.map((g) => g.visible)
     for (const g of gfx) g.visible = false
   } else if (surcouchesMemo !== null) {
     for (let i = 0; i < gfx.length; i++) gfx[i]!.visible = surcouchesMemo[i]!
     surcouchesMemo = null
+    apercuDegradeCapture?.(false)
   }
 }
 
@@ -41701,7 +41742,7 @@ app.ticker.add(
    * position en fin de `stage` lirait autre chose. */
   surcouches: () => ({
     groupe: groupeSurcouches, guides: guidesOverlay(), texte: texteOverlay(),
-    selection: selGfx, lasso: lassoGfx, lame: cutGfx, gomme: eraserGfx,
+    selection: selGfx, lasso: lassoGfx, lame: cutGfx, gomme: eraserGfx, degrade: degradeGfx,
   }),
   tiles,
   index,
@@ -43184,6 +43225,9 @@ app.ticker.add(
   sabotageDegradeAuChamp: (on: boolean) => {
     sabotageDegrade.auChamp = on
   },
+  /** Garde du correctif des surcouches : la mise de côté des captures (export, rejeu),
+   * appelable par le banc pour l'IMBRIQUER — le chemin même de l'export. */
+  surcouchesCapture: (visibles: boolean) => surcouchesVisibles(visibles),
   /** G3a : l'état du geste du dégradé (mode, séance, emprise de l'overlay). */
   degradeGeste: () => ({
     ...sondeGesteDegrade(),

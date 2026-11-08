@@ -104,13 +104,21 @@ const ZOOM_HAUT = 1e308
 const DELAI_MS = 20000
 /** L'ancre des échelons : loin de la scène, dans un coin libre. */
 const COIN = [1150, 690]
-/** Les noms des six Graphics d'outil, dans l'ordre où `main.ts` les pose
- * (`guidesOverlay, texteOverlay, selGfx, lassoGfx, cutGfx, eraserGfx`) : depuis
- * A81 ce sont les enfants du groupe de rendu `__encre.surcouches().groupe`, et
- * rien d'autre ne s'y range ; sur un arbre d'avant A81 (témoin), les six
- * derniers du `stage` — une image de référence posée DESSUS s'y intercalerait :
- * ces scènes n'en ont pas, et la prémisse le vérifie (six Graphics trouvés). */
+/** Les noms des six Graphics d'outil (`guidesOverlay, texteOverlay, selGfx,
+ * lassoGfx, cutGfx, eraserGfx`) : depuis A81, lus PAR NOM dans `__encre.surcouches()`
+ * (`CLES`) — le groupe porte aussi d'autres surcouches (le dégradé, G3a) ; sur un
+ * arbre d'avant A81 (témoin), les six derniers du `stage` — une image de référence
+ * posée DESSUS s'y intercalerait : ces scènes n'en ont pas, et la prémisse le
+ * vérifie (six Graphics trouvés). */
 const NOMS = ['guides', 'texte', 'sélection', 'lasso', 'lame', 'gomme']
+/**
+ * LEURS CLEFS dans `__encre.surcouches()` — les sondes lisent PAR NOM, plus jamais par
+ * rang depuis la fin du groupe (garde de G3a, leçon n°66) : le Graphics du dégradé,
+ * ajouté en dernier, avait fait glisser les six sondes d'un cran — celle du texte
+ * lisait la sélection (écart infini), les cinq autres mesuraient leur voisin, vertes
+ * et aveugles. Le rang ne sert plus qu'à un arbre d'AVANT A81 (sans `surcouches`).
+ */
+const CLES = ['guides', 'texte', 'selection', 'lasso', 'lame', 'gomme']
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
 
@@ -144,7 +152,7 @@ async function tasMo(cdp) {
  * rayons, tableaux d'un `poly`.
  */
 const sonde = (page) =>
-  page.evaluate((noms) => {
+  page.evaluate(([noms, cles]) => {
     const E = window.__encre
     const mesurer = (g) => {
       const ins = g?.context?.instructions
@@ -169,18 +177,20 @@ const sonde = (page) =>
       }
       return { instructions, nonFinis, maxAbs }
     }
-    const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
+    const S = typeof E.surcouches === 'function' ? E.surcouches() : null
+    const ch = E.app.stage.children
     const out = {}
     let trouves = 0
     for (let k = 0; k < noms.length; k++) {
-      const g = ch[ch.length - noms.length + k]
-      const m = mesurer(g)
+      // PAR NOM ; et un Graphics (`circle` + instructions), sinon « non trouvé ».
+      const g = S !== null ? S[cles[k]] : ch[ch.length - noms.length + k]
+      const m = typeof g?.circle === 'function' ? mesurer(g) : null
       if (m !== null) trouves++
       out[noms[k]] = m
     }
     out.ardoise = E.stack.masqueArdoise ? mesurer(E.stack.masqueArdoise.gfx) : null
     return { trouves, g: out }
-  }, NOMS)
+  }, [NOMS, CLES])
 
 /** Le pire d'un Graphics sur le balayage. */
 function cumuler(pire, s) {
@@ -437,8 +447,8 @@ const boiteTexte = (page) =>
 const ecartAuTraceTexte = (page, pt) =>
   page.evaluate(([x, y]) => {
     const E = window.__encre
-    const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
-    const g = ch[ch.length - 5]
+    // PAR NOM (cf. `CLES`) ; le rang ne vaut que pour un arbre d'avant A81.
+    const g = typeof E.surcouches === 'function' ? E.surcouches().texte : E.app.stage.children[E.app.stage.children.length - 5]
     let best = Infinity
     for (const i of g.context.instructions) {
       for (const p of i.data?.path?.instructions ?? []) {
@@ -474,23 +484,24 @@ const tracesPoses = (page, n0) =>
 
 /** (d) — tout ce que les Graphics d'outil contiennent, et l'image du composite. */
 const releveBit = (page) =>
-  page.evaluate((noms) => {
+  page.evaluate(([noms, cles]) => {
     const E = window.__encre
-    const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
+    const S = typeof E.surcouches === 'function' ? E.surcouches() : null
+    const ch = E.app.stage.children
     const dump = (g) =>
       (g?.context?.instructions ?? []).map((i) => [
         i.action,
         (i.data?.path?.instructions ?? []).map((p) => [p.action, ...p.data.filter((d) => typeof d === 'number' || Array.isArray(d))]),
       ])
     const out = {}
-    noms.forEach((n, k) => (out[n] = JSON.stringify(dump(ch[ch.length - noms.length + k]))))
+    noms.forEach((n, k) => (out[n] = JSON.stringify(dump(S !== null ? S[cles[k]] : ch[ch.length - noms.length + k]))))
     out.ardoise = JSON.stringify(dump(E.stack.masqueArdoise?.gfx))
     const px = E.app.renderer.extract.pixels({ target: E.app.stage }).pixels
     let h = 2166136261
     for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 16777619) >>> 0
     out.image = h.toString(16)
     return out
-  }, NOMS)
+  }, [NOMS, CLES])
 
 /* ─────────────────────────────── le banc ─────────────────────────────── */
 
@@ -501,15 +512,51 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
     try {
       const s = await page.evaluate(() => {
         const E = window.__encre
-        const ch = typeof E.surcouches === 'function' ? E.surcouches().groupe.children : E.app.stage.children
-        // Un disque à 2·10⁹ px dans le Graphics de la LAME (vide au repos).
-        const g = ch[ch.length - 2]
+        // Un disque à 2·10⁹ px dans le Graphics de la LAME (vide au repos), pris PAR NOM.
+        const g = typeof E.surcouches === 'function' ? E.surcouches().lame : E.app.stage.children[E.app.stage.children.length - 2]
         g.circle(2e9, 10, 5).fill(0xff0000)
         return null
       })
       void s
       const m = (await sonde(page)).g.lame
       j.cas('contre-preuve — la sonde voit un disque planté à 2·10⁹ px', 'doit tomber', m === null ? 'sonde absente' : `|coord| ${m.maxAbs.toExponential(2)}`, m !== null && m.maxAbs <= BORNE_PX, { contrePreuve: true })
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ Les sondes lisent PAR NOM : une surcouche factice en FIN de groupe ne les fait pas glisser ══ */
+  {
+    const { page, fermer } = await ouvrir({ query: QUERY, w: W, h: H })
+    try {
+      const avant = await sonde(page)
+      const noms = await page.evaluate((cles) => {
+        const S = typeof window.__encre.surcouches === 'function' ? window.__encre.surcouches() : null
+        return S === null ? null : cles.map((c) => (typeof S[c]?.circle === 'function' && Array.isArray(S[c]?.context?.instructions) ? 'Graphics' : String(S[c])))
+      }, CLES)
+      j.cas('prémisse — chaque nom attendu est trouvé dans `__encre.surcouches()`, et c’est un Graphics', CLES.map((c) => `${c}: Graphics`).join(' · '),
+        noms === null ? '`surcouches` absent' : CLES.map((c, k) => `${c}: ${noms[k]}`).join(' · '), noms !== null && noms.every((n) => n === 'Graphics'))
+      // Une surcouche FACTICE ajoutée en fin de groupe, un disque à 2·10⁹ px dedans.
+      await page.evaluate(() => {
+        const S = window.__encre.surcouches()
+        const g = new S.lame.constructor()
+        g.circle(2e9, 10, 5).fill(0xff0000)
+        g.label = 'factice'
+        S.groupe.addChild(g)
+      })
+      const apres = await sonde(page)
+      const memes = NOMS.every((n) => JSON.stringify(apres.g[n]) === JSON.stringify(avant.g[n]))
+      j.cas('une surcouche factice en FIN de groupe ne fait glisser aucune sonde (lecture par nom)', 'six sondes inchangées, aucune ne voit le disque factice',
+        NOMS.map((n) => `${n} ${apres.g[n]?.maxAbs?.toExponential(1) ?? '∅'}`).join(' · '), memes && apres.trouves === 6)
+      // CONTRE-PREUVE : l'ancienne lecture par RANG depuis la fin glisse sur la factice.
+      const parRang = await page.evaluate((n) => {
+        const ch = window.__encre.surcouches().groupe.children
+        const g = ch[ch.length - 1] // l'ancienne sonde « gomme » = le dernier du groupe
+        let maxAbs = 0
+        for (const i of g.context.instructions) for (const p of i.data?.path?.instructions ?? []) for (const d of p.data) if (typeof d === 'number') maxAbs = Math.max(maxAbs, Math.abs(d))
+        return { maxAbs, n }
+      }, NOMS.length)
+      j.cas('contre-preuve — la lecture par RANG depuis la fin (l’ancienne sonde « gomme ») lit la factice', 'doit tomber', `|coord| ${parRang.maxAbs.toExponential(2)}`, parRang.maxAbs <= BORNE_PX, { contrePreuve: true })
     } finally {
       await fermer()
     }

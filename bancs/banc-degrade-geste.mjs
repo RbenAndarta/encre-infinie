@@ -41,6 +41,10 @@
  * 12. R7 : le labo COUPÉ (case des Préférences) en séance = Terminé implicite, mode fermé.
  * 13. ALPHA LOCK du calque (décision du lead) : l'aplat naît verrouillé, il ne teinte
  *     que l'encre (hors de l'encre : le papier).
+ * 14. LES CAPTURES (garde de G3a) : un export PNG pris EN SÉANCE n'a ni l'aperçu ni
+ *     les poignées (le papier où l'écran les montre) ; après lui, l'aperçu revient.
+ * 15. DEUX CAPTURES IMBRIQUÉES (passe éclair) : l'aperçu revient après elles ; et après
+ *     une nouvelle séance, il est visible (le compteur ne reste pas collé).
  * ROUGE SUR HEAD (G2a) : aucun mode.
  *
  *   ENCRE_URL=http://localhost:4295/ npm run banc:degrade-geste
@@ -535,6 +539,69 @@ await jouer('BANC DU GESTE DU DÉGRADÉ (G3a)', async (j) => {
       j.cas('13 · Alpha Lock du calque : l’aplat naît VERROUILLÉ, l’aperçu et la pose ne teintent que l’encre',
         'alphaLocked · hors de l’encre = papier (≤ 3), aperçu compris · sur l’encre ≠ #203040', { d, apercuHors, hors, sur, papier },
         d?.alock === true && ecartRvb(hors, papier) <= 3 && ecartRvb(apercuHors, papier) <= 3 && ecartRvb(sur, [0x20, 0x30, 0x40]) > 20)
+    } finally {
+      await p.fermer()
+    }
+  }
+
+  /* ── 14. un export pris en séance : ni aperçu ni poignées ── */
+  {
+    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
+    try {
+      await ouvrirMode(p.page)
+      const A = [400, 300]
+      const B = [800, 450]
+      await geste(p.cdp, droite(A[0], A[1], B[0], B[1]), { type: 'pen' })
+      await dodo(p.page)
+      const papier = await papierDe(p.page)
+      const ecranApercu = await pixel(p.page, 350, 450)
+      const ecranPoignee = await pixel(p.page, A[0], A[1])
+      const ex = await p.page.evaluate(([a, b]) => {
+        const E = window.__encre
+        E.exporter({})
+        return { apercu: E.exportPixel(350, 450), poignee: E.exportPixel(a, b), taille: E.exportTaille?.() ?? null }
+      }, A)
+      await dodo(p.page)
+      const e = await etat(p.page)
+      const rvb = (q) => (q === null ? null : q.slice(0, 3))
+      j.cas('14 · prémisse : à l’écran, l’aperçu et la poignée A se voient (≠ papier)', 'aperçu ≠ papier · poignée ≠ papier', { ecranApercu, ecranPoignee, papier },
+        ecartRvb(ecranApercu, papier) > 20 && ecartRvb(ecranPoignee, papier) > 20)
+      j.cas('14 · un export PNG pris EN SÉANCE n’a ni l’aperçu ni les poignées (le papier), et l’aperçu revient après',
+        'export = papier (≤ 3) aux deux points · aperçu visible après', { export: { apercu: rvb(ex.apercu), poignee: rvb(ex.poignee) }, papier, apres: e.apercu?.visible, mode: e.mode },
+        ex.apercu !== null && ex.poignee !== null && ecartRvb(rvb(ex.apercu), papier) <= 3 && ecartRvb(rvb(ex.poignee), papier) <= 3 && e.apercu?.visible === true && e.mode === 'seance')
+      j.cas('14 · aucune erreur de page', '0', p.erreurs.slice(0, 3).join(' | ') || '0', p.erreurs.length === 0)
+    } finally {
+      await p.fermer()
+    }
+  }
+
+  /* ── 15. deux captures imbriquées : le compteur ne reste pas collé ── */
+  {
+    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
+    try {
+      await ouvrirMode(p.page)
+      await geste(p.cdp, droite(400, 300, 800, 450), { type: 'pen' })
+      await dodo(p.page)
+      const imbrique = await p.page.evaluate(() => {
+        const E = window.__encre
+        if (typeof E.surcouchesCapture !== 'function') return null
+        E.surcouchesCapture(false)
+        E.surcouchesCapture(false)
+        const pendant = E.degradeGeste().apercu?.visible ?? null
+        E.surcouchesCapture(true)
+        return { pendant, apres: E.degradeGeste().apercu?.visible ?? null }
+      })
+      await dodo(p.page)
+      const meme = (await etat(p.page)).apercu?.visible ?? null
+      await p.page.keyboard.press('Escape')
+      await dodo(p.page)
+      await geste(p.cdp, droite(420, 320, 820, 470), { type: 'pen' })
+      await dodo(p.page)
+      const e = await etat(p.page)
+      j.cas('15 · deux captures imbriquées : l’aperçu caché pendant, visible après ; une nouvelle séance le montre',
+        'pendant caché · après visible · nouvelle séance visible', { imbrique, meme, nouvelle: e.apercu?.visible ?? null, mode: e.mode },
+        imbrique !== null && imbrique.pendant === false && imbrique.apres === true && meme === true && e.mode === 'seance' && e.apercu?.visible === true)
+      j.cas('15 · aucune erreur de page', '0', p.erreurs.slice(0, 3).join(' | ') || '0', p.erreurs.length === 0)
     } finally {
       await p.fermer()
     }
