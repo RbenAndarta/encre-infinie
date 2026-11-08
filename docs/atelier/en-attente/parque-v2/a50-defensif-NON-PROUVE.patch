@@ -1,0 +1,221 @@
+diff --git a/src/main.ts b/src/main.ts
+index a89590e..acf146f 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -3092,7 +3092,7 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
+   if (masque) s.mesh.alpha = 1
+   else if (horsChamp || verrouille) s.mesh.alpha = s.alpha
+   else if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
+-  s.tessAtZoom = camera.zoom
++  s.tessAtZoom = zoomTessPose(s)
+   /**
+    * L'ÉTENDUE MESURÉE À LA POSE (T3) — rangée ICI parce que c'est LA PORTE :
+    * les trois sites qui tessèlent une loupe (`mountStroke`, `retessVisible`,
+@@ -4128,7 +4128,7 @@ function poserCouverture(s: TraitRec, geo: StrokeGeometry | null): void {
+   habillerMaillageDoux(m, s)
+   s.mesh = m
+   // Les deux tenues de livres de `poserMeshDeTrait`, pour la même raison.
+-  s.tessAtZoom = camera.zoom
++  s.tessAtZoom = zoomTessPose(s)
+   if (s.loupe && geo !== null) {
+     const anc = ancresLoupe.get(s)
+     if (anc !== undefined) anc.etendue = geo.etendue
+@@ -4166,7 +4166,7 @@ function poserDegradeMesh(s: AplatRec, geo: StrokeGeometry): void {
+   )
+   encreDegrade(m, s.selTint ?? s.color)
+   s.mesh = m
+-  s.tessAtZoom = camera.zoom
++  s.tessAtZoom = zoomTessPose(s)
+   if (!useChunks) {
+     m.state.depthTest = false
+     m.state.depthMask = false
+@@ -4976,7 +4976,7 @@ function daterLoupeVide(s: StrokeRec): boolean {
+   const a = ancresLoupe.get(s)
+   if (a === undefined) return false
+   // La DATE du verdict (au dézoom la fenêtre grandit : le trait peut y rentrer).
+-  a.videZoom = camera.zoom
++  a.videZoom = zoomTessPose(s)
+   // Et ce que ce trait pose à l'écran : rien.
+   a.etendue = 0
+   return true
+@@ -7016,12 +7016,61 @@ function aChamp(s: StrokeRec): number {
+  * Hors loupe, l'expression rend exactement `!!s.mesh` — le prédicat d'avant, au
+  * bit, et sans une lecture de plus (le `s.loupe` faux court-circuite).
+  */
++/**
++ * ═══ A50 — LE ZOOM DE TESSELLATION SE LIT DANS LE REPÈRE DU NŒUD DU TRAIT ═══
++ *
++ * `camera.zoom` est le zoom COMPOSÉ vers la racine : au-delà de 32 étages
++ * (2³²·³² = 2¹⁰²⁴) il vaut `Infinity`, et `log(Infinity / Infinity)` = NaN — une
++ * comparaison `NaN < 0,3` est FAUSSE, donc chaque mesh monté (doux, loupe,
++ * verrouillé, aperçu de découpe) était reconstruit à CHAQUE frame, sans fin.
++ *
++ * Le zoom qui compte pour un mesh est celui auquel la caméra voit SON nœud
++ * (`poserVue(nd)` → `vueZoom`) : fini dans la bande, et le rapport de deux tels
++ * zooms est celui des zooms composés tant que ceux-ci sont finis — la dérive ne
++ * change pas. À la racine vue de la racine, c'est `camera.zoom` lui-même (au
++ * bit). `NaN` : nœud injoignable, ou trop loin pour un f64 (le trait y est un
++ * point ou une bande géante) — alors JAMAIS de reconstruction pour cette raison.
++ *
++ * `retessVisible` parcourt `mounted`, presque toujours du même nœud : il garde
++ * le zoom du nœud précédent (un `poserVue` par nœud distinct et par passe, pas
++ * par trait) ; les autres lecteurs, rares, le posent à chaque fois.
++ */
++function zoomVuDe(s: StrokeRec): number {
++  const nd = s.nd ?? 0
++  if (nd === 0 && camera.node === 0) return camera.zoom
++  const ok = camera.poserVue(nd)
++  const z = camera.vueZoom
++  // la pose de la caméra remise derrière (convention : la vue est celle de SON nœud)
++  if (nd !== camera.node) camera.poserVue(camera.node)
++  return ok && Number.isFinite(z) && z > 0 ? z : NaN
++}
++/** La DÉRIVE d'une tessellation faite au zoom `t`, le zoom courant du nœud valant
++ * `z` (`zoomVuDe`) : `NaN` si `z` n'est pas lisible (aucune reconstruction pour
++ * cette raison), `Infinity` si `t` ne l'est pas (une reconstruction, une fois —
++ * elle repose un zoom lisible). Jamais un NaN qui déclenche. */
++function deriveTess(z: number, t: number): number {
++  if (sabotageA50.logNaif) return Math.abs(Math.log(camera.zoom / t))
++  if (!(z > 0)) return NaN
++  if (!(t > 0) || !Number.isFinite(t)) return Infinity
++  return Math.abs(Math.log(z / t))
++}
++/** Le zoom à NOTER sur une tessellation (A50) : celui du nœud du trait — ou, sous
++ * la contre-preuve, le zoom composé d'avant. */
++function zoomTessPose(s: StrokeRec): number {
++  return sabotageA50.logNaif ? camera.zoom : zoomVuDe(s)
++}
++/** A50 — sondes et contre-preuve du banc (`banc:a50-profond`). */
++const sabotageA50 = { logNaif: false }
++const sondeA50 = { reconstructions: 0 }
++
+ function loupeATesseller(s: StrokeRec): boolean {
+   if (s.mesh) return true
+   if (!s.loupe) return false
+   const a = ancresLoupe.get(s)
+   if (a === undefined || a.videZoom < 0) return false
+-  return Math.abs(Math.log(camera.zoom / a.videZoom)) < 0.3
++  // A50 : une dérive illisible (NaN) dit « à jour » — jamais une reprise à chaque frame
++  const d = deriveTess(zoomVuDe(s), a.videZoom)
++  return Number.isNaN(d) ? !sabotageA50.logNaif : d < 0.3
+ }
+ 
+ /**
+@@ -22173,7 +22222,7 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
+   }
+   // Le parent ne quitte le champ qu'UNE FOIS ses tronçons en place (même
+   // précaution qu'au début d'un déplacement : jamais de trait sans rendu).
+-  previewSplits.set(s.id, { host, zoom: camera.zoom })
++  previewSplits.set(s.id, { host, zoom: zoomTessPose(s) })
+   s.previewSplit = true
+   s.epoch = epoch
+   unmountStroke(s)
+@@ -24457,7 +24506,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
+       stack.fieldFor(s.layerId, s.nd ?? 0).add(s, geo, opts.detail ?? 1, false)
+     }
+   }
+-  s.tessAtZoom = camera.zoom
++  s.tessAtZoom = zoomTessPose(s)
+   persist.markDirty(s.id)
+   stack.touch(s.layerId)
+ }
+@@ -24504,7 +24553,7 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
+     const geo = geometrieAplat(s.anneaux, s.debutsAnneaux)
+     if (geo.indexCount > 0) stack.fieldFor(s.layerId, s.nd ?? 0).add(s, geo, detailAplat(s), false)
+   }
+-  s.tessAtZoom = camera.zoom
++  s.tessAtZoom = zoomTessPose(s)
+   persist.markDirty(s.id)
+   stack.touch(s.layerId)
+ }
+@@ -32509,6 +32558,9 @@ window.addEventListener('pointerup', (e) => {
+ let retessCursor = 0
+ function retessVisible(): void {
+   let budget = 2
++  // le zoom du nœud précédent (A50 : un `poserVue` par nœud distinct, pas par trait)
++  let cacheNd = -1
++  let cacheZ = NaN
+   const n = mounted.length
+   for (let k = 0; k < n && budget > 0; k++) {
+     retessCursor = (retessCursor + 1) % n
+@@ -32517,8 +32569,15 @@ function retessVisible(): void {
+     // `geoEcran` : ses triangles ne changent pas avec le zoom, mais la FENÊTRE
+     // de sa loupe, si, et c'est ce que cette dérive refait.)
+     if (!s.mesh) continue
+-    const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
+-    if (drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
++    // A50 : la dérive dans le repère du nœud du trait ; illisible (NaN) → rien
++    const ndR = s.nd ?? 0
++    if (ndR !== cacheNd) {
++      cacheNd = ndR
++      cacheZ = zoomVuDe(s)
++    }
++    const drift = deriveTess(cacheZ, s.tessAtZoom)
++    if (Number.isNaN(drift) ? !sabotageA50.logNaif : drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
++    sondeA50.reconstructions++
+     // TRAIT DOUX (D1) hors loupe : sa porte reconstruit la couverture au zoom
+     // courant (décimation, cellules, marge — tout dérive du pixel), sans ruban
+     // à tesseller pour rien (cf. `mountStroke`). Même budget, même dérive.
+@@ -32535,7 +32594,8 @@ function retessVisible(): void {
+     // reconstruire ici coûtait un Shader, une géométrie et un téléversement neufs
+     // à chaque dérive de ×1,35. Sous loupe, la fenêtre bouge : la suite le refait.
+     if (s.forme === 'aplat' && !s.loupe && estMaillageDegrade(s.mesh)) {
+-      s.tessAtZoom = camera.zoom
++      s.tessAtZoom = zoomTessPose(s)
++      sondeA50.reconstructions-- // rien n'est reconstruit ici
+       continue
+     }
+     const geo = geoEcran(s)
+@@ -32601,7 +32661,9 @@ function retessPreview(): void {
+   if (previewSplits.size === 0 || gestureActive()) return
+   for (const [id, v] of previewSplits) {
+     const s = strokes[id]!
+-    if (Math.abs(Math.log(camera.zoom / v.zoom)) < (s.thicknessLocked ? 0.08 : 0.3)) continue
++    // A50 : la dérive dans le repère du nœud du trait ; illisible (NaN) → rien
++    const derive = deriveTess(zoomVuDe(s), v.zoom)
++    if (Number.isNaN(derive) ? !sabotageA50.logNaif : derive < (s.thicknessLocked ? 0.08 : 0.3)) continue
+     const runs = pendingSplits.get(id)
+     // (Un aplat n'a jamais d'aperçu de découpe — pris entier, spec § 3.4.)
+     if (s.deleted || !runs || s.forme !== undefined) continue
+@@ -32612,12 +32674,13 @@ function retessPreview(): void {
+       // — et échouerait — à CHAQUE frame, en tête de Map, affamant les autres :
+       // la borne « un parent par frame » ci-dessous n'aurait plus rien à borner.
+       // La reprise se fera à la prochaine dérive réelle de la caméra.
+-      v.zoom = camera.zoom
++      v.zoom = zoomTessPose(s)
+       return
+     }
++    sondeA50.reconstructions++
+     destroyPreviewHost(v.host)
+     v.host = host
+-    v.zoom = camera.zoom
++    v.zoom = zoomTessPose(s)
+     layoutPreviewOf(s, host) // placé À LA CRÉATION (leçons n°9 et 34)
+     return // un seul par frame — les suivants passeront aux frames d'après
+   }
+@@ -43316,6 +43379,25 @@ app.ticker.add(
+     cuissonsRacine: tiles.cuissonsRacine,
+   }),
+   /** A99 a1 — contre-preuve : `tiles.invalidate` ignore le nœud de sa bbox. */
++  /** A50 — les reconstructions par DÉRIVE de zoom (`retessVisible`, `retessPreview`)
++   * et la contre-preuve (l'ancienne dérive, au zoom composé). */
++  a50: () => {
++    // ce que `retessVisible` parcourt : les meshes MONTÉS, par famille
++    let doux = 0
++    let loupes = 0
++    let verrouilles = 0
++    for (const m of mounted) {
++      if (m.mesh === null || m.deleted) continue
++      if (m.loupe) loupes++
++      else if (m.thicknessLocked) verrouilles++
++      else if (estDoux(m)) doux++
++    }
++    return { ...sondeA50, logNaif: sabotageA50.logNaif, montes: { doux, loupes, verrouilles, total: mounted.length } }
++  },
++  a50Sabotage: (o: { logNaif?: boolean }) => {
++    sabotageA50.logNaif = o.logNaif === true
++    return { logNaif: sabotageA50.logNaif }
++  },
+   a99Sabotage: (o: { ndIgnore?: boolean; racineSeule?: boolean; captureTuiles?: boolean; imagesEtage?: boolean; horsChamp?: boolean; plafondPhoto?: boolean }) => {
+     tiles.sabotageNdIgnore = o.ndIgnore === true
+     tiles.sabotageRacineSeule = o.racineSeule === true

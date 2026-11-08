@@ -26,8 +26,11 @@ A100 b31159a.
 2. **A94 / A87** — l'export VECTORIEL (SVG/PDF) d'un trait né dans un nœud profond est faux (origine lue en racine).
 3. **A3** — vignette de calque vide dès qu'il y a de l'encre en zoom profond (à revérifier au code).
 4. **A44 2e moitié** — opacité de calque, Multiplier et effets absents des tuiles du champ lointain.
-5. **A50** — au-delà de 32 étages, `log(Inf/Inf)` = NaN : un parent reconstruit à chaque frame (main.ts ~32597, pas de
-   garde `isFinite`).
+5. ~~**A50**~~ — **CLOS, NON REPRODUCTIBLE (09/11, colordrop)** : la butée du domaine (485e31c, 22/08) refuse la
+   descente dès que 2^(32·(d+1)) n'est plus fini ; la caméra s'arrête à l'étage 31, `camera.zoom` reste fini
+   (1,797·10³⁰⁸), `log(Inf/Inf)` n'arrive jamais ; 60 frames immobiles avec loupe, verrouillé et doux montés :
+   0 reconstruction, ancienne formule comprise. Correctif défensif NON PROUVÉ parqué
+   (`en-attente/parque-v2/a50-defensif-NON-PROUVE.patch`) pour le jour où la butée sera levée.
 6. **A24** — QuickShape classe un cercle de 17 px en carré.
 7. **A67** — importeur `.encre` hostile (chaînes non bornées : gels à l'ouverture du panneau Calques).
 8. **A70** — partie linéaire d'une image transformée mesurée au pivot (les images sont transformables depuis T6).
