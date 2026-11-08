@@ -1,0 +1,1169 @@
+diff --git a/bancs/banc-fenetre-reference.mjs b/bancs/banc-fenetre-reference.mjs
+new file mode 100644
+index 0000000..7285533
+--- /dev/null
++++ b/bancs/banc-fenetre-reference.mjs
+@@ -0,0 +1,324 @@
++/**
++ * BANC DE LA FENÊTRE DE RÉFÉRENCE (calque-image, image-T8d-1 ; spec § 7.2,
++ * décision 6 du § 10).
++ *
++ * ═══════════════════ CE QU'IL MESURE (headless, Chrome caché) ═══════════════════
++ *
++ * Tout par le GESTE réel (souris CDP, clic sur l'interrupteur, sélecteur de fichier)
++ * et lu à l'ÉTAT D'ARRIVÉE (n°90) — la fenêtre visible, la case cochée, la pastille
++ * de couleur de la barre :
++ *  A. Actions › Toile › Référence OUVRE la fenêtre (visible, case cochée), en haut
++ *     à droite sous la barre, un quart de la largeur ; Échap ferme Actions, pas elle.
++ *  B. L'IMPORT : une photo moitié rouge / moitié bleue — vue ajustée, les deux
++ *     moitiés lues au pixel du canevas de la fenêtre (rien ne le couvre).
++ *  C. LA PIPETTE : tenir immobile sur le rouge → la pastille passe au rouge ; ⌥clic
++ *     sur le bleu → au bleu ; tenir hors de l'image → inchangée.
++ *  D. Paner (glisser) déplace l'image et ne prend PAS de couleur ; la molette (⌃)
++ *     zoome la VUE autour du curseur, la caméra de la toile ne bouge pas.
++ *  E. Déplacer par la barre, bornée à l'écran ; redimensionner par les coins du bas
++ *     (le coin gauche garde le bord droit).
++ *  F. N°70 : un trait commencé DANS la fenêtre ne pose rien sur la toile ; un trait
++ *     à côté, si. AU REPOS : aucun écouteur `window` armé par la fenêtre.
++ *  G. ✕ ferme (case décochée) ; rouvrir rend la MÊME pose et la même image ;
++ *     « Effacer l'image » rend la vue vide.
++ * Contre-preuves (`__encre.fenetreReferenceSabotage`) : `sansBornes`,
++ * `ecouteursRestent`, `pipetteMuette` — chacune doit TOMBER.
++ * Témoin : `ENCRE_URL_TEMOIN` (avant T8d-1) — ROUGE (pas de fenêtre).
++ *
++ * Usage : ENCRE_URL=http://127.0.0.1:PORT/ [ENCRE_URL_TEMOIN=…] node bancs/banc-fenetre-reference.mjs
++ */
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
++import { png } from './images-synthetiques.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL
++const URL_TEMOIN = process.env.ENCRE_URL_TEMOIN ?? null
++if (!URL_TESTE || /:(5173|4180)\b/.test(URL_TESTE) || (URL_TEMOIN && /:(5173|4180)\b/.test(URL_TEMOIN))) {
++  console.error('banc:fenetre-reference — ENCRE_URL requis, jamais 5173 ni 4180')
++  process.exit(2)
++}
++
++const ROUGE = [220, 40, 40]
++const BLEU = [40, 60, 220]
++const PHOTO = png(400, 300, (x) => (x < 200 ? [...ROUGE, 255] : [...BLEU, 255]), { alpha: true })
++const hex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('')
++const ecart = (a, b) => {
++  if (a === null || b === null) return 999
++  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
++  const x = p(a), y = p(b)
++  return Math.max(...x.map((v, i) => Math.abs(v - y[i])))
++}
++const attendre = (page, ms) => page.waitForTimeout(ms)
++
++const etat = (page) => page.evaluate(() => {
++  const E = window.__encre
++  const f = E.fenetreReference ? E.fenetreReference() : null
++  const el = document.getElementById('ref-fenetre')
++  const r = el?.getBoundingClientRect()
++  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(document.getElementById('pastille-couleur')).backgroundColor)
++  return {
++    f,
++    vu: el !== null && el.getClientRects().length > 0,
++    boite: r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null,
++    case: document.getElementById('act-reference')?.checked ?? null,
++    couleur: m ? '#' + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, '0')).join('') : null,
++    traits: E.strokes.filter((t) => !t.deleted).length,
++    zoomToile: E.camera.zoom,
++    W: innerWidth,
++    barreBas: Math.round(document.getElementById('topbar')?.getBoundingClientRect().bottom ?? 0),
++  }
++})
++
++/** Le centre de la vue et la couleur du canevas de la fenêtre en (x, y) écran —
++ * et l'élément qui est VRAIMENT à cet endroit (rien ne doit couvrir la vue). */
++const pixelVue = (page, x, y) => page.evaluate(([x, y]) => {
++  const t = document.getElementById('rf-toile')
++  const r = t.getBoundingClientRect()
++  const dpr = devicePixelRatio
++  const d = t.getContext('2d').getImageData(Math.floor((x - r.left) * dpr), Math.floor((y - r.top) * dpr), 1, 1).data
++  const dessus = document.elementFromPoint(x, y)
++  return { hex: d[3] === 0 ? null : '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join(''), dessus: dessus?.id ?? dessus?.tagName ?? null }
++}, [x, y])
++
++const vueRect = (page) => page.evaluate(() => {
++  const r = document.getElementById('rf-vue').getBoundingClientRect()
++  return { x: r.left, y: r.top, w: r.width, h: r.height }
++})
++
++/** Un glisser souris (CDP) de a vers b, en n pas. */
++async function glisser(cdp, a, b, { n = 8, modif = {} } = {}) {
++  const pts = []
++  for (let i = 0; i <= n; i++) pts.push([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n])
++  await geste(cdp, pts, { type: 'mouse', modif })
++}
++
++/** Tenir la souris immobile `ms` au point p, puis relâcher (le toucher-maintenir). */
++async function tenir(cdp, p, ms) {
++  const commun = { button: 'left', clickCount: 1, pointerType: 'mouse', x: p[0], y: p[1] }
++  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', buttons: 1 })
++  await new Promise((r) => setTimeout(r, ms))
++  await cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0 })
++}
++
++async function jouerSur(j, base, tag, complet) {
++  const s = await ouvrir({ base, query: '?seed=1' })
++  const { page, cdp } = s
++  const erreurs = []
++  page.on('console', (m) => { if (m.type() === 'error') erreurs.push(m.text()) })
++  try {
++    await frame(page, 4)
++    /* ══ A. Ouvrir par Actions › Toile › Référence ══ */
++    await page.click('#btn-actions')
++    await attendre(page, 150)
++    await page.click('#hub-tab-toile')
++    await attendre(page, 150)
++    const interVu = await page.evaluate(() => {
++      const i = document.getElementById('act-reference')
++      return i === null ? null : { switch: i.getAttribute('role') === 'switch', vu: i.getClientRects().length > 0, libelle: i.closest('label')?.textContent.replace(/\s+/g, ' ').trim() }
++    })
++    j.cas(`${tag} · A · l’interrupteur « Référence » est dans Actions › Toile`, 'role=switch, visible', interVu, interVu !== null && interVu.switch && interVu.vu && interVu.libelle === 'Référence')
++    if (interVu === null) return
++    await page.click('#act-reference')
++    await attendre(page, 150)
++    const a1 = await etat(page)
++    const quart = Math.min(520, Math.max(240, Math.round(a1.W / 4)))
++    j.cas(`${tag} · A · l’interrupteur OUVRE la fenêtre (visible, case cochée)`, 'ouverte · vue · cochée', { ouverte: a1.f?.ouverte, vu: a1.vu, case: a1.case }, a1.f?.ouverte === true && a1.vu && a1.case === true)
++    j.cas(`${tag} · A · en haut à droite, sous la barre, un quart de la largeur`, `droite = ${a1.W - 8} · haut ≥ ${a1.barreBas} · largeur ${quart}`,
++      a1.boite, a1.boite !== null && Math.abs(a1.boite.x + a1.boite.w - (a1.W - 8)) <= 1 && a1.boite.y >= a1.barreBas && Math.abs(a1.boite.w - quart) <= 1)
++    await page.keyboard.press('Escape')
++    await attendre(page, 150)
++    const a2 = await etat(page)
++    j.cas(`${tag} · A · Échap ferme Actions, PAS la fenêtre`, 'toujours ouverte', { ouverte: a2.f?.ouverte, vu: a2.vu }, a2.f?.ouverte === true && a2.vu)
++
++    /* ══ B. L'import ══ */
++    await page.setInputFiles('#rf-fichier', [{ name: 'ref.png', mimeType: 'image/png', buffer: PHOTO }])
++    await page.waitForFunction(() => window.__encre.fenetreReference().image !== null, null, { timeout: 10000 }).catch(() => {})
++    await frame(page, 3)
++    const v = await vueRect(page)
++    const b1 = await etat(page)
++    const k = b1.f.vue.k
++    const yMid = v.y + b1.f.vue.y + 150 * k
++    const xRouge = v.x + b1.f.vue.x + 100 * k
++    const xBleu = v.x + b1.f.vue.x + 300 * k
++    const pr = await pixelVue(page, xRouge, yMid)
++    const pb = await pixelVue(page, xBleu, yMid)
++    j.cas(`${tag} · B · la photo s’affiche ajustée (400 × 300, entière et centrée)`, 'k = min(vue/photo)',
++      { image: b1.f.image, vue: b1.f.vue }, b1.f.image?.w === 400 && b1.f.image?.h === 300 && Math.abs(k - Math.min(b1.f.vue.w / 400, b1.f.vue.h / 300)) < 1e-6)
++    j.cas(`${tag} · B · moitié gauche ROUGE, moitié droite BLEUE au pixel de la fenêtre, rien ne la couvre`, `${hex(ROUGE)} · ${hex(BLEU)} · rf-toile`,
++      { rouge: pr, bleu: pb }, ecart(pr.hex, hex(ROUGE)) <= 2 && ecart(pb.hex, hex(BLEU)) <= 2 && pr.dessus === 'rf-toile' && pb.dessus === 'rf-toile')
++
++    /* ══ C. La pipette ══ */
++    // Le délai du toucher-maintenir est la préférence de la pipette (500 ms d'usine).
++    const c0 = (await etat(page)).couleur
++    await tenir(cdp, [xRouge, yMid], 900)
++    await frame(page, 2)
++    const c1 = await etat(page)
++    j.cas(`${tag} · C · tenir immobile sur le rouge : la pastille passe au ROUGE`, hex(ROUGE), { avant: c0, apres: c1.couleur }, ecart(c1.couleur, hex(ROUGE)) <= 2 && c1.f.ecouteurs === 0)
++    await glisser(cdp, [xBleu, yMid], [xBleu, yMid], { n: 1, modif: { alt: true } })
++    await frame(page, 2)
++    const c2 = await etat(page)
++    j.cas(`${tag} · C · ⌥clic sur le bleu : la pastille passe au BLEU`, hex(BLEU), c2.couleur, ecart(c2.couleur, hex(BLEU)) <= 2)
++    /* ══ D. Paner, zoomer ══ */
++    const d0 = (await etat(page)).f.vue
++    await glisser(cdp, [v.x + v.w / 2, v.y + v.h / 2], [v.x + v.w / 2 + 40, v.y + v.h / 2 + 20], { n: 8 })
++    await frame(page, 2)
++    const d1 = await etat(page)
++    j.cas(`${tag} · D · glisser dans la vue PANE l’image (+40, +20) sans prendre de couleur`, 'Δ = (40, 20) · couleur inchangée',
++      { dx: d1.f.vue.x - d0.x, dy: d1.f.vue.y - d0.y, couleur: d1.couleur }, Math.abs(d1.f.vue.x - d0.x - 40) < 0.5 && Math.abs(d1.f.vue.y - d0.y - 20) < 0.5 && d1.couleur === c2.couleur)
++    // Hors de l'image : la bande que le pan vient de découvrir en haut à gauche.
++    const hors = await pixelVue(page, v.x + 3, v.y + 3)
++    await glisser(cdp, [v.x + 3, v.y + 3], [v.x + 3, v.y + 3], { n: 1, modif: { alt: true } })
++    await frame(page, 2)
++    const c3 = await etat(page)
++    j.cas(`${tag} · C · pipette hors de l’image : couleur inchangée`, `transparent · ${c2.couleur}`, { pixel: hors.hex, couleur: c3.couleur }, hors.hex === null && c3.couleur === c2.couleur)
++    const cx = v.x + v.w / 2
++    const cy = v.y + v.h / 2
++    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy, button: 'none', pointerType: 'mouse' })
++    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -40, modifiers: 2, pointerType: 'mouse' })
++    await frame(page, 2)
++    const d2 = await etat(page)
++    const kAttendu = d1.f.vue.k * (1 - 0.0025 * (-40 * 0.625))
++    // Le point sous le curseur reste sous le curseur.
++    const ix = (cx - v.x - d1.f.vue.x) / d1.f.vue.k
++    const ix2 = (cx - v.x - d2.f.vue.x) / d2.f.vue.k
++    j.cas(`${tag} · D · ⌃molette zoome la VUE autour du curseur, la toile ne bouge pas`, `k × ${(kAttendu / d1.f.vue.k).toFixed(4)} · point fixe · zoom toile =`,
++      { k: d2.f.vue.k, kAttendu, ix, ix2, toile: [d1.zoomToile, d2.zoomToile] },
++      Math.abs(d2.f.vue.k - kAttendu) < 1e-9 && Math.abs(ix - ix2) < 1e-6 && d1.zoomToile === d2.zoomToile)
++
++    /* ══ E. Déplacer, borner, redimensionner ══ */
++    const e0 = (await etat(page)).f.rect
++    const barre = await page.evaluate(() => { const r = document.getElementById('rf-barre').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 } })
++    await glisser(cdp, [barre.x, barre.y], [barre.x - 200, barre.y + 100], { n: 8 })
++    await frame(page, 2)
++    const e1 = await etat(page)
++    j.cas(`${tag} · E · la barre DÉPLACE la fenêtre (−200, +100)`, 'Δ = (−200, 100), même taille', { de: e0, a: e1.f.rect, boite: e1.boite },
++      e1.f.rect.x - e0.x === -200 && e1.f.rect.y - e0.y === 100 && e1.f.rect.w === e0.w && Math.abs(e1.boite.x - e1.f.rect.x) <= 1)
++    const barre2 = { x: barre.x - 200, y: barre.y + 100 }
++    const borneUne = async () => {
++      const r0 = (await etat(page)).f.rect
++      // Vers le coin de l'écran (2, 2) : la barre saisie à 40 px de son bord gauche
++      // emmène la fenêtre au-delà du bord — la borne la retient à 8.
++      await glisser(cdp, [barre2.x, barre2.y], [2, 2], { n: 6 })
++      await frame(page, 2)
++      const r = (await etat(page)).f.rect
++      // Remettre la fenêtre là où elle était (le geste inverse, borné aussi).
++      await page.evaluate(() => window.__encre.fenetreReferenceOuvrir(false))
++      return { r0, r }
++    }
++    const e2 = await borneUne()
++    j.cas(`${tag} · E · tirée loin hors de l’écran, la fenêtre reste DEDANS (marge 8)`, 'x = 8 · y = 8', e2.r, e2.r.x === 8 && e2.r.y === 8)
++    if (complet) {
++      await page.evaluate(() => window.__encre.fenetreReferenceOuvrir(true))
++      await page.evaluate(() => { window.__encre.fenetreReferenceSabotage.sansBornes = true })
++      const bb = await page.evaluate(() => { const r = document.getElementById('rf-barre').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 } })
++      await glisser(cdp, [bb.x, bb.y], [2, bb.y], { n: 6 })
++      await frame(page, 2)
++      const sb = (await etat(page)).f.rect
++      await page.evaluate(() => { window.__encre.fenetreReferenceSabotage.sansBornes = false })
++      j.cas('CP · sansBornes : tirée hors de l’écran, la fenêtre reste dedans', 'x ≥ 8', sb, sb.x >= 8, { contrePreuve: true })
++      await page.evaluate(() => window.__encre.fenetreReferenceOuvrir(false))
++    }
++    await page.evaluate(() => window.__encre.fenetreReferenceOuvrir(true))
++    await frame(page, 2)
++    const g0 = (await etat(page)).f.rect
++    const coinSe = { x: g0.x + g0.w - 6, y: g0.y + g0.h - 6 }
++    await glisser(cdp, [coinSe.x, coinSe.y], [coinSe.x + 60, coinSe.y + 40], { n: 6 })
++    await frame(page, 2)
++    const g1 = (await etat(page)).f.rect
++    j.cas(`${tag} · E · le coin bas-droit AGRANDIT (+60, +40), le coin haut-gauche reste`, 'w +60 · h +40 · x, y =', { de: g0, a: g1 },
++      g1.w - g0.w === 60 && g1.h - g0.h === 40 && g1.x === g0.x && g1.y === g0.y)
++    const coinSo = { x: g1.x + 6, y: g1.y + g1.h - 6 }
++    await glisser(cdp, [coinSo.x, coinSo.y], [coinSo.x + 50, coinSo.y], { n: 6 })
++    await frame(page, 2)
++    const g2 = (await etat(page)).f.rect
++    j.cas(`${tag} · E · le coin bas-gauche rétrécit de 50 en gardant le bord DROIT`, 'w −50 · bord droit =', { de: g1, a: g2 },
++      g1.w - g2.w === 50 && g2.x + g2.w === g1.x + g1.w)
++
++    /* ══ F. N°70 et repos ══ */
++    const f0 = await etat(page)
++    const v2 = await vueRect(page)
++    await geste(cdp, [[v2.x + 20, v2.y + 20], [v2.x + 60, v2.y + 40], [v2.x + 100, v2.y + 60]], { type: 'pen' })
++    await frame(page, 3)
++    const f1 = await etat(page)
++    await geste(cdp, [[200, 500], [300, 520], [400, 540]], { type: 'pen' })
++    await frame(page, 3)
++    const f2 = await etat(page)
++    j.cas(`${tag} · F · un trait commencé DANS la fenêtre ne pose rien ; à côté, un trait`, '+0 puis +1', { avant: f0.traits, dedans: f1.traits, dehors: f2.traits },
++      f1.traits === f0.traits && f2.traits === f0.traits + 1)
++    j.cas(`${tag} · F · au repos, aucun écouteur window armé par la fenêtre`, '0 · pas de geste', { ecouteurs: f2.f.ecouteurs, geste: f2.f.geste }, f2.f.ecouteurs === 0 && f2.f.geste === false)
++    // N°33 : rien ne se repeint tout seul (2 s immobiles, en ms RÉELLES).
++    const r0 = (await etat(page)).f.dessins
++    await attendre(page, 2000)
++    const r1 = (await etat(page)).f.dessins
++    j.cas(`${tag} · F · 2 s au repos : la vue ne se repeint pas`, '0 peinture', r1 - r0, r1 === r0)
++    if (complet) {
++      await page.evaluate(() => { window.__encre.fenetreReferenceSabotage.ecouteursRestent = true })
++      const vv = await vueRect(page)
++      await glisser(cdp, [vv.x + vv.w / 2, vv.y + vv.h / 2], [vv.x + vv.w / 2 + 20, vv.y + vv.h / 2], { n: 4 })
++      await frame(page, 2)
++      const fr = (await etat(page)).f
++      await page.evaluate(() => { window.__encre.fenetreReferenceSabotage.ecouteursRestent = false })
++      j.cas('CP · ecouteursRestent : au repos, aucun écouteur window armé', '0', fr.ecouteurs, fr.ecouteurs === 0, { contrePreuve: true })
++      // Le sabotage laisse des écouteurs orphelins : la page n'est plus propre pour la suite.
++      await page.reload()
++      await page.waitForFunction(() => window.__encre && window.__encre.fenetreReference)
++      await frame(page, 4)
++      await page.evaluate(() => window.__encre.fenetreReferenceOuvrir(true))
++      await page.setInputFiles('#rf-fichier', [{ name: 'ref.png', mimeType: 'image/png', buffer: PHOTO }])
++      await page.waitForFunction(() => window.__encre.fenetreReference().image !== null, null, { timeout: 10000 }).catch(() => {})
++      await frame(page, 3)
++      const v3 = await vueRect(page)
++      const s3 = (await etat(page)).f
++      const xr = v3.x + s3.vue.x + 100 * s3.vue.k
++      const ym = v3.y + s3.vue.y + 150 * s3.vue.k
++      const avant = (await etat(page)).couleur
++      await page.evaluate(() => { window.__encre.fenetreReferenceSabotage.pipetteMuette = true })
++      await glisser(cdp, [xr, ym], [xr, ym], { n: 1, modif: { alt: true } })
++      await frame(page, 2)
++      const pm = await etat(page)
++      await page.evaluate(() => { window.__encre.fenetreReferenceSabotage.pipetteMuette = false })
++      j.cas('CP · pipetteMuette : ⌥clic sur le rouge, la pastille passe au rouge', hex(ROUGE), { avant, apres: pm.couleur }, ecart(pm.couleur, hex(ROUGE)) <= 2 && avant !== pm.couleur, { contrePreuve: true })
++    }
++
++    /* ══ G. Fermer, rouvrir, effacer ══ */
++    // Une vue qui n'est PAS l'ajustement (sinon « la même vue » serait gratuit).
++    const vg = await vueRect(page)
++    await glisser(cdp, [vg.x + vg.w / 2, vg.y + vg.h / 2], [vg.x + vg.w / 2 + 30, vg.y + vg.h / 2 + 10], { n: 6 })
++    await frame(page, 2)
++    const h0 = (await etat(page)).f
++    await page.click('#rf-fermer')
++    await attendre(page, 100)
++    const h1 = await etat(page)
++    j.cas(`${tag} · G · ✕ FERME la fenêtre et décoche l’interrupteur`, 'fermée · cachée · décochée', { ouverte: h1.f.ouverte, vu: h1.vu, case: h1.case }, !h1.f.ouverte && !h1.vu && h1.case === false)
++    await page.click('#btn-actions')
++    await attendre(page, 150)
++    await page.click('#hub-tab-toile')
++    await attendre(page, 150)
++    await page.click('#act-reference')
++    await attendre(page, 150)
++    await page.keyboard.press('Escape')
++    await frame(page, 3)
++    const h2 = await etat(page)
++    j.cas(`${tag} · G · rouvrir rend la MÊME pose, la même image et la même vue (zoom, pan)`, 'pose = · image = · vue =',
++      { avant: [h0.rect, h0.vue], apres: [h2.f.rect, h2.f.vue], image: h2.f.image },
++      h2.vu && JSON.stringify(h2.f.rect) === JSON.stringify(h0.rect) && h2.f.image?.w === 400 && JSON.stringify(h2.f.vue) === JSON.stringify(h0.vue))
++    await page.click('#rf-effacer')
++    await frame(page, 3)
++    const h3 = await page.evaluate(() => ({ image: window.__encre.fenetreReference().image, vide: !document.getElementById('rf-vide').hidden, effacer: !document.getElementById('rf-effacer').hidden }))
++    const centre = await vueRect(page)
++    const pc = await pixelVue(page, centre.x + centre.w / 2, centre.y + centre.h / 2 - 40)
++    j.cas(`${tag} · G · « Effacer l’image » rend la vue VIDE (invite d’import)`, 'image null · invite · canevas transparent', { ...h3, pixel: pc.hex },
++      h3.image === null && h3.vide && !h3.effacer && pc.hex === null)
++    j.cas(`${tag} · console sans erreur`, '0', erreurs.length ? erreurs.slice(0, 3).join(' | ') : '0', erreurs.length === 0)
++  } finally {
++    await s.fermer()
++  }
++}
++
++await jouer('banc:fenetre-reference — la fenêtre de référence (image-T8d-1)', async (j) => {
++  await jouerSur(j, URL_TESTE, 'patch', true)
++})
++if (URL_TEMOIN !== null) {
++  await jouer('banc:fenetre-reference — TÉMOIN (doit être ROUGE : pas de fenêtre)', async (j) => {
++    await jouerSur(j, URL_TEMOIN, 'témoin', false)
++  })
++}
+diff --git a/index.html b/index.html
+index 2b23cb1..53b461c 100644
+--- a/index.html
++++ b/index.html
+@@ -5211,6 +5211,131 @@
+         cursor: crosshair;
+         display: block;
+       }
++      /* ————— La fenêtre de référence (image-T8d-1) —————
++         Fond OPAQUE et sans `backdrop-filter` : un flou d'arrière-plan sur un quart
++         d'écran se recalculerait à chaque frame de la toile (coût de compositeur
++         sur la machine plancher). Sous les menus et la fenêtre Couleurs (26). */
++      #ref-fenetre {
++        position: fixed;
++        z-index: 24;
++        display: flex;
++        flex-direction: column;
++        box-sizing: border-box;
++        background: var(--charbon-plein);
++        border: 1px solid var(--bord);
++        border-radius: var(--rayon);
++        color: var(--texte);
++        box-shadow: 0 14px 40px var(--ombre-50);
++        overflow: hidden;
++        user-select: none;
++      }
++      #ref-fenetre[hidden] {
++        display: none;
++      }
++      #ref-fenetre .rf-barre {
++        flex: 0 0 28px;
++        display: flex;
++        align-items: center;
++        justify-content: space-between;
++        gap: 6px;
++        padding: 0 4px 0 10px;
++        background: var(--surface);
++        font-size: 0.8125rem;
++        font-weight: 600;
++        cursor: grab;
++        touch-action: none;
++      }
++      #ref-fenetre .rf-barre .ui-titre {
++        font-size: 0.8125rem;
++        font-weight: 600;
++        letter-spacing: normal;
++      }
++      #ref-fenetre .rf-actions {
++        display: flex;
++        gap: 4px;
++      }
++      #ref-fenetre .rf-actions button {
++        height: 20px;
++        padding: 0 6px;
++        font-size: var(--t-note);
++        font-weight: 400;
++        border-radius: var(--rayon-petit);
++        background: var(--voile-10);
++        color: inherit;
++        cursor: pointer;
++      }
++      #ref-fenetre .rf-actions button[hidden] {
++        display: none;
++      }
++      #ref-fenetre .rf-actions .rf-x {
++        width: 20px;
++        padding: 0;
++      }
++      #ref-fenetre .rf-vue {
++        position: relative;
++        flex: 1 1 auto;
++        min-height: 0;
++        overflow: hidden;
++        touch-action: none;
++        cursor: grab;
++      }
++      #ref-fenetre #rf-toile {
++        position: absolute;
++        inset: 0;
++        width: 100%;
++        height: 100%;
++        display: block;
++      }
++      #ref-fenetre .rf-vide {
++        position: absolute;
++        inset: 0;
++        display: flex;
++        flex-direction: column;
++        align-items: center;
++        justify-content: center;
++        gap: 8px;
++        padding: 12px;
++        text-align: center;
++        cursor: default;
++      }
++      #ref-fenetre .rf-vide[hidden] {
++        display: none;
++      }
++      /* La loupe de la pipette : un anneau de la couleur lue, centré sous la pointe. */
++      #ref-fenetre .rf-loupe {
++        position: absolute;
++        width: 44px;
++        height: 44px;
++        margin: -22px 0 0 -22px;
++        border: 8px solid transparent;
++        border-radius: 50%;
++        box-sizing: border-box;
++        box-shadow: 0 0 0 1px var(--ombre-50), inset 0 0 0 1px var(--ombre-50);
++        pointer-events: none;
++      }
++      #ref-fenetre .rf-loupe.vide {
++        border-style: dashed;
++        border-color: var(--texte);
++        border-width: 2px;
++      }
++      #ref-fenetre .rf-loupe[hidden] {
++        display: none;
++      }
++      #ref-fenetre .rf-coin {
++        position: absolute;
++        bottom: 0;
++        width: 16px;
++        height: 16px;
++        touch-action: none;
++      }
++      #ref-fenetre .rf-coin.so {
++        left: 0;
++        cursor: nesw-resize;
++      }
++      #ref-fenetre .rf-coin.se {
++        right: 0;
++        cursor: nwse-resize;
++      }
+       /* ————— Ajustement de la référence (vague 7, tranche 9) —————
+          Le conteneur ne capte AUCUN pointeur (`pointer-events: none`) : c'est
+          `#refajust-cadre` seul qui en reçoit, et le module filtre encore par la
+@@ -7146,6 +7271,13 @@
+           <input class="ui-interrupteur" id="act-guide" type="checkbox" role="switch" />
+         </label>
+         <button id="act-guide-modifier" class="ui-rangee ui-lien" title="Guides de dessin — symétrie, grille, isométrique, points, perspective"><span class="ui-libelle">Modifier le guide</span><span aria-hidden="true">›</span></button>
++        <!-- RÉFÉRENCE (image-T8d-1) : la fenêtre flottante de Procreate (Actions ›
++             Toile › Référence), mode Image. L'interrupteur dit si elle est ouverte
++             et la ferme ; écrit par src/fenetre-reference.ts seul. -->
++        <label class="ui-rangee sel-rgl" title="Une fenêtre flottante qui montre une image à côté du dessin — jamais exportée">
++          <span class="ui-libelle">Référence</span>
++          <input class="ui-interrupteur" id="act-reference" type="checkbox" role="switch" />
++        </label>
+       </div>
+       <div
+         class="hub-vue panneau-corps actif"
+@@ -7633,6 +7765,29 @@
+          au sélecteur de région : on aligne une image SUR le dessin, il faut donc
+          voir le dessin. Le conteneur ne capte que ce qui touche le cadre — un
+          clic ailleurs traverse. -->
++    <!-- LA FENÊTRE DE RÉFÉRENCE (image-T8d-1, src/fenetre-reference.ts) : du DOM,
++         sœur de la surface de dessin — jamais dans une capture ni un export. -->
++    <div id="ref-fenetre" role="dialog" aria-label="Référence" hidden>
++      <div id="rf-barre" class="rf-barre">
++        <span class="ui-titre">Référence</span>
++        <span class="rf-actions">
++          <button id="rf-remplacer" title="Importer une autre image">Importer…</button>
++          <button id="rf-effacer" title="Retirer l’image de la fenêtre" hidden>Effacer l’image</button>
++          <button id="rf-fermer" class="rf-x" aria-label="Fermer la référence" title="Fermer la référence">✕</button>
++        </span>
++      </div>
++      <div id="rf-vue" class="rf-vue">
++        <canvas id="rf-toile"></canvas>
++        <div id="rf-vide" class="rf-vide">
++          <button id="rf-importer" class="pop-action sobre">Importer une image…</button>
++          <p class="sel-rgl-note">Glisser pour déplacer l’image · molette ou pincement pour zoomer · toucher et maintenir pour prendre une couleur.</p>
++        </div>
++      </div>
++      <div id="rf-loupe" class="rf-loupe" hidden></div>
++      <i id="rf-coin-so" class="rf-coin so" aria-hidden="true"></i>
++      <i id="rf-coin-se" class="rf-coin se" aria-hidden="true"></i>
++      <input id="rf-fichier" type="file" accept="image/*" hidden />
++    </div>
+     <div id="refajust">
+       <div id="refajust-cadre">
+         <i class="rp no"></i><i class="rp nn"></i><i class="rp ne"></i>
+diff --git a/package.json b/package.json
+index b453b79..5b4cf25 100644
+--- a/package.json
++++ b/package.json
+@@ -204,6 +204,7 @@
+     "banc:image-ajustements": "node bancs/banc-image-ajustements.mjs",
+     "banc:image-ajust-geste": "node bancs/banc-image-ajust-geste.mjs",
+     "banc:image-orientation-forme": "node bancs/banc-image-orientation-forme.mjs",
++    "banc:fenetre-reference": "node bancs/banc-fenetre-reference.mjs",
+     "banc:image-lointain": "node bancs/banc-image-lointain.mjs",
+     "banc:avertissements-pixi": "node bancs/banc-avertissements-pixi.mjs",
+     "banc:premiere-frame": "node bancs/banc-premiere-frame.mjs",
+diff --git a/src/fenetre-reference.ts b/src/fenetre-reference.ts
+new file mode 100644
+index 0000000..eaa803f
+--- /dev/null
++++ b/src/fenetre-reference.ts
+@@ -0,0 +1,598 @@
++import { auBoutonUi } from './panneau-ui'
++import { bornesPanneau } from './placement'
++
++/**
++ * LA FENÊTRE DE RÉFÉRENCE (calque-image, image-T8d-1 ; spec § 7.2, décision 6 du
++ * § 10) — la « Reference » de Procreate en mode Image : une fenêtre FLOTTANTE qui
++ * montre une photo pendant qu'on peint à côté. Actions › Toile › Référence
++ * l'ouvre en haut à droite, sur un quart de la largeur ; la barre la déplace, les
++ * coins du bas la redimensionnent ; molette, pincement et glisser zooment et
++ * panent DEDANS ; toucher et maintenir (ou ⌥clic) y prend la couleur.
++ *
++ * ─────────── CE QUI LA REND « HORS ŒUVRE » PAR CONSTRUCTION ───────────
++ *
++ *  • Elle est du DOM, sœur de la surface de dessin : ni scène Pixi, ni calque, ni
++ *    tuile, ni capture — un export ne peut pas la voir.
++ *  • UNE seule surface système : son canevas 2D, retaillé à la vue (n°170 :
++ *    jamais une ressource par image). La photo est un `ImageBitmap` borné à
++ *    `COTE_MAX` de côté, fermé à l'effacement et au remplacement.
++ *  • Hors du chemin pointeur → pixel : ses écouteurs `window` ne vivent que
++ *    pendant SES gestes (posés au posé, retirés à chaque sortie : relâché,
++ *    annulation, onglet quitté) ; au repos, rien ne tire pendant qu'on dessine.
++ *    Ses posés ne montent pas aux filets du canvas (`stopPropagation`, n°70).
++ *  • Le dessin de la vue est regroupé à UNE fois par frame (rAF), et seulement
++ *    quand la vue change — jamais pendant un trait sur la toile.
++ *
++ * En session dans cette tranche : la persistance par document (méta, original au
++ * magasin sous sa propre famille d'usage, `.encre`) est image-T8d-2.
++ */
++
++/** Côté maximal de la photo gardée, en px (le plafond d'affichage du § 3, Q7). */
++const COTE_MAX = 4096
++/** La barre de titre (px CSS) — reprise de la feuille (`#ref-fenetre .rf-barre`). */
++const BARRE_H = 28
++/** Taille minimale de la fenêtre (px CSS, barre comprise). */
++const MIN_W = 200
++const MIN_H = 150
++/** Au-delà de ce déplacement (px écran) depuis le posé, le maintien n'est plus une
++ * pipette mais un glisser — le seuil d'immobilité de la pipette du canvas. */
++const SEUIL_IMMOBILE = 6
++/** Zoom de la vue : de ¼ de l'ajustement à 32 px écran par pixel de la photo. */
++const ZOOM_MAX = 32
++
++export interface HoteFenetreReference {
++  toast(msg: string): void
++  /** Adopte la couleur prise dans la fenêtre (la palette, comme la pipette). */
++  adopterCouleur(hex: string): void
++  /** Délai du toucher-maintenir (ms) — la préférence de la pipette au maintien. */
++  delaiPipette(): number
++}
++
++/** CONTRE-PREUVES de banc (`__encre.fenetreReferenceSabotage`). */
++export const sabotageFenetreReference = {
++  /** Le déplacement n'est plus borné à la fenêtre du navigateur. */
++  sansBornes: false,
++  /** Les écouteurs `window` d'un geste ne sont pas retirés au relâché. */
++  ecouteursRestent: false,
++  /** La pipette n'adopte pas la couleur lue. */
++  pipetteMuette: false,
++}
++
++let hote: HoteFenetreReference | null = null
++let el: HTMLDivElement | null = null
++let vueEl: HTMLDivElement | null = null
++let toile: HTMLCanvasElement | null = null
++let ctx: CanvasRenderingContext2D | null = null
++let videEl: HTMLElement | null = null
++let effacerEl: HTMLButtonElement | null = null
++let loupeEl: HTMLDivElement | null = null
++let inter: HTMLInputElement | null = null
++let fichier: HTMLInputElement | null = null
++
++let ouverte = false
++let posee = false
++let fenX = 0
++let fenY = 0
++let fenW = 0
++let fenH = 0
++
++let bitmap: ImageBitmap | null = null
++let imgW = 0
++let imgH = 0
++/** Un import plus récent rend le précédent caduc (n°49 : sortie de « en vol »). */
++let jetonImport = 0
++/** La vue : un pixel (ix, iy) de la photo est au px CSS (vx + vk·ix, vy + vk·iy)
++ * de la zone de vue. */
++let vk = 1
++let vx = 0
++let vy = 0
++let vueW = 0
++let vueH = 0
++let rafDessin = 0
++/** La photo chargée attend sa PREMIÈRE mise à la taille de la vue (chargée fenêtre
++ * fermée, la vue n'a pas encore de taille) — une fois seulement : rouvrir la
++ * fenêtre rend la vue telle qu'on l'a laissée. */
++let aAjuster = false
++/** Peintures de la vue depuis le chargement (sonde de banc : 0 au repos). */
++let dessins = 0
++/** Écouteurs `window` posés par un geste et pas encore retirés (sonde de banc). */
++let ecouteursArmes = 0
++/** Dernière couleur lue par la pipette (`''` : rien sous la pointe). */
++let lu = ''
++
++type Geste = { pid: number; fin: () => void }
++let geste: Geste | null = null
++
++const borne = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v))
++
++function hexDe(r: number, g: number, b: number): string {
++  return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)
++}
++
++/* ───────────────────────────── la pose ───────────────────────────── */
++
++function poser(): void {
++  if (el === null) return
++  el.style.left = `${fenX}px`
++  el.style.top = `${fenY}px`
++  el.style.width = `${fenW}px`
++  el.style.height = `${fenH}px`
++}
++
++/** Taille et position bornées à la fenêtre du navigateur (une pose mémorisée hors
++ * écran serait un état sans sortie). */
++function borner(): void {
++  const maxW = Math.max(MIN_W, innerWidth - 16)
++  const maxH = Math.max(MIN_H, innerHeight - 16)
++  fenW = borne(fenW, MIN_W, maxW)
++  fenH = borne(fenH, MIN_H, maxH)
++  if (sabotageFenetreReference.sansBornes) return
++  const p = bornesPanneau(fenX, fenY, fenW, fenH)
++  fenX = p.x
++  fenY = p.y
++}
++
++/** La première pose : en haut à droite, sous la barre haute, un quart de la largeur. */
++function poseInitiale(): void {
++  fenW = borne(Math.round(innerWidth / 4), 240, 520)
++  fenH = Math.round(fenW * 0.75) + BARRE_H
++  const barre = document.getElementById('topbar')?.getBoundingClientRect()
++  fenX = innerWidth - 8 - fenW
++  fenY = (barre !== undefined && barre.height > 0 ? barre.bottom : 44) + 8
++  posee = true
++}
++
++/* ───────────────────────────── la vue ───────────────────────────── */
++
++function zoomMin(): number {
++  return imgW > 0 && imgH > 0 ? Math.min(vueW / imgW, vueH / imgH) / 4 : 1
++}
++
++/** La photo entière, centrée dans la vue. */
++function ajuster(): void {
++  aAjuster = true
++  if (imgW === 0 || imgH === 0 || vueW === 0 || vueH === 0) return
++  aAjuster = false
++  vk = Math.min(vueW / imgW, vueH / imgH)
++  vx = (vueW - imgW * vk) / 2
++  vy = (vueH - imgH * vk) / 2
++}
++
++function zoomer(px: number, py: number, f: number): void {
++  const k = borne(vk * f, zoomMin(), ZOOM_MAX)
++  vx = px - ((px - vx) * k) / vk
++  vy = py - ((py - vy) * k) / vk
++  vk = k
++  demanderDessin()
++}
++
++function demanderDessin(): void {
++  if (rafDessin === 0) rafDessin = requestAnimationFrame(dessiner)
++}
++
++function dessiner(): void {
++  rafDessin = 0
++  if (toile === null || ctx === null) return
++  dessins++
++  const dpr = window.devicePixelRatio || 1
++  const w = Math.max(1, Math.round(vueW * dpr))
++  const h = Math.max(1, Math.round(vueH * dpr))
++  // Retailler EFFACE le canevas : seulement quand la vue change de taille.
++  if (toile.width !== w) toile.width = w
++  if (toile.height !== h) toile.height = h
++  ctx.setTransform(1, 0, 0, 1, 0, 0)
++  ctx.clearRect(0, 0, w, h)
++  if (bitmap === null) return
++  ctx.setTransform(dpr * vk, 0, 0, dpr * vk, dpr * vx, dpr * vy)
++  // De près, les pixels de la photo se voient nets (on décalque, on ne lisse pas).
++  ctx.imageSmoothingEnabled = vk < 4
++  ctx.drawImage(bitmap, 0, 0)
++}
++
++/** La couleur affichée au point (px, py) de la vue — UN pixel du canevas, lu sur un
++ * geste de pipette (jamais au repos). `''` hors de la photo. */
++function lire(px: number, py: number): string {
++  if (toile === null || ctx === null || bitmap === null) return ''
++  if (rafDessin !== 0) {
++    // Une vue changée et pas encore peinte : la lecture viserait l'ancienne.
++    cancelAnimationFrame(rafDessin)
++    dessiner()
++  }
++  const dpr = window.devicePixelRatio || 1
++  const x = Math.floor(px * dpr)
++  const y = Math.floor(py * dpr)
++  if (x < 0 || y < 0 || x >= toile.width || y >= toile.height) return ''
++  const d = ctx.getImageData(x, y, 1, 1).data
++  if ((d[3] ?? 0) === 0) return ''
++  return hexDe(d[0] ?? 0, d[1] ?? 0, d[2] ?? 0)
++}
++
++/* ───────────────────────────── l'image ───────────────────────────── */
++
++function majContenu(): void {
++  const vide = bitmap === null
++  if (videEl !== null) videEl.hidden = !vide
++  if (effacerEl !== null) effacerEl.hidden = vide
++}
++
++function oublierImage(): void {
++  jetonImport++
++  geste?.fin()
++  aAjuster = false
++  bitmap?.close()
++  bitmap = null
++  imgW = 0
++  imgH = 0
++  majContenu()
++  demanderDessin()
++}
++
++export async function chargerImageReference(f: File): Promise<{ ok: boolean; refus: string | null }> {
++  const jeton = ++jetonImport
++  let bm: ImageBitmap
++  try {
++    bm = await createImageBitmap(f)
++    const cote = Math.max(bm.width, bm.height)
++    if (cote > COTE_MAX) {
++      const k = COTE_MAX / cote
++      const reduit = await createImageBitmap(bm, {
++        resizeWidth: Math.max(1, Math.round(bm.width * k)),
++        resizeHeight: Math.max(1, Math.round(bm.height * k)),
++        resizeQuality: 'high',
++      })
++      bm.close()
++      bm = reduit
++    }
++  } catch {
++    const refus = /\.hei[cf]$/i.test(f.name) ? 'format HEIC non lu par ce navigateur' : 'image illisible'
++    if (jeton === jetonImport) hote?.toast(`Référence : ${refus}`)
++    return { ok: false, refus }
++  }
++  if (jeton !== jetonImport) {
++    // Un import plus récent, ou l'image effacée entre-temps : celui-ci est caduc.
++    bm.close()
++    return { ok: false, refus: 'remplacé' }
++  }
++  // Un geste de la vue en cours visait l'ancienne image (n°49 : sortie couverte).
++  geste?.fin()
++  bitmap?.close()
++  bitmap = bm
++  imgW = bm.width
++  imgH = bm.height
++  ajuster()
++  majContenu()
++  demanderDessin()
++  return { ok: true, refus: null }
++}
++
++/* ───────────────────────────── ouvrir, fermer ───────────────────────────── */
++
++export function basculerFenetreReference(on: boolean): void {
++  if (el === null || on === ouverte) {
++    majInter()
++    return
++  }
++  if (!on) geste?.fin()
++  ouverte = on
++  if (on) {
++    if (!posee) poseInitiale()
++    borner()
++    poser()
++  }
++  el.hidden = !on
++  majInter()
++  if (on) demanderDessin()
++}
++
++function majInter(): void {
++  if (inter !== null && inter.checked !== ouverte) inter.checked = ouverte
++}
++
++/* ───────────────────────────── les gestes ───────────────────────────── */
++
++/** Un geste : écouteurs `window` posés ici, retirés sur CHAQUE sortie — relâché,
++ * annulation, onglet quitté (`abandon`), fermeture de la fenêtre ou geste repris
++ * (`geste.fin`, qui abandonne aussi). `porte` dit quels pointeurs il suit. */
++function armer(
++  pid: number,
++  porte: (id: number) => boolean,
++  bouger: (e: PointerEvent) => void,
++  relacher: (e: PointerEvent) => void,
++  abandon: () => void,
++): void {
++  const surMouvement = (e: PointerEvent): void => {
++    if (porte(e.pointerId)) bouger(e)
++  }
++  const surRelache = (e: PointerEvent): void => {
++    if (!porte(e.pointerId)) return
++    retirer()
++    relacher(e)
++  }
++  const surAnnulation = (e: PointerEvent): void => {
++    if (!porte(e.pointerId)) return
++    retirer()
++    abandon()
++  }
++  const surPerte = (): void => {
++    retirer()
++    abandon()
++  }
++  const g: Geste = {
++    pid,
++    fin: () => {
++      if (geste !== g) return
++      retirer()
++      abandon()
++    },
++  }
++  const retirer = (): void => {
++    if (geste !== g) return
++    geste = null
++    if (sabotageFenetreReference.ecouteursRestent) return
++    window.removeEventListener('pointermove', surMouvement)
++    window.removeEventListener('pointerup', surRelache)
++    window.removeEventListener('pointercancel', surAnnulation)
++    window.removeEventListener('blur', surPerte)
++    ecouteursArmes -= 4
++  }
++  geste = g
++  window.addEventListener('pointermove', surMouvement)
++  window.addEventListener('pointerup', surRelache)
++  window.addEventListener('pointercancel', surAnnulation)
++  window.addEventListener('blur', surPerte)
++  ecouteursArmes += 4
++}
++
++/** Déplacer (la barre) ou redimensionner (un coin du bas). */
++function gesteFenetre(e: PointerEvent, quoi: 'deplacer' | 'so' | 'se'): void {
++  const x0 = e.clientX
++  const y0 = e.clientY
++  const b = { x: fenX, y: fenY, w: fenW, h: fenH }
++  const pid = e.pointerId
++  armer(
++    pid,
++    (id) => id === pid,
++    (ev) => {
++      const dx = ev.clientX - x0
++      const dy = ev.clientY - y0
++      if (quoi === 'deplacer') {
++        fenX = b.x + dx
++        fenY = b.y + dy
++      } else {
++        fenH = b.h + dy
++        if (quoi === 'se') fenW = b.w + dx
++        else {
++          // Coin gauche : le bord droit reste où il est.
++          fenW = borne(b.w - dx, MIN_W, b.x + b.w - 8)
++          fenX = b.x + b.w - fenW
++        }
++      }
++      borner()
++      poser()
++    },
++    () => {},
++    () => {},
++  )
++}
++
++/** Dans la vue : glisser = paner ; tenir immobile (ou ⌥) = pipette ; deux
++ * contacts = pincer. */
++function gesteVue(e: PointerEvent): void {
++  if (vueEl === null || bitmap === null) return
++  const r0 = vueEl.getBoundingClientRect()
++  const x0 = e.clientX
++  const y0 = e.clientY
++  const b = { x: vx, y: vy }
++  let mode: 'attente' | 'pan' | 'pipette' = 'attente'
++  let minuteur = 0
++  const pipetteEn = (cx: number, cy: number): void => {
++    lu = lire(cx - r0.left, cy - r0.top)
++    if (loupeEl === null || el === null) return
++    const re = el.getBoundingClientRect()
++    loupeEl.hidden = false
++    loupeEl.style.left = `${cx - re.left}px`
++    loupeEl.style.top = `${cy - re.top}px`
++    loupeEl.style.borderColor = lu === '' ? 'transparent' : lu
++    loupeEl.classList.toggle('vide', lu === '')
++  }
++  const entrerPipette = (cx: number, cy: number): void => {
++    mode = 'pipette'
++    pipetteEn(cx, cy)
++  }
++  const nettoyer = (): void => {
++    clearTimeout(minuteur)
++    if (loupeEl !== null) loupeEl.hidden = true
++  }
++  if (e.altKey) entrerPipette(x0, y0)
++  else minuteur = window.setTimeout(() => entrerPipette(x0, y0), hote?.delaiPipette() ?? 500)
++  const pid = e.pointerId
++  armer(
++    pid,
++    (id) => id === pid,
++    (ev) => {
++      if (mode === 'pipette') {
++        pipetteEn(ev.clientX, ev.clientY)
++        return
++      }
++      const dx = ev.clientX - x0
++      const dy = ev.clientY - y0
++      if (mode === 'attente') {
++        if (Math.hypot(dx, dy) <= SEUIL_IMMOBILE) return
++        clearTimeout(minuteur)
++        mode = 'pan'
++      }
++      vx = b.x + dx
++      vy = b.y + dy
++      demanderDessin()
++    },
++    () => {
++      nettoyer()
++      if (mode !== 'pipette') return
++      if (lu === '') hote?.toast('Rien à prélever ici (hors de l’image)')
++      else if (!sabotageFenetreReference.pipetteMuette) hote?.adopterCouleur(lu)
++    },
++    nettoyer,
++  )
++}
++
++/** Deux contacts dans la vue : pincer (zoom autour du milieu) et paner. Le geste
++ * du premier contact est abandonné (sa pipette en attente comprise) et repris ici. */
++function gestePincer(a: PointerEvent, bp: { id: number; x: number; y: number }): void {
++  if (vueEl === null) return
++  geste?.fin()
++  const r0 = vueEl.getBoundingClientRect()
++  const pts = new Map<number, { x: number; y: number }>([
++    [bp.id, { x: bp.x, y: bp.y }],
++    [a.pointerId, { x: a.clientX, y: a.clientY }],
++  ])
++  const mesure = (): { mx: number; my: number; d: number } => {
++    const [p, q] = [...pts.values()] as [{ x: number; y: number }, { x: number; y: number }]
++    return { mx: (p.x + q.x) / 2 - r0.left, my: (p.y + q.y) / 2 - r0.top, d: Math.max(1, Math.hypot(p.x - q.x, p.y - q.y)) }
++  }
++  let m0 = mesure()
++  armer(
++    a.pointerId,
++    (id) => pts.has(id),
++    (ev) => {
++      const p = pts.get(ev.pointerId)
++      if (p === undefined) return
++      p.x = ev.clientX
++      p.y = ev.clientY
++      const m = mesure()
++      vx += m.mx - m0.mx
++      vy += m.my - m0.my
++      zoomer(m.mx, m.my, m.d / m0.d)
++      m0 = m
++    },
++    () => {},
++    () => {},
++  )
++}
++
++/* ───────────────────────────── l'installation ───────────────────────────── */
++
++export function installFenetreReference(h: HoteFenetreReference): void {
++  hote = h
++  el = document.getElementById('ref-fenetre') as HTMLDivElement | null
++  vueEl = document.getElementById('rf-vue') as HTMLDivElement | null
++  toile = document.getElementById('rf-toile') as HTMLCanvasElement | null
++  videEl = document.getElementById('rf-vide')
++  effacerEl = document.getElementById('rf-effacer') as HTMLButtonElement | null
++  loupeEl = document.getElementById('rf-loupe') as HTMLDivElement | null
++  inter = document.getElementById('act-reference') as HTMLInputElement | null
++  fichier = document.getElementById('rf-fichier') as HTMLInputElement | null
++  if (el === null || vueEl === null || toile === null) {
++    console.warn('[encre] Référence : fenêtre absente du DOM')
++    return
++  }
++  ctx = toile.getContext('2d')
++
++  if (inter !== null) {
++    // Une case garde son Espace natif : nav.ts réserve sinon la touche au pan.
++    inter.addEventListener('keydown', (ev) => {
++      if (ev.key === ' ') ev.stopPropagation()
++    })
++    inter.addEventListener('change', () => basculerFenetreReference(inter?.checked ?? false))
++  }
++  const fermer = document.getElementById('rf-fermer') as HTMLButtonElement | null
++  if (fermer !== null) auBoutonUi(fermer, () => basculerFenetreReference(false))
++  for (const id of ['rf-importer', 'rf-remplacer']) {
++    const b = document.getElementById(id) as HTMLButtonElement | null
++    if (b !== null) auBoutonUi(b, () => fichier?.click())
++  }
++  if (effacerEl !== null) auBoutonUi(effacerEl, oublierImage)
++  fichier?.addEventListener('change', () => {
++    const f = fichier?.files?.[0]
++    if (f !== undefined) void chargerImageReference(f)
++    if (fichier !== null) fichier.value = '' // la MÊME image doit pouvoir revenir
++  })
++
++  // Aucun posé de la fenêtre ne monte aux filets du canvas (n°70).
++  el.addEventListener('pointerdown', (e) => e.stopPropagation())
++  document.getElementById('rf-barre')?.addEventListener('pointerdown', (e) => {
++    if (e.button !== 0 || geste !== null) return
++    if ((e.target as HTMLElement).closest('button') !== null) return
++    e.preventDefault()
++    gesteFenetre(e, 'deplacer')
++  })
++  for (const [id, quoi] of [['rf-coin-so', 'so'], ['rf-coin-se', 'se']] as const) {
++    document.getElementById(id)?.addEventListener('pointerdown', (e) => {
++      if (e.button !== 0 || geste !== null) return
++      e.preventDefault()
++      gesteFenetre(e, quoi)
++    })
++  }
++  /** Le contact posé en premier dans la vue — un second en fait un pincement. */
++  let premier: { id: number; x: number; y: number } | null = null
++  vueEl.addEventListener('pointerdown', (e) => {
++    if (e.button !== 0) return
++    e.preventDefault()
++    if (geste !== null) {
++      // Un second doigt pendant le geste du premier, dans la vue : pincement.
++      if (premier !== null && geste.pid === premier.id && e.pointerId !== premier.id && e.pointerType === 'touch') gestePincer(e, premier)
++      return
++    }
++    premier = { id: e.pointerId, x: e.clientX, y: e.clientY }
++    gesteVue(e)
++  })
++  vueEl.addEventListener(
++    'wheel',
++    (e) => {
++      e.preventDefault()
++      e.stopPropagation()
++      if (bitmap === null || vueEl === null) return
++      const r = vueEl.getBoundingClientRect()
++      const mode = e.deltaMode
++      const norm = (d: number): number => (mode === 1 ? d * 16 : mode === 2 ? d * vueH : d)
++      const dy = norm(e.deltaY)
++      const dx = norm(e.deltaX)
++      const crans = mode === 1 || (Math.abs(dy) >= 100 && Number.isInteger(dy) && dx === 0)
++      if (e.ctrlKey || e.metaKey || crans) {
++        // Le calibrage de la toile (nav.ts) : 1 − 0,0025 × delta, borné [0,7 ; 1,3].
++        const d = crans ? Math.sign(dy) * 100 : borne(dy, -120, 120) * 0.625
++        zoomer(e.clientX - r.left, e.clientY - r.top, borne(1 - 0.0025 * d, 0.7, 1.3))
++      } else {
++        vx -= dx
++        vy -= dy
++        demanderDessin()
++      }
++    },
++    { passive: false },
++  )
++  new ResizeObserver(([entree]) => {
++    const boite = entree?.contentBoxSize[0]
++    if (boite === undefined) return
++    vueW = boite.inlineSize
++    vueH = boite.blockSize
++    if (aAjuster) ajuster()
++    demanderDessin()
++  }).observe(vueEl)
++  window.addEventListener('resize', () => {
++    if (!ouverte) return
++    borner()
++    poser()
++  })
++  majContenu()
++  majInter()
++}
++
++/** L'état lu par les bancs (`__encre.fenetreReference()`). */
++export function fenetreReferenceEtat(): {
++  ouverte: boolean
++  rect: { x: number; y: number; w: number; h: number }
++  image: { w: number; h: number } | null
++  vue: { k: number; x: number; y: number; w: number; h: number }
++  ecouteurs: number
++  geste: boolean
++  dessins: number
++} {
++  return {
++    ouverte,
++    rect: { x: fenX, y: fenY, w: fenW, h: fenH },
++    image: bitmap === null ? null : { w: imgW, h: imgH },
++    vue: { k: vk, x: vx, y: vy, w: vueW, h: vueH },
++    ecouteurs: ecouteursArmes,
++    geste: geste !== null,
++    dessins,
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+index fb406bc..52adcfe 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -464,6 +464,7 @@ import {
+   type AjustSousMode,
+ } from './ajust'
+ import { appliquerOp } from './ajust-pur'
++import { basculerFenetreReference, chargerImageReference, fenetreReferenceEtat, installFenetreReference, sabotageFenetreReference } from './fenetre-reference'
+ import {
+   ajustementActif,
+   chargerReference,
+@@ -38457,6 +38458,17 @@ installReference({
+   },
+ })
+ 
++/**
++ * LA FENÊTRE DE RÉFÉRENCE (image-T8d-1) : la photo regardée À CÔTÉ du dessin. Ses
++ * trois crochets ne servent qu'à des gestes discrets de la fenêtre (une couleur
++ * prise au relâché d'une pipette, un toast, le délai lu au posé).
++ */
++installFenetreReference({
++  toast,
++  adopterCouleur: (hex) => paletteApi.setColor(hex),
++  delaiPipette: () => pipetteMaintienMs(),
++})
++
+ /**
+  * GUIDES DE DESSIN (vague 8, T1). Le centre de la VUE, et non « le centre du
+  * canevas » : sur un canvas infini, le point zéro n'est pas un lieu — il se
+@@ -45131,6 +45143,12 @@ app.ticker.add(
+    * sélecteur en produit un).
+    */
+   reference: () => referenceEtat(),
++  /** LA FENÊTRE DE RÉFÉRENCE (image-T8d-1) : son état, l'ouverture et l'import par
++   * les MÊMES chemins que l'interrupteur et le sélecteur de fichier. */
++  fenetreReference: () => fenetreReferenceEtat(),
++  fenetreReferenceOuvrir: (on: boolean) => basculerFenetreReference(on),
++  fenetreReferenceCharger: (f: File) => chargerImageReference(f),
++  fenetreReferenceSabotage: sabotageFenetreReference,
+   referenceAjuste: () => ajustementActif(),
+   referenceOublier: () => oublierReference(),
+   /** Charge par le MÊME chemin que le sélecteur de fichier : celui-ci produit

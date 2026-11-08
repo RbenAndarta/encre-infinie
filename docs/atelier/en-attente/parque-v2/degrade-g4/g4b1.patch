@@ -1,0 +1,692 @@
+diff --git a/bancs/banc-degrade-opacite.mjs b/bancs/banc-degrade-opacite.mjs
+new file mode 100644
+index 0000000..258ad5c
+--- /dev/null
++++ b/bancs/banc-degrade-opacite.mjs
+@@ -0,0 +1,186 @@
++/**
++ * BANC DE LA PISTE D'OPACITÉ DU DÉGRADÉ (tranche G4b-1, `docs/degrade/spec.md` § 5.3-5.4,
++ * Q9 : repliée derrière « Opacité ») — les arrêts AU-DESSUS de la ligne : ajout, choix,
++ * réglage au curseur, glisser, retrait, plancher 1 ; la peinture et le PIXEL.
++ *
++ * L'ORACLE : la séance (`degradeGeste().opacites`), le DOCUMENT (la peinture posée) et le
++ * PIXEL — la couleur que `evaluer` donne au t du point, composée sur le papier par son
++ * opacité (c·a + papier·(1 − a)), comparée à l'aperçu ET à l'aplat posé (±4/255).
++ *
++ * ═══ LES CAS (A = (300, 300), B = (900, 300) : l'opacité à y = 282, x = 300 + 600 t) ═══
++ *  0. Piste REPLIÉE : un tap au-dessus de la ligne ouvre la croix, aucun arrêt ajouté.
++ *  1. « Opacité » : la piste montrée ; un tap au-dessus en t = 0,5 ajoute un arrêt (a = 1,
++ *     interpolé), CHOISI, et le curseur se montre.
++ *  2. Le curseur à 0 : l'arrêt choisi passe à a = 0 (UNE retouche dans la pile).
++ *  3. Le PIXEL : au point t = 0,5 le PAPIER exactement, au point t = 0,25 le mélange que
++ *     l'oracle dit — aperçu, puis aplat posé.
++ *  4. Glisser cet arrêt vers t = 0,75 ; le relâcher à 80 px : retiré.
++ *  5. Plancher : retirer jusqu'à un, le dernier refusé et dit.
++ *  6. ⌘Z (pile) ; Terminé : la peinture posée porte les opacités de la séance, UN pas.
++ * CONTRE-PREUVE `sabotageDegradeOpacitesIgnorees` : la peinture ignore la piste — 3 tombe.
++ * ROUGE SUR HEAD (G4a) : pas de piste d'opacité.
++ *
++ *   ENCRE_URL=http://localhost:4291/ npm run banc:degrade-opacite
++ */
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
++const W = 1280
++const H = 800
++
++const dodo = async (page, ms = 250) => {
++  await page.waitForTimeout(ms)
++  await frame(page, 4)
++}
++const droite = (x0, y0, x1, y1, n = 24) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, 0.5])
++const etat = (page) => page.evaluate(() => window.__encre.degradeGeste())
++const opacites = async (page) => (await etat(page)).opacites ?? null
++const tap = async (cdp, page, x, y) => {
++  await geste(cdp, [[x, y, 0.5]], { type: 'pen' })
++  await dodo(page)
++}
++const toast = (page) => page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
++const viderToast = (page) => page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = '' })
++const croix = (page) => page.evaluate(() => { const c = document.getElementById('degrade-croix'); return c !== null && !c.hidden })
++async function pixel(page, x, y) {
++  const cap = await page.screenshot({ type: 'png', clip: { x: x - 2, y: y - 2, width: 5, height: 5 } })
++  return page.evaluate(async (b64) => {
++    const img = new Image()
++    img.src = 'data:image/png;base64,' + b64
++    await img.decode()
++    const cv = document.createElement('canvas')
++    cv.width = 5
++    cv.height = 5
++    const ctx = cv.getContext('2d')
++    ctx.drawImage(img, 0, 0)
++    const d = ctx.getImageData(1, 1, 3, 3).data
++    const s = [0, 0, 0]
++    for (let i = 0; i < 9; i++) for (let k = 0; k < 3; k++) s[k] += d[4 * i + k]
++    return s.map((v) => v / 9)
++  }, cap.toString('base64'))
++}
++const ecartRvb = (p, q) => Math.max(...p.map((v, k) => Math.abs(v - q[k])))
++/** La couleur attendue au t donné pour la peinture brute `p`, composée sur le papier. */
++const attendue = (page, p, t) => page.evaluate(([pp, tt]) => {
++  const E = window.__encre
++  const v = E.degrade.evaluer(pp, [tt])
++  if (!v.ok) return null
++  const [r, g, b, a] = v.valeurs[0]
++  const c = E.stack.background.color
++  const pap = typeof c === 'number' ? [(c >> 16) & 255, (c >> 8) & 255, c & 255] : [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16))
++  return [r * 255 * a + pap[0] * (1 - a), g * 255 * a + pap[1] * (1 - a), b * 255 * a + pap[2] * (1 - a)]
++}, [p, t])
++const reglerCurseur = (page, v) => page.evaluate((val) => {
++  const c = document.getElementById('degrade-opacite-arret')
++  if (c === null) return false
++  c.value = String(val)
++  c.dispatchEvent(new Event('input', { bubbles: true }))
++  c.dispatchEvent(new Event('change', { bubbles: true }))
++  return true
++}, v)
++
++const A = [300, 300]
++const B = [900, 300]
++const Y = 282
++const X = (t) => A[0] + (B[0] - A[0]) * t
++/** Les points de pixel : loin de la ligne, des arrêts et des poignées (linéaire : t = x). */
++const P50 = [X(0.5), 520]
++const P25 = [X(0.25), 520]
++
++await jouer('BANC DE LA PISTE D’OPACITÉ DU DÉGRADÉ (G4b-1)', async (j) => {
++  for (const sabotage of [false, true]) {
++    const o = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    const { page, cdp } = o
++    try {
++      if (sabotage) await page.evaluate(() => window.__encre.sabotageDegradeOpacitesIgnorees?.(true))
++      await page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 0; c.y = c.ty = 0 })
++      await page.keyboard.press('g')
++      await dodo(page)
++      await geste(cdp, droite(A[0], A[1], B[0], B[1]), { type: 'pen' })
++      await dodo(page)
++      if (!sabotage) {
++        /* ── 0. repliée ── */
++        await tap(cdp, page, X(0.5), Y)
++        const c0 = await croix(page)
++        await page.keyboard.press('Escape')
++        await dodo(page)
++        const o0 = await opacites(page)
++        j.cas('0 · piste REPLIÉE : un tap au-dessus ouvre la croix, aucun arrêt d’opacité ajouté', 'croix · 2 arrêts', { croix: c0, n: o0?.length }, c0 && o0?.length === 2)
++      }
++      /* ── 1. montrée, ajout ── */
++      await page.click('#degrade-opacite').catch(() => {})
++      await dodo(page)
++      await tap(cdp, page, X(0.5), Y)
++      const o1 = await opacites(page)
++      const curseur = await page.evaluate(() => { const c = document.getElementById('degrade-opacite-arret'); return c === null ? null : { visible: !c.hidden, valeur: c.value } })
++      const mid = o1?.find((x) => Math.abs(x.t - 0.5) <= 0.01) ?? null
++      if (!sabotage) {
++        j.cas('1 · « Opacité » montre la piste ; un tap au-dessus en t = 0,5 ajoute un arrêt (a = 1), CHOISI, le curseur visible', '3 · t 0,5 · a 1 · choisi · curseur 100',
++          { n: o1?.length, mid, curseur }, o1?.length === 3 && mid !== null && mid.a === 1 && mid.choisi && curseur?.visible === true && curseur.valeur === '100')
++      }
++      /* ── 2. le curseur ── */
++      const pile0 = (await etat(page)).pile
++      await reglerCurseur(page, 0)
++      await dodo(page)
++      const o2 = await opacites(page)
++      const pile1 = (await etat(page)).pile
++      if (!sabotage) {
++        j.cas('2 · le curseur à 0 : l’arrêt choisi passe à a = 0, UNE retouche dans la pile', 'a 0 · pile +1', { mid: o2?.find((x) => Math.abs(x.t - 0.5) <= 0.01), pile: pile1 - pile0 },
++          o2?.some((x) => Math.abs(x.t - 0.5) <= 0.01 && x.a === 0) && pile1 - pile0 === 1)
++      }
++      /* ── 3. le pixel, aperçu puis posé ── */
++      const papier = await page.evaluate(() => { const c = window.__encre.stack.background.color; return typeof c === 'number' ? [(c >> 16) & 255, (c >> 8) & 255, c & 255] : [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) })
++      const ap50 = await pixel(page, P50[0], P50[1])
++      const ap25 = await pixel(page, P25[0], P25[1])
++      const pas0 = await page.evaluate(() => window.__encre.history.done.length)
++      await page.keyboard.press('Enter')
++      await dodo(page, 400)
++      const pose = await page.evaluate(() => {
++        const s = [...window.__encre.strokes].reverse().find((x) => !x.deleted && x.forme === 'aplat' && x.peinture.genre === 'degrade')
++        return s === undefined ? null : JSON.parse(JSON.stringify(s.peinture))
++      })
++      const po50 = await pixel(page, P50[0], P50[1])
++      const po25 = await pixel(page, P25[0], P25[1])
++      // L'oracle : la peinture ATTENDUE (celle de la séance), pas celle posée — une pose qui
++      // ignorerait la piste doit tomber.
++      const brute = pose === null ? null : { ...pose, opacites: [{ t: 0, a: 1 }, { t: 0.5, a: 0 }, { t: 1, a: 1 }] }
++      const or25 = brute === null ? null : await attendue(page, brute, 0.25)
++      const ok3 = or25 !== null && ecartRvb(ap50, papier) <= 4 && ecartRvb(po50, papier) <= 4 && ecartRvb(ap25, or25) <= 4 && ecartRvb(po25, or25) <= 4
++      j.cas(`${sabotage ? 'CP · la peinture ignore la piste · ' : ''}3 · le PIXEL : en t = 0,5 le papier exactement, en t = 0,25 le mélange de l’oracle — aperçu et posé (±4)`,
++        'papier · oracle', { ap50, po50, papier, ap25, po25, or25 }, ok3, sabotage ? { contrePreuve: true } : {})
++      if (sabotage) continue
++      const pas1 = await page.evaluate(() => window.__encre.history.done.length)
++      j.cas('6 · Terminé : la peinture posée porte les opacités de la séance, UN pas', 'opacités [0:1, 0,5:0, 1:1] · +1 pas', { opacites: pose?.opacites, pas: pas1 - pas0 },
++        pose !== null && JSON.stringify(pose.opacites) === JSON.stringify([{ t: 0, a: 1 }, { t: 0.5, a: 0 }, { t: 1, a: 1 }]) && pas1 - pas0 === 1)
++      /* ── 4. glisser, retrait ── */
++      await geste(cdp, droite(A[0], A[1], B[0], B[1]), { type: 'pen' })
++      await dodo(page)
++      await tap(cdp, page, X(0.5), Y)
++      await geste(cdp, droite(X(0.5), Y, X(0.75), Y - 6, 12), { type: 'pen' })
++      await dodo(page)
++      const o4 = await opacites(page)
++      await geste(cdp, droite(X(0.75), Y, X(0.75), Y - 80, 12), { type: 'pen' })
++      await dodo(page)
++      const o4b = await opacites(page)
++      j.cas('4 · glisser l’arrêt d’opacité à t = 0,75, puis le relâcher à 80 px au-dessus : retiré', '3 (t 0,75) puis 2', { avant: o4?.map((x) => +x.t.toFixed(3)), apres: o4b?.length },
++        o4?.some((x) => Math.abs(x.t - 0.75) <= 0.005) && o4b?.length === 2)
++      /* ── 5. plancher ── */
++      await geste(cdp, droite(X(1), Y, X(1), Y - 80, 12), { type: 'pen' })
++      await dodo(page)
++      await viderToast(page)
++      await geste(cdp, droite(X(0), Y, X(0), Y - 80, 12), { type: 'pen' })
++      await dodo(page)
++      const o5 = await opacites(page)
++      const t5 = await toast(page)
++      j.cas('5 · plancher : on retire jusqu’à un, le dernier est refusé et dit', '1 · toast « Un arrêt d’opacité »', { n: o5?.length, toast: t5 }, o5?.length === 1 && /Un arrêt d’opacité/.test(t5))
++      /* ── 6′. ⌘Z rend le retrait ── */
++      await page.keyboard.press('Meta+z')
++      await dodo(page)
++      const o6 = await opacites(page)
++      j.cas('6 · ⌘Z rend le dernier retrait (pile locale)', '2', o6?.length, o6?.length === 2)
++      j.cas('aucune erreur de page', '0', o.erreurs.slice(0, 3).join(' | ') || '0', o.erreurs.length === 0)
++    } finally {
++      await o.fermer()
++    }
++  }
++})
+diff --git a/docs/degrade/spec.md b/docs/degrade/spec.md
+index 2d8b609..ce1e46b 100644
+--- a/docs/degrade/spec.md
++++ b/docs/degrade/spec.md
+@@ -673,6 +673,7 @@ l'ordre décide (n°137), moyenne par blocs 4 × 4 contre le tramage.
+ | ↳ *G3c-2 (08/11)* | la CROIX au tap (< 8 px hors des poignées : Terminé · Défaire · Aperçu maintenu · Réinitialiser · Annuler ; fermée par ses boutons, Échap, tout posé, toute transition du mode) — le posé hors des poignées reste INDÉCIS jusqu'à 8 px, la retrace (Q4) décidée à la frame ; la PILE LOCALE de séance (glisser, retrace, réglages du panneau, Réinitialiser) : ⌘Z, deux doigts et « Défaire » rendent la dernière retouche, pile vide = Annuler ; elle n'écrit JAMAIS dans l'historique du document (seul Terminé y pousse un pas) ; vidée à la fin de séance et au changement de cible | | `banc:degrade-pile` : tap → croix au tap, séance immobile ; glisser → retrace ; ⌘Z × 4 défait retrace, forme, B, puis annule ; historique et objets inchangés ; Défaire, Réinitialiser (puis Défaire), Aperçu maintenu, Annuler, Terminé (UN pas) ; changer d'outil ferme la croix · contre-preuve « la pile écrit dans l'historique » |
+ | ↳ *G3c-3 (08/11)* | les CHEVRONS hors champ (spec § 5.6) : une poignée hors de la vue se signale au bord (rentré de 28 px), sur la demi-droite du centre de la vue vers elle — borné par construction à tout zoom ; un tap dessus CADRE A et B par un VOL (A36) dans le nœud de la séance, \|AB\| à la moitié du petit côté, la séance continue ; le GLISSER sur planche dense : l'aperçu ne marque plus la vue « sale » à chaque frame (le bloc `refreshVisible` + enregistrement de pose ne tourne plus pendant qu'on tire une poignée) ; les textes du dégradé au VOUVOIEMENT, comme le reste de l'interface | | `banc:degrade-chevrons` : aucun chevron vue pleine ; B poussé hors champ → chevron au bord, direction ±2° ; tap → vol, A et B dans la vue, séance au bit ; ×10⁶ (B à ~10⁸ px) → chevron borné, tap ramène · contre-preuve « chevron sur la poignée ». `banc:degrade-dense` (`?seed=8000`, frames pilotées + `readPixels`) : coût propre du glisser (p95 glisser − repos) ≤ 2 ms ; aucune frame « sale » · contre-preuve « l'aperçu salit la vue » ; p95 TOTAL ≤ 8,33 ms NON JOUÉ en headless (rendu logiciel) — à jouer en Chrome réel |
+ | ↳ *G4a (08/11)* | les ARRÊTS DE COULEUR sur la ligne de la toile (étapes 5-6) : la séance porte SES arrêts (immuables, remplacés à chaque retouche), deux au départ (Q3) ; un tap SOUS la ligne (≤ 30 px, entre A et B) en AJOUTE un, à la couleur interpolée (sRGB, Classique) ; glisser un arrêt le fait suivre la ligne (suivi par identité au tri) ; RETRAIT par les deux gestes (Q7) — relâché à plus de 40 px de la ligne, ou maintien de 500 ms ; plafond de 12 et plancher de 2, refus dits ; retouches de la pile locale, de Réinitialiser, gardés par la retrace (Q4) ; Inverser agit sur eux. En tête : la frontière gardée par la LIGNÉE de sélection est marquée elle aussi par le rite (réserve de la garde). Découpe : G4b piste d'opacité + barre C3, G4c sélecteur d'arrêt + Opacité + Classique/Perceptuel, G4d bibliothèque | | `banc:degrade-arrets` : deux arrêts initiaux ; ajout à t = 0,5 (couleur interpolée ±1) ; glisser à t = 0,75 ; retrait par le relâché loin et par le maintien ; plancher 2 et plafond 12 dits ; tap au-dessus → croix ; ⌘Z puis Terminé : la peinture posée porte les arrêts, UN pas · contre-preuve « la peinture ignore les arrêts » |
++| ↳ *G4b-1 (08/11)* | la PISTE D’OPACITÉ sur la ligne de la toile, REPLIÉE derrière un bouton « Opacité » du panneau (état de session) : montrée, ses arrêts se lisent en carrés gris AU-DESSUS de la ligne (à 18 px, les couleurs restant dessous) ; un tap au-dessus (≤ 30 px, entre A et B) en AJOUTE un, à l’opacité interpolée, CHOISI ; un arrêt choisi se règle au curseur « Opacité de l’arrêt choisi » (0-100 %, une retouche de la pile par glissé du curseur) ; glisser / retrait au relâché loin ou au maintien comme les arrêts de couleur ; plancher 1 (« Un arrêt d’opacité au moins »), plafond 12 ; repliée, un tap au-dessus ouvre la croix comme avant ; Inverser agit sur les deux pistes ; la retrace garde les opacités, une saisie neuve les remet à [0:1, 1:1]. Reste de G4b : la barre C3 à deux pistes (G4b-2) | | `banc:degrade-opacite` : repliée → croix, aucun arrêt ; ajout à t = 0,5 choisi, curseur 100 ; curseur à 0 → a = 0, UNE retouche ; PIXEL en t = 0,5 = le papier, en t = 0,25 = le mélange de l’oracle, aperçu ET posé (±4) ; Terminé : opacités posées, UN pas ; glisser à t = 0,75 puis retrait au relâché loin ; plancher 1 dit ; ⌘Z · contre-preuve « la peinture ignore la piste » |
+ | **G3 ✋** — le geste | mode, entrées, `degradeSaisir`, séance (copie, discipline `dragging`), A→B vivant, ⇧, cibles et bande C1/C2, panneau C3 minimal (formes, étendue, inverser, Terminé/Annuler), croix au tap, overlay borné, nœud de l'aplat, chevrons | M-L | `banc:degrade-geste` (harnais de l'atelier, cadence de main) : A et B à ±0,5 px de la pointe à ×1, ×10⁹, ×10²⁰ ; Échap → rien au document ni à l'historique ; Terminé → UN pas ; la sélection survit à l'entrée et à la sortie ; second doigt : la vue bouge, pas les poignées ; overlays bornés ×1 → ×10³⁰⁸ (`banc-overlays-zoom.mjs`) ; p95 ≤ 8,33 ms en glissant une poignée sur le document dense · sabotage « poignée en unités de racine » → A décollé de la pointe à ×10²⁰ · rouge : aucun mode |
+ | **G4 ✋** — arrêts, bibliothèque | deux pistes sur la ligne et la barre, ajout / glisser / retrait (les deux gestes), sélecteur ciblé par identité, pipette d'arrêt, Opacité, Classique/Perceptuel, bibliothèque partagée + perso | M | `banc:degrade-arrets` : plafond de 12 nommé ; arrêt retiré ; opacité 0 au milieu → le papier exactement où l'oracle le dit ; préréglage choisi sous un sélecteur ouvert → aucune mauvaise pastille recolorée ; bibliothèque écrite ET relue, les deux valeurs de chaque booléen (n°80) ; bancs de la Carte de dégradé verts · rouge : pas de piste d'opacité |
+ | **G5 ✋** — ré-édition, objets | « Modifier le dégradé », uni ↔ dégradé, transport par transformer / Distort, recolorer épargne, ajustements aux arrêts (`batch`), ColorDrop sur un aplat dégradé (si T4 est là) | M | `banc:degrade-objet` : un pas par séance ; rotation 30° et échelle ×2 en X → repère et ellipse = oracle, poignées à 0,1 px ; 50 transformations ≡ la transformation nette (≤ 1/255) ; Distort → jacobienne + message ; TSL sur un calque à dégradés → arrêts transformés, un pas · rouge : pas de ré-édition |
+diff --git a/index.html b/index.html
+index 2b23cb1..8a2b2d8 100644
+--- a/index.html
++++ b/index.html
+@@ -5367,9 +5367,13 @@
+         font-size: 0.75rem;
+         white-space: nowrap;
+       }
+-      #degrade-panneau[hidden] {
++      #degrade-panneau[hidden],
++      #degrade-opacite-arret[hidden] {
+         display: none;
+       }
++      #degrade-opacite-arret {
++        width: 120px;
++      }
+       /* La PELLICULE ouverte (76 px, z 21) prend la bande basse : le panneau monte
+          au-dessus d'elle, comme les pastilles des coins (garde de G3c-1). */
+       body:has(#pellicule.ouvert) #degrade-panneau {
+@@ -5407,6 +5411,7 @@
+         height: 30px;
+         padding: 0 10px;
+       }
++      #degrade-panneau #degrade-opacite[aria-pressed='true'],
+       #degrade-panneau #degrade-inverser[aria-pressed='true'] {
+         background: var(--accent-appui);
+         color: var(--sur-accent);
+@@ -7559,6 +7564,8 @@
+         <button id="degrade-miroir" aria-pressed="false" title="Au-delà de B, le dégradé revient en miroir">Miroir</button>
+       </div>
+       <button id="degrade-inverser" class="sobre" aria-pressed="false" title="Échanger les couleurs de A et de B">⇄ Inverser</button>
++      <button id="degrade-opacite" class="sobre" aria-pressed="false" title="Montrer la piste d’opacité — arrêts au-dessus de la ligne">Opacité</button>
++      <input id="degrade-opacite-arret" type="range" min="0" max="100" step="1" value="100" aria-label="Opacité de l’arrêt choisi" hidden />
+     </div>
+     <!-- LA BARRE DU MODE (vague 9, T1). On ENTRE dans un mode, donc il est
+          nommé, sa portée est écrite, sa valeur se lit en direct et ses sorties
+diff --git a/package.json b/package.json
+index 01981ad..2486fdd 100644
+--- a/package.json
++++ b/package.json
+@@ -42,6 +42,7 @@
+     "banc:degrade-panneau": "node bancs/banc-degrade-panneau.mjs",
+     "banc:degrade-pile": "node bancs/banc-degrade-pile.mjs",
+     "banc:degrade-arrets": "node bancs/banc-degrade-arrets.mjs",
++    "banc:degrade-opacite": "node bancs/banc-degrade-opacite.mjs",
+     "banc:degrade-dense": "node bancs/banc-degrade-dense.mjs",
+     "banc:degrade-chevrons": "node bancs/banc-degrade-chevrons.mjs",
+     "banc:degrade-lointain": "node bancs/banc-degrade-lointain.mjs",
+diff --git a/src/degrade/geste.ts b/src/degrade/geste.ts
+index ed8470b..8a0afc1 100644
+--- a/src/degrade/geste.ts
++++ b/src/degrade/geste.ts
+@@ -1,7 +1,7 @@
+ import type { Graphics } from 'pixi.js'
+ import type { Camera } from '../camera'
+ import { pointTracable, rog, rognerSegment, tousTracables, tracerPolyligneRognee, TRACE_MARGE_PX } from '../trace'
+-import { ARRETS_MAX, type ArretCouleur, type FormeDegrade } from './peinture'
++import { ARRETS_MAX, type ArretCouleur, type ArretOpacite, type FormeDegrade } from './peinture'
+ 
+ /**
+  * LE GESTE DU DÉGRADÉ (tranches G3a-G3b, `docs/degrade/spec.md` § 5) — le MODE et
+@@ -48,6 +48,8 @@ export interface SeanceDegrade {
+    * tableau (une mutation réécrirait leur passé).
+    */
+   couleurs: readonly ArretCouleur[]
++  /** LES ARRÊTS D'OPACITÉ (G4b-1) : même règle (immuables, triés), de 1 à `ARRETS_MAX`. */
++  opacites: readonly ArretOpacite[]
+ }
+ 
+ export interface HoteGesteDegrade {
+@@ -71,6 +73,11 @@ export interface HoteGesteDegrade {
+   fermerCroix(): void
+   /** Les deux arrêts d'une séance NEUVE (couleur courante → précédente, Q3). */
+   arretsInitiaux(): ArretCouleur[]
++  /** La piste d'OPACITÉ est-elle montrée (Q9 : repliée derrière « Opacité ») ? */
++  pisteOpacite(): boolean
++  /** L'arrêt d'opacité CHOISI a changé (un tap dessus, ou il n'existe plus) — le panneau
++   * montre son curseur, ou le cache. */
++  opaciteChoisie(a: ArretOpacite | null): void
+   /** Une retouche vient d'entrer dans la pile locale (contre-preuve du banc seulement). */
+   retoucheEmpilee(): void
+   /** L'aperçu VIVANT de la séance (ou `null` : retiré). Appelé par la frame quand
+@@ -101,7 +108,13 @@ let saisie: 'A' | 'B' | 'arret' | null = null
+  * le point du posé (le maintien de `MAINTIEN_MS` sans bouger de `MAINTIEN_PX` le
+  * retire — le geste de Procreate), et s'il a bougé depuis.
+  */
+-const arretSaisi = { k: -1, t0: 0, x0: 0, y0: 0, bouge: false }
++const arretSaisi = { piste: 'c' as 'c' | 'o', k: -1, t0: 0, x0: 0, y0: 0, bouge: false }
++/**
++ * L'ARRÊT D'OPACITÉ CHOISI (G4b-1) — par son IDENTITÉ dans `seance.opacites`, jamais par
++ * son indice (un tri ou un ajout le déplacerait : la leçon de `selecteurCible`, la Carte de
++ * dégradé). Un glisser ou un réglage le REMPLACE : la référence suit le remplaçant.
++ */
++let choisie: ArretOpacite | null = null
+ /** Arrêts de couleur : à `ARRET_DECALAGE` px SOUS la ligne A→B (côté +v, le quart de
+  * tour horaire à l'écran), carrés de `ARRET_COTE` px, pris à `ARRET_PRISE` px. */
+ const ARRET_DECALAGE = 18
+@@ -254,6 +267,7 @@ function finirSeance(): void {
+   premier = null
+   chevA.actif = false
+   chevB.actif = false
++  choisir(null)
+   detacher()
+   hote?.apercu(null)
+   if (hote !== null) {
+@@ -298,6 +312,7 @@ export function degradeSaisir(e: PointerEvent): boolean {
+     const k = arretSous(e.offsetX, e.offsetY, p === null ? Infinity : distPoignee)
+     if (k !== -1) {
+       saisie = 'arret'
++      arretSaisi.piste = pisteTrouvee
+       arretSaisi.k = k
+       arretSaisi.t0 = performance.now()
+       arretSaisi.x0 = e.offsetX
+@@ -336,7 +351,10 @@ function ouvrirSeanceA(x: number, y: number, retrace: boolean): boolean {
+   // Les arrêts : ceux de la séance en cours à la RETRACE (Q4 : le même dégradé, retracé),
+   // les deux initiaux sinon.
+   const couleurs = retrace && seance !== null ? seance.couleurs : hote.arretsInitiaux()
+-  seance = { nd, ax: cam.ptX, ay: cam.ptY, bx: cam.ptX, by: cam.ptY, drawZoom: cam.vueZoom, couleurs }
++  // L'opacité : deux arrêts opaques au départ (la piste se lit, un seul arrêt ne se voit pas glisser).
++  const opacites = retrace && seance !== null ? seance.opacites : [{ t: 0, a: 1 }, { t: 1, a: 1 }]
++  if (!retrace) choisir(null)
++  seance = { nd, ax: cam.ptX, ay: cam.ptY, bx: cam.ptX, by: cam.ptY, drawZoom: cam.vueZoom, couleurs, opacites }
+   aEcranX = x
+   aEcranY = y
+   mode = 'seance'
+@@ -379,6 +397,7 @@ export function defaireDegrade(): boolean {
+   const i = pile.pop()
+   if (i === undefined) return annulerSeanceDegrade()
+   seance = { ...i.s }
++  if (choisie !== null && !seance.opacites.includes(choisie)) choisir(null)
+   hote.restaurerReglages(i.r)
+   sale = true
+   return true
+@@ -389,6 +408,7 @@ export function reinitialiserDegrade(): void {
+   if (mode !== 'seance' || hote === null || premier === null || pointeur !== -1) return
+   empiler(instantane())
+   seance = { ...premier.s }
++  if (choisie !== null && !seance.opacites.includes(choisie)) choisir(null)
+   hote.restaurerReglages(premier.r)
+   sale = true
+ }
+@@ -446,6 +466,7 @@ export function degradeAbandonnerSaisie(): void {
+     return
+   }
+   seance = avantSaisie
++  if (choisie !== null && !seance.opacites.includes(choisie)) choisir(null)
+   avantSaisie = null
+   saisie = null
+   pointeur = -1
+@@ -545,24 +566,74 @@ function poserLigne(): boolean {
+   return true
+ }
+ 
+-/** L'arrêt de couleur le plus proche de (x, y), à moins de `ARRET_PRISE` et de `plafond` px ; -1 sinon. */
++/** La piste de l'arrêt rendu par le dernier `arretSous`. */
++let pisteTrouvee: 'c' | 'o' = 'c'
++/** Le décalage d'une piste à la ligne (px d'écran, côté +v) : la couleur DESSOUS, l'opacité DESSUS. */
++const decalage = (p: 'c' | 'o'): number => (p === 'c' ? ARRET_DECALAGE : -ARRET_DECALAGE)
++/** Les arrêts d'une piste (leurs t). */
++const piste = (p: 'c' | 'o'): readonly { t: number }[] => (seance === null ? [] : p === 'c' ? seance.couleurs : seance.opacites)
++/** L'arrêt le plus proche de (x, y) — couleur, ou opacité si sa piste est montrée — à moins
++ * de `ARRET_PRISE` et de `plafond` px ; -1 sinon (sa piste dans `pisteTrouvee`). */
+ function arretSous(x: number, y: number, plafond: number): number {
+-  if (seance === null || !poserLigne()) return -1
++  if (hote === null || seance === null || !poserLigne()) return -1
+   let best = -1
+   let dBest = Math.min(ARRET_PRISE, plafond)
+-  for (let k = 0; k < seance.couleurs.length; k++) {
+-    const t = seance.couleurs[k]!.t
+-    const cx = ligne.ax + ligne.ux * ligne.L * t + ligne.vx * ARRET_DECALAGE
+-    const cy = ligne.ay + ligne.uy * ligne.L * t + ligne.vy * ARRET_DECALAGE
+-    const d = Math.hypot(cx - x, cy - y)
+-    if (d < dBest) {
+-      dBest = d
+-      best = k
++  for (const p of hote.pisteOpacite() ? (['c', 'o'] as const) : (['c'] as const)) {
++    const arr = piste(p)
++    const off = decalage(p)
++    for (let k = 0; k < arr.length; k++) {
++      const t = arr[k]!.t
++      const cx = ligne.ax + ligne.ux * ligne.L * t + ligne.vx * off
++      const cy = ligne.ay + ligne.uy * ligne.L * t + ligne.vy * off
++      const d = Math.hypot(cx - x, cy - y)
++      if (d < dBest) {
++        dBest = d
++        best = k
++        pisteTrouvee = p
++      }
+     }
+   }
+   return best
+ }
+ 
++/** Choisir un arrêt d'opacité (ou aucun) — le panneau suit. */
++function choisir(a: ArretOpacite | null): void {
++  if (a === choisie) return
++  choisie = a
++  hote?.opaciteChoisie(a)
++}
++
++/** L'opacité en t entre les deux arrêts qui l'encadrent (linéaire, comme `evaluer`). */
++function opaciteEnT(o: readonly ArretOpacite[], t: number): number {
++  let i = 0
++  while (i + 1 < o.length && o[i + 1]!.t <= t) i++
++  const p = o[i]!
++  const q = o[Math.min(i + 1, o.length - 1)]!
++  if (t <= p.t || q.t <= p.t) return p.a
++  return p.a + (q.a - p.a) * Math.min(1, (t - p.t) / (q.t - p.t))
++}
++
++/**
++ * RÉGLER l'opacité de l'arrêt CHOISI (le curseur du panneau, G4b-1). `nouvelle` : le
++ * premier pas d'un geste du curseur — son état d'avant entre dans la pile (UNE retouche
++ * par geste, pas par valeur).
++ */
++export function degradeReglerOpacite(a: number, nouvelle: boolean): void {
++  if (mode !== 'seance' || seance === null || choisie === null) return
++  const k = seance.opacites.indexOf(choisie)
++  if (k === -1) {
++    choisir(null)
++    return
++  }
++  const v = Math.min(1, Math.max(0, a))
++  if (v === choisie.a) return
++  if (nouvelle) empiler(instantane())
++  const n = { t: choisie.t, a: v }
++  seance.opacites = seance.opacites.map((x, i) => (i === k ? n : x))
++  choisie = n
++  sale = true
++}
++
+ /** (x, y) projeté sur la ligne : t (non borné) et la distance signée au côté des arrêts (px). */
+ function projeterSurLigne(x: number, y: number): { t: number; d: number } {
+   const rx = x - ligne.ax
+@@ -592,17 +663,22 @@ function couleurEnT(c: readonly ArretCouleur[], t: number): string {
+   return hex
+ }
+ 
+-/** AJOUTER un arrêt en t (tap sous la ligne) : une retouche — l'état d'avant dans la pile.
+- * Au plafond, refus DIT. */
+-function ajouterArret(t: number): void {
++/** AJOUTER un arrêt en t sur une piste (tap sous la ligne : couleur ; au-dessus, piste
++ * montrée : opacité) : une retouche — l'état d'avant dans la pile. Au plafond, refus DIT. */
++function ajouterArret(p: 'c' | 'o', t: number): void {
+   if (hote === null || seance === null) return
+-  if (seance.couleurs.length >= ARRETS_MAX) {
++  if (piste(p).length >= ARRETS_MAX) {
+     hote.toast(`${ARRETS_MAX} arrêts au plus — retirez-en un pour en ajouter`)
+     return
+   }
+   const tt = Math.min(1, Math.max(0, t))
+   empiler(instantane())
+-  seance.couleurs = trier([...seance.couleurs, { t: tt, hex: couleurEnT(seance.couleurs, tt) }])
++  if (p === 'c') seance.couleurs = trier([...seance.couleurs, { t: tt, hex: couleurEnT(seance.couleurs, tt) }])
++  else {
++    const n = { t: tt, a: opaciteEnT(seance.opacites, tt) }
++    seance.opacites = [...seance.opacites, n].sort((a, b) => a.t - b.t)
++    choisir(n)
++  }
+   sale = true
+ }
+ 
+@@ -664,7 +740,11 @@ function lacher(e: PointerEvent): void {
+       if (poserLigne()) {
+         const pr = projeterSurLigne(t.x, t.y)
+         if (pr.t >= 0 && pr.t <= 1 && pr.d >= 0 && pr.d <= AJOUT_BANDE_PX) {
+-          ajouterArret(pr.t)
++          ajouterArret('c', pr.t)
++          return
++        }
++        if (hote?.pisteOpacite() === true && pr.t >= 0 && pr.t <= 1 && pr.d < 0 && pr.d >= -AJOUT_BANDE_PX) {
++          ajouterArret('o', pr.t)
+           return
+         }
+       }
+@@ -675,12 +755,14 @@ function lacher(e: PointerEvent): void {
+   // Le relâché s'applique TOUT DE SUITE (B exact sous la pointe, pas à la frame d'après).
+   appliquerPointeur()
+   // Un ARRÊT relâché LOIN de la ligne : retiré (le geste de notre Carte de dégradé).
+-  if (saisie === 'arret' && arretSaisi.k !== -1 && seance !== null && poserLigne() && Math.abs(projeterSurLigne(px, py).d - ARRET_DECALAGE) > RETRAIT_PX) retirerArretSaisi()
++  if (saisie === 'arret' && arretSaisi.k !== -1 && seance !== null && poserLigne() && Math.abs(projeterSurLigne(px, py).d - decalage(arretSaisi.piste)) > RETRAIT_PX) retirerArretSaisi()
++  // Un arrêt d'OPACITÉ touché sans bouger : il est CHOISI (le curseur du panneau le règle).
++  else if (saisie === 'arret' && arretSaisi.k !== -1 && arretSaisi.piste === 'o' && !arretSaisi.bouge && seance !== null) choisir(seance.opacites[arretSaisi.k] ?? null)
+   // La saisie a CHANGÉ la séance : son état d'avant entre dans la pile ; elle l'a CRÉÉE :
+   // c'est le premier tracé (« Réinitialiser » y revient).
+   if (avantSaisie !== null && seance !== null) {
+     const a = avantSaisie
+-    if (a.ax !== seance.ax || a.ay !== seance.ay || a.bx !== seance.bx || a.by !== seance.by || a.nd !== seance.nd || a.couleurs !== seance.couleurs) {
++    if (a.ax !== seance.ax || a.ay !== seance.ay || a.bx !== seance.bx || a.by !== seance.by || a.nd !== seance.nd || a.couleurs !== seance.couleurs || a.opacites !== seance.opacites) {
+       empiler(hote === null ? null : { s: a, r: hote.reglages() })
+     }
+   } else if (seance !== null && premier === null) premier = instantane()
+@@ -708,11 +790,25 @@ function annulerPointeur(e: PointerEvent): void {
+   degradeAbandonnerSaisie()
+ }
+ 
+-/** Retire l'arrêt saisi — jamais sous deux arrêts (refus DIT) ; la saisie s'arrête. */
++/** Retire l'arrêt saisi — jamais sous deux arrêts de couleur ni sous un d'opacité
++ * (refus DIT) ; la saisie s'arrête. */
+ function retirerArretSaisi(): void {
+   if (hote === null || seance === null) return
+   const k = arretSaisi.k
+   arretSaisi.k = -1
++  if (arretSaisi.piste === 'o') {
++    if (seance.opacites.length <= 1) {
++      if (avantSaisie !== null) seance.opacites = avantSaisie.opacites
++      hote.toast('Un arrêt d’opacité au moins')
++      sale = true
++      return
++    }
++    const r = seance.opacites[k]
++    seance.opacites = seance.opacites.filter((_, i) => i !== k)
++    if (r !== undefined && r === choisie) choisir(null)
++    sale = true
++    return
++  }
+   if (seance.couleurs.length <= 2) {
+     // Le glisser l'avait peut-être déplacé : il revient à sa place d'avant.
+     if (avantSaisie !== null) seance.couleurs = avantSaisie.couleurs
+@@ -745,9 +841,19 @@ function appliquerPointeur(): void {
+     if (Math.hypot(px - arretSaisi.x0, py - arretSaisi.y0) > MAINTIEN_PX) arretSaisi.bouge = true
+     if (!arretSaisi.bouge || !poserLigne()) return
+     const k = arretSaisi.k
++    const t = Math.min(1, Math.max(0, projeterSurLigne(px, py).t))
++    if (arretSaisi.piste === 'o') {
++      const o = seance.opacites[k]
++      if (o === undefined || t === o.t) return
++      const r = { t, a: o.a }
++      seance.opacites = seance.opacites.map((x, i) => (i === k ? r : x)).sort((p, q) => p.t - q.t)
++      arretSaisi.k = seance.opacites.indexOf(r)
++      if (o === choisie) choisie = r
++      sale = true
++      return
++    }
+     const c = seance.couleurs[k]
+     if (c === undefined) return
+-    const t = Math.min(1, Math.max(0, projeterSurLigne(px, py).t))
+     if (t === c.t) return
+     const n = seance.couleurs.map((x, i) => (i === k ? { t, hex: x.hex } : x))
+     seance.couleurs = n.slice().sort((p, q) => p.t - q.t)
+@@ -846,6 +952,20 @@ function dessinerOverlay(): void {
+       etendre(cx + h, cy + h)
+     }
+   }
++  // LA PISTE D'OPACITÉ (G4b-1), montrée : des carrés AU-DESSUS de la ligne, gris de leur
++  // opacité (blanc = opaque), le choisi cerné d'accent.
++  if (hote.pisteOpacite() && poserLigne()) {
++    for (const o of seance.opacites) {
++      const cx = ligne.ax + ligne.ux * ligne.L * o.t - ligne.vx * ARRET_DECALAGE
++      const cy = ligne.ay + ligne.uy * ligne.L * o.t - ligne.vy * ARRET_DECALAGE
++      if (!pointTracable(cx, cy) || cx < -TRACE_MARGE_PX || cy < -TRACE_MARGE_PX || cx > W + TRACE_MARGE_PX || cy > H + TRACE_MARGE_PX) continue
++      const h = ARRET_COTE / 2
++      const v = Math.round(255 * o.a)
++      g.rect(cx - h, cy - h, ARRET_COTE, ARRET_COTE).fill({ color: (v << 16) | (v << 8) | v }).stroke({ width: 2, color: o === choisie ? 0x2f7cf6 : 0x8a8a8a })
++      etendre(cx - h, cy - h)
++      etendre(cx + h, cy + h)
++    }
++  }
+   // Deux appels et pas une boucle sur un tableau : rien d'alloué par frame de séance.
+   tracerPoignee(g, ax, ay, W, H)
+   tracerPoignee(g, bx, by, W, H)
+@@ -1033,6 +1153,7 @@ export function sondeGesteDegrade(): {
+   seance: SeanceDegrade | null
+   saisie: 'A' | 'B' | 'arret' | null
+   arrets: { t: number; hex: string; x: number; y: number }[]
++  opacites: { t: number; a: number; x: number; y: number; choisi: boolean }[]
+   pile: number
+   chevrons: ([number, number] | null)[]
+   pointeur: number
+@@ -1047,6 +1168,11 @@ export function sondeGesteDegrade(): {
+       x: ligne.ax + ligne.ux * ligne.L * c.t + ligne.vx * ARRET_DECALAGE,
+       y: ligne.ay + ligne.uy * ligne.L * c.t + ligne.vy * ARRET_DECALAGE,
+     })),
++    opacites: seance === null || !poserLigne() ? [] : seance.opacites.map((o) => ({
++      t: o.t, a: o.a, choisi: o === choisie,
++      x: ligne.ax + ligne.ux * ligne.L * o.t - ligne.vx * ARRET_DECALAGE,
++      y: ligne.ay + ligne.uy * ligne.L * o.t - ligne.vy * ARRET_DECALAGE,
++    })),
+     pile: pile.length,
+     chevrons: [chevA.actif ? [chevA.x, chevA.y] : null, chevB.actif ? [chevB.x, chevB.y] : null],
+     pointeur,
+diff --git a/src/main.ts b/src/main.ts
+index f65fae7..eeca0fe 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -403,6 +403,7 @@ import {
+   degradeAbandonnerSaisie,
+   degradeAnnulerTout,
+   degradeNoterRetouche,
++  degradeReglerOpacite,
+   defaireDegrade,
+   reinitialiserDegrade,
+   degradeFrame,
+@@ -9521,6 +9522,12 @@ let sabotageDegradeCibleVue = false
+  * le panneau les écrit chaque fois que le mode s'ouvre (jamais un état sans indicateur).
+  */
+ let formeDegrade: FormeDegrade = 'lineaire'
++/** La piste d'OPACITÉ montrée (G4b-1, Q9 : repliée derrière « Opacité ») — un réglage de
++ * session, comme la forme ; elle ne change rien à la peinture, seulement ce qu'on édite. */
++let pisteOpaciteDegrade = false
++/** Un geste du curseur d'opacité en cours : son premier pas empile l'état d'avant (UNE
++ * retouche par geste). */
++let curseurOpaciteEnCours = false
+ let etendueDegrade: EtendueDegrade = 'prolonger'
+ let inverseDegrade = false
+ /**
+@@ -9560,6 +9567,8 @@ function relacherMaintenuDegrade(): void {
+   apercuDegradeCapture?.(false)
+ }
+ 
++/** Contre-preuve de G4b-1 : la peinture ignore la piste d'opacité (opaque partout). */
++let sabotageDegradeOpacitesIgnorees = false
+ /** Contre-preuve de G4a : la peinture ignore les arrêts de la séance (les deux couleurs d'avant). */
+ let sabotageDegradeArretsIgnores = false
+ /** Contre-preuve de G3c-3 (banc dense) : l'aperçu marque la vue sale à chaque frame. */
+@@ -9578,6 +9587,7 @@ function majPanneauDegrade(): void {
+   for (const f of FORMES_DEGRADE) document.getElementById(`degrade-${f}`)?.setAttribute('aria-pressed', String(formeDegrade === f))
+   for (const e of ETENDUES_DEGRADE) document.getElementById(`degrade-${e}`)?.setAttribute('aria-pressed', String(etendueDegrade === e))
+   document.getElementById('degrade-inverser')?.setAttribute('aria-pressed', String(inverseDegrade))
++  document.getElementById('degrade-opacite')?.setAttribute('aria-pressed', String(pisteOpaciteDegrade))
+   // C1 écrit la forme (la bande dit TOUJOURS ce que le prochain appui posera).
+   const c1 = document.getElementById('degrade-forme')
+   if (c1 !== null) c1.textContent = `${NOMS_FORME_DEGRADE[formeDegrade]} ·`
+@@ -9823,7 +9833,8 @@ function peintureSeanceDegrade(s: SeanceDegrade, ox: number, oy: number, dz: num
+     genre: 'degrade', forme: brut ? 'lineaire' : formeDegrade, repere: repereDepuisAB((s.ax - ox) * dz, (s.ay - oy) * dz, (s.bx - ox) * dz, (s.by - oy) * dz),
+     etendue: brut ? 'prolonger' : etendueDegrade, espace: 'srgb', role: 'peindre',
+     couleurs: inv ? arrets.map((c) => ({ t: 1 - c.t, hex: c.hex })).reverse() : arrets.map((c) => ({ t: c.t, hex: c.hex })),
+-    opacites: [{ t: 0, a: 1 }],
++    // LA PISTE D'OPACITÉ de la séance (G4b-1) ; Inverser la retourne aussi.
++    opacites: sabotageDegradeOpacitesIgnorees ? [{ t: 0, a: 1 }] : inv ? s.opacites.map((o) => ({ t: 1 - o.t, a: o.a })).reverse() : s.opacites.map((o) => ({ t: o.t, a: o.a })),
+   })
+   return n.ok ? n.peinture : null
+ }
+@@ -9833,6 +9844,15 @@ installerGesteDegrade({
+   forme: () => formeDegrade,
+   // Q3 : couleur COURANTE → couleur PRÉCÉDENTE, opaques — les deux arrêts d'une séance neuve.
+   arretsInitiaux: () => [{ t: 0, hex: currentColor }, { t: 1, hex: paletteApi.getPrecedente() }],
++  pisteOpacite: () => pisteOpaciteDegrade,
++  // Le CURSEUR de l'arrêt d'opacité choisi : montré avec sa valeur, caché sans choix.
++  opaciteChoisie: (a) => {
++    const c = document.getElementById('degrade-opacite-arret') as HTMLInputElement | null
++    if (c === null) return
++    c.hidden = a === null || !pisteOpaciteDegrade
++    if (a !== null) c.value = String(Math.round(a.a * 100))
++    curseurOpaciteEnCours = false
++  },
+   reglages: () => ({ forme: formeDegrade, etendue: etendueDegrade, inverse: inverseDegrade }),
+   restaurerReglages: (r) => {
+     const v = r as { forme: FormeDegrade; etendue: EtendueDegrade; inverse: boolean }
+@@ -10124,6 +10144,27 @@ installerGesteDegrade({
+     for (const t of ['pointerup', 'pointercancel', 'pointerleave'] as const) m?.addEventListener(t, relacherMaintenuDegrade)
+     window.addEventListener('blur', relacherMaintenuDegrade)
+   }
++  // « Opacité » montre ou replie la piste d'opacité (Q9) ; replier cache le curseur.
++  document.getElementById('degrade-opacite')?.addEventListener('click', (ev) => {
++    pisteOpaciteDegrade = !pisteOpaciteDegrade
++    majPanneauDegrade()
++    const c = document.getElementById('degrade-opacite-arret') as HTMLInputElement | null
++    if (c !== null && !pisteOpaciteDegrade) c.hidden = true
++    camera.dirty = true
++    if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
++  })
++  // Le CURSEUR de l'arrêt choisi : une retouche par geste (le premier pas empile).
++  {
++    const c = document.getElementById('degrade-opacite-arret') as HTMLInputElement | null
++    c?.addEventListener('input', () => {
++      degradeReglerOpacite(Number(c.value) / 100, !curseurOpaciteEnCours)
++      curseurOpaciteEnCours = true
++    })
++    c?.addEventListener('change', () => {
++      curseurOpaciteEnCours = false
++      c.blur()
++    })
++  }
+   document.getElementById('degrade-inverser')?.addEventListener('click', (ev) => {
+     degradeNoterRetouche()
+     inverseDegrade = !inverseDegrade
+@@ -44363,6 +44404,10 @@ app.ticker.add(
+   sabotageDegradeChevronSurPoignee: (on: boolean) => {
+     sabotageGeste.chevronSurPoignee = on
+   },
++  /** Contre-preuve de G4b-1 : la peinture ignore la piste d'opacité. */
++  sabotageDegradeOpacitesIgnorees: (on: boolean) => {
++    sabotageDegradeOpacitesIgnorees = on
++  },
+   /** Contre-preuve de G4a : la peinture ignore les arrêts de la séance. */
+   sabotageDegradeArretsIgnores: (on: boolean) => {
+     sabotageDegradeArretsIgnores = on

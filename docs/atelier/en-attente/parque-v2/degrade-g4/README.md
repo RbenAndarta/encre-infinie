@@ -1,0 +1,7 @@
+# Dégradé G4 — PARQUÉ le 08/11 (décision de Reda : V1 d'abord ; d2ba40c)
+Ordre d'empilement, tous sur e9a0f3c (`degrade`) : g4a.patch → g4b1.patch → g4b2.patch (vérifié par `git apply` sur copie propre). Aucun WIP en dehors (g4b2 est le dernier état, propre).
+- g4a (v1, arrêts de couleur sur la ligne) : GARDE = 1 DÉFAUT à reprendre par le REMÈDE (a) du lead — Inverser doit devenir une ACTION (retouche empilée qui remplace couleurs ET opacités par t → 1 − t, ordre renversé), plus aucun drapeau d'inversion au rendu ; adapter le cas K de banc-degrade-panneau (garder le focus) ; banc : tap à 20 % de A sous Inverser → arrêt à 20 % de A (carré + pixel), glisser vers A, ⌘Z défait l'inversion ; contre-preuve « drapeau au rendu seul ». La v2 N'EXISTE PAS.
+- g4b1 (piste d'opacité, banc degrade-opacite 9/0) : applique encore Inverser au rendu → à rebaser sur g4a v2 ; point ouvert : solder `curseurOpaciteEnCours` au blur / pointerup / pointercancel du range.
+- g4b2 (barre C3 640 px + `src/bande.ts` partagé avec la Carte de dégradé ; banc degrade-barre 20/0, Carte identique au témoin) : jamais passé en garde.
+Constats sur la Carte de dégradé (préexistants, NON corrigés) : (1) `pointercancel` y est traité comme un relâché — un cancel hors de la bande RETIRE le point ou ouvre le sélecteur ; (2) glisser un point PAR-DESSUS un autre l'absorbe (dédoublonnage de la normalisation).
+Suite prévue : G4c (sélecteur d'arrêt ciblé + bouton pipette, Opacité globale, Classique/Perceptuel), G4d (bibliothèque partagée).

@@ -1,0 +1,605 @@
+diff --git a/bancs/banc-degrade-arrets.mjs b/bancs/banc-degrade-arrets.mjs
+new file mode 100644
+index 0000000..30d4220
+--- /dev/null
++++ b/bancs/banc-degrade-arrets.mjs
+@@ -0,0 +1,148 @@
++/**
++ * BANC DES ARRÊTS DE COULEUR DU DÉGRADÉ (tranche G4a, `docs/degrade/spec.md` § 5.3,
++ * étapes 5-6) — sur la ligne de la toile : ajouter (tap sous la ligne), glisser le long,
++ * retirer (relâché loin de la ligne, ou maintien de 500 ms : Q7, les deux gestes), au plus
++ * 12 (dit), jamais moins de 2 (dit) ; la pile locale ; Terminé les pose.
++ *
++ * L'ORACLE : la séance (`degradeGeste().arrets` — t, couleur et place à l'écran de chaque
++ * arrêt) et le DOCUMENT (la peinture de l'aplat posé : ses arrêts, le pas d'historique).
++ *
++ * ═══ LES CAS (A = (300, 300), B = (900, 300) : les arrêts à y = 318, x = 300 + 600 t) ═══
++ *  0. Une séance neuve : deux arrêts, t = 0 et t = 1.
++ *  1. Tap SOUS la ligne en t = 0,5 : un troisième arrêt, à la couleur interpolée (±1).
++ *  2. Glisser cet arrêt vers x = 750 : t = 0,75 (±0,005), toujours trois.
++ *  3. Le glisser à 80 px sous la ligne et relâcher : RETIRÉ (deux).
++ *  4. Un arrêt ajouté puis TENU 700 ms : retiré (deux).
++ *  5. Glisser un des deux derniers loin de la ligne : il RESTE (deux), refus dit.
++ *  6. Le plafond : jusqu'à 12, le 13ᵉ refusé et dit.
++ *  7. ⌘Z défait le dernier ajout (pile locale) ; Terminé : la peinture posée porte les
++ *     arrêts de la séance (t et couleurs), UN pas.
++ *  8. Un tap AU-DESSUS de la ligne, ou loin d'elle : la croix, aucun arrêt ajouté.
++ * CONTRE-PREUVE `sabotageDegradeArretsIgnores` : la peinture ignore les arrêts — 7 tombe.
++ * ROUGE SUR HEAD (G3c-3) : la sonde n'a pas d'arrêts.
++ *
++ *   ENCRE_URL=http://localhost:4291/ npm run banc:degrade-arrets
++ */
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
++import { maintenirPointe } from './pilote.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
++const W = 1280
++const H = 800
++
++const dodo = async (page, ms = 250) => {
++  await page.waitForTimeout(ms)
++  await frame(page, 4)
++}
++const droite = (x0, y0, x1, y1, n = 24) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, 0.5])
++const etat = (page) => page.evaluate(() => window.__encre.degradeGeste())
++const arrets = async (page) => (await etat(page)).arrets ?? null
++const tap = async (cdp, page, x, y) => {
++  await geste(cdp, [[x, y, 0.5]], { type: 'pen' })
++  await dodo(page)
++}
++const toast = (page) => page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
++const viderToast = (page) => page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = '' })
++const croix = (page) => page.evaluate(() => { const c = document.getElementById('degrade-croix'); return c !== null && !c.hidden })
++const lerp = (h0, h1, w) => [1, 3, 5].map((k) => Math.round(parseInt(h0.slice(k, k + 2), 16) + (parseInt(h1.slice(k, k + 2), 16) - parseInt(h0.slice(k, k + 2), 16)) * w))
++const rgb = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16))
++
++const A = [300, 300]
++const B = [900, 300]
++const Y = 318
++const X = (t) => A[0] + (B[0] - A[0]) * t
++
++await jouer('BANC DES ARRÊTS DE COULEUR DU DÉGRADÉ (G4a)', async (j) => {
++  for (const sabotage of [false, true]) {
++    const o = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    const { page, cdp } = o
++    try {
++      if (sabotage) await page.evaluate(() => window.__encre.sabotageDegradeArretsIgnores?.(true))
++      await page.keyboard.press('g')
++      await dodo(page)
++      await geste(cdp, droite(A[0], A[1], B[0], B[1]), { type: 'pen' })
++      await dodo(page)
++      const a0 = await arrets(page)
++      if (!sabotage) {
++        j.cas('0 · une séance neuve : deux arrêts, t = 0 et t = 1, sous la ligne', '2 · t 0 et 1 · y 318', a0,
++          a0 !== null && a0.length === 2 && a0[0].t === 0 && a0[1].t === 1 && Math.abs(a0[0].y - Y) <= 0.5)
++        /* ── 1. ajout ── */
++        await tap(cdp, page, X(0.5), Y)
++        const a1 = await arrets(page)
++        const mid = a1?.find((a) => Math.abs(a.t - 0.5) <= 0.01) ?? null
++        const attendu = a0 !== null && a0.length === 2 ? lerp(a0[0].hex, a0[1].hex, 0.5) : null
++        j.cas('1 · tap sous la ligne en t = 0,5 : un troisième arrêt, à la couleur interpolée (±1)', '3 · t 0,5 · couleur ±1', { a1, attendu },
++          a1 !== null && a1.length === 3 && mid !== null && attendu !== null && rgb(mid.hex).every((v, k) => Math.abs(v - attendu[k]) <= 1))
++        /* ── 2. glisser ── */
++        await geste(cdp, droite(X(0.5), Y, 750, 330, 12), { type: 'pen' })
++        await dodo(page)
++        const a2 = await arrets(page)
++        j.cas('2 · glisser l’arrêt vers x = 750 : t = 0,75 (±0,005), toujours trois', '3 · t 0,75', a2?.map((a) => +a.t.toFixed(4)),
++          a2 !== null && a2.length === 3 && a2.some((a) => Math.abs(a.t - 0.75) <= 0.005))
++        /* ── 3. retrait par le relâché loin ── */
++        await geste(cdp, droite(750, Y, 750, Y + 80, 12), { type: 'pen' })
++        await dodo(page)
++        const a3 = await arrets(page)
++        j.cas('3 · glissé à 80 px sous la ligne et relâché : RETIRÉ', '2', a3?.length, a3 !== null && a3.length === 2)
++        /* ── 4. retrait par le maintien ── */
++        await tap(cdp, page, X(0.25), Y)
++        const a4a = await arrets(page)
++        await geste(cdp, [[X(0.25), Y, 0.5]], { type: 'pen', sansRelache: true })
++        await maintenirPointe(cdp, X(0.25), Y, 700)
++        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: X(0.25), y: Y, button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen', force: 0 })
++        await dodo(page)
++        const a4 = await arrets(page)
++        j.cas('4 · un arrêt ajouté (trois) puis TENU 700 ms : retiré (deux)', '3 puis 2', [a4a?.length, a4?.length], a4a?.length === 3 && a4?.length === 2)
++        /* ── 5. jamais moins de deux ── */
++        await viderToast(page)
++        await geste(cdp, droite(X(1), Y, X(1), Y + 90, 12), { type: 'pen' })
++        await dodo(page)
++        const a5 = await arrets(page)
++        const t5 = await toast(page)
++        j.cas('5 · glisser un des deux derniers loin de la ligne : il RESTE, refus dit', '2 · t 0 et 1 · toast « Deux arrêts »', { n: a5?.length, t: a5?.map((a) => a.t), toast: t5 },
++          a5 !== null && a5.length === 2 && a5[1].t === 1 && /Deux arrêts/.test(t5))
++        /* ── 8. tap au-dessus ou loin : la croix ── */
++        await tap(cdp, page, X(0.5), 282)
++        const c8 = await croix(page)
++        await page.keyboard.press('Escape')
++        await dodo(page)
++        const a8 = await arrets(page)
++        j.cas('8 · un tap AU-DESSUS de la ligne : la croix, aucun arrêt ajouté', 'croix · 2', { croix: c8, n: a8?.length }, c8 && a8?.length === 2)
++        /* ── 6. le plafond ── */
++        for (const t of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]) await tap(cdp, page, X(t), Y)
++        await viderToast(page)
++        const a6a = await arrets(page)
++        await tap(cdp, page, X(0.05), Y)
++        const a6 = await arrets(page)
++        const t6 = await toast(page)
++        j.cas('6 · le plafond : 12 arrêts, le 13ᵉ refusé et dit', '12 · 12 · toast « 12 arrêts »', { avant: a6a?.length, apres: a6?.length, toast: t6 },
++          a6a?.length === 12 && a6?.length === 12 && /12 arrêts/.test(t6))
++        await page.keyboard.press('Escape') // annule cette séance
++        await dodo(page)
++        await geste(cdp, droite(A[0], A[1], B[0], B[1]), { type: 'pen' })
++        await dodo(page)
++      }
++      /* ── 7. ⌘Z, Terminé ── */
++      const pas0 = await page.evaluate(() => window.__encre.history.done.length)
++      await tap(cdp, page, X(0.3), Y)
++      await tap(cdp, page, X(0.6), Y)
++      await page.keyboard.press('Meta+z')
++      await dodo(page)
++      const a7 = await arrets(page)
++      await page.keyboard.press('Enter')
++      await dodo(page, 400)
++      const pose = await page.evaluate(() => {
++        const s = [...window.__encre.strokes].reverse().find((x) => !x.deleted && x.forme === 'aplat' && x.peinture.genre === 'degrade')
++        return s === undefined ? null : s.peinture.couleurs.map((c) => ({ t: c.t, hex: c.hex }))
++      })
++      const pas1 = await page.evaluate(() => window.__encre.history.done.length)
++      const memes = a7 !== null && pose !== null && pose.length === a7.length && pose.every((c, k) => Math.abs(c.t - a7[k].t) <= 1e-9 && c.hex === a7[k].hex)
++      j.cas(`${sabotage ? 'CP · la peinture ignore les arrêts · ' : ''}7 · ⌘Z défait le dernier ajout ; Terminé pose les arrêts de la séance (t et couleurs), UN pas`,
++        '3 arrêts après ⌘Z · peinture = arrêts · +1 pas', { seance: a7?.map((a) => [+a.t.toFixed(3), a.hex]), pose: pose?.map((c) => [+c.t.toFixed(3), c.hex]), pas: pas1 - pas0 },
++        a7 !== null && a7.length === 3 && memes && pas1 - pas0 === 1, sabotage ? { contrePreuve: true } : {})
++      if (!sabotage) j.cas('aucune erreur de page', '0', o.erreurs.slice(0, 3).join(' | ') || '0', o.erreurs.length === 0)
++    } finally {
++      await o.fermer()
++    }
++  }
++})
+diff --git a/docs/degrade/spec.md b/docs/degrade/spec.md
+index f472008..2d8b609 100644
+--- a/docs/degrade/spec.md
++++ b/docs/degrade/spec.md
+@@ -672,6 +672,7 @@ l'ordre décide (n°137), moyenne par blocs 4 × 4 contre le tramage.
+ | ↳ *G3c-1 (08/11)* | le PANNEAU C3 minimal (en bas) : Forme (Linéaire · Radial · Angulaire), Étendue (Prolonger · Répéter · Miroir), ⇄ Inverser (t → 1 − t : l'échange des deux couleurs) ; un tap en séance repeint l'aperçu ; choix tenus pour la SESSION, écrits par le panneau et la bande C1 ; l'overlay du radial et de l'angulaire trace le CERCLE de rayon \|AB\| sous la garde du tracé (entier si petit, l'arc visible seul si grand, rogné sinon). Découpe : G3c-2 croix au tap + pile locale ; G3c-3 chevrons + banc dense | | `banc:degrade-panneau` : panneau visible/caché ; 5 combinaisons forme × étendue lues au document, aperçu ET posé à la couleur de l'oracle (`tAuPoint` + `evaluer` sur la peinture posée, 3 points hors des t entiers) ; Inverser ; cercle du radial ; grand cercle borné à ×10⁴ ; choix gardés après Terminé · contre-preuve « l'aperçu ignore le panneau » |
+ | ↳ *G3c-2 (08/11)* | la CROIX au tap (< 8 px hors des poignées : Terminé · Défaire · Aperçu maintenu · Réinitialiser · Annuler ; fermée par ses boutons, Échap, tout posé, toute transition du mode) — le posé hors des poignées reste INDÉCIS jusqu'à 8 px, la retrace (Q4) décidée à la frame ; la PILE LOCALE de séance (glisser, retrace, réglages du panneau, Réinitialiser) : ⌘Z, deux doigts et « Défaire » rendent la dernière retouche, pile vide = Annuler ; elle n'écrit JAMAIS dans l'historique du document (seul Terminé y pousse un pas) ; vidée à la fin de séance et au changement de cible | | `banc:degrade-pile` : tap → croix au tap, séance immobile ; glisser → retrace ; ⌘Z × 4 défait retrace, forme, B, puis annule ; historique et objets inchangés ; Défaire, Réinitialiser (puis Défaire), Aperçu maintenu, Annuler, Terminé (UN pas) ; changer d'outil ferme la croix · contre-preuve « la pile écrit dans l'historique » |
+ | ↳ *G3c-3 (08/11)* | les CHEVRONS hors champ (spec § 5.6) : une poignée hors de la vue se signale au bord (rentré de 28 px), sur la demi-droite du centre de la vue vers elle — borné par construction à tout zoom ; un tap dessus CADRE A et B par un VOL (A36) dans le nœud de la séance, \|AB\| à la moitié du petit côté, la séance continue ; le GLISSER sur planche dense : l'aperçu ne marque plus la vue « sale » à chaque frame (le bloc `refreshVisible` + enregistrement de pose ne tourne plus pendant qu'on tire une poignée) ; les textes du dégradé au VOUVOIEMENT, comme le reste de l'interface | | `banc:degrade-chevrons` : aucun chevron vue pleine ; B poussé hors champ → chevron au bord, direction ±2° ; tap → vol, A et B dans la vue, séance au bit ; ×10⁶ (B à ~10⁸ px) → chevron borné, tap ramène · contre-preuve « chevron sur la poignée ». `banc:degrade-dense` (`?seed=8000`, frames pilotées + `readPixels`) : coût propre du glisser (p95 glisser − repos) ≤ 2 ms ; aucune frame « sale » · contre-preuve « l'aperçu salit la vue » ; p95 TOTAL ≤ 8,33 ms NON JOUÉ en headless (rendu logiciel) — à jouer en Chrome réel |
++| ↳ *G4a (08/11)* | les ARRÊTS DE COULEUR sur la ligne de la toile (étapes 5-6) : la séance porte SES arrêts (immuables, remplacés à chaque retouche), deux au départ (Q3) ; un tap SOUS la ligne (≤ 30 px, entre A et B) en AJOUTE un, à la couleur interpolée (sRGB, Classique) ; glisser un arrêt le fait suivre la ligne (suivi par identité au tri) ; RETRAIT par les deux gestes (Q7) — relâché à plus de 40 px de la ligne, ou maintien de 500 ms ; plafond de 12 et plancher de 2, refus dits ; retouches de la pile locale, de Réinitialiser, gardés par la retrace (Q4) ; Inverser agit sur eux. En tête : la frontière gardée par la LIGNÉE de sélection est marquée elle aussi par le rite (réserve de la garde). Découpe : G4b piste d'opacité + barre C3, G4c sélecteur d'arrêt + Opacité + Classique/Perceptuel, G4d bibliothèque | | `banc:degrade-arrets` : deux arrêts initiaux ; ajout à t = 0,5 (couleur interpolée ±1) ; glisser à t = 0,75 ; retrait par le relâché loin et par le maintien ; plancher 2 et plafond 12 dits ; tap au-dessus → croix ; ⌘Z puis Terminé : la peinture posée porte les arrêts, UN pas · contre-preuve « la peinture ignore les arrêts » |
+ | **G3 ✋** — le geste | mode, entrées, `degradeSaisir`, séance (copie, discipline `dragging`), A→B vivant, ⇧, cibles et bande C1/C2, panneau C3 minimal (formes, étendue, inverser, Terminé/Annuler), croix au tap, overlay borné, nœud de l'aplat, chevrons | M-L | `banc:degrade-geste` (harnais de l'atelier, cadence de main) : A et B à ±0,5 px de la pointe à ×1, ×10⁹, ×10²⁰ ; Échap → rien au document ni à l'historique ; Terminé → UN pas ; la sélection survit à l'entrée et à la sortie ; second doigt : la vue bouge, pas les poignées ; overlays bornés ×1 → ×10³⁰⁸ (`banc-overlays-zoom.mjs`) ; p95 ≤ 8,33 ms en glissant une poignée sur le document dense · sabotage « poignée en unités de racine » → A décollé de la pointe à ×10²⁰ · rouge : aucun mode |
+ | **G4 ✋** — arrêts, bibliothèque | deux pistes sur la ligne et la barre, ajout / glisser / retrait (les deux gestes), sélecteur ciblé par identité, pipette d'arrêt, Opacité, Classique/Perceptuel, bibliothèque partagée + perso | M | `banc:degrade-arrets` : plafond de 12 nommé ; arrêt retiré ; opacité 0 au milieu → le papier exactement où l'oracle le dit ; préréglage choisi sous un sélecteur ouvert → aucune mauvaise pastille recolorée ; bibliothèque écrite ET relue, les deux valeurs de chaque booléen (n°80) ; bancs de la Carte de dégradé verts · rouge : pas de piste d'opacité |
+ | **G5 ✋** — ré-édition, objets | « Modifier le dégradé », uni ↔ dégradé, transport par transformer / Distort, recolorer épargne, ajustements aux arrêts (`batch`), ColorDrop sur un aplat dégradé (si T4 est là) | M | `banc:degrade-objet` : un pas par séance ; rotation 30° et échelle ×2 en X → repère et ellipse = oracle, poignées à 0,1 px ; 50 transformations ≡ la transformation nette (≤ 1/255) ; Distort → jacobienne + message ; TSL sur un calque à dégradés → arrêts transformés, un pas · rouge : pas de ré-édition |
+diff --git a/package.json b/package.json
+index b453b79..01981ad 100644
+--- a/package.json
++++ b/package.json
+@@ -41,6 +41,7 @@
+     "banc:degrade-cibles": "node bancs/banc-degrade-cibles.mjs",
+     "banc:degrade-panneau": "node bancs/banc-degrade-panneau.mjs",
+     "banc:degrade-pile": "node bancs/banc-degrade-pile.mjs",
++    "banc:degrade-arrets": "node bancs/banc-degrade-arrets.mjs",
+     "banc:degrade-dense": "node bancs/banc-degrade-dense.mjs",
+     "banc:degrade-chevrons": "node bancs/banc-degrade-chevrons.mjs",
+     "banc:degrade-lointain": "node bancs/banc-degrade-lointain.mjs",
+diff --git a/src/degrade/geste.ts b/src/degrade/geste.ts
+index 2ccb12e..ed8470b 100644
+--- a/src/degrade/geste.ts
++++ b/src/degrade/geste.ts
+@@ -1,7 +1,7 @@
+ import type { Graphics } from 'pixi.js'
+ import type { Camera } from '../camera'
+ import { pointTracable, rog, rognerSegment, tousTracables, tracerPolyligneRognee, TRACE_MARGE_PX } from '../trace'
+-import type { FormeDegrade } from './peinture'
++import { ARRETS_MAX, type ArretCouleur, type FormeDegrade } from './peinture'
+ 
+ /**
+  * LE GESTE DU DÉGRADÉ (tranches G3a-G3b, `docs/degrade/spec.md` § 5) — le MODE et
+@@ -41,6 +41,13 @@ export interface SeanceDegrade {
+   bx: number
+   by: number
+   drawZoom: number
++  /**
++   * LES ARRÊTS DE COULEUR de la séance (G4a, spec § 5.3 étapes 5-6) : t dans [0, 1],
++   * triés, de 2 à `ARRETS_MAX`. IMMUABLE — remplacé à chaque retouche, jamais muté : la
++   * pile locale et l'état d'avant la saisie copient la séance À PLAT et partagent ce
++   * tableau (une mutation réécrirait leur passé).
++   */
++  couleurs: readonly ArretCouleur[]
+ }
+ 
+ export interface HoteGesteDegrade {
+@@ -62,6 +69,8 @@ export interface HoteGesteDegrade {
+   /** La CROIX d'actions (G3c-2, spec § 5.3 étape 9), ouverte au tap (px d'écran) ; et sa fermeture. */
+   croix(x: number, y: number): void
+   fermerCroix(): void
++  /** Les deux arrêts d'une séance NEUVE (couleur courante → précédente, Q3). */
++  arretsInitiaux(): ArretCouleur[]
+   /** Une retouche vient d'entrer dans la pile locale (contre-preuve du banc seulement). */
+   retoucheEmpilee(): void
+   /** L'aperçu VIVANT de la séance (ou `null` : retiré). Appelé par la frame quand
+@@ -85,8 +94,25 @@ export interface HoteGesteDegrade {
+ let hote: HoteGesteDegrade | null = null
+ let mode: ModeDegrade = 'ferme'
+ let seance: SeanceDegrade | null = null
+-/** La poignée saisie par le pointeur `pointeur` (`A`, `B`), ou `null`. */
+-let saisie: 'A' | 'B' | null = null
++/** La poignée saisie par le pointeur `pointeur` (`A`, `B`, ou un ARRÊT de couleur), ou `null`. */
++let saisie: 'A' | 'B' | 'arret' | null = null
++/**
++ * L'ARRÊT SAISI (G4a) : son indice dans les arrêts de la séance au posé, l'instant et
++ * le point du posé (le maintien de `MAINTIEN_MS` sans bouger de `MAINTIEN_PX` le
++ * retire — le geste de Procreate), et s'il a bougé depuis.
++ */
++const arretSaisi = { k: -1, t0: 0, x0: 0, y0: 0, bouge: false }
++/** Arrêts de couleur : à `ARRET_DECALAGE` px SOUS la ligne A→B (côté +v, le quart de
++ * tour horaire à l'écran), carrés de `ARRET_COTE` px, pris à `ARRET_PRISE` px. */
++const ARRET_DECALAGE = 18
++const ARRET_COTE = 12
++const ARRET_PRISE = 14
++/** Un tap à cette distance de la ligne, côté des arrêts, AJOUTE un arrêt (sinon la croix). */
++const AJOUT_BANDE_PX = 30
++/** Relâché à plus de cette distance de la ligne : l'arrêt est RETIRÉ (le geste de notre Carte). */
++const RETRAIT_PX = 40
++const MAINTIEN_MS = 500
++const MAINTIEN_PX = 4
+ let pointeur = -1
+ /** La dernière position ÉCRAN du pointeur, et ⇧, notées par `pointermove`. */
+ let px = 0
+@@ -268,6 +294,18 @@ export function degradeSaisir(e: PointerEvent): boolean {
+       return true
+     }
+     const p = poigneeSous(e.offsetX, e.offsetY)
++    // Un ARRÊT (G4a) sous le posé, plus proche que la poignée trouvée : c'est lui qu'on prend.
++    const k = arretSous(e.offsetX, e.offsetY, p === null ? Infinity : distPoignee)
++    if (k !== -1) {
++      saisie = 'arret'
++      arretSaisi.k = k
++      arretSaisi.t0 = performance.now()
++      arretSaisi.x0 = e.offsetX
++      arretSaisi.y0 = e.offsetY
++      arretSaisi.bouge = false
++      attacher(e)
++      return true
++    }
+     if (p !== null) {
+       saisie = p
+       attacher(e)
+@@ -295,7 +333,10 @@ function ouvrirSeanceA(x: number, y: number, retrace: boolean): boolean {
+   const nd = sabotageGeste.racine ? 0 : c
+   if (!cam.ecranVersNoeud(x, y, nd)) return false
+   if (!cam.poserVue(nd)) return false
+-  seance = { nd, ax: cam.ptX, ay: cam.ptY, bx: cam.ptX, by: cam.ptY, drawZoom: cam.vueZoom }
++  // Les arrêts : ceux de la séance en cours à la RETRACE (Q4 : le même dégradé, retracé),
++  // les deux initiaux sinon.
++  const couleurs = retrace && seance !== null ? seance.couleurs : hote.arretsInitiaux()
++  seance = { nd, ax: cam.ptX, ay: cam.ptY, bx: cam.ptX, by: cam.ptY, drawZoom: cam.vueZoom, couleurs }
+   aEcranX = x
+   aEcranY = y
+   mode = 'seance'
+@@ -460,16 +501,111 @@ export function reciblerDegrade(): void {
+   sale = true
+ }
+ 
++/** La distance de la poignée trouvée par le dernier `poigneeSous` (px d'écran). */
++let distPoignee = Infinity
+ function poigneeSous(x: number, y: number): 'A' | 'B' | null {
++  distPoignee = Infinity
+   if (hote === null || seance === null) return null
+   const cam = hote.camera
+   for (const k of ['B', 'A'] as const) {
+     const ok = k === 'A' ? cam.noeudVersEcran(seance.ax, seance.ay, seance.nd) : cam.noeudVersEcran(seance.bx, seance.by, seance.nd)
+-    if (ok && Math.hypot(cam.ecrX - x, cam.ecrY - y) <= PRISE_PX) return k
++    const d = ok ? Math.hypot(cam.ecrX - x, cam.ecrY - y) : Infinity
++    if (d <= PRISE_PX) {
++      distPoignee = d
++      return k
++    }
+   }
+   return null
+ }
+ 
++/**
++ * LA LIGNE À L'ÉCRAN (G4a) : A, la direction unitaire u de A vers B, la normale v (u
++ * tourné d'un quart de tour horaire à l'écran — le côté des arrêts de couleur) et |AB|,
++ * écrits dans `ligne`. Faux si la séance n'est pas projetable ou A ≡ B à l'écran.
++ */
++const ligne = { ax: 0, ay: 0, ux: 0, uy: 0, vx: 0, vy: 0, L: 0 }
++function poserLigne(): boolean {
++  if (hote === null || seance === null) return false
++  const cam = hote.camera
++  if (!cam.noeudVersEcran(seance.ax, seance.ay, seance.nd)) return false
++  const ax = cam.ecrX
++  const ay = cam.ecrY
++  if (!cam.noeudVersEcran(seance.bx, seance.by, seance.nd)) return false
++  const dx = cam.ecrX - ax
++  const dy = cam.ecrY - ay
++  const L = Math.hypot(dx, dy)
++  if (!(L > 1e-9) || !Number.isFinite(L)) return false
++  ligne.ax = ax
++  ligne.ay = ay
++  ligne.ux = dx / L
++  ligne.uy = dy / L
++  ligne.vx = -dy / L
++  ligne.vy = dx / L
++  ligne.L = L
++  return true
++}
++
++/** L'arrêt de couleur le plus proche de (x, y), à moins de `ARRET_PRISE` et de `plafond` px ; -1 sinon. */
++function arretSous(x: number, y: number, plafond: number): number {
++  if (seance === null || !poserLigne()) return -1
++  let best = -1
++  let dBest = Math.min(ARRET_PRISE, plafond)
++  for (let k = 0; k < seance.couleurs.length; k++) {
++    const t = seance.couleurs[k]!.t
++    const cx = ligne.ax + ligne.ux * ligne.L * t + ligne.vx * ARRET_DECALAGE
++    const cy = ligne.ay + ligne.uy * ligne.L * t + ligne.vy * ARRET_DECALAGE
++    const d = Math.hypot(cx - x, cy - y)
++    if (d < dBest) {
++      dBest = d
++      best = k
++    }
++  }
++  return best
++}
++
++/** (x, y) projeté sur la ligne : t (non borné) et la distance signée au côté des arrêts (px). */
++function projeterSurLigne(x: number, y: number): { t: number; d: number } {
++  const rx = x - ligne.ax
++  const ry = y - ligne.ay
++  return { t: (rx * ligne.ux + ry * ligne.uy) / ligne.L, d: rx * ligne.vx + ry * ligne.vy }
++}
++
++/** Les arrêts triés par t (un tableau NEUF : la séance est immuable sur ce point). */
++function trier(c: ArretCouleur[]): readonly ArretCouleur[] {
++  return c.sort((p, q) => p.t - q.t)
++}
++
++/** La couleur en t entre les deux arrêts qui l'encadrent — interpolée en sRGB (l'espace
++ * Classique, le défaut de Q2 ; Perceptuel arrive avec G4c). */
++function couleurEnT(c: readonly ArretCouleur[], t: number): string {
++  let i = 0
++  while (i + 1 < c.length && c[i + 1]!.t <= t) i++
++  const p = c[i]!
++  const q = c[Math.min(i + 1, c.length - 1)]!
++  const w = q.t > p.t ? Math.min(1, Math.max(0, (t - p.t) / (q.t - p.t))) : 0
++  let hex = '#'
++  for (let k = 0; k < 3; k++) {
++    const a = Number.parseInt(p.hex.slice(1 + 2 * k, 3 + 2 * k), 16)
++    const b = Number.parseInt(q.hex.slice(1 + 2 * k, 3 + 2 * k), 16)
++    hex += Math.round(a + (b - a) * w).toString(16).padStart(2, '0')
++  }
++  return hex
++}
++
++/** AJOUTER un arrêt en t (tap sous la ligne) : une retouche — l'état d'avant dans la pile.
++ * Au plafond, refus DIT. */
++function ajouterArret(t: number): void {
++  if (hote === null || seance === null) return
++  if (seance.couleurs.length >= ARRETS_MAX) {
++    hote.toast(`${ARRETS_MAX} arrêts au plus — retirez-en un pour en ajouter`)
++    return
++  }
++  const tt = Math.min(1, Math.max(0, t))
++  empiler(instantane())
++  seance.couleurs = trier([...seance.couleurs, { t: tt, hex: couleurEnT(seance.couleurs, tt) }])
++  sale = true
++}
++
+ /* ── le glisser : sur `window`, porteur filtré (le motif de `rowdrag.ts`) ── */
+ 
+ /** Le coin du canvas, lu UNE fois à l'appui (aucune lecture de mise en page par
+@@ -523,17 +659,28 @@ function lacher(e: PointerEvent): void {
+       avantSaisie = null
+       pointeur = -1
+       detacher()
++      // Un tap SOUS la ligne, entre A et B (G4a) : un nouvel arrêt de couleur à cet
++      // endroit. Ailleurs : la croix.
++      if (poserLigne()) {
++        const pr = projeterSurLigne(t.x, t.y)
++        if (pr.t >= 0 && pr.t <= 1 && pr.d >= 0 && pr.d <= AJOUT_BANDE_PX) {
++          ajouterArret(pr.t)
++          return
++        }
++      }
+       hote?.croix(t.x, t.y)
+       return
+     }
+   }
+   // Le relâché s'applique TOUT DE SUITE (B exact sous la pointe, pas à la frame d'après).
+   appliquerPointeur()
++  // Un ARRÊT relâché LOIN de la ligne : retiré (le geste de notre Carte de dégradé).
++  if (saisie === 'arret' && arretSaisi.k !== -1 && seance !== null && poserLigne() && Math.abs(projeterSurLigne(px, py).d - ARRET_DECALAGE) > RETRAIT_PX) retirerArretSaisi()
+   // La saisie a CHANGÉ la séance : son état d'avant entre dans la pile ; elle l'a CRÉÉE :
+   // c'est le premier tracé (« Réinitialiser » y revient).
+   if (avantSaisie !== null && seance !== null) {
+     const a = avantSaisie
+-    if (a.ax !== seance.ax || a.ay !== seance.ay || a.bx !== seance.bx || a.by !== seance.by || a.nd !== seance.nd) {
++    if (a.ax !== seance.ax || a.ay !== seance.ay || a.bx !== seance.bx || a.by !== seance.by || a.nd !== seance.nd || a.couleurs !== seance.couleurs) {
+       empiler(hote === null ? null : { s: a, r: hote.reglages() })
+     }
+   } else if (seance !== null && premier === null) premier = instantane()
+@@ -561,6 +708,22 @@ function annulerPointeur(e: PointerEvent): void {
+   degradeAbandonnerSaisie()
+ }
+ 
++/** Retire l'arrêt saisi — jamais sous deux arrêts (refus DIT) ; la saisie s'arrête. */
++function retirerArretSaisi(): void {
++  if (hote === null || seance === null) return
++  const k = arretSaisi.k
++  arretSaisi.k = -1
++  if (seance.couleurs.length <= 2) {
++    // Le glisser l'avait peut-être déplacé : il revient à sa place d'avant.
++    if (avantSaisie !== null) seance.couleurs = avantSaisie.couleurs
++    hote.toast('Deux arrêts au moins — un dégradé va d’une couleur à une autre')
++    sale = true
++    return
++  }
++  seance.couleurs = seance.couleurs.filter((_, i) => i !== k)
++  sale = true
++}
++
+ /** Le posé indécis a franchi `TAP_PX` : c'est une RETRACE (Q4) — A au posé, B suit. */
+ function commencerRetrace(): void {
+   const t = attente
+@@ -577,6 +740,22 @@ function commencerRetrace(): void {
+ /** Écrit la poignée saisie depuis la dernière position du pointeur (vue COURANTE). */
+ function appliquerPointeur(): void {
+   if (hote === null || seance === null || saisie === null) return
++  // Un ARRÊT saisi suit la ligne (t = la projection du pointeur, bornée à [0, 1]).
++  if (saisie === 'arret') {
++    if (Math.hypot(px - arretSaisi.x0, py - arretSaisi.y0) > MAINTIEN_PX) arretSaisi.bouge = true
++    if (!arretSaisi.bouge || !poserLigne()) return
++    const k = arretSaisi.k
++    const c = seance.couleurs[k]
++    if (c === undefined) return
++    const t = Math.min(1, Math.max(0, projeterSurLigne(px, py).t))
++    if (t === c.t) return
++    const n = seance.couleurs.map((x, i) => (i === k ? { t, hex: x.hex } : x))
++    seance.couleurs = n.slice().sort((p, q) => p.t - q.t)
++    // L'indice de l'arrêt peut changer au tri : on le suit par IDENTITÉ.
++    arretSaisi.k = seance.couleurs.indexOf(n[k]!)
++    sale = true
++    return
++  }
+   const cam = hote.camera
+   if (sabotageGeste.ecran && cam.ecranVersNoeud(aEcranX, aEcranY, seance.nd)) {
+     seance.ax = cam.ptX
+@@ -616,6 +795,9 @@ export function degradeFrame(vueBougee: boolean): void {
+   // Un posé indécis qui a franchi `TAP_PX` devient une retrace — ici, à la frame, et
+   // pas dans `pointermove` (rien de plus qu'une note par événement, spec § 5.7).
+   if (attente !== null && Math.hypot(px - attente.x, py - attente.y) > TAP_PX) commencerRetrace()
++  // Le MAINTIEN d'un arrêt (500 ms sans bouger) le retire — le geste de Procreate (Q7) ;
++  // la saisie se termine là (sa retouche est empilée au relâché).
++  if (saisie === 'arret' && arretSaisi.k !== -1 && !arretSaisi.bouge && performance.now() - arretSaisi.t0 >= MAINTIEN_MS) retirerArretSaisi()
+   if (!sale && !vueBougee) return
+   if (saisie !== null) appliquerPointeur()
+   sale = false
+@@ -651,6 +833,19 @@ function dessinerOverlay(): void {
+     etendre(boiteCercle.x0, boiteCercle.y0)
+     etendre(boiteCercle.x1, boiteCercle.y1)
+   }
++  // LES ARRÊTS DE COULEUR (G4a) : des carrés pleins sous la ligne, liseré blanc — à
++  // taille d'écran constante ; hors de la vue élargie, rien.
++  if (poserLigne()) {
++    for (const c of seance.couleurs) {
++      const cx = ligne.ax + ligne.ux * ligne.L * c.t + ligne.vx * ARRET_DECALAGE
++      const cy = ligne.ay + ligne.uy * ligne.L * c.t + ligne.vy * ARRET_DECALAGE
++      if (!pointTracable(cx, cy) || cx < -TRACE_MARGE_PX || cy < -TRACE_MARGE_PX || cx > W + TRACE_MARGE_PX || cy > H + TRACE_MARGE_PX) continue
++      const h = ARRET_COTE / 2
++      g.rect(cx - h, cy - h, ARRET_COTE, ARRET_COTE).fill({ color: Number.parseInt(c.hex.slice(1), 16) }).stroke({ width: 2, color: 0xffffff })
++      etendre(cx - h, cy - h)
++      etendre(cx + h, cy + h)
++    }
++  }
+   // Deux appels et pas une boucle sur un tableau : rien d'alloué par frame de séance.
+   tracerPoignee(g, ax, ay, W, H)
+   tracerPoignee(g, bx, by, W, H)
+@@ -836,7 +1031,8 @@ function etendre(x: number, y: number): void {
+ export function sondeGesteDegrade(): {
+   mode: ModeDegrade
+   seance: SeanceDegrade | null
+-  saisie: 'A' | 'B' | null
++  saisie: 'A' | 'B' | 'arret' | null
++  arrets: { t: number; hex: string; x: number; y: number }[]
+   pile: number
+   chevrons: ([number, number] | null)[]
+   pointeur: number
+@@ -846,6 +1042,11 @@ export function sondeGesteDegrade(): {
+     mode,
+     seance: seance === null ? null : { ...seance },
+     saisie,
++    arrets: seance === null || !poserLigne() ? [] : seance.couleurs.map((c) => ({
++      t: c.t, hex: c.hex,
++      x: ligne.ax + ligne.ux * ligne.L * c.t + ligne.vx * ARRET_DECALAGE,
++      y: ligne.ay + ligne.uy * ligne.L * c.t + ligne.vy * ARRET_DECALAGE,
++    })),
+     pile: pile.length,
+     chevrons: [chevA.actif ? [chevA.x, chevA.y] : null, chevB.actif ? [chevB.x, chevB.y] : null],
+     pointeur,
+diff --git a/src/main.ts b/src/main.ts
+index fb406bc..f65fae7 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -9560,6 +9560,8 @@ function relacherMaintenuDegrade(): void {
+   apercuDegradeCapture?.(false)
+ }
+ 
++/** Contre-preuve de G4a : la peinture ignore les arrêts de la séance (les deux couleurs d'avant). */
++let sabotageDegradeArretsIgnores = false
+ /** Contre-preuve de G3c-3 (banc dense) : l'aperçu marque la vue sale à chaque frame. */
+ let sabotageDegradeApercuSalit = false
+ /** Contre-preuves de la garde de G3c-1 (banc `degrade-panneau`) : `sansClasse` — la
+@@ -9813,15 +9815,14 @@ function peintureSeanceDegrade(s: SeanceDegrade, ox: number, oy: number, dz: num
+   // A ≡ B (un tap) : un repère singulier — pas de peinture, pas d'aperçu.
+   if (!(Math.hypot((s.bx - s.ax) * dz, (s.by - s.ay) * dz) > 1e-9)) return null
+   const brut = apercu && sabotageDegradePanneauApercu
+-  const c0 = currentColor
+-  const c1 = paletteApi.getPrecedente()
+-  // Inverser = t → 1 − t sur les deux pistes : à deux arrêts, l'échange des couleurs
+-  // (l'opacité est la piste neutre, invariante).
++  // LES ARRÊTS DE LA SÉANCE (G4a) ; Inverser = t → 1 − t (l'opacité est la piste neutre,
++  // invariante). `arretsIgnores` (contre-preuve) : les deux couleurs d'avant G4a.
++  const arrets = sabotageDegradeArretsIgnores ? [{ t: 0, hex: currentColor }, { t: 1, hex: paletteApi.getPrecedente() }] : s.couleurs
+   const inv = inverseDegrade && !brut
+   const n = normaliserDegrade({
+     genre: 'degrade', forme: brut ? 'lineaire' : formeDegrade, repere: repereDepuisAB((s.ax - ox) * dz, (s.ay - oy) * dz, (s.bx - ox) * dz, (s.by - oy) * dz),
+     etendue: brut ? 'prolonger' : etendueDegrade, espace: 'srgb', role: 'peindre',
+-    couleurs: [{ t: 0, hex: inv ? c1 : c0 }, { t: 1, hex: inv ? c0 : c1 }],
++    couleurs: inv ? arrets.map((c) => ({ t: 1 - c.t, hex: c.hex })).reverse() : arrets.map((c) => ({ t: c.t, hex: c.hex })),
+     opacites: [{ t: 0, a: 1 }],
+   })
+   return n.ok ? n.peinture : null
+@@ -9830,6 +9831,8 @@ installerGesteDegrade({
+   camera,
+   ouvrirCible: ouvrirCibleDegrade,
+   forme: () => formeDegrade,
++  // Q3 : couleur COURANTE → couleur PRÉCÉDENTE, opaques — les deux arrêts d'une séance neuve.
++  arretsInitiaux: () => [{ t: 0, hex: currentColor }, { t: 1, hex: paletteApi.getPrecedente() }],
+   reglages: () => ({ forme: formeDegrade, etendue: etendueDegrade, inverse: inverseDegrade }),
+   restaurerReglages: (r) => {
+     const v = r as { forme: FormeDegrade; etendue: EtendueDegrade; inverse: boolean }
+@@ -10082,7 +10085,7 @@ installerGesteDegrade({
+       majPanneauDegrade()
+       camera.dirty = true
+       // Le focus ne reste pas sur le bouton : Espace (le pan) le re-cliquerait.
+-      ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
++      if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
+     })
+   }
+   for (const e of ETENDUES_DEGRADE) {
+@@ -10091,7 +10094,7 @@ installerGesteDegrade({
+       etendueDegrade = e
+       majPanneauDegrade()
+       camera.dirty = true
+-      ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
++      if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
+     })
+   }
+   // LA CROIX : chaque bouton agit puis la ferme ; l'aperçu maintenu se tient.
+@@ -10126,7 +10129,7 @@ installerGesteDegrade({
+     inverseDegrade = !inverseDegrade
+     majPanneauDegrade()
+     camera.dirty = true
+-    ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
++    if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
+   })
+ }
+ 
+@@ -35056,6 +35059,10 @@ app.ticker.add(() => {
+     // La frontière de sélection de racine glisse sous le dessin (elle n'est pas un
+     // détenteur) : notée, pour que le dégradé refuse de la prendre pour zone.
+     if (selLassoWorld !== null && selLassoNd === 0) frontieresDecalees.add(selLassoWorld)
++    // …et celle que la LIGNÉE de sélection garde pour la rendre à l'annulation d'une
++    // découpe (`ligneeSelection.lasso` → `selLassoWorld`) : rendue, elle serait décalée
++    // tout autant (réserve de la garde du correctif du rite).
++    if (ligneeSelection?.lasso && ligneeSelection.lassoNd === 0) frontieresDecalees.add(ligneeSelection.lasso)
+   }
+   const t1 = performance.now()
+   // Le dégradé en séance (G3a) : le pointeur noté s'applique, l'aperçu et les
+@@ -44356,6 +44363,10 @@ app.ticker.add(
+   sabotageDegradeChevronSurPoignee: (on: boolean) => {
+     sabotageGeste.chevronSurPoignee = on
+   },
++  /** Contre-preuve de G4a : la peinture ignore les arrêts de la séance. */
++  sabotageDegradeArretsIgnores: (on: boolean) => {
++    sabotageDegradeArretsIgnores = on
++  },
+   /** Contre-preuve de G3c-3 : l'aperçu marque la vue sale à chaque frame (G3a). */
+   sabotageDegradeApercuSalit: (on: boolean) => {
+     sabotageDegradeApercuSalit = on
