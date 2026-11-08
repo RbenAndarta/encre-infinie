@@ -1,0 +1,1029 @@
+diff -ruN --exclude=node_modules --exclude=dist a/src/degrade/geste.ts b/src/degrade/geste.ts
+--- a/src/degrade/geste.ts	2026-11-08 17:09:05
++++ b/src/degrade/geste.ts	2026-11-08 17:30:21
+@@ -99,7 +99,7 @@
+ /** CONTRE-PREUVES : `racine` (`sabotageDegradeGesteRacine`) — poignées en unités de
+  * RACINE ; `ecran` (`sabotageDegradeGesteEcran`) — A collée à son px d'ÉCRAN (reconvertie
+  * à chaque frame) : une molette pendant le glisser la fait glisser sur le dessin. */
+-export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, cancelCommeLacher: false, poserToujoursVrai: false }
++export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, sansTranslation: false, cancelCommeLacher: false, poserToujoursVrai: false, chevronSurPoignee: false }
+ /**
+  * LA SÉANCE D'AVANT LA SAISIE (garde G3a, défaut 1) : copiée à chaque saisie, `null`
+  * si la saisie a CRÉÉ la séance. Un second doigt (pincement) abandonne la saisie :
+@@ -226,6 +226,8 @@
+   attente = null
+   pile.length = 0
+   premier = null
++  chevA.actif = false
++  chevB.actif = false
+   detacher()
+   hote?.apercu(null)
+   if (hote !== null) {
+@@ -244,9 +246,20 @@
+   if (hote === null || e.button !== 0) return true
+   // Un posé sur la toile referme la croix (elle n'est jamais un état sans sortie).
+   hote.fermerCroix()
++  // Une saisie d'un AUTRE pointeur est en cours (garde de G3c-3) : ce posé ne lui prend
++  // rien — ni chevron, ni poignée, ni retrace —, et AVANT de toucher à `avantSaisie`,
++  // qui est à elle (la pile empilerait sinon un état d'avant faux).
++  if (pointeur !== -1) return true
+   // Ce que la saisie pourrait avoir à rendre (un pincement l'abandonne).
+   avantSaisie = seance === null ? null : { ...seance }
+   if (seance !== null) {
++    // Un CHEVRON (G3c-3) : le tap cadre A et B — il ne saisit rien.
++    if ((chevA.actif && Math.hypot(chevA.x - e.offsetX, chevA.y - e.offsetY) <= PRISE_PX) ||
++      (chevB.actif && Math.hypot(chevB.x - e.offsetX, chevB.y - e.offsetY) <= PRISE_PX)) {
++      avantSaisie = null
++      cadrerDegrade()
++      return true
++    }
+     const p = poigneeSous(e.offsetX, e.offsetY)
+     if (p !== null) {
+       saisie = p
+@@ -339,6 +352,41 @@
+  * retraçait, Q4) → la séance revient telle qu'elle était avant l'appui. Hors
+  * saisie : rien.
+  */
++/**
++ * LE RITE D'ORIGINE FLOTTANTE (`camera.rebaseAppliquer`, la boucle des détenteurs de
++ * `main.ts`) translate le monde de la RACINE : une séance née à la racine y est un
++ * détenteur de coordonnées comme les autres (garde de G3c-3, défaut hérité de G3a).
++ * Sans cette ligne, un zoom ou un pan qui franchit le rite en séance faisait SAUTER
++ * poignées et aperçu, et Terminé posait l'aplat ailleurs — persisté. Tout ce que le
++ * module tient en unités de nœud est décalé si son nœud est la racine : la séance et
++ * l'état d'avant la saisie. Les px d'écran (appui, posé indécis) n'en sont pas. Rend
++ * vrai si la séance est à la racine (l'hôte décale alors l'origine de sa zone).
++ * Comme `shiftTexte` : un nœud autre que la racine est invariant par le rite.
++ */
++export function translaterSeanceDegrade(dx: number, dy: number): boolean {
++  if (seance === null || sabotageGeste.sansTranslation) return false
++  translaterAuNoeudRacine(avantSaisie, dx, dy)
++  // La PILE LOCALE et le PREMIER tracé (G3c-2) : des états COMPLETS, chacun dans SON nœud
++  // (une retrace peut changer de nœud) — décalés un par un, s'ils sont à la racine.
++  for (const i of pile) translaterAuNoeudRacine(i.s, dx, dy)
++  if (premier !== null) translaterAuNoeudRacine(premier.s, dx, dy)
++  if (seance.nd !== 0) return false
++  seance.ax -= dx
++  seance.ay -= dy
++  seance.bx -= dx
++  seance.by -= dy
++  sale = true
++  return true
++}
++
++function translaterAuNoeudRacine(s: SeanceDegrade | null, dx: number, dy: number): void {
++  if (s === null || s.nd !== 0) return
++  s.ax -= dx
++  s.ay -= dy
++  s.bx -= dx
++  s.by -= dy
++}
++
+ export function degradeAbandonnerSaisie(): void {
+   if (pointeur === -1 || mode !== 'seance') return
+   // Un posé encore indécis (tap ou retrace) : rien n'a changé, il s'oublie.
+@@ -575,6 +623,8 @@
+   const cam = hote.camera
+   g.clear()
+   emprise.vide = true
++  chevA.actif = false
++  chevB.actif = false
+   const okA = cam.noeudVersEcran(seance.ax, seance.ay, seance.nd)
+   const ax = cam.ecrX
+   const ay = cam.ecrY
+@@ -598,8 +648,86 @@
+   // Deux appels et pas une boucle sur un tableau : rien d'alloué par frame de séance.
+   tracerPoignee(g, ax, ay, W, H)
+   tracerPoignee(g, bx, by, W, H)
++  // LES CHEVRONS (G3c-3, spec § 5.6) : une poignée HORS de la vue se signale au bord,
++  // dans sa direction ; un tap dessus cadre A et B (`cadrerDegrade`).
++  tracerChevron(g, chevA, ax, ay, W, H)
++  tracerChevron(g, chevB, bx, by, W, H)
+ }
++
+ /**
++ * LES CHEVRONS : leur position ÉCRAN à la dernière frame tracée, lue par le posé
++ * (`degradeSaisir`). `actif` est remis à faux à chaque tracé et à la fin de séance :
++ * un chevron qu'on ne voit plus ne capte rien.
++ */
++interface Chevron {
++  actif: boolean
++  x: number
++  y: number
++}
++const chevA: Chevron = { actif: false, x: 0, y: 0 }
++const chevB: Chevron = { actif: false, x: 0, y: 0 }
++/** Retrait du chevron depuis le bord de la vue (px), sa taille (px). */
++const CHEVRON_RETRAIT = 28
++const CHEVRON_TAILLE = 10
++/**
++ * Un chevron pour la poignée (x, y) si elle est HORS de la vue : posé sur le bord
++ * (rentré de `CHEVRON_RETRAIT`), sur la demi-droite du centre de la vue vers elle,
++ * pointé vers elle. Rien d'alloué ; borné par construction (sur le bord de la vue)
++ * quelle que soit la distance de la poignée — y compris au-delà de la garde du tracé.
++ */
++function tracerChevron(g: Graphics, c: Chevron, x: number, y: number, W: number, H: number): void {
++  if (x >= 0 && x <= W && y >= 0 && y <= H) return
++  const cx = W / 2
++  const cy = H / 2
++  const dx = x - cx
++  const dy = y - cy
++  const L = Math.hypot(dx, dy)
++  if (!(L > 0) || !Number.isFinite(L)) return
++  const ux = dx / L
++  const uy = dy / L
++  // Le pas jusqu'au bord rentré, le long de (ux, uy) : le plus petit des deux axes.
++  const tx = ux > 0 ? (W - CHEVRON_RETRAIT - cx) / ux : ux < 0 ? (CHEVRON_RETRAIT - cx) / ux : Infinity
++  const ty = uy > 0 ? (H - CHEVRON_RETRAIT - cy) / uy : uy < 0 ? (CHEVRON_RETRAIT - cy) / uy : Infinity
++  const t = Math.min(tx, ty)
++  if (!Number.isFinite(t)) return
++  // CONTRE-PREUVE `chevronSurPoignee` : le chevron posé SUR la poignée (non borné).
++  const px = sabotageGeste.chevronSurPoignee ? x : cx + ux * t
++  const py = sabotageGeste.chevronSurPoignee ? y : cy + uy * t
++  const k = CHEVRON_TAILLE
++  g.moveTo(px + ux * k, py + uy * k)
++    .lineTo(px - ux * k * 0.6 - uy * k, py - uy * k * 0.6 + ux * k)
++    .lineTo(px - ux * k * 0.6 + uy * k, py - uy * k * 0.6 - ux * k)
++    .closePath()
++    .fill({ color: 0x2f7cf6 })
++    .stroke({ width: 2, color: 0xffffff })
++  etendre(px - 2 * k, py - 2 * k)
++  etendre(px + 2 * k, py + 2 * k)
++  c.actif = true
++  c.x = px
++  c.y = py
++}
++
++/**
++ * CADRER A ET B (le tap sur un chevron, spec § 5.6) : un VOL de la caméra (le vol entre
++ * repères, A36 — animé, jamais un saut) vers le milieu de A et B, dans le NŒUD de la
++ * séance, au zoom qui met |AB| à la moitié du plus petit côté de la vue (la rotation
++ * du canevas ne peut pas le faire déborder). La séance continue ; refus DIT.
++ */
++export function cadrerDegrade(): boolean {
++  if (hote === null || seance === null) return false
++  const cam = hote.camera
++  const d = Math.hypot(seance.bx - seance.ax, seance.by - seance.ay)
++  let zoom: number
++  if (d > 0 && Number.isFinite(d)) zoom = (0.5 * Math.min(cam.viewW, cam.viewH)) / d
++  else if (cam.poserVue(seance.nd)) zoom = cam.vueZoom
++  else zoom = NaN
++  if (!cam.lancerVol(seance.nd, (seance.ax + seance.bx) / 2, (seance.ay + seance.by) / 2, zoom)) {
++    hote.toast('Le dégradé ne peut pas être cadré d’ici — rapprochez-vous ou Annuler')
++    return false
++  }
++  return true
++}
++/**
+  * UN CERCLE D'OVERLAY SOUS LA GARDE DU TRACÉ (leçons n°179, n°182) : son coût ne croît
+  * JAMAIS avec le zoom. Petit (rayon ≤ 2 diagonales de vue) : le cercle entier, assez de
+  * côtés pour une flèche ≤ ½ px (24 à 128). Grand : seul l'ARC qui passe dans la vue
+@@ -704,6 +832,8 @@
+   seance: SeanceDegrade | null
+   saisie: 'A' | 'B' | null
+   pile: number
++  chevrons: ([number, number] | null)[]
++  pointeur: number
+   overlay: { x0: number; y0: number; x1: number; y1: number } | null
+ } {
+   return {
+@@ -711,6 +841,8 @@
+     seance: seance === null ? null : { ...seance },
+     saisie,
+     pile: pile.length,
++    chevrons: [chevA.actif ? [chevA.x, chevA.y] : null, chevB.actif ? [chevB.x, chevB.y] : null],
++    pointeur,
+     overlay: emprise.vide ? null : { x0: emprise.x0, y0: emprise.y0, x1: emprise.x1, y1: emprise.y1 },
+   }
+ }
+diff -ruN --exclude=node_modules --exclude=dist a/src/main.ts b/src/main.ts
+--- a/src/main.ts	2026-11-08 17:09:05
++++ b/src/main.ts	2026-11-08 17:30:03
+@@ -415,6 +415,7 @@
+   reciblerDegrade,
+   sabotageGeste,
+   sondeGesteDegrade,
++  translaterSeanceDegrade,
+   boiteCercle,
+   tracerCercle,
+   terminerDegrade,
+@@ -9262,6 +9263,8 @@
+   apercuDegradeCapture?.(false)
+ }
+ 
++/** Contre-preuve de G3c-3 (banc dense) : l'aperçu marque la vue sale à chaque frame. */
++let sabotageDegradeApercuSalit = false
+ /** Contre-preuves de la garde de G3c-1 (banc `degrade-panneau`) : `sansClasse` — la
+  * barre de sélection n'est plus cachée en mode ; `sansBlur` — le focus reste sur le bouton. */
+ const sabotagePanneau = { sansClasse: false, sansBlur: false }
+@@ -9306,9 +9309,9 @@
+   const encre = stack.inkOf(stack.activeId) > 0 ? null : 'Le calque actif n’a pas d’encre'
+   return {
+     selection: !hasSelection()
+-      ? 'Aucune sélection — entoure une zone au lasso'
++      ? 'Aucune sélection — entourez une zone au lasso'
+       : selLassoWorld === null
+-        ? 'Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre'
++        ? 'Sélection d’objets sans frontière — entourez la zone, ou choisissez Sur l’encre'
+         : null,
+     aplat: aplatsVivants > 0 ? null : 'Aucun aplat — le pot de peinture en pose un',
+     encre,
+@@ -9371,7 +9374,7 @@
+     if (choix === 'auto') {
+       if (r.selection === null) c = 'selection'
+       else if (hasSelection()) {
+-        toast('Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre')
++        toast('Sélection d’objets sans frontière — entourez la zone, ou choisissez Sur l’encre')
+         return null
+       } else {
+         // L'aplat UNI le plus haut (« colorier une forme en dégradé », après ColorDrop).
+@@ -9402,7 +9405,7 @@
+   const z = cibleSeanceDegrade
+   const nd = c === 'selection' ? selLassoNd : c === 'aplat' ? (aplat!.nd ?? 0) : ndNaissance()
+   if (!camera.ecranVersNoeud(x, y, nd) || !camera.poserVue(nd)) {
+-    toast('Cette zone est trop loin dans le zoom pour y poser un dégradé — rapproche-toi')
++    toast('Cette zone est trop loin dans le zoom pour y poser un dégradé — rapprochez-vous')
+     return null
+   }
+   // L'appui (l'origine de la zone fixe) et l'échelle de dessin du nœud — ce que la
+@@ -9436,7 +9439,7 @@
+     const raison = raisonAnneauxInvalides(zone, debuts)
+     indices = raison === null ? trianglesAplat(zone, debuts) : INDICES_QUAD
+     if (raison !== null || indices.length === 0) {
+-      toast(c === 'selection' ? 'Cette frontière ne se remplit pas (elle se croise) — retrace la sélection' : 'Cet aplat ne se remplit pas — sa zone est illisible')
++      toast(c === 'selection' ? 'Cette frontière ne se remplit pas (elle se croise) — retracez la sélection' : 'Cet aplat ne se remplit pas — sa zone est illisible')
+       return null
+     }
+   }
+@@ -9569,7 +9572,15 @@
+     if (m.parent !== hoteMeshes) hoteMeshes.addChild(m)
+     placerMeshTrait(m, ox, oy, s.drawZoom, s.nd)
+     poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
+-    camera.dirty = true
++    /**
++     * PAS DE `camera.dirty` ICI (G3c-3, banc dense) : glisser une poignée ne bouge pas
++     * la VUE. Le marquer sale relançait à chaque frame de séance tout le bloc « vue
++     * sale » du ticker — `refreshVisible`, les layouts, l'enregistrement de la pose —
++     * sur une planche dense. Le mesh d'aperçu, lui, est rendu à chaque frame comme toute
++     * la scène (le composite et le chemin direct ne sautent aucune frame), à la pose
++     * qu'on vient d'écrire. `sabotageDegradeApercuSalit` : l'ancien câblage.
++     */
++    if (sabotageDegradeApercuSalit) camera.dirty = true
+   },
+   poser: (s, implicite) => {
+     // HORS DE PORTÉE DE LA VUE (garde de G3c-2) : le nœud de la séance n'est plus
+@@ -9661,9 +9672,9 @@
+   },
+   refusOuverture: () =>
+     gestureActive()
+-      ? 'Termine le geste avant d’ouvrir le dégradé'
++      ? 'Terminez le geste avant d’ouvrir le dégradé'
+       : texteActif()
+-        ? 'Termine ton bloc de texte (Terminé ou Échap) avant d’ouvrir le dégradé'
++        ? 'Terminez votre bloc de texte (Terminé ou Échap) avant d’ouvrir le dégradé'
+         : null,
+   toast: (m) => toast(m),
+   fermerAutresModes: () => {
+@@ -9688,7 +9699,7 @@
+     if (mode === 'ferme') choixCibleDegrade = 'auto'
+     else majCiblesDegrade(mode === 'seance')
+     const etat = document.getElementById('degrade-etat')
+-    if (etat !== null) etat.textContent = mode === 'seance' ? 'Glisse A ou B · ⏎ Terminé' : 'Glisse sur la toile, de A vers B'
++    if (etat !== null) etat.textContent = mode === 'seance' ? 'Glissez A ou B · ⏎ Terminé' : 'Glissez sur la toile, de A vers B'
+     const fin = document.getElementById('degrade-termine') as HTMLButtonElement | null
+     if (fin !== null) fin.disabled = mode !== 'seance'
+     camera.dirty = true
+@@ -17717,23 +17728,16 @@
+             if (!rencontreLasso(e, s.region, lassoJuge, osx, osy, sc, c, sn)) continue
+             regionsEnAttenteParDoute++
+           }
+-        } else {
+-          // FILET (garde 3a) : à cheval par la seule passe des segments, mais la coupe de
+-          // la polyligne cuite ne garde RIEN dedans — la médiane n'est pas dedans, en
+-          // vérité (un bord du lasso qui court SUR elle la « croise » au flottant près).
+-          // Le trait retombe alors au cas « médiane dehors » : seule une morsure de la
+-          // LARGEUR l'ouvre, sinon rien (jamais d'attente sur un dedans vide, M4). Un
+-          // `continue` sec jetait la morsure de largeur (3a-bis : a39 allumé, lasso le
+-          // long du trait).
+-          if (parSegment && !clipBakedByPoly(bakedTri!, local, s.brush).some((r) => r.inside)) anyIn = false
+-          if (!(anyIn && anyOut)) {
+-            const baked = bakedTri ?? bakeRadius(s.points, s.brush)
+-            if (!mordLaLargeur(baked, sectionsTransverses(baked, local), sc)) {
+-              if (anyIn) tintSelected(s)
+-              continue
+-            }
++        } else if (!(anyIn && anyOut)) {
++          const baked = bakeRadius(s.points, s.brush)
++          if (!mordLaLargeur(baked, sectionsTransverses(baked, local), sc)) {
++            if (anyIn) tintSelected(s)
++            continue
+           }
+         }
++        // FILET (garde 3a) : à cheval par la seule passe des segments, mais la coupe de la
++        // polyligne cuite ne garde RIEN dedans — pas d'attente sur un dedans vide (M4).
++        if (parSegment && s.region === undefined && !clipBakedByPoly(bakedTri!, local, s.brush).some((r) => r.inside)) continue
+         const attente: ClipRun[] = []
+         runsRegion.set(attente, Float32Array.from(local))
+         // (Un morceau à région n'a pas de repli sur `anyIn` : le tracé ENTIER du parent
+@@ -17773,17 +17777,6 @@
+      * filet large y prenait ENTIER, sans compteur ni phrase (n°117), des traits
+      * que HEAD découpait juste. Un trait ordinaire garde donc ici le chemin d'avant.
+      */
+-    // REMISE (3a-bis, mineur de la garde) : à cheval par la seule passe des segments,
+-    // mais la coupe de la cuite ne garde RIEN dedans — un bord du lasso qui court SUR la
+-    // médiane la « croise » au flottant près. La médiane n'est pas dedans : le plateau
+-    // ci-dessous ne prend donc pas le trait ENTIER sur ce faux « dedans » (avant 3a, il
+-    // était laissé), et la morsure de largeur reste à la passe transverse. Le clip sert
+-    // plus bas.
+-    let runsParSegment: ClipRun[] | null = null
+-    if (parSegment) {
+-      runsParSegment = clipBakedByPoly(baked, polyLocal, s.brush)
+-      if (!runsParSegment.some((r) => r.inside)) anyIn = false
+-    }
+     if (disqueDebordantEntame(baked, polyLocal, true, TOL_FRONTIERE_PX / sc, true)) {
+       if (anyIn) tintSelected(s)
+       if (!s.erase) {
+@@ -17865,7 +17858,7 @@
+         continue
+       }
+     }
+-    const runs = runsParSegment ?? clipBakedByPoly(baked, polyLocal, s.brush)
++    const runs = clipBakedByPoly(baked, polyLocal, s.brush)
+     // UNE SEULE suite = le clip n'a rien coupé : on prend le trait entier.
+     // Sans ce garde, REJOUER le même lasso re-découpe à l'infini — les bouts
+     // d'un morceau déjà coupé tombent EXACTEMENT sur le bord du polygone, où
+@@ -34640,6 +34633,13 @@
+     // sans prévenir (au moment où `|centre| × zoom` dépasse 1e12). Hors de
+     // cette boucle, le bloc en cours de frappe partirait à 10¹² px de l'écran.
+     shiftTexte(shift.dx, shift.dy)
++    // LA SÉANCE DU DÉGRADÉ — septième détenteur, transitoire comme la boîte de texte :
++    // A, B et l'état d'avant la saisie (module), et l'origine de sa zone fixe (hôte),
++    // en unités de la racine quand la séance y est née (garde de G3c-3).
++    if (translaterSeanceDegrade(shift.dx, shift.dy)) {
++      cibleSeanceDegrade.ox -= shift.dx
++      cibleSeanceDegrade.oy -= shift.dy
++    }
+   }
+   const t1 = performance.now()
+   // Le dégradé en séance (G3a) : le pointeur noté s'applique, l'aperçu et les
+@@ -43825,10 +43825,22 @@
+     g.destroy()
+     return { trace, instructions, nonFinis, maxAbs, boite: trace ? { ...boiteCercle } : null, pose: Number.isFinite(pose.x0) ? pose : null }
+   },
++  /** Contre-preuve du correctif du rite (G3a) : la séance n'est pas translatée. */
++  sabotageDegradeSansTranslation: (on: boolean) => {
++    sabotageGeste.sansTranslation = on
++  },
+   /** Contre-preuve de la garde de G3c-2 (v4) : `poser` rend toujours vrai (la séance
+    * finit même hors de portée). */
+   sabotageDegradePoserToujoursVrai: (on: boolean) => {
+     sabotageGeste.poserToujoursVrai = on
++  },
++  /** Contre-preuve de G3c-3 : le chevron posé sur la poignée, hors de la vue. */
++  sabotageDegradeChevronSurPoignee: (on: boolean) => {
++    sabotageGeste.chevronSurPoignee = on
++  },
++  /** Contre-preuve de G3c-3 : l'aperçu marque la vue sale à chaque frame (G3a). */
++  sabotageDegradeApercuSalit: (on: boolean) => {
++    sabotageDegradeApercuSalit = on
+   },
+   /** Contre-preuve de la garde de G3c-2 : `pointercancel` traité comme un relâché. */
+   sabotageDegradeCancelCommeLacher: (on: boolean) => {
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-coupe-conso.mjs b/bancs/banc-coupe-conso.mjs
+--- a/bancs/banc-coupe-conso.mjs	2026-11-08 17:09:05
++++ b/bancs/banc-coupe-conso.mjs	2026-11-08 15:39:13
+@@ -23,27 +23,16 @@
+  *     coupe découpe et que l'écran montre. Rien ne doit être pris (ni entier, ni attente),
+  *     sans drapeau comme avec. Contre-preuve : le test sur la corde brute prend le trait.
+  *
+- *  C  (3a-bis) LE BORD DU LASSO SUR LA MÉDIANE, en CLASSIQUE (sans drapeau) puis sous le
+- *     drapeau : un trait droit (Pinceau 32, Fusain 60), un lasso dont le bord court SUR
+- *     la ligne du tracé (la moitié haute du tiers central, comme `banc:a39-moteur`) — la
+- *     cuite « croise » ce bord au flottant près. Attendu : la morsure de la LARGEUR est
+- *     prise (attente transverse en classique, par région sous le drapeau), JAMAIS le
+- *     trait entier. Variante « plateau » (A28) : un trait COURT (30 px), le bord bas du
+- *     lasso sur sa médiane et son bord vertical traversé au COIN (la cuite le « croise »
+- *     là, sans rien garder dedans) — rien n'est pris ENTIER : en classique le test du
+- *     plateau le prenait par ce faux « dedans » (7d83eca, contre-preuve), sous le drapeau
+- *     la morsure de largeur ouvre l'attente par région.
+- *
+  * Usage : ENCRE_URL=http://127.0.0.1:PORT npm run banc:coupe-conso (CONSO_CAS=A : ces
+  * sections seules). Headless, au premier plan, jamais 5173/4180.
+  */
+ import { gunzipSync, gzipSync } from 'node:zlib'
+-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
+ import { choisirModeSelection, choisirOutil, contour, reglerTaille } from './pilote.mjs'
+ 
+ process.env.ENCRE_HEADED = '0'
+ if (process.env.ENCRE_URL === undefined) throw new Error('ENCRE_URL requis (un Vite de banc à part, jamais 5173/4180)')
+-const CAS = process.env.CONSO_CAS ?? 'AKC'
++const CAS = process.env.CONSO_CAS ?? 'AK'
+ 
+ /** La ligne à trois points : 150 → 650 → 1150, à y = 400. */
+ const LIGNE = [[150, 400, 0.6], [650, 400, 0.6], [1150, 400, 0.6]]
+@@ -274,41 +263,6 @@
+         j.cas(`K · ${m.nom} · aucune erreur de page`, '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
+       } finally {
+         await fermer()
+-      }
+-    }
+-  }
+-  if (CAS.includes('C')) {
+-    for (const m of [{ nom: 'classique', query: '?seed=1' }, { nom: 'coupe exacte', query: '?seed=1&coupe=exacte' }]) {
+-      for (const b of [{ outil: 'pinceau', taille: 32, nom: 'Pinceau 32' }, { outil: 'fusain', taille: 60, nom: 'Fusain 60' }]) {
+-        for (const v of ['morsure', 'plateau']) {
+-          const { page, cdp, erreurs, fermer } = await ouvrir({ query: m.query })
+-          try {
+-            await frame(page, 4)
+-            await choisirOutil(page, b.outil)
+-            await reglerTaille(page, b.taille)
+-            await geste(cdp, v === 'morsure' ? segment(300, 400, 900, 400, 40, 0.6) : segment(590, 400, 620, 400, 10, 0.6), { type: 'pen' })
+-            await page.waitForTimeout(500)
+-            const T = await page.evaluate(() => {
+-              const s = window.__encre.strokes.filter((t) => !t.deleted && t.id !== 0).at(-1)
+-              return { id: s.id, size: s.brush.size }
+-            })
+-            // Le bord bas du lasso SUR la médiane (y = 400), le lasso au-dessus, d'une
+-            // hauteur de size + 20 : le tiers central (morsure) ou le bout (plateau).
+-            const e = T.size + 20
+-            const [xa, xb] = v === 'morsure' ? [500, 700] : [560, 605]
+-            const r = await lasser(page, cdp, [[xa, 400], [xb, 400], [xb, 400 - e], [xa, 400 - e]], T.id)
+-            const a = r.attente
+-            const ok = v === 'morsure'
+-              ? !r.pris && r.enAttente && a !== null && (m.query.includes('coupe=exacte') ? a.region === true : a.transverse === true)
+-              : !r.pris
+-            j.cas(`C · ${m.nom} · ${b.nom} · bord du lasso SUR la médiane, ${v === 'morsure' ? 'tiers central : la morsure de largeur est prise' : 'trait COURT (plateau) : rien de pris ENTIER'}`,
+-              v === 'morsure' ? `en attente (${m.query.includes('coupe=exacte') ? 'par région' : 'transverse'}), jamais le trait entier` : 'le trait n\'est pas pris entier',
+-              JSON.stringify(r), ok)
+-            j.cas(`C · ${m.nom} · ${b.nom} · ${v} · aucune erreur de page`, '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
+-          } finally {
+-            await fermer()
+-          }
+-        }
+       }
+     }
+   }
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-degrade-chevrons.mjs b/bancs/banc-degrade-chevrons.mjs
+--- a/bancs/banc-degrade-chevrons.mjs	1970-01-01 01:00:00
++++ b/bancs/banc-degrade-chevrons.mjs	2026-11-08 17:31:01
+@@ -0,0 +1,164 @@
++/**
++ * BANC DES CHEVRONS DU DÉGRADÉ (tranche G3c-3, `docs/degrade/spec.md` § 5.6) — une
++ * poignée HORS de la vue se signale par un chevron au bord, dans sa direction ; un tap
++ * dessus CADRE A et B (un vol de la caméra), la séance continue.
++ *
++ * L'ORACLE : la sonde du geste (`degradeGeste().chevrons`, la position écran de chaque
++ * chevron tracé) et la SÉANCE (A, B dans leur nœud, projetés à l'écran).
++ *
++ * ═══ LES CAS ═══
++ *  0. A et B dans la vue : AUCUN chevron.
++ *  1. Un pan pousse B hors de la vue (à droite) : un chevron pour B, au bord droit,
++ *     rentré, sur la demi-droite du centre de la vue vers B ; aucun pour A.
++ *  2. Un tap sur le chevron : un VOL ; à son arrivée, A et B sont DANS la vue, la séance
++ *     continue (A et B inchangés dans leur nœud), plus aucun chevron.
++ *  3. ×10⁶ autour de A (B à ~10⁸ px) : le chevron de B reste sur le bord (borné), l'overlay
++ *     reste dans la vue élargie ; le tap ramène A et B dans la vue.
++ *  4. Un SECOND pointeur (un doigt) pendant que le stylet tire B ne lui prend rien : B
++ *     suit le stylet, sa retouche est empilée avec son état d'AVANT (⌘Z le rend), pas de
++ *     croix (garde de G3c-3 : `pointeur !== -1` avant `avantSaisie`).
++ * CONTRE-PREUVE `sabotageDegradeChevronSurPoignee` : le chevron posé sur la poignée
++ *     (non borné) sort de la vue à ×10⁶.
++ * ROUGE SUR HEAD (G3c-2) : aucun chevron.
++ *
++ *   ENCRE_URL=http://localhost:4290/ npm run banc:degrade-chevrons
++ */
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
++const W = 1280
++const H = 800
++
++const dodo = async (page, ms = 250) => {
++  await page.waitForTimeout(ms)
++  await frame(page, 4)
++}
++const droite = (x0, y0, x1, y1, n = 24) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, 0.5])
++const etat = (page) => page.evaluate(() => window.__encre.degradeGeste())
++const ecranAB = (page) => page.evaluate(() => {
++  const s = window.__encre.degradeGeste().seance
++  if (s === null) return null
++  const c = window.__encre.camera
++  c.noeudVersEcran(s.ax, s.ay, s.nd)
++  const A = [c.ecrX, c.ecrY]
++  c.noeudVersEcran(s.bx, s.by, s.nd)
++  return { A, B: [c.ecrX, c.ecrY], s }
++})
++const dansVue = (p) => p !== null && p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H
++/** Attendre la fin du vol (borné). */
++async function attendreVol(page) {
++  for (let i = 0; i < 60; i++) {
++    if (!(await page.evaluate(() => window.__encre.camera.volActif))) return true
++    await dodo(page, 100)
++  }
++  return false
++}
++
++const A0 = [400, 300]
++const B0 = [700, 400]
++
++await jouer('BANC DES CHEVRONS DU DÉGRADÉ (G3c-3)', async (j) => {
++  const o = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++  const { page, cdp } = o
++  try {
++    await page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 0; c.y = c.ty = 0 })
++    await page.keyboard.press('g')
++    await dodo(page)
++    await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++    await dodo(page)
++    const e0 = await etat(page)
++    j.cas('0 · A et B dans la vue : aucun chevron', '[null, null]', e0.chevrons ?? 'sonde absente', Array.isArray(e0.chevrons) && e0.chevrons[0] === null && e0.chevrons[1] === null)
++
++    /* ── 1. B poussé hors de la vue ── */
++    await page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.panDirect(-700, 0) })
++    await dodo(page)
++    const e1 = await etat(page)
++    const ab1 = await ecranAB(page)
++    const ch = e1.chevrons?.[1] ?? null
++    // Sur la demi-droite du centre vers B : l'angle du chevron = l'angle de B (±2°).
++    const angle = (p) => Math.atan2(p[1] - H / 2, p[0] - W / 2)
++    const okDir = ch !== null && ab1 !== null && Math.abs(angle(ch) - angle(ab1.B)) <= (2 * Math.PI) / 180
++    j.cas('1 · B hors de la vue (à droite) : un chevron pour B au bord droit, rentré, dans la direction de B ; aucun pour A',
++      'chevron B à x ≈ W − 28 · direction ±2° · A sans chevron', { A: ab1?.A, B: ab1?.B, chevrons: e1.chevrons },
++      !dansVue(ab1?.B ?? null) && dansVue(ab1?.A ?? null) && ch !== null && Math.abs(ch[0] - (W - 28)) <= 1 && okDir && e1.chevrons?.[0] === null)
++
++    /* ── 2. le tap sur le chevron cadre A et B ── */
++    const s1 = ab1?.s ?? null
++    if (ch !== null) await geste(cdp, [[ch[0], ch[1], 0.5]], { type: 'pen' })
++    await dodo(page, 200)
++    const vol = await attendreVol(page)
++    await dodo(page)
++    const ab2 = await ecranAB(page)
++    const e2 = await etat(page)
++    const memes = s1 !== null && ab2 !== null && ab2.s.ax === s1.ax && ab2.s.ay === s1.ay && ab2.s.bx === s1.bx && ab2.s.by === s1.by && ab2.s.nd === s1.nd
++    j.cas('2 · tap sur le chevron : un VOL, puis A et B DANS la vue, la séance continue (A, B inchangés dans leur nœud), plus de chevron',
++      'vol fini · A, B dans la vue · séance · A, B au bit · chevrons nuls', { vol, A: ab2?.A, B: ab2?.B, mode: e2.mode, memes, chevrons: e2.chevrons },
++      vol && dansVue(ab2?.A ?? null) && dansVue(ab2?.B ?? null) && e2.mode === 'seance' && memes && e2.chevrons?.[0] === null && e2.chevrons?.[1] === null)
++
++    /* ── 3. ×10⁶ autour de A : B à ~10⁸ px ── */
++    const abA = await ecranAB(page)
++    for (let i = 0; i < 3; i++) {
++      await page.evaluate(([x, y]) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(x, y, 100) }, abA.A)
++      await dodo(page, 150)
++    }
++    const e3 = await etat(page)
++    const ab3 = await ecranAB(page)
++    const chB = e3.chevrons?.[1] ?? null
++    const ov = e3.overlay
++    j.cas('3 · ×10⁶ autour de A (B à ~10⁸ px) : le chevron de B sur le bord, l’overlay borné à la vue élargie',
++      'chevron B dans la vue · overlay dans [−64, W+64]', { B: ab3?.B?.map((v) => v.toExponential(2)), chevron: chB, overlay: ov },
++      chB !== null && dansVue(chB) && ov !== null && ov.x0 >= -64 && ov.y0 >= -64 && ov.x1 <= W + 64 && ov.y1 <= H + 64)
++    if (chB !== null) await geste(cdp, [[chB[0], chB[1], 0.5]], { type: 'pen' })
++    await dodo(page, 200)
++    const vol3 = await attendreVol(page)
++    await dodo(page)
++    const ab4 = await ecranAB(page)
++    j.cas('3 · le tap ramène A et B dans la vue', 'vol fini · A, B dans la vue', { vol: vol3, A: ab4?.A, B: ab4?.B }, vol3 && dansVue(ab4?.A ?? null) && dansVue(ab4?.B ?? null))
++    // CONTRE-PREUVE : le chevron posé SUR la poignée (non borné) — il sort de la vue.
++    await page.evaluate(() => window.__encre.sabotageDegradeChevronSurPoignee?.(true))
++    const abC = await ecranAB(page)
++    for (let i = 0; i < 3; i++) {
++      await page.evaluate(([x, y]) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(x, y, 100) }, abC.A)
++      await dodo(page, 150)
++    }
++    const chC = (await etat(page)).chevrons?.[1] ?? null
++    await page.evaluate(() => window.__encre.sabotageDegradeChevronSurPoignee?.(false))
++    j.cas('CP · le chevron posé SUR la poignée (sabotage) : il reste dans la vue', 'doit tomber', chC, chC !== null && dansVue(chC), { contrePreuve: true })
++    j.cas('aucune erreur de page', '0', o.erreurs.slice(0, 3).join(' | ') || '0', o.erreurs.length === 0)
++  } finally {
++    await o.fermer()
++  }
++
++  /* ── 4. un SECOND pointeur pendant une saisie ne lui prend rien (garde de G3c-3) ── */
++  {
++    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    try {
++      await p.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
++      await p.page.keyboard.press('g')
++      await dodo(p.page)
++      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(p.page)
++      // Le stylet tire B (pointe tenue)…
++      await geste(p.cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen', sansRelache: true })
++      await dodo(p.page)
++      // …un doigt se pose et se lève ailleurs (un seul contact : la navigation ne le prend pas).
++      await p.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 1000, y: 650, id: 7 }] })
++      await p.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
++      await dodo(p.page)
++      // …le stylet se relève : sa retouche est empilée avec son état d'AVANT.
++      await p.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 760, y: 460, button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen', force: 0 })
++      await dodo(p.page)
++      const apres = await ecranAB(p.page)
++      const e1 = await etat(p.page)
++      await p.page.keyboard.press('Meta+z')
++      await dodo(p.page)
++      const defait = await ecranAB(p.page)
++      const croixOuverte = await p.page.evaluate(() => { const c = document.getElementById('degrade-croix'); return c !== null && !c.hidden })
++      j.cas('4 · un second pointeur pendant la saisie de B ne lui prend rien : B au relâché du stylet, une retouche empilée, ⌘Z rend B, pas de croix',
++        'B (760, 460) · pile 1 · ⌘Z → B (700, 400) · croix fermée', { B: apres?.B, pile: e1.pile, defait: defait?.B, croix: croixOuverte },
++        apres !== null && Math.hypot(apres.B[0] - 760, apres.B[1] - 460) <= 0.5 && e1.pile === 1 && defait !== null && Math.hypot(defait.B[0] - B0[0], defait.B[1] - B0[1]) <= 0.5 && !croixOuverte)
++    } finally {
++      await p.fermer()
++    }
++  }
++})
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-degrade-cibles.mjs b/bancs/banc-degrade-cibles.mjs
+--- a/bancs/banc-degrade-cibles.mjs	2026-11-08 17:09:05
++++ b/bancs/banc-degrade-cibles.mjs	2026-11-08 17:29:48
+@@ -10,7 +10,7 @@
+  * ═══ LES CAS ═══
+  *  B. La bande : les cinq boutons `#degrade-cible-*` ; une cible indisponible est
+  *     GRISÉE avec sa raison (`title`) — sans sélection, Sélection grisée ; sélection
+- *     d'OBJETS (sans frontière) : Sélection grisée « Entoure la zone » (Q8).
++ *     d'OBJETS (sans frontière) : Sélection grisée « Entourez la zone » (Q8).
+  *  S. Sélection à frontière (lasso) : la zone de l'aplat = la frontière (±1 px), au
+  *     nœud de la sélection ; la sélection SURVIT à l'entrée, au Terminé, à la sortie.
+  *  S20. Même chose à ×10²⁰ loin de l'origine : zone ±1 px, A et B ±0,5 px, nœud ≠ racine.
+@@ -213,6 +213,8 @@
+       const sel = b.find((x) => x.c === 'selection')
+       j.cas('B · la bande porte les cinq cibles ; sans sélection, « Sélection » est grisée avec sa raison',
+         '5 boutons · Sélection grisée, titre non vide', b, b.every((x) => x.existe) && sel.actif === false && sel.titre.length > 0)
++      // Le VOUVOIEMENT de l'interface (G3c-3) : la raison grisée parle comme le reste.
++      j.cas('B · la raison grisée vouvoie (« entourez »), comme le reste de l’interface', '/entourez/', sel.titre, /entourez/.test(sel.titre))
+     } finally {
+       await o.fermer()
+     }
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-degrade-dense.mjs b/bancs/banc-degrade-dense.mjs
+--- a/bancs/banc-degrade-dense.mjs	1970-01-01 01:00:00
++++ b/bancs/banc-degrade-dense.mjs	2026-11-08 17:29:48
+@@ -0,0 +1,128 @@
++/**
++ * BANC DU GLISSER DE POIGNÉE SUR UNE PLANCHE DENSE (tranche G3c-3, `docs/degrade/spec.md`
++ * § 8, ligne G3 : « p95 ≤ 8,33 ms en glissant une poignée sur le document dense »).
++ *
++ * L'INSTRUMENT est celui de `banc-couverture-charge.mjs` : dans la page, N frames
++ * pilotées (`app.ticker.update`), chacune fermée par un `readPixels` (le GPU fini), le
++ * temps mesuré par frame. Chaque frame de la série « glisser » reçoit d'abord UN
++ * `pointermove` (synthétique, sur `window`, le porteur de la saisie : ce que le module
++ * écoute) qui déplace B de quelques px — la cadence de la main, une note par frame.
++ *
++ * ═══ LES MESURES (?seed=8000, un calque, vue de travail) ═══
++ *  R. REPOS : la séance ouverte, rien ne bouge — p95 de la frame (la référence).
++ *  G. GLISSER B : p95 de la frame ; le COÛT PROPRE = p95(G) − p95(R).
++ *  V. Le bloc « vue sale » du ticker (`refreshVisible` & co, `perf().refresh`) : glisser
++ *     une poignée ne bouge PAS la vue — il ne doit pas le déclencher à chaque frame.
++ * CONTRE-PREUVE `sabotageDegradeApercuSalit` : l'aperçu marque la vue sale à chaque
++ *     frame (le câblage de G3a) — V tombe.
++ * EN HEADLESS le rendu est logiciel : le p95 TOTAL n'est pas celui de l'Air (noté, pas
++ * jugé) ; le verdict porte sur le coût PROPRE et sur V. `ENCRE_HEADED=1` (vrai GPU,
++ * fenêtre au premier plan) juge aussi le p95 total ≤ 8,33 ms.
++ *
++ *   ENCRE_URL=http://localhost:4290/ npm run banc:degrade-dense
++ */
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
++const W = 1280
++const H = 800
++const N = 90
++const SERIES = 3
++const REEL = process.env.ENCRE_HEADED === '1'
++
++const dodo = async (page, ms = 250) => {
++  await page.waitForTimeout(ms)
++  await frame(page, 4)
++}
++const droite = (x0, y0, x1, y1, n = 24) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, 0.5])
++const stats = (t) => {
++  const s = [...t].sort((a, b) => a - b)
++  const q = (p) => +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2)
++  return { n: s.length, p50: q(0.5), p95: q(0.95), max: +s[s.length - 1].toFixed(2) }
++}
++
++/** N frames pilotées ; `glisser` : un pointermove du porteur avant chaque frame. Rend les
++ * temps et le pire `perf().refresh` (le bloc « vue sale » + `degradeFrame`). */
++const chrono = (page, glisser, B) =>
++  page.evaluate(({ n, glisser, B }) => {
++    const E = window.__encre
++    const gl = E.gl
++    const px = new Uint8Array(4)
++    const pid = E.degradeGeste().pointeur
++    const t = []
++    E.perf()
++    // Les écritures `camera.dirty = true` comptées SANS toucher au code : la propriété est
++    // enveloppée le temps de la série (getter/setter sur l'instance), puis rendue.
++    let sales = 0
++    const cam = E.camera
++    let val = cam.dirty
++    Object.defineProperty(cam, 'dirty', { configurable: true, get: () => val, set: (v) => { if (v === true && k >= 10) sales++; val = v } })
++    let k = 0
++    for (k = 0; k < n + 10; k++) {
++      if (glisser && pid !== undefined && pid !== -1) {
++        const x = B[0] + 40 * Math.sin(k / 6)
++        const y = B[1] + 25 * Math.cos(k / 7)
++        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: pid, clientX: x, clientY: y, buttons: 1, bubbles: true }))
++      }
++      const a = performance.now()
++      E.app.ticker.update(performance.now())
++      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
++      t.push(performance.now() - a)
++    }
++    delete cam.dirty
++    cam.dirty = val
++    return { t: t.slice(10), refresh: E.perf().refresh, sales, pid }
++  }, { n: N, glisser, B })
++
++await jouer('BANC DU GLISSER DE POIGNÉE SUR PLANCHE DENSE (G3c-3)', async (j) => {
++  const o = await ouvrir({ base: URL_TESTE, query: '?seed=8000&labo=1', w: W, h: H })
++  const { page, cdp } = o
++  try {
++    await dodo(page, 1500)
++    const n = await page.evaluate(() => window.__encre.strokes.length)
++    j.note(`planche : ${n} objets · ${REEL ? 'CHROME RÉEL' : 'headless (rendu logiciel)'}`)
++    await page.keyboard.press('g')
++    await dodo(page)
++    const A = [300, 300]
++    const B = [900, 500]
++    // La séance, et B SAISI (pointe tenue) — le module suit le porteur sur `window`.
++    await geste(cdp, droite(A[0], A[1], B[0], B[1]), { type: 'pen', sansRelache: true })
++    await dodo(page)
++    const e0 = await page.evaluate(() => window.__encre.degradeGeste())
++    j.cas('prémisse : une séance, B saisi par un porteur connu', 'séance · saisie B · porteur ≥ 0', { mode: e0.mode, saisie: e0.saisie, pointeur: e0.pointeur },
++      e0.mode === 'seance' && e0.saisie === 'B' && typeof e0.pointeur === 'number' && e0.pointeur >= 0)
++    const mesurer = async (sabotage) => {
++      await page.evaluate((on) => window.__encre.sabotageDegradeApercuSalit?.(on), sabotage)
++      const R = []
++      const G = []
++      for (let s = 0; s < SERIES; s++) {
++        R.push(await chrono(page, false, B))
++        G.push(await chrono(page, true, B))
++      }
++      await page.evaluate(() => window.__encre.sabotageDegradeApercuSalit?.(false))
++      return { R: R.map((r) => ({ ...stats(r.t), refresh: +r.refresh.toFixed(2), sales: r.sales })), G: G.map((g) => ({ ...stats(g.t), refresh: +g.refresh.toFixed(2), sales: g.sales })) }
++    }
++    const m = await mesurer(false)
++    const propre = m.G.map((g, k) => +(g.p95 - m.R[k].p95).toFixed(2))
++    j.note(`REPOS ${JSON.stringify(m.R)}`)
++    j.note(`GLISSER ${JSON.stringify(m.G)}`)
++    j.cas('G · glisser B sur la planche dense : COÛT PROPRE (p95 glisser − p95 repos), série la plus calme', '≤ 2 ms', propre, Math.min(...propre) <= 2)
++    const salesG = Math.min(...m.G.map((g) => g.sales))
++    j.cas('V · glisser une poignée ne marque PAS la vue sale (le bloc `refreshVisible` ne tourne pas à chaque frame)', `≤ 2 frames « sales » sur ${N}`, { sales: m.G.map((g) => g.sales) }, salesG <= 2)
++    if (REEL) {
++      const p95 = Math.min(...m.G.map((g) => g.p95))
++      j.cas('G · CHROME RÉEL : p95 TOTAL d’une frame en glissant B', '≤ 8,33 ms', p95, p95 <= 8.33)
++    } else j.nonJoue('G · p95 TOTAL ≤ 8,33 ms', 'headless : rendu logiciel — relancer avec ENCRE_HEADED=1, fenêtre au premier plan')
++    // CONTRE-PREUVE : l'aperçu qui salit la vue à chaque frame.
++    const c = await mesurer(true)
++    const salesC = Math.min(...c.G.map((g) => g.sales))
++    const propreC = c.G.map((g, k) => +(g.p95 - c.R[k].p95).toFixed(2))
++    j.note(`CONTRE-PREUVE (vue salie) : GLISSER ${JSON.stringify(c.G)} · coût propre ${JSON.stringify(propreC)}`)
++    j.cas('CP · l’aperçu qui SALIT la vue à chaque frame (sabotage) : glisser ne la salit pas', 'doit tomber', { sales: c.G.map((g) => g.sales), propre: propreC }, salesC <= 2, { contrePreuve: true })
++    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: B[0], y: B[1], button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen', force: 0 })
++    await dodo(page)
++    j.cas('aucune erreur de page', '0', o.erreurs.slice(0, 3).join(' | ') || '0', o.erreurs.length === 0)
++  } finally {
++    await o.fermer()
++  }
++})
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-degrade-pile.mjs b/bancs/banc-degrade-pile.mjs
+--- a/bancs/banc-degrade-pile.mjs	2026-11-08 17:09:05
++++ b/bancs/banc-degrade-pile.mjs	2026-11-08 17:15:43
+@@ -33,6 +33,8 @@
+  *  H CP. `sabotageDegradePoserToujoursVrai` : la séance finit hors de portée — H tombe.
+  *  V. Calque verrouillé à un Terminé EXPLICITE : dit, la séance gardée ; le cadenas ouvert,
+  *     Terminé pose (décision du lead).
++ *  RT. Une retouche empilée avant le rite d'origine, défaite après : B revient (la pile
++ *     est translatée avec la séance) ; contre-preuve `sabotageDegradeSansTranslation`.
+  * ROUGE SUR HEAD (G3c-1) : pas de croix ; ⌘Z en séance annule tout ; un tap retrace.
+  *
+  *   ENCRE_URL=http://localhost:4290/ npm run banc:degrade-pile
+@@ -319,6 +321,37 @@
+         'séance pendant · ouvert après · pile 0 · croix fermée · composite d’avant', { pendant: nee, mode: e3.mode, pile: e3.pile, croix: await croix(p.page), comp0, comp1 },
+         nee === 'seance' && e3.mode === 'ouvert' && e3.pile === 0 && (await croix(p.page)) === null && comp1 === comp0, opt)
+       if (!sabotage) j.cas('X · aucune erreur de page', '0', p.erreurs.slice(0, 3).join(' | ') || '0', p.erreurs.length === 0)
++    } finally {
++      await p.fermer()
++    }
++  }
++
++  /* ── RT. une retouche de la pile À TRAVERS le rite d'origine (et sa contre-preuve) ── */
++  for (const sabotage of [false, true]) {
++    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    try {
++      if (sabotage) await p.page.evaluate(() => window.__encre.sabotageDegradeSansTranslation?.(true))
++      await p.page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 5e6; c.y = c.ty = -3e5 })
++      await dodo(p.page)
++      await p.page.keyboard.press('g')
++      await dodo(p.page)
++      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(p.page)
++      await geste(p.cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
++      await dodo(p.page)
++      const r0 = await p.page.evaluate(() => window.__encre.rebasages())
++      for (const f of [10, 10, 10, 10, 10, 10, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]) {
++        await p.page.evaluate(([x, y, k]) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(x, y, k) }, [A0[0], A0[1], f])
++        await dodo(p.page, 120)
++      }
++      const r1 = await p.page.evaluate(() => window.__encre.rebasages())
++      await p.page.keyboard.press('Meta+z')
++      await dodo(p.page)
++      const ab = await ecranAB(p.page)
++      const e = await etat(p.page)
++      j.cas(`${sabotage ? 'CP · séance non translatée · ' : ''}RT · une retouche empilée AVANT le rite, défaite APRÈS : B revient à sa place d’avant (la pile translatée)`,
++        '≥ 1 rite · B (700, 400) ±0,5 · A (400, 300) · pile 0', { rites: r1 - r0, A: ab?.A, B: ab?.B, pile: e.pile },
++        r1 - r0 >= 1 && proche(ab, A0, B0) && e.pile === 0, sabotage ? { contrePreuve: true } : {})
+     } finally {
+       await p.fermer()
+     }
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-degrade-rite.mjs b/bancs/banc-degrade-rite.mjs
+--- a/bancs/banc-degrade-rite.mjs	1970-01-01 01:00:00
++++ b/bancs/banc-degrade-rite.mjs	2026-11-08 17:27:56
+@@ -0,0 +1,136 @@
++/**
++ * BANC DU RITE D'ORIGINE FLOTTANTE PENDANT UNE SÉANCE DE DÉGRADÉ (correctif de G3a,
++ * garde de G3c-3) — le rite (`camera.rebaseAppliquer`) translate le monde de la RACINE ;
++ * une séance née à la racine doit être translatée avec lui (`translaterSeanceDegrade`).
++ *
++ * LE SCÉNARIO : la caméra à x = 5·10⁶ (racine), une séance A → B, puis un zoom AUTOUR DE A
++ * jusqu'à ×10⁶ — `|centre| × zoom` franchit 10¹², le rite tourne (compté par
++ * `__encre.rebasages`) —, puis le dézoom inverse, toujours autour de A.
++ *
++ * ═══ LES CAS ═══
++ *  0. Prémisse : au moins un rite pendant la séance, la séance à la racine.
++ *  1. A reste sous le point de zoom (±0,5 px) pendant et après ; au retour, B aussi.
++ *  2. Terminé : l'aplat posé est SOUS l'aperçu — son A et son B à ±0,5 px, et le pixel
++ *     de l'aplat posé égal à celui de l'aperçu (±4/255) ; ⌘Z le retire.
++ * CONTRE-PREUVE `sabotageDegradeSansTranslation` : la séance n'est pas translatée — A
++ *     saute au premier rite.
++ * ROUGE SUR HEAD (1cb98e3) : A saute.
++ *
++ *   ENCRE_URL=http://localhost:4291/ npm run banc:degrade-rite
++ */
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
++const W = 1280
++const H = 800
++const TOL = 0.5
++
++const dodo = async (page, ms = 250) => {
++  await page.waitForTimeout(ms)
++  await frame(page, 4)
++}
++const droite = (x0, y0, x1, y1, n = 24) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, 0.5])
++const ecart = (p, q) => (p === null || q === null ? Infinity : Math.hypot(p[0] - q[0], p[1] - q[1]))
++const ecranAB = (page) => page.evaluate(() => {
++  const s = window.__encre.degradeGeste().seance
++  if (s === null) return null
++  const c = window.__encre.camera
++  c.noeudVersEcran(s.ax, s.ay, s.nd)
++  const A = [c.ecrX, c.ecrY]
++  c.noeudVersEcran(s.bx, s.by, s.nd)
++  return { A, B: [c.ecrX, c.ecrY], nd: s.nd }
++})
++/** Le dernier aplat dégradé : A et B projetés à l'écran. */
++const posé = (page) => page.evaluate(() => {
++  const E = window.__encre
++  const s = [...E.strokes].reverse().find((x) => !x.deleted && x.forme === 'aplat' && x.peinture.genre === 'degrade')
++  if (s === undefined) return null
++  const [a, b, , , e, f] = s.peinture.repere
++  const c = E.camera
++  const nd = s.nd ?? 0
++  c.noeudVersEcran(s.originX + e / s.drawZoom, s.originY + f / s.drawZoom, nd)
++  const A = [c.ecrX, c.ecrY]
++  c.noeudVersEcran(s.originX + (e + a) / s.drawZoom, s.originY + (f + b) / s.drawZoom, nd)
++  return { id: s.id, A, B: [c.ecrX, c.ecrY] }
++})
++async function pixel(page, x, y) {
++  const cap = await page.screenshot({ type: 'png', clip: { x: x - 2, y: y - 2, width: 5, height: 5 } })
++  return page.evaluate(async (b64) => {
++    const img = new Image()
++    img.src = 'data:image/png;base64,' + b64
++    await img.decode()
++    const cv = document.createElement('canvas')
++    cv.width = 5
++    cv.height = 5
++    const ctx = cv.getContext('2d')
++    ctx.drawImage(img, 0, 0)
++    const d = ctx.getImageData(1, 1, 3, 3).data
++    const s = [0, 0, 0]
++    for (let i = 0; i < 9; i++) for (let k = 0; k < 3; k++) s[k] += d[4 * i + k]
++    return s.map((v) => v / 9)
++  }, cap.toString('base64'))
++}
++
++const A0 = [400, 300]
++const B0 = [800, 450]
++
++// UN SEUL `jouer` (le pied du harnais exige au moins une contre-preuve PAR bilan) : la
++// contre-preuve est la seconde passe de la même boucle.
++await jouer('BANC DU RITE PENDANT UNE SÉANCE DE DÉGRADÉ', async (j) => {
++  for (const sabotage of [false, true]) {
++    const o = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    const { page, cdp } = o
++    try {
++      if (sabotage) await page.evaluate(() => window.__encre.sabotageDegradeSansTranslation?.(true))
++      await page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 5e6; c.y = c.ty = -3e5 })
++      await dodo(page)
++      await page.keyboard.press('g')
++      await dodo(page)
++      await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(page)
++      const r0 = await page.evaluate(() => window.__encre.rebasages())
++      // Zoom autour de A, par paliers de ×10, jusqu'à ×10⁶ : chaque palier laisse tourner le ticker (le rite).
++      let pire = 0
++      for (let k = 0; k < 6; k++) {
++        await page.evaluate(([x, y]) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(x, y, 10) }, A0)
++        await dodo(page, 120)
++        const ab = await ecranAB(page)
++        pire = Math.max(pire, ecart(ab?.A ?? null, A0))
++      }
++      const r1 = await page.evaluate(() => window.__encre.rebasages())
++      const nd = (await ecranAB(page))?.nd
++      for (let k = 0; k < 6; k++) {
++        await page.evaluate(([x, y]) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(x, y, 0.1) }, A0)
++        await dodo(page, 120)
++        const ab = await ecranAB(page)
++        pire = Math.max(pire, ecart(ab?.A ?? null, A0))
++      }
++      const ab2 = await ecranAB(page)
++      const nom = (t) => (sabotage ? `CP · séance non translatée · ${t}` : t)
++      const opt = sabotage ? { contrePreuve: true } : {}
++      if (!sabotage) j.cas('0 · prémisse : le rite tourne pendant la séance, née à la racine', '≥ 1 rite · nd 0', { rites: r1 - r0, nd }, r1 - r0 >= 1 && nd === 0)
++      j.cas(nom('1 · A reste sous le point de zoom à travers le rite (±0,5 px), et B revient à sa place au retour'), 'A ±0,5 pendant et après · B ±0,5 au retour',
++        { pireA: pire, A: ab2?.A, B: ab2?.B }, pire <= TOL && ecart(ab2?.B ?? null, B0) <= TOL, opt)
++      if (!sabotage) {
++        const P = [600, 520]
++        const avant = await pixel(page, P[0], P[1])
++        const n0 = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
++        await page.keyboard.press('Enter')
++        await dodo(page, 400)
++        const d = await posé(page)
++        const apres = await pixel(page, P[0], P[1])
++        const ecPix = Math.max(...avant.map((v, k) => Math.abs(v - apres[k])))
++        j.cas('2 · Terminé : l’aplat posé est SOUS l’aperçu — A et B à ±0,5 px, le pixel posé = celui de l’aperçu (±4/255)', 'A, B ±0,5 · pixel ±4',
++          { A: d?.A, B: d?.B, avant, apres }, d !== null && ecart(d.A, A0) <= TOL && ecart(d.B, B0) <= TOL && ecPix <= 4)
++        await page.keyboard.press('Escape')
++        await page.keyboard.press('Meta+z')
++        await dodo(page, 300)
++        const n1 = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
++        j.cas('2 · ⌘Z retire l’aplat', `${n0} objets`, n1, n1 === n0)
++        j.cas('aucune erreur de page', '0', o.erreurs.slice(0, 3).join(' | ') || '0', o.erreurs.length === 0)
++      }
++    } finally {
++      await o.fermer()
++    }
++  }
++})
+diff -ruN --exclude=node_modules --exclude=dist a/docs/atelier/constats.md b/docs/atelier/constats.md
+--- a/docs/atelier/constats.md	2026-11-08 17:09:05
++++ b/docs/atelier/constats.md	2026-11-08 15:39:13
+@@ -196,4 +196,3 @@
+ | A97 | 08/11 | agent colordrop (T9b, `banc:colordrop` V) | **OUVERT — MAJEUR** — ce qui est né dans un ÉTAGE (nœud descendant) DISPARAÎT d'un coup au dézoom qui fait remonter la caméra à l'ancêtre : `noeudsActifs` ne rend que la caméra et ses ancêtres, jamais ses descendants. Mesuré : un cercle tracé dans l'étage à ×3·10⁸ (hystérésis, sous ×2³² après une plongée à ×5·10⁹), 88 px à l'écran, puis un dézoom ×0,8 → la caméra remonte à la racine (×2,4·10⁸) → 0 px d'encre (traits ET aplats). Hors ColorDrop. Le cas 9 du rapport T2b-2 (« à la racine, l'encre profonde ne se voit plus ») le couvrait pour une encre SOUS le pixel, pas pour une encre de 88 px | vérifié au rendu (captures headless) — **Rendu corrigé par A97a/A97b** (nœuds voisins vivants : enfants directs et FRÈRES) ; **DETTE A97-dense** : `farMode` ne lit que la chaîne (les tuiles ne cuisent que la racine), donc un voisin trop dense pour ce qui reste du plafond (vue dense remontée au-dessus d'un étage dense, frère dense) n'est pas rendu tant que la caméra n'y redescend pas — et il est CACHÉ de la même façon dans les trois modes (0 px, jamais les chunks d'une visite passée ; décision du lead) ; les PIOCHES (gomme, sélection, ColorDrop) en A97c | `banc:colordrop` V (V3, rouge connu `dette: 'A97'`) ; piste : rendre aussi, depuis l'ancêtre, les descendants dont l'étendue écran dépasse un seuil (ou retarder la remontée tant qu'ils sont visibles) |
+ | A98 | 08/11 | agent a89b (G3b, mesure `scratchpad/a89b/precision-zone.mjs`) | **OUVERT — DETTE (mineur au ressenti, commun à TOUS les aplats)** — la géométrie d'un aplat (`AplatRec.anneaux`) est en Float32 : précision RELATIVE à l'origine du repère de l'aplat, erreur ≈ E·Z·2⁻²⁴ px à l'écran au bord lointain (E = étendue de la zone, Z = zoom de lecture). Mesuré : frontière de 1 024 unités posée à ×1, relue à ×10⁶ sur le bord opposé à l'appui → ~31 px ; près de l'appui → ~1,8 px. Aucun repère unique en f32 ne tient ±1 px partout (30 bits requis pour E = 10³, Z = 10⁶). Touche le dégradé G3b (cibles Sélection/Aplat) ET le pot de peinture (ColorDrop). Décision du lead (08/11) : repère à l'appui (exact là où l'on regarde en posant), dette nommée. Remède : géométrie d'aplat en f64, ou zone découpée en morceaux à origines locales (chantier « géométrie exacte de l'aplat », rattaché à ColorDrop T9). |
+ | A99 | 08/11 | agent colordrop (en route vers A97b, mesuré headless au NU d6b079b et au patch, mode direct) | **OUVERT — MAJEUR** — un étage PROFOND dense, vu depuis LUI-MÊME, devient un écran VIDE. `?seed=1`, nœud 1 à ×5·10⁹, zoom local 1,164 : 3 000 aplats → 1 800 px visibles ; 3 600 aplats → densité > MAX_MOUNTED, `farMode` passe à vrai → 0 px. Cause : les tuiles du champ lointain ne cuisent que la RACINE ; le relais lointain d'un nœud profond n'existe pas (le perf compte 15-17 ms de « tiles » par frame dépensées pour rien). Même racine que la dette A97-dense, mais pour la caméra elle-même : quiconque peint dense en profondeur voit tout disparaître. Remède à concevoir : tuiles du champ lointain PAR NŒUD (repère du nœud de la caméra), ou plafond de montage relevé pour le nœud caméra seul en attendant. |
+-| A100 | 08/11 | agent t4 (en traquant un faux rouge de T8b-1, banc:image-lointain § 2) | **OUVERT — MAJEUR (machine lente)** — après un TÉLÉPORT depuis le champ lointain vers une vue proche (×8), la vue reste VIDE (papier : ni encre, ni aplat, ni photo) alors que la pose est juste, `auRepos` vrai, `chunksCaches` faux, composite actif, aucune exception, et que le moteur travaille (layout, tessellation, bufferData). D'ordinaire elle apparaît 0,5 à 1,5 s après (462-745 ms mesurés) ; une fois (feb867f, CPU freiné ×3) elle n'était PAS apparue au bout de 60 s : un état BLOQUÉ existe. Reproducteur déterministe : CPU de la page freiné ×6 (`Emulation.setCPUThrottlingRate`), sur d6b079b comme sur 3537597 — antérieur à T8b-1 ; sous charge 20-30 sans frein, rouge par intermittence (les « 16 KO » de image-lointain § 2). Pistes : remontée des calques composés après `setFarHidden(false)`, file de montage (même les mailles de photo manquent). Traque confiée à t4 après T8b-2. |
+diff -ruN --exclude=node_modules --exclude=dist a/docs/degrade/spec.md b/docs/degrade/spec.md
+--- a/docs/degrade/spec.md	2026-11-08 17:09:05
++++ b/docs/degrade/spec.md	2026-11-08 17:29:48
+@@ -434,7 +434,7 @@
+ | 4 | **Calque écrêté (nouveau)** | la vue, sur un calque NEUF au-dessus de l'actif, `clip: true` | du regard | le geste Procreate (masque d'écrêtage) : le dessin reste intact dans son calque |
+ | 5 | **La vue** | les QUATRE coins de l'écran + 32 px de marge, par `camera.ecranVersNoeud` (`camera.ts:699`) : un rectangle tourné exact | du regard (`ndNaissance`, `main.ts:4279`) | PAS la « décoration de racine » de `fillLayer` (`main.ts:18880-18895`) — R-D4 de l'ancienne spec, fermé |
+ 
+-Refus nommés : sélection d'OBJETS sans frontière (tap, Automatique) → « Entoure la zone, ou choisis Sur l'encre »
++Refus nommés : sélection d'OBJETS sans frontière (tap, Automatique) → « Entourez la zone, ou choisissez Sur l'encre »
+ (§ 10 Q8) ; calque verrouillé ou masqué → les messages de la brosse ; nœud injoignable (`poserVue` faux) → poignées
+ cachées, contrôles grisés avec leur raison, geste en cours annulé par la porte d'Échap (leçon n°177).
+ 
+@@ -671,6 +671,7 @@
+ | ↳ *G3b (08/11)* | les CIBLES (§ 4.1) : bande C1 (la cible écrite) et segmenté C2 (Sélection · Aplat · Sur l'encre · Calque écrêté · Vue, indisponible = grisée + raison), résolution automatique (sélection à frontière → aplat UNI du calque actif sous l'appui → vue, ou l'encre forcée sous Alpha Lock), un tap en séance recible (A et B gardés à l'écran) ; zone FIXE triangulée une fois (sélection, aplat), aperçu repeint par uniformes seuls ; Aplat = un pas `peinture` sur l'aplat visé ; Sur l'encre = aplat verrouillé, aperçu `alpha-lock` sous composite exigé le temps de la séance (`exigerCompositeDegrade`) ; Calque écrêté = un lot [calque neuf, écrêtage, aplat] ; refus nommés (verrouillé, masqué, sélection d'objets sans frontière, aucun aplat, frontière qui se croise, nœud injoignable) ; la sélection survit au mode. Un aplat DÉJÀ dégradé n'est pas repris en automatique (sinon une vue couverte d'un dégradé interdirait le second) : « Aplat » choisi le reprend | | `banc:degrade-cibles` : bande ; Sélection (aperçu dans la frontière, zone ±1 px, nœud) à ×1 et ×10²⁰ loin de l'origine ; la sélection survit ; Aplat (aucun objet neuf, A/B ±0,5 px, un pas) ; aplat dégradé non repris ; Sur l'encre ; Alpha Lock forcé ; Calque écrêté (un pas) ; aperçu verrouillé et composite rendu à l'Échap ; recibler en séance ; Vue ; refus « verrouillé » · contre-preuve « toute cible écrit la vue » |
+ | ↳ *G3c-1 (08/11)* | le PANNEAU C3 minimal (en bas) : Forme (Linéaire · Radial · Angulaire), Étendue (Prolonger · Répéter · Miroir), ⇄ Inverser (t → 1 − t : l'échange des deux couleurs) ; un tap en séance repeint l'aperçu ; choix tenus pour la SESSION, écrits par le panneau et la bande C1 ; l'overlay du radial et de l'angulaire trace le CERCLE de rayon \|AB\| sous la garde du tracé (entier si petit, l'arc visible seul si grand, rogné sinon). Découpe : G3c-2 croix au tap + pile locale ; G3c-3 chevrons + banc dense | | `banc:degrade-panneau` : panneau visible/caché ; 5 combinaisons forme × étendue lues au document, aperçu ET posé à la couleur de l'oracle (`tAuPoint` + `evaluer` sur la peinture posée, 3 points hors des t entiers) ; Inverser ; cercle du radial ; grand cercle borné à ×10⁴ ; choix gardés après Terminé · contre-preuve « l'aperçu ignore le panneau » |
+ | ↳ *G3c-2 (08/11)* | la CROIX au tap (< 8 px hors des poignées : Terminé · Défaire · Aperçu maintenu · Réinitialiser · Annuler ; fermée par ses boutons, Échap, tout posé, toute transition du mode) — le posé hors des poignées reste INDÉCIS jusqu'à 8 px, la retrace (Q4) décidée à la frame ; la PILE LOCALE de séance (glisser, retrace, réglages du panneau, Réinitialiser) : ⌘Z, deux doigts et « Défaire » rendent la dernière retouche, pile vide = Annuler ; elle n'écrit JAMAIS dans l'historique du document (seul Terminé y pousse un pas) ; vidée à la fin de séance et au changement de cible | | `banc:degrade-pile` : tap → croix au tap, séance immobile ; glisser → retrace ; ⌘Z × 4 défait retrace, forme, B, puis annule ; historique et objets inchangés ; Défaire, Réinitialiser (puis Défaire), Aperçu maintenu, Annuler, Terminé (UN pas) ; changer d'outil ferme la croix · contre-preuve « la pile écrit dans l'historique » |
++| ↳ *G3c-3 (08/11)* | les CHEVRONS hors champ (spec § 5.6) : une poignée hors de la vue se signale au bord (rentré de 28 px), sur la demi-droite du centre de la vue vers elle — borné par construction à tout zoom ; un tap dessus CADRE A et B par un VOL (A36) dans le nœud de la séance, \|AB\| à la moitié du petit côté, la séance continue ; le GLISSER sur planche dense : l'aperçu ne marque plus la vue « sale » à chaque frame (le bloc `refreshVisible` + enregistrement de pose ne tourne plus pendant qu'on tire une poignée) ; les textes du dégradé au VOUVOIEMENT, comme le reste de l'interface | | `banc:degrade-chevrons` : aucun chevron vue pleine ; B poussé hors champ → chevron au bord, direction ±2° ; tap → vol, A et B dans la vue, séance au bit ; ×10⁶ (B à ~10⁸ px) → chevron borné, tap ramène · contre-preuve « chevron sur la poignée ». `banc:degrade-dense` (`?seed=8000`, frames pilotées + `readPixels`) : coût propre du glisser (p95 glisser − repos) ≤ 2 ms ; aucune frame « sale » · contre-preuve « l'aperçu salit la vue » ; p95 TOTAL ≤ 8,33 ms NON JOUÉ en headless (rendu logiciel) — à jouer en Chrome réel |
+ | **G3 ✋** — le geste | mode, entrées, `degradeSaisir`, séance (copie, discipline `dragging`), A→B vivant, ⇧, cibles et bande C1/C2, panneau C3 minimal (formes, étendue, inverser, Terminé/Annuler), croix au tap, overlay borné, nœud de l'aplat, chevrons | M-L | `banc:degrade-geste` (harnais de l'atelier, cadence de main) : A et B à ±0,5 px de la pointe à ×1, ×10⁹, ×10²⁰ ; Échap → rien au document ni à l'historique ; Terminé → UN pas ; la sélection survit à l'entrée et à la sortie ; second doigt : la vue bouge, pas les poignées ; overlays bornés ×1 → ×10³⁰⁸ (`banc-overlays-zoom.mjs`) ; p95 ≤ 8,33 ms en glissant une poignée sur le document dense · sabotage « poignée en unités de racine » → A décollé de la pointe à ×10²⁰ · rouge : aucun mode |
+ | **G4 ✋** — arrêts, bibliothèque | deux pistes sur la ligne et la barre, ajout / glisser / retrait (les deux gestes), sélecteur ciblé par identité, pipette d'arrêt, Opacité, Classique/Perceptuel, bibliothèque partagée + perso | M | `banc:degrade-arrets` : plafond de 12 nommé ; arrêt retiré ; opacité 0 au milieu → le papier exactement où l'oracle le dit ; préréglage choisi sous un sélecteur ouvert → aucune mauvaise pastille recolorée ; bibliothèque écrite ET relue, les deux valeurs de chaque booléen (n°80) ; bancs de la Carte de dégradé verts · rouge : pas de piste d'opacité |
+ | **G5 ✋** — ré-édition, objets | « Modifier le dégradé », uni ↔ dégradé, transport par transformer / Distort, recolorer épargne, ajustements aux arrêts (`batch`), ColorDrop sur un aplat dégradé (si T4 est là) | M | `banc:degrade-objet` : un pas par séance ; rotation 30° et échelle ×2 en X → repère et ellipse = oracle, poignées à 0,1 px ; 50 transformations ≡ la transformation nette (≤ 1/255) ; Distort → jacobienne + message ; TSL sur un calque à dégradés → arrêts transformés, un pas · rouge : pas de ré-édition |
+@@ -757,7 +758,7 @@
+   (plus proche de « tout le calque », mais un objet sans emprise pour l'index, le cadrage « tout voir » et l'export).
+ - **Q7 — Retirer un arrêt** : [les deux gestes : relâcher loin de la ligne (notre Carte) et maintien (Procreate)] ; ou
+   un seul, et lequel.
+-- **Q8 — Sélection d'objets sans frontière** : [refus « Entoure la zone »] ; ou l'enveloppe des objets.
++- **Q8 — Sélection d'objets sans frontière** : [refus « Entourez la zone »] ; ou l'enveloppe des objets.
+ - **Q9 — Piste d'opacité** : [visible d'emblée au-dessus de la barre, comme Photoshop] ; ou repliée derrière
+   « Opacité » pour une barre à la Procreate.
+ - **Q10 — Alpha Lock vivant** (teinte qui suit l'encre plus ancienne) : d'accord, ou faut-il le figer ?
+--- a/package.json	2026-11-08 17:09:05
++++ b/package.json	2026-11-08 17:29:48
+@@ -37,9 +37,12 @@
+     "banc:premiere-image": "node bancs/banc-premiere-image.mjs",
+     "banc:degrade-document": "node bancs/banc-degrade-document.mjs",
+     "banc:degrade-geste": "node bancs/banc-degrade-geste.mjs",
++    "banc:degrade-rite": "node bancs/banc-degrade-rite.mjs",
+     "banc:degrade-cibles": "node bancs/banc-degrade-cibles.mjs",
+     "banc:degrade-panneau": "node bancs/banc-degrade-panneau.mjs",
+     "banc:degrade-pile": "node bancs/banc-degrade-pile.mjs",
++    "banc:degrade-dense": "node bancs/banc-degrade-dense.mjs",
++    "banc:degrade-chevrons": "node bancs/banc-degrade-chevrons.mjs",
+     "banc:degrade-lointain": "node bancs/banc-degrade-lointain.mjs",
+     "banc:degrade-rendu": "node bancs/banc-degrade-rendu.mjs",
+     "banc:degrade-alpha-lock": "node bancs/banc-degrade-alpha-lock.mjs",

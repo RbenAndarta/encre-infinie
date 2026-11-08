@@ -1,0 +1,1385 @@
+diff --git a/bancs/banc-image-ajust-geste.mjs b/bancs/banc-image-ajust-geste.mjs
+new file mode 100644
+index 0000000..27e80cc
+--- /dev/null
++++ b/bancs/banc-image-ajust-geste.mjs
+@@ -0,0 +1,705 @@
++/**
++ * BANC DE image-T8b-2 — LE GESTE DES AJUSTEMENTS SUR LES PHOTOS (calque-image ;
++ * `docs/calque-image/spec.md` § 1.4 et § 10 ; décisions du lead du 08/11).
++ *
++ * ═══════════════════ LE DÉFAUT QU'IL ÉPINGLE ═══════════════════
++ *
++ * image-T8b-1 a posé le MOTEUR (une liste d'opérations par photo, cuite dans ses
++ * niveaux). Mais le menu Ajustements laissait les photos de côté : « leur
++ * ajustement de couleur viendra plus tard ». T8b-2 branche la coquille de
++ * `ajust.ts` (voie V) sur ce moteur : ce que l'encre d'un calque reçoit, ses
++ * photos le reçoivent aussi —
++ *  - un APERÇU de près pendant le glissé, cuit à niveau RÉDUIT (≤ 512 px), la
++ *    dernière demande seulement (les intermédiaires annulés) ;
++ *  - « Appliquer » AJOUTE une opération à chaque photo, en UN pas avec l'encre ;
++ *    la pleine résolution vient à l'engagement ;
++ *  - Échap / « Annuler » rendent la liste d'ouverture au bit ;
++ *  - une photo qui porte déjà 8 opérations est laissée et NOMMÉE (« Pixelliser ») ;
++ *  - une photo verrouillée est laissée, comptée avec les verrouillés ;
++ *  - en vue dense, l'aperçu reste invisible jusqu'à « Appliquer », comme l'encre.
++ *
++ * ═══════════════════ CE QU'IL MESURE (headless, Chrome caché) ═══════════════════
++ *
++ * Session A (`?seed=1`, ×1) — sur le calque actif : la grille des 512 couleurs
++ * (32 × 16 texels de 20 px, filtre Net), un trait d'encre, une photo à 8
++ * opérations, une photo verrouillée.
++ *  G. HSB par le GLISSÉ RÉEL sur la toile : la grille à l'écran ≡ la fonction de
++ *     l'encre pour le réglage courant (`__encre.ajustCouleur`), au bit ; l'encre
++ *     suit. « Appliquer » : la liste de la grille = [l'op], UN pas d'annulation.
++ *  K. la gardée de la grille est la liste d'OUVERTURE, jamais un aperçu.
++ *  U. ⌘Z : encre ET photo d'avant, au bit ; ⇧⌘Z : les deux.
++ *  E. Échap pendant l'aperçu : la liste d'ouverture rendue, au bit.
++ *  C. Courbes (une courbe tirée) et Carte de dégradé (un préréglage), appliquées :
++ *     la grille ≡ la fonction de l'encre, au bit.
++ *  8. la photo à 8 opérations : intacte, et la barre la NOMME (« Pixelliser »).
++ *  V. la photo verrouillée : intacte, comptée avec les verrouillés.
++ * Session P (`?seed=1`) — un calque qui ne porte QUE des photos : l'ajustement
++ *  s'ouvre et s'applique.
++ * Session R (`?seed=1`, ×1) — une photo de 12 Mpx :
++ *  R. l'aperçu cuit à ≤ 512 px ; « Appliquer » monte au niveau plein, sans trou ;
++ *     le temps de l'aperçu réduit et de la pleine résolution, MESURÉS.
++ *  D. dix crans de glissé : une seule cuisson d'aperçu menée au bout par cran
++ *     final, les intermédiaires annulés (sonde).
++ * Session M (`?seed=8000`, ×0,05) — dix photos de 1 200 × 800 en vue dense :
++ *  M. un glissé de 2 s : médiane et max des frames AVEC photos contre SANS
++ *     (calque d'encre seule) ; 0 cuisson de tuile due aux photos pendant le glissé.
++ *
++ * Contre-preuves : `imageSabotage.ajustPhotoSansAnnulation` (E tombe),
++ * `ajustPhotoSansLot` (U tombe : l'encre revient seule), `ajustPhotoSansPlafond`
++ * (8 tombe), `apercuPleineResolution` (R tombe : l'aperçu cuit le niveau plein).
++ * Témoin : `ENCRE_URL_TEMOIN` (image-T8b-1, le moteur sans geste) — ROUGE.
++ *
++ * Usage : ENCRE_URL=http://127.0.0.1:PORT/ [ENCRE_URL_TEMOIN=…] [ENCRE_SESSIONS=APRM] node bancs/banc-image-ajust-geste.mjs
++ */
++import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
++import { png } from './images-synthetiques.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL
++const URL_TEMOIN = process.env.ENCRE_URL_TEMOIN ?? null
++if (!URL_TESTE || /:(5173|4180)\b/.test(URL_TESTE) || (URL_TEMOIN && /:(5173|4180)\b/.test(URL_TEMOIN))) {
++  console.error('banc:image-ajust-geste — ENCRE_URL requis, jamais 5173 ni 4180')
++  process.exit(2)
++}
++const SESSIONS = process.env.ENCRE_SESSIONS ?? 'APSRM'
++const W = 1280
++const H = 800
++const dodo = (ms) => new Promise((r) => setTimeout(r, ms))
++
++/* ─────────────── la grille, ANNONCÉE ─────────────── */
++
++const NIV = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => Math.round((k * 255) / 7))
++const couleurDe = (i) => [NIV[(i >> 6) & 7], NIV[(i >> 3) & 7], NIV[i & 7]]
++const GRILLE = png(32, 16, (x, y) => [...couleurDe(y * 32 + x), 255], { alpha: false })
++/** La grille : 20 px par texel, centrée en (400, 300) — x 80 → 720, y 140 → 460. */
++const M_GRILLE = [20, 0, 400 - 320, 0, 20, 300 - 160, 0, 0, 1]
++
++/* ───────────────────────────── outillage ───────────────────────────── */
++
++const b64 = (buf) => buf.toString('base64')
++const sabotage = (page, o) => page.evaluate((s) => Object.assign(window.__encre.imageSabotage, s), o)
++const vue = (page, x, y, z) => page.evaluate(([a, b, c]) => window.__encre.teleporter(0, a, b, c), [x, y, z])
++
++async function poser(page, buf, nom, m, o = {}) {
++  const r = await page.evaluate(([b, n]) => window.__encre.images.importer(b, n, 'image/png'), [b64(buf), nom])
++  if (!r.ok) throw new Error('import refusé : ' + r.raison)
++  const p = await page.evaluate((x) => window.__encre.poserImage(x), { img: r.img, m, ...o })
++  if (!p.ok) throw new Error('pose refusée : ' + p.raison)
++  return p.id
++}
++const image = (page, id) => page.evaluate((i) => window.__encre.image(i), id)
++/** Le centre ÉCRAN des texels (x, y) de la photo `id`. */
++const centres = (page, id, texels) =>
++  page.evaluate(([i, ts]) => {
++    const E = window.__encre
++    const im = E.image(i)
++    const m = im.m
++    return ts.map(([x, y]) => {
++      const u = x + 0.5
++      const v = y + 0.5
++      const q = m[6] * u + m[7] * v + m[8]
++      const wx = im.originX + (m[0] * u + m[1] * v + m[2]) / q / im.drawZoom
++      const wy = im.originY + (m[3] * u + m[4] * v + m[5]) / q / im.drawZoom
++      return [E.camera.worldToScreenX(wx, wy), E.camera.worldToScreenY(wx, wy)]
++    })
++  }, [id, texels])
++/** UNE capture de la vue, lue en ces points. */
++async function ecranEn(page, pts) {
++  const buf = await page.screenshot({ type: 'png' })
++  return page.evaluate(async ([b, p]) => {
++    const img = new Image()
++    img.src = 'data:image/png;base64,' + b
++    await img.decode()
++    const cv = document.createElement('canvas')
++    cv.width = img.width
++    cv.height = img.height
++    const g = cv.getContext('2d', { willReadFrequently: true })
++    g.drawImage(img, 0, 0)
++    const d = g.getImageData(0, 0, cv.width, cv.height).data
++    const k = cv.width / window.innerWidth
++    return p.map(([x, y]) => {
++      const o = (Math.round(y * k) * cv.width + Math.round(x * k)) * 4
++      return [d[o], d[o + 1], d[o + 2]]
++    })
++  }, [buf.toString('base64'), pts])
++}
++const pireEcart = (a, b) => {
++  let p = 0
++  let n = 0
++  for (let i = 0; i < a.length; i++) {
++    const e = Math.max(...a[i].map((v, k) => Math.abs(v - b[i][k])))
++    p = Math.max(p, e)
++    if (e > 0) n++
++  }
++  return { pire: p, differents: n, n: a.length }
++}
++/** L'ORACLE : la fonction de l'ENCRE pour le réglage courant du menu, sur chaque
++ * couleur (`__encre.ajustCouleur`, la même que la passe de l'encre). Témoin : absent
++ * → l'identité, ses cas rougissent. */
++const oracleMenu = (page, cols) =>
++  page.evaluate((cs) => cs.map((c) => {
++    const v = (c[0] << 16) | (c[1] << 8) | c[2]
++    const o = window.__encre.ajustCouleur ? window.__encre.ajustCouleur(v) : v
++    return [(o >> 16) & 255, (o >> 8) & 255, o & 255]
++  }), cols)
++/** La relève faite : la photo montre sa clef voulue, d'au moins `coteMin`. */
++async function attendreReleve(page, id, coteMin = 1, maxMs = 30000) {
++  const t0 = Date.now()
++  for (;;) {
++    const im = await image(page, id)
++    if (im === null || im.niveauCle === undefined) return { ok: false, temoin: true }
++    if (im.niveauMontre === im.niveauCle && im.niveauCote >= coteMin) return { ok: true, ms: Date.now() - t0, cote: im.niveauCote }
++    if (Date.now() - t0 > maxMs) return { ok: false, ms: Date.now() - t0, cote: im.niveauCote }
++    await frame(page, 2)
++  }
++}
++const pas = (page) => page.evaluate(() => window.__encre.history.done.length)
++const ajust = (page) => page.evaluate(() => window.__encre.ajust())
++const portee = (page) => page.evaluate(() => document.getElementById('ajust-portee')?.textContent ?? '')
++/** Le GLISSÉ RÉEL sur la toile, barre ouverte (le canal actif suit). */
++async function glisser(cdp, x0, x1, y, n = 16) {
++  await geste(cdp, segment(x0, y, x1, y, n, 0.5), { type: 'mouse' })
++}
++/** Couleur de document d'un trait (`#rrggbb` → [r, v, b]). */
++const couleurTrait = (page, id) =>
++  page.evaluate((i) => {
++    const h = window.__encre.strokes[i].color
++    const v = parseInt(h.slice(1), 16)
++    return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
++  }, id)
++
++/* ───────────────────────────── session A ───────────────────────────── */
++
++async function sessionA(j, base, tag, temoin) {
++  const s = await ouvrir({ base, w: W, h: H, query: '?seed=1' })
++  const { page, cdp } = s
++  const erreurs = []
++  page.on('pageerror', (e) => erreurs.push(String(e)))
++  try {
++    await frame(page, 6)
++    await vue(page, W / 2, H / 2, 1)
++    // L'encre d'abord (au pinceau, sur le calque actif), puis les photos.
++    await geste(cdp, segment(150, 600, 700, 620, 24, 0.8), { type: 'pen' })
++    await frame(page, 4)
++    const trait = await page.evaluate(() => {
++      const t = window.__encre.strokes.filter((x) => !x.deleted && x.forme !== 'image')
++      return t.length ? t[t.length - 1].id : null
++    })
++    const id = await poser(page, GRILLE, 'grille.png', M_GRILLE, { filtre: 'net' })
++    const id8 = await poser(page, png(8, 6, () => [200, 120, 40, 255], { alpha: false }), 'huit.png', [10, 0, 900, 0, 10, 150, 0, 0, 1])
++    const idV = await poser(page, png(8, 6, () => [40, 120, 200, 255], { alpha: false }), 'verrou.png', [10, 0, 900, 0, 10, 400, 0, 0, 1])
++    const HUIT = Array.from({ length: 8 }, () => ({ g: 'inverser' }))
++    await page.evaluate(([a, b, h]) => {
++      const E = window.__encre
++      E.ajustementsPhotos?.([a], h)
++      E.strokes[b].locked = true
++    }, [id8, idV, HUIT])
++    await attendreReleve(page, id)
++    await frame(page, 4)
++    const texels = []
++    for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) texels.push([x, y])
++    const pts = await centres(page, id, texels)
++    const cols = pts.map((_, i) => couleurDe(i))
++    const e0 = pireEcart(await ecranEn(page, pts), cols)
++    const encre0 = trait === null ? null : await couleurTrait(page, trait)
++    j.cas(`${tag} · prémisse · la grille ≡ ses 512 couleurs, un trait d'encre, une photo à 8 ops, une verrouillée`, '0 écart · trait',
++      { e0, trait, huit: (await image(page, id8))?.ajustements?.length ?? null }, e0.pire === 0 && trait !== null)
++
++    // G : HSB par le glissé réel.
++    const pas0 = await pas(page)
++    await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++    await frame(page, 3)
++    const ouvert = (await ajust(page)).actif === true
++    await glisser(cdp, 300, 420, 720)
++    await frame(page, 4)
++    const reg = (await ajust(page)).reglage
++    const relG = await attendreReleve(page, id)
++    await frame(page, 3)
++    const orG = await oracleMenu(page, cols)
++    // La BARRE d'ajustement et le toast sont ouverts par-dessus la toile (ombre et
++    // flou d'arrière-plan compris) : MASQUÉS le temps de la capture — la toile, elle,
++    // ne change pas — puis rendus.
++    await page.evaluate(() => {
++      const st = document.createElement('style')
++      st.id = 'banc-sans-surcouche'
++      st.textContent = '#ajust-barre, #toast { visibility: hidden !important; }'
++      document.head.append(st)
++    })
++    const luG = pireEcart(await ecranEn(page, pts), orG)
++    await page.evaluate(() => document.getElementById('banc-sans-surcouche')?.remove())
++    const encreG = trait === null ? null : await couleurTrait(page, trait)
++    const encreAttendue = (await oracleMenu(page, [encre0]))[0]
++    const portG = await portee(page)
++    j.cas(`${tag} · G · HSB au glissé réel : la grille à l'écran ≡ la fonction de l'encre (aperçu), au bit, et l'encre suit`, '0 écart · encre ≡',
++      { ouvert, reglage: reg, releve: relG.ok, ecart: luG, encre: encreG, encreAttendue },
++      ouvert && reg?.h !== 0 && relG.ok && luG.pire === 0 && encreG?.join() === encreAttendue?.join())
++    // La barre DIT la portée : les photos ajustées, la pleine, la verrouillée.
++    j.cas(`${tag} · 8 · la barre NOMME la photo à 8 opérations (« Pixelliser ») et compte la verrouillée`, '8 · Pixelliser · verrouillé',
++      portG, /8/.test(portG) && /Pixelliser/i.test(portG) && /verrouill/i.test(portG))
++    await page.evaluate(() => window.__encre.ajustAppliquer())
++    await frame(page, 4)
++    const imG = await image(page, id)
++    const pas1 = await pas(page)
++    const relG2 = await attendreReleve(page, id)
++    await frame(page, 3)
++    const luG2 = pireEcart(await ecranEn(page, pts), orG)
++    j.cas(`${tag} · G · « Appliquer » : la liste de la grille = [l'op HSB], UN pas d'annulation, l'écran inchangé au bit`, '1 op hsb · 1 pas · 0 écart',
++      { liste: imG?.ajustements ?? null, pas: pas1 - pas0, ecart: luG2 },
++      imG?.ajustements?.length === 1 && imG.ajustements[0].g === 'hsb' && imG.ajustements[0].h === reg?.h && pas1 - pas0 === 1 && relG2.ok && luG2.pire === 0)
++    const im8 = await image(page, id8)
++    const imV = await image(page, idV)
++    j.cas(`${tag} · 8/V · la photo à 8 opérations et la photo verrouillée sont INTACTES`, '8 ops · aucune',
++      { huit: im8?.ajustements?.length, verrou: imV?.ajustements }, im8?.ajustements?.length === 8 && imV?.ajustements === null)
++    // K : la gardée de la grille est sa liste d'OUVERTURE (la neutre), pas un aperçu.
++    j.cas(`${tag} · K · la clef gardée de la grille est celle de l'ouverture (neutre), jamais un aperçu`, 'gardée = empreinte seule',
++      { garde: imG?.niveauGarde ?? null, img: imG?.img }, imG?.niveauGarde === imG?.img)
++
++    // U : ⌘Z / ⇧⌘Z — l'encre ET la photo.
++    await page.keyboard.press('Meta+z')
++    const rU1 = await attendreReleve(page, id)
++    await frame(page, 3)
++    const u1 = pireEcart(await ecranEn(page, pts), cols)
++    const encreU1 = trait === null ? null : await couleurTrait(page, trait)
++    await page.keyboard.press('Meta+Shift+z')
++    const rU2 = await attendreReleve(page, id)
++    await frame(page, 3)
++    const u2 = pireEcart(await ecranEn(page, pts), orG)
++    const encreU2 = trait === null ? null : await couleurTrait(page, trait)
++    j.cas(`${tag} · U · ⌘Z rend l'encre ET la photo d'avant (au bit), ⇧⌘Z les deux`, 'origine · aperçu',
++      { undo: u1, encreU1, redo: u2, encreU2, releves: [rU1.ok, rU2.ok] },
++      rU1.ok && rU2.ok && u1.pire === 0 && encreU1?.join() === encre0?.join() && u2.pire === 0 && encreU2?.join() === encreAttendue?.join())
++
++    // X : un EXPORT PNG pendant l'aperçu sort la liste ENGAGÉE (garde T8b-2, mineur 1) ;
++    // le DOCUMENT, lui, ne porte jamais l'aperçu (majeur).
++    {
++      const engage = await ecranEn(page, pts)
++      const listeEngagee = JSON.stringify((await image(page, id))?.ajustements ?? null)
++      await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++      await page.evaluate(() => window.__encre.ajustRegler({ h: -90, s: 20, b: 0 }))
++      await attendreReleve(page, id)
++      await frame(page, 3)
++      const doc = JSON.stringify((await image(page, id))?.ajustements ?? null)
++      const apercu = (await image(page, id))?.apercu ?? null
++      const sous = pts.filter((_, i) => i % 37 === 0)
++      const engSous = engage.filter((_, i) => i % 37 === 0)
++      const png = await page.evaluate(async (p) => {
++        const E = window.__encre
++        const d = { cadre: 'vue', taille: 1, format: 'png', fond: true, qualite: 0.92, telecharger: false }
++        const b = E.exporterPhotos ? await E.exporterPhotos(d) : E.exporter(d)
++        if (!b.ok) return null
++        return p.map(([x, y]) => E.exportPixel(x, y).slice(0, 3))
++      }, sous)
++      await page.evaluate(() => window.__encre.ajustAnnuler())
++      await attendreReleve(page, id)
++      await frame(page, 3)
++      const ex = png === null ? null : pireEcart(png, engSous)
++      j.cas(`${tag} · X · pendant l'aperçu : le document garde la liste engagée, un export PNG la sort (pas l'aperçu)`, 'document = engagée · aperçu à part · PNG ≡ engagé',
++        { documentInchange: doc === listeEngagee, apercu: apercu !== null, png: ex },
++        doc === listeEngagee && apercu !== null && ex !== null && ex.pire === 0)
++    }
++    // E : Échap pendant l'aperçu — la liste d'ouverture (celle d'après G) rendue.
++    const avantE = (await image(page, id))?.ajustements ?? null
++    const ecranAvantE = await ecranEn(page, pts)
++    const echap = async (sab) => {
++      if (sab) await sabotage(page, sab)
++      try {
++        await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++        await page.evaluate(() => window.__encre.ajustRegler({ h: 77, s: 30, b: 0 }))
++        await attendreReleve(page, id)
++        await frame(page, 3)
++        await page.keyboard.press('Escape')
++        await frame(page, 3)
++        const rel = await attendreReleve(page, id)
++        await frame(page, 3)
++        const im = await image(page, id)
++        return { actif: (await ajust(page)).actif, releve: rel.ok, memeListe: JSON.stringify(im?.ajustements ?? null) === JSON.stringify(avantE), ecart: pireEcart(await ecranEn(page, pts), ecranAvantE) }
++      } finally {
++        if (sab) await sabotage(page, Object.fromEntries(Object.keys(sab).map((k) => [k, false])))
++      }
++    }
++    const e1 = await echap(null)
++    j.cas(`${tag} · E · Échap pendant l'aperçu : la liste d'ouverture rendue, l'écran d'avant au bit`, 'même liste · 0 écart',
++      e1, e1.actif === false && e1.releve && e1.memeListe && e1.ecart.pire === 0)
++    if (!temoin) {
++      const c = await echap({ ajustPhotoSansAnnulation: true })
++      j.cas('CP · ajustPhotoSansAnnulation : Échap rend la liste d\'ouverture', 'même liste', c, c.memeListe && c.ecart.pire === 0, { contrePreuve: true })
++      // Remise : la liste d'ouverture reposée à la main si le sabotage l'a laissée, et
++      // l'aperçu resté en place effacé par une ouverture-annulation normale.
++      await page.evaluate(([i, l]) => {
++        const E = window.__encre
++        if (JSON.stringify(E.image(i).ajustements) !== JSON.stringify(l)) E.ajustementsPhotos([i], l)
++        E.ajustOuvrir('hsb')
++        E.ajustAnnuler()
++      }, [id, avantE])
++      await attendreReleve(page, id)
++      await frame(page, 3)
++    }
++
++    // C : Courbes puis Carte de dégradé, appliquées.
++    for (const [effet, regler, nom] of [
++      ['curves', (p) => p.evaluate(() => window.__encre.ajustCourbe('r', [{ x: 0, y: 0 }, { x: 128, y: 200 }, { x: 255, y: 255 }])), 'Courbes'],
++      ['gradient', (p) => p.evaluate(() => window.__encre.ajustPreset(window.__encre.ajustPresets()[2])), 'Carte de dégradé'],
++    ]) {
++      const avant = await ecranEn(page, pts)
++      await page.evaluate((e) => window.__encre.ajustOuvrir(e), effet)
++      await regler(page)
++      await frame(page, 3)
++      // L'oracle : la fonction de l'encre appliquée à ce que l'écran montrait.
++      const or = await oracleMenu(page, avant)
++      await page.evaluate(() => window.__encre.ajustAppliquer())
++      const rel = await attendreReleve(page, id)
++      await frame(page, 3)
++      const lu = pireEcart(await ecranEn(page, pts), or)
++      const im = await image(page, id)
++      const derniere = im?.ajustements?.[im.ajustements.length - 1]?.g ?? null
++      j.cas(`${tag} · C · ${nom} appliquée : la grille ≡ la fonction de l'encre, au bit ; une op AJOUTÉE`, `0 écart · ${effet === 'curves' ? 'lut-canaux' : 'lut-luma'}`,
++        { releve: rel.ok, ecart: lu, ops: im?.ajustements?.length ?? null, derniere },
++        rel.ok && lu.pire === 0 && derniere === (effet === 'curves' ? 'lut-canaux' : 'lut-luma'))
++    }
++    j.cas(`${tag} · A · aucune exception dans la page`, '0', erreurs.slice(0, 3), erreurs.length === 0)
++  } finally {
++    await s.fermer()
++  }
++}
++
++/* ───────────── session A′ : le plafond (contre-preuve) et le lot ───────────── */
++
++async function sessionCP(j, base) {
++  const s = await ouvrir({ base, w: W, h: H, query: '?seed=1' })
++  const { page, cdp } = s
++  try {
++    await frame(page, 6)
++    await vue(page, W / 2, H / 2, 1)
++    await geste(cdp, segment(150, 600, 700, 620, 24, 0.8), { type: 'pen' })
++    await frame(page, 4)
++    const id = await poser(page, GRILLE, 'grille.png', M_GRILLE, { filtre: 'net' })
++    const id8 = await poser(page, png(8, 6, () => [200, 120, 40, 255], { alpha: false }), 'huit.png', [10, 0, 900, 0, 10, 150, 0, 0, 1])
++    await page.evaluate(([a, h]) => window.__encre.ajustementsPhotos([a], h), [id8, Array.from({ length: 8 }, () => ({ g: 'inverser' }))])
++    await attendreReleve(page, id)
++    // Plafond saboté : la 9e s'ajoute.
++    await sabotage(page, { ajustPhotoSansPlafond: true })
++    await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++    await page.evaluate(() => window.__encre.ajustRegler({ h: 40, s: 0, b: 0 }))
++    await frame(page, 3)
++    await page.evaluate(() => window.__encre.ajustAppliquer())
++    await sabotage(page, { ajustPhotoSansPlafond: false })
++    const n8 = (await image(page, id8))?.ajustements?.length ?? null
++    j.cas('CP · ajustPhotoSansPlafond : la photo à 8 opérations reste à 8', '8', n8, n8 === 8, { contrePreuve: true })
++    // Lot saboté : ⌘Z ne rend que l'encre.
++    await sabotage(page, { ajustPhotoSansLot: true })
++    // La liste ENGAGÉE avant le menu (l'aperçu, lui, en porte une de plus).
++    const avant = (await image(page, id))?.ajustements?.length ?? 0
++    await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++    await page.evaluate(() => window.__encre.ajustRegler({ h: -60, s: 0, b: 0 }))
++    await frame(page, 3)
++    await page.evaluate(() => window.__encre.ajustAppliquer())
++    await sabotage(page, { ajustPhotoSansLot: false })
++    await frame(page, 3)
++    await page.keyboard.press('Meta+z')
++    await frame(page, 4)
++    const apres = (await image(page, id))?.ajustements?.length ?? 0
++    j.cas('CP · ajustPhotoSansLot : ⌘Z rend aussi la liste de la photo', `${avant} op(s)`, { avant, apres }, apres === avant, { contrePreuve: true })
++  } finally {
++    await s.fermer()
++  }
++}
++
++/* ───────────────────────────── session S ───────────────────────────── */
++
++/** S : une ÉCRITURE DISQUE pendant le mode (un vol, un pagehide écrivent les objets
++ * qu'ils touchent), puis le rechargement : la photo revient avec sa liste ENGAGÉE,
++ * jamais l'aperçu (garde T8b-2, majeur). Base réelle (persistance active). */
++async function sessionS(j, base, tag, temoin) {
++  const tour = async (sab) => {
++    const s = await ouvrir({ base, w: W, h: H })
++    const { page } = s
++    try {
++      await frame(page, 6)
++      await vue(page, W / 2, H / 2, 1)
++      if (sab) await sabotage(page, sab)
++      // Un contenu NEUF par tour : la photo se retrouve par son EMPREINTE après le
++      // rechargement (les ids du document relu ne sont pas promis).
++      const g = Math.floor(Math.random() * 250)
++      const buf = png(32, 16, (x, y) => [...couleurDe(y * 32 + x).slice(0, 2), (couleurDe(y * 32 + x)[2] + g) & 255, 255], { alpha: false })
++      const id = await poser(page, buf, `s-${g}.png`, M_GRILLE, { filtre: 'net' })
++      const img = (await image(page, id)).img
++      await attendreReleve(page, id)
++      await page.evaluate(() => window.__encre.flushEcritures())
++      await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++      await page.evaluate(() => window.__encre.ajustRegler({ h: 60, s: 0, b: 0 }))
++      await attendreReleve(page, id)
++      await frame(page, 3)
++      // L'écriture forcée PENDANT le mode, puis le rechargement sans sortir du mode.
++      await page.evaluate((i) => window.__encre.ecrireTrait?.(i), id)
++      await dodo(1200)
++      await page.reload({ waitUntil: 'load' })
++      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
++      await frame(page, 6)
++      // Le document se recharge de la base en différé : la photo attendue ≤ 10 s.
++      const trouver = () => page.evaluate((im) => {
++        const s = window.__encre.strokes.find((x) => !x.deleted && x.forme === 'image' && x.img === im)
++        return s === undefined ? 'absente' : (s.ajustements ?? null)
++      }, img)
++      let relu = await trouver()
++      for (let k = 0; k < 50 && relu === 'absente'; k++) {
++        await dodo(200)
++        relu = await trouver()
++      }
++      return { relu }
++    } finally {
++      await s.fermer()
++    }
++  }
++  const r = await tour(null)
++  j.cas(`${tag} · S · écriture disque PENDANT l'aperçu puis rechargement : la photo revient SANS l'aperçu (liste engagée = aucune)`, 'null', r, r.relu === null)
++  if (!temoin) {
++    const c = await tour({ apercuDansLeDocument: true })
++    j.cas('CP · apercuDansLeDocument : rechargée, la photo revient sans l\'aperçu', 'null', c, c.relu === null, { contrePreuve: true })
++  }
++}
++
++/* ───────────────────────────── session P ───────────────────────────── */
++
++async function sessionP(j, base, tag) {
++  const s = await ouvrir({ base, w: W, h: H, query: '?seed=1' })
++  const { page } = s
++  try {
++    await frame(page, 6)
++    await vue(page, W / 2, H / 2, 1)
++    await page.evaluate(() => window.__encre.stack.addLayer())
++    const id = await poser(page, GRILLE, 'grille.png', M_GRILLE, { filtre: 'net' })
++    await attendreReleve(page, id)
++    await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++    const ouvert = (await ajust(page)).actif === true
++    await page.evaluate(() => window.__encre.ajustRegler({ h: 50, s: 0, b: 0 }))
++    await frame(page, 3)
++    await page.evaluate(() => window.__encre.ajustAppliquer?.())
++    await frame(page, 3)
++    const im = await image(page, id)
++    j.cas(`${tag} · P · un calque de photos SEULES : l'ajustement s'ouvre et s'applique`, 'ouvert · 1 op',
++      { ouvert, liste: im?.ajustements ?? null }, ouvert && im?.ajustements?.length === 1)
++  } finally {
++    await s.fermer()
++  }
++}
++
++/* ───────────────────────────── session R ───────────────────────────── */
++
++const importerDouze = (page) =>
++  page.evaluate(async () => {
++    const w = 4000
++    const h = 3000
++    const cv = new OffscreenCanvas(w, h)
++    const g = cv.getContext('2d')
++    const d = g.createImageData(w, h)
++    for (let y = 0; y < h; y++) {
++      for (let x = 0; x < w; x++) {
++        const k = (y * w + x) * 4
++        d.data[k] = (x * 7 + y) & 255
++        d.data[k + 1] = (y * 5 + (x >> 3)) & 255
++        d.data[k + 2] = (x ^ y) & 255
++        d.data[k + 3] = 255
++      }
++    }
++    g.putImageData(d, 0, 0)
++    const b = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.92 })
++    const b64 = await new Promise((ok) => {
++      const fr = new FileReader()
++      fr.onload = () => ok(String(fr.result).split(',')[1])
++      fr.readAsDataURL(b)
++    })
++    return window.__encre.images.importer(b64, 'douze-mpx.jpg', 'image/jpeg')
++  })
++
++async function sessionR(j, base, tag, temoin) {
++  const s = await ouvrir({ base, w: W, h: H, query: '?seed=1' })
++  const { page, cdp } = s
++  try {
++    await frame(page, 6)
++    await vue(page, 0, 0, 1)
++    const r = await importerDouze(page)
++    if (!r.ok) throw new Error('import 12 Mpx refusé : ' + r.raison)
++    const p = await page.evaluate((o) => window.__encre.poserImage(o), { img: r.img, m: [1, 0, -2000, 0, 1, -1500, 0, 0, 1] })
++    const id = p.id
++    const plein = await attendreReleve(page, id, 4000, 90000)
++    const pts = []
++    for (let a = 1; a <= 5; a++) for (let b = 1; b <= 3; b++) pts.push([(W * a) / 6 + 0.5, (H * b) / 4 + 0.5])
++    const tour = async (sab) => {
++      if (sab) await sabotage(page, sab)
++      try {
++        await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++        const t0 = Date.now()
++        await page.evaluate(() => window.__encre.ajustRegler({ h: 33, s: 0, b: 0 }))
++        // L'aperçu : sa première relève (temps de l'aperçu réduit), puis 3 s pour
++        // voir jusqu'où il monte — ≤ 512 tant qu'on n'a pas appliqué.
++        let apercu = null
++        for (let k = 0; k < 400; k++) {
++          const im = await image(page, id)
++          if (im?.niveauCle !== undefined && im.niveauMontre === im.niveauCle) {
++            apercu = { cote: im.niveauCote, ms: Date.now() - t0, coteMax: im.niveauCote }
++            break
++          }
++          await frame(page, 1)
++        }
++        const tm = Date.now()
++        while (apercu !== null && Date.now() - tm < 3000) {
++          await dodo(150)
++          const im = await image(page, id)
++          if (im.niveauMontre === im.niveauCle) apercu.coteMax = Math.max(apercu.coteMax, im.niveauCote)
++        }
++        // Les surcouches (toast, barre) masquées pour les captures : seule la toile compte.
++        await page.evaluate(() => {
++          const st = document.createElement('style')
++          st.id = 'banc-sans-surcouche'
++          st.textContent = '#ajust-barre, #toast { visibility: hidden !important; }'
++          document.head.append(st)
++        })
++        const avant = await ecranEn(page, pts)
++        const t1 = Date.now()
++        await page.evaluate(() => window.__encre.ajustAppliquer())
++        const vus = []
++        let fait = false
++        for (let k = 0; k < 300 && !fait; k++) {
++          vus.push(await ecranEn(page, pts))
++          const im = await image(page, id)
++          fait = im?.niveauCle !== undefined && im.niveauMontre === im.niveauCle && im.niveauCote >= 4000
++          if (Date.now() - t1 > 90000) break
++          await frame(page, 1)
++        }
++        const pleineMs = Date.now() - t1
++        await frame(page, 4)
++        const apres = await ecranEn(page, pts)
++        const egales = (a, b) => a.every((c, i) => c.join() === b[i].join())
++        const etrangeres = vus.filter((v) => !egales(v, avant) && !egales(v, apres)).length
++        await page.evaluate(() => document.getElementById('banc-sans-surcouche')?.remove())
++        return { apercu, pleine: { fait, ms: pleineMs }, captures: vus.length, etrangeres }
++      } finally {
++        if (sab) await sabotage(page, Object.fromEntries(Object.keys(sab).map((k) => [k, false])))
++      }
++    }
++    const t = await tour(null)
++    j.cas(`${tag} · R · 12 Mpx : l'aperçu cuit à ≤ 512 px, « Appliquer » monte au plein sans trou — temps MESURÉS`, 'aperçu ≤ 512 · plein 4 000 · 0 capture étrangère',
++      { prealable: plein.ok, ...t }, plein.ok && t.apercu !== null && t.apercu.coteMax <= 512 && t.pleine.fait && t.etrangeres === 0)
++    if (!temoin) {
++      await page.keyboard.press('Meta+z')
++      await attendreReleve(page, id, 4000, 90000)
++      const c = await tour({ apercuPleineResolution: true })
++      j.cas('CP · apercuPleineResolution : l\'aperçu cuit à ≤ 512 px', '≤ 512', c.apercu, c.apercu !== null && c.apercu.coteMax <= 512, { contrePreuve: true })
++    }
++    // D : DIX CRANS dans la même frame (un glissé rapide) — l'aperçu ne suit que le
++    // dernier : UNE cuisson d'aperçu haute (512) menée au bout, aucune pour les autres.
++    // Puis dix crans une frame sur deux : MESURÉ (faites, annulées) — sur une machine
++    // rapide, chaque aperçu de 512 finit avant le cran suivant, rien à annuler.
++    const c0 = await page.evaluate(() => window.__encre.imagesRendu().cuisson ?? null)
++    await page.evaluate(() => {
++      const E = window.__encre
++      E.ajustOuvrir('hsb')
++      for (let k = 0; k < 10; k++) E.ajustRegler({ h: 10 + k * 7, s: 0, b: 0 })
++    })
++    const relD = await attendreReleve(page, id, 1, 60000)
++    await dodo(500)
++    const c1 = await page.evaluate(() => window.__encre.imagesRendu().cuisson ?? null)
++    const d = c0 === null || c1 === null ? null : { faitesHautes: c1.faitesHautes - c0.faitesHautes, annulees: c1.annulees - c0.annulees, h: (await image(page, id))?.apercu?.at(-1)?.h ?? null }
++    await page.evaluate(() => window.__encre.ajustAnnuler())
++    await attendreReleve(page, id, 1, 60000)
++    j.cas(`${tag} · D · dix crans dans une frame : l'aperçu ne cuit que le DERNIER (une cuisson haute)`, '1 cuisson haute · h = 73',
++      { releve: relD.ok, ...d }, relD.ok && d !== null && d.faitesHautes === 1 && d.h === 73)
++    const c2 = await page.evaluate(() => window.__encre.imagesRendu().cuisson ?? null)
++    await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++    for (let k = 0; k < 10; k++) {
++      await page.evaluate((h) => window.__encre.ajustRegler({ h, s: 0, b: 0 }), 15 + k * 7)
++      await frame(page, 2)
++    }
++    await attendreReleve(page, id, 1, 60000)
++    await dodo(500)
++    const c3 = await page.evaluate(() => window.__encre.imagesRendu().cuisson ?? null)
++    await page.evaluate(() => window.__encre.ajustAnnuler())
++    j.cas(`${tag} · D′ · dix crans une frame sur deux : cuissons d'aperçu faites / annulées (MESURE)`, 'mesure déclarée',
++      c2 === null || c3 === null ? null : { faites: c3.faites - c2.faites, annulees: c3.annulees - c2.annulees }, c2 !== null && c3 !== null)
++  } finally {
++    await s.fermer()
++  }
++}
++
++/* ───────────────────────────── session M ───────────────────────────── */
++
++async function sessionM(j, base, tag) {
++  const s = await ouvrir({ base, w: W, h: H, query: '?seed=8000' })
++  const { page, cdp } = s
++  try {
++    await frame(page, 6)
++    const couvrir = async () => {
++      await vue(page, 0, 0, 0.05)
++      for (let k = 0; k < 120; k++) {
++        await dodo(250)
++        if (await page.evaluate(() => window.__encre.stack.chunksCaches && window.__encre.tiles.coverageComplete)) break
++      }
++      await frame(page, 6)
++    }
++    /** Un glissé de ~2 s (120 crans), frames lues par rAF ; cuissons de tuiles comptées. */
++    const mesure = async () => {
++      await page.evaluate(() => window.__encre.ajustOuvrir('hsb'))
++      await page.evaluate(() => {
++        const m = (window.__bancM = { dts: [], fin: false })
++        let t = performance.now()
++        const tic = (n) => {
++          m.dts.push(n - t)
++          t = n
++          if (!m.fin) requestAnimationFrame(tic)
++        }
++        requestAnimationFrame(tic)
++      })
++      const cu0 = await page.evaluate(() => window.__encre.tiles.cuissons)
++      await glisser(cdp, 300, 900, 760, 120)
++      await frame(page, 4)
++      const cu1 = await page.evaluate(() => window.__encre.tiles.cuissons)
++      const m = await page.evaluate(() => {
++        const x = window.__bancM
++        x.fin = true
++        const d = x.dts.slice(2).sort((a, b) => a - b)
++        return { n: d.length, mediane: +d[Math.floor(d.length / 2)].toFixed(1), max: +d[d.length - 1].toFixed(1) }
++      })
++      // PRÉMISSE : les photos suivaient bien l'aperçu (une liste posée en mémoire).
++      const enApercu = await page.evaluate(() => {
++        const E = window.__encre
++        return E.strokes.filter((x) => !x.deleted && x.forme === 'image' && (E.image(x.id).apercu ?? x.ajustements) !== null).length
++      })
++      await page.evaluate(() => window.__encre.ajustAnnuler())
++      await frame(page, 4)
++      return { ...m, cuissonsTuiles: cu1 - cu0, enApercu }
++    }
++    // SANS photos d'abord : le même calque d'encre (8 000 traits), le même glissé.
++    await couvrir()
++    const sans = await mesure()
++    // Puis dix photos de 1 200 × 800 posées sur ce calque, en vue dense.
++    for (let k = 0; k < 10; k++) {
++      const buf = png(1200, 800, (x, y) => [(x * 3 + k * 20) & 255, (y * 2) & 255, (k * 25) & 255, 255], { alpha: false })
++      await poser(page, buf, `m${k}.png`, [4, 0, -24000 + (k % 5) * 10000, 0, 4, -8000 + Math.floor(k / 5) * 6000, 0, 0, 1])
++    }
++    await couvrir()
++    const avec = await mesure()
++    j.cas(`${tag} · M · vue dense, glissé de 2 s : frames AVEC photos contre SANS (médiane, max) ; 0 cuisson de tuile due aux photos`, 'médiane +≤ 2 ms · cuissons comme sans',
++      { avec, sans }, avec.enApercu === 10 && avec.mediane - sans.mediane <= 2 && avec.cuissonsTuiles <= sans.cuissonsTuiles)
++  } finally {
++    await s.fermer()
++  }
++}
++
++async function jouerSur(j, base, tag, temoin) {
++  if (SESSIONS.includes('A')) {
++    await sessionA(j, base, tag, temoin)
++    if (!temoin) await sessionCP(j, base)
++  }
++  if (SESSIONS.includes('P')) await sessionP(j, base, tag)
++  if (SESSIONS.includes('S')) await sessionS(j, base, tag, temoin)
++  if (SESSIONS.includes('R')) await sessionR(j, base, tag, temoin)
++  if (SESSIONS.includes('M')) await sessionM(j, base, tag)
++}
++
++await jouer('banc:image-ajust-geste — image-T8b-2, le menu Ajustements sur les photos', async (j) => {
++  await jouerSur(j, URL_TESTE, 'patch', false)
++})
++if (URL_TEMOIN !== null) {
++  await jouer('banc:image-ajust-geste — TÉMOIN (doit être ROUGE)', async (j) => {
++    await jouerSur(j, URL_TEMOIN, 'témoin', true)
++  })
++}
+diff --git a/docs/calque-image/spec.md b/docs/calque-image/spec.md
+index 26dd25b..ed5ca02 100644
+--- a/docs/calque-image/spec.md
++++ b/docs/calque-image/spec.md
+@@ -123,7 +123,7 @@ une texture dans un calque où l'on peint déjà (§ 10, Q1).
+ | Warp, Liquify | V2 (maillage déformant l'image) | chantiers P5 |
+ | Ciseaux, cutter, lame | ignorent les images, refus nommé (n°124) | idem aplats |
+ | Recolorer | refus nommé ; « Désaturer / Atténuer » sont au menu de l'image (§ 7.1) | une photo n'a pas UNE couleur |
+-| Ajustements de couleur (Teinte/Sat./Lum., Balance, Courbes, Carte de dégradé…) | **décision du 08/11 (image-T8b), révisée le même jour** : appliqués EXACTEMENT aux images, **exact au bit, CUIT DANS LE NIVEAU** — les niveaux d'une photo ajustée sont cuits dans le Worker du décodeur, texel par texel sur l'alpha droit avant la prémultiplication, par les formules mêmes de l'encre (`ajust-pur.ts`, une seule écriture, n°66 ; Courbes et Carte de dégradé par une LUT), une fois par liste ; le shader de la photo n'ajuste rien (un programme unique, aucune ALU par fragment, et l'ajustement porte sur la couleur du texel, pas sur un mélange déjà filtré). La résidence et ses niveaux portent une CLEF (empreinte + identité de la liste) ; l'ancien niveau reste affiché jusqu'à l'arrivée du neuf (jamais de trou ni de fondu) ; l'export, les tuiles et les vignettes passent par ces niveaux. Oracle sur 512 couleurs : écart NUL, HSB compris. Une liste d'au plus 8 opérations par photo, au-delà refus nommé et « Pixelliser » (T9). L'aperçu en direct (T8b-2) : cuisson à niveau réduit (≤ 512 px) pendant le glissé, pleine au relâché. Remplace la matrice approchée, le refus des Courbes, puis l'ajustement par fragment (±2/255 en HSB) d'abord écrits ici | règle d'exactitude du 30/09 : jamais d'effet partiel muet |
++| Ajustements de couleur (Teinte/Sat./Lum., Balance, Courbes, Carte de dégradé…) | **décision du 08/11 (image-T8b), révisée le même jour** : appliqués EXACTEMENT aux images, **exact au bit, CUIT DANS LE NIVEAU** — les niveaux d'une photo ajustée sont cuits dans le Worker du décodeur, texel par texel sur l'alpha droit avant la prémultiplication, par les formules mêmes de l'encre (`ajust-pur.ts`, une seule écriture, n°66 ; Courbes et Carte de dégradé par une LUT), une fois par liste ; le shader de la photo n'ajuste rien (un programme unique, aucune ALU par fragment, et l'ajustement porte sur la couleur du texel, pas sur un mélange déjà filtré). La résidence et ses niveaux portent une CLEF (empreinte + identité de la liste) ; l'ancien niveau reste affiché jusqu'à l'arrivée du neuf (jamais de trou ni de fondu) ; l'export, les tuiles et les vignettes passent par ces niveaux. Oracle sur 512 couleurs : écart NUL, HSB compris. Une liste d'au plus 8 opérations par photo, au-delà refus nommé et « Pixelliser » (T9). **Le geste (image-T8b-2)** : le menu Ajustements (HSB, Balance, Inverser, Courbes, Carte de dégradé) agit sur les photos du calque comme sur son encre — aperçu de près pendant le réglage, cuit à niveau RÉDUIT (≤ 512 px, la dernière demande seulement, les intermédiaires annulés) ; « Appliquer » AJOUTE une opération à chaque photo (un pas d'annulation avec l'encre) et la pleine résolution vient à l'engagement ; Échap rend la liste d'ouverture ; en vue dense, l'aperçu reste invisible jusqu'à « Appliquer », comme l'encre ; une photo verrouillée est laissée et comptée, une photo à 8 opérations est laissée et nommée (« Pixelliser »). Remplace la matrice approchée, le refus des Courbes, puis l'ajustement par fragment (±2/255 en HSB) d'abord écrits ici | règle d'exactitude du 30/09 : jamais d'effet partiel muet |
+ | Effets raster de calque (flou, bruit…) | gratuits de près (la passe lit le calque entier) ; absents au champ lointain comme pour l'encre (mur n°2) | `passeFx`, `layers.ts` |
+ | Alpha Lock du calque | on peint sur la photo seulement là où elle est opaque | blend `alpha-lock` sur la cible du calque (de près) ; stencil en tuile (§ 4.3) |
+ | Écrêtage | une photo écrêtée sur une forme, ou un calque écrêté sur une photo : gratuits de près | `clipTex` = le calque de base rendu |
+@@ -819,6 +819,9 @@ T4 n'attend pas D3′, et D3′ réutilise `dessinerImage`.
+ L'aperçu en direct des ajustements (image-T8b) est mesuré ; « geler la tuile pendant le glissé » est pré-validé si la
+ mesure l'exige. Révisé le 08/11 : de près, l'aperçu pendant le glissé est une cuisson à niveau RÉDUIT (≤ 512 px, au
+ Worker, la dernière demande seulement), la pleine résolution vient à l'engagement (image-T8b-2).
++Décisions du lead pour image-T8b-2 (08/11) : en vue dense, l'aperçu reste invisible jusqu'à « Appliquer », comme
++l'encre ; chaque « Appliquer » AJOUTE une opération (pas de fusion de deux HSB : elle changerait l'arrondi) ; une
++photo à 8 opérations est laissée et nommée, le reste du calque s'ajuste.
+ 
+ **Papier masqué** (image-T8a, garde) : « Atténuer » vise TOUJOURS la couleur du papier du document, même caché — un
+ export PNG à fond transparent montre donc la photo atténuée teintée du papier. Décision du lead (08/11), comme Procreate
+diff --git a/package.json b/package.json
+index 002f4c8..33ca1bc 100644
+--- a/package.json
++++ b/package.json
+@@ -198,6 +198,7 @@
+     "banc:image-couleur": "node bancs/banc-image-couleur.mjs",
+     "banc:image-pastille": "node bancs/banc-image-pastille.mjs",
+     "banc:image-ajustements": "node bancs/banc-image-ajustements.mjs",
++    "banc:image-ajust-geste": "node bancs/banc-image-ajust-geste.mjs",
+     "banc:image-orientation-forme": "node bancs/banc-image-orientation-forme.mjs",
+     "banc:image-lointain": "node bancs/banc-image-lointain.mjs",
+     "banc:avertissements-pixi": "node bancs/banc-avertissements-pixi.mjs",
+diff --git a/src/ajust-pur.ts b/src/ajust-pur.ts
+index 2d6ae2c..df81cec 100644
+--- a/src/ajust-pur.ts
++++ b/src/ajust-pur.ts
+@@ -215,7 +215,13 @@ export function poidsPlage(clef: string, l01: number): number {
+  */
+ export function equilibrerRgb(rgb: number, r: Reglage): number {
+   if (balanceNeutre(r)) return rgb
+-  return equilibrerValeurs(rgb, CLES_BALANCE.map((k) => lire(r, k)))
++  return equilibrerValeurs(rgb, valeursBalance(r))
++}
++
++/** Les neuf valeurs d'un réglage de balance, dans l'ordre axes × plages — celui de
++ * l'op `balance` d'une photo (image-T8b-2, le menu les pose telles quelles). */
++export function valeursBalance(r: Reglage): number[] {
++  return CLES_BALANCE.map((k) => lire(r, k))
+ }
+ 
+ /** Le CORPS de `equilibrerRgb`, sur les neuf VALEURS dans l'ordre axes × plages
+diff --git a/src/ajust.ts b/src/ajust.ts
+index 0d9f37f..b1cb7e6 100644
+--- a/src/ajust.ts
++++ b/src/ajust.ts
+@@ -5,11 +5,11 @@ import type { MasqueTrait } from './fx'
+ import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
+ import {
+   AXES, ONGLETS_BALANCE, ajusterRgb, balanceNeutre, equilibrerRgb, hsbNeutre, indexLuma, inverserRgb, lire, poidsPlage,
+-  type AjustOngletDef, type Reglage,
++  valeursBalance, type AjustOngletDef, type Reglage,
+ } from './ajust-pur'
+ import { pressionDe } from './pressure'
+ import { togglePopover } from './tools'
+-import { estBoutGomme } from './types'
++import { estBoutGomme, type OpPhoto } from './types'
+ 
+ /**
+  * VAGUE 9 — LE MENU AJUSTEMENTS ET SES EFFETS DE COULEUR.
+@@ -1420,8 +1420,11 @@ export interface AjustCible {
+    * y passe comme les autres — il n'y a donc rien à écarter, et annoncer
+    * « n verrouillés ignorés » y serait un indicateur qui ment (leçon n°83). */
+   verrouilles: number
+-  /** Images exclues de la correction couleur, comptées par le même parcours. */
++  /** Images exclues de la correction couleur, comptées par le même parcours —
++   * depuis image-T8b-2 : les photos qui portent DÉJÀ 8 opérations (le plafond). */
+   imagesIgnorees?: number
++  /** Photos du calque qui SUIVENT l'ajustement (image-T8b-2) — voie V. */
++  photos?: number
+ }
+ 
+ export interface AjustHote {
+@@ -1559,6 +1562,14 @@ export interface AjustHote {
+    * des ressources.
+    */
+   ferme(cible: AjustCible, engage: boolean): void
++  /**
++   * L'APERÇU DES PHOTOS (image-T8b-2) : l'opération que le réglage courant
++   * appliquerait (`ajustOpPhoto`), ou `null` (neutre, Aperçu maintenu) — l'hôte
++   * pose EN MÉMOIRE la liste d'ouverture de chaque photo plus cette opération ;
++   * comme `peindre` : ni tuile, ni disque, ni pas. Appelé au plus une fois par
++   * frame (`ajustTick`), jamais par cran.
++   */
++  apercuPhotos(op: OpPhoto | null): void
+ }
+ 
+ // ═══════════════ l'état du mode ═══════════════
+@@ -1593,6 +1604,9 @@ let onglet = ''
+  * prochain effet sans neutre héritera de la même garantie sans y penser.
+  */
+ let identite = false
++/** Le réglage a changé depuis le dernier aperçu des photos (image-T8b-2) : posé par
++ * `generation`, soldé par `ajustTick` — une liste neuve par FRAME, pas par cran. */
++let photosSales = false
+ 
+ /**
+  * VOIE R — le réglage ENGAGÉ du calque à l'entrée du mode, ou `null` hors d'un
+@@ -1778,6 +1792,59 @@ function couleurDe(base: number): number {
+   return out
+ }
+ 
++/**
++ * L'OPÉRATION DE PHOTO que le réglage courant appliquerait (image-T8b-2) — la
++ * MÊME fonction que l'encre, dite en données (`OpPhoto`) pour la cuisson des
++ * photos : HSB et Balance par leurs valeurs, Inverser, les Courbes en une LUT par
++ * canal COMPOSÉE avec la courbe Gamma (`r[g[x]]`, exactement `courberRgb`), la
++ * Carte de dégradé en sa LUT par luminance (exactement `mapperRgb`). `null` :
++ * aucun mode, la voie R, l'identité (Aperçu maintenu, sortie), ou un réglage
++ * NEUTRE — rien n'est ajouté à la liste d'une photo (pas d'opération vide).
++ */
++export function ajustOpPhoto(): OpPhoto | null {
++  if (!actif || identite) return null
++  const d = def()
++  if (d.voie !== 'V' || d.neutre(reglage)) return null
++  switch (effet) {
++    case 'hsb':
++      return { g: 'hsb', h: lire(reglage, 'h'), s: lire(reglage, 's'), b: lire(reglage, 'b') }
++    case 'balance':
++      return { g: 'balance', v: valeursBalance(reglage) }
++    case 'invert':
++      return { g: 'inverser' }
++    case 'curves': {
++      const g = luts.gamma!
++      const lut = new Array<number>(768)
++      for (let x = 0; x < 256; x++) {
++        lut[x] = luts.r![g[x]!]!
++        lut[256 + x] = luts.v![g[x]!]!
++        lut[512 + x] = luts.b![g[x]!]!
++      }
++      return { g: 'lut-canaux', lut }
++    }
++    case 'gradient': {
++      const lut = new Array<number>(768)
++      for (let x = 0; x < 256; x++) {
++        const c = lutDegrade[x]!
++        lut[x] = (c >> 16) & 255
++        lut[256 + x] = (c >> 8) & 255
++        lut[512 + x] = c & 255
++      }
++      return { g: 'lut-luma', lut }
++    }
++    default:
++      return null
++  }
++}
++
++/** La couleur que le réglage COURANT donne à `rgb` — la fonction de l'encre (banc :
++ * l'oracle des photos). Hors mode, ou en identité : `rgb`. */
++export function ajustCouleur(rgb: number): number {
++  if (!actif || identite) return rgb
++  const d = def()
++  return d.voie === 'V' ? d.couleur(rgb, reglage) : rgb
++}
++
+ /**
+  * Nouvelle génération : le réglage a changé.
+  *
+@@ -1804,6 +1871,7 @@ function generation(): void {
+   curVisible = 0
+   curReste = 0
+   lectureSale = true
++  photosSales = true
+ }
+ 
+ /**
+@@ -1914,6 +1982,10 @@ export function ajustPasseEnCours(): boolean {
+  */
+ export function ajustTick(budgetMs: number): void {
+   if (!actif) return
++  if (photosSales) {
++    photosSales = false
++    if ((cible?.photos ?? 0) > 0) hote?.apercuPhotos(ajustOpPhoto())
++  }
+   majDisque()
+   // A34 : zoomer barre ouverte change ce que vaut À L'ÉCRAN un canal écran,
+   // sans toucher au réglage. Une comparaison par frame (`Object.is` : un NaN
+@@ -2215,9 +2287,10 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
+     const nom = document.getElementById('ajust-calque')
+     if (nom !== null) nom.textContent = `Calque « ${c.nom} »`
+     poserLectures(porteeEl, [
+-      `${c.nbTraits} trait(s)`,
++      `${c.nbTraits} trait(s)${(c.photos ?? 0) > 0 ? ` · ${c.photos} photo(s)` : ''}`,
+       ...(c.verrouilles > 0 ? [`⚠ ${c.verrouilles} verrouillés ignorés · déverrouille pour inclure`] : []),
+-      ...((c.imagesIgnorees ?? 0) > 0 ? [`⚠ ${c.imagesIgnorees} image(s) ignorée(s) · utilise un effet`] : []),
++      // Le PLAFOND des photos (image-T8b-2) : nommé, avec la sortie.
++      ...((c.imagesIgnorees ?? 0) > 0 ? [`⚠ ${c.imagesIgnorees} photo(s) à 8 ajustements laissée(s) · « Pixelliser » (bientôt) pour continuer`] : []),
+       ...(voieR() !== null ? ['Calque entier'] : []),
+     ])
+   }
+diff --git a/src/images/rendu.ts b/src/images/rendu.ts
+index aa1c339..b2e34d8 100644
+--- a/src/images/rendu.ts
++++ b/src/images/rendu.ts
+@@ -628,6 +628,13 @@ export interface EntreeResidence {
+    * l'hôte, `evincerHaut`), sa vignette reste.
+    */
+   gardee: boolean
++  /**
++   * LE CÔTÉ PLAFOND de ses demandes (image-T8b-2) : une clef d'APERÇU (la liste du
++   * glissé dans le menu Ajustements) ne demande jamais plus de 512 — une cuisson
++   * courte par cran ; `Infinity` sinon. Posé par l'hôte à chaque lecture de la
++   * clef ; l'engagement le lève, et la passe monte alors au niveau plein.
++   */
++  coteMax: number
+   readonly w: number
+   readonly h: number
+   /** Le niveau AFFICHÉ (`null` tant que la vignette n'est pas arrivée) : la
+@@ -772,7 +779,7 @@ export class ResidenceImages {
+     let e = this.entrees.get(cle)
+     if (e === undefined) {
+       e = {
+-        cle, img, ops, cuisson: 0, gardee: false, w, h, niveau: null, vignette: null, demande: 0, voulu: 0, echec: false, plafond: Infinity,
++        cle, img, ops, cuisson: 0, gardee: false, coteMax: Infinity, w, h, niveau: null, vignette: null, demande: 0, voulu: 0, echec: false, plafond: Infinity,
+         enAttente: null, vignetteEnAttente: null, reserve: 0, vueFrame: -1, borneEpoque: -1, borneVoulu: 0, abandonnee: false,
+       }
+       this.entrees.set(cle, e)
+@@ -891,6 +898,8 @@ export class ResidenceImages {
+       this.vues.push(e)
+     }
+     let c = coteNiveau(e.w, e.h, besoin)
++    // Une clef d'aperçu (image-T8b-2) ne monte pas au-delà de son plafond.
++    if (c > e.coteMax) c = coteNiveau(e.w, e.h, e.coteMax)
+     // BORNÉ sous le plafond d'échec (B1, garde passe 2 c) : un 4 096 qui échoue
+     // n'interdit pas le 2 048 jamais essayé — le plus petit côté de la suite qui
+     // couvre la moitié du plafond, toujours strictement sous lui (les côtés
+diff --git a/src/main.ts b/src/main.ts
+index 841dea0..f849e70 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -449,6 +449,8 @@ import {
+   ajustCourbe,
+   ajustDegrade,
+   ajustOnglet,
++  ajustOpPhoto,
++  ajustCouleur,
+   ajustRegler,
+   ajustSaisir,
+   ajustSousMode,
+@@ -583,7 +585,7 @@ import {
+ import { exactSelfTest, type SabotageExact } from './exact'
+ import {
+   estBoutGomme, estOutilCoupe, estOutilSelection, genreInattendu,
+-  type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, type OpPhoto, ajustementsLus, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
++  type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, type OpPhoto, AJUSTEMENTS_MAX, ajustementsLus, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
+ } from './types'
+ import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
+ import { evaluer as evaluerDegrade, normaliserDegrade, repereDepuisAB, type EtendueDegrade, type FormeDegrade, type PeintureDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
+@@ -1790,6 +1792,16 @@ const sabotageImage = {
+   ajustSansReleve: false,
+   /** image-T8b (⌘Z) : la clef quittée n'est pas gardée — l'annulation recuit. */
+   ajustSansGarde: false,
++  /** image-T8b-2 : Échap / « Annuler » ne rendent pas aux photos leur liste d'ouverture. */
++  ajustPhotoSansAnnulation: false,
++  /** image-T8b-2 : « Appliquer » ne pousse que le pas de l'encre (la photo hors du lot). */
++  ajustPhotoSansLot: false,
++  /** image-T8b-2 : une photo à 8 opérations reçoit quand même la 9ᵉ. */
++  ajustPhotoSansPlafond: false,
++  /** image-T8b-2 : l'aperçu cuit le niveau PLEIN (aucun plafond de 512). */
++  apercuPleineResolution: false,
++  /** image-T8b-2 (garde, majeur) : l'aperçu mute `s.ajustements`, le champ persisté. */
++  apercuDansLeDocument: false,
+   /** image-T8b (garde) : aucun plafond aux niveaux hauts des gardées. */
+   ajustSansPlafondGardees: false,
+   /** image-T8b (garde) : une clef délaissée n'annule pas sa cuisson en route. */
+@@ -1975,6 +1987,24 @@ const cleGardee = new WeakMap<ImageRec, string>()
+ const gardeesHautes: string[] = []
+ const GARDEES_HAUTES = 2
+ const clesDelaissees: string[] = []
++/**
++ * L'APERÇU DES PHOTOS DANS LE MENU AJUSTEMENTS (image-T8b-2), en tête de module
++ * (lu par la passe des images et par l'hôte de la coquille, n°11) :
++ * `ajustPhotos` / `ajustPhotosBase` — les photos de la cible et leur liste
++ * d'OUVERTURE ; `listesApercu` — les listes posées par l'aperçu ; `clesApercu` —
++ * leurs clefs de niveau : cuites à `APERCU_COTE` au plus, jamais gardées, sans
++ * vignette de calque ni tuile tant qu'on n'a pas appliqué.
++ */
++let ajustPhotos: ImageRec[] = []
++let ajustPhotosBase: (readonly OpPhoto[] | null)[] = []
++const listesApercu = new WeakSet<readonly OpPhoto[]>()
++/** LA LISTE D'APERÇU de chaque photo (garde T8b-2, majeur) — À CÔTÉ du document :
++ * `s.ajustements`, le champ persisté et exporté, ne porte JAMAIS un aperçu ; une
++ * écriture disque pendant le mode (vol, pagehide, rebasage) n'y trouve que la liste
++ * engagée. Lue par la clef de niveau (`listeMontree`), effacée à la sortie du mode. */
++const apercus = new WeakMap<ImageRec, readonly OpPhoto[]>()
++const clesApercu = new Set<string>()
++const APERCU_COTE = 512
+ /**
+  * L'INSTANT DE LA DERNIÈRE ENTRÉE (`pointer*`, `wheel`), en ms — la bascule d'un
+  * niveau d'image attend 200 ms de calme (garde T3a, B3-bis) : une molette ou un
+@@ -3292,7 +3322,8 @@ function rendreImages(capture = false): void {
+     // relève d'une liste d'ajustements — l'ancien niveau jusqu'à l'arrivée du neuf,
+     // et la relève se fait ICI, avant la pose. La capture montre la VOULUE : un
+     // export ne sort jamais l'ancienne liste (il prépare ce qui lui manque, T7).
+-    const ev = entreeVoulue(s)
++    // Une CAPTURE pendant un aperçu prend la liste ENGAGÉE (garde T8b-2).
++    const ev = capture && apercus.has(s) ? entreeEngagee(s) : entreeVoulue(s)
+     const e = capture ? ev : entreeMontree(s, ev)
+     if (!capture && e === ev) releverImage(s, ev)
+     // PHOTO MANQUANTE (original absent du magasin, ou illisible) : le damier gris
+@@ -3424,11 +3455,18 @@ function niveauImageTuile(s: ImageRec): NiveauImageTuile | null {
+  * bit —, l'empreinte et l'identité de sa liste sinon : une liste, une suite de
+  * niveaux CUITS au Worker. Contre-preuve `ajustSansRecuisson` : la liste ignorée.
+  */
++/** La liste que les niveaux de `s` MONTRENT : son aperçu s'il en a un, sinon la
++ * liste engagée (image-T8b-2). */
++function listeMontree(s: ImageRec): readonly OpPhoto[] | null {
++  return apercus.get(s) ?? s.ajustements
++}
++
+ function cleNiveau(s: ImageRec): string {
+-  const l = sabotageImage.ajustSansRecuisson ? null : s.ajustements
++  const l = sabotageImage.ajustSansRecuisson ? null : listeMontree(s)
+   const c = clesNiveau.get(s)
+   if (c !== undefined && c.l === l) return c.cle
+   const cle = l === null ? s.img : `${s.img}#a${numeroAjustements(l)}`
++  if (l !== null && listesApercu.has(l)) clesApercu.add(cle)
+   // LA CLEF VOULUE CHANGE avant d'avoir été montrée (deux listes de suite, ⌘Z
+   // pendant la cuisson) : l'ancienne voulue n'est portée par rien — délaissée,
+   // sans quoi son niveau en route se téléverserait pour personne.
+@@ -3439,12 +3477,31 @@ function cleNiveau(s: ImageRec): string {
+ 
+ /** La liste que les niveaux de `s` CUISENT (celle de sa clef) — `null` : aucune. */
+ function opsNiveau(s: ImageRec): readonly OpPhoto[] | null {
+-  return cleNiveau(s) === s.img ? null : s.ajustements
++  return cleNiveau(s) === s.img ? null : listeMontree(s)
++}
++
++/** La liste ENGAGÉE que cuisent les exports (image-T8b-2) — jamais un aperçu. */
++function opsEngagees(s: ImageRec): readonly OpPhoto[] | null {
++  return sabotageImage.ajustSansRecuisson ? null : s.ajustements
++}
++
++/** L'entrée de la liste ENGAGÉE de `s` — celle d'une CAPTURE pendant un aperçu
++ * (export, vignette de galerie : garde T8b-2, mineur 1). Sa clef calculée sans
++ * toucher au cache de `cleNiveau` (qui délaisserait la clef d'aperçu voulue). */
++function entreeEngagee(s: ImageRec): EntreeResidence {
++  const l = opsEngagees(s)
++  const cle = l === null ? s.img : `${s.img}#a${numeroAjustements(l)}`
++  return residenceOuverte().entree(cle, s.img, s.w, s.h, l)
+ }
+ 
+ /** L'entrée VOULUE de `s` : celle de sa clef, créée au besoin avec sa liste. */
+ function entreeVoulue(s: ImageRec): EntreeResidence {
+-  return residenceOuverte().entree(cleNiveau(s), s.img, s.w, s.h, opsNiveau(s))
++  const cle = cleNiveau(s)
++  const e = residenceOuverte().entree(cle, s.img, s.w, s.h, opsNiveau(s))
++  // L'APERÇU cuit à niveau RÉDUIT (image-T8b-2) ; l'engagement lève le plafond.
++  // Contre-preuve `apercuPleineResolution`.
++  e.coteMax = clesApercu.has(cle) && !sabotageImage.apercuPleineResolution ? APERCU_COTE : Infinity
++  return e
+ }
+ 
+ /**
+@@ -3475,6 +3532,19 @@ function releverImage(s: ImageRec, ev: EntreeResidence): void {
+   if (avant === ev.cle) return
+   cleMontree.set(s, ev.cle)
+   if (avant === undefined) return
++  const apercu = clesApercu.has(ev.cle)
++  // UNE CLEF D'APERÇU QUITTÉE (image-T8b-2) n'est jamais gardée — un cran de
++  // glissé n'est pas un état que ⌘Z rendra : délaissée, la gardée reste celle
++  // d'avant le menu (la liste d'ouverture, qu'Échap et ⌘Z retrouvent tout de suite).
++  if (clesApercu.has(avant)) {
++    clesDelaissees.push(avant)
++    if (ev.niveau !== null) maillesImages.get(s)?.lier(ev.niveau.source)
++    if (!apercu) {
++      stack.touch(s.layerId)
++      if ((s.nd ?? 0) === 0) tiles.imageArrivee(s, ev.echec ? Infinity : (ev.niveau?.cote ?? 0))
++    }
++    return
++  }
+   // L'ANCIENNE CLEF EST GARDÉE (une seule par photo) : le ⌘Z qui y revient la
+   // retrouve résidente et relève dans la frame, sans recuisson — Procreate annule
+   // instantanément. C'est la gardée d'avant qui est délaissée (sauf si on y revient).
+@@ -3501,6 +3571,8 @@ function releverImage(s: ImageRec, ev: EntreeResidence): void {
+     while (gardeesHautes.length > GARDEES_HAUTES && !sabotageImage.ajustSansPlafondGardees) res.evincerHaut(gardeesHautes.shift()!)
+   }
+   if (ev.niveau !== null) maillesImages.get(s)?.lier(ev.niveau.source)
++  // Un aperçu ne touche ni la vignette du calque ni les tuiles (arbitrage 5).
++  if (apercu) return
+   stack.touch(s.layerId)
+   if ((s.nd ?? 0) === 0) tiles.imageArrivee(s, ev.echec ? Infinity : (ev.niveau?.cote ?? 0))
+ }
+@@ -3521,7 +3593,10 @@ function oublierDelaissees(): void {
+   const res = residenceImages
+   for (let i = 0; i < clesDelaissees.length; i++) {
+     const cle = clesDelaissees[i]!
+-    if (res !== null && !clePortee(cle)) res.oublier(cle)
++    if (res !== null && !clePortee(cle)) {
++      res.oublier(cle)
++      clesApercu.delete(cle)
++    }
+   }
+   clesDelaissees.length = 0
+ }
+@@ -3718,6 +3793,7 @@ function viderImagesRendu(): void {
+   abandonsDifferes.length = 0
+   clesDelaissees.length = 0
+   gardeesHautes.length = 0
++  clesApercu.clear()
+   residenceImages?.vider()
+   majCompositeImages()
+ }
+@@ -3740,6 +3816,8 @@ function niveauImageArrive(cle: string): void {
+     const e = entreeMontree(s, entreeVoulue(s))
+     const n = e.niveau
+     if (n !== null) maillesImages.get(s)?.lier(n.source)
++    // Un niveau d'APERÇU (image-T8b-2) ne touche ni la vignette ni les tuiles.
++    if (clesApercu.has(cle)) continue
+     stack.touch(s.layerId)
+     // CHAMP LOINTAIN (T4) : une tuile qui l'a écrite plus petite se recuit une
+     // fois, en place (`TileField.imageArrivee`) ; une arrivée plus petite (éviction,
+@@ -24912,6 +24990,23 @@ function poserCouleurs(ids: readonly number[], couleurs: readonly (CouleurImage
+   camera.dirty = true
+ }
+ 
++/** Deux opérations de photo égales en VALEUR (image-T8b-2 : la liste d'aperçu
++ * reprise à l'engagement porte-t-elle l'opération qu'on applique ?). */
++function memeOpPhoto(a: OpPhoto, b: OpPhoto): boolean {
++  if (a.g !== b.g) return false
++  switch (a.g) {
++    case 'hsb':
++      return b.g === 'hsb' && a.h === b.h && a.s === b.s && a.b === b.b
++    case 'inverser':
++      return true
++    case 'balance':
++      return b.g === 'balance' && a.v.length === b.v.length && a.v.every((x, i) => x === b.v[i])
++    case 'lut-canaux':
++    case 'lut-luma':
++      return (b.g === 'lut-canaux' || b.g === 'lut-luma') && a.lut.length === b.lut.length && a.lut.every((x, i) => x === b.lut[i])
++  }
++}
++
+ /** L'ÉCRIVAIN des ajustements de photos (image-T8b) — le motif de `poserCouleurs` :
+  * le document, le disque, la recuisson DOUCE des tuiles, la vignette. */
+ function poserAjustements(ids: readonly number[], listes: readonly (readonly OpPhoto[] | null)[]): void {
+@@ -37775,13 +37870,22 @@ installAjust({
+     }
+     const liste: number[] = []
+     let verrouilles = 0
+-    /** Les IMAGES du calque (calque-image T2) : pas recolorées (T8, matrice de
+-     * couleur) — comptées et DITES, jamais un effet partiel muet (règle du 30/09). */
+-    let images = 0
++    /**
++     * LES PHOTOS DU CALQUE (image-T8b-2) SUIVENT l'ajustement : chacune recevra
++     * une opération de plus (son aperçu de près pendant le réglage, l'opération à
++     * « Appliquer »). Une photo VERROUILLÉE est laissée et comptée avec les traits
++     * verrouillés ; une photo qui porte DÉJÀ 8 opérations (le plafond) est laissée
++     * et NOMMÉE — « Pixelliser » la rendra ajustable (T9). Jamais un effet
++     * partiel muet (règle du 30/09).
++     */
++    const photos: ImageRec[] = []
++    let pleines = 0
+     for (const s of strokes) {
+       if (s.layerId !== layerId || s.deleted || s.erase) continue
+       if (voie === 'V' && s.forme === 'image') {
+-        images++
++        if (estVerrouille(s)) verrouilles++
++        else if ((s.ajustements?.length ?? 0) >= AJUSTEMENTS_MAX && !sabotageImage.ajustPhotoSansPlafond) pleines++
++        else photos.push(s)
+         continue
+       }
+       // Un trait VERROUILLÉ ne se recolore pas (voie V) — mais il se rend, donc
+@@ -37789,23 +37893,25 @@ installAjust({
+       // La portée d'un flou est le calque composé, pas une liste de traits
+       // modifiables : l'écarter ici aurait fait refuser un flou à un calque
+       // entièrement verrouillé, qui peut parfaitement en recevoir un.
+-      if (voie === 'V' && s.locked === true) {
++      if (voie === 'V' && estVerrouille(s)) {
+         verrouilles++
+         continue
+       }
+       liste.push(s.id)
+     }
+-    if (liste.length === 0) {
++    if (liste.length === 0 && photos.length === 0) {
+       toast(
+-        verrouilles > 0
+-          ? `« ${rec.name} » : ses ${verrouilles} traits sont verrouillés — rien à ajuster`
+-          : images > 0
+-            ? `« ${rec.name} » ne porte que des images — leur ajustement de couleur viendra plus tard`
++        pleines > 0
++          ? `« ${rec.name} » : ${pleines > 1 ? `ses ${pleines} photos ont` : 'sa photo a'} déjà 8 ajustements — « Pixelliser » (bientôt) ${pleines > 1 ? 'les rendra ajustables' : 'la rendra ajustable'}`
++          : verrouilles > 0
++            ? `« ${rec.name} » : ses ${verrouilles} objets sont verrouillés — rien à ajuster`
+             : `« ${rec.name} » n’a aucune encre à ajuster`,
+       )
+       return null
+     }
+-    if (images > 0) toast(`${images} image${images > 1 ? 's' : ''} de « ${rec.name} » ne ${images > 1 ? 'seront' : 'sera'} pas ${images > 1 ? 'ajustées' : 'ajustée'} — leur ajustement de couleur viendra plus tard`)
++    if (pleines > 0) toast(`${pleines} photo${pleines > 1 ? 's' : ''} de « ${rec.name} » ${pleines > 1 ? 'ont' : 'a'} déjà 8 ajustements — ${pleines > 1 ? 'laissées' : 'laissée'} telle${pleines > 1 ? 's' : ''} quelle${pleines > 1 ? 's' : ''} ; « Pixelliser » (bientôt) pour continuer`)
++    ajustPhotos = photos
++    ajustPhotosBase = photos.map((s) => s.ajustements)
+     const ids = new Uint32Array(liste)
+     const base = new Uint32Array(liste.length)
+     for (let i = 0; i < liste.length; i++) {
+@@ -37823,7 +37929,7 @@ installAjust({
+     ajustEcrits = persist.traitsEcrits
+     ajustCuissons = tiles.cuissons
+     ajustMasqueBase = instantaneMasque(layerId)
+-    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles, imagesIgnorees: images }
++    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles, imagesIgnorees: pleines, photos: photos.length }
+   },
+   /** Une lecture de la vue par TRANCHE, pas une par trait. Les deux membres de
+    * chaque comparaison sont en unités MONDE (bbox d'encre du trait contre bornes
+@@ -38052,8 +38158,13 @@ installAjust({
+     // `engager` a déjà fait le tour (tuiles, disque, vignette) : il ne reste
+     // que le relâchement des ressources.
+     if (!engage) {
++      // LES PHOTOS rendues à leur liste d'OUVERTURE (image-T8b-2), au bit : les
++      // mêmes objets, donc les mêmes clefs — la gardée est relevée sans cuisson.
++      // Contre-preuve `ajustPhotoSansAnnulation`.
++      if (!sabotageImage.ajustPhotoSansAnnulation) for (const s of ajustPhotos) apercus.delete(s)
+       if (ajustEcrits !== persist.traitsEcrits) {
+         for (let i = 0; i < c.ids.length; i++) persist.markDirtyQuiet(c.ids[i]!)
++        for (const s of ajustPhotos) persist.markDirtyQuiet(s.id)
+         persist.schedulePending()
+       }
+       if (ajustCuissons !== tiles.cuissons) {
+@@ -38061,8 +38172,8 @@ installAjust({
+         let y0 = Infinity
+         let x1 = -Infinity
+         let y1 = -Infinity
+-        for (let i = 0; i < c.ids.length; i++) {
+-          const s = strokes[c.ids[i]!]
++        for (let i = 0; i < c.ids.length + ajustPhotos.length; i++) {
++          const s = i < c.ids.length ? strokes[c.ids[i]!] : ajustPhotos[i - c.ids.length]
+           if (s === undefined) continue
+           if (s.wx0 < x0) x0 = s.wx0
+           if (s.wy0 < y0) y0 = s.wy0
+@@ -38112,6 +38223,16 @@ installAjust({
+     }
+     ajustMasqueBase = null
+     ajustMasquePousse = false
++    // Les clefs d'aperçu que plus aucune photo ne MONTRE sortent du registre ; les
++    // montrées encore (la relève vers la liste engagée n'a pas eu lieu) en sortent à
++    // leur oubli (`oublierDelaissees`) — sans quoi la relève les rendrait gardables.
++    for (const k of clesApercu) {
++      let montree = false
++      for (const s of ajustPhotos) if (cleMontree.get(s) === k) montree = true
++      if (!montree) clesApercu.delete(k)
++    }
++    ajustPhotos = []
++    ajustPhotosBase = []
+     // Le mémo hexadécimal a avalé une couleur par cran de glissement et par
+     // encre de la cible : sur un glissement de bout en bout, des milliers
+     // d'entrées qui ne resserviront jamais. Il est re-semé par `cible` à chaque
+@@ -38132,12 +38253,63 @@ installAjust({
+     // resterait tel quel. Sans changement, il ne fait QUE peindre : ni tuile, ni
+     // disque, ni pas d'annulation.
+     peindreCouleurs(c.layerId, c.ids, apres, c.ids.length, change)
+-    if (!change) {
++    // LES PHOTOS (image-T8b-2) : chaque « Appliquer » AJOUTE une opération à la
++    // liste d'ouverture. La liste de l'aperçu est REPRISE quand elle porte déjà
++    // cette opération — sa clef garde son niveau d'aperçu (512) affiché pendant
++    // que la passe monte au niveau plein : jamais de trou.
++    const op = ajustOpPhoto()
++    const pids: number[] = []
++    const avant: (readonly OpPhoto[] | null)[] = []
++    const apresL: (readonly OpPhoto[] | null)[] = []
++    if (op !== null) {
++      for (let k = 0; k < ajustPhotos.length; k++) {
++        const s = ajustPhotos[k]!
++        if (s.deleted) continue
++        const base = ajustPhotosBase[k] ?? null
++        const cur = apercus.get(s) ?? null
++        const reprise = cur !== null && listesApercu.has(cur) && cur.length === (base?.length ?? 0) + 1 && memeOpPhoto(cur[cur.length - 1]!, op)
++        const l = reprise ? cur : [...(base ?? []), op]
++        // La clef de cette liste n'est plus un aperçu : plafond levé, gardable.
++        listesApercu.delete(l)
++        clesApercu.delete(cleNiveau(s))
++        pids.push(s.id)
++        avant.push(base)
++        apresL.push(l)
++      }
++    }
++    for (const s of ajustPhotos) apercus.delete(s)
++    if (pids.length > 0) poserAjustements(pids, apresL)
++    if (!change && pids.length === 0) {
+       toast('Réglages neutres — aucune couleur ne change, rien n’a été appliqué')
+       return
+     }
+-    history.push({ type: 'recolor', ids: c.ids, before: c.base, after: apres })
+-    toast(`${c.ids.length} trait${c.ids.length > 1 ? 's' : ''} recoloré${c.ids.length > 1 ? 's' : ''} — ⌘Z pour annuler`)
++    // UN pas : l'encre et les photos ensemble (`batch`). Contre-preuve
++    // `ajustPhotoSansLot` : l'encre seule.
++    const ops: HistoryOp[] = []
++    if (change) ops.push({ type: 'recolor', ids: c.ids, before: c.base, after: apres })
++    if (pids.length > 0 && !sabotageImage.ajustPhotoSansLot) ops.push({ type: 'image-ajust', ids: pids, before: avant, after: apresL })
++    if (ops.length > 0) history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
++    const traits = change ? `${c.ids.length} trait${c.ids.length > 1 ? 's' : ''} recoloré${c.ids.length > 1 ? 's' : ''}` : ''
++    const ph = pids.length > 0 ? `${pids.length} photo${pids.length > 1 ? 's' : ''} ajustée${pids.length > 1 ? 's' : ''}` : ''
++    toast(`${[traits, ph].filter((x) => x !== '').join(' · ')} — ⌘Z pour annuler`)
++  },
++  apercuPhotos: (op) => {
++    for (let k = 0; k < ajustPhotos.length; k++) {
++      const s = ajustPhotos[k]!
++      if (s.deleted) continue
++      const base = ajustPhotosBase[k] ?? null
++      if (op === null) {
++        apercus.delete(s)
++        if (sabotageImage.apercuDansLeDocument) s.ajustements = base
++        continue
++      }
++      const l: readonly OpPhoto[] = [...(base ?? []), op]
++      listesApercu.add(l)
++      apercus.set(s, l)
++      // Contre-preuve (garde T8b-2, majeur) : l'aperçu écrit dans le DOCUMENT.
++      if (sabotageImage.apercuDansLeDocument) s.ajustements = l
++    }
++    camera.dirty = true
+   },
+ })
+ 
+@@ -39141,7 +39313,7 @@ async function preparerUnePhoto(
+   // lecture GPU d'un bloc).
+   if (f === null) return `Export refusé : l'original de « ${nom} » est introuvable`
+   const [nw, nh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
+-  const n = await magasin.niveau(s.img, nw, nh, false, opsNiveau(s))
++  const n = await magasin.niveau(s.img, nw, nh, false, opsEngagees(s))
+   if (n === null || n === 'annulee') return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
+   const repos = await attendreReposExport(echeance, abandons, epoque)
+   if (repos !== null) return repos
+@@ -39217,7 +39389,7 @@ async function preparerUnePhotoPdf(
+     const f = magasin.fiche(s.img)
+     if (f === null) return `Export refusé : l'original de « ${nom} » est introuvable`
+     const [nw, nh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
+-    const n = await magasin.niveau(s.img, nw, nh, false, opsNiveau(s))
++    const n = await magasin.niveau(s.img, nw, nh, false, opsEngagees(s))
+     if (n === null || n === 'annulee') return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
+     const repos = await attendreReposExport(echeance, abandons, epoque)
+     if (repos !== null) return repos
+@@ -43081,6 +43253,8 @@ app.ticker.add(
+    * mesure alors le coût TOTAL de la repeinte, pas ce qu'une tranche en a fait. */
+   ajustFinir: () => ajustFinir(),
+   ajustAppliquer: () => fermerAjust(true),
++  /** L'ORACLE des photos (image-T8b-2) : la fonction de l'encre pour le réglage courant. */
++  ajustCouleur: (rgb: number) => ajustCouleur(rgb),
+   ajustAnnuler: () => fermerAjust(false),
+   /**
+    * EMPREINTE des couleurs de document de la cible (ou du calque actif quand
+@@ -43819,6 +43993,12 @@ app.ticker.add(
+    * banc de persistance paierait 800 ms d'incertitude avant de relire le
+    * disque. Passe par `flushNow`, le MÊME chemin que la bascule de document. */
+   flushEcritures: () => persist.flushNow(),
++  /** Une ÉCRITURE forcée du trait `id` sur le disque (banc image-T8b-2 : un vol, un
++   * pagehide pendant le mode Ajustements écrivent les objets qu'ils touchent). */
++  ecrireTrait: (id: number) => {
++    persist.markDirty(id)
++    return persist.flushNow()
++  },
+   /**
+    * LE CROCHET DE BANC DU POT DE PEINTURE (T2) — pose un APLAT, faute d'outil
+    * (l'outil est T4). Il passe par le SEUL jumeau de naissance (`addAplat`) et
+@@ -44335,6 +44515,7 @@ app.ticker.add(
+       niveauCle: cleNiveau(s),
+       niveauMontre: cleMontree.get(s) ?? null,
+       niveauGarde: cleGardee.get(s) ?? null,
++      apercu: apercus.get(s) ?? null,
+       niveauCote: residenceImages?.existante(cleMontree.get(s) ?? '')?.niveau?.cote ?? 0,
+       locked: s.locked === true,
+       groupId: s.groupId ?? null,

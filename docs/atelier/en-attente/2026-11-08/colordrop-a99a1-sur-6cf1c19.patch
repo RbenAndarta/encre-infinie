@@ -1,0 +1,969 @@
+diff --git a/bancs/banc-a99-invalidation.mjs b/bancs/banc-a99-invalidation.mjs
+new file mode 100644
+index 0000000..adf5dda
+--- /dev/null
++++ b/bancs/banc-a99-invalidation.mjs
+@@ -0,0 +1,99 @@
++/**
++ * banc:a99-invalidation — A99 a1 : une invalidation de tuiles ne touche que les
++ * tuiles de SON nœud.
++ *
++ * Avant a1, les 33 appels de `tiles.invalidate` passaient la bbox d'un objet
++ * (unités de SON nœud, ×2³² par étage) à la grille de la RACINE : un trait posé
++ * dans un étage faisait tomber des tuiles racine SANS RAPPORT — celles dont la
++ * grille recoupait ses coordonnées de nœud lues comme des coordonnées de racine —
++ * et abandonnait la cuisson en cours (n°50, constat A99).
++ *
++ *  P.  PRÉMISSE : à la racine, 3 600 aplats autour de (3 800, 0) — `farMode`, les
++ *      tuiles cuisent et restent en cache ; on plonge dans un étage, les tuiles
++ *      racine y sont toujours (cache LRU).
++ *  N.  Un aplat posé dans l'étage à (3 800, 0) EN UNITÉS DU NŒUD : l'appel compte
++ *      (+1 invalidation) mais aucune tuile racine ne tombe.
++ *  I.  L'INSTRUMENT : un aplat posé à la RACINE au même endroit fait tomber des
++ *      tuiles racine (le compte en cache sait baisser).
++ *  CP. `a99Sabotage({ndIgnore})` — l'avant-a1, la bbox lue comme de la racine :
++ *      l'oracle de N doit tomber.
++ *
++ * `A99_MODE=legacy` : `?legacy=1`. Jamais 5173 ni 4180.
++ */
++import { frame, jouer, ouvrir } from './harnais.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL
++if (!URL_TESTE || /:(5173|4180)\b/.test(URL_TESTE)) {
++  console.error('banc:a99-invalidation — ENCRE_URL requis, jamais 5173 ni 4180')
++  process.exit(2)
++}
++const W = 1280
++const H = 800
++const dodo = (ms) => new Promise((r) => setTimeout(r, ms))
++const mode = process.env.A99_MODE === 'legacy' ? '&legacy=1' : ''
++
++await jouer(`banc:a99-invalidation — une invalidation ne touche que les tuiles de son nœud (${process.env.A99_MODE ?? 'direct'})`, async (j) => {
++  for (const cp of [false, true]) {
++    const { page, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, query: '?seed=1' + mode })
++    try {
++      await frame(page, 6)
++      // P — la racine DENSE autour de (3 800, 0)
++      await page.evaluate(() => window.__encre.teleporter(0, 3800, 0, 1.164))
++      await frame(page, 6)
++      const poses = await page.evaluate(() => {
++        let ok = 0
++        for (let k = 0; k < 3600; k++) {
++          const x = (k % 60) * 1.6 - 48
++          const y = Math.floor(k / 60) * 1.6 - 48
++          if (window.__encre.poserAplat({ anneaux: [x, y, x + 1.4, y, x + 1.4, y + 1.4, x, y + 1.4], couleur: '#2a9d3a', ici: true }).ok) ok++
++        }
++        return ok
++      })
++      for (let i = 0; i < 40; i++) await frame(page, 2)
++      await dodo(600) // les fondus d'apparition : des ms RÉELLES (n°47)
++      await frame(page, 10)
++      const racine = await page.evaluate(() => ({ t: window.__encre.tuiles(), far: window.__encre.voisinsMontes().farMode }))
++      // plonger dans un étage, un peu à côté (l'ancre de l'étage n'est pas la vue racine)
++      await page.evaluate(() => window.__encre.teleporter(0, 3456.789, 123.25, 5e9))
++      await frame(page, 10)
++      const nd = await page.evaluate(() => window.__encre.camera.node)
++      await page.evaluate((n) => window.__encre.teleporter(n, 3800, 0, 1.164), nd)
++      await frame(page, 10)
++      const avant = await page.evaluate(() => window.__encre.tuiles())
++      const tag = cp ? ' (sous la CP « ndIgnore »)' : ''
++      j.cas(`prémisse · P${tag} : la racine dense a des tuiles, toujours en cache depuis l'étage`,
++        '3 600 posés · farMode · tuiles racine > 0 avant et après la plongée',
++        { poses, farRacine: racine.far, enCacheRacine: racine.t.enCache, nd, enCacheEtage: avant.enCache },
++        poses === 3600 && racine.far === true && racine.t.enCache[0] > 0 && nd > 0 && avant.enCache[0] > 0)
++      if (cp) await page.evaluate(() => window.__encre.a99Sabotage({ ndIgnore: true }))
++      try {
++        // N — un aplat dans l'ÉTAGE, à (3 800, 0) en unités du nœud
++        const r = await page.evaluate(() => window.__encre.poserAplat({ anneaux: [0, 0, 1, 0, 1, 1, 0, 1], couleur: '#ff00ff', ici: true }))
++        await frame(page, 4)
++        const apres = await page.evaluate(() => window.__encre.tuiles())
++        const oracle = apres.invalidations === avant.invalidations + 1 && apres.enCache[0] === avant.enCache[0]
++        const mesure = { pose: r, invalidations: `${avant.invalidations} → ${apres.invalidations}`, enCache: `${avant.enCache} → ${apres.enCache}`, abandons: `${avant.jobsAbandonnes} → ${apres.jobsAbandonnes}` }
++        if (!cp) {
++          j.cas('N · un aplat posé dans l’ÉTAGE invalide (+1 appel) sans faire tomber AUCUNE tuile racine',
++            '+1 invalidation · tuiles racine inchangées', mesure, r.ok === true && oracle)
++        } else {
++          j.cas('CP · N : la bbox lue comme de la racine (l’avant-a1) — l’oracle « aucune tuile racine ne tombe » doit tomber',
++            'tuiles racine inchangées', mesure, oracle, { contrePreuve: true })
++        }
++      } finally {
++        if (cp) await page.evaluate(() => window.__encre.a99Sabotage({}))
++      }
++      if (!cp) {
++        // I — l'INSTRUMENT : une bbox RACINE au même endroit fait tomber des tuiles
++        const av = await page.evaluate(() => window.__encre.tuiles())
++        const r2 = await page.evaluate(() => window.__encre.poserAplat({ anneaux: [0, 0, 1, 0, 1, 1, 0, 1], ox: 3800, oy: 0, drawZoom: 1, couleur: '#ff00ff' }))
++        await frame(page, 4)
++        const ap = await page.evaluate(() => window.__encre.tuiles())
++        j.cas('I · l’instrument : un aplat posé à la RACINE au même endroit fait tomber des tuiles racine',
++          'tuiles racine en baisse', { pose: r2, enCache: `${av.enCache} → ${ap.enCache}` }, r2.ok === true && ap.enCache[0] < av.enCache[0])
++      }
++    } finally {
++      await fermer()
++    }
++  }
++})
+diff --git a/docs/atelier/constats.md b/docs/atelier/constats.md
+index bf5cf1f..661ff42 100644
+--- a/docs/atelier/constats.md
++++ b/docs/atelier/constats.md
+@@ -195,5 +195,5 @@ proposer) · A83 · A85 · A86 (2)-(4) · ~~A39 · soupçon~~ (réglé le 06/11,
+ | A95 | 07/11 | agent a39 (banc coupe-cout) | **OUVERT — MAJEUR** — le tri du lasso (classique comme coupe exacte) ne voit pas un trait dont aucun POINT du tracé n'est près du lasso : un lasso posé au milieu d'un long segment (ligne QuickShape, trait rapide à points espacés) ne sélectionne rien | non vérifié au rendu | banc : ligne à 2-3 points, lasso au milieu d'un segment loin des points → le trait doit être pris |
+ | A97 | 08/11 | agent colordrop (T9b, `banc:colordrop` V) | **OUVERT — MAJEUR** — ce qui est né dans un ÉTAGE (nœud descendant) DISPARAÎT d'un coup au dézoom qui fait remonter la caméra à l'ancêtre : `noeudsActifs` ne rend que la caméra et ses ancêtres, jamais ses descendants. Mesuré : un cercle tracé dans l'étage à ×3·10⁸ (hystérésis, sous ×2³² après une plongée à ×5·10⁹), 88 px à l'écran, puis un dézoom ×0,8 → la caméra remonte à la racine (×2,4·10⁸) → 0 px d'encre (traits ET aplats). Hors ColorDrop. Le cas 9 du rapport T2b-2 (« à la racine, l'encre profonde ne se voit plus ») le couvrait pour une encre SOUS le pixel, pas pour une encre de 88 px | vérifié au rendu (captures headless) — **Rendu corrigé par A97a/A97b** (nœuds voisins vivants : enfants directs et FRÈRES) ; **DETTE A97-dense** : `farMode` ne lit que la chaîne (les tuiles ne cuisent que la racine), donc un voisin trop dense pour ce qui reste du plafond (vue dense remontée au-dessus d'un étage dense, frère dense) n'est pas rendu tant que la caméra n'y redescend pas — et il est CACHÉ de la même façon dans les trois modes (0 px, jamais les chunks d'une visite passée ; décision du lead) ; les PIOCHES (gomme, sélection, ColorDrop) en A97c | `banc:colordrop` V (V3, rouge connu `dette: 'A97'`) ; piste : rendre aussi, depuis l'ancêtre, les descendants dont l'étendue écran dépasse un seuil (ou retarder la remontée tant qu'ils sont visibles) |
+ | A98 | 08/11 | agent a89b (G3b, mesure `scratchpad/a89b/precision-zone.mjs`) | **OUVERT — DETTE (mineur au ressenti, commun à TOUS les aplats)** — la géométrie d'un aplat (`AplatRec.anneaux`) est en Float32 : précision RELATIVE à l'origine du repère de l'aplat, erreur ≈ E·Z·2⁻²⁴ px à l'écran au bord lointain (E = étendue de la zone, Z = zoom de lecture). Mesuré : frontière de 1 024 unités posée à ×1, relue à ×10⁶ sur le bord opposé à l'appui → ~31 px ; près de l'appui → ~1,8 px. Aucun repère unique en f32 ne tient ±1 px partout (30 bits requis pour E = 10³, Z = 10⁶). Touche le dégradé G3b (cibles Sélection/Aplat) ET le pot de peinture (ColorDrop). Décision du lead (08/11) : repère à l'appui (exact là où l'on regarde en posant), dette nommée. Remède : géométrie d'aplat en f64, ou zone découpée en morceaux à origines locales (chantier « géométrie exacte de l'aplat », rattaché à ColorDrop T9). |
+-| A99 | 08/11 | agent colordrop (en route vers A97b, mesuré headless au NU d6b079b et au patch, mode direct) | **OUVERT — MAJEUR** — un étage PROFOND dense, vu depuis LUI-MÊME, devient un écran VIDE. `?seed=1`, nœud 1 à ×5·10⁹, zoom local 1,164 : 3 000 aplats → 1 800 px visibles ; 3 600 aplats → densité > MAX_MOUNTED, `farMode` passe à vrai → 0 px. Cause : les tuiles du champ lointain ne cuisent que la RACINE ; le relais lointain d'un nœud profond n'existe pas (le perf compte 15-17 ms de « tiles » par frame dépensées pour rien). Même racine que la dette A97-dense, mais pour la caméra elle-même : quiconque peint dense en profondeur voit tout disparaître. Remède à concevoir : tuiles du champ lointain PAR NŒUD (repère du nœud de la caméra), ou plafond de montage relevé pour le nœud caméra seul en attendant. |
++| A99 | 08/11 | agent colordrop (en route vers A97b, mesuré headless au NU d6b079b et au patch, mode direct) | **OUVERT — MAJEUR** — un étage PROFOND dense, vu depuis LUI-MÊME, devient un écran VIDE. `?seed=1`, nœud 1 à ×5·10⁹, zoom local 1,164 : 3 000 aplats → 1 800 px visibles ; 3 600 aplats → densité > MAX_MOUNTED, `farMode` passe à vrai → 0 px. Cause : les tuiles du champ lointain ne cuisent que la RACINE ; le relais lointain d'un nœud profond n'existe pas (le perf compte 15-17 ms de « tiles » par frame dépensées pour rien). Même racine que la dette A97-dense, mais pour la caméra elle-même : quiconque peint dense en profondeur voit tout disparaître. Remède DÉCIDÉ (lead, 08/11 ; conception `docs/zoom-profond.md` § 6.5 bis) : tuiles du champ lointain PAR NŒUD, dans le repère du nœud de la caméra, sans palliatif — a1 plomberie inerte, a2 le rendu (ancêtres COUVRANTS cuits à leur rang, traversants en chunks au-dessus, limite nommée « bord de lavis ancien dessus »), a2b les traversants cuits dans la tuile (découpe f64, arête exacte), a3 vol / capture / export ; A97-dense reste en dette. **a1 FAIT** : `TileField.invalidate(nd, …)` à `nd` OBLIGATOIRE — ferme le défaut d'unités LATENT (n°50) des 33 sites qui passaient la bbox d'un trait de nœud (unités de SON nœud) à la grille de la racine : des tuiles racine sans rapport tombaient et la cuisson en cours était abandonnée ; les lots (recoloration, sélection à cheval, façade) invalident une union PAR NŒUD ; `nd` dans la clé (racine inchangée au bit) et le job ; le rite d'origine flottante → `clear(0)`. |
+ | A100 | 08/11 | agent t4 (en traquant un faux rouge de T8b-1, banc:image-lointain § 2) | **OUVERT — MAJEUR (machine lente)** — après un TÉLÉPORT depuis le champ lointain vers une vue proche (×8), la vue reste VIDE (papier : ni encre, ni aplat, ni photo) alors que la pose est juste, `auRepos` vrai, `chunksCaches` faux, composite actif, aucune exception, et que le moteur travaille (layout, tessellation, bufferData). D'ordinaire elle apparaît 0,5 à 1,5 s après (462-745 ms mesurés) ; une fois (feb867f, CPU freiné ×3) elle n'était PAS apparue au bout de 60 s : un état BLOQUÉ existe. Reproducteur déterministe : CPU de la page freiné ×6 (`Emulation.setCPUThrottlingRate`), sur d6b079b comme sur 3537597 — antérieur à T8b-1 ; sous charge 20-30 sans frein, rouge par intermittence (les « 16 KO » de image-lointain § 2). Pistes : remontée des calques composés après `setFarHidden(false)`, file de montage (même les mailles de photo manquent). Traque confiée à t4 après T8b-2. |
+diff --git a/docs/zoom-profond.md b/docs/zoom-profond.md
+index cc20477..15da012 100644
+--- a/docs/zoom-profond.md
++++ b/docs/zoom-profond.md
+@@ -947,6 +947,52 @@ couvrante — 0 px du voisin à l'export ; contre-preuve « écartés non caché
+   devenu chaîne (ou l'inverse) au milieu d'un geste — rester dans le nœud du
+   début du geste, ou basculer : à DÉCIDER explicitement, avec un banc.
+ 
++### 6.5 bis A99 — le champ lointain d'un nœud (tuiles PAR NŒUD)
++
++**Le constat** (A99, majeur) : un étage profond DENSE, vu depuis lui-même, est un
++écran vide. `farMode` y bascule (la densité de la chaîne dépasse `MAX_MOUNTED`), mais
++il n'existe qu'UN `TileField`, construit sur l'index de la RACINE, posé sur la pose
++caméra composée vers la racine : il cuit du papier, se déclare couvrant, et
++`setFarHidden` éteint les chunks du nœud.
++
++**Les décisions** (lead, 08/11) — tuiles PAR NŒUD, dans le repère du nœud de la
++caméra, sans palliatif (le plafond relevé déplacerait le mur au prix de ~1 ms de
++`refreshVisible` par millier d'objets visibles, à chaque frame de pan) :
++- **a1, plomberie INERTE** (fait) — voir plus bas ;
++- **a2, le rendu** : `update` dans la vue du nœud caméra et `indexFor(nd)` ; les
++  tuiles restent À PLAT (tous calques, opacité pré-mélangée, fusion approximée en
++  Normal — vague3 § 1.7) et sous toute la pile, fond papier gardé. Les ANCÊTRES qui
++  COUVRENT la tuile y sont cuits en aplat plein à leur rang (exact) ; ceux dont un
++  bord TRAVERSE la vue restent en chunks, au-dessus. **Limite nommée** : un bord de
++  lavis plus ANCIEN que l'encre du nœud passe au-dessus d'elle (⌛ au banc R1) — les
++  passer DESSOUS exigerait de sortir leurs champs de la pile ou une passe composite
++  de plus par frame en vue dense, refusé sur l'Air ;
++- **a2b** : les traversants cuits DANS la tuile, géométrie découpée au rectangle de
++  la tuile en f64 avant f32, bord rendu par le MÊME évaluateur que les chunks
++  (arête exacte, § 6.6) ; banc de bascule chunks ↔ tuile (≤ 2/255, aucune frontière
++  qui saute) et coût mesuré — prohibitif sur l'Air : on garde la limite, consignée ;
++- **a3** : vol (visée dans le nœud d'arrivée), capture, export ;
++- **A97-dense reste en dette** (hors a3).
++
++**a1 — ce qui est en place.**
++- `TileField.invalidate(nd, …)`, `nd` OBLIGATOIRE : une bbox est dans les unités de
++  SON nœud ; elle n'invalide que les tuiles de ce nœud, et seule la racine prévient
++  les tuiles de calque (D3′a, racine seulement). Ferme le défaut d'unités LATENT
++  (n°50) des 33 sites d'appel, qui passaient la bbox d'un trait de nœud à la grille
++  de la racine (tuiles sans rapport tombées, cuisson en cours abandonnée). Le
++  compteur `invalidations` compte toujours tous les appels.
++- Les LOTS invalident une union PAR NŒUD (`unionTuiles` : recoloration, collage et
++  glissement d'une sélection à cheval ; l'emprise d'un pas de la façade porte son
++  `nd`) — à la racine seule, l'appel unique d'avant.
++- `nd` dans la clé (`cleTuile` : la clé racine est inchangée, au bit) et dans le job ;
++  `TileField.ndVue` (le nœud servi) vaut toujours 0 en a1.
++- `clear(nd?)` : total comme avant ; `clear(0)` pour le RITE d'origine flottante, qui
++  ne déplace que la grille de la racine (A90 translate `(ox, oy)` des enfants, pas
++  leur encre).
++- **R2 vérifié** : ColorDrop ne lit AUCUN pixel rendu — son lot est rastérisé au
++  Worker depuis les POINTS du document (`remplissage/noyau.ts`, `LotSource`) ; les
++  tuiles ne le concernent pas.
++
+ ### 6.6 2b — les arêtes anciennes en arithmétique EXACTE
+ 
+ **Où ça vit** : au CPU, **au moment du ré-ancrage de la phase 1** (donc une fois
+diff --git a/package.json b/package.json
+index 002f4c8..3e153cf 100644
+--- a/package.json
++++ b/package.json
+@@ -83,6 +83,7 @@
+     "banc:gomme-regle": "node bancs/banc-gomme-regle.mjs",
+     "banc:ordre-champs": "node bancs/banc-ordre-champs.mjs",
+     "banc:a97-remontee": "node bancs/banc-a97-remontee.mjs",
++    "banc:a99-invalidation": "node bancs/banc-a99-invalidation.mjs",
+     "banc:tuiles-indices": "node bancs/banc-tuiles-indices.mjs",
+     "banc:retour-noeud": "node bancs/banc-retour-noeud.mjs",
+     "banc:gomme-stylet": "node bancs/banc-gomme-stylet.mjs",
+diff --git a/src/api/commandes/dessin.ts b/src/api/commandes/dessin.ts
+index 179f6c0..83939d8 100644
+--- a/src/api/commandes/dessin.ts
++++ b/src/api/commandes/dessin.ts
+@@ -136,13 +136,36 @@ type ChampNombre = {
+  * reste vide tant que dure le lot. Une fois par pas, la cuisson perd une frame
+  * par pas et reprend.
+  */
+-interface Emprise { wx0: number; wy0: number; wx1: number; wy1: number; vide: boolean }
++interface Emprise { wx0: number; wy0: number; wx1: number; wy1: number; vide: boolean; nd: number }
+ function empriseVide(): Emprise {
+-  return { wx0: Infinity, wy0: Infinity, wx1: -Infinity, wy1: -Infinity, vide: true }
++  return { wx0: Infinity, wy0: Infinity, wx1: -Infinity, wy1: -Infinity, vide: true, nd: 0 }
+ }
++/**
++ * ⚠️ UNE EMPRISE, UN NŒUD (A99 a1) : ses bornes sont dans les unités du nœud de
++ * naissance, et l'union de deux nœuds ne veut rien dire (n°50). Les traits d'un
++ * pas naissent tous dans le nœud du repère de la requête ; un trait d'un AUTRE
++ * nœud (jamais vu) fait d'abord vider l'emprise courante — une invalidation de
++ * plus, jamais une union fausse.
++ */
+ function etendreEmprise(e: Emprise, hote: ApiHote, id: number): void {
+   const s = hote.strokes[id]
+   if (s === undefined) return
++  const nd = s.nd ?? 0
++  if (!e.vide && nd !== e.nd) {
++    // de l'ENTRETIEN, comme au `finally` de `dessin.chemins` : il se journalise
++    // et se tait, jamais il ne remplace l'erreur du travail
++    try {
++      hote.rafraichirEmprise({ wx0: e.wx0, wy0: e.wy0, wx1: e.wx1, wy1: e.wy1, nd: e.nd, layerId: s.layerId })
++    } catch (entretien) {
++      console.warn('[encre] dessin : invalidation d’emprise en échec (changement de nœud dans un pas)', entretien)
++    }
++    e.wx0 = Infinity
++    e.wy0 = Infinity
++    e.wx1 = -Infinity
++    e.wy1 = -Infinity
++    e.vide = true
++  }
++  e.nd = nd
+   if (s.wx0 < e.wx0) e.wx0 = s.wx0
+   if (s.wy0 < e.wy0) e.wy0 = s.wy0
+   if (s.wx1 > e.wx1) e.wx1 = s.wx1
+@@ -715,7 +738,7 @@ export function commandesDessin(
+                 // UNE fois par pas, jamais par trait — voir `Emprise`.
+                 if (!emprise.vide) {
+                   hote.rafraichirEmprise({
+-                    wx0: emprise.wx0, wy0: emprise.wy0, wx1: emprise.wx1, wy1: emprise.wy1, layerId,
++                    wx0: emprise.wx0, wy0: emprise.wy0, wx1: emprise.wx1, wy1: emprise.wy1, nd: emprise.nd, layerId,
+                   })
+                 }
+               } catch (entretien) {
+@@ -1123,7 +1146,7 @@ export function commandesDessin(
+           try {
+             const s = hote.strokes[id]
+             if (s !== undefined) {
+-              hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, layerId })
++              hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, nd: s.nd ?? 0, layerId })
+             }
+           } catch (entretien) {
+             console.warn('[encre] dessin.primitive : invalidation d’emprise en échec', entretien)
+@@ -1348,7 +1371,7 @@ export function commandesDessin(
+         compteurs.trait()
+         const s = hote.strokes[id]
+         if (s !== undefined) {
+-          hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, layerId })
++          hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, nd: s.nd ?? 0, layerId })
+         }
+         hote.repeindre()
+         return { id, opId }
+diff --git a/src/api/hote.ts b/src/api/hote.ts
+index dcdb281..fff2fd8 100644
+--- a/src/api/hote.ts
++++ b/src/api/hote.ts
+@@ -113,9 +113,10 @@ export interface ApiHote {
+    * ⚠️ UN APPEL PAR PAS, JAMAIS PAR TRAIT — `TileField.invalidate` abandonne le
+    * job de cuisson en cours. Appelé soixante-quatre fois sur seize frames, il
+    * relance puis retue la cuisson à chaque frame et aucune tuile ne finit.
+-   * `wx0..wy1` sont des unités MONDE du nœud où les traits sont nés.
++   * `wx0..wy1` sont des unités MONDE du nœud où les traits sont nés — `nd`,
++   * OBLIGATOIRE (A99 a1) : les tuiles de ce nœud seules sont concernées.
+    */
+-  rafraichirEmprise(e: { wx0: number; wy0: number; wx1: number; wy1: number; layerId: number }): void
++  rafraichirEmprise(e: { wx0: number; wy0: number; wx1: number; wy1: number; nd: number; layerId: number }): void
+   /**
+    * LA BUTÉE DE ZOOM DU DOCUMENT et le zoom demandé, DANS LES MÊMES UNITÉS
+    * (celles de la racine) — la conversion depuis le nœud `nd` appartient à
+diff --git a/src/main.ts b/src/main.ts
+index 841dea0..ef04c8b 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -2438,6 +2438,30 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
+   plancherClip: (layerId) => stack.plancherClipDe(layerId),
+ })
+ tiles.sabotageImages = sabotageImage
++/**
++ * A99 a1 — UNE UNION D'EMPRISES À INVALIDER, PAR NŒUD. `tiles.invalidate` exige le
++ * nœud de sa bbox (elle est dans SES unités, ×2³² par étage) : l'union de deux
++ * bbox de deux nœuds ne veut rien dire (n°50). Les lots (recoloration, sélection à
++ * cheval) accumulent ici, puis vident UNE invalidation par nœud — à la racine
++ * seule, c'est exactement l'appel unique d'avant (même union, même compteur).
++ * Hors chemin chaud : des lots engagés, jamais un `pointermove`.
++ */
++const unionTuiles = new Map<number, [number, number, number, number]>()
++function unionTuilesAjouter(nd: number, x0: number, y0: number, x1: number, y1: number): void {
++  const b = unionTuiles.get(nd)
++  if (b === undefined) {
++    unionTuiles.set(nd, [x0, y0, x1, y1])
++    return
++  }
++  if (x0 < b[0]) b[0] = x0
++  if (y0 < b[1]) b[1] = y0
++  if (x1 > b[2]) b[2] = x1
++  if (y1 > b[3]) b[3] = y1
++}
++function unionTuilesVider(): void {
++  for (const [nd, b] of unionTuiles) tiles.invalidate(nd, b[0], b[1], b[2], b[3])
++  unionTuiles.clear()
++}
+ /**
+  * LE CADRE DES VIGNETTES SAIT LES IMAGES (A91) : l'union des emprises monde des
+  * images VIVANTES du calque, à la racine — les seules que le cadre racine des
+@@ -3632,7 +3656,7 @@ function naissanceImage(s: ImageRec): void {
+   // Une image qui NAÎT ou REVIENT (crochet, copie vers un calque, fusion,
+   // relecture, ⌘Z) : les tuiles plus anciennes qu'elle ne la contiennent pas —
+   // celles de calque la refuseront (`contenuTuile`). À la porte, une fois (N6).
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order)
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1, s.order)
+   prechaufferMipmapsImages()
+ }
+ 
+@@ -9839,7 +9863,7 @@ installerGesteDegrade({
+     const rec = addAplat(anneaux, debuts, p, ox, oy, s.drawZoom, p.couleurs[0]!.hex, layerId, s.nd, verrou)
+     if (verrou) stack.notifyLockedContent()
+     enrolerTrait(rec)
+-    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
++    tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+     ops.push({ type: 'add', id: rec.id })
+     history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+     persist.markDirty(rec.id)
+@@ -13445,7 +13469,7 @@ function splitStroke(s: TraitRec, pieces: SplitPiece[], forDrag = false): number
+     }
+     mountStroke(p)
+     if (p.mesh) mounted.push(p)
+-    tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
++    tiles.invalidate(p.nd ?? 0, p.wx0, p.wy0, p.wx1, p.wy1)
+     persist.markDirtyQuiet(p.id)
+     ids.push(p.id)
+   }
+@@ -14146,7 +14170,7 @@ function couperParRegion(s: TraitRec, poly: Float32Array): number[] {
+       poserRegionNee(p, s.region === undefined ? { poly, dedans: i === 0 } : { poly, dedans: i === 0, suite: s.region })
+       mountStroke(p)
+       if (p.mesh) mounted.push(p)
+-      tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
++      tiles.invalidate(p.nd ?? 0, p.wx0, p.wy0, p.wx1, p.wy1)
+       persist.markDirtyQuiet(p.id)
+       ids.push(p.id)
+     }
+@@ -14212,7 +14236,7 @@ function removeStroke(id: number): void {
+     syncSelectionBar()
+   }
+   // Son `order` (D3′a) : une tuile de calque plus ancienne que lui ne le contient pas.
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order)
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1, s.order)
+   camera.dirty = true
+   persist.markDirty(id)
+   stack.touch(s.layerId)
+@@ -14234,7 +14258,7 @@ function restoreStroke(id: number): void {
+   else if (s.forme === 'image') naissanceImage(s)
+   indexFor(s.nd ?? 0).insert(id)
+   if (!s.erase) stack.noteInk(s.layerId, 1)
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order) // (cf. `removeStroke`)
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1, s.order) // (cf. `removeStroke`)
+   camera.dirty = true
+   persist.markDirty(id)
+   stack.touch(s.layerId)
+@@ -14250,7 +14274,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
+     // op ultérieure annulée a supprimé (revue de la garde) — seule cette
+     // garde protège le replay.
+     if (s.deleted) continue
+-    if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++    if (invalidateTiles) tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+     // Même raison qu'à `poserBrosse` : l'ancre d'une loupe ne suit pas
+     // `originX`, donc un trait déplacé resterait cloué à l'écran.
+     retirerLoupe(s, false)
+@@ -14263,7 +14287,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
+     s.wy0 += dy
+     s.wy1 += dy
+     indexFor(s.nd ?? 0).insert(id)
+-    if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++    if (invalidateTiles) tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+     if (s.mesh) layoutStroke(s)
+     persist.markDirtyQuiet(id) // une seule programmation, après la boucle
+     stack.touch(s.layerId)
+@@ -19376,7 +19400,7 @@ function joindreSelection(): void {
+   rec.groupId = a.groupId
+   mountStroke(rec)
+   if (rec.mesh) mounted.push(rec)
+-  tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
++  tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+   persist.markDirtyQuiet(rec.id)
+   const srcIds = [a.id, b.id]
+   for (const id of srcIds) removeStroke(id)
+@@ -20647,7 +20671,7 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
+       const mi = mounted.indexOf(s)
+       if (mi >= 0) mounted.splice(mi, 1)
+     }
+-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+     stack.touch(s.layerId)
+   }
+   const reprisOrdre = new Set<number>()
+@@ -21560,7 +21584,7 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
+   // à pleine couleur SOUS son propre aperçu et la sélection ne se voit plus
+   // (`TileField.appendStroke` écarte `previewSplit`). Même symétrie que
+   // `removeStroke`/`restoreStroke`, qui invalident tous les deux.
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+   layoutPreviewOf(s, host)
+   camera.dirty = true
+   return true
+@@ -21704,7 +21728,7 @@ function restorePreviewParent(s: StrokeRec): void {
+   // Le champ lointain doit RÉAPPRENDRE le parent entier, qu'il vient d'exclure
+   // (`appendStroke`) : symétrique de l'invalidation de `beginPreviewSplit`,
+   // exactement comme `restoreStroke` répond à `removeStroke`.
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+   if (useChunks && !s.thicknessLocked && !estDoux(s)) {
+     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
+     if (!field.has(s.id)) {
+@@ -22732,12 +22756,7 @@ function endNudge(): void {
+   endSelectionDrag()
+   const b = selectionBBoxWorld()
+   if (b) {
+-    tiles.invalidate(
+-      Math.min(b[0], b[0] - nudgeTotalX),
+-      Math.min(b[1], b[1] - nudgeTotalY),
+-      Math.max(b[2], b[2] - nudgeTotalX),
+-      Math.max(b[3], b[3] - nudgeTotalY),
+-    )
++    invaliderBoiteDeplacee(b, nudgeTotalX, nudgeTotalY)
+   }
+   nudgeIds = []
+   nudgeTotalX = 0
+@@ -22825,6 +22844,31 @@ function noeudBoite(): number {
+   return bboxMemoNd
+ }
+ 
++/**
++ * LES TUILES D'UNE BOÎTE DE SÉLECTION DÉPLACÉE de `(dx, dy)` — départ ET arrivée,
++ * en une passe (A99 a1 : dans le nœud de la boîte, celui de ses unités).
++ * `b` : les bornes de `selectionBBoxWorld`, lues par l'appelant. Une boîte À
++ * CHEVAL (`-1` : la poussée et le glissement la refusent en amont, mais cette
++ * fonction ne le suppose pas) se rend nœud par nœud, une union chacun, depuis
++ * les traits sélectionnés et les parents des découpes en attente.
++ */
++function invaliderBoiteDeplacee(b: readonly number[], dx: number, dy: number): void {
++  const nd = noeudBoite()
++  if (nd >= 0) {
++    tiles.invalidate(nd, Math.min(b[0]!, b[0]! - dx), Math.min(b[1]!, b[1]! - dy), Math.max(b[2]!, b[2]! - dx), Math.max(b[3]!, b[3]! - dy))
++    return
++  }
++  for (const s of selected) {
++    unionTuilesAjouter(s.nd ?? 0, Math.min(s.wx0, s.wx0 - dx), Math.min(s.wy0, s.wy0 - dy), Math.max(s.wx1, s.wx1 - dx), Math.max(s.wy1, s.wy1 - dy))
++  }
++  for (const id of pendingInsideBox.keys()) {
++    const s = strokes[id]!
++    if (s.deleted) continue
++    unionTuilesAjouter(s.nd ?? 0, Math.min(s.wx0, s.wx0 - dx), Math.min(s.wy0, s.wy0 - dy), Math.max(s.wx1, s.wx1 - dx), Math.max(s.wy1, s.wy1 - dy))
++  }
++  unionTuilesVider()
++}
++
+ /**
+  * POSE LA VUE DE LA BOÎTE (B13) — `boiteVueX/Y/Z` dans les unités du nœud de la
+  * sélection. Rend **false** sur une sélection à cheval (`-1` : pas de boîte),
+@@ -23738,7 +23782,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
+     console.warn(`[encre] géométrie d’aplat reposée sur le trait #${s.id} — ignorée`)
+     return
+   }
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
+   const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted && !estDoux(s) && !aRegion(s)
+   indexFor(s.nd ?? 0).remove(s.id)
+   if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
+@@ -23752,7 +23796,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
+   recomputeBounds(s)
+   if (!s.deleted) {
+     indexFor(s.nd ?? 0).insert(s.id)
+-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // nouvelle emprise
++    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1) // nouvelle emprise
+   }
+   if (s.mesh) {
+     // trait verrouillé / legacy / EN GLISSEMENT : reconstruire le mesh depuis
+@@ -23798,7 +23842,7 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
+     console.warn(`[encre] géométrie de trait reposée sur l’aplat #${s.id} — ignorée`)
+     return
+   }
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+   const inField = useChunks && !s.dragging && !s.deleted && !degradeAuMesh(s)
+   indexFor(s.nd ?? 0).remove(s.id)
+   if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
+@@ -23810,7 +23854,7 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
+   recomputeBounds(s)
+   if (!s.deleted) {
+     indexFor(s.nd ?? 0).insert(s.id)
+-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+   }
+   if (s.mesh) {
+     s.mesh.removeFromParent()
+@@ -23842,7 +23886,7 @@ function poserGeometrieImage(s: ImageRec, geom: StrokeGeom): void {
+     console.warn(`[encre] géométrie d’un autre genre reposée sur l’image #${s.id} — ignorée`)
+     return
+   }
+-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+   indexFor(s.nd ?? 0).remove(s.id)
+   // Sans −0 (garde T2) : une rotation de 180° en fait naître, que le `.encre`
+   // écrirait +0 — le document réimporté ne serait plus le même au bit.
+@@ -23853,7 +23897,7 @@ function poserGeometrieImage(s: ImageRec, geom: StrokeGeom): void {
+   recomputeBounds(s)
+   if (!s.deleted) {
+     indexFor(s.nd ?? 0).insert(s.id)
+-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+   }
+   persist.markDirty(s.id)
+   stack.touch(s.layerId)
+@@ -23923,7 +23967,7 @@ function applyTransformOp(tf: XformState): boolean {
+     } else if (s.dragging && s.forme === undefined) {
+       const geom = applyXformToStroke(s, tf)
+       anyDragging = true
+-      tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++      tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+       // Cette branche écrit à la main ce que `setStrokeGeometry` délègue — un
+       // morceau tranché tourné PENDANT un glissement (le cas nominal : on tourne
+       // ce qu'on vient de découper au lasso) passe par ici. Elle appelle donc le
+@@ -23937,7 +23981,7 @@ function applyTransformOp(tf: XformState): boolean {
+       recomputeBounds(s)
+       indexFor(s.nd ?? 0).remove(id)
+       indexFor(s.nd ?? 0).insert(id)
+-      tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
++      tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+     } else {
+       setStrokeGeometry(s, applyXformToStroke(s, tf))
+     }
+@@ -25783,6 +25827,10 @@ function copySelectionToNewLayer(cut: boolean): void {
+   const boxY0 = bx[1]
+   const boxX1 = bx[2]
+   const boxY1 = bx[3]
++  // …et son NŒUD (A99 a1), recopié pour la même raison. À cheval (-1) : l'union
++  // par nœud des sources, faite ici, AVANT `clearSelection`, vidée tout en bas.
++  const boxNd = noeudBoite()
++  if (boxNd < 0) for (const s of selected) unionTuilesAjouter(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+   // UN calque copié PAR calque source. Tout aplatir dans un seul calque
+   // perdait l'opacité et le mode de fusion de chacun — la même rupture du
+   // contrat « visuel préservé » que la fusion (demande Reda).
+@@ -25866,7 +25914,8 @@ function copySelectionToNewLayer(cut: boolean): void {
+     ops.push({ type: 'group-create', gid: g.id, name: g.name, memberIds })
+     persist.markGroups(stack.groupsList())
+   }
+-  tiles.invalidate(boxX0, boxY0, boxX1, boxY1)
++  if (boxNd >= 0) tiles.invalidate(boxNd, boxX0, boxY0, boxX1, boxY1)
++  else unionTuilesVider()
+   camera.dirty = true
+   // découpe + collage = UN pas d'undo (`pushGestureOp` fusionne en batch)
+   pushGestureOp(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+@@ -25978,7 +26027,7 @@ function fillLayer(layerId: number): void {
+   if (fill.mesh) mounted.push(fill)
+   recentStrokes.push(fill)
+   if (recentStrokes.length > 64) recentStrokes.shift()
+-  tiles.invalidate(fill.wx0, fill.wy0, fill.wx1, fill.wy1)
++  tiles.invalidate(fill.nd ?? 0, fill.wx0, fill.wy0, fill.wx1, fill.wy1)
+   history.push({ type: 'add', id: fill.id, nom: 'Remplissage' }) // nommé pour la pilule d'historique (P6)
+   persist.markDirty(fill.id)
+   stack.touch(layerId)
+@@ -27265,7 +27314,7 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
+   // ne la refait pas (dette T3 fermée)
+   amorcerTriangulation(rec.anneaux, rec.debutsAnneaux, m.indices)
+   enrolerTrait(rec)
+-  tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
++  tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+   const ajout: HistoryOp = { type: 'add', id: rec.id, nom: 'Remplissage' }
+   history.push(creneau === null ? ajout : { type: 'batch', ops: [creneau, ajout] })
+   persist.markDirty(rec.id)
+@@ -30698,7 +30747,7 @@ function emettreRepliques(rec: TraitRec, pts: Float32Array): StrokeRec[] {
+     // tuile qui la porte soit recuite (leçon n°49).
+     recentStrokes.push(rep)
+     if (recentStrokes.length > 64) recentStrokes.shift()
+-    tiles.invalidate(rep.wx0, rep.wy0, rep.wx1, rep.wy1, rep.order) // trait NEUF (D3′a, cf. `endStroke`)
++    tiles.invalidate(rep.nd ?? 0, rep.wx0, rep.wy0, rep.wx1, rep.wy1, rep.order) // trait NEUF (D3′a, cf. `endStroke`)
+     persist.markDirty(rep.id)
+     stack.touch(rep.layerId)
+     out.push(rep)
+@@ -30779,7 +30828,7 @@ function poserBandeSoeur(
+   // s'honore dans CHAQUE branche de montage, vue dense comprise).
+   recentStrokes.push(soeur)
+   if (recentStrokes.length > 64) recentStrokes.shift()
+-  tiles.invalidate(soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1, soeur.order) // bande NEUVE (D3′a, cf. `endStroke`)
++  tiles.invalidate(soeur.nd ?? 0, soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1, soeur.order) // bande NEUVE (D3′a, cf. `endStroke`)
+   persist.markDirty(soeur.id)
+   stack.touch(layerId)
+   return soeur
+@@ -31122,7 +31171,7 @@ function endStroke(): void {
+     transfertDoux = null
+     // Son `order` (D3′a) : un trait NEUF est plus récent que toute tuile de
+     // calque, il se dessine par-dessus sans en invalider aucune.
+-    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1, rec.order)
++    tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1, rec.order)
+     // GOMME MULTI-CALQUES (T16a) : les bandes SŒURS, une par autre calque de la
+     // portée. `soeurs` est vide dès que la portée est le calque actif, et le pas
+     // d'historique poussé est alors LITTÉRALEMENT celui d'avant le diff.
+@@ -31519,12 +31568,7 @@ function handlePointerUp(e: PointerEvent): void {
+       // Invalidation des tuiles en une passe (zone de départ + arrivée).
+       const b = selectionBBoxWorld()
+       if (b) {
+-        tiles.invalidate(
+-          Math.min(b[0], b[0] - moveTotalX),
+-          Math.min(b[1], b[1] - moveTotalY),
+-          Math.max(b[2], b[2] - moveTotalX),
+-          Math.max(b[3], b[3] - moveTotalY),
+-        )
++        invaliderBoiteDeplacee(b, moveTotalX, moveTotalY)
+       }
+     }
+     if (lignee) {
+@@ -34802,7 +34846,8 @@ app.ticker.add(() => {
+     // les chunks aussi : entrées décalées (sommets valides, relatifs à
+     // l'origine du chunk) — sans ça, tout le dessin chunké saute à côté
+     stack.shift(shift.dx, shift.dy)
+-    tiles.clear()
++    // la grille de la RACINE seule (A99 a1) : celle d'un autre nœud n'a pas bougé
++    tiles.clear(0)
+     /**
+      * LES REPÈRES SPATIAUX AUSSI (7.5, décision A) — c'est LA ligne obligatoire
+      * de la tranche. Un repère est un détenteur de coordonnées monde comme un
+@@ -37534,10 +37579,6 @@ function peindreCouleurs(
+     recolorPk = new Uint32Array(n)
+   }
+   let k = 0
+-  let x0 = Infinity
+-  let y0 = Infinity
+-  let x1 = -Infinity
+-  let y1 = -Infinity
+   for (let i = 0; i < n; i++) {
+     const s = strokes[ids[i]!]
+     // Une bande de GOMME PIXEL ne se recolore JAMAIS (sa couleur cuite est
+@@ -37570,19 +37611,17 @@ function peindreCouleurs(
+       stack.fieldFor(s.layerId, s.nd ?? 0).recolor(s.id, s.selTint ?? hex, s.alpha)
+     }
+     if (engage) {
+-      if (s.wx0 < x0) x0 = s.wx0
+-      if (s.wy0 < y0) y0 = s.wy0
+-      if (s.wx1 > x1) x1 = s.wx1
+-      if (s.wy1 > y1) y1 = s.wy1
++      unionTuilesAjouter(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+       persist.markDirtyQuiet(s.id)
+     }
+   }
+   if (useChunks && k > 0) stack.fieldFor(layerId, 0).recolorBatch(recolorIds, recolorPk, k)
+   if (!engage) return
+-  // Une SEULE invalidation, sur l'union : `tiles.invalidate` parcourt toutes les
+-  // tuiles ET abandonne le job de cuisson à chaque appel — par trait, ce serait
+-  // O(traits × tuiles) et une cuisson qui ne finit jamais (mur n°1).
+-  if (x0 <= x1) tiles.invalidate(x0, y0, x1, y1)
++  // Une SEULE invalidation PAR NŒUD, sur l'union : `tiles.invalidate` parcourt
++  // toutes les tuiles ET abandonne le job de cuisson à chaque appel — par trait,
++  // ce serait O(traits × tuiles) et une cuisson qui ne finit jamais (mur n°1).
++  // (A99 a1 : une union par nœud, `unionTuiles` ; à la racine, l'appel d'avant.)
++  unionTuilesVider()
+   persist.schedulePending()
+   stack.touch(layerId)
+   camera.dirty = true
+@@ -38057,20 +38096,13 @@ installAjust({
+         persist.schedulePending()
+       }
+       if (ajustCuissons !== tiles.cuissons) {
+-        let x0 = Infinity
+-        let y0 = Infinity
+-        let x1 = -Infinity
+-        let y1 = -Infinity
+         for (let i = 0; i < c.ids.length; i++) {
+           const s = strokes[c.ids[i]!]
+           if (s === undefined) continue
+-          if (s.wx0 < x0) x0 = s.wx0
+-          if (s.wy0 < y0) y0 = s.wy0
+-          if (s.wx1 > x1) x1 = s.wx1
+-          if (s.wy1 > y1) y1 = s.wy1
++          unionTuilesAjouter(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
+         }
+-        // UNE invalidation d'union, jamais une par trait (mur n°1).
+-        if (x0 <= x1) tiles.invalidate(x0, y0, x1, y1)
++        // UNE invalidation d'union PAR NŒUD, jamais une par trait (mur n°1 ; A99 a1).
++        unionTuilesVider()
+       }
+       stack.touch(c.layerId)
+       camera.dirty = true
+@@ -38317,7 +38349,7 @@ installTexte(
+         // `recentStrokes`, un bloc posé en vue DENSE serait démonté par la
+         // purge avant que la tuile qui le porte soit recuite (leçon n°49).
+         enrolerTrait(rec)
+-        tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
++        tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+         persist.markDirty(rec.id)
+         ops.push({ type: 'add', id: rec.id, nom: 'Texte' }) // nommé pour la pilule d'historique (P6)
+       }
+@@ -41453,7 +41485,7 @@ const api = creerApi({
+    * vignette du calque qui les porte.
+    */
+   rafraichirEmprise: (e) => {
+-    tiles.invalidate(e.wx0, e.wy0, e.wx1, e.wy1)
++    tiles.invalidate(e.nd ?? 0, e.wx0, e.wy0, e.wx1, e.wy1)
+     stack.touch(e.layerId)
+   },
+   /**
+@@ -42357,7 +42389,15 @@ app.ticker.add(
+     invalidations: tiles.invalidations,
+     jobsAbandonnes: tiles.jobsAbandonnes,
+     recents: recentStrokes.length,
++    /** A99 a1 : les tuiles en cache `[racine, autres nœuds]` et les cuissons faites. */
++    enCache: tiles.enCache(),
++    cuissons: tiles.cuissons,
+   }),
++  /** A99 a1 — contre-preuve : `tiles.invalidate` ignore le nœud de sa bbox. */
++  a99Sabotage: (o: { ndIgnore?: boolean }) => {
++    tiles.sabotageNdIgnore = o.ndIgnore === true
++    return { ndIgnore: tiles.sabotageNdIgnore }
++  },
+   /** Ce trait est-il enrôlé dans les structures de rendu ? (leçon n°49) */
+   enrole: (id: number) => {
+     const s = strokes[id]
+@@ -43875,7 +43915,7 @@ app.ticker.add(
+       o.couleur ?? currentColor, layerId, nd,
+     )
+     enrolerTrait(rec)
+-    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
++    tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+     history.push({ type: 'add', id: rec.id })
+     persist.markDirty(rec.id)
+     // La montée de la base part DÈS la pose, pas au flush débouncé (l'outil de
+diff --git a/src/tiles.ts b/src/tiles.ts
+index a0f70f2..8cf8333 100644
+--- a/src/tiles.ts
++++ b/src/tiles.ts
+@@ -28,6 +28,17 @@ import { plancherVerrouDe, rangEre, rangSous, sortIdsByLayerThenOrder } from './
+  */
+ 
+ const TILE_PX = 512
++
++/**
++ * LA CLÉ D'UNE TUILE (A99 a1) — `nd` : le nœud dont elle porte l'encre, dans SES
++ * unités. La racine garde la clé d'avant, mot pour mot (`L:tx:ty`) : rien ne
++ * change pour elle, au bit. Un autre nœud préfixe la sienne — deux grilles de
++ * deux nœuds sont dans des unités incomparables (n°50), leurs indices ne doivent
++ * jamais se rencontrer dans le cache.
++ */
++function cleTuile(nd: number, level: number, tx: number, ty: number): string {
++  return nd === 0 ? `${level}:${tx}:${ty}` : `${nd}:${level}:${tx}:${ty}`
++}
+ const MAX_TILES = 128
+ /**
+  * Suréchantillonnage Retina : le niveau de la pyramide est décalé pour
+@@ -59,6 +70,8 @@ const FADE_OUT_MS = 220
+ 
+ interface Tile {
+   key: string
++  /** Le nœud dont la tuile porte l'encre (A99) ; ses `tx/ty` sont dans SES unités. */
++  nd: number
+   level: number
+   tx: number
+   ty: number
+@@ -495,6 +508,8 @@ export interface TuilesVisees {
+ 
+ interface BakeJob {
+   key: string
++  /** Le nœud de la tuile en cuisson (A99) — cf. `Tile.nd`. */
++  nd: number
+   level: number
+   tx: number
+   ty: number
+@@ -727,6 +742,23 @@ export class TileField {
+   private readonly vueTuile: VueImage = { x: 0, y: 0, zoom: 1, cos: 1, sin: 0, w: TILE_PX, h: TILE_PX }
+   private tiles = new Map<string, Tile>()
+   private job: BakeJob | null = null
++  /**
++   * LE NŒUD DONT `update` SERT LES TUILES (A99) — la grille, la collecte et les
++   * clés sont dans ses unités. ⚠️ TOUJOURS LA RACINE en a1 (plomberie inerte) :
++   * les tuiles ne cuisent encore que l'index de la racine. a2 le posera sur le
++   * nœud de la caméra (constat A99, `docs/zoom-profond.md`).
++   */
++  private ndVue = 0
++
++  /** CONTRE-PREUVE (banc A99 a1) : `invalidate` ignore le nœud de sa bbox (l'avant-a1). */
++  sabotageNdIgnore = false
++
++  /** SONDE (banc A99 a1) : les tuiles EN CACHE, par nœud — `[racine, autres]`. */
++  enCache(): [number, number] {
++    let r = 0
++    for (const t of this.tiles.values()) if (t.nd === 0) r++
++    return [r, this.tiles.size - r]
++  }
+   private clock = 0
+   /**
+    * RACINE PERSISTANTE de toutes les passes de cuisson (A31). Une passe dont la
+@@ -889,19 +921,34 @@ export class TileField {
+   surInvalidation: ((wx0: number, wy0: number, wx1: number, wy1: number, ordre: number) => void) | null = null
+   surEffacement: (() => void) | null = null
+ 
+-  /** Invalide les tuiles touchées par une bbox monde (nouveau trait). */
+-  invalidate(wx0: number, wy0: number, wx1: number, wy1: number, ordre = Number.NEGATIVE_INFINITY): void {
+-    this.surInvalidation?.(wx0, wy0, wx1, wy1, ordre)
++  /**
++   * Invalide les tuiles touchées par une bbox (nouveau trait).
++   *
++   * ⚠️ `nd` OBLIGATOIRE (A99 a1) : la bbox d'un objet est dans les unités de SON
++   * nœud (×2³² par étage). Comparée à la grille d'un autre nœud — la racine,
++   * jusqu'ici, pour tous les appels — elle invalidait des tuiles SANS RAPPORT et
++   * abandonnait la cuisson en cours (n°50) ; aucune tuile ne porte d'ailleurs
++   * l'encre d'un nœud ≠ 0 en a1. Un appel n'invalide donc que les tuiles de son
++   * nœud, et seule la racine prévient les tuiles de calque (`surInvalidation` :
++   * elles ne cuisent que la racine). Le compteur, lui, compte tous les APPELS.
++   */
++  invalidate(nd0: number, wx0: number, wy0: number, wx1: number, wy1: number, ordre = Number.NEGATIVE_INFINITY): void {
++    // CONTRE-PREUVE du banc A99 a1 : l'avant-a1, toute bbox comparée à la racine
++    const nd = this.sabotageNdIgnore ? 0 : nd0
++    if (nd === 0) this.surInvalidation?.(wx0, wy0, wx1, wy1, ordre)
+     this.invalidations++
+     for (const [key, t] of this.tiles) {
++      if (t.nd !== nd) continue
+       const s = 2 ** t.level
+       const w = TILE_PX / s
+       if (t.tx * w <= wx1 && (t.tx + 1) * w >= wx0 && t.ty * w <= wy1 && (t.ty + 1) * w >= wy0) {
+         this.dropTile(key, t)
+       }
+     }
+-    this.abandonJob() // au pire on recuit, c'est rare
+-    this.purgerCourtes()
++    if (this.job === null || this.job.nd === nd) this.abandonJob() // au pire on recuit, c'est rare
++    // les notes d'images trop petites ne parlent que de la racine (images de nœud :
++    // pas de tuile, `imageArrivee`)
++    if (nd === 0) this.purgerCourtes()
+     // ⚠️ `coverageComplete` N'EST PAS remis à faux ici, et c'est un CHOIX (garde
+     // A56) : une retouche en vue dense ferait alors réapparaître les chunks à la
+     // frame suivante (le papier sous les tuiles abandonnées), un changement
+@@ -909,15 +956,22 @@ export class TileField {
+     // prochaine passe active, qui recompte la couverture.
+   }
+ 
+-  /** Origine flottante déplacée : la grille monde a changé, tout recuit. */
+-  clear(): void {
+-    this.surEffacement?.()
+-    for (const [key, t] of this.tiles) this.dropTile(key, t)
+-    this.abandonJob()
+-    // Plus aucune tuile : rien ne couvre (A56, même classe que `!active`).
+-    this.coverageComplete = false
+-    // Plus aucune tuile ne porte d'image écrite trop petite.
+-    this.imagesCourtes.clear()
++  /**
++   * Tout recuit (fond, grain, calques, chargement…) — ou, avec `nd`, les seules
++   * tuiles de ce nœud (A99 a1) : le RITE d'origine flottante ne déplace que la
++   * grille de la RACINE (`clear(0)`). Les coordonnées locales d'un autre nœud n'y
++   * bougent pas (A90 translate `(ox, oy)` de ses enfants, pas leur encre) : ses
++   * tuiles restent justes. En a1 toutes les tuiles sont de la racine, et
++   * `clear(0)` fait exactement `clear()`.
++   */
++  clear(nd?: number): void {
++    if (nd === undefined || nd === 0) this.surEffacement?.()
++    for (const [key, t] of this.tiles) if (nd === undefined || t.nd === nd) this.dropTile(key, t)
++    if (nd === undefined || this.job === null || this.job.nd === nd) this.abandonJob()
++    // Plus aucune tuile (du nœud servi) : rien ne couvre (A56, même classe que `!active`).
++    if (nd === undefined || nd === this.ndVue) this.coverageComplete = false
++    // Plus aucune tuile ne porte d'image écrite trop petite (racine seulement).
++    if (nd === undefined || nd === 0) this.imagesCourtes.clear()
+   }
+ 
+   /**
+@@ -936,7 +990,7 @@ export class TileField {
+     const court = this.imagesCourtes.get(rec.id)
+     if (court === undefined || cote <= court || this.sabotageImages.tuileSansRecuisson) return
+     this.imagesCourtes.delete(rec.id)
+-    if (this.sabotageImages.tuileRecuissonDure) this.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
++    if (this.sabotageImages.tuileRecuissonDure) this.invalidate(0, rec.wx0, rec.wy0, rec.wx1, rec.wy1) // racine seulement (`imageArrivee`)
+     else this.rafraichir(rec, court === 0 ? 2 : 1)
+   }
+ 
+@@ -956,8 +1010,8 @@ export class TileField {
+           const w = TILE_PX / 2 ** level
+           return tx * w <= r.wx1 && (tx + 1) * w >= r.wx0 && ty * w <= r.wy1 && (ty + 1) * w >= r.wy0
+         }
+-        if (this.job !== null && recoupe(this.job.level, this.job.tx, this.job.ty)) portee = true
+-        else for (const t of this.tiles.values()) if (recoupe(t.level, t.tx, t.ty)) { portee = true; break }
++        if (this.job !== null && this.job.nd === 0 && recoupe(this.job.level, this.job.tx, this.job.ty)) portee = true
++        else for (const t of this.tiles.values()) if (t.nd === 0 && recoupe(t.level, t.tx, t.ty)) { portee = true; break }
+       }
+       if (!portee) this.imagesCourtes.delete(id)
+     }
+@@ -977,11 +1031,12 @@ export class TileField {
+   rafraichir(rec: ImageRec, degre: 1 | 2): void {
+     this.rafraichissements++
+     for (const t of this.tiles.values()) {
++      if (t.nd !== 0) continue // une image de nœud n'a pas de tuile (racine seulement)
+       const w = TILE_PX / 2 ** t.level
+       if (t.tx * w <= rec.wx1 && (t.tx + 1) * w >= rec.wx0 && t.ty * w <= rec.wy1 && (t.ty + 1) * w >= rec.wy0 && t.perimee < degre) t.perimee = degre
+     }
+     const j = this.job
+-    if (j !== null && j.collect === null) {
++    if (j !== null && j.nd === 0 && j.collect === null) {
+       const k = j.ids.indexOf(rec.id)
+       if (k >= 0 && k < j.cursor) this.abandonJob()
+     }
+@@ -1112,7 +1167,7 @@ export class TileField {
+       if (enVol && allowAncestors) {
+         niveauxVol = []
+         for (const t of this.tiles.values()) {
+-          if (t.level < L && !niveauxVol.includes(t.level)) niveauxVol.push(t.level)
++          if (t.nd === this.ndVue && t.level < L && !niveauxVol.includes(t.level)) niveauxVol.push(t.level)
+         }
+         niveauxVol.sort((a, b) => b - a)
+       }
+@@ -1122,7 +1177,7 @@ export class TileField {
+           let proche: Tile | null = null
+           for (const lv of niveauxVol) {
+             const k = 2 ** (L - lv)
+-            const ak = `${lv}:${Math.floor(tx / k)}:${Math.floor(ty / k)}`
++            const ak = cleTuile(this.ndVue, lv, Math.floor(tx / k), Math.floor(ty / k))
+             const anc = this.tiles.get(ak)
+             if (anc) {
+               wanted.add(ak)
+@@ -1135,7 +1190,7 @@ export class TileField {
+         }
+         for (let up = 1; up <= MAX_ANCESTOR_LEVELS; up++) {
+           const k = 2 ** up
+-          const ak = `${L - up}:${Math.floor(tx / k)}:${Math.floor(ty / k)}`
++          const ak = cleTuile(this.ndVue, L - up, Math.floor(tx / k), Math.floor(ty / k))
+           const anc = this.tiles.get(ak)
+           if (anc) {
+             wanted.add(ak)
+@@ -1169,7 +1224,7 @@ export class TileField {
+         const missing = new Set<string>()
+         for (let ty = ty0; ty <= ty1; ty++) {
+           for (let tx = tx0; tx <= tx1; tx++) {
+-            const key = `${L}:${tx}:${ty}`
++            const key = cleTuile(this.ndVue, L, tx, ty)
+             const tile = this.tiles.get(key)
+             if (tile) {
+               wanted.add(key)
+@@ -1211,7 +1266,7 @@ export class TileField {
+         if (missing.size > 0) {
+           for (const [key, t] of this.tiles) {
+             const dl = t.level - L
+-            if (dl <= 0 || dl > MAX_DESCENDANT_LEVELS || wanted.has(key)) continue
++            if (t.nd !== this.ndVue || dl <= 0 || dl > MAX_DESCENDANT_LEVELS || wanted.has(key)) continue
+             const k = 2 ** dl
+             if (missing.has(`${Math.floor(t.tx / k)}:${Math.floor(t.ty / k)}`)) {
+               wanted.add(key)
+@@ -1239,7 +1294,7 @@ export class TileField {
+         const wv = TILE_PX / 2 ** visees.L
+         for (let ty = visees.ty0; ty <= visees.ty1; ty++) {
+           for (let tx = visees.tx0; tx <= visees.tx1; tx++) {
+-            const t = this.tiles.get(`${visees.L}:${tx}:${ty}`)
++            const t = this.tiles.get(cleTuile(this.ndVue, visees.L, tx, ty))
+             if (t) {
+               t.lastUsed = this.clock
+               continue
+@@ -1371,7 +1426,8 @@ export class TileField {
+     // Seuil très bas : les traits sub-pixel restent visibles (rendus en un
+     // quad chacun) — sinon un dézoom extrême blanchit tout le nuage.
+     this.job = {
+-      key: `${level}:${tx}:${ty}`,
++      key: cleTuile(this.ndVue, level, tx, ty),
++      nd: this.ndVue,
+       level,
+       tx,
+       ty,
+@@ -2420,6 +2476,7 @@ export class TileField {
+     this.layer.addChild(sprite)
+     this.tiles.set(job.key, {
+       key: job.key,
++      nd: job.nd,
+       level: job.level,
+       tx: job.tx,
+       ty: job.ty,

@@ -1,0 +1,1194 @@
+diff --git a/bancs/banc-degrade-pile.mjs b/bancs/banc-degrade-pile.mjs
+new file mode 100644
+index 0000000..b48bd69
+--- /dev/null
++++ b/bancs/banc-degrade-pile.mjs
+@@ -0,0 +1,462 @@
++/**
++ * BANC DE LA CROIX ET DE LA PILE LOCALE DU DÉGRADÉ (tranche G3c-2, `docs/degrade/spec.md`
++ * § 5.3, étapes 8, 9 et « ⌘Z pendant la séance »).
++ *
++ * L'ORACLE est la SÉANCE (A, B dans le nœud, lus par `degradeGeste().seance`), le
++ * panneau (sa forme) et le DOCUMENT : l'historique (`history.done`) et les objets ne
++ * bougent QU'À Terminé — la pile locale n'écrit JAMAIS dans l'historique (décision du
++ * lead).
++ *
++ * ═══ LES CAS ═══
++ *  T. Un TAP (< 8 px) hors des poignées en séance ouvre la CROIX à l'endroit du tap ; la
++ *     séance ne bouge pas (pas de retrace).
++ *  R. Un glisser (> 8 px) hors des poignées RETRACE toujours (Q4) : A au posé, B au relâché.
++ *  P. LA PILE : trois retouches (glisser B, forme → Radial, retrace) puis ⌘Z × 4 — chaque
++ *     ⌘Z défait la DERNIÈRE (la retrace, puis la forme, puis B), le quatrième ANNULE la
++ *     séance ; l'historique du document et ses objets n'ont pas bougé.
++ *  C. LA CROIX : Défaire (= ⌘Z) ; Réinitialiser (A et B du premier tracé, puis Défaire le
++ *     reprend) ; Aperçu maintenu (caché tant qu'on appuie) ; Annuler (rien au document) ;
++ *     Terminé (UN pas). Échap la ferme ; fermer le mode la ferme (leçon n°49).
++ * CONTRE-PREUVE `sabotageDegradePileHistorique` : chaque retouche pousse un pas vide
++ *     dans l'historique — « la pile n'écrit jamais » tombe.
++ * GARDE DE G3c-2 :
++ *  X. `pointercancel` n'est PAS un relâché : un posé indécis annulé n'ouvre pas la croix
++ *     (séance immobile) ; une poignée tirée puis annulée REVIENT, rien n'est empilé.
++ *     Contre-preuve `sabotageDegradeCancelCommeLacher` (l'ancien câblage) : la poignée reste.
++ *  H. HORS DE PORTÉE : une séance née à ×10²⁰, une retouche, le dézoom à ×1 (son nœud n'est
++ *     plus joignable), Défaire, puis Terminé : un toast le DIT, la séance reste ouverte, le
++ *     document n'a pas bougé.
++ * v4 (passe 2 de la garde) :
++ *  X(c). Une séance NÉE d'un posé, pointercancel au premier glisser : rien ne reste ;
++ *     X entier rejoué sous `sabotageDegradeCancelCommeLacher`, marqué contre-preuve.
++ *  H′. Le Terminé IMPOSÉ hors de portée : « n'a pas été posé », le mode fermé.
++ *  H CP. `sabotageDegradePoserToujoursVrai` : la séance finit hors de portée — H tombe.
++ *  V. Calque verrouillé à un Terminé EXPLICITE : dit, la séance gardée ; le cadenas ouvert,
++ *     Terminé pose (décision du lead).
++ *  RT. Une retouche empilée avant le rite d'origine, défaite après : B revient (la pile
++ *     est translatée avec la séance) ; contre-preuve `sabotageDegradeSansTranslation`.
++ * ROUGE SUR HEAD (G3c-1) : pas de croix ; ⌘Z en séance annule tout ; un tap retrace.
++ *
++ *   ENCRE_URL=http://localhost:4290/ npm run banc:degrade-pile
++ */
++import { frame, geste, jouer, ouvrir } from './harnais.mjs'
++import { choisirOutil } from './pilote.mjs'
++
++const URL_TESTE = process.env.ENCRE_URL ?? 'http://localhost:5173/'
++const W = 1280
++const H = 800
++const TOL = 0.5
++
++const dodo = async (page, ms = 250) => {
++  await page.waitForTimeout(ms)
++  await frame(page, 4)
++}
++const droite = (x0, y0, x1, y1, n = 24) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, 0.5])
++const etat = (page) => page.evaluate(() => window.__encre.degradeGeste())
++const doc = (page) => page.evaluate(() => ({ pas: window.__encre.history.done.length, objets: window.__encre.strokes.filter((s) => !s.deleted).length }))
++/** A et B de la séance, à l'écran. */
++const ecranAB = (page) => page.evaluate(() => {
++  const s = window.__encre.degradeGeste().seance
++  if (s === null) return null
++  const c = window.__encre.camera
++  c.noeudVersEcran(s.ax, s.ay, s.nd)
++  const A = [c.ecrX, c.ecrY]
++  c.noeudVersEcran(s.bx, s.by, s.nd)
++  return { A, B: [c.ecrX, c.ecrY] }
++})
++const ecart = (p, q) => (p === null || q === null ? Infinity : Math.hypot(p[0] - q[0], p[1] - q[1]))
++const proche = (ab, A, B) => ab !== null && ecart(ab.A, A) <= TOL && ecart(ab.B, B) <= TOL
++const croix = (page) => page.evaluate(() => {
++  const c = document.getElementById('degrade-croix')
++  if (c === null || c.hidden) return null
++  const r = c.getBoundingClientRect()
++  return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }
++})
++/** Un bouton de la croix : absent (HEAD), le cas tombe sur son oracle. */
++async function croixTaper(page, nom) {
++  const b = await page.$(`#degrade-croix-${nom}:not([hidden])`)
++  if (b !== null) await b.click()
++  await dodo(page)
++}
++const forme = (page) => page.evaluate(() => ['lineaire', 'radial', 'angulaire'].find((k) => document.getElementById(`degrade-${k}`)?.getAttribute('aria-pressed') === 'true') ?? null)
++
++/** Les doigts tactiles par CDP (`banc-gestes-interrompus.mjs`) ; `annuler` = touchCancel
++ * (le protocole n'accepte AUCUN contact) — le `pointercancel` réel. */
++function main(cdp) {
++  const doigts = new Map()
++  const envoyer = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...doigts.values()] })
++  return {
++    async poser(id, x, y) {
++      doigts.set(id, { x, y, id })
++      await envoyer('touchStart')
++    },
++    async bouger(id, x, y) {
++      doigts.set(id, { x, y, id })
++      await envoyer('touchMove')
++    },
++    async annuler() {
++      doigts.clear()
++      await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
++    },
++  }
++}
++/** Une croix restée ouverte (contre-preuve) se referme, pour ne pas fausser le cas suivant. */
++async function page_fermerCroix(page) {
++  if ((await croix(page)) !== null) {
++    await page.keyboard.press('Escape')
++    await page.waitForTimeout(120)
++  }
++}
++const toastTexte = (page) => page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
++/** Zoom par paliers vers le centre (la bascule d'étage a le temps de se faire), dans les
++ * deux sens. */
++async function zoomerCentre(page, f) {
++  let reste = f
++  while (reste > 1.0000001 || reste < 0.9999999) {
++    const pas = reste > 1 ? Math.min(100, reste) : Math.max(0.01, reste)
++    await page.evaluate((k) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(c.viewW / 2, c.viewH / 2, k) }, pas)
++    reste /= pas
++    await dodo(page, 120)
++    for (let i = 0; i < 30; i++) {
++      const e = await page.evaluate(() => window.__encre.etageCam())
++      if (e.zoomLocal < 2 ** 32 && e.zoomLocal >= 2 ** -4) break
++      await frame(page, 4)
++    }
++  }
++}
++
++const A0 = [400, 300]
++const B0 = [700, 400]
++
++await jouer('BANC DE LA CROIX ET DE LA PILE LOCALE DU DÉGRADÉ (G3c-2)', async (j) => {
++  const o = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++  const { page, cdp } = o
++  try {
++    await page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 0; c.y = c.ty = 0 })
++    await page.keyboard.press('g')
++    await dodo(page)
++    const d0 = await doc(page)
++
++    /* ── T. un tap hors des poignées ouvre la croix ── */
++    await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++    await dodo(page)
++    await geste(cdp, [[900, 600, 0.5], [902, 601, 0.5]], { type: 'pen' })
++    await dodo(page)
++    const cx = await croix(page)
++    const abT = await ecranAB(page)
++    j.cas('T · un tap (< 8 px) hors des poignées ouvre la CROIX au tap ; la séance ne bouge pas', 'croix près du tap · A, B inchangés',
++      { croix: cx, A: abT?.A, B: abT?.B }, cx !== null && Math.hypot(cx.x - 900, cx.y - 600) <= Math.max(cx.w, cx.h) && proche(abT, A0, B0))
++    await page.keyboard.press('Escape')
++    await dodo(page)
++    const e1 = await etat(page)
++    j.cas('T · Échap ferme la CROIX d’abord, la séance reste', 'croix fermée · séance', { croix: await croix(page), mode: e1.mode }, (await croix(page)) === null && e1.mode === 'seance')
++
++    /* ── R. un glisser hors des poignées retrace ── */
++    await geste(cdp, droite(300, 500, 800, 650), { type: 'pen' })
++    await dodo(page)
++    const abR = await ecranAB(page)
++    j.cas('R · un glisser (> 8 px) hors des poignées RETRACE (Q4) : A au posé, B au relâché', 'A (300, 500) · B (800, 650) ±0,5', abR, proche(abR, [300, 500], [800, 650]) && (await croix(page)) === null)
++    await page.keyboard.press('Escape') // annule la séance
++    await dodo(page)
++
++    /* ── P. la pile locale ── */
++    await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++    await dodo(page)
++    // 1. glisser B
++    await geste(cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
++    await dodo(page)
++    // 2. la forme → radial
++    await page.click('#degrade-radial').catch(() => {})
++    await dodo(page)
++    // 3. une retrace
++    await geste(cdp, droite(200, 600, 500, 700), { type: 'pen' })
++    await dodo(page)
++    const dP = await doc(page)
++    const pas = []
++    for (let k = 0; k < 4; k++) {
++      await page.keyboard.press('Meta+z')
++      await dodo(page)
++      pas.push({ mode: (await etat(page)).mode, ab: await ecranAB(page), forme: await forme(page) })
++    }
++    const dP2 = await doc(page)
++    const okPile =
++      proche(pas[0].ab, A0, [760, 460]) && pas[0].forme === 'radial' &&
++      proche(pas[1].ab, A0, [760, 460]) && pas[1].forme === 'lineaire' &&
++      proche(pas[2].ab, A0, B0) &&
++      pas[3].mode === 'ouvert'
++    j.cas('P · la PILE : ⌘Z défait la retrace, puis la forme, puis B, et le quatrième ANNULE la séance',
++      'retrace défaite · linéaire · B rendu · séance annulée', pas.map((p) => ({ mode: p.mode, A: p.ab?.A?.map((v) => +v.toFixed(1)), B: p.ab?.B?.map((v) => +v.toFixed(1)), forme: p.forme })), okPile)
++    j.cas('P · la pile n’écrit JAMAIS dans l’historique : pas et objets du document inchangés', `${d0.pas} pas · ${d0.objets} objets`, { avant: d0, pendant: dP, apres: dP2 },
++      dP.pas === d0.pas && dP2.pas === d0.pas && dP.objets === d0.objets && dP2.objets === d0.objets)
++
++    /* ── C. la croix : Défaire, Réinitialiser, Aperçu maintenu, Annuler, Terminé ── */
++    await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++    await dodo(page)
++    await geste(cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
++    await dodo(page)
++    const tap = async () => {
++      await geste(cdp, [[1000, 650, 0.5]], { type: 'pen' })
++      await dodo(page)
++    }
++    await tap()
++    await croixTaper(page, 'defaire')
++    const abD = await ecranAB(page)
++    j.cas('C · Défaire (croix) = ⌘Z : B revient, la croix se ferme', 'B (700, 400) · croix fermée', { B: abD?.B, croix: await croix(page) }, proche(abD, A0, B0) && (await croix(page)) === null)
++    await geste(cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
++    await dodo(page)
++    await tap()
++    await croixTaper(page, 'reinitialiser')
++    const abZ = await ecranAB(page)
++    await tap()
++    await croixTaper(page, 'defaire')
++    const abZ2 = await ecranAB(page)
++    j.cas('C · Réinitialiser : A et B du PREMIER tracé ; Défaire reprend l’état d’avant', 'B (700, 400) puis (760, 460)', { reinit: abZ?.B, defait: abZ2?.B },
++      proche(abZ, A0, B0) && proche(abZ2, A0, [760, 460]))
++    // Aperçu maintenu : appuyer cache l'aperçu, relâcher le rend.
++    await tap()
++    const bm = await page.$('#degrade-croix-maintenu:not([hidden])')
++    let maint = null
++    if (bm !== null) {
++      const r = await bm.boundingBox()
++      await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
++      await page.mouse.down()
++      await dodo(page, 150)
++      const pendant = (await etat(page)).apercu?.visible ?? null
++      await page.mouse.up()
++      await dodo(page, 150)
++      maint = { pendant, apres: (await etat(page)).apercu?.visible ?? null }
++    }
++    j.cas('C · Aperçu maintenu : caché tant qu’on appuie, rendu au relâché', 'pendant caché · après visible', maint, maint !== null && maint.pendant === false && maint.apres === true)
++    // Annuler : rien au document.
++    if ((await croix(page)) === null) await tap()
++    await croixTaper(page, 'annuler')
++    const eA = await etat(page)
++    const dA = await doc(page)
++    j.cas('C · Annuler (croix) : la séance disparaît, rien au document', `ouvert · ${d0.pas} pas`, { mode: eA.mode, doc: dA }, eA.mode === 'ouvert' && dA.pas === d0.pas && dA.objets === d0.objets)
++    // Terminé : UN pas.
++    await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++    await dodo(page)
++    await tap()
++    await croixTaper(page, 'termine')
++    const dT = await doc(page)
++    j.cas('C · Terminé (croix) : l’aplat naît, UN pas d’historique', `+1 pas · +1 objet`, { avant: d0, apres: dT }, dT.pas === d0.pas + 1 && dT.objets === d0.objets + 1)
++
++    /* ── C′. fermer le mode ferme la croix (leçon n°49) ── */
++    await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++    await dodo(page)
++    await tap()
++    const ouverte = (await croix(page)) !== null
++    await choisirOutil(page, 'gomme')
++    await dodo(page)
++    j.cas('C′ · changer d’outil (Terminé implicite) ferme la croix avec le mode', 'croix vue · puis fermée · mode fermé', { ouverte, apres: await croix(page), mode: (await etat(page)).mode },
++      ouverte && (await croix(page)) === null && (await etat(page)).mode === 'ferme')
++    /* ── CP. la pile qui écrirait dans l'historique (sabotage) tombe ── */
++    await page.keyboard.press('g')
++    await dodo(page)
++    await page.evaluate(() => window.__encre.sabotageDegradePileHistorique?.(true))
++    const dC0 = await doc(page)
++    await geste(cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++    await dodo(page)
++    await geste(cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
++    await dodo(page)
++    const dC1 = await doc(page)
++    await page.evaluate(() => window.__encre.sabotageDegradePileHistorique?.(false))
++    j.cas('CP · une pile qui écrirait dans l’historique (sabotage) : pas du document inchangés après une retouche', 'doit tomber', { avant: dC0.pas, apres: dC1.pas },
++      dC1.pas === dC0.pas, { contrePreuve: true })
++    await page.keyboard.press('Escape')
++    await dodo(page)
++    j.cas('aucune erreur de page', '0', o.erreurs.slice(0, 3).join(' | ') || '0', o.erreurs.length === 0)
++  } finally {
++    await o.fermer()
++  }
++
++  /* ── X. pointercancel : ni croix, ni poignée appliquée (et sa contre-preuve) ── */
++  for (const sabotage of [false, true]) {
++    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    try {
++      await p.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
++      if (sabotage) await p.page.evaluate(() => window.__encre.sabotageDegradeCancelCommeLacher?.(true))
++      const m = main(p.cdp)
++      await p.page.keyboard.press('g')
++      await dodo(p.page)
++      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(p.page)
++      const cp = sabotage ? 'CP · pointercancel traité comme un relâché · ' : ''
++      const opt = sabotage ? { contrePreuve: true } : {}
++      // (a) un posé indécis, annulé
++      await m.poser(1, 1000, 650)
++      await dodo(p.page)
++      await m.annuler()
++      await dodo(p.page)
++      const ab = await ecranAB(p.page)
++      const e = await etat(p.page)
++      j.cas(`${cp}X · un posé indécis puis \`pointercancel\` : PAS de croix, la séance immobile, rien d’empilé`, 'croix fermée · A, B inchangés · pile 0',
++        { croix: await croix(p.page), A: ab?.A, B: ab?.B, pile: e.pile }, (await croix(p.page)) === null && proche(ab, A0, B0) && e.pile === 0 && e.mode === 'seance', opt)
++      await page_fermerCroix(p.page)
++      // (b) une poignée tirée, annulée
++      await m.poser(2, B0[0], B0[1])
++      for (let i = 1; i <= 6; i++) await m.bouger(2, B0[0] + 12 * i, B0[1] + 8 * i)
++      await dodo(p.page)
++      const pendant = await ecranAB(p.page)
++      await m.annuler()
++      await dodo(p.page)
++      const ab2 = await ecranAB(p.page)
++      const e2 = await etat(p.page)
++      j.cas(`${cp}X · une poignée tirée puis \`pointercancel\` : elle REVIENT à sa place, rien d’empilé`,
++        'B bougé pendant · B rendu (700, 400) · pile 0', { pendant: pendant?.B?.map((v) => +v.toFixed(1)), apres: ab2?.B?.map((v) => +v.toFixed(1)), pile: e2.pile },
++        pendant !== null && ecart(pendant.B, B0) > 5 && proche(ab2, A0, B0) && e2.pile === 0, opt)
++      // (c) une séance NÉE d'un posé, annulée au premier glisser : rien ne reste.
++      await p.page.keyboard.press('Escape') // la séance d'avant s'en va (mode ouvert)
++      await dodo(p.page)
++      const comp0 = await p.page.evaluate(() => window.__encre.stack.isComposite)
++      await m.poser(3, 500, 550)
++      for (let i = 1; i <= 6; i++) await m.bouger(3, 500 + 25 * i, 550 + 10 * i)
++      await dodo(p.page)
++      const nee = (await etat(p.page)).mode
++      await m.annuler()
++      await dodo(p.page)
++      const e3 = await etat(p.page)
++      const comp1 = await p.page.evaluate(() => window.__encre.stack.isComposite)
++      j.cas(`${cp}X · une séance NÉE d’un posé, \`pointercancel\` au premier glisser : plus de séance, pile 0, croix fermée, composite rendu`,
++        'séance pendant · ouvert après · pile 0 · croix fermée · composite d’avant', { pendant: nee, mode: e3.mode, pile: e3.pile, croix: await croix(p.page), comp0, comp1 },
++        nee === 'seance' && e3.mode === 'ouvert' && e3.pile === 0 && (await croix(p.page)) === null && comp1 === comp0, opt)
++      if (!sabotage) j.cas('X · aucune erreur de page', '0', p.erreurs.slice(0, 3).join(' | ') || '0', p.erreurs.length === 0)
++    } finally {
++      await p.fermer()
++    }
++  }
++
++  /* ── RT. une retouche de la pile À TRAVERS le rite d'origine (et sa contre-preuve) ── */
++  for (const sabotage of [false, true]) {
++    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    try {
++      if (sabotage) await p.page.evaluate(() => window.__encre.sabotageDegradeSansTranslation?.(true))
++      await p.page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 5e6; c.y = c.ty = -3e5 })
++      await dodo(p.page)
++      await p.page.keyboard.press('g')
++      await dodo(p.page)
++      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(p.page)
++      await geste(p.cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
++      await dodo(p.page)
++      const r0 = await p.page.evaluate(() => window.__encre.rebasages())
++      for (const f of [10, 10, 10, 10, 10, 10, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]) {
++        await p.page.evaluate(([x, y, k]) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(x, y, k) }, [A0[0], A0[1], f])
++        await dodo(p.page, 120)
++      }
++      const r1 = await p.page.evaluate(() => window.__encre.rebasages())
++      await p.page.keyboard.press('Meta+z')
++      await dodo(p.page)
++      const ab = await ecranAB(p.page)
++      const e = await etat(p.page)
++      j.cas(`${sabotage ? 'CP · séance non translatée · ' : ''}RT · une retouche empilée AVANT le rite, défaite APRÈS : B revient à sa place d’avant (la pile translatée)`,
++        '≥ 1 rite · B (700, 400) ±0,5 · A (400, 300) · pile 0', { rites: r1 - r0, A: ab?.A, B: ab?.B, pile: e.pile },
++        r1 - r0 >= 1 && proche(ab, A0, B0) && e.pile === 0, sabotage ? { contrePreuve: true } : {})
++    } finally {
++      await p.fermer()
++    }
++  }
++
++  /* ── H′. le Terminé IMPOSÉ hors de portée (changer d'outil) : dit, le mode se ferme ── */
++  {
++    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    try {
++      await p.page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 12345.678; c.y = c.ty = -9876.5 })
++      await zoomerCentre(p.page, 1e10)
++      await p.page.evaluate(() => window.__encre.poserAplat({ anneaux: [3000, 3000, 3004, 3000, 3004, 3004], debuts: [0, 3], couleur: '#808080', ici: true }))
++      await zoomerCentre(p.page, 1e10)
++      await p.page.keyboard.press('g')
++      await dodo(p.page)
++      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(p.page)
++      const d0 = await doc(p.page)
++      await zoomerCentre(p.page, 1e-20)
++      await p.page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = '' })
++      await choisirOutil(p.page, 'gomme')
++      await dodo(p.page, 300)
++      const e = await etat(p.page)
++      const t = await toastTexte(p.page)
++      const d1 = await doc(p.page)
++      j.cas('H′ · Terminé IMPOSÉ hors de portée (changer d’outil) : « n’a pas été posé », le mode fermé, le document inchangé', 'toast · fermé · pas et objets inchangés',
++        { toast: t, mode: e.mode, avant: d0, apres: d1 }, /n.a pas été posé/.test(t) && e.mode === 'ferme' && d1.pas === d0.pas && d1.objets === d0.objets)
++    } finally {
++      await p.fermer()
++    }
++  }
++
++  /* ── V. le calque verrouillé à Terminé : la séance gardée, le cadenas, puis Terminé pose ── */
++  {
++    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    try {
++      await p.page.keyboard.press('g')
++      await dodo(p.page)
++      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(p.page)
++      const d0 = await doc(p.page)
++      await p.page.evaluate(() => window.__encre.layerHooks.onLayerLock(window.__encre.stack.activeId))
++      await p.page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = '' })
++      await p.page.keyboard.press('Enter')
++      await dodo(p.page, 300)
++      const e1 = await etat(p.page)
++      const t = await toastTexte(p.page)
++      const d1 = await doc(p.page)
++      j.cas('V · calque verrouillé, Terminé EXPLICITE : le refus est dit, la séance RESTE ouverte, rien au document', 'toast « verrouillé » · séance · document inchangé',
++        { toast: t, mode: e1.mode, avant: d0, apres: d1 }, /verrouill/.test(t) && e1.mode === 'seance' && d1.pas === d0.pas && d1.objets === d0.objets)
++      await p.page.evaluate(() => window.__encre.layerHooks.onLayerLock(window.__encre.stack.activeId))
++      await p.page.keyboard.press('Enter')
++      await dodo(p.page, 300)
++      const d2 = await doc(p.page)
++      j.cas('V · le cadenas ouvert, Terminé pose : UN pas, un objet', '+1 pas · +1 objet', { avant: d0, apres: d2 }, d2.pas === d0.pas + 1 && d2.objets === d0.objets + 1)
++    } finally {
++      await p.fermer()
++    }
++  }
++
++  /* ── H. Terminé hors de portée de la vue : dit, la séance reste ── */
++  {
++    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
++    try {
++      await p.page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 12345.678; c.y = c.ty = -9876.5 })
++      await zoomerCentre(p.page, 1e10)
++      // Le témoin minuscule relève le plafond de zoom (le motif de `banc-degrade-geste`).
++      await p.page.evaluate(() => window.__encre.poserAplat({ anneaux: [3000, 3000, 3004, 3000, 3004, 3004], debuts: [0, 3], couleur: '#808080', ici: true }))
++      await zoomerCentre(p.page, 1e10)
++      const nd0 = await p.page.evaluate(() => window.__encre.camera.node)
++      await p.page.keyboard.press('g')
++      await dodo(p.page)
++      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
++      await dodo(p.page)
++      await geste(p.cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
++      await dodo(p.page)
++      const pile1 = (await etat(p.page)).pile
++      const d0 = await doc(p.page)
++      await zoomerCentre(p.page, 1e-20)
++      const nd1 = await p.page.evaluate(() => window.__encre.camera.node)
++      const joignable = await p.page.evaluate(() => { const s = window.__encre.degradeGeste().seance; return s === null ? null : window.__encre.camera.poserVue(s.nd) })
++      await p.page.keyboard.press('Meta+z')
++      await dodo(p.page)
++      const e1 = await etat(p.page)
++      await p.page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = '' })
++      await p.page.keyboard.press('Enter')
++      await dodo(p.page, 300)
++      const e2 = await etat(p.page)
++      const t = await toastTexte(p.page)
++      const d1 = await doc(p.page)
++      j.cas('H · prémisse : la séance née dans un nœud profond, une retouche empilée ; au dézoom, son nœud n’est plus joignable', 'nœud ≠ 0 · pile 1 · injoignable',
++        { nd0, nd1, pile1, joignable }, nd0 !== 0 && pile1 === 1 && joignable === false)
++      j.cas('H · Défaire hors de portée : la retouche est rendue (pile vide), la séance reste', 'pile 0 · séance', { pile: e1.pile, mode: e1.mode }, e1.pile === 0 && e1.mode === 'seance')
++      j.cas('H · Terminé hors de portée : un toast le DIT, la séance RESTE ouverte, le document n’a pas bougé', 'toast « hors de portée » · séance · pas et objets inchangés',
++        { toast: t, mode: e2.mode, avant: d0, apres: d1 }, /hors de port/i.test(t) && e2.mode === 'seance' && d1.pas === d0.pas && d1.objets === d0.objets)
++      // CONTRE-PREUVE : `poser` qui rend toujours vrai — la séance finit hors de portée.
++      await p.page.evaluate(() => window.__encre.sabotageDegradePoserToujoursVrai?.(true))
++      await p.page.keyboard.press('Enter')
++      await dodo(p.page, 300)
++      const eC = await etat(p.page)
++      await p.page.evaluate(() => window.__encre.sabotageDegradePoserToujoursVrai?.(false))
++      j.cas('CP · `poser` qui rend toujours vrai (sabotage) : Terminé hors de portée garde la séance', 'doit tomber', eC.mode, eC.mode === 'seance', { contrePreuve: true })
++      j.cas('H · aucune erreur de page', '0', p.erreurs.slice(0, 3).join(' | ') || '0', p.erreurs.length === 0)
++    } finally {
++      await p.fermer()
++    }
++  }
++})
+diff --git a/docs/degrade/spec.md b/docs/degrade/spec.md
+index 5462878..b814bd2 100644
+--- a/docs/degrade/spec.md
++++ b/docs/degrade/spec.md
+@@ -670,6 +670,7 @@ l'ordre décide (n°137), moyenne par blocs 4 × 4 contre le tramage.
+ | ↳ *G3a (08/11)* | le MODE et la SÉANCE, cible « La vue » : `degrade/geste.ts` (machine fermé/ouvert/séance, poignées en unités du nœud, ⇧ 15°, overlay par `trace.ts`), l'hôte de `main.ts` (zone = la vue + 32 px, aperçu RECHARGÉ dans les meshes du calque actif, Terminé = UN pas `add`), bande C1 minimale, G / menu Outils / QuickMenu derrière Expérimental, R7 (ouvrir le dégradé applique l'ajustement ; ouvrir un ajustement termine le dégradé ; refus nommé sous un bloc de texte) | | `banc:degrade-geste` : drapeau ; A et B à ±0,5 px à ×1, ×10⁹, ×10²⁰ (zone ±1 px) ; aperçu vivant ; un pas ; Échap ; ⇧ ; poignées ; molette pendant le glisser ; sorties (⌘Z, outil, ajustement, labo coupé) ; pincement (séance annulée, poignée rendue) ; calque actif supprimé en séance ; Alpha Lock du calque ; `degradeSaisir` fermé ≤ 50 ns ; overlay borné · contre-preuves « A collée à l'écran » (molette) et « unités de racine » (MESURÉ : la caméra garde A et B à 10⁻³ px en racine, elle tombe par le nœud seulement) |
+ | ↳ *G3b (08/11)* | les CIBLES (§ 4.1) : bande C1 (la cible écrite) et segmenté C2 (Sélection · Aplat · Sur l'encre · Calque écrêté · Vue, indisponible = grisée + raison), résolution automatique (sélection à frontière → aplat UNI du calque actif sous l'appui → vue, ou l'encre forcée sous Alpha Lock), un tap en séance recible (A et B gardés à l'écran) ; zone FIXE triangulée une fois (sélection, aplat), aperçu repeint par uniformes seuls ; Aplat = un pas `peinture` sur l'aplat visé ; Sur l'encre = aplat verrouillé, aperçu `alpha-lock` sous composite exigé le temps de la séance (`exigerCompositeDegrade`) ; Calque écrêté = un lot [calque neuf, écrêtage, aplat] ; refus nommés (verrouillé, masqué, sélection d'objets sans frontière, aucun aplat, frontière qui se croise, nœud injoignable) ; la sélection survit au mode. Un aplat DÉJÀ dégradé n'est pas repris en automatique (sinon une vue couverte d'un dégradé interdirait le second) : « Aplat » choisi le reprend | | `banc:degrade-cibles` : bande ; Sélection (aperçu dans la frontière, zone ±1 px, nœud) à ×1 et ×10²⁰ loin de l'origine ; la sélection survit ; Aplat (aucun objet neuf, A/B ±0,5 px, un pas) ; aplat dégradé non repris ; Sur l'encre ; Alpha Lock forcé ; Calque écrêté (un pas) ; aperçu verrouillé et composite rendu à l'Échap ; recibler en séance ; Vue ; refus « verrouillé » · contre-preuve « toute cible écrit la vue » |
+ | ↳ *G3c-1 (08/11)* | le PANNEAU C3 minimal (en bas) : Forme (Linéaire · Radial · Angulaire), Étendue (Prolonger · Répéter · Miroir), ⇄ Inverser (t → 1 − t : l'échange des deux couleurs) ; un tap en séance repeint l'aperçu ; choix tenus pour la SESSION, écrits par le panneau et la bande C1 ; l'overlay du radial et de l'angulaire trace le CERCLE de rayon \|AB\| sous la garde du tracé (entier si petit, l'arc visible seul si grand, rogné sinon). Découpe : G3c-2 croix au tap + pile locale ; G3c-3 chevrons + banc dense | | `banc:degrade-panneau` : panneau visible/caché ; 5 combinaisons forme × étendue lues au document, aperçu ET posé à la couleur de l'oracle (`tAuPoint` + `evaluer` sur la peinture posée, 3 points hors des t entiers) ; Inverser ; cercle du radial ; grand cercle borné à ×10⁴ ; choix gardés après Terminé · contre-preuve « l'aperçu ignore le panneau » |
++| ↳ *G3c-2 (08/11)* | la CROIX au tap (< 8 px hors des poignées : Terminé · Défaire · Aperçu maintenu · Réinitialiser · Annuler ; fermée par ses boutons, Échap, tout posé, toute transition du mode) — le posé hors des poignées reste INDÉCIS jusqu'à 8 px, la retrace (Q4) décidée à la frame ; la PILE LOCALE de séance (glisser, retrace, réglages du panneau, Réinitialiser) : ⌘Z, deux doigts et « Défaire » rendent la dernière retouche, pile vide = Annuler ; elle n'écrit JAMAIS dans l'historique du document (seul Terminé y pousse un pas) ; vidée à la fin de séance et au changement de cible | | `banc:degrade-pile` : tap → croix au tap, séance immobile ; glisser → retrace ; ⌘Z × 4 défait retrace, forme, B, puis annule ; historique et objets inchangés ; Défaire, Réinitialiser (puis Défaire), Aperçu maintenu, Annuler, Terminé (UN pas) ; changer d'outil ferme la croix · contre-preuve « la pile écrit dans l'historique » |
+ | **G3 ✋** — le geste | mode, entrées, `degradeSaisir`, séance (copie, discipline `dragging`), A→B vivant, ⇧, cibles et bande C1/C2, panneau C3 minimal (formes, étendue, inverser, Terminé/Annuler), croix au tap, overlay borné, nœud de l'aplat, chevrons | M-L | `banc:degrade-geste` (harnais de l'atelier, cadence de main) : A et B à ±0,5 px de la pointe à ×1, ×10⁹, ×10²⁰ ; Échap → rien au document ni à l'historique ; Terminé → UN pas ; la sélection survit à l'entrée et à la sortie ; second doigt : la vue bouge, pas les poignées ; overlays bornés ×1 → ×10³⁰⁸ (`banc-overlays-zoom.mjs`) ; p95 ≤ 8,33 ms en glissant une poignée sur le document dense · sabotage « poignée en unités de racine » → A décollé de la pointe à ×10²⁰ · rouge : aucun mode |
+ | **G4 ✋** — arrêts, bibliothèque | deux pistes sur la ligne et la barre, ajout / glisser / retrait (les deux gestes), sélecteur ciblé par identité, pipette d'arrêt, Opacité, Classique/Perceptuel, bibliothèque partagée + perso | M | `banc:degrade-arrets` : plafond de 12 nommé ; arrêt retiré ; opacité 0 au milieu → le papier exactement où l'oracle le dit ; préréglage choisi sous un sélecteur ouvert → aucune mauvaise pastille recolorée ; bibliothèque écrite ET relue, les deux valeurs de chaque booléen (n°80) ; bancs de la Carte de dégradé verts · rouge : pas de piste d'opacité |
+ | **G5 ✋** — ré-édition, objets | « Modifier le dégradé », uni ↔ dégradé, transport par transformer / Distort, recolorer épargne, ajustements aux arrêts (`batch`), ColorDrop sur un aplat dégradé (si T4 est là) | M | `banc:degrade-objet` : un pas par séance ; rotation 30° et échelle ×2 en X → repère et ellipse = oracle, poignées à 0,1 px ; 50 transformations ≡ la transformation nette (≤ 1/255) ; Distort → jacobienne + message ; TSL sur un calque à dégradés → arrêts transformés, un pas · rouge : pas de ré-édition |
+diff --git a/index.html b/index.html
+index 5dd056d..2b23cb1 100644
+--- a/index.html
++++ b/index.html
+@@ -5384,6 +5384,29 @@
+       body.degrade-ouvert #sel-pastille {
+         display: none !important;
+       }
++      /* LA CROIX D'ACTIONS (G3c-2, spec § 5.3 étape 9) : posée au tap, gardée dans la
++         fenêtre par main.ts ; un bouton par action, EN LIGNE serrée. */
++      #degrade-croix {
++        position: fixed;
++        z-index: 57;
++        display: flex;
++        gap: 4px;
++        padding: 6px;
++        background: var(--charbon);
++        border: 1px solid var(--bord);
++        border-radius: var(--rayon);
++        color: var(--texte);
++        font-size: 0.75rem;
++        white-space: nowrap;
++        box-shadow: 0 2px 10px var(--ombre-35);
++      }
++      #degrade-croix[hidden] {
++        display: none;
++      }
++      #degrade-croix button {
++        height: 30px;
++        padding: 0 10px;
++      }
+       #degrade-panneau #degrade-inverser[aria-pressed='true'] {
+         background: var(--accent-appui);
+         color: var(--sur-accent);
+@@ -7513,6 +7536,15 @@
+       <button id="degrade-annuler" class="sobre">Annuler</button>
+       <button id="degrade-termine" class="sobre pastille" disabled>Terminé</button>
+     </div>
++    <!-- LA CROIX D'ACTIONS DU DÉGRADÉ (G3c-2) : ouverte par un tap hors des poignées
++         pendant la séance. « Aperçu maintenu » se TIENT (l'aperçu caché tant qu'on appuie). -->
++    <div id="degrade-croix" role="menu" aria-label="Actions du dégradé" hidden>
++      <button id="degrade-croix-termine" class="sobre pastille" role="menuitem">Terminé</button>
++      <button id="degrade-croix-defaire" class="sobre" role="menuitem" title="Défaire la dernière retouche (⌘Z)">Défaire</button>
++      <button id="degrade-croix-maintenu" class="sobre" role="menuitem" title="Maintenir pour voir sans le dégradé">Aperçu maintenu</button>
++      <button id="degrade-croix-reinitialiser" class="sobre" role="menuitem" title="Revenir au premier tracé de la séance">Réinitialiser</button>
++      <button id="degrade-croix-annuler" class="sobre" role="menuitem">Annuler</button>
++    </div>
+     <!-- LE PANNEAU C3 DU DÉGRADÉ (G3c-1, spec § 5.2) : la forme, l'étendue, Inverser —
+          un tap pendant la séance repeint l'aperçu ; les choix tiennent la session. -->
+     <div id="degrade-panneau" role="toolbar" aria-label="Réglages du dégradé" hidden>
+diff --git a/package.json b/package.json
+index 995b089..64eb732 100644
+--- a/package.json
++++ b/package.json
+@@ -40,6 +40,7 @@
+     "banc:degrade-rite": "node bancs/banc-degrade-rite.mjs",
+     "banc:degrade-cibles": "node bancs/banc-degrade-cibles.mjs",
+     "banc:degrade-panneau": "node bancs/banc-degrade-panneau.mjs",
++    "banc:degrade-pile": "node bancs/banc-degrade-pile.mjs",
+     "banc:degrade-lointain": "node bancs/banc-degrade-lointain.mjs",
+     "banc:degrade-rendu": "node bancs/banc-degrade-rendu.mjs",
+     "banc:degrade-alpha-lock": "node bancs/banc-degrade-alpha-lock.mjs",
+diff --git a/src/degrade/geste.ts b/src/degrade/geste.ts
+index 058fbce..dcac2a9 100644
+--- a/src/degrade/geste.ts
++++ b/src/degrade/geste.ts
+@@ -55,11 +55,22 @@ export interface HoteGesteDegrade {
+   ouvrirCible(x: number, y: number, retrace: boolean): number | null
+   /** La forme du panneau C3 (G3c-1) : le radial et l'angulaire tracent leur cercle. */
+   forme(): FormeDegrade
++  /** Les RÉGLAGES du panneau (forme, étendue, inversion), opaques pour ce module : la
++   * pile locale (G3c-2) les capture avec A et B, et les rend à ⌘Z. */
++  reglages(): unknown
++  restaurerReglages(r: unknown): void
++  /** La CROIX d'actions (G3c-2, spec § 5.3 étape 9), ouverte au tap (px d'écran) ; et sa fermeture. */
++  croix(x: number, y: number): void
++  fermerCroix(): void
++  /** Une retouche vient d'entrer dans la pile locale (contre-preuve du banc seulement). */
++  retoucheEmpilee(): void
+   /** L'aperçu VIVANT de la séance (ou `null` : retiré). Appelé par la frame quand
+    * A, B ou la vue ont changé. */
+   apercu(s: SeanceDegrade | null): void
+-  /** Terminé : l'aplat entre au document, UN pas d'historique. */
+-  poser(s: SeanceDegrade): void
++  /** Terminé : l'aplat entre au document, UN pas d'historique. Rend FAUX si la séance
++   * doit RESTER OUVERTE (refus réparable, DIT par l'hôte : hors de portée de la vue) ;
++   * `implicite` : un Terminé imposé (changer d'outil…), que le mode ne survivra pas. */
++  poser(s: SeanceDegrade, implicite: boolean): boolean
+   /** R7 : l'ouverture du dégradé termine les autres modes qui tiennent le posé. */
+   fermerAutresModes(): void
+   /** Un refus d'ouvrir, DIT (geste en cours, bloc de texte en saisie), ou `null`. */
+@@ -88,13 +99,32 @@ const emprise = { x0: 0, y0: 0, x1: 0, y1: 0, vide: true }
+ /** CONTRE-PREUVES : `racine` (`sabotageDegradeGesteRacine`) — poignées en unités de
+  * RACINE ; `ecran` (`sabotageDegradeGesteEcran`) — A collée à son px d'ÉCRAN (reconvertie
+  * à chaque frame) : une molette pendant le glisser la fait glisser sur le dessin. */
+-export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, sansTranslation: false }
++export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, sansTranslation: false, cancelCommeLacher: false, poserToujoursVrai: false }
+ /**
+  * LA SÉANCE D'AVANT LA SAISIE (garde G3a, défaut 1) : copiée à chaque saisie, `null`
+  * si la saisie a CRÉÉ la séance. Un second doigt (pincement) abandonne la saisie :
+  * la séance revient telle qu'elle était, ou disparaît (`degradeAbandonnerSaisie`).
+  */
+ let avantSaisie: SeanceDegrade | null = null
++/**
++ * LA PILE LOCALE DE SÉANCE (G3c-2, spec § 5.3 « ⌘Z pendant la séance ») : chaque
++ * retouche — glisser une poignée, retracer, régler le panneau, réinitialiser — y
++ * empile l'état D'AVANT (A, B, nœud, échelle, réglages) ; ⌘Z le rend ; pile vide, ⌘Z
++ * ANNULE la séance. Elle n'écrit JAMAIS dans l'historique du document (décision du
++ * lead) : seul Terminé y pousse un pas. Vidée à toute fin de séance (`finirSeance`) et
++ * quand la cible change (`reciblerDegrade` : les états d'avant parlent d'un autre nœud).
++ */
++interface InstantaneDegrade {
++  s: SeanceDegrade
++  r: unknown
++}
++const pile: InstantaneDegrade[] = []
++/** L'état du PREMIER tracé de la séance — ce que « Réinitialiser » rend. */
++let premier: InstantaneDegrade | null = null
++/** Un posé HORS des poignées en séance, pas encore décidé : TAP (relâché à moins de
++ * `TAP_PX`, la croix) ou RETRACE (au-delà, décidée à la frame — jamais dans `pointermove`). */
++let attente: { x: number; y: number } | null = null
++const TAP_PX = 8
+ /** L'appui de A en px d'écran (lu par le sabotage `ecran` seulement). */
+ let aEcranX = 0
+ let aEcranY = 0
+@@ -136,13 +166,15 @@ export function basculerDegrade(): void {
+   else terminerDegrade()
+ }
+ 
+-/** Terminé : la séance entre au document ; le mode reste OUVERT (étape 10). */
+-export function terminerDegrade(): void {
++/** Terminé : la séance entre au document ; le mode reste OUVERT (étape 10). Un refus
++ * réparable de l'hôte (hors de portée de la vue) GARDE la séance ouverte — jamais une
++ * séance qui finit en silence (garde de G3c-2). */
++export function terminerDegrade(implicite = false): void {
+   if (hote === null || mode !== 'seance' || seance === null) return
+   appliquerPointeur()
+-  const s = seance
++  // CONTRE-PREUVE `poserToujoursVrai` : l'ancien câblage, la séance finie quoi qu'il arrive.
++  if (!hote.poser(seance, implicite) && !sabotageGeste.poserToujoursVrai) return
+   finirSeance()
+-  hote.poser(s)
+   mode = 'ouvert'
+   hote.barre(mode)
+ }
+@@ -177,7 +209,7 @@ export function fermerDegrade(): void {
+ 
+ /** Changer d'outil, ouvrir un autre mode : Terminé implicite, puis le mode se ferme. */
+ export function degradeTerminerImplicite(): void {
+-  if (mode === 'seance') terminerDegrade()
++  if (mode === 'seance') terminerDegrade(true)
+   fermerDegrade()
+ }
+ 
+@@ -191,6 +223,9 @@ function finirSeance(): void {
+   saisie = null
+   pointeur = -1
+   avantSaisie = null
++  attente = null
++  pile.length = 0
++  premier = null
+   detacher()
+   hote?.apercu(null)
+   if (hote !== null) {
+@@ -207,7 +242,8 @@ function finirSeance(): void {
+ export function degradeSaisir(e: PointerEvent): boolean {
+   if (mode === 'ferme') return false
+   if (hote === null || e.button !== 0) return true
+-  const cam = hote.camera
++  // Un posé sur la toile referme la croix (elle n'est jamais un état sans sortie).
++  hote.fermerCroix()
+   // Ce que la saisie pourrait avoir à rendre (un pincement l'abandonne).
+   avantSaisie = seance === null ? null : { ...seance }
+   if (seance !== null) {
+@@ -217,27 +253,85 @@ export function degradeSaisir(e: PointerEvent): boolean {
+       attacher(e)
+       return true
+     }
+-  }
+-  // Une séance neuve (ou une retrace, Q4) : A = l'appui, dans le nœud de la CIBLE (ou
+-  // de la RACINE, sabotage).
+-  const c = hote.ouvrirCible(e.offsetX, e.offsetY, seance !== null)
+-  if (c === null) {
+-    // Refusée (dit par l'hôte) : une retrace refusée laisse la séance telle qu'elle était.
++    // HORS des poignées en séance : tap (la croix) ou retrace (Q4) — décidé plus tard.
++    attente = { x: e.offsetX, y: e.offsetY }
++    saisie = null
++    attacher(e)
+     return true
+   }
++  ouvrirSeanceA(e.offsetX, e.offsetY, false)
++  if (seance !== null) attacher(e)
++  return true
++}
++
++/** Une séance neuve (ou une retrace, Q4) : A = (x, y), dans le nœud de la CIBLE (ou de
++ * la RACINE, sabotage) ; faux si refusée (dit par l'hôte) — une retrace refusée laisse
++ * la séance telle qu'elle était. */
++function ouvrirSeanceA(x: number, y: number, retrace: boolean): boolean {
++  if (hote === null) return false
++  const cam = hote.camera
++  const c = hote.ouvrirCible(x, y, retrace)
++  if (c === null) return false
+   const nd = sabotageGeste.racine ? 0 : c
+-  if (!cam.ecranVersNoeud(e.offsetX, e.offsetY, nd)) return true
+-  if (!cam.poserVue(nd)) return true
++  if (!cam.ecranVersNoeud(x, y, nd)) return false
++  if (!cam.poserVue(nd)) return false
+   seance = { nd, ax: cam.ptX, ay: cam.ptY, bx: cam.ptX, by: cam.ptY, drawZoom: cam.vueZoom }
+-  aEcranX = e.offsetX
+-  aEcranY = e.offsetY
++  aEcranX = x
++  aEcranY = y
+   mode = 'seance'
+   saisie = 'B'
++  sale = true
+   hote.barre(mode)
+-  attacher(e)
+   return true
+ }
+ 
++/** L'état présent, copié (séance et réglages), pour la pile. */
++function instantane(): InstantaneDegrade | null {
++  if (hote === null || seance === null) return null
++  return { s: { ...seance }, r: hote.reglages() }
++}
++function empiler(i: InstantaneDegrade | null): void {
++  if (i === null) return
++  pile.push(i)
++  hote?.retoucheEmpilee()
++}
++
++/** Le panneau va changer un réglage (G3c-2) : l'état d'avant entre dans la pile. Hors
++ * séance : rien (le réglage vaudra pour la prochaine). */
++export function degradeNoterRetouche(): void {
++  if (mode !== 'seance' || pointeur !== -1) return
++  empiler(instantane())
++}
++
++/**
++ * DÉFAIRE (⌘Z, deux doigts, « Défaire » de la croix) pendant la séance : la dernière
++ * retouche est rendue ; pile vide, la séance est ANNULÉE. Une saisie en cours est
++ * d'abord abandonnée (la poignée revient). Rend vrai si la touche a servi au dégradé.
++ */
++export function defaireDegrade(): boolean {
++  if (mode !== 'seance' || hote === null) return false
++  hote.fermerCroix()
++  if (pointeur !== -1) {
++    degradeAbandonnerSaisie()
++    return true
++  }
++  const i = pile.pop()
++  if (i === undefined) return annulerSeanceDegrade()
++  seance = { ...i.s }
++  hote.restaurerReglages(i.r)
++  sale = true
++  return true
++}
++
++/** RÉINITIALISER (croix) : l'état du premier tracé ; une retouche comme une autre — ⌘Z la reprend. */
++export function reinitialiserDegrade(): void {
++  if (mode !== 'seance' || hote === null || premier === null || pointeur !== -1) return
++  empiler(instantane())
++  seance = { ...premier.s }
++  hote.restaurerReglages(premier.r)
++  sale = true
++}
++
+ /**
+  * UN SECOND DOIGT ABANDONNE LA SAISIE (appelé par `abandonGeste` de l'hôte : le
+  * pincement commence, la saisie du premier doigt n'était pas un geste de dégradé).
+@@ -258,12 +352,11 @@ export function degradeSaisir(e: PointerEvent): boolean {
+  */
+ export function translaterSeanceDegrade(dx: number, dy: number): boolean {
+   if (seance === null || sabotageGeste.sansTranslation) return false
+-  if (avantSaisie !== null && avantSaisie.nd === 0) {
+-    avantSaisie.ax -= dx
+-    avantSaisie.ay -= dy
+-    avantSaisie.bx -= dx
+-    avantSaisie.by -= dy
+-  }
++  translaterAuNoeudRacine(avantSaisie, dx, dy)
++  // La PILE LOCALE et le PREMIER tracé (G3c-2) : des états COMPLETS, chacun dans SON nœud
++  // (une retrace peut changer de nœud) — décalés un par un, s'ils sont à la racine.
++  for (const i of pile) translaterAuNoeudRacine(i.s, dx, dy)
++  if (premier !== null) translaterAuNoeudRacine(premier.s, dx, dy)
+   if (seance.nd !== 0) return false
+   seance.ax -= dx
+   seance.ay -= dy
+@@ -273,8 +366,24 @@ export function translaterSeanceDegrade(dx: number, dy: number): boolean {
+   return true
+ }
+ 
++function translaterAuNoeudRacine(s: SeanceDegrade | null, dx: number, dy: number): void {
++  if (s === null || s.nd !== 0) return
++  s.ax -= dx
++  s.ay -= dy
++  s.bx -= dx
++  s.by -= dy
++}
++
+ export function degradeAbandonnerSaisie(): void {
+   if (pointeur === -1 || mode !== 'seance') return
++  // Un posé encore indécis (tap ou retrace) : rien n'a changé, il s'oublie.
++  if (attente !== null) {
++    attente = null
++    avantSaisie = null
++    pointeur = -1
++    detacher()
++    return
++  }
+   if (avantSaisie === null) {
+     annulerSeanceDegrade()
+     return
+@@ -328,6 +437,10 @@ export function reciblerDegrade(): void {
+   seance.drawZoom = cam.vueZoom
+   aEcranX = ax
+   aEcranY = ay
++  // Les états d'avant parlent de l'ANCIENNE cible (un autre nœud, une autre zone) :
++  // la pile repart d'ici, et le premier tracé devient celui-ci.
++  pile.length = 0
++  premier = instantane()
+   sale = true
+ }
+ 
+@@ -355,12 +468,12 @@ function attacher(e: PointerEvent): void {
+   noter(e)
+   window.addEventListener('pointermove', bouger)
+   window.addEventListener('pointerup', lacher)
+-  window.addEventListener('pointercancel', lacher)
++  window.addEventListener('pointercancel', annulerPointeur)
+ }
+ function detacher(): void {
+   window.removeEventListener('pointermove', bouger)
+   window.removeEventListener('pointerup', lacher)
+-  window.removeEventListener('pointercancel', lacher)
++  window.removeEventListener('pointercancel', annulerPointeur)
+ }
+ function noter(e: PointerEvent): void {
+   px = e.clientX - coinX
+@@ -381,14 +494,67 @@ function bouger(e: PointerEvent): void {
+ function lacher(e: PointerEvent): void {
+   if (e.pointerId !== pointeur) return
+   noter(e)
++  if (attente !== null) {
++    // Relâché sans avoir franchi `TAP_PX` (sinon la frame aurait commencé la retrace) :
++    // s'il a bougé au-delà entre deux frames, la retrace se fait ici ; sinon, un TAP.
++    if (Math.hypot(px - attente.x, py - attente.y) > TAP_PX) commencerRetrace()
++    else {
++      const t = attente
++      attente = null
++      avantSaisie = null
++      pointeur = -1
++      detacher()
++      hote?.croix(t.x, t.y)
++      return
++    }
++  }
+   // Le relâché s'applique TOUT DE SUITE (B exact sous la pointe, pas à la frame d'après).
+   appliquerPointeur()
++  // La saisie a CHANGÉ la séance : son état d'avant entre dans la pile ; elle l'a CRÉÉE :
++  // c'est le premier tracé (« Réinitialiser » y revient).
++  if (avantSaisie !== null && seance !== null) {
++    const a = avantSaisie
++    if (a.ax !== seance.ax || a.ay !== seance.ay || a.bx !== seance.bx || a.by !== seance.by || a.nd !== seance.nd) {
++      empiler(hote === null ? null : { s: a, r: hote.reglages() })
++    }
++  } else if (seance !== null && premier === null) premier = instantane()
+   saisie = null
+   pointeur = -1
+   avantSaisie = null
+   detacher()
+ }
+ 
++/**
++ * LE POINTEUR ANNULÉ (`pointercancel` — le système reprend le contact : geste du
++ * système, paume, perte de capture) n'est PAS un relâché (garde de G3c-2) : il n'ouvre
++ * jamais la croix et n'applique jamais une poignée. Un posé indécis est oublié ; une
++ * poignée tirée (ou une retrace) REVIENT à sa place ; une séance née de ce posé est
++ * annulée — le chemin du pincement (`degradeAbandonnerSaisie`), rien d'empilé. Le
++ * relâché PERDU (`buttons === 0` dans `bouger`), lui, reste un vrai relâché.
++ * `sabotageGeste.cancelCommeLacher` : l'ancien câblage (contre-preuve du banc).
++ */
++function annulerPointeur(e: PointerEvent): void {
++  if (e.pointerId !== pointeur) return
++  if (sabotageGeste.cancelCommeLacher) {
++    lacher(e)
++    return
++  }
++  degradeAbandonnerSaisie()
++}
++
++/** Le posé indécis a franchi `TAP_PX` : c'est une RETRACE (Q4) — A au posé, B suit. */
++function commencerRetrace(): void {
++  const t = attente
++  attente = null
++  if (t === null) return
++  if (!ouvrirSeanceA(t.x, t.y, true)) {
++    // Refusée : la séance reste, la saisie s'arrête.
++    avantSaisie = null
++    pointeur = -1
++    detacher()
++  }
++}
++
+ /** Écrit la poignée saisie depuis la dernière position du pointeur (vue COURANTE). */
+ function appliquerPointeur(): void {
+   if (hote === null || seance === null || saisie === null) return
+@@ -428,6 +594,9 @@ function appliquerPointeur(): void {
+  */
+ export function degradeFrame(vueBougee: boolean): void {
+   if (mode !== 'seance' || hote === null || seance === null) return
++  // Un posé indécis qui a franchi `TAP_PX` devient une retrace — ici, à la frame, et
++  // pas dans `pointermove` (rien de plus qu'une note par événement, spec § 5.7).
++  if (attente !== null && Math.hypot(px - attente.x, py - attente.y) > TAP_PX) commencerRetrace()
+   if (!sale && !vueBougee) return
+   if (saisie !== null) appliquerPointeur()
+   sale = false
+@@ -569,12 +738,14 @@ export function sondeGesteDegrade(): {
+   mode: ModeDegrade
+   seance: SeanceDegrade | null
+   saisie: 'A' | 'B' | null
++  pile: number
+   overlay: { x0: number; y0: number; x1: number; y1: number } | null
+ } {
+   return {
+     mode,
+     seance: seance === null ? null : { ...seance },
+     saisie,
++    pile: pile.length,
+     overlay: emprise.vide ? null : { x0: emprise.x0, y0: emprise.y0, x1: emprise.x1, y1: emprise.y1 },
+   }
+ }
+diff --git a/src/main.ts b/src/main.ts
+index 4bb5a2d..bf50f77 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -402,6 +402,9 @@ import {
+   basculerDegrade,
+   degradeAbandonnerSaisie,
+   degradeAnnulerTout,
++  degradeNoterRetouche,
++  defaireDegrade,
++  reinitialiserDegrade,
+   degradeFrame,
+   degradeSaisir,
+   degradeTerminerImplicite,
+@@ -9223,6 +9226,43 @@ let sabotageDegradeCibleVue = false
+ let formeDegrade: FormeDegrade = 'lineaire'
+ let etendueDegrade: EtendueDegrade = 'prolonger'
+ let inverseDegrade = false
++/**
++ * LA CROIX D'ACTIONS (G3c-2, spec § 5.3 étape 9) — ouverte par un TAP hors des poignées
++ * pendant la séance : Terminé · Défaire · Aperçu maintenu · Annuler · Réinitialiser.
++ * DOM, posée au tap (gardée dans la fenêtre). Fermée par chacun de ses boutons (sauf
++ * l'aperçu maintenu, qu'on tient), par Échap, par tout posé sur la toile et par toute
++ * transition du mode (`barre`) — jamais un état sans sortie (leçon n°49).
++ */
++let croixDegradeOuverte = false
++/** L'aperçu caché tant qu'on appuie sur « Aperçu maintenu » — un appariement exact du
++ * compteur de captures (jamais deux « rendre » pour un « cacher »). */
++let maintenuDegrade = false
++/** Contre-preuve de G3c-2 : chaque retouche de la pile pousse un pas VIDE dans l'historique. */
++let sabotageDegradePileHistorique = false
++function ouvrirCroixDegrade(x: number, y: number): void {
++  const c = document.getElementById('degrade-croix')
++  if (c === null) return
++  c.hidden = false
++  const r = c.getBoundingClientRect()
++  c.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, x - r.width / 2))}px`
++  c.style.top = `${Math.max(8, Math.min(window.innerHeight - r.height - 8, y - r.height / 2))}px`
++  croixDegradeOuverte = true
++}
++/** Ferme la croix (et rend l'aperçu s'il était maintenu caché) ; vrai si elle était ouverte. */
++function fermerCroixDegrade(): boolean {
++  relacherMaintenuDegrade()
++  if (!croixDegradeOuverte) return false
++  croixDegradeOuverte = false
++  const c = document.getElementById('degrade-croix')
++  if (c !== null) c.hidden = true
++  return true
++}
++function relacherMaintenuDegrade(): void {
++  if (!maintenuDegrade) return
++  maintenuDegrade = false
++  apercuDegradeCapture?.(false)
++}
++
+ /** Contre-preuves de la garde de G3c-1 (banc `degrade-panneau`) : `sansClasse` — la
+  * barre de sélection n'est plus cachée en mode ; `sansBlur` — le focus reste sur le bouton. */
+ const sabotagePanneau = { sansClasse: false, sansBlur: false }
+@@ -9458,6 +9498,23 @@ installerGesteDegrade({
+   camera,
+   ouvrirCible: ouvrirCibleDegrade,
+   forme: () => formeDegrade,
++  reglages: () => ({ forme: formeDegrade, etendue: etendueDegrade, inverse: inverseDegrade }),
++  restaurerReglages: (r) => {
++    const v = r as { forme: FormeDegrade; etendue: EtendueDegrade; inverse: boolean }
++    formeDegrade = v.forme
++    etendueDegrade = v.etendue
++    inverseDegrade = v.inverse
++    majPanneauDegrade()
++    camera.dirty = true
++  },
++  croix: (x, y) => ouvrirCroixDegrade(x, y),
++  fermerCroix: () => {
++    fermerCroixDegrade()
++  },
++  retoucheEmpilee: () => {
++    // CONTRE-PREUVE de G3c-2 seulement : la pile qui ÉCRIRAIT dans l'historique.
++    if (sabotageDegradePileHistorique) history.push({ type: 'batch', ops: [] })
++  },
+   overlay: degradeGfx,
+   apercu: (s) => {
+     /**
+@@ -9515,11 +9572,25 @@ installerGesteDegrade({
+     poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
+     camera.dirty = true
+   },
+-  poser: (s) => {
++  poser: (s, implicite) => {
++    // HORS DE PORTÉE DE LA VUE (garde de G3c-2) : le nœud de la séance n'est plus
++    // joignable (bascule d'étage, de branche) — on ne pose rien, et on le DIT ; la séance
++    // reste ouverte (« Terminé » refusé), sauf au Terminé imposé, que le mode ne survit pas.
++    if (!camera.poserVue(s.nd)) {
++      toast(implicite ? 'Le dégradé hors de portée de la vue n’a pas été posé' : 'Le dégradé est hors de portée de la vue — rapprochez-vous ou Annuler')
++      return false
++    }
+     let layerId = stack.activeId
+     if (stack.isLocked(layerId)) {
+       toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
+-      return
++      // Un Terminé EXPLICITE garde la séance : le cadenas est atteignable DANS le mode
++      // (panneau Calques), on déverrouille puis on termine (décision du lead, garde de
++      // G3c-2). Le Terminé imposé finit — le mode ne survit pas. « Aplat plus
++      // modifiable » et « plus de place pour un calque » finissent, eux : leur sortie
++      // (« Tout déverrouiller » de la barre de sélection, cachée en mode ; supprimer un
++      // calque) n'est pas un geste du mode. (`poser` rend FAUX pour garder la séance :
++      // explicite → faux ; imposé → vrai, la séance finit.)
++      return implicite
+     }
+     const z = cibleSeanceDegrade
+     if (z.cible === 'aplat') {
+@@ -9528,20 +9599,20 @@ installerGesteDegrade({
+       const a = z.aplat
+       if (a === null || a.deleted || a.locked === true || stack.isLocked(a.layerId)) {
+         toast('L’aplat visé n’est plus modifiable — rien n’a été posé')
+-        return
++        return true
+       }
+       const pa = peintureSeanceDegrade(s, a.originX, a.originY, a.drawZoom)
+-      if (pa === null) return
++      if (pa === null) return true
+       const op = { type: 'peinture' as const, id: a.id, avant: a.peinture, apres: pa, couleurAvant: a.color, couleurApres: pa.couleurs[0]!.hex }
+       appliquerPeinture(a.id, pa, pa.couleurs[0]!.hex)
+       history.push(op)
+       camera.dirty = true
+-      return
++      return true
+     }
+     const ox = z.zone === null ? s.ax : z.ox
+     const oy = z.zone === null ? s.ay : z.oy
+     const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom)
+-    if (p === null) return
++    if (p === null) return true
+     let anneaux: Float32Array
+     let debuts: Uint32Array
+     if (z.zone !== null) {
+@@ -9550,7 +9621,10 @@ installerGesteDegrade({
+     } else {
+       anneaux = new Float32Array(8)
+       debuts = Uint32Array.of(0, 4)
+-      if (!zoneVueDegrade(s, anneaux)) return
++      if (!zoneVueDegrade(s, anneaux)) {
++        toast(implicite ? 'Le dégradé hors de portée de la vue n’a pas été posé' : 'Le dégradé est hors de portée de la vue — rapprochez-vous ou Annuler')
++        return false
++      }
+     }
+     // CALQUE ÉCRÊTÉ : un calque NEUF au-dessus de l'actif, écrêté sur lui — le calque,
+     // l'écrêtage et l'aplat font UN pas (un lot : ⌘Z retire tout).
+@@ -9559,7 +9633,7 @@ installerGesteDegrade({
+       const rec = stack.addLayer()
+       if (rec === null) {
+         toast('Plus de place pour un calque — le dégradé n’a pas été posé')
+-        return
++        return true
+       }
+       const g = groupAtPosition(rec.id)
+       if (g !== undefined) stack.setLayerGroup(rec.id, g)
+@@ -9584,6 +9658,7 @@ installerGesteDegrade({
+     persist.preparerGenres()
+     stack.touch(layerId)
+     camera.dirty = true
++    return true
+   },
+   refusOuverture: () =>
+     gestureActive()
+@@ -9605,6 +9680,8 @@ installerGesteDegrade({
+     if (b !== null) b.hidden = mode === 'ferme'
+     const c3 = document.getElementById('degrade-panneau')
+     if (c3 !== null) c3.hidden = mode === 'ferme'
++    // Toute transition du mode (séance née, Terminé, Annuler, fermeture) referme la croix.
++    fermerCroixDegrade()
+     // Le mode ouvert cache la barre de sélection et sa pastille (CSS `body.degrade-ouvert`).
+     document.body.classList.toggle('degrade-ouvert', mode !== 'ferme' && !sabotagePanneau.sansClasse)
+     if (mode !== 'ferme') majPanneauDegrade()
+@@ -9658,6 +9735,7 @@ installerGesteDegrade({
+   // la frame suivante (`degradeFrame` repeint quand la vue est « sale »).
+   for (const f of FORMES_DEGRADE) {
+     document.getElementById(`degrade-${f}`)?.addEventListener('click', (ev) => {
++      if (formeDegrade !== f) degradeNoterRetouche()
+       formeDegrade = f
+       majPanneauDegrade()
+       camera.dirty = true
+@@ -9667,13 +9745,42 @@ installerGesteDegrade({
+   }
+   for (const e of ETENDUES_DEGRADE) {
+     document.getElementById(`degrade-${e}`)?.addEventListener('click', (ev) => {
++      if (etendueDegrade !== e) degradeNoterRetouche()
+       etendueDegrade = e
+       majPanneauDegrade()
+       camera.dirty = true
+       ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
+     })
+   }
++  // LA CROIX : chaque bouton agit puis la ferme ; l'aperçu maintenu se tient.
++  document.getElementById('degrade-croix-termine')?.addEventListener('click', () => {
++    fermerCroixDegrade()
++    terminerDegrade()
++  })
++  document.getElementById('degrade-croix-defaire')?.addEventListener('click', () => {
++    fermerCroixDegrade()
++    defaireDegrade()
++  })
++  document.getElementById('degrade-croix-annuler')?.addEventListener('click', () => {
++    fermerCroixDegrade()
++    annulerSeanceDegrade()
++  })
++  document.getElementById('degrade-croix-reinitialiser')?.addEventListener('click', () => {
++    fermerCroixDegrade()
++    reinitialiserDegrade()
++  })
++  {
++    const m = document.getElementById('degrade-croix-maintenu')
++    m?.addEventListener('pointerdown', () => {
++      if (maintenuDegrade || modeDegrade() !== 'seance') return
++      maintenuDegrade = true
++      apercuDegradeCapture?.(true)
++    })
++    for (const t of ['pointerup', 'pointercancel', 'pointerleave'] as const) m?.addEventListener(t, relacherMaintenuDegrade)
++    window.addEventListener('blur', relacherMaintenuDegrade)
++  }
+   document.getElementById('degrade-inverser')?.addEventListener('click', (ev) => {
++    degradeNoterRetouche()
+     inverseDegrade = !inverseDegrade
+     majPanneauDegrade()
+     camera.dirty = true
+@@ -11045,8 +11152,9 @@ const shellHooks: ShellHooks = {
+     // sélection au doigt, second doigt sur « Annuler » → le pas de découpe
+     // était dépilé sous le geste, qui continuait sur des morceaux supprimés.
+     onUndo: () => {
+-      // ⌘Z PENDANT une séance de dégradé = Annuler la séance (G3a) — rien du document.
+-      if (annulerSeanceDegrade()) return true
++      // ⌘Z PENDANT une séance de dégradé = DÉFAIRE la dernière retouche de sa pile
++      // locale, et la séance quand la pile est vide (G3c-2) — rien du document.
++      if (defaireDegrade()) return true
+       if (ajustGele()) return false
+       if (gestureActive()) {
+         toast('Terminez le trait pour annuler')
+@@ -40081,6 +40189,11 @@ window.addEventListener('keydown', (e) => {
+    * ferme le mode, ⏎ termine (pose l'aplat, UN pas). Hors d'une saisie.
+    */
+   if (modeDegrade() !== 'ferme' && !dansUnChamp(e)) {
++    // Échap ferme la CROIX d'abord (G3c-2), puis la séance, puis le mode.
++    if (e.key === 'Escape' && fermerCroixDegrade()) {
++      e.preventDefault()
++      return
++    }
+     if (e.key === 'Escape' && echapDegrade()) {
+       e.preventDefault()
+       return
+@@ -40196,9 +40309,10 @@ window.addEventListener('keydown', (e) => {
+       toast(e.shiftKey ? 'Terminez le réglage d’opacité pour rétablir' : 'Terminez le réglage d’opacité pour annuler')
+       return
+     }
+-    // Une séance de dégradé (G3a) : ⌘Z l'ANNULE, ⇧⌘Z ne fait rien sous elle.
++    // Une séance de dégradé : ⌘Z défait sa dernière retouche (pile locale, G3c-2), puis
++    // l'annule ; ⇧⌘Z ne fait rien sous elle.
+     if (modeDegrade() === 'seance') {
+-      if (!e.shiftKey) annulerSeanceDegrade()
++      if (!e.shiftKey) defaireDegrade()
+       return
+     }
+     // Même garde qu'à la porte 1 : pile vide ⇒ rien à dépiler ⇒ rien à abandonner.
+@@ -43705,6 +43819,19 @@ app.ticker.add(
+   sabotageDegradeSansTranslation: (on: boolean) => {
+     sabotageGeste.sansTranslation = on
+   },
++  /** Contre-preuve de la garde de G3c-2 (v4) : `poser` rend toujours vrai (la séance
++   * finit même hors de portée). */
++  sabotageDegradePoserToujoursVrai: (on: boolean) => {
++    sabotageGeste.poserToujoursVrai = on
++  },
++  /** Contre-preuve de la garde de G3c-2 : `pointercancel` traité comme un relâché. */
++  sabotageDegradeCancelCommeLacher: (on: boolean) => {
++    sabotageGeste.cancelCommeLacher = on
++  },
++  /** Contre-preuve de G3c-2 : la pile locale pousse un pas vide dans l'historique. */
++  sabotageDegradePileHistorique: (on: boolean) => {
++    sabotageDegradePileHistorique = on
++  },
+   /** Contre-preuves de la garde de G3c-1 : `cercleCosinus` (ancienne loi du cercle),
+    * `sansClasse` (barre de sélection non cachée), `sansBlur` (focus gardé). */
+   sabotageDegradeG3c1: (nom: 'cercleCosinus' | 'sansClasse' | 'sansBlur', on: boolean) => {

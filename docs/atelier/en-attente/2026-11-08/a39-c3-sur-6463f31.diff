@@ -1,0 +1,764 @@
+diff -ruN --exclude=node_modules --exclude=dist a/src/main.ts b/src/main.ts
+--- a/src/main.ts	2026-11-08 11:19:58
++++ b/src/main.ts	2026-11-08 15:32:18
+@@ -2088,7 +2088,23 @@
+  */
+ let geoJumelle: { points: Float32Array; brush: BrushOptions; detail: number | undefined; geo: StrokeGeometry | null } | null = null
+ /** Sonde des régions côté document (`__encre.regions()`). */
+-const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0 }
++const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0, boitesVides: 0, boitesPlafond: 0 }
++/**
++ * LES BUDGETS de `boiteVisible` (coupe exacte 3c, garde de coût du relâché et de la
++ * naissance) : par appel, les échantillons JUGÉS par la chaîne (dans l'encre, donc
++ * gardés ou non : le test cher) et les échantillons LUS (le test d'encre, bon marché) ;
++ * pour tout un relâché du lasso, les jugés des boîtes d'attente. Au-delà, le repli (boîte
++ * du parent, ou boîte d'intersection d'une attente), compté dans
++ * `regionsDoc.boitesPlafond`. En tête de module, comme `regionsDoc` : lu dès qu'une
++ * région naît (leçon n°11).
++ */
++const BOITE_JUGES_MAX = 4_000
++const BOITE_LUS_MAX = 40_000
++const BOITES_RELACHE_MAX = 20_000
++/** Le reste du budget des boîtes d'attente du relâché en cours (`selectByLasso`). */
++let budgetBoites = BOITES_RELACHE_MAX
++/** Les jugés du dernier `boiteVisible` (pour le budget du relâché). */
++let boiteJugesLus = 0
+ /** Tampon de `bornesAnneaux` (pot de peinture, T2) — la naissance d'un aplat
+  * (`addAplat`) et ses bornes recalculées (`recomputeBounds`) le partagent,
+  * jamais deux appels en vol (tout est synchrone). Ici, en tête, et pas avec ses
+@@ -13600,6 +13616,9 @@
+   // Boîtes et bandes des contours dès la naissance (garde 2-bis, passe 3) : jamais
+   // construites pour la première fois sous la pointe de la gomme (hit-test).
+   preparerRegion(region)
++  // La boîte de l'encre VISIBLE (tranche 3c) : `addStroke` a rangé celle du parent, qui
++  // la contient — l'index la lit vivante, sans réinsertion.
++  recomputeBounds(rec)
+   regionStrokes.push(rec)
+   // Les filets s'arment, drapeau ou non (garde tranche 2, mineur 2) : ce morceau peut
+   // venir d'un document rouvert sans `?coupe=exacte`.
+@@ -13660,11 +13679,239 @@
+  * au pixel. Un pas d'historique `split`, comme toute découpe — ⌘Z rend le parent.
+  */
+ /**
++ * LA BOÎTE DE L'ENCRE VISIBLE d'un morceau à région (coupe exacte, tranche 3c), en px
++ * de DESSIN locaux — celle de toutes ses lectures (sélection, transformation, snap,
++ * « tout voir », cadre d'export, index : `recomputeBounds`), et celle d'une ATTENTE
++ * par région (`beginPreviewSplit`), pour que la boîte ne saute pas au premier geste.
++ *
++ * LA RÈGLE (décisions du lead) : le MAJORANT des traits classiques — l'encre est l'union
++ * des capsules de rayon `brush.size` le long des points BRUTS, ce que la boîte « points
++ * ± size » borne — coupé par la région, puis ÉLARGI de `size` (un morceau classique
++ * coupé au même endroit déborde du contour de sa marge : M3 de la garde 2-bis, la saisie
++ * au bord du lasso), le tout coupé par la boîte du parent. Une sélection mêlée garde des
++ * boîtes de même nature ; une région qui ne retire rien rend la boîte du parent.
++ * `null` : rien de visible (un frère vide) — l'appelant garde la boîte du parent, compté.
++ *
++ * LES EXTRÊMES d'une union de capsules à rayon constant coupée par un contour sont
++ * atteints (1) aux points axiaux des disques (x ± r, y ± r) gardés par la région — sur
++ * le bord d'une capsule, un maximum local d'abscisse est son point axial ; un coin
++ * rentrant de l'union n'en porte jamais — ou (2) sur une arête de la chaîne, dans
++ * l'encre et au bord du visible : chaque arête qui coupe la boîte du parent est
++ * échantillonnée au pas de r/4 (gardée d'un côté ou de l'autre, à ε près), et chaque
++ * passage visible ↔ caché le long d'elle est affiné par 8 bissections (r/1024).
++ * Coût : O(points + longueur de contour dans la boîte / pas), à la naissance et à chaque
++ * transformation — jamais par frame.
++ */
++function boiteVisible(s: TraitRec, region: RegionTrait, plafond = BOITE_JUGES_MAX): [number, number, number, number] | null {
++  boiteJugesLus = 0
++  const P = s.points
++  const n = P.length / 3
++  const r = s.brush.size
++  if (n === 0 || !(r > 0)) return null
++  let qx0 = Infinity
++  let qy0 = Infinity
++  let qx1 = -Infinity
++  let qy1 = -Infinity
++  for (let i = 0; i < n; i++) {
++    const x = P[i * 3]!
++    const y = P[i * 3 + 1]!
++    if (x < qx0) qx0 = x
++    if (x > qx1) qx1 = x
++    if (y < qy0) qy0 = y
++    if (y > qy1) qy1 = y
++  }
++  qx0 -= r
++  qy0 -= r
++  qx1 += r
++  qy1 += r
++  let x0 = Infinity
++  let y0 = Infinity
++  let x1 = -Infinity
++  let y1 = -Infinity
++  const prendre = (x: number, y: number): void => {
++    if (x < x0) x0 = x
++    if (x > x1) x1 = x
++    if (y < y0) y0 = y
++    if (y > y1) y1 = y
++  }
++  const dansB = (x: number, y: number): boolean => x >= x0 && x <= x1 && y >= y0 && y <= y1
++  // (1) Les points axiaux des disques — un point déjà dans la boîte prise n'est pas jugé.
++  for (let i = 0; i < n; i++) {
++    const x = P[i * 3]!
++    const y = P[i * 3 + 1]!
++    if (!dansB(x - r, y) && gardeParRegion(x - r, y, region)) prendre(x - r, y)
++    if (!dansB(x + r, y) && gardeParRegion(x + r, y, region)) prendre(x + r, y)
++    if (!dansB(x, y - r) && gardeParRegion(x, y - r, region)) prendre(x, y - r)
++    if (!dansB(x, y + r) && gardeParRegion(x, y + r, region)) prendre(x, y + r)
++  }
++  // (2) Les arêtes de la chaîne, dans l'encre et au bord du visible. Seul ce qui sort
++  // de la boîte déjà prise peut l'étendre (garde de coût) : de chaque arête, découpée par
++  // la boîte du parent, on n'échantillonne que les morceaux HORS de la boîte prise (au
++  // plus deux, la boîte étant un rectangle) — la ligne étant monotone, un passage entre
++  // un point de la boîte et un point visible hors d'elle n'étend rien que ce point
++  // n'étende déjà. La grille de l'encre n'est bâtie qu'au premier besoin. Au-delà de
++  // `plafond` échantillons jugés (ou de `BOITE_LUS_MAX` lus) : `null`, l'appelant garde
++  // le repli (compté).
++  let dansEncre: ((x: number, y: number) => boolean) | null = null
++  const pas = r / 4
++  const eps = r * 1e-3
++  let juges = 0
++  let lus = 0
++  for (let mm: RegionTrait | undefined = region; mm !== undefined; mm = mm.suite) {
++    const p = mm.poly
++    const nv = p.length / 2
++    for (let i = 0, j = nv - 1; i < nv; j = i++) {
++      const ax = p[j * 2]!
++      const ay = p[j * 2 + 1]!
++      const bx = p[i * 2]!
++      const by = p[i * 2 + 1]!
++      if (!clipBoite(ax, ay, bx, by, qx0, qy0, qx1, qy1)) continue
++      const u0 = CLIP.u0
++      const u1 = CLIP.u1
++      // Le morceau DANS la boîte prise, [t0, t1] (vide : t0 > t1).
++      let t0 = 1
++      let t1 = 0
++      if (x0 <= x1 && clipBoite(ax, ay, bx, by, x0, y0, x1, y1)) {
++        t0 = CLIP.u0
++        t1 = CLIP.u1
++      }
++      const l = Math.hypot(bx - ax, by - ay)
++      if (!(l > 0)) continue
++      const nx = (-(by - ay) / l) * eps
++      const ny = ((bx - ax) / l) * eps
++      const visible = (u: number): boolean => {
++        const x = ax + (bx - ax) * u
++        const y = ay + (by - ay) * u
++        lus++
++        dansEncre ??= capsulesDe(P, n, r)
++        if (!dansEncre(x, y)) return false
++        juges++
++        return gardeParRegion(x + nx, y + ny, region) || gardeParRegion(x - nx, y - ny, region)
++      }
++      // Les morceaux hors de la boîte prise : [u0, min(t0, u1)] et [max(t1, u0), u1].
++      const morceaux = t0 > t1 ? [u0, u1] : [u0, Math.min(t0, u1), Math.max(t1, u0), u1]
++      for (let m2 = 0; m2 < morceaux.length; m2 += 2) {
++        const ma = morceaux[m2]!
++        const mb = morceaux[m2 + 1]!
++        if (!(mb > ma)) continue
++        const k = Math.max(1, Math.ceil(((mb - ma) * l) / pas))
++        let ua = ma
++        let va = visible(ua)
++        if (va) prendre(ax + (bx - ax) * ua, ay + (by - ay) * ua)
++        for (let q = 1; q <= k; q++) {
++          if (juges > plafond || lus > BOITE_LUS_MAX) {
++            boiteJugesLus = juges
++            regionsDoc.boitesPlafond++
++            return null
++          }
++          const ub = ma + ((mb - ma) * q) / k
++          const vb = visible(ub)
++          if (va !== vb) {
++            // Le passage visible ↔ caché, affiné du côté visible.
++            let lo = va ? ua : ub
++            let hi = va ? ub : ua
++            for (let it = 0; it < 8; it++) {
++              const mid = (lo + hi) / 2
++              if (visible(mid)) lo = mid
++              else hi = mid
++            }
++            prendre(ax + (bx - ax) * lo, ay + (by - ay) * lo)
++          }
++          if (vb) prendre(ax + (bx - ax) * ub, ay + (by - ay) * ub)
++          ua = ub
++          va = vb
++        }
++      }
++    }
++  }
++  boiteJugesLus = juges
++  if (x0 > x1) return null
++  // LA MARGE M3 (garde 2-bis, M3 ; décision du lead pour 3c) : la boîte d'un morceau
++  // classique coupé au même endroit déborde du contour de sa marge `size` — c'est ce qui
++  // garde la saisie au bord du lasso (banc:coupe-biais). Même marge ici, puis la boîte
++  // du parent.
++  const margeM3 = r
++  return [Math.max(x0 - margeM3, qx0), Math.max(y0 - margeM3, qy0), Math.min(x1 + margeM3, qx1), Math.min(y1 + margeM3, qy1)]
++}
++
++/**
++ * « (x, y) est-il à moins de `r` de la polyligne des points (pas 3) ? » — l'encre
++ * MAJORANTE de `boiteVisible`. Grille des segments (cellules de 2 r, chaque segment
++ * rangé dans les cellules qu'il traverse) ; au-delà d'un plafond d'entrées, la maille
++ * DOUBLE et la grille est reconstruite — jamais de parcours linéaire (garde 2-bis,
++ * passe 3). Le rayon reste ≤ ½ maille : les 3 × 3 cellules autour d'un point lisent
++ * tout segment à portée.
++ */
++function capsulesDe(P: ArrayLike<number>, n: number, r: number): (x: number, y: number) => boolean {
++  if (n === 1) return (x, y) => Math.hypot(x - P[0]!, y - P[1]!) <= r
++  let ox = Infinity
++  let oy = Infinity
++  for (let i = 0; i < n; i++) {
++    if (P[i * 3]! < ox) ox = P[i * 3]!
++    if (P[i * 3 + 1]! < oy) oy = P[i * 3 + 1]!
++  }
++  const plafond = Math.max(GRILLE_ENTREES_MAX, 2 * n)
++  let maille = 2 * r
++  let grille = new Map<number, number[]>()
++  const cle = (ix: number, iy: number): number => (ix + 2_000_000) * 4_000_000 + (iy + 2_000_000)
++  const essayer = (): boolean => {
++    grille = new Map()
++    let entrees = 0
++    for (let i = 0; i + 1 < n; i++) {
++      const ax = P[i * 3]!
++      const ay = P[i * 3 + 1]!
++      const bx = P[(i + 1) * 3]!
++      const by = P[(i + 1) * 3 + 1]!
++      if (!Number.isFinite(ax + ay + bx + by)) continue
++      const k = Math.max(1, Math.ceil((2 * Math.hypot(bx - ax, by - ay)) / maille))
++      let dernier = NaN
++      for (let q = 0; q <= k; q++) {
++        const gx = Math.floor((ax + ((bx - ax) * q) / k - ox) / maille)
++        const gy = Math.floor((ay + ((by - ay) * q) / k - oy) / maille)
++        if (!(Math.abs(gx) < 2_000_000 && Math.abs(gy) < 2_000_000)) return false
++        const kk = cle(gx, gy)
++        if (kk === dernier) continue
++        dernier = kk
++        const liste = grille.get(kk)
++        if (liste === undefined) grille.set(kk, [i])
++        else if (liste[liste.length - 1] !== i) liste.push(i)
++        if (++entrees > plafond) return false
++      }
++    }
++    return true
++  }
++  while (!essayer()) {
++    maille *= 2
++    if (!Number.isFinite(maille)) return () => true // filet : jamais « hors encre » sur un doute
++  }
++  return (x, y) => {
++    const gx = Math.floor((x - ox) / maille)
++    const gy = Math.floor((y - oy) / maille)
++    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
++      const l = grille.get(cle(gx + dx, gy + dy))
++      if (l === undefined) continue
++      for (const i of l) {
++        const ax = P[i * 3]!
++        const ay = P[i * 3 + 1]!
++        const vx = P[(i + 1) * 3]! - ax
++        const vy = P[(i + 1) * 3 + 1]! - ay
++        const vv = vx * vx + vy * vy
++        const t = vv > 0 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / vv)) : 0
++        if (Math.hypot(x - ax - vx * t, y - ay - vy * t) <= r) return true
++      }
++    }
++    return false
++  }
++}
++
++/**
+  * La boîte (px de DESSIN, repère local du trait) d'une attente par région : les
+  * bornes de son encre (points ± `brush.size`, la marge d'`addStroke`) coupées par
+  * celles du contour élargies de la même marge — celle de `beginPreviewSplit`.
+  * Elle contient toute l'encre « dedans » ; `null` si l'encre et le contour ne se
+- * rencontrent pas (rien à prendre).
++ * rencontrent pas (rien à prendre). Depuis la tranche 3c, le REPLI de `boiteVisible`
++ * quand celle-ci ne voit rien (son échantillonnage peut manquer une bande plus courte
++ * que son pas le long d'une arête) : jamais un refus d'attente sur un doute.
+  */
+ function boiteDeRegion(s: TraitRec, poly: Float32Array): [number, number, number, number] | null {
+   let x0 = Infinity
+@@ -16897,6 +17144,7 @@
+   lassoCout.regionsMs = 0
+   lassoCout.triTraits = 0
+   lassoCout.triSegments = 0
++  budgetBoites = BOITES_RELACHE_MAX
+   clearSelection()
+   // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
+   // vient de l'effacer, et c'est ce geste-ci qui la définit.
+@@ -21065,7 +21313,18 @@
+   // Une attente par RÉGION (`runsRegion`, tableau vide : la boucle ci-dessous n'y
+   // voit rien) : sa boîte vient du contour borné par l'encre, marges comprises.
+   const region = runsRegion.get(runs)
+-  const boiteRegion = region === undefined ? null : boiteDeRegion(s, region)
++  // La boîte de l'encre VISIBLE (tranche 3c), sur le budget du relâché ; épuisé, ou
++  // rien de visible pour l'échantillon : la boîte d'intersection d'avant (jamais un
++  // refus d'attente sur un doute).
++  let boiteRegion: [number, number, number, number] | null = null
++  if (region !== undefined) {
++    if (budgetBoites > 0) {
++      boiteRegion = boiteVisible(s, s.region === undefined ? { poly: region, dedans: true } : { poly: region, dedans: true, suite: s.region },
++        Math.min(BOITE_JUGES_MAX, budgetBoites))
++      budgetBoites -= boiteJugesLus
++    } else regionsDoc.boitesPlafond++
++    boiteRegion ??= boiteDeRegion(s, region)
++  }
+   if (region !== undefined && boiteRegion === null) return false
+   // Bornes locales des tronçons INTÉRIEURS (mêmes formules qu'`addStroke` pour
+   // un morceau : min/max des points, marge `brush.size`) — la boîte de
+@@ -22819,10 +23078,30 @@
+   s.minY = minY
+   s.maxX = maxX
+   s.maxY = maxY
+-  s.wx0 = s.originX + (minX - m) / s.drawZoom
+-  s.wy0 = s.originY + (minY - m) / s.drawZoom
+-  s.wx1 = s.originX + (maxX + m) / s.drawZoom
+-  s.wy1 = s.originY + (maxY + m) / s.drawZoom
++  let bx0 = minX - m
++  let by0 = minY - m
++  let bx1 = maxX + m
++  let by1 = maxY + m
++  // UN MORCEAU À RÉGION (coupe exacte, tranche 3c) : la boîte de son encre VISIBLE
++  // (`boiteVisible`), toujours dans celle du parent — l'index peut donc la rétrécir sans
++  // réinsertion. Rien de visible (un frère vide) : la boîte du parent, comptée. Les
++  // CENTRES (`minX`…), majorant du fichier et du montage, restent ceux des points.
++  if (s.region !== undefined) {
++    const plafonds = regionsDoc.boitesPlafond
++    const v = boiteVisible(s, s.region)
++    if (v === null) {
++      if (regionsDoc.boitesPlafond === plafonds) regionsDoc.boitesVides++
++    } else {
++      bx0 = Math.max(bx0, v[0])
++      by0 = Math.max(by0, v[1])
++      bx1 = Math.min(bx1, v[2])
++      by1 = Math.min(by1, v[3])
++    }
++  }
++  s.wx0 = s.originX + bx0 / s.drawZoom
++  s.wy0 = s.originY + by0 / s.drawZoom
++  s.wx1 = s.originX + bx1 / s.drawZoom
++  s.wy1 = s.originY + by1 / s.drawZoom
+   s.wSize = Math.max(s.wx1 - s.wx0, s.wy1 - s.wy0)
+ }
+ 
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/_sonde-p.mjs b/bancs/_sonde-p.mjs
+--- a/bancs/_sonde-p.mjs	1970-01-01 01:00:00
++++ b/bancs/_sonde-p.mjs	2026-11-08 16:29:53
+@@ -0,0 +1,36 @@
++import { frame, geste, ouvrir } from './harnais.mjs'
++import { choisirModeSelection, choisirOutil, reglerTaille } from './pilote.mjs'
++process.env.ENCRE_HEADED = '0'
++async function rapide(cdp, pts) {
++  const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', modifiers: 0 }
++  const tb = Date.now() / 1000
++  const e = [cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: 0.6, timestamp: tb })]
++  for (let i = 1; i < pts.length; i++) e.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: 0.6, timestamp: tb + i / 240 }))
++  e.push(cdp.send('Input.dispatchMouseEvent', { ...commun, type: 'mouseReleased', buttons: 0, x: pts.at(-1)[0], y: pts.at(-1)[1], force: 0, timestamp: tb + pts.length / 240 }))
++  await Promise.all(e)
++}
++function zigzag(n, x0, y0, h, per) { const p = []; for (let k = 0; k < n; k++) { const ph = (k % per) / (per / 2); p.push([x0 + (600 * k) / (n - 1), y0 + h * (ph <= 1 ? ph : 2 - ph)]) } return p }
++function peigne() { const p = [[450, 560], [450, 150]]; const vert = (x, ya, yb) => { for (let k = 1; k <= 8; k++) p.push([x, ya + ((yb - ya) * k) / 8]) }; for (let x = 450; x + 6 <= 850; x += 6) { p.push([x + 3, 150]); vert(x + 3, 150, 500); p.push([x + 6, 500]); vert(x + 6, 500, 150) } p.push([850, 150], [850, 560]); return p }
++const { page, cdp, fermer } = await ouvrir({ query: '?seed=1&coupe=exacte' })
++try {
++  await frame(page, 4)
++  await choisirOutil(page, 'pinceau')
++  await reglerTaille(page, 8)
++  for (let i = 0; i < 12; i++) { await rapide(cdp, zigzag(250, 300 + i * 2, 100, 600, 20)); await frame(page, 2) }
++  await page.waitForTimeout(600)
++  const C = peigne()
++  await page.evaluate((C) => { const E = window.__encre; for (const s of E.strokes.filter((t) => !t.deleted && t.id !== 0)) E.coupeExacte(s.id, C, false) }, C.flat())
++  await frame(page, 4)
++  await choisirOutil(page, 'selection')
++  await choisirModeSelection(page, 'lasso')
++  const res = []
++  for (let k = 0; k < 5; k++) {
++    await rapide(cdp, [...C, C[0]])
++    await frame(page, 3)
++    res.push(await page.evaluate(() => { const c = window.__encre.coutLasso(); return { ms: +c.ms.toFixed(1), juge: +c.regionsMs.toFixed(1) } }))
++    await page.keyboard.press('Escape')
++    await frame(page, 3)
++  }
++  const ms = res.map((r) => r.ms).sort((a, b) => a - b)
++  console.log(JSON.stringify({ mediane: ms[2], hors_juge: +(ms[2] - res.map((r) => r.juge).sort((a, b) => a - b)[2]).toFixed(1), tous: res }))
++} finally { await fermer() }
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/_sonde-z.mjs b/bancs/_sonde-z.mjs
+--- a/bancs/_sonde-z.mjs	1970-01-01 01:00:00
++++ b/bancs/_sonde-z.mjs	2026-11-08 15:33:00
+@@ -0,0 +1,36 @@
++import { frame, geste, ouvrir, segment } from './harnais.mjs'
++import { choisirModeSelection, choisirOutil, contour, reglerTaille } from './pilote.mjs'
++process.env.ENCRE_HEADED = '0'
++const { page, cdp, fermer } = await ouvrir({ query: '?seed=1&coupe=exacte' })
++try {
++  await frame(page, 4)
++  await choisirOutil(page, 'pinceau')
++  await reglerTaille(page, 32)
++  for (let i = 0; i < 12; i++) await geste(cdp, segment(300, 140 + i * 38, 900, 140 + i * 38, 40, 0.6), { type: 'pen' })
++  await page.waitForTimeout(600)
++  const nais = await page.evaluate(() => {
++    const E = window.__encre
++    const ms = []
++    for (const s of E.strokes.filter((t) => !t.deleted && t.id !== 0)) {
++      const t0 = performance.now()
++      E.coupeExacte(s.id, [600, 100, 1000, 100, 1000, 700, 600, 700], false)
++      ms.push(+(performance.now() - t0).toFixed(2))
++    }
++    return ms
++  })
++  await frame(page, 4)
++  await choisirOutil(page, 'selection')
++  await choisirModeSelection(page, 'lasso')
++  const L = [[450, 110], [750, 110], [750, 600], [450, 600]]
++  const res = []
++  for (let k = 0; k < 6; k++) {
++    await geste(cdp, contour([...L, L[0]], 24).map(([x, y]) => [x, y, 0.5]), { type: 'pen' })
++    await frame(page, 3)
++    res.push(await page.evaluate(() => +window.__encre.coutLasso().ms.toFixed(1)))
++    await page.keyboard.press('Escape')
++    await frame(page, 3)
++  }
++  const tri = [...res].sort((a, b) => a - b)
++  const tn = [...nais].sort((a, b) => a - b)
++  console.log(JSON.stringify({ relache: { mediane: tri[3], tous: res }, naissance: { mediane: tn[6], max: tn[11], tous: nais } }))
++} finally { await fermer() }
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-coupe-conso.mjs b/bancs/banc-coupe-conso.mjs
+--- a/bancs/banc-coupe-conso.mjs	2026-11-08 11:19:58
++++ b/bancs/banc-coupe-conso.mjs	2026-11-08 15:32:18
+@@ -34,6 +34,21 @@
+  *     plateau le prenait par ce faux « dedans » (7d83eca, contre-preuve), sous le drapeau
+  *     la morsure de largeur ouvre l'attente par région.
+  *
++ *  B  (3c) LA BOÎTE D'UN MORCEAU = CELLE DE SON ENCRE VISIBLE, au majorant des traits
++ *     classiques (capsules de rayon `brush.size` le long des points bruts) coupé par sa
++ *     région, élargi de `size` (la marge d'un morceau classique coupé au même endroit :
++ *     M3 de la garde 2-bis) et coupé par la boîte du parent. ORACLE indépendant, calculé
++ *     ICI : la trame (pas ½ px écran) de « à moins de `size` des points bruts ET dans la
++ *     région », lue sur le document, élargie de même, à 1,5 px près.
++ *     Lue par `__encre.poignees()` (la boîte du moteur, attentes comprises), par
++ *     `cadreMonde('selection')` et `etendue()` (« tout voir »). Cas : le morceau droit
++ *     (dedans) et le gauche (dehors) ; une ATTENTE par région, puis le même morceau
++ *     matérialisé au premier ⇧↓ (la boîte ne doit que se translater) ; « tout voir »
++ *     après Suppr du droit ; un lasso sur la partie CACHÉE ne compte plus le morceau en
++ *     candidat ; ⇧↓ × 8, ⌘Z, ⌘⇧Z (la boîte suit au px) ; rechargement (même boîte) ; le
++ *     coût de naissance (24 morceaux) et du premier glissement. Contrôle : la boîte d'un
++ *     trait classique reste celle de ses points ± `size`, au bit.
++ *
+  * Usage : ENCRE_URL=http://127.0.0.1:PORT npm run banc:coupe-conso (CONSO_CAS=A : ces
+  * sections seules). Headless, au premier plan, jamais 5173/4180.
+  */
+@@ -43,7 +58,7 @@
+ 
+ process.env.ENCRE_HEADED = '0'
+ if (process.env.ENCRE_URL === undefined) throw new Error('ENCRE_URL requis (un Vite de banc à part, jamais 5173/4180)')
+-const CAS = process.env.CONSO_CAS ?? 'AKC'
++const CAS = process.env.CONSO_CAS ?? 'AKCB'
+ 
+ /** La ligne à trois points : 150 → 650 → 1150, à y = 400. */
+ const LIGNE = [[150, 400, 0.6], [650, 400, 0.6], [1150, 400, 0.6]]
+@@ -101,6 +116,93 @@
+ const travers = (L) => [[L.mx - 40, L.my - 70], [L.mx + 40, L.my - 70], [L.mx + 40, L.my + 70], [L.mx - 40, L.my + 70]]
+ const aCote = (L) => [[L.mx - 40, L.my - 100], [L.mx + 40, L.my - 100], [L.mx + 40, L.my - 60], [L.mx - 40, L.my - 60]]
+ 
++/** L'ORACLE de la boîte (px écran) : la trame au pas `h` de { p : distance aux segments
++ * bruts ≤ `r` } ∩ `garde(p)`, dans la boîte `b` (celle du parent). `null` si vide. */
++function oracleBoite(pts, r, garde, b, h = 0.5) {
++  let x0 = Infinity
++  let y0 = Infinity
++  let x1 = -Infinity
++  let y1 = -Infinity
++  for (let y = b[1]; y <= b[3]; y += h) {
++    for (let x = b[0]; x <= b[2]; x += h) {
++      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) continue
++      if (!garde(x, y)) continue
++      let dans = false
++      for (let i = 0; i + 1 < pts.length && !dans; i++) {
++        const [ax, ay] = pts[i]
++        const [bx, by] = pts[i + 1]
++        const dx = bx - ax
++        const dy = by - ay
++        const dd = dx * dx + dy * dy
++        const t = dd > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / dd)) : 0
++        dans = Math.hypot(x - ax - dx * t, y - ay - dy * t) <= r
++      }
++      if (pts.length === 1) dans = Math.hypot(x - pts[0][0], y - pts[0][1]) <= r
++      if (!dans) continue
++      if (x < x0) x0 = x
++      if (x > x1) x1 = x
++      if (y < y0) y0 = y
++      if (y > y1) y1 = y
++    }
++  }
++  return x0 > x1 ? null : [x0, y0, x1, y1]
++}
++/** Dedans le polygone (règle non nulle, comme `pointInPoly`). */
++function dansPoly(x, y, P) {
++  let wn = 0
++  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
++    const [xj, yj] = P[j]
++    const [xi, yi] = P[i]
++    if (yj <= y) { if (yi > y && (xi - xj) * (y - yj) - (x - xj) * (yi - yj) > 0) wn++ }
++    else if (yi <= y && (xi - xj) * (y - yj) - (x - xj) * (yi - yj) < 0) wn--
++  }
++  return wn !== 0
++}
++/** La boîte écran des poignées du moteur (`null` sans sélection). */
++async function boitePoignees(page) {
++  return page.evaluate(() => {
++    const p = window.__encre.poignees()
++    if (p === null) return null
++    const xs = [p.nw[0], p.ne[0], p.se[0], p.sw[0]]
++    const ys = [p.nw[1], p.ne[1], p.se[1], p.sw[1]]
++    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
++  })
++}
++/** Une boîte MONDE en px écran (vue sans rotation). */
++async function versEcran(page, b) {
++  if (b === null) return null
++  return page.evaluate((b) => {
++    const c = window.__encre.camera
++    return [c.worldToScreenX(b.x0, b.y0), c.worldToScreenY(b.x0, b.y0), c.worldToScreenX(b.x1, b.y1), c.worldToScreenY(b.x1, b.y1)]
++  }, b)
++}
++/** La règle de 3c : l'oracle ÉLARGI de `r` (la marge d'un morceau classique coupé au
++ * même endroit, M3 de la garde 2-bis), coupé par la boîte du parent. */
++const elargir = (o, r, bp) => (o === null ? null : [Math.max(o[0] - r, bp[0]), Math.max(o[1] - r, bp[1]), Math.min(o[2] + r, bp[2]), Math.min(o[3] + r, bp[3])])
++const ecartBoite = (a, b) => (a === null || b === null ? Infinity : Math.max(...a.map((v, k) => Math.abs(v - b[k]))))
++const r1 = (b) => (b === null ? null : b.map((v) => +v.toFixed(1)))
++/** Le dernier trait : ses points bruts À L'ÉCRAN, son rayon majorant (`size`) en px écran. */
++async function lireTrait(page, id = null) {
++  return page.evaluate((id) => {
++    const E = window.__encre
++    const c = E.camera
++    const s = id === null ? E.strokes.filter((x) => !x.deleted && !x.region).at(-1) : E.strokes[id]
++    const pts = []
++    for (let i = 0; i < s.points.length / 3; i++) {
++      const wx = s.originX + s.points[i * 3] / s.drawZoom
++      const wy = s.originY + s.points[i * 3 + 1] / s.drawZoom
++      pts.push([c.worldToScreenX(wx, wy), c.worldToScreenY(wx, wy)])
++    }
++    return { id: s.id, pts, r: (s.brush.size * c.zoom) / s.drawZoom, w: [s.wx0, s.wy0, s.wx1, s.wy1] }
++  }, id)
++}
++const boiteParent = (T) => {
++  const xs = T.pts.map((p) => p[0])
++  const ys = T.pts.map((p) => p[1])
++  return [Math.min(...xs) - T.r, Math.min(...ys) - T.r, Math.max(...xs) + T.r, Math.max(...ys) + T.r]
++}
++const dodo = (page, ms) => page.waitForTimeout(ms)
++
+ /** Démonter/remonter un `.encre` (idiome de `banc-coupe-disque`). */
+ const ENTETE = 12
+ function ouvrirEncre(b64) {
+@@ -309,6 +411,196 @@
+             await fermer()
+           }
+         }
++      }
++    }
++  }
++  if (CAS.includes('B')) {
++    const TOL = 1.5
++    /** Le rectangle de coupe (écran) : dedans = x ≥ 600. */
++    const R = [[600, 200], [1100, 200], [1100, 600], [600, 600]]
++    const dansR = (x, y) => x >= 600 && x <= 1100 && y >= 200 && y <= 600
++    const poser = async (page, cdp) => {
++      await choisirOutil(page, 'pinceau')
++      await reglerTaille(page, 32)
++      await geste(cdp, segment(300, 400, 900, 400, 40, 0.6), { type: 'pen' })
++      await dodo(page, 500)
++      return lireTrait(page)
++    }
++    // B1 + B3 + B4 + B5 + B6 : un trait coupé par R (porte de banc), sans semis (base fraîche).
++    {
++      const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?coupe=exacte' })
++      try {
++        await frame(page, 4)
++        const T = await poser(page, cdp)
++        const bp = boiteParent(T)
++        // Contrôle : la boîte d'un trait CLASSIQUE = ses points ± size (au bit, en monde).
++        const coupe = await page.evaluate(([id, R]) => window.__encre.coupeExacte(id, R.flat(), true), [T.id, R])
++        await frame(page, 3)
++        const [idDedans, idDehors] = coupe.ok ? coupe.ids : [null, null]
++        const oDroit = elargir(oracleBoite(T.pts, T.r, dansR, bp), T.r, bp)
++        const oGauche = elargir(oracleBoite(T.pts, T.r, (x, y) => !dansR(x, y), bp), T.r, bp)
++        const bDroit = await boitePoignees(page)
++        j.cas('B1 · morceau DEDANS pris (porte) : la boîte de sélection = son encre visible',
++          `oracle ${JSON.stringify(r1(oDroit))} à ${TOL} px`, JSON.stringify({ coupe, poignees: r1(bDroit), parent: r1(bp) }),
++          coupe.ok && ecartBoite(bDroit, oDroit) <= TOL)
++        const cSel = await versEcran(page, await page.evaluate(() => window.__encre.cadreMonde('selection')))
++        j.cas('B1 · le cadre d\'export « sélection » = la même boîte', `oracle à ${TOL} px`, JSON.stringify(r1(cSel)), ecartBoite(cSel, oDroit) <= TOL)
++        // Le morceau DEHORS (gauche), pris au TAP (mode rectangle : un tap = la pioche).
++        await page.keyboard.press('Escape')
++        await frame(page, 2)
++        await choisirOutil(page, 'selection')
++        await choisirModeSelection(page, 'rect')
++        await geste(cdp, [[400, 400, 0.5], [400, 400, 0.5]], { type: 'pen' })
++        await frame(page, 3)
++        const selG = await page.evaluate(() => window.__encre.selectionIds())
++        const bGauche = await boitePoignees(page)
++        j.cas('B1 · morceau DEHORS pris au tap : la boîte de sélection = son encre visible',
++          `sélection = [dehors] ; oracle ${JSON.stringify(r1(oGauche))} à ${TOL} px`, JSON.stringify({ selG, idDehors, poignees: r1(bGauche) }),
++          selG.length === 1 && selG[0] === idDehors && ecartBoite(bGauche, oGauche) <= TOL)
++        // B5 : ⇧↓ (10 px), ⌘Z, ⌘⇧Z — la boîte suit au px.
++        await page.keyboard.press('Shift+ArrowDown')
++        await frame(page, 3)
++        const bBas = await boitePoignees(page)
++        await page.keyboard.press('Meta+z')
++        await frame(page, 3)
++        const bZ = await boitePoignees(page)
++        await page.keyboard.press('Meta+Shift+z')
++        await frame(page, 3)
++        const bRe = await boitePoignees(page)
++        const attenduBas = oGauche === null ? null : [oGauche[0], oGauche[1] + 10, oGauche[2], oGauche[3] + 10]
++        j.cas('B5 · ⇧↓ puis ⌘Z puis ⌘⇧Z : la boîte du morceau suit au px',
++          'descendue de 10 px, revenue, redescendue — à 1,5 px de l\'oracle translaté',
++          JSON.stringify({ bas: r1(bBas), z: r1(bZ), re: r1(bRe) }),
++          ecartBoite(bBas, attenduBas) <= TOL && ecartBoite(bZ, oGauche) <= TOL && ecartBoite(bRe, attenduBas) <= TOL)
++        await page.keyboard.press('Meta+z')
++        await page.keyboard.press('Escape')
++        await frame(page, 3)
++        // B4 : un lasso sur la partie CACHÉE du morceau DEHORS (x ∈ [700, 800], là où seul
++        // le dedans est visible) : le dehors n'est plus candidat.
++        await choisirModeSelection(page, 'lasso')
++        const L4 = [[700, 380], [800, 380], [800, 420], [700, 420]]
++        await geste(cdp, contour([...L4, L4[0]], 24).map(([x, y]) => [x, y, 0.5]), { type: 'pen' })
++        await frame(page, 3)
++        const c4 = await page.evaluate(() => ({ ...window.__encre.coutLasso(), sel: window.__encre.selectionIds(), att: window.__encre.decoupeEnAttente().map((d) => d.id) }))
++        j.cas('B4 · un lasso sur la seule partie CACHÉE d\'un morceau ne le compte plus en candidat',
++          '1 candidat (le dedans, visible là)', JSON.stringify(c4), c4.candidats === 1)
++        await page.keyboard.press('Escape')
++        await frame(page, 3)
++        // B6 : rechargement — même boîte (le dehors, au tap).
++        await page.evaluate(async () => { await window.__encre.flushEcritures() })
++        await dodo(page, 600)
++        await page.evaluate(async () => { await window.__encre.flushEcritures() })
++        await page.reload({ waitUntil: 'load' })
++        await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
++        await dodo(page, 900)
++        await choisirOutil(page, 'selection')
++        await choisirModeSelection(page, 'rect')
++        await geste(cdp, [[400, 400, 0.5], [400, 400, 0.5]], { type: 'pen' })
++        await frame(page, 3)
++        const bRecharge = await boitePoignees(page)
++        const etatR = await page.evaluate(() => ({ sel: window.__encre.selectionIds(), traits: window.__encre.strokes.filter((x) => !x.deleted).map((x) => [x.id, !!x.region]) }))
++        j.cas('B6 · rechargé : la boîte du morceau dehors est la même', `oracle à ${TOL} px`, JSON.stringify({ b: r1(bRecharge), etatR }), ecartBoite(bRecharge, oGauche) <= TOL)
++        await page.keyboard.press('Escape')
++        await frame(page, 2)
++        // B3 : Suppr du morceau droit (pris au tap sur sa partie visible), puis « tout voir ».
++        await geste(cdp, [[800, 400, 0.5], [800, 400, 0.5]], { type: 'pen' })
++        await frame(page, 3)
++        // (Les ids sont renumérotés au rechargement : le morceau se reconnaît à sa région.)
++        const supp = await page.evaluate(() => {
++          const E = window.__encre
++          const ids = E.selectionIds()
++          return ids.length === 1 && E.strokes[ids[0]].region?.dedans === true ? 'ok' : `sélection ${JSON.stringify(ids)}`
++        })
++        if (supp === 'ok') await page.keyboard.press('Backspace')
++        await frame(page, 3)
++        const tout = await versEcran(page, await page.evaluate(() => window.__encre.cadreMonde('tout')))
++        j.cas('B3 · « tout voir » après Suppr du morceau droit : le cadre s\'arrête à l\'encre visible du gauche',
++          `étendue = oracle du gauche à ${TOL} px`, JSON.stringify({ supp, tout: r1(tout) }), supp === 'ok' && ecartBoite(tout, oGauche) <= TOL)
++        // Contrôle : un trait classique garde la boîte « points ± size », au bit.
++        const T2 = await poser(page, cdp)
++        const attenduT2 = await page.evaluate((id) => {
++          const s = window.__encre.strokes[id]
++          let x0 = 0, y0 = 0, x1 = 0, y1 = 0
++          for (let i = 0; i < s.points.length; i += 3) {
++            x0 = Math.min(x0, s.points[i]); x1 = Math.max(x1, s.points[i])
++            y0 = Math.min(y0, s.points[i + 1]); y1 = Math.max(y1, s.points[i + 1])
++          }
++          const m = s.brush.size
++          return [s.originX + (x0 - m) / s.drawZoom, s.originY + (y0 - m) / s.drawZoom, s.originX + (x1 + m) / s.drawZoom, s.originY + (y1 + m) / s.drawZoom]
++        }, T2.id)
++        j.cas('B · contrôle : un trait classique garde la boîte « points ± size »', 'monde, au bit',
++          JSON.stringify({ w: T2.w, attendu: attenduT2 }), T2.w.every((v, k) => v === attenduT2[k]))
++        j.cas('B · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
++      } finally {
++        await fermer()
++      }
++    }
++    // B2 : une ATTENTE par région (lasso), puis le même morceau matérialisé au premier ⇧↓.
++    {
++      const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?coupe=exacte' })
++      try {
++        await frame(page, 4)
++        const T = await poser(page, cdp)
++        const bp = boiteParent(T)
++        const L = [[500, 300], [1000, 300], [1000, 500], [500, 500]]
++        const Lp = contour([...L, L[0]], 24)
++        const r = await lasser(page, cdp, L, T.id)
++        const oL = elargir(oracleBoite(T.pts, T.r, (x, y) => dansPoly(x, y, Lp), bp), T.r, bp)
++        const bAtt = await boitePoignees(page)
++        j.cas('B2 · ATTENTE par région : la boîte de transformation = l\'encre visible du dedans',
++          `en attente ; oracle ${JSON.stringify(r1(oL))} à ${TOL} px`, JSON.stringify({ attente: r.enAttente, poignees: r1(bAtt) }),
++          r.enAttente && ecartBoite(bAtt, oL) <= TOL)
++        await page.keyboard.press('Shift+ArrowDown')
++        await frame(page, 3)
++        const bMat = await boitePoignees(page)
++        const attendu = bAtt === null ? null : [bAtt[0], bAtt[1] + 10, bAtt[2], bAtt[3] + 10]
++        j.cas('B2 · matérialisée au premier ⇧↓ : la boîte ne fait que se translater (10 px)',
++          'écart ≤ 1 px avec la boîte de l\'attente translatée', JSON.stringify({ attente: r1(bAtt), materialisee: r1(bMat) }),
++          ecartBoite(bMat, attendu) <= 1)
++        j.cas('B2 · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
++      } finally {
++        await fermer()
++      }
++    }
++    // B7 : le coût de naissance — 12 traits coupés (24 morceaux) par la porte, et le
++    // premier glissement d'un lasso qui en matérialise 12.
++    {
++      const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?coupe=exacte' })
++      try {
++        await frame(page, 4)
++        await choisirOutil(page, 'pinceau')
++        await reglerTaille(page, 32)
++        for (let i = 0; i < 24; i++) await geste(cdp, segment(300, 60 + i * 30, 900, 60 + i * 30, 40, 0.6), { type: 'pen' })
++        await dodo(page, 600)
++        const naissance = await page.evaluate(() => {
++          const E = window.__encre
++          const tous = E.strokes.filter((t) => !t.deleted)
++          const ms = []
++          for (const s of tous.slice(0, 12)) {
++            const t0 = performance.now()
++            E.coupeExacte(s.id, [600, 0, 1100, 0, 1100, 800, 600, 800], false)
++            ms.push(performance.now() - t0)
++          }
++          ms.sort((a, b) => a - b)
++          return { mediane: +ms[6].toFixed(2), max: +ms[11].toFixed(2) }
++        })
++        await page.evaluate(() => {
++          window.__lt = []
++          new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(e.duration) }).observe({ type: 'longtask' })
++        })
++        // Le lasso sur les 12 traits restants (non coupés), en travers : 12 attentes.
++        await lasser(page, cdp, [[450, 400], [750, 400], [750, 790], [450, 790]], -1)
++        await page.evaluate(() => { window.__lt = [] })
++        const t0 = Date.now()
++        await page.keyboard.press('Shift+ArrowDown')
++        await frame(page, 3)
++        const glisse = { mur: Date.now() - t0, tache: Math.round(Math.max(0, ...(await page.evaluate(() => window.__lt)))) }
++        j.cas('B7 · coût de naissance : médiane ≤ 0,5 ms par morceau ; premier glissement sans longtask ≥ 120 ms (MESURE)',
++          'médiane par coupe (2 morceaux) ≤ 1 ms ; tâche < 120 ms', JSON.stringify({ naissance, glisse }),
++          naissance.mediane <= 1 && glisse.tache < 120)
++        j.cas('B7 · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
++      } finally {
++        await fermer()
+       }
+     }
+   }
+diff -ruN --exclude=node_modules --exclude=dist a/bancs/banc-coupe-cout.mjs b/bancs/banc-coupe-cout.mjs
+--- a/bancs/banc-coupe-cout.mjs	2026-11-08 11:19:58
++++ b/bancs/banc-coupe-cout.mjs	2026-11-08 15:32:18
+@@ -309,9 +309,11 @@
+       await frame(page, 6)
+       const r = await relache(page, cdp, [[450, 110], [750, 110], [750, 600], [450, 600]])
+       j.cas('G · ×10 · trait de 3 000 points coupé deux fois, lassé près du bord : relâché borné (jamais de parcours linéaire des segments)',
+-        `3 000 points, coupes faites, juge appelé ; ≤ ${G_MS_MAX} ms, tâche < ${TACHE_MAX} ms, pas de gel`,
++        `3 000 points, coupes faites, juge appelé (≥ 2) ; ≤ ${G_MS_MAX} ms, tâche < ${TACHE_MAX} ms, pas de gel`,
+         r === null ? `GEL (> ${GEL_MS / 1000} s)` : JSON.stringify({ coupe, ...r }),
+-        coupe.n === 3000 && coupe.ok && r !== null && r.juges >= 3 && r.ms <= G_MS_MAX && r.tache < TACHE_MAX)
++        // (Deux juges au moins : depuis la tranche 3c, le morceau visible seulement au-delà
++        // de y = 700 a la boîte de SON encre visible et n'est plus candidat de ce lasso.)
++        coupe.n === 3000 && coupe.ok && r !== null && r.juges >= 2 && r.ms <= G_MS_MAX && r.tache < TACHE_MAX)
+       j.cas('G · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
+     } finally {
+       await fermer()
